@@ -24,10 +24,10 @@ it inherits. `docs/api.md` is the user guide (Lake `require`, examples, stabilit
 |---|---|---|
 | `openBytes`, `openFile` | `SafePdf.parseWith`, `Core.Doc.ofSession` | S1 totality, S3 limits, S7 strict/repair flag (`openBytes_strict`) |
 | `Document.pageCount`, `pageInfo` | `Core.Doc.Doc.pages`, `Core.Doc.Nav.pageLabel` | total page access (Phase 4); CropBox ⊆ MediaBox |
-| `pageText` | `Core.Annot.extractDocPageAnnots` / `Core.Text.extractDocPage` | C6 extracted = displayed, C3 text ↔ position (`glyph_provenance`, `glyph_codes`, `pageText_glyphs`) |
+| `pageText` | `Core.Annot.extractDocPageAnnots` / `Core.Text.extractDocPage` | C6 provenance: with annotations off, the glyphs are the extraction of the text run's own display list (`pageText_glyphs`; `renderPage` is a separate run); C3 text ↔ position (`glyph_provenance`, `glyph_codes`) |
 | `renderPage` | `Core.Raster.Glyph.renderDocPage` | total, bounded (`Limits`), RGBA shape (`renderPage_size`) |
 | `optionalContent`, `ocState` | `Core.Doc.OptionalContent.read`, `stateOf` | total, bounded (`Limits.maxOCGroups`, `maxOCDepth`); no `/OCProperties` → nothing hidden (`isVisible_inactive`, `Run.runOps_oc_visible`) |
-| `outline`, `pageLinks`, `pageAnnotations` | `Core.Doc.Nav.outline`, `Nav.targetOf`, `/Annots` | cycle-safe walks (`outline_bounded`) |
+| `outline`, `pageLinks`, `pageAnnotations` | `Core.Doc.Nav.outline`, `Nav.targetOf`, `/Annots` | total; at most `objectCount` outline items (`outline_bounded`) |
 | `toScreen`, `toPage` | `Core.Raster.Geom.toScreenView`/`toPageView` | C2 round trips (`toPage_toScreen`, `toScreen_toPage`) |
 
 Every per-page call runs with a **fresh** decoded-bytes budget (`Filter.Budget.init`, as the
@@ -188,7 +188,11 @@ def page (d : Document) (i : Nat) : Except Error Doc.Page :=
 
 end Document
 
-/-- **Strict mode (S7)**: a document opened with `allowRepair := false` was not repaired. -/
+/-- **Strict mode (S7)**: a document opened with `allowRepair := false` carries a repaired flag
+of false (`Document.repaired`, from `SafePdf.parseLogged_strictOnly`). That the open ran the
+strict path only is stated elsewhere: zero repair attempts (`openBytes_strict_no_repair`), and,
+below `openBytes` (through `SafePdf.parseLogged` and `Core.Open.Session.openLogged`), the
+budgeted open's result is the strict path's (`Core.Open.openFileBLogged_false`). -/
 theorem openBytes_strict {bytes : ByteArray} {o : OpenOptions} {d : Document}
     (hs : o.allowRepair = false) (h : openBytes bytes o = .ok d) : d.repaired = false := by
   have hr := (SafePdf.parseLogged_strictOnly o.limits bytes).2
@@ -251,8 +255,10 @@ def pageInfo (d : Document) (i : Nat) : Except Error PageInfo := do
 
 /-- **Page space → screen space** for page `info` shown at `zoom` pixels per point with an
 extra clockwise `rot` (added to the page's `/Rotate`): screen origin at the top-left of the
-rendered image, `y` downward. Exactly the transform `renderPage` draws with
-(`Core.Raster.Glyph.renderPage`: `viewMatrix zoom (rotAdd page.rotate rot) cropBox`). -/
+rendered image, `y` downward. `toScreen_eq` states that it is the view matrix
+`viewMatrix zoom (rotAdd rotation rot) cropBox`; that `renderPage` draws with the same matrix
+(`Core.Raster.Glyph.renderDocPage` builds `viewMatrix zoom (rotAdd page.rotate rot) cropBox`)
+is read from the renderer's code, not proved. -/
 def toScreen (info : PageInfo) (zoom : Rat) (rot : Rotation) (p : Pt) : Pt :=
   Raster.Geom.toScreenView zoom info.rotation rot info.cropBox p
 
@@ -418,8 +424,13 @@ theorem pageText_glyphs_ofCore {d : Document} {i : Nat} {o : TextOptions} {t : P
   | error e => simp [hc, Except.map] at h
   | ok pt => simp only [hc, Except.map, Except.ok.injEq] at h; subst h; rfl
 
-/-- **C6 over the API** (page content only): the glyphs of `pageText` are exactly the
-extraction of the page's own display list under its own fonts. -/
+/-- **C6 over the API** (page content only, `withAnnots = false`): the glyphs of `pageText` are
+exactly `Text.extractItems` of the display list and fonts that the same text-extraction run
+produced (`t.core.items`, `t.core.fonts`). That list is the text run's own, not the
+renderer's: `renderPage` is a separate run, and no theorem relates its pixels to these glyphs.
+With annotations on (the default, and what the viewer's search and copy use) this theorem
+does not apply. The worker's `pageTextB` equals `pageTextCore` from the request's budget
+(`Shell.Worker.Serve.pageTextB_init`). -/
 theorem pageText_glyphs {d : Document} {i : Nat} {o : TextOptions} {t : PageText}
     (ho : o.withAnnots = false) (h : pageText d i o = .ok t) :
     t.core.glyphs = Text.extractItems t.core.fonts t.core.items.toList := by
@@ -572,9 +583,12 @@ structure OutlineItem where
   count : Option Int
   deriving Repr, Inhabited
 
-/-- **The document outline** in preorder with depths (`Core.Doc.Nav.outline`, rule N6):
-cycles and repeated items are cut, the walk visits each object at most once and at most
-`objectCount` items are returned (`outline_bounded`). Empty when there is none. -/
+/-- **The document outline** in preorder with depths (`Core.Doc.Nav.outline`, rule N6).
+Proved: at most `objectCount` items are returned (`outline_bounded`). The walk skips a
+reference it has already visited (a cycle or a repeated item, rule N6), but that is the
+code's visited check: `outline_bounded` is a size bound and does not by itself say that no
+item is repeated (`Core.Doc.Nav.outline_nodup` is about the walk's visited list, not the
+items). Empty when there is none. -/
 def outline (d : Document) : List OutlineItem :=
   (Doc.Nav.outline d.doc d.limits).items.map fun it =>
     { title := textString it.title, depth := it.depth
@@ -583,7 +597,8 @@ def outline (d : Document) : List OutlineItem :=
         | Option.none => Target.ofCore it.target
       count := it.count }
 
-/-- **Outline work bound** (re-export of `Core.Doc.Nav.outline_items_le`). -/
+/-- **Outline size bound** (re-export of `Core.Doc.Nav.outline_items_le`): the outline has at
+most `objectCount` items. A size bound only: it does not say that no item is repeated. -/
 theorem outline_bounded (d : Document) : (outline d).length ≤ d.doc.file.objectCount := by
   simp only [outline, List.length_map]
   exact Doc.Nav.outline_items_le d.doc d.limits
