@@ -25,7 +25,7 @@ indirect /Length` through `Core.Xref.Length.parseIndirectResolved`, with the sca
 Later definitions of the same `(num, gen)` win (incremental updates): only the last
 occurrence of each pair is shown unless `--all` is given.
 
-**JSON contract** (`--json`, consumed by `Tests/differential/objects.py`, task 1.11): one
+**JSON contract** (`--json`, consumed by `SRC/TEST/differential/objects.py`, task 1.11): one
 line per indirect object, `{"num": N, "gen": G, "offset": O, "value": V}` or
 `{"num": N, "gen": G, "offset": O, "error": "message"}`, then
 `{"summary": {"objects": K, "errors": E}}`. `V` follows qpdf's JSON v2 conventions: strings

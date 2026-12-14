@@ -39,7 +39,7 @@ and an enabled rule over a small view of the viewer state (`Ctx`).
   `popupMarks` — Highlight (colour cascade), Add note… (at the clicked point, `Cmd.popScript`),
   Delete mark (task 9.4).
 
-Scripts are constants (no data in script text, `docs/viewer.md`): they are passed to Tk as
+Scripts are constants (no data in script text, `SRC/DOC/viewer.md`): they are passed to Tk as
 one `Tcl.quote`d word of `-command` and evaluated by Tk when the entry is invoked.
 
 * **The monitor's Tcl check** (task 17.6; Plan.md §6 "Phase 17 — Capability theorems",
@@ -415,7 +415,7 @@ inductive Action where
 /-- Every key action. -/
 def Action.all : List Action := [.findNext, .findPrev]
 
-/-- What the action does (the key table of `docs/viewer.md`). -/
+/-- What the action does (the key table of `SRC/DOC/viewer.md`). -/
 def Action.name : Action → String
   | .findNext => "Find next"
   | .findPrev => "Find previous"
@@ -1061,7 +1061,7 @@ theorem panel_eq_fsOps {α : Type} (mc : Effect.MonitorConfig) (p : Effect.App �
 
 /-- The Help menu's Files touched… entry (label, script). Not a `Cmd`: the command table is
 exported to the macOS app through the C API (`safepdf_cmd`), whose shell has its own Files
-Touched window (`macos/App/FilesTouched.swift`), so the Tk viewer appends this entry to the
+Touched window (`SRC/NATIVE/macos/App/FilesTouched.swift`), so the Tk viewer appends this entry to the
 Help menu after the table's entries (`Viewer.buildMenus`), where it is always enabled. -/
 def filesEntry : String × String := ("Files touched...", "::safepdf::emit filesTouched")
 

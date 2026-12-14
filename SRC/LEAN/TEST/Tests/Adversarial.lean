@@ -7,7 +7,7 @@ Plan.md §5.2 (last line: "Bogk & Schöpl's crafted DoS file and mutations of it
 permanent regression tests"), §7 item 3 ("All must fail *fast and cleanly*"), §6 Phase 2 M2
 ("Bogk-style cyclic files all rejected in bounded time").
 
-For every `Tests/adversarial/*.pdf` the suite runs the Phase 2 entry points:
+For every `SRC/TEST/adversarial/*.pdf` the suite runs the Phase 2 entry points:
 
 * `Core.Xref.Chain.loadChain` (the `/Prev` chain),
 * `Repair.repair` and `Repair.scanObjects` (the repair scan),
@@ -57,7 +57,7 @@ namespace SafePdf.Tests.Adversarial
 open SafePdf SafePdf.Core.Xref
 
 /-- Directory of the adversarial corpus. -/
-def advDir : System.FilePath := "Tests" / "adversarial"
+def advDir : System.FilePath := "SRC" / "TEST" / "adversarial"
 
 /-- Bound on a single entry-point call, in nanoseconds (2 s). -/
 def callBoundNs : Nat := 2000000000
@@ -67,7 +67,7 @@ def fileBoundNs : Nat := 5000000000
 
 /-- Multiplier for the two wall-clock bounds above: `SAFEPDF_TIME_SCALE` (a whole number, default 1).
 Slower or shared machines set it, e.g. VeriLib's release builders through
-`packaging/linux/build-release.sh`, so that timing noise there does not fail the suite. -/
+`SRC/TOOLS/packaging/linux/build-release.sh`, so that timing noise there does not fail the suite. -/
 def timeScale : IO Nat := do
   match (← IO.getEnv "SAFEPDF_TIME_SCALE") with
   | some s => return max 1 (s.toNat?.getD 1)

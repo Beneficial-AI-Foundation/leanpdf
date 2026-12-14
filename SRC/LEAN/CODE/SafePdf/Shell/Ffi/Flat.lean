@@ -7,11 +7,11 @@ import SafePdf.Core.Doc.Attachments
 /-!
 # Flat tables: Lean values in the layout the C API v2 copies out (task 11.3a1)
 
-Plan.md §6 Phase 11 and `docs/macos-design.md` §3 decision 2 ("structured data crosses as flat
+Plan.md §6 Phase 11 and `SRC/DOC/macos-design.md` §3 decision 2 ("structured data crosses as flat
 C structs, caller-owned, freed by one `safepdf_free_*` per type"). Unverified shell code, but
 pure: every conversion here is a total function from the worker's or the core's values to a
-**flat blob** that `macos/safepdf_core.c` turns into the public C structs of
-`macos/safepdf_core.h` (glyph cells, links, outline rows, labels, attachments, layer rows,
+**flat blob** that `SRC/NATIVE/macos/safepdf_core.c` turns into the public C structs of
+`SRC/NATIVE/macos/safepdf_core.h` (glyph cells, links, outline rows, labels, attachments, layer rows,
 layers states). The blob is an internal transport between the two halves of the shim, never
 part of the public API.
 

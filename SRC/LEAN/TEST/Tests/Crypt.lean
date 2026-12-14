@@ -3,7 +3,7 @@ import SafePdf
 /-!
 # Encrypted documents (task 4.3b; Plan.md §6 Phase 4, ISO 32000-2 §7.6)
 
-The files under `Tests/adversarial/encrypted/` are written by `generate.py` there (stdlib
+The files under `SRC/TEST/adversarial/encrypted/` are written by `generate.py` there (stdlib
 only; its RC4 and AES are independent of `Core.Crypt`). For each file with an empty user
 password:
 
@@ -47,7 +47,7 @@ open SafePdf
 open SafePdf.Core
 
 /-- The test files' directory. -/
-def dir : System.FilePath := "Tests" / "adversarial" / "encrypted"
+def dir : System.FilePath := "SRC" / "TEST" / "adversarial" / "encrypted"
 
 /-- Expected plaintexts (as in `generate.py`). -/
 def title : List UInt8 := "Encrypted title ".toUTF8.toList ++ [0xE9]

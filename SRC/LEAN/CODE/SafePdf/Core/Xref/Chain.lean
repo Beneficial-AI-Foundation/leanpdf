@@ -1097,7 +1097,7 @@ private def fnv (b : ByteArray) : Nat :=
   (b.data.foldl (fun h x => ((h ^^^ x.toNat) * 16777619) % 4294967296) 2166136261 : Nat)
 
 /-- Bytes 0–403 shared by `minimal-valid.pdf`, `xref-prev-self.pdf` and
-`xref-prev-cycle.pdf` in `Tests/adversarial/` (header and objects 1–5). -/
+`xref-prev-cycle.pdf` in `SRC/TEST/adversarial/` (header and objects 1–5). -/
 private def advPrefix : ByteArray :=
   "%PDF-1.7\n%".toUTF8 ++ ByteArray.mk #[0xe2, 0xe3, 0xcf, 0xd3] ++ (
     "\n" ++
@@ -1133,7 +1133,7 @@ private def advTable : String :=
   "0000000334 00000 n \n" ++
   "trailer\n"
 
-/-- `Tests/adversarial/minimal-valid.pdf` (587 bytes). -/
+/-- `SRC/TEST/adversarial/minimal-valid.pdf` (587 bytes). -/
 private def minimalValid : ByteArray :=
   advPrefix ++ (advTable ++
     "<< /Size 6 /Root 1 0 R >>\n" ++
@@ -1141,7 +1141,7 @@ private def minimalValid : ByteArray :=
     "404\n" ++
     "%%EOF\n").toUTF8
 
-/-- `Tests/adversarial/xref-prev-self.pdf` (604 bytes): `/Prev` points at its own table. -/
+/-- `SRC/TEST/adversarial/xref-prev-self.pdf` (604 bytes): `/Prev` points at its own table. -/
 private def prevSelf : ByteArray :=
   advPrefix ++ (advTable ++
     "<< /Size 6 /Root 1 0 R /Prev 0000000404 >>\n" ++
@@ -1149,7 +1149,7 @@ private def prevSelf : ByteArray :=
     "404\n" ++
     "%%EOF\n").toUTF8
 
-/-- `Tests/adversarial/xref-prev-cycle.pdf` (852 bytes): tables at 652 and 404 point at each
+/-- `SRC/TEST/adversarial/xref-prev-cycle.pdf` (852 bytes): tables at 652 and 404 point at each
 other. -/
 private def prevCycle : ByteArray :=
   advPrefix ++ (advTable ++
@@ -1221,7 +1221,7 @@ private def twoRevisions : ByteArray :=
   (.inl "malformed@10: expected an xref keyword or an xref stream object", 2)
 /-! ### Xref streams (task 2.4a) -/
 
-/-- `Tests/adversarial/objstm-self-container.pdf` (378 bytes): an uncompressed xref stream
+/-- `SRC/TEST/adversarial/objstm-self-container.pdf` (378 bytes): an uncompressed xref stream
 (`/W [1 4 2]`) whose entry for object 5 says it lies in object stream 5. -/
 private def objstmSelf : ByteArray :=
   "%PDF-1.7\n%".toUTF8 ++
@@ -1237,7 +1237,7 @@ private def objstmSelf : ByteArray :=
   ByteArray.mk #[0, 0, 1, 0, 0, 0, 223, 0, 0, 2, 0, 0, 0, 5, 0, 0] ++
   "\nendstream\nendobj\nstartxref\n223\n%%EOF\n".toUTF8
 
-/-- `Tests/adversarial/length-mutual.pdf` (550 bytes): an uncompressed xref stream
+/-- `SRC/TEST/adversarial/length-mutual.pdf` (550 bytes): an uncompressed xref stream
 (`/W [1 4 2]`) at 381; object 6 lies in object stream 5. -/
 private def lengthMutual : ByteArray :=
   "%PDF-1.7\n%".toUTF8 ++

@@ -878,7 +878,7 @@ private def cs (b : ByteArray) : Sum String Unit :=
   | .error e => .inl (errS e)
 
 /-- Bytes 0–403 shared by `minimal-valid.pdf`, `xref-prev-self.pdf` and
-`xref-prev-cycle.pdf` in `Tests/adversarial/` (header and objects 1–5). -/
+`xref-prev-cycle.pdf` in `SRC/TEST/adversarial/` (header and objects 1–5). -/
 private def advPrefix : ByteArray :=
   "%PDF-1.7\n%".toUTF8 ++ ByteArray.mk #[0xe2, 0xe3, 0xcf, 0xd3] ++ (
     "\n" ++
@@ -914,7 +914,7 @@ private def advTable : String :=
   "0000000334 00000 n \n" ++
   "trailer\n"
 
-/-- `Tests/adversarial/minimal-valid.pdf` (587 bytes). -/
+/-- `SRC/TEST/adversarial/minimal-valid.pdf` (587 bytes). -/
 private def minimalValid : ByteArray :=
   advPrefix ++ (advTable ++
     "<< /Size 6 /Root 1 0 R >>\n" ++

@@ -7,7 +7,7 @@ import SafePdf.Shell.App.Save
 # Annotation dictionaries for user marks (task 9.5b)
 
 Plan.md §4 S8/C7, §6 Phase 9 "Persistence — annotations inside the PDF". Fixture:
-`Tests/fixtures-write/annots/text.pdf` (`generate.py`): two pages of black Helvetica text,
+`SRC/TEST/fixtures-write/annots/text.pdf` (`generate.py`): two pages of black Helvetica text,
 page 2 with an existing `/Square`.
 
 Marks (`Core.Write.Annots.Mark`) — a yellow highlight over the first line, a pink highlight
@@ -31,7 +31,7 @@ half-transparent blue highlight — go through `Annots.build` and
 
 Encrypted documents (task 9.5f, `runEncrypted`): the same marks are written into the fixture
 encrypted with RC4-40, RC4-128, AES-128, AES-256 and AES-256 with an xref stream
-(`Tests/fixtures-write/encrypted/`, made by qpdf); the result passes every read-back and
+(`SRC/TEST/fixtures-write/encrypted/`, made by qpdf); the result passes every read-back and
 render check above (our rasterizer and `mutool`), `qpdf --check`, keeps the file key, has no
 mark string or appearance-stream content in the clear, and takes a second update.
 
@@ -76,7 +76,7 @@ open SafePdf.Core.Write.Annots
 open SafePdf.Tests.RasterSubst (Rgb parsePpm)
 
 /-- Fixture. -/
-def fixture : System.FilePath := "Tests" / "fixtures-write" / "annots" / "text.pdf"
+def fixture : System.FilePath := "SRC" / "TEST" / "fixtures-write" / "annots" / "text.pdf"
 
 /-- Report a failed check. -/
 def check (what : String) (ok : Bool) (detail : String := "") : IO Nat := do
@@ -683,7 +683,7 @@ def runEditors (ctx : String) (orig : System.FilePath) (enc : Bool) : IO Nat := 
   | _, _ => f := f + (← check s!"{ctx}: references of the free text / ink" false)
   return f
 
-/-- Encrypted variants of the fixture (task 9.5f; `Tests/fixtures-write/encrypted/`,
+/-- Encrypted variants of the fixture (task 9.5f; `SRC/TEST/fixtures-write/encrypted/`,
 `generate.py`): RC4-40, RC4-128, AES-128, AES-256, and AES-256 with an xref stream. -/
 def encFixtures : List String :=
   ["rc4-40.pdf", "rc4-128.pdf", "aes-128.pdf", "aes-256.pdf", "aes-256-objstm.pdf"]
@@ -695,7 +695,7 @@ highlight (ours and `mutool`), passes `qpdf --check`; the update holds none of t
 strings or appearance-stream data in the clear; a second update on top works. -/
 def runEncrypted (name : String) : IO Nat := do
   let lim := Limits.default
-  let path : System.FilePath := "Tests" / "fixtures-write" / "encrypted" / name
+  let path : System.FilePath := "SRC" / "TEST" / "fixtures-write" / "encrypted" / name
   let bytes ← IO.FS.readBinFile path
   let ctx := s!"encrypted {name}"
   match Api.openBytes bytes with

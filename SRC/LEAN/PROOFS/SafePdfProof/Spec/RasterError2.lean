@@ -6,7 +6,7 @@ import SafePdf.Core.Raster.Type3
 
 Plan.md §6 Phase 12, "Proof gaps" (targeted numeric error bounds for the raster's rounded
 surfaces); continues `SRC/LEAN/PROOFS/SafePdfProof/Spec/RasterError.lean` (12.8), whose inventory in
-`docs/raster.md` ("Error bounds") lists the surfaces left open there.
+`SRC/DOC/raster.md` ("Error bounds") lists the surfaces left open there.
 
 ## (a) Type 3 stencil weights: `weightsAtI` vs `weightsAt`
 
@@ -53,7 +53,7 @@ value `E` at the 12-bit weights.
 The list-level identity of the `weightsAt`/`weightsAtI` index ranges (`l`, `r`), non-natural
 exponents (`log2Q`/`exp2Q`), sampled (type 0) and stitched (type 3) functions and the
 256-entry LUTs, the 12-bit truncation of the image fraction and the image stepping, the box
-filter, and the stroke pen-chord distance (see `docs/raster.md`).
+filter, and the stroke pen-chord distance (see `SRC/DOC/raster.md`).
 -/
 
 namespace SafePdf.Spec.RasterError2

@@ -5,7 +5,7 @@ import SafePdfProof.Spec.WritePrefix
 # C4 with free entries `n ≥ 1` (task 12.7a)
 
 Plan.md §5 (claim C4), §5.2 (fuel = number of objects), §5.4 (the repair path), §6 Phase 12
-"Proof gaps" (tasks 12.7a, 12.7d); `docs/safety.md` §5, gap 1. Extends `Spec.RepairAgree` (task 12.7),
+"Proof gaps" (tasks 12.7a, 12.7d); `SRC/DOC/safety.md` §5, gap 1. Extends `Spec.RepairAgree` (task 12.7),
 whose H2 forbade free entries other than object 0.
 
 ## The obstacle

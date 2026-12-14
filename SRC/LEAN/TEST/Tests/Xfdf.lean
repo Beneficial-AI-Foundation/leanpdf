@@ -17,7 +17,7 @@ what needs files or large inputs:
   `<ink>` with `<inklist><gesture>` — export → file → import is the identity (text with
   markup characters and a non-WinAnsi character, position, size, colour; strokes in order,
   thickness, opacity, colour), and re-import adds nothing;
-* the samples under `Tests/xfdf/` in the styles of Acrobat, Foxit, an Okular-style and a
+* the samples under `SRC/TEST/xfdf/` in the styles of Acrobat, Foxit, an Okular-style and a
   PDF.js-style variant (each file's header comment says where its conventions come from and
   what it must import): marks, colours, pages, quads, comments, skipped and ignored counts;
 * hostile inputs, each refused with the expected error and within `quickMs`: billion laughs
@@ -38,7 +38,7 @@ def check (what : String) (ok : Bool) (detail : String := "") : IO Nat := do
   return 1
 
 /-- Directory of the samples. -/
-def dir : System.FilePath := "Tests" / "xfdf"
+def dir : System.FilePath := "SRC" / "TEST" / "xfdf"
 
 /-- Time budget of a hostile input (milliseconds). -/
 def quickMs : Nat := 2000

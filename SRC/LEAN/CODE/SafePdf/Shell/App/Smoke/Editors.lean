@@ -4,7 +4,7 @@ import SafePdf.Shell.App.Smoke.Modes
 # Viewer smoke drivers: the Add text / Draw steps, the consolidated M9 run, note closing, dismissal and tool steps (task 17.4a)
 
 Plan.md §6 "Phase 17 — Capability theorems" (ledger Decisions 17.1 §8): the scripted smoke
-steps of `scripts/viewer-smoke.sh`, moved out of `SafePdf.Shell.App.Viewer` so that the shipped
+steps of `SRC/TOOLS/viewer-smoke.sh`, moved out of `SafePdf.Shell.App.Viewer` so that the shipped
 `viewer` contains no test driver. Only the test executable `viewer-test`
 (`SRC/LEAN/APPS/SafePdfViewerTest.lean`, `SafePdf.Shell.App.Smoke.Main`) imports these modules; the
 dispatcher of the steps is `SafePdf.Shell.App.Viewer.Smoke.smoke`.
@@ -639,7 +639,7 @@ def smokeM9Reopen (st : IO.Ref State) (dir : String) : IO Unit := do
   discard <| run ["destroy", "."]
 
 /-- The M9 look-check set-up (`SAFEPDF_VIEWER_SMOKE_MODE=m9-shot`, task 9.10), in the state of
-the human's PDF.js reference screenshot (`docs/viewer-reference/pdfjs-firefox.png`): page 1 at
+the human's PDF.js reference screenshot (`SRC/DOC/viewer-reference/pdfjs-firefox.png`): page 1 at
 Automatic Zoom with the outline sidebar as opened on load, the toolbar's Highlight pop-over open
 (tool on, yellow), the first sentence of the abstract (`SAFEPDF_VIEWER_SHOT_FROM` …
 `SAFEPDF_VIEWER_SHOT_TO`, default the first sentence of arxiv-1706.03762's abstract) dragged

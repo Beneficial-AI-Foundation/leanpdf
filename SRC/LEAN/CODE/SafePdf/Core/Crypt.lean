@@ -820,7 +820,7 @@ theorem decryptContainer_size_le {st : State} {c : Nat} {s s' : Stream}
     cases h
     exact ⟨decryptData_size_le hd, rfl⟩
 
-/-! ## Tests (vectors from `Tests/adversarial/encrypted/generate.py --vectors`) -/
+/-! ## Tests (vectors from `SRC/TEST/adversarial/encrypted/generate.py --vectors`) -/
 
 section Tests
 

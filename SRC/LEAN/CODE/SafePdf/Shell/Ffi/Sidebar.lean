@@ -8,7 +8,7 @@ import SafePdf.Shell.App.View
 # C API v2: the sidebar's rules and the identity line (task 11.3d2)
 
 Plan.md §6 Phase 11 (macOS parity: text and navigation, part 2 — the sidebar and the honest
-UI), `docs/macos-design.md` §3 decision 1: whatever has a theorem or a `#guard` in the Tk
+UI), `SRC/DOC/macos-design.md` §3 decision 1: whatever has a theorem or a `#guard` in the Tk
 viewer crosses the FFI as a pure function and is not re-implemented in Swift. This module
 exports the Tk-free sidebar model `App.Sidebar` (which panels a document shows, the panel a
 `/PageMode` opens, the toggle's pick, thumbnail sizes, the lazy thumbnail band and eviction, the
@@ -19,8 +19,8 @@ thumbnail of a page of an open document (as the Tk viewer's `pageSizeRot` / `thu
 `identityLine` follows `Viewer.identityLine` step by step (that module links Tk and cannot be
 imported here) and repeats its `#guard`s, as `FfiView.layout` follows `Viewer.computeLayout`.
 
-Unverified shell code. Not the public C API: `macos/safepdf_core.c` wraps these exports
-(`macos/safepdf_core.h`, section "sidebar"). Lists cross as `ByteArray`s of 64-bit
+Unverified shell code. Not the public C API: `SRC/NATIVE/macos/safepdf_core.c` wraps these exports
+(`SRC/NATIVE/macos/safepdf_core.h`, section "sidebar"). Lists cross as `ByteArray`s of 64-bit
 little-endian unsigned integers (`Flat.putU64` / `Flat.getU64`); every result is owned by the
 caller.
 -/

@@ -5,8 +5,8 @@ import SafePdf.Core.Write.Incremental
 # Incremental-update writer (task 9.5a)
 
 Plan.md §4 S8/C7, §6 Phase 9 "Persistence — annotations inside the PDF"; ISO 32000-2 §7.5.6.
-Fixtures: `Tests/fixtures-write/` (`generate.py`), the encrypted fixtures of
-`Tests/adversarial/encrypted/`.
+Fixtures: `SRC/TEST/fixtures-write/` (`generate.py`), the encrypted fixtures of
+`SRC/TEST/adversarial/encrypted/`.
 
 For every fixture, one dummy `/Square` (and, on two-page files, a second mark on page 2)
 is appended with `Write.Incremental.writeAnnots`, then the result is checked against the
@@ -24,7 +24,7 @@ the object level are tested here:
 * a second update on top of the first works (two stacked updates).
 
 Encrypted inputs (task 9.5f, rule W10): every encrypted fixture of
-`Tests/adversarial/encrypted/` that opens (RC4 V1/V2/V4, AES-128, AES-256 R5/R6, an object
+`SRC/TEST/adversarial/encrypted/` that opens (RC4 V1/V2/V4, AES-128, AES-256 R5/R6, an object
 stream with an indirect `/Length`, a signature dictionary) goes through the same checks, plus:
 the result keeps the file key, and the update holds no mark string in the clear.
 
@@ -63,10 +63,10 @@ open SafePdf SafePdf.Core
 open SafePdf.Core.Write.Incremental
 
 /-- Fixture directory. -/
-def dir : System.FilePath := "Tests" / "fixtures-write"
+def dir : System.FilePath := "SRC" / "TEST" / "fixtures-write"
 
 /-- Encrypted fixture directory. -/
-def encDir : System.FilePath := "Tests" / "adversarial" / "encrypted"
+def encDir : System.FilePath := "SRC" / "TEST" / "adversarial" / "encrypted"
 
 /-- Error summary. -/
 def errS : Error → String
@@ -523,7 +523,7 @@ def fixtures : List String :=
   ["classic.pdf", "annots-indirect.pdf", "annots-null.pdf", "updated.pdf", "xrefstream.pdf",
     "hybrid.pdf", "page-gen.pdf", "linearized.pdf"]
 
-/-- Encrypted fixtures (written, task 9.5f; every handler of `Tests/adversarial/encrypted/` that opens). -/
+/-- Encrypted fixtures (written, task 9.5f; every handler of `SRC/TEST/adversarial/encrypted/` that opens). -/
 def encrypted : List String :=
   ["rc4-40.pdf", "rc4-128.pdf", "rc4-v4.pdf", "aesv2.pdf", "aesv3.pdf", "aesv3-r5.pdf",
     "objstm-length-aesv2.pdf", "sig-aesv2.pdf", "direct-rc4-128.pdf", "direct-aesv2.pdf",

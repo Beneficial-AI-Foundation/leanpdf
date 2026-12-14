@@ -14,7 +14,7 @@ Drives the built executables (default targets `worker` and `worker-probe`):
   a thread and a render still work), and the unconfined control child is allowed all of
   them. On Linux (task 18.1, issue #41) the confined child's `prlimit64` on the parent's pid
   fails with the filter's EPERM, while its own (pid 0) re-arms the CPU fence and reads its
-  limit back; the control child may read the parent's limit. `scripts/worker-confinement-test.sh` runs the same probe and prints every line.
+  limit back; the control child may read the parent's limit. `SRC/TOOLS/worker-confinement-test.sh` runs the same probe and prints every line.
 
 Rendering through the confined worker is also covered by the `worker` suite (renders
 byte-equal to in-process rendering), since every `worker` now confines itself.
@@ -47,7 +47,7 @@ def refusesEnvironment (w : System.FilePath) : IO Nat := do
 
 /-- The probe: every confined attempt denied, every control attempt allowed. -/
 def probe (p : System.FilePath) : IO Nat := do
-  let pdf ← IO.FS.realPath "Tests/golden/text/latin.pdf"
+  let pdf ← IO.FS.realPath "SRC/TEST/golden/text/latin.pdf"
   let out ← IO.Process.output
     { cmd := p.toString, args := #["--parent", pdf.toString], stdin := .null
       env := #[("SAFEPDF_PROBE_TOKEN", some "probe-token-value")] }

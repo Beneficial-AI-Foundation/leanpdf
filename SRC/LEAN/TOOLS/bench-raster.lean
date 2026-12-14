@@ -44,7 +44,7 @@ scene (a steady load for gdb sampling).
 
 Run it compiled, not interpreted (the interpreter is far slower):
 
-    scripts/bench-raster.sh [--reps N]
+    SRC/TOOLS/bench-raster.sh [--reps N]
 
 `bench-raster.sh` builds the library, compiles this file with `lean -c` and links it with
 `leanc -O3`, like `bench-flate.sh`; no lakefile target is needed.

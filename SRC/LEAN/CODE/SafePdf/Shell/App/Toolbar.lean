@@ -10,7 +10,7 @@ The Tk-free description of the viewer's toolbar (unverified shell code, total, c
 `#guard`s). The design reference is the toolbar of PDF.js, the viewer built into Firefox
 (Mozilla, Apache-2.0; `web/viewer.html`, `web/viewer.css`, `web/toolbar.js`): layout, sizes,
 colours and behaviour are re-created in Tk by `Viewer`; no PDF.js code or icon file is copied
-(icons are drawn with Tk canvas primitives, `docs/viewer.md`).
+(icons are drawn with Tk canvas primitives, `SRC/DOC/viewer.md`).
 
 * **Layout** (`layout`): left — sidebar toggle (shown with a document; task 9.r9: thumbnails need no outline),
   previous / next page arrows, the page-number field and its "of N" label, then the view-mode

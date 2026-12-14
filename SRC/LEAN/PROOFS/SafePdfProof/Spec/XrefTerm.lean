@@ -23,7 +23,7 @@ Theorems about `Core.Xref.Chain` (task 2.2; generalized by 2.4a from classic tab
   tables (`PrevStep.of_table`) and the xref-stream steps (`PrevStep.of_stream`).
   If a `PrevStep` path from the `startxref` offset reaches an offset that lies on a `PrevStep` cycle, `loadChain` returns an error
   (`loadChain_cycle_rejected`). This covers cycles of every length, including the 1-cycle
-  (`/Prev` = own offset) and the 2-cycle of `Tests/adversarial/xref-prev-{self,cycle}.pdf`,
+  (`/Prev` = own offset) and the 2-cycle of `SRC/TEST/adversarial/xref-prev-{self,cycle}.pdf`,
   whose concrete `"xref /Prev cycle"` errors are checked by `#guard` in `Core.Xref.Chain`
   (as is an xref stream whose `/Prev` is its own offset). The error kind is not pinned there
   (a hybrid `/XRefStm` stream may fail to parse first, a long tail may hit the revision limit).

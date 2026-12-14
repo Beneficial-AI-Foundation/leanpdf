@@ -1,7 +1,7 @@
 /-!
 # Tk shim bindings (task 8.2a; Plan.md §8 native app, §10 `SRC/LEAN/CODE/SafePdf/Shell/`)
 
-Lean side of `c/tk_shim.c` (trusted, unverified shell). Adapted from the sibling project
+Lean side of `SRC/NATIVE/c/tk_shim.c` (trusted, unverified shell). Adapted from the sibling project
 bib-lean's `BibLean/Gui/Shim.lean` (same author/organisation); `photoPut` is new.
 
 The shim owns one Tcl interpreter per process, used only from the thread running `main`.

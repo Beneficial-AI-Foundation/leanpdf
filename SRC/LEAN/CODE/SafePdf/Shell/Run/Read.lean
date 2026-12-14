@@ -2,7 +2,7 @@ import SafePdf.Core.Error
 
 /-!
 # Capped file reads (task 12.1; Plan.md §6 Phase 12 "Capped reads + true strict mode",
-`docs/safety.md` §5 item 0a)
+`SRC/DOC/safety.md` §5 item 0a)
 
 Every whole-file read of untrusted input goes through `readFile`: the PDF opens
 (`Api.openFile`, the inspector's and the viewer's `Inspect.load`), XFDF import

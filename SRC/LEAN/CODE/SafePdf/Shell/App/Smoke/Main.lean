@@ -298,7 +298,7 @@ the vertical mode and write timings (a benchmark).
 SAFEPDF_VIEWER_SMOKE_MODE=lockdown: Tk send and hostile X resources (task 8.7).
 SAFEPDF_VIEWER_SMOKE_MODE=async: rendering on worker threads, placeholders, stale results
 (task 8.8).
-SAFEPDF_VIEWER_DRIVE=1: test hook keeping Tk's send command (scripts/viewer-corpus.sh drives
+SAFEPDF_VIEWER_DRIVE=1: test hook keeping Tk's send command (SRC/TOOLS/viewer-corpus.sh drives
 the viewer through it); without it other X clients cannot send Tcl to the viewer.
 SAFEPDF_VIEWER_SMOKE_MODE=opensettings: the document open settings steps (task 9.r8).
 SAFEPDF_VIEWER_PLATFORM=aqua (smoke runs only): the aqua key mapping on X11.
@@ -321,8 +321,8 @@ def hooksOfEnv : IO Hooks := do
   return { smoke := smk, forceAqua, workerDeadlineMs := deadline, usage := testUsage }
 
 /-- The shim's test options from this process's environment (task 17.6; before task 17.4a/17.6
-`c/tk_shim.c` read them itself, so the shipped viewer did): Tk's `send` kept under
-`SAFEPDF_VIEWER_DRIVE=1` (the drive mode of `scripts/viewer-corpus.sh`); on macOS the
+`SRC/NATIVE/c/tk_shim.c` read them itself, so the shipped viewer did): Tk's `send` kept under
+`SAFEPDF_VIEWER_DRIVE=1` (the drive mode of `SRC/TOOLS/viewer-corpus.sh`); on macOS the
 background mode of a smoke run (task 10.11: `SAFEPDF_VIEWER_SMOKE` set and not empty, unless
 `SAFEPDF_SMOKE_FOREGROUND=1`) and its activation trace (`SAFEPDF_SMOKE_TRACE_ACTIVATION=1`). -/
 def shimOptionsOfEnv : IO Unit := do
@@ -349,8 +349,8 @@ def backend (st : IO.Ref State) : Run.Backend :=
 /-- **The zero-refusal check** (task 17.4b): the monitor's refusal count of the finished run,
 then a forged grant — a read of a path no dialog or command line named, claimed to come from
 an open dialog — must be refused (the count grows by exactly one). Printed on stderr and, under
-`SAFEPDF_SMOKE_REFUSALS=FILE` (set by `scripts/viewer-smoke.sh` and
-`scripts/viewer-corpus.sh`), appended to `FILE` as `refusals N forged refused|ALLOWED`; under
+`SAFEPDF_SMOKE_REFUSALS=FILE` (set by `SRC/TOOLS/viewer-smoke.sh` and
+`SRC/TOOLS/viewer-corpus.sh`), appended to `FILE` as `refusals N forged refused|ALLOWED`; under
 `SAFEPDF_SMOKE_TRACE=1` (a recorded run) the refused operations follow on stderr. -/
 def refusalReport (ctx : Run.Ctx) (args : List String) : IO Unit := do
   let n := (← ctx.state.get).mon.refusals

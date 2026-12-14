@@ -70,7 +70,7 @@ Proven here:
 * `decode_size` — the dispatcher preserves or shrinks the length per predictor.
 * `unfilterRow_spec` — the `ByteArray` row decoder equals the list specification
   `unfilterRowSpec` (structural, with left neighbours read by index from the accumulated
-  output), following `docs/proof-patterns.md` §1. The per-byte function `unfilterByte`
+  output), following `SRC/DOC/proof-patterns.md` §1. The per-byte function `unfilterByte`
   (P3) is shared by spec and implementation; the equivalence covers the indexing.
 -/
 

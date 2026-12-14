@@ -4,7 +4,7 @@ import Tests.ObjRender
 /-!
 # Golden-file test harness (Plan.md §6 Phase 0, §7 item 1)
 
-For every suite registered in `renderers`, each input file under `Tests/golden/<suite>/` is
+For every suite registered in `renderers`, each input file under `SRC/TEST/golden/<suite>/` is
 fed to the suite's pure renderer `ByteArray → String`, and the result is compared with the
 file `<input>.expected` next to it. Files ending in `.expected` or `.md`, and hidden files,
 are not inputs.
@@ -20,7 +20,7 @@ Paths are resolved relative to the current directory: run `lake exe tests` from 
 namespace SafePdf.Tests.Golden
 
 /-- Directory holding one subdirectory per golden suite. -/
-def goldenRoot : System.FilePath := "Tests" / "golden"
+def goldenRoot : System.FilePath := "SRC" / "TEST" / "golden"
 
 /-- Environment variable that switches the runner to regeneration mode. -/
 def updateEnvVar : String := "SAFEPDF_GOLDEN_UPDATE"
@@ -68,7 +68,7 @@ def renderIndirect (bytes : ByteArray) : String :=
   | .ok (io, r) => "ok\n" ++ ObjRender.unlines (ObjRender.renderIndirect io) ++ s!"end: {r}\n"
   | .error e => formatError e
 
-/-- Registry of golden suites: suite name (= directory under `Tests/golden/`) and renderer. -/
+/-- Registry of golden suites: suite name (= directory under `SRC/TEST/golden/`) and renderer. -/
 def renderers : List (String × (ByteArray → String)) :=
   [ ("header", renderHeader),
     ("objects", renderObjects),

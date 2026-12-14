@@ -5,7 +5,7 @@ import Tests.CFFText
 # Glyph outlines and text rendering (task 7.3a)
 
 Plan.md §6 Phase 7 ("glyph outlines through the same path code"). Checks, over the font
-fixtures of Phase 6 (`Tests/fonts/`):
+fixtures of Phase 6 (`SRC/TEST/fonts/`):
 
 * a TrueType glyph (`tiny.ttf` `A`: a quadratic arch over a 600-unit base, control point at
   height 700, so its area is `2/3 · 600 · 700 / 2 = 140000` units²) rendered at 100 px per em:
@@ -346,9 +346,9 @@ def scalerChecks : List String := Id.run do
 
 /-- Run the checks; the number of failures. -/
 def run : IO Nat := do
-  let ttf ← IO.FS.readBinFile "Tests/fonts/tiny.ttf"
-  let t1 ← IO.FS.readBinFile "Tests/fonts/tiny.t1"
-  let cff ← IO.FS.readBinFile "Tests/fonts/tiny.cff"
+  let ttf ← IO.FS.readBinFile "SRC/TEST/fonts/tiny.ttf"
+  let t1 ← IO.FS.readBinFile "SRC/TEST/fonts/tiny.t1"
+  let cff ← IO.FS.readBinFile "SRC/TEST/fonts/tiny.cff"
   let mut failures := 0
   let mut dumps : Array (String × Clip.Image) := #[]
   let report (s : String) : IO Unit := IO.println s!"  FAIL raster-glyph: {s}"

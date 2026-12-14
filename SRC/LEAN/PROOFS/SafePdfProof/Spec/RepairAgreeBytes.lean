@@ -4,7 +4,7 @@ import SafePdfProof.Spec.RepairAgreeFree
 # C4 with a byte-level hypothesis (task 12.7b)
 
 Plan.md §5 (claim C4), §5.4 (the repair path, rules R1/R2), §6 Phase 12 "Proof gaps" (task
-12.7b); `docs/safety.md` §5, gap 1. Removes the "Open" item of `Spec.RepairAgree` (task 12.7)
+12.7b); `SRC/DOC/safety.md` §5, gap 1. Removes the "Open" item of `Spec.RepairAgree` (task 12.7)
 that its H2/H3 speak about the repair scan's hits (`Repair.scanRaw`) rather than the bytes.
 
 ## Header occurrences in the bytes

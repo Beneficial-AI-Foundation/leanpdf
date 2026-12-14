@@ -4,7 +4,7 @@ import SafePdf.Shell.App.Smoke.Save
 # Viewer smoke drivers: the view-mode, scroll, wheel-flow, async, worker, review (9.r4), open-settings, keys, save-dialog and lockdown steps (task 17.4a)
 
 Plan.md §6 "Phase 17 — Capability theorems" (ledger Decisions 17.1 §8): the scripted smoke
-steps of `scripts/viewer-smoke.sh`, moved out of `SafePdf.Shell.App.Viewer` so that the shipped
+steps of `SRC/TOOLS/viewer-smoke.sh`, moved out of `SafePdf.Shell.App.Viewer` so that the shipped
 `viewer` contains no test driver. Only the test executable `viewer-test`
 (`SRC/LEAN/APPS/SafePdfViewerTest.lean`, `SafePdf.Shell.App.Smoke.Main`) imports these modules; the
 dispatcher of the steps is `SafePdf.Shell.App.Viewer.Smoke.smoke`.
@@ -376,7 +376,7 @@ def smokeWheelFlow (st : IO.Ref State) (dir : String) (totalMs : Nat := 140000) 
 
 /-- Smoke steps of non-blocking rendering (`SAFEPDF_VIEWER_SMOKE_MODE=async`, task 8.8; the
 viewer starts with `syncWaitMs := some 0`, so no event waits for a render) on a two-page PDF
-whose page 1 takes the renderer seconds (`scripts/viewer-smoke-pdf.py --slow`). Step 0 (page 1
+whose page 1 takes the renderer seconds (`SRC/TOOLS/viewer-smoke-pdf.py --slow`). Step 0 (page 1
 still rendering at the opening zoom Z0): records the placeholder, starts a Tcl timer that
 counts its runs every 20 ms, and zooms in (`+`, zoom Z1): the event must return at once with
 two renders running. Step 1 (400 ms later): the timer ran meanwhile, page 1 still has no photo,
@@ -749,7 +749,7 @@ def smokeR4 (st : IO.Ref State) (dir : String) : IO Unit := do
   discard <| run ["destroy", "."]
 
 /-- The fixtures of the open-settings smoke step (task 9.r8), opened one after another from
-the directory of the file the viewer started with (`scripts/viewer-smoke.sh` case 1s writes
+the directory of the file the viewer started with (`SRC/TOOLS/viewer-smoke.sh` case 1s writes
 them). -/
 def openSettingsFixtures : List String :=
   ["layout-SinglePage", "layout-OneColumn", "layout-TwoColumnLeft", "layout-TwoColumnRight",
@@ -993,7 +993,7 @@ def smokeSaveDialogs (st : IO.Ref State) (dir : String) : IO Unit := do
   discard <| run ["destroy", "."]
 
 /-- Smoke steps of the Tcl lockdown (`SAFEPDF_VIEWER_SMOKE_MODE=lockdown`, task 8.7), run by
-`scripts/viewer-smoke.sh` with `HOME` holding a hostile `~/.Xdefaults` (script-valued
+`SRC/TOOLS/viewer-smoke.sh` with `HOME` holding a hostile `~/.Xdefaults` (script-valued
 resources that would create the file `pwned`) and, on the same display, a second Tk
 interpreter that tries `send` into the viewer. Step 0 records whether the `send` command
 exists, the registered interpreters and the options the resources target (on the page field,

@@ -287,7 +287,7 @@ def hailMaryMetrics : SimpleMetrics := SimpleMetrics.ofDict id hailMaryDict none
 /-- The font used when `Tf` names no font resource, or one that is not a dictionary (task
 6.12): as MuPDF, the "hail mary" font — one-byte codes, Times-Roman widths, Unicode through
 `StandardEncoding` and the glyph list. A page without `/Resources` (as the encrypted fixtures
-of `Tests/adversarial/encrypted/`) thus keeps its text and its glyph positions. -/
+of `SRC/TEST/adversarial/encrypted/`) thus keeps its text and its glyph positions. -/
 def FontInfo.unknown : FontInfo :=
   { split := .one
     width := fun c => match c with

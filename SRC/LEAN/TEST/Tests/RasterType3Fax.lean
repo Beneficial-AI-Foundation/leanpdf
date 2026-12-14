@@ -11,7 +11,7 @@ mask; without a decoder each glyph was the placeholder, a solid box in the text 
 
 * Decoder unit cases (`Quarantine.CCITT.decode`): hand-assembled Group 4 and Group 3 rows
   (horizontal and vertical modes, `/BlackIs1`, the row cap, limits, a missing initial `EOL`).
-* Fixture `Tests/fixtures-type3/ccitt.pdf` (`python3 -I Tests/fixtures-type3/gen_ccitt.py`):
+* Fixture `SRC/TEST/fixtures-type3/ccitt.pdf` (`python3 -I SRC/TEST/fixtures-type3/gen_ccitt.py`):
   four Type 3 glyphs, each an inline CCITT image mask of another flavour (G4 with `/D [1 0]`,
   G4 plain, G3 1-D byte-aligned `/BlackIs1`, G3 mixed `/K 2` with `/EndOfLine`), at 100 and
   50 pt, and a `[/FlateDecode /CCITTFaxDecode]` image XObject with an indirect `/Columns`.
@@ -26,7 +26,7 @@ open SafePdf.Core.Raster
 open SafePdf.Tests.RasterSubst (Rgb mutoolRef differing)
 
 /-- The fixture's path. -/
-def fixture : System.FilePath := "Tests/fixtures-type3/ccitt.pdf"
+def fixture : System.FilePath := "SRC/TEST/fixtures-type3/ccitt.pdf"
 
 /-- Decode with default limits. -/
 def dec (p : Quarantine.CCITT.Params) (rows : Nat) (b : List UInt8) : Option (List UInt8) :=

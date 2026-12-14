@@ -631,7 +631,7 @@ private def lookup20 : Nat → Option XrefEntry :=
   ("1 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length 2 0 R >>\nstream\n7 0 42\nendstream\nendobj\n"
     ++ "2 0 obj 6 endobj\n").toUTF8 7 == .inr (.int 42)
 
-/-- Bytes of `Tests/adversarial/objstm-self-container.pdf` (378 B, SHA-256 `91dcdb06…41ea`):
+/-- Bytes of `SRC/TEST/adversarial/objstm-self-container.pdf` (378 B, SHA-256 `91dcdb06…41ea`):
 the xref stream (object 4 at offset 223) marks object 5 as type 2 in object stream 5. -/
 private def selfContainerPdf : ByteArray := ⟨#[
   37, 80, 68, 70, 45, 49, 46, 55, 10, 37, 226, 227, 207, 211, 10, 49, 32, 48, 32, 111, 98, 106,

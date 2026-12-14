@@ -7,7 +7,7 @@ import SafePdf.Shell.Worker.Startup
 
 Plan.md §6 "Phase 17 — Capability theorems"; ledger Decisions "2026-12-10 (17.1)" §1. Part of
 the interpreter (`SafePdf.Shell.Run.*`): the worker's `Run.Backend`, whose sandbox fields are
-the raw bindings of `SafePdf.Shell.Worker.Sandbox` (`c/worker_sandbox.c`). This is the only
+the raw bindings of `SafePdf.Shell.Worker.Sandbox` (`SRC/NATIVE/c/worker_sandbox.c`). This is the only
 place those externs are called: by the interpreter's cases for `Op.selfEnvCount`,
 `Op.selfFence`, `Op.selfConfine` and `Op.selfArmCpu`. Everything else (stdio, clock, the font
 read, exit) is `Run.Backend.default`'s.

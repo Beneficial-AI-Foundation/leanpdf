@@ -40,7 +40,7 @@ inductive Colour where
   deriving BEq, Inhabited
 
 /-- Resolved PDF space for interpreting bare codestreams during page rendering.
-See the PDF.js channel-grid comparisons in docs/jpx-pages.md. -/
+See the PDF.js channel-grid comparisons in SRC/DOC/jpx-pages.md. -/
 inductive RenderSpace where
   /-- Device colour, with the arity given by `Colour.pdf`. -/
   | device

@@ -25,7 +25,7 @@ Linux rlimit backstop); one above its CPU time by `SIGXCPU`.
 
 Task 12.c1: once confined, the worker writes one line to stderr naming its confinement and
 fences; a startup failure, the watchdog, `SIGXCPU` and `SIGABRT` each leave one line there too
-(`c/worker_sandbox.c`). The client discards stderr; the tests and the probe print it.
+(`SRC/NATIVE/c/worker_sandbox.c`). The client discards stderr; the tests and the probe print it.
 -/
 
 /-- The worker: the `App` program `Startup.program args` run by the interpreter with the worker's

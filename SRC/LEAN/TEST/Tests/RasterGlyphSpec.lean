@@ -20,7 +20,7 @@ run's path into groups whose fills partition the whole fill's coverage. Pseudo-r
   with random sizes, `Tz`, rises and offsets, `Tm`, `CTM`, and the view (zooms, rotations) —
   plus matrices with **exact rounding ties** (`k/512` px per unit, translations on half
   subpixels: forces the fallback); several coordinate limits;
-* **runs** (fixture pages, `Tests/fonts/` TrueType, Type 1 and CFF programs, 150 random
+* **runs** (fixture pages, `SRC/TEST/fonts/` TrueType, Type 1 and CFF programs, 150 random
   content streams: sizes, `Tz`, `Tc`, `Tw`, `Ts`, `TJ` kerning, `Tm` with skew and rotation,
   `cm` scales): every glyph run's `runPath` equals `runPathSpec`, and the fills of its
   `columnGroups` are disjoint and sum to the whole fill, pixel by pixel.
@@ -294,9 +294,9 @@ def run : IO Nat := do
     failures := failures + 1
     IO.println s!"  FAIL raster-glyph-spec: only {fast} of {nOut} matrices on the fixed-point path"
   -- runs on fixture pages
-  let ttf ← IO.FS.readBinFile "Tests/fonts/tiny.ttf"
-  let t1 ← IO.FS.readBinFile "Tests/fonts/tiny.t1"
-  let cff ← IO.FS.readBinFile "Tests/fonts/tiny.cff"
+  let ttf ← IO.FS.readBinFile "SRC/TEST/fonts/tiny.ttf"
+  let t1 ← IO.FS.readBinFile "SRC/TEST/fonts/tiny.t1"
+  let cff ← IO.FS.readBinFile "SRC/TEST/fonts/tiny.cff"
   let mut runs := 0
   let mut split := 0
   for i in [0:150] do

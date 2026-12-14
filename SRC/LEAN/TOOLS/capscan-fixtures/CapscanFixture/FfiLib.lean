@@ -7,7 +7,7 @@ Plays the role of `SafePdfFfi`: two `@[export]`s, one pure and one that opens a 
 the interpreter module (an export gets no exemption for going through `Run`: it is called from
 C with no reference monitor in front). Its policy (written by `run.sh`) is
 `fx_zoom -` and `fx_open fs fs.query` (`IO.FS.readFile` asks the size first). Compiled into a temporary directory by
-`scripts/capscan-fixtures/run.sh`; never part of the build.
+`SRC/TOOLS/capscan-fixtures/run.sh`; never part of the build.
 -/
 
 namespace CapscanFixture.FfiLib

@@ -15,9 +15,9 @@ Run from the repository root after the executables' root modules are built:
     lake env lean --run SRC/LEAN/TOOLS/capscan.lean --selftest   # synthetic-graph unit cases
     lake env lean --run SRC/LEAN/TOOLS/capscan.lean --emit-policy  # the C-API policy lines needed now
 
-`scripts/check-hygiene.sh` builds the three root modules' `.olean`s (no Tk needed: only
+`SRC/TOOLS/check-hygiene.sh` builds the three root modules' `.olean`s (no Tk needed: only
 linking `viewer` needs Tk) and the `SafePdfFfi` library, runs the first two commands above,
-then the planted-module fixtures (`scripts/capscan-fixtures/run.sh`). Exit code 0 = clean,
+then the planted-module fixtures (`SRC/TOOLS/capscan-fixtures/run.sh`). Exit code 0 = clean,
 1 = violation, stale allowlist entry or C-API policy breach, 2 = usage or missing `.olean`.
 
 ## What is scanned
@@ -85,10 +85,10 @@ fails the scan, so the list only shrinks honestly. **It must be empty at M17.**
 
 ## The C API (task 18.4)
 
-The `SafePdfFfi` exports are called straight from C (`macos/safepdf_core.c`); they are plain
+The `SafePdfFfi` exports are called straight from C (`SRC/NATIVE/macos/safepdf_core.c`); they are plain
 `IO`, not `App` programs, so no reference monitor stands in front of them and the "only through
 `Run`" rule does not describe them. Instead each export's effects are **recorded**:
-`scripts/capscan-ffi-policy.txt` gives, per C symbol, the capability classes it may reach
+`SRC/TOOLS/capscan-ffi-policy.txt` gives, per C symbol, the capability classes it may reach
 (`capClass`: `fs`, `fs.query`, `env`, `self-path`, `spawn`, `process`, `exit`, `stdio`, `clock`,
 `random`, `net`, `async`, `extern:NAME`), and `[init:SafePdfFfi]` those of the library's
 initialisers. The scan imports the library's root modules (read from `lakefile.lean`) into one
@@ -103,7 +103,7 @@ that later runs it.
 
 The decision procedure is the pure `check` over a `Graph` (constants → module, value
 references, primitive reason) and the pure `judge` over its results and the allowlist. The
-`--selftest` mode feeds them synthetic graphs (instant). `scripts/capscan-fixtures/run.sh`
+`--selftest` mode feeds them synthetic graphs (instant). `SRC/TOOLS/capscan-fixtures/run.sh`
 compiles a few planted modules into a temporary directory with `lean -o` (seconds: they
 import only `Init`/`Std`) and runs the real environment extraction on them through the
 `--exe`/`--project`/`--run`/`--allow`/`--search` options below.
@@ -118,7 +118,7 @@ import only `Init`/`Std`) and runs the real environment extraction on them throu
     --verbose           list every violation (default: only those outside the allowlist)
     --ffi NAME=M1,M2    scan this C-API library (its root modules) instead of `SafePdfFfi`
                         (repeatable; --exe or --ffi drop every built-in target)
-    --policy FILE       the C-API policy (default `scripts/capscan-ffi-policy.txt`)
+    --policy FILE       the C-API policy (default `SRC/TOOLS/capscan-ffi-policy.txt`)
     --emit-policy       print the policy lines the C-API exports need now, do not judge
 
 This file is outside the library and is never imported.
@@ -714,7 +714,7 @@ structure Opts where
   selftest : Bool := false
   /-- C-API libraries given with `--ffi` (name, root modules). -/
   ffi : List (String × List Name) := []
-  /-- The C-API policy file (`none`: the built-in `scripts/capscan-ffi-policy.txt`). -/
+  /-- The C-API policy file (`none`: the built-in `SRC/TOOLS/capscan-ffi-policy.txt`). -/
   policy : Option System.FilePath := none
   /-- Print the policy the C-API exports currently need, instead of judging. -/
   emitPolicy : Bool := false
@@ -850,7 +850,7 @@ def run (args : List String) : IO UInt32 := do
   if o.emitPolicy then
     for u in uses do IO.println (policyLine u)
     return 0
-  let polPath := o.policy.getD "scripts/capscan-ffi-policy.txt"
+  let polPath := o.policy.getD "SRC/TOOLS/capscan-ffi-policy.txt"
   let pol ← if ffis.isEmpty then pure [] else do
     let text ← try IO.FS.readFile polPath catch e => do
       IO.eprintln s!"capscan: cannot read the C-API policy {polPath}: {e}"; return 2

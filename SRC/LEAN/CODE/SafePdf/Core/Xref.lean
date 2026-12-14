@@ -754,7 +754,7 @@ private def fsx (s : String) (window : Nat := 1024) : Sum String Nat :=
 /-- Test helper: `n` spaces, used as padding so that offsets fall inside the input. -/
 private def pad (n : Nat) : String := "".pushn ' ' n
 
-/-- The tail of `Tests/adversarial/minimal-valid.pdf` from byte 404 (its `xref` keyword). -/
+/-- The tail of `SRC/TEST/adversarial/minimal-valid.pdf` from byte 404 (its `xref` keyword). -/
 private def minimalTail : String :=
   "xref\n0 6\n0000000000 65535 f \n0000000015 00000 n \n0000000064 00000 n \n" ++
   "0000000121 00000 n \n0000000247 00000 n \n0000000334 00000 n \n" ++

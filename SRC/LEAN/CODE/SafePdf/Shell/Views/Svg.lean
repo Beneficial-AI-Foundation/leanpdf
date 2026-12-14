@@ -42,7 +42,7 @@ observer.
   addition as **warned**; they are still covered (the operator is known, the input was bad).
 * Covered also includes the operators the interpreter deliberately treats as placeholders or
   no-ops in phase 5: `sh` (placeholder shading), `d0`/`d1`, marked content.
-  `scripts/corpus/opcoverage.py` reports a second, stricter fraction excluding those. (`gs`
+  `SRC/TOOLS/corpus/opcoverage.py` reports a second, stricter fraction excluding those. (`gs`
   and `Do` are resolved since task 5.2b.)
 * Coverage = covered / all operator occurrences. Tokenizer recoveries (dropped operands,
   stray delimiters) are not operators; they are reported as tokenizer warnings, and a page

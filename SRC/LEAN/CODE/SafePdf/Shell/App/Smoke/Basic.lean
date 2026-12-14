@@ -5,7 +5,7 @@ import SafePdf.Shell.Run.Tk
 # Viewer smoke drivers: the event helpers and the text, toolbar, navigation, menubar, marks and bubble steps (task 17.4a)
 
 Plan.md §6 "Phase 17 — Capability theorems" (ledger Decisions 17.1 §8): the scripted smoke
-steps of `scripts/viewer-smoke.sh`, moved out of `SafePdf.Shell.App.Viewer` so that the shipped
+steps of `SRC/TOOLS/viewer-smoke.sh`, moved out of `SafePdf.Shell.App.Viewer` so that the shipped
 `viewer` contains no test driver. Only the test executable `viewer-test`
 (`SRC/LEAN/APPS/SafePdfViewerTest.lean`, `SafePdf.Shell.App.Smoke.Main`) imports these modules; the
 dispatcher of the steps is `SafePdf.Shell.App.Viewer.Smoke.smoke`.

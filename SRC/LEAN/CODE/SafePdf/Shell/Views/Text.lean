@@ -10,7 +10,7 @@ import SafePdf.Shell.Views.Svg
 Plan.md §6 Phase 6 (exit M6: "text extraction ≥ 98% similarity vs pdfium/MuPDF on corpus
 (normalized edit distance); all glyph positions within tolerance"), the M6 row of the MVP /
 visibility track, and §7 (measured success on the corpus: the differential comparator
-`Tests/differential/text.py` reads the `--json` form of this view).
+`SRC/TEST/differential/text.py` reads the `--json` form of this view).
 
 The document is opened in the parse's session (`Pages.docOf`, as the `pages` and `svg` views);
 the text of a page is `Core.Text.extractDocPage limits doc page budget` with the default

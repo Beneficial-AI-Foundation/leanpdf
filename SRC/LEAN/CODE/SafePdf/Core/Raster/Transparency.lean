@@ -115,7 +115,7 @@ as the specification `renderTxSpec` (section 7); `renderTx` gives the same bytes
   patches of the rectangles changed since it began instead of a page copy, and each knockout
   element is painted, shaped and merged only over its bound, in reused scratch buffers.
 
-`scripts/bench-raster.sh` (612 × 792, compiled): 100 groups at alpha 0.5: 1586 → 9 ms
+`SRC/TOOLS/bench-raster.sh` (612 × 792, compiled): 100 groups at alpha 0.5: 1586 → 9 ms
 (167 ms without bounds); luminosity-masked full-page fill: 62 → 9 ms; 1000 `Multiply`
 rectangles: 61.7 s → 12 ms (1.7 s without bounds). `Glyph.painterG` does not set `bound` yet:
 it gets the "without bounds" figures until it does.

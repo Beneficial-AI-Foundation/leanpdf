@@ -5,7 +5,7 @@ import Tests.Golden
 /-!
 # Golden tests of the `xref`, `revisions` and `repair` inspector views (task 2.8)
 
-Each input under `Tests/golden/xref/` is rendered with the deterministic text forms of the
+Each input under `SRC/TEST/golden/xref/` is rendered with the deterministic text forms of the
 three views of `SafePdf.Shell.Views.Xref` (no timings) under `Limits.default`, separated by
 `--- <view>` lines, and compared with `<input>.expected` by `Tests.Golden.runCase`
 (Plan.md §6 Phase 2, milestone M2 inspector views). `SAFEPDF_GOLDEN_UPDATE=1` regenerates.

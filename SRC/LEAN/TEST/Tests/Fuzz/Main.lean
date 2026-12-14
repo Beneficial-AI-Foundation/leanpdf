@@ -20,7 +20,7 @@ Usage:
 lake exe fuzz [--iters N] [--seed S] [--max-len L] [--slow-ms T] [--seeds DIR]...
 ```
 Defaults: 10000 iterations, seed 1, max length 4096, slow threshold 100 ms, seed
-directories `Tests/adversarial` and `corpus` (missing directories are skipped).
+directories `SRC/TEST/adversarial` and `corpus` (missing directories are skipped).
 
 Exit code: 0 when the campaign completes; 1 if the shell part raised an uncaught exception;
 2 on bad arguments. Since the entry points are pure and total, they cannot crash; a hang
@@ -301,7 +301,7 @@ def hashHex (hash : UInt64) : String :=
 the input hash (same arguments → same summary lines, apart from timing-dependent slow
 counts; the slowest-call times are on a separate `timing` line). -/
 def campaign (cfg : Config) : IO Unit := do
-  let seeds ← loadSeeds (cfg.seedDirs.getD ["Tests/adversarial", "corpus"])
+  let seeds ← loadSeeds (cfg.seedDirs.getD ["SRC/TEST/adversarial", "SRC/TEST/corpus"])
   IO.println s!"fuzz: iters={cfg.iters} seed={cfg.seed} max-len={cfg.maxLen} seeds={seeds.size}"
   let mut g : Rng := ⟨cfg.seed.toUInt64⟩
   let mut stats : Array Stat := entryNames.map (fun _ => {})

@@ -4,9 +4,9 @@
 Plan.md §6 Phase 12, "One budget per user operation": memory reserved for concurrent page
 buffers, thumbnails and caches **before dispatch**; a **shared work allowance** through a
 search, export or render; worker ceilings and deadlines enforced outside Lean's cost model
-(`docs/safety.md` §5). This module is the pure, Tk-free accounting model the viewer
+(`SRC/DOC/safety.md` §5). This module is the pure, Tk-free accounting model the viewer
 (`SafePdf.Shell.App.Viewer`) runs; the worker's ceilings are applied by
-`SafePdf.Shell.Worker.Sandbox.fence`. The numbers are published in `docs/viewer.md`
+`SafePdf.Shell.Worker.Sandbox.fence`. The numbers are published in `SRC/DOC/viewer.md`
 ("Budgets and ceilings").
 
 * **Reservation pool** (`Pool`). Every render of a page, every thumbnail and every text or
@@ -53,7 +53,7 @@ namespace SafePdf.Shell.App.Budget
 /-- `n` mebibytes, in bytes. -/
 def mib (n : Nat) : Nat := n * 1048576
 
-/-- **The published ceilings** (`docs/viewer.md`, "Budgets and ceilings"). -/
+/-- **The published ceilings** (`SRC/DOC/viewer.md`, "Budgets and ceilings"). -/
 structure Ceilings where
   /-- Bytes the viewer may have reserved for work in flight (page renders, thumbnails, text
   requests, Save and XFDF export; their reply frames and decoded images, the output bytes):
@@ -97,7 +97,7 @@ structure Ceilings where
   macOS 26 (`footprint`), budgeted 160 MiB. -/
   baseBytes : Nat := mib 160
   /-- Peak resident memory of the viewer process in the interleave scenario (MiB,
-  `scripts/interleave.sh`). -/
+  `SRC/TOOLS/interleave.sh`). -/
   viewerRssMiB : Nat := 1024
   /-- Peak resident memory of one worker process in the interleave scenario (MiB). -/
   workerRssMiB : Nat := 512

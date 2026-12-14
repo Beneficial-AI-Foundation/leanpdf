@@ -411,7 +411,7 @@ def run : IO Nat := do
   -- fill+stroke text (`2 Tr`) with `CA 0.5` (one glyph run; the renderer gives it MuPDF's
   -- knockout group, `Transparency.splitRun?`): no pixel shows the blue stroke over the red fill
   -- ((127, 0, 128)); the stroke shows over the page ((127, 127, 255)) and the fill shows red.
-  let ttf ← IO.FS.readBinFile "Tests/fonts/tiny.ttf"
+  let ttf ← IO.FS.readBinFile "SRC/TEST/fonts/tiny.ttf"
   let textPdf (ca : String) := RasterGlyph.resPage
     s!"<< /Font << /F1 5 0 R >> /ExtGState << /K << /CA {ca} >> >> >>"
     "/K gs BT /F1 100 Tf 2 Tr 6 w 1 0 0 rg 0 0 1 RG 20 20 Td (A) Tj ET"
