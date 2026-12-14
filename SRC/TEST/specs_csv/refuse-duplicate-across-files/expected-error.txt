@@ -1,0 +1,1 @@
+SRC/LEAN/SPECS/SPECS_FOR_HUMANS/Stability/U.lean:4: duplicate spec name `ok_spec` (first at SRC/LEAN/SPECS/SPECS_FOR_HUMANS/Stability/T.lean:4)
