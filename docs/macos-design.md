@@ -122,11 +122,15 @@ exported `Save` logic plans the incremental update, native panels and file I/O w
 17.1 §9). Since the Swift shell does the file I/O, the list of files the app touched is kept by
 the Swift shell itself (`macos/App/FilesTouched.swift`): each open (`Document.init`, every way
 in), save, XFDF export and import and attachment save records its path, and Window → Files
-Touched shows the list. This is a Swift-side log, **CI-enforced, not proven** (the self-test
-checks it after an open and a save; the App Sandbox and `scripts/capability-scan.py` enforce
-what the app can reach); the Tk viewer's panel is the proven one, the Lean reference monitor's
-log (`Effect.filesTouched_eq_fsOps`). The window is not a `Menu.Cmd`, so the C API's command
-table is unchanged.
+Touched shows the list. This is a Swift-side record, **checked by tests, not proven**: the log
+is what the Swift code records at those call sites, and nothing checks that it is complete; the
+self-test (in CI) checks that an open, a save, an XFDF export and an XFDF import are logged (an
+attachment save is not checked). `scripts/capability-scan.py` (CI) checks the built app for
+camera, microphone and network references, not file access. The app is signed ad hoc with no
+entitlements, so it does not run under the App Sandbox (future work, `docs/safety.md` §2.4);
+nothing confines what it can reach. The Tk viewer's panel is the proven one, the Lean
+reference monitor's log (`Effect.filesTouched_eq_fsOps`). The window is not a `Menu.Cmd`, so
+the C API's command table is unchanged.
 
 ## 4. Tasks (ledger Phase 11, 11.3a–11.6)
 
