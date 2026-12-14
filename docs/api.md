@@ -94,7 +94,10 @@ All coordinates are exact rationals (`Rat`) in PDF page space (points, origin bo
 | `textString bytes` | decode a PDF text string (UTF-16BE / UTF-8 with BOM, else PDFDocEncoding) |
 
 `Target`: `none`, `page index fit`, `danglingDest fit` (a destination whose page is not in the
-document), `unresolved name`, `uri uri`, `action kind` (other actions: never executed or
+document), `unresolved name`, `uri uri` (the `/URI` string's bytes, one character per byte
+— a URI is an ASCII string, not a text string, so it is not decoded; the viewers show it
+through `Links.uriText`, which percent-encodes every byte outside printable ASCII, so links
+and outline items show the same address), `action kind` (other actions: never executed or
 followed). `Error`: `pdf e` (a core `SafePdf.Error`: malformed, limit exceeded,
 unsupported, reference cycle, encryption), `repairRefused e` (strict mode: the strict path
 failed with the non-final error `e`; the repair path was not run), `pageOutOfRange i n`,
