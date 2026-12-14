@@ -63,9 +63,9 @@ spec. This file proves, for every successful `Core.Write.Incremental.writeAnnots
    as a dictionary under that number and generation, is below the old `/Size` and is no
    page object, and the re-opened result fetches **exactly its new dictionary** under the
    same number and generation. `writeUpdate_edits` says the plan covers exactly the given
-   edits. `c7Update` bundles them. The 9.5a statements (`writeAnnots_*`, `c7`) are
-   unchanged and are now corollaries (for `writeAnnots`, every page plan removes nothing,
-   `plan_removed`, and nothing is superseded, `plan_sups`). Two helper lemmas about a page
+   edits. `save_edits_appends_only` bundles them. The 9.5a statements (`writeAnnots_*`,
+   `save_appends_only`) are unchanged and are now corollaries (for `writeAnnots`, every page
+   plan removes nothing, `plan_removed`, and nothing is superseded, `plan_sups`). Two helper lemmas about a page
    plan, `newDict_annots` and `annotItems_newDict`, now take the hypothesis
    `pp.removed = []`; their general forms are `newDict_annots_kept` and
    `annotItems_newDict_kept`.
@@ -83,7 +83,8 @@ spec. This file proves, for every successful `Core.Write.Incremental.writeAnnots
    rewritten pages and superseded objects, which fetch as dictionaries and therefore cannot
    be a `/Length` value or an object-stream container (`keys_cases`, `keys_notLen`).
    `c7Value` (general writer), `c7Value_plain` (unencrypted, no side condition) and
-   `c7ValueAnnots` (`writeAnnots`) bundle it next to the unchanged `c7` / `c7Update`.
+   `c7ValueAnnots` (`writeAnnots`) bundle it next to the unchanged `save_appends_only` /
+   `save_edits_appends_only`.
 8a. **No side condition** (task 9.5e2; `writeUpdate_value'`, `writeAnnots_value'`,
    `c7Value'`, `c7ValueAnnots'`): fact 8 for *every* successful write — also a direct
    trailer `/Encrypt` dictionary, and an indirect one that the update supersedes (rule W11
@@ -97,8 +98,8 @@ spec. This file proves, for every successful `Core.Write.Incremental.writeAnnots
    corollaries; `WritePrefix.crypt_eq_of_ref` (the 9.5e route for an indirect `/Encrypt`) is
    kept, no longer needed.
 
-`c7` bundles 1–5; `c7Update` bundles 1–5 and 7 for the general writer; `c7Value` adds 8,
-`c7Value'` adds 8a.
+`save_appends_only` bundles 1–5; `save_edits_appends_only` bundles 1–5 and 7 for the general
+writer; `c7Value` adds 8, `c7Value'` adds 8a.
 
 ## What is proved by construction, what by the writer's self-check
 
@@ -1081,7 +1082,7 @@ theorem writeAnnots_value' {limits : Limits} {doc : Doc.Doc} {marks : Marks}
 
 (The object-value form of "every other object unchanged" is `c7ValueAnnots`,
 `writeAnnots_value`.) -/
-theorem c7 {limits : Limits} {doc : Doc.Doc} {marks : Marks} {aux : List AuxStream}
+theorem save_appends_only {limits : Limits} {doc : Doc.Doc} {marks : Marks} {aux : List AuxStream}
     {out : ByteArray}
     (h : writeAnnots limits doc marks aux ivSeed = .ok out) :
     (∃ u, out = doc.file.bytes ++ u) ∧
@@ -1123,8 +1124,8 @@ successful `writeUpdate limits doc edits sups aux ivSeed = .ok out`:
   followed by fresh references that fetch exactly the added dictionaries;
 * every superseded object existed as a dictionary under its number and generation, and
   `out` fetches exactly its new dictionary there. -/
-theorem c7Update {limits : Limits} {doc : Doc.Doc} {edits : Edits} {sups : List Supersede}
-    {aux : List AuxStream} {out : ByteArray}
+theorem save_edits_appends_only {limits : Limits} {doc : Doc.Doc} {edits : Edits}
+    {sups : List Supersede} {aux : List AuxStream} {out : ByteArray}
     (h : writeUpdate limits doc edits sups aux ivSeed = .ok out) :
     (∃ u, out = doc.file.bytes ++ u) ∧
     ∃ p revs sec' tr' off' d',
@@ -1174,12 +1175,12 @@ theorem openFile_self {limits : Limits} {bytes : ByteArray} {doc : Doc.Doc}
   exact h1
 
 /-- **C7 at the value level, general writer, no side condition** (tasks 9.5e, 9.5e2;
-alongside `c7Update`, whose statement is unchanged). For every successful
+alongside `save_edits_appends_only`, whose statement is unchanged). For every successful
 `writeUpdate limits doc edits sups aux ivSeed = .ok out` of a document opened from its bytes
 (`openFile_self` for `Doc.openDoc`) — unencrypted, or encrypted with a direct trailer
 `/Encrypt` dictionary or an indirect one (superseded or not) — the plan `p` and the strictly
-opened result `d'` are those of `c7Update`, the result has exactly the original's decryption
-state, and every object number not in `p.keys` fetches exactly as in the original (every
+opened result `d'` are those of `save_edits_appends_only`, the result has exactly the original's
+decryption state, and every object number not in `p.keys` fetches exactly as in the original (every
 successful `getObject`, any generation). -/
 theorem c7Value' {limits : Limits} {doc : Doc.Doc} {edits : Edits} {sups : List Supersede}
     {aux : List AuxStream} {out : ByteArray}
@@ -1193,14 +1194,15 @@ theorem c7Value' {limits : Limits} {doc : Doc.Doc} {edits : Edits} {sups : List 
   obtain ⟨d', hd, hc, hv⟩ := writeUpdate_value' h hd0 hp
   exact ⟨p, d', hp, hd, hc, hv⟩
 
-/-- **C7 at the value level, general writer** (task 9.5e; alongside `c7Update`, whose
-statement is unchanged). For every successful `writeUpdate limits doc edits sups aux ivSeed = .ok out`
-of a document opened from its bytes (`openFile_self` for `Doc.openDoc`): the plan `p` and the
-strictly opened result `d'` are those of `c7Update`, and if the encryption dictionary is kept
-(`EncKept`: unencrypted, or `/Encrypt` an indirect object not in `p.keys`) the result has the
-original's decryption state and every object number not in `p.keys` fetches exactly as in
-the original (every successful `getObject`, any generation). Since task 9.5e2 a corollary
-of `c7Value'`, which drops the `EncKept` condition. -/
+/-- **C7 at the value level, general writer** (task 9.5e; alongside `save_edits_appends_only`,
+whose statement is unchanged). For every successful
+`writeUpdate limits doc edits sups aux ivSeed = .ok out` of a document opened from its bytes
+(`openFile_self` for `Doc.openDoc`): the plan `p` and the strictly opened result `d'` are
+those of `save_edits_appends_only`, and if the encryption dictionary is kept (`EncKept`:
+unencrypted, or `/Encrypt` an indirect object not in `p.keys`) the result has the original's
+decryption state and every object number not in `p.keys` fetches exactly as in the original
+(every successful `getObject`, any generation). Since task 9.5e2 a corollary of `c7Value'`,
+which drops the `EncKept` condition. -/
 theorem c7Value {limits : Limits} {doc : Doc.Doc} {edits : Edits} {sups : List Supersede}
     {aux : List AuxStream} {out : ByteArray}
     (h : writeUpdate limits doc edits sups aux ivSeed = .ok out)
@@ -1223,7 +1225,7 @@ theorem c7Value_plain {limits : Limits} {doc : Doc.Doc} {edits : Edits} {sups : 
   obtain ⟨p, d', hp, hd, hv⟩ := c7Value h hd0
   exact ⟨p, d', hp, hd, (hv (encKept_plain p hplain)).2⟩
 
-/-- **C7 at the value level for `writeAnnots`** (task 9.5e; alongside `c7`). -/
+/-- **C7 at the value level for `writeAnnots`** (task 9.5e; alongside `save_appends_only`). -/
 theorem c7ValueAnnots {limits : Limits} {doc : Doc.Doc} {marks : Marks} {aux : List AuxStream}
     {out : ByteArray} (h : writeAnnots limits doc marks aux ivSeed = .ok out)
     (hd0 : Open.openFile limits doc.file.bytes = .ok doc.file) :
@@ -1234,7 +1236,7 @@ theorem c7ValueAnnots {limits : Limits} {doc : Doc.Doc} {marks : Marks} {aux : L
   c7Value h hd0
 
 /-- **C7 at the value level for `writeAnnots`, no side condition** (tasks 9.5e, 9.5e2;
-alongside `c7`): see `c7Value'`. -/
+alongside `save_appends_only`): see `c7Value'`. -/
 theorem c7ValueAnnots' {limits : Limits} {doc : Doc.Doc} {marks : Marks} {aux : List AuxStream}
     {out : ByteArray} (h : writeAnnots limits doc marks aux ivSeed = .ok out)
     (hd0 : Open.openFile limits doc.file.bytes = .ok doc.file) :

@@ -38,8 +38,8 @@ no panics, no `sorry` — and the properties are machine-checked theorems, not g
 | Property | Status today | Key evidence |
 |---|---|---|
 | S1 memory safety | holds (argued, not a theorem) | an argument from Lean's type system and the core's source rules (no `unsafe`, no FFI, no `partial`, no panics or `!` indexing), checked by the CI hygiene guard; axiom audit (`propext`/`Classical.choice`/`Quot.sound` only) |
-| S2 totality on **any** input | **proven** | `loadChain_terminates` (no fuel); xref `/Prev` cycles, cyclic `/Length`, self-containing object streams, `/Kids` cycles all rejected with `Error.cycle` in < 0.01 ms (M2) |
-| S3 resource bounds | **proven**, per operation | decode output + work bounds (`decodeStream_size_le`, `flateDecodeW_steps_le`), a decode budget threaded through the open, ops/page bounds; 74 decompression-bomb cases rejected with `limitExceeded` (M3). Each per-page API call starts a **fresh** budget, so repeated calls (concurrent renders, thumbnails) multiply it; since 12.3 the viewer's work in flight is reserved in one pool and a search shares one allowance, and the worker has OS memory/CPU fences; since 12.3b the live Tk photos have their own pool, Save and XFDF export reserve their output, a page image is capped at 10 Mpx and each worker request has one decode budget (§5 item 0c) |
+| S2 totality on **any** input | **proven** | `loadChain_terminates` (no fuel; the chain reader's parses are at most the file size and `maxRevisions`, `loadChain_reads_bounded`); xref `/Prev` cycles, cyclic `/Length`, self-containing object streams, `/Kids` cycles all rejected with `Error.cycle` in < 0.01 ms (M2) |
+| S3 resource bounds | **proven**, per operation | decode output + work bounds (`decodeStream_size_le`, `flateDecodeW_steps_le`), a decode budget per operation (1 GiB at the defaults; one page's content streams decode within it, `page_contents_within_budget`) threaded through the open, ops/page bounds; 74 decompression-bomb cases rejected with `limitExceeded` (M3). Each per-page API call starts a **fresh** budget, so repeated calls (concurrent renders, thumbnails) multiply it; since 12.3 the viewer's work in flight is reserved in one pool and a search shares one allowance, and the worker has OS memory/CPU fences; since 12.3b the live Tk photos have their own pool, Save and XFDF export reserve their output, a page image is capped at 10 Mpx and each worker request has one decode budget (§5 item 0c) |
 | S4 no ambient authority | holds | the core's type contains no `IO` — compiler-checked |
 | S5 unverified-code isolation | holds (vacuously strong) | no FFI decoders at all: even JPEG is pure Lean in `Quarantine/`, held to core hygiene rules — a source-code boundary; the process boundary is separate: pages render in the confined worker (§2.4), while the GUI process parses the file itself and is not sandboxed |
 | S6 unambiguity | **proven** | one winner per object id across incremental updates, newest-revision-wins (`Spec.Unambiguous`) — the *ambiguity* half of shadow attacks: it settles which revision we display; signatures and other viewers' precedence rules are out of scope |
@@ -47,7 +47,7 @@ no panics, no `sorry` — and the properties are machine-checked theorems, not g
 | S8 never modify in place | holds | explicit save emits `bytes ++ update` to a new file (or atomic temp+rename after the user confirms); the original bytes are a prefix |
 | C2/C3/C6 text & geometry | **proven**, scoped | coordinate round-trips, glyph provenance; C6 (`pageText_glyphs`, stated for page content with annotations off) ties extracted glyphs to the display items of extraction's own interpreter run; rendering is a separate run, which the theorem does not cover — a *provenance* theorem: invisible text (`Tr 3`, OCR layers) is kept by default (`includeInvisible`), so search and copy can surface text not visible on the page |
 | C5 spec ↔ implementation | **proven** | lexer, object parser (round-trip `parseObject_print`), interpreter (`step_iff_exec`) each proven ≡ their denotational spec |
-| C7 conservative writes | **proven**, per rule | `writeAnnots doc marks = bytes ++ update`; for the add-only writer the strict re-parse yields every original object unchanged (xref-entry *and* value level: `c7`, `c7Value'`); edit/delete (`c7Update`) supersedes objects by design, and the preserved prefix means a deleted note's text stays recoverable in the file (§4); validated by re-opening before anything is written |
+| C7 conservative writes | **proven**, per rule | `writeAnnots doc marks = bytes ++ update`; for the add-only writer the strict re-parse yields every original object unchanged (xref-entry *and* value level: `save_appends_only`, `c7Value'`); edit/delete (`save_edits_appends_only`) supersedes objects by design, and the preserved prefix means a deleted note's text stays recoverable in the file (§4); validated by re-opening before anything is written |
 | Raster faithfulness | tested, not proven (by design) | pixel differential vs MuPDF: 2,435/2,450 corpus pages within threshold (99.39%, M7) |
 
 **How the core's rules are checked** (`scripts/check-hygiene.sh`, CI on every commit; issue #43,
@@ -391,8 +391,8 @@ security review; those items protect the user even if every current theorem is c
 
 ### Close the stated proof gaps
 1. **C4 conservativity as a theorem** — proven: *precedence* (a successful strict open wins,
-   `openBytes_strict`) and, under explicit hypotheses, agreement (`RepairAgree.c4`: for a
-   strict-openable file without encryption whose repair scan finds the same root and no
+   `openBytes_strict`) and, under explicit hypotheses, agreement
+   (`RepairAgree.repair_agrees_with_strict`: for a strict-openable file without encryption whose repair scan finds the same root and no
    compressed entries, among other conditions, the repair path opens it with the same bytes,
    section and root and the same result for every `getObject`). Without the hypotheses the
    paths can differ: the golden fixture `Tests/golden/xref/repair-diff.pdf` shows an

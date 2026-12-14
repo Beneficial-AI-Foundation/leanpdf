@@ -2117,7 +2117,7 @@ appended to the 2,215,272-byte original).
   removes only the old definition of page 1 (`91 0 obj`, superseded by the update: the same
   dictionary plus `/Annots [5958 0 R 5959 0 R 5960 0 R 5961 0 R]`) and adds the new objects
   5958–5965; every other object's pretty-printed tree is identical. The general statement is
-  proved (`Spec.Write.c7`, `c7Update`, value level `c7Value'`/`c7ValueAnnots'`) and tested on
+  proved (`Spec.Write.save_appends_only`, `save_edits_appends_only`, value level `c7Value'`/`c7ValueAnnots'`) and tested on
   fixtures, encrypted fixtures and the corpus by `Tests/WriteIncremental.lean` ("every original
   object … fetches identically", checks `original objects unchanged` / `objects not written
   unchanged`) and `Tests/WriteAnnots.lean`.
