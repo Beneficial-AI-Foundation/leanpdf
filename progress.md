@@ -37,7 +37,7 @@ Design document: Plan.md
 | 11 | `phase-11-macos-shell` | `origin/main` (was `phase-10-polish` until #15 merged; main merged in 2026-11-24) | [#16](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/16) | merged (2026-11-24; ready after CI green on 235f47b, merged into main with a merge commit at the human's request; carries Phase 12 too) |
 | 12 | `phase-11-macos-shell` (no separate branch: Phase 12 was built on the Phase 11 branch) | `origin/main` | [#16](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/16) | merged (2026-11-24, with Phase 11; M12 ticked) |
 | 17 | `phase-17-capability-theorems` | `origin/main` (independent of the in-flight #25/#35 at the human's request) | [#37](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/37) | ready (2026-12-10; M17 ticked; CI green on 2f25e2d incl. macos) |
-| 18 | `phase-18-audit-response` | `origin/main` | [#47](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/47) | awaiting-ci |
+| 18 | `phase-18-audit-response` | `origin/main` | [#47](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/47) | ready (2026-12-14; M18 ticked; CI green on 3386f68 incl. macos; release dry run green on every build) |
 States: none · draft · awaiting-ci · ready (<date>) · changes-requested · merged · closed.
 
 ## Phase 0 — Infrastructure
@@ -1009,3 +1009,4 @@ Tasks the human has deferred; the loop does not select them and they do not keep
 * 2026-12-14 — 18.12 (solo, the human's answer "2"): release matrix moves macOS to `macos-15` and drops the Intel entry; committed locally while CI on a9f0113 runs (a push would cancel it)
 * 2026-12-14 — CI on a9f0113 green (both runs: build, viewer, macos, lean4lean, compiled-vs-interpreted, differential-objects); release dry run 49350587037 confirms 18.10 on the arm64 runner (cancelled afterwards: the queued Intel job held its logs); 18.12 pushed (3386f68), release dry run 49354291287 started
 * 2026-12-14 — 18.12 evidence: release dry run 49354291287 on 3386f68, every build job green (macos-15 included), publish skipped by the tag gate
+* 2026-12-14 — phase 18 milestone: PR #47 marked ready for review (CI green on 3386f68: build, viewer, macos, lean4lean, compiled-vs-interpreted, differential-objects; release dry run 49354291287 green)
