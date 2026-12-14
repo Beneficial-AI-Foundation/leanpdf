@@ -528,7 +528,9 @@ def numericEscape : List Char → Bool
 
 /-- **The words of a script**, conservatively: the tokens of the text as written and of the
 text with backslash sequences resolved (`unescape`). Over-approximates the command names
-Tcl could see. -/
+that appear literally in the text, as written or after backslash substitution; it does not
+cover names computed when the script runs (`[string cat op en]`, a variable's value, a
+`subst` result), so it is a check on the text, not on what Tcl will execute. -/
 def scriptTokens (s : String) : List String :=
   tokens s ++ tokens (String.ofList (unescape s.toList))
 

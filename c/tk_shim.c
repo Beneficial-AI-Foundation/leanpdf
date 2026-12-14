@@ -17,8 +17,14 @@
  *
  * The belt (task 17.6): right after Tk starts, `safepdf_tk_init` deletes the Tcl commands
  * `exec`, `socket` and `send` (the last also withdraws the application from the display's
- * registry, task 8.7), so no script can start a process, open a socket or take Tcl from
- * another client of the display. `open` and `file` stay (Tk's own file dialog uses them).
+ * registry, task 8.7). That is all it removes: the interpreter is a full one, so other routes
+ * stay open to any script it runs. `open "|cmd"` starts a process, a child interpreter
+ * (`interp create`) has its own `exec` and `socket`, and `open` and `file` stay because Tcl's
+ * autoloader and Tk's own file dialog use them. The belt is defense in depth behind the
+ * reference monitor's Tcl check (`Tcl.forbidden` in `SafePdf/Shell/Effect.lean`), which refuses
+ * any script the viewer issues that names `socket`, `open`, `exec`, `file` or `send` as a
+ * literal word; neither stops a script from starting a process or opening a socket. Blocking
+ * pipes and child interpreters is not done here.
  * The shim reads no environment variable: the test-only options (keep `send`, the macOS
  * background smoke mode) are set by `viewer-test` through `safepdf_tk_test_options`, which the
  * shipped viewer never calls (task 17.4a/17.6).

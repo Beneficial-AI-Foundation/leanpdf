@@ -562,12 +562,17 @@ and what was done: **opened** (recorded in `Document.init(url:)`, which every wa
 through: the open panel, drag and drop, Open Recent, the command line, the reopen after a save),
 **saved** (`SaveController.writeAtomic`: Save, Save As…), **exported** (the same write for Export
 Annotations…), **imported** (the read of an XFDF file) and **attachment saved** (Save attachment
-as…). It is a **Swift-side log: CI-enforced, not proven** (ledger Decisions 17.1 §9). The Tk
-viewer's Files touched… panel shows the Lean reference monitor's log, proven equal to the
+as…). It is a **Swift-side record, checked by tests, not proven** (ledger Decisions 17.1 §9).
+The Tk viewer's Files touched… panel shows the Lean reference monitor's log, proven equal to the
 trace's file operations (`Effect.filesTouched_eq_fsOps`); AppKit's file I/O is not Lean code, so
-here the shell records each access itself at those sites, the self-test (`SelfTestSave.swift`)
-checks the log after an open, a save, an XFDF export and import, and the App Sandbox and the
-binary scan (`scripts/capability-scan.py`) are what enforce it.
+here the log is whatever the Swift code records at those call sites. The self-test
+(`SelfTestSave.swift`, run in CI by `macos/selftest.sh`) checks that an open, a save, an XFDF
+export and an XFDF import appear in it; an attachment save is recorded but not checked. Nothing
+checks that the log is complete: a file access added elsewhere in the Swift code would not be
+logged unless it calls `FilesTouched.record`. The binary scan (`scripts/capability-scan.py`, CI)
+is a separate check: it looks for camera, microphone and network references in the built app,
+not at file access. The app is signed ad hoc with no entitlements (`macos/build.sh`), so it does
+not run under the App Sandbox; an App-Sandboxed app is future work (`docs/safety.md` §2.4).
 
 ## Preview of edited saved marks (11.3e2, 11.3f)
 

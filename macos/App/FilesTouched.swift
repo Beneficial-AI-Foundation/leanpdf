@@ -2,7 +2,7 @@
 // exported or imported, in order. Plan.md §6 "Phase 17 — Capability theorems"; ledger
 // Decisions 17.1 §9; docs/macos-design.md "Files Touched"; macos/README.md.
 //
-// Honest level: this is a **Swift-side log** (CI-enforced, not proven). On Linux the Tk viewer's
+// Honest level: this is a **Swift-side log** (checked by tests, not proven). On Linux the Tk viewer's
 // panel shows the Lean reference monitor's file log, proven equal to the trace's file operations
 // (Effect.filesTouched_eq_fsOps); AppKit's file I/O is not Lean code, so here the shell records
 // each access itself at the few places it touches files:
@@ -12,8 +12,12 @@
 //   * exported — the same write for Export Annotations… (XFDF);
 //   * imported — SaveController.importXfdf's read of the chosen XFDF file;
 //   * attachment saved — AttachmentsPanel.write (Save attachment as…).
-// The self-test (SelfTestSave.swift) checks the log after an open and a save; the App Sandbox
-// (kernel-contained) and the binary scan (scripts/capability-scan.py, CI) are the enforcement.
+// The log is what this code records at those call sites; nothing checks that it is complete
+// (a file access elsewhere that does not call `record` is not logged). The self-test
+// (SelfTestSave.swift, CI) checks that an open, a save, an XFDF export and an XFDF import are
+// logged; an attachment save is not checked. The binary scan (scripts/capability-scan.py, CI)
+// checks for camera, microphone and network references, not file access. The app is signed ad
+// hoc with no entitlements, so it does not run under the App Sandbox (future work).
 
 import AppKit
 
