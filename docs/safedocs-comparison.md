@@ -3,7 +3,8 @@
 What each effort guarantees, and on what evidence. safe-pdf status as of 2026-11-23
 (milestones M0–M8 met their exit criteria in [progress.md](../progress.md); M9's
 Acrobat/Okular clause is open). Revised 2026-11-30: the rows on writes (annotations are
-saved into the PDF), broken-file repair (C4) and rendering faithfulness (M7).
+saved into the PDF), broken-file repair (C4) and rendering faithfulness (M7). Revised
+2026-12-14 (ledger Phase 22): claims reduced to what the theorems state.
 [Plan.md](../Plan.md) §2 already credits SafeDocs for the subset-first strategy and the
 format-description starting point; this compares the *guarantees*.
 
@@ -32,16 +33,16 @@ Legend: ✓ held today (with the evidence named) · ◐ partial / in progress ·
 
 | Guarantee | SafeDocs | safe-pdf | safe-pdf evidence today |
 |---|---|---|---|
-| Memory safety | ✓-by-construction: generated code in memory-safe style; trusts the DaeDaLus compiler + host-language runtime; no machine-checked proof | Machine-checked by Lean's type system; no `unsafe`, no FFI, no `partial`, no panics in the core | ✓ CI hygiene guard + `#print axioms` audit (only `propext`/`Classical.choice`/`Quot.sound`) |
+| Memory safety | ✓-by-construction: generated code in memory-safe style; trusts the DaeDaLus compiler + host-language runtime; no machine-checked proof | Argued from Lean's type system; no `unsafe`, no FFI, no `partial`, no panics in the core, nor in the code of the pinned `jpeg2000` decoder that the core reaches | ✓ CI hygiene guard + `#print axioms` audit (only `propext`/`Classical.choice`/`Quot.sound`) |
 | Termination on **arbitrary** input | — (the xref/object-stream driver around the generated parsers is hand-written; the language's semantics are paper semantics) | Machine-checked: every core function total; xref `/Prev` chains, object streams, page tree, form recursion all carry proven measures | ✓ `Spec.XrefTerm.loadChain_terminates` (no fuel), `openFile_cycle`; Bogk-style cyclic files rejected in < 0.01 ms (M2) — first machine-checked proof that PDF xref resolution terminates. The cycle-rejection theorems are stated for the readers without the decode budget; the viewer's budgeted twins make the same checks, tested but not proven (safety.md §5, proof gap 5) |
-| Resource bounds (decompression bombs, DoS) | — | Proven output and work bounds; document-wide decode budget; exceeding a limit returns `Error.limitExceeded` | ✓ `decodeStreamB_size_le` (budgeted decoder; `decodeStream_size_le` for the plain one), `flateDecodeW_steps_le`, `lzwDecode_size_le`, `loadChainB_cost`; 37-bomb suite, all rejected within limits (M3) |
-| Unambiguous interpretation | Addressed at the *format* level: deterministic spec language, Arlington model, safe-subset definition | Proven at the *file* level: one winner per object id across incremental updates, newest-revision-wins | ✓ `Spec/Unambiguous.lean` (tasks 2.5, 2.12) |
+| Resource bounds (decompression bombs, DoS) | — | Proven bounds on decoded output and counted work (not a whole operation's memory or time); document-wide decode budget; twelve limits answer an excess with `Error.limitExceeded`, the others degrade with a warning, a skip, a clamp or a crop; that an excess is an error and never a truncation is tested | ✓ `decodeStreamB_size_le` (budgeted decoder; `decodeStream_size_le` for the plain one), `flateDecodeW_steps_le`, `lzwDecode_size_le`, `loadChainB_cost`; 37-bomb suite, all rejected within limits (M3) |
+| Unambiguous interpretation | Addressed at the *format* level: deterministic spec language, Arlington model, safe-subset definition | Proven at the *file* level for a strict open: one winner per object id across incremental updates, newest-revision-wins (for the reader without the decode budget) | ✓ `Spec/Unambiguous.lean` (tasks 2.5, 2.12) |
 | Spec ↔ implementation | Parser *generated from* the spec; the generator is trusted, not verified | Denotational spec and efficient implementation are separate artifacts with machine-checked equivalence per layer (C5) | ✓ lexer + objects (`LexEquiv`; `ObjEquiv`, which applies only when the rest of the buffer tokenizes; round-trip `parse (print o) = o`, M1); interpreter kernel, not the page runner around it (`step_iff_exec`, `steps_iff_runOps`, M5) |
 | Functional correctness evidence | Empirical: red team found zero defects (only PDF parser so) | Theorems plus fuzzing plus differential testing | ✓ objects 71,854/71,854 agree with qpdf; page count/boxes 2,450/2,450 pages agree (M4); text similarity 0.974 vs MuPDF (M6 target 0.98, open) |
 | No ambient authority / conservative writes | — (ordinary programs in a host language) | The core's type contains no `IO`: cannot touch network, filesystem, processes. The only write is an explicit save of the user's annotations: the core writer emits `bytes ++ update` (an incremental update), saved to a new file or over the opened one after the user confirms; the original bytes are never rewritten (XFDF is import/export only) | ✓ compiler-checked (S4); C7 proven per writer rule (`c7`, `c7Value'`, `c7Update`), result strictly re-parsed before writing (S8) |
 | Failure behavior | Parse errors reported | Structured `Error` values, page-local failure, `repaired := true` flag, proven structured cycle errors | ✓ S7; `Error.cycle` theorems (2.13) |
 | Broken-file repair | — | Lenient path proven total and bounded; a successful strict parse always wins; C4 as first sketched is false (`Tests/golden/xref/repair-diff.pdf`), so agreement with the strict parser is proven under explicit hypotheses | ✓ totality + bounds (2.6); C4 with hypotheses (`Spec/RepairAgree*.lean`) |
-| Coordinates, text ↔ position, extracted = displayed | Out of scope | C2 zoom/rotate round-trips, C3 glyph provenance, C6 one interpreter pass feeds both raster and text | ✓ `toPage_toScreen`/`toScreen_toPage`, `glyph_provenance`, `pageText_glyphs` (`SafePdf.Api`) |
+| Coordinates, text ↔ position, text provenance | Out of scope | C2 zoom/rotate round-trips, C3 glyph provenance, C6 glyph provenance within extraction's own interpreter run (annotations off); rendering is a separate run, so this is not a proof that extracted text is the displayed text | ✓ `toPage_toScreen`/`toScreen_toPage`, `glyph_provenance`, `pageText_glyphs` (`SafePdf.Api`) |
 | Rendering faithfulness | Out of scope | Tested, not proven: pixel differential vs MuPDF, perceptual threshold | ✓ M7 met: 2,435 of 2,450 corpus pages within threshold (99.39%; target ≥ 95%) |
 
 ## Trusted computing base
@@ -64,7 +65,9 @@ Legend: ✓ held today (with the evidence named) · ◐ partial / in progress ·
 SafeDocs makes *parsers* that are memory-safe by construction and empirically defect-free.
 safe-pdf makes a *whole viewer* whose core properties — totality on arbitrary input,
 resource bounds, unambiguity, spec equivalence, text/position correctness — are theorems
-checked by a proof assistant, rather than properties of a trusted generator; that includes
+checked by a proof assistant, each about the function and with the scope the table above
+states (the gaps are in [safety.md](safety.md) §5), rather than properties of a trusted
+generator; that includes
 the first machine-checked termination proof of PDF xref resolution, which no SafeDocs
 artifact claims.
 

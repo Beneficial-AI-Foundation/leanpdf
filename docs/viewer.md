@@ -1269,12 +1269,17 @@ keeps the comment in the highlight annotation), so deleting the highlight leaves
 ## Selection, copy and search (8.2c)
 
 All text comes from the verified extraction: a page's text is extracted on first use
-(`Annot.extractDocPageAnnots` with a fresh budget, the same pass and reading order as
+(`Annot.extractDocPageAnnots` with a fresh budget, the same function and reading order as
 `inspect --view text`) and cached for the open document as a `Select.PageIndex`: the glyphs
 in reading order (`Text.layout` lines, `Text.lineOrder` within a line) with their page-space
 boxes (C3: glyph origin, advance and size; 0.2 em below to 0.8 em above the baseline, in the
 glyph's direction) and the separators the layout puts between them, so selecting the whole
-page copies exactly the page text of the text view.
+page copies exactly the page text of the text view. The extraction runs **with annotations on**
+(annotation appearance text is included), and the lines are laid out from the glyphs as shown:
+marked content with `/ActualText` is indexed, selected and copied as its replacement text, by
+MuPDF-compatible design. Both are outside the provenance theorem `Api.pageText_glyphs`, which
+is stated with annotations off for the plain glyphs; no theorem ties the selection cells to
+the extracted glyphs ([safety.md](safety.md) §5, proof gap 13).
 
 * **Drag** on the page: the press and the current mouse position are mapped to page space
   with `Geom.toPage`; the glyphs from the one nearest to the press to the one nearest to the
@@ -1331,7 +1336,8 @@ page copies exactly the page text of the text view.
   with every whitespace run (spaces, line breaks) collapsed to one space
   (`Select.normChars`, `Select.normQuery`); a match maps back to the glyphs of its first and
   last character (`Select.hitRange`; `Select.findAll_sound` proves every reported position is
-  a match). The search runs from the current hit through the current page, then the
+  a match in the normalised text; that every match is reported, and the normalisation itself,
+  are not proved). The search runs from the current hit through the current page, then the
   following (or preceding) pages, wrapping around; pages are extracted lazily as it goes.
   All hits of the shown page are highlighted in yellow, the current one in orange, and the
   current hit is scrolled into view. The status line says `"q": hit k/n on page p` (k of the
@@ -1384,8 +1390,9 @@ outline and name-tree cycles, every walk is bounded by the object count).
   clipboard. No browser is launched in this task. The address is shown as `Links.uriText`:
   printable ASCII as written, every other byte (space, control characters, non-ASCII)
   percent-encoded (`%20`, `%E2%80%AE`), so nothing in it can be invisible or reorder the
-  text (`Links.uriText_ascii` proves the result is printable ASCII; a URI is 7-bit ASCII by
-  §12.6.4.8, so a conforming address is shown unchanged).
+  text (`Links.uriText_ascii` proves that the text `uriText` returns is printable ASCII; a URI
+  is 7-bit ASCII by §12.6.4.8, so a conforming address is shown unchanged — by the code and a
+  `#guard`, not a theorem: [safety.md](safety.md) §5, proof gap 14).
 * **History**: every jump (link, outline item, Ctrl+G) records where the view was (page and
   scroll fractions) on a back stack and clears the forward stack, browser-style; **Alt+Left**
   / **Alt+Right** (and the *Back* / *Forward* buttons) move through it (at most 100 entries
