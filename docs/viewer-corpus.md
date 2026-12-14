@@ -68,7 +68,7 @@ takes about 5 minutes on the sandbox (8 cores, one file at a time).
   (status `highlighted`, the photo's paper pixel under it `255 255 152`); a right click left of
   it, `Add note...` in the context menu, a note text with Tcl metacharacters and `ü`, Save in
   the popup (status `note saved`); the title starts with `* `; Ctrl+S (status `saved …` to
-  `FILE-annotated.pdf`); Ctrl+W (title back to `safe-pdf`); `File > Open` the saved file: the
+  `FILE-annotated.pdf`); Ctrl+W (title back to `SafePDF`); `File > Open` the saved file: the
   status must report ≥ 2 saved marks and, on the hit's page, the paper under the highlight is
   yellow again (now drawn by the renderer from the appearance stream); Ctrl+W, Quit. The
   script then runs `qpdf --check` on the saved file and checks that the original is a

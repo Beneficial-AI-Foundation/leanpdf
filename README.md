@@ -1,11 +1,14 @@
-<p align="center"><img src="docs/branding/safe-pdf.png" alt="safe-pdf logo" width="200"></p>
+<p align="center"><img src="docs/branding/safe-pdf.png" alt="SafePDF logo" width="200"></p>
 
-# safe-pdf
+# SafePDF
 
 **A PDF viewer and annotator in Lean 4, with a formally verified core.**
 
+SafePDF is the product name; `safe-pdf` is its repository and Lake package, and `SafePdf` the Lean
+module prefix. They are one project: this repository is SafePDF's source.
+
 Formally verified work on PDF has so far covered parsers only, usually for restricted subsets.
-safe-pdf goes further: parsing, cross-reference resolution, decompression, image decoding, the
+SafePDF goes further: parsing, cross-reference resolution, decompression, image decoding, the
 content-stream interpreter, fonts, text extraction and rasterization form a **pure, total,
 resource-bounded core** with machine-checked properties, and so does the annotation writer
 that saves highlights and notes into the PDF. A thin, unverified shell (window, scrolling,

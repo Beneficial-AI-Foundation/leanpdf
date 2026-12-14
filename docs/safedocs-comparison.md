@@ -1,6 +1,6 @@
-# safe-pdf vs. DARPA SafeDocs — the guarantees, side by side
+# SafePDF vs. DARPA SafeDocs — the guarantees, side by side
 
-What each effort guarantees, and on what evidence. safe-pdf status as of 2026-11-23
+What each effort guarantees, and on what evidence. SafePDF status as of 2026-11-23
 (milestones M0–M8 met their exit criteria in [progress.md](../progress.md); M9's
 Acrobat/Okular clause is open). Revised 2026-11-30: the rows on writes (annotations are
 saved into the PDF), broken-file repair (C4) and rendering faithfulness (M7).
@@ -21,7 +21,7 @@ a machine-readable model of PDF 2.0 objects.
 
 ## Scope
 
-| | SafeDocs (DaeDaLus + PDF Association) | safe-pdf |
+| | SafeDocs (DaeDaLus + PDF Association) | SafePDF |
 |---|---|---|
 | Artifact | Spec language + generated parsers/validators (bytes → DOM); Arlington model; ~20 formats | One format, the whole viewer: bytes → objects → xref/revisions → filters → document → DisplayList → raster + positioned text; library API (`SafePdf.Api`) + Tk shell |
 | Rendering, text extraction, viewer | Out of scope | In scope (C2/C3/C6 proven; rasterizer tested against MuPDF) |
@@ -30,7 +30,7 @@ a machine-readable model of PDF 2.0 objects.
 
 Legend: ✓ held today (with the evidence named) · ◐ partial / in progress · — not claimed.
 
-| Guarantee | SafeDocs | safe-pdf | safe-pdf evidence today |
+| Guarantee | SafeDocs | SafePDF | SafePDF evidence today |
 |---|---|---|---|
 | Memory safety | ✓-by-construction: generated code in memory-safe style; trusts the DaeDaLus compiler + host-language runtime; no machine-checked proof | Machine-checked by Lean's type system; no `unsafe`, no FFI, no `partial`, no panics in the core | ✓ CI hygiene guard + `#print axioms` audit (only `propext`/`Classical.choice`/`Quot.sound`) |
 | Termination on **arbitrary** input | — (the xref/object-stream driver around the generated parsers is hand-written; the language's semantics are paper semantics) | Machine-checked: every core function total; xref `/Prev` chains, object streams, page tree, form recursion all carry proven measures | ✓ `Spec.XrefTerm.loadChain_terminates` (no fuel), `openFile_cycle`; Bogk-style cyclic files rejected in < 0.01 ms (M2) — first machine-checked proof that PDF xref resolution terminates |
@@ -48,21 +48,21 @@ Legend: ✓ held today (with the evidence named) · ◐ partial / in progress ·
 
 * **SafeDocs:** the DaeDaLus compiler/interpreter, the host language's compiler and runtime,
   and the hand-written driver code around the generated parsers.
-* **safe-pdf:** the Lean kernel (axioms audited per theorem), the Lean compiler/runtime, the
+* **SafePDF:** the Lean kernel (axioms audited per theorem), the Lean compiler/runtime, the
   unverified shell (which makes no document-data decisions), and our spec itself — the
   spec-vs-world gap is covered by differential testing (Plan.md §7), not by proof.
 
 ## Where SafeDocs is ahead
 
-* **Breadth:** one toolchain over ~20 formats; safe-pdf is PDF only.
-* **Independent adversarial validation:** a DARPA-run red team; safe-pdf's fuzzing and
+* **Breadth:** one toolchain over ~20 formats; SafePDF is PDF only.
+* **Independent adversarial validation:** a DARPA-run red team; SafePDF's fuzzing and
   adversarial suites are self-run so far.
 * **Standards impact:** the Arlington model and safe-subset work shaped the format itself.
 
 ## The headline difference
 
 SafeDocs makes *parsers* that are memory-safe by construction and empirically defect-free.
-safe-pdf makes a *whole viewer* whose core properties — totality on arbitrary input,
+SafePDF makes a *whole viewer* whose core properties — totality on arbitrary input,
 resource bounds, unambiguity, spec equivalence, text/position correctness — are theorems
 checked by a proof assistant, rather than properties of a trusted generator; that includes
 the first machine-checked termination proof of PDF xref resolution, which no SafeDocs
