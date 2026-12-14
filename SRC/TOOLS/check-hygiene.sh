@@ -70,8 +70,10 @@ fi
 if [ "$envscan" = 1 ]; then
   (
     cd "$repo"
-    # shellcheck disable=SC2046  # one argument per strict module
-    lake env lean --run SRC/LEAN/TOOLS/envscan.lean $(python3 -I "$here/hygiene.py" modules) || exit 1
+    # One argument per strict module, one module per line: a module name may contain spaces
+    # (the SPECS category folder `Privacy & Security`, task 19.3a).
+    mapfile -t strictmods < <(python3 -I "$here/hygiene.py" modules)
+    lake env lean --run SRC/LEAN/TOOLS/envscan.lean "${strictmods[@]}" || exit 1
     SRC/TOOLS/test-hygiene.sh -q || exit 1
   ) || status=1
 fi

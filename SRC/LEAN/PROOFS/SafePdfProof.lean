@@ -28,3 +28,11 @@ import SafePdfProof.Spec.RepairAgreeExt
 import SafePdfProof.Spec.RepairAgreeComp
 import SafePdfProof.Spec.RepairAgreeEncComp
 import SafePdfProof.Spec.Budget
+import SafePdfProof.ForHumans.PrivacySecurity.MaliciousOrDamagedFiles
+import SafePdfProof.ForHumans.PrivacySecurity.NoNetworkCameraOrMicrophone
+import SafePdfProof.ForHumans.PrivacySecurity.OneEntryPerObject
+import SafePdfProof.ForHumans.PrivacySecurity.RenderingWorker
+import SafePdfProof.ForHumans.PrivacySecurity.RepairSwitchedOff
+import SafePdfProof.ForHumans.PrivacySecurity.ShownLinkAddresses
+import SafePdfProof.ForHumans.PrivacySecurity.WhichFilesTheAppTouches
+import SafePdfProof.ForHumans.PrivacySecurity.WindowToolkitCommands

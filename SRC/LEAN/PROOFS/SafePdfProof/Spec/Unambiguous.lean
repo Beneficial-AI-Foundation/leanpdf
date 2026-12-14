@@ -1,6 +1,7 @@
 import SafePdfProof.Spec.XrefTerm
 import SafePdfProof.Spec.PrefixStable
 import SafePdf.Core.Open
+import MODELS.Unambiguous
 
 /-!
 # Unambiguous object resolution across incremental updates (S6)
@@ -53,16 +54,10 @@ namespace SafePdf.Spec.Unambiguous
 
 open SafePdf SafePdf.Core.Xref SafePdf.Core.Xref.Chain SafePdf.Spec.XrefTerm
 
-/-! ## The resolution function -/
+/-! ## The resolution function
 
-/-- **Resolution.** The cross-reference entry of object number `n`: the entry of the newest
-revision of the `/Prev` chain that lists `n` (`none` if no revision does), or the error of
-loading the chain. -/
-def resolveEntry (limits : Limits) (bytes : ByteArray) (n : Nat) :
-    Except Error (Option XrefEntry) :=
-  match loadChain limits bytes with
-  | .ok revs => .ok (lookupEntry n (mergeChain revs).entries)
-  | .error e => .error e
+`resolveEntry` is defined in `MODELS.Unambiguous` (task 19.3a: a primary spec states
+`resolveEntry_eq_some_iff` with it). -/
 
 /-- `resolveEntry` on a chain that loads. -/
 theorem resolveEntry_of_ok {limits : Limits} {bytes : ByteArray} {revs : List Revision}

@@ -1,3 +1,15 @@
+import MODELS.XrefTerm
+import MODELS.Doc
+import MODELS.Unambiguous
+import SPECS_FOR_HUMANS.«Privacy & Security».MaliciousOrDamagedFiles
+import SPECS_FOR_HUMANS.«Privacy & Security».NoNetworkCameraOrMicrophone
+import SPECS_FOR_HUMANS.«Privacy & Security».OneEntryPerObject
+import SPECS_FOR_HUMANS.«Privacy & Security».RenderingWorker
+import SPECS_FOR_HUMANS.«Privacy & Security».RepairSwitchedOff
+import SPECS_FOR_HUMANS.«Privacy & Security».ShownLinkAddresses
+import SPECS_FOR_HUMANS.«Privacy & Security».WhichFilesTheAppTouches
+import SPECS_FOR_HUMANS.«Privacy & Security».WindowToolkitCommands
+
 /-!
 # SafePdfSpec — what is promised about safe-pdf
 
@@ -5,5 +17,6 @@ Umbrella module of the specification library `SafePdfSpec` (`SRC/LEAN/SPECS`; Pl
 VeriApps Guide's Appendix C.1). It imports only the code (`SafePdf.*`), never the proofs
 (`SafePdfProof.*`). The statements arrive with task 19.3: primary specs under
 `SPECS_FOR_HUMANS/<Category>/`, secondary specs under `SECONDARY_SPECS/`, and the reference
-models they need under `MODELS/`. Until then this module holds no declarations.
+models they need under `MODELS/`. This module holds no declarations of its own: it imports
+the statement modules (one line each, added by the task that writes them).
 -/

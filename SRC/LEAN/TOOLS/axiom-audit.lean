@@ -22,7 +22,8 @@ audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit
 ## What is audited
 
 * **Modules.** Every module whose name starts with `SafePdf`, `SafePdfSpec` or `SafePdfProof`
-  (string prefixes; task 19.2a): every `.lean` file under the three libraries' source
+  (string prefixes; task 19.2a), or with `MODELS`, `SPECS_FOR_HUMANS` or `SECONDARY_SPECS` (the
+  SPECS modules named by folder, ledger Decisions 19.3 wave 82; task 19.3a): every `.lean` file under the three libraries' source
   directories `SRC/LEAN/CODE` (`SafePdf.lean` and `SafePdf/**`: the libraries `SafePdf`,
   `SafePdfApp`, `SafePdfCore`, `SafePdfFfi`, plus modules only the executables import),
   `SRC/LEAN/SPECS` (`SafePdfSpec`) and `SRC/LEAN/PROOFS` (`SafePdfProof`, incl. the former
@@ -64,7 +65,8 @@ and the capability scan's business.
 ## Options
 
     --prefix P       project module-name prefix (string; repeatable; default `SafePdf`,
-                     `SafePdfSpec`, `SafePdfProof`)
+                     `SafePdfSpec`, `SafePdfProof`, `MODELS`, `SPECS_FOR_HUMANS`,
+                     `SECONDARY_SPECS`)
     --module M       import M (repeatable; replaces discovery from the source tree)
     --search DIR     prepend DIR to the `.olean` search path
     --list-modules   print the discovered modules, one per line, and exit
@@ -263,7 +265,8 @@ def run (args : List String) : IO UInt32 := do
   let o ← match parseArgs args {} with
     | .ok o => pure o
     | .error e => do IO.eprintln s!"axiom-audit: {e}"; return 2
-  let prefixes := if o.prefixes.isEmpty then ["SafePdf", "SafePdfSpec", "SafePdfProof"]
+  let prefixes := if o.prefixes.isEmpty then ["SafePdf", "SafePdfSpec", "SafePdfProof", "MODELS",
+      "SPECS_FOR_HUMANS", "SECONDARY_SPECS"]
     else o.prefixes
   let mods ← if o.modules.isEmpty then discoverModules else pure o.modules.toArray
   if o.listModules then

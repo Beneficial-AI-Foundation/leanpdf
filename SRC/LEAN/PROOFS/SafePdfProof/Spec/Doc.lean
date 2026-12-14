@@ -1,4 +1,5 @@
 import SafePdf.Core.Doc
+import MODELS.Doc
 
 /-!
 # Page tree: end-to-end theorems (task 4.1b)
@@ -64,45 +65,17 @@ open SafePdf
 open SafePdf.Core.Open (OpenDoc)
 open SafePdf.Core.Doc
 
-/-! ## Tree view -/
+/-! ## Tree view
 
-/-- Node `x` is an intermediate node (rule W4) whose resolved `/Kids` are `ks` (rule W5). -/
-def KidsOf (d : OpenDoc) (limits : Limits) (x : Nat × Nat) (ks : List (Nat × Nat)) : Prop :=
-  ∃ nd ko, d.getObject limits x.1 x.2 = .ok (.obj (.dict nd)) ∧ kindOf nd = .inner ∧
-    key d limits nd "Kids" = .ok ko ∧ kidsOf ko = some ks
-
-/-- `y` is among the resolved `/Kids` of node `x`. -/
-def Kid (d : OpenDoc) (limits : Limits) (x y : Nat × Nat) : Prop :=
-  ∃ ks, KidsOf d limits x ks ∧ y ∈ ks
-
-/-- `KidPath d limits x ys`: `x :: ys` is a descending path along `Kid`. -/
-inductive KidPath (d : OpenDoc) (limits : Limits) : Nat × Nat → List (Nat × Nat) → Prop
-  /-- The one-node path. -/
-  | nil (x : Nat × Nat) : KidPath d limits x []
-  /-- Step to a kid. -/
-  | cons {x y : Nat × Nat} {ys : List (Nat × Nat)} :
-      Kid d limits x y → KidPath d limits y ys → KidPath d limits x (y :: ys)
-
-/-- Node `x` is a dictionary whose own inheritable attributes are `a` (rules A1, A2). -/
-def NodeAttrs (d : OpenDoc) (limits : Limits) (x : Nat × Nat) (a : Attrs) : Prop :=
-  ∃ nd, d.getObject limits x.1 x.2 = .ok (.obj (.dict nd)) ∧ attrsOf d limits nd = .ok a
+`KidsOf`, `Kid`, `KidPath`, `NodeAttrs`, `Descends`, `Live`, `NodeOK` and `WellFormedTree` are
+defined in `MODELS.Doc` (task 19.3a: primary specs state `openDoc_cycle_error` and
+`walk_shared_error` with them). -/
 
 /-- Node `x` is a leaf (rule W4) with own attributes `a` and own `/Contents` `c` (A7). -/
 def LeafNode (d : OpenDoc) (limits : Limits) (x : Nat × Nat) (a : Attrs)
     (c : Option PdfObject) : Prop :=
   ∃ nd, d.getObject limits x.1 x.2 = .ok (.obj (.dict nd)) ∧ attrsOf d limits nd = .ok a ∧
     kindOf nd = .leaf ∧ Dict.get? nd (Name.ofString "Contents") = c
-
-/-- `Descends d limits root anc x`: `x` is reached from `root` along `Kid`; `anc` lists the
-proper ancestors of `x` on that path, root-first, each with its own attributes. -/
-inductive Descends (d : OpenDoc) (limits : Limits) (root : Nat × Nat) :
-    List ((Nat × Nat) × Attrs) → Nat × Nat → Prop
-  /-- The root itself. -/
-  | root : Descends d limits root [] root
-  /-- A kid of a reached node. -/
-  | kid {anc : List ((Nat × Nat) × Attrs)} {x y : Nat × Nat} {a : Attrs} :
-      Descends d limits root anc x → NodeAttrs d limits x a → Kid d limits x y →
-      Descends d limits root (anc ++ [(x, a)]) y
 
 /-- The value of the nearest node that has the attribute, on a root-first path of own
 attributes (§7.7.3.4). -/
@@ -752,11 +725,6 @@ theorem PathTo.snoc {d : OpenDoc} {limits : Limits} {y : Nat × Nat} :
   | _, _, _, .nil _, hk => .cons hk (.nil _)
   | _, _, _, .cons hxz hp, hk => .cons hxz (hp.snoc hk)
 
-/-- Node `x` is **live**: its object is not `null` (a dangling reference, rule W3, is not
-live). -/
-def Live (d : OpenDoc) (limits : Limits) (x : Nat × Nat) : Prop :=
-  d.getObject limits x.1 x.2 ≠ .ok (.obj .null)
-
 /-- From a `null` node the only path is the node itself. -/
 theorem pathTo_of_null {d : OpenDoc} {limits : Limits} {x z : Nat × Nat}
     {ys : List (Nat × Nat)} (hx : d.getObject limits x.1 x.2 = .ok (.obj .null))
@@ -1082,24 +1050,6 @@ theorem LeafNode.live {d : OpenDoc} {limits : Limits} {x : Nat × Nat} {a : Attr
   cases h'
 
 /-! ## (5) The error of a cyclic tree is `Error.cycle` (task 4.1c) -/
-
-/-- Node `x`, at depth `k` below the root, is **well formed**: a dangling reference (`null`,
-rule W3), or a dictionary within the depth limit whose attributes resolve (A1) and whose kind
-is a leaf or an intermediate node with a valid `/Kids` (W4, W5, W6). Exactly the conditions
-under which `visitNode` succeeds. -/
-def NodeOK (d : OpenDoc) (limits : Limits) (k : Nat) (x : Nat × Nat) : Prop :=
-  d.getObject limits x.1 x.2 = .ok (.obj .null) ∨
-    ∃ nd own, d.getObject limits x.1 x.2 = .ok (.obj (.dict nd)) ∧
-      attrsOf d limits nd = .ok own ∧ k ≤ limits.maxObjectDepth ∧
-      (kindOf nd = .leaf ∨
-        ∃ ko ks, kindOf nd = .inner ∧ key d limits nd "Kids" = .ok ko ∧ kidsOf ko = some ks)
-
-/-- The tree below `root` is **well formed**: every node reached from `root` along a path of
-pairwise distinct object numbers is well formed at its depth (`NodeOK`). Nothing is required
-of paths that repeat a number, so a cyclic or shared `/Kids` graph can be well formed. -/
-def WellFormedTree (d : OpenDoc) (limits : Limits) (root : Nat × Nat) : Prop :=
-  ∀ anc x, Descends d limits root anc x → (anc.map (·.1.1) ++ [x.1]).Nodup →
-    NodeOK d limits anc.length x
 
 /-- Appending a new element keeps a list duplicate-free. -/
 theorem nodup_snoc {a : Nat} : ∀ {l : List Nat}, l.Nodup → a ∉ l → (l ++ [a]).Nodup
