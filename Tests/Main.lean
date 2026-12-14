@@ -51,6 +51,7 @@ import Tests.WorkerEffect
 import Tests.InspectEffect
 import Tests.SaveRoles
 import Tests.PrevCycleBudget
+import Tests.UriShown
 
 /-!
 # Test runner
@@ -121,7 +122,8 @@ def suites : List Suite :=
     { name := "inspect-effect", run := SafePdf.Tests.InspectEffect.run },
     { name := "save-roles", run := SafePdf.Tests.SaveRoles.run },
     { name := "prev-cycle-budget", run := SafePdf.Tests.PrevCycleBudget.run },
-    { name := "worker-stop", run := SafePdf.Tests.WorkerStop.run } ]
+    { name := "worker-stop", run := SafePdf.Tests.WorkerStop.run },
+    { name := "uri-shown", run := SafePdf.Tests.UriShown.run } ]
 
 end SafePdf.Tests
 
