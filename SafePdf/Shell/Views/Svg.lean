@@ -496,6 +496,7 @@ def opsView : View where
     let nanos := some (timed.map (·.2))
     if cfg.json then (opsJson i.path cfg.limits i.result pages nanos).forM Cli.println
     else (opsText i.path cfg.limits i.result pages nanos).forM Cli.println
+    pure ((Pages.docOf cfg.limits i.result).toBool && pages.all (·.error.isNone))
 
 /-! ## SVG rendering -/
 
@@ -883,15 +884,22 @@ def renderPage (limits : Limits) (doc : Doc) (page : Page) (index : Nat) (po : P
   out := out.push "</svg>"
   return "\n".intercalate out.toList ++ "\n"
 
-/-- Render page `i` (0-based) with a fresh budget; `text` adds the glyph-box overlay. -/
-def renderIndex (limits : Limits) (doc : Doc) (i : Nat) (text : Bool := false) :
-    Option String :=
+/-- Render page `i` (0-based) with a fresh budget; `text` adds the glyph-box overlay. Also the
+page's contents error, if any. -/
+def renderIndexE (limits : Limits) (doc : Doc) (i : Nat) (text : Bool := false) :
+    Option (String × Option Error) :=
   if h : i < doc.pages.size then
     let page := doc.pages[i]
     let (r, b) := doc.decodeContentsB limits (Budget.init limits) page
-    some (renderPage limits doc page i (analyze limits doc page i true r b).1
-      (if text then textOverlay limits doc page else []))
+    let po := (analyze limits doc page i true r b).1
+    some (renderPage limits doc page i po (if text then textOverlay limits doc page else []),
+      po.error)
   else none
+
+/-- Render page `i` (0-based) with a fresh budget; `text` adds the glyph-box overlay. -/
+def renderIndex (limits : Limits) (doc : Doc) (i : Nat) (text : Bool := false) :
+    Option String :=
+  (renderIndexE limits doc i text).map (·.1)
 
 /-- The `svg` view. -/
 def svgView : View where
@@ -899,7 +907,9 @@ def svgView : View where
   description := "render a page to SVG from the display list (SAFEPDF_PAGE=N, default 1; SAFEPDF_SVG_DIR=dir writes all pages; SAFEPDF_SVG_TEXT=1 overlays extracted glyph boxes)"
   run cfg i := do
     match Pages.docOf cfg.limits i.result with
-    | .error e => Cli.eprintln s!"inspect: {i.path}: {renderError e}"
+    | .error e =>
+      Cli.eprintln s!"inspect: {i.path}: {renderError e}"
+      pure false
     | .ok doc =>
       let text := (← Cli.env .svgText) == some "1"
       match ← Cli.env .svgDir with
@@ -907,6 +917,7 @@ def svgView : View where
         let g ← Cli.outputGrant dir
         let dir : System.FilePath := dir
         Cli.createDirAll g
+        let mut ok := true
         let mut budget := Budget.init cfg.limits
         let oc := defaultOC cfg.limits doc
         for h : k in [0:doc.pages.size] do
@@ -921,6 +932,7 @@ def svgView : View where
           let err := match po.error with
             | some e => some (renderError e)
             | none => none
+          if err.isSome then ok := false
           if cfg.json then
             Cli.println (jsonObject [ ("page", toString (k + 1)), ("file", jsonString out.toString),
               ("items", toString po.itemCount), ("bytes", toString svg.utf8ByteSize),
@@ -929,6 +941,7 @@ def svgView : View where
                 | none => "null") ])
           else
             Cli.println s!"page {k + 1}: {po.itemCount} items, {svg.utf8ByteSize} bytes -> {out}{match err with | some e => s!" (contents: {e})" | none => ""}"
+        pure ok
       | none =>
         let n ← match ← Cli.env .page with
           | none => pure 1
@@ -940,10 +953,14 @@ def svgView : View where
               pure 1
         if n == 0 then
           Cli.eprintln s!"inspect: {i.path}: SAFEPDF_PAGE is 1-based"
+          pure false
         else
-          match renderIndex cfg.limits doc (n - 1) text with
-          | some svg => Cli.print svg
+          match renderIndexE cfg.limits doc (n - 1) text with
+          | some (svg, err) =>
+            Cli.print svg
+            pure err.isNone
           | none =>
             Cli.eprintln s!"inspect: {i.path}: page {n} out of range (1..{doc.pages.size})"
+            pure false
 
 end SafePdf.Shell.Views.Svg

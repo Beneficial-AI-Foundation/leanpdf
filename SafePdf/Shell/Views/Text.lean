@@ -193,16 +193,24 @@ def jsonLines (path : String) (result : Except Error Document) (pageCount : Nat)
       ("glyphs", toString g), ("replacement", toString r), ("warnings", toString w),
       ("errors", toString e) ]) ] ]
 
+/-- The extracted pages: all pages, or page `page` (1-based) when given. `none` when the page is
+out of range. -/
+def pageOuts (cfg : Config) (doc : Doc) (page : Option Nat) : Option (Array PageOut) :=
+  match page with
+  | none => some (extractAll cfg.limits doc)
+  | some n => (extractOne cfg.limits doc n).map (#[·])
+
+/-- Output lines for the extracted pages `ps` of a document. -/
+def renderOuts (cfg : Config) (path : String) (result : Except Error Document) (doc : Doc)
+    (ps : Array PageOut) (glyphs : Bool) : List String :=
+  if cfg.json then jsonLines path result doc.pages.size ps glyphs
+  else textLines path result doc.pages.size ps glyphs
+
 /-- Output lines for a document: all pages, or page `page` (1-based) when given. `none` when the
 page is out of range. -/
 def render (cfg : Config) (path : String) (result : Except Error Document) (doc : Doc)
     (page : Option Nat) (glyphs : Bool) : Option (List String) :=
-  let ps? : Option (Array PageOut) := match page with
-    | none => some (extractAll cfg.limits doc)
-    | some n => (extractOne cfg.limits doc n).map (#[·])
-  ps?.map fun ps =>
-    if cfg.json then jsonLines path result doc.pages.size ps glyphs
-    else textLines path result doc.pages.size ps glyphs
+  (pageOuts cfg doc page).map fun ps => renderOuts cfg path result doc ps glyphs
 
 /-- Output lines when the document does not open. -/
 def errorLines (cfg : Config) (path : String) (result : Except Error Document) (e : Error) :
@@ -221,7 +229,9 @@ def view : View where
   description := "extracted page text (SAFEPDF_PAGE=N for one page; SAFEPDF_TEXT_GLYPHS=1 adds per-glyph positions)"
   run cfg i := do
     match Pages.docOf cfg.limits i.result with
-    | .error e => (errorLines cfg i.path i.result e).forM Cli.println
+    | .error e =>
+      (errorLines cfg i.path i.result e).forM Cli.println
+      pure false
     | .ok doc =>
       let glyphs := (← Cli.env .textGlyphs) == some "1"
       let page ← match ← Cli.env .page with
@@ -232,9 +242,12 @@ def view : View where
           | none =>
             Cli.eprintln s!"inspect: SAFEPDF_PAGE='{s}' is not a page number; showing all pages"
             pure none
-      match render cfg i.path i.result doc page glyphs with
-      | some ls => ls.forM Cli.println
+      match pageOuts cfg doc page with
+      | some ps =>
+        (renderOuts cfg i.path i.result doc ps glyphs).forM Cli.println
+        pure (ps.all (·.error.isNone))
       | none =>
         Cli.eprintln s!"inspect: {i.path}: page {page.getD 0} out of range (1..{doc.pages.size})"
+        pure false
 
 end SafePdf.Shell.Views.Text

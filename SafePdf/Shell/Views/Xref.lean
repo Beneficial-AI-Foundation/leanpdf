@@ -341,6 +341,7 @@ def xrefView : View where
     else
       (xrefText i.path rep).forM Cli.println
       Cli.println s!"time:       {formatMs nanos} ms"
+    pure true
 
 /-! ## `revisions` view -/
 
@@ -448,6 +449,7 @@ def revisionsView : View where
     else
       (revisionsText i.path rep.trace rep).forM Cli.println
       Cli.println s!"time:       {formatMs nanos} ms"
+    pure true
 
 /-! ## `repair` view -/
 
@@ -624,5 +626,6 @@ def repairView : View where
     else
       (repairText i.path cfg.limits r).forM Cli.println
       Cli.println s!"time:       {formatMs nanos} ms"
+    pure true
 
 end SafePdf.Shell.Views.Xref

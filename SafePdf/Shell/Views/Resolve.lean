@@ -101,5 +101,6 @@ def view : View where
       | .error _ => pure (none, 0)
     if cfg.json then Cli.println (json i c nanos)
     else (text i c nanos).forM Cli.println
+    pure true
 
 end SafePdf.Shell.Views.Resolve

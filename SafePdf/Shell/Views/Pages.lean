@@ -182,9 +182,10 @@ def pagesJson (path : String) (limits : Limits) (result : Except Error Document)
 def view : View where
   name := "pages"
   description := "page tree: count, /Count check, per page ref, MediaBox, CropBox, Rotate, label, links"
-  run cfg i :=
+  run cfg i := do
     if cfg.json then (pagesJson i.path cfg.limits i.result).forM Cli.println
     else (pagesText i.path cfg.limits i.result).forM Cli.println
+    pure (docOf cfg.limits i.result).toBool
 
 /-! ## `outline` -/
 
@@ -278,8 +279,9 @@ def outlineJson (path : String) (limits : Limits) (result : Except Error Documen
 def outlineView : View where
   name := "outline"
   description := "document outline as an indented tree: titles, destinations, warnings"
-  run cfg i :=
+  run cfg i := do
     if cfg.json then (outlineJson i.path cfg.limits i.result).forM Cli.println
     else (outlineText i.path cfg.limits i.result).forM Cli.println
+    pure (docOf cfg.limits i.result).toBool
 
 end SafePdf.Shell.Views.Pages

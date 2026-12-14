@@ -233,11 +233,12 @@ def view : View where
             ("error", jsonString (renderError e)) ]) ])
       else
         Cli.println s!"file:       {i.path}\nopen:       {Summary.openMode i.result}\nerror:      {renderError e}"
+      pure false
     | .ok doc =>
-      let some dpi ← envNat .dpi 72 | return
+      let some dpi ← envNat .dpi 72 | return false
       if dpi == 0 || dpi > 2400 then
         Cli.eprintln s!"inspect: SAFEPDF_DPI must be in 1..2400"
-        return
+        return false
       let zoom : Rat := (dpi : Rat) / 72
       let fmt : Format := if (← Cli.env .rasterFormat) == some "png" then .png else .ppm
       let dir ← Cli.env .rasterDir
@@ -247,18 +248,18 @@ def view : View where
           Cli.createDirAll g
           pure (some g)
         | none => pure none
-      let indices ← match ← Cli.env .page with
-        | none => pure (List.range doc.pages.size)
+      let (indices, ok) ← match ← Cli.env .page with
+        | none => pure (List.range doc.pages.size, true)
         | some s =>
           match s.trimAscii.toString.toNat? with
           | some n =>
             if n == 0 || n > doc.pages.size then
               Cli.eprintln s!"inspect: {i.path}: page {n} out of range (1..{doc.pages.size})"
-              pure []
-            else pure [n - 1]
+              pure ([], false)
+            else pure ([n - 1], true)
           | none =>
             Cli.eprintln s!"inspect: SAFEPDF_PAGE='{s}' is not a page number; rendering all pages"
-            pure (List.range doc.pages.size)
+            pure (List.range doc.pages.size, true)
       if !cfg.json then
         Cli.println s!"file:       {i.path}\nopen:       {Summary.openMode i.result}\npages:      {doc.pages.size}\ndpi:        {dpi}"
       let subst := cfg.subst
@@ -286,5 +287,6 @@ def view : View where
             ("totalMs", msJson tot) ]) ])
       else
         Cli.println s!"total:      {outs.size - errs} page(s) rendered, {errs} failed, median {formatMs med} ms, max {formatMs mx} ms, sum {formatMs tot} ms"
+      pure (ok && errs == 0)
 
 end SafePdf.Shell.Views.Raster
