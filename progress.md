@@ -38,7 +38,7 @@ Design document: Plan.md
 | 12 | `phase-11-macos-shell` (no separate branch: Phase 12 was built on the Phase 11 branch) | `origin/main` | [#16](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/16) | merged (2026-11-24, with Phase 11; M12 ticked) |
 | 17 | `phase-17-capability-theorems` | `origin/main` (independent of the in-flight #25/#35 at the human's request) | [#37](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/37) | ready (2026-12-10; M17 ticked; CI green on 2f25e2d incl. macos) |
 | 18 | `phase-18-audit-response` | `origin/main` | [#47](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/47) | merged (2026-12-14; M18 ticked; CI green on 3386f68 incl. macos; release dry run green on every build) |
-| 20 | `phase-20-windows-port` | `origin/main` (independent of the open #25/#34/#35/#40/#50 at the human's request) | PR number recorded after opening | draft |
+| 20 | `phase-20-windows-port` | `origin/main` (independent of the open #25/#34/#35/#40/#50 at the human's request) | [#53](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/53) | draft |
 | 21 | `phase-21-windows-machine` — created by the loop when Phase 21 opens, **on the Windows machine** (gate in the phase header) | `phase-20-windows-port` until the Phase 20 PR merges, then `origin/main` | none | none |
 States: none · draft · awaiting-ci · ready (<date>) · changes-requested · merged · closed.
 
