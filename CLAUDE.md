@@ -13,7 +13,7 @@ A formally verified, read-only PDF viewer in Lean 4. The design document is
 | Tests | `lake exe tests` |
 | Fuzz smoke run | `lake exe fuzz` (arguments defined by task 0.6; see `scripts/fuzz.sh` once it exists) |
 | Guard: proof hygiene | `scripts/check-hygiene.sh` (once task 0.3 lands) |
-| Single-file check | `lake env lean <path/to/File.lean>` |
+| Single-file check | `lake env lean <path/to/File.lean>` (e.g. `lake env lean SRC/LEAN/CODE/SafePdf/Core/Lex.lean`, `lake env lean SRC/LEAN/PROOFS/SafePdfProof/Spec/Lex.lean`) |
 
 The gate for every commit is: `lake build && lake build tests fuzz && lake exe tests`, plus
 every guard listed above that exists.
@@ -63,26 +63,44 @@ session start, so start Claude Code from the main checkout after adding it.
 
 ## Shared registries (subagents never edit these; report the lines to add)
 
-* `SafePdf.lean` — umbrella imports of every module under `SafePdf/` (except `Shell/`).
-* `Tests/Main.lean` — the `suites` list of test suites.
-* `lakefile.lean` — targets and options (was `lakefile.toml` until 8.2a). Every module under `Tests/` belongs to lib `Tests` via ``globs := #[.submodules `Tests]``, so new test modules need no lakefile line. The `viewer` exe (Tk) is not a default target; see `docs/viewer.md`.
+* `SRC/LEAN/CODE/SafePdf.lean` — umbrella imports of every module under `SRC/LEAN/CODE/SafePdf/`
+  (except `Shell/`). It never imports `SafePdfSpec`/`SafePdfProof`.
+* `SRC/LEAN/PROOFS/SafePdfProof.lean` — umbrella imports of every module under
+  `SRC/LEAN/PROOFS/SafePdfProof/`.
+* `SRC/LEAN/SPECS/SafePdfSpec.lean` — umbrella of `SRC/LEAN/SPECS` (no declarations until 19.3).
+* `SRC/LEAN/TEST/Tests/Main.lean` — the `suites` list of test suites.
+* `lakefile.lean` — targets and options (was `lakefile.toml` until 8.2a). Every module under `SRC/LEAN/TEST/Tests/` belongs to lib `Tests` via ``globs := #[.submodules `Tests]``, so new test modules need no lakefile line. The `viewer` exe (Tk) is not a default target; see `docs/viewer.md`.
 * `progress.md` — the ledger (orchestrator only).
 
-## Layout (Plan.md §10)
+## Layout (Plan.md §10; the VeriApps Guide's Appendix C.1, ledger Decisions 19.1a/b)
 
-* `SafePdf/Core/` — verified core: pure, no `IO`, no `partial`, no `unsafe`, no `panic!`,
+Every `.lean` file is under `SRC/LEAN` (task 19.2a). Three Lake libraries with one-way imports
+(checked by `scripts/check-hygiene.sh`): **CODE** (`lean_lib SafePdf`, modules `SafePdf.*`)
+imports neither of the others; **SPECS** (`lean_lib SafePdfSpec`, `SafePdfSpec.*`) imports only
+CODE; **PROOFS** (`lean_lib SafePdfProof`, `SafePdfProof.*`) imports CODE and SPECS. All three
+are default targets; the executables are built from CODE (+ `SRC/LEAN/APPS`) alone.
+
+* `SRC/LEAN/CODE/SafePdf/Core/` — verified core: pure, no `IO`, no `partial`, no `unsafe`, no `panic!`,
   no `!` indexing (`get!`, `xs[i]!`), no `sorry`.
-* `SafePdf/Spec/` — denotational specs and theorems; same rules as `Core/`.
-* `SafePdf/Repair.lean` — lenient path; same rules (proven total and bounded).
-* `SafePdf/Quarantine/` — FFI decoders + revalidation.
-* `SafePdf/Shell/` — unverified shell and inspector; `IO` allowed, but still no `sorry`.
-* `apps/` — the executables' root modules: only `main`, calling into `SafePdf/Shell/`. A root
-  under `SafePdf/` would be both a module of `lean_lib SafePdf` and an executable root, and every
+* `SRC/LEAN/CODE/SafePdf/Repair.lean` — lenient path; same rules (proven total and bounded).
+* `SRC/LEAN/CODE/SafePdf/Quarantine/` — FFI decoders + revalidation.
+* `SRC/LEAN/CODE/SafePdf/Shell/` — unverified shell and inspector; `IO` allowed, but still no `sorry`.
+  `SafePdfApp`, `SafePdfCore` and `SafePdfFfi` are further libraries over the same folder.
+* `SRC/LEAN/SPECS/` — what is promised: `SPECS_FOR_HUMANS/<Category>/`, `SECONDARY_SPECS/`,
+  `MODELS/` (filled by task 19.3); same rules as `Core/`.
+* `SRC/LEAN/PROOFS/SafePdfProof/Spec/` — denotational specs and theorems (modules
+  `SafePdfProof.Spec.*`, namespaces still `SafePdf.Spec…`); same rules as `Core/`.
+* `SRC/LEAN/APPS/` — the executables' root modules: only `main`, calling into `SRC/LEAN/CODE/SafePdf/Shell/`. A root
+  inside CODE would be both a module of `lean_lib SafePdf` and an executable root, and every
   root declares `main`, so the executables are built by the default target `executables`, not
   listed as default targets: probe-lean (VeriLib) imports every default target into one
   environment and rejects both layouts. Check with probe-lean (`probe-lean extract .`).
-* `Tests/` — `golden/`, `fuzz/` (`Fuzz/`), `adversarial/`, `differential/`.
-* `scripts/` — guards, corpus tooling. `corpus/` holds downloaded PDFs and is git-ignored
+* `SRC/LEAN/TEST/Tests/` — the Lean test suites and the fuzz driver (`Fuzz/`), lib `Tests`.
+* `SRC/LEAN/TOOLS/` — the Lean guards (`axioms.lean`, `axiom-audit.lean`, `envscan.lean`,
+  `capscan.lean`), benches, `interp-suites.lean`, `lexdiff.lean` and the guards' Lean fixtures.
+* `SRC/LEAN/EXAMPLES/` — the API example client (`lake exe extract`).
+* `Tests/` — test data (until task 19.2b): `golden/`, `adversarial/`, `differential/`, fixtures.
+* `scripts/` — guards, corpus tooling (non-Lean). `corpus/` holds downloaded PDFs and is git-ignored
   except for `corpus/manifest.json`.
 * `docs/` — `proof-patterns.md`, `deviations-from-spec.md`, `corpus.md`.
 
@@ -93,18 +111,19 @@ session start, so start Claude Code from the main checkout after adding it.
 * Every recursive structure in the format carries a fuel/measure argument or a visited set,
   justified by a proof (Plan.md §3 rule 2, §5.2). Prefer structural recursion or
   `termination_by` with an explicit measure; never `partial def`.
-* Errors are values of `SafePdf.Error` (`SafePdf/Core/Error.lean`); limits come from
-  `SafePdf.Limits` (`SafePdf/Core/Limits.lean`). Exceeding a limit returns
+* Errors are values of `SafePdf.Error` (`SRC/LEAN/CODE/SafePdf/Core/Error.lean`); limits come from
+  `SafePdf.Limits` (`SRC/LEAN/CODE/SafePdf/Core/Limits.lean`). Exceeding a limit returns
   `Error.limitExceeded`, never slows down unboundedly.
-* Spec first: for each layer write the denotational spec in `Spec/`, the efficient
+* Spec first: for each layer write the denotational spec in `SafePdfProof/Spec/`, the efficient
   implementation in `Core/`, then the equivalence theorem (Plan.md §5.1).
 * Top-level theorems must depend only on `propext`, `Classical.choice`, `Quot.sound`
-  (`#print axioms`); list them in `scripts/axioms.lean` once task 0.3 lands.
+  (`#print axioms`); list them in `SRC/LEAN/TOOLS/axioms.lean` once task 0.3 lands.
 * A requirement or theorem that cannot be met as stated is never weakened silently: record
   the obstacle in the ledger and split the task.
 * Every public `def`/`structure`/`theorem` gets a docstring; each file starts with a `/-! -/`
   module doc citing the Plan.md section it implements.
-* Tests: unit/property suites in `Tests/*.lean` registered in `Tests/Main.lean`; golden
+* Tests: unit/property suites in `SRC/LEAN/TEST/Tests/*.lean` registered in
+  `SRC/LEAN/TEST/Tests/Main.lean`; golden
   files under `Tests/golden/`; adversarial inputs under `Tests/adversarial/`.
 * Python scripts (corpus, differential) use only the standard library, run with
   `python3 -I`, and skip cleanly when an external tool (`qpdf`, `mutool`, `pdftotext`) is

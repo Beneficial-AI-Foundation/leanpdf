@@ -19,7 +19,7 @@ find a crash *in the proofs' model*. What it can find lies outside that model:
 * **Spec misreadings are out of scope** for a fuzzer: it checks robustness, not that we
   parse what Acrobat parses (that is the differential suites' job).
 
-The in-tree campaign (`Tests/Fuzz/Main.lean`, `scripts/fuzz.sh`) already drives the parser
+The in-tree campaign (`SRC/LEAN/TEST/Tests/Fuzz/Main.lean`, `scripts/fuzz.sh`) already drives the parser
 entry points deterministically in CI; OSS-Fuzz adds coverage guidance, scale (continuous,
 many cores), sanitizers on the C side, and triage.
 
@@ -34,7 +34,7 @@ onto them directly. In order of value:
 | `fuzz_render` | `openBytes` + `Api.renderPage` on page 0 at zoom 1/4 | content streams, fonts, images, shading; the slowest, largest surface |
 | `fuzz_text` | `openBytes` + `Api.pageText` on the first pages | text layout, ToUnicode / CMap chains |
 | `fuzz_lex` | `Core.Lex.lexAll`, `parseObjectAt` | cheap, high exec/s; finds runtime issues fast |
-| `fuzz_filters` | the `SafePdf/Core/Filter/` decoders (Flate, LZW, ASCII hex/85, RunLength, predictors) and the `Quarantine/` image decoders (CCITT, DCT) on raw bytes, with a 1-byte selector prefix | structure-free, very high exec/s |
+| `fuzz_filters` | the `SRC/LEAN/CODE/SafePdf/Core/Filter/` decoders (Flate, LZW, ASCII hex/85, RunLength, predictors) and the `Quarantine/` image decoders (CCITT, DCT) on raw bytes, with a 1-byte selector prefix | structure-free, very high exec/s |
 | `fuzz_xfdf` | the XFDF parser (`SafePdf.Shell.App.Xfdf.parse`) | the only non-PDF input format |
 | `fuzz_capi` | `safepdf_open_bytes` + `safepdf_render` through `macos/safepdf_core.h` | exercises the hand-written C marshalling under ASan/UBSan |
 
@@ -48,7 +48,7 @@ operators `BT ET Tf Tj TJ cm re f S Do`, …) as `fuzz_*.dict` helps libFuzzer a
 
 Two ways to get a libFuzzer binary; plan for (A), keep (B) as the fallback.
 
-**(A) Lean `@[export]` + a C harness (preferred).** A new module `SafePdf/Shell/FuzzEntry.lean`
+**(A) Lean `@[export]` + a C harness (preferred).** A new module `SRC/LEAN/CODE/SafePdf/Shell/FuzzEntry.lean`
 exports one function per target, e.g.
 
 ```lean
@@ -63,11 +63,11 @@ The Lake side mirrors `target macosFfi` (task 11.1): a static library of the
 
 `fuzz_capi` needs a bytes-based open in the C API, which does not exist yet:
 `safepdf_open` takes a path. Add `safepdf_open_bytes(const uint8_t *data, size_t len,
-char **error)` over `Api.openBytes` (a small change to `SafePdf/Shell/Ffi.lean` and
+char **error)` over `Api.openBytes` (a small change to `SRC/LEAN/CODE/SafePdf/Shell/Ffi.lean` and
 `macos/safepdf_core.{h,c}`; useful for embedders anyway). Until then, `fuzz_capi` writes the
 input to a temp file, which works but is slower.
 
-**(B) Pure-Lean driver.** Keep `Tests/Fuzz/Main.lean` and run it under OSS-Fuzz as a
+**(B) Pure-Lean driver.** Keep `SRC/LEAN/TEST/Tests/Fuzz/Main.lean` and run it under OSS-Fuzz as a
 "blackbox" fuzzer. No coverage guidance; only worth it if (A) stalls.
 
 ## Build script outline (`projects/safe-pdf/build.sh`)
@@ -156,7 +156,7 @@ acceptance and is the realistic first step.
 
 ## Steps
 
-1. Add `safepdf_open_bytes` to the C API and `SafePdf/Shell/FuzzEntry.lean` with one export
+1. Add `safepdf_open_bytes` to the C API and `SRC/LEAN/CODE/SafePdf/Shell/FuzzEntry.lean` with one export
    per target; a `fuzzEntry` Lake target modelled on `macosFfi`.
 2. Write `fuzz/fuzz_*.c` and `fuzz/pdf.dict`; run them locally with clang `-fsanitize=fuzzer,address`.
 3. ClusterFuzzLite in CI (a short PR-time run plus a nightly batch), via a `.clusterfuzzlite/`

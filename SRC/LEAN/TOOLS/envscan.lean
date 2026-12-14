@@ -1,0 +1,218 @@
+/-
+Environment scan of the strict modules (Plan.md section 3 rule 3; tasks 13.9 and 18.5, issue #43).
+Run by `scripts/check-hygiene.sh` after `SRC/LEAN/TOOLS/axioms.lean`:
+
+    lake env lean --run SRC/LEAN/TOOLS/envscan.lean MODULE...
+
+The module names are the strict modules, printed by `python3 -I scripts/hygiene.py modules`
+(CODE's `Core/`, `Repair`, `Api`, `Quarantine/`; all of SPECS and PROOFS), so the source scan and this scan share one
+list.  The scan imports exactly those modules from the built `.olean`s (`lake build` first) and
+inspects every constant they define, definitions as well as theorems, **after elaboration**: a
+macro (from any module) that expands to `partial`, `unsafe`, `panic` or `xs[i]!` is invisible to
+the source scan, which reads text, but its output is in the environment.  Checks:
+
+* the axioms a constant depends on are within `propext`, `Classical.choice`, `Quot.sound`
+  (so no `sorryAx` from `sorry`/`admit`, no `native_decide` axiom, no user axiom);
+* no `axiom` declaration (`native_decide` adds one, `T._native.native_decide.ax_*`, reported
+  as such);
+* no `@[extern]`, no `@[implemented_by]` (except `T.ctorIdx`, implemented by the generated
+  `T.ctorIdx._impl`);
+* no `unsafe` (or `partial`-safety) constant except the compiler-generated `T.ctorIdx._impl` and
+  the `_unsafe_rec` twin of a terminating definition (how well-founded recursion compiles);
+* no `partial` (an opaque constant with an `_unsafe_rec` twin);
+* no reference, in a definition's or theorem's value or in a type, to a constant that panics or
+  traces at run time: `panic`/`panicCore`/`panicWithPos`/`panicWithPosWithDecl` (`panic!`,
+  `unreachable!`, `assert!` and a bare `panic` all elaborate to one of them), the `dbg*` family
+  (`dbg_trace`, `dbgTraceIfShared`, ...), or any constant whose name ends in `!` (`getElem!` from
+  `xs[i]!`, also inside `s!"{xs[i]!}"`; `Array.get!`, `List.head!`, `Option.get!`, ...);
+* no `IO`, `BaseIO`, `EIO`, `ST`, `EST` in a type or in a definition body, except the entries of
+  `ioAllowed` below (each with its reason).
+
+What it does not see (stated in README and docs/safety.md): only *direct* references of the
+strict modules' own constants are checked for the run-time rules (a strict definition calling a
+non-strict project function that panics, or a library function that panics internally, passes;
+axioms, by contrast, are followed transitively); code that runs at **elaboration time** and leaves
+no constant (`#eval`, `run_cmd`, a custom elaborator or macro defined in a non-strict module);
+options that change checking without leaving a trace (`set_option debug.skipKernelTC`, which
+the source scan rejects literally but a macro can emit; scripts/lean4lean-check.sh re-checks the
+kernel terms).
+
+It prints the counts and exits 1 when anything is found.  `ENVSCAN_LIB` (optional) names an extra
+directory searched for `.olean`s first; the fixtures (`scripts/test-hygiene.sh`) use it.  This
+file is outside the library and is never imported.
+
+This is the strict-module part of Phase 13's `SRC/LEAN/TOOLS/envscan.lean` (PR #25, not on main),
+extended by task 18.5 with the run-time reference rule and the `native_decide` label; whichever
+lands second folds the two (the reach guard and the capability scan live there and in
+`SRC/LEAN/TOOLS/capscan.lean`).
+-/
+import Lean
+open Lean
+
+/-- Constants of a strict module that may mention `IO` (the optional file helper of the library
+facade; `Api.lean` documents it as the only `IO` of the module). -/
+def ioAllowed : List Name := [`SafePdf.Api.openFile]
+
+/-- `partial` constants of the shipped tree allowed by name (empty). Each entry must still be a
+`partial` constant, or the scan fails (stale); an entry is judged only when its module (second
+field) is scanned. `deriving Repr` on a nested inductive generates a `partial def` (an opaque
+constant, invisible to the source scan): the two such instances found by task 18.5
+(`PdfObject`, `OptionalContent.Order`) were replaced by hand-written structural `Repr`s in 18.11;
+write such a `Repr` by hand rather than adding an entry here. -/
+def partialAllowed : List (Name × Name × String) := []
+
+/-- Names whose occurrence in a type or body is the forbidden effect (S4). -/
+def ioNames : List Name := [`IO, `BaseIO, `EIO, `ST, `EST]
+
+def mentionsIO (e : Expr) : Bool :=
+  (e.find? fun x => x.isConst && ioNames.contains x.constName!).isSome
+
+/-- Constants that panic or trace when run (task 18.5).  `panic!`, `unreachable!`, `assert!` and
+`panic "…"` elaborate to the first four; `dbg_trace` to `dbgTrace`. -/
+def runtimeForbidden : List Name :=
+  [`panic, `panicCore, `panicWithPos, `panicWithPosWithDecl,
+   `dbgTrace, `dbgTraceIfShared, `dbgTraceVal, `dbgStackTrace, `dbgSleep]
+
+/-- Why a referenced constant is forbidden in a strict module, if it is. -/
+def forbiddenRef (n : Name) : Option String :=
+  if runtimeForbidden.contains n then some s!"references {n}"
+  else match n with
+    | .str _ s => if s.endsWith "!" then some s!"references {n} (a `!` operation)" else none
+    | _ => none
+
+/-- Constants a constant's declaration refers to (type, value, constructors). -/
+def refs (ci : ConstantInfo) : Array Name :=
+  let ns := ci.type.getUsedConstants
+  let ns := match ci with
+    | .defnInfo v => ns ++ v.value.getUsedConstants
+    | .thmInfo v => ns ++ v.value.getUsedConstants
+    | .opaqueInfo v => ns ++ v.value.getUsedConstants
+    | .inductInfo v => ns ++ v.ctors.toArray
+    | .ctorInfo v => ns.push v.induct
+    | .recInfo v => ns ++ v.all.toArray
+    | _ => ns
+  ns
+
+/-- Axioms a constant depends on, memoised over the whole environment. -/
+partial def axiomsOf (env : Environment) (n : Name) :
+    StateM (Std.HashMap Name NameSet) NameSet := do
+  if let some s := (← get)[n]? then return s
+  -- cut recursion on self-references (recursors, inductive types and constructors)
+  modify (·.insert n {})
+  let some ci := env.find? n | return {}
+  let mut acc : NameSet := {}
+  if let .axiomInfo _ := ci then acc := acc.insert n
+  for r in refs ci do
+    if r != n then
+      acc := (← axiomsOf env r).foldl (·.insert ·) acc
+  modify (·.insert n acc)
+  return acc
+
+def allowedAxioms : List Name := [`propext, `Classical.choice, `Quot.sound]
+
+/-- `native_decide` (v4.36) proves its goal from an auxiliary axiom `T._native.native_decide.ax_*`. -/
+def isNativeDecideAxiom (n : Name) : Bool :=
+  n.components.any (· == `native_decide)
+
+def main (mods : List String) : IO UInt32 := do
+  if mods.isEmpty then
+    IO.eprintln "envscan: no modules given (use scripts/check-hygiene.sh)"
+    return 2
+  let extra := match (← IO.getEnv "ENVSCAN_LIB") with
+    | some d => [System.FilePath.mk d]
+    | none => []
+  initSearchPath (← findSysroot) extra
+  let names := mods.map String.toName
+  let env ← try importModules (names.toArray.map fun m => {module := m}) {} 0
+    catch e =>
+      IO.eprintln s!"envscan: cannot import the strict modules ({e}); run `lake build` first"
+      return 2
+  let strict : NameSet := names.foldl (·.insert ·) {}
+  let mut bad : Array String := #[]
+  let mut defs := 0
+  let mut thms := 0
+  let mut other := 0
+  let mut impls := 0
+  let mut twins := 0
+  let mut partials := 0
+  let mut memo : Std.HashMap Name NameSet := {}
+  let mut allowedSeen : NameSet := {}
+  for (nm, ci) in env.constants.map₁.toList do
+    let some mi := env.getModuleIdxFor? nm | continue
+    let mn := env.header.moduleNames[mi.toNat]!
+    unless strict.contains mn do continue
+    let at_ := s!"{nm} ({mn})"
+    match ci with
+    | .thmInfo _ => thms := thms + 1
+    | .defnInfo _ => defs := defs + 1
+    | _ => other := other + 1
+    if let .axiomInfo _ := ci then
+      if isNativeDecideAxiom nm then
+        bad := bad.push s!"{at_}: axiom declaration (generated by native_decide)"
+      else
+        bad := bad.push s!"{at_}: axiom declaration"
+    -- axioms of the constant
+    let (axs, memo') := (axiomsOf env nm).run memo
+    memo := memo'
+    let extraAx := axs.toList.filter (fun a => !allowedAxioms.contains a && a != nm)
+    unless extraAx.isEmpty do
+      bad := bad.push s!"{at_}: depends on disallowed axiom(s): {", ".intercalate (extraAx.map toString)}"
+    if isExtern env nm then
+      bad := bad.push s!"{at_}: @[extern]"
+    -- partial: an opaque constant with an `_unsafe_rec` twin
+    let isPartial := (match ci with | .opaqueInfo _ => true | _ => false)
+      && env.contains (nm ++ `_unsafe_rec)
+    if isPartial then
+      partials := partials + 1
+      if (partialAllowed.find? (·.1 == nm)).isSome then
+        allowedSeen := allowedSeen.insert nm
+      else
+        bad := bad.push s!"{at_}: partial"
+    else if let some tgt := Compiler.getImplementedBy? env nm then
+      -- `T.ctorIdx` is compiled through the generated `T.ctorIdx._impl`
+      unless nm.getString! == "ctorIdx" && tgt == nm ++ `_impl do
+        bad := bad.push s!"{at_}: @[implemented_by] {tgt}"
+    if ci.isUnsafe || ci.isPartial then
+      let isIdx := nm.getString! == "_impl" && nm.getPrefix.getString! == "ctorIdx"
+      let base := nm.getPrefix
+      -- a twin is compiler-made with `partial` safety; a hand-written `unsafe def f._unsafe_rec`
+      -- (the compiler links the twin by name) is reported as unsafe
+      let isTwin := nm.getString! == "_unsafe_rec" && env.contains base && ci.isPartial
+      if isIdx then impls := impls + 1
+      else if isTwin then
+        twins := twins + 1
+        -- the twin of a `partial` is reported at the opaque constant
+      else bad := bad.push s!"{at_}: unsafe"
+    -- run-time panics and traces (task 18.5): direct references in the type or value
+    let used := match ci with
+      | .defnInfo v => ci.type.getUsedConstants ++ v.value.getUsedConstants
+      | .thmInfo v => ci.type.getUsedConstants ++ v.value.getUsedConstants
+      | .opaqueInfo v => ci.type.getUsedConstants ++ v.value.getUsedConstants
+      | _ => ci.type.getUsedConstants
+    let mut seenRefs : NameSet := {}
+    for r in used do
+      if seenRefs.contains r then continue
+      seenRefs := seenRefs.insert r
+      if let some why := forbiddenRef r then
+        bad := bad.push s!"{at_}: {why}"
+    unless ioAllowed.contains nm do
+      let inBody := match ci with
+        | .defnInfo v => mentionsIO v.value
+        | _ => false
+      if mentionsIO ci.type || inBody then
+        bad := bad.push s!"{at_}: IO/BaseIO/EIO/ST in a type"
+  IO.println s!"envscan: {mods.length} strict modules, {defs} definitions, {thms} theorems, {other} other constants (inductives, constructors, recursors, opaque)"
+  IO.println s!"envscan: {impls} ctorIdx._impl, {twins} _unsafe_rec twins (terminating definitions), {partials} partial"
+  for (n, m, why) in partialAllowed do
+    if strict.contains m then
+      if allowedSeen.contains n then
+        IO.println s!"envscan: allowlisted partial {n} ({why})"
+      else
+        bad := bad.push s!"{n} ({m}): stale partialAllowed entry (no longer partial; remove it)"
+  let sorted := bad.qsort (· < ·)
+  for b in sorted do IO.println s!"envscan: {b}"
+  if sorted.isEmpty then
+    IO.println "hygiene: environment scan OK"
+    return 0
+  IO.eprintln s!"envscan: {sorted.size} violation(s)"
+  return 1

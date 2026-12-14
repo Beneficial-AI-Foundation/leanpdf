@@ -5,7 +5,7 @@
 #   scripts/compiled-vs-interpreted.sh [--no-build] [--suites a,b,c | --shard K/2] [--out DIR]
 #
 # 1. Compiled: `lake exe tests` (the natively compiled runner, Lean -> C -> clang).
-# 2. Interpreted: `lake env lean scripts/interp-suites.lean`, whose #eval runs the same
+# 2. Interpreted: `lake env lean SRC/LEAN/TOOLS/interp-suites.lean`, whose #eval runs the same
 #    registered suites (SafePdf.Tests.suites) in Lean's IR interpreter, loading the project
 #    code from the .olean files instead of the compiled binary.
 # 3. scripts/suite-diff.py compares the two outputs suite by suite, after replacing
@@ -16,7 +16,7 @@
 # inputs (then fix the test). Neither run is trusted more than the other; both come from the
 # same elaborated IR, so this probes codegen and the runtime, not the elaborator.
 #
-# --suites   comma-separated suite names (Tests/Main.lean), or `all`; default: the
+# --suites   comma-separated suite names (SRC/LEAN/TEST/Tests/Main.lean), or `all`; default: the
 #            deterministic subset DEFAULT_SUITES below. The compiled runner always runs every
 #            suite (it has no selection); only the chosen suites' blocks are compared.
 #            With `all`, suites that assert wall-clock bounds (TIMED_SUITES) are compared but
@@ -98,7 +98,7 @@ cpid=$!
 
 set +e
 SAFEPDF_INTERP_OUT="$outdir/interpreted.out" SAFEPDF_SUITES="$suites" \
-  lake env lean scripts/interp-suites.lean >"$outdir/interpreted.err" 2>&1
+  lake env lean SRC/LEAN/TOOLS/interp-suites.lean >"$outdir/interpreted.err" 2>&1
 irc=$?
 set -e
 t2=$(date +%s)

@@ -2,7 +2,7 @@
 
 Plan.md §6 Phase 8: *"the core as a library is the real deliverable — e.g. as a drop-in
 verified backend for a Zotero-class reference manager (annotation anchoring, text indexing:
-exactly C2/C3/C6)."* The API is one module, [`SafePdf/Api.lean`](../SafePdf/Api.lean)
+exactly C2/C3/C6)."* The API is one module, [`SRC/LEAN/CODE/SafePdf/Api.lean`](../SRC/LEAN/CODE/SafePdf/Api.lean)
 (namespace `SafePdf.Api`): a small, pure facade over the verified core. It adds no
 algorithms of its own; every function delegates to the core entry points the viewer and
 the inspector use, and its docstring names the guarantees it inherits.
@@ -50,7 +50,7 @@ def main (args : List String) : IO Unit := do
     | .error e => IO.eprintln s!"{e}"
 ```
 
-A complete client is [`examples/Extract.lean`](../examples/Extract.lean):
+A complete client is [`SRC/LEAN/EXAMPLES/Extract.lean`](../SRC/LEAN/EXAMPLES/Extract.lean):
 
 ```
 $ lake exe extract Tests/golden/pages/outline.pdf

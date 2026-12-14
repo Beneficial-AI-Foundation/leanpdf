@@ -7,7 +7,7 @@
 # thickened first (they would otherwise fade to grey).
 #
 # A one-time generation: the PNGs (docs/branding/icon-N.png) and the Lean module that embeds
-# them as base64 (SafePdf/Shell/App/Icons.lean, read by Tk's `image create photo -data`) are
+# them as base64 (SRC/LEAN/CODE/SafePdf/Shell/App/Icons.lean, read by Tk's `image create photo -data`) are
 # committed. Re-run only when the logo changes (needs ImageMagick 7 `magick`, coreutils
 # `base64`):
 #   docs/branding/make-icons.sh [PNG-OUTDIR [LEAN-FILE]]
@@ -15,7 +15,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out=${1:-$here}
-lean=${2:-$repo/SafePdf/Shell/App/Icons.lean}
+lean=${2:-$repo/SRC/LEAN/CODE/SafePdf/Shell/App/Icons.lean}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # The document mark: rows 144..1086, columns 197..882 of the logo (alpha bounding box above
@@ -46,7 +46,7 @@ done
 {
   cat <<'EOF'
 /-!
-# Application icon (task 9.r3; Plan.md §8 native app, §10 `SafePdf/Shell/`)
+# Application icon (task 9.r3; Plan.md §8 native app, §10 `SRC/LEAN/CODE/SafePdf/Shell/`)
 
 **Generated** by `docs/branding/make-icons.sh` from the logo `docs/branding/safe-pdf.png`;
 do not edit. The PNG icons `docs/branding/icon-N.png` as base64 text, embedded so that the

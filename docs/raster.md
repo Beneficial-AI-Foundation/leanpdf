@@ -9,7 +9,7 @@ diff)".
     inspect --view raster [--json] FILE
     SAFEPDF_PAGE=N  SAFEPDF_DPI=D  SAFEPDF_RASTER_DIR=dir  SAFEPDF_RASTER_FORMAT=png
 
-`SafePdf/Shell/Views/Raster.lean`. Every page (or page `N`) is rendered by the verified
+`SRC/LEAN/CODE/SafePdf/Shell/Views/Raster.lean`. Every page (or page `N`) is rendered by the verified
 full-page renderer `Core.Raster.Glyph.renderDocPage` at zoom `D/72` (default 72 dpi, as
 `mutool draw`), CropBox as the visible area, the page's `/Rotate` applied, opaque white
 background. Each page gets a fresh decoded-bytes budget (pages are independent, as in a
@@ -33,7 +33,7 @@ substitute MuPDF 1.25.1 would use, **when a substitute program is found on the s
 Nothing is committed: the repository is MIT, the fonts are not (URW base-35: AGPL-3.0 with a
 font exception; TeX Gyre: GUST font licence). Ledger Decisions 2026-11-20 (7.7).
 
-**Where they come from** (`SafePdf/Shell/Fonts.lean`, first readable candidate per face wins;
+**Where they come from** (`SRC/LEAN/CODE/SafePdf/Shell/Fonts.lean`, first readable candidate per face wins;
 every path is fixed or one level of a sorted directory listing — nothing is searched
 recursively):
 
@@ -153,7 +153,7 @@ directories newest first; `~/Library/Fonts` before the system fonts), the fixtur
 with the macOS faces (Helvetica-Bold darker than Helvetica: the right face), and, when python3
 and DejaVu Sans are installed, the page painted from a collection of DejaVu Sans + Bold.
 
-**Which substitute** (`SafePdf/Core/Raster/Subst.lean`, MuPDF `pdf-font.c`):
+**Which substitute** (`SRC/LEAN/CODE/SafePdf/Core/Raster/Subst.lean`, MuPDF `pdf-font.c`):
 `pdf_clean_font_name`'s exact table (standard names; `Arial`, `ArialMT`, `Arial,Bold`,
 `TimesNewRoman…`, `CourierNew…`, `SymbolMT…`; spaces ignored, no subset-tag stripping) gives
 a built-in face; a font without `/FontDescriptor` and an unknown name gets Times-Roman; a
@@ -521,11 +521,11 @@ unchanged within noise.
 
 ## Error bounds (task 12.8)
 
-Plan.md §6 Phase 12 "Proof gaps". **There is no IEEE `Float` in `SafePdf/Core`, `Spec` or
+Plan.md §6 Phase 12 "Proof gaps". **There is no IEEE `Float` in `SRC/LEAN/CODE/SafePdf/Core`, `Spec` or
 `Repair`** (grep: the only hit is the `Object.lean` doc saying reals are never `Float`), so
 Lean's lack of a `Float` semantics is not an obstacle: every "float surface" is a rounding
 fixed-point or integer approximation of an exact `Rat` quantity. Theorems in
-`SafePdf/Spec/RasterError.lean`; all bounds two-sided (`Near x y ε := −ε ≤ x − y ≤ ε`), no
+`SRC/LEAN/PROOFS/SafePdfProof/Spec/RasterError.lean`; all bounds two-sided (`Near x y ε := −ε ≤ x − y ≤ ε`), no
 saturation/clamping assumed where stated.
 
 | Surface | Representation | ℚ model | Bound |
@@ -542,7 +542,7 @@ saturation/clamping assumed where stated.
 | Stroke frame (`gridQ`, `circleTableI`, `isqrtW`, dash centres) | multiples of `2⁻¹⁶`, 64-bit roots | `Rat` reference stroker | 7.2i: `gridQ_err` (`½` grid unit), `isqrtW_eq`, `circleTableI` = `Rat` table (`#guard`, `m ≤ 64`); outline-vs-exact-offset-curve distance **open** |
 | Arc segment count (`arcCount`) | integer search | `Rat` (`arcCount_eq`) | exact equality; chord error of the pen polygon **open** |
 | Image resampling (`resample`, `boxDown`, bilinear 12-bit weights, 32-bit fixed-point stepping) | `Int64` fixed point | exact device→image map per row start | **open** (tested only) |
-| Type 3 / glyph bitmap weights (`weightsAtI`) | `2⁻²⁰` grid, `2⁻²⁴` filter | `weightsAt` (exact `Rat`) | **open**: differs by ≤ 1 only near ties (measured, `Tests/RasterGlyph.lean`) |
+| Type 3 / glyph bitmap weights (`weightsAtI`) | `2⁻²⁰` grid, `2⁻²⁴` filter | `weightsAt` (exact `Rat`) | **open**: differs by ≤ 1 only near ties (measured, `SRC/LEAN/TEST/Tests/RasterGlyph.lean`) |
 | Glyph matrices fixed point (`Glyph` §3b, 7.2h) | `2ᴷ`-scaled `Int64` | `Rat` path | tested equal (suite `raster-fill-spec`); no bound needed where equal |
 | Fill coverage, compositing | integers | — | exact by construction (`Fill`, `Clip`) |
 
@@ -550,7 +550,7 @@ The chain bound needs a magnitude hypothesis: an error made at step `j` is carri
 end by the exact product of the matrices concatenated after it, so a large later scale
 magnifies it. `PartialNormLe K` states that hypothesis; no unconditional linear bound exists.
 
-### More error bounds (task 12.8b, `SafePdf/Spec/RasterError2.lean`)
+### More error bounds (task 12.8b, `SRC/LEAN/PROOFS/SafePdfProof/Spec/RasterError2.lean`)
 
 | Surface | Proved | Open |
 |---|---|---|

@@ -37,7 +37,7 @@ built twice or signed by VeriLib.
 | `README.txt`, `LICENSE`, `LICENSE-tcl.txt`, `LICENSE-tk.txt` | [`packaging/linux/README.txt`](../packaging/linux/README.txt) and the licenses |
 
 Fonts are not bundled (the URW base-35 fonts are AGPL-3.0 with a font exception; see
-`SafePdf/Shell/Fonts.lean`): users install `fonts-urw-base35` or `fonts-texgyre` for PDFs
+`SRC/LEAN/CODE/SafePdf/Shell/Fonts.lean`): users install `fonts-urw-base35` or `fonts-texgyre` for PDFs
 that use the standard 14 fonts without embedding them.
 
 ## The recipe

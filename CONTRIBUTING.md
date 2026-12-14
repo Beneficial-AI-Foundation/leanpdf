@@ -58,13 +58,13 @@ differential comparisons against qpdf/MuPDF/poppler on every push and pull reque
 ## Proof discipline
 
 Correctness and safety come from machine-checked proofs, so the verified core
-(`SafePdf/Core/`, `SafePdf/Spec/`, `SafePdf/Api.lean`) must stay free of escape
+(`SRC/LEAN/CODE/SafePdf/Core/`, `SRC/LEAN/PROOFS/SafePdfProof/Spec/`, `SRC/LEAN/CODE/SafePdf/Api.lean`) must stay free of escape
 hatches. `scripts/check-hygiene.sh` enforces this and the build fails on a hit:
 
 - **No `sorry`, `partial`, `unsafe`, `panic!` or `!`-indexing (`get!`, `xs[i]!`)** in
   the core. Recursion uses `termination_by` with an explicit measure, never
   `partial def`. The unverified shell may use `IO`, but still no `sorry`.
-- The axiom audit (`scripts/axioms.lean`, via `#print axioms`) pins the top-level
+- The axiom audit (`SRC/LEAN/TOOLS/axioms.lean`, via `#print axioms`) pins the top-level
   theorems to `propext`, `Classical.choice` and `Quot.sound` — which rules out
   `native_decide` (`Lean.ofReduceBool`). A change that makes a theorem depend on
   anything else fails the guard.

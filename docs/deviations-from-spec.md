@@ -86,7 +86,7 @@ entry is a bug in the comparator.
 - Classification: deliberate difference (the repair path recovers less than the reference
   tool's reconstruction on some damaged files)
 - Found by: design of repair rule R6 (task 12.7e) on the fixture `objStmBytes`
-  (`SafePdf/Spec/RepairAgreeExt.lean`) and `Tests/adversarial/objstm-*.pdf`, 2026-11-23.
+  (`SRC/LEAN/PROOFS/SafePdfProof/Spec/RepairAgreeExt.lean`) and `Tests/adversarial/objstm-*.pdf`, 2026-11-23.
   Not observed by a comparator: every corpus file opens strictly, so the repair path is
   not exercised by the differential runs.
 - Reference tool and version: qpdf 11.x (behaviour from its documentation: when the

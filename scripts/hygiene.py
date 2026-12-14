@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
 """Proof-hygiene scanner (Plan.md section 3 rule 3).  Standard library only; run with `python3 -I`.
 
-  hygiene.py scan [--root DIR]      grep sources for forbidden constructs, ignoring comments/strings
+  hygiene.py scan [--root DIR]      grep sources for forbidden constructs, ignoring comments/strings,
+                                    and check the import direction (below)
   hygiene.py axioms                 read `#print axioms` output on stdin, fail on non-standard axioms
-  hygiene.py modules [--root DIR]   print the strict modules (dotted names) for scripts/envscan.lean
+  hygiene.py modules [--root DIR]   print the strict modules (dotted names) for SRC/LEAN/TOOLS/envscan.lean
 
-Strict files (SafePdf/Core/, SafePdf/Spec/, SafePdf/Repair.lean) forbid: partial, unsafe, panic!,
+DIR is the Lean tree (default `SRC/LEAN`, task 19.2a): the libraries' source directories CODE/
+(`SafePdf.*`), SPECS/ (`SafePdfSpec.*`), PROOFS/ (`SafePdfProof.*`), and TEST/, APPS/.
+Strict files (CODE/SafePdf/Core/, CODE/SafePdf/Quarantine/, CODE/SafePdf/Repair.lean,
+CODE/SafePdf/Api.lean, all of SPECS/ and PROOFS/) forbid: partial, unsafe, panic!,
 any `ident!` call (get!, head!, back!, getElem!, ...), `xs[i]!` indexing, and sorry.
-Everything under SafePdf/ and Tests/ forbids sorry.
+Everything under CODE/, SPECS/, PROOFS/, TEST/ and APPS/ forbids sorry.
 Task 18.5 (issue #43) adds source rules for strict files: `extern`, `implemented_by`, `axiom`
 declarations, `native_decide`, `decide +native`, `ofReduceBool`, `admit`, a bare `panic`,
-`dbg_trace`/`dbgTrace*`, `skipKernelTC` (also forbidden anywhere under SafePdf/ and Tests/).
+`dbg_trace`/`dbgTrace*`, `skipKernelTC` (also forbidden anywhere in those five directories).
+
+Import direction (task 19.2a; the Guide's Appendix C.1, G2): no file under CODE/ imports a
+`SafePdfSpec` or `SafePdfProof` module, and no file under SPECS/ imports a `SafePdfProof` module.
 
 This scan reads source text with comments and strings blanked, so it cannot see what a macro
 expands to (a macro defined in a non-strict module can emit `partial def`), nor `xs[i]!` inside
 an `s!"{...}"` interpolation.  The built environment of the strict modules is checked by
-scripts/envscan.lean, which sees elaborated constants; scripts/test-hygiene.sh runs the planted
-fixtures under scripts/hygiene-fixtures/ (one per closed gap, plus the auditor's evasion file).
+SRC/LEAN/TOOLS/envscan.lean, which sees elaborated constants; scripts/test-hygiene.sh runs the
+planted fixtures under SRC/LEAN/TOOLS/hygiene-fixtures/ (one per closed gap, plus the auditor's
+evasion file and a planted back-import).
 """
 import os
 import re
@@ -49,9 +57,20 @@ ANY_RULES = [
 ]
 STRICT_RULES.append(("debug.skipKernelTC", re.compile(r"\bskipKernelTC\b")))
 
-# Strict directories and files, relative to the root (shared with scripts/envscan.lean via `modules`).
-STRICT_TARGETS = ("SafePdf/Core", "SafePdf/Spec", "SafePdf/Repair.lean", "SafePdf/Api.lean",
-                  "SafePdf/Quarantine")
+# The default Lean tree, relative to the repository root (task 19.2a).
+DEFAULT_ROOT = os.path.join("SRC", "LEAN")
+
+# Strict directories and files: (source directory, path inside it), relative to the Lean tree; the
+# module name is the path inside the source directory (shared with envscan.lean via `modules`).
+STRICT_TARGETS = (("CODE", "SafePdf/Core"), ("CODE", "SafePdf/Repair.lean"),
+                  ("CODE", "SafePdf/Api.lean"), ("CODE", "SafePdf/Quarantine"),
+                  ("SPECS", ""), ("PROOFS", ""))
+
+# Source directories where everything forbids sorry / skipKernelTC.
+ANY_DIRS = ("CODE", "SPECS", "PROOFS", "TEST", "APPS")
+
+# Import direction: source directory -> module-name roots its files may not import.
+FORBIDDEN_IMPORTS = {"CODE": ("SafePdfSpec", "SafePdfProof"), "SPECS": ("SafePdfProof",)}
 
 
 def blank(ch):
@@ -125,32 +144,59 @@ def lean_files(path):
 
 
 def strict_files(root):
-    strict = set()
-    for p in STRICT_TARGETS:
-        t = os.path.join(root, p)
+    """The strict files under `root`, as a dict file -> its source directory."""
+    strict = {}
+    for src, p in STRICT_TARGETS:
+        t = os.path.join(root, src, p) if p else os.path.join(root, src)
         if os.path.exists(t):
-            strict.update(lean_files(t))
+            for f in lean_files(t):
+                strict[f] = os.path.join(root, src)
     return strict
 
 
 def strict_modules(root):
     """Dotted module names of the strict files under `root`."""
     mods = []
-    for f in sorted(strict_files(root)):
-        rel = os.path.relpath(f, root)
+    for f, src in sorted(strict_files(root).items()):
+        rel = os.path.relpath(f, src)
         mods.append(rel[:-len(".lean")].replace(os.sep, "."))
     return mods
+
+
+IMPORT_RX = re.compile(r"^\s*(?:public\s+|private\s+)?(?:meta\s+)?import\s+(?:all\s+)?(.*)$")
+
+
+def import_violations(root):
+    """Back-imports: a CODE file importing SPECS/PROOFS, or a SPECS file importing PROOFS."""
+    out = []
+    for src, banned in sorted(FORBIDDEN_IMPORTS.items()):
+        d = os.path.join(root, src)
+        if not os.path.exists(d):
+            continue
+        for f in lean_files(d):
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                code = strip_code(fh.read())
+            for ln, line in enumerate(code.split("\n"), 1):
+                m = IMPORT_RX.match(line)
+                if not m:
+                    continue
+                for mod in m.group(1).split():
+                    head = mod.split(".")[0]
+                    if head in banned:
+                        out.append("%s:%d: forbidden import %s (%s may not import %s)"
+                                   % (os.path.relpath(f, root), ln, mod, src, " or ".join(banned)))
+    return out
 
 
 def scan(root):
     strict = strict_files(root)
     anyfiles = set()
-    for t in ("SafePdf", "Tests"):
+    for t in ANY_DIRS:
         p = os.path.join(root, t)
         if os.path.exists(p):
             anyfiles.update(lean_files(p))
     violations = []
-    for f in sorted(strict | anyfiles):
+    for f in sorted(set(strict) | anyfiles):
         rules = STRICT_RULES if f in strict else ANY_RULES
         with open(f, encoding="utf-8", errors="replace") as fh:
             code = strip_code(fh.read())
@@ -158,7 +204,7 @@ def scan(root):
             for name, rx in rules:
                 if rx.search(line):
                     violations.append("%s:%d: forbidden %s" % (os.path.relpath(f, root), ln, name))
-    return violations
+    return violations + import_violations(root)
 
 
 def check_axioms(text):
@@ -177,7 +223,7 @@ def check_axioms(text):
 
 def main(argv):
     if len(argv) >= 2 and argv[1] == "scan":
-        root = "."
+        root = DEFAULT_ROOT
         if "--root" in argv:
             root = argv[argv.index("--root") + 1]
         v = scan(root)
@@ -187,9 +233,11 @@ def main(argv):
             print("hygiene: %d violation(s)" % len(v), file=sys.stderr)
             return 1
         print("hygiene: source scan OK")
+        print("hygiene: import direction OK (CODE imports no SafePdfSpec/SafePdfProof, "
+              "SPECS no SafePdfProof)")
         return 0
     if len(argv) >= 2 and argv[1] == "modules":
-        root = argv[argv.index("--root") + 1] if "--root" in argv else "."
+        root = argv[argv.index("--root") + 1] if "--root" in argv else DEFAULT_ROOT
         for m in strict_modules(root):
             print(m)
         return 0

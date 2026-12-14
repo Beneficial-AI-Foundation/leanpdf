@@ -12,7 +12,7 @@ password, owner password "owner", /P -4, /ID = two copies of the bytes 20..2F.
 Algorithm 2 (file key), 3 (/O), 4 (/U, R2), 1 (object keys: MD5(key ‖ num[3] ‖ gen[2]),
 first n + 5 = 10 bytes).
 
-encObjStm (`encObjStmBytes` in `SafePdf/Spec/RepairAgreeEncComp.lean`):
+encObjStm (`encObjStmBytes` in `SRC/LEAN/PROOFS/SafePdfProof/Spec/RepairAgreeEncComp.lean`):
   1 catalog, classic: /Type /Catalog /Pages 2 0 R /Lang (en-US)      (string encrypted)
   2 page tree node, in object stream 6 at index 0                     (not encrypted itself)
   3 page, in object stream 6 at index 1, with /Kind (member)          (not encrypted itself)
