@@ -2,6 +2,7 @@ import SafePdf.Shell.Effect
 import SafePdf.Shell.Run.Read
 import SafePdf.Shell.Run.Fonts
 import SafePdf.Shell.App.Tcl
+import SafePdf.Shell.Worker.Stop
 
 /-!
 # The interpreter of `App` programs (task 17.3)
@@ -92,9 +93,10 @@ structure Backend where
 /-- The backend without Tk and without the worker sandbox (the inspector). -/
 def Backend.default : Backend := {}
 
-/-- The stdio configuration of a worker process (`Worker.workerStdio`). -/
+/-- The stdio configuration of a worker process (`Worker.workerStdio`; stderr piped since
+task 18.9, read only after the worker is reaped: `Op.workerStderr`). -/
 abbrev workerStdio : IO.Process.StdioConfig :=
-  { stdin := .piped, stdout := .piped, stderr := .null }
+  { stdin := .piped, stdout := .piped, stderr := .piped }
 
 /-- A started worker. -/
 structure WorkerProc where
@@ -102,6 +104,8 @@ structure WorkerProc where
   child : IO.Process.Child workerStdio
   /-- Its exit status once reaped. -/
   status : IO.Ref (Option UInt32)
+  /-- The tail of its stderr once read (`Op.workerStderr`). -/
+  stderrTail : IO.Ref (Option ByteArray)
 
 /-- The interpreter's state: the monitor and, when recording, the trace (`Event.label`s). -/
 structure RunState where
@@ -204,6 +208,31 @@ def WorkerProc.kill (w : WorkerProc) : IO (Option UInt32) := do
   | some s => w.status.set (some s); return some s
   | none => return none
 
+/-- Reads `s` to its end, keeping only the last `keep` bytes (task 18.9). -/
+def readTail (s : IO.FS.Stream) (keep : Nat) : IO ByteArray := do
+  let mut tail := ByteArray.empty
+  repeat
+    let chunk ← s.read 4096
+    if chunk.isEmpty then break
+    tail := tail ++ chunk
+    if tail.size > keep then tail := tail.extract (tail.size - keep) tail.size
+  return tail
+
+/-- **The tail of a reaped worker's stderr** (`Op.workerStderr`, task 18.9): its last
+`Worker.Stop.tailBytes` bytes, read once and kept. Empty while the worker has not been reaped,
+so this never waits on a live worker. Deadlock: the worker's stderr is read only after its
+exit, when the write end is closed (the worker cannot start a process that would inherit it:
+`worker_ops_stdio_only` and the sandbox), so the read ends; a worker that filled the pipe
+(64 KiB) while running blocks only itself, until the request deadline kills it. Never
+throws. -/
+def WorkerProc.stderrTail? (w : WorkerProc) : IO ByteArray := do
+  if let some t ← w.stderrTail.get then return t
+  if (← w.status.get).isNone then return ByteArray.empty
+  let t ← try readTail (IO.FS.Stream.ofHandle w.child.stderr) Worker.Stop.tailBytes
+    catch _ => pure ByteArray.empty
+  w.stderrTail.set (some t)
+  return t
+
 mutual
 /-- **The machine**: runs `p` with continuation `k` (the model's `Thread.Silent` steps and
 `perform` for operations). -/
@@ -295,7 +324,7 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
     let child ← IO.Process.spawn
       { toStdioConfig := workerStdio, cmd := exe.toString, args, cwd := some "/", env := #[],
         inheritEnv := false }
-    let w : WorkerProc := { child, status := ← IO.mkRef none }
+    let w : WorkerProc := { child, status := ← IO.mkRef none, stderrTail := ← IO.mkRef none }
     c.workers.modifyGet fun ws => (⟨ws.size⟩, ws.push w)
   | .workerSend w b => do
     let p ← c.worker w
@@ -306,6 +335,7 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
     readExact (IO.FS.Stream.ofHandle p.child.stdout) n presize
   | .workerPoll w => do (← c.worker w).exited?
   | .workerKill w => do (← c.worker w).kill
+  | .workerStderr w => do (← c.worker w).stderrTail?
   | .workerFound => do
     let exe ← c.backend.workerExe
     return (exe.toString, ← exe.pathExists)

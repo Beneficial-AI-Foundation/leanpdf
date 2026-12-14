@@ -1,4 +1,5 @@
 import SafePdf.Shell.Worker.Serve
+import SafePdf.Shell.Worker.Stop
 
 /-!
 # The document worker as an `App` program: startup, then the serve loop (task 17.2)
@@ -48,8 +49,8 @@ inductive Failure where
 
 /-- The exit status of a startup failure. -/
 def Failure.exitCode : Failure → UInt8
-  | .environment _ => 3
-  | .confinement _ => 4
+  | .environment _ => Stop.exitEnvironment
+  | .confinement _ => Stop.exitConfinement
 
 /-- A one-line message for stderr. -/
 def Failure.message : Failure → String
@@ -93,7 +94,7 @@ on failure), report the confinement on stderr, then serve requests on stdin/stdo
 of input, `quit` or an oversized frame, and exit with the loop's status. -/
 def program (args : List String) : App Empty :=
   match Protocol.StartConfig.ofArgs args with
-  | .error m => App.bind (stderrLine s!"safe-pdf worker: {m}") fun _ => App.exit 5
+  | .error m => App.bind (stderrLine s!"safe-pdf worker: {m}") fun _ => App.exit Stop.exitBadArgs
   | .ok start =>
     App.bind (startup start) fun
     | .error f => App.bind (stderrLine f.message) fun _ => App.exit f.exitCode

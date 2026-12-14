@@ -15,6 +15,13 @@ reply promises are `Op.fork`, `Op.poll`, `Op.await`, `Op.monoNanos`, `Op.sleep`,
 `Op.newPromise` and `Op.resolve`. Behaviour, queueing, deadlines, cancellation and preemption
 are exactly those of `Worker.Session` (see its section doc); the pure types (`ClientError`,
 `Reply`, `Queued`, `SessionState`, `bestIndex`) are shared with it.
+
+**A stopped worker** (task 18.9, issue #48; `Client.stopped`): when the worker's output ends or
+a write to it fails, the client waits (at most `Stop.exitWaitMs`) for the exit, reads the
+tail of its stderr (`Op.workerStderr`, only once it is reaped) and reports `Stop.describe`:
+the kernel-reported exit status mapped to text first, then the last stderr line as untrusted
+detail. The same text goes to the terminal (`Op.writeStderr`) and, through the request's
+`failed (.exited …)`, to the status line and the page (quoted `Op.tcl` data words only).
 -/
 
 namespace SafePdf.Shell.Worker.ClientApp
@@ -41,6 +48,29 @@ def Client.exited? (c : Client) : App (Option UInt32) := App.perform (.workerPol
 
 /-- Kill the worker (unless it has exited) and reap it. -/
 def Client.kill (c : Client) : App (Option UInt32) := App.perform (.workerKill c.w)
+
+/-- The tail of the worker's stderr once it has been reaped (`Op.workerStderr`; empty
+before). -/
+def Client.stderrTail (c : Client) : App ByteArray := App.perform (.workerStderr c.w)
+
+/-- **Why the worker stopped** (`Worker.Client.stopped` on the effect layer): for `exited d`,
+wait at most `Stop.exitWaitMs` for the exit (then kill), and give `exited` with
+`Stop.describe` (the mapped exit status, then the last stderr line as untrusted detail),
+printing the same text on the terminal; every other error as it is. -/
+def Client.stopped (c : Client) : ClientError → App ClientError
+  | .exited d => do
+    let deadline := (← App.monoMsNow) + Stop.exitWaitMs
+    let mut st0 ← c.exited?
+    repeat
+      if st0.isSome || (← App.monoMsNow) ≥ deadline then break
+      App.sleep 1
+      st0 ← c.exited?
+    let st ← if st0.isSome then pure st0 else c.kill
+    let tail ← if st.isSome then c.stderrTail else pure ByteArray.empty
+    let text := Stop.describe st tail d
+    App.tryCatch (App.eprintln s!"viewer: the document worker stopped: {text}") fun _ => pure ()
+    return .exited text
+  | e => return e
 
 /-- Read exactly `n` bytes of the worker's output (fewer only at its end); `presize`: one
 buffer allocated at once. -/
@@ -196,6 +226,7 @@ def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
       discard c.kill
       return .error (.exited "the document worker answered the open with another message")
     | .error e =>
+      let e ← c.stopped e
       discard c.kill
       if let .timeout := e then
         App.modifyRef s.state fun st => { st with timeouts := st.timeouts + 1 }
@@ -212,6 +243,7 @@ def Session.serve (s : Session) (q : Queued) (d : Nat × ByteArray × Bool) : Ap
       let t0 ← App.monoNanosNow
       match ← c.sendRaw f with
       | .error e =>
+        let e ← c.stopped e
         s.dropClient
         App.resolve q.promise (.failed e)
       | .ok () =>
@@ -247,6 +279,7 @@ def Session.serve (s : Session) (q : Queued) (d : Nat × ByteArray × Bool) : Ap
           match ← App.wait task with
           | .ok (.ok r) => App.resolve q.promise (.response r ns)
           | .ok (.error e) =>
+            let e ← c.stopped e
             s.dropClient
             App.resolve q.promise (.failed e)
           | .error e =>
