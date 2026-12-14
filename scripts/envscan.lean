@@ -53,17 +53,13 @@ open Lean
 facade; `Api.lean` documents it as the only `IO` of the module). -/
 def ioAllowed : List Name := [`SafePdf.Api.openFile]
 
-/-- `partial` constants of the shipped tree that the scan found when it landed on main (task 18.5):
-`deriving Repr` on a nested inductive generates a `partial def` (an opaque constant, invisible to
-the source scan). Both are display-only (`Repr` is used for debug printing, never by the parser,
-renderer or proofs). Each entry must still be a `partial` constant, or the scan fails (stale);
-an entry is judged only when its module (second field) is scanned. The fix is a hand-written
-structural `Repr`, as Phase 13 (PR #25) already did for `PdfObject`. -/
-def partialAllowed : List (Name × Name × String) := [
-  (`SafePdf.instReprPdfObject.repr, `SafePdf.Core.Object,
-    "deriving Repr on the nested PdfObject (PR #25 replaces it by a hand-written Repr)"),
-  (`SafePdf.Core.Doc.OptionalContent.instReprOrder.repr, `SafePdf.Core.Doc.OptionalContent,
-    "deriving Repr on the nested Order")]
+/-- `partial` constants of the shipped tree allowed by name (empty). Each entry must still be a
+`partial` constant, or the scan fails (stale); an entry is judged only when its module (second
+field) is scanned. `deriving Repr` on a nested inductive generates a `partial def` (an opaque
+constant, invisible to the source scan): the two such instances found by task 18.5
+(`PdfObject`, `OptionalContent.Order`) were replaced by hand-written structural `Repr`s in 18.11;
+write such a `Repr` by hand rather than adding an entry here. -/
+def partialAllowed : List (Name × Name × String) := []
 
 /-- Names whose occurrence in a type or body is the forbidden effect (S4). -/
 def ioNames : List Name := [`IO, `BaseIO, `EIO, `ST, `EST]
