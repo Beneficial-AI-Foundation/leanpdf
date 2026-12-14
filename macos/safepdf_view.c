@@ -649,6 +649,7 @@ static char *app_string(size_t i) {
 
 char *safepdf_view_app_name(void) { return app_string(0); }
 char *safepdf_view_about_detail(void) { return app_string(1); }
+char *safepdf_view_app_version(void) { return app_string(2); }
 
 /* ---------------------------------------------------------------- menus */
 

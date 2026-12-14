@@ -365,7 +365,8 @@ case_begin "1d text/select/search"
 # Ctrl+A + Ctrl+C must put the page text (as the inspector's text view extracts it) on the
 # clipboard; a double click on "safe" copies "safe"; a drag from the first glyph to the end of
 # "world" copies "Hello safe world"; searching "ZEBRA  crossing" moves to page 2 and reports
-# hit 1/1; an absent phrase reports "not found".
+# hit 1/1 and, with both pages indexed, "1 of 1 in the document" (task 19.8); an absent phrase
+# reports "not found".
 python3 -I -c '
 import sys
 # The renderer does not paint non-embedded standard fonts, so a black marker rectangle lies
@@ -418,9 +419,9 @@ s = kv("sel.txt")
 if int(s["sel-items"]) < 2: errs.append("select-all drew no highlight per line")
 f = kv("find.txt")
 if f["page"] != "2": errs.append("search did not move to page 2")
-if "hit 1/1 on page 2" not in f["status"]: errs.append("search status: " + f["status"])
+if "hit 1/1 on page 2, 1 of 1 in the document" not in f["status"]: errs.append("search status: " + f["status"])
 if int(f["hit-items"]) < 1: errs.append("search hit not highlighted")
-if "hit 1/1 on page 2 (wrapped)" not in f["status-f3"]: errs.append("F3: " + f["status-f3"])
+if "hit 1/1 on page 2, 1 of 1 in the document (wrapped)" not in f["status-f3"]: errs.append("F3: " + f["status-f3"])
 if "hit 1/1 on page 2" not in f["status-shift-f3"]: errs.append("Shift+F3: " + f["status-shift-f3"])
 if "not found" not in f["status-absent"]: errs.append("absent query: " + f["status-absent"])
 if f["hit-items-closed"] != "0": errs.append("closing the search left highlights")
@@ -549,7 +550,9 @@ case_begin "1f menubar"
 # menubar File / Edit / View / Go is attached to the window with the expected entries; every
 # action is invoked through `.menubar.*` entries: Go (next, last, first, previous, Go to
 # page..., Back, Forward; entries are disabled where they cannot run), View (Outline check,
-# zoom, fit, rotate), Edit (Find..., Select all), File (Close, then Quit ends the run).
+# zoom, fit, rotate), Edit (Find..., Select All on Page), File (Close, then Quit ends the run).
+# Task 19.8: Select all is labelled "Select All on Page" (menubar and context menu), and the
+# About box names the version, the MIT licence and the source and store links.
 # Wheel (task 9.2, generated Tk 9 <MouseWheel> events): in fit page one notch turns a page
 # each way; at 200 % notches scroll page 1 to its bottom and only the one notch after that
 # turns to the top of page 2; eleven 1/12-notch deltas up do not turn back, the twelfth does
@@ -566,11 +569,12 @@ want = {
     "menubar": ".menubar",
     "cascades": "File|Edit|View|Go|Help",
     "entries.menubar.file": "Open...|Save|Save As...|Import annotations...|Export annotations...|Close|Quit",
-    "entries.menubar.edit": "Undo|Redo|Copy|Select all|Highlight selection|Highlight colour|Add note...|Delete mark|Highlight tool|Show all highlights|Find...",
+    "entries.menubar.edit": "Undo|Redo|Copy|Select All on Page|Highlight selection|Highlight colour|Add note...|Delete mark|Highlight tool|Show all highlights|Find...",
     "entries.menubar.view": "Sidebar|Zoom in|Zoom out|Actual size|Fit page|Fit width|Rotate right|Rotate left|"
                             "Page Scrolling|Vertical Scrolling|No Spreads|Odd Spreads|Even Spreads",
     "entries.menubar.go": "Previous page|Next page|First page|Last page|Go to page...|Back|Forward",
     "entries.menubar.help": "About SafePDF|Files touched...",
+    "entries.pop": "Copy|Select All on Page|Find...",
     "states-page1": "Previous page=disabled,Next page=normal,First page=disabled,Last page=normal,"
                     "Back=disabled,Forward=disabled,Copy=disabled,Sidebar=normal",
     "toolbar-prev-page1": "disabled",
@@ -611,6 +615,11 @@ want.update({
 })
 errs = ["%s: %r, expected %r" % (k, v.get(k), w) for k, w in want.items() if v.get(k) != w]
 if "no text" not in v.get("status-select-all", ""): errs.append("Select all: %r" % v.get("status-select-all"))
+import re
+about = v.get("about", "")
+for want_about in (r"Version \d+\.\d+\.\d+", r"Licence: MIT", r"Source: https://github\.com/Beneficial-AI-Foundation/safe-pdf",
+                   r"Store: https://verilib\.org", r"About SafePDF"):
+    if not re.search(want_about, about): errs.append("About box lacks %r: %r" % (want_about, about))
 f = lambda k: [float(x) for x in v.get(k, "").split()] if v.get(k) else []
 try:
     if int(v["wheel-down-events"]) < 3: errs.append("the wheel turned page 1 without scrolling it")
@@ -1264,7 +1273,7 @@ want = {
     "wheel-pages-seen": "1,2,3", "wheel-monotone": "true", "page-at-end": "3",
     "page-after-home": "1 1", "page-after-next": "2 2", "zoom-anchor": "true 2",
     "sel-page": "2", "marks": "[2]", "hl-continuous": yellow,
-    "find-status": "\"zebra\": hit 1/1 on page 3", "page-after-find": "3 3", "hit-in-view": "true",
+    "page-after-find": "3 3", "hit-in-view": "true",
     "spread-var": "odd", "cfacing-rows": "true", "hl-cfacing": yellow,
     "facing-frames": "2 1,2 1", "hl-facing": yellow,
     "facing-next": "3 3 3", "facing-next-state": "disabled", "facing-next-at-end": "3",
@@ -1273,6 +1282,11 @@ want = {
     "single-again": "2 2 1",
 }
 errs = ["%s: %r, expected %r" % (k, v.get(k), w) for k, w in want.items() if v.get(k) != w]
+# The place of the hit on its page, then the document-wide count (task 19.8; its exact form
+# depends on how many pages are indexed by then).
+fs = v.get("find-status", "")
+if not (fs.startswith("\"zebra\": hit 1/1 on page 3, ") and " in the document" in fs):
+    errs.append("find-status: %r" % fs)
 if "error" in v: errs.append("smoke step failed: %s" % v["error"])
 try:
     rh, ch = map(int, v["region-vs-canvas"].split())

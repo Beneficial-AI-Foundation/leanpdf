@@ -100,16 +100,39 @@ import SafePdfC
         case Commands.id(SAFEPDF_CMD_QUIT):
             NSApp.terminate(nil)
         case Commands.id(SAFEPDF_CMD_ABOUT):
+            // Task 19.8 (LIN-5): the version is Menu.appVersion, not the bundle's (the build
+            // number is left out); the credits name the licence and link the source and store.
             NSApp.orderFrontStandardAboutPanel(options: [
                 .applicationName: Chrome.appName(),
-                .credits: NSAttributedString(string: Chrome.aboutDetail(), attributes: [
-                    .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-                    .foregroundColor: NSColor.labelColor,
-                ]),
+                .applicationVersion: Chrome.appVersion(),
+                .version: "",
+                .credits: Self.aboutCredits(Chrome.aboutDetail()),
             ])
         default:
             break // not an application-level command
         }
+    }
+
+    /// The About panel's credits (Menu.aboutCredits): small system text, every `https://` URL
+    /// in it a link (task 19.8).
+    static func aboutCredits(_ text: String) -> NSAttributedString {
+        let s = NSMutableAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.labelColor,
+        ])
+        let ns = text as NSString
+        var from = 0
+        while from < ns.length {
+            let r = ns.range(of: "https://", range: NSRange(location: from, length: ns.length - from))
+            if r.location == NSNotFound { break }
+            var end = r.location
+            while end < ns.length, let u = UnicodeScalar(ns.character(at: end)),
+                  !CharacterSet.whitespacesAndNewlines.contains(u) { end += 1 }
+            let range = NSRange(location: r.location, length: end - r.location)
+            if let url = URL(string: ns.substring(with: range)) { s.addAttribute(.link, value: url, range: range) }
+            from = end
+        }
+        return s
     }
 
     @objc func performSafePdfCommand(_ sender: Any?) {

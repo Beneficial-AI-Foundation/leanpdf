@@ -36,7 +36,7 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   that were not honoured, or the error). Every open starts afresh (task 9.r8): a mode or zoom
   chosen for one file does not carry over to the next; only the reopen after Save keeps them.
 * Title: `NAME - page k/n - SafePDF`, with page labels `NAME - page iii (3/120) - SafePDF`.
-* About (task 10.5): the app presents as **SafePDF** (the executable stays `viewer`). Help → About SafePDF (all platforms; on macOS also the application menu's About, `tkAboutDialog`) opens a message box. The macOS application menu's own name comes from the process (`viewer`) until a bundle exists (task 11.x).
+* About (task 10.5): the app presents as **SafePDF** (the executable stays `viewer`). Help → About SafePDF (all platforms; on macOS also the application menu's About, `tkAboutDialog`) opens a message box. Task 19.8 (LIN-5): the box names the version (`Menu.appVersion`, the one place the version is written: `lakefile.lean` reads its package `version` from that line, and the macOS About panel shows it through `safepdf_view_app_version`), the licence (MIT) and links to the source (https://github.com/Beneficial-AI-Foundation/safe-pdf) and the store (https://verilib.org; the app's certificate page has no URL yet). The macOS application menu's own name comes from the process (`viewer`) until a bundle exists (task 11.x).
 * Pages are rendered by `Core.Raster.Glyph.renderDocPage` (fresh budget per page, CropBox and
   `/Rotate` honoured, the user rotation added with `rotAdd`).
 * **Zoom** (`Toolbar.ZoomChoice` over `View.Mode`): Automatic Zoom (default, as in PDF.js:
@@ -162,7 +162,7 @@ toolbar's overflow menu and its buttons). The toolbar (9.7, below) reuses the sa
 | Menu | Entries (accelerator) |
 |---|---|
 | File | Open… (Ctrl+O), Save (Ctrl+S), Save As… (Ctrl+Shift+S), Import annotations…, Export annotations… (XFDF, 9.11), Close (Ctrl+W), Quit (Ctrl+Q) |
-| Edit | Copy (Ctrl+C), Select all (Ctrl+A), Highlight selection (H), Highlight colour ▸ (five colours), Add note…, Delete mark (Delete), Highlight tool (check, 9.8), Show all highlights (check, 9.8), Find… (Ctrl+F) |
+| Edit | Copy (Ctrl+C), Select All on Page (Ctrl+A; the current page's text — the selection is per page, Decisions 19.1 (e), task 19.8), Highlight selection (H), Highlight colour ▸ (five colours), Add note…, Delete mark (Delete), Highlight tool (check, 9.8), Show all highlights (check, 9.8), Find… (Ctrl+F) |
 | View | Sidebar (F9, a check entry showing whether the sidebar is open; *Outline* before 9.r9), Zoom in (`+`), Zoom out (`-`), Actual size (`0`), Fit page (`f`), Fit width (`w`), Rotate right (`r`), Rotate left (`R`), then two radio groups (9.3): Page Scrolling / Vertical Scrolling, No Spreads / Odd Spreads / Even Spreads |
 | Go | Previous page (PageUp), Next page (PageDown), First page (Home), Last page (End), Go to page… (Ctrl+G), Back (Alt+Left), Forward (Alt+Right) |
 
@@ -1292,7 +1292,7 @@ page copies exactly the page text of the text view.
   photos on X11, so the selection looks the same. The smoke probes read pixels through
   `::safepdf::pixel` (a one-pixel PNG decoded in Tcl on Tk 8.6). `SAFEPDF_TINT_PNG=1` forces
   both Tk 8.6 paths, so they can be checked on Aqua.
-* **Ctrl+C** (or the right-button menu: Copy, Select all, Find…) copies the selected text
+* **Ctrl+C** (or the right-button menu: Copy, Select All on Page, Find…) copies the selected text
   (`Select.rangeText`) with `clipboard clear; clipboard append -- TEXT`, the text one word
   quoted by `Tcl.quote`. The selection is per page and cleared when the page changes.
 * **Search**: **Ctrl+F** opens a find bar under the toolbar (the entry does not carry the
@@ -1307,15 +1307,22 @@ page copies exactly the page text of the text view.
   All hits of the shown page are highlighted in yellow, the current one in orange, and the
   current hit is scrolled into view. The status line says `"q": hit k/n on page p` (k of the
   n hits on that page, `(wrapped)` after wrapping around) or `"q": not found`.
-* Not done: selection across pages, hits counted over the whole document (the count is per
-  page, so that a search never has to extract every page first), full Unicode case folding.
+* **Document-wide count** (task 19.8, LIN-7): after the page position the status adds the hit's
+  place in the document, counted over the pages whose text is already indexed
+  (`Select.hitStatus` / `docCountText`, `Viewer.hitCounts`; the macOS find bar the same over its
+  known counts): `"q": hit 2/3 on page 5, 4 of 17 in the document` once every page is indexed,
+  else a lower bound `…, 17+ in the document (40 of 100 pages searched)`. Counting extracts no
+  page — a search still stops at its first hit, under its work allowance — so the count costs
+  no extra work on a 10,000-page file; it grows as searches (and viewing) index pages, and each
+  page's count is computed once per query.
+* Not done: selection across pages, full Unicode case folding.
 
 | Key / mouse | Action |
 |---|---|
 | drag (button 1) | select text |
 | double-click | select a word |
 | `Ctrl+A` / `Ctrl+C` | select the page / copy |
-| right button | menu: Copy, Select all, Find…, Highlight ▸, Add note…, Delete mark, … |
+| right button | menu: Copy, Select All on Page, Find…, Highlight ▸, Add note…, Delete mark, … |
 | `Ctrl+F` | open the find bar |
 | `Enter`, `F3` / `Shift+Enter`, `Shift+F3` | next / previous hit |
 | `Escape` (in the find bar) | close the find bar |
@@ -1601,7 +1608,7 @@ generated button presses) on `safe` copies `safe`; a drag (press, button-1 motio
 from the first glyph to the end of `world` copies `Hello safe world`; the highlight of `safe`
 must cover a black marker rectangle drawn under the word in the PDF (an independent check of
 the page ↔ device mapping, since standard fonts without an embedded program are not painted);
-Ctrl+F with `ZEBRA  crossing` + Enter must move to page 2 and report `hit 1/1 on page 2` with
+Ctrl+F with `ZEBRA  crossing` + Enter must move to page 2 and report `hit 1/1 on page 2, 1 of 1 in the document` with
 a highlight; F3 and Shift+F3 wrap to the same hit; an absent phrase reports `not found`;
 Escape removes the highlights.
 
@@ -1627,7 +1634,8 @@ File / Edit / View / Go and the expected entries; each action is invoked as
 First, Previous at the start (stays), Go to page… (`ii` → page 2), Back, Forward (with the
 entry states checked on pages 1 and 3 and after the jump); View → Outline twice (panel and
 check variable follow), Actual size, Zoom in (125 %), Zoom out, Fit width, Fit page, Rotate
-right/left; Edit → Find… (bar mapped), Select all (no text on that page); File → Close (title
+right/left; Edit → Find… (bar mapped), Select All on Page (no text on that page; the label in the
+menubar and the context menu, and the About box's version, licence and links, task 19.8); File → Close (title
 `SafePDF`, document entries disabled) and File → Quit, which ends the run. Before closing, the
 same run checks the wheel (9.2) with generated Tk 9 `<MouseWheel>` events: in fit page one
 notch down turns to page 2 and one up back to page 1; at 200 % notches scroll page 1 down,

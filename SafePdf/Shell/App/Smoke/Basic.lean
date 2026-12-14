@@ -443,6 +443,12 @@ def smokeMenu (st : IO.Ref State) (dir : String) : IO Unit := do
       if (← run [m.path, "type", toString i]) != "separator" then
         labels := labels.push (← run [m.path, "entrycget", toString i, "-label"])
     out := out.push s!"entries{m.path}: {"|".intercalate labels.toList}"
+  -- Task 19.8: the context menu's first entries, and the About box's script (line breaks as
+  -- `|`), which names the version, the licence and the links.
+  let mut pops : Array String := #[]
+  for i in [0:3] do pops := pops.push (← run [".pop", "entrycget", toString i, "-label"])
+  out := out.push s!"entries.pop: {"|".intercalate pops.toList}"
+  out := out.push s!"about: {(← run ["info", "body", "::safepdf::about"]).replace "\n" "|"}"
   let statesOf (cs : List Menu.Cmd) : IO String := do
     let mut v : Array String := #[]
     for c in cs do v := v.push s!"{c.label}={← state c}"

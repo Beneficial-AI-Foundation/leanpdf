@@ -9,7 +9,8 @@
 // that is CANCELLED ends the search (it is never asked for again in the same search, so the
 // loop cannot spin — the 11.3a4 gotcha).
 //
-// Messages are the Tk viewer's (Viewer.find): "\"q\": hit k/c on page p (wrapped)",
+// Messages are the Tk viewer's (Viewer.find, Select.hitStatus): "\"q\": hit k/c on page p, D
+// (wrapped)" with D the document-wide count (Select.docCountText, task 19.8),
 // "\"q\": not found", "search: empty query", the allowance's stop note. Highlight-all draws
 // every hit on the visible pages whose index is there (yellow, 50 %) and the current hit in
 // orange (Viewer.drawOverlay's Tint.hit / Tint.cur).
@@ -154,7 +155,7 @@ import SafePdfC
         switch s.kind {
         case SAFEPDF_SELECT_STEP_HIT:
             searching = false
-            show(page: s.page, index: s.index, count: s.count, wrapped: s.wrapped != 0)
+            show(page: s.page, index: s.index, count: s.count, wrapped: s.wrapped != 0, counts: cs)
         case SAFEPDF_SELECT_STEP_NEED:
             var a = allowance
             guard safepdf_select_allowance_spend(&a, Self.nowMs()) == 0 else {
@@ -185,8 +186,9 @@ import SafePdfC
     }
 
     /// Shows hit `index` of `count` on `page`: the page (Viewer.goTo when it is another one),
-    /// the hit scrolled into view, the status.
-    private func show(page: Int, index: Int, count: Int, wrapped: Bool) {
+    /// the hit scrolled into view, the status with the document-wide count over `counts` (the
+    /// per-page counts known so far, -1 unknown; task 19.8).
+    private func show(page: Int, index: Int, count: Int, wrapped: Bool, counts cs: [Int64]) {
         let old = hit
         hit = (page, index)
         if let o = old { text.redraw(o.page) }
@@ -199,7 +201,22 @@ import SafePdfC
             }
         }
         text.redraw(page)
-        say("\"\(query)\": hit \(index + 1)/\(count) on page \(page + 1)\(wrapped ? " (wrapped)" : "")")
+        say("\"\(query)\": hit \(index + 1)/\(count) on page \(page + 1), "
+            + Self.docCountText(cs, page: page, index: index) + (wrapped ? " (wrapped)" : ""))
+    }
+
+    /// The document-wide part of a hit's status (task 19.8, LIN-7), Select.docCountText's
+    /// text: over the per-page counts known so far (-1: page not indexed; counting extracts
+    /// nothing), "4 of 17 in the document" once every page is known, else the lower bound
+    /// "17+ in the document (40 of 100 pages searched)".
+    static func docCountText(_ cs: [Int64], page: Int, index: Int) -> String {
+        let total = cs.reduce(0) { $0 + max(0, Int($1)) }
+        let known = cs.reduce(0) { $0 + ($1 >= 0 ? 1 : 0) }
+        if known == cs.count {
+            let before = cs.prefix(page).reduce(0) { $0 + max(0, Int($1)) }
+            return "\(before + index + 1) of \(total) in the document"
+        }
+        return "\(total)+ in the document (\(known) of \(cs.count) pages searched)"
     }
 
     /// The visible area changed: with a query, ask for the visible pages' indexes (their hits

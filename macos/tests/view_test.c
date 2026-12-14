@@ -256,6 +256,15 @@ static void test_chrome(void) {
     char *app = safepdf_view_app_name();
     CHECK(app && strcmp(app, "SafePDF") == 0);
     free(app);
+    /* About (task 19.8): the version and the credits' licence and links. */
+    char *ver = safepdf_view_app_version();
+    CHECK(ver && strcmp(ver, "") != 0 && ver[0] >= '0' && ver[0] <= '9');
+    free(ver);
+    char *credits = safepdf_view_about_detail();
+    CHECK(credits && strstr(credits, "Licence: MIT") &&
+          strstr(credits, "https://github.com/Beneficial-AI-Foundation/safe-pdf") &&
+          strstr(credits, "https://verilib.org"));
+    free(credits);
 
     /* Menubar (Menu.lean: labels; locate .quit = (file, 9); locate .zoomIn = (view, 2)). */
     safepdf_menu_table mt;

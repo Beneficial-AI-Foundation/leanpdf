@@ -326,9 +326,12 @@ int safepdf_view_commands(safepdf_commands *out);
 int safepdf_view_actions(safepdf_commands *out);
 void safepdf_free_commands(safepdf_commands *c);
 
-/** Menu.appName ("SafePDF") and Menu.aboutDetail; NULL on failure. */
+/** Menu.appName ("SafePDF"), Menu.aboutCredits (the About panel's credits: the line about the
+ *  app, the licence, the source and store links) and Menu.appVersion (the app's one version
+ *  string, task 19.8); NULL on failure. */
 char *safepdf_view_app_name(void);
 char *safepdf_view_about_detail(void);
+char *safepdf_view_app_version(void);
 
 /* ---------------------------------------------------------------- menus */
 

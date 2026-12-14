@@ -218,5 +218,9 @@ enum Chrome {
 
     static func appName() -> String { Core.take(safepdf_view_app_name()) ?? "SafePDF" }
 
+    /// Menu.aboutCredits: the line about the app, the licence and the links (task 19.8).
     static func aboutDetail() -> String { Core.take(safepdf_view_about_detail()) ?? "" }
+
+    /// Menu.appVersion, the app's one version string (task 19.8, LIN-5).
+    static func appVersion() -> String { Core.take(safepdf_view_app_version()) ?? "" }
 }

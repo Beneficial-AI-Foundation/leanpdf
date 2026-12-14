@@ -697,9 +697,10 @@ def keys (_u : Unit) : Table :=
 def actions (_u : Unit) : Array String :=
   (Menu.Action.all.flatMap fun a => [ctorName a, a.name]).toArray
 
-/-- `Menu.appName` and `Menu.aboutDetail`. -/
+/-- `Menu.appName`, `Menu.aboutCredits` (the About panel's credits: the line about the app, the
+licence and the links; task 19.8) and `Menu.appVersion`. -/
 @[export safepdf_lean_view_app_strings]
-def appStrings (_u : Unit) : Array String := #[Menu.appName, Menu.aboutDetail]
+def appStrings (_u : Unit) : Array String := #[Menu.appName, Menu.aboutCredits, Menu.appVersion]
 
 #guard (commands ()).strs.size == 4 * 38
 #guard (menubar ()).1 == #["File", "Edit", "View", "Go", "Help"]

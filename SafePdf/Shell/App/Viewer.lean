@@ -104,7 +104,9 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `c/tk_shim.c`.
   current hit, wrapping around the document; pages are extracted lazily. All hits of the
   current page are highlighted (tag `hit`, the current one in orange) and the current hit is
   scrolled into view; the status line says `"q": hit k/n on page p` (k of the n hits of that
-  page) or `"q": not found`.
+  page) followed by the document-wide count (task 19.8, LIN-7: `4 of 17 in the document` once
+  every page is indexed, else `17+ in the document (40 of 100 pages searched)`, counted over
+  the indexed pages only, `Select.hitStatus` / `hitCounts`) or `"q": not found`.
 * **Navigation** (task 8.2d, pure logic in `Links`). The outline (`Nav.outline`) fills a
   tree (a text widget, task 9.7) in the left pane of a paned window (the sidebar, opened as the
   page mode says, `Sidebar.onLoad`; F9, the sidebar button or the context menu toggle it); clicking an item jumps to its
@@ -445,6 +447,11 @@ structure State where
   query : Array Char := #[]
   /-- The current search hit: page and index among that page's hits. -/
   hit : Option (Nat × Nat) := none
+  /-- The current query's hit count per page indexed so far (task 19.8, LIN-7; `hitCounts`),
+  valid for `countsKey`. -/
+  counts : Array (Option Nat) := #[]
+  /-- The generation and query `counts` belongs to. -/
+  countsKey : Option (Nat × Array Char) := none
   /-- Search hits are stippled fills (X11); `false` on Aqua, which has no stipples:
   translucent photo fills (`::safepdf::tint`, task 10.10). The selection is a photo fill on
   both (task 10.18). -/
@@ -1833,7 +1840,7 @@ bind .c <ButtonRelease-1> {::safepdf::emit release %x %y}
 bind .c <Double-Button-1> {focus .c; ::safepdf::emit word %x %y}
 menu .pop -tearoff 0
 .pop add command -label Copy -accelerator Ctrl+C -command {::safepdf::emit copy}
-.pop add command -label {Select all} -accelerator Ctrl+A -command {::safepdf::emit selectall}
+.pop add command -label {Select All on Page} -accelerator Ctrl+A -command {::safepdf::emit selectall}
 .pop add command -label {Find...} -accelerator Ctrl+F -command ::safepdf::showFind
 bind .c <Button-3> {focus .c; ::safepdf::emit popup %x %y %X %Y}
 bind . <Control-c> {::safepdf::emit copy}
@@ -5046,7 +5053,7 @@ def buildMenus : App Unit := do
   -- Task 17.8: Help → Files touched… (after the table's entries, so their indices stay).
   for ws in Menu.filesEntryCmds do discard <| run ws
   discard <| run [".", "configure", "-menu", Menu.barPath]
-  -- After Copy, Select all, Find… (entries 0–2 of the setup script's `.pop`).
+  -- After Copy, Select All on Page, Find… (entries 0–2 of the setup script's `.pop`).
   for (i, e) in (List.range Menu.popupMarks.length).zip Menu.popupMarks do
     let ix := toString (Menu.popFirst + i)
     match e with
@@ -6390,6 +6397,28 @@ def nextHit (st : IO.Ref State) (forward : Bool) : App SearchEnd := do
         return .hit p (Select.firstHitOn forward c) c (Select.wrappedTo forward s.page p)
   return .none
 
+/-- **The current query's hit counts on the pages indexed so far** (task 19.8, LIN-7): one entry
+per page, `none` for a page whose text is not indexed (`Select.searchStep`'s `counts`; a page
+whose extraction failed counts 0). Counting extracts no page: it reads only the cached indexes,
+and each page's count is computed once per query and generation (kept in `counts`), so a Find
+re-scans no page it scanned before. -/
+def hitCounts (st : IO.Ref State) : App (Array (Option Nat)) := do
+  let s ← App.getRef st
+  let key := (s.gen, s.query)
+  let base := if s.countsKey == some key && s.counts.size == s.texts.size then s.counts
+    else Array.replicate s.texts.size none
+  let cs := (List.range s.texts.size).foldl (init := base) fun cs p =>
+    match cs[p]? with
+    | some (some _) => cs
+    | _ => match s.texts[p]? with
+      | some (some (.ok ix)) => cs.modify p fun _ => some (ix.hits s.query).size
+      | some (some (.error _)) => cs.modify p fun _ => some 0
+      | _ => cs
+  App.modifyRef st fun s' =>
+    if s'.gen == s.gen && s'.query == s.query then { s' with counts := cs, countsKey := some key }
+    else s'
+  return cs
+
 /-- Handles `find next|prev QUERY` and `find close`. -/
 def find (st : IO.Ref State) (args : List String) : App Unit := do
   match args with
@@ -6421,7 +6450,7 @@ def find (st : IO.Ref State) (args : List String) : App Unit := do
       if p != s.page then goTo st p
       drawOverlay st
       scrollToHit st
-      setStatus s!"\"{qs}\": hit {k + 1}/{c} on page {p + 1}{if wrapped then " (wrapped)" else ""}"
+      setStatus (Select.hitStatus qs (← hitCounts st) p k c wrapped)
   | _ => setStatus s!"internal: bad find {args}"
 
 /-! ## Test hooks (task 17.4a) -/

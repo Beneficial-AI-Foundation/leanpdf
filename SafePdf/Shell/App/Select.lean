@@ -33,6 +33,8 @@ advances and sizes (C3: text ↔ position) and the reading-order lines of `Text.
   way and trims it. `findAll hay q` lists the start positions of every match (overlapping
   matches included); `findAll_sound` proves each one is a match. `hitRange` maps a match to
   its cells (a query never starts or ends with a space, so both ends are glyph characters).
+  The hit status (`hitStatus`, task 19.8) adds a document-wide count over the pages indexed so
+  far (`docCountText`: exact once all are, a lower bound before).
 -/
 
 namespace SafePdf.Shell.App.Select
@@ -558,6 +560,43 @@ def searchStep (counts : Array (Option Nat)) (page : Nat) (cur : Option Nat) (fo
     | Option.none => rest
   | Option.none => rest
 
+/-! ## The document-wide count (task 19.8, LIN-7)
+
+The status of a hit names its place among the document's hits beside its place on the page.
+The count is taken over the **hit counts known so far** (`counts`, as for `searchStep`): only
+pages whose text index exists count, so counting costs no page extraction — a search indexes
+pages as it goes (under its work allowance), and the count grows with them. While some page is
+not indexed the count is a lower bound and says so (`17+`, with the pages searched); once every
+page is indexed it is exact, with the hit's ordinal (`4 of 17`). -/
+
+/-- The hits known on the pages with a count (`counts` as for `searchStep`). -/
+def knownHits (counts : Array (Option Nat)) : Nat :=
+  counts.foldl (fun t c => t + c.getD 0) 0
+
+/-- The pages whose hit count is known. -/
+def knownPages (counts : Array (Option Nat)) : Nat :=
+  counts.foldl (fun t c => if c.isSome then t + 1 else t) 0
+
+/-- **The document-wide part of a hit's status** (LIN-7) for hit `k` on page `p`: with every
+page's count known, `"4 of 17 in the document"` (the hit's ordinal over the pages in order);
+otherwise the hits known so far as a lower bound, with the pages they come from:
+`"17+ in the document (40 of 100 pages searched)"`. -/
+def docCountText (counts : Array (Option Nat)) (p k : Nat) : String :=
+  let total := knownHits counts
+  let known := knownPages counts
+  if known == counts.size then
+    let before := knownHits (counts.extract 0 p)
+    s!"{before + k + 1} of {total} in the document"
+  else
+    s!"{total}+ in the document ({known} of {counts.size} pages searched)"
+
+/-- **A hit's status line** (Tk `Viewer.find`, macOS `FindController.show`): the query, the hit's
+place on its page, the document-wide count (`docCountText`), and whether the search wrapped. -/
+def hitStatus (query : String) (counts : Array (Option Nat)) (p k c : Nat) (wrapped : Bool) :
+    String :=
+  s!"\"{query}\": hit {k + 1}/{c} on page {p + 1}, {docCountText counts p k}\
+    {if wrapped then " (wrapped)" else ""}"
+
 /-! ## Checks -/
 
 /-- A synthetic left-to-right glyph of size 10 at `(x, y)` with advance `w`. -/
@@ -689,5 +728,14 @@ private def ocrPT : Text.PageText :=
 #guard searchStep #[none, some 4] 0 none true == .need 0
 #guard searchStep #[some 0, some 0] 1 none true == .none
 #guard searchStep #[] 0 none true == .none
+-- The document-wide count (LIN-7): exact with an ordinal once every page is known, a lower
+-- bound with the pages searched before.
+#guard docCountText #[some 2, some 0, some 3, some 1] 2 1 == "4 of 6 in the document"
+#guard docCountText #[some 2, some 0, some 3, some 1] 0 0 == "1 of 6 in the document"
+#guard docCountText #[some 2, none, some 3, none] 2 1 == "5+ in the document (2 of 4 pages searched)"
+#guard knownHits #[none, some 4, some 0] == 4 && knownPages #[none, some 4, some 0] == 2
+#guard hitStatus "e" #[some 1] 0 0 1 false == "\"e\": hit 1/1 on page 1, 1 of 1 in the document"
+#guard hitStatus "x" #[some 1, none, some 2] 2 0 2 true ==
+  "\"x\": hit 1/2 on page 3, 3+ in the document (2 of 3 pages searched) (wrapped)"
 
 end SafePdf.Shell.App.Select
