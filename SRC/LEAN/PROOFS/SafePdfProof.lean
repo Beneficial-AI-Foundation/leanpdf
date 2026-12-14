@@ -36,3 +36,4 @@ import SafePdfProof.ForHumans.PrivacySecurity.RepairSwitchedOff
 import SafePdfProof.ForHumans.PrivacySecurity.ShownLinkAddresses
 import SafePdfProof.ForHumans.PrivacySecurity.WhichFilesTheAppTouches
 import SafePdfProof.ForHumans.PrivacySecurity.WindowToolkitCommands
+import SafePdfProof.ForHumans.Correctness.ReadingThePdfFormat
