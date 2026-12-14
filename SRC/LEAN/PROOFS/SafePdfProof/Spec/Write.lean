@@ -1,4 +1,5 @@
 import SafePdf.Core.Write.Incremental
+import MODELS.Write
 import SafePdfProof.Spec.Unambiguous
 import SafePdfProof.Spec.RoundTripCore
 import SafePdfProof.Spec.WritePrefix
@@ -78,7 +79,8 @@ spec. This file proves, for every successful `Core.Write.Incremental.writeAnnots
    indirect `/Length` resolution, object-stream members and decryption — and the result has
    *exactly* the original's decryption state. Side condition `EncKept`: the document is
    unencrypted (`encKept_plain`), or its encryption dictionary is an indirect object whose
-   number the update does not write. Proof: `Spec.WritePrefix` (prefix stability of object
+   number the update does not write (defined in `SRC/LEAN/SPECS/MODELS/Write.lean`, module
+   `MODELS.Write`, same namespace, task 19.3c). Proof: `Spec.WritePrefix` (prefix stability of object
    resolution); the numbers in `Plan.keys` are new (above the old `/Size`, no entry) or
    rewritten pages and superseded objects, which fetch as dictionaries and therefore cannot
    be a `/Length` value or an object-stream container (`keys_cases`, `keys_notLen`).
@@ -964,13 +966,6 @@ theorem keys_notLen {limits : Limits} {doc : Doc.Doc} {edits : Edits} {sups : Li
       simp only at this
       omega
   · exact WritePrefix.notLen_of_dict hg
-
-/-- The original's decryption state is kept by the update in the case task 9.5e proved
-(rule W10): the document is unencrypted, or its encryption dictionary is an indirect object
-that the update does not write. Task 9.5e2 made it unnecessary (`c7Value'`: the writer's
-self-check compares the whole state, `sameState`); kept for the 9.5e statements. -/
-def EncKept (doc : Doc.Doc) (p : Plan) : Prop :=
-  ∀ st, doc.file.crypt = some st → ∃ r, st.encRef = some r ∧ r.1 ∉ p.keys
 
 /-- An unencrypted document satisfies `EncKept`. -/
 theorem encKept_plain {doc : Doc.Doc} (p : Plan) (h : doc.file.crypt = none) : EncKept doc p := by

@@ -28,3 +28,9 @@ import SafePdfProof.Spec.RepairAgreeExt
 import SafePdfProof.Spec.RepairAgreeComp
 import SafePdfProof.Spec.RepairAgreeEncComp
 import SafePdfProof.Spec.Budget
+import SafePdfProof.ForHumans.Stability.SizeAndWorkLimits
+import SafePdfProof.ForHumans.Correctness.PageImageAndPositions
+import SafePdfProof.ForHumans.Correctness.SavingNotes
+import SafePdfProof.ForHumans.Correctness.TextAndSearch
+import SafePdfProof.ForHumans.Correctness.UndoAndRedo
+import SafePdfProof.ForHumans.Secondary.MemoryBookkeeping

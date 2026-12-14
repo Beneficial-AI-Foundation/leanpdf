@@ -1,0 +1,25 @@
+import SafePdf.Shell.App.Marks
+
+/-!
+# Correctness: Undo and Redo (primary specs)
+
+Plan.md §6 Phase 10 (task 10.7), §10; the VeriApps Guide's Appendix C.3.1 (each primary spec
+is a `def … : Prop` directly after its PRIMARY SPEC docstring, proved under the same name in
+`SafePdfProof.ForHumans.Correctness.UndoAndRedo`). Ledger task 19.3c, Decisions 19.3.
+
+The statement is exactly that of `SafePdf.Shell.App.Marks.History.undo_redo`.
+-/
+
+namespace SafePdfSpec
+
+open SafePdf.Shell.App.Marks
+
+/--PRIMARY SPEC
+After a successful Redo, an immediate Undo gives back the notes exactly as they were before the Redo, and the lists of steps to undo and to redo exactly as they were, whatever state the history was in. This is about the notes and their history in the Lean engine; the rest of the viewer's state and its event handling are not modeled.
+(primary-spec)
+-/
+def undo_redo : Prop :=
+  ∀ (h h' : History) (s s' : Store),
+    h.redo s = some (h', s') → h'.undo s' = some ({ h.seal with last := s.marks }, s)
+
+end SafePdfSpec
