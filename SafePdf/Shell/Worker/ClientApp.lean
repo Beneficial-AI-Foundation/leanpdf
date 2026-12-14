@@ -68,7 +68,7 @@ def Client.stopped (c : Client) : ClientError → App ClientError
     let st ← if st0.isSome then pure st0 else c.kill
     let tail ← if st.isSome then c.stderrTail else pure ByteArray.empty
     let text := Stop.describe st tail d
-    App.tryCatch (App.eprintln s!"viewer: the document worker stopped: {text}") fun _ => pure ()
+    App.tryCatch (App.eprintln s!"SafePDF viewer: the document worker stopped: {text}") fun _ => pure ()
     return .exited text
   | e => return e
 

@@ -1134,9 +1134,12 @@ head -c 200 "$work/two.pdf" > "$work/truncated.pdf"
 cat > "$work/c2.txt" <<'EOF'
 open-error $IN/notpdf.pdf
 expect error !=
+expect title != notpdf.pdf
 open-error $IN/truncated.pdf
 expect error !=
+expect title != truncated.pdf
 open-error $IN/missing.pdf
+expect title != missing.pdf
 open $IN/two.pdf
 expect pages = 2
 EOF

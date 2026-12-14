@@ -106,7 +106,7 @@ def run : IO Nat := do
     fails := fails + (← check "Tk: the status line went out as quoted Tcl words"
       (tcl.any fun s => s.startsWith ".status configure -text " && has s "(exit 4)"))
     fails := fails + (← check "Tk: the terminal shows the same text"
-      (has term s!"viewer: the document worker stopped: {reason}; {detail}"))
+      (has term s!"SafePDF viewer: the document worker stopped: {reason}; {detail}"))
     -- macOS app (IO client)
     let (text, reps) ← appRun rosetta pdf
     IO.println s!"  worker-stop: app: {text.getD "(none)"}"
