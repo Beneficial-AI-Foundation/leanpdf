@@ -74,8 +74,9 @@ def json (i : Input) : String :=
 def view : View where
   name := "summary"
   description := "path, size, header, parse result, open mode (strict/repaired), revisions, objects, root, parse time (default)"
-  run cfg i :=
+  run cfg i := do
     if cfg.json then Cli.println (json i)
     else (text i).forM Cli.println
+    pure true
 
 end SafePdf.Shell.Views.Summary

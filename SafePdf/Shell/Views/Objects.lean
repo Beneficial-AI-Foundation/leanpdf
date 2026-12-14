@@ -380,5 +380,6 @@ def view : View where
       for f in shown do
         (textBlock f).forM Cli.println
       Cli.println s!"objects: {ok} found, {errs} errors"
+    pure true
 
 end SafePdf.Shell.Views.Objects

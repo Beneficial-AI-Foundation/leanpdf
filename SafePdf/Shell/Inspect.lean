@@ -39,8 +39,11 @@ with the command line and `cliOutputs` (`Shell.inspectMain`). Its grant flow:
   exception `Op.startupFonts`, before any input; then `Op.endStartup`.
 Everything else is stdout/stderr, the fixed environment variables and the clock.
 
-**Exit codes.** 0 ok; 1 parse error; 2 usage or I/O error. With several files the exit code
-is the maximum over the files.
+**Exit codes.** 0 ok; 1 parse error, or a requested view reported a failure for the file
+(`View.run` returns `false`: the page tree cannot be shown, a page failed to render or extract,
+a requested page is out of range); 2 usage error (unknown view, bad option) or I/O error. With
+several files the exit code is the maximum over the files. Per-item findings that are a view's
+subject (undecodable streams, unparsable objects) are output, not failures.
 
 **Trailing view argument.** With two or more positional arguments, the last one names a view
 when it is not an existing path and contains neither `/` nor `.` (so `inspect a.pdf b.pdf`
@@ -52,7 +55,8 @@ namespace SafePdf.Shell.Inspect
 
 open SafePdf.Shell
 
-/-- The view registry. Later phases append `objects`, `xref`, `streams`, `pages`, `svg`, ... -/
+/-- The view registry: the one list `findView`, `--list-views` and the unknown-view message
+read. Adding a view means appending it here. -/
 def views : List View :=
   [ Views.Summary.view, Views.Objects.view, Views.Resolve.view, Views.Xref.xrefView,
     Views.Xref.revisionsView, Views.Xref.repairView, Views.Streams.view, Views.Pages.view,
@@ -79,7 +83,8 @@ Runs a view (default: summary) on each file. Options:
   --help         show this text
 A trailing positional argument names the view when it is not an existing path and
 contains no '/' or '.'.
-Exit codes: 0 ok, 1 parse error, 2 usage or I/O error (maximum over all files)."
+Exit codes: 0 ok, 1 parse error or a view reported a failure (e.g. a broken page tree, a page
+that failed to render), 2 usage or I/O error (maximum over all files)."
 
 /-- `name  description` lines for every registered view. -/
 def viewListing : String :=
@@ -144,16 +149,17 @@ is `[path]`, so even this entry point reads only through a grant. -/
 def load (cfg : Config) (path : String) : IO (Except String Input) :=
   Run.run Run.Backend.default { args := [path] } (loadApp cfg path)
 
-/-- Run `view` on one file; returns that file's exit code. -/
+/-- Run `view` on one file; returns that file's exit code: 2 when the file cannot be read, 1
+when it does not parse or the view reports a failure (`View.run` returns `false`), else 0. -/
 def runFile (cfg : Config) (view : View) (path : String) : Effect.App UInt32 := do
   match ← loadApp cfg path with
   | .error msg =>
     Cli.eprintln s!"inspect: {path}: {msg}"
     return 2
   | .ok input =>
-    view.run cfg input
+    let ok ← view.run cfg input
     return match input.result with
-      | .ok _ => 0
+      | .ok _ => if ok then 0 else 1
       | .error _ => 1
 
 /-- Whether the command-line argument `arg` names an existing path (a metadata query on its

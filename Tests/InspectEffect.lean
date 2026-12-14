@@ -82,6 +82,36 @@ def run : IO Nat := do
   f := f + (← check "missing: exit 2" (code == 2))
   f := f + (← check "missing: no refusal" (st.mon.refusals == 0))
   f := f + (← check "missing: stderr" (err.startsWith "inspect: /nonexistent/x.pdf: "))
+  -- exit codes of a failing view (task 19.6, LIN-1): a page-tree cycle opens strictly (the
+  -- summary is fine) but the page views cannot show the tree
+  let cyc := "Tests/adversarial/pages-kids-cycle.pdf"
+  let (code, _, _, _) ← runInspect [cyc, "summary"]
+  f := f + (← check s!"kids-cycle summary: exit 0 (got {code})" (code == 0))
+  for v in ["pages", "outline", "text", "raster", "ops", "svg"] do
+    let (code, _, out, err) ← runInspect [cyc, v]
+    f := f + (← check s!"kids-cycle {v}: exit 1 (got {code})" (code == 1))
+    f := f + (← check s!"kids-cycle {v}: reports the error"
+      (((out ++ err).splitOn "cycle").length > 1))
+  let (code, _, _, _) ← runInspect ["--json", "--view", "pages", cyc]
+  f := f + (← check s!"kids-cycle pages --json: exit 1 (got {code})" (code == 1))
+  -- a good file stays 0 under every page view; an unknown view stays 2
+  for v in ["summary", "pages", "outline", "text", "ops", "svg", "objects", "streams"] do
+    let (code, _, _, _) ← runInspect [fixture, v]
+    f := f + (← check s!"good file {v}: exit 0 (got {code})" (code == 0))
+  let (code, _, _, err) ← runInspect [fixture, "bogus"]
+  f := f + (← check "unknown view: exit 2" (code == 2))
+  f := f + (← check "unknown view: lists raster" (((err.splitOn "  raster  ").length) > 1))
+  -- several files: the maximum
+  let (code, _, _, _) ← runInspect ["--view", "pages", fixture, cyc]
+  f := f + (← check s!"good + kids-cycle: exit 1 (got {code})" (code == 1))
+  -- `--list-views` (LIN-2): one line per registered view, from the registry, `raster` included
+  let (code, _, out, _) ← runInspect ["--list-views"]
+  f := f + (← check "list-views: exit 0" (code == 0))
+  let names := ((out.splitOn "\n").filter (· != "")).filterMap fun l =>
+    (l.trimAscii.toString.splitOn " ").head?
+  f := f + (← check s!"list-views: names {names} are the registry"
+    (names == Inspect.views.map (·.name)))
+  f := f + (← check "list-views: raster listed" (names.contains "raster"))
   -- refusals: what the inspector never does
   let ctx ← Run.Ctx.new Run.Backend.default { args := [fixture], cliOutputs := true }
   let refused (p : App Unit) : IO Bool :=

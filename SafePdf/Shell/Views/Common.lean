@@ -58,8 +58,12 @@ structure View where
   /-- Whether the view renders glyphs and needs the substitute fonts (`Config.subst`), which
   the inspector reads at startup, before any input file. -/
   fonts : Bool := false
-  /-- Print the view for one input (an effect-layer program). -/
-  run : Config → Input → Effect.App Unit
+  /-- Print the view for one input (an effect-layer program). Returns `false` when the view
+  reported a failure for this input (the document or page tree cannot be viewed, a page failed
+  to render or extract, a requested page is out of range): the inspector then exits non-zero.
+  Per-item findings that are the view's subject (an undecodable stream, an object that does
+  not parse, an unresolvable xref entry) are output, not failures. -/
+  run : Config → Input → Effect.App Bool
 
 /-- Human-readable name of a resource limit. -/
 def renderLimitKind : LimitKind → String

@@ -501,5 +501,6 @@ def view : View where
           | .decoded d => Cli.println s!"hex[{r.num} {r.gen}]: {hexPrefix d.bytes 64}{if d.bytes.size > 64 then "…" else ""}"
           | _ => pure ()
       if let some l := dumpLine then Cli.println l
+    pure true
 
 end SafePdf.Shell.Views.Streams
