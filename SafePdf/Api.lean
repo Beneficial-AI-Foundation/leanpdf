@@ -141,9 +141,15 @@ structure Document where
 /-- **Open a PDF from its bytes.** Size check (`Limits.maxInputBytes`), header, strict xref
 chain else the repair path (`SafePdf.parseWith`), decryption (empty user password), page
 tree (`Core.Doc.ofSession`, in the same decoded-bytes budget as the open). Pure and total:
-every input gives a document or an `Error`, within `limits` (S1, S3). Cyclic files are
-rejected, never repaired (`Error.pdf (.cycle …)`). In strict mode (`allowRepair := false`)
-the repair path is skipped, not run and then rejected (`SafePdf.parseLogged`, task 12.1). -/
+every input gives a document or an `Error`, within `limits` (S1, S3). A cyclic xref `/Prev`
+chain is rejected, with `Error.pdf (.cycle …)` or, when the decoded-bytes budget
+(`maxDecodedTotalBytes`) runs out before the revisit, `Error.pdf (.limitExceeded
+.decodedTotalBytes)`, a final error (task 22.3): rejected at every budget tested (suite
+`prev-cycle-budget`), proved only for the unbudgeted reader (`Core.Open.openFile_cycle`), not
+for this function. Lowering another limit (`maxRevisions`, `maxDecodedStreamBytes`) below
+what the chain needs before the revisit can still send a cyclic file to the repair path. In
+strict mode (`allowRepair := false`) the repair path is skipped, not run and then rejected
+(`SafePdf.parseLogged`, task 12.1). -/
 def openBytes (bytes : ByteArray) (o : OpenOptions := {}) : Except Error Document :=
   match SafePdf.parseLogged o.limits bytes o.allowRepair with
   | (.error e, log) => .error (if log.refused then .repairRefused e else .pdf e)

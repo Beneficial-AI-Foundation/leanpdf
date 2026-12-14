@@ -239,6 +239,12 @@ def expectations : String → List (String × Expect)
   | "objstm-self-container.pdf" =>
     [("loadChain", .errCycle "own object stream"), ("repair", .ok),
      ("openFile", .errCycle "own object stream"), ("parse", .errCycle "own object stream")]
+  -- task 22.3 (G2): the same cycles through xref streams, whose decodes the budgeted reader
+  -- charges; under default limits the strict path meets the revisit (a cycle, final). The
+  -- small-budget sweep is suite `prev-cycle-budget`.
+  | "xrefstm-prev-self.pdf" | "xrefstm-prev-cycle.pdf" =>
+    [("loadChain", .errCycle "xref /Prev cycle"), ("repair", .ok),
+     ("openFile", .errCycle "xref /Prev cycle"), ("parse", .errCycle "xref /Prev cycle")]
   -- the 100,000-deep array must hit the depth limit, not the native stack
   | "deep-nesting.pdf" =>
     [("loadChain", .ok), ("repair", .ok),
@@ -254,7 +260,8 @@ def expectations : String → List (String × Expect)
 
 /-- The files the table is about; each must exist in the corpus. -/
 def knownFiles : List String :=
-  ["minimal-valid.pdf", "xref-prev-cycle.pdf", "xref-prev-self.pdf", "length-self-ref.pdf",
+  ["minimal-valid.pdf", "xref-prev-cycle.pdf", "xref-prev-self.pdf",
+   "xrefstm-prev-self.pdf", "xrefstm-prev-cycle.pdf", "length-self-ref.pdf",
    "length-mutual.pdf", "pages-kids-cycle.pdf", "xobject-recursive.pdf", "xobject-mutual.pdf",
    "xobject-fanout.pdf",
    "objstm-self-container.pdf", "deep-nesting.pdf",
