@@ -4,6 +4,14 @@
 #   macos/build/safepdf-mac       the app binary (unbundled; with macos/build/worker beside it)
 #   macos/build/SafePdf.app       the bundle: Contents/MacOS/SafePdf, Contents/Helpers/worker,
 #                                 Contents/Resources/SafePdf.icns, Info.plist; ad-hoc signed
+#   macos/build/test/             the test build (task 18.7, #44): the same layout (safepdf-mac,
+#                                 worker, SafePdf.app), compiled from every App/*.swift with
+#                                 -D SAFEPDF_TEST_MODES, so it also carries the headless self-test
+#                                 (SelfTest*.swift, macos/selftest.sh) and the scripted session
+#                                 (SmokeSession.swift, scripts/macos-smoke.sh, macos-corpus.sh).
+#                                 Never shipped. The shipped binary and bundle above carry
+#                                 neither: their sources leave those files out, and step 3b fails
+#                                 the build if a test-mode name is found in them
 #   macos/build/core_test         the C API v2 test program (macos/tests/run.sh runs it)
 #   macos/build.sh                (run from anywhere; uses the repository's Lake project;
 #                                 `lake build macosApp` runs it too)
@@ -53,41 +61,87 @@ done
 #    Lake compiles for libsafepdfffi.a carries the build machine's macOS (Lake passes no
 #    deployment target). Those warnings are counted, not repeated (the full text stays in
 #    build/swift-link.log); any other diagnostic is shown.
-log="$out/swift-link.log"
-if ! swiftc -swift-version 6 -O -target "$(uname -m)-apple-macos$min" -module-name SafePdfApp \
-  -I "$here" "$here"/App/*.swift \
-  "$out/safepdf_core.o" "$out/safepdf_view.o" "$out/safepdf_marks.o" "$out/safepdf_select.o" \
-  "$ffi" "${leanlibs[@]}" \
-  -framework AppKit -framework CoreGraphics -framework UniformTypeIdentifiers \
-  -Xlinker -dead_strip \
-  -o "$out/safepdf-mac" 2>"$log"; then
-  cat "$log" >&2
+# 3a. Two builds from one source tree (task 18.7, the Tk precedent `viewer` / `viewer-test`):
+#     the shipped app leaves out the test-only sources (SelfTest*.swift, SmokeSession.swift) and
+#     its main.swift has no test-mode branch (`#if SAFEPDF_TEST_MODES`); the test build compiles
+#     every source with that flag. Same flags otherwise, so the self-test and the smoke run the
+#     shipped app's code.
+app_src=(); test_only=()
+for f in "$here"/App/*.swift; do
+  case "$(basename "$f")" in
+    SelfTest*.swift|SmokeSession.swift) test_only+=("$f") ;;
+    *) app_src+=("$f") ;;
+  esac
+done
+if [ "${#test_only[@]}" = 0 ]; then
+  echo "macos/build.sh: no test-only sources found (SelfTest*.swift, SmokeSession.swift)" >&2
   exit 1
 fi
-newer="than being linked ($min)"
-grep -v -F "$newer" "$log" >&2 || true
-n="$(grep -c -F "$newer" "$log" || true)"
-if [ "$n" != 0 ]; then
-  echo "macos/build.sh: note: $n linked objects are built for a newer macOS than $min (Lake's C objects carry the build machine's version; see $log)" >&2
-fi
-cp "$worker" "$out/worker"
+mkdir -p "$out/test"
 
-# 3b. The C API v2 test program (task 11.3a1; run it with macos/tests/run.sh): plain C over
+# swift_link BINARY LOG SWIFTC-ARGS...: one swiftc compile + link of the app (see 3. above).
+swift_link() {
+  local bin="$1" log="$2"
+  shift 2
+  if ! swiftc -swift-version 6 -O -target "$(uname -m)-apple-macos$min" -module-name SafePdfApp \
+    -I "$here" "$@" \
+    "$out/safepdf_core.o" "$out/safepdf_view.o" "$out/safepdf_marks.o" "$out/safepdf_select.o" \
+    "$ffi" "${leanlibs[@]}" \
+    -framework AppKit -framework CoreGraphics -framework UniformTypeIdentifiers \
+    -Xlinker -dead_strip \
+    -o "$bin" 2>"$log"; then
+    cat "$log" >&2
+    exit 1
+  fi
+  local newer="than being linked ($min)" n
+  grep -v -F "$newer" "$log" >&2 || true
+  n="$(grep -c -F "$newer" "$log" || true)"
+  if [ "$n" != 0 ]; then
+    echo "macos/build.sh: note: $n linked objects are built for a newer macOS than $min (Lake's C objects carry the build machine's version; see $log)" >&2
+  fi
+}
+swift_link "$out/safepdf-mac" "$out/swift-link.log" "${app_src[@]}"
+cp "$worker" "$out/worker"
+swift_link "$out/test/safepdf-mac" "$out/test/swift-link.log" -D SAFEPDF_TEST_MODES \
+  "${app_src[@]}" "${test_only[@]}"
+cp "$worker" "$out/test/worker"
+
+# 3b. The shipped binary carries no test mode: none of the test-only types (their names are in
+#     the symbol table and the Swift type metadata) and none of the test modes' environment
+#     variable names (string literals). The test binary must show them, so a scan that sees
+#     nothing (e.g. stripped names) fails instead of passing vacuously.
+test_names='SAFEPDF_MACOS_SELFTEST|SAFEPDF_MACOS_SESSION|SAFEPDF_SESSION_IN|SmokeSession|SelfTest|ScriptedDialogs'
+# names_scan BINARY OUT: the binary's symbols and printable strings into OUT (a file, no pipe:
+# `grep -q` on a pipe could cut it short under pipefail).
+names_scan() {
+  { nm "$1" 2>/dev/null || true; strings -a "$1"; } > "$2"
+}
+check_shipped() {
+  names_scan "$1" "$out/names-scan.txt"
+  if grep -E -q "$test_names" "$out/names-scan.txt"; then
+    echo "macos/build.sh: the shipped binary $1 carries test-mode names:" >&2
+    grep -E "$test_names" "$out/names-scan.txt" | sort -u | head -n 20 >&2
+    exit 1
+  fi
+}
+check_shipped "$out/safepdf-mac"
+names_scan "$out/test/safepdf-mac" "$out/test/names-scan.txt"
+for n in SAFEPDF_MACOS_SELFTEST SAFEPDF_MACOS_SESSION SelfTest SmokeSession; do
+  if ! grep -F -q "$n" "$out/test/names-scan.txt"; then
+    echo "macos/build.sh: the scan finds no '$n' in the test binary $out/test/safepdf-mac: it cannot vouch for the shipped one" >&2
+    exit 1
+  fi
+done
+
+# 3c. The C API v2 test program (task 11.3a1; run it with macos/tests/run.sh): plain C over
 #     the same library, no AppKit (built as before 11.3b: no deployment target).
 clang -O2 -Wall -Wextra -I "$prefix/include" -c "$here/safepdf_core.c" -o "$out/core_test_core.o"
 clang -O2 -Wall -Wextra -I "$prefix/include" -c "$here/tests/core_test.c" -o "$out/core_test.o"
 clang -o "$out/core_test" "$out/core_test.o" "$out/core_test_core.o" "$ffi" "${leanlibs[@]}" \
   -Wl,-dead_strip
 
-# 4. The bundle (for Finder/Dock; never opened by scripts).
-app="$out/SafePdf.app"
-rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
-cp "$out/safepdf-mac" "$app/Contents/MacOS/SafePdf"
-cp "$worker" "$app/Contents/Helpers/worker"
-cp "$here/Info.plist" "$app/Contents/Info.plist"
-printf 'APPL????' > "$app/Contents/PkgInfo"
-
+# 4. The bundles (for Finder/Dock; never opened by scripts): SafePdf.app from the shipped
+#    binary, test/SafePdf.app (same Info.plist, icon, worker and signing) from the test binary.
 # 4a. The icon from docs/branding (iconutil wants icon_WxH[@2x].png; 1024 px is absent, so the
 #     512@2x slot is left out).
 iconset="$out/SafePdf.iconset"
@@ -103,12 +157,26 @@ cp "$brand/icon-256.png" "$iconset/icon_128x128@2x.png"
 cp "$brand/icon-256.png" "$iconset/icon_256x256.png"
 cp "$brand/icon-512.png" "$iconset/icon_256x256@2x.png"
 cp "$brand/icon-512.png" "$iconset/icon_512x512.png"
-iconutil -c icns "$iconset" -o "$app/Contents/Resources/SafePdf.icns"
+iconutil -c icns "$iconset" -o "$out/SafePdf.icns"
 
-# 4b. Ad-hoc signing (distribution signing and notarisation are deferred, design §3.5): the
-#     helper first, then the bundle.
-codesign --force --sign - "$app/Contents/Helpers/worker"
-codesign --force --sign - "$app"
-plutil -lint "$app/Contents/Info.plist" >/dev/null
+# 4b. make_bundle BINARY BUNDLE: the bundle around BINARY, signed ad hoc (distribution signing
+#     and notarisation are deferred, design §3.5): the helper first, then the bundle.
+make_bundle() {
+  local bin="$1" app="$2"
+  rm -rf "$app"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
+  cp "$bin" "$app/Contents/MacOS/SafePdf"
+  cp "$worker" "$app/Contents/Helpers/worker"
+  cp "$here/Info.plist" "$app/Contents/Info.plist"
+  printf 'APPL????' > "$app/Contents/PkgInfo"
+  cp "$out/SafePdf.icns" "$app/Contents/Resources/SafePdf.icns"
+  codesign --force --sign - "$app/Contents/Helpers/worker"
+  codesign --force --sign - "$app"
+  plutil -lint "$app/Contents/Info.plist" >/dev/null
+}
+app="$out/SafePdf.app"
+make_bundle "$out/safepdf-mac" "$app"
+make_bundle "$out/test/safepdf-mac" "$out/test/SafePdf.app"
+check_shipped "$app/Contents/MacOS/SafePdf"
 
-echo "built $out/safepdf-mac, $app and $out/core_test"
+echo "built $out/safepdf-mac, $app and $out/core_test (shipped: no test mode, checked); the test build in $out/test"

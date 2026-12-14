@@ -3,7 +3,10 @@
 // (scripts/viewer-corpus.sh, docs/viewer-corpus.md M8/M9), run by scripts/macos-smoke.sh and
 // scripts/macos-corpus.sh. Plan.md §6 Phases 8–11 (M8, M9, M11); docs/macos-smoke.md.
 //
-//   SAFEPDF_MACOS_SESSION=SCRIPT SAFEPDF_MACOS_SESSION_OUT=DIR safepdf-mac
+//   SAFEPDF_MACOS_SESSION=SCRIPT SAFEPDF_MACOS_SESSION_OUT=DIR macos/build/test/safepdf-mac
+//
+// Test build only (task 18.7): compiled into macos/build/test/, never into the shipped app, so
+// its own file operations (copy-file replacing its target, append-file) never run there.
 //
 // Background discipline (10.16, 10.19): the activation policy is Prohibited before anything else
 // (main.swift); the session never calls `run`, `activate`, `showWindow` or `makeKeyAndOrderFront`.
