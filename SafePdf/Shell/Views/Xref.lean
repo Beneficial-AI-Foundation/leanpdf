@@ -224,12 +224,12 @@ def RevInfo.kindJson (r : RevInfo) : String :=
 /-- Text of an error location. -/
 def TraceError.text (e : TraceError) : String :=
   match e.offset with
-  | some o => s!"{renderError e.error} (following {e.via.text} to offset {o})"
-  | none => s!"{renderError e.error} (locating startxref)"
+  | some o => s!"{renderError e.error} This happened while following {e.via.text} to offset {o}."
+  | none => s!"{renderError e.error} This happened while locating startxref."
 
 /-- JSON of an error location. -/
 def TraceError.json (e : TraceError) : String :=
-  jsonObject [ ("error", jsonString (renderError e.error)), ("via", jsonString e.via.text),
+  jsonObject [ ("error", jsonString (technicalError e.error)), ("via", jsonString e.via.text),
     ("offset", optJson e.offset) ]
 
 /-- The authoritative strict chain and whether the trace agrees with it. -/
@@ -323,7 +323,7 @@ def xrefJson (path : String) (rep : XrefReport) (nanos : Nat) : String :=
       ("stopped", match t.error with | some e => e.json | none => "null"),
       ("strictOk", toString (match rep.chain with | .ok _ => true | .error _ => false)),
       ("strictError", match rep.chain with
-        | .ok _ => "null" | .error e => jsonString (renderError e)),
+        | .ok _ => "null" | .error e => jsonString (technicalError e)),
       ("merged", match rep.merged with
         | some c => jsonObject c.json | none => "null"),
       ("traceAgrees", toString rep.agrees), ("xrefMs", formatMs nanos) ]
@@ -590,7 +590,7 @@ def repairJson (path : String) (r : RepairReport) (nanos : Nat) : String :=
     jsonObject [ ("count", toString c.1), ("first", jsonArray (c.2.reverse.map fun (n, o) =>
       jsonObject [("num", toString n), ("offset", toString o)])) ]
   let res := match r.repaired with
-    | .error e => [ ("repairOk", "false"), ("repairError", jsonString (renderError e)) ]
+    | .error e => [ ("repairOk", "false"), ("repairError", jsonString (technicalError e)) ]
     | .ok (sec, tr) =>
       [ ("repairOk", "true"), ("objects", toString (sec.entries.length - 1)),
         ("size", toString tr.size),
@@ -601,7 +601,7 @@ def repairJson (path : String) (r : RepairReport) (nanos : Nat) : String :=
       ("attempts", toString r.attempts), ("failures", toString r.failures) ] ++ res ++
     [ ("validates", match r.validates with | .ok () => "true" | .error _ => "false"),
       ("validateError", match r.validates with
-        | .ok () => "null" | .error e => jsonString (renderError e)),
+        | .ok () => "null" | .error e => jsonString (technicalError e)),
       ("strictOk", match r.strict with | .ok _ => "true" | .error _ => "false"),
       ("diff", match r.diff with
         | none => "null"

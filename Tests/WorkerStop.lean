@@ -35,8 +35,8 @@ def check (what : String) (ok : Bool) : IO Nat := do
 
 /-- The Rosetta refusal line of issue #48. -/
 def rosettaLine : String :=
-  "safe-pdf worker: refusing to serve unconfined: seccomp(SET_MODE_FILTER, TSYNC) failed: \
-    Invalid argument"
+  "SafePDF document worker: it did not start, because it could not confine itself: \
+    seccomp(SET_MODE_FILTER, TSYNC) failed: Invalid argument"
 
 /-- Writes an executable shell script `name` with `body` into `dir`; its absolute path. -/
 def fakeWorker (dir : System.FilePath) (name body : String) : IO System.FilePath := do

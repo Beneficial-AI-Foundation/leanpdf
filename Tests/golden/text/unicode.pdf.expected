@@ -54,7 +54,7 @@ Upside down
 2 8 352.648 700 6.672 12 "o"
 2 9 345.976 700 8.664 12 "w"
 2 10 337.312 700 6.672 12 "n"
---- page 3: 0 chars, 0 glyphs, 0 U+FFFD, 0 warnings, error: malformed input at byte 0: zlib: unknown compression method
+--- page 3: 0 chars, 0 glyphs, 0 U+FFFD, 0 warnings, error: The document is damaged (at byte 0: zlib: unknown compression method).
 --- glyphs page 3 (item seq x y width size text)
 total:      3 page(s), 48 chars, 44 glyphs, 1 U+FFFD, 0 warnings, 1 page error(s)
 --- json
@@ -118,4 +118,4 @@ total:      3 page(s), 48 chars, 44 glyphs, 1 U+FFFD, 0 warnings, 1 page error(s
 <rect x="330.64" y="690.4" width="6.672" height="12" fill="rgb(0%,0%,100%)" fill-opacity="0.15" stroke="rgb(100%,0%,0%)" stroke-width="0.2" stroke-opacity="0.6" data-item="2" data-seq="10" data-text="n"/>
 </g>
 --- svg overlay page 3
-<!-- text overlay: malformed input at byte 0: zlib: unknown compression method -->
+<!-- text overlay: The document is damaged (at byte 0: zlib: unknown compression method). -->

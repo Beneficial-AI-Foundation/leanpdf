@@ -309,7 +309,7 @@ def openBytes (bytes : ByteArray) (worker : String) (deadlineMs : USize) (strict
   let allowRepair := strict == 0
   let api ← match Api.openBytes bytes { limits, allowRepair } with
     | .ok d => pure d
-    | .error e => throw (IO.userError e.message)
+    | .error e => throw (IO.userError e.openMessage)
   let exe : System.FilePath ← if worker.isEmpty then pure ((← IO.appDir) / "worker")
     else pure worker
   -- The session starts the worker with `/` as working directory: a relative path would name
@@ -336,7 +336,7 @@ def openFile (path : String) (worker : String) (deadlineMs : USize) (strict : UI
     (stallMs : USize) : IO Handle := do
   let bytes ← match ← Read.readFile path limits.maxInputBytes .inputBytes with
     | .ok b => pure b
-    | .error e => throw (IO.userError (Api.Error.pdf e).message)
+    | .error e => throw (IO.userError (Api.Error.pdf e).openMessage)
   openBytes bytes worker deadlineMs strict stallMs
 
 /-- Number of pages. -/

@@ -82,8 +82,14 @@ def renderLimitKind : LimitKind → String
   | .fontSubrs => "subroutine index per font program"
   | .fontDicts => "Font DICTs per CFF font program"
 
-/-- Human-readable rendering of a core `Error`. -/
-def renderError : Error → String
+/-- **A core `Error` for people** (task 19.7): the shared message table's sentence
+(`Api.pdfMessage`), e.g. "The document uses a compressed stream larger than the 256 MiB
+limit." Used by the inspector's human output and both viewers. -/
+def renderError (e : Error) : String := Api.pdfMessage e
+
+/-- A core `Error` in the inspector's machine-readable form (`--json` output, which the
+differential comparators read: e.g. `reference cycle at byte …`). -/
+def technicalError : Error → String
   | .malformed off msg => s!"malformed input at byte {off}: {msg}"
   | .limitExceeded k => s!"resource limit exceeded: {renderLimitKind k}"
   | .unsupported what => s!"unsupported: {what}"

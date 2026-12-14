@@ -6,7 +6,8 @@ A malformed input yields an `Error` value, never an exception.
 
 namespace SafePdf
 
-/-- Which resource limit was exceeded (Plan.md §4 S3). -/
+/-- Which resource limit was exceeded (Plan.md §4 S3). People never see these names: the
+message table `Api.limitFact` (task 19.7) says each in a sentence with its default value. -/
 inductive LimitKind where
   | inputBytes
   | decodedStreamBytes
@@ -31,7 +32,8 @@ inductive LimitKind where
   | fontDicts
   deriving Repr, DecidableEq, Inhabited
 
-/-- Errors produced by the verified core. -/
+/-- Errors produced by the verified core. Shown to people through the message table
+(`Api.pdfMessage`, `Api.pdfOpenMessage`; task 19.7). -/
 inductive Error where
   /-- Malformed input at a byte offset, with a short description. -/
   | malformed (offset : Nat) (msg : String)

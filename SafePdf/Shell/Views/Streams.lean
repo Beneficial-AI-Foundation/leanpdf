@@ -192,7 +192,7 @@ def errorKind : Error → String
 def errorKey : Error → String
   | .malformed _ msg => s!"malformed: {msg}"
   | .cycle _ what => s!"cycle: {what}"
-  | e => renderError e
+  | e => technicalError e
 
 /-! ## Decoding with a budget -/
 
@@ -397,7 +397,7 @@ def recJson (r : Rec) (nanos : Nat) (hex : Option Nat) : String :=
           [ ("hex", jsonString (hexPrefix d.bytes cap)),
             ("hexTruncated", toString (decide (d.bytes.size > cap))) ]
         | none => [])
-    | .failed e => [ ("error", jsonString (renderError e)), ("errorKind", jsonString (errorKind e)) ]
+    | .failed e => [ ("error", jsonString (technicalError e)), ("errorKind", jsonString (errorKind e)) ]
     | .skipped => [ ("skipped", jsonString "budget") ]
   jsonObject (base ++ res ++ [ ("ms", jsonString (formatMs nanos)) ])
 
@@ -409,7 +409,7 @@ def summaryJson (path : String) (result : Except Error Document) (recs : Array R
     jsonObject ((sortCounts l).map fun (k, n) => (k, toString n))
   let fields :=
     match result with
-    | .error e => base ++ [ ("error", jsonString (renderError e)) ]
+    | .error e => base ++ [ ("error", jsonString (technicalError e)) ]
     | .ok _ =>
       let t := totals recs
       base ++

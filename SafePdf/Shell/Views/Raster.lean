@@ -190,7 +190,7 @@ def pageJson (dpi : Nat) (p : PageOut) : String :=
       ("dpi", toString dpi), ("ms", msJson p.nanos), ("nanos", toString p.nanos),
       ("status", jsonString (if p.error.isSome then "error" else "ok")),
       ("error", match p.error with
-        | some e => jsonString (renderError e)
+        | some e => jsonString (technicalError e)
         | none => "null"),
       ("file", match p.file with
         | some f => jsonString f
@@ -230,7 +230,7 @@ def view : View where
       if cfg.json then
         Cli.println (jsonObject [ ("summary", jsonObject
           [ ("path", jsonString i.path), ("open", jsonString (Summary.openMode i.result)),
-            ("error", jsonString (renderError e)) ]) ])
+            ("error", jsonString (technicalError e)) ]) ])
       else
         Cli.println s!"file:       {i.path}\nopen:       {Summary.openMode i.result}\nerror:      {renderError e}"
       pure false

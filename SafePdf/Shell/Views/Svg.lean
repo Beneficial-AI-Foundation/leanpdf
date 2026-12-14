@@ -448,7 +448,7 @@ def unsupportedJson (h : Hist) : String :=
 def pageJson (p : PageOps) (nanos : Option Nat) : String :=
   jsonObject ([ ("page", toString p.index),
     ("error", match p.error with
-      | some e => jsonString (renderError e)
+      | some e => jsonString (technicalError e)
       | none => "null"),
     ("parts", toString p.parts), ("contentBytes", toString p.bytes),
     ("ops", toString p.ops), ("forms", toString p.forms), ("covered", toString p.covered),
@@ -466,7 +466,7 @@ def opsJson (path : String) (limits : Limits) (result : Except Error Document)
   let base := [ ("path", jsonString path), ("open", jsonString (Summary.openMode result)) ]
   match Pages.docOf limits result with
   | .error e => [ jsonObject [ ("summary", jsonObject (base ++
-      [ ("error", jsonString (renderError e)) ])) ] ]
+      [ ("error", jsonString (technicalError e)) ])) ] ]
   | .ok _ =>
     let t := totals pages
     let time := match nanos with
@@ -930,17 +930,17 @@ def svgView : View where
           let out := dir / s!"page-{k + 1}.svg"
           Cli.writeFile (Cli.childGrant g s!"page-{k + 1}.svg") svg.toUTF8
           let err := match po.error with
-            | some e => some (renderError e)
+            | some e => some e
             | none => none
           if err.isSome then ok := false
           if cfg.json then
             Cli.println (jsonObject [ ("page", toString (k + 1)), ("file", jsonString out.toString),
               ("items", toString po.itemCount), ("bytes", toString svg.utf8ByteSize),
               ("error", match err with
-                | some e => jsonString e
+                | some e => jsonString (technicalError e)
                 | none => "null") ])
           else
-            Cli.println s!"page {k + 1}: {po.itemCount} items, {svg.utf8ByteSize} bytes -> {out}{match err with | some e => s!" (contents: {e})" | none => ""}"
+            Cli.println s!"page {k + 1}: {po.itemCount} items, {svg.utf8ByteSize} bytes -> {out}{match err with | some e => s!" (contents: {renderError e})" | none => ""}"
         pure ok
       | none =>
         let n ← match ← Cli.env .page with

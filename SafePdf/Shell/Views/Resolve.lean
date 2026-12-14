@@ -37,7 +37,7 @@ structure Counts where
   /-- Fetches that failed. -/
   errors : Nat := 0
   /-- The first `maxListed` failures, newest first: object number, generation, error. -/
-  firstErrors : List (Nat × Nat × String) := []
+  firstErrors : List (Nat × Nat × Error) := []
 
 /-- Record one fetch. -/
 def Counts.record (c : Counts) (num gen : Nat) (r : Except Error IndirectBody) : Counts :=
@@ -46,7 +46,7 @@ def Counts.record (c : Counts) (num gen : Nat) (r : Except Error IndirectBody) :
   | .error e =>
     { c with errors := c.errors + 1,
              firstErrors := if c.firstErrors.length < maxListed
-               then (num, gen, renderError e) :: c.firstErrors else c.firstErrors }
+               then (num, gen, e) :: c.firstErrors else c.firstErrors }
 
 /-- Resolve every in-use entry of `d`, in the document's session (one budget, one cache). -/
 def resolveAll (limits : Limits) (d : Document) : Counts :=
@@ -68,7 +68,7 @@ def text (i : Input) (c : Option Counts) (nanos : Nat) : List String :=
     head ++
     [ s!"entries:    {c.inUse} in use, {c.compressed} in object streams, {c.free} free"
     , s!"resolved:   {c.ok} ok, {c.errors} error(s)" ] ++
-    (c.firstErrors.reverse.map fun (n, g, e) => s!"  {n} {g}: {e}") ++
+    (c.firstErrors.reverse.map fun (n, g, e) => s!"  {n} {g}: {renderError e}") ++
     [ s!"time:       {formatMs nanos} ms" ]
   | .error e, _ => head ++ [ s!"error:      {renderError e}" ]
   | .ok _, none => head
@@ -77,7 +77,7 @@ def text (i : Input) (c : Option Counts) (nanos : Nat) : List String :=
 def json (i : Input) (c : Option Counts) (nanos : Nat) : String :=
   let errs (c : Counts) : String :=
     "[" ++ ", ".intercalate (c.firstErrors.reverse.map fun (n, g, e) =>
-      jsonObject [("num", toString n), ("gen", toString g), ("error", jsonString e)]) ++ "]"
+      jsonObject [("num", toString n), ("gen", toString g), ("error", jsonString (technicalError e))]) ++ "]"
   let base := [ ("path", jsonString i.path), ("open", jsonString (Summary.openMode i.result)) ]
   match i.result, c with
   | .ok _, some c =>
@@ -86,7 +86,7 @@ def json (i : Input) (c : Option Counts) (nanos : Nat) : String :=
         ("free", toString c.free), ("resolvedOk", toString c.ok),
         ("resolveErrors", toString c.errors), ("firstErrors", errs c),
         ("resolveMs", formatMs nanos) ])
-  | .error e, _ => jsonObject (base ++ [ ("error", jsonString (renderError e)) ])
+  | .error e, _ => jsonObject (base ++ [ ("error", jsonString (technicalError e)) ])
   | .ok _, none => jsonObject base
 
 /-- The `resolve` view. -/
