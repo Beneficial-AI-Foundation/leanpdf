@@ -124,7 +124,27 @@ inductive Order where
   | group (k : Key)
   /-- A nested list (an array; its first element, when a string, is its label). -/
   | node (label : Option (List UInt8)) (kids : List Order)
-  deriving Repr, Inhabited
+  deriving Inhabited
+
+mutual
+/-- `Repr` of an `/Order` entry at precedence `prec`, in the format `deriving Repr` produces
+(written by hand: the derived one on this nested inductive is a `partial` definition). -/
+def Order.reprAux : Order → Nat → Std.Format
+  | .group k, prec =>
+    Repr.addAppParen (Std.Format.group (Std.Format.nest (if prec >= 1024 then 1 else 2)
+      ("SafePdf.Core.Doc.OptionalContent.Order.group" ++ Std.Format.line ++ reprArg k))) prec
+  | .node label kids, prec =>
+    Repr.addAppParen (Std.Format.group (Std.Format.nest (if prec >= 1024 then 1 else 2)
+      ("SafePdf.Core.Doc.OptionalContent.Order.node" ++ Std.Format.line ++ reprArg label ++
+        Std.Format.line ++ PdfObject.reprListFmt (Order.reprList kids)))) prec
+
+/-- The `Repr` of each entry of a list of `/Order` entries. -/
+def Order.reprList : List Order → List Std.Format
+  | [] => []
+  | x :: xs => Order.reprAux x 0 :: Order.reprList xs
+end
+
+instance : Repr Order := ⟨Order.reprAux⟩
 
 /-- One optional content group of `/OCGs`. -/
 structure Group where
@@ -522,6 +542,17 @@ private def cfgRB : Config :=
 #guard (cfgRB.setGroup cfgRB.initial (1, 0) true).off == [(2, 0)]
 #guard (cfgRB.setGroup cfgRB.initial (3, 0) false).off == []
 #guard (cfgRB.initial.set (9, 0) false).off == []
+-- the hand-written `Repr` of `Order` prints what `deriving Repr` printed (captured before
+-- the switch), with parentheses at application precedence
+private def ordNested : Order := .node (some [76]) [.group (1, 0), .node none [.group (2, 3)]]
+#guard (reprPrec (Order.group (1, 0)) 0).pretty ==
+  "SafePdf.Core.Doc.OptionalContent.Order.group (1, 0)"
+#guard (reprPrec (Order.node none []) 1024).pretty ==
+  "(SafePdf.Core.Doc.OptionalContent.Order.node none [])"
+#guard (repr ordNested).pretty ==
+  "SafePdf.Core.Doc.OptionalContent.Order.node\n  (some [76])\n" ++
+  "  [SafePdf.Core.Doc.OptionalContent.Order.group (1, 0),\n" ++
+  "   SafePdf.Core.Doc.OptionalContent.Order.node none [SafePdf.Core.Doc.OptionalContent.Order.group (2, 3)]]"
 
 end Checks
 
