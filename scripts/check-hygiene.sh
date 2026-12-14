@@ -11,7 +11,9 @@
 #               planted fixtures (scripts/test-hygiene.sh). It always runs on the repository.
 # --no-capscan  skip the capability scan (task 17.3b, scripts/capscan.lean): it builds the
 #               .oleans of the shipped executables' root modules (SafePdfViewer, SafePdfWorker,
-#               SafePdfInspect; no Tk needed, only linking `viewer` needs Tk), runs the scan's
+#               SafePdfInspect; no Tk needed, only linking `viewer` needs Tk) and the macOS C
+#               API library SafePdfFfi (its exports are judged against
+#               scripts/capscan-ffi-policy.txt, task 18.4), runs the scan's
 #               synthetic self-test, the scan, and the planted fixtures
 #               (scripts/capscan-fixtures/run.sh). It always runs on the repository, not --root.
 set -euo pipefail
@@ -72,10 +74,11 @@ fi
 if [ "$capscan" = 1 ]; then
   cd "$repo"
   # `lake build` does not build the viewer's modules (the `viewer` exe is not a default target),
-  # and a stale .olean would be scanned silently, so build the three roots' .oleans here.
-  if ! out="$(lake build +SafePdfViewer +SafePdfWorker +SafePdfInspect 2>&1)"; then
+  # and a stale .olean would be scanned silently, so build the three roots' .oleans here, and
+  # the C API library (not a default target either; task 18.4).
+  if ! out="$(lake build +SafePdfViewer +SafePdfWorker +SafePdfInspect SafePdfFfi 2>&1)"; then
     printf '%s\n' "$out" >&2
-    echo "capscan: building the executables' root modules failed" >&2
+    echo "capscan: building the executables' root modules or SafePdfFfi failed" >&2
     status=1
   else
     lake env lean --run scripts/capscan.lean --selftest || status=1
