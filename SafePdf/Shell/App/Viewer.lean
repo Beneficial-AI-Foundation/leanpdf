@@ -4248,13 +4248,13 @@ def safeText (s : String) : String :=
   String.ofList ((s.toList.take Links.maxTitle).map fun c => if Links.unsafeChar c then ' ' else c)
 
 /-- What activating an outline item of the worker does (as `Links.actionOf`; a URI is shown
-percent-encoded by `Links.uriText`). -/
+percent-encoded by `Links.uriText` of its bytes, `Links.wireUriText`, as for a link). -/
 def actionOfTarget : Worker.Protocol.Target → Links.Action
   | .none => .none
   | .page i f => let (l, t) := Links.fitPos f; .goto ⟨i, l, t⟩
   | .danglingDest _ => .badPage
   | .unresolved n => .unresolved (safeText n)
-  | .uri u => .uri (Links.uriText u.toUTF8.toList)
+  | .uri u => .uri (Links.wireUriText u)
   | .action k => if k == "URI" then .other "URI (no address)" else .other (Links.uriText k.toUTF8.toList)
 
 /-- An outline item of the worker as an outline entry (as `Links.outlineEntries`). -/
