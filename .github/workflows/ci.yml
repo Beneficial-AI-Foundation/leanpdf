@@ -555,6 +555,101 @@ jobs:
             --json differential-text.json \
             2>&1 | tee differential-text.log
 
+      # actions/upload-artifact v4.6.2
+      - name: Upload comparison results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: differential-objects
+          path: |
+            differential-objects.json
+            differential-objects.log
+            differential-objects-minimal.json
+            differential-objects-minimal.log
+            differential-pages.json
+            differential-pages.log
+            differential-text.json
+            differential-text.log
+          if-no-files-found: warn
+          retention-days: 30
+
+  differential-render:
+    # The glyph-position and pixel comparisons on the pinned subset, split out of
+    # differential-objects so the two run in parallel (CI speed-up). Same runner image and
+    # tools as differential-objects.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install qpdf (>= 11 required for JSON v2), poppler-utils (pdftotext) and mupdf-tools (mutool)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qpdf poppler-utils mupdf-tools
+          mutool -v 2>&1 | head -n1
+          if ! mutool -v 2>&1 | grep -qi 'mutool version'; then
+            echo "::error::mutool (mupdf-tools) not usable"
+            exit 1
+          fi
+          qpdf --version
+          # pdftotext prints its version on stderr.
+          pdftotext -v 2>&1 | head -n1
+          if ! pdftotext -v 2>&1 | grep -qi 'pdftotext version'; then
+            echo "::error::pdftotext (poppler-utils) not usable"
+            exit 1
+          fi
+          major="$(qpdf --version | sed -n '1s/^qpdf version \([0-9][0-9]*\)\..*/\1/p')"
+          if [ -z "$major" ] || [ "$major" -lt 11 ]; then
+            echo "::error::qpdf >= 11 required (JSON v2); got: $(qpdf --version | head -n1)"
+            exit 1
+          fi
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
+
+      # The Lake build output (task: CI speed-up). Lake checks every input by hash, so a
+      # restored stale build only rebuilds what changed; it can never stand in for a check.
+      # The fallback key restores this job's newest build for the same toolchain/manifest.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-differential-render-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          restore-keys: |
+            lake-differential-render-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
+      - name: Build library and inspector
+        run: lake build
+
+      # The pinned subset only (scripts/corpus/pinned.txt, each file pinned by SHA-256 in
+      # corpus/manifest.json), as in the viewer job. actions/cache v4.2.0.
+      - name: Cache pinned corpus files
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: corpus/files
+          key: corpus-pinned-${{ hashFiles('corpus/manifest.json', 'scripts/corpus/pinned.txt') }}
+
+      - name: Fetch and verify the pinned corpus subset
+        run: python3 -I scripts/corpus/pinned.py --fetch
+
       # Task 12.6: the slow comparators (positions, pixels) run on the pinned corpus
       # subset (scripts/corpus/pinned.txt), staged as symlinks so one glob selects it.
       - name: Stage the pinned corpus subset
@@ -597,16 +692,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: differential-objects
+          name: differential-render
           path: |
-            differential-objects.json
-            differential-objects.log
-            differential-objects-minimal.json
-            differential-objects-minimal.log
-            differential-pages.json
-            differential-pages.log
-            differential-text.json
-            differential-text.log
             differential-positions.json
             differential-positions.log
             differential-pixels.json
