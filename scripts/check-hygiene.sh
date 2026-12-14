@@ -7,15 +7,18 @@
 #               SafePdf* module, audits every declaration in them, then runs the planted
 #               fixtures scripts/fixtures/axiom-audit/run.sh). Always on the repository.
 # --no-envscan  skip the environment scan of the strict modules (task 18.5, scripts/envscan.lean:
-#               elaborated constants, so macro output is seen; it needs built .oleans) and its
-#               planted fixtures (scripts/test-hygiene.sh). It always runs on the repository.
+#               elaborated constants, so macro output is seen; it needs built .oleans), which also
+#               applies the strict rules to every dependency (`jpeg2000`) constant the strict
+#               modules reach along capscan's code edges (task 22.6), and its planted fixtures
+#               (scripts/test-hygiene.sh). It always runs on the repository.
 # --no-capscan  skip the capability scan (task 17.3b, scripts/capscan.lean): it builds the
 #               .oleans of the shipped executables' root modules (SafePdfViewer, SafePdfWorker,
 #               SafePdfInspect; no Tk needed, only linking `viewer` needs Tk) and the macOS C
 #               API library SafePdfFfi (its exports are judged against
 #               scripts/capscan-ffi-policy.txt, task 18.4), runs the scan's
 #               synthetic self-test, the scan, and the planted fixtures
-#               (scripts/capscan-fixtures/run.sh). It always runs on the repository, not --root.
+#               (scripts/capscan-fixtures/run.sh). Since task 22.6 dependency (`jpeg2000`) code is
+#               judged too: its pure @[extern]s are primitives and its initialisers are roots. It always runs on the repository, not --root.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
