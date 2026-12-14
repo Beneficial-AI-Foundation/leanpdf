@@ -484,7 +484,7 @@ def startupFlags (exe : System.FilePath) : IO Nat := do
   let child ← IO.Process.spawn
     { toStdioConfig := workerStdio, cmd := exe.toString, args := #["--bogus"], cwd := some "/",
       env := #[], inheritEnv := false }
-  let cb : Client := { child, limits, status := ← IO.mkRef none }
+  let cb : Client := { child, limits, status := ← IO.mkRef none, stderrTail := ← IO.mkRef none }
   let code ← cb.waitExit
   f := f + (← check s!"an unknown flag ends the worker with status 5 (got {code})" (code == some 5))
   return f
