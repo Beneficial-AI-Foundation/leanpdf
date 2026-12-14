@@ -2,6 +2,9 @@
 // Plan.md §6 Phase 11; docs/macos-design.md §3 decision 6 (Swift over the C API).
 //
 //   SafePdf [FILE.pdf]                              the app (normally launched from the bundle)
+// Only in the test build (macos/build/test/, compiled with -D SAFEPDF_TEST_MODES together with
+// SelfTest*.swift and SmokeSession.swift; task 18.7, #44): the shipped app has neither mode and
+// reads neither variable (macos/build.sh checks its binary for the names).
 //   SAFEPDF_MACOS_SELFTEST=DIR safepdf-mac FILE.pdf the headless self-test (macos/selftest.sh):
 //       activation policy Prohibited before anything else, no window, never `run` or activate;
 //       renders through the full v2 path and exits with 0 when `failures: 0`.
@@ -11,12 +14,17 @@
 
 import AppKit
 
+#if SAFEPDF_TEST_MODES
 let processStartMs = Core.nowMs()
 let selfTestDir = ProcessInfo.processInfo.environment["SAFEPDF_MACOS_SELFTEST"].flatMap { $0.isEmpty ? nil : $0 }
 let sessionScript = ProcessInfo.processInfo.environment["SAFEPDF_MACOS_SESSION"].flatMap { $0.isEmpty ? nil : $0 }
 let app = NSApplication.shared
 // Never become a UI app in the self-test or a session: no Dock icon, no activation, no window.
 app.setActivationPolicy(selfTestDir != nil || sessionScript != nil ? .prohibited : .regular)
+#else
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+#endif
 
 if let problem = Core.initialise() {
     FileHandle.standardError.write(Data("SafePDF: \(problem)\n".utf8))
@@ -36,6 +44,7 @@ while argIndex < argv.count {
     }
 }
 
+#if SAFEPDF_TEST_MODES
 if let script = sessionScript {
     let env = ProcessInfo.processInfo.environment
     exit(SmokeSession.run(script: script, out: env["SAFEPDF_MACOS_SESSION_OUT"] ?? "session-out",
@@ -49,6 +58,7 @@ if let dir = selfTestDir {
     }
     exit(SelfTest.run(dir: dir, path: path, processStartMs: processStartMs))
 }
+#endif
 
 let delegate = AppDelegate(initialPath: fileArgs.first)
 app.delegate = delegate

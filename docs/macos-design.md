@@ -113,7 +113,10 @@ only widgets and events.** The spike's six open questions, answered:
    deferred likewise (ad-hoc signing for M11).
 6. **Swift, not Objective-C**, for the shell (`swiftc` ships with the command-line tools;
    the C header imports through a module map; no Xcode project — `macos/build.sh` grows a
-   Swift compile step). The spike's `main.m` is replaced, not extended.
+   Swift compile step). The spike's `main.m` is replaced, not extended. Since task 18.7 (#44)
+   the step runs twice: the shipped app without the self-test and the scripted session, and a
+   test build (`macos/build/test/`, `-D SAFEPDF_TEST_MODES`) that alone carries them, as the
+   Tk `viewer` / `viewer-test`; `build.sh` fails if their names appear in the shipped binary.
 
 Save stays in the GUI process (as in Tk since 12.2c): the GUI holds the document bytes, the
 exported `Save` logic plans the incremental update, native panels and file I/O write it.

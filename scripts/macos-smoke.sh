@@ -5,8 +5,9 @@
 #   scripts/macos-smoke.sh [--no-build] [CASE ...]     (CASE: a case name prefix, e.g. 1j)
 #
 # Every case writes a session script (the command language of docs/macos-smoke.md) and runs
-#   SAFEPDF_MACOS_SESSION=SCRIPT SAFEPDF_MACOS_SESSION_OUT=DIR macos/build/safepdf-mac
-# (SAFEPDF_SMOKE_BUNDLE=1: the bundle's binary, run in place, never through LaunchServices).
+#   SAFEPDF_MACOS_SESSION=SCRIPT SAFEPDF_MACOS_SESSION_OUT=DIR macos/build/test/safepdf-mac
+# (the test build, task 18.7: the shipped macos/build/safepdf-mac has no session mode;
+# SAFEPDF_SMOKE_BUNDLE=1: the test bundle's binary, run in place, never through LaunchServices).
 # Background discipline (10.16): the app's activation policy is Prohibited, it never activates
 # or shows a window (the session also fails a step when any of its windows is visible), and a
 # watcher samples the front application every 0.2 s with `lsappinfo` (no Automation or
@@ -39,9 +40,9 @@ for a in "$@"; do
 done
 if [ "$build" = 1 ]; then macos/build.sh; fi
 if [ "${SAFEPDF_SMOKE_BUNDLE:-0}" = 1 ]; then
-  bin="$repo/macos/build/SafePdf.app/Contents/MacOS/SafePdf"
+  bin="$repo/macos/build/test/SafePdf.app/Contents/MacOS/SafePdf"
 else
-  bin="$repo/macos/build/safepdf-mac"
+  bin="$repo/macos/build/test/safepdf-mac"
 fi
 [ -x "$bin" ] || { echo "macos-smoke: $bin not built (macos/build.sh)" >&2; exit 1; }
 

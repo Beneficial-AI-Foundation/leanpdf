@@ -176,6 +176,10 @@ jobs:
   # older SDK would compile them out rather than fail). Steps mirror macos/README.md:
   # `lake build macosFfi worker`, macos/build.sh, the headless C API suites, the headless
   # self-test (activation policy Prohibited, no window) and the bundle's ad-hoc signature.
+  # Task 18.7 (#44): build.sh builds the shipped app (macos/build/safepdf-mac, SafePdf.app) and
+  # a test build (macos/build/test/) that alone carries the self-test and the scripted session;
+  # it fails if the shipped binary contains a test-mode name. The self-test drives the test build;
+  # the capability scan and the signature check look at the shipped bundle.
   # Tk is not installed here: the Linux `viewer` job covers the Tk shell.
   macos:
     runs-on: macos-26
@@ -218,8 +222,9 @@ jobs:
         run: lake build macosFfi worker
 
       # macos/build.sh is the source of truth for the clang/swiftc flags (`lake build macosApp`
-      # runs the same script after building macosFfi and worker).
-      - name: Build the app (macos/build.sh)
+      # runs the same script after building macosFfi and worker). It also checks that the shipped
+      # binary carries no self-test / session mode (task 18.7).
+      - name: Build the app and its test build (macos/build.sh)
         run: macos/build.sh
 
       # Task 17.7: the app's main binary (Swift + C API + Lean), its bundled worker and the
@@ -230,7 +235,7 @@ jobs:
       - name: C API suites (headless)
         run: macos/tests/run_all.sh
 
-      - name: Headless self-test of the app
+      - name: Headless self-test of the app (the test build)
         run: macos/selftest.sh Tests/golden/text/latin.pdf "$RUNNER_TEMP/selftest"
 
       - name: Verify the bundle's ad-hoc signature
@@ -246,6 +251,7 @@ jobs:
           name: macos-app-logs
           path: |
             macos/build/swift-link.log
+            macos/build/test/swift-link.log
             ${{ runner.temp }}/selftest/
           if-no-files-found: warn
           retention-days: 30
