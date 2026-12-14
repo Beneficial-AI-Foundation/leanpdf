@@ -1223,7 +1223,8 @@ theorem walk_cycle_error {d : OpenDoc} {limits : Limits} {n g : Nat}
   · exact h
 
 /-- **A shared node is `Error.cycle`**: in a well-formed tree, a live node reached from the
-root along two different `Descends` paths (two parents, or one parent listing it twice)
+root along two `Descends` paths with different ancestor chains (`anc1 ≠ anc2`, e.g. two
+parents; one parent listing the same child twice gives equal chains and is not covered here)
 makes the walk fail with `Error.cycle`. -/
 theorem walk_shared_error {d : OpenDoc} {limits : Limits} {n g : Nat}
     (hwf : WellFormedTree d limits (n, g)) {anc1 anc2 : List ((Nat × Nat) × Attrs)}

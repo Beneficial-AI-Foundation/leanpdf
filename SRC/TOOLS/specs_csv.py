@@ -28,6 +28,9 @@ SECTION_RE = re.compile(r"^section(?:\s+(\S+))?\s*$")
 END_RE = re.compile(r"^end(?:\s+(\S+))?\s*$")
 
 
+MARKER = "(primary-spec)"
+
+
 class SpecError(Exception):
     """A refusal; the message is already in `file:line: message` form."""
 
@@ -75,6 +78,10 @@ def parse_file(path, shown):
                 cur = lines[i]
             if primary:
                 desc = " ".join(" ".join(body).split())
+                # probe-lean's primary-spec marker (ledger Decisions 19.3) is for the tool, not
+                # the reader: drop a trailing "(primary-spec)" from the description.
+                if desc.endswith(MARKER):
+                    desc = desc[: -len(MARKER)].rstrip()
                 if not desc:
                     err(start, "empty /--PRIMARY SPEC docstring")
                 j = i + 1

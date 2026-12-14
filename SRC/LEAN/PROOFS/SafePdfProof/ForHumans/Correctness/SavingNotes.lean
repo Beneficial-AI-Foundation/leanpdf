@@ -12,6 +12,14 @@ it restates (no re-proof). Ledger task 19.3c, Decisions 19.3.
 
 namespace SafePdf.Proofs
 
+/-- `SafePdfSpec.save_appends_only` holds: it is `SafePdf.Spec.Write.save_appends_only`. -/
+theorem save_appends_only : SafePdfSpec.save_appends_only := @SafePdf.Spec.Write.save_appends_only
+
+/-- `SafePdfSpec.save_edits_appends_only` holds: it is
+`SafePdf.Spec.Write.save_edits_appends_only`. -/
+theorem save_edits_appends_only : SafePdfSpec.save_edits_appends_only :=
+  @SafePdf.Spec.Write.save_edits_appends_only
+
 /-- `SafePdfSpec.writeAnnots_value` holds: it is `SafePdf.Spec.Write.writeAnnots_value`. -/
 theorem writeAnnots_value : SafePdfSpec.writeAnnots_value := @SafePdf.Spec.Write.writeAnnots_value
 

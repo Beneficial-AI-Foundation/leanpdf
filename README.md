@@ -25,6 +25,77 @@ The core's types contain no `IO`, so it cannot touch the network, the file syste
 processes. The design is in [Plan.md](SRC/DOC/Plan.md); progress, decisions and known gaps are in
 [progress.md](progress.md).
 
+## What is verified, at a glance
+
+```mermaid
+flowchart TB
+  subgraph OUT["Outside Lean: not covered"]
+    direction LR
+    USER["User"]
+    UI["Window toolkit<br/>Tk/Tcl on Linux,<br/>Swift app on macOS"]
+    OS["Operating system,<br/>kernel, disk, hardware"]
+  end
+
+  subgraph INTERP["Trusted interpreter: not covered, reviewed by hand"]
+    RUN["Performs each operation<br/>the Lean shell asks for"]
+  end
+
+  subgraph SHELL["Lean shell: effects are values"]
+    direction LR
+    NOCAP["No network, camera or microphone<br/>operation exists"]
+    GRANT["File reads and writes need a grant,<br/>no delete operation (proved in the model)"]
+  end
+
+  subgraph WORKER["Rendering worker: separate process"]
+    direction LR
+    WLOOP["Main loop issues only stdio,<br/>clock, sleep, own CPU limit, exit"]
+    CONF["Kernel confinement<br/>(seccomp, seatbelt): tested"]
+  end
+
+  subgraph CORE["Verified core: pure Lean, no IO"]
+    direction LR
+    PARSE["Parsing = reference model<br/>(lexer, objects, interpreter)"]
+    BOUND["Work and size bounds,<br/>limit errors, cycle rejection"]
+    REV["One winning entry per object<br/>across revisions"]
+    SAVE["Saving only appends:<br/>original bytes stay a prefix"]
+    DEC["Decoders in pure Lean: decoded size<br/>capped, JPEG pixel count capped"]
+  end
+
+  USER -->|"clicks, keys, chosen file"| UI
+  UI -->|"requests"| RUN
+  RUN -->|"operations"| OS
+  RUN -.->|"runs"| SHELL
+  SHELL -->|"page and save requests"| WORKER
+  SHELL -->|"calls"| CORE
+  WORKER -->|"calls"| CORE
+  CORE -->|"documents, text, display lists, bitmaps, saved bytes"| SHELL
+  WORKER -->|"pixels, text index, links"| SHELL
+  SHELL -->|"replies"| RUN
+  RUN -->|"pixels, text"| UI
+  UI -->|"page on screen"| USER
+  UI -.->|"macOS app: C API"| CORE
+
+  classDef proved fill:#d4f4dd,stroke:#2e7d32,color:#000;
+  classDef construction fill:#d6e6fb,stroke:#1565c0,color:#000;
+  classDef notcovered fill:#e6e6e6,stroke:#616161,color:#000;
+  class PARSE,BOUND,REV,SAVE,DEC,GRANT,WLOOP proved;
+  class NOCAP construction;
+  class USER,UI,OS,RUN,CONF notcovered;
+```
+
+Green = **proved** (a Lean theorem about the code that runs), blue = **true by construction**
+(the arrangement of the code rules it out), grey = **not covered** (code outside Lean, the
+operating system and the hardware; confinement of the worker is tested, not proved).
+
+* **Proved:** the core's parsing, bounds, revision and saving promises, the worker loop's
+  operation list, and which files the Lean programs may touch (in the model of their operations).
+* **True by construction:** no network, camera or microphone operation exists in the Lean
+  programs' list of operations, and the core's types contain no `IO`.
+* **Not covered:** the interpreter that performs the operations (audited, not proved), the
+  window toolkit and Swift app, the operating system and the hardware.
+
+The full list of promises, each with its Lean theorem, is in [specs.csv](specs.csv).
+
 ## What "verified" means here
 
 The full list, with what is proven and what is only tested, is in [Plan.md §4](SRC/DOC/Plan.md#4-the-properties-what-verified-means-here).
