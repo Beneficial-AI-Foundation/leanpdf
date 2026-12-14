@@ -11,7 +11,8 @@ constant Tcl script that runs it (`::safepdf::emit …` back into Lean, or a con
 and an enabled rule over a small view of the viewer state (`Ctx`).
 
 * **Menubar** (`menubar`): File (Open…, Save, Save As… — task 9.5c, Save only with unsaved
-  marks —, Import annotations… / Export annotations… — XFDF, task 9.11 —, Close, Quit; Quit goes through the viewer, which asks about unsaved marks), Edit (Undo, Redo — mark edits, task 10.7 —, Copy, Select all, Highlight
+  marks —, Import annotations… / Export annotations… — XFDF, task 9.11 —, Close, Quit; Quit goes through the viewer, which asks about unsaved marks), Edit (Undo, Redo — mark edits, task 10.7 —, Copy, Select All on Page
+  — the current page's text, Decisions 19.1 (e) —, Highlight
   selection, the Highlight colour cascade, Add note…, Delete mark; marks: task 9.4; the check
   entries Highlight tool and Show all highlights: task 9.8; Find…), View
   (Sidebar, zoom in/out, actual size, fit page/width, rotate, and the view modes of task 9.3 as
@@ -34,7 +35,7 @@ and an enabled rule over a small view of the viewer state (`Ctx`).
   ⌘↑ / ⌘↓ first / last page, ⌃⌘S Sidebar, ⌃⌘H Highlight, ⌘R / ⌘L rotate, ⌘9 fit page — and
   ⌘. cancels the viewer's dialogs (`::safepdf::cancelBind`). `keyTable` lists every key of
   the main window per platform, checked for conflicts by `#guard`s.
-* **Context menu** (right button): Copy, Select all, Find…, then the mark entries
+* **Context menu** (right button): Copy, Select All on Page, Find…, then the mark entries
   `popupMarks` — Highlight (colour cascade), Add note… (at the clicked point, `Cmd.popScript`),
   Delete mark (task 9.4).
 
@@ -59,8 +60,32 @@ namespace SafePdf.Shell.App.Menu
 and the modules keep the name `viewer` / `safe-pdf`. -/
 def appName : String := "SafePDF"
 
-/-- The About box's detail line (task 10.5). -/
+/-- **The app's version** (task 19.8, LIN-5), the one place it is written: `lakefile.lean` reads
+its package `version` from this line (`include_str`: keep the definition on one line, a
+string literal after `String :=`), and the About boxes of both shells show it (Tk
+`::safepdf::about`; macOS `safepdf_view_app_version`). A release tag is `v` followed by it. -/
+def appVersion : String := "0.1.0"
+
+/-- The licence the app is distributed under (`LICENSE`; task 19.8). -/
+def licence : String := "MIT"
+
+/-- Where the source is (task 19.8). -/
+def sourceUrl : String := "https://github.com/Beneficial-AI-Foundation/safe-pdf"
+
+/-- The store page (task 19.8): VeriLib's site; the app's own certificate page has no URL yet. -/
+def storeUrl : String := "https://verilib.org"
+
+/-- The About box's line about the app (task 10.5). -/
 def aboutDetail : String := "A PDF viewer built in Lean 4 with a formally verified core."
+
+/-- The About box's text under the version (task 19.8, LIN-5): the line about the app, the
+licence and the links to the source and the store page (the macOS About panel's credits, which
+show the version above them). -/
+def aboutCredits : String :=
+  s!"{aboutDetail}\n\nLicence: {licence}\nSource: {sourceUrl}\nStore: {storeUrl}"
+
+/-- The Tk About box's detail text (task 19.8, LIN-5): the version, then `aboutCredits`. -/
+def aboutText : String := s!"Version {appVersion}\n{aboutCredits}"
 
 /-- A user command of the viewer. -/
 inductive Cmd where
@@ -85,7 +110,8 @@ inductive Cmd where
   | redo
   /-- Copy the selection to the clipboard. -/
   | copy
-  /-- Select all text of the page. -/
+  /-- Select all text of the current page (labelled "Select All on Page": the selection is per
+  page, Decisions 19.1 (e); task 19.8, LIN-6). -/
   | selectAll
   /-- Open the find bar. -/
   | find
@@ -165,7 +191,7 @@ def Cmd.label : Cmd → String
   | .undo => "Undo"
   | .redo => "Redo"
   | .copy => "Copy"
-  | .selectAll => "Select all"
+  | .selectAll => "Select All on Page"
   | .find => "Find..."
   | .highlight => "Highlight selection"
   | .addNote => "Add note..."
@@ -654,10 +680,10 @@ def Cmd.popScript : Cmd → String
 /-- Tk path of the context menu. -/
 def popPath : String := ".pop"
 
-/-- Index in the context menu of the first mark entry (after Copy, Select all, Find…). -/
+/-- Index in the context menu of the first mark entry (after Copy, Select All on Page, Find…). -/
 def popFirst : Nat := 3
 
-/-- The mark entries of the context menu, appended after Copy / Select all / Find…: a
+/-- The mark entries of the context menu, appended after Copy / Select All on Page / Find…: a
 separator, the Highlight colour cascade (`.pop.hl`), Add note…, Delete mark. -/
 def popupMarks : List Entry :=
   [.sep, .colors ".pop.hl", .cmd .addNote, .cmd .deleteMark]
@@ -730,7 +756,7 @@ def platformScript (p : Platform) : String :=
   -- About (task 10.5): Help -> About SafePDF everywhere; on aqua also the application menu's.
   let about := ["proc", "::safepdf::about", "",
     "tk_messageBox -parent . -icon info -type ok -title " ++ Tcl.quote s!"About {appName}" ++
-      " -message " ++ Tcl.quote appName ++ " -detail " ++ Tcl.quote aboutDetail]
+      " -message " ++ Tcl.quote appName ++ " -detail " ++ Tcl.quote aboutText]
   let proc := ["proc", "::safepdf::primaryBind", "w key script",
     "foreach m " ++ Tcl.quote (Tcl.Word.renderList (p.primaryMods.map .lit)) ++
       " { bind $w <$m-Key-$key> $script }"]
@@ -757,6 +783,17 @@ def Platform.keyText (p : Platform) (s : String) : String :=
 -- Mnemonics point into the label.
 #guard Cmd.all.all fun c => c.underline < c.label.length
 #guard appName == "SafePDF" && Cmd.about.label == "About SafePDF"
+-- The About text (task 19.8, LIN-5): version first, then the licence and both links.
+#guard aboutText.startsWith s!"Version {appVersion}\n" &&
+  (["Licence: MIT", s!"Source: {sourceUrl}", s!"Store: {storeUrl}"].all fun l =>
+    (aboutText.splitOn "\n").contains l)
+-- The version is `MAJOR.MINOR.PATCH`, optionally `-SUFFIX` (the shape of the release tags).
+#guard match appVersion.splitOn "-" with
+  | core :: _ => (core.splitOn ".").length == 3 && (core.splitOn ".").all fun d =>
+      !d.isEmpty && d.all Char.isDigit
+  | [] => false
+-- Select all is per page and says so (Decisions 19.1 (e), LIN-6).
+#guard Cmd.selectAll.label == "Select All on Page"
 #guard menubar.map (·.label) == ["File", "Edit", "View", "Go", "Help"]
 -- Separators count in Tk indices.
 #guard locate .quit == some (".menubar.file", 9)

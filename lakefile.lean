@@ -89,8 +89,19 @@ def tkLinkArgs : Array String := run_io do
   let dirs ← systemLibDirs
   return libs ++ dirs.map (s!"-Wl,-L{·}") ++ #["-Wl,--allow-shlib-undefined"]
 
+/-- The package version, read from the app's one version line `Menu.appVersion`
+(`SafePdf/Shell/App/Menu.lean`, task 19.8): the About boxes show that constant, so the version is
+written once. A change there reaches Lake when this file is next reconfigured
+(`lake build -R`); nothing at run time reads the package version. -/
+def appVersion : StdVer :=
+  let src := include_str "SafePdf/Shell/App/Menu.lean"
+  let rest := (src.splitOn "def appVersion : String := \"").getD 1 ""
+  match StdVer.parse (rest.takeWhile (· != '"')).toString with
+  | .ok v => v
+  | .error _ => v!"0.0.0"
+
 package «safe-pdf» where
-  version := v!"0.1.0"
+  version := appVersion
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
   -- macOS: compile Lean's C output for the app's minimum, macOS 15 (decided 2026-11-24, task
   -- 11.6a), so `libsafepdfffi.a` links into `SafePdf.app` without "built for newer macOS"

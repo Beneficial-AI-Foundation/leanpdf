@@ -279,7 +279,9 @@ extension SelfTest {
         }
         check(t.find.query == "e", "normalised query \"\(t.find.query)\"")
         check(seen == Array(0..<c), "find next walks the \(c) hits in order: \(seen)")
-        check(t.find.lastMessage == "\"e\": hit \(c)/\(c) on page 1", "status: \(t.find.lastMessage)")
+        // Task 19.8: the per-page position, then the document-wide count (Select.hitStatus).
+        check(t.find.lastMessage.hasPrefix("\"e\": hit \(c)/\(c) on page 1, ") &&
+              t.find.lastMessage.contains(" in the document"), "status: \(t.find.lastMessage)")
         t.find.step(raw: q, forward: true)
         waitFind(t)
         check(t.find.hit.map { $0.page == 0 && $0.index == 0 } == true, "find next wraps to the first hit")
@@ -338,13 +340,14 @@ extension SelfTest {
         let h3 = step(true)
         let h4 = step(true)
         let h5 = step(false)
-        check(h1.map { $0 == (0, 0) } == true && steps[0] == "\"needle\": hit 1/1 on page 1", "first: \(steps[0])")
+        check(h1.map { $0 == (0, 0) } == true && steps[0].hasPrefix("\"needle\": hit 1/1 on page 1, "), "first: \(steps[0])")
         check(r1.contains(0), "the first step asked for page 1's index: \(r1)")
-        check(h2.map { $0 == (2, 0) } == true && steps[1] == "\"needle\": hit 1/2 on page 3", "second: \(steps[1])")
+        check(h2.map { $0 == (2, 0) } == true && steps[1] == "\"needle\": hit 1/2 on page 3, 2 of 3 in the document", "second: \(steps[1])")
         check(r2.contains(1) && r2.contains(2), "the NEED path asked for pages 2 and 3: \(r2)")
         check(pv.canvas.currentPage == 2 || h2 == nil, "the hit's page is current: \(pv.canvas.currentPage + 1)")
-        check(h3.map { $0 == (2, 1) } == true, "third: \(steps[2])")
-        check(h4.map { $0 == (0, 0) } == true && steps[3].hasSuffix("(wrapped)"), "fourth wraps: \(steps[3])")
+        check(h3.map { $0 == (2, 1) } == true && steps[2] == "\"needle\": hit 2/2 on page 3, 3 of 3 in the document",
+              "third: \(steps[2])")
+        check(h4.map { $0 == (0, 0) } == true && steps[3] == "\"needle\": hit 1/1 on page 1, 1 of 3 in the document (wrapped)", "fourth wraps: \(steps[3])")
         check(h5.map { $0 == (2, 1) } == true && steps[4].hasSuffix("(wrapped)"), "previous wraps: \(steps[4])")
         say("find across 3 pages: \(steps.joined(separator: " | ")); index requests \(t.store.indexRequests)")
 
