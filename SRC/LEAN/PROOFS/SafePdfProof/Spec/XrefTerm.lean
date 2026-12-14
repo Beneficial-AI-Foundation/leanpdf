@@ -1,5 +1,6 @@
 import SafePdf.Core.Xref.Chain
 import SafePdf.Core.Open
+import MODELS.XrefTerm
 
 /-!
 # Termination and cycle rejection of `/Prev` chain resolution
@@ -46,12 +47,10 @@ namespace SafePdf.Spec.XrefTerm
 
 open SafePdf SafePdf.Core.Xref SafePdf.Core.Xref.Chain
 
-/-! ## The `/Prev` relation -/
+/-! ## The `/Prev` relation
 
-/-- One `/Prev` step: the section at `o` (classic table or xref stream, `parseSection`)
-parses and its trailer's `/Prev` is `o'`. -/
-def PrevStep (limits : Limits) (bytes : ByteArray) (o o' : Nat) : Prop :=
-  ∃ sec tr, parseSection limits bytes o = .ok (sec, tr) ∧ tr.prev? = some o'
+`PrevStep` and `PrevReach` are defined in `MODELS.XrefTerm` (task 19.3a: a primary spec states
+`loadChain_cycle_rejected` with them). -/
 
 /-- The section at `o` parses and its trailer has no `/Prev`: the oldest revision. -/
 def Terminal (limits : Limits) (bytes : ByteArray) (o : Nat) : Prop :=
@@ -94,14 +93,6 @@ theorem PrevStep.of_stream {limits : Limits} {bytes : ByteArray} {o o' : Nat}
     (h : Stream.parseXrefStream limits bytes o = .ok (sec, tr)) (hp : tr.prev? = some o') :
     PrevStep limits bytes o o' :=
   ⟨sec, tr, parseSection_of_stream hk h, hp⟩
-
-/-- Reflexive-transitive closure of `PrevStep`: a `/Prev` path from `o` to `t`. -/
-inductive PrevReach (limits : Limits) (bytes : ByteArray) : Nat → Nat → Prop
-  /-- The empty path. -/
-  | refl (o : Nat) : PrevReach limits bytes o o
-  /-- One step, then a path. -/
-  | step {o o' t : Nat} : PrevStep limits bytes o o' → PrevReach limits bytes o' t →
-      PrevReach limits bytes o t
 
 /-- `PrevStep` is deterministic: a section has at most one `/Prev`. -/
 theorem PrevStep.det {limits : Limits} {bytes : ByteArray} {o a b : Nat}
