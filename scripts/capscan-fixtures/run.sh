@@ -13,6 +13,13 @@
 #   bad-init  IO.getEnv in an `initialize` not reachable from main         -> fail
 #   bad-fs with its module allowlisted                                     -> pass
 #   clean with a stale allowlist entry                                     -> fail
+# and the C-API policy check (task 18.4) on a fixture library (FfiLib: fx_zoom pure, fx_open
+# reads a file through Run: fs, fs.query) with policies written below:
+#   ffi-clean    every export within its policy line                       -> pass
+#   ffi-planted  FfiPlanted's fx_view_toolbar (policy: none) reaches IO.getEnv
+#                through the FFI-reachable helper module FfiUtil            -> fail
+#   ffi-nopolicy an export with no policy line                             -> fail
+#   ffi-stale    a policy class no longer reached / a line for a gone export -> fail
 # Exit 0 when every case gives the expected verdict.
 set -euo pipefail
 
@@ -27,7 +34,7 @@ trap 'rm -rf "$tmp"' EXIT
 lp="$(lake env printenv LEAN_PATH)"
 export LEAN_PATH="$tmp:$lp"
 mkdir -p "$tmp/CapscanFixture"
-for m in Run Clean BadFs BadNet BadInit; do
+for m in Run Clean BadFs BadNet BadInit FfiLib FfiUtil FfiPlanted; do
   lean -R "$here" -o "$tmp/CapscanFixture/$m.olean" "$here/CapscanFixture/$m.lean"
 done
 
@@ -55,5 +62,18 @@ expect "allowlisted planted module passes" 0 --exe bad-fs=CapscanFixture.BadFs \
   --allow CapscanFixture.BadFs
 expect "stale allowlist entry fails"      1 --exe clean=CapscanFixture.Clean \
   --allow CapscanFixture.BadFs
+# C-API policies (one SYMBOL CLASS... line per export, `-` for none, `[init:fx]` for initialisers)
+printf '%s\n' 'fx_zoom -' 'fx_open fs fs.query' '[init:fx] -' > "$tmp/pol-lib"
+cp "$tmp/pol-lib" "$tmp/pol-planted"; echo 'fx_view_toolbar -' >> "$tmp/pol-planted"
+printf '%s\n' 'fx_open fs fs.query' '[init:fx] -' > "$tmp/pol-nozoom"
+printf '%s\n' 'fx_zoom clock' 'fx_open fs fs.query' '[init:fx] -' > "$tmp/pol-staleclass"
+cp "$tmp/pol-lib" "$tmp/pol-gone"; echo 'fx_gone -' >> "$tmp/pol-gone"
+lib=(--ffi fx=CapscanFixture.FfiLib)
+expect "ffi-clean: exports within policy pass"      0 "${lib[@]}" --policy "$tmp/pol-lib"
+expect "ffi-planted: getEnv in FFI-reachable module fails" 1 --ffi fx=CapscanFixture.FfiPlanted \
+  --policy "$tmp/pol-planted"
+expect "ffi-nopolicy: export without a line fails"  1 "${lib[@]}" --policy "$tmp/pol-nozoom"
+expect "ffi-stale: class no longer reached fails"   1 "${lib[@]}" --policy "$tmp/pol-staleclass"
+expect "ffi-stale: line for a gone export fails"    1 "${lib[@]}" --policy "$tmp/pol-gone"
 if [ "$status" = 0 ]; then echo "capscan fixtures: all as expected"; else echo "capscan fixtures: FAILED"; fi
 exit $status
