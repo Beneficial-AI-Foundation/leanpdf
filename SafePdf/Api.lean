@@ -393,9 +393,10 @@ def pageTextCore (d : Document) (i : Nat) (o : TextOptions := {}) : Except Error
   | .error e => .error (.pdf e)
 
 /-- **The text of page `i`** with glyph positions, for indexing, search and anchoring.
-Guarantees (Plan.md §4): **C6** extracted = displayed — the glyphs are read from the display
-list of the same interpreter pass that `renderPage` draws (`pageText_glyphs`,
-`Core.Text.extractPage_glyphs`); **C3** text ↔ position — each glyph's `(item, seq)`
+Guarantees (Plan.md §4): **C6** provenance — extraction is its own interpreter run over the
+page, and with `withAnnots = false` the glyphs are exactly the extraction of that run's
+display items under its fonts (`pageText_glyphs`, `Core.Text.extractPage_glyphs`). `renderPage`
+is a separate run; no theorem here relates its pixels to these glyphs. **C3** text ↔ position — each glyph's `(item, seq)`
 recomputes exactly that glyph from the display list (`glyph_provenance`) and a run's glyph
 code bytes concatenate to the bytes it showed (`glyph_codes`). Line grouping and reading
 order are a heuristic (tested against MuPDF, not proved). -/
