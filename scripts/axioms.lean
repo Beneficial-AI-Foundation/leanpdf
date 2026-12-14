@@ -156,6 +156,7 @@ import SafePdf.Shell.Worker.Startup
 #print axioms SafePdf.Spec.XrefTerm.loadChain_ok_reach
 #print axioms SafePdf.Spec.XrefTerm.loadChain_cycle_rejected
 #print axioms SafePdf.Spec.XrefTerm.loadChainCounted_calls_le
+#print axioms SafePdf.Spec.XrefTerm.loadChainCounted_fst
 #print axioms SafePdf.Spec.XrefTerm.mergeChain_lookup
 #print axioms SafePdf.Core.Xref.Chain.length_lt_of_fresh
 #print axioms SafePdf.Core.Xref.Chain.mergeTwo_sorted
@@ -756,6 +757,10 @@ import SafePdf.Shell.Worker.Startup
 #print axioms SafePdf.Core.Raster.Geom.rotationOfInt_degrees_add
 #print axioms SafePdf.Core.Raster.Geom.toPage_toScreen
 #print axioms SafePdf.Core.Raster.Geom.toScreen_toPage
+#print axioms SafePdf.Core.Raster.Geom.toScreen_corner_r0
+#print axioms SafePdf.Core.Raster.Geom.toScreen_corner_r90
+#print axioms SafePdf.Core.Raster.Geom.toScreen_corner_r180
+#print axioms SafePdf.Core.Raster.Geom.toScreen_corner_r270
 #print axioms SafePdf.Core.Raster.Geom.toPageView_toScreenView
 #print axioms SafePdf.Core.Raster.Geom.toScreenView_toPageView
 #print axioms SafePdf.Core.Raster.Geom.toScreen_rotAdd_r90
@@ -1429,6 +1434,7 @@ import SafePdf.Shell.Worker.Startup
 #print axioms SafePdf.Shell.App.Budget.plan_fits
 #print axioms SafePdf.Shell.App.Budget.Pool.makeRoom_fits
 #print axioms SafePdf.Shell.App.Budget.Pool.makeRoom_released
+#print axioms SafePdf.Shell.App.Budget.Pool.release_ceiling
 #print axioms SafePdf.Shell.App.Budget.Pool.makeRoom_ceiling
 #print axioms SafePdf.Shell.App.Budget.Pool.admitPhoto_iff
 #print axioms SafePdf.Shell.App.Budget.Pool.admitPhoto_evicts
