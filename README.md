@@ -41,10 +41,12 @@ In short:
   object that the open or the page-tree walk reads (a page-tree node, a page dictionary, its
   `/Resources`) fails the whole file, by design.
 * **Capabilities (proven):** the viewer, worker and inspector are written over an effect
-  type checked by a reference monitor, so no operation can use the camera, the microphone or
-  the network, files are read and written only under a grant (open/save dialog, command
-  line, or the inspector's output variables), there is no delete operation, and the Files
-  touched panel lists every file operation issued. CI keeps raw IO out of everything but the
+  type checked by a reference monitor, so files are read and written only under a grant
+  (open/save dialog, command line, or the inspector's output variables), there is no delete
+  operation, and the Files touched panel lists every file operation issued. Camera,
+  microphone and network are excluded by design, not by proof: the fixed list of operations
+  has none labelled as one (a marker theorem over hand-written labels), the interpreter
+  behind the operations is reviewed by hand, and CI keeps raw IO out of everything but the
   interpreter and checks that our code in the built binaries and the macOS plists makes no
   camera, microphone or network reference ([docs/safety.md §2.6](docs/safety.md)).
 * **Scope of these proofs:** the theorems are about Lean code. The capability theorems are
