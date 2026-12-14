@@ -199,7 +199,7 @@ limits.
 | `SafePdf/Spec/` | Denotational specifications and the theorems |
 | `SafePdf/Repair.lean` | The lenient path for damaged files (total, bounded, conservative) |
 | `SafePdf/Api.lean` | The library API (`safe-pdf-core`) |
-| `SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax) whose output is re-validated |
+| `SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
 | `SafePdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
 | `apps/` | The executables' root modules (`main` only), outside the `SafePdf` library so that VeriLib's probe-lean accepts the layout |
 | `macos/` | The native macOS app (Swift), its C API headers and C tests |

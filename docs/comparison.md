@@ -24,7 +24,7 @@ architecture or language, no separate proof artifact; **tested** = empirical evi
 | Unambiguity (S6) | **Proven**: one winner per object id across incremental updates, newest-revision-wins (`Spec.Unambiguous`, prefix-stability) | — | Validator checks semantics, no unambiguity theorem | Restricted grammar reduces ambiguity (paper argument) | Core program goal — deterministic parsing is a language design property, not a machine-checked theorem about PDF |
 | Malformed files (S7, C4) | Strict path first; repair path proven total + bounded; strict *precedence* proven (a successful strict open wins) — full C4 equivalence is open: a golden fixture (`repair-diff.pdf`) shows an independent repair scan diverging on a strict-valid file; result flagged `repaired` | Rejects | Rejects | Strict + relaxed pair (the architecture we adopted), no proofs | Strictness profiles in the driver |
 | Spec conformance (C5) | **Proven**: impl ≡ denotational spec for lexer (`LexEquiv`), objects (`ObjEquiv`, round-trip `parseObject_print`), interpreter (`step_iff_exec`, `steps_iff_runOps`) | Spec is the implementation | Spec is the implementation (reference-level) | — | By construction: parser generated from the spec; the *generator* is trusted, not verified |
-| Rendering + text (C2, C3, C6) | C2 coordinate round-trips proven (`toPage_toScreen`); C3 glyph provenance/positions proven (`glyph_provenance`); C6 same-pass provenance (`pageText_glyphs`, stated with annotations off; invisible OCR text kept by default — provenance, not visibility); raster faithfulness **tested** vs MuPDF (by design) | — | — | — | — |
+| Rendering + text (C2, C3, C6) | C2 coordinate round-trips proven (`toPage_toScreen`); C3 glyph provenance/positions proven (`glyph_provenance`); C6 glyph provenance from extraction's own interpreter run (`pageText_glyphs`, stated with annotations off; invisible OCR text kept by default — provenance, not visibility); raster faithfulness **tested** vs MuPDF (by design) | — | — | — | — |
 | Device and network capabilities | **Proven** for the shipped Lean executables: no `Op` reaches the camera, the microphone or the network; every file read and write is justified by an open/save dialog, the command line or the inspector's output variables; complete files-touched list of issued operations (`no_network`, `fs_ops_user_justified`, `filesTouched_eq_fsOps`; safety.md §2.6). The Swift/Tcl layers are CI-scanned | — | — | — | — |
 | Scripting/forms surface | Excluded by design (no JS, no AcroForm/XFA, no launch actions) | n/a | n/a | Detects/reports | n/a |
 | Encryption | RC4-40/128, AES-128/256 open and decrypt (M4, tested against gov't corpus) | — | — | Partial (detects) | In the driver |
@@ -68,8 +68,9 @@ architecture or language, no separate proof artifact; **tested** = empirical evi
 2. **Proven resource bounds** through the filter stack (decompression bombs rejected by
    theorem, not by luck).
 3. **Proven unambiguity** across incremental updates (anti shadow-attack property).
-4. **Same-pass text provenance** (C6) — extracted glyphs derive from the pass that renders;
-   no other viewer ties them together (visibility is separate: invisible OCR text is kept by
+4. **Proven text provenance** (C6) — extracted glyphs are exactly the display items of
+   extraction's own interpreter run (annotations off; rendering is a separate run); no other
+   viewer proves this (visibility is separate: invisible OCR text is kept by
    default).
 5. A **proven-total, bounded repair path** that never overrides a successful strict parse
    (full conservativity, C4, remains open).

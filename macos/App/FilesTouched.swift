@@ -87,7 +87,7 @@ import AppKit
     static func text() -> String {
         let ls = FilesTouched.lines()
         let head = "\(ls.count) file access(es) by this app since it started (a log kept by the app's "
-            + "Swift code: CI-enforced, not proven)."
+            + "Swift code at its call sites: checked by tests, not proven)."
         return ([head, ""] + ls).joined(separator: "\n")
     }
 
