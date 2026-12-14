@@ -413,11 +413,13 @@ confinement as the belt under the proofs.
   (the Phase 13 baseline); `docs/safety.md` states each claim at its honest level
   (proven / CI-enforced / kernel-contained) with the theorem names (ledger Phase 17).
 
-### Phase 18 — Audit response (issues #41–#45)
+### Phase 18 — Audit response (issues #41–#45, #48–#49)
 
 (Added 2026-12-14 at the human's request: close the external audit's issues #41–#45, filed
 against the Phase 17 merge `d08d672` and re-verified on main. The audit found one sandbox
-gap, two guard-coverage gaps, and a set of claims written stronger than the code.)
+gap, two guard-coverage gaps, and a set of claims written stronger than the code. Extended
+the same day with the human's Linux-test issues #48–#49: the worker's stop reason is lost,
+and there is no linux-aarch64 build, so under Rosetta the viewer rightly refuses to render.)
 
 - **The sandbox fix** (#41): the Linux seccomp filter allows `prlimit64` without a PID
   check, so a confined worker can lower another same-uid process's limits; restrict it to
@@ -436,11 +438,21 @@ gap, two guard-coverage gaps, and a set of claims written stronger than the code
   sandboxed-worker / bad-page / same-pass / proven-scope / memory-safety lines, the stale
   safety.md items, and specs.csv rows 5/9/47 naming the function they cover and the
   budgeted bridges' hypotheses.
+- **The worker's stop reason reaches the user** (#48): both shells lead with the worker's
+  kernel-reported exit code mapped to status text, append a bounded stderr tail as
+  untrusted detail through the escaped status path only, and print the same line to the
+  terminal; a fake-worker test shows it.
+- **A linux-aarch64 release** (#49): an arm64 matrix entry with the same checks (the
+  x86_64 build under Rosetta cannot install the seccomp filter, so the worker rightly
+  refuses to serve — exit 4 stays); until it ships, README and the release page carry one
+  honest line about the Rosetta limitation.
 - Out of scope, per the issues' own conditional clauses: blocking Tcl's `open` pipe form
-  and child interpreters, and adopting the App Sandbox — both the human's to schedule.
+  and child interpreters, adopting the App Sandbox, and dropping TSYNC for Rosetta — all
+  the human's to schedule.
 - **M18**: the filter restriction holds on Linux CI; every audited claim reads as what
   the code does; the extended guards fail on planted violations; the shipped app carries
-  no test mode; the suites stay green; the phase PR's merge closes #41–#45
+  no test mode; the worker's stop reason is shown and the arm64 release builds green;
+  the suites stay green; the phase PR's merge closes #41–#45, #48 and #49
   (ledger Phase 18).
 
 ### Tier 2 / later
@@ -558,5 +570,6 @@ safe-pdf/
    brings its own capability scan instead of waiting for Phase 13's environment scan, and
    bib-lean is removed so that `no_network` is unconditional.
 4. Phase 18 (audit response, §6) is the loop's current scope (`Loop scope: phases 18–18`):
-   close the external audit's issues #41–#45 from main, independent of the open phase PRs;
-   the Tcl pipe/`interp` hardening and the App Sandbox stay the human's to schedule.
+   close the external audit's issues #41–#45 and the Linux-test issues #48–#49 from main,
+   independent of the open phase PRs; the Tcl pipe/`interp` hardening, the App Sandbox and
+   a TSYNC-free filter for Rosetta stay the human's to schedule.
