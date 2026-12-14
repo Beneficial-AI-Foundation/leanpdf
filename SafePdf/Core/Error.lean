@@ -68,8 +68,20 @@ def Error.isEncryption : Error → Bool
   | .encryption _ => true
   | _ => false
 
-/-- **Final errors**: after these the repair path is not tried (`Core.Open.openFile`, rules
-P5 and E2): a structural cycle (`isCycle`) or an encryption-setup error (`isEncryption`). -/
-def Error.isFinal (e : Error) : Bool := e.isCycle || e.isEncryption
+/-- Whether an error is the document-wide decoded-bytes budget running out
+(`limitExceeded .decodedTotalBytes`, `Core.Filter.totalErr`; task 22.3). Classifies by
+constructor and limit kind; every other limit kind gives `false`. -/
+def Error.isBudgetExhausted : Error → Bool
+  | .limitExceeded .decodedTotalBytes => true
+  | _ => false
+
+/-- **Final errors**: after these the repair path is not tried (`Core.Open.openFile`,
+`openFileB`, `openFileBLogged`; rules P5, E2 and P7): a structural cycle (`isCycle`), an
+encryption-setup error (`isEncryption`), or the exhausted document budget
+(`isBudgetExhausted`, task 22.3: the strict path stopped on it, possibly before it met a
+cycle, and the repair path would start on the same exhausted budget). Every other limit kind
+stays non-final: a file past `maxRevisions` or one stream past `maxDecodedStreamBytes` still
+reaches the repair path. -/
+def Error.isFinal (e : Error) : Bool := e.isCycle || e.isEncryption || e.isBudgetExhausted
 
 end SafePdf
