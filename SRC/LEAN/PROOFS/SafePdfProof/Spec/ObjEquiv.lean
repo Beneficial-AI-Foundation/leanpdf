@@ -1,4 +1,5 @@
 import SafePdf.Core.ObjParse
+import MODELS.ObjectStream
 import SafePdfProof.Spec.Object
 import SafePdfProof.Spec.LexEquiv
 
@@ -51,21 +52,7 @@ open SafePdf.Spec.LexEquiv (restAt)
 
 /-! ## Positioned token streams -/
 
-/-- `LexFrom bytes p ps`: lexing with `Core.Lex.next` from `p` yields exactly the tokens of `ps`,
-each paired with the position just after it, and then end of input. -/
-inductive LexFrom (bytes : ByteArray) : Nat → List (Token × Nat) → Prop
-  /-- End of input: only whitespace and comments remain. -/
-  | nil {p : Nat} : Core.Lex.next bytes p = .ok none → LexFrom bytes p []
-  /-- One more token `t` ending at `q`. -/
-  | cons {p q : Nat} {t : Token} {ps : List (Token × Nat)} :
-      Core.Lex.next bytes p = .ok (some (t, q)) → LexFrom bytes q ps →
-      LexFrom bytes p ((t, q) :: ps)
-
-/-- The position reached from `q` after the tokens `pre`: the end of the last of them, or `q`
-when `pre` is empty. -/
-def endAfter : Nat → List (Token × Nat) → Nat
-  | q, [] => q
-  | _, (_, q') :: pre => endAfter q' pre
+/-! `LexFrom` and `endAfter` are defined in `MODELS.ObjectStream` (task 19.3b). -/
 
 /-- `endAfter` over a concatenation. -/
 theorem endAfter_append (q : Nat) (pre pre' : List (Token × Nat)) :

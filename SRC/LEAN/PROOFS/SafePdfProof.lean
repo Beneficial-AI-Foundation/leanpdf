@@ -28,3 +28,4 @@ import SafePdfProof.Spec.RepairAgreeExt
 import SafePdfProof.Spec.RepairAgreeComp
 import SafePdfProof.Spec.RepairAgreeEncComp
 import SafePdfProof.Spec.Budget
+import SafePdfProof.ForHumans.Correctness.ReadingThePdfFormat

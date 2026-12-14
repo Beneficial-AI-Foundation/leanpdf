@@ -1,3 +1,10 @@
+import MODELS.Lex
+import MODELS.Object
+import MODELS.ObjectStream
+import MODELS.Content
+import MODELS.RepairAgree
+import SPECS_FOR_HUMANS.Correctness.ReadingThePdfFormat
+
 /-!
 # SafePdfSpec — what is promised about safe-pdf
 

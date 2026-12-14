@@ -1,5 +1,6 @@
 import SafePdf.Core.Open
 import SafePdf.Repair
+import MODELS.RepairAgree
 
 /-!
 # C4 (repair conservativity) with explicit hypotheses
@@ -63,6 +64,9 @@ it.
   `Length.parseIndirectResolved` / `ObjStm.fetchCompressed` would lift H2's "no free entry".
 * Compressed entries (objects in object streams; the scan sees only classic headers) and
   encrypted files (H6, H5's no-`/Encrypt`).
+
+The definitions `hits`, `newestHit`, `newestHits`, `EntryOk`, `isInUse`, `isComp`, `noComp`,
+`trailerOk` and `Hyp` (with its decidability instance) live in `MODELS.RepairAgree` (task 19.3b).
 -/
 
 namespace SafePdf.Spec.RepairAgree
@@ -71,20 +75,6 @@ open SafePdf
 open SafePdf.Core.Open
 open SafePdf.Core.Xref (XrefEntry XrefSection Trailer)
 open SafePdf.Repair (scanRaw keepAsc keyLe scanObjects scanSection toEntries)
-
-/-! ## Newest hit per object number (rule R3) -/
-
-/-- The raw header hits `(num, gen, offset)` of the repair scan, newest first (R1, R2). -/
-def hits (limits : Limits) (bytes : ByteArray) : List (Nat × Nat × Nat) :=
-  (scanRaw limits bytes).1
-
-/-- The newest hit of object number `n` in a newest-first hit list. -/
-def newestHit (raw : List (Nat × Nat × Nat)) (n : Nat) : Option (Nat × Nat × Nat) :=
-  raw.find? (fun y => y.1 == n)
-
-/-- The hits the repair scan keeps before its `maxObjects` cap (R3). -/
-def newestHits (raw : List (Nat × Nat × Nat)) : List (Nat × Nat × Nat) :=
-  keepAsc (raw.mergeSort keyLe) 1
 
 /-- On a list sorted by object number, `keepAsc s b` keeps exactly the first hit of each
 object number `≥ b`. -/
@@ -172,34 +162,7 @@ theorem scanObjects_eq (limits : Limits) (bytes : ByteArray)
   unfold scanObjects
   exact List.take_of_length_le hcap
 
-/-! ## The hypothesis -/
-
-/-- Condition H2 on one strict entry: object 0 may be `free 0 65535`; every other entry is in
-use and points at the newest scan hit of its number with the same generation. -/
-def EntryOk (raw : List (Nat × Nat × Nat)) : Nat × XrefEntry → Prop
-  | (n, .free a g) => n = 0 ∧ a = 0 ∧ g = 65535
-  | (_, .compressed _ _) => False
-  | (n, .inUse off g) => 1 ≤ n ∧ newestHit raw n = some (n, g, off)
-
-/-- `EntryOk` is decidable. -/
-instance (raw : List (Nat × Nat × Nat)) : DecidablePred (EntryOk raw) := fun x =>
-  match x with
-  | (n, .free a g) => inferInstanceAs (Decidable (n = 0 ∧ a = 0 ∧ g = 65535))
-  | (_, .compressed _ _) => inferInstanceAs (Decidable False)
-  | (n, .inUse off g) => inferInstanceAs (Decidable (1 ≤ n ∧ newestHit raw n = some (n, g, off)))
-
-/-- Whether an entry is in use. -/
-def isInUse : XrefEntry → Bool
-  | .inUse _ _ => true
-  | _ => false
-
-/-- Whether an entry is compressed. -/
-def isComp : XrefEntry → Bool
-  | .compressed _ _ => true
-  | _ => false
-
-/-- Whether a list of entries has no compressed entry. -/
-def noComp (es : List (Nat × XrefEntry)) : Bool := es.all (fun x => !isComp x.2)
+/-! ## The hypothesis (definitions in `MODELS.RepairAgree`) -/
 
 /-- `noComp` is sound. -/
 theorem noComp_spec {es : List (Nat × XrefEntry)} (h : noComp es = true) (n c i : Nat) :
@@ -207,29 +170,6 @@ theorem noComp_spec {es : List (Nat × XrefEntry)} (h : noComp es = true) (n c i
   intro hm
   have := List.all_eq_true.mp h _ hm
   simp [isComp] at this
-
-/-- Condition H5: the repair path's trailer exists, has the strict `/Root`, and no
-`/Encrypt`; and H7 (task 12.7e): the repaired section has no compressed entry, i.e. repair
-rule R6 (object-stream members) added nothing (`Repair.repair_scan`). -/
-def trailerOk (limits : Limits) (bytes : ByteArray) (d : OpenDoc) : Bool :=
-  match Repair.repair limits bytes with
-  | .ok (sec, tr) => !tr.encrypted && tr.root? == d.trailer.root? && noComp sec.entries
-  | .error _ => false
-
-/-- **The C4 hypothesis** for the strictly opened document `d` of `bytes` (H1–H6, see the
-module doc). -/
-def Hyp (limits : Limits) (bytes : ByteArray) (d : OpenDoc) : Prop :=
-  (0, XrefEntry.free 0 65535) ∈ d.xref.entries ∧
-  (∀ x ∈ d.xref.entries, EntryOk (hits limits bytes) x) ∧
-  (∀ x ∈ hits limits bytes, ∃ e ∈ d.xref.entries, e.1 = x.1 ∧ isInUse e.2 = true) ∧
-  (newestHits (hits limits bytes)).length ≤ limits.maxObjects ∧
-  trailerOk limits bytes d = true ∧
-  d.crypt.isNone = true
-
-/-- `Hyp` is decidable. -/
-instance instDecidableHyp (limits : Limits) (bytes : ByteArray) (d : OpenDoc) :
-    Decidable (Hyp limits bytes d) := by
-  unfold Hyp; infer_instance
 
 /-- **The checker**: the strict path succeeds and its document satisfies `Hyp`. -/
 def check (limits : Limits) (bytes : ByteArray) : Bool :=
