@@ -39,8 +39,8 @@ These are features in the negative — most historical PDF exploits lived here:
 - Interactive forms (AcroForm / XFA)
 - Launch actions, GoToR (links to other files), embedded file execution
 - Multimedia, 3D content
-- Network access (the only socket is the optional loopback connection to a local bib-lean
-  server, Phase 10; shell code, never the core)
+- Network access (none: the optional loopback connection to a local bib-lean server, built in
+  Phase 10 as shell code, was removed in task 17.10; amended 2026-12-14)
 - Rewriting or editing the file's existing bytes (saves only append, S8)
 
 ### Target corpus
@@ -111,14 +111,14 @@ Design rules:
 
 | # | Property | Statement sketch |
 |---|---|---|
-| S1 | Memory safety | Free from Lean's type system; the residual obligations are: no `unsafe`, no FFI in the core, no panicking partial functions |
-| S2 | Totality / termination | Every core function is `def` (not `partial`), accepted by the termination checker, on **every** byte string — including xref cycles, self-referencing `/Length`, cyclic page trees, recursive XObjects |
-| S3 | Bounded resources | For explicit limits L (decompressed bytes, image area, stack depths, object count, ops/page): memory and time are O(f(L, input size)); any excess yields a structured `Error.limitExceeded`, not slowdown |
-| S4 | No ambient authority | The core's type contains no `IO`. Checked by the compiler, enforced by code review on the boundary module |
+| S1 | Memory safety | Free from Lean's type system; the residual obligations are: no `unsafe`, no FFI in the core, no panicking partial functions. The code of the one dependency the core reaches, the pinned pure Lean JPEG 2000 decoder, is held to the same rules by the hygiene guard's environment and capability scans (amended 2026-12-14, Phase 22, task 22.6) |
+| S2 | Totality / termination | Every core function is `def` (not `partial`), accepted by the termination checker, on **every** byte string — including xref cycles, self-referencing `/Length`, cyclic page trees, recursive XObjects. The code of the one dependency the core reaches, the pinned pure Lean JPEG 2000 decoder, is held to the same rules by the hygiene guard's environment and capability scans (amended 2026-12-14, Phase 22, task 22.6) |
+| S3 | Bounded resources | For explicit limits L (decompressed bytes, image area, stack depths, object count, ops/page): memory and time are O(f(L, input size)), never unbounded slowdown. There are two classes of limit (amended 2026-12-14, Phase 22; table in `docs/safety.md` §2.2): twelve limits make the function that checks them return a structured `Error.limitExceeded` (what follows depends on the caller: the open or the page fails, an image becomes a placeholder, a font program is ignored); the others degrade by design with a warning, a skip, a clamp or a crop. The proved bounds are on returned bytes, model steps and budget debits; that excess is an error and never a truncation is tested, not proved |
+| S4 | No ambient authority | The core's type contains no `IO`. Checked by the compiler, enforced by code review on the boundary module. The code of the one dependency the core reaches, the pinned pure Lean JPEG 2000 decoder, is held to the same rules by the hygiene guard's environment and capability scans (amended 2026-12-14, Phase 22, task 22.6) |
 | S5 | Isolation of unverified code | Any FFI decoder runs sandboxed; its outputs are revalidated. (Process-level sandbox is a shell concern; the *revalidation* is proven) |
 | S6 | Unambiguous interpretation | Each (file, object id) resolves to at most one object, even across incremental updates; parse is deterministic: `parse bytes = parse bytes` trivially, but also *version-stable* via the executable spec |
 | S7 | Local, visible failure | A malformed object/page yields `Error`, never an exception; a fault found while page n is interpreted or rendered does not affect page m, but a strict parse failure in an object the open or the page-tree walk reads (a page dictionary, its `/Resources`) fails the whole file; repaired files are flagged `.repaired := true` |
-| S8 | Integrity & privacy | The core never modifies a file in place (S4); on an explicit save the annotation writer emits `bytes ++ update`, the original bytes a prefix (C7), to a new file, over the opened file after the user confirms (temporary file + atomic rename; amended 2026-11-23 by the human), or to bib-lean's `PUT` route; permission flags treated as advisory; no network in the core (the bib-lean reader mode's HTTP client is shell code) |
+| S8 | Integrity & privacy | The core never modifies a file in place (S4); on an explicit save the annotation writer emits `bytes ++ update`, the original bytes a prefix (C7), to a new file or over the opened file after the user confirms (temporary file + atomic rename; amended 2026-11-23 by the human; bib-lean's `PUT` route was removed with bib-lean in task 17.10, amended 2026-12-14); permission flags treated as advisory; no network in the core, and since task 17.10 none in the shell either |
 
 ### Correctness properties — proven
 
@@ -129,8 +129,8 @@ Design rules:
 | C3 | Text ↔ position | Every extracted char maps to a glyph bbox; selection is monotone in extraction order; highlight → text span → rectangles round-trips |
 | C4 | Repair conservativity | On files accepted by the strict parser, repair path ≡ strict path |
 | C5 | Spec conformance | Efficient parser ≡ executable denotational spec (the EverParse pattern) |
-| C6 | Extracted = displayed | The text extraction and the display list are derived from the *same* interpreter pass, so indexed text is the rendered text (anti text-poisoning) |
-| C7 | Incremental update is conservative | `writeAnnots doc marks = bytes ++ update` (ISO 32000-2 §7.5.6: new objects, updated page dictionaries, a cross-reference section with `/Prev`); the strict parser on `bytes ++ update` yields every original object unchanged and, as the pages' annotations, exactly `marks` (`annotationsOf (parse (writeAnnots doc marks)) = marks`); the update is checked by the same parser, there is no writer-side spec |
+| C6 | Text provenance | Every extracted glyph comes from a display item of text extraction's own interpreter run over the same page content (anti text-poisoning). This is provenance within extraction's run, stated with annotations off: rendering is a separate run and the theorem does not tie the two together, and invisible text (`Tr 3`) is kept (amended 2026-12-14, Phase 22; was "derived from the *same* interpreter pass") |
+| C7 | Incremental update is conservative | `writeAnnots doc marks = bytes ++ update` (ISO 32000-2 §7.5.6: new objects, updated page dictionaries, a cross-reference section with `/Prev`); the strict parser on `bytes ++ update` yields every original object unchanged and, as the pages' annotations, exactly `marks` (`annotationsOf (parse (writeAnnots doc marks)) = marks`); the update is checked by the same parser, there is no writer-side spec. The theorems are about the core writers `writeAnnots` and `writeUpdate`; the viewers' Save reaches `writeUpdate` through `Save.build`, and no theorem is stated at `Save.build` (amended 2026-12-14, Phase 22) |
 
 ### Tested, not proven
 
@@ -265,8 +265,8 @@ established in 8.2). The verified core is untouched.
   prefix of the result and are never modified in place (S8); the writer is a core function
   with the conservativity theorem C7, and the result is validated by opening it with our
   own strict parser before it is written out. Standalone use writes `FILE-annotated.pdf`
-  (or overwrites on request, after the validation); the bib-lean reader mode (built here, now owned by the bib-lean side)
-  sends it through bib-lean's `PUT` route instead, which keeps the previous revision. Other
+  (or overwrites on request, after the validation). (The bib-lean reader mode, which sent it
+  through bib-lean's `PUT` route, was removed in task 17.10.) Other
   viewers (pdf.js, Acrobat, Okular) therefore find the highlights. XFDF (ISO 19444-1)
   remains as an import/export option, no longer the store.
 - **M9**: a paper reads end-to-end with the wheel in every view mode; a highlight and a
