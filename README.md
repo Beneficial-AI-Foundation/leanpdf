@@ -135,6 +135,14 @@ Known gaps:
 
 The remaining items of the plan are in [Plan.md §6, "Tier 2 / later"](Plan.md).
 
+## Download
+
+The Linux release (x86_64) is built and signed by VeriLib ([docs/release.md](docs/release.md)).
+On arm64 Linux (e.g. a Linux VM on Apple silicon), until the `linux-aarch64` archive ships, the
+x86_64 download runs under Rosetta: there the inspector is fully functional, but the viewer will
+not render pages, because the document worker refuses to run without its sandbox (Rosetta
+rejects its seccomp filter) — the safe choice.
+
 ## Requirements
 
 * [elan](https://github.com/leanprover/elan); the toolchain is pinned in `lean-toolchain`

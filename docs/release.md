@@ -14,6 +14,17 @@ VeriApps lists the app and links VeriLib's files; it builds and hosts nothing. O
 x86_64 is released this way: VeriLib has no macOS builder yet, so the native macOS app
 (`macos/`) is not part of a release.
 
+**Linux on arm64 (aarch64), including Linux VMs on Apple silicon.** Until a `linux-aarch64`
+archive ships, such a machine can only run the x86_64 archive under Rosetta. There the
+inspector is fully functional, but the viewer will not render pages: Rosetta refuses the
+document worker's seccomp filter, and the worker refuses to run without its sandbox (exit 4)
+rather than read documents unconfined — the safe choice. Current viewers say why ("the
+document worker stopped: it could not confine itself (exit 4)"). The GitHub workflow
+`.github/workflows/release.yml` builds `SafePDF-linux-aarch64.tar.gz` natively on GitHub's
+arm64 runner (`ubuntu-24.04-arm`) with this recipe and its checks (see
+[the arm64 archive](#the-arm64-archive-github-actions)); unlike the x86_64 archive it is not
+built twice or signed by VeriLib.
+
 ## What a release contains
 
 `SafePDF-linux-x86_64.tar.gz`, with one top-level folder `SafePDF/`:
@@ -52,6 +63,31 @@ VeriLib runs the steps in a Debian 12 builder (pinned by digest) with the listed
 its frozen snapshot, in `/src` (the commit), as the unprivileged user `builder`, with
 `TZ=UTC`, `LC_ALL=C.UTF-8`, the Lean toolchain read-only at `/opt/lean` and each `[[source]]`
 in `/deps/<name>/`. Nothing else is downloaded; the recipe holds no URLs.
+
+## The arm64 archive (GitHub Actions)
+
+VeriLib has no arm64 builder, so the job `linux-bundle` of `.github/workflows/release.yml`
+builds `SafePDF-linux-aarch64.tar.gz` on GitHub's native arm64 runner (`ubuntu-24.04-arm`,
+Ubuntu 24.04) from the same recipe:
+
+1. it fetches the recipe's `[[source]]` archives (jpeg2000-lean from GitHub, Tcl/Tk 9.0.4
+   from SourceForge) into a fresh directory and stops unless each matches the SHA-256 in
+   `veriapps-build.toml`;
+2. it builds Tcl and Tk with the recipe's configure lines and runs
+   `packaging/linux/build-release.sh`: the same build, the same `lake exe tests` (every
+   suite; `worker` and `worker-confinement` run the seccomp-confined worker on the arm64
+   runner) and `scripts/check-hygiene.sh`, the same staging and deterministic packing;
+3. it runs `scripts/worker-confinement-test.sh --no-build` on the built worker (every probe
+   printed), lists the archive and checks that `viewer`, `worker` and `inspect` are aarch64
+   executables.
+
+Differences from the x86_64 archive: the packages come from Ubuntu 24.04, not VeriLib's
+Debian 12 snapshot; the build runs once, so its reproducibility is not checked; it is not
+certified or signed by VeriLib, only accompanied by a `.sha256` file on the GitHub Release.
+The same workflow also attaches the inspector alone (`safe-pdf-inspect-<version>-<target>`)
+for each target, `linux-aarch64` included. Only a tag push publishes a GitHub Release; a run
+started by hand on a branch builds and checks everything and keeps the archives as workflow
+artifacts.
 
 ## One-time setup
 
