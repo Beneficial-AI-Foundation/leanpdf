@@ -8,6 +8,10 @@ other axiom, including `sorryAx`.
 To add a check: import the module that defines the theorem, then add one line
     #print axioms Namespace.theorem_name
 Keep one line per top-level theorem (spec equivalences, totality and bound theorems).
+
+Since task 18.3 these lines are **pins**, not the audit's coverage: `scripts/axiom-audit.lean`
+checks every declaration of every `SafePdf*` module by rule, listed or not. The pins keep the
+named top-level theorems' names stable (a renamed or deleted pinned theorem fails to elaborate).
 This file is outside the library and is never imported.
 -/
 import SafePdf
