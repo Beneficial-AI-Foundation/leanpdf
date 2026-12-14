@@ -2,7 +2,7 @@
 # Compiled-vs-interpreted differential over the test suites (task 12.6; Plan.md §6 Phase 12
 # "Independent verification"; docs/safety.md §5 item 6). Run from the repo root.
 #
-#   scripts/compiled-vs-interpreted.sh [--no-build] [--suites a,b,c] [--out DIR]
+#   scripts/compiled-vs-interpreted.sh [--no-build] [--suites a,b,c | --shard K/2] [--out DIR]
 #
 # 1. Compiled: `lake exe tests` (the natively compiled runner, Lean -> C -> clang).
 # 2. Interpreted: `lake env lean scripts/interp-suites.lean`, whose #eval runs the same
@@ -21,7 +21,12 @@
 #            suite (it has no selection); only the chosen suites' blocks are compared.
 #            With `all`, suites that assert wall-clock bounds (TIMED_SUITES) are compared but
 #            their differences are reported, not failures: the interpreter is far slower.
+# --shard K/2 compare only shard K (1 or 2) of DEFAULT_SUITES: SHARD_1 / SHARD_2 below, which
+#            must together be exactly DEFAULT_SUITES (checked). CI runs the two shards as
+#            parallel jobs; the shards are balanced by the interpreted costs measured below.
 # --no-build skip `lake build tests` (CI runs it in an earlier step).
+# The compiled and the interpreted runs execute at the same time (every suite writes only to
+# its own temporary directory, so the two runs share no files).
 # --out DIR  keep compiled.out, interpreted.out and diff.txt in DIR (default: a temp dir,
 #            removed at the end).
 # Exit status: 0 when every compared suite agrees, 1 otherwise.
@@ -36,6 +41,10 @@ set -euo pipefail
 
 DEFAULT_SUITES=smoke,golden,xref-views,streams-view,pages-view,crypt,svg-view,text-view,font-identity,cff-text,text-layout,text-unicode,write-incremental,write-annots,annot,open-settings,optional-content,attachments,write-confidentiality,raster-geom,raster-subst
 TIMED_SUITES=adversarial
+# The two CI shards (interpreted cost, 2026-11-23: write-annots 177 s; write-incremental 112 s
+# and write-confidentiality 68 s; every other suite under 20 s).
+SHARD_1=write-annots,smoke,golden,xref-views,streams-view,pages-view,crypt,svg-view,text-view,font-identity
+SHARD_2=write-incremental,write-confidentiality,cff-text,text-layout,text-unicode,annot,open-settings,optional-content,attachments,raster-geom,raster-subst
 
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,12 +56,25 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --no-build) build=0 ;;
     --suites) suites="${2:?--suites needs a comma-separated list}"; shift ;;
+    --shard)
+      case "${2:-}" in
+        1/2) suites="$SHARD_1" ;;
+        2/2) suites="$SHARD_2" ;;
+        *) echo "compiled-vs-interpreted: --shard takes 1/2 or 2/2" >&2; exit 2 ;;
+      esac
+      shift ;;
     --out) outdir="${2:?--out needs a directory}"; shift ;;
-    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
-    *) echo "usage: $0 [--no-build] [--suites a,b,c] [--out DIR]" >&2; exit 2 ;;
+    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
+    *) echo "usage: $0 [--no-build] [--suites a,b,c | --shard K/2] [--out DIR]" >&2; exit 2 ;;
   esac
   shift
 done
+# The shards must cover DEFAULT_SUITES exactly, each suite once.
+sorted() { tr ',' '\n' | sort; }
+if [ "$(printf '%s,%s' "$SHARD_1" "$SHARD_2" | sorted)" != "$(printf '%s' "$DEFAULT_SUITES" | sorted)" ]; then
+  echo "compiled-vs-interpreted: SHARD_1 + SHARD_2 is not exactly DEFAULT_SUITES" >&2
+  exit 2
+fi
 case "$suites" in *" "*) echo "compiled-vs-interpreted: --suites takes no spaces" >&2; exit 2 ;; esac
 [ "$suites" = all ] && suites=""
 
@@ -69,12 +91,10 @@ if [ "$build" = 1 ]; then lake build tests; fi
 t0=$(date +%s)
 # The compiled runner's exit status is its PASS/FAIL verdict; a failing suite must still be
 # compared (the interpreter should fail the same way), so the status is reported, not fatal.
-set +e
-lake exe tests >"$outdir/compiled.out" 2>"$outdir/compiled.err"
-crc=$?
-set -e
-t1=$(date +%s)
-echo "compiled-vs-interpreted: compiled run exit $crc in $((t1 - t0)) s"
+# It runs in the background while the interpreter runs.
+( set +e; lake exe tests >"$outdir/compiled.out" 2>"$outdir/compiled.err"; echo $? >"$outdir/compiled.rc"
+  echo "compiled-vs-interpreted: compiled run exit $(cat "$outdir/compiled.rc") in $(( $(date +%s) - t0 )) s" ) &
+cpid=$!
 
 set +e
 SAFEPDF_INTERP_OUT="$outdir/interpreted.out" SAFEPDF_SUITES="$suites" \
@@ -82,7 +102,12 @@ SAFEPDF_INTERP_OUT="$outdir/interpreted.out" SAFEPDF_SUITES="$suites" \
 irc=$?
 set -e
 t2=$(date +%s)
-echo "compiled-vs-interpreted: interpreted run exit $irc in $((t2 - t1)) s"
+echo "compiled-vs-interpreted: interpreted run exit $irc in $((t2 - t0)) s"
+wait "$cpid" || true
+if [ ! -s "$outdir/compiled.rc" ]; then
+  echo "compiled-vs-interpreted: the compiled run did not finish" >&2
+  exit 1
+fi
 if [ "$irc" != 0 ]; then
   echo "compiled-vs-interpreted: the interpreted runner failed:" >&2
   cat "$outdir/interpreted.err" >&2

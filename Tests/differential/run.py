@@ -471,6 +471,96 @@ def check(comp: Comparator, path: str):
     return "disagree", short_diff(a, b)
 
 
+def _apply_settings(settings) -> None:
+    """Set the module-level options a check reads (also in each worker process)."""
+    global STREAMS_PER_FILE, TEXT_FOLD, PIXELS_DPI, KNOWN_DEFECTS
+    KNOWN_DEFECTS, PIXELS_DPI, TEXT_FOLD, STREAMS_PER_FILE = settings
+
+
+def _take_accumulated() -> dict:
+    """Remove and return what checks recorded in module-level lists for the corpus-wide
+    reports (STALE, KNOWN_TEXT, text PAGES, positions DISTS/WORST/KNOWN, pixels
+    OURS_MS/REF_MS/PAGES). A worker process returns this after each check, and the parent
+    adds it to its own lists with `_merge_accumulated`, in file order."""
+    acc = {"stale": STALE[:], "known_text": {k: v[:] for k, v in KNOWN_TEXT.items()},
+           "text": {}, "positions": None, "pixels": None}
+    del STALE[:]
+    KNOWN_TEXT.clear()
+    for ref, mod in _TEXT_MODULES.items():
+        acc["text"][ref] = mod.PAGES[:]
+        del mod.PAGES[:]
+    if _POSITIONS:
+        m = _POSITIONS[0]
+        acc["positions"] = (list(m.DISTS), m.WORST[:], m.KNOWN[:])
+        del m.DISTS[:]
+        del m.WORST[:]
+        del m.KNOWN[:]
+    if _PIXELS:
+        m = _PIXELS[0]
+        acc["pixels"] = (m.OURS_MS[:], m.REF_MS[:], m.PAGES[:])
+        del m.OURS_MS[:]
+        del m.REF_MS[:]
+        del m.PAGES[:]
+    return acc
+
+
+def _merge_accumulated(acc: dict) -> None:
+    """Add a worker's `_take_accumulated` result to this process's lists."""
+    STALE.extend(acc["stale"])
+    for k, v in acc["known_text"].items():
+        KNOWN_TEXT.setdefault(k, []).extend(v)
+    for ref, pages in acc["text"].items():
+        _load_text_module(ref).PAGES.extend(pages)
+    if acc["positions"] is not None:
+        import heapq
+        m = _load_positions_module()
+        dists, worst, known = acc["positions"]
+        m.DISTS.extend(dists)
+        for item in worst:   # the same keep-the-largest rule as positions.check_file
+            if len(m.WORST) < m.WORST_KEEP:
+                heapq.heappush(m.WORST, item)
+            elif item[0] > m.WORST[0][0]:
+                heapq.heapreplace(m.WORST, item)
+        m.KNOWN.extend(known)
+    if acc["pixels"] is not None:
+        m = _load_pixels_module()
+        ours_ms, ref_ms, pages = acc["pixels"]
+        m.OURS_MS.extend(ours_ms)
+        m.REF_MS.extend(ref_ms)
+        m.PAGES.extend(pages)
+
+
+def _check_one(f: str, n: str):
+    _take_accumulated()
+    res = check(COMPARATORS[n], f)
+    return res, _take_accumulated()
+
+
+def _check_all(files, names, jobs, settings):
+    """Yield (file, comparator, result) in file order, then comparator order.
+
+    With more than one job the files are checked in worker processes (each check runs
+    external tools and the inspector as subprocesses; some comparators keep per-file state
+    in module globals, so processes, not threads). The order of the results, and so of
+    everything printed and written, is the same for any number of jobs."""
+    pairs = [(f, n) for f in files for n in names]
+    jobs = jobs if jobs is not None else (os.cpu_count() or 1)
+    if jobs <= 1 or len(pairs) <= 1:
+        for f, n in pairs:
+            yield f, n, check(COMPARATORS[n], f)
+        return
+    import concurrent.futures
+    import multiprocessing
+    with concurrent.futures.ProcessPoolExecutor(
+            max_workers=jobs, mp_context=multiprocessing.get_context("spawn"),
+            initializer=_apply_settings, initargs=(settings,)) as ex:
+        futs = [ex.submit(_check_one, f, n) for f, n in pairs]
+        for (f, n), fut in zip(pairs, futs):
+            res, acc = fut.result()
+            _merge_accumulated(acc)
+            yield f, n, res
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--comparator", action="append", metavar="NAME",
@@ -505,15 +595,17 @@ def main(argv=None) -> int:
                     help="ignore the known reference defects (count every page)")
     ap.add_argument("--selftest", action="store_true",
                     help="check the known-defect mechanism offline and exit")
+    ap.add_argument("--jobs", "-j", type=int, default=None, metavar="N",
+                    help="check N files at once in worker processes (default: the number of "
+                         "CPUs; 1 = in this process). Output order does not depend on N")
     args = ap.parse_args(argv)
     if args.selftest:
         return selftest()
 
-    global STREAMS_PER_FILE, TEXT_FOLD, PIXELS_DPI, KNOWN_DEFECTS
-    KNOWN_DEFECTS = [] if args.no_known else load_known_defects(args.known)
-    PIXELS_DPI = args.dpi
-    TEXT_FOLD = not args.no_fold
-    STREAMS_PER_FILE = args.per_file if args.per_file is not None else (0 if args.files else 20)
+    settings = ([] if args.no_known else load_known_defects(args.known), args.dpi,
+                not args.no_fold,
+                args.per_file if args.per_file is not None else (0 if args.files else 20))
+    _apply_settings(settings)
     names = args.comparator or list(COMPARATORS)
     for n in names:
         if n not in COMPARATORS:
@@ -537,22 +629,20 @@ def main(argv=None) -> int:
     skip_reasons = {n: set() for n in names}
     stats = {n: {} for n in names}
     files_compared = {n: 0 for n in names}
-    for f in files:
-        for n in names:
-            res = check(COMPARATORS[n], f)
-            st, detail = res[0], res[1]
-            extra = res[2] if len(res) > 2 else {}
-            counts[n][st] += 1
-            if st == "skipped":
-                skip_reasons[n].add(detail)
-            for k, v in extra.items():
-                stats[n][k] = stats[n].get(k, 0) + v
-            if extra.get("compared", 0) > 0:
-                files_compared[n] += 1
-            r = {"comparator": n, "file": f, "status": st, "detail": detail}
-            if extra:
-                r["stats"] = extra
-            results.append(r)
+    for f, n, res in _check_all(files, names, args.jobs, settings):
+        st, detail = res[0], res[1]
+        extra = res[2] if len(res) > 2 else {}
+        counts[n][st] += 1
+        if st == "skipped":
+            skip_reasons[n].add(detail)
+        for k, v in extra.items():
+            stats[n][k] = stats[n].get(k, 0) + v
+        if extra.get("compared", 0) > 0:
+            files_compared[n] += 1
+        r = {"comparator": n, "file": f, "status": st, "detail": detail}
+        if extra:
+            r["stats"] = extra
+        results.append(r)
 
     bad = False
     for n in names:
