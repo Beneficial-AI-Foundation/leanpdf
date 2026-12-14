@@ -1,7 +1,10 @@
 name: CI
 
+# Once per commit: pull requests run on `pull_request`; `push` only for main (after a merge).
+# Every phase branch gets a draft PR when its work starts, so no branch goes unchecked.
 on:
   push:
+    branches: [main]
   pull_request:
 
 # Cancel superseded runs for the same ref.
@@ -38,6 +41,18 @@ jobs:
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
           "$HOME/.elan/bin/lean" --version
           "$HOME/.elan/bin/lake" --version
+
+      # The Lake build output (task: CI speed-up). Lake checks every input by hash, so a
+      # restored stale build only rebuilds what changed; it can never stand in for a check.
+      # The fallback key restores this job's newest build for the same toolchain/manifest.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          restore-keys: |
+            lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
       - name: Lint Python scripts
         env:
@@ -97,6 +112,18 @@ jobs:
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # The Lake build output (task: CI speed-up). Lake checks every input by hash, so a
+      # restored stale build only rebuilds what changed; it can never stand in for a check.
+      # The fallback key restores this job's newest build for the same toolchain/manifest.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          restore-keys: |
+            lake-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
       # tk provides wish (the viewer-corpus driver); qpdf and mutool are optional checks of
       # saved files in both scripts. Ubuntu 24.04's tk-dev is Tk 8.6 (not 9): the viewer and
@@ -207,6 +234,18 @@ jobs:
           "$HOME/.elan/bin/lean" --version
           "$HOME/.elan/bin/lake" --version
 
+      # The Lake build output (task: CI speed-up). Lake checks every input by hash, so a
+      # restored stale build only rebuilds what changed; it can never stand in for a check.
+      # The fallback key restores this job's newest build for the same toolchain/manifest.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          restore-keys: |
+            lake-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
       - name: Toolchain versions (Swift, SDK, OS)
         run: |
           sw_vers
@@ -233,7 +272,7 @@ jobs:
         run: python3 -I scripts/capability-scan.py --require worker --require app
 
       - name: C API suites (headless)
-        run: macos/tests/run_all.sh
+        run: macos/tests/run_all.sh --no-build
 
       - name: Headless self-test of the app (the test build)
         run: macos/selftest.sh Tests/golden/text/latin.pdf "$RUNNER_TEMP/selftest"
@@ -261,6 +300,12 @@ jobs:
   # outputs must agree suite by suite, wall-clock figures aside. Probes the Lean -> C code
   # generator and the C compiler on our hot paths.
   compiled-vs-interpreted:
+    # Two parallel shards of the default suites (scripts/compiled-vs-interpreted.sh --shard).
+    name: compiled-vs-interpreted (${{ matrix.shard }}/2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -284,6 +329,18 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
 
+      # The Lake build output (task: CI speed-up). Lake checks every input by hash, so a
+      # restored stale build only rebuilds what changed; it can never stand in for a check.
+      # The fallback key restores this job's newest build for the same toolchain/manifest.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-compiled-vs-interpreted-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          restore-keys: |
+            lake-compiled-vs-interpreted-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
       - name: Build library and test executable
         run: |
           lake build
@@ -294,14 +351,14 @@ jobs:
       # suites reported, not failed) did not finish within 14 min locally: a candidate for
       # a scheduled job once its cost on a runner is known.
       - name: Compiled vs interpreted test suites
-        run: scripts/compiled-vs-interpreted.sh --no-build --out compiled-vs-interpreted
+        run: scripts/compiled-vs-interpreted.sh --no-build --shard ${{ matrix.shard }}/2 --out compiled-vs-interpreted
 
       # actions/upload-artifact v4.6.2
       - name: Upload both outputs and the diff
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: compiled-vs-interpreted
+          name: compiled-vs-interpreted-${{ matrix.shard }}
           path: compiled-vs-interpreted/
           if-no-files-found: warn
           retention-days: 30
@@ -338,6 +395,18 @@ jobs:
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # The Lake build output (task: CI speed-up). Lake checks every input by hash, so a
+      # restored stale build only rebuilds what changed; it can never stand in for a check.
+      # The fallback key restores this job's newest build for the same toolchain/manifest.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-lean4lean-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          restore-keys: |
+            lake-lean4lean-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
       - name: Build library
         run: lake build
@@ -398,6 +467,18 @@ jobs:
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
           "$HOME/.elan/bin/lean" --version
           "$HOME/.elan/bin/lake" --version
+
+      # The Lake build output (task: CI speed-up). Lake checks every input by hash, so a
+      # restored stale build only rebuilds what changed; it can never stand in for a check.
+      # The fallback key restores this job's newest build for the same toolchain/manifest.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-differential-objects-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          restore-keys: |
+            lake-differential-objects-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
       - name: Build library and inspector
         run: lake build
@@ -504,7 +585,9 @@ jobs:
         run: |
           set -o pipefail
           python3 -I Tests/differential/pixels.py --selftest
-          python3 -I Tests/differential/run.py --comparator pixels \
+          # -j 1: the pixel report includes per-page render times, which parallel runs would
+          # inflate; every other comparator checks the files in parallel (run.py --jobs).
+          python3 -I Tests/differential/run.py --comparator pixels -j 1 \
             --files "$RUNNER_TEMP/pinned/*.pdf" \
             --json differential-pixels.json \
             2>&1 | tee differential-pixels.log
