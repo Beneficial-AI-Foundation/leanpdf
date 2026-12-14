@@ -455,7 +455,7 @@ Swift sees the C API through `module.modulemap`: one Clang module, `SafePdfC`, m
 * **Copy** and **Select All**: Copy puts `Select.rangeText` on the clipboard and the pill shows
   `Select.copyStatus`, which counts text from glyphs the page does not paint (task 12.5).
 * **Find**: the toolbar's search field (⌘F; ⌘G / ⇧⌘G for next / previous) with the Tk viewer's
-  messages ("hit k/c on page p", per page as in Tk; "not found"; "search: empty query"); the
+  messages ("hit k/c on page p, n of N in the document", with "N+ … (m of M pages searched)" until every page is indexed, as in Tk; "not found"; "search: empty query"); the
   order is `Select.searchStep`, pages are indexed as needed under the work allowance (400 pages,
   60 s); highlight-all draws every hit on the visible pages in yellow and the current one in
   orange.

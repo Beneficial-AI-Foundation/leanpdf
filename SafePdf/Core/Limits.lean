@@ -13,7 +13,8 @@ structure Limits where
   maxInputBytes : Nat := 1 <<< 30
   /-- Maximum decompressed bytes per stream. -/
   maxDecodedStreamBytes : Nat := 256 <<< 20
-  /-- Maximum total decompressed bytes per document. -/
+  /-- Maximum total decompressed bytes per budgeted operation (opening a file, drawing a page,
+extracting a page's text, reading an attachment: each starts a fresh `Filter.Budget.init`). -/
   maxDecodedTotalBytes : Nat := 1 <<< 30
   /-- Maximum image area in pixels. -/
   maxImagePixels : Nat := 1 <<< 28
