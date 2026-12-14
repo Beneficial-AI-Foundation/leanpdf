@@ -156,6 +156,7 @@ import SafePdf.Shell.Worker.Startup
 #print axioms SafePdf.Spec.XrefTerm.loadChain_ok_reach
 #print axioms SafePdf.Spec.XrefTerm.loadChain_cycle_rejected
 #print axioms SafePdf.Spec.XrefTerm.loadChainCounted_calls_le
+#print axioms SafePdf.Spec.XrefTerm.loadChain_reads_bounded
 #print axioms SafePdf.Spec.XrefTerm.mergeChain_lookup
 #print axioms SafePdf.Core.Xref.Chain.length_lt_of_fresh
 #print axioms SafePdf.Core.Xref.Chain.mergeTwo_sorted
@@ -1074,7 +1075,7 @@ import SafePdf.Shell.Worker.Startup
 #print axioms SafePdf.Spec.Content.mark_step
 #print axioms SafePdf.Core.Content.Interp.markOp_marks_le
 -- Phase 9, task 9.5a: incremental-update writer (C7)
-#print axioms SafePdf.Spec.Write.c7
+#print axioms SafePdf.Spec.Write.save_appends_only
 #print axioms SafePdf.Spec.Write.writeAnnots_prefix
 #print axioms SafePdf.Spec.Write.writeAnnots_chain
 #print axioms SafePdf.Spec.Write.writeAnnots_untouched
@@ -1141,7 +1142,7 @@ import SafePdf.Shell.Worker.Startup
 #print axioms SafePdf.Core.Content.runPageUncached_ops_le
 #print axioms SafePdf.Core.Content.runPageUncached_items_le
 -- Phase 9, task 9.5g: edits and removals of saved marks (writer rule W11)
-#print axioms SafePdf.Spec.Write.c7Update
+#print axioms SafePdf.Spec.Write.save_edits_appends_only
 #print axioms SafePdf.Spec.Write.writeUpdate_prefix
 #print axioms SafePdf.Spec.Write.writeUpdate_chain
 #print axioms SafePdf.Spec.Write.writeUpdate_untouched
@@ -1252,6 +1253,7 @@ import SafePdf.Shell.Worker.Startup
 #print axioms SafePdf.Shell.App.Marks.History.undo_record
 #print axioms SafePdf.Shell.App.Marks.History.redo_undo
 #print axioms SafePdf.Shell.App.Marks.History.undo_redo
+#print axioms SafePdf.Shell.App.Marks.History.undo_redo_of_last
 #print axioms SafePdf.Shell.App.Marks.History.start_bounded
 #print axioms SafePdf.Shell.App.Marks.History.record_bounded
 #print axioms SafePdf.Shell.App.Marks.History.undo_bounded
@@ -1280,8 +1282,8 @@ import SafePdf.Shell.Worker.Startup
 #print axioms SafePdf.Shell.App.Select.bandAt_meet
 #print axioms SafePdf.Shell.App.Select.bandAt_covers
 -- Phase 12, task 12.7: C4 with explicit hypotheses (SafePdf/Spec/RepairAgree.lean)
-#print axioms SafePdf.Spec.RepairAgree.c4
-#print axioms SafePdf.Spec.RepairAgree.c4_check
+#print axioms SafePdf.Spec.RepairAgree.repair_agrees_with_strict
+#print axioms SafePdf.Spec.RepairAgree.repair_agrees_with_strict_of_check
 #print axioms SafePdf.Spec.RepairAgree.entries_eq
 #print axioms SafePdf.Spec.RepairAgree.newestHits_mem_iff
 #print axioms SafePdf.Core.Write.Encrypt.aesEncrypt_prefix
@@ -1462,3 +1464,6 @@ import SafePdf.Shell.Worker.Startup
 #print axioms SafePdf.Shell.App.Menu.panelRows_length
 #print axioms SafePdf.Shell.App.Menu.panelRows_getElem
 #print axioms SafePdf.Shell.App.Menu.panel_eq_fsOps
+
+-- Task 19.5: one page's content streams within one operation's budget (SafePdf/Spec/Budget.lean)
+#print axioms SafePdf.Spec.Budget.page_contents_within_budget

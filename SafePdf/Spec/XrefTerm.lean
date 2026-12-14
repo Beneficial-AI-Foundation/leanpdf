@@ -36,6 +36,8 @@ Theorems about `Core.Xref.Chain` (task 2.2; generalized by 2.4a from classic tab
 * **S3 work bound.** `loadChainCounted` returns the number of section parses (tables, xref
   streams and `/XRefStm` streams) next to the result; it is at most `bytes.size` and at most `limits.maxRevisions`
   (`loadChainCounted_calls_le`), and equals the number of revisions on success.
+  `loadChain_reads_bounded` bundles the bound with `loadChainCounted_fst` and
+  `loadChain_offsets_nodup` (the lead Security promise in `specs.csv`).
 * **S6 preview.** `mergeChain` keeps, per object number, the entry of the newest revision
   that has one (`mergeChain_lookup`).
 -/
@@ -566,6 +568,19 @@ theorem loadChainCounted_calls_le (limits : Limits) (bytes : ByteArray) :
 /-- `loadChainCounted` computes `loadChain`. -/
 theorem loadChainCounted_fst (limits : Limits) (bytes : ByteArray) :
     (loadChainCounted limits bytes).1 = loadChain limits bytes := rfl
+
+/-- **The chain reader's work is bounded** (S3; the lead Security promise, task 19.5).
+`loadChainCounted` is an instrumented copy of `loadChain` that also counts its section parses
+(classic tables, xref streams and `/XRefStm` streams); its result is `loadChain`'s by
+definition (`rfl`). The count is at most the number of bytes in the input and at most
+`limits.maxRevisions` (4096 by default), and on success each revision offset occurs once. -/
+theorem loadChain_reads_bounded (limits : Limits) (bytes : ByteArray) :
+    (loadChainCounted limits bytes).1 = loadChain limits bytes ∧
+      (loadChainCounted limits bytes).2 ≤ bytes.size ∧
+      (loadChainCounted limits bytes).2 ≤ limits.maxRevisions ∧
+      ∀ revs, loadChain limits bytes = .ok revs → (revs.map Revision.offset).Nodup :=
+  ⟨loadChainCounted_fst limits bytes, (loadChainCounted_calls_le limits bytes).1,
+    (loadChainCounted_calls_le limits bytes).2, fun _ h => loadChain_offsets_nodup h⟩
 
 /-! ## Merge: newest revision wins -/
 

@@ -54,7 +54,8 @@ the PDF and restores them from it.
   with `merge`). Only `Store.marks` is restored, so the saved bookkeeping of 9.5g stays and
   `Store.dirty` follows: undoing back to the file's state makes the document clean again.
   Laws: `History.undo_record` (undo after a recorded edit gives back the store),
-  `redo_undo`, `undo_redo`, and the bound `record_bounded` / `undo_bounded` /
+  `redo_undo`, `undo_redo` (for every history: undo after redo restores the store exactly),
+  `undo_redo_of_last`, and the bound `record_bounded` / `undo_bounded` /
   `redo_bounded`.
 * **Pixels** (`multiplyRect`, `pixelRect`, `composite`): highlights are blended into the
   rendered page image with the *multiply* blend mode, as PDF.js draws them
@@ -670,10 +671,16 @@ theorem History.redo_undo (h h' : History) (s s' : Store) (hl : h.last = s.marks
       cases s
       simp_all [History.redo, History.seal]
 
-/-- **Undo after redo gives back the history and the store** (the history only closes its
-merge step). -/
-theorem History.undo_redo (h h' : History) (s s' : Store) (hl : h.last = s.marks)
-    (hr : h.redo s = some (h', s')) : h'.undo s' = some (h.seal, s) := by
+/-- **Undo after redo gives back the store and the history** (task 10.7; no hypothesis, task
+19.5). For every history `h` and store `s`, if a redo succeeds, undoing straight afterwards
+gives back exactly `s` and exactly `h`'s undo and redo lists, with the merge step closed
+(`seal`) and the history's record of the current marks (`last`) set to `s.marks` — the
+history brought in step with the store. When `h` already was in step (`h.last = s.marks`, as
+the viewer ensures by recording the store before every undo/redo), that is `h.seal` itself
+(`History.undo_redo_of_last`). -/
+theorem History.undo_redo (h h' : History) (s s' : Store)
+    (hr : h.redo s = some (h', s')) :
+    h'.undo s' = some ({ h.seal with last := s.marks }, s) := by
   cases h with
   | mk past future last merging =>
     cases future with
@@ -683,6 +690,13 @@ theorem History.undo_redo (h h' : History) (s s' : Store) (hl : h.last = s.marks
       obtain ⟨rfl, rfl⟩ := hr
       cases s
       simp_all [History.undo, History.seal]
+
+/-- `History.undo_redo` for a history in step with the store (`h.last = s.marks`): undo after
+redo gives back `h.seal` and `s`. -/
+theorem History.undo_redo_of_last (h h' : History) (s s' : Store) (hl : h.last = s.marks)
+    (hr : h.redo s = some (h', s')) : h'.undo s' = some (h.seal, s) := by
+  rw [History.undo_redo h h' s s' hr, ← hl]
+  rfl
 
 /-- The empty history is bounded. -/
 theorem History.start_bounded (ms : Array Mark) : (History.start ms).Bounded := by

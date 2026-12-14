@@ -35,7 +35,7 @@ which only adds hits; `NoNested` covers both regimes.
 
 * `HypBytes` / `checkBytes`: `NoNested` plus 12.7's H1–H6 with `hits` replaced by `headers`;
   `c4_bytes`, `c4_bytes_check` derive 12.7's conclusion (exact `getObject` agreement) from
-  `c4`.
+  `repair_agrees_with_strict`.
 * `HypFreeBytes` / `checkFreeBytes`: the same over 12.7a's `HypFree` (free entries `n ≥ 1`);
   `c4_free_bytes`, `c4_free_bytes_check` derive `c4_free`'s conclusion (`Agree`).
 * `#guard`s: on `repairDiffBytes`, `repairFixedBytes` and `freeEntryBytes` the hits equal the
@@ -352,13 +352,13 @@ theorem HypBytes.toHyp {limits : Limits} {bytes : ByteArray} {d : OpenDoc}
 
 /-- **C4 over bytes.** If the strict path opens `bytes` as `d` and `HypBytes` holds, the
 repair path succeeds with the same bytes, section and `/Root`, flagged `repaired`, and the
-same `getObject` on every `(num, gen)` (12.7's `c4`). -/
+same `getObject` on every `(num, gen)` (12.7's `repair_agrees_with_strict`). -/
 theorem c4_bytes {limits : Limits} {bytes : ByteArray} {d : OpenDoc}
     (hs : strictOpen limits bytes = .ok d) (hh : HypBytes limits bytes d) :
     ∃ d', repairOpen limits bytes = .ok d' ∧ d'.repaired = true ∧ d'.bytes = d.bytes ∧
       d'.xref.entries = d.xref.entries ∧ d'.trailer.root? = d.trailer.root? ∧
       ∀ num gen, d'.getObject limits num gen = d.getObject limits num gen :=
-  c4 hs hh.toHyp
+  repair_agrees_with_strict hs hh.toHyp
 
 /-- **C4 over bytes, from the checker.** -/
 theorem c4_bytes_check {limits : Limits} {bytes : ByteArray} (hc : checkBytes limits bytes = true) :

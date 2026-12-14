@@ -42,10 +42,10 @@ it.
 * `newestHits_mem_iff` (newest wins, R3): a hit survives the scan's sort-and-dedup iff it is
   the first (newest) hit of its object number (stability of `List.mergeSort`).
 * `entries_eq`: under H1–H4 the strict merged section **equals** the repaired section.
-* `c4`: under `Hyp`, the repair path succeeds and yields the strict document up to
-  `repaired := true`, `revisions := 0` and the trailer dictionary: same bytes, same section,
-  same `/Root`, and `getObject` agrees on **every** `(num, gen)`.
-* `c4_check`: the same from `check limits bytes = true`.
+* `repair_agrees_with_strict`: under `Hyp`, the repair path succeeds and yields the strict
+  document up to `repaired := true`, `revisions := 0` and the trailer dictionary: same bytes,
+  same section, same `/Root`, and `getObject` agrees on **every** `(num, gen)`.
+* `repair_agrees_with_strict_of_check`: the same from `check limits bytes = true`.
 * Necessity on the fixture (`#guard`s at the end): `repair-diff.pdf` opens strictly, violates
   H2 (object 3: entry offset 120, newest hit 115) and H3 (object 2 found, strict entry free),
   and the conclusion fails (`getObject 2 0` is `null` strictly but a dictionary after repair;
@@ -344,7 +344,7 @@ theorem strictOpen_bytes {limits : Limits} {bytes : ByteArray} {d : OpenDoc}
 as `d` and `Hyp limits bytes d` holds, the repair path also succeeds, and its document has the
 same bytes, the same cross-reference section and the same `/Root` as `d`, is flagged
 `repaired`, and returns the same result as `d` for **every** `getObject num gen`. -/
-theorem c4 {limits : Limits} {bytes : ByteArray} {d : OpenDoc}
+theorem repair_agrees_with_strict {limits : Limits} {bytes : ByteArray} {d : OpenDoc}
     (hs : strictOpen limits bytes = .ok d) (hh : Hyp limits bytes d) :
     ∃ d', repairOpen limits bytes = .ok d' ∧ d'.repaired = true ∧ d'.bytes = d.bytes ∧
       d'.xref.entries = d.xref.entries ∧ d'.trailer.root? = d.trailer.root? ∧
@@ -375,8 +375,9 @@ theorem c4 {limits : Limits} {bytes : ByteArray} {d : OpenDoc}
   · cases htr
 
 /-- **C4 from the checker.** `check limits bytes = true` gives the strict document and the
-conclusion of `c4`. -/
-theorem c4_check {limits : Limits} {bytes : ByteArray} (hc : check limits bytes = true) :
+conclusion of `repair_agrees_with_strict`. -/
+theorem repair_agrees_with_strict_of_check {limits : Limits} {bytes : ByteArray}
+    (hc : check limits bytes = true) :
     ∃ d d', strictOpen limits bytes = .ok d ∧ repairOpen limits bytes = .ok d' ∧
       d'.repaired = true ∧ d'.bytes = d.bytes ∧ d'.xref.entries = d.xref.entries ∧
       d'.trailer.root? = d.trailer.root? ∧
@@ -384,7 +385,7 @@ theorem c4_check {limits : Limits} {bytes : ByteArray} (hc : check limits bytes 
   unfold check at hc
   split at hc
   · rename_i d hs
-    obtain ⟨d', h⟩ := c4 hs (of_decide_eq_true hc)
+    obtain ⟨d', h⟩ := repair_agrees_with_strict hs (of_decide_eq_true hc)
     exact ⟨d, d', hs, h⟩
   · cases hc
 
@@ -453,12 +454,14 @@ def both (bytes : ByteArray) (num : Nat) : Option (String × String) :=
   | .error _ => false)
 -- … and H3 fails for object 2 (found by the scan, free in the strict section).
 #guard newestHit (hits Limits.default repairDiffBytes) 2 = some (2, 0, 58)
--- The conclusion of `c4` fails: both paths succeed and disagree on objects 2 and 3.
+-- The conclusion of `repair_agrees_with_strict` fails: both paths succeed and disagree on
+-- objects 2 and 3.
 #guard both repairDiffBytes 2 = some ("null", "dict")
 #guard both repairDiffBytes 3 = some ("error", "dict")
 #guard both repairDiffBytes 1 = some ("dict", "dict")
 
--- The corrected file satisfies the hypothesis, so `c4_check` applies (non-vacuity).
+-- The corrected file satisfies the hypothesis, so `repair_agrees_with_strict_of_check` applies
+-- (non-vacuity).
 #guard check Limits.default repairFixedBytes = true
 #guard both repairFixedBytes 2 = some ("dict", "dict")
 #guard both repairFixedBytes 3 = some ("dict", "dict")

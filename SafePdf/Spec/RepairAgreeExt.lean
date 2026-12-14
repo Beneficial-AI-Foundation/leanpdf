@@ -67,9 +67,9 @@ number; decidable, checker `checkComp`; `HypFree.toComp` via `trailerOk_toComp`)
 * `#guard`s on `objStmBytes`: `checkComp` holds, `checkFree` and `check` fail, objects 2 and
   3 are `("dict", "dict")`, objects 0–6 agree.
 
-The exact theorems (`RepairAgree.c4`, `RepairAgreeFree.c4_free`, `c4_enc`, `c4_bytes`, …)
-gained H7 through `trailerOk` / `trailerOkEnc`: the repaired section has no compressed entry
-(`Repair.repair_scan` then makes it the scanned section, as before). H7 is necessary for
+The exact theorems (`RepairAgree.repair_agrees_with_strict`, `RepairAgreeFree.c4_free`, `c4_enc`,
+`c4_bytes`, …) gained H7 through `trailerOk` / `trailerOkEnc`: the repaired section has no
+compressed entry (`Repair.repair_scan` then makes it the scanned section, as before). H7 is necessary for
 them: a strictly valid file with an orphan object stream (members free or absent strictly)
 gets the members back after repair, where strict returns `null`.
 
