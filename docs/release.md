@@ -84,7 +84,7 @@ Ubuntu 24.04) from the same recipe:
 Differences from the x86_64 archive: the packages come from Ubuntu 24.04, not VeriLib's
 Debian 12 snapshot; the build runs once, so its reproducibility is not checked; it is not
 certified or signed by VeriLib, only accompanied by a `.sha256` file on the GitHub Release.
-The same workflow also attaches the inspector alone (`safe-pdf-inspect-<version>-<target>`)
+The same workflow also attaches the inspector alone (`SafePDF-inspect-<version>-<target>`)
 for each target (`linux-x86_64`, `linux-aarch64` and `macos-arm64` on `macos-15`; there is no
 Intel macOS inspector — task 18.12). Publishing waits for every build, so a stalled runner
 stops the whole release. Only a tag push publishes a GitHub Release; a run

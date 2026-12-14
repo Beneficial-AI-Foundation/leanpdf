@@ -3,7 +3,7 @@ name: Release
 # Two kinds of archive, attached to the GitHub Release of a version tag (e.g. `v0.1.0`):
 #
 # * `build`: the command-line inspector (`inspect`) alone, for each supported platform
-#   (`safe-pdf-inspect-<version>-<target>.tar.gz`). The GUI viewers are not in it: the Tcl/Tk
+#   (`SafePDF-inspect-<version>-<target>.tar.gz`). The GUI viewers are not in it: the Tcl/Tk
 #   viewer needs Tk at run time, and the native macOS app is a Swift/AppKit bundle built by
 #   `macos/build.sh`.
 # * `linux-bundle`: the full Linux viewer archive for arm64 (`SafePDF-linux-aarch64.tar.gz`:
@@ -65,7 +65,7 @@ jobs:
         run: |
           ver="${GITHUB_REF_NAME:-dev}"
           ver="${ver//\//-}"   # a branch name may contain '/'
-          name="safe-pdf-inspect-${ver}-${{ matrix.target }}"
+          name="SafePDF-inspect-${ver}-${{ matrix.target }}"
           mkdir -p "dist/${name}"
           cp .lake/build/bin/inspect "dist/${name}/"
           cp README.md LICENSE "dist/${name}/" 2>/dev/null || true
@@ -76,8 +76,8 @@ jobs:
         with:
           name: ${{ matrix.target }}
           path: |
-            safe-pdf-inspect-*.tar.gz
-            safe-pdf-inspect-*.tar.gz.sha256
+            SafePDF-inspect-*.tar.gz
+            SafePDF-inspect-*.tar.gz.sha256
 
   linux-bundle:
     name: SafePDF-${{ matrix.target }}
@@ -219,8 +219,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/safe-pdf-inspect-*.tar.gz
-            dist/safe-pdf-inspect-*.tar.gz.sha256
-            dist/SafePDF-*.tar.gz
-            dist/SafePDF-*.tar.gz.sha256
+            dist/SafePDF-inspect-*.tar.gz
+            dist/SafePDF-inspect-*.tar.gz.sha256
+            dist/SafePDF-linux-*.tar.gz
+            dist/SafePDF-linux-*.tar.gz.sha256
           generate_release_notes: true

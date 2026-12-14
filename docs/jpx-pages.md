@@ -1,9 +1,9 @@
 # JPX source-PDF page comparisons
 
-The M10.2c gate renders the original, SHA-256-verified PDFs through safe-pdf's confined
+The M10.2c gate renders the original, SHA-256-verified PDFs through SafePDF's confined
 worker. The two pikepdf PDFs exercise the same image behind different filter chains.
 Their 90 × 33 pages expose the old worker's solid gray placeholder over 2,764 of
-2,970 pixels by the existing safe-pdf metric.
+2,970 pixels by the existing SafePDF metric.
 
 ## Running the gate
 

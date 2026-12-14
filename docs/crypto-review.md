@@ -1,6 +1,6 @@
-# safe-pdf — cryptography review package
+# SafePDF — cryptography review package
 
-Preparation for an external review of the cryptography in safe-pdf (Plan.md §6 Phase 12
+Preparation for an external review of the cryptography in SafePDF (Plan.md §6 Phase 12
 "Writer confidentiality", task 12.4; `docs/safety.md` §5 item 9, independent review). This
 page says what to review, what we claim and do not claim, and how to reproduce every test
 vector. Everything here is pure Lean 4 (toolchain `leanprover/lean4:v4.36.0`, no
