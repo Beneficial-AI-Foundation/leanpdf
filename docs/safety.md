@@ -52,6 +52,14 @@ no panics, no `sorry` — and the properties are machine-checked theorems, not g
 
 **How the core's rules are checked** (`scripts/check-hygiene.sh`, CI on every commit; issue #43,
 task 18.5). The strict modules are `Core/`, `Spec/`, `Repair.lean`, `Api.lean` and `Quarantine/`.
+* *Axiom audit* (`scripts/axiom-audit.lean`; issue #43, task 18.3): loads every module whose
+  name starts with `SafePdf` (each executable root in its own environment) and checks every
+  declaration in them — 12,719 theorems, 38,722 declarations at the 18.x merge — against
+  `propext`, `Classical.choice` and `Quot.sound`, recomputing each declaration's axioms from its
+  proof terms. The audited theorem count is compared with the environment's own; planted
+  fixtures (`scripts/fixtures/axiom-audit/`: an `axiom`, `sorry`, `native_decide`, an axiom in a
+  dependency) must fail. `scripts/axioms.lean` remains as pins for the named theorems. It cannot
+  see code swapped in at run time (`@[implemented_by]`, `@[extern]`); the scans below do.
 * *Source scan* (`scripts/hygiene.py scan`): regexes over the text with comments and strings
   blanked — `partial`, `unsafe`, `panic`/`panic!`, `ident!` and `xs[i]!`, `sorry`, `admit`,
   `axiom`, `@[extern]`, `implemented_by`, `native_decide`/`ofReduceBool`, `dbg_trace`,

@@ -51,9 +51,13 @@ In short:
   2,450 corpus pages within threshold), font rasterization quality, float-level behaviour of
   the rasterizer, and the cryptographic primitives (against published test vectors).
 
-Top-level theorems depend only on `propext`, `Classical.choice` and `Quot.sound`. The hygiene
-guard (`scripts/check-hygiene.sh`, every commit) checks this with the axiom audit, and the
-core's coding rules with two scans: a source scan (regexes over text, comments and strings
+Every theorem in the `SafePdf` modules depends only on `propext`, `Classical.choice` and
+`Quot.sound`. The hygiene guard (`scripts/check-hygiene.sh`, every commit) checks this with the
+axiom audit (`scripts/axiom-audit.lean`), which recomputes the axioms of every declaration of
+every `SafePdf*` module from its proof terms — by rule, not from a list (12,719 theorems), so a
+new theorem is covered without any edit; it cannot see code swapped in at run time
+(`@[implemented_by]`, `@[extern]`), which the scans below look for. The guard checks the core's
+coding rules with two scans: a source scan (regexes over text, comments and strings
 blanked) and an environment scan of the built core modules (`scripts/envscan.lean`), which sees
 what macros expand to — `partial`, `unsafe`, `@[implemented_by]`, `@[extern]`, axioms (incl.
 `sorry`/`admit`/`native_decide`), direct calls to `panic`, `dbg_trace` and `!` operations.
