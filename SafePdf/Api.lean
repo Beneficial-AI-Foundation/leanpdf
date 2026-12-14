@@ -528,11 +528,21 @@ inductive Target where
   | danglingDest (fitSpec : Doc.Nav.Fit)
   /-- A named destination that was not found. -/
   | unresolved (name : String)
-  /-- A URI action (`/S /URI`): the URI as written (never followed by the library). -/
+  /-- A URI action (`/S /URI`): the URI's bytes as written, one character per byte
+  (`byteString`: byte `b` is the character U+00`b`, so the bytes are recovered exactly; a URI is
+  an ASCII string, ISO 32000-2 §12.6.4.8, never decoded as a text string). Never followed by the
+  library. -/
   | uri (uri : String)
   /-- Another action, by its `/S` name (`GoToR`, `Launch`, `JavaScript`, …; never run). -/
   | action (kind : String)
   deriving Repr, Inhabited
+
+/-- **Bytes as a string, one character per byte** (byte `b` becomes U+00`b`; ISO 8859-1): a
+lossless carrier for byte strings that are not text strings, such as a `/URI` (`Target.uri`). -/
+def byteString (bs : List UInt8) : String := String.ofList (bs.map fun b => Char.ofNat b.toNat)
+
+#guard byteString [0x68, 0xE9, 0x00] == "h\u00E9\u0000" &&
+  (byteString [0x68, 0xE9]).toList.map (·.toNat) == [0x68, 0xE9]
 
 /-- The API target of a core target. -/
 def Target.ofCore {n : Nat} : Doc.Nav.Target n → Target
@@ -542,7 +552,7 @@ def Target.ofCore {n : Nat} : Doc.Nav.Target n → Target
     | some i => .page i.val dst.fit
     | Option.none => .danglingDest dst.fit
   | .unresolved nm => .unresolved (textString nm)
-  | .uri u => .uri (textString u)
+  | .uri u => .uri (byteString u)
   | .action k => .action (String.fromUTF8? ⟨k.toArray⟩ |>.getD "?")
 
 /-- The target of an outline item or annotation dictionary: `Core.Doc.Nav.targetOf` (`/Dest`,
