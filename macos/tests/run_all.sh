@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
 # Task 11.3a5: every C API v2 check in one go, headless (no window, no AppKit).
-#   macos/tests/run_all.sh
+#   macos/tests/run_all.sh [--no-build]
+# --no-build: reuse the app build macos/build.sh just made (CI) instead of letting run.sh run
+#   macos/build.sh again (SAFEPDF_MACOS_PREBUILT=1); the other suites build only Lean targets.
 # (a) compiles all_headers.c (all four headers) with -Wall -Wextra -Werror,
 # (b) runs run.sh, run_view.sh, run_marks.sh and run_select.sh in turn,
 # (c) lists the global symbols the four safepdf_*.o objects define (nm -g -U) and fails on a
 #     duplicate, since the app links all four together.
 # Exits non-zero on any failure and prints one summary line.
 set -uo pipefail
+
+case "${1:-}" in
+  --no-build) export SAFEPDF_MACOS_PREBUILT=1 ;;
+  "") ;;
+  *) echo "usage: $0 [--no-build]" >&2; exit 2 ;;
+esac
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 macos="$(dirname "$here")"
