@@ -455,6 +455,40 @@ and there is no linux-aarch64 build, so under Rosetta the viewer rightly refuses
   the suites stay green; the phase PR's merge closes #41–#45, #48 and #49
   (ledger Phase 18).
 
+### Phase 20 — Windows port, part 1 (no Windows machine needed)
+
+(Added 2026-12-14 at the human's request.) Bring SafePDF — inspector, confined worker, Tk
+viewer — to `windows-x86_64`, with every step done from a Linux checkout: Windows execution
+happens only on GitHub's `windows-latest` runners, driven by pushes and watched runs.
+
+- A `windows` CI job: the pinned toolchain, `lake build`, tests and the fuzz smoke green;
+  a `.gitattributes` keeps goldens byte-stable on CRLF checkouts.
+- Windows worker confinement: the **spawner** applies it at process creation (restricted
+  token or AppContainer plus a job object carrying the memory/CPU fences), and the worker
+  **verifies** its confinement and keeps refusing to serve unconfined (exit 4) — the
+  inverse of the Linux/macOS self-confinement, decided and recorded first (ledger 20.1).
+  Confinement probes run on the Windows runner.
+- Stop reasons without POSIX signals (exit codes and NTSTATUS crash values); the Tk viewer
+  against the same pinned Tcl/Tk 9.0.4 sources; `windows-x86_64` release artifacts (the
+  inspector archive and a full `SafePDF-windows-x86_64.zip` bundle job).
+- Honest docs: built and CI-checked, not yet verified on a Windows machine (that is
+  Phase 21); unsigned, so SmartScreen warns; what the confinement covers and what not.
+- **M20**: the Windows CI job green on every suite; the confinement probes pass on the
+  runner; a release dry run builds the Windows artifacts; the existing platforms stay
+  green (ledger Phase 20).
+
+### Phase 21 — Windows port, part 2 (on the Windows machine; gated)
+
+Machine-gated: the ledger phase's preflight must see Windows (`uname -s` →
+`MINGW*`/`MSYS*`/`CYGWIN*`, or `%OS%` = `Windows_NT`) before any task of it is selected;
+on Linux or macOS the loop finishes Phase 20, records one Blocked line and ends. On the
+machine: the full local gate, interactive viewer verification over the pinned corpus
+subset, local confinement and stop-reason verification, the fresh-unzip user experience
+(SmartScreen recorded; code signing put to the human), the fixes that fall out, and the
+docs flip from "CI-checked" to "verified", naming machine, OS build and commit.
+
+- **M21**: ledger Phase 21.
+
 ### Tier 2 / later
 CCITT fax + JBIG2 (in Lean), JPEG 2000, Type 3 fonts, Separation/DeviceN, blend modes,
 optional content groups, tagged-PDF reading order, accessibility export.
@@ -569,7 +603,11 @@ safe-pdf/
    (the human, 2026-12-10). Its design decisions (17.1) are in the ledger's Decisions. It
    brings its own capability scan instead of waiting for Phase 13's environment scan, and
    bib-lean is removed so that `no_network` is unconditional.
-4. Phase 18 (audit response, §6) is the loop's current scope (`Loop scope: phases 18–18`):
-   close the external audit's issues #41–#45 and the Linux-test issues #48–#49 from main,
-   independent of the open phase PRs; the Tcl pipe/`interp` hardening, the App Sandbox and
-   a TSYNC-free filter for Rosetta stay the human's to schedule.
+4. Phase 18 (audit response, §6) ran as the loop's scope and merged (PR #47, 2026-12-14):
+   the external audit's issues #41–#45 and the Linux-test issues #48–#49 are closed; the
+   Tcl pipe/`interp` hardening, the App Sandbox and a TSYNC-free filter for Rosetta stay
+   the human's to schedule.
+5. Phases 20–21 (Windows port, §6) are the loop's scope (`Loop scope: phases 20–21`),
+   independent of the open PRs, #50 (Phase 19) included. Phase 20 runs entirely from a
+   Linux checkout — Windows execution only on `windows-latest` CI; Phase 21 is gated on a
+   real Windows machine and is skipped, with one Blocked line, anywhere else.
