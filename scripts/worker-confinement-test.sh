@@ -13,8 +13,9 @@
 #      (`Worker.spawn`: empty environment, cwd /) plus an unconfined control child. The
 #      confined child must be denied: reading /etc/hosts, re-reading a font file it read at
 #      startup, creating a file in /tmp, listing /, connecting to the parent's port, seeing
-#      SAFEPDF_PROBE_TOKEN, spawning /bin/echo; and must still run a thread and render page
-#      1. The control child must be allowed all of them (the probes can detect access).
+#      SAFEPDF_PROBE_TOKEN, spawning /bin/echo, and on Linux reading the parent's RLIMIT_CPU
+#      with prlimit64 (EPERM; task 18.1, issue #41); and must still re-arm its CPU fence and
+#      read its own limit (prlimit64 pid 0), run a thread and render page 1. The control child must be allowed all of them (the probes can detect access).
 # Every probe line is printed. Rendering through the confined worker byte-for-byte against
 # in-process rendering is the `worker` suite of `lake exe tests`; the same checks as here
 # are the `worker-confinement` suite.

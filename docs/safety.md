@@ -99,7 +99,8 @@ with an empty environment and `/` as working directory, and can kill it at any t
      read/write/readv/writev/close/lseek/fstat on existing descriptors, memory
      (mmap/munmap/mremap/mprotect/madvise/brk), threads (futex, `clone` only with
      `CLONE_THREAD`, `clone3` → ENOSYS so glibc falls back), signals to itself only,
-     clocks/sleep/getrandom, exit. Everything else — `open`/`openat`/`openat2`, `socket`,
+     `prlimit64` (self only: pid argument 0, any other pid fails with EPERM — task 18.1,
+     issue #41; the CPU fence re-arms through it), clocks/sleep/getrandom, exit. Everything else — `open`/`openat`/`openat2`, `socket`,
      `connect`, `execve`, `fork`, `ptrace`, `kill`, `ioctl`, `pipe` … — fails with EPERM;
      a foreign architecture or an x32 call kills the process. `newfstatat`/`statx` are
      allowed because glibc implements `fstat` with them, so a compromised worker can learn a

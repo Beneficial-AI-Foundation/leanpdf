@@ -12,7 +12,9 @@ Drives the built executables (default targets `worker` and `worker-probe`):
   the worker is confined (file reads, a file re-read after startup, file creation, directory
   listing, a TCP connect to 127.0.0.1, the token variable and process spawning all denied;
   a thread and a render still work), and the unconfined control child is allowed all of
-  them. `scripts/worker-confinement-test.sh` runs the same probe and prints every line.
+  them. On Linux (task 18.1, issue #41) the confined child's `prlimit64` on the parent's pid
+  fails with the filter's EPERM, while its own (pid 0) re-arms the CPU fence and reads its
+  limit back; the control child may read the parent's limit. `scripts/worker-confinement-test.sh` runs the same probe and prints every line.
 
 Rendering through the confined worker is also covered by the `worker` suite (renders
 byte-equal to in-process rendering), since every `worker` now confines itself.
@@ -64,6 +66,15 @@ def probe (p : System.FilePath) : IO Nat := do
   f := f + (← check "control child: no denied probe" ((denied ctl).isEmpty))
   f := f + (← check "confined child: render still works"
     (conf.any (·.startsWith "probe render page 1: ALLOWED")))
+  -- Task 18.1 (issue #41): prlimit64 only on the calling process (Linux; macOS has none).
+  if !System.Platform.isOSX then
+    let foreign (ls : List String) := ls.filter (·.startsWith "probe prlimit64 RLIMIT_CPU of pid")
+    f := f + (← check "confined child: prlimit64 on the parent's pid denied with EPERM"
+      ((foreign conf).length == 1 && (foreign conf).all (·.contains ": denied (denied: EPERM)")))
+    f := f + (← check "control child: prlimit64 on the parent's pid allowed"
+      ((foreign ctl).length == 1 && (foreign ctl).all (·.contains ": ALLOWED (ok: ")))
+    f := f + (← check "confined child: CPU fence re-armed and own limit read (prlimit64 pid 0)"
+      (conf.any (·.startsWith "probe re-arm CPU fence, prlimit64 RLIMIT_CPU of self: ALLOWED")))
   return f
 
 /-- Run the suite. -/
