@@ -1031,7 +1031,8 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   reopen through the **strict** parser (`Api.openBytes`, repair refused), and reading our
   marks back must give every mark of the store (page, kind, colour, text, geometry within
   1/500; a comment takes its highlight's colour), each written one exactly once, and no
-  deleted one. Then the bytes go to a fresh temporary file in the same
+  deleted one; and the reopened page list must be the original's (`Save.pageCheck`: the same
+  `(num, gen)` in the same order). Then the bytes go to a fresh temporary file in the same
   directory, which is renamed over the target (never truncated in place; on failure the
   temporary file is removed). The written file is then opened in place of the old one, on the
   same page (selection, search and history are reset as on any open).
@@ -1044,6 +1045,22 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   saved. Saved marks are **drawn by the renderer** from their appearance streams (so they are
   not multiplied in again and their note icons are not canvas items); they can be selected and
   a note's popup shows its text. Other annotations are only rendered.
+* **Only notes are superseded** (22.2, finding G6 of `docs/review-2-response.md`): a crafted
+  file can point a page's `/Annots` at any object and give it `/NM safepdf-mark-N`, so an edit
+  of that "mark" would re-emit the object as an annotation. Three checks stop that: an
+  `/Annots` entry is read as one of ours only when its `/Type` is absent or `/Annot`
+  (`Save.annotTyped`: a catalog, a page-tree node, a font… is never offered as a mark), and a
+  highlight's `/Popup` is used only when its target is a `/Subtype /Popup` annotation
+  (`Save.isPopupDict`; another target is ignored and an edit gives the highlight a fresh
+  popup); the writer refuses to supersede an object number the newest trailer names as
+  `/Root`, `/Info` or `/Encrypt` (`Write.Incremental.trailerNames` in `supOk`); and the page
+  list check above refuses a save that would change the page tree. Fixtures:
+  `Tests/adversarial/save/` (suite `save-roles`). **Limit**: a crafted file can still give one
+  object two roles that none of these checks sees — a dictionary without `/Type` that is both
+  an annotation of ours and, say, the catalog's `/AcroForm` dictionary, an `/OCProperties`
+  entry or another page's resource — and an edit of that note supersedes it in its other role
+  too. No check short of a scan of every reference in the document sees the second role; the
+  original revision stays intact at the start of the file (C7), so nothing is lost from it.
 * **Saved marks are editable** (9.5g): recolour (Highlight menu, pop-over swatch, edit
   bubble), Delete (deleting a highlight also deletes its comment) and note text edits work
   on them as on new marks and make the document dirty (`Store.changedSaved`,
