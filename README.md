@@ -94,7 +94,10 @@ operating system and the hardware; confinement of the worker is tested, not prov
 * **Not covered:** the interpreter that performs the operations (audited, not proved), the
   window toolkit and Swift app, the operating system and the hardware.
 
-The full list of promises, each with its Lean theorem, is in [specs.csv](specs.csv).
+The full list of promises, each with its Lean name, is in [specs.csv](specs.csv). That file is
+generated from the `/--PRIMARY SPEC` docstrings in `SRC/LEAN/SPECS/SPECS_FOR_HUMANS/` by
+`SRC/TOOLS/specs_csv.py` and checked in CI; it is never edited by hand (see
+[SRC/DOC/specs-csv.md](SRC/DOC/specs-csv.md)).
 
 ## What "verified" means here
 

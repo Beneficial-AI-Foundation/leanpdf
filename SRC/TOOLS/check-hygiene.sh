@@ -93,4 +93,15 @@ if [ "$capscan" = 1 ]; then
     SRC/TOOLS/capscan-fixtures/run.sh -q || status=1
   fi
 fi
+
+# specs.csv is generated from the /--PRIMARY SPEC docstrings (task 19.4b; the VeriApps Guide,
+# Appendix C.1: "run the check in your tests"): the generator's fixtures, then no drift.
+cd "$repo"
+python3 -I SRC/TOOLS/specs_csv.py --selftest >/dev/null || { echo "specs.csv: generator selftest failed" >&2; status=1; }
+if python3 -I SRC/TOOLS/specs_csv.py --check; then
+  echo "hygiene: specs.csv matches the specs (SRC/LEAN/SPECS/SPECS_FOR_HUMANS)"
+else
+  echo "specs.csv is stale: run python3 -I SRC/TOOLS/specs_csv.py --output specs.csv" >&2
+  status=1
+fi
 exit $status

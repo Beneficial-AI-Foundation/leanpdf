@@ -79,6 +79,13 @@ jobs:
       - name: Proof hygiene guard
         run: SRC/TOOLS/check-hygiene.sh
 
+      # Task 19.4b: specs.csv is generated from the /--PRIMARY SPEC docstrings, never edited
+      # by hand (also checked by check-hygiene.sh above; this step names the failure).
+      - name: specs.csv is up to date
+        run: |
+          python3 -I SRC/TOOLS/specs_csv.py --selftest
+          python3 -I SRC/TOOLS/specs_csv.py --check
+
       - name: Adversarial corpus is up to date
         run: python3 -I SRC/TEST/adversarial/generate.py --check
 
