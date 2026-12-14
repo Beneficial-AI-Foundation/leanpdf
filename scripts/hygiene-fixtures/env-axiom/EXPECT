@@ -1,0 +1,3 @@
+env
+bogus (SafePdf.Repair): axiom declaration
+t (SafePdf.Repair): depends on disallowed axiom(s): bogus

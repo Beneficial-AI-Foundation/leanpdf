@@ -1,0 +1,9 @@
+source
+Evasion.lean:5: forbidden implemented_by
+Evasion.lean:6: forbidden axiom declaration
+Evasion.lean:7: forbidden admit
+Evasion.lean:8: forbidden native_decide
+Evasion.lean:9: forbidden @[extern]
+Evasion.lean:10: forbidden panic
+Evasion.lean:11: forbidden dbg_trace
+Evasion.lean:12: forbidden debug.skipKernelTC
