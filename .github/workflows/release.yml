@@ -42,10 +42,12 @@ jobs:
             target: linux-x86_64
           - os: ubuntu-24.04-arm  # GitHub's arm64 Linux runner
             target: linux-aarch64
-          - os: macos-14          # Apple silicon
+          # macOS: Apple silicon only, on a current runner (task 18.12, the human's choice
+          # 2026-12-14). The macos-14 entry was cancelled at start and the Intel macos-13
+          # entry sat queued 24 h in every earlier run, so publish never ran; GitHub is
+          # retiring its Intel runners, so there is no macos-x86_64 inspector any more.
+          - os: macos-15          # Apple silicon
             target: macos-arm64
-          - os: macos-13          # Intel
-            target: macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
