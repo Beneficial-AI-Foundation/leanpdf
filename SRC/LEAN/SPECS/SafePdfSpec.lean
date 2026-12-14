@@ -15,6 +15,14 @@ import MODELS.ObjectStream
 import MODELS.Content
 import MODELS.RepairAgree
 import SPECS_FOR_HUMANS.Correctness.ReadingThePdfFormat
+import MODELS.FlateWork
+import MODELS.Write
+import SPECS_FOR_HUMANS.Stability.SizeAndWorkLimits
+import SPECS_FOR_HUMANS.Correctness.PageImageAndPositions
+import SPECS_FOR_HUMANS.Correctness.SavingNotes
+import SPECS_FOR_HUMANS.Correctness.TextAndSearch
+import SPECS_FOR_HUMANS.Correctness.UndoAndRedo
+import SECONDARY_SPECS.MemoryBookkeeping
 
 /-!
 # SafePdfSpec — what is promised about safe-pdf

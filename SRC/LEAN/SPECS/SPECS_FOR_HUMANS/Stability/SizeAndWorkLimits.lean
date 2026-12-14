@@ -1,0 +1,68 @@
+import SafePdf.Core.Filter
+import SafePdf.Core.Doc
+import SafePdf.Quarantine.DCT
+import SafePdf.Api
+import MODELS.FlateWork
+
+/-!
+# Stability: size and work limits (primary specs)
+
+Plan.md §3 S3 (bounded memory and time), §10; the VeriApps Guide's Appendix C.3.1 (each
+primary spec is a `def … : Prop` directly after its PRIMARY SPEC docstring, proved under
+the same name in `SafePdfProof.ForHumans.Stability.SizeAndWorkLimits`). Ledger task 19.3c,
+Decisions 19.1c (STORE-4: the decode budget is per operation, not per document) and 19.3.
+
+Each statement is exactly that of an existing theorem: `page_contents_within_budget`
+(`SafePdf.Spec.Budget`), `decodeStream_size_le` (`SafePdf.Core.Filter`), `flateDecodeW_steps_le`
+(`SafePdf.Spec.FlateWork`, about the counted decoder of `MODELS.FlateWork`), `decode_pixels`
+(`SafePdf.Quarantine.DCT`) and `outline_bounded` (`SafePdf.Api`).
+-/
+
+namespace SafePdfSpec
+
+open SafePdf
+
+/--PRIMARY SPEC
+When one page's content is unpacked successfully from a fresh allowance, the pieces together come to at most that allowance: 1 GiB under the default limits. The allowance belongs to an operation, not to the document: each operation that unpacks data (such as showing a page, extracting its text or reading an attachment) starts a new one, so more than 1 GiB can be unpacked from one file over a session. The bound is on the data handed back, not on memory used while unpacking.
+(primary-spec)
+-/
+def page_contents_within_budget : Prop :=
+  ∀ {doc : Core.Doc.Doc} {limits : Limits} {page : Core.Doc.Page} {parts : List ByteArray},
+    (doc.decodeContentsB limits (Core.Filter.Budget.init limits) page).1 = .ok parts →
+    (parts.map ByteArray.size).sum ≤ limits.maxDecodedTotalBytes
+
+/--PRIMARY SPEC
+Each compressed block of data in a PDF that is unpacked successfully comes out no larger than the size limit, 256 MiB by default. For JPEG, JPEG 2000, JBIG2 and CCITT fax images the result is still the compressed picture, which a separate decoder expands later (the JPEG decoder's own limit is the image-size entry below). The bound is on the data handed back on success, not on memory used while unpacking or before an error.
+(primary-spec)
+-/
+def decodeStream_size_le : Prop :=
+  ∀ {limits : Limits} {d : Dict} {raw : ByteArray} {strict : Bool} {r : Core.Filter.Decoded},
+    Core.Filter.decodeStream limits d raw strict = .ok r →
+    r.bytes.size ≤ limits.maxDecodedStreamBytes
+
+/--PRIMARY SPEC
+Unpacking the most common kind of compressed data (Flate) takes at most 3360 counted steps per input byte, plus a fixed amount set by the size limit, whether it succeeds, finds damaged data or hits the limit. The steps are counted by a copy of the decoder that a separate theorem proves gives the same result as the real one; a step is a unit of work in the proof's cost model, not a machine instruction, a memory allocation or a measure of time.
+(primary-spec)
+-/
+def flateDecodeW_steps_le : Prop :=
+  ∀ (limits : Limits) (input : ByteArray) (checkAdler : Bool),
+    (Spec.FlateWork.flateDecodeW limits input checkAdler).2 ≤
+      3360 * input.size + 3 * limits.maxDecodedStreamBytes + 12163
+
+/--PRIMARY SPEC
+A JPEG image that decodes successfully never has more pixels (width times height) than the image-size limit. Memory used while decoding is not part of this statement.
+(primary-spec)
+-/
+def decode_pixels : Prop :=
+  ∀ {limits : Limits} {ct : Option Int} {d : ByteArray} {scale : Nat}
+    {img : Quarantine.DCT.Image},
+    Quarantine.DCT.decode limits ct d scale = .ok img → img.w * img.h ≤ limits.maxImagePixels
+
+/--PRIMARY SPEC
+The table of contents (outline) handed back never has more entries than the file's index of objects has entries (free entries included), so entries that point at each other cannot make it grow without end. The bound is on the result, not on the work of building it.
+(primary-spec)
+-/
+def outline_bounded : Prop :=
+  ∀ (d : Api.Document), (Api.outline d).length ≤ d.doc.file.objectCount
+
+end SafePdfSpec

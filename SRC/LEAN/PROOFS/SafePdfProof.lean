@@ -37,3 +37,9 @@ import SafePdfProof.ForHumans.PrivacySecurity.ShownLinkAddresses
 import SafePdfProof.ForHumans.PrivacySecurity.WhichFilesTheAppTouches
 import SafePdfProof.ForHumans.PrivacySecurity.WindowToolkitCommands
 import SafePdfProof.ForHumans.Correctness.ReadingThePdfFormat
+import SafePdfProof.ForHumans.Stability.SizeAndWorkLimits
+import SafePdfProof.ForHumans.Correctness.PageImageAndPositions
+import SafePdfProof.ForHumans.Correctness.SavingNotes
+import SafePdfProof.ForHumans.Correctness.TextAndSearch
+import SafePdfProof.ForHumans.Correctness.UndoAndRedo
+import SafePdfProof.ForHumans.Secondary.MemoryBookkeeping
