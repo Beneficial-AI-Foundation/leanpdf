@@ -154,12 +154,19 @@ def strict_files(root):
     return strict
 
 
+PLAIN_COMPONENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*$")
+
+
 def strict_modules(root):
-    """Dotted module names of the strict files under `root`."""
+    """Dotted module names of the strict files under `root`, a component that is not a plain
+    identifier in French quotes (`SPECS_FOR_HUMANS.«Privacy & Security».X`, task 19.3a), so
+    envscan.lean's `String.toName` reads it."""
     mods = []
     for f, src in sorted(strict_files(root).items()):
         rel = os.path.relpath(f, src)
-        mods.append(rel[:-len(".lean")].replace(os.sep, "."))
+        parts = rel[:-len(".lean")].split(os.sep)
+        mods.append(".".join(c if PLAIN_COMPONENT.match(c) else "\u00ab" + c + "\u00bb"
+                             for c in parts))
     return mods
 
 
