@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Proof-hygiene guard (Plan.md section 3 rule 3, task 0.3). Run from the repo root.
-#   scripts/check-hygiene.sh [--root DIR] [--no-axioms] [--no-capscan]
+#   scripts/check-hygiene.sh [--root DIR] [--no-axioms] [--no-envscan] [--no-capscan]
 # --root DIR    scan DIR instead of the current directory (for testing the guard itself)
 # --no-axioms   skip the `#print axioms` check (it needs built .oleans in the main checkout)
+# --no-envscan  skip the environment scan of the strict modules (task 18.5, scripts/envscan.lean:
+#               elaborated constants, so macro output is seen; it needs built .oleans) and its
+#               planted fixtures (scripts/test-hygiene.sh). It always runs on the repository.
 # --no-capscan  skip the capability scan (task 17.3b, scripts/capscan.lean): it builds the
 #               .oleans of the shipped executables' root modules (SafePdfViewer, SafePdfWorker,
 #               SafePdfInspect; no Tk needed, only linking `viewer` needs Tk), runs the scan's
@@ -14,13 +17,15 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(dirname "$here")"
 root="."
 axioms=1
+envscan=1
 capscan=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) root="${2:?--root needs a directory}"; shift 2 ;;
     --no-axioms) axioms=0; shift ;;
+    --no-envscan) envscan=0; shift ;;
     --no-capscan) capscan=0; shift ;;
-    *) echo "usage: $0 [--root DIR] [--no-axioms] [--no-capscan]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--root DIR] [--no-axioms] [--no-envscan] [--no-capscan]" >&2; exit 2 ;;
   esac
 done
 
@@ -36,6 +41,15 @@ if [ "$axioms" = 1 ]; then
     echo "axioms: scripts/axioms.lean failed to elaborate" >&2
     status=1
   fi
+fi
+
+if [ "$envscan" = 1 ]; then
+  (
+    cd "$repo"
+    # shellcheck disable=SC2046  # one argument per strict module
+    lake env lean --run scripts/envscan.lean $(python3 -I "$here/hygiene.py" modules) || exit 1
+    scripts/test-hygiene.sh -q || exit 1
+  ) || status=1
 fi
 
 if [ "$capscan" = 1 ]; then

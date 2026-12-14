@@ -50,6 +50,35 @@ no panics, no `sorry` — and the properties are machine-checked theorems, not g
 | C7 conservative writes | **proven**, per rule | `writeAnnots doc marks = bytes ++ update`; for the add-only writer the strict re-parse yields every original object unchanged (xref-entry *and* value level: `c7`, `c7Value'`); edit/delete (`c7Update`) supersedes objects by design, and the preserved prefix means a deleted note's text stays recoverable in the file (§4); validated by re-opening before anything is written |
 | Raster faithfulness | tested, not proven (by design) | pixel differential vs MuPDF: 2,435/2,450 corpus pages within threshold (99.39%, M7) |
 
+**How the core's rules are checked** (`scripts/check-hygiene.sh`, CI on every commit; issue #43,
+task 18.5). The strict modules are `Core/`, `Spec/`, `Repair.lean`, `Api.lean` and `Quarantine/`.
+* *Source scan* (`scripts/hygiene.py scan`): regexes over the text with comments and strings
+  blanked — `partial`, `unsafe`, `panic`/`panic!`, `ident!` and `xs[i]!`, `sorry`, `admit`,
+  `axiom`, `@[extern]`, `implemented_by`, `native_decide`/`ofReduceBool`, `dbg_trace`,
+  `debug.skipKernelTC`. It reads text only: a macro (defined in a non-strict module) that expands
+  to any of these, or `xs[0]!` inside `s!"{…}"`, passes it.
+* *Environment scan* (`scripts/envscan.lean`): imports the built strict modules and checks every
+  constant they define after elaboration, so macro output is seen. It rejects `partial` (an
+  opaque constant with an `_unsafe_rec` twin), `unsafe` constants (a hand-made `f._unsafe_rec`
+  included), `@[implemented_by]`, `@[extern]`, `axiom` declarations (incl. the one
+  `native_decide` generates), any dependency on an axiom outside the three (followed
+  transitively: `sorryAx` from `sorry`/`admit`, a user axiom), `IO`/`ST` in types or bodies
+  (except `Api.openFile`), and direct references to `panic*`, the `dbg*` trace functions and any
+  constant whose name ends in `!` (`getElem!`, `get!`, `head!`, …). Planted fixtures
+  (`scripts/test-hygiene.sh`, `scripts/hygiene-fixtures/`) — one per trick, plus the auditor's
+  evasion file rebuilt — fail it; a clean fixture passes. Two `deriving Repr` instances of nested
+  inductives are `partial` today and are listed by name in the scan (display only; a stale entry
+  fails).
+* *What neither scan checks:* code that runs at **elaboration time** and leaves no constant
+  (`#eval`, `run_cmd`, a custom elaborator or macro from a non-strict module); options a macro
+  emits that change checking without a trace — `set_option debug.skipKernelTC` adds
+  declarations the kernel never checked (the backstop is CI's `scripts/lean4lean-check.sh`,
+  which re-type-checks every declaration of `SafePdf.*` with a second kernel); calls made
+  indirectly — the run-time rules apply to **direct** references only, so a strict definition
+  calling a non-strict project function, or a library function, that panics or traces passes
+  (only axioms are followed transitively); and constants outside the strict modules (the
+  shell), which only the axiom audit and the capability scan cover.
+
 ### 2.3 Architecture that keeps the proofs meaningful
 
 * **Typed boundaries**: once xref resolution produces an object, downstream layers receive

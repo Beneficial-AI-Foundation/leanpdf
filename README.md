@@ -51,8 +51,15 @@ In short:
   2,450 corpus pages within threshold), font rasterization quality, float-level behaviour of
   the rasterizer, and the cryptographic primitives (against published test vectors).
 
-Top-level theorems depend only on `propext`, `Classical.choice` and `Quot.sound`; the hygiene
-guard (`scripts/check-hygiene.sh`) checks this and the core's coding rules on every commit.
+Top-level theorems depend only on `propext`, `Classical.choice` and `Quot.sound`. The hygiene
+guard (`scripts/check-hygiene.sh`, every commit) checks this with the axiom audit, and the
+core's coding rules with two scans: a source scan (regexes over text, comments and strings
+blanked) and an environment scan of the built core modules (`scripts/envscan.lean`), which sees
+what macros expand to — `partial`, `unsafe`, `@[implemented_by]`, `@[extern]`, axioms (incl.
+`sorry`/`admit`/`native_decide`), direct calls to `panic`, `dbg_trace` and `!` operations.
+Neither sees code run at elaboration time, options such as `debug.skipKernelTC` emitted by a
+macro, or panics inside functions the core calls outside its own modules; safety.md §2.2 lists
+the limits.
 [docs/safety.md](docs/safety.md) gives the safety account and its limits.
 
 ### Deliberately left out
