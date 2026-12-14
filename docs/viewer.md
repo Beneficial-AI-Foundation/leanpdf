@@ -32,10 +32,22 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   task 9.r1) at Automatic Zoom on page 1, or, in the other view modes, one page or two side by side
   (see *View modes* below; `SAFEPDF_VIEWER_VIEW=single|continuous|facing|continuous-facing`
   sets the one for files without `/PageLayout`) —, a status line (file, page, zoom, rotation, pixel size, render time
-  or "from cache", notes, the view mode when it is not the default, notes about open settings
-  that were not honoured, or the error). Every open starts afresh (task 9.r8): a mode or zoom
+  or "from cache", notes, the view mode when it is not the default, the file's flags (below),
+  notes about open settings that were not honoured, or the error). Every open starts afresh (task 9.r8): a mode or zoom
   chosen for one file does not carry over to the next; only the reopen after Save keeps them.
 * Title: `NAME - page k/n - SafePDF`, with page labels `NAME - page iii (3/120) - SafePDF`.
+* **Repaired and encrypted files are flagged** (task 22.4, review finding H6; the macOS title
+  bar's *Repaired* and *Encrypted*): a file opened by the repair path (`Document.repaired`)
+  or decrypted with the empty user password (`Document.encrypted`) gets the flags after its
+  name in the title, `NAME (repaired) - page k/n - SafePDF`, `NAME (encrypted) - …`, or
+  `NAME (repaired, encrypted) - …` (`State.flagText`, `#guard`s on `State.title`), and the
+  status line says what they mean after the page notes (`State.flagNote`):
+  `; repaired (the file is damaged: it was opened by the repair path and may not show as its
+  author intended)`, `; encrypted (opened with the empty user password)` — also after "the
+  document has no pages" for a file without pages. The flags come from the viewer's own open
+  (the GUI process parses the file itself; the document worker is not asked), are cleared by
+  the next open and by Close, and are absent from the title of a file that failed to open.
+  Smoke case "22.4 repaired/encrypted flags".
 * About (task 10.5): the app presents as **SafePDF** (the executable stays `viewer`). Help → About SafePDF (all platforms; on macOS also the application menu's About, `tkAboutDialog`) opens a message box. The macOS application menu's own name comes from the process (`viewer`) until a bundle exists (task 11.x).
 * Pages are rendered by `Core.Raster.Glyph.renderDocPage` (fresh budget per page, CropBox and
   `/Rotate` honoured, the user rotation added with `rotAdd`).
