@@ -3,9 +3,9 @@
 # Run from the repo root:  scripts/capscan-fixtures/run.sh [-q]
 #   -q  print each scan's output only when its verdict is unexpected (used by check-hygiene.sh)
 #
-# Compiles the fixture modules under scripts/capscan-fixtures/CapscanFixture/ (they import only
+# Compiles the fixture modules under SRC/LEAN/TOOLS/capscan-fixtures/CapscanFixture/ (they import only
 # Init/Std, a few seconds) into a temporary directory with `lean -o`, then runs the real scan
-# (scripts/capscan.lean: environment import, graph extraction, check) on them as executables of a
+# (SRC/LEAN/TOOLS/capscan.lean: environment import, graph extraction, check) on them as executables of a
 # fixture project whose interpreter is CapscanFixture.Run, and checks each verdict:
 #   clean     main reaches files/clock only through Run; refs and tasks  -> pass
 #   bad-fs    IO.FS.readFile in a partial def outside Run                 -> fail
@@ -25,6 +25,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
+fxdir="$repo/SRC/LEAN/TOOLS/capscan-fixtures"   # the fixture modules (task 19.2a: Lean under SRC/LEAN)
 cd "$repo"
 quiet=0
 if [ "${1:-}" = "-q" ]; then quiet=1; fi
@@ -35,7 +36,7 @@ lp="$(lake env printenv LEAN_PATH)"
 export LEAN_PATH="$tmp:$lp"
 mkdir -p "$tmp/CapscanFixture"
 for m in Run Clean BadFs BadNet BadInit FfiLib FfiUtil FfiPlanted; do
-  lean -R "$here" -o "$tmp/CapscanFixture/$m.olean" "$here/CapscanFixture/$m.lean"
+  lean -R "$fxdir" -o "$tmp/CapscanFixture/$m.olean" "$fxdir/CapscanFixture/$m.lean"
 done
 
 common=(--project CapscanFixture --run CapscanFixture.Run --olean-dir "$tmp")
@@ -44,7 +45,7 @@ status=0
 expect() {
   local name="$1" want="$2"; shift 2
   local got=0
-  out="$(lean --run scripts/capscan.lean "${common[@]}" "$@" 2>&1)" || got=$?
+  out="$(lean --run SRC/LEAN/TOOLS/capscan.lean "${common[@]}" "$@" 2>&1)" || got=$?
   if [ "$quiet" = 0 ] || [ "$got" != "$want" ]; then printf '%s\n' "$out" | sed 's/^/    /'; fi
   if [ "$got" = "$want" ]; then
     echo "[ok] $name: exit $got as expected"

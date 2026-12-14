@@ -64,19 +64,19 @@ In short:
   which the theorem does not cover; saved annotations as a
   conservative incremental update (the original bytes stay a prefix); repair agrees with the
   strict parser under explicit hypotheses (a successful strict parse always wins; C4 as first
-  sketched is false, see `SafePdf/Spec/RepairAgree.lean`).
+  sketched is false, see `SRC/LEAN/PROOFS/SafePdfProof/Spec/RepairAgree.lean`).
 * **Tested, not proven:** rendering faithfulness (pixel comparison against MuPDF: 2,435 of
   2,450 corpus pages within threshold), font rasterization quality, float-level behaviour of
   the rasterizer, and the cryptographic primitives (against published test vectors).
 
 Every theorem in the `SafePdf` modules depends only on `propext`, `Classical.choice` and
 `Quot.sound`. The hygiene guard (`scripts/check-hygiene.sh`, every commit) checks this with the
-axiom audit (`scripts/axiom-audit.lean`), which recomputes the axioms of every declaration of
+axiom audit (`SRC/LEAN/TOOLS/axiom-audit.lean`), which recomputes the axioms of every declaration of
 every `SafePdf*` module from its proof terms — by rule, not from a list (12,719 theorems), so a
 new theorem is covered without any edit; it cannot see code swapped in at run time
 (`@[implemented_by]`, `@[extern]`), which the scans below look for. The guard checks the core's
 coding rules with two scans: a source scan (regexes over text, comments and strings
-blanked) and an environment scan of the built core modules (`scripts/envscan.lean`), which sees
+blanked) and an environment scan of the built core modules (`SRC/LEAN/TOOLS/envscan.lean`), which sees
 what macros expand to — `partial`, `unsafe`, `@[implemented_by]`, `@[extern]`, axioms (incl.
 `sorry`/`admit`/`native_decide`), direct calls to `panic`, `dbg_trace` and `!` operations.
 Neither sees code run at elaboration time, options such as `debug.skipKernelTC` emitted by a
@@ -206,16 +206,20 @@ limits.
 
 | Path | Contents |
 |---|---|
-| `SafePdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
-| `SafePdf/Spec/` | Denotational specifications and the theorems |
-| `SafePdf/Repair.lean` | The lenient path for damaged files (total, bounded, conservative) |
-| `SafePdf/Api.lean` | The library API (`safe-pdf-core`) |
-| `SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
-| `SafePdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
-| `apps/` | The executables' root modules (`main` only), outside the `SafePdf` library so that VeriLib's probe-lean accepts the layout |
+| `SRC/LEAN/CODE/SafePdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
+| `SRC/LEAN/SPECS/` | What is promised (library `SafePdfSpec`; filled by the spec tree of Phase 19) |
+| `SRC/LEAN/PROOFS/SafePdfProof/Spec/` | Denotational specifications and the theorems (library `SafePdfProof`; the code never imports it) |
+| `SRC/LEAN/CODE/SafePdf/Repair.lean` | The lenient path for damaged files (total, bounded, conservative) |
+| `SRC/LEAN/CODE/SafePdf/Api.lean` | The library API (`safe-pdf-core`) |
+| `SRC/LEAN/CODE/SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
+| `SRC/LEAN/CODE/SafePdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
+| `SRC/LEAN/APPS/` | The executables' root modules (`main` only), outside the `SafePdf` library so that VeriLib's probe-lean accepts the layout |
 | `macos/` | The native macOS app (Swift), its C API headers and C tests |
 | `c/` | Small C shims (Tk, worker sandbox) |
-| `Tests/` | Unit and property suites, golden files, fuzzing, adversarial inputs |
+| `SRC/LEAN/TEST/Tests/` | Unit and property suites, the fuzz driver |
+| `SRC/LEAN/TOOLS/` | The Lean guards (axiom audit, environment and capability scans), benchmarks, their fixtures |
+| `SRC/LEAN/EXAMPLES/` | Example client of the library API |
+| `Tests/` | Test data: golden files, adversarial inputs, differential tooling |
 | `scripts/` | Guards, benchmarks, corpus and differential tooling, viewer smoke tests (Tk and macOS) |
 | `docs/` | API, viewer, safety account, comparisons, proof patterns, deviations from the spec |
 | `corpus/` | Manifest of the evaluation corpus (the PDFs themselves are downloaded, not committed) |

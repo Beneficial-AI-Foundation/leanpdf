@@ -3,8 +3,8 @@
 # Run from anywhere:  scripts/fixtures/axiom-audit/run.sh [-q]
 #   -q  print each audit's output only when its verdict is unexpected (used by check-hygiene.sh)
 #
-# Compiles the fixture modules below (they import only Init, a few seconds) into a temporary
-# directory with `lean -o`, then runs the real audit (scripts/axiom-audit.lean: import, walk of
+# Compiles the fixture modules under SRC/LEAN/TOOLS/fixtures/axiom-audit/ (they import only Init, a few seconds) into a temporary
+# directory with `lean -o`, then runs the real audit (SRC/LEAN/TOOLS/axiom-audit.lean: import, walk of
 # every constant of the prefix's modules, axiom collection) on them with
 # `--prefix AxiomAuditFixture`, and checks each verdict and the offender it must name:
 #   Clean         theorems on propext / Classical.choice / equation lemmas  -> pass
@@ -18,6 +18,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
+fxdir="$repo/SRC/LEAN/TOOLS/fixtures/axiom-audit"   # the fixture modules (task 19.2a: Lean under SRC/LEAN)
 cd "$repo"
 quiet=0
 if [ "${1:-}" = "-q" ]; then quiet=1; fi
@@ -27,17 +28,17 @@ trap 'rm -rf "$tmp"' EXIT
 lp="$(lake env printenv LEAN_PATH)"
 export LEAN_PATH="$tmp:$lp"
 mkdir -p "$tmp/AxiomAuditFixture" "$tmp/PlantedLib"
-lean -R "$here" -o "$tmp/PlantedLib/Ax.olean" "$here/PlantedLib/Ax.lean"
+lean -R "$fxdir" -o "$tmp/PlantedLib/Ax.olean" "$fxdir/PlantedLib/Ax.lean"
 for m in Clean PlantedAxiom Sorry NativeDecide Transitive; do
   # `sorry` warns; the warning is expected and not shown.
-  lean -R "$here" -o "$tmp/AxiomAuditFixture/$m.olean" "$here/AxiomAuditFixture/$m.lean" >/dev/null
+  lean -R "$fxdir" -o "$tmp/AxiomAuditFixture/$m.olean" "$fxdir/AxiomAuditFixture/$m.lean" >/dev/null
 done
 
 status=0
 # expect NAME MODULE EXPECTED-EXIT REQUIRED-OUTPUT-SUBSTRING
 expect() {
   local name="$1" mod="$2" want="$3" needle="$4" got=0
-  out="$(lean --run scripts/axiom-audit.lean --prefix AxiomAuditFixture \
+  out="$(lean --run SRC/LEAN/TOOLS/axiom-audit.lean --prefix AxiomAuditFixture \
     --module "AxiomAuditFixture.$mod" 2>&1)" || got=$?
   local ok=1
   [ "$got" = "$want" ] || ok=0

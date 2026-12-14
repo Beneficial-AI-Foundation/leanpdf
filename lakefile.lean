@@ -10,7 +10,8 @@ This file was `lakefile.toml` until task 8.2a. A TOML configuration cannot compi
 for flags, so the Tcl/Tk shim of the native viewer (`c/tk_shim.c`, ledger Decisions 8.1)
 forced the switch. Every setting of the TOML file is preserved below: package name and
 version, the default targets `SafePdf` and `inspect`, `autoImplicit = false`,
-`relaxedAutoImplicit = false`, lib `Tests` with every module under `Tests/`, and the
+`relaxedAutoImplicit = false`, lib `Tests` with every module under `Tests` (now
+`SRC/LEAN/TEST/Tests/`), and the
 executables `inspect`, `tests`, `fuzz`.
 
 **Tk stays out of the default build.** The shim is *not* an `extern_lib`: Lake links every
@@ -90,11 +91,11 @@ def tkLinkArgs : Array String := run_io do
   return libs ++ dirs.map (s!"-Wl,-L{·}") ++ #["-Wl,--allow-shlib-undefined"]
 
 /-- The package version, read from the app's one version line `Menu.appVersion`
-(`SafePdf/Shell/App/Menu.lean`, task 19.8): the About boxes show that constant, so the version is
-written once. A change there reaches Lake when this file is next reconfigured
+(`SRC/LEAN/CODE/SafePdf/Shell/App/Menu.lean`, task 19.8): the About boxes show that constant, so
+the version is written once. A change there reaches Lake when this file is next reconfigured
 (`lake build -R`); nothing at run time reads the package version. -/
 def appVersion : StdVer :=
-  let src := include_str "SafePdf/Shell/App/Menu.lean"
+  let src := include_str "SRC/LEAN/CODE/SafePdf/Shell/App/Menu.lean"
   let rest := (src.splitOn "def appVersion : String := \"").getD 1 ""
   match StdVer.parse (rest.takeWhile (· != '"')).toString with
   | .ok v => v
@@ -113,13 +114,29 @@ require jpeg2000 from git
   "9a8880a8604dbebf93b99253e7965d54673dc534"
   with NameMap.empty.insert `libraryOnly "true"
 
-/-- The verified core and the unverified shell modules it umbrella-imports (`SafePdf.lean`). -/
-@[default_target] lean_lib SafePdf
+/-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the
+unverified shell modules it umbrella-imports (`SRC/LEAN/CODE/SafePdf.lean`). It imports neither
+`SafePdfSpec` nor `SafePdfProof` (checked by `scripts/check-hygiene.sh`). `SafePdfApp`,
+`SafePdfCore` and `SafePdfFfi` share its source directory: Lake gives a library every module under
+its root name, so all `SafePdf.*` modules must be found in one folder. -/
+@[default_target] lean_lib SafePdf where
+  srcDir := "SRC/LEAN/CODE"
+
+/-- What is promised about the program (Appendix C.1 `SPECS`): imports `SafePdf.*` only. Its
+umbrella holds no declarations until task 19.3. -/
+@[default_target] lean_lib SafePdfSpec where
+  srcDir := "SRC/LEAN/SPECS"
+
+/-- The proofs (Appendix C.1 `PROOFS`): `SafePdfProof.Spec.*`, the former `SafePdf/Spec/` files
+(namespaces `SafePdf.Spec…` unchanged). Imports `SafePdf.*` and `SafePdfSpec.*`. -/
+@[default_target] lean_lib SafePdfProof where
+  srcDir := "SRC/LEAN/PROOFS"
 
 /-- The pure, Tk-free part of the viewer shell: Tcl scripts as data and the proofs that
-quoting is injection-free. A default target so that `scripts/axioms.lean` can audit its
+quoting is injection-free. A default target so that `SRC/LEAN/TOOLS/axioms.lean` can audit its
 theorems after a plain `lake build`. -/
 @[default_target] lean_lib SafePdfApp where
+  srcDir := "SRC/LEAN/CODE"
   roots := #[`SafePdf.Shell.App.Tcl, `SafePdf.Shell.App.TclLemmas, `SafePdf.Shell.App.View, `SafePdf.Shell.App.Select, `SafePdf.Shell.App.Links, `SafePdf.Shell.App.Menu, `SafePdf.Shell.App.Icons, `SafePdf.Shell.App.Toolbar, `SafePdf.Shell.App.Sidebar, `SafePdf.Shell.App.Marks, `SafePdf.Shell.App.Bubble, `SafePdf.Shell.App.Save, `SafePdf.Shell.App.Xfdf, `SafePdf.Shell.App.Budget, `SafePdf.Shell.Effect, `SafePdf.Shell.Run]
 
 /-- `safe-pdf-core` (task 8.4, Plan.md §6 Phase 8): the public library API `SafePdf.Api` and
@@ -127,21 +144,24 @@ the verified core it imports, without the shell (inspector, viewer). A separate 
 that `lake build SafePdfCore` builds exactly what a client needs; clients import
 `SafePdf.Api` (`docs/api.md`). -/
 @[default_target] lean_lib SafePdfCore where
+  srcDir := "SRC/LEAN/CODE"
   roots := #[`SafePdf.Api]
 
 /-- Example client of the library API: `lake exe extract [--render] FILE [PAGE]`
-(`examples/Extract.lean`, `docs/api.md`). -/
+(`SRC/LEAN/EXAMPLES/Extract.lean`, `docs/api.md`). -/
 lean_exe extract where
-  srcDir := "examples"
+  srcDir := "SRC/LEAN/EXAMPLES"
   root := `Extract
 
-/-- Test suites: every module under `Tests/` (TOML `globs = ["Tests.+"]`). -/
+/-- Test suites: every module under `SRC/LEAN/TEST/Tests/` (TOML `globs = ["Tests.+"]`). Test data
+stays in `Tests/` at the root for now (task 19.2b); the suites read it cwd-relative. -/
 lean_lib Tests where
+  srcDir := "SRC/LEAN/TEST"
   globs := #[.submodules `Tests]
 
 /-- The inspector CLI. -/
 lean_exe inspect where
-  srcDir := "apps"
+  srcDir := "SRC/LEAN/APPS"
   root := `SafePdfInspect
 
 /-- `c/worker_sandbox.c` (task 12.2b): the worker's confinement (macOS seatbelt, Linux
@@ -164,7 +184,7 @@ target workerSandboxProbe pkg : FilePath := do
 /-- The document worker (tasks 12.2a, 12.2b): confines itself, then serves a document received
 as bytes over stdin/stdout. -/
 lean_exe worker where
-  srcDir := "apps"
+  srcDir := "SRC/LEAN/APPS"
   root := `SafePdfWorker
   moreLinkObjs := #[workerSandbox]
 
@@ -175,7 +195,7 @@ it after `lake build`;
 `scripts/worker-confinement-test.sh` runs it verbosely. Never shipped: it is not the
 `worker` the client starts. -/
 lean_exe «worker-probe» where
-  srcDir := "apps"
+  srcDir := "SRC/LEAN/APPS"
   root := `SafePdfWorkerProbe
   moreLinkObjs := #[workerSandboxProbe]
 
@@ -183,7 +203,7 @@ lean_exe «worker-probe» where
 `worker-probe`. They are not default targets themselves because probe-lean (VeriLib's
 atomizer) imports every default target into one Lean environment, and each executable root
 declares `main`; probe-lean skips a default target that is neither a library nor an executable,
-so it analyses the three libraries. -/
+so it analyses the libraries. -/
 @[default_target] target executables pkg : Unit := do
   let names := #[`extract, `inspect, `worker, `«worker-probe»]
   let jobs ← names.mapM fun n => do
@@ -193,10 +213,12 @@ so it analyses the three libraries. -/
 
 /-- The test runner. -/
 lean_exe tests where
+  srcDir := "SRC/LEAN/TEST"
   root := `Tests.Main
 
 /-- The fuzz driver. -/
 lean_exe fuzz where
+  srcDir := "SRC/LEAN/TEST"
   root := `Tests.Fuzz.Main
 
 /-! ## Native viewer (task 8.2a; not a default target) -/
@@ -215,7 +237,7 @@ target tkShim pkg : FilePath := do
 
 /-- The native viewer (Tcl/Tk shell; `docs/viewer.md`). Links the Tk shim and Tk itself. -/
 lean_exe viewer where
-  srcDir := "apps"
+  srcDir := "SRC/LEAN/APPS"
   root := `SafePdfViewer
   moreLinkObjs := #[tkShim]
   moreLinkArgs := tkLinkArgs
@@ -224,7 +246,7 @@ lean_exe viewer where
 corpus driver's Tk `send` (`SafePdf.Shell.App.Smoke.*`). Used by `scripts/viewer-smoke.sh` and
 `scripts/viewer-corpus.sh`; never shipped (`docs/viewer.md`). -/
 lean_exe «viewer-test» where
-  srcDir := "apps"
+  srcDir := "SRC/LEAN/APPS"
   root := `SafePdfViewerTest
   moreLinkObjs := #[tkShim]
   moreLinkArgs := tkLinkArgs
@@ -241,6 +263,7 @@ def ffiModules : Array Lean.Name :=
 /-- The C API's modules (`ffiModules`). Not a default
 target: `lake build macosFfi` builds it. -/
 lean_lib SafePdfFfi where
+  srcDir := "SRC/LEAN/CODE"
   roots := ffiModules
 
 /-- `libsafepdfffi.a`: the object files of the `ffiModules` and of every module they import

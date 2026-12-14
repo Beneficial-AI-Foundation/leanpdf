@@ -1,4 +1,4 @@
-# C-API effect policy (task 18.4; scripts/capscan.lean, module doc "The C API"; docs/safety.md §2.6).
+# C-API effect policy (task 18.4; SRC/LEAN/TOOLS/capscan.lean, module doc "The C API"; docs/safety.md §2.6).
 #
 # One line per @[export] of the SafePdfFfi library (lakefile.lean `ffiModules`, linked into
 # SafePdf.app as libsafepdfffi.a), plus `[init:SafePdfFfi]` for its module initialisers:
@@ -8,7 +8,7 @@
 # (in any module, SafePdf.Shell.Run.* included: an export is called straight from C, with no
 # reference monitor in front of it) and fails when an export has no line, reaches a class not on
 # its line, or a line names a class no longer reached or an export that no longer exists.
-# `lake env lean --run scripts/capscan.lean --emit-policy` prints the lines the code needs now;
+# `lake env lean --run SRC/LEAN/TOOLS/capscan.lean --emit-policy` prints the lines the code needs now;
 # copy a changed line here only after reviewing why the effect is needed.
 #
 # Classes: fs (IO.FS.*: files, handles, directories), fs.query (System.FilePath.pathExists/isDir/
@@ -22,7 +22,7 @@
 # handle (the worker session's reader and kill tasks) is attributed to the export that builds it
 # (open_bytes / open_file), not to the later export that runs it (raise, shutdown, submit).
 
-# Document layer (SafePdf/Shell/Ffi/V2.lean). open_bytes: reads HOME, SAFEPDF_SUBST_FONTS and
+# Document layer (SRC/LEAN/CODE/SafePdf/Shell/Ffi/V2.lean). open_bytes: reads HOME, SAFEPDF_SUBST_FONTS and
 # the font directories (env, fs, fs.query) for the worker's start config, resolves `worker` next
 # to the executable or against the current directory (self-path, fs.query), and starts the
 # worker session: spawn, pipes, kill and wait (spawn), the stop report on our stderr
@@ -37,7 +37,7 @@ safepdf_lean_doc_submit clock extern:SafePdf.Shell.Ffi.V2.deliver
 # TESTS ONLY (macos/tests/core_test.c): in-process render with the substitute fonts found on this
 # system (env, fs, fs.query); stdio: Fonts.loadSubstFonts's warnings on stderr.
 safepdf_lean_doc_test_render env fs fs.query stdio
-# Marks (SafePdf/Shell/FfiMarks.lean): the annotation /M date and the XFDF date (wall clock).
+# Marks (SRC/LEAN/CODE/SafePdf/Shell/FfiMarks.lean): the annotation /M date and the XFDF date (wall clock).
 safepdf_marks_lean_preview clock
 safepdf_marks_lean_save_build clock
 safepdf_marks_lean_xfdf_export clock

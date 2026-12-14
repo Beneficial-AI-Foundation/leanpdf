@@ -31,7 +31,8 @@
 #
 # Steps: fetch + verify + unpack -> `lake -d … build l4lexact` (our exact-name driver over
 # lean4lean's Replay, not its metatheory) -> `lake env <driver> FUEL M` for every built module M equal
-# to or under each MODULE (default: SafePdf, i.e. SafePdf and every SafePdf.*; the oleans
+# to or under each MODULE (default: SafePdf SafePdfSpec SafePdfProof, i.e. the three libraries'
+# umbrellas and every module under them — task 19.2a moved the proofs to SafePdfProof.*; the oleans
 # must be built), one process per module. FUEL defaults to raised lean4lean fuel limits
 # (see below); override with the environment variable L4L_FUEL.
 #
@@ -60,13 +61,13 @@ while [ $# -gt 0 ]; do
     --work) work="${2:?--work needs a directory}"; shift ;;
     --fetch-only) fetch_only=1 ;;
     --strict) strict=1 ;;
-    -h|--help) sed -n '2,43p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,44p' "$0"; exit 0 ;;
     -*) echo "usage: $0 [--work DIR] [--fetch-only] [--strict] [MODULE ...]" >&2; exit 2 ;;
     *) modules+=("$1") ;;
   esac
   shift
 done
-[ ${#modules[@]} -gt 0 ] || modules=(SafePdf)
+[ ${#modules[@]} -gt 0 ] || modules=(SafePdf SafePdfSpec SafePdfProof)
 
 skip() {  # skip MESSAGE: a condition under which the check cannot run on this machine
   echo "lean4lean-check: SKIPPED: $1" >&2

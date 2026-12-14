@@ -1,6 +1,6 @@
 # The native viewer (`viewer`)
 
-Task 8.2a (Plan.md §6 Phase 8, §8 native app, §10 `SafePdf/Shell/`; toolkit decision in the
+Task 8.2a (Plan.md §6 Phase 8, §8 native app, §10 `SRC/LEAN/CODE/SafePdf/Shell/`; toolkit decision in the
 ledger's Decisions, 8.1: Tcl/Tk through a small C shim). The shell is unverified and
 replaceable; everything it shows comes from the verified core.
 
@@ -142,7 +142,7 @@ Option held some layouts change the character; `Ctrl+G` still works there).
 **Icon (9.r3).** The application/window icon is the logo's document mark
 (`docs/branding/icon-{16,32,64,128,256,512}.png`, generated once from
 `docs/branding/safe-pdf.png` by `docs/branding/make-icons.sh`, which also writes
-`SafePdf/Shell/App/Icons.lean`). The PNGs are embedded as base64 (≈ 160 KB) so that an
+`SRC/LEAN/CODE/SafePdf/Shell/App/Icons.lean`). The PNGs are embedded as base64 (≈ 160 KB) so that an
 installed `viewer` does not need the source tree; `Viewer.setIcon` loads them with
 `image create photo -format png -data` and calls `wm iconphoto . -default` largest first
 (X11: `_NET_WM_ICON` with all six sizes; macOS: the first image becomes the Dock icon of the
@@ -152,7 +152,7 @@ unbundled app).
 
 A native Tk menubar (`.menubar`, attached with `. configure -menu`; on X11 Tk draws it at the
 top of the window, on macOS it is the system menu bar) duplicates the toolbar and the keys.
-The model is Tk-free: `SafePdf/Shell/App/Menu.lean` lists the commands (`Menu.Cmd`: label,
+The model is Tk-free: `SRC/LEAN/CODE/SafePdf/Shell/App/Menu.lean` lists the commands (`Menu.Cmd`: label,
 accelerator text, the constant Tcl script that runs it, an enabled rule) and the menus; the
 viewer builds the Tk menus from it (`Viewer.buildMenus`) and after every event sets the
 `-state` of each entry and of the toolbar buttons Prev/Next/Back/Forward/Sidebar whose rule
@@ -183,7 +183,7 @@ when started without a file).
 Layout, sizes, spacing, colours and behaviour are re-created in Tk; **no PDF.js code and no
 icon file is copied** — the icons are drawn with Tk canvas lines and polygons
 (`::safepdf::icon::*` in `Viewer.setupScript`). The Tk-free model is in
-`SafePdf/Shell/App/Toolbar.lean` and `SafePdf/Shell/App/Sidebar.lean` (`#guard` checks).
+`SRC/LEAN/CODE/SafePdf/Shell/App/Toolbar.lean` and `SRC/LEAN/CODE/SafePdf/Shell/App/Sidebar.lean` (`#guard` checks).
 
 * **Toolbar** (`.bar`, 40 px, background `#f9f9fa`, a 1 px line below; `Toolbar.layout`):
   * *left*: the sidebar toggle (shown with a document — since 9.r9 every document has
@@ -405,8 +405,8 @@ viewer's state only.
 
 Files embedded in the PDF (ISO 32000-2 §7.11.4) are listed in a sidebar panel after PDF.js's
 attachments view (`web/pdf_attachment_viewer.js`; nothing copied). The data is read by the
-verified core module `SafePdf/Core/Doc/Attachments.lean` (pure, total, bounded; rules A1–A6
-in its module doc), the panel's Tk-free model is `SafePdf/Shell/App/Attach.lean`.
+verified core module `SRC/LEAN/CODE/SafePdf/Core/Doc/Attachments.lean` (pure, total, bounded; rules A1–A6
+in its module doc), the panel's Tk-free model is `SRC/LEAN/CODE/SafePdf/Shell/App/Attach.lean`.
 
 * **What is listed**: the `/Names /EmbeddedFiles` name tree (walked by `Nav.treeEntries`:
   visited set, `/Kids` cycles cut) in its order, then the `/FileAttachment` annotations of
@@ -454,9 +454,9 @@ attachment name.
 ## Layers panel (9.r11b)
 
 The document's optional content groups (ISO 32000-2 §8.11; read by
-`SafePdf/Core/Doc/OptionalContent.lean`, task 9.r11a) are listed in a sidebar panel after
+`SRC/LEAN/CODE/SafePdf/Core/Doc/OptionalContent.lean`, task 9.r11a) are listed in a sidebar panel after
 PDF.js's layers view (`web/pdf_layer_viewer.js`; drawn with Tk, nothing copied). The panel's
-Tk-free model is in `SafePdf/Shell/App/Sidebar.lean` (`layerRows`, `layerToggle`).
+Tk-free model is in `SRC/LEAN/CODE/SafePdf/Shell/App/Sidebar.lean` (`layerRows`, `layerToggle`).
 
 * **The tree** follows the default configuration's `/D /Order`: a group is a row with a
   **checkbox** showing whether it is ON and its `/Name`; a nested array whose first element is
@@ -659,10 +659,10 @@ mode, an animated spinner (the placeholder is a static "Rendering…").
 ## The document worker (12.2c, 12.2d)
 
 Since task 12.2c the viewer renders pages and thumbnails, and reads the outline, in a separate
-process: the `worker` executable (`SafePdf/Shell/Worker/`, task 12.2a; OS confinement task
+process: the `worker` executable (`SRC/LEAN/CODE/SafePdf/Shell/Worker/`, task 12.2a; OS confinement task
 12.2b), found next to the viewer (`.lake/build/bin/worker`; `lake build` builds it,
 `scripts/viewer-smoke.sh` builds `viewer viewer-test worker`). The client side is
-`Worker.Session` (`SafePdf/Shell/Worker/Client.lean`).
+`Worker.Session` (`SRC/LEAN/CODE/SafePdf/Shell/Worker/Client.lean`).
 
 * **One process per open document.** The viewer still reads the file itself (capped at
   `maxInputBytes`, task 12.1) and parses it for the page layout, labels, open settings,
@@ -729,7 +729,7 @@ process: the `worker` executable (`SafePdf/Shell/Worker/`, task 12.2a; OS confin
     line says `no document worker at …: pages render in this process`) or with
     `SAFEPDF_VIEWER_WORKER=0` (for comparisons). This fallback keeps development builds
     usable; a release should ship the worker and could refuse instead.
-  * The macOS FFI shell (`SafePdf/Shell/Ffi`, task 11.x) keeps rendering in-process until 11.2
+  * The macOS FFI shell (`SRC/LEAN/CODE/SafePdf/Shell/Ffi`, task 11.x) keeps rendering in-process until 11.2
     decides.
 * **Measurements** (macOS, the smoke case 12.2c, medians of 3): page 1 of the two-page fixture
   at 124 % (1014×1312 px) 8.2 ms in-process, 9.1 ms through the worker; page 1 of the
@@ -737,7 +737,7 @@ process: the `worker` executable (`SafePdf/Shell/Worker/`, task 12.2a; OS confin
   1m `async` case's slow page at 150 % finished after 4.1 s through the worker, 4.3 s on the
   8.8 threads. While a render runs the Tk event loop keeps going: the smoke's 10 ms heartbeat
   never missed more than 16 ms.
-* **Test hook** (`SafePdf/Shell/Worker/TestHooks.lean`): `SAFEPDF_WORKER_TEST_STALL_MS=N` in a
+* **Test hook** (`SRC/LEAN/CODE/SafePdf/Shell/Worker/TestHooks.lean`): `SAFEPDF_WORKER_TEST_STALL_MS=N` in a
   session's test environment (`Worker.Session.setEnv`, only the smoke step) becomes the
   worker's `--test-stall-ms=N` flag: it sleeps `N` ms before every render. The worker's own
   environment stays empty (Lean 4.36's `IO.Process.spawn` crashes the child when
@@ -745,7 +745,7 @@ process: the `worker` executable (`SafePdf/Shell/Worker/`, task 12.2a; OS confin
 
 ## Budgets and ceilings (12.3, 12.3b)
 
-**Published ceilings** (the source is `Budget.ceilings` in `SafePdf/Shell/App/Budget.lean`;
+**Published ceilings** (the source is `Budget.ceilings` in `SRC/LEAN/CODE/SafePdf/Shell/App/Budget.lean`;
 `scripts/interleave.sh` reads its two scenario numbers from there):
 
 | What | Ceiling | Enforced by |
@@ -875,7 +875,7 @@ process: the `worker` executable (`SafePdf/Shell/Worker/`, task 12.2a; OS confin
 
 ## Highlights and notes (9.4)
 
-Pure model in `SafePdf/Shell/App/Marks.lean` (Tk-free, `#guard` checks, `Store.add_id` /
+Pure model in `SRC/LEAN/CODE/SafePdf/Shell/App/Marks.lean` (Tk-free, `#guard` checks, `Store.add_id` /
 `Store.add_next`: ids are never reused). Marks are kept **in memory** per open document in
 this task (closing or opening a file drops them); saving them into the PDF as annotations by
 incremental update is tasks 9.5b/9.5c, and the model is shaped for it: every mark has a
@@ -949,7 +949,7 @@ is drawn per quad (PDF.js outlines the union shape).
 
 ## Saving marks into the PDF (9.5c, 9.5g, 9.r2, 9.r6)
 
-Tk-free flow and decisions in `SafePdf/Shell/App/Save.lean` (`#guard` checks), driven by
+Tk-free flow and decisions in `SRC/LEAN/CODE/SafePdf/Shell/App/Save.lean` (`#guard` checks), driven by
 `Viewer.save`, `overwriteInto`, `saveAs`, `saveTo` and `confirmDiscard`. Plan.md S8/C7 (S8
 amended by the Decision of 2026-11-23): the marks become annotation objects appended to the
 file as an **incremental update**; the original bytes stay unchanged at the start of the file
@@ -1140,7 +1140,7 @@ resize handles; the colour is a fixed palette.
 ## XFDF import and export (9.11)
 
 XFDF (ISO 19444-1) is interchange only — the marks live in the PDF (9.5c). The Tk-free reader
-and writer are `SafePdf/Shell/App/Xfdf.lean` (9.5d; `#guard`s and the suite `xfdf`).
+and writer are `SRC/LEAN/CODE/SafePdf/Shell/App/Xfdf.lean` (9.5d; `#guard`s and the suite `xfdf`).
 
 * **File → Export annotations…** (also in the toolbar's `»` menu) asks for a file
   (`tk_getSaveFile`, `Save.saveDialogOptions`: filtered to `{{XFDF} {.xfdf .XFDF}} {{All
@@ -1172,7 +1172,7 @@ and writer are `SafePdf/Shell/App/Xfdf.lean` (9.5d; `#guard`s and the suite `xfd
 
 ## Selection bubble and Highlight pop-over (9.8)
 
-Pure logic in `SafePdf/Shell/App/Bubble.lean` (Tk-free, `#guard` checks; theorems
+Pure logic in `SRC/LEAN/CODE/SafePdf/Shell/App/Bubble.lean` (Tk-free, `#guard` checks; theorems
 `place_inside`: a placed bubble stays inside its area, `Ui.escape_closes`). Reference: PDF.js
 `src/display/editor/toolbar.js` (`FloatingToolbar`, `EditorToolbar`), `color_picker.js`,
 `highlight.js` and `web/annotation_editor_layer_builder.css` (`.editToolbar`, `.colorPicker`,
@@ -1329,7 +1329,7 @@ page copies exactly the page text of the text view.
 
 ## Outline, links, history, page labels (8.2d)
 
-Pure logic in `SafePdf/Shell/App/Links.lean` (Tk-free, `#guard` checks and theorems); all
+Pure logic in `SRC/LEAN/CODE/SafePdf/Shell/App/Links.lean` (Tk-free, `#guard` checks and theorems); all
 data comes from the verified navigation layer `Core.Doc.Nav` (task 4.2: visited sets cut
 outline and name-tree cycles, every walk is bounded by the object count).
 
@@ -1395,25 +1395,25 @@ links. Continuous scrolling: see *View modes (9.3)*.
 | File | Role |
 |---|---|
 | `c/tk_shim.c` | Tcl interpreter, Tk init, `::safepdf::emit` → Lean callback, `Tk_PhotoPutBlock` from an RGBA `ByteArray`, event loop. Adapted from bib-lean's `c/tk_shim.c`. |
-| `SafePdf/Shell/App/Shim.lean` | `@[extern]` bindings and the exported dispatcher `safepdf_gui_dispatch`. Only the `viewer` executable may import it; since task 17.4b only the interpreter's Tk backend (`SafePdf/Shell/Run/Tk.lean`) calls them. |
-| `SafePdf/Shell/Run/Tk.lean` | The Tk backend of the interpreter (task 17.4b): `Run.Backend` filled from the shim (Tcl eval, photos, the emit handler, the event loop), the file and choice dialogs (`Op.askOpen`/`askSave`/`askChoice`, rendered by the viewer's `::safepdf::ask*`/`choose` procs), `file writable` and the permission copy of an atomic write. An interpreter module: raw IO allowed. |
-| `SafePdf/Shell/App/Ops.lean` | One-operation `App` helpers with the names of the `IO` functions they replace (`App.getRef`, `App.asTask`, `App.monoNanosNow`, …). |
-| `SafePdf/Shell/App/Tcl.lean`, `TclLemmas.lean` | Tcl scripts as data and the proof that `Tcl.quote` is injection-free (`parseWordStr_quote`, `parseScript_render`, …). Copied from bib-lean `BibLean/Gui/Tcl.lean` + `Tcl/Lemmas.lean`. Built by default (lib `SafePdfApp`). |
-| `SafePdf/Shell/App/View.lean` | Tk-free viewing logic with `#guard` checks: zoom modes/steps/cap, C2 re-anchoring (`reanchor`, `reanchor_self`), Tcl number parsing, wheel scrolling across pages (`wheelStep`, `wheelPages`, 9.2, 9.r1), view modes (9.3: spreads, paging by spread, page layout, visible and wanted pages, page at a point, scroll positions, fit box; theorems `mem_spreadPages`, `nextPage_spread`, `stack_pairwise`), the LRU page cache. |
-| `SafePdf/Shell/App/Select.lean` | Tk-free selection and search logic with `#guard` checks: glyph cells in reading order (`cellsOf`, text equal to `Text.layout`'s), boxes, nearest glyph, drag range, word, copy text, highlight boxes, normalised search with hits mapped back to glyphs (`findAll_sound`). Lib `SafePdfApp`. |
-| `SafePdf/Shell/App/Links.lean` | Tk-free navigation logic with `#guard` checks: PDF text strings, URI display (`uriText_ascii`), destinations and their positions, page links with URIs, topmost link at a point, outline entries and treeview parents, page-label display and Ctrl+G lookup, back/forward history (`History.back_push`). |
-| `SafePdf/Shell/App/Menu.lean` | Tk-free command and menubar model with `#guard` checks: commands (label, accelerator, script, enabled rule), menus, entry indices (task 9.1); mark commands, colour cascades and the context menu's mark entries (task 9.4). |
-| `SafePdf/Shell/App/Marks.lean` | Tk-free model of highlights and notes with `#guard` checks: PDF.js colours, marks with stable ids and `/NM` names, quads and `/QuadPoints`, note icon boxes, the store (add, remove, recolour, edit, restore), hit-testing, the multiply blend into the page image (task 9.4). |
-| `SafePdf/Shell/App/Save.lean` | Tk-free save flow (task 9.5c) with `#guard` checks: marks → `Core.Write.Annots.Mark`, PDF dates, reading our marks back from a document, the read-back check, default target, atomic write. |
-| `SafePdf/Shell/App/Bubble.lean` | Tk-free selection bubble and Highlight pop-over logic with `#guard` checks: bubble kinds and button layout after PDF.js (float bubble: Highlight and Add comment since 9.r4), placement at the selection's last point with clamping (`place_inside`), hit-testing, the colour picker, the pop-over layout and hits, thickness slider mapping, tool state (task 9.8). |
-| `SafePdf/Shell/App/Toolbar.lean` | Tk-free toolbar model after PDF.js with `#guard` checks: layout of the three groups, buttons and their enabled/visible rules, tools, overflow menu, all enabled-state targets, page-field text and parsing, zoom choices (labels, keys, Automatic Zoom rule) (task 9.7), the view-mode drop-down's choices (`ViewChoice`, theorems `ofModes_modes`, `modes_ofModes`; task 9.r4). |
-| `SafePdf/Core/Doc/OpenSettings.lean` | The document's open settings (task 9.r8; pure, total, verified-core rules): `/PageLayout`, `/PageMode`, `/OpenAction` as a destination or GoTo only, `/ViewerPreferences`, `/Info /Title`; the zoom of a fit, the outline rule; theorems `read_dest_page`, `titleOf_le`, `zoomOf_percent_bounds`; | `SafePdf/Core/Doc/Attachments.lean` | Embedded files (task 9.r10; pure, total, bounded): the `/EmbeddedFiles` tree and `/FileAttachment` annotations, sanitized names and default file names, sizes, MIME types, dates, decoding under the limits; theorems `list_entries_le`, `clean_safe`, `clean_length_le`, `fileNameOf_noSlash`, `decode_size_le`; tests `Tests/Attachments.lean`. |
-| `SafePdf/Shell/App/Attach.lean` | Tk-free attachments-panel model with `#guard` checks: size column, tooltip, status text, refused save targets, the icon under a click (task 9.r10). |
-| `SafePdf/Shell/App/Sidebar.lean` | Tk-free sidebar model with `#guard` checks: the panel list and switcher buttons per content, the panel opened by page mode and by the toggle (9.r8, 9.r9), thumbnail sizes, layout, lazy band, eviction and keyboard steps (9.r9), the layers tree from `/Order`, checkbox states, locked rows and toggling (9.r11b), tree rows (parents, ancestors, children), open/closed state, visible rows, triangles, indentation (task 9.7). |
-| `SafePdf/Shell/App/Viewer.lean` | State, menubar, toolbar and sidebar (built from the models), page layout on the canvas (9.3: slots, per-page photos, deferred rendering), scrolling/zoom/rotation/view-mode handlers, prefetch, selection/copy/search handlers and highlights, outline panel, link hover/activation, history, go-to bar; the test-hook seam `Viewer.Hooks` (task 17.4a), empty in the shipped viewer. Since task 17.4b an `App` program (`Viewer.program`). |
-| `SafePdf/Shell/App/Main.lean` | The `viewer` executable's program; `apps/SafePdfViewer.lean`'s `main` runs it with `Run.run Run.Tk.backend {args}` (task 17.4b). |
-| `SafePdf/Shell/Worker/ClientApp.lean` | The document-worker session as an `App` program over `Op.workerSpawn/Send/Recv/Poll/Kill` (task 17.4b; the `IO` client `Worker/Client.lean` stays for the macOS FFI, `worker-probe` and the worker tests). |
-| `SafePdf/Shell/App/Smoke/*.lean` | The smoke drivers (`Viewer.Smoke.smoke*`, task 17.4a: moved out of `Viewer.lean`) and `Smoke/Main.lean`: the test hooks read from the environment (`hooksOfEnv`) and `main` of the test executable `viewer-test` (`apps/SafePdfViewerTest.lean`). Never part of the shipped `viewer`. |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Shim.lean` | `@[extern]` bindings and the exported dispatcher `safepdf_gui_dispatch`. Only the `viewer` executable may import it; since task 17.4b only the interpreter's Tk backend (`SRC/LEAN/CODE/SafePdf/Shell/Run/Tk.lean`) calls them. |
+| `SRC/LEAN/CODE/SafePdf/Shell/Run/Tk.lean` | The Tk backend of the interpreter (task 17.4b): `Run.Backend` filled from the shim (Tcl eval, photos, the emit handler, the event loop), the file and choice dialogs (`Op.askOpen`/`askSave`/`askChoice`, rendered by the viewer's `::safepdf::ask*`/`choose` procs), `file writable` and the permission copy of an atomic write. An interpreter module: raw IO allowed. |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Ops.lean` | One-operation `App` helpers with the names of the `IO` functions they replace (`App.getRef`, `App.asTask`, `App.monoNanosNow`, …). |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Tcl.lean`, `TclLemmas.lean` | Tcl scripts as data and the proof that `Tcl.quote` is injection-free (`parseWordStr_quote`, `parseScript_render`, …). Copied from bib-lean `BibLean/Gui/Tcl.lean` + `Tcl/Lemmas.lean`. Built by default (lib `SafePdfApp`). |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/View.lean` | Tk-free viewing logic with `#guard` checks: zoom modes/steps/cap, C2 re-anchoring (`reanchor`, `reanchor_self`), Tcl number parsing, wheel scrolling across pages (`wheelStep`, `wheelPages`, 9.2, 9.r1), view modes (9.3: spreads, paging by spread, page layout, visible and wanted pages, page at a point, scroll positions, fit box; theorems `mem_spreadPages`, `nextPage_spread`, `stack_pairwise`), the LRU page cache. |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Select.lean` | Tk-free selection and search logic with `#guard` checks: glyph cells in reading order (`cellsOf`, text equal to `Text.layout`'s), boxes, nearest glyph, drag range, word, copy text, highlight boxes, normalised search with hits mapped back to glyphs (`findAll_sound`). Lib `SafePdfApp`. |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Links.lean` | Tk-free navigation logic with `#guard` checks: PDF text strings, URI display (`uriText_ascii`), destinations and their positions, page links with URIs, topmost link at a point, outline entries and treeview parents, page-label display and Ctrl+G lookup, back/forward history (`History.back_push`). |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Menu.lean` | Tk-free command and menubar model with `#guard` checks: commands (label, accelerator, script, enabled rule), menus, entry indices (task 9.1); mark commands, colour cascades and the context menu's mark entries (task 9.4). |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Marks.lean` | Tk-free model of highlights and notes with `#guard` checks: PDF.js colours, marks with stable ids and `/NM` names, quads and `/QuadPoints`, note icon boxes, the store (add, remove, recolour, edit, restore), hit-testing, the multiply blend into the page image (task 9.4). |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Save.lean` | Tk-free save flow (task 9.5c) with `#guard` checks: marks → `Core.Write.Annots.Mark`, PDF dates, reading our marks back from a document, the read-back check, default target, atomic write. |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Bubble.lean` | Tk-free selection bubble and Highlight pop-over logic with `#guard` checks: bubble kinds and button layout after PDF.js (float bubble: Highlight and Add comment since 9.r4), placement at the selection's last point with clamping (`place_inside`), hit-testing, the colour picker, the pop-over layout and hits, thickness slider mapping, tool state (task 9.8). |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Toolbar.lean` | Tk-free toolbar model after PDF.js with `#guard` checks: layout of the three groups, buttons and their enabled/visible rules, tools, overflow menu, all enabled-state targets, page-field text and parsing, zoom choices (labels, keys, Automatic Zoom rule) (task 9.7), the view-mode drop-down's choices (`ViewChoice`, theorems `ofModes_modes`, `modes_ofModes`; task 9.r4). |
+| `SRC/LEAN/CODE/SafePdf/Core/Doc/OpenSettings.lean` | The document's open settings (task 9.r8; pure, total, verified-core rules): `/PageLayout`, `/PageMode`, `/OpenAction` as a destination or GoTo only, `/ViewerPreferences`, `/Info /Title`; the zoom of a fit, the outline rule; theorems `read_dest_page`, `titleOf_le`, `zoomOf_percent_bounds`; | `SRC/LEAN/CODE/SafePdf/Core/Doc/Attachments.lean` | Embedded files (task 9.r10; pure, total, bounded): the `/EmbeddedFiles` tree and `/FileAttachment` annotations, sanitized names and default file names, sizes, MIME types, dates, decoding under the limits; theorems `list_entries_le`, `clean_safe`, `clean_length_le`, `fileNameOf_noSlash`, `decode_size_le`; tests `SRC/LEAN/TEST/Tests/Attachments.lean`. |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Attach.lean` | Tk-free attachments-panel model with `#guard` checks: size column, tooltip, status text, refused save targets, the icon under a click (task 9.r10). |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Sidebar.lean` | Tk-free sidebar model with `#guard` checks: the panel list and switcher buttons per content, the panel opened by page mode and by the toggle (9.r8, 9.r9), thumbnail sizes, layout, lazy band, eviction and keyboard steps (9.r9), the layers tree from `/Order`, checkbox states, locked rows and toggling (9.r11b), tree rows (parents, ancestors, children), open/closed state, visible rows, triangles, indentation (task 9.7). |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Viewer.lean` | State, menubar, toolbar and sidebar (built from the models), page layout on the canvas (9.3: slots, per-page photos, deferred rendering), scrolling/zoom/rotation/view-mode handlers, prefetch, selection/copy/search handlers and highlights, outline panel, link hover/activation, history, go-to bar; the test-hook seam `Viewer.Hooks` (task 17.4a), empty in the shipped viewer. Since task 17.4b an `App` program (`Viewer.program`). |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Main.lean` | The `viewer` executable's program; `SRC/LEAN/APPS/SafePdfViewer.lean`'s `main` runs it with `Run.run Run.Tk.backend {args}` (task 17.4b). |
+| `SRC/LEAN/CODE/SafePdf/Shell/Worker/ClientApp.lean` | The document-worker session as an `App` program over `Op.workerSpawn/Send/Recv/Poll/Kill` (task 17.4b; the `IO` client `Worker/Client.lean` stays for the macOS FFI, `worker-probe` and the worker tests). |
+| `SRC/LEAN/CODE/SafePdf/Shell/App/Smoke/*.lean` | The smoke drivers (`Viewer.Smoke.smoke*`, task 17.4a: moved out of `Viewer.lean`) and `Smoke/Main.lean`: the test hooks read from the environment (`hooksOfEnv`) and `main` of the test executable `viewer-test` (`SRC/LEAN/APPS/SafePdfViewerTest.lean`). Never part of the shipped `viewer`. |
 
 **No data in script text.** Every Tcl command that carries data (file names, error text,
 numbers) is a `Tcl.cmd` of literal words rendered through the proved `Tcl.quote`; pixels go
@@ -1485,7 +1485,7 @@ The smoke test's `lockdown` case checks all of this from a second interpreter on
 theorems"). The shipped `viewer`'s `main` is `Run.run Run.Tk.backend {args} (Viewer.main
 args)`: every effect of the viewer is an `Op` checked by the reference monitor
 (`Effect.Policy.check`) before the interpreter performs it, and the capability scan
-(`scripts/capscan.lean`) has an empty allowlist. Startup: `uiInit` (Tk and the belt), the
+(`SRC/LEAN/TOOLS/capscan.lean`) has an empty allowlist. Startup: `uiInit` (Tk and the belt), the
 substitute fonts (`Fonts.substFontsApp`: the startup exception `startupFonts`), the worker
 session (`Worker.ClientApp`), the state reference (`newRef`; `IO.Ref State` as before) and
 `uiSetHandler`, which ends the startup phase; then the window, the file named on the command
@@ -1549,8 +1549,8 @@ system library directories as `-Wl,-L…` (searched after the toolchain's) plus
 **Test executable** (task 17.4a; Plan.md §6 "Phase 17 — Capability theorems", ledger
 Decisions 17.1 §6, §8). The smoke drivers, the corpus driver's Tk `send` (drive mode) and the
 screenshot (`import`) and memory (`ps`) helpers are not in the shipped `viewer`: they live in
-`SafePdf/Shell/App/Smoke/` and in a separate executable, `viewer-test`
-(`apps/SafePdfViewerTest.lean`, the same Tk link flags and shim object as `viewer`), which is
+`SRC/LEAN/CODE/SafePdf/Shell/App/Smoke/` and in a separate executable, `viewer-test`
+(`SRC/LEAN/APPS/SafePdfViewerTest.lean`, the same Tk link flags and shim object as `viewer`), which is
 the viewer plus the drivers and is never shipped. The seam is `Viewer.Hooks`: `Viewer.main`
 takes a hooks record (the smoke directory and mode, the aqua mapping, the worker deadline, the
 step driver, extra usage lines); the shipped `viewer` passes the empty record, `viewer-test`
@@ -2126,9 +2126,9 @@ appended to the 2,215,272-byte original).
   dictionary plus `/Annots [5958 0 R 5959 0 R 5960 0 R 5961 0 R]`) and adds the new objects
   5958–5965; every other object's pretty-printed tree is identical. The general statement is
   proved (`Spec.Write.save_appends_only`, `save_edits_appends_only`, value level `c7Value'`/`c7ValueAnnots'`) and tested on
-  fixtures, encrypted fixtures and the corpus by `Tests/WriteIncremental.lean` ("every original
+  fixtures, encrypted fixtures and the corpus by `SRC/LEAN/TEST/Tests/WriteIncremental.lean` ("every original
   object … fetches identically", checks `original objects unchanged` / `objects not written
-  unchanged`) and `Tests/WriteAnnots.lean`.
+  unchanged`) and `SRC/LEAN/TEST/Tests/WriteAnnots.lean`.
 * **MuPDF**: `mutool draw -r 72 -o p1.png paper-annotated.pdf 1` draws all four marks (yellow
   highlight, the yellow note icon, the red text, the blue strokes); the smoke script counts
   their coloured pixels in each mark's box (above).

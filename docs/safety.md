@@ -32,7 +32,7 @@ scope): the viewer opens no network connection.
 
 ### 2.2 Prove the rest
 
-The core (`SafePdf/Core/`, `Spec/`) is pure Lean 4 — no `IO`, no `partial`, no `unsafe`,
+The core (`SRC/LEAN/CODE/SafePdf/Core/`, `Spec/`) is pure Lean 4 — no `IO`, no `partial`, no `unsafe`,
 no panics, no `sorry` — and the properties are machine-checked theorems, not goals:
 
 | Property | Status today | Key evidence |
@@ -52,20 +52,20 @@ no panics, no `sorry` — and the properties are machine-checked theorems, not g
 
 **How the core's rules are checked** (`scripts/check-hygiene.sh`, CI on every commit; issue #43,
 task 18.5). The strict modules are `Core/`, `Spec/`, `Repair.lean`, `Api.lean` and `Quarantine/`.
-* *Axiom audit* (`scripts/axiom-audit.lean`; issue #43, task 18.3): loads every module whose
+* *Axiom audit* (`SRC/LEAN/TOOLS/axiom-audit.lean`; issue #43, task 18.3): loads every module whose
   name starts with `SafePdf` (each executable root in its own environment) and checks every
   declaration in them — 12,719 theorems, 38,722 declarations at the 18.x merge — against
   `propext`, `Classical.choice` and `Quot.sound`, recomputing each declaration's axioms from its
   proof terms. The audited theorem count is compared with the environment's own; planted
-  fixtures (`scripts/fixtures/axiom-audit/`: an `axiom`, `sorry`, `native_decide`, an axiom in a
-  dependency) must fail. `scripts/axioms.lean` remains as pins for the named theorems. It cannot
+  fixtures (`SRC/LEAN/TOOLS/fixtures/axiom-audit/`, run by `scripts/fixtures/axiom-audit/run.sh`: an `axiom`, `sorry`, `native_decide`, an axiom in a
+  dependency) must fail. `SRC/LEAN/TOOLS/axioms.lean` remains as pins for the named theorems. It cannot
   see code swapped in at run time (`@[implemented_by]`, `@[extern]`); the scans below do.
 * *Source scan* (`scripts/hygiene.py scan`): regexes over the text with comments and strings
   blanked — `partial`, `unsafe`, `panic`/`panic!`, `ident!` and `xs[i]!`, `sorry`, `admit`,
   `axiom`, `@[extern]`, `implemented_by`, `native_decide`/`ofReduceBool`, `dbg_trace`,
   `debug.skipKernelTC`. It reads text only: a macro (defined in a non-strict module) that expands
   to any of these, or `xs[0]!` inside `s!"{…}"`, passes it.
-* *Environment scan* (`scripts/envscan.lean`): imports the built strict modules and checks every
+* *Environment scan* (`SRC/LEAN/TOOLS/envscan.lean`): imports the built strict modules and checks every
   constant they define after elaboration, so macro output is seen. It rejects `partial` (an
   opaque constant with an `_unsafe_rec` twin), `unsafe` constants (a hand-made `f._unsafe_rec`
   included), `@[implemented_by]`, `@[extern]`, `axiom` declarations (incl. the one
@@ -73,7 +73,7 @@ task 18.5). The strict modules are `Core/`, `Spec/`, `Repair.lean`, `Api.lean` a
   transitively: `sorryAx` from `sorry`/`admit`, a user axiom), `IO`/`ST` in types or bodies
   (except `Api.openFile`), and direct references to `panic*`, the `dbg*` trace functions and any
   constant whose name ends in `!` (`getElem!`, `get!`, `head!`, …). Planted fixtures
-  (`scripts/test-hygiene.sh`, `scripts/hygiene-fixtures/`) — one per trick, plus the auditor's
+  (`scripts/test-hygiene.sh`, `SRC/LEAN/TOOLS/hygiene-fixtures/`) — one per trick, plus the auditor's
   evasion file rebuilt — fail it; a clean fixture passes. Two `deriving Repr` instances of nested
   inductives are `partial` today and are listed by name in the scan (display only; a stale entry
   fails).
@@ -110,7 +110,7 @@ task 18.5). The strict modules are `Core/`, `Spec/`, `Repair.lean`, `Api.lean` a
 
 ### 2.4 The confined document worker (tasks 12.2a, 12.2b)
 
-The `worker` executable (`SafePdf/Shell/Worker/`) receives a document as **bytes** over
+The `worker` executable (`SRC/LEAN/CODE/SafePdf/Shell/Worker/`) receives a document as **bytes** over
 stdin and answers render, text, outline and link requests over stdout; the client starts it
 with an empty environment and `/` as working directory, and can kill it at any time. Since
 12.2b it confines itself before it reads its first request (`Sandbox.prepare`,
@@ -239,8 +239,8 @@ therefore for ours. Each claim is labelled with the level at which it holds.
 | No Tcl command the Lean side emits contains `socket`, `open`, `exec`, `file` or `send` as a word, and none uses a numeric escape to spell one. Every constant script the viewer defines passes this check by `#guard` | **Proven** (stream); `#guard` (scripts) | `tclStream_safe`, `tcl_words_checked`; `Menu.scriptPasses` |
 | The worker's serve loop, for every input, issues only stdin/stdout/stderr, clock and lifecycle operations. Before confinement it reads fonts, applies its fences and confines itself | **Proven** | `worker_ops_stdio_only`, `Startup.worker_program_ops` |
 | The only process the shipped executables `viewer`, `worker` and `inspect` can start is our own worker binary. Its path is fixed by the interpreter, not taken as an argument. (The macOS C API is different: `safepdf_lean_doc_open_bytes`/`_open_file` start the worker at the path the C caller passes, or `worker` beside the running executable when it is empty; they are its only exports that may spawn, next row but one) | **Proven** (no other spawn `Op`) + interpreter | `Op.workerSpawn`; `Run.lean` |
-| No Lean code reachable in the executables `viewer`, `worker` and `inspect` (from `main`, the initialisers, closed terms using `unsafe*IO`, and `@[export]`s) performs raw effectful IO outside the interpreter modules `SafePdf.Shell.Run*`. This covers the file system, processes, environment, stdio, clock, randomness, sockets and every `@[extern]`. The test executables and `extract` are not scanned | **CI-enforced** | `scripts/capscan.lean`, run by `scripts/check-hygiene.sh`; the allowlist is empty; planted violations fail it |
-| Every `@[export]` of the macOS C API library `SafePdfFfi` (lakefile `ffiModules`, linked into SafePdf.app) reaches exactly the capability classes recorded for it, counting primitives inside `Run*` too. Only `open_bytes`/`open_file` reach files, environment, the executable's own path and spawning (plus stderr and the clock); `test_render` (tests only) the font search; `raise`/`shutdown` the clock; `submit` the clock and the C delivery callback; three marks exports the wall clock; the other 136 exports and the initialisers nothing. These exports are plain `IO` called from C: no reference monitor and no theorem covers them, and a closure stored in the document handle counts for the export that builds it | **CI-enforced** (recorded policy, not proven) | `scripts/capscan.lean` (exports found by attribute; no line, an extra class or a stale line fails), `scripts/capscan-ffi-policy.txt`; a planted capability in an FFI-reachable module fails it |
+| No Lean code reachable in the executables `viewer`, `worker` and `inspect` (from `main`, the initialisers, closed terms using `unsafe*IO`, and `@[export]`s) performs raw effectful IO outside the interpreter modules `SafePdf.Shell.Run*`. This covers the file system, processes, environment, stdio, clock, randomness, sockets and every `@[extern]`. The test executables and `extract` are not scanned | **CI-enforced** | `SRC/LEAN/TOOLS/capscan.lean`, run by `scripts/check-hygiene.sh`; the allowlist is empty; planted violations fail it |
+| Every `@[export]` of the macOS C API library `SafePdfFfi` (lakefile `ffiModules`, linked into SafePdf.app) reaches exactly the capability classes recorded for it, counting primitives inside `Run*` too. Only `open_bytes`/`open_file` reach files, environment, the executable's own path and spawning (plus stderr and the clock); `test_render` (tests only) the font search; `raise`/`shutdown` the clock; `submit` the clock and the C delivery callback; three marks exports the wall clock; the other 136 exports and the initialisers nothing. These exports are plain `IO` called from C: no reference monitor and no theorem covers them, and a closure stored in the document handle counts for the export that builds it | **CI-enforced** (recorded policy, not proven) | `SRC/LEAN/TOOLS/capscan.lean` (exports found by attribute; no line, an extra class or a stale line fails), `scripts/capscan-ffi-policy.txt`; a planted capability in an FFI-reachable module fails it |
 | Our objects and call sites in the built `viewer`, `worker` and `SafePdf.app` reference no camera, microphone or network API. No such framework is linked. No plist carries a camera/microphone usage key or a device/network entitlement | **CI-enforced** | `scripts/capability-scan.py` (§2.5) |
 | Tk's own `exec`, `socket` and `send` commands are deleted before any Lean-emitted Tcl runs | **Belt** (runtime) | `safepdf_tk_init` in `c/tk_shim.c`; smoke case 1l |
 | A compromised worker cannot open files or reach the network | **Kernel-contained** | §2.4 (seatbelt / seccomp) |
@@ -452,7 +452,7 @@ are in `.github/workflows/ci.yml` since 2026-11-24.
   pass. A kernel rejection prints `FAIL`, a tool crash `CRASH`, a time-out `TIMEOUT` (the
   job has a time cap); all fail the job.
 * Item 6: `scripts/compiled-vs-interpreted.sh` runs the suites compiled (`lake exe tests`) and
-  in the IR interpreter (`scripts/interp-suites.lean`) and diffs them suite by suite.
+  in the IR interpreter (`SRC/LEAN/TOOLS/interp-suites.lean`) and diffs them suite by suite.
   Locally the 21 suites of its default set agree (~7 min interpreted); the raster property
   suites are too slow interpreted for CI so far, and `adversarial` asserts wall-clock bounds.
 * Pinned corpus: `scripts/corpus/pinned.txt` (16 manifest ids, every producer family, ~15 MB)

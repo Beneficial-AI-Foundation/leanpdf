@@ -50,7 +50,7 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
@@ -64,7 +64,7 @@ jobs:
         run: lake build
 
       - name: Build the C API's Lean modules (runs their #guards)
-        # Non-default target (task 11.3a5): SafePdf/Shell/Ffi*.lean and Ffi/Flat.lean hold
+        # Non-default target (task 11.3a5): SRC/LEAN/CODE/SafePdf/Shell/Ffi*.lean and Ffi/Flat.lean hold
         # #guards that only run when this builds. Lean code only (no macOS code).
         run: lake build macosFfi
 
@@ -121,14 +121,14 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
       # tk provides wish (the viewer-corpus driver); qpdf and mutool are optional checks of
       # saved files in both scripts. Ubuntu 24.04's tk-dev is Tk 8.6 (not 9): the viewer and
       # the smoke test take that path (task 10.c1). fonts-urw-base35: the substitute fonts
-      # (SafePdf/Shell/Fonts.lean) the smoke's M9 case expects to paint the Add-text mark;
+      # (SRC/LEAN/CODE/SafePdf/Shell/Fonts.lean) the smoke's M9 case expects to paint the Add-text mark;
       # x11-xserver-utils: xhost, for the 1l drive control's X server access list.
       - name: Install Tk, Xvfb, fonts, qpdf and mutool
         run: |
@@ -242,7 +242,7 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
@@ -296,7 +296,7 @@ jobs:
           retention-days: 30
 
   # Task 12.6 (docs/safety.md §5 item 6): the test suites run natively compiled
-  # (`lake exe tests`) and in Lean's IR interpreter (scripts/interp-suites.lean); their
+  # (`lake exe tests`) and in Lean's IR interpreter (SRC/LEAN/TOOLS/interp-suites.lean); their
   # outputs must agree suite by suite, wall-clock figures aside. Probes the Lean -> C code
   # generator and the C compiler on our hot paths.
   compiled-vs-interpreted:
@@ -337,7 +337,7 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-compiled-vs-interpreted-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-compiled-vs-interpreted-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-compiled-vs-interpreted-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
@@ -404,15 +404,15 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-lean4lean-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-lean4lean-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-lean4lean-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
       - name: Build library
         run: lake build
 
-      - name: lean4lean re-check of SafePdf.*
-        run: scripts/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" SafePdf
+      - name: lean4lean re-check of SafePdf.*, SafePdfSpec.*, SafePdfProof.*
+        run: scripts/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" SafePdf SafePdfSpec SafePdfProof
 
   # Phase 1 exit M1 clause 3: object-level differential test against
   # `qpdf --json=2` over the corpus (Tests/differential/objects.py).
@@ -476,7 +476,7 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-differential-objects-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-differential-objects-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-differential-objects-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
@@ -632,7 +632,7 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-differential-render-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-differential-render-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-differential-render-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
