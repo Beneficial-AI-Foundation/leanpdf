@@ -49,6 +49,7 @@ import Tests.WorkerStop
 import Tests.Effect
 import Tests.WorkerEffect
 import Tests.InspectEffect
+import Tests.SaveRoles
 
 /-!
 # Test runner
@@ -117,6 +118,7 @@ def suites : List Suite :=
     { name := "effect", run := SafePdf.Tests.Effect.run },
     { name := "worker-effect", run := SafePdf.Tests.WorkerEffect.run },
     { name := "inspect-effect", run := SafePdf.Tests.InspectEffect.run },
+    { name := "save-roles", run := SafePdf.Tests.SaveRoles.run },
     { name := "worker-stop", run := SafePdf.Tests.WorkerStop.run } ]
 
 end SafePdf.Tests
