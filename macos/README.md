@@ -370,7 +370,7 @@ none pending since 11.3e2).
 
 | File | Role (from its header comment) |
 |---|---|
-| `main.swift` | Entry point: `SafePdf [FILE.pdf]`, or the headless self-test when `SAFEPDF_MACOS_SELFTEST=DIR` is set |
+| `main.swift` | Entry point: `SafePdf [FILE.pdf]`; in the test build only (`-D SAFEPDF_TEST_MODES`, see Build), also the headless self-test when `SAFEPDF_MACOS_SELFTEST=DIR` is set and the scripted session when `SAFEPDF_MACOS_SESSION=SCRIPT` is set |
 | `AppDelegate.swift` | Application life cycle: menubar, the document window, files from Finder and `open -a`, About and Quit; the unsaved-marks question before quitting and before opening another file |
 | `ChromeTables.swift` | Swift copies of the exported chrome tables (every C struct copied into Swift values and freed at once) |
 | `Commands.swift` | Which exported commands this shell implements (all since 11.3e2) |
@@ -393,7 +393,7 @@ none pending since 11.3e2).
 | `Rendering.swift` | Asynchronous page renders through `safepdf_doc_render` (zero-copy into a `CGImage`) |
 | `SaveController.swift` | Save, Save As…, the unsaved-marks question and XFDF import / export |
 | `Selection.swift` | Text selection on the page view, Copy and Select All, the pointer's cursor |
-| `SelfTest.swift` | The headless self-test (below) |
+| `SelfTest.swift` | The headless self-test (below). `SelfTest*.swift` and `SmokeSession.swift` are compiled into the test build only (task 18.7) |
 | `SelfTestNav.swift` | The self-test's checks of 11.3c2 (navigation, modes, page field, history, open settings, subtitle, pill, flags) |
 | `SelfTestText.swift` | The self-test's checks of 11.3d1 (selection, copy, cursor, find, links) |
 | `SelfTestSidebar.swift` | The self-test's checks of 11.3d2 and 11.3f (thumbnails, outline, attachments with the size probe and the icon click, layers, page modes, identity line) |
@@ -562,12 +562,20 @@ and what was done: **opened** (recorded in `Document.init(url:)`, which every wa
 through: the open panel, drag and drop, Open Recent, the command line, the reopen after a save),
 **saved** (`SaveController.writeAtomic`: Save, Save As…), **exported** (the same write for Export
 Annotations…), **imported** (the read of an XFDF file) and **attachment saved** (Save attachment
-as…). It is a **Swift-side log: CI-enforced, not proven** (ledger Decisions 17.1 §9). The Tk
-viewer's Files touched… panel shows the Lean reference monitor's log, proven equal to the
+as…). It is a **Swift-side record, checked by tests, not proven** (ledger Decisions 17.1 §9).
+The Tk viewer's Files touched… panel shows the Lean reference monitor's log, proven equal to the
 trace's file operations (`Effect.filesTouched_eq_fsOps`); AppKit's file I/O is not Lean code, so
-here the shell records each access itself at those sites, the self-test (`SelfTestSave.swift`)
-checks the log after an open, a save, an XFDF export and import, and the App Sandbox and the
-binary scan (`scripts/capability-scan.py`) are what enforce it.
+here the log is whatever the Swift code records at those call sites. The self-test
+(`SelfTestSave.swift`, run in CI by `macos/selftest.sh`) checks that an open, a save, an XFDF
+export and an XFDF import appear in it; an attachment save is recorded but not checked. Nothing
+checks that the log is complete: a file access added elsewhere in the Swift code would not be
+logged unless it calls `FilesTouched.record`. The binary scan (`scripts/capability-scan.py`, CI)
+is a separate check: it looks for camera, microphone and network references in the built app,
+not at file access. The app is signed ad hoc with no entitlements (`macos/build.sh`), so it does
+not run under the App Sandbox; an App-Sandboxed app is future work (`docs/safety.md` §2.4).
+The self-test and the scripted session (which copy, write and remove files of their own without
+recording them) are not in the shipped app: they exist only in the test build
+`macos/build/test/` (task 18.7, see Build).
 
 ## Preview of edited saved marks (11.3e2, 11.3f)
 
@@ -593,19 +601,36 @@ The Lake targets come from task 11.4 (`lakefile.lean`): `macosApp` builds `macos
 and then runs `macos/build.sh` with `SAFEPDF_MACOS_LAKE_DONE=1` (so the script does not build them
 again). `macos/build.sh` still works on its own and builds `macosFfi` and `worker` itself. CI has
 a `macos` job (runner `macos-26`) that runs `lake build`, `macosFfi` / `worker`, `macos/build.sh`,
-`macos/tests/run_all.sh`, the headless self-test and `codesign`.
+the capability scan of the shipped bundle, `macos/tests/run_all.sh`, the headless self-test (on
+the test build) and `codesign`.
 
 `build.sh` runs `lake build macosFfi worker`, compiles the four C shims with `clang` at
-`-mmacosx-version-min=15.0`, links `App/*.swift` with `swiftc` (`-target …-macos15.0`) against the shims,
+`-mmacosx-version-min=15.0`, links the Swift sources with `swiftc` (`-target …-macos15.0`) against the shims,
 `libsafepdfffi.a` and Lean's runtime, and writes into `macos/build/`:
 
-* `safepdf-mac`: the app binary, unbundled, with a copy of `worker` beside it;
+* `safepdf-mac`: the app binary, unbundled, with a copy of `worker` beside it. It is compiled
+  from `App/*.swift` minus the test-only sources (`SelfTest*.swift`, `SmokeSession.swift`), and
+  without `SAFEPDF_TEST_MODES`, so `main.swift` has no test-mode branch: the shipped app has no
+  self-test or session mode and reads neither variable;
 * `SafePdf.app`: `Contents/MacOS/SafePdf`, the worker in `Contents/Helpers/worker`,
   `Contents/Resources/SafePdf.icns` (made with `iconutil` from `docs/branding/icon-*.png`),
   `Info.plist` (`CFBundleIdentifier` `org.safe-pdf.SafePDF`) and `PkgInfo`; the worker and the
   bundle are signed ad hoc (`codesign --sign -`). Distribution signing and notarisation are
   deferred;
-* `core_test`: the C API v2 test program (run it with `macos/tests/run.sh`).
+* `core_test`: the C API v2 test program (run it with `macos/tests/run.sh`);
+* `test/`: the **test build** (task 18.7, issue #44; the Tk precedent is `viewer` /
+  `viewer-test`, `docs/viewer.md`): `test/safepdf-mac`, `test/worker` and `test/SafePdf.app`,
+  the same layout, Info.plist, icon and ad-hoc signing, compiled from every `App/*.swift` with
+  `-D SAFEPDF_TEST_MODES` and otherwise the same `swiftc` flags. Only it carries the headless
+  self-test and the scripted session (`macos/selftest.sh`, `scripts/macos-smoke.sh`,
+  `scripts/macos-corpus.sh` run it). Never shipped.
+
+After linking, `build.sh` scans the shipped binary (`safepdf-mac` and
+`SafePdf.app/Contents/MacOS/SafePdf`) with `nm` and `strings -a`: it fails if any test-only type
+name (`SelfTest…`, `SmokeSession`, `ScriptedDialogs`) or test-mode variable name
+(`SAFEPDF_MACOS_SELFTEST`, `SAFEPDF_MACOS_SESSION…`, `SAFEPDF_SESSION_IN`) appears. The same scan
+must find them in `test/safepdf-mac`, so a scan that cannot see such names fails instead of
+passing. The Swift sources are compiled twice (about as long again as one app build).
 
 Scripts never launch the app.
 
@@ -620,9 +645,11 @@ macos/build/SafePdf.app/Contents/MacOS/SafePdf FILE.pdf
 
 ```
 macos/selftest.sh FILE.pdf [OUTDIR]        # OUTDIR defaults to macos/build/selftest
-SAFEPDF_SELFTEST_BUNDLE=1 macos/selftest.sh FILE.pdf    # the bundle's binary instead
+SAFEPDF_SELFTEST_BUNDLE=1 macos/selftest.sh FILE.pdf    # the test bundle's binary instead
 ```
 
+The self-test runs the test build (`macos/build/test/safepdf-mac`, or
+`macos/build/test/SafePdf.app/Contents/MacOS/SafePdf`): the shipped app does not carry it.
 `SAFEPDF_MACOS_SELFTEST=DIR` makes `main.swift` set the activation policy to Prohibited before
 anything else; there is no window and the app never calls `run` or activates. Give `OUTDIR` as an
 absolute path. `SelfTest.swift` checks that the chrome tables build (every command in the menubar,

@@ -1,19 +1,32 @@
 name: Release
 
-# Build the inspector CLI (`inspect`) for each supported platform and attach it to
-# the GitHub Release. Triggered by pushing a version tag (e.g. `v0.1.0`), or manually.
+# Two kinds of archive, attached to the GitHub Release of a version tag (e.g. `v0.1.0`):
 #
-# Only the command-line inspector is packaged. The GUI viewers are not: the Tcl/Tk
-# viewer needs Tk at run time (`brew install tcl-tk` / `apt-get install tk`), and the
-# native macOS app is a Swift/AppKit bundle built by `macos/build.sh`. Both are out of
-# scope for a single self-contained binary.
+# * `build`: the command-line inspector (`inspect`) alone, for each supported platform
+#   (`safe-pdf-inspect-<version>-<target>.tar.gz`). The GUI viewers are not in it: the Tcl/Tk
+#   viewer needs Tk at run time, and the native macOS app is a Swift/AppKit bundle built by
+#   `macos/build.sh`.
+# * `linux-bundle`: the full Linux viewer archive for arm64 (`SafePDF-linux-aarch64.tar.gz`:
+#   viewer, confined worker, inspector, bundled Tcl/Tk 9.0.4), task 18.10 / issue #49. The
+#   x86_64 archive is built, checked and signed by VeriLib (`verilib-release.yml`,
+#   docs/release.md), which has no arm64 builder; on an arm64 Linux machine the x86_64 archive
+#   runs under Rosetta, whose seccomp refuses the worker's filter, so the worker rightly
+#   refuses to serve (exit 4) and the viewer renders nothing. This job runs the same recipe as
+#   VeriLib (`veriapps-build.toml`: the same pinned sources, verified by SHA-256, the same Tcl/Tk
+#   configure lines, then `packaging/linux/build-release.sh`, which runs every test suite, the
+#   `worker-confinement` suite included, and the proof-hygiene guard) on GitHub's native arm64
+#   runner, where the seccomp filter installs normally.
+#
+# A manual run (workflow_dispatch) on a branch builds and checks everything and keeps the
+# archives as workflow artifacts; only a tag push publishes a GitHub Release (the `release`
+# job is gated on `refs/tags/`).
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -27,10 +40,14 @@ jobs:
           # moreLeancArgs: -mmacosx-version-min=15.0).
           - os: ubuntu-latest
             target: linux-x86_64
-          - os: macos-14          # Apple silicon
+          - os: ubuntu-24.04-arm  # GitHub's arm64 Linux runner
+            target: linux-aarch64
+          # macOS: Apple silicon only, on a current runner (task 18.12, the human's choice
+          # 2026-12-14). The macos-14 entry was cancelled at start and the Intel macos-13
+          # entry sat queued 24 h in every earlier run, so publish never ran; GitHub is
+          # retiring its Intel runners, so there is no macos-x86_64 inspector any more.
+          - os: macos-15          # Apple silicon
             target: macos-arm64
-          - os: macos-13          # Intel
-            target: macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +64,7 @@ jobs:
         shell: bash
         run: |
           ver="${GITHUB_REF_NAME:-dev}"
+          ver="${ver//\//-}"   # a branch name may contain '/'
           name="safe-pdf-inspect-${ver}-${{ matrix.target }}"
           mkdir -p "dist/${name}"
           cp .lake/build/bin/inspect "dist/${name}/"
@@ -61,9 +79,134 @@ jobs:
             safe-pdf-inspect-*.tar.gz
             safe-pdf-inspect-*.tar.gz.sha256
 
+  linux-bundle:
+    name: SafePDF-${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            target: linux-aarch64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474),
+      # as in ci.yml.
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Machine
+        run: |
+          uname -a
+          test "$(uname -m)" = aarch64 || { echo "::error::expected an aarch64 runner, got $(uname -m)"; exit 1; }
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          prefix="$HOME/.elan/toolchains/$(sed 's|/|--|; s|:|---|' lean-toolchain)"
+          "$prefix/bin/lean" --version
+          "$prefix/bin/lake" --version
+          echo "LEAN_PREFIX=$prefix" >> "$GITHUB_ENV"
+
+      # The recipe's Debian 12 package list (veriapps-build.toml [build] system_packages).
+      - name: Install the build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc make pkg-config python3 libx11-dev libxft-dev
+
+      # The recipe's [[source]] entries: each archive goes into a fresh directory and must match
+      # the SHA-256 pinned in veriapps-build.toml, or the job stops.
+      - name: Fetch and verify the pinned sources
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/deps"
+          rm -rf "$src"; mkdir -p "$src"
+          python3 -I -c '
+          import sys, tomllib
+          for s in tomllib.load(open(sys.argv[1], "rb"))["source"]:
+              print(s["name"], s["version"], s["file"], s["sha256"])
+          ' veriapps-build.toml > "$RUNNER_TEMP/sources.txt"
+          cat "$RUNNER_TEMP/sources.txt"
+          while read -r name version file sha; do
+            case "$name" in
+              jpeg2000) url="https://github.com/Beneficial-AI-Foundation/jpeg2000-lean/archive/${version}.tar.gz" ;;
+              tcl) url="https://downloads.sourceforge.net/project/tcl/Tcl/${version}/${file}" ;;
+              tk) url="https://downloads.sourceforge.net/project/tcl/Tcl/${version}/${file}" ;;
+              *) echo "::error::no download location for source $name"; exit 1 ;;
+            esac
+            mkdir -p "$src/$name"
+            curl -sSfL --retry 5 --retry-delay 10 -o "$src/$name/$file" "$url"
+            echo "$sha  $src/$name/$file" | sha256sum -c -
+          done < "$RUNNER_TEMP/sources.txt"
+          echo "DEPS=$src" >> "$GITHUB_ENV"
+
+      # The recipe's steps (veriapps-build.toml [build] steps), with /deps → $DEPS and
+      # /build → $RUNNER_TEMP/build.
+      - name: Build Tcl/Tk 9.0.4 (the recipe's configure lines)
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/build"
+          rm -rf "$b"; mkdir -p "$b/tcl" "$b/tk" "$b/jpeg2000"
+          tar -xzf "$DEPS"/tcl/tcl9.0.4-src.tar.gz -C "$b/tcl" --strip-components=1
+          tar -xzf "$DEPS"/tk/tk9.0.4-src.tar.gz -C "$b/tk" --strip-components=1
+          tar -xzf "$DEPS"/jpeg2000/jpeg2000-lean-*.tar.gz -C "$b/jpeg2000" --strip-components=1
+          rm -rf "$b"/tcl/pkgs/*
+          (cd "$b/tcl/unix" && ./configure --prefix="$b/tcltk" --disable-zipfs --without-system-libtommath && make && make install)
+          (cd "$b/tk/unix" && ./configure --prefix="$b/tcltk" --with-tcl="$b/tcltk/lib" --disable-zipfs --enable-xft && make && make install)
+          echo "BUILD=$b" >> "$GITHUB_ENV"
+
+      # Builds the default targets, viewer and tests; runs `lake exe tests` (every suite: the
+      # `worker` and `worker-confinement` suites run the seccomp-confined worker on this
+      # machine) and scripts/check-hygiene.sh; stages and packs deterministically. Any failure
+      # stops the job.
+      - name: Build, check and pack (packaging/linux/build-release.sh)
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          sh packaging/linux/build-release.sh "$LEAN_PREFIX" "$BUILD/jpeg2000" "$BUILD/tcltk" \
+            "$BUILD/tcl" "$BUILD/tk" "$GITHUB_WORKSPACE/SafePDF-${{ matrix.target }}.tar.gz"
+
+      # The same confinement checks as the suite, printed line by line, against the binaries
+      # just packed (no rebuild).
+      - name: Worker confinement on this runner (scripts/worker-confinement-test.sh)
+        run: scripts/worker-confinement-test.sh --no-build
+
+      - name: Check the archive
+        run: |
+          set -euo pipefail
+          a="SafePDF-${{ matrix.target }}.tar.gz"
+          tar -tzvf "$a"
+          tar -tzf "$a" > "$RUNNER_TEMP/listing.txt"
+          for f in SafePDF/safe-pdf SafePDF/bin/viewer SafePDF/bin/worker SafePDF/bin/inspect; do
+            grep -qx "$f" "$RUNNER_TEMP/listing.txt" || { echo "::error::$f missing from $a"; exit 1; }
+          done
+          d="$RUNNER_TEMP/unpacked"; rm -rf "$d"; mkdir -p "$d"
+          tar -xzf "$a" -C "$d"
+          file "$d"/SafePDF/bin/viewer "$d"/SafePDF/bin/worker "$d"/SafePDF/bin/inspect
+          for f in viewer worker inspect; do
+            case "$(file -b "$d/SafePDF/bin/$f")" in
+              *"ARM aarch64"*) ;;
+              *) echo "::error::bin/$f is not an aarch64 executable"; exit 1 ;;
+            esac
+          done
+          sha256sum "$a" > "$a.sha256"
+          cat "$a.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SafePDF-${{ matrix.target }}
+          path: |
+            SafePDF-${{ matrix.target }}.tar.gz
+            SafePDF-${{ matrix.target }}.tar.gz.sha256
+
   release:
     name: publish release
-    needs: build
+    needs: [build, linux-bundle]
+    # Only a tag publishes: a manual run on a branch stops after the builds and their checks.
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -78,4 +221,6 @@ jobs:
           files: |
             dist/safe-pdf-inspect-*.tar.gz
             dist/safe-pdf-inspect-*.tar.gz.sha256
+            dist/SafePDF-*.tar.gz
+            dist/SafePDF-*.tar.gz.sha256
           generate_release_notes: true

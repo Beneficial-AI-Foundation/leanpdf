@@ -1,5 +1,6 @@
 import SafePdf.Shell.Worker.Wire
 import SafePdf.Shell.App.Budget
+import SafePdf.Shell.Worker.Stop
 
 /-!
 # Document worker client (task 12.2a)
@@ -8,7 +9,8 @@ Plan.md §6 Phase 12, "Restricted, stoppable document worker". Unverified shell 
 start the `worker` executable (`SafePdf.Shell.Worker.Main`), exchange frames with it
 (`SafePdf.Shell.Worker.Protocol`), and stop it.
 
-* **Spawn** (`spawn`): `IO.Process.spawn` with piped stdin/stdout, stderr discarded, an
+* **Spawn** (`spawn`): `IO.Process.spawn` with piped stdin/stdout/stderr (stderr read only
+  once the worker is reaped, task 18.9: `Client.stderrTail?`, `Client.stopped`), an
   **empty environment** (`inheritEnv := false`) and `/` as working directory, so the worker
   sees neither the user's environment (12.2b adds the sandbox) nor a meaningful relative path.
 * **Request** (`request`): frame the request (`Protocol.frameRequest`: valid and within
@@ -32,9 +34,10 @@ namespace SafePdf.Shell.Worker
 
 open SafePdf
 
-/-- The stdio configuration of a worker process. -/
+/-- The stdio configuration of a worker process. Stderr is piped (task 18.9) and read only
+after the worker has been reaped (`Client.stderrTail?`). -/
 abbrev workerStdio : IO.Process.StdioConfig :=
-  { stdin := .piped, stdout := .piped, stderr := .null }
+  { stdin := .piped, stdout := .piped, stderr := .piped }
 
 /-- A running worker. -/
 structure Client where
@@ -45,6 +48,8 @@ structure Client where
   /-- The exit status once the process has been reaped (a reaped child must not be waited on
   or signalled again: `waitpid` fails with `ECHILD`, and its process id may be reused). -/
   status : IO.Ref (Option UInt32)
+  /-- The tail of its stderr once read (`Client.stderrTail?`, task 18.9). -/
+  stderrTail : IO.Ref (Option ByteArray)
 
 /-- Why a request got no response. -/
 inductive ClientError where
@@ -77,7 +82,7 @@ def spawn (exe : System.FilePath) (limits : Limits := {})
   let child ← IO.Process.spawn
     { toStdioConfig := workerStdio, cmd := exe.toString, args, cwd := some "/", env := #[],
       inheritEnv := false }
-  return { child, limits, status := ← IO.mkRef none }
+  return { child, limits, status := ← IO.mkRef none, stderrTail := ← IO.mkRef none }
 
 /-- **Whether the worker has exited** (its status, if so; reaps it). Never throws. -/
 def Client.exited? (c : Client) : IO (Option UInt32) := do
@@ -105,6 +110,51 @@ def Client.waitExit (c : Client) (timeoutMs : Nat := 5000) : IO (Option UInt32) 
     if (← IO.monoMsNow) ≥ deadline then break
     IO.sleep 1
   c.kill
+
+/-- Reads `s` to its end, keeping only the last `keep` bytes (task 18.9; `Run.readTail`). -/
+def readTail (s : IO.FS.Stream) (keep : Nat) : IO ByteArray := do
+  let mut tail := ByteArray.empty
+  repeat
+    let chunk ← s.read 4096
+    if chunk.isEmpty then break
+    tail := tail ++ chunk
+    if tail.size > keep then tail := tail.extract (tail.size - keep) tail.size
+  return tail
+
+/-- **The tail of a reaped worker's stderr** (task 18.9; the interpreter's `Op.workerStderr`):
+its last `Stop.tailBytes` bytes, read once and kept; empty while the worker has not been
+reaped, so this never waits on a live worker (after its exit the pipe's write end is closed
+and the read ends). Never throws. -/
+def Client.stderrTail? (c : Client) : IO ByteArray := do
+  if let some t ← c.stderrTail.get then return t
+  if (← c.status.get).isNone then return ByteArray.empty
+  let t ← try readTail (IO.FS.Stream.ofHandle c.child.stderr) Stop.tailBytes
+    catch _ => pure ByteArray.empty
+  c.stderrTail.set (some t)
+  return t
+
+/-- **Why the worker stopped** (task 18.9, issue #48): for `exited d` (its output ended or a
+write to it failed), wait at most `Stop.exitWaitMs` for the process to exit (then kill it),
+and give `exited` with `Stop.describe`: the mapped exit status first, then the last line of
+its stderr as untrusted detail; the text is also passed to `report` (the terminal). Every
+other error is returned as it is. -/
+def Client.stopped (c : Client) (report : String → IO Unit) : ClientError → IO ClientError
+  | .exited d => do
+    let deadline := (← IO.monoMsNow) + Stop.exitWaitMs
+    let mut st0 ← c.exited?
+    while st0.isNone && (← IO.monoMsNow) < deadline do
+      IO.sleep 1
+      st0 ← c.exited?
+    let st ← if st0.isSome then pure st0 else c.kill
+    let tail ← if st.isSome then c.stderrTail? else pure ByteArray.empty
+    let text := Stop.describe st tail d
+    try report text catch _ => pure ()
+    return .exited text
+  | e => return e
+
+/-- The default `report` of a stopped worker: one line on stderr. -/
+def reportStop (text : String) : IO Unit :=
+  IO.eprintln s!"safe-pdf: the document worker stopped: {text}"
 
 /-- Read exactly `n` bytes from `s`, in chunks of at most 1 MiB; fewer only at end of input.
 The buffer grows with the data actually received (no up-front allocation of `n` bytes). (Was
@@ -299,6 +349,9 @@ structure SessionConfig where
   /-- A `prio` 0 request preempts a `prio` 0 request in flight only when submitted this many ms
   after it (pages of one spread are submitted together). -/
   newerMs : Nat := 100
+  /-- Where the text of a stopped worker goes (task 18.9; `Client.stopped`): stderr by
+  default. -/
+  report : String → IO Unit := reportStop
 
 /-- A worker session (see the section doc). -/
 structure Session where
@@ -393,6 +446,7 @@ def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
       discard c.kill
       return .error (.exited "the document worker answered the open with another message")
     | .error e =>
+      let e ← c.stopped s.cfg.report e
       discard c.kill
       if let .timeout := e then s.state.modify fun st => { st with timeouts := st.timeouts + 1 }
       return .error e
@@ -408,6 +462,7 @@ def Session.serve (s : Session) (q : Queued) (d : Nat × ByteArray × Bool) : IO
       let t0 ← IO.monoNanosNow
       match ← c.sendRaw f with
       | .error e =>
+        let e ← c.stopped s.cfg.report e
         s.dropClient
         q.promise.resolve (.failed e)
       | .ok () =>
@@ -442,6 +497,7 @@ def Session.serve (s : Session) (q : Queued) (d : Nat × ByteArray × Bool) : IO
           match ← IO.wait task with
           | .ok (.ok r) => q.promise.resolve (.response r ns)
           | .ok (.error e) =>
+            let e ← c.stopped s.cfg.report e
             s.dropClient
             q.promise.resolve (.failed e)
           | .error e =>

@@ -2,8 +2,10 @@
 # Headless self-test of the native macOS shell (task 11.1 spike, 11.3b app). Never shows a
 # window or activates:
 #   macos/selftest.sh FILE.pdf [OUTDIR]     (OUTDIR defaults to macos/build/selftest)
-# Binary: by default macos/build/safepdf-mac. SAFEPDF_SELFTEST_BUNDLE=1 runs the bundle's binary
-# macos/build/SafePdf.app/Contents/MacOS/SafePdf instead (the same code, run in place; the
+# Binary: the test build (task 18.7: only it carries the self-test; the shipped
+# macos/build/safepdf-mac and SafePdf.app do not), by default macos/build/test/safepdf-mac.
+# SAFEPDF_SELFTEST_BUNDLE=1 runs the test bundle's binary
+# macos/build/test/SafePdf.app/Contents/MacOS/SafePdf instead (the same code, run in place; the
 # bundle is executed directly, never opened through LaunchServices).
 # Runs `SAFEPDF_MACOS_SELFTEST=OUTDIR <binary> FILE` under a watcher that
 # samples the front application every 0.5 s (`lsappinfo`, no Automation permission needed);
@@ -15,10 +17,11 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "${SAFEPDF_SELFTEST_BUNDLE:-0}" = 1 ]; then
-  bin="$here/build/SafePdf.app/Contents/MacOS/SafePdf"
+  bin="$here/build/test/SafePdf.app/Contents/MacOS/SafePdf"
 else
-  bin="$here/build/safepdf-mac"
+  bin="$here/build/test/safepdf-mac"
 fi
+[ -x "$bin" ] || { echo "selftest: $bin not built (macos/build.sh builds the test build)" >&2; exit 1; }
 pdf="${1:?usage: $0 FILE.pdf [OUTDIR]}"
 out="${2:-$here/build/selftest}"
 mkdir -p "$out"

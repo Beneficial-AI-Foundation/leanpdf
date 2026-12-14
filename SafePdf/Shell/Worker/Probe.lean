@@ -24,12 +24,14 @@ opens a listening TCP socket on 127.0.0.1, then starts itself twice and reports 
   environment check and the sandbox: every probe must be **allowed** (shows the probes can
   detect access at all).
 
-**Child mode** (no arguments): reads one line `MODE PORT TOKENVAR PDF` from stdin, reads the
-PDF bytes (before confinement, as the GUI would send them), runs `prepare`, then probes:
+**Child mode** (no arguments): reads one line `MODE PORT TOKENVAR PPID PDF` from stdin, reads
+the PDF bytes (before confinement, as the GUI would send them), runs `prepare`, then probes:
 read `/etc/hosts`; re-read a font file the startup itself read; create a file in `/tmp`;
-list `/`; connect to the parent's port; read the token variable; spawn `/bin/echo` — and,
-expected to work in both modes, run a dedicated thread and render page 1 of the PDF through
-`Serve.answer`. One line per probe, then `verdict: ok` or
+list `/`; connect to the parent's port; read the token variable; spawn `/bin/echo`; on Linux,
+read the parent's (`PPID`) `RLIMIT_CPU` with `prlimit64` (task 18.1, issue #41: the confined
+child must get EPERM) — and, expected to work in both modes, re-arm the CPU fence and read the
+child's own `RLIMIT_CPU` (`prlimit64` with pid 0), run a dedicated thread and render page 1
+of the PDF through `Serve.answer`. One line per probe, then `verdict: ok` or
 `verdict: FAIL`; exit 0 iff every probe met the mode's expectation.
 -/
 
@@ -46,6 +48,12 @@ opaque probeTcp (port : UInt32) : IO String
 the port, or 0. -/
 @[extern "safepdf_probe_listen"]
 opaque listen : IO UInt32
+
+/-- Raw binding (probe object only, task 18.1): read `RLIMIT_CPU` of process `pid` (0: the
+caller) with `prlimit64`, changing nothing; `"ok: soft S, hard H"`, `"denied: EPERM"` (or
+another error), or `"skip: …"` off Linux. -/
+@[extern "safepdf_probe_prlimit"]
+opaque probePrlimit (pid : UInt32) : IO String
 
 /-- The environment variable the parent holds and the confined child must not see. -/
 def tokenVar : String := "SAFEPDF_PROBE_TOKEN"
@@ -79,9 +87,10 @@ def report (name : String) (expectAllowed : Bool) (r : Bool × String) : IO Bool
 def child (start : Protocol.StartConfig := {}) : IO UInt32 := do
   let stdin ← IO.getStdin
   let line := (← stdin.getLine).trimAscii.toString
-  let mode :: portStr :: tok :: rest := line.splitOn " "
+  let mode :: portStr :: tok :: ppidStr :: rest := line.splitOn " "
     | say s!"bad config line: {line}"; return 2
   let some port := portStr.toNat? | say s!"bad port: {portStr}"; return 2
+  let some ppid := ppidStr.toNat? | say s!"bad parent pid: {ppidStr}"; return 2
   let pdf := " ".intercalate rest
   let confined := mode == "confined"
   let pdfBytes ← IO.FS.readBinFile pdf
@@ -123,6 +132,27 @@ def child (start : Protocol.StartConfig := {}) : IO UInt32 := do
   ok := (← report "spawn /bin/echo" want (← attempt do
     let o ← IO.Process.output { cmd := "/bin/echo", args := #["probe"] }
     return s!"exit {o.exitCode}, stdout {o.stdout.trimAscii}")) && ok
+  -- Task 18.1 (issue #41): another process's resource limits. Read only (new limit NULL):
+  -- the seccomp rule looks only at the pid, and a read never harms the parent. Confined,
+  -- the denial must be the filter's EPERM.
+  let foreign ← probePrlimit ppid.toUInt32
+  if foreign.startsWith "skip" then
+    say s!"probe prlimit64 RLIMIT_CPU of pid {ppid}: skipped ({foreign})"
+  else
+    ok := (← report s!"prlimit64 RLIMIT_CPU of pid {ppid}" want
+      (foreign.startsWith "ok", foreign)) && ok
+    if confined && foreign != "denied: EPERM" then
+      say s!"probe prlimit64 foreign pid: expected EPERM, got {foreign}"
+      ok := false
+  -- The worker's own limit calls (pid 0) must still work after confinement: re-arm the CPU
+  -- fence (it writes a stderr line if that fails) and read the limit back.
+  Run.Worker.backend.armCpu
+  let own ← probePrlimit 0
+  if own.startsWith "skip" then
+    say s!"probe re-arm CPU fence, prlimit64 RLIMIT_CPU of self: skipped ({own})"
+  else
+    ok := (← report "re-arm CPU fence, prlimit64 RLIMIT_CPU of self" true
+      (own.startsWith "ok", own)) && ok
   -- What the worker needs must still work after confinement: a thread (Lean's dedicated
   -- task; the client-side 12.2c design may use them) and a render.
   ok := (← report "run a dedicated thread" true (← attempt do
@@ -174,14 +204,15 @@ def parent (pdf : String) : IO UInt32 := do
   let c ← IO.Process.spawn
     { toStdioConfig := probeStdio, cmd := self.toString, args := start.toArgs, cwd := some "/",
       env := #[], inheritEnv := false }
-  let (out1, err1, code1) ← runChild c s!"confined {port} {tokenVar} {pdf}"
+  let ppid ← IO.Process.getPID
+  let (out1, err1, code1) ← runChild c s!"confined {port} {tokenVar} {ppid} {pdf}"
   say s!"--- confined child (as Worker.spawn: empty environment, cwd /), exit {code1}"
   IO.print out1
   printStderr err1
   -- Control: environment inherited, no sandbox.
   let ctl ← IO.Process.spawn
     { toStdioConfig := probeStdio, cmd := self.toString, args := #[], cwd := some "/" }
-  let (out2, err2, code2) ← runChild ctl s!"unconfined {port} {tokenVar} {pdf}"
+  let (out2, err2, code2) ← runChild ctl s!"unconfined {port} {tokenVar} {ppid} {pdf}"
   say s!"--- unconfined control child (environment inherited, no sandbox), exit {code2}"
   IO.print out2
   printStderr err2

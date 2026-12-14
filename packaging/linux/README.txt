@@ -1,5 +1,5 @@
-SafePDF for Linux (x86_64)
-==========================
+SafePDF for Linux (x86_64 or aarch64; the archive name says which)
+==================================================================
 
 A PDF viewer and annotator whose parsing, decoding, text extraction and rendering core is
 written and proved in Lean 4. Highlights and notes are saved into the PDF as an incremental
@@ -27,6 +27,9 @@ Requirements
   text is not drawn; embedded fonts are unaffected.
 
 Checking this download
-  This archive was built and signed by VeriLib from the tagged commit, twice, with the same
-  bytes both times. The release's verify page on VeriApps lists the commands to check the
-  signature and checksum, and to rebuild it yourself.
+  x86_64: this archive was built and signed by VeriLib from the tagged commit, twice, with
+  the same bytes both times. The release's verify page on VeriApps lists the commands to
+  check the signature and checksum, and to rebuild it yourself.
+  aarch64: this archive was built once by the project's GitHub Actions release workflow on
+  an arm64 runner (no VeriLib signature, reproducibility not checked); compare it with the
+  .sha256 file published next to it (docs/release.md, "The arm64 archive").

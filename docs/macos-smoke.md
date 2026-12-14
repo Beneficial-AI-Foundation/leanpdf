@@ -6,7 +6,7 @@ unchanged). This is the macOS counterpart of the Tk smoke (`scripts/viewer-smoke
 docs/viewer.md "Smoke test") and of the Tk corpus check (`scripts/viewer-corpus.sh`,
 docs/viewer-corpus.md). Neither Tk script is changed.
 
-    macos/build.sh                                   # the app (macos/build/safepdf-mac)
+    macos/build.sh                                   # the app and its test build (macos/build/test/)
     scripts/macos-smoke.sh [--no-build] [CASE ...]   # the cases below; CASE: a name prefix (1j)
     scripts/macos-corpus.sh [--no-build] [--corpus DIR] [--json OUT] [--out DIR] \
         [--timeout SEC] [--no-session] [--no-corpus] [--no-fetch] [FILE.pdf ...]
@@ -26,8 +26,9 @@ app, showing a window and System Events (which needs an Automation prompt). So t
 **in-process scripted session** and no AX case was added (nothing to skip: with the permission
 missing an AX case could not run, and with it granted it would have to show a window).
 
-* `macos/App/SmokeSession.swift`, entered from `main.swift` when `SAFEPDF_MACOS_SESSION=SCRIPT`
-  is set (output in `SAFEPDF_MACOS_SESSION_OUT`, inputs `$IN` = `SAFEPDF_SESSION_IN`): the
+* `macos/App/SmokeSession.swift`, compiled into the test build only (`macos/build/test/`,
+  task 18.7: the shipped app has no session mode), entered from `main.swift` when
+  `SAFEPDF_MACOS_SESSION=SCRIPT` is set (output in `SAFEPDF_MACOS_SESSION_OUT`, inputs `$IN` = `SAFEPDF_SESSION_IN`): the
   activation policy is Prohibited before anything else (as the self-test), the app never calls
   `run`, `activate`, `showWindow` or `makeKeyAndOrderFront`.
 * It drives the app's own `DocumentWindowController`: menu commands through `run` (the same

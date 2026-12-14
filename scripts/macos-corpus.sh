@@ -91,7 +91,8 @@ PY
 fi
 
 if [ "$build" = 1 ]; then macos/build.sh; fi
-bin="$repo/macos/build/safepdf-mac"
+# The test build (task 18.7): the shipped macos/build/safepdf-mac has no session mode.
+bin="$repo/macos/build/test/safepdf-mac"
 [ -x "$bin" ] || { echo "macos-corpus: $bin not built (macos/build.sh)" >&2; exit 1; }
 
 samples=0; alerts=0

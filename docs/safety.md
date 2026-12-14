@@ -37,18 +37,55 @@ no panics, no `sorry` — and the properties are machine-checked theorems, not g
 
 | Property | Status today | Key evidence |
 |---|---|---|
-| S1 memory safety | holds | Lean type system; CI hygiene guard; axiom audit (`propext`/`Classical.choice`/`Quot.sound` only) |
+| S1 memory safety | holds (argued, not a theorem) | an argument from Lean's type system and the core's source rules (no `unsafe`, no FFI, no `partial`, no panics or `!` indexing), checked by the CI hygiene guard; axiom audit (`propext`/`Classical.choice`/`Quot.sound` only) |
 | S2 totality on **any** input | **proven** | `loadChain_terminates` (no fuel); xref `/Prev` cycles, cyclic `/Length`, self-containing object streams, `/Kids` cycles all rejected with `Error.cycle` in < 0.01 ms (M2) |
 | S3 resource bounds | **proven**, per operation | decode output + work bounds (`decodeStream_size_le`, `flateDecodeW_steps_le`), a decode budget threaded through the open, ops/page bounds; 74 decompression-bomb cases rejected with `limitExceeded` (M3). Each per-page API call starts a **fresh** budget, so repeated calls (concurrent renders, thumbnails) multiply it; since 12.3 the viewer's work in flight is reserved in one pool and a search shares one allowance, and the worker has OS memory/CPU fences; since 12.3b the live Tk photos have their own pool, Save and XFDF export reserve their output, a page image is capped at 10 Mpx and each worker request has one decode budget (§5 item 0c) |
 | S4 no ambient authority | holds | the core's type contains no `IO` — compiler-checked |
-| S5 unverified-code isolation | holds (vacuously strong) | no FFI decoders at all: even JPEG is pure Lean in `Quarantine/`, held to core hygiene rules — a source-code boundary, not a process one: everything runs in the viewer process (§5) |
+| S5 unverified-code isolation | holds (vacuously strong) | no FFI decoders at all: even JPEG is pure Lean in `Quarantine/`, held to core hygiene rules — a source-code boundary; the process boundary is separate: pages render in the confined worker (§2.4), while the GUI process parses the file itself and is not sandboxed |
 | S6 unambiguity | **proven** | one winner per object id across incremental updates, newest-revision-wins (`Spec.Unambiguous`) — the *ambiguity* half of shadow attacks: it settles which revision we display; signatures and other viewers' precedence rules are out of scope |
-| S7 local, visible failure | holds | structured `Error` values; page-local failure; `repaired` flag |
+| S7 local, visible failure | holds, scoped | structured `Error` values; `repaired` flag; a fault found while a page is interpreted or rendered (e.g. a malformed content stream) fails that page only, but a strict parse failure in an object the open or the page-tree walk reads (a page-tree node, a page dictionary, its `/Resources`, `/MediaBox`, `/CropBox`, `/Rotate`) fails the whole file by design — e.g. a repeated key in page 2's resource dictionary (issue #45) |
 | S8 never modify in place | holds | explicit save emits `bytes ++ update` to a new file (or atomic temp+rename after the user confirms); the original bytes are a prefix |
-| C2/C3/C6 text & geometry | **proven**, scoped | coordinate round-trips, glyph provenance; C6 (`pageText_glyphs`, stated for page content with annotations off) ties extracted glyphs to the same interpreter pass that renders — a *provenance* theorem: invisible text (`Tr 3`, OCR layers) is kept by default (`includeInvisible`), so search and copy can surface text not visible on the page |
+| C2/C3/C6 text & geometry | **proven**, scoped | coordinate round-trips, glyph provenance; C6 (`pageText_glyphs`, stated for page content with annotations off) ties extracted glyphs to the display items of extraction's own interpreter run; rendering is a separate run, which the theorem does not cover — a *provenance* theorem: invisible text (`Tr 3`, OCR layers) is kept by default (`includeInvisible`), so search and copy can surface text not visible on the page |
 | C5 spec ↔ implementation | **proven** | lexer, object parser (round-trip `parseObject_print`), interpreter (`step_iff_exec`) each proven ≡ their denotational spec |
 | C7 conservative writes | **proven**, per rule | `writeAnnots doc marks = bytes ++ update`; for the add-only writer the strict re-parse yields every original object unchanged (xref-entry *and* value level: `c7`, `c7Value'`); edit/delete (`c7Update`) supersedes objects by design, and the preserved prefix means a deleted note's text stays recoverable in the file (§4); validated by re-opening before anything is written |
 | Raster faithfulness | tested, not proven (by design) | pixel differential vs MuPDF: 2,435/2,450 corpus pages within threshold (99.39%, M7) |
+
+**How the core's rules are checked** (`scripts/check-hygiene.sh`, CI on every commit; issue #43,
+task 18.5). The strict modules are `Core/`, `Spec/`, `Repair.lean`, `Api.lean` and `Quarantine/`.
+* *Axiom audit* (`scripts/axiom-audit.lean`; issue #43, task 18.3): loads every module whose
+  name starts with `SafePdf` (each executable root in its own environment) and checks every
+  declaration in them — 12,719 theorems, 38,722 declarations at the 18.x merge — against
+  `propext`, `Classical.choice` and `Quot.sound`, recomputing each declaration's axioms from its
+  proof terms. The audited theorem count is compared with the environment's own; planted
+  fixtures (`scripts/fixtures/axiom-audit/`: an `axiom`, `sorry`, `native_decide`, an axiom in a
+  dependency) must fail. `scripts/axioms.lean` remains as pins for the named theorems. It cannot
+  see code swapped in at run time (`@[implemented_by]`, `@[extern]`); the scans below do.
+* *Source scan* (`scripts/hygiene.py scan`): regexes over the text with comments and strings
+  blanked — `partial`, `unsafe`, `panic`/`panic!`, `ident!` and `xs[i]!`, `sorry`, `admit`,
+  `axiom`, `@[extern]`, `implemented_by`, `native_decide`/`ofReduceBool`, `dbg_trace`,
+  `debug.skipKernelTC`. It reads text only: a macro (defined in a non-strict module) that expands
+  to any of these, or `xs[0]!` inside `s!"{…}"`, passes it.
+* *Environment scan* (`scripts/envscan.lean`): imports the built strict modules and checks every
+  constant they define after elaboration, so macro output is seen. It rejects `partial` (an
+  opaque constant with an `_unsafe_rec` twin), `unsafe` constants (a hand-made `f._unsafe_rec`
+  included), `@[implemented_by]`, `@[extern]`, `axiom` declarations (incl. the one
+  `native_decide` generates), any dependency on an axiom outside the three (followed
+  transitively: `sorryAx` from `sorry`/`admit`, a user axiom), `IO`/`ST` in types or bodies
+  (except `Api.openFile`), and direct references to `panic*`, the `dbg*` trace functions and any
+  constant whose name ends in `!` (`getElem!`, `get!`, `head!`, …). Planted fixtures
+  (`scripts/test-hygiene.sh`, `scripts/hygiene-fixtures/`) — one per trick, plus the auditor's
+  evasion file rebuilt — fail it; a clean fixture passes. Two `deriving Repr` instances of nested
+  inductives are `partial` today and are listed by name in the scan (display only; a stale entry
+  fails).
+* *What neither scan checks:* code that runs at **elaboration time** and leaves no constant
+  (`#eval`, `run_cmd`, a custom elaborator or macro from a non-strict module); options a macro
+  emits that change checking without a trace — `set_option debug.skipKernelTC` adds
+  declarations the kernel never checked (the backstop is CI's `scripts/lean4lean-check.sh`,
+  which re-type-checks every declaration of `SafePdf.*` with a second kernel); calls made
+  indirectly — the run-time rules apply to **direct** references only, so a strict definition
+  calling a non-strict project function, or a library function, that panics or traces passes
+  (only axioms are followed transitively); and constants outside the strict modules (the
+  shell), which only the axiom audit and the capability scan cover.
 
 ### 2.3 Architecture that keeps the proofs meaningful
 
@@ -94,12 +131,14 @@ with an empty environment and `/` as working directory, and can kill it at any t
      (stdin/stdout/stderr), allocating memory and starting threads are not sandbox
      operations and keep working. `sandbox_init` is deprecated API but works on macOS 26
      (Chromium's renderer sandbox uses the same mechanism).
-   * **Linux** (**untested**: written on macOS, never run on Linux yet): `PR_SET_NO_NEW_PRIVS`
+   * **Linux** (run on Linux CI by the `worker-confinement` suite of `lake exe tests`, and by
+     `scripts/worker-confinement-test.sh` on Linux arm64): `PR_SET_NO_NEW_PRIVS`
      and a seccomp-bpf allowlist applied to every thread (`SECCOMP_FILTER_FLAG_TSYNC`):
      read/write/readv/writev/close/lseek/fstat on existing descriptors, memory
      (mmap/munmap/mremap/mprotect/madvise/brk), threads (futex, `clone` only with
      `CLONE_THREAD`, `clone3` → ENOSYS so glibc falls back), signals to itself only,
-     clocks/sleep/getrandom, exit. Everything else — `open`/`openat`/`openat2`, `socket`,
+     `prlimit64` (self only: pid argument 0, any other pid fails with EPERM — task 18.1,
+     issue #41; the CPU fence re-arms through it), clocks/sleep/getrandom, exit. Everything else — `open`/`openat`/`openat2`, `socket`,
      `connect`, `execve`, `fork`, `ptrace`, `kill`, `ioctl`, `pipe` … — fails with EPERM;
      a foreign architecture or an x32 call kills the process. `newfstatat`/`statx` are
      allowed because glibc implements `fstat` with them, so a compromised worker can learn a
@@ -157,7 +196,11 @@ byte-equal to in-process rendering through the confined worker.
 * Descriptors inherited from the parent stay usable; the client passes only
   stdin/stdout/stderr.
 * The GUI process itself (Tk, the C shim, clipboard, saves) is not
-  sandboxed (item 7 below), and until task 12.2c the Tk viewer still renders in-process.
+  sandboxed (item 7 below; the macOS app is signed ad hoc with no entitlements, so no App
+  Sandbox either). Since task 12.2c both viewers render in the worker, but the GUI still reads
+  and parses the file itself (page tree, labels, open settings, attachments, layers, Save), and
+  the Tk viewer renders in-process when the worker executable is missing or
+  `SAFEPDF_VIEWER_WORKER=0`. When the worker stops, the viewer shows its mapped exit reason.
 * Running the worker inside an already sandboxed app (e.g. a future App-Sandboxed macOS
   shell) may make `sandbox_init` fail; the worker then refuses to serve (task 11.x decides).
 
@@ -195,12 +238,13 @@ therefore for ours. Each claim is labelled with the level at which it holds.
 | The files-touched list is complete. The monitor's log equals the trace's file projection (operations are logged when issued, so failed attempts appear), and the Tk panel's rows are formatted from that log; that Tk displays them is shell code | **Proven** (log, row formatting) | `filesTouched_eq_fsOps`, `filesTouched_log_unchanged`, `Menu.panel_eq_fsOps` |
 | No Tcl command the Lean side emits contains `socket`, `open`, `exec`, `file` or `send` as a word, and none uses a numeric escape to spell one. Every constant script the viewer defines passes this check by `#guard` | **Proven** (stream); `#guard` (scripts) | `tclStream_safe`, `tcl_words_checked`; `Menu.scriptPasses` |
 | The worker's serve loop, for every input, issues only stdin/stdout/stderr, clock and lifecycle operations. Before confinement it reads fonts, applies its fences and confines itself | **Proven** | `worker_ops_stdio_only`, `Startup.worker_program_ops` |
-| The only process the shipped code can start is our own worker binary. Its path is fixed by the interpreter, not taken as an argument | **Proven** (no other spawn `Op`) + interpreter | `Op.workerSpawn`; `Run.lean` |
-| No shipped Lean code performs raw effectful IO outside the interpreter modules `SafePdf.Shell.Run*`. This covers the file system, processes, environment, stdio, clock, randomness, sockets and every `@[extern]` | **CI-enforced** | `scripts/capscan.lean`, run by `scripts/check-hygiene.sh`; the allowlist is empty; planted violations fail it |
+| The only process the shipped executables `viewer`, `worker` and `inspect` can start is our own worker binary. Its path is fixed by the interpreter, not taken as an argument. (The macOS C API is different: `safepdf_lean_doc_open_bytes`/`_open_file` start the worker at the path the C caller passes, or `worker` beside the running executable when it is empty; they are its only exports that may spawn, next row but one) | **Proven** (no other spawn `Op`) + interpreter | `Op.workerSpawn`; `Run.lean` |
+| No Lean code reachable in the executables `viewer`, `worker` and `inspect` (from `main`, the initialisers, closed terms using `unsafe*IO`, and `@[export]`s) performs raw effectful IO outside the interpreter modules `SafePdf.Shell.Run*`. This covers the file system, processes, environment, stdio, clock, randomness, sockets and every `@[extern]`. The test executables and `extract` are not scanned | **CI-enforced** | `scripts/capscan.lean`, run by `scripts/check-hygiene.sh`; the allowlist is empty; planted violations fail it |
+| Every `@[export]` of the macOS C API library `SafePdfFfi` (lakefile `ffiModules`, linked into SafePdf.app) reaches exactly the capability classes recorded for it, counting primitives inside `Run*` too. Only `open_bytes`/`open_file` reach files, environment, the executable's own path and spawning (plus stderr and the clock); `test_render` (tests only) the font search; `raise`/`shutdown` the clock; `submit` the clock and the C delivery callback; three marks exports the wall clock; the other 136 exports and the initialisers nothing. These exports are plain `IO` called from C: no reference monitor and no theorem covers them, and a closure stored in the document handle counts for the export that builds it | **CI-enforced** (recorded policy, not proven) | `scripts/capscan.lean` (exports found by attribute; no line, an extra class or a stale line fails), `scripts/capscan-ffi-policy.txt`; a planted capability in an FFI-reachable module fails it |
 | Our objects and call sites in the built `viewer`, `worker` and `SafePdf.app` reference no camera, microphone or network API. No such framework is linked. No plist carries a camera/microphone usage key or a device/network entitlement | **CI-enforced** | `scripts/capability-scan.py` (§2.5) |
 | Tk's own `exec`, `socket` and `send` commands are deleted before any Lean-emitted Tcl runs | **Belt** (runtime) | `safepdf_tk_init` in `c/tk_shim.c`; smoke case 1l |
 | A compromised worker cannot open files or reach the network | **Kernel-contained** | §2.4 (seatbelt / seccomp) |
-| The macOS app's Files Touched window lists what the Swift shell opened, saved, exported and imported | **CI-enforced** (Swift-side log, not proven) | `macos/App/FilesTouched.swift`, the app selftest |
+| The macOS app's Files Touched window lists what the Swift shell opened, saved, exported, imported and saved as an attachment. The log is a record the Swift code writes at those call sites; nothing forces a new call site to write it | **Checked by tests, not proven**: the app self-test checks the log after an open, a save, an XFDF export and an XFDF import (not attachment saves); the binary scan does not look at file access | `macos/App/FilesTouched.swift`, `macos/App/SelfTestSave.swift` |
 
 **What stays trusted, said plainly.**
 * The interpreter. `Run.lean` (≈360 lines) and its backends `Run/Tk.lean`,
@@ -210,8 +254,11 @@ therefore for ours. Each claim is labelled with the level at which it holds.
 * Tcl/Tk. Tk's file dialog uses Tcl's own `file`/`glob`/`open` internally, which is why
   only `exec`, `socket` and `send` are deleted. Tk 9's start-up on X11 runs `exec ps`/`xrdb`
   before the deletion.
-* AppKit, Swift and the OS. The macOS app's own file access is Swift code, covered by the
-  binary scan and the Files Touched log, not by a proof.
+* AppKit, Swift and the OS. The macOS app's own file access is Swift code, not covered by a
+  proof: the Files Touched log records the accesses the Swift code logs at its call sites, and
+  the app self-test checks it for an open, a save, an XFDF export and an XFDF import; the binary
+  scan (`scripts/capability-scan.py`) checks for camera, microphone and network references, not
+  file access. The app is signed ad hoc without entitlements, so no App Sandbox confines it.
 * The Lean runtime and compiler (§4).
 
 **Honest exceptions, named in the statements.**
@@ -253,8 +300,9 @@ Four groups attack the "hostile PDF" problem (full tables in [comparison.md](com
    theorems live ([safedocs-comparison.md](safedocs-comparison.md)).
 2. **Memory-safe implementations** (pdf.js): inherits safety from the JS runtime, but no
    totality or bounds (cyclic-xref hangs are ad hoc), and its text layer is a separate pass
-   from rendering, so displayed and extracted text can diverge silently; our C6 ties them to
-   one pass — provenance, though not visibility (§2.2).
+   from rendering, so displayed and extracted text can diverge silently; ours is too (extraction
+   and rendering are separate runs of one interpreter), and C6 proves provenance within the
+   extraction run — not agreement with the render, and not visibility (§2.2).
 3. **Hardened native engines** (MuPDF, pdfium, Poppler): decades of CVEs mitigated by
    fuzzing and process sandboxes; guarantees are empirical only.
 4. **Containment** (Dangerzone, Chrome's pdfium sandbox): assume compromise and contain it.
@@ -264,8 +312,8 @@ Four groups attack the "hostile PDF" problem (full tables in [comparison.md](com
    does, which is why process isolation composes with our approach (§5).
 
 What no other project provides: machine-checked termination of full xref resolution,
-proven decompression-bomb rejection, proven unambiguity across revisions, same-pass text
-provenance (C6), a repair path proven total and bounded that never overrides a strict parse
+proven decompression-bomb rejection, proven unambiguity across revisions, text provenance
+within the extraction run (C6), a repair path proven total and bounded that never overrides a strict parse
 — and an *annotation writer* with machine-checked conservativity theorems (C7).
 
 ## 4. Residual trust (what a honest attacker model still includes)
@@ -280,14 +328,18 @@ provenance (C6), a repair path proven total and bounded that never overrides a s
   They never parse document bytes, but they share the address space with everything else.
 * **The OS sandboxes.** The worker's confinement (§2.4) trusts the macOS seatbelt (a
   deprecated, undocumented profile language) and Linux seccomp, plus the small
-  `c/worker_sandbox.c` that installs them; the Linux filter has not been run yet.
+  `c/worker_sandbox.c` that installs them; the Linux filter is exercised by the confinement
+  probes on Linux CI, which test chosen calls, not the whole kernel interface.
 * **Our spec of ISO 32000.** Proofs are against our reading of a loose spec; differential
   testing and `deviations-from-spec.md` are the mitigation, not a proof.
 * **Floats in the rasterizer.** The ℚ model is the proven reference; the compiled float
   path is tested (by design).
-* **Crypto primitives** (RC4, AES, MD5/SHA-2): tested against published vectors, not proven;
-  encrypted updates derive AES IVs deterministically (the pure core has no randomness), so
-  identical plaintext at the same object position can repeat ciphertext across updates.
+* **Crypto primitives** (RC4, AES, MD5/SHA-2): tested against published vectors, not proven.
+  The pure core has no randomness: with the default empty seed it derives AES IVs
+  deterministically, so identical plaintext at the same object position can repeat ciphertext
+  across updates. Viewer saves pass a fresh seed from the OS (`Save.seedFor`, task 12.4; the
+  macOS C API refuses an encrypted save without 64 random bytes), so their IVs differ per save;
+  a library caller of the core writer that passes no seed gets the deterministic IVs.
 * **Invisible text is text**: extraction keeps invisible runs (OCR layers) by default; a
   search hit can have valid provenance yet be invisible on the rendered page.
 * **Deleted annotations persist**: the C7 byte prefix means prior revisions — a removed
@@ -310,8 +362,8 @@ security review; those items protect the user even if every current theorem is c
 0b. **A stoppable, restricted document worker**: run the core plus document-derived font and
     image processing in a child process the GUI can kill; broker file, clipboard and save
     access in the GUI; keep the GUI's credentials out of the child. *Status:* the
-    worker exists and confines itself (macOS tested, Linux untested; §2.4); the viewer moves
-    onto it in task 12.2c.
+    worker exists and confines itself (macOS tested; Linux run on CI; §2.4); since task 12.2c
+    both viewers render in it, while the GUI still parses the file (§2.4).
 0c. **Budget a whole user operation**: reserve memory for concurrent page buffers, thumbnails
     and caches before dispatch, and carry one shared work allowance through a search, export
     or render — per-call budgets reset today, so concurrency multiplies them.
@@ -335,13 +387,17 @@ security review; those items protect the user even if every current theorem is c
     the allocator's retention of freed memory is measured, not modelled.
 0d. **Fresh IVs for encrypted updates**: supply OS randomness at the shell boundary and pass
     it into the pure writer; set an explicit policy for legacy RC4 writes.
+    *Status (task 12.4):* done for viewer saves (`Save.seedFor`); RC4 writes carry a note.
 
 ### Close the stated proof gaps
-1. **C4 conservativity as a theorem** — proven today is *precedence* (a successful strict
-   open wins, `openBytes_strict`), not equivalence: the golden fixture
-   `Tests/golden/xref/repair-diff.pdf` shows an independent repair scan yielding a different
-   object map on a strict-openable file. A real C4 needs explicit hypotheses about which
-   files and which observations must agree.
+1. **C4 conservativity as a theorem** — proven: *precedence* (a successful strict open wins,
+   `openBytes_strict`) and, under explicit hypotheses, agreement (`RepairAgree.c4`: for a
+   strict-openable file without encryption whose repair scan finds the same root and no
+   compressed entries, among other conditions, the repair path opens it with the same bytes,
+   section and root and the same result for every `getObject`). Without the hypotheses the
+   paths can differ: the golden fixture `Tests/golden/xref/repair-diff.pdf` shows an
+   independent repair scan yielding a different object map on a strict-openable file. Open:
+   weakening the hypotheses to cover more files.
 2. **Error bounds for the rasterizer's numeric surfaces** vs the ℚ model (Plan §4 "if
    feasible") — targeted, not blanket: fill and stroke already run on integer fixed-point
    with grid-rounding lemmas, so the work is bounding the places floats actually enter
@@ -408,7 +464,9 @@ are in `.github/workflows/ci.yml` since 2026-11-24.
 12. **The write path is the newest surface**: keep every new annotation kind behind C7
     restatements (done so far: W9–W15 rules each re-prove it); never add an in-place write;
     keep strict-reparse-before-write mandatory.
-13. **Supply chain**: toolchain pinned (done); keep the no-dependencies policy for the core
+13. **Supply chain**: toolchain pinned (done); one pinned dependency, the pure Lean JPEG 2000
+    decoder `jpeg2000` (revision in `lake-manifest.json`), imported only through
+    `Quarantine.JPX`, whose output is re-validated; adding another needs a Decisions entry
     (no Batteries — keep it out of `Core/` proofs);
     reproducible builds and signed releases before distribution.
 14. **Process discipline** (already policy, worth stating): never widen the grammar without

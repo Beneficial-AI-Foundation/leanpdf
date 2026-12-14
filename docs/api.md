@@ -107,7 +107,8 @@ rendered image use `toScreen info zoom rot`; to turn a click on the image into p
 (`toScreen_eq`), so anchors survive any zoom or rotation change without drift.
 
 **Indexing recipe (C3/C6).** `pageText` returns the text the page *displays* — the glyphs
-are read from the display list of the same interpreter pass that renders it — with a box
+are exactly those of the display items of extraction's own interpreter run (annotations off;
+`pageText_glyphs`), a run separate from rendering — with a box
 per glyph; index `t.text` or `t.lines`, keep `(page, glyph index)` or the glyph boxes for hit
 highlighting.
 

@@ -27,12 +27,19 @@ processes. The design is in [Plan.md](Plan.md); progress, decisions and known ga
 The full list, with what is proven and what is only tested, is in [Plan.md §4](Plan.md#4-the-properties-what-verified-means-here).
 In short:
 
-* **Security (proven):** memory safety (no `unsafe`, no FFI in the core); **totality** — every
-  core function terminates on every byte string, including xref cycles, self-referencing
-  `/Length`, cyclic page trees and recursive XObjects; **bounded resources**, per operation —
-  exceeding an explicit limit returns `Error.limitExceeded` instead of slowing down; no ambient authority;
-  unambiguous interpretation across incremental updates; local, visible failure (a bad page
-  never breaks another, repaired files are flagged).
+* **Security (proven):** **totality** — every core function terminates on every byte string,
+  including xref cycles, self-referencing `/Length`, cyclic page trees and recursive XObjects;
+  **bounded resources**, per operation — exceeding an explicit limit returns
+  `Error.limitExceeded` instead of slowing down; unambiguous interpretation across incremental
+  updates (one winning entry per object number).
+* **Security (by construction, not a theorem):** memory safety is argued from Lean's type
+  system and the core's source rules (no `unsafe`, no FFI, no `partial`, no panics or `!`
+  indexing), which the hygiene guard below checks; no ambient authority — the core's types
+  contain no `IO`, which the compiler checks; local, visible failure — errors are values and
+  repaired files are flagged. A fault found while a page is interpreted or rendered (a
+  malformed content stream, say) fails that page only, but opening is strict: a malformed
+  object that the open or the page-tree walk reads (a page-tree node, a page dictionary, its
+  `/Resources`) fails the whole file, by design.
 * **Capabilities (proven):** the viewer, worker and inspector are written over an effect
   type checked by a reference monitor, so no operation can use the camera, the microphone or
   the network, files are read and written only under a grant (open/save dialog, command
@@ -40,10 +47,18 @@ In short:
   touched panel lists every file operation issued. CI keeps raw IO out of everything but the
   interpreter and checks that our code in the built binaries and the macOS plists makes no
   camera, microphone or network reference ([docs/safety.md §2.6](docs/safety.md)).
+* **Scope of these proofs:** the theorems are about Lean code. The capability theorems are
+  stated over the operations (`Op`) the Lean programs issue; the interpreter that performs
+  each `Op` (`SafePdf.Shell.Run` and its backends) is audited, not proven, and Tcl/Tk, the C
+  shims, Swift/AppKit, the OS, and the Lean compiler and runtime are trusted. The macOS app's
+  own file access is Swift code, not covered by a proof: its Files Touched log is kept by
+  that code and checked by tests ([docs/safety.md §2.6, §4](docs/safety.md)).
 * **Correctness (proven):** coordinate round-trips, text ↔ glyph-position correspondence;
   the lexer, object parser and content-stream interpreter each ≡ an executable spec;
-  extracted text comes from the same interpreter pass that renders the page (a provenance
-  theorem: invisible text is kept, and the viewer flags it); saved annotations as a
+  text extraction is its own interpreter run over the page content (annotations off), and
+  its glyphs are exactly those of that run's display items (`pageText_glyphs`, a provenance
+  theorem: invisible text is kept, and the viewer flags it); rendering is a separate run,
+  which the theorem does not cover; saved annotations as a
   conservative incremental update (the original bytes stay a prefix); repair agrees with the
   strict parser under explicit hypotheses (a successful strict parse always wins; C4 as first
   sketched is false, see `SafePdf/Spec/RepairAgree.lean`).
@@ -51,8 +66,19 @@ In short:
   2,450 corpus pages within threshold), font rasterization quality, float-level behaviour of
   the rasterizer, and the cryptographic primitives (against published test vectors).
 
-Top-level theorems depend only on `propext`, `Classical.choice` and `Quot.sound`; the hygiene
-guard (`scripts/check-hygiene.sh`) checks this and the core's coding rules on every commit.
+Every theorem in the `SafePdf` modules depends only on `propext`, `Classical.choice` and
+`Quot.sound`. The hygiene guard (`scripts/check-hygiene.sh`, every commit) checks this with the
+axiom audit (`scripts/axiom-audit.lean`), which recomputes the axioms of every declaration of
+every `SafePdf*` module from its proof terms — by rule, not from a list (12,719 theorems), so a
+new theorem is covered without any edit; it cannot see code swapped in at run time
+(`@[implemented_by]`, `@[extern]`), which the scans below look for. The guard checks the core's
+coding rules with two scans: a source scan (regexes over text, comments and strings
+blanked) and an environment scan of the built core modules (`scripts/envscan.lean`), which sees
+what macros expand to — `partial`, `unsafe`, `@[implemented_by]`, `@[extern]`, axioms (incl.
+`sorry`/`admit`/`native_decide`), direct calls to `panic`, `dbg_trace` and `!` operations.
+Neither sees code run at elaboration time, options such as `debug.skipKernelTC` emitted by a
+macro, or panics inside functions the core calls outside its own modules; safety.md §2.2 lists
+the limits.
 [docs/safety.md](docs/safety.md) gives the safety account and its limits.
 
 ### Deliberately left out
@@ -82,7 +108,13 @@ in [progress.md](progress.md)):
     update, and XFDF import/export.
 * **Hardening (Phase 12),** from an independent security review:
   * every file read is capped, and a strict mode makes no repair attempts;
-  * document processing runs in a sandboxed worker process that the GUI can kill and restart;
+  * pages are rendered in a separate worker process, confined by the OS (seatbelt on macOS,
+    seccomp on Linux), which also serves each page's text index and links and the outline;
+    the GUI can kill and restart it, and when it stops the viewer shows why (its mapped exit
+    reason). The GUI process still reads and parses the file itself (page tree, page labels,
+    open settings, attachments, layers, Save), and it is not sandboxed (the macOS app is
+    signed ad hoc, with no entitlements). Without the worker executable, or with
+    `SAFEPDF_VIEWER_WORKER=0`, the Tk viewer renders in its own process;
   * memory is budgeted per user operation;
   * every encrypted save gets fresh random IVs;
   * the viewer shows when a file was repaired or encrypted, and flags text that is hidden on
@@ -102,6 +134,14 @@ Known gaps:
 * The external security review is deferred.
 
 The remaining items of the plan are in [Plan.md §6, "Tier 2 / later"](Plan.md).
+
+## Download
+
+The Linux release (x86_64) is built and signed by VeriLib ([docs/release.md](docs/release.md)).
+On arm64 Linux (e.g. a Linux VM on Apple silicon), until the `linux-aarch64` archive ships, the
+x86_64 download runs under Rosetta: there the inspector is fully functional, but the viewer will
+not render pages, because the document worker refuses to run without its sandbox (Rosetta
+rejects its seccomp filter) — the safe choice.
 
 ## Requirements
 
@@ -167,7 +207,7 @@ limits.
 | `SafePdf/Spec/` | Denotational specifications and the theorems |
 | `SafePdf/Repair.lean` | The lenient path for damaged files (total, bounded, conservative) |
 | `SafePdf/Api.lean` | The library API (`safe-pdf-core`) |
-| `SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax) whose output is re-validated |
+| `SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
 | `SafePdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
 | `apps/` | The executables' root modules (`main` only), outside the `SafePdf` library so that VeriLib's probe-lean accepts the layout |
 | `macos/` | The native macOS app (Swift), its C API headers and C tests |

@@ -117,7 +117,7 @@ Design rules:
 | S4 | No ambient authority | The core's type contains no `IO`. Checked by the compiler, enforced by code review on the boundary module |
 | S5 | Isolation of unverified code | Any FFI decoder runs sandboxed; its outputs are revalidated. (Process-level sandbox is a shell concern; the *revalidation* is proven) |
 | S6 | Unambiguous interpretation | Each (file, object id) resolves to at most one object, even across incremental updates; parse is deterministic: `parse bytes = parse bytes` trivially, but also *version-stable* via the executable spec |
-| S7 | Local, visible failure | A malformed object/page yields `Error`, never an exception; page n failing does not affect page m; repaired files are flagged `.repaired := true` |
+| S7 | Local, visible failure | A malformed object/page yields `Error`, never an exception; a fault found while page n is interpreted or rendered does not affect page m, but a strict parse failure in an object the open or the page-tree walk reads (a page dictionary, its `/Resources`) fails the whole file; repaired files are flagged `.repaired := true` |
 | S8 | Integrity & privacy | The core never modifies a file in place (S4); on an explicit save the annotation writer emits `bytes ++ update`, the original bytes a prefix (C7), to a new file, over the opened file after the user confirms (temporary file + atomic rename; amended 2026-11-23 by the human), or to bib-lean's `PUT` route; permission flags treated as advisory; no network in the core (the bib-lean reader mode's HTTP client is shell code) |
 
 ### Correctness properties — proven
@@ -413,6 +413,48 @@ confinement as the belt under the proofs.
   (the Phase 13 baseline); `docs/safety.md` states each claim at its honest level
   (proven / CI-enforced / kernel-contained) with the theorem names (ledger Phase 17).
 
+### Phase 18 — Audit response (issues #41–#45, #48–#49)
+
+(Added 2026-12-14 at the human's request: close the external audit's issues #41–#45, filed
+against the Phase 17 merge `d08d672` and re-verified on main. The audit found one sandbox
+gap, two guard-coverage gaps, and a set of claims written stronger than the code. Extended
+the same day with the human's Linux-test issues #48–#49: the worker's stop reason is lost,
+and there is no linux-aarch64 build, so under Rosetta the viewer rightly refuses to render.)
+
+- **The sandbox fix** (#41): the Linux seccomp filter allows `prlimit64` without a PID
+  check, so a confined worker can lower another same-uid process's limits; restrict it to
+  the calling process (`args[0] == 0`, as the worker's own calls already pass), prove it
+  with a foreign-PID probe on Linux CI, and list the call in safety.md's allowlist.
+- **Guard extensions** (#43): the axiom audit covers every theorem under `SafePdf` by
+  rule instead of a hand-kept list; capscan gains the `SafePdfFfi` exports (the macOS
+  app's Lean entry does raw IO and spawns the worker, unscanned today) under a recorded
+  effect policy; the hygiene guard gains fixtures from the auditor's macro-evasion file,
+  closing what the built environment can catch and stating what no scan can.
+- **The build split** (#44): the shipped SafePdf.app carries smoke/self-test modes that
+  copy and remove files the Files Touched log does not record; move them to a separate
+  test target, as the Tk viewer did with `viewer-test`.
+- **The wording truth-ups** (#42, #44, #45): the Tk shim comment, the App Sandbox claims
+  (the app is signed without entitlements — nothing is sandboxed), README's
+  sandboxed-worker / bad-page / same-pass / proven-scope / memory-safety lines, the stale
+  safety.md items, and specs.csv rows 5/9/47 naming the function they cover and the
+  budgeted bridges' hypotheses.
+- **The worker's stop reason reaches the user** (#48): both shells lead with the worker's
+  kernel-reported exit code mapped to status text, append a bounded stderr tail as
+  untrusted detail through the escaped status path only, and print the same line to the
+  terminal; a fake-worker test shows it.
+- **A linux-aarch64 release** (#49): an arm64 matrix entry with the same checks (the
+  x86_64 build under Rosetta cannot install the seccomp filter, so the worker rightly
+  refuses to serve — exit 4 stays); until it ships, README and the release page carry one
+  honest line about the Rosetta limitation.
+- Out of scope, per the issues' own conditional clauses: blocking Tcl's `open` pipe form
+  and child interpreters, adopting the App Sandbox, and dropping TSYNC for Rosetta — all
+  the human's to schedule.
+- **M18**: the filter restriction holds on Linux CI; every audited claim reads as what
+  the code does; the extended guards fail on planted violations; the shipped app carries
+  no test mode; the worker's stop reason is shown and the arm64 release builds green;
+  the suites stay green; the phase PR's merge closes #41–#45, #48 and #49
+  (ledger Phase 18).
+
 ### Tier 2 / later
 CCITT fax + JBIG2 (in Lean), JPEG 2000, Type 3 fonts, Separation/DeviceN, blend modes,
 optional content groups, tagged-PDF reading order, accessibility export.
@@ -527,3 +569,7 @@ safe-pdf/
    (the human, 2026-12-10). Its design decisions (17.1) are in the ledger's Decisions. It
    brings its own capability scan instead of waiting for Phase 13's environment scan, and
    bib-lean is removed so that `no_network` is unconditional.
+4. Phase 18 (audit response, §6) is the loop's current scope (`Loop scope: phases 18–18`):
+   close the external audit's issues #41–#45 and the Linux-test issues #48–#49 from main,
+   independent of the open phase PRs; the Tcl pipe/`interp` hardening, the App Sandbox and
+   a TSYNC-free filter for Rosetta stay the human's to schedule.
