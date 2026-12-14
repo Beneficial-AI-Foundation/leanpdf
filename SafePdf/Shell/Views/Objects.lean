@@ -259,7 +259,7 @@ def jsonLine (f : Found) : String :=
   let head := [("num", toString f.num), ("gen", toString f.gen), ("offset", toString f.offset)]
   match f.outcome with
   | .ok io => jsonObject (head ++ [("value", jsonBody io.body)])
-  | .err e => jsonObject (head ++ [("error", jsonString (renderError e))])
+  | .err e => jsonObject (head ++ [("error", jsonString (technicalError e))])
 
 /-! ## Text -/
 

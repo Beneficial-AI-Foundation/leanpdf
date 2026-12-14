@@ -234,8 +234,14 @@ def smoke (st : IO.Ref State) : IO Unit := do
     if s.pageCount ≥ 2 then write "page-2.ppm"
     let title ← run ["wm", "title", "."]
     let status ← run [".status", "cget", "-text"]
+    -- Task 19.7: the page area's messages (a file that cannot open, a page that failed to
+    -- render), one line each, newlines as ` | `.
+    let canvasText (tag : String) : IO String := do
+      if (← run [".c", "find", "withtag", tag]).isEmpty then return ""
+      return (← run [".c", "itemcget", tag, "-text"]).replace "\n" " | "
     IO.FS.writeFile ((dir : System.FilePath) / "state.txt")
-      s!"title: {title}\nstatus: {status}\npage: {(← st.get).page + 1}/{s.pageCount}\n"
+      s!"title: {title}\nstatus: {status}\npage: {(← st.get).page + 1}/{s.pageCount}\n\
+        open-message: {← canvasText "openerr"}\npage-message: {← canvasText "perr"}\n"
     if s.pageCount ≥ 2 then
       sendKey "Home"; sendKey "0"; next
     else discard <| run ["destroy", "."]

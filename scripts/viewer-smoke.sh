@@ -115,7 +115,9 @@
 #      items; the selection is one band per line, joined lines touching (10.18); drawing times
 #      printed;
 #   2. a malformed and a non-PDF file: the viewer must exit normally with an error in the
-#      status line;
+#      status line; a file that cannot open shows a message in the page area and leaves the
+#      title at "SafePDF" (19.7, LIN-4);
+#   19.7. a page over a limit (the 1 GiB flate bomb) says so in a plain sentence (LIN-3);
 #   12.5. honest UI for hidden content (SAFEPDF_VIEWER_SMOKE_MODE=honest): copy of a `3 Tr`
 #      line announces its invisible characters, the trusted identity line in document full
 #      screen and with hidden chrome, the revision-retention notice after deleting a saved
@@ -2603,14 +2605,45 @@ for f in "$work/garbage.pdf" "Tests/adversarial/pages-kids-cycle.pdf" "$work/mis
     status="$(grep '^status:' "$d/state.txt" || true)"
     echo "$(basename "$f"): $status"
     case "$status" in
-      *cannot*|*error*|*no\ pages*|*page\ 1/*) ;;
+      *cannot*|*error*|*could\ not\ be\ opened*|*no\ pages*|*page\ 1/*) ;;
       *) echo "FAIL: no error shown for $f" >&2; fail=1 ;;
+    esac
+    # Task 19.7 (LIN-4): a file that cannot open shows a message in the page area and the
+    # window keeps the no-document title.
+    case "$status" in
+      *could\ not\ be\ opened*)
+        grep '^open-message:' "$d/state.txt" || true
+        grep -qx 'title: SafePDF' "$d/state.txt" \
+          || { echo "FAIL: the window took the name of $f: $(grep '^title:' "$d/state.txt")" >&2; fail=1; }
+        grep -q '^open-message: .* could not be opened\. | ' "$d/state.txt" \
+          || { echo "FAIL: no message in the page area for $f" >&2; fail=1; } ;;
     esac
   else
     echo "FAIL: viewer exited with an error on $f" >&2
     fail=1
   fi
 done
+for want in "garbage:is damaged or is not a PDF file" "missing:could not be read"; do
+  grep -q "^open-message: .*${want#*:}" "$work/bad-${want%%:*}/state.txt" 2>/dev/null \
+    || { echo "FAIL: ${want%%:*}.pdf: the page area does not say \"${want#*:}\"" >&2; fail=1; }
+done
+case_end
+
+case_begin "19.7 limit message"
+# 19.7 (LIN-3). A page whose content stream expands past the 256 MiB limit (the 1 GiB flate
+# bomb): the page frame says so in a plain sentence, no internal name (`LimitKind`, `SafePdf.`)
+# anywhere in the window's texts.
+d="$work/bomb"
+if run_viewer "$d" "Tests/adversarial/bombs/flate-1g.pdf"; then
+  grep -E '^(title|status|page-message):' "$d/state.txt" || true
+  grep -q '^page-message: Page 1 was not drawn\. | The document uses a compressed stream larger than the 256 MiB limit\.$' "$d/state.txt" \
+    || { echo "FAIL: 19.7: no plain limit message on page 1" >&2; fail=1; }
+  if grep -q -E 'LimitKind|SafePdf\.' "$d/state.txt"; then
+    echo "FAIL: 19.7: an internal name reaches the window" >&2; fail=1
+  fi
+else
+  echo "FAIL: 19.7: viewer exited with an error on the bomb" >&2; fail=1
+fi
 case_end
 
 # New cases go here, each starting with `case_begin "NAME"` so the summary names it.

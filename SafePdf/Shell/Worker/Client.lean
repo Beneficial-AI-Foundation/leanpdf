@@ -65,7 +65,15 @@ inductive ClientError where
   | badFrame (e : Protocol.DecodeError)
   deriving Repr
 
-instance : ToString ClientError := ⟨fun e => reprStr e⟩
+/-- What went wrong with a request, in words (task 19.7: no constructor names). -/
+def ClientError.text : ClientError → String
+  | .notEncodable => "the request does not fit the protocol"
+  | .timeout => "no answer in time"
+  | .exited d => s!"the document worker stopped: {d}"
+  | .tooLong n => s!"the document worker's answer of {n} bytes is above the cap"
+  | .badFrame _ => "the document worker's answer does not decode"
+
+instance : ToString ClientError := ⟨ClientError.text⟩
 
 /-- **Start a worker** from the executable `exe` (an absolute path), always with an empty
 environment (the worker refuses anything else, task 12.2b). Its configuration goes on the
@@ -154,7 +162,7 @@ def Client.stopped (c : Client) (report : String → IO Unit) : ClientError → 
 
 /-- The default `report` of a stopped worker: one line on stderr. -/
 def reportStop (text : String) : IO Unit :=
-  IO.eprintln s!"safe-pdf: the document worker stopped: {text}"
+  IO.eprintln s!"SafePDF: the document worker stopped: {text}"
 
 /-- Read exactly `n` bytes from `s`, in chunks of at most 1 MiB; fewer only at end of input.
 The buffer grows with the data actually received (no up-front allocation of `n` bytes). (Was

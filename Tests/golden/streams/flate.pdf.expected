@@ -18,7 +18,7 @@ open:       strict
 entries:    5 fetched, 0 fetch error(s), 0 in object streams (skipped)
 streams:    3: 1 decoded, 0 image placeholder(s), 1 error(s), 1 skipped; 0 needed indirect /Filter or /DecodeParms resolution
   3 0  [FlateDecode]  raw 52 -> decoded 46
-  4 0  [ASCIIHexDecode,FlateDecode]  raw 105 -> error: resource limit exceeded: total decoded size
+  4 0  [ASCIIHexDecode,FlateDecode]  raw 105 -> error: The document uses compressed data that adds up to more than the 1 GiB limit.
   5 0  [(none)]  raw 10 -> skipped: decoded-bytes budget exhausted
 chains:
   1  (none)

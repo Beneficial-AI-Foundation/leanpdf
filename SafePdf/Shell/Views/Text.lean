@@ -158,7 +158,7 @@ def pageJson (glyphs : Bool) (p : PageOut) : String :=
       ("glyphs", toString p.glyphs.length), ("replacement", toString p.replacement),
       ("warnings", toString p.warnings),
       ("error", match p.error with
-        | some e => jsonString (renderError e)
+        | some e => jsonString (technicalError e)
         | none => "null"),
       ("text", jsonString p.text) ] ++
     (if p.hidden.isEmpty then []
@@ -218,7 +218,7 @@ def errorLines (cfg : Config) (path : String) (result : Except Error Document) (
   if cfg.json then
     [ jsonObject [ ("summary", jsonObject
       [ ("path", jsonString path), ("open", jsonString (Summary.openMode result)),
-        ("error", jsonString (renderError e)) ]) ] ]
+        ("error", jsonString (technicalError e)) ]) ] ]
   else
     [ s!"file:       {path}", s!"open:       {Summary.openMode result}",
       s!"error:      {renderError e}" ]

@@ -78,21 +78,174 @@ inductive Error where
   | badZoom (zoom : Rat)
   deriving Repr, Inhabited
 
-/-- A one-line English description of a core error. -/
-def pdfMessage : SafePdf.Error → String
-  | .malformed off msg => s!"malformed input at byte {off}: {msg}"
-  | .limitExceeded k => s!"resource limit exceeded: {reprStr k}"
-  | .unsupported what => s!"unsupported: {what}"
-  | .cycle off what => s!"reference cycle at byte {off}: {what}"
-  | .encryption what => s!"encryption: {what}"
+/-! ## Error messages (task 19.7)
 
-/-- A one-line English description of an error. -/
+**The message table**: every `SafePdf.Error` and `LimitKind` as a plain English sentence that
+says what happened (and, for a limit, its value under `Limits.default`), never an internal name
+such as `LimitKind.decodedStreamBytes`. The technical detail (byte offset, the parser's own
+words) stays in a parenthesis at the end. Both shells (the Tk viewer and, through the C API,
+the macOS app), the document worker and the inspector's human output use these sentences;
+the inspector's `--json` output keeps its own machine-readable text (`Shell.technicalError`). -/
+
+/-- `n` with commas between groups of three digits (`8,388,607`). -/
+def groupDigits (n : Nat) : String :=
+  let ds := (toString n).toList
+  let k := ds.length
+  String.ofList (ds.zipIdx.foldr
+    (fun (c, i) acc => if i > 0 && (k - i) % 3 == 0 then ',' :: c :: acc else c :: acc) [])
+
+#guard groupDigits 0 == "0"
+#guard groupDigits 999 == "999"
+#guard groupDigits 4096 == "4,096"
+#guard groupDigits 8388607 == "8,388,607"
+#guard groupDigits 10000000 == "10,000,000"
+
+/-- A byte count as people read it: whole GiB or MiB when it is one, else bytes. -/
+def sizeText (n : Nat) : String :=
+  if n ≥ 1073741824 && n % 1073741824 == 0 then s!"{n / 1073741824} GiB"
+  else if n ≥ 1048576 && n % 1048576 == 0 then s!"{n / 1048576} MiB"
+  else s!"{groupDigits n} bytes"
+
+#guard sizeText (256 <<< 20) == "256 MiB"
+#guard sizeText (1 <<< 30) == "1 GiB"
+#guard sizeText 1000 == "1,000 bytes"
+
+/-- What a document does to exceed the limit `k`, as a clause whose subject is the document or
+the page (`"uses a compressed stream larger than the 256 MiB limit"`); the value is the one of
+`Limits.default`. -/
+def limitFact (k : LimitKind) : String :=
+  let l := Limits.default
+  match k with
+  | .inputBytes => s!"is larger than the {sizeText l.maxInputBytes} limit for one file"
+  | .decodedStreamBytes =>
+    s!"uses a compressed stream larger than the {sizeText l.maxDecodedStreamBytes} limit"
+  | .decodedTotalBytes =>
+    s!"uses compressed data that adds up to more than the {sizeText l.maxDecodedTotalBytes} limit"
+  | .imagePixels =>
+    s!"has an image larger than the limit of {groupDigits l.maxImagePixels} pixels"
+  | .objectDepth =>
+    s!"nests its data deeper than the limit of {groupDigits l.maxObjectDepth} levels"
+  | .objects => s!"has more objects than the limit of {groupDigits l.maxObjects}"
+  | .xobjectDepth =>
+    s!"nests drawings inside drawings deeper than the limit of {groupDigits l.maxXObjectDepth} levels"
+  | .gstateDepth =>
+    s!"nests drawing states deeper than the limit of {groupDigits l.maxGStateDepth} levels"
+  | .opsPerPage =>
+    s!"has more drawing instructions on one page than the limit of {groupDigits l.maxOpsPerPage}"
+  | .revisions => s!"has more saved revisions than the limit of {groupDigits l.maxRevisions}"
+  | .filters =>
+    s!"compresses one stream in more layers than the limit of {groupDigits l.maxFilters}"
+  | .fontGlyphs =>
+    s!"has an embedded font with more characters than the limit of \
+      {groupDigits l.maxFontGlyphs} ({groupDigits l.maxCFFGlyphs} for CFF fonts)"
+  | .fontSubrs =>
+    s!"has an embedded font with more subroutines than the limit of {groupDigits l.maxFontSubrs}"
+  | .fontDicts =>
+    s!"has an embedded font made of more parts than the limit of {groupDigits l.maxFontDicts}"
+
+/-- The technical detail of an error at byte `off`: `at byte OFF: WHAT` (`at byte OFF` when
+`what` is empty). -/
+def atByte (off : Nat) (what : String) : String :=
+  if what.isEmpty then s!"at byte {off}" else s!"at byte {off}: {what}"
+
+/-- What is wrong with the document, as a clause whose subject is the document or the page,
+the technical detail in a parenthesis at the end (`"is damaged (at byte 12: expected obj)"`). -/
+def pdfFact : SafePdf.Error → String
+  | .malformed off msg => s!"is damaged ({atByte off msg})"
+  | .limitExceeded k => limitFact k
+  | .unsupported what => s!"uses a feature SafePDF does not support ({what})"
+  | .cycle off what =>
+    s!"is damaged: part of its structure refers back to itself ({atByte off what})"
+  | .encryption what =>
+    s!"is protected by a password or by encryption SafePDF cannot open ({what})"
+
+/-- **A core error as a sentence** about the document (`"The document uses a compressed stream
+larger than the 256 MiB limit."`): the inspector's human output, the viewer's page and status
+texts, and the worker's answers. -/
+def pdfMessage (e : SafePdf.Error) : String := s!"The document {pdfFact e}."
+
+/-- **A core error that stopped a file from opening**, as a sentence about the file (`"This
+file is damaged or is not a PDF file (at byte 0: …)."`): shown under a "could not open"
+heading (the Tk viewer's page area, the macOS alert). -/
+def pdfOpenMessage : SafePdf.Error → String
+  | .malformed off msg => s!"This file is damaged or is not a PDF file ({atByte off msg})."
+  | e => s!"This file {pdfFact e}."
+
+/-- A one-line English sentence for an error of the API. -/
 def Error.message : Error → String
   | .pdf e => pdfMessage e
   | .repairRefused e =>
-    s!"the file does not open strictly and repair is off (strict mode): {pdfMessage e}"
-  | .pageOutOfRange i n => s!"page index {i} out of range (the document has {n} pages)"
-  | .badZoom z => s!"zoom must be positive (got {z})"
+    s!"The document opens only after repair, which strict mode turns off: it {pdfFact e}."
+  | .pageOutOfRange i n =>
+    s!"There is no page {i + 1}: the document has {n} {if n == 1 then "page" else "pages"}."
+  | .badZoom z => s!"The zoom must be greater than zero (it was {z})."
+
+/-- A one-line English sentence for an error that stopped a file from opening
+(`pdfOpenMessage`). -/
+def Error.openMessage : Error → String
+  | .pdf e => pdfOpenMessage e
+  | .repairRefused e =>
+    s!"This file opens only after repair, which strict mode turns off: it {pdfFact e}."
+  | e => e.message
+
+/-- Every `LimitKind`, for the message table's checks. -/
+def allLimitKinds (_ : Unit) : List LimitKind :=
+  [.inputBytes, .decodedStreamBytes, .decodedTotalBytes, .imagePixels, .objectDepth, .objects,
+   .xobjectDepth, .gstateDepth, .opsPerPage, .revisions, .filters, .fontGlyphs, .fontSubrs,
+   .fontDicts]
+
+#guard pdfMessage (.limitExceeded .decodedStreamBytes) ==
+  "The document uses a compressed stream larger than the 256 MiB limit."
+#guard pdfMessage (.limitExceeded .inputBytes) ==
+  "The document is larger than the 1 GiB limit for one file."
+#guard pdfMessage (.limitExceeded .decodedTotalBytes) ==
+  "The document uses compressed data that adds up to more than the 1 GiB limit."
+#guard pdfMessage (.limitExceeded .imagePixels) ==
+  "The document has an image larger than the limit of 268,435,456 pixels."
+#guard pdfMessage (.limitExceeded .objectDepth) ==
+  "The document nests its data deeper than the limit of 256 levels."
+#guard pdfMessage (.limitExceeded .objects) ==
+  "The document has more objects than the limit of 8,388,607."
+#guard pdfMessage (.limitExceeded .xobjectDepth) ==
+  "The document nests drawings inside drawings deeper than the limit of 32 levels."
+#guard pdfMessage (.limitExceeded .gstateDepth) ==
+  "The document nests drawing states deeper than the limit of 256 levels."
+#guard pdfMessage (.limitExceeded .opsPerPage) ==
+  "The document has more drawing instructions on one page than the limit of 10,000,000."
+#guard pdfMessage (.limitExceeded .revisions) ==
+  "The document has more saved revisions than the limit of 4,096."
+#guard pdfMessage (.limitExceeded .filters) ==
+  "The document compresses one stream in more layers than the limit of 8."
+#guard pdfMessage (.limitExceeded .fontGlyphs) ==
+  "The document has an embedded font with more characters than the limit of 4,096 (65,535 for CFF fonts)."
+#guard pdfMessage (.limitExceeded .fontSubrs) ==
+  "The document has an embedded font with more subroutines than the limit of 32,768."
+#guard pdfMessage (.limitExceeded .fontDicts) ==
+  "The document has an embedded font made of more parts than the limit of 256."
+#guard pdfMessage (.malformed 12 "expected obj") == "The document is damaged (at byte 12: expected obj)."
+#guard pdfMessage (.malformed 0 "") == "The document is damaged (at byte 0)."
+#guard pdfMessage (.unsupported "JBIG2") ==
+  "The document uses a feature SafePDF does not support (JBIG2)."
+#guard pdfMessage (.cycle 9 "/Prev") ==
+  "The document is damaged: part of its structure refers back to itself (at byte 9: /Prev)."
+#guard pdfMessage (.encryption "user password") ==
+  "The document is protected by a password or by encryption SafePDF cannot open (user password)."
+#guard pdfOpenMessage (.malformed 0 "no header") ==
+  "This file is damaged or is not a PDF file (at byte 0: no header)."
+#guard pdfOpenMessage (.limitExceeded .inputBytes) ==
+  "This file is larger than the 1 GiB limit for one file."
+#guard (Error.pageOutOfRange 3 1).message == "There is no page 4: the document has 1 page."
+#guard (Error.pageOutOfRange 5 2).message == "There is no page 6: the document has 2 pages."
+#guard (Error.badZoom 0).message == "The zoom must be greater than zero (it was 0)."
+#guard (Error.repairRefused (.malformed 7 "bad xref")).openMessage ==
+  "This file opens only after repair, which strict mode turns off: it is damaged (at byte 7: bad xref)."
+-- One sentence per limit, all different, none naming an internal identifier.
+#guard (allLimitKinds ()).length == 14
+#guard ((allLimitKinds ()).map limitFact).eraseDups.length == 14
+#guard (allLimitKinds ()).all fun k =>
+  let m := pdfMessage (.limitExceeded k)
+  (m.splitOn "LimitKind").length == 1 && (m.splitOn "SafePdf").length == 1 &&
+  (m.splitOn "max").length == 1 && m.endsWith "."
 
 instance : ToString Error := ⟨Error.message⟩
 

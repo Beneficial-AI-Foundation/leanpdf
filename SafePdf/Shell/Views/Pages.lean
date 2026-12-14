@@ -162,7 +162,7 @@ def pagesJson (path : String) (limits : Limits) (result : Except Error Document)
   let base := [ ("path", jsonString path), ("open", jsonString (Summary.openMode result)) ]
   match docOf limits result with
   | .error e => [ jsonObject [ ("summary", jsonObject (base ++
-      [ ("error", jsonString (renderError e)) ])) ] ]
+      [ ("error", jsonString (technicalError e)) ])) ] ]
   | .ok doc =>
     let rs := rows doc limits
     let lt := labelTable doc limits
@@ -266,7 +266,7 @@ def outlineJson (path : String) (limits : Limits) (result : Except Error Documen
   let base := [ ("path", jsonString path), ("open", jsonString (Summary.openMode result)) ]
   match docOf limits result with
   | .error e => [ jsonObject [ ("summary", jsonObject (base ++
-      [ ("error", jsonString (renderError e)) ])) ] ]
+      [ ("error", jsonString (technicalError e)) ])) ] ]
   | .ok doc =>
     let o := outline doc limits
     let depth := o.items.foldl (fun m it => max m it.depth) 0

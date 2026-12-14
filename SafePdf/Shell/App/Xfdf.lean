@@ -174,20 +174,27 @@ inductive Error where
   | notXfdf (root : String)
   deriving Repr, BEq, Inhabited
 
-/-- A one-line message for the status bar. -/
+/-- A one-line message for the status bar, after `cannot import NAME: ` (task 19.7: plain
+words, the position in the file in a parenthesis). -/
 def Error.message : Error → String
-  | .tooLarge s l => s!"XFDF file too large ({s} bytes, limit {l})"
-  | .notUtf8 => "XFDF file is not UTF-8"
-  | .dtd p => s!"XFDF: document type declarations are not accepted (at {p})"
-  | .entity p n => s!"XFDF: unknown entity &{n}; (at {p})"
-  | .charRef p => s!"XFDF: invalid character reference (at {p})"
-  | .badChar p => s!"XFDF: invalid character (at {p})"
-  | .tooDeep p l => s!"XFDF: elements nested deeper than {l} (at {p})"
-  | .tooManyAttrs p l => s!"XFDF: more than {l} attributes (at {p})"
-  | .tooLong p w l => s!"XFDF: {w} longer than {l} (at {p})"
-  | .tooManyNodes l => s!"XFDF: more than {l} nodes"
-  | .syntax p m => s!"XFDF: {m} (at {p})"
-  | .notXfdf r => s!"not an XFDF file (root element <{r}>)"
+  | .tooLarge s l => s!"XFDF file too large: it has {s} bytes, and SafePDF reads at most {l}"
+  | .notUtf8 => "the XFDF file's text is not UTF-8, so SafePDF cannot read it"
+  | .dtd p => s!"the file uses document type declarations, which SafePDF does not accept \
+      (at position {p})"
+  | .entity p n => s!"the file uses an unknown entity &{n}; (at position {p})"
+  | .charRef p => s!"the file has an invalid character reference (at position {p})"
+  | .badChar p => s!"the file has a character that XML does not allow (at position {p})"
+  | .tooDeep p l => s!"the file nests elements deeper than the limit of {l} (at position {p})"
+  | .tooManyAttrs p l =>
+    s!"the file has an element with more attributes than the limit of {l} (at position {p})"
+  | .tooLong p w l => s!"the file has a part ({w}) longer than the limit of {l} (at position {p})"
+  | .tooManyNodes l => s!"the file has more elements and text than the limit of {l} nodes"
+  | .syntax p m => s!"the file is not well-formed XML: {m} (at position {p})"
+  | .notXfdf r => s!"this is not an XFDF file (its root element is <{r}>)"
+
+#guard (Error.dtd 9).message ==
+  "the file uses document type declarations, which SafePDF does not accept (at position 9)"
+#guard (Error.notXfdf "html").message == "this is not an XFDF file (its root element is <html>)"
 
 /-! ## XML tree -/
 

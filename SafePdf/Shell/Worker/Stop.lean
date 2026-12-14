@@ -101,7 +101,8 @@ def describe (status : Option UInt32) (tail : ByteArray) (detail : String) : Str
 #guard reason 4 == "it could not confine itself (exit 4)"
 #guard reason 137 == "it was killed by signal 9 (SIGKILL)"
 #guard reason 42 == "it exited with status 42"
-#guard lastLine "a\nsafe-pdf worker: refusing\n\n".toUTF8 == "safe-pdf worker: refusing"
+#guard lastLine "a\nSafePDF document worker: it did not start\n\n".toUTF8 ==
+  "SafePDF document worker: it did not start"
 #guard lastLine (ByteArray.mk #[0x41, 0x1b, 0x5b, 0xff, 0x0a]) == "A?[?"
 #guard (lastLine (ByteArray.mk (Array.replicate 1000 0x61))).length == tailBytes
 #guard describe (some 4) "x: no\n".toUTF8 "end of output" ==

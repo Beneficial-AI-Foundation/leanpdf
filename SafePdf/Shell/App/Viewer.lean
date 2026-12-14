@@ -652,6 +652,9 @@ structure State where
   ownGrants : List Grant := []
   /-- The window title last applied (`syncMenus` keeps it in step with `State.title`). -/
   titleShown : String := ""
+  /-- Whether the last open failed (task 19.7): its message is in the page area and the status
+  line, which the start-up hint must not replace. -/
+  openFailed : Bool := false
   /-- The free-text editor on the canvas (task 9.9). -/
   ftEdit : Option FtEdit := none
   /-- The ink mark of the current drawing session (task 9.9): further strokes join it. -/
@@ -3080,6 +3083,13 @@ def buildCanvas (st : IO.Ref State) : App Unit := do
       "-width", "1", "-tags", s!"pageframe f{pl.page}"]
   discard <| run [".c", "configure", "-scrollregion", s!"0 0 {s.regionW} {s.regionH}"]
 
+/-- The text in the frame of a page that failed to render (task 19.7): what happened in a
+sentence, then the message (the shared table's, `renderError`, or the worker's). -/
+def pageErrorText (p : Nat) (msg : String) : String := s!"Page {p + 1} was not drawn.\n{msg}"
+
+#guard pageErrorText 0 "The document uses a compressed stream larger than the 256 MiB limit." ==
+  "Page 1 was not drawn.\nThe document uses a compressed stream larger than the 256 MiB limit."
+
 /-- Shows a render result in slot `sl`: the image (with the page's marks multiplied in,
 `Marks.composite`) in the page's photo `::safepdf::pgN` on canvas item `pimg pN`, created
 below the overlays; or the error, as text in the page frame (tag `perr eN`). -/
@@ -3136,7 +3146,7 @@ def showPhoto (st : IO.Ref State) (sl : Slot) (res : Except Error Clip.Image) : 
     dropPhoto st p
     let pl := sl.place
     discard <| run [".c", "create", "text", toString (pl.x + pl.w / 2), toString (pl.y + pl.h / 2),
-      "-text", s!"page {p + 1}: cannot render: {pageErr e}", "-width",
+      "-text", pageErrorText p (pageErr e), "-width",
       toString (max 40 (pl.w - 20)), "-fill", "#5b5b66", "-justify", "center",
       "-tags", s!"perr e{p}"]
     discard <| run [".c", "lower", s!"e{p}"]
@@ -4251,9 +4261,33 @@ def outlineFor (doc : Doc) (t? : Option (Task Worker.Reply)) :
     return (← here, some s!"outline read in this process (the document worker: {failText e})")
   | .cancelled => return (← here, none)
 
+/-- The page-area text of a file that could not be opened (task 19.7, LIN-4): the file's name
+(`identityClean`) and the reason, a sentence from the shared table (`Api.pdfOpenMessage`). -/
+def openErrorText (path msg : String) : String :=
+  s!"{identityClean (baseName path)} could not be opened.\n\n{msg}"
+
+#guard openErrorText "/d/garbage.pdf" "This file is damaged or is not a PDF file (at byte 0)." ==
+  "garbage.pdf could not be opened.\n\nThis file is damaged or is not a PDF file (at byte 0)."
+
+/-- The status text of a file that could not be opened: the full path and the reason. -/
+def openErrorStatus (path msg : String) : String := s!"{path} could not be opened. {msg}"
+
+/-- Shows `openErrorText` in the middle of the empty page area (tag `openerr`, removed by the
+next `openWith`), the scroll region reset to the visible area. -/
+def showOpenError (st : IO.Ref State) (path msg : String) : App Unit := do
+  let s ← App.getRef st
+  let (w, h) := (max s.canvasW 200, max s.canvasH 120)
+  discard <| run [".c", "configure", "-scrollregion", s!"0 0 {w} {h}"]
+  discard <| run [".c", "xview", "moveto", "0"]
+  discard <| run [".c", "yview", "moveto", "0"]
+  discard <| run [".c", "create", "text", toString (w / 2), toString (h / 2), "-text",
+    openErrorText path msg, "-width", toString (max 40 (w - 40)), "-fill", "#5b5b66",
+    "-justify", "center", "-font", "::safepdf::fBar", "-tags", "openerr"]
+
 /-- Opens the document `load` gives under the name `path`: builds the page tree, shows page 1.
-A failure (`load`'s message, e.g. `cannot read: …`) ends up in the status line with an empty
-page. Used by `openFile`.
+A failure (`load`'s message, a sentence) is shown in the page area (`showOpenError`) and in the
+status line (`openErrorStatus`), and the window goes back to the no-document state: no path,
+so the title is `SafePDF` (task 19.7, LIN-4). Used by `openFile`.
 
 Task 9.r8: every open starts from the default view (`resetOpenView`: the start-up view mode,
 Automatic Zoom, page 1, full window UI) and applies the document's open settings
@@ -4285,15 +4319,19 @@ def openWith (st : IO.Ref State) (path : String) (load : App (Except String Doc)
   fillLayers st
   discard <| run ["destroy", ".note"]
   discard <| run ["destroy", ".c.ft"]
-  discard <| run [".c", "delete", "ftedit", "inkcur"]
+  discard <| run [".c", "delete", "ftedit", "inkcur", "openerr"]
+  App.modifyRef st ({ · with openFailed := false })
   fillOutline st
   showOutline st false
   App.modifyRef st ({ · with toggleShown := none })
   match ← load with
   | .error msg =>
     workerStop st
+    App.modifyRef st ({ · with path := none, openFailed := true })
     refresh st
-    setStatus s!"{path}: {msg}"
+    syncIdentity st
+    showOpenError st path msg
+    setStatus (openErrorStatus path msg)
   | .ok doc =>
     -- Task 12.2c: the worker opens the same bytes meanwhile and reads the outline.
     let outlineT ← workerOpen st doc.file.bytes
@@ -4358,10 +4396,10 @@ save wrote; `Inspect.loadGrant`: size check against `Limits.maxInputBytes`, then
 def openFile (st : IO.Ref State) (g : Grant) (keepView : Bool := false) : App Unit := do
   openWith st g.path (keepView := keepView) do
     match ← Inspect.loadGrant {} g with
-    | .error msg => return .error s!"cannot read: {msg}"
+    | .error msg => return .error s!"This file could not be read ({Save.oneLine msg})."
     | .ok input =>
       match Views.Pages.docOf limits input.result with
-      | .error e => return .error s!"cannot open: {renderError e}"
+      | .error e => return .error (Api.pdfOpenMessage e)
       | .ok doc =>
         App.modifyRef st ({ · with grant := some g })
         return .ok doc
@@ -6818,7 +6856,8 @@ def program (args : List String) (hooks : Hooks := {}) : App UInt32 := do
     return 3
   if let some f := file then
     guarded do openFile st (← App.perform (.cliGrant f false))
-  if (← App.getRef st).path.isNone then
+  let s0 ← App.getRef st
+  if s0.path.isNone && !s0.openFailed then
     setStatus (← keyText "No file. Press Ctrl+O or Open... to choose a PDF.")
     if smokeDir.isNone then discard <| run startupOpenCmd
   guarded (syncMenus st)

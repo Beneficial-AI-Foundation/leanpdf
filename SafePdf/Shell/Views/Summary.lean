@@ -62,7 +62,7 @@ def json (i : Input) : String :=
         | some (major, minor) => jsonString s!"{major}.{minor}"
         | none => "null"
       ("true", toString d.headerOffset, ver, "null")
-    | .error e => ("false", "null", "null", jsonString (renderError e))
+    | .error e => ("false", "null", "null", jsonString (technicalError e))
   jsonObject
     [ ("path", jsonString i.path), ("bytes", toString i.size), ("ok", ok),
       ("headerOffset", off), ("version", ver), ("error", err),
