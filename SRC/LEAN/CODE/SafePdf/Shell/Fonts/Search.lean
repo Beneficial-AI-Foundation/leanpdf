@@ -11,7 +11,7 @@ licensed, the macOS fonts Apple's). This Shell module finds, at run time, one pr
 standard-14 face and hands the bytes — with the face index inside a TrueType collection — to
 the core (`Core.Raster.Subst.SubstFonts.ofFaces`, parsed lazily there).
 
-Search order per face (first readable candidate wins; `docs/raster.md` lists it in full):
+Search order per face (first readable candidate wins; `SRC/DOC/raster.md` lists it in full):
 
 1. `$SAFEPDF_FONT_DIR` (one directory, or several separated by `:`), with the URW base-35 file
    names, then the TeX Gyre names;

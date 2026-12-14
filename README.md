@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/branding/safe-pdf.png" alt="SafePDF logo" width="200"></p>
+<p align="center"><img src="SRC/DOC/branding/safe-pdf.png" alt="SafePDF logo" width="200"></p>
 
 # SafePDF
 
@@ -22,12 +22,12 @@ Document → PageIndex → PositionedText    -- text extraction with glyph posit
 ```
 
 The core's types contain no `IO`, so it cannot touch the network, the file system or other
-processes. The design is in [Plan.md](Plan.md); progress, decisions and known gaps are in
+processes. The design is in [Plan.md](SRC/DOC/Plan.md); progress, decisions and known gaps are in
 [progress.md](progress.md).
 
 ## What "verified" means here
 
-The full list, with what is proven and what is only tested, is in [Plan.md §4](Plan.md#4-the-properties-what-verified-means-here).
+The full list, with what is proven and what is only tested, is in [Plan.md §4](SRC/DOC/Plan.md#4-the-properties-what-verified-means-here).
 In short:
 
 * **Security (proven):** **totality** — every core function terminates on every byte string,
@@ -49,13 +49,13 @@ In short:
   line, or the inspector's output variables), there is no delete operation, and the Files
   touched panel lists every file operation issued. CI keeps raw IO out of everything but the
   interpreter and checks that our code in the built binaries and the macOS plists makes no
-  camera, microphone or network reference ([docs/safety.md §2.6](docs/safety.md)).
+  camera, microphone or network reference ([SRC/DOC/safety.md §2.6](SRC/DOC/safety.md)).
 * **Scope of these proofs:** the theorems are about Lean code. The capability theorems are
   stated over the operations (`Op`) the Lean programs issue; the interpreter that performs
   each `Op` (`SafePdf.Shell.Run` and its backends) is audited, not proven, and Tcl/Tk, the C
   shims, Swift/AppKit, the OS, and the Lean compiler and runtime are trusted. The macOS app's
   own file access is Swift code, not covered by a proof: its Files Touched log is kept by
-  that code and checked by tests ([docs/safety.md §2.6, §4](docs/safety.md)).
+  that code and checked by tests ([SRC/DOC/safety.md §2.6, §4](SRC/DOC/safety.md)).
 * **Correctness (proven):** coordinate round-trips, text ↔ glyph-position correspondence;
   the lexer, object parser and content-stream interpreter each ≡ an executable spec;
   text extraction is its own interpreter run over the page content (annotations off), and
@@ -70,7 +70,7 @@ In short:
   the rasterizer, and the cryptographic primitives (against published test vectors).
 
 Every theorem in the `SafePdf` modules depends only on `propext`, `Classical.choice` and
-`Quot.sound`. The hygiene guard (`scripts/check-hygiene.sh`, every commit) checks this with the
+`Quot.sound`. The hygiene guard (`SRC/TOOLS/check-hygiene.sh`, every commit) checks this with the
 axiom audit (`SRC/LEAN/TOOLS/axiom-audit.lean`), which recomputes the axioms of every declaration of
 every `SafePdf*` module from its proof terms — by rule, not from a list (12,719 theorems), so a
 new theorem is covered without any edit; it cannot see code swapped in at run time
@@ -82,7 +82,7 @@ what macros expand to — `partial`, `unsafe`, `@[implemented_by]`, `@[extern]`,
 Neither sees code run at elaboration time, options such as `debug.skipKernelTC` emitted by a
 macro, or panics inside functions the core calls outside its own modules; safety.md §2.2 lists
 the limits.
-[docs/safety.md](docs/safety.md) gives the safety account and its limits.
+[SRC/DOC/safety.md](SRC/DOC/safety.md) gives the safety account and its limits.
 
 ### Deliberately left out
 
@@ -130,17 +130,17 @@ in [progress.md](progress.md)):
 Known gaps:
 
 * JBIG2 images render as placeholder boxes. The viewer decodes JPEG, CCITT fax and JPEG 2000
-  in Lean. All 45 painted JPEG 2000 image and mask comparisons in the pinned corpus pass. [JPEG 2000 corpus results](docs/jpx-pages.md#confined-worker-results)
+  in Lean. All 45 painted JPEG 2000 image and mask comparisons in the pinned corpus pass. [JPEG 2000 corpus results](SRC/DOC/jpx-pages.md#confined-worker-results)
 * `Separation`, `DeviceN` and `Lab` colours are approximated.
 * VoiceOver can't read the page content in the macOS app (only its controls).
 * The macOS app is ad-hoc signed, not notarised.
 * The external security review is deferred.
 
-The remaining items of the plan are in [Plan.md §6, "Tier 2 / later"](Plan.md).
+The remaining items of the plan are in [Plan.md §6, "Tier 2 / later"](SRC/DOC/Plan.md).
 
 ## Download
 
-The Linux release (x86_64) is built and signed by VeriLib ([docs/release.md](docs/release.md)).
+The Linux release (x86_64) is built and signed by VeriLib ([SRC/DOC/release.md](SRC/DOC/release.md)).
 On arm64 Linux (e.g. a Linux VM on Apple silicon), until the `linux-aarch64` archive ships, the
 x86_64 download runs under Rosetta: there the inspector is fully functional, but the viewer will
 not render pages, because the document worker refuses to run without its sandbox (Rosetta
@@ -163,14 +163,14 @@ rejects its seccomp filter) — the safe choice.
 ```sh
 lake build                          # library, inspector, example client
 lake build tests fuzz && lake exe tests
-scripts/check-hygiene.sh            # proof hygiene and axiom audit
+SRC/TOOLS/check-hygiene.sh            # proof hygiene and axiom audit
 
 lake exe inspect FILE.pdf           # inspector CLI (lake exe inspect --help)
 lake exe extract FILE.pdf [PAGE]    # example client of the library API (text)
 lake exe extract --render FILE.pdf [PAGE]
 
-lake build macosApp                 # macOS: the native app -> macos/build/SafePdf.app
-open macos/build/SafePdf.app        # or, with a file: open -a "$PWD/macos/build/SafePdf.app" FILE.pdf
+lake build macosApp                 # macOS: the native app -> SRC/NATIVE/macos/build/SafePdf.app
+open SRC/NATIVE/macos/build/SafePdf.app        # or, with a file: open -a "$PWD/SRC/NATIVE/macos/build/SafePdf.app" FILE.pdf
                                     # (open -a needs an absolute path to the .app)
 
 lake build viewer worker            # Tk viewer (Linux or macOS; needs Tk)
@@ -184,9 +184,9 @@ Swift.
 
 The inspector prints views of a file (summary, objects, xref, revisions, repair, streams,
 pages, outline, ops, svg, text, raster; `--list-views`), with `--json` for machine-readable
-output. The Tk viewer is described in [docs/viewer.md](docs/viewer.md); the macOS app,
-its C API and its tests in [macos/README.md](macos/README.md), its design in
-[docs/macos-design.md](docs/macos-design.md).
+output. The Tk viewer is described in [SRC/DOC/viewer.md](SRC/DOC/viewer.md); the macOS app,
+its C API and its tests in [SRC/NATIVE/macos/README.md](SRC/NATIVE/macos/README.md), its design in
+[SRC/DOC/macos-design.md](SRC/DOC/macos-design.md).
 
 ## Using the core as a library
 
@@ -199,7 +199,7 @@ require «safe-pdf» from git
   "https://github.com/Beneficial-AI-Foundation/safe-pdf.git" @ "main"
 ```
 
-then `import SafePdf.Api`. See [docs/api.md](docs/api.md) for the reference, guarantees and
+then `import SafePdf.Api`. See [SRC/DOC/api.md](SRC/DOC/api.md) for the reference, guarantees and
 limits.
 
 ## Repository layout
@@ -214,25 +214,25 @@ limits.
 | `SRC/LEAN/CODE/SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
 | `SRC/LEAN/CODE/SafePdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
 | `SRC/LEAN/APPS/` | The executables' root modules (`main` only), outside the `SafePdf` library so that VeriLib's probe-lean accepts the layout |
-| `macos/` | The native macOS app (Swift), its C API headers and C tests |
-| `c/` | Small C shims (Tk, worker sandbox) |
+| `SRC/NATIVE/macos/` | The native macOS app (Swift), its C API headers and C tests |
+| `SRC/NATIVE/c/` | Small C shims (Tk, worker sandbox) |
 | `SRC/LEAN/TEST/Tests/` | Unit and property suites, the fuzz driver |
 | `SRC/LEAN/TOOLS/` | The Lean guards (axiom audit, environment and capability scans), benchmarks, their fixtures |
 | `SRC/LEAN/EXAMPLES/` | Example client of the library API |
-| `Tests/` | Test data: golden files, adversarial inputs, differential tooling |
-| `scripts/` | Guards, benchmarks, corpus and differential tooling, viewer smoke tests (Tk and macOS) |
-| `docs/` | API, viewer, safety account, comparisons, proof patterns, deviations from the spec |
-| `corpus/` | Manifest of the evaluation corpus (the PDFs themselves are downloaded, not committed) |
+| `SRC/TEST/` | Test data: golden files, adversarial inputs, differential tooling; `corpus/manifest.json`, the manifest of the evaluation corpus (the PDFs themselves are downloaded, not committed) |
+| `SRC/TOOLS/` | Guards, benchmarks, corpus tooling, viewer smoke tests (Tk and macOS), Linux release packaging |
+| `SRC/DOC/` | The design document (`Plan.md`), API, viewer, safety account, comparisons, proof patterns, deviations from the spec; branding assets |
+| `.github/` | CI and release workflows, `CONTRIBUTING.md` |
 
 ## Further reading
 
-* [Plan.md](Plan.md) — vision, architecture, properties, roadmap
-* [docs/safety.md](docs/safety.md) — threat model and what the proofs do and do not cover
-* [docs/viewer.md](docs/viewer.md), [macos/README.md](macos/README.md), [docs/macos-design.md](docs/macos-design.md) — the viewers
-* [docs/comparison.md](docs/comparison.md), [docs/safedocs-comparison.md](docs/safedocs-comparison.md) — comparison with other projects
-* [docs/release.md](docs/release.md) — Linux releases built, certified and signed by VeriLib
-* [docs/proof-patterns.md](docs/proof-patterns.md) — reusable proof techniques
-* [docs/deviations-from-spec.md](docs/deviations-from-spec.md) — where the implementation knowingly differs from ISO 32000
+* [SRC/DOC/Plan.md](SRC/DOC/Plan.md) — vision, architecture, properties, roadmap
+* [SRC/DOC/safety.md](SRC/DOC/safety.md) — threat model and what the proofs do and do not cover
+* [SRC/DOC/viewer.md](SRC/DOC/viewer.md), [SRC/NATIVE/macos/README.md](SRC/NATIVE/macos/README.md), [SRC/DOC/macos-design.md](SRC/DOC/macos-design.md) — the viewers
+* [SRC/DOC/comparison.md](SRC/DOC/comparison.md), [SRC/DOC/safedocs-comparison.md](SRC/DOC/safedocs-comparison.md) — comparison with other projects
+* [SRC/DOC/release.md](SRC/DOC/release.md) — Linux releases built, certified and signed by VeriLib
+* [SRC/DOC/proof-patterns.md](SRC/DOC/proof-patterns.md) — reusable proof techniques
+* [SRC/DOC/deviations-from-spec.md](SRC/DOC/deviations-from-spec.md) — where the implementation knowingly differs from ISO 32000
 
 ## License
 

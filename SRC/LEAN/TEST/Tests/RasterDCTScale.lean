@@ -15,12 +15,12 @@ libjpeg's scaled IDCT; so do we now (`Image.l2Factor`, `Image.imageExtents`,
   and `dctScale` (one step less, at most 3);
 * `imageExtents`: the largest extents and placement targets over the uses; images used in
   `fixed` items left out;
-* `loadImages` with extents decodes `Tests/images/psmooth.jpg` (96 × 72, 4:2:0) drawn
+* `loadImages` with extents decodes `SRC/TEST/images/psmooth.jpg` (96 × 72, 4:2:0) drawn
   10 × 7 px (`l2factor` 3) at 1/4 — exactly `psmooth-s2.ref` (`djpeg -scale 1/4`) — then
   box-filtered to its 10 × 7 target (task 8.6: = `boxDown` of the reference), and at full
   size without;
 * end to end (`renderDocPage`, a generated one-page PDF drawing the baseline 4:2:0
-  `Tests/images/s420.jpg`, 45 × 31, at 9 × 5 pt: `l2factor` 2, decoded at 1/2): with
+  `SRC/TEST/images/s420.jpg`, 45 × 31, at 9 × 5 pt: `l2factor` 2, decoded at 1/2): with
   `maxDecodedStreamBytes` = 2000 (below the 2304-byte full-size planes, above the 1152-byte
   reduced ones) the page equals the page rendered with the default limits, and the image
   area is not the placeholder's grey — the corpus failure in miniature.
@@ -107,7 +107,7 @@ def oldPixmap (p : Image.ImgDict) (bpc nc : Nat) (cv : Image.Conv) (data : ByteA
 
 /-- **Task 8.6 checks**: bounded memory for huge images.
 
-* **Progressive coefficient store**: `Tests/images/phuge.jpg` (2048 × 1536 4:2:0
+* **Progressive coefficient store**: `SRC/TEST/images/phuge.jpg` (2048 × 1536 4:2:0
   progressive, `gen_phuge.py`) under `maxDecodedStreamBytes` = 2 MiB: the full-size decode
   is over the limit (planes 4.7 MB), the 1/8 decode fits — its coefficient store is 1.9 MB
   (10 bytes per luma block, 58 per chroma block; the old store, 8 bytes per coefficient at
@@ -245,7 +245,7 @@ def run : IO Nat := do
     failures := failures + 1; report s!"imageExtents {repr ex}"
   -- 3. loadImages: psmooth.jpg drawn 10 × 7 px decodes at 1/4 (= djpeg -scale 1/4), then is
   -- box-filtered to its 10 × 7 target while decoding (task 8.6).
-  let dir : System.FilePath := "Tests" / "images"
+  let dir : System.FilePath := "SRC" / "TEST" / "images"
   let jpg ← IO.FS.readBinFile (dir / "psmooth.jpg")
   let ref := parseRef (← IO.FS.readBinFile (dir / "psmooth-s2.ref"))
   let xd : Dict := [(nm "Subtype", .name (nm "Image")), (nm "Width", .int 96),

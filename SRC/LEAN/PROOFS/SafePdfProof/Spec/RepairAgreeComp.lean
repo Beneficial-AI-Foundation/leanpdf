@@ -3,7 +3,7 @@ import SafePdfProof.Spec.RepairAgreeExt
 /-!
 # Exact C4 for compressed entries (task 12.7f)
 
-Plan.md §5 (claim C4), §5.4 (the repair path), §6 Phase 12 "Proof gaps"; `docs/safety.md` §5,
+Plan.md §5 (claim C4), §5.4 (the repair path), §6 Phase 12 "Proof gaps"; `SRC/DOC/safety.md` §5,
 gap 1. Follows `Spec.RepairAgreeExt` (12.7c/12.7e), whose `c4_comp` is one-sided: since
 repair rule R6 (12.7e) gives object-stream members compressed entries, the repaired section
 can hold exactly the strict compressed entries, and then C4 is exact.

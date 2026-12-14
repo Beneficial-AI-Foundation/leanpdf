@@ -18,7 +18,7 @@ reference manager (annotation anchoring, text indexing: exactly C2/C3/C6)." This
 that API: a small, **pure** facade over the verified core (`SafePdf.Core.*`), with one
 optional `IO` helper (`openFile`). It adds no new algorithms; every function delegates to the
 core entry points the viewer and the inspector use, and its docstring names the guarantees
-it inherits. `docs/api.md` is the user guide (Lake `require`, examples, stability, limits).
+it inherits. `SRC/DOC/api.md` is the user guide (Lake `require`, examples, stability, limits).
 
 | Function | Delegates to | Guarantees |
 |---|---|---|

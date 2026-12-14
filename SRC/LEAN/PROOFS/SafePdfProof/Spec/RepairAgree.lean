@@ -5,9 +5,9 @@ import SafePdf.Repair
 # C4 (repair conservativity) with explicit hypotheses
 
 Plan.md §5 (claim C4, "on files accepted by the strict parser, repair path ≡ strict path"),
-§5.4 (the repair path), §6 Phase 12 "Proof gaps" (task 12.7); `docs/safety.md` §5, gap 1.
+§5.4 (the repair path), §6 Phase 12 "Proof gaps" (task 12.7); `SRC/DOC/safety.md` §5, gap 1.
 
-C4 does **not** hold as sketched: `Tests/golden/xref/repair-diff.pdf` is strictly openable,
+C4 does **not** hold as sketched: `SRC/TEST/golden/xref/repair-diff.pdf` is strictly openable,
 yet its xref entry for object 3 points 5 bytes past the real header (offset 120 instead of
 115) and object 2 is marked free while the file defines it. The repair scan finds both
 objects at their headers, so the two paths disagree on objects 2 and 3. This module states C4
@@ -391,7 +391,7 @@ theorem repair_agrees_with_strict_of_check {limits : Limits} {bytes : ByteArray}
 
 /-! ## Necessity: the `repair-diff.pdf` fixture -/
 
-/-- `Tests/golden/xref/repair-diff.pdf` (329 bytes, SHA-256 `e941d405…c5d7`), embedded as a
+/-- `SRC/TEST/golden/xref/repair-diff.pdf` (329 bytes, SHA-256 `e941d405…c5d7`), embedded as a
 byte literal: object 2 is marked free (`0000000000 00001 f`) though the file defines it at 58,
 and object 3's entry is 120, five bytes past its header at 115. -/
 def repairDiffBytes : ByteArray := ⟨#[

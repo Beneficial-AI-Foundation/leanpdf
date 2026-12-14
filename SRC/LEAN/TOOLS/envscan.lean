@@ -1,10 +1,10 @@
 /-
 Environment scan of the strict modules (Plan.md section 3 rule 3; tasks 13.9 and 18.5, issue #43).
-Run by `scripts/check-hygiene.sh` after `SRC/LEAN/TOOLS/axioms.lean`:
+Run by `SRC/TOOLS/check-hygiene.sh` after `SRC/LEAN/TOOLS/axioms.lean`:
 
     lake env lean --run SRC/LEAN/TOOLS/envscan.lean MODULE...
 
-The module names are the strict modules, printed by `python3 -I scripts/hygiene.py modules`
+The module names are the strict modules, printed by `python3 -I SRC/TOOLS/hygiene.py modules`
 (CODE's `Core/`, `Repair`, `Api`, `Quarantine/`; all of SPECS and PROOFS), so the source scan and this scan share one
 list.  The scan imports exactly those modules from the built `.olean`s (`lake build` first) and
 inspects every constant they define, definitions as well as theorems, **after elaboration**: a
@@ -28,17 +28,17 @@ the source scan, which reads text, but its output is in the environment.  Checks
 * no `IO`, `BaseIO`, `EIO`, `ST`, `EST` in a type or in a definition body, except the entries of
   `ioAllowed` below (each with its reason).
 
-What it does not see (stated in README and docs/safety.md): only *direct* references of the
+What it does not see (stated in README and SRC/DOC/safety.md): only *direct* references of the
 strict modules' own constants are checked for the run-time rules (a strict definition calling a
 non-strict project function that panics, or a library function that panics internally, passes;
 axioms, by contrast, are followed transitively); code that runs at **elaboration time** and leaves
 no constant (`#eval`, `run_cmd`, a custom elaborator or macro defined in a non-strict module);
 options that change checking without leaving a trace (`set_option debug.skipKernelTC`, which
-the source scan rejects literally but a macro can emit; scripts/lean4lean-check.sh re-checks the
+the source scan rejects literally but a macro can emit; SRC/TOOLS/lean4lean-check.sh re-checks the
 kernel terms).
 
 It prints the counts and exits 1 when anything is found.  `ENVSCAN_LIB` (optional) names an extra
-directory searched for `.olean`s first; the fixtures (`scripts/test-hygiene.sh`) use it.  This
+directory searched for `.olean`s first; the fixtures (`SRC/TOOLS/test-hygiene.sh`) use it.  This
 file is outside the library and is never imported.
 
 This is the strict-module part of Phase 13's `SRC/LEAN/TOOLS/envscan.lean` (PR #25, not on main),
@@ -116,7 +116,7 @@ def isNativeDecideAxiom (n : Name) : Bool :=
 
 def main (mods : List String) : IO UInt32 := do
   if mods.isEmpty then
-    IO.eprintln "envscan: no modules given (use scripts/check-hygiene.sh)"
+    IO.eprintln "envscan: no modules given (use SRC/TOOLS/check-hygiene.sh)"
     return 2
   let extra := match (← IO.getEnv "ENVSCAN_LIB") with
     | some d => [System.FilePath.mk d]

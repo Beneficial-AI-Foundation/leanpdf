@@ -3,11 +3,11 @@ import Tests.Main
 /-!
 # Interpreted test runner (task 12.6, Plan.md §6 Phase 12 "Independent verification")
 
-Run by `scripts/compiled-vs-interpreted.sh` as `lake env lean SRC/LEAN/TOOLS/interp-suites.lean`.
+Run by `SRC/TOOLS/compiled-vs-interpreted.sh` as `lake env lean SRC/LEAN/TOOLS/interp-suites.lean`.
 The `#eval` below runs the registered test suites (`SafePdf.Tests.suites`, `SRC/LEAN/TEST/Tests/Main.lean`)
 in Lean's **IR interpreter**: the imported project code is loaded from the `.olean` files and
 interpreted, not executed from the natively compiled `tests` binary. Comparing the two
-outputs probes the unverified Lean → C code generator (`docs/safety.md` §5, item 6).
+outputs probes the unverified Lean → C code generator (`SRC/DOC/safety.md` §5, item 6).
 
 Environment (read at elaboration time):
 * `SAFEPDF_INTERP_OUT` (required): file that receives the suites' standard output, in the

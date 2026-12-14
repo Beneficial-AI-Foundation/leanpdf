@@ -1,7 +1,7 @@
 import SafePdf.Api
 
 /-!
-# Example client of the library API (task 8.4; Plan.md §6 Phase 8, `docs/api.md`)
+# Example client of the library API (task 8.4; Plan.md §6 Phase 8, `SRC/DOC/api.md`)
 
 `lake exe extract [--render] FILE [PAGE]` opens `FILE` with `SafePdf.Api.openFile` and prints
 the page count, the outline titles (indented by depth, with their target page), the links and

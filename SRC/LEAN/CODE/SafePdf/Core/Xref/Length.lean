@@ -1591,7 +1591,7 @@ private def tableLookup (b : ByteArray) : (Nat → Option XrefEntry) × Nat :=
 private def mkLookup (l : List (Nat × XrefEntry)) : Nat → Option XrefEntry :=
   fun n => l.lookup n
 
-/-- Bytes of `Tests/adversarial/length-self-ref.pdf` (590 B): object 4 is a stream with
+/-- Bytes of `SRC/TEST/adversarial/length-self-ref.pdf` (590 B): object 4 is a stream with
 `/Length 4 0 R`. -/
 private def selfRefPdf : ByteArray := ⟨#[
   37, 80, 68, 70, 45, 49, 46, 55, 10, 37, 226, 227, 207, 211, 10, 49, 32, 48, 32, 111, 98, 106,
@@ -1624,7 +1624,7 @@ private def selfRefPdf : ByteArray := ⟨#[
   69, 79, 70, 10
 ]⟩
 
-/-- Bytes of `Tests/adversarial/length-mutual.pdf` (550 B): object 4 has `/Length 6 0 R`,
+/-- Bytes of `SRC/TEST/adversarial/length-mutual.pdf` (550 B): object 4 has `/Length 6 0 R`,
 object 6 is in object stream 5, whose `/Length` is `4 0 R`. -/
 private def mutualPdf : ByteArray := ⟨#[
   37, 80, 68, 70, 45, 49, 46, 55, 10, 37, 226, 227, 207, 211, 10, 49, 32, 48, 32, 111, 98, 106,
@@ -1666,7 +1666,7 @@ private def mutualPdf : ByteArray := ⟨#[
 #guard (pir (tableLookup selfRefPdf).1 selfRefPdf 0 247) == .inl "cycle@247:cyclic /Length"
 
 /-- Lookup for `length-mutual.pdf`, built by hand: its xref is a stream (task 2.4). Offsets are
-those `Tests/adversarial/generate.py` (`length_mutual`) wrote: objects 1–5 and the xref stream 7
+those `SRC/TEST/adversarial/generate.py` (`length_mutual`) wrote: objects 1–5 and the xref stream 7
 in use, object 6 at index 0 of object stream 5. -/
 private def mutualLookup : Nat → Option XrefEntry :=
   mkLookup [(1, .inUse 15 0), (2, .inUse 64 0), (3, .inUse 121 0), (4, .inUse 225 0),

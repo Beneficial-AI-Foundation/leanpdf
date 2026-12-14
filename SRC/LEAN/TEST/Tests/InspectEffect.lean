@@ -33,7 +33,7 @@ def check (what : String) (ok : Bool) : IO Nat := do
   return 1
 
 /-- The fixture inspected. -/
-def fixture : String := "Tests/fixtures-subst/subst.pdf"
+def fixture : String := "SRC/TEST/fixtures-subst/subst.pdf"
 
 /-- Runs `Inspect.main argv` (recording) with the inspector's monitor configuration; the exit
 code, the final run state, stdout and stderr. -/
@@ -84,7 +84,7 @@ def run : IO Nat := do
   f := f + (← check "missing: stderr" (err.startsWith "inspect: /nonexistent/x.pdf: "))
   -- exit codes of a failing view (task 19.6, LIN-1): a page-tree cycle opens strictly (the
   -- summary is fine) but the page views cannot show the tree
-  let cyc := "Tests/adversarial/pages-kids-cycle.pdf"
+  let cyc := "SRC/TEST/adversarial/pages-kids-cycle.pdf"
   let (code, _, _, _) ← runInspect [cyc, "summary"]
   f := f + (← check s!"kids-cycle summary: exit 0 (got {code})" (code == 0))
   for v in ["pages", "outline", "text", "raster", "ops", "svg"] do

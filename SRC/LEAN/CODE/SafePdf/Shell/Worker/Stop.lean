@@ -12,7 +12,7 @@ stderr line as **untrusted detail** (`lastLine`, `describe`).
   `IO.Process.Child.wait`); our worker never exits with a code above 128 itself.
 * The worker's exit codes are fixed here and used by the worker itself
   (`Worker.Startup.Failure.exitCode`, `Worker.Startup.program`) and by the memory watchdog of
-  `c/worker_sandbox.c` (`_exit(6)`): `exitEnvironment` (3), `exitConfinement` (4),
+  `SRC/NATIVE/c/worker_sandbox.c` (`_exit(6)`): `exitEnvironment` (3), `exitConfinement` (4),
   `exitBadArgs` (5), `exitMemory` (6); the serve loop (`Worker.Serve.serveStep`) ends with 0
   (end of input or `quit`), 1 (end of input inside a frame) or 2 (an oversized request).
 * The stderr tail is attacker-influenced once the worker has read document bytes: only its
@@ -37,7 +37,7 @@ def exitConfinement : UInt8 := 4
 /-- Exit code of a worker given an argument it does not understand (`Startup.program`). -/
 def exitBadArgs : UInt8 := 5
 
-/-- Exit code of the memory watchdog (`c/worker_sandbox.c`, `_exit(6)`): the footprint went
+/-- Exit code of the memory watchdog (`SRC/NATIVE/c/worker_sandbox.c`, `_exit(6)`): the footprint went
 above the memory fence, or could not be read. -/
 def exitMemory : UInt8 := 6
 

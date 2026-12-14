@@ -144,7 +144,7 @@ def loadApp (cfg : Config) (path : String) : Effect.App (Except String Input) :=
   loadGrant cfg (← Effect.App.perform (.cliGrant path false))
 
 /-- **`IO` form of `loadApp`, for the viewer until task 17.4b ports it** (`Viewer.openPath`,
-`Tests/CappedRead`): runs `loadApp` through the interpreter with a monitor whose command line
+`SRC/LEAN/TEST/Tests/CappedRead`): runs `loadApp` through the interpreter with a monitor whose command line
 is `[path]`, so even this entry point reads only through a grant. -/
 def load (cfg : Config) (path : String) : IO (Except String Input) :=
   Run.run Run.Backend.default { args := [path] } (loadApp cfg path)

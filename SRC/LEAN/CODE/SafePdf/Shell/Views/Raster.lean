@@ -8,8 +8,8 @@ import SafePdf.Shell.Views.Pages
 Plan.md §6 Phase 7 (exit M7: "≥ 95% of corpus pages within perceptual threshold; median page
 < 100 ms compiled"; "Faithfulness: pixel-differential vs MuPDF/pdf.js (perceptual diff)") and
 the M7 row of the MVP / visibility track. The differential comparator
-`Tests/differential/pixels.py` reads this view's `--json` output and the image files it writes;
-`docs/raster.md` describes the metric and the measurements.
+`SRC/TEST/differential/pixels.py` reads this view's `--json` output and the image files it writes;
+`SRC/DOC/raster.md` describes the metric and the measurements.
 
 Each page is rendered by the verified full-page renderer
 `Core.Raster.Glyph.renderDocPage limits doc page zoom .r0 budget` (content decode, display

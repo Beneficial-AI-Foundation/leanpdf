@@ -13,7 +13,7 @@ confinement) and then tries what a compromised worker would try. It is a separat
 executable so that the production `worker` has no request that opens a path, connects or
 spawns; it is linked with the same confinement object, compiled with the TCP probe added.
 
-**Parent mode** `worker-probe --parent PDF` (run by `scripts/worker-confinement-test.sh` and
+**Parent mode** `worker-probe --parent PDF` (run by `SRC/TOOLS/worker-confinement-test.sh` and
 the `worker-confinement` suite, with `SAFEPDF_PROBE_TOKEN` set in its environment):
 opens a listening TCP socket on 127.0.0.1, then starts itself twice and reports both:
 

@@ -2,7 +2,7 @@ import SafePdf.Shell.App.Main
 import SafePdf.Shell.Run.Tk
 
 /-!
-# Root of the Tk `viewer` executable (task 8.2a; Plan.md §6 Phase 8, `docs/viewer.md`)
+# Root of the Tk `viewer` executable (task 8.2a; Plan.md §6 Phase 8, `SRC/DOC/viewer.md`)
 
 Outside the `SafePdf` library for the reason in `SRC/LEAN/APPS/SafePdfInspect.lean`. The viewer's code
 stays in `SafePdf.Shell.App.Main`. Since task 17.4b (Plan.md §6 "Phase 17 — Capability

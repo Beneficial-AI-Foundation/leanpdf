@@ -9,7 +9,7 @@ and the throughput in MiB/s of output.
 
 Run it compiled, not interpreted (the interpreter is ~100× slower):
 
-    scripts/bench-flate.sh file1.z file2.z …
+    SRC/TOOLS/bench-flate.sh file1.z file2.z …
 
 `bench-flate.sh` builds the library, compiles this file with `lean -c` and links it against the
 library's object files with `leanc`, so no lakefile target is needed. Inputs can be made with

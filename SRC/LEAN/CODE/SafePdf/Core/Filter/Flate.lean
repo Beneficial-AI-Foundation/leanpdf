@@ -35,7 +35,7 @@ A total, bounded decoder for DEFLATE (RFC 1951) and its zlib wrapper (RFC 1950),
 * Performance (task 3.11): compiled `Nat` left shifts and powers go through GMP even for small
   values, so the hot paths use multiplications by constants and the `twoPow` table instead;
   Adler-32 is a tail-recursive loop with division-free reductions (`adlerGo`), equal to the
-  RFC fold (`adler32_eq_foldl`). Benchmark: `scripts/bench-flate.sh`.
+  RFC fold (`adler32_eq_foldl`). Benchmark: `SRC/TOOLS/bench-flate.sh`.
 * Back-references are copied byte by byte, so overlapping copies (distance < length) work.
 
 ## Measures

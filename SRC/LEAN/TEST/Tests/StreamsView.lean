@@ -5,7 +5,7 @@ import Tests.Golden
 /-!
 # Golden tests of the `streams` inspector view (task 3.7)
 
-Each input under `Tests/golden/streams/` (tiny generated PDFs: Flate, ASCIIHex→Flate, a DCT
+Each input under `SRC/TEST/golden/streams/` (tiny generated PDFs: Flate, ASCIIHex→Flate, a DCT
 placeholder, indirect `/Filter` and `/DecodeParms`, a bad zlib stream, an unknown filter) is
 rendered with the deterministic text form of `SafePdf.Shell.Views.Streams` (no timings),
 twice: under `Limits.default` and under a 50-byte `maxDecodedTotalBytes` budget (exercising

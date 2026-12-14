@@ -90,7 +90,7 @@ def has (s t : String) : Bool := (s.splitOn t).length > 1
 /-- The suite. -/
 def run : IO Nat := do
   let dir ← IO.FS.createTempDir
-  let pdf ← IO.FS.readBinFile "Tests/golden/text/latin.pdf"
+  let pdf ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
   let mut fails := 0
   try
     let reason := "it could not confine itself (exit 4)"

@@ -15,7 +15,7 @@ their only operations are `Op.sleep` and `Op.monoNanos` (capability `clock`), co
 
 * **Stall** (command-line flag `--test-stall-ms=N`): before answering a `render` request the
   worker sleeps `N` ms (at most ten minutes), so the viewer's smoke test
-  (`scripts/viewer-smoke.sh`, case 12.2c) can check that the GUI keeps handling events while a
+  (`SRC/TOOLS/viewer-smoke.sh`, case 12.2c) can check that the GUI keeps handling events while a
   render runs and that a render past the deadline kills the worker. A flag, not an environment
   variable: the worker refuses a non-empty environment (task 12.2b). The flag can only slow the
   worker down; it changes nothing about its confinement or its answers.

@@ -74,7 +74,7 @@ open SafePdf SafePdf.Core
 open SafePdf.Core.Raster
 open SafePdf.Tests.CFFText (mkPdf strmObj hex)
 
-/-- Annotation fixture objects (see the module doc); `ttf` is `Tests/fonts/tiny.ttf`. -/
+/-- Annotation fixture objects (see the module doc); `ttf` is `SRC/TEST/fonts/tiny.ttf`. -/
 def fixture (ttf : ByteArray) : ByteArray := mkPdf [
   -- 1–4: catalog, pages, page, content
   "<< /Type /Catalog /Pages 2 0 R >>",
@@ -726,7 +726,7 @@ def run83e : IO Nat := do
 
 /-- Run the suite; returns the number of failures. -/
 def run : IO Nat := do
-  let ttf ← IO.FS.readBinFile "Tests/fonts/tiny.ttf"
+  let ttf ← IO.FS.readBinFile "SRC/TEST/fonts/tiny.ttf"
   let pdf := fixture ttf
   let mut failures := 0
   match process pdf with

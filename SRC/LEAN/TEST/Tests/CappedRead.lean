@@ -9,7 +9,7 @@ import SafePdf.Shell.App.Save
 # Capped reads and true strict mode (task 12.1)
 
 Plan.md §6 Phase 12 "Capped reads + true strict mode", M12 "a growing input reads only
-through the cap; a strict-only open records zero repair attempts"; `docs/safety.md` §5 0a.
+through the cap; a strict-only open records zero repair attempts"; `SRC/DOC/safety.md` §5 0a.
 
 * **Capped read** (`Shell.Read`): a counting stub reader over a source larger than the cap
   (`limitExceeded`, at most `cap + 1` bytes pulled); an endless source; a real file larger

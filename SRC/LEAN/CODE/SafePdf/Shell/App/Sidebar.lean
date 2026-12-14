@@ -94,7 +94,7 @@ structure PanelInfo where
   deriving Repr, Inhabited
 
 /-- The panel list, in button order. A new panel adds its entry here, its content flag in
-`Content` and `Panel.available`, and its widgets in the viewer (`docs/viewer.md`). -/
+`Content` and `Panel.available`, and its widgets in the viewer (`SRC/DOC/viewer.md`). -/
 def panels : List PanelInfo :=
   [⟨.thumbnails, "thumbnails", ".ol.sw.thumbnails", "thumbs", "Show Thumbnails", "Thumbnails"⟩,
    ⟨.outline, "outline", ".ol.sw.outline", "outline", "Show Document Outline", "Document outline"⟩,

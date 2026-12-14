@@ -15,8 +15,8 @@ Run from the repository root after the modules are built:
     lake env lean --run SRC/LEAN/TOOLS/axiom-audit.lean                 # audit the project
     lake env lean --run SRC/LEAN/TOOLS/axiom-audit.lean --list-modules  # the modules it imports
 
-`scripts/check-hygiene.sh` builds the listed modules' `.olean`s (`lake build +M …`), runs the
-audit, then the planted fixtures (`scripts/fixtures/axiom-audit/run.sh`). Exit code 0 = clean,
+`SRC/TOOLS/check-hygiene.sh` builds the listed modules' `.olean`s (`lake build +M …`), runs the
+audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit code 0 = clean,
 1 = violation (or nothing audited), 2 = usage error or a module that cannot be imported.
 
 ## What is audited
@@ -71,7 +71,7 @@ and the capability scan's business.
     --verbose        print the axiom histogram per declaration kind
 
 The planted fixtures (`SRC/LEAN/TOOLS/fixtures/axiom-audit/`, run by
-`scripts/fixtures/axiom-audit/run.sh`) use `--prefix`/`--module`/`--search`.
+`SRC/TOOLS/fixtures/axiom-audit/run.sh`) use `--prefix`/`--module`/`--search`.
 This file is outside the library and is never imported.
 -/
 

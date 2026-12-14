@@ -75,7 +75,7 @@ def serveLabel (l : String) : Bool :=
 
 /-- The serve-loop checks. -/
 def serveChecks : IO Nat := do
-  let pdf ← IO.FS.readBinFile "Tests/golden/text/latin.pdf"
+  let pdf ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
   let reqs : List Protocol.Request :=
     [.openDoc pdf false, .info, .text 0 false, .render 0 1 0 none, .outline, .quit]
   let garbage := ByteArray.mk #[0, 0, 0, 2, 0xff, 0xfe]

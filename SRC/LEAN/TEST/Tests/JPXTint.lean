@@ -4,7 +4,7 @@ import SafePdf.Core.Raster.Image
 # JPX tint transforms (decoder Plan.md §9, M10.2t)
 
 Render synthetic four-pixel image XObjects through the page image table. The three
-calculator programs are those of the reviewed colour-channel grid in docs/jpx-pages.md.
+calculator programs are those of the reviewed colour-channel grid in SRC/DOC/jpx-pages.md.
 The resource dictionary, space, colorants, alternate and function are indirect, and
 the function stream has a byte filter. No corpus files are needed.
 -/

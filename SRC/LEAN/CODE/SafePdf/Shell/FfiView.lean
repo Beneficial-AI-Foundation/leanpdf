@@ -6,15 +6,15 @@ import SafePdf.Core.Raster.Clip
 # C API v2: view and chrome logic (task 11.3a2; Plan.md §6 Phase 11, §8 native app)
 
 The pure viewing and chrome rules of the Tk viewer, exported for the native macOS shell
-(`docs/macos-design.md` §3, decision 1: whatever has a theorem or a `#guard` stays in Lean and
+(`SRC/DOC/macos-design.md` §3, decision 1: whatever has a theorem or a `#guard` stays in Lean and
 crosses as a pure function, state in → state out + display data). Every export here **calls**
 the existing functions of `App.View`, `App.Toolbar` and `App.Menu`; nothing with a theorem or a
 `#guard` is re-implemented. The only composition is `layout`, which follows the Tk viewer's
 `Viewer.computeLayout`/`baseZoom`/`viewParamsAt` (that module links Tk, so it cannot be
 imported here) step by step.
 
-This module is unverified shell code. It is **not** the public C API: `macos/safepdf_view.c`
-wraps it into plain C (`macos/safepdf_view.h`: flat structs, `safepdf_free_*`).
+This module is unverified shell code. It is **not** the public C API: `SRC/NATIVE/macos/safepdf_view.c`
+wraps it into plain C (`SRC/NATIVE/macos/safepdf_view.h`: flat structs, `safepdf_free_*`).
 
 **Internal wire format.** Numbers cross as a `ByteArray` of little-endian 64-bit two's
 complement integers (`enc`, `getI64`): a rational is two of them, numerator and denominator
@@ -25,7 +25,7 @@ with a fixed number of each per row (documented at each table). Exports consume 
 arguments (Lean v4.36 `@[export]` takes no `@&`), and every result is owned by the caller.
 
 **Enumerations** cross as their index in a fixed list (`Menu.Cmd.all`, `toolAll`, …), mirrored
-by C enums in the header and checked by name in `macos/tests/view_test.c` (`cmdName`).
+by C enums in the header and checked by name in `SRC/NATIVE/macos/tests/view_test.c` (`cmdName`).
 -/
 
 namespace SafePdf.Shell.FfiView

@@ -31,9 +31,9 @@ a sidebar imitating PDF.js, Firefox's viewer (task 9.7; built from the Tk-free m
 (task 9.r10) and layers (task 9.r11b, `fillLayers`, `layerClick`)): sidebar toggle, page arrows, page field, zoom −/+ and
 drop-down, the Highlight tool (task 9.4) and disabled placeholders for the other annotation
 tools, `»` overflow menu; the design reference is
-cited in `docs/viewer.md`, nothing of PDF.js is copied), a scrollable canvas showing the
+cited in `SRC/DOC/viewer.md`, nothing of PDF.js is copied), a scrollable canvas showing the
 current page as a Tk photo image, and a status line.
-Ledger Decisions 8.1 chose Tcl/Tk through the C shim `c/tk_shim.c`.
+Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
 
 * **Opening.** A file named on the command line, else `tk_getOpenFile` (also Ctrl+O and the
   Open… button). The file is read and parsed exactly as the inspector does
@@ -46,7 +46,7 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `c/tk_shim.c`.
   `rotAdd`). Zoom is capped at `Budget.Ceilings.pagePixels` (task 12.3b) pixels per page image (status line says
   so); a side above `Limits.maxPageSide` is cropped by the renderer (status line says so).
   Non-embedded fonts are painted with the substitute programs `Shell.Fonts.loadSubstFonts`
-  finds at start-up (task 7.7, `docs/raster.md`; `State.subst`).
+  finds at start-up (task 7.7, `SRC/DOC/raster.md`; `State.subst`).
 * **Page cache** (`View.Cache`): render results keyed by (document generation, page, zoom,
   rotation), LRU, at most `Budget.Ceilings.cacheBytes` (96 MiB) of images. After a page is shown the
   next page is prefetched 100 ms later (on a worker, below) when it is at most
@@ -218,10 +218,10 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `c/tk_shim.c`.
   `Tcl.quote` (`Tcl.parseScript_render`); the only raw script text is the constant UI setup.
 * **No Tcl from other X clients** (task 8.7, defence in depth): Tk's `send` would let any
   client of the display evaluate Tcl in the viewer, so the shim deletes the `send` command
-  inside `Shim.init`, right after Tk starts (`c/tk_shim.c`, the belt of task 17.6, together
+  inside `Shim.init`, right after Tk starts (`SRC/NATIVE/c/tk_shim.c`, the belt of task 17.6, together
   with `exec` and `socket`), which also withdraws the application from the display's registry
   (`winfo interps`); only the test executable `viewer-test` can keep `send`
-  (`Shim.setTestOptions`, for `scripts/viewer-corpus.sh`). The X resource database
+  (`Shim.setTestOptions`, for `SRC/TOOLS/viewer-corpus.sh`). The X resource database
   (also writable by any client of the display) could give widgets script-valued options
   (`*Entry.validateCommand`, `*Menu.postCommand`, `*takeFocus`, …); `setupScript` first
   overrides every such option name (`resourceGuardScript`).
@@ -246,9 +246,9 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `c/tk_shim.c`.
   waits (`wait := false`). In-process (as in task 8.8) remain: the whole viewer when the worker
   executable is missing (status note) or `SAFEPDF_VIEWER_WORKER=0`; the text index and links
   while edited saved marks are previewed (`State.view`); the parse the GUI keeps for layout,
-  page labels, open settings, attachments, the layers panel and Save (`docs/viewer.md`).
+  page labels, open settings, attachments, the layers panel and Save (`SRC/DOC/viewer.md`).
 * **Test hooks** (task 17.4a, ledger Decisions 17.1 §8): the smoke drivers of
-  `scripts/viewer-smoke.sh`, the corpus driver's Tk `send` and their environment variables
+  `SRC/TOOLS/viewer-smoke.sh`, the corpus driver's Tk `send` and their environment variables
   live in the test executable `viewer-test` (`SafePdf.Shell.App.Smoke.*`), which runs this
   viewer through `mainWith` with a filled `Hooks` record. The shipped `viewer` passes the empty
   record, so it contains no test driver.
@@ -266,7 +266,7 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `c/tk_shim.c`.
   Window titles and clipboard text go through Tcl variables (`setTitle`, `setVar`), so a title
   containing `file` passes the monitor's deep scan of `wm`.
 
-`docs/viewer.md` describes building and running it.
+`SRC/DOC/viewer.md` describes building and running it.
 -/
 
 namespace SafePdf.Shell.App.Viewer
@@ -2140,7 +2140,7 @@ proc ::safepdf::noteGone {id} {
 }
 # Selection bubble, colour picker and Highlight pop-over (9.8), after PDF.js's editToolbar,
 # colorPicker and #editorHighlightParamsToolbar; positions come from Bubble.lean. Colours
-# sampled from Firefox's PDF.js (docs/viewer-reference/pdfjs-firefox.png).
+# sampled from Firefox's PDF.js (SRC/DOC/viewer-reference/pdfjs-firefox.png).
 array set ::safepdf::col {
   bubInk #6a5b92 bubLine #d0cfd5 shadow #e4e4e9 accent #6b45d3 swLine #b7b7c1 track #c6c5c7
   trackOn #c1b0ec thumb #c3b5ee dot #b7b7c1 popLine #d7d7db off #8f8f9d
@@ -3250,7 +3250,7 @@ def wantedNow (st : IO.Ref State) : App (List Nat) := do
 /-- Shows the result of the finished job `j` (task 8.8) when it is still wanted: the open
 document, its page laid out with the same zoom and rotation (`keyOf`), in `want`, without a
 photo. Also records the time from the request to the display in the Tcl array
-`::safepdf::ttd` (ms; read by `scripts/viewer-corpus.sh`) and, for the current page, puts
+`::safepdf::ttd` (ms; read by `SRC/TOOLS/viewer-corpus.sh`) and, for the current page, puts
 the render time into the status line. Results for another document, zoom or rotation count
 in `staleDropped`. Returns whether the page was shown. -/
 def place (st : IO.Ref State) (want : List Nat) (j : Job) (r : Except Error Clip.Image)
@@ -5044,7 +5044,7 @@ def colorMenu (path : String) : App Unit := do
 become photo images `::safepdf::iconN` (Tk 9 reads PNG natively) and
 `wm iconphoto . -default` gets them largest first (X11: `_NET_WM_ICON` with every size;
 Windows: the window icons; macOS: the first image becomes the Dock and dialog icon of the
-unbundled app). Embedded rather than read from `docs/branding/` so that an installed
+unbundled app). Embedded rather than read from `SRC/DOC/branding/` so that an installed
 `viewer` does not need the source tree (about 160 KB of base64 in the binary). A failure
 only leaves Tk's default icon. -/
 def setIcon : App Unit := do

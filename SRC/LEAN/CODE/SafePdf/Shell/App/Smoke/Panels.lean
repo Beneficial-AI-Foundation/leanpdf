@@ -4,7 +4,7 @@ import SafePdf.Shell.App.Smoke.Editors
 # Viewer smoke drivers: the thumbnails, interleaving, attachments, layers, undo, tint and honest-UI steps (task 17.4a)
 
 Plan.md §6 "Phase 17 — Capability theorems" (ledger Decisions 17.1 §8): the scripted smoke
-steps of `scripts/viewer-smoke.sh`, moved out of `SafePdf.Shell.App.Viewer` so that the shipped
+steps of `SRC/TOOLS/viewer-smoke.sh`, moved out of `SafePdf.Shell.App.Viewer` so that the shipped
 `viewer` contains no test driver. Only the test executable `viewer-test`
 (`SRC/LEAN/APPS/SafePdfViewerTest.lean`, `SafePdf.Shell.App.Smoke.Main`) imports these modules; the
 dispatcher of the steps is `SafePdf.Shell.App.Viewer.Smoke.smoke`.
@@ -215,7 +215,7 @@ def photoMismatch (st : IO.Ref State) : IO Nat := do
   return bad
 
 /-- **The interleave scenario** (task 12.3, `SAFEPDF_VIEWER_SMOKE_MODE=interleave`, driven by
-`scripts/interleave.sh`, which samples the resident memory of this process and of its workers
+`SRC/TOOLS/interleave.sh`, which samples the resident memory of this process and of its workers
 meanwhile): reopens the start-up file with the thumbnails panel and runs `rounds` rounds of
 zoom in `zoomSteps` steps (from 75 % to 200 %), two searches (a frequent word and one that is nowhere, which indexes every page under
 one work allowance), the thumbnails panel scrolled on, two page changes and zoom out as many steps

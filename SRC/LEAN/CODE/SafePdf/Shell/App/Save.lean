@@ -1103,7 +1103,7 @@ the file is named by a **grant** (a save dialog's answer, or the overwrite confi
 opened file, `Op.askChoice`), the randomness is `Op.randomBytes`, the comparison with the disk
 is `Op.readFile` of the opened file's grant and the write is `Op.writeFileAtomic` (temporary
 sibling, read-back, permissions kept, rename: one primitive). The `IO` forms above stay for the
-macOS FFI (`FfiMarks`) and the tests (`Tests/CappedRead`); the viewer reaches none of them. -/
+macOS FFI (`FfiMarks`) and the tests (`SRC/LEAN/TEST/Tests/CappedRead`); the viewer reaches none of them. -/
 
 /-- `seedFor` on the effect layer: fresh randomness (`Op.randomBytes`, `seedSize` bytes of
 each source) for an encrypted document, else empty. -/

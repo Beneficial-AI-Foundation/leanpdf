@@ -16,7 +16,7 @@ the interface contract in `SRC/LEAN/CODE/SafePdf/Core/Token.lean`:
 * `lexAll_eq`: `Core.Lex.lexAll bytes = Spec.Lex.lexAll bytes.data.toList`, exactly (both
   report absolute offsets for whole-input lexing).
 
-## Proof pattern (seed for `docs/proof-patterns.md`)
+## Proof pattern (seed for `SRC/DOC/proof-patterns.md`)
 
 1. **One bridge.** `restAt bytes p := bytes.data.toList.drop p`. `restAt_cons`
    (`p < size → restAt p = bytes[p] :: restAt (p+1)`), `restAt_nil`, `length_restAt`

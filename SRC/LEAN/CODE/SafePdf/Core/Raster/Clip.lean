@@ -52,7 +52,7 @@ CMYK → RGB conversion), §11.3.7.2 (constant alpha `CA`/`ca`).
   7.2c per-pixel loop (`compositeSpec`, coverage closure `covAt`, `Int` coordinates and a
   division per pixel, ≈ 150 ns/px compiled) is kept as its specification. They agree byte
   for byte (tested on 5000 pseudo-random cases, `SRC/LEAN/TEST/Tests/RasterComposite.lean`; not proved).
-  `scripts/bench-raster.sh`: full-page fill 69 → 6 ms.
+  `SRC/TOOLS/bench-raster.sh`: full-page fill 69 → 6 ms.
 * **Byte clamp (task 7.2g).** `blend` (hence `blendPx`) and `Mask.inter` clamp with `u8`
   (`u8_eq`, `blend_eq`: equal to `UInt8.ofNatClamp`, ≈ 30 ns → ≈ 1 ns per call compiled).
 * **Item bounds (task 7.2g).** `itemBound` bounds, before painting, the pixels an item can

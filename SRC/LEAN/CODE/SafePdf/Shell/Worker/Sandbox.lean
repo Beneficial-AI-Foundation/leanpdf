@@ -2,7 +2,7 @@
 # Document worker confinement (task 12.2b)
 
 Plan.md §6 Phase 12, "Restricted, stoppable document worker"; §6 "Phase 17 — Capability
-theorems" (task 17.2). Lean side of `c/worker_sandbox.c` (trusted, unverified shell): the raw
+theorems" (task 17.2). Lean side of `SRC/NATIVE/c/worker_sandbox.c` (trusted, unverified shell): the raw
 bindings only. Since task 17.2 they are called **only** by the interpreter, through the worker's
 `Run.Backend` (`SafePdf.Shell.Run.Worker.backend`: `envCount`, `fence`, `confine`, `armCpu`),
 i.e. by the operations `Op.selfEnvCount`, `Op.selfFence`, `Op.selfConfine`, `Op.selfArmCpu`.
@@ -48,7 +48,7 @@ sandbox cannot be installed or the platform has none. Irreversible. -/
 opaque confine : IO String
 
 /-- Raw binding (task 12.3): install the memory ceiling `memBytes` (0: none) and the CPU time
-per request `cpuS` (seconds, 0: none); see `c/worker_sandbox.c`. Returns a one-line
+per request `cpuS` (seconds, 0: none); see `SRC/NATIVE/c/worker_sandbox.c`. Returns a one-line
 description; throws when a fence cannot be installed. -/
 @[extern "safepdf_worker_fence"]
 opaque fenceRaw (memBytes : UInt64) (cpuS : UInt32) : IO String

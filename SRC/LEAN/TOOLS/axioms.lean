@@ -1,5 +1,5 @@
 /-
-Axiom audit, run by `scripts/check-hygiene.sh` via `lake env lean SRC/LEAN/TOOLS/axioms.lean`.
+Axiom audit, run by `SRC/TOOLS/check-hygiene.sh` via `lake env lean SRC/LEAN/TOOLS/axioms.lean`.
 
 Every top-level theorem of the project must depend only on `propext`, `Classical.choice` and
 `Quot.sound` (CLAUDE.md, Plan.md section 3).  The guard parses the output below and fails on any

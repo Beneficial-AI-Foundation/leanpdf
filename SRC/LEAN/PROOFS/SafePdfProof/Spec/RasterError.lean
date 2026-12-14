@@ -6,7 +6,7 @@ import SafePdf.Core.Raster.Shading
 
 Plan.md §6 Phase 12, "Proof gaps": "targeted numeric error bounds for the raster float
 surfaces (fill/stroke are already integer fixed-point)"; Plan.md §4 **C2**, §8
-("Rational-arithmetic geometric model as proof reference"). `docs/raster.md`, section
+("Rational-arithmetic geometric model as proof reference"). `SRC/DOC/raster.md`, section
 "Error bounds", lists what is proved here and what stays open.
 
 There is **no IEEE `Float`** anywhere in `SRC/LEAN/CODE/SafePdf/Core` (or `Spec`, `Repair`): every
@@ -55,7 +55,7 @@ control points are themselves rounded to subpixels (`Fill.toSub`):
 * `qd_err`: one rounding step of shading-function arithmetic (`Shading.qd`, grid `2⁻²⁴`)
   errs by at most `2⁻²⁵` inside the saturation range.
 
-Open (see `docs/raster.md`): whole `Fn.eval` evaluations and the `log2Q`/`exp2Q` routines,
+Open (see `SRC/DOC/raster.md`): whole `Fn.eval` evaluations and the `log2Q`/`exp2Q` routines,
 per-pixel fixed-point stepping of shadings and images, image resampling filters, the stroke
 outline vs the exact offset curve, and `weightsAtI` vs `weightsAt`.
 

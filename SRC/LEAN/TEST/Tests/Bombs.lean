@@ -7,7 +7,7 @@ Plan.md §6 Phase 3 (M3: "decompression-bomb suite (nested streams, 10⁶:1 rati
 within limits"), §4 S3 (output ≤ limit or error), §7 item 3 (adversarial inputs "must fail
 *fast and cleanly*").
 
-The corpus `Tests/adversarial/bombs/` is written by `generate.py` there (see its README):
+The corpus `SRC/TEST/adversarial/bombs/` is written by `generate.py` there (see its README):
 
 * raw streams `NAME.bin` with their stream dictionary `NAME.dict` (PDF text), decoded with
   `Core.Filter.decodeStream` (strict);
@@ -45,7 +45,7 @@ namespace SafePdf.Tests.Bombs
 open SafePdf SafePdf.Core
 
 /-- Directory of the bomb corpus. -/
-def bombDir : System.FilePath := "Tests" / "adversarial" / "bombs"
+def bombDir : System.FilePath := "SRC" / "TEST" / "adversarial" / "bombs"
 
 /-- One MiB. -/
 def MiB : Nat := 1 <<< 20

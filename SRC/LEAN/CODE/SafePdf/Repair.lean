@@ -1065,7 +1065,7 @@ theorem repair_keys_nodup {limits : Limits} {bytes : ByteArray} {sec : XrefSecti
 
 section Tests
 
-/-- `Tests/adversarial/minimal-valid.pdf` (587 bytes, SHA-256 `051e3308…4d84`), embedded as a
+/-- `SRC/TEST/adversarial/minimal-valid.pdf` (587 bytes, SHA-256 `051e3308…4d84`), embedded as a
 byte literal by a one-off script so the file itself is never opened here. -/
 private def minimalBytes : ByteArray := ⟨#[
   37, 80, 68, 70, 45, 49, 46, 55, 10, 37, 226, 227, 207, 211, 10, 49, 32, 48, 32, 111,

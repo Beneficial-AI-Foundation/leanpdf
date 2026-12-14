@@ -10,11 +10,11 @@ Plan.md §6 Phase 12, "Restricted, stoppable document worker". Spawns the real `
 executable (`.lake/build/bin/worker`, a default build target) through
 `SafePdf.Shell.Worker.Client` and checks:
 
-* **End to end**: open `Tests/golden/text/latin.pdf` from its bytes; page count; page info;
+* **End to end**: open `SRC/TEST/golden/text/latin.pdf` from its bytes; page count; page info;
   render page 1 and compare with the in-process render (`Core.Raster.Glyph.renderDocPage`
   with the same substitute fonts, `Worker.workerFonts`) **byte for byte**; the text of page 1
   equals the in-process `Core.Text.extractDocPage` (and the glyph count, and
-  `Api.pageText` with annotations); outline and links of `Tests/golden/pages/outline.pdf`
+  `Api.pageText` with annotations); outline and links of `SRC/TEST/golden/pages/outline.pdf`
   equal `Api.outline`; strict mode refuses a file that needs repair; requests before any
   open get `noDocument`; a bad page index and a bad rotation get `pageFailed`.
 * **JPX stencil polarity**: the worker opens three PDFs in strict mode. JP2 image
@@ -96,7 +96,7 @@ def needsRepair : ByteArray :=
     "2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n").toUTF8
 
 private def checkImageBands (c : Client) (fixture : String) (bands : Array ByteArray) : IO Nat := do
-  let bytes ← IO.FS.readBinFile s!"Tests/golden/jpx/{fixture}.pdf"
+  let bytes ← IO.FS.readBinFile s!"SRC/TEST/golden/jpx/{fixture}.pdf"
   let opened ← c.request (.openDoc bytes false)
   unless isDoc 1 opened do return ← check s!"{fixture} open ({describe opened})" false
   let rendered ← c.request (.render 0 1 0 none)
@@ -112,7 +112,7 @@ private def checkImageBands (c : Client) (fixture : String) (bands : Array ByteA
 /-- End-to-end checks against the in-process API. -/
 def endToEnd (exe : System.FilePath) : IO Nat := do
   let mut f := 0
-  let bytes ← IO.FS.readBinFile "Tests/golden/text/latin.pdf"
+  let bytes ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
   let limits := Limits.default
   let c ← spawn exe
   -- Before any open.
@@ -173,7 +173,7 @@ def endToEnd (exe : System.FilePath) : IO Nat := do
   f := f + (← check "zoom 0 is pageFailed" (isErr .pageFailed (← c.request (.render 0 0 0 none))))
   f := f + (← check "zoom -1 is pageFailed" (isErr .pageFailed (← c.request (.render 0 (-1) 0 none))))
   -- Outline and links of another document, in the same worker.
-  let ob ← IO.FS.readBinFile "Tests/golden/pages/outline.pdf"
+  let ob ← IO.FS.readBinFile "SRC/TEST/golden/pages/outline.pdf"
   let some od := (Api.openBytes ob).toOption | check "outline.pdf opens in process" false
   f := f + (← check "second openDoc replaces the document" (isDoc od.pageCount (← c.request (.openDoc ob true))))
   match ← c.request .outline with
@@ -245,7 +245,7 @@ def malformed (exe : System.FilePath) : IO Nat := do
 /-- Kill mid-render, then a fresh worker works. -/
 def killAndRestart (exe : System.FilePath) : IO Nat := do
   let mut f := 0
-  let bytes ← IO.FS.readBinFile "Tests/golden/text/latin.pdf"
+  let bytes ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
   let c ← spawn exe
   f := f + (← check "open before kill" (isDoc 1 (← c.request (.openDoc bytes true) (some 10000))))
   let t0 ← nowMs
@@ -257,7 +257,7 @@ def killAndRestart (exe : System.FilePath) : IO Nat := do
   let st ← c.exited?
   f := f + (← check s!"killed worker is gone ({st})" st.isSome)
   -- The next file, in a fresh worker.
-  let ob ← IO.FS.readBinFile "Tests/golden/pages/outline.pdf"
+  let ob ← IO.FS.readBinFile "SRC/TEST/golden/pages/outline.pdf"
   let c2 ← spawn exe
   match ← c2.request (.openDoc ob true) (some 10000) with
   | .ok (.docInfo n _ _) =>
@@ -271,7 +271,7 @@ def killAndRestart (exe : System.FilePath) : IO Nat := do
 
 /-- Rendering overhead of the worker against in-process rendering (printed). -/
 def overhead (exe : System.FilePath) : IO Nat := do
-  let bytes ← IO.FS.readBinFile "Tests/golden/text/latin.pdf"
+  let bytes ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
   let limits := Limits.default
   let some d := (Api.openBytes bytes).toOption | check "overhead: open" false
   let some page := d.doc.pages[0]? | check "overhead: page" false
@@ -358,10 +358,10 @@ def textLinksLayers (exe : System.FilePath) : IO Nat := do
   let mut f := 0
   let limits := Limits.default
   let c ← spawn exe
-  let files := ["Tests/golden/text/latin.pdf", "Tests/golden/text/offpage.pdf",
-    "Tests/golden/text/lineseps.pdf", "Tests/golden/text/actualtext.pdf",
-    "Tests/golden/text/unicode.pdf", "Tests/golden/pages/outline.pdf",
-    "Tests/golden/pages/tree.pdf", "Tests/golden/svg/shapes.pdf"]
+  let files := ["SRC/TEST/golden/text/latin.pdf", "SRC/TEST/golden/text/offpage.pdf",
+    "SRC/TEST/golden/text/lineseps.pdf", "SRC/TEST/golden/text/actualtext.pdf",
+    "SRC/TEST/golden/text/unicode.pdf", "SRC/TEST/golden/pages/outline.pdf",
+    "SRC/TEST/golden/pages/tree.pdf", "SRC/TEST/golden/svg/shapes.pdf"]
   let mut nonEmpty := 0
   let mut links := 0
   for file in files do
@@ -415,7 +415,7 @@ def textLinksLayers (exe : System.FilePath) : IO Nat := do
   f := f + (← check "viewLinks of a page out of range is pageFailed"
     (isErr .pageFailed (← c.request (.viewLinks 99))))
   -- Timing: the text index of latin.pdf page 1, in process and through the worker.
-  let bytes ← IO.FS.readBinFile "Tests/golden/text/latin.pdf"
+  let bytes ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
   let some d := (Api.openBytes bytes).toOption | return f
   let some p0 := d.doc.pages[0]? | return f
   discard <| c.request (.openDoc bytes true)
@@ -444,7 +444,7 @@ flag ends the worker (status 5) before it reads anything. -/
 def startupFlags (exe : System.FilePath) : IO Nat := do
   let mut f := 0
   let limits := Limits.default
-  let bytes ← IO.FS.readBinFile "Tests/golden/text/latin.pdf"
+  let bytes ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
   let some d := (Api.openBytes bytes).toOption | return (← check "latin opens" false)
   let some page := d.doc.pages[0]? | return (← check "latin page" false)
   let renderWith (subst : Raster.Subst.SubstFonts) :=
@@ -529,7 +529,7 @@ def diagnose (exe : System.FilePath) (start : Protocol.StartConfig) (reqs : List
 /-- Task 12.3: the worker's memory and CPU fences (see the module doc). -/
 def fences (exe : System.FilePath) : IO Nat := do
   let mut f := 0
-  let bytes ← IO.FS.readBinFile "Tests/golden/text/latin.pdf"
+  let bytes ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
   -- Memory: page 1 (612 × 792) at zoom 8 is 4896 × 6336 pixels, 124 MB of RGBA.
   let small : Protocol.StartConfig := { noSubst := true, memLimitMiB := 64 }
   let c ← spawn exe (start := small)

@@ -1371,7 +1371,7 @@ approximation), which smooths too little when an image has fewer than two sample
 pixel (noise-like images, e.g. sky maps, then differ visibly). One step less keeps at least
 two samples per pixel for the box filter while still bounding the decode (an image drawn at
 1/16 or less decodes at 1/8). Measured on the corpus: with `min 3 l`, 15 of 21 changed pages
-got slightly worse (`arxiv-1105.2345` p8 0.78% → 1.08%); see `docs/raster.md`. -/
+got slightly worse (`arxiv-1105.2345` p8 0.78% → 1.08%); see `SRC/DOC/raster.md`. -/
 def dctScale (l : Nat) : Nat := min 3 (l - 1)
 
 /-- **How an image is drawn on a page** (tasks 7.10, 8.6), over all its uses: the largest

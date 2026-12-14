@@ -4,7 +4,7 @@ import SafePdfProof.Spec.RepairAgreeFree
 # C4 for encrypted files and for compressed entries (tasks 12.7c, 12.7e)
 
 Plan.md §5 (claim C4), §5.4 (the repair path), §6 Phase 12 "Proof gaps" (task 12.7c);
-`docs/safety.md` §5, gap 1. Extends `Spec.RepairAgree` (12.7) and `Spec.RepairAgreeFree`
+`SRC/DOC/safety.md` §5, gap 1. Extends `Spec.RepairAgree` (12.7) and `Spec.RepairAgreeFree`
 (12.7a/12.7d), whose H2 forbade compressed entries and whose H5/H6 forbade encryption.
 
 ## (b) Encrypted files: exact C4

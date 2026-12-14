@@ -1,7 +1,7 @@
 # safe-pdf — instructions for Claude
 
 A formally verified, read-only PDF viewer in Lean 4. The design document is
-[Plan.md](Plan.md); progress, tasks, gotchas and decisions live in [progress.md](progress.md)
+[Plan.md](SRC/DOC/Plan.md); progress, tasks, gotchas and decisions live in [progress.md](progress.md)
 (the ledger, maintained by `/next-wave`).
 
 ## Commands
@@ -11,8 +11,8 @@ A formally verified, read-only PDF viewer in Lean 4. The design document is
 | Build (library + inspector) | `lake build` |
 | Build test and fuzz executables | `lake build tests fuzz` |
 | Tests | `lake exe tests` |
-| Fuzz smoke run | `lake exe fuzz` (arguments defined by task 0.6; see `scripts/fuzz.sh` once it exists) |
-| Guard: proof hygiene | `scripts/check-hygiene.sh` (once task 0.3 lands) |
+| Fuzz smoke run | `lake exe fuzz` (arguments defined by task 0.6; see `SRC/TOOLS/fuzz.sh` once it exists) |
+| Guard: proof hygiene | `SRC/TOOLS/check-hygiene.sh` (once task 0.3 lands) |
 | Single-file check | `lake env lean <path/to/File.lean>` (e.g. `lake env lean SRC/LEAN/CODE/SafePdf/Core/Lex.lean`, `lake env lean SRC/LEAN/PROOFS/SafePdfProof/Spec/Lex.lean`) |
 
 The gate for every commit is: `lake build && lake build tests fuzz && lake exe tests`, plus
@@ -69,13 +69,13 @@ session start, so start Claude Code from the main checkout after adding it.
   `SRC/LEAN/PROOFS/SafePdfProof/`.
 * `SRC/LEAN/SPECS/SafePdfSpec.lean` — umbrella of `SRC/LEAN/SPECS` (no declarations until 19.3).
 * `SRC/LEAN/TEST/Tests/Main.lean` — the `suites` list of test suites.
-* `lakefile.lean` — targets and options (was `lakefile.toml` until 8.2a). Every module under `SRC/LEAN/TEST/Tests/` belongs to lib `Tests` via ``globs := #[.submodules `Tests]``, so new test modules need no lakefile line. The `viewer` exe (Tk) is not a default target; see `docs/viewer.md`.
+* `lakefile.lean` — targets and options (was `lakefile.toml` until 8.2a). Every module under `SRC/LEAN/TEST/Tests/` belongs to lib `Tests` via ``globs := #[.submodules `Tests]``, so new test modules need no lakefile line. The `viewer` exe (Tk) is not a default target; see `SRC/DOC/viewer.md`.
 * `progress.md` — the ledger (orchestrator only).
 
 ## Layout (Plan.md §10; the VeriApps Guide's Appendix C.1, ledger Decisions 19.1a/b)
 
 Every `.lean` file is under `SRC/LEAN` (task 19.2a). Three Lake libraries with one-way imports
-(checked by `scripts/check-hygiene.sh`): **CODE** (`lean_lib SafePdf`, modules `SafePdf.*`)
+(checked by `SRC/TOOLS/check-hygiene.sh`): **CODE** (`lean_lib SafePdf`, modules `SafePdf.*`)
 imports neither of the others; **SPECS** (`lean_lib SafePdfSpec`, `SafePdfSpec.*`) imports only
 CODE; **PROOFS** (`lean_lib SafePdfProof`, `SafePdfProof.*`) imports CODE and SPECS. All three
 are default targets; the executables are built from CODE (+ `SRC/LEAN/APPS`) alone.
@@ -99,10 +99,20 @@ are default targets; the executables are built from CODE (+ `SRC/LEAN/APPS`) alo
 * `SRC/LEAN/TOOLS/` — the Lean guards (`axioms.lean`, `axiom-audit.lean`, `envscan.lean`,
   `capscan.lean`), benches, `interp-suites.lean`, `lexdiff.lean` and the guards' Lean fixtures.
 * `SRC/LEAN/EXAMPLES/` — the API example client (`lake exe extract`).
-* `Tests/` — test data (until task 19.2b): `golden/`, `adversarial/`, `differential/`, fixtures.
-* `scripts/` — guards, corpus tooling (non-Lean). `corpus/` holds downloaded PDFs and is git-ignored
-  except for `corpus/manifest.json`.
-* `docs/` — `proof-patterns.md`, `deviations-from-spec.md`, `corpus.md`.
+* `SRC/TEST/` — test data and the non-Lean runners (task 19.2b): `golden/`, `adversarial/`,
+  `differential/` (Python comparators), `fixtures-*`, `fonts/`, `images/`, `xfdf/`.
+  `SRC/TEST/corpus/` holds the downloaded PDFs (`files/`, git-ignored) and the tracked
+  `manifest.json`. The suites read the data cwd-relative (run them from the repository root).
+* `SRC/TOOLS/` — guards, benchmarks, corpus tooling, smoke scripts (non-Lean; e.g.
+  `SRC/TOOLS/check-hygiene.sh`, `SRC/TOOLS/viewer-smoke.sh`), and `packaging/` (the Linux release).
+* `SRC/NATIVE/` — native code: `c/` (the Tk shim, the worker sandbox), `macos/` (the Swift app,
+  its C API headers, C tests and build scripts).
+* `SRC/DOC/` — `Plan.md` (the design document), `proof-patterns.md`, `deviations-from-spec.md`,
+  `corpus.md` and the other docs; `assets/` (branding).
+* The root holds only configuration (`lakefile.lean`, `lake-manifest.json`, `lean-toolchain`,
+  `veriapps-build.toml`, `.github/` incl. `CONTRIBUTING.md`, `.gitignore`, `.mcp.json`), the
+  generated `specs.csv`, `LICENSE`, `README.md`, and the agent control files `CLAUDE.md`,
+  `progress.md` (G1).
 
 ## Conventions
 
@@ -124,10 +134,10 @@ are default targets; the executables are built from CODE (+ `SRC/LEAN/APPS`) alo
   module doc citing the Plan.md section it implements.
 * Tests: unit/property suites in `SRC/LEAN/TEST/Tests/*.lean` registered in
   `SRC/LEAN/TEST/Tests/Main.lean`; golden
-  files under `Tests/golden/`; adversarial inputs under `Tests/adversarial/`.
+  files under `SRC/TEST/golden/`; adversarial inputs under `SRC/TEST/adversarial/`.
 * Python scripts (corpus, differential) use only the standard library, run with
   `python3 -I`, and skip cleanly when an external tool (`qpdf`, `mutool`, `pdftotext`) is
-  missing. Downloaded files go into `corpus/` and are verified by SHA-256.
+  missing. Downloaded files go into `SRC/TEST/corpus/files/` and are verified by SHA-256.
 * Reusable lessons go into the ledger's Gotchas; design changes into its Decisions (and into
   Plan.md only with the human's agreement).
 

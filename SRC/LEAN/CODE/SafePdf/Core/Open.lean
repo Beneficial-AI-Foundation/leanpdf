@@ -58,7 +58,7 @@ strict validation, `repaired := true`), §6 Phase 2 (milestone M2).
   `ObjStm.fetchCompressed` with fuel = number of entries (one container, never nested).
 * G4. `free`, absent, or a generation mismatch: `null` — ISO 32000-2 §7.3.10, "an indirect
   reference to an undefined object shall not be considered an error … treated as a reference
-  to the null object" (docs/deviations-from-spec.md D-001).
+  to the null object" (SRC/DOC/deviations-from-spec.md D-001).
 
 ## Encryption (task 4.3b, Plan.md §6 Phase 4, ISO 32000-2 §7.6)
 

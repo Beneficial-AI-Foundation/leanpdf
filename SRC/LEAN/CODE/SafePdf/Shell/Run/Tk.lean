@@ -7,7 +7,7 @@ import SafePdf.Shell.App.Shim
 Plan.md §6 "Phase 17 — Capability theorems"; ledger Decisions "2026-12-10 (17.1)" §1, §3.
 
 An interpreter module (`SafePdf.Shell.Run.*`, where the capability scan allows raw IO): the
-`Run.Backend` of the Tk viewer, filled from the externs of `c/tk_shim.c`
+`Run.Backend` of the Tk viewer, filled from the externs of `SRC/NATIVE/c/tk_shim.c`
 (`SafePdf.Shell.App.Shim`). Only this module calls them in the shipped `viewer`.
 
 * `uiInit`: `Tcl_Init`/`Tk_Init`, the belt (task 17.6: `exec`, `socket`, `send` deleted) and

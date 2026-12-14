@@ -1,4 +1,4 @@
-/-! Fixture macros in a non-strict module (scripts/test-hygiene.sh, task 18.5; issue #43): the
+/-! Fixture macros in a non-strict module (SRC/TOOLS/test-hygiene.sh, task 18.5; issue #43): the
 source scan allows `partial`/`unsafe` here and reads only text, so a strict module that uses these
 macros contains none of the forbidden words. -/
 

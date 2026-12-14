@@ -9,23 +9,23 @@ import SafePdf.Shell.App.Toolbar
 /-!
 # C API v2, document layer over the worker (task 11.3a1)
 
-Plan.md §6 Phase 11; `docs/macos-design.md` §3 decisions 2 and 4: the native shell reads the
+Plan.md §6 Phase 11; `SRC/DOC/macos-design.md` §3 decisions 2 and 4: the native shell reads the
 file through the capped read (task 12.1), keeps the parse it needs for layout (page count and
 sizes), and hands the bytes to a **confined document worker** (`Worker.Session`, tasks
 12.2a–d) that renders pages and answers the text index, link and outline requests with
 priorities, cancellation, a deadline kill and respawn. Completion is reported to C through one
-`@[extern]` callback (`deliver`); `macos/safepdf_core.c` copies the result into flat C structs
+`@[extern]` callback (`deliver`); `SRC/NATIVE/macos/safepdf_core.c` copies the result into flat C structs
 and enqueues the caller's callback on its dispatch queue.
 
 Unverified shell code (`IO`). The exports here are **not** the public C API: they take and
-return Lean objects and are wrapped by `macos/safepdf_core.c` (`macos/safepdf_core.h`). Every
+return Lean objects and are wrapped by `SRC/NATIVE/macos/safepdf_core.c` (`SRC/NATIVE/macos/safepdf_core.h`). Every
 object parameter is owned (Lean v4.36 rejects `@&` on `@[export]`), so the C side `lean_inc`s
 the handle before each call.
 
 * **Where each request runs.** Renders, the selection/search index (`pageIndex`), links
   (`viewLinks`) and the outline go to the worker, as in the Tk viewer (12.2c/d). The protocol
   has no request for page labels, attachments or the layers configuration; like the Tk viewer
-  (`docs/viewer.md`: "the parse the GUI keeps for layout, page labels, open settings,
+  (`SRC/DOC/viewer.md`: "the parse the GUI keeps for layout, page labels, open settings,
   attachments, the layers panel and Save"), they are computed from the in-process parse on a
   dedicated Lean task and delivered the same way. Their priority is ignored.
 * **Delivery.** Every accepted request is delivered **exactly once** (`deliver`): OK with its
@@ -90,7 +90,7 @@ structure Handle where
 /-- The session's document id (one document per session). -/
 def docId : Nat := 1
 
-/-- **The C callback** (`macos/safepdf_core.c`): delivers the outcome of the request whose C
+/-- **The C callback** (`SRC/NATIVE/macos/safepdf_core.c`): delivers the outcome of the request whose C
 record is `token` — `status` 0 OK (`blob`, and `w`·`h` for an image), 1 error (`msg`),
 2 cancelled. It copies what it needs before it returns and never calls back into Lean. -/
 @[extern "safepdf_c_deliver"]
@@ -390,7 +390,7 @@ def putI64 (b : ByteArray) (v : Int) : ByteArray := Flat.putU64 b (v % 2 ^ 64).t
 def rotDeg : Doc.Rotation → Nat
   | .r0 => 0 | .r90 => 90 | .r180 => 180 | .r270 => 270
 
-/-- The integers of a page's geometry, as `safepdf_page_geom` (`macos/safepdf_view.h`) holds
+/-- The integers of a page's geometry, as `safepdf_page_geom` (`SRC/NATIVE/macos/safepdf_view.h`) holds
 it: the CropBox's `llx lly urx ury`, each as numerator and (positive) denominator of the exact
 rational, then `/Rotate` in degrees — what `FfiView.layoutW` reads per page. -/
 def geomInts (b : Raster.Geom.Box) (r : Doc.Rotation) : List Int :=
@@ -487,7 +487,7 @@ def openSettings (d : Handle) : OpenOut := openSettingsOf d.api.doc
 def rotOfQuarters : Nat → Option Doc.Rotation
   | 0 => some .r0 | 1 => some .r90 | 2 => some .r180 | 3 => some .r270 | _ => none
 
-/-- **TESTS ONLY** (`safepdf_test_render_sync`, `macos/tests/core_test.c`): renders page `i` in
+/-- **TESTS ONLY** (`safepdf_test_render_sync`, `SRC/NATIVE/macos/tests/core_test.c`): renders page `i` in
 this process, on the calling thread, with the call the worker answers a render with
 (`Raster.Glyph.renderDocPage` at `num / den` with `rot` extra quarter turns, a fresh decode
 budget, the substitute fonts found on this system, the default layers state). Returns the

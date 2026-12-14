@@ -7,9 +7,9 @@ import SafePdf.Shell.FfiMarks
 # C API v2: text selection, copy and search (task 11.3a4; Plan.md §4 C3, §6 Phases 8–11)
 
 The viewer's selection and search (`Shell.App.Select`) exported for the native macOS shell
-(`docs/macos-design.md` §3, decision 1: whatever has a theorem or a `#guard` stays in Lean and
-crosses as a pure function; decision 2: flat C structs). `macos/safepdf_select.c` wraps these
-`@[export safepdf_select_lean_…]` functions into the plain C API of `macos/safepdf_select.h`.
+(`SRC/DOC/macos-design.md` §3, decision 1: whatever has a theorem or a `#guard` stays in Lean and
+crosses as a pure function; decision 2: flat C structs). `SRC/NATIVE/macos/safepdf_select.c` wraps these
+`@[export safepdf_select_lean_…]` functions into the plain C API of `SRC/NATIVE/macos/safepdf_select.h`.
 Every export **calls** the function the Tk viewer (`Shell.App.Viewer`) calls on the same user
 action; nothing is re-implemented:
 

@@ -5,7 +5,7 @@ import SafePdf.Shell.App.Save
 # Writer confidentiality (task 12.4)
 
 Plan.md §6 Phase 12 "Writer confidentiality"; `Core.Write.Encrypt` rule E3', the protection
-policy of `Shell.App.Save`. Fixtures: `Tests/fixtures-write/encrypted/` (qpdf, empty user
+policy of `Shell.App.Save`. Fixtures: `SRC/TEST/fixtures-write/encrypted/` (qpdf, empty user
 password) and small signed / certified PDFs built here (`mkPdf`; the signatures are
 placeholders — only their structure matters to the policy).
 
@@ -38,7 +38,7 @@ def check (ctx what : String) (ok : Bool) (detail : String := "") : IO Nat := do
   return 1
 
 /-- The encrypted fixtures. -/
-def encDir : System.FilePath := "Tests" / "fixtures-write" / "encrypted"
+def encDir : System.FilePath := "SRC" / "TEST" / "fixtures-write" / "encrypted"
 
 /-- A fixed date, so that only the seed varies between two builds. -/
 def date : String := "D:20261123120000Z"

@@ -5,15 +5,15 @@ name: Release
 # * `build`: the command-line inspector (`inspect`) alone, for each supported platform
 #   (`SafePDF-inspect-<version>-<target>.tar.gz`). The GUI viewers are not in it: the Tcl/Tk
 #   viewer needs Tk at run time, and the native macOS app is a Swift/AppKit bundle built by
-#   `macos/build.sh`.
+#   `SRC/NATIVE/macos/build.sh`.
 # * `linux-bundle`: the full Linux viewer archive for arm64 (`SafePDF-linux-aarch64.tar.gz`:
 #   viewer, confined worker, inspector, bundled Tcl/Tk 9.0.4), task 18.10 / issue #49. The
 #   x86_64 archive is built, checked and signed by VeriLib (`verilib-release.yml`,
-#   docs/release.md), which has no arm64 builder; on an arm64 Linux machine the x86_64 archive
+#   SRC/DOC/release.md), which has no arm64 builder; on an arm64 Linux machine the x86_64 archive
 #   runs under Rosetta, whose seccomp refuses the worker's filter, so the worker rightly
 #   refuses to serve (exit 4) and the viewer renders nothing. This job runs the same recipe as
 #   VeriLib (`veriapps-build.toml`: the same pinned sources, verified by SHA-256, the same Tcl/Tk
-#   configure lines, then `packaging/linux/build-release.sh`, which runs every test suite, the
+#   configure lines, then `SRC/TOOLS/packaging/linux/build-release.sh`, which runs every test suite, the
 #   `worker-confinement` suite included, and the proof-hygiene guard) on GitHub's native arm64
 #   runner, where the seccomp filter installs normally.
 #
@@ -160,19 +160,19 @@ jobs:
 
       # Builds the default targets, viewer and tests; runs `lake exe tests` (every suite: the
       # `worker` and `worker-confinement` suites run the seccomp-confined worker on this
-      # machine) and scripts/check-hygiene.sh; stages and packs deterministically. Any failure
+      # machine) and SRC/TOOLS/check-hygiene.sh; stages and packs deterministically. Any failure
       # stops the job.
-      - name: Build, check and pack (packaging/linux/build-release.sh)
+      - name: Build, check and pack (SRC/TOOLS/packaging/linux/build-release.sh)
         run: |
           set -euo pipefail
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          sh packaging/linux/build-release.sh "$LEAN_PREFIX" "$BUILD/jpeg2000" "$BUILD/tcltk" \
+          sh SRC/TOOLS/packaging/linux/build-release.sh "$LEAN_PREFIX" "$BUILD/jpeg2000" "$BUILD/tcltk" \
             "$BUILD/tcl" "$BUILD/tk" "$GITHUB_WORKSPACE/SafePDF-${{ matrix.target }}.tar.gz"
 
       # The same confinement checks as the suite, printed line by line, against the binaries
       # just packed (no rebuild).
-      - name: Worker confinement on this runner (scripts/worker-confinement-test.sh)
-        run: scripts/worker-confinement-test.sh --no-build
+      - name: Worker confinement on this runner (SRC/TOOLS/worker-confinement-test.sh)
+        run: SRC/TOOLS/worker-confinement-test.sh --no-build
 
       - name: Check the archive
         run: |

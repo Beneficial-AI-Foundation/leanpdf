@@ -9,10 +9,10 @@ import SafePdf.Shell.App.Budget
 # C API v2: marks, save and XFDF (task 11.3a3; Plan.md §6 Phases 9–11, §4 C7, §8)
 
 The marks model of the Tk viewer exported to C for the native macOS shell
-(`docs/macos-design.md` §3, decision 1: everything with a theorem or `#guard` stays in Lean;
+(`SRC/DOC/macos-design.md` §3, decision 1: everything with a theorem or `#guard` stays in Lean;
 decision 2: flat C structs). This Shell module (unverified; no `IO` except the clock) exports
-`@[export safepdf_marks_lean_…]` functions; `macos/safepdf_marks.c` wraps them into the plain C
-API of `macos/safepdf_marks.h` and hides every `lean_object`. Nothing here reimplements a rule:
+`@[export safepdf_marks_lean_…]` functions; `SRC/NATIVE/macos/safepdf_marks.c` wraps them into the plain C
+API of `SRC/NATIVE/macos/safepdf_marks.h` and hides every `lean_object`. Nothing here reimplements a rule:
 each export calls the function the Tk viewer (`Shell.App.Viewer`) calls on the same user
 action, in the same order.
 
@@ -438,7 +438,7 @@ def displayRgb (m : Mark) : Marks.Rgb :=
   | .freeText _ _ _ c | .ink _ _ _ c => c
   | _ => m.color.rgb
 
-/-- **The numbers of one mark** (layout read by `macos/safepdf_marks.c`): kind, page, colour
+/-- **The numbers of one mark** (layout read by `SRC/NATIVE/macos/safepdf_marks.c`): kind, page, colour
 index, display R, G, B, state (0 new, 1 saved, 2 saved and changed), is a comment, size,
 opacity, has point, x, y, has rect, rect (4), quad count, quads (4 each), stroke count, stroke
 lengths, stroke points (2 each). -/
@@ -642,7 +642,7 @@ def rgbNums (c : Marks.Rgb) : List Float := [natF c.1, natF c.2.1, natF c.2.2]
 /-- `0xRRGGBB` of an RGB triple. -/
 def rgbWord (c : Marks.Rgb) : Nat := c.1 % 256 * 65536 + c.2.1 % 256 * 256 + c.2.2 % 256
 
-/-- **The tools' parameters** (layout read by `macos/safepdf_marks.c`): the highlight palette
+/-- **The tools' parameters** (layout read by `SRC/NATIVE/macos/safepdf_marks.c`): the highlight palette
 (`Color.all`, R G B each), the Add text / Draw palette (`Bubble.EdPop.palette`: count, then R G
 B each), the font size, thickness and opacity sliders (`Bubble.EdPop.fontSize`, `thickness`,
 `opacity`: lo, hi, step, the default of `Bubble.Ui`), the default text and line colours

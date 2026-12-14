@@ -29,7 +29,7 @@ and the number of link annotations (`Core.Doc.Nav.pageLinks`).
 "rotate","label","links"}` then `{"summary": {...}}`. Box coordinates are JSON numbers
 printed as **exact canonical decimals** (`612`, `595.276`, `-0.5`; never an exponent), so a
 consumer parsing them as decimals (Python `parse_float=Decimal`) gets the core's values
-exactly. The differential comparator `Tests/differential/pages.py` reads this form.
+exactly. The differential comparator `SRC/TEST/differential/pages.py` reads this form.
 
 ## `outline`
 
