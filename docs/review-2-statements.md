@@ -1,22 +1,21 @@
 # Lean statements proposed by the spec review of 507d955
 
-The targets of ledger Phase 22, copied from the spec review (2026-12-10) so that every task
-brief can quote its statement. [review-2-response.md](review-2-response.md) says which finding
-each one answers.
+The statements the spec review (2026-12-10) proposes, kept on file. **Phase 22 proves none of
+them** (the human's choice of 2026-12-14: wording, plus two behaviour fixes): each is what
+would close one of the stated proof gaps in [safety.md](safety.md), and
+[review-2-response.md](review-2-response.md) says which finding it answers.
 
 * The reviewer wrote them in a scratch namespace `SafePdf.Review` against commit `507d955`;
-  `Core/`, `Spec/` and `Api.lean` have not changed since, so they should elaborate on main.
-  Move each to the module its ledger row names and drop the `Review` namespace.
+  `Core/`, `Spec/` and `Api.lean` have not changed between that commit and main at `1f4a2eb`.
 * "Proved" means the reviewer reports a proof with the three standard axioms. **The proofs are
-  not in this repository**; each statement is proved again here.
+  not in this repository.**
 * Indentation was flattened by the document export: re-indent before use.
-* Names ending in `'` are the reviewer's replacements for an existing theorem; the "Name here"
-  line gives the name to use. A statement that turns out false is not weakened silently: see
-  the phase rules in the ledger.
+* Names ending in `'` are the reviewer's replacements for an existing theorem; the "Name"
+  line gives a name without the prime.
 
 ## `save_c7` (with `C7U'`)
 
-Task: 22.4. Name here: `save_c7`.
+Name: `save_c7`.
 Review status: proved. Kills the page-shift and catalog-wiped writers. It trusts the plan computation `Save.edits`.
 
 ```lean
@@ -75,7 +74,7 @@ end SafePdf.Review
 
 ## `save_value`
 
-Task: 22.4, 22.15. Name here: `save_value`; with the hypothesis discharged for a document `Api.openBytes` returned: `save_value_opened` (22.15).
+Name: `save_value`.
 Review status: proved, with the proviso `Open.openFile limits doc.file.bytes = .ok doc.file` left as a hypothesis.
 
 ```lean
@@ -99,7 +98,7 @@ end SafePdf.Review
 
 ## `route_overwrite_silent`
 
-Task: 22.4. Name here: `route_overwrite_silent` (after 22.3 removes the `library` argument, restate without it).
+Name: `route_overwrite_silent`.
 Review status: proved by case split.
 
 ```lean
@@ -117,7 +116,7 @@ end SafePdf.Review
 
 ## `mergeChain_keys_iff`, `openBytes_section`
 
-Task: 22.13. Name here: same names.
+Name: as written.
 Review status: both proved, no bridge needed.
 
 ```lean
@@ -140,7 +139,7 @@ end SafePdf.Review
 
 ## strict open = strict-only open
 
-Task: 22.13. Name here: `openBytesStrictOnly` (definition), `openBytes_strictOnly` (theorem).
+Name: `openBytesStrictOnly` (definition), `openBytes_strictOnly` (theorem).
 Review status: proved. Kills a strict mode that repairs and relabels, and one that repairs and then rejects.
 
 ```lean
@@ -190,7 +189,7 @@ end SafePdf.Review
 
 ## `openBytes_strict` with the strict path's document
 
-Task: 22.13. Name here: `openBytes_strict_doc`.
+Name: `openBytes_strict_doc`.
 Review status: proved.
 
 ```lean
@@ -208,7 +207,7 @@ end SafePdf.Review
 
 ## `loadChain_terminates` with the counted bound
 
-Task: 22.13. Name here: `loadChain_calls_le`.
+Name: `loadChain_calls_le`.
 Review status: proved from `loadChainCounted_calls_le` (`Spec/XrefTerm.lean`).
 
 ```lean
@@ -227,7 +226,7 @@ end SafePdf.Review
 
 ## `decodeStream_limit_mono`
 
-Task: 22.5–22.8. Name here: `decodeStream_limit_mono`, and a twin for `decodeStreamB` (`decodeStreamB_agree`, stated in the ledger row).
+Name: `decodeStream_limit_mono`, and a twin for `decodeStreamB`.
 Review status: **not proved, truth not established**. Reading the decoders on main: every over-limit branch returns the limit error, so it looks true.
 
 ```lean
@@ -245,7 +244,7 @@ end SafePdf.Review
 
 ## `budgeted_twins_sound`
 
-Task: 22.9–22.11. Name here: `fetchB_sound`, `loadChainB_agree`, `walkB_sound`, `ofSession_sound`, assembled as `budgeted_twins_sound`.
+Name: `fetchB_sound`, `loadChainB_agree`, `walkB_sound`, `ofSession_sound`, assembled as `budgeted_twins_sound`.
 Review status: **not proved; the reviewer suspects one conjunct may be false** if a budget-limited `/Length` or object-stream resolution can succeed with a different body.
 
 ```lean
@@ -267,8 +266,8 @@ end SafePdf.Review
 
 ## `openBytes_cycle_final`
 
-Task: 22.12. Name here: `openBytes_cycle_final`.
-Review status: **false at the reviewed commit and on main**; needs the code change of 22.12 first.
+Name: `openBytes_cycle_final`.
+Review status: **false at the reviewed commit and on main**; ledger 22.3 changes the code, after which it may hold.
 
 ```lean
 namespace SafePdf.Review
@@ -285,8 +284,8 @@ end SafePdf.Review
 
 ## `openBytes_lookup_newest`
 
-Task: 22.14. Name here: `openBytes_lookup_newest`.
-Review status: proved except for the bridge `loadChainB_sound` (22.10).
+Name: `openBytes_lookup_newest`.
+Review status: proved except for the bridge `loadChainB_sound`.
 
 ```lean
 namespace SafePdf.Review
@@ -306,8 +305,8 @@ end SafePdf.Review
 
 ## `openBytes_cycle_error`, `walk_shared_error_app`
 
-Task: 22.14. Name here: same names.
-Review status: each proved from the existing `ofOpen_cycle_error` / `walk_shared_error` except for one bridge (`ofSession_sound`, `walkB_sound`; 22.11).
+Name: as written.
+Review status: each proved from the existing `ofOpen_cycle_error` / `walk_shared_error` except for one bridge (`ofSession_sound`, `walkB_sound`).
 
 ```lean
 namespace SafePdf.Review
@@ -341,7 +340,7 @@ end SafePdf.Review
 
 ## `decodeStream_size_le` for both decoders
 
-Task: 22.16. Name here: `decode_size_le`.
+Name: `decode_size_le`.
 Review status: proved from two existing theorems.
 
 ```lean
@@ -360,7 +359,7 @@ end SafePdf.Review
 
 ## `flateDecodeW_steps_le` with the bridge conjoined
 
-Task: 22.16. Name here: `flateDecode_work_le`.
+Name: `flateDecode_work_le`.
 Review status: proved; the proof is given.
 
 ```lean
@@ -382,7 +381,7 @@ end SafePdf.Spec.FlateWork
 
 ## round trips on the conversions the viewers call
 
-Task: 22.16. Name here: `toPage_toScreen_viewers`, `toScreen_toPage_viewers`.
+Name: `toPage_toScreen_viewers`, `toScreen_toPage_viewers`.
 Review status: proved from the existing `Api` and `Geom` theorems.
 
 ```lean
@@ -409,7 +408,7 @@ end SafePdf.Review
 
 ## `lexAll_eq` with `next_eq`
 
-Task: 22.1 (row only). Name here: no new theorem: the row names `SafePdf.Spec.LexEquiv.next_eq`, which already states the lexer at every position (PR #40's choice).
+Name: none needed: `SafePdf.Spec.LexEquiv.next_eq` already states the lexer at every position, and the row names it (PR #40's choice).
 Kept here for reference.
 
 ```lean
@@ -430,7 +429,7 @@ end SafePdf.Spec.LexEquiv
 
 ## `step_iff_exec` on the runner
 
-Task: 22.17. Name here: `runnerKws` (definition), `stepR_exec`.
+Name: `runnerKws` (definition), `stepR_exec`.
 Review status: proved (not in this repository). An earlier review's bridge was judged partial in PR #40's log; this one states the items too.
 
 ```lean
@@ -459,7 +458,7 @@ end SafePdf.Review
 
 ## `parseObj_of_prefix`, `parseObject_print_end`
 
-Task: 22.18. Name here: same names.
+Name: as written.
 Review status: both proved.
 
 ```lean
@@ -486,8 +485,8 @@ end SafePdf.Review
 
 ## `toScreen_renderer`, `renderDocPage_size`
 
-Task: 22.20. Name here: same names.
-Review status: proved. PR #40's log objects that an existential display list makes a render conjunct near-vacuous; the last conjunct (every display list is painted through `viewMatrix` at `Clip.pageSize`) is the one with content, and 22.20 keeps it.
+Name: as written.
+Review status: proved. PR #40's log objects that an existential display list makes a render conjunct near-vacuous; the last conjunct (every display list is painted through `viewMatrix` at `Clip.pageSize`) is the one with content.
 
 ```lean
 namespace SafePdf.Review
@@ -532,7 +531,7 @@ end SafePdf.Review
 
 ## `pageTextCore_glyphs`, `pageText_glyphs_page`
 
-Task: 22.21. Name here: same names.
+Name: as written.
 Review status: both proved.
 
 ```lean
@@ -569,8 +568,8 @@ end SafePdf.Review
 
 ## `pageText_text_of_glyphs`, `pageText_glyphs_annots`, `normChars_chars`, `mem_findAll`
 
-Task: 22.21 (first two), 22.22 (last two). Name here: same names.
-Review status: all four proved. Still missing after them: a statement tying the `pageIndex` cells to these glyphs (a stated proof gap, 22.30).
+Name: as written.
+Review status: all four proved. Still missing after them: a statement tying the `pageIndex` cells to these glyphs.
 
 ```lean
 namespace SafePdf.Review
@@ -613,7 +612,7 @@ end SafePdf.Review
 
 ## `Pool.used_le_ceiling` with ceiling preservation
 
-Task: 22.23. Name here: `Pool.Reach`, `Pool.reach_ceiling`; a second instance for the photo pool with an `admitPhoto` constructor.
+Name: `Pool.Reach`, `Pool.reach_ceiling`; a second instance for the photo pool with an `admitPhoto` constructor.
 Review status: proved.
 
 ```lean
@@ -638,7 +637,7 @@ end SafePdf.Review
 
 ## `nums_spec`, `outline_items_nodup`, `extract_complete`, `toScreen_corners`, `uriText_printable_id`
 
-Task: 22.17, 22.19, 22.21, 22.20, 22.22 (in that order). Name here: same names.
+Name: as written.
 Review status: all five proved.
 
 ```lean

@@ -457,43 +457,43 @@ and there is no linux-aarch64 build, so under Rosetta the viewer rightly refuses
 
 ### Phase 22 — Review response II (spec review and reverse-Lamport review)
 
-(Added 2026-12-14 at the human's request.) Two external reviews of commit `507d955`: a spec
-review of the 31 `specs.csv` theorems (acceptance score 62%: most theorems stop below the
-functions the open, render, text and save paths run) and a reverse-Lamport review of
+(Added 2026-12-14 at the human's request; scope set by the human the same day: wording, plus
+two behaviour fixes with tests; no new proofs.) Two external reviews of commit `507d955`: a
+spec review of the 31 `specs.csv` theorems (acceptance score 62%: most theorems stop below
+the functions the open, render, text and save paths run) and a reverse-Lamport review of
 README's 8 headline claims (1 of 8 follows as written). The check of every finding against
 main is [docs/review-2-response.md](docs/review-2-response.md): the core, the specs and the
 API have not changed since the reviewed commit, so the Lean-side findings are all open; main
 already fixed the bad-page and same-pass wording and removed bib-lean.
 
-- **Specs at the function the app runs.** Each `specs.csv` row names a theorem about the
-  function the viewers or the worker run, with any bridge conjoined: `Save.build` for the
-  save theorems, `Api.openBytes` for cycles, the newest-revision winner and strict mode,
-  `renderDocPage`, `pageTextCore`, `Run.stepR`, `Lex.next`, `decodeStreamB`. The reviewers'
-  statements are in [docs/review-2-statements.md](docs/review-2-statements.md).
-- **The budgeted twins bridged at the default limits** (the gap rated most damaging: today
-  every bridge needs 2.25 GiB to 9 TiB of budget against a 1 GiB default). The path is
-  per-filter limit monotonicity — a larger limit never changes a successful decode, so
-  excess is an error and never a truncation — then soundness of the budgeted fetch, chain
-  load and page-tree walk.
-- **Two behaviour fixes**, each with adversarial fixtures and a theorem: a `/Prev` cycle
-  never opens through repair, whatever the budget; the annotation writer supersedes only
-  annotations a page lists and keeps the page list (a crafted `/Annots` entry can today
-  make an edit replace another dictionary).
+- **Every `specs.csv` row says which function its theorem is about.** Where a theorem that
+  already exists states the property at the function the app runs, the row names it (the
+  lexer at every position, the budgeted decode bound, the viewers' round trips, the corner
+  lemmas that fix orientation, the counted bound on the chain reader, the strict open).
+  Where none exists, the row says which function the app runs instead and that no theorem
+  reaches it. The one rejected row is retired.
+- **Two behaviour fixes, with adversarial fixtures and no theorem**: a cyclic `/Prev` chain
+  no longer opens through repair when the decode budget runs out first; no save replaces
+  an object the trailer names or changes the page list (a crafted `/Annots` entry can
+  today make an edit replace another dictionary).
 - **The Tk viewer shows "repaired" and "encrypted"**, as the macOS app does and as README
-  says.
+  says; outline and link addresses are shown alike.
 - **The guards cover the pinned JPEG 2000 decoder**, the one reason three headline claims
   (no `IO`, termination, memory safety) were indeterminate.
 - **Claims match theorems**: the two classes of limit (twelve answer with
   `Error.limitExceeded`, the others degrade with a warning, a skip or a crop), text
   provenance instead of "same pass", `/ActualText` disclosed, §4 of this document brought
-  in line (ledger 22.29, with the human's agreement recorded in Decisions).
-- Recorded as stated proof gaps, not attempted: rules for the ten operators the page runner
-  handles itself, open/save/decode liveness, a work bound on the real Flate decoder, the
-  selection-cells-to-glyphs tie, a law on the viewer's undo handler.
-- **M22**: every finding in the response table is closed by a theorem, a fix or a narrowed
-  claim with its evidence; the budgeted twins are bridged; both behaviour fixes are in;
-  the Tk viewer shows the repair flag; the guards cover the decoder; no listed claim is
-  wider than its theorem; the gate, the guards and CI are green (ledger Phase 22).
+  in line (ledger 22.10, with the human's agreement recorded in Decisions).
+- **Stated proof gaps, not attempted**: every proof the reviews propose — the budgeted
+  twins at the default limits (rated most damaging), the save theorems at `Save.build`,
+  the open theorems at `Api.openBytes`, the page runner, render size and orientation at
+  the viewers' renderer, text and search, the pool's fixed ceiling, limit monotonicity,
+  liveness. `docs/safety.md` lists each with what closing it needs; the reviewers'
+  statements are kept in [docs/review-2-statements.md](docs/review-2-statements.md).
+- **M22**: every finding in the response table is closed as on main, fixed, listed or
+  narrowed, with its evidence; both behaviour fixes are in; the Tk viewer shows the repair
+  flag; the guards cover the decoder; no listed claim is wider than its theorem; the gate,
+  the guards and CI are green (ledger Phase 22).
 
 ### Tier 2 / later
 CCITT fax + JBIG2 (in Lean), JPEG 2000, Type 3 fonts, Separation/DeviceN, blend modes,
@@ -613,7 +613,7 @@ safe-pdf/
    the external audit's issues #41–#45 and the Linux-test issues #48–#49 are closed; the
    Tcl pipe/`interp` hardening, the App Sandbox and a TSYNC-free filter for Rosetta stay
    the human's to schedule.
-5. Phase 22 (review response II, §6) is this branch's loop scope
-   (`Loop scope: phases 22–22`), independent of the open PRs (#50 Phase 19, #53 Phases
-   20–21); it absorbs PR #40's branch in its first task. Start with
+5. Phase 22 (review response II, §6: wording, two behaviour fixes, no new proofs) is this
+   branch's loop scope (`Loop scope: phases 22–22`), independent of the open PRs (#50
+   Phase 19, #53 Phases 20–21); it absorbs PR #40's branch in its first task. Start with
    `/loop /next-wave` on `phase-22-review-response`.
