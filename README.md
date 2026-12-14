@@ -99,6 +99,14 @@ generated from the `/--PRIMARY SPEC` docstrings in `SRC/LEAN/SPECS/SPECS_FOR_HUM
 `SRC/TOOLS/specs_csv.py` and checked in CI; it is never edited by hand (see
 [SRC/DOC/specs-csv.md](SRC/DOC/specs-csv.md)).
 
+The Lean is split into three libraries as the VeriApps Guide asks: the code (`SRC/LEAN/CODE`), the
+specs (`SRC/LEAN/SPECS`, importing only the code) and the proofs (`SRC/LEAN/PROOFS`), and the
+programs are built from the code alone. The split is applied where reasonable: the many small
+facts proved right next to the code they describe (construction lemmas, equation lemmas and
+`#guard` checks, including some theorems the specs rest on) stay in the code files, because
+moving them would mean exposing private definitions. The specs themselves, and the proof of each
+spec under its own name, are in the separate libraries.
+
 ## What "verified" means here
 
 The full list, with what is proven and what is only tested, is in [Plan.md §4](SRC/DOC/Plan.md#4-the-properties-what-verified-means-here).
@@ -281,8 +289,8 @@ limits.
 | Path | Contents |
 |---|---|
 | `SRC/LEAN/CODE/SafePdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
-| `SRC/LEAN/SPECS/` | What is promised (library `SafePdfSpec`; filled by the spec tree of Phase 19) |
-| `SRC/LEAN/PROOFS/SafePdfProof/Spec/` | Denotational specifications and the theorems (library `SafePdfProof`; the code never imports it) |
+| `SRC/LEAN/SPECS/` | What is promised (library `SafePdfSpec`, imports only the code): the primary specs in `SPECS_FOR_HUMANS/<Category>/<Topic>.lean`, secondary specs in `SECONDARY_SPECS/`, and in `MODELS/` the reference definitions the statements need |
+| `SRC/LEAN/PROOFS/SafePdfProof/` | The proofs (library `SafePdfProof`; the code never imports it): `ForHumans/` proves each spec under its own name, `Spec/` holds the denotational specifications and the theorems behind them |
 | `SRC/LEAN/CODE/SafePdf/Repair.lean` | The lenient path for damaged files (total, bounded, conservative) |
 | `SRC/LEAN/CODE/SafePdf/Api.lean` | The library API (`safe-pdf-core`) |
 | `SRC/LEAN/CODE/SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |

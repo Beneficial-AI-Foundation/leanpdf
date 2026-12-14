@@ -67,7 +67,9 @@ session start, so start Claude Code from the main checkout after adding it.
   (except `Shell/`). It never imports `SafePdfSpec`/`SafePdfProof`.
 * `SRC/LEAN/PROOFS/SafePdfProof.lean` — umbrella imports of every module under
   `SRC/LEAN/PROOFS/SafePdfProof/`.
-* `SRC/LEAN/SPECS/SafePdfSpec.lean` — umbrella of `SRC/LEAN/SPECS` (no declarations until 19.3).
+* `SRC/LEAN/SPECS/SafePdfSpec.lean` and `SRC/LEAN/PROOFS/SafePdfProof.lean` also import every spec
+  module (`SPECS_FOR_HUMANS.«Category».Topic`, `SECONDARY_SPECS.*`, `MODELS.*`) and every
+  `SafePdfProof.ForHumans.*` proof module.
 * `SRC/LEAN/TEST/Tests/Main.lean` — the `suites` list of test suites.
 * `lakefile.lean` — targets and options (was `lakefile.toml` until 8.2a). Every module under `SRC/LEAN/TEST/Tests/` belongs to lib `Tests` via ``globs := #[.submodules `Tests]``, so new test modules need no lakefile line. The `viewer` exe (Tk) is not a default target; see `SRC/DOC/viewer.md`.
 * `progress.md` — the ledger (orchestrator only).
@@ -87,7 +89,10 @@ are default targets; the executables are built from CODE (+ `SRC/LEAN/APPS`) alo
 * `SRC/LEAN/CODE/SafePdf/Shell/` — unverified shell and inspector; `IO` allowed, but still no `sorry`.
   `SafePdfApp`, `SafePdfCore` and `SafePdfFfi` are further libraries over the same folder.
 * `SRC/LEAN/SPECS/` — what is promised: `SPECS_FOR_HUMANS/<Category>/`, `SECONDARY_SPECS/`,
-  `MODELS/` (filled by task 19.3); same rules as `Core/`.
+  `MODELS/` (ledger Decisions 19.3: modules named by folder, each primary spec
+  `def SafePdfSpec.<name> : Prop` after a `/--PRIMARY SPEC` docstring carrying the word
+  `primary-spec`, proved as `SafePdf.Proofs.<name>` in `SRC/LEAN/PROOFS/SafePdfProof/ForHumans/`;
+  `specs.csv` is generated: `python3 -I SRC/TOOLS/specs_csv.py --output specs.csv`); same rules as `Core/`.
 * `SRC/LEAN/PROOFS/SafePdfProof/Spec/` — denotational specs and theorems (modules
   `SafePdfProof.Spec.*`, namespaces still `SafePdf.Spec…`); same rules as `Core/`.
 * `SRC/LEAN/APPS/` — the executables' root modules: only `main`, calling into `SRC/LEAN/CODE/SafePdf/Shell/`. A root

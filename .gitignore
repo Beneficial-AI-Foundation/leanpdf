@@ -5,3 +5,4 @@
 SRC/TEST/corpus/files/
 .claude/worktrees/
 __pycache__/
+/.claude/scheduled_tasks.lock
