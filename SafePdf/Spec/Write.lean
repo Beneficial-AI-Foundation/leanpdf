@@ -557,7 +557,7 @@ theorem supOk_ok {limits : Limits} {doc : Doc.Doc} {size : Nat} {s : Supersede}
   unfold supOk at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, Array.all_eq_true_iff_forall_mem,
     bne_iff_ne, ne_eq] at h
-  obtain ⟨⟨⟨hlt, hpg⟩, _⟩, hget⟩ := h
+  obtain ⟨⟨⟨⟨hlt, hpg⟩, _⟩, _⟩, hget⟩ := h
   refine ⟨hlt, fun pg hpg' => hpg pg (Array.mem_toList_iff.mp hpg'), ?_⟩
   split at hget
   · rename_i od hod
