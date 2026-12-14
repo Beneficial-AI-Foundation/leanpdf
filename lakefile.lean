@@ -123,9 +123,13 @@ its root name, so all `SafePdf.*` modules must be found in one folder. -/
   srcDir := "SRC/LEAN/CODE"
 
 /-- What is promised about the program (Appendix C.1 `SPECS`): imports `SafePdf.*` only. Its
-umbrella holds no declarations until task 19.3. -/
+modules are named by folder (Decisions 19.3): `SPECS_FOR_HUMANS.«Category».Topic` (primary specs,
+read by `SRC/TOOLS/specs_csv.py`), `SECONDARY_SPECS.Topic` and `MODELS.Name` (the reference
+definitions a statement needs), plus the umbrella `SafePdfSpec`. -/
 @[default_target] lean_lib SafePdfSpec where
   srcDir := "SRC/LEAN/SPECS"
+  globs := #[.one `SafePdfSpec, .submodules `SPECS_FOR_HUMANS, .submodules `SECONDARY_SPECS,
+    .submodules `MODELS]
 
 /-- The proofs (Appendix C.1 `PROOFS`): `SafePdfProof.Spec.*`, the former `SafePdf/Spec/` files
 (namespaces `SafePdf.Spec…` unchanged). Imports `SafePdf.*` and `SafePdfSpec.*`. -/
