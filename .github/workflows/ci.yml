@@ -59,6 +59,8 @@ jobs:
       - name: Tests
         run: lake exe tests
 
+      # Includes the axiom audit by rule (task 18.3): every declaration of every SafePdf*
+      # module against propext / Classical.choice / Quot.sound, plus its planted fixtures.
       - name: Proof hygiene guard
         run: scripts/check-hygiene.sh
 
