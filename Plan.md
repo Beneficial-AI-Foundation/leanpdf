@@ -413,6 +413,36 @@ confinement as the belt under the proofs.
   (the Phase 13 baseline); `docs/safety.md` states each claim at its honest level
   (proven / CI-enforced / kernel-contained) with the theorem names (ledger Phase 17).
 
+### Phase 18 — Audit response (issues #41–#45)
+
+(Added 2026-12-14 at the human's request: close the external audit's issues #41–#45, filed
+against the Phase 17 merge `d08d672` and re-verified on main. The audit found one sandbox
+gap, two guard-coverage gaps, and a set of claims written stronger than the code.)
+
+- **The sandbox fix** (#41): the Linux seccomp filter allows `prlimit64` without a PID
+  check, so a confined worker can lower another same-uid process's limits; restrict it to
+  the calling process (`args[0] == 0`, as the worker's own calls already pass), prove it
+  with a foreign-PID probe on Linux CI, and list the call in safety.md's allowlist.
+- **Guard extensions** (#43): the axiom audit covers every theorem under `SafePdf` by
+  rule instead of a hand-kept list; capscan gains the `SafePdfFfi` exports (the macOS
+  app's Lean entry does raw IO and spawns the worker, unscanned today) under a recorded
+  effect policy; the hygiene guard gains fixtures from the auditor's macro-evasion file,
+  closing what the built environment can catch and stating what no scan can.
+- **The build split** (#44): the shipped SafePdf.app carries smoke/self-test modes that
+  copy and remove files the Files Touched log does not record; move them to a separate
+  test target, as the Tk viewer did with `viewer-test`.
+- **The wording truth-ups** (#42, #44, #45): the Tk shim comment, the App Sandbox claims
+  (the app is signed without entitlements — nothing is sandboxed), README's
+  sandboxed-worker / bad-page / same-pass / proven-scope / memory-safety lines, the stale
+  safety.md items, and specs.csv rows 5/9/47 naming the function they cover and the
+  budgeted bridges' hypotheses.
+- Out of scope, per the issues' own conditional clauses: blocking Tcl's `open` pipe form
+  and child interpreters, and adopting the App Sandbox — both the human's to schedule.
+- **M18**: the filter restriction holds on Linux CI; every audited claim reads as what
+  the code does; the extended guards fail on planted violations; the shipped app carries
+  no test mode; the suites stay green; the phase PR's merge closes #41–#45
+  (ledger Phase 18).
+
 ### Tier 2 / later
 CCITT fax + JBIG2 (in Lean), JPEG 2000, Type 3 fonts, Separation/DeviceN, blend modes,
 optional content groups, tagged-PDF reading order, accessibility export.
@@ -527,3 +557,6 @@ safe-pdf/
    (the human, 2026-12-10). Its design decisions (17.1) are in the ledger's Decisions. It
    brings its own capability scan instead of waiting for Phase 13's environment scan, and
    bib-lean is removed so that `no_network` is unconditional.
+4. Phase 18 (audit response, §6) is the loop's current scope (`Loop scope: phases 18–18`):
+   close the external audit's issues #41–#45 from main, independent of the open phase PRs;
+   the Tcl pipe/`interp` hardening and the App Sandbox stay the human's to schedule.
