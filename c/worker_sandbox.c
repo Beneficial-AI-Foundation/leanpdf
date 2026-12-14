@@ -13,7 +13,8 @@
  *                                            ceiling (bytes) and per-request CPU time (s),
  *                                            outside Lean's cost model; called before confine
  *   safepdf_worker_arm_cpu   : IO Unit      — re-arm the CPU fence before a request
- *   safepdf_probe_tcp, safepdf_probe_listen — test-only, compiled only with
+ *   safepdf_probe_tcp, safepdf_probe_listen,
+ *   safepdf_probe_prlimit                  — test-only, compiled only with
  *                                            -DSAFEPDF_WORKER_PROBE (`worker-probe`)
  *
  * macOS: `sandbox_init` with the SBPL profile below: `(deny default)` and nothing allowed
@@ -486,7 +487,6 @@ lean_obj_res safepdf_worker_confine(void) {
   EMIT(SP_ALLOW(__NR_rt_sigprocmask));
   EMIT(SP_ALLOW(__NR_rt_sigreturn));
   EMIT(SP_ALLOW(__NR_sigaltstack));
-  EMIT(SP_ALLOW(__NR_prlimit64));
   /* Time and randomness. */
   EMIT(SP_ALLOW(__NR_clock_gettime));
   EMIT(SP_ALLOW(__NR_clock_getres));
@@ -501,6 +501,19 @@ lean_obj_res safepdf_worker_confine(void) {
   EMIT(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_tgkill, 0, 4));
   EMIT(SP_LD(offsetof(struct seccomp_data, args[0])));
   EMIT(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)getpid(), 0, 1));
+  EMIT(SP_RET(SECCOMP_RET_ALLOW));
+  EMIT(SP_RET(SECCOMP_RET_ERRNO | EPERM));
+  /* prlimit64 only on this process (task 18.1, issue #41): pid argument 0, both 32-bit
+   * halves of args[0] checked (so the rule does not depend on byte order). The worker's own
+   * calls (safepdf_set_rlimit / safepdf_get_rlimit, glibc's getrlimit/setrlimit) pass 0;
+   * any other pid, the worker's own included, gets EPERM, so a confined worker can neither
+   * read nor lower another process's limits (a lower RLIMIT_CPU would deliver SIGXCPU or
+   * SIGKILL to it). */
+  EMIT(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_prlimit64, 0, 6));
+  EMIT(SP_LD(offsetof(struct seccomp_data, args[0])));
+  EMIT(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 3));
+  EMIT(SP_LD(offsetof(struct seccomp_data, args[0]) + 4));
+  EMIT(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 1));
   EMIT(SP_RET(SECCOMP_RET_ALLOW));
   EMIT(SP_RET(SECCOMP_RET_ERRNO | EPERM));
   /* clone only for threads (CLONE_THREAD set in the flags, argument 0 on both ABIs); no
@@ -614,5 +627,28 @@ lean_obj_res safepdf_probe_listen(void) {
     return lean_io_result_mk_ok(lean_box_uint32(0));
   }
   return lean_io_result_mk_ok(lean_box_uint32(ntohs(a.sin_port)));
+}
+
+/* Test-only (task 18.1, issue #41): read RLIMIT_CPU of process `pid` (0: the caller) with
+ * prlimit64, new limit NULL, so the probe never changes a limit even where it is allowed.
+ * The seccomp rule checks only the pid argument, so a read stands for a write. Returns
+ * "ok: soft S, hard H", "denied: EPERM" / "denied: <error>", or "skip: <reason>" where
+ * prlimit64 does not exist (macOS: no call reads or sets another process's limits). */
+lean_obj_res safepdf_probe_prlimit(uint32_t pid) {
+  char buf[160];
+#if defined(__linux__)
+  struct rlimit old;
+  if (syscall(__NR_prlimit64, (pid_t)pid, RLIMIT_CPU, NULL, &old) != 0) {
+    int e = errno;
+    snprintf(buf, sizeof buf, "denied: %s", e == EPERM ? "EPERM" : strerror(e));
+  } else {
+    snprintf(buf, sizeof buf, "ok: soft %llu, hard %llu", (unsigned long long)old.rlim_cur,
+             (unsigned long long)old.rlim_max);
+  }
+#else
+  (void)pid;
+  snprintf(buf, sizeof buf, "skip: no prlimit64 on this platform");
+#endif
+  return lean_io_result_mk_ok(lean_mk_string(buf));
 }
 #endif
