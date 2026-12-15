@@ -13,7 +13,7 @@ the same name in `SafePdfProof.ForHumans.Stability.SizeAndWorkLimits`). Ledger t
 Decisions 19.1c (STORE-4: the decode budget is per operation, not per document) and 19.3.
 
 Each statement is exactly that of an existing theorem: `page_contents_within_budget`
-(`SafePdf.Spec.Budget`), `decodeStream_size_le` (`SafePdf.Core.Filter`), `flateDecodeW_steps_le`
+(`SafePdf.Spec.Budget`), `decodeStreamB_size_le` (`SafePdf.Core.Filter`), `flateDecodeW_steps_le`
 (`SafePdf.Spec.FlateWork`, about the counted decoder of `MODELS.FlateWork`), `decode_pixels`
 (`SafePdf.Quarantine.DCT`) and `outline_bounded` (`SafePdf.Api`).
 -/
@@ -32,12 +32,13 @@ def page_contents_within_budget : Prop :=
     (parts.map ByteArray.size).sum ≤ limits.maxDecodedTotalBytes
 
 /--PRIMARY SPEC
-Each compressed block of data in a PDF that is unpacked successfully comes out no larger than the size limit, 256 MiB by default. For JPEG, JPEG 2000, JBIG2 and CCITT fax images the result is still the compressed picture, which a separate decoder expands later (the JPEG decoder's own limit is the image-size entry below). The bound is on the data handed back on success, not on memory used while unpacking or before an error.
+Each compressed block of data in a PDF that is unpacked successfully comes out no larger than the size limit, 256 MiB by default. This holds for the budgeted decoder Filter.decodeStreamB used for page content, fonts and images. The plain decoder still used in some places has the same bound (decodeStream_size_le). For JPEG, JPEG 2000, JBIG2 and CCITT fax images the result is still the compressed picture, which a separate decoder expands later. The JPEG decoder has its own image-size limit. The bound covers returned data on success. Peak and temporary memory, including memory used before an error, are outside its scope.
 (primary-spec)
 -/
-def decodeStream_size_le : Prop :=
-  ∀ {limits : Limits} {d : Dict} {raw : ByteArray} {strict : Bool} {r : Core.Filter.Decoded},
-    Core.Filter.decodeStream limits d raw strict = .ok r →
+def decodeStreamB_size_le : Prop :=
+  ∀ {limits : Limits} {budget : Core.Filter.Budget} {d : Dict} {raw : ByteArray}
+    {strict : Bool} {r : Core.Filter.Decoded},
+    (Core.Filter.decodeStreamB limits budget d raw strict).1 = .ok r →
     r.bytes.size ≤ limits.maxDecodedStreamBytes
 
 /--PRIMARY SPEC

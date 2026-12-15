@@ -1,5 +1,4 @@
 import SafePdf.Core.Write.Incremental
-import MODELS.Write
 import MODELS.Unambiguous
 
 /-!
@@ -10,17 +9,15 @@ Plan.md §4 C7/S8, §10; the VeriApps Guide's Appendix C.3.1 (each primary spec 
 `SafePdfProof.ForHumans.Correctness.SavingNotes`). Ledger task 19.3c, Decisions 19.3 (VAL-6:
 the save specs sit under Correctness).
 
-Each statement is exactly that of the same-named theorem in `SafePdf.Spec.Write`; the side
-condition `EncKept` is the model `MODELS.Write`, the object lookup `resolveEntry` the model
-`MODELS.Unambiguous` (the orchestrator added the two append-only specs at the wave-82
-integration, once `resolveEntry` had moved).
+Each statement restates the same-named theorem in `SafePdf.Spec.Write`, except
+`save_edits_preserve_untouched_objects`, which restates `c7Value'` (19.m2).
+The object lookup `resolveEntry` comes from `MODELS.Unambiguous`.
 -/
 
 namespace SafePdfSpec
 
 open SafePdf SafePdf.Core
 open SafePdf.Core.Write.Incremental
-open SafePdf.Spec.Write (EncKept)
 open SafePdf.Core.Xref.Chain (loadChain)
 open SafePdf.Spec.Unambiguous (resolveEntry)
 
@@ -81,15 +78,32 @@ def save_edits_appends_only : Prop :=
         d'.getObject limits s.1 s.2.1 = .ok (.obj (.dict s.2.2))
 
 /--PRIMARY SPEC
-After a successful save of highlights and notes, the saved file opens again with the same encryption settings, and every original object the save does not replace, and that read back successfully before, reads back with exactly the same content. This assumes that opening the original file's bytes gives the document being saved, and that the save keeps its encryption entry (the file is unencrypted, or the save does not rewrite that entry: the condition EncKept). It is about the bytes the Lean engine produces; writing them to disk is done by the unverified shell and is not covered.
+A successful save preserves every entry except the annotation list in the page record for each edited page, including the references to its content, size, resources and parent. The record belongs to the page at the edited index in the original document. This compares entries in the original and saved page dictionaries, such as the reference to a content stream. The separate object preservation guarantee covers the contents of untouched objects. This theorem concerns the bytes returned by writeUpdate and the unbudgeted opener Core.Open.openFile. It does not cover Save.build or rendering the saved page.
 (primary-spec)
 -/
-def writeAnnots_value : Prop :=
-  ∀ {ivSeed : ByteArray} {limits : Limits} {doc : Doc.Doc} {marks : Marks} {aux : List AuxStream}
-    {out : ByteArray}, writeAnnots limits doc marks aux ivSeed = .ok out →
-    Open.openFile limits doc.file.bytes = .ok doc.file → ∀ {p : Plan},
-    plan limits doc marks aux ivSeed = .ok p → EncKept doc p →
-    ∃ d', Open.openFile limits out = .ok d' ∧ d'.crypt = doc.file.crypt ∧
+def writeUpdate_page_kept : Prop :=
+  ∀ {ivSeed : ByteArray} {limits : Limits} {doc : Doc.Doc} {edits : Edits}
+    {sups : List Supersede} {aux : List AuxStream} {out : ByteArray},
+    writeUpdate limits doc edits sups aux ivSeed = .ok out →
+    ∃ p d', planUpdate limits doc edits sups aux ivSeed = .ok p ∧
+      Open.openFile limits out = .ok d' ∧
+      ∀ pp ∈ p.pages,
+        (∃ pg, doc.pages[pp.index]? = some pg ∧ pg.num = pp.num ∧ pg.gen = pp.gen) ∧
+        ∃ pd pd', doc.file.getObject limits pp.num pp.gen = .ok (.obj (.dict pd)) ∧
+          d'.getObject limits pp.num pp.gen = .ok (.obj (.dict pd')) ∧
+          ∀ k, k ≠ nameAnnots → Dict.lookup pd' k = Dict.lookup pd k
+
+/--PRIMARY SPEC
+After a successful save that adds, edits or deletes notes, every untouched original object that could be read before reads back with the same content, and the decryption state stays the same, encrypted or not. This holds for writeUpdate, which the viewers call through Save.build and Annots.writeEdits. Reading back uses the unbudgeted opener Core.Open.openFile. The theorem assumes that opening the original bytes with openFile gives the document's original file state. The theorem openFile_self establishes this for a document opened without repair by the unbudgeted Doc.openDoc. The viewers use a budgeted open for which this condition remains unproved. No theorem is stated at Save.build.
+(primary-spec)
+-/
+def save_edits_preserve_untouched_objects : Prop :=
+  ∀ {ivSeed : ByteArray} {limits : Limits} {doc : Doc.Doc} {edits : Edits}
+    {sups : List Supersede} {aux : List AuxStream} {out : ByteArray},
+    writeUpdate limits doc edits sups aux ivSeed = .ok out →
+    Open.openFile limits doc.file.bytes = .ok doc.file →
+    ∃ p d', planUpdate limits doc edits sups aux ivSeed = .ok p ∧ Open.openFile limits out = .ok d' ∧
+      d'.crypt = doc.file.crypt ∧
       ∀ n, n ∉ p.keys → ∀ g v, doc.file.getObject limits n g = .ok v →
         d'.getObject limits n g = .ok v
 

@@ -11,11 +11,17 @@ it restates (no re-proof). Ledger task 19.3c, Decisions 19.3.
 
 namespace SafePdf.Proofs
 
-/-- `SafePdfSpec.toPage_toScreen` holds: it is `SafePdf.Api.toPage_toScreen`. -/
-theorem toPage_toScreen : SafePdfSpec.toPage_toScreen := @SafePdf.Api.toPage_toScreen
+/-- `SafePdfSpec.toPage_toScreen` follows from `SafePdf.Core.Raster.Geom.toPage_toScreen`. -/
+theorem toPage_toScreen : SafePdfSpec.toPage_toScreen :=
+  @SafePdf.Core.Raster.Geom.toPage_toScreen
 
-/-- `SafePdfSpec.toScreen_toPage` holds: it is `SafePdf.Api.toScreen_toPage`. -/
-theorem toScreen_toPage : SafePdfSpec.toScreen_toPage := @SafePdf.Api.toScreen_toPage
+/-- `SafePdfSpec.toScreen_toPage` follows from `SafePdf.Core.Raster.Geom.toScreen_toPage`. -/
+theorem toScreen_toPage : SafePdfSpec.toScreen_toPage :=
+  @SafePdf.Core.Raster.Geom.toScreen_toPage
+
+/-- `SafePdfSpec.toScreen_corner_r0` follows from `SafePdf.Core.Raster.Geom.toScreen_corner_r0`. -/
+theorem toScreen_corner_r0 : SafePdfSpec.toScreen_corner_r0 :=
+  @SafePdf.Core.Raster.Geom.toScreen_corner_r0
 
 /-- `SafePdfSpec.toScreen_eq` holds: it is `SafePdf.Api.toScreen_eq`. -/
 theorem toScreen_eq : SafePdfSpec.toScreen_eq := @SafePdf.Api.toScreen_eq

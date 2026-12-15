@@ -20,7 +20,12 @@ theorem save_appends_only : SafePdfSpec.save_appends_only := @SafePdf.Spec.Write
 theorem save_edits_appends_only : SafePdfSpec.save_edits_appends_only :=
   @SafePdf.Spec.Write.save_edits_appends_only
 
-/-- `SafePdfSpec.writeAnnots_value` holds: it is `SafePdf.Spec.Write.writeAnnots_value`. -/
-theorem writeAnnots_value : SafePdfSpec.writeAnnots_value := @SafePdf.Spec.Write.writeAnnots_value
+/-- `SafePdfSpec.writeUpdate_page_kept` follows from `SafePdf.Spec.Write.writeUpdate_page_kept`. -/
+theorem writeUpdate_page_kept : SafePdfSpec.writeUpdate_page_kept :=
+  @SafePdf.Spec.Write.writeUpdate_page_kept
+
+/-- `SafePdfSpec.save_edits_preserve_untouched_objects` follows from `SafePdf.Spec.Write.c7Value'`. -/
+theorem save_edits_preserve_untouched_objects : SafePdfSpec.save_edits_preserve_untouched_objects :=
+  @SafePdf.Spec.Write.c7Value'
 
 end SafePdf.Proofs

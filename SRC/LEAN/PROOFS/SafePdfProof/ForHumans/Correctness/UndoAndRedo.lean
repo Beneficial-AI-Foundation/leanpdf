@@ -14,4 +14,8 @@ namespace SafePdf.Proofs
 /-- `SafePdfSpec.undo_redo` holds: it is `SafePdf.Shell.App.Marks.History.undo_redo`. -/
 theorem undo_redo : SafePdfSpec.undo_redo := @SafePdf.Shell.App.Marks.History.undo_redo
 
+/-- `SafePdfSpec.redo_undo` follows from `SafePdf.Shell.App.Marks.History.redo_undo`. -/
+theorem redo_undo : SafePdfSpec.redo_undo :=
+  @SafePdf.Shell.App.Marks.History.redo_undo
+
 end SafePdf.Proofs

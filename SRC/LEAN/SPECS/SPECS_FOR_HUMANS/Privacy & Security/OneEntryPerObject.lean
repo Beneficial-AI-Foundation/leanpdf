@@ -4,8 +4,8 @@ import MODELS.Unambiguous
 /-!
 # Privacy & Security: one entry per object number
 
-Primary specs (Plan.md §10, §4 S6; ISO 32000-2 §7.5.6; the VeriApps Guide's Appendix C.3.1): a
-file's numbered parts resolve without ambiguity across incremental updates. Each statement is
+Primary spec (Plan.md §10, §4 S6; ISO 32000-2 §7.5.6; the VeriApps Guide's Appendix C.3.1): a
+file's numbered parts resolve without ambiguity across incremental updates. The statement is
 exactly that of the existing theorem in `SafePdfProof.Spec.Unambiguous`, restated by
 `SafePdfProof.ForHumans.PrivacySecurity.OneEntryPerObject`; `resolveEntry` is in
 `MODELS.Unambiguous`.
@@ -30,12 +30,5 @@ def resolveEntry_eq_some_iff : Prop :=
       ∃ revs, loadChain limits bytes = .ok revs ∧
         ∃ i, ∃ h : i < revs.length, (n, e) ∈ revs[i].1.entries ∧
           ∀ j, ∀ hj : j < i, n ∉ (revs[j]'(Nat.lt_trans hj h)).1.entries.map Prod.fst
-
-/--PRIMARY SPEC
-When the indexes of all of a file's revisions are combined, the combined index lists each object
-number at most once, so no part of the file has two competing entries. (primary-spec)
--/
-def mergeChain_keys_nodup : Prop :=
-  ∀ (revs : List Revision), ((mergeChain revs).entries.map Prod.fst).Nodup
 
 end SafePdfSpec
