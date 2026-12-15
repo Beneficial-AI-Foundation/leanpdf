@@ -331,9 +331,30 @@ system adds `TEMP`/`TMP`) and deletes every variable before it serves.
   contained (the removed `SeChangeNotifyPrivilege` is suspected, untested). `socket()` fails with
   WSA error 10106 before any connect, so the probes do not exercise the AppContainer's own
   network isolation; the cause is unexplained.
-* **Windows on ARM.** Under x64 emulation Windows adds `PROCESSOR_ARCHITECTURE` to every
-  emulated process's environment, so stage 1's empty-environment check fails and the worker
-  refuses to start (exit 3): the viewer draws no page there.
+* **Windows on ARM: weaker, and the viewer says so** (ledger Decisions 2026-12-15 (21.5b),
+  the human's choice). SafePDF ships only an x86_64 build, which Windows on ARM runs under
+  emulation. Two things differ there, and only when Windows reports x64 code on an ARM64
+  machine (`IsWow64Process2`'s native machine plus `GetProcessInformation
+  (ProcessMachineTypeInfo)`; neither alone can tell):
+  * Windows adds `PROCESSOR_ARCHITECTURE=AMD64` to every emulated process, whatever the parent
+    passed (measured: a client's `ARM64` or `amd64` comes out as `AMD64`). Stage 1 does not count
+    that one entry, exactly that name and value, at most once. Any other entry still makes it
+    exit 3. The entry cannot carry anything from the client, because Windows overwrites it.
+  * **Dynamic code is allowed in stage 2.** The emulator translates x64 code at run time, and
+    with the mitigation on, stage 2 dies at once (status 0xC0000604). Everything else above holds
+    under emulation, measured with the confinement probe on Windows 11 ARM64 (build 26300). The
+    cost is that a memory-safety bug in the worker's native code (the image decoders) is easier
+    to exploit, because injected code can be made executable. The worker stays confined as
+    above.
+  * **The memory backstop is 64 MiB higher.** The emulator makes stage 2 start about 16 MiB
+    larger than stage 1, whose commit the job's limit is based on. Without the margin a large
+    allocation reaches that limit before the watchdog sees it, and the worker dies with "out of
+    memory" (exit 1), not with the memory fence's status 6. The watchdog's own limit is unchanged.
+  Stage 2's mechanism line then says `dynamic code allowed (x64 emulation on an ARM64 machine)`
+  and names the accepted entry. The viewer shows a warning at startup that lists what still
+  holds and what is off, and keeps a note in its status line. On native x86_64 Windows stage 2
+  requires the mitigation (it exits 4 without it), and the test suite fails on a GitHub x64
+  runner that reports emulation.
 
 ### 2.5 Evidence beyond the proofs
 

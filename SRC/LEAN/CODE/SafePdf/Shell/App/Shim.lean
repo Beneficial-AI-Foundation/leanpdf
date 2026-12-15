@@ -65,6 +65,12 @@ opaque mainLoop : IO Unit
 @[extern "safepdf_tk_quit"]
 opaque quit : IO Unit
 
+/-- Whether this process is x64 code emulated on an ARM64 machine (Windows on ARM; ledger
+Decisions 2026-12-15 (21.5b)): the document worker then runs without its dynamic-code
+mitigation. False off Windows and when Windows cannot tell. -/
+@[extern "safepdf_tk_x64_on_arm64"]
+opaque x64OnArm64 : IO Bool
+
 /-- The handler `guiDispatch` forwards every `::safepdf::emit` call to. -/
 initialize emitHandler : IO.Ref (Array String → IO Unit) ← IO.mkRef fun _ => pure ()
 

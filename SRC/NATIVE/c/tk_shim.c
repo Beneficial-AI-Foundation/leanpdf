@@ -368,3 +368,32 @@ LEAN_EXPORT lean_obj_res safepdf_tk_quit(void) {
   quit_requested = 1;
   return io_ok_unit();
 }
+
+/* safepdf_tk_x64_on_arm64 : IO Bool — whether this process is x64 code emulated on an ARM64
+ * machine (Windows on ARM; ledger Decisions 2026-12-15 (21.5b)). The worker is the same x64
+ * build on the same machine, so it then runs without the dynamic-code mitigation, and the
+ * viewer warns (`Viewer.emulationWarning`). The check is the worker's `sp_x64_on_arm64`:
+ * `IsWow64Process2` reports the native machine (ARM64) but process machine UNKNOWN for
+ * emulated x64, so the process's machine comes from `GetProcessInformation
+ * (ProcessMachineTypeInfo)`. False off Windows and when Windows cannot tell. */
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+LEAN_EXPORT lean_obj_res safepdf_tk_x64_on_arm64(void) {
+  USHORT pm = 0, nm = 0;
+  int on = 0;
+  if (IsWow64Process2(GetCurrentProcess(), &pm, &nm) && nm == IMAGE_FILE_MACHINE_ARM64) {
+    PROCESS_MACHINE_INFORMATION pmi;
+    ZeroMemory(&pmi, sizeof pmi);
+    if (GetProcessInformation(GetCurrentProcess(), ProcessMachineTypeInfo, &pmi, sizeof pmi))
+      on = pmi.ProcessMachine == IMAGE_FILE_MACHINE_AMD64;
+  }
+  return lean_io_result_mk_ok(lean_box(on ? 1 : 0));
+}
+#else
+LEAN_EXPORT lean_obj_res safepdf_tk_x64_on_arm64(void) {
+  return lean_io_result_mk_ok(lean_box(0));
+}
+#endif

@@ -67,14 +67,18 @@
  *   executable again with its own command line (`GetCommandLineW`), an empty environment block,
  *   no console (`DETACHED_PROCESS`), suspended, with the attributes SECURITY_CAPABILITIES (that
  *   SID, zero capabilities), HANDLE_LIST (exactly the standard handles), JOB_LIST (the job),
- *   CHILD_PROCESS_POLICY = restricted and the mitigation PROHIBIT_DYNAMIC_CODE. It resumes the
+ *   CHILD_PROCESS_POLICY = restricted and the mitigation PROHIBIT_DYNAMIC_CODE (left out only
+ *   under x64 emulation on an ARM64 machine, `sp_x64_on_arm64`: the emulator translates x64
+ *   code at run time and the mitigation kills the process with 0xC0000604; ledger Decisions
+ *   2026-12-15 (21.5b)). It resumes the
  *   child, waits for it and ends with its exit status (`ExitProcess`). Only stage 1 holds the
  *   job handle (not inheritable): when the client kills stage 1, the kernel kills stage 2. Any
  *   failure is an IO error, so the worker exits 4.
  * Stage 2 (in an AppContainer). It checks its confinement: an AppContainer token whose SID is
  *   `SafePDF.Worker`'s, zero capabilities, a member of a job whose limits (queried with
  *   `QueryInformationJobObject(NULL, …)`) include kill on close, one active process, die on
- *   unhandled exception, the commit limit (when fenced) and every UI restriction. Then it
+ *   unhandled exception, the commit limit (when fenced) and every UI restriction, and dynamic
+ *   code prohibited (`GetProcessMitigationPolicy`) unless x64 is emulated on ARM64. Then it
  *   removes every privilege from its token. Any failed check is an IO error (exit 4). Stage 2
  *   never starts another process: it has no job handle, the job admits one process and the
  *   child-process policy forbids it.
@@ -82,7 +86,7 @@
  * Fences (`safepdf_worker_fence`, before `confine` in both stages). In stage 1 it only records
  *   the values and stage 1's own commit (`PrivateUsage`), from which stage 1 sets the job's
  *   commit limit: commit at fence time + 2 · mem_bytes (relative, like the Linux RLIMIT_DATA
- *   backstop). It starts no thread in stage 1, so nothing can end stage 1 while it waits. In
+ *   backstop), plus SAFEPDF_EMULATION_COMMIT_MARGIN under x64 emulation on ARM64. It starts no thread in stage 1, so nothing can end stage 1 while it waits. In
  *   stage 2 it starts one watchdog thread that, every 10 ms, reads `PrivateUsage`
  *   (`GetProcessMemoryInfo`) and ends the process with status 6 above mem_bytes, and reads the
  *   process's CPU time (`GetProcessTimes`, user + kernel) and ends it with status 7 when the
@@ -220,8 +224,36 @@ static int sp_in_appcontainer(void);
 static sp_buf safepdf_env_removed = {{0}, 0};
 static uint32_t safepdf_env_removed_n = 0;
 
+/* 1 when this process is x64 code emulated on an ARM64 machine, else 0 (also when Windows
+ * cannot tell: then the environment check stays strict). Measured on Windows 11 ARM64 (build
+ * 26300, ledger Decisions 2026-12-15 (21.5b)): `IsWow64Process2` reports the process machine
+ * IMAGE_FILE_MACHINE_UNKNOWN for x64 code on ARM64 (x64 emulation is not WOW64) and the native
+ * machine ARM64, so the process's own machine comes from `GetProcessInformation
+ * (ProcessMachineTypeInfo)`, which reports AMD64. */
+static int sp_x64_on_arm64(void) {
+  USHORT pm = 0, nm = 0;
+  if (!IsWow64Process2(GetCurrentProcess(), &pm, &nm)) return 0;
+  if (nm != IMAGE_FILE_MACHINE_ARM64) return 0;
+  PROCESS_MACHINE_INFORMATION pmi;
+  ZeroMemory(&pmi, sizeof pmi);
+  if (!GetProcessInformation(GetCurrentProcess(), ProcessMachineTypeInfo, &pmi, sizeof pmi))
+    return 0;
+  return pmi.ProcessMachine == IMAGE_FILE_MACHINE_AMD64 ? 1 : 0;
+}
+
+/* The one entry Windows adds to the environment of every emulated x64 process, also when the
+ * parent passes an empty block (measured; ledger Gotchas, "x64 emulation"). */
+static const wchar_t sp_emulation_entry[] = L"PROCESSOR_ARCHITECTURE=AMD64";
+
 /* Number of entries of the process's environment block (what the spawner passed), not of the
  * C runtime's copy.
+ *
+ * Outside an AppContainer (stage 1, the client's child), and only when `sp_x64_on_arm64`, the
+ * one entry `PROCESSOR_ARCHITECTURE=AMD64` (exactly this name and value, case-sensitive, at most
+ * once) is not counted: Windows adds it to every emulated x64 process, it carries nothing from
+ * the client, and the worker cannot start under emulation otherwise (ledger Decisions
+ * 2026-12-15 (21.5b), option A). Any other entry, a second copy, or the same entry on a native
+ * machine is counted, so the worker still exits 3.
  *
  * Stage 2 (in an AppContainer) first removes every variable it has, from the block and from
  * the C runtime's copy: its environment is not the client's but stage 1's fixed block
@@ -265,13 +297,19 @@ lean_obj_res safepdf_worker_env_count(void) {
       }
     }
   }
+  int may_skip = sp_in_appcontainer() == 0 && sp_x64_on_arm64() == 1;
   uint32_t n = 0;
   wchar_t *block = GetEnvironmentStringsW();
   if (block != NULL) {
     const wchar_t *e = block;
     while (*e != L'\0' && n < UINT32_MAX) {
+      const wchar_t *start = e;
       while (*e != L'\0') e++;
       e++;
+      if (may_skip && wcscmp(start, sp_emulation_entry) == 0) {
+        may_skip = 0; /* at most once */
+        continue;
+      }
       n++;
     }
     FreeEnvironmentStringsW(block);
@@ -320,6 +358,15 @@ static void *sp_token_info(HANDLE tok, TOKEN_INFORMATION_CLASS cls) {
 static uint64_t safepdf_mem_ceiling = 0;   /* bytes; 0: no memory fence */
 static uint32_t safepdf_cpu_s = 0;         /* seconds per request; 0: no CPU fence */
 static uint64_t safepdf_commit_at_fence = 0;
+
+/* Added to the job's commit limit under x64 emulation on ARM64 (ledger Decisions 2026-12-15
+ * (21.5b), the human: "Raise it, emulation only"). The emulator makes stage 2 start larger than
+ * stage 1, whose commit the limit is based on: measured on Windows 11 ARM64 build 26300, stage 1
+ * 35 MiB and stage 2 51 MiB at start (on GitHub's native runner both 23 MiB). Without the margin a
+ * large allocation reaches the backstop before the watchdog sees it, and the worker dies with
+ * "out of memory" (exit 1) instead of the memory fence's status 6. 64 MiB is four times the
+ * measured difference. */
+#define SAFEPDF_EMULATION_COMMIT_MARGIN ((uint64_t)64 << 20)
 static volatile LONG64 safepdf_cpu_base = 0; /* process CPU time (100 ns) at the last arm */
 static int safepdf_watchdog_started = 0;
 
@@ -446,12 +493,13 @@ lean_obj_res safepdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
     if (QueryInformationJobObject(NULL, JobObjectExtendedLimitInformation, &li, sizeof li, NULL) &&
         (li.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_PROCESS_MEMORY) != 0) {
       uint64_t lim = (uint64_t)li.ProcessMemoryLimit;
-      uint64_t twice = safepdf_sat_add_mul(0, 2, mem_bytes);
+      uint64_t margin = sp_x64_on_arm64() == 1 ? SAFEPDF_EMULATION_COMMIT_MARGIN : 0;
+      uint64_t twice = safepdf_sat_add_mul(margin, 2, mem_bytes);
       sp_s(&s, "; backstop: job commit limit ");
       sp_mib(&s, lim);
       sp_s(&s, " (stage 1 at start ");
       sp_mib(&s, lim > twice ? lim - twice : 0);
-      sp_s(&s, " + 2x)");
+      sp_s(&s, margin > 0 ? " + 2x + 64 MiB for x64 emulation)" : " + 2x)");
     } else {
       sp_s(&s, "; backstop: no job commit limit found");
     }
@@ -488,6 +536,7 @@ static lean_obj_res sp_stage1(void) {
   if (safepdf_mem_ceiling > 0) {
     li.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
     uint64_t lim = safepdf_sat_add_mul(safepdf_commit_at_fence, 2, safepdf_mem_ceiling);
+    if (sp_x64_on_arm64() == 1) lim = safepdf_sat_add_mul(lim, 1, SAFEPDF_EMULATION_COMMIT_MARGIN);
     if (lim > (uint64_t)SIZE_MAX) lim = (uint64_t)SIZE_MAX;
     li.ProcessMemoryLimit = (SIZE_T)lim;
   }
@@ -576,8 +625,11 @@ static lean_obj_res sp_stage1(void) {
   if (!UpdateProcThreadAttribute(al, 0, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &childPolicy,
                                  sizeof childPolicy, NULL, NULL))
     return sp_fail_last(pre, "UpdateProcThreadAttribute(CHILD_PROCESS_POLICY)");
+  /* Prohibit dynamic code, except under x64 emulation on ARM64, where the emulator's code
+   * translation needs it (Decisions 2026-12-15 (21.5b); stage 2 checks and reports which). */
   DWORD64 mitigation = PROCESS_CREATION_MITIGATION_POLICY_PROHIBIT_DYNAMIC_CODE_ALWAYS_ON;
-  if (!UpdateProcThreadAttribute(al, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &mitigation,
+  if (sp_x64_on_arm64() == 0 &&
+      !UpdateProcThreadAttribute(al, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &mitigation,
                                  sizeof mitigation, NULL, NULL))
     return sp_fail_last(pre, "UpdateProcThreadAttribute(MITIGATION_POLICY)");
   STARTUPINFOEXW si;
@@ -729,6 +781,14 @@ static lean_obj_res sp_stage2(void) {
     sp_s(&s, ", all (255) required");
     return sp_fail_buf(&s);
   }
+  /* Dynamic code prohibited, except under x64 emulation on ARM64 (reported either way). */
+  PROCESS_MITIGATION_DYNAMIC_CODE_POLICY dcp;
+  ZeroMemory(&dcp, sizeof dcp);
+  if (!GetProcessMitigationPolicy(GetCurrentProcess(), ProcessDynamicCodePolicy, &dcp, sizeof dcp))
+    return sp_fail_last(pre, "GetProcessMitigationPolicy(ProcessDynamicCodePolicy)");
+  int emulated = sp_x64_on_arm64();
+  if (!dcp.ProhibitDynamicCode && !emulated)
+    return safepdf_io_fail("stage 2: dynamic code is not prohibited");
   /* Remove every privilege. */
   TOKEN_PRIVILEGES *tp = (TOKEN_PRIVILEGES *)sp_token_info(tok, TokenPrivileges);
   if (tp == NULL) return sp_fail_last(pre, "GetTokenInformation(TokenPrivileges)");
@@ -776,11 +836,17 @@ static lean_obj_res sp_stage2(void) {
     sp_s(&s, ", commit limit ");
     sp_mib(&s, (uint64_t)li.ProcessMemoryLimit);
   }
-  sp_s(&s, "), child processes restricted, dynamic code prohibited; environment: ");
+  sp_s(&s, "), child processes restricted, ");
+  sp_s(&s, dcp.ProhibitDynamicCode ? "dynamic code prohibited"
+                                   : "dynamic code allowed (x64 emulation on an ARM64 machine)");
+  sp_s(&s, "; environment: ");
   sp_u(&s, safepdf_env_removed_n);
   sp_s(&s, " variables set by stage 1 and the system removed (");
   sp_s(&s, safepdf_env_removed.b);
   sp_s(&s, ")");
+  if (emulated)
+    sp_s(&s, "; x64 emulation on an ARM64 machine: stage 1 did not count the system-added "
+             "PROCESSOR_ARCHITECTURE=AMD64");
   if (sidStr != NULL) LocalFree(sidStr);
   return lean_io_result_mk_ok(lean_mk_string(s.b));
 }

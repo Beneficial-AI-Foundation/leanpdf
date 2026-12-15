@@ -362,6 +362,10 @@ inductive Op : Type → Type 1 where
   | workerStderr (w : WorkerId) : Op ByteArray
   /-- Where our worker executable is and whether it exists (nothing else is asked about it). -/
   | workerFound : Op (String × Bool)
+  /-- Whether this process (and so the worker, the same build on the same machine) is x64 code
+  emulated on an ARM64 machine: the worker then runs without its dynamic-code mitigation
+  (ledger Decisions 2026-12-15 (21.5b)). Nothing is read but the process's own machine type. -/
+  | x64Emulated : Op Bool
   /-- One read of at most `n` bytes from stdin (empty at end of input). -/
   | readStdin (n : Nat) : Op ByteArray
   /-- Write to stdout (and flush). -/
@@ -469,7 +473,7 @@ def Op.cap {α : Type} : Op α → Capability
   | .askOpen _ | .askSave _ | .askChoice .. | .uiInit | .tcl _ | .tclScript _ | .photoPut ..
   | .uiSetHandler _ | .uiMainLoop | .uiQuit => .ui
   | .workerSpawn _ | .workerSend .. | .workerRecv .. | .workerPoll _ | .workerKill _
-  | .workerStderr _ | .workerFound => .worker
+  | .workerStderr _ | .workerFound | .x64Emulated => .worker
   | .readStdin _ | .writeStdout .. | .writeStderr .. => .stdio
   | .monoNanos | .sleep _ => .clock
   | .randomBytes _ => .random
@@ -697,6 +701,7 @@ def Op.label {α : Type} : Op α → String
   | .workerKill w => s!"workerKill {w.id}"
   | .workerStderr w => s!"workerStderr {w.id}"
   | .workerFound => "workerFound"
+  | .x64Emulated => "x64Emulated"
   | .readStdin n => s!"readStdin {n}"
   | .writeStdout b _ => s!"writeStdout {b.size}"
   | .writeStderr b _ => s!"writeStderr {b.size}"
@@ -850,7 +855,8 @@ def Policy.refusalError (why : String) : IO.Error :=
 skip the monitor for them when it does not record (`passive_transparent`). -/
 def Op.passive {α : Type} : Op α → Bool
   | .uiInit | .photoPut .. | .uiMainLoop | .uiQuit | .workerSpawn _ | .workerSend ..
-  | .workerRecv .. | .workerPoll _ | .workerKill _ | .workerStderr _ | .workerFound | .readStdin _
+  | .workerRecv .. | .workerPoll _ | .workerKill _ | .workerStderr _ | .workerFound | .x64Emulated
+  | .readStdin _
   | .writeStdout ..
   | .writeStderr .. | .monoNanos | .sleep _ | .randomBytes _ | .exit _ | .filesTouched
   | .selfEnvCount

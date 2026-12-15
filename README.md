@@ -259,10 +259,10 @@ inspector and a bundled Tcl/Tk 9.0.4) and the `windows-x86_64` inspector archive
 confinement probes and a viewer smoke test through the confined worker. They are **built and
 checked in CI only, not yet verified on a Windows machine** (Phase 21). The zip is **not
 signed**, so SmartScreen warns when it is first started. Only x86_64 is built: on Windows on
-ARM the x86_64 build runs under emulation, where the document worker refuses to start (exit 3,
-"inherited environment": Windows adds a variable to every emulated process) and the viewer
-draws no page — the same safe refusal as the Linux x86_64 build under Rosetta. How the worker
-is confined on Windows, and what that does not cover:
+ARM the x86_64 build runs under emulation, and there the document worker runs **with one
+protection fewer**: it may create executable code at run time, because the emulator needs to.
+The viewer warns about this at startup. The rest of the confinement holds (measured on Windows 11
+ARM64). How the worker is confined on Windows, and what that does not cover:
 [SRC/DOC/safety.md](SRC/DOC/safety.md#windows-confinement).
 
 ## Requirements
