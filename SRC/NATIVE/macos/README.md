@@ -18,7 +18,7 @@ a header is silent the text says so. When this text and a header differ, the hea
 | `safepdf_marks.h` | `safepdf_marks.c` | Marks store (highlight, note, free text, ink) with undo/redo, Save (incremental update bytes), XFDF import and export, dialog texts; tool, bubble and pop-over rules (11.3e1); the preview, status texts and dialog helpers (11.3e2) | `tests/marks_test.c` (148) |
 | `safepdf_select.h` | `safepdf_select.c` | Text selection, copy and search over a page's index; pointer, links and the search allowance (11.3d1) | `tests/select_test.c` (70) |
 
-The Lean side is `SafePdf/Shell/Ffi.lean`, `Ffi/V2.lean`, `Ffi/Flat.lean`, `Ffi/Sidebar.lean`,
+The Lean side is `SRC/LEAN/CODE/SafePdf/Shell/Ffi.lean`, `Ffi/V2.lean`, `Ffi/Flat.lean`, `Ffi/Sidebar.lean`,
 `FfiView.lean`, `FfiMarks.lean` and `FfiSelect.lean`; the headers call the Tk viewer's own Lean
 functions, so the theorems and `#guard`s there hold for these results. Plain-C structs are copied
 out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
@@ -103,7 +103,7 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
   `safepdf_set_worker_path` (copied; NULL clears; 0 on success); else a file named `worker` next to
   the host executable. If the file does not exist the open fails with the error
   "no document worker at PATH" (`tests/core_test.c` checks this).
-* The header does not mention the environment. From `SafePdf/Shell/Worker/Client.lean` and the
+* The header does not mention the environment. From `SRC/LEAN/CODE/SafePdf/Shell/Worker/Client.lean` and the
   ledger (12.2a, 12.2b): the worker is spawned with an empty environment and `/` as working
   directory, and refuses to run with a non-empty environment (exit code 3). The host's environment
   therefore never reaches it, and test settings reach it as command-line flags only (the tests use
@@ -826,7 +826,7 @@ Decisions entry): Lean logic exported (1), flat C structs (2), `memcpy` kept for
 document worker instead of in-process threads (4), packaging deferred (5), Swift (6).
 
 1. **Where the shared logic lives.** View, Select, Links, Marks and Save are Lean today
-   (`SafePdf/Shell/App/*`, Tk-free). They could be exported through the C API (one Lean
+   (`SRC/LEAN/CODE/SafePdf/Shell/App/*`, Tk-free). They could be exported through the C API (one Lean
    source of truth: proofs such as the selection/search soundness carry over, but every UI
    event crosses the FFI), or the AppKit shell could reimplement them in Objective-C/Swift
    (natural with AppKit, but the logic is duplicated and the proofs no longer apply). A

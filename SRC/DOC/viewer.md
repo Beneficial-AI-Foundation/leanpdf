@@ -48,8 +48,9 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   document has no pages" for a file without pages. The flags come from the viewer's own open
   (the GUI process parses the file itself; the document worker is not asked), are cleared by
   the next open and by Close, and are absent from the title of a file that failed to open.
-  Smoke case "22.4 repaired/encrypted flags".
-* About (task 10.5): the app presents as **SafePDF** (the executable stays `viewer`). Help → About SafePDF (all platforms; on macOS also the application menu's About, `tkAboutDialog`) opens a message box. The macOS application menu's own name comes from the process (`viewer`) until a bundle exists (task 11.x).
+  The smoke tests check each flag separately (22.4) and open a repaired file, an
+  unreadable file and a plain file in the same window (19.m5). The failed open shows
+  its error in the page area, restores the title to `SafePDF` and shows no flag note.
 * Pages are rendered by `Core.Raster.Glyph.renderDocPage` (fresh budget per page, CropBox and
   `/Rotate` honoured, the user rotation added with `rotAdd`).
 * **Zoom** (`Toolbar.ZoomChoice` over `View.Mode`): Automatic Zoom (default, as in PDF.js:
@@ -775,7 +776,7 @@ process: the `worker` executable (`SRC/LEAN/CODE/SafePdf/Shell/Worker/`, task 12
 | Document worker memory | **2048 MiB** (`workerMemMiB`, flag `--mem-limit-mib=`) | Linux: watchdog on private resident memory (`/proc/self/statm`) plus a `RLIMIT_DATA`/`RLIMIT_AS` backstop relative to the startup mappings (12.c1); macOS: `phys_footprint` watchdog (see below) |
 | Document worker CPU time per request | **60 s** (`workerCpuS`, flag `--cpu-limit-s=`), next to the 20 s wall-clock deadline | `RLIMIT_CPU`, re-armed before every request |
 | Interleave scenario, viewer peak RSS | **1024 MiB** (`viewerRssMiB`) | `SRC/TOOLS/interleave.sh` (CI) |
-| Interleave scenario, each worker's peak RSS | **512 MiB** (`workerRssMiB`) | `SRC/TOOLS/interleave.sh` (CI) |
+| Interleave scenario, each worker's peak RSS | **0.5 GiB** (`workerRssMiB` in MiB) | `SRC/TOOLS/interleave.sh` (CI) |
 
 * **Reservation before dispatch.** `Viewer.submit` (pages), `thumbView` (thumbnails) and
   `sideJob` (text index, links) ask `Viewer.admit` → `Budget.Pool.admit` before a request
@@ -1058,7 +1059,7 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   saved. Saved marks are **drawn by the renderer** from their appearance streams (so they are
   not multiplied in again and their note icons are not canvas items); they can be selected and
   a note's popup shows its text. Other annotations are only rendered.
-* **Only notes are superseded** (22.2, finding G6 of `docs/review-2-response.md`): a crafted
+* **Only notes are superseded** (22.2, finding G6 of `SRC/DOC/review-2-response.md`): a crafted
   file can point a page's `/Annots` at any object and give it `/NM safepdf-mark-N`, so an edit
   of that "mark" would re-emit the object as an annotation. Three checks stop that: an
   `/Annots` entry is read as one of ours only when its `/Type` is absent or `/Annot`
@@ -1068,7 +1069,7 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   popup); the writer refuses to supersede an object number the newest trailer names as
   `/Root`, `/Info` or `/Encrypt` (`Write.Incremental.trailerNames` in `supOk`); and the page
   list check above refuses a save that would change the page tree. Fixtures:
-  `Tests/adversarial/save/` (suite `save-roles`). **Limit**: a crafted file can still give one
+  `SRC/TEST/adversarial/save/` (suite `save-roles`). **Limit**: a crafted file can still give one
   object two roles that none of these checks sees — a dictionary without `/Type` that is both
   an annotation of ours and, say, the catalog's `/AcroForm` dictionary, an `/OCProperties`
   entry or another page's resource — and an edit of that note supersedes it in its other role
