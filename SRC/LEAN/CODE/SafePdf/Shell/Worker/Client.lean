@@ -20,7 +20,8 @@ start the `worker` executable (`SafePdf.Shell.Worker.Main`), exchange frames wit
   when the deadline passes the worker is **killed** (which closes its stdout, so the reading
   task ends) and `timeout` is returned. A killed or crashed worker gives `exited`; the client
   must spawn a new one.
-* **Kill** (`kill`): `SIGTERM` and reap. Waiting on the reading task after a kill keeps the
+* **Kill** (`kill`): `IO.Process.Child.kill` (SIGKILL on Linux and macOS, measured exit 137;
+  `TerminateProcess` on Windows, exit 1; task 20.5) and reap. Waiting on the reading task after a kill keeps the
   rule that no dedicated task outlives the call (the Lean runtime joins them at exit).
 
 Since task 17.4b (Plan.md §6 "Phase 17 — Capability theorems") the Tk viewer uses the same

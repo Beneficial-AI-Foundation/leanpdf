@@ -298,10 +298,19 @@ so it analyses the libraries. -/
     exe.fetch
   return Job.mixArray jobs
 
-/-- The test runner. -/
+/-- Test-only (task 20.5): the portable fake worker of the `worker-stop` suite
+(`SRC/LEAN/TEST/Tests/FakeWorker.lean`), which stands in for `worker` on every platform,
+Windows included. Built through `tests`' `needs`, so `lake build tests` builds it; not a
+default target, not in `executables`, never shipped. -/
+lean_exe «worker-fake» where
+  srcDir := "SRC/LEAN/TEST"
+  root := `Tests.FakeWorker
+
+/-- The test runner. Needs `worker-fake` (the `worker-stop` suite runs it). -/
 lean_exe tests where
   srcDir := "SRC/LEAN/TEST"
   root := `Tests.Main
+  needs := #[«worker-fake»]
 
 /-- The fuzz driver. -/
 lean_exe fuzz where
