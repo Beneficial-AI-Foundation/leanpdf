@@ -127,10 +127,36 @@ def suites : List Suite :=
 
 end SafePdf.Tests
 
+namespace SafePdf.Tests
+
+/-- The environment variable naming suites not to run: comma-separated suite names (task 20.3).
+Set only by the Windows CI job (`.github/workflows/windows.yml`) for the suites that need the
+Windows worker confinement (task 20.4); task 20.5 removes it. Each skipped suite is printed by
+name; an unknown name is an error, so a stale list cannot hide a renamed suite. -/
+def skipEnvVar : String := "SAFEPDF_TEST_SKIP"
+
+/-- The suite names in a `SAFEPDF_TEST_SKIP` value (comma-separated, blanks ignored). -/
+def parseSkip (v : String) : List String :=
+  (v.splitOn ",").map (·.trimAscii.toString) |>.filter (!·.isEmpty)
+
+#guard parseSkip "" == [] && parseSkip " worker, worker-stop ,," == ["worker", "worker-stop"]
+
+end SafePdf.Tests
+
 def main : IO UInt32 := do
+  let skip := SafePdf.Tests.parseSkip ((← IO.getEnv SafePdf.Tests.skipEnvVar).getD "")
+  let unknown := skip.filter fun n => !SafePdf.Tests.suites.any (·.name == n)
+  unless unknown.isEmpty do
+    IO.eprintln s!"{SafePdf.Tests.skipEnvVar}: no such suite: {", ".intercalate unknown}"
+    return 1
   let mut failures := 0
   for s in SafePdf.Tests.suites do
+    if skip.contains s.name then
+      IO.println s!"[SKIP] {s.name} (skipped by {SafePdf.Tests.skipEnvVar})"
+      continue
     let f ← s.run
     IO.println s!"[{if f == 0 then "PASS" else "FAIL"}] {s.name} ({f} failures)"
     failures := failures + f
+  unless skip.isEmpty do
+    IO.println s!"skipped {skip.length} suite(s) by {SafePdf.Tests.skipEnvVar}: {", ".intercalate skip}"
   return if failures == 0 then 0 else 1

@@ -1037,8 +1037,10 @@ def seedSize : Nat := 32
 
 /-- **Fresh randomness from the operating system** for the writer's AES IVs (task 12.4):
 `seedSize` bytes of `/dev/urandom` followed by `seedSize` bytes of `IO.getRandomBytes`
-(libuv `uv_random`: `getentropy` on macOS, `getrandom` on Linux); a source that fails or
-delivers fewer bytes is left out, and an error is raised when both are. -/
+(libuv `uv_random`: `getentropy` on macOS, `getrandom` on Linux, `RtlGenRandom` on Windows);
+a source that fails or delivers fewer bytes is left out, and an error is raised when both are.
+Windows has no `/dev/urandom`, so there the seed is the `seedSize` bytes of `IO.getRandomBytes`
+alone (task 20.3). -/
 def freshSeed : IO ByteArray := do
   let dev ← try
       some <$> IO.FS.withFile "/dev/urandom" .read fun h => h.read seedSize.toUSize

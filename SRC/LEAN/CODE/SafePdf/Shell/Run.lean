@@ -3,6 +3,7 @@ import SafePdf.Shell.Run.Read
 import SafePdf.Shell.Run.Fonts
 import SafePdf.Shell.App.Tcl
 import SafePdf.Shell.Worker.Stop
+import SafePdf.Shell.Worker.ExeName
 
 /-!
 # The interpreter of `App` programs (task 17.3)
@@ -73,8 +74,9 @@ structure Backend where
   /-- Copy the permissions of the first path onto the second (a temporary file) before an
   atomic write with `keepMode`. -/
   copyMode : String → System.FilePath → IO Unit := fun _ _ => pure ()
-  /-- Our worker executable (`worker` next to this executable). -/
-  workerExe : IO System.FilePath := do return (← IO.appDir) / "worker"
+  /-- Our worker executable (`worker`, `worker.exe` on Windows, next to this executable;
+  `Worker.workerFileName`). -/
+  workerExe : IO System.FilePath := do return (← IO.appDir) / Worker.workerFileName
   /-- The worker's environment size (`Sandbox.envCount`). -/
   envCount : IO Nat := throw (unavailable "the worker sandbox")
   /-- `Sandbox.fenceRaw`. -/
