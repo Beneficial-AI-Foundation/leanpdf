@@ -117,6 +117,8 @@
 #   2. a malformed and a non-PDF file: the viewer must exit normally with an error in the
 #      status line; a file that cannot open shows a message in the page area and leaves the
 #      title at "SafePDF" (19.7, LIN-4);
+#   19.m5. in the same window (1l drive control), open a repaired file, a bad file and a
+#      plain file in turn, checking the title, status and page-area error at each step;
 #   19.7. a page over a limit (the 1 GiB flate bomb) says so in a plain sentence (LIN-3);
 #   22.4. the open file's flags: a repaired file (also one without pages), an encrypted one and
 #      a plain one: "(repaired)" / "(encrypted)" in the title, what they mean in the status line;
@@ -1323,6 +1325,7 @@ for w in wish9.0 wish8.6 wish; do
 done
 if [ -z "$lockwish" ]; then
   echo "viewer-smoke: wish missing, lockdown case skipped"
+  skip_case "19.m5 open transitions" "wish missing"
 else
   cat > "$work/attacker.tcl" <<'TCL'
 wm withdraw .
@@ -1351,6 +1354,42 @@ catch {
   }
   close $lf
 }
+# Reuse the drive control's uniquely named test window for 19.m5. Answer each File > Open
+# dialog via the smoke hook, so all three opens go through the viewer's normal grant path.
+proc checkTransitions {viewer dir log} {
+  foreach name {broken garbage plain} {
+    send $viewer [list set ::safepdf::autoPath $dir/$name.pdf]
+    lassign [send $viewer {
+      .menubar.file invoke Open...
+      set ::safepdf::autoPath {}
+      list [wm title .] [.status cget -text] [.c itemcget openerr -text]
+    }] title status message
+    puts $log "$name: $title | $status | $message"
+    if {$name ne "broken" && [regexp {; (repaired|encrypted) } $status]} {
+      error "$name retained file flags"
+    }
+    switch $name {
+      broken {
+        if {$title ne "broken.pdf (repaired) - page 1/1 - SafePDF" ||
+            ![string match {*; repaired (*} $status] || $message ne ""} {
+          error "missing repair flag or unexpected page error"
+        }
+      }
+      garbage {
+        if {$title ne "SafePDF" || ![string match {*garbage.pdf could not be opened.*} $status] ||
+            ![string match {garbage.pdf could not be opened.*is damaged or is not a PDF file*} $message]} {
+          error "failed open did not clear the title and show the error on the page"
+        }
+      }
+      plain {
+        if {$title ne "plain.pdf - page 1/1 - SafePDF" ||
+            ![string match {*plain.pdf: page 1/1,*} $status] || $message ne ""} {
+          error "plain file did not replace the failure"
+        }
+      }
+    }
+  }
+}
 if {$vname ne ""} {
   set t1 [clock milliseconds]
   set code [catch {send -async $vname "close \[open $dir/sent w\]; set ::safepdf::lockSent 1"} r]
@@ -1370,6 +1409,13 @@ if {$vname ne ""} {
     set code [catch {send $vname {list [package provide Tk] [tk appname]}} r]
     puts $f "send-sync $vname: $code $r"
     if {$code == 0 && [lindex $r 1] eq $vname} { incr ok; puts $f "send-sync-ok: 1" }
+  }
+  if {$ok} {
+    if {[catch {checkTransitions $vname $dir $f} err]} {
+      puts $f "transitions failed: $err"
+    } else {
+      puts $f "transitions passed"
+    }
   }
 } else {
   set cands [expr {$plat eq "aqua" ? {tk viewer safe-pdf} : [concat [winfo interps] tk viewer safe-pdf]}]
@@ -1482,6 +1528,10 @@ if os.path.exists(os.path.join(d, "pwned")): errs.append("a hostile resource ran
 for e in errs: print("FAIL: lockdown: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$work/out-lock" "$platform" || fail=1
+  mkdir -p "$work/out-drive"
+  cp SRC/TEST/golden/header/broken-startxref.pdf "$work/out-drive/broken.pdf"
+  printf 'this is not a PDF\n' > "$work/out-drive/garbage.pdf"
+  cp SRC/TEST/golden/header/minimal-valid.pdf "$work/out-drive/plain.pdf"
   lock_run "$work/out-drive" SAFEPDF_VIEWER_DRIVE=1 || { echo "FAIL: drive-hook run failed" >&2; fail=1; }
   cat "$work/out-drive/attack.txt" 2>/dev/null || true
   # Task 17.6: the drive hook keeps only `send` of the belt's commands.
@@ -1501,6 +1551,13 @@ sys.exit(1 if errs else 0)
     fi
   fi
   [ ! -e "$work/out-drive/pwned" ] || { echo "FAIL: a hostile resource ran with the hook" >&2; fail=1; }
+  if grep -q '^sends-ok: [1-9]' "$work/out-drive/attack.txt" 2>/dev/null; then
+    case_begin "19.m5 open transitions"
+    grep -qx 'transitions passed' "$work/out-drive/attack.txt" \
+      || { echo "FAIL: repaired → failed → plain in one window" >&2; fail=1; }
+  else
+    skip_case "19.m5 open transitions" "Tk drive control unavailable"
+  fi
 fi
 
 case_begin "1m async"
@@ -1741,7 +1798,7 @@ m9_fixture "$work/m9three.pdf" 3
 m9_fixture "$work/m9four.pdf" 4
 m9_case three "$work/m9three.pdf"
 m9_case four "$work/m9four.pdf"
-m9papers="${SAFEPDF_SMOKE_PAPERS-corpus/files/arxiv-1706.03762.pdf}"
+m9papers="${SAFEPDF_SMOKE_PAPERS-SRC/TEST/corpus/files/arxiv-1706.03762.pdf}"
 for p in $m9papers; do
   if [ -f "$p" ]; then m9_case "paper-$(basename "$p" .pdf)" "$p"
   else echo "viewer-smoke: $p missing, M9 paper run skipped"; fi
@@ -3049,7 +3106,7 @@ case_begin "12.2c worker"
 #     renders again in a fresh worker; (d) the next file (the corpus paper of
 #     SAFEPDF_SMOKE_WORKER_PAPER when present, else the nav PDF of 1e) opens, renders and has
 #     its outline, read by its own worker.
-wpaper="${SAFEPDF_SMOKE_WORKER_PAPER-corpus/files/arxiv-1706.03762.pdf}"
+wpaper="${SAFEPDF_SMOKE_WORKER_PAPER-SRC/TEST/corpus/files/arxiv-1706.03762.pdf}"
 mkdir -p "$work/out-worker"
 if [ -n "$wpaper" ] && [ -f "$wpaper" ]; then cp "$wpaper" "$work/out-worker/next.pdf"
 else cp "$work/nav.pdf" "$work/out-worker/next.pdf"; fi
