@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Proof-hygiene scanner (Plan.md section 3 rule 3).  Standard library only; run with `python3 -I`.
+
+  hygiene.py scan [--root DIR]      grep sources for forbidden constructs, ignoring comments/strings,
+                                    and check the import direction (below)
+  hygiene.py axioms                 read `#print axioms` output on stdin, fail on non-standard axioms
+  hygiene.py modules [--root DIR]   print the strict modules (dotted names) for SRC/LEAN/TOOLS/envscan.lean
+
+DIR is the Lean tree (default `SRC/LEAN`, task 19.2a): the libraries' source directories CODE/
+(`SafePdf.*`), SPECS/ (`SafePdfSpec.*`), PROOFS/ (`SafePdfProof.*`), and TEST/, APPS/.
+Strict files (CODE/SafePdf/Core/, CODE/SafePdf/Quarantine/, CODE/SafePdf/Repair.lean,
+CODE/SafePdf/Api.lean, all of SPECS/ and PROOFS/) forbid: partial, unsafe, panic!,
+any `ident!` call (get!, head!, back!, getElem!, ...), `xs[i]!` indexing, and sorry.
+Everything under CODE/, SPECS/, PROOFS/, TEST/ and APPS/ forbids sorry.
+Task 18.5 (issue #43) adds source rules for strict files: `extern`, `implemented_by`, `axiom`
+declarations, `native_decide`, `decide +native`, `ofReduceBool`, `admit`, a bare `panic`,
+`dbg_trace`/`dbgTrace*`, `skipKernelTC` (also forbidden anywhere in those five directories).
+
+Import direction (task 19.2a; the Guide's Appendix C.1, G2): no file under CODE/ imports a
+`SafePdfSpec` or `SafePdfProof` module, and no file under SPECS/ imports a `SafePdfProof` module.
+
+This scan reads source text with comments and strings blanked, so it cannot see what a macro
+expands to (a macro defined in a non-strict module can emit `partial def`), nor `xs[i]!` inside
+an `s!"{...}"` interpolation.  The built environment of the strict modules is checked by
+SRC/LEAN/TOOLS/envscan.lean, which sees elaborated constants; SRC/TOOLS/test-hygiene.sh runs the
+planted fixtures under SRC/LEAN/TOOLS/hygiene-fixtures/ (one per closed gap, plus the auditor's
+evasion file and a planted back-import).
+"""
+import os
+import re
+import sys
+
+ALLOWED_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
+
+STRICT_RULES = [
+    ("partial", re.compile(r"\bpartial\b")),
+    ("unsafe", re.compile(r"\bunsafe\b")),
+    ("panic!", re.compile(r"\bpanic!")),
+    # `s!`/`m!`/`f!` are string-interpolation macros (`s!"…"`), not partial calls.
+    ("`!` call (get!/head!/...)",
+     re.compile(r"(?<![\w'.])(?![smf]!)[\w.']*[A-Za-z_][\w']*!(?!=)")),
+    ("`[i]!` indexing", re.compile(r"[\]\)]!(?!=)")),
+    ("sorry", re.compile(r"\bsorry\b")),
+    ("@[extern]", re.compile(r"\bextern\b")),
+    ("implemented_by", re.compile(r"\bimplemented_by\b")),
+    ("axiom declaration", re.compile(r"(?<![\w.'#])axiom\b")),
+    ("native_decide", re.compile(r"\bnative_decide\b")),
+    ("decide +native", re.compile(r"\bdecide\s*\+\s*native\b")),
+    ("ofReduceBool", re.compile(r"\bofReduceBool\b")),
+    ("admit", re.compile(r"(?<![\w.'])admit(?![\w'])")),  # the tactic, not `T.admit`
+    ("panic", re.compile(r"(?<![\w.'])panic(?![\w'!])")),
+    ("dbg_trace", re.compile(r"\bdbg(_trace|Trace\w*)\b")),
+]
+ANY_RULES = [
+    ("sorry", re.compile(r"\bsorry\b")),
+    ("debug.skipKernelTC", re.compile(r"\bskipKernelTC\b")),
+]
+STRICT_RULES.append(("debug.skipKernelTC", re.compile(r"\bskipKernelTC\b")))
+
+# The default Lean tree, relative to the repository root (task 19.2a).
+DEFAULT_ROOT = os.path.join("SRC", "LEAN")
+
+# Strict directories and files: (source directory, path inside it), relative to the Lean tree; the
+# module name is the path inside the source directory (shared with envscan.lean via `modules`).
+STRICT_TARGETS = (("CODE", "SafePdf/Core"), ("CODE", "SafePdf/Repair.lean"),
+                  ("CODE", "SafePdf/Api.lean"), ("CODE", "SafePdf/Quarantine"),
+                  ("SPECS", ""), ("PROOFS", ""))
+
+# Source directories where everything forbids sorry / skipKernelTC.
+ANY_DIRS = ("CODE", "SPECS", "PROOFS", "TEST", "APPS")
+
+# Import direction: source directory -> module-name roots its files may not import.
+FORBIDDEN_IMPORTS = {"CODE": ("SafePdfSpec", "SafePdfProof"), "SPECS": ("SafePdfProof",)}
+
+
+def blank(ch):
+    return "\n" if ch == "\n" else " "
+
+
+def strip_code(src):
+    """Replace comments and string/char literals by spaces, preserving newlines."""
+    out = []
+    i, n = 0, len(src)
+    while i < n:
+        c = src[i]
+        two = src[i:i + 2]
+        if two == "--":
+            while i < n and src[i] != "\n":
+                out.append(" ")
+                i += 1
+        elif two == "/-":
+            depth = 0
+            while i < n:
+                if src[i:i + 2] == "/-":
+                    depth += 1
+                    out.append("  ")
+                    i += 2
+                elif src[i:i + 2] == "-/":
+                    depth -= 1
+                    out.append("  ")
+                    i += 2
+                    if depth == 0:
+                        break
+                else:
+                    out.append(blank(src[i]))
+                    i += 1
+        elif c == "r" and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] in "_'")) \
+                and re.match(r'r#*"', src[i:]):
+            m = re.match(r'r(#*)"', src[i:])
+            close = '"' + m.group(1)
+            j = src.find(close, i + m.end())
+            j = n if j < 0 else j + len(close)
+            out.extend(blank(ch) for ch in src[i:j])
+            i = j
+        elif c == '"':
+            j = i + 1
+            while j < n and src[j] != '"':
+                j += 2 if src[j] == "\\" else 1
+            j = min(j + 1, n)
+            out.extend(blank(ch) for ch in src[i:j])
+            i = j
+        elif c == "'" and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] in "_'")):
+            m = re.match(r"'(\\(x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'", src[i:])
+            if m:
+                out.append(" " * m.end())
+                i += m.end()
+            else:
+                out.append(c)
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def lean_files(path):
+    if os.path.isfile(path):
+        return [path] if path.endswith(".lean") else []
+    found = []
+    for d, dirs, files in os.walk(path):
+        dirs[:] = sorted(x for x in dirs if x not in (".lake", ".git"))
+        found += [os.path.join(d, f) for f in sorted(files) if f.endswith(".lean")]
+    return found
+
+
+def strict_files(root):
+    """The strict files under `root`, as a dict file -> its source directory."""
+    strict = {}
+    for src, p in STRICT_TARGETS:
+        t = os.path.join(root, src, p) if p else os.path.join(root, src)
+        if os.path.exists(t):
+            for f in lean_files(t):
+                strict[f] = os.path.join(root, src)
+    return strict
+
+
+PLAIN_COMPONENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*$")
+
+
+def strict_modules(root):
+    """Dotted module names of the strict files under `root`, a component that is not a plain
+    identifier in French quotes (`SPECS_FOR_HUMANS.«Privacy & Security».X`, task 19.3a), so
+    envscan.lean's `String.toName` reads it."""
+    mods = []
+    for f, src in sorted(strict_files(root).items()):
+        rel = os.path.relpath(f, src)
+        parts = rel[:-len(".lean")].split(os.sep)
+        mods.append(".".join(c if PLAIN_COMPONENT.match(c) else "\u00ab" + c + "\u00bb"
+                             for c in parts))
+    return mods
+
+
+IMPORT_RX = re.compile(r"^\s*(?:public\s+|private\s+)?(?:meta\s+)?import\s+(?:all\s+)?(.*)$")
+
+
+def import_violations(root):
+    """Back-imports: a CODE file importing SPECS/PROOFS, or a SPECS file importing PROOFS."""
+    out = []
+    for src, banned in sorted(FORBIDDEN_IMPORTS.items()):
+        d = os.path.join(root, src)
+        if not os.path.exists(d):
+            continue
+        for f in lean_files(d):
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                code = strip_code(fh.read())
+            for ln, line in enumerate(code.split("\n"), 1):
+                m = IMPORT_RX.match(line)
+                if not m:
+                    continue
+                for mod in m.group(1).split():
+                    head = mod.split(".")[0]
+                    if head in banned:
+                        out.append("%s:%d: forbidden import %s (%s may not import %s)"
+                                   % (os.path.relpath(f, root), ln, mod, src, " or ".join(banned)))
+    return out
+
+
+def scan(root):
+    strict = strict_files(root)
+    anyfiles = set()
+    for t in ANY_DIRS:
+        p = os.path.join(root, t)
+        if os.path.exists(p):
+            anyfiles.update(lean_files(p))
+    violations = []
+    for f in sorted(set(strict) | anyfiles):
+        rules = STRICT_RULES if f in strict else ANY_RULES
+        with open(f, encoding="utf-8", errors="replace") as fh:
+            code = strip_code(fh.read())
+        for ln, line in enumerate(code.split("\n"), 1):
+            for name, rx in rules:
+                if rx.search(line):
+                    violations.append("%s:%d: forbidden %s" % (os.path.relpath(f, root), ln, name))
+    return violations + import_violations(root)
+
+
+def check_axioms(text):
+    bad = []
+    seen = 0
+    # Each message: 'Name' depends on axioms: [a, b]  |  'Name' does not depend on any axioms
+    for m in re.finditer(r"'([^']+)' (does not depend on any axioms|depends on axioms: \[([^\]]*)\])", text):
+        seen += 1
+        if m.group(3) is not None:
+            axs = [a.strip() for a in m.group(3).replace("\n", " ").split(",") if a.strip()]
+            extra = [a for a in axs if a not in ALLOWED_AXIOMS]
+            if extra:
+                bad.append("%s depends on disallowed axiom(s): %s" % (m.group(1), ", ".join(extra)))
+    return seen, bad
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[1] == "scan":
+        root = DEFAULT_ROOT
+        if "--root" in argv:
+            root = argv[argv.index("--root") + 1]
+        v = scan(root)
+        for line in v:
+            print(line)
+        if v:
+            print("hygiene: %d violation(s)" % len(v), file=sys.stderr)
+            return 1
+        print("hygiene: source scan OK")
+        print("hygiene: import direction OK (CODE imports no SafePdfSpec/SafePdfProof, "
+              "SPECS no SafePdfProof)")
+        return 0
+    if len(argv) >= 2 and argv[1] == "modules":
+        root = argv[argv.index("--root") + 1] if "--root" in argv else DEFAULT_ROOT
+        for m in strict_modules(root):
+            print(m)
+        return 0
+    if len(argv) >= 2 and argv[1] == "axioms":
+        seen, bad = check_axioms(sys.stdin.read())
+        for b in bad:
+            print("axioms: " + b)
+        if bad:
+            return 1
+        if seen == 0:
+            print("axioms: no `#print axioms` results found in Lean output", file=sys.stderr)
+            return 1
+        print("hygiene: axioms OK (%d checked)" % seen)
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

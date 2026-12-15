@@ -1,11 +1,14 @@
-<p align="center"><img src="docs/branding/safe-pdf.png" alt="safe-pdf logo" width="200"></p>
+<p align="center"><img src="SRC/DOC/branding/safe-pdf.png" alt="SafePDF logo" width="200"></p>
 
-# safe-pdf
+# SafePDF
 
 **A PDF viewer and annotator in Lean 4, with a formally verified core.**
 
+SafePDF is the product name; `safe-pdf` is its repository and Lake package, and `SafePdf` the Lean
+module prefix. They are one project: this repository is SafePDF's source.
+
 Formally verified work on PDF has so far covered parsers only, usually for restricted subsets.
-safe-pdf goes further: parsing, cross-reference resolution, decompression, image decoding, the
+SafePDF goes further: parsing, cross-reference resolution, decompression, image decoding, the
 content-stream interpreter, fonts, text extraction and rasterization form a **pure, total,
 resource-bounded core** with machine-checked properties, and so does the annotation writer
 that saves highlights and notes into the PDF. A thin, unverified shell (window, scrolling,
@@ -19,24 +22,109 @@ Document → PageIndex → PositionedText    -- text extraction with glyph posit
 ```
 
 The core's types contain no `IO`, so it cannot touch the network, the file system or other
-processes; the code of the one dependency, the pinned pure Lean JPEG 2000 decoder, that the core
-reaches is held to the same rules by the hygiene guard (below). The design is in [Plan.md](Plan.md); progress, decisions and known gaps are in
-[progress.md](progress.md).
+processes. The hygiene guard applies the same rules to the code the core reaches in its
+one dependency, the pinned pure Lean JPEG 2000 decoder. See [the design](SRC/DOC/Plan.md)
+and [progress, decisions and known gaps](progress.md).
+
+## What is verified, at a glance
+
+The **42 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (17), Stability (5) and
+Correctness (20). Each row names the Lean statement and explains where the guarantee
+applies. The diagram groups related results by the component they describe.
+
+```mermaid
+flowchart TB
+  subgraph OUT["Outside Lean: not covered"]
+    direction LR
+    USER["User"]
+    UI["Window toolkit<br/>Tk/Tcl on Linux,<br/>Swift app on macOS"]
+    OS["Operating system,<br/>kernel, disk, hardware"]
+  end
+
+  subgraph INTERP["Trusted interpreter: not covered, reviewed by hand"]
+    RUN["Performs each operation<br/>the Lean shell asks for"]
+  end
+
+  subgraph SHELL["Lean shell: effects are values"]
+    direction LR
+    NOCAP["No operation carries a network,<br/>camera or microphone label"]
+    GRANT["File reads and writes need a grant,<br/>no delete operation (proved in the model)"]
+  end
+
+  subgraph WORKER["Rendering worker: separate process"]
+    direction LR
+    WLOOP["Main loop issues only stdio,<br/>clock, sleep, own CPU limit, exit"]
+    CONF["Kernel confinement<br/>(seccomp, seatbelt): tested"]
+  end
+
+  subgraph CORE["Verified core: pure Lean, no IO"]
+    direction LR
+    PARSE["Lexer, object parser under its conditions<br/>and operator kernel match reference models"]
+    BOUND["Counted work and output bounds<br/>Cycle checks in unbudgeted readers"]
+    REV["Newest entry wins in strict,<br/>unbudgeted revision lookup"]
+    SAVE["Core writers append updates<br/>Original bytes stay a prefix"]
+    DEC["Decoders in pure Lean: decoded size<br/>capped, JPEG pixel count capped"]
+  end
+
+  USER -->|"clicks, keys, chosen file"| UI
+  UI -->|"requests"| RUN
+  RUN -->|"operations"| OS
+  RUN -.->|"runs"| SHELL
+  SHELL -->|"page and save requests"| WORKER
+  SHELL -->|"calls"| CORE
+  WORKER -->|"calls"| CORE
+  CORE -->|"documents, text, display lists, bitmaps, saved bytes"| SHELL
+  WORKER -->|"pixels, text index, links"| SHELL
+  SHELL -->|"replies"| RUN
+  RUN -->|"pixels, text"| UI
+  UI -->|"page on screen"| USER
+  UI -.->|"macOS app: C API"| CORE
+
+  classDef proved fill:#d4f4dd,stroke:#2e7d32,color:#000;
+  classDef construction fill:#d6e6fb,stroke:#1565c0,color:#000;
+  classDef notcovered fill:#e6e6e6,stroke:#616161,color:#000;
+  class PARSE,BOUND,REV,SAVE,DEC,GRANT,WLOOP proved;
+  class NOCAP construction;
+  class USER,UI,OS,RUN,CONF notcovered;
+```
+
+Green = **proved** (a Lean theorem about a specific function or model), blue = **true by construction**
+(the arrangement of the code rules it out), grey = **not covered** (code outside Lean, the
+operating system and the hardware; confinement of the worker is tested, not proved).
+
+* **Proved:** the core's parsing, bounds, revision and saving promises, the worker loop's
+  operation list, and which files the Lean programs may touch (in the model of their operations).
+* **True by construction:** no network, camera or microphone operation exists in the Lean
+  programs' list of operations, and the core's types contain no `IO`.
+* **Not covered:** the interpreter that performs the operations (audited, not proved), the
+  window toolkit and Swift app, the operating system and the hardware.
+
+The table is generated from the `/--PRIMARY SPEC` docstrings in `SRC/LEAN/SPECS/SPECS_FOR_HUMANS/` by
+`SRC/TOOLS/specs_csv.py` and checked in CI; it is never edited by hand (see
+[SRC/DOC/specs-csv.md](SRC/DOC/specs-csv.md)).
+
+The Lean is split into three libraries as the VeriApps Guide asks: the code (`SRC/LEAN/CODE`), the
+specs (`SRC/LEAN/SPECS`, importing only the code) and the proofs (`SRC/LEAN/PROOFS`), and the
+programs are built from the code alone. The split is applied where reasonable: the many small
+facts proved right next to the code they describe (construction lemmas, equation lemmas and
+`#guard` checks, including some theorems the specs rest on) stay in the code files, because
+moving them would mean exposing private definitions. The specs themselves, and the proof of each
+spec under its own name, are in the separate libraries.
 
 ## What "verified" means here
 
-The full list, with what is proven and what is only tested, is in [Plan.md §4](Plan.md#4-the-properties-what-verified-means-here).
+The full list, with what is proven and what is only tested, is in [Plan.md §4](SRC/DOC/Plan.md#4-the-properties-what-verified-means-here).
 In short:
 
 * **Security (proven):** **totality** — every core function terminates on every byte string,
   including xref cycles, self-referencing `/Length`, cyclic page trees and recursive XObjects;
   **bounded resources**, per operation — twelve explicit limits (input size, decoded bytes per
-  stream and per document, image pixels, object nesting, object count, revisions, filters per
+  stream and per operation, image pixels, object nesting, object count, revisions, filters per
   stream, and four font-program limits) answer an excess with `Error.limitExceeded`, and the
   others degrade instead (a warning, a skipped operator, a clamp or a crop); the proved bounds
   are on returned bytes, model steps and budget debits, not on a whole operation's memory or
   time, and that an excess gives the error rather than a truncated result is tested (the
-  decompression-bomb suite), not proved ([docs/safety.md §2.2](docs/safety.md));
+  decompression-bomb suite), not proved ([SRC/DOC/safety.md §2.2](SRC/DOC/safety.md));
   unambiguous interpretation across incremental updates, for a strict open (one winning entry
   per object number, proved for the reader without the decode budget).
 * **Security (by construction, not a theorem):** memory safety is argued from Lean's type
@@ -56,13 +144,13 @@ In short:
   has none labelled as one (a marker theorem over hand-written labels), the interpreter
   behind the operations is reviewed by hand, and CI keeps raw IO out of everything but the
   interpreter and checks that our code in the built binaries and the macOS plists makes no
-  camera, microphone or network reference ([docs/safety.md §2.6](docs/safety.md)).
+  camera, microphone or network reference ([SRC/DOC/safety.md §2.6](SRC/DOC/safety.md)).
 * **Scope of these proofs:** the theorems are about Lean code. The capability theorems are
   stated over the operations (`Op`) the Lean programs issue; the interpreter that performs
   each `Op` (`SafePdf.Shell.Run` and its backends) is audited, not proven, and Tcl/Tk, the C
   shims, Swift/AppKit, the OS, and the Lean compiler and runtime are trusted. The macOS app's
   own file access is Swift code, not covered by a proof: its Files Touched log is kept by
-  that code and checked by tests ([docs/safety.md §2.6, §4](docs/safety.md)).
+  that code and checked by tests ([SRC/DOC/safety.md §2.6, §4](SRC/DOC/safety.md)).
 * **Correctness (proven):** coordinate round-trips, text ↔ glyph-position correspondence;
   the lexer, the object parser (when the rest of the buffer tokenizes, which binary stream data
   later in a file usually prevents) and the content-stream interpreter's operator kernel (not
@@ -76,19 +164,19 @@ In short:
   conservative incremental update (the original bytes stay a prefix; the theorems are about
   the writer `writeUpdate`, not about the Save handler that calls it); repair agrees with the
   strict parser under explicit hypotheses (a successful strict parse always wins; C4 as first
-  sketched is false, see `SafePdf/Spec/RepairAgree.lean`).
+  sketched is false, see `SRC/LEAN/PROOFS/SafePdfProof/Spec/RepairAgree.lean`).
 * **Tested, not proven:** rendering faithfulness (pixel comparison against MuPDF: 2,435 of
   2,450 corpus pages within threshold), font rasterization quality, float-level behaviour of
   the rasterizer, and the cryptographic primitives (against published test vectors).
 
-Every theorem in the `SafePdf` modules depends only on `propext`, `Classical.choice` and
-`Quot.sound`. The hygiene guard (`scripts/check-hygiene.sh`, every commit) checks this with the
-axiom audit (`scripts/axiom-audit.lean`), which recomputes the axioms of every declaration of
-every `SafePdf*` module from its proof terms — by rule, not from a list (12,719 theorems), so a
+Every theorem in the three project libraries depends only on `propext`, `Classical.choice` and
+`Quot.sound`. The hygiene guard (`SRC/TOOLS/check-hygiene.sh`, every commit) checks this with the
+axiom audit (`SRC/LEAN/TOOLS/axiom-audit.lean`), which recomputes the axioms of every declaration of
+every project module from its proof terms (12,789 theorems at the Phase 19 integration), so a
 new theorem is covered without any edit; it cannot see code swapped in at run time
 (`@[implemented_by]`, `@[extern]`), which the scans below look for. The guard checks the core's
 coding rules with two scans: a source scan (regexes over text, comments and strings
-blanked) and an environment scan of the built core modules (`scripts/envscan.lean`), which sees
+blanked) and an environment scan of the built core modules (`SRC/LEAN/TOOLS/envscan.lean`), which sees
 what macros expand to — `partial`, `unsafe`, `@[implemented_by]`, `@[extern]`, axioms (incl.
 `sorry`/`admit`/`native_decide`), direct calls to `panic`, `dbg_trace` and `!` operations.
 The environment scan also applies the strict rules (no `partial`, `unsafe`, `@[extern]`,
@@ -100,8 +188,7 @@ entry points. Planted fixtures check both. Neither scan judges decoder constants
 not reach through code, and neither proves anything about what the decoder computes.
 The scans do not see code run at elaboration time, options such as `debug.skipKernelTC` emitted by a
 macro, or panics inside project or toolchain functions outside the strict modules that the core
-calls; safety.md §2.2 lists the limits.
-[docs/safety.md](docs/safety.md) gives the safety account and its limits.
+calls. See [the safety account, §2.2](SRC/DOC/safety.md) for the limits.
 
 ### Deliberately left out
 
@@ -110,13 +197,13 @@ embedded-file execution, multimedia and 3D, and network access: the viewer opens
 connection (the bib-lean integration was removed on 2026-12-10 as out of scope).
 Annotations are saved as an incremental update, never by rewriting the file: to a new file,
 or over the opened file after the user confirms (a temporary file, then an atomic rename). The original bytes stay a prefix,
-so a note that was already in the opened file stays in its earlier revision after you delete
-it, and its text can be recovered from there; the viewer says so.
+so deleting a note leaves the bytes of its earlier revision in the file. Its text may still
+be recoverable. The Tk viewer warns about this after you save the deletion.
 
 ## Status
 
-All twelve phases of the roadmap are complete and merged (milestones M0–M12; per-task record
-in [progress.md](progress.md)):
+The original roadmap through milestone M12 is complete and merged. The
+[progress ledger](progress.md) also tracks subsequent work and review findings.
 
 * **Core (Phases 0–7):** lexer and object model, cross-reference tables and incremental
   updates, filters, document structure, encryption, the content-stream interpreter, fonts and
@@ -150,17 +237,17 @@ in [progress.md](progress.md)):
 Known gaps:
 
 * JBIG2 images render as placeholder boxes. The viewer decodes JPEG, CCITT fax and JPEG 2000
-  in Lean. All 45 painted JPEG 2000 image and mask comparisons in the pinned corpus pass. [JPEG 2000 corpus results](docs/jpx-pages.md#confined-worker-results)
+  in Lean. All 45 painted JPEG 2000 image and mask comparisons in the pinned corpus pass. [JPEG 2000 corpus results](SRC/DOC/jpx-pages.md#confined-worker-results)
 * `Separation`, `DeviceN` and `Lab` colours are approximated.
 * VoiceOver can't read the page content in the macOS app (only its controls).
 * The macOS app is ad-hoc signed, not notarised.
 * The external security review is deferred.
 
-The remaining items of the plan are in [Plan.md §6, "Tier 2 / later"](Plan.md).
+The remaining items of the plan are in [Plan.md §6, "Tier 2 / later"](SRC/DOC/Plan.md).
 
 ## Download
 
-The Linux release (x86_64) is built and signed by VeriLib ([docs/release.md](docs/release.md)).
+The Linux release (x86_64) is built and signed by VeriLib ([SRC/DOC/release.md](SRC/DOC/release.md)).
 On arm64 Linux (e.g. a Linux VM on Apple silicon), until the `linux-aarch64` archive ships, the
 x86_64 download runs under Rosetta: there the inspector is fully functional, but the viewer will
 not render pages, because the document worker refuses to run without its sandbox (Rosetta
@@ -183,14 +270,14 @@ rejects its seccomp filter) — the safe choice.
 ```sh
 lake build                          # library, inspector, example client
 lake build tests fuzz && lake exe tests
-scripts/check-hygiene.sh            # proof hygiene and axiom audit
+SRC/TOOLS/check-hygiene.sh            # proof hygiene and axiom audit
 
 lake exe inspect FILE.pdf           # inspector CLI (lake exe inspect --help)
 lake exe extract FILE.pdf [PAGE]    # example client of the library API (text)
 lake exe extract --render FILE.pdf [PAGE]
 
-lake build macosApp                 # macOS: the native app -> macos/build/SafePdf.app
-open macos/build/SafePdf.app        # or, with a file: open -a "$PWD/macos/build/SafePdf.app" FILE.pdf
+lake build macosApp                 # macOS: the native app -> SRC/NATIVE/macos/build/SafePdf.app
+open SRC/NATIVE/macos/build/SafePdf.app        # or, with a file: open -a "$PWD/SRC/NATIVE/macos/build/SafePdf.app" FILE.pdf
                                     # (open -a needs an absolute path to the .app)
 
 lake build viewer worker            # Tk viewer (Linux or macOS; needs Tk)
@@ -204,9 +291,9 @@ Swift.
 
 The inspector prints views of a file (summary, objects, xref, revisions, repair, streams,
 pages, outline, ops, svg, text, raster; `--list-views`), with `--json` for machine-readable
-output. The Tk viewer is described in [docs/viewer.md](docs/viewer.md); the macOS app,
-its C API and its tests in [macos/README.md](macos/README.md), its design in
-[docs/macos-design.md](docs/macos-design.md).
+output. The Tk viewer is described in [SRC/DOC/viewer.md](SRC/DOC/viewer.md); the macOS app,
+its C API and its tests in [SRC/NATIVE/macos/README.md](SRC/NATIVE/macos/README.md), its design in
+[SRC/DOC/macos-design.md](SRC/DOC/macos-design.md).
 
 ## Using the core as a library
 
@@ -220,36 +307,40 @@ require «safe-pdf» from git
   "https://github.com/Beneficial-AI-Foundation/safe-pdf.git" @ "main"
 ```
 
-then `import SafePdf.Api`. See [docs/api.md](docs/api.md) for the reference, guarantees and
+then `import SafePdf.Api`. See [SRC/DOC/api.md](SRC/DOC/api.md) for the reference, guarantees and
 limits.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `SafePdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
-| `SafePdf/Spec/` | Denotational specifications and the theorems |
-| `SafePdf/Repair.lean` | The lenient path for damaged files (total, bounded; runs only when the strict path fails, and never overrides a strict success) |
-| `SafePdf/Api.lean` | The library API (`safe-pdf-core`) |
-| `SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
-| `SafePdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
-| `apps/` | The executables' root modules (`main` only), outside the `SafePdf` library so that VeriLib's probe-lean accepts the layout |
-| `macos/` | The native macOS app (Swift), its C API headers and C tests |
-| `c/` | Small C shims (Tk, worker sandbox) |
-| `Tests/` | Unit and property suites, golden files, fuzzing, adversarial inputs |
-| `scripts/` | Guards, benchmarks, corpus and differential tooling, viewer smoke tests (Tk and macOS) |
-| `docs/` | API, viewer, safety account, comparisons, proof patterns, deviations from the spec |
-| `corpus/` | Manifest of the evaluation corpus (the PDFs themselves are downloaded, not committed) |
+| `SRC/LEAN/CODE/SafePdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
+| `SRC/LEAN/SPECS/` | What is promised (library `SafePdfSpec`, imports only the code): the primary specs in `SPECS_FOR_HUMANS/<Category>/<Topic>.lean`, secondary specs in `SECONDARY_SPECS/`, and in `MODELS/` the reference definitions the statements need |
+| `SRC/LEAN/PROOFS/SafePdfProof/` | The proofs (library `SafePdfProof`; the code never imports it): `ForHumans/` proves each spec under its own name, `Spec/` holds the denotational specifications and the theorems behind them |
+| `SRC/LEAN/CODE/SafePdf/Repair.lean` | The total, bounded repair path runs only if strict parsing fails. A strict success takes precedence. |
+| `SRC/LEAN/CODE/SafePdf/Api.lean` | The library API (`safe-pdf-core`) |
+| `SRC/LEAN/CODE/SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
+| `SRC/LEAN/CODE/SafePdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
+| `SRC/LEAN/APPS/` | The executables' root modules (`main` only), outside the `SafePdf` library so that VeriLib's probe-lean accepts the layout |
+| `SRC/NATIVE/macos/` | The native macOS app (Swift), its C API headers and C tests |
+| `SRC/NATIVE/c/` | Small C shims (Tk, worker sandbox) |
+| `SRC/LEAN/TEST/Tests/` | Unit and property suites, the fuzz driver |
+| `SRC/LEAN/TOOLS/` | The Lean guards (axiom audit, environment and capability scans), benchmarks, their fixtures |
+| `SRC/LEAN/EXAMPLES/` | Example client of the library API |
+| `SRC/TEST/` | Test data: golden files, adversarial inputs, differential tooling; `corpus/manifest.json`, the manifest of the evaluation corpus (the PDFs themselves are downloaded, not committed) |
+| `SRC/TOOLS/` | Guards, benchmarks, corpus tooling, viewer smoke tests (Tk and macOS), Linux release packaging |
+| `SRC/DOC/` | The design document (`Plan.md`), API, viewer, safety account, comparisons, proof patterns, deviations from the spec; branding assets |
+| `.github/` | CI and release workflows, `CONTRIBUTING.md` |
 
 ## Further reading
 
-* [Plan.md](Plan.md) — vision, architecture, properties, roadmap
-* [docs/safety.md](docs/safety.md) — threat model and what the proofs do and do not cover
-* [docs/viewer.md](docs/viewer.md), [macos/README.md](macos/README.md), [docs/macos-design.md](docs/macos-design.md) — the viewers
-* [docs/comparison.md](docs/comparison.md), [docs/safedocs-comparison.md](docs/safedocs-comparison.md) — comparison with other projects
-* [docs/release.md](docs/release.md) — Linux releases built, certified and signed by VeriLib
-* [docs/proof-patterns.md](docs/proof-patterns.md) — reusable proof techniques
-* [docs/deviations-from-spec.md](docs/deviations-from-spec.md) — where the implementation knowingly differs from ISO 32000
+* [SRC/DOC/Plan.md](SRC/DOC/Plan.md) — vision, architecture, properties, roadmap
+* [SRC/DOC/safety.md](SRC/DOC/safety.md) — threat model and what the proofs do and do not cover
+* [SRC/DOC/viewer.md](SRC/DOC/viewer.md), [SRC/NATIVE/macos/README.md](SRC/NATIVE/macos/README.md), [SRC/DOC/macos-design.md](SRC/DOC/macos-design.md) — the viewers
+* [SRC/DOC/comparison.md](SRC/DOC/comparison.md), [SRC/DOC/safedocs-comparison.md](SRC/DOC/safedocs-comparison.md) — comparison with other projects
+* [SRC/DOC/release.md](SRC/DOC/release.md) — Linux releases built, certified and signed by VeriLib
+* [SRC/DOC/proof-patterns.md](SRC/DOC/proof-patterns.md) — reusable proof techniques
+* [SRC/DOC/deviations-from-spec.md](SRC/DOC/deviations-from-spec.md) — where the implementation knowingly differs from ISO 32000
 
 ## License
 

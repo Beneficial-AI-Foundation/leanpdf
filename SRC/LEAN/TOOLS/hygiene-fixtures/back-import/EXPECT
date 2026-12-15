@@ -1,0 +1,5 @@
+source
+CODE/SafePdf/Core/Planted.lean:2: forbidden import SafePdfProof.Spec.Planted (CODE may not import SafePdfSpec or SafePdfProof)
+CODE/SafePdf/Core/Planted.lean:3: forbidden import SafePdfSpec (CODE may not import SafePdfSpec or SafePdfProof)
+SPECS/SafePdfSpec/Planted.lean:2: forbidden import SafePdfProof.Spec.Planted (SPECS may not import SafePdfProof)
+hygiene: 3 violation(s)
