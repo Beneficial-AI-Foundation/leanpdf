@@ -61,8 +61,9 @@
  * Stage 1 (not in an AppContainer: the process the client spawned). It never reads stdin and
  *   never returns to Lean. It creates a job object (kill on job close, one active process, die
  *   on unhandled exception, a per-process commit limit when a memory fence was asked for, and
- *   every UI restriction), derives the AppContainer SID of the name `SafePDF.Worker`
- *   (`DeriveAppContainerSidFromAppContainerName`; no profile is created), and starts its own
+ *   every UI restriction), creates (or finds) the AppContainer profile `SafePDF.Worker`
+ *   (`CreateAppContainerProfile`; without a profile CreateProcessW fails, measured) and its
+ *   SID, and starts its own
  *   executable again with its own command line (`GetCommandLineW`), an empty environment block,
  *   no console (`DETACHED_PROCESS`), suspended, with the attributes SECURITY_CAPABILITIES (that
  *   SID, zero capabilities), HANDLE_LIST (exactly the standard handles), JOB_LIST (the job),
@@ -111,7 +112,8 @@
 #include <stdlib.h>
 #include <userenv.h>
 
-/* The AppContainer name of the worker (its SID is derived from it; no profile is created). */
+/* The AppContainer name of the worker (its profile is created on first use; its SID is
+ * derived from it). */
 #define SAFEPDF_APPCONTAINER L"SafePDF.Worker"
 #define SAFEPDF_APPCONTAINER_A "SafePDF.Worker"
 
@@ -448,12 +450,26 @@ static lean_obj_res sp_stage1(void) {
     if (!SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof ui))
       return sp_fail_last(pre, "SetInformationJobObject(UI restrictions)");
   }
-  /* (2) The AppContainer SID (no profile). */
+  /* (2) The AppContainer profile and SID. Measured on windows-latest (CI run 49557609747):
+   * with only the derived SID and no profile, CreateProcessW fails with error 2 ("The system
+   * cannot find the file specified"), so the profile is created; it is per user and persists
+   * (an AppContainer mapping under HKCU and a folder %LOCALAPPDATA%\Packages\safepdf.worker),
+   * and a later start finds it (ERROR_ALREADY_EXISTS) and derives the same SID. */
   PSID sid = NULL;
-  HRESULT hr = DeriveAppContainerSidFromAppContainerName(SAFEPDF_APPCONTAINER, &sid);
-  if (FAILED(hr) || sid == NULL) {
+  HRESULT hr = CreateAppContainerProfile(SAFEPDF_APPCONTAINER, L"SafePDF document worker",
+                                         L"SafePDF document worker (no capabilities)", NULL, 0,
+                                         &sid);
+  if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)) {
+    sid = NULL;
+    hr = DeriveAppContainerSidFromAppContainerName(SAFEPDF_APPCONTAINER, &sid);
+    if (FAILED(hr) || sid == NULL) {
+      sp_s(&s, pre);
+      sp_err(&s, "DeriveAppContainerSidFromAppContainerName", (DWORD)hr);
+      return sp_fail_buf(&s);
+    }
+  } else if (FAILED(hr) || sid == NULL) {
     sp_s(&s, pre);
-    sp_err(&s, "DeriveAppContainerSidFromAppContainerName", (DWORD)hr);
+    sp_err(&s, "CreateAppContainerProfile", (DWORD)hr);
     return sp_fail_buf(&s);
   }
   SID_AND_ATTRIBUTES cap;
