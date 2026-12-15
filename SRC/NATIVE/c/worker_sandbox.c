@@ -51,7 +51,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdint.h>
-#include <wchar.h>
 
 #define SAFEPDF_WIN_TODO "not available on this platform (Windows confinement: task 20.4)"
 
@@ -65,7 +64,14 @@ lean_obj_res safepdf_worker_env_count(void) {
   uint32_t n = 0;
   wchar_t *block = GetEnvironmentStringsW();
   if (block != NULL) {
-    for (const wchar_t *e = block; *e != L'\0' && n < UINT32_MAX; e += wcslen(e) + 1) n++;
+    /* Entries are NUL-terminated; an empty entry ends the block. (Lean's sysroot has no
+     * <wchar.h>, so no wcslen.) */
+    const wchar_t *e = block;
+    while (*e != L'\0' && n < UINT32_MAX) {
+      while (*e != L'\0') e++;
+      e++;
+      n++;
+    }
     FreeEnvironmentStringsW(block);
   }
   return lean_io_result_mk_ok(lean_box_uint32(n));
