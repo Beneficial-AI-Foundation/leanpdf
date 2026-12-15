@@ -94,15 +94,8 @@ on_desktop "$w/lean/bin/lake.exe exe tests"
 on_desktop "$bash_w --noprofile --norc SRC/TOOLS/worker-confinement-test.sh --no-build"
 
 step "staging"
-b=.lake/build/bin d=dist/SafePDF t="$W/tcltk"
-rm -rf dist; mkdir -p "$d/bin" "$d/lib"
-cp $b/viewer.exe $b/worker.exe $b/inspect.exe "$d/bin/"
-cp "$t/bin/tcl90.dll" "$t/bin/tcl9tk90.dll" "$d/bin/"
-cp -R "$t/lib/tcl9.0" "$t/lib/tk9.0" "$d/lib/"
-if [ -d "$t/lib/tcl9" ]; then cp -R "$t/lib/tcl9" "$d/lib/"; fi
-cp SRC/TOOLS/packaging/windows/README.txt LICENSE "$d/"
-cp "$W/tcl/license.terms" "$d/LICENSE-tcl.txt"
-cp "$W/tk/license.terms" "$d/LICENSE-tk.txt"
+b=.lake/build/bin d=dist/SafePDF
+SRC/TOOLS/packaging/windows/stage.sh $b "$W/tcltk" "$W/tcl" "$W/tk" dist
 # Everything the executables import is in the archive or part of Windows.
 for f in "$d"/bin/*; do
   objdump -p "$f" | sed -n 's/.*DLL Name: *//p' | tr -d '\r' | while read -r dll; do
@@ -125,7 +118,7 @@ grep -q '^status: .*rendered in ' $smoke/out/state.txt || fail "the viewer did n
 ! grep -q 'in this process' $smoke/out/state.txt || fail "the viewer did not use its confined worker"
 # The scripted keys (next page, zoom, rotation) need a desktop that can give a window the focus.
 if "$W/desktop.exe"; then
-  SRC/TOOLS/viewer-smoke-windows.sh "$PWD/$smoke/bin"
+  SMOKE_WORKER=1 SRC/TOOLS/viewer-smoke-windows.sh "$PWD/$smoke/bin"
 else
   echo "NOT RUN: SRC/TOOLS/viewer-smoke-windows.sh (keys, zoom, rotation): this session has no desktop"
 fi
