@@ -106,6 +106,18 @@ def appRun (exe : System.FilePath) (pdf : ByteArray) : IO (Option String × Arra
 /-- Whether `s` contains `t`. -/
 def has (s t : String) : Bool := (s.splitOn t).length > 1
 
+/-- Removes `dir`, trying again for up to five seconds: on Windows the executable of a process
+that was just killed can stay locked for a moment (seen on the ARM64 verification machine:
+`operation not permitted (error code: 4048)` on `hang.exe`, which aborted the whole test run). -/
+def removeDirRetry (dir : System.FilePath) : IO Unit := do
+  for _ in [0:50] do
+    try
+      IO.FS.removeDirAll dir
+      return
+    catch _ =>
+      IO.sleep 100
+  IO.FS.removeDirAll dir
+
 /-- The suite. -/
 def run : IO Nat := do
   unless ← fakeExe.pathExists do
@@ -184,7 +196,7 @@ def run : IO Nat := do
     fails := fails + (← check s!"Child.kill: exit code {code}, expected {expected}"
       (code == expected))
   finally
-    IO.FS.removeDirAll dir
+    removeDirRetry dir
   return fails
 
 end SafePdf.Tests.WorkerStop
