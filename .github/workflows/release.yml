@@ -16,6 +16,12 @@ name: Release
 #   configure lines, then `SRC/TOOLS/packaging/linux/build-release.sh`, which runs every test suite, the
 #   `worker-confinement` suite included, and the proof-hygiene guard) on GitHub's native arm64
 #   runner, where the seccomp filter installs normally.
+# * `windows-bundle`: the full Windows viewer archive (`SafePDF-windows-x86_64.zip`: viewer,
+#   confined worker, inspector, bundled Tcl/Tk 9.0.4), task 20.7. It builds the pinned Tcl/Tk under
+#   MSYS2 CLANG64 as windows.yml does, runs every test suite and the worker confinement probes
+#   (and checks that the shipped worker is the AppContainer one), runs the viewer smoke through
+#   the confined worker on the staged layout, and packs the zip deterministically
+#   (`SRC/TOOLS/packaging/pack_zip.py`). Not signed.
 #
 # A manual run (workflow_dispatch) on a branch builds and checks everything and keeps the
 # archives as workflow artifacts; only a tag push publishes a GitHub Release (the `release`
@@ -35,8 +41,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The verified core and the inspector CLI build on Linux and macOS (no
-          # Windows). macOS binaries declare a macOS 15 minimum (lakefile
+          # The verified core and the inspector CLI build on Linux, macOS and
+          # Windows. macOS binaries declare a macOS 15 minimum (lakefile
           # moreLeancArgs: -mmacosx-version-min=15.0).
           - os: ubuntu-latest
             target: linux-x86_64
@@ -48,6 +54,9 @@ jobs:
           # retiring its Intel runners, so there is no macos-x86_64 inspector any more.
           - os: macos-15          # Apple silicon
             target: macos-arm64
+          # Windows: the inspector only; the full viewer archive is the windows-bundle job (task 20.7).
+          - os: windows-latest
+            target: windows-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -67,10 +76,11 @@ jobs:
           ver="${ver//\//-}"   # a branch name may contain '/'
           name="SafePDF-inspect-${ver}-${{ matrix.target }}"
           mkdir -p "dist/${name}"
-          cp .lake/build/bin/inspect "dist/${name}/"
+          exe=.lake/build/bin/inspect; if [ -f "$exe.exe" ]; then exe="$exe.exe"; fi
+          cp "$exe" "dist/${name}/"
           cp README.md LICENSE "dist/${name}/" 2>/dev/null || true
           tar -C dist -czf "${name}.tar.gz" "${name}"
-          shasum -a 256 "${name}.tar.gz" > "${name}.tar.gz.sha256"
+          if command -v sha256sum >/dev/null; then sha256sum "${name}.tar.gz"; else shasum -a 256 "${name}.tar.gz"; fi > "${name}.tar.gz.sha256"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -202,9 +212,203 @@ jobs:
             SafePDF-${{ matrix.target }}.tar.gz
             SafePDF-${{ matrix.target }}.tar.gz.sha256
 
+  # Task 20.7d: the full Windows archive (`SafePDF-windows-x86_64.zip`: viewer, confined worker,
+  # inspector, bundled Tcl/Tk 9.0.4; ledger Decisions 2026-12-15 (20.1) (d), (W5)). The Tcl/Tk,
+  # MSYS2 and toolchain steps are those of windows.yml's `windows-viewer` job, without its caches:
+  # the bundle always builds Tcl/Tk, because stage.sh needs the source trees for the licence files.
+  windows-bundle:
+    name: SafePDF-windows-x86_64
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+      # The Tcl/Tk recipe revision of windows.yml's `windows-viewer` job.
+      TCLTK_RECIPE: r2
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # The tcl and tk [[source]] entries of veriapps-build.toml (name, version, file, SHA-256):
+      # the same pinned archives as the Linux release. Their hashes key the Tcl/Tk cache.
+      - name: Read the pinned Tcl/Tk sources
+        id: src
+        run: |
+          set -euo pipefail
+          python -I -c '
+          import sys, tomllib
+          for s in tomllib.load(open(sys.argv[1], "rb"))["source"]:
+              if s["name"] in ("tcl", "tk"):
+                  print(s["name"], s["version"], s["file"], s["sha256"])
+          ' veriapps-build.toml | tr -d '\r' > "$RUNNER_TEMP/tcltk-sources.txt"
+          cat "$RUNNER_TEMP/tcltk-sources.txt"
+          while read -r name version file sha; do
+            echo "${name}_sha=$sha" >> "$GITHUB_OUTPUT"
+          done < "$RUNNER_TEMP/tcltk-sources.txt"
+
+      # MSYS2 CLANG64: UCRT C runtime and the LLVM toolchain, as Lean's own Windows build (the
+      # CRT step below checks lean.exe). clang (with llvm-tools: windres, objdump, ar), pkgconf
+      # (pkg-config.exe, read by the lakefile), zlib (tcl.pc's Requires.private), make.
+      # msys2/setup-msys2 v2.34.0
+      - name: Set up MSYS2 (CLANG64)
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: CLANG64
+          update: false
+          install: >-
+            make
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-zlib
+
+      - name: Locate the CLANG64 environment
+        run: |
+          set -euo pipefail
+          env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
+          echo "SAFEPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          echo "TCLTK_PREFIX=$(cygpath -m "$RUNNER_TEMP")/tcltk" >> "$GITHUB_ENV"
+          ls "$(cygpath -u "$env_w")/bin" | grep -E '^(clang|pkg-config|pkgconf|llvm-objdump|objdump|windres|ar|ranlib)\.exe$'
+          "$(cygpath -u "$env_w")/bin/clang.exe" --version
+
+      # Each archive goes into a fresh directory and must match the pinned SHA-256, or the job
+      # stops (the URLs of release.yml's linux-bundle job).
+      - name: Fetch and verify the pinned Tcl/Tk archives
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/tcltk-deps"
+          rm -rf "$src"; mkdir -p "$src"
+          while read -r name version file sha; do
+            url="https://downloads.sourceforge.net/project/tcl/Tcl/${version}/${file}"
+            mkdir -p "$src/$name"
+            curl -sSfL --retry 5 --retry-delay 10 -o "$src/$name/$file" "$url"
+            echo "$sha  $src/$name/$file" | sha256sum -c -
+          done < "$RUNNER_TEMP/tcltk-sources.txt"
+
+      # Decisions 20.1 (c): win/configure + make under MSYS2, the Linux options (`pkgs/`
+      # emptied, --disable-zipfs) plus --enable-64bit. Shared build: tcl90.dll, tcl9tk90.dll and
+      # the import libraries Lean's lld links. The Windows Tcl build copies the source archive's
+      # prebuilt zlib1.dll and libtommath.dll (compat/zlib/win64, libtommath/win64) instead of
+      # compiling them; they come from the same SHA-256-pinned archive.
+      - name: Build Tcl/Tk 9.0.4 (win/configure, CLANG64)
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          t="$(cygpath -u "$RUNNER_TEMP")"
+          b="$t/tcltk-build"
+          rm -rf "$b" "$(cygpath -u "$TCLTK_PREFIX")"; mkdir -p "$b/tcl" "$b/tk"
+          tar -xzf "$t/tcltk-deps/tcl/tcl9.0.4-src.tar.gz" -C "$b/tcl" --strip-components=1
+          tar -xzf "$t/tcltk-deps/tk/tk9.0.4-src.tar.gz" -C "$b/tk" --strip-components=1
+          rm -rf "$b"/tcl/pkgs/*
+          export CC=clang
+          (cd "$b/tcl/win" && ./configure --prefix="$TCLTK_PREFIX" --enable-64bit --disable-zipfs \
+            && make -j4 && make install)
+          (cd "$b/tk/win" && ./configure --prefix="$TCLTK_PREFIX" --with-tcl="$TCLTK_PREFIX/lib" \
+            --enable-64bit --disable-zipfs && make -j4 && make install)
+          # Tcl/Tk 9.0.4's win/configure leaves autoconf placeholders the unix one fills in
+          # (`@TCL_PC_REQUIRES_PRIVATE@`, `@TCL_PC_CFLAGS@`, `@TK_DEMO_DIR@`) in the installed
+          # .pc files; pkg-config then looks for a package named `@TCL_PC_REQUIRES_PRIVATE@` and
+          # fails. Drop them (they are empty on this build).
+          sed -i 's/@[A-Z_]*@//g' "$(cygpath -u "$TCLTK_PREFIX")"/lib/pkgconfig/tcl.pc \
+            "$(cygpath -u "$TCLTK_PREFIX")"/lib/pkgconfig/tk.pc
+
+      # As in the `windows` job (unzip shim, cygpath for PATH and GITHUB_PATH).
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          PATH="$shim:$PATH" sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          echo "LEAN_PREFIX=$(cygpath -m "$HOME/.elan/toolchains/$(sed 's|/|--|; s|:|---|' lean-toolchain)")" >> "$GITHUB_ENV"
+
+      # Decisions 20.1 (c): the MSYS2 environment is the one whose C runtime matches Lean's.
+      # lean.exe importing ucrtbase.dll / api-ms-win-crt-* means UCRT (UCRT64 or CLANG64;
+      # CLANG64 also matches Lean's libc++/LLVM toolchain); msvcrt.dll would mean MINGW64. The
+      # step fails if Lean is not on UCRT, and lists what the Tcl/Tk DLLs import.
+      - name: C runtime of Lean and of the Tcl/Tk DLLs (objdump -p)
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          od=llvm-objdump; command -v "$od" >/dev/null || od=objdump
+          lean="$(cygpath -u "$LEAN_PREFIX")/bin"
+          for f in "$lean/lean.exe" "$lean/libleanshared.dll" "$(cygpath -u "$TCLTK_PREFIX")"/bin/*.dll; do
+            echo "== $f"; "$od" -p "$f" | grep -i 'DLL Name' | sort -u
+          done
+          imports="$("$od" -p "$lean/lean.exe" | grep -i 'DLL Name')"
+          if echo "$imports" | grep -qiE 'ucrtbase\.dll|api-ms-win-crt-'; then
+            echo "lean.exe: UCRT -> CLANG64 (UCRT, LLVM) is the matching MSYS2 environment"
+          else
+            echo "::error::lean.exe does not import the UCRT; the CLANG64 choice is wrong"; exit 1
+          fi
+          if echo "$imports" | grep -qi 'msvcrt\.dll'; then
+            echo "::error::lean.exe imports msvcrt.dll"; exit 1
+          fi
+
+      - name: Build (default targets, viewer, tests)
+        run: |
+          set -euo pipefail
+          export PKG_CONFIG_PATH="$TCLTK_PREFIX/lib/pkgconfig"
+          lake -R build
+          lake build viewer viewer-test tests
+
+      # Every suite, the confinement-dependent ones included (windows.yml runs the same).
+      - name: Tests (every suite)
+        timeout-minutes: 30
+        env:
+          SAFEPDF_TIME_SCALE: "3"
+        run: |
+          set -euo pipefail
+          lake exe tests
+
+      # The shipped worker must be the confined one: built without the CLANG64 headers it is a
+      # stub that always exits 4 (Decisions (20.4)), so its mechanism line is checked.
+      - name: Worker confinement probes and the mechanism line
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          SRC/TOOLS/worker-confinement-test.sh --no-build | tee "$RUNNER_TEMP/confine.txt"
+          grep -q 'confinement: Windows AppContainer' "$RUNNER_TEMP/confine.txt" || { echo "::error::the worker is the unconfined stub (built without the CLANG64 headers)"; exit 1; }
+
+      - name: Stage
+        run: |
+          set -euo pipefail
+          b="$(cygpath -u "$RUNNER_TEMP")/tcltk-build"
+          SRC/TOOLS/packaging/windows/stage.sh .lake/build/bin "$TCLTK_PREFIX" "$b/tcl" "$b/tk" dist
+
+      # The smoke on the staged layout (plus viewer-test), pages rendered by the confined worker.
+      - name: Viewer smoke through the confined worker, on the staged layout
+        run: |
+          set -euo pipefail
+          mkdir -p dist/smoke
+          cp -R dist/SafePDF/bin dist/SafePDF/lib dist/smoke/
+          cp .lake/build/bin/viewer-test.exe dist/smoke/bin/
+          SMOKE_WORKER=1 SRC/TOOLS/viewer-smoke-windows.sh "$PWD/dist/smoke/bin"
+
+      - name: Pack and check the archive
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python -I SRC/TOOLS/packaging/pack_zip.py dist/SafePDF SafePDF-windows-x86_64.zip
+          python -I -c 'import sys, zipfile; need = {"SafePDF/bin/viewer.exe", "SafePDF/bin/worker.exe", "SafePDF/bin/inspect.exe", "SafePDF/bin/tcl90.dll", "SafePDF/bin/tcl9tk90.dll", "SafePDF/README.txt", "SafePDF/LICENSE"}; miss = sorted(need - set(zipfile.ZipFile(sys.argv[1]).namelist())); print("missing:", miss) if miss else print("archive ok"); sys.exit(1 if miss else 0)' SafePDF-windows-x86_64.zip
+          sha256sum SafePDF-windows-x86_64.zip | tee SafePDF-windows-x86_64.zip.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SafePDF-windows-x86_64
+          path: |
+            SafePDF-windows-x86_64.zip
+            SafePDF-windows-x86_64.zip.sha256
+
   release:
     name: publish release
-    needs: [build, linux-bundle]
+    needs: [build, linux-bundle, windows-bundle]
     # Only a tag publishes: a manual run on a branch stops after the builds and their checks.
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
@@ -223,4 +427,6 @@ jobs:
             dist/SafePDF-inspect-*.tar.gz.sha256
             dist/SafePDF-linux-*.tar.gz
             dist/SafePDF-linux-*.tar.gz.sha256
+            dist/SafePDF-windows-*.zip
+            dist/SafePDF-windows-*.zip.sha256
           generate_release_notes: true

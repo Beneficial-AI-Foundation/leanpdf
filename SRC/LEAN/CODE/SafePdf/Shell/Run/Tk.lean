@@ -96,6 +96,7 @@ def backend : Backend :=
     setEmitHandler := SafePdf.Shell.App.Shim.setEmitHandler
     mainLoop := SafePdf.Shell.App.Shim.mainLoop
     quit := SafePdf.Shell.App.Shim.quit
+    x64OnArm64 := SafePdf.Shell.App.Shim.x64OnArm64
     askOpen, askSave, askChoice, writable, copyMode }
 
 end SafePdf.Shell.Run.Tk

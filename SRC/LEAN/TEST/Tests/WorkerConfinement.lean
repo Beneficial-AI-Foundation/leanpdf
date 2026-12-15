@@ -23,6 +23,11 @@ Drives the built executables (default targets `worker` and `worker-probe`):
   token, `cmd.exe` and opening the parent process; an OS file (`hosts`) may be read
   (contained) or denied (measured on windows-latest: denied). Three weakened workers (no AppContainer, one capability, no job UI
   restrictions) refuse to serve with exit status 4.
+* Windows, task 21.5b (ledger Decisions 2026-12-15 (21.5b)): the confinement line says
+  "dynamic code prohibited", or under x64 emulation on an ARM64 machine "dynamic code allowed
+  (x64 emulation …)"; on a GitHub x64 runner (`RUNNER_ARCH=X64`) it must be the former. A worker
+  started with only `PROCESSOR_ARCHITECTURE=AMD64` exits 3 natively and serves under emulation
+  (Windows adds that entry itself there); with a second entry it exits 3 everywhere.
 
 Rendering through the confined worker is also covered by the `worker` suite (renders
 byte-equal to in-process rendering), since every `worker` now confines itself.
@@ -81,8 +86,32 @@ def windowsChecks (conf lines : List String) : IO Nat := do
     (refusals.length == 3 && refusals.all (·.contains ": ok (exit (some 4);")))
   return f
 
+/-- Task 21.5b, Windows: the dynamic-code mitigation as the confinement line reports it, and the
+stage-1 exception for x64 emulation (exactly the one entry Windows adds, nothing more). -/
+def windowsEmulationChecks (w : System.FilePath) (conf : List String) : IO Nat := do
+  let mode := conf.filter (·.startsWith "mode: confined; confinement: Windows AppContainer")
+  let emulated := mode.any (·.contains "dynamic code allowed (x64 emulation on an ARM64 machine)")
+  let mut f := 0
+  f := f + (← check s!"confined child: dynamic code prohibited, or allowed only under x64 emulation ({mode})"
+    (mode.length == 1 && (emulated || mode.all (·.contains "dynamic code prohibited"))))
+  if (← IO.getEnv "RUNNER_ARCH") == some "X64" then
+    f := f + (← check "a GitHub x64 runner is not detected as x64 emulation" (!emulated))
+  let spawn (env : Array (String × Option String)) := IO.Process.output
+    { cmd := w.toString, cwd := some "/", env, inheritEnv := false, stdin := .null }
+  let one ← spawn #[("PROCESSOR_ARCHITECTURE", some "AMD64")]
+  f := f + (← if emulated then
+      check s!"x64 emulation: PROCESSOR_ARCHITECTURE=AMD64 alone is accepted (exit {one.exitCode}, {one.stderr})"
+        (one.exitCode == 0)
+    else
+      check s!"native: PROCESSOR_ARCHITECTURE=AMD64 alone exits 3 (got {one.exitCode})"
+        (one.exitCode == 3))
+  let two ← spawn #[("PROCESSOR_ARCHITECTURE", some "AMD64"), ("SAFEPDF_PROBE_TOKEN", some "secret")]
+  f := f + (← check s!"PROCESSOR_ARCHITECTURE=AMD64 and a second entry exit 3 (got {two.exitCode})"
+    (two.exitCode == 3))
+  return f
+
 /-- The probe: every confined attempt denied, every control attempt allowed. -/
-def probe (p : System.FilePath) : IO Nat := do
+def probe (w p : System.FilePath) : IO Nat := do
   let pdf ← IO.FS.realPath "SRC/TEST/golden/text/latin.pdf"
   let out ← IO.Process.output
     { cmd := p.toString, args := #["--parent", pdf.toString], stdin := .null
@@ -112,7 +141,9 @@ def probe (p : System.FilePath) : IO Nat := do
       ((foreign ctl).length == 1 && (foreign ctl).all (·.contains ": ALLOWED (ok: ")))
     f := f + (← check "confined child: CPU fence re-armed and own limit read (prlimit64 pid 0)"
       (conf.any (·.startsWith "probe re-arm CPU fence, prlimit64 RLIMIT_CPU of self: ALLOWED")))
-  if System.Platform.isWindows then f := f + (← windowsChecks conf lines)
+  if System.Platform.isWindows then
+    f := f + (← windowsChecks conf lines)
+    f := f + (← windowsEmulationChecks w conf)
   return f
 
 /-- Run the suite. -/
@@ -122,6 +153,6 @@ def run : IO Nat := do
   let some p ← exe "worker-probe"
     | check "probe executable at .lake/build/bin/worker-probe (run `lake build worker-probe`)"
         false
-  return (← refusesEnvironment w) + (← probe p)
+  return (← refusesEnvironment w) + (← probe w p)
 
 end SafePdf.Tests.WorkerConfinement
