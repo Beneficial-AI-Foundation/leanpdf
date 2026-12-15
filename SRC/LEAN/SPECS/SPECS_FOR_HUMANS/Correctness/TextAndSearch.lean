@@ -17,7 +17,12 @@ namespace SafePdfSpec
 open SafePdf SafePdf.Core
 
 /--PRIMARY SPEC
-When a page's text is extracted successfully with notes and other annotations left out, the characters handed back are exactly those obtained by reading the drawing list and font table handed back with them. Agreement with a separately drawn image of the page, and which text is marked invisible, are not part of this statement.
+When text extraction succeeds with annotations off, the returned core glyphs are exactly those
+extracted from the drawing list and fonts produced by that text run. This concerns the core glyph
+list of Api.pageText. The rendering worker's pageTextB equals the underlying Api.pageTextCore with
+a fresh request budget by pageTextB_init. Search and copy use a separate page index with
+annotations on, outside this theorem. It does not establish agreement with a separately rendered
+image or identify invisible text.
 (primary-spec)
 -/
 def pageText_glyphs : Prop :=
@@ -26,7 +31,10 @@ def pageText_glyphs : Prop :=
     t.core.glyphs = Text.extractItems t.core.fonts t.core.items.toList
 
 /--PRIMARY SPEC
-Every character extracted from a page's drawing list records which piece of drawn text it came from, and reading that piece again gives back the same character at the recorded position. Tracing it further back, to the bytes of the instruction in the PDF file, is not covered.
+Each glyph extracted from a drawing list records the text run it came from. Extracting that run
+again at the recorded position gives exactly the same glyph. This holds for Text.extractItems and
+Text.runGlyphs with the same font table. It does not establish that every text run contributes
+glyphs or trace a glyph back to the instruction bytes in the PDF.
 (primary-spec)
 -/
 def glyph_provenance : Prop :=
@@ -44,7 +52,12 @@ def glyph_codes : Prop :=
     ((Text.runGlyphs fonts i r).map Text.Glyph.code).flatten = (Text.strParts r.parts).flatten
 
 /--PRIMARY SPEC
-Every hit that Find reports is a real match: at the reported position, the text being searched holds exactly the characters searched for, within its bounds. It does not promise that every match is found. It holds for whatever text the search is given; that the viewer gives it the page's extracted text is wiring in the unverified shell, not covered.
+Each hit returned by the search routine is a real match within the character array it receives.
+The theorem covers findAll. Both viewers use a page index with annotations on, with the macOS app
+calling through its foreign function interface. They search a normalized copy built by normChars,
+which lowercases ASCII and Latin-1 letters, drops leading whitespace, collapses whitespace runs to
+one space and tags characters with their source cells. They map hits back to cells with hitRange.
+No theorem establishes that these conversions are faithful or that findAll finds every match.
 (primary-spec)
 -/
 def findAll_sound : Prop :=

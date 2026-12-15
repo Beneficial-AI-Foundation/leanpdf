@@ -16,12 +16,16 @@ namespace SafePdfSpec
 open SafePdf SafePdf.Core.Xref SafePdf.Core.Xref.Chain SafePdf.Spec.Unambiguous
 
 /--PRIMARY SPEC
-Every part of a PDF (a page, a font, an image and so on) has an object number, which each saved
-revision's index can list. Looking a number up finds an entry exactly when the history of
-revisions reads successfully and some revision lists that number, and the entry found is the one
-from the newest such revision (it may mark the part as deleted); this does not promise that every
-lookup succeeds. Proved for the reader without a decoding budget, which the viewer's budgeted
-reader is proved to match only for budgets above about 9 TiB (more for larger files).
+A PDF object's number can appear in several saved revisions. A lookup finds an entry exactly when
+the history reads successfully and some revision lists that number. The newest such revision wins,
+even if it marks the object as deleted. This describes resolveEntry, a reference lookup over the
+unbudgeted revision reader loadChain. The viewers and API use loadChainB, which charges decodes to
+a budget. The theorem loadChainB_eq equates its result with loadChain only for a starting budget
+of at least maxRevisions × (maxFilters + 1) × (maxDecodedStreamBytes + file size). At the defaults
+that requires 9 TiB plus 36,864 bytes per byte of the file, far above the 1 GiB available per
+operation. No theorem establishes this lookup rule at Api.openBytes. It concerns strict opening
+only. With repair enabled, a nonfinal error can instead lead to an index rebuilt by scanning the
+file.
 (primary-spec)
 -/
 def resolveEntry_eq_some_iff : Prop :=

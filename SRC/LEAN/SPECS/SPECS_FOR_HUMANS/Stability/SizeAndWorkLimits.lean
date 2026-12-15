@@ -42,7 +42,13 @@ def decodeStreamB_size_le : Prop :=
     r.bytes.size ≤ limits.maxDecodedStreamBytes
 
 /--PRIMARY SPEC
-Unpacking the most common kind of compressed data (Flate) takes at most 3360 counted steps per input byte, plus a fixed amount set by the size limit, whether it succeeds, finds damaged data or hits the limit. The steps are counted by a copy of the decoder that a separate theorem proves gives the same result as the real one; a step is a unit of work in the proof's cost model, not a machine instruction, a memory allocation or a measure of time.
+Unpacking Flate-compressed data costs at most 3360 counted steps per input byte plus a fixed
+amount set by the size limit, whether it succeeds, encounters damage or hits the limit. The model
+charges a formula for building Huffman tables and excludes any later predictor pass. It counts
+abstract steps in flateDecodeW. The theorem flateDecodeW_fst equates its result with
+Filter.Flate.flateDecode, and flateDecode_cap shows that the viewer's buffer reservation does not
+affect the result. Equal results do not establish that the count captures all work in the real
+decoder. It measures neither machine instructions nor memory allocations nor time.
 (primary-spec)
 -/
 def flateDecodeW_steps_le : Prop :=
@@ -60,7 +66,11 @@ def decode_pixels : Prop :=
     Quarantine.DCT.decode limits ct d scale = .ok img → img.w * img.h ≤ limits.maxImagePixels
 
 /--PRIMARY SPEC
-The table of contents (outline) handed back never has more entries than the file's index of objects has entries (free entries included), so entries that point at each other cannot make it grow without end. The bound is on the result, not on the work of building it.
+The returned table of contents has at most as many items as the file's object index has entries,
+including free entries. This bounds the result of Api.outline, which the rendering worker calls
+for the viewers. When a worker reply is unavailable, the Linux viewer can call
+Core.Doc.Nav.outline directly. Its item list has the same bound by Nav.outline_items_le. Neither
+bound limits the work of building the list or rules out repeated items.
 (primary-spec)
 -/
 def outline_bounded : Prop :=

@@ -20,14 +20,15 @@ section RevisionChain
 open SafePdf SafePdf.Core.Xref SafePdf.Core.Xref.Chain SafePdf.Spec.XrefTerm
 
 /--PRIMARY SPEC
-However a file is built, reading its history of saved revisions (each incremental save adds an
-index section that points back to the one before) parses at most 4096 such sections under the
-default limits, and never more sections than the file has bytes; when the read succeeds, no
-revision is listed twice. The count comes from a copy of the reader that also counts and gives
-the same result by definition, and it bounds the number of sections read, not the time or memory
-each one takes. This is proved for the reader without a decoding budget; the viewer's budgeted
-reader is proved to agree with it only when the budget is at least about 9 TiB plus 36,864 bytes
-per byte of the file (loadChainB_eq), far above the 1 GiB an operation actually starts with.
+However a file is built, reading its history of saved revisions parses at most 4096 index sections
+under the default limits, and never more sections than the file has bytes. On success the list
+contains no repeated revision offset. The unbudgeted reader loadChain takes the result of
+loadChainCounted, which counts section parses, including cross-reference streams. The count bounds
+neither the time nor the memory each parse takes. The viewers and API use loadChainB, which
+charges decodes to a budget. The theorem loadChainB_eq equates its result with loadChain only for
+a starting budget of at least maxRevisions × (maxFilters + 1) × (maxDecodedStreamBytes + file
+size). At the defaults that requires 9 TiB plus 36,864 bytes per byte of the file, far above the 1
+GiB available per operation. No theorem bounds the parse count of loadChainB.
 (primary-spec)
 -/
 def loadChain_reads_bounded : Prop :=
@@ -38,13 +39,15 @@ def loadChain_reads_bounded : Prop :=
       ∀ revs, loadChain limits bytes = .ok revs → (revs.map Revision.offset).Nodup
 
 /--PRIMARY SPEC
-If a file's history of revisions loops back on itself (following the back-pointers from the
-file's starting point reaches a section that leads round to itself again), reading the history
-returns an error instead of going round forever; loops of every length are covered. A loop the
-reader never reaches, for example one behind a back-pointer that cannot be read, is outside this
-promise. As in the previous entry, this is proved for the reader without a decoding budget, which
-the viewer's budgeted reader is proved to match only for budgets above about 9 TiB (more for
-larger files). (primary-spec)
+If a file's history of revisions loops back on itself, reading the history returns an error
+instead of going round forever. This covers loops of any length reachable from the starting index
+by following readable back-pointers. A loop behind an unreadable pointer is outside the guarantee.
+The proof concerns the unbudgeted reader loadChain. The viewers and API use loadChainB, which
+charges decodes to a budget. The theorem loadChainB_eq equates its result with loadChain only for
+a starting budget of at least maxRevisions × (maxFilters + 1) × (maxDecodedStreamBytes + file
+size). At the defaults that requires 9 TiB plus 36,864 bytes per byte of the file, far above the 1
+GiB available per operation. For the default budget, rejection rests on the code and tests.
+(primary-spec)
 -/
 def loadChain_cycle_rejected : Prop :=
   ∀ {limits : Limits} {bytes : ByteArray} {start o o1 : Nat},
@@ -61,11 +64,16 @@ open SafePdf.Core.Open (OpenDoc)
 open SafePdf.Core.Doc SafePdf.Spec.PageTree
 
 /--PRIMARY SPEC
-If an entry of a document's page tree (the structure that lists its pages, in groups that can
-contain further groups) lists itself or an entry above it as one of its children, opening the
-document returns an error instead of looping. This assumes the file's index opens and names the
-top of the page tree, and covers loops reached by following children from that top; a looping
-entry that is never reached is not covered. (primary-spec)
+If an entry in the tree that lists a document's pages lists itself or an ancestor as a child,
+opening the document returns an error instead of looping. This assumes the file opens and its
+catalog identifies the root of the page tree. It covers loops reachable from that root. The
+theorem concerns openDoc, which opens the file with Core.Open.openFile and walks the tree with
+Core.Doc.ofOpen, both without a decoding budget. The viewers and API use Core.Doc.ofSession, the
+budgeted walker. The theorem ofSession_eq relates it to ofOpen. Agreement requires an exact
+object-stream cache at the start and at least one decode allowance, (maxFilters + 1) ×
+(maxDecodedStreamBytes + file size), left after the walk. At the defaults even one allowance
+exceeds the whole 1 GiB starting budget.
+(primary-spec)
 -/
 def openDoc_cycle_error : Prop :=
   ∀ {limits : Limits} {bytes : ByteArray} {d : OpenDoc}
@@ -80,12 +88,17 @@ def openDoc_cycle_error : Prop :=
     ∃ e, openDoc limits bytes = .error e
 
 /--PRIMARY SPEC
-In a page tree whose entries are all well formed, a page or group that can be reached along two
-routes with different chains of entries above it makes reading the page tree fail with a loop
-error instead of counting it twice. Well formed means that every entry reached without repeating
-one is either missing (a dangling link) or a readable page or group within the depth limit; the
-same child listed twice under one parent is not covered, and the promise is about the page-tree
-reader, not every part of the app. (primary-spec)
+In a well-formed page tree, reaching a live page or group through two different chains of
+ancestors makes the walk fail with a cycle error instead of counting it twice. Every entry reached
+without repetition must be a dangling link or a readable page or group within the depth limit. The
+shared entry must be live, so a dangling link does not qualify. Listing the same child twice under
+one parent gives identical ancestor chains and is outside the theorem. The proof concerns the
+unbudgeted Core.Doc.walk. The viewers and API use walkB through Core.Doc.ofSession. The theorems
+walkB_sim and ofSession_eq relate these walks. Agreement requires an exact object-stream cache at
+the start and at least one decode allowance, (maxFilters + 1) × (maxDecodedStreamBytes + file
+size), left after the walk. At the defaults even one allowance exceeds the whole 1 GiB starting
+budget.
+(primary-spec)
 -/
 def walk_shared_error : Prop :=
   ∀ {d : OpenDoc} {limits : Limits} {n g : Nat},
