@@ -47,7 +47,7 @@ flowchart TB
 
   subgraph SHELL["Lean shell: effects are values"]
     direction LR
-    NOCAP["No network, camera or microphone<br/>operation exists"]
+    NOCAP["No operation carries a network,<br/>camera or microphone label"]
     GRANT["File reads and writes need a grant,<br/>no delete operation (proved in the model)"]
   end
 
@@ -197,13 +197,13 @@ embedded-file execution, multimedia and 3D, and network access: the viewer opens
 connection (the bib-lean integration was removed on 2026-12-10 as out of scope).
 Annotations are saved as an incremental update, never by rewriting the file: to a new file,
 or over the opened file after the user confirms (a temporary file, then an atomic rename). The original bytes stay a prefix,
-so a note that was already in the opened file stays in its earlier revision after you delete
-it, and its text can be recovered from there; the viewer says so.
+so deleting a note leaves the bytes of its earlier revision in the file. Its text may still
+be recoverable. The Tk viewer warns about this after you save the deletion.
 
 ## Status
 
-All twelve phases of the roadmap are complete and merged (milestones M0–M12; per-task record
-in [progress.md](progress.md)):
+The original roadmap through milestone M12 is complete and merged. The
+[progress ledger](progress.md) also tracks subsequent work and review findings.
 
 * **Core (Phases 0–7):** lexer and object model, cross-reference tables and incremental
   updates, filters, document structure, encryption, the content-stream interpreter, fonts and
