@@ -347,7 +347,7 @@ jobs:
           echo "pkg-config --cflags tk: $("$pc" --cflags tk)"
           echo "pkg-config --libs tk: $("$pc" --libs tk)"
           set +e
-          lake -R build -v viewer viewer-test > "$RUNNER_TEMP/lake-viewer.log" 2>&1
+          lake -R build -v viewer viewer-test worker > "$RUNNER_TEMP/lake-viewer.log" 2>&1
           rc=$?
           set -e
           grep -v '^trace: ' "$RUNNER_TEMP/lake-viewer.log" | tail -60
@@ -368,7 +368,7 @@ jobs:
           p="$(cygpath -u "$TCLTK_PREFIX")"
           s="$(cygpath -u "$RUNNER_TEMP")/stage"
           rm -rf "$s"; mkdir -p "$s/bin" "$s/lib"
-          cp .lake/build/bin/viewer.exe .lake/build/bin/viewer-test.exe "$s/bin/"
+          cp .lake/build/bin/viewer.exe .lake/build/bin/viewer-test.exe .lake/build/bin/worker.exe "$s/bin/"
           cp "$p"/bin/*.dll "$s/bin/"
           cp -R "$p/lib/tcl9.0" "$p/lib/tk9.0" "$s/lib/"
           if [ -d "$p/lib/tcl9" ]; then cp -R "$p/lib/tcl9" "$s/lib/"; fi
@@ -387,3 +387,8 @@ jobs:
       # TK_LIBRARY: the staged layout must be enough.
       - name: Viewer smoke on the runner's desktop (cases 1, 1a)
         run: SRC/TOOLS/viewer-smoke-windows.sh "$STAGE/bin"
+
+      # Task 20.7b: the same smoke with pages rendered by the confined worker next to the viewer;
+      # it fails if a page was rendered in the viewer's own process or the worker stopped.
+      - name: Viewer smoke through the confined worker
+        run: SMOKE_WORKER=1 SRC/TOOLS/viewer-smoke-windows.sh "$STAGE/bin"

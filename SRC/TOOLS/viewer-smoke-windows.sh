@@ -14,8 +14,9 @@
 # the ink, rotation must swap the sides. The rest of viewer-smoke.sh needs X11 tools (xdotool,
 # xwininfo, send) and stays Linux/macOS only.
 #
-# Pages render in the viewer process (SAFEPDF_VIEWER_WORKER=0): the document worker refuses to
-# serve until it is confined, and its Windows confinement is task 20.4.
+# Without SMOKE_WORKER, pages render in the viewer process (SAFEPDF_VIEWER_WORKER=0). With
+# SMOKE_WORKER=1, the viewer uses the worker.exe next to it, and the run fails if a page was
+# rendered in the viewer's process or the document worker stopped (task 20.7b).
 # Exit 0 when every check passes.
 set -euo pipefail
 
@@ -33,8 +34,9 @@ wwork="$(cygpath -m "$work")"
 
 "$py" -I "$here/viewer-smoke-pdf.py" "$wwork/two.pdf"
 mkdir -p "$work/out"
+if [ "${SMOKE_WORKER:-0}" = 1 ]; then unset SAFEPDF_VIEWER_WORKER; [ -x "$bin/worker.exe" ] || { echo "viewer-smoke-windows: $bin/worker.exe not found" >&2; exit 1; }; else export SAFEPDF_VIEWER_WORKER=0; fi
 rc=0
-SAFEPDF_VIEWER_WORKER=0 SAFEPDF_VIEWER_VIEW=single SAFEPDF_VIEWER_SMOKE="$wwork/out" \
+SAFEPDF_VIEWER_VIEW=single SAFEPDF_VIEWER_SMOKE="$wwork/out" \
   timeout "${SMOKE_TIMEOUT:-180}" "$viewer" "$wwork/two.pdf" > "$work/stdout.txt" 2> "$work/stderr.txt" || rc=$?
 echo "=== viewer-test exit code: $rc"
 echo "=== stdout"; cat "$work/stdout.txt"
@@ -48,6 +50,7 @@ fi
 [ -f "$work/out/state.txt" ] || { echo "FAIL: no state.txt: the smoke steps did not run" >&2; exit 1; }
 tr -d '\r' < "$work/out/state.txt" > "$work/state.txt"
 cat "$work/state.txt"
+if [ "${SMOKE_WORKER:-0}" = 1 ]; then if grep -q 'in this process' "$work/state.txt"; then echo "FAIL: a page was rendered in the viewer's process" >&2; fail=1; fi; if grep -h 'document worker stopped' "$work/state.txt" "$work/stderr.txt"; then echo "FAIL: the document worker stopped" >&2; fail=1; fi; fi
 
 # ppm_stats FILE: prints "W H NONWHITE" for a binary PPM (P6, maxval 255).
 ppm_stats() {
