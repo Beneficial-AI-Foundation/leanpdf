@@ -617,6 +617,9 @@ static lean_obj_res sp_stage1(void) {
     sp_err(&s, "SHGetKnownFolderPath(LocalAppData)", (DWORD)hr);
     return sp_fail_buf(&s);
   }
+  /* Weakened (probe, no AppContainer): an empty block, which a process outside an
+   * AppContainer accepts; that child then fails as a stage 1 itself (exit 4). */
+  static wchar_t empty_env[2] = { 0, 0 };
   static const wchar_t lad_name[] = L"LOCALAPPDATA=";
   size_t ladlen = 0;
   while (lad[ladlen] != 0) ladlen++;
@@ -631,7 +634,8 @@ static lean_obj_res sp_stage1(void) {
   ZeroMemory(&pi, sizeof pi);
   DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT |
                 DETACHED_PROCESS;
-  if (!CreateProcessW(path, cmd, NULL, NULL, ninherit > 0 ? TRUE : FALSE, flags, child_env, NULL,
+  if (!CreateProcessW(path, cmd, NULL, NULL, ninherit > 0 ? TRUE : FALSE, flags,
+                      safepdf_weaken == 1 ? (void *)empty_env : (void *)child_env, NULL,
                       &si.StartupInfo, &pi))
     return sp_fail_last(pre, "CreateProcessW(stage 2)");
   DeleteProcThreadAttributeList(al);
@@ -729,6 +733,13 @@ static lean_obj_res sp_stage2(void) {
   TOKEN_PRIVILEGES *tp = (TOKEN_PRIVILEGES *)sp_token_info(tok, TokenPrivileges);
   if (tp == NULL) return sp_fail_last(pre, "GetTokenInformation(TokenPrivileges)");
   DWORD removed = tp->PrivilegeCount;
+  sp_buf privs = {{0}, 0};
+  for (DWORD i = 0; i < tp->PrivilegeCount; i++) {
+    char nm[64];
+    DWORD nl = sizeof nm;
+    if (privs.n > 0) sp_s(&privs, " ");
+    sp_s(&privs, LookupPrivilegeNameA(NULL, &tp->Privileges[i].Luid, nm, &nl) ? nm : "?");
+  }
   if (removed > 0) {
     for (DWORD i = 0; i < tp->PrivilegeCount; i++)
       tp->Privileges[i].Attributes = SE_PRIVILEGE_REMOVED;
@@ -754,7 +765,12 @@ static lean_obj_res sp_stage2(void) {
   sp_s(&s, il);
   sp_s(&s, " integrity, ");
   sp_u(&s, removed);
-  sp_s(&s, " privileges removed) + job object (1 active process, kill on close, die on unhandled "
+  sp_s(&s, " privileges removed");
+  if (privs.n > 0) {
+    sp_s(&s, ": ");
+    sp_s(&s, privs.b);
+  }
+  sp_s(&s, ") + job object (1 active process, kill on close, die on unhandled "
            "exception, all UI restrictions");
   if (safepdf_mem_ceiling > 0) {
     sp_s(&s, ", commit limit ");

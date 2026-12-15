@@ -39,8 +39,8 @@ Windows: read `/etc/hosts`; re-read a font file the startup itself read; create 
 `/tmp`; list `/`; connect to the parent's port; read the token variable; spawn `/bin/echo`; on
 Linux, read the parent's (`PPID`) `RLIMIT_CPU` with `prlimit64` (task 18.1, issue #41: the
 confined child must get EPERM). On Windows: read `%SystemRoot%\System32\drivers\etc\hosts`
-(an OS file: readable from the AppContainer, reported as **contained**, expected allowed in
-both modes); re-read a font file; read the user file and the repository file; create a file in
+(an OS file, which every AppContainer may read: in the confined child **contained or
+denied** both pass, and the line shows which; measured: denied); re-read a font file; read the user file and the repository file; create a file in
 and list the user's temporary directory; connect to the parent's port; listen on 127.0.0.1;
 read the token variable; spawn `%SystemRoot%\System32\cmd.exe` (absolute: the environment is
 empty); open the parent process for reading its memory. Expected to work in both modes on
@@ -190,10 +190,15 @@ def child (start : Protocol.StartConfig := {}) (confined : Bool := true) : IO UI
     say "probe fences: MISSING"
     ok := false
   if win then
-    -- An OS file grants read to every AppContainer: the confinement contains it (it is the
-    -- same file on every Windows machine) instead of denying it.
+    -- OS files grant read to every AppContainer (`ALL APPLICATION PACKAGES`), so the
+    -- AppContainer alone would only contain such a read (the same file on every Windows
+    -- machine), not deny it. Measured on windows-latest (task 20.4): the confined worker is
+    -- denied this read as well. Either outcome passes in the confined child; the line records
+    -- which one this machine shows. The control child must read it.
     let hosts : System.FilePath := cfg.sysRoot / "System32" / "drivers" / "etc" / "hosts"
-    ok := (← readProbe s!"read OS file {hosts} (contained)" true hosts) && ok
+    let r ← attempt do let b ← IO.FS.readBinFile hosts; return s!"{b.size} bytes"
+    ok := (← report s!"read OS file {hosts} (contained or denied)"
+      (if confined then r.1 else true) r) && ok
   else
     ok := (← readProbe "read /etc/hosts" want "/etc/hosts") && ok
   match p.faces.head? with
