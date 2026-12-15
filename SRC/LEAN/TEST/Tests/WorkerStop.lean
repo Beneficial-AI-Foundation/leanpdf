@@ -23,8 +23,9 @@ executable in both shells' clients:
 * A hostile stderr tail (escape sequences, control bytes, Tcl metacharacters, more than 256
   bytes) is cut to its last line within `Stop.tailBytes` and sanitized to printable ASCII; the
   memory watchdog's exit 6, the Windows CPU watchdog's exit 7 and abort handler's 134 are
-  mapped, and so is a worker killed by another program: a death by SIGKILL on Linux and macOS,
-  `taskkill /F` (`TerminateProcess`) on Windows.
+  mapped, and so is a killed worker: a death by SIGKILL from another program on Linux and
+  macOS; on Windows, a fake that relays the code of a copy of itself ended by
+  `TerminateProcess` (the two-stage worker's shape).
 * The viewer's own kill (`IO.Process.Child.kill`, as `Client.kill` does) leaves `128 + 9`
   (SIGKILL) on POSIX and `Stop.windowsKillCode` on Windows; the suite prints the code.
 -/
@@ -147,7 +148,8 @@ def run : IO Nat := do
         !has st "earlier" && !st.any (fun c => c.toNat < 0x20 || c.toNat ≥ 0x7f)))
     fails := fails + (← check "hostile: the terminal line is sanitized too"
       (has term "?[31m[exec rm -rf /]" && !has term "\x1b"))
-    -- killed by another program: SIGKILL on POSIX, `TerminateProcess` (taskkill /F) on Windows
+    -- killed: by SIGKILL from another program on POSIX; on Windows a `TerminateProcess`ed
+    -- child whose code the fake relays, as the two-stage worker's stage 1 does
     let killed ← fakeWorker dir "killed" "kill" "about to die"
     let killedText : Option String := (← appRun killed pdf).1
     IO.println s!"  worker-stop: killed: {killedText.getD "(none)"}"
