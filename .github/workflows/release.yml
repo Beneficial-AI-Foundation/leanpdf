@@ -35,8 +35,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The verified core and the inspector CLI build on Linux and macOS (no
-          # Windows). macOS binaries declare a macOS 15 minimum (lakefile
+          # The verified core and the inspector CLI build on Linux, macOS and
+          # Windows. macOS binaries declare a macOS 15 minimum (lakefile
           # moreLeancArgs: -mmacosx-version-min=15.0).
           - os: ubuntu-latest
             target: linux-x86_64
@@ -48,6 +48,9 @@ jobs:
           # retiring its Intel runners, so there is no macos-x86_64 inspector any more.
           - os: macos-15          # Apple silicon
             target: macos-arm64
+          # Windows: the inspector only; the full viewer archive is the windows-bundle job (task 20.7).
+          - os: windows-latest
+            target: windows-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -67,10 +70,11 @@ jobs:
           ver="${ver//\//-}"   # a branch name may contain '/'
           name="SafePDF-inspect-${ver}-${{ matrix.target }}"
           mkdir -p "dist/${name}"
-          cp .lake/build/bin/inspect "dist/${name}/"
+          exe=.lake/build/bin/inspect; if [ -f "$exe.exe" ]; then exe="$exe.exe"; fi
+          cp "$exe" "dist/${name}/"
           cp README.md LICENSE "dist/${name}/" 2>/dev/null || true
           tar -C dist -czf "${name}.tar.gz" "${name}"
-          shasum -a 256 "${name}.tar.gz" > "${name}.tar.gz.sha256"
+          if command -v sha256sum >/dev/null; then sha256sum "${name}.tar.gz"; else shasum -a 256 "${name}.tar.gz"; fi > "${name}.tar.gz.sha256"
 
       - uses: actions/upload-artifact@v4
         with:
