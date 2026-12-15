@@ -173,7 +173,9 @@ static lean_obj_res io_ok_unit(void) { return lean_io_result_mk_ok(lean_box(0));
  * (task 10.11: the run never activates the application or shows a window over the user's
  * work) with its activation trace. All off in the shipped viewer. */
 static int keep_send = 0;
-static int smoke_background = 0;
+#ifdef __APPLE__
+static int smoke_background = 0; /* read only on macOS (clang warns when set but unused) */
+#endif
 
 /* safepdf_tk_test_options (keepSend background traceActivation : Bool) : IO Unit
  * Test executable only (`Shim.setTestOptions`). `background` and `traceActivation` matter only
@@ -181,10 +183,11 @@ static int smoke_background = 0;
 LEAN_EXPORT lean_obj_res safepdf_tk_test_options(uint8_t keepSend, uint8_t background,
                                                  uint8_t traceActivation) {
   keep_send = keepSend != 0;
-  smoke_background = background != 0;
 #ifdef __APPLE__
+  smoke_background = background != 0;
   safepdf_trace_activation = traceActivation != 0;
 #else
+  (void)background;
   (void)traceActivation;
 #endif
   return io_ok_unit();
