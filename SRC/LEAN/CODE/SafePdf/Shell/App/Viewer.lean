@@ -675,6 +675,10 @@ structure State where
   worker : Option Worker.ClientApp.Session := none
   /-- Why there is no worker session (shown in the status line after every open). -/
   workerNote : String := ""
+  /-- Task 21.5c: why the previous document worker stopped, when it was found dead and replaced
+  between requests (`"; the previous document worker stopped: …"`), else empty; cleared when
+  another document is opened. -/
+  workerStopNote : String := ""
   /-- Bumped whenever the document the pages are rendered from changes (an open, a preview of
   edited saved marks, Close): the worker's document id. -/
   srcSerial : Nat := 0
@@ -3236,6 +3240,11 @@ was obtained (render time, "from cache", "rendering…"), notes (zoom limited, c
 view mode (task 9.3), the open file's flags (task 22.4, `State.flagNote`) and the open notes;
 or the page's render error. -/
 def showStatus (st : IO.Ref State) (how : String) : App Unit := do
+  -- Task 21.5c: a worker found dead and replaced between requests: its stop reason stays in
+  -- the status line (`State.workerStopNote`) until the next one or another document.
+  if let some w := (← App.getRef st).worker then
+    if let some text ← w.takeLastStop then
+      App.modifyRef st ({ · with workerStopNote := s!"; the previous document worker stopped: {text}" })
   let s ← App.getRef st
   let some path := s.path | return
   let some sl := slotOf s s.page | return
@@ -3256,7 +3265,7 @@ def showStatus (st : IO.Ref State) (how : String) : App Unit := do
         s!"; zoom limited to {Budget.ceilings.pagePixels / 1048576} Mpx per page" else "") ++
       (if vp.cropped then s!"; cropped to {limits.maxPageSide} px per side" else "")
     setStatus s!"{path}: {page}, {pct}% ({modeName s.zoomSel}), \
-      rotation {View.rotDeg s.rot}, {w}x{h} px, {how}{notes}{modeNote s}{s.flagNote}{s.openNote}"
+      rotation {View.rotDeg s.rot}, {w}x{h} px, {how}{notes}{modeNote s}{s.flagNote}{s.openNote}{s.workerStopNote}"
 
 /-- Shows the current page in the toolbar's page field (`Toolbar.entryText`: the number, or
 the label when the document has labels) and the "of N" label next to it (task 9.7). -/
@@ -4167,7 +4176,7 @@ def resetOpenView (st : IO.Ref State) : App Unit := do
   setFullScreen st false
   applyChrome st (false, false, false)
   App.modifyRef st fun s => { s with scroll := s.defaultView.1, spread := s.defaultView.2, rtl := false,
-                                     zoomSel := .auto, docTitle := none, openNote := "",
+                                     zoomSel := .auto, docTitle := none, openNote := "", workerStopNote := "",
                                      afterFullScreen := .useNone }
   syncViewVars (← App.getRef st)
 

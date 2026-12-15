@@ -340,6 +340,10 @@ structure SessionState where
   timeouts : Nat := 0
   /-- Requests stopped by a kill (cancelled or preempted). -/
   kills : Nat := 0
+  /-- Why the previous worker stopped, when the session found it already dead before a request
+  and replaced it (task 21.5c: a worker killed while idle used to be replaced silently); taken
+  once by the GUI (`ClientApp.Session.takeLastStop`). -/
+  lastStop : Option String := none
 
 /-- How a session runs its workers. -/
 structure SessionConfig where
