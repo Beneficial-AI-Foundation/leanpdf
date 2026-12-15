@@ -1,0 +1,20 @@
+import Challenge.Definitions.SPECS_FOR_HUMANS.Correctness.PageImageAndPositions
+
+namespace SafePdf.Proofs
+
+/-- Turning a point on the page into a position on the page image and back gives the same point, at every zoom above zero, each of the four rotations and every page box, in exact arithmetic with fractions. The Linux viewer calls Core.Raster.Geom.toScreen and Geom.toPage to map clicks and page boxes. The macOS app calls Geom.toScreen through its foreign function interface and calculates the inverse in Swift with floating-point numbers, outside this theorem. Api.toScreen and Api.toPage also add the page's own rotation to the user's (Api.toPage_toScreen). The separate corner lemmas fix the direction of rotation. Pixel rounding and how viewers use these conversions to place notes and selections are outside this theorem. -/
+theorem toPage_toScreen : SafePdfSpec.toPage_toScreen := sorry
+
+/-- Turning a position on the page image into a point on the page and back gives the same position. This holds for Core.Raster.Geom.toPage and Geom.toScreen in exact arithmetic with fractions, for every zoom above zero, each of the four rotations and every page box. The library's corresponding theorem is Api.toScreen_toPage. -/
+theorem toScreen_toPage : SafePdfSpec.toScreen_toPage := sorry
+
+/-- With no rotation, the page box's upper-left corner maps to the page image's top left and its lower-right corner to the opposite corner. Four lemmas fix the direction of Core.Raster.Geom.toScreen for each rotation. The two page corners that map to those image corners are upper left and lower right at 0 degrees (toScreen_corner_r0), lower left and upper right at 90 degrees clockwise (toScreen_corner_r90), lower right and upper left at 180 degrees (toScreen_corner_r180), and upper right and lower left at 270 degrees (toScreen_corner_r270). The image corners are the origin and the displayed width and height at that zoom, with width and height swapped at 90 and 270 degrees. These results concern the conversion alone. They do not establish that the renderer uses the same matrix. -/
+theorem toScreen_corner_r0 : SafePdfSpec.toScreen_corner_r0 := sorry
+
+/-- Converting a page point to an image position applies the page's view matrix with the page rotation added to the user's rotation. This follows by unfolding Api.toScreen, which uses Core.Raster.Geom.viewMatrix on the crop box. The code of Core.Raster.Glyph.renderDocPage uses the same matrix, but no theorem establishes that link. How the viewers place notes and selections using Geom.toScreen and Geom.toPage lies outside this proof. -/
+theorem toScreen_eq : SafePdfSpec.toScreen_eq := sorry
+
+/-- A successfully rendered page image has exactly four bytes per pixel, or four times its width times its height in bytes. This relates the buffer returned by Api.renderPage to its own dimensions. It does not establish the expected dimensions, colours or interpretation of individual bytes. Even an empty image could satisfy this count. The viewers and rendering worker call Core.Raster.Glyph.renderDocPage directly. Glyph.renderPage_size proves the same size rule for the inner Glyph.renderPage. The code returns that image on success, but no theorem states this for renderDocPage. -/
+theorem renderPage_size : SafePdfSpec.renderPage_size := sorry
+
+end SafePdf.Proofs
