@@ -209,3 +209,12 @@ name = "mingw-w64-clang-x86_64-pkgconf"
 version = "1~3.0.11-2"
 file = "mingw-w64-clang-x86_64-pkgconf-1~3.0.11-2-any.pkg.tar.zst"
 sha256 = "5af8f32b46238361d56a9415ca12ef0c3bf8ecdadd42b3da7780deab5d9465e2"
+
+# macOS: the native app (SRC/NATIVE/macos, Swift/AppKit over the Lean core), not the Tk viewer, so
+# no Tcl/Tk. VeriLib signs the bundle with the Developer ID and notarizes it after the build.
+[platform.macos-arm64]
+platform = "darwin/arm64"
+lean_toolchain = "leanprover/lean4:v4.36.0"   # must match lean-toolchain
+output = "SafePDF-macos-arm64.zip"
+reproducible = true
+steps = ["bash SRC/TOOLS/packaging/macos/build-release.sh /deps /out"]

@@ -1,6 +1,6 @@
 # Releasing SafePDF through VeriLib
 
-SafePDF's Linux release is built, checked and signed by **VeriLib**, not by GitHub. A tag
+SafePDF's Linux and macOS releases are built, checked and signed by **VeriLib**, not by GitHub. A tag
 `v*` starts the workflow `.github/workflows/verilib-release.yml`, whose one job asks VeriLib to
 release the tagged commit. VeriLib then:
 
@@ -10,9 +10,9 @@ release the tagged commit. VeriLib then:
    with inputs it pinned itself, and refuses if the two archives differ;
 4. signs `SHA256SUMS` and publishes the files under stable links.
 
-VeriApps lists the app and links VeriLib's files; it builds and hosts nothing. Only Linux
-x86_64 is released this way: VeriLib has no macOS builder yet, so the native macOS app
-(`SRC/NATIVE/macos/`) is not part of a release.
+VeriApps lists the app and links VeriLib's files; it builds and hosts nothing. The recipe covers
+Linux x86_64 (the Tk viewer) and macOS on Apple silicon (the native app, see
+[The macOS archive](#the-macos-archive)). No release has included the macOS app yet.
 
 **Linux on arm64 (aarch64), including Linux VMs on Apple silicon.** Until a `linux-aarch64`
 archive ships, such a machine can only run the x86_64 archive under Rosetta. There the
@@ -63,6 +63,32 @@ VeriLib runs the steps in a Debian 12 builder (pinned by digest) with the listed
 its frozen snapshot, in `/src` (the commit), as the unprivileged user `builder`, with
 `TZ=UTC`, `LC_ALL=C.UTF-8`, the Lean toolchain read-only at `/opt/lean` and each `[[source]]`
 in `/deps/<name>/`. Nothing else is downloaded; the recipe holds no URLs.
+
+## The macOS archive
+
+`SafePDF-macos-arm64.zip` holds one thing, `SafePdf.app`: the native app (`SRC/NATIVE/macos/`) with
+the document worker in `Contents/Helpers/worker` and the licence in `Contents/Resources/LICENSE`.
+It needs macOS 15 or later on Apple silicon. The Tk viewer and the inspector are not in it.
+
+macOS has no container, so VeriLib runs `[platform.macos-arm64]` of the recipe on a Mac with the
+Xcode command line tools and elan's Lean, twice, and compares the two archives.
+[`SRC/TOOLS/packaging/macos/build-release.sh`](../TOOLS/packaging/macos/build-release.sh):
+
+1. points Lake at the pinned `jpeg2000` source, as the Linux script does;
+2. builds the default targets, the tests and the app (`SRC/NATIVE/macos/build.sh`);
+3. runs `lake exe tests`, `SRC/TOOLS/check-hygiene.sh`, the C API suites
+   (`SRC/NATIVE/macos/tests/run_all.sh`) and the capability scan of the bundle;
+4. adds the licence, signs the bundle ad hoc with the hardened runtime on (Apple requires it for
+   notarization), and checks that both executables target macOS 15.0 and link only libraries that
+   macOS ships;
+5. starts the packed worker as the app does, and runs the confinement probes under the hardened
+   runtime;
+6. packs the bundle with [`pack_zip.py`](../TOOLS/packaging/pack_zip.py) (sorted names, fixed times
+   and modes).
+
+VeriLib then signs the bundle (`org.baif.safe-pdf`) with the Developer ID and has Apple notarize it,
+so the signed download differs from the reproducible archive by its signatures. The app needs no
+entitlements: the worker confines itself with `sandbox_init`, which the hardened runtime allows.
 
 ## The Windows archive
 
@@ -247,5 +273,6 @@ a theorem to the shell's interpreter, the GUI or the operating system.
   file, network and process access fail. It should pass in an unprivileged container; if
   VeriLib's builder forbids `seccomp(2)` itself, the suite fails the release and needs a
   builder-specific skip.
-- **macOS** needs a VeriLib macOS builder and Apple code signing; VeriApps shows it as
-  "coming soon" until then.
+- **macOS:** the app's headless self-test (`SRC/NATIVE/macos/selftest.sh`) is not part of the
+  release build: its copy and paste checks need a logged-in desktop session, which a build machine
+  reached over SSH does not have. CI runs it on every commit.
