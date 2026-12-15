@@ -72,10 +72,15 @@ def parseObj_ok_iff : Prop :=
         r = SafePdf.Spec.ObjEquiv.endAfter pos pre
 
 /--PRIMARY SPEC
-For every possible input, the Lean engine's fast reader that splits a PDF file into its basic pieces (numbers, names, strings, brackets and keywords, skipping spaces and comments) gives exactly the same result, the same pieces or the same error at the same position, as a short, simple reference description of those pieces. The reference is SafePDF's own model of PDF's basic syntax, written to be easy to check, not the ISO standard itself.
+At every position in every input, the fast PDF reader and a simple reference reader agree on the next token, where it ends, whether the input has ended or which error occurred and where. The viewer reads one token at a time with Core.Lex.next. The reference, Spec.Lex.next, is SafePDF's own description of PDF tokens. The result for reading a whole file from its first byte (lexAll_eq) follows from this theorem.
 (primary-spec)
 -/
-def lexAll_eq : Prop :=
-  ∀ bytes : ByteArray, Core.Lex.lexAll bytes = SafePdf.Spec.Lex.lexAll bytes.data.toList
+def next_eq : Prop :=
+  ∀ (bytes : ByteArray) (pos : Nat),
+    Core.Lex.next bytes pos =
+      match SafePdf.Spec.Lex.next (bytes.data.toList.drop pos) with
+      | .ok none => .ok none
+      | .ok (some (t, rest)) => .ok (some (t, bytes.size - rest.length))
+      | .error e => .error { e with offset := e.offset + pos }
 
 end SafePdfSpec

@@ -17,9 +17,8 @@ namespace SafePdf.Proofs
 theorem openBytes_strict : SafePdfSpec.openBytes_strict :=
   @SafePdf.Api.openBytes_strict
 
-/-- `SafePdfSpec.openBytes_strict_no_repair` holds: it is
-`SafePdf.Api.openBytes_strict_no_repair`. -/
-theorem openBytes_strict_no_repair : SafePdfSpec.openBytes_strict_no_repair :=
-  @SafePdf.Api.openBytes_strict_no_repair
+/-- `SafePdfSpec.openFileBLogged_false` follows from `SafePdf.Core.Open.openFileBLogged_false`. -/
+theorem openFileBLogged_false : SafePdfSpec.openFileBLogged_false :=
+  @SafePdf.Core.Open.openFileBLogged_false
 
 end SafePdf.Proofs

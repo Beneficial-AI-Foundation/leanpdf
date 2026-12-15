@@ -32,8 +32,8 @@ theorem parseObject_print : SafePdfSpec.parseObject_print :=
 theorem parseObj_ok_iff : SafePdfSpec.parseObj_ok_iff :=
   @SafePdf.Spec.ObjEquiv.parseObj_ok_iff
 
-/-- Proof of `SafePdfSpec.lexAll_eq`: `Spec.LexEquiv.lexAll_eq`. -/
-theorem lexAll_eq : SafePdfSpec.lexAll_eq :=
-  SafePdf.Spec.LexEquiv.lexAll_eq
+/-- `SafePdfSpec.next_eq` follows from `SafePdf.Spec.LexEquiv.next_eq`. -/
+theorem next_eq : SafePdfSpec.next_eq :=
+  @SafePdf.Spec.LexEquiv.next_eq
 
 end SafePdf.Proofs

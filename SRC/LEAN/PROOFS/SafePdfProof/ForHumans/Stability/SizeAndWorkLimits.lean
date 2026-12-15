@@ -16,8 +16,9 @@ namespace SafePdf.Proofs
 /-- `SafePdfSpec.page_contents_within_budget` holds: it is `SafePdf.Spec.Budget.page_contents_within_budget`. -/
 theorem page_contents_within_budget : SafePdfSpec.page_contents_within_budget := @SafePdf.Spec.Budget.page_contents_within_budget
 
-/-- `SafePdfSpec.decodeStream_size_le` holds: it is `SafePdf.Core.Filter.decodeStream_size_le`. -/
-theorem decodeStream_size_le : SafePdfSpec.decodeStream_size_le := @SafePdf.Core.Filter.decodeStream_size_le
+/-- `SafePdfSpec.decodeStreamB_size_le` follows from `SafePdf.Core.Filter.decodeStreamB_size_le`. -/
+theorem decodeStreamB_size_le : SafePdfSpec.decodeStreamB_size_le :=
+  @SafePdf.Core.Filter.decodeStreamB_size_le
 
 /-- `SafePdfSpec.flateDecodeW_steps_le` holds: it is `SafePdf.Spec.FlateWork.flateDecodeW_steps_le`. -/
 theorem flateDecodeW_steps_le : SafePdfSpec.flateDecodeW_steps_le := @SafePdf.Spec.FlateWork.flateDecodeW_steps_le

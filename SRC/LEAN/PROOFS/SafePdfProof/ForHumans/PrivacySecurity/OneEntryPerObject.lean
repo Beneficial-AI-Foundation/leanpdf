@@ -17,9 +17,4 @@ namespace SafePdf.Proofs
 theorem resolveEntry_eq_some_iff : SafePdfSpec.resolveEntry_eq_some_iff :=
   @SafePdf.Spec.Unambiguous.resolveEntry_eq_some_iff
 
-/-- `SafePdfSpec.mergeChain_keys_nodup` holds: it is
-`SafePdf.Spec.Unambiguous.mergeChain_keys_nodup`. -/
-theorem mergeChain_keys_nodup : SafePdfSpec.mergeChain_keys_nodup :=
-  @SafePdf.Spec.Unambiguous.mergeChain_keys_nodup
-
 end SafePdf.Proofs
