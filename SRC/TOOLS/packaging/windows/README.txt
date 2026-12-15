@@ -1,0 +1,31 @@
+SafePDF for Windows (x86_64)
+============================
+
+A PDF viewer and annotator whose parsing, decoding, text extraction and rendering core is
+written and proved in Lean 4. Highlights and notes are saved into the PDF as an incremental
+update: the original bytes stay unchanged at the start of the file.
+Source: https://github.com/Beneficial-AI-Foundation/safe-pdf
+
+Run
+  bin\viewer.exe FILE.pdf    the viewer (bundled Tcl/Tk 9)
+  bin\inspect.exe FILE.pdf   the command-line inspector (run it without arguments for its usage)
+Keep the folder together: the viewer needs the files next to it and in lib\.
+
+Contents
+  bin\viewer.exe    the viewer
+  bin\worker.exe    the document worker: the viewer starts it per document; it receives document
+                    bytes only and refuses to serve (exit 4) unless it is confined
+  bin\inspect.exe   the inspector
+  bin\*.dll, lib\   Tcl/Tk 9.0.4, built from source
+  LICENSE           SafePDF (MIT); LICENSE-tcl.txt and LICENSE-tk.txt for Tcl/Tk
+
+How the worker is confined on Windows
+  It runs in an AppContainer without capabilities, inside a job object: no network, no access to
+  your files, no new processes, a memory limit. Two things are weaker than on Linux and macOS:
+  it can still read Windows' own files (C:\Windows, Program Files), and Windows has no filter for
+  system calls. SRC/DOC/safety.md in the source has the details.
+
+Requirements
+  Windows 10 or later, x86_64. The programs are not signed with a Windows certificate, so
+  SmartScreen may warn. PDFs that use the standard 14 fonts without embedding them need
+  substitute fonts on the system; without them that text is not drawn.

@@ -64,6 +64,43 @@ its frozen snapshot, in `/src` (the commit), as the unprivileged user `builder`,
 `TZ=UTC`, `LC_ALL=C.UTF-8`, the Lean toolchain read-only at `/opt/lean` and each `[[source]]`
 in `/deps/<name>/`. Nothing else is downloaded; the recipe holds no URLs.
 
+## The Windows archive
+
+`SafePDF-windows-x86_64.zip` (one folder `SafePDF/`, the layout of ledger Decisions 2026-12-15 (20.1)
+(d)) holds the Tk viewer, the document worker and the inspector in `bin/` with the Tcl/Tk DLLs next to
+them, the Tcl/Tk scripts in `lib/`, [`README.txt`](../TOOLS/packaging/windows/README.txt) and the
+licences. The programs carry no Windows code signature.
+
+**No Windows release can be built yet.** The build runs every suite and skips none, and the suites
+`worker`, `worker-confinement`, `uri-shown` and `worker-stop` need the worker's Windows confinement and
+stop reasons (tasks 20.4, 20.5). Until those are in, the build fails and writes no archive, so a
+viewer without its confined worker cannot be shipped by mistake.
+
+Windows has no container, so VeriLib runs `[platform.windows-x86_64]` of the recipe on a Windows
+machine that has only what Windows ships, twice, and compares the two archives.
+[`build-release.ps1`](../TOOLS/packaging/windows/build-release.ps1) checks every input against the
+SHA-256 in the recipe and unpacks Lean, Python and MSYS2 into a fixed work folder (Tcl records its
+install prefix in `tcl90.dll`). [`build-release.sh`](../TOOLS/packaging/windows/build-release.sh) then:
+
+1. installs the pinned CLANG64 packages from their files, with no download;
+2. builds Tcl/Tk 9.0.4, with zlib and libtommath compiled from Tcl's own sources instead of the prebuilt
+   DLLs in its archive;
+3. points Lake at the pinned `jpeg2000` source and builds the default targets, the viewer and the tests;
+4. runs `lake exe tests` and `SRC/TOOLS/worker-confinement-test.sh`, starts the viewer from the staged
+   layout and requires that it renders a page through its confined worker, and checks that every
+   imported DLL is packed or part of Windows;
+5. packs with [`pack_zip.py`](../TOOLS/packaging/pack_zip.py) (sorted names, fixed times and modes).
+
+Two limits of a build machine without a desktop session (a service, SSH). The worker's AppContainer
+cannot open that session's window station, so the tests run on one made for them
+([`desktop.c`](../TOOLS/packaging/windows/desktop.c)). And no window there can have the keyboard
+focus, so the scripted keys of `SRC/TOOLS/viewer-smoke-windows.sh` run only where there is a desktop; the
+build log says when they did not. `SRC/TOOLS/check-hygiene.sh` is not part of the Windows build: the
+Linux and macOS builds run it on the same Lean sources.
+
+VeriLib must pin two inputs first: `lean-4.36.0-windows.zip` and the MSYS2 package
+`mingw-w64-clang-x86_64-pkgconf`.
+
 ## The arm64 archive (GitHub Actions)
 
 VeriLib has no arm64 builder, so the job `linux-bundle` of `.github/workflows/release.yml`
