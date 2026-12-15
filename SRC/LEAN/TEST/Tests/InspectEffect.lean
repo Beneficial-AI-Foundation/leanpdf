@@ -1,3 +1,4 @@
+import SafePdf.Api
 import SafePdf.Shell.Inspect
 import SafePdf.Shell.Run
 
@@ -94,6 +95,15 @@ def run : IO Nat := do
       (((out ++ err).splitOn "cycle").length > 1))
   let (code, _, _, _) ← runInspect ["--json", "--view", "pages", cyc]
   f := f + (← check s!"kids-cycle pages --json: exit 1 (got {code})" (code == 1))
+  -- 19.m5 (LIN-1, LIN-3): the stream cycle fails at open, even for the default summary.
+  -- If the decode budget runs out first, the final error explains the limit without
+  -- suggesting that repair can recover this document.
+  let (code, _, out, _) ← runInspect ["SRC/TEST/adversarial/xrefstm-prev-cycle.pdf"]
+  f := f + (← check s!"xref stream cycle: exit 1 and a cycle error (got {code}, {out})"
+    (code == 1 && out.contains "xref /Prev cycle"))
+  let msg := Api.pdfOpenMessage (.limitExceeded .decodedTotalBytes)
+  f := f + (← check s!"decode budget at open: {msg}"
+    (msg == "This file uses compressed data that adds up to more than the 1 GiB limit."))
   -- a good file stays 0 under every page view; an unknown view stays 2
   for v in ["summary", "pages", "outline", "text", "ops", "svg", "objects", "streams"] do
     let (code, _, _, _) ← runInspect [fixture, v]
