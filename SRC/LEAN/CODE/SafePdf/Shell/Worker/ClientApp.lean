@@ -204,7 +204,13 @@ def Session.dropClient (s : Session) : App Unit := do
 def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
     App (Except ClientError Client) := do
   if let some (c, id) ← App.getRef s.client then
-    if id == d.1 && (← c.exited?).isNone then return .ok c
+    if id == d.1 then
+      if (← c.exited?).isNone then return .ok c
+      -- Task 21.5c: the worker died between requests (killed while idle, or it crashed); say
+      -- why (`Client.stopped`: the mapped exit status, the terminal line) before replacing it.
+      match ← c.stopped (.exited "it had stopped before the next request") with
+      | .exited text => App.modifyRef s.state fun st => { st with lastStop := some text }
+      | _ => pure ()
     s.dropClient
   let stall ← App.getRef s.stall
   let r ← App.tryCatch (do
@@ -231,6 +237,11 @@ def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
       if let .timeout := e then
         App.modifyRef s.state fun st => { st with timeouts := st.timeouts + 1 }
       return .error e
+
+/-- Why the previous worker stopped, if the session replaced a dead one since the last call
+(`SessionState.lastStop`, task 21.5c); clears it. -/
+def Session.takeLastStop (s : Session) : App (Option String) :=
+  App.modifyGetRef s.state fun st => (st.lastStop, { st with lastStop := none })
 
 /-- Answers `q` for document `d` (`Worker.Session.serve`). -/
 def Session.serve (s : Session) (q : Queued) (d : Nat × ByteArray × Bool) : App Unit := do

@@ -26,6 +26,10 @@ executable in both shells' clients:
   mapped, and so is a killed worker: a death by SIGKILL from another program on Linux and
   macOS; on Windows, a fake that relays the code of a copy of itself ended by
   `TerminateProcess` (the two-stage worker's shape).
+* **A worker found dead before a request** (task 21.5c; seen on the Windows machine in 21.3b,
+  where a worker killed with `taskkill` while idle was replaced with no word): the session
+  replaces it and keeps its mapped stop reason once for the status line
+  (`ClientApp.Session.takeLastStop`); the terminal gets the same text.
 * The viewer's own kill (`IO.Process.Child.kill`, as `Client.kill` does) leaves `128 + 9`
   (SIGKILL) on POSIX and `Stop.windowsKillCode` on Windows; the suite prints the code.
 -/
@@ -89,6 +93,35 @@ def viewerRun (exe : System.FilePath) (pdf : ByteArray) :
     | _ => pure none
   return (status, String.fromUTF8! (← err.get).data, ← tcl.get)
 
+/-- Task 21.5c: a Tk-viewer session whose worker died between requests (killed while idle, as
+in the 21.3b check on the Windows machine). The fake `exe` is spawned and left to exit, and the
+session holds it for document 1 as if it were alive; a render then finds it dead, replaces it,
+and keeps why it stopped (`Session.takeLastStop`, which `Viewer.showStatus` puts in the status
+line). The reason taken first, a second take (cleared: `none`), and what the terminal got. -/
+def idleDeathRun (exe : System.FilePath) (pdf : ByteArray) :
+    IO (Option String × Option String × String) := do
+  let err ← IO.mkRef ({} : IO.FS.Stream.Buffer)
+  let backend : Run.Backend :=
+    { workerExe := pure exe, stderr := pure (IO.FS.Stream.ofBuffer err)
+      tclEval := fun _ => pure "" }
+  let ctx ← Run.Ctx.new backend {}
+  let (first, second) ← ctx.run do
+    let s ← ClientApp.Session.start {}
+    s.setDoc (some (1, pdf, false))
+    let c ← ClientApp.spawn {} {} 0
+    let mut waited := 0
+    while (← c.exited?).isNone && waited < 10000 do
+      App.sleep 1
+      waited := waited + 1
+    App.setRef s.client (some (c, 1))
+    let (_, t) ← s.submit 1 (.render 0 1 0 none) 0
+    discard <| App.wait t
+    let first ← s.takeLastStop
+    let second ← s.takeLastStop
+    s.shutdown
+    return (first, second)
+  return (first, second, String.fromUTF8! (← err.get).data)
+
 /-- A macOS-app run: the render of page 1 through the `IO` `Worker.Session`; the failure text
 and what was reported to the terminal. -/
 def appRun (exe : System.FilePath) (pdf : ByteArray) : IO (Option String × Array String) := do
@@ -105,6 +138,18 @@ def appRun (exe : System.FilePath) (pdf : ByteArray) : IO (Option String × Arra
 
 /-- Whether `s` contains `t`. -/
 def has (s t : String) : Bool := (s.splitOn t).length > 1
+
+/-- Removes `dir`, trying again for up to five seconds: on Windows the executable of a process
+that was just killed can stay locked for a moment (seen on the ARM64 verification machine:
+`operation not permitted (error code: 4048)` on `hang.exe`, which aborted the whole test run). -/
+def removeDirRetry (dir : System.FilePath) : IO Unit := do
+  for _ in [0:50] do
+    try
+      IO.FS.removeDirAll dir
+      return
+    catch _ =>
+      IO.sleep 100
+  IO.FS.removeDirAll dir
 
 /-- The suite. -/
 def run : IO Nat := do
@@ -134,6 +179,14 @@ def run : IO Nat := do
     fails := fails + (← check "app: the failure leads with the mapped exit status"
       (text == some s!"{reason}; {detail}"))
     fails := fails + (← check "app: the terminal gets the same text" (reps == #[s!"{reason}; {detail}"]))
+    -- a worker that died between requests (task 21.5c)
+    let (first, second, term2) ← idleDeathRun rosetta pdf
+    IO.println s!"  worker-stop: found dead before a request: {first.getD "(none)"}"
+    fails := fails + (← check "idle death: the session keeps the stop reason"
+      (first == some s!"{reason}; {detail}"))
+    fails := fails + (← check "idle death: the reason is taken once" second.isNone)
+    fails := fails + (← check "idle death: the terminal shows the same text"
+      (has term2 s!"SafePDF viewer: the document worker stopped: {reason}; {detail}"))
     -- a hostile tail and other statuses
     let hostileBytes := "earlier line\n".toUTF8 ++ ⟨Array.replicate 400 0x41⟩ ++
       "\n\x1b[31m[exec rm -rf /] $HOME \\x65\x07\r\n\n".toUTF8
@@ -184,7 +237,7 @@ def run : IO Nat := do
     fails := fails + (← check s!"Child.kill: exit code {code}, expected {expected}"
       (code == expected))
   finally
-    IO.FS.removeDirAll dir
+    removeDirRetry dir
   return fails
 
 end SafePdf.Tests.WorkerStop
