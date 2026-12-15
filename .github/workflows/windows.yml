@@ -5,7 +5,7 @@ name: Windows
 # scratch branches `ci-scratch/**`; pull requests run it too. `ci.yml` is unchanged.
 # Task 20.2: build the library and the default executables, and run the inspector on a golden
 # PDF. Task 20.3: build and run the test suites (minus the skip list below) and the fuzz
-# smoke. The worker's confinement is task 20.4.
+# smoke. Task 20.4: the worker's confinement (MSYS2 CLANG64 for its C object) and its probes.
 on:
   pull_request:
   push:
@@ -60,6 +60,27 @@ jobs:
           "$HOME/.elan/bin/lean" --version
           "$HOME/.elan/bin/lake" --version
 
+      # Task 20.4: the worker's confinement object (SRC/NATIVE/c/worker_sandbox.c, AppContainer +
+      # job object) needs the Windows SDK and C library headers, which Lean's sysroot lacks; the
+      # lakefile compiles it with MSYS2 CLANG64's clang (UCRT, as Lean; the `windows-viewer` job
+      # below uses the same environment for the Tk shim) and Lean's clang/lld links it.
+      # msys2/setup-msys2 v2.34.0
+      - name: Set up MSYS2 (CLANG64) for the worker's C object
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: CLANG64
+          update: false
+          install: >-
+            mingw-w64-clang-x86_64-clang
+
+      - name: Locate the CLANG64 environment
+        run: |
+          set -euo pipefail
+          env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
+          echo "SAFEPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          "$(cygpath -u "$env_w")/bin/clang.exe" --version
+
       # The Lake build output. Lake checks every input by hash, so a restored stale build only
       # rebuilds what changed; it can never stand in for a check. The fallback key restores
       # this job's newest build for the same toolchain/manifest/lakefile.
@@ -80,6 +101,16 @@ jobs:
 
       - name: List the executables
         run: ls -la .lake/build/bin
+
+      # Task 20.4: what the worker imports (it must start with an empty environment, so only
+      # System32 DLLs can be found).
+      - name: DLL imports of the worker
+        shell: msys2 {0}
+        run: |
+          od=llvm-objdump; command -v "$od" >/dev/null || od=objdump
+          for f in .lake/build/bin/worker.exe .lake/build/bin/worker-probe.exe; do
+            echo "== $f"; "$od" -p "$f" | grep -i 'DLL Name' | sort -u
+          done
 
       # Exit code 0 required; the output is printed. A CR in the output is reported (not
       # failed): golden comparisons on Windows are task 20.3.
@@ -110,11 +141,8 @@ jobs:
       #
       # SAFEPDF_TEST_SKIP (read by SRC/LEAN/TEST/Tests/Main.lean, which prints each skipped
       # suite by name and rejects unknown names). Temporary: task 20.5 empties this list and
-      # removes the variable. Until task 20.4, `safepdf_worker_confine` fails on Windows, so the
-      # real worker refuses to serve (exit 4) and these suites cannot pass:
-      #   worker              starts the real worker and expects it to serve        (20.4)
-      #   worker-confinement  starts worker / worker-probe, expects confinement     (20.4)
-      #   uri-shown           its second half asks the real worker for outline/links (20.4)
+      # removes the variable. Task 20.4 confined the worker on Windows, so `worker`,
+      # `worker-confinement` and `uri-shown` run; left:
       #   worker-stop         the fake workers are `#!/bin/sh` scripts, which Windows cannot
       #                       start ("not a valid Win32 application"), and it checks POSIX
       #                       signal deaths; the ledger gives its Windows run to 20.5
@@ -128,9 +156,16 @@ jobs:
       - name: Tests
         timeout-minutes: 30
         env:
-          SAFEPDF_TEST_SKIP: worker,worker-confinement,uri-shown,worker-stop
+          SAFEPDF_TEST_SKIP: worker-stop
           SAFEPDF_TIME_SCALE: "2"
         run: lake exe tests
+
+      # Task 20.4: the worker's confinement, every probe line printed (the `worker-confinement`
+      # suite above checks the same). The runner's user is an elevated administrator; the
+      # AppContainer does not depend on the parent's rights.
+      - name: Worker confinement probes (verbose)
+        timeout-minutes: 10
+        run: SRC/TOOLS/worker-confinement-test.sh --no-build
 
       - name: Fuzz smoke
         timeout-minutes: 30

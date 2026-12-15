@@ -223,23 +223,48 @@ def nativeWeakArgs : FetchM (Array String) := do
 /-- `-fPIC` off Windows, nothing on Windows. -/
 def nativePic : Array String := if Platform.isWindows then #[] else #["-fPIC"]
 
-/-- `SRC/NATIVE/c/worker_sandbox.c` (task 12.2b): the worker's confinement (macOS seatbelt, Linux
-seccomp). Plain C with Lean's include directory; no pkg-config. Attached only to `worker`
-(like `tkShim` to `viewer`: an `extern_lib` would be linked into every executable). -/
-target workerSandbox pkg : FilePath := do
+/-- The worker's confinement object `oFile` from `SRC/NATIVE/c/worker_sandbox.c`, with the extra
+traced flags `defs`. Linux and macOS: the system `cc` with `-fPIC`, unchanged.
+
+Windows (task 20.4; ledger Decisions 2026-12-15 (20.1) (a), (f)): the confinement (two-stage
+worker, AppContainer + job object) needs the Windows SDK and C library headers, which Lean's
+sysroot lacks, so the object is compiled with the MSYS2 CLANG64 environment's `clang.exe`
+(`winClang64`, as `tkShim`; its MinGW-w64 headers and UCRT match Lean's toolchain) with
+`-DSAFEPDF_WIN_SDK` (traced, so a change of compiler rebuilds the object). Without a CLANG64
+environment it falls back to Lean's clang and the file's stub arm: that worker refuses to serve
+(exit 4), so a Windows `lake build` still needs only the Lean toolchain. Lean's clang/lld links
+the object either way (`workerWinLinkArgs`). -/
+def buildWorkerSandbox (pkg : Package) (oFile : FilePath) (defs : Array String) :
+    FetchM (Job FilePath) := do
   let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "worker_sandbox.c"
-  let oFile := pkg.buildDir / "c" / "worker_sandbox.o"
+  if Platform.isWindows then
+    if let some env ← winClang64 then
+      let weak := #["--target=x86_64-w64-windows-gnu", "-I", (← getLeanIncludeDir).toString]
+      return ← buildO oFile src weak (#["-O2", "-Wall", "-Wextra", "-DSAFEPDF_WIN_SDK"] ++ defs)
+        (env / "bin" / "clang.exe") getLeanTrace
   buildO oFile src (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
-    (nativePic ++ #["-O2", "-Wall", "-Wextra"]) (← nativeCc) getLeanTrace
+    (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ defs) (← nativeCc) getLeanTrace
+
+/-- `SRC/NATIVE/c/worker_sandbox.c` (task 12.2b): the worker's confinement (macOS seatbelt, Linux
+seccomp, Windows AppContainer + job object). Plain C with Lean's include directory; no
+pkg-config. Attached only to `worker` (like `tkShim` to `viewer`: an `extern_lib` would be
+linked into every executable). -/
+target workerSandbox pkg : FilePath := do
+  buildWorkerSandbox pkg (pkg.buildDir / "c" / "worker_sandbox.o") #[]
 
 /-- The same file compiled with `-DSAFEPDF_WORKER_PROBE` (adds the TCP probe), for the
 test-only `worker-probe` executable. -/
 target workerSandboxProbe pkg : FilePath := do
-  let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "worker_sandbox.c"
-  let oFile := pkg.buildDir / "c" / "worker_sandbox_probe.o"
-  buildO oFile src (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
-    (nativePic ++ #["-O2", "-Wall", "-Wextra", "-DSAFEPDF_WORKER_PROBE"]) (← nativeCc)
-    getLeanTrace
+  buildWorkerSandbox pkg (pkg.buildDir / "c" / "worker_sandbox_probe.o") #["-DSAFEPDF_WORKER_PROBE"]
+
+/-- Windows only (task 20.4): the import libraries of the confinement object, from Lean's
+sysroot: `advapi32` (tokens, SIDs, privileges), `shell32` and `ole32` (the LocalAppData folder) and `userenv` (the AppContainer profile and SID; linked
+rather than resolved at run time: `userenv.dll` is a System32 DLL, found without `PATH`).
+`worker-probe` adds `ws2_32` (its TCP probes). Nothing elsewhere. -/
+def workerWinLinkArgs (probe : Bool) : Array String :=
+  if Platform.isWindows then
+    #["-ladvapi32", "-luserenv", "-lshell32", "-lole32"] ++ (if probe then #["-lws2_32"] else #[])
+  else #[]
 
 /-- The document worker (tasks 12.2a, 12.2b): confines itself, then serves a document received
 as bytes over stdin/stdout. -/
@@ -247,6 +272,7 @@ lean_exe worker where
   srcDir := "SRC/LEAN/APPS"
   root := `SafePdfWorker
   moreLinkObjs := #[workerSandbox]
+  moreLinkArgs := workerWinLinkArgs false
 
 /-- Test-only (task 12.2b): the worker's startup and confinement followed by probes that must
 fail (open a file, connect to 127.0.0.1, read the parent's environment, spawn a process).
@@ -258,6 +284,7 @@ lean_exe «worker-probe» where
   srcDir := "SRC/LEAN/APPS"
   root := `SafePdfWorkerProbe
   moreLinkObjs := #[workerSandboxProbe]
+  moreLinkArgs := workerWinLinkArgs true
 
 /-- The default executables, built by a plain `lake build`: `extract`, `inspect`, `worker` and
 `worker-probe`. They are not default targets themselves because probe-lean (VeriLib's
