@@ -532,6 +532,40 @@ had already fixed the bad-page and same-pass wording and removed bib-lean.
   flag; the guards cover the decoder; no listed claim is wider than its theorem; the gate,
   the guards and CI are green (ledger Phase 22).
 
+### Phase 20 — Windows port, part 1 (no Windows machine needed)
+
+(Added 2026-12-14 at the human's request.) Bring SafePDF — inspector, confined worker, Tk
+viewer — to `windows-x86_64`, with every step done from a Linux checkout: Windows execution
+happens only on GitHub's `windows-latest` runners, driven by pushes and watched runs.
+
+- A `windows` CI job: the pinned toolchain, `lake build`, tests and the fuzz smoke green;
+  a `.gitattributes` keeps goldens byte-stable on CRLF checkouts.
+- Windows worker confinement: the **spawner** applies it at process creation (restricted
+  token or AppContainer plus a job object carrying the memory/CPU fences), and the worker
+  **verifies** its confinement and keeps refusing to serve unconfined (exit 4) — the
+  inverse of the Linux/macOS self-confinement, decided and recorded first (ledger 20.1).
+  Confinement probes run on the Windows runner.
+- Stop reasons without POSIX signals (exit codes and NTSTATUS crash values); the Tk viewer
+  against the same pinned Tcl/Tk 9.0.4 sources; `windows-x86_64` release artifacts (the
+  inspector archive and a full `SafePDF-windows-x86_64.zip` bundle job).
+- Honest docs: built and CI-checked, not yet verified on a Windows machine (that is
+  Phase 21); unsigned, so SmartScreen warns; what the confinement covers and what not.
+- **M20**: the Windows CI job green on every suite; the confinement probes pass on the
+  runner; a release dry run builds the Windows artifacts; the existing platforms stay
+  green (ledger Phase 20).
+
+### Phase 21 — Windows port, part 2 (on the Windows machine; gated)
+
+Machine-gated: the ledger phase's preflight must see Windows (`uname -s` →
+`MINGW*`/`MSYS*`/`CYGWIN*`, or `%OS%` = `Windows_NT`) before any task of it is selected;
+on Linux or macOS the loop finishes Phase 20, records one Blocked line and ends. On the
+machine: the full local gate, interactive viewer verification over the pinned corpus
+subset, local confinement and stop-reason verification, the fresh-unzip user experience
+(SmartScreen recorded; code signing put to the human), the fixes that fall out, and the
+docs flip from "CI-checked" to "verified", naming machine, OS build and commit.
+
+- **M21**: ledger Phase 21.
+
 ### Tier 2 / later
 CCITT fax + JBIG2 (in Lean), JPEG 2000, Type 3 fonts, Separation/DeviceN, blend modes,
 optional content groups, tagged-PDF reading order, accessibility export.
@@ -664,11 +698,14 @@ safe-pdf/
 4. Phase 18 (audit response, §6) is done and on main: the external audit's issues #41–#45
    and the Linux-test issues #48–#49 are closed; the Tcl pipe/`interp` hardening, the App
    Sandbox and a TSYNC-free filter for Rosetta stay the human's to schedule.
-5. Phase 19 (store review response + the Guide's layout, §6) is the loop's current scope
-   (`Loop scope: phases 19–19`): the spec and UX fixes run first on the current layout;
-   the tree move runs last, alone in its wave, independent of the open phase PRs (the
-   human, 2026-12-14). The store-page and certificate findings are the human's with the
-   store; the next release is tagged on main and re-certified.
+5. Phase 19 (store review response + the Guide's layout, §6) merged into main (PR #50,
+   2026-12-15) with the tree move: everything maintained lives under `SRC/`. The
+   store-page and certificate findings are the human's with the store; the next release is
+   tagged on main and re-certified.
 6. Phase 22 (review response II, §6) incorporated PR #40 and merged into main through
    PR #54. Phase 19 tasks 19.m1–19.m6 bring those fixes into the new layout and check
    both milestones together before PR #50 returns to review.
+7. Phases 20–21 (Windows port, §6) are the loop's scope (`Loop scope: phases 20–21`).
+   Phase 20 runs entirely from a Linux checkout — Windows execution only on `windows-latest`
+   CI; Phase 21 is gated on a real Windows machine and is skipped, with one Blocked line,
+   anywhere else.

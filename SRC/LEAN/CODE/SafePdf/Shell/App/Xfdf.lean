@@ -1257,7 +1257,10 @@ private def roundTrip (s : Store) : Option Store :=
 def exportTarget (path : String) : String :=
   ((path : System.FilePath).withExtension "xfdf").toString
 
-#guard exportTarget "/tmp/x/paper.pdf" == "/tmp/x/paper.xfdf" && exportTarget "a.b.PDF" == "a.b.xfdf"
+-- On Windows `FilePath` joins the parent and the new name with `\` (task 20.2).
+#guard exportTarget "/tmp/x/paper.pdf" ==
+    (if System.Platform.isWindows then "/tmp/x\\paper.xfdf" else "/tmp/x/paper.xfdf") &&
+  exportTarget "a.b.PDF" == "a.b.xfdf"
 
 /-- **The status after an import** of `name`: added, already present and skipped counts, and
 the first skipped annotation (`first`: its element and reason). -/

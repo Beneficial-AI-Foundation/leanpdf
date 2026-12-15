@@ -283,6 +283,88 @@ byte-equal to in-process rendering through the confined worker.
 * Running the worker inside an already sandboxed app (e.g. a future App-Sandboxed macOS
   shell) may make `sandbox_init` fail; the worker then refuses to serve (task 11.x decides).
 
+### Windows confinement
+
+Phase 20 (ledger Decisions 2026-12-15 (20.1)(a) and (20.4)). Everything in this section was
+built and checked on GitHub's Windows runner (Windows Server, x86_64), and verified on one
+Windows machine (Phase 21, [windows-verification.md](windows-verification.md)): Windows 11 Pro
+Insider Preview build 26300, **ARM64**, a QEMU virtual machine with UAC off, the x86_64 build
+under emulation, on 2026-12-15. There the probes pass (commit `9194a75`), Process Explorer shows
+the inner worker at Integrity AppContainer in a job limited to one active process, and a worker
+killed from outside is reported with its mapped stop reason and replaced (commit `78a6133`). Native x86_64 Windows is covered
+by the CI runner only. On both, the parent was an elevated administrator (the runner's user; UAC
+off on the machine); the AppContainer does not depend on the parent's rights.
+
+**Two stages, which inverts the self-confinement of Linux and macOS.** A Windows process cannot
+put itself into an AppContainer after it has started, and Lean's `IO.Process.spawn` cannot pass
+a token, a job object or AppContainer capabilities. So the client starts `worker.exe` exactly as
+on the other platforms (pipes, empty environment), and that first process, **stage 1**, checks
+the empty environment (exit 3 otherwise), never reads stdin and never touches document bytes:
+it starts a second copy of itself, **stage 2**, inside the confinement below, waits for it and
+passes on its exit code. Stage 2 checks its own confinement before it reads a request — that it
+is in an AppContainer with zero capabilities, inside a job with the limits below — removes its
+token privileges, and **exits 4 if any check fails**, the same contract as elsewhere. The
+mechanism line it reports on the runner starts `Windows AppContainer SafePDF.Worker (…,
+0 capabilities, low integrity, …) + job object (1 active process, kill on close, …)`.
+
+**The confinement.** Stage 2 runs in the AppContainer `SafePDF.Worker` with **zero
+capabilities** (low integrity), inside a job object that stage 1 alone holds: kill on close (so
+killing stage 1 kills stage 2), **one active process**, die on unhandled exception, every UI
+restriction (desktop, handles, clipboard, global atoms, system parameters, display settings,
+exit Windows) and a commit limit. Child processes are restricted and dynamic code is
+prohibited. Stage 2 receives only `LOCALAPPDATA` (AppContainer creation fails without it; the
+system adds `TEMP`/`TMP`) and deletes every variable before it serves.
+
+* **What it blocks:** the user's files (every file and registry key that does not grant
+  `ALL APPLICATION PACKAGES`); the network (no network capability); starting new processes
+  (`cmd.exe` is denied); opening other processes (the parent is denied); the desktop and the
+  clipboard (the job's UI limits).
+* **What it does not block:** files that grant `ALL APPLICATION PACKAGES` read access, such as
+  `C:\Windows`, `System32` and `Program Files`, are readable from an AppContainer by design;
+  the kernel's and win32k's system-call surface (Windows has no seccomp analogue); and stage 1,
+  which runs unconfined but reads no document bytes.
+* **Fences.** Memory: a watchdog thread in stage 2 exits with **6** when the process's private
+  bytes pass the limit; the job's commit limit (stage 1's commit at start + 2 × the limit) is
+  the kernel backstop behind it. CPU: a watchdog exits with **7** when a request passes its
+  CPU-time limit (the job's own time limit cannot be re-armed per request from inside stage 2).
+  The client's 20 s deadline, which kills the worker, stays the outer fence.
+* **Footprint.** Stage 1 creates an AppContainer profile (`CreateProcessW` fails with only the
+  derived SID): a per-user registry mapping and the folder
+  `%LOCALAPPDATA%\Packages\safepdf.worker`.
+* **Measured oddities.** Reading an OS file (`hosts`) from stage 2 is **denied**, not only
+  contained (the removed `SeChangeNotifyPrivilege` is suspected, untested). `socket()` fails with
+  WSA error 10106 before any connect, so the probes do not exercise the AppContainer's own
+  network isolation; the cause is unexplained.
+* **Windows on ARM: weaker, and the viewer says so** (ledger Decisions 2026-12-15 (21.5b),
+  the human's choice). SafePDF ships only an x86_64 build, which Windows on ARM runs under
+  emulation. Two things differ there, and only when Windows reports x64 code on an ARM64
+  machine (`IsWow64Process2`'s native machine plus `GetProcessInformation
+  (ProcessMachineTypeInfo)`; neither alone can tell):
+  * Windows adds `PROCESSOR_ARCHITECTURE=AMD64` to every emulated process, whatever the parent
+    passed (measured: a client's `ARM64` or `amd64` comes out as `AMD64`). Stage 1 does not count
+    that one entry, exactly that name and value, at most once. Any other entry still makes it
+    exit 3. The entry cannot carry anything from the client, because Windows overwrites it.
+  * **Dynamic code is allowed in stage 2.** The emulator translates x64 code at run time, and
+    with the mitigation on, stage 2 dies at once (status 0xC0000604). Everything else above holds
+    under emulation, measured with the confinement probe on Windows 11 ARM64 (build 26300). The
+    cost is that a memory-safety bug in the worker's native code (the image decoders) is easier
+    to exploit, because injected code can be made executable. The worker stays confined as
+    above.
+  * **The memory backstop is 64 MiB higher.** The emulator makes stage 2 start about 16 MiB
+    larger than stage 1, whose commit the job's limit is based on. Without the margin a large
+    allocation reaches that limit before the watchdog sees it, and the worker dies with "out of
+    memory" (exit 1), not with the memory fence's status 6. The watchdog's own limit is unchanged.
+  Stage 2's mechanism line then says `dynamic code allowed (x64 emulation on an ARM64 machine)`
+  and names the accepted entry. The viewer shows a warning at startup that lists what still
+  holds and what is off, and keeps a note in its status line. On native x86_64 Windows stage 2
+  requires the mitigation (it exits 4 without it), and the test suite fails on a GitHub x64
+  runner that reports emulation.
+* **Probes on a machine** (2026-12-15, commit 9194a75, Windows 11 Pro Insider build 26300, ARM64 VM,
+  x64 emulation; ledger row 21.3a): `SRC/TOOLS/worker-confinement-test.sh --no-build` printed
+  `worker-confinement-test: PASS` (exit 0). Its confinement line begins `Windows AppContainer
+  SafePDF.Worker (…, 0 capabilities, low integrity, …) + job object (…)` and says
+  `dynamic code allowed (x64 emulation on an ARM64 machine)`.
+
 ### 2.5 Evidence beyond the proofs
 
 Proofs show we meet *our* spec; testing ties the spec to the world (§7): differential

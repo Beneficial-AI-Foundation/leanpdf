@@ -255,6 +255,24 @@ x86_64 download runs under Rosetta: there the inspector is fully functional, but
 not render pages, because the document worker refuses to run without its sandbox (Rosetta
 rejects its seccomp filter) — the safe choice.
 
+Windows (x86_64): `SafePDF-windows-x86_64.zip` (the viewer, the confined document worker, the
+inspector and a bundled Tcl/Tk 9.0.4) and the `windows-x86_64` inspector archive are built by
+`release.yml` on GitHub's Windows runner, which also runs every test suite, the worker
+confinement probes and a viewer smoke test through the confined worker. They were also
+verified on one Windows machine (Phase 21, [SRC/DOC/windows-verification.md](SRC/DOC/windows-verification.md)):
+Windows 11 Pro Insider Preview build 26300, **ARM64**, in a QEMU virtual machine with UAC off,
+where the x86_64 build runs under emulation. There every test suite passed (at commit
+`78a6133`), the viewer was checked by hand, the worker was seen inside its AppContainer and job,
+and the zip, downloaded and unpacked as a user would, ran from Explorer (all on 2026-12-15; the
+record names the commit of each check). Native x86_64 Windows is covered by GitHub's CI
+runners only. The zip is **not signed**: SmartScreen may warn when it is first started, and a
+PC with Smart App Control turned on may block it. Only x86_64 is built: on Windows on
+ARM the x86_64 build runs under emulation, and there the document worker runs **with one
+protection fewer**: it may create executable code at run time, because the emulator needs to.
+The viewer warns about this at startup. The rest of the confinement holds (measured on Windows 11
+ARM64). How the worker is confined on Windows, and what that does not cover:
+[SRC/DOC/safety.md](SRC/DOC/safety.md#windows-confinement).
+
 ## Requirements
 
 * [elan](https://github.com/leanprover/elan); the toolchain is pinned in `lean-toolchain`
@@ -265,6 +283,10 @@ rejects its seccomp filter) — the safe choice.
   macOS 26 SDK to build).
 * For the Tk viewer only: Tcl/Tk development files (Debian/Ubuntu `tk-dev`, Tk 8.6 or 9.0;
   macOS `brew install tcl-tk`).
+* On Windows: [MSYS2](https://www.msys2.org) with the CLANG64 packages (clang, make, pkgconf,
+  zlib), for the worker's C file (without it the worker builds as a stub that always refuses
+  to serve) and for building Tcl/Tk 9.0.4 and the Tk viewer
+  ([SRC/DOC/viewer.md](SRC/DOC/viewer.md)).
 * Python 3 (standard library only) for the corpus and differential scripts.
 
 ## Build, test, run

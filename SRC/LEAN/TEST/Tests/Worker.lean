@@ -1,6 +1,7 @@
 import SafePdf.Api
 import SafePdf.Shell.Worker.Client
 import SafePdf.Shell.Worker.Serve
+import SafePdf.Shell.Worker.ExeName
 import Tests.OptionalContent
 
 /-!
@@ -44,9 +45,10 @@ executable (`.lake/build/bin/worker`, a default build target) through
   worker with a 64 MiB ceiling asked for a ~124 MB render is ended (the watchdog: status 6;
   on Linux possibly an allocation failure under the rlimit backstop) instead of answering, while one with the
   viewer's ceiling renders the same page; a worker with a 1 s CPU fence that busy-loops 4 s
-  before a render (`--test-spin-ms`) is ended by `SIGXCPU` before the loop ends, while four
+  before a render (`--test-spin-ms`) is ended by `SIGXCPU` before the loop ends (on Windows,
+  task 20.4: the watchdogs, status 6 and status 7 exactly), while four
   requests of 0.6 s each (2.4 s in all) are answered: the fence is per request. Task 12.c1:
-  the 64 MiB case, and every fence check that fails, is run once more with the worker's
+  the 64 MiB case (and on Windows the CPU case), and every fence check that fails, is run once more with the worker's
   stderr piped (`diagnose`) and its lines printed (`worker stderr: …`): the fences installed
   and the step that ended it.
 -/
@@ -65,7 +67,7 @@ def check (what : String) (ok : Bool) : IO Nat := do
 
 /-- The worker executable (absolute: the worker runs with `/` as working directory). -/
 def workerExe : IO (Option System.FilePath) := do
-  let p : System.FilePath := ".lake/build/bin/worker"
+  let p : System.FilePath := ".lake/build/bin" / SafePdf.Shell.Worker.workerFileName
   if ← p.pathExists then return some (← IO.FS.realPath p) else return none
 
 /-- A short description of a response, for failure messages. -/
@@ -545,6 +547,11 @@ def fences (exe : System.FilePath) : IO Nat := do
     (match r with | .error (.exited _) => true | _ => false))
   f := f + (← check s!"the ended worker exited with a failure status ({code})"
     (match code with | some k => k != 0 | none => false))
+  -- Task 20.4: on Windows the watchdog's status is the only way the fence ends the worker
+  -- (the job's commit limit is its backstop and must not be reached first).
+  if System.Platform.isWindows then
+    f := f + (← check s!"Windows: the memory watchdog ended the worker with status 6 ({code})"
+      (code == some 6))
   let big : Protocol.StartConfig := { noSubst := true, memLimitMiB := 2048 }
   let c ← spawn exe (start := big)
   discard <| c.request (.openDoc bytes true) (some 10000)
@@ -567,7 +574,12 @@ def fences (exe : System.FilePath) : IO Nat := do
     (match r with | .error (.exited _) => t1 - t0 < 3900 | _ => false)
   let k := k + (← check s!"ended by SIGXCPU or with a failure status ({code})"
     (match code with | some k => k != 0 | none => false))
-  if k > 0 then diagnose exe spin4 [.openDoc bytes true, .render 0 1 0 none, .quit] 20000
+  -- Task 20.4: on Windows the CPU watchdog ends the worker with status 7 (Decisions 20.1 (a)).
+  let k := k + (← if System.Platform.isWindows then
+      check s!"Windows: the CPU watchdog ended the worker with status 7 ({code})" (code == some 7)
+    else pure 0)
+  if k > 0 || System.Platform.isWindows then
+    diagnose exe spin4 [.openDoc bytes true, .render 0 1 0 none, .quit] 20000
   f := f + k
   -- Per request: four 0.6 s requests under the same 1 s fence are all answered.
   let spin06 : Protocol.StartConfig := { noSubst := true, cpuLimitS := 1, spinMs := 600 }

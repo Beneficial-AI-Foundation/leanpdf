@@ -2,6 +2,7 @@ import SafePdf.Api
 import SafePdf.Shell.Read
 import SafePdf.Shell.Fonts
 import SafePdf.Shell.Worker.Client
+import SafePdf.Shell.Worker.ExeName
 import SafePdf.Shell.Ffi.Flat
 import SafePdf.Shell.Views.Common
 import SafePdf.Shell.App.Toolbar
@@ -298,8 +299,8 @@ def workerStart : IO Worker.Protocol.StartConfig := do
 
 /-- **Opens a document from its bytes** (the GUI's capped read or the caller's buffer): parses
 it in this process (`Api.openBytes`, the viewer's limits; `strict`: no repair path) and starts
-its worker session with the bytes. `worker` is the worker executable (`""`: `worker` next to
-this process's executable), `deadlineMs` the request deadline (0: `defaultDeadlineMs`),
+its worker session with the bytes. `worker` is the worker executable (`""`: `worker`,
+`worker.exe` on Windows, next to this process's executable), `deadlineMs` the request deadline (0: `defaultDeadlineMs`),
 `stallMs` a test hook (the worker sleeps before each render). A relative `worker` is resolved
 against the current directory. Throws an `IO.userError` with the
 English error text when the bytes do not open or there is no worker executable. -/
@@ -310,7 +311,7 @@ def openBytes (bytes : ByteArray) (worker : String) (deadlineMs : USize) (strict
   let api ← match Api.openBytes bytes { limits, allowRepair } with
     | .ok d => pure d
     | .error e => throw (IO.userError e.openMessage)
-  let exe : System.FilePath ← if worker.isEmpty then pure ((← IO.appDir) / "worker")
+  let exe : System.FilePath ← if worker.isEmpty then pure ((← IO.appDir) / Worker.workerFileName)
     else pure worker
   -- The session starts the worker with `/` as working directory: a relative path would name
   -- another file there (and exec would fail), so it is made absolute here.

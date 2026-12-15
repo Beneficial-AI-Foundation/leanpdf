@@ -675,6 +675,10 @@ structure State where
   worker : Option Worker.ClientApp.Session := none
   /-- Why there is no worker session (shown in the status line after every open). -/
   workerNote : String := ""
+  /-- Task 21.5c: why the previous document worker stopped, when it was found dead and replaced
+  between requests (`"; the previous document worker stopped: …"`), else empty; cleared when
+  another document is opened. -/
+  workerStopNote : String := ""
   /-- Bumped whenever the document the pages are rendered from changes (an open, a preview of
   edited saved marks, Close): the worker's document id. -/
   srcSerial : Nat := 0
@@ -3236,6 +3240,11 @@ was obtained (render time, "from cache", "rendering…"), notes (zoom limited, c
 view mode (task 9.3), the open file's flags (task 22.4, `State.flagNote`) and the open notes;
 or the page's render error. -/
 def showStatus (st : IO.Ref State) (how : String) : App Unit := do
+  -- Task 21.5c: a worker found dead and replaced between requests: its stop reason stays in
+  -- the status line (`State.workerStopNote`) until the next one or another document.
+  if let some w := (← App.getRef st).worker then
+    if let some text ← w.takeLastStop then
+      App.modifyRef st ({ · with workerStopNote := s!"; the previous document worker stopped: {text}" })
   let s ← App.getRef st
   let some path := s.path | return
   let some sl := slotOf s s.page | return
@@ -3256,7 +3265,7 @@ def showStatus (st : IO.Ref State) (how : String) : App Unit := do
         s!"; zoom limited to {Budget.ceilings.pagePixels / 1048576} Mpx per page" else "") ++
       (if vp.cropped then s!"; cropped to {limits.maxPageSide} px per side" else "")
     setStatus s!"{path}: {page}, {pct}% ({modeName s.zoomSel}), \
-      rotation {View.rotDeg s.rot}, {w}x{h} px, {how}{notes}{modeNote s}{s.flagNote}{s.openNote}"
+      rotation {View.rotDeg s.rot}, {w}x{h} px, {how}{notes}{modeNote s}{s.flagNote}{s.openNote}{s.workerStopNote}"
 
 /-- Shows the current page in the toolbar's page field (`Toolbar.entryText`: the number, or
 the label when the document has labels) and the "of N" label next to it (task 9.7). -/
@@ -4167,7 +4176,7 @@ def resetOpenView (st : IO.Ref State) : App Unit := do
   setFullScreen st false
   applyChrome st (false, false, false)
   App.modifyRef st fun s => { s with scroll := s.defaultView.1, spread := s.defaultView.2, rtl := false,
-                                     zoomSel := .auto, docTitle := none, openNote := "",
+                                     zoomSel := .auto, docTitle := none, openNote := "", workerStopNote := "",
                                      afterFullScreen := .useNone }
   syncViewVars (← App.getRef st)
 
@@ -4928,7 +4937,10 @@ def confirmDiscard (st : IO.Ref State) (what : String) : App Bool := do
 /-- The proposed export file of the PDF `path`: `STEM.xfdf` next to it. -/
 def xfdfTarget (path : String) : String := Xfdf.exportTarget path
 
-#guard xfdfTarget "/tmp/x/paper.pdf" == "/tmp/x/paper.xfdf" && xfdfTarget "a.b.PDF" == "a.b.xfdf"
+-- `FilePath` joins with `\` on Windows (task 20.3; as `Xfdf.exportTarget`'s own `#guard`).
+#guard xfdfTarget "/tmp/x/paper.pdf" ==
+    (if System.Platform.isWindows then "/tmp/x\\paper.xfdf" else "/tmp/x/paper.xfdf") &&
+  xfdfTarget "a.b.PDF" == "a.b.xfdf"
 
 /-- The status line after an import of `name`: added, already present and skipped counts, and
 the first skipped annotation's reason. -/
@@ -6746,6 +6758,27 @@ def startWorker (deadlineMs : Option Nat) : App (Option Worker.ClientApp.Session
   let ses ← Worker.ClientApp.Session.start { limits, deadlineMs, start := ← workerStart }
   return (some ses, "")
 
+/-- The status-line note while the viewer runs under x64 emulation on ARM64 (`Op.x64Emulated`,
+ledger Decisions 2026-12-15 (21.5b)). -/
+def emulationNote : String :=
+  "x64 emulation on ARM64: the document worker runs without its dynamic-code protection"
+
+/-- The title of the startup warning under x64 emulation (`emulationWarning`). -/
+def emulationTitle : String := "Weaker protection under x64 emulation"
+
+/-- The startup warning under x64 emulation on ARM64 (ledger Decisions 2026-12-15 (21.5b)):
+what still holds, the one protection that is off, what that costs, and the alternative. -/
+def emulationWarning : String :=
+  "SafePDF is an x64 program running under emulation on an ARM64 PC.\n\n" ++
+  "Still in force: the document worker that reads each PDF runs in an AppContainer with no " ++
+  "capabilities and in a job object with memory and CPU limits. It cannot read or write your " ++
+  "files, use the network, start programs or open other processes.\n\n" ++
+  "Turned off: the worker cannot be forbidden to create executable code at run time, because " ++
+  "Windows' x64 emulator needs to. A memory-safety bug in the worker's native code (its image " ++
+  "decoders) would be easier to turn into running an attacker's code inside the worker. It " ++
+  "would still be confined as above.\n\n" ++
+  "On an x86_64 Windows PC this protection stays on. For documents you do not trust, prefer one."
+
 /-- Parses a window size `WxH` (`SAFEPDF_VIEWER_GEOMETRY`), each side 200–10000 pixels. -/
 def parseGeometry (g : String) : Option (Nat × Nat) :=
   match g.splitOn "x" with
@@ -6908,6 +6941,9 @@ def program (args : List String) (hooks : Hooks := {}) : App UInt32 := do
   let syncWaitMs := if smokeDir.isNone || smokeMode == "async" then
     some (if smokeMode == "async" then 0 else 100) else none
   let (worker, workerNote) ← startWorker hooks.workerDeadlineMs
+  -- Task 21.5b: under x64 emulation the worker runs without its dynamic-code mitigation; say so.
+  let emulated ← if worker.isSome then App.perform .x64Emulated else pure false
+  let workerNote := if emulated then emulationNote else workerNote
   let init : State := { smokeDir, smokeMode, subst, syncWaitMs, worker, workerNote }
   let st ← match hooks.state with
     | some r => do App.setRef r init; pure r
@@ -6918,6 +6954,8 @@ def program (args : List String) (hooks : Hooks := {}) : App UInt32 := do
   if let some e := built then
     App.eprintln s!"viewer: cannot build the window: {e}"
     return 3
+  if emulated then
+    guarded (discard <| choose emulationTitle emulationWarning "ok" [("ok", "Continue")])
   if let some f := file then
     guarded do openFile st (← App.perform (.cliGrant f false))
   let s0 ← App.getRef st

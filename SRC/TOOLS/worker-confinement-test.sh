@@ -20,8 +20,12 @@
 # in-process rendering is the `worker` suite of `lake exe tests`; the same checks as here
 # are the `worker-confinement` suite.
 #
-# Linux: the seccomp filter in SRC/NATIVE/c/worker_sandbox.c has not been run on Linux yet (written on
-# macOS); a failure here on Linux is the first real test of it.
+# Windows (task 20.4; Git Bash in the `windows` job of .github/workflows/windows.yml): the same
+# three steps with `.exe` names. The probe's confined child is the worker's stage 2 (AppContainer
+# SafePDF.Worker + job object); its file probes are the user file, a repository file and the
+# user's temporary directory, an OS file (hosts) may be read (contained) or denied, it spawns cmd.exe and
+# opens the parent process instead of prlimit64, and three weakened workers must refuse to
+# serve (exit 4). See SafePdf.Shell.Worker.Probe.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,8 +43,13 @@ if [ "$build" = 1 ]; then
   lake build worker worker-probe
 fi
 
-worker="$repo/.lake/build/bin/worker"
-probe="$repo/.lake/build/bin/worker-probe"
+# Task 20.4: on Windows (Git Bash) the executables end in .exe.
+win=0
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) win=1 ;; esac
+exe=""
+[ "$win" = 1 ] && exe=".exe"
+worker="$repo/.lake/build/bin/worker$exe"
+probe="$repo/.lake/build/bin/worker-probe$exe"
 pdf="$repo/SRC/TEST/golden/text/latin.pdf"
 for f in "$worker" "$probe"; do
   [ -x "$f" ] || { echo "missing $f (run without --no-build)" >&2; exit 2; }
@@ -68,6 +77,12 @@ code=$?
 set -e
 if [ "$code" = 0 ]; then
   echo "confined and served until end of input: exit 0 (ok)"
+  [ -n "$err" ] && echo "stderr: $err"
+elif [ "$win" = 1 ] && [ "$code" = 3 ]; then
+  # Git Bash cannot start a Windows program with an empty environment: its runtime adds
+  # variables such as SYSTEMROOT to every native child, so the worker refuses (exit 3). The
+  # empty-environment start is the probe's confined child below and the `worker` suite.
+  echo "skipped on Windows: Git Bash's env -i still passes variables (exit 3: $err)"
 else
   echo "FAIL: exit $code: $err"
   status=1

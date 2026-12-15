@@ -29,11 +29,37 @@ behind Lean's sysroot) is copied from the sibling project bib-lean's `lakefile.l
 author/organisation), reduced to Tcl/Tk.
 -/
 
+/-- Windows only (task 20.6; ledger Decisions 2026-12-15 (20.1) (c)): the MSYS2 **CLANG64**
+environment the viewer's Tcl/Tk is built in, e.g. `C:/msys64/clang64`. Taken from the
+environment variable `SAFEPDF_CLANG64` (a Windows path, forward slashes allowed), else
+`C:/msys64/clang64` when that directory exists; `none` off Windows or when neither is there.
+
+CLANG64 because its C runtime and compiler match Lean's Windows toolchain: `lean.exe` imports
+`ucrtbase.dll` (UCRT, not `msvcrt.dll`) and ships `libc++.dll`, i.e. it was built with MSYS2's
+clang/UCRT environment. The viewer build takes two programs from it: `bin/pkg-config.exe`
+(`pkgConfig`, which reads the built Tcl/Tk's `tk.pc` through `PKG_CONFIG_PATH`) and
+`bin/clang.exe` (`tkShim`). Lean's own clang cannot compile the shim: its Windows sysroot has
+no C library or Windows SDK headers, and its reduced clang resource directory lacks headers
+the MinGW C library headers include (`mm_malloc.h`), so the shim needs the environment's
+compiler with its own headers. The object is linked by Lean's clang/lld like every other. -/
+def winClang64 : IO (Option FilePath) := do
+  unless Platform.isWindows do return none
+  if let some d ← IO.getEnv "SAFEPDF_CLANG64" then
+    unless d.isEmpty do return some d
+  let d : FilePath := "C:/msys64/clang64"
+  return if ← d.isDir then some d else none
+
 /-- Runs `pkg-config` with `args` and splits its output into words. `none` when
 `pkg-config` or the package is missing (with the error text when `loud`). On macOS,
 Homebrew's keg directories for `tcl-tk` are appended to `PKG_CONFIG_PATH` in case the
-formula is not linked into `/opt/homebrew/lib/pkgconfig`. -/
+formula is not linked into `/opt/homebrew/lib/pkgconfig`. On Windows the program is the
+CLANG64 environment's `bin/pkg-config.exe` (`winClang64`) when there is one, so neither a
+`pkg-config` elsewhere on `PATH` nor `PATH` itself matters; `PKG_CONFIG_PATH` must name the
+built Tcl/Tk's `lib/pkgconfig` (a Windows path). -/
 def pkgConfig (args : Array String) (loud : Bool := false) : IO (Option (Array String)) := do
+  let cmd := match ← winClang64 with
+    | some env => (env / "bin" / "pkg-config.exe").toString
+    | none => "pkg-config"
   let kegs := #["/opt/homebrew/opt/tcl-tk/lib/pkgconfig", "/usr/local/opt/tcl-tk/lib/pkgconfig"]
   let old := (← IO.getEnv "PKG_CONFIG_PATH").getD ""
   let path := if System.Platform.isOSX then
@@ -41,7 +67,7 @@ def pkgConfig (args : Array String) (loud : Bool := false) : IO (Option (Array S
     else old
   try
     let out ← IO.Process.output
-      { cmd := "pkg-config", args, env := #[("PKG_CONFIG_PATH", some path)] }
+      { cmd, args, env := #[("PKG_CONFIG_PATH", some path)] }
     if out.exitCode != 0 then
       if loud then IO.eprintln s!"pkg-config {" ".intercalate args.toList} failed: {out.stderr}"
       return none
@@ -74,6 +100,13 @@ def systemLibDirs : IO (Array String) := do
 Link flags of the viewer's Tcl/Tk (`pkg-config --libs tk`), computed once when the lakefile
 is elaborated (re-run with `lake -R` if Tk moves). Empty, silently, when Tk is missing:
 only the `viewer` executable uses them.
+
+On Windows (task 20.6) the flags are `tk.pc`'s as they are: `-L<prefix>/lib` and the import
+libraries of the Tcl/Tk 9.0.4 built under MSYS2 CLANG64 from the pinned sources
+(`.github/workflows/windows.yml`, job `windows-viewer`), which Lean's clang/lld links
+directly. Set `PKG_CONFIG_PATH` to `<prefix>/lib/pkgconfig` (and `SAFEPDF_CLANG64` unless
+MSYS2 is in `C:/msys64`) before the first `lake` call. At run time the Tcl/Tk DLLs must be next
+to the executable or on `PATH`.
 
 On Linux Lean links with its bundled `clang` + `ld.lld` and `--sysroot <toolchain>`, whose
 `lib/glibc` holds old glibc link stubs; the system library directories are not searched, so
@@ -168,22 +201,70 @@ lean_exe inspect where
   srcDir := "SRC/LEAN/APPS"
   root := `SafePdfInspect
 
-/-- `SRC/NATIVE/c/worker_sandbox.c` (task 12.2b): the worker's confinement (macOS seatbelt, Linux
-seccomp). Plain C with Lean's include directory; no pkg-config. Attached only to `worker`
-(like `tkShim` to `viewer`: an `extern_lib` would be linked into every executable). -/
-target workerSandbox pkg : FilePath := do
+/-! ## C compiler of the `buildO` targets (task 20.2; ledger Decisions 2026-12-15 (20.1) (f))
+
+Linux and macOS compile `SRC/NATIVE/c/*.c` with the system `cc` and `-fPIC`, unchanged. On
+Windows there is no guaranteed `cc`: the targets use Lean's bundled clang (`getLeanCc`) with
+the flags Lean itself compiles C with (`LeanInstall.ccFlags`: its sysroot, `-nostdinc` and
+include directories; weak, since they hold machine paths), and no `-fPIC`, which means nothing
+for PE/COFF. -/
+
+/-- The compiler of the C targets: `cc`, or Lean's bundled clang on Windows. -/
+def nativeCc : FetchM FilePath := do
+  if Platform.isWindows then getLeanCc else pure "cc"
+
+/-- Extra weak (untraced) flags of the C targets: Lean's own C flags on Windows (without
+`-fPIC`), none elsewhere. -/
+def nativeWeakArgs : FetchM (Array String) := do
+  if Platform.isWindows then
+    return (← getLeanInstall).ccFlags.filter (· != "-fPIC")
+  else return #[]
+
+/-- `-fPIC` off Windows, nothing on Windows. -/
+def nativePic : Array String := if Platform.isWindows then #[] else #["-fPIC"]
+
+/-- The worker's confinement object `oFile` from `SRC/NATIVE/c/worker_sandbox.c`, with the extra
+traced flags `defs`. Linux and macOS: the system `cc` with `-fPIC`, unchanged.
+
+Windows (task 20.4; ledger Decisions 2026-12-15 (20.1) (a), (f)): the confinement (two-stage
+worker, AppContainer + job object) needs the Windows SDK and C library headers, which Lean's
+sysroot lacks, so the object is compiled with the MSYS2 CLANG64 environment's `clang.exe`
+(`winClang64`, as `tkShim`; its MinGW-w64 headers and UCRT match Lean's toolchain) with
+`-DSAFEPDF_WIN_SDK` (traced, so a change of compiler rebuilds the object). Without a CLANG64
+environment it falls back to Lean's clang and the file's stub arm: that worker refuses to serve
+(exit 4), so a Windows `lake build` still needs only the Lean toolchain. Lean's clang/lld links
+the object either way (`workerWinLinkArgs`). -/
+def buildWorkerSandbox (pkg : Package) (oFile : FilePath) (defs : Array String) :
+    FetchM (Job FilePath) := do
   let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "worker_sandbox.c"
-  let oFile := pkg.buildDir / "c" / "worker_sandbox.o"
-  buildO oFile src #["-I", (← getLeanIncludeDir).toString] #["-fPIC", "-O2", "-Wall", "-Wextra"]
-    "cc" getLeanTrace
+  if Platform.isWindows then
+    if let some env ← winClang64 then
+      let weak := #["--target=x86_64-w64-windows-gnu", "-I", (← getLeanIncludeDir).toString]
+      return ← buildO oFile src weak (#["-O2", "-Wall", "-Wextra", "-DSAFEPDF_WIN_SDK"] ++ defs)
+        (env / "bin" / "clang.exe") getLeanTrace
+  buildO oFile src (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
+    (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ defs) (← nativeCc) getLeanTrace
+
+/-- `SRC/NATIVE/c/worker_sandbox.c` (task 12.2b): the worker's confinement (macOS seatbelt, Linux
+seccomp, Windows AppContainer + job object). Plain C with Lean's include directory; no
+pkg-config. Attached only to `worker` (like `tkShim` to `viewer`: an `extern_lib` would be
+linked into every executable). -/
+target workerSandbox pkg : FilePath := do
+  buildWorkerSandbox pkg (pkg.buildDir / "c" / "worker_sandbox.o") #[]
 
 /-- The same file compiled with `-DSAFEPDF_WORKER_PROBE` (adds the TCP probe), for the
 test-only `worker-probe` executable. -/
 target workerSandboxProbe pkg : FilePath := do
-  let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "worker_sandbox.c"
-  let oFile := pkg.buildDir / "c" / "worker_sandbox_probe.o"
-  buildO oFile src #["-I", (← getLeanIncludeDir).toString]
-    #["-fPIC", "-O2", "-Wall", "-Wextra", "-DSAFEPDF_WORKER_PROBE"] "cc" getLeanTrace
+  buildWorkerSandbox pkg (pkg.buildDir / "c" / "worker_sandbox_probe.o") #["-DSAFEPDF_WORKER_PROBE"]
+
+/-- Windows only (task 20.4): the import libraries of the confinement object, from Lean's
+sysroot: `advapi32` (tokens, SIDs, privileges), `shell32` and `ole32` (the LocalAppData folder) and `userenv` (the AppContainer profile and SID; linked
+rather than resolved at run time: `userenv.dll` is a System32 DLL, found without `PATH`).
+`worker-probe` adds `ws2_32` (its TCP probes). Nothing elsewhere. -/
+def workerWinLinkArgs (probe : Bool) : Array String :=
+  if Platform.isWindows then
+    #["-ladvapi32", "-luserenv", "-lshell32", "-lole32"] ++ (if probe then #["-lws2_32"] else #[])
+  else #[]
 
 /-- The document worker (tasks 12.2a, 12.2b): confines itself, then serves a document received
 as bytes over stdin/stdout. -/
@@ -191,6 +272,7 @@ lean_exe worker where
   srcDir := "SRC/LEAN/APPS"
   root := `SafePdfWorker
   moreLinkObjs := #[workerSandbox]
+  moreLinkArgs := workerWinLinkArgs false
 
 /-- Test-only (task 12.2b): the worker's startup and confinement followed by probes that must
 fail (open a file, connect to 127.0.0.1, read the parent's environment, spawn a process).
@@ -202,6 +284,7 @@ lean_exe «worker-probe» where
   srcDir := "SRC/LEAN/APPS"
   root := `SafePdfWorkerProbe
   moreLinkObjs := #[workerSandboxProbe]
+  moreLinkArgs := workerWinLinkArgs true
 
 /-- The default executables, built by a plain `lake build`: `extract`, `inspect`, `worker` and
 `worker-probe`. They are not default targets themselves because probe-lean (VeriLib's
@@ -215,10 +298,19 @@ so it analyses the libraries. -/
     exe.fetch
   return Job.mixArray jobs
 
-/-- The test runner. -/
+/-- Test-only (task 20.5): the portable fake worker of the `worker-stop` suite
+(`SRC/LEAN/TEST/Tests/FakeWorker.lean`), which stands in for `worker` on every platform,
+Windows included. Built through `tests`' `needs`, so `lake build tests` builds it; not a
+default target, not in `executables`, never shipped. -/
+lean_exe «worker-fake» where
+  srcDir := "SRC/LEAN/TEST"
+  root := `Tests.FakeWorker
+
+/-- The test runner. Needs `worker-fake` (the `worker-stop` suite runs it). -/
 lean_exe tests where
   srcDir := "SRC/LEAN/TEST"
   root := `Tests.Main
+  needs := #[«worker-fake»]
 
 /-- The fuzz driver. -/
 lean_exe fuzz where
@@ -229,15 +321,29 @@ lean_exe fuzz where
 
 /-- `SRC/NATIVE/c/tk_shim.c` compiled with the system C compiler, Lean's include directory and
 `pkg-config --cflags tk` (asked when this target builds, so a Tk-less machine only fails
-here). The flags are weak (not traced): they hold machine-specific include paths. -/
+here). The flags are weak (not traced): they hold machine-specific include paths.
+
+On Windows (task 20.6) the compiler is the MSYS2 CLANG64 environment's `clang.exe`
+(`winClang64`, which says why not Lean's), with its own C library headers, an explicit
+`--target=x86_64-w64-windows-gnu` (the triple of Lean's toolchain), Lean's include directory
+and `tk.pc`'s flags; not Lean's `ccFlags` (their `-nostdinc` and sysroot would hide those
+headers again). -/
 target tkShim pkg : FilePath := do
   let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "tk_shim.c"
   let oFile := pkg.buildDir / "c" / "tk_shim.o"
   let some cflags ← pkgConfig #["--cflags", "tk"] (loud := true)
     | error "tk_shim: Tcl/Tk development files not found by pkg-config (Debian/Ubuntu: \
-        apt-get install tk-dev; macOS: brew install tcl-tk)"
-  let weak := #["-I", (← getLeanIncludeDir).toString] ++ cflags
-  buildO oFile src weak #["-fPIC", "-O2", "-Wall", "-Wextra"] "cc" getLeanTrace
+        apt-get install tk-dev; macOS: brew install tcl-tk; Windows: build Tcl/Tk 9.0.4 \
+        under MSYS2 CLANG64 and set PKG_CONFIG_PATH: job windows-viewer of .github/workflows/windows.yml)"
+  if Platform.isWindows then
+    let some env ← winClang64
+      | error "tk_shim: no MSYS2 CLANG64 environment (set SAFEPDF_CLANG64, e.g. C:/msys64/clang64)"
+    let weak := #["--target=x86_64-w64-windows-gnu", "-I", (← getLeanIncludeDir).toString] ++
+      cflags
+    buildO oFile src weak #["-O2", "-Wall", "-Wextra"] (env / "bin" / "clang.exe") getLeanTrace
+  else
+    let weak := #["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs) ++ cflags
+    buildO oFile src weak (nativePic ++ #["-O2", "-Wall", "-Wextra"]) (← nativeCc) getLeanTrace
 
 /-- The native viewer (Tcl/Tk shell; `SRC/DOC/viewer.md`). Links the Tk shim and Tk itself. -/
 lean_exe viewer where

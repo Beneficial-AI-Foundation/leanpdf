@@ -493,9 +493,12 @@ def defaultTarget (path : String) : String :=
     | some d => if d.toString.isEmpty then name else (d / name).toString
     | none => name
 
-#guard defaultTarget "/tmp/x/paper.pdf" == "/tmp/x/paper-annotated.pdf"
+-- On Windows `FilePath` joins the parent and the new name with `\` (task 20.2).
+#guard defaultTarget "/tmp/x/paper.pdf" ==
+  if System.Platform.isWindows then "/tmp/x\\paper-annotated.pdf" else "/tmp/x/paper-annotated.pdf"
 #guard defaultTarget "paper.PDF" == "paper-annotated.pdf"
-#guard defaultTarget "a/b.c.pdf" == "a/b.c-annotated.pdf"
+#guard defaultTarget "a/b.c.pdf" ==
+  if System.Platform.isWindows then "a\\b.c-annotated.pdf" else "a/b.c-annotated.pdf"
 #guard defaultTarget "/tmp/x/paper-annotated.pdf" == "/tmp/x/paper-annotated.pdf"
 
 /-- The name of the temporary file of a save of `base` (task 9.r6): `.BASE.safepdf-STAMP.tmp`,
@@ -1034,8 +1037,10 @@ def seedSize : Nat := 32
 
 /-- **Fresh randomness from the operating system** for the writer's AES IVs (task 12.4):
 `seedSize` bytes of `/dev/urandom` followed by `seedSize` bytes of `IO.getRandomBytes`
-(libuv `uv_random`: `getentropy` on macOS, `getrandom` on Linux); a source that fails or
-delivers fewer bytes is left out, and an error is raised when both are. -/
+(libuv `uv_random`: `getentropy` on macOS, `getrandom` on Linux, `RtlGenRandom` on Windows);
+a source that fails or delivers fewer bytes is left out, and an error is raised when both are.
+Windows has no `/dev/urandom`, so there the seed is the `seedSize` bytes of `IO.getRandomBytes`
+alone (task 20.3). -/
 def freshSeed : IO ByteArray := do
   let dev ← try
       some <$> IO.FS.withFile "/dev/urandom" .read fun h => h.read seedSize.toUSize

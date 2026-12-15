@@ -26,7 +26,12 @@ order:
 4. **Confinement** (`confine`): macOS seatbelt (`(deny default)`), Linux seccomp-bpf
    allowlist with `no_new_privs`, the process made non-dumpable with `RLIMIT_CORE` 0 (task
    12.c1); any failure (including an unsupported platform) is an
-   error and the worker exits with status 4 — it never serves unconfined. There is no
+   error and the worker exits with status 4 — it never serves unconfined. Windows (task
+   20.4): a two-stage worker — the process the client starts (stage 1) starts itself again in
+   the zero-capability AppContainer `SafePDF.Worker` inside a job object and relays its exit
+   status; the confined process (stage 2) verifies that confinement or fails (exit 4). The
+   fences there are watchdog threads (memory: status 6; CPU time per request: status 7) with
+   the job's commit limit as backstop (`SRC/NATIVE/c/worker_sandbox.c`). There is no
    debug escape in the `worker` executable (no flag, no environment variable); the
    test-only `worker-probe` executable has an unconfined control mode.
 

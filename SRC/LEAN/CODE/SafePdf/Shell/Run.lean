@@ -3,6 +3,7 @@ import SafePdf.Shell.Run.Read
 import SafePdf.Shell.Run.Fonts
 import SafePdf.Shell.App.Tcl
 import SafePdf.Shell.Worker.Stop
+import SafePdf.Shell.Worker.ExeName
 
 /-!
 # The interpreter of `App` programs (task 17.3)
@@ -73,8 +74,11 @@ structure Backend where
   /-- Copy the permissions of the first path onto the second (a temporary file) before an
   atomic write with `keepMode`. -/
   copyMode : String → System.FilePath → IO Unit := fun _ _ => pure ()
-  /-- Our worker executable (`worker` next to this executable). -/
-  workerExe : IO System.FilePath := do return (← IO.appDir) / "worker"
+  /-- Our worker executable (`worker`, `worker.exe` on Windows, next to this executable;
+  `Worker.workerFileName`). -/
+  workerExe : IO System.FilePath := do return (← IO.appDir) / Worker.workerFileName
+  /-- Whether this process is x64 code emulated on an ARM64 machine (`Op.x64Emulated`). -/
+  x64OnArm64 : IO Bool := pure false
   /-- The worker's environment size (`Sandbox.envCount`). -/
   envCount : IO Nat := throw (unavailable "the worker sandbox")
   /-- `Sandbox.fenceRaw`. -/
@@ -339,6 +343,7 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .workerFound => do
     let exe ← c.backend.workerExe
     return (exe.toString, ← exe.pathExists)
+  | .x64Emulated => c.backend.x64OnArm64
   | .readStdin n => do (← c.backend.stdin).read n.toUSize
   | .writeStdout b fl => do
     let s ← c.backend.stdout

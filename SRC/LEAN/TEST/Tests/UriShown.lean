@@ -1,6 +1,7 @@
 import SafePdf.Api
 import SafePdf.Shell.Worker.Client
 import SafePdf.Shell.Worker.Serve
+import SafePdf.Shell.Worker.ExeName
 import SafePdf.Shell.App.Viewer
 import SafePdf.Shell.Ffi.Flat
 
@@ -92,7 +93,7 @@ def run : IO Nat := do
     | _ => f := f + (← check "links response round trip" false)
   | .error e => f := f + (← check s!"Api.pageLinks: {e.message}" false)
   -- Through the real worker.
-  let p : System.FilePath := ".lake/build/bin/worker"
+  let p : System.FilePath := ".lake/build/bin" / SafePdf.Shell.Worker.workerFileName
   unless ← p.pathExists do
     return f + (← check "worker executable at .lake/build/bin/worker (run `lake build worker`)" false)
   let c ← spawn (← IO.FS.realPath p)
