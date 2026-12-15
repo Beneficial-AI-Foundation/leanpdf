@@ -168,22 +168,45 @@ lean_exe inspect where
   srcDir := "SRC/LEAN/APPS"
   root := `SafePdfInspect
 
+/-! ## C compiler of the `buildO` targets (task 20.2; ledger Decisions 2026-12-15 (20.1) (f))
+
+Linux and macOS compile `SRC/NATIVE/c/*.c` with the system `cc` and `-fPIC`, unchanged. On
+Windows there is no guaranteed `cc`: the targets use Lean's bundled clang (`getLeanCc`) with
+the flags Lean itself compiles C with (`LeanInstall.ccFlags`: its sysroot, `-nostdinc` and
+include directories; weak, since they hold machine paths), and no `-fPIC`, which means nothing
+for PE/COFF. -/
+
+/-- The compiler of the C targets: `cc`, or Lean's bundled clang on Windows. -/
+def nativeCc : FetchM FilePath := do
+  if Platform.isWindows then getLeanCc else pure "cc"
+
+/-- Extra weak (untraced) flags of the C targets: Lean's own C flags on Windows (without
+`-fPIC`), none elsewhere. -/
+def nativeWeakArgs : FetchM (Array String) := do
+  if Platform.isWindows then
+    return (← getLeanInstall).ccFlags.filter (· != "-fPIC")
+  else return #[]
+
+/-- `-fPIC` off Windows, nothing on Windows. -/
+def nativePic : Array String := if Platform.isWindows then #[] else #["-fPIC"]
+
 /-- `SRC/NATIVE/c/worker_sandbox.c` (task 12.2b): the worker's confinement (macOS seatbelt, Linux
 seccomp). Plain C with Lean's include directory; no pkg-config. Attached only to `worker`
 (like `tkShim` to `viewer`: an `extern_lib` would be linked into every executable). -/
 target workerSandbox pkg : FilePath := do
   let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "worker_sandbox.c"
   let oFile := pkg.buildDir / "c" / "worker_sandbox.o"
-  buildO oFile src #["-I", (← getLeanIncludeDir).toString] #["-fPIC", "-O2", "-Wall", "-Wextra"]
-    "cc" getLeanTrace
+  buildO oFile src (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
+    (nativePic ++ #["-O2", "-Wall", "-Wextra"]) (← nativeCc) getLeanTrace
 
 /-- The same file compiled with `-DSAFEPDF_WORKER_PROBE` (adds the TCP probe), for the
 test-only `worker-probe` executable. -/
 target workerSandboxProbe pkg : FilePath := do
   let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "worker_sandbox.c"
   let oFile := pkg.buildDir / "c" / "worker_sandbox_probe.o"
-  buildO oFile src #["-I", (← getLeanIncludeDir).toString]
-    #["-fPIC", "-O2", "-Wall", "-Wextra", "-DSAFEPDF_WORKER_PROBE"] "cc" getLeanTrace
+  buildO oFile src (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
+    (nativePic ++ #["-O2", "-Wall", "-Wextra", "-DSAFEPDF_WORKER_PROBE"]) (← nativeCc)
+    getLeanTrace
 
 /-- The document worker (tasks 12.2a, 12.2b): confines itself, then serves a document received
 as bytes over stdin/stdout. -/
@@ -236,8 +259,8 @@ target tkShim pkg : FilePath := do
   let some cflags ← pkgConfig #["--cflags", "tk"] (loud := true)
     | error "tk_shim: Tcl/Tk development files not found by pkg-config (Debian/Ubuntu: \
         apt-get install tk-dev; macOS: brew install tcl-tk)"
-  let weak := #["-I", (← getLeanIncludeDir).toString] ++ cflags
-  buildO oFile src weak #["-fPIC", "-O2", "-Wall", "-Wextra"] "cc" getLeanTrace
+  let weak := #["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs) ++ cflags
+  buildO oFile src weak (nativePic ++ #["-O2", "-Wall", "-Wextra"]) (← nativeCc) getLeanTrace
 
 /-- The native viewer (Tcl/Tk shell; `SRC/DOC/viewer.md`). Links the Tk shim and Tk itself. -/
 lean_exe viewer where

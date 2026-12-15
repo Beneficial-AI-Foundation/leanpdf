@@ -493,9 +493,12 @@ def defaultTarget (path : String) : String :=
     | some d => if d.toString.isEmpty then name else (d / name).toString
     | none => name
 
-#guard defaultTarget "/tmp/x/paper.pdf" == "/tmp/x/paper-annotated.pdf"
+-- On Windows `FilePath` joins the parent and the new name with `\` (task 20.2).
+#guard defaultTarget "/tmp/x/paper.pdf" ==
+  if System.Platform.isWindows then "/tmp/x\\paper-annotated.pdf" else "/tmp/x/paper-annotated.pdf"
 #guard defaultTarget "paper.PDF" == "paper-annotated.pdf"
-#guard defaultTarget "a/b.c.pdf" == "a/b.c-annotated.pdf"
+#guard defaultTarget "a/b.c.pdf" ==
+  if System.Platform.isWindows then "a\\b.c-annotated.pdf" else "a/b.c-annotated.pdf"
 #guard defaultTarget "/tmp/x/paper-annotated.pdf" == "/tmp/x/paper-annotated.pdf"
 
 /-- The name of the temporary file of a save of `base` (task 9.r6): `.BASE.safepdf-STAMP.tmp`,

@@ -39,6 +39,84 @@
 #define _GNU_SOURCE
 #endif
 #include <lean/lean.h>
+
+/* ------------------------------------------------------------------------------------ */
+#if defined(_WIN32)
+/* Windows (task 20.2): this arm only makes the file compile and link with Lean's bundled
+ * clang (ledger Decisions 2026-12-15 (20.1) (f)); the exported symbols are the same as on
+ * POSIX. The Windows confinement (two-stage worker, AppContainer + job object, Decisions
+ * 2026-12-15 (20.1) (a)) is task 20.4. Until then `safepdf_worker_confine` fails, so the
+ * worker refuses to serve (exit 4), as on any platform without a sandbox; the fences fail
+ * when a fence is asked for; the probes are not available. */
+#include <stddef.h>
+#include <stdint.h>
+
+/* Lean's Windows sysroot has only clang's freestanding headers and a two-function
+ * <windows.h> stub: no <wchar.h>, <stdio.h> or <processenv.h> (checked in lean-4.36.0-windows.zip
+ * and CI run 49540431031). The two kernel32 functions used here are declared by hand, as in
+ * the Windows SDK (`LPWCH`, `BOOL`, `WINAPI`); kernel32 is linked by default. */
+__declspec(dllimport) wchar_t *__stdcall GetEnvironmentStringsW(void);
+__declspec(dllimport) int __stdcall FreeEnvironmentStringsW(wchar_t *penv);
+
+#define SAFEPDF_WIN_TODO "not available on this platform (Windows confinement: task 20.4)"
+
+static lean_obj_res safepdf_io_fail(const char *msg) {
+  return lean_io_result_mk_error(lean_mk_io_user_error(lean_mk_string(msg)));
+}
+
+/* Number of environment entries, read from the process's environment block (what the
+ * spawner passed), not from the C runtime's copy. */
+lean_obj_res safepdf_worker_env_count(void) {
+  uint32_t n = 0;
+  wchar_t *block = GetEnvironmentStringsW();
+  if (block != NULL) {
+    /* Entries are NUL-terminated; an empty entry ends the block (no <wchar.h>: no wcslen). */
+    const wchar_t *e = block;
+    while (*e != L'\0' && n < UINT32_MAX) {
+      while (*e != L'\0') e++;
+      e++;
+      n++;
+    }
+    FreeEnvironmentStringsW(block);
+  }
+  return lean_io_result_mk_ok(lean_box_uint32(n));
+}
+
+lean_obj_res safepdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
+  if (mem_bytes == 0 && cpu_s == 0)
+    return lean_io_result_mk_ok(lean_mk_string("no resource fence"));
+  return safepdf_io_fail("resource fences: " SAFEPDF_WIN_TODO);
+}
+
+/* No CPU fence can be installed here yet (the fence above fails), and re-arming "does
+ * nothing without a CPU fence" (`Sandbox.armCpu`), as on POSIX with cpu_s = 0. */
+lean_obj_res safepdf_worker_arm_cpu(void) {
+  return lean_io_result_mk_ok(lean_box(0));
+}
+
+lean_obj_res safepdf_worker_confine(void) {
+  return safepdf_io_fail("worker sandbox: " SAFEPDF_WIN_TODO);
+}
+
+#ifdef SAFEPDF_WORKER_PROBE
+lean_obj_res safepdf_probe_tcp(uint32_t port) {
+  (void)port;
+  return safepdf_io_fail("tcp probe: " SAFEPDF_WIN_TODO);
+}
+
+lean_obj_res safepdf_probe_listen(void) {
+  return safepdf_io_fail("listen probe: " SAFEPDF_WIN_TODO);
+}
+
+lean_obj_res safepdf_probe_prlimit(uint32_t pid) {
+  (void)pid;
+  return lean_io_result_mk_ok(lean_mk_string("skip: no prlimit64 on this platform"));
+}
+#endif
+
+/* ------------------------------------------------------------------------------------ */
+#else /* POSIX: macOS, Linux, and the failing fallback below */
+
 #include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -652,3 +730,5 @@ lean_obj_res safepdf_probe_prlimit(uint32_t pid) {
   return lean_io_result_mk_ok(lean_mk_string(buf));
 }
 #endif
+
+#endif /* _WIN32 */
