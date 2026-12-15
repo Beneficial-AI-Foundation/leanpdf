@@ -50,7 +50,7 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
@@ -58,13 +58,13 @@ jobs:
         env:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pycache
         run: |
-          find scripts Tests -name '*.py' -print0 | xargs -0 -r python3 -m py_compile
+          find SRC/TOOLS SRC/TEST -name '*.py' -print0 | xargs -0 -r python3 -m py_compile
 
       - name: Build library and inspector
         run: lake build
 
       - name: Build the C API's Lean modules (runs their #guards)
-        # Non-default target (task 11.3a5): SafePdf/Shell/Ffi*.lean and Ffi/Flat.lean hold
+        # Non-default target (task 11.3a5): SRC/LEAN/CODE/SafePdf/Shell/Ffi*.lean and Ffi/Flat.lean hold
         # #guards that only run when this builds. Lean code only (no macOS code).
         run: lake build macosFfi
 
@@ -77,16 +77,23 @@ jobs:
       # Includes the axiom audit by rule (task 18.3): every declaration of every SafePdf*
       # module against propext / Classical.choice / Quot.sound, plus its planted fixtures.
       - name: Proof hygiene guard
-        run: scripts/check-hygiene.sh
+        run: SRC/TOOLS/check-hygiene.sh
+
+      # Task 19.4b: specs.csv is generated from the /--PRIMARY SPEC docstrings, never edited
+      # by hand (also checked by check-hygiene.sh above; this step names the failure).
+      - name: specs.csv is up to date
+        run: |
+          python3 -I SRC/TOOLS/specs_csv.py --selftest
+          python3 -I SRC/TOOLS/specs_csv.py --check
 
       - name: Adversarial corpus is up to date
-        run: python3 -I Tests/adversarial/generate.py --check
+        run: python3 -I SRC/TEST/adversarial/generate.py --check
 
       - name: Fuzz smoke
-        run: scripts/fuzz.sh
+        run: SRC/TOOLS/fuzz.sh
 
   # Task 8.2a: the native viewer (Tcl/Tk shim, `lake build viewer`) builds and
-  # passes its headless smoke test (scripts/viewer-smoke.sh under xvfb-run).
+  # passes its headless smoke test (SRC/TOOLS/viewer-smoke.sh under xvfb-run).
   # Separate job: the `build` job's default targets do not need Tk.
   # ubuntu-24.04's tk-dev is Tk 8.6 (the shim builds against 8.6 and 9.0).
   viewer:
@@ -121,14 +128,14 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
       # tk provides wish (the viewer-corpus driver); qpdf and mutool are optional checks of
       # saved files in both scripts. Ubuntu 24.04's tk-dev is Tk 8.6 (not 9): the viewer and
       # the smoke test take that path (task 10.c1). fonts-urw-base35: the substitute fonts
-      # (SafePdf/Shell/Fonts.lean) the smoke's M9 case expects to paint the Add-text mark;
+      # (SRC/LEAN/CODE/SafePdf/Shell/Fonts.lean) the smoke's M9 case expects to paint the Add-text mark;
       # x11-xserver-utils: xhost, for the 1l drive control's X server access list.
       - name: Install Tk, Xvfb, fonts, qpdf and mutool
         run: |
@@ -147,42 +154,42 @@ jobs:
       # built viewer and worker (object and call-site level; the static Lean runtime's own
       # libuv/TCP code is attributed to the toolchain), no capture/network library linked.
       - name: Capability scan of the viewer and worker binaries
-        run: python3 -I scripts/capability-scan.py --require viewer --require worker
+        run: python3 -I SRC/TOOLS/capability-scan.py --require viewer --require worker
 
-      # Task 12.6: the viewer runs on the pinned corpus subset (scripts/corpus/pinned.txt,
-      # each file pinned by SHA-256 in corpus/manifest.json). actions/cache v4.2.0.
+      # Task 12.6: the viewer runs on the pinned corpus subset (SRC/TOOLS/corpus/pinned.txt,
+      # each file pinned by SHA-256 in SRC/TEST/corpus/manifest.json). actions/cache v4.2.0.
       - name: Cache pinned corpus files
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
-          path: corpus/files
-          key: corpus-pinned-${{ hashFiles('corpus/manifest.json', 'scripts/corpus/pinned.txt') }}
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
 
       - name: Fetch and verify the pinned corpus subset
-        run: python3 -I scripts/corpus/pinned.py --fetch
+        run: python3 -I SRC/TOOLS/corpus/pinned.py --fetch
 
-      # With corpus/files/arxiv-1706.03762.pdf present (pinned), the M9 / wheel-flow parts
+      # With SRC/TEST/corpus/files/arxiv-1706.03762.pdf present (pinned), the M9 / wheel-flow parts
       # also run on that real paper (viewer-smoke.sh SAFEPDF_SMOKE_PAPERS default).
       - name: Viewer smoke test (Xvfb)
-        run: env -u DISPLAY scripts/viewer-smoke.sh --no-build
+        run: env -u DISPLAY SRC/TOOLS/viewer-smoke.sh --no-build
 
       # Task 12.3 / M12: zoom, search and thumbnails interleaved on the pinned Transformer
       # paper; the peak RSS of the viewer and of every document worker must stay within the
-      # published ceilings (docs/viewer.md "Budgets and ceilings"), and the viewer's
+      # published ceilings (SRC/DOC/viewer.md "Budgets and ceilings"), and the viewer's
       # reservation pool must be empty at the end. Builds `viewer worker` (the worker is not
       # built by `lake build viewer`).
       - name: Interleave scenario within the memory ceilings (Xvfb)
-        run: env -u DISPLAY scripts/interleave.sh
+        run: env -u DISPLAY SRC/TOOLS/interleave.sh
 
       # Task 12.6 / M8 on the pinned subset: every page of every pinned file through the
-      # viewer, plus the three-paper session (scripts/viewer-corpus.sh, docs/viewer-corpus.md).
+      # viewer, plus the three-paper session (SRC/TOOLS/viewer-corpus.sh, SRC/DOC/viewer-corpus.md).
       # Report only for now: its timing thresholds were measured on macOS, not on a shared
       # runner under Xvfb; the JSON is uploaded for comparison.
       - name: Viewer corpus run on the pinned subset (Xvfb)
         continue-on-error: true
         run: |
           set -o pipefail
-          mapfile -t pinned < <(python3 -I scripts/corpus/pinned.py --paths)
-          env -u DISPLAY scripts/viewer-corpus.sh --no-build --timeout 600 \
+          mapfile -t pinned < <(python3 -I SRC/TOOLS/corpus/pinned.py --paths)
+          env -u DISPLAY SRC/TOOLS/viewer-corpus.sh --no-build --timeout 600 \
             --json viewer-corpus.json "${pinned[@]}" 2>&1 | tee viewer-corpus.log
 
       # actions/upload-artifact v4.6.2
@@ -197,14 +204,14 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Task 11.4: the native macOS shell (Swift/AppKit, macos/). macos-26 is the arm64 macOS 26
+  # Task 11.4: the native macOS shell (Swift/AppKit, SRC/NATIVE/macos/). macos-26 is the arm64 macOS 26
   # image (also `macos-latest` in Nov 2026); its Xcode has Swift 6 and the macOS 26 SDK the app
   # is written against (26-only calls are gated by `#if compiler(>=6.2)` + `#available`, so an
-  # older SDK would compile them out rather than fail). Steps mirror macos/README.md:
-  # `lake build macosFfi worker`, macos/build.sh, the headless C API suites, the headless
+  # older SDK would compile them out rather than fail). Steps mirror SRC/NATIVE/macos/README.md:
+  # `lake build macosFfi worker`, SRC/NATIVE/macos/build.sh, the headless C API suites, the headless
   # self-test (activation policy Prohibited, no window) and the bundle's ad-hoc signature.
-  # Task 18.7 (#44): build.sh builds the shipped app (macos/build/safepdf-mac, SafePdf.app) and
-  # a test build (macos/build/test/) that alone carries the self-test and the scripted session;
+  # Task 18.7 (#44): build.sh builds the shipped app (SRC/NATIVE/macos/build/safepdf-mac, SafePdf.app) and
+  # a test build (SRC/NATIVE/macos/build/test/) that alone carries the self-test and the scripted session;
   # it fails if the shipped binary contains a test-mode name. The self-test drives the test build;
   # the capability scan and the signature check look at the shipped bundle.
   # Tk is not installed here: the Linux `viewer` job covers the Tk shell.
@@ -242,7 +249,7 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
@@ -260,27 +267,27 @@ jobs:
       - name: Build the C API library and the worker
         run: lake build macosFfi worker
 
-      # macos/build.sh is the source of truth for the clang/swiftc flags (`lake build macosApp`
+      # SRC/NATIVE/macos/build.sh is the source of truth for the clang/swiftc flags (`lake build macosApp`
       # runs the same script after building macosFfi and worker). It also checks that the shipped
       # binary carries no self-test / session mode (task 18.7).
-      - name: Build the app and its test build (macos/build.sh)
-        run: macos/build.sh
+      - name: Build the app and its test build (SRC/NATIVE/macos/build.sh)
+        run: SRC/NATIVE/macos/build.sh
 
       # Task 17.7: the app's main binary (Swift + C API + Lean), its bundled worker and the
       # plists/entitlements: no capture or network framework, symbol, call site or usage key.
       - name: Capability scan of SafePdf.app and the worker
-        run: python3 -I scripts/capability-scan.py --require worker --require app
+        run: python3 -I SRC/TOOLS/capability-scan.py --require worker --require app
 
       - name: C API suites (headless)
-        run: macos/tests/run_all.sh --no-build
+        run: SRC/NATIVE/macos/tests/run_all.sh --no-build
 
       - name: Headless self-test of the app (the test build)
-        run: macos/selftest.sh Tests/golden/text/latin.pdf "$RUNNER_TEMP/selftest"
+        run: SRC/NATIVE/macos/selftest.sh SRC/TEST/golden/text/latin.pdf "$RUNNER_TEMP/selftest"
 
       - name: Verify the bundle's ad-hoc signature
         run: |
-          codesign -v --strict --verbose=2 macos/build/SafePdf.app
-          codesign -v --verbose=2 macos/build/SafePdf.app/Contents/Helpers/worker
+          codesign -v --strict --verbose=2 SRC/NATIVE/macos/build/SafePdf.app
+          codesign -v --verbose=2 SRC/NATIVE/macos/build/SafePdf.app/Contents/Helpers/worker
 
       # actions/upload-artifact v4.6.2
       - name: Upload the link log and self-test output
@@ -289,18 +296,18 @@ jobs:
         with:
           name: macos-app-logs
           path: |
-            macos/build/swift-link.log
-            macos/build/test/swift-link.log
+            SRC/NATIVE/macos/build/swift-link.log
+            SRC/NATIVE/macos/build/test/swift-link.log
             ${{ runner.temp }}/selftest/
           if-no-files-found: warn
           retention-days: 30
 
-  # Task 12.6 (docs/safety.md §5 item 6): the test suites run natively compiled
-  # (`lake exe tests`) and in Lean's IR interpreter (scripts/interp-suites.lean); their
+  # Task 12.6 (SRC/DOC/safety.md §5 item 6): the test suites run natively compiled
+  # (`lake exe tests`) and in Lean's IR interpreter (SRC/LEAN/TOOLS/interp-suites.lean); their
   # outputs must agree suite by suite, wall-clock figures aside. Probes the Lean -> C code
   # generator and the C compiler on our hot paths.
   compiled-vs-interpreted:
-    # Two parallel shards of the default suites (scripts/compiled-vs-interpreted.sh --shard).
+    # Two parallel shards of the default suites (SRC/TOOLS/compiled-vs-interpreted.sh --shard).
     name: compiled-vs-interpreted (${{ matrix.shard }}/2)
     strategy:
       fail-fast: false
@@ -337,7 +344,7 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-compiled-vs-interpreted-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-compiled-vs-interpreted-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-compiled-vs-interpreted-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
@@ -351,7 +358,7 @@ jobs:
       # suites reported, not failed) did not finish within 14 min locally: a candidate for
       # a scheduled job once its cost on a runner is known.
       - name: Compiled vs interpreted test suites
-        run: scripts/compiled-vs-interpreted.sh --no-build --shard ${{ matrix.shard }}/2 --out compiled-vs-interpreted
+        run: SRC/TOOLS/compiled-vs-interpreted.sh --no-build --shard ${{ matrix.shard }}/2 --out compiled-vs-interpreted
 
       # actions/upload-artifact v4.6.2
       - name: Upload both outputs and the diff
@@ -363,10 +370,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Task 12.6 (docs/safety.md §5 item 5): re-check every SafePdf.* declaration from the
+  # Task 12.6 (SRC/DOC/safety.md §5 item 5): re-check every SafePdf.* declaration from the
   # .olean files with lean4lean, a second kernel implementation written in Lean. The
   # checker is fetched at a pinned commit, SHA-256-verified and built from a fresh directory
-  # by scripts/lean4lean-check.sh (no Lake dependency of this project). The script skips with
+  # by SRC/TOOLS/lean4lean-check.sh (no Lake dependency of this project). The script skips with
   # a message when lean-toolchain moves past the pinned lean4lean's toolchain; --strict turns
   # that skip into a failure so a toolchain bump cannot silently drop the re-check.
   lean4lean:
@@ -404,18 +411,18 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-lean4lean-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-lean4lean-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-lean4lean-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
       - name: Build library
         run: lake build
 
-      - name: lean4lean re-check of SafePdf.*
-        run: scripts/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" SafePdf
+      - name: lean4lean re-check of SafePdf.*, SafePdfSpec.*, SafePdfProof.*
+        run: SRC/TOOLS/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" SafePdf SafePdfSpec SafePdfProof
 
   # Phase 1 exit M1 clause 3: object-level differential test against
-  # `qpdf --json=2` over the corpus (Tests/differential/objects.py).
+  # `qpdf --json=2` over the corpus (SRC/TEST/differential/objects.py).
   # Fails on disagreements or comparator errors, and if fewer than
   # --min-compared corpus files had any object compared; qpdf-only objects
   # (object-stream members until Phase 2/3) are reported, not failures.
@@ -476,7 +483,7 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-differential-objects-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-differential-objects-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-differential-objects-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
@@ -488,15 +495,15 @@ jobs:
         id: corpus-cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
-          path: corpus/files
-          key: corpus-${{ hashFiles('corpus/manifest.json') }}
+          path: SRC/TEST/corpus/files
+          key: corpus-${{ hashFiles('SRC/TEST/corpus/manifest.json') }}
 
       - name: Fetch corpus (cache miss; about 4 min, polite rate limit)
         if: steps.corpus-cache.outputs.cache-hit != 'true'
-        run: python3 -I scripts/corpus/fetch.py
+        run: python3 -I SRC/TOOLS/corpus/fetch.py
 
       - name: Verify corpus hashes (no network when all files are present)
-        run: python3 -I scripts/corpus/fetch.py
+        run: python3 -I SRC/TOOLS/corpus/fetch.py
 
       # Debug aid for the first runs: lets a later wave fix comparator
       # assumptions (objects.py docstring, UNVERIFIED items) from the log.
@@ -504,7 +511,7 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
-          f="$(find corpus/files -maxdepth 1 -name '*.pdf' 2>/dev/null | sort | head -n1 || true)"
+          f="$(find SRC/TEST/corpus/files -maxdepth 1 -name '*.pdf' 2>/dev/null | sort | head -n1 || true)"
           if [ -z "$f" ]; then echo "no corpus file present"; exit 0; fi
           echo "file: $f"
           echo "--- qpdf --json=2 --json-key=qpdf --decode-level=none (first 3000 bytes) ---"
@@ -522,7 +529,7 @@ jobs:
       - name: Objects comparison on the corpus
         run: |
           set -o pipefail
-          python3 -I Tests/differential/run.py --comparator objects \
+          python3 -I SRC/TEST/differential/run.py --comparator objects \
             --json differential-objects.json --min-compared 20 \
             2>&1 | tee differential-objects.log
 
@@ -530,8 +537,8 @@ jobs:
         if: always()
         run: |
           set -o pipefail
-          python3 -I Tests/differential/run.py --comparator objects \
-            --files 'Tests/adversarial/minimal-valid.pdf' \
+          python3 -I SRC/TEST/differential/run.py --comparator objects \
+            --files 'SRC/TEST/adversarial/minimal-valid.pdf' \
             --json differential-objects-minimal.json --min-compared 1 \
             2>&1 | tee differential-objects-minimal.log
 
@@ -540,7 +547,7 @@ jobs:
         if: always()
         run: |
           set -o pipefail
-          python3 -I Tests/differential/run.py --comparator pages \
+          python3 -I SRC/TEST/differential/run.py --comparator pages \
             --json differential-pages.json --min-compared 20 \
             2>&1 | tee differential-pages.log
 
@@ -551,7 +558,7 @@ jobs:
         if: always()
         run: |
           set -o pipefail
-          python3 -I Tests/differential/run.py --comparator text --comparator text-mupdf \
+          python3 -I SRC/TEST/differential/run.py --comparator text --comparator text-mupdf \
             --json differential-text.json \
             2>&1 | tee differential-text.log
 
@@ -632,57 +639,57 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
           path: .lake
-          key: lake-differential-render-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'c/**', 'apps/**') }}
+          key: lake-differential-render-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
           restore-keys: |
             lake-differential-render-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
       - name: Build library and inspector
         run: lake build
 
-      # The pinned subset only (scripts/corpus/pinned.txt, each file pinned by SHA-256 in
-      # corpus/manifest.json), as in the viewer job. actions/cache v4.2.0.
+      # The pinned subset only (SRC/TOOLS/corpus/pinned.txt, each file pinned by SHA-256 in
+      # SRC/TEST/corpus/manifest.json), as in the viewer job. actions/cache v4.2.0.
       - name: Cache pinned corpus files
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
-          path: corpus/files
-          key: corpus-pinned-${{ hashFiles('corpus/manifest.json', 'scripts/corpus/pinned.txt') }}
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
 
       - name: Fetch and verify the pinned corpus subset
-        run: python3 -I scripts/corpus/pinned.py --fetch
+        run: python3 -I SRC/TOOLS/corpus/pinned.py --fetch
 
       # Task 12.6: the slow comparators (positions, pixels) run on the pinned corpus
-      # subset (scripts/corpus/pinned.txt), staged as symlinks so one glob selects it.
+      # subset (SRC/TOOLS/corpus/pinned.txt), staged as symlinks so one glob selects it.
       - name: Stage the pinned corpus subset
         if: always()
-        run: python3 -I scripts/corpus/pinned.py --stage "$RUNNER_TEMP/pinned"
+        run: python3 -I SRC/TOOLS/corpus/pinned.py --stage "$RUNNER_TEMP/pinned"
 
       # Task 6.10 / M6 "all glyph positions within tolerance": per-glyph origins
       # (SAFEPDF_TEXT_GLYPHS=1) vs MuPDF `mutool draw -F stext` char origins
-      # (Tests/differential/positions.py). Offline self-test on the fixtures, then
+      # (SRC/TEST/differential/positions.py). Offline self-test on the fixtures, then
       # the pinned subset. Report only: no --min-within threshold yet.
       - name: Glyph-position comparison on the pinned subset
         if: always()
         run: |
           set -o pipefail
-          python3 -I Tests/differential/positions.py --selftest
-          python3 -I Tests/differential/run.py --comparator positions \
+          python3 -I SRC/TEST/differential/positions.py --selftest
+          python3 -I SRC/TEST/differential/run.py --comparator positions \
             --files "$RUNNER_TEMP/pinned/*.pdf" \
             --json differential-positions.json \
             2>&1 | tee differential-positions.log
 
       # Task 7.4 / M7 ">= 95% of corpus pages within perceptual threshold; median
       # page < 100 ms compiled": rendered pages (inspect --view raster, 72 dpi) vs
-      # MuPDF `mutool draw -F pnm` (Tests/differential/pixels.py; metric in
-      # docs/raster.md). Offline self-test on the fixtures, then the pinned subset.
+      # MuPDF `mutool draw -F pnm` (SRC/TEST/differential/pixels.py; metric in
+      # SRC/DOC/raster.md). Offline self-test on the fixtures, then the pinned subset.
       # Report only: no --min-within threshold yet.
       - name: Pixel comparison on the pinned subset
         if: always()
         run: |
           set -o pipefail
-          python3 -I Tests/differential/pixels.py --selftest
+          python3 -I SRC/TEST/differential/pixels.py --selftest
           # -j 1: the pixel report includes per-page render times, which parallel runs would
           # inflate; every other comparator checks the files in parallel (run.py --jobs).
-          python3 -I Tests/differential/run.py --comparator pixels -j 1 \
+          python3 -I SRC/TEST/differential/run.py --comparator pixels -j 1 \
             --files "$RUNNER_TEMP/pinned/*.pdf" \
             --json differential-pixels.json \
             2>&1 | tee differential-pixels.log

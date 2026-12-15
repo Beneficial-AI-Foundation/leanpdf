@@ -1,0 +1,1 @@
+SRC/LEAN/SPECS/SPECS_FOR_HUMANS/Stability/T.lean:4: `def not_a_prop` is not of type `Prop`
