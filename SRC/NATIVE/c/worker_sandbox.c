@@ -796,17 +796,14 @@ lean_obj_res safepdf_worker_confine(void) {
 
 static int sp_wsa_ready = 0;
 
-/* Winsock needs SystemRoot to load its providers: in the worker's empty environment
- * WSAStartup succeeds but socket() fails with WSAEPROVIDERFAILEDINIT (10106; measured on
- * windows-latest). That is not the AppContainer's network isolation, so the probes first set
- * SystemRoot in their own environment, as a compromised worker could, and only then try the
- * network. */
+/* Measured on windows-latest (CI run 49575967922): in the confined worker (stage 2) WSAStartup
+ * succeeds and socket() fails with WSAEPROVIDERFAILEDINIT (10106), so the connect and listen
+ * probes are denied before any packet; the cause is not established (unconfirmed guess: the
+ * provider DLLs or registry are unreachable without SeChangeNotifyPrivilege, which stage 2
+ * removes, or from the AppContainer). Whether the AppContainer's network isolation would
+ * stop a socket made by other means is therefore not shown by these probes. */
 static int sp_wsa(sp_buf *s) {
   if (sp_wsa_ready) return 0;
-  wchar_t w[MAX_PATH];
-  UINT wl = GetWindowsDirectoryW(w, MAX_PATH);
-  if (wl > 0 && wl < MAX_PATH && GetEnvironmentVariableW(L"SystemRoot", NULL, 0) == 0)
-    SetEnvironmentVariableW(L"SystemRoot", w);
   WSADATA d;
   int rc = WSAStartup(MAKEWORD(2, 2), &d);
   if (rc != 0) {
