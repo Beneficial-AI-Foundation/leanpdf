@@ -181,7 +181,7 @@ def actionOfTarget : Worker.Protocol.Target → Links.Action
   | .page i f => let (l, t) := Links.fitPos f; .goto ⟨i, l, t⟩
   | .danglingDest _ => .badPage
   | .unresolved n => .unresolved (safeText n)
-  | .uri u => .uri (Links.uriText u.toUTF8.toList)
+  | .uri u => .uri (Links.wireUriText u)
   | .action k => if k == "URI" then .other "URI (no address)" else .other (Links.uriText k.toUTF8.toList)
 
 /-- An outline item of the worker as an outline entry (as the Tk viewer's `entryOfItem`). -/

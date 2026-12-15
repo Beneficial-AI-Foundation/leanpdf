@@ -23,6 +23,8 @@ Document → PageIndex → PositionedText    -- text extraction with glyph posit
 
 The core's types contain no `IO`, so it cannot touch the network, the file system or other
 processes. The design is in [Plan.md](SRC/DOC/Plan.md); progress, decisions and known gaps are in
+processes; the code of the one dependency, the pinned pure Lean JPEG 2000 decoder, that the core
+reaches is held to the same rules by the hygiene guard (below). The design is in [Plan.md](Plan.md); progress, decisions and known gaps are in
 [progress.md](progress.md).
 
 ## What is verified, at a glance
@@ -114,22 +116,31 @@ In short:
 
 * **Security (proven):** **totality** — every core function terminates on every byte string,
   including xref cycles, self-referencing `/Length`, cyclic page trees and recursive XObjects;
-  **bounded resources**, per operation — exceeding an explicit limit returns
-  `Error.limitExceeded` instead of slowing down; unambiguous interpretation across incremental
-  updates (one winning entry per object number).
+  **bounded resources**, per operation — twelve explicit limits (input size, decoded bytes per
+  stream and per document, image pixels, object nesting, object count, revisions, filters per
+  stream, and four font-program limits) answer an excess with `Error.limitExceeded`, and the
+  others degrade instead (a warning, a skipped operator, a clamp or a crop); the proved bounds
+  are on returned bytes, model steps and budget debits, not on a whole operation's memory or
+  time, and that an excess gives the error rather than a truncated result is tested (the
+  decompression-bomb suite), not proved ([docs/safety.md §2.2](docs/safety.md));
+  unambiguous interpretation across incremental updates, for a strict open (one winning entry
+  per object number, proved for the reader without the decode budget).
 * **Security (by construction, not a theorem):** memory safety is argued from Lean's type
   system and the core's source rules (no `unsafe`, no FFI, no `partial`, no panics or `!`
-  indexing), which the hygiene guard below checks; no ambient authority — the core's types
+  indexing), which the hygiene guard below checks, for the pinned decoder's reachable code
+  too; no ambient authority — the core's types
   contain no `IO`, which the compiler checks; local, visible failure — errors are values and
   repaired files are flagged. A fault found while a page is interpreted or rendered (a
   malformed content stream, say) fails that page only, but opening is strict: a malformed
   object that the open or the page-tree walk reads (a page-tree node, a page dictionary, its
   `/Resources`) fails the whole file, by design.
 * **Capabilities (proven):** the viewer, worker and inspector are written over an effect
-  type checked by a reference monitor, so no operation can use the camera, the microphone or
-  the network, files are read and written only under a grant (open/save dialog, command
-  line, or the inspector's output variables), there is no delete operation, and the Files
-  touched panel lists every file operation issued. CI keeps raw IO out of everything but the
+  type checked by a reference monitor, so files are read and written only under a grant
+  (open/save dialog, command line, or the inspector's output variables), there is no delete
+  operation, and the Files touched panel lists every file operation issued. Camera,
+  microphone and network are excluded by design, not by proof: the fixed list of operations
+  has none labelled as one (a marker theorem over hand-written labels), the interpreter
+  behind the operations is reviewed by hand, and CI keeps raw IO out of everything but the
   interpreter and checks that our code in the built binaries and the macOS plists makes no
   camera, microphone or network reference ([SRC/DOC/safety.md §2.6](SRC/DOC/safety.md)).
 * **Scope of these proofs:** the theorems are about Lean code. The capability theorems are
@@ -139,12 +150,17 @@ In short:
   own file access is Swift code, not covered by a proof: its Files Touched log is kept by
   that code and checked by tests ([SRC/DOC/safety.md §2.6, §4](SRC/DOC/safety.md)).
 * **Correctness (proven):** coordinate round-trips, text ↔ glyph-position correspondence;
-  the lexer, object parser and content-stream interpreter each ≡ an executable spec;
+  the lexer, the object parser (when the rest of the buffer tokenizes, which binary stream data
+  later in a file usually prevents) and the content-stream interpreter's operator kernel (not
+  the page runner around it) each ≡ an executable spec;
   text extraction is its own interpreter run over the page content (annotations off), and
   its glyphs are exactly those of that run's display items (`pageText_glyphs`, a provenance
   theorem: invisible text is kept, and the viewer flags it); rendering is a separate run,
-  which the theorem does not cover; saved annotations as a
-  conservative incremental update (the original bytes stay a prefix); repair agrees with the
+  which the theorem does not cover. The viewers' search and copy run with annotations on, and
+  marked content with `/ActualText` is indexed as its replacement text (by MuPDF-compatible
+  design); both are outside the theorem. The annotation writer's output is a
+  conservative incremental update (the original bytes stay a prefix; the theorems are about
+  the writer `writeUpdate`, not about the Save handler that calls it); repair agrees with the
   strict parser under explicit hypotheses (a successful strict parse always wins; C4 as first
   sketched is false, see `SRC/LEAN/PROOFS/SafePdfProof/Spec/RepairAgree.lean`).
 * **Tested, not proven:** rendering faithfulness (pixel comparison against MuPDF: 2,435 of
@@ -165,6 +181,17 @@ Neither sees code run at elaboration time, options such as `debug.skipKernelTC` 
 macro, or panics inside functions the core calls outside its own modules; safety.md §2.2 lists
 the limits.
 [SRC/DOC/safety.md](SRC/DOC/safety.md) gives the safety account and its limits.
+The environment scan also applies the strict rules (no `partial`, `unsafe`, `@[extern]`,
+`@[implemented_by]`, panics or `IO`; only the three standard axioms) to every constant of the
+pinned `jpeg2000` decoder that the strict modules reach through code (2316 constants in 41 of its
+47 modules at the pin). The capability scan treats the decoder's code like project code outside
+the interpreter: any `@[extern]` in it counts as a capability and its initialisers count as
+entry points. Planted fixtures check both. Neither scan judges decoder constants the core does
+not reach through code, and neither proves anything about what the decoder computes.
+The scans do not see code run at elaboration time, options such as `debug.skipKernelTC` emitted by a
+macro, or panics inside project or toolchain functions outside the strict modules that the core
+calls; safety.md §2.2 lists the limits.
+[docs/safety.md](docs/safety.md) gives the safety account and its limits.
 
 ### Deliberately left out
 
@@ -173,7 +200,8 @@ embedded-file execution, multimedia and 3D, and network access: the viewer opens
 connection (the bib-lean integration was removed on 2026-12-10 as out of scope).
 Annotations are saved as an incremental update, never by rewriting the file: to a new file,
 or over the opened file after the user confirms (a temporary file, then an atomic rename). The original bytes stay a prefix,
-so a deleted note's text remains recoverable from the earlier revision; the viewer says so.
+so a note that was already in the opened file stays in its earlier revision after you delete
+it, and its text can be recovered from there; the viewer says so.
 
 ## Status
 
@@ -272,8 +300,9 @@ its C API and its tests in [SRC/NATIVE/macos/README.md](SRC/NATIVE/macos/README.
 
 ## Using the core as a library
 
-`SafePdf.Api` is a small, pure facade over the verified core: open a file or bytes, pages,
-text with glyph positions, page rendering to RGBA, outline, links and annotations. From
+`SafePdf.Api` is a small facade over the verified core, pure except for `Api.openFile` (`IO`:
+a capped file read, then `openBytes`): open a file or bytes, pages, text with glyph positions,
+page rendering to RGBA, outline, links and annotations. From
 another Lake project on the same toolchain:
 
 ```lean
@@ -305,6 +334,19 @@ limits.
 | `SRC/TOOLS/` | Guards, benchmarks, corpus tooling, viewer smoke tests (Tk and macOS), Linux release packaging |
 | `SRC/DOC/` | The design document (`Plan.md`), API, viewer, safety account, comparisons, proof patterns, deviations from the spec; branding assets |
 | `.github/` | CI and release workflows, `CONTRIBUTING.md` |
+| `SafePdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
+| `SafePdf/Spec/` | Denotational specifications and the theorems |
+| `SafePdf/Repair.lean` | The lenient path for damaged files (total, bounded; runs only when the strict path fails, and never overrides a strict success) |
+| `SafePdf/Api.lean` | The library API (`safe-pdf-core`) |
+| `SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
+| `SafePdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
+| `apps/` | The executables' root modules (`main` only), outside the `SafePdf` library so that VeriLib's probe-lean accepts the layout |
+| `macos/` | The native macOS app (Swift), its C API headers and C tests |
+| `c/` | Small C shims (Tk, worker sandbox) |
+| `Tests/` | Unit and property suites, golden files, fuzzing, adversarial inputs |
+| `scripts/` | Guards, benchmarks, corpus and differential tooling, viewer smoke tests (Tk and macOS) |
+| `docs/` | API, viewer, safety account, comparisons, proof patterns, deviations from the spec |
+| `corpus/` | Manifest of the evaluation corpus (the PDFs themselves are downloaded, not committed) |
 
 ## Further reading
 

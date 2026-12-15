@@ -118,6 +118,8 @@
 #      status line; a file that cannot open shows a message in the page area and leaves the
 #      title at "SafePDF" (19.7, LIN-4);
 #   19.7. a page over a limit (the 1 GiB flate bomb) says so in a plain sentence (LIN-3);
+#   22.4. the open file's flags: a repaired file (also one without pages), an encrypted one and
+#      a plain one: "(repaired)" / "(encrypted)" in the title, what they mean in the status line;
 #   12.5. honest UI for hidden content (SAFEPDF_VIEWER_SMOKE_MODE=honest): copy of a `3 Tr`
 #      line announces its invisible characters, the trusted identity line in document full
 #      screen and with hidden chrome, the revision-retention notice after deleting a saved
@@ -2647,6 +2649,37 @@ fi
 case_end
 
 # New cases go here, each starting with `case_begin "NAME"` so the summary names it.
+
+case_begin "22.4 repaired/encrypted flags"
+# 22.4. The open file's flags (H6, `State.flagText`/`flagNote`): a repairable file (the golden
+# broken-startxref.pdf, startxref beyond the end of the file), the same file with an empty page
+# tree (the zero-page status message), an encrypted file (rc4-128.pdf, empty user password)
+# and a plain one: the title says "(repaired)" / "(encrypted)" and the status line explains
+# it; the plain file has neither.
+mkdir -p "$work/flags"
+cp SRC/TEST/golden/header/broken-startxref.pdf "$work/flags/broken.pdf"
+sed 's#/Kids \[3 0 R\] /Count 1#/Kids [] /Count 0#' SRC/TEST/golden/header/broken-startxref.pdf \
+  > "$work/flags/broken-empty.pdf"
+cp SRC/TEST/adversarial/encrypted/rc4-128.pdf "$work/flags/rc4-128.pdf"
+cp SRC/TEST/golden/header/minimal-valid.pdf "$work/flags/plain.pdf"
+flag_check() { # NAME TITLE-REGEX STATUS-REGEX
+  local d="$work/out-flags-$1"
+  run_viewer "$d" "$work/flags/$1.pdf" || { echo "FAIL: flags: viewer exited with an error on $1.pdf" >&2; fail=1; return; }
+  grep -E '^(title|status):' "$d/state.txt" | sed "s/^/  $1: /"
+  grep -qE "^title: $2\$" "$d/state.txt" || { echo "FAIL: flags: $1.pdf: title" >&2; fail=1; }
+  grep -qE "^status: $3" "$d/state.txt" || { echo "FAIL: flags: $1.pdf: status line" >&2; fail=1; }
+}
+flag_check broken 'broken\.pdf \(repaired\) - page 1/1 - SafePDF' \
+  '.*; repaired \(the file is damaged: it was opened by the repair path'
+flag_check broken-empty 'broken-empty\.pdf \(repaired\) - page 1/0 - SafePDF' \
+  '.*: the document has no pages; repaired \(the file is damaged'
+flag_check rc4-128 'rc4-128\.pdf \(encrypted\) - page 1/1 - SafePDF' \
+  '.*; encrypted \(opened with the empty user password\)'
+flag_check plain 'plain\.pdf - page 1/1 - SafePDF' '.*'
+if grep -qE 'repaired|encrypted' "$work/out-flags-plain/state.txt"; then
+  echo "FAIL: flags: a plain file is flagged" >&2; fail=1
+fi
+case_end
 
 case_begin "1x undo"
 # 1x. Delete and undo/redo on marks (task 10.7, SAFEPDF_VIEWER_SMOKE_MODE=undo, `Viewer.Smoke.smokeUndo`)

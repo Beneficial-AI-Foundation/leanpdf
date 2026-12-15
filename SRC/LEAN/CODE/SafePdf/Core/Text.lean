@@ -158,9 +158,10 @@ without `/ActualText` marks the two are equal (`shownItems_eq_extract`).
 
 ## Properties
 
-* **C6, extracted = displayed** (`extractPage_glyphs`, `extract_from_items`): the glyphs of a
-  page are exactly `extractItems` of the display list the runner produced in the same pass, and
-  every glyph is recomputed from a `glyphRun` item of that list (its index `item`).
+* **C6, provenance** (`extractPage_glyphs`, `extract_from_items`): the glyphs of a page are
+  exactly `extractItems` of the display list this extraction's own runner pass produced, and
+  every glyph is recomputed from a `glyphRun` item of that list (its index `item`). The
+  renderer interprets the page in a separate run; no theorem here relates the two.
 * **C3, text ↔ position** (`extract_from_items`, `runGlyphs_codes`): from a glyph's provenance
   `(item, seq)` the display list alone recomputes the very same glyph — text, code bytes,
   origin, width, size (`(runGlyphs fonts g.item r)[g.seq]? = some g`) — and the code bytes of a
@@ -1730,8 +1731,9 @@ def extractPage {σ : Type} (limits : Limits) (src : Source σ) (res : Dict) (co
   ({ fonts := fonts, items := st.items, glyphs := gs, shown := sh, lines := lines, text := text,
      warnings := st.warnings, ops := st.ops, forms := st.forms }, st.s)
 
-/-- **C6 (same pass)**: the page's glyphs are the extraction of the page's own display list,
-under its own fonts — the list the runner produced, not a second interpretation. -/
+/-- **C6 (provenance)**: the page's glyphs are the extraction of the display list this
+extraction's runner produced, under the fonts it loaded — not a second interpretation within
+`extractPage`. The renderer's run is separate and not mentioned here. -/
 theorem extractPage_glyphs {σ : Type} (limits : Limits) (src : Source σ) (res : Dict)
     (content : ByteArray) (s : σ) (o : Options) (oc : Doc.OptionalContent.State) :
     (extractPage limits src res content s o oc).1.glyphs =

@@ -292,15 +292,17 @@ def wrongPassword : Error :=
 
 /-- An error of the encryption setup as `Error.encryption` (rule C9, task 4.6): `malformed`
 (with its byte offset when non-zero) and `unsupported` become `encryption`; `encryption`,
-`cycle` and `limitExceeded` are kept (a cycle is final anyway; a limit is not a property of
-the encryption). By constructor only. -/
+`cycle` and `limitExceeded` are kept (a cycle is final anyway, and so is an exhausted decode
+budget, `limitExceeded .decodedTotalBytes`; a limit is not a property of the encryption, and
+the other limit kinds stay non-final). By constructor only. -/
 def setupError : Error → Error
   | .malformed o m => .encryption (if o = 0 then m else s!"{m} (byte {o})")
   | .unsupported w => .encryption w
   | e => e
 
 /-- **Setup errors are final** (rule C9): a converted setup error is final
-(`Error.isFinal`: `encryption` or `cycle`) unless it is a resource limit. -/
+(`Error.isFinal`: `encryption`, `cycle` or the exhausted decode budget
+`limitExceeded .decodedTotalBytes`) unless it is a resource limit. -/
 theorem setupError_final {e : Error} (hl : ∀ k, e ≠ .limitExceeded k) :
     (setupError e).isFinal = true := by
   cases e with

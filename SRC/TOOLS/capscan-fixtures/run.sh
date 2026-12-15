@@ -11,6 +11,9 @@
 #   bad-fs    IO.FS.readFile in a partial def outside Run                 -> fail
 #   bad-net   Std.Async.TCP socket + an own @[extern] outside Run          -> fail
 #   bad-init  IO.getEnv in an `initialize` not reachable from main         -> fail
+#   clean-dep main calls clean code of the fixture dependency CapscanDep     -> pass
+#   bad-dep   main calls CapscanDep.idct, a pure-typed @[extern] (task 22.6) -> fail
+#   bad-dep-init  CapscanDep.Boot's `initialize` reads IO.getEnv (task 22.6) -> fail
 #   bad-fs with its module allowlisted                                     -> pass
 #   clean with a stale allowlist entry                                     -> fail
 # and the C-API policy check (task 18.4) on a fixture library (FfiLib: fx_zoom pure, fx_open
@@ -34,8 +37,12 @@ trap 'rm -rf "$tmp"' EXIT
 
 lp="$(lake env printenv LEAN_PATH)"
 export LEAN_PATH="$tmp:$lp"
-mkdir -p "$tmp/CapscanFixture"
-for m in Run Clean BadFs BadNet BadInit FfiLib FfiUtil FfiPlanted; do
+mkdir -p "$tmp/CapscanFixture" "$tmp/CapscanDep"
+# the fixture dependency (task 22.6) first: it is not a project module and not in the toolchain
+for m in Idct Boot; do
+  lean -R "$fxdir" -o "$tmp/CapscanDep/$m.olean" "$fxdir/CapscanDep/$m.lean"
+done
+for m in Run Clean BadFs BadNet BadInit FfiLib FfiUtil FfiPlanted CleanDep BadDep BadDepInit; do
   lean -R "$fxdir" -o "$tmp/CapscanFixture/$m.olean" "$fxdir/CapscanFixture/$m.lean"
 done
 
@@ -59,6 +66,9 @@ expect "clean fixture passes"             0 --exe clean=CapscanFixture.Clean
 expect "planted IO.FS.readFile fails"     1 --exe bad-fs=CapscanFixture.BadFs
 expect "planted TCP + @[extern] fails"    1 --exe bad-net=CapscanFixture.BadNet
 expect "planted initialize getEnv fails"  1 --exe bad-init=CapscanFixture.BadInit
+expect "clean dependency use passes"      0 --exe clean-dep=CapscanFixture.CleanDep
+expect "planted dependency pure @[extern] fails" 1 --exe bad-dep=CapscanFixture.BadDep
+expect "planted dependency initialize getEnv fails" 1 --exe bad-dep-init=CapscanFixture.BadDepInit
 expect "allowlisted planted module passes" 0 --exe bad-fs=CapscanFixture.BadFs \
   --allow CapscanFixture.BadFs
 expect "stale allowlist entry fails"      1 --exe clean=CapscanFixture.Clean \

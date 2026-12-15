@@ -21,8 +21,9 @@ strict validation, `repaired := true`), §6 Phase 2 (milestone M2).
 * P2. **Validation** (`validate`): the trailer has `/Root`, and `getObject` of that reference
   is a dictionary (not a stream, not `null`).
 * P3. **Repair** (`repairOpen`): if the strict path fails at any step (chain or validation)
-  other than with a cycle (P5),
-  `SafePdf.Repair.repair` rebuilds a section by scanning, and the same `validate` runs on it.
+  other than with a final error (a cycle, P5; an encryption-setup error, E2; the exhausted
+  document budget, P7), `SafePdf.Repair.repair` rebuilds a section by scanning, and the same
+  `validate` runs on it.
   The result has `repaired := true` (S7) and `revisions := 0` (no xref chain was used).
 * P4. If repair fails too, `openFile` returns the **strict** error: it is the primary
   diagnosis (what is wrong with the file as written); the repair error ("no object found")
@@ -45,6 +46,17 @@ strict validation, `repaired := true`), §6 Phase 2 (milestone M2).
   and `openFileWith_false` that the strict-only open *is* `strictOpen`. With repair on, the
   logged opens are `openFile`/`openFileB`/`Session.open` (`openFileWith_true`,
   `openFileBLogged_true`, `Session.openLogged_true`), so every earlier theorem applies.
+* P7. **An exhausted document budget is final** (task 22.3, finding G2 of the second review):
+  `limitExceeded .decodedTotalBytes` (`Error.isBudgetExhausted`) is in `Error.isFinal`. The
+  budgeted strict path (`strictOpenB`) charges xref-stream decodes to the caller's budget, so
+  under a small `maxDecodedTotalBytes` it can stop on the budget *before* it meets a revisited
+  `/Prev` offset; the repair path would then start on the same exhausted budget and could open
+  the cyclic file repaired. Other limit kinds stay non-final: a chain longer than
+  `maxRevisions` (`limitExceeded .revisions`) or a stream past `maxDecodedStreamBytes` while
+  the budget does not bind still falls back to repair, so a cyclic chain met only after such a
+  limit is not rejected by this rule. Tested, not proved, for the budgeted reader (suite
+  `prev-cycle-budget`); the theorem for cycles is `openFile_cycle` (unbudgeted) and
+  `openFileB_cycle` (a cycle error the budgeted strict path actually reports).
 
 ## Object resolution (`OpenDoc.getObject`)
 
@@ -448,7 +460,8 @@ be decrypted; that is the diagnosis, whatever broke its cross-reference data). -
 def bothFailed (e e' : Error) : Error := if e'.isEncryption then e' else e
 
 /-- **Entry point.** Open a document: the strict path; on a final error (`Error.isFinal`: a
-cycle, rule P5, or an encryption-setup error, rule E2) that error; else the repair path; if
+cycle, rule P5, an encryption-setup error, rule E2, or the exhausted document budget, rule
+P7) that error; else the repair path; if
 both fail, the strict error, or the repair path's encryption error (rules P4, E3). -/
 def openFile (limits : Limits) (bytes : ByteArray) : Except Error OpenDoc :=
   match strictOpen limits bytes with
@@ -1083,8 +1096,9 @@ def repairOpenB (limits : Limits) (budget : Budget) (bytes : ByteArray) :
     | .ok d => validateB limits budget [] (d.withObjStmEnc limits)
 
 /-- **Budgeted entry point** (task 3.13): `openFile` with the xref-stream decodes of the chain
-and the object-stream decode of the root validation charged against `budget`. The cache of the
-strict attempt is dropped when repair runs (it belongs to another cross-reference section).
+and the object-stream decode of the root validation charged against `budget`. A strict path
+stopped by the exhausted budget is final (rule P7, task 22.3): repair does not run on it. The
+cache of the strict attempt is dropped when repair runs (it belongs to another cross-reference section).
 Returns the result, the budget left and the cache of the returned document. -/
 def openFileB (limits : Limits) (budget : Budget) (bytes : ByteArray) :
     (Except Error OpenDoc) × Budget × Cache :=

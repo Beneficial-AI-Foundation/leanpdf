@@ -11,9 +11,11 @@
 #               SafePdf*/SafePdfSpec*/SafePdfProof* module, audits every declaration in them,
 #               then runs the planted fixtures SRC/TOOLS/fixtures/axiom-audit/run.sh). Always on the
 #               repository.
+# Task 22.6 also checks every dependency constant reached along capscan code edges from strict modules.
 # --no-envscan  skip the environment scan of the strict modules (task 18.5, SRC/LEAN/TOOLS/envscan.lean:
 #               elaborated constants, so macro output is seen; it needs built .oleans) and its
 #               planted fixtures (SRC/TOOLS/test-hygiene.sh). It always runs on the repository.
+# Capscan includes dependency code, treating pure @[extern]s as primitives and initialisers as roots.
 # --no-capscan  skip the capability scan (task 17.3b, SRC/LEAN/TOOLS/capscan.lean): it builds the
 #               .oleans of the shipped executables' root modules (SafePdfViewer, SafePdfWorker,
 #               SafePdfInspect; no Tk needed, only linking `viewer` needs Tk) and the macOS C

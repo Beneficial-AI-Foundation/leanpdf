@@ -263,7 +263,7 @@ and `has_stream`. The list also carries `icons` (`safepdf_attachment_icon`: page
 | Function | Contract |
 |---|---|
 | `safepdf_marks_init` | Initialise the marks module (calls `safepdf_init`); 0; idempotent |
-| `safepdf_marks_create` | The store of a PDF's bytes, its saved marks listed as saved; NULL with `*error` |
+| `safepdf_marks_create` | The store of a PDF's bytes, its saved marks listed as saved; NULL with `*error`. The bytes are opened with repair allowed (`Api.openBytes` with default options) and there is no strict option; the core writer refuses a repaired document (rule W1), so the changes made in a store of a repaired file cannot be saved (`safepdf_marks_save_build` returns a `SAFEPDF_SAVE_ERR_*` code) |
 | `safepdf_marks_retain` / `safepdf_marks_release` | Add / drop a reference |
 | `safepdf_marks_get_state` | Counts, dirty flag, undo / redo availability |
 | `safepdf_marks_list` / `safepdf_marks_list_all` / `safepdf_free_mark_list` | The marks of a page / of every page |

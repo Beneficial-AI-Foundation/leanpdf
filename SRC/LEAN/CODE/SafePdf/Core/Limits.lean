@@ -1,8 +1,27 @@
 /-!
 # Resource limits (Plan.md §4 S3, §10)
 
-The explicit limits `L` under which the core guarantees bounded memory and time.
-Every layer takes a `Limits` value; exceeding one yields `Error.limitExceeded`.
+The explicit limits `L` that bound the core's work. Every layer takes a `Limits` value. The
+limits fall into two classes.
+
+* **Exceeding one is an error.** Twelve limits are checked by a layer that then answers with
+  `Error.limitExceeded`: `maxInputBytes` (`.inputBytes`), `maxDecodedStreamBytes`
+  (`.decodedStreamBytes`), `maxDecodedTotalBytes` (`.decodedTotalBytes`), `maxImagePixels`
+  (`.imagePixels`), `maxObjectDepth` (`.objectDepth`), `maxObjects` (`.objects`),
+  `maxRevisions` (`.revisions`), `maxFilters` (`.filters`), `maxFontGlyphs` and
+  `maxCFFGlyphs` (both `.fontGlyphs`), `maxFontSubrs` (`.fontSubrs`) and `maxFontDicts`
+  (`.fontDicts`). Whether the whole operation then fails is up to its caller: for example
+  the open tries repair after an error that is not final (`Error.isFinal`).
+* **Exceeding one degrades, with no error.** A warning and a truncation or a skip
+  (`maxOpsPerPage`, `maxXObjectDepth`, `maxFormsPerPage`, `maxGStateDepth`,
+  `maxMarkedDepth`); a best-effort stop (`maxRepairFailures`); rejected glyphs (`glyphFuel`,
+  `fontFuel`); coarser or clamped geometry (`curveSegCap`, `arcSegCap`, `coordLimit`, and
+  `maxDashSteps`, which strokes solid); a crop (`maxPageSide`); groups ignored or fuel
+  exhausted read as visible (`maxOCGroups`, `maxOCDepth`). `clipCacheSize`,
+  `maxFormCacheEntries` and `maxFormCacheBytes` are performance knobs that never change the
+  output. `LimitKind.xobjectDepth`, `.gstateDepth` and `.opsPerPage` exist, but the page
+  runner does not answer with them (`GStack.push`'s `.gstateDepth` becomes a skipped `q` with
+  a warning in `Content.Interp`).
 -/
 
 namespace SafePdf

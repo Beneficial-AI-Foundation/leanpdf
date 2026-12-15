@@ -99,8 +99,9 @@ dictionaries (task 9.5b builds `/Highlight` and `/Text` ones). The update holds:
   §7.5.6: the newest cross-reference entry for a number wins; the old object stays in the
   earlier revision, which is normal for incremental updates). Conditions (else
   `Error.malformed`): every removed reference occurs in the page's old annotation list; the
-  superseded numbers are distinct, below the old `/Size`, not the object of any page, and
-  their old object is a dictionary under exactly that generation; the new dictionaries
+  superseded numbers are distinct, below the old `/Size`, not the object of any page, not an
+  object number the newest trailer names as `/Root`, `/Info` or `/Encrypt` (`trailerNames`,
+  task 22.2), and their old object is a dictionary under exactly that generation; the new dictionaries
   satisfy W2. The rewritten page's `/Annots` is the old list without the removed references
   (`PagePlan.kept`: a filter, so every other element — superseded ones included — keeps its
   relative position) followed by the new references. A page whose annotations are only
@@ -338,10 +339,24 @@ def planPages (limits : Limits) (doc : Doc.Doc) (next : Nat) (marks : Marks) :
     Except Error (List PagePlan) :=
   planEditPages limits doc next (marks.map PageEdit.ofMarks)
 
-/-- Whether a supersession is acceptable (rule W11): below `size`, not a page object, its new
-dictionary passes W2, and its old object is a dictionary under that generation. -/
+/-- Whether the trailer dictionary `t` names object number `n` (any generation) as its
+`/Root`, `/Info` or `/Encrypt` (task 22.2, finding G6). -/
+def trailerNames (t : Dict) (n : Nat) : Bool :=
+  [Xref.nameRoot, Name.ofString "Info", Xref.nameEncrypt].any fun k =>
+    match Dict.get? t k with
+    | some (.ref m _) => m == n
+    | _ => false
+
+#guard trailerNames [(Xref.nameRoot, .ref 1 0), (Name.ofString "Info", .ref 6 0)] 6 &&
+  trailerNames [(Xref.nameEncrypt, .ref 9 2)] 9 &&
+  !trailerNames [(Xref.nameRoot, .ref 1 0), (Name.ofString "Size", .int 7)] 7
+
+/-- Whether a supersession is acceptable (rule W11): below `size`, not a page object, not an
+object the newest trailer names (`/Root`, `/Info`, `/Encrypt`: `trailerNames`, task 22.2), its
+new dictionary passes W2, and its old object is a dictionary under that generation. -/
 def supOk (limits : Limits) (doc : Doc.Doc) (size : Nat) (s : Supersede) : Bool :=
-  decide (s.1 < size) && doc.pages.all (fun p => p.num != s.1) && markOk limits s.2.2 &&
+  decide (s.1 < size) && doc.pages.all (fun p => p.num != s.1) &&
+    !trailerNames doc.file.trailer.dict s.1 && markOk limits s.2.2 &&
     match doc.file.getObject limits s.1 s.2.1 with
     | .ok (.obj (.dict _)) => true
     | _ => false
@@ -427,7 +442,7 @@ def planUpdate (limits : Limits) (doc : Doc.Doc) (edits : Edits) (sups : List Su
   else if !(sups.map Prod.fst).Nodup then
     .error (.malformed 0 "an object is superseded twice")
   else if !sups.all (supOk limits doc d.trailer.size) then
-    .error (.malformed 0 "a superseded object is not an existing non-page dictionary, or its new dictionary is not canonical")
+    .error (.malformed 0 "a superseded object is not an existing dictionary other than a page and the trailer's /Root, /Info and /Encrypt, or its new dictionary is not canonical")
   else
     match Xref.findStartxref d.bytes with
     | .error e => .error e

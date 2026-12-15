@@ -167,6 +167,27 @@ curl -s -H 'X-Requested-With: XMLHttpRequest' "$VERILIB_URL/v2/repo/$VERILIB_REP
 | build error `run 1 failed` | a step failed; `build.log` is published. No network, user `builder` |
 | build error `not reproducible` | something in the archive depends on time, order or path |
 
+## What the certificate's module list names
+
+The recipe's `[lean] modules = ["SafePdf"]` names the umbrella module `SafePdf.lean`, which
+imports the verified core and the specs but no module under `SafePdf/Shell/`. Several
+`specs.csv` rows are about shell modules outside it:
+
+- in lib `SafePdfApp`: `uriText_ascii` (`Shell.App.Links`), `Pool.used_le_ceiling`
+  (`Shell.App.Budget`), `findAll_sound` (`Shell.App.Select`), `History.undo_redo` and
+  `History.redo_undo` (`Shell.App.Marks`), and the capability theorems of `Shell.Effect`
+  (`no_network`, `no_camera`, `no_microphone`, `fs_ops_user_justified`, `cliGrant_named`,
+  `fs_ops_covered`, `filesTouched_eq_fsOps`, `tclStream_safe`);
+- in the worker's modules: `worker_ops_stdio_only` (`Shell.Worker.Serve`).
+
+All of them are checked on every build by the hygiene guard (`scripts/axioms.lean` imports
+these modules and pins each theorem; the axiom audit covers every theorem in the `SafePdf.*`
+modules), and `SafePdfApp` is a default Lake target. VeriLib does not read the `modules` field
+yet. If it starts to, a certificate built from this recipe would cover the umbrella module
+only, and these rows would sit outside it until the recipe names `SafePdfApp` and the
+worker's modules too. The recipe is left as it is for now (Phase 22, finding D5: the human's
+default, ledger Decisions 2026-12-14).
+
 ## Open points
 
 - **Reproducibility of the Lean executables** has not been tried yet: the first trial build

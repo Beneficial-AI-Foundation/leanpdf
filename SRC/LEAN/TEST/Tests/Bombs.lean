@@ -299,8 +299,12 @@ def tinyBudget : Nat := 512 * 1024
 `expTotal` is the expected error when the budget binds (`.limitTotal` for `tinyBudget`,
 `.limit` for the default budget, where the per-stream limit binds first).
 
-* `xref-bomb.pdf`: `Chain.loadChainB` fails (`expTotal`); `Session.open` falls back to repair
-  and opens the document repaired (the root is a plain object: nothing more to decode).
+* `xref-bomb.pdf`: `Chain.loadChainB` fails (`expTotal`). Under the default budget (the
+  per-stream limit binds) `Session.open` falls back to repair and opens the document repaired
+  (the root is a plain object: nothing more to decode). Under `tinyBudget` the strict path
+  stops on the exhausted document budget, which is final since task 22.3 (`Error.isFinal`,
+  rule P7 of `Core.Open`: a budget error raised before a `/Prev` revisit must not let a cyclic
+  chain open through repair), so `Session.open` fails with `.limitTotal` too.
 * `objstm-bomb.pdf`: `Session.open` opens strictly; `Session.getObject 6 0` fails
   (`expTotal`).
 * `objstm-bomb-root.pdf`: `Session.open` fails (`expTotal`): the strict root validation fails,
@@ -318,7 +322,9 @@ def runSessionRows (mode : Mode) (verbose : Bool) (total : Nat) (expTotal : Expe
   let (c, ns) ← timeIt fun _ => (Xref.Chain.loadChainB lim (Filter.Budget.init lim) b).1
   f := f + (← check mode verbose s!"xref-bomb.pdf loadChainB ({tag})" expTotal (docR c) ns)
   let (o, ns) ← timeIt fun _ => Open.Session.open lim b
-  f := f + (← check mode verbose s!"xref-bomb.pdf Session.open ({tag})" .ok (docR o) ns)
+  -- task 22.3: an exhausted document budget is final, so no repair under `tinyBudget`
+  let expOpen : Expect := if expTotal == .limitTotal then .limitTotal else .ok
+  f := f + (← check mode verbose s!"xref-bomb.pdf Session.open ({tag})" expOpen (docR o) ns)
   match o with
   | .ok s =>
     if !s.doc.repaired then

@@ -566,6 +566,12 @@ structure State where
   /-- The document's `/Title` as display text, when `/DisplayDocTitle` asks for it in the
   window title (task 9.r8). -/
   docTitle : Option String := none
+  /-- The open file was opened by the repair path (task 22.4, `Document.repaired`, Plan.md §4
+  S7): shown in the window title and the status line (`State.flagText`, `State.flagNote`). -/
+  repaired : Bool := false
+  /-- The open file is encrypted (task 22.4, `Document.encrypted`: decrypted with the empty
+  user password): shown in the window title and the status line. -/
+  encrypted : Bool := false
   /-- What the document's viewer preferences hide (task 9.r8): toolbar, menubar, scroll bars
   (`/HideToolbar`, `/HideMenubar`, `/HideWindowUI`); Escape shows them again. -/
   hidden : Bool × Bool × Bool := (false, false, false)
@@ -821,20 +827,72 @@ def modeNote (s : State) : String :=
 def baseName (path : String) : String :=
   (System.FilePath.mk path).fileName.getD path
 
+/-- The open file's flags as words (task 22.4, the macOS title bar's *Repaired* and
+*Encrypted*): `[]`, `["repaired"]`, `["encrypted"]` or both, in that order. -/
+def State.flags (s : State) : List String :=
+  (if s.repaired then ["repaired"] else []) ++ (if s.encrypted then ["encrypted"] else [])
+
+/-- The flags in the window title (task 22.4): ` (repaired)`, ` (encrypted)`,
+` (repaired, encrypted)`, or nothing for a plain file. -/
+def State.flagText (s : State) : String :=
+  match s.flags with
+  | [] => ""
+  | fs => s!" ({", ".intercalate fs})"
+
+/-- The flags in the status line (task 22.4), as `showStatus` appends them before the open
+notes and the zero-page message carries them: what each flag means, as the macOS title bar's
+tooltips say it. -/
+def State.flagNote (s : State) : String :=
+  (if s.repaired then
+    "; repaired (the file is damaged: it was opened by the repair path and may not show as \
+    its author intended)" else "") ++
+  (if s.encrypted then "; encrypted (opened with the empty user password)" else "")
+
 /-- Window title: `SafePDF`, or `NAME - page k/n - SafePDF`, with `* ` in front while there
 are unsaved marks (task 9.5c); `NAME` is the
 file name, or the document's `/Title` when its `/DisplayDocTitle` asks for it (task 9.r8,
-`docTitle`). -/
+`docTitle`), followed by the open file's flags (task 22.4, `flagText`:
+`NAME (repaired, encrypted) - page k/n - SafePDF`). -/
 def State.title (s : State) : String :=
   match s.path, s.doc with
   | some p, some _ =>
     let star := if s.marks.dirty then "* " else ""
-    s!"{star}{s.docTitle.getD (baseName p)} - {Links.pageText s.labels s.page s.pageCount} - {Menu.appName}"
+    s!"{star}{s.docTitle.getD (baseName p)}{s.flagText} - \
+      {Links.pageText s.labels s.page s.pageCount} - {Menu.appName}"
   | some p, none => s!"{baseName p} - {Menu.appName}"
   | none, _ => Menu.appName
 
 #guard ({} : State).title == "SafePDF"
 #guard ({ path := some "/a/b.pdf" } : State).title == "b.pdf - SafePDF"
+
+/-- A one-page document for the title `#guard`s below (task 22.4): a minimal PDF without a
+cross-reference table (so opened by the repair path), `none` if it does not open. -/
+def titleGuardDoc : Option Doc :=
+  let pdf := "%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n\
+    2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
+    3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj\n\
+    trailer << /Root 1 0 R >>\n%%EOF\n"
+  match Views.Pages.docOf limits (SafePdf.parseWith limits pdf.toUTF8) with
+  | .ok d => some d
+  | .error _ => none
+
+-- Task 22.4: the flags of an open document, in the title and the status note.
+#guard titleGuardDoc.isSome
+#guard ({ path := some "/a/b.pdf", doc := titleGuardDoc } : State).title ==
+  "b.pdf - page 1/1 - SafePDF"
+#guard ({ path := some "/a/b.pdf", doc := titleGuardDoc, repaired := true } : State).title ==
+  "b.pdf (repaired) - page 1/1 - SafePDF"
+#guard ({ path := some "/a/b.pdf", doc := titleGuardDoc, encrypted := true } : State).title ==
+  "b.pdf (encrypted) - page 1/1 - SafePDF"
+#guard ({ path := some "/a/b.pdf", doc := titleGuardDoc, repaired := true, encrypted := true } :
+  State).title == "b.pdf (repaired, encrypted) - page 1/1 - SafePDF"
+#guard ({ path := some "/a/b.pdf", doc := titleGuardDoc, repaired := true, docTitle := some "T" } :
+  State).title == "T (repaired) - page 1/1 - SafePDF"
+-- No document (a failed open, Close): no flags in the title.
+#guard ({ path := some "/a/b.pdf", repaired := true } : State).title == "b.pdf - SafePDF"
+#guard ({} : State).flagNote == "" &&
+  ({ encrypted := true } : State).flagNote == "; encrypted (opened with the empty user password)" &&
+  (({ repaired := true, encrypted := true } : State).flagNote.splitOn "; ").length == 3
 
 /-- A fraction in `[0, 1]` as a decimal with six digits (for `xview`/`yview moveto`). -/
 def fmtFrac (r : Rat) : String :=
@@ -3175,7 +3233,8 @@ def setMirror (st : IO.Ref State) (sl : Slot) : App Unit :=
 
 /-- The status line for the current page: file, page, zoom, rotation, image size, `how` it
 was obtained (render time, "from cache", "rendering…"), notes (zoom limited, cropped), the
-view mode (task 9.3); or the page's render error. -/
+view mode (task 9.3), the open file's flags (task 22.4, `State.flagNote`) and the open notes;
+or the page's render error. -/
 def showStatus (st : IO.Ref State) (how : String) : App Unit := do
   let s ← App.getRef st
   let some path := s.path | return
@@ -3197,7 +3256,7 @@ def showStatus (st : IO.Ref State) (how : String) : App Unit := do
         s!"; zoom limited to {Budget.ceilings.pagePixels / 1048576} Mpx per page" else "") ++
       (if vp.cropped then s!"; cropped to {limits.maxPageSide} px per side" else "")
     setStatus s!"{path}: {page}, {pct}% ({modeName s.zoomSel}), \
-      rotation {View.rotDeg s.rot}, {w}x{h} px, {how}{notes}{modeNote s}{s.openNote}"
+      rotation {View.rotDeg s.rot}, {w}x{h} px, {how}{notes}{modeNote s}{s.flagNote}{s.openNote}"
 
 /-- Shows the current page in the toolbar's page field (`Toolbar.entryText`: the number, or
 the label when the document has labels) and the "of N" label next to it (task 9.7). -/
@@ -4206,13 +4265,13 @@ def safeText (s : String) : String :=
   String.ofList ((s.toList.take Links.maxTitle).map fun c => if Links.unsafeChar c then ' ' else c)
 
 /-- What activating an outline item of the worker does (as `Links.actionOf`; a URI is shown
-percent-encoded by `Links.uriText`). -/
+percent-encoded by `Links.uriText` of its bytes, `Links.wireUriText`, as for a link). -/
 def actionOfTarget : Worker.Protocol.Target → Links.Action
   | .none => .none
   | .page i f => let (l, t) := Links.fitPos f; .goto ⟨i, l, t⟩
   | .danglingDest _ => .badPage
   | .unresolved n => .unresolved (safeText n)
-  | .uri u => .uri (Links.uriText u.toUTF8.toList)
+  | .uri u => .uri (Links.wireUriText u)
   | .action k => if k == "URI" then .other "URI (no address)" else .other (Links.uriText k.toUTF8.toList)
 
 /-- An outline item of the worker as an outline entry (as `Links.outlineEntries`). -/
@@ -4305,7 +4364,7 @@ def openWith (st : IO.Ref State) (path : String) (load : App (Except String Doc)
   let t0 ← App.monoNanosNow
   App.modifyRef st ({ · with thRendered := 0, thFirstNs := none, thOpenNs := t0 })
   App.modifyRef st fun s => { s with path := some path, grant := none, doc := none, view := none, page := 0,
-                                     shown := none }
+                                     shown := none, repaired := false, encrypted := false }
   App.modifyRef st fun s => { s with gen := s.gen + 1, cache := ({ budget := Budget.ceilings.cacheBytes } : View.Cache), pending := some .top,
                                      texts := #[], sel := none, pressPt := none, hit := none,
                                      labels := #[], outline := #[], links := #[], hover := none,
@@ -4383,7 +4442,7 @@ def openWith (st : IO.Ref State) (path : String) (load : App (Except String Doc)
       if prefs.centerWindow then centerWindow
     if doc.pages.size == 0 then
       refresh st
-      setStatus s!"{path}: the document has no pages"
+      setStatus s!"{path}: the document has no pages{(← App.getRef st).flagNote}"
     else
       refresh st
       if marks.marks.size > 0 then
@@ -4401,7 +4460,11 @@ def openFile (st : IO.Ref State) (g : Grant) (keepView : Bool := false) : App Un
       match Views.Pages.docOf limits input.result with
       | .error e => return .error (Api.pdfOpenMessage e)
       | .ok doc =>
-        App.modifyRef st ({ · with grant := some g })
+        -- Task 22.4: the flags the title and the status line show (H6).
+        let (repaired, encrypted) := match input.result with
+          | .ok d => (d.repaired, d.encrypted)
+          | .error _ => (false, false)
+        App.modifyRef st ({ · with grant := some g, repaired, encrypted })
         return .ok doc
 
 /-- Moves to page `p` (clamped to the document), scrolled to `where`, and refreshes. -/
@@ -5011,7 +5074,8 @@ def closeFile (st : IO.Ref State) : App Unit := do
                                      ui := { s.ui with tool := false, popover := false,
                                                        picker := false },
                                      bubble := none, pickerAt := none, bubblePress := false,
-                                     ocCfg := none, oc := none, lyRows := [] }
+                                     ocCfg := none, oc := none, lyRows := [],
+                                     repaired := false, encrypted := false }
   workerStop st
   fillLayers st
   discard <| run ["pack", "forget", ".find", ".goto"]

@@ -4,6 +4,7 @@
 #   SRC/TOOLS/test-hygiene.sh [-q] [CASE...]
 #   -q  print a case's scan output only when its verdict is unexpected (used by check-hygiene.sh)
 #
+# PlantedDep plays the decoder dependency reached by a strict module (22.6).
 # Each directory SRC/LEAN/TOOLS/hygiene-fixtures/<case>/ is a small Lean tree laid out like SRC/LEAN
 # (task 19.2a: CODE/SafePdf/Core/..., often with a non-strict CODE/SafePdf/Shell/Macros.lean whose
 # macros hide the forbidden words; PROOFS/SafePdfProof/..., SPECS/SafePdfSpec/...) and a file EXPECT:
@@ -37,7 +38,7 @@ lp="$(cd "$repo" && lake env printenv LEAN_PATH)"
 pass=0
 fail=0
 
-# Compile every module of tree `$1` into lib `$2`: CODE's non-strict (Shell) modules first, then
+# Compile every module of tree `$1` into lib `$2`: planted dependencies, then CODE Shell modules, then
 # the rest of CODE, then SPECS, then PROOFS. Module names are relative to each source directory.
 compile_tree() {
   local root="$1" lib="$2" sd rel
@@ -46,6 +47,7 @@ compile_tree() {
     LEAN_PATH="$lib:$lp" lean -R "$root/$sd" -o "$lib/${rel%.lean}.olean" "$root/$sd/$rel" \
       >"$tmp/compile.log" 2>&1 || { cat "$tmp/compile.log"; return 1; }
   done < <(cd "$root" && {
+      [ -d PlantedDep ] && find PlantedDep -name '*.lean' | sort | sed 's|^|. |'
       [ -d CODE ] && (cd CODE && find SafePdf -path 'SafePdf/Shell/*' -name '*.lean' | sort | sed 's|^|CODE |')
       [ -d CODE ] && (cd CODE && find SafePdf -name '*.lean' -not -path 'SafePdf/Shell/*' | sort | sed 's|^|CODE |')
       for sd in SPECS PROOFS; do
