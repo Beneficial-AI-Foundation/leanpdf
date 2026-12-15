@@ -355,6 +355,11 @@ system adds `TEMP`/`TMP`) and deletes every variable before it serves.
   holds and what is off, and keeps a note in its status line. On native x86_64 Windows stage 2
   requires the mitigation (it exits 4 without it), and the test suite fails on a GitHub x64
   runner that reports emulation.
+* **Probes on a machine** (2026-12-15, commit 9194a75, Windows 11 Pro Insider build 26300, ARM64 VM,
+  x64 emulation; ledger row 21.3a): `SRC/TOOLS/worker-confinement-test.sh --no-build` printed
+  `worker-confinement-test: PASS` (exit 0). Its confinement line begins `Windows AppContainer
+  SafePDF.Worker (…, 0 capabilities, low integrity, …) + job object (…)` and says
+  `dynamic code allowed (x64 emulation on an ARM64 machine)`.
 
 ### 2.5 Evidence beyond the proofs
 
