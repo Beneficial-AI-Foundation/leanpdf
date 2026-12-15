@@ -4,8 +4,9 @@ name: Windows
 # Windows CI lives in its own workflow so that Phase 20 subagents can iterate on it by pushing
 # scratch branches `ci-scratch/**`; pull requests run it too. `ci.yml` is unchanged.
 # Task 20.2: build the library and the default executables, and run the inspector on a golden
-# PDF. Task 20.3: build and run the test suites (minus the skip list below) and the fuzz
-# smoke. Task 20.4: the worker's confinement (MSYS2 CLANG64 for its C object) and its probes.
+# PDF. Task 20.3: build and run the test suites and the fuzz smoke (task 20.5: every suite,
+# none skipped). Task 20.4: the worker's confinement (MSYS2 CLANG64 for its C object) and its
+# probes.
 on:
   pull_request:
   push:
@@ -137,16 +138,9 @@ jobs:
       - name: Build test and fuzz executables
         run: lake build tests fuzz
 
-      # Run from the repository root: the suites read their test data cwd-relative.
-      #
-      # SAFEPDF_TEST_SKIP (read by SRC/LEAN/TEST/Tests/Main.lean, which prints each skipped
-      # suite by name and rejects unknown names). Temporary: task 20.5 empties this list and
-      # removes the variable. Task 20.4 confined the worker on Windows, so `worker`,
-      # `worker-confinement` and `uri-shown` run; left:
-      #   worker-stop         the fake workers are `#!/bin/sh` scripts, which Windows cannot
-      #                       start ("not a valid Win32 application"), and it checks POSIX
-      #                       signal deaths; the ledger gives its Windows run to 20.5
-      #                       (exit codes only, Decisions 20.1 (h)).
+      # Run from the repository root: the suites read their test data cwd-relative. Every
+      # suite runs (task 20.5 emptied the skip list; `worker-stop` uses the portable
+      # `worker-fake` that `lake build tests` builds).
       #
       # SAFEPDF_TIME_SCALE=2: the adversarial suite's wall-clock bounds (2 s per call, 5 s per
       # file; SRC/LEAN/TEST/Tests/Adversarial.lean) doubled, the existing knob for slower
@@ -156,7 +150,6 @@ jobs:
       - name: Tests
         timeout-minutes: 30
         env:
-          SAFEPDF_TEST_SKIP: worker-stop
           SAFEPDF_TIME_SCALE: "2"
         run: lake exe tests
 
