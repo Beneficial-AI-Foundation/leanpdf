@@ -15,7 +15,11 @@ namespace SafePdfSpec
 open SafePdf.Shell.App.Marks
 
 /--PRIMARY SPEC
-After a successful Redo, an immediate Undo gives back the notes exactly as they were before the Redo, and the lists of steps to undo and to redo exactly as they were, whatever state the history was in. This is about the notes and their history in the Lean engine; the rest of the viewer's state and its event handling are not modeled.
+After a successful Redo, an immediate Undo restores the notes and both lists of undo and redo
+steps, whatever state the history was in. Both viewers call History.redo and History.undo. The
+restored history ends any group of edits and sets its last snapshot to the original notes, even if
+the previous snapshot disagreed with them. The theorem covers the pure notes store and history.
+Event handling and the rest of the viewer state are outside the model.
 (primary-spec)
 -/
 def undo_redo : Prop :=

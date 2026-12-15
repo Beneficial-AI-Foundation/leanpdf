@@ -14,9 +14,13 @@ namespace SafePdfSpec
 open SafePdf.Shell.App.Budget
 
 /--SECONDARY SPEC
-The viewer's record of memory set aside for work in progress never exceeds its ceiling: the data
-structure cannot represent an over-ceiling state (`Pool.inv`). This is about the viewer's own
-bookkeeping, not a measurement of the memory actually used.
+The Linux viewer's recorded reservations for work and for photos stay within each pool's own
+ceiling. Pool.used_le_ceiling follows directly from Pool.inv, which every pool must carry. It says
+nothing about actual memory use or whether the ceiling stays fixed. The viewer starts both pools
+empty with fixed ceilings. Pool.release_ceiling and Pool.makeRoom_ceiling prove that releasing a
+reservation and making room preserve the ceiling. There is no corresponding theorem for
+Pool.reserve, Pool.admit or Pool.admitPhoto, and the shell could construct a new pool with a
+different ceiling. The macOS app does not use this structure.
 -/
 def used_le_ceiling : Prop :=
   ∀ (p : Pool), p.used ≤ p.ceiling

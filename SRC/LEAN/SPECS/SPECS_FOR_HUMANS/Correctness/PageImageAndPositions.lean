@@ -43,7 +43,11 @@ def toScreen_corner_r0 : Prop :=
         ⟨(screenSize z .r0 bx).1, (screenSize z .r0 bx).2⟩
 
 /--PRIMARY SPEC
-The page-to-image conversion offered to the viewer is, by definition, the transformation the renderer uses to draw the page (its view matrix). That notes and selections are in fact placed through this conversion is the unverified shell's part and is not covered.
+Converting a page point to an image position applies the page's view matrix with the page rotation
+added to the user's rotation. This follows by unfolding Api.toScreen, which uses
+Core.Raster.Geom.viewMatrix on the crop box. The code of Core.Raster.Glyph.renderDocPage uses the
+same matrix, but no theorem establishes that link. How the viewers place notes and selections
+using Geom.toScreen and Geom.toPage lies outside this proof.
 (primary-spec)
 -/
 def toScreen_eq : Prop :=
@@ -52,7 +56,13 @@ def toScreen_eq : Prop :=
       (Raster.Geom.viewMatrix zoom (Raster.Geom.rotAdd info.rotation rot) info.cropBox).apply p
 
 /--PRIMARY SPEC
-A page image drawn successfully holds exactly four bytes per pixel (red, green, blue and opacity): its data size is four times its width times its height. This is about the size of the image, not about the colours of its pixels.
+A successfully rendered page image has exactly four bytes per pixel, or four times its width times
+its height in bytes. This relates the buffer returned by Api.renderPage to its own dimensions. It
+does not establish the expected dimensions, colours or interpretation of individual bytes. Even an
+empty image could satisfy this count. The viewers and rendering worker call
+Core.Raster.Glyph.renderDocPage directly. Glyph.renderPage_size proves the same size rule for the
+inner Glyph.renderPage. The code returns that image on success, but no theorem states this for
+renderDocPage.
 (primary-spec)
 -/
 def renderPage_size : Prop :=

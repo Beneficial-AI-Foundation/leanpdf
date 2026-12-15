@@ -14,9 +14,10 @@ open SafePdf.Api
 open SafePdf.Core.Open (openFileBLogged strictOpenB)
 
 /--PRIMARY SPEC
-When automatic repair of damaged files is switched off (strict mode), every document that opens
-successfully is marked as not repaired. The mark is the opening step's own record; the next entry
-says the repair step was not even attempted. (primary-spec)
+With automatic repair switched off, every successfully opened document carries a flag saying it
+was not repaired. This is the flag returned by Api.openBytes with allowRepair set to false. The
+separate guarantee about repair attempts concerns the reader's log.
+(primary-spec)
 -/
 def openBytes_strict : Prop :=
   ∀ {bytes : ByteArray} {o : OpenOptions} {d : Document},

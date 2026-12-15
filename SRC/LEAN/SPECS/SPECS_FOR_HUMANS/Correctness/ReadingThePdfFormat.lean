@@ -30,7 +30,19 @@ namespace SafePdfSpec
 open SafePdf
 
 /--PRIMARY SPEC
-When a file opens normally, SafePDF's fallback reader for damaged files (repair) also opens it, marks it as repaired, keeps the same index of objects and the same document root, and gives exactly the same content for every object in it, provided the file is not encrypted, keeps no objects packed inside other objects (object streams), has no more objects than the viewer's limit, and its index of where each object starts (the cross-reference table) lists every object exactly where a fresh scan of the file finds its latest copy, with no deleted entries other than the customary first one; without these conditions the two readers can differ, and a test file shows this. This is proved for the Lean engine's readers without a decoding budget: the viewer and the API run budgeted versions, which are proved to give the same results only when the budget is about 9 TiB at the default limits, far more than the 1 GiB each operation actually gets, so for the app as it runs this agreement is not covered yet.
+For a file that opens normally and meets the conditions below, repair also opens it, marks it
+repaired and preserves its bytes, index entries, document root and every object lookup result. The
+file must be unencrypted. The index must have the standard free entry for object zero and
+otherwise match the latest scanned copy of every object, including generation and position, within
+the object count limit. Repair must find an unencrypted trailer with the same root. Neither index
+may contain compressed entries. Without these conditions the readers can disagree. The theorem
+concerns strictOpen and repairOpen without decoding budgets. The viewers and API use strictOpenB
+and repairOpenB. One decode allowance is (maxFilters + 1) × (maxDecodedStreamBytes + file size).
+Both strictOpenB_eq and repairOpenB_eq require at least one allowance left after their respective
+opens. The former also requires maxRevisions times that allowance at the start. At the defaults
+this requires at least 9 TiB, and even one allowance exceeds the 1 GiB available per operation.
+The later page-tree walk by Core.Doc.ofSession can still make Api.openBytes fail and lies outside
+this proof.
 (primary-spec)
 -/
 def repair_agrees_with_strict : Prop :=
@@ -41,7 +53,14 @@ def repair_agrees_with_strict : Prop :=
       ∀ num gen, d'.getObject limits num gen = d.getObject limits num gen
 
 /--PRIMARY SPEC
-For every single drawing instruction in a page's content, the Lean engine's new drawing state and the items it adds to the page's list of things to draw are exactly what SafePDF's written rule for that instruction says: a known instruction whose inputs are malformed or that does not apply at that moment (for example a line with no starting point) changes nothing, and an unknown instruction adds only an "unsupported" marker. The rules are SafePDF's own model of the PDF drawing instructions, not the full ISO standard; the pixels finally drawn and the engine's warning counts are separate matters not covered here.
+For a single drawing instruction, the inner interpreter's new state and emitted items agree
+exactly with SafePDF's rule for that instruction. Known instructions with no applicable effect are
+skipped. Unknown ones emit an unsupported marker. The theorem compares Interp.exec with
+Spec.Content.Step. The viewers run pages through runOps and stepR, which call the inner
+interpreter for most instructions but handle Do, gs, Tf, CS, cs, SC, SCN, sc, scn and BDC
+separately. The page runner expands forms, enforces an instruction limit and filters hidden
+content. No theorem shows it passes the inner result through unchanged. The proof covers neither
+the full ISO rendering rules nor warning counts or final pixels.
 (primary-spec)
 -/
 def step_iff_exec : Prop :=
@@ -60,7 +79,13 @@ def parseObject_print : Prop :=
     ∃ r, Core.ObjParse.parseObject limits (Core.Print.print o) 0 = .ok (o, r)
 
 /--PRIMARY SPEC
-When the rest of a file from some point on can be split into PDF's basic pieces (numbers, names, strings, brackets and keywords), the Lean engine's fast reader for one PDF object (a number, string, name, list or dictionary) succeeds with an object exactly when SafePDF's simple reference reader accepts the same pieces with the same object, and both stop at the same place. Both readers get the same limit on how deeply lists and dictionaries may be nested; the reference reader is SafePDF's own model of the PDF object syntax, not the ISO standard itself, and input whose remainder cannot be split into pieces is not covered.
+If the whole remainder of the input can be split into PDF tokens, the fast reader for one object
+succeeds exactly when SafePDF's reference reader accepts the same object, consuming the same
+tokens. Both have the same nesting limit. This compares Core.ObjParse.parseObj with
+Spec.Object.parse, which follows SafePDF's own grammar by Spec.Object.parse_eq_ok_iff. At a file
+offset the condition extends to the end of the file, even past the object being read. Later binary
+stream data often prevents tokenization, so the theorem frequently does not apply to real files.
+It can apply to plain PDF syntax inside a decoded object stream.
 (primary-spec)
 -/
 def parseObj_ok_iff : Prop :=

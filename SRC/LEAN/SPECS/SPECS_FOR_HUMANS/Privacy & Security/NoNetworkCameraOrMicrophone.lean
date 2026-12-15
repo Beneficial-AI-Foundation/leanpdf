@@ -15,32 +15,35 @@ namespace SafePdfSpec
 open SafePdf.Shell.Effect
 
 /--PRIMARY SPEC
-None of the operations the Lean programs (the Linux viewer, the rendering worker and the
-inspector) are written against uses the network: this is true by construction, because no such
-operation exists in their one fixed list. That the programs can act only through that list rests
-on how Lean's types work and on a build-time scan showing that only the small trusted interpreter
-does real input and output; another scan finds no reference to networking in our code in the
-built programs, including the macOS app's Swift code, although the Lean runtime and window
-toolkits linked into them do contain networking code. The interpreter, the Swift code and those
-libraries are not covered by the proof. (primary-spec)
+The fixed list of operations used by the Linux viewer, rendering worker and inspector has no
+operation labelled for network access. The theorem checks the labels in Op.cap. It does not verify
+the implementation of each operation. Two operations send commands to Tcl/Tk, a general scripting
+language. The viewer checks command words and removes Tcl's socket command at startup. Separate
+build checks examine raw input and output calls and look for network references in our compiled
+code, including the macOS app's Swift code. The linked Lean runtime and window toolkits contain
+networking code. The interpreter that performs the operations is reviewed by hand and lies outside
+the proof.
+(primary-spec)
 -/
 def no_network : Prop :=
   ∀ {α : Type} (o : Op α), o.cap ≠ .network
 
 /--PRIMARY SPEC
-No operation in the Lean programs' fixed list uses a camera: true by construction, as for the
-network. Build-time scans look for camera interfaces and libraries in the built viewer, worker
-and macOS app, and for a camera permission request in the macOS app; the macOS app's own code is
-scanned, not proved, so it is not covered. (primary-spec)
+No operation in the Lean programs' fixed list carries a camera label. The theorem checks the
+labels in Op.cap. It does not verify what the operations do. Separate build checks look for camera
+interfaces and libraries in the compiled viewer, worker and macOS app, and for a camera permission
+request in the macOS app. The Swift code is outside the proof.
+(primary-spec)
 -/
 def no_camera : Prop :=
   ∀ {α : Type} (o : Op α), o.cap ≠ .camera
 
 /--PRIMARY SPEC
-No operation in the Lean programs' fixed list uses a microphone: true by construction, as for the
-network. Build-time scans look for microphone and other audio-input interfaces and libraries in
-the built viewer, worker and macOS app, and for a microphone permission request in the macOS app;
-the macOS app's own code is scanned, not proved, so it is not covered. (primary-spec)
+No operation in the Lean programs' fixed list carries a microphone label. The theorem checks the
+labels in Op.cap. It does not verify what the operations do. Separate build checks look for
+microphone and audio-input interfaces and libraries in the compiled viewer, worker and macOS app,
+and for a microphone permission request in the macOS app. The Swift code is outside the proof.
+(primary-spec)
 -/
 def no_microphone : Prop :=
   ∀ {α : Type} (o : Op α), o.cap ≠ .microphone

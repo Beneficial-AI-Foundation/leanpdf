@@ -22,8 +22,14 @@ open SafePdf.Core.Xref.Chain (loadChain)
 open SafePdf.Spec.Unambiguous (resolveEntry)
 
 /--PRIMARY SPEC
-On a successful save of highlights and notes, the saved file is the original file with new bytes added at the end: the original bytes stay unchanged at the start, every object the save does not touch is found exactly where it was, and the result opens again without repair, each covered page listing its old notes in order followed by the new ones. This is proved of the bytes the Lean engine returns; reopening in the full viewer, rendering, and writing the bytes to disk (the unverified shell) are not covered.
-Each planned page matches the object number and generation of the original page at its index.
+When the add-only writer successfully saves highlights and notes, it appends bytes to the original
+file. Untouched objects keep their index entries and the result reopens without repair. Each
+rewritten page matches the original page at its index, including object number and generation. Its
+old notes stay in order, followed by references to the new ones. This covers the bytes returned by
+writeAnnots and reopening the index and catalog with the unbudgeted Core.Open.openFile. Only tests
+call this add-only form of writeUpdate. The viewers use Save.build, which sends edits to
+writeUpdate through Annots.writeEdits. No theorem covers Save.build, reopening in the full viewer,
+rendering the saved page or writing the bytes to disk.
 (primary-spec)
 -/
 def save_appends_only : Prop :=
@@ -47,7 +53,16 @@ def save_appends_only : Prop :=
           doc.file.trailer.size ≤ a.1
 
 /--PRIMARY SPEC
-Deleting a note does not erase it: editing or deleting notes also only adds bytes at the end of the file, so earlier revisions, deleted notes included, stay in the saved file — do not rely on deletion to remove sensitive text. On a successful save the original bytes stay unchanged at the start, untouched objects keep their entries, the result opens again without repair, each edited page lists its kept old notes followed by the new ones, and each replaced object reads back as its new version. The theorem proves the old bytes remain, not that every deleted note is readable (an encrypted one may not be); it concerns the bytes the Lean engine returns, and writing them to disk is done by the unverified shell, which is not covered. Each planned page matches the object number and generation of the original page at its index.
+Deleting a note leaves earlier revisions in the saved file. Do not rely on deletion to remove
+sensitive text. A successful edit or deletion only appends bytes, so the old bytes remain even if
+a deleted note is unreadable, for example because it was encrypted. Untouched objects keep their
+index entries. Each rewritten page matches the original page at its index, including object number
+and generation, and lists the retained notes in order followed by new ones. Each replaced object
+reads back as its new version. The proof covers the bytes returned by writeUpdate and reopening
+without repair with the unbudgeted Core.Open.openFile. The viewers' Save.build computes edits,
+calls writeUpdate through Annots.writeEdits for changes, then checks a strict reopen with
+Api.openBytes, the page list and the notes. No theorem covers Save.build or Annots.writeEdits. The
+choice of edits, those checks and the shell's disk writes lie outside this proof.
 (primary-spec)
 -/
 def save_edits_appends_only : Prop :=
