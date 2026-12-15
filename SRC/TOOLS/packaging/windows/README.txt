@@ -22,8 +22,10 @@ Contents
 How the worker is confined on Windows
   It runs in an AppContainer without capabilities, inside a job object: no network, no access to
   your files, no new processes, a memory limit. Two things are weaker than on Linux and macOS:
-  it can still read Windows' own files (C:\Windows, Program Files), and Windows has no filter for
-  system calls. SRC/DOC/safety.md in the source has the details.
+  Windows may let it read some of Windows' own files (C:\Windows, Program Files), and Windows has
+  no filter for system calls.
+  Opening a document creates an AppContainer profile named SafePDF.Worker in your user account
+  (a registry entry and the folder %LOCALAPPDATA%\Packages\safepdf.worker). It stays there.
 
 Requirements
   Windows 10 or later, x86_64. The programs are not signed with a Windows certificate, so

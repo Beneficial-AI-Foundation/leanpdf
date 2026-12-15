@@ -71,10 +71,8 @@ in `/deps/<name>/`. Nothing else is downloaded; the recipe holds no URLs.
 them, the Tcl/Tk scripts in `lib/`, [`README.txt`](../TOOLS/packaging/windows/README.txt) and the
 licences. The programs carry no Windows code signature.
 
-**No Windows release can be built yet.** The build runs every suite and skips none, and the suites
-`worker`, `worker-confinement`, `uri-shown` and `worker-stop` need the worker's Windows confinement and
-stop reasons (tasks 20.4, 20.5). Until those are in, the build fails and writes no archive, so a
-viewer without its confined worker cannot be shipped by mistake.
+The build runs every suite and skips none, the worker's confinement included, and writes no archive if
+one fails. A viewer without its confined worker cannot be shipped by mistake.
 
 Windows has no container, so VeriLib runs `[platform.windows-x86_64]` of the recipe on a Windows
 machine that has only what Windows ships, twice, and compares the two archives.

@@ -7,9 +7,9 @@
 # WORK holds msys64/, lean/, python/, in/ (the pinned package files and source archives) and src/
 # (a copy of the repository). The layout of the archive is ledger Decisions 2026-12-15 (20.1) (d).
 #
-# There is no list of skipped suites here: a release needs the document worker's confinement
-# (tasks 20.4, 20.5), and without it the suites `worker`, `worker-confinement`, `uri-shown` and
-# `worker-stop` fail and so does this script. An unconfined build is never packed.
+# There is no list of skipped suites here: without the document worker's confinement the suites
+# `worker`, `worker-confinement`, `uri-shown` and `worker-stop` fail and so does this script. An
+# unconfined build is never packed.
 set -euo pipefail
 [ $# -eq 2 ] || { echo "usage: $0 WORK OUT" >&2; exit 2; }
 w=$1 out=$2
