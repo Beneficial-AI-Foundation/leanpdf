@@ -556,6 +556,48 @@ static lean_obj_res sp_stage1(void) {
   ZeroMemory(&pi, sizeof pi);
   DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT |
                 DETACHED_PROCESS;
+  /* EXPERIMENT (20.4, removed before the final commit). */
+  {
+    const char *names[] = { "empty block", "NULL block", "vars set, empty block", "vars set, NULL block",
+                            "block with LOCALAPPDATA only", "block with USERPROFILE only" };
+    for (int v = 0; v < 6; v++) {
+      if (v == 2) {
+        wchar_t buf[1024];
+        DWORD n = sizeof buf / sizeof buf[0];
+        HANDLE t0;
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t0) && GetUserProfileDirectoryW(t0, buf, &n)) {
+          SetEnvironmentVariableW(L"USERPROFILE", buf);
+          wchar_t b2[1100]; size_t k = 0; while (buf[k]) { b2[k] = buf[k]; k++; }
+          const wchar_t *suf = L"\\AppData\\Local"; for (size_t j = 0; suf[j]; j++) b2[k++] = suf[j]; b2[k] = 0;
+          SetEnvironmentVariableW(L"LOCALAPPDATA", b2);
+          wchar_t b3[1200]; size_t m = 0; while (b2[m]) { b3[m] = b2[m]; m++; }
+          const wchar_t *s2 = L"\\Temp"; for (size_t j = 0; s2[j]; j++) b3[m++] = s2[j]; b3[m] = 0;
+          SetEnvironmentVariableW(L"TEMP", b3); SetEnvironmentVariableW(L"TMP", b3);
+        }
+        wchar_t w[300]; GetWindowsDirectoryW(w, 300); SetEnvironmentVariableW(L"SystemRoot", w);
+      }
+      static wchar_t lad[] = L"LOCALAPPDATA=C:\\Users\\runneradmin\\AppData\\Local\0";
+      static wchar_t upr[] = L"USERPROFILE=C:\\Users\\runneradmin\0";
+      void *blk = (v == 0 || v == 2) ? (void *)empty_env : (v == 4 ? (void *)lad : v == 5 ? (void *)upr : NULL);
+      PROCESS_INFORMATION p2;
+      ZeroMemory(&p2, sizeof p2);
+      sp_buf e = {{0}, 0};
+      sp_s(&e, "safe-pdf worker: EXPERIMENT ");
+      sp_s(&e, names[v]);
+      sp_s(&e, ": ");
+      if (CreateProcessW(path, cmd, NULL, NULL, ninherit > 0 ? TRUE : FALSE, flags, blk, NULL,
+                         &si.StartupInfo, &p2)) {
+        sp_s(&e, "created\n");
+        TerminateProcess(p2.hProcess, 99);
+        WaitForSingleObject(p2.hProcess, INFINITE);
+        CloseHandle(p2.hProcess); CloseHandle(p2.hThread);
+      } else {
+        sp_err(&e, "CreateProcessW", GetLastError());
+        sp_s(&e, "\n");
+      }
+      safepdf_say(e.b);
+    }
+  }
   if (!CreateProcessW(path, cmd, NULL, NULL, ninherit > 0 ? TRUE : FALSE, flags, empty_env, NULL,
                       &si.StartupInfo, &pi))
     return sp_fail_last(pre, "CreateProcessW(stage 2)");
