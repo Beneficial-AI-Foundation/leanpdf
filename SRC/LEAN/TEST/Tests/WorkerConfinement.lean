@@ -1,3 +1,5 @@
+import SafePdf.Shell.Worker.ExeName
+
 /-!
 # Worker confinement suite (task 12.2b)
 
@@ -28,9 +30,9 @@ def check (what : String) (ok : Bool) : IO Nat := do
   IO.println s!"  FAIL worker-confinement: {what}"
   return 1
 
-/-- A built executable (absolute path), if present. -/
+/-- A built executable (absolute path), if present (`name.exe` on Windows). -/
 def exe (name : String) : IO (Option System.FilePath) := do
-  let p : System.FilePath := ".lake/build/bin" / name
+  let p : System.FilePath := ".lake/build/bin" / SafePdf.Shell.Worker.exeFileName name
   if ← p.pathExists then return some (← IO.FS.realPath p) else return none
 
 /-- The production worker refuses a non-empty environment (the test runner's own, plus a

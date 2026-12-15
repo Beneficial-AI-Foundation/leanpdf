@@ -1,6 +1,7 @@
 import SafePdf.Api
 import SafePdf.Shell.Worker.Client
 import SafePdf.Shell.Worker.Serve
+import SafePdf.Shell.Worker.ExeName
 import Tests.OptionalContent
 
 /-!
@@ -65,7 +66,7 @@ def check (what : String) (ok : Bool) : IO Nat := do
 
 /-- The worker executable (absolute: the worker runs with `/` as working directory). -/
 def workerExe : IO (Option System.FilePath) := do
-  let p : System.FilePath := ".lake/build/bin/worker"
+  let p : System.FilePath := ".lake/build/bin" / SafePdf.Shell.Worker.workerFileName
   if ← p.pathExists then return some (← IO.FS.realPath p) else return none
 
 /-- A short description of a response, for failure messages. -/
