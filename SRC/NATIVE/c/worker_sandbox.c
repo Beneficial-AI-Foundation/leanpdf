@@ -105,7 +105,6 @@
 #include <ws2tcpip.h>
 #endif
 #include <windows.h>
-#include <knownfolders.h>
 #include <psapi.h>
 #include <sddl.h>
 #include <shlobj.h>
@@ -607,8 +606,12 @@ static lean_obj_res sp_stage1(void) {
    * block, a NULL block with an empty environment, a block with only USERPROFILE), and succeeds
    * with LOCALAPPDATA alone. Stage 2 removes the variables it finds before its own
    * environment check (`safepdf_worker_env_count`), and names them in its mechanism line. */
+  /* FOLDERID_LocalAppData, defined here: its definition is in libuuid, which Lean's sysroot
+   * does not link (measured: undefined symbol at link time). */
+  static const GUID sp_folder_lad = { 0xF1B32785, 0x6FBA, 0x4FCF,
+                                      { 0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91 } };
   PWSTR lad = NULL;
-  hr = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, NULL, &lad);
+  hr = SHGetKnownFolderPath(&sp_folder_lad, KF_FLAG_DEFAULT, NULL, &lad);
   if (FAILED(hr) || lad == NULL) {
     sp_s(&s, pre);
     sp_err(&s, "SHGetKnownFolderPath(LocalAppData)", (DWORD)hr);
