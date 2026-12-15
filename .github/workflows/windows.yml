@@ -1,0 +1,95 @@
+name: Windows
+
+# Phase 20 (Windows port, part 1). Ledger Decisions 2026-12-15 (wave 89, orchestrator): the
+# Windows CI lives in its own workflow so that Phase 20 subagents can iterate on it by pushing
+# scratch branches `ci-scratch/**`; pull requests run it too. `ci.yml` is unchanged.
+# Task 20.2: build the library and the default executables, and run the inspector on a golden
+# PDF. Tests and fuzz on Windows are task 20.3; the worker's confinement is task 20.4.
+on:
+  pull_request:
+  push:
+    branches: ['ci-scratch/**']
+
+# Cancel superseded runs for the same ref.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        # Git Bash on GitHub's Windows runners.
+        shell: bash
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2. `.gitattributes` (`* -text`) keeps every file byte-for-byte,
+      # whatever the runner's core.autocrlf is.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      # elan-init.sh detects MINGW and installs the Windows elan into %USERPROFILE%\.elan.
+      # GITHUB_PATH takes a Windows path (cygpath -w), not Git Bash's /c/... form.
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
+
+      # The Lake build output. Lake checks every input by hash, so a restored stale build only
+      # rebuilds what changed; it can never stand in for a check. The fallback key restores
+      # this job's newest build for the same toolchain/manifest/lakefile.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-windows-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
+          restore-keys: |
+            lake-windows-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
+      # The default targets: the libraries and `executables` (extract, inspect, worker,
+      # worker-probe). The C targets use Lean's bundled clang here (lakefile.lean, Decisions
+      # 2026-12-15 (20.1) (f)).
+      - name: Build libraries and executables
+        run: lake build
+
+      - name: List the executables
+        run: ls -la .lake/build/bin
+
+      # Exit code 0 required; the output is printed. A CR in the output is reported (not
+      # failed): golden comparisons on Windows are task 20.3.
+      - name: Inspector on golden PDFs
+        run: |
+          inspect=.lake/build/bin/inspect.exe
+          for args in "SRC/TEST/golden/header/minimal-valid.pdf" \
+                      "--view pages SRC/TEST/golden/pages/tree.pdf"; do
+            echo "=== inspect $args"
+            set +e
+            # shellcheck disable=SC2086
+            "$inspect" $args > "$RUNNER_TEMP/inspect.out" 2>&1
+            rc=$?
+            set -e
+            cat "$RUNNER_TEMP/inspect.out"
+            echo "=== exit code: $rc"
+            if grep -q $'\r' "$RUNNER_TEMP/inspect.out"; then
+              echo "note: the output contains CR characters (CRLF line ends)"
+            fi
+            test "$rc" -eq 0
+          done

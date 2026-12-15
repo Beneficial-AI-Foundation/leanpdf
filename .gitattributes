@@ -1,0 +1,5 @@
+# No end-of-line conversion for any path (task 20.2; ledger Decisions 2026-12-15 (20.1) (e)).
+# Golden files, fixtures and test PDFs are compared byte for byte, and sources and scripts
+# must stay LF, so a Windows checkout (core.autocrlf=true on GitHub's windows-latest
+# runners) must not rewrite them. Git Bash runs LF scripts; nothing here relies on CRLF.
+* -text
