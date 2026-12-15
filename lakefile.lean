@@ -258,12 +258,12 @@ target workerSandboxProbe pkg : FilePath := do
   buildWorkerSandbox pkg (pkg.buildDir / "c" / "worker_sandbox_probe.o") #["-DSAFEPDF_WORKER_PROBE"]
 
 /-- Windows only (task 20.4): the import libraries of the confinement object, from Lean's
-sysroot: `advapi32` (tokens, SIDs, privileges) and `userenv` (the AppContainer SID; linked
+sysroot: `advapi32` (tokens, SIDs, privileges), `shell32` and `ole32` (the LocalAppData folder) and `userenv` (the AppContainer profile and SID; linked
 rather than resolved at run time: `userenv.dll` is a System32 DLL, found without `PATH`).
 `worker-probe` adds `ws2_32` (its TCP probes). Nothing elsewhere. -/
 def workerWinLinkArgs (probe : Bool) : Array String :=
   if Platform.isWindows then
-    #["-ladvapi32", "-luserenv"] ++ (if probe then #["-lws2_32"] else #[])
+    #["-ladvapi32", "-luserenv", "-lshell32", "-lole32"] ++ (if probe then #["-lws2_32"] else #[])
   else #[]
 
 /-- The document worker (tasks 12.2a, 12.2b): confines itself, then serves a document received

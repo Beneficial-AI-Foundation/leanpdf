@@ -105,8 +105,10 @@
 #include <ws2tcpip.h>
 #endif
 #include <windows.h>
+#include <knownfolders.h>
 #include <psapi.h>
 #include <sddl.h>
+#include <shlobj.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -128,7 +130,7 @@ static lean_obj_res safepdf_io_fail(const char *msg) {
 
 /* A small fixed-size text buffer (no <stdio.h> formatting: plain appends). */
 typedef struct {
-  char b[1024];
+  char b[2048];
   size_t n;
 } sp_buf;
 
@@ -213,9 +215,57 @@ __attribute__((constructor)) static void safepdf_win_startup(void) {
 
 /* --- environment ----------------------------------------------------------------------- */
 
-/* Number of environment entries, read from the process's environment block (what the
- * spawner passed), not from the C runtime's copy. */
+static int sp_in_appcontainer(void);
+
+/* The variables stage 2 removed from its environment (names, ", "-separated). */
+static sp_buf safepdf_env_removed = {{0}, 0};
+static uint32_t safepdf_env_removed_n = 0;
+
+/* Number of entries of the process's environment block (what the spawner passed), not of the
+ * C runtime's copy.
+ *
+ * Stage 2 (in an AppContainer) first removes every variable it has, from the block and from
+ * the C runtime's copy: its environment is not the client's but stage 1's fixed block
+ * (`LOCALAPPDATA` only, which CreateProcessW requires; see `sp_stage1`) as the system adjusted
+ * it for the AppContainer, and stage 1 itself ran the same check on the client's environment
+ * (it must be empty) before it started stage 2. What was removed is named in stage 2's
+ * mechanism line. A process outside an AppContainer (the client's child, stage 1) removes
+ * nothing. */
 lean_obj_res safepdf_worker_env_count(void) {
+  if (sp_in_appcontainer() == 1) {
+    wchar_t *blk = GetEnvironmentStringsW();
+    if (blk != NULL) {
+      /* Collect the names first (the block is a snapshot). */
+      wchar_t names[64][128];
+      int nn = 0;
+      const wchar_t *e = blk;
+      while (*e != L'\0' && nn < 64) {
+        /* A name may start with '=' (the per-drive current directories, "=C:=C:\"). */
+        size_t k = 0;
+        if (e[0] == L'=') names[nn][k++] = L'=';
+        while (e[k] != L'\0' && e[k] != L'=' && k + 1 < 128) {
+          names[nn][k] = e[k];
+          k++;
+        }
+        names[nn][k] = 0;
+        nn++;
+        while (*e != L'\0') e++;
+        e++;
+      }
+      FreeEnvironmentStringsW(blk);
+      for (int i = 0; i < nn; i++) {
+        SetEnvironmentVariableW(names[i], NULL);
+        _wputenv_s(names[i], L"");
+        char a[128];
+        int j = 0;
+        for (; names[i][j] != 0 && j < 127; j++) a[j] = names[i][j] < 128 ? (char)names[i][j] : '?';
+        a[j] = 0;
+        if (safepdf_env_removed.n > 0) sp_s(&safepdf_env_removed, ", ");
+        sp_s(&safepdf_env_removed, a);
+        safepdf_env_removed_n++;
+      }
+    }
+  }
   uint32_t n = 0;
   wchar_t *block = GetEnvironmentStringsW();
   if (block != NULL) {
@@ -551,54 +601,34 @@ static lean_obj_res sp_stage1(void) {
   wchar_t *cmd = (wchar_t *)HeapAlloc(heap, 0, (cllen + 1) * sizeof(wchar_t));
   if (cmd == NULL) return safepdf_io_fail("stage 1: out of memory (command line)");
   for (size_t i = 0; i <= cllen; i++) cmd[i] = cl[i];
-  static wchar_t empty_env[2] = { 0, 0 };
+  /* The environment block of stage 2: exactly `LOCALAPPDATA=<the user's local app data>`.
+   * Measured on windows-latest (CI run 49564495035): CreateProcessW of an AppContainer process
+   * fails with error 203 (ERROR_ENVVAR_NOT_FOUND) when the block lacks LOCALAPPDATA (an empty
+   * block, a NULL block with an empty environment, a block with only USERPROFILE), and succeeds
+   * with LOCALAPPDATA alone. Stage 2 removes the variables it finds before its own
+   * environment check (`safepdf_worker_env_count`), and names them in its mechanism line. */
+  PWSTR lad = NULL;
+  hr = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, NULL, &lad);
+  if (FAILED(hr) || lad == NULL) {
+    sp_s(&s, pre);
+    sp_err(&s, "SHGetKnownFolderPath(LocalAppData)", (DWORD)hr);
+    return sp_fail_buf(&s);
+  }
+  static const wchar_t lad_name[] = L"LOCALAPPDATA=";
+  size_t ladlen = 0;
+  while (lad[ladlen] != 0) ladlen++;
+  size_t nlen = sizeof lad_name / sizeof lad_name[0] - 1;
+  wchar_t *child_env = (wchar_t *)HeapAlloc(heap, HEAP_ZERO_MEMORY,
+                                            (nlen + ladlen + 2) * sizeof(wchar_t));
+  if (child_env == NULL) return safepdf_io_fail("stage 1: out of memory (environment block)");
+  for (size_t i = 0; i < nlen; i++) child_env[i] = lad_name[i];
+  for (size_t i = 0; i < ladlen; i++) child_env[nlen + i] = lad[i];
+  CoTaskMemFree(lad);
   PROCESS_INFORMATION pi;
   ZeroMemory(&pi, sizeof pi);
   DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT |
                 DETACHED_PROCESS;
-  /* EXPERIMENT (20.4, removed before the final commit). */
-  {
-    const char *names[] = { "empty block", "NULL block", "vars set, empty block", "vars set, NULL block",
-                            "block with LOCALAPPDATA only", "block with USERPROFILE only" };
-    for (int v = 0; v < 6; v++) {
-      if (v == 2) {
-        wchar_t buf[1024];
-        DWORD n = sizeof buf / sizeof buf[0];
-        HANDLE t0;
-        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t0) && GetUserProfileDirectoryW(t0, buf, &n)) {
-          SetEnvironmentVariableW(L"USERPROFILE", buf);
-          wchar_t b2[1100]; size_t k = 0; while (buf[k]) { b2[k] = buf[k]; k++; }
-          const wchar_t *suf = L"\\AppData\\Local"; for (size_t j = 0; suf[j]; j++) b2[k++] = suf[j]; b2[k] = 0;
-          SetEnvironmentVariableW(L"LOCALAPPDATA", b2);
-          wchar_t b3[1200]; size_t m = 0; while (b2[m]) { b3[m] = b2[m]; m++; }
-          const wchar_t *s2 = L"\\Temp"; for (size_t j = 0; s2[j]; j++) b3[m++] = s2[j]; b3[m] = 0;
-          SetEnvironmentVariableW(L"TEMP", b3); SetEnvironmentVariableW(L"TMP", b3);
-        }
-        wchar_t w[300]; GetWindowsDirectoryW(w, 300); SetEnvironmentVariableW(L"SystemRoot", w);
-      }
-      static wchar_t lad[] = L"LOCALAPPDATA=C:\\Users\\runneradmin\\AppData\\Local\0";
-      static wchar_t upr[] = L"USERPROFILE=C:\\Users\\runneradmin\0";
-      void *blk = (v == 0 || v == 2) ? (void *)empty_env : (v == 4 ? (void *)lad : v == 5 ? (void *)upr : NULL);
-      PROCESS_INFORMATION p2;
-      ZeroMemory(&p2, sizeof p2);
-      sp_buf e = {{0}, 0};
-      sp_s(&e, "safe-pdf worker: EXPERIMENT ");
-      sp_s(&e, names[v]);
-      sp_s(&e, ": ");
-      if (CreateProcessW(path, cmd, NULL, NULL, ninherit > 0 ? TRUE : FALSE, flags, blk, NULL,
-                         &si.StartupInfo, &p2)) {
-        sp_s(&e, "created\n");
-        TerminateProcess(p2.hProcess, 99);
-        WaitForSingleObject(p2.hProcess, INFINITE);
-        CloseHandle(p2.hProcess); CloseHandle(p2.hThread);
-      } else {
-        sp_err(&e, "CreateProcessW", GetLastError());
-        sp_s(&e, "\n");
-      }
-      safepdf_say(e.b);
-    }
-  }
-  if (!CreateProcessW(path, cmd, NULL, NULL, ninherit > 0 ? TRUE : FALSE, flags, empty_env, NULL,
+  if (!CreateProcessW(path, cmd, NULL, NULL, ninherit > 0 ? TRUE : FALSE, flags, child_env, NULL,
                       &si.StartupInfo, &pi))
     return sp_fail_last(pre, "CreateProcessW(stage 2)");
   DeleteProcThreadAttributeList(al);
@@ -727,7 +757,11 @@ static lean_obj_res sp_stage2(void) {
     sp_s(&s, ", commit limit ");
     sp_mib(&s, (uint64_t)li.ProcessMemoryLimit);
   }
-  sp_s(&s, "), child processes restricted, dynamic code prohibited");
+  sp_s(&s, "), child processes restricted, dynamic code prohibited; environment: ");
+  sp_u(&s, safepdf_env_removed_n);
+  sp_s(&s, " variables set by stage 1 and the system removed (");
+  sp_s(&s, safepdf_env_removed.b);
+  sp_s(&s, ")");
   if (sidStr != NULL) LocalFree(sidStr);
   return lean_io_result_mk_ok(lean_mk_string(s.b));
 }
