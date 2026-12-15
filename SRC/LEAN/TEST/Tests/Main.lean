@@ -130,8 +130,8 @@ end SafePdf.Tests
 namespace SafePdf.Tests
 
 /-- The environment variable naming suites not to run: comma-separated suite names (task 20.3).
-Set only by the Windows CI job (`.github/workflows/windows.yml`) for the suites that need the
-Windows worker confinement (task 20.4); task 20.5 removes it. Each skipped suite is printed by
+The Windows CI job used it until task 20.5 made every suite pass there; no workflow sets it now,
+and it stays for local use. Each skipped suite is printed by
 name; an unknown name is an error, so a stale list cannot hide a renamed suite. -/
 def skipEnvVar : String := "SAFEPDF_TEST_SKIP"
 
