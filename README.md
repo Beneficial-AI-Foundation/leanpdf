@@ -240,7 +240,7 @@ Known gaps:
   in Lean. All 45 painted JPEG 2000 image and mask comparisons in the pinned corpus pass. [JPEG 2000 corpus results](SRC/DOC/jpx-pages.md#confined-worker-results)
 * `Separation`, `DeviceN` and `Lab` colours are approximated.
 * VoiceOver can't read the page content in the macOS app (only its controls).
-* The macOS app is ad-hoc signed, not notarised.
+* A macOS app you build yourself is ad-hoc signed, not notarised.
 * The external security review is deferred.
 
 The remaining items of the plan are in [Plan.md §6, "Tier 2 / later"](SRC/DOC/Plan.md).
@@ -248,6 +248,8 @@ The remaining items of the plan are in [Plan.md §6, "Tier 2 / later"](SRC/DOC/P
 ## Download
 
 The Linux release (x86_64) is built and signed by VeriLib ([SRC/DOC/release.md](SRC/DOC/release.md)).
+The same recipe builds the native macOS app (Apple silicon, macOS 15 or later); no release has
+included it yet.
 On arm64 Linux (e.g. a Linux VM on Apple silicon), until the `linux-aarch64` archive ships, the
 x86_64 download runs under Rosetta: there the inspector is fully functional, but the viewer will
 not render pages, because the document worker refuses to run without its sandbox (Rosetta
@@ -328,7 +330,7 @@ limits.
 | `SRC/LEAN/TOOLS/` | The Lean guards (axiom audit, environment and capability scans), benchmarks, their fixtures |
 | `SRC/LEAN/EXAMPLES/` | Example client of the library API |
 | `SRC/TEST/` | Test data: golden files, adversarial inputs, differential tooling; `corpus/manifest.json`, the manifest of the evaluation corpus (the PDFs themselves are downloaded, not committed) |
-| `SRC/TOOLS/` | Guards, benchmarks, corpus tooling, viewer smoke tests (Tk and macOS), Linux release packaging |
+| `SRC/TOOLS/` | Guards, benchmarks, corpus tooling, viewer smoke tests (Tk and macOS), release packaging |
 | `SRC/DOC/` | The design document (`Plan.md`), API, viewer, safety account, comparisons, proof patterns, deviations from the spec; branding assets |
 | `.github/` | CI and release workflows, `CONTRIBUTING.md` |
 

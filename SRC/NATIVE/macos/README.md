@@ -614,9 +614,9 @@ the test build) and `codesign`.
   self-test or session mode and reads neither variable;
 * `SafePdf.app`: `Contents/MacOS/SafePdf`, the worker in `Contents/Helpers/worker`,
   `Contents/Resources/SafePdf.icns` (made with `iconutil` from `SRC/DOC/branding/icon-*.png`),
-  `Info.plist` (`CFBundleIdentifier` `org.safe-pdf.SafePDF`) and `PkgInfo`; the worker and the
-  bundle are signed ad hoc (`codesign --sign -`). Distribution signing and notarisation are
-  deferred;
+  `Info.plist` (`CFBundleIdentifier` `org.baif.safe-pdf`) and `PkgInfo`; the worker and the
+  bundle are signed ad hoc (`codesign --sign -`). The release (`SRC/DOC/release.md`) adds the
+  licence; VeriLib signs and notarises it;
 * `core_test`: the C API v2 test program (run it with `SRC/NATIVE/macos/tests/run.sh`);
 * `test/`: the **test build** (task 18.7, issue #44; the Tk precedent is `viewer` /
   `viewer-test`, `SRC/DOC/viewer.md`): `test/safepdf-mac`, `test/worker` and `test/SafePdf.app`,

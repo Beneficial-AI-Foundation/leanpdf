@@ -9,7 +9,7 @@
   <key>CFBundleDisplayName</key><string>SafePDF</string>
   <key>CFBundleName</key><string>SafePDF</string>
   <key>CFBundleExecutable</key><string>SafePdf</string>
-  <key>CFBundleIdentifier</key><string>org.safe-pdf.SafePDF</string>
+  <key>CFBundleIdentifier</key><string>org.baif.safe-pdf</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>

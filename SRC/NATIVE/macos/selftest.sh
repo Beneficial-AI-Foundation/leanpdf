@@ -12,7 +12,7 @@
 # if that PID ever becomes the front app or a Foreground app it is killed (only that PID) and
 # the test fails; other processes with the same name (e.g. a copy launched by hand) are ignored.
 # The watcher matches by PID, so it covers every name the process can have (safepdf-mac,
-# SafePdf, SafePDF, bundle id org.safe-pdf.SafePDF); those names only label the messages.
+# SafePdf, SafePDF, bundle id org.baif.safe-pdf); those names only label the messages.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
