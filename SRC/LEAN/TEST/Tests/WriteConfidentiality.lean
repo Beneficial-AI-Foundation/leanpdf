@@ -9,7 +9,8 @@ policy of `Shell.App.Save`. Fixtures: `SRC/TEST/fixtures-write/encrypted/` (qpdf
 password) and small signed / certified PDFs built here (`mkPdf`; the signatures are
 placeholders — only their structure matters to the policy).
 
-* **Fresh IVs**: `Save.freshSeed` gives 64 bytes, different on every call. For the AES-128,
+* **Fresh IVs**: `Save.freshSeed` gives 64 bytes (32 on Windows, which has no
+  `/dev/urandom`: only `IO.getRandomBytes` contributes), different on every call. For the AES-128,
   AES-256 and AES-256-with-object-streams fixtures, `Save.build` with a note mark and two
   fresh seeds gives two results that both start with the original bytes, both reopen
   strictly with the note read back (`build`'s own check), differ (the IVs differ), and do not
@@ -193,8 +194,11 @@ def run : IO Nat := do
   let mut f := 0
   let a ← Save.freshSeed
   let b ← Save.freshSeed
-  f := f + (← check "seed" "fresh seeds are 64 bytes and differ"
-    (a.size == 64 && b.size == 64 && a.data != b.data) s!"{a.size} {b.size}")
+  -- Two sources (`/dev/urandom`, `IO.getRandomBytes`) of `Save.seedSize` bytes each; Windows
+  -- has no `/dev/urandom`, so only the second contributes there (task 20.3).
+  let want := if System.Platform.isWindows then Save.seedSize else 2 * Save.seedSize
+  f := f + (← check "seed" s!"fresh seeds are {want} bytes and differ"
+    (a.size == want && b.size == want && a.data != b.data) s!"{a.size} {b.size}")
   for (n, aes) in [("aes-128.pdf", true), ("aes-256.pdf", true), ("aes-256-objstm.pdf", true),
       ("rc4-40.pdf", false), ("rc4-128.pdf", false)] do
     f := f + (← runEnc n aes)

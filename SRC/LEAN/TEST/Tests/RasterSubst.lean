@@ -202,9 +202,14 @@ def foundBelow (root : System.FilePath) :
     IO (List (Font.Std14 × String × Nat) × Subst.SubstFonts) := do
   let c ← Shell.Fonts.listVersions { root, home := some (root / "home") }
   let fs ← Shell.Fonts.findFacesIn c
-  let pre := root.toString ++ "/"
+  -- `FilePath` joins with `\` on Windows, so the paths found there mix separators; they are
+  -- compared in the `/` form (task 20.3). Elsewhere `\` is an ordinary character.
+  let norm (p : String) : String :=
+    if System.Platform.isWindows then p.replace "\\" "/" else p
+  let pre := norm root.toString ++ "/"
   let rel (p : System.FilePath) : String :=
-    if pre.isPrefixOf p.toString then (p.toString.drop pre.length).toString else p.toString
+    let s := norm p.toString
+    if pre.isPrefixOf s then (s.drop pre.length).toString else s
   return (fs.map fun x => (x.face, rel x.path, x.index), Shell.Fonts.tableOf {} fs)
 
 /-- Darkness of each fixture line (rows of its band) of a render. -/

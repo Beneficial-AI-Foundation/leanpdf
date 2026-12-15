@@ -104,19 +104,32 @@ jobs:
 
       # Task 20.3. Shared with ci.yml's `build` job.
       - name: Build test and fuzz executables
-        continue-on-error: true
         run: lake build tests fuzz
 
       # Run from the repository root: the suites read their test data cwd-relative.
-      # SAFEPDF_TEST_SKIP (read by SRC/LEAN/TEST/Tests/Main.lean): the suites that need the
-      # Windows worker confinement, which does not exist yet: until task 20.4,
-      # `safepdf_worker_confine` fails on Windows, so the real worker refuses to serve (exit 4).
-      # Each skipped suite is printed by name. Task 20.5 empties this list and removes it.
+      #
+      # SAFEPDF_TEST_SKIP (read by SRC/LEAN/TEST/Tests/Main.lean, which prints each skipped
+      # suite by name and rejects unknown names). Temporary: task 20.5 empties this list and
+      # removes the variable. Until task 20.4, `safepdf_worker_confine` fails on Windows, so the
+      # real worker refuses to serve (exit 4) and these suites cannot pass:
+      #   worker              starts the real worker and expects it to serve        (20.4)
+      #   worker-confinement  starts worker / worker-probe, expects confinement     (20.4)
+      #   uri-shown           its second half asks the real worker for outline/links (20.4)
+      #   worker-stop         the fake workers are `#!/bin/sh` scripts, which Windows cannot
+      #                       start ("not a valid Win32 application"), and it checks POSIX
+      #                       signal deaths; the ledger gives its Windows run to 20.5
+      #                       (exit codes only, Decisions 20.1 (h)).
+      #
+      # SAFEPDF_TIME_SCALE=2: the adversarial suite's wall-clock bounds (2 s per call, 5 s per
+      # file; SRC/LEAN/TEST/Tests/Adversarial.lean) doubled, the existing knob for slower
+      # machines (the release build uses 3). Measured: xobject-fanout.pdf's one interpret call
+      # took 2288 ms on windows-latest (run 49549308941) and 1288 ms on ubuntu-latest CI (`build` job)
+      # (run 49436176843); a termination bound, not a correctness check.
       - name: Tests
         timeout-minutes: 30
-        continue-on-error: true
         env:
-          SAFEPDF_TEST_SKIP: ""
+          SAFEPDF_TEST_SKIP: worker,worker-confinement,uri-shown,worker-stop
+          SAFEPDF_TIME_SCALE: "2"
         run: lake exe tests
 
       - name: Fuzz smoke
