@@ -798,7 +798,8 @@ inductive Target where
   | danglingDest (fitSpec : Doc.Nav.Fit)
   /-- A named destination that was not found. -/
   | unresolved (name : String)
-  /-- A URI action (never followed). -/
+  /-- A URI action (never followed): its bytes one character per byte, as
+  `SafePdf.Api.Target.uri` (`Api.byteString`); the viewers show it as `Links.wireUriText`. -/
   | uri (uri : String)
   /-- Another action, by its `/S` name (never run). -/
   | action (kind : String)

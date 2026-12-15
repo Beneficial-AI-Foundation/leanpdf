@@ -5,7 +5,9 @@
 #   -q  print a case's scan output only when its verdict is unexpected (used by check-hygiene.sh)
 #
 # Each directory scripts/hygiene-fixtures/<case>/ is a small tree (SafePdf/Core/..., often with a
-# non-strict SafePdf/Shell/Macros.lean whose macros hide the forbidden words) and a file EXPECT:
+# non-strict SafePdf/Shell/Macros.lean whose macros hide the forbidden words; the `*dep*` cases of
+# task 22.6 add a planted dependency module PlantedDep/*.lean, playing the pinned `jpeg2000`
+# package, which envscan judges because a strict module reaches it) and a file EXPECT:
 # the kind on line 1, then the lines the scan must print (each as a substring of its output).
 #   env     the tree's modules are compiled (`lean -o`, they import only Init and each other), then
 #           the environment scan alone (scripts/envscan.lean on the tree's strict modules, found by
@@ -35,7 +37,9 @@ lp="$(cd "$repo" && lake env printenv LEAN_PATH)"
 pass=0
 fail=0
 
-# Compile every module of tree `$1` into lib `$2`, non-strict (Shell) modules first.
+# Compile every module of tree `$1` into lib `$2`: planted dependency modules first (any top-level
+# directory other than SafePdf/, e.g. PlantedDep/; they import only Init and each other), then the
+# non-strict (Shell) modules, then the rest.
 compile_tree() {
   local root="$1" lib="$2" f rel
   while IFS= read -r f; do
@@ -43,7 +47,8 @@ compile_tree() {
     mkdir -p "$lib/$(dirname "$rel")"
     LEAN_PATH="$lib:$lp" lean -R "$root" -o "$lib/${rel%.lean}.olean" "$f" >"$tmp/compile.log" 2>&1 \
       || { cat "$tmp/compile.log"; return 1; }
-  done < <(cd "$root" && { find SafePdf -path 'SafePdf/Shell/*' -name '*.lean' | sort
+  done < <(cd "$root" && { find . -mindepth 2 -name '*.lean' -not -path './SafePdf/*' | sed 's|^\./||' | sort
+                          find SafePdf -path 'SafePdf/Shell/*' -name '*.lean' | sort
                           find SafePdf -name '*.lean' -not -path 'SafePdf/Shell/*' | sort; } | sed "s|^|$root/|")
 }
 

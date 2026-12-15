@@ -37,10 +37,16 @@ reachable from:
 * `main`;
 * every `@[export]` declared in a project module of that environment (C code calls it: the Tk
   shim's `safepdf_gui_dispatch`);
-* every `initialize`/`[init]` function declared in a project module of that environment (they
-  run at startup whether or not `main` reaches them);
-* every project constant that references `unsafeBaseIO`/`unsafeEIO`/`unsafeIO` (a pure-typed
-  closed term can run IO when the module is initialised).
+* every `initialize`/`[init]` function declared in a project or **dependency** module of that
+  environment (they run at startup whether or not `main` reaches them; dependencies since task
+  22.6);
+* every project or dependency constant that references `unsafeBaseIO`/`unsafeEIO`/`unsafeIO` (a
+  pure-typed closed term can run IO when the module is initialised).
+
+A **dependency** module (task 22.6) is one that is neither a project module nor the toolchain's
+own (its `.olean` is not under `<sysroot>/lib/lean`): at the pin, the 47 modules of the pinned
+`jpeg2000` package. Each executable's report gives how many of its reachable constants lie in
+dependency modules.
 
 Edges are the constants a definition's **value** mentions (types are erased at run time and
 proofs never run), plus the `@[implemented_by]` target, plus `f._unsafe_rec` for an `f` that has
@@ -61,8 +67,8 @@ A constant is a **primitive** when it is a `def`/`opaque` and either
    `Std.Internal.UV.*`) **and** its type is effectful (mentions `IO`, `EIO`, `BaseIO` or
    `IO.RealWorld`; so `IO.FS.Mode` or a `Std.Net.SocketAddress` value is data, not a
    capability), or
-2. it is `@[extern]` and either declared in a project module (whatever its type: our own C
-   code can do anything) or effectful. Pure library externs (`Nat.add`, `ByteArray.push`) are
+2. it is `@[extern]` and either declared in a project or dependency module (whatever its type:
+   our own C code, or a package's, can do anything; dependencies since task 22.6) or effectful. Pure library externs (`Nat.add`, `ByteArray.push`) are
    arithmetic, not capabilities. Effectful library externs that are not capabilities
    (Decisions §7: "refs and tasks are not capabilities") are listed in `notCapabilities`:
    `ST`/`IO.Ref` cells, tasks and promises, mutexes/channels/cancel tokens, heartbeats.
@@ -71,7 +77,8 @@ A library constant (any module outside the project) that reaches a primitive thr
 code is **tainted** (e.g. a `Std.Time` helper that reads the zone database through `IO.FS`).
 
 A **violation** is a reachable project constant, in a module that is not `SafePdf.Shell.Run`
-or below it, whose value directly references a primitive or a tainted library constant. Project
+or below it, or a reachable dependency constant (task 22.6: the decoder has no interpreter of its
+own), whose value directly references a primitive or a tainted library constant. Project
 modules are `SafePdf.*` and the executables' root modules (`apps/*.lean`, so an `IO.println`
 in `apps/*.lean`'s `main` counts as outside `Run`). The `@[extern]` declarations themselves
 (`Shim`, `Sandbox`) are primitives, not violations; their callers outside `Run` are.
@@ -193,6 +200,11 @@ structure Config where
   run : List Name
   /-- Allowlisted modules (with the task that removes each). -/
   allow : List (Name × String)
+  /-- Dependency modules (task 22.6): modules of the environment that are neither project
+  modules nor the toolchain's own (`Init`, `Std`, `Lean`, `Lake`, whose `.olean`s lie under the
+  sysroot's `lib/lean`); at the pin, the 47 modules of the `jpeg2000` package. Filled per
+  environment by `depModules`. -/
+  deps : Std.HashSet Name := {}
   deriving Inhabited
 
 /-- `n` is `p` or lies below `p`, component-wise (`SafePdf.Shell.Runner` is not below
@@ -204,6 +216,15 @@ def Config.isProject (c : Config) (m : Name) : Bool := under c.project m
 
 /-- Is module `m` an interpreter module? -/
 def Config.isRun (c : Config) (m : Name) : Bool := under c.run m
+
+/-- Is module `m` a dependency module (task 22.6)? -/
+def Config.isDep (c : Config) (m : Name) : Bool := c.deps.contains m
+
+/-- Is a constant of module `m` judged by `check`: a project module outside the interpreter, or
+a dependency module (the pinned decoder has no interpreter of its own, so any capability it
+reaches is a violation)? -/
+def Config.judged (c : Config) (m : Name) : Bool :=
+  (c.isProject m && !c.isRun m) || c.isDep m
 
 /-! ## The pure core: constant graph, reachability, violations -/
 
@@ -239,6 +260,12 @@ structure Result where
   reached : Nat
   /-- The violations, in discovery order. -/
   violations : Array Violation
+  /-- Reachable constants declared in dependency modules (task 22.6). -/
+  depReached : Nat := 0
+  /-- Dependency modules declaring at least one reachable constant. -/
+  depModsReached : Nat := 0
+  /-- Dependency modules in the environment. -/
+  depMods : Nat := 0
   deriving Inhabited
 
 /-- Breadth-first closure of `roots` over `refs` (with a visited set; terminates because the
@@ -304,7 +331,7 @@ def check (cfg : Config) (g : Graph) (roots : Array Name) : Result := Id.run do
   let mut vs : Array Violation := #[]
   for n in seen do
     let some nd := g[n]? | continue
-    unless cfg.isProject nd.module && !cfg.isRun nd.module do continue
+    unless cfg.judged nd.module do continue
     for r in nd.refs do
       if let some why := bad[r]? then
         vs := vs.push { const := n, module := nd.module, target := r, why }
@@ -312,7 +339,15 @@ def check (cfg : Config) (g : Graph) (roots : Array Name) : Result := Id.run do
     a.module.toString < b.module.toString ||
       (a.module == b.module && a.const.toString < b.const.toString) ||
       (a.module == b.module && a.const == b.const && a.target.toString < b.target.toString)
-  return { reached := seen.size, violations := sorted }
+  let mut depReached := 0
+  let mut depMs : Std.HashSet Name := {}
+  for n in seen do
+    let some nd := g[n]? | continue
+    if cfg.isDep nd.module then
+      depReached := depReached + 1
+      depMs := depMs.insert nd.module
+  return { reached := seen.size, violations := sorted, depReached,
+           depModsReached := depMs.size, depMods := cfg.deps.size }
 
 /-- The verdict over all scanned executables. -/
 structure Verdict where
@@ -388,7 +423,7 @@ def capsOf (cfg : Config) (g : Graph) (roots : Array Name) : Array (String × Na
   for n in seen do
     let some nd := g[n]? | continue
     if nd.prim?.isSome then
-      let c := capClass n (cfg.isProject nd.module)
+      let c := capClass n (cfg.isProject nd.module || cfg.isDep nd.module)
       match m[c]? with
       | some w => if n.toString < w.toString then m := m.insert c n
       | none => m := m.insert c n
@@ -482,7 +517,9 @@ def primitive? (cfg : Config) (env : Environment) (n : Name) (ci : ConstantInfo)
   if !isCode || under notCapabilities n then none
   else
     let eff := effectfulType ci.type
-    if isExtern env n && (cfg.isProject (moduleOf env n) || eff) then some "@[extern]"
+    let m := moduleOf env n
+    -- task 22.6: a dependency's `@[extern]` is foreign code too, whatever its type
+    if isExtern env n && (cfg.isProject m || cfg.isDep m || eff) then some "@[extern]"
     else if under capabilityPrefixes n && eff then some "§7 name"
     else none
 
@@ -500,13 +537,14 @@ def nodeOf (cfg : Config) (env : Environment) (n : Name) (ci : ConstantInfo) : N
   let refs := if env.contains unsafeRec then refs.push unsafeRec else refs
   { module := moduleOf env n, refs, prim? := primitive? cfg env n ci }
 
-/-- The extra roots of an environment: `[init]` functions declared in project modules, and
-project constants that reference `unsafeBaseIO`/`unsafeEIO`/`unsafeIO`. -/
+/-- The extra roots of an environment: `[init]` functions declared in project or dependency
+modules (task 22.6: a dependency's initialisers run at startup too), and constants of those
+modules that reference `unsafeBaseIO`/`unsafeEIO`/`unsafeIO`. -/
 def startupRoots (cfg : Config) (env : Environment) : Array Name := Id.run do
   let mut out := #[]
   for h : i in [0:env.header.moduleNames.size] do
     let m := env.header.moduleNames[i]
-    unless cfg.isProject m do continue
+    unless cfg.isProject m || cfg.isDep m do continue
     let some md := env.header.moduleData[i]? | continue
     for n in md.constNames do
       if let some f := getInitFnNameFor? env n then out := out.push f
@@ -531,6 +569,20 @@ def exportsOf (cfg : Config) (env : Environment) : Array (String × Name) := Id.
       if let some s := getExportNameFor? env n then out := out.push (s.toString, n)
   return out.qsort (·.1 < ·.1)
 
+/-- The dependency modules of `env` (task 22.6): not project modules, and their `.olean` is not
+under the toolchain's `<sysroot>/lib/lean` (a module whose `.olean` cannot be found counts as a
+dependency too). Needs the search path initialised. -/
+def depModules (cfg : Config) (env : Environment) : IO (Std.HashSet Name) := do
+  let tool := toString ((← findSysroot) / "lib" / "lean")
+  let mut out : Std.HashSet Name := {}
+  for m in env.header.moduleNames do
+    if cfg.isProject m then continue
+    let p ← try pure (some (← findOLean m)) catch _ => pure none
+    match p with
+    | some f => unless (toString f).startsWith tool do out := out.insert m
+    | none => out := out.insert m
+  return out
+
 /-- The graph of everything reachable from `roots` in `env` (only the reachable part is
 materialised). -/
 def graphOf (cfg : Config) (env : Environment) (roots : Array Name) : Graph := Id.run do
@@ -554,8 +606,9 @@ def graphOf (cfg : Config) (env : Environment) (roots : Array Name) : Graph := I
 /-! ## Synthetic self-test (the pure core on hand-made graphs) -/
 
 /-- A fixture configuration: project `P`, interpreter `P.Run`. -/
-def fxCfg (allow : List Name := []) : Config :=
-  { project := [`P], run := [`P.Run], allow := allow.map (·, "fixture") }
+def fxCfg (allow : List Name := []) (deps : List Name := []) : Config :=
+  { project := [`P], run := [`P.Run], allow := allow.map (·, "fixture"),
+    deps := Std.HashSet.ofList deps }
 
 /-- Build a graph from `(constant, module, refs, primitive?)` rows. -/
 def mkGraph (rows : List (Name × Name × List Name × Option String)) : Graph :=
@@ -583,6 +636,10 @@ structure Case where
   expectViol : List Name
   /-- Expected stale allowlist modules. -/
   expectStale : List Name := []
+  /-- Dependency modules (task 22.6). -/
+  deps : List Name := []
+  /-- The roots (`main`, plus a dependency initialiser where the case needs one). -/
+  roots : List Name := [`main]
 
 /-- The synthetic cases. -/
 def cases : List Case := [
@@ -624,7 +681,24 @@ def cases : List Case := [
              (`P.Run.read, `P.Run, [`IO.FS.readFile], none)]
     allow := [`P.Shell.Viewer]
     expectViol := []
-    expectStale := [`P.Shell.Viewer] }]
+    expectStale := [`P.Shell.Viewer] },
+  { name := "clean: pure dependency code (task 22.6)"
+    rows := [(`main, `P.App, [`D.decode], none),
+             (`D.decode, `D, [`Lib.pure], none)]
+    deps := [`D]
+    expectViol := [] },
+  { name := "planted: pure-typed @[extern] in a dependency is a primitive (task 22.6)"
+    rows := [(`main, `P.App, [`D.decode], none),
+             (`D.decode, `D, [`D.idct], none),
+             (`D.idct, `D, [], some "@[extern]")]
+    deps := [`D]
+    expectViol := [`D.decode, `main] },
+  { name := "planted: dependency initialiser reaching IO.FS is a root and a violation (task 22.6)"
+    rows := [(`main, `P.App, [`Lib.pure], none),
+             (`D.initFn, `D, [`IO.FS.readFile], none)]
+    deps := [`D]
+    roots := [`main, `D.initFn]
+    expectViol := [`D.initFn] }]
 
 /-- One synthetic C-API case: export rows `(symbol, root constant)`, the policy, and the expected
 `(unlisted, excess, stale)` symbols. -/
@@ -679,8 +753,8 @@ def selftest : IO Nat := do
     unless ok do fails := fails + 1
     IO.println s!"[{if ok then "ok" else "FAIL"}] C API: {c.name}: {if v.ok then "scan passes" else "scan fails"}; unlisted/excess/stale {got}"
   for c in cases do
-    let cfg := fxCfg c.allow
-    let r := check cfg (mkGraph (libRows ++ c.rows)) #[`main]
+    let cfg := fxCfg c.allow c.deps
+    let r := check cfg (mkGraph (libRows ++ c.rows)) c.roots.toArray
     let v := judge cfg #[("fixture", r)] true
     let gotViol := (v.unlisted.map (·.2.const)).toList
     let gotStale := v.stale.toList
@@ -748,6 +822,7 @@ def oleanPath (dir : System.FilePath) (m : Name) : System.FilePath :=
 /-- Scan one executable: import its root, build the graph, check. -/
 def scanExe (cfg : Config) (e : Exe) : IO Result := do
   let env ← importModules #[{ module := e.root }] {} (loadExts := false)
+  let cfg := { cfg with deps := ← depModules cfg env }
   -- `@[export]`s are entry points too: C code (e.g. the Tk shim's dispatch) calls them
   let roots := #[`main] ++ startupRoots cfg env ++ (exportsOf cfg env).map (·.2)
   let r := check cfg (graphOf cfg env roots) roots
@@ -762,7 +837,9 @@ def report (cfg : Config) (verbose : Bool) (e : Exe) (r : Result) : IO Unit := d
   let unlisted := r.violations.filter (!allowed.contains ·.module)
   IO.println s!"capscan {e.name} ({e.root}): {r.reached} reachable constants, \
     {r.violations.size} violations ({unlisted.size} not allowlisted), \
-    {listedMods.size} allowlisted modules still violating"
+    {listedMods.size} allowlisted modules still violating; dependency code: {r.depReached} \
+    reachable constants in {r.depModsReached} of {r.depMods} dependency modules, judged like \
+    project code outside Run (pure @[extern]s are primitives, initialisers are roots)"
   for m in mods do
     let vs := r.violations.filter (·.module == m)
     let tag := if allowed.contains m then "allowlisted" else "VIOLATION"
@@ -789,6 +866,7 @@ def lakefileFfiModules : IO (Except String (List Name)) := do
 compute the capability classes each reaches (plus `[init:NAME]` for the initialisers). -/
 def scanFfi (cfg : Config) (name : String) (mods : List Name) : IO (Array ExportUse) := do
   let env ← importModules (mods.toArray.map ({ module := · })) {} (loadExts := false)
+  let cfg := { cfg with deps := ← depModules cfg env }
   let exps := exportsOf cfg env
   let inits := startupRoots cfg env
   let g := graphOf cfg env (exps.map (·.2) ++ inits)

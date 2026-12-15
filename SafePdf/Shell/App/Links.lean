@@ -100,6 +100,21 @@ def uriText (bs : List UInt8) : String := String.ofList (bs.flatMap uriByte)
 #guard uriText (bytes "http://x/a b\n") == "http://x/a%20b%0A"
 #guard uriText [0x68, 0xE2, 0x80, 0xAE] == "h%E2%80%AE"
 
+/-- The bytes of a URI that crossed the worker protocol (task 22.5): `Api.Target.uri` carries
+them one character per byte (`Api.byteString`), so each character below U+0100 is one byte. A
+string with a larger character (only from a misbehaving worker) is taken as its UTF-8 bytes. -/
+def wireBytes (s : String) : List UInt8 :=
+  if s.toList.all (·.toNat < 0x100) then s.toList.map (·.toNat.toUInt8) else s.toUTF8.toList
+
+/-- **A worker's URI as shown** (task 22.5): `uriText` of its bytes (`wireBytes`), so an outline
+or link URI reads the same whether it came from the worker or was read in this process
+(`actionOf`, `uriText` of the raw `/URI` bytes). -/
+def wireUriText (s : String) : String := uriText (wireBytes s)
+
+#guard wireUriText "https://x.org/caf\u00E9" == uriText (bytes "https://x.org/caf" ++ [0xE9])
+#guard wireUriText "https://x.org/caf\u00E9" == "https://x.org/caf%E9"
+#guard wireUriText "a\u20AC" == "a%E2%82%AC"
+
 /-- `Char.ofNat` below the surrogates keeps the code point. -/
 theorem toNat_ofNat_small (n : Nat) (h : n < 0xD800) : (Char.ofNat n).toNat = n := by
   have hv : n.isValidChar := by unfold Nat.isValidChar; omega

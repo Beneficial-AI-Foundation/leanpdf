@@ -32,10 +32,22 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   task 9.r1) at Automatic Zoom on page 1, or, in the other view modes, one page or two side by side
   (see *View modes* below; `SAFEPDF_VIEWER_VIEW=single|continuous|facing|continuous-facing`
   sets the one for files without `/PageLayout`) —, a status line (file, page, zoom, rotation, pixel size, render time
-  or "from cache", notes, the view mode when it is not the default, notes about open settings
-  that were not honoured, or the error). Every open starts afresh (task 9.r8): a mode or zoom
+  or "from cache", notes, the view mode when it is not the default, the file's flags (below),
+  notes about open settings that were not honoured, or the error). Every open starts afresh (task 9.r8): a mode or zoom
   chosen for one file does not carry over to the next; only the reopen after Save keeps them.
 * Title: `NAME - page k/n - SafePDF`, with page labels `NAME - page iii (3/120) - SafePDF`.
+* **Repaired and encrypted files are flagged** (task 22.4, review finding H6; the macOS title
+  bar's *Repaired* and *Encrypted*): a file opened by the repair path (`Document.repaired`)
+  or decrypted with the empty user password (`Document.encrypted`) gets the flags after its
+  name in the title, `NAME (repaired) - page k/n - SafePDF`, `NAME (encrypted) - …`, or
+  `NAME (repaired, encrypted) - …` (`State.flagText`, `#guard`s on `State.title`), and the
+  status line says what they mean after the page notes (`State.flagNote`):
+  `; repaired (the file is damaged: it was opened by the repair path and may not show as its
+  author intended)`, `; encrypted (opened with the empty user password)` — also after "the
+  document has no pages" for a file without pages. The flags come from the viewer's own open
+  (the GUI process parses the file itself; the document worker is not asked), are cleared by
+  the next open and by Close, and are absent from the title of a file that failed to open.
+  Smoke case "22.4 repaired/encrypted flags".
 * About (task 10.5): the app presents as **SafePDF** (the executable stays `viewer`). Help → About SafePDF (all platforms; on macOS also the application menu's About, `tkAboutDialog`) opens a message box. The macOS application menu's own name comes from the process (`viewer`) until a bundle exists (task 11.x).
 * Pages are rendered by `Core.Raster.Glyph.renderDocPage` (fresh budget per page, CropBox and
   `/Rotate` honoured, the user rotation added with `rotAdd`).
@@ -750,7 +762,7 @@ process: the `worker` executable (`SafePdf/Shell/Worker/`, task 12.2a; OS confin
 
 | What | Ceiling | Enforced by |
 |---|---|---|
-| Reserved for work in flight (page renders, thumbnails, text and links requests; since 12.3b Save and XFDF export) | **192 MiB** (`poolBytes`; 512 MiB in 12.3), of which images leave **32 MiB** to text (`textReserve`) | `Budget.Pool`: the invariant `used ≤ ceiling` is a field of the structure (`Pool.used_le_ceiling`) |
+| Reserved for work in flight (page renders, thumbnails, text and links requests; since 12.3b Save and XFDF export) | **192 MiB** (`poolBytes`; 512 MiB in 12.3), of which images leave **32 MiB** to text (`textReserve`) | `Budget.Pool`: the invariant `used ≤ ceiling` is a field of the structure (`Pool.used_le_ceiling`). That the ceiling itself never changes is not part of that statement: every operation keeps it in the code, stated only for `release` and `makeRoom` (`Pool.release_ceiling`, `Pool.makeRoom_ceiling`) |
 | Estimate of one image in flight | `8·w·h` bytes (`workBytes`: the reply frame and the decoded image; `4·w·h` in 12.3; the largest page is 80 MiB and always fits: `page_fits_pool`) | `Pool.admit` |
 | Estimate of one text or links request | **2 MiB** (`textBytes`) | `Pool.admit` |
 | Estimate of one Save / XFDF export | the original bytes plus a bound on the update (`Save.outputEstimate`) / twice a bound on the XFDF text (`Xfdf.exportEstimate`, `#guard`ed against `toXfdf`) | `Pool.admit` (`Op.output`; room: the whole pool) |
@@ -1031,7 +1043,8 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   reopen through the **strict** parser (`Api.openBytes`, repair refused), and reading our
   marks back must give every mark of the store (page, kind, colour, text, geometry within
   1/500; a comment takes its highlight's colour), each written one exactly once, and no
-  deleted one. Then the bytes go to a fresh temporary file in the same
+  deleted one; and the reopened page list must be the original's (`Save.pageCheck`: the same
+  `(num, gen)` in the same order). Then the bytes go to a fresh temporary file in the same
   directory, which is renamed over the target (never truncated in place; on failure the
   temporary file is removed). The written file is then opened in place of the old one, on the
   same page (selection, search and history are reset as on any open).
@@ -1044,6 +1057,22 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   saved. Saved marks are **drawn by the renderer** from their appearance streams (so they are
   not multiplied in again and their note icons are not canvas items); they can be selected and
   a note's popup shows its text. Other annotations are only rendered.
+* **Only notes are superseded** (22.2, finding G6 of `docs/review-2-response.md`): a crafted
+  file can point a page's `/Annots` at any object and give it `/NM safepdf-mark-N`, so an edit
+  of that "mark" would re-emit the object as an annotation. Three checks stop that: an
+  `/Annots` entry is read as one of ours only when its `/Type` is absent or `/Annot`
+  (`Save.annotTyped`: a catalog, a page-tree node, a font… is never offered as a mark), and a
+  highlight's `/Popup` is used only when its target is a `/Subtype /Popup` annotation
+  (`Save.isPopupDict`; another target is ignored and an edit gives the highlight a fresh
+  popup); the writer refuses to supersede an object number the newest trailer names as
+  `/Root`, `/Info` or `/Encrypt` (`Write.Incremental.trailerNames` in `supOk`); and the page
+  list check above refuses a save that would change the page tree. Fixtures:
+  `Tests/adversarial/save/` (suite `save-roles`). **Limit**: a crafted file can still give one
+  object two roles that none of these checks sees — a dictionary without `/Type` that is both
+  an annotation of ours and, say, the catalog's `/AcroForm` dictionary, an `/OCProperties`
+  entry or another page's resource — and an edit of that note supersedes it in its other role
+  too. No check short of a scan of every reference in the document sees the second role; the
+  original revision stays intact at the start of the file (C7), so nothing is lost from it.
 * **Saved marks are editable** (9.5g): recolour (Highlight menu, pop-over swatch, edit
   bubble), Delete (deleting a highlight also deletes its comment) and note text edits work
   on them as on new marks and make the document dirty (`Store.changedSaved`,
@@ -1240,12 +1269,17 @@ keeps the comment in the highlight annotation), so deleting the highlight leaves
 ## Selection, copy and search (8.2c)
 
 All text comes from the verified extraction: a page's text is extracted on first use
-(`Annot.extractDocPageAnnots` with a fresh budget, the same pass and reading order as
+(`Annot.extractDocPageAnnots` with a fresh budget, the same function and reading order as
 `inspect --view text`) and cached for the open document as a `Select.PageIndex`: the glyphs
 in reading order (`Text.layout` lines, `Text.lineOrder` within a line) with their page-space
 boxes (C3: glyph origin, advance and size; 0.2 em below to 0.8 em above the baseline, in the
 glyph's direction) and the separators the layout puts between them, so selecting the whole
-page copies exactly the page text of the text view.
+page copies exactly the page text of the text view. The extraction runs **with annotations on**
+(annotation appearance text is included), and the lines are laid out from the glyphs as shown:
+marked content with `/ActualText` is indexed, selected and copied as its replacement text, by
+MuPDF-compatible design. Both are outside the provenance theorem `Api.pageText_glyphs`, which
+is stated with annotations off for the plain glyphs; no theorem ties the selection cells to
+the extracted glyphs ([safety.md](safety.md) §5, proof gap 13).
 
 * **Drag** on the page: the press and the current mouse position are mapped to page space
   with `Geom.toPage`; the glyphs from the one nearest to the press to the one nearest to the
@@ -1302,7 +1336,8 @@ page copies exactly the page text of the text view.
   with every whitespace run (spaces, line breaks) collapsed to one space
   (`Select.normChars`, `Select.normQuery`); a match maps back to the glyphs of its first and
   last character (`Select.hitRange`; `Select.findAll_sound` proves every reported position is
-  a match). The search runs from the current hit through the current page, then the
+  a match in the normalised text; that every match is reported, and the normalisation itself,
+  are not proved). The search runs from the current hit through the current page, then the
   following (or preceding) pages, wrapping around; pages are extracted lazily as it goes.
   All hits of the shown page are highlighted in yellow, the current one in orange, and the
   current hit is scrolled into view. The status line says `"q": hit k/n on page p` (k of the
@@ -1355,8 +1390,9 @@ outline and name-tree cycles, every walk is bounded by the object count).
   clipboard. No browser is launched in this task. The address is shown as `Links.uriText`:
   printable ASCII as written, every other byte (space, control characters, non-ASCII)
   percent-encoded (`%20`, `%E2%80%AE`), so nothing in it can be invisible or reorder the
-  text (`Links.uriText_ascii` proves the result is printable ASCII; a URI is 7-bit ASCII by
-  §12.6.4.8, so a conforming address is shown unchanged).
+  text (`Links.uriText_ascii` proves that the text `uriText` returns is printable ASCII; a URI
+  is 7-bit ASCII by §12.6.4.8, so a conforming address is shown unchanged — by the code and a
+  `#guard`, not a theorem: [safety.md](safety.md) §5, proof gap 14).
 * **History**: every jump (link, outline item, Ctrl+G) records where the view was (page and
   scroll fractions) on a back stack and clears the forward stack, browser-style; **Alt+Left**
   / **Alt+Right** (and the *Back* / *Forward* buttons) move through it (at most 100 entries

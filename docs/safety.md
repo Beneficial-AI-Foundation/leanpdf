@@ -8,7 +8,10 @@ measurements (see [progress.md](../progress.md) for which is which); M9's remain
 Companion documents: [comparison.md](comparison.md) (the full side-by-side tables against
 other projects) and [safedocs-comparison.md](safedocs-comparison.md) (the SafeDocs/DaeDaLus
 deep dive). Revised 2026-11-23 to incorporate corrections from an independent security
-review of commit `1c7927a`.
+review of commit `1c7927a`. Revised 2026-12-14 (ledger Phase 22) after the spec review and the
+reverse-Lamport review of commit `507d955`: every claim is reduced to what its theorem says, and
+each gap is listed under "Close the stated proof gaps" (§5) with the statement that would close
+it ([review-2-statements.md](review-2-statements.md)).
 
 ## 1. The threat
 
@@ -33,22 +36,65 @@ scope): the viewer opens no network connection.
 ### 2.2 Prove the rest
 
 The core (`SafePdf/Core/`, `Spec/`) is pure Lean 4 — no `IO`, no `partial`, no `unsafe`,
-no panics, no `sorry` — and the properties are machine-checked theorems, not goals:
+no panics, no `sorry` — and the properties below are machine-checked theorems, not goals, each
+about the function the "Key evidence" column names. Where the viewers run a different function,
+the row says so, and §5 ("Close the stated proof gaps") lists what is missing:
 
 | Property | Status today | Key evidence |
 |---|---|---|
-| S1 memory safety | holds (argued, not a theorem) | an argument from Lean's type system and the core's source rules (no `unsafe`, no FFI, no `partial`, no panics or `!` indexing), checked by the CI hygiene guard; axiom audit (`propext`/`Classical.choice`/`Quot.sound` only) |
-| S2 totality on **any** input | **proven** | `loadChain_terminates` (no fuel); xref `/Prev` cycles, cyclic `/Length`, self-containing object streams, `/Kids` cycles all rejected with `Error.cycle` in < 0.01 ms (M2) |
-| S3 resource bounds | **proven**, per operation | decode output + work bounds (`decodeStream_size_le`, `flateDecodeW_steps_le`), a decode budget threaded through the open, ops/page bounds; 74 decompression-bomb cases rejected with `limitExceeded` (M3). Each per-page API call starts a **fresh** budget, so repeated calls (concurrent renders, thumbnails) multiply it; since 12.3 the viewer's work in flight is reserved in one pool and a search shares one allowance, and the worker has OS memory/CPU fences; since 12.3b the live Tk photos have their own pool, Save and XFDF export reserve their output, a page image is capped at 10 Mpx and each worker request has one decode budget (§5 item 0c) |
+| S1 memory safety | holds (argued, not a theorem) | an argument from Lean's type system and the core's source rules (no `unsafe`, no FFI, no `partial`, no panics or `!` indexing), checked by the CI hygiene guard; axiom audit (`propext`/`Classical.choice`/`Quot.sound` only). The code of the pinned `jpeg2000` decoder that the strict modules reach is held to the same rules by the environment scan (below) |
+| S2 totality on **any** input | **proven** | `loadChain_terminates` (no fuel); xref `/Prev` cycles, cyclic `/Length`, self-containing object streams, `/Kids` cycles all rejected with `Error.cycle` in < 0.01 ms (M2). Termination is Lean's acceptance of each definition (`loadChain_terminates` is a marker of it). The cycle-rejection theorems (`loadChain_cycle_rejected`, `openDoc_cycle_error`, `walk_shared_error`) are stated for the readers without the decode budget; the viewer runs their budgeted twins (`loadChainB`, `ofSession`), where rejection is by the same checks in the code and by tests, not by theorem (§5, proof gap 5). On the budgeted path a cyclic `/Prev` chain can also end with the exhausted decode budget (`limitExceeded .decodedTotalBytes`), which is final too since task 22.3, so the repair path does not run; a caller who lowers `maxRevisions` or `maxDecodedStreamBytes` far enough can still send a cyclic file to the repair path (§5, proof gap 10). The work of the chain reader `loadChain` (without the decode budget): at most `min(bytes.size, maxRevisions)` section parses (`loadChainCounted_calls_le`, about its counted twin, whose first component is the reader: `loadChainCounted_fst`) |
+| S3 resource bounds | **proven** for what the theorems count, per operation; rejection of excess **tested** | Two classes of limit (table below): twelve limits make the function that checks them return `Error.limitExceeded`; the others degrade with a warning, a skip, a clamp or a crop. The proved bounds are on returned bytes, model steps and budget debits: decode output (`decodeStreamB_size_le` for the budgeted decoder the viewer uses, `decodeStream_size_le` for the plain one), the Flate pass's steps (`flateDecodeW_steps_le`, about a counted copy of the decoder: it counts the Flate pass only, not the predictor pass after it, and does not show that the real decoder does no work the copy leaves uncounted, §5 proof gap 18), the chain reader's section parses (`loadChainCounted_calls_le`), a decode budget threaded through the open, operators per page (cut at the cap). They do not bound the memory or time of a whole operation. That an input over a limit gives the error and never a truncated result is **tested**, not proved: the `bombs` suite rejects 74 decompression-bomb cases with `limitExceeded` (M3; §5 proof gap 9). Each per-page API call starts a **fresh** budget, so repeated calls (concurrent renders, thumbnails) multiply it; since 12.3 the viewer's work in flight is reserved in one pool and a search shares one allowance, and the worker has OS memory/CPU fences; since 12.3b the live Tk photos have their own pool, Save and XFDF export reserve their output, a page image is capped at 10 Mpx and each worker request has one decode budget (§5 item 0c) |
 | S4 no ambient authority | holds | the core's type contains no `IO` — compiler-checked |
-| S5 unverified-code isolation | holds (vacuously strong) | no FFI decoders at all: even JPEG is pure Lean in `Quarantine/`, held to core hygiene rules — a source-code boundary; the process boundary is separate: pages render in the confined worker (§2.4), while the GUI process parses the file itself and is not sandboxed |
-| S6 unambiguity | **proven** | one winner per object id across incremental updates, newest-revision-wins (`Spec.Unambiguous`) — the *ambiguity* half of shadow attacks: it settles which revision we display; signatures and other viewers' precedence rules are out of scope |
+| S5 unverified-code isolation | holds (vacuously strong) | no FFI decoders at all: the JPEG and CCITT fax decoders are pure Lean in `Quarantine/`, held to the core's rules; the JPEG 2000 decoder is the pure Lean package `jpeg2000` at a pinned revision, called through `Quarantine.JPX`, whose output is re-validated — its code that the strict modules reach is held to the core's rules by the environment scan (below), the rest of it is not scanned; a source-code boundary, not a proof about the decoders; the process boundary is separate: pages render in the confined worker (§2.4), while the GUI process parses the file itself and is not sandboxed |
+| S6 unambiguity | **proven**, for a strict open and for lookups | one winner per object id across incremental updates, newest-revision-wins (`Spec.Unambiguous`, `resolveEntry_eq_some_iff`) — the *ambiguity* half of shadow attacks: it settles which revision we display; signatures and other viewers' precedence rules are out of scope. Proven for the reference lookup over the strict chain reader without the decode budget, not for the budgeted reader the viewer runs (§5, proof gap 5), not for a repaired file, and not at `Api.openBytes` (§5, proof gap 10). That the merged section holds every object number of every revision (merge completeness) is not proved (§5, proof gap 11) |
 | S7 local, visible failure | holds, scoped | structured `Error` values; `repaired` flag; a fault found while a page is interpreted or rendered (e.g. a malformed content stream) fails that page only, but a strict parse failure in an object the open or the page-tree walk reads (a page-tree node, a page dictionary, its `/Resources`, `/MediaBox`, `/CropBox`, `/Rotate`) fails the whole file by design — e.g. a repeated key in page 2's resource dictionary (issue #45) |
-| S8 never modify in place | holds | explicit save emits `bytes ++ update` to a new file (or atomic temp+rename after the user confirms); the original bytes are a prefix |
-| C2/C3/C6 text & geometry | **proven**, scoped | coordinate round-trips, glyph provenance; C6 (`pageText_glyphs`, stated for page content with annotations off) ties extracted glyphs to the display items of extraction's own interpreter run; rendering is a separate run, which the theorem does not cover — a *provenance* theorem: invisible text (`Tr 3`, OCR layers) is kept by default (`includeInvisible`), so search and copy can surface text not visible on the page |
-| C5 spec ↔ implementation | **proven** | lexer, object parser (round-trip `parseObject_print`), interpreter (`step_iff_exec`) each proven ≡ their denotational spec |
-| C7 conservative writes | **proven**, per rule | `writeAnnots doc marks = bytes ++ update`; for the add-only writer the strict re-parse yields every original object unchanged (xref-entry *and* value level: `c7`, `c7Value'`); edit/delete (`c7Update`) supersedes objects by design, and the preserved prefix means a deleted note's text stays recoverable in the file (§4); validated by re-opening before anything is written |
+| S8 never modify in place | holds | explicit save emits `bytes ++ update` to a new file (or atomic temp+rename after the user confirms); the original bytes are a prefix. The `library` route of `Save.route` is left over from bib-lean: no caller passes it since task 17.10, and it stays for the C API's numbering (`FfiMarks.route`) |
+| C2/C3/C6 text & geometry | **proven**, scoped | coordinate round-trips, glyph provenance; C6 (`pageText_glyphs`, stated for page content with annotations off) ties extracted glyphs to the display items of extraction's own interpreter run; rendering is a separate run, which the theorem does not cover — a *provenance* theorem: invisible text (`Tr 3`, OCR layers) is kept by default (`includeInvisible`), so search and copy can surface text not visible on the page. The viewers' search and copy run with annotations on and over the text laid out from the glyphs as shown, where marked content with `/ActualText` is replaced by its text (by MuPDF-compatible design); both are outside the theorem (§5, proof gap 13) |
+| C5 spec ↔ implementation | **proven**, the object parser under a condition | lexer (`next_eq`: every input, every position), object parser (`parseObj_ok_iff`, round-trip `parseObject_print`), interpreter kernel (`step_iff_exec`) each proven ≡ their denotational spec. The interpreter theorem is about the operator kernel, not the page runner around it (§5 proof gap 7). The object parser's equivalence needs the whole rest of the buffer to tokenize, so it does not cover an object in a file with binary stream data after it (§5 proof gap 6) |
+| C7 conservative writes | **proven**, per rule, for the writer functions | the theorems are about the core writers `writeAnnots` (add-only, which only tests call) and `writeUpdate` (which the viewers' Save reaches through `Save.build` → `writeEdits`); no theorem is stated at `Save.build`, and `c7Value'` assumes the document is what `Open.openFile` (the open without the decode budget) gives for its bytes, which is not shown for a document the viewers opened with `Api.openBytes` (§5, proof gap 12). `writeAnnots doc marks = bytes ++ update`; for the add-only writer the strict re-parse yields every original object unchanged (xref-entry *and* value level: `c7`, `c7Value'`); a rewritten page is the page at the edited index and keeps every entry except `/Annots` (`writeUpdate_page_kept`); edit/delete (`c7Update`, the writer the viewer's Save calls) supersedes objects by design, and the preserved prefix means a deleted note's text stays recoverable in the file (§4); validated by re-opening before anything is written |
 | Raster faithfulness | tested, not proven (by design) | pixel differential vs MuPDF: 2,435/2,450 corpus pages within threshold (99.39%, M7) |
+
+**The two classes of limit** (`SafePdf/Core/Limits.lean`; S3 above). Twelve limits make the
+function that checks them return `Error.limitExceeded` with the kind in brackets. What happens
+next depends on the caller: an open fails, a page whose content is over a limit fails that page,
+an image over a limit is drawn as a placeholder or skipped, and a font program over a font limit
+is ignored (the font dictionary's own information is used).
+
+| Limit (default) | Over the limit |
+|---|---|
+| `maxInputBytes` (1 GiB) | the open fails (`inputBytes`); `Api.openFile` reads at most one byte more |
+| `maxDecodedStreamBytes` (256 MiB) | the decoder fails (`decodedStreamBytes`); not final for the open |
+| `maxDecodedTotalBytes` (1 GiB) | the document's decode budget fails (`decodedTotalBytes`); since task 22.3 a final error for the open (no repair) |
+| `maxImagePixels` (2²⁸) | the image decoder fails (`imagePixels`) |
+| `maxObjectDepth` (256) | the object parser fails (`objectDepth`) |
+| `maxObjects` (8,388,607) | the cross-reference or object-stream reader fails (`objects`) |
+| `maxRevisions` (4096) | the chain reader fails (`revisions`); not final: the repair path runs |
+| `maxFilters` (8) | the stream decoder fails (`filters`) |
+| `maxFontGlyphs` (4096, Type 1), `maxCFFGlyphs` (65,535, CFF) | the font parser fails (`fontGlyphs`) |
+| `maxFontSubrs` (32,768) | the font parser fails (`fontSubrs`) |
+| `maxFontDicts` (256) | the CFF parser fails (`fontDicts`) |
+
+The other limits never produce an error; they degrade:
+
+| Limit (default) | Over the limit |
+|---|---|
+| `maxOpsPerPage` (10⁷) | the operator list is cut at the cap, with a warning and `truncated = true`; annotation appearances share what is left |
+| `maxXObjectDepth` (32) | nesting deeper than this (forms, Type 3 glyphs, patterns, soft masks) is not entered; a skipped form `Do` counts a warning |
+| `maxFormsPerPage` (100,000) | further form `Do`s are skipped with a warning |
+| `maxGStateDepth` (256) | `q` is skipped with a warning (the stack's `push` returns `gstateDepth`, which the interpreter turns into the skip) |
+| `maxRepairFailures` (256) | the repair scan stops parsing objects and only records their headers |
+| `glyphFuel` (20,000), `fontFuel` (2²⁵) | the glyph (or every remaining CFF glyph) is rejected, its advance unknown; the font is kept |
+| `curveSegCap` (512), `arcSegCap` (64) | a curve or pen outline is flattened more coarsely |
+| `coordLimit` (2³⁰ subpixels) | device coordinates are clamped |
+| `maxDashSteps` (100,000) | the path is stroked solid |
+| `maxPageSide` (16384 px) | the rendered page is cropped to its top-left `maxPageSide × maxPageSide` pixels |
+| `maxMarkedDepth` (256) | deeper marked content is only counted, and its `/ActualText` ignored |
+| `maxOCGroups` (4096), `maxOCDepth` (32) | further optional content groups are ignored (their content stays visible); exhausted fuel means visible |
+
+Three more fields (`clipCacheSize`, `maxFormCacheEntries`, `maxFormCacheBytes`) size caches and
+never change a result. `LimitKind` also has `xobjectDepth` and `opsPerPage`, which no function
+returns.
 
 **How the core's rules are checked** (`scripts/check-hygiene.sh`, CI on every commit; issue #43,
 task 18.5). The strict modules are `Core/`, `Spec/`, `Repair.lean`, `Api.lean` and `Quarantine/`.
@@ -74,9 +120,24 @@ task 18.5). The strict modules are `Core/`, `Spec/`, `Repair.lean`, `Api.lean` a
   (except `Api.openFile`), and direct references to `panic*`, the `dbg*` trace functions and any
   constant whose name ends in `!` (`getElem!`, `get!`, `head!`, …). Planted fixtures
   (`scripts/test-hygiene.sh`, `scripts/hygiene-fixtures/`) — one per trick, plus the auditor's
-  evasion file rebuilt — fail it; a clean fixture passes. Two `deriving Repr` instances of nested
-  inductives are `partial` today and are listed by name in the scan (display only; a stale entry
-  fails).
+  evasion file rebuilt — fail it; a clean fixture passes. The two `deriving Repr` instances of
+  nested inductives that were `partial` were replaced by hand-written structural instances (task
+  18.11), so the scan's list of allowed `partial` constants is empty (an entry that is no longer
+  `partial` fails).
+* *The pinned decoder* (task 22.6): the environment scan also applies these rules (no `partial`,
+  `unsafe`, `@[extern]`, `@[implemented_by]`, panics or `IO`; only the three standard axioms) to
+  every constant of the pinned `jpeg2000` decoder that the strict modules reach through code:
+  2316 constants in 41 of its 47 modules at the pin, 0 violations, an empty exception list. A
+  dependency module is one outside `SafePdf.*` whose `.olean` is not the toolchain's. The
+  capability scan (`scripts/capscan.lean`, §2.6) treats the decoder's code like project code
+  outside the interpreter: any `@[extern]` in it counts as a capability, whatever its type, and
+  its initialisers and users of `unsafeIO` count as entry points. Planted fixtures fail them: a
+  `partial` and a pure `@[extern]` in a fixture dependency fail the environment scan; a
+  pure-typed `@[extern]` and an initialiser reaching the file system in a fixture dependency fail
+  the capability scan. Limits: only constants reached
+  through code are judged (not those mentioned only in types or proofs, and not unreached
+  code); toolchain code and the compiler stay trusted; the scans inspect elaborated constants
+  and prove nothing about what the decoder computes.
 * *What neither scan checks:* code that runs at **elaboration time** and leaves no constant
   (`#eval`, `run_cmd`, a custom elaborator or macro from a non-strict module); options a macro
   emits that change checking without a trace — `set_option debug.skipKernelTC` adds
@@ -84,8 +145,9 @@ task 18.5). The strict modules are `Core/`, `Spec/`, `Repair.lean`, `Api.lean` a
   which re-type-checks every declaration of `SafePdf.*` with a second kernel); calls made
   indirectly — the run-time rules apply to **direct** references only, so a strict definition
   calling a non-strict project function, or a library function, that panics or traces passes
-  (only axioms are followed transitively); and constants outside the strict modules (the
-  shell), which only the axiom audit and the capability scan cover.
+  (only axioms are followed transitively); constants outside the strict modules (the
+  shell), which only the axiom audit and the capability scan cover; and constants of the pinned
+  decoder that the strict modules do not reach through code.
 
 ### 2.3 Architecture that keeps the proofs meaningful
 
@@ -105,8 +167,21 @@ task 18.5). The strict modules are `Core/`, `Spec/`, `Repair.lean`, `Api.lean` a
   task 17.6), and as a belt the Tk shim deletes `exec`, `socket` and `send` right after Tk
   starts. `open` and `file` stay, because Tk's own file dialog uses them.
 * **The write path is held to the same bar**: the annotation writer is a core function with
-  C7; encrypted files are annotated with the document's own handler; the result is strictly
-  re-parsed before a byte reaches disk.
+  C7 (the theorems are about the writer `writeUpdate`, not about the viewers' `Save.build` that
+  calls it; §5 proof gap 12); encrypted files are annotated with the document's own handler; the
+  result is strictly re-parsed before a byte reaches disk. The writer refuses a repaired
+  document (rule W1, `planUpdate`), so Save never writes into a file that opened only through
+  repair. The macOS C marks API (`safepdf_marks_create`) opens the bytes with repair allowed and
+  takes no strict option; a store of a repaired document can be edited but not saved.
+  Since task 22.2 Save supersedes only notes: an `/Annots` entry is taken as one of ours only
+  when its `/Type` is absent or `/Annot`, a highlight's `/Popup` only when it names a popup
+  annotation, the writer refuses to supersede an object the newest trailer names (`/Root`,
+  `/Info`, `/Encrypt`), and the strictly reopened page list must equal the original's
+  (`Save.pageCheck`; suite `save-roles`). **Limit**: a crafted file can give one object without
+  `/Type` two roles — a note of ours that is also, say, the catalog's `/AcroForm` dictionary —
+  and an edit of the note supersedes it in its other role too. Only a scan of every reference
+  in the document would see the second role; the original revision stays intact as the file's
+  prefix ([viewer.md](viewer.md), "Saving marks into the PDF").
 
 ### 2.4 The confined document worker (tasks 12.2a, 12.2b)
 
@@ -232,7 +307,7 @@ therefore for ours. Each claim is labelled with the level at which it holds.
 
 | Claim | Level | Where |
 |---|---|---|
-| No operation uses the camera, the microphone or the network: `Capability` has `.camera`, `.microphone` and `.network`, and no `Op` maps to them | **Proven** | `no_camera`, `no_microphone`, `no_network` (`∀ o : Op α, o.cap ≠ …`) and the trace forms `no_*_trace` |
+| No operation is labelled as a camera, microphone or network operation: `Capability` has `.camera`, `.microphone` and `.network`, and the label table `Op.cap` maps no `Op` to them. This is a marker of the design, not a proof about behaviour: the labels are written by hand, and neither the monitor nor the interpreter reads them. What each operation does rests on the hand-reviewed interpreter and the two scans below; for the `tcl` and `tclScript` operations (labelled `ui`) it rests on the Tcl word check and the deletion of Tcl's `socket` | **Proven** (labels only); behaviour: reviewed + CI-enforced | `no_camera`, `no_microphone`, `no_network` (`∀ o : Op α, o.cap ≠ …`) and the trace forms `no_*_trace` |
 | Every file operation in every reachable trace is justified by an earlier grant. A read needs a grant minted by the open or save dialog, a confirmation or a command-line grant, or is a startup-font read before startup ends. A write needs a writable grant (save dialog, overwrite confirmation, inspector output) or names a file directly inside an inspector output folder. A metadata query names a granted path, a resolved name returned earlier, or the folder of one. A command-line grant names only a command-line argument (or the part after `=` in one) or a value an earlier `getEnv` of an inspector output variable returned, and only the inspector's monitor configuration allows a writable one | **Proven** | `fs_ops_user_justified`, `cliGrant_named` |
 | There is no delete: the only file operations are read, write, create-folder, query and the startup font read. An atomic save's temp file is created, renamed and cleaned up inside the one write primitive | **Proven** | `fs_ops_covered` |
 | The files-touched list is complete. The monitor's log equals the trace's file projection (operations are logged when issued, so failed attempts appear), and the Tk panel's rows are formatted from that log; that Tk displays them is shell code | **Proven** (log, row formatting) | `filesTouched_eq_fsOps`, `filesTouched_log_unchanged`, `Menu.panel_eq_fsOps` |
@@ -312,7 +387,8 @@ Four groups attack the "hostile PDF" problem (full tables in [comparison.md](com
    does, which is why process isolation composes with our approach (§5).
 
 What no other project provides: machine-checked termination of full xref resolution,
-proven decompression-bomb rejection, proven unambiguity across revisions, text provenance
+proven bounds on decoded output (that a bomb gives an error rather than a truncated result is
+tested), proven unambiguity across revisions for a strict open, text provenance
 within the extraction run (C6), a repair path proven total and bounded that never overrides a strict parse
 — and an *annotation writer* with machine-checked conservativity theorems (C7).
 
@@ -345,7 +421,13 @@ within the extraction run (C6), a repair path proven total and bounded that neve
 * **Deleted annotations persist**: the C7 byte prefix means prior revisions — a removed
   note's text included — stay recoverable in the saved file.
 * **Limits configuration**: the S3 theorems are relative to `Limits`; absurd limits would
-  weaken them (defaults are measured, e.g. 256 MiB decode budget).
+  weaken them (defaults are measured, e.g. 256 MiB per decoded stream and a 1 GiB decode budget
+  per document). A caller who lowers `maxRevisions` or `maxDecodedStreamBytes` far enough can
+  send a cyclic file to the repair path (§5, proof gap 10).
+* **The pinned JPEG 2000 decoder** (`jpeg2000`, revision in `lake-manifest.json`): pure Lean,
+  outside this repository. The hygiene guard holds the code the strict modules reach to the
+  core's rules (§2.2, "The pinned decoder"); no theorem here is about what it computes, and its
+  output is re-validated by `Quarantine.JPX`.
 * **Process**: one project's self-run tests; no independent red team or audit yet.
 
 ## 5. Raising the degree of safety
@@ -358,7 +440,14 @@ security review; those items protect the user even if every current theorem is c
     whole (`readBinFile`), so a growing file allocates before rejection — share the
     inspector's capped read with the API, XFDF import and the overwrite comparison; and make
     `allowRepair := false` *skip* repair work instead of rejecting a repaired result after
-    parsing (`repairRefused` rejects post-parse today).
+    parsing.
+    *Status (task 12.1):* done. `Api.openFile` reads through the capped read
+    (`Shell.Read.readFile`: at most `maxInputBytes + 1` bytes through a handle, so a file that
+    grows while it is read is still rejected), and with `allowRepair := false` the repair path
+    is skipped: the budgeted open records zero repair attempts and returns the strict path's
+    result (`openFileBLogged_false`, one level below `Api.openBytes`), and a strict-mode
+    document carries a repaired flag of false (`Api.openBytes_strict`). That `Api.openBytes`
+    in strict mode equals the strict path is not stated at `Api.openBytes` (proof gap 10).
 0b. **A stoppable, restricted document worker**: run the core plus document-derived font and
     image processing in a child process the GUI can kill; broker file, clipboard and save
     access in the GUI; keep the GUI's credentials out of the child. *Status:* the
@@ -368,7 +457,10 @@ security review; those items protect the user even if every current theorem is c
     and caches before dispatch, and carry one shared work allowance through a search, export
     or render — per-call budgets reset today, so concurrency multiplies them.
     *Status (task 12.3):* the viewer reserves every render, thumbnail and text request in one
-    pool (512 MiB, proven never exceeded, releases proven idempotent) before dispatch; a search
+    pool (192 MiB since task 12.3b, 512 MiB before; `Pool.used_le_ceiling`: what is reserved
+    never exceeds the pool's ceiling, the structure's own invariant; that the ceiling stays
+    192 MiB is proved for `release` and `makeRoom` only, proof gap 16; releases proven
+    idempotent, `Pool.release_release`) before dispatch; a search
     shares one allowance (400 pages, 60 s); the worker has a memory ceiling (a private
     resident memory watchdog on macOS and Linux, plus baseline-relative `RLIMIT_DATA` /
     `RLIMIT_AS` on Linux; §2.4) and a per-request
@@ -390,14 +482,22 @@ security review; those items protect the user even if every current theorem is c
     *Status (task 12.4):* done for viewer saves (`Save.seedFor`); RC4 writes carry a note.
 
 ### Close the stated proof gaps
+
+These items are numbered on their own and cited as "proof gap N"; the other items of §5 are
+cited as "item N". Each gap names the statement that would close it as it is kept in
+[review-2-statements.md](review-2-statements.md) (the reviewers' statements, not proved here),
+or says that none is on file.
+
 1. **C4 conservativity as a theorem** — proven: *precedence* (a successful strict open wins,
-   `openBytes_strict`) and, under explicit hypotheses, agreement (`RepairAgree.c4`: for a
+   `Core.Open.openFile_strict`, and `openFileB_strict` for the budgeted open) and, under
+   explicit hypotheses, agreement (`RepairAgree.c4`: for a
    strict-openable file without encryption whose repair scan finds the same root and no
    compressed entries, among other conditions, the repair path opens it with the same bytes,
    section and root and the same result for every `getObject`). Without the hypotheses the
    paths can differ: the golden fixture `Tests/golden/xref/repair-diff.pdf` shows an
-   independent repair scan yielding a different object map on a strict-openable file. Open:
-   weakening the hypotheses to cover more files.
+   independent repair scan yielding a different object map on a strict-openable file. Both
+   theorems are about the parse; the public open `Api.openBytes` also walks the page tree,
+   which can still reject the result. Open: weakening the hypotheses to cover more files.
 2. **Error bounds for the rasterizer's numeric surfaces** vs the ℚ model (Plan §4 "if
    feasible") — targeted, not blanket: fill and stroke already run on integer fixed-point
    with grid-rounding lemmas, so the work is bounding the places floats actually enter
@@ -407,6 +507,121 @@ security review; those items protect the user even if every current theorem is c
    implementation as differential oracle in CI.
 4. **Reading-order heuristic**: keep tested (there is no spec for "reading order"), but pin
    it with property tests (monotonicity lemmas partly exist via C3).
+5. **The budgeted readers at the default limits** — the cycle-rejection and
+   newest-revision-wins theorems (`loadChain_cycle_rejected`, `openDoc_cycle_error`,
+   `walk_shared_error`, `resolveEntry_eq_some_iff`) are stated for the readers without the
+   decode budget. The viewer runs the budgeted twins (`loadChainB`, `ofSession`), which make
+   the same checks in the same order. The bridges between the two do not apply at the default
+   limits: `loadChainB_eq` needs `maxRevisions · decodeAllowance` of budget (about 9 TiB)
+   and `ofSession_eq` needs one `decodeAllowance` (about 2.25 GiB) left at the end, against a
+   total of 1 GiB. So on the viewer's path these properties rest on the code and on the
+   adversarial fixtures. The same holds for the page-tree theorems: `openDoc_cycle_error` and
+   `walk_shared_error` are about the unbudgeted `openDoc` and `walk`, and the bridges
+   `ofSession_eq` and `walkB_sim` relate them to the budgeted walk only when one decode
+   allowance of budget is left, more than the default budget holds. Closing the gap needs a
+   one-way bridge (a budgeted success is the unbudgeted result), which in turn needs, for each
+   byte filter, that lowering the output cap never changes a successful result. Statements on
+   file: first `decodeStream_limit_mono` (per-filter limit monotonicity; its truth is not
+   established), then `budgeted_twins_sound` (the reviewer suspects one conjunct may be false),
+   and at the open the app runs `openBytes_cycle_error` and `walk_shared_error_app`.
+6. **Object-parser equivalence at file offsets** — `parseObj_ok_iff` relates the fast object
+   reader to the reference grammar only when everything from the object's start to the end
+   of the buffer tokenizes (`LexFrom`). The viewer reads an object at an offset in the whole
+   file, and binary stream data later in the file rarely tokenizes, so for most objects of a
+   real file the theorem does not apply; it does apply inside a decoded object stream. On
+   the viewer's path the equivalence therefore rests on the code and on the differential
+   tests. Closing the gap needs a statement that asks only for the tokens up to just past the
+   object (the `n g R` lookahead included) to tokenize; the prefix-stability lemmas
+   (`Spec.PrefixStable.parseObj_ext`) are a starting point. Statements on file:
+   `parseObj_of_prefix`, `parseObject_print_end`.
+7. **The page runner** — `step_iff_exec` relates the operator kernel (`Interp.exec`) to the
+   formal rule. Pages run through `Content.Run.stepR`, which calls the kernel for 61 of the
+   71 operators and handles ten itself (`Do`, `gs`, `Tf`, `CS`, `cs`, `SC`, `SCN`, `sc`,
+   `scn`, `BDC`); it also expands forms, stops at the operator cap, drops items hidden by
+   optional content and adds pattern information to items. No theorem ties `stepR` to the
+   kernel. A first step is a bridge for the 61 operators (same `core`, `stack` and `pending`
+   as `exec`); the ten, form expansion and the cap need rules of their own. Statement on file:
+   `stepR_exec` (with the operator list `runnerKws`; under "`step_iff_exec` on the runner").
+8. **Render size and orientation** — `renderPage_size` gives the buffer length from the
+   image's own width and height, not what they are; the coordinate round trips do not fix
+   which way a rotation turns; `toScreen_eq` holds by definition and does not mention the
+   renderer. Missing: that a rendered page has the size `Clip.pageSize` of its CropBox at
+   that zoom and rotation, stated on `renderDocPage` (the call the viewer makes); and a
+   listed form of the corner lemmas `Geom.toScreen_corner_r0` … `r270`, which are proved and
+   do fix the orientation. That `renderDocPage` paints through `toScreen`'s matrix is read from
+   its code, not proved. Statements on file: `renderDocPage_size`, `toScreen_renderer`,
+   `toScreen_corners` (the corner lemmas at the API).
+9. **Every excess is an error** — that a decoder over a limit returns `limitExceeded` and never
+   a shorter, truncated result is checked by the `bombs` suite, not proved; nor that a call
+   which succeeds under a limit gives the same result under a larger one. The proved S3
+   bounds are on returned bytes, model steps and budget debits, not on the memory or time of a
+   whole operation; fifteen limits degrade by design (§2.2, "The two classes of limit").
+   Statement on file: `decodeStream_limit_mono` (and a twin for `decodeStreamB`).
+10. **Open theorems at `Api.openBytes`** — the public open is not the subject of the
+    unambiguity, cycle or strict-mode theorems. Missing: newest revision wins for the
+    document `Api.openBytes` returns (`openBytes_lookup_newest`; proved by the reviewer except
+    for the bridge `loadChainB_sound`); strict mode equals the strict path at `Api.openBytes`
+    (`openBytesStrictOnly`, `openBytes_strictOnly`, and `openBytes_strict_doc`; today
+    `openFileBLogged_false` states it one level below); a cyclic `/Prev` chain is rejected by
+    `Api.openBytes` with a final error (`openBytes_cycle_final`). Since task 22.3 the last one
+    holds at every budget the suite `prev-cycle-budget` tries, and is proved only for the
+    unbudgeted reader (`Core.Open.openFile_cycle`). A known hole remains: lowering
+    `maxRevisions` or `maxDecodedStreamBytes` far enough makes the strict path stop with a
+    non-final error before the revisit, so the repair path runs (`xrefstm-prev-cycle.pdf`
+    under `maxRevisions := 1` opens repaired). `/Kids` cycles at the public open: proof gap 5.
+11. **Merge completeness** (one meaning per file beyond lookups) — that the merged section
+    holds an object number iff some revision lists it, and that a document opened without
+    repair has the merge of the file's chain as its section. The retired row
+    `mergeChain_keys_nodup` held of every function into a sorted section. Statements on file:
+    `mergeChain_keys_iff`, `openBytes_section`.
+12. **Save** — C7 (`c7`, `c7Update`, `c7Value'`, `writeUpdate_page_kept`) is about the core
+    writers; no theorem is stated at `Save.build`, which plans the edits (`Save.edits`) and
+    calls `writeUpdate` through `writeEdits`. `c7Value'` assumes the document is what
+    `Open.openFile` (unbudgeted) gives for its bytes, not shown for a document opened with
+    `Api.openBytes`. That a save keeps the page tree is checked at run time
+    (`Save.pageCheck`, task 22.2), not proved. The route that writes into the opened file
+    without asking (`Save.route` and its `confirmed` flag) and the disk-changed check are not
+    tied to a theorem; the C marks API has no strict option (§2.3). The two-roles limit of
+    §2.3 stays. Statements on file: `save_c7` (with `C7U'`), `save_value`,
+    `route_overwrite_silent`; none for keeping the page tree.
+13. **Text** — `pageText_glyphs` is stated for `Api.pageText` with annotations off. Missing:
+    the same at `Api.pageTextCore`, which the worker runs through `pageTextB`
+    (`pageTextB_init` makes the two equal), and the returned display list as the runner's
+    output on the page's own content (`pageTextCore_glyphs`, `pageText_glyphs_page`); text
+    with annotations on, as the viewers' search and copy run it
+    (`pageText_glyphs_annots`); that the page text and lines are laid out from the glyphs
+    (`pageText_text_of_glyphs`, without `/ActualText` marks: with them the text is the
+    replacement text, by MuPDF-compatible design); the tie from the viewers' selection cells
+    to those glyphs (none on file); extraction completeness, every glyph of every run
+    extracted (`extract_complete`); search completeness and normalisation: `findAll_sound`
+    runs over a normalised copy of the page text and gives soundness only (`mem_findAll`,
+    `normChars_chars`). With annotations on, a page font skipped past the form-font cap might
+    make a second extraction differ; no theorem claims the two are equal.
+14. **The shown link address** — `uriText_ascii` proves that the text `uriText` returns is
+    printable ASCII; that it shows the link's own address (printable bytes unchanged, the rest
+    percent-encoded) holds by the code and a `#guard`, not by theorem. Statement on file:
+    `uriText_printable_id`.
+15. **Outline repeats** — `outline_bounded` bounds the outline at `objectCount` items; it does
+    not by itself say that no entry is repeated (the walk's visited check cuts repeats in the
+    code). Statement on file: `outline_items_nodup`.
+16. **The pool's fixed ceiling** — `Pool.used_le_ceiling` is the structure's own invariant
+    (used ≤ ceiling) for the Tk viewer's work pool; that the ceiling stays the published one
+    is stated for `release` and `makeRoom` only (`Pool.release_ceiling`,
+    `Pool.makeRoom_ceiling`), not for every reachable state, nor for `admitPhoto` on the photo
+    pool. Statement on file: `Pool.reach_ceiling` (with `Pool.Reach`; under "`Pool.used_le_ceiling`
+    with ceiling preservation"), and a second instance for the photo pool.
+17. **Undo at the handlers** — `History.undo_redo` and `History.redo_undo` are about the
+    history structure; no theorem ties the viewers' undo and redo handlers to them. None on
+    file.
+18. **The Flate work bound on the real decoder** — `flateDecodeW_steps_le` counts the steps of
+    a counted copy of the decoder; `flateDecodeW_fst` and `flateDecode_cap` tie the copy's
+    result to the real decoder's, but the theorem does not show that the real decoder does no
+    work the copy leaves uncounted. Statement on file: `flateDecode_work_le` (the bridge
+    conjoined).
+19. **Liveness** — every theorem above is a safety property: a core that rejected every file
+    would satisfy them. Nothing proves that a well-formed file opens, that a valid save
+    succeeds, or that a supported stream decodes; the corpus and differential tests are the
+    evidence. None on file.
 
 ### Shrink the trusted computing base
 5. **External proof checking in CI**: re-check the whole development with an independent
@@ -466,8 +681,11 @@ are in `.github/workflows/ci.yml` since 2026-11-24.
     keep strict-reparse-before-write mandatory.
 13. **Supply chain**: toolchain pinned (done); one pinned dependency, the pure Lean JPEG 2000
     decoder `jpeg2000` (revision in `lake-manifest.json`), imported only through
-    `Quarantine.JPX`, whose output is re-validated; adding another needs a Decisions entry
-    (no Batteries — keep it out of `Core/` proofs);
+    `Quarantine.JPX`, whose output is re-validated; since task 22.6 the hygiene guard holds
+    the decoder code the strict modules reach to the core's rules and the capability scan
+    covers its externs and initialisers (§2.2, "The pinned decoder"), so a new revision that
+    adds `partial`, `unsafe`, an `@[extern]` or `IO` to that code fails CI; adding another
+    dependency needs a Decisions entry (no Batteries — keep it out of `Core/` proofs);
     reproducible builds and signed releases before distribution.
 14. **Process discipline** (already policy, worth stating): never widen the grammar without
     extending the proofs; every spec deviation recorded; limits changes need a theorem

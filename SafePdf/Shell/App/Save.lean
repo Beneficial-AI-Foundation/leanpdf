@@ -55,8 +55,15 @@ checks and stores.
   **strict** parser (`Api.openBytes` with `allowRepair := false`), and reading the marks back
   (`readMarks`) must give every mark of the store (`sameMark`: page, kind, colour, text, quads
   and icon box within 1/500 of a unit — the writer rounds coordinates to 1/1000; a comment
-  note takes its highlight's colour), each written id exactly once, and no deleted id. Only
-  then is the file written.
+  note takes its highlight's colour), each written id exactly once, and no deleted id; and
+  the reopened page list must be the original's (`pageCheck`, task 22.2). Only then is the
+  file written.
+* **Only notes are superseded** (task 22.2, finding G6): `entryOf` takes an `/Annots` entry
+  only when its `/Type` is absent or `/Annot` (`annotTyped`) and a highlight's `/Popup` only
+  when its target is a popup annotation (`isPopupDict`); the writer's `supOk` refuses object
+  numbers the trailer names (`/Root`, `/Info`, `/Encrypt`); `pageCheck` refuses a changed page
+  list. Limit: an untyped dictionary given a second role elsewhere (e.g. also the
+  `/AcroForm` dictionary) is not recognised; only a whole-document reference scan would see it.
 * **Fresh AES IVs** (task 12.4, `Core.Write.Encrypt` rule E3'): every save of an encrypted
   document takes fresh bytes from the operating system (`freshSeed`: 32 bytes of
   `/dev/urandom` followed by 32 bytes of Lean's `IO.getRandomBytes` — libuv's `uv_random`,
@@ -327,9 +334,39 @@ def commentIdOf (id : Nat) (popupNm : String) : Option Nat :=
 #guard commentIdOf 4 "safepdf-mark-4-popup-9" == some 9 &&
   commentIdOf 4 "safepdf-mark-4-popup" == none && commentIdOf 4 "safepdf-mark-5-popup-9" == none
 
-/-- The entry of `/Annots` element `a` on page `page`, when it is one of ours. -/
+/-- Whether a dictionary may be an annotation (task 22.2, finding G6): its `/Type` is absent
+or the name `/Annot` (ISO 32000-2 Table 166). A catalog (`/Catalog`), a page-tree node
+(`/Pages`, `/Page`), a font and every other typed dictionary is not, whatever else it carries;
+so is one whose `/Type` is not a direct name. -/
+def annotTyped (d : Dict) : Bool :=
+  match Doc.Nav.raw d "Type" with
+  | none => true
+  | some (.name n) => n == Name.ofString "Annot"
+  | some _ => false
+
+#guard annotTyped [] && annotTyped [(Name.ofString "Type", .name (Name.ofString "Annot"))]
+#guard !annotTyped [(Name.ofString "Type", .name (Name.ofString "Catalog"))] &&
+  !annotTyped [(Name.ofString "Type", .name (Name.ofString "Pages"))] &&
+  !annotTyped [(Name.ofString "Type", .ref 4 0)]
+
+/-- Whether a dictionary is a popup annotation (task 22.2): `annotTyped` and
+`/Subtype /Popup` (a direct name). -/
+def isPopupDict (d : Dict) : Bool :=
+  annotTyped d && Doc.Nav.raw d "Subtype" == some (.name (Name.ofString "Popup"))
+
+#guard isPopupDict [(Name.ofString "Subtype", .name (Name.ofString "Popup"))] &&
+  !isPopupDict [(Name.ofString "Type", .name (Name.ofString "Font")),
+    (Name.ofString "Subtype", .name (Name.ofString "Popup"))] &&
+  !isPopupDict [(Name.ofString "Subtype", .name (Name.ofString "Type1"))]
+
+/-- The entry of `/Annots` element `a` on page `page`, when it is one of ours. Only a
+dictionary whose `/Type` is absent or `/Annot` (`annotTyped`) is considered, and a highlight's
+`/Popup` is kept only when its target is a popup annotation (`isPopupDict`); any other target
+is ignored, so an edit gives the highlight a fresh popup and never supersedes it (task 22.2,
+finding G6). -/
 def entryOf (doc : Doc.Doc) (limits : Limits) (page : Nat) (a : PdfObject) : Option Entry := do
   let .dict ad := Doc.Nav.res doc limits a | none
+  if !annotTyped ad then none
   let m ← markOf doc limits page ad
   let ref := match a with
     | .ref n g => some (n, g)
@@ -338,13 +375,16 @@ def entryOf (doc : Doc.Doc) (limits : Limits) (page : Nat) (a : PdfObject) : Opt
     | .string bs => String.fromUTF8? ⟨bs.toArray⟩ |>.getD ""
     | _ => ""
   if !m.isHighlight then return { mark := m, ref, created }
-  let popup := match Doc.Nav.raw ad "Popup" with
-    | some (.ref n g) => some (n, g)
-    | _ => none
-  let popNm := match Doc.Nav.raw ad "Popup" with
+  let popDict : Option Dict := match Doc.Nav.raw ad "Popup" with
     | some o => match Doc.Nav.res doc limits o with
-      | .dict pd => textOf (Doc.Nav.getL doc limits pd "NM")
-      | _ => ""
+      | .dict pd => if isPopupDict pd then some pd else none
+      | _ => none
+    | none => none
+  let popup := match Doc.Nav.raw ad "Popup", popDict with
+    | some (.ref n g), some _ => some (n, g)
+    | _, _ => none
+  let popNm := match popDict with
+    | some pd => textOf (Doc.Nav.getL doc limits pd "NM")
     | none => ""
   return { mark := m, ref, popup, comment := textOf (Doc.Nav.getL doc limits ad "Contents"),
            commentId := commentIdOf m.id popNm, created }
@@ -429,6 +469,16 @@ def verify (box : Nat → Option Box) (want : List Mark) (fresh : List Nat) (got
         some s!"mark {m.id} is in the written file {found.length} times"
       else if sameMark ((box m.page).getD ⟨0, 0, 612, 792⟩) m g then none
       else some s!"mark {m.id} reads back differently"
+
+/-- **The page-list check after the strict reopen** (task 22.2, finding G6): `none` when the
+reopened document `got` has the page list of `orig` — the same `(num, gen)` in the same order —
+else the problem. An update supersedes only annotation objects, so a different page list means
+a superseded object had a second role in the page tree. -/
+def pageCheck (orig got : Doc.Doc) : Option String :=
+  let refs (d : Doc.Doc) : List (Nat × Nat) := d.pages.toList.map fun p => (p.num, p.gen)
+  if refs got == refs orig then none
+  else some s!"the save would change the page list ({(refs orig).length} page(s) before, \
+    {(refs got).length} after); nothing was written"
 
 /-! ## Paths and the atomic write -/
 
@@ -1053,6 +1103,7 @@ def build (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String)
   let d ← match Api.openBytes out { limits, allowRepair := false } with
     | .ok d => pure d
     | .error e => throw s!"the result does not reopen strictly: {e.message}"
+  if let some why := pageCheck doc d.doc then throw why
   let got := readMarks d.doc limits
   match verify (pageBox d.doc) (normalize store) plan.written got plan.gone with
   | some msg => throw msg

@@ -52,8 +52,11 @@ Theorems:
    (`WellFormedTree`: every node reached along a path of distinct object numbers is `null` or
    a dictionary within the depth limit whose attributes resolve and whose kind is a leaf or an
    intermediate node with valid `/Kids`; `NodeOK`), the walk fails only with `Error.cycle`.
-   So a `/Kids` edge to the node itself or an ancestor, or a live node shared by two paths,
-   makes `openDoc` fail with `Error.cycle` specifically.
+   So a `/Kids` edge to the node itself or an ancestor, or a live node reached along two paths
+   with different chains of ancestors (one parent listing a kid twice is not covered), makes
+   the unbudgeted `openDoc` fail with `Error.cycle` specifically. The viewer runs the budgeted
+   walk (`Core.Doc.ofSession`); `Core.Doc.ofSession_eq` carries these results over only under
+   its budget hypothesis, which holds for no session at the default limits.
 -/
 
 set_option autoImplicit false
@@ -1273,8 +1276,13 @@ theorem walk_cycle_error {d : OpenDoc} {limits : Limits} {n g : Nat}
   · exact h
 
 /-- **A shared node is `Error.cycle`**: in a well-formed tree, a live node reached from the
-root along two different `Descends` paths (two parents, or one parent listing it twice)
-makes the walk fail with `Error.cycle`. -/
+root along two `Descends` paths with different chains of ancestors (`anc1 ≠ anc2`, for
+example two parents) makes the walk fail with `Error.cycle`. One parent listing the same kid
+twice gives equal chains and is not covered by this theorem. The statement is about the
+unbudgeted `walk`; the viewer runs the budgeted `walkB` (`Core.Doc.ofSession`). The bridge
+(`Core.Doc.walkB_sim`, `Core.Doc.ofSession_eq`) needs an exact cache and at least `allowance`
+of budget left, which holds for no session at the default limits, so there the theorem does
+not reach the viewer. -/
 theorem walk_shared_error {d : OpenDoc} {limits : Limits} {n g : Nat}
     (hwf : WellFormedTree d limits (n, g)) {anc1 anc2 : List ((Nat × Nat) × Attrs)}
     {x : Nat × Nat} (h1 : Descends d limits (n, g) anc1 x) (h2 : Descends d limits (n, g) anc2 x)

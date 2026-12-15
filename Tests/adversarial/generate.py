@@ -57,9 +57,11 @@ class Pdf:
         self.buf += b" >>\n"
         return off, pos
 
-    def xref_stream(self, num, size, types, root=1):
+    def xref_stream(self, num, size, types, root=1, prev=None):
         """Uncompressed (no /Filter) xref stream object `num`, W [1 4 2].
-        types: {objnum: (1, offset, 0) | (2, container, index)}; the stream itself is added."""
+        types: {objnum: (1, offset, 0) | (2, container, index)}; the stream itself is added.
+        `prev`: a `/Prev` written as 10 digits (patchable); its position is kept in
+        `self.prev_pos`."""
         off = len(self.buf)
         types = dict(types)
         types[num] = (1, off, 0)
@@ -68,6 +70,10 @@ class Pdf:
             t = (0, 0, 65535) if i == 0 or i not in types else types[i]
             data += struct.pack(">BIH", *t)
         d = "/Type /XRef /Size %d /W [1 4 2] /Root %d 0 R" % (size, root)
+        self.prev_pos = None
+        if prev is not None:
+            self.prev_pos = off + len(b"%d 0 obj\n<< " % num) + len(d) + len(" /Prev ")
+            d += " /Prev %010d" % prev
         self.add(num, stream_obj(num, d, data))
         return off
 
@@ -116,6 +122,37 @@ def xref_prev_self():
     x, pos = p.xref_table(6, prev=off)
     assert x == off
     return p.finish(x)
+
+
+def xrefstm_prev_self():
+    # Task 22.3 (G2): an xref stream whose /Prev is its own offset. Its decode is charged to
+    # the document budget, so under a small `maxDecodedTotalBytes` the strict path stops with
+    # `limitExceeded .decodedTotalBytes` before it meets the revisit; that error is final, so
+    # the file must not open through repair (which would find every object).
+    p = Pdf()
+    basic_objs(p)
+    types = {i: (1, p.offs[i], 0) for i in (1, 2, 3, 4, 5)}
+    off = len(p.buf)
+    x = p.xref_stream(6, 7, types, prev=off)
+    assert x == off
+    return p.finish(x)
+
+
+def xrefstm_prev_cycle():
+    # Task 22.3 (G2): two xref-stream revisions whose /Prev point at each other (stream 6,
+    # the older, /Prev -> stream 7; stream 7, at startxref, /Prev -> stream 6), with an
+    # incremental update of object 5 between them. A budget between the two decodes stops
+    # the strict path at the second stream, before the revisit.
+    p = Pdf()
+    basic_objs(p)
+    types = {i: (1, p.offs[i], 0) for i in (1, 2, 3, 4, 5)}
+    b = p.xref_stream(6, 8, types, prev=0)
+    bpos = p.prev_pos
+    p.add(5, plain_obj(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>"))
+    types = {i: (1, p.offs[i], 0) for i in (1, 2, 3, 4, 5, 6)}
+    a = p.xref_stream(7, 8, types, prev=b)
+    p.patch(bpos, a)
+    return p.finish(a)
 
 
 def length_self_ref():
@@ -289,6 +326,8 @@ FILES = {
     "minimal-valid.pdf": minimal_valid,
     "xref-prev-cycle.pdf": xref_prev_cycle,
     "xref-prev-self.pdf": xref_prev_self,
+    "xrefstm-prev-self.pdf": xrefstm_prev_self,
+    "xrefstm-prev-cycle.pdf": xrefstm_prev_cycle,
     "length-self-ref.pdf": length_self_ref,
     "length-mutual.pdf": length_mutual,
     "pages-kids-cycle.pdf": pages_kids_cycle,
