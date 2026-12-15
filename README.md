@@ -253,6 +253,18 @@ x86_64 download runs under Rosetta: there the inspector is fully functional, but
 not render pages, because the document worker refuses to run without its sandbox (Rosetta
 rejects its seccomp filter) — the safe choice.
 
+Windows (x86_64): `SafePDF-windows-x86_64.zip` (the viewer, the confined document worker, the
+inspector and a bundled Tcl/Tk 9.0.4) and the `windows-x86_64` inspector archive are built by
+`release.yml` on GitHub's Windows runner, which also runs every test suite, the worker
+confinement probes and a viewer smoke test through the confined worker. They are **built and
+checked in CI only, not yet verified on a Windows machine** (Phase 21). The zip is **not
+signed**, so SmartScreen warns when it is first started. Only x86_64 is built: on Windows on
+ARM the x86_64 build runs under emulation, where the document worker refuses to start (exit 3,
+"inherited environment": Windows adds a variable to every emulated process) and the viewer
+draws no page — the same safe refusal as the Linux x86_64 build under Rosetta. How the worker
+is confined on Windows, and what that does not cover:
+[SRC/DOC/safety.md](SRC/DOC/safety.md#windows-confinement).
+
 ## Requirements
 
 * [elan](https://github.com/leanprover/elan); the toolchain is pinned in `lean-toolchain`
@@ -263,6 +275,10 @@ rejects its seccomp filter) — the safe choice.
   macOS 26 SDK to build).
 * For the Tk viewer only: Tcl/Tk development files (Debian/Ubuntu `tk-dev`, Tk 8.6 or 9.0;
   macOS `brew install tcl-tk`).
+* On Windows: [MSYS2](https://www.msys2.org) with the CLANG64 packages (clang, make, pkgconf,
+  zlib), for the worker's C file (without it the worker builds as a stub that always refuses
+  to serve) and for building Tcl/Tk 9.0.4 and the Tk viewer
+  ([SRC/DOC/viewer.md](SRC/DOC/viewer.md)).
 * Python 3 (standard library only) for the corpus and differential scripts.
 
 ## Build, test, run

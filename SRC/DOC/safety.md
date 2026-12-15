@@ -283,6 +283,58 @@ byte-equal to in-process rendering through the confined worker.
 * Running the worker inside an already sandboxed app (e.g. a future App-Sandboxed macOS
   shell) may make `sandbox_init` fail; the worker then refuses to serve (task 11.x decides).
 
+### Windows confinement
+
+Phase 20 (ledger Decisions 2026-12-15 (20.1)(a) and (20.4)). Everything in this section was
+built and checked on GitHub's Windows runner (Windows Server, x86_64) only; it is **not yet
+verified on a Windows machine** (Phase 21). The runner's user is an elevated administrator, so
+the probes ran under an administrator parent; the AppContainer does not depend on the parent's
+rights.
+
+**Two stages, which inverts the self-confinement of Linux and macOS.** A Windows process cannot
+put itself into an AppContainer after it has started, and Lean's `IO.Process.spawn` cannot pass
+a token, a job object or AppContainer capabilities. So the client starts `worker.exe` exactly as
+on the other platforms (pipes, empty environment), and that first process, **stage 1**, checks
+the empty environment (exit 3 otherwise), never reads stdin and never touches document bytes:
+it starts a second copy of itself, **stage 2**, inside the confinement below, waits for it and
+passes on its exit code. Stage 2 checks its own confinement before it reads a request — that it
+is in an AppContainer with zero capabilities, inside a job with the limits below — removes its
+token privileges, and **exits 4 if any check fails**, the same contract as elsewhere. The
+mechanism line it reports on the runner starts `Windows AppContainer SafePDF.Worker (…,
+0 capabilities, low integrity, …) + job object (1 active process, kill on close, …)`.
+
+**The confinement.** Stage 2 runs in the AppContainer `SafePDF.Worker` with **zero
+capabilities** (low integrity), inside a job object that stage 1 alone holds: kill on close (so
+killing stage 1 kills stage 2), **one active process**, die on unhandled exception, every UI
+restriction (desktop, handles, clipboard, global atoms, system parameters, display settings,
+exit Windows) and a commit limit. Child processes are restricted and dynamic code is
+prohibited. Stage 2 receives only `LOCALAPPDATA` (AppContainer creation fails without it; the
+system adds `TEMP`/`TMP`) and deletes every variable before it serves.
+
+* **What it blocks:** the user's files (every file and registry key that does not grant
+  `ALL APPLICATION PACKAGES`); the network (no network capability); starting new processes
+  (`cmd.exe` is denied); opening other processes (the parent is denied); the desktop and the
+  clipboard (the job's UI limits).
+* **What it does not block:** files that grant `ALL APPLICATION PACKAGES` read access, such as
+  `C:\Windows`, `System32` and `Program Files`, are readable from an AppContainer by design;
+  the kernel's and win32k's system-call surface (Windows has no seccomp analogue); and stage 1,
+  which runs unconfined but reads no document bytes.
+* **Fences.** Memory: a watchdog thread in stage 2 exits with **6** when the process's private
+  bytes pass the limit; the job's commit limit (stage 1's commit at start + 2 × the limit) is
+  the kernel backstop behind it. CPU: a watchdog exits with **7** when a request passes its
+  CPU-time limit (the job's own time limit cannot be re-armed per request from inside stage 2).
+  The client's 20 s deadline, which kills the worker, stays the outer fence.
+* **Footprint.** Stage 1 creates an AppContainer profile (`CreateProcessW` fails with only the
+  derived SID): a per-user registry mapping and the folder
+  `%LOCALAPPDATA%\Packages\safepdf.worker`.
+* **Measured oddities.** Reading an OS file (`hosts`) from stage 2 is **denied**, not only
+  contained (the removed `SeChangeNotifyPrivilege` is suspected, untested). `socket()` fails with
+  WSA error 10106 before any connect, so the probes do not exercise the AppContainer's own
+  network isolation; the cause is unexplained.
+* **Windows on ARM.** Under x64 emulation Windows adds `PROCESSOR_ARCHITECTURE` to every
+  emulated process's environment, so stage 1's empty-environment check fails and the worker
+  refuses to start (exit 3): the viewer draws no page there.
+
 ### 2.5 Evidence beyond the proofs
 
 Proofs show we meet *our* spec; testing ties the spec to the world (§7): differential
