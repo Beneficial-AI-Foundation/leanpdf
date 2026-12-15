@@ -4928,7 +4928,10 @@ def confirmDiscard (st : IO.Ref State) (what : String) : App Bool := do
 /-- The proposed export file of the PDF `path`: `STEM.xfdf` next to it. -/
 def xfdfTarget (path : String) : String := Xfdf.exportTarget path
 
-#guard xfdfTarget "/tmp/x/paper.pdf" == "/tmp/x/paper.xfdf" && xfdfTarget "a.b.PDF" == "a.b.xfdf"
+-- `FilePath` joins with `\` on Windows (task 20.3; as `Xfdf.exportTarget`'s own `#guard`).
+#guard xfdfTarget "/tmp/x/paper.pdf" ==
+    (if System.Platform.isWindows then "/tmp/x\\paper.xfdf" else "/tmp/x/paper.xfdf") &&
+  xfdfTarget "a.b.PDF" == "a.b.xfdf"
 
 /-- The status line after an import of `name`: added, already present and skipped counts, and
 the first skipped annotation's reason. -/
