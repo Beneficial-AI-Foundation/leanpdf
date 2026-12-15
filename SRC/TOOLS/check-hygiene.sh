@@ -55,7 +55,10 @@ if [ "$axioms" = 1 ]; then
   fi
   # Task 18.3: every declaration of every SafePdf* module (incl. SafePdfSpec, SafePdfProof), by
   # rule. Build all of them first (`lake build` misses the executables-only modules, and a stale .olean would be audited).
-  mapfile -t aamods < <(lake env lean --run SRC/LEAN/TOOLS/axiom-audit.lean --list-modules)
+  # (A read loop, not `mapfile`: macOS ships bash 3.2, and the macOS release runs this guard.)
+  aamods=()
+  while IFS= read -r m; do aamods+=("$m"); done \
+    < <(lake env lean --run SRC/LEAN/TOOLS/axiom-audit.lean --list-modules)
   if [ "${#aamods[@]}" = 0 ]; then
     echo "axiom-audit: no modules listed (SRC/LEAN/TOOLS/axiom-audit.lean --list-modules)" >&2
     status=1
@@ -74,7 +77,8 @@ if [ "$envscan" = 1 ]; then
     cd "$repo"
     # One argument per strict module, one module per line: a module name may contain spaces
     # (the SPECS category folder `Privacy & Security`, task 19.3a).
-    mapfile -t strictmods < <(python3 -I "$here/hygiene.py" modules)
+    strictmods=()
+    while IFS= read -r m; do strictmods+=("$m"); done < <(python3 -I "$here/hygiene.py" modules)
     lake env lean --run SRC/LEAN/TOOLS/envscan.lean "${strictmods[@]}" || exit 1
     SRC/TOOLS/test-hygiene.sh -q || exit 1
   ) || status=1
