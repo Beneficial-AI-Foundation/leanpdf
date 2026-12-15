@@ -99,6 +99,9 @@ Linux and macOS builds run it on the same Lean sources.
 VeriLib must pin two inputs first: `lean-4.36.0-windows.zip` and the MSYS2 package
 `mingw-w64-clang-x86_64-pkgconf`.
 
+The job `windows-bundle` of `release.yml` (below) packs a file of the same name on GitHub. It keeps the
+prebuilt zlib and libtommath DLLs of Tcl's archive, so the two files are not byte-identical.
+
 ## The arm64 archive (GitHub Actions)
 
 VeriLib has no arm64 builder, so the job `linux-bundle` of `.github/workflows/release.yml`
