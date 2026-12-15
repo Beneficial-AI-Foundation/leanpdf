@@ -70,7 +70,7 @@ Added 2026-12-15 at the human's request (Decisions 2026-12-15 (W1)–(W7)). The 
 | 19 | `phase-19-store-review` | `origin/main` | [#50](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/50) | merged (2026-12-15, 45a8ef8; was ready 2026-12-15, M19 and M22 verified on 389f7aa, all eight CI jobs passed) |
 | 22 | `phase-22-review-response` | `origin/main` (independent of the open #25/#34/#35/#50/#53 at the human's request; #40's branch is merged in by 22.1) | [#54](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/54) | merged (2026-12-14, a0f7304) |
 | 20 | `phase-20-windows-port` | `origin/main` (cut independent of the open #25/#34/#35/#40/#50 at the human's request; main merged in 2026-12-15 after #50 and #54 landed) | [#53](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/53) | ready (2026-12-15) |
-| 21 | `phase-21-windows-machine` — created by the loop when Phase 21 opens, **on the Windows machine** (gate in the phase header) | `phase-20-windows-port` until the Phase 20 PR merges, then `origin/main` | [#58](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/58) | draft |
+| 21 | `phase-21-windows-machine` — created by the loop when Phase 21 opens, **on the Windows machine** (gate in the phase header) | `phase-20-windows-port` until the Phase 20 PR merges, then `origin/main` | [#58](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/58) | awaiting-ci (2026-12-15, M21 ticked at 6511a85) |
 States: none · draft · awaiting-ci · ready (<date>) · changes-requested · merged · closed.
 
 ## Phase 0 — Infrastructure
