@@ -48,9 +48,15 @@
  * 2026-12-15 (20.1) (a)) is task 20.4. Until then `safepdf_worker_confine` fails, so the
  * worker refuses to serve (exit 4), as on any platform without a sandbox; the fences fail
  * when a fence is asked for; the probes are not available. */
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include <stddef.h>
 #include <stdint.h>
+
+/* Lean's Windows sysroot has only clang's freestanding headers and a two-function
+ * <windows.h> stub: no <wchar.h>, <stdio.h> or <processenv.h> (checked in lean-4.36.0-windows.zip
+ * and CI run 49540431031). The two kernel32 functions used here are declared by hand, as in
+ * the Windows SDK (`LPWCH`, `BOOL`, `WINAPI`); kernel32 is linked by default. */
+__declspec(dllimport) wchar_t *__stdcall GetEnvironmentStringsW(void);
+__declspec(dllimport) int __stdcall FreeEnvironmentStringsW(wchar_t *penv);
 
 #define SAFEPDF_WIN_TODO "not available on this platform (Windows confinement: task 20.4)"
 
@@ -64,8 +70,7 @@ lean_obj_res safepdf_worker_env_count(void) {
   uint32_t n = 0;
   wchar_t *block = GetEnvironmentStringsW();
   if (block != NULL) {
-    /* Entries are NUL-terminated; an empty entry ends the block. (Lean's sysroot has no
-     * <wchar.h>, so no wcslen.) */
+    /* Entries are NUL-terminated; an empty entry ends the block (no <wchar.h>: no wcslen). */
     const wchar_t *e = block;
     while (*e != L'\0' && n < UINT32_MAX) {
       while (*e != L'\0') e++;
