@@ -4,10 +4,12 @@ import SafePdf.Shell.Run
 /-!
 # The worker's stop reason reaches the user (task 18.9, issue #48)
 
-Plan.md §6 "Phase 18" (exit clause 5). Fake workers — shell scripts that write a stderr line
-and exit (or die by a signal) before reading anything, as the real worker does when it cannot
-confine itself (under Rosetta: `seccomp(SET_MODE_FILTER, TSYNC) failed`, exit 4) — stand in
-for the `worker` executable in both shells' clients:
+Plan.md §6 "Phase 18" (exit clause 5) and "Phase 20" (task 20.5, Windows). Fake workers —
+copies of the test-only `worker-fake` executable (`Tests.FakeWorker`; portable, where the
+`#!/bin/sh` scripts of task 18.9 could not start on Windows) that write a stderr line and exit
+(or are killed) before reading anything, as the real worker does when it cannot confine itself
+(under Rosetta: `seccomp(SET_MODE_FILTER, TSYNC) failed`, exit 4) — stand in for the `worker`
+executable in both shells' clients:
 
 * **Tk viewer** (`Worker.ClientApp` run by the interpreter `Run`, the fake as
   `Backend.workerExe`, the terminal a buffer as `Backend.stderr`, Tcl recorded by
@@ -20,7 +22,11 @@ for the `worker` executable in both shells' clients:
   `SessionConfig.exe`, the terminal as `SessionConfig.report`): the same text.
 * A hostile stderr tail (escape sequences, control bytes, Tcl metacharacters, more than 256
   bytes) is cut to its last line within `Stop.tailBytes` and sanitized to printable ASCII; the
-  memory watchdog's exit 6 and a death by SIGKILL are mapped.
+  memory watchdog's exit 6, the Windows CPU watchdog's exit 7 and abort handler's 134 are
+  mapped, and so is a worker killed by another program: a death by SIGKILL on Linux and macOS,
+  `taskkill /F` (`TerminateProcess`) on Windows.
+* The viewer's own kill (`IO.Process.Child.kill`, as `Client.kill` does) leaves `128 + 9`
+  (SIGKILL) on POSIX and `Stop.windowsKillCode` on Windows; the suite prints the code.
 -/
 
 namespace SafePdf.Tests.WorkerStop
@@ -38,12 +44,24 @@ def rosettaLine : String :=
   "SafePDF document worker: it did not start, because it could not confine itself: \
     seccomp(SET_MODE_FILTER, TSYNC) failed: Invalid argument"
 
-/-- Writes an executable shell script `name` with `body` into `dir`; its absolute path. -/
-def fakeWorker (dir : System.FilePath) (name body : String) : IO System.FilePath := do
-  let p := dir / name
-  IO.FS.writeFile p s!"#!/bin/sh\n{body}\n"
+/-- The built fake worker (`Tests.FakeWorker`, the test-only `worker-fake` executable that
+`lake build tests` builds). -/
+def fakeExe : System.FilePath := ".lake/build/bin" / exeFileName "worker-fake"
+
+/-- A fake worker `name` in `dir`: a copy of `fakeExe` (`name.exe` on Windows) and its
+`name.fake` (the first line `action`, then `stderr`, written to stderr before the action);
+its absolute path. -/
+def fakeWorkerBytes (dir : System.FilePath) (name action : String) (stderr : ByteArray) :
+    IO System.FilePath := do
+  let p := dir / exeFileName name
+  IO.FS.writeBinFile p (← IO.FS.readBinFile fakeExe)
   IO.setAccessRights p { user := { read := true, write := true, execution := true } }
+  IO.FS.writeBinFile (p.withExtension "fake") ((action ++ "\n").toUTF8 ++ stderr)
   return p
+
+/-- `fakeWorkerBytes` with a text line for stderr (none when empty). -/
+def fakeWorker (dir : System.FilePath) (name action line : String) : IO System.FilePath :=
+  fakeWorkerBytes dir name action (if line.isEmpty then .empty else (line ++ "\n").toUTF8)
 
 /-- A Tk-viewer run: the render of page 1 through `ClientApp.Session` with the worker `exe`;
 the status line `Viewer.showStatus` would show, what the terminal got, the Tcl scripts. -/
@@ -89,13 +107,15 @@ def has (s t : String) : Bool := (s.splitOn t).length > 1
 
 /-- The suite. -/
 def run : IO Nat := do
+  unless ← fakeExe.pathExists do
+    return ← check s!"fake worker at {fakeExe} (run `lake build tests`)" false
   let dir ← IO.FS.createTempDir
   let pdf ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
   let mut fails := 0
   try
     let reason := "it could not confine itself (exit 4)"
     let detail := s!"its last message (untrusted): {rosettaLine}"
-    let rosetta ← fakeWorker dir "worker" s!"echo '{rosettaLine}' >&2\nexit 4"
+    let rosetta ← fakeWorker dir "worker" "exit 4" rosettaLine
     -- Tk viewer
     let (status, term, tcl) ← viewerRun rosetta pdf
     IO.println s!"  worker-stop: status line: {status.getD "(none)"}"
@@ -114,10 +134,9 @@ def run : IO Nat := do
       (text == some s!"{reason}; {detail}"))
     fails := fails + (← check "app: the terminal gets the same text" (reps == #[s!"{reason}; {detail}"]))
     -- a hostile tail and other statuses
-    IO.FS.writeBinFile (dir / "hostile.bin")
-      ("earlier line\n".toUTF8 ++ ⟨Array.replicate 400 0x41⟩ ++
-        "\n\x1b[31m[exec rm -rf /] $HOME \\x65\x07\r\n\n".toUTF8)
-    let hostile ← fakeWorker dir "hostile" s!"cat '{dir / "hostile.bin"}' >&2\nexit 6"
+    let hostileBytes := "earlier line\n".toUTF8 ++ ⟨Array.replicate 400 0x41⟩ ++
+      "\n\x1b[31m[exec rm -rf /] $HOME \\x65\x07\r\n\n".toUTF8
+    let hostile ← fakeWorkerBytes dir "hostile" "exit 6" hostileBytes
     let (status, term, _) ← viewerRun hostile pdf
     IO.println s!"  worker-stop: hostile: {status.getD "(none)"}"
     let st := status.getD ""
@@ -128,14 +147,40 @@ def run : IO Nat := do
         !has st "earlier" && !st.any (fun c => c.toNat < 0x20 || c.toNat ≥ 0x7f)))
     fails := fails + (← check "hostile: the terminal line is sanitized too"
       (has term "?[31m[exec rm -rf /]" && !has term "\x1b"))
-    let killed ← fakeWorker dir "killed" "echo 'about to die' >&2\nkill -9 $$"
+    -- killed by another program: SIGKILL on POSIX, `TerminateProcess` (taskkill /F) on Windows
+    let killed ← fakeWorker dir "killed" "kill" "about to die"
     let killedText : Option String := (← appRun killed pdf).1
-    fails := fails + (← check "killed: signal 9 mapped"
-      (killedText == some "it was killed by signal 9 (SIGKILL); its last message (untrusted): about to die"))
-    let silent ← fakeWorker dir "silent" "exit 3"
+    IO.println s!"  worker-stop: killed: {killedText.getD "(none)"}"
+    let killedReason := if System.Platform.isWindows then Stop.reason Stop.windowsKillCode
+      else "it was killed by signal 9 (SIGKILL)"
+    fails := fails + (← check s!"killed: mapped as {killedReason}"
+      (killedText == some s!"{killedReason}; its last message (untrusted): about to die"))
+    let silent ← fakeWorker dir "silent" "exit 3" ""
     let silentText : Option String := (← appRun silent pdf).1
     fails := fails + (← check "silent: exit 3 mapped, no detail"
       (silentText == some "it refused to run with an inherited environment (exit 3)"))
+    let cpu ← fakeWorker dir "cpu" "exit 7" "safe-pdf worker: CPU time fence"
+    let cpuText : Option String := (← appRun cpu pdf).1
+    fails := fails + (← check "cpu: exit 7 mapped"
+      (cpuText == some "it went over its CPU-time limit (exit 7); its last message (untrusted): \
+        safe-pdf worker: CPU time fence"))
+    let abort ← fakeWorker dir "abort" "exit 134" "safe-pdf worker: SIGABRT: the runtime aborted"
+    let abortText : Option String := (← appRun abort pdf).1
+    IO.println s!"  worker-stop: abort: {abortText.getD "(none)"}"
+    fails := fails + (← check "abort: exit 134 reads SIGABRT"
+      (abortText.any (has · "SIGABRT")))
+    -- the viewer's own kill (`Child.kill`, what `Client.kill` does): the code it leaves
+    let hang ← fakeWorker dir "hang" "hang" ""
+    let child ← IO.Process.spawn
+      { cmd := hang.toString, stdin := .null, stdout := .null, stderr := .null }
+    IO.sleep 200
+    child.kill
+    let code ← child.wait
+    IO.println s!"  worker-stop: Child.kill leaves exit code {code} ({Stop.hex32 code.toNat}): \
+      {Stop.reason code}"
+    let expected := if System.Platform.isWindows then Stop.windowsKillCode else 128 + 9
+    fails := fails + (← check s!"Child.kill: exit code {code}, expected {expected}"
+      (code == expected))
   finally
     IO.FS.removeDirAll dir
   return fails
