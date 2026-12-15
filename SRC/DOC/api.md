@@ -3,12 +3,9 @@
 Plan.md §6 Phase 8: *"the core as a library is the real deliverable — e.g. as a drop-in
 verified backend for a Zotero-class reference manager (annotation anchoring, text indexing:
 exactly C2/C3/C6)."* The API is one module, [`SRC/LEAN/CODE/SafePdf/Api.lean`](../LEAN/CODE/SafePdf/Api.lean)
-(namespace `SafePdf.Api`): a small, pure facade over the verified core. It adds no
-algorithms of its own; every function delegates to the core entry points the viewer and
-exactly C2/C3/C6)."* The API is one module, [`SafePdf/Api.lean`](../SafePdf/Api.lean)
-(namespace `SafePdf.Api`): a small facade over the verified core, pure except for `openFile`
-(`IO`: a capped file read, then `openBytes`). It adds no algorithms of its own; every function delegates to the core entry points the viewer and
-the inspector use, and its docstring names the guarantees it inherits.
+in the `SafePdf.Api` namespace. It delegates to the same core functions as the viewer and
+inspector. Only `openFile` uses `IO` to read up to the input cap and check for excess
+before calling `openBytes`. Each function's docstring names the guarantees it inherits.
 
 ## Using it from another Lake project
 
@@ -123,7 +120,7 @@ search and copy use it: annotation appearance text is added. And `t.text` and `t
 out from the glyphs *as shown*: marked content with `/ActualText` is indexed as its replacement
 text, by MuPDF-compatible design (`t.glyphs` stays the plain extraction; without `/ActualText`
 the two agree). No theorem ties `t.text` to `t.glyphs`, and none says that every glyph is
-extracted (docs/safety.md §5, proof gap 13).
+extracted ([safety.md](safety.md) §5, proof gap 13).
 
 ## Guarantees
 
@@ -175,7 +172,7 @@ viewer's selection), pixel accuracy of `renderPage` (compared with MuPDF in CI),
 * `renderPage` crops an image side above `Limits.maxPageSide` (16384) pixels; at that size an
   image is up to 1 GiB. Choose the zoom from `PageInfo.size`.
 * `renderPage` decodes JPEG, CCITT fax and JPEG 2000 image streams. The JPEG 2000 path
-  handles image XObjects, inline images and soft masks under the document's decoded-byte
+  handles image XObjects, inline images and soft masks under the operation's decoded-byte
   and image-area limits. A malformed or unsupported JPEG 2000 image can produce a gray
   placeholder. [JPEG 2000 coverage and limitations](jpx-pages.md#confined-worker-results)
 * Remaining limitations listed in the ledger and `SRC/DOC/deviations-from-spec.md` include

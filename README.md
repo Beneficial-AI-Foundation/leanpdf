@@ -22,12 +22,15 @@ Document → PageIndex → PositionedText    -- text extraction with glyph posit
 ```
 
 The core's types contain no `IO`, so it cannot touch the network, the file system or other
-processes. The design is in [Plan.md](SRC/DOC/Plan.md); progress, decisions and known gaps are in
-processes; the code of the one dependency, the pinned pure Lean JPEG 2000 decoder, that the core
-reaches is held to the same rules by the hygiene guard (below). The design is in [Plan.md](Plan.md); progress, decisions and known gaps are in
-[progress.md](progress.md).
+processes. The hygiene guard applies the same rules to the code the core reaches in its
+one dependency, the pinned pure Lean JPEG 2000 decoder. See [the design](SRC/DOC/Plan.md)
+and [progress, decisions and known gaps](progress.md).
 
 ## What is verified, at a glance
+
+The **42 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (17), Stability (5) and
+Correctness (20). Each row names the Lean statement and explains where the guarantee
+applies. The diagram groups related results by the component they describe.
 
 ```mermaid
 flowchart TB
@@ -56,10 +59,10 @@ flowchart TB
 
   subgraph CORE["Verified core: pure Lean, no IO"]
     direction LR
-    PARSE["Parsing = reference model<br/>(lexer, objects, interpreter)"]
-    BOUND["Work and size bounds,<br/>limit errors, cycle rejection"]
-    REV["One winning entry per object<br/>across revisions"]
-    SAVE["Saving only appends:<br/>original bytes stay a prefix"]
+    PARSE["Lexer, object parser under its conditions<br/>and operator kernel match reference models"]
+    BOUND["Counted work and output bounds<br/>Cycle checks in unbudgeted readers"]
+    REV["Newest entry wins in strict,<br/>unbudgeted revision lookup"]
+    SAVE["Core writers append updates<br/>Original bytes stay a prefix"]
     DEC["Decoders in pure Lean: decoded size<br/>capped, JPEG pixel count capped"]
   end
 
@@ -85,7 +88,7 @@ flowchart TB
   class USER,UI,OS,RUN,CONF notcovered;
 ```
 
-Green = **proved** (a Lean theorem about the code that runs), blue = **true by construction**
+Green = **proved** (a Lean theorem about a specific function or model), blue = **true by construction**
 (the arrangement of the code rules it out), grey = **not covered** (code outside Lean, the
 operating system and the hardware; confinement of the worker is tested, not proved).
 
@@ -96,8 +99,7 @@ operating system and the hardware; confinement of the worker is tested, not prov
 * **Not covered:** the interpreter that performs the operations (audited, not proved), the
   window toolkit and Swift app, the operating system and the hardware.
 
-The full list of promises, each with its Lean name, is in [specs.csv](specs.csv). That file is
-generated from the `/--PRIMARY SPEC` docstrings in `SRC/LEAN/SPECS/SPECS_FOR_HUMANS/` by
+The table is generated from the `/--PRIMARY SPEC` docstrings in `SRC/LEAN/SPECS/SPECS_FOR_HUMANS/` by
 `SRC/TOOLS/specs_csv.py` and checked in CI; it is never edited by hand (see
 [SRC/DOC/specs-csv.md](SRC/DOC/specs-csv.md)).
 
@@ -117,12 +119,12 @@ In short:
 * **Security (proven):** **totality** — every core function terminates on every byte string,
   including xref cycles, self-referencing `/Length`, cyclic page trees and recursive XObjects;
   **bounded resources**, per operation — twelve explicit limits (input size, decoded bytes per
-  stream and per document, image pixels, object nesting, object count, revisions, filters per
+  stream and per operation, image pixels, object nesting, object count, revisions, filters per
   stream, and four font-program limits) answer an excess with `Error.limitExceeded`, and the
   others degrade instead (a warning, a skipped operator, a clamp or a crop); the proved bounds
   are on returned bytes, model steps and budget debits, not on a whole operation's memory or
   time, and that an excess gives the error rather than a truncated result is tested (the
-  decompression-bomb suite), not proved ([docs/safety.md §2.2](docs/safety.md));
+  decompression-bomb suite), not proved ([SRC/DOC/safety.md §2.2](SRC/DOC/safety.md));
   unambiguous interpretation across incremental updates, for a strict open (one winning entry
   per object number, proved for the reader without the decode budget).
 * **Security (by construction, not a theorem):** memory safety is argued from Lean's type
@@ -167,20 +169,16 @@ In short:
   2,450 corpus pages within threshold), font rasterization quality, float-level behaviour of
   the rasterizer, and the cryptographic primitives (against published test vectors).
 
-Every theorem in the `SafePdf` modules depends only on `propext`, `Classical.choice` and
+Every theorem in the three project libraries depends only on `propext`, `Classical.choice` and
 `Quot.sound`. The hygiene guard (`SRC/TOOLS/check-hygiene.sh`, every commit) checks this with the
 axiom audit (`SRC/LEAN/TOOLS/axiom-audit.lean`), which recomputes the axioms of every declaration of
-every `SafePdf*` module from its proof terms — by rule, not from a list (12,719 theorems), so a
+every project module from its proof terms (12,789 theorems at the Phase 19 integration), so a
 new theorem is covered without any edit; it cannot see code swapped in at run time
 (`@[implemented_by]`, `@[extern]`), which the scans below look for. The guard checks the core's
 coding rules with two scans: a source scan (regexes over text, comments and strings
 blanked) and an environment scan of the built core modules (`SRC/LEAN/TOOLS/envscan.lean`), which sees
 what macros expand to — `partial`, `unsafe`, `@[implemented_by]`, `@[extern]`, axioms (incl.
 `sorry`/`admit`/`native_decide`), direct calls to `panic`, `dbg_trace` and `!` operations.
-Neither sees code run at elaboration time, options such as `debug.skipKernelTC` emitted by a
-macro, or panics inside functions the core calls outside its own modules; safety.md §2.2 lists
-the limits.
-[SRC/DOC/safety.md](SRC/DOC/safety.md) gives the safety account and its limits.
 The environment scan also applies the strict rules (no `partial`, `unsafe`, `@[extern]`,
 `@[implemented_by]`, panics or `IO`; only the three standard axioms) to every constant of the
 pinned `jpeg2000` decoder that the strict modules reach through code (2316 constants in 41 of its
@@ -190,8 +188,7 @@ entry points. Planted fixtures check both. Neither scan judges decoder constants
 not reach through code, and neither proves anything about what the decoder computes.
 The scans do not see code run at elaboration time, options such as `debug.skipKernelTC` emitted by a
 macro, or panics inside project or toolchain functions outside the strict modules that the core
-calls; safety.md §2.2 lists the limits.
-[docs/safety.md](docs/safety.md) gives the safety account and its limits.
+calls. See [the safety account, §2.2](SRC/DOC/safety.md) for the limits.
 
 ### Deliberately left out
 
@@ -320,7 +317,7 @@ limits.
 | `SRC/LEAN/CODE/SafePdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
 | `SRC/LEAN/SPECS/` | What is promised (library `SafePdfSpec`, imports only the code): the primary specs in `SPECS_FOR_HUMANS/<Category>/<Topic>.lean`, secondary specs in `SECONDARY_SPECS/`, and in `MODELS/` the reference definitions the statements need |
 | `SRC/LEAN/PROOFS/SafePdfProof/` | The proofs (library `SafePdfProof`; the code never imports it): `ForHumans/` proves each spec under its own name, `Spec/` holds the denotational specifications and the theorems behind them |
-| `SRC/LEAN/CODE/SafePdf/Repair.lean` | The lenient path for damaged files (total, bounded, conservative) |
+| `SRC/LEAN/CODE/SafePdf/Repair.lean` | The total, bounded repair path runs only if strict parsing fails. A strict success takes precedence. |
 | `SRC/LEAN/CODE/SafePdf/Api.lean` | The library API (`safe-pdf-core`) |
 | `SRC/LEAN/CODE/SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
 | `SRC/LEAN/CODE/SafePdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
@@ -334,19 +331,6 @@ limits.
 | `SRC/TOOLS/` | Guards, benchmarks, corpus tooling, viewer smoke tests (Tk and macOS), Linux release packaging |
 | `SRC/DOC/` | The design document (`Plan.md`), API, viewer, safety account, comparisons, proof patterns, deviations from the spec; branding assets |
 | `.github/` | CI and release workflows, `CONTRIBUTING.md` |
-| `SafePdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
-| `SafePdf/Spec/` | Denotational specifications and the theorems |
-| `SafePdf/Repair.lean` | The lenient path for damaged files (total, bounded; runs only when the strict path fails, and never overrides a strict success) |
-| `SafePdf/Api.lean` | The library API (`safe-pdf-core`) |
-| `SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
-| `SafePdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
-| `apps/` | The executables' root modules (`main` only), outside the `SafePdf` library so that VeriLib's probe-lean accepts the layout |
-| `macos/` | The native macOS app (Swift), its C API headers and C tests |
-| `c/` | Small C shims (Tk, worker sandbox) |
-| `Tests/` | Unit and property suites, golden files, fuzzing, adversarial inputs |
-| `scripts/` | Guards, benchmarks, corpus and differential tooling, viewer smoke tests (Tk and macOS) |
-| `docs/` | API, viewer, safety account, comparisons, proof patterns, deviations from the spec |
-| `corpus/` | Manifest of the evaluation corpus (the PDFs themselves are downloaded, not committed) |
 
 ## Further reading
 

@@ -1,5 +1,16 @@
 # Lean statements proposed by the spec review of 507d955
 
+> **Reading this historical record after Phase 19.** Paths and theorem names below
+> refer to the reviewed tree. `docs/` is now `SRC/DOC/`. Under `SRC/LEAN/`, find
+> `SafePdf/` in `CODE/`, the former `SafePdf/Spec/` in `PROOFS/SafePdfProof/Spec/`
+> and its reference models in `SPECS/MODELS/`. Lean tests and tools moved to
+> `SRC/LEAN/TEST/Tests/` and `SRC/LEAN/TOOLS/`. Other `Tests/` and `scripts/` files
+> moved to `SRC/TEST/` and `SRC/TOOLS/`. The names `c4`, `c7` and `c7Update` became
+> `repair_agrees_with_strict`, `save_appends_only` and `save_edits_appends_only`.
+> The primary spec `loadChain_reads_bounded` replaced the `loadChain_terminates` marker.
+> See the [current guarantees](../../specs.csv), [proof gaps](safety.md) and
+> [certificate module list](release.md#what-the-certificates-module-list-names).
+
 The statements the spec review (2026-12-10) proposes, kept on file. **Phase 22 proves none of
 them** (the human's choice of 2026-12-14: wording, plus two behaviour fixes): each is what
 would close one of the stated proof gaps in [safety.md](safety.md), and

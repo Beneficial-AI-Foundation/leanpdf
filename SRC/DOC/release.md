@@ -169,24 +169,34 @@ curl -s -H 'X-Requested-With: XMLHttpRequest' "$VERILIB_URL/v2/repo/$VERILIB_REP
 
 ## What the certificate's module list names
 
-The recipe's `[lean] modules = ["SafePdf"]` names the umbrella module `SafePdf.lean`, which
-imports the verified core and the specs but no module under `SafePdf/Shell/`. Several
-`specs.csv` rows are about shell modules outside it:
+The `[lean]` section of [veriapps-build.toml](../../veriapps-build.toml) specifies
+`modules = ["SafePdf", "SafePdfSpec", "SafePdfProof"]`. These are the three library
+roots in `SRC/LEAN`. The code umbrella `CODE/SafePdf.lean` imports the core and omits
+the shell. The other two roots bring in the shell modules used by the guarantees.
+`SPECS/SafePdfSpec.lean` imports their statements and `PROOFS/SafePdfProof.lean`
+imports the corresponding `SafePdfProof.ForHumans` modules. Each proof refers to the
+existing theorem in the code or proof library.
 
-- in lib `SafePdfApp`: `uriText_ascii` (`Shell.App.Links`), `Pool.used_le_ceiling`
-  (`Shell.App.Budget`), `findAll_sound` (`Shell.App.Select`), `History.undo_redo` and
-  `History.redo_undo` (`Shell.App.Marks`), and the capability theorems of `Shell.Effect`
-  (`no_network`, `no_camera`, `no_microphone`, `fs_ops_user_justified`, `cliGrant_named`,
-  `fs_ops_covered`, `filesTouched_eq_fsOps`, `tclStream_safe`);
-- in the worker's modules: `worker_ops_stdio_only` (`Shell.Worker.Serve`).
+In particular, these 13 of the 42 primary specs in [specs.csv](../../specs.csv)
+depend on shell theorems.
 
-All of them are checked on every build by the hygiene guard (`scripts/axioms.lean` imports
-these modules and pins each theorem; the axiom audit covers every theorem in the `SafePdf.*`
-modules), and `SafePdfApp` is a default Lake target. VeriLib does not read the `modules` field
-yet. If it starts to, a certificate built from this recipe would cover the umbrella module
-only, and these rows would sit outside it until the recipe names `SafePdfApp` and the
-worker's modules too. The recipe is left as it is for now (Phase 22, finding D5: the human's
-default, ledger Decisions 2026-12-14).
+| Module under `SafePdf.Shell` | Names in the specification library |
+|---|---|
+| `App.Links` | `uriText_ascii` |
+| `App.Select` | `findAll_sound` |
+| `App.Marks` | `undo_redo`, `redo_undo` |
+| `Effect` | `no_network`, `no_camera`, `no_microphone`, `fs_ops_user_justified`, `cliGrant_named`, `fs_ops_covered`, `filesTouched_eq_fsOps`, `tclStream_safe` |
+| `Worker.Serve` | `worker_ops_stdio_only` |
+
+The same import path reaches `App.Budget.Pool.used_le_ceiling` through the secondary
+memory spec. Secondary specs stay out of the CSV. The guard pins the underlying theorems
+in `SRC/LEAN/TOOLS/axioms.lean` and audits the project declarations.
+
+**Finding D5** in the [review record](review-2-response.md) concerned a recipe naming only
+`SafePdf`. All the shell guarantees above are now reachable through the declared roots.
+VeriLib does not yet read this field. The import graph describes what loading those roots
+brings into Lean. It cannot establish what a published certificate includes or extend
+a theorem to the shell's interpreter, the GUI or the operating system.
 
 ## Open points
 
