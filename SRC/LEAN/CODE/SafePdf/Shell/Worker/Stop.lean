@@ -66,8 +66,8 @@ def exitAbort : UInt8 := 134
 /-- The exit code of a Windows process ended by `IO.Process.Child.kill` (Lean's
 `TerminateProcess` call): 1, measured on `windows-latest` (task 20.5, run 49583635681). It is
 also the serve loop's "input ended inside a request" code, so on Windows `reason` names both. A
-viewer that kills the
-two-stage worker kills stage 1 and sees this code; the job object then ends stage 2. -/
+viewer that kills the two-stage worker kills stage 1 and sees this code; the job object then
+ends stage 2. -/
 def windowsKillCode : UInt32 := 1
 
 /-- How many bytes of the worker's stderr are kept (the tail; `Op.workerStderr`). -/
