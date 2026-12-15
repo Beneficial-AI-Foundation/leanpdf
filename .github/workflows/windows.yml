@@ -43,15 +43,17 @@ jobs:
 
       # elan-init.sh detects MINGW and installs the Windows elan into %USERPROFILE%\.elan.
       # It unpacks a zip with `unzip`, which Git Bash lacks: a shim runs Windows' own
-      # tar.exe (bsdtar, reads zip) for that one call. GITHUB_PATH takes a Windows path
-      # (cygpath -w), not Git Bash's /c/... form.
+      # tar.exe (bsdtar, reads zip) for that one call. $RUNNER_TEMP is a Windows path
+      # (D:\a\_temp), so it goes through cygpath -u before entering PATH; GITHUB_PATH takes
+      # a Windows path (cygpath -w), not Git Bash's /c/... form.
       - name: Install elan and the pinned toolchain
         run: |
           curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
-          mkdir -p "$RUNNER_TEMP/unzip-shim"
-          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$RUNNER_TEMP/unzip-shim/unzip"
-          chmod +x "$RUNNER_TEMP/unzip-shim/unzip"
-          PATH="$RUNNER_TEMP/unzip-shim:$PATH" sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          PATH="$shim:$PATH" sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
           "$HOME/.elan/bin/lean" --version
