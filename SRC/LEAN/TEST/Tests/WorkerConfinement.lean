@@ -78,7 +78,7 @@ def windowsChecks (conf lines : List String) : IO Nat := do
     (conf.any fun l => l.startsWith "mode: confined; confinement: Windows AppContainer SafePDF.Worker"))
   let refusals := lines.filter (·.startsWith "refusal ")
   f := f + (← check s!"three weakened workers refuse to serve with exit 4 ({refusals})"
-    (refusals.length == 3 && refusals.all (·.contains ": ok (exit some 4;")))
+    (refusals.length == 3 && refusals.all (·.contains ": ok (exit (some 4);")))
   return f
 
 /-- The probe: every confined attempt denied, every control attempt allowed. -/
