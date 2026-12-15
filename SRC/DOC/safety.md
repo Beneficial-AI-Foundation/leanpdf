@@ -286,10 +286,14 @@ byte-equal to in-process rendering through the confined worker.
 ### Windows confinement
 
 Phase 20 (ledger Decisions 2026-12-15 (20.1)(a) and (20.4)). Everything in this section was
-built and checked on GitHub's Windows runner (Windows Server, x86_64) only; it is **not yet
-verified on a Windows machine** (Phase 21). The runner's user is an elevated administrator, so
-the probes ran under an administrator parent; the AppContainer does not depend on the parent's
-rights.
+built and checked on GitHub's Windows runner (Windows Server, x86_64), and verified on one
+Windows machine (Phase 21, [windows-verification.md](windows-verification.md)): Windows 11 Pro
+Insider Preview build 26300, **ARM64**, a QEMU virtual machine with UAC off, the x86_64 build
+under emulation, on 2026-12-15. There the probes pass (commit `9194a75`), Process Explorer shows
+the inner worker at Integrity AppContainer in a job limited to one active process, and a worker
+killed from outside is reported with its mapped stop reason and replaced (commit `78a6133`). Native x86_64 Windows is covered
+by the CI runner only. On both, the parent was an elevated administrator (the runner's user; UAC
+off on the machine); the AppContainer does not depend on the parent's rights.
 
 **Two stages, which inverts the self-confinement of Linux and macOS.** A Windows process cannot
 put itself into an AppContainer after it has started, and Lean's `IO.Process.spawn` cannot pass

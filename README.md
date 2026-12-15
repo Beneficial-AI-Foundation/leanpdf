@@ -256,9 +256,15 @@ rejects its seccomp filter) — the safe choice.
 Windows (x86_64): `SafePDF-windows-x86_64.zip` (the viewer, the confined document worker, the
 inspector and a bundled Tcl/Tk 9.0.4) and the `windows-x86_64` inspector archive are built by
 `release.yml` on GitHub's Windows runner, which also runs every test suite, the worker
-confinement probes and a viewer smoke test through the confined worker. They are **built and
-checked in CI only, not yet verified on a Windows machine** (Phase 21). The zip is **not
-signed**, so SmartScreen warns when it is first started. Only x86_64 is built: on Windows on
+confinement probes and a viewer smoke test through the confined worker. They were also
+verified on one Windows machine (Phase 21, [SRC/DOC/windows-verification.md](SRC/DOC/windows-verification.md)):
+Windows 11 Pro Insider Preview build 26300, **ARM64**, in a QEMU virtual machine with UAC off,
+where the x86_64 build runs under emulation. There every test suite passed (at commit
+`78a6133`), the viewer was checked by hand, the worker was seen inside its AppContainer and job,
+and the zip, downloaded and unpacked as a user would, ran from Explorer (all on 2026-12-15; the
+record names the commit of each check). Native x86_64 Windows is covered by GitHub's CI
+runners only. The zip is **not signed**: SmartScreen may warn when it is first started, and a
+PC with Smart App Control turned on may block it. Only x86_64 is built: on Windows on
 ARM the x86_64 build runs under emulation, and there the document worker runs **with one
 protection fewer**: it may create executable code at run time, because the emulator needs to.
 The viewer warns about this at startup. The rest of the confinement holds (measured on Windows 11
