@@ -115,7 +115,7 @@ jobs:
       # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
       ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
       # Bump to rebuild the cached Tcl/Tk prefix when the recipe below changes.
-      TCLTK_RECIPE: r1
+      TCLTK_RECIPE: r2
     steps:
       # actions/checkout v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -207,6 +207,12 @@ jobs:
             && make -j4 && make install)
           (cd "$b/tk/win" && ./configure --prefix="$TCLTK_PREFIX" --with-tcl="$TCLTK_PREFIX/lib" \
             --enable-64bit --disable-zipfs && make -j4 && make install)
+          # Tcl/Tk 9.0.4's win/configure leaves autoconf placeholders the unix one fills in
+          # (`@TCL_PC_REQUIRES_PRIVATE@`, `@TCL_PC_CFLAGS@`, `@TK_DEMO_DIR@`) in the installed
+          # .pc files; pkg-config then looks for a package named `@TCL_PC_REQUIRES_PRIVATE@` and
+          # fails. Drop them (they are empty on this build).
+          sed -i 's/@[A-Z_]*@//g' "$(cygpath -u "$TCLTK_PREFIX")"/lib/pkgconfig/tcl.pc \
+            "$(cygpath -u "$TCLTK_PREFIX")"/lib/pkgconfig/tk.pc
 
       - name: Show the Tcl/Tk prefix
         run: |
