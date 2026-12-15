@@ -292,7 +292,7 @@ jobs:
           grep -E 'tk_shim|viewer(-test)?\.exe' "$RUNNER_TEMP/lake-viewer.log" | grep -vE '^(✔|ℹ|⚠)' || true
           # Lake passes the link arguments in a response file; its non-object lines are the flags.
           for r in .lake/build/bin/viewer.exe.rsp .lake/build/bin/viewer-test.exe.rsp; do
-            if [ -f "$r" ]; then echo "--- $r (without .o/.a.o lines)"; grep -vE '\.o"$' "$r" || true; fi
+            if [ -f "$r" ]; then echo "--- $r (the flags: object files left out)"; grep -vE '\.(o|noexport)"$' "$r" || true; fi
           done
           exit "$rc"
 
