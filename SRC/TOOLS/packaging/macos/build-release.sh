@@ -60,11 +60,13 @@ SRC/NATIVE/macos/tests/run_all.sh --no-build
 /usr/bin/python3 -I SRC/TOOLS/capability-scan.py --require worker --require app
 
 # 3. Stage: the shipped bundle plus the licence, signed ad hoc again because its contents changed.
+#    The hardened runtime is on in both executables, as Apple requires for notarization: the checks
+#    below then test the app under it, and the Developer ID signature keeps the flag.
 app="$work/SafePdf.app"
 cp -R SRC/NATIVE/macos/build/SafePdf.app "$app"
 cp LICENSE "$app/Contents/Resources/LICENSE"
-codesign --force --sign - "$app/Contents/Helpers/worker"
-codesign --force --sign - "$app"
+codesign --force --options runtime --sign - "$app/Contents/Helpers/worker"
+codesign --force --options runtime --sign - "$app"
 codesign --verify --deep --strict "$app"
 for m in "$app/Contents/MacOS/SafePdf" "$app/Contents/Helpers/worker"; do
   otool -l "$m" | grep -A3 LC_BUILD_VERSION | grep -q 'minos 15.0' || fail "$m does not target macOS 15.0"
@@ -73,18 +75,16 @@ for m in "$app/Contents/MacOS/SafePdf" "$app/Contents/Helpers/worker"; do
   fi
 done
 
-# 4. The packed worker still confines itself, also under the hardened runtime that Developer ID
-#    signing turns on: refuses a non-empty environment (exit 3), serves nothing and exits 0 when
-#    started as the app starts it, and the confined probe is denied files, network and processes.
-hard="$work/hardened"; mkdir "$hard"
-cp "$app/Contents/Helpers/worker" .lake/build/bin/worker-probe "$hard/"
-for w in "$app/Contents/Helpers/worker" "$hard/worker"; do
-  if [ "$w" = "$hard/worker" ]; then codesign --force --options runtime --sign - "$hard/worker" "$hard/worker-probe"; fi
-  rc=0; (cd / && env -i X=1 "$w" </dev/null >/dev/null 2>&1) || rc=$?
-  [ "$rc" = 3 ] || fail "$w with a non-empty environment: exit $rc, expected 3"
-  (cd / && env -i "$w" </dev/null) || fail "$w did not confine itself"
-done
-SAFEPDF_PROBE_TOKEN="probe-$$" "$hard/worker-probe" --parent "$root/SRC/TEST/golden/text/latin.pdf" \
+# 4. The packed worker still confines itself under the hardened runtime: it refuses a non-empty
+#    environment (exit 3), serves nothing and exits 0 when started as the app starts it, and the
+#    probe, signed the same way, is denied files, network and processes.
+worker="$app/Contents/Helpers/worker"
+rc=0; (cd / && env -i X=1 "$worker" </dev/null >/dev/null 2>&1) || rc=$?
+[ "$rc" = 3 ] || fail "the packed worker with a non-empty environment: exit $rc, expected 3"
+(cd / && env -i "$worker" </dev/null) || fail "the packed worker did not confine itself"
+cp .lake/build/bin/worker-probe "$work/worker-probe"
+codesign --force --options runtime --sign - "$work/worker-probe"
+SAFEPDF_PROBE_TOKEN="probe-$$" "$work/worker-probe" --parent "$root/SRC/TEST/golden/text/latin.pdf" \
   || fail "the confinement probes failed under the hardened runtime"
 
 # 5. Pack deterministically.

@@ -78,10 +78,11 @@ Xcode command line tools and elan's Lean, twice, and compares the two archives.
 2. builds the default targets, the tests and the app (`SRC/NATIVE/macos/build.sh`);
 3. runs `lake exe tests`, `SRC/TOOLS/check-hygiene.sh`, the C API suites
    (`SRC/NATIVE/macos/tests/run_all.sh`) and the capability scan of the bundle;
-4. adds the licence, signs the bundle ad hoc, and checks that both executables target macOS 15.0 and
-   link only libraries that macOS ships;
-5. starts the packed worker as the app does, and runs the confinement probes, also with the
-   hardened runtime on (Developer ID signing turns it on);
+4. adds the licence, signs the bundle ad hoc with the hardened runtime on (Apple requires it for
+   notarization), and checks that both executables target macOS 15.0 and link only libraries that
+   macOS ships;
+5. starts the packed worker as the app does, and runs the confinement probes under the hardened
+   runtime;
 6. packs the bundle with [`pack_zip.py`](../TOOLS/packaging/pack_zip.py) (sorted names, fixed times
    and modes).
 
