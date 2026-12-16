@@ -122,6 +122,10 @@ def run : IO Nat := do
   f := f + (← check s!"list-views: names {names} are the registry"
     (names == Inspect.views.map (·.name)))
   f := f + (← check "list-views: raster listed" (names.contains "raster"))
+  -- `--version` (LIN-9): exit 0, the app's version on stdout
+  let (code, _, out, _) ← runInspect ["--version"]
+  f := f + (← check s!"version: exit 0 and the app's version (got {code}, {out})"
+    (code == 0 && out == s!"inspect (SafePDF) {App.Menu.appVersion}\n"))
   -- refusals: what the inspector never does
   let ctx ← Run.Ctx.new Run.Backend.default { args := [fixture], cliOutputs := true }
   let refused (p : App Unit) : IO Bool :=

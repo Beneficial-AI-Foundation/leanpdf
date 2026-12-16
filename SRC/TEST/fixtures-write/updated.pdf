@@ -7,7 +7,7 @@ endobj
 << /Type /Pages /Kids [ 3 0 R 5 0 R ] /Count 2 >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Contents 4 0 R  >>
+<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Resources << >> /Contents 4 0 R  >>
 endobj
 4 0 obj
 <<  /Length 28 >>
@@ -17,7 +17,7 @@ stream
 endstream
 endobj
 5 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Contents 4 0 R /Annots [ 7 0 R ] >>
+<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Resources << >> /Contents 4 0 R /Annots [ 7 0 R ] >>
 endobj
 6 0 obj
 << /Title (Write fixture) >>
@@ -32,23 +32,23 @@ xref
 0000000015 00000 n
 0000000064 00000 n
 0000000129 00000 n
-0000000219 00000 n
-0000000298 00000 n
-0000000405 00000 n
-0000000449 00000 n
+0000000236 00000 n
+0000000315 00000 n
+0000000439 00000 n
+0000000483 00000 n
 trailer
 << /Size 8 /Root 1 0 R /Info 6 0 R /ID [<00112233445566778899AABBCCDDEEFF> <00112233445566778899AABBCCDDEEFF>] >>
 startxref
-535
+569
 %%EOF
 6 0 obj
 << /Title (Updated once) >>
 endobj
 xref
 6 1
-0000000850 00000 n
+0000000884 00000 n
 trailer
-<< /Size 8 /Root 1 0 R /Info 6 0 R /ID [<00112233445566778899AABBCCDDEEFF> <00112233445566778899AABBCCDDEEFF>] /Prev 535 >>
+<< /Size 8 /Root 1 0 R /Info 6 0 R /ID [<00112233445566778899AABBCCDDEEFF> <00112233445566778899AABBCCDDEEFF>] /Prev 569 >>
 startxref
-893
+927
 %%EOF

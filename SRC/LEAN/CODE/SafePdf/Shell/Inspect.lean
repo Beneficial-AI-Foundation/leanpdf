@@ -1,4 +1,5 @@
 import SafePdf.Shell.Views.Common
+import SafePdf.Shell.App.Menu
 import SafePdf.Shell.Fonts
 import SafePdf.Shell.Run
 import SafePdf.Shell.Views.Summary
@@ -19,6 +20,7 @@ The debug CLI that shows what the parser sees, one view at a time:
     inspect [--json] [--all] [--view NAME] <file>... [view]
     inspect --list-views
     inspect --help
+    inspect --version
 
 For each file it checks the size against `Limits.maxInputBytes` before reading, reads the
 bytes, times `SafePdf.parseWith`, then runs the selected view (default `summary`).
@@ -74,6 +76,7 @@ def usage : String :=
   "usage: inspect [--json] [--all] [--view NAME] <file>... [view]
        inspect --list-views
        inspect --help
+       inspect --version
 
 Runs a view (default: summary) on each file. Options:
   --json         machine-readable output (one JSON object per file, one line each)
@@ -81,6 +84,7 @@ Runs a view (default: summary) on each file. Options:
   --view NAME    select a view explicitly
   --list-views   list available views
   --help         show this text
+  --version      show the version
 A trailing positional argument names the view when it is not an existing path and
 contains no '/' or '.'.
 Exit codes: 0 ok, 1 parse error or a view reported a failure (e.g. a broken page tree, a page
@@ -96,6 +100,7 @@ structure Args where
   json : Bool := false
   all : Bool := false
   help : Bool := false
+  version : Bool := false
   listViews : Bool := false
   view : Option String := none
   positionals : List String := []
@@ -107,6 +112,7 @@ def parseArgs : List String → Args → Except String Args
   | "--all" :: rest, a => parseArgs rest { a with all := true }
   | "--help" :: rest, a => parseArgs rest { a with help := true }
   | "-h" :: rest, a => parseArgs rest { a with help := true }
+  | "--version" :: rest, a => parseArgs rest { a with version := true }
   | "--list-views" :: rest, a => parseArgs rest { a with listViews := true }
   | "--view" :: name :: rest, a => parseArgs rest { a with view := some name }
   | ["--view"], _ => .error "--view needs a view name"
@@ -185,6 +191,10 @@ def main (argv : List String) : Effect.App UInt32 := do
       return 2
   if args.help then
     Cli.println usage
+    return 0
+  if args.version then
+    -- the app's one version line (STORE-14, LIN-9)
+    Cli.println s!"inspect (SafePDF) {App.Menu.appVersion}"
     return 0
   if args.listViews then
     Cli.println viewListing

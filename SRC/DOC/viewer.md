@@ -13,7 +13,8 @@ bib-lean is out of scope); the viewer opens no network connection.
     .lake/build/bin/viewer FILE.pdf   # or `lake exe viewer FILE.pdf`
     .lake/build/bin/viewer            # asks for a file (tk_getOpenFile)
 
-Dependencies: Debian/Ubuntu `tk-dev` (Tk 8.6 or 9.0; the lean-tools sandbox has Debian's Tk
+Dependencies: Tcl/Tk 9.0 development files (releases bundle Tk 9.0.4; Tk 8.6, Debian/Ubuntu
+`tk-dev`, is not supported, see the README's Requirements; the lean-tools sandbox has Debian's Tk
 9.0), macOS `brew install tcl-tk` (the lakefile adds Homebrew's keg `pkgconfig` directories
 to `PKG_CONFIG_PATH`). The Tk link flags are computed when Lake elaborates `lakefile.lean`;
 after installing or moving Tk run `lake -R build viewer` once to reconfigure.

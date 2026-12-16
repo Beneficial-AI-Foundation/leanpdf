@@ -281,8 +281,13 @@ ARM64). How the worker is confined on Windows, and what that does not cover:
   revision in `lake-manifest.json`.
 * For the macOS app only: macOS 15 or later with the Xcode command line tools (Swift 6, the
   macOS 26 SDK to build).
-* For the Tk viewer only: Tcl/Tk development files (Debian/Ubuntu `tk-dev`, Tk 8.6 or 9.0;
-  macOS `brew install tcl-tk`).
+* For the Tk viewer only: Tcl/Tk development files, found by `pkg-config tk`. **Use Tk 9.0**
+  (macOS `brew install tcl-tk`). Releases bundle Tk 9.0.4, built from source by the recipe in
+  `veriapps-build.toml`; for a Tk built that way set `PKG_CONFIG_PATH` to
+  `<prefix>/lib/pkgconfig`. Ubuntu's `tk9.0-dev` installs `tk9.0.pc`, which `pkg-config tk`
+  does not find. Tk 8.6 (Debian/Ubuntu `tk-dev`) is not supported: the viewer builds with it
+  and CI runs the smoke test with Ubuntu 24.04's 8.6.14, but with Ubuntu 26.04's 8.6.16 five
+  smoke groups fail, save and reopen among them.
 * On Windows: [MSYS2](https://www.msys2.org) with the CLANG64 packages (clang, make, pkgconf,
   zlib), for the worker's C file (without it the worker builds as a stub that always refuses
   to serve) and for building Tcl/Tk 9.0.4 and the Tk viewer
