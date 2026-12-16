@@ -90,6 +90,44 @@ VeriLib then signs the bundle (`org.baif.safe-pdf`) with the Developer ID and ha
 so the signed download differs from the reproducible archive by its signatures. The app needs no
 entitlements: the worker confines itself with `sandbox_init`, which the hardened runtime allows.
 
+## The Windows archive
+
+`SafePDF-windows-x86_64.zip` (one folder `SafePDF/`, the layout of ledger Decisions 2026-12-15 (20.1)
+(d)) holds the Tk viewer, the document worker and the inspector in `bin/` with the Tcl/Tk DLLs next to
+them, the Tcl/Tk scripts in `lib/`, [`README.txt`](../TOOLS/packaging/windows/README.txt) and the
+licences. The programs carry no Windows code signature.
+
+The build runs every suite and skips none, the worker's confinement included, and writes no archive if
+one fails. A viewer without its confined worker cannot be shipped by mistake.
+
+Windows has no container, so VeriLib runs `[platform.windows-x86_64]` of the recipe on a Windows
+machine that has only what Windows ships, twice, and compares the two archives.
+[`build-release.ps1`](../TOOLS/packaging/windows/build-release.ps1) checks every input against the
+SHA-256 in the recipe and unpacks Lean, Python and MSYS2 into a fixed work folder (Tcl records its
+install prefix in `tcl90.dll`). [`build-release.sh`](../TOOLS/packaging/windows/build-release.sh) then:
+
+1. installs the pinned CLANG64 packages from their files, with no download;
+2. builds Tcl/Tk 9.0.4, with zlib and libtommath compiled from Tcl's own sources instead of the prebuilt
+   DLLs in its archive;
+3. points Lake at the pinned `jpeg2000` source and builds the default targets, the viewer and the tests;
+4. runs `lake exe tests` and `SRC/TOOLS/worker-confinement-test.sh`, starts the viewer from the staged
+   layout and requires that it renders a page through its confined worker, and checks that every
+   imported DLL is packed or part of Windows;
+5. packs with [`pack_zip.py`](../TOOLS/packaging/pack_zip.py) (sorted names, fixed times and modes).
+
+Two limits of a build machine without a desktop session (a service, SSH). The worker's AppContainer
+cannot open that session's window station, so the tests run on one made for them
+([`desktop.c`](../TOOLS/packaging/windows/desktop.c)). And no window there can have the keyboard
+focus, so the scripted keys of `SRC/TOOLS/viewer-smoke-windows.sh` run only where there is a desktop; the
+build log says when they did not. `SRC/TOOLS/check-hygiene.sh` is not part of the Windows build: the
+Linux and macOS builds run it on the same Lean sources.
+
+VeriLib must pin two inputs first: `lean-4.36.0-windows.zip` and the MSYS2 package
+`mingw-w64-clang-x86_64-pkgconf`.
+
+The job `windows-bundle` of `release.yml` (below) packs a file of the same name on GitHub. It keeps the
+prebuilt zlib and libtommath DLLs of Tcl's archive, so the two files are not byte-identical.
+
 ## The arm64 archive (GitHub Actions)
 
 VeriLib has no arm64 builder, so the job `linux-bundle` of `.github/workflows/release.yml`

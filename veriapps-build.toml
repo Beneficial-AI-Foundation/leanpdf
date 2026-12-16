@@ -52,14 +52,163 @@ name = "tcl"
 version = "9.0.4"
 file = "tcl9.0.4-src.tar.gz"
 sha256 = "d0aed49230bc02a65c1e0229e65f34590a4b037ec40d546f32573b467f7551ea"
-platforms = ["linux-x86_64"]   # the Tk viewer
+platforms = ["linux-x86_64", "windows-x86_64"]   # the Tk viewer
 
 [[source]]
 name = "tk"
 version = "9.0.4"
 file = "tk9.0.4-src.tar.gz"
 sha256 = "d7a146d2917eb8b5cc95276dbf0e3d03c7464d2b19c1675357857c989301dbb4"
-platforms = ["linux-x86_64"]   # the Tk viewer
+platforms = ["linux-x86_64", "windows-x86_64"]   # the Tk viewer
+
+# Windows x86_64: the Tk viewer, as on Linux (SRC/DOC/release.md). Built on a Windows machine with
+# only what Windows ships plus the pinned files below: MSYS2 with its CLANG64 toolchain (UCRT and
+# LLVM, as Lean's own Windows build) for Tcl/Tk and the C shims, and Python for the guards.
+# The work folder is fixed because Tcl records its install prefix in tcl90.dll.
+[platform.windows-x86_64]
+platform = "windows/amd64"
+lean_toolchain = "leanprover/lean4:v4.36.0"   # must match lean-toolchain
+output = "SafePDF-windows-x86_64.zip"
+reproducible = true
+steps = ['powershell -NoProfile -ExecutionPolicy Bypass -File SRC\TOOLS\packaging\windows\build-release.ps1 -Deps "{deps}" -Out "{out}" -Work C:\spb']
+
+[[platform.windows-x86_64.source]]
+name = "lean"
+version = "4.36.0"
+file = "lean-4.36.0-windows.zip"
+sha256 = "5af5f955df6cfe37082d71c56c7d47fe620faa9f59e14b917b43976c08dc676b"
+
+[[platform.windows-x86_64.source]]
+name = "python"
+version = "3.12.10"
+file = "python-3.12.10-embed-amd64.zip"
+sha256 = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+
+[[platform.windows-x86_64.source]]
+name = "msys2-base"
+version = "20261120"
+file = "msys2-base-x86_64-20261120.sfx.exe"
+sha256 = "4f6dadfdb2c9be5fc1938e30b635cb72bb4344c35e8b6fd225bc3250fcab5897"
+
+[[platform.windows-x86_64.source]]
+name = "msys2-make"
+version = "4.4.1-3"
+file = "make-4.4.1-3-x86_64.pkg.tar.zst"
+sha256 = "af0bdba17f06fe037f0194069adaa31a8fe45f1a11381501896aea1fae37bd5d"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-clang"
+version = "23.1.6-2"
+file = "mingw-w64-clang-x86_64-clang-23.1.6-2-any.pkg.tar.zst"
+sha256 = "892980a364ce21ab7fca91314a251cd4be3e59a2f13e74220e49794f8e274b57"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-clang-libs"
+version = "23.1.6-2"
+file = "mingw-w64-clang-x86_64-clang-libs-23.1.6-2-any.pkg.tar.zst"
+sha256 = "08dfeb3dbf45bca03bbdaf34a9b33c6735658ce67e2e7c259442e9daf74e9817"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-compiler-rt"
+version = "23.1.6-2"
+file = "mingw-w64-clang-x86_64-compiler-rt-23.1.6-2-any.pkg.tar.zst"
+sha256 = "e3b88cfab3c14acbc0e61ef4999e751933716ec45a41d381718c325a9f752e11"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-crt"
+version = "14.0.0.r757.g7dceb7d77-1"
+file = "mingw-w64-clang-x86_64-crt-14.0.0.r757.g7dceb7d77-1-any.pkg.tar.zst"
+sha256 = "adda974c8f17c180b9d9c254a3760713c410976a1d30bbfc6454c988447a408b"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-headers"
+version = "14.0.0.r757.g7dceb7d77-1"
+file = "mingw-w64-clang-x86_64-headers-14.0.0.r757.g7dceb7d77-1-any.pkg.tar.zst"
+sha256 = "797cc480c5348dc7319392d15c7207a7b999158421a08edd8cb13b25f751165a"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-libc++"
+version = "23.1.6-2"
+file = "mingw-w64-clang-x86_64-libc++-23.1.6-2-any.pkg.tar.zst"
+sha256 = "bb963d6011a3e3c196206395d7be1820be14d6adf5f0f66426e502cd8425d66d"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-libc++-runtime"
+version = "23.1.6-2"
+file = "mingw-w64-clang-x86_64-libc++-runtime-23.1.6-2-any.pkg.tar.zst"
+sha256 = "959e157e201d521fb23e5ce60d72b948fa37eb0d9a101f52405d4b8de7d98304"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-libffi"
+version = "3.8.2-1"
+file = "mingw-w64-clang-x86_64-libffi-3.8.2-1-any.pkg.tar.zst"
+sha256 = "e401c8efee63e5ce76b977545f7e2ff4cc35c706a69b9c11d8888c611291d52f"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-libiconv"
+version = "1.19.1-1"
+file = "mingw-w64-clang-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst"
+sha256 = "8d16ca846553838f36ea4098dc543e0261bc248f77228d6765f3419a2dfd48da"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-libunwind"
+version = "23.1.6-2"
+file = "mingw-w64-clang-x86_64-libunwind-23.1.6-2-any.pkg.tar.zst"
+sha256 = "d505026a0cbc05a67d194b523bc109cfbc476c706b136329c6498a814843aeeb"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-libwinpthread"
+version = "14.0.0.r757.g7dceb7d77-1"
+file = "mingw-w64-clang-x86_64-libwinpthread-14.0.0.r757.g7dceb7d77-1-any.pkg.tar.zst"
+sha256 = "5d05527bdd93c8e0520e9a5918163a8d72bde038d9f6eff3d4e8a7fc8f81d025"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-libxml2"
+version = "2.15.4-3"
+file = "mingw-w64-clang-x86_64-libxml2-2.15.4-3-any.pkg.tar.zst"
+sha256 = "10fecf310113c94e1c318b54a42647b58d6d9df4cfa5673de56a5a7ad1f7af18"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-lld"
+version = "23.1.6-2"
+file = "mingw-w64-clang-x86_64-lld-23.1.6-2-any.pkg.tar.zst"
+sha256 = "8a9a27de369479c7b79a19f1ca66cf6e99d258d04ab5a6606caadfde02562270"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-llvm-libs"
+version = "23.1.6-2"
+file = "mingw-w64-clang-x86_64-llvm-libs-23.1.6-2-any.pkg.tar.zst"
+sha256 = "992948ac01628a3a415659f158d0ac01fb63c23a5493a8355727179e145b686c"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-llvm-tools"
+version = "23.1.6-2"
+file = "mingw-w64-clang-x86_64-llvm-tools-23.1.6-2-any.pkg.tar.zst"
+sha256 = "9918cbb41705e73ec583b2f1c31603a3bb930b0e8c08f03a21e9d5071f84c181"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-winpthreads"
+version = "14.0.0.r757.g7dceb7d77-1"
+file = "mingw-w64-clang-x86_64-winpthreads-14.0.0.r757.g7dceb7d77-1-any.pkg.tar.zst"
+sha256 = "ed4e16f08e713f0188a1b1b620da4a5ec575603a005bb728b87bd4dd63c4b8de"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-zlib"
+version = "1.4-2"
+file = "mingw-w64-clang-x86_64-zlib-1.4-2-any.pkg.tar.zst"
+sha256 = "346b9f1fec4339ed3a7ca0280de060bdfe8e52294193331c40629ca741a9b109"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-zstd"
+version = "1.6.0-1"
+file = "mingw-w64-clang-x86_64-zstd-1.6.0-1-any.pkg.tar.zst"
+sha256 = "2b277df2602e6e862800c261b0bc7fd479b00cc51e20bb2123191536ab10605e"
+
+[[platform.windows-x86_64.source]]
+name = "mingw-w64-clang-x86_64-pkgconf"
+version = "1~3.0.11-2"
+file = "mingw-w64-clang-x86_64-pkgconf-1~3.0.11-2-any.pkg.tar.zst"
+sha256 = "5af8f32b46238361d56a9415ca12ef0c3bf8ecdadd42b3da7780deab5d9465e2"
 
 # macOS: the native app (SRC/NATIVE/macos, Swift/AppKit over the Lean core), not the Tk viewer, so
 # no Tcl/Tk. VeriLib signs the bundle with the Developer ID and notarizes it after the build.
