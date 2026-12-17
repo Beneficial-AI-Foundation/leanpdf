@@ -178,15 +178,15 @@ artifacts.
 4. **GitHub.** Store the key as a secret and the instance as variables:
 
    ```bash
-   gh secret set VERILIB_API_KEY -R Beneficial-AI-Foundation/safe-pdf
+   gh secret set VERILIB_API_KEY -R Beneficial-AI-Foundation/leanpdf
    ```
 
    ```bash
-   gh variable set VERILIB_URL -R Beneficial-AI-Foundation/safe-pdf --body https://verilib.org
+   gh variable set VERILIB_URL -R Beneficial-AI-Foundation/leanpdf --body https://verilib.org
    ```
 
    ```bash
-   gh variable set VERILIB_REPO_ID -R Beneficial-AI-Foundation/safe-pdf --body <id>
+   gh variable set VERILIB_REPO_ID -R Beneficial-AI-Foundation/leanpdf --body <id>
    ```
 
    (Use the dev server's URL instead of `https://verilib.org` while trying the flow.)

@@ -16,11 +16,11 @@ Use the same toolchain in your project. The Git identity used by Lake needs read
 `lakefile.lean`:
 
 ```lean
-require «safe-pdf» from git
-  "https://github.com/Beneficial-AI-Foundation/safe-pdf.git" @ "main"   -- or a commit hash
+require leanpdf from git
+  "https://github.com/Beneficial-AI-Foundation/leanpdf.git" @ "main"   -- or a commit hash
 ```
 
-(`lakefile.toml`: `[[require]] name = "safe-pdf"`, `git = "…"`, `rev = "main"`.) Then
+(`lakefile.toml`: `[[require]] name = "leanpdf"`, `git = "…"`, `rev = "main"`.) Then
 `import LeanPdf.Api`. Building your project builds only the modules `LeanPdf.Api` imports
 (the verified core; no shell, no Tcl/Tk). In this repository, `lake build LeanPdfCore`
 builds exactly that closure.

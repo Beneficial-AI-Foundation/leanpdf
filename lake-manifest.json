@@ -11,6 +11,6 @@
    "inputRev": "9a8880a8604dbebf93b99253e7965d54673dc534",
    "inherited": false,
    "configFile": "lakefile.lean"}],
- "name": "«safe-pdf»",
+ "name": "leanpdf",
  "lakeDir": ".lake",
  "fixedToolchain": false}

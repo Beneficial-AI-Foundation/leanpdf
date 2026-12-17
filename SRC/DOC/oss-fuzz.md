@@ -103,10 +103,10 @@ installs `curl`, `zip`. No network access at fuzz time.
 ## `project.yaml` draft
 
 ```yaml
-homepage: "https://github.com/Beneficial-AI-Foundation/safe-pdf"
+homepage: "https://github.com/Beneficial-AI-Foundation/leanpdf"
 language: c          # the harnesses; the Lean code arrives as generated C
 primary_contact: "<maintainer e-mail, to be chosen by the maintainers>"
-main_repo: "https://github.com/Beneficial-AI-Foundation/safe-pdf"
+main_repo: "https://github.com/Beneficial-AI-Foundation/leanpdf"
 fuzzing_engines:
   - libfuzzer
   - afl

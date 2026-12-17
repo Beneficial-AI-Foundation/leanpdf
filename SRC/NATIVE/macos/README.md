@@ -736,7 +736,7 @@ sidebar, selection, search, links or annotations; that is 11.3).
 
 | Function | Contract |
 |---|---|
-| `int leanpdf_init(void)` | Once, on the main thread, before anything else: `lean_initialize_runtime_module`, `initialize_safe_x2dpdf_SafePdf_Shell_Ffi(1)`, `lean_init_task_manager`, `lean_io_mark_end_initialization`. 0 = ok. |
+| `int leanpdf_init(void)` | Once, on the main thread, before anything else: `lean_initialize_runtime_module`, `initialize_leanpdf_LeanPdf_Shell_Ffi(1)`, `lean_init_task_manager`, `lean_io_mark_end_initialization`. 0 = ok. |
 | `void leanpdf_thread_enter(void)` / `leanpdf_thread_exit(void)` | Register or unregister any other thread that calls the API (`lean_initialize_thread` / `lean_finalize_thread`). |
 | `leanpdf_doc *leanpdf_open(const char *path, char **error)` | The caller owns the result and releases it with `leanpdf_close`. On failure it returns NULL and sets `*error` to a `malloc`ed string (the core's English message). The document is `lean_mark_mt`'d, so its object graph uses atomic reference counts and it may be used from several threads at once. Page sizes are read once, at open. |
 | `void leanpdf_close(leanpdf_doc *)` | Drops the document's Lean reference. |

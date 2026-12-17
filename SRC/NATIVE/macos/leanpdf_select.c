@@ -19,7 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern lean_object *initialize_safe_x2dpdf_LeanPdf_Shell_FfiSelect(uint8_t builtin);
+extern lean_object *initialize_leanpdf_LeanPdf_Shell_FfiSelect(uint8_t builtin);
 
 /* Lean exports (LeanPdf/Shell/FfiSelect.lean). */
 extern lean_object *leanpdf_select_lean_page_new(lean_object *nums, lean_object *strs,
@@ -59,7 +59,7 @@ static int select_initialised = 0;
 int leanpdf_select_init(void) {
     if (select_initialised) return 0;
     if (leanpdf_init() != 0) return -1;
-    lean_object *res = initialize_safe_x2dpdf_LeanPdf_Shell_FfiSelect(1 /* builtin */);
+    lean_object *res = initialize_leanpdf_LeanPdf_Shell_FfiSelect(1 /* builtin */);
     if (!lean_io_result_is_ok(res)) {
         lean_io_result_show_error(res);
         lean_dec(res);

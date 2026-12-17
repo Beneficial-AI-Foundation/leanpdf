@@ -624,8 +624,8 @@ errs = ["%s: %r, expected %r" % (k, v.get(k), w) for k, w in want.items() if v.g
 if "no text" not in v.get("status-select-all", ""): errs.append("Select all: %r" % v.get("status-select-all"))
 import re
 about = v.get("about", "")
-for want_about in (r"Version \d+\.\d+\.\d+", r"Licence: MIT", r"Source: https://github\.com/Beneficial-AI-Foundation/safe-pdf",
-                   r"Store: https://veriapps\.org/apps/safe-pdf", r"About LeanPDF"):
+for want_about in (r"Version \d+\.\d+\.\d+", r"Licence: MIT", r"Source: https://github\.com/Beneficial-AI-Foundation/leanpdf",
+                   r"Store: https://veriapps\.org/apps/leanpdf", r"About LeanPDF"):
     if not re.search(want_about, about): errs.append("About box lacks %r: %r" % (want_about, about))
 f = lambda k: [float(x) for x in v.get(k, "").split()] if v.get(k) else []
 try:

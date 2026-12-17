@@ -26,7 +26,7 @@
 extern void lean_initialize_runtime_module(void);
 extern void lean_initialize_thread(void);
 extern void lean_finalize_thread(void);
-extern lean_object *initialize_safe_x2dpdf_LeanPdf_Shell_Ffi(uint8_t builtin);
+extern lean_object *initialize_leanpdf_LeanPdf_Shell_Ffi(uint8_t builtin);
 
 /* Lean exports (LeanPdf/Shell/Ffi.lean). */
 extern lean_object *leanpdf_lean_error_text(lean_object *e);
@@ -87,7 +87,7 @@ static void reg_dtor(void *v) {
 int leanpdf_init(void) {
     if (initialised) return 0;
     lean_initialize_runtime_module();
-    lean_object *res = initialize_safe_x2dpdf_LeanPdf_Shell_Ffi(1 /* builtin */);
+    lean_object *res = initialize_leanpdf_LeanPdf_Shell_Ffi(1 /* builtin */);
     if (!lean_io_result_is_ok(res)) {
         lean_io_result_show_error(res);
         lean_dec(res);
