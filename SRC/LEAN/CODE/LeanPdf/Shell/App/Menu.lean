@@ -68,7 +68,7 @@ the store's version of the next release; a release tag is `v` followed by it. Tw
 version strings are not read from here: the macOS `Info.plist` keeps only `MAJOR.MINOR.PATCH`
 (Apple's format), and the Linux `.deb`, which VeriLib packs, takes the release's version
 (`0.1.0~poc.4` for `0.1.0-poc.4`). -/
-def appVersion : String := "0.1.0-poc.6"
+def appVersion : String := "0.1.0-poc.7"
 
 /-- The licence the app is distributed under (`LICENSE`; task 19.8). -/
 def licence : String := "MIT"
