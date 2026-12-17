@@ -202,7 +202,7 @@ def ViewChoice.label : ViewChoice → String
   | .twoScroll => "Two Pages Scrolling"
 
 /-- Value in Tcl (the radio value and the argument of `emit viewMode view KEY`); also the
-icon name `::safepdf::icon::view-KEY`. -/
+icon name `::leanpdf::icon::view-KEY`. -/
 def ViewChoice.key : ViewChoice → String
   | .single => "single"
   | .vertical => "vertical"
@@ -245,7 +245,7 @@ theorem ViewChoice.modes_ofModes (sc : View.ScrollMode) (sp : View.SpreadMode) :
 #guard ViewChoice.all.all fun c => ViewChoice.ofKey c.key == some c
 #guard ViewChoice.ofKey "x" == none
 -- The default view (9.r1: Vertical Scrolling, no spreads) shows as Vertical Scrolling; the
--- `SAFEPDF_VIEWER_VIEW` names map to the four entries.
+-- `LEANPDF_VIEWER_VIEW` names map to the four entries.
 #guard ViewChoice.ofModes .vertical .none == .vertical
 #guard ["single", "continuous", "facing", "continuous-facing"].filterMap
   (fun k => (View.viewModeOf k).map fun (a, b) => ViewChoice.ofModes a b) ==
@@ -357,7 +357,7 @@ inductive Act where
   | more
   deriving DecidableEq, Repr, Inhabited
 
-/-- A toolbar button: Tk path, the icon drawn on it (a Tcl proc `::safepdf::icon::NAME`), the
+/-- A toolbar button: Tk path, the icon drawn on it (a Tcl proc `::leanpdf::icon::NAME`), the
 tooltip and the action. -/
 structure Button where
   /-- Tk path (a canvas in `.bar.l`, `.bar.m` or `.bar.r`). -/
@@ -370,13 +370,13 @@ structure Button where
   act : Act
   deriving DecidableEq, Repr, Inhabited
 
-/-- The Tcl script of a button (constant: a command's script, `::safepdf::emit tool NAME`,
+/-- The Tcl script of a button (constant: a command's script, `::leanpdf::emit tool NAME`,
 or the overflow menu). -/
 def Button.script (b : Button) : String :=
   match b.act with
   | .cmd c => c.script
-  | .tool _ => s!"::safepdf::emit tool {b.icon}"
-  | .more => "::safepdf::postMore"
+  | .tool _ => s!"::leanpdf::emit tool {b.icon}"
+  | .more => "::leanpdf::postMore"
 
 /-- Whether the button can be pressed in `c`. -/
 def Button.enabled (c : Ctx) (b : Button) : Bool :=

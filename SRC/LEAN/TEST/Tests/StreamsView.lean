@@ -11,7 +11,7 @@ rendered with the deterministic text form of `LeanPdf.Shell.Views.Streams` (no t
 twice: under `Limits.default` and under a 50-byte `maxDecodedTotalBytes` budget (exercising
 the "budget exhausted" path), separated by `--- <limits>` lines, and compared with
 `<input>.expected` by `Tests.Golden.runCase` (Plan.md §6 Phase 3, M3 decoded-stream viewer).
-`SAFEPDF_GOLDEN_UPDATE=1` regenerates.
+`LEANPDF_GOLDEN_UPDATE=1` regenerates.
 -/
 
 namespace LeanPdf.Tests.StreamsView

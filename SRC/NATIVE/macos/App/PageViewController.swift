@@ -819,7 +819,7 @@ final class PageViewController: NSViewController {
 
     /// Scrolls by lines (arrows) or by a view less a little overlap (space, shift-space), as
     /// the Tk canvas's units and pages; past the end of the region the next page (spread) shows
-    /// from its top, before its start the previous one from its bottom (Tk `::safepdf::step`).
+    /// from its top, before its start the previous one from its bottom (Tk `::leanpdf::step`).
     private func keyScroll(dx: Int, dy: Int, pages: Bool) {
         stopSlide()
         let clip = scrollView.contentView

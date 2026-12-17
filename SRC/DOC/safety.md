@@ -260,7 +260,7 @@ with an empty environment and `/` as working directory, and can kill it at any t
 **Evidence** (`SRC/TOOLS/worker-confinement-test.sh`, suite `worker-confinement`): a probe
 child started exactly as the client starts the worker is denied reading `/etc/hosts`,
 re-reading a font file it read at startup, creating a file in `/tmp`, listing `/`,
-connecting to a listening socket on 127.0.0.1, seeing the parent's `SAFEPDF_PROBE_TOKEN`
+connecting to a listening socket on 127.0.0.1, seeing the parent's `LEANPDF_PROBE_TOKEN`
 and spawning `/bin/echo`, while a thread and a render still work; an unconfined control
 child is allowed all of these, so the probes detect access. The `worker` suite renders
 byte-equal to in-process rendering through the confined worker.
@@ -279,7 +279,7 @@ byte-equal to in-process rendering through the confined worker.
   Sandbox either). Since task 12.2c both viewers render in the worker, but the GUI still reads
   and parses the file itself (page tree, labels, open settings, attachments, layers, Save), and
   the Tk viewer renders in-process when the worker executable is missing or
-  `SAFEPDF_VIEWER_WORKER=0`. When the worker stops, the viewer shows its mapped exit reason.
+  `LEANPDF_VIEWER_WORKER=0`. When the worker stops, the viewer shows its mapped exit reason.
 * Running the worker inside an already sandboxed app (e.g. a future App-Sandboxed macOS
   shell) may make `sandbox_init` fail; the worker then refuses to serve (task 11.x decides).
 

@@ -12,12 +12,12 @@ code, rotated text, a page whose contents do not decode) is rendered in sections
 `--- <name>` lines and compared with `<input>.expected` by `Tests.Golden.runCase` (Plan.md §6
 Phase 6, M6 row of the MVP / visibility track):
 
-* `text`: the text form of all pages with per-glyph lines (`SAFEPDF_TEXT_GLYPHS=1`);
-* `json`: the `--json` form (no glyph list), then the `SAFEPDF_PAGE=1` form with glyph list;
+* `text`: the text form of all pages with per-glyph lines (`LEANPDF_TEXT_GLYPHS=1`);
+* `json`: the `--json` form (no glyph list), then the `LEANPDF_PAGE=1` form with glyph list;
 * `page out of range`: the result for a page number past the end (`none`);
-* `svg overlay page N`: the `SAFEPDF_SVG_TEXT=1` glyph boxes of every page.
+* `svg overlay page N`: the `LEANPDF_SVG_TEXT=1` glyph boxes of every page.
 
-`SAFEPDF_GOLDEN_UPDATE=1` regenerates.
+`LEANPDF_GOLDEN_UPDATE=1` regenerates.
 
 Task 6.8d (`/ActualText`): `actualtext.pdf` covers a dot leader whose space carries '.', an
 ActualText spanning two shows, fewer and more characters than glyphs, an empty ActualText,

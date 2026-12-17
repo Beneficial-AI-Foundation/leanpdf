@@ -51,9 +51,9 @@ encrypted one), a page index out of range, a duplicate page index, a non-canonic
 (duplicate key), a mark with a reference out of range.
 
 Environment:
-* `SAFEPDF_WRITE_CORPUS=DIR` also runs the checks on every `*.pdf` of `DIR` (encrypted files
+* `LEANPDF_WRITE_CORPUS=DIR` also runs the checks on every `*.pdf` of `DIR` (encrypted files
   included, task 9.5f).
-* `SAFEPDF_WRITE_OUT=DIR` writes each result as `DIR/<name>` (for `qpdf --check`,
+* `LEANPDF_WRITE_OUT=DIR` writes each result as `DIR/<name>` (for `qpdf --check`,
   `mutool draw`).
 -/
 
@@ -173,9 +173,9 @@ def marksFor (pages : Nat) : Marks :=
   if pages ≥ 2 then [(0, [square 20 20 60 40]), (1, [square 30 120 50 50, square 100 30 40 40])]
   else [(0, [square 20 20 60 40])]
 
-/-- Write a result to `SAFEPDF_WRITE_OUT` if set. -/
+/-- Write a result to `LEANPDF_WRITE_OUT` if set. -/
 def dump (name : String) (out : ByteArray) : IO Unit := do
-  match ← IO.getEnv "SAFEPDF_WRITE_OUT" with
+  match ← IO.getEnv "LEANPDF_WRITE_OUT" with
   | some d =>
     IO.FS.createDirAll d
     IO.FS.writeBinFile (System.FilePath.mk d / name) out
@@ -545,7 +545,7 @@ def run : IO Nat := do
     f := f + (← runDirect name (← IO.FS.readBinFile (encDir / name)))
   f := f + (← runRefusals)
   f := f + (← runEncryptUnit)
-  match ← IO.getEnv "SAFEPDF_WRITE_CORPUS" with
+  match ← IO.getEnv "LEANPDF_WRITE_CORPUS" with
   | none => pure ()
   | some cdir =>
     let entries ← System.FilePath.readDir cdir

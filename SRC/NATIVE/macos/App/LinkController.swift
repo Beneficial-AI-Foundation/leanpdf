@@ -57,7 +57,7 @@ import LeanPdfC
         }
     }
 
-    /// The external-link sheet (Viewer.confirmUri / ::safepdf::askUri): the exact address,
+    /// The external-link sheet (Viewer.confirmUri / ::leanpdf::askUri): the exact address,
     /// Copy Address or Cancel. Shown on the document window; without one (the self-test) it is
     /// only built and kept in `pendingAlert`.
     func confirm(_ uri: String) {

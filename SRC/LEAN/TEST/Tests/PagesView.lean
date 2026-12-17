@@ -11,7 +11,7 @@ outline with cycles and named destinations, a page shared by two parents) is ren
 the deterministic text and JSON forms of `LeanPdf.Shell.Views.Pages` (no timings), in four
 sections separated by `--- <view>` lines, and compared with `<input>.expected` by
 `Tests.Golden.runCase` (Plan.md §6 Phase 4, M4 page-tree + outline browser).
-`SAFEPDF_GOLDEN_UPDATE=1` regenerates.
+`LEANPDF_GOLDEN_UPDATE=1` regenerates.
 -/
 
 namespace LeanPdf.Tests.PagesView

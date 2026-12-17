@@ -20,7 +20,7 @@ checks the stroker's behaviour by evaluation:
 * pseudo-random polylines (fixed seed): mask buffer shape, mask inside the window, and the
   edge count within `strokeEdges_size_le`'s bound.
 
-Set `SAFEPDF_PGM_DIR=<dir>` to also write a few stroke masks as PGM files there (for
+Set `LEANPDF_PGM_DIR=<dir>` to also write a few stroke masks as PGM files there (for
 eyeballing; never committed).
 -/
 
@@ -189,7 +189,7 @@ def run : IO Nat := do
     if es.size > 3 * c.polyCap * (max 2 c.segCap * p.size + c.maxDashSteps + p.size + 1) then
       failures := failures + 1; report s!"random {i}: {es.size} edges above the bound"
   -- Optional PGM dump.
-  if let some dir ← IO.getEnv "SAFEPDF_PGM_DIR" then
+  if let some dir ← IO.getEnv "LEANPDF_PGM_DIR" then
     IO.FS.createDirAll dir
     writePgm (System.FilePath.mk dir / "stroke-circle40.pgm")
       (mask (geo id1 40) (style) (circle 100 100 25))

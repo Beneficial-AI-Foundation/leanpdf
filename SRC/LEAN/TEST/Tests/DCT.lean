@@ -37,7 +37,7 @@ Plan.md §3 (quarantine zone, revalidation), §6 Phase 7. Checks `LeanPdf.Quaran
   that size would not fit the fixture budget — and its progressive twin (`synthProg`: DC
   scan, per component an AC first scan that is one end-of-band run and an AC refinement
   that makes the coefficients nonzero), which must decode to the same samples;
-  `SAFEPDF_DCT_BENCH=FILE` also times the decoding of `FILE`.
+  `LEANPDF_DCT_BENCH=FILE` also times the decoding of `FILE`.
 -/
 
 namespace LeanPdf.Tests.DCT
@@ -401,7 +401,7 @@ def run : IO Nat := do
     if n != 0 then failures := failures + 1; report s!"synthetic progressive: {n} samples differ from baseline (max {mx})"
   | .error e, _ => failures := failures + 1; report s!"synthetic progressive 4:2:0: {repr e}"
   | _, _ => pure ()
-  if let some path ← IO.getEnv "SAFEPDF_DCT_BENCH" then
+  if let some path ← IO.getEnv "LEANPDF_DCT_BENCH" then
     let b ← IO.FS.readBinFile path
     let t0 ← IO.monoNanosNow
     match DCT.decode {} none b with

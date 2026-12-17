@@ -11,9 +11,9 @@ SRC/DOC/viewer-corpus.md). Neither Tk script is changed.
     SRC/TOOLS/macos-corpus.sh [--no-build] [--corpus DIR] [--json OUT] [--out DIR] \
         [--timeout SEC] [--no-session] [--no-corpus] [--no-fetch] [FILE.pdf ...]
 
-`SAFEPDF_SMOKE_KEEP=1` keeps the smoke's work directory (every session's `session.txt`, PNGs,
-saved files), `SAFEPDF_SMOKE_VERBOSE=1` prints a failing session's whole log,
-`SAFEPDF_SMOKE_BUNDLE=1` runs the bundle's binary in place (never through LaunchServices).
+`LEANPDF_SMOKE_KEEP=1` keeps the smoke's work directory (every session's `session.txt`, PNGs,
+saved files), `LEANPDF_SMOKE_VERBOSE=1` prints a failing session's whole log,
+`LEANPDF_SMOKE_BUNDLE=1` runs the bundle's binary in place (never through LaunchServices).
 
 ## Design: an in-process scripted session, not Accessibility
 
@@ -28,7 +28,7 @@ missing an AX case could not run, and with it granted it would have to show a wi
 
 * `SRC/NATIVE/macos/App/SmokeSession.swift`, compiled into the test build only (`SRC/NATIVE/macos/build/test/`,
   task 18.7: the shipped app has no session mode), entered from `main.swift` when
-  `SAFEPDF_MACOS_SESSION=SCRIPT` is set (output in `SAFEPDF_MACOS_SESSION_OUT`, inputs `$IN` = `SAFEPDF_SESSION_IN`): the
+  `LEANPDF_MACOS_SESSION=SCRIPT` is set (output in `LEANPDF_MACOS_SESSION_OUT`, inputs `$IN` = `LEANPDF_SESSION_IN`): the
   activation policy is Prohibited before anything else (as the self-test), the app never calls
   `run`, `activate`, `showWindow` or `makeKeyAndOrderFront`.
 * It drives the app's own `DocumentWindowController`: menu commands through `run` (the same

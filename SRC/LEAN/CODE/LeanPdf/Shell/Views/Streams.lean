@@ -52,17 +52,17 @@ with `"error": "message", "errorKind": "malformed"|"unsupported"|"cycle"|"limit"
 **Dumping one stream (differential testing, task 3.6b).** The CLI has no view arguments, so
 two environment variables, read by this view only, select and dump one stream:
 
-* `SAFEPDF_STREAM=N` — report only object `N` (all generations of the entry). With `--json`
+* `LEANPDF_STREAM=N` — report only object `N` (all generations of the entry). With `--json`
   its line also carries `"hex": "<lowercase hex>"` of the decoded bytes (for an image
   placeholder: the bytes handed to the codec), capped at the first `hexCap` = 1 MiB of
   decoded data, with `"hexTruncated": true` when cut. In text mode a 64-byte hex preview is
   printed.
-* `SAFEPDF_STREAM_OUT=<path>` (only together with `SAFEPDF_STREAM`) — also write the full
+* `LEANPDF_STREAM_OUT=<path>` (only together with `LEANPDF_STREAM`) — also write the full
   decoded bytes, uncapped beyond the decoding limits, to `<path>`. A stream that fails to
   decode writes nothing. A write failure is reported on stderr and makes the view print
   `dump: error`.
 
-A non-numeric `SAFEPDF_STREAM` is reported on stderr and ignored.
+A non-numeric `LEANPDF_STREAM` is reported on stderr and ignored.
 -/
 
 namespace LeanPdf.Shell.Views.Streams
@@ -424,7 +424,7 @@ def summaryJson (path : String) (result : Except Error Document) (recs : Array R
 
 /-! ## The view -/
 
-/-- Cap on the hex dump in `--json` with `SAFEPDF_STREAM`: 1 MiB of decoded data. -/
+/-- Cap on the hex dump in `--json` with `LEANPDF_STREAM`: 1 MiB of decoded data. -/
 def hexCap : Nat := 1 <<< 20
 
 /-- Run over all entries with per-stream timing (same logic as `decodeAllS`), from the session
@@ -459,7 +459,7 @@ def decodeAllTimed (limits : Limits) (sess0 : Core.Open.Session) (only : Option 
 /-- The `streams` view. -/
 def view : View where
   name := "streams"
-  description := "decode every stream (filter chains, lengths, errors, times); SAFEPDF_STREAM=N dumps one"
+  description := "decode every stream (filter chains, lengths, errors, times); LEANPDF_STREAM=N dumps one"
   run cfg i := do
     let only ← match ← Cli.env .stream with
       | none => pure none
@@ -467,7 +467,7 @@ def view : View where
         match s.trimAscii.toString.toNat? with
         | some n => pure (some n)
         | none =>
-          Cli.eprintln s!"inspect: SAFEPDF_STREAM='{s}' is not an object number; ignored"
+          Cli.eprintln s!"inspect: LEANPDF_STREAM='{s}' is not an object number; ignored"
           pure none
     let outPath ← if only.isSome then Cli.env .streamOut else pure none
     let (recs, sc, times) ← match i.result with

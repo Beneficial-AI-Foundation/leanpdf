@@ -7,7 +7,7 @@
 # Run from the repo root.
 #   SRC/TOOLS/interleave.sh [--no-build] [--file PDF]
 #
-# Runs the viewer in smoke mode SAFEPDF_VIEWER_SMOKE_MODE=interleave (`Viewer.Smoke.smokeInterleave`:
+# Runs the viewer in smoke mode LEANPDF_VIEWER_SMOKE_MODE=interleave (`Viewer.Smoke.smokeInterleave`:
 # rounds of zoom in, a frequent and a missing word searched, the thumbnails panel scrolled,
 # page changes and zoom out, all overlapping) on a real paper (default the pinned corpus file
 # SRC/TEST/corpus/files/arxiv-1706.03762.pdf; a generated two-page PDF when it is missing), and samples
@@ -21,7 +21,7 @@
 #     zoom phase run and its zoom limited;
 #   * a process above three times its ceiling is killed at once and the run fails.
 # Headless: on macOS the viewer runs in the smoke tests' background mode (never activated,
-# windows hidden; SAFEPDF_SMOKE_BG=1) and the sampler watches the front application: should
+# windows hidden; LEANPDF_SMOKE_BG=1) and the sampler watches the front application: should
 # the viewer ever become frontmost, it kills the processes it started (only those) and fails.
 # Elsewhere it uses $DISPLAY when an X server answers, else `xvfb-run -a`.
 set -euo pipefail
@@ -66,7 +66,7 @@ fi
 
 wrap=(env)
 if [ "$(uname -s)" = Darwin ]; then
-  export SAFEPDF_SMOKE_BG=1
+  export LEANPDF_SMOKE_BG=1
   echo "interleave: macOS, smoke background mode (never activated, windows hidden)"
 elif [ -n "${DISPLAY:-}" ] && command -v xdpyinfo >/dev/null 2>&1 && xdpyinfo >/dev/null 2>&1; then
   echo "interleave: using DISPLAY=$DISPLAY"
@@ -80,7 +80,7 @@ fi
 
 mkdir -p "$work/out"
 echo "interleave: $file; ceilings: viewer ${viewer_mib} MiB, worker ${worker_mib} MiB"
-SAFEPDF_VIEWER_VIEW= SAFEPDF_VIEWER_SMOKE="$work/out" SAFEPDF_VIEWER_SMOKE_MODE=interleave \
+LEANPDF_VIEWER_VIEW= LEANPDF_VIEWER_SMOKE="$work/out" LEANPDF_VIEWER_SMOKE_MODE=interleave \
   timeout 300 "${wrap[@]}" "$viewer" "$file" >"$work/viewer.log" 2>&1 &
 root=$!
 

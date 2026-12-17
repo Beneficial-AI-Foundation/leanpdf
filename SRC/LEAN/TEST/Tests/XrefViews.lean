@@ -8,7 +8,7 @@ import Tests.Golden
 Each input under `SRC/TEST/golden/xref/` is rendered with the deterministic text forms of the
 three views of `LeanPdf.Shell.Views.Xref` (no timings) under `Limits.default`, separated by
 `--- <view>` lines, and compared with `<input>.expected` by `Tests.Golden.runCase`
-(Plan.md §6 Phase 2, milestone M2 inspector views). `SAFEPDF_GOLDEN_UPDATE=1` regenerates.
+(Plan.md §6 Phase 2, milestone M2 inspector views). `LEANPDF_GOLDEN_UPDATE=1` regenerates.
 -/
 
 namespace LeanPdf.Tests.XrefViews

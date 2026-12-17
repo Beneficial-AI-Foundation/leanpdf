@@ -16,7 +16,7 @@ formatting and hand-rolled JSON string escaping (no Lake dependency, no `Lean` i
 `Effect.App` program, run by the interpreter (`LeanPdf.Shell.Run`) under the reference
 monitor. `LeanPdf.Shell.Cli` has the operations views use: stdout/stderr, the inspector's
 environment variables, the clock for timings, and writes to the output paths named by
-`SAFEPDF_RASTER_DIR`, `SAFEPDF_SVG_DIR` and `SAFEPDF_STREAM_OUT`, each through a writable
+`LEANPDF_RASTER_DIR`, `LEANPDF_SVG_DIR` and `LEANPDF_STREAM_OUT`, each through a writable
 command-line grant (`Op.cliGrant path true`; a file directly inside a granted folder is
 writable through `childGrant`).
 -/
@@ -167,8 +167,8 @@ def timed {α : Type} (f : Unit → α) : App (α × Nat) := do
   pure (a, t1 - t0)
 
 /-- The writable grant of an output path named by an inspector output variable (the monitor
-allows it only for a value just read from `SAFEPDF_RASTER_DIR`, `SAFEPDF_SVG_DIR` or
-`SAFEPDF_STREAM_OUT`, or a path on the command line). -/
+allows it only for a value just read from `LEANPDF_RASTER_DIR`, `LEANPDF_SVG_DIR` or
+`LEANPDF_STREAM_OUT`, or a path on the command line). -/
 def outputGrant (path : String) : App Grant := App.perform (.cliGrant path true)
 
 /-- The grant of the file `name` directly inside the granted output folder `dir` (writable by

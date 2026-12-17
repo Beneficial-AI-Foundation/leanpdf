@@ -13,7 +13,7 @@ the core (`Core.Raster.Subst.SubstFonts.ofFaces`, parsed lazily there).
 
 Search order per face (first readable candidate wins; `SRC/DOC/raster.md` lists it in full):
 
-1. `$SAFEPDF_FONT_DIR` (one directory, or several separated by `:`), with the URW base-35 file
+1. `$LEANPDF_FONT_DIR` (one directory, or several separated by `:`), with the URW base-35 file
    names, then the TeX Gyre names;
 2. URW base-35 (the outlines MuPDF bundles): Debian/Ubuntu `fonts-urw-base35`
    (`/usr/share/fonts/type1/urw-base35`, `/usr/share/fonts/X11/Type1`,
@@ -39,8 +39,8 @@ Search order per face (first readable candidate wins; `SRC/DOC/raster.md` lists 
 
 Every directory is a fixed path below the search root (`SearchConfig.root`, `/` in use; tests
 use a temporary directory), except `C:\Windows\Fonts` on Windows, or one level of a sorted listing of a fixed directory; nothing is
-searched recursively. `SAFEPDF_SUBST_FONTS=0` disables substitutes (non-embedded text
-unpainted, the behaviour before task 7.7); `SAFEPDF_SUBST_FONTS=report` prints, on stderr,
+searched recursively. `LEANPDF_SUBST_FONTS=0` disables substitutes (non-embedded text
+unpainted, the behaviour before task 7.7); `LEANPDF_SUBST_FONTS=report` prints, on stderr,
 the file and face chosen for each standard-14 name and whether it parses. A face with no file,
 an unreadable file or one larger than `maxFontFileBytes` is simply absent: its text stays
 unpainted, nothing fails.
@@ -142,7 +142,7 @@ structure SearchConfig where
   root : System.FilePath := "/"
   /-- The home directory (for `~/Library/Fonts`), if known. -/
   home : Option System.FilePath := none
-  /-- The directories of `$SAFEPDF_FONT_DIR` (not below `root`). -/
+  /-- The directories of `$LEANPDF_FONT_DIR` (not below `root`). -/
   userDirs : List String := []
   /-- The version directories found under each Ghostscript `share/ghostscript` directory and
   the year directories under `/usr/local/texlive` (filled by `listVersions`). -/
@@ -176,7 +176,7 @@ def texGyreDirs : List String :=
     "opt/homebrew/share/fonts", "usr/local/share/fonts",
     "Library/TeX/Root/" ++ texGyreSub ]
 
-/-- Extensions tried in `$SAFEPDF_FONT_DIR`. -/
+/-- Extensions tried in `$LEANPDF_FONT_DIR`. -/
 def userExts : List String := [".t1", ".pfb", ".pfa", ".otf", ""]
 
 /-- Extensions of URW names tried in the macOS font folders. -/

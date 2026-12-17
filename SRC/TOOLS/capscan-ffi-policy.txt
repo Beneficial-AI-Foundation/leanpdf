@@ -22,7 +22,7 @@
 # handle (the worker session's reader and kill tasks) is attributed to the export that builds it
 # (open_bytes / open_file), not to the later export that runs it (raise, shutdown, submit).
 
-# Document layer (SRC/LEAN/CODE/LeanPdf/Shell/Ffi/V2.lean). open_bytes: reads HOME, SAFEPDF_SUBST_FONTS and
+# Document layer (SRC/LEAN/CODE/LeanPdf/Shell/Ffi/V2.lean). open_bytes: reads HOME, LEANPDF_SUBST_FONTS and
 # the font directories (env, fs, fs.query) for the worker's start config, resolves `worker` next
 # to the executable or against the current directory (self-path, fs.query), and starts the
 # worker session: spawn, pipes, kill and wait (spawn), the stop report on our stderr

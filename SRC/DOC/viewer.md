@@ -25,13 +25,13 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
 
 ## What it does (8.2a skeleton, 8.2b viewing, 8.2c selection and search, 8.2d navigation, 9.1 menubar, 9.2 wheel, 9.3 view modes, 9.4 highlights and notes, 9.5c saving marks into the PDF, 9.5g editing saved marks, 9.7 PDF.js look, 9.8 selection bubble and Highlight pop-over, 9.9 Add text and Draw, 9.11 XFDF import/export, 9.r8 document open settings, 9.r10 attachments panel, 9.r11b layers panel)
 
-* Window (1200×960 by default; `SAFEPDF_VIEWER_GEOMETRY=WxH` sets another size): menubar
+* Window (1200×960 by default; `LEANPDF_VIEWER_GEOMETRY=WxH` sets another size): menubar
   (File, Edit, View, Go; see *Menubar* below), a toolbar and an outline sidebar modelled on
   PDF.js (see *Toolbar and sidebar* below), a scrollable canvas (scroll bars) with the current
   pages — a file opens as its own open settings say (see *Document open settings* below),
   otherwise in continuous vertical scrolling (View → Vertical Scrolling, No Spreads, as PDF.js;
   task 9.r1) at Automatic Zoom on page 1, or, in the other view modes, one page or two side by side
-  (see *View modes* below; `SAFEPDF_VIEWER_VIEW=single|continuous|facing|continuous-facing`
+  (see *View modes* below; `LEANPDF_VIEWER_VIEW=single|continuous|facing|continuous-facing`
   sets the one for files without `/PageLayout`) —, a status line (file, page, zoom, rotation, pixel size, render time
   or "from cache", notes, the view mode when it is not the default, the file's flags (below),
   notes about open settings that were not honoured, or the error). Every open starts afresh (task 9.r8): a mode or zoom
@@ -83,7 +83,7 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   above half the budget are not cached. 100 ms after a page is shown, the next page (in the
   facing view: the next spread) is rendered into the cache when it is at most
   `Viewer.prefetchPixels` (2²² px), on a worker thread (8.8). Each page on the canvas has its own Tk photo
-  (`::safepdf::pgN`), kept only while the page is in view or next to it (9.3).
+  (`::leanpdf::pgN`), kept only while the page is in view or next to it (9.3).
 * Errors never crash the viewer: unreadable files, parse errors (e.g. a `/Kids` cycle), render
   errors and Tcl errors go to the status line.
 
@@ -144,7 +144,7 @@ Command keys on macOS, that every command with a key on X11 shows one on macOS, 
 macOS table extends the X11 one only by Command sequences, that no sequence runs two
 different scripts on either platform (Tk picks the binding with the most modifiers, so ⌃⌘S
 and ⌘S, ⌥⌘G and ⌘G do not overlap), and that no Command binding reaches X11 (where Tk reads
-`Command` as Meta). ⌘. is bound by `::safepdf::cancelBind W SCRIPT`, which the dialogs and
+`Command` as Meta). ⌘. is bound by `::leanpdf::cancelBind W SCRIPT`, which the dialogs and
 the note popup call beside their Escape binding (a no-op off aqua).
 
 Deliberate differences: on X11 `Ctrl+G` stays Go to page and find next is `F3` (as in Okular
@@ -198,7 +198,7 @@ when started without a file).
 `web/toolbar.js`, `web/sidebar.js`), and the screenshot `SRC/DOC/viewer-reference/pdfjs-firefox.png`.
 Layout, sizes, spacing, colours and behaviour are re-created in Tk; **no PDF.js code and no
 icon file is copied** — the icons are drawn with Tk canvas lines and polygons
-(`::safepdf::icon::*` in `Viewer.setupScript`). The Tk-free model is in
+(`::leanpdf::icon::*` in `Viewer.setupScript`). The Tk-free model is in
 `SRC/LEAN/CODE/SafePdf/Shell/App/Toolbar.lean` and `SRC/LEAN/CODE/SafePdf/Shell/App/Sidebar.lean` (`#guard` checks).
 
 * **Toolbar** (`.bar`, 40 px, background `#f9f9fa`, a 1 px line below; `Toolbar.layout`):
@@ -221,9 +221,9 @@ icon file is copied** — the icons are drawn with Tk canvas lines and polygons
     spreads; a two-page choice keeps Even Spreads when they are on, else takes Odd Spreads)
     and runs `emit viewMode view KEY`. Whatever changes the mode — this menu, View → Page /
     Vertical Scrolling and No / Odd / Even Spreads, the same entries of the `»` menu,
-    `SAFEPDF_VIEWER_VIEW` — goes through `Viewer.setViewMode`, which sets the View and `»`
-    menus' variables (`::safepdf::scrollMode`, `::safepdf::spreadMode`) and the drop-down's
-    checked entry and icon (`::safepdf::viewSel` = `ViewChoice.ofModes` of the two), so all
+    `LEANPDF_VIEWER_VIEW` — goes through `Viewer.setViewMode`, which sets the View and `»`
+    menus' variables (`::leanpdf::scrollMode`, `::leanpdf::spreadMode`) and the drop-down's
+    checked entry and icon (`::leanpdf::viewSel` = `ViewChoice.ofModes` of the two), so all
     three always agree (`ViewChoice.ofModes_modes`, `modes_ofModes`). Disabled (dimmed) with no
     document.
   * *centre* (centred in the window): − / + (zoom out / in one step, as the keys) and the zoom
@@ -284,7 +284,7 @@ icon file is copied** — the icons are drawn with Tk canvas lines and polygons
   so before 9.r4 the canvas showed the old layout in the new width for that time — the page,
   centred for the old width, sat at the old offset from the canvas's new left edge (on closing
   it jumped left by the sidebar's width, then back to the centre; "the page flickers to the
-  side", most visible at Page Fit). Now `Viewer.showOutline` calls `::safepdf::resizeSoon`
+  side", most visible at Page Fit). Now `Viewer.showOutline` calls `::leanpdf::resizeSoon`
   first: for 300 ms the canvas's `<Configure>` binding reports a change of its width at once
 (height-only changes, such as the find bar's, stay debounced). Tk runs
   that binding while it lays out the panes, before it paints the canvas at its new size, so
@@ -308,8 +308,8 @@ icon file is copied** — the icons are drawn with Tk canvas lines and polygons
   document and reopens the last panel chosen while the document has it, else the outline, else
   the thumbnails (`Sidebar.pick`). The panels are a list in `Sidebar.panels` (key, button path,
   icon, tooltip, heading); in Tk each panel grids its widgets into row 1 of `.ol.p`
-  (`::safepdf::panelWidgets(KEY)`), `::safepdf::showPanel KEY TITLE` shows one and runs
-  `::safepdf::panelShown::KEY` when it exists — a new panel adds its `Sidebar.panels` entry,
+  (`::leanpdf::panelWidgets(KEY)`), `::leanpdf::showPanel KEY TITLE` shows one and runs
+  `::leanpdf::panelShown::KEY` when it exists — a new panel adds its `Sidebar.panels` entry,
   its `Sidebar.Content` flag (set in `Viewer.contentOf`) and these two Tcl pieces.
 * **Outline panel**: a text widget drawn as a tree: one row per entry, indented
   20 px per level, long titles wrapped; entries with children have a disclosure triangle (▼
@@ -459,8 +459,8 @@ in its module doc), the panel's Tk-free model is `SRC/LEAN/CODE/SafePdf/Shell/Ap
   panel and selects that row; it never opens the file.
 * **Panel switcher** (9.r9's): the *Show Attachments* button shows only when the document
   has attachments (`Sidebar.Content.hasAttachments`, set in `Viewer.contentOf`); the panel's
-  widgets are `.ol.at` / `.ol.as` (`::safepdf::panelWidgets(attachments)`,
-  `::safepdf::panelShown::attachments` for its scroll bar). `/PageMode /UseAttachments`
+  widgets are `.ol.at` / `.ol.as` (`::leanpdf::panelWidgets(attachments)`,
+  `::leanpdf::panelShown::attachments` for its scroll bar). `/PageMode /UseAttachments`
   opens it (`Sidebar.onLoad`); without attachments the outline rule applies, with no note.
 
 Unverified (no Mac here): the secondary click on aqua (Button-2/3, Control-click), the
@@ -511,9 +511,9 @@ Tk-free model is in `SRC/LEAN/CODE/SafePdf/Shell/App/Sidebar.lean` (`layerRows`,
   (`Views.Svg.defaultOC`): content in an OFF layer is not drawn in the SVG and its items are
   not counted (its operators are, in the histogram). There is no way to choose another state
   there.
-* Tk: a text widget `.ol.ly` (scroll bar `.ol.ls`, `::safepdf::panelWidgets(layers)`) drawn
+* Tk: a text widget `.ol.ly` (scroll bar `.ol.ls`, `::leanpdf::panelWidgets(layers)`) drawn
   as a tree like the outline; row `K` is either a heading (tag `hK`) or an embedded
-  `ttk::checkbutton .ol.ly.cK` (style `Ly.TCheckbutton`, variable `::safepdf::ly(K)`, event
+  `ttk::checkbutton .ol.ly.cK` (style `Ly.TCheckbutton`, variable `::leanpdf::ly(K)`, event
   `layer K`) followed by its name (tag `gK`, wraps in the panel); `tK` is the triangle
   (`lyToggle K`), `uA` every ancestor (a closed ancestor elides the row with its checkbox).
 
@@ -525,7 +525,7 @@ thumbnails', scrolling `.ol.ly` by pixels).
 
 The wheel continues into the next / previous page as the keys do. Pure logic in
 `View.wheelStep` (`#guard` checks, including `View.wheelPages`, a simulated document), driven by
-`::safepdf::emit wheel AXIS KIND D`. Each axis keeps its own state (`View.Wheels`, 9.r1). In the
+`::leanpdf::emit wheel AXIS KIND D`. Each axis keeps its own state (`View.Wheels`, 9.r1). In the
 continuous modes (the default) the wheel simply scrolls the document; the rules below on page
 edges are for the page scroll modes (single page, facing).
 
@@ -555,7 +555,7 @@ edges are for the page scroll modes (single page, facing).
   where it started.
 * **Horizontal** (`Shift`+wheel, trackpad sideways): scrolls and stops at the edge; it never
   turns pages (the `Left`/`Right` keys still do).
-* **Smoke** (`SAFEPDF_VIEWER_SMOKE_MODE=wheelflow`, case 1o): bursts of 12 px
+* **Smoke** (`LEANPDF_VIEWER_SMOKE_MODE=wheelflow`, case 1o): bursts of 12 px
   `<TouchpadScroll>` events with sideways jitter and of third-notch `<MouseWheel>` events, 8 ms
   apart (and, since 10.c2, of `<Button-5>` presses), through five pages in every view mode at Page Width and in the single page at Page
   Fit; trace of (event, ms, page, top) in `wheelflow-trace.txt`. On `arxiv-1706.03762.pdf`
@@ -593,7 +593,7 @@ starts).
   mode the one row is centred when it fits, as the single page always was), each centred
   horizontally; the scroll region is at least the window. Every page on the canvas has a white
   frame with a 1 px border (the placeholder until its image arrives), its own photo
-  `::safepdf::pgN` and canvas image item (tags `pageframe fN`, `pimg pN`; a page that fails to
+  `::leanpdf::pgN` and canvas image item (tags `pageframe fN`, `pimg pN`; a page that fails to
   render shows the error as text in its frame, tag `perr eN`).
 * **Zoom**: one zoom for the layout, chosen for the current page. The fit modes (Automatic
   Zoom, Page Fit, Page Width) use the page's size in the single and continuous modes and twice
@@ -632,7 +632,7 @@ starts).
   the edit bubble, search hits (all pages on screen; the current hit is scrolled into view),
   the outline, Ctrl+G, history (page and scroll fractions) and the page field work as in the
   single-page view.
-* **Render time** (`SAFEPDF_VIEWER_SMOKE_MODE=scroll`, the 15-page `arxiv-1706.03762.pdf` at
+* **Render time** (`LEANPDF_VIEWER_SMOKE_MODE=scroll`, the 15-page `arxiv-1706.03762.pdf` at
   Automatic Zoom 125 % in a 1900×940 window, outline open, Xvfb, scrolled top to bottom with
   wheel notches, every page in view rendered before the next notch): continuous 15 renders,
   3.88 s rendering (≈ 259 ms per page), 3.81 s wall time for 231 notches, at most 4 photos
@@ -731,8 +731,8 @@ process: the `worker` executable (`SRC/LEAN/CODE/SafePdf/Shell/Worker/`, task 12
   process. Startup data are **flags** parsed before `Sandbox.prepare` (the fonts are read
   before confinement and the worker reads no environment; `Protocol.StartConfig`,
   `Viewer.workerStart`): `--limits=HEX` (the viewer's `Limits`, `limitsC` in hex,
-  `limitsOfHex_limitsHex`), `--no-subst` (`SAFEPDF_SUBST_FONTS=0`), `--home=DIR` (`$HOME`, for
-  `~/Library/Fonts`), `--font-dir=DIR` per `$SAFEPDF_FONT_DIR` entry, `--test-stall-ms=N`,
+  `limitsOfHex_limitsHex`), `--no-subst` (`LEANPDF_SUBST_FONTS=0`), `--home=DIR` (`$HOME`, for
+  `~/Library/Fonts`), `--font-dir=DIR` per `$LEANPDF_FONT_DIR` entry, `--test-stall-ms=N`,
   and since 12.3 `--mem-limit-mib=N` / `--cpu-limit-s=N` (the resource fences, "Budgets and
   ceilings" below) and `--test-spin-ms=N`; an unknown argument ends the worker with status 5. So the worker searches exactly the fonts the
   viewer would, and no render stays in-process for its layers state or font configuration.
@@ -743,7 +743,7 @@ process: the `worker` executable (`SRC/LEAN/CODE/SafePdf/Shell/Worker/`, task 12
     then holds the preview's bytes, while text and links are read from the opened document);
   * everything, when the worker executable is missing (a build of only `viewer`; the status
     line says `no document worker at …: pages render in this process`) or with
-    `SAFEPDF_VIEWER_WORKER=0` (for comparisons). This fallback keeps development builds
+    `LEANPDF_VIEWER_WORKER=0` (for comparisons). This fallback keeps development builds
     usable; a release should ship the worker and could refuse instead.
   * The macOS FFI shell (`SRC/LEAN/CODE/SafePdf/Shell/Ffi`, task 11.x) keeps rendering in-process until 11.2
     decides.
@@ -753,7 +753,7 @@ process: the `worker` executable (`SRC/LEAN/CODE/SafePdf/Shell/Worker/`, task 12
   1m `async` case's slow page at 150 % finished after 4.1 s through the worker, 4.3 s on the
   8.8 threads. While a render runs the Tk event loop keeps going: the smoke's 10 ms heartbeat
   never missed more than 16 ms.
-* **Test hook** (`SRC/LEAN/CODE/SafePdf/Shell/Worker/TestHooks.lean`): `SAFEPDF_WORKER_TEST_STALL_MS=N` in a
+* **Test hook** (`SRC/LEAN/CODE/SafePdf/Shell/Worker/TestHooks.lean`): `LEANPDF_WORKER_TEST_STALL_MS=N` in a
   session's test environment (`Worker.Session.setEnv`, only the smoke step) becomes the
   worker's `--test-stall-ms=N` flag: it sleeps `N` ms before every render. The worker's own
   environment stays empty (Lean 4.36's `IO.Process.spawn` crashes the child when
@@ -817,7 +817,7 @@ process: the `worker` executable (`SRC/LEAN/CODE/SafePdf/Shell/Worker/`, task 12
   deferred (`State.photoDeferred`, left out of `missingPages`, so not rendered again) until a
   photo is released. Two pages at the pixel cap always fit (`two_pages_fit_photos`), so in the
   vertical modes the pages in view are never refused; four pages in view at the cap (the
-  facing modes at deep zoom) can be. Tint photos (`::safepdf::tint_*`, at most a dozen
+  facing modes at deep zoom) can be. Tint photos (`::leanpdf::tint_*`, at most a dozen
   box-sized ones) and the icons are not counted.
 * **Pixel cap (12.3b).** A page image has at most 10 Mpx (`pagePixels`). Measured on the
   Transformer paper at `tk scaling` 1.334 (macOS 26): with 2²⁶ px a 600 % page was 31 Mpx and
@@ -903,7 +903,7 @@ back from a file with its own id).
 * **Colours**: PDF.js's highlight palette (`web/app_options.js`, `highlightEditorColors`):
   yellow `#FFFF98` (default), green `#53FFBC`, blue `#80EBFF`, pink `#FFCBE6`, red `#FF4F5F`.
   The colour menus (Edit → Highlight colour, the context menu's Highlight cascade) show a
-  swatch per colour and share one radio variable (`::safepdf::hlColor`): the checked colour is
+  swatch per colour and share one radio variable (`::leanpdf::hlColor`): the checked colour is
   the current one (the Highlight pop-over's swatches set it too, 9.8).
 * **Highlight**: select text (drag, double-click, Ctrl+A), then the toolbar's Highlight
   button, `h`, Edit → Highlight selection, or a colour in a colour menu (which also makes it
@@ -1020,7 +1020,7 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   allowed on request). Open… and Import keep their filters (Tk's open panel uses a 240 pt
   pop-up inside its 300 pt view); they start in the opened file's folder (9.r6; Open… with
   no document open keeps Tk's choice) and a cancelled Open… says `open cancelled`.
-* **Dialogs**: the three-way questions are `::safepdf::choose` (a modal Tk dialog; the default
+* **Dialogs**: the three-way questions are `::leanpdf::choose` (a modal Tk dialog; the default
   button has the focus first; Return or keypad Enter presses the **focused** button — 9.r6:
   it used to run the default even after Tab to Cancel —, Space too, Escape and the close
   button Cancel; the focus goes back where it was). Button order (`Save.unsavedButtons`,
@@ -1091,7 +1091,7 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   **Save / Don't Save / Cancel** (`Viewer.confirmDiscard`, `Save.unsavedQuestion`): Close
   (Ctrl+W, File → Close), Quit (File → Quit, Ctrl+Q, the window's close button
   `wm protocol . WM_DELETE_WINDOW`, and on macOS the application menu's Quit / Cmd+Q through
-  `proc ::tk::mac::Quit`) — all quitting goes through the one Tcl proc `::safepdf::quit` —,
+  `proc ::tk::mac::Quit`) — all quitting goes through the one Tcl proc `::leanpdf::quit` —,
   and Open… (another file). Save saves (into the opened file without a second question, since
   the prompt says so) and then goes on; Don't Save discards the marks and leaves the file untouched;
   Cancel, or a Save that fails or is cancelled, keeps the document open (`Save.closeGoesOn`).
@@ -1302,19 +1302,19 @@ the extracted glyphs ([safety.md](safety.md) §5, proof gap 13).
   height. Bands only grow, so tightly set lines whose bands overlap stay as they are; rotated
   and vertical lines keep their selected glyphs' run box (`Select.rangeBoxes`) and are not
   joined. Band edges are rounded to the nearest pixel, so joined bands share a pixel edge. The
-  bands are translucent photo items (`::safepdf::tint`, `#3874f2` at 35 %) on **both**
+  bands are translucent photo items (`::leanpdf::tint`, `#3874f2` at 35 %) on **both**
   platforms; copy and search ranges are unchanged. Checked by `#guard`s in `Select` and the
   theorems `shape_covers`, `bandAt_covers` (bands cover every selected glyph box) and
   `bandAt_meet` (joined bands meet), and by smoke case 10.10 (`sel-bands`). **Highlight
   rendering** (task 10.10): on X11 the search hits are canvas rectangles stippled 50 %
   (`-stipple gray50`; hits yellow, the current hit orange). Tk Aqua has no
   stipples (they used to be outlines there), so on macOS each box is a canvas **image item
-  showing a translucent photo** (`::safepdf::tint`): the colour at alpha 35 % for the
+  showing a translucent photo** (`::leanpdf::tint`): the colour at alpha 35 % for the
   selection (`#3874f2`, over white ≈ `#b9cefa`) and 50 % for hits (`#ffff00`, current
   `#ffa500`), `Viewer.Tint`. Tk composites the photo's alpha over the page image, so glyph ink
   stays visible and paper is tinted. One photo per colour, alpha and pixel size is shared by
   every box of that size (smoke case 10.10 allows at most 12 photos for 561 hits of one word); after each overlay
-  redraw `::safepdf::tintGc` deletes the photos no item shows (`image inuse`). A single
+  redraw `::leanpdf::tintGc` deletes the photos no item shows (`image inuse`). A single
   page-sized overlay image composited in Lean was rejected: it costs O(page pixels) per redraw
   (≈ 150 ns/px for Lean compositing, ~130 ms on a 612 × 792 pt page at 133 %, on every drag
   motion), the per-box photos O(boxes). X11 keeps the stipples for search hits (Tk's X11 alpha
@@ -1324,11 +1324,11 @@ the extracted glyphs ([safety.md](safety.md) §5, proof gap 13).
   with an opacity below 88 % are stippled on X11 and opaque on Aqua. **Tk 8.6** (task 10.c1;
   Ubuntu 24.04's `tk-dev`, the Linux CI) takes no `#RRGGBBAA` in `photo put` ("can't parse
   color") and has no `get -withalpha`: at start the viewer probes `put` once
-  (`::safepdf::tintRgba`); without it `::safepdf::tintFill` builds a one-pixel 8-bit RGBA PNG in
-  Tcl (`zlib`, `binary`; `::safepdf::rgbaPng`) and tiles it over the photo with
+  (`::leanpdf::tintRgba`); without it `::leanpdf::tintFill` builds a one-pixel 8-bit RGBA PNG in
+  Tcl (`zlib`, `binary`; `::leanpdf::rgbaPng`) and tiles it over the photo with
   `copy -to … -compositingrule set`. Tk 8.6 reads PNG alpha and blends partly transparent
   photos on X11, so the selection looks the same. The smoke probes read pixels through
-  `::safepdf::pixel` (a one-pixel PNG decoded in Tcl on Tk 8.6). `SAFEPDF_TINT_PNG=1` forces
+  `::leanpdf::pixel` (a one-pixel PNG decoded in Tcl on Tk 8.6). `LEANPDF_TINT_PNG=1` forces
   both Tk 8.6 paths, so they can be checked on Aqua.
 * **Ctrl+C** (or the right-button menu: Copy, Select All on Page, Find…) copies the selected text
   (`Select.rangeText`) with `clipboard clear; clipboard append -- TEXT`, the text one word
@@ -1434,9 +1434,9 @@ links. Continuous scrolling: see *View modes (9.3)*.
 
 | File | Role |
 |---|---|
-| `SRC/NATIVE/c/tk_shim.c` | Tcl interpreter, Tk init, `::safepdf::emit` → Lean callback, `Tk_PhotoPutBlock` from an RGBA `ByteArray`, event loop. Adapted from bib-lean's `c/tk_shim.c`. |
+| `SRC/NATIVE/c/tk_shim.c` | Tcl interpreter, Tk init, `::leanpdf::emit` → Lean callback, `Tk_PhotoPutBlock` from an RGBA `ByteArray`, event loop. Adapted from bib-lean's `c/tk_shim.c`. |
 | `SRC/LEAN/CODE/SafePdf/Shell/App/Shim.lean` | `@[extern]` bindings and the exported dispatcher `safepdf_gui_dispatch`. Only the `viewer` executable may import it; since task 17.4b only the interpreter's Tk backend (`SRC/LEAN/CODE/SafePdf/Shell/Run/Tk.lean`) calls them. |
-| `SRC/LEAN/CODE/SafePdf/Shell/Run/Tk.lean` | The Tk backend of the interpreter (task 17.4b): `Run.Backend` filled from the shim (Tcl eval, photos, the emit handler, the event loop), the file and choice dialogs (`Op.askOpen`/`askSave`/`askChoice`, rendered by the viewer's `::safepdf::ask*`/`choose` procs), `file writable` and the permission copy of an atomic write. An interpreter module: raw IO allowed. |
+| `SRC/LEAN/CODE/SafePdf/Shell/Run/Tk.lean` | The Tk backend of the interpreter (task 17.4b): `Run.Backend` filled from the shim (Tcl eval, photos, the emit handler, the event loop), the file and choice dialogs (`Op.askOpen`/`askSave`/`askChoice`, rendered by the viewer's `::leanpdf::ask*`/`choose` procs), `file writable` and the permission copy of an atomic write. An interpreter module: raw IO allowed. |
 | `SRC/LEAN/CODE/SafePdf/Shell/App/Ops.lean` | One-operation `App` helpers with the names of the `IO` functions they replace (`App.getRef`, `App.asTask`, `App.monoNanosNow`, …). |
 | `SRC/LEAN/CODE/SafePdf/Shell/App/Tcl.lean`, `TclLemmas.lean` | Tcl scripts as data and the proof that `Tcl.quote` is injection-free (`parseWordStr_quote`, `parseScript_render`, …). Copied from bib-lean `BibLean/Gui/Tcl.lean` + `Tcl/Lemmas.lean`. Built by default (lib `SafePdfApp`). |
 | `SRC/LEAN/CODE/SafePdf/Shell/App/View.lean` | Tk-free viewing logic with `#guard` checks: zoom modes/steps/cap, C2 re-anchoring (`reanchor`, `reanchor_self`), Tcl number parsing, wheel scrolling across pages (`wheelStep`, `wheelPages`, 9.2, 9.r1), view modes (9.3: spreads, paging by spread, page layout, visible and wanted pages, page at a point, scroll positions, fit box; theorems `mem_spreadPages`, `nextPage_spread`, `stack_pairwise`), the LRU page cache. |
@@ -1472,7 +1472,7 @@ viewer closes both:
   also removes the application from the display's registry, so `winfo interps` elsewhere no
   longer lists it and `send tk …` fails with "no application named". (Setting `tk appname`
   would register it again and re-create `send`; the viewer never does.) The **test hook**
-  `SAFEPDF_VIEWER_DRIVE=1` keeps `send`, but only in the test executable `viewer-test` (task
+  `LEANPDF_VIEWER_DRIVE=1` keeps `send`, but only in the test executable `viewer-test` (task
   17.4a, below), which sets the shim's option through `Shim.setTestOptions` before Tk starts:
   `SRC/TOOLS/viewer-corpus.sh` runs it with the hook because its driver works through `send`.
   The shipped `viewer` never calls it: it always deletes `send`.
@@ -1508,12 +1508,12 @@ scripted X11 file dialog still returns the document.
 
 Reviewed and found safe (all data reaches Tcl as quoted words of `Tcl.cmd` via `Viewer.run`,
 or as variables inside constant procs, never as script): document and outline titles
-(`wm title`, `.ol.t insert` in `fillOutline`), link URIs (`::safepdf::askUri` inserts them into
+(`wm title`, `.ol.t insert` in `fillOutline`), link URIs (`::leanpdf::askUri` inserts them into
 a text widget by variable; `clipboard append --`), file names (title, status line, dialogs'
-`-initialdir`/`-initialfile` through `::safepdf::askSavePath`/`askXfdf*` arguments), note and
-comment text (`::safepdf::noteEdit` inserts it by variable; it comes back as one `emit` word),
+`-initialdir`/`-initialfile` through `::leanpdf::askSavePath`/`askXfdf*` arguments), note and
+comment text (`::leanpdf::noteEdit` inserts it by variable; it comes back as one `emit` word),
 XFDF content (parsed in Lean, `Xfdf.readFile`; only marks reach Tk, as above), search and
-go-to text (`emit … $::safepdf::query` is one word), render errors (`-text` of a canvas item).
+go-to text (`emit … $::leanpdf::query` is one word), render errors (`-text` of a canvas item).
 Every `after`/`-command`/`bind` script is a constant (`Menu.Cmd.script`, `Toolbar` tool
 scripts name constant icons), Tcl-side `expr` calls are braced, and the toolbar's
 `uplevel #0` runs only the constant command stored when the button was built. Other X-level
@@ -1542,9 +1542,9 @@ reads the opened file's grant; metadata questions (`query`: exists, folder, writ
 name) name only granted paths and their folders. `file writable`/`file attributes` are no
 longer in the program's Tcl stream (they are the backend's `writable`/`copyMode`). Data words
 next to deeply scanned commands go through a variable: the window title (`setTitle`:
-`set ::safepdf::title …`, then the constant `wm title . $::safepdf::title`) and the clipboard
+`set ::leanpdf::title …`, then the constant `wm title . $::leanpdf::title`) and the clipboard
 text; a data word equal to a refused word (a copied word `open`) is sent as character codes to
-the constant proc `::safepdf::setCodes` (`Viewer.setVar`). A data word equal to `open`, `file`,
+the constant proc `::leanpdf::setCodes` (`Viewer.setVar`). A data word equal to `open`, `file`,
 `exec`, `socket` or `send` as a plain argument of any other command is still refused by the
 monitor: the event's handler shows the refusal in the status line. Outline titles are not
 affected: they are sent with a trailing newline, so the word is `open\n`. Clock, randomness (the IV seed: `randomBytes`), environment (the fixed `EnvKey` set),
@@ -1563,9 +1563,9 @@ count: "N font files read at startup"; the list is complete). `Menu.panel_eq_fsO
 these rows are the rows of the trace's file projection (`Effect.filesTouched_eq_fsOps`:
 `c.mon.log = c.trace.flatMap Event.files` in every reachable configuration), so the panel shows
 the files the viewer touched, all of them, and nothing else. Rows and summary go to Tcl as data in
-variables (`Viewer.setVar`, `::safepdf::filesRows`/`filesSum`), so a path holding `open`,
+variables (`Viewer.setVar`, `::leanpdf::filesRows`/`filesSum`), so a path holding `open`,
 `[exec]` or `$x` never makes the monitor refuse the panel; the window's procedure
-`::safepdf::filesPanel` (`Menu.filesPanelScript`, `#guard`ed against the check) is a constant.
+`::leanpdf::filesPanel` (`Menu.filesPanelScript`, `#guard`ed against the check) is a constant.
 It is refreshed each time it is opened. The entry is not a `Menu.Cmd` (the command table is the
 macOS C API's `safepdf_cmd`): the viewer appends it to the Help menu (`Menu.filesEntryCmds`).
 The worker is a separate process with its own monitor (its startup font read, before
@@ -1594,10 +1594,10 @@ screenshot (`import`) and memory (`ps`) helpers are not in the shipped `viewer`:
 the viewer plus the drivers and is never shipped. The seam is `Viewer.Hooks`: `Viewer.main`
 takes a hooks record (the smoke directory and mode, the aqua mapping, the worker deadline, the
 step driver, extra usage lines); the shipped `viewer` passes the empty record, `viewer-test`
-fills it from `SAFEPDF_VIEWER_SMOKE`, `SAFEPDF_VIEWER_SMOKE_MODE`, `SAFEPDF_VIEWER_PLATFORM`
-and `SAFEPDF_WORKER_DEADLINE_MS` (`Smoke.hooksOfEnv`). The C shim's test options (keep `send`
-under `SAFEPDF_VIEWER_DRIVE=1`; on macOS the background mode, `SAFEPDF_VIEWER_SMOKE` without
-`SAFEPDF_SMOKE_FOREGROUND=1`, and `SAFEPDF_SMOKE_TRACE_ACTIVATION`) are read by `viewer-test`
+fills it from `LEANPDF_VIEWER_SMOKE`, `LEANPDF_VIEWER_SMOKE_MODE`, `LEANPDF_VIEWER_PLATFORM`
+and `LEANPDF_WORKER_DEADLINE_MS` (`Smoke.hooksOfEnv`). The C shim's test options (keep `send`
+under `LEANPDF_VIEWER_DRIVE=1`; on macOS the background mode, `LEANPDF_VIEWER_SMOKE` without
+`LEANPDF_SMOKE_FOREGROUND=1`, and `LEANPDF_SMOKE_TRACE_ACTIVATION`) are read by `viewer-test`
 too and handed to the shim before Tk starts (`Smoke.shimOptionsOfEnv`,
 `safepdf_tk_test_options`, task 17.6): the shim itself reads no environment. Why: Phase 17's capability claims are about the shipped binary, which
 therefore must not contain a process spawn, a Tk `send` hook or a test-only environment read.
@@ -1605,7 +1605,7 @@ therefore must not contain a process spawn, a Tk `send` hook or a test-only envi
 `SRC/TOOLS/viewer-corpus.sh` run it (every smoke case drives the window through the smoke steps),
 and smoke case `17.4a shipped viewer` checks the shipped `viewer` from outside: none of those
 variable names in its binary (task 17.6: on macOS too, and neither the background-mode
-variables), none in its usage text, and under `SAFEPDF_VIEWER_SMOKE` it
+variables), none in its usage text, and under `LEANPDF_VIEWER_SMOKE` it
 runs no step and keeps running.
 
 **Smoke steps and the monitor** (task 17.4b). `viewer-test` runs the same `Viewer.program`
@@ -1613,18 +1613,18 @@ in an interpreter context it keeps (`Smoke.liveCtx`, with a backend whose event 
 the smoke step before the viewer's handler on a `smoke` event); the smoke steps stay raw `IO`
 and call viewer functions through `MonadLift App IO` in that context, so every operation they
 cause passes the same monitor. Files are opened and imported through the viewer's own dialogs,
-answered by `::safepdf::autoPath` (`Smoke.openPath`, `Smoke.importPath`), so the grants are
+answered by `::leanpdf::autoPath` (`Smoke.openPath`, `Smoke.importPath`), so the grants are
 minted as for a user. At exit `viewer-test` reports the monitor's refusal count and checks
 that a forged grant (a read claimed to be an open dialog's answer) is refused
-(`Smoke.refusalReport`, appended to `$SAFEPDF_SMOKE_REFUSALS`; `SAFEPDF_SMOKE_TRACE=1`
+(`Smoke.refusalReport`, appended to `$LEANPDF_SMOKE_REFUSALS`; `LEANPDF_SMOKE_TRACE=1`
 records the run and prints the refused operations). Smoke case `17.4b zero refusals` requires
 every run to report `refusals 0 forged refused`; `SRC/TOOLS/viewer-corpus.sh` has the same
 threshold (`zero_refusals`).
 
-Builds `viewer`, `viewer-test` and `worker`, then runs `viewer-test` with `SAFEPDF_VIEWER_SMOKE=DIR` (on Linux: uses `$DISPLAY` when
+Builds `viewer`, `viewer-test` and `worker`, then runs `viewer-test` with `LEANPDF_VIEWER_SMOKE=DIR` (on Linux: uses `$DISPLAY` when
 an X server answers, else `xvfb-run -a`; on macOS see below). It ends with a summary: cases
 passed, skipped (with the reason) and failed on this platform (`case_begin NAME` starts a case;
-a new case appended to the script starts with it too). `SAFEPDF_SMOKE_KEEP=1` keeps the work
+a new case appended to the script starts with it too). `LEANPDF_SMOKE_KEEP=1` keeps the work
 directory (printed at the start) for inspection. In smoke mode the viewer drives itself with Tk key
 events (`event generate`) and writes photos and state files (`Viewer.Smoke.smoke`): `f` (fit page;
 the viewer opens in Automatic Zoom), `page-1.ppm`,
@@ -1641,7 +1641,7 @@ and that a non-PDF, `SRC/TEST/adversarial/pages-kids-cycle.pdf` and a missing fi
 normally with the error in the status line.
 
 Selection and search (8.2c) run in a second smoke variant
-(`SAFEPDF_VIEWER_SMOKE_MODE=text`, `Viewer.Smoke.smokeText`) on a generated two-page Helvetica PDF:
+(`LEANPDF_VIEWER_SMOKE_MODE=text`, `Viewer.Smoke.smokeText`) on a generated two-page Helvetica PDF:
 Ctrl+A + Ctrl+C must put exactly the page text of `inspect --view text` (page 1) on the
 clipboard (`clipboard get`), with one highlight rectangle per line; a double click (two
 generated button presses) on `safe` copies `safe`; a drag (press, button-1 motion, release)
@@ -1652,7 +1652,7 @@ Ctrl+F with `ZEBRA  crossing` + Enter must move to page 2 and report `hit 1/1 on
 a highlight; F3 and Shift+F3 wrap to the same hit; an absent phrase reports `not found`;
 Escape removes the highlights.
 
-Navigation (8.2d) runs in a third variant (`SAFEPDF_VIEWER_SMOKE_MODE=nav`,
+Navigation (8.2d) runs in a third variant (`LEANPDF_VIEWER_SMOKE_MODE=nav`,
 `Viewer.Smoke.smokeNav`) on a generated three-page PDF labelled `i`, `ii`, `1` with an outline
 (`Intro`; `Chapter`, a UTF-16 title, `/XYZ 0 400` on page 3; its child `Section`, page 2
 through a named destination in the `/Names` tree), an internal link (to page 3) and a URI
@@ -1667,7 +1667,7 @@ the address; clicking `Section` goes to page 2; at 200 % clicking `Chapter` goes
 with the window top at y = 400 (yview within 0.45–0.53); Ctrl+G `ii` → page 2, `1` → page 3
 (label before number), `nope` → error; F9 hides the panel.
 
-The menubar (9.1) runs in a fourth variant (`SAFEPDF_VIEWER_SMOKE_MODE=menu`,
+The menubar (9.1) runs in a fourth variant (`LEANPDF_VIEWER_SMOKE_MODE=menu`,
 `Viewer.Smoke.smokeMenu`) on the same three-page PDF: the window's `-menu` is `.menubar` with
 File / Edit / View / Go and the expected entries; each action is invoked as
 `.menubar.go invoke {Next page}` and so on: Go → Next, Last, Next at the end (disabled: stays),
@@ -1684,7 +1684,7 @@ the view reaches the bottom and exactly one notch more turns to the top of page 
 notches scroll as far as one notch (within 1.5 px); `<Button-5>`/`<Button-4>` scroll down and
 back; Shift+wheel scrolls horizontally to the right edge and the page stays.
 
-The toolbar and sidebar (9.7) run in a fifth variant (`SAFEPDF_VIEWER_SMOKE_MODE=toolbar`,
+The toolbar and sidebar (9.7) run in a fifth variant (`LEANPDF_VIEWER_SMOKE_MODE=toolbar`,
 `Viewer.Smoke.smokeToolbar`), once on the three-page labelled PDF with an outline and once on the
 two-page PDF without one. It checks: the packed widgets of the three toolbar groups (the
 sidebar toggle with any document since 9.r9); the sidebar open with an outline (panes `.ol .v`, toggle
@@ -1701,7 +1701,7 @@ nothing; clicking the disclosure triangle of `Chapter` hides `Section` and a sec
 shows it again; the toggle button hides the sidebar and shows it again. Since 9.4 Highlight is
 enabled with a document (the disabled-click check uses Comment).
 
-Highlights and notes (9.4) run in a sixth variant (`SAFEPDF_VIEWER_SMOKE_MODE=marks`,
+Highlights and notes (9.4) run in a sixth variant (`LEANPDF_VIEWER_SMOKE_MODE=marks`,
 `Viewer.Smoke.smokeMarks`) on the text PDF of the selection test (substitute fonts off, so page 1 is
 white except the black marker under `safe`), reading the photo's pixels with `photo get`: a
 double click on `world` and the toolbar's Highlight turn its pixels `255 255 152` (yellow);
@@ -1718,7 +1718,7 @@ posted — their entries are invoked directly — so that no menu grab blocks th
 events.)
 
 The selection bubble and the Highlight pop-over (9.8) run in a seventh variant
-(`SAFEPDF_VIEWER_SMOKE_MODE=bubble`, `Viewer.Smoke.smokeBubble`) on the same text PDF: a drag over
+(`LEANPDF_VIEWER_SMOKE_MODE=bubble`, `Viewer.Smoke.smokeBubble`) on the same text PDF: a drag over
 `world` shows the float bubble with its right edge and top at the selection's last point; its
 Highlight button turns the pixels yellow and the edit bubble replaces it; a click on blank
 paper dismisses it; a click on the highlight brings it back and it follows a zoom; its colour
@@ -1735,10 +1735,10 @@ carry `-time` and are spaced past Tk's double-click time where two land close to
 
 Saving (9.5c) runs in the variants `save`, `reopen` and `encrypted` (`Viewer.Smoke.smokeSave`,
 `smokeReopen`, `smokeEncrypted`; questions and the Save As dialog are answered through
-`::safepdf::autoAnswer` / `::safepdf::autoPath`, the last question is kept in
-`::safepdf::lastAsk`). On a copy of the text PDF (mode 640): a highlight on `world` and a
+`::leanpdf::autoAnswer` / `::leanpdf::autoPath`, the last question is kept in
+`::leanpdf::lastAsk`). On a copy of the text PDF (mode 640): a highlight on `world` and a
 note make the title start with `* ` and enable Save (menu entry and toolbar button); Quit,
-Ctrl+W and the window's close button (its `WM_DELETE_WINDOW` script, `::safepdf::quit`)
+Ctrl+W and the window's close button (its `WM_DELETE_WINDOW` script, `::leanpdf::quit`)
 answered Cancel keep everything and each asked the unsaved-changes question; Ctrl+S asks the
 first-overwrite question — Cancel writes nothing, Overwrite writes into `text.pdf` itself (its
 original bytes a prefix) and reopens it (2 saved marks, no `*`, Save disabled; the highlight
@@ -1781,7 +1781,7 @@ drawing and the open Draw pop-over and stays up 20 s for a screenshot.
 
 XFDF (9.11) runs in the variant `xfdf` (`Viewer.Smoke.smokeXfdf`) on a copy of the text PDF: a
 highlight on `world` with a comment and a note at (300, 400); File → Export annotations…
-(answered by `::safepdf::autoPath`) writes `marks.xfdf`, which the script checks for
+(answered by `::leanpdf::autoPath`) writes `marks.xfdf`, which the script checks for
 `<highlight … name="safepdf-mark-1" …><contents>Comment ✓ &lt;&amp;&gt;</contents><popup …
 name="safepdf-mark-1-popup-2" …/></highlight>` and a single `<text>` (the note); every mark is
 deleted (white pixels), `importXfdf` with the file's path brings the three marks back (yellow
@@ -1792,7 +1792,7 @@ already present`; `billion-laughs.xfdf`, `xxe.xfdf`, `undeclared-entity.xfdf` (f
 reader's message, the marks unchanged and the window alive; Acrobat's sample imports 3 marks
 and skips 2.
 
-The view modes (9.3) run in a variant `SAFEPDF_VIEWER_SMOKE_MODE=modes` (`Viewer.Smoke.smokeModes`)
+The view modes (9.3) run in a variant `LEANPDF_VIEWER_SMOKE_MODE=modes` (`Viewer.Smoke.smokeModes`)
 on a generated three-page text PDF (substitute fonts off, so the pages are white): `Alpha` on
 page 1, `Bravo` on page 2, `zebra` on page 3; each mode is chosen by invoking its View menu
 entry. Continuous: three page frames, a scroll region over three pages; generated wheel notches
@@ -1805,7 +1805,7 @@ in the view. Continuous facing (Odd Spreads): pages 1 and 2 in one row, page 3 b
 highlight still drawn. Facing (Page Scrolling): two frames (pages 1, 2), the highlight drawn;
 Next → page 3 alone (Next disabled), Previous → 1|2; at fit page one wheel notch down turns to
 page 3, one up back to 1|2. Even Spreads: page 1 alone, Next → 2|3 (Next disabled), the
-highlight drawn. No Spreads: back to one frame. `SAFEPDF_VIEWER_SMOKE_MODE=scroll` is the
+highlight drawn. No Spreads: back to one frame. `LEANPDF_VIEWER_SMOKE_MODE=scroll` is the
 benchmark above (not run by the script).
 
 The consolidated Phase 9 run (9.6, the M9 clause "a paper reads end-to-end with the wheel in
@@ -1813,7 +1813,7 @@ every view mode; a highlight and a note survive close/reopen inside the PDF" as 
 check) is the variant `m9` (`Viewer.Smoke.smokeM9`) followed by `m9-reopen` (`Viewer.Smoke.smokeM9Reopen`,
 a fresh process). It needs no particular words, so the script runs it on two generated fixtures
 (three and four Helvetica pages, so that the last facing spread is once single and once a pair)
-and on real papers: `SAFEPDF_SMOKE_PAPERS` (space-separated paths; empty skips), by default the
+and on real papers: `LEANPDF_SMOKE_PAPERS` (space-separated paths; empty skips), by default the
 git-ignored `SRC/TEST/corpus/files/arxiv-1706.03762.pdf` when it exists (copy it from the corpus). The
 run checks: the menubar is attached with File / Edit / View / Go and every command of
 `Menu.Cmd.all` sits at its `Menu.locate` index with its label; the toolbar page box (Enter on
@@ -1840,8 +1840,8 @@ pages 1…15 in 72 notches (single page, Automatic Zoom), 186 (continuous), spre
 (facing) and 42 (continuous facing); the whole M9 pair runs in about 4 s.
 
 The `wheelflow` case (9.r1, `Viewer.Smoke.smokeWheelFlow`, script case 1o) runs on the four-page M9
-fixture and the M9 papers, opened **without** `SAFEPDF_VIEWER_VIEW` (every other case of the
-script runs with `SAFEPDF_VIEWER_VIEW=single`, the view it was written for): the file must
+fixture and the M9 papers, opened **without** `LEANPDF_VIEWER_VIEW` (every other case of the
+script runs with `LEANPDF_VIEWER_VIEW=single`, the view it was written for): the file must
 open in Vertical Scrolling, No Spreads (state and both radio variables); then the bursts
 described under *Wheel scrolling across pages* must reach page 5 (or the last page) in every
 view mode without going back, without a run of motionless events longer than the page-turn
@@ -1867,7 +1867,7 @@ popup.
 
 Screenshots for comparison with the reference can be taken under Xvfb at the reference size,
 e.g. `Xvfb :97 -screen 0 1900x940x24 &`, then
-`DISPLAY=:97 SAFEPDF_VIEWER_GEOMETRY=1900x940 .lake/build/bin/viewer FILE.pdf &` and
+`DISPLAY=:97 LEANPDF_VIEWER_GEOMETRY=1900x940 .lake/build/bin/viewer FILE.pdf &` and
 `DISPLAY=:97 import -window root shot.png` (ImageMagick).
 
 The `async` case (8.8, `Viewer.Smoke.smokeAsync`) opens `viewer-smoke-pdf.py --slow 3000` (page 1:
@@ -1887,8 +1887,8 @@ field, the overflow menu, `.` and fresh probe widgets carry none of the resource
 the entries, posts the menu and runs keyboard traversal; the `wish` checks that it got the
 resources itself (control), lists `winfo interps` (only itself) and tries `send` to every
 interpreter and to `tk`/`viewer`/`safe-pdf` (all fail); no `pwned` file. A second run with
-`SAFEPDF_VIEWER_DRIVE=1` must reach the viewer through `send`: the viewer then renames itself
-`safepdf-lock-PID` and records it (`appname` in `lockdown.txt`), the `wish` sends to exactly that
+`LEANPDF_VIEWER_DRIVE=1` must reach the viewer through `send`: the viewer then renames itself
+`leanpdf-lock-PID` and records it (`appname` in `lockdown.txt`), the `wish` sends to exactly that
 name with `send -async` and the script creates a file `sent` (10.19). On Aqua the lockdown half
 tries only `tk`/`viewer`/`safe-pdf` (`winfo interps` lists every Tk interpreter of the user,
 also other runs'), and when the control fails while a baseline `send` between two plain `wish`
@@ -1899,7 +1899,7 @@ otherwise "X server insecure", silently for `-async`): the drive run first print
 server's `xhost` list (`xhost:` lines) and removes other entries, and when the file does not
 appear the `wish` tries a synchronous `send` and prints its result (`send-sync`, task 10.c1:
 the first Linux CI run, Tk 8.6, saw the async send accepted and never run). Task 10.c2: the
-second CI run had the synchronous send come back from the viewer (`0 8.6.14 safepdf-lock-PID`)
+second CI run had the synchronous send come back from the viewer (`0 8.6.14 leanpdf-lock-PID`)
 while the file still never appeared. Best explanation: on X11 `send -async` is a property
 change that stays in Xlib's output buffer until the client flushes it, and the `wish` only
 polled with `after 50` (which never flushes); it now calls `update` after the send and in its
@@ -1910,17 +1910,17 @@ lockdown half is unchanged: there every send must fail.
 The `keys` case (9.r3, `Viewer.Smoke.smokeKeys`, case 1o) runs on the text PDF twice: as installed
 (X11: `Ctrl+…` menu and context-menu accelerators, the Control bindings, no `<Command-…>`
 binding, no `::tk::mac::Quit`, Save tooltip `Save (Ctrl+S)`, Ctrl+A selects) and with
-`SAFEPDF_VIEWER_PLATFORM=aqua` (honoured only in smoke mode; it installs the macOS mapping
+`LEANPDF_VIEWER_PLATFORM=aqua` (honoured only in smoke mode; it installs the macOS mapping
 on X11, where Tk's `Command` modifier is Meta): `Command-O`/`Command-S`/`Command-Shift-S`/
 `Command-Q`/`Command-+`/`Command-[` labels (`Option-Left` before 10.9), `<Command-Key-s>`, `<Command-Key-S>` and
 `<Shift-Command-Key-s>` bound to Save / Save As, `<Command-Key-q>` on `.` and in the find bar,
-`::tk::mac::Quit` = `::safepdf::emit quit`, tooltip `Save (⌘S)`, and a generated
+`::tk::mac::Quit` = `::leanpdf::emit quit`, tooltip `Save (⌘S)`, and a generated
 `<Command-Key-a>` selects all (status `… (⌘C copies)`); task 10.9 adds the labels
 `Command-Option-G` (Go to page), `Command-Up`, `Command-]`, `Control-Command-S`, `Command-L`, the
 bindings `<Command-Key-g>` / `<Command-Key-G>` (find next / previous, also in the find bar),
 `<Option-Command-Key-g>` and `<Control-Key-g>` (Go to page), `<Command-Key-bracketleft>`,
 `<Command-Key-Up>`, `<Control-Command-Key-s>`, `<Command-Key-l>`, `<Command-Key-9>` and the
-⌘. body of `::safepdf::cancelBind` — and on X11 their absence, `Ctrl+G`/`Home`/`Alt+Right`/
+⌘. body of `::leanpdf::cancelBind` — and on X11 their absence, `Ctrl+G`/`Home`/`Alt+Right`/
 `F9`/`Shift+R` labels and an empty `cancelBind`. Both runs check the six icon images
 (16–512 px) and, when `xprop`/`xwininfo` are installed, that the toplevel's wrapper carries
 `_NET_WM_ICON` starting with `512, 512`.
@@ -1959,7 +1959,7 @@ page 1, outline, toolbar, its file name as title.
 The `thumbs` case (9.r9, `Viewer.Smoke.smokeThumbs`, case 1u) runs on generated files, one line
 per step in `thumbs.txt` (`Viewer.thumbRow`: sidebar shown, panel, mapped view buttons,
 toggle, heading, thumbnails laid out / rendered / kept, visible, highlighted, selected, page,
-`::safepdf::thN` photos): `th-outline.pdf` (60 pages, an outline, page 5 `/Rotate 90`) opens
+`::leanpdf::thN` photos): `th-outline.pdf` (60 pages, an outline, page 5 `/Rotate 90`) opens
 on the outline with the Thumbnails and Document outline buttons and no thumbnail rendered; the
 Thumbnails button shows 60 frames with only the visible thumbnails plus the 3-page margin
 rendered (9 of 60 in the 1200×960 window); page 5's slot is 98×76 (rotated), page 1's
@@ -2032,8 +2032,8 @@ bytes contain no `OCProperties`, `/OCGs`, `/ON`, `/OFF`, catalog or `/OCProperti
 and runs `qpdf --check` on it.
 
 The `savedlg` case (9.r6, `Viewer.Smoke.smokeSaveDialogs`, case 1r) runs on a copy of the text PDF
-alone in a folder, as installed and with `SAFEPDF_VIEWER_PLATFORM=aqua`: the real
-`::safepdf::choose` dialog driven by generated keys (Return on the default, Tab-focus on
+alone in a folder, as installed and with `LEANPDF_VIEWER_PLATFORM=aqua`: the real
+`::leanpdf::choose` dialog driven by generated keys (Return on the default, Tab-focus on
 Cancel + Return → Cancel, Escape, Space on Save As…; focus back on `.c`); Save As… dialog
 options (`-filetypes` only off aqua, `-defaultextension .pdf`, the file's folder, the
 proposed name); a 240-character name; `3453483.3454032-final` → `.pdf` added; `exists` with
@@ -2073,13 +2073,13 @@ for activation again (~1,900 times per run), and with the screen unlocked
 Space). So in background mode the shim (`safepdf_block_activation`, installed before
 `Tk_Init`) overrides, on Tk's `TKApplication`, `setActivationPolicy:` (always Prohibited),
 `activateIgnoringOtherApps:`, `activate` and `unhide:` (no-ops), and on `NSWindow`/`TKWindow`
-`toggleFullScreen:` (no-op). `SAFEPDF_SMOKE_TRACE_ACTIVATION=1` logs every blocked call to
+`toggleFullScreen:` (no-op). `LEANPDF_SMOKE_TRACE_ACTIVATION=1` logs every blocked call to
 stderr with a millisecond timestamp. To check a run, sample the front application and the
 viewer's application type (`lsappinfo list`: `type="BackgroundOnly"` expected, never
 `Foreground`) every ~0.2 s while the script runs; a viewer from your checkout that is ever in
 front must be killed by pid (never `pkill -f viewer`: the user may have their own open).
 
-**Foreground mode** (`SAFEPDF_SMOKE_FOREGROUND=1`, for when nobody uses the machine): the
+**Foreground mode** (`LEANPDF_SMOKE_FOREGROUND=1`, for when nobody uses the machine): the
 windows show on screen and the app is activated, and every check runs with the full aqua
 expectations below. macOS does not let a background process take the keyboard focus from the
 app you are using, so the focus-dependent cases (1q, 1r, 1s, 1t) fail or time out if you work
@@ -2093,7 +2093,7 @@ What differs on Aqua, and how the script handles it:
 * **1l lockdown** runs (Tk Aqua has `send` and reads `~/.Xdefaults`). `winfo interps` lists
   every Tk interpreter of the user, not of one display, so other Tk programs may appear; the
   check instead requires every `send` to fail with "no application named" or inside an
-  interpreter without `::safepdf` (not a viewer).
+  interpreter without `::leanpdf` (not a viewer).
 * **1p keys** and **1r savedlg**: only the aqua variant runs (natively); the X11 variant is
   skipped — Tk Aqua cannot install the X11 mapping or dialog options.
 * **1s opensettings**: page 1 alone in an even spread is checked against the midpoint of
@@ -2211,8 +2211,8 @@ the tool mode → yellow highlight with its edit bubble; `ready.txt` reports `ma
 `bubble: edit`, `popover: 1`, `field: 1 of 15`, `zoom: Automatic Zoom`, `sidebar: true`):
 
     Xvfb :97 -screen 0 1900x940x24 -nolisten tcp &
-    DISPLAY=:97 SAFEPDF_VIEWER_SMOKE=out SAFEPDF_VIEWER_SMOKE_MODE=m9-shot \
-      SAFEPDF_VIEWER_GEOMETRY=1900x940 .lake/build/bin/viewer SRC/TEST/corpus/files/arxiv-1706.03762.pdf &
+    DISPLAY=:97 LEANPDF_VIEWER_SMOKE=out LEANPDF_VIEWER_SMOKE_MODE=m9-shot \
+      LEANPDF_VIEWER_GEOMETRY=1900x940 .lake/build/bin/viewer SRC/TEST/corpus/files/arxiv-1706.03762.pdf &
     # when out/ready.txt exists:
     DISPLAY=:97 import -window root ours.png
     convert ref.png ours.png … +append m9-side-by-side.png   # ImageMagick, labels spliced on top

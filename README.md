@@ -224,7 +224,7 @@ The original roadmap through milestone M12 is complete and merged. The
     reason). The GUI process still reads and parses the file itself (page tree, page labels,
     open settings, attachments, layers, Save), and it is not sandboxed (the macOS app is
     signed ad hoc, with no entitlements). Without the worker executable, or with
-    `SAFEPDF_VIEWER_WORKER=0`, the Tk viewer renders in its own process;
+    `LEANPDF_VIEWER_WORKER=0`, the Tk viewer renders in its own process;
   * memory is budgeted per user operation;
   * every encrypted save gets fresh random IVs;
   * the viewer shows when a file was repaired or encrypted, and flags text that is hidden on

@@ -117,5 +117,5 @@ python3 -I SRC/TEST/fixtures-write/encrypted/generate.py --check   # qpdf fixtur
 
 Single files: `lake env lean SRC/LEAN/CODE/SafePdf/Core/Crypt/Aes.lean` (and `Md5`, `Sha2`, `Rc4`,
 `Core/Crypt.lean`, `Core/Write/Encrypt.lean`) re-runs that file's vectors after a build.
-`SAFEPDF_WRITE_OUT=DIR lake exe tests` writes the writer's outputs for `qpdf --check` and
+`LEANPDF_WRITE_OUT=DIR lake exe tests` writes the writer's outputs for `qpdf --check` and
 `mutool` inspection.

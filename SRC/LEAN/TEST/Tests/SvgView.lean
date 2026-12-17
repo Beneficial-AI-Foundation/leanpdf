@@ -10,7 +10,7 @@ rectangles, strokes, colours, `q`/`Q`, `cm`, clips and placeholders; a text page
 with the deterministic text and JSON forms of the `ops` view (no timings), a consistency line,
 and the SVG of every page, in sections separated by `--- <name>` lines, and compared with
 `<input>.expected` by `Tests.Golden.runCase` (Plan.md §6 Phase 5, M5 "inspector exports pages
-as SVG rendered from the DisplayList"). `SAFEPDF_GOLDEN_UPDATE=1` regenerates;
+as SVG rendered from the DisplayList"). `LEANPDF_GOLDEN_UPDATE=1` regenerates;
 `python3 -I SRC/TEST/golden/generate_svg.py --check SRC/TEST/golden/svg` checks that every SVG
 section is well-formed XML.
 

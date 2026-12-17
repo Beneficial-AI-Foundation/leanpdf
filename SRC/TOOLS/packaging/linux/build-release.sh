@@ -43,7 +43,7 @@ lake build viewer tests
 #    verified directories; every audited theorem depends only on the three standard axioms).
 # The adversarial suite's wall-clock bounds (2 s per call, 5 s per file) are for a developer machine;
 # on a shared build machine a call took 2010 ms once, so the release build allows three times as long.
-SAFEPDF_TIME_SCALE=3 lake exe tests
+LEANPDF_TIME_SCALE=3 lake exe tests
 SRC/TOOLS/check-hygiene.sh
 
 # 3. Stage. The viewer looks for `worker` next to its own executable.

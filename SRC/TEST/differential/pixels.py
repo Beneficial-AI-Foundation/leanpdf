@@ -13,7 +13,7 @@ Live mode is driven by run.py (`--comparator pixels [--dpi D]`).  Offline:
 IMG is a binary PNM (P5 / P6, maxval 255) or an 8-bit PNG (gray, gray+alpha,
 RGB, RGBA; non-interlaced; filters 0-4), decoded with zlib.
 
-Our side: `SAFEPDF_RASTER_DIR=DIR SAFEPDF_DPI=D inspect --json --view raster FILE`
+Our side: `LEANPDF_RASTER_DIR=DIR LEANPDF_DPI=D inspect --json --view raster FILE`
 writes DIR/page-N.ppm and prints one JSON object per page
     {"page","width","height","dpi","ms","nanos","status","error","file"}
 then {"summary": {...}} (or {"summary": {"path","open","error"}} when the
@@ -296,9 +296,9 @@ def run_ours(inspect, path, outdir, dpi):
     """-> ({page: record}, summary) from the raster view; images in outdir."""
     if not os.path.exists(inspect):
         raise Skip("inspector not built")
-    env = dict(os.environ, SAFEPDF_RASTER_DIR=outdir, SAFEPDF_DPI=str(dpi))
-    env.pop("SAFEPDF_PAGE", None)
-    env.pop("SAFEPDF_RASTER_FORMAT", None)
+    env = dict(os.environ, LEANPDF_RASTER_DIR=outdir, LEANPDF_DPI=str(dpi))
+    env.pop("LEANPDF_PAGE", None)
+    env.pop("LEANPDF_RASTER_FORMAT", None)
     p = subprocess.run([inspect, "--view", "raster", "--json", path], capture_output=True,
                        timeout=TIMEOUT, env=env)
     out = p.stdout.decode("utf-8", "replace")

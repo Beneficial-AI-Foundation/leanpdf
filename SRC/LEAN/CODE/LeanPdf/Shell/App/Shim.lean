@@ -5,7 +5,7 @@ Lean side of `SRC/NATIVE/c/tk_shim.c` (trusted, unverified shell). Adapted from 
 bib-lean's `BibLean/Gui/Shim.lean` (same author/organisation); `photoPut` is new.
 
 The shim owns one Tcl interpreter per process, used only from the thread running `main`.
-Every user event reaches Lean as the Tcl command `::safepdf::emit arg …`, which the shim
+Every user event reaches Lean as the Tcl command `::leanpdf::emit arg …`, which the shim
 forwards to `guiDispatch` as the array of its argument words; `guiDispatch` calls the
 handler installed with `setEmitHandler`. Strings coming back from Tcl have Tcl's NUL
 encoding (`C0 80`) decoded.
@@ -47,7 +47,7 @@ opaque setTestOptions (keepSend background traceActivation : Bool) : IO Unit
 @[extern "leanpdf_tcl_eval"]
 opaque tclEvalRaw (script : @& String) : IO (UInt32 × String)
 
-/-- Raw binding: defines the Tcl command `::safepdf::emit arg …`, which calls
+/-- Raw binding: defines the Tcl command `::leanpdf::emit arg …`, which calls
 `guiDispatch #[arg, …]`. -/
 @[extern "leanpdf_tk_register_emit"]
 opaque registerEmit : IO Unit
@@ -71,14 +71,14 @@ mitigation. False off Windows and when Windows cannot tell. -/
 @[extern "leanpdf_tk_x64_on_arm64"]
 opaque x64OnArm64 : IO Bool
 
-/-- The handler `guiDispatch` forwards every `::safepdf::emit` call to. -/
+/-- The handler `guiDispatch` forwards every `::leanpdf::emit` call to. -/
 initialize emitHandler : IO.Ref (Array String → IO Unit) ← IO.mkRef fun _ => pure ()
 
-/-- Installs the handler for `::safepdf::emit` calls, replacing the previous one. -/
+/-- Installs the handler for `::leanpdf::emit` calls, replacing the previous one. -/
 def setEmitHandler (h : Array String → IO Unit) : IO Unit :=
   emitHandler.set h
 
-/-- Called by the shim for every `::safepdf::emit arg …` (C name `leanpdf_gui_dispatch`)
+/-- Called by the shim for every `::leanpdf::emit arg …` (C name `leanpdf_gui_dispatch`)
 with the argument words. An exception becomes a Tcl error in the Tk callback that emitted
 the message. -/
 @[export leanpdf_gui_dispatch]
@@ -86,7 +86,7 @@ def guiDispatch (args : Array String) : IO Unit := do
   (← emitHandler.get) args
 
 /-- Creates the interpreter, loads Tk, deletes `exec`, `socket` and `send` (task 17.6) and
-registers `::safepdf::emit`. -/
+registers `::leanpdf::emit`. -/
 def init : IO Unit := do
   tkInitRaw (← IO.appPath).toString
   registerEmit

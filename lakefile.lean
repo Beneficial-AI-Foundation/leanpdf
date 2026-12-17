@@ -31,7 +31,7 @@ author/organisation), reduced to Tcl/Tk.
 
 /-- Windows only (task 20.6; ledger Decisions 2026-12-15 (20.1) (c)): the MSYS2 **CLANG64**
 environment the viewer's Tcl/Tk is built in, e.g. `C:/msys64/clang64`. Taken from the
-environment variable `SAFEPDF_CLANG64` (a Windows path, forward slashes allowed), else
+environment variable `LEANPDF_CLANG64` (a Windows path, forward slashes allowed), else
 `C:/msys64/clang64` when that directory exists; `none` off Windows or when neither is there.
 
 CLANG64 because its C runtime and compiler match Lean's Windows toolchain: `lean.exe` imports
@@ -44,7 +44,7 @@ the MinGW C library headers include (`mm_malloc.h`), so the shim needs the envir
 compiler with its own headers. The object is linked by Lean's clang/lld like every other. -/
 def winClang64 : IO (Option FilePath) := do
   unless Platform.isWindows do return none
-  if let some d ← IO.getEnv "SAFEPDF_CLANG64" then
+  if let some d ← IO.getEnv "LEANPDF_CLANG64" then
     unless d.isEmpty do return some d
   let d : FilePath := "C:/msys64/clang64"
   return if ← d.isDir then some d else none
@@ -104,7 +104,7 @@ only the `viewer` executable uses them.
 On Windows (task 20.6) the flags are `tk.pc`'s as they are: `-L<prefix>/lib` and the import
 libraries of the Tcl/Tk 9.0.4 built under MSYS2 CLANG64 from the pinned sources
 (`.github/workflows/windows.yml`, job `windows-viewer`), which Lean's clang/lld links
-directly. Set `PKG_CONFIG_PATH` to `<prefix>/lib/pkgconfig` (and `SAFEPDF_CLANG64` unless
+directly. Set `PKG_CONFIG_PATH` to `<prefix>/lib/pkgconfig` (and `LEANPDF_CLANG64` unless
 MSYS2 is in `C:/msys64`) before the first `lake` call. At run time the Tcl/Tk DLLs must be next
 to the executable or on `PATH`.
 
@@ -230,7 +230,7 @@ Windows (task 20.4; ledger Decisions 2026-12-15 (20.1) (a), (f)): the confinemen
 worker, AppContainer + job object) needs the Windows SDK and C library headers, which Lean's
 sysroot lacks, so the object is compiled with the MSYS2 CLANG64 environment's `clang.exe`
 (`winClang64`, as `tkShim`; its MinGW-w64 headers and UCRT match Lean's toolchain) with
-`-DSAFEPDF_WIN_SDK` (traced, so a change of compiler rebuilds the object). Without a CLANG64
+`-DLEANPDF_WIN_SDK` (traced, so a change of compiler rebuilds the object). Without a CLANG64
 environment it falls back to Lean's clang and the file's stub arm: that worker refuses to serve
 (exit 4), so a Windows `lake build` still needs only the Lean toolchain. Lean's clang/lld links
 the object either way (`workerWinLinkArgs`). -/
@@ -240,7 +240,7 @@ def buildWorkerSandbox (pkg : Package) (oFile : FilePath) (defs : Array String) 
   if Platform.isWindows then
     if let some env ← winClang64 then
       let weak := #["--target=x86_64-w64-windows-gnu", "-I", (← getLeanIncludeDir).toString]
-      return ← buildO oFile src weak (#["-O2", "-Wall", "-Wextra", "-DSAFEPDF_WIN_SDK"] ++ defs)
+      return ← buildO oFile src weak (#["-O2", "-Wall", "-Wextra", "-DLEANPDF_WIN_SDK"] ++ defs)
         (env / "bin" / "clang.exe") getLeanTrace
   buildO oFile src (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
     (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ defs) (← nativeCc) getLeanTrace
@@ -252,10 +252,10 @@ linked into every executable). -/
 target workerSandbox pkg : FilePath := do
   buildWorkerSandbox pkg (pkg.buildDir / "c" / "worker_sandbox.o") #[]
 
-/-- The same file compiled with `-DSAFEPDF_WORKER_PROBE` (adds the TCP probe), for the
+/-- The same file compiled with `-DLEANPDF_WORKER_PROBE` (adds the TCP probe), for the
 test-only `worker-probe` executable. -/
 target workerSandboxProbe pkg : FilePath := do
-  buildWorkerSandbox pkg (pkg.buildDir / "c" / "worker_sandbox_probe.o") #["-DSAFEPDF_WORKER_PROBE"]
+  buildWorkerSandbox pkg (pkg.buildDir / "c" / "worker_sandbox_probe.o") #["-DLEANPDF_WORKER_PROBE"]
 
 /-- Windows only (task 20.4): the import libraries of the confinement object, from Lean's
 sysroot: `advapi32` (tokens, SIDs, privileges), `shell32` and `ole32` (the LocalAppData folder) and `userenv` (the AppContainer profile and SID; linked
@@ -337,7 +337,7 @@ target tkShim pkg : FilePath := do
         under MSYS2 CLANG64 and set PKG_CONFIG_PATH: job windows-viewer of .github/workflows/windows.yml)"
   if Platform.isWindows then
     let some env ← winClang64
-      | error "tk_shim: no MSYS2 CLANG64 environment (set SAFEPDF_CLANG64, e.g. C:/msys64/clang64)"
+      | error "tk_shim: no MSYS2 CLANG64 environment (set LEANPDF_CLANG64, e.g. C:/msys64/clang64)"
     let weak := #["--target=x86_64-w64-windows-gnu", "-I", (← getLeanIncludeDir).toString] ++
       cflags
     buildO oFile src weak #["-O2", "-Wall", "-Wextra"] (env / "bin" / "clang.exe") getLeanTrace
@@ -399,7 +399,7 @@ target macosFfi pkg : FilePath := do
 `lake build tests fuzz` and `lake exe tests` compile neither Tk nor Swift. -/
 
 /-- The native macOS app bundle `SRC/NATIVE/macos/build/SafePdf.app`. Lake builds `macosFfi` and `worker`,
-then runs `SRC/NATIVE/macos/build.sh` with `SAFEPDF_MACOS_LAKE_DONE=1` (the script then skips its own
+then runs `SRC/NATIVE/macos/build.sh` with `LEANPDF_MACOS_LAKE_DONE=1` (the script then skips its own
 `lake build` step, so no `lake build` runs inside this one). `SRC/NATIVE/macos/build.sh` stays the single
 source of the clang/swiftc flags; it also writes `SRC/NATIVE/macos/build/safepdf-mac`,
 `SRC/NATIVE/macos/build/leanpdf_core.o` and `SRC/NATIVE/macos/build/core_test`. Not traced: the script runs on every
@@ -413,7 +413,7 @@ target macosApp pkg : FilePath := do
   (ffi.mix wrk).mapM fun _ => do
     let buildSh := pkg.dir / "SRC" / "NATIVE" / "macos" / "build.sh"
     proc { cmd := "bash", args := #[buildSh.toString], cwd := pkg.dir,
-           env := #[("SAFEPDF_MACOS_LAKE_DONE", some "1")] }
+           env := #[("LEANPDF_MACOS_LAKE_DONE", some "1")] }
     return pkg.dir / "SRC" / "NATIVE" / "macos" / "build" / "SafePdf.app"
 
 /-- The platform viewer: on macOS the native app (`macosApp`; its output is the bundle's path),

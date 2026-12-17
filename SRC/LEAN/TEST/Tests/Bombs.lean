@@ -24,11 +24,11 @@ Every row is checked under two limit sets:
 
 * `small`: `Limits.default` with `maxDecodedStreamBytes` = 1 MiB (always run; fast);
 * `default`: `Limits.default` (256 MiB per stream). Rejecting a bomb under it costs decoding
-  up to 256 MiB first, so this mode runs only when `SAFEPDF_BOMBS_DEFAULT=1` is set.
+  up to 256 MiB first, so this mode runs only when `LEANPDF_BOMBS_DEFAULT=1` is set.
 
 Every call is timed (the result is matched on before the clock is read again) and must finish
 within `boundNs` of its mode. Per-row timing lines are printed in default mode, and in small
-mode with `SAFEPDF_BOMBS_VERBOSE=1`.
+mode with `LEANPDF_BOMBS_VERBOSE=1`.
 
 `Limits.maxDecodedTotalBytes` (per-document accounting, task 4.5) is exercised by the
 `Session` rows (`runSession`): each runs with the mode's limits and the default document budget
@@ -412,14 +412,14 @@ def runMode (mode : Mode) (verbose : Bool) : IO Nat := do
 /-! ## Entry point -/
 
 /-- Run the suite; returns the number of failures. The default-limit mode runs only with
-`SAFEPDF_BOMBS_DEFAULT=1`. -/
+`LEANPDF_BOMBS_DEFAULT=1`. -/
 def run : IO Nat := do
-  let verbose := (← IO.getEnv "SAFEPDF_BOMBS_VERBOSE").isSome
+  let verbose := (← IO.getEnv "LEANPDF_BOMBS_VERBOSE").isSome
   let mut f ← runMode .small verbose
-  if (← IO.getEnv "SAFEPDF_BOMBS_DEFAULT") == some "1" then
+  if (← IO.getEnv "LEANPDF_BOMBS_DEFAULT") == some "1" then
     f := f + (← runMode .default true)
   else
-    IO.println "  bombs [default(256MiB)]: skipped (set SAFEPDF_BOMBS_DEFAULT=1)"
+    IO.println "  bombs [default(256MiB)]: skipped (set LEANPDF_BOMBS_DEFAULT=1)"
   return f
 
 end LeanPdf.Tests.Bombs

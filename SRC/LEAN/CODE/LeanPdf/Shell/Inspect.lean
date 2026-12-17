@@ -34,8 +34,8 @@ with the command line and `cliOutputs` (`Shell.inspectMain`). Its grant flow:
 * each input path is a command-line argument; `Op.cliGrant path false` mints its read grant,
   then the size and folder queries and the capped `Op.readFile` name that grant (a trailing
   argument is tested with `query .pathExists` after its own `cliGrant`);
-* the output paths come from the output variables `SAFEPDF_RASTER_DIR`, `SAFEPDF_SVG_DIR`
-  and `SAFEPDF_STREAM_OUT`: the value read by `Op.getEnv` is the only path `Op.cliGrant p true`
+* the output paths come from the output variables `LEANPDF_RASTER_DIR`, `LEANPDF_SVG_DIR`
+  and `LEANPDF_STREAM_OUT`: the value read by `Op.getEnv` is the only path `Op.cliGrant p true`
   may name, and writes go only to that file or directly inside that folder (`Cli.childGrant`);
 * the substitute fonts (the `raster` view, `View.fonts`) are read once, by the startup
   exception `Op.startupFonts`, before any input; then `Op.endStartup`.

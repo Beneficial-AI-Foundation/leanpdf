@@ -3,7 +3,7 @@
 // visible fast). Never activates the app and never creates a window: the activation policy is
 // Prohibited (main.swift) and the views are drawn off screen into bitmaps.
 // Test build only (task 18.7): SelfTest*.swift are compiled into SRC/NATIVE/macos/build/test/, never into
-// the shipped app; nothing outside them and main.swift's `#if SAFEPDF_TEST_MODES` may use them.
+// the shipped app; nothing outside them and main.swift's `#if LEANPDF_TEST_MODES` may use them.
 //
 // Checks: the chrome tables build (every command in the menubar, every toolbar item), open and
 // its error path, page 1 rendered through leanpdf_doc_render at 1x and 2x with the expected

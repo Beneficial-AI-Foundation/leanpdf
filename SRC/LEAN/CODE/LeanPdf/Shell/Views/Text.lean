@@ -16,7 +16,7 @@ The document is opened in the parse's session (`Pages.docOf`, as the `pages` and
 the text of a page is `Core.Text.extractDocPage limits doc page budget` with the default
 `Core.Text.Options` (reading-order heuristic, invisible text kept). All pages are extracted in
 document order under **one document budget** (`Filter.Budget.init`, threaded from page to
-page, as `svg` with `SAFEPDF_SVG_DIR`); `SAFEPDF_PAGE=N` (1-based) selects one page, extracted
+page, as `svg` with `LEANPDF_SVG_DIR`); `LEANPDF_PAGE=N` (1-based) selects one page, extracted
 with a fresh budget (as `svg`). A page whose contents do not decode is reported with its error
 and empty text.
 
@@ -24,7 +24,7 @@ and empty text.
 
 A header (`file`, `open`, `pages`), then per page a line
 `--- page N: C chars, G glyphs, F U+FFFD, W warnings` (plus `, error: …`) followed by the page
-text as extracted (newlines are the layout's line breaks). With `SAFEPDF_TEXT_GLYPHS=1` each
+text as extracted (newlines are the layout's line breaks). With `LEANPDF_TEXT_GLYPHS=1` each
 page is followed by `--- glyphs page N (item seq x y width size text)` and one line per glyph
 in content order: display-list item index, index in the run, page-space origin, width, font
 size (exact decimals, `Fixed.toDecimal`) and the glyph's text as a JSON string literal. These
@@ -41,7 +41,7 @@ hidden run: `item reason in-text|not-in-text "text"` (`reason` is `render-mode` 
 One object per page `{"page","chars","glyphs","replacement","warnings","error","text"}`
 (`chars` counts Unicode scalar values of `text`, `replacement` the U+FFFD among them, `error`
 is `null` or a message), with `"glyphList": [[item, seq, x, y, width, size, text], …]` added
-when `SAFEPDF_TEXT_GLYPHS=1`. A page with hidden text (task 12.5) adds
+when `LEANPDF_TEXT_GLYPHS=1`. A page with hidden text (task 12.5) adds
 `"invisibleChars": K` (characters of `text` the page does not paint, `Core.Text.hiddenChars`)
 and `"hidden": [{"item", "reason", "invisible": true, "inText", "glyphs", "text"}, …]`, one
 object per hidden run, so differential tooling (which reads `text`) is unaffected and can still
@@ -226,7 +226,7 @@ def errorLines (cfg : Config) (path : String) (result : Except Error Document) (
 /-- The `text` view. -/
 def view : View where
   name := "text"
-  description := "extracted page text (SAFEPDF_PAGE=N for one page; SAFEPDF_TEXT_GLYPHS=1 adds per-glyph positions)"
+  description := "extracted page text (LEANPDF_PAGE=N for one page; LEANPDF_TEXT_GLYPHS=1 adds per-glyph positions)"
   run cfg i := do
     match Pages.docOf cfg.limits i.result with
     | .error e =>
@@ -240,7 +240,7 @@ def view : View where
           match s.trimAscii.toString.toNat? with
           | some n => pure (some n)
           | none =>
-            Cli.eprintln s!"inspect: SAFEPDF_PAGE='{s}' is not a page number; showing all pages"
+            Cli.eprintln s!"inspect: LEANPDF_PAGE='{s}' is not a page number; showing all pages"
             pure none
       match pageOuts cfg doc page with
       | some ps =>

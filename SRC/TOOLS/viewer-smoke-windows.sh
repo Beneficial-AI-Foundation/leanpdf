@@ -8,13 +8,13 @@
 # 2026-12-15 (20.1) (d); Tcl looks for its library relative to its DLL, `<dll dir>/../lib`).
 #
 # Runs cases 1 and 1a of SRC/TOOLS/viewer-smoke.sh on the runner's own desktop (no X server:
-# Tk's Windows backend): `viewer-test` in smoke mode (SAFEPDF_VIEWER_SMOKE=DIR) on the
+# Tk's Windows backend): `viewer-test` in smoke mode (LEANPDF_VIEWER_SMOKE=DIR) on the
 # generated two-page PDF; page 1 must have ink, a key event must reach page 2 (from the
 # prefetch cache), page 2 (/Rotate 90) must be landscape, zoom in/out must scale the image and
 # the ink, rotation must swap the sides. The rest of viewer-smoke.sh needs X11 tools (xdotool,
 # xwininfo, send) and stays Linux/macOS only.
 #
-# Without SMOKE_WORKER, pages render in the viewer process (SAFEPDF_VIEWER_WORKER=0). With
+# Without SMOKE_WORKER, pages render in the viewer process (LEANPDF_VIEWER_WORKER=0). With
 # SMOKE_WORKER=1, the viewer uses the worker.exe next to it, and the run fails if a page was
 # rendered in the viewer's process or the document worker stopped (task 20.7b).
 # Exit 0 when every check passes.
@@ -34,9 +34,9 @@ wwork="$(cygpath -m "$work")"
 
 "$py" -I "$here/viewer-smoke-pdf.py" "$wwork/two.pdf"
 mkdir -p "$work/out"
-if [ "${SMOKE_WORKER:-0}" = 1 ]; then unset SAFEPDF_VIEWER_WORKER; [ -x "$bin/worker.exe" ] || { echo "viewer-smoke-windows: $bin/worker.exe not found" >&2; exit 1; }; else export SAFEPDF_VIEWER_WORKER=0; fi
+if [ "${SMOKE_WORKER:-0}" = 1 ]; then unset LEANPDF_VIEWER_WORKER; [ -x "$bin/worker.exe" ] || { echo "viewer-smoke-windows: $bin/worker.exe not found" >&2; exit 1; }; else export LEANPDF_VIEWER_WORKER=0; fi
 rc=0
-SAFEPDF_VIEWER_VIEW=single SAFEPDF_VIEWER_SMOKE="$wwork/out" \
+LEANPDF_VIEWER_VIEW=single LEANPDF_VIEWER_SMOKE="$wwork/out" \
   timeout "${SMOKE_TIMEOUT:-180}" "$viewer" "$wwork/two.pdf" > "$work/stdout.txt" 2> "$work/stderr.txt" || rc=$?
 echo "=== viewer-test exit code: $rc"
 echo "=== stdout"; cat "$work/stdout.txt"

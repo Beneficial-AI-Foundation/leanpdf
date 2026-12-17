@@ -11,12 +11,12 @@ An interpreter module (`LeanPdf.Shell.Run.*`, where the capability scan allows r
 (`LeanPdf.Shell.App.Shim`). Only this module calls them in the shipped `viewer`.
 
 * `uiInit`: `Tcl_Init`/`Tk_Init`, the belt (task 17.6: `exec`, `socket`, `send` deleted) and
-  `::safepdf::emit`; `tclEval`, `photoPut`, `setEmitHandler`, `mainLoop`, `quit`.
+  `::leanpdf::emit`; `tclEval`, `photoPut`, `setEmitHandler`, `mainLoop`, `quit`.
 * The dialogs render the viewer's own Tcl procedures by `DialogSpec.kind` / `ChoiceSpec.kind`
-  (`::safepdf::askOpenPath`, `askSavePath`, `askXfdfSave`, `askAttachSave`, `askXfdfOpen`, `ask`,
+  (`::leanpdf::askOpenPath`, `askSavePath`, `askXfdfSave`, `askAttachSave`, `askXfdfOpen`, `ask`,
   `choose`,
-  defined by the viewer's constant setup script; their smoke-mode answers `::safepdf::autoPath`
-  and `::safepdf::autoAnswer` stay as they were), else `tk_getOpenFile`/`tk_getSaveFile`. The
+  defined by the viewer's constant setup script; their smoke-mode answers `::leanpdf::autoPath`
+  and `::leanpdf::autoAnswer` stay as they were), else `tk_getOpenFile`/`tk_getSaveFile`. The
   answer becomes a grant in `Run.runPrim` (`Op.askOpen`/`askSave`) or mints one in the monitor
   (`Op.askChoice`), so a file the user picked is the only file the viewer can touch.
 * `writable` is Tcl's `file writable`; `copyMode` copies a replaced file's permissions onto the
@@ -40,7 +40,7 @@ def cmd (words : List String) : IO String :=
   eval (App.Tcl.Script.render ⟨[App.Tcl.cmd words]⟩)
 
 /-- Loads Tcl/Tk (the belt deletes `exec`, `socket`, `send`) and registers
-`::safepdf::emit`. -/
+`::leanpdf::emit`. -/
 def init : IO Unit := do
   LeanPdf.Shell.App.Shim.tkInitRaw (← IO.appPath).toString
   LeanPdf.Shell.App.Shim.registerEmit
@@ -54,8 +54,8 @@ def initialDir (spec : DialogSpec) : List String :=
 /-- The open dialog of `spec`. -/
 def askOpen (spec : DialogSpec) : IO String :=
   match spec.kind with
-  | "xfdf" => cmd ["::safepdf::askXfdfOpen", spec.initialDir.getD "."]
-  | _ => cmd (["::safepdf::askOpenPath", "-parent", ".", "-title", spec.title] ++
+  | "xfdf" => cmd ["::leanpdf::askXfdfOpen", spec.initialDir.getD "."]
+  | _ => cmd (["::leanpdf::askOpenPath", "-parent", ".", "-title", spec.title] ++
       initialDir spec ++ spec.options)
 
 /-- The save dialog of `spec`. -/
@@ -63,18 +63,18 @@ def askSave (spec : DialogSpec) : IO String :=
   let dir := spec.initialDir.getD "."
   let name := spec.initialFile.getD ""
   match spec.kind with
-  | "saveAs" => cmd (["::safepdf::askSavePath", dir, name] ++ spec.options)
-  | "xfdfExport" => cmd (["::safepdf::askXfdfSave", dir, name] ++ spec.options)
-  | "attachment" => cmd (["::safepdf::askAttachSave", dir, name] ++ spec.options)
+  | "saveAs" => cmd (["::leanpdf::askSavePath", dir, name] ++ spec.options)
+  | "xfdfExport" => cmd (["::leanpdf::askXfdfSave", dir, name] ++ spec.options)
+  | "attachment" => cmd (["::leanpdf::askAttachSave", dir, name] ++ spec.options)
   | _ => cmd (["tk_getSaveFile", "-parent", ".", "-title", spec.title] ++ initialDir spec ++
       (match spec.initialFile with | some f => ["-initialfile", f] | none => []) ++ spec.options)
 
 /-- The choice dialog of `spec`: a yes/no message box (`kind = "yesno"`, keys `yes`/`no`) or
-the viewer's `::safepdf::choose`. -/
+the viewer's `::leanpdf::choose`. -/
 def askChoice (spec : ChoiceSpec) : IO String :=
   match spec.kind with
-  | "yesno" => cmd ["::safepdf::ask", "yesno", spec.title, spec.msg]
-  | _ => cmd (["::safepdf::choose", spec.title, spec.msg, spec.dflt, spec.cancel] ++
+  | "yesno" => cmd ["::leanpdf::ask", "yesno", spec.title, spec.msg]
+  | _ => cmd (["::leanpdf::choose", spec.title, spec.msg, spec.dflt, spec.cancel] ++
       spec.buttons.flatMap fun (k, l) => [k, l])
 
 /-- Whether `path` is writable (Tcl `file writable`). -/

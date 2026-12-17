@@ -18,7 +18,7 @@ namespace LeanPdf.Shell.Fonts
 
 open LeanPdf LeanPdf.Core LeanPdf.Shell.Effect
 
-/-- The directories of a `$SAFEPDF_FONT_DIR` value (`:`-separated, empty parts dropped). -/
+/-- The directories of a `$LEANPDF_FONT_DIR` value (`:`-separated, empty parts dropped). -/
 def splitDirs : Option String → List String
   | some d => (d.splitOn ":").filter (!·.isEmpty)
   | none => []
@@ -30,8 +30,8 @@ def Found.ofFace (f : FontFace) : Found :=
   { face := f.face, path := f.path, bytes := f.bytes, index := f.index }
 
 /-- **The substitute table, on the effect layer** (`loadSubstFonts` as an `App` program):
-reads `SAFEPDF_SUBST_FONTS`, `HOME` and `SAFEPDF_FONT_DIR`, then the fonts through
-`Op.startupFonts` (allowed only during startup), and with `SAFEPDF_SUBST_FONTS=report` prints
+reads `LEANPDF_SUBST_FONTS`, `HOME` and `LEANPDF_FONT_DIR`, then the fonts through
+`Op.startupFonts` (allowed only during startup), and with `LEANPDF_SUBST_FONTS=report` prints
 the choice on stderr. -/
 def substFontsApp (limits : Limits) : App Raster.Subst.SubstFonts := do
   let mode ← App.perform (.getEnv .substFonts)

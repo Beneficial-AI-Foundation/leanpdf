@@ -55,7 +55,7 @@ def thumbRow (st : IO.Ref State) (name : String) : IO String := do
     head={← run [".ol.h", "cget", "-text"]} slots={s.thSlots.size} rendered={s.thRendered} \
     have={s.thHave.length} visible={vis.length} first-visible={(vis.head?.map (· + 1)).getD 0} \
     marked={(s.thMarked.map (· + 1)).getD 0} sel={(s.thSel.map (· + 1)).getD 0} \
-    page={s.page + 1} photos={(← run ["image", "names"]).splitOn " " |>.filter (·.startsWith "::safepdf::th") |>.length} \
+    page={s.page + 1} photos={(← run ["image", "names"]).splitOn " " |>.filter (·.startsWith "::leanpdf::th") |>.length} \
     status={← run [".status", "cget", "-text"]}"
 
 /-- Window y in `.ol.th` of the middle of page `p`'s thumbnail, scrolled into view first. -/
@@ -67,7 +67,7 @@ def thumbWinY (st : IO.Ref State) (p : Nat) : IO (Option String) := do
   let some (top, _) ← thumbBand (← st.get) | return none
   return some (toString ((t.y + t.h / 2 : Nat) - (top : Int)))
 
-/-- Smoke steps of task 9.r9 (`SAFEPDF_VIEWER_SMOKE_MODE=thumbs`), started on
+/-- Smoke steps of task 9.r9 (`LEANPDF_VIEWER_SMOKE_MODE=thumbs`), started on
 `th-outline.pdf` (60 pages with an outline, page 5 `/Rotate 90`) next to `th-thumbs.pdf` (60
 pages, `/PageMode /UseThumbs`, no outline) and `th-plain.pdf` (3 pages, nothing). Writes one
 `thumbRow` per step to `thumbs.txt`: opened with the outline and both buttons; the Thumbnails
@@ -82,7 +82,7 @@ def smokeThumbs (st : IO.Ref State) (dir : String) : IO Unit := do
   let mut out : Array String := #[]
   settle st
   out := out.push (← thumbRow st "outline-open")
-  discard <| run ["::safepdf::btnInvoke", ".ol.sw.thumbnails"]
+  discard <| run ["::leanpdf::btnInvoke", ".ol.sw.thumbnails"]
   thumbSettle st
   out := out.push (← thumbRow st "thumbs-open")
   let s ← st.get
@@ -95,7 +95,7 @@ def smokeThumbs (st : IO.Ref State) (dir : String) : IO Unit := do
   thumbSettle st
   out := out.push (← thumbRow st "click-3")
   -- The main view goes to page 40: the highlight follows and is scrolled into view.
-  discard <| run ["::safepdf::emit", "goto", "40"]
+  discard <| run ["::leanpdf::emit", "goto", "40"]
   settle st
   thumbSettle st
   out := out.push (← thumbRow st "main-40")
@@ -115,7 +115,7 @@ def smokeThumbs (st : IO.Ref State) (dir : String) : IO Unit := do
     maxHave := max maxHave (← st.get).thHave.length
   out := out.push s!"{← thumbRow st "scrolled-end"} max-have={maxHave} budget={Sidebar.thumbBudget}"
   -- Rotation: laid out again with the rotated sizes.
-  discard <| run ["::safepdf::emit", "rotate", "cw"]
+  discard <| run ["::leanpdf::emit", "rotate", "cw"]
   settle st
   thumbSettle st
   let s ← st.get
@@ -131,16 +131,16 @@ def smokeThumbs (st : IO.Ref State) (dir : String) : IO Unit := do
   openPath st s!"{base}/th-plain.pdf"
   settle st
   out := out.push (← thumbRow st "plain")
-  discard <| run ["::safepdf::btnInvoke", ".bar.sidebar"]
+  discard <| run ["::leanpdf::btnInvoke", ".bar.sidebar"]
   thumbSettle st
   out := out.push (← thumbRow st "plain-toggle")
-  discard <| run ["::safepdf::btnInvoke", ".bar.sidebar"]
+  discard <| run ["::leanpdf::btnInvoke", ".bar.sidebar"]
   out := out.push (← thumbRow st "plain-toggle2")
   out := out.push "done"
   IO.FS.writeFile ((dir : System.FilePath) / "thumbs.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- Thumbnail performance (task 9.r9, `SAFEPDF_VIEWER_SMOKE_MODE=thumbperf` on any file):
+/-- Thumbnail performance (task 9.r9, `LEANPDF_VIEWER_SMOKE_MODE=thumbperf` on any file):
 reopens the start-up file with the thumbnails panel (as the event loop runs it: Tk events and
 `poll` until the visible thumbnails are shown) and writes `thumbperf.txt`: time to open, to
 the first thumbnail and to every visible one; the longest main-view page change (Next)
@@ -173,7 +173,7 @@ def smokeThumbPerf (st : IO.Ref State) (dir : String) : IO Unit := do
   discard <| run [".ol.th", "yview", "moveto", "0.5"]
   for _ in [0:5] do
     let a ← IO.monoNanosNow
-    discard <| run ["::safepdf::emit", "next"]
+    discard <| run ["::leanpdf::emit", "next"]
     let b ← IO.monoNanosNow
     worst := max worst (b - a)
     discard <| run ["update"]
@@ -214,7 +214,7 @@ def photoMismatch (st : IO.Ref State) : IO Nat := do
   if s.photoPool.used != s.photoTix.foldl (fun a (_, t) => a + t.bytes) 0 then bad := bad + 1
   return bad
 
-/-- **The interleave scenario** (task 12.3, `SAFEPDF_VIEWER_SMOKE_MODE=interleave`, driven by
+/-- **The interleave scenario** (task 12.3, `LEANPDF_VIEWER_SMOKE_MODE=interleave`, driven by
 `SRC/TOOLS/interleave.sh`, which samples the resident memory of this process and of its workers
 meanwhile): reopens the start-up file with the thumbnails panel and runs `rounds` rounds of
 zoom in `zoomSteps` steps (from 75 % to 200 %), two searches (a frequent word and one that is nowhere, which indexes every page under
@@ -254,21 +254,21 @@ def smokeInterleave (st : IO.Ref State) (dir : String) (rounds : Nat := 8) (zoom
   pump 500
   for r in [0:rounds] do
     for _ in [0:zoomSteps] do
-      discard <| run ["::safepdf::emit", "zoom", "in"]
+      discard <| run ["::leanpdf::emit", "zoom", "in"]
       pump 250
     find st ["next", "the"]
     pump 250
     find st ["next", "zqxjkvw"]
     pump 250
     discard <| run [".ol.th", "yview", "moveto", fmtFracFine ((r : Rat) / (rounds : Rat))]
-    discard <| run ["::safepdf::emit", "thView"]
+    discard <| run ["::leanpdf::emit", "thView"]
     pump 250
-    discard <| run ["::safepdf::emit", "next"]
+    discard <| run ["::leanpdf::emit", "next"]
     pump 250
-    discard <| run ["::safepdf::emit", "next"]
+    discard <| run ["::leanpdf::emit", "next"]
     pump 250
     for _ in [0:zoomSteps] do
-      discard <| run ["::safepdf::emit", "zoom", "out"]
+      discard <| run ["::leanpdf::emit", "zoom", "out"]
       pump 250
     let s ← st.get
     log := log.push s!"round {r}: page {s.page + 1} pool-used {s.pool.used} held {s.pool.held.length} jobs {s.jobs.size} thumbs {s.thJobs.size} rss-kib {← rssNow} photo-pool {s.photoPool.used} cache {s.cache.bytes} status {← run [".status", "cget", "-text"]}"
@@ -324,13 +324,13 @@ def smokeInterleave (st : IO.Ref State) (dir : String) (rounds : Nat := 8) (zoom
     ("\n".intercalate (log.toList ++ fields) ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- Smoke steps of the attachments panel (`SAFEPDF_VIEWER_SMOKE_MODE=attach`, task 9.r10), on
+/-- Smoke steps of the attachments panel (`LEANPDF_VIEWER_SMOKE_MODE=attach`, task 9.r10), on
 the generated `att.pdf` (`/PageMode /UseAttachments`, an outline, two files in the
 `/EmbeddedFiles` tree, one external file specification, a file attachment annotation on page
 2) with `outline.pdf` and `noatt.pdf` beside it. Writes `attach.txt`: the panel as opened
 (sidebar, panel, switcher buttons, toggle), the rows before any decoding (name and size
 column) and two tooltips (one probed, `attProbe`); Save attachment as… of every row to
-`save-N.bin` in `DIR` (the dialog answered by `::safepdf::autoPath`; the dialog's proposed
+`save-N.bin` in `DIR` (the dialog answered by `::leanpdf::autoPath`; the dialog's proposed
 name); the refused targets (the opened PDF, a read-only file, a read-only folder, a folder);
 the switcher buttons; the sidebar toggle; a click on the annotation's icon (sidebar closed on
 the outline panel before) selects its row; the other two files (no attachments button). -/
@@ -355,19 +355,19 @@ def smokeAttach (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push (← panelRow "start")
   out := out.push s!"rows: {← rowsNow}"
   let tip (i : Nat) : IO String := do
-    return (← run ["set", s!"::safepdf::attTip(a{i})"]).replace "\n" " / "
+    return (← run ["set", s!"::leanpdf::attTip(a{i})"]).replace "\n" " / "
   out := out.push s!"tip0: {← tip 0}"
   out := out.push s!"tip1: {← tip 1}"
   -- The tooltip's probe decodes data.bin (its size is not in the file).
-  discard <| run ["::safepdf::emit", "attProbe", "0"]
+  discard <| run ["::leanpdf::emit", "attProbe", "0"]
   out := out.push s!"probed: {← rowsNow} tip0={← tip 0}"
   -- Save attachment as… for every row.
   let n := (← st.get).attList.size
   for k in [0:n] do
-    discard <| run ["set", "::safepdf::lastDialog", ""]
-    discard <| run ["set", "::safepdf::autoPath", s!"{dir}/save-{k}.bin"]
-    discard <| run ["::safepdf::emit", "attSave", toString k]
-    let dlg ← run ["lindex", ← run ["set", "::safepdf::lastDialog"], "1"]
+    discard <| run ["set", "::leanpdf::lastDialog", ""]
+    discard <| run ["set", "::leanpdf::autoPath", s!"{dir}/save-{k}.bin"]
+    discard <| run ["::leanpdf::emit", "attSave", toString k]
+    let dlg ← run ["lindex", ← run ["set", "::leanpdf::lastDialog"], "1"]
     out := out.push s!"save-{k}: proposed={dlg} status={← status}"
   -- Refused targets: the opened PDF, a read-only file, a read-only folder, a folder.
   let some pdf := (← st.get).path | return
@@ -377,24 +377,24 @@ def smokeAttach (st : IO.Ref State) (dir : String) : IO Unit := do
   discard <| Run.Tk.cmd ["file", "attributes", s!"{dir}/rodir", "-permissions", "0555"]
   for (nm, target) in [("pdf", pdf), ("ro", s!"{dir}/ro.bin"), ("rodir", s!"{dir}/rodir/x.bin"),
       ("folder", dir)] do
-    discard <| run ["set", "::safepdf::autoPath", target]
-    discard <| run ["::safepdf::emit", "attSave", "0"]
+    discard <| run ["set", "::leanpdf::autoPath", target]
+    discard <| run ["::leanpdf::emit", "attSave", "0"]
     out := out.push s!"refused-{nm}: {← status}"
   discard <| Run.Tk.cmd ["file", "attributes", s!"{dir}/rodir", "-permissions", "0755"]
-  discard <| run ["set", "::safepdf::autoPath", ""]
+  discard <| run ["set", "::leanpdf::autoPath", ""]
   -- The selection's status line and the context menu's entry.
   discard <| run [".ol.at", "selection", "set", "a1"]
   discard <| run ["update"]
   out := out.push s!"select-a1: {← status}"
   out := out.push s!"menu: {← run [".attmenu", "entrycget", "0", "-label"]}"
   -- The switcher and the toggle.
-  discard <| run ["::safepdf::btnInvoke", ".ol.sw.outline"]
+  discard <| run ["::leanpdf::btnInvoke", ".ol.sw.outline"]
   out := out.push (← panelRow "switch-outline")
-  discard <| run ["::safepdf::btnInvoke", ".ol.sw.attachments"]
+  discard <| run ["::leanpdf::btnInvoke", ".ol.sw.attachments"]
   out := out.push (← panelRow "switch-attachments")
-  discard <| run ["::safepdf::btnInvoke", ".bar.sidebar"]
+  discard <| run ["::leanpdf::btnInvoke", ".bar.sidebar"]
   out := out.push (← panelRow "toggle-off")
-  discard <| run ["::safepdf::btnInvoke", ".bar.sidebar"]
+  discard <| run ["::leanpdf::btnInvoke", ".bar.sidebar"]
   out := out.push (← panelRow "toggle-on")
   -- The annotation's icon on page 2: with the sidebar closed on the outline panel, a click on
   -- it opens the attachments panel and selects its row.
@@ -425,7 +425,7 @@ def smokeAttach (st : IO.Ref State) (dir : String) : IO Unit := do
   IO.FS.writeFile ((dir : System.FilePath) / "attach.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- Smoke steps of the layers panel (`SAFEPDF_VIEWER_SMOKE_MODE=layers`, task 9.r11b), on the
+/-- Smoke steps of the layers panel (`LEANPDF_VIEWER_SMOKE_MODE=layers`, task 9.r11b), on the
 generated `oc.pdf` (`/PageMode /UseOC`; one page whose squares and words belong to the groups
 Base (ON), Extra (OFF), Notes (ON), the radio pair English (ON) / French (OFF) under the
 heading "Languages", Locked (locked, ON, nested under Notes), Orphan (ON, not in `/Order`: under
@@ -461,7 +461,7 @@ def smokeLayers (st : IO.Ref State) (dir : String) : IO Unit := do
     for r in s.lyRows do
       let w := s!".ol.ly.c{i}"
       if r.group.isSome then
-        let v ← run ["set", s!"::safepdf::ly({i})"]
+        let v ← run ["set", s!"::leanpdf::ly({i})"]
         parts := parts.push s!"{r.depth}:{← tagText s!"g{i}"}:{v}\
           {if (← run [w, "instate", "disabled"]) == "1" then ":locked" else ""}\
           {if (← run ["winfo", "ismapped", w]) == "1" then "" else ":hidden"}"
@@ -493,7 +493,7 @@ def smokeLayers (st : IO.Ref State) (dir : String) : IO Unit := do
     | .error e => return s!"error {e}"
   -- The thumbnail of page 1 at the Extra square (thumbnail pixels: page point × zoom).
   let thumbPx : IO String := do
-    discard <| run ["::safepdf::btnInvoke", ".ol.sw.thumbnails"]
+    discard <| run ["::leanpdf::btnInvoke", ".ol.sw.thumbnails"]
     thumbSettle st
     let s ← st.get
     let some doc := s.doc | return "-"
@@ -501,7 +501,7 @@ def smokeLayers (st : IO.Ref State) (dir : String) : IO Unit := do
     let x := ((250 : Rat) * z).floor
     let y := (((792 : Rat) - 650) * z).floor
     let px ← try run [thumbPhoto 0, "get", toString x, toString y] catch _ => pure "<none>"
-    discard <| run ["::safepdf::btnInvoke", ".ol.sw.layers"]
+    discard <| run ["::leanpdf::btnInvoke", ".ol.sw.layers"]
     return s!"have={s.thHave.contains 0} px=({px})"
   settle st
   out := out.push s!"{← panelRow "start"} status={← status}"
@@ -522,13 +522,13 @@ def smokeLayers (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"text-french: {← hits}"
   -- The locked group: its disabled checkbox does nothing, nor does the event itself.
   invoke "Locked"
-  discard <| run ["::safepdf::emit", "layer", toString (← rowOf "Locked")]
+  discard <| run ["::leanpdf::emit", "layer", toString (← rowOf "Locked")]
   settle st
   out := out.push s!"locked: {← rowsNow} status={← status}"
   out := out.push s!"px-locked: {← pixels}"
   -- Additional Layers (the groups not in /Order) starts collapsed; opened, Orphan toggles.
   let aRow := ((← st.get).lyRows.findIdx? (·.italic)).getD 9999
-  discard <| run ["::safepdf::emit", "lyToggle", toString aRow]
+  discard <| run ["::leanpdf::emit", "lyToggle", toString aRow]
   out := out.push s!"additional-open: {← rowsNow}"
   invoke "Orphan"
   out := out.push s!"orphan-off: {← rowsNow}"
@@ -537,14 +537,14 @@ def smokeLayers (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"px-orphan-on: {← pixels}"
   -- Collapsing the heading hides its checkboxes; opening shows them again.
   let hRow := ((← st.get).lyRows.findIdx? (·.group.isNone)).getD 9999
-  discard <| run ["::safepdf::emit", "lyToggle", toString hRow]
+  discard <| run ["::leanpdf::emit", "lyToggle", toString hRow]
   out := out.push s!"collapsed: {← rowsNow}"
-  discard <| run ["::safepdf::emit", "lyToggle", toString hRow]
+  discard <| run ["::leanpdf::emit", "lyToggle", toString hRow]
   out := out.push s!"expanded: {← rowsNow}"
   out := out.push s!"thumb-after: {← thumbPx}"
   -- A note saved into the file: the reopen after the save keeps the layers' state.
   smokeNoteAt st 500 100 "layers"
-  discard <| run ["set", "::safepdf::autoAnswer", "overwrite"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "overwrite"]
   sendEvent ".c" "<Control-Key-s>"
   settle st
   out := out.push s!"{← panelRow "saved"} dirty={(← st.get).marks.dirty} status={← status}"
@@ -566,7 +566,7 @@ def smokeLayers (st : IO.Ref State) (dir : String) : IO Unit := do
   IO.FS.writeFile ((dir : System.FilePath) / "layers.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- Smoke steps of delete and undo/redo on marks (`SAFEPDF_VIEWER_SMOKE_MODE=undo`, task 10.7)
+/-- Smoke steps of delete and undo/redo on marks (`LEANPDF_VIEWER_SMOKE_MODE=undo`, task 10.7)
 on a copy of the text PDF of `smokeText` (substitute fonts off: the page is white where the
 words are). `world` is highlighted (Edit → Highlight selection), selected by a click and
 removed with Backspace (white again); Ctrl+Z brings it back (tinted pixels), Ctrl+Shift+Z
@@ -696,7 +696,7 @@ def smokeUndo (st : IO.Ref State) (dir : String) : IO Unit := do
   syncMenus st
   out := out.push s!"note-redo: {← noteText} {← count} {← states}"
   -- 5. Save (Overwrite): the history starts again with the reopened file.
-  discard <| run ["set", "::safepdf::autoAnswer", "overwrite"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "overwrite"]
   sendEvent ".c" "<Control-Key-s>"
   syncMenus st
   let s1 ← st.get
@@ -763,9 +763,9 @@ def smokeUndo (st : IO.Ref State) (dir : String) : IO Unit := do
   IO.FS.writeFile (file "undo.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- The tint photos that exist (`::safepdf::tint`, task 10.10). -/
+/-- The tint photos that exist (`::leanpdf::tint`, task 10.10). -/
 def tintImages : IO Nat := do
-  let l ← run ["lsearch", "-all", "-inline", ← run ["image", "names"], "::safepdf::tint_*"]
+  let l ← run ["lsearch", "-all", "-inline", ← run ["image", "names"], "::leanpdf::tint_*"]
   return (l.splitOn " ").filter (!·.isEmpty) |>.length
 
 /-- Milliseconds (two decimals) of `k` runs of `act`, averaged. -/
@@ -777,7 +777,7 @@ def timeMs (k : Nat) (act : IO Unit) : IO String := do
   let frac := (us % 1000) / 10
   return s!"{us / 1000}.{if frac < 10 then "0" else ""}{frac}"
 
-/-- Smoke steps of the highlight fills (`SAFEPDF_VIEWER_SMOKE_MODE=tint`, task 10.10) on a page
+/-- Smoke steps of the highlight fills (`LEANPDF_VIEWER_SMOKE_MODE=tint`, task 10.10) on a page
 whose first line is `Hello safe world` over a black marker under `safe` (as 1d) and whose
 other lines repeat `safe` (hundreds of search hits; non-embedded Helvetica unpainted). Writes
 `tint.txt`: the item kind of the selection (Ctrl+A) and of the hits (search `safe`), item and
@@ -794,7 +794,7 @@ def smokeTint (st : IO.Ref State) (dir : String) : IO Unit := do
   settle st
   discard <| run ["update"]
   out := out.push s!"aqua: {!(← st.get).stipple}"
-  out := out.push s!"tk: {← run ["package", "provide", "Tk"]} rgba-put={← run ["set", "::safepdf::tintRgba"]} get-alpha={← run ["set", "::safepdf::getAlpha"]}"
+  out := out.push s!"tk: {← run ["package", "provide", "Tk"]} rgba-put={← run ["set", "::leanpdf::tintRgba"]} get-alpha={← run ["set", "::leanpdf::getAlpha"]}"
   let .ok ix ← pageIndex st (← st.get).page | do
     IO.FS.writeFile (file "tint.txt") "error: no text index\n"
     discard <| run ["destroy", "."]
@@ -823,7 +823,7 @@ def smokeTint (st : IO.Ref State) (dir : String) : IO Unit := do
         let img ← run [".c", "itemcget", id, "-image"]
         let px ← match ((← run [".c", "coords", id]).splitOn " ").filterMap View.parseDecimal with
           | [ix0, iy0] =>
-            try run ["::safepdf::pixel", img, toString (x - ix0.floor), toString (y - iy0.floor)]
+            try run ["::leanpdf::pixel", img, toString (x - ix0.floor), toString (y - iy0.floor)]
             catch _ => pure "outside"
           | _ => pure "?"
         parts := parts.push s!"{tag}={kind}({px})"
@@ -875,7 +875,7 @@ def smokeTint (st : IO.Ref State) (dir : String) : IO Unit := do
   st.modify ({ · with sel := none })
   sendEvent ".c" "<Control-Key-f>"
   discard <| run ["update", "idletasks"]
-  discard <| run ["set", "::safepdf::query", "safe"]
+  discard <| run ["set", "::leanpdf::query", "safe"]
   sendEvent ".find.e" "<Key-Return>"
   discard <| run ["update"]
   out := out.push s!"hit: kind={← kindOf "hit"} items={← tagCount "hit"} photos={← tintImages} status={← run [".status", "cget", "-text"]}"
@@ -895,9 +895,9 @@ def smokeTint (st : IO.Ref State) (dir : String) : IO Unit := do
   let pg := photoOf (← st.get).page
   let (w, h) := (← run ["image", "width", pg], ← run ["image", "height", pg])
   let fill : IO Unit := do
-    discard <| run ["image", "create", "photo", "::safepdf::tintProbe", "-width", w, "-height", h]
-    discard <| run ["::safepdf::tintFill", "::safepdf::tintProbe", Tint.sel.rgb, Tint.sel.alphaHex, w, h]
-    discard <| run ["image", "delete", "::safepdf::tintProbe"]
+    discard <| run ["image", "create", "photo", "::leanpdf::tintProbe", "-width", w, "-height", h]
+    discard <| run ["::leanpdf::tintFill", "::leanpdf::tintProbe", Tint.sel.rgb, Tint.sel.alphaHex, w, h]
+    discard <| run ["image", "delete", "::leanpdf::tintProbe"]
   out := out.push s!"ms-fullpage-photo: {← timeMs 5 fill} size={w}x{h}"
   -- 5. Closing the search and dropping the selection leaves no fill and no photo.
   sendEvent ".find.e" "<Key-Escape>"
@@ -908,7 +908,7 @@ def smokeTint (st : IO.Ref State) (dir : String) : IO Unit := do
   IO.FS.writeFile (file "tint.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- The smoke test of task 12.5 (`SAFEPDF_VIEWER_SMOKE_MODE=honest`, honest UI for hidden
+/-- The smoke test of task 12.5 (`LEANPDF_VIEWER_SMOKE_MODE=honest`, honest UI for hidden
 content). The viewer opens `ocr.pdf` (a visible line and a `Tr 3` line); `full.pdf`
 (`/PageMode /FullScreen`) and `prefs.pdf` (`/HideToolbar`) lie next to it. Writes `honest.txt`:
 * `copy`: select all + copy: the status (it counts the invisible characters) and whether the
@@ -946,7 +946,7 @@ def smokeHonest (st : IO.Ref State) (dir : String) : IO Unit := do
     settle st
     out := out.push s!"{f}-escape: {← ident}"
   -- 3. Delete a saved mark, save: the revision-retention notice.
-  discard <| run ["set", "::safepdf::autoAnswer", "overwrite"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "overwrite"]
   openPath st ocr
   settle st
   selectAll st

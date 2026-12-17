@@ -3,7 +3,7 @@
 // (SRC/TOOLS/viewer-corpus.sh, SRC/DOC/viewer-corpus.md M8/M9), run by SRC/TOOLS/macos-smoke.sh and
 // SRC/TOOLS/macos-corpus.sh. Plan.md §6 Phases 8–11 (M8, M9, M11); SRC/DOC/macos-smoke.md.
 //
-//   SAFEPDF_MACOS_SESSION=SCRIPT SAFEPDF_MACOS_SESSION_OUT=DIR SRC/NATIVE/macos/build/test/safepdf-mac
+//   LEANPDF_MACOS_SESSION=SCRIPT LEANPDF_MACOS_SESSION_OUT=DIR SRC/NATIVE/macos/build/test/safepdf-mac
 //
 // Test build only (task 18.7): compiled into SRC/NATIVE/macos/build/test/, never into the shipped app, so
 // its own file operations (copy-file replacing its target, append-file) never run there.
@@ -21,7 +21,7 @@
 // session checks that no window of the process is visible.
 //
 // The script: one command per line, `#` comments, `$OUT` (the output directory) and `$IN` (the
-// SAFEPDF_SESSION_IN directory, inputs) expanded. Every command is listed in SRC/DOC/macos-smoke.md;
+// LEANPDF_SESSION_IN directory, inputs) expanded. Every command is listed in SRC/DOC/macos-smoke.md;
 // `expect KEY OP VALUE` checks a state value (`=`, `!=`, `~` contains, `^` prefix, `<`, `>`,
 // `<=`, `>=` numeric). Output: every step and check on stderr and in DIR/session.txt, the corpus
 // pass's numbers in DIR/corpus.json; the last line `session: N steps, F failures, …`. Exit 0

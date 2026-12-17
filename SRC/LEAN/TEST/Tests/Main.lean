@@ -133,9 +133,9 @@ namespace LeanPdf.Tests
 The Windows CI job used it until task 20.5 made every suite pass there; no workflow sets it now,
 and it stays for local use. Each skipped suite is printed by
 name; an unknown name is an error, so a stale list cannot hide a renamed suite. -/
-def skipEnvVar : String := "SAFEPDF_TEST_SKIP"
+def skipEnvVar : String := "LEANPDF_TEST_SKIP"
 
-/-- The suite names in a `SAFEPDF_TEST_SKIP` value (comma-separated, blanks ignored). -/
+/-- The suite names in a `LEANPDF_TEST_SKIP` value (comma-separated, blanks ignored). -/
 def parseSkip (v : String) : List String :=
   (v.splitOn ",").map (·.trimAscii.toString) |>.filter (!·.isEmpty)
 

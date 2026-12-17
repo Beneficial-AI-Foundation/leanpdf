@@ -9,7 +9,7 @@
  *
  * One Tcl interpreter per process, kept in a static and touched only from the thread that
  * runs Lean's `main`. The shim has no logic: it creates the interpreter, evaluates scripts,
- * forwards the Tcl command `::safepdf::emit arg ?arg ...?` to the exported Lean function
+ * forwards the Tcl command `::leanpdf::emit arg ?arg ...?` to the exported Lean function
  * `leanpdf_gui_dispatch : Array String → IO Unit`, copies an RGBA byte buffer into a Tk
  * photo image, and runs the event loop. No data is spliced into script text here: the
  * photo's pixels go through `Tk_PhotoPutBlock`, its name is looked up with
@@ -100,7 +100,7 @@ static void leanpdf_prohibit_activation(void) {
  * on Tk's NSApplication subclass `setActivationPolicy:` (every policy becomes Prohibited) and
  * the activation methods `activateIgnoringOtherApps:`, `activate` and `unhide:` (no-ops), and
  * on NSWindow `toggleFullScreen:` (a no-op: full screen never happens, as without a window
- * manager). With the trace option (`viewer-test` under SAFEPDF_SMOKE_TRACE_ACTIVATION=1) each
+ * manager). With the trace option (`viewer-test` under LEANPDF_SMOKE_TRACE_ACTIVATION=1) each
  * blocked call is logged to stderr with a millisecond timestamp. Normal launches never reach
  * this code. */
 static signed char (*leanpdf_orig_set_policy)(void *, void *, long) = NULL;
@@ -110,7 +110,7 @@ static void leanpdf_trace(const char *what, long arg) {
   if (!leanpdf_trace_activation) return;
   struct timespec ts;
   clock_gettime(CLOCK_REALTIME, &ts);
-  fprintf(stderr, "safepdf-shim: %lld blocked %s (%ld)\n",
+  fprintf(stderr, "leanpdf-shim: %lld blocked %s (%ld)\n",
           (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000, what, arg);
 }
 static signed char leanpdf_set_policy(void *self, void *cmd, long policy) {
@@ -285,7 +285,7 @@ LEAN_EXPORT lean_obj_res leanpdf_tcl_eval(b_lean_obj_arg script) {
   return lean_io_result_mk_ok(pair);
 }
 
-/* The Tcl command `::safepdf::emit arg ?arg ...?`: hands its arguments to Lean as an
+/* The Tcl command `::leanpdf::emit arg ?arg ...?`: hands its arguments to Lean as an
  * `Array String` (each word as Tcl passed it: no list parsing on either side). A Lean
  * exception becomes a Tcl error (reported by Tk's background-error handler). */
 static int emit_cmd(void *cd, Tcl_Interp *ip, int objc, Tcl_Obj *const objv[]) {
@@ -306,18 +306,18 @@ static int emit_cmd(void *cd, Tcl_Interp *ip, int objc, Tcl_Obj *const objv[]) {
   if (!ok) lean_io_result_show_error(r); /* prints "uncaught exception: ..." */
   lean_dec_ref(r);
   if (!ok) {
-    Tcl_SetObjResult(ip, Tcl_NewStringObj("safepdf::emit: Lean handler failed", -1));
+    Tcl_SetObjResult(ip, Tcl_NewStringObj("leanpdf::emit: Lean handler failed", -1));
     return TCL_ERROR;
   }
   return TCL_OK;
 }
 
-/* leanpdf_tk_register_emit : IO Unit — defines the Tcl command `::safepdf::emit`. */
+/* leanpdf_tk_register_emit : IO Unit — defines the Tcl command `::leanpdf::emit`. */
 LEAN_EXPORT lean_obj_res leanpdf_tk_register_emit(void) {
   if (interp == NULL) return io_error("leanpdf_tk_register_emit: Tk not initialised");
-  if (Tcl_Eval(interp, "namespace eval ::safepdf {}") != TCL_OK)
-    return io_error("leanpdf_tk_register_emit: cannot create namespace ::safepdf");
-  Tcl_CreateObjCommand(interp, "::safepdf::emit", emit_cmd, NULL, NULL);
+  if (Tcl_Eval(interp, "namespace eval ::leanpdf {}") != TCL_OK)
+    return io_error("leanpdf_tk_register_emit: cannot create namespace ::leanpdf");
+  Tcl_CreateObjCommand(interp, "::leanpdf::emit", emit_cmd, NULL, NULL);
   return io_ok_unit();
 }
 

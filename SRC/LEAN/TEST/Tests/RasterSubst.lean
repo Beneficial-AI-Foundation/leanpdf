@@ -16,7 +16,7 @@ TrueType `/Arial` (MuPDF alias of Helvetica), a TrueType `/Verdana` with `/Width
 Always checked: the MuPDF substitute choice (`Subst.choose`/`chooseFor` on the fixture's fonts)
 and that without substitute programs (`renderDocPage` default) the page stays blank.
 
-With the system fonts (`Shell.Fonts.findFiles`: `SAFEPDF_FONT_DIR`, URW base-35, TeX Gyre)
+With the system fonts (`Shell.Fonts.findFiles`: `LEANPDF_FONT_DIR`, URW base-35, TeX Gyre)
 every line must be painted inside its band. Task 9.r7 (always run, `runMac`): TrueType
 collections and the macOS search below a temporary root, with generated box fonts; a
 collection of real fonts (DejaVu Sans) when installed. When every needed face comes from a URW
@@ -196,7 +196,7 @@ def place (root : System.FilePath) (rel : String) (src : System.FilePath) : IO U
   if let some d := p.parent then IO.FS.createDirAll d
   IO.FS.writeBinFile p (← IO.FS.readBinFile src)
 
-/-- The faces found below `root` (home `root/home`, no `$SAFEPDF_FONT_DIR`), as
+/-- The faces found below `root` (home `root/home`, no `$LEANPDF_FONT_DIR`), as
 `(face, path relative to root, index)`, and their substitute table. -/
 def foundBelow (root : System.FilePath) :
     IO (List (Font.Std14 × String × Nat) × Subst.SubstFonts) := do
@@ -374,7 +374,7 @@ def run : IO Nat := do
   let files ← LeanPdf.Shell.Fonts.findFiles
   let need := [Font.Std14.helvetica, .helveticaBold, .timesRoman, .courier, .timesBold]
   if !need.all fun f => files.any (·.1 == f) then
-    IO.println "  raster-subst: substitute fonts not found (install fonts-urw-base35 or set SAFEPDF_FONT_DIR); painting checks skipped"
+    IO.println "  raster-subst: substitute fonts not found (install fonts-urw-base35 or set LEANPDF_FONT_DIR); painting checks skipped"
     return failures
   let subst ← LeanPdf.Shell.Fonts.loadSubstFonts {}
   let some img := renderWith bytes subst

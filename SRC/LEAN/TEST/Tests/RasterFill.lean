@@ -15,7 +15,7 @@ this suite checks the rasterizer's behaviour by evaluation:
 * a subpixel-offset rectangle has the exact fractional area (within rounding);
 * a page-space `Content.Path` through `Geom.viewMatrix` lands where expected (y flipped).
 
-Set `SAFEPDF_PGM_DIR=<dir>` to also write the circle and star masks as PGM files there (for
+Set `LEANPDF_PGM_DIR=<dir>` to also write the circle and star masks as PGM files there (for
 eyeballing; never committed).
 -/
 
@@ -115,7 +115,7 @@ def run : IO Nat := do
     failures := failures + 1
     report s!"page path: mask {m.x0},{m.y0} {m.w}×{m.h} total {m.total}"
   -- Optional PGM dump.
-  if let some dir ← IO.getEnv "SAFEPDF_PGM_DIR" then
+  if let some dir ← IO.getEnv "LEANPDF_PGM_DIR" then
     IO.FS.createDirAll dir
     writePgm (System.FilePath.mk dir / "circle.pgm") c
     writePgm (System.FilePath.mk dir / "star-nonzero.pgm") sn

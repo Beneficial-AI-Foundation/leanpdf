@@ -24,8 +24,8 @@ our dump (`.lake/build/bin/inspect <file> <view>`) + normalizer + compare.
 | `streams` | Python `zlib`            | `streams`      | working     |
 | `text`    | `pdftotext` (poppler)    | `text`         | working (needs pdftotext; see below) |
 | `text-mupdf` | `mutool draw -F txt` (MuPDF) | `text`    | working (needs mutool; see below) |
-| `positions` | `mutool draw -F stext` (MuPDF) | `text` (`SAFEPDF_TEXT_GLYPHS=1`) | working (needs mutool; see `positions.py` docstring) |
-| `pixels` | `mutool draw -F pnm` (MuPDF) | `raster` (`SAFEPDF_RASTER_DIR`) | working (needs mutool; metric and numbers in `SRC/DOC/raster.md`; `pixels.py --selftest`) |
+| `positions` | `mutool draw -F stext` (MuPDF) | `text` (`LEANPDF_TEXT_GLYPHS=1`) | working (needs mutool; see `positions.py` docstring) |
+| `pixels` | `mutool draw -F pnm` (MuPDF) | `raster` (`LEANPDF_RASTER_DIR`) | working (needs mutool; metric and numbers in `SRC/DOC/raster.md`; `pixels.py --selftest`) |
 
 Add one by appending a `Comparator(...)` to `COMPARATORS` in `run.py` (pdf.js
 later).
@@ -91,7 +91,7 @@ first), find `>> stream` EOL, take exactly the view's `raw` byte count, accept
 only if `endstream` follows. Every located stream gets a size check (zlib's
 length vs the view's `decoded`); a sample (`--per-file N`, default 20, evenly
 spread, 0 = all; all streams when `--files` is given without `--per-file`) is
-byte-compared using `SAFEPDF_STREAM=N SAFEPDF_STREAM_OUT=tmp inspect --view
+byte-compared using `LEANPDF_STREAM=N LEANPDF_STREAM_OUT=tmp inspect --view
 streams FILE`. Categories: agree (sub-count `trailing`), disagree, ours-error
 (we reject, zlib decodes), zlib-error (zlib rejects, e.g. bad Adler-32, or sees
 truncation, we decode), both-error, skipped. Any disagree / ours-error /

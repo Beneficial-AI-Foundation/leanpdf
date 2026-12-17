@@ -168,7 +168,7 @@ jobs:
         run: python3 -I SRC/TOOLS/corpus/pinned.py --fetch
 
       # With SRC/TEST/corpus/files/arxiv-1706.03762.pdf present (pinned), the M9 / wheel-flow parts
-      # also run on that real paper (viewer-smoke.sh SAFEPDF_SMOKE_PAPERS default).
+      # also run on that real paper (viewer-smoke.sh LEANPDF_SMOKE_PAPERS default).
       - name: Viewer smoke test (Xvfb)
         run: env -u DISPLAY SRC/TOOLS/viewer-smoke.sh --no-build
 
@@ -664,7 +664,7 @@ jobs:
         run: python3 -I SRC/TOOLS/corpus/pinned.py --stage "$RUNNER_TEMP/pinned"
 
       # Task 6.10 / M6 "all glyph positions within tolerance": per-glyph origins
-      # (SAFEPDF_TEXT_GLYPHS=1) vs MuPDF `mutool draw -F stext` char origins
+      # (LEANPDF_TEXT_GLYPHS=1) vs MuPDF `mutool draw -F stext` char origins
       # (SRC/TEST/differential/positions.py). Offline self-test on the fixtures, then
       # the pinned subset. Report only: no --min-within threshold yet.
       - name: Glyph-position comparison on the pinned subset

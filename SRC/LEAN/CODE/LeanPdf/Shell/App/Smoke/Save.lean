@@ -29,7 +29,7 @@ structure SaveKit where
   star : IO Bool
   /-- Size of a file (0 when missing). -/
   size : String → IO Nat
-  /-- The last question asked (`::safepdf::lastAsk`). -/
+  /-- The last question asked (`::leanpdf::lastAsk`). -/
   lastAsk : IO String
   /-- The status line. -/
   status : IO String
@@ -51,7 +51,7 @@ def saveKit (st : IO.Ref State) : SaveKit where
   star := return (← run ["wm", "title", "."]).startsWith "* "
   size p := do
     try return (← (p : System.FilePath).metadata).byteSize.toNat catch _ => return 0
-  lastAsk := run ["set", "::safepdf::lastAsk"]
+  lastAsk := run ["set", "::leanpdf::lastAsk"]
   status := run [".status", "cget", "-text"]
 
 /-- Adds a note at page point `(x, y)` of the shown page through the context menu, with
@@ -79,7 +79,7 @@ def fileMarks (path : String) : IO String := do
     | .error e => return s!"error {e.message}"
   catch e => return s!"error {e}"
 
-/-- Smoke steps of the save flow (`SAFEPDF_VIEWER_SMOKE_MODE=save`, tasks 9.5c, 9.r2) on a copy
+/-- Smoke steps of the save flow (`LEANPDF_VIEWER_SMOKE_MODE=save`, tasks 9.5c, 9.r2) on a copy
 of the text PDF of `smokeText` (substitute fonts off): nothing unsaved at first; a highlight on
 `world` and a note at (300, 400) make the title start with `* ` and enable Save; Quit, Ctrl+W
 and the window's close button (its `WM_DELETE_WINDOW` script) answered Cancel keep everything
@@ -111,34 +111,34 @@ def smokeSave (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"world-box: {num world.llx} {num world.lly} {num world.urx} {num world.ury}"
   let orig := (← st.get).path.getD ""
   let origBytes ← IO.FS.readBinFile orig
-  out := out.push s!"dirty0: {(← st.get).marks.dirty} {← k.star} {← k.menuState .save} {← run ["::safepdf::btnState", ".bar.save"]}"
+  out := out.push s!"dirty0: {(← st.get).marks.dirty} {← k.star} {← k.menuState .save} {← run ["::leanpdf::btnState", ".bar.save"]}"
   -- 1. A highlight and a note.
   let some wpos ← boxWindowPos st world | throw (IO.userError "world not shown")
   for _ in [0:2] do k.clickAt wpos
   sendEvent ".bar.highlight" "<ButtonPress-1>" ["-x", "16", "-y", "16"]
   sendEvent ".bar.highlight" "<ButtonRelease-1>" ["-x", "16", "-y", "16"]
   smokeNoteAt st 300 400 smokeNoteText
-  out := out.push s!"dirty1: {(← st.get).marks.dirty} {← k.star} {← k.menuState .save} {← run ["::safepdf::btnState", ".bar.save"]} {(← st.get).marks.marks.size}"
+  out := out.push s!"dirty1: {(← st.get).marks.dirty} {← k.star} {← k.menuState .save} {← run ["::leanpdf::btnState", ".bar.save"]} {(← st.get).marks.marks.size}"
   -- 2. Quit, Close and the window's close button answered Cancel.
-  discard <| run ["set", "::safepdf::autoAnswer", "cancel"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "cancel"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.quit.label]
   discard <| run ["update"]
   out := out.push s!"quit-cancel: {← run ["winfo", "exists", "."]} {(← st.get).marks.dirty} {(← k.lastAsk).startsWith "2 mark(s) on text.pdf are not saved"}"
-  discard <| run ["set", "::safepdf::lastAsk", ""]
+  discard <| run ["set", "::leanpdf::lastAsk", ""]
   sendEvent ".c" "<Control-Key-w>"
   out := out.push s!"close-cancel: {(← st.get).doc.isSome} {(← k.lastAsk).startsWith "2 mark(s)"}"
   let wmDelete ← run ["wm", "protocol", ".", "WM_DELETE_WINDOW"]
   out := out.push s!"wm-delete: {wmDelete}"
-  discard <| run ["set", "::safepdf::lastAsk", ""]
+  discard <| run ["set", "::leanpdf::lastAsk", ""]
   discard <| Run.Tk.eval wmDelete
   discard <| run ["update"]
   out := out.push s!"wm-close-cancel: {← run ["winfo", "exists", "."]} {(← st.get).doc.isSome} {(← st.get).marks.dirty} {(← k.lastAsk).startsWith "2 mark(s) on text.pdf are not saved. Save them before quitting?"}"
   -- 3. Ctrl+S: the first overwrite asks; Cancel writes nothing, Overwrite writes into the
   -- opened file and reopens it.
-  discard <| run ["set", "::safepdf::lastAsk", ""]
+  discard <| run ["set", "::leanpdf::lastAsk", ""]
   sendEvent ".c" "<Control-Key-s>"
   out := out.push s!"overwrite-cancel: {(← IO.FS.readBinFile orig).data == origBytes.data} {(← st.get).marks.dirty} {(← k.lastAsk).startsWith "Save 2 new or changed mark(s) into text.pdf?"} {((← k.lastAsk).splitOn "first revision").length == 2}"
-  discard <| run ["set", "::safepdf::autoAnswer", "overwrite"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "overwrite"]
   sendEvent ".c" "<Control-Key-s>"
   let s1 ← st.get
   let bytes1 ← IO.FS.readBinFile orig
@@ -162,16 +162,16 @@ def smokeSave (st : IO.Ref State) (dir : String) : IO Unit := do
   for _ in [0:2] do k.clickAt spos
   discard <| run [".menubar.edit", "invoke", Menu.Cmd.highlight.label]
   out := out.push s!"dirty2: {(← st.get).marks.dirty} {← k.star}"
-  discard <| run ["set", "::safepdf::autoAnswer", "unexpected"]
-  discard <| run ["set", "::safepdf::lastAsk", ""]
+  discard <| run ["set", "::leanpdf::autoAnswer", "unexpected"]
+  discard <| run ["set", "::leanpdf::lastAsk", ""]
   sendEvent ".c" "<Control-Key-s>"
   let s2 ← st.get
   out := out.push s!"second-save: {s2.path == some orig} {s2.marks.marks.size} {s2.marks.dirty} {(← k.lastAsk).isEmpty}"
   out := out.push s!"file-marks: {← fileMarks orig}"
   -- 7. Save As (no new marks: a copy).
-  discard <| run ["set", "::safepdf::autoPath", file "saveas.pdf"]
+  discard <| run ["set", "::leanpdf::autoPath", file "saveas.pdf"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.saveAs.label]
-  discard <| run ["set", "::safepdf::autoPath", ""]
+  discard <| run ["set", "::leanpdf::autoPath", ""]
   out := out.push s!"save-as: {(← st.get).path == some (file "saveas.pdf")} {(← k.size (file "saveas.pdf")) == (← k.size orig)} {(← st.get).marks.marks.size} {(← st.get).marks.dirty}"
   -- 8. A new note; Ctrl+S on a read-only file is refused.
   let sa := file "saveas.pdf"
@@ -180,25 +180,25 @@ def smokeSave (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"dirty3: {(← st.get).marks.dirty} {← k.star}"
   let mode ← Run.Tk.cmd ["file", "attributes", sa, "-permissions"]
   discard <| Run.Tk.cmd ["file", "attributes", sa, "-permissions", "0444"]
-  discard <| run ["set", "::safepdf::lastAsk", ""]
+  discard <| run ["set", "::leanpdf::lastAsk", ""]
   sendEvent ".c" "<Control-Key-s>"
   out := out.push s!"read-only: {(← k.status).startsWith "cannot save: saveas.pdf is read-only"} {(← IO.FS.readBinFile sa).data == saBytes.data} {(← st.get).marks.dirty} {(← k.lastAsk).isEmpty}"
   discard <| Run.Tk.cmd ["file", "attributes", sa, "-permissions", mode]
   -- 9. Changed on disk behind the viewer's back: refused, Save As… offered (Cancel).
   let tampered := saBytes ++ "% changed by another program\n".toUTF8
   IO.FS.writeBinFile sa tampered
-  discard <| run ["set", "::safepdf::autoAnswer", "cancel"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "cancel"]
   sendEvent ".c" "<Control-Key-s>"
   out := out.push s!"changed-on-disk: {(← k.lastAsk).startsWith "saveas.pdf was changed on disk"} {(← IO.FS.readBinFile sa).data == tampered.data} {(← st.get).marks.dirty} {(← k.status).startsWith "not saved: saveas.pdf changed on disk"}"
   IO.FS.writeBinFile sa saBytes
   -- 10. Close answered Don't Save: closed, the file untouched.
-  discard <| run ["set", "::safepdf::autoAnswer", "dontsave"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "dontsave"]
   sendEvent ".c" "<Control-Key-w>"
   out := out.push s!"close-discard: {(← st.get).doc.isNone} {(← k.lastAsk).startsWith "1 mark(s) on saveas.pdf"} {← fileMarks sa} {(← IO.FS.readBinFile sa).data == saBytes.data}"
   IO.FS.writeFile (file "save.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- Smoke steps of reopening a saved file (`SAFEPDF_VIEWER_SMOKE_MODE=reopen`, task 9.5c) on
+/-- Smoke steps of reopening a saved file (`LEANPDF_VIEWER_SMOKE_MODE=reopen`, task 9.5c) on
 the `text.pdf` that `smokeSave` overwrote: its 3 marks are restored (saved, title without
 `*`), the highlight pixels are yellow (renderer), the note has no canvas icon but a click on
 its place opens its popup with the saved text; after a new highlight (select all) Save As onto
@@ -236,27 +236,27 @@ def smokeReopen (st : IO.Ref State) (dir : String) : IO Unit := do
   let path := (← st.get).path.getD ""
   let size0 ← k.size path
   out := out.push s!"dirty1: {(← st.get).marks.dirty} {← k.star}"
-  discard <| run ["set", "::safepdf::autoPath", path]
-  discard <| run ["set", "::safepdf::autoAnswer", "no"]
+  discard <| run ["set", "::leanpdf::autoPath", path]
+  discard <| run ["set", "::leanpdf::autoAnswer", "no"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.saveAs.label]
   out := out.push s!"overwrite-no: {size0 == (← k.size path)} {(← k.lastAsk).startsWith "Overwrite the opened file text.pdf?"} {(← st.get).marks.dirty}"
-  discard <| run ["set", "::safepdf::autoAnswer", "yes"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "yes"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.saveAs.label]
-  discard <| run ["set", "::safepdf::autoPath", ""]
+  discard <| run ["set", "::leanpdf::autoPath", ""]
   out := out.push s!"overwrite-yes: {decide ((← k.size path) > size0)} {(← st.get).marks.dirty} {(← st.get).marks.marks.size} {← fileMarks path}"
   -- One more note; Quit answered Cancel keeps the window, Save saves (no further question:
   -- this session wrote the file) and quits.
   smokeNoteAt st 100 100 "before quit"
   out := out.push s!"dirty2: {(← st.get).marks.dirty} {← k.star}"
-  discard <| run ["set", "::safepdf::autoAnswer", "cancel"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "cancel"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.quit.label]
   discard <| run ["update"]
   out := out.push s!"quit-ask: {← run ["winfo", "exists", "."]} {(← st.get).marks.dirty} {(← k.lastAsk).startsWith "1 mark(s) on text.pdf are not saved. Save them before quitting?"}"
   IO.FS.writeFile (file "reopen.txt") ("\n".intercalate out.toList ++ "\n")
-  discard <| run ["set", "::safepdf::autoAnswer", "save"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "save"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.quit.label]
 
-/-- Smoke steps of editing saved marks (`SAFEPDF_VIEWER_SMOKE_MODE=edit`, task 9.5g) on the
+/-- Smoke steps of editing saved marks (`LEANPDF_VIEWER_SMOKE_MODE=edit`, task 9.5g) on the
 `text-annotated.pdf` left by `smokeReopen` (5 saved marks: highlights on `world`, `safe` and
 the whole page, two notes). A click on `world` selects the whole-page highlight (the newest),
 Delete removes it; a click on `world` then selects its highlight, which is recoloured green
@@ -326,7 +326,7 @@ def smokeEdit (st : IO.Ref State) (dir : String) : IO Unit := do
   let s1 ← st.get
   out := out.push s!"pending: {s1.marks.pending} {s1.marks.dirty} {← k.star}"
   -- 5. Save into the opened file (Overwrite), reopened.
-  discard <| run ["set", "::safepdf::autoAnswer", "overwrite"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "overwrite"]
   sendEvent ".c" "<Control-Key-s>"
   let s2 ← st.get
   let m2 := s2.marks.marks.toList
@@ -349,7 +349,7 @@ def smokeEdit (st : IO.Ref State) (dir : String) : IO Unit := do
   IO.FS.writeFile (file "edit.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- Smoke step of saving an encrypted document (`SAFEPDF_VIEWER_SMOKE_MODE=encrypted`, task
+/-- Smoke step of saving an encrypted document (`LEANPDF_VIEWER_SMOKE_MODE=encrypted`, task
 9.5c): a note at (100, 100), then Ctrl+S (answered Overwrite, should it ask). Until task 9.5f
 the writer refuses encrypted files before any question (task 9.r2): the status line shows its
 error, nothing is written and the mark stays unsaved; afterwards the opened file is written and
@@ -363,8 +363,8 @@ def smokeEncrypted (st : IO.Ref State) (dir : String) : IO Unit := do
   let size0 ← k.size orig
   smokeNoteAt st 100 100 "encrypted"
   let before := (← st.get).marks.dirty
-  discard <| run ["set", "::safepdf::autoAnswer", "overwrite"]
-  discard <| run ["set", "::safepdf::lastAsk", ""]
+  discard <| run ["set", "::leanpdf::autoAnswer", "overwrite"]
+  discard <| run ["set", "::leanpdf::lastAsk", ""]
   sendEvent ".c" "<Control-Key-s>"
   let s ← st.get
   let written := (← k.size orig) != size0
@@ -377,7 +377,7 @@ def smokeEncrypted (st : IO.Ref State) (dir : String) : IO Unit := do
     s!"dirty-before: {before}\noutcome: {outcome}\nalive: {← run ["winfo", "exists", "."]}\nasked: {!(← k.lastAsk).isEmpty}\nstatus: {status}\n"
   discard <| run ["destroy", "."]
 
-/-- Smoke steps of XFDF import/export (`SAFEPDF_VIEWER_SMOKE_MODE=xfdf`, task 9.11) on a copy
+/-- Smoke steps of XFDF import/export (`LEANPDF_VIEWER_SMOKE_MODE=xfdf`, task 9.11) on a copy
 of the text PDF of `smokeText` (substitute fonts off, page 1 white): a yellow highlight on
 `world` with a comment (the edit bubble's Comment) and a note at (300, 400) with
 `smokeNoteText`; File → Export annotations… (`autoPath`) writes `marks.xfdf` (the comment as
@@ -426,9 +426,9 @@ def smokeXfdf (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"world-px: {← k.px worldC}"
   -- 2. Export through the File menu (the dialog answered by `autoPath`).
   out := out.push s!"menu-states: {← k.menuState .importXfdf} {← k.menuState .exportXfdf}"
-  discard <| run ["set", "::safepdf::autoPath", file "marks.xfdf"]
+  discard <| run ["set", "::leanpdf::autoPath", file "marks.xfdf"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.exportXfdf.label]
-  discard <| run ["set", "::safepdf::autoPath", ""]
+  discard <| run ["set", "::leanpdf::autoPath", ""]
   out := out.push s!"export-status: {← k.status}"
   out := out.push s!"export-default: {baseName (xfdfTarget ((← st.get).path.getD ""))}"
   -- 3. Every mark removed.
@@ -463,7 +463,7 @@ def smokeXfdf (st : IO.Ref State) (dir : String) : IO Unit := do
 monitor refuses as Tcl commands, so the panel shows such a path without a refusal. -/
 def smokeFilesCopy : String := "open file [exec] $x.pdf"
 
-/-- Smoke steps of the files-touched panel (`SAFEPDF_VIEWER_SMOKE_MODE=files`, task 17.8) on a
+/-- Smoke steps of the files-touched panel (`LEANPDF_VIEWER_SMOKE_MODE=files`, task 17.8) on a
 PDF named on the command line, substitute fonts on: Help → Files touched… opens `.files`, whose
 summary and rows are written (`sum1`, `row1`); Close hides it; File → Save As… (`autoPath`)
 writes the copy `smokeFilesCopy`, which the viewer then opens; reopening the panel shows the

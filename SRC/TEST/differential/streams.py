@@ -25,7 +25,7 @@ Method, per PDF:
   4. Every located stream gets a cheap SIZE check: zlib's decoded length against
      the view's `decoded` (one inspector call per file).  A sample of up to
      `--per-file` streams (evenly spread; 0 = all) also gets a BYTE comparison:
-     `SAFEPDF_STREAM=N SAFEPDF_STREAM_OUT=tmp inspect --view streams FILE`
+     `LEANPDF_STREAM=N LEANPDF_STREAM_OUT=tmp inspect --view streams FILE`
      writes our full decoded bytes, compared with zlib's.
   zlib side: `zlib.decompressobj()`; outcome `ok` (stream end, nothing after),
   `trailing` (stream end, bytes after), `truncated` (no stream end) or `error`
@@ -142,7 +142,7 @@ def our_bytes(inspect, path, num):
     """Our full decoded bytes of object `num` (or raises RuntimeError)."""
     with tempfile.TemporaryDirectory() as td:
         out = os.path.join(td, "out.bin")
-        env = dict(os.environ, SAFEPDF_STREAM=str(num), SAFEPDF_STREAM_OUT=out)
+        env = dict(os.environ, LEANPDF_STREAM=str(num), LEANPDF_STREAM_OUT=out)
         p = subprocess.run([inspect, "--view", "streams", path], capture_output=True,
                            timeout=ONE_TIMEOUT, env=env)
         if not os.path.exists(out):

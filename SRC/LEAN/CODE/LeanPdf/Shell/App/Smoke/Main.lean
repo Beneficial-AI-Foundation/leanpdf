@@ -6,9 +6,9 @@ import LeanPdf.Shell.Run.Tk
 
 Plan.md §6 "Phase 17 — Capability theorems" (ledger Decisions 17.1 §8): `viewer-test`
 (`SRC/LEAN/APPS/LeanPdfViewerTest.lean`) is the viewer plus its test drivers and is never shipped. It
-reads the test-only environment (`SAFEPDF_VIEWER_SMOKE`, `SAFEPDF_VIEWER_SMOKE_MODE`,
-`SAFEPDF_VIEWER_DRIVE`, `SAFEPDF_VIEWER_PLATFORM`, `SAFEPDF_WORKER_DEADLINE_MS`, and on macOS
-`SAFEPDF_SMOKE_FOREGROUND`, `SAFEPDF_SMOKE_TRACE_ACTIVATION`) into a `Viewer.Hooks` record
+reads the test-only environment (`LEANPDF_VIEWER_SMOKE`, `LEANPDF_VIEWER_SMOKE_MODE`,
+`LEANPDF_VIEWER_DRIVE`, `LEANPDF_VIEWER_PLATFORM`, `LEANPDF_WORKER_DEADLINE_MS`, and on macOS
+`LEANPDF_SMOKE_FOREGROUND`, `LEANPDF_SMOKE_TRACE_ACTIVATION`) into a `Viewer.Hooks` record
 (`hooksOfEnv`) and the shim's test options (`shimOptionsOfEnv`, task 17.6) and runs
 `Viewer.main` with them. The shipped `viewer` runs
 `Viewer.main` with the empty record, so none of this code or these variables is in it.
@@ -218,7 +218,7 @@ def smoke (st : IO.Ref State) : IO Unit := do
     try discard <| run [photoOf (← st.get).page, "write", ((dir : System.FilePath) / name).toString,
       "-format", "ppm"]
     catch _ => pure ()
-  let next : IO Unit := discard <| run ["after", "300", "::safepdf::emit smoke"]
+  let next : IO Unit := discard <| run ["after", "300", "::leanpdf::emit smoke"]
   let yview : IO String := run [".c", "yview"]
   match s.smokeStep with
   | 0 =>
@@ -280,56 +280,56 @@ def smoke (st : IO.Ref State) : IO Unit := do
 /-- The usage lines of the test executable's environment variables. -/
 def testUsage : String :=
   "
-SAFEPDF_VIEWER_SMOKE=DIR: scripted smoke test writing images and state into DIR, then exit
-(SAFEPDF_VIEWER_SMOKE_MODE=text: the selection/copy/search steps instead;
-SAFEPDF_VIEWER_SMOKE_MODE=nav: the outline/link/history/go-to steps;
-SAFEPDF_VIEWER_SMOKE_MODE=menu: the menubar steps;
-SAFEPDF_VIEWER_SMOKE_MODE=toolbar: the toolbar and sidebar steps;
-SAFEPDF_VIEWER_SMOKE_MODE=marks: the highlight and note steps;
-SAFEPDF_VIEWER_SMOKE_MODE=bubble: the selection bubble and Highlight pop-over steps;
-SAFEPDF_VIEWER_SMOKE_MODE=save / reopen / encrypted: the save flow, reopening the saved file,
+LEANPDF_VIEWER_SMOKE=DIR: scripted smoke test writing images and state into DIR, then exit
+(LEANPDF_VIEWER_SMOKE_MODE=text: the selection/copy/search steps instead;
+LEANPDF_VIEWER_SMOKE_MODE=nav: the outline/link/history/go-to steps;
+LEANPDF_VIEWER_SMOKE_MODE=menu: the menubar steps;
+LEANPDF_VIEWER_SMOKE_MODE=toolbar: the toolbar and sidebar steps;
+LEANPDF_VIEWER_SMOKE_MODE=marks: the highlight and note steps;
+LEANPDF_VIEWER_SMOKE_MODE=bubble: the selection bubble and Highlight pop-over steps;
+LEANPDF_VIEWER_SMOKE_MODE=save / reopen / encrypted: the save flow, reopening the saved file,
 saving an encrypted file).
-SAFEPDF_VIEWER_SMOKE_MODE=xfdf: XFDF export and import (task 9.11);
-SAFEPDF_VIEWER_SMOKE_MODE=files: the files-touched panel around a Save As (task 17.8);
-SAFEPDF_VIEWER_SMOKE_MODE=editors: Add text and Draw, save, move, delete (task 9.9);
+LEANPDF_VIEWER_SMOKE_MODE=xfdf: XFDF export and import (task 9.11);
+LEANPDF_VIEWER_SMOKE_MODE=files: the files-touched panel around a Save As (task 17.8);
+LEANPDF_VIEWER_SMOKE_MODE=editors: Add text and Draw, save, move, delete (task 9.9);
 =editors-shot: a text box, a drawing and the Draw pop-over, kept up 20 s for a screenshot;
-SAFEPDF_VIEWER_SMOKE_MODE=modes: the view-mode steps; =scroll: scroll the document through in
+LEANPDF_VIEWER_SMOKE_MODE=modes: the view-mode steps; =scroll: scroll the document through in
 the vertical mode and write timings (a benchmark).
-SAFEPDF_VIEWER_SMOKE_MODE=lockdown: Tk send and hostile X resources (task 8.7).
-SAFEPDF_VIEWER_SMOKE_MODE=async: rendering on worker threads, placeholders, stale results
+LEANPDF_VIEWER_SMOKE_MODE=lockdown: Tk send and hostile X resources (task 8.7).
+LEANPDF_VIEWER_SMOKE_MODE=async: rendering on worker threads, placeholders, stale results
 (task 8.8).
-SAFEPDF_VIEWER_DRIVE=1: test hook keeping Tk's send command (SRC/TOOLS/viewer-corpus.sh drives
+LEANPDF_VIEWER_DRIVE=1: test hook keeping Tk's send command (SRC/TOOLS/viewer-corpus.sh drives
 the viewer through it); without it other X clients cannot send Tcl to the viewer.
-SAFEPDF_VIEWER_SMOKE_MODE=opensettings: the document open settings steps (task 9.r8).
-SAFEPDF_VIEWER_PLATFORM=aqua (smoke runs only): the aqua key mapping on X11.
-SAFEPDF_WORKER_DEADLINE_MS=N (smoke runs only): the worker request deadline.
+LEANPDF_VIEWER_SMOKE_MODE=opensettings: the document open settings steps (task 9.r8).
+LEANPDF_VIEWER_PLATFORM=aqua (smoke runs only): the aqua key mapping on X11.
+LEANPDF_WORKER_DEADLINE_MS=N (smoke runs only): the worker request deadline.
 macOS: a smoke run stays in the background (never activated, windows transparent and off
-screen) unless SAFEPDF_SMOKE_FOREGROUND=1; SAFEPDF_SMOKE_TRACE_ACTIVATION=1 logs each blocked
+screen) unless LEANPDF_SMOKE_FOREGROUND=1; LEANPDF_SMOKE_TRACE_ACTIVATION=1 logs each blocked
 activation call."
 
-/-- The test hooks from this process's environment: a smoke run under `SAFEPDF_VIEWER_SMOKE=DIR`
-(mode `SAFEPDF_VIEWER_SMOKE_MODE`, the aqua mapping under `SAFEPDF_VIEWER_PLATFORM=aqua`, the
-worker deadline `SAFEPDF_WORKER_DEADLINE_MS`). -/
+/-- The test hooks from this process's environment: a smoke run under `LEANPDF_VIEWER_SMOKE=DIR`
+(mode `LEANPDF_VIEWER_SMOKE_MODE`, the aqua mapping under `LEANPDF_VIEWER_PLATFORM=aqua`, the
+worker deadline `LEANPDF_WORKER_DEADLINE_MS`). -/
 def hooksOfEnv : IO Hooks := do
-  let smokeDir ← IO.getEnv "SAFEPDF_VIEWER_SMOKE"
-  let smokeMode := (← IO.getEnv "SAFEPDF_VIEWER_SMOKE_MODE").getD ""
+  let smokeDir ← IO.getEnv "LEANPDF_VIEWER_SMOKE"
+  let smokeMode := (← IO.getEnv "LEANPDF_VIEWER_SMOKE_MODE").getD ""
   let smk := smokeDir.map (·, smokeMode)
-  let forceAqua := smk.isSome && (← IO.getEnv "SAFEPDF_VIEWER_PLATFORM") == some "aqua"
+  let forceAqua := smk.isSome && (← IO.getEnv "LEANPDF_VIEWER_PLATFORM") == some "aqua"
   let deadline ← if smk.isSome then
-      pure ((← IO.getEnv "SAFEPDF_WORKER_DEADLINE_MS").bind String.toNat?)
+      pure ((← IO.getEnv "LEANPDF_WORKER_DEADLINE_MS").bind String.toNat?)
     else pure none
   return { smoke := smk, forceAqua, workerDeadlineMs := deadline, usage := testUsage }
 
 /-- The shim's test options from this process's environment (task 17.6; before task 17.4a/17.6
 `SRC/NATIVE/c/tk_shim.c` read them itself, so the shipped viewer did): Tk's `send` kept under
-`SAFEPDF_VIEWER_DRIVE=1` (the drive mode of `SRC/TOOLS/viewer-corpus.sh`); on macOS the
-background mode of a smoke run (task 10.11: `SAFEPDF_VIEWER_SMOKE` set and not empty, unless
-`SAFEPDF_SMOKE_FOREGROUND=1`) and its activation trace (`SAFEPDF_SMOKE_TRACE_ACTIVATION=1`). -/
+`LEANPDF_VIEWER_DRIVE=1` (the drive mode of `SRC/TOOLS/viewer-corpus.sh`); on macOS the
+background mode of a smoke run (task 10.11: `LEANPDF_VIEWER_SMOKE` set and not empty, unless
+`LEANPDF_SMOKE_FOREGROUND=1`) and its activation trace (`LEANPDF_SMOKE_TRACE_ACTIVATION=1`). -/
 def shimOptionsOfEnv : IO Unit := do
-  let keepSend := (← IO.getEnv "SAFEPDF_VIEWER_DRIVE") == some "1"
-  let smoke := ((← IO.getEnv "SAFEPDF_VIEWER_SMOKE").getD "") != ""
-  let background := smoke && (← IO.getEnv "SAFEPDF_SMOKE_FOREGROUND") != some "1"
-  let trace := (← IO.getEnv "SAFEPDF_SMOKE_TRACE_ACTIVATION") == some "1"
+  let keepSend := (← IO.getEnv "LEANPDF_VIEWER_DRIVE") == some "1"
+  let smoke := ((← IO.getEnv "LEANPDF_VIEWER_SMOKE").getD "") != ""
+  let background := smoke && (← IO.getEnv "LEANPDF_SMOKE_FOREGROUND") != some "1"
+  let trace := (← IO.getEnv "LEANPDF_SMOKE_TRACE_ACTIVATION") == some "1"
   Shim.setTestOptions keepSend background trace
 
 /-- The backend of `viewer-test` (task 17.4b): the Tk backend, whose event handler first runs
@@ -349,9 +349,9 @@ def backend (st : IO.Ref State) : Run.Backend :=
 /-- **The zero-refusal check** (task 17.4b): the monitor's refusal count of the finished run,
 then a forged grant — a read of a path no dialog or command line named, claimed to come from
 an open dialog — must be refused (the count grows by exactly one). Printed on stderr and, under
-`SAFEPDF_SMOKE_REFUSALS=FILE` (set by `SRC/TOOLS/viewer-smoke.sh` and
+`LEANPDF_SMOKE_REFUSALS=FILE` (set by `SRC/TOOLS/viewer-smoke.sh` and
 `SRC/TOOLS/viewer-corpus.sh`), appended to `FILE` as `refusals N forged refused|ALLOWED`; under
-`SAFEPDF_SMOKE_TRACE=1` (a recorded run) the refused operations follow on stderr. -/
+`LEANPDF_SMOKE_TRACE=1` (a recorded run) the refused operations follow on stderr. -/
 def refusalReport (ctx : Run.Ctx) (args : List String) : IO Unit := do
   let n := (← ctx.state.get).mon.refusals
   let forged : Effect.Grant := ⟨"/etc/hostname", .openDialog⟩
@@ -361,11 +361,11 @@ def refusalReport (ctx : Run.Ctx) (args : List String) : IO Unit := do
     catch _ => pure ((← ctx.state.get).mon.refusals == n + 1)
   let line := s!"refusals {n} forged {if ok then "refused" else "ALLOWED"}"
   IO.eprintln s!"viewer-test: monitor {line}"
-  -- Under `SAFEPDF_SMOKE_TRACE=1` the run recorded its trace: the refused operations.
+  -- Under `LEANPDF_SMOKE_TRACE=1` the run recorded its trace: the refused operations.
   for e in (← ctx.state.get).trace do
     if e.startsWith "refuse " then IO.eprintln s!"viewer-test: {e}"
-  if let some f ← IO.getEnv "SAFEPDF_SMOKE_REFUSALS" then
-    let mode := (← IO.getEnv "SAFEPDF_VIEWER_SMOKE_MODE").getD ""
+  if let some f ← IO.getEnv "LEANPDF_SMOKE_REFUSALS" then
+    let mode := (← IO.getEnv "LEANPDF_VIEWER_SMOKE_MODE").getD ""
     let h ← IO.FS.Handle.mk f .append
     h.putStrLn s!"{line} mode={mode} args={args}"
 
@@ -377,7 +377,7 @@ def main (args : List String) : IO UInt32 := do
   shimOptionsOfEnv
   let hooks ← hooksOfEnv
   let st ← IO.mkRef ({} : State)
-  let record := (← IO.getEnv "SAFEPDF_SMOKE_TRACE") == some "1"
+  let record := (← IO.getEnv "LEANPDF_SMOKE_TRACE") == some "1"
   let ctx ← Run.Ctx.new (backend st) { args } record
   liveCtx.set (some ctx)
   let code ← ctx.run (Viewer.program args { hooks with state := some st })

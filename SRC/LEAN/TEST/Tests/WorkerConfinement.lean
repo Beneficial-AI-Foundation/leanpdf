@@ -10,7 +10,7 @@ Drives the built executables (default targets `worker` and `worker-probe`):
 * the production `worker` started with a **non-empty environment** refuses to serve: exit
   status 3, nothing on stdout;
 * `worker-probe --parent` (see `LeanPdf.Shell.Worker.Probe`), run with
-  `SAFEPDF_PROBE_TOKEN` in its environment: the child started exactly like the client starts
+  `LEANPDF_PROBE_TOKEN` in its environment: the child started exactly like the client starts
   the worker is confined (file reads, a file re-read after startup, file creation, directory
   listing, a TCP connect to 127.0.0.1, the token variable and process spawning all denied;
   a thread and a render still work), and the unconfined control child is allowed all of
@@ -51,7 +51,7 @@ token). Not `inheritEnv := false` with a non-empty `env`: in Lean 4.36 that spaw
 the child (SIGSEGV even for `/usr/bin/env`, task 12.2b). -/
 def refusesEnvironment (w : System.FilePath) : IO Nat := do
   let out ← IO.Process.output
-    { cmd := w.toString, cwd := some "/", env := #[("SAFEPDF_PROBE_TOKEN", some "secret")],
+    { cmd := w.toString, cwd := some "/", env := #[("LEANPDF_PROBE_TOKEN", some "secret")],
       stdin := .null }
   let mut f := 0
   f := f + (← check s!"worker with an environment exits 3 (got {out.exitCode})" (out.exitCode == 3))
@@ -105,7 +105,7 @@ def windowsEmulationChecks (w : System.FilePath) (conf : List String) : IO Nat :
     else
       check s!"native: PROCESSOR_ARCHITECTURE=AMD64 alone exits 3 (got {one.exitCode})"
         (one.exitCode == 3))
-  let two ← spawn #[("PROCESSOR_ARCHITECTURE", some "AMD64"), ("SAFEPDF_PROBE_TOKEN", some "secret")]
+  let two ← spawn #[("PROCESSOR_ARCHITECTURE", some "AMD64"), ("LEANPDF_PROBE_TOKEN", some "secret")]
   f := f + (← check s!"PROCESSOR_ARCHITECTURE=AMD64 and a second entry exit 3 (got {two.exitCode})"
     (two.exitCode == 3))
   return f
@@ -115,7 +115,7 @@ def probe (w p : System.FilePath) : IO Nat := do
   let pdf ← IO.FS.realPath "SRC/TEST/golden/text/latin.pdf"
   let out ← IO.Process.output
     { cmd := p.toString, args := #["--parent", pdf.toString], stdin := .null
-      env := #[("SAFEPDF_PROBE_TOKEN", some "probe-token-value")] }
+      env := #[("LEANPDF_PROBE_TOKEN", some "probe-token-value")] }
   let lines := out.stdout.splitOn "\n"
   -- Split at the control child's header: the confined part comes first.
   let (conf, ctl) := lines.span (!·.startsWith "--- unconfined")

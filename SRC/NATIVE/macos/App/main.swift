@@ -2,22 +2,22 @@
 // Plan.md §6 Phase 11; SRC/DOC/macos-design.md §3 decision 6 (Swift over the C API).
 //
 //   SafePdf [--] [FILE.pdf]                         the app (normally launched from the bundle)
-// Only in the test build (SRC/NATIVE/macos/build/test/, compiled with -D SAFEPDF_TEST_MODES together with
+// Only in the test build (SRC/NATIVE/macos/build/test/, compiled with -D LEANPDF_TEST_MODES together with
 // SelfTest*.swift and SmokeSession.swift; task 18.7, #44): the shipped app has neither mode and
 // reads neither variable (SRC/NATIVE/macos/build.sh checks its binary for the names).
-//   SAFEPDF_MACOS_SELFTEST=DIR safepdf-mac FILE.pdf the headless self-test (SRC/NATIVE/macos/selftest.sh):
+//   LEANPDF_MACOS_SELFTEST=DIR safepdf-mac FILE.pdf the headless self-test (SRC/NATIVE/macos/selftest.sh):
 //       activation policy Prohibited before anything else, no window, never `run` or activate;
 //       renders through the full v2 path and exits with 0 when `failures: 0`.
-//   SAFEPDF_MACOS_SESSION=SCRIPT SAFEPDF_MACOS_SESSION_OUT=DIR safepdf-mac
+//   LEANPDF_MACOS_SESSION=SCRIPT LEANPDF_MACOS_SESSION_OUT=DIR safepdf-mac
 //       the scripted headless session (task 11.5, SmokeSession.swift; SRC/TOOLS/macos-smoke.sh,
 //       SRC/TOOLS/macos-corpus.sh): Prohibited as the self-test, exits with 0 when no check failed.
 
 import AppKit
 
-#if SAFEPDF_TEST_MODES
+#if LEANPDF_TEST_MODES
 let processStartMs = Core.nowMs()
-let selfTestDir = ProcessInfo.processInfo.environment["SAFEPDF_MACOS_SELFTEST"].flatMap { $0.isEmpty ? nil : $0 }
-let sessionScript = ProcessInfo.processInfo.environment["SAFEPDF_MACOS_SESSION"].flatMap { $0.isEmpty ? nil : $0 }
+let selfTestDir = ProcessInfo.processInfo.environment["LEANPDF_MACOS_SELFTEST"].flatMap { $0.isEmpty ? nil : $0 }
+let sessionScript = ProcessInfo.processInfo.environment["LEANPDF_MACOS_SESSION"].flatMap { $0.isEmpty ? nil : $0 }
 let app = NSApplication.shared
 // Never become a UI app in the self-test or a session: no Dock icon, no activation, no window.
 app.setActivationPolicy(selfTestDir != nil || sessionScript != nil ? .prohibited : .regular)
@@ -54,11 +54,11 @@ while argIndex < argv.count {
     }
 }
 
-#if SAFEPDF_TEST_MODES
+#if LEANPDF_TEST_MODES
 if let script = sessionScript {
     let env = ProcessInfo.processInfo.environment
-    exit(SmokeSession.run(script: script, out: env["SAFEPDF_MACOS_SESSION_OUT"] ?? "session-out",
-                          input: env["SAFEPDF_SESSION_IN"] ?? "."))
+    exit(SmokeSession.run(script: script, out: env["LEANPDF_MACOS_SESSION_OUT"] ?? "session-out",
+                          input: env["LEANPDF_SESSION_IN"] ?? "."))
 }
 
 if let dir = selfTestDir {

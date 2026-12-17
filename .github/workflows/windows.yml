@@ -79,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
-          echo "SAFEPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          echo "LEANPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
           "$(cygpath -u "$env_w")/bin/clang.exe" --version
 
       # The Lake build output. Lake checks every input by hash, so a restored stale build only
@@ -142,7 +142,7 @@ jobs:
       # suite runs (task 20.5 emptied the skip list; `worker-stop` uses the portable
       # `worker-fake` that `lake build tests` builds).
       #
-      # SAFEPDF_TIME_SCALE=2: the adversarial suite's wall-clock bounds (2 s per call, 5 s per
+      # LEANPDF_TIME_SCALE=2: the adversarial suite's wall-clock bounds (2 s per call, 5 s per
       # file; SRC/LEAN/TEST/Tests/Adversarial.lean) doubled, the existing knob for slower
       # machines (the release build uses 3). Measured: xobject-fanout.pdf's one interpret call
       # took 2288 ms on windows-latest (run 49549308941) and 1288 ms on ubuntu-latest CI (`build` job)
@@ -150,7 +150,7 @@ jobs:
       - name: Tests
         timeout-minutes: 30
         env:
-          SAFEPDF_TIME_SCALE: "2"
+          LEANPDF_TIME_SCALE: "2"
         run: lake exe tests
 
       # Task 20.4: the worker's confinement, every probe line printed (the `worker-confinement`
@@ -220,7 +220,7 @@ jobs:
         run: |
           set -euo pipefail
           env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
-          echo "SAFEPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          echo "LEANPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
           echo "TCLTK_PREFIX=$(cygpath -m "$RUNNER_TEMP")/tcltk" >> "$GITHUB_ENV"
           ls "$(cygpath -u "$env_w")/bin" | grep -E '^(clang|pkg-config|pkgconf|llvm-objdump|objdump|windres|ar|ranlib)\.exe$'
           "$(cygpath -u "$env_w")/bin/clang.exe" --version
@@ -338,12 +338,12 @@ jobs:
 
       # PKG_CONFIG_PATH is set before the first `lake` call: the lakefile computes the viewer's
       # Tk link flags when it is elaborated (`tkLinkArgs`), with CLANG64's pkg-config.exe
-      # (`winClang64`, from SAFEPDF_CLANG64). The shim compiles with CLANG64's clang.
+      # (`winClang64`, from LEANPDF_CLANG64). The shim compiles with CLANG64's clang.
       - name: Build viewer and viewer-test
         run: |
           set -euo pipefail
           export PKG_CONFIG_PATH="$TCLTK_PREFIX/lib/pkgconfig"
-          pc="$(cygpath -u "$SAFEPDF_CLANG64")/bin/pkg-config.exe"
+          pc="$(cygpath -u "$LEANPDF_CLANG64")/bin/pkg-config.exe"
           echo "pkg-config --cflags tk: $("$pc" --cflags tk)"
           echo "pkg-config --libs tk: $("$pc" --libs tk)"
           set +e

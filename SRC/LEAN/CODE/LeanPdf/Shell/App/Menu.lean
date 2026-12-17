@@ -7,7 +7,7 @@ import LeanPdf.Shell.Effect
 The Tk-free description of the viewer's user commands (unverified shell code, total and
 checked by `#guard`s). One `Cmd` per action the user can trigger from the menubar, the
 toolbar, the context menu or a key; each has a label, the accelerator shown in menus, the
-constant Tcl script that runs it (`::safepdf::emit …` back into Lean, or a constant UI proc),
+constant Tcl script that runs it (`::leanpdf::emit …` back into Lean, or a constant UI proc),
 and an enabled rule over a small view of the viewer state (`Ctx`).
 
 * **Menubar** (`menubar`): File (Open…, Save, Save As… — task 9.5c, Save only with unsaved
@@ -33,7 +33,7 @@ and an enabled rule over a small view of the viewer state (`Ctx`).
   keys of a command are its own list (`Cmd.macKeys`), so a few differ from the Ctrl key —
   ⌥⌘G Go to page (⌘G / ⇧⌘G are Find next / previous, `Action`), ⌘[ / ⌘] Back / Forward,
   ⌘↑ / ⌘↓ first / last page, ⌃⌘S Sidebar, ⌃⌘H Highlight, ⌘R / ⌘L rotate, ⌘9 fit page — and
-  ⌘. cancels the viewer's dialogs (`::safepdf::cancelBind`). `keyTable` lists every key of
+  ⌘. cancels the viewer's dialogs (`::leanpdf::cancelBind`). `keyTable` lists every key of
   the main window per platform, checked for conflicts by `#guard`s.
 * **Context menu** (right button): Copy, Select All on Page, Find…, then the mark entries
   `popupMarks` — Highlight (colour cascade), Add note… (at the clicked point, `Cmd.popScript`),
@@ -63,7 +63,7 @@ def appName : String := "SafePDF"
 /-- **The app's version** (task 19.8, LIN-5), the one place it is written: `lakefile.lean` reads
 its package `version` from this line (`include_str`: keep the definition on one line, a
 string literal after `String :=`), the About boxes of both shells show it (Tk
-`::safepdf::about`; macOS `leanpdf_view_app_version`) and `inspect --version` prints it. It is
+`::leanpdf::about`; macOS `leanpdf_view_app_version`) and `inspect --version` prints it. It is
 the store's version of the next release; a release tag is `v` followed by it. Two other
 version strings are not read from here: the macOS `Info.plist` keeps only `MAJOR.MINOR.PATCH`
 (Apple's format), and the Linux `.deb`, which VeriLib packs, takes the release's version
@@ -427,8 +427,8 @@ def Action.name : Action → String
 
 /-- The constant script of the action on `.` (as the find bar's buttons). -/
 def Action.script : Action → String
-  | .findNext => "::safepdf::emit find next $::safepdf::query"
-  | .findPrev => "::safepdf::emit find prev $::safepdf::query"
+  | .findNext => "::leanpdf::emit find next $::leanpdf::query"
+  | .findPrev => "::leanpdf::emit find prev $::leanpdf::query"
 
 /-- The X11 keys (plain, bound in `Viewer.setupScript` on `.` and the find bar): F3 /
 Shift+F3 (Ctrl+G is Go to page on X11, as before). -/
@@ -497,44 +497,44 @@ def Cmd.underline : Cmd → Nat
 /-- The constant Tcl script that runs the command. `next`/`prev` move a whole page (the
 menu's Previous page lands on the top of the page, as the toolbar button does). -/
 def Cmd.script : Cmd → String
-  | .openFile => "::safepdf::emit openFile"
-  | .save => "::safepdf::emit save"
-  | .saveAs => "::safepdf::emit saveAs"
-  | .importXfdf => "::safepdf::emit importXfdf"
-  | .exportXfdf => "::safepdf::emit exportXfdf"
-  | .close => "::safepdf::emit close"
-  | .quit => "::safepdf::emit quit"
-  | .undo => "::safepdf::emit undo"
-  | .redo => "::safepdf::emit redo"
-  | .copy => "::safepdf::emit copy"
-  | .selectAll => "::safepdf::emit selectall"
-  | .find => "::safepdf::showFind"
-  | .highlight => "::safepdf::emit highlight"
-  | .addNote => "::safepdf::emit note"
-  | .deleteMark => "::safepdf::emit markDelete"
-  | .hlTool => "::safepdf::emit hlTool"
-  | .showAll => "::safepdf::emit showAll"
-  | .outline => "::safepdf::emit outlineToggle"
-  | .zoomIn => "::safepdf::emit zoom in"
-  | .zoomOut => "::safepdf::emit zoom out"
-  | .actualSize => "::safepdf::emit zoom actual"
-  | .fitPage => "::safepdf::emit zoom fitpage"
-  | .fitWidth => "::safepdf::emit zoom fitwidth"
-  | .rotateCw => "::safepdf::emit rotate cw"
-  | .rotateCcw => "::safepdf::emit rotate ccw"
-  | .scrollPage => "::safepdf::emit viewMode scroll page"
-  | .scrollVertical => "::safepdf::emit viewMode scroll vertical"
-  | .spreadNone => "::safepdf::emit viewMode spread none"
-  | .spreadOdd => "::safepdf::emit viewMode spread odd"
-  | .spreadEven => "::safepdf::emit viewMode spread even"
-  | .prevPage => "::safepdf::emit prev"
-  | .nextPage => "::safepdf::emit next"
-  | .firstPage => "::safepdf::emit first"
-  | .lastPage => "::safepdf::emit last"
-  | .gotoPage => "::safepdf::showGoto"
-  | .back => "::safepdf::emit back"
-  | .forward => "::safepdf::emit forward"
-  | .about => "::safepdf::about"
+  | .openFile => "::leanpdf::emit openFile"
+  | .save => "::leanpdf::emit save"
+  | .saveAs => "::leanpdf::emit saveAs"
+  | .importXfdf => "::leanpdf::emit importXfdf"
+  | .exportXfdf => "::leanpdf::emit exportXfdf"
+  | .close => "::leanpdf::emit close"
+  | .quit => "::leanpdf::emit quit"
+  | .undo => "::leanpdf::emit undo"
+  | .redo => "::leanpdf::emit redo"
+  | .copy => "::leanpdf::emit copy"
+  | .selectAll => "::leanpdf::emit selectall"
+  | .find => "::leanpdf::showFind"
+  | .highlight => "::leanpdf::emit highlight"
+  | .addNote => "::leanpdf::emit note"
+  | .deleteMark => "::leanpdf::emit markDelete"
+  | .hlTool => "::leanpdf::emit hlTool"
+  | .showAll => "::leanpdf::emit showAll"
+  | .outline => "::leanpdf::emit outlineToggle"
+  | .zoomIn => "::leanpdf::emit zoom in"
+  | .zoomOut => "::leanpdf::emit zoom out"
+  | .actualSize => "::leanpdf::emit zoom actual"
+  | .fitPage => "::leanpdf::emit zoom fitpage"
+  | .fitWidth => "::leanpdf::emit zoom fitwidth"
+  | .rotateCw => "::leanpdf::emit rotate cw"
+  | .rotateCcw => "::leanpdf::emit rotate ccw"
+  | .scrollPage => "::leanpdf::emit viewMode scroll page"
+  | .scrollVertical => "::leanpdf::emit viewMode scroll vertical"
+  | .spreadNone => "::leanpdf::emit viewMode spread none"
+  | .spreadOdd => "::leanpdf::emit viewMode spread odd"
+  | .spreadEven => "::leanpdf::emit viewMode spread even"
+  | .prevPage => "::leanpdf::emit prev"
+  | .nextPage => "::leanpdf::emit next"
+  | .firstPage => "::leanpdf::emit first"
+  | .lastPage => "::leanpdf::emit last"
+  | .gotoPage => "::leanpdf::showGoto"
+  | .back => "::leanpdf::emit back"
+  | .forward => "::leanpdf::emit forward"
+  | .about => "::leanpdf::about"
 
 /-- What the enabled rules look at. -/
 structure Ctx where
@@ -618,14 +618,14 @@ structure Menu where
 def barPath : String := ".menubar"
 
 /-- Tcl variable that mirrors whether the sidebar is shown (View → Sidebar check). -/
-def outlineVar : String := "::safepdf::outlineOn"
+def outlineVar : String := "::leanpdf::outlineOn"
 
 /-- Tcl variable holding the scroll mode (`View.ScrollMode.key`; the View menu's and the
 overflow menu's radio entries, task 9.3). -/
-def scrollVar : String := "::safepdf::scrollMode"
+def scrollVar : String := "::leanpdf::scrollMode"
 
 /-- Tcl variable holding the spread mode (`View.SpreadMode.key`, task 9.3). -/
-def spreadVar : String := "::safepdf::spreadMode"
+def spreadVar : String := "::leanpdf::spreadMode"
 
 /-- The radio variable and value of a view-mode command (task 9.3): the menus show these
 commands as radio entries, checked while the mode is on. -/
@@ -638,10 +638,10 @@ def Cmd.radio? : Cmd → Option (String × String)
   | _ => none
 
 /-- Tcl variable that mirrors whether the Highlight tool is on (Edit → Highlight tool). -/
-def hlToolVar : String := "::safepdf::hlTool"
+def hlToolVar : String := "::leanpdf::hlTool"
 
 /-- Tcl variable that mirrors "Show all" (Edit → Show all highlights, the pop-over switch). -/
-def showAllVar : String := "::safepdf::showAll"
+def showAllVar : String := "::leanpdf::showAll"
 
 /-- The menubar: File / Edit / View / Go / Help. -/
 def menubar : List Menu :=
@@ -670,16 +670,16 @@ def popColorsLabel : String := "Highlight"
 
 /-- Tcl variable holding the current highlight colour (`Marks.Color.name`), shared by the
 radio entries of every colour menu. -/
-def colorVar : String := "::safepdf::hlColor"
+def colorVar : String := "::leanpdf::hlColor"
 
 /-- Script of a colour entry: highlight the selection in the chosen colour, or recolour the
 selected mark, or just make it the current colour (`Viewer.highlight`). -/
-def colorScript : String := "::safepdf::emit highlight $::safepdf::hlColor"
+def colorScript : String := "::leanpdf::emit highlight $::leanpdf::hlColor"
 
 /-- The context-menu variant of a command's script: Add note… takes the point that was
-right-clicked (`::safepdf::popX`/`popY`, window coordinates set when the menu opens). -/
+right-clicked (`::leanpdf::popX`/`popY`, window coordinates set when the menu opens). -/
 def Cmd.popScript : Cmd → String
-  | .addNote => "::safepdf::emit note $::safepdf::popX $::safepdf::popY"
+  | .addNote => "::leanpdf::emit note $::leanpdf::popX $::leanpdf::popY"
   | c => c.script
 
 /-- Tk path of the context menu. -/
@@ -731,7 +731,7 @@ def conflictFree (t : List (String × String)) : Bool :=
 /-- The Tcl script that installs the platform's primary-modifier bindings (run once after
 `Viewer.setupScript`; every word through `Tcl.quote`): for every command its `primaryKeys`
 on `.`, the quit key on `quitEntries`, the context menu's accelerator labels, the proc
-`::safepdf::primaryBind W KEYSYM SCRIPT` used by widgets created later (FreeText editor,
+`::leanpdf::primaryBind W KEYSYM SCRIPT` used by widgets created later (FreeText editor,
 note popup), and on aqua Command+wheel zoom and `::tk::mac::Quit` (the hook Tk calls for
 the application menu's Quit item, a quit from the Dock or at logout) running File → Quit's
 script. On X11/Windows the bindings repeat the Control bindings `setupScript` makes. -/
@@ -753,21 +753,21 @@ def platformScript (p : Platform) : String :=
     [popPath, "entryconfigure", c.label, "-accelerator", c.accelOn p]
   let aqua : List (List String) := match p with
     | .aqua =>
-      [["bind", ".c", "<Command-MouseWheel>", "::safepdf::wheelZoom %D %x %y; break"],
+      [["bind", ".c", "<Command-MouseWheel>", "::leanpdf::wheelZoom %D %x %y; break"],
        ["namespace", "eval", "::tk::mac", ""],
        ["proc", "::tk::mac::Quit", "", Cmd.quit.script],
        ["proc", "tkAboutDialog", "", Cmd.about.script]]
     | .other => []
   -- About (task 10.5): Help -> About SafePDF everywhere; on aqua also the application menu's.
-  let about := ["proc", "::safepdf::about", "",
+  let about := ["proc", "::leanpdf::about", "",
     "tk_messageBox -parent . -icon info -type ok -title " ++ Tcl.quote s!"About {appName}" ++
       " -message " ++ Tcl.quote appName ++ " -detail " ++ Tcl.quote aboutText]
-  let proc := ["proc", "::safepdf::primaryBind", "w key script",
+  let proc := ["proc", "::leanpdf::primaryBind", "w key script",
     "foreach m " ++ Tcl.quote (Tcl.Word.renderList (p.primaryMods.map .lit)) ++
       " { bind $w <$m-Key-$key> $script }"]
   -- ⌘. cancels a dialog on macOS (task 10.9): the viewer's own dialogs call
-  -- `::safepdf::cancelBind W SCRIPT` beside their Escape binding; a no-op elsewhere.
-  let cancel := ["proc", "::safepdf::cancelBind", "w script", match p with
+  -- `::leanpdf::cancelBind W SCRIPT` beside their Escape binding; a no-op elsewhere.
+  let cancel := ["proc", "::leanpdf::cancelBind", "w script", match p with
     | .aqua => "bind $w <Command-Key-period> $script"
     | .other => ""]
   Tcl.Script.render (Tcl.Script.ofStrings (cmds ++ macs ++ quits ++ pops ++ aqua ++ [about, proc, cancel]))
@@ -935,18 +935,18 @@ def Platform.keyText (p : Platform) (s : String) : String :=
   (keyTable .aqua).contains ("<Option-Command-Key-g>", Cmd.gotoPage.script)
 -- The script binds each command's own script; aqua adds Command+wheel and the Quit hook.
 #guard ((platformScript .other).splitOn "Command").length == 1
-#guard ((platformScript .aqua).splitOn "bind . {<Command-Key-s>} {::safepdf::emit save}").length == 2
-#guard ((platformScript .aqua).splitOn "bind . {<Command-Key-S>} {::safepdf::emit saveAs}").length == 2
-#guard ((platformScript .aqua).splitOn "bind . {<Command-Key-q>} {::safepdf::emit quit}").length == 2
-#guard ((platformScript .aqua).splitOn "bind .find.e {<Command-Key-q>} {::safepdf::emit quit}").length == 2
-#guard ((platformScript .aqua).splitOn "proc ::tk::mac::Quit {} {::safepdf::emit quit}").length == 2
+#guard ((platformScript .aqua).splitOn "bind . {<Command-Key-s>} {::leanpdf::emit save}").length == 2
+#guard ((platformScript .aqua).splitOn "bind . {<Command-Key-S>} {::leanpdf::emit saveAs}").length == 2
+#guard ((platformScript .aqua).splitOn "bind . {<Command-Key-q>} {::leanpdf::emit quit}").length == 2
+#guard ((platformScript .aqua).splitOn "bind .find.e {<Command-Key-q>} {::leanpdf::emit quit}").length == 2
+#guard ((platformScript .aqua).splitOn "proc ::tk::mac::Quit {} {::leanpdf::emit quit}").length == 2
 -- Task 10.9 bindings: find next/previous on `.` and in the find bar, Go to page, ⌘. in dialogs.
-#guard ((platformScript .aqua).splitOn "bind . {<Command-Key-g>} {::safepdf::emit find next $::safepdf::query}").length == 2
-#guard ((platformScript .aqua).splitOn "bind .find.e {<Command-Key-G>} {::safepdf::emit find prev $::safepdf::query; break}").length == 2
-#guard ((platformScript .aqua).splitOn "bind . {<Option-Command-Key-g>} ::safepdf::showGoto").length == 2
-#guard ((platformScript .aqua).splitOn "bind . {<Command-Key-bracketleft>} {::safepdf::emit back}").length == 2
-#guard ((platformScript .aqua).splitOn "proc ::safepdf::cancelBind {w script} {bind $w <Command-Key-period> $script}").length == 2
-#guard ((platformScript .other).splitOn "proc ::safepdf::cancelBind {w script} {}").length == 2
+#guard ((platformScript .aqua).splitOn "bind . {<Command-Key-g>} {::leanpdf::emit find next $::leanpdf::query}").length == 2
+#guard ((platformScript .aqua).splitOn "bind .find.e {<Command-Key-G>} {::leanpdf::emit find prev $::leanpdf::query; break}").length == 2
+#guard ((platformScript .aqua).splitOn "bind . {<Option-Command-Key-g>} ::leanpdf::showGoto").length == 2
+#guard ((platformScript .aqua).splitOn "bind . {<Command-Key-bracketleft>} {::leanpdf::emit back}").length == 2
+#guard ((platformScript .aqua).splitOn "proc ::leanpdf::cancelBind {w script} {bind $w <Command-Key-period> $script}").length == 2
+#guard ((platformScript .other).splitOn "proc ::leanpdf::cancelBind {w script} {}").length == 2
 #guard ((platformScript .aqua).splitOn (".pop entryconfigure Back -accelerator " ++ Tcl.quote "Command-[")).length == 2
 #guard ((platformScript .aqua).splitOn ".pop entryconfigure Copy -accelerator Command-C").length == 2
 #guard ((platformScript .other).splitOn ".pop entryconfigure Copy -accelerator Ctrl+C").length == 2
@@ -981,8 +981,8 @@ def wordsPass (ws : List String) : Bool :=
   | .refuse _ => false
 
 -- The check itself: the forbidden words are refused, in a script and in a command.
-#guard !scriptPasses "::safepdf::emit open" && !scriptPasses "rename ::send {}" &&
-  !scriptPasses "proc p {file} {}" && !wordsPass ["after", "idle", "::safepdf::emit open"]
+#guard !scriptPasses "::leanpdf::emit open" && !scriptPasses "rename ::send {}" &&
+  !scriptPasses "proc p {file} {}" && !wordsPass ["after", "idle", "::leanpdf::emit open"]
 #guard wordsPass [".status", "configure", "-text", "open cancelled"]
 -- Every command's script, its context-menu variant and the actions' scripts pass.
 #guard Cmd.all.all fun c => scriptPasses c.script && scriptPasses c.popScript
@@ -1068,7 +1068,7 @@ theorem panel_eq_fsOps {α : Type} (mc : Effect.MonitorConfig) (p : Effect.App �
 exported to the macOS app through the C API (`leanpdf_cmd`), whose shell has its own Files
 Touched window (`SRC/NATIVE/macos/App/FilesTouched.swift`), so the Tk viewer appends this entry to the
 Help menu after the table's entries (`Viewer.buildMenus`), where it is always enabled. -/
-def filesEntry : String × String := ("Files touched...", "::safepdf::emit filesTouched")
+def filesEntry : String × String := ("Files touched...", "::leanpdf::emit filesTouched")
 
 /-- The commands that add `filesEntry` to the Help menu, after a separator. -/
 def filesEntryCmds : List (List String) :=
@@ -1081,17 +1081,17 @@ def filesEntryCmds : List (List String) :=
   !(Cmd.all.map Cmd.label).contains filesEntry.1
 
 /-- Tcl variable holding the panel's rows (a Tcl list; data, set by `Viewer.setVar`). -/
-def filesRowsVar : String := "::safepdf::filesRows"
+def filesRowsVar : String := "::leanpdf::filesRows"
 
 /-- Tcl variable holding the panel's summary line (data). -/
-def filesSumVar : String := "::safepdf::filesSum"
+def filesSumVar : String := "::leanpdf::filesSum"
 
-/-- **The panel's constant script**: the procedure `::safepdf::filesPanel`, which creates the
+/-- **The panel's constant script**: the procedure `::leanpdf::filesPanel`, which creates the
 window `.files` once (a summary label, a list with scroll bars, a Close button; Escape, ⌘. and
 the close button hide it) and fills it from `filesRowsVar` and `filesSumVar` each time it is
 shown, so reopening it shows the log as it is then. -/
 def filesPanelScript : String := "
-proc ::safepdf::filesPanel {} {
+proc ::leanpdf::filesPanel {} {
   set w .files
   if {![winfo exists $w]} {
     toplevel $w
@@ -1113,19 +1113,19 @@ proc ::safepdf::filesPanel {} {
     grid rowconfigure $w 2 -weight 1
     wm protocol $w WM_DELETE_WINDOW [list wm withdraw $w]
     bind $w <Escape> [list wm withdraw $w]
-    ::safepdf::cancelBind $w [list wm withdraw $w]
+    ::leanpdf::cancelBind $w [list wm withdraw $w]
   }
   $w.l delete 0 end
-  $w.l insert end {*}$::safepdf::filesRows
-  $w.sum configure -text $::safepdf::filesSum
+  $w.l insert end {*}$::leanpdf::filesRows
+  $w.sum configure -text $::leanpdf::filesSum
   wm deiconify $w
   raise $w
 }
-set ::safepdf::filesRows {}
-set ::safepdf::filesSum {}
+set ::leanpdf::filesRows {}
+set ::leanpdf::filesSum {}
 "
 
 -- The panel's script passes the monitor's Tcl check.
-#guard scriptPasses filesPanelScript && scriptPasses "::safepdf::filesPanel"
+#guard scriptPasses filesPanelScript && scriptPasses "::leanpdf::filesPanel"
 
 end LeanPdf.Shell.App.Menu

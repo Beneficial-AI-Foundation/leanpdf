@@ -25,7 +25,7 @@ pages with exact expected pixels:
   reference comparison runs `place … (smooth := false)` (plain nearest sampling);
 * timing of a full-page 600 × 800 RGB image (decode + placement; printed).
 
-Set `SAFEPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
+Set `LEANPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
 -/
 
 namespace LeanPdf.Tests.RasterImage
@@ -334,7 +334,7 @@ def run : IO Nat := do
   IO.println s!"  raster-image: 600×800 RGB decode {t1 - t0} ms ({n0} bytes), decode+place {t2 - t1} ms"
   if px st 10 0 != (30, 31, 32) then
     failures := failures + 1; report s!"full-page image pixel {px st 10 0}"
-  if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+  if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
     IO.FS.createDirAll dir
     for (name, img) in dumps do
       writePpm (System.FilePath.mk dir / s!"image-{name}.ppm") img

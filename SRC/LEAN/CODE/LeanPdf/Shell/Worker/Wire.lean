@@ -17,7 +17,7 @@ over-long header costs nothing) and then the payload (`Protocol.decodeBody`).
 `workerFonts` is the substitute-font table the worker renders with. It searches the fixed
 system font directories plus what the startup configuration names (task 12.2d: flags
 `--home=DIR` for `DIR/Library/Fonts`, `--font-dir=DIR`, `--no-subst`; the viewer passes its
-`$HOME`, `$SAFEPDF_FONT_DIR` and `$SAFEPDF_SUBST_FONTS=0` this way), so it does not depend on
+`$HOME`, `$LEANPDF_FONT_DIR` and `$LEANPDF_SUBST_FONTS=0` this way), so it does not depend on
 the environment, which the client clears (`inheritEnv := false`). The worker reads these files
 once at startup, before it confines itself (task 12.2b), through `Op.startupFonts` (task 17.2;
 the interpreter runs the same search). `workerFaces`/`workerFonts` here are the raw-`IO`
