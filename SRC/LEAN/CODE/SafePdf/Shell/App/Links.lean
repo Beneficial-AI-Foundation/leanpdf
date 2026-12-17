@@ -315,8 +315,9 @@ def labels (doc : Doc) (limits : Limits) : Array String :=
   (Array.range doc.pages.size).map fun i => textString (t.label i)
 
 /-- The page as shown in the title and status line: `page L (k/n)`, or `page k/n` when the
-label is the page number `k`. -/
+label is the page number `k`; `no pages` for a document without pages (not `page 1/0`). -/
 def pageText (labels : Array String) (i n : Nat) : String :=
+  if n == 0 then "no pages" else
   match labels[i]? with
   | some l => if l == toString (i + 1) || l.isEmpty then s!"page {i + 1}/{n}"
     else s!"page {l} ({i + 1}/{n})"
@@ -324,6 +325,7 @@ def pageText (labels : Array String) (i n : Nat) : String :=
 
 #guard pageText #["i", "ii", "iii"] 2 120 == "page iii (3/120)"
 #guard pageText #["1", "2"] 1 2 == "page 2/2"
+#guard pageText #[] 0 0 == "no pages"
 
 /-- ASCII lower case. -/
 def lowerAscii (s : String) : String := s.map Char.toLower

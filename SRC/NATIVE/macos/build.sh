@@ -160,7 +160,13 @@ cp "$brand/icon-512.png" "$iconset/icon_512x512.png"
 iconutil -c icns "$iconset" -o "$out/SafePdf.icns"
 
 # 4b. make_bundle BINARY BUNDLE: the bundle around BINARY, signed ad hoc (distribution signing
-#     and notarisation are deferred, design §3.5): the helper first, then the bundle.
+#     and notarisation are deferred, design §3.5): the helper first, then the bundle. The
+#     bundle's version keys come from Menu.lean's appVersion, the one place the version is
+#     written (the About panel shows all of it): CFBundleShortVersionString and CFBundleVersion
+#     take its MAJOR.MINOR.PATCH, Apple's format, so a suffix such as -poc.6 is left out there.
+app_version=$(sed -n 's/^def appVersion : String := "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\(-[^"]*\)\{0,1\}"$/\1/p' \
+  "$repo/SRC/LEAN/CODE/SafePdf/Shell/App/Menu.lean")
+[ -n "$app_version" ] || { echo "build.sh: no MAJOR.MINOR.PATCH appVersion in Menu.lean" >&2; exit 1; }
 make_bundle() {
   local bin="$1" app="$2"
   rm -rf "$app"
@@ -168,6 +174,8 @@ make_bundle() {
   cp "$bin" "$app/Contents/MacOS/SafePdf"
   cp "$worker" "$app/Contents/Helpers/worker"
   cp "$here/Info.plist" "$app/Contents/Info.plist"
+  plutil -replace CFBundleShortVersionString -string "$app_version" "$app/Contents/Info.plist"
+  plutil -replace CFBundleVersion -string "$app_version" "$app/Contents/Info.plist"
   printf 'APPL????' > "$app/Contents/PkgInfo"
   cp "$out/SafePdf.icns" "$app/Contents/Resources/SafePdf.icns"
   codesign --force --sign - "$app/Contents/Helpers/worker"

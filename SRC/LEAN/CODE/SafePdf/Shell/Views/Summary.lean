@@ -24,12 +24,35 @@ def openMode (r : Except Error Document) : String :=
   | .ok d => if d.repaired then "repaired" else "strict"
   | .error _ => "failed"
 
+/-- The `header:` line. When the parse failed, the file's own `%PDF-x.y` header is still shown
+(`Parse.findHeader`, as the parser looks for it): a file that is damaged after its header does
+not say `not found`. A file that was not read (larger than `Limits.maxInputBytes`) was not
+checked. -/
+def headerLine (i : Input) : String :=
+  match i.result with
+  | .ok d => s!"header:     offset {d.headerOffset}, version {renderVersion d.version}"
+  | .error _ =>
+    if i.bytes.isEmpty && i.size > 0 then "header:     not checked (the file was not read)"
+    else match Parse.findHeader i.bytes with
+      | some off =>
+        let v := Parse.readVersion i.bytes (off + Parse.headerMagic.length)
+        s!"header:     offset {off}, version {renderVersion v}"
+      | none => "header:     not found"
+
+/-- An input of `size` bytes, `bytes` read, whose parse failed with `e` (for the checks). -/
+private def failedInput (bytes : ByteArray) (size : Nat) (e : Error) : Input :=
+  { path := "a.pdf", size, bytes, result := .error e, parseNanos := 0 }
+
+#guard headerLine (failedInput "%PDF-1.4\n".toUTF8 9 (.cycle 0 "xref /Prev cycle")) ==
+  "header:     offset 0, version 1.4"
+#guard headerLine (failedInput "hello".toUTF8 5 (.malformed 0 "missing %PDF header")) ==
+  "header:     not found"
+#guard headerLine (failedInput ByteArray.empty 1073741825 (.limitExceeded .inputBytes)) ==
+  "header:     not checked (the file was not read)"
+
 /-- Text form of the summary. -/
 def text (i : Input) : List String :=
-  let header :=
-    match i.result with
-    | .ok d => s!"header:     offset {d.headerOffset}, version {renderVersion d.version}"
-    | .error _ => "header:     not found"
+  let header := headerLine i
   let parse :=
     match i.result with
     | .ok _ => "parse:      ok"

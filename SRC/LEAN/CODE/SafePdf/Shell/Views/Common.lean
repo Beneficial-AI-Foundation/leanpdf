@@ -83,7 +83,7 @@ def renderLimitKind : LimitKind → String
   | .fontDicts => "Font DICTs per CFF font program"
 
 /-- **A core `Error` for people** (task 19.7): the shared message table's sentence
-(`Api.pdfMessage`), e.g. "The document uses a compressed stream larger than the 256 MiB
+(`Api.pdfMessage`), e.g. "The document uses a stream whose data is larger than the 256 MiB
 limit." Used by the inspector's human output and both viewers. -/
 def renderError (e : Error) : String := Api.pdfMessage e
 

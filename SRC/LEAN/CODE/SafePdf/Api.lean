@@ -111,14 +111,15 @@ def sizeText (n : Nat) : String :=
 #guard sizeText 1000 == "1,000 bytes"
 
 /-- What a document does to exceed the limit `k`, as a clause whose subject is the document or
-the page (`"uses a compressed stream larger than the 256 MiB limit"`); the value is the one of
-`Limits.default`. -/
+the page (`"uses a stream whose data is larger than the 256 MiB limit"`); the value is the one
+of `Limits.default`. The stream limit is on a stream's data after its filters, so it also
+stops an unfiltered stream: the message does not call the stream compressed. -/
 def limitFact (k : LimitKind) : String :=
   let l := Limits.default
   match k with
   | .inputBytes => s!"is larger than the {sizeText l.maxInputBytes} limit for one file"
   | .decodedStreamBytes =>
-    s!"uses a compressed stream larger than the {sizeText l.maxDecodedStreamBytes} limit"
+    s!"uses a stream whose data is larger than the {sizeText l.maxDecodedStreamBytes} limit"
   | .decodedTotalBytes =>
     s!"uses compressed data that adds up to more than the {sizeText l.maxDecodedTotalBytes} limit"
   | .imagePixels =>
@@ -159,8 +160,8 @@ def pdfFact : SafePdf.Error → String
   | .encryption what =>
     s!"is protected by a password or by encryption SafePDF cannot open ({what})"
 
-/-- **A core error as a sentence** about the document (`"The document uses a compressed stream
-larger than the 256 MiB limit."`): the inspector's human output, the viewer's page and status
+/-- **A core error as a sentence** about the document (`"The document uses a stream whose data
+is larger than the 256 MiB limit."`): the inspector's human output, the viewer's page and status
 texts, and the worker's answers. -/
 def pdfMessage (e : SafePdf.Error) : String := s!"The document {pdfFact e}."
 
@@ -195,7 +196,7 @@ def allLimitKinds (_ : Unit) : List LimitKind :=
    .fontDicts]
 
 #guard pdfMessage (.limitExceeded .decodedStreamBytes) ==
-  "The document uses a compressed stream larger than the 256 MiB limit."
+  "The document uses a stream whose data is larger than the 256 MiB limit."
 #guard pdfMessage (.limitExceeded .inputBytes) ==
   "The document is larger than the 1 GiB limit for one file."
 #guard pdfMessage (.limitExceeded .decodedTotalBytes) ==
