@@ -576,15 +576,16 @@ semantic changes.
 - One naming scheme, decided first (ledger 23.1): product LeanPDF; Lean libraries
   `LeanPdf`/`LeanPdfSpec`/`LeanPdfProof`; C symbols `leanpdf_*`; C API constants and env
   vars `LEANPDF_*`; Tcl `::leanpdf::`; package `leanpdf`; archives `LeanPDF-<target>`;
-  bundle `LeanPdf.app`. Executables stay `viewer`/`worker`/`inspect`.
+  bundle `LeanPdf.app` (`org.baif.leanpdf`). Executables stay `viewer`/`worker`/`inspect`.
 - Sequential tasks: the atomic Lean namespace + tree rename with the guard ecosystem and
   the regenerated `specs.csv`; the C/FFI symbols with the Swift callers and the capscan
   policy; Tcl + env vars; brand + packaging; self-URLs + package identity; docs truth-up.
 - Living text renames; historical records (review records, old certificates, git history,
   old tags) keep the old name with a header note.
-- Gates: the Lean FRO's trademark policy (before the public flip) and the disposition of
-  the open safe-pdf PRs (before the namespace rename lands). The flip archives `safe-pdf`
-  (never deleted); the release and re-certification carry the whole rename in **one**
+- Proceed with LeanPDF under the project team's decision in ledger 23.1. The fork
+  starts at `5818a78` and leaves the open PRs in the original repository untouched.
+  The team plans to archive `safe-pdf` at the public switch. The release and
+  re-certification carry the whole rename in **one**
   certification event with an honest store history entry.
 - **M23**: gate and guards green under the new names (planted fixtures still fail);
   probe-lean sees the three `LeanPdf*` libraries and 42 primary specs; zero living
@@ -734,6 +735,4 @@ safe-pdf/
    PRs #53/#57/#58. Windows x86_64 ships with the confined worker (AppContainer + job
    object), verified on a Windows machine.
 8. Phase 23 (complete rename to LeanPDF, §6) is the loop's scope (`Loop scope: phases
-   23–23`), on the `leanpdf` repository. Gated by the Lean FRO trademark check (public
-   flip) and the open PRs' disposition (namespace rename); one certification event at the
-   end.
+   23–23`), on the `leanpdf` repository. One certification event covers the entire rename.
