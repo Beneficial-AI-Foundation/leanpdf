@@ -18,7 +18,7 @@ Drives the built executables (default targets `worker` and `worker-probe`):
   fails with the filter's EPERM, while its own (pid 0) re-arms the CPU fence and reads its
   limit back; the control child may read the parent's limit. `SRC/TOOLS/worker-confinement-test.sh` runs the same probe and prints every line.
 * Windows (task 20.4): the confined child (the worker's stage 2, in the AppContainer
-  `SafePDF.Worker` and the job object) is denied the user file, a repository file, creating
+  `LeanPDF.Worker` and the job object) is denied the user file, a repository file, creating
   a file in and listing the user's temporary directory, the parent's port, listening, the
   token, `cmd.exe` and opening the parent process; an OS file (`hosts`) may be read
   (contained) or denied (measured on windows-latest: denied). Three weakened workers (no AppContainer, one capability, no job UI
@@ -80,7 +80,7 @@ def windowsChecks (conf lines : List String) : IO Nat := do
   f := f + (← deniedOne "process creation (cmd.exe)" "spawn ")
   f := f + (← deniedOne "opening the parent process" "open process ")
   f := f + (← check "confined child: the confinement is the AppContainer + job object"
-    (conf.any fun l => l.startsWith "mode: confined; confinement: Windows AppContainer SafePDF.Worker"))
+    (conf.any fun l => l.startsWith "mode: confined; confinement: Windows AppContainer LeanPDF.Worker"))
   let refusals := lines.filter (·.startsWith "refusal ")
   f := f + (← check s!"three weakened workers refuse to serve with exit 4 ({refusals})"
     (refusals.length == 3 && refusals.all (·.contains ": ok (exit (some 4);")))

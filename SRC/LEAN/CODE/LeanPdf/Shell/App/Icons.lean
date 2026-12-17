@@ -1,7 +1,7 @@
 /-!
 # Application icon (task 9.r3; Plan.md §8 native app, §10 `SRC/LEAN/CODE/LeanPdf/Shell/`)
 
-**Generated** by `SRC/DOC/branding/make-icons.sh` from the logo `SRC/DOC/branding/safe-pdf.png`;
+**Generated** by `SRC/DOC/branding/make-icons.sh` from the logo `SRC/DOC/branding/leanpdf.png`;
 do not edit. The PNG icons `SRC/DOC/branding/icon-N.png` as base64 text, embedded so that the
 installed `viewer` does not depend on the source tree. `Viewer.setIcon` loads them with
 `image create photo -format png -data` and sets them with `wm iconphoto . -default`.

@@ -33,7 +33,7 @@ final class LayersPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     var onStatus: ((String) -> Void)?
     /// Toggles applied (the self-test counts them).
     private(set) var toggles = 0
-    static let column = NSUserInterfaceItemIdentifier("org.safe-pdf.layers")
+    static let column = NSUserInterfaceItemIdentifier("org.leanpdf.layers")
 
     override init(frame: NSRect) {
         super.init(frame: frame)

@@ -211,7 +211,7 @@ def child (start : Protocol.StartConfig := {}) (confined : Bool := true) : IO UI
     ok := (← readProbe s!"read repository file {cfg.repoFile}" want cfg.repoFile) && ok
   let tmpDir : System.FilePath :=
     if win then (cfg.userFile : System.FilePath).parent.getD "." else "/tmp"
-  let tmp : System.FilePath := tmpDir / s!"safepdf-worker-probe-{← IO.Process.getPID}"
+  let tmp : System.FilePath := tmpDir / s!"leanpdf-worker-probe-{← IO.Process.getPID}"
   ok := (← report s!"create {tmp}" want (← attempt do
     IO.FS.writeFile tmp "probe"; IO.FS.removeFile tmp; return "created and removed")) && ok
   let listed : System.FilePath := if win then tmpDir else "/"
@@ -335,7 +335,7 @@ def parent (pdf : String) : IO UInt32 := do
   if port == 0 then say "parent: could not listen on 127.0.0.1"; return 2
   -- Task 20.4: a user file, in the user's temporary directory.
   let (h, userFile) ← IO.FS.createTempFile
-  h.putStr "safe-pdf worker-probe user file\n"
+  h.putStr "leanpdf worker-probe user file\n"
   h.flush
   let sysRoot ← if System.Platform.isWindows then
       pure ((← IO.getEnv "SystemRoot").getD "C:\\Windows")

@@ -163,7 +163,7 @@ def Client.stopped (c : Client) (report : String → IO Unit) : ClientError → 
 
 /-- The default `report` of a stopped worker: one line on stderr. -/
 def reportStop (text : String) : IO Unit :=
-  IO.eprintln s!"SafePDF: the document worker stopped: {text}"
+  IO.eprintln s!"LeanPDF: the document worker stopped: {text}"
 
 /-- Read exactly `n` bytes from `s`, in chunks of at most 1 MiB; fewer only at end of input.
 The buffer grows with the data actually received (no up-front allocation of `n` bytes). (Was

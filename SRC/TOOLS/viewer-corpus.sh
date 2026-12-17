@@ -396,7 +396,7 @@ set target [file rootname $file]-annotated.pdf
 # Close (Ctrl+W; unsaved marks are discarded if the save failed), reopen the saved file.
 v {set ::leanpdf::autoAnswer no}
 v {focus -force .c; update; event generate .c <Control-Key-w>}
-check close [string equal [v {wm title .}] safe-pdf] "title \"[v {wm title .}]\""
+check close [string equal [v {wm title .}] leanpdf] "title \"[v {wm title .}]\""
 v {set ::leanpdf::autoAnswer {}}
 if {$saved} {
   set dt [vopen $target]

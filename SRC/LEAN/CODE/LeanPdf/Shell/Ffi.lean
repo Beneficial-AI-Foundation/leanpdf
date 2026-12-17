@@ -2,7 +2,7 @@ import LeanPdf.Shell.Ffi.V2
 import LeanPdf.Shell.Ffi.Sidebar
 
 /-!
-# The C ABI over `safe-pdf-core`: library root (tasks 11.1, 11.3a1, 11.3c1)
+# The C ABI over `leanpdf-core`: library root (tasks 11.1, 11.3a1, 11.3c1)
 
 Plan.md §6 Phase 11 ("a minimal Cocoa window (open, render, scroll, zoom) over the C API")
 and §8 (the shell is unverified and replaceable; the core as a library is the deliverable).

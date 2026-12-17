@@ -657,11 +657,11 @@ static void test_sidebar(void) {
           rows[0].open && rows[1].has_kids && !rows[1].open && !rows[2].has_kids, "Sidebar.rows");
 
     char *s = leanpdf_identity_line("/a/b\xE2\x80\xAE" "fdp.pdf", false);
-    CHECK(s && strcmp(s, "SafePDF is showing b fdp.pdf (/a/b fdp.pdf) - this line is drawn by SafePDF, never by the document") == 0,
+    CHECK(s && strcmp(s, "LeanPDF is showing b fdp.pdf (/a/b fdp.pdf) - this line is drawn by LeanPDF, never by the document") == 0,
           "identity line: %s", s ? s : "(null)");
     free(s);
     s = leanpdf_identity_line(NULL, false);
-    CHECK(s && strcmp(s, "SafePDF: no document") == 0, "identity line without a document");
+    CHECK(s && strcmp(s, "LeanPDF: no document") == 0, "identity line without a document");
     free(s);
     s = leanpdf_attachment_target_problem("x.txt", false, true, false, true, false);
     CHECK(s && strcmp(s, "x.txt is read-only; choose another name") == 0, "target problem: %s", s ? s : "(null)");
@@ -755,7 +755,7 @@ int main(int argc, char **argv) {
     golden = argv[2];
     if (leanpdf_init() != 0) { fprintf(stderr, "init failed\n"); return 1; }
     leanpdf_set_worker_path(worker);
-    q = dispatch_queue_create("org.safe-pdf.core-test", DISPATCH_QUEUE_SERIAL);
+    q = dispatch_queue_create("org.leanpdf.core-test", DISPATCH_QUEUE_SERIAL);
     double t0 = now_ms();
     test_render_equal();
     test_geom();

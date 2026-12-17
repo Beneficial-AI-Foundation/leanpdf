@@ -142,14 +142,14 @@ def Ctx.worker (c : Ctx) (w : WorkerId) : IO WorkerProc := do
 
 /-- The temporary name of an atomic write of `base` (`Save.tmpName`). -/
 def tmpName (base : String) (stamp : Nat) : String :=
-  s!".{String.ofList (cutBytes 100 base.toList)}.safepdf-{stamp}.tmp"
+  s!".{String.ofList (cutBytes 100 base.toList)}.leanpdf-{stamp}.tmp"
 where
   /-- The longest prefix of `cs` of at most `n` UTF-8 bytes. -/
   cutBytes (n : Nat) : List Char → List Char
     | [] => []
     | c :: cs => if c.utf8Size ≤ n then c :: cutBytes (n - c.utf8Size) cs else []
 
-#guard tmpName "a.pdf" 7 == ".a.pdf.safepdf-7.tmp"
+#guard tmpName "a.pdf" 7 == ".a.pdf.leanpdf-7.tmp"
 
 /-- **Atomic write** (`Save.writeAtomic`): a new temporary file in the same folder, written,
 closed, read back and compared, `prepare`d, renamed over `path`; removed on failure. -/

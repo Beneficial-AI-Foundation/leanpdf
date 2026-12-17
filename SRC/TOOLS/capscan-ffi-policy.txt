@@ -1,7 +1,7 @@
 # C-API effect policy (task 18.4; SRC/LEAN/TOOLS/capscan.lean, module doc "The C API"; SRC/DOC/safety.md §2.6).
 #
 # One line per @[export] of the LeanPdfFfi library (lakefile.lean `ffiModules`, linked into
-# SafePdf.app as libleanpdfffi.a), plus `[init:LeanPdfFfi]` for its module initialisers:
+# LeanPdf.app as libleanpdfffi.a), plus `[init:LeanPdfFfi]` for its module initialisers:
 #   C_SYMBOL CLASS...      the capability classes the export may reach
 #   C_SYMBOL -             it may reach none
 # capscan finds the exports by attribute, computes every capability primitive reachable from each

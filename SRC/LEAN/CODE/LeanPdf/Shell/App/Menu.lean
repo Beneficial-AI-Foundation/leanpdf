@@ -57,8 +57,8 @@ one `Tcl.quote`d word of `-command` and evaluated by Tk when the entry is invoke
 namespace LeanPdf.Shell.App.Menu
 
 /-- The name the running app presents under (window title, About; task 10.5). The executable
-and the modules keep the name `viewer` / `safe-pdf`. -/
-def appName : String := "SafePDF"
+remains `viewer`. -/
+def appName : String := "LeanPDF"
 
 /-- **The app's version** (task 19.8, LIN-5), the one place it is written: `lakefile.lean` reads
 its package `version` from this line (`include_str`: keep the definition on one line, a
@@ -172,7 +172,7 @@ inductive Cmd where
   | back
   /-- Forward in the jump history. -/
   | forward
-  /-- Help → About SafePDF (task 10.5): a message box with the app name and a line about it. -/
+  /-- Help → About LeanPDF (task 10.5): a message box with the app name and a line about it. -/
   | about
   deriving DecidableEq, Repr, Inhabited
 
@@ -758,7 +758,7 @@ def platformScript (p : Platform) : String :=
        ["proc", "::tk::mac::Quit", "", Cmd.quit.script],
        ["proc", "tkAboutDialog", "", Cmd.about.script]]
     | .other => []
-  -- About (task 10.5): Help -> About SafePDF everywhere; on aqua also the application menu's.
+  -- About (task 10.5): Help -> About LeanPDF everywhere; on aqua also the application menu's.
   let about := ["proc", "::leanpdf::about", "",
     "tk_messageBox -parent . -icon info -type ok -title " ++ Tcl.quote s!"About {appName}" ++
       " -message " ++ Tcl.quote appName ++ " -detail " ++ Tcl.quote aboutText]
@@ -787,7 +787,7 @@ def Platform.keyText (p : Platform) (s : String) : String :=
 #guard (Cmd.all.map Cmd.label).eraseDups.length == Cmd.all.length
 -- Mnemonics point into the label.
 #guard Cmd.all.all fun c => c.underline < c.label.length
-#guard appName == "SafePDF" && Cmd.about.label == "About SafePDF"
+#guard appName == "LeanPDF" && Cmd.about.label == "About LeanPDF"
 -- The About text (task 19.8, LIN-5): version first, then the licence and both links.
 #guard aboutText.startsWith s!"Version {appVersion}\n" &&
   (["Licence: MIT", s!"Source: {sourceUrl}", s!"Store: {storeUrl}"].all fun l =>

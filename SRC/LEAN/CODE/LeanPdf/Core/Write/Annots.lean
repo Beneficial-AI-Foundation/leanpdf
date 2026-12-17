@@ -15,7 +15,7 @@ small record `Mark` below (task 9.5c). Core has no clock: the caller supplies th
 Page index, kind (`highlight` | `note`), quads in PDF page space (`Quad`: upper-left,
 upper-right, lower-left, lower-right), a rectangle (a note's icon box; a highlight's
 fallback), an RGB colour in `[0, 1]`, an opacity, the comment text, the stable id (`/NM` is
-`safepdf-mark-ID`, `nmOf`, the prefix of `Shell.App.Marks.nmPrefix`), the PDF date string
+`leanpdf-mark-ID`, `nmOf`, the prefix of `Shell.App.Marks.nmPrefix`), the PDF date string
 (`D:YYYYMMDDHHmmSSOHH'mm`) and an optional author.
 
 ## What is written (rules A1–A9)
@@ -38,7 +38,7 @@ fallback), an RGB colour in `[0, 1]`, an opacity, the comment text, the stable i
   2026-11-20): a highlight whose comment is not empty carries `/Contents` and `/Popup R`, and
   a second annotation `/Type /Annot /Subtype /Popup /Open false /Rect … /Parent R` (the
   highlight) follows it in `/Annots`; pdf.js uses neither a separate `/Text` nor `/IRT` for
-  it. Our popup also gets `/NM safepdf-mark-ID-popup` (so every dictionary we write has an
+  it. Our popup also gets `/NM leanpdf-mark-ID-popup` (so every dictionary we write has an
   `/NM`; `Shell.App.Marks.idOfNm` returns `none` for it) and `/F 4`. `/Popup` annotations
   have no appearance and are never drawn (`Core.Annot.collect`, MuPDF).
 * A4. **Highlight appearance** (as pdf.js `HighlightAnnotation.createNewAppearanceStream`):
@@ -84,8 +84,8 @@ fallback), an RGB colour in `[0, 1]`, an opacity, the comment text, the stable i
   from their `/Annots`; pure supersessions leave the page dictionary alone.
 * A11. **Comment ids** (task 9.5g): the shell keeps a highlight's comment as a separate note
   mark with its own id. When `Mark.commentId` is set, the popup's `/NM` is
-  `safepdf-mark-ID-popup-CID` (still not a mark name for `Shell.App.Marks.idOfNm`), so the
-  comment note gets its id back on reopen; without it, `safepdf-mark-ID-popup` as before.
+  `leanpdf-mark-ID-popup-CID` (still not a mark name for `Shell.App.Marks.idOfNm`), so the
+  comment note gets its id back on reopen; without it, `leanpdf-mark-ID-popup` as before.
 * A12. **Free text** (task 9.9, §12.5.6.6, as pdf.js `FreeTextAnnotation.createNewDict`):
   `/Subtype /FreeText`, `/Rect` = the text box (`freeTextBox`: upper-left corner at
   `Mark.rect`'s `(x0, y1)`, `ftPad` around the lines, line height `lineFactor` × size — pdf.js
@@ -332,7 +332,7 @@ structure Mark where
   opacity : Rat := 1
   /-- Comment text (a note's text; a highlight's comment, empty for none). -/
   contents : String := ""
-  /-- Stable id (`/NM` = `safepdf-mark-ID`). -/
+  /-- Stable id (`/NM` = `leanpdf-mark-ID`). -/
   id : Nat
   /-- PDF date string (`D:YYYYMMDDHHmmSSOHH'mm`), supplied by the caller. -/
   date : String
@@ -351,7 +351,7 @@ structure Mark where
   deriving Repr, Inhabited
 
 /-- Prefix of our `/NM` names (equal to `Shell.App.Marks.nmPrefix`). -/
-def nmPrefix : String := "safepdf-mark-"
+def nmPrefix : String := "leanpdf-mark-"
 
 /-- The `/NM` of mark id `id`. -/
 def nmOf (id : Nat) : String := nmPrefix ++ toString id
@@ -1119,8 +1119,8 @@ private def tnote (p i : Nat) : Mark :=
   [(2, [1, 3]), (0, [2])]
 #guard op [coord 1.5, coord 2] "m" == ascii "1.5 2. m\n"
 #guard dedup [3, 1, 3, 2, 1] == [3, 1, 2]
-#guard popupNm { tnote 0 4 with commentId := some 9 } == "safepdf-mark-4-popup-9"
-#guard popupNm (tnote 0 4) == "safepdf-mark-4-popup"
+#guard popupNm { tnote 0 4 with commentId := some 9 } == "leanpdf-mark-4-popup-9"
+#guard popupNm (tnote 0 4) == "leanpdf-mark-4-popup"
 #guard removeMark 1 (5, 0) (some (6, 0)) == [(1, 5, 0), (1, 6, 0)]
 -- Free text: Helvetica widths (H 722, i 222, space 278, `·` 278 for ✓), 2 lines of 1.35 × 12.
 #guard freeTextBox 100 700 12 "Hi ✓\nAB" == ⟨100, 3318 / 5, 122, 700⟩

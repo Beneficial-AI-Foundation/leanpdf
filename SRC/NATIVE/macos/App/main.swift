@@ -1,14 +1,14 @@
 // main.swift — entry point of the native macOS shell (task 11.3b).
 // Plan.md §6 Phase 11; SRC/DOC/macos-design.md §3 decision 6 (Swift over the C API).
 //
-//   SafePdf [--] [FILE.pdf]                         the app (normally launched from the bundle)
+//   LeanPdf [--] [FILE.pdf]                         the app (normally launched from the bundle)
 // Only in the test build (SRC/NATIVE/macos/build/test/, compiled with -D LEANPDF_TEST_MODES together with
 // SelfTest*.swift and SmokeSession.swift; task 18.7, #44): the shipped app has neither mode and
 // reads neither variable (SRC/NATIVE/macos/build.sh checks its binary for the names).
-//   LEANPDF_MACOS_SELFTEST=DIR safepdf-mac FILE.pdf the headless self-test (SRC/NATIVE/macos/selftest.sh):
+//   LEANPDF_MACOS_SELFTEST=DIR leanpdf-mac FILE.pdf the headless self-test (SRC/NATIVE/macos/selftest.sh):
 //       activation policy Prohibited before anything else, no window, never `run` or activate;
 //       renders through the full v2 path and exits with 0 when `failures: 0`.
-//   LEANPDF_MACOS_SESSION=SCRIPT LEANPDF_MACOS_SESSION_OUT=DIR safepdf-mac
+//   LEANPDF_MACOS_SESSION=SCRIPT LEANPDF_MACOS_SESSION_OUT=DIR leanpdf-mac
 //       the scripted headless session (task 11.5, SmokeSession.swift; SRC/TOOLS/macos-smoke.sh,
 //       SRC/TOOLS/macos-corpus.sh): Prohibited as the self-test, exits with 0 when no check failed.
 
@@ -27,7 +27,7 @@ app.setActivationPolicy(.regular)
 #endif
 
 if let problem = Core.initialise() {
-    FileHandle.standardError.write(Data("SafePDF: \(problem)\n".utf8))
+    FileHandle.standardError.write(Data("LeanPDF: \(problem)\n".utf8))
     exit(1)
 }
 

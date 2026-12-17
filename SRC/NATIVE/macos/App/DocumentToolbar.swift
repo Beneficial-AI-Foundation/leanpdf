@@ -38,7 +38,7 @@ import LeanPdfC
     /// The search field's clear button (the search closes).
     var onSearchClear: (() -> Void)?
     /// The search field's identifier (not in the exported table: the Tk viewer's find bar).
-    static let searchID = NSToolbarItem.Identifier("org.safe-pdf.toolbar.search")
+    static let searchID = NSToolbarItem.Identifier("org.leanpdf.toolbar.search")
     private var searchItem: NSSearchToolbarItem?
     private var viewMenuItem: NSMenuToolbarItem?
     private let viewChoices: [ViewChoiceSpec] = Chrome.viewChoices() ?? []
@@ -101,7 +101,7 @@ import LeanPdfC
             if let g = lastGroup, g != s.group { order.append(.flexibleSpace) }
             lastGroup = s.group
             guard s.kind != LEANPDF_ITEM_SEPARATOR.rawValue else { continue }
-            let id = NSToolbarItem.Identifier("org.safe-pdf.toolbar.\(s.id)")
+            let id = NSToolbarItem.Identifier("org.leanpdf.toolbar.\(s.id)")
             identifierOf[i] = id
             specOf[id] = i
             order.append(id)

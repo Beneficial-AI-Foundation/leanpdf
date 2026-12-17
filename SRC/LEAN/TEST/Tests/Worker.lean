@@ -458,7 +458,7 @@ def startupFlags (exe : System.FilePath) : IO Nat := do
   let cases : List (String × Protocol.StartConfig × Raster.Subst.SubstFonts) :=
     [("--no-subst", { noSubst := true }, {}),
      ("--home/--font-dir of missing directories",
-       { home := some "/nonexistent-safepdf-home", fontDirs := ["/nonexistent-safepdf-fonts"] },
+       { home := some "/nonexistent-leanpdf-home", fontDirs := ["/nonexistent-leanpdf-fonts"] },
        subst)]
   for (what, start, sf) in cases do
     let c ← spawn exe limits #[] start

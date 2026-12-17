@@ -1,4 +1,4 @@
-SafePDF for Linux
+LeanPDF for Linux
 =================
 
 A PDF viewer and annotator whose parsing, decoding, text extraction and rendering core is
@@ -7,18 +7,18 @@ update: the original bytes stay unchanged at the start of the file.
 Source: https://github.com/Beneficial-AI-Foundation/safe-pdf
 
 Run
-  ./safe-pdf FILE.pdf        the viewer (bundled Tcl/Tk 9; needs an X11 or XWayland display)
+  ./leanpdf FILE.pdf        the viewer (bundled Tcl/Tk 9; needs an X11 or XWayland display)
   bin/inspect FILE.pdf       the command-line inspector (no display needed; run it
                              without arguments for its usage)
 
 Contents
-  safe-pdf       launcher: sets the bundled Tcl/Tk paths and starts bin/viewer
+  leanpdf       launcher: sets the bundled Tcl/Tk paths and starts bin/viewer
   bin/viewer     the viewer
   bin/worker     the document worker: the viewer starts it per document, confined by a
                  seccomp allowlist with an empty environment; it receives document bytes only
   bin/inspect    the inspector
   lib/           Tcl/Tk 9.0.4 shared libraries and scripts
-  LICENSE        SafePDF (MIT); LICENSE-tcl.txt and LICENSE-tk.txt for Tcl/Tk
+  LICENSE        LeanPDF (MIT); LICENSE-tcl.txt and LICENSE-tk.txt for Tcl/Tk
 
 Requirements
   glibc, libX11 and libXft (present on any desktop Linux). PDFs that use the standard 14

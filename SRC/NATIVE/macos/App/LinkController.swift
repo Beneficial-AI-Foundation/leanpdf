@@ -92,7 +92,7 @@ import LeanPdfC
         alert.alertStyle = .informational
         alert.messageText = "External link"
         alert.informativeText = "This link points outside the document, to the address below. "
-            + "SafePDF never opens it; it can copy the address to the clipboard."
+            + "LeanPDF never opens it; it can copy the address to the clipboard."
         alert.addButton(withTitle: "Copy Address")
         alert.addButton(withTitle: "Cancel") // Escape and ⌘. press it
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: 72))

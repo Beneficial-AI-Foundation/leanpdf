@@ -216,7 +216,7 @@ enum Chrome {
         return ChromeStates(commandEnabled: cmds, itemEnabled: enabled, itemVisible: visible)
     }
 
-    static func appName() -> String { Core.take(leanpdf_view_app_name()) ?? "SafePDF" }
+    static func appName() -> String { Core.take(leanpdf_view_app_name()) ?? "LeanPDF" }
 
     /// Menu.aboutCredits: the line about the app, the licence and the links (task 19.8).
     static func aboutDetail() -> String { Core.take(leanpdf_view_about_detail()) ?? "" }

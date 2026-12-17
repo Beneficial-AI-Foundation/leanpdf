@@ -550,7 +550,7 @@ int main(int argc, char **argv) {
         CHECK(t && strcmp(t, "/d") == 0, "dialog dir usable: %s", nz(t));
         free(t);
         t = leanpdf_marks_tmp_name("a.pdf", 7);
-        CHECK(t && strcmp(t, ".a.pdf.safepdf-7.tmp") == 0, "tmp name: %s", nz(t));
+        CHECK(t && strcmp(t, ".a.pdf.leanpdf-7.tmp") == 0, "tmp name: %s", nz(t));
         free(t);
         t = leanpdf_marks_one_line("a\n  b");
         CHECK(t && strcmp(t, "a b") == 0, "one line: %s", nz(t));

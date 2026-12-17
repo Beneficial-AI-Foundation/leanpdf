@@ -87,7 +87,7 @@ if [ "$n1" -lt $((w1 * h1 / 10)) ]; then echo "FAIL: page 1 is (nearly) blank" >
 if [ "$n2" -lt 100 ]; then echo "FAIL: page 2 is (nearly) blank" >&2; fail=1; fi
 if [ "$w2" -le "$h2" ]; then echo "FAIL: page 2 (/Rotate 90) is not landscape" >&2; fail=1; fi
 grep -q '^page: 2/2$' "$work/state.txt" || { echo "FAIL: Next key did not reach page 2" >&2; fail=1; }
-grep -q '^title: two.pdf - page 2/2 - SafePDF$' "$work/state.txt" \
+grep -q '^title: two.pdf - page 2/2 - LeanPDF$' "$work/state.txt" \
   || { echo "FAIL: unexpected window title" >&2; fail=1; }
 grep -q '^status: .*from cache' "$work/state.txt" \
   || { echo "FAIL: page 2 was not prefetched into the cache" >&2; fail=1; }

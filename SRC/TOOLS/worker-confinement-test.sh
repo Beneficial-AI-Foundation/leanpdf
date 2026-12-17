@@ -22,7 +22,7 @@
 #
 # Windows (task 20.4; Git Bash in the `windows` job of .github/workflows/windows.yml): the same
 # three steps with `.exe` names. The probe's confined child is the worker's stage 2 (AppContainer
-# SafePDF.Worker + job object); its file probes are the user file, a repository file and the
+# LeanPDF.Worker + job object); its file probes are the user file, a repository file and the
 # user's temporary directory, an OS file (hosts) may be read (contained) or denied, it spawns cmd.exe and
 # opens the parent process instead of prlimit64, and three weakened workers must refuse to
 # serve (exit 4). See LeanPdf.Shell.Worker.Probe.

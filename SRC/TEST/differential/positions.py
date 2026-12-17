@@ -605,7 +605,7 @@ _JS_PATH = []
 
 def _js_path():
     if not _JS_PATH:
-        d = tempfile.mkdtemp(prefix="safepdf-positions-")
+        d = tempfile.mkdtemp(prefix="leanpdf-positions-")
         p = os.path.join(d, "ctm.js")
         with open(p, "w") as fh:
             fh.write(_CTM_JS)

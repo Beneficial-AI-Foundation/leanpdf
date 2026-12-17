@@ -10,9 +10,9 @@ import LeanPdf.Core.Raster.Glyph
 import LeanPdf.Shell.Read
 
 /-!
-# `safe-pdf-core`: the public library API (task 8.4; Plan.md §6 Phase 8, §4, §10)
+# `leanpdf-core`: the public library API (task 8.4; Plan.md §6 Phase 8, §4, §10)
 
-Plan.md §6 Phase 8: "Package: library API (`safe-pdf-core`) + minimal GUI. The core as a
+Plan.md §6 Phase 8: "Package: library API (`leanpdf-core`) + minimal GUI. The core as a
 library is the real deliverable — e.g. as a drop-in verified backend for a Zotero-class
 reference manager (annotation anchoring, text indexing: exactly C2/C3/C6)." This module is
 that API: a small, **pure** facade over the verified core (`LeanPdf.Core.*`), with one
@@ -154,11 +154,11 @@ the technical detail in a parenthesis at the end (`"is damaged (at byte 12: expe
 def pdfFact : LeanPdf.Error → String
   | .malformed off msg => s!"is damaged ({atByte off msg})"
   | .limitExceeded k => limitFact k
-  | .unsupported what => s!"uses a feature SafePDF does not support ({what})"
+  | .unsupported what => s!"uses a feature LeanPDF does not support ({what})"
   | .cycle off what =>
     s!"is damaged: part of its structure refers back to itself ({atByte off what})"
   | .encryption what =>
-    s!"is protected by a password or by encryption SafePDF cannot open ({what})"
+    s!"is protected by a password or by encryption LeanPDF cannot open ({what})"
 
 /-- **A core error as a sentence** about the document (`"The document uses a stream whose data
 is larger than the 256 MiB limit."`): the inspector's human output, the viewer's page and status
@@ -226,11 +226,11 @@ def allLimitKinds (_ : Unit) : List LimitKind :=
 #guard pdfMessage (.malformed 12 "expected obj") == "The document is damaged (at byte 12: expected obj)."
 #guard pdfMessage (.malformed 0 "") == "The document is damaged (at byte 0)."
 #guard pdfMessage (.unsupported "JBIG2") ==
-  "The document uses a feature SafePDF does not support (JBIG2)."
+  "The document uses a feature LeanPDF does not support (JBIG2)."
 #guard pdfMessage (.cycle 9 "/Prev") ==
   "The document is damaged: part of its structure refers back to itself (at byte 9: /Prev)."
 #guard pdfMessage (.encryption "user password") ==
-  "The document is protected by a password or by encryption SafePDF cannot open (user password)."
+  "The document is protected by a password or by encryption LeanPDF cannot open (user password)."
 #guard pdfOpenMessage (.malformed 0 "no header") ==
   "This file is damaged or is not a PDF file (at byte 0: no header)."
 #guard pdfOpenMessage (.limitExceeded .inputBytes) ==

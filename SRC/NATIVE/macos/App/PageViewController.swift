@@ -805,7 +805,7 @@ final class PageViewController: NSViewController {
     /// Skipped while the user scrolls (a fade would smear the motion) and while one runs.
     private func crossFade() {
         guard !liveScrolling, let layer = scrollView.contentView.layer else { return }
-        let key = "org.safe-pdf.sharp"
+        let key = "org.leanpdf.sharp"
         if layer.animation(forKey: key) != nil { return }
         let t = CATransition()
         t.type = .fade

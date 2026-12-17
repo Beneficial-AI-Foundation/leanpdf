@@ -397,7 +397,7 @@ extension SelfTest {
         let url = URL(fileURLWithPath: attPath)
         let scrollBefore = pv.scrollView.frame
         idl.sync(show: true, url: url)
-        let want = "SafePDF is showing att.pdf (\(attPath)) - this line is drawn by SafePDF, never by the document"
+        let want = "LeanPDF is showing att.pdf (\(attPath)) - this line is drawn by LeanPDF, never by the document"
         check(idl.shown && idl.strip.text == want, "identity line: \(idl.strip.text)")
         check(idl.strip.superview === pv.view && pv.scrollView.frame.minY >= IdentityStrip.height - 0.5 &&
               !pv.scrollView.frame.intersects(idl.strip.frame), "the page area ends above the identity line: \(pv.scrollView.frame) / \(idl.strip.frame)")

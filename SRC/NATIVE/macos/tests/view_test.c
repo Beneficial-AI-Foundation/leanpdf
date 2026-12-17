@@ -245,7 +245,7 @@ static void test_chrome(void) {
               strcmp(cmds.items[LEANPDF_CMD_BACK].accel.key, "bracketleft") == 0);
         CHECK(cmds.items[LEANPDF_CMD_PREV_PAGE].accel.mods == 0 &&
               strcmp(cmds.items[LEANPDF_CMD_PREV_PAGE].accel.key, "Prior") == 0);
-        CHECK(strcmp(cmds.items[LEANPDF_CMD_ABOUT].label, "About SafePDF") == 0 &&
+        CHECK(strcmp(cmds.items[LEANPDF_CMD_ABOUT].label, "About LeanPDF") == 0 &&
               strcmp(cmds.items[LEANPDF_CMD_ABOUT].accel.key, "") == 0);
     }
     leanpdf_free_commands(&cmds);
@@ -254,7 +254,7 @@ static void test_chrome(void) {
           strcmp(cmds.items[LEANPDF_ACTION_FIND_PREV].label, "Find previous") == 0);
     leanpdf_free_commands(&cmds);
     char *app = leanpdf_view_app_name();
-    CHECK(app && strcmp(app, "SafePDF") == 0);
+    CHECK(app && strcmp(app, "LeanPDF") == 0);
     free(app);
     /* About (task 19.8): the version and the credits' licence and links. */
     char *ver = leanpdf_view_app_version();

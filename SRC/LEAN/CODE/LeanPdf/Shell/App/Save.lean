@@ -18,10 +18,10 @@ checks and stores.
   (`Quad.ofBox` of each page-space box), `/Rect` (a note's icon box `Mark.iconBox` inside the
   page's CropBox, as the viewer draws it; a highlight's is the union of its quads, computed by
   the writer), `/C` (`Color.unit`), opacity 1, `/Contents` (a note's text), the id (`/NM` =
-  `safepdf-mark-ID`) and the date. A highlight's comment (the note anchored to its quads with
+  `leanpdf-mark-ID`) and the date. A highlight's comment (the note anchored to its quads with
   a text, `Marks.Store.commentOf`, task 9.8) is written **into the highlight** as pdf.js does:
   `/Contents` + a `/Popup` annotation (rule A3 of 9.5b) whose `/NM`
-  `safepdf-mark-ID-popup-CID` carries the comment note's id (rule A11, task 9.5g). Other
+  `leanpdf-mark-ID-popup-CID` carries the comment note's id (rule A11, task 9.5g). Other
   notes are `/Text` annotations with `/QuadPoints` for their anchor (rule A2). Files saved by
   older builds (9.5c: the comment as a separate `/Text`) are still read; their comment note is
   moved into the highlight on the next save (its `/Text` reference removed).
@@ -92,7 +92,7 @@ checks and stores.
     certification; the marks can still be exported as XFDF. `/P 3` (annotations permitted)
     is written with the signed note.
 * **Atomic write** (`writeAtomic`): the bytes go into a new temporary file in the target's
-  directory (`.NAME.safepdf-N.tmp`, `tmpName`: `NAME` cut to 100 bytes, created
+  directory (`.NAME.leanpdf-N.tmp`, `tmpName`: `NAME` cut to 100 bytes, created
   exclusively), are read back and compared, get the
   caller's preparation (the viewer copies the replaced file's permissions onto it), and the
   temporary file is then renamed over the target; on any error the temporary file is removed
@@ -117,7 +117,7 @@ checks and stores.
   for a file whose stem already ends in `-annotated` the file itself.
 * **Reading marks back** (`readMarks`): the annotations of every page's own `/Annots`
   (resolved one level, at most `Annot.maxAnnots` per page) whose `/NM` is
-  `safepdf-mark-ID` (`Marks.idOfNm`; our popups `safepdf-mark-ID-popup[-CID]` and everybody
+  `leanpdf-mark-ID` (`Marks.idOfNm`; our popups `leanpdf-mark-ID-popup[-CID]` and everybody
   else's annotations are left to the renderer): `/Subtype /Highlight` → a highlight over the
   boxes of its `/QuadPoints`, and when it has a non-empty `/Contents` also its comment: a note
   with that text anchored to the same quads, in the highlight's colour, with the id `CID`
@@ -326,13 +326,18 @@ structure Entry where
   created : String := ""
   deriving Inhabited
 
-/-- The comment id in a popup `/NM` `safepdf-mark-ID-popup-CID` (rule A11). -/
+/-- The comment id in a popup `/NM` `leanpdf-mark-ID-popup-CID` (rule A11). -/
 def commentIdOf (id : Nat) (popupNm : String) : Option Nat :=
-  let pre := Marks.nmPrefix ++ toString id ++ "-popup-"
-  if popupNm.startsWith pre then (popupNm.drop pre.length).toString.toNat? else none
+  do
+    let suffix ← Marks.nmSuffix? popupNm
+    let pre := toString id ++ "-popup-"
+    if suffix.startsWith pre then (suffix.drop pre.length).toString.toNat? else none
 
-#guard commentIdOf 4 "safepdf-mark-4-popup-9" == some 9 &&
-  commentIdOf 4 "safepdf-mark-4-popup" == none && commentIdOf 4 "safepdf-mark-5-popup-9" == none
+#guard commentIdOf 4 (Marks.legacyNmPrefix ++ "4-popup-9") == some 9 &&
+  commentIdOf 4 (Marks.legacyNmPrefix ++ "5-popup-9") == none
+
+#guard commentIdOf 4 "leanpdf-mark-4-popup-9" == some 9 &&
+  commentIdOf 4 "leanpdf-mark-4-popup" == none && commentIdOf 4 "leanpdf-mark-5-popup-9" == none
 
 /-- Whether a dictionary may be an annotation (task 22.2, finding G6): its `/Type` is absent
 or the name `/Annot` (ISO 32000-2 Table 166). A catalog (`/Catalog`), a page-tree node
@@ -501,22 +506,22 @@ def defaultTarget (path : String) : String :=
   if System.Platform.isWindows then "a\\b.c-annotated.pdf" else "a/b.c-annotated.pdf"
 #guard defaultTarget "/tmp/x/paper-annotated.pdf" == "/tmp/x/paper-annotated.pdf"
 
-/-- The name of the temporary file of a save of `base` (task 9.r6): `.BASE.safepdf-STAMP.tmp`,
+/-- The name of the temporary file of a save of `base` (task 9.r6): `.BASE.leanpdf-STAMP.tmp`,
 where `BASE` is cut to its first 100 UTF-8 bytes (whole characters) so that the temporary name
 stays within the 255-byte file-name limit of common file systems even when the target's own
 name nearly fills it (a 240-byte name used to fail with "name too long"). -/
 def tmpName (base : String) (stamp : Nat) : String :=
-  s!".{String.ofList (cutBytes 100 base.toList)}.safepdf-{stamp}.tmp"
+  s!".{String.ofList (cutBytes 100 base.toList)}.leanpdf-{stamp}.tmp"
 where
   /-- The longest prefix of `cs` of at most `n` UTF-8 bytes. -/
   cutBytes (n : Nat) : List Char → List Char
     | [] => []
     | c :: cs => if c.utf8Size ≤ n then c :: cutBytes (n - c.utf8Size) cs else []
 
-#guard tmpName "a.pdf" 7 == ".a.pdf.safepdf-7.tmp"
+#guard tmpName "a.pdf" 7 == ".a.pdf.leanpdf-7.tmp"
 #guard (tmpName (String.ofList (List.replicate 250 'L') ++ ".pdf") 12345678901234).utf8ByteSize ≤ 255
 #guard (tmpName (String.ofList (List.replicate 99 'x') ++ "üü") 1).startsWith
-  (".".append (String.ofList (List.replicate 99 'x') ++ ".safepdf-"))
+  (".".append (String.ofList (List.replicate 99 'x') ++ ".leanpdf-"))
 
 /-- Writes `bytes` to `path` through a new temporary file in the same directory and a rename
 (never truncating the target in place): the temporary file is written, closed, read back and

@@ -1,5 +1,5 @@
 /*
- * leanpdf_core.h — the C API over safe-pdf-core.
+ * leanpdf_core.h — the C API over leanpdf-core.
  *
  * v2 (task 11.3a1, the document layer over the worker; page geometry, task 11.3c1). The v1
  * calls of the 11.1 spike (leanpdf_open, the synchronous leanpdf_render, leanpdf_image_free)
@@ -573,8 +573,8 @@ char *leanpdf_attachment_size_after(const leanpdf_attachment *a, bool ok, uint64
 char *leanpdf_action_describe(const leanpdf_action *a, const char *const *labels, size_t nlabels,
                               size_t pages);
 
-/** The trusted identity line (task 12.5, Viewer.identityLine): "SafePDF is showing NAME (PATH)
-    - this line is drawn by SafePDF, never by the document", with controls and bidi overrides
+/** The trusted identity line (task 12.5, Viewer.identityLine): "LeanPDF is showing NAME (PATH)
+    - this line is drawn by LeanPDF, never by the document", with controls and bidi overrides
     blanked; `path` NULL: no document. Never the document's /Title. malloc'd. */
 char *leanpdf_identity_line(const char *path, bool in_memory);
 

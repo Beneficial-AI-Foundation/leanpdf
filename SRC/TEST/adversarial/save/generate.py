@@ -3,7 +3,7 @@
 
 Each file is a valid one-page PDF whose page `/Annots` (or a highlight's `/Popup`) points at
 an object that is not one of our annotations but carries what Save's read-back looks for
-(`/NM (safepdf-mark-1)`, a mark subtype, geometry). Driven through an edit and a save by the
+(`/NM (leanpdf-mark-1)`, a mark subtype, geometry). Driven through an edit and a save by the
 `save-roles` suite (`SRC/LEAN/TEST/Tests/SaveRoles.lean`): the planted object must not be offered as a mark
 or the save must be refused, and the target object must read back unchanged.
 
@@ -19,9 +19,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HEADER = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"
 
 # What Save's read-back looks for in a note of ours.
-MARK = "/NM (safepdf-mark-1) /Subtype /Text /Rect [100 700 120 720] /Contents (planted) /C [1 1 0]"
+MARK = "/NM (leanpdf-mark-1) /Subtype /Text /Rect [100 700 120 720] /Contents (planted) /C [1 1 0]"
 CONTENT = b"BT /F1 12 Tf 72 720 Td (Hello) Tj ET"
-HIGHLIGHT = ("/Type /Annot /Subtype /Highlight /NM (safepdf-mark-1) /Rect [72 715 110 732] "
+HIGHLIGHT = ("/Type /Annot /Subtype /Highlight /NM (leanpdf-mark-1) /Rect [72 715 110 732] "
              "/QuadPoints [72 732 110 732 72 715 110 715] /C [1 1 0] /Contents (comment)")
 
 
@@ -77,8 +77,8 @@ def fixtures():
     objs = base("7 0 R 8 0 R 9 0 R")
     objs[7] = ("<< %s /Popup 8 0 R >>" % HIGHLIGHT).encode()
     objs[8] = (b"<< /Type /Annot /Subtype /Popup /Rect [110 715 290 832] /Parent 7 0 R "
-               b"/NM (safepdf-mark-1-popup-2) /Open false >>")
-    objs[9] = (b"<< /Type /Annot /Subtype /Text /NM (safepdf-mark-3) /Rect [300 700 320 720] "
+               b"/NM (leanpdf-mark-1-popup-2) /Open false >>")
+    objs[9] = (b"<< /Type /Annot /Subtype /Text /NM (leanpdf-mark-3) /Rect [300 700 320 720] "
                b"/Contents (note) /C [1 1 0] >>")
     out["control.pdf"] = objs
     return {name: build(objs) for name, objs in out.items()}

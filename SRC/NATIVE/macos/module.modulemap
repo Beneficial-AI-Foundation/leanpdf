@@ -1,4 +1,4 @@
-// The C API of safe-pdf-core as one Clang module for the Swift shell (task 11.3b;
+// The C API of leanpdf-core as one Clang module for the Swift shell (task 11.3b;
 // SRC/DOC/macos-design.md §3 decision 6). `swiftc -I SRC/NATIVE/macos` finds this file; Swift code says
 // `import LeanPdfC`. The four headers compile together (shared types live in leanpdf_core.h).
 module LeanPdfC {

@@ -25,7 +25,7 @@ import SPECS_FOR_HUMANS.Correctness.UndoAndRedo
 import SECONDARY_SPECS.MemoryBookkeeping
 
 /-!
-# LeanPdfSpec — what is promised about safe-pdf
+# LeanPdfSpec — what is promised about leanpdf
 
 Umbrella module of the specification library `LeanPdfSpec` (`SRC/LEAN/SPECS`; Plan.md §10, the
 VeriApps Guide's Appendix C.1). It imports only the code (`LeanPdf.*`), never the proofs

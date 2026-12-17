@@ -528,7 +528,7 @@ char *leanpdf_marks_dialog_dir(const char *dir, int usable, const char *home);
 char *leanpdf_marks_one_line(const char *s);
 
 /** The temporary file name of a save of the file named `base` (Save.tmpName:
-    ".BASE.safepdf-STAMP.tmp", BASE cut to 100 UTF-8 bytes). The GUI writes it in the target's
+    ".BASE.leanpdf-STAMP.tmp", BASE cut to 100 UTF-8 bytes). The GUI writes it in the target's
     folder, reads it back, copies the replaced file's permissions and renames it over the
     target, as Save.writeAtomic. malloc'd; free(). */
 char *leanpdf_marks_tmp_name(const char *base, uint64_t stamp);

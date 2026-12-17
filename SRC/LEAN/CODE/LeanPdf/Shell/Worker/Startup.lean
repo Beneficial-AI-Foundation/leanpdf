@@ -54,9 +54,9 @@ def Failure.exitCode : Failure → UInt8
 
 /-- A one-line message for stderr. -/
 def Failure.message : Failure → String
-  | .environment n => s!"SafePDF document worker: it did not start, because its environment \
+  | .environment n => s!"LeanPDF document worker: it did not start, because its environment \
       has {n} entries; it must be started with an empty environment."
-  | .confinement m => s!"SafePDF document worker: it did not start, because it could not \
+  | .confinement m => s!"LeanPDF document worker: it did not start, because it could not \
       confine itself: {m}"
 
 /-- The substitute-font search of a startup configuration (task 12.2d flags). -/
@@ -95,14 +95,14 @@ on failure), report the confinement on stderr, then serve requests on stdin/stdo
 of input, `quit` or an oversized frame, and exit with the loop's status. -/
 def program (args : List String) : App Empty :=
   match Protocol.StartConfig.ofArgs args with
-  | .error m => App.bind (stderrLine s!"SafePDF document worker: {m}") fun _ => App.exit Stop.exitBadArgs
+  | .error m => App.bind (stderrLine s!"LeanPDF document worker: {m}") fun _ => App.exit Stop.exitBadArgs
   | .ok start =>
     App.bind (startup start) fun
     | .error f => App.bind (stderrLine f.message) fun _ => App.exit f.exitCode
     | .ok p =>
       -- Task 12.c1: one diagnostic line (the client discards stderr; tests and the probe
       -- read it): how the worker is confined and fenced.
-      App.bind (stderrLine s!"SafePDF document worker: confined ({p.mechanism.getD "none"}); \
+      App.bind (stderrLine s!"LeanPDF document worker: confined ({p.mechanism.getD "none"}); \
           fences: {p.fences.getD "none"}") fun _ =>
         Serve.serve start.limits (min start.stallMs TestHooks.maxStallMs) start.spinMs
           Serve.serveFuel { subst := p.subst }

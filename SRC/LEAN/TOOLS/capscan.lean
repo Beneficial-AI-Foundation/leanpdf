@@ -29,7 +29,7 @@ never shipped and drive the shipped code from outside (the probe deliberately op
 `extract` is an example client of the library API, not a shipped executable, and is not
 scanned either.
 
-The C API (`lean_lib LeanPdfFfi`, the `ffiModules` of `lakefile.lean`, linked into SafePdf.app)
+The C API (`lean_lib LeanPdfFfi`, the `ffiModules` of `lakefile.lean`, linked into LeanPdf.app)
 is scanned too, under a different rule (task 18.4, section "The C API" below).
 
 For each executable the scan imports its root module's environment and walks the constants

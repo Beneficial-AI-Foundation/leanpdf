@@ -54,7 +54,7 @@ def repair_agrees_with_strict : Prop :=
 
 /--PRIMARY SPEC
 For a single drawing instruction, the inner interpreter's new state and emitted items agree
-exactly with SafePDF's rule for that instruction. Known instructions with no applicable effect are
+exactly with LeanPDF's rule for that instruction. Known instructions with no applicable effect are
 skipped. Unknown ones emit an unsupported marker. The theorem compares Interp.exec with
 Spec.Content.Step. The viewers run pages through runOps and stepR, which call the inner
 interpreter for most instructions but handle Do, gs, Tf, CS, cs, SC, SCN, sc, scn and BDC
@@ -70,7 +70,7 @@ def step_iff_exec : Prop :=
       (Core.Content.Interp.exec cfg m op).1 = m' ∧ (Core.Content.Interp.exec cfg m op).2.1 = is
 
 /--PRIMARY SPEC
-If SafePDF writes out a PDF object (a number, string, name, list or dictionary) and the Lean engine's reader reads the written bytes back, it gets the same object, provided the object is in SafePDF's standard form (decimal numbers without needless trailing zeros, no zero bytes in names, no key repeated within a dictionary), its references to other objects use valid numbers (object number at least 1, generation at most 65535), and its lists and dictionaries are nested no deeper than the configured limit. Objects not in this standard form can come back changed, and the statement does not say that the reader used up all of the written bytes.
+If LeanPDF writes out a PDF object (a number, string, name, list or dictionary) and the Lean engine's reader reads the written bytes back, it gets the same object, provided the object is in LeanPDF's standard form (decimal numbers without needless trailing zeros, no zero bytes in names, no key repeated within a dictionary), its references to other objects use valid numbers (object number at least 1, generation at most 65535), and its lists and dictionaries are nested no deeper than the configured limit. Objects not in this standard form can come back changed, and the statement does not say that the reader used up all of the written bytes.
 (primary-spec)
 -/
 def parseObject_print : Prop :=
@@ -80,9 +80,9 @@ def parseObject_print : Prop :=
 
 /--PRIMARY SPEC
 If the whole remainder of the input can be split into PDF tokens, the fast reader for one object
-succeeds exactly when SafePDF's reference reader accepts the same object, consuming the same
+succeeds exactly when LeanPDF's reference reader accepts the same object, consuming the same
 tokens. Both have the same nesting limit. This compares Core.ObjParse.parseObj with
-Spec.Object.parse, which follows SafePDF's own grammar by Spec.Object.parse_eq_ok_iff. At a file
+Spec.Object.parse, which follows LeanPDF's own grammar by Spec.Object.parse_eq_ok_iff. At a file
 offset the condition extends to the end of the file, even past the object being read. Later binary
 stream data often prevents tokenization, so the theorem frequently does not apply to real files.
 It can apply to plain PDF syntax inside a decoded object stream.
@@ -97,7 +97,7 @@ def parseObj_ok_iff : Prop :=
         r = LeanPdf.Spec.ObjEquiv.endAfter pos pre
 
 /--PRIMARY SPEC
-At every position in every input, the fast PDF reader and a simple reference reader agree on the next token, where it ends, whether the input has ended or which error occurred and where. The viewer reads one token at a time with Core.Lex.next. The reference, Spec.Lex.next, is SafePDF's own description of PDF tokens. The result for reading a whole file from its first byte (lexAll_eq) follows from this theorem.
+At every position in every input, the fast PDF reader and a simple reference reader agree on the next token, where it ends, whether the input has ended or which error occurred and where. The viewer reads one token at a time with Core.Lex.next. The reference, Spec.Lex.next, is LeanPDF's own description of PDF tokens. The result for reading a whole file from its first byte (lexAll_eq) follows from this theorem.
 (primary-spec)
 -/
 def next_eq : Prop :=

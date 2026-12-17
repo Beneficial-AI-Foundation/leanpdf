@@ -3,7 +3,7 @@ import Lake
 open System Lake DSL
 
 /-!
-# safe-pdf build configuration
+# leanpdf build configuration
 
 This file was `lakefile.toml` until task 8.2a. A TOML configuration cannot compile C
 (custom `target`s and `extern_lib` exist only in the Lean DSL) and cannot ask `pkg-config`
@@ -138,7 +138,7 @@ package «safe-pdf» where
   version := appVersion
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
   -- macOS: compile Lean's C output for the app's minimum, macOS 15 (decided 2026-11-24, task
-  -- 11.6a), so `libleanpdfffi.a` links into `SafePdf.app` without "built for newer macOS"
+  -- 11.6a), so `libleanpdfffi.a` links into `LeanPdf.app` without "built for newer macOS"
   -- warnings; no effect elsewhere.
   moreLeancArgs := if System.Platform.isOSX then #["-mmacosx-version-min=15.0"] else #[]
 
@@ -176,7 +176,7 @@ theorems after a plain `lake build`. -/
   srcDir := "SRC/LEAN/CODE"
   roots := #[`LeanPdf.Shell.App.Tcl, `LeanPdf.Shell.App.TclLemmas, `LeanPdf.Shell.App.View, `LeanPdf.Shell.App.Select, `LeanPdf.Shell.App.Links, `LeanPdf.Shell.App.Menu, `LeanPdf.Shell.App.Icons, `LeanPdf.Shell.App.Toolbar, `LeanPdf.Shell.App.Sidebar, `LeanPdf.Shell.App.Marks, `LeanPdf.Shell.App.Bubble, `LeanPdf.Shell.App.Save, `LeanPdf.Shell.App.Xfdf, `LeanPdf.Shell.App.Budget, `LeanPdf.Shell.Effect, `LeanPdf.Shell.Run]
 
-/-- `safe-pdf-core` (task 8.4, Plan.md §6 Phase 8): the public library API `LeanPdf.Api` and
+/-- `leanpdf-core` (task 8.4, Plan.md §6 Phase 8): the public library API `LeanPdf.Api` and
 the verified core it imports, without the shell (inspector, viewer). A separate target so
 that `lake build LeanPdfCore` builds exactly what a client needs; clients import
 `LeanPdf.Api` (`SRC/DOC/api.md`). -/
@@ -391,17 +391,17 @@ target macosFfi pkg : FilePath := do
 
 /-! ## Platform viewer selection (task 11.4; not default targets)
 
-`lake build macosApp` builds the native macOS shell (`SRC/NATIVE/macos/build/SafePdf.app`, Swift/AppKit,
+`lake build macosApp` builds the native macOS shell (`SRC/NATIVE/macos/build/LeanPdf.app`, Swift/AppKit,
 `SRC/DOC/macos-design.md` §3 decision 6) and fails with a clear message off macOS.
 `lake build app` is the platform viewer: `macosApp` on macOS, the Tk `viewer` (plus the
 `worker` it starts) elsewhere. The Tk `viewer` stays buildable on macOS by name
 (`lake build viewer worker`). None of these is a default target: `lake build`,
 `lake build tests fuzz` and `lake exe tests` compile neither Tk nor Swift. -/
 
-/-- The native macOS app bundle `SRC/NATIVE/macos/build/SafePdf.app`. Lake builds `macosFfi` and `worker`,
+/-- The native macOS app bundle `SRC/NATIVE/macos/build/LeanPdf.app`. Lake builds `macosFfi` and `worker`,
 then runs `SRC/NATIVE/macos/build.sh` with `LEANPDF_MACOS_LAKE_DONE=1` (the script then skips its own
 `lake build` step, so no `lake build` runs inside this one). `SRC/NATIVE/macos/build.sh` stays the single
-source of the clang/swiftc flags; it also writes `SRC/NATIVE/macos/build/safepdf-mac`,
+source of the clang/swiftc flags; it also writes `SRC/NATIVE/macos/build/leanpdf-mac`,
 `SRC/NATIVE/macos/build/leanpdf_core.o` and `SRC/NATIVE/macos/build/core_test`. Not traced: the script runs on every
 `lake build macosApp`. Off macOS this target fails before building anything. -/
 target macosApp pkg : FilePath := do
@@ -414,7 +414,7 @@ target macosApp pkg : FilePath := do
     let buildSh := pkg.dir / "SRC" / "NATIVE" / "macos" / "build.sh"
     proc { cmd := "bash", args := #[buildSh.toString], cwd := pkg.dir,
            env := #[("LEANPDF_MACOS_LAKE_DONE", some "1")] }
-    return pkg.dir / "SRC" / "NATIVE" / "macos" / "build" / "SafePdf.app"
+    return pkg.dir / "SRC" / "NATIVE" / "macos" / "build" / "LeanPdf.app"
 
 /-- The platform viewer: on macOS the native app (`macosApp`; its output is the bundle's path),
 elsewhere the Tk `viewer` executable together with the `worker` it starts (output: the viewer's

@@ -326,7 +326,7 @@ int leanpdf_view_commands(leanpdf_commands *out);
 int leanpdf_view_actions(leanpdf_commands *out);
 void leanpdf_free_commands(leanpdf_commands *c);
 
-/** Menu.appName ("SafePDF"), Menu.aboutCredits (the About panel's credits: the line about the
+/** Menu.appName ("LeanPDF"), Menu.aboutCredits (the About panel's credits: the line about the
  *  app, the licence, the source and store links) and Menu.appVersion (the app's one version
  *  string, task 19.8); NULL on failure. */
 char *leanpdf_view_app_name(void);

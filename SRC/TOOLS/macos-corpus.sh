@@ -91,8 +91,8 @@ PY
 fi
 
 if [ "$build" = 1 ]; then SRC/NATIVE/macos/build.sh; fi
-# The test build (task 18.7): the shipped SRC/NATIVE/macos/build/safepdf-mac has no session mode.
-bin="$repo/SRC/NATIVE/macos/build/test/safepdf-mac"
+# The test build (task 18.7): the shipped SRC/NATIVE/macos/build/leanpdf-mac has no session mode.
+bin="$repo/SRC/NATIVE/macos/build/test/leanpdf-mac"
 [ -x "$bin" ] || { echo "macos-corpus: $bin not built (SRC/NATIVE/macos/build.sh)" >&2; exit 1; }
 
 samples=0; alerts=0

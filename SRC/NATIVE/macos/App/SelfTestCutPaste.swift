@@ -89,7 +89,7 @@ extension SelfTest {
     }
 
     private static func pageFieldWidth(_ doc: Document) {
-        guard let tb = DocumentToolbar(identifier: "org.safe-pdf.selftest.field") else {
+        guard let tb = DocumentToolbar(identifier: "org.leanpdf.selftest.field") else {
             check(false, "toolbar for the page field")
             return
         }
@@ -189,7 +189,7 @@ extension SelfTest {
     private static func cutPaste(_ doc: Document, _ pv: PageViewController) {
         let mc = pv.marks
         let t = pv.text
-        let pb = NSPasteboard(name: NSPasteboard.Name("org.safe-pdf.selftest.cut.\(getpid())"))
+        let pb = NSPasteboard(name: NSPasteboard.Name("org.leanpdf.selftest.cut.\(getpid())"))
         defer { pb.releaseGlobally(); t.pasteboard = .general }
         t.pasteboard = pb
         pv.canvas.scaleOverride = 2

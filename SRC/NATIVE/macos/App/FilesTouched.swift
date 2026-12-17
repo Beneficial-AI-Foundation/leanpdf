@@ -43,7 +43,7 @@ import AppKit
     private(set) static var entries: [Entry] = []
 
     /// Posted (on the main thread) after each new entry.
-    static let changed = Notification.Name("SafePdfFilesTouchedChanged")
+    static let changed = Notification.Name("LeanPdfFilesTouchedChanged")
 
     /// Records an access to `path`.
     static func record(_ kind: Kind, _ path: String) {

@@ -197,6 +197,6 @@ struct NavAction {
 
     /// The trusted identity line (Viewer.identityLine): the file's name and path, never /Title.
     static func identityLine(path: String?) -> String {
-        Core.take(leanpdf_identity_line(path, false)) ?? "SafePDF"
+        Core.take(leanpdf_identity_line(path, false)) ?? "LeanPDF"
     }
 }
