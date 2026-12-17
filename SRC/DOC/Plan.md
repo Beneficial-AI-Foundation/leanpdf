@@ -566,6 +566,31 @@ docs flip from "CI-checked" to "verified", naming machine, OS build and commit.
 
 - **M21**: ledger Phase 21.
 
+### Phase 23 — Complete rename: SafePDF → LeanPDF
+
+(Added 2026-12-17 at the human's request; the history was ported to
+`github.com/Beneficial-AI-Foundation/leanpdf` the same day, and this phase lives there.)
+Everything — product, repository, identifiers, store listing — says **LeanPDF**; nothing
+semantic changes.
+
+- One naming scheme, decided first (ledger 23.1): product LeanPDF; Lean libraries
+  `LeanPdf`/`LeanPdfSpec`/`LeanPdfProof`; C symbols `leanpdf_*`; C API constants and env
+  vars `LEANPDF_*`; Tcl `::leanpdf::`; package `leanpdf`; archives `LeanPDF-<target>`;
+  bundle `LeanPdf.app`. Executables stay `viewer`/`worker`/`inspect`.
+- Sequential tasks: the atomic Lean namespace + tree rename with the guard ecosystem and
+  the regenerated `specs.csv`; the C/FFI symbols with the Swift callers and the capscan
+  policy; Tcl + env vars; brand + packaging; self-URLs + package identity; docs truth-up.
+- Living text renames; historical records (review records, old certificates, git history,
+  old tags) keep the old name with a header note.
+- Gates: the Lean FRO's trademark policy (before the public flip) and the disposition of
+  the open safe-pdf PRs (before the namespace rename lands). The flip archives `safe-pdf`
+  (never deleted); the release and re-certification carry the whole rename in **one**
+  certification event with an honest store history entry.
+- **M23**: gate and guards green under the new names (planted fixtures still fail);
+  probe-lean sees the three `LeanPdf*` libraries and 42 primary specs; zero living
+  old-name references; a release dry run green with `LeanPDF-*` artifacts; `safe-pdf`
+  archived; one new certificate (ledger Phase 23).
+
 ### Tier 2 / later
 CCITT fax + JBIG2 (in Lean), JPEG 2000, Type 3 fonts, Separation/DeviceN, blend modes,
 optional content groups, tagged-PDF reading order, accessibility export.
@@ -705,7 +730,10 @@ safe-pdf/
 6. Phase 22 (review response II, §6) incorporated PR #40 and merged into main through
    PR #54. Phase 19 tasks 19.m1–19.m6 bring those fixes into the new layout and check
    both milestones together before PR #50 returns to review.
-7. Phases 20–21 (Windows port, §6) are the loop's scope (`Loop scope: phases 20–21`).
-   Phase 20 runs entirely from a Linux checkout — Windows execution only on `windows-latest`
-   CI; Phase 21 is gated on a real Windows machine and is skipped, with one Blocked line,
-   anywhere else.
+7. Phases 20–21 (Windows port, §6) are done: M20 and M21 ticked 2026-12-15, merged through
+   PRs #53/#57/#58. Windows x86_64 ships with the confined worker (AppContainer + job
+   object), verified on a Windows machine.
+8. Phase 23 (complete rename to LeanPDF, §6) is the loop's scope (`Loop scope: phases
+   23–23`), on the `leanpdf` repository. Gated by the Lean FRO trademark check (public
+   flip) and the open PRs' disposition (namespace rename); one certification event at the
+   end.
