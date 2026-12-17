@@ -624,7 +624,7 @@ if "no text" not in v.get("status-select-all", ""): errs.append("Select all: %r"
 import re
 about = v.get("about", "")
 for want_about in (r"Version \d+\.\d+\.\d+", r"Licence: MIT", r"Source: https://github\.com/Beneficial-AI-Foundation/safe-pdf",
-                   r"Store: https://verilib\.org", r"About SafePDF"):
+                   r"Store: https://veriapps\.org/apps/safe-pdf", r"About SafePDF"):
     if not re.search(want_about, about): errs.append("About box lacks %r: %r" % (want_about, about))
 f = lambda k: [float(x) for x in v.get(k, "").split()] if v.get(k) else []
 try:
@@ -2695,7 +2695,7 @@ case_begin "19.7 limit message"
 d="$work/bomb"
 if run_viewer "$d" "SRC/TEST/adversarial/bombs/flate-1g.pdf"; then
   grep -E '^(title|status|page-message):' "$d/state.txt" || true
-  grep -q '^page-message: Page 1 was not drawn\. | The document uses a compressed stream larger than the 256 MiB limit\.$' "$d/state.txt" \
+  grep -q '^page-message: Page 1 was not drawn\. | The document uses a stream whose data is larger than the 256 MiB limit\.$' "$d/state.txt" \
     || { echo "FAIL: 19.7: no plain limit message on page 1" >&2; fail=1; }
   if grep -q -E 'LimitKind|SafePdf\.' "$d/state.txt"; then
     echo "FAIL: 19.7: an internal name reaches the window" >&2; fail=1
@@ -2728,7 +2728,7 @@ flag_check() { # NAME TITLE-REGEX STATUS-REGEX
 }
 flag_check broken 'broken\.pdf \(repaired\) - page 1/1 - SafePDF' \
   '.*; repaired \(the file is damaged: it was opened by the repair path'
-flag_check broken-empty 'broken-empty\.pdf \(repaired\) - page 1/0 - SafePDF' \
+flag_check broken-empty 'broken-empty\.pdf \(repaired\) - no pages - SafePDF' \
   '.*: the document has no pages; repaired \(the file is damaged'
 flag_check rc4-128 'rc4-128\.pdf \(encrypted\) - page 1/1 - SafePDF' \
   '.*; encrypted \(opened with the empty user password\)'

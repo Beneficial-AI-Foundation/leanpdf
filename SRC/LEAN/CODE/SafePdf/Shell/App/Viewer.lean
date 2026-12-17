@@ -3149,8 +3149,8 @@ def buildCanvas (st : IO.Ref State) : App Unit := do
 sentence, then the message (the shared table's, `renderError`, or the worker's). -/
 def pageErrorText (p : Nat) (msg : String) : String := s!"Page {p + 1} was not drawn.\n{msg}"
 
-#guard pageErrorText 0 "The document uses a compressed stream larger than the 256 MiB limit." ==
-  "Page 1 was not drawn.\nThe document uses a compressed stream larger than the 256 MiB limit."
+#guard pageErrorText 0 "The document uses a stream whose data is larger than the 256 MiB limit." ==
+  "Page 1 was not drawn.\nThe document uses a stream whose data is larger than the 256 MiB limit."
 
 /-- Shows a render result in slot `sl`: the image (with the page's marks multiplied in,
 `Marks.composite`) in the page's photo `::safepdf::pgN` on canvas item `pimg pN`, created
@@ -3270,6 +3270,10 @@ def showStatus (st : IO.Ref State) (how : String) : App Unit := do
 /-- Shows the current page in the toolbar's page field (`Toolbar.entryText`: the number, or
 the label when the document has labels) and the "of N" label next to it (task 9.7). -/
 def showPageField (s : State) : App Unit := do
+  -- A document without pages: an empty, disabled field and `of 0` (not `1 of 0`).
+  if s.pageCount == 0 then
+    discard <| run ["::safepdf::setPage", "", Toolbar.ofText #[] 0 0, "0"]
+    return
   discard <| run ["::safepdf::setPage", Toolbar.entryText s.labels s.page,
     Toolbar.ofText s.labels s.page s.pageCount, "1"]
 

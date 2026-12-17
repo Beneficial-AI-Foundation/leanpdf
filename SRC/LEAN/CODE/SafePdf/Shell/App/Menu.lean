@@ -72,8 +72,9 @@ def licence : String := "MIT"
 /-- Where the source is (task 19.8). -/
 def sourceUrl : String := "https://github.com/Beneficial-AI-Foundation/safe-pdf"
 
-/-- The store page (task 19.8): VeriLib's site; the app's own certificate page has no URL yet. -/
-def storeUrl : String := "https://verilib.org"
+/-- The store page (task 19.8): the app's page on VeriApps, the store that lists it (VeriLib,
+`https://verilib.org`, issues its certificate). -/
+def storeUrl : String := "https://veriapps.org/apps/safe-pdf"
 
 /-- The About box's line about the app (task 10.5). -/
 def aboutDetail : String := "A PDF viewer built in Lean 4 with a formally verified core."
