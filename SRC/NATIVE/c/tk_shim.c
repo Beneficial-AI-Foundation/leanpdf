@@ -21,7 +21,7 @@
  * stay open to any script it runs. `open "|cmd"` starts a process, a child interpreter
  * (`interp create`) has its own `exec` and `socket`, and `open` and `file` stay because Tcl's
  * autoloader and Tk's own file dialog use them. The belt is defense in depth behind the
- * reference monitor's Tcl check (`Tcl.forbidden` in `SafePdf/Shell/Effect.lean`), which refuses
+ * reference monitor's Tcl check (`Tcl.forbidden` in `LeanPdf/Shell/Effect.lean`), which refuses
  * any script the viewer issues that names `socket`, `open`, `exec`, `file` or `send` as a
  * literal word; neither stops a script from starting a process or opening a socket. Blocking
  * pipes and child interpreters is not done here.
@@ -50,7 +50,7 @@
 typedef int Tcl_Size;
 #endif
 
-/* The exported Lean handler (`SafePdf.Shell.App.Shim.guiDispatch`). Owns `args`
+/* The exported Lean handler (`LeanPdf.Shell.App.Shim.guiDispatch`). Owns `args`
  * (an `Array String`). */
 extern lean_obj_res safepdf_gui_dispatch(lean_obj_arg args);
 

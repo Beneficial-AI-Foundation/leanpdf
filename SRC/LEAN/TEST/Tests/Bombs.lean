@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 
 /-!
 # Decompression-bomb suite (task 3.6a; milestone M3)
@@ -40,9 +40,9 @@ one of its object streams fits and the two together do not.
 Paths are relative to the current directory: run `lake exe tests` from the repo root.
 -/
 
-namespace SafePdf.Tests.Bombs
+namespace LeanPdf.Tests.Bombs
 
-open SafePdf SafePdf.Core
+open LeanPdf LeanPdf.Core
 
 /-- Directory of the bomb corpus. -/
 def bombDir : System.FilePath := "SRC" / "TEST" / "adversarial" / "bombs"
@@ -422,4 +422,4 @@ def run : IO Nat := do
     IO.println "  bombs [default(256MiB)]: skipped (set SAFEPDF_BOMBS_DEFAULT=1)"
   return f
 
-end SafePdf.Tests.Bombs
+end LeanPdf.Tests.Bombs

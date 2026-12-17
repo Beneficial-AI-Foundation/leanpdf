@@ -14,7 +14,7 @@
 # every 0.2 s the resident memory of the viewer and of every document worker it starts (`ps`;
 # on Linux also VmHWM from /proc/PID/status, the kernel's own peak). Checks:
 #   * viewer peak RSS <= Budget.ceilings.viewerRssMiB, each worker's <= workerRssMiB (the
-#     numbers are read from SRC/LEAN/CODE/SafePdf/Shell/App/Budget.lean, the published source);
+#     numbers are read from SRC/LEAN/CODE/LeanPdf/Shell/App/Budget.lean, the published source);
 #   * the viewer's own report: done, no reservation held at the end (no leak), the pool's peak
 #     under its ceiling, nothing refused, no text request without a reservation, renders made;
 #     the photo pool's peak under its ceiling, every live photo reserved at its size, the deep
@@ -49,7 +49,7 @@ viewer="$repo/.lake/build/bin/viewer-test"
 [ -x "$viewer" ] || { echo "interleave: $viewer not built" >&2; exit 1; }
 [ -x "$repo/.lake/build/bin/worker" ] || { echo "interleave: no worker executable" >&2; exit 1; }
 
-ceil() { sed -n "s/^ *$1 : Nat := \([0-9]*\)$/\1/p" SRC/LEAN/CODE/SafePdf/Shell/App/Budget.lean; }
+ceil() { sed -n "s/^ *$1 : Nat := \([0-9]*\)$/\1/p" SRC/LEAN/CODE/LeanPdf/Shell/App/Budget.lean; }
 viewer_mib="$(ceil viewerRssMiB)"
 worker_mib="$(ceil workerRssMiB)"
 [ -n "$viewer_mib" ] && [ -n "$worker_mib" ] || { echo "interleave: ceilings not found in Budget.lean" >&2; exit 1; }

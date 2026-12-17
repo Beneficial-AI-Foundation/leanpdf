@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 
 /-!
 # Cyclic `/Prev` chains under small budgets (task 22.3, finding G2)
@@ -23,7 +23,7 @@ Fixtures (`SRC/TEST/adversarial/generate.py`, never opened as a document by a vi
   every budget).
 
 Each is opened with repair on (and off) under every budget `maxDecodedTotalBytes` in
-`0 … 255` and under `Limits.default`, through `Api.openBytes`, `SafePdf.parseLogged`,
+`0 … 255` and under `Limits.default`, through `Api.openBytes`, `LeanPdf.parseLogged`,
 `Core.Open.openFileB` / `openFileBLogged` and `Core.Open.Session.openLogged`; every open must
 fail, with a cycle or the budget error, and run the repair path zero times. Each file is also
 checked to be repairable on its own (`Core.Open.repairOpen`), so the rejection is the final
@@ -37,9 +37,9 @@ one xref stream while the budget does not bind, still sends a cyclic file to the
 under `maxDecodedStreamBytes := 10`, open repaired).
 -/
 
-namespace SafePdf.Tests.PrevCycleBudget
+namespace LeanPdf.Tests.PrevCycleBudget
 
-open SafePdf SafePdf.Core
+open LeanPdf LeanPdf.Core
 
 /-- Directory of the adversarial corpus. -/
 def advDir : System.FilePath := "SRC/TEST" / "adversarial"
@@ -122,4 +122,4 @@ def run : IO Nat := do
     IO.println s!"  {name}: {budgets.length} budgets + default, rejected at all: {nBudget} by the budget, {nCycle} by the cycle"
   return f
 
-end SafePdf.Tests.PrevCycleBudget
+end LeanPdf.Tests.PrevCycleBudget

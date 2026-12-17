@@ -1,10 +1,10 @@
-import SafePdf.Core.Raster.Fill
+import LeanPdf.Core.Raster.Fill
 
 /-!
 # Fill core suite (task 7.2a)
 
 Plan.md §6 Phase 7 (scanline fill, nonzero + even-odd, Bézier flattening, anti-aliasing) and
-§4 S3. The flattening bound and the work bound are theorems in `SafePdf.Core.Raster.Fill`;
+§4 S3. The flattening bound and the work bound are theorems in `LeanPdf.Core.Raster.Fill`;
 this suite checks the rasterizer's behaviour by evaluation:
 
 * a circle of radius 50 made of 4 cubics covers `π·r²` within 0.5%;
@@ -19,11 +19,11 @@ Set `SAFEPDF_PGM_DIR=<dir>` to also write the circle and star masks as PGM files
 eyeballing; never committed).
 -/
 
-namespace SafePdf.Tests.RasterFill
+namespace LeanPdf.Tests.RasterFill
 
-open SafePdf.Core
-open SafePdf.Core.Raster.Geom
-open SafePdf.Core.Raster.Fill
+open LeanPdf.Core
+open LeanPdf.Core.Raster.Geom
+open LeanPdf.Core.Raster.Fill
 
 /-- One step of a 31-bit linear congruential generator. -/
 def lcg (x : Nat) : Nat := (x * 1103515245 + 12345) % 2147483648
@@ -122,4 +122,4 @@ def run : IO Nat := do
     writePgm (System.FilePath.mk dir / "star-evenodd.pgm") se
   return failures
 
-end SafePdf.Tests.RasterFill
+end LeanPdf.Tests.RasterFill

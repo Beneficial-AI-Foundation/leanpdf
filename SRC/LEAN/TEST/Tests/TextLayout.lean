@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 
 /-!
 # Layout gaps of text extraction (task 6.7c)
@@ -29,10 +29,10 @@ Hand-built PDFs:
 Each case checks glyph texts and origins (x in thousandths) or the page text.
 -/
 
-namespace SafePdf.Tests.TextLayout
+namespace LeanPdf.Tests.TextLayout
 
-open SafePdf.Core
-open SafePdf.Core.Text
+open LeanPdf.Core
+open LeanPdf.Core.Text
 
 /-- A PDF whose objects `1 …` are the given bodies. -/
 def mkPdf (objs : List String) : ByteArray := Id.run do
@@ -72,12 +72,12 @@ def doc (font c : String) (extra : List String) : ByteArray := mkPdf ([
 CIDFont entries, e.g. `/CIDToGIDMap 10 0 R`); 6 CIDFont, 7 descriptor, 8 program, 9 ToUnicode,
 10 `map` (a CIDToGIDMap stream body in hex, when given). -/
 def cidDoc (ttf : ByteArray) (w c : String) (map : String := "") : ByteArray :=
-  doc ("<< /Type /Font /Subtype /Type0 /BaseFont /SafePdfTinyTT /Encoding /Identity-H " ++
+  doc ("<< /Type /Font /Subtype /Type0 /BaseFont /LeanPdfTinyTT /Encoding /Identity-H " ++
       "/DescendantFonts [6 0 R] /ToUnicode 9 0 R >>") c
-    ([ "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /SafePdfTinyTT " ++
+    ([ "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /LeanPdfTinyTT " ++
         "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> " ++
         "/FontDescriptor 7 0 R " ++ w ++ " >>",
-      "<< /Type /FontDescriptor /FontName /SafePdfTinyTT /Flags 4 /FontFile2 8 0 R >>",
+      "<< /Type /FontDescriptor /FontName /LeanPdfTinyTT /Flags 4 /FontFile2 8 0 R >>",
       strmObj "/Filter /ASCIIHexDecode" (hex ttf),
       strmObj "" ("1 begincodespacerange <0000> <FFFF> endcodespacerange\n" ++
         "1 beginbfrange <0000> <0009> <0041> endbfrange") ] ++
@@ -127,11 +127,11 @@ def ttCases (ttf : ByteArray) : List (String × ByteArray × List (String × Int
       [("B", 72000), ("C", 80000)], false),
     -- simple TrueType, no /Widths, non-symbolic: A → gid 2 (600), space → gid 1 (250)
     ("TrueType, no /Widths, non-symbolic",
-      simpleDoc ttf "SafePdfTinyTT" 32 "" "BT /F1 10 Tf 72 700 Td (A A) Tj ET",
+      simpleDoc ttf "LeanPdfTinyTT" 32 "" "BT /F1 10 Tf 72 700 Td (A A) Tj ET",
       [("A", 72000), (" ", 78000), ("A", 80500)], true),
     -- symbolic: (3,0) 0xF041 → gid 2, 0xF042 → gid 4; code 0x43 has no glyph: width 0
     ("TrueType, no /Widths, symbolic",
-      simpleDoc ttf "SafePdfTinyTT" 4 "" "BT /F1 10 Tf 72 700 Td (ABCA) Tj ET",
+      simpleDoc ttf "LeanPdfTinyTT" 4 "" "BT /F1 10 Tf 72 700 Td (ABCA) Tj ET",
       [("A", 72000), ("B", 78000), ("C", 84000), ("A", 84000)], true),
     -- the program wins over Helvetica's AFM width (A 667)
     ("TrueType, no /Widths, standard 14 name",
@@ -139,11 +139,11 @@ def ttCases (ttf : ByteArray) : List (String × ByteArray × List (String × Int
       [("A", 72000), ("A", 78000)], true),
     -- /Widths covers A only (900); the space is outside FirstChar..LastChar: program (250)
     ("TrueType, /Widths missing a code",
-      simpleDoc ttf "SafePdfTinyTT" 32 "/FirstChar 65 /LastChar 65 /Widths [900]"
+      simpleDoc ttf "LeanPdfTinyTT" 32 "/FirstChar 65 /LastChar 65 /Widths [900]"
         "BT /F1 10 Tf 72 700 Td (A A) Tj ET",
       [("A", 72000), (" ", 81000), ("A", 83500)], true),
     ("TrueType, /Widths for every code (program not read)",
-      simpleDoc ttf "SafePdfTinyTT" 32
+      simpleDoc ttf "LeanPdfTinyTT" 32
         ("/FirstChar 0 /LastChar 255 /Widths [" ++ " ".intercalate (List.replicate 256 "700") ++ "]")
         "BT /F1 10 Tf 72 700 Td (AA) Tj ET",
       [("A", 72000), ("A", 79000)], false) ]
@@ -320,4 +320,4 @@ def run : IO Nat := do
       bad := bad + 1
   return bad
 
-end SafePdf.Tests.TextLayout
+end LeanPdf.Tests.TextLayout

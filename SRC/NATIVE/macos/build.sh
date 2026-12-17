@@ -31,7 +31,7 @@ if [ "$(uname)" != Darwin ]; then
   exit 1
 fi
 
-# 1. The Lean side: SafePdf.Shell.Ffi and its import closure as one static library, and the
+# 1. The Lean side: LeanPdf.Shell.Ffi and its import closure as one static library, and the
 #    confined document worker (not built by macosFfi). `lake build macosApp` (lakefile.lean)
 #    builds both itself and then runs this script with SAFEPDF_MACOS_LAKE_DONE=1, so that no
 #    `lake build` runs inside a running one.
@@ -165,7 +165,7 @@ iconutil -c icns "$iconset" -o "$out/SafePdf.icns"
 #     written (the About panel shows all of it): CFBundleShortVersionString and CFBundleVersion
 #     take its MAJOR.MINOR.PATCH, Apple's format, so a suffix such as -poc.6 is left out there.
 app_version=$(sed -n 's/^def appVersion : String := "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\(-[^"]*\)\{0,1\}"$/\1/p' \
-  "$repo/SRC/LEAN/CODE/SafePdf/Shell/App/Menu.lean")
+  "$repo/SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean")
 [ -n "$app_version" ] || { echo "build.sh: no MAJOR.MINOR.PATCH appVersion in Menu.lean" >&2; exit 1; }
 make_bundle() {
   local bin="$1" app="$2"

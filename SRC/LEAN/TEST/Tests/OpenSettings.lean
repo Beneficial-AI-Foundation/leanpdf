@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Core.Doc.OpenSettings
+import LeanPdf
+import LeanPdf.Core.Doc.OpenSettings
 
 /-!
 # Document open settings (task 9.r8)
@@ -22,10 +22,10 @@ pages, 6… extra objects; `/Info` in the trailer when given) exercise every rul
 * `/Title` from `/Info` (literal and UTF-16), too long, wrong type.
 -/
 
-namespace SafePdf.Tests.OpenSettings
+namespace LeanPdf.Tests.OpenSettings
 
-open SafePdf.Core.Doc
-open SafePdf.Core.Doc.OpenSettings
+open LeanPdf.Core.Doc
+open LeanPdf.Core.Doc.OpenSettings
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -71,7 +71,7 @@ structure Seen where
 
 /-- Opens `pdf` and reads its settings. -/
 def seen (pdf : ByteArray) : Option Seen :=
-  match SafePdf.Api.openBytes pdf with
+  match LeanPdf.Api.openBytes pdf with
   | .error _ => none
   | .ok d =>
     let s := read d.doc {}
@@ -217,7 +217,7 @@ def run : IO Nat := do
   f := f + (← expect "title" (fixture "" ["<< /Title (A Paper) >>"] "/Info 6 0 R") fun s =>
     s.title == some (b "A Paper") && s.issues.isEmpty)
   f := f + (← expect "title UTF-16" (fixture "" ["<< /Title <FEFF00C40042> >>"] "/Info 6 0 R")
-    fun s => s.title.map SafePdf.Api.textString == some "ÄB")
+    fun s => s.title.map LeanPdf.Api.textString == some "ÄB")
   f := f + (← expect "title too long"
     (fixture "" ["<< /Title (" ++ longTitle ++ ") >>"] "/Info 6 0 R")
     fun s => s.title.isNone && s.issues == [.titleTooLong])
@@ -236,4 +236,4 @@ def run : IO Nat := do
      (Issue.destUnresolved [0, 65]).message == "open destination \"?A\" not found"))
   return f
 
-end SafePdf.Tests.OpenSettings
+end LeanPdf.Tests.OpenSettings

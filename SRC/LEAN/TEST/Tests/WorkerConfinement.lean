@@ -1,4 +1,4 @@
-import SafePdf.Shell.Worker.ExeName
+import LeanPdf.Shell.Worker.ExeName
 
 /-!
 # Worker confinement suite (task 12.2b)
@@ -9,7 +9,7 @@ Drives the built executables (default targets `worker` and `worker-probe`):
 
 * the production `worker` started with a **non-empty environment** refuses to serve: exit
   status 3, nothing on stdout;
-* `worker-probe --parent` (see `SafePdf.Shell.Worker.Probe`), run with
+* `worker-probe --parent` (see `LeanPdf.Shell.Worker.Probe`), run with
   `SAFEPDF_PROBE_TOKEN` in its environment: the child started exactly like the client starts
   the worker is confined (file reads, a file re-read after startup, file creation, directory
   listing, a TCP connect to 127.0.0.1, the token variable and process spawning all denied;
@@ -33,7 +33,7 @@ Rendering through the confined worker is also covered by the `worker` suite (ren
 byte-equal to in-process rendering), since every `worker` now confines itself.
 -/
 
-namespace SafePdf.Tests.WorkerConfinement
+namespace LeanPdf.Tests.WorkerConfinement
 
 /-- Report a failed check. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -43,7 +43,7 @@ def check (what : String) (ok : Bool) : IO Nat := do
 
 /-- A built executable (absolute path), if present (`name.exe` on Windows). -/
 def exe (name : String) : IO (Option System.FilePath) := do
-  let p : System.FilePath := ".lake/build/bin" / SafePdf.Shell.Worker.exeFileName name
+  let p : System.FilePath := ".lake/build/bin" / LeanPdf.Shell.Worker.exeFileName name
   if ← p.pathExists then return some (← IO.FS.realPath p) else return none
 
 /-- The production worker refuses a non-empty environment (the test runner's own, plus a
@@ -155,4 +155,4 @@ def run : IO Nat := do
         false
   return (← refusesEnvironment w) + (← probe w p)
 
-end SafePdf.Tests.WorkerConfinement
+end LeanPdf.Tests.WorkerConfinement

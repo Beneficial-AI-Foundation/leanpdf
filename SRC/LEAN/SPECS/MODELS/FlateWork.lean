@@ -1,22 +1,22 @@
-import SafePdf.Core.Filter.Flate
+import LeanPdf.Core.Filter.Flate
 
 /-!
 # Model: the counted Flate decoder (Plan.md §3 S3, §5.2, §10; Guide Appendix C.1)
 
-The step-counting twins of the Flate (zlib/DEFLATE) decoder in `SafePdf.Core.Filter.Flate`,
-moved verbatim from `SafePdfProof.Spec.FlateWork` (task 19.3c, Decisions 19.3): the Stability
-spec `SafePdfSpec.flateDecodeW_steps_le` is stated about `flateDecodeW`, so the definitions it
+The step-counting twins of the Flate (zlib/DEFLATE) decoder in `LeanPdf.Core.Filter.Flate`,
+moved verbatim from `LeanPdfProof.Spec.FlateWork` (task 19.3c, Decisions 19.3): the Stability
+spec `LeanPdfSpec.flateDecodeW_steps_le` is stated about `flateDecodeW`, so the definitions it
 needs live in SPECS. Each twin returns `(result, steps)`; its first component is the real
-decoder (`SafePdf.Spec.FlateWork.flateDecodeW_fst` and the other `…W_fst` theorems, in
+decoder (`LeanPdf.Spec.FlateWork.flateDecodeW_fst` and the other `…W_fst` theorems, in
 PROOFS), and the cost model (what one step is) is described in that file's module doc.
-Namespace `SafePdf.Spec.FlateWork` is kept, so every full name is unchanged.
+Namespace `LeanPdf.Spec.FlateWork` is kept, so every full name is unchanged.
 -/
 
 set_option autoImplicit false
 
-namespace SafePdf.Spec.FlateWork
+namespace LeanPdf.Spec.FlateWork
 
-open SafePdf SafePdf.Core.Filter.Flate
+open LeanPdf LeanPdf.Core.Filter.Flate
 
 /-- Counted twin of `decodeGo`: one step per bit read. -/
 def decodeGoW (input : ByteArray) (h : Huffman) :
@@ -268,4 +268,4 @@ def flateDecodeW (limits : Limits) (input : ByteArray) (checkAdler : Bool := tru
   let q := zlibDecodeOutW limits.maxDecodedStreamBytes input checkAdler
   (q.1.map (·.1), q.2)
 
-end SafePdf.Spec.FlateWork
+end LeanPdf.Spec.FlateWork

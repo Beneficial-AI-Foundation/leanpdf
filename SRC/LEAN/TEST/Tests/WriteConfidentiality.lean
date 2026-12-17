@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Shell.App.Save
+import LeanPdf
+import LeanPdf.Shell.App.Save
 
 /-!
 # Writer confidentiality (task 12.4)
@@ -26,11 +26,11 @@ placeholders — only their structure matters to the policy).
   refused with `certifiedRefusal`; an unsigned file is `.unsigned` with no notes.
 -/
 
-namespace SafePdf.Tests.WriteConfidentiality
+namespace LeanPdf.Tests.WriteConfidentiality
 
-open SafePdf SafePdf.Core
-open SafePdf.Shell.App
-open SafePdf.Shell.App.Marks (Store)
+open LeanPdf LeanPdf.Core
+open LeanPdf.Shell.App
+open LeanPdf.Shell.App.Marks (Store)
 
 /-- Report a failed check. -/
 def check (ctx what : String) (ok : Bool) (detail : String := "") : IO Nat := do
@@ -212,4 +212,4 @@ def run : IO Nat := do
   IO.println s!"write-confidentiality: {f} failure(s)"
   return f
 
-end SafePdf.Tests.WriteConfidentiality
+end LeanPdf.Tests.WriteConfidentiality

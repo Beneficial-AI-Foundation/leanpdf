@@ -1,7 +1,7 @@
-import SafePdf
-import SafePdf.Core.Write.Annots
+import LeanPdf
+import LeanPdf.Core.Write.Annots
 import Tests.RasterSubst
-import SafePdf.Shell.App.Save
+import LeanPdf.Shell.App.Save
 
 /-!
 # Annotation dictionaries for user marks (task 9.5b)
@@ -69,11 +69,11 @@ line of page 1 of `FILE` plus a note, and checks reopen, read-back and our rende
 `SAFEPDF_WRITE_OUT=DIR` keeps the written files (`DIR/annots-*.pdf`).
 -/
 
-namespace SafePdf.Tests.WriteAnnots
+namespace LeanPdf.Tests.WriteAnnots
 
-open SafePdf SafePdf.Core
-open SafePdf.Core.Write.Annots
-open SafePdf.Tests.RasterSubst (Rgb parsePpm)
+open LeanPdf LeanPdf.Core
+open LeanPdf.Core.Write.Annots
+open LeanPdf.Tests.RasterSubst (Rgb parsePpm)
 
 /-- Fixture. -/
 def fixture : System.FilePath := "SRC" / "TEST" / "fixtures-write" / "annots" / "text.pdf"
@@ -557,9 +557,9 @@ def edMarks : List Mark :=
 /-- Our render of page `i` at zoom 2 with the system's substitute fonts (`none` without the
 Helvetica substitute or when the page does not render). -/
 def oursSubst (bytes : ByteArray) (i : Nat) : IO (Option Rgb) := do
-  let files ← SafePdf.Shell.Fonts.findFiles
+  let files ← LeanPdf.Shell.Fonts.findFiles
   if !files.any (·.1 == Font.Std14.helvetica) then return none
-  let subst ← SafePdf.Shell.Fonts.loadSubstFonts {}
+  let subst ← LeanPdf.Shell.Fonts.loadSubstFonts {}
   match Api.openBytes bytes with
   | .ok d => match d.doc.pages[i]? with
     | some p => match (Raster.Glyph.renderDocPage d.limits d.doc p 2 .r0
@@ -633,8 +633,8 @@ def runEditors (ctx : String) (orig : System.FilePath) (enc : Bool) : IO Nat := 
     | _, _, _ => f := f + (← check s!"{ctx}: appearance streams resolve" false)
   | _, _, _ => f := f + (← check s!"{ctx}: free text / ink dictionaries" false)
   -- the shell's read-back
-  let got := SafePdf.Shell.App.Save.readMarks doc lim
-  let kindOf (id : Nat) : Option SafePdf.Shell.App.Marks.Kind := (got.find? (·.id == id)).map (·.kind)
+  let got := LeanPdf.Shell.App.Save.readMarks doc lim
+  let kindOf (id : Nat) : Option LeanPdf.Shell.App.Marks.Kind := (got.find? (·.id == id)).map (·.kind)
   f := f + (← check s!"{ctx}: read back free text" ((kindOf 11).any (·.same
     (.freeText ftText ⟨40, 110⟩ 20 (215, 0, 34)))) (reprStr (kindOf 11)))
   f := f + (← check s!"{ctx}: read back ink" ((kindOf 12).any (·.same
@@ -668,7 +668,7 @@ def runEditors (ctx : String) (orig : System.FilePath) (enc : Bool) : IO Nat := 
       match Api.openBytes out2 with
       | .error e => f := f + (← check s!"{ctx}: edit reopen" false e.message)
       | .ok d3 =>
-        let got2 := SafePdf.Shell.App.Save.readMarks d3.doc lim
+        let got2 := LeanPdf.Shell.App.Save.readMarks d3.doc lim
         f := f + (← check s!"{ctx}: edit read back" (got2.length == 2 &&
           (got2.find? (·.id == 11)).any (·.kind.same (.freeText "Moved" ⟨40, 140⟩ 20 (215, 0, 34))) &&
           (got2.find? (·.id == 12)).isSome && (got2.find? (·.id == 13)).isNone)
@@ -827,4 +827,4 @@ def run : IO Nat := do
   | none => pure ()
   return f
 
-end SafePdf.Tests.WriteAnnots
+end LeanPdf.Tests.WriteAnnots

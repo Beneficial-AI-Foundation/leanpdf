@@ -1,12 +1,12 @@
-import SafePdf.Core.Raster.Clip
-import SafePdf.Core.Content.Interp
+import LeanPdf.Core.Raster.Clip
+import LeanPdf.Core.Content.Interp
 
 /-!
 # Clipping and path rendering suite (task 7.2c)
 
 Plan.md §6 Phase 7 (clipping, anti-aliasing, compositing of path items), ISO 32000-2 §8.5.4.
 The coverage bounds, buffer shape and work bound are theorems in
-`SafePdf.Core.Raster.Clip`; this suite checks behaviour by evaluation:
+`LeanPdf.Core.Raster.Clip`; this suite checks behaviour by evaluation:
 
 * a rectangle clipped by a smaller rectangle paints exactly the smaller one;
 * an even-odd clip with a hole leaves the hole unpainted (nonzero fills it);
@@ -22,13 +22,13 @@ The coverage bounds, buffer shape and work bound are theorems in
 Set `SAFEPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
 -/
 
-namespace SafePdf.Tests.RasterClip
+namespace LeanPdf.Tests.RasterClip
 
-open SafePdf.Core
-open SafePdf.Core.Raster.Geom
-open SafePdf.Core.Raster.Fill
-open SafePdf.Core.Raster.Clip
-open SafePdf.Core.Content (FillRule Clip ClipPath Color Comp DisplayItem DisplayList Path)
+open LeanPdf.Core
+open LeanPdf.Core.Raster.Geom
+open LeanPdf.Core.Raster.Fill
+open LeanPdf.Core.Raster.Clip
+open LeanPdf.Core.Content (FillRule Clip ClipPath Color Comp DisplayItem DisplayList Path)
 
 /-- A page-space point from integers. -/
 def pt (x y : Int) : Content.Point := ⟨Content.Fixed.ofInt x, Content.Fixed.ofInt y⟩
@@ -197,4 +197,4 @@ def run : IO Nat := do
       writePpm (System.FilePath.mk dir / s!"{name}.ppm") img
   return failures
 
-end SafePdf.Tests.RasterClip
+end LeanPdf.Tests.RasterClip

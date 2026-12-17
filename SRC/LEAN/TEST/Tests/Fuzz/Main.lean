@@ -1,12 +1,12 @@
-import SafePdf
+import LeanPdf
 
 /-!
 # Fuzz driver (Plan.md §6 Phase 0, §7 items 2–3)
 
 Calls every parser entry point on generated inputs and reports outcomes per entry point:
-`SafePdf.parse` (opens the file, task 2.11), `SafePdf.parseObjectAt` at offset 0 and at a pseudo-random
+`LeanPdf.parse` (opens the file, task 2.11), `LeanPdf.parseObjectAt` at offset 0 and at a pseudo-random
 offset (`Limits.default`) and at offset 0 with `maxObjectDepth := 8`,
-`SafePdf.parseIndirectAt` at offset 0, and `Core.Lex.lexAll`. Deterministic: all
+`LeanPdf.parseIndirectAt` at offset 0, and `Core.Lex.lexAll`. Deterministic: all
 randomness comes from a SplitMix64 generator seeded by `--seed`, so a campaign (and any
 input it reports) is reproduced exactly by rerunning with the same arguments.
 
@@ -30,7 +30,7 @@ The summary has one line per entry point and a total line with an input hash: th
 arguments give the same inputs, positions and outcome counts.
 -/
 
-namespace SafePdf.Fuzz
+namespace LeanPdf.Fuzz
 
 /-! ## SplitMix64 PRNG -/
 
@@ -256,12 +256,12 @@ def entryNames : Array String :=
 result. A lexer error counts as malformed. -/
 def runEntry (k : Nat) (input : ByteArray) (pos : Nat) : Nat :=
   match k with
-  | 0 => classify (SafePdf.parse input)
-  | 1 => classify (SafePdf.parseObjectAt Limits.default input 0)
-  | 2 => classify (SafePdf.parseObjectAt Limits.default input pos)
-  | 3 => classify (SafePdf.parseObjectAt shallowLimits input 0)
-  | 4 => classify (SafePdf.parseIndirectAt Limits.default input 0)
-  | _ => match SafePdf.Core.Lex.lexAll input with
+  | 0 => classify (LeanPdf.parse input)
+  | 1 => classify (LeanPdf.parseObjectAt Limits.default input 0)
+  | 2 => classify (LeanPdf.parseObjectAt Limits.default input pos)
+  | 3 => classify (LeanPdf.parseObjectAt shallowLimits input 0)
+  | 4 => classify (LeanPdf.parseIndirectAt Limits.default input 0)
+  | _ => match LeanPdf.Core.Lex.lexAll input with
     | .ok _ => 0
     | .error _ => 1
 
@@ -340,18 +340,18 @@ def campaign (cfg : Config) : IO Unit := do
   IO.println s!"fuzz: summary: iters={cfg.iters} entry-points={entryNames.size} \
     slow-inputs={slowInputs} bytes={totalBytes} input-hash={hashHex hash}"
 
-end SafePdf.Fuzz
+end LeanPdf.Fuzz
 
 /-- Entry point of the `fuzz` executable. -/
 def main (args : List String) : IO UInt32 := do
-  match SafePdf.Fuzz.parseArgs {} args with
+  match LeanPdf.Fuzz.parseArgs {} args with
   | .error e =>
     IO.eprintln e
-    IO.eprintln SafePdf.Fuzz.usage
+    IO.eprintln LeanPdf.Fuzz.usage
     return 2
   | .ok cfg =>
     try
-      SafePdf.Fuzz.campaign cfg
+      LeanPdf.Fuzz.campaign cfg
       return 0
     catch e =>
       IO.eprintln s!"fuzz: CRASH (uncaught exception): {e}"

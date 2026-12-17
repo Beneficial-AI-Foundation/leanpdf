@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 
 /-!
 # Adversarial regression suite (task 2.7)
@@ -12,7 +12,7 @@ For every `SRC/TEST/adversarial/*.pdf` the suite runs the Phase 2 entry points:
 * `Core.Xref.Chain.loadChain` (the `/Prev` chain),
 * `Repair.repair` and `Repair.scanObjects` (the repair scan),
 * `Core.Open.openFile` (strict, else repair, cycles final), `OpenDoc.getObject` of every
-  scanned object when it opens, and `SafePdf.parse` (task 2.13:
+  scanned object when it opens, and `LeanPdf.parse` (task 2.13:
   the M2 clause "Bogk-style cyclic files all rejected" is checked on these two, the entry
   points a viewer uses; the cyclic files must fail with `Error.cycle`, not open repaired),
 * `parseIndirectAt` at every `N G obj` offset found by `scanObjects`, and `parseObjectAt`
@@ -52,9 +52,9 @@ A deterministic set derived from the cyclic files, all length-preserving unless 
 Paths are relative to the current directory: run `lake exe tests` from the repo root.
 -/
 
-namespace SafePdf.Tests.Adversarial
+namespace LeanPdf.Tests.Adversarial
 
-open SafePdf SafePdf.Core.Xref
+open LeanPdf LeanPdf.Core.Xref
 
 /-- Directory of the adversarial corpus. -/
 def advDir : System.FilePath := "SRC" / "TEST" / "adversarial"
@@ -400,7 +400,7 @@ def runFile (name : String) (bytes : ByteArray) : IO Nat := do
   let rep ← call st name "repair" (← ex "repair") repairS (fun _ => Repair.repair lim bytes)
   let opened ← call st name "openFile" (← ex "openFile") openS
     (fun _ => Core.Open.openFile lim bytes)
-  let _ ← call st name "parse" (← ex "parse") docS (fun _ => SafePdf.parse bytes)
+  let _ ← call st name "parse" (← ex "parse") docS (fun _ => LeanPdf.parse bytes)
   let objs ← call st name "scanObjects" (← ex "scanObjects") (fun l => s!"{l}")
     (fun _ => .ok (Repair.scanObjects lim bytes))
   let objs := match objs with
@@ -631,4 +631,4 @@ def run : IO Nat := do
     failures := failures + (← runMutations "length-self-ref.pdf" (lengthVariants bytes 4) 2)
   return failures
 
-end SafePdf.Tests.Adversarial
+end LeanPdf.Tests.Adversarial

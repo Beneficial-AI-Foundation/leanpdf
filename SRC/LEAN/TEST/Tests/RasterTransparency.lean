@@ -1,12 +1,12 @@
-import SafePdf.Core.Raster.Transparency
-import SafePdf.Core.Content.Run
+import LeanPdf.Core.Raster.Transparency
+import LeanPdf.Core.Content.Run
 import Tests.RasterGlyph
 
 /-!
 # Transparency suite (task 7.3c)
 
 Plan.md §6 Phase 7 (soft masks, transparency groups), ISO 32000-2 §11. The byte bounds and
-buffer sizes are theorems in `SafePdf.Core.Raster.Transparency`; this suite checks behaviour:
+buffer sizes are theorems in `LeanPdf.Core.Raster.Transparency`; this suite checks behaviour:
 
 * every separable blend mode on a 16 × 16 grid of byte pairs against the §11.3.5 formulas
   evaluated in floating point (`round(255 · B(cb/255, cs/255))`), within one byte (exact for
@@ -37,14 +37,14 @@ Image `/SMask` (an image's own soft mask) belongs to the image decoder (task 7.3
 not tested here.
 -/
 
-namespace SafePdf.Tests.RasterTransparency
+namespace LeanPdf.Tests.RasterTransparency
 
-open SafePdf.Core
-open SafePdf.Core.Raster.Geom
-open SafePdf.Core.Raster.Fill
-open SafePdf.Core.Raster.Clip
-open SafePdf.Core.Raster.Transparency
-open SafePdf.Core.Content (FillRule Clip Color Comp DisplayItem DisplayList Path BlendMode
+open LeanPdf.Core
+open LeanPdf.Core.Raster.Geom
+open LeanPdf.Core.Raster.Fill
+open LeanPdf.Core.Raster.Clip
+open LeanPdf.Core.Raster.Transparency
+open LeanPdf.Core.Content (FillRule Clip Color Comp DisplayItem DisplayList Path BlendMode
   GroupInfo SoftMaskInfo FillStyle)
 
 /-! ## Floating-point reference (§11.3.5) -/
@@ -415,8 +415,8 @@ def run : IO Nat := do
   let textPdf (ca : String) := RasterGlyph.resPage
     s!"<< /Font << /F1 5 0 R >> /ExtGState << /K << /CA {ca} >> >> >>"
     "/K gs BT /F1 100 Tf 2 Tr 6 w 1 0 0 rg 0 0 1 RG 20 20 Td (A) Tj ET"
-    [ "<< /Type /Font /Subtype /TrueType /BaseFont /SafePdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
-      "<< /Type /FontDescriptor /FontName /SafePdfTiny /Flags 32 /FontFile2 7 0 R >>",
+    [ "<< /Type /Font /Subtype /TrueType /BaseFont /LeanPdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
+      "<< /Type /FontDescriptor /FontName /LeanPdfTiny /Flags 32 /FontFile2 7 0 R >>",
       CFFText.strmObj "/Filter /ASCIIHexDecode" (CFFText.hex ttf) ]
   let countPx (img : Image) (c : Nat × Nat × Nat) : Nat := Id.run do
     let mut n := 0
@@ -449,4 +449,4 @@ def run : IO Nat := do
     failures := failures + 1; report "timing page mask"
   return failures
 
-end SafePdf.Tests.RasterTransparency
+end LeanPdf.Tests.RasterTransparency

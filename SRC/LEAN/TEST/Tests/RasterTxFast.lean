@@ -1,4 +1,4 @@
-import SafePdf.Core.Raster.Transparency
+import LeanPdf.Core.Raster.Transparency
 
 /-!
 # Fast transparency vs. the 7.3c reference (task 7.2g)
@@ -27,14 +27,14 @@ pseudo-random inputs (fixed seed), that the bytes are identical:
   pixels (lazy knockout frames `Transparency.knockL`, item bounds smaller than the page).
 -/
 
-namespace SafePdf.Tests.RasterTxFast
+namespace LeanPdf.Tests.RasterTxFast
 
-open SafePdf.Core
-open SafePdf.Core.Raster.Geom
-open SafePdf.Core.Raster.Fill
-open SafePdf.Core.Raster.Clip
-open SafePdf.Core.Raster.Transparency
-open SafePdf.Core.Content (FillRule Clip Color Comp DisplayItem Path BlendMode GroupInfo
+open LeanPdf.Core
+open LeanPdf.Core.Raster.Geom
+open LeanPdf.Core.Raster.Fill
+open LeanPdf.Core.Raster.Clip
+open LeanPdf.Core.Raster.Transparency
+open LeanPdf.Core.Content (FillRule Clip Color Comp DisplayItem Path BlendMode GroupInfo
   SoftMaskInfo FillStyle StrokeStyle)
 
 /-- Linear congruential generator step (Knuth's MMIX constants, 64 bits). -/
@@ -422,4 +422,4 @@ def run : IO Nat := do
   IO.println s!"  raster-tx-fast: 3000 combine cases, {n} scenes ({layered} with layers), 1500 stroke bounds, 1000 geometry-table strokes, 300 knockout scenes, {failures} mismatches"
   return failures
 
-end SafePdf.Tests.RasterTxFast
+end LeanPdf.Tests.RasterTxFast

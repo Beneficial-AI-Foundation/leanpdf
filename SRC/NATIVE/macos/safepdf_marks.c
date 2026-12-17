@@ -1,6 +1,6 @@
 /*
  * safepdf_marks.c — the C API of safepdf_marks.h over the Lean exports of
- * SafePdf/Shell/FfiMarks.lean (task 11.3a3).
+ * LeanPdf/Shell/FfiMarks.lean (task 11.3a3).
  *
  * Reference counting (as safepdf_core.c): Lean v4.36 `@[export]` functions take every object
  * argument as OWNED, so the store's handle gets a lean_inc before each call that passes it;
@@ -21,9 +21,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern lean_object *initialize_safe_x2dpdf_SafePdf_Shell_FfiMarks(uint8_t builtin);
+extern lean_object *initialize_safe_x2dpdf_LeanPdf_Shell_FfiMarks(uint8_t builtin);
 
-/* Lean exports (SafePdf/Shell/FfiMarks.lean). */
+/* Lean exports (LeanPdf/Shell/FfiMarks.lean). */
 extern lean_object *safepdf_marks_lean_create(lean_object *bytes);
 extern size_t safepdf_marks_lean_page_count(lean_object *h);
 extern lean_object *safepdf_marks_lean_list(lean_object *h, size_t page, uint8_t all);
@@ -107,7 +107,7 @@ extern lean_object *safepdf_marks_lean_tmp_name(lean_object *base, uint64_t stam
 struct safepdf_marks {
     atomic_size_t refs;
     pthread_mutex_t lock;
-    lean_object *handle; /* SafePdf.Shell.FfiMarks.Handle, one reference owned */
+    lean_object *handle; /* LeanPdf.Shell.FfiMarks.Handle, one reference owned */
 };
 
 /* ---- Helpers --------------------------------------------------------------------------- */
@@ -117,7 +117,7 @@ static int marks_initialised = 0;
 int safepdf_marks_init(void) {
     if (marks_initialised) return 0;
     if (safepdf_init() != 0) return -1;
-    lean_object *res = initialize_safe_x2dpdf_SafePdf_Shell_FfiMarks(1 /* builtin */);
+    lean_object *res = initialize_safe_x2dpdf_LeanPdf_Shell_FfiMarks(1 /* builtin */);
     if (!lean_io_result_is_ok(res)) {
         lean_io_result_show_error(res);
         lean_dec(res);

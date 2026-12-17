@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Quarantine.CCITT
+import LeanPdf
+import LeanPdf.Quarantine.CCITT
 import Tests.RasterSubst
 
 /-!
@@ -19,11 +19,11 @@ mask; without a decoder each glyph was the placeholder, a solid box in the text 
   alternates. With `mutool`: at most 0.1% of the pixels differ (`pixels.py` metric).
 -/
 
-namespace SafePdf.Tests.RasterType3Fax
+namespace LeanPdf.Tests.RasterType3Fax
 
-open SafePdf.Core
-open SafePdf.Core.Raster
-open SafePdf.Tests.RasterSubst (Rgb mutoolRef differing)
+open LeanPdf.Core
+open LeanPdf.Core.Raster
+open LeanPdf.Tests.RasterSubst (Rgb mutoolRef differing)
 
 /-- The fixture's path. -/
 def fixture : System.FilePath := "SRC/TEST/fixtures-type3/ccitt.pdf"
@@ -101,4 +101,4 @@ def run : IO Nat := do
     failures := failures + 1; report s!"{n} of {ours.w * ours.h} pixels differ from MuPDF"
   return failures
 
-end SafePdf.Tests.RasterType3Fax
+end LeanPdf.Tests.RasterType3Fax

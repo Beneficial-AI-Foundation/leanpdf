@@ -1,11 +1,11 @@
-import SafePdf.Core.Token
+import LeanPdf.Core.Token
 
 /-!
 # Reference lexer model (Plan.md §5.1, §10; task 1.2, moved to SPECS by task 19.3b)
 
 The small, obviously-correct (and slow) reference lexer of Plan.md §5.1. The efficient
-tokenizer `SafePdf.Core.Lex` (task 1.3) is proven equal to it in task 1.6. The interface is
-fixed by `SRC/LEAN/CODE/SafePdf/Core/Token.lean`:
+tokenizer `LeanPdf.Core.Lex` (task 1.3) is proven equal to it in task 1.6. The interface is
+fixed by `SRC/LEAN/CODE/LeanPdf/Core/Token.lean`:
 
   `Spec.Lex.next : List UInt8 → Except LexError (Option (Token × List UInt8))`
 
@@ -33,10 +33,10 @@ recurses on the rest of the input and terminates because `next` consumes at leas
    the start of the list passed to `next`.
 
 The consumption lemmas up to `next_consumes` live here because `lexAll`'s termination proof
-uses them; the other lemmas and the `#guard` examples stay in `SafePdfProof.Spec.Lex`.
+uses them; the other lemmas and the `#guard` examples stay in `LeanPdfProof.Spec.Lex`.
 -/
 
-namespace SafePdf.Spec.Lex
+namespace LeanPdf.Spec.Lex
 
 /-! ## Character classes -/
 
@@ -272,7 +272,7 @@ def nextAt (off : Nat) : List UInt8 → Except LexError (Option (Token × List U
 
 /-- The next token of `l` and the input after it, or `none` at end of input (whitespace and
 comments skipped first). Error offsets are relative to the start of `l`. This is the spec
-interface `Spec.Lex.next` fixed in `SRC/LEAN/CODE/SafePdf/Core/Token.lean`. -/
+interface `Spec.Lex.next` fixed in `SRC/LEAN/CODE/LeanPdf/Core/Token.lean`. -/
 def next (l : List UInt8) : Except LexError (Option (Token × List UInt8)) :=
   nextAt (l.length - (skipWs l).length) (skipWs l)
 
@@ -482,4 +482,4 @@ def lexAll (l : List UInt8) : Except LexError (List Token) :=
     | .ok ts => .ok (t :: ts)
 termination_by l.length
 
-end SafePdf.Spec.Lex
+end LeanPdf.Spec.Lex

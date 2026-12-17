@@ -1,6 +1,6 @@
 /*
  * safepdf_view.c — the C API of safepdf_view.h over the Lean exports of
- * SafePdf/Shell/FfiView.lean (task 11.3a2).
+ * LeanPdf/Shell/FfiView.lean (task 11.3a2).
  *
  * Internal wire format (FfiView.lean): numbers cross as a Lean ByteArray of little-endian
  * 64-bit two's complement integers; a rational is two of them (a result of 0/0 means "does
@@ -17,9 +17,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern lean_object *initialize_safe_x2dpdf_SafePdf_Shell_FfiView(uint8_t builtin);
+extern lean_object *initialize_safe_x2dpdf_LeanPdf_Shell_FfiView(uint8_t builtin);
 
-/* Lean exports (SafePdf/Shell/FfiView.lean). */
+/* Lean exports (LeanPdf/Shell/FfiView.lean). */
 extern lean_object *safepdf_lean_view_constants(lean_object *u);
 extern lean_object *safepdf_lean_view_zoom_steps(lean_object *u);
 extern lean_object *safepdf_lean_view_quant(lean_object *a);
@@ -65,7 +65,7 @@ static int initialised = 0;
 
 int safepdf_view_init(void) {
     if (initialised) return 0;
-    lean_object *res = initialize_safe_x2dpdf_SafePdf_Shell_FfiView(1 /* builtin */);
+    lean_object *res = initialize_safe_x2dpdf_LeanPdf_Shell_FfiView(1 /* builtin */);
     if (!lean_io_result_is_ok(res)) {
         lean_io_result_show_error(res);
         lean_dec(res);

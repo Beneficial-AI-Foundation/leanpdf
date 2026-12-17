@@ -1,9 +1,9 @@
-import SafePdf.Api
-import SafePdf.Shell.Worker.Client
-import SafePdf.Shell.Worker.Serve
-import SafePdf.Shell.Worker.ExeName
-import SafePdf.Shell.App.Viewer
-import SafePdf.Shell.Ffi.Flat
+import LeanPdf.Api
+import LeanPdf.Shell.Worker.Client
+import LeanPdf.Shell.Worker.Serve
+import LeanPdf.Shell.Worker.ExeName
+import LeanPdf.Shell.App.Viewer
+import LeanPdf.Shell.Ffi.Flat
 
 /-!
 # Outline and link addresses shown alike (task 22.5, review finding D2)
@@ -24,12 +24,12 @@ showed `%E9`. This suite checks that every path shows each address alike:
   `Viewer.entryOfItem` / `Flat.entryOfItem` and `Viewer.linkOfWire`.
 -/
 
-namespace SafePdf.Tests.UriShown
+namespace LeanPdf.Tests.UriShown
 
-open SafePdf SafePdf.Core
-open SafePdf.Shell.App
-open SafePdf.Shell.Worker
-open SafePdf.Shell.Worker.Protocol (Request Response)
+open LeanPdf LeanPdf.Core
+open LeanPdf.Shell.App
+open LeanPdf.Shell.Worker
+open LeanPdf.Shell.Worker.Protocol (Request Response)
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -93,7 +93,7 @@ def run : IO Nat := do
     | _ => f := f + (← check "links response round trip" false)
   | .error e => f := f + (← check s!"Api.pageLinks: {e.message}" false)
   -- Through the real worker.
-  let p : System.FilePath := ".lake/build/bin" / SafePdf.Shell.Worker.workerFileName
+  let p : System.FilePath := ".lake/build/bin" / LeanPdf.Shell.Worker.workerFileName
   unless ← p.pathExists do
     return f + (← check "worker executable at .lake/build/bin/worker (run `lake build worker`)" false)
   let c ← spawn (← IO.FS.realPath p)
@@ -115,4 +115,4 @@ def run : IO Nat := do
   c.close
   return f
 
-end SafePdf.Tests.UriShown
+end LeanPdf.Tests.UriShown

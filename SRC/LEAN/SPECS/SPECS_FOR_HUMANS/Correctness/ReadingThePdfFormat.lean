@@ -1,9 +1,9 @@
-import SafePdf.Core.Lex
-import SafePdf.Core.ObjParse
-import SafePdf.Core.Print
-import SafePdf.Core.Content.Interp
-import SafePdf.Core.Open
-import SafePdf.Repair
+import LeanPdf.Core.Lex
+import LeanPdf.Core.ObjParse
+import LeanPdf.Core.Print
+import LeanPdf.Core.Content.Interp
+import LeanPdf.Core.Open
+import LeanPdf.Repair
 import MODELS.Lex
 import MODELS.Object
 import MODELS.ObjectStream
@@ -16,8 +16,8 @@ import MODELS.RepairAgree
 Plan.md §10 (the SPECS library) and the VeriApps Guide's Appendix C.3.1 (each primary spec is a
 `def … : Prop` directly after its `PRIMARY SPEC` docstring, which is the one user-facing
 description); task 19.3b. Every statement is the statement of an existing theorem, proved in
-`SafePdfProof.ForHumans.Correctness.ReadingThePdfFormat` under the same name in the namespace
-`SafePdf.Proofs`. The reference definitions the statements mention (the reference lexer and
+`LeanPdfProof.ForHumans.Correctness.ReadingThePdfFormat` under the same name in the namespace
+`LeanPdf.Proofs`. The reference definitions the statements mention (the reference lexer and
 object grammar, positioned token streams, the drawing-instruction rules, the repair
 conditions) live in `MODELS.*`.
 
@@ -25,9 +25,9 @@ Order (C.3.5): opening a whole file, then one drawing instruction, then one obje
 basic pieces of the file.
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
-open SafePdf
+open LeanPdf
 
 /--PRIMARY SPEC
 For a file that opens normally and meets the conditions below, repair also opens it, marks it
@@ -47,7 +47,7 @@ this proof.
 -/
 def repair_agrees_with_strict : Prop :=
   ∀ {limits : Limits} {bytes : ByteArray} {d : Core.Open.OpenDoc},
-    Core.Open.strictOpen limits bytes = .ok d → SafePdf.Spec.RepairAgree.Hyp limits bytes d →
+    Core.Open.strictOpen limits bytes = .ok d → LeanPdf.Spec.RepairAgree.Hyp limits bytes d →
     ∃ d', Core.Open.repairOpen limits bytes = .ok d' ∧ d'.repaired = true ∧ d'.bytes = d.bytes ∧
       d'.xref.entries = d.xref.entries ∧ d'.trailer.root? = d.trailer.root? ∧
       ∀ num gen, d'.getObject limits num gen = d.getObject limits num gen
@@ -66,7 +66,7 @@ the full ISO rendering rules nor warning counts or final pixels.
 def step_iff_exec : Prop :=
   ∀ (cfg : Core.Content.Config) (m : Core.Content.Machine) (op : Core.Content.Op)
     (m' : Core.Content.Machine) (is : List Core.Content.DisplayItem),
-    SafePdf.Spec.Content.Step cfg m op m' is ↔
+    LeanPdf.Spec.Content.Step cfg m op m' is ↔
       (Core.Content.Interp.exec cfg m op).1 = m' ∧ (Core.Content.Interp.exec cfg m op).2.1 = is
 
 /--PRIMARY SPEC
@@ -90,11 +90,11 @@ It can apply to plain PDF syntax inside a decoded object stream.
 -/
 def parseObj_ok_iff : Prop :=
   ∀ {fuel : Nat} {bytes : ByteArray} {pos : Nat} {ps : List (Token × Nat)},
-    SafePdf.Spec.ObjEquiv.LexFrom bytes pos ps → ∀ {o : PdfObject} {r : Nat},
+    LeanPdf.Spec.ObjEquiv.LexFrom bytes pos ps → ∀ {o : PdfObject} {r : Nat},
     Core.ObjParse.parseObj fuel bytes pos = .ok (o, r) ↔
       ∃ pre rs, ps = pre ++ rs ∧
-        SafePdf.Spec.Object.parse fuel (ps.map Prod.fst) = .ok (o, rs.map Prod.fst) ∧
-        r = SafePdf.Spec.ObjEquiv.endAfter pos pre
+        LeanPdf.Spec.Object.parse fuel (ps.map Prod.fst) = .ok (o, rs.map Prod.fst) ∧
+        r = LeanPdf.Spec.ObjEquiv.endAfter pos pre
 
 /--PRIMARY SPEC
 At every position in every input, the fast PDF reader and a simple reference reader agree on the next token, where it ends, whether the input has ended or which error occurred and where. The viewer reads one token at a time with Core.Lex.next. The reference, Spec.Lex.next, is SafePDF's own description of PDF tokens. The result for reading a whole file from its first byte (lexAll_eq) follows from this theorem.
@@ -103,9 +103,9 @@ At every position in every input, the fast PDF reader and a simple reference rea
 def next_eq : Prop :=
   ∀ (bytes : ByteArray) (pos : Nat),
     Core.Lex.next bytes pos =
-      match SafePdf.Spec.Lex.next (bytes.data.toList.drop pos) with
+      match LeanPdf.Spec.Lex.next (bytes.data.toList.drop pos) with
       | .ok none => .ok none
       | .ok (some (t, rest)) => .ok (some (t, bytes.size - rest.length))
       | .error e => .error { e with offset := e.offset + pos }
 
-end SafePdfSpec
+end LeanPdfSpec

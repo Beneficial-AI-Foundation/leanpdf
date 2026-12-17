@@ -2,7 +2,7 @@
 // (task 11.3e2). Plan.md §4 S8/C7, §6 Phases 9–12; SRC/DOC/macos-design.md §1–§3 ("Save stays in
 // the GUI process"); SRC/DOC/viewer.md 9.5c, 9.r2, 9.r6, 9.r8, 9.11; SRC/DOC/crypto-review.md (12.4).
 //
-// The flow is the Tk viewer's (SafePdf/Shell/App/Viewer.lean: save, overwriteInto, saveAsOnce,
+// The flow is the Tk viewer's (LeanPdf/Shell/App/Viewer.lean: save, overwriteInto, saveAsOnce,
 // saveAs, saveTo, afterWrite, checkTarget, dialogDirOf, confirmDiscard, importXfdf, exportXfdf),
 // step for step; every rule and text comes from the exported Lean code (safepdf_marks.h:
 // save_route, disk_state, write_problem, target_problem, the questions and their buttons,

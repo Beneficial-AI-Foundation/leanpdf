@@ -1,5 +1,5 @@
-import SafePdf.Shell.Worker.Startup
-import SafePdf.Shell.Run
+import LeanPdf.Shell.Worker.Startup
+import LeanPdf.Shell.Run
 
 /-!
 # The worker over the effect layer (task 17.2)
@@ -25,9 +25,9 @@ buffer, the sandbox bindings are stubs (the real ones exist only in the `worker`
   confinement.
 -/
 
-namespace SafePdf.Tests.WorkerEffect
+namespace LeanPdf.Tests.WorkerEffect
 
-open SafePdf SafePdf.Shell SafePdf.Shell.Effect SafePdf.Shell.Worker
+open LeanPdf LeanPdf.Shell LeanPdf.Shell.Effect LeanPdf.Shell.Worker
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -172,4 +172,4 @@ def startupChecks : IO Nat := do
 def run : IO Nat := do
   return (← serveChecks) + (← startupChecks)
 
-end SafePdf.Tests.WorkerEffect
+end LeanPdf.Tests.WorkerEffect

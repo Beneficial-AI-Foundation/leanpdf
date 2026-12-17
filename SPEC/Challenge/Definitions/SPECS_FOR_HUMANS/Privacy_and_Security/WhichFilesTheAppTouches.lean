@@ -1,17 +1,17 @@
-import SafePdf.Shell.Effect
+import LeanPdf.Shell.Effect
 
 /-!
 # Privacy & Security: which files the app touches
 
 Primary specs (Plan.md §10, Decisions 17.1; the VeriApps Guide's Appendix C.3.1): in the model of
 the Lean programs' operations, every file access rests on an earlier permission and is recorded.
-Each statement is exactly that of the existing theorem in `SafePdf.Shell.Effect`, restated by
-`SafePdfProof.ForHumans.PrivacySecurity.WhichFilesTheAppTouches`.
+Each statement is exactly that of the existing theorem in `LeanPdf.Shell.Effect`, restated by
+`LeanPdfProof.ForHumans.PrivacySecurity.WhichFilesTheAppTouches`.
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
-open SafePdf.Shell.Effect
+open LeanPdf.Shell.Effect
 
 /--PRIMARY SPEC
 In the model of the Lean programs (the Linux viewer, the rendering worker and the inspector), a
@@ -81,4 +81,4 @@ def filesTouched_eq_fsOps : Prop :=
   ∀ {α : Type} (mc : MonitorConfig) (p : App α) (c : Config),
     App.Reach mc p c → c.mon.log = c.trace.flatMap Event.files
 
-end SafePdfSpec
+end LeanPdfSpec

@@ -3,12 +3,12 @@
 #   SRC/TOOLS/check-hygiene.sh [--root DIR] [--no-axioms] [--no-envscan] [--no-capscan]
 # --root DIR    source-scan the Lean tree DIR instead of SRC/LEAN (for testing the guard itself).
 #               The source scan includes the import-direction guard (task 19.2a, the Guide's
-#               Appendix C.1 / G2): no file under SRC/LEAN/CODE imports a SafePdfSpec or SafePdfProof
-#               module, none under SRC/LEAN/SPECS a SafePdfProof module (its planted fixture is
+#               Appendix C.1 / G2): no file under SRC/LEAN/CODE imports a LeanPdfSpec or LeanPdfProof
+#               module, none under SRC/LEAN/SPECS a LeanPdfProof module (its planted fixture is
 #               SRC/LEAN/TOOLS/hygiene-fixtures/back-import, run by SRC/TOOLS/test-hygiene.sh).
 # --no-axioms   skip the axiom checks: the `#print axioms` pins (SRC/LEAN/TOOLS/axioms.lean) and the
 #               audit by rule (task 18.3, SRC/LEAN/TOOLS/axiom-audit.lean: builds the .olean of every
-#               SafePdf*/SafePdfSpec*/SafePdfProof* module, audits every declaration in them,
+#               LeanPdf*/LeanPdfSpec*/LeanPdfProof* module, audits every declaration in them,
 #               then runs the planted fixtures SRC/TOOLS/fixtures/axiom-audit/run.sh). Always on the
 #               repository.
 # Task 22.6 also checks every dependency constant reached along capscan code edges from strict modules.
@@ -17,9 +17,9 @@
 #               planted fixtures (SRC/TOOLS/test-hygiene.sh). It always runs on the repository.
 # Capscan includes dependency code, treating pure @[extern]s as primitives and initialisers as roots.
 # --no-capscan  skip the capability scan (task 17.3b, SRC/LEAN/TOOLS/capscan.lean): it builds the
-#               .oleans of the shipped executables' root modules (SafePdfViewer, SafePdfWorker,
-#               SafePdfInspect; no Tk needed, only linking `viewer` needs Tk) and the macOS C
-#               API library SafePdfFfi (its exports are judged against
+#               .oleans of the shipped executables' root modules (LeanPdfViewer, LeanPdfWorker,
+#               LeanPdfInspect; no Tk needed, only linking `viewer` needs Tk) and the macOS C
+#               API library LeanPdfFfi (its exports are judged against
 #               SRC/TOOLS/capscan-ffi-policy.txt, task 18.4), runs the scan's
 #               synthetic self-test, the scan, and the planted fixtures
 #               (SRC/TOOLS/capscan-fixtures/run.sh). It always runs on the repository, not --root.
@@ -53,7 +53,7 @@ if [ "$axioms" = 1 ]; then
     echo "axioms: SRC/LEAN/TOOLS/axioms.lean failed to elaborate" >&2
     status=1
   fi
-  # Task 18.3: every declaration of every SafePdf* module (incl. SafePdfSpec, SafePdfProof), by
+  # Task 18.3: every declaration of every LeanPdf* module (incl. LeanPdfSpec, LeanPdfProof), by
   # rule. Build all of them first (`lake build` misses the executables-only modules, and a stale .olean would be audited).
   # (A read loop, not `mapfile`: macOS ships bash 3.2, and the macOS release runs this guard.)
   aamods=()
@@ -64,7 +64,7 @@ if [ "$axioms" = 1 ]; then
     status=1
   elif ! out="$(lake build "${aamods[@]/#/+}" 2>&1)"; then
     printf '%s\n' "$out" >&2
-    echo "axiom-audit: building the SafePdf* modules failed" >&2
+    echo "axiom-audit: building the LeanPdf* modules failed" >&2
     status=1
   else
     lake env lean --run SRC/LEAN/TOOLS/axiom-audit.lean || status=1
@@ -89,9 +89,9 @@ if [ "$capscan" = 1 ]; then
   # `lake build` does not build the viewer's modules (the `viewer` exe is not a default target),
   # and a stale .olean would be scanned silently, so build the three roots' .oleans here, and
   # the C API library (not a default target either; task 18.4).
-  if ! out="$(lake build +SafePdfViewer +SafePdfWorker +SafePdfInspect SafePdfFfi 2>&1)"; then
+  if ! out="$(lake build +LeanPdfViewer +LeanPdfWorker +LeanPdfInspect LeanPdfFfi 2>&1)"; then
     printf '%s\n' "$out" >&2
-    echo "capscan: building the executables' root modules or SafePdfFfi failed" >&2
+    echo "capscan: building the executables' root modules or LeanPdfFfi failed" >&2
     status=1
   else
     lake env lean --run SRC/LEAN/TOOLS/capscan.lean --selftest || status=1

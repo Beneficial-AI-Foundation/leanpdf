@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a tiny hand-built TrueType font for the `SafePdf.Core.Font.TrueType` tests (task 6.1).
+"""Generate a tiny hand-built TrueType font for the `LeanPdf.Core.Font.TrueType` tests (task 6.1).
 
 Standard library only; deterministic. Run with
 

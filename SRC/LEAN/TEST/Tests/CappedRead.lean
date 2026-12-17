@@ -1,9 +1,9 @@
-import SafePdf
-import SafePdf.Api
-import SafePdf.Shell.Read
-import SafePdf.Shell.Inspect
-import SafePdf.Shell.App.Xfdf
-import SafePdf.Shell.App.Save
+import LeanPdf
+import LeanPdf.Api
+import LeanPdf.Shell.Read
+import LeanPdf.Shell.Inspect
+import LeanPdf.Shell.App.Xfdf
+import LeanPdf.Shell.App.Save
 
 /-!
 # Capped reads and true strict mode (task 12.1)
@@ -26,9 +26,9 @@ through the cap; a strict-only open records zero repair attempts"; `SRC/DOC/safe
   `refused`.
 -/
 
-namespace SafePdf.Tests.CappedRead
+namespace LeanPdf.Tests.CappedRead
 
-open SafePdf.Shell
+open LeanPdf.Shell
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -263,4 +263,4 @@ def run : IO Nat := do
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 
-end SafePdf.Tests.CappedRead
+end LeanPdf.Tests.CappedRead

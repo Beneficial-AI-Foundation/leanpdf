@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Core.Write.Incremental
+import LeanPdf
+import LeanPdf.Core.Write.Incremental
 
 /-!
 # Incremental-update writer (task 9.5a)
@@ -57,10 +57,10 @@ Environment:
   `mutool draw`).
 -/
 
-namespace SafePdf.Tests.WriteIncremental
+namespace LeanPdf.Tests.WriteIncremental
 
-open SafePdf SafePdf.Core
-open SafePdf.Core.Write.Incremental
+open LeanPdf LeanPdf.Core
+open LeanPdf.Core.Write.Incremental
 
 /-- Fixture directory. -/
 def dir : System.FilePath := "SRC" / "TEST" / "fixtures-write"
@@ -562,4 +562,4 @@ def run : IO Nat := do
       f := f + r
   return f
 
-end SafePdf.Tests.WriteIncremental
+end LeanPdf.Tests.WriteIncremental

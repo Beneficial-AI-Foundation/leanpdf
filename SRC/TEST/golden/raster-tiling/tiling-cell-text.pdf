@@ -21,10 +21,10 @@ BT /F1 50 Tf 1 0 0 rg 10 10 Td (A) Tj ET
 endstream
 endobj
 6 0 obj
-<< /Type /Font /Subtype /TrueType /BaseFont /SafePdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 7 0 R >>
+<< /Type /Font /Subtype /TrueType /BaseFont /LeanPdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 7 0 R >>
 endobj
 7 0 obj
-<< /Type /FontDescriptor /FontName /SafePdfTiny /Flags 32 /FontFile2 8 0 R >>
+<< /Type /FontDescriptor /FontName /LeanPdfTiny /Flags 32 /FontFile2 8 0 R >>
 endobj
 8 0 obj
 << /Filter /ASCIIHexDecode /Length 1777 >>

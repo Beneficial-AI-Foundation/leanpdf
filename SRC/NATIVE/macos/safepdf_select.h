@@ -1,9 +1,9 @@
 /*
  * safepdf_select.h — C API v2: text selection, copy and search (task 11.3a4).
  *
- * The Tk viewer's selection and search (SafePdf/Shell/App/Select.lean) as pure functions over
+ * The Tk viewer's selection and search (LeanPdf/Shell/App/Select.lean) as pure functions over
  * a page's selection index. Implemented in safepdf_select.c over the Lean exports of
- * SafePdf/Shell/FfiSelect.lean; nothing with a theorem or a #guard is re-implemented in C
+ * LeanPdf/Shell/FfiSelect.lean; nothing with a theorem or a #guard is re-implemented in C
  * (SRC/DOC/macos-design.md §3, decisions 1 and 2). Plain C: no Lean types leak through.
  *
  * Setup

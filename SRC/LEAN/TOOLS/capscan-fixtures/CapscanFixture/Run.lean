@@ -1,7 +1,7 @@
 /-!
 # Capscan fixture: the interpreter (task 17.3b; Plan.md §6 "Phase 17")
 
-Plays the role of `SafePdf.Shell.Run`: capability IO is allowed here. Compiled into a temporary
+Plays the role of `LeanPdf.Shell.Run`: capability IO is allowed here. Compiled into a temporary
 directory by `SRC/TOOLS/capscan-fixtures/run.sh`; never part of the build.
 -/
 

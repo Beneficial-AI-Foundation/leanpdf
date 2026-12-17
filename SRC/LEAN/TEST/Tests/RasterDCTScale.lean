@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 import Tests.CFFText
 
 /-!
@@ -26,10 +26,10 @@ libjpeg's scaled IDCT; so do we now (`Image.l2Factor`, `Image.imageExtents`,
   area is not the placeholder's grey — the corpus failure in miniature.
 -/
 
-namespace SafePdf.Tests.RasterDCTScale
+namespace LeanPdf.Tests.RasterDCTScale
 
-open SafePdf SafePdf.Core SafePdf.Core.Raster
-open SafePdf.Tests.CFFText (mkPdf strmObj hex)
+open LeanPdf LeanPdf.Core LeanPdf.Core.Raster
+open LeanPdf.Tests.CFFText (mkPdf strmObj hex)
 
 /-- A one-page 40 × 40 PDF drawing the RGB JPEG `jpg` (`w × h`) with `cm` matrix `m`. -/
 def jpegPage (jpg : ByteArray) (w h : Nat) (m : String) : ByteArray := mkPdf [
@@ -282,4 +282,4 @@ def run : IO Nat := do
   IO.println s!"  raster-dct-scale: {cases.length} l2factor cases, scaled loadImages, end-to-end page"
   return failures
 
-end SafePdf.Tests.RasterDCTScale
+end LeanPdf.Tests.RasterDCTScale
