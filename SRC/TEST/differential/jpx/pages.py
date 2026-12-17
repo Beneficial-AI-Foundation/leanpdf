@@ -362,7 +362,7 @@ def measure_page(pdf, source, manifest, page, plan, rows, args, page_report):
     if plan.get("gap"):
         page_report["stage"] = "reference"
         raise ValueError(plan["gap"])
-    with tempfile.TemporaryDirectory(prefix="safe-pdf-jpx-") as work:
+    with tempfile.TemporaryDirectory(prefix="leanpdf-jpx-") as work:
         tmp = Path(work)
         page_report["stage"] = "worker"
         ours = worker_page(pdf, page, denominator, args.worker.resolve(), tmp, len(plan["pages"]), args.build_root)
@@ -450,7 +450,7 @@ def selftest():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build-root", type=Path, default=REPO, help="existing safe-pdf Lean build at the same decoder pin")
+    parser.add_argument("--build-root", type=Path, default=REPO, help="existing leanpdf Lean build at the same decoder pin")
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--worker", type=Path)
     parser.add_argument("--pdfjs-dir", type=Path, help="installed pdfjs-dist directory for jpx_numcomps")

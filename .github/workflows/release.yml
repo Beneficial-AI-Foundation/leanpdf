@@ -3,10 +3,10 @@ name: Release
 # Two kinds of archive, attached to the GitHub Release of a version tag (e.g. `v0.1.0`):
 #
 # * `build`: the command-line inspector (`inspect`) alone, for each supported platform
-#   (`SafePDF-inspect-<version>-<target>.tar.gz`). The GUI viewers are not in it: the Tcl/Tk
+#   (`LeanPDF-inspect-<version>-<target>.tar.gz`). The GUI viewers are not in it: the Tcl/Tk
 #   viewer needs Tk at run time, and the native macOS app is a Swift/AppKit bundle built by
 #   `SRC/NATIVE/macos/build.sh`.
-# * `linux-bundle`: the full Linux viewer archive for arm64 (`SafePDF-linux-aarch64.tar.gz`:
+# * `linux-bundle`: the full Linux viewer archive for arm64 (`LeanPDF-linux-aarch64.tar.gz`:
 #   viewer, confined worker, inspector, bundled Tcl/Tk 9.0.4), task 18.10 / issue #49. The
 #   x86_64 archive is built, checked and signed by VeriLib (`verilib-release.yml`,
 #   SRC/DOC/release.md), which has no arm64 builder; on an arm64 Linux machine the x86_64 archive
@@ -16,7 +16,7 @@ name: Release
 #   configure lines, then `SRC/TOOLS/packaging/linux/build-release.sh`, which runs every test suite, the
 #   `worker-confinement` suite included, and the proof-hygiene guard) on GitHub's native arm64
 #   runner, where the seccomp filter installs normally.
-# * `windows-bundle`: the full Windows viewer archive (`SafePDF-windows-x86_64.zip`: viewer,
+# * `windows-bundle`: the full Windows viewer archive (`LeanPDF-windows-x86_64.zip`: viewer,
 #   confined worker, inspector, bundled Tcl/Tk 9.0.4), task 20.7. It builds the pinned Tcl/Tk under
 #   MSYS2 CLANG64 as windows.yml does, runs every test suite and the worker confinement probes
 #   (and checks that the shipped worker is the AppContainer one), runs the viewer smoke through
@@ -74,7 +74,7 @@ jobs:
         run: |
           ver="${GITHUB_REF_NAME:-dev}"
           ver="${ver//\//-}"   # a branch name may contain '/'
-          name="SafePDF-inspect-${ver}-${{ matrix.target }}"
+          name="LeanPDF-inspect-${ver}-${{ matrix.target }}"
           mkdir -p "dist/${name}"
           exe=.lake/build/bin/inspect; if [ -f "$exe.exe" ]; then exe="$exe.exe"; fi
           cp "$exe" "dist/${name}/"
@@ -86,11 +86,11 @@ jobs:
         with:
           name: ${{ matrix.target }}
           path: |
-            SafePDF-inspect-*.tar.gz
-            SafePDF-inspect-*.tar.gz.sha256
+            LeanPDF-inspect-*.tar.gz
+            LeanPDF-inspect-*.tar.gz.sha256
 
   linux-bundle:
-    name: SafePDF-${{ matrix.target }}
+    name: LeanPDF-${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
@@ -177,7 +177,7 @@ jobs:
           set -euo pipefail
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           sh SRC/TOOLS/packaging/linux/build-release.sh "$LEAN_PREFIX" "$BUILD/jpeg2000" "$BUILD/tcltk" \
-            "$BUILD/tcl" "$BUILD/tk" "$GITHUB_WORKSPACE/SafePDF-${{ matrix.target }}.tar.gz"
+            "$BUILD/tcl" "$BUILD/tk" "$GITHUB_WORKSPACE/LeanPDF-${{ matrix.target }}.tar.gz"
 
       # The same confinement checks as the suite, printed line by line, against the binaries
       # just packed (no rebuild).
@@ -187,17 +187,17 @@ jobs:
       - name: Check the archive
         run: |
           set -euo pipefail
-          a="SafePDF-${{ matrix.target }}.tar.gz"
+          a="LeanPDF-${{ matrix.target }}.tar.gz"
           tar -tzvf "$a"
           tar -tzf "$a" > "$RUNNER_TEMP/listing.txt"
-          for f in SafePDF/safe-pdf SafePDF/bin/viewer SafePDF/bin/worker SafePDF/bin/inspect; do
+          for f in LeanPDF/leanpdf LeanPDF/bin/viewer LeanPDF/bin/worker LeanPDF/bin/inspect; do
             grep -qx "$f" "$RUNNER_TEMP/listing.txt" || { echo "::error::$f missing from $a"; exit 1; }
           done
           d="$RUNNER_TEMP/unpacked"; rm -rf "$d"; mkdir -p "$d"
           tar -xzf "$a" -C "$d"
-          file "$d"/SafePDF/bin/viewer "$d"/SafePDF/bin/worker "$d"/SafePDF/bin/inspect
+          file "$d"/LeanPDF/bin/viewer "$d"/LeanPDF/bin/worker "$d"/LeanPDF/bin/inspect
           for f in viewer worker inspect; do
-            case "$(file -b "$d/SafePDF/bin/$f")" in
+            case "$(file -b "$d/LeanPDF/bin/$f")" in
               *"ARM aarch64"*) ;;
               *) echo "::error::bin/$f is not an aarch64 executable"; exit 1 ;;
             esac
@@ -207,17 +207,17 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SafePDF-${{ matrix.target }}
+          name: LeanPDF-${{ matrix.target }}
           path: |
-            SafePDF-${{ matrix.target }}.tar.gz
-            SafePDF-${{ matrix.target }}.tar.gz.sha256
+            LeanPDF-${{ matrix.target }}.tar.gz
+            LeanPDF-${{ matrix.target }}.tar.gz.sha256
 
-  # Task 20.7d: the full Windows archive (`SafePDF-windows-x86_64.zip`: viewer, confined worker,
+  # Task 20.7d: the full Windows archive (`LeanPDF-windows-x86_64.zip`: viewer, confined worker,
   # inspector, bundled Tcl/Tk 9.0.4; ledger Decisions 2026-12-15 (20.1) (d), (W5)). The Tcl/Tk,
   # MSYS2 and toolchain steps are those of windows.yml's `windows-viewer` job, without its caches:
   # the bundle always builds Tcl/Tk, because stage.sh needs the source trees for the licence files.
   windows-bundle:
-    name: SafePDF-windows-x86_64
+    name: LeanPDF-windows-x86_64
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:
@@ -387,7 +387,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/smoke
-          cp -R dist/SafePDF/bin dist/SafePDF/lib dist/smoke/
+          cp -R dist/LeanPDF/bin dist/LeanPDF/lib dist/smoke/
           cp .lake/build/bin/viewer-test.exe dist/smoke/bin/
           SMOKE_WORKER=1 SRC/TOOLS/viewer-smoke-windows.sh "$PWD/dist/smoke/bin"
 
@@ -395,16 +395,16 @@ jobs:
         run: |
           set -euo pipefail
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          python -I SRC/TOOLS/packaging/pack_zip.py dist/SafePDF SafePDF-windows-x86_64.zip
-          python -I -c 'import sys, zipfile; need = {"SafePDF/bin/viewer.exe", "SafePDF/bin/worker.exe", "SafePDF/bin/inspect.exe", "SafePDF/bin/tcl90.dll", "SafePDF/bin/tcl9tk90.dll", "SafePDF/README.txt", "SafePDF/LICENSE"}; miss = sorted(need - set(zipfile.ZipFile(sys.argv[1]).namelist())); print("missing:", miss) if miss else print("archive ok"); sys.exit(1 if miss else 0)' SafePDF-windows-x86_64.zip
-          sha256sum SafePDF-windows-x86_64.zip | tee SafePDF-windows-x86_64.zip.sha256
+          python -I SRC/TOOLS/packaging/pack_zip.py dist/LeanPDF LeanPDF-windows-x86_64.zip
+          python -I -c 'import sys, zipfile; need = {"LeanPDF/bin/viewer.exe", "LeanPDF/bin/worker.exe", "LeanPDF/bin/inspect.exe", "LeanPDF/bin/tcl90.dll", "LeanPDF/bin/tcl9tk90.dll", "LeanPDF/README.txt", "LeanPDF/LICENSE"}; miss = sorted(need - set(zipfile.ZipFile(sys.argv[1]).namelist())); print("missing:", miss) if miss else print("archive ok"); sys.exit(1 if miss else 0)' LeanPDF-windows-x86_64.zip
+          sha256sum LeanPDF-windows-x86_64.zip | tee LeanPDF-windows-x86_64.zip.sha256
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SafePDF-windows-x86_64
+          name: LeanPDF-windows-x86_64
           path: |
-            SafePDF-windows-x86_64.zip
-            SafePDF-windows-x86_64.zip.sha256
+            LeanPDF-windows-x86_64.zip
+            LeanPDF-windows-x86_64.zip.sha256
 
   release:
     name: publish release
@@ -423,10 +423,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/SafePDF-inspect-*.tar.gz
-            dist/SafePDF-inspect-*.tar.gz.sha256
-            dist/SafePDF-linux-*.tar.gz
-            dist/SafePDF-linux-*.tar.gz.sha256
-            dist/SafePDF-windows-*.zip
-            dist/SafePDF-windows-*.zip.sha256
+            dist/LeanPDF-inspect-*.tar.gz
+            dist/LeanPDF-inspect-*.tar.gz.sha256
+            dist/LeanPDF-linux-*.tar.gz
+            dist/LeanPDF-linux-*.tar.gz.sha256
+            dist/LeanPDF-windows-*.zip
+            dist/LeanPDF-windows-*.zip.sha256
           generate_release_notes: true

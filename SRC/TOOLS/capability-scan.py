@@ -19,7 +19,7 @@ Usage (from anywhere; Python standard library only):
 What is scanned
 ---------------
 * Linux: `.lake/build/bin/viewer` (Tk shell) and `.lake/build/bin/worker` (ELF), when built.
-* macOS: `.lake/build/bin/worker`, and `SRC/NATIVE/macos/build/SafePdf.app` (every Mach-O file under
+* macOS: `.lake/build/bin/worker`, and `SRC/NATIVE/macos/build/LeanPdf.app` (every Mach-O file under
   `Contents/MacOS`, `Contents/Helpers`, `Contents/Frameworks`), when built.
 * Always: every `*.plist` and `*.entitlements` under `SRC/NATIVE/macos/` (not `SRC/NATIVE/macos/build/`), plus the
   built bundle's `Contents/Info.plist` and, where `codesign` exists, the app's signed
@@ -642,19 +642,19 @@ MACHO_IMPORTS_CLEAN = """\
                  U _objc_msgSend
                  U _socket
 """
-OTOOL_L_BAD = """/x/SafePdf.app/Contents/MacOS/SafePdf:
+OTOOL_L_BAD = """/x/LeanPdf.app/Contents/MacOS/LeanPdf:
 \t/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0, current version 2487.0.0)
 \t/System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation (compatibility version 1.0.0, current version 2.0.0)
 \t/System/Library/Frameworks/Network.framework/Versions/A/Network (compatibility version 1.0.0, current version 1.0.0)
 \t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1345.0.0)
 """
-OTOOL_L_CLEAN = """/x/SafePdf.app/Contents/MacOS/SafePdf:
+OTOOL_L_CLEAN = """/x/LeanPdf.app/Contents/MacOS/LeanPdf:
 \t/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0, current version 2487.0.0)
 \t/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (compatibility version 64.0.0, current version 1.0.0)
 \t/System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers (compatibility version 1.0.0, current version 1.0.0)
 \t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1345.0.0)
 """
-OTOOL_TV = """/x/SafePdf.app/Contents/MacOS/SafePdf:
+OTOOL_TV = """/x/LeanPdf.app/Contents/MacOS/LeanPdf:
 (__TEXT,__text) section
 _uv__tcp_connect:
 0000000100001000\tstp\tx29, x30, [sp, #-0x10]!
@@ -806,7 +806,7 @@ def main() -> int:
                     help="repository root (default: this script's parent directory)")
     ap.add_argument("--viewer", help="Tk viewer binary (default .lake/build/bin/viewer)")
     ap.add_argument("--worker", help="worker binary (default .lake/build/bin/worker)")
-    ap.add_argument("--app", help="SafePdf.app bundle (default SRC/NATIVE/macos/build/SafePdf.app)")
+    ap.add_argument("--app", help="LeanPdf.app bundle (default SRC/NATIVE/macos/build/LeanPdf.app)")
     ap.add_argument("--lean-prefix", help="Lean toolchain prefix (default: lean --print-prefix)")
     ap.add_argument("--require", action="append", default=[], choices=["viewer", "worker", "app"],
                     help="fail instead of skipping when this target is missing (repeatable)")
@@ -838,7 +838,7 @@ def main() -> int:
             continue
         check_binary(rep, exe, path, rsp_objs(exe), toolchain(file_kind(path) == "macho"))
 
-    app = Path(args.app) if args.app else root / "SRC" / "NATIVE" / "macos" / "build" / "SafePdf.app"
+    app = Path(args.app) if args.app else root / "SRC" / "NATIVE" / "macos" / "build" / "LeanPdf.app"
     if not app.is_dir():
         (rep.fail if "app" in args.require else rep.skip)(f"app: {app} not built")
         app_found = None

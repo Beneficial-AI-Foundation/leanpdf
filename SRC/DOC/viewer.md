@@ -157,7 +157,7 @@ Option held some layouts change the character; `Ctrl+G` still works there).
 
 **Icon (9.r3).** The application/window icon is the logo's document mark
 (`SRC/DOC/branding/icon-{16,32,64,128,256,512}.png`, generated once from
-`SRC/DOC/branding/safe-pdf.png` by `SRC/DOC/branding/make-icons.sh`, which also writes
+`SRC/DOC/branding/leanpdf.png` by `SRC/DOC/branding/make-icons.sh`, which also writes
 `SRC/LEAN/CODE/SafePdf/Shell/App/Icons.lean`). The PNGs are embedded as base64 (≈ 160 KB) so that an
 installed `viewer` does not need the source tree; `Viewer.setIcon` loads them with
 `image create photo -format png -data` and calls `wm iconphoto . -default` largest first

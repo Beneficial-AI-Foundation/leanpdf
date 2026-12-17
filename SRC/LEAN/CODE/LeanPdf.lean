@@ -1,5 +1,5 @@
 /-
-Umbrella module for the safe-pdf library (`SRC/LEAN/CODE`). Shared registry: every new module
+Umbrella module for the leanpdf library (`SRC/LEAN/CODE`). Shared registry: every new module
 under `SRC/LEAN/CODE/LeanPdf/` is imported here (the orchestrator adds the lines). The proofs
 (`LeanPdfProof.*`, `SRC/LEAN/PROOFS`) have their own umbrella and are never imported by the code.
 -/

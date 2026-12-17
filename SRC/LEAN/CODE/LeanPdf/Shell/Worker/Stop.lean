@@ -205,8 +205,8 @@ def describe (status : Option UInt32) (tail : ByteArray) (detail : String) : Str
 #guard reasonOn true 0xC0000017 == "Windows ended it with status 0xC0000017 (no memory)"
 #guard reasonOn true 0xC0000420 == "Windows ended it with status 0xC0000420"
 #guard reasonOn true 0xFFFFFFFF == "Windows ended it with status 0xFFFFFFFF"
-#guard lastLine "a\nSafePDF document worker: it did not start\n\n".toUTF8 ==
-  "SafePDF document worker: it did not start"
+#guard lastLine "a\nLeanPDF document worker: it did not start\n\n".toUTF8 ==
+  "LeanPDF document worker: it did not start"
 #guard lastLine (ByteArray.mk #[0x41, 0x1b, 0x5b, 0xff, 0x0a]) == "A?[?"
 #guard (lastLine (ByteArray.mk (Array.replicate 1000 0x61))).length == tailBytes
 #guard describe (some 4) "x: no\n".toUTF8 "end of output" ==

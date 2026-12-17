@@ -13,7 +13,7 @@ the PDF and restores them from it.
 * **Colours** (`Color`): PDF.js's highlight palette (`web/app_options.js`,
   `highlightEditorColors`): yellow `#FFFF98`, green `#53FFBC`, blue `#80EBFF`, pink
   `#FFCBE6`, red `#FF4F5F`; `Color.rgb` gives the bytes, `Color.unit` the `/C` components.
-* **Marks** (`Mark`): a stable id (`Mark.id`; `/NM` is `Mark.nm` = `safepdf-mark-ID`, the
+* **Marks** (`Mark`): a stable id (`Mark.id`; `/NM` is `Mark.nm` = `leanpdf-mark-ID`, the
   prefix lets 9.5c tell our marks from other annotations), the page index, the colour and the
   kind: a highlight over quads, or a note with its text anchored to quads (a selection) or to
   a page point.
@@ -181,14 +181,27 @@ structure Mark where
   deriving Repr, Inhabited
 
 /-- Prefix of the `/NM` name of our marks (9.5c reads marks back by it). -/
-def nmPrefix : String := "safepdf-mark-"
+def nmPrefix : String := "leanpdf-mark-"
 
-/-- The `/NM` (annotation name) of a mark: `safepdf-mark-ID`. -/
+/-- The `/NM` (annotation name) of a mark: `leanpdf-mark-ID`. -/
 def Mark.nm (m : Mark) : String := nmPrefix ++ toString m.id
 
-/-- The id in an `/NM` name written by `Mark.nm`. -/
+/-- Historical PDF and XFDF mark prefix. Accept it on import so previously saved marks
+and popup comments retain their IDs. New marks use `nmPrefix`. -/
+def legacyNmPrefix : String := "safepdf-mark-"
+
+/-- Strip the current or historical mark prefix when reading a PDF or XFDF name. -/
+def nmSuffix? (s : String) : Option String :=
+  if s.startsWith nmPrefix then some (s.drop nmPrefix.length).toString
+  else if s.startsWith legacyNmPrefix then some (s.drop legacyNmPrefix.length).toString
+  else none
+
+/-- The id in an `/NM` name written by `Mark.nm` or an earlier release. -/
 def idOfNm (s : String) : Option Nat :=
-  if s.startsWith nmPrefix then (s.drop nmPrefix.length).toString.toNat? else none
+  (nmSuffix? s).bind String.toNat?
+
+#guard idOfNm (legacyNmPrefix ++ "17") == some 17 &&
+  idOfNm (legacyNmPrefix ++ "17-popup-2") == none && idOfNm legacyNmPrefix == none
 
 /-- Whether the mark is a note. -/
 def Mark.isNote (m : Mark) : Bool :=
@@ -849,9 +862,9 @@ private def sample : Store :=
   s.onUnsavedClose 3 "" == .delete && ((s.removeWithComment 3).marks.map (·.id)) == #[7] &&
   (s.removeWithComment 3).dirty
 -- `/NM` names.
-#guard ((sample.find? 3).map Mark.nm) == some "safepdf-mark-3"
-#guard idOfNm "safepdf-mark-17" == some 17 && idOfNm "other-17" == none &&
-  idOfNm "safepdf-mark-" == none
+#guard ((sample.find? 3).map Mark.nm) == some "leanpdf-mark-3"
+#guard idOfNm "leanpdf-mark-17" == some 17 && idOfNm "other-17" == none &&
+  idOfNm "leanpdf-mark-" == none
 -- Quad points: upper-left, upper-right, lower-left, lower-right.
 #guard ((sample.find? 1).map Mark.quadPoints) ==
   some [100, 708, 166, 708, 100, 698, 166, 698, 100, 696, 111, 696, 100, 686, 111, 686]

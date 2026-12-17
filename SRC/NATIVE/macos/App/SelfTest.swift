@@ -95,7 +95,7 @@ import LeanPdfC
         } else {
             check(false, "menubar tables")
         }
-        if let tb = DocumentToolbar(identifier: "org.safe-pdf.selftest") {
+        if let tb = DocumentToolbar(identifier: "org.leanpdf.selftest") {
             let ids = tb.identifiers.filter { $0 != .flexibleSpace && $0 != .sidebarTrackingSeparator }
             let built = ids.compactMap { tb.makeItem($0) }
             say("toolbar: \(ids.count) items (\(tb.identifiers.count) with spaces), built \(built.count)")

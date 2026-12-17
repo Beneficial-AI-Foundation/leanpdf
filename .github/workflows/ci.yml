@@ -210,7 +210,7 @@ jobs:
   # older SDK would compile them out rather than fail). Steps mirror SRC/NATIVE/macos/README.md:
   # `lake build macosFfi worker`, SRC/NATIVE/macos/build.sh, the headless C API suites, the headless
   # self-test (activation policy Prohibited, no window) and the bundle's ad-hoc signature.
-  # Task 18.7 (#44): build.sh builds the shipped app (SRC/NATIVE/macos/build/safepdf-mac, SafePdf.app) and
+  # Task 18.7 (#44): build.sh builds the shipped app (SRC/NATIVE/macos/build/leanpdf-mac, LeanPdf.app) and
   # a test build (SRC/NATIVE/macos/build/test/) that alone carries the self-test and the scripted session;
   # it fails if the shipped binary contains a test-mode name. The self-test drives the test build;
   # the capability scan and the signature check look at the shipped bundle.
@@ -275,7 +275,7 @@ jobs:
 
       # Task 17.7: the app's main binary (Swift + C API + Lean), its bundled worker and the
       # plists/entitlements: no capture or network framework, symbol, call site or usage key.
-      - name: Capability scan of SafePdf.app and the worker
+      - name: Capability scan of LeanPdf.app and the worker
         run: python3 -I SRC/TOOLS/capability-scan.py --require worker --require app
 
       - name: C API suites (headless)
@@ -286,8 +286,8 @@ jobs:
 
       - name: Verify the bundle's ad-hoc signature
         run: |
-          codesign -v --strict --verbose=2 SRC/NATIVE/macos/build/SafePdf.app
-          codesign -v --verbose=2 SRC/NATIVE/macos/build/SafePdf.app/Contents/Helpers/worker
+          codesign -v --strict --verbose=2 SRC/NATIVE/macos/build/LeanPdf.app
+          codesign -v --verbose=2 SRC/NATIVE/macos/build/LeanPdf.app/Contents/Helpers/worker
 
       # actions/upload-artifact v4.6.2
       - name: Upload the link log and self-test output

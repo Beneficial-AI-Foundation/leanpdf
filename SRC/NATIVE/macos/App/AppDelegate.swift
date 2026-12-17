@@ -7,7 +7,7 @@ import AppKit
 import LeanPdfC
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
-    SafePdfCommandTarget
+    LeanPdfCommandTarget
 {
     /// The running delegate (window controllers forward app-level commands to it).
     static weak var shared: AppDelegate?
@@ -25,13 +25,13 @@ import LeanPdfC
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let (menu, _) = MainMenu.build() else {
-            Sheets.error("SafePDF cannot start", detail: "The menu tables could not be read from the core.", on: nil)
+            Sheets.error("LeanPDF cannot start", detail: "The menu tables could not be read from the core.", on: nil)
             NSApp.terminate(nil)
             return
         }
         NSApp.mainMenu = menu
         if let problem = Core.configureWorker() {
-            Sheets.error("SafePDF cannot render documents", detail: problem, on: nil)
+            Sheets.error("LeanPDF cannot render documents", detail: problem, on: nil)
         }
         let wc = ensureWindow()
         wc.showWindow(nil)
@@ -47,7 +47,7 @@ import LeanPdfC
         pending = []
     }
 
-    /// Files from Finder, the Dock or `open -a SafePDF FILE` (one window: the first file).
+    /// Files from Finder, the Dock or `open -a LeanPDF FILE` (one window: the first file).
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first else { return }
         if !launched {
@@ -135,12 +135,12 @@ import LeanPdfC
         return s
     }
 
-    @objc func performSafePdfCommand(_ sender: Any?) {
+    @objc func performLeanPdfCommand(_ sender: Any?) {
         let cmd = (sender as? NSMenuItem)?.tag ?? -1
         if isEnabled(cmd) { perform(cmd) }
     }
 
-    @objc func performSafePdfAction(_ sender: Any?) {}
+    @objc func performLeanPdfAction(_ sender: Any?) {}
 
     /// Without a document window: the exported rule for "no document" (Open, Quit, About).
     private func isEnabled(_ cmd: Int) -> Bool {

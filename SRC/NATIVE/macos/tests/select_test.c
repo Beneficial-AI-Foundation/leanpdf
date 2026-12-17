@@ -422,7 +422,7 @@ int main(int argc, char **argv) {
     if (leanpdf_init() != 0) { fprintf(stderr, "init failed\n"); return 1; }
     CHECK(leanpdf_select_init() == 0 && leanpdf_select_init() == 0, "select init (twice)");
     leanpdf_set_worker_path(argv[1]);
-    q = dispatch_queue_create("org.safe-pdf.select-test", DISPATCH_QUEUE_SERIAL);
+    q = dispatch_queue_create("org.leanpdf.select-test", DISPATCH_QUEUE_SERIAL);
 
     leanpdf_page_index *x = index_of("text/latin.pdf");
     if (!x || x->cell_count < 10) {

@@ -192,7 +192,7 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   read-only, written to a temporary file next to it and renamed over it (permissions kept),
   then reopened in place; the first overwrite of a session asks Overwrite / Save As… / Cancel
   (`overwriteInto`). Save As… (Ctrl+Shift+S) writes a chosen new file, proposing
-  `STEM-annotated.pdf`. On open our marks (`/NM safepdf-mark-ID`) are restored as saved marks, drawn by the
+  `STEM-annotated.pdf`. On open our marks (`/NM leanpdf-mark-ID`) are restored as saved marks, drawn by the
   renderer. Saved marks can be recoloured, deleted and their text edited (task 9.5g): Save
   writes one update with additions, supersessions and removals (writer rule W11); until then
   the pages are rendered from a **preview** (`State.view`, `updatePreview`: the same writer's
@@ -852,11 +852,11 @@ def State.flagNote (s : State) : String :=
     its author intended)" else "") ++
   (if s.encrypted then "; encrypted (opened with the empty user password)" else "")
 
-/-- Window title: `SafePDF`, or `NAME - page k/n - SafePDF`, with `* ` in front while there
+/-- Window title: `LeanPDF`, or `NAME - page k/n - LeanPDF`, with `* ` in front while there
 are unsaved marks (task 9.5c); `NAME` is the
 file name, or the document's `/Title` when its `/DisplayDocTitle` asks for it (task 9.r8,
 `docTitle`), followed by the open file's flags (task 22.4, `flagText`:
-`NAME (repaired, encrypted) - page k/n - SafePDF`). -/
+`NAME (repaired, encrypted) - page k/n - LeanPDF`). -/
 def State.title (s : State) : String :=
   match s.path, s.doc with
   | some p, some _ =>
@@ -866,8 +866,8 @@ def State.title (s : State) : String :=
   | some p, none => s!"{baseName p} - {Menu.appName}"
   | none, _ => Menu.appName
 
-#guard ({} : State).title == "SafePDF"
-#guard ({ path := some "/a/b.pdf" } : State).title == "b.pdf - SafePDF"
+#guard ({} : State).title == "LeanPDF"
+#guard ({ path := some "/a/b.pdf" } : State).title == "b.pdf - LeanPDF"
 
 /-- A one-page document for the title `#guard`s below (task 22.4): a minimal PDF without a
 cross-reference table (so opened by the repair path), `none` if it does not open. -/
@@ -883,17 +883,17 @@ def titleGuardDoc : Option Doc :=
 -- Task 22.4: the flags of an open document, in the title and the status note.
 #guard titleGuardDoc.isSome
 #guard ({ path := some "/a/b.pdf", doc := titleGuardDoc } : State).title ==
-  "b.pdf - page 1/1 - SafePDF"
+  "b.pdf - page 1/1 - LeanPDF"
 #guard ({ path := some "/a/b.pdf", doc := titleGuardDoc, repaired := true } : State).title ==
-  "b.pdf (repaired) - page 1/1 - SafePDF"
+  "b.pdf (repaired) - page 1/1 - LeanPDF"
 #guard ({ path := some "/a/b.pdf", doc := titleGuardDoc, encrypted := true } : State).title ==
-  "b.pdf (encrypted) - page 1/1 - SafePDF"
+  "b.pdf (encrypted) - page 1/1 - LeanPDF"
 #guard ({ path := some "/a/b.pdf", doc := titleGuardDoc, repaired := true, encrypted := true } :
-  State).title == "b.pdf (repaired, encrypted) - page 1/1 - SafePDF"
+  State).title == "b.pdf (repaired, encrypted) - page 1/1 - LeanPDF"
 #guard ({ path := some "/a/b.pdf", doc := titleGuardDoc, repaired := true, docTitle := some "T" } :
-  State).title == "T (repaired) - page 1/1 - SafePDF"
+  State).title == "T (repaired) - page 1/1 - LeanPDF"
 -- No document (a failed open, Close): no flags in the title.
-#guard ({ path := some "/a/b.pdf", repaired := true } : State).title == "b.pdf - SafePDF"
+#guard ({ path := some "/a/b.pdf", repaired := true } : State).title == "b.pdf - LeanPDF"
 #guard ({} : State).flagNote == "" &&
   ({ encrypted := true } : State).flagNote == "; encrypted (opened with the empty user password)" &&
   (({ repaired := true, encrypted := true } : State).flagNote.splitOn "; ").length == 3
@@ -1028,7 +1028,7 @@ def setupScript : String := "
 namespace eval ::leanpdf { variable resizeId {}; variable query {}; variable outlineOn 0; variable panel outline }
 namespace eval ::leanpdf::icon {}
 " ++ resourceGuardScript ++ "
-wm title . SafePDF
+wm title . LeanPDF
 wm geometry . 1200x960
 wm minsize . 480 240
 array set ::leanpdf::col {
@@ -1986,7 +1986,7 @@ proc ::leanpdf::askUri {uri} {
   wm title $w {External link}
   wm transient $w .
   ttk::label $w.msg -justify left -wraplength 460 -text {This link points outside the \\
-document, to the address below. SafePDF never opens it; it can copy the address to the \\
+document, to the address below. LeanPDF never opens it; it can copy the address to the \\
 clipboard.}
   text $w.t -wrap char -width 60 -height 4 -relief sunken -borderwidth 1
   $w.t insert end $uri
@@ -4123,11 +4123,11 @@ def identityLine (path : Option String) : String :=
     s!"{Menu.appName} is showing {identityClean (baseName p)} ({identityClean p}) - this line \
       is drawn by {Menu.appName}, never by the document"
 
-#guard identityLine none == "SafePDF: no document"
-#guard identityLine (some "/a/b.pdf") == "SafePDF is showing b.pdf (/a/b.pdf) - this line \
-  is drawn by SafePDF, never by the document"
-#guard identityLine (some "/d/x\u202Eftp.pdf") == "SafePDF is showing x ftp.pdf (/d/x ftp.pdf) - \
-  this line is drawn by SafePDF, never by the document"
+#guard identityLine none == "LeanPDF: no document"
+#guard identityLine (some "/a/b.pdf") == "LeanPDF is showing b.pdf (/a/b.pdf) - this line \
+  is drawn by LeanPDF, never by the document"
+#guard identityLine (some "/d/x\u202Eftp.pdf") == "LeanPDF is showing x ftp.pdf (/d/x ftp.pdf) - \
+  this line is drawn by LeanPDF, never by the document"
 
 /-- Whether the identity line is shown: a document is open and has the window in full screen
 or hides parts of it (toolbar, menubar or scroll bars), where it could imitate another
@@ -4371,7 +4371,7 @@ def showOpenError (st : IO.Ref State) (path msg : String) : App Unit := do
 /-- Opens the document `load` gives under the name `path`: builds the page tree, shows page 1.
 A failure (`load`'s message, a sentence) is shown in the page area (`showOpenError`) and in the
 status line (`openErrorStatus`), and the window goes back to the no-document state: no path,
-so the title is `SafePDF` (task 19.7, LIN-4). Used by `openFile`.
+so the title is `LeanPDF` (task 19.7, LIN-4). Used by `openFile`.
 
 Task 9.r8: every open starts from the default view (`resetOpenView`: the start-up view mode,
 Automatic Zoom, page 1, full window UI) and applies the document's open settings
@@ -6785,7 +6785,7 @@ def emulationTitle : String := "Weaker protection under x64 emulation"
 /-- The startup warning under x64 emulation on ARM64 (ledger Decisions 2026-12-15 (21.5b)):
 what still holds, the one protection that is off, what that costs, and the alternative. -/
 def emulationWarning : String :=
-  "SafePDF is an x64 program running under emulation on an ARM64 PC.\n\n" ++
+  "LeanPDF is an x64 program running under emulation on an ARM64 PC.\n\n" ++
   "Still in force: the document worker that reads each PDF runs in an AppContainer with no " ++
   "capabilities and in a job object with memory and CPU limits. It cannot read or write your " ++
   "files, use the network, start programs or open other processes.\n\n" ++

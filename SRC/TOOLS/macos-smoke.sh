@@ -5,8 +5,8 @@
 #   SRC/TOOLS/macos-smoke.sh [--no-build] [CASE ...]     (CASE: a case name prefix, e.g. 1j)
 #
 # Every case writes a session script (the command language of SRC/DOC/macos-smoke.md) and runs
-#   LEANPDF_MACOS_SESSION=SCRIPT LEANPDF_MACOS_SESSION_OUT=DIR SRC/NATIVE/macos/build/test/safepdf-mac
-# (the test build, task 18.7: the shipped SRC/NATIVE/macos/build/safepdf-mac has no session mode;
+#   LEANPDF_MACOS_SESSION=SCRIPT LEANPDF_MACOS_SESSION_OUT=DIR SRC/NATIVE/macos/build/test/leanpdf-mac
+# (the test build, task 18.7: the shipped SRC/NATIVE/macos/build/leanpdf-mac has no session mode;
 # LEANPDF_SMOKE_BUNDLE=1: the test bundle's binary, run in place, never through LaunchServices).
 # Background discipline (10.16): the app's activation policy is Prohibited, it never activates
 # or shows a window (the session also fails a step when any of its windows is visible), and a
@@ -40,9 +40,9 @@ for a in "$@"; do
 done
 if [ "$build" = 1 ]; then SRC/NATIVE/macos/build.sh; fi
 if [ "${LEANPDF_SMOKE_BUNDLE:-0}" = 1 ]; then
-  bin="$repo/SRC/NATIVE/macos/build/test/SafePdf.app/Contents/MacOS/SafePdf"
+  bin="$repo/SRC/NATIVE/macos/build/test/LeanPdf.app/Contents/MacOS/LeanPdf"
 else
-  bin="$repo/SRC/NATIVE/macos/build/test/safepdf-mac"
+  bin="$repo/SRC/NATIVE/macos/build/test/leanpdf-mac"
 fi
 [ -x "$bin" ] || { echo "macos-smoke: $bin not built (SRC/NATIVE/macos/build.sh)" >&2; exit 1; }
 

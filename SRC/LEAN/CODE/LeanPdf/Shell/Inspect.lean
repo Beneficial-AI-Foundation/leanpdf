@@ -194,7 +194,7 @@ def main (argv : List String) : Effect.App UInt32 := do
     return 0
   if args.version then
     -- the app's one version line (STORE-14, LIN-9)
-    Cli.println s!"inspect (SafePDF) {App.Menu.appVersion}"
+    Cli.println s!"inspect (LeanPDF) {App.Menu.appVersion}"
     return 0
   if args.listViews then
     Cli.println viewListing

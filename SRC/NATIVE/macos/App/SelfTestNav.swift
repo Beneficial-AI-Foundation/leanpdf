@@ -195,7 +195,7 @@ extension SelfTest {
         // 4. Page field (Toolbar.pageEntry) and 5. history (Links.History).
         pv.setZoom(ZoomModel.auto)
         pv.show(page: 0, .top)
-        if let tb = DocumentToolbar(identifier: "org.safe-pdf.selftest.nav") {
+        if let tb = DocumentToolbar(identifier: "org.leanpdf.selftest.nav") {
             for id in tb.identifiers where id != .flexibleSpace && id != .sidebarTrackingSeparator { _ = tb.makeItem(id) }
             tb.onPageEntry = { pv.pageEntry($0) }
             let f = PageText.field(labels: doc.labels, page: 0, pages: n)

@@ -35,7 +35,7 @@ final class PreviewSource: @unchecked Sendable {
 /// Builds the preview after every change of the marks and hands it to the page canvas.
 @MainActor final class MarksPreview {
     /// The serial queue previews are built on (and preview documents released on).
-    nonisolated static let queue = DispatchQueue(label: "org.safe-pdf.marks-preview", qos: .userInitiated)
+    nonisolated static let queue = DispatchQueue(label: "org.leanpdf.marks-preview", qos: .userInitiated)
 
     /// The preview the pages are rendered from now (nil: the document itself).
     private(set) var source: PreviewSource?

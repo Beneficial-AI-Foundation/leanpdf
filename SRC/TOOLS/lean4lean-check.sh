@@ -136,7 +136,7 @@ fi
 # needs, batteries as a path dependency (no git clone), the pinned toolchain.
 rm -f "$src/lean4lean/lakefile.lean" "$src/lean4lean/lakefile.toml" "$src/lean4lean/lake-manifest.json"
 cat >"$src/lean4lean/lakefile.toml" <<EOF
-# Written by safe-pdf SRC/TOOLS/lean4lean-check.sh (replaces the upstream configuration).
+# Written by leanpdf SRC/TOOLS/lean4lean-check.sh (replaces the upstream configuration).
 name = "lean4lean"
 
 [[require]]

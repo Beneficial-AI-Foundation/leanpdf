@@ -382,7 +382,7 @@ final class AttachmentsPanel: NSView, NSTableViewDataSource, NSTableViewDelegate
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard rows.indices.contains(row), let col = tableColumn else { return nil }
-        let id = NSUserInterfaceItemIdentifier("org.safe-pdf.att.\(col.identifier.rawValue)")
+        let id = NSUserInterfaceItemIdentifier("org.leanpdf.att.\(col.identifier.rawValue)")
         let cell = (tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView) ?? {
             let c = NSTableCellView()
             c.identifier = id

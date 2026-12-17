@@ -52,7 +52,7 @@ extension SelfTest {
     static func marksParity(_ doc: Document, _ pv: PageViewController, dir: String, path: String) {
         let mc = pv.marks
         let t = pv.text
-        let pb = NSPasteboard(name: NSPasteboard.Name("org.safe-pdf.selftest.marks.\(getpid())"))
+        let pb = NSPasteboard(name: NSPasteboard.Name("org.leanpdf.selftest.marks.\(getpid())"))
         defer { pb.releaseGlobally() }
         t.pasteboard = pb
         pv.canvas.scaleOverride = 2

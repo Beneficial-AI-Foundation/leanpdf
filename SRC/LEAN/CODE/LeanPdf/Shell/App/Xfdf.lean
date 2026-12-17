@@ -7,7 +7,7 @@ import LeanPdf.Shell.App.Ops
 # XFDF import and export of user marks (tasks 9.5d, 9.11; Plan.md §6 Phase 9 "Persistence — annotations inside the PDF", §10 `SRC/LEAN/CODE/LeanPdf/Shell/`)
 
 XFDF (ISO 19444-1, the XML form of FDF) is the interchange format Acrobat, Okular, Foxit and
-others read and write for annotations. In safe-pdf it is **import/export only**: the store
+others read and write for annotations. In leanpdf it is **import/export only**: the store
 of the marks is the PDF itself (incremental update, Plan.md S8/C7, task 9.5c). This module
 is unverified shell code, pure and Tk-free, total (no `partial`; recursion on fuel or on a
 shrinking index), checked by `#guard`s and the suite `SRC/LEAN/TEST/Tests/Xfdf.lean`.
@@ -19,12 +19,12 @@ shrinking index), checked by `#guard`s and the suite `SRC/LEAN/TEST/Tests/Xfdf.l
 <xfdf xmlns="http://ns.adobe.com/xfdf/" xml:space="preserve">
 <f href="paper.pdf"/>
 <annots>
-<highlight page="0" rect="100,686,166,708" color="#FFFF98" name="safepdf-mark-1" flags="print"
+<highlight page="0" rect="100,686,166,708" color="#FFFF98" name="leanpdf-mark-1" flags="print"
   date="D:20261120144414Z" opacity="1" coords="100,708,166,708,100,698,166,698"/>
-<highlight page="0" rect="100,656,166,668" color="#53FFBC" name="safepdf-mark-3" flags="print"
+<highlight page="0" rect="100,656,166,668" color="#53FFBC" name="leanpdf-mark-3" flags="print"
   date="D:…" opacity="1" coords="100,668,166,668,100,656,166,656"><contents>a comment</contents><popup
-  page="0" rect="100,656,166,668" name="safepdf-mark-3-popup-4" open="no"/></highlight>
-<text page="0" rect="300,380,320,400" color="#FFFF98" name="safepdf-mark-2" flags="print"
+  page="0" rect="100,656,166,668" name="leanpdf-mark-3-popup-4" open="no"/></highlight>
+<text page="0" rect="300,380,320,400" color="#FFFF98" name="leanpdf-mark-2" flags="print"
   date="D:…" icon="Comment"><contents>hello</contents></text>
 </annots>
 </xfdf>
@@ -33,7 +33,7 @@ shrinking index), checked by `#guard`s and the suite `SRC/LEAN/TEST/Tests/Xfdf.l
 * `page` is 0-based, `rect` is `left,bottom,right,top`, `coords` is the `/QuadPoints` of the
   mark (8 numbers per quad, upper-left, upper-right, lower-left, lower-right: the order Acrobat
   and PDF.js use, `Marks.Mark.quadPoints`), `color` is `#RRGGBB` (`Color.hex`), `name` is the
-  `/NM` `safepdf-mark-ID` (`Mark.nm`), `date` the PDF date the caller passes
+  `/NM` `leanpdf-mark-ID` (`Mark.nm`), `date` the PDF date the caller passes
   (`Save.nowDate`). These are the XFDF attribute names of ISO 19444-1 §6.5 (common
   annotation attributes `page`, `rect`, `color`, `name`, `flags`, `date`, `opacity`;
   `highlight` `coords`; `text` `icon`) as written by Adobe's "XML Forms Data Format
@@ -45,7 +45,7 @@ shrinking index), checked by `#guard`s and the suite `SRC/LEAN/TEST/Tests/Xfdf.l
   annotation.
 * **A highlight's comment** (`Marks.Store.commentOf`: the newest note anchored to exactly its
   quads, with a text; task 9.8) is exported in the standard form (task 9.11): `<contents>` of
-  the `<highlight>`, followed by a `<popup>` whose `name` is `safepdf-mark-ID-popup-CID` — the
+  the `<highlight>`, followed by a `<popup>` whose `name` is `leanpdf-mark-ID-popup-CID` — the
   form Save writes into the PDF since 9.5g (`/Contents` + `/Popup`, rule A11: the popup's
   `/NM` carries the comment note's id), and the form Acrobat, Foxit and Okular write. As in
   the PDF, the comment has no colour of its own: it is the highlight's (`Save.normalize`).
@@ -109,7 +109,7 @@ with the character position. Over the tree, `<xfdf>` (any namespace prefix) →
 
 **Into the store** (`importItems`): a mark equal to one already in the store (page, colour,
 kind, text, quads) is not added again (re-importing a file is idempotent); a mark named
-`safepdf-mark-ID` keeps its id when `ID` is at least the store's `nextId` before the import
+`leanpdf-mark-ID` keeps its id when `ID` is at least the store's `nextId` before the import
 (never used in this store, so the "ids are never reused" rule of `Marks.Store` holds and a
 saved id can never be taken over) and no earlier item of the import took it, otherwise it
 gets a fresh id. The added marks are appended in id order (so a comment exported
@@ -177,9 +177,9 @@ inductive Error where
 /-- A one-line message for the status bar, after `cannot import NAME: ` (task 19.7: plain
 words, the position in the file in a parenthesis). -/
 def Error.message : Error → String
-  | .tooLarge s l => s!"XFDF file too large: it has {s} bytes, and SafePDF reads at most {l}"
-  | .notUtf8 => "the XFDF file's text is not UTF-8, so SafePDF cannot read it"
-  | .dtd p => s!"the file uses document type declarations, which SafePDF does not accept \
+  | .tooLarge s l => s!"XFDF file too large: it has {s} bytes, and LeanPDF reads at most {l}"
+  | .notUtf8 => "the XFDF file's text is not UTF-8, so LeanPDF cannot read it"
+  | .dtd p => s!"the file uses document type declarations, which LeanPDF does not accept \
       (at position {p})"
   | .entity p n => s!"the file uses an unknown entity &{n}; (at position {p})"
   | .charRef p => s!"the file has an invalid character reference (at position {p})"
@@ -193,7 +193,7 @@ def Error.message : Error → String
   | .notXfdf r => s!"this is not an XFDF file (its root element is <{r}>)"
 
 #guard (Error.dtd 9).message ==
-  "the file uses document type declarations, which SafePDF does not accept (at position 9)"
+  "the file uses document type declarations, which LeanPDF does not accept (at position 9)"
 #guard (Error.notXfdf "html").message == "this is not an XFDF file (its root element is <html>)"
 
 /-! ## XML tree -/
@@ -697,7 +697,7 @@ def boxXml (b : Box) : String := numsXml [b.llx, b.lly, b.urx, b.ury]
 def letter : Box := ⟨0, 0, 612, 792⟩
 
 /-- The `name` of the popup that carries the comment `cid` of the highlight `m`:
-`safepdf-mark-ID-popup-CID`, the `/NM` Save gives the popup in the PDF (rule A11). -/
+`leanpdf-mark-ID-popup-CID`, the `/NM` Save gives the popup in the PDF (rule A11). -/
 def popupName (m : Mark) (cid : Nat) : String := m.nm ++ "-popup-" ++ toString cid
 
 /-- The comment id in a popup name `popupName` wrote for the highlight named `hl`. -/
@@ -705,9 +705,10 @@ def commentIdOf (hl popup : String) : Option Nat :=
   let pre := hl ++ "-popup-"
   if !hl.isEmpty && popup.startsWith pre then (popup.drop pre.length).toString.toNat? else none
 
-#guard commentIdOf "safepdf-mark-4" "safepdf-mark-4-popup-9" == some 9 &&
-  commentIdOf "safepdf-mark-4" "safepdf-mark-4-popup" == none &&
-  commentIdOf "safepdf-mark-4" "safepdf-mark-5-popup-9" == none &&
+#guard commentIdOf (Marks.legacyNmPrefix ++ "4") (Marks.legacyNmPrefix ++ "4-popup-9") == some 9
+#guard commentIdOf "leanpdf-mark-4" "leanpdf-mark-4-popup-9" == some 9 &&
+  commentIdOf "leanpdf-mark-4" "leanpdf-mark-4-popup" == none &&
+  commentIdOf "leanpdf-mark-4" "leanpdf-mark-5-popup-9" == none &&
   commentIdOf "" "-popup-9" == none
 
 /-- A free text's `/DA` as text: `/Helv SIZE Tf R G B rg` (the PDF's, rule A12). -/
@@ -798,7 +799,7 @@ def toXfdf (s : Store) (box : Nat → Option Box) (date : String) (href : Option
 
 /-- A mark read from XFDF, before it gets an id in a store. -/
 structure Item where
-  /-- The `name` attribute (our `safepdf-mark-ID`, or another tool's id). -/
+  /-- The `name` attribute (our `leanpdf-mark-ID`, or another tool's id). -/
   name : Option String
   /-- Page index (0-based). -/
   page : Nat
@@ -1159,7 +1160,7 @@ private def roundTrip (s : Store) : Option Store :=
   | some s => sameMarks s (sampleEd.remove 5) && s.nextId == 9
   | none => false
 #guard ((toXfdf sampleEd (fun _ => some pb) "" none).splitOn "\n").any (· ==
-  "<ink page=\"1\" rect=\"2,2,23.25,33\" color=\"#0060DF\" name=\"safepdf-mark-8\" flags=\"print\" " ++
+  "<ink page=\"1\" rect=\"2,2,23.25,33\" color=\"#0060DF\" name=\"leanpdf-mark-8\" flags=\"print\" " ++
   "width=\"3\" opacity=\"0.4\"><inklist><gesture>10,10;20.25,30</gesture><gesture>5,5</gesture></inklist></ink>")
 #guard match roundTrip sample with
   | some s => s.marks.size == 6 && (s.find? 5).any (fun m => m.quads == [⟨333333 / 1000000, 2, 3, 4⟩])
@@ -1170,17 +1171,17 @@ private def roundTrip (s : Store) : Option Store :=
    "<f href=\"a&amp;b.pdf\"/>",
    "<annots>"]
 #guard (toXfdf sample (fun _ => some pb) "D:1").splitOn "\n" |>.contains
-  ("<highlight page=\"0\" rect=\"100,686,166,708.5\" color=\"#FFFF98\" name=\"safepdf-mark-1\" " ++
+  ("<highlight page=\"0\" rect=\"100,686,166,708.5\" color=\"#FFFF98\" name=\"leanpdf-mark-1\" " ++
    "flags=\"print\" date=\"D:1\" opacity=\"1\" " ++
    "coords=\"100.25,708.5,166,708.5,100.25,698,166,698,100,696,111,696,100,686,111,686\"/>")
 -- A highlight's comment: `<contents>` and a `<popup>` named after the comment's id, inside
 -- the `<highlight>` (task 9.11); no `<text>` of its own.
 #guard (toXfdf sample (fun _ => some pb) "").splitOn "\n" |>.contains
-  ("<highlight page=\"2\" rect=\"100,686,111,696\" color=\"#53FFBC\" name=\"safepdf-mark-3\" " ++
+  ("<highlight page=\"2\" rect=\"100,686,111,696\" color=\"#53FFBC\" name=\"leanpdf-mark-3\" " ++
    "flags=\"print\" opacity=\"1\" coords=\"100,696,111,696,100,686,111,686\">" ++
    "<contents>comment</contents><popup page=\"2\" rect=\"100,686,111,696\" " ++
-   "name=\"safepdf-mark-3-popup-4\" open=\"no\"/></highlight>")
-#guard !((toXfdf sample (fun _ => some pb) "").splitOn "safepdf-mark-4\"").length > 1
+   "name=\"leanpdf-mark-3-popup-4\" open=\"no\"/></highlight>")
+#guard !((toXfdf sample (fun _ => some pb) "").splitOn "leanpdf-mark-4\"").length > 1
 #guard ((toXfdf sample (fun _ => some pb) "").splitOn "<text ").length == 3
 -- The comment takes its highlight's colour (as in the PDF, `Save.normalize`); its id comes back.
 #guard let s := (sample.remove 5).recolor 4 .blue
@@ -1203,7 +1204,7 @@ private def roundTrip (s : Store) : Option Store :=
   | none => false
 -- 9.5d's form (the comment as a separate `<text>` with `coords`) is still imported.
 #guard let x := "<xfdf><annots><highlight page='0' color='#53FFBC' coords='0,1,1,1,0,0,1,0' " ++
-    "name='safepdf-mark-1'/><text page='0' rect='1,0,21,20' color='#53FFBC' name='safepdf-mark-2' " ++
+    "name='leanpdf-mark-1'/><text page='0' rect='1,0,21,20' color='#53FFBC' name='leanpdf-mark-2' " ++
     "coords='0,1,1,1,0,0,1,0'><contents>old form</contents></text></annots></xfdf>"
   match readXfdf {} x.toUTF8 with
   | .ok r => let s := (importItems {} r.items).1
@@ -1221,8 +1222,8 @@ private def roundTrip (s : Store) : Option Store :=
     ids == [3, 4, 5, 6, 7] && s.nextId == 8
   | .error _ => false
 -- Ids at or above `nextId` are kept; a duplicate id in the file gets a fresh one.
-#guard let x := "<xfdf><annots><highlight page='0' coords='0,1,1,1,0,0,1,0' name='safepdf-mark-9'/>" ++
-    "<highlight page='0' coords='0,2,1,2,0,0,1,0' name='safepdf-mark-9'/></annots></xfdf>"
+#guard let x := "<xfdf><annots><highlight page='0' coords='0,1,1,1,0,0,1,0' name='leanpdf-mark-9'/>" ++
+    "<highlight page='0' coords='0,2,1,2,0,0,1,0' name='leanpdf-mark-9'/></annots></xfdf>"
   match readXfdf {} x.toUTF8 with
   | .ok r => (importItems {} r.items).2.1 == [9, 10]
   | .error _ => false

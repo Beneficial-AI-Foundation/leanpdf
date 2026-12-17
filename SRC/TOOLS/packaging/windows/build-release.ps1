@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Offline, reproducible Windows x86_64 release of SafePDF from pinned inputs only
+  Offline, reproducible Windows x86_64 release of LeanPDF from pinned inputs only
   (SRC/DOC/release.md; ledger Decisions 2026-12-15 (20.1) (c), (d)).
 
 .DESCRIPTION
@@ -9,7 +9,7 @@
   -Deps  the files of the recipe's [[source]] entries for Windows (veriapps-build.toml): the Lean
          toolchain, jpeg2000-lean, Tcl/Tk, MSYS2 with its CLANG64 packages, Python. Every SHA-256
          is read from the recipe and checked before anything is unpacked.
-  -Out   receives SafePDF-windows-x86_64.zip
+  -Out   receives LeanPDF-windows-x86_64.zip
   -Work  the build folder, wiped first. Tcl records its install prefix in tcl90.dll, so the folder
          is part of the result: the same -Work gives the same bytes.
 
@@ -101,5 +101,5 @@ $Bash = "$Work\msys64\usr\bin\bash.exe"
 $sh = "$Work\src\SRC\TOOLS\packaging\windows\build-release.sh" -replace '\\', '/'
 $w = $Work -replace '\\', '/'; $o = $Out -replace '\\', '/'
 Invoke-Checked 'build-release.sh' { & $Bash --noprofile --norc $sh $w $o 2>&1 | ForEach-Object { "$_" } }
-$zip = Join-Path $Out 'SafePDF-windows-x86_64.zip'
-Write-Host "SHA-256 $((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLower())  SafePDF-windows-x86_64.zip"
+$zip = Join-Path $Out 'LeanPDF-windows-x86_64.zip'
+Write-Host "SHA-256 $((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLower())  LeanPDF-windows-x86_64.zip"

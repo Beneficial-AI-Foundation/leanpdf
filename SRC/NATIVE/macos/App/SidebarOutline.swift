@@ -57,7 +57,7 @@ final class OutlinePanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
     /// Activates an outline item's action (the window: jump, or what the item is).
     var onActivate: ((NavAction) -> Void)?
     private var request: (doc: Document, id: leanpdf_request_id)?
-    static let column = NSUserInterfaceItemIdentifier("org.safe-pdf.outline.title")
+    static let column = NSUserInterfaceItemIdentifier("org.leanpdf.outline.title")
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -185,7 +185,7 @@ final class OutlinePanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let n = item as? TreeNode, rows.indices.contains(n.index) else { return nil }
-        let id = NSUserInterfaceItemIdentifier("org.safe-pdf.outline.cell")
+        let id = NSUserInterfaceItemIdentifier("org.leanpdf.outline.cell")
         let cell = (outlineView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView) ?? {
             let c = NSTableCellView()
             c.identifier = id

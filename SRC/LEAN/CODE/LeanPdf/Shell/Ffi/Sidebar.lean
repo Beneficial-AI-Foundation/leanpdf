@@ -271,11 +271,11 @@ def identityLine (path : Option String) (inMemory : Bool) : String :=
     s!"{Menu.appName} is showing {identityClean (baseName p)} ({src}) - this line is drawn by \
       {Menu.appName}, never by the document"
 
-#guard identityLine none false == "SafePDF: no document"
-#guard identityLine (some "/a/b.pdf") false == "SafePDF is showing b.pdf (/a/b.pdf) - this line \
-  is drawn by SafePDF, never by the document"
-#guard identityLine (some "x‮ftp.pdf") true == "SafePDF is showing x ftp.pdf (opened from the \
-  library, not from a file) - this line is drawn by SafePDF, never by the document"
+#guard identityLine none false == "LeanPDF: no document"
+#guard identityLine (some "/a/b.pdf") false == "LeanPDF is showing b.pdf (/a/b.pdf) - this line \
+  is drawn by LeanPDF, never by the document"
+#guard identityLine (some "x‮ftp.pdf") true == "LeanPDF is showing x ftp.pdf (opened from the \
+  library, not from a file) - this line is drawn by LeanPDF, never by the document"
 
 /-- `identityLine` for the C side: `has` 0 means no document. -/
 @[export leanpdf_lean_identity_line]

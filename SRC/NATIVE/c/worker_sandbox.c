@@ -1,5 +1,5 @@
 /*
- * worker_sandbox.c — confinement of the safe-pdf document worker (trusted, hand-written,
+ * worker_sandbox.c — confinement of the leanpdf document worker (trusted, hand-written,
  * unverified; task 12.2b, Plan.md §6 Phase 12 "Restricted, stoppable document worker").
  *
  * Linked only into the `worker` executable (and, compiled a second time with
@@ -61,7 +61,7 @@
  * Stage 1 (not in an AppContainer: the process the client spawned). It never reads stdin and
  *   never returns to Lean. It creates a job object (kill on job close, one active process, die
  *   on unhandled exception, a per-process commit limit when a memory fence was asked for, and
- *   every UI restriction), creates (or finds) the AppContainer profile `SafePDF.Worker`
+ *   every UI restriction), creates (or finds) the AppContainer profile `LeanPDF.Worker`
  *   (`CreateAppContainerProfile`; without a profile CreateProcessW fails, measured) and its
  *   SID, and starts its own
  *   executable again with its own command line (`GetCommandLineW`), an empty environment block,
@@ -75,7 +75,7 @@
  *   job handle (not inheritable): when the client kills stage 1, the kernel kills stage 2. Any
  *   failure is an IO error, so the worker exits 4.
  * Stage 2 (in an AppContainer). It checks its confinement: an AppContainer token whose SID is
- *   `SafePDF.Worker`'s, zero capabilities, a member of a job whose limits (queried with
+ *   `LeanPDF.Worker`'s, zero capabilities, a member of a job whose limits (queried with
  *   `QueryInformationJobObject(NULL, …)`) include kill on close, one active process, die on
  *   unhandled exception, the commit limit (when fenced) and every UI restriction, and dynamic
  *   code prohibited (`GetProcessMitigationPolicy`) unless x64 is emulated on ARM64. Then it
@@ -119,8 +119,8 @@
 
 /* The AppContainer name of the worker (its profile is created on first use; its SID is
  * derived from it). */
-#define LEANPDF_APPCONTAINER L"SafePDF.Worker"
-#define LEANPDF_APPCONTAINER_A "SafePDF.Worker"
+#define LEANPDF_APPCONTAINER L"LeanPDF.Worker"
+#define LEANPDF_APPCONTAINER_A "LeanPDF.Worker"
 
 /* The job's limit flags that stage 2 requires (plus JOB_OBJECT_LIMIT_PROCESS_MEMORY when a
  * memory fence was asked for). */
@@ -206,7 +206,7 @@ static void sp_die(UINT code) {
 
 static void leanpdf_on_abort(int sig) {
   (void)sig;
-  leanpdf_say("safe-pdf worker: SIGABRT: the runtime aborted\n");
+  leanpdf_say("leanpdf worker: SIGABRT: the runtime aborted\n");
   sp_die(134);
 }
 
@@ -410,12 +410,12 @@ static DWORD WINAPI leanpdf_watchdog(LPVOID arg) {
     if (leanpdf_mem_ceiling > 0) {
       uint64_t used = 0;
       if (sp_commit(&used) != 0) {
-        leanpdf_say("safe-pdf worker: memory fence: the watchdog cannot read the commit\n");
+        leanpdf_say("leanpdf worker: memory fence: the watchdog cannot read the commit\n");
         sp_die(6);
       }
       if (used > leanpdf_mem_ceiling) {
         sp_buf s = {{0}, 0};
-        sp_s(&s, "safe-pdf worker: memory ceiling exceeded (");
+        sp_s(&s, "leanpdf worker: memory ceiling exceeded (");
         sp_u(&s, used >> 20);
         sp_s(&s, " MiB > ");
         sp_u(&s, leanpdf_mem_ceiling >> 20);
@@ -427,13 +427,13 @@ static DWORD WINAPI leanpdf_watchdog(LPVOID arg) {
     if (leanpdf_cpu_s > 0) {
       uint64_t now = 0;
       if (sp_cpu_time(&now) != 0) {
-        leanpdf_say("safe-pdf worker: cpu fence: the watchdog cannot read the CPU time\n");
+        leanpdf_say("leanpdf worker: cpu fence: the watchdog cannot read the CPU time\n");
         sp_die(7);
       }
       uint64_t base = (uint64_t)InterlockedCompareExchange64(&leanpdf_cpu_base, 0, 0);
       if (now > base && now - base > (uint64_t)leanpdf_cpu_s * 10000000ULL) {
         sp_buf s = {{0}, 0};
-        sp_s(&s, "safe-pdf worker: CPU time fence: the request used more than ");
+        sp_s(&s, "leanpdf worker: CPU time fence: the request used more than ");
         sp_u(&s, leanpdf_cpu_s);
         sp_s(&s, " s of CPU time\n");
         leanpdf_say(s.b);
@@ -447,7 +447,7 @@ static DWORD WINAPI leanpdf_watchdog(LPVOID arg) {
 
 lean_obj_res leanpdf_worker_arm_cpu(void) {
   if (leanpdf_cpu_s > 0 && sp_arm_cpu_now() != 0)
-    leanpdf_say("safe-pdf worker: cpu fence: re-arming the CPU watchdog failed\n");
+    leanpdf_say("leanpdf worker: cpu fence: re-arming the CPU watchdog failed\n");
   return lean_io_result_mk_ok(lean_box(0));
 }
 
@@ -551,11 +551,11 @@ static lean_obj_res sp_stage1(void) {
   /* (2) The AppContainer profile and SID. Measured on windows-latest (CI run 49557609747):
    * with only the derived SID and no profile, CreateProcessW fails with error 2 ("The system
    * cannot find the file specified"), so the profile is created; it is per user and persists
-   * (an AppContainer mapping under HKCU and a folder %LOCALAPPDATA%\Packages\safepdf.worker),
+   * (an AppContainer mapping under HKCU and a folder %LOCALAPPDATA%\Packages\leanpdf.worker),
    * and a later start finds it (ERROR_ALREADY_EXISTS) and derives the same SID. */
   PSID sid = NULL;
-  HRESULT hr = CreateAppContainerProfile(LEANPDF_APPCONTAINER, L"SafePDF document worker",
-                                         L"SafePDF document worker (no capabilities)", NULL, 0,
+  HRESULT hr = CreateAppContainerProfile(LEANPDF_APPCONTAINER, L"LeanPDF document worker",
+                                         L"LeanPDF document worker (no capabilities)", NULL, 0,
                                          &sid);
   if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)) {
     sid = NULL;
@@ -715,7 +715,7 @@ static lean_obj_res sp_stage2(void) {
   HANDLE tok;
   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &tok))
     return sp_fail_last(pre, "OpenProcessToken");
-  /* The AppContainer SID is SafePDF.Worker's. */
+  /* The AppContainer SID is LeanPDF.Worker's. */
   TOKEN_APPCONTAINER_INFORMATION *aci =
     (TOKEN_APPCONTAINER_INFORMATION *)sp_token_info(tok, TokenAppContainerSid);
   if (aci == NULL) return sp_fail_last(pre, "GetTokenInformation(TokenAppContainerSid)");
@@ -1188,7 +1188,7 @@ lean_obj_res leanpdf_worker_arm_cpu(void) {
   if (leanpdf_arm_cpu_now() != 0) {
     /* Not fatal by itself (the client's deadline still holds), but visible. */
     char buf[160];
-    snprintf(buf, sizeof buf, "safe-pdf worker: cpu fence: re-arming RLIMIT_CPU failed: %s\n",
+    snprintf(buf, sizeof buf, "leanpdf worker: cpu fence: re-arming RLIMIT_CPU failed: %s\n",
              strerror(errno));
     leanpdf_say(buf);
   }
@@ -1249,13 +1249,13 @@ static void *leanpdf_watchdog(void *arg) {
   for (;;) {
     uint64_t used = 0;
     if (leanpdf_footprint(&used) != 0) {
-      leanpdf_say("safe-pdf worker: memory fence: the watchdog cannot read the footprint\n");
+      leanpdf_say("leanpdf worker: memory fence: the watchdog cannot read the footprint\n");
       _exit(6);
     }
     if (used > leanpdf_mem_ceiling) {
       char buf[160];
       snprintf(buf, sizeof buf,
-               "safe-pdf worker: memory ceiling exceeded (%llu MiB > %llu MiB)\n",
+               "leanpdf worker: memory ceiling exceeded (%llu MiB > %llu MiB)\n",
                (unsigned long long)(used >> 20), (unsigned long long)(leanpdf_mem_ceiling >> 20));
       leanpdf_say(buf);
       _exit(6);
@@ -1435,8 +1435,8 @@ lean_obj_res leanpdf_worker_confine(void) {
  * while the handler runs and is delivered when it returns). write, rt_sigprocmask and
  * tgkill-to-self are in the allowlist. */
 static void leanpdf_fatal_signal(int sig) {
-  leanpdf_say(sig == SIGXCPU ? "safe-pdf worker: SIGXCPU: the CPU time fence ended the request\n"
-                             : "safe-pdf worker: SIGABRT: the runtime aborted\n");
+  leanpdf_say(sig == SIGXCPU ? "leanpdf worker: SIGXCPU: the CPU time fence ended the request\n"
+                             : "leanpdf worker: SIGABRT: the runtime aborted\n");
   raise(sig);
 }
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Generates the viewer's application/window icons (task 9.r3) from the logo
-# SRC/DOC/branding/safe-pdf.png (1086x1448, transparent background): the document mark without
-# the "safe-pdf" wordmark (illegible at icon sizes), its inside filled white (so the dark
+# SRC/DOC/branding/leanpdf.png (1086x1448, transparent background): the document mark without
+# the original wordmark (illegible at icon sizes), its inside filled white (so the dark
 # outline stays visible on dark panels and Docks), centred on a transparent square, at
 # 16, 32, 64, 128, 256 and 512 px. 16 and 32 px are drawn from copies whose strokes are
 # thickened first (they would otherwise fade to grey).
 #
 # A one-time generation: the PNGs (SRC/DOC/branding/icon-N.png) and the Lean module that embeds
-# them as base64 (SRC/LEAN/CODE/SafePdf/Shell/App/Icons.lean, read by Tk's `image create photo -data`) are
+# them as base64 (SRC/LEAN/CODE/LeanPdf/Shell/App/Icons.lean, read by Tk's `image create photo -data`) are
 # committed. Re-run only when the logo changes (needs ImageMagick 7 `magick`, coreutils
 # `base64`):
 #   SRC/DOC/branding/make-icons.sh [PNG-OUTDIR [LEAN-FILE]]
@@ -15,12 +15,12 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 out=${1:-$here}
-lean=${2:-$repo/SRC/LEAN/CODE/SafePdf/Shell/App/Icons.lean}
+lean=${2:-$repo/SRC/LEAN/CODE/LeanPdf/Shell/App/Icons.lean}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # The document mark: rows 144..1086, columns 197..882 of the logo (alpha bounding box above
 # the gap before the wordmark), padded to a 1024 square.
-magick "$here/safe-pdf.png" -crop 686x943+197+144 +repage -background none \
+magick "$here/leanpdf.png" -crop 686x943+197+144 +repage -background none \
   -gravity center -extent 1024x1024 "$tmp/mark.png"
 # Silhouette: everything not reachable from the corner through transparent pixels.
 magick "$tmp/mark.png" -alpha extract -threshold 50% -bordercolor black -border 1 \
@@ -46,15 +46,15 @@ done
 {
   cat <<'EOF'
 /-!
-# Application icon (task 9.r3; Plan.md §8 native app, §10 `SRC/LEAN/CODE/SafePdf/Shell/`)
+# Application icon (task 9.r3; Plan.md §8 native app, §10 `SRC/LEAN/CODE/LeanPdf/Shell/`)
 
-**Generated** by `SRC/DOC/branding/make-icons.sh` from the logo `SRC/DOC/branding/safe-pdf.png`;
+**Generated** by `SRC/DOC/branding/make-icons.sh` from the logo `SRC/DOC/branding/leanpdf.png`;
 do not edit. The PNG icons `SRC/DOC/branding/icon-N.png` as base64 text, embedded so that the
 installed `viewer` does not depend on the source tree. `Viewer.setIcon` loads them with
 `image create photo -format png -data` and sets them with `wm iconphoto . -default`.
 -/
 
-namespace SafePdf.Shell.App.Icons
+namespace LeanPdf.Shell.App.Icons
 
 EOF
   for s in 16 32 64 128 256 512; do
@@ -70,6 +70,6 @@ def all : List (Nat × String) :=
 #guard all.all fun (_, d) => d.startsWith "iVBORw0KGgo" && d.all fun c =>
   c.isAlphanum || c == '+' || c == '/' || c == '='
 
-end SafePdf.Shell.App.Icons
+end LeanPdf.Shell.App.Icons
 EOF
 } > "$lean"

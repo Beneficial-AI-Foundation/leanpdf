@@ -6,7 +6,7 @@ streams:    4: 2 decoded, 0 image placeholder(s), 2 error(s), 0 skipped; 2 neede
   3 0  [FlateDecode] (resolved)  raw 52 -> decoded 46
   5 0  [FlateDecode] +parms (resolved)  raw 16 -> decoded 6
   7 0  [FlateDecode]  raw 15 -> error: The document is damaged (at byte 0: zlib: unknown compression method).
-  8 0  [BogusDecode]  raw 3 -> error: The document uses a feature SafePDF does not support (filter /BogusDecode).
+  8 0  [BogusDecode]  raw 3 -> error: The document uses a feature LeanPDF does not support (filter /BogusDecode).
 chains:
   3  FlateDecode
   1  BogusDecode

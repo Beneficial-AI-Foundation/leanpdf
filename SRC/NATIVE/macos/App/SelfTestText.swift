@@ -80,7 +80,7 @@ extension SelfTest {
 
     static func textParity(_ doc: Document, _ pv: PageViewController, dir: String, path: String) {
         let t = pv.text
-        let pb = NSPasteboard(name: NSPasteboard.Name("org.safe-pdf.selftest.\(getpid())"))
+        let pb = NSPasteboard(name: NSPasteboard.Name("org.leanpdf.selftest.\(getpid())"))
         defer { pb.releaseGlobally() }
         t.pasteboard = pb
         pv.canvas.scaleOverride = 2

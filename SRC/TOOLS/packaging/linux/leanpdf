@@ -1,6 +1,6 @@
 #!/bin/sh
-# SafePDF launcher for the Linux release archive: runs the viewer with the bundled Tcl/Tk 9.
-#   ./safe-pdf [FILE.pdf]
+# LeanPDF launcher for the Linux release archive: runs the viewer with the bundled Tcl/Tk 9.
+#   ./leanpdf [FILE.pdf]
 # The worker (bin/worker) is found next to the viewer and runs with an empty environment.
 here=$(dirname "$(readlink -f "$0")")
 LD_LIBRARY_PATH="$here/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

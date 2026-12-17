@@ -35,7 +35,7 @@ int wmain(int argc, wchar_t **argv) {
                                                             SDDL_REVISION_1, &sa.lpSecurityDescriptor, NULL))
     return fail("the security descriptor");
   wchar_t station[64], desktop[80];
-  swprintf(station, 64, L"safepdf-build-%lu", GetCurrentProcessId());
+  swprintf(station, 64, L"leanpdf-build-%lu", GetCurrentProcessId());
   swprintf(desktop, 80, L"%ls\\default", station);
   HWINSTA ws = CreateWindowStationW(station, 0, MAXIMUM_ALLOWED, &sa);
   if (ws == NULL) return fail("CreateWindowStation");

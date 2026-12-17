@@ -16,7 +16,7 @@ import AppKit
 import LeanPdfC
 
 final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation,
-    NSToolbarItemValidation, SafePdfCommandTarget, ZoomPresetTarget, ViewChoiceTarget, MarksCommandTarget,
+    NSToolbarItemValidation, LeanPdfCommandTarget, ZoomPresetTarget, ViewChoiceTarget, MarksCommandTarget,
     SaveHost
 {
     let pages = PageViewController()
@@ -70,7 +70,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         window.contentViewController = split
         window.setContentSize(NSSize(width: 980, height: 1000))
 
-        if let tb = DocumentToolbar(identifier: "org.safe-pdf.document") {
+        if let tb = DocumentToolbar(identifier: "org.leanpdf.document") {
             chromeToolbar = tb
             window.toolbar = tb.toolbar
         }
@@ -91,7 +91,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         saver = SaveController(dialogs: SheetDialogs(window: { [weak self] in self?.window }))
         saver.host = self
         window.center()
-        window.setFrameAutosaveName("SafePDFDocumentWindow")
+        window.setFrameAutosaveName("LeanPDFDocumentWindow")
         updateChrome()
     }
 
@@ -126,7 +126,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
             Sheets.error("“\(url.lastPathComponent)” could not be opened.", detail: error.message, on: window)
             return
         }
-        NSLog("SafePDF: opened %@ (%d pages) in %.1f ms", url.lastPathComponent, doc.pageCount,
+        NSLog("LeanPDF: opened %@ (%d pages) in %.1f ms", url.lastPathComponent, doc.pageCount,
               Core.nowMs() - t0)
         // The reopen after a save keeps the layers' state (Tk 9.r11b).
         if keep != nil { doc.layers = pdf?.layers }
@@ -205,7 +205,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     }
 
     /// A tool button of the toolbar (Viewer.tool).
-    @objc func performSafePdfTool(_ sender: Any?) {
+    @objc func performLeanPdfTool(_ sender: Any?) {
         guard pdf != nil, let tag = (sender as? NSToolbarItem)?.tag ?? (sender as? NSMenuItem)?.tag, tag >= 0
         else { return }
         pages.marks.tool(Int32(tag))
@@ -363,7 +363,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     // MARK: commands
 
-    @objc func performSafePdfCommand(_ sender: Any?) {
+    @objc func performLeanPdfCommand(_ sender: Any?) {
         let cmd = (sender as? NSMenuItem)?.tag ?? (sender as? NSToolbarItem)?.tag ?? -1
         _ = run(cmd)
     }
@@ -502,7 +502,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     /// Find next / Find previous (⌘G / ⇧⌘G, Menu.Action): the search field's text, as the Tk
     /// key bindings use the find bar's.
-    @objc func performSafePdfAction(_ sender: Any?) {
+    @objc func performLeanPdfAction(_ sender: Any?) {
         guard pdf != nil, let tag = (sender as? NSMenuItem)?.tag else { return }
         let forward = tag == Int(LEANPDF_ACTION_FIND_NEXT.rawValue)
         guard forward || tag == Int(LEANPDF_ACTION_FIND_PREV.rawValue) else { return }
@@ -647,7 +647,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// when the user confirms; never opened.
     private func confirmUri(_ uri: String) {
         guard let window else { return }
-        Sheets.ask("Copy the link address?", detail: "The outline item points to an external address:\n\(uri)\n\nSafePDF never opens it.",
+        Sheets.ask("Copy the link address?", detail: "The outline item points to an external address:\n\(uri)\n\nLeanPDF never opens it.",
                    buttons: ["Copy Address", "Cancel"], on: window) { [weak self] i in
             if i == 0 {
                 NSPasteboard.general.clearContents()

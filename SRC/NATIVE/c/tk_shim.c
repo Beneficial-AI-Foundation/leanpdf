@@ -1,5 +1,5 @@
 /*
- * tk_shim.c — the Tcl/Tk shim of the safe-pdf viewer (trusted, hand-written, unverified;
+ * tk_shim.c — the Tcl/Tk shim of the leanpdf viewer (trusted, hand-written, unverified;
  * task 8.2a, Plan.md §8 native app, ledger Decisions 8.1).
  *
  * Adapted from the sibling project bib-lean's `c/tk_shim.c` (same author/organisation):

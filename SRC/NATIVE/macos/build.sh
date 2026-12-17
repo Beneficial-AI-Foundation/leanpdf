@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Builds the native macOS shell (task 11.3b; SRC/DOC/macos-design.md §3 decision 6, no Xcode
 # project):
-#   SRC/NATIVE/macos/build/safepdf-mac       the app binary (unbundled; with SRC/NATIVE/macos/build/worker beside it)
-#   SRC/NATIVE/macos/build/SafePdf.app       the bundle: Contents/MacOS/SafePdf, Contents/Helpers/worker,
-#                                 Contents/Resources/SafePdf.icns, Info.plist; ad-hoc signed
-#   SRC/NATIVE/macos/build/test/             the test build (task 18.7, #44): the same layout (safepdf-mac,
-#                                 worker, SafePdf.app), compiled from every App/*.swift with
+#   SRC/NATIVE/macos/build/leanpdf-mac       the app binary (unbundled; with SRC/NATIVE/macos/build/worker beside it)
+#   SRC/NATIVE/macos/build/LeanPdf.app       the bundle: Contents/MacOS/LeanPdf, Contents/Helpers/worker,
+#                                 Contents/Resources/LeanPdf.icns, Info.plist; ad-hoc signed
+#   SRC/NATIVE/macos/build/test/             the test build (task 18.7, #44): the same layout (leanpdf-mac,
+#                                 worker, LeanPdf.app), compiled from every App/*.swift with
 #                                 -D LEANPDF_TEST_MODES, so it also carries the headless self-test
 #                                 (SelfTest*.swift, SRC/NATIVE/macos/selftest.sh) and the scripted session
 #                                 (SmokeSession.swift, SRC/TOOLS/macos-smoke.sh, macos-corpus.sh).
@@ -83,7 +83,7 @@ mkdir -p "$out/test"
 swift_link() {
   local bin="$1" log="$2"
   shift 2
-  if ! swiftc -swift-version 6 -O -target "$(uname -m)-apple-macos$min" -module-name SafePdfApp \
+  if ! swiftc -swift-version 6 -O -target "$(uname -m)-apple-macos$min" -module-name LeanPdfApp \
     -I "$here" "$@" \
     "$out/leanpdf_core.o" "$out/leanpdf_view.o" "$out/leanpdf_marks.o" "$out/leanpdf_select.o" \
     "$ffi" "${leanlibs[@]}" \
@@ -100,9 +100,9 @@ swift_link() {
     echo "SRC/NATIVE/macos/build.sh: note: $n linked objects are built for a newer macOS than $min (Lake's C objects carry the build machine's version; see $log)" >&2
   fi
 }
-swift_link "$out/safepdf-mac" "$out/swift-link.log" "${app_src[@]}"
+swift_link "$out/leanpdf-mac" "$out/swift-link.log" "${app_src[@]}"
 cp "$worker" "$out/worker"
-swift_link "$out/test/safepdf-mac" "$out/test/swift-link.log" -D LEANPDF_TEST_MODES \
+swift_link "$out/test/leanpdf-mac" "$out/test/swift-link.log" -D LEANPDF_TEST_MODES \
   "${app_src[@]}" "${test_only[@]}"
 cp "$worker" "$out/test/worker"
 
@@ -124,11 +124,11 @@ check_shipped() {
     exit 1
   fi
 }
-check_shipped "$out/safepdf-mac"
-names_scan "$out/test/safepdf-mac" "$out/test/names-scan.txt"
+check_shipped "$out/leanpdf-mac"
+names_scan "$out/test/leanpdf-mac" "$out/test/names-scan.txt"
 for n in LEANPDF_MACOS_SELFTEST LEANPDF_MACOS_SESSION SelfTest SmokeSession; do
   if ! grep -F -q "$n" "$out/test/names-scan.txt"; then
-    echo "SRC/NATIVE/macos/build.sh: the scan finds no '$n' in the test binary $out/test/safepdf-mac: it cannot vouch for the shipped one" >&2
+    echo "SRC/NATIVE/macos/build.sh: the scan finds no '$n' in the test binary $out/test/leanpdf-mac: it cannot vouch for the shipped one" >&2
     exit 1
   fi
 done
@@ -140,11 +140,11 @@ clang -O2 -Wall -Wextra -I "$prefix/include" -c "$here/tests/core_test.c" -o "$o
 clang -o "$out/core_test" "$out/core_test.o" "$out/core_test_core.o" "$ffi" "${leanlibs[@]}" \
   -Wl,-dead_strip
 
-# 4. The bundles (for Finder/Dock; never opened by scripts): SafePdf.app from the shipped
-#    binary, test/SafePdf.app (same Info.plist, icon, worker and signing) from the test binary.
+# 4. The bundles (for Finder/Dock; never opened by scripts): LeanPdf.app from the shipped
+#    binary, test/LeanPdf.app (same Info.plist, icon, worker and signing) from the test binary.
 # 4a. The icon from SRC/DOC/branding (iconutil wants icon_WxH[@2x].png; 1024 px is absent, so the
 #     512@2x slot is left out).
-iconset="$out/SafePdf.iconset"
+iconset="$out/LeanPdf.iconset"
 rm -rf "$iconset"
 mkdir -p "$iconset"
 brand="$repo/SRC/DOC/branding"
@@ -157,7 +157,7 @@ cp "$brand/icon-256.png" "$iconset/icon_128x128@2x.png"
 cp "$brand/icon-256.png" "$iconset/icon_256x256.png"
 cp "$brand/icon-512.png" "$iconset/icon_256x256@2x.png"
 cp "$brand/icon-512.png" "$iconset/icon_512x512.png"
-iconutil -c icns "$iconset" -o "$out/SafePdf.icns"
+iconutil -c icns "$iconset" -o "$out/LeanPdf.icns"
 
 # 4b. make_bundle BINARY BUNDLE: the bundle around BINARY, signed ad hoc (distribution signing
 #     and notarisation are deferred, design §3.5): the helper first, then the bundle. The
@@ -171,20 +171,20 @@ make_bundle() {
   local bin="$1" app="$2"
   rm -rf "$app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
-  cp "$bin" "$app/Contents/MacOS/SafePdf"
+  cp "$bin" "$app/Contents/MacOS/LeanPdf"
   cp "$worker" "$app/Contents/Helpers/worker"
   cp "$here/Info.plist" "$app/Contents/Info.plist"
   plutil -replace CFBundleShortVersionString -string "$app_version" "$app/Contents/Info.plist"
   plutil -replace CFBundleVersion -string "$app_version" "$app/Contents/Info.plist"
   printf 'APPL????' > "$app/Contents/PkgInfo"
-  cp "$out/SafePdf.icns" "$app/Contents/Resources/SafePdf.icns"
+  cp "$out/LeanPdf.icns" "$app/Contents/Resources/LeanPdf.icns"
   codesign --force --sign - "$app/Contents/Helpers/worker"
   codesign --force --sign - "$app"
   plutil -lint "$app/Contents/Info.plist" >/dev/null
 }
-app="$out/SafePdf.app"
-make_bundle "$out/safepdf-mac" "$app"
-make_bundle "$out/test/safepdf-mac" "$out/test/SafePdf.app"
-check_shipped "$app/Contents/MacOS/SafePdf"
+app="$out/LeanPdf.app"
+make_bundle "$out/leanpdf-mac" "$app"
+make_bundle "$out/test/leanpdf-mac" "$out/test/LeanPdf.app"
+check_shipped "$app/Contents/MacOS/LeanPdf"
 
-echo "built $out/safepdf-mac, $app and $out/core_test (shipped: no test mode, checked); the test build in $out/test"
+echo "built $out/leanpdf-mac, $app and $out/core_test (shipped: no test mode, checked); the test build in $out/test"

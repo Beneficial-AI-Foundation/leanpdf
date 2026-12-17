@@ -117,7 +117,7 @@
 #      printed;
 #   2. a malformed and a non-PDF file: the viewer must exit normally with an error in the
 #      status line; a file that cannot open shows a message in the page area and leaves the
-#      title at "SafePDF" (19.7, LIN-4);
+#      title at "LeanPDF" (19.7, LIN-4);
 #   19.m5. in the same window (1l drive control), open a repaired file, a bad file and a
 #      plain file in turn, checking the title, status and page-area error at each step;
 #   19.7. a page over a limit (the 1 GiB flate bomb) says so in a plain sentence (LIN-3);
@@ -311,7 +311,7 @@ if [ "$n1" -lt $((w1 * h1 / 10)) ]; then echo "FAIL: page 1 is (nearly) blank" >
 if [ "$n2" -lt 100 ]; then echo "FAIL: page 2 is (nearly) blank" >&2; fail=1; fi
 if [ "$w2" -le "$h2" ]; then echo "FAIL: page 2 (/Rotate 90) is not landscape" >&2; fail=1; fi
 grep -q '^page: 2/2$' "$work/out/state.txt" || { echo "FAIL: Next key did not reach page 2" >&2; fail=1; }
-grep -q '^title: two.pdf - page 2/2 - SafePDF$' "$work/out/state.txt" \
+grep -q '^title: two.pdf - page 2/2 - LeanPDF$' "$work/out/state.txt" \
   || { echo "FAIL: unexpected window title" >&2; fail=1; }
 grep -q '^status: .*from cache' "$work/out/state.txt" \
   || { echo "FAIL: page 2 was not prefetched into the cache" >&2; fail=1; }
@@ -363,7 +363,7 @@ case_begin "1c odd file name"
 odd='odd [exit 7] $HOME {x" \.pdf'
 cp "$work/two.pdf" "$work/$odd"
 run_viewer "$work/out-odd" "$work/$odd"
-grep -qxF "title: $odd - page 2/2 - SafePDF" "$work/out-odd/state.txt" \
+grep -qxF "title: $odd - page 2/2 - LeanPDF" "$work/out-odd/state.txt" \
   || { echo "FAIL: odd file name not shown verbatim" >&2; fail=1; }
 echo "odd name: $(grep '^title:' "$work/out-odd/state.txt")"
 
@@ -516,7 +516,7 @@ v = dict(l.split(": ", 1) for l in open(d + "/nav.txt", encoding="utf-8").read()
          if ": " in l)
 rd = lambda n: open(d + "/" + n, encoding="utf-8").read()
 want = {
-    "title0": "nav.pdf - page i (1/3) - SafePDF",
+    "title0": "nav.pdf - page i (1/3) - LeanPDF",
     "outline-shown": "true",
     "outline-titles": "Intro|Chapter|Section",
     "outline-depths": "[0, 0, 1]",
@@ -524,7 +524,7 @@ want = {
     "cursor-internal": "hand2",
     "status-hover-internal": "go to page 1 (3/3)",
     "page-after-link": "3",
-    "title-after-link": "nav.pdf - page 1 (3/3) - SafePDF",
+    "title-after-link": "nav.pdf - page 1 (3/3) - LeanPDF",
     "page-after-back": "1",
     "page-after-forward": "3",
     "page-after-back2": "1",
@@ -532,7 +532,7 @@ want = {
     "status-hover-uri": "external link (click to copy the address): " + uri,
     "page-after-uri": "1",
     "page-after-outline-section": "2",
-    "title-after-outline-section": "nav.pdf - page ii (2/3) - SafePDF",
+    "title-after-outline-section": "nav.pdf - page ii (2/3) - LeanPDF",
     "page-after-outline-chapter": "3",
     "page-after-goto-ii": "2",
     "page-after-goto-1": "3",
@@ -580,7 +580,7 @@ want = {
     "entries.menubar.view": "Sidebar|Zoom in|Zoom out|Actual size|Fit page|Fit width|Rotate right|Rotate left|"
                             "Page Scrolling|Vertical Scrolling|No Spreads|Odd Spreads|Even Spreads",
     "entries.menubar.go": "Previous page|Next page|First page|Last page|Go to page...|Back|Forward",
-    "entries.menubar.help": "About SafePDF|Files touched...",
+    "entries.menubar.help": "About LeanPDF|Files touched...",
     "entries.pop": "Copy|Select All on Page|Find...",
     "states-page1": "Previous page=disabled,Next page=normal,First page=disabled,Last page=normal,"
                     "Back=disabled,Forward=disabled,Copy=disabled,Sidebar=normal",
@@ -607,7 +607,7 @@ want = {
     "rot-after-right": "90",
     "rot-after-left": "0",
     "find-bar-mapped": "1",
-    "title-after-close": "SafePDF",
+    "title-after-close": "LeanPDF",
     "states-after-close": "Close=disabled,Next page=disabled,Zoom in=disabled,Open...=normal,Quit=normal",
 }
 want.update({
@@ -625,7 +625,7 @@ if "no text" not in v.get("status-select-all", ""): errs.append("Select all: %r"
 import re
 about = v.get("about", "")
 for want_about in (r"Version \d+\.\d+\.\d+", r"Licence: MIT", r"Source: https://github\.com/Beneficial-AI-Foundation/safe-pdf",
-                   r"Store: https://veriapps\.org/apps/safe-pdf", r"About SafePDF"):
+                   r"Store: https://veriapps\.org/apps/safe-pdf", r"About LeanPDF"):
     if not re.search(want_about, about): errs.append("About box lacks %r: %r" % (want_about, about))
 f = lambda k: [float(x) for x in v.get(k, "").split()] if v.get(k) else []
 try:
@@ -939,7 +939,7 @@ sys.exit(1 if errs else 0)
 python3 -I -c '
 import sys
 d = open(sys.argv[1], "rb").read()
-n = d.count(b"(safepdf-mark-") + d.count(b"<" + b"safepdf-mark-".hex().upper().encode())  # strings are written in hex
+n = d.count(b"(leanpdf-mark-") + d.count(b"<" + b"leanpdf-mark-".hex().upper().encode())  # strings are written in hex
 print("annotated file: %d bytes, %d mark annotations, %d revisions" % (len(d), n, d.count(b"startxref")))
 sys.exit(0 if n == 5 and d.count(b"startxref") == 5 else 1)
 ' "$work/save/text.pdf" || { echo "FAIL: Quit answered Save did not save, or marks were duplicated" >&2; fail=1; }
@@ -1140,10 +1140,10 @@ for n, frag in (("billion-laughs", "document type declarations"), ("xxe", "docum
         errs.append("xfdf hostile-status %s: %r" % (n, v.get("hostile-status %s.xfdf" % n)))
 # The exported file: the comment in the standard form, inside its highlight, and nowhere else.
 x = open(sys.argv[2], encoding="utf-8").read()
-if not re.search("<highlight [^>]*name=\"safepdf-mark-1\"[^>]*><contents>Comment ✓ &lt;&amp;&gt;</contents>"
-                 "<popup [^>]*name=\"safepdf-mark-1-popup-2\"[^>]*/></highlight>", x):
+if not re.search("<highlight [^>]*name=\"leanpdf-mark-1\"[^>]*><contents>Comment ✓ &lt;&amp;&gt;</contents>"
+                 "<popup [^>]*name=\"leanpdf-mark-1-popup-2\"[^>]*/></highlight>", x):
     errs.append("marks.xfdf: no <highlight ...><contents> comment")
-if x.count("<text ") != 1 or "name=\"safepdf-mark-2\"" in x:
+if x.count("<text ") != 1 or "name=\"leanpdf-mark-2\"" in x:
     errs.append("marks.xfdf: the comment is also a separate element")
 for e in errs: print("FAIL: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
@@ -1371,19 +1371,19 @@ proc checkTransitions {viewer dir log} {
     }
     switch $name {
       broken {
-        if {$title ne "broken.pdf (repaired) - page 1/1 - SafePDF" ||
+        if {$title ne "broken.pdf (repaired) - page 1/1 - LeanPDF" ||
             ![string match {*; repaired (*} $status] || $message ne ""} {
           error "missing repair flag or unexpected page error"
         }
       }
       garbage {
-        if {$title ne "SafePDF" || ![string match {*garbage.pdf could not be opened.*} $status] ||
+        if {$title ne "LeanPDF" || ![string match {*garbage.pdf could not be opened.*} $status] ||
             ![string match {garbage.pdf could not be opened.*is damaged or is not a PDF file*} $message]} {
           error "failed open did not clear the title and show the error on the page"
         }
       }
       plain {
-        if {$title ne "plain.pdf - page 1/1 - SafePDF" ||
+        if {$title ne "plain.pdf - page 1/1 - LeanPDF" ||
             ![string match {*plain.pdf: page 1/1,*} $status] || $message ne ""} {
           error "plain file did not replace the failure"
         }
@@ -1419,7 +1419,7 @@ if {$vname ne ""} {
     }
   }
 } else {
-  set cands [expr {$plat eq "aqua" ? {tk viewer safe-pdf} : [concat [winfo interps] tk viewer safe-pdf]}]
+  set cands [expr {$plat eq "aqua" ? {tk viewer leanpdf} : [concat [winfo interps] tk viewer leanpdf]}]
   foreach i [lsort -unique $cands] {
     if {$i eq [tk appname]} continue
     set code [catch {send $i {set ::leanpdf::lockSent 1}} r]
@@ -1708,7 +1708,7 @@ try:
     need(n >= 2, "pages: %r" % v.get("pages"))
     want = {"menubar": ".menubar", "menus": "File,Edit,View,Go,Help", "arrow-next": "2", "arrow-prev": "1",
             "bubble": "float true", "bubble-highlight": "1 edit", "note": "2",
-            "saved": "true false 4 4", "closed": "true 0 SafePDF", "reopened": "true 4 4 false false",
+            "saved": "true false 4 4", "closed": "true 0 LeanPDF", "reopened": "true 4 4 false false",
             "canvas-items": "0 0 0", "export": "exported 4 mark(s) to m9.xfdf",
             "removed": "0 hl=0 note=0 text=0 ink=0", "back-to-single": "1 1",
             "import": "m9.xfdf: 4 imported, 0 already present, 0 skipped"}
@@ -2221,7 +2221,7 @@ want("fit", zoom="Page Fit", page="1", outline="true")
 want("named", page="4", zoom="Page Width", off="0")
 want("js", page="1", zoom="Automatic Zoom"); has("js", "status", "open action /JavaScript ignored (not executed)")
 want("uri", page="1"); has("uri", "status", "open action /URI ignored (not executed)")
-want("prefs", bar="0", menu="", ys="0"); has("prefs", "title", "Open Settings Test - page 1/5 - SafePDF")
+want("prefs", bar="0", menu="", ys="0"); has("prefs", "title", "Open Settings Test - page 1/5 - LeanPDF")
 has("prefs", "status", "Escape shows them")
 want("prefs-escape", bar="1", menu=".menubar", ys="1")
 want("r2l", view="page,odd", rtl="true")
@@ -2673,7 +2673,7 @@ for f in "$work/garbage.pdf" "SRC/TEST/adversarial/pages-kids-cycle.pdf" "$work/
     case "$status" in
       *could\ not\ be\ opened*)
         grep '^open-message:' "$d/state.txt" || true
-        grep -qx 'title: SafePDF' "$d/state.txt" \
+        grep -qx 'title: LeanPDF' "$d/state.txt" \
           || { echo "FAIL: the window took the name of $f: $(grep '^title:' "$d/state.txt")" >&2; fail=1; }
         grep -q '^open-message: .* could not be opened\. | ' "$d/state.txt" \
           || { echo "FAIL: no message in the page area for $f" >&2; fail=1; } ;;
@@ -2727,13 +2727,13 @@ flag_check() { # NAME TITLE-REGEX STATUS-REGEX
   grep -qE "^title: $2\$" "$d/state.txt" || { echo "FAIL: flags: $1.pdf: title" >&2; fail=1; }
   grep -qE "^status: $3" "$d/state.txt" || { echo "FAIL: flags: $1.pdf: status line" >&2; fail=1; }
 }
-flag_check broken 'broken\.pdf \(repaired\) - page 1/1 - SafePDF' \
+flag_check broken 'broken\.pdf \(repaired\) - page 1/1 - LeanPDF' \
   '.*; repaired \(the file is damaged: it was opened by the repair path'
-flag_check broken-empty 'broken-empty\.pdf \(repaired\) - no pages - SafePDF' \
+flag_check broken-empty 'broken-empty\.pdf \(repaired\) - no pages - LeanPDF' \
   '.*: the document has no pages; repaired \(the file is damaged'
-flag_check rc4-128 'rc4-128\.pdf \(encrypted\) - page 1/1 - SafePDF' \
+flag_check rc4-128 'rc4-128\.pdf \(encrypted\) - page 1/1 - LeanPDF' \
   '.*; encrypted \(opened with the empty user password\)'
-flag_check plain 'plain\.pdf - page 1/1 - SafePDF' '.*'
+flag_check plain 'plain\.pdf - page 1/1 - LeanPDF' '.*'
 if grep -qE 'repaired|encrypted' "$work/out-flags-plain/state.txt"; then
   echo "FAIL: flags: a plain file is flagged" >&2; fail=1
 fi
@@ -3082,7 +3082,7 @@ def lacks(k, p):
 has("copy", "hidden-in-clipboard=true", "status=copied ", "; the copied text includes 12 characters that are not visible on the page")
 has("plain", "ident= ")
 for f in ["full", "prefs"]:
-    has(f, "ident=pack", "text=SafePDF is showing %s.pdf (" % f, "/%s.pdf) - this line is drawn by SafePDF" % f)
+    has(f, "ident=pack", "text=LeanPDF is showing %s.pdf (" % f, "/%s.pdf) - this line is drawn by LeanPDF" % f)
     has(f + "-escape", "ident= full=false")
 has("full", "full=true", "full screen (Escape leaves)")
 has("prefs", "the document hides parts of the window")

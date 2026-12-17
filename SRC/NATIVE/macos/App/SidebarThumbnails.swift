@@ -144,7 +144,7 @@ final class ThumbItemView: NSView {
 }
 
 final class ThumbItem: NSCollectionViewItem {
-    static let id = NSUserInterfaceItemIdentifier("org.safe-pdf.thumb")
+    static let id = NSUserInterfaceItemIdentifier("org.leanpdf.thumb")
 
     override func loadView() { view = ThumbItemView(frame: NSRect(x: 0, y: 0, width: 110, height: 155)) }
 

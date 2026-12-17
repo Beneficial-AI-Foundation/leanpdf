@@ -439,7 +439,7 @@ def check_file(inspect, path, min_within=None, dpi=None):
     if shutil.which("mutool") is None:
         raise Skip("tool missing: mutool")
     dpi = dpi or DPI
-    d = tempfile.mkdtemp(prefix="safepdf-pixels-")
+    d = tempfile.mkdtemp(prefix="leanpdf-pixels-")
     try:
         od, rd = os.path.join(d, "ours"), os.path.join(d, "ref")
         os.mkdir(od)

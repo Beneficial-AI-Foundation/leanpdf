@@ -3,7 +3,7 @@
 // (SRC/TOOLS/viewer-corpus.sh, SRC/DOC/viewer-corpus.md M8/M9), run by SRC/TOOLS/macos-smoke.sh and
 // SRC/TOOLS/macos-corpus.sh. Plan.md §6 Phases 8–11 (M8, M9, M11); SRC/DOC/macos-smoke.md.
 //
-//   LEANPDF_MACOS_SESSION=SCRIPT LEANPDF_MACOS_SESSION_OUT=DIR SRC/NATIVE/macos/build/test/safepdf-mac
+//   LEANPDF_MACOS_SESSION=SCRIPT LEANPDF_MACOS_SESSION_OUT=DIR SRC/NATIVE/macos/build/test/leanpdf-mac
 //
 // Test build only (task 18.7): compiled into SRC/NATIVE/macos/build/test/, never into the shipped app, so
 // its own file operations (copy-file replacing its target, append-file) never run there.
@@ -75,7 +75,7 @@ import UniformTypeIdentifiers
     init(out: String, input: String) {
         self.out = out
         self.input = input
-        pb = NSPasteboard(name: NSPasteboard.Name("org.safe-pdf.smoke.\(getpid())"))
+        pb = NSPasteboard(name: NSPasteboard.Name("org.leanpdf.smoke.\(getpid())"))
         let controller = DocumentWindowController()
         let window = controller.window
         // No frame is saved into the defaults, and the window is never ordered in.
@@ -534,8 +534,8 @@ import UniformTypeIdentifiers
             defer { if item.tag == Commands.id(LEANPDF_CMD_CLOSE), item.action == MainMenu.commandSelector { settleClose(mark, should: nil) } }
             timed("key \(spec)") {
                 switch item.action {
-                case MainMenu.commandSelector: wc.performSafePdfCommand(item)
-                case MainMenu.actionSelector: wc.performSafePdfAction(item)
+                case MainMenu.commandSelector: wc.performLeanPdfCommand(item)
+                case MainMenu.actionSelector: wc.performLeanPdfAction(item)
                 case MainMenu.colorSelector: wc.chooseHighlightColor(item)
                 // Cut / Paste (task 11.6a): with no text field focused the window controller is
                 // the responder that takes them (headless there is no field editor).
@@ -596,7 +596,7 @@ import UniformTypeIdentifiers
         guard let t = tools[name] else { check(false, "tool \(name)"); return }
         let item = NSMenuItem(title: name, action: MainMenu.toolSelector, keyEquivalent: "")
         item.tag = Int(t.rawValue)
-        timed("tool \(name)") { wc.performSafePdfTool(item) }
+        timed("tool \(name)") { wc.performLeanPdfTool(item) }
         waitIdle()
     }
 

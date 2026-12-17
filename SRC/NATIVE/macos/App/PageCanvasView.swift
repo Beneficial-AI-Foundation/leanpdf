@@ -359,7 +359,7 @@ final class PageCanvasView: NSView {
             }
         } else if let e = res.error {
             errors[res.page] = e
-            NSLog("SafePDF: page %d: %@", res.page + 1, e)
+            NSLog("LeanPDF: page %d: %@", res.page + 1, e)
             onRenderError?(res.page, e)
         }
         onRender?(res)

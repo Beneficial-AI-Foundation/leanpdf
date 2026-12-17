@@ -1,4 +1,4 @@
-<p align="center"><img src="SRC/DOC/branding/safe-pdf.png" alt="SafePDF logo" width="200"></p>
+<p align="center"><img src="SRC/DOC/branding/icon-256.png" alt="LeanPDF logo" width="200"></p>
 
 # SafePDF
 
