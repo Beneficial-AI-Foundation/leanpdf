@@ -31,10 +31,14 @@ Search order per face (first readable candidate wins; `SRC/DOC/raster.md` lists 
    `Courier.ttc` — the face is chosen by its PostScript name (`Helvetica-BoldOblique`, …,
    `Core.Font.TrueType.faceByPsName?`); a collection without that name is skipped, never
    guessed — then Arial, Times New Roman, Courier New (`Supplemental/` or `/Library/Fonts`),
-   `Symbol.ttf` (then `Apple Symbols.ttf`) and `ZapfDingbats.ttf`.
+   `Symbol.ttf` (then `Apple Symbols.ttf`) and `ZapfDingbats.ttf`;
+6. **the Windows fonts** (`windowsFiles`): Arial, Times New Roman, Courier New and Symbol in
+   `C:\Windows\Fonts` on Windows (`Windows/Fonts` below a test root; not searched on other
+   systems).
+   Windows has no ZapfDingbats: Wingdings holds other characters, so it is not used.
 
 Every directory is a fixed path below the search root (`SearchConfig.root`, `/` in use; tests
-use a temporary directory) or one level of a sorted listing of a fixed directory; nothing is
+use a temporary directory), except `C:\Windows\Fonts` on Windows, or one level of a sorted listing of a fixed directory; nothing is
 searched recursively. `SAFEPDF_SUBST_FONTS=0` disables substitutes (non-embedded text
 unpainted, the behaviour before task 7.7); `SAFEPDF_SUBST_FONTS=report` prints, on stderr,
 the file and face chosen for each standard-14 name and whether it parses. A face with no file,
@@ -205,6 +209,33 @@ def macSystem (f : Std14) : List Candidate :=
   | .symbol => ttf "Symbol.ttf" ++ ttf "Apple Symbols.ttf"
   | .zapfDingbats => ttf "ZapfDingbats.ttf"
 
+/-- **The Windows font files** of a face (`arial.ttf`, …: the file names in `\Windows\Fonts`),
+Monotype's metric-compatible Arial, Times New Roman and Courier New, and Symbol; none for
+ZapfDingbats (Windows has no font with its characters). -/
+def windowsFiles : Std14 → List String
+  | .helvetica => ["arial.ttf"]
+  | .helveticaBold => ["arialbd.ttf"]
+  | .helveticaOblique => ["ariali.ttf"]
+  | .helveticaBoldOblique => ["arialbi.ttf"]
+  | .timesRoman => ["times.ttf"]
+  | .timesBold => ["timesbd.ttf"]
+  | .timesItalic => ["timesi.ttf"]
+  | .timesBoldItalic => ["timesbi.ttf"]
+  | .courier => ["cour.ttf"]
+  | .courierBold => ["courbd.ttf"]
+  | .courierOblique => ["couri.ttf"]
+  | .courierBoldOblique => ["courbi.ttf"]
+  | .symbol => ["symbol.ttf"]
+  | .zapfDingbats => []
+
+/-- The Windows font folder: on Windows with the root `/`, `C:/Windows/Fonts` (the system drive
+is assumed to be `C:`); below a test root `Windows/Fonts`; none with the root `/` on other
+systems. -/
+def windowsDirs (c : SearchConfig) : List System.FilePath :=
+  if c.root.toString == "/" then
+    if System.Platform.isWindows then [System.FilePath.mk "C:/Windows/Fonts"] else []
+  else [c.at "Windows/Fonts"]
+
 /-- The listed sub-directories of `dir` in `c.versions`. -/
 def SearchConfig.versionsOf (c : SearchConfig) (dir : String) : List String :=
   (c.versions.lookup dir).getD []
@@ -230,7 +261,8 @@ def candidates (c : SearchConfig) (f : Std14) : List Candidate :=
     libraryExts.map (fun e => d / (urwName f ++ e)) ++
       (texGyreName f).toList.map fun n => d / (n ++ ".otf")
   let mac := (macSystem f).map fun k => { k with path := c.at k.path.toString }
-  user ++ urw ++ gs ++ gyre ++ lib ++ mac
+  let win := plain <| (windowsDirs c).flatMap fun d => (windowsFiles f).map fun (n : String) => d / n
+  user ++ urw ++ gs ++ gyre ++ lib ++ mac ++ win
 
 /-! ## Reading -/
 

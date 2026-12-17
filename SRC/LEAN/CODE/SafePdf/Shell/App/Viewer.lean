@@ -2680,6 +2680,18 @@ opened its text box). -/
 def State.paintsHelvetica (s : State) : Bool :=
   (s.subst.get? SafePdf.Core.Font.Std14.helvetica).isSome
 
+/-- The status note for the standard faces the viewer has no substitute for (none found, or
+`SAFEPDF_SUBST_FONTS=0`): text a file sets in one of them without embedding the font is not
+drawn. Only the missing faces are named, and the key words come first, so that a long path
+does not push them out of the status line. -/
+def State.fontNote (s : State) : String :=
+  let faces : List (SafePdf.Core.Font.Std14 × String) :=
+    [(.helvetica, "Helvetica"), (.timesRoman, "Times"), (.courier, "Courier")]
+  let missing := faces.filterMap fun (f, n) =>
+    if (s.subst.get? f).isSome then none else some n
+  if missing.isEmpty then "" else
+    s!"; {"/".intercalate missing} text not drawn unless embedded (no substitute font)"
+
 /-- `Slot.rect` as a `Bubble.Rect`. -/
 def Slot.rectR (sl : Slot) (b : Box) : Bubble.Rect :=
   let (x0, y0, x1, y1) := sl.rect b
@@ -3265,7 +3277,7 @@ def showStatus (st : IO.Ref State) (how : String) : App Unit := do
         s!"; zoom limited to {Budget.ceilings.pagePixels / 1048576} Mpx per page" else "") ++
       (if vp.cropped then s!"; cropped to {limits.maxPageSide} px per side" else "")
     setStatus s!"{path}: {page}, {pct}% ({modeName s.zoomSel}), \
-      rotation {View.rotDeg s.rot}, {w}x{h} px, {how}{notes}{modeNote s}{s.flagNote}{s.openNote}{s.workerStopNote}"
+      rotation {View.rotDeg s.rot}, {w}x{h} px, {how}{notes}{modeNote s}{s.flagNote}{s.openNote}{s.workerStopNote}{s.fontNote}"
 
 /-- Shows the current page in the toolbar's page field (`Toolbar.entryText`: the number, or
 the label when the document has labels) and the "of N" label next to it (task 9.7). -/
@@ -6796,6 +6808,20 @@ def parseGeometry (g : String) : Option (Nat × Nat) :=
 #guard parseGeometry "1900x" == none && parseGeometry "10x10" == none &&
   parseGeometry "1x2x3" == none
 
+/-- The first window size on Windows for a screen of `sw` x `sh` pixels: Windows puts a new
+window at the top of the screen without fitting it to the work area, so the default 1200x960
+reached under the taskbar of a 1280x800 screen and hid the status line. At most 90 % of the
+screen's width and 85 % of its height (room for the taskbar, the title bar and the borders),
+at least the minimum size 480x240. -/
+def winStartSize (sw sh : Nat) : Nat × Nat :=
+  (max 480 (min 1200 (sw * 9 / 10)), max 240 (min 960 (sh * 85 / 100)))
+
+#guard winStartSize 1280 800 == (1152, 680)
+#guard winStartSize 1366 768 == (1200, 652)
+#guard winStartSize 1920 1080 == (1200, 918)
+#guard winStartSize 2560 1440 == (1200, 960)
+#guard winStartSize 400 200 == (480, 240)
+
 /-! ## The constant scripts pass the monitor's Tcl check (task 17.6) -/
 
 /-- The command that asks for a file once the window is up, when none was opened (the
@@ -6873,7 +6899,8 @@ other actions are never run) and viewer preferences say; Escape leaves full scre
 a toolbar, menubar or scroll bars the document hid.
 F9 outline panel; click a link to follow it (external addresses are only shown and, if
 confirmed, copied); Alt+Left/Alt+Right back/forward; Ctrl+G go to a page number or label.
-SAFEPDF_VIEWER_GEOMETRY=WxH: initial window size (default 1200x960).
+SAFEPDF_VIEWER_GEOMETRY=WxH: initial window size (default 1200x960; on Windows at most 90% of
+the screen's width and 85% of its height).
 SAFEPDF_VIEWER_VIEW=single|continuous|facing|continuous-facing: view mode of files without
 /PageLayout (facing: odd spreads; View menu: Page/Vertical Scrolling, No/Odd/Even Spreads)."
 
@@ -6893,9 +6920,16 @@ def buildWindow (st : IO.Ref State) (hooks : Hooks) (smoke : Bool) : App Unit :=
   buildMenus
   buildToolbar
   discard <| script (Menu.platformScript plat)
-  if let some g ← App.getEnv .viewerGeometry then
-    if let some (w, h) := parseGeometry g then
-      discard <| run ["wm", "geometry", ".", s!"{w}x{h}"]
+  match (← App.getEnv .viewerGeometry).bind parseGeometry with
+  | some (w, h) => discard <| run ["wm", "geometry", ".", s!"{w}x{h}"]
+  | none =>
+    -- Windows does not fit a new window to the work area (`winStartSize`); window managers on
+    -- X11 and macOS do, so the default size stays as it is there.
+    if ws == "win32" then
+      let num (w : String) : App (Option Nat) := return (← run ["winfo", w, "."]).toNat?
+      if let (some sw, some sh) := (← num "screenwidth", ← num "screenheight") then
+        let (w, h) := winStartSize sw sh
+        discard <| run ["wm", "geometry", ".", s!"{w}x{h}"]
   if smoke then discard <| run ["set", "::safepdf::autoConfirm", "1"]
   -- The initial view mode (task 9.3).
   if let some v ← App.getEnv .viewerView then

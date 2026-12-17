@@ -33,4 +33,6 @@ How the worker is confined on Windows
 Requirements
   Windows 10 or later, x86_64. The programs are not signed with a Windows certificate, so
   SmartScreen may warn. PDFs that use the standard 14 fonts without embedding them need
-  substitute fonts on the system; without them that text is not drawn.
+  substitute fonts: SafePDF looks for Arial, Times New Roman, Courier New and Symbol in
+  C:\Windows\Fonts (there is none for ZapfDingbats). When it has no substitute for
+  Helvetica, Times or Courier, the status line says which text is not drawn.

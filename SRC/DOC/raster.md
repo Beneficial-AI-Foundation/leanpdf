@@ -73,6 +73,16 @@ recursively):
    order. In a collection the face is the one whose `name` table PostScript name (name ID 6)
    is exactly the standard name (`Core.Font.TrueType.faceByPsName?`); a collection without it
    is skipped, never guessed by index.
+6. **the Windows fonts**: `arial.ttf`, `arialbd.ttf`,
+   `ariali.ttf`, `arialbi.ttf` (Helvetica), `times.ttf`, `timesbd.ttf`, `timesi.ttf`,
+   `timesbi.ttf` (Times), `cour.ttf`, `courbd.ttf`, `couri.ttf`, `courbi.ttf` (Courier) and
+   `symbol.ttf` (Symbol) in `C:\Windows\Fonts` (the system drive is assumed to be `C:`;
+   elsewhere only `Windows/Fonts` below a test's temporary root). ZapfDingbats has no
+   Windows substitute (Wingdings holds other characters).
+
+When Helvetica, Times or Courier has no substitute (none found, or `SAFEPDF_SUBST_FONTS=0`),
+the Tk viewer's status line ends with a note that names those faces, for example
+`Helvetica/Times/Courier text not drawn unless embedded (no substitute font)`.
 
 `SAFEPDF_SUBST_FONTS=0` disables substitutes (the behaviour before 7.7; used for before/after
 comparisons). **`SAFEPDF_SUBST_FONTS=report`** prints on stderr, when the inspector or the

@@ -316,6 +316,25 @@ def runMac (pdf : ByteArray) : IO Nat := do
     IO.FS.removeDirAll dir
   return failures
 
+/-- The Windows font folder (`Fonts.windowsFiles`, `Fonts.windowsDirs`) below a temporary root:
+Arial for Helvetica, Times New Roman Bold for Times-Bold and Symbol are found there. Returns the
+number of failures. -/
+def runWindows : IO Nat := do
+  let root ← IO.FS.createTempDir
+  try
+    for f in ["arial.ttf", "timesbd.ttf", "symbol.ttf"] do
+      place root s!"Windows/Fonts/{f}" miniTtf
+    let (got, _) ← foundBelow root
+    let want : List (Font.Std14 × String × Nat) :=
+      [(.helvetica, "Windows/Fonts/arial.ttf", 0), (.timesBold, "Windows/Fonts/timesbd.ttf", 0),
+        (.symbol, "Windows/Fonts/symbol.ttf", 0)]
+    if got != want then
+      IO.println s!"  FAIL raster-subst (Windows fonts): {got.map fun (f, p, i) => (repr f, p, i)}"
+      return 1
+    return 0
+  finally
+    IO.FS.removeDirAll root
+
 /-- Run the suite. -/
 def run : IO Nat := do
   let mut failures := 0
@@ -349,6 +368,8 @@ def run : IO Nat := do
   | none => failures := failures + 1; report "fixture does not render"
   -- 2b. task 9.r7: TrueType collections, the macOS search (always run, fixtures)
   failures := failures + (← runMac bytes)
+  -- 2c. the Windows font folder (fixtures below a temporary root)
+  failures := failures + (← runWindows)
   -- 3. with the system's substitute fonts
   let files ← SafePdf.Shell.Fonts.findFiles
   let need := [Font.Std14.helvetica, .helveticaBold, .timesRoman, .courier, .timesBold]
