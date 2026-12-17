@@ -40,8 +40,8 @@ from our code*, established in two independent ways:
    compiled from our Lean modules and the pinned `jpeg2000` package, and our C shims
    `SRC/NATIVE/c/tk_shim.o` / `SRC/NATIVE/c/worker_sandbox.o`) are exactly the code we contribute; the toolchain
    enters only as `-l` libraries. For the macOS app the same role is played by
-   `.lake/build/lib/libsafepdfffi.a` (the C API's Lean closure) and
-   `SRC/NATIVE/macos/build/safepdf_{core,view,marks,select}.o`. The *undefined* symbols of each of
+   `.lake/build/lib/libleanpdfffi.a` (the C API's Lean closure) and
+   `SRC/NATIVE/macos/build/leanpdf_{core,view,marks,select}.o`. The *undefined* symbols of each of
    these objects (`nm -u`) are what that object calls or takes the address of. Any match
    of the forbidden list below fails, naming object and symbol.
 2. Call-site level (works on the final binary alone, which is what the Swift app needs,
@@ -850,8 +850,8 @@ def main() -> int:
         if not bins:
             rep.fail(f"app: no Mach-O binary under {app}/Contents")
         mbuild = root / "SRC" / "NATIVE" / "macos" / "build"
-        app_objs = [root / ".lake" / "build" / "lib" / "libsafepdfffi.a"] + [
-            mbuild / f"safepdf_{m}.o" for m in ("core", "view", "marks", "select")]
+        app_objs = [root / ".lake" / "build" / "lib" / "libleanpdfffi.a"] + [
+            mbuild / f"leanpdf_{m}.o" for m in ("core", "view", "marks", "select")]
         for b in bins:
             rel = str(b.relative_to(app))
             if b.parent.name == "MacOS":

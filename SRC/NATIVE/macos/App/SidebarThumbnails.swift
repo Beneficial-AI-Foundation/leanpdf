@@ -21,7 +21,7 @@
 // not yet saved are drawn by the page view's overlay only, not on thumbnails (as in Tk).
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 /// One thumbnail's place: its page, the image's top in the panel (points), its size.
 struct ThumbSlot {
@@ -166,7 +166,7 @@ final class ThumbnailsPanel: NSView, NSCollectionViewDataSource, NSCollectionVie
     /// Rendered images by page (at most thumbBudget).
     private(set) var images: [Int: CGImage] = [:]
     /// Thumbnail renders in flight: page -> request id.
-    private(set) var inflight: [Int: safepdf_request_id] = [:]
+    private(set) var inflight: [Int: leanpdf_request_id] = [:]
     /// The current page (highlighted).
     private(set) var current = 0
     /// The preview of edited saved marks the thumbnails are rendered from (task 11.3f, the Tk
@@ -329,7 +329,7 @@ final class ThumbnailsPanel: NSView, NSCollectionViewDataSource, NSCollectionVie
         let wantSet = Set(want)
         let handle = renderHandle ?? doc.handle
         for (p, id) in inflight where !wantSet.contains(p) {
-            safepdf_doc_cancel(handle, id)
+            leanpdf_doc_cancel(handle, id)
             inflight[p] = nil
             cancelledCount += 1
         }
@@ -369,7 +369,7 @@ final class ThumbnailsPanel: NSView, NSCollectionViewDataSource, NSCollectionVie
         guard slots.indices.contains(p), let key = renderKey(slots[p]) else { return }
         let gen = generation
         let id = Rendering.submit(handle: renderHandle ?? doc.handle, layers: doc.layers, page: p, key: key,
-                                  priority: Int32(SAFEPDF_PRIO_THUMBNAIL)) { [weak self] res in
+                                  priority: Int32(LEANPDF_PRIO_THUMBNAIL)) { [weak self] res in
             self?.done(res, generation: gen)
         }
         if id != 0 { inflight[p] = id }
@@ -390,7 +390,7 @@ final class ThumbnailsPanel: NSView, NSCollectionViewDataSource, NSCollectionVie
 
     private func cancelAll() {
         if let h = renderHandle {
-            for (_, id) in inflight { safepdf_doc_cancel(h, id) }
+            for (_, id) in inflight { leanpdf_doc_cancel(h, id) }
         }
         inflight.removeAll()
     }

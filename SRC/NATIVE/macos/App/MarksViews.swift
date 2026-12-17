@@ -3,11 +3,11 @@
 // editor (an NSPopover), the free-text box edited in place, and the tools' pop-overs (Highlight
 // colour; Add text / Draw parameters). Plan.md §6 Phases 9–11; SRC/DOC/macos-design.md §2 (native
 // controls) and the Tk viewer's Bubble.lean (items, order, tooltips; placement by
-// safepdf_marks_bubble_place). Nothing here decides what a button does: each one calls back
+// leanpdf_marks_bubble_place). Nothing here decides what a button does: each one calls back
 // into MarksController, which calls the exported rules.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 // MARK: - the bubble
 
@@ -19,7 +19,7 @@ final class BubbleView: NSView {
 
     /// Called with a button's action and its colour (highlight, pick) or -1.
     var onButton: ((Action, Int32) -> Void)?
-    /// The kind shown (SAFEPDF_BUBBLE_*; -1 for the picker).
+    /// The kind shown (LEANPDF_BUBBLE_*; -1 for the picker).
     private(set) var kind: Int32 = -1
     /// The buttons, left to right: action, colour, tooltip.
     private(set) var items: [(action: Action, color: Int32, tip: String)] = []
@@ -89,25 +89,25 @@ final class BubbleView: NSView {
     /// Shows the buttons of bubble `kind` (its layout's buttons in order: Highlight as the five
     /// colours, the colour swatch of the edit bubble, Comment, Delete; Copy after the float
     /// bubble's, the native shell's addition).
-    func configure(kind: Int32, layout: safepdf_bubble_layout, markColor: Int32, pickerOpen: Bool) {
+    func configure(kind: Int32, layout: leanpdf_bubble_layout, markColor: Int32, pickerOpen: Bool) {
         var its: [(Action, Int32, String)] = []
         let buttons = withUnsafeBytes(of: layout.buttons) { raw in
-            Array(raw.bindMemory(to: safepdf_bubble_button.self).prefix(layout.count))
+            Array(raw.bindMemory(to: leanpdf_bubble_button.self).prefix(layout.count))
         }
         for b in buttons {
             let tip = withUnsafeBytes(of: b.tip) { raw in
                 String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
             }
             switch b.button {
-            case Int32(SAFEPDF_BTN_HIGHLIGHT):
+            case Int32(LEANPDF_BTN_HIGHLIGHT):
                 for c in 0..<5 { its.append((.highlight, Int32(c), "\(tip): \(MarksPalette.labels[c])")) }
-            case Int32(SAFEPDF_BTN_COLOR): its.append((.color, markColor, tip))
-            case Int32(SAFEPDF_BTN_COMMENT): its.append((.comment, -1, tip))
-            case Int32(SAFEPDF_BTN_DELETE): its.append((.delete, -1, tip))
+            case Int32(LEANPDF_BTN_COLOR): its.append((.color, markColor, tip))
+            case Int32(LEANPDF_BTN_COMMENT): its.append((.comment, -1, tip))
+            case Int32(LEANPDF_BTN_DELETE): its.append((.delete, -1, tip))
             default: break
             }
         }
-        if kind == Int32(SAFEPDF_BUBBLE_FLOAT) { its.append((.copy, -1, "Copy")) }
+        if kind == Int32(LEANPDF_BUBBLE_FLOAT) { its.append((.copy, -1, "Copy")) }
         build(kind: kind, its, extra: pickerOpen ? "open" : "")
     }
 
@@ -436,7 +436,7 @@ final class FreeTextView: NSTextView {
 
     func closeHighlight() { close(hl) }
 
-    func showEditor(at item: NSToolbarItem, draw: Bool, ui: safepdf_tool_ui) {
+    func showEditor(at item: NSToolbarItem, draw: Bool, ui: leanpdf_tool_ui) {
         if let e = ed, e.isShown, edDraw != draw { close(e) }
         let p = ed ?? NSPopover()
         p.behavior = .transient
@@ -503,7 +503,7 @@ final class FreeTextView: NSTextView {
         return controller([label("Highlight color"), row, showRow])
     }
 
-    private func editorContent(draw: Bool, ui: safepdf_tool_ui) -> NSViewController {
+    private func editorContent(draw: Bool, ui: leanpdf_tool_ui) -> NSViewController {
         let current = draw ? ui.ink_rgb : ui.ft_rgb
         var swatches: [NSView] = []
         for (i, rgb) in MarksPalette.editorColors.enumerated() {

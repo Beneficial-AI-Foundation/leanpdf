@@ -5,11 +5,11 @@
 //
 // Every item sends `performSafePdfCommand:` (tag = Menu.Cmd) or `performSafePdfAction:`
 // (tag = Menu.Action) up the responder chain with a nil target; the window controller and the
-// application delegate validate them (Menu.Cmd.enabled via safepdf_view_states, and only for
+// application delegate validate them (Menu.Cmd.enabled via leanpdf_view_states, and only for
 // commands this shell implements).
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 /// Selectors of the menubar's items.
 @MainActor @objc protocol SafePdfCommandTarget {
@@ -17,8 +17,8 @@ import SafePdfC
     func performSafePdfAction(_ sender: Any?)
 }
 
-/// The highlight-colour entries (tag = SAFEPDF_COLOR_*) and the toolbar's tools (tag =
-/// safepdf_tool) send these up the responder chain (task 11.3e1).
+/// The highlight-colour entries (tag = LEANPDF_COLOR_*) and the toolbar's tools (tag =
+/// leanpdf_tool) send these up the responder chain (task 11.3e1).
 @MainActor @objc protocol MarksCommandTarget {
     func chooseHighlightColor(_ sender: Any?)
     func performSafePdfTool(_ sender: Any?)
@@ -48,8 +48,8 @@ struct MenuStats {
         var stats = MenuStats()
         var used = Set<String>()
         let appName = Chrome.appName()
-        let quit = Commands.id(SAFEPDF_CMD_QUIT)
-        let about = Commands.id(SAFEPDF_CMD_ABOUT)
+        let quit = Commands.id(LEANPDF_CMD_QUIT)
+        let about = Commands.id(LEANPDF_CMD_ABOUT)
 
         func keyId(_ eq: String, _ flags: NSEvent.ModifierFlags) -> String { "\(flags.rawValue):\(eq)" }
 
@@ -119,9 +119,9 @@ struct MenuStats {
         for e in table.entries where e.menu < menus.count {
             let m = menus[e.menu]
             switch e.kind {
-            case SAFEPDF_ENTRY_SEPARATOR.rawValue:
+            case LEANPDF_ENTRY_SEPARATOR.rawValue:
                 if let last = m.items.last, !last.isSeparatorItem { m.addItem(.separator()) }
-            case SAFEPDF_ENTRY_COLORS.rawValue:
+            case LEANPDF_ENTRY_COLORS.rawValue:
                 // The highlight-colour submenu (task 11.3e1): the five colours (Marks.Color.all),
                 // each `highlight COLOR` (Viewer.highlight) up the responder chain.
                 let item = NSMenuItem(title: e.label, action: nil, keyEquivalent: "")
@@ -172,7 +172,7 @@ struct MenuStats {
         // window controller cuts the selected mark and pastes the cut one (it validates them).
         // The exported menu table has no Cut / Paste entries, so they sit around its Copy.
         if let edit = menus.first(where: { $0.title == "Edit" }) ?? menus.dropFirst().first {
-            let copy = Commands.id(SAFEPDF_CMD_COPY)
+            let copy = Commands.id(LEANPDF_CMD_COPY)
             for (title, sel, key) in [("Cut", #selector(NSText.cut(_:)), "x"), ("Paste", #selector(NSText.paste(_:)), "v")]
             where !used.contains(keyId(key, [.command])) {
                 let item = NSMenuItem(title: title, action: sel, keyEquivalent: key)

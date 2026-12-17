@@ -4,7 +4,7 @@
 // PageIndex.hits (findAll, sound by findAll_sound) with their Select.rangeBoxes, the order of
 // Find Next / Previous is Select.searchStep (the Tk viewer's nextHit order over the hit counts
 // known so far) and the work allowance is Budget.Allowance (task 12.3) — all through
-// safepdf_select.h. This file runs the loop: a step that NEEDs a page's index asks for it (low
+// leanpdf_select.h. This file runs the loop: a step that NEEDs a page's index asks for it (low
 // priority) and steps again when it comes; an index that fails counts as no hits; a request
 // that is CANCELLED ends the search (it is never asked for again in the same search, so the
 // loop cannot spin — the 11.3a4 gotcha).
@@ -16,7 +16,7 @@
 // orange (Viewer.drawOverlay's Tint.hit / Tint.cur).
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 @MainActor final class FindController {
     private unowned let text: TextController
@@ -27,7 +27,7 @@ import SafePdfC
     /// Hit counts per page for `query` (pages whose index is known).
     private var counts: [Int: Int] = [:]
     /// Hit boxes per page for `query` (page space; one list per hit).
-    private var hitBoxes: [Int: [[safepdf_box]]] = [:]
+    private var hitBoxes: [Int: [[leanpdf_box]]] = [:]
     /// The running search (bumped by every step, close and reset).
     private var generation = 0
     /// Whether a search waits for a page's index.
@@ -78,7 +78,7 @@ import SafePdfC
     private func count(_ p: Int) -> Int? {
         if let c = counts[p] { return c }
         if let sp = text.store.index(p) {
-            let c = safepdf_select_count(sp.handle, query)
+            let c = leanpdf_select_count(sp.handle, query)
             counts[p] = c
             return c
         }
@@ -90,20 +90,20 @@ import SafePdfC
     }
 
     /// The hits of page `p` (boxes per hit), when its index is known.
-    func hits(_ p: Int) -> [[safepdf_box]]? {
+    func hits(_ p: Int) -> [[leanpdf_box]]? {
         if let h = hitBoxes[p] { return h }
         guard !query.isEmpty, let sp = text.store.index(p) else { return nil }
-        var out: [[safepdf_box]] = []
-        if let l = safepdf_select_find(sp.handle, query) {
+        var out: [[leanpdf_box]] = []
+        if let l = leanpdf_select_find(sp.handle, query) {
             if let hs = l.pointee.hits {
                 for i in 0..<l.pointee.count {
                     let h = hs[i]
-                    var bs: [safepdf_box] = []
+                    var bs: [leanpdf_box] = []
                     if let b = h.boxes { for j in 0..<h.box_count { bs.append(b[j]) } }
                     out.append(bs)
                 }
             }
-            safepdf_select_free_hit_list(l)
+            leanpdf_select_free_hit_list(l)
         }
         hitBoxes[p] = out
         counts[p] = out.count
@@ -115,7 +115,7 @@ import SafePdfC
     /// page's start (end).
     func step(raw: String, forward: Bool) {
         guard let doc = text.document, let canvas = text.canvas else { return }
-        let q = Core.take(safepdf_select_normalize_query(raw)) ?? ""
+        let q = Core.take(leanpdf_select_normalize_query(raw)) ?? ""
         generation += 1
         let gen = generation
         if q.isEmpty {
@@ -133,8 +133,8 @@ import SafePdfC
         }
         let start = canvas.currentPage
         let cur: Int64 = hit.flatMap { $0.page == start ? Int64($0.index) : nil } ?? -1
-        var allowance = safepdf_select_allowance()
-        safepdf_select_allowance_start(Self.nowMs(), &allowance)
+        var allowance = leanpdf_select_allowance()
+        leanpdf_select_allowance_start(Self.nowMs(), &allowance)
         searching = true
         loop(gen: gen, n: doc.pageCount, start: start, cur: cur, forward: forward, allowance: allowance, spent: 0)
     }
@@ -143,22 +143,22 @@ import SafePdfC
 
     /// One step of the search (Select.searchStep over the counts known so far).
     private func loop(gen: Int, n: Int, start: Int, cur: Int64, forward: Bool,
-                      allowance: safepdf_select_allowance, spent: Int) {
+                      allowance: leanpdf_select_allowance, spent: Int) {
         guard gen == generation, n > 0 else { return }
         var cs = [Int64](repeating: -1, count: n)
         for p in 0..<n { if let c = count(p) { cs[p] = Int64(c) } }
-        var s = safepdf_select_step()
-        guard safepdf_select_next_hit(cs, n, start, cur, forward ? 1 : 0, &s) == 0 else {
+        var s = leanpdf_select_step()
+        guard leanpdf_select_next_hit(cs, n, start, cur, forward ? 1 : 0, &s) == 0 else {
             searching = false
             return
         }
         switch s.kind {
-        case SAFEPDF_SELECT_STEP_HIT:
+        case LEANPDF_SELECT_STEP_HIT:
             searching = false
             show(page: s.page, index: s.index, count: s.count, wrapped: s.wrapped != 0, counts: cs)
-        case SAFEPDF_SELECT_STEP_NEED:
+        case LEANPDF_SELECT_STEP_NEED:
             var a = allowance
-            guard safepdf_select_allowance_spend(&a, Self.nowMs()) == 0 else {
+            guard leanpdf_select_allowance_spend(&a, Self.nowMs()) == 0 else {
                 searching = false
                 stops += 1
                 redrawVisible()
@@ -167,7 +167,7 @@ import SafePdfC
             }
             let p = s.page
             let q = query
-            text.store.withIndex(p, priority: Int32(SAFEPDF_PRIO_THUMBNAIL)) { [weak self] outcome in
+            text.store.withIndex(p, priority: Int32(LEANPDF_PRIO_THUMBNAIL)) { [weak self] outcome in
                 guard let self, gen == self.generation else { return }
                 if case .cancelled = outcome {
                     // Never asked for again in this search: it ends here.
@@ -224,7 +224,7 @@ import SafePdfC
     func visibleChanged() {
         guard !query.isEmpty, let c = text.canvas else { return }
         for p in c.visiblePages() where !text.store.indexKnown(p) {
-            text.store.withIndex(p, priority: Int32(SAFEPDF_PRIO_VISIBLE))
+            text.store.withIndex(p, priority: Int32(LEANPDF_PRIO_VISIBLE))
         }
     }
 

@@ -8,13 +8,13 @@ import LeanPdf.Shell.FfiMarks
 
 The viewer's selection and search (`Shell.App.Select`) exported for the native macOS shell
 (`SRC/DOC/macos-design.md` §3, decision 1: whatever has a theorem or a `#guard` stays in Lean and
-crosses as a pure function; decision 2: flat C structs). `SRC/NATIVE/macos/safepdf_select.c` wraps these
-`@[export safepdf_select_lean_…]` functions into the plain C API of `SRC/NATIVE/macos/safepdf_select.h`.
+crosses as a pure function; decision 2: flat C structs). `SRC/NATIVE/macos/leanpdf_select.c` wraps these
+`@[export leanpdf_select_lean_…]` functions into the plain C API of `SRC/NATIVE/macos/leanpdf_select.h`.
 Every export **calls** the function the Tk viewer (`Shell.App.Viewer`) calls on the same user
 action; nothing is re-implemented:
 
-* **The page handle** (`pageNew`): a `safepdf_page_index` (the worker's `pageIndex` answer,
-  as `safepdf_doc_page_index` delivers it) converted once into a `Select.PageIndex` by
+* **The page handle** (`pageNew`): a `leanpdf_page_index` (the worker's `pageIndex` answer,
+  as `leanpdf_doc_page_index` delivers it) converted once into a `Select.PageIndex` by
   `Select.PageIndex.ofCells` — the same constructor `Viewer.indexOfReply` uses for the worker's
   reply (the normalised search text is computed here, `Select.normChars`). The handle is an
   immutable Lean value, so hit tests during a drag never re-marshal the cells.
@@ -78,11 +78,11 @@ def rangeF (r : Nat × Nat) : List Float := [natF r.1, natF r.2]
 
 /-! ## The page handle -/
 
-/-- **A page's selection handle** from the flat `safepdf_page_index`: `nums` holds six numbers
+/-- **A page's selection handle** from the flat `leanpdf_page_index`: `nums` holds six numbers
 per cell (box `llx lly urx ury`, line, hidden flag) followed by one direction per line; `strs`
 two strings per cell (text, separator). Built with `PageIndex.ofCells`, as the viewer builds
 the worker's reply. An error when the sizes disagree with `nCells`/`nLines`. -/
-@[export safepdf_select_lean_page_new]
+@[export leanpdf_select_lean_page_new]
 def pageNew (nums : FloatArray) (strs : Array String) (nCells nLines : USize) :
     Except String PageIndex :=
   let n := nCells.toNat
@@ -100,14 +100,14 @@ def pageNew (nums : FloatArray) (strs : Array String) (nCells nLines : USize) :
     .ok (PageIndex.ofCells cells dirs hidden)
 
 /-- Number of cells of a page. -/
-@[export safepdf_select_lean_cell_count]
+@[export leanpdf_select_lean_cell_count]
 def cellCount (h : PageIndex) : USize := satU h.cells.size
 
 /-! ## Pointer: hit test, drag, word, line -/
 
 /-- `Select.nearest` at page point `(x, y)`: `i + 1` for cell `i`, `0` for none (no cells, or
 a refused coordinate). -/
-@[export safepdf_select_lean_nearest]
+@[export leanpdf_select_lean_nearest]
 def nearest (h : PageIndex) (x y : Float) : USize :=
   match ptOf x y with
   | some p => match App.Select.nearest h.cells p with
@@ -116,7 +116,7 @@ def nearest (h : PageIndex) (x y : Float) : USize :=
   | none => 0
 
 /-- `Select.dragRange` from `(x0, y0)` to `(x1, y1)`. Out: found flag, first, last. -/
-@[export safepdf_select_lean_drag]
+@[export leanpdf_select_lean_drag]
 def drag (h : PageIndex) (x0 y0 x1 y1 : Float) : FloatArray :=
   match ptOf x0 y0, ptOf x1 y1 with
   | some p, some q => match dragRange h.cells p q with
@@ -125,28 +125,28 @@ def drag (h : PageIndex) (x0 y0 x1 y1 : Float) : FloatArray :=
   | _, _ => ⟨#[0, 0, 0]⟩
 
 /-- `Select.wordAt` (double click). Out: first, last. -/
-@[export safepdf_select_lean_word_at]
+@[export leanpdf_select_lean_word_at]
 def wordAtW (h : PageIndex) (i : USize) : FloatArray := ⟨(rangeF (wordAt h.cells i.toNat)).toArray⟩
 
 /-- `Select.lineAt` (triple click). Out: first, last. -/
-@[export safepdf_select_lean_line_at]
+@[export leanpdf_select_lean_line_at]
 def lineAtW (h : PageIndex) (i : USize) : FloatArray := ⟨(rangeF (lineAt h.cells i.toNat)).toArray⟩
 
 /-! ## Drawing and copy -/
 
 /-- `Select.selBands` of the cells `a … b` (`PageIndex.bands`). Out: four numbers per band. -/
-@[export safepdf_select_lean_bands]
+@[export leanpdf_select_lean_bands]
 def bands (h : PageIndex) (a b : USize) : FloatArray := ⟨(boxesF (h.bands a.toNat b.toNat)).toArray⟩
 
 /-- `Select.rangeBoxes` of the cells `a … b`. Out: four numbers per box. -/
-@[export safepdf_select_lean_range_boxes]
+@[export leanpdf_select_lean_range_boxes]
 def rangeBoxesW (h : PageIndex) (a b : USize) : FloatArray :=
   ⟨(boxesF (rangeBoxes h.cells a.toNat b.toNat)).toArray⟩
 
 /-- **Copy** of the cells `a … b` (as `Viewer.copySel`): the text (`Select.rangeText`) and the
 status (`Select.copyStatus` of its length and `PageIndex.hiddenChars`). Out: (text, status),
 (characters, hidden characters). -/
-@[export safepdf_select_lean_copy]
+@[export leanpdf_select_lean_copy]
 def copy (h : PageIndex) (a b : USize) : Array String × FloatArray :=
   let t := rangeText h.cells a.toNat b.toNat
   let hid := h.hiddenChars a.toNat b.toNat
@@ -155,11 +155,11 @@ def copy (h : PageIndex) (a b : USize) : Array String × FloatArray :=
 /-! ## Search -/
 
 /-- `Select.normQuery` as a string (the query the status line shows). -/
-@[export safepdf_select_lean_norm_query]
+@[export leanpdf_select_lean_norm_query]
 def normQueryW (q : String) : String := String.ofList (normQuery q).toList
 
 /-- Number of hits of query `q` on a page (`PageIndex.hits` of `normQuery q`). -/
-@[export safepdf_select_lean_count]
+@[export leanpdf_select_lean_count]
 def count (h : PageIndex) (q : String) : USize := satU (h.hits (normQuery q)).size
 
 /-- The hits of `q` on a page with their highlight boxes: per hit first, last, number of boxes,
@@ -172,14 +172,14 @@ def hitF (a b : Nat) (bs : List Box) : List Float :=
   [natF a, natF b, natF bs.length] ++ boxesF bs
 
 /-- **The hits of `q` on a page**. Out: hit count, then per hit `hitF`. -/
-@[export safepdf_select_lean_find]
+@[export leanpdf_select_lean_find]
 def find (h : PageIndex) (q : String) : FloatArray :=
   let hs := pageHits h (normQuery q)
   ⟨(natF hs.size :: hs.toList.flatMap fun (a, b, bs) => hitF a b bs).toArray⟩
 
 /-- **The hits of `q` on every page whose index is given** (highlight-all; `none`: a page whose
 index the caller does not have, skipped). Out: hit count, then per hit its page and `hitF`. -/
-@[export safepdf_select_lean_find_doc]
+@[export leanpdf_select_lean_find_doc]
 def findDoc (hs : Array (Option PageIndex)) (q : String) : FloatArray :=
   let nq := normQuery q
   let all := (hs.mapIdx fun p o => match o with
@@ -191,7 +191,7 @@ def findDoc (hs : Array (Option PageIndex)) (q : String) : FloatArray :=
 (negative: not known yet); `cur` `k + 1` for the current hit `k` on `page`, `0` for none. Out:
 kind (0 hit, 1 need the index of a page, 2 no hit), page, hit index, hits on that page,
 wrapped flag. -/
-@[export safepdf_select_lean_next_hit]
+@[export leanpdf_select_lean_next_hit]
 def nextHit (counts : FloatArray) (page cur : USize) (forward : UInt8) : FloatArray :=
   let cs : Array (Option Nat) := counts.data.map fun f => if f < 0 then none else some (natOf f)
   let cur := if cur == 0 then none else some (cur.toNat - 1)
@@ -229,7 +229,7 @@ private def tiny : Except String PageIndex :=
 /-- **Whether page point `(x, y)` lies in a glyph box** (the cursor's text test of
 `Viewer.pointerHit`: `cells.any (Links.Box.contains ·.box p)`). `1` yes, `0` no (or a refused
 coordinate). -/
-@[export safepdf_select_lean_over_text]
+@[export leanpdf_select_lean_over_text]
 def overText (h : PageIndex) (x y : Float) : UInt8 :=
   match ptOf x y with
   | some p => if h.cells.any (fun c => App.Links.Box.contains c.box p) then 1 else 0
@@ -245,7 +245,7 @@ def linksOfBoxes (boxes : FloatArray) : Array App.Links.Link :=
 
 /-- **The link at page point `(x, y)`** (`Links.linkAt`: the topmost, last in `/Annots`
 order, whose rectangle contains the point). `i + 1` for link `i`, `0` for none. -/
-@[export safepdf_select_lean_link_at]
+@[export leanpdf_select_lean_link_at]
 def linkAtW (boxes : FloatArray) (x y : Float) : USize :=
   match ptOf x y with
   | some p => match App.Links.linkAt (linksOfBoxes boxes) p with
@@ -253,7 +253,7 @@ def linkAtW (boxes : FloatArray) (x y : Float) : USize :=
     | none => 0
   | none => 0
 
-/-- An action from C (`safepdf_action_kind`: 0 go to `page`, 1 URI, 2 page not in the
+/-- An action from C (`leanpdf_action_kind`: 0 go to `page`, 1 URI, 2 page not in the
 document, 3 unresolved name, 4 other action type, else none). The destination's position plays
 no part in `Links.describe`. -/
 def actionOfC (kind page : USize) (text : String) : App.Links.Action :=
@@ -267,20 +267,20 @@ def actionOfC (kind page : USize) (text : String) : App.Links.Action :=
 
 /-- **A link's status text** (`Links.describe`, as the Tk viewer's hover and activation show
 it), with the page labels `labels` of an `n`-page document. -/
-@[export safepdf_select_lean_link_describe]
+@[export leanpdf_select_lean_link_describe]
 def describeW (kind page : USize) (text : String) (labels : Array String) (n : USize) : String :=
   App.Links.describe labels n.toNat (actionOfC kind page text)
 
 /-- **The search's work allowance at time `now`** (ms; `Budget.Allowance.start` of
 `Budget.ceilings`). Out: pages, end time (ms). -/
-@[export safepdf_select_lean_allowance_start]
+@[export leanpdf_select_lean_allowance_start]
 def allowanceStart (now : UInt64) : FloatArray :=
   let a := App.Budget.Allowance.start App.Budget.ceilings now.toNat
   ⟨#[natF a.pages, natF a.endsAt]⟩
 
 /-- **Spend one page of an allowance at time `now`** (`Budget.Allowance.spend`). Out: spent
 flag, pages, end time (unchanged when used up). -/
-@[export safepdf_select_lean_allowance_spend]
+@[export leanpdf_select_lean_allowance_spend]
 def allowanceSpend (pages endsAt now : UInt64) : FloatArray :=
   match (App.Budget.Allowance.mk pages.toNat endsAt.toNat).spend now.toNat with
   | some a => ⟨#[1, natF a.pages, natF a.endsAt]⟩

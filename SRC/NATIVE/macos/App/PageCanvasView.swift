@@ -1,10 +1,10 @@
-// PageCanvasView.swift — the pages, laid out by safepdf_view_layout and drawn from renders
+// PageCanvasView.swift — the pages, laid out by leanpdf_view_layout and drawn from renders
 // (tasks 11.3b, 11.3c1, 11.3c2). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §1 (zoom model, rotation,
 // C2 anchoring), §2 (NSScrollView page area, dark canvas around paper-white pages, sharp image
 // cross-fades over the scaled one) and §3 decision 4 (renders through the worker, callbacks on
 // the main queue).
 //
-// Layout input: each page's exact CropBox and /Rotate (safepdf_doc_page_geom), the zoom choice
+// Layout input: each page's exact CropBox and /Rotate (leanpdf_doc_page_geom), the zoom choice
 // (Toolbar.ZoomChoice), the user's rotation and the view modes (task 11.3c2: page or vertical
 // scrolling, no / odd / even spreads, right to left; in the page scroll mode only the current
 // page's spread is laid out). The current page is set by the page view controller (the Tk
@@ -12,15 +12,15 @@
 // space) are handled here, through the exported key table, while the canvas is first responder.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
-/// A `safepdf_layout`, freed when the holder goes away.
+/// A `leanpdf_layout`, freed when the holder goes away.
 final class LayoutHolder {
-    var raw: safepdf_layout
+    var raw: leanpdf_layout
 
-    init(_ raw: safepdf_layout) { self.raw = raw }
+    init(_ raw: leanpdf_layout) { self.raw = raw }
 
-    deinit { safepdf_free_layout(&raw) }
+    deinit { leanpdf_free_layout(&raw) }
 }
 
 /// A laid-out page: rectangle in scroll-region pixels, the render key and the exact view
@@ -29,7 +29,7 @@ struct PagePlace {
     let page: Int
     let pixels: CGRect
     let key: ZoomKey?       // nil: the zoom does not fit the render call (not rendered)
-    let zoom: safepdf_rat   // pixels per page unit (the base zoom, capped per page)
+    let zoom: leanpdf_rat   // pixels per page unit (the base zoom, capped per page)
     let rotation: UInt32    // degrees: page /Rotate + user rotation
     let capped: Bool
     let cropped: Bool
@@ -49,7 +49,7 @@ struct PagePlace {
 struct PageAnchor {
     let page: Int
     let q: CGPoint          // pixels from the page image's top-left
-    let zoom: safepdf_rat
+    let zoom: leanpdf_rat
     let rotation: UInt32
     let backing: CGFloat
 }
@@ -70,7 +70,7 @@ final class PageCanvasView: NSView {
     private(set) var places: [PagePlace] = []
     private var placeOf: [Int: Int] = [:]
     private var cache: [Int: (key: ZoomKey, image: CGImage)] = [:]
-    private var inflight: [Int: (key: ZoomKey, id: safepdf_request_id)] = [:]
+    private var inflight: [Int: (key: ZoomKey, id: leanpdf_request_id)] = [:]
     /// The last render error per page (the status pill shows it, task 11.3c2).
     private(set) var errors: [Int: String] = [:]
     private(set) var currentPage = 0
@@ -122,10 +122,10 @@ final class PageCanvasView: NSView {
     }
 
     /// The layout's scaling (screen pixels per point) as an exact rational.
-    var scaling: safepdf_rat { ZoomModel.scaling(laidOutBacking) }
+    var scaling: leanpdf_rat { ZoomModel.scaling(laidOutBacking) }
 
     /// The zoom choice's zoom for the current page (the layout's base zoom).
-    var baseZoom: safepdf_rat? { layout?.raw.base_zoom }
+    var baseZoom: leanpdf_rat? { layout?.raw.base_zoom }
 
     /// The percentage shown for the current zoom (subtitle).
     var shownPct: UInt32? {
@@ -143,7 +143,7 @@ final class PageCanvasView: NSView {
     /// 9.r8); cancels the previous document's requests.
     func setDocument(_ doc: Document?, canvas: CGSize) {
         if let h = renderHandle {
-            for (_, r) in inflight { safepdf_doc_cancel(h, r.id) }
+            for (_, r) in inflight { leanpdf_doc_cancel(h, r.id) }
         }
         renderSource = nil
         inflight.removeAll()
@@ -171,16 +171,16 @@ final class PageCanvasView: NSView {
         }
         let b = backing
         var geoms = doc.geometry
-        var params = safepdf_layout_params(
+        var params = leanpdf_layout_params(
             scroll: modes.scroll, spread: modes.spread,
             user_rotation: userRotation, zoom: zoomChoice,
             scaling: ZoomModel.scaling(b),
             canvas_w: UInt32(clamping: Int((canvas.width * b).rounded(.down))),
             canvas_h: UInt32(clamping: Int((canvas.height * b).rounded(.down))),
             page: min(currentPage, doc.pageCount - 1), rtl: modes.rtl)
-        var out = safepdf_layout()
-        guard safepdf_view_layout(&geoms, geoms.count, &params, &out) == 0 else {
-            onError?("The pages could not be laid out (safepdf_view_layout failed).")
+        var out = leanpdf_layout()
+        guard leanpdf_view_layout(&geoms, geoms.count, &params, &out) == 0 else {
+            onError?("The pages could not be laid out (leanpdf_view_layout failed).")
             return
         }
         let holder = LayoutHolder(out)
@@ -233,8 +233,8 @@ final class PageCanvasView: NSView {
     func page(at point: CGPoint) -> Int? {
         guard let holder = layout else { return nil }
         let b = laidOutBacking
-        var hit = safepdf_page_hit()
-        guard safepdf_view_page_at(&holder.raw, UInt64(max(0, point.x * b)), UInt64(max(0, point.y * b)),
+        var hit = leanpdf_page_hit()
+        guard leanpdf_view_page_at(&holder.raw, UInt64(max(0, point.x * b)), UInt64(max(0, point.y * b)),
                                    0, &hit) == 1 else { return nil }
         return hit.page
     }
@@ -258,8 +258,8 @@ final class PageCanvasView: NSView {
     func anchor(at point: CGPoint) -> PageAnchor? {
         guard let holder = layout else { return nil }
         let b = laidOutBacking
-        var hit = safepdf_page_hit()
-        guard safepdf_view_page_at(&holder.raw, UInt64(max(0, point.x * b)), UInt64(max(0, point.y * b)),
+        var hit = leanpdf_page_hit()
+        guard leanpdf_view_page_at(&holder.raw, UInt64(max(0, point.x * b)), UInt64(max(0, point.y * b)),
                                    0, &hit) == 1, let pl = place(ofPage: hit.page) else { return nil }
         return PageAnchor(page: hit.page,
                           q: CGPoint(x: point.x * b - pl.pixels.minX, y: point.y * b - pl.pixels.minY),
@@ -277,7 +277,7 @@ final class PageCanvasView: NSView {
     }
 
     /// The scroll position (points, top of the visible area) that shows `page` from its top
-    /// (View.topFor through safepdf_view_page_at).
+    /// (View.topFor through leanpdf_view_page_at).
     func scrollTop(forPage page: Int, viewHeight: CGFloat) -> CGFloat? {
         hitOf(page, viewHeight: viewHeight).map { CGFloat($0.top) / laidOutBacking }
     }
@@ -287,12 +287,12 @@ final class PageCanvasView: NSView {
         hitOf(page, viewHeight: viewHeight).map { CGFloat($0.bottom) / laidOutBacking }
     }
 
-    private func hitOf(_ page: Int, viewHeight: CGFloat) -> safepdf_page_hit? {
+    private func hitOf(_ page: Int, viewHeight: CGFloat) -> leanpdf_page_hit? {
         guard let holder = layout, let i = placeOf[page] else { return nil }
         let b = laidOutBacking
         let p = places[i].pixels
-        var hit = safepdf_page_hit()
-        guard safepdf_view_page_at(&holder.raw, UInt64(p.midX), UInt64(p.minY),
+        var hit = leanpdf_page_hit()
+        guard leanpdf_view_page_at(&holder.raw, UInt64(p.midX), UInt64(p.minY),
                                    UInt64(max(0, viewHeight * b)), &hit) == 1 else { return nil }
         return hit
     }
@@ -305,20 +305,20 @@ final class PageCanvasView: NSView {
         let b = laidOutBacking
         let top = UInt64(max(0, visible.minY * b))
         let bottom = UInt64(max(0, visible.maxY * b))
-        var band = safepdf_page_band()
-        guard safepdf_view_pages_in_band(&holder.raw, top, bottom, &band) == 0 else { return }
+        var band = leanpdf_page_band()
+        guard leanpdf_view_pages_in_band(&holder.raw, top, bottom, &band) == 0 else { return }
         var wanted: [Int] = []
         if let w = band.wanted { for i in 0..<band.wanted_count { wanted.append(w[i]) } }
-        safepdf_free_page_band(&band)
+        leanpdf_free_page_band(&band)
 
         let wantedSet = Set(wanted)
         let h = renderHandle ?? doc.handle
         for (page, r) in inflight where !wantedSet.contains(page) {
-            safepdf_doc_cancel(h, r.id)
+            leanpdf_doc_cancel(h, r.id)
             inflight[page] = nil
         }
         for page in wanted {
-            let prio = page == currentPage ? Int32(SAFEPDF_PRIO_CURRENT) : Int32(SAFEPDF_PRIO_VISIBLE)
+            let prio = page == currentPage ? Int32(LEANPDF_PRIO_CURRENT) : Int32(LEANPDF_PRIO_VISIBLE)
             request(page, doc: doc, priority: prio)
         }
         if let lo = wanted.min(), let hi = wanted.max() {
@@ -332,7 +332,7 @@ final class PageCanvasView: NSView {
         let h = renderHandle ?? doc.handle
         if let r = inflight[page] {
             if r.key == key { return }
-            safepdf_doc_cancel(h, r.id)
+            leanpdf_doc_cancel(h, r.id)
             inflight[page] = nil
         }
         let id = Rendering.submit(handle: h, layers: doc.layers, page: page, key: key,
@@ -372,7 +372,7 @@ final class PageCanvasView: NSView {
     @discardableResult
     func layersChanged() -> Int {
         guard document != nil, let h = renderHandle else { return 0 }
-        for (_, r) in inflight { safepdf_doc_cancel(h, r.id) }
+        for (_, r) in inflight { leanpdf_doc_cancel(h, r.id) }
         inflight.removeAll()
         for (page, entry) in cache {
             cache[page] = (ZoomKey(num: 0, den: 1, rotation: entry.key.rotation), entry.image)
@@ -391,7 +391,7 @@ final class PageCanvasView: NSView {
         guard document != nil else { return 0 }
         if source === renderSource { return 0 }
         if let h = renderHandle {
-            for (_, r) in inflight { safepdf_doc_cancel(h, r.id) }
+            for (_, r) in inflight { leanpdf_doc_cancel(h, r.id) }
         }
         renderSource = source
         onRenderSource?(source)

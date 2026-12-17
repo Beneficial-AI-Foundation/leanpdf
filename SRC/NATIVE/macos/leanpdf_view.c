@@ -1,5 +1,5 @@
 /*
- * safepdf_view.c — the C API of safepdf_view.h over the Lean exports of
+ * leanpdf_view.c — the C API of leanpdf_view.h over the Lean exports of
  * LeanPdf/Shell/FfiView.lean (task 11.3a2).
  *
  * Internal wire format (FfiView.lean): numbers cross as a Lean ByteArray of little-endian
@@ -11,7 +11,7 @@
  * borrowed parameters on @[export]); arguments built here are passed with their single
  * reference. Every result is owned here and released with lean_dec after copying out.
  */
-#include "safepdf_view.h"
+#include "leanpdf_view.h"
 
 #include <lean/lean.h>
 #include <stdlib.h>
@@ -20,50 +20,50 @@
 extern lean_object *initialize_safe_x2dpdf_LeanPdf_Shell_FfiView(uint8_t builtin);
 
 /* Lean exports (LeanPdf/Shell/FfiView.lean). */
-extern lean_object *safepdf_lean_view_constants(lean_object *u);
-extern lean_object *safepdf_lean_view_zoom_steps(lean_object *u);
-extern lean_object *safepdf_lean_view_quant(lean_object *a);
-extern lean_object *safepdf_lean_view_pct_zoom(lean_object *a);
-extern lean_object *safepdf_lean_view_zoom_pct(lean_object *a);
-extern lean_object *safepdf_lean_view_step_in(lean_object *a);
-extern lean_object *safepdf_lean_view_step_out(lean_object *a);
-extern lean_object *safepdf_lean_view_fit_zoom(lean_object *a);
-extern lean_object *safepdf_lean_view_cap_zoom(lean_object *a);
-extern lean_object *safepdf_lean_view_pixel_size(lean_object *a);
-extern lean_object *safepdf_lean_view_rotate(lean_object *a);
-extern lean_object *safepdf_lean_view_reanchor(lean_object *a);
-extern lean_object *safepdf_lean_view_spread(lean_object *a);
-extern lean_object *safepdf_lean_view_layout(lean_object *a);
-extern lean_object *safepdf_lean_view_pages_in_band(lean_object *a);
-extern lean_object *safepdf_lean_view_page_at(lean_object *a);
-extern lean_object *safepdf_lean_view_zoom_presets(lean_object *u);
-extern lean_object *safepdf_lean_view_zoom_label(uint32_t kind, uint32_t pct);
-extern lean_object *safepdf_lean_view_zoom_parse(lean_object *key);
-extern lean_object *safepdf_lean_view_zoom_with(lean_object *a);
-extern lean_object *safepdf_lean_view_choices(lean_object *u);
-extern lean_object *safepdf_lean_view_choice_modes(lean_object *a);
-extern lean_object *safepdf_lean_view_page_field(lean_object *labels, size_t page, size_t n);
-extern lean_object *safepdf_lean_view_page_entry(lean_object *labels, size_t n, size_t cur,
+extern lean_object *leanpdf_lean_view_constants(lean_object *u);
+extern lean_object *leanpdf_lean_view_zoom_steps(lean_object *u);
+extern lean_object *leanpdf_lean_view_quant(lean_object *a);
+extern lean_object *leanpdf_lean_view_pct_zoom(lean_object *a);
+extern lean_object *leanpdf_lean_view_zoom_pct(lean_object *a);
+extern lean_object *leanpdf_lean_view_step_in(lean_object *a);
+extern lean_object *leanpdf_lean_view_step_out(lean_object *a);
+extern lean_object *leanpdf_lean_view_fit_zoom(lean_object *a);
+extern lean_object *leanpdf_lean_view_cap_zoom(lean_object *a);
+extern lean_object *leanpdf_lean_view_pixel_size(lean_object *a);
+extern lean_object *leanpdf_lean_view_rotate(lean_object *a);
+extern lean_object *leanpdf_lean_view_reanchor(lean_object *a);
+extern lean_object *leanpdf_lean_view_spread(lean_object *a);
+extern lean_object *leanpdf_lean_view_layout(lean_object *a);
+extern lean_object *leanpdf_lean_view_pages_in_band(lean_object *a);
+extern lean_object *leanpdf_lean_view_page_at(lean_object *a);
+extern lean_object *leanpdf_lean_view_zoom_presets(lean_object *u);
+extern lean_object *leanpdf_lean_view_zoom_label(uint32_t kind, uint32_t pct);
+extern lean_object *leanpdf_lean_view_zoom_parse(lean_object *key);
+extern lean_object *leanpdf_lean_view_zoom_with(lean_object *a);
+extern lean_object *leanpdf_lean_view_choices(lean_object *u);
+extern lean_object *leanpdf_lean_view_choice_modes(lean_object *a);
+extern lean_object *leanpdf_lean_view_page_field(lean_object *labels, size_t page, size_t n);
+extern lean_object *leanpdf_lean_view_page_entry(lean_object *labels, size_t n, size_t cur,
                                                  lean_object *input);
-extern lean_object *safepdf_lean_view_toolbar(lean_object *u);
-extern lean_object *safepdf_lean_view_states(lean_object *a);
-extern uint32_t safepdf_lean_view_cursor_for(uint32_t mode, uint32_t hit);
-extern uint32_t safepdf_lean_view_hit_of(uint8_t mark, uint8_t link, uint8_t text);
-extern uint32_t safepdf_lean_view_mode_tool(uint32_t mode);
-extern lean_object *safepdf_lean_view_commands(lean_object *u);
-extern lean_object *safepdf_lean_view_menubar(lean_object *u);
-extern lean_object *safepdf_lean_view_overflow(lean_object *u);
-extern lean_object *safepdf_lean_view_keys(lean_object *u);
-extern lean_object *safepdf_lean_view_actions(lean_object *u);
-extern lean_object *safepdf_lean_view_app_strings(lean_object *u);
-extern lean_object *safepdf_lean_view_wheel_step(lean_object *a);
-extern lean_object *safepdf_lean_view_page_text(lean_object *labels, size_t page, size_t n);
-extern lean_object *safepdf_lean_view_history(lean_object *a);
-extern lean_object *safepdf_lean_view_to_screen(lean_object *a);
+extern lean_object *leanpdf_lean_view_toolbar(lean_object *u);
+extern lean_object *leanpdf_lean_view_states(lean_object *a);
+extern uint32_t leanpdf_lean_view_cursor_for(uint32_t mode, uint32_t hit);
+extern uint32_t leanpdf_lean_view_hit_of(uint8_t mark, uint8_t link, uint8_t text);
+extern uint32_t leanpdf_lean_view_mode_tool(uint32_t mode);
+extern lean_object *leanpdf_lean_view_commands(lean_object *u);
+extern lean_object *leanpdf_lean_view_menubar(lean_object *u);
+extern lean_object *leanpdf_lean_view_overflow(lean_object *u);
+extern lean_object *leanpdf_lean_view_keys(lean_object *u);
+extern lean_object *leanpdf_lean_view_actions(lean_object *u);
+extern lean_object *leanpdf_lean_view_app_strings(lean_object *u);
+extern lean_object *leanpdf_lean_view_wheel_step(lean_object *a);
+extern lean_object *leanpdf_lean_view_page_text(lean_object *labels, size_t page, size_t n);
+extern lean_object *leanpdf_lean_view_history(lean_object *a);
+extern lean_object *leanpdf_lean_view_to_screen(lean_object *a);
 
 static int initialised = 0;
 
-int safepdf_view_init(void) {
+int leanpdf_view_init(void) {
     if (initialised) return 0;
     lean_object *res = initialize_safe_x2dpdf_LeanPdf_Shell_FfiView(1 /* builtin */);
     if (!lean_io_result_is_ok(res)) {
@@ -76,7 +76,7 @@ int safepdf_view_init(void) {
     return 0;
 }
 
-double safepdf_rat_to_double(safepdf_rat q) {
+double leanpdf_rat_to_double(leanpdf_rat q) {
     return q.den == 0 ? 0.0 : (double)q.num / (double)q.den;
 }
 
@@ -97,13 +97,13 @@ static void push(ints *b, int64_t x) {
     b->v[b->n++] = x;
 }
 
-static void push_rat(ints *b, safepdf_rat q) {
+static void push_rat(ints *b, leanpdf_rat q) {
     if (q.den <= 0) b->bad = 1;
     push(b, q.num);
     push(b, q.den);
 }
 
-static void push_box(ints *b, const safepdf_rat_box *bx) {
+static void push_box(ints *b, const leanpdf_rat_box *bx) {
     if (!bx) { b->bad = 1; return; }
     push_rat(b, bx->llx); push_rat(b, bx->lly); push_rat(b, bx->urx); push_rat(b, bx->ury);
 }
@@ -142,8 +142,8 @@ static uint64_t unum(lean_object *a, size_t i) {
 }
 
 /** The rational at integers i, i + 1; -1 when it was unrepresentable (0/0). */
-static int rat_at(lean_object *a, size_t i, safepdf_rat *out) {
-    safepdf_rat q = { num(a, i), num(a, i + 1) };
+static int rat_at(lean_object *a, size_t i, leanpdf_rat *out) {
+    leanpdf_rat q = { num(a, i), num(a, i + 1) };
     if (q.den <= 0) return -1;
     if (out) *out = q;
     return 0;
@@ -187,9 +187,9 @@ static long table_rows(lean_object *t, size_t k, size_t m) {
 
 /* ---------------------------------------------------------------- constants */
 
-int safepdf_view_get_constants(safepdf_view_constants *out) {
+int leanpdf_view_get_constants(leanpdf_view_constants *out) {
     if (!initialised || !out) return -1;
-    lean_object *r = safepdf_lean_view_constants(lean_box(0));
+    lean_object *r = leanpdf_lean_view_constants(lean_box(0));
     if (nums_len(r) < 8) { lean_dec(r); return -1; }
     out->margin = (uint32_t)unum(r, 0);
     out->page_gap = (uint32_t)unum(r, 1);
@@ -203,9 +203,9 @@ int safepdf_view_get_constants(safepdf_view_constants *out) {
     return 0;
 }
 
-size_t safepdf_view_zoom_steps(uint32_t *out, size_t cap) {
+size_t leanpdf_view_zoom_steps(uint32_t *out, size_t cap) {
     if (!initialised) return 0;
-    lean_object *r = safepdf_lean_view_zoom_steps(lean_box(0));
+    lean_object *r = leanpdf_lean_view_zoom_steps(lean_box(0));
     size_t n = nums_len(r);
     for (size_t i = 0; i < n && i < cap; i++) out[i] = (uint32_t)unum(r, i);
     lean_dec(r);
@@ -215,7 +215,7 @@ size_t safepdf_view_zoom_steps(uint32_t *out, size_t cap) {
 /* ---------------------------------------------------------------- zoom */
 
 /** Calls `f` and reads one rational result at integer 0. */
-static int rat_call(lean_object *(*f)(lean_object *), ints *in, safepdf_rat *out) {
+static int rat_call(lean_object *(*f)(lean_object *), ints *in, leanpdf_rat *out) {
     lean_object *r = call(f, in, 2);
     if (!r) return -1;
     int rc = rat_at(r, 0, out);
@@ -223,29 +223,29 @@ static int rat_call(lean_object *(*f)(lean_object *), ints *in, safepdf_rat *out
     return rc;
 }
 
-int safepdf_view_quant(safepdf_rat z, safepdf_rat *out) {
+int leanpdf_view_quant(leanpdf_rat z, leanpdf_rat *out) {
     ints in = {0};
     push_rat(&in, z);
-    return rat_call(safepdf_lean_view_quant, &in, out);
+    return rat_call(leanpdf_lean_view_quant, &in, out);
 }
 
-int safepdf_view_pct_zoom(uint32_t pct, safepdf_rat scaling, safepdf_rat *out) {
+int leanpdf_view_pct_zoom(uint32_t pct, leanpdf_rat scaling, leanpdf_rat *out) {
     ints in = {0};
     push(&in, pct); push_rat(&in, scaling);
-    return rat_call(safepdf_lean_view_pct_zoom, &in, out);
+    return rat_call(leanpdf_lean_view_pct_zoom, &in, out);
 }
 
-int safepdf_view_zoom_pct(safepdf_rat z, safepdf_rat scaling, uint32_t *pct) {
+int leanpdf_view_zoom_pct(leanpdf_rat z, leanpdf_rat scaling, uint32_t *pct) {
     ints in = {0};
     push_rat(&in, z); push_rat(&in, scaling);
-    lean_object *r = call(safepdf_lean_view_zoom_pct, &in, 1);
+    lean_object *r = call(leanpdf_lean_view_zoom_pct, &in, 1);
     if (!r) return -1;
     if (pct) *pct = (uint32_t)unum(r, 0);
     lean_dec(r);
     return 0;
 }
 
-static int step(lean_object *(*f)(lean_object *), safepdf_rat z, safepdf_rat scaling,
+static int step(lean_object *(*f)(lean_object *), leanpdf_rat z, leanpdf_rat scaling,
                 uint32_t *pct) {
     ints in = {0};
     push_rat(&in, z); push_rat(&in, scaling);
@@ -257,26 +257,26 @@ static int step(lean_object *(*f)(lean_object *), safepdf_rat z, safepdf_rat sca
     return found;
 }
 
-int safepdf_view_step_in(safepdf_rat z, safepdf_rat scaling, uint32_t *pct) {
-    return step(safepdf_lean_view_step_in, z, scaling, pct);
+int leanpdf_view_step_in(leanpdf_rat z, leanpdf_rat scaling, uint32_t *pct) {
+    return step(leanpdf_lean_view_step_in, z, scaling, pct);
 }
 
-int safepdf_view_step_out(safepdf_rat z, safepdf_rat scaling, uint32_t *pct) {
-    return step(safepdf_lean_view_step_out, z, scaling, pct);
+int leanpdf_view_step_out(leanpdf_rat z, leanpdf_rat scaling, uint32_t *pct) {
+    return step(leanpdf_lean_view_step_out, z, scaling, pct);
 }
 
-int safepdf_view_fit_zoom(bool width_only, uint32_t cw, uint32_t ch, safepdf_rat pw,
-                          safepdf_rat ph, safepdf_rat *out) {
+int leanpdf_view_fit_zoom(bool width_only, uint32_t cw, uint32_t ch, leanpdf_rat pw,
+                          leanpdf_rat ph, leanpdf_rat *out) {
     ints in = {0};
     push(&in, width_only); push(&in, cw); push(&in, ch); push_rat(&in, pw); push_rat(&in, ph);
-    return rat_call(safepdf_lean_view_fit_zoom, &in, out);
+    return rat_call(leanpdf_lean_view_fit_zoom, &in, out);
 }
 
-int safepdf_view_cap_zoom(uint64_t max_pixels, safepdf_rat z, uint32_t rotation,
-                          const safepdf_rat_box *box, safepdf_rat *out, bool *lowered) {
+int leanpdf_view_cap_zoom(uint64_t max_pixels, leanpdf_rat z, uint32_t rotation,
+                          const leanpdf_rat_box *box, leanpdf_rat *out, bool *lowered) {
     ints in = {0};
     push(&in, u64(max_pixels)); push_rat(&in, z); push(&in, rotation); push_box(&in, box);
-    lean_object *r = call(safepdf_lean_view_cap_zoom, &in, 3);
+    lean_object *r = call(leanpdf_lean_view_cap_zoom, &in, 3);
     if (!r) return -1;
     int rc = rat_at(r, 0, out);
     if (lowered) *lowered = num(r, 2) != 0;
@@ -284,11 +284,11 @@ int safepdf_view_cap_zoom(uint64_t max_pixels, safepdf_rat z, uint32_t rotation,
     return rc;
 }
 
-int safepdf_view_pixel_size(uint32_t side, safepdf_rat z, uint32_t rotation,
-                            const safepdf_rat_box *box, safepdf_pixel_size *out) {
+int leanpdf_view_pixel_size(uint32_t side, leanpdf_rat z, uint32_t rotation,
+                            const leanpdf_rat_box *box, leanpdf_pixel_size *out) {
     ints in = {0};
     push(&in, side); push_rat(&in, z); push(&in, rotation); push_box(&in, box);
-    lean_object *r = call(safepdf_lean_view_pixel_size, &in, 5);
+    lean_object *r = call(leanpdf_lean_view_pixel_size, &in, 5);
     if (!r) return -1;
     if (out) {
         out->width = unum(r, 0); out->height = unum(r, 1);
@@ -301,12 +301,12 @@ int safepdf_view_pixel_size(uint32_t side, safepdf_rat z, uint32_t rotation,
 
 /* ---------------------------------------------------------------- rotation, anchoring */
 
-int safepdf_view_rotation(uint32_t rotation, const safepdf_rat_box *box, safepdf_rotation_info *out) {
+int leanpdf_view_rotation(uint32_t rotation, const leanpdf_rat_box *box, leanpdf_rotation_info *out) {
     ints in = {0};
     push(&in, rotation); push_box(&in, box);
-    lean_object *r = call(safepdf_lean_view_rotate, &in, 6);
+    lean_object *r = call(leanpdf_lean_view_rotate, &in, 6);
     if (!r) return -1;
-    safepdf_rotation_info info;
+    leanpdf_rotation_info info;
     info.cw = (uint32_t)unum(r, 0);
     info.ccw = (uint32_t)unum(r, 1);
     int rc = rat_at(r, 2, &info.width) | rat_at(r, 4, &info.height);
@@ -316,14 +316,14 @@ int safepdf_view_rotation(uint32_t rotation, const safepdf_rat_box *box, safepdf
     return 0;
 }
 
-int safepdf_view_reanchor(safepdf_rat z, uint32_t rot, safepdf_rat z2, uint32_t rot2,
-                          const safepdf_rat_box *box, safepdf_rat_point q, safepdf_rat_point *out) {
+int leanpdf_view_reanchor(leanpdf_rat z, uint32_t rot, leanpdf_rat z2, uint32_t rot2,
+                          const leanpdf_rat_box *box, leanpdf_rat_point q, leanpdf_rat_point *out) {
     ints in = {0};
     push_rat(&in, z); push(&in, rot); push_rat(&in, z2); push(&in, rot2); push_box(&in, box);
     push_rat(&in, q.x); push_rat(&in, q.y);
-    lean_object *r = call(safepdf_lean_view_reanchor, &in, 4);
+    lean_object *r = call(leanpdf_lean_view_reanchor, &in, 4);
     if (!r) return -1;
-    safepdf_rat_point p;
+    leanpdf_rat_point p;
     int rc = rat_at(r, 0, &p.x) | rat_at(r, 2, &p.y);
     lean_dec(r);
     if (rc) return -1;
@@ -333,10 +333,10 @@ int safepdf_view_reanchor(safepdf_rat z, uint32_t rot, safepdf_rat z2, uint32_t 
 
 /* ---------------------------------------------------------------- spreads */
 
-int safepdf_view_spread(uint32_t spread, size_t n, size_t page, safepdf_spread_info *out) {
+int leanpdf_view_spread(uint32_t spread, size_t n, size_t page, leanpdf_spread_info *out) {
     ints in = {0};
     push(&in, spread); push(&in, u64(n)); push(&in, u64(page));
-    lean_object *r = call(safepdf_lean_view_spread, &in, 7);
+    lean_object *r = call(leanpdf_lean_view_spread, &in, 7);
     if (!r) return -1;
     if (out) {
         out->spread = unum(r, 0); out->spread_count = unum(r, 1);
@@ -349,25 +349,25 @@ int safepdf_view_spread(uint32_t spread, size_t n, size_t page, safepdf_spread_i
 
 /* ---------------------------------------------------------------- zoom choices */
 
-void safepdf_free_zoom_presets(safepdf_zoom_presets *p) {
+void leanpdf_free_zoom_presets(leanpdf_zoom_presets *p) {
     if (!p) return;
     for (size_t i = 0; i < p->count; i++) { free(p->items[i].label); free(p->items[i].key); }
     free(p->items);
     memset(p, 0, sizeof *p);
 }
 
-int safepdf_view_zoom_presets(safepdf_zoom_presets *out) {
+int leanpdf_view_zoom_presets(leanpdf_zoom_presets *out) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
     if (!initialised) return -1;
-    lean_object *t = safepdf_lean_view_zoom_presets(lean_box(0));
+    lean_object *t = leanpdf_lean_view_zoom_presets(lean_box(0));
     long rows = table_rows(t, 2, 2);
     if (rows < 0 || !(out->items = calloc(rows ? rows : 1, sizeof *out->items))) {
         lean_dec(t); return -1;
     }
     lean_object *in = lean_ctor_get(t, 0), *ss = lean_ctor_get(t, 1);
     for (long i = 0; i < rows; i++) {
-        safepdf_zoom_preset *e = &out->items[i];
+        leanpdf_zoom_preset *e = &out->items[i];
         e->choice.kind = (uint32_t)unum(in, 2 * i);
         e->choice.pct = (uint32_t)unum(in, 2 * i + 1);
         e->label = str_at(ss, 2 * i);
@@ -378,17 +378,17 @@ int safepdf_view_zoom_presets(safepdf_zoom_presets *out) {
     return 0;
 }
 
-char *safepdf_view_zoom_label(safepdf_zoom_choice c) {
+char *leanpdf_view_zoom_label(leanpdf_zoom_choice c) {
     if (!initialised) return NULL;
-    lean_object *r = safepdf_lean_view_zoom_label(c.kind, c.pct);
+    lean_object *r = leanpdf_lean_view_zoom_label(c.kind, c.pct);
     char *s = str_at(r, 0);
     lean_dec(r);
     return s;
 }
 
-int safepdf_view_zoom_parse(const char *key, safepdf_zoom_choice *out) {
+int leanpdf_view_zoom_parse(const char *key, leanpdf_zoom_choice *out) {
     if (!initialised || !key) return -1;
-    lean_object *r = safepdf_lean_view_zoom_parse(lean_mk_string(key));
+    lean_object *r = leanpdf_lean_view_zoom_parse(lean_mk_string(key));
     if (nums_len(r) < 3) { lean_dec(r); return -1; }
     int found = num(r, 0) != 0;
     if (found && out) { out->kind = (uint32_t)unum(r, 1); out->pct = (uint32_t)unum(r, 2); }
@@ -396,26 +396,26 @@ int safepdf_view_zoom_parse(const char *key, safepdf_zoom_choice *out) {
     return found;
 }
 
-int safepdf_view_zoom_with(safepdf_zoom_choice c, uint32_t cw, uint32_t ch, safepdf_rat scaling,
-                           safepdf_rat pw, safepdf_rat ph, bool portrait, safepdf_rat *out) {
+int leanpdf_view_zoom_with(leanpdf_zoom_choice c, uint32_t cw, uint32_t ch, leanpdf_rat scaling,
+                           leanpdf_rat pw, leanpdf_rat ph, bool portrait, leanpdf_rat *out) {
     ints in = {0};
     push(&in, c.kind); push(&in, c.pct); push(&in, cw); push(&in, ch);
     push_rat(&in, scaling); push_rat(&in, pw); push_rat(&in, ph); push(&in, portrait);
-    return rat_call(safepdf_lean_view_zoom_with, &in, out);
+    return rat_call(leanpdf_lean_view_zoom_with, &in, out);
 }
 
 /* ---------------------------------------------------------------- layout */
 
 #define PLACE_INTS 10
 
-void safepdf_free_layout(safepdf_layout *l) {
+void leanpdf_free_layout(leanpdf_layout *l) {
     if (!l) return;
     free(l->places);
     memset(l, 0, sizeof *l);
 }
 
-int safepdf_view_layout(const safepdf_page_geom *pages, size_t n,
-                        const safepdf_layout_params *p, safepdf_layout *out) {
+int leanpdf_view_layout(const leanpdf_page_geom *pages, size_t n,
+                        const leanpdf_layout_params *p, leanpdf_layout *out) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
     if (!p || (n && !pages)) return -1;
@@ -424,7 +424,7 @@ int safepdf_view_layout(const safepdf_page_geom *pages, size_t n,
     push(&in, p->zoom.kind); push(&in, p->zoom.pct); push_rat(&in, p->scaling);
     push(&in, p->canvas_w); push(&in, p->canvas_h); push(&in, u64(p->page)); push(&in, p->rtl);
     for (size_t i = 0; i < n; i++) { push_box(&in, &pages[i].box); push(&in, pages[i].rotate); }
-    lean_object *r = call(safepdf_lean_view_layout, &in, 5);
+    lean_object *r = call(leanpdf_lean_view_layout, &in, 5);
     if (!r) return -1;
     size_t count = unum(r, 4);
     if (rat_at(r, 0, &out->base_zoom) || nums_len(r) != 5 + PLACE_INTS * count ||
@@ -435,10 +435,10 @@ int safepdf_view_layout(const safepdf_page_geom *pages, size_t n,
     out->region_h = unum(r, 3);
     for (size_t i = 0; i < count; i++) {
         size_t o = 5 + PLACE_INTS * i;
-        safepdf_place *pl = &out->places[i];
+        leanpdf_place *pl = &out->places[i];
         pl->page = unum(r, o); pl->x = unum(r, o + 1); pl->y = unum(r, o + 2);
         pl->w = unum(r, o + 3); pl->h = unum(r, o + 4);
-        if (rat_at(r, o + 5, &pl->zoom)) { lean_dec(r); safepdf_free_layout(out); return -1; }
+        if (rat_at(r, o + 5, &pl->zoom)) { lean_dec(r); leanpdf_free_layout(out); return -1; }
         pl->rotation = (uint32_t)unum(r, o + 7);
         pl->capped = num(r, o + 8) != 0;
         pl->cropped = num(r, o + 9) != 0;
@@ -449,36 +449,36 @@ int safepdf_view_layout(const safepdf_page_geom *pages, size_t n,
 }
 
 /** Appends the places of `l` (page, x, y, w, h each). */
-static void push_places(ints *in, const safepdf_layout *l) {
+static void push_places(ints *in, const leanpdf_layout *l) {
     for (size_t i = 0; i < l->count; i++) {
-        const safepdf_place *pl = &l->places[i];
+        const leanpdf_place *pl = &l->places[i];
         push(in, u64(pl->page)); push(in, u64(pl->x)); push(in, u64(pl->y));
         push(in, u64(pl->w)); push(in, u64(pl->h));
     }
 }
 
-void safepdf_free_page_band(safepdf_page_band *b) {
+void leanpdf_free_page_band(leanpdf_page_band *b) {
     if (!b) return;
     free(b->visible);
     free(b->wanted);
     memset(b, 0, sizeof *b);
 }
 
-int safepdf_view_pages_in_band(const safepdf_layout *l, uint64_t top, uint64_t bottom,
-                               safepdf_page_band *out) {
+int leanpdf_view_pages_in_band(const leanpdf_layout *l, uint64_t top, uint64_t bottom,
+                               leanpdf_page_band *out) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
     if (!l) return -1;
     ints in = {0};
     push(&in, u64(top)); push(&in, u64(bottom)); push_places(&in, l);
-    lean_object *r = call(safepdf_lean_view_pages_in_band, &in, 1);
+    lean_object *r = call(leanpdf_lean_view_pages_in_band, &in, 1);
     if (!r) return -1;
     size_t n = nums_len(r), nv = unum(r, 0);
     if (nv > n - 1) { lean_dec(r); return -1; }
     size_t nw = n - 1 - nv;
     out->visible = malloc((nv ? nv : 1) * sizeof(size_t));
     out->wanted = malloc((nw ? nw : 1) * sizeof(size_t));
-    if (!out->visible || !out->wanted) { lean_dec(r); safepdf_free_page_band(out); return -1; }
+    if (!out->visible || !out->wanted) { lean_dec(r); leanpdf_free_page_band(out); return -1; }
     for (size_t i = 0; i < nv; i++) out->visible[i] = unum(r, 1 + i);
     for (size_t i = 0; i < nw; i++) out->wanted[i] = unum(r, 1 + nv + i);
     out->visible_count = nv;
@@ -487,12 +487,12 @@ int safepdf_view_pages_in_band(const safepdf_layout *l, uint64_t top, uint64_t b
     return 0;
 }
 
-int safepdf_view_page_at(const safepdf_layout *l, uint64_t x, uint64_t y, uint64_t view_h,
-                         safepdf_page_hit *out) {
+int leanpdf_view_page_at(const leanpdf_layout *l, uint64_t x, uint64_t y, uint64_t view_h,
+                         leanpdf_page_hit *out) {
     if (!l) return -1;
     ints in = {0};
     push(&in, u64(x)); push(&in, u64(y)); push(&in, u64(view_h)); push_places(&in, l);
-    lean_object *r = call(safepdf_lean_view_page_at, &in, 4);
+    lean_object *r = call(leanpdf_lean_view_page_at, &in, 4);
     if (!r) return -1;
     int found = num(r, 0) != 0;
     if (found && out) { out->page = unum(r, 1); out->top = unum(r, 2); out->bottom = unum(r, 3); }
@@ -502,25 +502,25 @@ int safepdf_view_page_at(const safepdf_layout *l, uint64_t x, uint64_t y, uint64
 
 /* ---------------------------------------------------------------- view choices */
 
-void safepdf_free_view_choices(safepdf_view_choices *c) {
+void leanpdf_free_view_choices(leanpdf_view_choices *c) {
     if (!c) return;
     for (size_t i = 0; i < c->count; i++) { free(c->items[i].label); free(c->items[i].key); }
     free(c->items);
     memset(c, 0, sizeof *c);
 }
 
-int safepdf_view_view_choices(safepdf_view_choices *out) {
+int leanpdf_view_view_choices(leanpdf_view_choices *out) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
     if (!initialised) return -1;
-    lean_object *t = safepdf_lean_view_choices(lean_box(0));
+    lean_object *t = leanpdf_lean_view_choices(lean_box(0));
     long rows = table_rows(t, 3, 2);
     if (rows < 0 || !(out->items = calloc(rows ? rows : 1, sizeof *out->items))) {
         lean_dec(t); return -1;
     }
     lean_object *in = lean_ctor_get(t, 0), *ss = lean_ctor_get(t, 1);
     for (long i = 0; i < rows; i++) {
-        safepdf_view_choice_item *e = &out->items[i];
+        leanpdf_view_choice_item *e = &out->items[i];
         e->choice = (uint32_t)unum(in, 3 * i);
         e->scroll = (uint32_t)unum(in, 3 * i + 1);
         e->spread = (uint32_t)unum(in, 3 * i + 2);
@@ -536,10 +536,10 @@ int safepdf_view_view_choices(safepdf_view_choices *out) {
 static lean_object *choice_call(uint32_t scroll, uint32_t spread, uint32_t choice) {
     ints in = {0};
     push(&in, scroll); push(&in, spread); push(&in, choice);
-    return call(safepdf_lean_view_choice_modes, &in, 3);
+    return call(leanpdf_lean_view_choice_modes, &in, 3);
 }
 
-uint32_t safepdf_view_choice_of_modes(uint32_t scroll, uint32_t spread) {
+uint32_t leanpdf_view_choice_of_modes(uint32_t scroll, uint32_t spread) {
     lean_object *r = choice_call(scroll, spread, 0);
     if (!r) return 0;
     uint32_t c = (uint32_t)unum(r, 0);
@@ -547,7 +547,7 @@ uint32_t safepdf_view_choice_of_modes(uint32_t scroll, uint32_t spread) {
     return c;
 }
 
-int safepdf_view_choice_modes(uint32_t choice, uint32_t spread_now, uint32_t *scroll,
+int leanpdf_view_choice_modes(uint32_t choice, uint32_t spread_now, uint32_t *scroll,
                               uint32_t *spread) {
     lean_object *r = choice_call(0, spread_now, choice);
     if (!r) return -1;
@@ -559,10 +559,10 @@ int safepdf_view_choice_modes(uint32_t choice, uint32_t spread_now, uint32_t *sc
 
 /* ---------------------------------------------------------------- page field */
 
-int safepdf_view_page_field(const char *const *labels, size_t nlabels, size_t page, size_t pages,
+int leanpdf_view_page_field(const char *const *labels, size_t nlabels, size_t page, size_t pages,
                             char **entry_text, char **of_text) {
     if (!initialised) return -1;
-    lean_object *r = safepdf_lean_view_page_field(mk_strings(labels, nlabels), page, pages);
+    lean_object *r = leanpdf_lean_view_page_field(mk_strings(labels, nlabels), page, pages);
     char *a = str_at(r, 0), *b = str_at(r, 1);
     lean_dec(r);
     if (!a || !b) { free(a); free(b); return -1; }
@@ -571,10 +571,10 @@ int safepdf_view_page_field(const char *const *labels, size_t nlabels, size_t pa
     return 0;
 }
 
-int safepdf_view_page_entry(const char *const *labels, size_t nlabels, size_t pages,
+int leanpdf_view_page_entry(const char *const *labels, size_t nlabels, size_t pages,
                             size_t current, const char *input, size_t *page) {
     if (!initialised || !input) return -1;
-    lean_object *r = safepdf_lean_view_page_entry(mk_strings(labels, nlabels), pages, current,
+    lean_object *r = leanpdf_lean_view_page_entry(mk_strings(labels, nlabels), pages, current,
                                                   lean_mk_string(input));
     if (nums_len(r) < 2) { lean_dec(r); return -1; }
     if (page) *page = unum(r, 0);
@@ -585,7 +585,7 @@ int safepdf_view_page_entry(const char *const *labels, size_t nlabels, size_t pa
 
 /* ---------------------------------------------------------------- commands */
 
-void safepdf_free_commands(safepdf_commands *c) {
+void leanpdf_free_commands(leanpdf_commands *c) {
     if (!c) return;
     for (size_t i = 0; i < c->count; i++) {
         free(c->items[i].name); free(c->items[i].label);
@@ -595,18 +595,18 @@ void safepdf_free_commands(safepdf_commands *c) {
     memset(c, 0, sizeof *c);
 }
 
-int safepdf_view_commands(safepdf_commands *out) {
+int leanpdf_view_commands(leanpdf_commands *out) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
     if (!initialised) return -1;
-    lean_object *t = safepdf_lean_view_commands(lean_box(0));
+    lean_object *t = leanpdf_lean_view_commands(lean_box(0));
     long rows = table_rows(t, 2, 4);
     if (rows < 0 || !(out->items = calloc(rows ? rows : 1, sizeof *out->items))) {
         lean_dec(t); return -1;
     }
     lean_object *in = lean_ctor_get(t, 0), *ss = lean_ctor_get(t, 1);
     for (long i = 0; i < rows; i++) {
-        safepdf_command *e = &out->items[i];
+        leanpdf_command *e = &out->items[i];
         e->id = (uint32_t)unum(in, 2 * i);
         e->accel.mods = (uint32_t)unum(in, 2 * i + 1);
         e->name = str_at(ss, 4 * i);
@@ -619,15 +619,15 @@ int safepdf_view_commands(safepdf_commands *out) {
     return 0;
 }
 
-int safepdf_view_actions(safepdf_commands *out) {
+int leanpdf_view_actions(leanpdf_commands *out) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
     if (!initialised) return -1;
-    lean_object *a = safepdf_lean_view_actions(lean_box(0));
+    lean_object *a = leanpdf_lean_view_actions(lean_box(0));
     size_t rows = lean_array_size(a) / 2;
     if (!(out->items = calloc(rows ? rows : 1, sizeof *out->items))) { lean_dec(a); return -1; }
     for (size_t i = 0; i < rows; i++) {
-        safepdf_command *e = &out->items[i];
+        leanpdf_command *e = &out->items[i];
         e->id = (uint32_t)i;
         e->name = str_at(a, 2 * i);
         e->label = str_at(a, 2 * i + 1);
@@ -641,24 +641,24 @@ int safepdf_view_actions(safepdf_commands *out) {
 
 static char *app_string(size_t i) {
     if (!initialised) return NULL;
-    lean_object *a = safepdf_lean_view_app_strings(lean_box(0));
+    lean_object *a = leanpdf_lean_view_app_strings(lean_box(0));
     char *s = str_at(a, i);
     lean_dec(a);
     return s;
 }
 
-char *safepdf_view_app_name(void) { return app_string(0); }
-char *safepdf_view_about_detail(void) { return app_string(1); }
-char *safepdf_view_app_version(void) { return app_string(2); }
+char *leanpdf_view_app_name(void) { return app_string(0); }
+char *leanpdf_view_about_detail(void) { return app_string(1); }
+char *leanpdf_view_app_version(void) { return app_string(2); }
 
 /* ---------------------------------------------------------------- menus */
 
-void safepdf_free_menu_table(safepdf_menu_table *t) {
+void leanpdf_free_menu_table(leanpdf_menu_table *t) {
     if (!t) return;
     for (size_t i = 0; i < t->menu_count; i++) free(t->menu_labels[i]);
     free(t->menu_labels);
     for (size_t i = 0; i < t->entry_count; i++) {
-        safepdf_menu_entry *e = &t->entries[i];
+        leanpdf_menu_entry *e = &t->entries[i];
         free(e->label); free(e->radio_value); free(e->accel.key); free(e->accel.shown);
     }
     free(t->entries);
@@ -666,18 +666,18 @@ void safepdf_free_menu_table(safepdf_menu_table *t) {
 }
 
 /** Fills `out` from a Lean (labels, table) pair (consumed). */
-static int menu_table(lean_object *pair, safepdf_menu_table *out) {
+static int menu_table(lean_object *pair, leanpdf_menu_table *out) {
     lean_object *labels = lean_ctor_get(pair, 0), *t = lean_ctor_get(pair, 1);
     size_t nm = lean_array_size(labels);
     long rows = table_rows(t, 5, 4);
     if (rows < 0 || !(out->menu_labels = calloc(nm ? nm : 1, sizeof(char *))) ||
         !(out->entries = calloc(rows ? rows : 1, sizeof *out->entries))) {
-        lean_dec(pair); safepdf_free_menu_table(out); return -1;
+        lean_dec(pair); leanpdf_free_menu_table(out); return -1;
     }
     for (size_t i = 0; i < nm; i++) { out->menu_labels[i] = str_at(labels, i); out->menu_count++; }
     lean_object *in = lean_ctor_get(t, 0), *ss = lean_ctor_get(t, 1);
     for (long i = 0; i < rows; i++) {
-        safepdf_menu_entry *e = &out->entries[i];
+        leanpdf_menu_entry *e = &out->entries[i];
         e->menu = (uint32_t)unum(in, 5 * i);
         e->kind = (uint32_t)unum(in, 5 * i + 1);
         e->cmd = (int32_t)num(in, 5 * i + 2);
@@ -693,39 +693,39 @@ static int menu_table(lean_object *pair, safepdf_menu_table *out) {
     return 0;
 }
 
-int safepdf_view_menubar(safepdf_menu_table *out) {
+int leanpdf_view_menubar(leanpdf_menu_table *out) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
     if (!initialised) return -1;
-    return menu_table(safepdf_lean_view_menubar(lean_box(0)), out);
+    return menu_table(leanpdf_lean_view_menubar(lean_box(0)), out);
 }
 
-int safepdf_view_overflow_menu(safepdf_menu_table *out) {
+int leanpdf_view_overflow_menu(leanpdf_menu_table *out) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
     if (!initialised) return -1;
-    return menu_table(safepdf_lean_view_overflow(lean_box(0)), out);
+    return menu_table(leanpdf_lean_view_overflow(lean_box(0)), out);
 }
 
-void safepdf_free_key_table(safepdf_key_table *t) {
+void leanpdf_free_key_table(leanpdf_key_table *t) {
     if (!t) return;
     for (size_t i = 0; i < t->count; i++) { free(t->items[i].key.key); free(t->items[i].key.shown); }
     free(t->items);
     memset(t, 0, sizeof *t);
 }
 
-int safepdf_view_keys(safepdf_key_table *out) {
+int leanpdf_view_keys(leanpdf_key_table *out) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
     if (!initialised) return -1;
-    lean_object *t = safepdf_lean_view_keys(lean_box(0));
+    lean_object *t = leanpdf_lean_view_keys(lean_box(0));
     long rows = table_rows(t, 4, 2);
     if (rows < 0 || !(out->items = calloc(rows ? rows : 1, sizeof *out->items))) {
         lean_dec(t); return -1;
     }
     lean_object *in = lean_ctor_get(t, 0), *ss = lean_ctor_get(t, 1);
     for (long i = 0; i < rows; i++) {
-        safepdf_key_binding *e = &out->items[i];
+        leanpdf_key_binding *e = &out->items[i];
         e->target_kind = (uint32_t)unum(in, 4 * i);
         e->target = (uint32_t)unum(in, 4 * i + 1);
         e->key.mods = (uint32_t)unum(in, 4 * i + 2);
@@ -740,7 +740,7 @@ int safepdf_view_keys(safepdf_key_table *out) {
 
 /* ---------------------------------------------------------------- toolbar */
 
-void safepdf_free_toolbar(safepdf_toolbar *t) {
+void leanpdf_free_toolbar(leanpdf_toolbar *t) {
     if (!t) return;
     for (size_t i = 0; i < t->count; i++) {
         free(t->items[i].id); free(t->items[i].icon); free(t->items[i].tooltip);
@@ -749,18 +749,18 @@ void safepdf_free_toolbar(safepdf_toolbar *t) {
     memset(t, 0, sizeof *t);
 }
 
-int safepdf_view_toolbar(safepdf_toolbar *out) {
+int leanpdf_view_toolbar(leanpdf_toolbar *out) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
     if (!initialised) return -1;
-    lean_object *t = safepdf_lean_view_toolbar(lean_box(0));
+    lean_object *t = leanpdf_lean_view_toolbar(lean_box(0));
     long rows = table_rows(t, 5, 3);
     if (rows < 0 || !(out->items = calloc(rows ? rows : 1, sizeof *out->items))) {
         lean_dec(t); return -1;
     }
     lean_object *in = lean_ctor_get(t, 0), *ss = lean_ctor_get(t, 1);
     for (long i = 0; i < rows; i++) {
-        safepdf_toolbar_item *e = &out->items[i];
+        leanpdf_toolbar_item *e = &out->items[i];
         e->group = (uint32_t)unum(in, 5 * i);
         e->kind = (uint32_t)unum(in, 5 * i + 1);
         e->action = (int32_t)num(in, 5 * i + 2);
@@ -775,14 +775,14 @@ int safepdf_view_toolbar(safepdf_toolbar *out) {
     return 0;
 }
 
-void safepdf_free_chrome_states(safepdf_chrome_states *s) {
+void leanpdf_free_chrome_states(leanpdf_chrome_states *s) {
     if (!s) return;
     free(s->item_enabled);
     free(s->item_visible);
     memset(s, 0, sizeof *s);
 }
 
-int safepdf_view_states(const safepdf_ctx *c, safepdf_chrome_states *out) {
+int leanpdf_view_states(const leanpdf_ctx *c, leanpdf_chrome_states *out) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
     if (!c) return -1;
@@ -793,18 +793,18 @@ int safepdf_view_states(const safepdf_ctx *c, safepdf_chrome_states *out) {
     for (size_t i = 0; i < sizeof bits / sizeof bits[0]; i++) if (bits[i]) flags |= (int64_t)1 << i;
     ints in = {0};
     push(&in, flags); push(&in, u64(c->page)); push(&in, u64(c->pages));
-    lean_object *r = call(safepdf_lean_view_states, &in, SAFEPDF_CMD_COUNT);
+    lean_object *r = call(leanpdf_lean_view_states, &in, LEANPDF_CMD_COUNT);
     if (!r) return -1;
-    size_t n = nums_len(r), items = (n - SAFEPDF_CMD_COUNT) / 2;
-    if (n != SAFEPDF_CMD_COUNT + 2 * items ||
+    size_t n = nums_len(r), items = (n - LEANPDF_CMD_COUNT) / 2;
+    if (n != LEANPDF_CMD_COUNT + 2 * items ||
         !(out->item_enabled = calloc(items ? items : 1, sizeof(bool))) ||
         !(out->item_visible = calloc(items ? items : 1, sizeof(bool)))) {
-        lean_dec(r); safepdf_free_chrome_states(out); return -1;
+        lean_dec(r); leanpdf_free_chrome_states(out); return -1;
     }
-    for (size_t i = 0; i < SAFEPDF_CMD_COUNT; i++) out->command_enabled[i] = num(r, i) != 0;
+    for (size_t i = 0; i < LEANPDF_CMD_COUNT; i++) out->command_enabled[i] = num(r, i) != 0;
     for (size_t i = 0; i < items; i++) {
-        out->item_enabled[i] = num(r, SAFEPDF_CMD_COUNT + 2 * i) != 0;
-        out->item_visible[i] = num(r, SAFEPDF_CMD_COUNT + 2 * i + 1) != 0;
+        out->item_enabled[i] = num(r, LEANPDF_CMD_COUNT + 2 * i) != 0;
+        out->item_visible[i] = num(r, LEANPDF_CMD_COUNT + 2 * i + 1) != 0;
     }
     out->item_count = items;
     lean_dec(r);
@@ -813,40 +813,40 @@ int safepdf_view_states(const safepdf_ctx *c, safepdf_chrome_states *out) {
 
 /* ---------------------------------------------------------------- pointer */
 
-uint32_t safepdf_view_hit_of(bool mark, bool link, bool text) {
-    if (!initialised) return SAFEPDF_HIT_EMPTY;
-    return safepdf_lean_view_hit_of(mark, link, text);
+uint32_t leanpdf_view_hit_of(bool mark, bool link, bool text) {
+    if (!initialised) return LEANPDF_HIT_EMPTY;
+    return leanpdf_lean_view_hit_of(mark, link, text);
 }
 
-uint32_t safepdf_view_cursor_for(uint32_t mode, uint32_t hit) {
-    if (!initialised) return SAFEPDF_CURSOR_ARROW;
-    return safepdf_lean_view_cursor_for(mode, hit);
+uint32_t leanpdf_view_cursor_for(uint32_t mode, uint32_t hit) {
+    if (!initialised) return LEANPDF_CURSOR_ARROW;
+    return leanpdf_lean_view_cursor_for(mode, hit);
 }
 
-uint32_t safepdf_view_mode_tool(uint32_t mode) {
-    if (!initialised) return SAFEPDF_TOOL_SELECT;
-    return safepdf_lean_view_mode_tool(mode);
+uint32_t leanpdf_view_mode_tool(uint32_t mode) {
+    if (!initialised) return LEANPDF_TOOL_SELECT;
+    return leanpdf_lean_view_mode_tool(mode);
 }
 
 /* ---------------------------------------------------------------- wheel (task 11.3c2) */
 
 /** A wheel-state rational: {0, 0} (a zeroed struct) is 0. */
-static safepdf_rat wheel_rat(safepdf_rat q) {
-    if (q.num == 0 && q.den == 0) return (safepdf_rat){ 0, 1 };
+static leanpdf_rat wheel_rat(leanpdf_rat q) {
+    if (q.num == 0 && q.den == 0) return (leanpdf_rat){ 0, 1 };
     return q;
 }
 
-int safepdf_view_wheel_step(const safepdf_wheel *w, uint32_t kind, int64_t delta, bool cross,
+int leanpdf_view_wheel_step(const leanpdf_wheel *w, uint32_t kind, int64_t delta, bool cross,
                             uint64_t now_ms, uint64_t top, uint64_t view, uint64_t region,
-                            safepdf_wheel *out, uint64_t *pos) {
-    if (!w || !out || kind > SAFEPDF_WHEEL_PIXEL) return -1;
+                            leanpdf_wheel *out, uint64_t *pos) {
+    if (!w || !out || kind > LEANPDF_WHEEL_PIXEL) return -1;
     ints in = {0};
     push_rat(&in, wheel_rat(w->acc)); push_rat(&in, wheel_rat(w->push)); push(&in, u64(w->last_ms));
     push(&in, kind); push(&in, delta); push(&in, cross); push(&in, u64(now_ms));
     push(&in, u64(top)); push(&in, u64(view)); push(&in, u64(region));
-    lean_object *r = call(safepdf_lean_view_wheel_step, &in, 7);
+    lean_object *r = call(leanpdf_lean_view_wheel_step, &in, 7);
     if (!r) return -1;
-    safepdf_wheel next;
+    leanpdf_wheel next;
     int act = (int)num(r, 0);
     if (rat_at(r, 2, &next.acc) != 0 || rat_at(r, 4, &next.push) != 0 || act < 0 || act > 3) {
         lean_dec(r);
@@ -861,10 +861,10 @@ int safepdf_view_wheel_step(const safepdf_wheel *w, uint32_t kind, int64_t delta
 
 /* ---------------------------------------------------------------- page text (task 11.3c2) */
 
-char *safepdf_view_page_text(const char *const *labels, size_t nlabels, size_t page,
+char *leanpdf_view_page_text(const char *const *labels, size_t nlabels, size_t page,
                              size_t pages) {
     if (!initialised) return NULL;
-    lean_object *s = safepdf_lean_view_page_text(mk_strings(labels, nlabels), page, pages);
+    lean_object *s = leanpdf_lean_view_page_text(mk_strings(labels, nlabels), page, pages);
     char *out = dup_str(s);
     lean_dec(s);
     return out;
@@ -872,30 +872,30 @@ char *safepdf_view_page_text(const char *const *labels, size_t nlabels, size_t p
 
 /* ---------------------------------------------------------------- history (task 11.3c2) */
 
-void safepdf_free_view_history(safepdf_view_history *h) {
+void leanpdf_free_view_history(leanpdf_view_history *h) {
     if (!h) return;
     free(h->back);
     free(h->fwd);
     memset(h, 0, sizeof *h);
 }
 
-static void push_loc(ints *b, safepdf_view_loc l) {
+static void push_loc(ints *b, leanpdf_view_loc l) {
     push(b, u64(l.page)); push_rat(b, l.x); push_rat(b, l.y);
 }
 
 /** The location at integers i … i + 4 of a result; -1 when a rational did not fit. */
-static int loc_at(lean_object *r, size_t i, safepdf_view_loc *out) {
+static int loc_at(lean_object *r, size_t i, leanpdf_view_loc *out) {
     out->page = (size_t)unum(r, i);
     if (rat_at(r, i + 1, &out->x) != 0 || rat_at(r, i + 3, &out->y) != 0) return -1;
     return 0;
 }
 
 /** Copies `n` locations from integer `i` on into a malloc'd array (NULL for none). */
-static int locs_at(lean_object *r, size_t i, size_t n, safepdf_view_loc **out) {
+static int locs_at(lean_object *r, size_t i, size_t n, leanpdf_view_loc **out) {
     *out = NULL;
     if (n == 0) return 0;
     if (i + 5 * n > nums_len(r)) return -1;
-    safepdf_view_loc *a = calloc(n, sizeof *a);
+    leanpdf_view_loc *a = calloc(n, sizeof *a);
     if (!a) return -1;
     for (size_t k = 0; k < n; k++) {
         if (loc_at(r, i + 5 * k, &a[k]) != 0) { free(a); return -1; }
@@ -904,11 +904,11 @@ static int locs_at(lean_object *r, size_t i, size_t n, safepdf_view_loc **out) {
     return 0;
 }
 
-int safepdf_view_history_step(uint32_t op, const safepdf_view_history *h, safepdf_view_loc cur,
-                              safepdf_view_history *out, safepdf_view_loc *target) {
+int leanpdf_view_history_step(uint32_t op, const leanpdf_view_history *h, leanpdf_view_loc cur,
+                              leanpdf_view_history *out, leanpdf_view_loc *target) {
     if (!out) return -1;
     memset(out, 0, sizeof *out);
-    if (op > SAFEPDF_HISTORY_FORWARD) return -1;
+    if (op > LEANPDF_HISTORY_FORWARD) return -1;
     size_t nb = h ? h->back_count : 0, nf = h ? h->fwd_count : 0;
     if ((nb && !h->back) || (nf && !h->fwd)) return -1;
     ints in = {0};
@@ -918,10 +918,10 @@ int safepdf_view_history_step(uint32_t op, const safepdf_view_history *h, safepd
     for (size_t i = 0; i < nb; i++) push_loc(&in, h->back[i]);
     push(&in, u64(nf));
     for (size_t i = 0; i < nf; i++) push_loc(&in, h->fwd[i]);
-    lean_object *r = call(safepdf_lean_view_history, &in, 8);
+    lean_object *r = call(leanpdf_lean_view_history, &in, 8);
     if (!r) return -1;
     int found = num(r, 0) != 0;
-    safepdf_view_loc t;
+    leanpdf_view_loc t;
     size_t nb2 = (size_t)unum(r, 6);
     size_t nf_at = 7 + 5 * nb2;
     int rc = loc_at(r, 1, &t);
@@ -934,20 +934,20 @@ int safepdf_view_history_step(uint32_t op, const safepdf_view_history *h, safepd
         rc = -1;
     }
     lean_dec(r);
-    if (rc != 0) { safepdf_free_view_history(out); return -1; }
+    if (rc != 0) { leanpdf_free_view_history(out); return -1; }
     if (target) *target = t;
     return found;
 }
 
 /* ---------------------------------------------------------------- page → screen (11.3c2) */
 
-int safepdf_view_to_screen(safepdf_rat z, uint32_t rot, const safepdf_rat_box *box,
-                           safepdf_rat_point p, safepdf_rat_point *out) {
+int leanpdf_view_to_screen(leanpdf_rat z, uint32_t rot, const leanpdf_rat_box *box,
+                           leanpdf_rat_point p, leanpdf_rat_point *out) {
     ints in = {0};
     push_rat(&in, z); push(&in, rot); push_box(&in, box); push_rat(&in, p.x); push_rat(&in, p.y);
-    lean_object *r = call(safepdf_lean_view_to_screen, &in, 4);
+    lean_object *r = call(leanpdf_lean_view_to_screen, &in, 4);
     if (!r) return -1;
-    safepdf_rat_point q;
+    leanpdf_rat_point q;
     int rc = rat_at(r, 0, &q.x) == 0 && rat_at(r, 2, &q.y) == 0 ? 0 : -1;
     lean_dec(r);
     if (rc == 0 && out) *out = q;

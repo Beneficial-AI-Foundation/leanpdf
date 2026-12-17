@@ -6,7 +6,7 @@
 //
 // While the document holds the screen without chrome (native full screen: the toolbar and the
 // title bar hide), a dark strip at the bottom of the page area reads the identity line
-// (Viewer.identityLine through safepdf_identity_line: the cleaned file name and path, never the
+// (Viewer.identityLine through leanpdf_identity_line: the cleaned file name and path, never the
 // document's /Title). The strip belongs to the window, outside the page area: the page view's
 // scroll view ends above it, so nothing the document draws can cover or imitate it in place. It
 // is shown before the window enters full screen and removed after it leaves (Viewer.setFullScreen

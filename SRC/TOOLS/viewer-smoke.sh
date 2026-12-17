@@ -3166,7 +3166,7 @@ case_begin "17.4a shipped viewer"
 #     names none, and under SAFEPDF_VIEWER_SMOKE (+ _MODE, DRIVE, PLATFORM) it neither runs a
 #     smoke step nor exits: still up after 6 s, nothing written into the smoke directory.
 #     Task 17.6: nor the C shim's macOS background-mode variables (`viewer-test` sets the
-#     shim's options through `safepdf_tk_test_options`; the shim reads no environment).
+#     shim's options through `leanpdf_tk_test_options`; the shim reads no environment).
 for v in SAFEPDF_VIEWER_SMOKE SAFEPDF_VIEWER_DRIVE SAFEPDF_VIEWER_SHOT SAFEPDF_VIEWER_PLATFORM \
     SAFEPDF_WORKER_DEADLINE_MS SAFEPDF_SMOKE_FOREGROUND SAFEPDF_SMOKE_TRACE_ACTIVATION; do
   n="$(LC_ALL=C grep -a -c "$v" "$shipped" || true)"

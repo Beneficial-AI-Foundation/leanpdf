@@ -14,7 +14,7 @@
 // Plan.md §4 S8/C7, §6 Phases 9–12; SRC/DOC/macos-design.md §3 ("Save stays in the GUI process").
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 import UniformTypeIdentifiers
 
 /// The self-test's answers to the save flow's questions and panels, in order.
@@ -132,8 +132,8 @@ extension SelfTest {
             return
         }
         waitRenders(pv)
-        check(Commands.implemented.isSuperset(of: [SAFEPDF_CMD_SAVE, SAFEPDF_CMD_SAVE_AS, SAFEPDF_CMD_IMPORT_XFDF,
-                                                   SAFEPDF_CMD_EXPORT_XFDF].map(Commands.id)),
+        check(Commands.implemented.isSuperset(of: [LEANPDF_CMD_SAVE, LEANPDF_CMD_SAVE_AS, LEANPDF_CMD_IMPORT_XFDF,
+                                                   LEANPDF_CMD_EXPORT_XFDF].map(Commands.id)),
               "Save, Save As, Import and Export XFDF are implemented")
         let n = doc0.pageCount
         let saved0 = m0.state.mark_count
@@ -143,7 +143,7 @@ extension SelfTest {
         // turned once, on the last page but at most the second.
         pv.setZoom(ZoomModel.percent(150))
         if n > 2 {
-            pv.setModes(ViewModes(scroll: SAFEPDF_SCROLL_PAGE.rawValue, spread: SAFEPDF_SPREAD_NONE.rawValue))
+            pv.setModes(ViewModes(scroll: LEANPDF_SCROLL_PAGE.rawValue, spread: LEANPDF_SPREAD_NONE.rawValue))
         }
         pv.rotate(clockwise: true)
         let page = min(1, n - 1)
@@ -164,15 +164,15 @@ extension SelfTest {
         let a = CGPoint(x: vis.minX + vis.width * 0.25, y: vis.minY + vis.height * 0.2)
         let b = CGPoint(x: vis.minX + vis.width * 0.75, y: vis.minY + vis.height * 0.2 + 30)
         guard let pa = t.page(a), let pb = t.page(b) else { check(false, "save: page points"); return }
-        let band = safepdf_box(llx: min(pa.x, pb.x), lly: min(pa.y, pb.y), urx: max(pa.x, pb.x), ury: max(pa.y, pb.y))
+        let band = leanpdf_box(llx: min(pa.x, pb.x), lly: min(pa.y, pb.y), urx: max(pa.x, pb.x), ury: max(pa.y, pb.y))
         let notePt = t.page(CGPoint(x: vis.midX, y: vis.minY + vis.height * 0.6)).map { CGPoint(x: $0.x, y: $0.y) }
         func bandRect() -> CGRect? { pv.canvas.transform(ofPage: page).map { $0.rect(band) } }
         let m0Before = bandRect().flatMap { meanColor(pv, $0) }
 
         // 1. The first Save asks Overwrite / Save As… / Cancel; Cancel writes nothing.
-        guard case .success(let hl) = m0.addHighlight(page: page, color: Int32(SAFEPDF_COLOR_RED), quads: [band]),
-              case .success = m0.addNote(page: page, color: Int32(SAFEPDF_COLOR_YELLOW), text: "self-test note",
-                                         anchor: Int32(SAFEPDF_ANCHOR_POINT), point: notePt, quads: []) else {
+        guard case .success(let hl) = m0.addHighlight(page: page, color: Int32(LEANPDF_COLOR_RED), quads: [band]),
+              case .success = m0.addNote(page: page, color: Int32(LEANPDF_COLOR_YELLOW), text: "self-test note",
+                                         anchor: Int32(LEANPDF_ANCHOR_POINT), point: notePt, quads: []) else {
             check(false, "save: add a highlight and a note")
             return
         }
@@ -229,8 +229,8 @@ extension SelfTest {
 
         // 3. A second save appends again, without a question (this session wrote the file).
         let asked = dialogs.asked.count
-        _ = m1.addNote(page: page, color: Int32(SAFEPDF_COLOR_BLUE), text: "second",
-                       anchor: Int32(SAFEPDF_ANCHOR_POINT), point: notePt.map { CGPoint(x: $0.x + 20, y: $0.y) }, quads: [])
+        _ = m1.addNote(page: page, color: Int32(LEANPDF_COLOR_BLUE), text: "second",
+                       anchor: Int32(LEANPDF_ANCHOR_POINT), point: notePt.map { CGPoint(x: $0.x + 20, y: $0.y) }, quads: [])
         result = nil
         saver.save { result = $0 }
         let second = fileBytes(copy)
@@ -248,7 +248,7 @@ extension SelfTest {
         let th = side.thumbnails
         th.scaleOverride = 2
         side.isShown = true
-        side.showPanel(SAFEPDF_PANEL_THUMBNAILS)
+        side.showPanel(LEANPDF_PANEL_THUMBNAILS)
         th.frame = NSRect(x: 0, y: 0, width: 220, height: 560)
         th.scroll.frame = th.bounds
         th.collection.layoutSubtreeIfNeeded()
@@ -305,8 +305,8 @@ extension SelfTest {
 
         // 5. Encrypted: no fresh randomness, no save.
         if doc0.encrypted, let m = pv.marks.model {
-            _ = m.addNote(page: page, color: Int32(SAFEPDF_COLOR_GREEN), text: "seedless",
-                          anchor: Int32(SAFEPDF_ANCHOR_POINT), point: notePt, quads: [])
+            _ = m.addNote(page: page, color: Int32(LEANPDF_COLOR_GREEN), text: "seedless",
+                          anchor: Int32(LEANPDF_ANCHOR_POINT), point: notePt, quads: [])
             let before = fileBytes(copy)
             saver.randomBytes = { _ in nil }
             result = nil
@@ -321,8 +321,8 @@ extension SelfTest {
 
         // 6. Changed on disk: Cancel writes nothing; Save As… writes another file.
         if let m = pv.marks.model {
-            _ = m.addNote(page: page, color: Int32(SAFEPDF_COLOR_PINK), text: "disk",
-                          anchor: Int32(SAFEPDF_ANCHOR_POINT), point: notePt, quads: [])
+            _ = m.addNote(page: page, color: Int32(LEANPDF_COLOR_PINK), text: "disk",
+                          anchor: Int32(LEANPDF_ANCHOR_POINT), point: notePt, quads: [])
             let opened = fileBytes(copy)
             if let fh = FileHandle(forWritingAtPath: copy) {
                 fh.seekToEndOfFile()
@@ -352,8 +352,8 @@ extension SelfTest {
 
         // 7. The unsaved-marks question: Cancel, Don't Save, Save; a failed save aborts.
         if let m = pv.marks.model, let cur = host.pdf?.url.path {
-            _ = m.addNote(page: page, color: Int32(SAFEPDF_COLOR_YELLOW), text: "unsaved",
-                          anchor: Int32(SAFEPDF_ANCHOR_POINT), point: notePt, quads: [])
+            _ = m.addNote(page: page, color: Int32(LEANPDF_COLOR_YELLOW), text: "unsaved",
+                          anchor: Int32(LEANPDF_ANCHOR_POINT), point: notePt, quads: [])
             let disk = fileBytes(cur)
             var go: Bool? = nil
             dialogs.answers = ["cancel"]

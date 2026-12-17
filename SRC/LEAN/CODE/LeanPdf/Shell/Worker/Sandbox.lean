@@ -43,24 +43,24 @@ so this module must not be imported by `LeanPdf.lean`, the inspector or the test
 namespace LeanPdf.Shell.Worker.Sandbox
 
 /-- Raw binding: the number of entries in the process environment (`environ`). -/
-@[extern "safepdf_worker_env_count"]
+@[extern "leanpdf_worker_env_count"]
 opaque envCount : IO UInt32
 
 /-- Raw binding: **confine the process for good** (macOS `sandbox_init`, Linux seccomp with
 `PR_SET_NO_NEW_PRIVS`). Returns a one-line description of the mechanism; throws when the
 sandbox cannot be installed or the platform has none. Irreversible. -/
-@[extern "safepdf_worker_confine"]
+@[extern "leanpdf_worker_confine"]
 opaque confine : IO String
 
 /-- Raw binding (task 12.3): install the memory ceiling `memBytes` (0: none) and the CPU time
 per request `cpuS` (seconds, 0: none); see `SRC/NATIVE/c/worker_sandbox.c`. Returns a one-line
 description; throws when a fence cannot be installed. -/
-@[extern "safepdf_worker_fence"]
+@[extern "leanpdf_worker_fence"]
 opaque fenceRaw (memBytes : UInt64) (cpuS : UInt32) : IO String
 
 /-- Raw binding (task 12.3): re-arm the CPU fence (soft `RLIMIT_CPU` = CPU time used so far +
 the per-request seconds + 1); does nothing without a CPU fence. -/
-@[extern "safepdf_worker_arm_cpu"]
+@[extern "leanpdf_worker_arm_cpu"]
 opaque armCpu : IO Unit
 
 end LeanPdf.Shell.Worker.Sandbox

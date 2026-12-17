@@ -14,7 +14,7 @@
 // history), a layers toggle re-renders the pages and the thumbnails.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 final class SidebarViewController: NSViewController {
     let thumbnails = ThumbnailsPanel(frame: NSRect(x: 0, y: 0, width: 220, height: 560))
@@ -26,27 +26,27 @@ final class SidebarViewController: NSViewController {
     private let heading = NSTextField(labelWithString: "")
     private let container = NSView()
     /// The panels each switcher segment shows now (Sidebar.buttons).
-    private(set) var buttons: [safepdf_panel] = [SAFEPDF_PANEL_THUMBNAILS]
+    private(set) var buttons: [leanpdf_panel] = [LEANPDF_PANEL_THUMBNAILS]
     /// What the document has (Sidebar.Content).
     private(set) var content = SidebarRules.content(outline: false, attachments: false, layers: false)
     /// The panel shown in the sidebar.
-    private(set) var panel = SAFEPDF_PANEL_THUMBNAILS
+    private(set) var panel = LEANPDF_PANEL_THUMBNAILS
     /// The reopen after Save (task 11.3e2): keep the sidebar as it was; the panel it showed (nil:
     /// it was closed).
     private var keeping = false
-    private var keepOnLoad: safepdf_panel?
+    private var keepOnLoad: leanpdf_panel?
     /// The last panel the user chose (Sidebar.pick's `last`; the outline at first).
-    private(set) var lastChosen = SAFEPDF_PANEL_OUTLINE
+    private(set) var lastChosen = LEANPDF_PANEL_OUTLINE
     private(set) weak var document: Document?
     private weak var pages: PageViewController?
     /// Requests for the panels' content still outstanding (outline, attachments, layers).
     private(set) var pending = 0
     /// The panel the document's page mode opened (nil: closed), once known.
-    private(set) var loadPanel: safepdf_panel?
+    private(set) var loadPanel: leanpdf_panel?
     /// Whether the sidebar is shown (the window sets it; thumbnails render only then).
     var isShown = false { didSet { updateActive() } }
     /// The panels' content arrived: the window opens the sidebar on the panel (nil: closed).
-    var onLoaded: ((safepdf_panel?) -> Void)?
+    var onLoaded: ((leanpdf_panel?) -> Void)?
     /// A status message for the pill.
     var onStatus: ((String) -> Void)?
     /// An external link (an outline URI item): the window asks before copying it.
@@ -89,15 +89,15 @@ final class SidebarViewController: NSViewController {
         }
         view = v
         rebuildSwitcher()
-        showPanel(SAFEPDF_PANEL_THUMBNAILS)
+        showPanel(LEANPDF_PANEL_THUMBNAILS)
     }
 
     /// The view of a panel.
-    func view(of p: safepdf_panel) -> NSView {
+    func view(of p: leanpdf_panel) -> NSView {
         switch p {
-        case SAFEPDF_PANEL_OUTLINE: return outline
-        case SAFEPDF_PANEL_ATTACHMENTS: return attachments
-        case SAFEPDF_PANEL_LAYERS: return layers
+        case LEANPDF_PANEL_OUTLINE: return outline
+        case LEANPDF_PANEL_ATTACHMENTS: return attachments
+        case LEANPDF_PANEL_LAYERS: return layers
         default: return thumbnails
         }
     }
@@ -189,7 +189,7 @@ final class SidebarViewController: NSViewController {
     /// selected and shown, and the pill describes it. The attachment is never opened.
     func revealAttachment(_ i: Int) {
         guard attachments.rows.indices.contains(i) else { return }
-        if SidebarRules.available(SAFEPDF_PANEL_ATTACHMENTS, content) { choose(SAFEPDF_PANEL_ATTACHMENTS) }
+        if SidebarRules.available(LEANPDF_PANEL_ATTACHMENTS, content) { choose(LEANPDF_PANEL_ATTACHMENTS) }
         if let onReveal { onReveal() } else { isShown = true }
         attachments.select(i)
         status(attachments.selectedText(i))
@@ -205,10 +205,10 @@ final class SidebarViewController: NSViewController {
     func activate(_ a: NavAction) {
         guard let pv = pages, let doc = document else { return }
         switch a.kind {
-        case SAFEPDF_ACTION_GOTO:
+        case LEANPDF_ACTION_GOTO:
             pv.jump(to: a.page, left: a.left.map(Core.rat), top: a.top.map(Core.rat))
             onChange?()
-        case SAFEPDF_ACTION_URI where onExternalLink != nil:
+        case LEANPDF_ACTION_URI where onExternalLink != nil:
             onExternalLink?(a.text)
         default:
             status(SidebarRules.describe(a, labels: doc.labels, pages: doc.pageCount))
@@ -236,7 +236,7 @@ final class SidebarViewController: NSViewController {
     // MARK: panels
 
     /// The panel the toggle opens (Sidebar.pick).
-    var togglePanel: safepdf_panel { SidebarRules.pick(last: lastChosen, content) }
+    var togglePanel: leanpdf_panel { SidebarRules.pick(last: lastChosen, content) }
 
     /// Rebuilds the switcher: one segment per panel the document has (Sidebar.buttons).
     private func rebuildSwitcher() {
@@ -248,7 +248,7 @@ final class SidebarViewController: NSViewController {
             switcher.setToolTip(p.tip, forSegment: i)
             switcher.setWidth(36, forSegment: i)
         }
-        if !buttons.contains(panel) { showPanel(SAFEPDF_PANEL_THUMBNAILS) }
+        if !buttons.contains(panel) { showPanel(LEANPDF_PANEL_THUMBNAILS) }
         switcher.selectedSegment = buttons.firstIndex(of: panel) ?? 0
     }
 
@@ -259,14 +259,14 @@ final class SidebarViewController: NSViewController {
     }
 
     /// The user chose a panel (the switcher, the toggle): it is shown and remembered.
-    func choose(_ p: safepdf_panel) {
+    func choose(_ p: leanpdf_panel) {
         lastChosen = p
         showPanel(p)
     }
 
     /// Shows panel `p` (thumbnails when the document does not have it).
-    func showPanel(_ p: safepdf_panel) {
-        let q = SidebarRules.available(p, content) ? p : SAFEPDF_PANEL_THUMBNAILS
+    func showPanel(_ p: leanpdf_panel) {
+        let q = SidebarRules.available(p, content) ? p : LEANPDF_PANEL_THUMBNAILS
         panel = q
         for v in [thumbnails, outline, attachments, layers] as [NSView] { v.isHidden = v !== view(of: q) }
         heading.stringValue = SidebarRules.panels.first { $0.panel == q }?.title ?? ""
@@ -275,6 +275,6 @@ final class SidebarViewController: NSViewController {
     }
 
     private func updateActive() {
-        thumbnails.active = isShown && panel == SAFEPDF_PANEL_THUMBNAILS && document != nil
+        thumbnails.active = isShown && panel == LEANPDF_PANEL_THUMBNAILS && document != nil
     }
 }

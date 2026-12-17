@@ -1,7 +1,7 @@
 // LinkController.swift — following links on the page view (task 11.3d1). Plan.md §6 Phase 11;
 // SRC/DOC/macos-design.md §2 ("NSAlert as document-modal sheets (... external link ...)") and §3
 // decision 1: the link under a point is Links.linkAt and its status text Links.describe
-// (safepdf_select_link_at / _describe); the links come from the worker (safepdf_doc_links).
+// (leanpdf_select_link_at / _describe); the links come from the worker (leanpdf_doc_links).
 //
 // As the Tk viewer (Viewer.activate / confirmUri, SRC/DOC/viewer.md "URI links are never
 // opened"): an internal destination jumps there through the page view's jump (recorded in the
@@ -12,7 +12,7 @@
 // says so.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 @MainActor final class LinkController {
     private unowned let text: TextController
@@ -36,7 +36,7 @@ import SafePdfC
     func click(page: Int, x: Double, y: Double) {
         clicks += 1
         let token = clicks
-        text.store.withLinks(page, priority: Int32(SAFEPDF_PRIO_CURRENT)) { [weak self] outcome in
+        text.store.withLinks(page, priority: Int32(LEANPDF_PRIO_CURRENT)) { [weak self] outcome in
             guard let self, self.clicks == token, case .ready(let ls) = outcome,
                   let i = ls.index(at: x, y) else { return }
             self.activate(ls, i)
@@ -48,9 +48,9 @@ import SafePdfC
         guard i >= 0, i < ls.links.count, let pv = text.pageView, let doc = text.document else { return }
         let l = ls.links[i]
         switch l.kind {
-        case SAFEPDF_ACTION_GOTO:
+        case LEANPDF_ACTION_GOTO:
             pv.jump(to: l.page, left: l.left.map(Core.rat), top: l.top.map(Core.rat))
-        case SAFEPDF_ACTION_URI:
+        case LEANPDF_ACTION_URI:
             confirm(l.text)
         default:
             text.status(ls.describe(i, labels: doc.labels, pages: doc.pageCount))

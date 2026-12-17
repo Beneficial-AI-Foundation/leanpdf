@@ -30,7 +30,7 @@ namespace LeanPdf.Shell.App.Shim
 `argv0`, `Tcl_CreateInterp`, `Tcl_Init`, `Tk_Init`), then deletes the Tcl commands `exec`,
 `socket` and `send` (the belt of task 17.6; `send` stays only after `setTestOptions` asked for
 it). Idempotent. -/
-@[extern "safepdf_tk_init"]
+@[extern "leanpdf_tk_init"]
 opaque tkInitRaw (argv0 : @& String) : IO Unit
 
 /-- Raw binding (test executable only, task 17.6): options of the next `tkInitRaw`. `keepSend`:
@@ -39,36 +39,36 @@ do not delete Tk's `send` (the corpus driver's drive mode). `background` (macOS 
 activation calls are overridden, every toplevel is kept transparent and off screen);
 `traceActivation`: log each blocked activation call to stderr. The shipped `viewer` never calls
 it, so it reads none of the test variables these come from (task 17.4a). -/
-@[extern "safepdf_tk_test_options"]
+@[extern "leanpdf_tk_test_options"]
 opaque setTestOptions (keepSend background traceActivation : Bool) : IO Unit
 
 /-- Raw binding: evaluates a script at global level and returns the Tcl status code
 (`0` = `TCL_OK`, `1` = `TCL_ERROR`, …) with the interpreter's result string. -/
-@[extern "safepdf_tcl_eval"]
+@[extern "leanpdf_tcl_eval"]
 opaque tclEvalRaw (script : @& String) : IO (UInt32 × String)
 
 /-- Raw binding: defines the Tcl command `::safepdf::emit arg …`, which calls
 `guiDispatch #[arg, …]`. -/
-@[extern "safepdf_tk_register_emit"]
+@[extern "leanpdf_tk_register_emit"]
 opaque registerEmit : IO Unit
 
 /-- Replaces the pixels of the existing photo image `name` by a `w × h` RGBA buffer (rows top
 to bottom, 4 bytes per pixel, at least `4·w·h` bytes); resizes the photo. -/
-@[extern "safepdf_tk_photo_put"]
+@[extern "leanpdf_tk_photo_put"]
 opaque photoPut (name : @& String) (w h : UInt32) (rgba : @& ByteArray) : IO Unit
 
 /-- Runs the Tk event loop until the main window `.` is destroyed or `quit` is called. -/
-@[extern "safepdf_tk_mainloop"]
+@[extern "leanpdf_tk_mainloop"]
 opaque mainLoop : IO Unit
 
 /-- Makes `mainLoop` return after the event being processed. -/
-@[extern "safepdf_tk_quit"]
+@[extern "leanpdf_tk_quit"]
 opaque quit : IO Unit
 
 /-- Whether this process is x64 code emulated on an ARM64 machine (Windows on ARM; ledger
 Decisions 2026-12-15 (21.5b)): the document worker then runs without its dynamic-code
 mitigation. False off Windows and when Windows cannot tell. -/
-@[extern "safepdf_tk_x64_on_arm64"]
+@[extern "leanpdf_tk_x64_on_arm64"]
 opaque x64OnArm64 : IO Bool
 
 /-- The handler `guiDispatch` forwards every `::safepdf::emit` call to. -/
@@ -78,10 +78,10 @@ initialize emitHandler : IO.Ref (Array String → IO Unit) ← IO.mkRef fun _ =>
 def setEmitHandler (h : Array String → IO Unit) : IO Unit :=
   emitHandler.set h
 
-/-- Called by the shim for every `::safepdf::emit arg …` (C name `safepdf_gui_dispatch`)
+/-- Called by the shim for every `::safepdf::emit arg …` (C name `leanpdf_gui_dispatch`)
 with the argument words. An exception becomes a Tcl error in the Tk callback that emitted
 the message. -/
-@[export safepdf_gui_dispatch]
+@[export leanpdf_gui_dispatch]
 def guiDispatch (args : Array String) : IO Unit := do
   (← emitHandler.get) args
 
