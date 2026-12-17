@@ -15,7 +15,7 @@ executable so that the production `worker` has no request that opens a path, con
 spawns; it is linked with the same confinement object, compiled with the probes added.
 
 **Parent mode** `worker-probe --parent PDF` (run by `SRC/TOOLS/worker-confinement-test.sh` and
-the `worker-confinement` suite, with `SAFEPDF_PROBE_TOKEN` set in its environment):
+the `worker-confinement` suite, with `LEANPDF_PROBE_TOKEN` set in its environment):
 opens a listening TCP socket on 127.0.0.1, creates a small "user file" in the user's temporary
 directory (`IO.FS.createTempFile`), then starts itself twice and reports both:
 
@@ -83,7 +83,7 @@ switch (everywhere but Windows). -/
 opaque probeWeaken (kind : UInt32) : IO Bool
 
 /-- The environment variable the parent holds and the confined child must not see. -/
-def tokenVar : String := "SAFEPDF_PROBE_TOKEN"
+def tokenVar : String := "LEANPDF_PROBE_TOKEN"
 
 /-- The flag of the unconfined control child. -/
 def controlFlag : String := "--unconfined-control"

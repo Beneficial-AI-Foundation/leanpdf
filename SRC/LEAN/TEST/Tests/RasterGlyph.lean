@@ -30,7 +30,7 @@ fixtures of Phase 6 (`SRC/TEST/fonts/`):
   stencil shown at 3–7.3 pt) whose pixels must be within 4 levels of `mutool draw -r 72`
   (`bitmapRef`; the coverage is MuPDF's, compositing rounds differently by up to 2).
 
-Set `SAFEPDF_PPM_DIR=<dir>` to also write the rendered pages as PPM files there (and the
+Set `LEANPDF_PPM_DIR=<dir>` to also write the rendered pages as PPM files there (and the
 Type 3 pages as `glyph-t3-*.pdf`, for a pixel comparison with `mutool draw`).
 -/
 
@@ -429,13 +429,13 @@ def run : IO Nat := do
   | some img =>
     dumps := dumps.push ("t3-bitmap", img)
     let got := regionHex img bitmapRegion
-    if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+    if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
       IO.FS.writeFile (System.FilePath.mk dir / "glyph-t3-bitmap.hex") got
     let d := hexMaxDiff got bitmapRef
     if d > 4 then
       failures := failures + 1; report s!"t3-bitmap: differs from mutool by up to {d}"
   | none => failures := failures + 1; report "t3-bitmap: render failed"
-  if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+  if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
     IO.FS.createDirAll dir
     for (name, img) in dumps do
       writePpm (System.FilePath.mk dir / s!"glyph-{name}.ppm") img

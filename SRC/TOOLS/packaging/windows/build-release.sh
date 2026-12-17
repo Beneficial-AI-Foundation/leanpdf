@@ -78,7 +78,7 @@ tar -xzf "$W/in/jpeg2000-lean-$rev.tar.gz" -C "$W/jpeg2000" --strip-components=1
 printf '{"version": "1.3.0",\n "packages": [{"type": "path", "name": "jpeg2000", "dir": "%s", "inherited": false, "scope": "", "configFile": "lakefile.lean", "manifestFile": "lake-manifest.json"}]}\n' "$w/jpeg2000" > .lake/package-overrides.json
 # Set before the first `lake` call: the lakefile computes the viewer's Tk link flags when it is
 # elaborated.
-export PKG_CONFIG_PATH="$w/tcltk/lib/pkgconfig" SAFEPDF_CLANG64="$w/msys64/clang64"
+export PKG_CONFIG_PATH="$w/tcltk/lib/pkgconfig" LEANPDF_CLANG64="$w/msys64/clang64"
 lake build
 lake build viewer viewer-test tests
 
@@ -89,7 +89,7 @@ step "self-checks: every suite and the worker's confinement"
 clang -municode -O2 -Wall -o "$w/desktop.exe" SRC/TOOLS/packaging/windows/desktop.c -ladvapi32 -luser32
 on_desktop() { "$W/desktop.exe" "$1"; }   # see desktop.c
 bash_w=$(cygpath -m /usr/bin/bash.exe)
-export SAFEPDF_TIME_SCALE=3
+export LEANPDF_TIME_SCALE=3
 on_desktop "$w/lean/bin/lake.exe exe tests"
 on_desktop "$bash_w --noprofile --norc SRC/TOOLS/worker-confinement-test.sh --no-build"
 
@@ -110,7 +110,7 @@ smoke=dist/smoke
 mkdir -p $smoke/out; cp -R "$d/bin" "$d/lib" $smoke/; cp $b/viewer-test.exe $smoke/bin/
 # The viewer renders page 1 through its confined worker.
 python3 -I SRC/TOOLS/viewer-smoke-pdf.py $smoke/two.pdf
-SAFEPDF_VIEWER_VIEW=single SAFEPDF_VIEWER_SMOKE="$w/src/$smoke/out" \
+LEANPDF_VIEWER_VIEW=single LEANPDF_VIEWER_SMOKE="$w/src/$smoke/out" \
   on_desktop "$w/src/$smoke/bin/viewer-test.exe $w/src/$smoke/two.pdf"
 cat $smoke/out/state.txt
 grep -q '^title: two.pdf - page [12]/2 - SafePDF' $smoke/out/state.txt || fail "the viewer did not open the document"

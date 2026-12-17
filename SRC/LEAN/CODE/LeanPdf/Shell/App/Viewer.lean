@@ -64,7 +64,7 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   slot until it ends. `main` exits the process when the window closes instead of waiting for
   a running render.
 * **Scrolling.** The canvas has scroll bars; its scroll region is the page image plus a margin.
-  Keys (Tcl proc `::safepdf::step`): `Down`/`Up` and `Right`/`Left` scroll by a tenth of the window,
+  Keys (Tcl proc `::leanpdf::step`): `Down`/`Up` and `Right`/`Left` scroll by a tenth of the window,
   `Next`/`space` and `Prior`/`BackSpace`/`Shift+space` by a window. Past the bottom (right) edge
   they move to the top of the next page; past the top they move to the bottom of the previous
   page (page-at-a-time). The mouse wheel does the same (task 9.2, `wheel`, logic in
@@ -78,7 +78,7 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   single page, continuous, facing, continuous facing. Files open in continuous (Vertical
   Scrolling, No Spreads; task 9.r1). `computeLayout` places the pages
   (`View.layoutRows`) as `Slot`s; every page on the canvas has a white frame and its own photo
-  `::safepdf::pgN`; the current page (its spread in the facing view) is shown first, the
+  `::leanpdf::pgN`; the current page (its spread in the facing view) is shown first, the
   other pages in view and their neighbours follow (`viewChanged`, `renderMore`, workers and
   `poll`), and photos of pages out of view are deleted. In the continuous modes the
   current page is the page under the window centre, the wheel just scrolls, and paging moves by
@@ -96,7 +96,7 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   double-click selects a word; Ctrl+A the page. The selection is drawn over the page image
   (tag `sel`; the image is not re-rendered) as one translucent light-blue band per line on
   both platforms (task 10.18, `Select.selBands`: full line height, consecutive lines of a
-  paragraph touching; photo image items, `Tint`, `::safepdf::tint` of task 10.10). Ctrl+C or the
+  paragraph touching; photo image items, `Tint`, `::leanpdf::tint` of task 10.10). Ctrl+C or the
   context menu (right button) copies `Select.rangeText` to the clipboard (`clipboard append`,
   the text passed as one quoted word).
 * **Search** (Ctrl+F opens the find bar; Enter/F3 next, Shift+Enter/Shift+F3 previous, Escape
@@ -114,7 +114,7 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   mapped with `Geom.toScreen`, C2). Links (`Links.pageLinks`, read per page on first use):
   over a link the cursor is a hand and the status line shows the target (`go to page …`, or
   the full address of a URI as `Links.uriText`); a click in place on an internal link (also
-  through a named destination) jumps; a click on a URI link opens the `::safepdf::askUri`
+  through a named destination) jumps; a click on a URI link opens the `::leanpdf::askUri`
   dialog showing the exact address and, only when confirmed, copies it to the clipboard —
   nothing is ever opened or launched. Jumps (links, outline, Ctrl+G) record the previous place
   (page and scroll fractions) in a back/forward history (Alt+Left/Alt+Right, toolbar). Page
@@ -147,7 +147,7 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
 * **Dismissal** (task 10.6, rule in `Toolbar.Transient`): the note popup, the colour picker,
   the Highlight and Add text / Draw pop-overs and the go-to / find bars all close on Escape
   (the topmost one; only with none open does Escape leave full screen) and on a mouse press
-  elsewhere in the main window (`::safepdf::clickAway` on the tag `all`, `clickAway`; the
+  elsewhere in the main window (`::leanpdf::clickAway` on the tag `all`, `clickAway`; the
   press is not consumed). A press on the page keeps the tool pop-overs (their tool is in use
   there) and is the picker's own (`press`); the note closes through `noteDone … close`
   (9.r12); opening the find or go-to bar closes the other (`opening`).
@@ -155,7 +155,7 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   page count (`Toolbar.ViewChoice`, kept in sync with the View and `»` menus by
   `setViewMode` / `showViewChoice`); opening or closing the outline sidebar lays the pages out
   for the canvas's new width from inside its `<Configure>` binding (`showOutline`,
-  `::safepdf::resizeSoon`), so the page never shows at the old offset (the Page Fit flicker).
+  `::leanpdf::resizeSoon`), so the page never shows at the old offset (the Page Fit flicker).
 * **Add text and Draw** (task 9.9, PDF.js's FreeText and Ink editors; pure state in
   `Bubble.Ui`/`Bubble.EdPop`, marks in `Marks`): the toolbar's Add text and Draw buttons turn
   their mode on with a parameter pop-over `.edbar` (`drawEdPop`: colour swatches, Font size /
@@ -184,7 +184,7 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   tooltip and status hints via `keyText`, `::tk::mac::Quit` → Quit); `setIcon` sets the
   embedded `Icons` PNGs with `wm iconphoto . -default`. Task 10.9 adds the macOS
   conventions (`Menu.Cmd.macKeys`, `Menu.Action`: ⌘G / ⇧⌘G find, ⌥⌘G go to page, ⌘[ / ⌘],
-  ⌘↑ / ⌘↓, ⌃⌘S, ⌃⌘H, ⌘R / ⌘L, ⌘9) and ⌘. in the dialogs (`::safepdf::cancelBind`).
+  ⌘↑ / ⌘↓, ⌃⌘S, ⌃⌘H, ⌘R / ⌘L, ⌘9) and ⌘. in the dialogs (`::leanpdf::cancelBind`).
 * **Saving** (tasks 9.5c, 9.r2; Tk-free flow and decisions in `Save`): Ctrl+S / File → Save /
   the toolbar's Save writes the unsaved marks **into the opened file** as an incremental
   update (Plan S8/C7, Decision 2026-11-23), checked by a strict reopen and read-back, refused
@@ -199,7 +199,7 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   output with only the edits of saved marks, built in memory and reopened strictly), so an
   edit shows at once. A highlight's comment is written into it (`/Contents` + `/Popup`, as
   pdf.js); its icon is drawn by the viewer. The title starts with `* ` while there are
-  unsaved changes; Close, Quit (menu, Ctrl+Q, `::safepdf::quit`, `::tk::mac::Quit` on aqua),
+  unsaved changes; Close, Quit (menu, Ctrl+Q, `::leanpdf::quit`, `::tk::mac::Quit` on aqua),
   the window's close button and Open… ask Save / Don't Save / Cancel (`confirmDiscard`; a
   failed save or Cancel keeps the document). Writer errors go to the status line.
 * **XFDF** (task 9.11, Tk-free reader/writer in `Xfdf`): File → Import annotations… /
@@ -239,12 +239,12 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   answer within `workerDeadlineMs` (20 s) kills the worker: the page shows "rendering stopped:
   the document took too long", and the next request starts a fresh worker with the bytes
   again. Task 12.2d: renders carry the layers state (`State.oc`); the worker is started with
-  the viewer's limits and font search as flags (`workerStart`: `SAFEPDF_SUBST_FONTS=0`,
-  `$HOME`, `$SAFEPDF_FONT_DIR`); the selection/search text index (`pageIndex`) and the links
+  the viewer's limits and font search as flags (`workerStart`: `LEANPDF_SUBST_FONTS=0`,
+  `$HOME`, `$LEANPDF_FONT_DIR`); the selection/search text index (`pageIndex`) and the links
   (`linksOf`) come from the worker while the pages are rendered from the opened document
   itself (`workerForText`), asked for when a page is rendered so that pointer motion never
   waits (`wait := false`). In-process (as in task 8.8) remain: the whole viewer when the worker
-  executable is missing (status note) or `SAFEPDF_VIEWER_WORKER=0`; the text index and links
+  executable is missing (status note) or `LEANPDF_VIEWER_WORKER=0`; the text index and links
   while edited saved marks are previewed (`State.view`); the parse the GUI keeps for layout,
   page labels, open settings, attachments, the layers panel and Save (`SRC/DOC/viewer.md`).
 * **Test hooks** (task 17.4a, ledger Decisions 17.1 §8): the smoke drivers of
@@ -453,10 +453,10 @@ structure State where
   /-- The generation and query `counts` belongs to. -/
   countsKey : Option (Nat × Array Char) := none
   /-- Search hits are stippled fills (X11); `false` on Aqua, which has no stipples:
-  translucent photo fills (`::safepdf::tint`, task 10.10). The selection is a photo fill on
+  translucent photo fills (`::leanpdf::tint`, task 10.10). The selection is a photo fill on
   both (task 10.18). -/
   stipple : Bool := true
-  /-- Smoke-test output directory (`SAFEPDF_VIEWER_SMOKE`). -/
+  /-- Smoke-test output directory (`LEANPDF_VIEWER_SMOKE`). -/
   smokeDir : Option String := none
   /-- Smoke-test variant: `text` runs the selection/search steps (`smokeText`). -/
   smokeMode : String := ""
@@ -480,7 +480,7 @@ structure State where
   /-- Document generation and user rotation the thumbnails are laid out for (`none`: not
   laid out). -/
   thKey : Option (Nat × LeanPdf.Core.Doc.Rotation) := none
-  /-- Pages with a thumbnail image (photo `::safepdf::thN`), at most `Sidebar.thumbBudget`. -/
+  /-- Pages with a thumbnail image (photo `::leanpdf::thN`), at most `Sidebar.thumbBudget`. -/
   thHave : List Nat := []
   /-- Thumbnail renders running on worker threads (at most `thumbJobs`). -/
   thJobs : Array Job := #[]
@@ -542,9 +542,9 @@ structure State where
   markSel : Option Nat := none
   /-- Undo/redo history of the marks (task 10.7; `marksChanged` records every edit). -/
   markHist : Marks.History := {}
-  /-- The current highlight colour (`::safepdf::hlColor`). -/
+  /-- The current highlight colour (`::leanpdf::hlColor`). -/
   hlColor : Marks.Color := .yellow
-  /-- The pages with a photo on the canvas (task 9.3: `::safepdf::pgN`, the visible pages and
+  /-- The pages with a photo on the canvas (task 9.3: `::leanpdf::pgN`, the visible pages and
   one more on each side) and their render result before the highlights are multiplied in
   (`Marks.composite`), or the render error. -/
   photos : Array (Nat × Except String Clip.Image) := #[]
@@ -554,7 +554,7 @@ structure State where
   /-- Spread mode (task 9.3, PDF.js "No / Odd / Even Spreads"). -/
   spread : View.SpreadMode := .none
   /-- The view a file without `/PageLayout` opens in (task 9.r8): Vertical Scrolling without
-  spreads, or what `SAFEPDF_VIEWER_VIEW` asks for at start-up. -/
+  spreads, or what `LEANPDF_VIEWER_VIEW` asks for at start-up. -/
   defaultView : View.ScrollMode × View.SpreadMode := (.vertical, .none)
   /-- Spreads run right to left (task 9.r8, `/ViewerPreferences /Direction /R2L`): the first
   page of a spread is on the right. -/
@@ -704,7 +704,7 @@ structure State where
 def limits : Limits := Limits.default
 
 /-- Name of the Tk photo image that shows page `p` (task 9.3: one per page on the canvas). -/
-def photoOf (p : Nat) : String := s!"::safepdf::pg{p}"
+def photoOf (p : Nat) : String := s!"::leanpdf::pg{p}"
 
 /-- Pages up to this many pixels are prefetched (2²² ≈ 4 Mpx, e.g. Letter at 250 %). -/
 def prefetchPixels : Nat := 1 <<< 22
@@ -951,24 +951,24 @@ def photoPut (name : String) (w h : UInt32) (rgba : ByteArray) : App Unit :=
 
 /-- **Sets the Tcl variable `var` to the data `value`** (task 17.4b). A data word equal to a
 word the monitor refuses (`Effect.Tcl.forbidden`: `open`, `file`, …; e.g. a copied word, a
-title) is passed as its character codes to the constant procedure `::safepdf::setCodes`, which
+title) is passed as its character codes to the constant procedure `::leanpdf::setCodes`, which
 only builds the string (`format %c`); any other value with `set`. The variable is data for the
-constant scripts that use it (`wm title . $::safepdf::title`), never evaluated. -/
+constant scripts that use it (`wm title . $::leanpdf::title`), never evaluated. -/
 def setVar (var value : String) : App Unit := do
   if Effect.Tcl.forbidden.contains value then
-    discard <| run (["::safepdf::setCodes", var] ++ value.toList.map fun c => toString c.toNat)
+    discard <| run (["::leanpdf::setCodes", var] ++ value.toList.map fun c => toString c.toNat)
   else discard <| run ["set", var, value]
 
-#guard Menu.wordsPass (["::safepdf::setCodes", "::safepdf::title"] ++
+#guard Menu.wordsPass (["::leanpdf::setCodes", "::leanpdf::title"] ++
   "open".toList.map fun c => toString c.toNat)
 
 /-- Sets the window title (`wm title`, whose words the monitor scans deeply: the title is
-passed through `::safepdf::title`, `setVar`). -/
+passed through `::leanpdf::title`, `setVar`). -/
 def setTitle (title : String) : App Unit := do
-  setVar "::safepdf::title" title
-  discard <| script "wm title . $::safepdf::title"
+  setVar "::leanpdf::title" title
+  discard <| script "wm title . $::leanpdf::title"
 
-#guard Menu.scriptPasses "wm title . $::safepdf::title"
+#guard Menu.scriptPasses "wm title . $::leanpdf::title"
 
 /-- The platform the keys are bound and labelled for (task 9.r3; set once at start-up from
 `tk windowingsystem`, `Menu.Platform`). -/
@@ -1016,34 +1016,34 @@ option add *container 0 interactive
 /-- The constant UI setup script (no data in it). It starts with `resourceGuardScript`
 (task 8.7). Widgets: the toolbar `.bar` after PDF.js
 (task 9.7: groups `.bar.l`, `.bar.m` (centred), `.bar.r`, filled from `Toolbar.layout` by
-`buildToolbar` with the procs defined here: canvas icon buttons `::safepdf::iconButton`, the
+`buildToolbar` with the procs defined here: canvas icon buttons `::leanpdf::iconButton`, the
 page field `.bar.pg` + `.bar.of`, the zoom drop-down `.bar.zoom` + menu `.zoommenu`, the
 overflow menu `.more`), the outline sidebar `.ol` (a text widget `.ol.t` drawn as a tree),
 canvas `.c` with scroll bars `.xs`/`.ys` gridded in frame `.v`, the photo image
-`::safepdf::page` on canvas item tag `page`, status line `.status`. Key bindings on the
+`::leanpdf::page` on canvas item tag `page`, status line `.status`. Key bindings on the
 toplevel's bind tag `.`; canvas resizes are debounced and reported as `emit resize W H`.
 Colours and sizes follow PDF.js's light theme (`web/viewer.css`: toolbar `#f9f9fa`, 40 px
 high with 32 px round buttons and 16 px icons, separators, field and drop-down borders). -/
 def setupScript : String := "
-namespace eval ::safepdf { variable resizeId {}; variable query {}; variable outlineOn 0; variable panel outline }
-namespace eval ::safepdf::icon {}
+namespace eval ::leanpdf { variable resizeId {}; variable query {}; variable outlineOn 0; variable panel outline }
+namespace eval ::leanpdf::icon {}
 " ++ resourceGuardScript ++ "
 wm title . SafePDF
 wm geometry . 1200x960
 wm minsize . 480 240
-array set ::safepdf::col {
+array set ::leanpdf::col {
   bar #f9f9fa line #d7d7db ink #3b3b44 inkOff #b6b6bd hover #e4e4e9 press #d2d2d9
   toggled #dddde3 sep #d0d0d7 field #ffffff fieldLine #8f8f9d focus #0a84ff text #15141a
   body #f0f0f4 panel #ffffff tri #5b5b66 olHover #ededf1 olCur #e0e0e6 dim #5b5b66
 }
-set ::safepdf::family [font actual TkDefaultFont -family]
-font create ::safepdf::fBar -family $::safepdf::family -size -13
-font create ::safepdf::fZoom -family $::safepdf::family -size -14 -weight bold
-font create ::safepdf::fOl -family $::safepdf::family -size -13
-font create ::safepdf::fOlHead -family $::safepdf::family -size -15
-font create ::safepdf::fTri -family $::safepdf::family -size -9
+set ::leanpdf::family [font actual TkDefaultFont -family]
+font create ::leanpdf::fBar -family $::leanpdf::family -size -13
+font create ::leanpdf::fZoom -family $::leanpdf::family -size -14 -weight bold
+font create ::leanpdf::fOl -family $::leanpdf::family -size -13
+font create ::leanpdf::fOlHead -family $::leanpdf::family -size -15
+font create ::leanpdf::fTri -family $::leanpdf::family -size -9
 # A rounded rectangle (a smoothed polygon with doubled corner points).
-proc ::safepdf::rrect {c x0 y0 x1 y1 r args} {
+proc ::leanpdf::rrect {c x0 y0 x1 y1 r args} {
   set a [expr {$x0 + $r}]; set b [expr {$x1 - $r}]; set u [expr {$y0 + $r}]; set v [expr {$y1 - $r}]
   $c create polygon $a $y0 $a $y0 $b $y0 $b $y0 $x1 $y0 $x1 $u $x1 $u $x1 $v $x1 $v $x1 $y1 \\
     $b $y1 $b $y1 $a $y1 $a $y1 $x0 $y1 $x0 $v $x0 $v $x0 $u $x0 $u $x0 $y0 -smooth 1 {*}$args
@@ -1054,60 +1054,60 @@ proc ::safepdf::rrect {c x0 y0 x1 y1 r args} {
 # Task 10.c1: Tk 9 takes `#RRGGBBAA` in `photo put`; Tk 8.6 (Ubuntu's tk-dev) does not (\"can't
 # parse color\") and has no `get -withalpha`. There the fill tiles a one-pixel RGBA PNG (built
 # here; Tk 8.6 reads PNG alpha and blends partly transparent photos on X11) with `copy -to`,
-# and `::safepdf::pixel` reads a pixel back as a one-pixel PNG. Decided once, at start;
-# SAFEPDF_TINT_PNG=1 forces the Tk 8.6 paths (the smoke test runs them on Aqua).
-set ::safepdf::tintRgba [expr {![catch {
-  image create photo ::safepdf::tintProbe -width 1 -height 1
-  ::safepdf::tintProbe put {{#3874f25a}}
+# and `::leanpdf::pixel` reads a pixel back as a one-pixel PNG. Decided once, at start;
+# LEANPDF_TINT_PNG=1 forces the Tk 8.6 paths (the smoke test runs them on Aqua).
+set ::leanpdf::tintRgba [expr {![catch {
+  image create photo ::leanpdf::tintProbe -width 1 -height 1
+  ::leanpdf::tintProbe put {{#3874f25a}}
 }]}]
-catch {image delete ::safepdf::tintProbe}
-set ::safepdf::getAlpha [expr {![catch {
-  image create photo ::safepdf::tintProbe -width 1 -height 1
-  ::safepdf::tintProbe get 0 0 -withalpha
+catch {image delete ::leanpdf::tintProbe}
+set ::leanpdf::getAlpha [expr {![catch {
+  image create photo ::leanpdf::tintProbe -width 1 -height 1
+  ::leanpdf::tintProbe get 0 0 -withalpha
 }]}]
-catch {image delete ::safepdf::tintProbe}
-if {[info exists ::env(SAFEPDF_TINT_PNG)] && $::env(SAFEPDF_TINT_PNG) eq \"1\"} {
-  set ::safepdf::tintRgba 0; set ::safepdf::getAlpha 0
+catch {image delete ::leanpdf::tintProbe}
+if {[info exists ::env(LEANPDF_TINT_PNG)] && $::env(LEANPDF_TINT_PNG) eq \"1\"} {
+  set ::leanpdf::tintRgba 0; set ::leanpdf::getAlpha 0
 }
 # A PNG chunk: length, type, data, CRC-32 of type and data.
-proc ::safepdf::pngChunk {type data} {
+proc ::leanpdf::pngChunk {type data} {
   set td [encoding convertto iso8859-1 $type]$data
   return [binary format I [string length $data]]$td[binary format I [zlib crc32 $td]]
 }
 # A one-pixel PNG (8-bit RGBA, colour type 6) of colour rgb (6 hex digits) at alpha a (2 hex
 # digits).
-proc ::safepdf::rgbaPng {rgb a} {
+proc ::leanpdf::rgbaPng {rgb a} {
   scan $rgb$a %2x%2x%2x%2x r g b al
   set px [binary format c5 [list 0 $r $g $b $al]]
-  return [binary format H* 89504e470d0a1a0a][::safepdf::pngChunk IHDR [binary format IIc5 1 1 {8 6 0 0 0}]][::safepdf::pngChunk IDAT [zlib compress $px]][::safepdf::pngChunk IEND {}]
+  return [binary format H* 89504e470d0a1a0a][::leanpdf::pngChunk IHDR [binary format IIc5 1 1 {8 6 0 0 0}]][::leanpdf::pngChunk IDAT [zlib compress $px]][::leanpdf::pngChunk IEND {}]
 }
 # Fills photo img (w x h) with colour rgb at alpha a.
-proc ::safepdf::tintFill {img rgb a w h} {
-  if {$::safepdf::tintRgba} {
+proc ::leanpdf::tintFill {img rgb a w h} {
+  if {$::leanpdf::tintRgba} {
     $img put [list [list #$rgb$a]] -to 0 0 $w $h
     return
   }
-  set src ::safepdf::tintpx_${rgb}_$a
+  set src ::leanpdf::tintpx_${rgb}_$a
   if {[catch {image type $src}]} {
-    image create photo $src -format png -data [binary encode base64 [::safepdf::rgbaPng $rgb $a]]
+    image create photo $src -format png -data [binary encode base64 [::leanpdf::rgbaPng $rgb $a]]
   }
   $img copy $src -to 0 0 $w $h -compositingrule set
 }
-proc ::safepdf::tint {c x0 y0 x1 y1 rgb a tags} {
+proc ::leanpdf::tint {c x0 y0 x1 y1 rgb a tags} {
   set w [expr {$x1 - $x0}]; set h [expr {$y1 - $y0}]
   if {$w < 1 || $h < 1} return
-  set img ::safepdf::tint_${rgb}_${a}_${w}_$h
+  set img ::leanpdf::tint_${rgb}_${a}_${w}_$h
   if {[catch {image type $img}]} {
     image create photo $img -width $w -height $h
-    ::safepdf::tintFill $img $rgb $a $w $h
+    ::leanpdf::tintFill $img $rgb $a $w $h
   }
   $c create image $x0 $y0 -anchor nw -image $img -tags $tags
 }
 # The pixel (x, y) of photo img as `R G B A` (smoke probes): Tk 9's `get -withalpha`; on Tk 8.6
 # the pixel written as a one-pixel PNG and decoded (IHDR colour type, inflated IDAT; with one
 # pixel every PNG filter leaves the bytes as they are).
-proc ::safepdf::pixel {img x y} {
-  if {$::safepdf::getAlpha} { return [$img get $x $y -withalpha] }
+proc ::leanpdf::pixel {img x y} {
+  if {$::leanpdf::getAlpha} { return [$img get $x $y -withalpha] }
   set d [$img data -format png -from $x $y [expr {$x + 1}] [expr {$y + 1}]]
   if {[string range $d 1 3] ne \"PNG\"} { set d [binary decode base64 $d] }
   set i 8; set idat {}; set ct 6
@@ -1127,109 +1127,109 @@ proc ::safepdf::pixel {img x y} {
   }
 }
 # Deletes the tint photos no canvas item shows any more (after a redraw of the overlays).
-proc ::safepdf::tintGc {} {
+proc ::leanpdf::tintGc {} {
   foreach img [image names] {
-    if {[string match ::safepdf::tint_* $img] && ![image inuse $img]} { image delete $img }
+    if {[string match ::leanpdf::tint_* $img] && ![image inuse $img]} { image delete $img }
   }
 }
 # Icons (16 px, centred on a 32 px button; PDF.js's icons re-drawn, not copied). Items tagged
 # inkf are coloured through -fill, inko through -outline.
-proc ::safepdf::icon::sidebar {c} {
-  ::safepdf::rrect $c 8 9 24 23 2 -fill {} -outline black -width 1.5 -tags inko
+proc ::leanpdf::icon::sidebar {c} {
+  ::leanpdf::rrect $c 8 9 24 23 2 -fill {} -outline black -width 1.5 -tags inko
   $c create line 13 9 13 23 -width 1.5 -tags inkf
 }
-proc ::safepdf::icon::up {c} {
+proc ::leanpdf::icon::up {c} {
   $c create line 10 19 16 13 22 19 -width 1.8 -capstyle round -joinstyle round -tags inkf
 }
-proc ::safepdf::icon::down {c} {
+proc ::leanpdf::icon::down {c} {
   $c create line 10 13 16 19 22 13 -width 1.8 -capstyle round -joinstyle round -tags inkf
 }
-proc ::safepdf::icon::minus {c} { $c create line 10 16 22 16 -width 1.8 -capstyle round -tags inkf }
-proc ::safepdf::icon::plus {c} {
+proc ::leanpdf::icon::minus {c} { $c create line 10 16 22 16 -width 1.8 -capstyle round -tags inkf }
+proc ::leanpdf::icon::plus {c} {
   $c create line 10 16 22 16 -width 1.8 -capstyle round -tags inkf
   $c create line 16 10 16 22 -width 1.8 -capstyle round -tags inkf
 }
-proc ::safepdf::icon::select {c} {
+proc ::leanpdf::icon::select {c} {
   $c create line 12.5 8.5 14.5 8.5 16 10 17.5 8.5 19.5 8.5 -width 1.5 -capstyle round -joinstyle round -tags inkf
   $c create line 12.5 23.5 14.5 23.5 16 22 17.5 23.5 19.5 23.5 -width 1.5 -capstyle round -joinstyle round -tags inkf
   $c create line 16 10 16 22 -width 1.5 -tags inkf
   $c create line 13.5 16 18.5 16 -width 1.2 -capstyle round -tags inkf
 }
-proc ::safepdf::icon::highlight {c} {
+proc ::leanpdf::icon::highlight {c} {
   $c create polygon 19 8 24 13 15 22 10 17 -fill {} -outline black -width 1.5 -joinstyle round -tags inko
   $c create polygon 10 17 15 22 12 24 8 24 8 20 -fill black -outline {} -tags inkf
 }
-proc ::safepdf::icon::comment {c} {
-  ::safepdf::rrect $c 8 8 24 20 3 -fill {} -outline black -width 1.5 -tags inko
+proc ::leanpdf::icon::comment {c} {
+  ::leanpdf::rrect $c 8 8 24 20 3 -fill {} -outline black -width 1.5 -tags inko
   $c create line 12 20 12 25 17 20 -width 1.5 -joinstyle round -tags inkf
   $c create line 12 12 20 12 -width 1.2 -tags inkf
   $c create line 12 15.5 18 15.5 -width 1.2 -tags inkf
 }
-proc ::safepdf::icon::text {c} {
+proc ::leanpdf::icon::text {c} {
   $c create line 9 10 23 10 -width 2 -capstyle round -tags inkf
   $c create line 16 10 16 23 -width 2 -capstyle round -tags inkf
 }
-proc ::safepdf::icon::draw {c} {
+proc ::leanpdf::icon::draw {c} {
   $c create polygon 20 8 24 12 13 23 9 23 9 19 -fill {} -outline black -width 1.5 -joinstyle round -tags inko
   $c create line 18 10 22 14 -width 1.5 -tags inkf
 }
-proc ::safepdf::icon::image {c} {
-  ::safepdf::rrect $c 8 9 24 23 2 -fill {} -outline black -width 1.5 -tags inko
+proc ::leanpdf::icon::image {c} {
+  ::leanpdf::rrect $c 8 9 24 23 2 -fill {} -outline black -width 1.5 -tags inko
   $c create line 9 21 14 15 18 19 20 17 23 20 -width 1.5 -joinstyle round -tags inkf
   $c create oval 18 11.5 21 14.5 -fill black -outline {} -tags inkf
 }
-proc ::safepdf::icon::print {c} {
+proc ::leanpdf::icon::print {c} {
   $c create rectangle 11 8 21 13 -outline black -width 1.5 -tags inko
-  ::safepdf::rrect $c 8 13 24 21 2 -fill {} -outline black -width 1.5 -tags inko
-  $c create rectangle 11 18 21 24 -fill $::safepdf::col(bar) -outline black -width 1.5 -tags {inko paper}
+  ::leanpdf::rrect $c 8 13 24 21 2 -fill {} -outline black -width 1.5 -tags inko
+  $c create rectangle 11 18 21 24 -fill $::leanpdf::col(bar) -outline black -width 1.5 -tags {inko paper}
 }
-proc ::safepdf::icon::save {c} {
+proc ::leanpdf::icon::save {c} {
   $c create line 16 8 16 19 -width 1.6 -capstyle round -tags inkf
   $c create line 11.5 14.5 16 19 20.5 14.5 -width 1.6 -capstyle round -joinstyle round -tags inkf
   $c create line 9 19 9 24 23 24 23 19 -width 1.6 -joinstyle round -tags inkf
 }
 # Sidebar view buttons (9.r9): thumbnails, outline, attachments, layers.
-proc ::safepdf::icon::thumbs {c} {
-  ::safepdf::rrect $c 11 7 21 14.5 1.5 -fill {} -outline black -width 1.5 -tags inko
-  ::safepdf::rrect $c 11 17.5 21 25 1.5 -fill {} -outline black -width 1.5 -tags inko
+proc ::leanpdf::icon::thumbs {c} {
+  ::leanpdf::rrect $c 11 7 21 14.5 1.5 -fill {} -outline black -width 1.5 -tags inko
+  ::leanpdf::rrect $c 11 17.5 21 25 1.5 -fill {} -outline black -width 1.5 -tags inko
 }
-proc ::safepdf::icon::outline {c} {
+proc ::leanpdf::icon::outline {c} {
   foreach {x y} {8 10 11 16 11 22} {
     $c create oval $x [expr {$y - 1.2}] [expr {$x + 2.4}] [expr {$y + 1.2}] -fill black -outline {} -tags inkf
     $c create line [expr {$x + 5}] $y 24 $y -width 1.5 -capstyle round -tags inkf
   }
 }
-proc ::safepdf::icon::attach {c} {
+proc ::leanpdf::icon::attach {c} {
   $c create line 20 12 13.5 18.5 13.5 21 15.5 22.5 17.5 21.5 23 16 23.5 12 21 9 18 9 \\
     10.5 16.5 10 21 -smooth 1 -width 1.5 -capstyle round -tags inkf
 }
-proc ::safepdf::icon::layers {c} {
+proc ::leanpdf::icon::layers {c} {
   $c create polygon 16 8 24 12 16 16 8 12 -fill {} -outline black -width 1.5 -joinstyle round -tags inko
   $c create line 8 16 16 20 24 16 -width 1.5 -joinstyle round -capstyle round -tags inkf
   $c create line 8 20 16 24 24 20 -width 1.5 -joinstyle round -capstyle round -tags inkf
 }
-proc ::safepdf::icon::more {c} {
+proc ::leanpdf::icon::more {c} {
   $c create line 10 11 15 16 10 21 -width 1.6 -capstyle round -joinstyle round -tags inkf
   $c create line 17 11 22 16 17 21 -width 1.6 -capstyle round -joinstyle round -tags inkf
 }
 # Toolbar buttons: a 32 px canvas with a round background (hover, pressed, toggled as in
 # PDF.js) and an icon; disabled buttons draw the icon dimmed and ignore clicks. State in
-# ::safepdf::btn(KEY,PATH). The optional bg names the colour behind the button (col(bg)).
-set ::safepdf::tipId {}
-proc ::safepdf::iconButton {w icon tip cmd {bg bar}} {
-  canvas $w -width 32 -height 32 -background $::safepdf::col($bg) -highlightthickness 0 \\
+# ::leanpdf::btn(KEY,PATH). The optional bg names the colour behind the button (col(bg)).
+set ::leanpdf::tipId {}
+proc ::leanpdf::iconButton {w icon tip cmd {bg bar}} {
+  canvas $w -width 32 -height 32 -background $::leanpdf::col($bg) -highlightthickness 0 \\
     -borderwidth 0 -takefocus 0
-  $w create oval 1 1 31 31 -fill $::safepdf::col($bg) -outline {} -tags bg
-  ::safepdf::icon::$icon $w
-  foreach {k v} [list st normal tog 0 in 0 down 0 cmd $cmd tip $tip bg $bg] { set ::safepdf::btn($k,$w) $v }
-  bind $w <Enter> {::safepdf::btnEnter %W}
-  bind $w <Leave> {::safepdf::btnLeave %W}
-  bind $w <ButtonPress-1> {set ::safepdf::btn(down,%W) 1; ::safepdf::btnPaint %W}
-  bind $w <ButtonRelease-1> {::safepdf::btnRelease %W %x %y}
-  ::safepdf::btnPaint $w
+  $w create oval 1 1 31 31 -fill $::leanpdf::col($bg) -outline {} -tags bg
+  ::leanpdf::icon::$icon $w
+  foreach {k v} [list st normal tog 0 in 0 down 0 cmd $cmd tip $tip bg $bg] { set ::leanpdf::btn($k,$w) $v }
+  bind $w <Enter> {::leanpdf::btnEnter %W}
+  bind $w <Leave> {::leanpdf::btnLeave %W}
+  bind $w <ButtonPress-1> {set ::leanpdf::btn(down,%W) 1; ::leanpdf::btnPaint %W}
+  bind $w <ButtonRelease-1> {::leanpdf::btnRelease %W %x %y}
+  ::leanpdf::btnPaint $w
 }
-proc ::safepdf::btnPaint {w} {
-  upvar #0 ::safepdf::btn b ::safepdf::col c
+proc ::leanpdf::btnPaint {w} {
+  upvar #0 ::leanpdf::btn b ::leanpdf::col c
   set on [expr {$b(st,$w) eq {normal}}]
   if {$on && $b(down,$w) && $b(in,$w)} { set bg $c(press) } elseif {$on && $b(in,$w)} {
     set bg $c(hover) } elseif {$b(tog,$w)} { set bg $c(toggled) } else { set bg $c($b(bg,$w)) }
@@ -1239,202 +1239,202 @@ proc ::safepdf::btnPaint {w} {
   $w itemconfigure inkf -fill $ink
   $w itemconfigure inko -outline $ink
 }
-proc ::safepdf::btnEnter {w} {
-  set ::safepdf::btn(in,$w) 1
-  ::safepdf::btnPaint $w
-  after cancel $::safepdf::tipId
-  set ::safepdf::tipId [after 600 [list ::safepdf::tipShow $w]]
+proc ::leanpdf::btnEnter {w} {
+  set ::leanpdf::btn(in,$w) 1
+  ::leanpdf::btnPaint $w
+  after cancel $::leanpdf::tipId
+  set ::leanpdf::tipId [after 600 [list ::leanpdf::tipShow $w]]
 }
-proc ::safepdf::btnLeave {w} {
-  set ::safepdf::btn(in,$w) 0
-  ::safepdf::btnPaint $w
-  after cancel $::safepdf::tipId
+proc ::leanpdf::btnLeave {w} {
+  set ::leanpdf::btn(in,$w) 0
+  ::leanpdf::btnPaint $w
+  after cancel $::leanpdf::tipId
   destroy .tip
 }
-proc ::safepdf::btnRelease {w x y} {
-  set was $::safepdf::btn(down,$w)
-  set ::safepdf::btn(down,$w) 0
-  ::safepdf::btnPaint $w
+proc ::leanpdf::btnRelease {w x y} {
+  set was $::leanpdf::btn(down,$w)
+  set ::leanpdf::btn(down,$w) 0
+  ::leanpdf::btnPaint $w
   if {$was && $x >= 0 && $y >= 0 && $x < [winfo width $w] && $y < [winfo height $w]} {
-    ::safepdf::btnInvoke $w
+    ::leanpdf::btnInvoke $w
   }
 }
-proc ::safepdf::btnInvoke {w} {
-  if {$::safepdf::btn(st,$w) eq {normal}} { uplevel #0 $::safepdf::btn(cmd,$w) }
+proc ::leanpdf::btnInvoke {w} {
+  if {$::leanpdf::btn(st,$w) eq {normal}} { uplevel #0 $::leanpdf::btn(cmd,$w) }
 }
-proc ::safepdf::btnState {w {s {}}} {
-  if {$s ne {}} { set ::safepdf::btn(st,$w) $s; ::safepdf::btnPaint $w }
-  return $::safepdf::btn(st,$w)
+proc ::leanpdf::btnState {w {s {}}} {
+  if {$s ne {}} { set ::leanpdf::btn(st,$w) $s; ::leanpdf::btnPaint $w }
+  return $::leanpdf::btn(st,$w)
 }
-proc ::safepdf::btnToggled {w on} { set ::safepdf::btn(tog,$w) $on; ::safepdf::btnPaint $w }
-proc ::safepdf::tipShow {w} {
-  if {![winfo exists $w] || !$::safepdf::btn(in,$w)} return
+proc ::leanpdf::btnToggled {w on} { set ::leanpdf::btn(tog,$w) $on; ::leanpdf::btnPaint $w }
+proc ::leanpdf::tipShow {w} {
+  if {![winfo exists $w] || !$::leanpdf::btn(in,$w)} return
   destroy .tip
-  toplevel .tip -background $::safepdf::col(fieldLine) -borderwidth 0
+  toplevel .tip -background $::leanpdf::col(fieldLine) -borderwidth 0
   wm overrideredirect .tip 1
-  label .tip.l -text $::safepdf::btn(tip,$w) -font ::safepdf::fBar -background white \\
-    -foreground $::safepdf::col(text) -padx 6 -pady 3
+  label .tip.l -text $::leanpdf::btn(tip,$w) -font ::leanpdf::fBar -background white \\
+    -foreground $::leanpdf::col(text) -padx 6 -pady 3
   pack .tip.l -padx 1 -pady 1
   wm geometry .tip +[winfo rootx $w]+[expr {[winfo rooty $w] + [winfo height $w] + 6}]
 }
-proc ::safepdf::vsep {w} {
-  frame $w -width 1 -height 20 -background $::safepdf::col(sep)
+proc ::leanpdf::vsep {w} {
+  frame $w -width 1 -height 20 -background $::leanpdf::col(sep)
 }
 # Packs toolbar widget w into group frame g (w is a child of .bar, so raise it above g).
-proc ::safepdf::barPack {w g args} {
+proc ::leanpdf::barPack {w g args} {
   pack $w -in $g -side left {*}$args
   raise $w
 }
-frame .bar -background $::safepdf::col(bar) -height 40
+frame .bar -background $::leanpdf::col(bar) -height 40
 pack propagate .bar 0
-foreach g {.bar.l .bar.m .bar.r} { frame $g -background $::safepdf::col(bar) }
+foreach g {.bar.l .bar.m .bar.r} { frame $g -background $::leanpdf::col(bar) }
 pack .bar.l -side left -padx 4
 pack .bar.r -side right -padx 4
 place .bar.m -relx 0.5 -rely 0.5 -anchor center
-frame .barline -height 1 -background $::safepdf::col(line)
+frame .barline -height 1 -background $::leanpdf::col(line)
 # Page field (PDF.js #pageNumber + #numPages): Enter jumps, Escape or leaving reverts.
-proc ::safepdf::pageField {} {
-  upvar #0 ::safepdf::col c
+proc ::leanpdf::pageField {} {
+  upvar #0 ::leanpdf::col c
   canvas .bar.pg -width 56 -height 28 -background $c(bar) -highlightthickness 0 -borderwidth 0
-  ::safepdf::rrect .bar.pg 1 1 55 27 4 -fill $c(field) -outline $c(fieldLine) -tags frame
-  entry .bar.pg.e -textvariable ::safepdf::pageText -width 4 -justify right -borderwidth 0 \\
+  ::leanpdf::rrect .bar.pg 1 1 55 27 4 -fill $c(field) -outline $c(fieldLine) -tags frame
+  entry .bar.pg.e -textvariable ::leanpdf::pageText -width 4 -justify right -borderwidth 0 \\
     -relief flat -highlightthickness 0 -background $c(field) -foreground $c(text) \\
-    -disabledbackground $c(field) -font ::safepdf::fBar -insertwidth 1
+    -disabledbackground $c(field) -font ::leanpdf::fBar -insertwidth 1
   .bar.pg create window 49 14 -anchor e -window .bar.pg.e -width 42 -height 20
-  label .bar.of -text {} -background $c(bar) -foreground $c(text) -font ::safepdf::fBar
-  ::safepdf::barPack .bar.pg .bar.l -padx {6 0}
-  ::safepdf::barPack .bar.of .bar.l -padx {6 4}
+  label .bar.of -text {} -background $c(bar) -foreground $c(text) -font ::leanpdf::fBar
+  ::leanpdf::barPack .bar.pg .bar.l -padx {6 0}
+  ::leanpdf::barPack .bar.of .bar.l -padx {6 4}
   bindtags .bar.pg.e [list .bar.pg.e Entry all]
-  bind .bar.pg.e <Return> {::safepdf::emit pageEntry $::safepdf::pageText; break}
-  bind .bar.pg.e <KP_Enter> {::safepdf::emit pageEntry $::safepdf::pageText; break}
-  bind .bar.pg.e <Escape> {focus .c; ::safepdf::emit pageRevert; break}
-  bind .bar.pg.e <FocusIn> {.bar.pg itemconfigure frame -outline $::safepdf::col(focus); %W selection range 0 end}
-  bind .bar.pg.e <FocusOut> {.bar.pg itemconfigure frame -outline $::safepdf::col(fieldLine); ::safepdf::emit pageRevert}
-  bind .bar.pg.e <Control-q> {::safepdf::emit quit}
+  bind .bar.pg.e <Return> {::leanpdf::emit pageEntry $::leanpdf::pageText; break}
+  bind .bar.pg.e <KP_Enter> {::leanpdf::emit pageEntry $::leanpdf::pageText; break}
+  bind .bar.pg.e <Escape> {focus .c; ::leanpdf::emit pageRevert; break}
+  bind .bar.pg.e <FocusIn> {.bar.pg itemconfigure frame -outline $::leanpdf::col(focus); %W selection range 0 end}
+  bind .bar.pg.e <FocusOut> {.bar.pg itemconfigure frame -outline $::leanpdf::col(fieldLine); ::leanpdf::emit pageRevert}
+  bind .bar.pg.e <Control-q> {::leanpdf::emit quit}
 }
-proc ::safepdf::setPage {text of on} {
-  set ::safepdf::pageText $text
+proc ::leanpdf::setPage {text of on} {
+  set ::leanpdf::pageText $text
   .bar.of configure -text $of
   .bar.pg.e configure -state [expr {$on ? {normal} : {disabled}}]
 }
 # Zoom drop-down (PDF.js #scaleSelect): a rounded button showing the current choice; the
-# menu .zoommenu holds the choices (radio entries on ::safepdf::zoomSel).
-set ::safepdf::zoomSel auto
-set ::safepdf::zoomOn 0
-proc ::safepdf::zoomBox {} {
-  upvar #0 ::safepdf::col c
+# menu .zoommenu holds the choices (radio entries on ::leanpdf::zoomSel).
+set ::leanpdf::zoomSel auto
+set ::leanpdf::zoomOn 0
+proc ::leanpdf::zoomBox {} {
+  upvar #0 ::leanpdf::col c
   canvas .bar.zoom -width 192 -height 32 -background $c(bar) -highlightthickness 0 \\
     -borderwidth 0 -takefocus 0
-  ::safepdf::rrect .bar.zoom 1 1 191 31 15 -fill $c(field) -outline $c(fieldLine) -tags frame
-  .bar.zoom create text 16 16 -anchor w -text {} -font ::safepdf::fZoom -fill $c(text) -tags label
+  ::leanpdf::rrect .bar.zoom 1 1 191 31 15 -fill $c(field) -outline $c(fieldLine) -tags frame
+  .bar.zoom create text 16 16 -anchor w -text {} -font ::leanpdf::fZoom -fill $c(text) -tags label
   .bar.zoom create line 164 13.5 169 18.5 174 13.5 -width 1.6 -fill $c(ink) -capstyle round \\
     -joinstyle round -tags chev
-  ::safepdf::barPack .bar.zoom .bar.m -padx {8 0}
-  bind .bar.zoom <Enter> {if {$::safepdf::zoomOn} {.bar.zoom itemconfigure frame -fill $::safepdf::col(hover)}}
-  bind .bar.zoom <Leave> {.bar.zoom itemconfigure frame -fill $::safepdf::col(field)}
-  bind .bar.zoom <ButtonPress-1> ::safepdf::postZoom
+  ::leanpdf::barPack .bar.zoom .bar.m -padx {8 0}
+  bind .bar.zoom <Enter> {if {$::leanpdf::zoomOn} {.bar.zoom itemconfigure frame -fill $::leanpdf::col(hover)}}
+  bind .bar.zoom <Leave> {.bar.zoom itemconfigure frame -fill $::leanpdf::col(field)}
+  bind .bar.zoom <ButtonPress-1> ::leanpdf::postZoom
   menu .zoommenu -tearoff 0 -background white -activebackground $c(hover) \\
-    -activeforeground $c(text) -foreground $c(text) -font ::safepdf::fBar -relief solid \\
+    -activeforeground $c(text) -foreground $c(text) -font ::leanpdf::fBar -relief solid \\
     -borderwidth 1 -activeborderwidth 0 -selectcolor $c(ink)
 }
-proc ::safepdf::postZoom {} {
-  if {!$::safepdf::zoomOn} return
+proc ::leanpdf::postZoom {} {
+  if {!$::leanpdf::zoomOn} return
   tk_popup .zoommenu [winfo rootx .bar.zoom] [expr {[winfo rooty .bar.zoom] + [winfo height .bar.zoom] + 2}]
 }
-proc ::safepdf::zoomShow {label sel on} {
-  set ::safepdf::zoomOn $on
-  set ::safepdf::zoomSel $sel
+proc ::leanpdf::zoomShow {label sel on} {
+  set ::leanpdf::zoomOn $on
+  set ::leanpdf::zoomSel $sel
   .bar.zoom itemconfigure label -text $label \\
-    -fill [expr {$on ? $::safepdf::col(text) : $::safepdf::col(inkOff)}]
-  .bar.zoom itemconfigure chev -fill [expr {$on ? $::safepdf::col(ink) : $::safepdf::col(inkOff)}]
+    -fill [expr {$on ? $::leanpdf::col(text) : $::leanpdf::col(inkOff)}]
+  .bar.zoom itemconfigure chev -fill [expr {$on ? $::leanpdf::col(ink) : $::leanpdf::col(inkOff)}]
 }
 # View-mode drop-down (9.r4) next to the page count: a small rounded button with the icon of
-# the current mode (::safepdf::icon::view-KEY) and a chevron; the menu .viewmenu holds the four
-# modes (radio entries on ::safepdf::viewSel, set by Lean from the scroll and spread modes).
-proc ::safepdf::icon::view-single {c} {
+# the current mode (::leanpdf::icon::view-KEY) and a chevron; the menu .viewmenu holds the four
+# modes (radio entries on ::leanpdf::viewSel, set by Lean from the scroll and spread modes).
+proc ::leanpdf::icon::view-single {c} {
   $c create rectangle 11 8 21 24 -outline black -width 1.5 -tags inko
 }
-proc ::safepdf::icon::view-vertical {c} {
+proc ::leanpdf::icon::view-vertical {c} {
   $c create rectangle 11 6 21 14 -outline black -width 1.5 -tags inko
   $c create rectangle 11 18 21 26 -outline black -width 1.5 -tags inko
 }
-proc ::safepdf::icon::view-two {c} {
+proc ::leanpdf::icon::view-two {c} {
   $c create rectangle 7 9 15 23 -outline black -width 1.5 -tags inko
   $c create rectangle 17 9 25 23 -outline black -width 1.5 -tags inko
 }
-proc ::safepdf::icon::view-two-scroll {c} {
+proc ::leanpdf::icon::view-two-scroll {c} {
   $c create rectangle 8 6 15 14 -outline black -width 1.5 -tags inko
   $c create rectangle 17 6 24 14 -outline black -width 1.5 -tags inko
   $c create rectangle 8 18 15 26 -outline black -width 1.5 -tags inko
   $c create rectangle 17 18 24 26 -outline black -width 1.5 -tags inko
 }
-set ::safepdf::viewSel vertical
-set ::safepdf::viewOn 0
-set ::safepdf::viewShown {}
-proc ::safepdf::viewBox {} {
-  upvar #0 ::safepdf::col c
+set ::leanpdf::viewSel vertical
+set ::leanpdf::viewOn 0
+set ::leanpdf::viewShown {}
+proc ::leanpdf::viewBox {} {
+  upvar #0 ::leanpdf::col c
   canvas .bar.vmode -width 56 -height 32 -background $c(bar) -highlightthickness 0 \
     -borderwidth 0 -takefocus 0
-  ::safepdf::rrect .bar.vmode 1 1 55 31 15 -fill $c(field) -outline $c(fieldLine) -tags frame
+  ::leanpdf::rrect .bar.vmode 1 1 55 31 15 -fill $c(field) -outline $c(fieldLine) -tags frame
   .bar.vmode create line 36 13.5 40.5 18 45 13.5 -width 1.6 -fill $c(ink) -capstyle round \
     -joinstyle round -tags chev
-  ::safepdf::barPack .bar.vmode .bar.l -padx {2 0}
-  foreach {k v} {in 0 tip {}} { set ::safepdf::btn($k,.bar.vmode) $v }
+  ::leanpdf::barPack .bar.vmode .bar.l -padx {2 0}
+  foreach {k v} {in 0 tip {}} { set ::leanpdf::btn($k,.bar.vmode) $v }
   bind .bar.vmode <Enter> {
-    if {$::safepdf::viewOn} {.bar.vmode itemconfigure frame -fill $::safepdf::col(hover)}
-    set ::safepdf::btn(in,.bar.vmode) 1
-    after cancel $::safepdf::tipId
-    set ::safepdf::tipId [after 600 [list ::safepdf::tipShow .bar.vmode]]
+    if {$::leanpdf::viewOn} {.bar.vmode itemconfigure frame -fill $::leanpdf::col(hover)}
+    set ::leanpdf::btn(in,.bar.vmode) 1
+    after cancel $::leanpdf::tipId
+    set ::leanpdf::tipId [after 600 [list ::leanpdf::tipShow .bar.vmode]]
   }
   bind .bar.vmode <Leave> {
-    .bar.vmode itemconfigure frame -fill $::safepdf::col(field)
-    set ::safepdf::btn(in,.bar.vmode) 0
-    after cancel $::safepdf::tipId
+    .bar.vmode itemconfigure frame -fill $::leanpdf::col(field)
+    set ::leanpdf::btn(in,.bar.vmode) 0
+    after cancel $::leanpdf::tipId
     destroy .tip
   }
-  bind .bar.vmode <ButtonPress-1> ::safepdf::postView
+  bind .bar.vmode <ButtonPress-1> ::leanpdf::postView
   menu .viewmenu -tearoff 0 -background white -activebackground $c(hover) \
-    -activeforeground $c(text) -foreground $c(text) -font ::safepdf::fBar -relief solid \
+    -activeforeground $c(text) -foreground $c(text) -font ::leanpdf::fBar -relief solid \
     -borderwidth 1 -activeborderwidth 0 -selectcolor $c(ink)
 }
-proc ::safepdf::postView {} {
-  if {!$::safepdf::viewOn} return
-  after cancel $::safepdf::tipId
+proc ::leanpdf::postView {} {
+  if {!$::leanpdf::viewOn} return
+  after cancel $::leanpdf::tipId
   destroy .tip
   tk_popup .viewmenu [winfo rootx .bar.vmode] [expr {[winfo rooty .bar.vmode] + [winfo height .bar.vmode] + 2}]
 }
 # Shows mode KEY (tooltip TIP) on the button, enabled or not; the icon is redrawn on change.
-proc ::safepdf::viewShow {key tip on} {
-  set ::safepdf::viewOn $on
-  set ::safepdf::viewSel $key
-  set ::safepdf::btn(tip,.bar.vmode) $tip
+proc ::leanpdf::viewShow {key tip on} {
+  set ::leanpdf::viewOn $on
+  set ::leanpdf::viewSel $key
+  set ::leanpdf::btn(tip,.bar.vmode) $tip
   set w .bar.vmode
-  if {$::safepdf::viewShown ne $key} {
-    set ::safepdf::viewShown $key
+  if {$::leanpdf::viewShown ne $key} {
+    set ::leanpdf::viewShown $key
     $w delete vicon
-    ::safepdf::icon::view-$key $w
+    ::leanpdf::icon::view-$key $w
     $w addtag vicon withtag inkf
     $w addtag vicon withtag inko
     $w dtag inkf inkf
     $w dtag inko inko
     $w move vicon 3 0
   }
-  set ink [expr {$on ? $::safepdf::col(ink) : $::safepdf::col(inkOff)}]
+  set ink [expr {$on ? $::leanpdf::col(ink) : $::leanpdf::col(inkOff)}]
   foreach i [$w find withtag vicon] {
     if {[$w type $i] eq {line}} { $w itemconfigure $i -fill $ink } else { $w itemconfigure $i -outline $ink }
   }
   $w itemconfigure chev -fill $ink
 }
 # Overflow menu (PDF.js's secondary toolbar), posted under the right edge of the » button.
-menu .more -tearoff 0 -background white -activebackground $::safepdf::col(hover) \\
-  -activeforeground $::safepdf::col(text) -foreground $::safepdf::col(text) \\
-  -font ::safepdf::fBar -relief solid -borderwidth 1 -activeborderwidth 0
-proc ::safepdf::postMore {} {
+menu .more -tearoff 0 -background white -activebackground $::leanpdf::col(hover) \\
+  -activeforeground $::leanpdf::col(text) -foreground $::leanpdf::col(text) \\
+  -font ::leanpdf::fBar -relief solid -borderwidth 1 -activeborderwidth 0
+proc ::leanpdf::postMore {} {
   set x [expr {[winfo rootx .bar.more] + [winfo width .bar.more] - [winfo reqwidth .more]}]
   tk_popup .more $x [expr {[winfo rooty .bar.more] + [winfo height .bar.more] + 2}]
 }
 # The sidebar toggle is shown with a document (9.r9: thumbnails need no outline).
-proc ::safepdf::showToggle {on} {
+proc ::leanpdf::showToggle {on} {
   if {$on} {
     if {![winfo ismapped .bar.sidebar]} {
       pack .bar.sidebar .bar.s0 -in .bar.l -side left -padx 2 -before .bar.prev
@@ -1446,15 +1446,15 @@ proc ::safepdf::showToggle {on} {
 # a text widget drawn as a tree; row K has tag oK (title), tK (disclosure triangle), the
 # margin tag dN/lN of its depth and uA for every ancestor A (a closed ancestor elides it).
 ttk::panedwindow .pw -orient horizontal
-frame .ol -background $::safepdf::col(body) -padx 6 -pady 6
-frame .ol.p -background $::safepdf::col(panel) -highlightthickness 1 \\
-  -highlightbackground $::safepdf::col(line) -highlightcolor $::safepdf::col(line)
-label .ol.h -text {Document outline} -font ::safepdf::fOlHead -background $::safepdf::col(panel) \\
-  -foreground $::safepdf::col(text) -anchor w -padx 10 -pady 8
+frame .ol -background $::leanpdf::col(body) -padx 6 -pady 6
+frame .ol.p -background $::leanpdf::col(panel) -highlightthickness 1 \\
+  -highlightbackground $::leanpdf::col(line) -highlightcolor $::leanpdf::col(line)
+label .ol.h -text {Document outline} -font ::leanpdf::fOlHead -background $::leanpdf::col(panel) \\
+  -foreground $::leanpdf::col(text) -anchor w -padx 10 -pady 8
 text .ol.t -wrap word -width 30 -height 10 -borderwidth 0 -highlightthickness 0 \\
-  -background $::safepdf::col(panel) -foreground $::safepdf::col(text) -font ::safepdf::fOl \\
+  -background $::leanpdf::col(panel) -foreground $::leanpdf::col(text) -font ::leanpdf::fOl \\
   -cursor arrow -padx 4 -pady 2 -spacing1 4 -spacing3 4 -state disabled -takefocus 0 \\
-  -insertwidth 0 -yscrollcommand ::safepdf::olScroll -selectbackground $::safepdf::col(panel) \\
+  -insertwidth 0 -yscrollcommand ::leanpdf::olScroll -selectbackground $::leanpdf::col(panel) \\
   -inactiveselectbackground {} -exportselection 0
 ttk::scrollbar .ol.s -orient vertical -command {.ol.t yview}
 pack .ol.p -in .ol -fill both -expand 1
@@ -1464,73 +1464,73 @@ grid .ol.s -in .ol.p -row 1 -column 1 -sticky ns
 grid rowconfigure .ol.p 1 -weight 1
 grid columnconfigure .ol.p 0 -weight 1
 raise .ol.h; raise .ol.t; raise .ol.s
-.ol.t tag configure tri -foreground $::safepdf::col(tri) -font ::safepdf::fTri -offset 1
+.ol.t tag configure tri -foreground $::leanpdf::col(tri) -font ::leanpdf::fTri -offset 1
 # The sidebar scroll bar shows only when the tree does not fit (PDF.js has overlay bars).
-proc ::safepdf::olScroll {a b} {
+proc ::leanpdf::olScroll {a b} {
   .ol.s set $a $b
-  if {$::safepdf::panel ne {outline}} return
+  if {$::leanpdf::panel ne {outline}} return
   if {$a <= 0.0 && $b >= 1.0} { grid remove .ol.s } else { grid .ol.s }
 }
 # Sidebar panels (9.r9, after PDF.js's sidebar views): a row of view buttons .ol.sw above
 # the panel (made by buildToolbar from Sidebar.panels, shown per content); each panel grids
-# its widgets into row 1 of .ol.p (::safepdf::panelWidgets(KEY)), ::safepdf::showPanel KEY
-# TITLE shows one and runs ::safepdf::panelShown::KEY when it exists (scroll bar state).
-frame .ol.sw -background $::safepdf::col(body)
+# its widgets into row 1 of .ol.p (::leanpdf::panelWidgets(KEY)), ::leanpdf::showPanel KEY
+# TITLE shows one and runs ::leanpdf::panelShown::KEY when it exists (scroll bar state).
+frame .ol.sw -background $::leanpdf::col(body)
 pack .ol.sw -in .ol -side top -fill x -pady {0 6} -before .ol.p
-namespace eval ::safepdf::panelShown {}
-set ::safepdf::panelWidgets(outline) {.ol.t .ol.s}
-proc ::safepdf::panelShown::outline {} { ::safepdf::olScroll {*}[.ol.t yview] }
-proc ::safepdf::showPanel {key title} {
-  foreach k [array names ::safepdf::panelWidgets] {
-    if {$k ne $key} { foreach w $::safepdf::panelWidgets($k) { grid remove $w } }
+namespace eval ::leanpdf::panelShown {}
+set ::leanpdf::panelWidgets(outline) {.ol.t .ol.s}
+proc ::leanpdf::panelShown::outline {} { ::leanpdf::olScroll {*}[.ol.t yview] }
+proc ::leanpdf::showPanel {key title} {
+  foreach k [array names ::leanpdf::panelWidgets] {
+    if {$k ne $key} { foreach w $::leanpdf::panelWidgets($k) { grid remove $w } }
   }
-  set ::safepdf::panel $key
+  set ::leanpdf::panel $key
   .ol.h configure -text $title
-  foreach w $::safepdf::panelWidgets($key) { grid $w }
-  if {[info procs ::safepdf::panelShown::$key] ne {}} { ::safepdf::panelShown::$key }
+  foreach w $::leanpdf::panelWidgets($key) { grid $w }
+  if {[info procs ::leanpdf::panelShown::$key] ne {}} { ::leanpdf::panelShown::$key }
 }
 # Thumbnails (9.r9): a canvas whose scroll region is centred on x = 0 (thRegion), one image
-# per page (tags thi thiN, photo ::safepdf::thN) on a white frame (thf thfN) with its page
+# per page (tags thi thiN, photo ::leanpdf::thN) on a white frame (thf thfN) with its page
 # label (thl); the current page has a rounded background (thsel), the keyboard selection a
 # focus ring (thfocus). Every change of the view is reported once per idle moment (thView).
-canvas .ol.th -width 200 -height 10 -background $::safepdf::col(panel) -highlightthickness 0 \\
-  -borderwidth 0 -takefocus 1 -yscrollincrement 20 -confine 1 -yscrollcommand ::safepdf::thScroll
+canvas .ol.th -width 200 -height 10 -background $::leanpdf::col(panel) -highlightthickness 0 \\
+  -borderwidth 0 -takefocus 1 -yscrollincrement 20 -confine 1 -yscrollcommand ::leanpdf::thScroll
 ttk::scrollbar .ol.ts -orient vertical -command {.ol.th yview}
 grid .ol.th -in .ol.p -row 1 -column 0 -sticky nsew -padx {4 0} -pady {0 6}
 grid .ol.ts -in .ol.p -row 1 -column 1 -sticky ns
 raise .ol.th; raise .ol.ts
 grid remove .ol.th .ol.ts
-set ::safepdf::panelWidgets(thumbnails) {.ol.th .ol.ts}
-set ::safepdf::thH 1
-set ::safepdf::thPending 0
-proc ::safepdf::thRegion {} {
+set ::leanpdf::panelWidgets(thumbnails) {.ol.th .ol.ts}
+set ::leanpdf::thH 1
+set ::leanpdf::thPending 0
+proc ::leanpdf::thRegion {} {
   set w [winfo width .ol.th]
   if {$w < 2} { set w [winfo reqwidth .ol.th] }
   set x0 [expr {-($w / 2)}]
-  .ol.th configure -scrollregion [list $x0 0 [expr {$x0 + $w}] $::safepdf::thH]
+  .ol.th configure -scrollregion [list $x0 0 [expr {$x0 + $w}] $::leanpdf::thH]
 }
-proc ::safepdf::thScroll {a b} {
+proc ::leanpdf::thScroll {a b} {
   .ol.ts set $a $b
-  if {$::safepdf::panel eq {thumbnails}} {
+  if {$::leanpdf::panel eq {thumbnails}} {
     if {$a <= 0.0 && $b >= 1.0} { grid remove .ol.ts } else { grid .ol.ts }
   }
-  if {!$::safepdf::thPending} {
-    set ::safepdf::thPending 1
-    after idle {set ::safepdf::thPending 0; ::safepdf::emit thView}
+  if {!$::leanpdf::thPending} {
+    set ::leanpdf::thPending 1
+    after idle {set ::leanpdf::thPending 0; ::leanpdf::emit thView}
   }
 }
-proc ::safepdf::panelShown::thumbnails {} {
-  ::safepdf::thRegion
-  ::safepdf::thScroll {*}[.ol.th yview]
+proc ::leanpdf::panelShown::thumbnails {} {
+  ::leanpdf::thRegion
+  ::leanpdf::thScroll {*}[.ol.th yview]
 }
-bind .ol.th <Configure> {::safepdf::thRegion}
+bind .ol.th <Configure> {::leanpdf::thRegion}
 # Attachments panel (9.r10): the embedded files as a list .ol.at in row 1 of .ol.p (item aN =
-# attachment N: name and size; description and details as a tooltip, ::safepdf::attTip(aN),
+# attachment N: name and size; description and details as a tooltip, ::leanpdf::attTip(aN),
 # refreshed by `attProbe N` before it shows). Double-click, Return and the context menu's
 # Save attachment as... save the decoded bytes to a chosen path; nothing here ever starts or
 # runs an attachment.
-ttk::style configure Att.Treeview -font ::safepdf::fOl -background $::safepdf::col(panel) -fieldbackground $::safepdf::col(panel) -foreground $::safepdf::col(text) -borderwidth 0 -rowheight [expr {[font metrics ::safepdf::fOl -linespace] + 10}]
-ttk::treeview .ol.at -style Att.Treeview -columns size -show tree -selectmode browse -height 10 -yscrollcommand ::safepdf::attScroll
+ttk::style configure Att.Treeview -font ::leanpdf::fOl -background $::leanpdf::col(panel) -fieldbackground $::leanpdf::col(panel) -foreground $::leanpdf::col(text) -borderwidth 0 -rowheight [expr {[font metrics ::leanpdf::fOl -linespace] + 10}]
+ttk::treeview .ol.at -style Att.Treeview -columns size -show tree -selectmode browse -height 10 -yscrollcommand ::leanpdf::attScroll
 .ol.at column #0 -stretch 1 -width 150 -minwidth 60
 .ol.at column size -stretch 0 -width 70 -anchor e
 ttk::scrollbar .ol.as -orient vertical -command {.ol.at yview}
@@ -1538,123 +1538,123 @@ grid .ol.at -in .ol.p -row 1 -column 0 -sticky nsew -padx {4 0} -pady {0 6}
 grid .ol.as -in .ol.p -row 1 -column 1 -sticky ns
 raise .ol.at; raise .ol.as
 grid remove .ol.at .ol.as
-set ::safepdf::panelWidgets(attachments) {.ol.at .ol.as}
-proc ::safepdf::attScroll {a b} {
+set ::leanpdf::panelWidgets(attachments) {.ol.at .ol.as}
+proc ::leanpdf::attScroll {a b} {
   .ol.as set $a $b
-  if {$::safepdf::panel ne {attachments}} return
+  if {$::leanpdf::panel ne {attachments}} return
   if {$a <= 0.0 && $b >= 1.0} { grid remove .ol.as } else { grid .ol.as }
 }
-proc ::safepdf::panelShown::attachments {} { ::safepdf::attScroll {*}[.ol.at yview] }
+proc ::leanpdf::panelShown::attachments {} { ::leanpdf::attScroll {*}[.ol.at yview] }
 menu .attmenu -tearoff 0
-.attmenu add command -label {Save attachment as…} -command ::safepdf::attSaveSel
-proc ::safepdf::attSaveSel {} {
+.attmenu add command -label {Save attachment as…} -command ::leanpdf::attSaveSel
+proc ::leanpdf::attSaveSel {} {
   set i [lindex [.ol.at selection] 0]
-  if {$i ne {}} { ::safepdf::emit attSave [string range $i 1 end] }
+  if {$i ne {}} { ::leanpdf::emit attSave [string range $i 1 end] }
 }
-proc ::safepdf::attMenu {x y rx ry} {
+proc ::leanpdf::attMenu {x y rx ry} {
   set i [.ol.at identify item $x $y]
   if {$i eq {}} return
   .ol.at selection set $i
   .ol.at focus $i
   tk_popup .attmenu $rx $ry
 }
-set ::safepdf::attHoverItem {}
-proc ::safepdf::attHover {x y} {
+set ::leanpdf::attHoverItem {}
+proc ::leanpdf::attHover {x y} {
   set i [.ol.at identify item $x $y]
-  if {$i eq $::safepdf::attHoverItem} return
-  set ::safepdf::attHoverItem $i
-  after cancel $::safepdf::tipId
+  if {$i eq $::leanpdf::attHoverItem} return
+  set ::leanpdf::attHoverItem $i
+  after cancel $::leanpdf::tipId
   destroy .tip
-  if {$i ne {}} { set ::safepdf::tipId [after 600 [list ::safepdf::attTipShow $i]] }
+  if {$i ne {}} { set ::leanpdf::tipId [after 600 [list ::leanpdf::attTipShow $i]] }
 }
-proc ::safepdf::attTipShow {i} {
+proc ::leanpdf::attTipShow {i} {
   if {![.ol.at exists $i]} return
-  ::safepdf::emit attProbe [string range $i 1 end]
+  ::leanpdf::emit attProbe [string range $i 1 end]
   set b [.ol.at bbox $i]
-  if {$b eq {} || ![info exists ::safepdf::attTip($i)] || $::safepdf::attTip($i) eq {}} return
+  if {$b eq {} || ![info exists ::leanpdf::attTip($i)] || $::leanpdf::attTip($i) eq {}} return
   destroy .tip
-  toplevel .tip -background $::safepdf::col(fieldLine) -borderwidth 0
+  toplevel .tip -background $::leanpdf::col(fieldLine) -borderwidth 0
   wm overrideredirect .tip 1
-  label .tip.l -text $::safepdf::attTip($i) -font ::safepdf::fBar -background white -foreground $::safepdf::col(text) -padx 6 -pady 3 -justify left -wraplength 360
+  label .tip.l -text $::leanpdf::attTip($i) -font ::leanpdf::fBar -background white -foreground $::leanpdf::col(text) -padx 6 -pady 3 -justify left -wraplength 360
   pack .tip.l -padx 1 -pady 1
   wm geometry .tip +[expr {[winfo rootx .ol.at] + [lindex $b 0] + 16}]+[expr {[winfo rooty .ol.at] + [lindex $b 1] + [lindex $b 3] + 4}]
 }
-proc ::safepdf::attTipHide {} {
-  set ::safepdf::attHoverItem {}
-  after cancel $::safepdf::tipId
+proc ::leanpdf::attTipHide {} {
+  set ::leanpdf::attHoverItem {}
+  after cancel $::leanpdf::tipId
   destroy .tip
 }
-proc ::safepdf::attClear {} {
-  ::safepdf::attTipHide
+proc ::leanpdf::attClear {} {
+  ::leanpdf::attTipHide
   .ol.at delete [.ol.at children {}]
-  array unset ::safepdf::attTip
+  array unset ::leanpdf::attTip
 }
-bind .ol.at <Double-Button-1> {if {[.ol.at identify item %x %y] ne {}} ::safepdf::attSaveSel}
-bind .ol.at <Return> ::safepdf::attSaveSel
-bind .ol.at <<TreeviewSelect>> {set ::safepdf::attSel [lindex [.ol.at selection] 0]; if {$::safepdf::attSel ne {}} {::safepdf::emit attSelect [string range $::safepdf::attSel 1 end]}}
-bind .ol.at <Button-3> {::safepdf::attMenu %x %y %X %Y}
+bind .ol.at <Double-Button-1> {if {[.ol.at identify item %x %y] ne {}} ::leanpdf::attSaveSel}
+bind .ol.at <Return> ::leanpdf::attSaveSel
+bind .ol.at <<TreeviewSelect>> {set ::leanpdf::attSel [lindex [.ol.at selection] 0]; if {$::leanpdf::attSel ne {}} {::leanpdf::emit attSelect [string range $::leanpdf::attSel 1 end]}}
+bind .ol.at <Button-3> {::leanpdf::attMenu %x %y %X %Y}
 if {[tk windowingsystem] eq {aqua}} {
   # The secondary click on a Mac: Button-2 or Button-3 (depending on the Tk version) and
   # Control-click.
-  bind .ol.at <Button-2> {::safepdf::attMenu %x %y %X %Y}
-  bind .ol.at <Control-Button-1> {::safepdf::attMenu %x %y %X %Y; break}
+  bind .ol.at <Button-2> {::leanpdf::attMenu %x %y %X %Y}
+  bind .ol.at <Control-Button-1> {::leanpdf::attMenu %x %y %X %Y; break}
 }
-bind .ol.at <Motion> {::safepdf::attHover %x %y}
-bind .ol.at <Leave> ::safepdf::attTipHide
+bind .ol.at <Motion> {::leanpdf::attHover %x %y}
+bind .ol.at <Leave> ::leanpdf::attTipHide
 # The save dialog of an attachment (no -filetypes: any type; on aqua the Format pop-up
-# would overflow, 9.r6); ::safepdf::autoPath answers it in smoke mode.
-proc ::safepdf::askAttachSave {dir name args} {
-  set ::safepdf::lastDialog [list $dir $name {*}$args]
-  if {$::safepdf::autoPath ne {}} { return $::safepdf::autoPath }
+# would overflow, 9.r6); ::leanpdf::autoPath answers it in smoke mode.
+proc ::leanpdf::askAttachSave {dir name args} {
+  set ::leanpdf::lastDialog [list $dir $name {*}$args]
+  if {$::leanpdf::autoPath ne {}} { return $::leanpdf::autoPath }
   return [tk_getSaveFile -parent . -title {Save attachment as} -initialdir $dir -initialfile $name {*}$args]
 }
 # Layers panel (9.r11b, after PDF.js's layer viewer): a text widget .ol.ly drawn as a tree as
 # the outline is. Row K is a heading (tag hK: an /Order label) or a group with a
-# ttk::checkbutton .ol.ly.cK on ::safepdf::ly(K), disabled when the group is locked; tK is its
+# ttk::checkbutton .ol.ly.cK on ::leanpdf::ly(K), disabled when the group is locked; tK is its
 # disclosure triangle, dN/lN the margin of its depth, uA every ancestor A (a closed ancestor
 # elides the row, its checkbox included). A checkbox emits `layer K`; the Lean side then sets
-# every ::safepdf::ly from the new state (radio buttons, locked groups).
-ttk::style configure Ly.TCheckbutton -font ::safepdf::fOl -background $::safepdf::col(panel) -foreground $::safepdf::col(text)
-ttk::style map Ly.TCheckbutton -background [list disabled $::safepdf::col(panel) active $::safepdf::col(panel)]
-font create ::safepdf::fLyHead -family $::safepdf::family -size -13 -weight bold
-font create ::safepdf::fLyItal -family $::safepdf::family -size -13 -slant italic
-text .ol.ly -wrap word -width 30 -height 10 -borderwidth 0 -highlightthickness 0 -background $::safepdf::col(panel) -foreground $::safepdf::col(text) -font ::safepdf::fOl -cursor arrow -padx 4 -pady 2 -spacing1 2 -spacing3 2 -state disabled -takefocus 0 -insertwidth 0 -yscrollcommand ::safepdf::lyScroll -selectbackground $::safepdf::col(panel) -inactiveselectbackground {} -exportselection 0
+# every ::leanpdf::ly from the new state (radio buttons, locked groups).
+ttk::style configure Ly.TCheckbutton -font ::leanpdf::fOl -background $::leanpdf::col(panel) -foreground $::leanpdf::col(text)
+ttk::style map Ly.TCheckbutton -background [list disabled $::leanpdf::col(panel) active $::leanpdf::col(panel)]
+font create ::leanpdf::fLyHead -family $::leanpdf::family -size -13 -weight bold
+font create ::leanpdf::fLyItal -family $::leanpdf::family -size -13 -slant italic
+text .ol.ly -wrap word -width 30 -height 10 -borderwidth 0 -highlightthickness 0 -background $::leanpdf::col(panel) -foreground $::leanpdf::col(text) -font ::leanpdf::fOl -cursor arrow -padx 4 -pady 2 -spacing1 2 -spacing3 2 -state disabled -takefocus 0 -insertwidth 0 -yscrollcommand ::leanpdf::lyScroll -selectbackground $::leanpdf::col(panel) -inactiveselectbackground {} -exportselection 0
 ttk::scrollbar .ol.ls -orient vertical -command {.ol.ly yview}
 grid .ol.ly -in .ol.p -row 1 -column 0 -sticky nsew -padx {4 0} -pady {0 6}
 grid .ol.ls -in .ol.p -row 1 -column 1 -sticky ns
 raise .ol.ly; raise .ol.ls
 grid remove .ol.ly .ol.ls
-set ::safepdf::panelWidgets(layers) {.ol.ly .ol.ls}
-.ol.ly tag configure tri -foreground $::safepdf::col(tri) -font ::safepdf::fTri -offset 1
-.ol.ly tag configure head -font ::safepdf::fLyHead
-.ol.ly tag configure headi -font ::safepdf::fLyItal
+set ::leanpdf::panelWidgets(layers) {.ol.ly .ol.ls}
+.ol.ly tag configure tri -foreground $::leanpdf::col(tri) -font ::leanpdf::fTri -offset 1
+.ol.ly tag configure head -font ::leanpdf::fLyHead
+.ol.ly tag configure headi -font ::leanpdf::fLyItal
 .ol.ly tag configure locked -foreground #8f8f9d
 bindtags .ol.ly [list .ol.ly . all]
-proc ::safepdf::lyScroll {a b} {
+proc ::leanpdf::lyScroll {a b} {
   .ol.ls set $a $b
-  if {$::safepdf::panel ne {layers}} return
+  if {$::leanpdf::panel ne {layers}} return
   if {$a <= 0.0 && $b >= 1.0} { grid remove .ol.ls } else { grid .ol.ls }
 }
-proc ::safepdf::panelShown::layers {} { ::safepdf::lyScroll {*}[.ol.ly yview] }
-proc ::safepdf::lyClear {} {
+proc ::leanpdf::panelShown::layers {} { ::leanpdf::lyScroll {*}[.ol.ly yview] }
+proc ::leanpdf::lyClear {} {
   foreach w [winfo children .ol.ly] { destroy $w }
   .ol.ly configure -state normal
   .ol.ly delete 1.0 end
   foreach t [.ol.ly tag names] { if {$t ni {sel tri head headi locked}} { .ol.ly tag delete $t } }
   .ol.ly configure -state disabled
-  array unset ::safepdf::ly
+  array unset ::leanpdf::ly
 }
 # lyRow K TRI TAGS LABEL KIND LOCKED: appends row K (KIND group: a checkbox and its name, tag
 # gK, which wraps in the panel's width and toggles the checkbox when clicked, as PDF.js's
 # <label>; heading: a bold label; italic: the Additional Layers heading) with the disclosure triangle TRI (empty for a leaf) and TAGS.
-proc ::safepdf::lyRow {k tri tags label kind locked} {
+proc ::leanpdf::lyRow {k tri tags label kind locked} {
   .ol.ly configure -state normal
   set a [.ol.ly index {end - 1c}]
   if {$tri ne {}} { .ol.ly insert end $tri [list tri t$k] }
   if {$kind eq {group}} {
-    set ::safepdf::ly($k) 0
+    set ::leanpdf::ly($k) 0
     set w .ol.ly.c$k
-    ttk::checkbutton $w -style Ly.TCheckbutton -variable ::safepdf::ly($k) -takefocus 0 -command [list ::safepdf::emit layer $k]
+    ttk::checkbutton $w -style Ly.TCheckbutton -variable ::leanpdf::ly($k) -takefocus 0 -command [list ::leanpdf::emit layer $k]
     if {$locked} { $w state disabled }
     bindtags $w [list $w TCheckbutton LyWheel . all]
     .ol.ly window create end -window $w -align center -padx 2
@@ -1666,7 +1666,7 @@ proc ::safepdf::lyRow {k tri tags label kind locked} {
   foreach t $tags { .ol.ly tag add $t $a {end - 1c} }
   .ol.ly configure -state disabled
 }
-proc ::safepdf::lySetTri {n tri} {
+proc ::leanpdf::lySetTri {n tri} {
   lassign [.ol.ly tag ranges t$n] a b
   if {$a eq {}} return
   set tags [.ol.ly tag names $a]
@@ -1675,49 +1675,49 @@ proc ::safepdf::lySetTri {n tri} {
   .ol.ly insert $a $tri $tags
   .ol.ly configure -state disabled
 }
-proc ::safepdf::lyClick {x y} {
+proc ::leanpdf::lyClick {x y} {
   set i [.ol.ly index @$x,$y]
   set d [.ol.ly dlineinfo $i]
   if {$d eq {} || $y > [lindex $d 1] + [lindex $d 3]} return
   foreach t [.ol.ly tag names $i] {
-    if {[regexp {^[th]([0-9]+)$} $t -> n]} { ::safepdf::emit lyToggle $n; return }
+    if {[regexp {^[th]([0-9]+)$} $t -> n]} { ::leanpdf::emit lyToggle $n; return }
     if {[regexp {^g([0-9]+)$} $t -> n]} { .ol.ly.c$n invoke; return }
   }
 }
-bind .ol.ly <ButtonRelease-1> {::safepdf::lyClick %x %y}
+bind .ol.ly <ButtonRelease-1> {::leanpdf::lyClick %x %y}
 foreach w {.ol.ly LyWheel} {
   bind $w <MouseWheel> {.ol.ly yview scroll [expr {%D > 0 ? -2 : 2}] units; break}
   bind $w <Button-4> {.ol.ly yview scroll -2 units; break}
   bind $w <Button-5> {.ol.ly yview scroll 2 units; break}
   catch {
     bind $w <TouchpadScroll> {
-      lassign [tk::PreciseScrollDeltas %D] ::safepdf::tdx ::safepdf::tdy
-      if {$::safepdf::tdy != 0} { .ol.ly yview scroll [expr {-int($::safepdf::tdy)}] pixels }
+      lassign [tk::PreciseScrollDeltas %D] ::leanpdf::tdx ::leanpdf::tdy
+      if {$::leanpdf::tdy != 0} { .ol.ly yview scroll [expr {-int($::leanpdf::tdy)}] pixels }
       break
     }
   }
 }
-bind .ol.th <ButtonRelease-1> {focus .ol.th; ::safepdf::emit thClick [%W canvasy %y]}
-bind .ol.th <Key-Up> {::safepdf::emit thKey up; break}
-bind .ol.th <Key-Down> {::safepdf::emit thKey down; break}
-bind .ol.th <Key-Return> {::safepdf::emit thKey go; break}
-bind .ol.th <Key-KP_Enter> {::safepdf::emit thKey go; break}
-bind .ol.th <FocusOut> {::safepdf::emit thBlur}
+bind .ol.th <ButtonRelease-1> {focus .ol.th; ::leanpdf::emit thClick [%W canvasy %y]}
+bind .ol.th <Key-Up> {::leanpdf::emit thKey up; break}
+bind .ol.th <Key-Down> {::leanpdf::emit thKey down; break}
+bind .ol.th <Key-Return> {::leanpdf::emit thKey go; break}
+bind .ol.th <Key-KP_Enter> {::leanpdf::emit thKey go; break}
+bind .ol.th <FocusOut> {::leanpdf::emit thBlur}
 bind .ol.th <MouseWheel> {.ol.th yview scroll [expr {%D > 0 ? -2 : 2}] units; break}
 bind .ol.th <Button-4> {.ol.th yview scroll -2 units; break}
 bind .ol.th <Button-5> {.ol.th yview scroll 2 units; break}
 catch {
   bind .ol.th <TouchpadScroll> {
-    lassign [tk::PreciseScrollDeltas %D] ::safepdf::tdx ::safepdf::tdy
-    lassign [.ol.th yview] ::safepdf::tha ::safepdf::thb
-    .ol.th yview moveto [expr {$::safepdf::tha - $::safepdf::tdy / double(max($::safepdf::thH, 1))}]
+    lassign [tk::PreciseScrollDeltas %D] ::leanpdf::tdx ::leanpdf::tdy
+    lassign [.ol.th yview] ::leanpdf::tha ::leanpdf::thb
+    .ol.th yview moveto [expr {$::leanpdf::tha - $::leanpdf::tdy / double(max($::leanpdf::thH, 1))}]
     break
   }
 }
-.ol.t tag configure hover -background $::safepdf::col(olHover)
-.ol.t tag configure cur -background $::safepdf::col(olCur)
+.ol.t tag configure hover -background $::leanpdf::col(olHover)
+.ol.t tag configure cur -background $::leanpdf::col(olCur)
 bindtags .ol.t [list .ol.t . all]
-proc ::safepdf::olRowAt {x y} {
+proc ::leanpdf::olRowAt {x y} {
   set i [.ol.t index @$x,$y]
   set d [.ol.t dlineinfo $i]
   if {$d eq {} || $y > [lindex $d 1] + [lindex $d 3]} return
@@ -1725,19 +1725,19 @@ proc ::safepdf::olRowAt {x y} {
     if {[regexp {^([ot])([0-9]+)$} $t -> k n]} { return [list $k $n] }
   }
 }
-proc ::safepdf::olClick {x y} {
-  lassign [::safepdf::olRowAt $x $y] k n
-  if {$k eq {t}} { ::safepdf::emit olToggle $n } elseif {$k eq {o}} { ::safepdf::emit outline o$n }
+proc ::leanpdf::olClick {x y} {
+  lassign [::leanpdf::olRowAt $x $y] k n
+  if {$k eq {t}} { ::leanpdf::emit olToggle $n } elseif {$k eq {o}} { ::leanpdf::emit outline o$n }
 }
-proc ::safepdf::olHover {x y} {
+proc ::leanpdf::olHover {x y} {
   .ol.t tag remove hover 1.0 end
-  lassign [::safepdf::olRowAt $x $y] k n
+  lassign [::leanpdf::olRowAt $x $y] k n
   if {$k ne {}} {
     set i [.ol.t index @$x,$y]
     .ol.t tag add hover \"$i linestart\" \"$i lineend + 1c\"
   }
 }
-proc ::safepdf::olMark {n} {
+proc ::leanpdf::olMark {n} {
   .ol.t tag remove cur 1.0 end
   set r [.ol.t tag ranges o$n]
   if {$r ne {}} {
@@ -1745,7 +1745,7 @@ proc ::safepdf::olMark {n} {
     .ol.t see [lindex $r 0]
   }
 }
-proc ::safepdf::olSetTri {n tri} {
+proc ::leanpdf::olSetTri {n tri} {
   lassign [.ol.t tag ranges t$n] a b
   if {$a eq {}} return
   set tags [.ol.t tag names $a]
@@ -1754,15 +1754,15 @@ proc ::safepdf::olSetTri {n tri} {
   .ol.t insert $a $tri $tags
   .ol.t configure -state disabled
 }
-proc ::safepdf::olClear {} {
+proc ::leanpdf::olClear {} {
   .ol.t configure -state normal
   .ol.t delete 1.0 end
   foreach t [.ol.t tag names] {
     if {$t ni {sel tri hover cur}} { .ol.t tag delete $t }
   }
 }
-bind .ol.t <ButtonRelease-1> {::safepdf::olClick %x %y}
-bind .ol.t <Motion> {::safepdf::olHover %x %y}
+bind .ol.t <ButtonRelease-1> {::leanpdf::olClick %x %y}
+bind .ol.t <Motion> {::leanpdf::olHover %x %y}
 bind .ol.t <Leave> {.ol.t tag remove hover 1.0 end}
 bind .ol.t <MouseWheel> {.ol.t yview scroll [expr {%D > 0 ? -2 : 2}] units; break}
 bind .ol.t <Button-4> {.ol.t yview scroll -2 units; break}
@@ -1771,19 +1771,19 @@ ttk::frame .v
 # View modes (9.3): radio variables of the View and overflow menus; in the vertical modes every
 # change of the vertical view (keys, scroll bar, wheel) is reported once per idle moment as
 # `viewChanged` (current page, renders).
-set ::safepdf::scrollMode vertical
-set ::safepdf::spreadMode none
-set ::safepdf::continuous 1
-set ::safepdf::vcPending 0
-proc ::safepdf::yscroll {a b} {
+set ::leanpdf::scrollMode vertical
+set ::leanpdf::spreadMode none
+set ::leanpdf::continuous 1
+set ::leanpdf::vcPending 0
+proc ::leanpdf::yscroll {a b} {
   .ys set $a $b
-  if {$::safepdf::continuous && !$::safepdf::vcPending} {
-    set ::safepdf::vcPending 1
-    after idle {set ::safepdf::vcPending 0; ::safepdf::emit viewChanged}
+  if {$::leanpdf::continuous && !$::leanpdf::vcPending} {
+    set ::leanpdf::vcPending 1
+    after idle {set ::leanpdf::vcPending 0; ::leanpdf::emit viewChanged}
   }
 }
-canvas .c -background $::safepdf::col(body) -highlightthickness 0 -takefocus 1 -confine 1 \\
-  -xscrollcommand {.xs set} -yscrollcommand ::safepdf::yscroll
+canvas .c -background $::leanpdf::col(body) -highlightthickness 0 -takefocus 1 -confine 1 \\
+  -xscrollcommand {.xs set} -yscrollcommand ::leanpdf::yscroll
 ttk::scrollbar .ys -orient vertical -command {.c yview}
 ttk::scrollbar .xs -orient horizontal -command {.c xview}
 grid .c -in .v -row 0 -column 0 -sticky nsew
@@ -1791,13 +1791,13 @@ grid .ys -in .v -row 0 -column 1 -sticky ns
 grid .xs -in .v -row 1 -column 0 -sticky ew
 grid rowconfigure .v 0 -weight 1
 grid columnconfigure .v 0 -weight 1
-label .status -text {} -anchor w -background $::safepdf::col(bar) \\
-  -foreground $::safepdf::col(dim) -font ::safepdf::fBar -padx 6 -pady 2 -borderwidth 0
-frame .statusline -height 1 -background $::safepdf::col(line)
+label .status -text {} -anchor w -background $::leanpdf::col(bar) \\
+  -foreground $::leanpdf::col(dim) -font ::leanpdf::fBar -padx 6 -pady 2 -borderwidth 0
+frame .statusline -height 1 -background $::leanpdf::col(line)
 # Task 12.5: the trusted identity line (`syncIdentity`), packed above the status line while
 # the document has the window in full screen or hides parts of it.
-label .ident -text {} -anchor w -background $::safepdf::col(text) -foreground #ffffff \\
-  -font ::safepdf::fBar -padx 6 -pady 3 -borderwidth 0
+label .ident -text {} -anchor w -background $::leanpdf::col(text) -foreground #ffffff \\
+  -font ::leanpdf::fBar -padx 6 -pady 3 -borderwidth 0
 pack .bar -side top -fill x
 pack .barline -side top -fill x
 pack .status -side bottom -fill x
@@ -1806,11 +1806,11 @@ pack .statusline -side bottom -fill x
 pack .pw -side top -fill both -expand 1
 # Scroll along axis (x or y) by dir (1 or -1) units or pages; past the end of the page,
 # move to the next/previous page.
-proc ::safepdf::step {axis dir what} {
+proc ::leanpdf::step {axis dir what} {
   lassign [.c ${axis}view] a b
-  if {$dir > 0 && $b >= 1.0} { ::safepdf::emit next; return }
+  if {$dir > 0 && $b >= 1.0} { ::leanpdf::emit next; return }
   if {$dir < 0 && $a <= 0.0} {
-    if {$axis eq {y}} { ::safepdf::emit prevEnd } else { ::safepdf::emit prev }
+    if {$axis eq {y}} { ::leanpdf::emit prevEnd } else { ::leanpdf::emit prev }
     return
   }
   .c ${axis}view scroll $dir $what
@@ -1819,109 +1819,109 @@ proc ::safepdf::step {axis dir what} {
 # deltas and turns the page after a push past the edge. Kinds: notch (%D in 1/120 notches,
 # Tk >= 8.7 everywhere and Windows), line (Tk 8.6 on macOS: %D in lines), pixel (Tk 9
 # <TouchpadScroll>, macOS trackpads).
-set ::safepdf::wheelKind notch
+set ::leanpdf::wheelKind notch
 if {[tk windowingsystem] eq {aqua} && [package vcompare [package provide Tk] 8.7] < 0} {
-  set ::safepdf::wheelKind line
+  set ::leanpdf::wheelKind line
 }
-proc ::safepdf::wheel {axis kind d} {
-  if {$d != 0} { ::safepdf::emit wheel $axis $kind $d }
+proc ::leanpdf::wheel {axis kind d} {
+  if {$d != 0} { ::leanpdf::emit wheel $axis $kind $d }
 }
-proc ::safepdf::wheelZoom {d x y} {
-  if {$d > 0} { ::safepdf::emit zoom in $x $y } elseif {$d < 0} { ::safepdf::emit zoom out $x $y }
+proc ::leanpdf::wheelZoom {d x y} {
+  if {$d > 0} { ::leanpdf::emit zoom in $x $y } elseif {$d < 0} { ::leanpdf::emit zoom out $x $y }
 }
-bind . <Key-Next> {::safepdf::step y 1 pages}
-bind . <Key-space> {::safepdf::step y 1 pages}
-bind . <Key-Prior> {::safepdf::step y -1 pages}
-bind . <Shift-Key-space> {::safepdf::step y -1 pages}
-bind . <Key-BackSpace> {::safepdf::emit backspace}
-bind . <Key-Down> {::safepdf::step y 1 units}
-bind . <Key-Up> {::safepdf::step y -1 units}
-bind . <Key-Right> {::safepdf::step x 1 units}
-bind . <Key-Left> {::safepdf::step x -1 units}
-bind . <Key-Home> {::safepdf::emit first}
-bind . <Key-End> {::safepdf::emit last}
+bind . <Key-Next> {::leanpdf::step y 1 pages}
+bind . <Key-space> {::leanpdf::step y 1 pages}
+bind . <Key-Prior> {::leanpdf::step y -1 pages}
+bind . <Shift-Key-space> {::leanpdf::step y -1 pages}
+bind . <Key-BackSpace> {::leanpdf::emit backspace}
+bind . <Key-Down> {::leanpdf::step y 1 units}
+bind . <Key-Up> {::leanpdf::step y -1 units}
+bind . <Key-Right> {::leanpdf::step x 1 units}
+bind . <Key-Left> {::leanpdf::step x -1 units}
+bind . <Key-Home> {::leanpdf::emit first}
+bind . <Key-End> {::leanpdf::emit last}
 foreach k {plus equal KP_Add} {
-  bind . <Key-$k> {::safepdf::emit zoom in}
-  bind . <Control-Key-$k> {::safepdf::emit zoom in}
+  bind . <Key-$k> {::leanpdf::emit zoom in}
+  bind . <Control-Key-$k> {::leanpdf::emit zoom in}
 }
 foreach k {minus KP_Subtract} {
-  bind . <Key-$k> {::safepdf::emit zoom out}
-  bind . <Control-Key-$k> {::safepdf::emit zoom out}
+  bind . <Key-$k> {::leanpdf::emit zoom out}
+  bind . <Control-Key-$k> {::leanpdf::emit zoom out}
 }
-bind . <Key-0> {::safepdf::emit zoom actual}
-bind . <Control-Key-0> {::safepdf::emit zoom actual}
-bind . <Key-f> {::safepdf::emit zoom fitpage}
-bind . <Key-w> {::safepdf::emit zoom fitwidth}
-bind . <Key-r> {::safepdf::emit rotate cw}
-bind . <Key-R> {::safepdf::emit rotate ccw}
-bind .c <MouseWheel> {::safepdf::wheel y $::safepdf::wheelKind %D; break}
-bind .c <Shift-MouseWheel> {::safepdf::wheel x $::safepdf::wheelKind %D; break}
-bind .c <Control-MouseWheel> {::safepdf::wheelZoom %D %x %y; break}
-bind .c <Button-4> {::safepdf::wheel y notch 120; break}
-bind .c <Button-5> {::safepdf::wheel y notch -120; break}
-bind .c <Shift-Button-4> {::safepdf::wheel x notch 120; break}
-bind .c <Shift-Button-5> {::safepdf::wheel x notch -120; break}
+bind . <Key-0> {::leanpdf::emit zoom actual}
+bind . <Control-Key-0> {::leanpdf::emit zoom actual}
+bind . <Key-f> {::leanpdf::emit zoom fitpage}
+bind . <Key-w> {::leanpdf::emit zoom fitwidth}
+bind . <Key-r> {::leanpdf::emit rotate cw}
+bind . <Key-R> {::leanpdf::emit rotate ccw}
+bind .c <MouseWheel> {::leanpdf::wheel y $::leanpdf::wheelKind %D; break}
+bind .c <Shift-MouseWheel> {::leanpdf::wheel x $::leanpdf::wheelKind %D; break}
+bind .c <Control-MouseWheel> {::leanpdf::wheelZoom %D %x %y; break}
+bind .c <Button-4> {::leanpdf::wheel y notch 120; break}
+bind .c <Button-5> {::leanpdf::wheel y notch -120; break}
+bind .c <Shift-Button-4> {::leanpdf::wheel x notch 120; break}
+bind .c <Shift-Button-5> {::leanpdf::wheel x notch -120; break}
 # Tk 9 trackpads (macOS): pixel deltas; Shift is not needed, the gesture has both axes.
 catch {
   bind .c <TouchpadScroll> {
-    lassign [tk::PreciseScrollDeltas %D] ::safepdf::tdx ::safepdf::tdy
-    ::safepdf::wheel x pixel $::safepdf::tdx
-    ::safepdf::wheel y pixel $::safepdf::tdy
+    lassign [tk::PreciseScrollDeltas %D] ::leanpdf::tdx ::leanpdf::tdy
+    ::leanpdf::wheel x pixel $::leanpdf::tdx
+    ::leanpdf::wheel y pixel $::leanpdf::tdy
     break
   }
 }
-bind .c <Control-Button-4> {::safepdf::wheelZoom 1 %x %y; break}
-bind .c <Control-Button-5> {::safepdf::wheelZoom -1 %x %y; break}
-bind . <Control-o> {::safepdf::emit openFile}
-bind . <Control-w> {::safepdf::emit close}
-bind . <Control-q> {::safepdf::emit quit}
-# Resizes are debounced (a window drag sends many); for 300 ms after ::safepdf::resizeSoon
+bind .c <Control-Button-4> {::leanpdf::wheelZoom 1 %x %y; break}
+bind .c <Control-Button-5> {::leanpdf::wheelZoom -1 %x %y; break}
+bind . <Control-o> {::leanpdf::emit openFile}
+bind . <Control-w> {::leanpdf::emit close}
+bind . <Control-q> {::leanpdf::emit quit}
+# Resizes are debounced (a window drag sends many); for 300 ms after ::leanpdf::resizeSoon
 # (the outline sidebar opens or closes, 9.r4) a change of the canvas width is reported at
 # once, from inside the <Configure> binding: Tk calls it while laying out the panes, before
 # the canvas is painted at its new size, so the pages never show at the old layout in the new
 # width. Height-only changes (find bar, go-to bar) stay debounced.
-set ::safepdf::resizeNow 0
-set ::safepdf::resizeNowId {}
-set ::safepdf::confW 0
-proc ::safepdf::resizeSoon {} {
-  set ::safepdf::resizeNow 1
-  after cancel $::safepdf::resizeNowId
-  set ::safepdf::resizeNowId [after 300 {set ::safepdf::resizeNow 0}]
+set ::leanpdf::resizeNow 0
+set ::leanpdf::resizeNowId {}
+set ::leanpdf::confW 0
+proc ::leanpdf::resizeSoon {} {
+  set ::leanpdf::resizeNow 1
+  after cancel $::leanpdf::resizeNowId
+  set ::leanpdf::resizeNowId [after 300 {set ::leanpdf::resizeNow 0}]
 }
 bind .c <Configure> {
-  after cancel $::safepdf::resizeId
-  set ::safepdf::confW0 $::safepdf::confW
-  set ::safepdf::confW %w
-  if {$::safepdf::resizeNow && %w != $::safepdf::confW0} {
-    ::safepdf::emit resize %w %h
+  after cancel $::leanpdf::resizeId
+  set ::leanpdf::confW0 $::leanpdf::confW
+  set ::leanpdf::confW %w
+  if {$::leanpdf::resizeNow && %w != $::leanpdf::confW0} {
+    ::leanpdf::emit resize %w %h
   } else {
-    set ::safepdf::resizeId [after 100 {::safepdf::emit resize [winfo width .c] [winfo height .c]}]
+    set ::leanpdf::resizeId [after 100 {::leanpdf::emit resize [winfo width .c] [winfo height .c]}]
   }
 }
 # Selection (8.2c): press/drag/release and double-click on the page, context menu.
-bind .c <ButtonPress-1> {focus .c; ::safepdf::emit press %x %y}
-bind .c <B1-Motion> {::safepdf::emit drag %x %y}
-bind .c <ButtonRelease-1> {::safepdf::emit release %x %y}
-bind .c <Double-Button-1> {focus .c; ::safepdf::emit word %x %y}
+bind .c <ButtonPress-1> {focus .c; ::leanpdf::emit press %x %y}
+bind .c <B1-Motion> {::leanpdf::emit drag %x %y}
+bind .c <ButtonRelease-1> {::leanpdf::emit release %x %y}
+bind .c <Double-Button-1> {focus .c; ::leanpdf::emit word %x %y}
 menu .pop -tearoff 0
-.pop add command -label Copy -accelerator Ctrl+C -command {::safepdf::emit copy}
-.pop add command -label {Select All on Page} -accelerator Ctrl+A -command {::safepdf::emit selectall}
-.pop add command -label {Find...} -accelerator Ctrl+F -command ::safepdf::showFind
-bind .c <Button-3> {focus .c; ::safepdf::emit popup %x %y %X %Y}
-bind . <Control-c> {::safepdf::emit copy}
-bind . <Control-a> {::safepdf::emit selectall}
+.pop add command -label Copy -accelerator Ctrl+C -command {::leanpdf::emit copy}
+.pop add command -label {Select All on Page} -accelerator Ctrl+A -command {::leanpdf::emit selectall}
+.pop add command -label {Find...} -accelerator Ctrl+F -command ::leanpdf::showFind
+bind .c <Button-3> {focus .c; ::leanpdf::emit popup %x %y %X %Y}
+bind . <Control-c> {::leanpdf::emit copy}
+bind . <Control-a> {::leanpdf::emit selectall}
 # Search bar (hidden until Ctrl+F). The entry does not carry the toplevel's bind tag, so
 # typing in it never triggers the viewer's single-key bindings.
 ttk::frame .find
 ttk::label .find.l -text {Find:}
-ttk::entry .find.e -textvariable ::safepdf::query -width 32
-ttk::button .find.prev -text {Previous} -command {::safepdf::emit find prev $::safepdf::query}
-ttk::button .find.next -text {Next} -command {::safepdf::emit find next $::safepdf::query}
-ttk::button .find.close -text {Close} -command ::safepdf::hideFind
+ttk::entry .find.e -textvariable ::leanpdf::query -width 32
+ttk::button .find.prev -text {Previous} -command {::leanpdf::emit find prev $::leanpdf::query}
+ttk::button .find.next -text {Next} -command {::leanpdf::emit find next $::leanpdf::query}
+ttk::button .find.close -text {Close} -command ::leanpdf::hideFind
 pack .find.l .find.e .find.prev .find.next .find.close -side left -padx 2 -pady 2
 bindtags .find.e [list .find.e TEntry all]
-proc ::safepdf::showFind {} {
-  ::safepdf::emit opening find
+proc ::leanpdf::showFind {} {
+  ::leanpdf::emit opening find
   if {![winfo ismapped .find]} { pack .find -side top -fill x -after .barline }
   focus .find.e
   .find.e selection range 0 end
@@ -1929,57 +1929,57 @@ proc ::safepdf::showFind {} {
 }
 # Closing a bar gives the focus back to the page only when it was in the bar (a click-away
 # on another entry keeps that entry focused; task 10.6).
-proc ::safepdf::refocus {bar} {
+proc ::leanpdf::refocus {bar} {
   set f [focus]
   if {$f eq {} || $f eq $bar || [string match $bar.* $f]} { focus .c }
 }
-proc ::safepdf::hideFind {} { pack forget .find; ::safepdf::refocus .find; ::safepdf::emit find close }
-bind .find.e <Return> {::safepdf::emit find next $::safepdf::query; break}
-bind .find.e <KP_Enter> {::safepdf::emit find next $::safepdf::query; break}
-bind .find.e <Shift-Return> {::safepdf::emit find prev $::safepdf::query; break}
-bind .find.e <F3> {::safepdf::emit find next $::safepdf::query; break}
-bind .find.e <Shift-F3> {::safepdf::emit find prev $::safepdf::query; break}
-bind .find.e <Escape> {::safepdf::hideFind; break}
-bind .find.e <Control-q> {::safepdf::emit quit}
-bind . <Control-f> ::safepdf::showFind
-bind . <F3> {::safepdf::emit find next $::safepdf::query}
-bind . <Shift-F3> {::safepdf::emit find prev $::safepdf::query}
+proc ::leanpdf::hideFind {} { pack forget .find; ::leanpdf::refocus .find; ::leanpdf::emit find close }
+bind .find.e <Return> {::leanpdf::emit find next $::leanpdf::query; break}
+bind .find.e <KP_Enter> {::leanpdf::emit find next $::leanpdf::query; break}
+bind .find.e <Shift-Return> {::leanpdf::emit find prev $::leanpdf::query; break}
+bind .find.e <F3> {::leanpdf::emit find next $::leanpdf::query; break}
+bind .find.e <Shift-F3> {::leanpdf::emit find prev $::leanpdf::query; break}
+bind .find.e <Escape> {::leanpdf::hideFind; break}
+bind .find.e <Control-q> {::leanpdf::emit quit}
+bind . <Control-f> ::leanpdf::showFind
+bind . <F3> {::leanpdf::emit find next $::leanpdf::query}
+bind . <Shift-F3> {::leanpdf::emit find prev $::leanpdf::query}
 # Links (8.2d): hover shows the target, a click (press and release in place) activates it.
-bind .c <Motion> {::safepdf::emit hover %x %y}
-bind .c <Leave> {::safepdf::emit hover {} {}}
-bind . <Alt-Key-Left> {::safepdf::emit back}
-bind . <Alt-Key-Right> {::safepdf::emit forward}
-bind . <F9> {::safepdf::emit outlineToggle}
+bind .c <Motion> {::leanpdf::emit hover %x %y}
+bind .c <Leave> {::leanpdf::emit hover {} {}}
+bind . <Alt-Key-Left> {::leanpdf::emit back}
+bind . <Alt-Key-Right> {::leanpdf::emit forward}
+bind . <F9> {::leanpdf::emit outlineToggle}
 .pop add separator
-.pop add command -label {Sidebar} -accelerator F9 -command {::safepdf::emit outlineToggle}
-.pop add command -label {Back} -accelerator Alt+Left -command {::safepdf::emit back}
-.pop add command -label {Forward} -accelerator Alt+Right -command {::safepdf::emit forward}
-.pop add command -label {Go to page...} -accelerator Ctrl+G -command ::safepdf::showGoto
+.pop add command -label {Sidebar} -accelerator F9 -command {::leanpdf::emit outlineToggle}
+.pop add command -label {Back} -accelerator Alt+Left -command {::leanpdf::emit back}
+.pop add command -label {Forward} -accelerator Alt+Right -command {::leanpdf::emit forward}
+.pop add command -label {Go to page...} -accelerator Ctrl+G -command ::leanpdf::showGoto
 # Go-to-page bar (Ctrl+G): a page number or a page label.
 ttk::frame .goto
 ttk::label .goto.l -text {Go to page (number or label):}
-ttk::entry .goto.e -textvariable ::safepdf::gotoText -width 16
-ttk::button .goto.go -text {Go} -command {::safepdf::emit goto $::safepdf::gotoText}
-ttk::button .goto.close -text {Close} -command ::safepdf::hideGoto
+ttk::entry .goto.e -textvariable ::leanpdf::gotoText -width 16
+ttk::button .goto.go -text {Go} -command {::leanpdf::emit goto $::leanpdf::gotoText}
+ttk::button .goto.close -text {Close} -command ::leanpdf::hideGoto
 pack .goto.l .goto.e .goto.go .goto.close -side left -padx 2 -pady 2
 bindtags .goto.e [list .goto.e TEntry all]
-proc ::safepdf::showGoto {} {
-  ::safepdf::emit opening goto
+proc ::leanpdf::showGoto {} {
+  ::leanpdf::emit opening goto
   if {![winfo ismapped .goto]} { pack .goto -side top -fill x -after .barline }
   focus .goto.e
   .goto.e selection range 0 end
   .goto.e icursor end
 }
-proc ::safepdf::hideGoto {} { pack forget .goto; ::safepdf::refocus .goto }
-bind .goto.e <Return> {::safepdf::emit goto $::safepdf::gotoText; break}
-bind .goto.e <KP_Enter> {::safepdf::emit goto $::safepdf::gotoText; break}
-bind .goto.e <Escape> {::safepdf::hideGoto; break}
-bind .goto.e <Control-q> {::safepdf::emit quit}
-bind . <Control-g> ::safepdf::showGoto
+proc ::leanpdf::hideGoto {} { pack forget .goto; ::leanpdf::refocus .goto }
+bind .goto.e <Return> {::leanpdf::emit goto $::leanpdf::gotoText; break}
+bind .goto.e <KP_Enter> {::leanpdf::emit goto $::leanpdf::gotoText; break}
+bind .goto.e <Escape> {::leanpdf::hideGoto; break}
+bind .goto.e <Control-q> {::leanpdf::emit quit}
+bind . <Control-g> ::leanpdf::showGoto
 # External-link confirmation: shows the exact address (a read-only text widget filled by
 # variable substitution, never parsed as script) and returns 1 only when the user chooses
 # to copy it. Nothing is opened. In smoke mode (autoConfirm) the dialog confirms itself.
-proc ::safepdf::askUri {uri} {
+proc ::leanpdf::askUri {uri} {
   set w .uri
   destroy $w
   toplevel $w
@@ -1992,49 +1992,49 @@ clipboard.}
   $w.t insert end $uri
   $w.t configure -state disabled
   ttk::frame $w.b
-  ttk::button $w.b.copy -text {Copy address} -command {set ::safepdf::uriAnswer 1}
-  ttk::button $w.b.cancel -text {Cancel} -command {set ::safepdf::uriAnswer 0}
+  ttk::button $w.b.copy -text {Copy address} -command {set ::leanpdf::uriAnswer 1}
+  ttk::button $w.b.cancel -text {Cancel} -command {set ::leanpdf::uriAnswer 0}
   pack $w.b.cancel $w.b.copy -side right -padx 4 -pady 4
   pack $w.msg -side top -fill x -padx 8 -pady 6
   pack $w.t -side top -fill both -expand 1 -padx 8
   pack $w.b -side bottom -fill x
-  wm protocol $w WM_DELETE_WINDOW {set ::safepdf::uriAnswer 0}
-  bind $w <Escape> {set ::safepdf::uriAnswer 0}
-  ::safepdf::cancelBind $w {set ::safepdf::uriAnswer 0}
-  set ::safepdf::uriAnswer {}
-  if {$::safepdf::autoConfirm} {
+  wm protocol $w WM_DELETE_WINDOW {set ::leanpdf::uriAnswer 0}
+  bind $w <Escape> {set ::leanpdf::uriAnswer 0}
+  ::leanpdf::cancelBind $w {set ::leanpdf::uriAnswer 0}
+  set ::leanpdf::uriAnswer {}
+  if {$::leanpdf::autoConfirm} {
     after 300 {
-      set ::safepdf::shownUri [.uri.t get 1.0 {end - 1 chars}]
+      set ::leanpdf::shownUri [.uri.t get 1.0 {end - 1 chars}]
       .uri.b.copy invoke
     }
   }
   catch {grab $w}
   focus $w.b.cancel
-  vwait ::safepdf::uriAnswer
+  vwait ::leanpdf::uriAnswer
   catch {grab release $w}
   destroy $w
-  return $::safepdf::uriAnswer
+  return $::leanpdf::uriAnswer
 }
-set ::safepdf::autoConfirm 0
+set ::leanpdf::autoConfirm 0
 # Save (9.5c): questions (a Tk message box; its answer yes/no/cancel) and the Save As dialog.
-# In smoke mode ::safepdf::autoAnswer and ::safepdf::autoPath answer them; the last question
-# is kept in ::safepdf::lastAsk. Window close and Ctrl+Q go through the viewer (unsaved marks).
-set ::safepdf::autoAnswer {}
-set ::safepdf::autoPath {}
-set ::safepdf::lastAsk {}
-proc ::safepdf::ask {type title msg} {
-  set ::safepdf::lastAsk $msg
-  if {$::safepdf::autoAnswer ne {}} { return $::safepdf::autoAnswer }
+# In smoke mode ::leanpdf::autoAnswer and ::leanpdf::autoPath answer them; the last question
+# is kept in ::leanpdf::lastAsk. Window close and Ctrl+Q go through the viewer (unsaved marks).
+set ::leanpdf::autoAnswer {}
+set ::leanpdf::autoPath {}
+set ::leanpdf::lastAsk {}
+proc ::leanpdf::ask {type title msg} {
+  set ::leanpdf::lastAsk $msg
+  if {$::leanpdf::autoAnswer ne {}} { return $::leanpdf::autoAnswer }
   return [tk_messageBox -parent . -icon question -type $type -title $title -message $msg]
 }
 # Three-way questions (9.r2: Overwrite / Save As... / Cancel, Save / Don't Save / Cancel): a
 # modal dialog with the buttons given as key label pairs in display order (Save.*Buttons; on
 # aqua the macOS order), the default key (focused at first; Return presses the focused
 # button) and the cancel key (Escape, the dialog's close button); the focus goes back where it
-# was. Returns the chosen key. Smoke mode: ::safepdf::autoAnswer answers.
-proc ::safepdf::choose {title msg default cancel args} {
-  set ::safepdf::lastAsk $msg
-  if {$::safepdf::autoAnswer ne {}} { return $::safepdf::autoAnswer }
+# was. Returns the chosen key. Smoke mode: ::leanpdf::autoAnswer answers.
+proc ::leanpdf::choose {title msg default cancel args} {
+  set ::leanpdf::lastAsk $msg
+  if {$::leanpdf::autoAnswer ne {}} { return $::leanpdf::autoAnswer }
   set w .choose
   destroy $w
   toplevel $w
@@ -2045,96 +2045,96 @@ proc ::safepdf::choose {title msg default cancel args} {
   ttk::frame $w.f -padding 14
   ttk::label $w.f.msg -justify left -wraplength 440 -text $msg
   ttk::frame $w.f.b
-  set ::safepdf::chooseAnswer {}
+  set ::leanpdf::chooseAnswer {}
   foreach {key label} $args {
-    ttk::button $w.f.b.$key -text $label -command [list set ::safepdf::chooseAnswer $key]
+    ttk::button $w.f.b.$key -text $label -command [list set ::leanpdf::chooseAnswer $key]
     if {$key eq $default} { $w.f.b.$key configure -default active }
     pack $w.f.b.$key -side left -padx 4
   }
   pack $w.f.msg -side top -fill x -pady {0 12}
   pack $w.f.b -side right
   pack $w.f -fill both -expand 1
-  wm protocol $w WM_DELETE_WINDOW [list set ::safepdf::chooseAnswer $cancel]
-  bind $w <Escape> [list set ::safepdf::chooseAnswer $cancel]
-  ::safepdf::cancelBind $w [list set ::safepdf::chooseAnswer $cancel]
+  wm protocol $w WM_DELETE_WINDOW [list set ::leanpdf::chooseAnswer $cancel]
+  bind $w <Escape> [list set ::leanpdf::chooseAnswer $cancel]
+  ::leanpdf::cancelBind $w [list set ::leanpdf::chooseAnswer $cancel]
   # Return (and keypad Enter) presses the focused button, as in tk_messageBox: after Tab to
   # Cancel, Return must cancel, not run the default (9.r6); the default has the focus first.
-  bind $w <Return> [list ::safepdf::chooseReturn $w $default]
-  bind $w <KP_Enter> [list ::safepdf::chooseReturn $w $default]
+  bind $w <Return> [list ::leanpdf::chooseReturn $w $default]
+  bind $w <KP_Enter> [list ::leanpdf::chooseReturn $w $default]
   ::tk::PlaceWindow $w widget .
   set old [focus]
   wm deiconify $w
   catch {grab $w}
   focus $w.f.b.$default
-  vwait ::safepdf::chooseAnswer
+  vwait ::leanpdf::chooseAnswer
   catch {grab release $w}
   destroy $w
   if {$old ne {} && [winfo exists $old]} { catch {focus $old} }
-  return $::safepdf::chooseAnswer
+  return $::leanpdf::chooseAnswer
 }
-proc ::safepdf::chooseReturn {w default} {
+proc ::leanpdf::chooseReturn {w default} {
   set f [focus]
   if {$f ne {} && [string equal [winfo parent $f] $w.f.b]} { $f invoke } else { $w.f.b.$default invoke }
 }
 # Every way of quitting goes through this one proc (9.r2; task 9.r3's key bindings call it):
 # the viewer asks about unsaved marks and quits only when the answer allows it.
-proc ::safepdf::quit {} { ::safepdf::emit quit }
+proc ::leanpdf::quit {} { ::leanpdf::emit quit }
 # Data equal to a word the capability monitor refuses (a copied word, a title) comes as
 # character codes and becomes the value of a variable, nothing else (17.4b, Viewer.setVar).
-proc ::safepdf::setCodes {var args} {
+proc ::leanpdf::setCodes {var args} {
   set s {}
   foreach c $args { append s [format %c $c] }
   set $var $s
 }
 if {[tk windowingsystem] eq {aqua}} {
   # The application menu's Quit and Cmd+Q (Tk calls this; returning without exiting cancels).
-  proc ::tk::mac::Quit {} { ::safepdf::quit }
+  proc ::tk::mac::Quit {} { ::leanpdf::quit }
 }
 # The save dialogs take their type options from Save.saveDialogOptions (9.r6: none of
 # -filetypes on aqua, whose Format: pop-up overflows the panel); the last options are kept in
-# ::safepdf::lastDialog for the smoke test.
-set ::safepdf::lastDialog {}
-proc ::safepdf::askSavePath {dir name args} {
-  set ::safepdf::lastDialog [list $dir $name {*}$args]
-  if {$::safepdf::autoPath ne {}} { return $::safepdf::autoPath }
+# ::leanpdf::lastDialog for the smoke test.
+set ::leanpdf::lastDialog {}
+proc ::leanpdf::askSavePath {dir name args} {
+  set ::leanpdf::lastDialog [list $dir $name {*}$args]
+  if {$::leanpdf::autoPath ne {}} { return $::leanpdf::autoPath }
   return [tk_getSaveFile -parent . -title {Save As} -initialdir $dir -initialfile $name {*}$args]
 }
 # The dialog choosing a PDF to show (17.4b: the interpreter's Tk backend asks through it); in smoke mode
-# ::safepdf::autoPath answers it (the smoke steps load their files this way, through a grant).
-proc ::safepdf::askOpenPath {args} {
-  if {$::safepdf::autoPath ne {}} { return $::safepdf::autoPath }
+# ::leanpdf::autoPath answers it (the smoke steps load their files this way, through a grant).
+proc ::leanpdf::askOpenPath {args} {
+  if {$::leanpdf::autoPath ne {}} { return $::leanpdf::autoPath }
   return [tk_getOpenFile {*}$args]
 }
-# XFDF import/export (9.11): the path dialogs; ::safepdf::autoPath answers them in smoke mode.
-proc ::safepdf::askXfdfOpen {dir} {
-  if {$::safepdf::autoPath ne {}} { return $::safepdf::autoPath }
+# XFDF import/export (9.11): the path dialogs; ::leanpdf::autoPath answers them in smoke mode.
+proc ::leanpdf::askXfdfOpen {dir} {
+  if {$::leanpdf::autoPath ne {}} { return $::leanpdf::autoPath }
   return [tk_getOpenFile -parent . -title {Import annotations} -initialdir $dir \\
     -filetypes {{XFDF {.xfdf}} {{All files} *}}]
 }
-proc ::safepdf::askXfdfSave {dir name args} {
-  set ::safepdf::lastDialog [list $dir $name {*}$args]
-  if {$::safepdf::autoPath ne {}} { return $::safepdf::autoPath }
+proc ::leanpdf::askXfdfSave {dir name args} {
+  set ::leanpdf::lastDialog [list $dir $name {*}$args]
+  if {$::leanpdf::autoPath ne {}} { return $::leanpdf::autoPath }
   return [tk_getSaveFile -parent . -title {Export annotations} -initialdir $dir -initialfile $name \\
     {*}$args]
 }
-wm protocol . WM_DELETE_WINDOW ::safepdf::quit
-bind . <Control-s> {::safepdf::emit save}
-bind . <Control-S> {::safepdf::emit saveAs}
+wm protocol . WM_DELETE_WINDOW ::leanpdf::quit
+bind . <Control-s> {::leanpdf::emit save}
+bind . <Control-S> {::leanpdf::emit saveAs}
 # Marks (9.4): current highlight colour, the right-clicked point, keys, the note icon and the note popup.
-set ::safepdf::hlColor yellow
-set ::safepdf::popX {}
-set ::safepdf::popY {}
-bind . <Key-h> {::safepdf::emit highlight}
-bind . <Key-Delete> {::safepdf::emit markDelete}
-bind . <Control-z> {::safepdf::emit undo}
-bind . <Control-Z> {::safepdf::emit redo}
+set ::leanpdf::hlColor yellow
+set ::leanpdf::popX {}
+set ::leanpdf::popY {}
+bind . <Key-h> {::leanpdf::emit highlight}
+bind . <Key-Delete> {::leanpdf::emit markDelete}
+bind . <Control-z> {::leanpdf::emit undo}
+bind . <Control-Z> {::leanpdf::emit redo}
 # A note icon (a speech bubble, after the /Text annotation's Comment icon) in the box
 # x0 y0 x1 y1 of canvas c, filled with colour fill; selected: a blue ring.
-proc ::safepdf::noteIcon {c x0 y0 x1 y1 fill tags} {
+proc ::leanpdf::noteIcon {c x0 y0 x1 y1 fill tags} {
   set w [expr {$x1 - $x0}]; set h [expr {$y1 - $y0}]
   set r [expr {max(1.0, $w / 8.0)}]
   set by [expr {$y0 + $h * 0.75}]
-  ::safepdf::rrect $c $x0 $y0 $x1 $by $r -fill $fill -outline #3b3b44 -width 1 -tags $tags
+  ::leanpdf::rrect $c $x0 $y0 $x1 $by $r -fill $fill -outline #3b3b44 -width 1 -tags $tags
   $c create polygon [expr {$x0 + $w * 0.25}] [expr {$by - 0.5}] [expr {$x0 + $w * 0.25}] $y1 \
     [expr {$x0 + $w * 0.5}] [expr {$by - 0.5}] -fill $fill -outline #3b3b44 -width 1 -tags $tags
   $c create line [expr {$x0 + $w * 0.25}] [expr {$by - 0.5}] [expr {$x0 + $w * 0.5}] [expr {$by - 0.5}] \
@@ -2153,63 +2153,63 @@ proc ::safepdf::noteIcon {c x0 y0 x1 y1 fill tags} {
 # are discarded); a new note (stored text empty) gets the typed text, or is deleted when the
 # popup is empty or white space only. Opening another note's popup first closes this one
 # the same way; reopening the same note's popup keeps it and its edits.
-set ::safepdf::noteId {}
-proc ::safepdf::noteEdit {id text x y} {
+set ::leanpdf::noteId {}
+proc ::leanpdf::noteEdit {id text x y} {
   set w .note
   if {[winfo exists $w]} {
-    if {$::safepdf::noteId eq $id} { raise $w; focus $w.t; return }
-    ::safepdf::noteDone $::safepdf::noteId close
+    if {$::leanpdf::noteId eq $id} { raise $w; focus $w.t; return }
+    ::leanpdf::noteDone $::leanpdf::noteId close
   }
   destroy $w
-  set ::safepdf::noteId $id
-  toplevel $w -background $::safepdf::col(panel)
+  set ::leanpdf::noteId $id
+  toplevel $w -background $::leanpdf::col(panel)
   wm title $w Note
   wm transient $w .
   wm geometry $w +$x+$y
-  wm protocol $w WM_DELETE_WINDOW [list ::safepdf::noteDone $id close]
-  text $w.t -wrap word -width 36 -height 6 -font ::safepdf::fOl -relief solid -borderwidth 1 \
-    -undo 1 -background #ffffe8 -foreground $::safepdf::col(text) -padx 6 -pady 4
+  wm protocol $w WM_DELETE_WINDOW [list ::leanpdf::noteDone $id close]
+  text $w.t -wrap word -width 36 -height 6 -font ::leanpdf::fOl -relief solid -borderwidth 1 \
+    -undo 1 -background #ffffe8 -foreground $::leanpdf::col(text) -padx 6 -pady 4
   $w.t insert end $text
   ttk::frame $w.b
-  ttk::button $w.b.save -text Save -command [list ::safepdf::noteDone $id save]
-  ttk::button $w.b.del -text Delete -command [list ::safepdf::noteDone $id delete]
-  ttk::button $w.b.cancel -text Cancel -command [list ::safepdf::noteDone $id close]
+  ttk::button $w.b.save -text Save -command [list ::leanpdf::noteDone $id save]
+  ttk::button $w.b.del -text Delete -command [list ::leanpdf::noteDone $id delete]
+  ttk::button $w.b.cancel -text Cancel -command [list ::leanpdf::noteDone $id close]
   pack $w.b.cancel $w.b.save -side right -padx 4 -pady 4
   pack $w.b.del -side left -padx 4 -pady 4
   pack $w.b -side bottom -fill x
   pack $w.t -side top -fill both -expand 1 -padx 6 -pady {6 0}
-  bind $w <Escape> [list ::safepdf::noteDone $id close]
-  ::safepdf::cancelBind $w [list ::safepdf::noteDone $id close]
+  bind $w <Escape> [list ::leanpdf::noteDone $id close]
+  ::leanpdf::cancelBind $w [list ::leanpdf::noteDone $id close]
   # break: the popup is gone after noteDone, so the Text class binding must not run.
-  ::safepdf::primaryBind $w.t Return \"[list ::safepdf::noteDone $id save]; break\"
+  ::leanpdf::primaryBind $w.t Return \"[list ::leanpdf::noteDone $id save]; break\"
   focus $w.t
 }
-proc ::safepdf::noteDone {id what} {
+proc ::leanpdf::noteDone {id what} {
   if {![winfo exists .note]} return
   set t [.note.t get 1.0 {end - 1 chars}]
   destroy .note
-  set ::safepdf::noteId {}
+  set ::leanpdf::noteId {}
   switch -- $what {
-    save { ::safepdf::emit noteSave $id $t }
-    delete { ::safepdf::emit noteDelete $id }
-    default { ::safepdf::emit noteClose $id $t }
+    save { ::leanpdf::emit noteSave $id $t }
+    delete { ::leanpdf::emit noteDelete $id }
+    default { ::leanpdf::emit noteClose $id $t }
   }
 }
 # Note id was deleted elsewhere (Delete key, Edit → Delete mark, its highlight deleted): its
 # popup goes too, if shown (called by Lean's deleteMark).
-proc ::safepdf::noteGone {id} {
-  if {[winfo exists .note] && $::safepdf::noteId eq $id} { destroy .note; set ::safepdf::noteId {} }
+proc ::leanpdf::noteGone {id} {
+  if {[winfo exists .note] && $::leanpdf::noteId eq $id} { destroy .note; set ::leanpdf::noteId {} }
 }
 # Selection bubble, colour picker and Highlight pop-over (9.8), after PDF.js's editToolbar,
 # colorPicker and #editorHighlightParamsToolbar; positions come from Bubble.lean. Colours
 # sampled from Firefox's PDF.js (SRC/DOC/viewer-reference/pdfjs-firefox.png).
-array set ::safepdf::col {
+array set ::leanpdf::col {
   bubInk #6a5b92 bubLine #d0cfd5 shadow #e4e4e9 accent #6b45d3 swLine #b7b7c1 track #c6c5c7
   trackOn #c1b0ec thumb #c3b5ee dot #b7b7c1 popLine #d7d7db off #8f8f9d
 }
-set ::safepdf::hlTool 0
-set ::safepdf::showAll 1
-proc ::safepdf::icon::trash {c} {
+set ::leanpdf::hlTool 0
+set ::leanpdf::showAll 1
+proc ::leanpdf::icon::trash {c} {
   $c create line 9.5 11 22.5 11 -width 1.5 -capstyle round -tags inkf
   $c create line 13.5 11 13.5 8.5 18.5 8.5 18.5 11 -width 1.5 -joinstyle round -tags inkf
   $c create line 11 11 12 24 20 24 21 11 -width 1.5 -joinstyle round -tags inkf
@@ -2217,84 +2217,84 @@ proc ::safepdf::icon::trash {c} {
   $c create line 17.5 14.5 17.5 20.5 -width 1.3 -tags inkf
 }
 # A toolbar icon (32 px box) drawn on canvas c centred at cx cy in ink colour, with tags.
-proc ::safepdf::bubIcon {c name cx cy tags} {
+proc ::leanpdf::bubIcon {c name cx cy tags} {
   $c dtag inkf inkf; $c dtag inko inko
-  ::safepdf::icon::$name $c
-  $c itemconfigure inkf -fill $::safepdf::col(bubInk)
-  $c itemconfigure inko -outline $::safepdf::col(bubInk)
+  ::leanpdf::icon::$name $c
+  $c itemconfigure inkf -fill $::leanpdf::col(bubInk)
+  $c itemconfigure inko -outline $::leanpdf::col(bubInk)
   foreach t $tags { $c addtag $t withtag inkf; $c addtag $t withtag inko }
   $c move inkf [expr {$cx - 16}] [expr {$cy - 16}]
   $c move inko [expr {$cx - 16}] [expr {$cy - 16}]
   $c dtag inkf inkf; $c dtag inko inko
 }
 # The bubble's rounded box (a pill) with a soft shadow.
-proc ::safepdf::bubBox {c x0 y0 x1 y1 r tags} {
-  ::safepdf::rrect $c $x0 [expr {$y0 + 2}] $x1 [expr {$y1 + 2}] $r -fill $::safepdf::col(shadow) -outline {} -tags $tags
-  ::safepdf::rrect $c $x0 $y0 $x1 $y1 $r -fill white -outline $::safepdf::col(bubLine) -width 1 -tags $tags
+proc ::leanpdf::bubBox {c x0 y0 x1 y1 r tags} {
+  ::leanpdf::rrect $c $x0 [expr {$y0 + 2}] $x1 [expr {$y1 + 2}] $r -fill $::leanpdf::col(shadow) -outline {} -tags $tags
+  ::leanpdf::rrect $c $x0 $y0 $x1 $y1 $r -fill white -outline $::leanpdf::col(bubLine) -width 1 -tags $tags
 }
-proc ::safepdf::bubDivider {c x y0 y1 tags} {
-  $c create line $x $y0 $x $y1 -fill $::safepdf::col(bubLine) -width 1 -tags $tags
+proc ::leanpdf::bubDivider {c x y0 y1 tags} {
+  $c create line $x $y0 $x $y1 -fill $::leanpdf::col(bubLine) -width 1 -tags $tags
 }
 # The colour button: a 16 px swatch and a chevron (pointing up while the picker is shown).
-proc ::safepdf::bubColor {c bx cy hex up tags} {
-  $c create oval [expr {$bx + 4}] [expr {$cy - 8}] [expr {$bx + 20}] [expr {$cy + 8}] -fill $hex -outline $::safepdf::col(swLine) -width 1 -tags $tags
+proc ::leanpdf::bubColor {c bx cy hex up tags} {
+  $c create oval [expr {$bx + 4}] [expr {$cy - 8}] [expr {$bx + 20}] [expr {$cy + 8}] -fill $hex -outline $::leanpdf::col(swLine) -width 1 -tags $tags
   set d [expr {$up ? -1.8 : 1.8}]
-  $c create line [expr {$bx + 26.5}] [expr {$cy - $d}] [expr {$bx + 30}] [expr {$cy + $d}] [expr {$bx + 33.5}] [expr {$cy - $d}] -fill $::safepdf::col(bubInk) -width 1.3 -capstyle round -joinstyle round -tags $tags
+  $c create line [expr {$bx + 26.5}] [expr {$cy - $d}] [expr {$bx + 30}] [expr {$cy + $d}] [expr {$bx + 33.5}] [expr {$cy - $d}] -fill $::leanpdf::col(bubInk) -width 1.3 -capstyle round -joinstyle round -tags $tags
 }
 # A swatch at cx cy of diameter d; the selected one ringed (2 px, 2 px away).
 # Tooltips of the bubble's buttons (9.r4): canvas item tag b:NAME, shown under its button.
-proc ::safepdf::bubTip {tag text} {
-  after cancel $::safepdf::tipId
-  set ::safepdf::tipId [after 600 [list ::safepdf::bubTipShow $tag $text]]
+proc ::leanpdf::bubTip {tag text} {
+  after cancel $::leanpdf::tipId
+  set ::leanpdf::tipId [after 600 [list ::leanpdf::bubTipShow $tag $text]]
 }
-proc ::safepdf::bubTipShow {tag text} {
+proc ::leanpdf::bubTipShow {tag text} {
   set b [.c bbox $tag]
   if {$b eq {}} return
   destroy .tip
-  toplevel .tip -background $::safepdf::col(fieldLine) -borderwidth 0
+  toplevel .tip -background $::leanpdf::col(fieldLine) -borderwidth 0
   wm overrideredirect .tip 1
-  label .tip.l -text $text -font ::safepdf::fBar -background white \
-    -foreground $::safepdf::col(text) -padx 6 -pady 3
+  label .tip.l -text $text -font ::leanpdf::fBar -background white \
+    -foreground $::leanpdf::col(text) -padx 6 -pady 3
   pack .tip.l -padx 1 -pady 1
   set x [expr {[winfo rootx .c] + round([lindex $b 0] - [.c canvasx 0])}]
   set y [expr {[winfo rooty .c] + round([lindex $b 3] - [.c canvasy 0]) + 8}]
   wm geometry .tip +$x+$y
 }
-proc ::safepdf::bubTipHide {} {
-  after cancel $::safepdf::tipId
+proc ::leanpdf::bubTipHide {} {
+  after cancel $::leanpdf::tipId
   destroy .tip
 }
-proc ::safepdf::swatch {c cx cy d hex sel tags} {
+proc ::leanpdf::swatch {c cx cy d hex sel tags} {
   set r [expr {$d / 2.0}]
   if {$sel} {
-    $c create oval [expr {$cx - $r - 3}] [expr {$cy - $r - 3}] [expr {$cx + $r + 3}] [expr {$cy + $r + 3}] -outline $::safepdf::col(accent) -width 2 -tags $tags
+    $c create oval [expr {$cx - $r - 3}] [expr {$cy - $r - 3}] [expr {$cx + $r + 3}] [expr {$cy + $r + 3}] -outline $::leanpdf::col(accent) -width 2 -tags $tags
   }
-  $c create oval [expr {$cx - $r}] [expr {$cy - $r}] [expr {$cx + $r}] [expr {$cy + $r}] -fill $hex -outline $::safepdf::col(swLine) -width 1 -tags $tags
+  $c create oval [expr {$cx - $r}] [expr {$cy - $r}] [expr {$cx + $r}] [expr {$cy + $r}] -fill $hex -outline $::leanpdf::col(swLine) -width 1 -tags $tags
 }
 # The Highlight pop-over: a canvas placed under the toolbar, drawn by Lean (drawPopover).
-canvas .hlbar -width 220 -height 190 -background $::safepdf::col(body) -highlightthickness 0 -borderwidth 0 -takefocus 0 -cursor arrow
-bind .hlbar <ButtonPress-1> {::safepdf::emit popClick %x %y}
-bind .hlbar <B1-Motion> {::safepdf::emit popDrag %x %y}
-proc ::safepdf::popShow {x} {
+canvas .hlbar -width 220 -height 190 -background $::leanpdf::col(body) -highlightthickness 0 -borderwidth 0 -takefocus 0 -cursor arrow
+bind .hlbar <ButtonPress-1> {::leanpdf::emit popClick %x %y}
+bind .hlbar <B1-Motion> {::leanpdf::emit popDrag %x %y}
+proc ::leanpdf::popShow {x} {
   set y [expr {[winfo rooty .barline] - [winfo rooty .] + 5}]
   place .hlbar -in . -x $x -y $y
   raise .hlbar
 }
-proc ::safepdf::popHide {} { place forget .hlbar }
+proc ::leanpdf::popHide {} { place forget .hlbar }
 # Add text and Draw (9.9): the parameter pop-over .edbar (drawn by Lean, drawEdPop), the
 # free-text editor (a text widget in a canvas window, tag ftedit; typed keys stay in it) and
 # the stroke being drawn (canvas line, tag inkcur).
-canvas .edbar -width 220 -height 196 -background $::safepdf::col(body) -highlightthickness 0 -borderwidth 0 -takefocus 0 -cursor arrow
-bind .edbar <ButtonPress-1> {::safepdf::emit edClick %x %y}
-bind .edbar <B1-Motion> {::safepdf::emit edDrag %x %y}
-proc ::safepdf::edShow {x h} {
+canvas .edbar -width 220 -height 196 -background $::leanpdf::col(body) -highlightthickness 0 -borderwidth 0 -takefocus 0 -cursor arrow
+bind .edbar <ButtonPress-1> {::leanpdf::emit edClick %x %y}
+bind .edbar <B1-Motion> {::leanpdf::emit edDrag %x %y}
+proc ::leanpdf::edShow {x h} {
   .edbar configure -height $h
   set y [expr {[winfo rooty .barline] - [winfo rooty .] + 5}]
   place .edbar -in . -x $x -y $y
   raise .edbar
 }
-proc ::safepdf::edHide {} { place forget .edbar }
-proc ::safepdf::ftOpen {x y text px fg} {
+proc ::leanpdf::edHide {} { place forget .edbar }
+proc ::leanpdf::ftOpen {x y text px fg} {
   destroy .c.ft
   .c delete ftedit
   text .c.ft -wrap none -borderwidth 0 -highlightthickness 1 -highlightcolor #0060df \
@@ -2302,52 +2302,52 @@ proc ::safepdf::ftOpen {x y text px fg} {
     -background white -insertbackground $fg -undo 1 -padx 1 -pady 0 -width 4 -height 1
   .c.ft insert end $text
   bindtags .c.ft [list .c.ft Text all]
-  bind .c.ft <Escape> {::safepdf::emit ftCommit; break}
-  bind .c.ft <KeyRelease> ::safepdf::ftFit
-  ::safepdf::primaryBind .c.ft q {::safepdf::emit quit}
+  bind .c.ft <Escape> {::leanpdf::emit ftCommit; break}
+  bind .c.ft <KeyRelease> ::leanpdf::ftFit
+  ::leanpdf::primaryBind .c.ft q {::leanpdf::emit quit}
   .c create window $x $y -anchor nw -window .c.ft -tags ftedit
-  ::safepdf::ftFit
+  ::leanpdf::ftFit
   focus .c.ft
 }
-proc ::safepdf::ftFit {} {
+proc ::leanpdf::ftFit {} {
   if {![winfo exists .c.ft]} return
   set ls [split [.c.ft get 1.0 {end - 1 chars}] \n]
   set w 4
   foreach l $ls { if {[string length $l] + 2 > $w} { set w [expr {[string length $l] + 2}] } }
   .c.ft configure -width $w -height [expr {max(1, [llength $ls])}]
 }
-proc ::safepdf::ftConf {px fg} {
+proc ::leanpdf::ftConf {px fg} {
   if {[winfo exists .c.ft]} {
     .c.ft configure -font [list Helvetica -$px] -foreground $fg -insertbackground $fg
-    ::safepdf::ftFit
+    ::leanpdf::ftFit
   }
 }
-proc ::safepdf::inkStart {x y w fg} {
+proc ::leanpdf::inkStart {x y w fg} {
   .c delete inkcur
-  set ::safepdf::inkPts [list $x $y $x $y]
-  .c create line {*}$::safepdf::inkPts -width $w -fill $fg -capstyle round -joinstyle round -tags inkcur
+  set ::leanpdf::inkPts [list $x $y $x $y]
+  .c create line {*}$::leanpdf::inkPts -width $w -fill $fg -capstyle round -joinstyle round -tags inkcur
 }
-proc ::safepdf::inkAdd {x y} {
-  lappend ::safepdf::inkPts $x $y
-  .c coords inkcur {*}$::safepdf::inkPts
+proc ::leanpdf::inkAdd {x y} {
+  lappend ::leanpdf::inkPts $x $y
+  .c coords inkcur {*}$::leanpdf::inkPts
 }
-bind . <Key-Escape> {::safepdf::emit escape}
+bind . <Key-Escape> {::leanpdf::emit escape}
 # Click-away (task 10.6, Toolbar.onClick): a press anywhere in the main window closes the shown
 # transients it lies outside of. Bound on the tag all, so it runs after the widget's own
 # bindings and the press still does its job; presses in other toplevels (the note popup,
 # menus, dialogs) are not click-aways.
-proc ::safepdf::clickAway {w} {
+proc ::leanpdf::clickAway {w} {
   if {[catch {winfo toplevel $w} top] || $top ne {.}} return
-  ::safepdf::emit clickAway $w
+  ::leanpdf::emit clickAway $w
 }
-bind all <ButtonPress-1> {+::safepdf::clickAway %W}
+bind all <ButtonPress-1> {+::leanpdf::clickAway %W}
 focus .c
 "
 
 /-! ## The document worker (task 12.2c) -/
 
 /-- How long a worker request may run before the worker is killed (ms). Smoke mode may set
-another value with `SAFEPDF_WORKER_DEADLINE_MS`. -/
+another value with `LEANPDF_WORKER_DEADLINE_MS`. -/
 def workerDeadlineMs : Nat := 20000
 
 /-- Marks an error text that comes from the document worker (`workerErr`, `pageErr`). -/
@@ -2681,7 +2681,7 @@ def State.paintsHelvetica (s : State) : Bool :=
   (s.subst.get? LeanPdf.Core.Font.Std14.helvetica).isSome
 
 /-- The status note for the standard faces the viewer has no substitute for (none found, or
-`SAFEPDF_SUBST_FONTS=0`): text a file sets in one of them without embedding the font is not
+`LEANPDF_SUBST_FONTS=0`): text a file sets in one of them without embedding the font is not
 drawn. Only the missing faces are named, and the key words come first, so that a long path
 does not push them out of the status line. -/
 def State.fontNote (s : State) : String :=
@@ -2747,7 +2747,7 @@ def drawEditorMark (s : State) (sl : Slot) (m : Marks.Mark) (tags : String) : Ap
   | _ => pure ()
 
 /-- Draws the canvas items of the marks of the page of slot `sl` (tag `mark`, task 9.4): note
-icons (`::safepdf::noteIcon`, tag `note` and `mID`), the dashed quads a note is anchored to,
+icons (`::leanpdf::noteIcon`, tag `note` and `mID`), the dashed quads a note is anchored to,
 and the outline of the selected mark (tag `marksel`). Highlight fills are pixels
 (`showPhoto`). -/
 def drawMarks (s : State) (sl : Slot) : App Unit := do
@@ -2763,7 +2763,7 @@ def drawMarks (s : State) (sl : Slot) : App Unit := do
       if let some ib := (if s.marks.isSaved m.id && !s.marks.isComment m then none
           else m.iconBox bx) then
         let (x0, y0, x1, y1) := sl.rect ib
-        discard <| run ["::safepdf::noteIcon", ".c", toString x0.floor, toString y0.floor,
+        discard <| run ["::leanpdf::noteIcon", ".c", toString x0.floor, toString y0.floor,
           toString x1.ceil, toString y1.ceil, m.color.hex, s!"{tags} note"]
     if (!s.marks.isSaved m.id || (m.isFreeText && !s.paintsHelvetica)) &&
         (s.ftEdit.bind (·.id)) != some m.id then
@@ -2816,10 +2816,10 @@ def drawBubble (st : IO.Ref State) : App Unit := do
   App.modifyRef st ({ · with bubble := placed, pickerAt := picker })
   let some (k, r) := placed | return
   let cy := (r.y0 + r.y1) / 2
-  discard <| run ["::safepdf::bubBox", ".c", num r.x0, num r.y0, num r.x1, num r.y1,
+  discard <| run ["::leanpdf::bubBox", ".c", num r.x0, num r.y0, num r.x1, num r.y1,
     num (Bubble.height / 2), "bub"]
   for d in k.dividers do
-    discard <| run ["::safepdf::bubDivider", ".c", num (r.x0 + d), num (r.y0 + 1),
+    discard <| run ["::leanpdf::bubDivider", ".c", num (r.x0 + d), num (r.y0 + 1),
       num (r.y1 - 1), "bub"]
   for (b, x0, x1) in k.layout do
     let tags := s!"bub b:{b.name}"
@@ -2828,22 +2828,22 @@ def drawBubble (st : IO.Ref State) : App Unit := do
     discard <| run [".c", "create", "rectangle", num (r.x0 + x0), num (r.y0 + Bubble.pad),
       num (r.x0 + x1), num (r.y1 - Bubble.pad), "-fill", "white", "-outline", "", "-tags", tags]
     discard <| run [".c", "bind", s!"b:{b.name}", "<Enter>",
-      s!"::safepdf::bubTip b:{b.name} \{{b.tip}}"]
-    discard <| run [".c", "bind", s!"b:{b.name}", "<Leave>", "::safepdf::bubTipHide"]
+      s!"::leanpdf::bubTip b:{b.name} \{{b.tip}}"]
+    discard <| run [".c", "bind", s!"b:{b.name}", "<Leave>", "::leanpdf::bubTipHide"]
     match b with
     | .color =>
       let hex := (mark.map (·.color.hex)).getD s.hlColor.hex
-      discard <| run ["::safepdf::bubColor", ".c", num (r.x0 + x0), num cy, hex,
+      discard <| run ["::leanpdf::bubColor", ".c", num (r.x0 + x0), num cy, hex,
         if s.ui.picker then "1" else "0", tags]
-    | .highlight => discard <| run ["::safepdf::bubIcon", ".c", "highlight", num cx, num cy, tags]
-    | .comment => discard <| run ["::safepdf::bubIcon", ".c", "comment", num cx, num cy, tags]
-    | .delete => discard <| run ["::safepdf::bubIcon", ".c", "trash", num cx, num cy, tags]
+    | .highlight => discard <| run ["::leanpdf::bubIcon", ".c", "highlight", num cx, num cy, tags]
+    | .comment => discard <| run ["::leanpdf::bubIcon", ".c", "comment", num cx, num cy, tags]
+    | .delete => discard <| run ["::leanpdf::bubIcon", ".c", "trash", num cx, num cy, tags]
   if let some pr := picker then
-    discard <| run ["::safepdf::bubBox", ".c", num pr.x0, num pr.y0, num pr.x1, num pr.y1, "6",
+    discard <| run ["::leanpdf::bubBox", ".c", num pr.x0, num pr.y0, num pr.x1, num pr.y1, "6",
       "bub picker"]
     for (c, x, y) in Bubble.pickerSwatches pr do
       let cur := mark.any (·.color == c)
-      discard <| run ["::safepdf::swatch", ".c", num x, num y, num Bubble.swatch, c.hex,
+      discard <| run ["::leanpdf::swatch", ".c", num x, num y, num Bubble.swatch, c.hex,
         if cur then "1" else "0", s!"bub picker c:{c.name}"]
 
 /-- How the overlays of one kind are filled (task 10.10): the colour as six hex digits, the
@@ -2867,7 +2867,7 @@ def hex2 (n : Nat) : String :=
   let d (k : Nat) : Char := "0123456789abcdef".toList.getD k '0'
   String.ofList [d (n % 256 / 16), d (n % 16)]
 
-/-- The alpha suffix `::safepdf::tint` takes (two hex digits; Tk's `#RRGGBBAA`). -/
+/-- The alpha suffix `::leanpdf::tint` takes (two hex digits; Tk's `#RRGGBBAA`). -/
 def Tint.alphaHex (t : Tint) : String := hex2 (min 255 t.alpha)
 
 /-- The `-fill` colour of the X11 stipple fill. -/
@@ -2891,7 +2891,7 @@ def overlaySlots (s : State) : List Slot :=
 (`drawMarks`), all search hits (tag `hit`, the current one in orange), the selection (tag
 `sel`) and the bubble (tag `bub`, `drawBubble`), in that stacking order. Hits are `Tint`
 fills: stippled rectangles on X11, translucent photos on Aqua (task 10.10; photos no item shows
-any more are deleted, `::safepdf::tintGc`). The selection is a translucent photo band per line
+any more are deleted, `::leanpdf::tintGc`). The selection is a translucent photo band per line
 on both platforms (`Select.PageIndex.bands`, task 10.18). -/
 def drawOverlay (st : IO.Ref State) : App Unit := do
   discard <| run [".c", "delete", "sel", "hit", "mark", "bub"]
@@ -2907,7 +2907,7 @@ def drawOverlay (st : IO.Ref State) : App Unit := do
     if s.stipple then
       discard <| run ([".c", "create", "rectangle"] ++ c ++
         ["-fill", t.fill, "-stipple", "gray50", "-outline", "", "-tags", tag])
-    else discard <| run (["::safepdf::tint", ".c"] ++ c ++ [t.rgb, t.alphaHex, tag])
+    else discard <| run (["::leanpdf::tint", ".c"] ++ c ++ [t.rgb, t.alphaHex, tag])
   if !s.query.isEmpty then
     for sl in slots do
       let pg := sl.place.page
@@ -2926,16 +2926,16 @@ def drawOverlay (st : IO.Ref State) : App Unit := do
         for b in ix.bands a b do
           let (x0, y0, x1, y1) := sl.rect b
           let r (v : Rat) : String := toString (v + 1 / 2).floor
-          discard <| run (["::safepdf::tint", ".c", r x0, r y0, r x1, r y1] ++
+          discard <| run (["::leanpdf::tint", ".c", r x0, r y0, r x1, r y1] ++
             [Tint.sel.rgb, Tint.sel.alphaHex, "sel"])
-  discard <| run ["::safepdf::tintGc"]
+  discard <| run ["::leanpdf::tintGc"]
   -- The free-text editor follows zoom, rotation and scrolling (task 9.9).
   if let some fe := s.ftEdit then
     if let some sl := slotOf s fe.page then
       let pad := LeanPdf.Core.Write.Annots.ftPad
       let (x, y, _, _) := sl.rect ⟨fe.pos.x + pad, fe.pos.y - pad, fe.pos.x + pad, fe.pos.y - pad⟩
       discard <| run [".c", "coords", "ftedit", num x, num y]
-      discard <| run ["::safepdf::ftConf",
+      discard <| run ["::leanpdf::ftConf",
         toString ((max 1 (((fe.size : Rat) * sl.vp.zoom + 1 / 2).floor.toNat))),
         Marks.rgbHex fe.rgb]
   drawBubble st
@@ -3165,7 +3165,7 @@ def pageErrorText (p : Nat) (msg : String) : String := s!"Page {p + 1} was not d
   "Page 1 was not drawn.\nThe document uses a stream whose data is larger than the 256 MiB limit."
 
 /-- Shows a render result in slot `sl`: the image (with the page's marks multiplied in,
-`Marks.composite`) in the page's photo `::safepdf::pgN` on canvas item `pimg pN`, created
+`Marks.composite`) in the page's photo `::leanpdf::pgN` on canvas item `pimg pN`, created
 below the overlays; or the error, as text in the page frame (tag `perr eN`). -/
 def showPhoto (st : IO.Ref State) (sl : Slot) (res : Except Error Clip.Image) : App Unit := do
   let p := sl.place.page
@@ -3234,7 +3234,7 @@ def showWaiting (sl : Slot) : App Unit := do
   let pl := sl.place
   if (← run [".c", "find", "withtag", s!"w{pl.page}"]).isEmpty then
     discard <| run [".c", "create", "text", toString (pl.x + pl.w / 2), toString (pl.y + pl.h / 2),
-      "-text", "Rendering…", "-fill", "#5b5b66", "-font", "::safepdf::fBar",
+      "-text", "Rendering…", "-fill", "#5b5b66", "-font", "::leanpdf::fBar",
       "-tags", s!"pwait w{pl.page}"]
     discard <| run [".c", "lower", s!"w{pl.page}"]
     discard <| run [".c", "lower", "pageframe"]
@@ -3284,9 +3284,9 @@ the label when the document has labels) and the "of N" label next to it (task 9.
 def showPageField (s : State) : App Unit := do
   -- A document without pages: an empty, disabled field and `of 0` (not `1 of 0`).
   if s.pageCount == 0 then
-    discard <| run ["::safepdf::setPage", "", Toolbar.ofText #[] 0 0, "0"]
+    discard <| run ["::leanpdf::setPage", "", Toolbar.ofText #[] 0 0, "0"]
     return
-  discard <| run ["::safepdf::setPage", Toolbar.entryText s.labels s.page,
+  discard <| run ["::leanpdf::setPage", Toolbar.entryText s.labels s.page,
     Toolbar.ofText s.labels s.page s.pageCount, "1"]
 
 /-- Makes `p` the current page without moving the view (task 9.3: the page under the window
@@ -3334,7 +3334,7 @@ def wantedNow (st : IO.Ref State) : App (List Nat) := do
 /-- Shows the result of the finished job `j` (task 8.8) when it is still wanted: the open
 document, its page laid out with the same zoom and rotation (`keyOf`), in `want`, without a
 photo. Also records the time from the request to the display in the Tcl array
-`::safepdf::ttd` (ms; read by `SRC/TOOLS/viewer-corpus.sh`) and, for the current page, puts
+`::leanpdf::ttd` (ms; read by `SRC/TOOLS/viewer-corpus.sh`) and, for the current page, puts
 the render time into the status line. Results for another document, zoom or rotation count
 in `staleDropped`. Returns whether the page was shown. -/
 def place (st : IO.Ref State) (want : List Nat) (j : Job) (r : Except Error Clip.Image)
@@ -3351,7 +3351,7 @@ def place (st : IO.Ref State) (want : List Nat) (j : Job) (r : Except Error Clip
   if s.doc.isNone || s.hasPhoto p || !want.contains p then return false
   showPhoto st sl r
   let t ← App.monoNanosNow
-  discard <| run ["set", s!"::safepdf::ttd({p})", formatMs (t - j.start)]
+  discard <| run ["set", s!"::leanpdf::ttd({p})", formatMs (t - j.start)]
   if p == s.page then showStatus st s!"rendered in {formatMs ns} ms"
   return true
 
@@ -3360,7 +3360,7 @@ def ensurePoll (st : IO.Ref State) : App Unit := do
   let s ← App.getRef st
   if (!s.jobs.isEmpty || !s.thJobs.isEmpty || s.budgetWait) && !s.pollQueued then
     App.modifyRef st ({ · with pollQueued := true })
-    discard <| run ["after", toString pollMs, "::safepdf::emit poll"]
+    discard <| run ["after", toString pollMs, "::leanpdf::emit poll"]
 
 /-- Shows pages that must be on screen now (task 8.8: the current page, in the page scroll
 mode its spread; the smoke tests' `settle`): from the cache at once, else rendered by
@@ -3435,7 +3435,7 @@ def viewChanged (st : IO.Ref State) : App Unit := do
   let s ← App.getRef st
   if !s.renderQueued && want.any (!s.hasPhoto ·) then
     App.modifyRef st ({ · with renderQueued := true })
-    discard <| run ["after", "1", "::safepdf::emit renderMore"]
+    discard <| run ["after", "1", "::leanpdf::emit renderMore"]
 
 /-- Shows the missing pages in view and their neighbours (`missingPages`, nearest to the
 current page first; task 9.3): cached ones at once, the others get a placeholder and a
@@ -3470,7 +3470,7 @@ They start only while the page renders leave a slot free, so the main view goes 
 def thumbJobs : Nat := 2
 
 /-- Tk photo of the thumbnail of page `p`. -/
-def thumbPhoto (p : Nat) : String := s!"::safepdf::th{p}"
+def thumbPhoto (p : Nat) : String := s!"::leanpdf::th{p}"
 
 /-- Rotated size of page `p` of `doc` in page units (`/Rotate` plus the user rotation). -/
 def pageSizeRot (s : State) (doc : Doc) (p : Nat) : Rat × Rat :=
@@ -3519,10 +3519,10 @@ def buildThumbs (st : IO.Ref State) : App Unit := do
       toString (x0 + t.w), toString (t.y + t.h), "-outline", "#c8c8d0", "-fill", "white",
       "-tags", s!"thf thf{t.page}"]
     discard <| run [".ol.th", "create", "text", "0", toString (t.y + t.h + 11), "-text",
-      Toolbar.entryText s.labels t.page, "-font", "::safepdf::fBar", "-fill", "#5b5b66",
+      Toolbar.entryText s.labels t.page, "-font", "::leanpdf::fBar", "-fill", "#5b5b66",
       "-tags", s!"thl thl{t.page}"]
-  discard <| run ["set", "::safepdf::thH", toString h]
-  discard <| run ["::safepdf::thRegion"]
+  discard <| run ["set", "::leanpdf::thH", toString h]
+  discard <| run ["::leanpdf::thRegion"]
   discard <| run [".ol.th", "yview", "moveto", "0"]
   App.modifyRef st ({ · with thSlots := ts, thHeight := h, thKey := some (s.gen, s.rot) })
 
@@ -3557,7 +3557,7 @@ def markThumb (st : IO.Ref State) : App Unit := do
   -- Until the panel is on screen it cannot be scrolled: try again after the next event.
   if (← thumbBand s).isNone then App.modifyRef st ({ · with thMarked := none })
   let x0 : Int := -((t.w / 2 : Nat) : Int) - 6
-  discard <| run ["::safepdf::rrect", ".ol.th", toString x0, toString ((t.y : Int) - 6),
+  discard <| run ["::leanpdf::rrect", ".ol.th", toString x0, toString ((t.y : Int) - 6),
     toString (x0 + t.w + 12), toString (t.bottom + 2), "5", "-fill", "#d2d2d9", "-outline", "",
     "-tags", "thsel"]
   discard <| run [".ol.th", "lower", "thsel"]
@@ -3568,7 +3568,7 @@ def thumbFocus (st : IO.Ref State) (p : Nat) : App Unit := do
   discard <| run [".ol.th", "delete", "thfocus"]
   let some t := (← App.getRef st).thSlots[p]? | return
   let x0 : Int := -((t.w / 2 : Nat) : Int) - 4
-  discard <| run ["::safepdf::rrect", ".ol.th", toString x0, toString ((t.y : Int) - 4),
+  discard <| run ["::leanpdf::rrect", ".ol.th", toString x0, toString ((t.y : Int) - 4),
     toString (x0 + t.w + 8), toString t.bottom, "4", "-fill", "", "-outline", "#0a84ff",
     "-width", "2", "-tags", "thfocus"]
   thumbSee st t
@@ -3611,7 +3611,7 @@ def thumbView (st : IO.Ref State) : App Unit := do
   ensurePoll st
 
 /-- Takes the finished thumbnail renders (task 9.r9) and shows those still laid out for the
-open document and rotation: the image in photo `::safepdf::thN` on its frame (tags
+open document and rotation: the image in photo `::leanpdf::thN` on its frame (tags
 `thi thiN`); a page that cannot be rendered keeps its empty frame. Others are dropped. -/
 def thumbPoll (st : IO.Ref State) : App Unit := do
   let done ← App.filterM (← App.getRef st).thJobs (App.hasFinished ·.task)
@@ -3653,7 +3653,7 @@ def syncThumbs (st : IO.Ref State) : App Unit := do
     buildThumbs st
     markThumb st
     -- Rendered once Tk has laid the panel out (`thumbBand`), after the event that showed it.
-    discard <| run ["after", "idle", "::safepdf::emit thView"]
+    discard <| run ["after", "idle", "::leanpdf::emit thView"]
   else if s.thMarked != some s.page then markThumb st
 
 /-- Handles `poll` (task 8.8, every `pollMs` while renders run): takes the finished renders
@@ -3744,7 +3744,7 @@ def applyScroll (st : IO.Ref State) : App Unit := do
 `Toolbar.ViewChoice.ofModes`): its icon, tooltip and checked entry, enabled with a document. -/
 def showViewChoice (s : State) (on : Bool) : App Unit := do
   let c := Toolbar.ViewChoice.ofModes s.scroll s.spread
-  discard <| run ["::safepdf::viewShow", c.key, s!"View mode: {c.label}", if on then "1" else "0"]
+  discard <| run ["::leanpdf::viewShow", c.key, s!"View mode: {c.label}", if on then "1" else "0"]
 
 /-- Updates title, page field, zoom field and (when the layout or the current page changed, or
 a scroll is pending) the page images. A new layout (`layoutKeyOf` changed: document, view
@@ -3759,7 +3759,7 @@ def refresh (st : IO.Ref State) : App Unit := do
   match s.path, s.doc with
   | some _, some doc =>
     showPageField s
-    discard <| run ["::safepdf::zoomShow", s.zoomSel.label, s.zoomSel.selected, "1"]
+    discard <| run ["::leanpdf::zoomShow", s.zoomSel.label, s.zoomSel.selected, "1"]
     showViewChoice s true
     if doc.pages.size == 0 then return
     let key := layoutKeyOf s
@@ -3795,13 +3795,13 @@ def refresh (st : IO.Ref State) : App Unit := do
     else if !s.hasPhoto s.page then showStatus st "rendering..."
     let s ← App.getRef st
     if s.scroll == .page && View.nextPage s.spread s.pageCount s.page != s.page then
-      discard <| run ["after", "100", "::safepdf::emit prefetch"]
+      discard <| run ["after", "100", "::leanpdf::emit prefetch"]
   | _, _ =>
-    discard <| run ["::safepdf::setPage", "", "", "0"]
-    discard <| run ["::safepdf::zoomShow", s.zoomSel.label, s.zoomSel.selected, "0"]
+    discard <| run ["::leanpdf::setPage", "", "", "0"]
+    discard <| run ["::leanpdf::zoomShow", s.zoomSel.label, s.zoomSel.selected, "0"]
     showViewChoice s false
     discard <| run [".c", "delete", "sel", "hit", "mark", "bub"]
-    discard <| run ["::safepdf::tintGc"]
+    discard <| run ["::leanpdf::tintGc"]
     App.modifyRef st ({ · with bubble := none, pickerAt := none, slots := #[], layoutKey := none,
                                shown := none })
     clearPages st
@@ -3838,7 +3838,7 @@ def prefetch (st : IO.Ref State) : App Unit := do
 
 /-- Shows or hides the outline sidebar (the left pane of `.pw`); the sidebar toggle button
 looks pressed while it is shown (PDF.js's `toggled`). The canvas's next width changes are
-reported at once instead of after the 100 ms resize debounce (`::safepdf::resizeSoon`), so
+reported at once instead of after the 100 ms resize debounce (`::leanpdf::resizeSoon`), so
 the pages are laid out for the new width before the canvas is painted at it: at Page Fit the
 page goes straight to its new place (task 9.r4). -/
 def showOutline (st : IO.Ref State) (on : Bool) : App Unit := do
@@ -3848,12 +3848,12 @@ def showOutline (st : IO.Ref State) (on : Bool) : App Unit := do
   discard <| run ["set", Menu.outlineVar, if s.outlineShown then "1" else "0"]
   if on == s.outlineShown then return
   -- The canvas changes width: lay the pages out again as soon as it has its new size, before
-  -- Tk paints it (task 9.r4, `::safepdf::resizeSoon`).
-  discard <| run ["::safepdf::resizeSoon"]
+  -- Tk paints it (task 9.r4, `::leanpdf::resizeSoon`).
+  discard <| run ["::leanpdf::resizeSoon"]
   if on then discard <| run [".pw", "insert", "0", ".ol", "-weight", "0"]
   else discard <| run [".pw", "forget", ".ol"]
   discard <| run ["set", Menu.outlineVar, if on then "1" else "0"]
-  discard <| run ["::safepdf::btnToggled", ".bar.sidebar", if on then "1" else "0"]
+  discard <| run ["::leanpdf::btnToggled", ".bar.sidebar", if on then "1" else "0"]
   App.modifyRef st ({ · with outlineShown := on })
 
 /-- Fills the outline tree `.ol.t` from `State.outline` (task 9.7, model `Sidebar.rows`): one
@@ -3866,8 +3866,8 @@ def fillOutline (st : IO.Ref State) : App Unit := do
   let rs := Sidebar.rows es
   let isOpen := Sidebar.initialOpen es
   App.modifyRef st ({ · with olRows := rs, olOpen := isOpen })
-  discard <| run ["::safepdf::olClear"]
-  let triW := ((← run ["font", "measure", "::safepdf::fTri", Sidebar.triangle true false]).toNat?).getD 14
+  discard <| run ["::leanpdf::olClear"]
+  let triW := ((← run ["font", "measure", "::leanpdf::fTri", Sidebar.triangle true false]).toNat?).getD 14
   let mut depths : List Nat := []
   for (r, e) in rs.zip es do
     if !depths.contains r.depth then depths := r.depth :: depths
@@ -3897,7 +3897,7 @@ def olToggle (st : IO.Ref State) (k : String) : App Unit := do
   App.modifyRef st ({ · with olOpen := o })
   let on := o.getD i false
   discard <| run [".ol.t", "tag", "configure", s!"u{i}", "-elide", if on then "" else "1"]
-  discard <| run ["::safepdf::olSetTri", toString i, Sidebar.triangle true on]
+  discard <| run ["::leanpdf::olSetTri", toString i, Sidebar.triangle true on]
 
 /-! ## Sidebar panels (task 9.r9) -/
 
@@ -3917,14 +3917,14 @@ def syncPanelButtons (st : IO.Ref State) : App Unit := do
     for i in bs do discard <| run ["pack", i.button, "-in", ".ol.sw", "-side", "left", "-padx", "1"]
     App.modifyRef st ({ · with panelButtons := some keys })
   for i in Sidebar.panels do
-    discard <| run ["::safepdf::btnToggled", i.button, if i.panel == s.panel then "1" else "0"]
+    discard <| run ["::leanpdf::btnToggled", i.button, if i.panel == s.panel then "1" else "0"]
 
-/-- Shows panel `p` in the sidebar (task 9.r9, `::safepdf::showPanel`): its widgets, heading
+/-- Shows panel `p` in the sidebar (task 9.r9, `::leanpdf::showPanel`): its widgets, heading
 and pressed button; the thumbnails are laid out and rendered when they become visible
 (`syncThumbs`). -/
 def showPanel (st : IO.Ref State) (p : Sidebar.Panel) : App Unit := do
   App.modifyRef st ({ · with panel := p })
-  discard <| run ["::safepdf::showPanel", p.info.key, p.info.title]
+  discard <| run ["::leanpdf::showPanel", p.info.key, p.info.title]
   syncPanelButtons st
   syncThumbs st
 
@@ -3949,13 +3949,13 @@ def attRow (s : State) (i : Nat) : App Unit := do
   let some a := s.attList[i]? | return
   let pr := (s.attStatus[i]?).getD none
   discard <| run [".ol.at", "set", s!"a{i}", "size", Attach.sizeColumn a pr]
-  discard <| run ["set", s!"::safepdf::attTip(a{i})", Attach.tooltip a pr]
+  discard <| run ["set", s!"::leanpdf::attTip(a{i})", Attach.tooltip a pr]
 
 /-- Fills the attachments list `.ol.at` from `State.attList` (model `Attach`): one item `aN`
 per attachment with its name, size column and tooltip. Nothing is decoded here: sizes come
 from `/Params /Size`, `/DL` or an unfiltered stream's length (`Attachments.listedSize`). -/
 def fillAttachments (st : IO.Ref State) : App Unit := do
-  discard <| run ["::safepdf::attClear"]
+  discard <| run ["::leanpdf::attClear"]
   let s ← App.getRef st
   for i in [0:s.attList.size] do
     let some a := s.attList[i]? | continue
@@ -3997,14 +3997,14 @@ def attSelect (st : IO.Ref State) (i : Nat) : App Unit := do
 
 /-! ## Layers panel (task 9.r11b) -/
 
-/-- Sets every checkbox variable of the layers panel (`::safepdf::ly(K)`) from the state
+/-- Sets every checkbox variable of the layers panel (`::leanpdf::ly(K)`) from the state
 (`Sidebar.layerChecked`). -/
 def syncLayerVars (s : State) : App Unit := do
   let some oc := s.oc | return
   let mut i := 0
   for r in s.lyRows do
     if let some on := Sidebar.layerChecked oc r then
-      discard <| run ["set", s!"::safepdf::ly({i})", if on then "1" else "0"]
+      discard <| run ["set", s!"::leanpdf::ly({i})", if on then "1" else "0"]
     i := i + 1
 
 /-- Fills the layers panel `.ol.ly` from `State.lyRows` (model `Sidebar.layerRows`, tree
@@ -4013,7 +4013,7 @@ checkbox (a group; disabled when locked) or the bold label (a heading) — inden
 tagged with its ancestors as the outline is (`fillOutline`). Every heading starts open except
 Additional Layers (`Sidebar.layerEntries`). -/
 def fillLayers (st : IO.Ref State) : App Unit := do
-  discard <| run ["::safepdf::lyClear"]
+  discard <| run ["::leanpdf::lyClear"]
   let s ← App.getRef st
   let rs := s.lyRows
   let es := Sidebar.layerEntries rs
@@ -4021,12 +4021,12 @@ def fillLayers (st : IO.Ref State) : App Unit := do
   let isOpen := Sidebar.initialOpen es
   App.modifyRef st ({ · with lyTree := tree, lyOpen := isOpen })
   let some cfg := s.ocCfg | return
-  let triW := ((← run ["font", "measure", "::safepdf::fTri", Sidebar.triangle true false]).toNat?).getD 14
+  let triW := ((← run ["font", "measure", "::leanpdf::fTri", Sidebar.triangle true false]).toNat?).getD 14
   let mut depths : List Nat := []
   for (t, r) in tree.zip rs do
     if !depths.contains t.depth then depths := t.depth :: depths
     let tags := [if t.hasKids then s!"d{t.depth}" else s!"l{t.depth}"] ++ t.ancestors.map (s!"u{·}")
-    discard <| run ["::safepdf::lyRow", toString t.index,
+    discard <| run ["::leanpdf::lyRow", toString t.index,
       Sidebar.triangle t.hasKids (isOpen.getD t.index false), " ".intercalate tags, r.label,
       if r.group.isSome then "group" else if r.italic then "italic" else "heading",
       if Sidebar.layerLocked cfg r then "1" else "0"]
@@ -4052,7 +4052,7 @@ def lyToggle (st : IO.Ref State) (k : String) : App Unit := do
   App.modifyRef st ({ · with lyOpen := o })
   let on := o.getD i false
   discard <| run [".ol.ly", "tag", "configure", s!"u{i}", "-elide", if on then "" else "1"]
-  discard <| run ["::safepdf::lySetTri", toString i, Sidebar.triangle true on]
+  discard <| run ["::leanpdf::lySetTri", toString i, Sidebar.triangle true on]
 
 /-- Shows the pages again under the layers' new state (task 9.r11b): a new generation (the
 render cache, running renders and the thumbnails are stale: `syncThumbs` lays them out again
@@ -4100,12 +4100,12 @@ def loadLayers (st : IO.Ref State) (doc : Doc) (keep : Option Core.Doc.OptionalC
 
 /-! ## Document open settings (task 9.r8) -/
 
-/-- Sets the View menu's and the `»` menu's radio variables, `::safepdf::continuous` and the
+/-- Sets the View menu's and the `»` menu's radio variables, `::leanpdf::continuous` and the
 view-mode drop-down to the state's view mode (as `setViewMode` does). -/
 def syncViewVars (s : State) : App Unit := do
   discard <| run ["set", Menu.scrollVar, s.scroll.key]
   discard <| run ["set", Menu.spreadVar, s.spread.key]
-  discard <| run ["set", "::safepdf::continuous", if s.scroll == .vertical then "1" else "0"]
+  discard <| run ["set", "::leanpdf::continuous", if s.scroll == .vertical then "1" else "0"]
   showViewChoice s s.doc.isSome
 
 /-- A file name or path as shown in the identity line: controls and bidi overrides
@@ -4167,7 +4167,7 @@ def applyChrome (st : IO.Ref State) (hidden : Bool × Bool × Bool) : App Unit :
   if ui != old.2.2 then
     if ui then discard <| run ["grid", "remove", ".ys", ".xs"]
     else discard <| run ["grid", ".ys", ".xs"]
-  discard <| run ["::safepdf::resizeSoon"]
+  discard <| run ["::leanpdf::resizeSoon"]
   App.modifyRef st ({ · with hidden })
   syncIdentity st
 
@@ -4178,7 +4178,7 @@ enters full screen and hidden after it leaves (`syncIdentity`). -/
 def setFullScreen (st : IO.Ref State) (on : Bool) : App Unit := do
   let s ← App.getRef st
   if on == s.fullScreen then return
-  discard <| run ["::safepdf::resizeSoon"]
+  discard <| run ["::leanpdf::resizeSoon"]
   App.modifyRef st ({ · with fullScreen := on })
   if on then syncIdentity st
   discard <| run ["wm", "attributes", ".", "-fullscreen", if on then "1" else "0"]
@@ -4366,7 +4366,7 @@ def showOpenError (st : IO.Ref State) (path msg : String) : App Unit := do
   discard <| run [".c", "yview", "moveto", "0"]
   discard <| run [".c", "create", "text", toString (w / 2), toString (h / 2), "-text",
     openErrorText path msg, "-width", toString (max 40 (w - 40)), "-fill", "#5b5b66",
-    "-justify", "center", "-font", "::safepdf::fBar", "-tags", "openerr"]
+    "-justify", "center", "-font", "::leanpdf::fBar", "-tags", "openerr"]
 
 /-- Opens the document `load` gives under the name `path`: builds the page tree, shows page 1.
 A failure (`load`'s message, a sentence) is shown in the page area (`showOpenError`) and in the
@@ -4399,7 +4399,7 @@ def openWith (st : IO.Ref State) (path : String) (load : App (Except String Doc)
                                      attList := #[], attIcons := [], attStatus := #[],
                                      ocCfg := none, oc := none, lyRows := [] }
   clearPages st
-  discard <| run ["::safepdf::attClear"]
+  discard <| run ["::leanpdf::attClear"]
   fillLayers st
   discard <| run ["destroy", ".note"]
   discard <| run ["destroy", ".c.ft"]
@@ -4617,8 +4617,8 @@ def rotate (st : IO.Ref State) (cw : Bool) : App Unit := do
 menu's radio entries) and `viewMode view KEY` (task 9.r4, the toolbar's view-mode drop-down,
 `Toolbar.ViewChoice.modes`): switches the scroll mode (`page`, `vertical`), the spread mode
 (`none`, `odd`, `even`) or both, keeping the current page, shown from its top. The radio
-variables (`Menu.scrollVar`, `Menu.spreadVar`, the drop-down's `::safepdf::viewSel` with its
-icon) and `::safepdf::continuous` (which makes key scrolling report `viewChanged`) are set to
+variables (`Menu.scrollVar`, `Menu.spreadVar`, the drop-down's `::leanpdf::viewSel` with its
+icon) and `::leanpdf::continuous` (which makes key scrolling report `viewChanged`) are set to
 the state whatever happens, so the View menu, the `»` menu and the drop-down agree. -/
 def setViewMode (st : IO.Ref State) (what key : String) : App Unit := do
   let s ← App.getRef st
@@ -4639,7 +4639,7 @@ def setViewMode (st : IO.Ref State) (what key : String) : App Unit := do
   let s ← App.getRef st
   discard <| run ["set", Menu.scrollVar, s.scroll.key]
   discard <| run ["set", Menu.spreadVar, s.spread.key]
-  discard <| run ["set", "::safepdf::continuous", if s.scroll == .vertical then "1" else "0"]
+  discard <| run ["set", "::leanpdf::continuous", if s.scroll == .vertical then "1" else "0"]
   showViewChoice s s.doc.isSome
   if changed then refresh st
 
@@ -4670,9 +4670,9 @@ def updatePreview (st : IO.Ref State) : App Bool := do
   return true
 
 /-- Asks `msg` in a Tk message box of `type` (`yesno`, `yesnocancel`) titled `title`
-(`::safepdf::ask`; smoke mode answers with `::safepdf::autoAnswer`). Returns `yes`, `no` or
+(`::leanpdf::ask`; smoke mode answers with `::leanpdf::autoAnswer`). Returns `yes`, `no` or
 `cancel`. A question whose answer authorizes a write is `chooseGrant` instead. -/
-def ask (type title msg : String) : App String := run ["::safepdf::ask", type, title, msg]
+def ask (type title msg : String) : App String := run ["::leanpdf::ask", type, title, msg]
 
 /-- Whether two paths name the same file (resolved when they exist, else compared as text;
 both must be paths the monitor lets the viewer ask about: granted paths). -/
@@ -4691,12 +4691,12 @@ def ownGrant (st : IO.Ref State) (path : String) : App (Option Grant) := do
 /-- Whether the window runs on aqua (macOS): the dialogs' button order follows it. -/
 def isAqua : App Bool := return (← run ["tk", "windowingsystem"]) == "aqua"
 
-/-- Asks `msg` in the three-way dialog `::safepdf::choose` titled `title` with `buttons`
+/-- Asks `msg` in the three-way dialog `::leanpdf::choose` titled `title` with `buttons`
 (key, label; display order from `Save.*Buttons`), `dflt` the default key, `cancel` the key of
-Escape and the dialog's close button; smoke mode answers with `::safepdf::autoAnswer`. Returns
+Escape and the dialog's close button; smoke mode answers with `::leanpdf::autoAnswer`. Returns
 the chosen key. -/
 def choose (title msg dflt : String) (buttons : List (String × String)) : App String :=
-  run (["::safepdf::choose", title, msg, dflt, "cancel"] ++ buttons.flatMap fun (k, l) => [k, l])
+  run (["::leanpdf::choose", title, msg, dflt, "cancel"] ++ buttons.flatMap fun (k, l) => [k, l])
 
 /-- `choose` as the monitor's choice dialog (`Op.askChoice`, task 17.4b): answering
 `grantKey` authorizes writing into `target` (the opened file's grant) and mints the writable
@@ -4967,7 +4967,7 @@ def importStatus (name : String) (added dups : Nat) (rep : Xfdf.Report) : String
 #guard importStatus "a.xfdf" 3 1 {} == "a.xfdf: 3 imported, 1 already present, 0 skipped"
 
 /-- **Import annotations…** (File menu, `»` menu): asks for an XFDF file (the open dialog,
-kind `xfdf`: `::safepdf::askXfdfOpen`), reads it through the dialog's grant
+kind `xfdf`: `::leanpdf::askXfdfOpen`), reads it through the dialog's grant
 (`Xfdf.readGrant`) with the document's page count as bound, adds its marks to the store as
 unsaved marks (`Xfdf.importItems`: marks already present are not added again) and redraws. A
 refused or unreadable file only shows its error in the status line. -/
@@ -4993,7 +4993,7 @@ def importXfdf (st : IO.Ref State) : App Unit := do
 
 /-- **Export annotations…** (File menu, `»` menu): writes every mark of the store (saved or
 not; `Xfdf.toXfdf`, dated now, `<f href>` the PDF's file name) to the file the save dialog
-(kind `xfdfExport`: `::safepdf::askXfdfSave`, proposing `xfdfTarget`) grants, atomically
+(kind `xfdfExport`: `::leanpdf::askXfdfSave`, proposing `xfdfTarget`) grants, atomically
 (`Op.writeFileAtomic`), after `checkTarget` (`.xfdf` added; never onto the opened PDF, a
 folder or a read-only file; task 9.r6), keeping the permissions of a file it replaces. Errors
 go to the status line. -/
@@ -5022,7 +5022,7 @@ def exportXfdf (st : IO.Ref State) : App Unit := do
 /-- **Save attachment as…** (task 9.r10; double-click, Return or the context menu in the
 attachments panel): decodes attachment `i` (`Core.Doc.Attachments.decode`: the filter chain
 under the viewer's limits; an error is reported and nothing is asked; the result is kept for
-its row), asks for a file (the save dialog, kind `attachment`: `::safepdf::askAttachSave`,
+its row), asks for a file (the save dialog, kind `attachment`: `::leanpdf::askAttachSave`,
 `tk_getSaveFile` without `-filetypes`, starting in the opened file's folder with the sanitized
 `Attachment.fileName`; Tk confirms replacing a file), refuses a folder, the opened PDF, a
 read-only file and an unwritable folder (`Attach.targetProblem`, the rules of task 9.r6) and
@@ -5062,10 +5062,10 @@ def saveAttachment (st : IO.Ref State) (i : Nat) : App Unit := do
         setStatus s!"saved attachment {a.name} ({bytes.size} bytes) to {name}")
       fun e => setStatus s!"cannot save attachment to {name}: {Save.oneLine (toString e)}"
 
-/-- Asks for a PDF (the open dialog `Op.askOpen`: `::safepdf::askOpenPath`, i.e.
+/-- Asks for a PDF (the open dialog `Op.askOpen`: `::leanpdf::askOpenPath`, i.e.
 `tk_getOpenFile`, starting in the opened file's folder) and opens the chosen file through the
 dialog's grant (`keepView`: as `openFile`). Returns whether a file was chosen. Smoke runs
-answer it with `::safepdf::autoPath`. -/
+answer it with `::leanpdf::autoPath`. -/
 def openChosen (st : IO.Ref State) (keepView : Bool := false) : App Bool := do
   let s ← App.getRef st
   -- Start in the opened file's folder (task 9.r6); without a file Tk's own choice (the last
@@ -5108,9 +5108,9 @@ def closeFile (st : IO.Ref State) : App Unit := do
   fillLayers st
   discard <| run ["pack", "forget", ".find", ".goto"]
   discard <| run ["destroy", ".note"]
-  discard <| run ["::safepdf::popHide"]
-  discard <| run ["::safepdf::btnToggled", ".bar.highlight", "0"]
-  discard <| run ["::safepdf::btnToggled", ".bar.select",
+  discard <| run ["::leanpdf::popHide"]
+  discard <| run ["::leanpdf::btnToggled", ".bar.highlight", "0"]
+  discard <| run ["::leanpdf::btnToggled", ".bar.select",
     if Toolbar.Mode.of (← App.getRef st).ui == .select then "1" else "0"]
   discard <| run ["set", Menu.hlToolVar, "0"]
   fillOutline st
@@ -5121,7 +5121,7 @@ def closeFile (st : IO.Ref State) : App Unit := do
   setStatus (← keyText "No file. Press Ctrl+O or Open... to choose a PDF.")
 
 /-- Tk image of the swatch of colour `c` (a 14 px square, task 9.4). -/
-def swatch (c : Marks.Color) : String := s!"::safepdf::sw::{c.name}"
+def swatch (c : Marks.Color) : String := s!"::leanpdf::sw::{c.name}"
 
 /-- Creates the colour menu `path` (task 9.4): one radio entry per `Marks.Color` with its
 swatch, on the shared variable `Menu.colorVar`, running `Menu.colorScript`. -/
@@ -5133,7 +5133,7 @@ def colorMenu (path : String) : App Unit := do
       "-command", Menu.colorScript]
 
 /-- Sets the application and window icon (task 9.r3): the embedded PNGs of `Icons.all`
-become photo images `::safepdf::iconN` (Tk 9 reads PNG natively) and
+become photo images `::leanpdf::iconN` (Tk 9 reads PNG natively) and
 `wm iconphoto . -default` gets them largest first (X11: `_NET_WM_ICON` with every size;
 Windows: the window icons; macOS: the first image becomes the Dock and dialog icon of the
 unbundled app). Embedded rather than read from `SRC/DOC/branding/` so that an installed
@@ -5142,10 +5142,10 @@ only leaves Tk's default icon. -/
 def setIcon : App Unit := do
   try
     for (n, d) in Icons.all do
-      discard <| run ["image", "create", "photo", s!"::safepdf::icon{n}", "-format", "png",
+      discard <| run ["image", "create", "photo", s!"::leanpdf::icon{n}", "-format", "png",
         "-data", d]
     discard <| run (["wm", "iconphoto", ".", "-default"] ++
-      Icons.all.map fun (n, _) => s!"::safepdf::icon{n}")
+      Icons.all.map fun (n, _) => s!"::leanpdf::icon{n}")
   catch e => App.eprintln s!"viewer: no icon: {e}"
 
 /-- Builds the menubar `.menubar` from `Menu.menubar` (every word a literal through
@@ -5197,44 +5197,44 @@ def buildMenus : App Unit := do
         "-accelerator", c.accelOn plat, "-command", c.popScript]
 
 /-- The script of the view-mode menu's radio entries (`.viewmenu`, task 9.r4). -/
-def viewMenuScript : String := "::safepdf::emit viewMode view $::safepdf::viewSel"
+def viewMenuScript : String := "::leanpdf::emit viewMode view $::leanpdf::viewSel"
 
 /-- The script of the zoom menu's radio entries (`.zoommenu`, task 9.7). -/
-def zoomMenuScript : String := "::safepdf::emit zoom choose $::safepdf::zoomSel"
+def zoomMenuScript : String := "::leanpdf::emit zoom choose $::leanpdf::zoomSel"
 
-/-- Builds the toolbar from `Toolbar.layout` (task 9.7): icon buttons (`::safepdf::iconButton`
+/-- Builds the toolbar from `Toolbar.layout` (task 9.7): icon buttons (`::leanpdf::iconButton`
 with the model's constant icon name, tooltip and script), separators, the page field and the
 zoom drop-down (its menu `.zoommenu` lists `ZoomChoice.presets` as radio entries on
-`::safepdf::zoomSel`), the view-mode drop-down (task 9.r4: `.bar.vmode`, menu `.viewmenu`
-with `ViewChoice.all` as radio entries on `::safepdf::viewSel`), and the overflow menu `.more` (`Toolbar.overflow`). -/
+`::leanpdf::zoomSel`), the view-mode drop-down (task 9.r4: `.bar.vmode`, menu `.viewmenu`
+with `ViewChoice.all` as radio entries on `::leanpdf::viewSel`), and the overflow menu `.more` (`Toolbar.overflow`). -/
 def buildToolbar : App Unit := do
   let plat ← App.getRef platformRef
   for (g, items) in Toolbar.layout do
     for it in items do
       match it with
       | .button b =>
-        discard <| run ["::safepdf::iconButton", b.path, b.icon, plat.keyText b.tip, b.script]
-        discard <| run ["::safepdf::barPack", b.path, g, "-padx", "2", "-pady", "4"]
+        discard <| run ["::leanpdf::iconButton", b.path, b.icon, plat.keyText b.tip, b.script]
+        discard <| run ["::leanpdf::barPack", b.path, g, "-padx", "2", "-pady", "4"]
       | .sep w =>
-        discard <| run ["::safepdf::vsep", w]
-        discard <| run ["::safepdf::barPack", w, g, "-padx", "2"]
-      | .pageField => discard <| run ["::safepdf::pageField"]
-      | .zoomBox => discard <| run ["::safepdf::zoomBox"]
-      | .viewBox => discard <| run ["::safepdf::viewBox"]
+        discard <| run ["::leanpdf::vsep", w]
+        discard <| run ["::leanpdf::barPack", w, g, "-padx", "2"]
+      | .pageField => discard <| run ["::leanpdf::pageField"]
+      | .zoomBox => discard <| run ["::leanpdf::zoomBox"]
+      | .viewBox => discard <| run ["::leanpdf::viewBox"]
   -- Select text is the default tool (task 10.8, `Toolbar.Mode.of_default`).
-  discard <| run ["::safepdf::btnToggled", ".bar.select", "1"]
+  discard <| run ["::leanpdf::btnToggled", ".bar.select", "1"]
   -- The sidebar's view buttons (task 9.r9, `Sidebar.panels`; packed per document by
   -- `syncPanelButtons`).
   for i in Sidebar.panels do
-    discard <| run ["::safepdf::iconButton", i.button, i.icon, i.tip,
-      s!"::safepdf::emit panel {i.key}", "body"]
+    discard <| run ["::leanpdf::iconButton", i.button, i.icon, i.tip,
+      s!"::leanpdf::emit panel {i.key}", "body"]
   for c in Toolbar.ViewChoice.all do
     discard <| run [".viewmenu", "add", "radiobutton", "-label", c.label, "-value", c.key,
-      "-variable", "::safepdf::viewSel",
+      "-variable", "::leanpdf::viewSel",
       "-command", viewMenuScript]
   for c in Toolbar.ZoomChoice.presets do
     discard <| run [".zoommenu", "add", "radiobutton", "-label", c.label, "-value", c.key,
-      "-variable", "::safepdf::zoomSel",
+      "-variable", "::leanpdf::zoomSel",
       "-command", zoomMenuScript]
   for e in Toolbar.overflow do
     match e with
@@ -5277,10 +5277,10 @@ def syncMenus (st : IO.Ref State) : App Unit := do
       match t with
       | .entry p i =>
         discard <| run [p, "entryconfigure", toString i, "-state", if on then "normal" else "disabled"]
-      | .button w => discard <| run ["::safepdf::btnState", w, if on then "normal" else "disabled"]
+      | .button w => discard <| run ["::leanpdf::btnState", w, if on then "normal" else "disabled"]
   let vis := Sidebar.toggleVisible c.hasDoc
   if s.toggleShown != some vis then
-    discard <| run ["::safepdf::showToggle", if vis then "1" else "0"]
+    discard <| run ["::leanpdf::showToggle", if vis then "1" else "0"]
   let title := s.title
   if title != s.titleShown then setTitle title
   App.modifyRef st ({ · with menuStates := now, toggleShown := some vis, titleShown := title })
@@ -5411,14 +5411,14 @@ def histMove (st : IO.Ref State) (back : Bool) : App Unit := do
     showAt st l.page (.frac l.x l.y)
   | none => setStatus (if back then "nothing to go back to" else "nothing to go forward to")
 
-/-- Asks whether to copy an external link's address (dialog `::safepdf::askUri`, which shows
+/-- Asks whether to copy an external link's address (dialog `::leanpdf::askUri`, which shows
 the exact address); copies it to the clipboard only when confirmed. Nothing is opened. -/
 def confirmUri (u : String) : App Unit := do
-  let ans ← run ["::safepdf::askUri", u]
+  let ans ← run ["::leanpdf::askUri", u]
   if ans == "1" then
     discard <| run ["clipboard", "clear"]
-    setVar "::safepdf::clip" u
-    discard <| script "clipboard append -- $::safepdf::clip"
+    setVar "::leanpdf::clip" u
+    discard <| script "clipboard append -- $::leanpdf::clip"
     setStatus s!"copied the link address to the clipboard (not opened): {u}"
   else setStatus s!"external link not followed: {u}"
 
@@ -5496,7 +5496,7 @@ def outlineClick (st : IO.Ref State) (id : String) : App Unit := do
   let some k := (id.drop 1).toString.toNat? | return
   if !id.startsWith "o" then return
   let some e := s.outline[k]? | return
-  discard <| run ["::safepdf::olMark", toString k]
+  discard <| run ["::leanpdf::olMark", toString k]
   activate st e.action
 
 /-- Handles `goto TEXT` (Ctrl+G): a page label or number (`Links.gotoPage`). -/
@@ -5505,7 +5505,7 @@ def gotoText (st : IO.Ref State) (txt : String) : App Unit := do
   if s.doc.isNone then return
   match Links.gotoPage s.labels txt with
   | some p =>
-    discard <| run ["::safepdf::hideGoto"]
+    discard <| run ["::leanpdf::hideGoto"]
     jumpTo st ⟨p, none, none⟩
   | none => setStatus s!"no page with label or number \"{txt}\""
 
@@ -5543,13 +5543,13 @@ def drawPopover (s : State) : App Unit := do
   let sy := Bubble.Popover.sliderY
   let text (y : Rat) (t : String) : App Unit := do
     discard <| run [c, "create", "text", num px, num y, "-anchor", "w", "-text", t, "-font",
-      "::safepdf::fBar", "-fill", "#15141a"]
+      "::leanpdf::fBar", "-fill", "#15141a"]
   discard <| run [c, "delete", "all"]
-  discard <| run ["::safepdf::rrect", c, "0.5", "0.5", num (W - 1 / 2), num (H - 1 / 2), "8",
+  discard <| run ["::leanpdf::rrect", c, "0.5", "0.5", num (W - 1 / 2), num (H - 1 / 2), "8",
     "-fill", "white", "-outline", "#d7d7db"]
   text Bubble.Popover.titleY "Highlight color"
   for (i, col) in (List.range Marks.Color.all.length).zip Marks.Color.all do
-    discard <| run ["::safepdf::swatch", c, num (Bubble.Popover.swatchX i),
+    discard <| run ["::leanpdf::swatch", c, num (Bubble.Popover.swatchX i),
       num Bubble.Popover.swatchY, num Bubble.Popover.swatchD, col.hex,
       if col == s.hlColor then "1" else "0", s!"c:{col.name}"]
   text Bubble.Popover.thickY "Thickness"
@@ -5563,14 +5563,14 @@ def drawPopover (s : State) : App Unit := do
     "-fill", "#c6c5c7", "-width", "2", "-capstyle", "round"]
   discard <| run [c, "create", "line", num x0, num sy, num tx, num sy, "-fill", "#c1b0ec",
     "-width", "2", "-capstyle", "round"]
-  discard <| run ["::safepdf::rrect", c, num (tx - 7), num (sy - 7), num (tx + 7), num (sy + 7),
+  discard <| run ["::leanpdf::rrect", c, num (tx - 7), num (sy - 7), num (tx + 7), num (sy + 7),
     "3", "-fill", "#c3b5ee", "-outline", "#b3a3e6", "-tags", "thumb"]
   discard <| run [c, "create", "line", num px, num Bubble.Popover.dividerY, num (W - px),
     num Bubble.Popover.dividerY, "-fill", "#d7d7db"]
   text Bubble.Popover.toggleY "Show all"
   let t := Bubble.Popover.toggleRect
   let on := s.ui.showAll
-  discard <| run ["::safepdf::rrect", c, num t.x0, num t.y0, num t.x1, num t.y1, "8", "-fill",
+  discard <| run ["::leanpdf::rrect", c, num t.x0, num t.y0, num t.x1, num t.y1, "8", "-fill",
     if on then "#6b45d3" else "white", "-outline", if on then "#6b45d3" else "#8f8f9d",
     "-tags", "switch"]
   let (k0, k1) := if on then (t.x1 - 14, t.x1 - 3) else (t.x0 + 3, t.x0 + 14)
@@ -5596,16 +5596,16 @@ def drawEdPop (s : State) : App Unit := do
   let px := Bubble.EdPop.padX
   let text (x y : Rat) (anchor t : String) : App Unit := do
     discard <| run [c, "create", "text", num x, num y, "-anchor", anchor, "-text", t, "-font",
-      "::safepdf::fBar", "-fill", "#15141a"]
+      "::leanpdf::fBar", "-fill", "#15141a"]
   discard <| run [c, "delete", "all"]
-  discard <| run ["::safepdf::rrect", c, "0.5", "0.5", num (W - 1 / 2), num (H - 1 / 2), "8",
+  discard <| run ["::leanpdf::rrect", c, "0.5", "0.5", num (W - 1 / 2), num (H - 1 / 2), "8",
     "-fill", "white", "-outline", "#d7d7db"]
   let labels := Bubble.EdPop.labels e
   let cur := if e == .draw then s.ui.inkColor else s.ui.ftColor
   text px (Bubble.EdPop.labelY 0) "w" (labels.headD "")
   let pal := Bubble.EdPop.palette
   for (i, col) in (List.range pal.length).zip pal do
-    discard <| run ["::safepdf::swatch", c, num (Bubble.EdPop.swatchX i),
+    discard <| run ["::leanpdf::swatch", c, num (Bubble.EdPop.swatchX i),
       num (Bubble.EdPop.ctrlY 0), num Bubble.EdPop.swatchD, Marks.rgbHex col,
       if col == cur then "1" else "0", s!"c:{i}"]
   for row in [1:labels.length] do
@@ -5618,7 +5618,7 @@ def drawEdPop (s : State) : App Unit := do
       num Bubble.EdPop.sliderX1, num y, "-fill", "#c6c5c7", "-width", "2", "-capstyle", "round"]
     discard <| run [c, "create", "line", num Bubble.EdPop.sliderX0, num y, num tx, num y,
       "-fill", "#c1b0ec", "-width", "2", "-capstyle", "round"]
-    discard <| run ["::safepdf::rrect", c, num (tx - 7), num (y - 7), num (tx + 7), num (y + 7),
+    discard <| run ["::leanpdf::rrect", c, num (tx - 7), num (y - 7), num (tx + 7), num (y + 7),
       "3", "-fill", "#c3b5ee", "-outline", "#b3a3e6", "-tags", s!"thumb{row}"]
 
 /-- Brings the Tk side in step with the Add text / Draw mode (task 9.9): the toggled look of
@@ -5627,8 +5627,8 @@ Highlight pop-over). -/
 def syncEditor (st : IO.Ref State) : App Unit := do
   let s ← App.getRef st
   let b (v : Bool) : String := if v then "1" else "0"
-  discard <| run ["::safepdf::btnToggled", ".bar.text", b (s.ui.editor == .text)]
-  discard <| run ["::safepdf::btnToggled", ".bar.draw", b (s.ui.editor == .draw)]
+  discard <| run ["::leanpdf::btnToggled", ".bar.text", b (s.ui.editor == .text)]
+  discard <| run ["::leanpdf::btnToggled", ".bar.draw", b (s.ui.editor == .draw)]
   if s.ui.edPop && s.ui.editor != .none && s.doc.isSome then
     drawEdPop s
     let w := if s.ui.editor == .draw then ".bar.draw" else ".bar.text"
@@ -5636,9 +5636,9 @@ def syncEditor (st : IO.Ref State) : App Unit := do
     let bx := (← num? ["winfo", "rootx", w]) - (← num? ["winfo", "rootx", "."])
     let bw ← num? ["winfo", "width", w]
     let ww ← num? ["winfo", "width", "."]
-    discard <| run ["::safepdf::edShow", toString (Bubble.Popover.left bx bw ww).floor,
+    discard <| run ["::leanpdf::edShow", toString (Bubble.Popover.left bx bw ww).floor,
       toString (Bubble.EdPop.height s.ui.editor).floor]
-  else discard <| run ["::safepdf::edHide"]
+  else discard <| run ["::leanpdf::edHide"]
 
 /-- Brings the Tk side in step with the Highlight tool state (task 9.8): the Edit menu's check
 variables, the toolbar button's toggled look, and the pop-over (drawn and placed under the
@@ -5648,16 +5648,16 @@ def syncTool (st : IO.Ref State) : App Unit := do
   let b (v : Bool) : String := if v then "1" else "0"
   discard <| run ["set", Menu.hlToolVar, b s.ui.tool]
   discard <| run ["set", Menu.showAllVar, b s.ui.showAll]
-  discard <| run ["::safepdf::btnToggled", ".bar.select", b (Toolbar.pressed s.ui .select)]
-  discard <| run ["::safepdf::btnToggled", ".bar.highlight", b s.ui.tool]
+  discard <| run ["::leanpdf::btnToggled", ".bar.select", b (Toolbar.pressed s.ui .select)]
+  discard <| run ["::leanpdf::btnToggled", ".bar.highlight", b s.ui.tool]
   if s.ui.popover && s.doc.isSome then
     drawPopover s
     let num? (w : List String) : App Rat := return (View.parseDecimal (← run w)).getD 0
     let bx := (← num? ["winfo", "rootx", ".bar.highlight"]) - (← num? ["winfo", "rootx", "."])
     let bw ← num? ["winfo", "width", ".bar.highlight"]
     let ww ← num? ["winfo", "width", "."]
-    discard <| run ["::safepdf::popShow", toString (Bubble.Popover.left bx bw ww).floor]
-  else discard <| run ["::safepdf::popHide"]
+    discard <| run ["::leanpdf::popShow", toString (Bubble.Popover.left bx bw ww).floor]
+  else discard <| run ["::leanpdf::popHide"]
   syncEditor st
   refreshCursor st
 
@@ -5717,7 +5717,7 @@ def openNote (st : IO.Ref State) (id : Nat) : App Unit := do
     (← run ["winfo", "rooty", ".c"]).toInt?) | return
   let x := rx + (x1 - vx).ceil + 8
   let y := ry + (y0 - vy).floor
-  discard <| run ["::safepdf::noteEdit", toString id, m.text, toString (max 0 x),
+  discard <| run ["::leanpdf::noteEdit", toString id, m.text, toString (max 0 x),
     toString (max 0 y)]
 
 /-- Handles `note [X Y]` (Edit → Add note…, the selection bubble's Add comment, or the context
@@ -5798,8 +5798,8 @@ def deleteMark (st : IO.Ref State) (id : Nat) : App Unit := do
   marksChanged st
   if !(← updatePreview st) then repaint st
   -- An open popup of a note that is gone now (the note, or a deleted highlight's comment).
-  if let some nid := (← run ["set", "::safepdf::noteId"]).toNat? then
-    if ((← App.getRef st).marks.find? nid).isNone then discard <| run ["::safepdf::noteGone", toString nid]
+  if let some nid := (← run ["set", "::leanpdf::noteId"]).toNat? then
+    if ((← App.getRef st).marks.find? nid).isNone then discard <| run ["::leanpdf::noteGone", toString nid]
   setStatus s!"{markName m} deleted"
 
 /-- Handles `noteClose ID TEXT`: the note popup closed without Save (Escape, Cancel, the
@@ -5845,8 +5845,8 @@ the point for Add note…, selects the mark under it (or deselects the selected 
 is none), sets the states of the mark entries and
 posts the context menu. -/
 def popup (st : IO.Ref State) (x y rx ry : String) : App Unit := do
-  discard <| run ["set", "::safepdf::popX", x]
-  discard <| run ["set", "::safepdf::popY", y]
+  discard <| run ["set", "::leanpdf::popX", x]
+  discard <| run ["set", "::leanpdf::popY", y]
   if let (some wx, some wy) := (x.toInt?, y.toInt?) then
     if let some (pg, p) ← pagePointAt st wx wy then
       if !(← selectMarkAt st pg p false) && (← App.getRef st).markSel.isSome then
@@ -5966,10 +5966,10 @@ the bars through `hideFind` / `hideGoto`, the picker and the pop-overs in the to
 def dismiss (st : IO.Ref State) (t : Toolbar.Transient) : App Unit := do
   match t with
   | .note =>
-    let id ← try run ["set", "::safepdf::noteId"] catch _ => pure ""
-    discard <| run ["::safepdf::noteDone", id, "close"]
-  | .goto => discard <| run ["::safepdf::hideGoto"]
-  | .find => discard <| run ["::safepdf::hideFind"]
+    let id ← try run ["set", "::leanpdf::noteId"] catch _ => pure ""
+    discard <| run ["::leanpdf::noteDone", id, "close"]
+  | .goto => discard <| run ["::leanpdf::hideGoto"]
+  | .find => discard <| run ["::leanpdf::hideFind"]
   | .picker =>
     App.modifyRef st fun s => { s with ui := t.closeUi s.ui }
     drawOverlay st
@@ -6026,7 +6026,7 @@ def bubbleClick (st : IO.Ref State) (wx wy : Int) : App Bool := do
   if let some (k, r) := s.bubble then
     if r.contains cx cy then
       App.modifyRef st ({ · with bubblePress := true })
-      discard <| run ["::safepdf::bubTipHide"]
+      discard <| run ["::leanpdf::bubTipHide"]
       match Bubble.hit k r cx cy with
       | some .color =>
         App.modifyRef st fun s => { s with ui := { s.ui with picker := !s.ui.picker } }
@@ -6048,7 +6048,7 @@ def ftOpenAt (st : IO.Ref State) (id : Option Nat) (pg : Nat) (pos : Pt) (text :
   let some sl := slotOf s pg | return
   let pad := LeanPdf.Core.Write.Annots.ftPad
   let (x, y, _, _) := sl.rect ⟨pos.x + pad, pos.y - pad, pos.x + pad, pos.y - pad⟩
-  discard <| run ["::safepdf::ftOpen", num x, num y, text,
+  discard <| run ["::leanpdf::ftOpen", num x, num y, text,
     toString (max 1 (((size : Rat) * sl.vp.zoom + 1 / 2).floor.toNat)), Marks.rgbHex rgb]
   App.modifyRef st ({ · with ftEdit := some ⟨id, pg, pos, size, rgb⟩, sel := none, pressPt := none })
   drawOverlay st
@@ -6196,7 +6196,7 @@ def inkBegin (st : IO.Ref State) (pg : Nat) (p : Pt) : App Unit := do
   App.modifyRef st ({ · with inkStroke := some (pg, #[p]), sel := none, pressPt := none,
                              bubble := none })
   discard <| run [".c", "delete", "bub"]
-  discard <| run ["::safepdf::inkStart", num x, num y,
+  discard <| run ["::leanpdf::inkStart", num x, num y,
     num (max 1 ((s.ui.inkThick : Rat) * sl.vp.zoom)), Marks.rgbHex s.ui.inkColor]
 
 /-- Ends the stroke being drawn: it joins the session's drawing when that is still unsaved and
@@ -6233,7 +6233,7 @@ def inkMove (st : IO.Ref State) (wx wy : Int) (final : Bool) : App Unit := do
       if d ≥ 1 then
         App.modifyRef st ({ · with inkStroke := some (pg, pts.push p) })
         let (x, y, _, _) := sl.rect ⟨p.x, p.y, p.x, p.y⟩
-        discard <| run ["::safepdf::inkAdd", num x, num y]
+        discard <| run ["::leanpdf::inkAdd", num x, num y]
   if final then inkEnd st
 
 /-- A drag of a free text or drawing (task 9.9): its canvas items follow the pointer; on
@@ -6277,9 +6277,9 @@ def undoRedo (st : IO.Ref State) (undo : Bool) : App Unit := do
                              moveFrom := none })
   marksChanged st
   if !(← updatePreview st) then repaint st
-  if let some nid := (← run ["set", "::safepdf::noteId"]).toNat? then
+  if let some nid := (← run ["set", "::leanpdf::noteId"]).toNat? then
     if ((marks.find? nid).map (·.text)) != ((s.marks.find? nid).map (·.text)) then
-      discard <| run ["::safepdf::noteGone", toString nid]
+      discard <| run ["::leanpdf::noteGone", toString nid]
   let n := (if undo then h.future else h.past).length
   let left := if undo then h.past.length else h.future.length
   setStatus (← keyText (if undo then
@@ -6450,8 +6450,8 @@ def copySel (st : IO.Ref State) : App Unit := do
     if let .ok ix ← pageIndex st p then
       let t := Select.rangeText ix.cells a b
       discard <| run ["clipboard", "clear"]
-      setVar "::safepdf::clip" t
-      discard <| script "clipboard append -- $::safepdf::clip"
+      setVar "::leanpdf::clip" t
+      discard <| script "clipboard append -- $::leanpdf::clip"
       setStatus (Select.copyStatus t.length (ix.hiddenChars a b))
   | none => setStatus (← keyText "nothing selected (drag over text, double-click a word, or Ctrl+A)")
 
@@ -6593,7 +6593,7 @@ corpus driver's drive mode) through `Shim.setTestOptions` before the viewer star
 the shim deletes `send` at Tk start-up otherwise). -/
 structure Hooks where
   /-- Smoke run: the output directory and the mode (`State.smokeDir`, `State.smokeMode`). The
-  run answers its own dialogs (`::safepdf::autoConfirm`), never asks for a file and schedules
+  run answers its own dialogs (`::leanpdf::autoConfirm`), never asks for a file and schedules
   the first `smoke` event 300 ms after start. -/
   smoke : Option (String × String) := none
   /-- Use the aqua key mapping whatever the windowing system (smoke runs on X11). -/
@@ -6620,7 +6620,7 @@ def showFilesTouched : App Unit := do
   let log ← App.perform .filesTouched
   setVar Menu.filesRowsVar (Tcl.Word.renderList ((Menu.panelRows log).map .lit))
   setVar Menu.filesSumVar (Menu.panelSummary log)
-  discard <| script "::safepdf::filesPanel"
+  discard <| script "::leanpdf::filesPanel"
 
 /-! ## Events -/
 
@@ -6637,7 +6637,7 @@ def intPos (x y : String) : Option (Int × Int) :=
   | some x, some y => some (x, y)
   | _, _ => none
 
-/-- Handles one `::safepdf::emit` call. The `smoke` event of a smoke run does nothing here:
+/-- Handles one `::leanpdf::emit` call. The `smoke` event of a smoke run does nothing here:
 `viewer-test`'s backend runs the smoke step before it (task 17.4b). -/
 def handle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit := do
   let s ← App.getRef st
@@ -6698,7 +6698,7 @@ def handle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit 
   | ["markDelete"] => markDelete st
   | ["backspace"] =>
     if s.doc.isSome && s.markSel.isSome then markDelete st
-    else discard <| run ["::safepdf::step", "y", "-1", "pages"]
+    else discard <| run ["::leanpdf::step", "y", "-1", "pages"]
   | ["undo"] => undoRedo st true
   | ["redo"] => undoRedo st false
   | ["hlTool"] => hlToolToggle st
@@ -6749,8 +6749,8 @@ def safeHandle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App U
   guarded (syncMenus st)
 
 /-- The worker's font search, from this process's environment (task 12.2d): the worker reads
-no environment, so `SAFEPDF_SUBST_FONTS=0`, `$HOME` (for `~/Library/Fonts`) and
-`$SAFEPDF_FONT_DIR` become its flags `--no-subst`, `--home=`, `--font-dir=` — the search
+no environment, so `LEANPDF_SUBST_FONTS=0`, `$HOME` (for `~/Library/Fonts`) and
+`$LEANPDF_FONT_DIR` become its flags `--no-subst`, `--home=`, `--font-dir=` — the search
 `Fonts.substFontsApp` makes here, so both render with the same substitute fonts. -/
 def workerStart : App Worker.Protocol.StartConfig := do
   let noSubst := (← App.getEnv .substFonts) == some "0"
@@ -6760,13 +6760,13 @@ def workerStart : App Worker.Protocol.StartConfig := do
            memLimitMiB := Budget.ceilings.workerMemMiB, cpuLimitS := Budget.ceilings.workerCpuS }
 
 /-- Starts the document worker session (task 12.2c; `Worker.ClientApp`), or says why pages
-render in this process: `SAFEPDF_VIEWER_WORKER=0`, or no worker executable next to the viewer
+render in this process: `LEANPDF_VIEWER_WORKER=0`, or no worker executable next to the viewer
 (`Op.workerFound`; a development build of only the viewer: the viewer keeps working, with the
 reason in the status line). `deadlineMs` overrides `workerDeadlineMs`
 (`Hooks.workerDeadlineMs`: only `viewer-test` sets it). -/
 def startWorker (deadlineMs : Option Nat) : App (Option Worker.ClientApp.Session × String) := do
   if (← App.getEnv .viewerWorker) == some "0" then
-    return (none, "pages render in this process (SAFEPDF_VIEWER_WORKER=0)")
+    return (none, "pages render in this process (LEANPDF_VIEWER_WORKER=0)")
   let (exe, found) ← App.perform .workerFound
   if !found then
     return (none, s!"no document worker at {exe}: pages render in this process")
@@ -6795,7 +6795,7 @@ def emulationWarning : String :=
   "would still be confined as above.\n\n" ++
   "On an x86_64 Windows PC this protection stays on. For documents you do not trust, prefer one."
 
-/-- Parses a window size `WxH` (`SAFEPDF_VIEWER_GEOMETRY`), each side 200–10000 pixels. -/
+/-- Parses a window size `WxH` (`LEANPDF_VIEWER_GEOMETRY`), each side 200–10000 pixels. -/
 def parseGeometry (g : String) : Option (Nat × Nat) :=
   match g.splitOn "x" with
   | [w, h] => do
@@ -6826,7 +6826,7 @@ def winStartSize (sw sh : Nat) : Nat × Nat :=
 
 /-- The command that asks for a file once the window is up, when none was opened (the
 `openFile` event: an event named `open` would be the forbidden Tcl word). -/
-def startupOpenCmd : List String := ["after", "idle", "::safepdf::emit openFile"]
+def startupOpenCmd : List String := ["after", "idle", "::leanpdf::emit openFile"]
 
 -- `tclStream_safe` on the viewer side (Plan.md §6 "Phase 17 — Capability theorems"): every
 -- constant script and every constant command the viewer issues passes the reference monitor's
@@ -6834,11 +6834,11 @@ def startupOpenCmd : List String := ["after", "idle", "::safepdf::emit openFile"
 -- `open`, `exec`, `file` or `send` as a Tcl word, no numeric escape. (The menubar, context menu,
 -- key bindings and `Menu.platformScript` are checked in `Menu`.)
 #guard Menu.scriptPasses resourceGuardScript && Menu.scriptPasses setupScript
-#guard Menu.wordsPass startupOpenCmd && Menu.wordsPass ["after", "300", "::safepdf::emit smoke"] &&
-  Menu.wordsPass ["after", "0", "destroy ."] && Menu.wordsPass ["after", "1", "::safepdf::emit renderMore"] &&
-  Menu.wordsPass ["after", "idle", "::safepdf::emit thView"] &&
-  Menu.wordsPass ["after", "100", "::safepdf::emit prefetch"] &&
-  Menu.wordsPass ["after", toString pollMs, "::safepdf::emit poll"]
+#guard Menu.wordsPass startupOpenCmd && Menu.wordsPass ["after", "300", "::leanpdf::emit smoke"] &&
+  Menu.wordsPass ["after", "0", "destroy ."] && Menu.wordsPass ["after", "1", "::leanpdf::emit renderMore"] &&
+  Menu.wordsPass ["after", "idle", "::leanpdf::emit thView"] &&
+  Menu.wordsPass ["after", "100", "::leanpdf::emit prefetch"] &&
+  Menu.wordsPass ["after", toString pollMs, "::leanpdf::emit poll"]
 #guard ["tk windowingsystem", "tk scaling", "update", "winfo width .c", "winfo height .c"].all
   Menu.scriptPasses
 -- The colour menus (`colorMenu`), the view and zoom menus and the overflow menu (`buildToolbar`).
@@ -6846,31 +6846,31 @@ def startupOpenCmd : List String := ["after", "idle", "::safepdf::emit openFile"
   "-label", c.label, "-image", swatch c, "-compound", "left", "-variable", Menu.colorVar,
   "-value", c.name, "-command", Menu.colorScript]
 #guard Toolbar.ViewChoice.all.all fun c => Menu.wordsPass [".viewmenu", "add", "radiobutton",
-  "-label", c.label, "-value", c.key, "-variable", "::safepdf::viewSel", "-command", viewMenuScript]
+  "-label", c.label, "-value", c.key, "-variable", "::leanpdf::viewSel", "-command", viewMenuScript]
 #guard Toolbar.ZoomChoice.presets.all fun c => Menu.wordsPass [".zoommenu", "add",
-  "radiobutton", "-label", c.label, "-value", c.key, "-variable", "::safepdf::zoomSel",
+  "radiobutton", "-label", c.label, "-value", c.key, "-variable", "::leanpdf::zoomSel",
   "-command", zoomMenuScript]
 #guard [Menu.Platform.other, .aqua].all fun p => Toolbar.overflow.all fun
   | none => true
   | some c => Menu.wordsPass [Toolbar.morePath, "add", "command", "-label", c.label,
       "-accelerator", c.accelOn p, "-variable", (c.radio?.map (·.1)).getD "", "-value",
       (c.radio?.map (·.2)).getD "", "-command", c.script]
--- The toolbar and sidebar buttons (`::safepdf::iconButton`: path, icon, tooltip, script; the
--- script also checked as a script, since `::safepdf::btnInvoke` evaluates it), and the
+-- The toolbar and sidebar buttons (`::leanpdf::iconButton`: path, icon, tooltip, script; the
+-- script also checked as a script, since `::leanpdf::btnInvoke` evaluates it), and the
 -- bubble's buttons (`after idle` of a command's script).
 #guard [Menu.Platform.other, .aqua].all fun p => Toolbar.layout.all fun (g, items) =>
   items.all fun
-    | .button b => Menu.wordsPass ["::safepdf::iconButton", b.path, b.icon, p.keyText b.tip,
+    | .button b => Menu.wordsPass ["::leanpdf::iconButton", b.path, b.icon, p.keyText b.tip,
         b.script] && Menu.scriptPasses b.script &&
-        Menu.wordsPass ["::safepdf::barPack", b.path, g, "-padx", "2", "-pady", "4"]
-    | .sep w => Menu.wordsPass ["::safepdf::vsep", w]
+        Menu.wordsPass ["::leanpdf::barPack", b.path, g, "-padx", "2", "-pady", "4"]
+    | .sep w => Menu.wordsPass ["::leanpdf::vsep", w]
     | _ => true
-#guard Sidebar.panels.all fun i => Menu.wordsPass ["::safepdf::iconButton", i.button, i.icon,
-  i.tip, s!"::safepdf::emit panel {i.key}", "body"] &&
-  Menu.scriptPasses s!"::safepdf::emit panel {i.key}"
+#guard Sidebar.panels.all fun i => Menu.wordsPass ["::leanpdf::iconButton", i.button, i.icon,
+  i.tip, s!"::leanpdf::emit panel {i.key}", "body"] &&
+  Menu.scriptPasses s!"::leanpdf::emit panel {i.key}"
 #guard [Bubble.Btn.highlight, .color, .comment, .delete].all fun b =>
   (b.cmd?.all fun c => Menu.wordsPass ["after", "idle", c.script]) &&
-  Menu.wordsPass [".c", "bind", s!"b:{b.name}", "<Enter>", s!"::safepdf::bubTip b:{b.name} \{{b.tip}}"]
+  Menu.wordsPass [".c", "bind", s!"b:{b.name}", "<Enter>", s!"::leanpdf::bubTip b:{b.name} \{{b.tip}}"]
 
 /-- Usage text. -/
 def usage : String :=
@@ -6899,14 +6899,14 @@ other actions are never run) and viewer preferences say; Escape leaves full scre
 a toolbar, menubar or scroll bars the document hid.
 F9 outline panel; click a link to follow it (external addresses are only shown and, if
 confirmed, copied); Alt+Left/Alt+Right back/forward; Ctrl+G go to a page number or label.
-SAFEPDF_VIEWER_GEOMETRY=WxH: initial window size (default 1200x960; on Windows at most 90% of
+LEANPDF_VIEWER_GEOMETRY=WxH: initial window size (default 1200x960; on Windows at most 90% of
 the screen's width and 85% of its height).
-SAFEPDF_VIEWER_VIEW=single|continuous|facing|continuous-facing: view mode of files without
+LEANPDF_VIEWER_VIEW=single|continuous|facing|continuous-facing: view mode of files without
 /PageLayout (facing: odd spreads; View menu: Page/Vertical Scrolling, No/Odd/Even Spreads)."
 
 /-- Builds the window (the constant setup script, platform keys, icon, menus, toolbar) and
-reads its first size and the start-up settings (`SAFEPDF_VIEWER_GEOMETRY`,
-`SAFEPDF_VIEWER_VIEW`). -/
+reads its first size and the start-up settings (`LEANPDF_VIEWER_GEOMETRY`,
+`LEANPDF_VIEWER_VIEW`). -/
 def buildWindow (st : IO.Ref State) (hooks : Hooks) (smoke : Bool) : App Unit := do
   discard <| script setupScript
   -- Task 17.8: the files-touched panel's procedure (Help → Files touched…).
@@ -6930,14 +6930,14 @@ def buildWindow (st : IO.Ref State) (hooks : Hooks) (smoke : Bool) : App Unit :=
       if let (some sw, some sh) := (← num "screenwidth", ← num "screenheight") then
         let (w, h) := winStartSize sw sh
         discard <| run ["wm", "geometry", ".", s!"{w}x{h}"]
-  if smoke then discard <| run ["set", "::safepdf::autoConfirm", "1"]
+  if smoke then discard <| run ["set", "::leanpdf::autoConfirm", "1"]
   -- The initial view mode (task 9.3).
   if let some v ← App.getEnv .viewerView then
     if let some (sc, sp) := View.viewModeOf v then
       App.modifyRef st ({ · with scroll := sc, spread := sp, defaultView := (sc, sp) })
       discard <| run ["set", Menu.scrollVar, sc.key]
       discard <| run ["set", Menu.spreadVar, sp.key]
-      discard <| run ["set", "::safepdf::continuous", if sc == .vertical then "1" else "0"]
+      discard <| run ["set", "::leanpdf::continuous", if sc == .vertical then "1" else "0"]
   showViewChoice (← App.getRef st) false
   if (← script "tk windowingsystem") == "aqua" then App.modifyRef st ({ · with stipple := false })
   -- Screen scale (pixels per point), kept in [1/2, 8].
@@ -7001,7 +7001,7 @@ def program (args : List String) (hooks : Hooks := {}) : App UInt32 := do
     setStatus (← keyText "No file. Press Ctrl+O or Open... to choose a PDF.")
     if smokeDir.isNone then discard <| run startupOpenCmd
   guarded (syncMenus st)
-  if smokeDir.isSome then discard <| run ["after", "300", "::safepdf::emit smoke"]
+  if smokeDir.isSome then discard <| run ["after", "300", "::leanpdf::emit smoke"]
   App.perform .uiMainLoop
   -- Task 12.2c: the worker is killed with the window (waited for at most 2 s).
   if let some w := (← App.getRef st).worker then w.shutdown

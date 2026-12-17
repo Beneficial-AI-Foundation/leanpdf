@@ -24,7 +24,7 @@ def editorDesc (m : Option Marks.Mark) : String :=
   | some (.ink ss w o c) => s!"ink {ss.length} {ss.map List.length} {w} {o} {Marks.rgbHex c}"
   | _ => "none"
 
-/-- Smoke steps of Add text and Draw (`SAFEPDF_VIEWER_SMOKE_MODE=editors`, task 9.9) on a copy
+/-- Smoke steps of Add text and Draw (`LEANPDF_VIEWER_SMOKE_MODE=editors`, task 9.9) on a copy
 of the text PDF (substitute fonts on, so the saved free text is painted): the toolbar's Add
 text turns the mode on with its pop-over; a click at (100, 400) opens a text box, typed text
 and Escape make a free-text mark (canvas text items); a double click edits it (a click
@@ -69,7 +69,7 @@ def smokeEditors (st : IO.Ref State) (dir : String) : IO Unit := do
   -- 1. Add text: mode, pop-over, a text box.
   btn ".bar.text"
   discard <| run ["update"]
-  out := out.push s!"text-mode: {(← st.get).ui.editor == .text} {← run ["winfo", "ismapped", ".edbar"]} {← run ["::safepdf::btnState", ".bar.text"]}"
+  out := out.push s!"text-mode: {(← st.get).ui.editor == .text} {← run ["winfo", "ismapped", ".edbar"]} {← run ["::leanpdf::btnState", ".bar.text"]}"
   let p1 ← winAt 100 400
   press p1; release p1
   out := out.push s!"editor-open: {← run ["winfo", "exists", ".c.ft"]} {(← st.get).ftEdit.isSome}"
@@ -100,7 +100,7 @@ def smokeEditors (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"text-styled: {editorDesc (← firstOf isFt)} {(← st.get).ui.ftSize}"
   -- 4. Draw: blue, thickness 4, two strokes = one drawing.
   btn ".bar.draw"
-  out := out.push s!"draw-mode: {(← st.get).ui.editor == .draw} {← run ["winfo", "ismapped", ".edbar"]} {← run ["::safepdf::btnState", ".bar.text"]}"
+  out := out.push s!"draw-mode: {(← st.get).ui.editor == .draw} {← run ["winfo", "ismapped", ".edbar"]} {← run ["::leanpdf::btnState", ".bar.text"]}"
   edAt (Bubble.EdPop.swatchX 2) (Bubble.EdPop.ctrlY 0)
   edAt (Bubble.EdPop.thickness.thumbX 4) (Bubble.EdPop.ctrlY 1)
   for (y, xs) in [((300 : Rat), [(300 : Rat), 330, 360, 390, 420]), (250, [300, 340, 380, 420])] do
@@ -115,7 +115,7 @@ def smokeEditors (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"modes-off: {(← st.get).ui.editor == .none} {← run ["winfo", "ismapped", ".edbar"]}"
   -- 5. Save (into the opened file, answered Overwrite; reopened): both read back, painted by
   -- the renderer.
-  discard <| run ["set", "::safepdf::autoAnswer", "overwrite"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "overwrite"]
   sendEvent ".c" "<Control-Key-s>"
   let s1 ← st.get
   let path := s1.path.getD ""
@@ -176,7 +176,7 @@ def smokeEditors (st : IO.Ref State) (dir : String) : IO Unit := do
   IO.FS.writeFile (file "editors.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- The screenshot set-up of task 9.9 (`SAFEPDF_VIEWER_SMOKE_MODE=editors-shot`): a red text
+/-- The screenshot set-up of task 9.9 (`LEANPDF_VIEWER_SMOKE_MODE=editors-shot`): a red text
 box and a blue drawing on the page, the Draw mode on with its pop-over open; writes
 `ready.txt` and stays up for 20 s (the caller takes the screenshot), then closes. -/
 def smokeEditorsShot (st : IO.Ref State) (dir : String) : IO Unit := do
@@ -334,14 +334,14 @@ def m9WheelThrough (st : IO.Ref State) (label : String) : IO String := do
     k0 := k1
     t0 := t1
   let s ← st.get
-  let field ← run ["set", "::safepdf::pageText"]
+  let field ← run ["set", "::leanpdf::pageText"]
   let fieldOk := field == Toolbar.entryText s.labels s.page &&
     (View.spreadPages sp n lastK).contains s.page
   return s!"wheel-{label}: seen={",".intercalate (seen.toList.map (toString ∘ (· + 1)))} \
     spreads={View.spreadCount sp n} notches={notches} monotone={monotone} field={field} \
     last={fieldOk} bottom={← bottomOk}"
 
-/-- **The consolidated Phase 9 smoke run** (`SAFEPDF_VIEWER_SMOKE_MODE=m9`, task 9.6), on any
+/-- **The consolidated Phase 9 smoke run** (`LEANPDF_VIEWER_SMOKE_MODE=m9`, task 9.6), on any
 document with text on page 1 (the generated fixtures and real corpus papers): the menubar
 (every command at its place with its label); the toolbar page box (Enter on the last page,
 text reverts, back to 1), its arrows and the zoom drop-down (Page Width, Page Fit, Automatic
@@ -379,10 +379,10 @@ def smokeM9 (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"menu-entries: {Menu.Cmd.all.length} bad={",".intercalate bad.toList}"
   -- 2. Toolbar: page box, arrows, zoom drop-down.
   let page : IO Nat := return (← st.get).page + 1
-  let field : IO String := run ["set", "::safepdf::pageText"]
+  let field : IO String := run ["set", "::leanpdf::pageText"]
   let enter (txt : String) : IO Unit := do
     sendEvent ".bar.pg.e" "<FocusIn>"
-    discard <| run ["set", "::safepdf::pageText", txt]
+    discard <| run ["set", "::leanpdf::pageText", txt]
     sendEvent ".bar.pg.e" "<Key-Return>"
     settle st
   let click (w : String) : IO Unit := do
@@ -503,9 +503,9 @@ def smokeM9 (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"marks-before: {before}"
   -- 7. Save (Ctrl+S), close, reopen from disk.
   let target := (← st.get).path.getD ""
-  discard <| run ["set", "::safepdf::autoAnswer", "overwrite"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "overwrite"]
   sendEvent ".c" "<Control-Key-s>"
-  discard <| run ["set", "::safepdf::autoAnswer", ""]
+  discard <| run ["set", "::leanpdf::autoAnswer", ""]
   settle st
   out := out.push s!"saved: {(← st.get).path == some target} {(← st.get).marks.dirty} {← fileMarks target}"
   out := out.push s!"saved-status: {← k.status}"
@@ -523,16 +523,16 @@ def smokeM9 (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"cropbox: {match shownBox s1 with
     | some b => s!"{num b.llx} {num b.lly} {num b.urx} {num b.ury}" | none => "none"}"
   -- 8. XFDF: export, delete every mark, import.
-  discard <| run ["set", "::safepdf::autoPath", file "m9.xfdf"]
+  discard <| run ["set", "::leanpdf::autoPath", file "m9.xfdf"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.exportXfdf.label]
-  discard <| run ["set", "::safepdf::autoPath", ""]
+  discard <| run ["set", "::leanpdf::autoPath", ""]
   out := out.push s!"export: {← k.status}"
   for m in saved do deleteMark st m.id
   settle st
   out := out.push s!"removed: {(← st.get).marks.marks.size} {← m9Pixels st saved}"
-  discard <| run ["set", "::safepdf::autoPath", file "m9.xfdf"]
+  discard <| run ["set", "::leanpdf::autoPath", file "m9.xfdf"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.importXfdf.label]
-  discard <| run ["set", "::safepdf::autoPath", ""]
+  discard <| run ["set", "::leanpdf::autoPath", ""]
   settle st
   out := out.push s!"import: {← k.status}"
   out := out.push s!"marks-imported: {← m9Marks st}"
@@ -590,7 +590,7 @@ def screenFtRed (st : IO.Ref State) (dir : String) (ms : List Marks.Mark) : IO (
             if m9Red c then n := n + 1
   return some n
 
-/-- The second half of the M9 run (`SAFEPDF_VIEWER_SMOKE_MODE=m9-reopen`, task 9.6): a fresh
+/-- The second half of the M9 run (`LEANPDF_VIEWER_SMOKE_MODE=m9-reopen`, task 9.6): a fresh
 viewer process on the file `smokeM9` saved into (task 9.r2: the opened file) restores the four marks (equal
 descriptions) and the renderer draws them (pixels), at Page Fit; the free text is visible on
 screen before any click (`screenFtRed`, task 9.r5: `screen-text: N subst=… ft-items=…`).
@@ -638,18 +638,18 @@ def smokeM9Reopen (st : IO.Ref State) (dir : String) : IO Unit := do
   IO.FS.writeFile ((dir : System.FilePath) / "m9-reopen.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- The M9 look-check set-up (`SAFEPDF_VIEWER_SMOKE_MODE=m9-shot`, task 9.10), in the state of
+/-- The M9 look-check set-up (`LEANPDF_VIEWER_SMOKE_MODE=m9-shot`, task 9.10), in the state of
 the human's PDF.js reference screenshot (`SRC/DOC/viewer-reference/pdfjs-firefox.png`): page 1 at
 Automatic Zoom with the outline sidebar as opened on load, the toolbar's Highlight pop-over open
-(tool on, yellow), the first sentence of the abstract (`SAFEPDF_VIEWER_SHOT_FROM` …
-`SAFEPDF_VIEWER_SHOT_TO`, default the first sentence of arxiv-1706.03762's abstract) dragged
+(tool on, yellow), the first sentence of the abstract (`LEANPDF_VIEWER_SHOT_FROM` …
+`LEANPDF_VIEWER_SHOT_TO`, default the first sentence of arxiv-1706.03762's abstract) dragged
 over in the tool mode, so it is highlighted in yellow and shows its edit bubble. Writes
 `ready.txt` (or `error: …`) and stays up 20 s for the screenshot, then closes. -/
 def smokeM9Shot (st : IO.Ref State) (dir : String) : IO Unit := do
   discard <| run ["update"]
   settle st
-  let fromQ := (← IO.getEnv "SAFEPDF_VIEWER_SHOT_FROM").getD "The dominant sequence"
-  let toQ := (← IO.getEnv "SAFEPDF_VIEWER_SHOT_TO").getD "and a decoder."
+  let fromQ := (← IO.getEnv "LEANPDF_VIEWER_SHOT_FROM").getD "The dominant sequence"
+  let toQ := (← IO.getEnv "LEANPDF_VIEWER_SHOT_TO").getD "and a decoder."
   sendEvent ".bar.highlight" "<ButtonPress-1>" ["-x", "16", "-y", "16"]
   sendEvent ".bar.highlight" "<ButtonRelease-1>" ["-x", "16", "-y", "16"]
   discard <| run ["update"]
@@ -670,11 +670,11 @@ def smokeM9Shot (st : IO.Ref State) (dir : String) : IO Unit := do
     | none => "none"
   IO.FS.writeFile ((dir : System.FilePath) / "ready.txt")
     s!"ready\nmarks: {s.marks.marks.size}\nbubble: {kind}\npopover: {← run ["winfo", "ismapped", ".hlbar"]}\n\
-      field: {← run ["set", "::safepdf::pageText"]} {← run [".bar.of", "cget", "-text"]}\n\
+      field: {← run ["set", "::leanpdf::pageText"]} {← run [".bar.of", "cget", "-text"]}\n\
       zoom: {← run [".bar.zoom", "itemcget", "label", "-text"]}\nsidebar: {s.outlineShown}\n"
   discard <| run ["after", "20000", "destroy ."]
 
-/-- Smoke steps of closing a note popup without Save (`SAFEPDF_VIEWER_SMOKE_MODE=noteclose`,
+/-- Smoke steps of closing a note popup without Save (`LEANPDF_VIEWER_SMOKE_MODE=noteclose`,
 task 9.r12, script case 1t) on the text PDF of `smokeText`. Each line of `noteclose.txt` gives
 the notes left (`notes=`), whether a note icon is on the canvas (`icons=`), whether the popup
 is open (`popup=`) and the case's note text or state:
@@ -809,7 +809,7 @@ def smokeNoteClose (st : IO.Ref State) (dir : String) : IO Unit := do
   let a ← newest
   menuNote
   let b ← newest
-  out := out.push s!"switch: {← state (← textOf a)} other={a != b} for={(← run ["set", "::safepdf::noteId"]) == toString (b.getD 0)}"
+  out := out.push s!"switch: {← state (← textOf a)} other={a != b} for={(← run ["set", "::leanpdf::noteId"]) == toString (b.getD 0)}"
   esc
   out := out.push s!"switch-esc: {← state (← textOf b)}"
   -- 10. The note deleted while its popup is open; then a stale close.
@@ -817,15 +817,15 @@ def smokeNoteClose (st : IO.Ref State) (dir : String) : IO Unit := do
   let d ← newest
   discard <| run [".menubar.edit", "invoke", Menu.Cmd.deleteMark.label]
   out := out.push s!"deleted-open: {← state (← textOf d)}"
-  discard <| run ["::safepdf::emit", "noteClose", toString (d.getD 0), ""]
-  discard <| run ["::safepdf::emit", "noteClose", "999", "x"]
+  discard <| run ["::leanpdf::emit", "noteClose", toString (d.getD 0), ""]
+  discard <| run ["::leanpdf::emit", "noteClose", "999", "x"]
   out := out.push s!"stale-close: {← state ""}"
   out := out.push s!"texts: {(← notes).map (·.text)}"
   out := out.push "done"
   IO.FS.writeFile (file "noteclose.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- Smoke steps of the dismissal rule (`SAFEPDF_VIEWER_SMOKE_MODE=dismiss`, task 10.6,
+/-- Smoke steps of the dismissal rule (`LEANPDF_VIEWER_SMOKE_MODE=dismiss`, task 10.6,
 `Toolbar.Transient`) on the text PDF of `smokeText`. Each line of `dismiss.txt` gives what is
 open after a step (`1`/`0`: the bar or pop-over is packed / placed): the find bar closes on a
 drag on the page (and the drag still selects: the click is not consumed) and on Escape with
@@ -956,7 +956,7 @@ def smokeDismiss (st : IO.Ref State) (dir : String) : IO Unit := do
   discard <| run ["destroy", "."]
 
 /-- Smoke steps of the select-text tool and the cursor (task 10.8,
-`SAFEPDF_VIEWER_SMOKE_MODE=tools`) on a page with the text `Hello safe world` and a link
+`LEANPDF_VIEWER_SMOKE_MODE=tools`) on a page with the text `Hello safe world` and a link
 annotation over blank paper: Select text is active and pressed at start; the canvas cursor
 over the word `safe`, the link and blank paper (`Toolbar.cursorFor`); Draw takes over (Select
 text unpressed, crosshair at once and over the text) and its button again gives Select text
@@ -987,12 +987,12 @@ def smokeTools (st : IO.Ref State) (dir : String) : IO Unit := do
   let cursor : IO String := return s!"[{← run [".c", "cget", "-cursor"]}]"
   let modeName : Toolbar.Mode → String
     | .select => "select" | .highlight => "highlight" | .text => "text" | .draw => "draw"
-  let tog (w : String) : IO String := run ["set", s!"::safepdf::btn(tog,{w})"]
+  let tog (w : String) : IO String := run ["set", s!"::leanpdf::btn(tog,{w})"]
   let tools : IO String := do
     return s!"{modeName (Toolbar.Mode.of (← st.get).ui)} select={← tog ".bar.select"} \
       highlight={← tog ".bar.highlight"} text={← tog ".bar.text"} draw={← tog ".bar.draw"}"
   out := out.push s!"tool0: {← tools}"
-  out := out.push s!"select-state: {← run ["::safepdf::btnState", ".bar.select"]}"
+  out := out.push s!"select-state: {← run ["::leanpdf::btnState", ".bar.select"]}"
   moveTo onText
   out := out.push s!"cursor-text: {← cursor}"
   moveTo onLink

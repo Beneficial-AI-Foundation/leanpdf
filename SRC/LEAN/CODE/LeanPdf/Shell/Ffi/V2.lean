@@ -288,10 +288,10 @@ def shutdown (d : Handle) : IO Unit := do
   d.session.shutdown
 
 /-- The worker's font search and resource ceilings, as the Tk viewer starts it
-(`Viewer.workerStart`): `SAFEPDF_SUBST_FONTS=0`, `$HOME`, `$SAFEPDF_FONT_DIR`, the viewer's
+(`Viewer.workerStart`): `LEANPDF_SUBST_FONTS=0`, `$HOME`, `$LEANPDF_FONT_DIR`, the viewer's
 memory and CPU ceilings. -/
 def workerStart : IO Worker.Protocol.StartConfig := do
-  let noSubst := (← IO.getEnv "SAFEPDF_SUBST_FONTS") == some "0"
+  let noSubst := (← IO.getEnv "LEANPDF_SUBST_FONTS") == some "0"
   let home := (← IO.getEnv "HOME").filter (!·.isEmpty)
   return { limits, noSubst, home, fontDirs := ← Fonts.userDirs,
            memLimitMiB := App.Budget.ceilings.workerMemMiB,
@@ -319,7 +319,7 @@ def openBytes (bytes : ByteArray) (worker : String) (deadlineMs : USize) (strict
   if !(← exe.pathExists) then throw (IO.userError s!"no document worker at {exe}")
   let deadlineMs := if deadlineMs == 0 then defaultDeadlineMs else deadlineMs.toNat
   let session ← Session.start { exe, limits, deadlineMs, start := ← workerStart }
-  if stallMs != 0 then session.setEnv #[("SAFEPDF_WORKER_TEST_STALL_MS", some (toString stallMs))]
+  if stallMs != 0 then session.setEnv #[("LEANPDF_WORKER_TEST_STALL_MS", some (toString stallMs))]
   session.setDoc (some (docId, bytes, allowRepair))
   let doc := api.doc
   return { api, bytes, session, deadlineMs,

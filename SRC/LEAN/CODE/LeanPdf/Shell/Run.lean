@@ -50,14 +50,14 @@ def defaultWritable (path : String) : IO Bool := do
 
 /-- **The executable-specific primitives.** -/
 structure Backend where
-  /-- Load Tcl/Tk and register `::safepdf::emit` (`Shim.init`). -/
+  /-- Load Tcl/Tk and register `::leanpdf::emit` (`Shim.init`). -/
   uiInit : IO Unit := throw (unavailable "Tk")
   /-- Evaluate a Tcl script; throws on a Tcl error (`Shim.eval`). -/
   tclEval : String → IO String := fun _ => throw (unavailable "Tk")
   /-- `Shim.photoPut`. -/
   photoPut : String → UInt32 → UInt32 → ByteArray → IO Unit := fun _ _ _ _ =>
     throw (unavailable "Tk")
-  /-- Install the `::safepdf::emit` handler (`Shim.setEmitHandler`). -/
+  /-- Install the `::leanpdf::emit` handler (`Shim.setEmitHandler`). -/
   setEmitHandler : (Array String → IO Unit) → IO Unit := fun _ => throw (unavailable "Tk")
   /-- `Shim.mainLoop`. -/
   mainLoop : IO Unit := throw (unavailable "Tk")

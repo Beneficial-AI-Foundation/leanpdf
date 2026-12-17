@@ -4,10 +4,10 @@
 #   SRC/NATIVE/macos/selftest.sh FILE.pdf [OUTDIR]     (OUTDIR defaults to SRC/NATIVE/macos/build/selftest)
 # Binary: the test build (task 18.7: only it carries the self-test; the shipped
 # SRC/NATIVE/macos/build/safepdf-mac and SafePdf.app do not), by default SRC/NATIVE/macos/build/test/safepdf-mac.
-# SAFEPDF_SELFTEST_BUNDLE=1 runs the test bundle's binary
+# LEANPDF_SELFTEST_BUNDLE=1 runs the test bundle's binary
 # SRC/NATIVE/macos/build/test/SafePdf.app/Contents/MacOS/SafePdf instead (the same code, run in place; the
 # bundle is executed directly, never opened through LaunchServices).
-# Runs `SAFEPDF_MACOS_SELFTEST=OUTDIR <binary> FILE` under a watcher that
+# Runs `LEANPDF_MACOS_SELFTEST=OUTDIR <binary> FILE` under a watcher that
 # samples the front application every 0.5 s (`lsappinfo`, no Automation permission needed);
 # if that PID ever becomes the front app or a Foreground app it is killed (only that PID) and
 # the test fails; other processes with the same name (e.g. a copy launched by hand) are ignored.
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ "${SAFEPDF_SELFTEST_BUNDLE:-0}" = 1 ]; then
+if [ "${LEANPDF_SELFTEST_BUNDLE:-0}" = 1 ]; then
   bin="$here/build/test/SafePdf.app/Contents/MacOS/SafePdf"
 else
   bin="$here/build/test/safepdf-mac"
@@ -37,7 +37,7 @@ if ! lsappinfo front 2>/dev/null | grep -q '^ASN:'; then
   echo "selftest: SKIP front-app watcher: lsappinfo reports no front application (no WindowServer session?)"
 fi
 
-SAFEPDF_MACOS_SELFTEST="$out" "$bin" "$pdf" &
+LEANPDF_MACOS_SELFTEST="$out" "$bin" "$pdf" &
 pid=$!
 leaked=0
 while [ "$watcher" = 1 ] && kill -0 "$pid" 2>/dev/null; do

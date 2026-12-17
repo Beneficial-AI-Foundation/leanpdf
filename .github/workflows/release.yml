@@ -269,7 +269,7 @@ jobs:
         run: |
           set -euo pipefail
           env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
-          echo "SAFEPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          echo "LEANPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
           echo "TCLTK_PREFIX=$(cygpath -m "$RUNNER_TEMP")/tcltk" >> "$GITHUB_ENV"
           ls "$(cygpath -u "$env_w")/bin" | grep -E '^(clang|pkg-config|pkgconf|llvm-objdump|objdump|windres|ar|ranlib)\.exe$'
           "$(cygpath -u "$env_w")/bin/clang.exe" --version
@@ -362,7 +362,7 @@ jobs:
       - name: Tests (every suite)
         timeout-minutes: 30
         env:
-          SAFEPDF_TIME_SCALE: "3"
+          LEANPDF_TIME_SCALE: "3"
         run: |
           set -euo pipefail
           lake exe tests

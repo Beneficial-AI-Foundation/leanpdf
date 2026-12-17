@@ -7,14 +7,14 @@ diff)".
 ## Inspector view `raster`
 
     inspect --view raster [--json] FILE
-    SAFEPDF_PAGE=N  SAFEPDF_DPI=D  SAFEPDF_RASTER_DIR=dir  SAFEPDF_RASTER_FORMAT=png
+    LEANPDF_PAGE=N  LEANPDF_DPI=D  LEANPDF_RASTER_DIR=dir  LEANPDF_RASTER_FORMAT=png
 
 `SRC/LEAN/CODE/SafePdf/Shell/Views/Raster.lean`. Every page (or page `N`) is rendered by the verified
 full-page renderer `Core.Raster.Glyph.renderDocPage` at zoom `D/72` (default 72 dpi, as
 `mutool draw`), CropBox as the visible area, the page's `/Rotate` applied, opaque white
 background. Each page gets a fresh decoded-bytes budget (pages are independent, as in a
-viewer). With `SAFEPDF_RASTER_DIR` each page is written as `page-N.ppm` (binary `P6`) or,
-with `SAFEPDF_RASTER_FORMAT=png`, `page-N.png` (8-bit RGB, stored DEFLATE through
+viewer). With `LEANPDF_RASTER_DIR` each page is written as `page-N.ppm` (binary `P6`) or,
+with `LEANPDF_RASTER_FORMAT=png`, `page-N.png` (8-bit RGB, stored DEFLATE through
 `Core.Filter.Deflate.zlibStored`, CRC-32 in the shell). `--json` prints per page
 `{"page","width","height","dpi","ms","nanos","status","error","file"}` and a summary with
 `medianMs`, `maxMs`, `totalMs`, `parseMs`.
@@ -37,7 +37,7 @@ font exception; TeX Gyre: GUST font licence). Ledger Decisions 2026-11-20 (7.7).
 every path is fixed or one level of a sorted directory listing — nothing is searched
 recursively):
 
-1. `SAFEPDF_FONT_DIR` (a directory, or several separated by `:`), with the URW file names
+1. `LEANPDF_FONT_DIR` (a directory, or several separated by `:`), with the URW file names
    (`NimbusSans-Regular`, `NimbusSans-Bold`, `NimbusSans-Italic`, `NimbusSans-BoldItalic`,
    `NimbusRoman-*`, `NimbusMonoPS-*`, `StandardSymbolsPS`, `D050000L`) or the TeX Gyre names
    (`texgyreheros-regular`, …, `texgyretermes-*`, `texgyrecursor-*`), extension `.t1`,
@@ -80,12 +80,12 @@ recursively):
    elsewhere only `Windows/Fonts` below a test's temporary root). ZapfDingbats has no
    Windows substitute (Wingdings holds other characters).
 
-When Helvetica, Times or Courier has no substitute (none found, or `SAFEPDF_SUBST_FONTS=0`),
+When Helvetica, Times or Courier has no substitute (none found, or `LEANPDF_SUBST_FONTS=0`),
 the Tk viewer's status line ends with a note that names those faces, for example
 `Helvetica/Times/Courier text not drawn unless embedded (no substitute font)`.
 
-`SAFEPDF_SUBST_FONTS=0` disables substitutes (the behaviour before 7.7; used for before/after
-comparisons). **`SAFEPDF_SUBST_FONTS=report`** prints on stderr, when the inspector or the
+`LEANPDF_SUBST_FONTS=0` disables substitutes (the behaviour before 7.7; used for before/after
+comparisons). **`LEANPDF_SUBST_FONTS=report`** prints on stderr, when the inspector or the
 viewer loads the table, one line per standard-14 name: `subst: Helvetica-Bold <-
 /System/Library/Fonts/Helvetica.ttc #1`, `… (does not parse)` when the chosen face fails to
 parse, or `subst: Symbol <- none (unpainted)`. A face that is missing, unreadable (or over
@@ -135,19 +135,19 @@ for every TrueType font here).
 
 **Checking it on a Mac** (source build, Homebrew Tk; no Ghostscript or TeX installed):
 
-1. `SAFEPDF_SUBST_FONTS=report .lake/build/bin/inspect --view raster --json receipts.pdf
+1. `LEANPDF_SUBST_FONTS=report .lake/build/bin/inspect --view raster --json receipts.pdf
    > /dev/null` — the stderr lines should name `Helvetica.ttc #0…#3`, `Times.ttc`,
    `Courier.ttc`, and none should say `(does not parse)`; Symbol / ZapfDingbats show which
    file was taken or `none`. (The same lines appear when starting the viewer with
-   `SAFEPDF_SUBST_FONTS=report`.)
+   `LEANPDF_SUBST_FONTS=report`.)
 2. Reopen the receipts PDF in the viewer: the page-1 table text (non-embedded Helvetica and
    Helvetica-Bold) must be painted, bold headers visibly bolder, columns aligned.
 3. Reopen the M9 paper saved with a FreeText ("Add text") mark: the "M9 text" must be painted
    by the renderer from its appearance stream (since 9.r5 the canvas draws it itself only when
    no Helvetica substitute loads, so with a substitute it must still show — before any click,
    at every zoom and rotation).
-4. Optionally `SAFEPDF_RASTER_DIR=/tmp/r SAFEPDF_RASTER_FORMAT=png …inspect --view raster
-   receipts.pdf` and look at `/tmp/r/page-1.png`; and `SAFEPDF_SUBST_FONTS=0` to confirm the
+4. Optionally `LEANPDF_RASTER_DIR=/tmp/r LEANPDF_RASTER_FORMAT=png …inspect --view raster
+   receipts.pdf` and look at `/tmp/r/page-1.png`; and `LEANPDF_SUBST_FONTS=0` to confirm the
    text disappears without substitutes (the old behaviour).
 5. Report the `subst:` lines if any face is `none` or `(does not parse)`.
 

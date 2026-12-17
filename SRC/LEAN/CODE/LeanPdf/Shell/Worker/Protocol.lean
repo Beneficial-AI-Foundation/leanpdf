@@ -1066,7 +1066,7 @@ The worker reads no environment, and it reads its fonts **before** it confines i
 configuration arrives as command-line flags, parsed before `Sandbox.prepare`:
 `--limits=HEX` (the `limitsC` encoding in lower-case hexadecimal), `--no-subst` (no
 substitute fonts), `--home=DIR` (search `DIR/Library/Fonts`, as the viewer does for `$HOME`),
-`--font-dir=DIR` (repeatable; the viewer's `$SAFEPDF_FONT_DIR` entries, in order) and the
+`--font-dir=DIR` (repeatable; the viewer's `$LEANPDF_FONT_DIR` entries, in order) and the
 test hook `--test-stall-ms=N`. Task 12.3 adds the worker's resource ceilings
 `--mem-limit-mib=N` and `--cpu-limit-s=N` (applied before confinement, `Sandbox.fence`) and
 the test hook `--test-spin-ms=N`. -/
@@ -1128,11 +1128,11 @@ theorem limitsOfHex_limitsHex (l : Limits) (hv : limitsC.valid l = true) :
 structure StartConfig where
   /-- Limits for parsing, rendering and the frame caps. -/
   limits : Limits := {}
-  /-- No substitute fonts (the viewer's `SAFEPDF_SUBST_FONTS=0`). -/
+  /-- No substitute fonts (the viewer's `LEANPDF_SUBST_FONTS=0`). -/
   noSubst : Bool := false
   /-- The home directory whose `Library/Fonts` is searched (the viewer's `$HOME`). -/
   home : Option String := none
-  /-- Extra font directories (the viewer's `$SAFEPDF_FONT_DIR`), in order. -/
+  /-- Extra font directories (the viewer's `$LEANPDF_FONT_DIR`), in order. -/
   fontDirs : List String := []
   /-- Test hook: sleep before each render (ms, capped by the worker). -/
   stallMs : Nat := 0

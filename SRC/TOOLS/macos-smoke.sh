@@ -5,9 +5,9 @@
 #   SRC/TOOLS/macos-smoke.sh [--no-build] [CASE ...]     (CASE: a case name prefix, e.g. 1j)
 #
 # Every case writes a session script (the command language of SRC/DOC/macos-smoke.md) and runs
-#   SAFEPDF_MACOS_SESSION=SCRIPT SAFEPDF_MACOS_SESSION_OUT=DIR SRC/NATIVE/macos/build/test/safepdf-mac
+#   LEANPDF_MACOS_SESSION=SCRIPT LEANPDF_MACOS_SESSION_OUT=DIR SRC/NATIVE/macos/build/test/safepdf-mac
 # (the test build, task 18.7: the shipped SRC/NATIVE/macos/build/safepdf-mac has no session mode;
-# SAFEPDF_SMOKE_BUNDLE=1: the test bundle's binary, run in place, never through LaunchServices).
+# LEANPDF_SMOKE_BUNDLE=1: the test bundle's binary, run in place, never through LaunchServices).
 # Background discipline (10.16): the app's activation policy is Prohibited, it never activates
 # or shows a window (the session also fails a step when any of its windows is visible), and a
 # watcher samples the front application every 0.2 s with `lsappinfo` (no Automation or
@@ -39,7 +39,7 @@ for a in "$@"; do
   esac
 done
 if [ "$build" = 1 ]; then SRC/NATIVE/macos/build.sh; fi
-if [ "${SAFEPDF_SMOKE_BUNDLE:-0}" = 1 ]; then
+if [ "${LEANPDF_SMOKE_BUNDLE:-0}" = 1 ]; then
   bin="$repo/SRC/NATIVE/macos/build/test/SafePdf.app/Contents/MacOS/SafePdf"
 else
   bin="$repo/SRC/NATIVE/macos/build/test/safepdf-mac"
@@ -47,8 +47,8 @@ fi
 [ -x "$bin" ] || { echo "macos-smoke: $bin not built (SRC/NATIVE/macos/build.sh)" >&2; exit 1; }
 
 work="$(mktemp -d)"
-if [ -n "${SAFEPDF_SMOKE_KEEP:-}" ]; then
-  echo "macos-smoke: keeping the outputs in $work (SAFEPDF_SMOKE_KEEP)"
+if [ -n "${LEANPDF_SMOKE_KEEP:-}" ]; then
+  echo "macos-smoke: keeping the outputs in $work (LEANPDF_SMOKE_KEEP)"
 else
   trap 'rm -rf "$work"' EXIT
 fi
@@ -90,7 +90,7 @@ run_session() {
   local name="$1" script="$2" out="$work/out-$1" pid rc=0 t=0 leaked=0 limit
   limit=$(( ${session_timeout:-300} * 5 ))
   mkdir -p "$out"
-  SAFEPDF_MACOS_SESSION="$script" SAFEPDF_MACOS_SESSION_OUT="$out" SAFEPDF_SESSION_IN="$work" \
+  LEANPDF_MACOS_SESSION="$script" LEANPDF_MACOS_SESSION_OUT="$out" LEANPDF_SESSION_IN="$work" \
     "$bin" 2>"$out/stderr.log" &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
@@ -124,7 +124,7 @@ run_session() {
   done < <(grep -E '^  SKIP: ' "$out/stderr.log" || true)
   if [ "$rc" != 0 ] || [ "$leaked" = 1 ]; then
     echo "FAIL: $name: session exit $rc$([ "$leaked" = 1 ] && echo ', watcher alert')" >&2
-    if [ -n "${SAFEPDF_SMOKE_VERBOSE:-}" ]; then sed 's/^/    /' "$out/stderr.log" >&2; fi
+    if [ -n "${LEANPDF_SMOKE_VERBOSE:-}" ]; then sed 's/^/    /' "$out/stderr.log" >&2; fi
     fail=1
   fi
   return 0

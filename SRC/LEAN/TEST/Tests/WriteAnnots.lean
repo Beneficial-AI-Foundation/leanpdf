@@ -64,9 +64,9 @@ new strings in the clear when encrypted. Then one update moves and re-words the 
 (superseded under its own number, W11) and removes the green drawing: read back moved and
 re-worded, the green gone, the blue kept; `qpdf --check`.
 
-Environment: `SAFEPDF_WRITEANNOTS_CORPUS=FILE` also writes a highlight over the first text
+Environment: `LEANPDF_WRITEANNOTS_CORPUS=FILE` also writes a highlight over the first text
 line of page 1 of `FILE` plus a note, and checks reopen, read-back and our render;
-`SAFEPDF_WRITE_OUT=DIR` keeps the written files (`DIR/annots-*.pdf`).
+`LEANPDF_WRITE_OUT=DIR` keeps the written files (`DIR/annots-*.pdf`).
 -/
 
 namespace LeanPdf.Tests.WriteAnnots
@@ -303,10 +303,10 @@ def readBack (out : ByteArray) : IO Nat := do
     | _, _ => f := f + (← check "pageAnnotations" false)
     return f
 
-/-- Write `out` to a temporary file (or `SAFEPDF_WRITE_OUT/name`); returns the path and
+/-- Write `out` to a temporary file (or `LEANPDF_WRITE_OUT/name`); returns the path and
 whether it is temporary. -/
 def place (name : String) (out : ByteArray) : IO (System.FilePath × Bool) := do
-  match ← IO.getEnv "SAFEPDF_WRITE_OUT" with
+  match ← IO.getEnv "LEANPDF_WRITE_OUT" with
   | some d =>
     IO.FS.createDirAll d
     let p := System.FilePath.mk d / name
@@ -822,7 +822,7 @@ def run : IO Nat := do
       | .error e => f := f + (← check "reopen for second update" false e.message)
   for name in encFixtures do
     f := f + (← runEncrypted name)
-  match ← IO.getEnv "SAFEPDF_WRITEANNOTS_CORPUS" with
+  match ← IO.getEnv "LEANPDF_WRITEANNOTS_CORPUS" with
   | some file => f := f + (← corpus file)
   | none => pure ()
   return f

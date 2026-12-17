@@ -35,7 +35,7 @@ def photoPixel (st : IO.Ref State) (p : Nat) (q : Pt) : IO String := do
   try run [photoOf p, "get", toString d.x.floor, toString d.y.floor]
   catch _ => pure "<outside>"
 
-/-- Smoke steps of the view modes (`SAFEPDF_VIEWER_SMOKE_MODE=modes`, task 9.3), on a
+/-- Smoke steps of the view modes (`LEANPDF_VIEWER_SMOKE_MODE=modes`, task 9.3), on a
 three-page text PDF (substitute fonts off, so the pages are white) whose pages say `Alpha`,
 `Bravo` and `zebra`. Every mode is chosen through its View menu entry. Continuous: three page
 frames, the wheel scrolls through the document and the page field follows 1, 2, 3 without page
@@ -52,7 +52,7 @@ def smokeModes (st : IO.Ref State) (dir : String) : IO Unit := do
     let path := ((Menu.locate c).map (·.1)).getD ".menubar.view"
     discard <| run [path, "invoke", c.label]
     discard <| run ["update", "idletasks"]
-  let field : IO String := run ["set", "::safepdf::pageText"]
+  let field : IO String := run ["set", "::leanpdf::pageText"]
   let page : IO Nat := return (← st.get).page + 1
   let slotsStr : IO String := do
     return ",".intercalate ((← st.get).slots.toList.map fun sl => toString (sl.place.page + 1))
@@ -127,7 +127,7 @@ def smokeModes (st : IO.Ref State) (dir : String) : IO Unit := do
   settle st
   sendEvent ".c" "<Control-Key-f>"
   discard <| run ["update", "idletasks"]
-  discard <| run ["set", "::safepdf::query", "zebra"]
+  discard <| run ["set", "::leanpdf::query", "zebra"]
   sendEvent ".find.e" "<Key-Return>"
   settle st
   out := out.push s!"find-status: {← run [".status", "cget", "-text"]}"
@@ -185,9 +185,9 @@ def smokeModes (st : IO.Ref State) (dir : String) : IO Unit := do
   discard <| run ["destroy", "."]
 
 /-- Scrolls the document from top to bottom with generated wheel notches in the view mode set
-by `SAFEPDF_VIEWER_VIEW` (task 9.3; in the vertical modes the wheel scrolls the document, in
+by `LEANPDF_VIEWER_VIEW` (task 9.3; in the vertical modes the wheel scrolls the document, in
 the page modes it turns the pages), rendering every page that comes into view before the next
-notch (`SAFEPDF_VIEWER_SMOKE_MODE=scroll`; a benchmark, not part of the smoke test). Writes
+notch (`LEANPDF_VIEWER_SMOKE_MODE=scroll`; a benchmark, not part of the smoke test). Writes
 `scroll.txt`: wall time, notches, pages rendered and the time spent rendering, the most photos
 alive at once, the cache. -/
 def smokeScroll (st : IO.Ref State) (dir : String) : IO Unit := do
@@ -301,7 +301,7 @@ def flowBurst (st : IO.Ref State) (trace : IO.Ref (Array String)) (label : Strin
     events={events} max-stall={maxStall} back={back} max-step={maxStep} turn-top={turnTop} \
     view={s.canvasH} ms={(← IO.monoMsNow) - t0} stopped={stopped}"
 
-/-- Wheel flow across page boundaries (`SAFEPDF_VIEWER_SMOKE_MODE=wheelflow`, task 9.r1): first
+/-- Wheel flow across page boundaries (`LEANPDF_VIEWER_SMOKE_MODE=wheelflow`, task 9.r1): first
 the view mode a freshly opened file is in (`default:`, the state and the View menu's radio
 variables); then, in each of the four view modes at Page Width and in the single-page mode at
 Page Fit, a trackpad-like burst of small `<TouchpadScroll>` deltas (12 px down, with ±1 px
@@ -328,7 +328,7 @@ def smokeWheelFlow (st : IO.Ref State) (dir : String) (totalMs : Nat := 140000) 
   out s!"pages: {s0.pageCount}"
   out s!"default: scroll={s0.scroll.key} spread={s0.spread.key} \
     radio={← run ["set", Menu.scrollVar]} {← run ["set", Menu.spreadVar]} \
-    continuous={← run ["set", "::safepdf::continuous"]}"
+    continuous={← run ["set", "::leanpdf::continuous"]}"
   let trace ← IO.mkRef (#[] : Array String)
   let tk ← run ["package", "provide", "Tk"]
   -- `<TouchpadScroll>` exists from Tk 8.7 on; on Tk 8.6 (Ubuntu's tk-dev) `bind` does not fail
@@ -374,7 +374,7 @@ def smokeWheelFlow (st : IO.Ref State) (dir : String) (totalMs : Nat := 140000) 
   progress "done"
   discard <| run ["destroy", "."]
 
-/-- Smoke steps of non-blocking rendering (`SAFEPDF_VIEWER_SMOKE_MODE=async`, task 8.8; the
+/-- Smoke steps of non-blocking rendering (`LEANPDF_VIEWER_SMOKE_MODE=async`, task 8.8; the
 viewer starts with `syncWaitMs := some 0`, so no event waits for a render) on a two-page PDF
 whose page 1 takes the renderer seconds (`SRC/TOOLS/viewer-smoke-pdf.py --slow`). Step 0 (page 1
 still rendering at the opening zoom Z0): records the placeholder, starts a Tcl timer that
@@ -391,7 +391,7 @@ def smokeAsync (st : IO.Ref State) (dir : String) : IO Unit := do
     IO.FS.writeFile file (old ++ l ++ "\n")
   let s ← st.get
   st.modify ({ · with smokeStep := s.smokeStep + 1 })
-  let next (ms : Nat) : IO Unit := discard <| run ["after", toString ms, "::safepdf::emit smoke"]
+  let next (ms : Nat) : IO Unit := discard <| run ["after", toString ms, "::leanpdf::emit smoke"]
   let timed (act : IO Unit) : IO Nat := do
     let t0 ← IO.monoNanosNow
     act
@@ -401,23 +401,23 @@ def smokeAsync (st : IO.Ref State) (dir : String) : IO Unit := do
   | 0 =>
     append s!"start: page {s.page + 1} photo {s.hasPhoto 0} jobs {s.jobs.size} placeholders {← tagCount "w0"}"
     append s!"status0: {← run [".status", "cget", "-text"]}"
-    discard <| run ["set", "::safepdf::smkTicks", "0"]
-    discard <| run ["proc", "::safepdf::smkTick", "",
-      "incr ::safepdf::smkTicks; after 20 ::safepdf::smkTick"]
-    discard <| run ["::safepdf::smkTick"]
+    discard <| run ["set", "::leanpdf::smkTicks", "0"]
+    discard <| run ["proc", "::leanpdf::smkTick", "",
+      "incr ::leanpdf::smkTicks; after 20 ::leanpdf::smkTick"]
+    discard <| run ["::leanpdf::smkTick"]
     let ms ← timed (sendKey "plus")
     let s ← st.get
     append s!"zoom-event-ms: {ms}"
     append s!"after-zoom: jobs {running 0 s} photo {s.hasPhoto 0} placeholders {← tagCount "w0"}"
     next 400
   | 1 =>
-    append s!"ticks: {← run ["set", "::safepdf::smkTicks"]}"
+    append s!"ticks: {← run ["set", "::leanpdf::smkTicks"]}"
     append s!"during: jobs {running 0 s} photo {s.hasPhoto 0} placeholders {← tagCount "w0"}"
     let ms ← timed (sendKey "End")
     append s!"end-event-ms: {ms}"
     next 400
   | 2 =>
-    append s!"page2: page {s.page + 1} field {← run ["set", "::safepdf::pageText"]} photo {s.hasPhoto 1} slow-jobs {running 0 s}"
+    append s!"page2: page {s.page + 1} field {← run ["set", "::leanpdf::pageText"]} photo {s.hasPhoto 1} slow-jobs {running 0 s}"
     let ms ← timed (sendKey "Home")
     let s ← st.get
     append s!"home-event-ms: {ms}"
@@ -433,7 +433,7 @@ def smokeAsync (st : IO.Ref State) (dir : String) : IO Unit := do
     append s!"final-photo: {sz}"
     append s!"render-ms: {formatMs (s.renderNs / max 1 s.renders)} avg"
     append s!"status: {← run [".status", "cget", "-text"]}"
-    append s!"ticks-end: {← run ["set", "::safepdf::smkTicks"]}"
+    append s!"ticks-end: {← run ["set", "::leanpdf::smkTicks"]}"
     append "done"
     discard <| run ["destroy", "."]
 
@@ -473,8 +473,8 @@ def photoKind (s : State) (p : Nat) : String :=
   | some (_, .error e) => s!"error: {e}"
   | none => "none"
 
-/-- Smoke steps of the document worker (`SAFEPDF_VIEWER_SMOKE_MODE=worker`, task 12.2c; run
-with `SAFEPDF_WORKER_DEADLINE_MS`, e.g. 4000, and a second file `next.pdf` in the output
+/-- Smoke steps of the document worker (`LEANPDF_VIEWER_SMOKE_MODE=worker`, task 12.2c; run
+with `LEANPDF_WORKER_DEADLINE_MS`, e.g. 4000, and a second file `next.pdf` in the output
 directory). Step 0: the opened pages came from the worker; render times in this process and
 through the worker (`measureRender`); then **no-block** (a): the next workers sleep 1.5 s
 before each render (`Worker.TestHooks`, through a new document id, so a new worker), no event
@@ -491,7 +491,7 @@ def smokeWorker (st : IO.Ref State) (dir : String) : IO Unit := do
     IO.FS.writeFile file (old ++ l ++ "\n")
   let s ← st.get
   st.modify ({ · with smokeStep := s.smokeStep + 1 })
-  let next (ms : Nat) : IO Unit := discard <| run ["after", toString ms, "::safepdf::emit smoke"]
+  let next (ms : Nat) : IO Unit := discard <| run ["after", toString ms, "::leanpdf::emit smoke"]
   let finish : IO Unit := do
     append "done"
     discard <| run ["destroy", "."]
@@ -507,12 +507,12 @@ def smokeWorker (st : IO.Ref State) (dir : String) : IO Unit := do
     return ((← IO.monoNanosNow) - t0) / 1000000
   let nowMs : IO Nat := return (← IO.monoNanosNow) / 1000000
   let hbReset : IO Unit := do
-    discard <| run ["set", "::safepdf::hbMax", "0"]
-    discard <| Run.Tk.eval "set ::safepdf::hbLast [clock milliseconds]"
-  let hbMax : IO String := run ["set", "::safepdf::hbMax"]
+    discard <| run ["set", "::leanpdf::hbMax", "0"]
+    discard <| Run.Tk.eval "set ::leanpdf::hbLast [clock milliseconds]"
+  let hbMax : IO String := run ["set", "::leanpdf::hbMax"]
   let status : IO String := run [".status", "cget", "-text"]
-  let phase ← Run.Tk.eval "expr {[info exists ::safepdf::wkPhase] ? $::safepdf::wkPhase : {}}"
-  let setPhase (p : String) : IO Unit := discard <| run ["set", "::safepdf::wkPhase", p]
+  let phase ← Run.Tk.eval "expr {[info exists ::leanpdf::wkPhase] ? $::leanpdf::wkPhase : {}}"
+  let setPhase (p : String) : IO Unit := discard <| run ["set", "::leanpdf::wkPhase", p]
   let waiting : Bool := !s.jobs.isEmpty && s.smokeStep < 200
   match phase with
   | "" =>
@@ -541,42 +541,42 @@ def smokeWorker (st : IO.Ref State) (dir : String) : IO Unit := do
       links {ls.size} same-links {decide (ls.size == hereLinks)} \
       ms {(t1 - t0) / 1000000}"
     -- (a) no-block: a 10 ms heartbeat, renders that take 1.5 s longer, a zoom.
-    discard <| Run.Tk.eval "proc ::safepdf::hb {} {
+    discard <| Run.Tk.eval "proc ::leanpdf::hb {} {
   set n [clock milliseconds]
-  set d [expr {$n - $::safepdf::hbLast}]
-  if {$d > $::safepdf::hbMax} { set ::safepdf::hbMax $d }
-  set ::safepdf::hbLast $n
-  incr ::safepdf::hbTicks
-  after 10 ::safepdf::hb
+  set d [expr {$n - $::leanpdf::hbLast}]
+  if {$d > $::leanpdf::hbMax} { set ::leanpdf::hbMax $d }
+  set ::leanpdf::hbLast $n
+  incr ::leanpdf::hbTicks
+  after 10 ::leanpdf::hb
 }"
-    discard <| run ["set", "::safepdf::hbTicks", "0"]
+    discard <| run ["set", "::leanpdf::hbTicks", "0"]
     hbReset
-    discard <| run ["::safepdf::hb"]
+    discard <| run ["::leanpdf::hb"]
     ses.setStall 1500
     st.modify fun s => { s with srcSerial := s.srcSerial + 1, syncWaitMs := some 0 }
-    discard <| run ["set", "::safepdf::wkT0", toString (← nowMs)]
+    discard <| run ["set", "::leanpdf::wkT0", toString (← nowMs)]
     let ms ← timed (sendKey "plus")
     append s!"a-event-ms: {ms}"
     setPhase "a"
     next 300
   | "a" =>
     if waiting then next 300; return
-    let t0 := ((← run ["set", "::safepdf::wkT0"]).toNat?).getD 0
+    let t0 := ((← run ["set", "::leanpdf::wkT0"]).toNat?).getD 0
     append s!"noblock: {photoKind s s.page} elapsed-ms {(← nowMs) - t0} max-gap-ms {← hbMax} \
-      ticks {← run ["set", "::safepdf::hbTicks"]} {← stats}"
+      ticks {← run ["set", "::leanpdf::hbTicks"]} {← stats}"
     append s!"noblock-status: {← status}"
     -- (b) a render that never ends: killed after the deadline.
     ses.setStall 600000
     st.modify fun s => { s with srcSerial := s.srcSerial + 1 }
     hbReset
-    discard <| run ["set", "::safepdf::wkT0", toString (← nowMs)]
+    discard <| run ["set", "::leanpdf::wkT0", toString (← nowMs)]
     let ms ← timed (sendKey "plus")
     append s!"b-event-ms: {ms}"
     setPhase "b"
     next 300
   | "b" =>
     if waiting then next 300; return
-    let t0 := ((← run ["set", "::safepdf::wkT0"]).toNat?).getD 0
+    let t0 := ((← run ["set", "::leanpdf::wkT0"]).toNat?).getD 0
     append s!"stalled: {photoKind s s.page} elapsed-ms {(← nowMs) - t0} max-gap-ms {← hbMax} \
       deadline-ms {ses.cfg.deadlineMs} {← stats}"
     append s!"stalled-status: {← status}"
@@ -604,39 +604,39 @@ def smokeWorker (st : IO.Ref State) (dir : String) : IO Unit := do
     finish
 
 /-- Tcl probes of the outline-toggle check of `smokeR4` (task 9.r4): `r4sample WHY` appends
-`{WHY canvas-width x y screen-x}` to `::safepdf::r4log`, where x and y are the canvas-window
+`{WHY canvas-width x y screen-x}` to `::leanpdf::r4log`, where x and y are the canvas-window
 position of the first page frame and screen-x its x on the screen (`none` without one); it runs at every `<Configure>` of the canvas (after
 the viewer's own binding) and every 2 ms while `r4tick` runs. -/
 def r4Probe : String := "
-set ::safepdf::r4log {}
-proc ::safepdf::r4sample {why} {
+set ::leanpdf::r4log {}
+proc ::leanpdf::r4sample {why} {
   set b [.c bbox pageframe]
   if {$b eq {}} { set x none; set y none; set sx none } else {
     set x [expr {round([lindex $b 0] - [.c canvasx 0])}]
     set y [expr {round([lindex $b 1] - [.c canvasy 0])}]
     set sx [expr {[winfo rootx .c] + $x}]
   }
-  lappend ::safepdf::r4log [list $why [winfo width .c] $x $y $sx]
+  lappend ::leanpdf::r4log [list $why [winfo width .c] $x $y $sx]
 }
-proc ::safepdf::r4tick {n} {
-  ::safepdf::r4sample tick
-  if {$n > 0} { after 2 [list ::safepdf::r4tick [expr {$n - 1}]] }
+proc ::leanpdf::r4tick {n} {
+  ::leanpdf::r4sample tick
+  if {$n > 0} { after 2 [list ::leanpdf::r4tick [expr {$n - 1}]] }
 }
-bind .c <Configure> {+::safepdf::r4sample conf}
-proc ::safepdf::r4toggle {} {
-  set ::safepdf::r4log {}
-  ::safepdf::r4sample start
-  ::safepdf::btnInvoke .bar.sidebar
-  ::safepdf::r4tick 200
-  set ::safepdf::r4done 0
-  after 700 {set ::safepdf::r4done 1}
-  vwait ::safepdf::r4done
-  ::safepdf::r4sample end
-  return $::safepdf::r4log
+bind .c <Configure> {+::leanpdf::r4sample conf}
+proc ::leanpdf::r4toggle {} {
+  set ::leanpdf::r4log {}
+  ::leanpdf::r4sample start
+  ::leanpdf::btnInvoke .bar.sidebar
+  ::leanpdf::r4tick 200
+  set ::leanpdf::r4done 0
+  after 700 {set ::leanpdf::r4done 1}
+  vwait ::leanpdf::r4done
+  ::leanpdf::r4sample end
+  return $::leanpdf::r4log
 }
 "
 
-/-- Smoke steps of task 9.r4 (`SAFEPDF_VIEWER_SMOKE_MODE=r4`), on the text PDF (bubble) or the
+/-- Smoke steps of task 9.r4 (`LEANPDF_VIEWER_SMOKE_MODE=r4`), on the text PDF (bubble) or the
 outline PDF (sidebar), started in the default view. Writes `r4.txt`:
 * the view-mode drop-down: the default (Vertical Scrolling), each of its four entries
   invoked (scroll and spread variables, the checked entry, the icon), the View menu's Even
@@ -660,11 +660,11 @@ def smokeR4 (st : IO.Ref State) (dir : String) : IO Unit := do
       discard <| IO.Process.output { cmd := "import", args := #["-window", wid, "-depth", "8", file name] }
     catch _ => pure ()
   let vars : IO String := do
-    return s!"{← run ["set", "::safepdf::viewSel"]} {← run ["set", Menu.scrollVar]} {← run ["set", Menu.spreadVar]} icon={← run ["set", "::safepdf::viewShown"]} items={(← run [".bar.vmode", "find", "withtag", "vicon"]).splitOn " " |>.length} on={← run ["set", "::safepdf::viewOn"]}"
+    return s!"{← run ["set", "::leanpdf::viewSel"]} {← run ["set", Menu.scrollVar]} {← run ["set", Menu.spreadVar]} icon={← run ["set", "::leanpdf::viewShown"]} items={(← run [".bar.vmode", "find", "withtag", "vicon"]).splitOn " " |>.length} on={← run ["set", "::leanpdf::viewOn"]}"
   out := out.push s!"view0: {← vars}"
   out := out.push s!"view-entries: {← run [".viewmenu", "entrycget", "0", "-label"]}|{← run [".viewmenu", "entrycget", "1", "-label"]}|{← run [".viewmenu", "entrycget", "2", "-label"]}|{← run [".viewmenu", "entrycget", "3", "-label"]}"
   out := out.push s!"view-left: {← run ["pack", "slaves", ".bar.l"]}"
-  out := out.push s!"view-tip: {← run ["set", "::safepdf::btn(tip,.bar.vmode)"]}"
+  out := out.push s!"view-tip: {← run ["set", "::leanpdf::btn(tip,.bar.vmode)"]}"
   for c in Toolbar.ViewChoice.all.reverse ++ [.vertical] do
     discard <| run [".viewmenu", "invoke", c.label]
     discard <| run ["update"]
@@ -706,10 +706,10 @@ def smokeR4 (st : IO.Ref State) (dir : String) : IO Unit := do
           out := out.push s!"bubble-in-region: {decide (0 ≤ r.x0 ∧ r.x1 ≤ (s.regionW : Rat) ∧ 0 ≤ r.y0 ∧ r.y1 ≤ (s.regionH : Rat))}"
           out := out.push s!"bubble-bind: {← run [".c", "bind", "b:comment", "<Enter>"]}"
           shot "bubble.png" "."
-          discard <| run ["::safepdf::bubTipShow", "b:comment", "Add comment"]
+          discard <| run ["::leanpdf::bubTipShow", "b:comment", "Add comment"]
           out := out.push s!"bubble-tip: {← run ["winfo", "exists", ".tip"]} {← try run [".tip.l", "cget", "-text"] catch _ => pure ""}"
           shot "bubble-tip.png" "root"
-          discard <| run ["::safepdf::bubTipHide"]
+          discard <| run ["::leanpdf::bubTipHide"]
           let n0 := s.marks.marks.size
           let some (_, x0, x1) := k.layout.find? (·.1 == .comment) | pure ()
           let vx := (View.parseDecimal (← run [".c", "canvasx", "0"])).getD 0
@@ -727,7 +727,7 @@ def smokeR4 (st : IO.Ref State) (dir : String) : IO Unit := do
             | _ => false
           out := out.push s!"comment: added={added.length} note-on-selection={anchored} popup={← run ["winfo", "exists", ".note"]} bubble-after={s.bubble.isSome} sel-after={s.sel.isSome}"
           if let some m := added.head? then
-            discard <| run ["::safepdf::noteDone", toString m.id, "save"]
+            discard <| run ["::leanpdf::noteDone", toString m.id, "save"]
             discard <| run ["update"]
         | none => out := out.push "bubble: none"
   -- (c) The outline toggle at Page Fit.
@@ -738,11 +738,11 @@ def smokeR4 (st : IO.Ref State) (dir : String) : IO Unit := do
       discard <| run [".zoommenu", "invoke", "Page Fit"]
       discard <| run ["update"]
       if !(← st.get).outlineShown then
-        discard <| run ["::safepdf::btnInvoke", ".bar.sidebar"]
-        discard <| run ["after", "300", "set ::safepdf::r4w 1"]
-        discard <| run ["vwait", "::safepdf::r4w"]
+        discard <| run ["::leanpdf::btnInvoke", ".bar.sidebar"]
+        discard <| run ["after", "300", "set ::leanpdf::r4w 1"]
+        discard <| run ["vwait", "::leanpdf::r4w"]
       for what in ["close", "open"] do
-        let log ← run ["::safepdf::r4toggle"]
+        let log ← run ["::leanpdf::r4toggle"]
         out := out.push s!"outline-{what}-{c.key}: shown={(← st.get).outlineShown} {log}"
   out := out.push "done"
   IO.FS.writeFile (file "r4.txt") ("\n".intercalate out.toList ++ "\n")
@@ -757,7 +757,7 @@ def openSettingsFixtures : List String :=
    "mode-UseThumbs", "xyz", "fit", "named", "js", "uri", "prefs", "r2l", "full", "window",
    "none"]
 
-/-- Smoke steps of task 9.r8 (`SAFEPDF_VIEWER_SMOKE_MODE=opensettings`): opens each of
+/-- Smoke steps of task 9.r8 (`LEANPDF_VIEWER_SMOKE_MODE=opensettings`): opens each of
 `openSettingsFixtures` with `openFile` (the File → Open path after its dialog) and writes one
 line per file to `opensettings.txt`: view mode (state and the View menu's variables), right to
 left, zoom choice, page, outline shown, full screen (state and `wm attributes`), toolbar /
@@ -810,8 +810,8 @@ def smokeOpenSettings (st : IO.Ref State) (dir : String) : IO Unit := do
   IO.FS.writeFile ((dir : System.FilePath) / "opensettings.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- Smoke step of the platform keys and the icon (`SAFEPDF_VIEWER_SMOKE_MODE=keys`, task
-9.r3), on the text PDF; with `SAFEPDF_VIEWER_PLATFORM=aqua` the aqua mapping is installed
+/-- Smoke step of the platform keys and the icon (`LEANPDF_VIEWER_SMOKE_MODE=keys`, task
+9.r3), on the text PDF; with `LEANPDF_VIEWER_PLATFORM=aqua` the aqua mapping is installed
 on X11 (where Tk's `Command` modifier is Meta). Writes `keys.txt`: the platform, menu and
 context-menu accelerators, the bindings of Ctrl/Command+S and Ctrl/Command+Shift+S, the
 quit binding of the find bar and `primaryBind`, `::tk::mac::Quit`, the Save tooltip, the
@@ -819,7 +819,7 @@ status after the primary-modifier Select all key (generated as a Tk event), the 
 sizes and, when `xprop` is installed, the start of the window's `_NET_WM_ICON`. Task 10.9
 adds (after the 9.r3 lines) the accelerators of Go to page, First page, Forward, Sidebar and
 Rotate left, the bindings of the macOS conventions on `.` and in the find bar, and
-`::safepdf::cancelBind`. -/
+`::leanpdf::cancelBind`. -/
 def smokeKeys (_st : IO.Ref State) (dir : String) : IO Unit := do
   let plat ← platformRef.get
   let mut out : Array String := #[]
@@ -839,10 +839,10 @@ def smokeKeys (_st : IO.Ref State) (dir : String) : IO Unit := do
       "<Shift-Command-Key-s>", "<Command-Key-q>", "<Command-Key-plus>"] do
     out := out.push s!"bind {seq}: [{← run ["bind", ".", seq]}]"
   out := out.push s!"bind-find: [{← run ["bind", ".find.e", "<Command-Key-q>"]}]"
-  out := out.push s!"primaryBind: [{← run ["info", "body", "::safepdf::primaryBind"]}]"
+  out := out.push s!"primaryBind: [{← run ["info", "body", "::leanpdf::primaryBind"]}]"
   out := out.push s!"mac-quit: [{← run ["info", "procs", "::tk::mac::Quit"]}] [{←
     try run ["info", "body", "::tk::mac::Quit"] catch _ => pure ""}]"
-  out := out.push s!"save-tip: {← run ["set", "::safepdf::btn(tip,.bar.save)"]}"
+  out := out.push s!"save-tip: {← run ["set", "::leanpdf::btn(tip,.bar.save)"]}"
   -- Task 10.9: the macOS conventions (labels, bindings, ⌘. in dialogs).
   out := out.push s!"accel-goto: {← accel .gotoPage}"
   out := out.push s!"accel-first: {← accel .firstPage}"
@@ -854,13 +854,13 @@ def smokeKeys (_st : IO.Ref State) (dir : String) : IO Unit := do
       "<Command-Key-l>", "<Command-Key-9>"] do
     out := out.push s!"bind {seq}: [{← run ["bind", ".", seq]}]"
   out := out.push s!"bind-find-next: [{← run ["bind", ".find.e", "<Command-Key-g>"]}]"
-  out := out.push s!"cancelBind: [{← run ["info", "body", "::safepdf::cancelBind"]}]"
+  out := out.push s!"cancelBind: [{← run ["info", "body", "::leanpdf::cancelBind"]}]"
   let mods := if plat == .aqua then "Command" else "Control"
   sendEvent ".c" s!"<{mods}-Key-a>"
   discard <| run ["update"]
   out := out.push s!"status-selectall: {← run [".status", "cget", "-text"]}"
   for (n, _) in Icons.all do
-    let img := s!"::safepdf::icon{n}"
+    let img := s!"::leanpdf::icon{n}"
     out := out.push s!"icon{n}: {← run ["image", "width", img]}x{← run ["image", "height", img]}"
   discard <| run ["update"]
   -- Tk sets the property on the toplevel's wrapper, the X parent of `winfo id .` (without a
@@ -887,10 +887,10 @@ def smokeKeys (_st : IO.Ref State) (dir : String) : IO Unit := do
   IO.FS.writeFile ((dir : System.FilePath) / "keys.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- Smoke steps of the save-dialog audit (`SAFEPDF_VIEWER_SMOKE_MODE=savedlg`, task 9.r6) on a
+/-- Smoke steps of the save-dialog audit (`LEANPDF_VIEWER_SMOKE_MODE=savedlg`, task 9.r6) on a
 copy of the text PDF alone in its folder `D` (substitute fonts off; files are answered with
-`::safepdf::autoPath`, questions with `::safepdf::autoAnswer`):
-* the three-way prompt (`::safepdf::choose`, real dialog): Return on the focused default
+`::leanpdf::autoPath`, questions with `::leanpdf::autoAnswer`):
+* the three-way prompt (`::leanpdf::choose`, real dialog): Return on the focused default
   gives it, Tab-focus on Cancel + Return gives Cancel (was: the default), Escape Cancel,
   Space on Save As… gives it; the focus goes back to `.c` each time;
 * Save As… with a note: the dialog options (`-filetypes` only off aqua) and its folder `D`;
@@ -911,7 +911,7 @@ def smokeSaveDialogs (st : IO.Ref State) (dir : String) : IO Unit := do
   let orig := (← st.get).path.getD ""
   let d := dirOf orig
   let file (name : String) : String := ((d : System.FilePath) / name).toString
-  discard <| run ["set", "::safepdf::autoAnswer", ""]
+  discard <| run ["set", "::leanpdf::autoAnswer", ""]
   -- 1. The three-way prompt from the keyboard.
   let chooseWith (keys : String) : IO String := do
     discard <| run ["focus", "-force", ".c"]
@@ -919,11 +919,11 @@ def smokeSaveDialogs (st : IO.Ref State) (dir : String) : IO Unit := do
     -- Generated keys go to the focus (forced: no window manager); a dialog that ignores them
     -- answers `timeout` after 3 s instead of hanging the run.
     discard <| run ["after", "400", keys]
-    discard <| run ["after", "3000", "set ::safepdf::chooseAnswer timeout"]
-    let a ← run ["::safepdf::choose", "Save", "Save 1 mark?", "overwrite", "cancel",
+    discard <| run ["after", "3000", "set ::leanpdf::chooseAnswer timeout"]
+    let a ← run ["::leanpdf::choose", "Save", "Save 1 mark?", "overwrite", "cancel",
       "overwrite", "Overwrite", "saveas", "Save As…", "cancel", "Cancel"]
     discard <| run ["update"]
-    discard <| run ["after", "cancel", "set ::safepdf::chooseAnswer timeout"]
+    discard <| run ["after", "cancel", "set ::leanpdf::chooseAnswer timeout"]
     return s!"{a} {← run ["focus"]}"
   let b := ".choose.f.b"
   out := out.push s!"choose-return: {← chooseWith s!"focus -force {b}.overwrite; update; event generate {b}.overwrite <Key-Return>"}"
@@ -933,14 +933,14 @@ def smokeSaveDialogs (st : IO.Ref State) (dir : String) : IO Unit := do
   -- 2. Save As… cases.
   smokeNoteAt st 300 400 "dialog audit"
   let saveAsTo (p : String) : IO String := do
-    discard <| run ["set", "::safepdf::autoPath", p]
-    discard <| run ["set", "::safepdf::lastAsk", ""]
+    discard <| run ["set", "::leanpdf::autoPath", p]
+    discard <| run ["set", "::leanpdf::lastAsk", ""]
     discard <| run [".menubar.file", "invoke", Menu.Cmd.saveAs.label]
-    discard <| run ["set", "::safepdf::autoPath", ""]
+    discard <| run ["set", "::leanpdf::autoPath", ""]
     k.status
   let long := String.ofList (List.replicate 240 'L') ++ ".pdf"
   let st1 ← saveAsTo (file long)
-  let dlg ← run ["set", "::safepdf::lastDialog"]
+  let dlg ← run ["set", "::leanpdf::lastDialog"]
   out := out.push s!"dialog-dir: {(← run ["lindex", dlg, "0"]) == d} {← run ["lindex", dlg, "1"]}"
   out := out.push s!"dialog-filetypes: {(dlg.splitOn "-filetypes").length == 2} {(← onAqua)} {(dlg.splitOn "-defaultextension .pdf").length == 2}"
   out := out.push s!"long-name: {st1.startsWith "saved"} {decide ((← k.size (file long)) > 0)}"
@@ -949,9 +949,9 @@ def smokeSaveDialogs (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"dotted-name: {st2.startsWith "saved"} {decide ((← k.size (file "3453483.3454032-final.pdf")) > 0)} {(← k.size (file "3453483.3454032-final")) == 0}"
   smokeNoteAt st 300 400 "dialog audit 3"
   IO.FS.writeFile (file "exists.pdf") "keep me\n"
-  discard <| run ["set", "::safepdf::autoAnswer", "no"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "no"]
   let st3 ← saveAsTo (file "exists")
-  discard <| run ["set", "::safepdf::autoAnswer", ""]
+  discard <| run ["set", "::leanpdf::autoAnswer", ""]
   out := out.push s!"ext-exists: {st3 == "save cancelled"} {(← k.lastAsk) == Save.replaceQuestion "exists.pdf"} {(← IO.FS.readFile (file "exists.pdf")) == "keep me\n"}"
   IO.FS.writeFile (file "ro.pdf") "read-only\n"
   discard <| Run.Tk.cmd ["file", "attributes", file "ro.pdf", "-permissions", "0444"]
@@ -972,27 +972,27 @@ def smokeSaveDialogs (st : IO.Ref State) (dir : String) : IO Unit := do
   -- 3. Export annotations….
   let pdf := (← st.get).path.getD ""
   let pdfBytes ← IO.FS.readBinFile pdf
-  discard <| run ["set", "::safepdf::autoPath", pdf]
+  discard <| run ["set", "::leanpdf::autoPath", pdf]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.exportXfdf.label]
   out := out.push s!"export-onto-pdf: {(← k.status).startsWith "exported"} {(← IO.FS.readBinFile pdf).data == pdfBytes.data} {decide ((← k.size (pdf ++ ".xfdf")) > 0)}"
-  discard <| run ["set", "::safepdf::autoPath", file "notes"]
+  discard <| run ["set", "::leanpdf::autoPath", file "notes"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.exportXfdf.label]
-  discard <| run ["set", "::safepdf::autoPath", ""]
-  let xd ← run ["set", "::safepdf::lastDialog"]
+  discard <| run ["set", "::leanpdf::autoPath", ""]
+  let xd ← run ["set", "::leanpdf::lastDialog"]
   out := out.push s!"export-ext: {(← k.status).startsWith "exported"} {decide ((← k.size (file "notes.xfdf")) > 0)} {(xd.splitOn "-filetypes").length == 2} {(← run ["lindex", xd, "1"])}"
   -- 4. The opened file vanished: Save asks, nothing is created.
   smokeNoteAt st 300 400 "vanished"
   IO.FS.removeFile pdf
-  discard <| run ["set", "::safepdf::autoAnswer", "cancel"]
-  discard <| run ["set", "::safepdf::lastAsk", ""]
+  discard <| run ["set", "::leanpdf::autoAnswer", "cancel"]
+  discard <| run ["set", "::leanpdf::lastAsk", ""]
   sendEvent ".c" "<Control-Key-s>"
   out := out.push s!"vanished: {(← k.lastAsk).startsWith s!"{weird} is no longer there"} {!(← System.FilePath.pathExists pdf)} {(← st.get).marks.dirty}"
   out := out.push "done"
   IO.FS.writeFile ((dir : System.FilePath) / "savedlg.txt") ("\n".intercalate out.toList ++ "\n")
-  discard <| run ["set", "::safepdf::autoAnswer", "dontsave"]
+  discard <| run ["set", "::leanpdf::autoAnswer", "dontsave"]
   discard <| run ["destroy", "."]
 
-/-- Smoke steps of the Tcl lockdown (`SAFEPDF_VIEWER_SMOKE_MODE=lockdown`, task 8.7), run by
+/-- Smoke steps of the Tcl lockdown (`LEANPDF_VIEWER_SMOKE_MODE=lockdown`, task 8.7), run by
 `SRC/TOOLS/viewer-smoke.sh` with `HOME` holding a hostile `~/.Xdefaults` (script-valued
 resources that would create the file `pwned`) and, on the same display, a second Tk
 interpreter that tries `send` into the viewer. Step 0 records whether the `send` command
@@ -1000,7 +1000,7 @@ exists, the registered interpreters and the options the resources target (on the
 the overflow menu, the main window and freshly created probe widgets), exercises them
 (typing into the page field, posting the menu, keyboard traversal) and writes `up`; the next
 steps wait (at most 20 s) for the other interpreter's `attacked` file, then write
-`lockdown.txt` and close the window. With `SAFEPDF_VIEWER_DRIVE=1` step 0 also renames the
+`lockdown.txt` and close the window. With `LEANPDF_VIEWER_DRIVE=1` step 0 also renames the
 application to a unique name and records it (`appname`, task 10.19). Task 17.6: step 0 also
 records which of `socket`, `exec`, `send` are left (the shim's belt) and whether `open` and
 `file` stayed, and, on X11, picks the document in Tk's own file dialog (`dialog-pick`). -/
@@ -1017,8 +1017,8 @@ def smokeLockdown (st : IO.Ref State) (dir : String) : IO Unit := do
     -- `winfo interps` also lists stale and foreign interpreters). Without the hook nothing
     -- registers: `tk appname NAME` would re-create the `send` the shim deleted (task 17.6).
     let mut out : Array String := #[]
-    if (← IO.getEnv "SAFEPDF_VIEWER_DRIVE") == some "1" then
-      discard <| run ["tk", "appname", s!"safepdf-lock-{← IO.Process.getPID}"]
+    if (← IO.getEnv "LEANPDF_VIEWER_DRIVE") == some "1" then
+      discard <| run ["tk", "appname", s!"leanpdf-lock-{← IO.Process.getPID}"]
       out := out.push s!"appname: {← run ["tk", "appname"]}"
     out := out.push s!"send-command: [{← run ["info", "commands", "::send"]}]"
     -- Task 17.6, the belt: the shim deleted `exec`, `socket` and `send` at Tk start-up (`send`
@@ -1061,12 +1061,12 @@ def smokeLockdown (st : IO.Ref State) (dir : String) : IO Unit := do
     discard <| run ["update"]
     IO.FS.writeFile (file "lockdown.txt") ("\n".intercalate out.toList ++ "\n")
     IO.FS.writeFile (file "up") ""
-    discard <| run ["after", "250", "::safepdf::emit smoke"]
+    discard <| run ["after", "250", "::leanpdf::emit smoke"]
   else if (← (file "attacked").pathExists) || s.smokeStep > 80 then
     let old ← IO.FS.readFile (file "lockdown.txt")
     IO.FS.writeFile (file "lockdown.txt") (old ++ s!"attacked-file: {← (file "attacked").pathExists}\ndone\n")
     discard <| run ["destroy", "."]
   else
-    discard <| run ["after", "250", "::safepdf::emit smoke"]
+    discard <| run ["after", "250", "::leanpdf::emit smoke"]
 
 end LeanPdf.Shell.App.Viewer.Smoke

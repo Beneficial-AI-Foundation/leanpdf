@@ -6,13 +6,13 @@
 #                            [--no-session] [--no-corpus] [FILE.pdf ...]
 #
 # 1. Corpus pass: for every PDF (default: SRC/TEST/corpus/files/*.pdf) the compiled viewer is started
-#    under its own Xvfb (window 1600x1000, continuous mode: SAFEPDF_VIEWER_VIEW=continuous) and
+#    under its own Xvfb (window 1600x1000, continuous mode: LEANPDF_VIEWER_VIEW=continuous) and
 #    a driver (wish, talking to the viewer's Tk interpreter with Tk `send`, which the viewer keeps
-#    only under the test hook SAFEPDF_VIEWER_DRIVE=1 set here, task 8.7; since task 17.4a the
+#    only under the test hook LEANPDF_VIEWER_DRIVE=1 set here, task 8.7; since task 17.4a the
 #    hook exists only in the test executable `viewer-test`, which this script runs) re-opens the file
 #    through File > Open (tk_getOpenFile answered by the driver) and goes through every page
 #    with Go > Next page, waiting after each step until the page is on screen and no deferred
-#    render is pending. The driver wraps `::safepdf::emit` (the one entry point of every Tk
+#    render is pending. The driver wraps `::leanpdf::emit` (the one entry point of every Tk
 #    event into the viewer) to time each event and to see which page photos (or render-error
 #    texts) each one created. Per file: opened, pages, per-page time-to-display, events over
 #    5 s (hangs), exit status, peak RSS (VmHWM). Hard timeout per file (--timeout, default 900 s).
@@ -25,7 +25,7 @@
 # Needs: the viewer's test executable (lake build viewer-test), Xvfb, wish (Tk 8.6/9.0), python3; qpdf optional.
 # Exit status: 0 when M8 holds under the thresholds of SRC/DOC/viewer-corpus.md, else 1. Task 17.4b
 # adds the threshold zero_refusals: every viewer run reports its capability monitor at exit
-# (SAFEPDF_SMOKE_REFUSALS) with no refusal and a forged grant refused.
+# (LEANPDF_SMOKE_REFUSALS) with no refusal and a forged grant refused.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -129,22 +129,22 @@ rec connect_ms [ms [expr {[now] - $t0}]]
 rec status0 [v {.status cget -text}]
 
 # Instrumentation inside the viewer: every Tk event reaches the viewer through
-# ::safepdf::emit; the wrapper times it and records the pages it put on screen.
+# ::leanpdf::emit; the wrapper times it and records the pages it put on screen.
 v {
   namespace eval ::m85 { variable log {} }
   proc ::m85::shown {} {
     set r {}
-    foreach c [info commands ::safepdf::pg*] { if {[regexp {pg(\d+)$} $c -> n]} { lappend r $n } }
+    foreach c [info commands ::leanpdf::pg*] { if {[regexp {pg(\d+)$} $c -> n]} { lappend r $n } }
     foreach i [.c find withtag perr] {
       foreach t [.c gettags $i] { if {[regexp {^e(\d+)$} $t -> n]} { lappend r e$n } }
     }
     return $r
   }
   # Pages put on screen during the current event: a page photo created
-  # (image create photo ::safepdf::pgN) or a render-error text (tags "perr eN").
+  # (image create photo ::leanpdf::pgN) or a render-error text (tags "perr eN").
   set ::m85::new {}
   proc ::m85::imgTrace {cmd code res op} {
-    if {[lrange $cmd 0 1] eq {image create} && [regexp {::safepdf::pg(\d+)$} [lindex $cmd 3] -> n]} {
+    if {[lrange $cmd 0 1] eq {image create} && [regexp {::leanpdf::pg(\d+)$} [lindex $cmd 3] -> n]} {
       lappend ::m85::new $n
     }
   }
@@ -158,19 +158,19 @@ v {
   }
   trace add execution image leave ::m85::imgTrace
   trace add execution .c leave ::m85::canvasTrace
-  rename ::safepdf::emit ::m85::emit0
-  proc ::safepdf::emit {args} {
+  rename ::leanpdf::emit ::m85::emit0
+  proc ::leanpdf::emit {args} {
     set outer $::m85::new
     set ::m85::new {}
-    # ::safepdf::ttd(N): ms from the request of page N's render to its display (task 8.8:
+    # ::leanpdf::ttd(N): ms from the request of page N's render to its display (task 8.8:
     # renders run on worker threads and are shown by a later `poll` event).
-    set outerTtd [array get ::safepdf::ttd]
-    array unset ::safepdf::ttd
+    set outerTtd [array get ::leanpdf::ttd]
+    array unset ::leanpdf::ttd
     set t0 [clock microseconds]
     set code [catch {::m85::emit0 {*}$args} res opts]
     set dt [expr {[clock microseconds] - $t0}]
-    lappend ::m85::log [list $t0 $dt $args $::m85::new [array get ::safepdf::ttd]]
-    array set ::safepdf::ttd $outerTtd
+    lappend ::m85::log [list $t0 $dt $args $::m85::new [array get ::leanpdf::ttd]]
+    array set ::leanpdf::ttd $outerTtd
     set ::m85::new [concat $outer $::m85::new]
     return -options $opts $res
   }
@@ -186,7 +186,7 @@ v {
     return {0 0}
   }
   proc ::tk_getOpenFile {args} { return $::m85::path }
-  set ::safepdf::autoAnswer {}
+  set ::leanpdf::autoAnswer {}
 }
 # open PATH: File > Open with the dialog answered; returns the event time in microseconds.
 proc vopen {path} {
@@ -261,7 +261,7 @@ proc pixelAt {p x0 y0 x1 y1} {
     foreach fy {0.2 0.5 0.8} {
       set x [expr {round($x0 + $fx * ($x1 - $x0))}]
       set y [expr {round($y0 + $fy * ($y1 - $y0))}]
-      if {[catch {v [list ::safepdf::pg$p get $x $y]} px]} continue
+      if {[catch {v [list ::leanpdf::pg$p get $x $y]} px]} continue
       lassign $px r g b
       if {$r + $g + $b > $bs} { set bs [expr {$r + $g + $b}]; set best $px }
     }
@@ -317,8 +317,8 @@ if {[string match *.ol* $panes]} {
 }
 check outline-jump $jumped $olDetail
 # Search: Ctrl+F, the word, Enter; then F3 once (second hit) if there is one.
-v {::safepdf::showFind; focus -force .find.e; update}
-v [list set ::safepdf::query $word]
+v {::leanpdf::showFind; focus -force .find.e; update}
+v [list set ::leanpdf::query $word]
 set t [now]
 # The status is read in the same `send` as the key: a deferred render may replace it later.
 set fst [v {event generate .find.e <Key-Return>; .status cget -text}]
@@ -382,22 +382,22 @@ if {[llength $hb] == 4} {
 } else {
   check select-copy 0 "no current hit box"
 }
-v {::safepdf::hideFind; update}
+v {::leanpdf::hideFind; update}
 set title [v {wm title .}]
 check unsaved-mark [string match "\\* *" $title] "title \"$title\""
 # Save (Ctrl+S): FILE-annotated.pdf, then the viewer opens it.
-v {set ::safepdf::lastAsk {}}
+v {set ::leanpdf::lastAsk {}}
 set t [now]
 set sst [v {focus -force .c; update; event generate .c <Control-Key-s>; .status cget -text}]
 set saved [string match "saved *" $sst]
 rec save_ms [ms [expr {[now] - $t}]]
-check save $saved "$sst; asked \"[v {set ::safepdf::lastAsk}]\""
+check save $saved "$sst; asked \"[v {set ::leanpdf::lastAsk}]\""
 set target [file rootname $file]-annotated.pdf
 # Close (Ctrl+W; unsaved marks are discarded if the save failed), reopen the saved file.
-v {set ::safepdf::autoAnswer no}
+v {set ::leanpdf::autoAnswer no}
 v {focus -force .c; update; event generate .c <Control-Key-w>}
 check close [string equal [v {wm title .}] safe-pdf] "title \"[v {wm title .}]\""
-v {set ::safepdf::autoAnswer {}}
+v {set ::leanpdf::autoAnswer {}}
 if {$saved} {
   set dt [vopen $target]
   set rst [status]
@@ -415,8 +415,8 @@ if {$saved} {
 rec target $target
 dumpLog
 rec hwm [hwm]
-v {set ::safepdf::autoAnswer no}
-catch {send -async $::app {::safepdf::emit quit}}
+v {set ::leanpdf::autoAnswer no}
+catch {send -async $::app {::leanpdf::emit quit}}
 rec result [expr {$ok ? "ok" : "FAIL"}]
 close $fh
 exit 0
@@ -461,8 +461,8 @@ run_one() {
   start_x
   local t0 t1 vrc drc
   t0=$(date +%s.%N)
-  env -u DISPLAY DISPLAY="$disp" SAFEPDF_VIEWER_DRIVE=1 SAFEPDF_VIEWER_GEOMETRY=1600x1000 \
-    SAFEPDF_VIEWER_VIEW=continuous SAFEPDF_SMOKE_REFUSALS="$log.refusals" \
+  env -u DISPLAY DISPLAY="$disp" LEANPDF_VIEWER_DRIVE=1 LEANPDF_VIEWER_GEOMETRY=1600x1000 \
+    LEANPDF_VIEWER_VIEW=continuous LEANPDF_SMOKE_REFUSALS="$log.refusals" \
     "$viewer" "$abs" >"$log.stdout" 2>"$log.stderr" &
   viewer_pid=$!
   drc=0

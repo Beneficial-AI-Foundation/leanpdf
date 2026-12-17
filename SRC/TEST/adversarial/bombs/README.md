@@ -25,7 +25,7 @@ they live in the file structure.
 
 Ratios are decoded size : encoded size of the whole chain. The suite runs every row with
 `maxDecodedStreamBytes` = 1 MiB (always) and with `Limits.default` = 256 MiB
-(`SAFEPDF_BOMBS_DEFAULT=1`).
+(`LEANPDF_BOMBS_DEFAULT=1`).
 
 | Name | Filters | Encoded | Decodes to | Ratio | Expected |
 |---|---|---|---|---|---|

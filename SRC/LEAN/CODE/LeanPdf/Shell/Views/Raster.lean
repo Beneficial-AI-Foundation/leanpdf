@@ -22,17 +22,17 @@ does not depend on the pages before it.
 
 Environment:
 * substitute fonts for non-embedded fonts (task 7.7) are found by `Shell.Fonts`
-  (`SAFEPDF_FONT_DIR`, the URW base-35 and TeX Gyre system directories;
-  `SAFEPDF_SUBST_FONTS=0` disables them), read once at the inspector's startup (task 17.4c:
+  (`LEANPDF_FONT_DIR`, the URW base-35 and TeX Gyre system directories;
+  `LEANPDF_SUBST_FONTS=0` disables them), read once at the inspector's startup (task 17.4c:
   the startup exception `Op.startupFonts`, `View.fonts`) and handed in as `Config.subst`; a
   face is parsed the first time a page needs it, inside that page's timed render;
-* `SAFEPDF_PAGE=N` (1-based) renders only page `N` (default: every page, document order);
-* `SAFEPDF_DPI=D` resolution in dots per inch, a positive integer (default 72; MuPDF's
+* `LEANPDF_PAGE=N` (1-based) renders only page `N` (default: every page, document order);
+* `LEANPDF_DPI=D` resolution in dots per inch, a positive integer (default 72; MuPDF's
   `mutool draw` default is also 72);
-* `SAFEPDF_RASTER_DIR=dir` (a writable command-line output grant, task 17.4c) writes each rendered page to `dir/page-N.ppm` (binary PPM `P6`,
+* `LEANPDF_RASTER_DIR=dir` (a writable command-line output grant, task 17.4c) writes each rendered page to `dir/page-N.ppm` (binary PPM `P6`,
   RGB, alpha dropped — the page is painted onto opaque white). Without it pages are only
   rendered and timed;
-* `SAFEPDF_RASTER_FORMAT=png` writes `dir/page-N.png` instead: 8-bit RGB, one zlib stream of
+* `LEANPDF_RASTER_FORMAT=png` writes `dir/page-N.png` instead: 8-bit RGB, one zlib stream of
   stored (uncompressed) DEFLATE blocks (`Core.Filter.Deflate.zlibStored`), filter type 0 on
   every row, CRC-32 computed here. Any other value (or none) means PPM.
 
@@ -223,7 +223,7 @@ def envNat (k : Effect.EnvKey) (dflt : Nat) : Effect.App (Option Nat) := do
 def view : View where
   name := "raster"
   fonts := true
-  description := "render pages to pixels and time them (SAFEPDF_PAGE=N, SAFEPDF_DPI=D (72), SAFEPDF_RASTER_DIR=dir writes page-N.ppm, SAFEPDF_RASTER_FORMAT=png)"
+  description := "render pages to pixels and time them (LEANPDF_PAGE=N, LEANPDF_DPI=D (72), LEANPDF_RASTER_DIR=dir writes page-N.ppm, LEANPDF_RASTER_FORMAT=png)"
   run cfg i := do
     match Pages.docOf cfg.limits i.result with
     | .error e =>
@@ -237,7 +237,7 @@ def view : View where
     | .ok doc =>
       let some dpi ← envNat .dpi 72 | return false
       if dpi == 0 || dpi > 2400 then
-        Cli.eprintln s!"inspect: SAFEPDF_DPI must be in 1..2400"
+        Cli.eprintln s!"inspect: LEANPDF_DPI must be in 1..2400"
         return false
       let zoom : Rat := (dpi : Rat) / 72
       let fmt : Format := if (← Cli.env .rasterFormat) == some "png" then .png else .ppm
@@ -258,7 +258,7 @@ def view : View where
               pure ([], false)
             else pure ([n - 1], true)
           | none =>
-            Cli.eprintln s!"inspect: SAFEPDF_PAGE='{s}' is not a page number; rendering all pages"
+            Cli.eprintln s!"inspect: LEANPDF_PAGE='{s}' is not a page number; rendering all pages"
             pure (List.range doc.pages.size, true)
       if !cfg.json then
         Cli.println s!"file:       {i.path}\nopen:       {Summary.openMode i.result}\npages:      {doc.pages.size}\ndpi:        {dpi}"

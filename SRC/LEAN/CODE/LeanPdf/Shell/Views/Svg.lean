@@ -59,8 +59,8 @@ rendered with `Pages.safeBytes`.
 
 ## `svg`
 
-Renders one page to SVG on stdout: page `SAFEPDF_PAGE` (1-based, default 1). With
-`SAFEPDF_SVG_DIR=<dir>` every page is written to `<dir>/page-N.svg` instead and one status line
+Renders one page to SVG on stdout: page `LEANPDF_PAGE` (1-based, default 1). With
+`LEANPDF_SVG_DIR=<dir>` every page is written to `<dir>/page-N.svg` instead and one status line
 per page is printed (JSON with `--json`). The SVG is produced from the `DisplayList` only:
 
 * **Page frame.** `width`/`height`/`viewBox` are the CropBox size (swapped for `/Rotate` 90 and
@@ -111,7 +111,7 @@ per page is printed (JSON with `--json`). The SVG is produced from the `DisplayL
   CMYK naively `R = (1 − c)(1 − k)` (likewise G with m, B with y), no colour management;
   pattern colours → mid grey with `data-pattern`. Alpha below 1 → `fill-opacity` /
   `stroke-opacity`.
-* **Text overlay** (`SAFEPDF_SVG_TEXT=1`, task 6.6, for visual checking of text extraction):
+* **Text overlay** (`LEANPDF_SVG_TEXT=1`, task 6.6, for visual checking of text extraction):
   after the page content, a `<g data-overlay="text">` with one translucent `<rect>` per glyph
   extracted by `Core.Text.extractDocPage` (fresh budget; a separate run of the page content
   with font advances, while the drawing above uses the zero-advance phase-5 configuration):
@@ -795,7 +795,7 @@ def streamDict (limits : Limits) (doc : Doc) (num gen : Nat) : LeanPdf.Dict :=
   | .ok (.stream s) => s.dict
   | _ => []
 
-/-! ## Text overlay (`SAFEPDF_SVG_TEXT=1`, task 6.6) -/
+/-! ## Text overlay (`LEANPDF_SVG_TEXT=1`, task 6.6) -/
 
 /-- Page-space point of a point given in a baseline direction's frame (`u` along the baseline,
 `v` across it): the inverse of `Core.Text.rotFrame`. -/
@@ -836,7 +836,7 @@ def textOverlay (limits : Limits) (doc : Doc) (page : Page) : List String :=
     ["<g data-overlay=\"text\">"] ++ pt.glyphs.map glyphRect ++ ["</g>"]
 
 /-- Render a page's display list as an SVG document (`index` is 0-based). `overlay` lines are
-appended last inside the page-space group (the `SAFEPDF_SVG_TEXT` glyph boxes). -/
+appended last inside the page-space group (the `LEANPDF_SVG_TEXT` glyph boxes). -/
 def renderPage (limits : Limits) (doc : Doc) (page : Page) (index : Nat) (po : PageOps)
     (overlay : List String := []) : String := Id.run do
   let (w, h, m) := frame page.cropBox page.rotate
@@ -904,7 +904,7 @@ def renderIndex (limits : Limits) (doc : Doc) (i : Nat) (text : Bool := false) :
 /-- The `svg` view. -/
 def svgView : View where
   name := "svg"
-  description := "render a page to SVG from the display list (SAFEPDF_PAGE=N, default 1; SAFEPDF_SVG_DIR=dir writes all pages; SAFEPDF_SVG_TEXT=1 overlays extracted glyph boxes)"
+  description := "render a page to SVG from the display list (LEANPDF_PAGE=N, default 1; LEANPDF_SVG_DIR=dir writes all pages; LEANPDF_SVG_TEXT=1 overlays extracted glyph boxes)"
   run cfg i := do
     match Pages.docOf cfg.limits i.result with
     | .error e =>
@@ -949,10 +949,10 @@ def svgView : View where
             match s.trimAscii.toString.toNat? with
             | some n => pure n
             | none =>
-              Cli.eprintln s!"inspect: SAFEPDF_PAGE='{s}' is not a page number; using 1"
+              Cli.eprintln s!"inspect: LEANPDF_PAGE='{s}' is not a page number; using 1"
               pure 1
         if n == 0 then
-          Cli.eprintln s!"inspect: {i.path}: SAFEPDF_PAGE is 1-based"
+          Cli.eprintln s!"inspect: {i.path}: LEANPDF_PAGE is 1-based"
           pure false
         else
           match renderIndexE cfg.limits doc (n - 1) text with

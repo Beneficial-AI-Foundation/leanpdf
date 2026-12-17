@@ -6,7 +6,7 @@
 #                                 Contents/Resources/SafePdf.icns, Info.plist; ad-hoc signed
 #   SRC/NATIVE/macos/build/test/             the test build (task 18.7, #44): the same layout (safepdf-mac,
 #                                 worker, SafePdf.app), compiled from every App/*.swift with
-#                                 -D SAFEPDF_TEST_MODES, so it also carries the headless self-test
+#                                 -D LEANPDF_TEST_MODES, so it also carries the headless self-test
 #                                 (SelfTest*.swift, SRC/NATIVE/macos/selftest.sh) and the scripted session
 #                                 (SmokeSession.swift, SRC/TOOLS/macos-smoke.sh, macos-corpus.sh).
 #                                 Never shipped. The shipped binary and bundle above carry
@@ -33,9 +33,9 @@ fi
 
 # 1. The Lean side: LeanPdf.Shell.Ffi and its import closure as one static library, and the
 #    confined document worker (not built by macosFfi). `lake build macosApp` (lakefile.lean)
-#    builds both itself and then runs this script with SAFEPDF_MACOS_LAKE_DONE=1, so that no
+#    builds both itself and then runs this script with LEANPDF_MACOS_LAKE_DONE=1, so that no
 #    `lake build` runs inside a running one.
-if [ "${SAFEPDF_MACOS_LAKE_DONE:-0}" != 1 ]; then
+if [ "${LEANPDF_MACOS_LAKE_DONE:-0}" != 1 ]; then
   (cd "$repo" && lake build macosFfi worker)
 fi
 ffi="$repo/.lake/build/lib/libleanpdfffi.a"
@@ -63,7 +63,7 @@ done
 #    build/swift-link.log); any other diagnostic is shown.
 # 3a. Two builds from one source tree (task 18.7, the Tk precedent `viewer` / `viewer-test`):
 #     the shipped app leaves out the test-only sources (SelfTest*.swift, SmokeSession.swift) and
-#     its main.swift has no test-mode branch (`#if SAFEPDF_TEST_MODES`); the test build compiles
+#     its main.swift has no test-mode branch (`#if LEANPDF_TEST_MODES`); the test build compiles
 #     every source with that flag. Same flags otherwise, so the self-test and the smoke run the
 #     shipped app's code.
 app_src=(); test_only=()
@@ -102,7 +102,7 @@ swift_link() {
 }
 swift_link "$out/safepdf-mac" "$out/swift-link.log" "${app_src[@]}"
 cp "$worker" "$out/worker"
-swift_link "$out/test/safepdf-mac" "$out/test/swift-link.log" -D SAFEPDF_TEST_MODES \
+swift_link "$out/test/safepdf-mac" "$out/test/swift-link.log" -D LEANPDF_TEST_MODES \
   "${app_src[@]}" "${test_only[@]}"
 cp "$worker" "$out/test/worker"
 
@@ -110,7 +110,7 @@ cp "$worker" "$out/test/worker"
 #     the symbol table and the Swift type metadata) and none of the test modes' environment
 #     variable names (string literals). The test binary must show them, so a scan that sees
 #     nothing (e.g. stripped names) fails instead of passing vacuously.
-test_names='SAFEPDF_MACOS_SELFTEST|SAFEPDF_MACOS_SESSION|SAFEPDF_SESSION_IN|SmokeSession|SelfTest|ScriptedDialogs'
+test_names='LEANPDF_MACOS_SELFTEST|LEANPDF_MACOS_SESSION|LEANPDF_SESSION_IN|SmokeSession|SelfTest|ScriptedDialogs'
 # names_scan BINARY OUT: the binary's symbols and printable strings into OUT (a file, no pipe:
 # `grep -q` on a pipe could cut it short under pipefail).
 names_scan() {
@@ -126,7 +126,7 @@ check_shipped() {
 }
 check_shipped "$out/safepdf-mac"
 names_scan "$out/test/safepdf-mac" "$out/test/names-scan.txt"
-for n in SAFEPDF_MACOS_SELFTEST SAFEPDF_MACOS_SESSION SelfTest SmokeSession; do
+for n in LEANPDF_MACOS_SELFTEST LEANPDF_MACOS_SESSION SelfTest SmokeSession; do
   if ! grep -F -q "$n" "$out/test/names-scan.txt"; then
     echo "SRC/NATIVE/macos/build.sh: the scan finds no '$n' in the test binary $out/test/safepdf-mac: it cannot vouch for the shipped one" >&2
     exit 1

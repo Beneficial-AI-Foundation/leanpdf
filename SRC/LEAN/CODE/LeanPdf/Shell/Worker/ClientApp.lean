@@ -37,7 +37,7 @@ structure Client where
   limits : Limits
 
 /-- **Start a worker** with the startup configuration `start` (its `limits` replaced by
-`limits`; `stallMs`: the worker's test stall, `SAFEPDF_WORKER_TEST_STALL_MS` of the test
+`limits`; `stallMs`: the worker's test stall, `LEANPDF_WORKER_TEST_STALL_MS` of the test
 hooks). -/
 def spawn (limits : Limits) (start : Protocol.StartConfig) (stallMs : Nat) : App Client := do
   let w ← App.perform (.workerSpawn { start with limits, stallMs }.toArgs)

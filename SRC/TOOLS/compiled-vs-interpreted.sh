@@ -97,7 +97,7 @@ t0=$(date +%s)
 cpid=$!
 
 set +e
-SAFEPDF_INTERP_OUT="$outdir/interpreted.out" SAFEPDF_SUITES="$suites" \
+LEANPDF_INTERP_OUT="$outdir/interpreted.out" LEANPDF_SUITES="$suites" \
   lake env lean SRC/LEAN/TOOLS/interp-suites.lean >"$outdir/interpreted.err" 2>&1
 irc=$?
 set -e

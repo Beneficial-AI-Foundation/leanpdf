@@ -52,9 +52,9 @@ lake build
 lake build tests
 SRC/NATIVE/macos/build.sh
 
-# 2. Self-checks: every Lean suite (SAFEPDF_TIME_SCALE=3 as in the Linux release), proof hygiene,
+# 2. Self-checks: every Lean suite (LEANPDF_TIME_SCALE=3 as in the Linux release), proof hygiene,
 #    the C API suites the Swift app calls through, and the capability scan of the shipped bundle.
-SAFEPDF_TIME_SCALE=3 lake exe tests
+LEANPDF_TIME_SCALE=3 lake exe tests
 SRC/TOOLS/check-hygiene.sh
 SRC/NATIVE/macos/tests/run_all.sh --no-build
 /usr/bin/python3 -I SRC/TOOLS/capability-scan.py --require worker --require app
@@ -84,7 +84,7 @@ rc=0; (cd / && env -i X=1 "$worker" </dev/null >/dev/null 2>&1) || rc=$?
 (cd / && env -i "$worker" </dev/null) || fail "the packed worker did not confine itself"
 cp .lake/build/bin/worker-probe "$work/worker-probe"
 codesign --force --options runtime --sign - "$work/worker-probe"
-SAFEPDF_PROBE_TOKEN="probe-$$" "$work/worker-probe" --parent "$root/SRC/TEST/golden/text/latin.pdf" \
+LEANPDF_PROBE_TOKEN="probe-$$" "$work/worker-probe" --parent "$root/SRC/TEST/golden/text/latin.pdf" \
   || fail "the confinement probes failed under the hardened runtime"
 
 # 5. Pack deterministically.

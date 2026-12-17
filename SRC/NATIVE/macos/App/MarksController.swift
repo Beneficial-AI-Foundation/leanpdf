@@ -1337,7 +1337,7 @@ struct MarkClip {
     }
 }
 
-/// The note icon (Tk's `::safepdf::noteIcon`): a speech bubble in the note's colour with lines.
+/// The note icon (Tk's `::leanpdf::noteIcon`): a speech bubble in the note's colour with lines.
 @MainActor enum NoteIcon {
     static func draw(in r: CGRect, color: NSColor, cg: CGContext) {
         cg.saveGState()

@@ -23,7 +23,7 @@ behaviour by evaluation:
   pattern in a form scaled ×2 (fill and stroke), run through `Content.runBytes`;
 * timing of a full-page 612 × 792 axial and radial shading (printed).
 
-Set `SAFEPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
+Set `LEANPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
 -/
 
 namespace LeanPdf.Tests.RasterShading
@@ -379,7 +379,7 @@ def run : IO Nat := do
   dumps := dumps.push ("full-axial", fa)
   dumps := dumps.push ("full-radial", fr)
   dumps := dumps.push ("full-function", fm)
-  if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+  if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
     IO.FS.createDirAll dir
     for (name, img) in dumps do
       writePpm (System.FilePath.mk dir / s!"shading-{name}.ppm") img

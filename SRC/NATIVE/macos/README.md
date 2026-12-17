@@ -370,7 +370,7 @@ none pending since 11.3e2).
 
 | File | Role (from its header comment) |
 |---|---|
-| `main.swift` | Entry point: `SafePdf [--] [FILE.pdf]` (an argument that begins with `-` is a file when that file exists, and every argument after `--` is a file; other `-Name value` pairs are AppKit's); in the test build only (`-D SAFEPDF_TEST_MODES`, see Build), also the headless self-test when `SAFEPDF_MACOS_SELFTEST=DIR` is set and the scripted session when `SAFEPDF_MACOS_SESSION=SCRIPT` is set |
+| `main.swift` | Entry point: `SafePdf [--] [FILE.pdf]` (an argument that begins with `-` is a file when that file exists, and every argument after `--` is a file; other `-Name value` pairs are AppKit's); in the test build only (`-D LEANPDF_TEST_MODES`, see Build), also the headless self-test when `LEANPDF_MACOS_SELFTEST=DIR` is set and the scripted session when `LEANPDF_MACOS_SESSION=SCRIPT` is set |
 | `AppDelegate.swift` | Application life cycle: menubar, the document window, files from Finder and `open -a`, About and Quit; the unsaved-marks question before quitting and before opening another file |
 | `ChromeTables.swift` | Swift copies of the exported chrome tables (every C struct copied into Swift values and freed at once) |
 | `Commands.swift` | Which exported commands this shell implements (all since 11.3e2) |
@@ -598,7 +598,7 @@ lake build viewer worker  # the Tk viewer on Linux or macOS (needs Tk through pk
 ```
 
 The Lake targets come from task 11.4 (`lakefile.lean`): `macosApp` builds `macosFfi` and `worker`
-and then runs `SRC/NATIVE/macos/build.sh` with `SAFEPDF_MACOS_LAKE_DONE=1` (so the script does not build them
+and then runs `SRC/NATIVE/macos/build.sh` with `LEANPDF_MACOS_LAKE_DONE=1` (so the script does not build them
 again). `SRC/NATIVE/macos/build.sh` still works on its own and builds `macosFfi` and `worker` itself. CI has
 a `macos` job (runner `macos-26`) that runs `lake build`, `macosFfi` / `worker`, `SRC/NATIVE/macos/build.sh`,
 the capability scan of the shipped bundle, `SRC/NATIVE/macos/tests/run_all.sh`, the headless self-test (on
@@ -610,7 +610,7 @@ the test build) and `codesign`.
 
 * `safepdf-mac`: the app binary, unbundled, with a copy of `worker` beside it. It is compiled
   from `App/*.swift` minus the test-only sources (`SelfTest*.swift`, `SmokeSession.swift`), and
-  without `SAFEPDF_TEST_MODES`, so `main.swift` has no test-mode branch: the shipped app has no
+  without `LEANPDF_TEST_MODES`, so `main.swift` has no test-mode branch: the shipped app has no
   self-test or session mode and reads neither variable;
 * `SafePdf.app`: `Contents/MacOS/SafePdf`, the worker in `Contents/Helpers/worker`,
   `Contents/Resources/SafePdf.icns` (made with `iconutil` from `SRC/DOC/branding/icon-*.png`),
@@ -621,14 +621,14 @@ the test build) and `codesign`.
 * `test/`: the **test build** (task 18.7, issue #44; the Tk precedent is `viewer` /
   `viewer-test`, `SRC/DOC/viewer.md`): `test/safepdf-mac`, `test/worker` and `test/SafePdf.app`,
   the same layout, Info.plist, icon and ad-hoc signing, compiled from every `App/*.swift` with
-  `-D SAFEPDF_TEST_MODES` and otherwise the same `swiftc` flags. Only it carries the headless
+  `-D LEANPDF_TEST_MODES` and otherwise the same `swiftc` flags. Only it carries the headless
   self-test and the scripted session (`SRC/NATIVE/macos/selftest.sh`, `SRC/TOOLS/macos-smoke.sh`,
   `SRC/TOOLS/macos-corpus.sh` run it). Never shipped.
 
 After linking, `build.sh` scans the shipped binary (`safepdf-mac` and
 `SafePdf.app/Contents/MacOS/SafePdf`) with `nm` and `strings -a`: it fails if any test-only type
 name (`SelfTest…`, `SmokeSession`, `ScriptedDialogs`) or test-mode variable name
-(`SAFEPDF_MACOS_SELFTEST`, `SAFEPDF_MACOS_SESSION…`, `SAFEPDF_SESSION_IN`) appears. The same scan
+(`LEANPDF_MACOS_SELFTEST`, `LEANPDF_MACOS_SESSION…`, `LEANPDF_SESSION_IN`) appears. The same scan
 must find them in `test/safepdf-mac`, so a scan that cannot see such names fails instead of
 passing. The Swift sources are compiled twice (about as long again as one app build).
 
@@ -645,12 +645,12 @@ SRC/NATIVE/macos/build/SafePdf.app/Contents/MacOS/SafePdf FILE.pdf
 
 ```
 SRC/NATIVE/macos/selftest.sh FILE.pdf [OUTDIR]        # OUTDIR defaults to SRC/NATIVE/macos/build/selftest
-SAFEPDF_SELFTEST_BUNDLE=1 SRC/NATIVE/macos/selftest.sh FILE.pdf    # the test bundle's binary instead
+LEANPDF_SELFTEST_BUNDLE=1 SRC/NATIVE/macos/selftest.sh FILE.pdf    # the test bundle's binary instead
 ```
 
 The self-test runs the test build (`SRC/NATIVE/macos/build/test/safepdf-mac`, or
 `SRC/NATIVE/macos/build/test/SafePdf.app/Contents/MacOS/SafePdf`): the shipped app does not carry it.
-`SAFEPDF_MACOS_SELFTEST=DIR` makes `main.swift` set the activation policy to Prohibited before
+`LEANPDF_MACOS_SELFTEST=DIR` makes `main.swift` set the activation policy to Prohibited before
 anything else; there is no window and the app never calls `run` or activates. Give `OUTDIR` as an
 absolute path. `SelfTest.swift` checks that the chrome tables build (every command in the menubar,
 every toolbar item), open and its error path, page 1 through `leanpdf_doc_render` at 1x and 2x,
@@ -699,7 +699,7 @@ application at all (a session without a window server, as on a CI runner), it pr
 for the watcher instead (task 11.4).
 
 Results on 2026-11-24 (task 11.3f): `failures: 0` and `leaks: 0` on `text/latin.pdf`, `pages/tree.pdf` and
-`pages/outline.pdf`, and on `text/latin.pdf` with `SAFEPDF_SELFTEST_BUNDLE=1`.
+`pages/outline.pdf`, and on `text/latin.pdf` with `LEANPDF_SELFTEST_BUNDLE=1`.
 
 ## Known limitations
 
@@ -757,7 +757,7 @@ optional-content state.
 
 ## The spike's headless self-test
 
-In the spike, `SAFEPDF_MACOS_SELFTEST=DIR` set `NSApplicationActivationPolicyProhibited` before the core
+In the spike, `LEANPDF_MACOS_SELFTEST=DIR` set `NSApplicationActivationPolicyProhibited` before the core
 starts, creates **no window**, and never calls `run` or `activate`. It does the following:
 
 1. It checks the C API (open, page count and size, the error paths, page 1 rendered at 1× and

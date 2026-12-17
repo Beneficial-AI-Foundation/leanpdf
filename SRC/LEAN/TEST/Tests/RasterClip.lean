@@ -19,7 +19,7 @@ The coverage bounds, buffer shape and work bound are theorems in
 * `renderPaths` on a page with `/Rotate 90` swaps width and height;
 * timing of 1000 filled rectangles under one shared clip on a 612 × 792 page (printed).
 
-Set `SAFEPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
+Set `LEANPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
 -/
 
 namespace LeanPdf.Tests.RasterClip
@@ -191,7 +191,7 @@ def run : IO Nat := do
   dumps := dumps.push ("rects1000", ⟨612, 792, st9.buf⟩)
   if st9.cache.hits != 999 then
     failures := failures + 1; report s!"timing page: cache hits {st9.cache.hits}"
-  if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+  if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
     IO.FS.createDirAll dir
     for (name, img) in dumps do
       writePpm (System.FilePath.mk dir / s!"{name}.ppm") img

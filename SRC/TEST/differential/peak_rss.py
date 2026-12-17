@@ -31,8 +31,8 @@ print("%d %.3f %d" % (resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss, ti
 
 def peak(inspect, path, dpi):
     """(peak RSS in MiB, seconds, exit status) of one render of `path`."""
-    env = dict(os.environ, SAFEPDF_DPI=str(dpi))
-    env.pop("SAFEPDF_RASTER_DIR", None)
+    env = dict(os.environ, LEANPDF_DPI=str(dpi))
+    env.pop("LEANPDF_RASTER_DIR", None)
     out = subprocess.run([sys.executable, "-I", "-c", CHILD, inspect, "--view", "raster", path],
                          env=env, stdout=subprocess.PIPE, text=True, check=True).stdout.split()
     return int(out[0]) / 1024.0, float(out[1]), int(out[2])

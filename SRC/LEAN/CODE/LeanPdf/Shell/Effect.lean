@@ -151,58 +151,58 @@ def MetaQuery.Result : MetaQuery → Type
   | .size => Nat
 
 /-- The environment variables a program may read (a fixed set; Decisions 17.1 §3). The
-test-only knobs of `viewer-test` (`SAFEPDF_VIEWER_PLATFORM`, `SAFEPDF_WORKER_DEADLINE_MS`,
+test-only knobs of `viewer-test` (`LEANPDF_VIEWER_PLATFORM`, `LEANPDF_WORKER_DEADLINE_MS`,
 task 17.4a) are not in it: the shipped executables must not even contain their names. -/
 inductive EnvKey where
   /-- `HOME`. -/
   | home
-  /-- `SAFEPDF_FONT_DIR`. -/
+  /-- `LEANPDF_FONT_DIR`. -/
   | fontDir
-  /-- `SAFEPDF_SUBST_FONTS`. -/
+  /-- `LEANPDF_SUBST_FONTS`. -/
   | substFonts
-  /-- `SAFEPDF_PAGE`. -/
+  /-- `LEANPDF_PAGE`. -/
   | page
-  /-- `SAFEPDF_RASTER_DIR` (an inspector output folder). -/
+  /-- `LEANPDF_RASTER_DIR` (an inspector output folder). -/
   | rasterDir
-  /-- `SAFEPDF_RASTER_FORMAT`. -/
+  /-- `LEANPDF_RASTER_FORMAT`. -/
   | rasterFormat
-  /-- `SAFEPDF_STREAM`. -/
+  /-- `LEANPDF_STREAM`. -/
   | stream
-  /-- `SAFEPDF_STREAM_OUT` (an inspector output file). -/
+  /-- `LEANPDF_STREAM_OUT` (an inspector output file). -/
   | streamOut
-  /-- `SAFEPDF_SVG_DIR` (an inspector output folder). -/
+  /-- `LEANPDF_SVG_DIR` (an inspector output folder). -/
   | svgDir
-  /-- `SAFEPDF_SVG_TEXT`. -/
+  /-- `LEANPDF_SVG_TEXT`. -/
   | svgText
-  /-- `SAFEPDF_TEXT_GLYPHS`. -/
+  /-- `LEANPDF_TEXT_GLYPHS`. -/
   | textGlyphs
-  /-- `SAFEPDF_DPI` (the inspector's `raster` view). -/
+  /-- `LEANPDF_DPI` (the inspector's `raster` view). -/
   | dpi
-  /-- `SAFEPDF_VIEWER_GEOMETRY`. -/
+  /-- `LEANPDF_VIEWER_GEOMETRY`. -/
   | viewerGeometry
-  /-- `SAFEPDF_VIEWER_VIEW`. -/
+  /-- `LEANPDF_VIEWER_VIEW`. -/
   | viewerView
-  /-- `SAFEPDF_VIEWER_WORKER`. -/
+  /-- `LEANPDF_VIEWER_WORKER`. -/
   | viewerWorker
   deriving DecidableEq, Repr
 
 /-- The variable's name. -/
 def EnvKey.name : EnvKey → String
   | .home => "HOME"
-  | .fontDir => "SAFEPDF_FONT_DIR"
-  | .substFonts => "SAFEPDF_SUBST_FONTS"
-  | .page => "SAFEPDF_PAGE"
-  | .rasterDir => "SAFEPDF_RASTER_DIR"
-  | .rasterFormat => "SAFEPDF_RASTER_FORMAT"
-  | .stream => "SAFEPDF_STREAM"
-  | .streamOut => "SAFEPDF_STREAM_OUT"
-  | .svgDir => "SAFEPDF_SVG_DIR"
-  | .svgText => "SAFEPDF_SVG_TEXT"
-  | .textGlyphs => "SAFEPDF_TEXT_GLYPHS"
-  | .dpi => "SAFEPDF_DPI"
-  | .viewerGeometry => "SAFEPDF_VIEWER_GEOMETRY"
-  | .viewerView => "SAFEPDF_VIEWER_VIEW"
-  | .viewerWorker => "SAFEPDF_VIEWER_WORKER"
+  | .fontDir => "LEANPDF_FONT_DIR"
+  | .substFonts => "LEANPDF_SUBST_FONTS"
+  | .page => "LEANPDF_PAGE"
+  | .rasterDir => "LEANPDF_RASTER_DIR"
+  | .rasterFormat => "LEANPDF_RASTER_FORMAT"
+  | .stream => "LEANPDF_STREAM"
+  | .streamOut => "LEANPDF_STREAM_OUT"
+  | .svgDir => "LEANPDF_SVG_DIR"
+  | .svgText => "LEANPDF_SVG_TEXT"
+  | .textGlyphs => "LEANPDF_TEXT_GLYPHS"
+  | .dpi => "LEANPDF_DPI"
+  | .viewerGeometry => "LEANPDF_VIEWER_GEOMETRY"
+  | .viewerView => "LEANPDF_VIEWER_VIEW"
+  | .viewerWorker => "LEANPDF_VIEWER_WORKER"
 
 /-- Whether the variable names an inspector output path (its value may become a writable
 command-line grant, `Op.cliGrant`). -/
@@ -229,7 +229,7 @@ structure DialogSpec where
   kind : String := ""
   deriving Repr
 
-/-- A choice dialog (`::safepdf::choose`): buttons `(key, label)`, the default and cancel
+/-- A choice dialog (`::leanpdf::choose`): buttons `(key, label)`, the default and cancel
 keys; answering `grantKey` with a target confirms writing into that target. -/
 structure ChoiceSpec where
   /-- The window title. -/
@@ -253,7 +253,7 @@ structure ChoiceSpec where
 structure FontReq where
   /-- The home folder (`~/Library/Fonts`). -/
   home : Option String := none
-  /-- Further font folders (`$SAFEPDF_FONT_DIR`, the worker's `--font-dir=`). -/
+  /-- Further font folders (`$LEANPDF_FONT_DIR`, the worker's `--font-dir=`). -/
   userDirs : List String := []
   /-- No substitute fonts at all. -/
   noSubst : Bool := false
@@ -330,7 +330,7 @@ inductive Op : Type → Type 1 where
   /-- A choice dialog; answering `spec.grantKey` with a `target` mints a writable
   (`confirmed`) grant of the target's path. Returns the chosen key. -/
   | askChoice (spec : ChoiceSpec) (target : Option Grant) : Op String
-  /-- Load Tcl/Tk and register `::safepdf::emit`. -/
+  /-- Load Tcl/Tk and register `::leanpdf::emit`. -/
   | uiInit : Op Unit
   /-- Evaluate one Tcl command of literal (quoted) words; throws on a Tcl error. -/
   | tcl (words : List String) : Op String
@@ -338,7 +338,7 @@ inductive Op : Type → Type 1 where
   | tclScript (script : String) : Op String
   /-- Replace the pixels of a Tk photo image (RGBA). -/
   | photoPut (name : String) (w h : UInt32) (rgba : ByteArray) : Op Unit
-  /-- Install the handler of `::safepdf::emit` (user events); ends the startup phase. -/
+  /-- Install the handler of `::leanpdf::emit` (user events); ends the startup phase. -/
   | uiSetHandler (h : Array String → App Unit) : Op Unit
   /-- Run the Tk event loop until the main window is gone or `uiQuit`. -/
   | uiMainLoop : Op Unit

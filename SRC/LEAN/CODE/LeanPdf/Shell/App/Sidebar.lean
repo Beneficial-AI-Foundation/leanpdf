@@ -76,7 +76,7 @@ structure Content where
   hasLayers : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
-/-- How a panel appears: its switcher button (Tk path, icon name of `::safepdf::icon`,
+/-- How a panel appears: its switcher button (Tk path, icon name of `::leanpdf::icon`,
 tooltip) and the panel's heading. -/
 structure PanelInfo where
   /-- The panel. -/
@@ -85,7 +85,7 @@ structure PanelInfo where
   key : String
   /-- Tk path of its switcher button. -/
   button : String
-  /-- Icon (`::safepdf::icon::NAME`). -/
+  /-- Icon (`::leanpdf::icon::NAME`). -/
   icon : String
   /-- Tooltip (PDF.js's button titles). -/
   tip : String

@@ -11,7 +11,7 @@ are not inputs.
 
 * A mismatch reports the first differing line (expected vs actual).
 * A missing `.expected` file is a failure, with a hint to regenerate.
-* With `SAFEPDF_GOLDEN_UPDATE=1` in the environment the runner writes (or overwrites) every
+* With `LEANPDF_GOLDEN_UPDATE=1` in the environment the runner writes (or overwrites) every
   `.expected` file instead of comparing, and reports how many it wrote.
 
 Paths are resolved relative to the current directory: run `lake exe tests` from the repo root.
@@ -23,7 +23,7 @@ namespace LeanPdf.Tests.Golden
 def goldenRoot : System.FilePath := "SRC" / "TEST" / "golden"
 
 /-- Environment variable that switches the runner to regeneration mode. -/
-def updateEnvVar : String := "SAFEPDF_GOLDEN_UPDATE"
+def updateEnvVar : String := "LEANPDF_GOLDEN_UPDATE"
 
 /-- Suffix of expected-output files. -/
 def expectedSuffix : String := ".expected"

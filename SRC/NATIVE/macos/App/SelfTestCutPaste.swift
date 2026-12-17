@@ -67,10 +67,10 @@ extension SelfTest {
 
     // MARK: page field
 
-    /// Diagnostic (SAFEPDF_TOOLBAR_DIAG=1): the toolbar laid out in a window that is never
+    /// Diagnostic (LEANPDF_TOOLBAR_DIAG=1): the toolbar laid out in a window that is never
     /// ordered in; prints every toolbar-related view's frame in window coordinates.
     static func toolbarDiag(_ wc: NSWindowController) {
-        guard ProcessInfo.processInfo.environment["SAFEPDF_TOOLBAR_DIAG"] == "1",
+        guard ProcessInfo.processInfo.environment["LEANPDF_TOOLBAR_DIAG"] == "1",
               let w = wc.window, let frameView = w.contentView?.superview else { return }
         w.layoutIfNeeded()
         frameView.layoutSubtreeIfNeeded()

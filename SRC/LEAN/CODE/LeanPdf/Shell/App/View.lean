@@ -905,7 +905,7 @@ def bottomFor (pl : Place) (view : Nat) : Nat := pl.y + pl.h + margin - view
   pageAt ps 0 9999 == some 3 && pageAt #[] 0 0 == none &&
   (placeOf ps 2).map topFor == some 420 && (placeOf ps 2).map (bottomFor · 300) == some 336
 
-/-- The view mode named by `SAFEPDF_VIEWER_VIEW`: `single`, `continuous`, `facing` (odd
+/-- The view mode named by `LEANPDF_VIEWER_VIEW`: `single`, `continuous`, `facing` (odd
 spreads, as a printed book's two-page view starting with page 1 on the left) or
 `continuous-facing`. -/
 def viewModeOf : String → Option (ScrollMode × SpreadMode)

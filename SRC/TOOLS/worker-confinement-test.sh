@@ -8,12 +8,12 @@
 #      (exit status 3) and write nothing to stdout;
 #   2. starts it the way the client does (empty environment, cwd /) with empty input: it must
 #      confine itself and exit 0 at end of input;
-#   3. runs `worker-probe --parent PDF` with SAFEPDF_PROBE_TOKEN set: the parent listens on
+#   3. runs `worker-probe --parent PDF` with LEANPDF_PROBE_TOKEN set: the parent listens on
 #      127.0.0.1 and starts a confined child exactly like the client starts the worker
 #      (`Worker.spawn`: empty environment, cwd /) plus an unconfined control child. The
 #      confined child must be denied: reading /etc/hosts, re-reading a font file it read at
 #      startup, creating a file in /tmp, listing /, connecting to the parent's port, seeing
-#      SAFEPDF_PROBE_TOKEN, spawning /bin/echo, and on Linux reading the parent's RLIMIT_CPU
+#      LEANPDF_PROBE_TOKEN, spawning /bin/echo, and on Linux reading the parent's RLIMIT_CPU
 #      with prlimit64 (EPERM; task 18.1, issue #41); and must still re-arm its CPU fence and
 #      read its own limit (prlimit64 pid 0), run a thread and render page 1. The control child must be allowed all of them (the probes can detect access).
 # Every probe line is printed. Rendering through the confined worker byte-for-byte against
@@ -60,7 +60,7 @@ echo "== $(uname -s) $(uname -m)"
 
 echo "== 1. production worker with a non-empty environment"
 set +e
-out="$(cd / && SAFEPDF_PROBE_TOKEN=secret "$worker" </dev/null 2>/dev/null)"
+out="$(cd / && LEANPDF_PROBE_TOKEN=secret "$worker" </dev/null 2>/dev/null)"
 code=$?
 set -e
 if [ "$code" = 3 ] && [ -z "$out" ]; then
@@ -90,7 +90,7 @@ fi
 
 echo "== 3. probes (confined child and unconfined control)"
 set +e
-SAFEPDF_PROBE_TOKEN="probe-token-$$" "$probe" --parent "$pdf"
+LEANPDF_PROBE_TOKEN="probe-token-$$" "$probe" --parent "$pdf"
 code=$?
 set -e
 [ "$code" = 0 ] || { echo "FAIL: worker-probe exit $code"; status=1; }

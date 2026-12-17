@@ -87,7 +87,7 @@ robocopy $Root "$Work\src" /MIR /NFL /NDL /NJH /NJS /NP /XD (Join-Path $Root '.g
 if ($LASTEXITCODE -ge 8) { throw "copying the source tree failed ($LASTEXITCODE)" }
 
 # A fixed environment: only the unpacked tools and Windows itself are on PATH.
-foreach ($v in 'SAFEPDF_TEST_SKIP', 'SAFEPDF_VIEWER_WORKER', 'LEAN_PATH', 'LEAN_SYSROOT', 'LEAN_TOOLCHAIN', 'CC', 'CFLAGS', 'LDFLAGS', 'TCL_LIBRARY', 'TK_LIBRARY') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
+foreach ($v in 'LEANPDF_TEST_SKIP', 'LEANPDF_VIEWER_WORKER', 'LEAN_PATH', 'LEAN_SYSROOT', 'LEAN_TOOLCHAIN', 'CC', 'CFLAGS', 'LDFLAGS', 'TCL_LIBRARY', 'TK_LIBRARY') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
 $env:MSYSTEM = 'CLANG64'
 $env:CHERE_INVOKING = '1'
 $env:MSYS2_PATH_TYPE = 'strict'

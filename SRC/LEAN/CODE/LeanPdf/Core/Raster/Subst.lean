@@ -10,7 +10,7 @@ Plan.md §6 Phase 7 ("Faithfulness: pixel-differential vs MuPDF/pdf.js"), ISO 32
 A font without an embedded program (the standard 14, the "hail mary" font of a `Tf` naming no
 font, any other non-embedded simple font) has no outlines. MuPDF paints such text with the
 URW base-35 fonts it bundles; the repository ships no font files, so the **Shell** finds the
-substitute programs on the system at run time (`SRC/LEAN/CODE/LeanPdf/Shell/Fonts.lean`: `SAFEPDF_FONT_DIR`,
+substitute programs on the system at run time (`SRC/LEAN/CODE/LeanPdf/Shell/Fonts.lean`: `LEANPDF_FONT_DIR`,
 then Debian's `fonts-urw-base35`, then `fonts-texgyre`) and hands their bytes to the core as
 data: a `SubstFonts` table with one program per standard-14 face. Parsing is pure and lazy
 (`Thunk`): a face is parsed by the existing Type 1 parser (`Font.Type1.parse`) or, for an

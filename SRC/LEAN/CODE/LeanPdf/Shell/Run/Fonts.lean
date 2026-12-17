@@ -87,33 +87,33 @@ def findFacesIn (c : SearchConfig) : IO (List Found) := do
     if let some x := r then out := out ++ [x]
   return out
 
-/-- The directories of `$SAFEPDF_FONT_DIR`. -/
+/-- The directories of `$LEANPDF_FONT_DIR`. -/
 def userDirs : IO (List String) := do
-  match ← IO.getEnv "SAFEPDF_FONT_DIR" with
+  match ← IO.getEnv "LEANPDF_FONT_DIR" with
   | some d => return (d.splitOn ":").filter (!·.isEmpty)
   | none => return []
 
-/-- The configuration in use: root `/`, `$HOME`, `$SAFEPDF_FONT_DIR`, listed versions. -/
+/-- The configuration in use: root `/`, `$HOME`, `$LEANPDF_FONT_DIR`, listed versions. -/
 def systemConfig : IO SearchConfig := do
   let home := (← IO.getEnv "HOME").filter (!·.isEmpty) |>.map System.FilePath.mk
   listVersions { home, userDirs := ← userDirs }
 
-/-- **Find the substitute faces on this system**. Empty when `SAFEPDF_SUBST_FONTS=0`. -/
+/-- **Find the substitute faces on this system**. Empty when `LEANPDF_SUBST_FONTS=0`. -/
 def findFaces : IO (List Found) := do
-  if (← IO.getEnv "SAFEPDF_SUBST_FONTS") == some "0" then return []
+  if (← IO.getEnv "LEANPDF_SUBST_FONTS") == some "0" then return []
   findFacesIn (← systemConfig)
 
 /-- **Find the substitute font files**: each face with its file and contents (face indices
-dropped; `findFaces` keeps them). Empty when `SAFEPDF_SUBST_FONTS=0`. -/
+dropped; `findFaces` keeps them). Empty when `LEANPDF_SUBST_FONTS=0`. -/
 def findFiles : IO (List (Std14 × System.FilePath × ByteArray)) := do
   return (← findFaces).map fun x => (x.face, x.path, x.bytes)
 
 /-- **The substitute table** for the core renderer (`Core.Raster.Glyph.renderDocPage …
 (subst := …)`): the faces found, parsed lazily under `limits`. With
-`SAFEPDF_SUBST_FONTS=report` the choice is printed on stderr first. -/
+`LEANPDF_SUBST_FONTS=report` the choice is printed on stderr first. -/
 def loadSubstFonts (limits : Limits) : IO Raster.Subst.SubstFonts := do
   let fs ← findFaces
-  if (← IO.getEnv "SAFEPDF_SUBST_FONTS") == some "report" then
+  if (← IO.getEnv "LEANPDF_SUBST_FONTS") == some "report" then
     for l in reportLines limits fs do IO.eprintln l
   return tableOf limits fs
 

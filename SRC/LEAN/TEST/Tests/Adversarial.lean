@@ -65,11 +65,11 @@ def callBoundNs : Nat := 2000000000
 /-- Bound on all calls for one file or one mutation variant, in nanoseconds (5 s). -/
 def fileBoundNs : Nat := 5000000000
 
-/-- Multiplier for the two wall-clock bounds above: `SAFEPDF_TIME_SCALE` (a whole number, default 1).
+/-- Multiplier for the two wall-clock bounds above: `LEANPDF_TIME_SCALE` (a whole number, default 1).
 Slower or shared machines set it, e.g. VeriLib's release builders through
 `SRC/TOOLS/packaging/linux/build-release.sh`, so that timing noise there does not fail the suite. -/
 def timeScale : IO Nat := do
-  match (← IO.getEnv "SAFEPDF_TIME_SCALE") with
+  match (← IO.getEnv "LEANPDF_TIME_SCALE") with
   | some s => return max 1 (s.toNat?.getD 1)
   | none => return 1
 
@@ -308,7 +308,7 @@ def call {α : Type} (st : IO.Ref Acc) (ctx entry : String) (exp : Expect) (summ
   if ns > callBound then
     IO.println s!"  FAIL {ctx} / {entry}: took {fmtMs ns} (bound {fmtMs callBound})"
     bad := bad + 1
-  if (← IO.getEnv "SAFEPDF_ADV_VERBOSE").isSome then
+  if (← IO.getEnv "LEANPDF_ADV_VERBOSE").isSome then
     IO.println s!"    {ctx} / {entry}: {showR rs} [{fmtMs ns}]"
   st.modify fun a =>
     { a with

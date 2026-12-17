@@ -16,7 +16,7 @@ functions **in the same interpreter context** as the running viewer (`liveCtx`, 
 `viewer-test`'s `main`; the `MonadLift App IO` instance below), so every operation they cause
 goes through the same reference monitor, whose refusal count the run reports at its end.
 Files are opened, imported and saved through the viewer's dialogs answered by
-`::safepdf::autoPath` (`withAutoPath`), so the grants are minted as for a user.
+`::leanpdf::autoPath` (`withAutoPath`), so the grants are minted as for a user.
 -/
 
 namespace LeanPdf.Shell.App.Viewer.Smoke
@@ -43,12 +43,12 @@ def refusals : IO Nat := do
   | some c => return (← c.state.get).mon.refusals
   | none => return 0
 
-/-- Runs `act` with the viewer's dialogs answered by `path` (`::safepdf::autoPath`), restoring
+/-- Runs `act` with the viewer's dialogs answered by `path` (`::leanpdf::autoPath`), restoring
 the previous answer afterwards. -/
 def withAutoPath {α : Type} (path : String) (act : IO α) : IO α := do
-  let old ← inViewer (run ["set", "::safepdf::autoPath"])
-  discard <| inViewer (run ["set", "::safepdf::autoPath", path])
-  try act finally discard <| inViewer (run ["set", "::safepdf::autoPath", old])
+  let old ← inViewer (run ["set", "::leanpdf::autoPath"])
+  discard <| inViewer (run ["set", "::leanpdf::autoPath", path])
+  try act finally discard <| inViewer (run ["set", "::leanpdf::autoPath", old])
 
 /-- Opens the file `path` as a user would (the open dialog, answered by `withAutoPath`; no
 unsaved-marks question), `keepView` as `openFile`. -/
@@ -96,7 +96,7 @@ def clipGet : IO String := do
 def tagCount (tag : String) : IO Nat := do
   return ((← run [".c", "find", "withtag", tag]).splitOn " ").filter (!·.isEmpty) |>.length
 
-/-- Smoke steps of the selection/copy/search test (`SAFEPDF_VIEWER_SMOKE_MODE=text`, task
+/-- Smoke steps of the selection/copy/search test (`LEANPDF_VIEWER_SMOKE_MODE=text`, task
 8.2c), on a document whose page 1 contains the words `safe` and `world` and page 2 the
 phrase `zebra crossing`:
 * step 0: Ctrl+A, Ctrl+C → `clip-all.txt` (clipboard text); a double click on the first glyph
@@ -145,11 +145,11 @@ def smokeText (st : IO.Ref State) (dir : String) : IO Unit := do
     IO.FS.writeFile (file "word.txt") word
     IO.FS.writeFile (file "drag.txt") drag
     IO.FS.writeFile (file "sel.txt") s!"sel-items: {selItems}\nstatus: {selStatus}\n"
-    discard <| run ["after", "300", "::safepdf::emit smoke"]
+    discard <| run ["after", "300", "::leanpdf::emit smoke"]
   | 1 =>
     sendEvent ".c" "<Control-Key-f>"
     discard <| run ["update", "idletasks"]
-    discard <| run ["set", "::safepdf::query", "ZEBRA  crossing"]
+    discard <| run ["set", "::leanpdf::query", "ZEBRA  crossing"]
     sendEvent ".find.e" "<Key-Return>"
     let page1 := (← st.get).page + 1
     let status1 ← status
@@ -158,7 +158,7 @@ def smokeText (st : IO.Ref State) (dir : String) : IO Unit := do
     let status2 ← status
     sendEvent ".find.e" "<Shift-Key-F3>"
     let status3 ← status
-    discard <| run ["set", "::safepdf::query", "no such words"]
+    discard <| run ["set", "::leanpdf::query", "no such words"]
     sendEvent ".find.e" "<Key-Return>"
     let status4 ← status
     sendEvent ".find.e" "<Key-Escape>"
@@ -188,7 +188,7 @@ def olItemPos (id : String) : IO (Option (String × String)) := do
   | [x, y, w, h] => return some (toString (x + w / 2), toString (y + h / 2))
   | _ => return none
 
-/-- Smoke steps of the toolbar test (`SAFEPDF_VIEWER_SMOKE_MODE=toolbar`, task 9.7), on any
+/-- Smoke steps of the toolbar test (`LEANPDF_VIEWER_SMOKE_MODE=toolbar`, task 9.7), on any
 document of at least two pages: the toolbar layout, the sidebar (open on load only
 when the document has an outline, its toggle always (task 9.r9); collapsing/expanding a row with children through its
 disclosure triangle; the toggle button), the arrows (generated clicks), the page field
@@ -199,10 +199,10 @@ lines. -/
 def smokeToolbar (st : IO.Ref State) (dir : String) : IO Unit := do
   let file (name : String) : String := ((dir : System.FilePath) / name).toString
   let page : IO Nat := return (← st.get).page + 1
-  let field : IO String := run ["set", "::safepdf::pageText"]
+  let field : IO String := run ["set", "::leanpdf::pageText"]
   let ofl : IO String := run [".bar.of", "cget", "-text"]
   let zlabel : IO String := run [".bar.zoom", "itemcget", "label", "-text"]
-  let zsel : IO String := run ["set", "::safepdf::zoomSel"]
+  let zsel : IO String := run ["set", "::leanpdf::zoomSel"]
   let mut out : Array String := #[]
   discard <| run ["update"]
   let s ← st.get
@@ -232,7 +232,7 @@ def smokeToolbar (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"more-menu: {"|".intercalate ml.toList}"
   let btnStates (ws : List String) : IO String := do
     let mut v : Array String := #[]
-    for w in ws do v := v.push s!"{w}={← run ["::safepdf::btnState", w]}"
+    for w in ws do v := v.push s!"{w}={← run ["::leanpdf::btnState", w]}"
     return ",".intercalate v.toList
   out := out.push s!"states0: {← btnStates [".bar.prev", ".bar.next", ".bar.zout", ".bar.zin", ".bar.more"]}"
   out := out.push s!"tools: {← btnStates [".bar.highlight", ".bar.comment", ".bar.text", ".bar.draw", ".bar.image", ".bar.save"]}"
@@ -255,7 +255,7 @@ def smokeToolbar (st : IO.Ref State) (dir : String) : IO Unit := do
   -- The page field: a valid number, an out-of-range number, text (both revert).
   let enter (txt : String) : IO Unit := do
     sendEvent ".bar.pg.e" "<FocusIn>"
-    discard <| run ["set", "::safepdf::pageText", txt]
+    discard <| run ["set", "::leanpdf::pageText", txt]
     sendEvent ".bar.pg.e" "<Key-Return>"
   enter (toString n)
   out := out.push s!"entry-last: {← page} {← field}"
@@ -267,8 +267,8 @@ def smokeToolbar (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"entry-first: {← page} {← field}"
   out := out.push s!"history-after-entry: {(← st.get).history.back.length}"
   -- Typing and leaving the field without Enter reverts it.
-  discard <| run ["set", "::safepdf::pageText", "2"]
-  discard <| run ["::safepdf::emit", "pageRevert"]
+  discard <| run ["set", "::leanpdf::pageText", "2"]
+  discard <| run ["::leanpdf::emit", "pageRevert"]
   out := out.push s!"entry-revert: {← page} {← field}"
   -- Paging keys update the field.
   sendKey "End"
@@ -319,21 +319,21 @@ def smokeToolbar (st : IO.Ref State) (dir : String) : IO Unit := do
         discard <| run ["update"]
         out := out.push s!"child-visible-after-expand: {(← olItemPos s!"o{k.index}").isSome}"
   if (← run ["winfo", "ismapped", ".bar.sidebar"]) == "1" then
-    out := out.push s!"toggle-pressed0: {← run ["set", "::safepdf::btn(tog,.bar.sidebar)"]}"
+    out := out.push s!"toggle-pressed0: {← run ["set", "::leanpdf::btn(tog,.bar.sidebar)"]}"
     click ".bar.sidebar"
-    out := out.push s!"after-toggle: {(← st.get).outlineShown} {← run [".pw", "panes"]} {← run ["set", "::safepdf::btn(tog,.bar.sidebar)"]}"
+    out := out.push s!"after-toggle: {(← st.get).outlineShown} {← run [".pw", "panes"]} {← run ["set", "::leanpdf::btn(tog,.bar.sidebar)"]}"
     click ".bar.sidebar"
     out := out.push s!"after-toggle2: {(← st.get).outlineShown} {← run [".pw", "panes"]}"
   IO.FS.writeFile (file "toolbar.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- Smoke steps of the navigation test (`SAFEPDF_VIEWER_SMOKE_MODE=nav`, task 8.2d), on a
+/-- Smoke steps of the navigation test (`LEANPDF_VIEWER_SMOKE_MODE=nav`, task 8.2d), on a
 three-page document labelled `i`, `ii`, `1` whose page 1 has an internal link (to page 3) and
 a URI link, and whose outline is `Intro` (page 1), `Chapter` (page 3, `/XYZ 0 400`) with child
 `Section` (page 2, through a named destination). Everything is driven by Tk events (pointer
 motion and clicks on the links and outline items, Alt+Left/Right, Ctrl+G, F9) and the results
 go into `nav.txt` as `key: value` lines; the URI dialog confirms itself in smoke mode after
-recording the address it shows (`::safepdf::shownUri`). -/
+recording the address it shows (`::leanpdf::shownUri`). -/
 def smokeNav (st : IO.Ref State) (dir : String) : IO Unit := do
   let file (name : String) : String := ((dir : System.FilePath) / name).toString
   let status : IO String := run [".status", "cget", "-text"]
@@ -373,11 +373,11 @@ def smokeNav (st : IO.Ref State) (dir : String) : IO Unit := do
       at' pos ".c" "<Motion>"
       out := out.push s!"cursor-uri: {← run [".c", "cget", "-cursor"]}"
       out := out.push s!"status-hover-uri: {← status}"
-      discard <| run ["set", "::safepdf::shownUri", "<no dialog>"]
+      discard <| run ["set", "::leanpdf::shownUri", "<no dialog>"]
       clickAt pos
       out := out.push s!"page-after-uri: {← page}"
       out := out.push s!"status-after-uri: {← status}"
-      IO.FS.writeFile (file "uri-shown.txt") (← run ["set", "::safepdf::shownUri"])
+      IO.FS.writeFile (file "uri-shown.txt") (← run ["set", "::leanpdf::shownUri"])
       IO.FS.writeFile (file "uri-clip.txt") (← clipGet)
   -- Outline: click `Section` (o2), then `Chapter` (o1) at 200 %.
   discard <| run ["update"]
@@ -398,7 +398,7 @@ def smokeNav (st : IO.Ref State) (dir : String) : IO Unit := do
   let gotoWith (txt : String) : IO Unit := do
     sendEvent ".c" "<Control-Key-g>"
     discard <| run ["update", "idletasks"]
-    discard <| run ["set", "::safepdf::gotoText", txt]
+    discard <| run ["set", "::leanpdf::gotoText", txt]
     sendEvent ".goto.e" "<Key-Return>"
   gotoWith "ii"
   out := out.push s!"page-after-goto-ii: {← page}"
@@ -408,14 +408,14 @@ def smokeNav (st : IO.Ref State) (dir : String) : IO Unit := do
   gotoWith "nope"
   out := out.push s!"page-after-goto-nope: {← page}"
   out := out.push s!"status-goto-nope: {← status}"
-  discard <| run ["::safepdf::hideGoto"]
+  discard <| run ["::leanpdf::hideGoto"]
   sendEvent ".c" "<Key-F9>"
   out := out.push s!"outline-shown-after-f9: {(← st.get).outlineShown}"
   out := out.push s!"panes-after-f9: {← run [".pw", "panes"]}"
   IO.FS.writeFile (file "nav.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
-/-- Smoke steps of the menubar test (`SAFEPDF_VIEWER_SMOKE_MODE=menu`, task 9.1), on the
+/-- Smoke steps of the menubar test (`LEANPDF_VIEWER_SMOKE_MODE=menu`, task 9.1), on the
 three-page navigation document of `smokeNav`. Every action goes through the menubar: entries
 are invoked by their `.menubar` path and label (`.menubar.go invoke {Next page}`), as a click
 would; enabled states are read with `entrycget -state`. Results go into `menu.txt` as
@@ -448,14 +448,14 @@ def smokeMenu (st : IO.Ref State) (dir : String) : IO Unit := do
   let mut pops : Array String := #[]
   for i in [0:3] do pops := pops.push (← run [".pop", "entrycget", toString i, "-label"])
   out := out.push s!"entries.pop: {"|".intercalate pops.toList}"
-  out := out.push s!"about: {(← run ["info", "body", "::safepdf::about"]).replace "\n" "|"}"
+  out := out.push s!"about: {(← run ["info", "body", "::leanpdf::about"]).replace "\n" "|"}"
   let statesOf (cs : List Menu.Cmd) : IO String := do
     let mut v : Array String := #[]
     for c in cs do v := v.push s!"{c.label}={← state c}"
     return ",".intercalate v.toList
   let goCmds : List Menu.Cmd := [.prevPage, .nextPage, .firstPage, .lastPage, .back, .forward]
   out := out.push s!"states-page1: {← statesOf (goCmds ++ [.copy, .outline])}"
-  out := out.push s!"toolbar-prev-page1: {← run ["::safepdf::btnState", ".bar.prev"]}"
+  out := out.push s!"toolbar-prev-page1: {← run ["::leanpdf::btnState", ".bar.prev"]}"
   invoke .nextPage
   out := out.push s!"page-after-next: {← page}"
   invoke .lastPage
@@ -470,7 +470,7 @@ def smokeMenu (st : IO.Ref State) (dir : String) : IO Unit := do
   -- Go → Go to page… opens the go-to bar; a jump records history for Go → Back / Forward.
   invoke .gotoPage
   out := out.push s!"goto-bar-mapped: {← run ["winfo", "ismapped", ".goto"]}"
-  discard <| run ["set", "::safepdf::gotoText", "ii"]
+  discard <| run ["set", "::leanpdf::gotoText", "ii"]
   sendEvent ".goto.e" "<Key-Return>"
   out := out.push s!"page-after-goto: {← page}"
   out := out.push s!"states-after-goto: {← statesOf [.back, .forward]}"
@@ -506,7 +506,7 @@ def smokeMenu (st : IO.Ref State) (dir : String) : IO Unit := do
   -- Edit → Find… opens the find bar; Edit → Select all on a page without text says so.
   invoke .find
   out := out.push s!"find-bar-mapped: {← run ["winfo", "ismapped", ".find"]}"
-  discard <| run ["::safepdf::hideFind"]
+  discard <| run ["::leanpdf::hideFind"]
   invoke .selectAll
   out := out.push s!"status-select-all: {← status}"
   -- Wheel across pages (task 9.2), with generated Tk 9 `<MouseWheel>` events (%D in 1/120
@@ -579,7 +579,7 @@ def smokeMenu (st : IO.Ref State) (dir : String) : IO Unit := do
   -- File → Quit ends the run.
   invoke .quit
 
-/-- Smoke steps of the marks test (`SAFEPDF_VIEWER_SMOKE_MODE=marks`, task 9.4), on the text
+/-- Smoke steps of the marks test (`LEANPDF_VIEWER_SMOKE_MODE=marks`, task 9.4), on the text
 PDF of `smokeText` (page 1: `Hello safe world` with a black marker under `safe`; the
 non-embedded Helvetica is not painted, so the page is white except the marker): double-click
 `world` + the toolbar's Highlight → the pixels there turn PDF.js yellow; Edit → Highlight
@@ -730,7 +730,7 @@ def smokeMarks (st : IO.Ref State) (dir : String) : IO Unit := do
   discard <| run ["destroy", "."]
 
 /-- Smoke steps of the selection bubble and the Highlight pop-over
-(`SAFEPDF_VIEWER_SMOKE_MODE=bubble`, task 9.8), on the text PDF of `smokeText` (page 1 white
+(`LEANPDF_VIEWER_SMOKE_MODE=bubble`, task 9.8), on the text PDF of `smokeText` (page 1 white
 except the black marker under `safe`; substitute fonts off): a drag over `world` shows the
 float bubble at the end of the selection; its Highlight button highlights in yellow and the
 edit bubble replaces it; a click on blank paper dismisses it; a click on the highlight shows
@@ -843,7 +843,7 @@ def smokeBubble (st : IO.Ref State) (dir : String) : IO Unit := do
   sendEvent ".bar.highlight" "<ButtonPress-1>" ["-x", "16", "-y", "16"]
   sendEvent ".bar.highlight" "<ButtonRelease-1>" ["-x", "16", "-y", "16"]
   idle
-  out := out.push s!"popover: {← run ["winfo", "ismapped", ".hlbar"]} {← run ["set", Menu.hlToolVar]} {← run ["set", "::safepdf::btn(tog,.bar.highlight)"]}"
+  out := out.push s!"popover: {← run ["winfo", "ismapped", ".hlbar"]} {← run ["set", Menu.hlToolVar]} {← run ["set", "::leanpdf::btn(tog,.bar.highlight)"]}"
   let px0 := (View.parseDecimal (← run ["winfo", "x", ".hlbar"])).getD 0
   let bR := (View.parseDecimal (← run ["winfo", "rootx", ".bar.highlight"])).getD 0 -
     (View.parseDecimal (← run ["winfo", "rootx", "."])).getD 0 +
