@@ -262,8 +262,8 @@ static void test_chrome(void) {
     free(ver);
     char *credits = leanpdf_view_about_detail();
     CHECK(credits && strstr(credits, "Licence: MIT") &&
-          strstr(credits, "https://github.com/Beneficial-AI-Foundation/safe-pdf") &&
-          strstr(credits, "https://veriapps.org/apps/safe-pdf"));
+          strstr(credits, "https://github.com/Beneficial-AI-Foundation/leanpdf") &&
+          strstr(credits, "https://veriapps.org/apps/leanpdf"));
     free(credits);
 
     /* Menubar (Menu.lean: labels; locate .quit = (file, 9); locate .zoomIn = (view, 2)). */

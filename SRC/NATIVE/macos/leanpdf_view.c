@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern lean_object *initialize_safe_x2dpdf_LeanPdf_Shell_FfiView(uint8_t builtin);
+extern lean_object *initialize_leanpdf_LeanPdf_Shell_FfiView(uint8_t builtin);
 
 /* Lean exports (LeanPdf/Shell/FfiView.lean). */
 extern lean_object *leanpdf_lean_view_constants(lean_object *u);
@@ -65,7 +65,7 @@ static int initialised = 0;
 
 int leanpdf_view_init(void) {
     if (initialised) return 0;
-    lean_object *res = initialize_safe_x2dpdf_LeanPdf_Shell_FfiView(1 /* builtin */);
+    lean_object *res = initialize_leanpdf_LeanPdf_Shell_FfiView(1 /* builtin */);
     if (!lean_io_result_is_ok(res)) {
         lean_io_result_show_error(res);
         lean_dec(res);

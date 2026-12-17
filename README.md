@@ -332,8 +332,8 @@ page rendering to RGBA, outline, links and annotations. From
 another Lake project on the same toolchain:
 
 ```lean
-require «safe-pdf» from git
-  "https://github.com/Beneficial-AI-Foundation/safe-pdf.git" @ "main"
+require leanpdf from git
+  "https://github.com/Beneficial-AI-Foundation/leanpdf.git" @ "main"
 ```
 
 then `import SafePdf.Api`. See [SRC/DOC/api.md](SRC/DOC/api.md) for the reference, guarantees and

@@ -134,7 +134,7 @@ def appVersion : StdVer :=
   | .ok v => v
   | .error _ => v!"0.0.0"
 
-package «safe-pdf» where
+package «leanpdf» where
   version := appVersion
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
   -- macOS: compile Lean's C output for the app's minimum, macOS 15 (decided 2026-11-24, task

@@ -4,7 +4,7 @@ LeanPDF for Linux
 A PDF viewer and annotator whose parsing, decoding, text extraction and rendering core is
 written and proved in Lean 4. Highlights and notes are saved into the PDF as an incremental
 update: the original bytes stay unchanged at the start of the file.
-Source: https://github.com/Beneficial-AI-Foundation/safe-pdf
+Source: https://github.com/Beneficial-AI-Foundation/leanpdf
 
 Run
   ./leanpdf FILE.pdf        the viewer (bundled Tcl/Tk 9; needs an X11 or XWayland display)
@@ -29,6 +29,6 @@ Requirements
 Checking this download
   Only the x86_64 archive is published. VeriLib built it twice from the commit named on
   its certificate, got the same bytes both times, and signed its checksum. The app's page
-  on VeriApps (https://veriapps.org/apps/safe-pdf) lists the commands to check the
+  on VeriApps (https://veriapps.org/apps/leanpdf) lists the commands to check the
   signature and the checksum, and to rebuild the archive yourself. An aarch64 archive made
   by the project's GitHub workflow is not published, not signed and was built only once.
