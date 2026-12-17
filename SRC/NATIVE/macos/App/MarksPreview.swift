@@ -6,15 +6,15 @@
 // `Save.preview`: the document with only those changes applied, built in memory by the same
 // writer as Save and reopened strictly, so a recoloured or deleted saved mark shows at once
 // (new marks are drawn by the viewer itself). It sends those bytes to its document worker.
-// Here the same bytes come from `safepdf_marks_preview` (the exported `Save.preview`), built on
-// a background queue from a snapshot of the store, and are opened with `safepdf_doc_open_bytes`
+// Here the same bytes come from `leanpdf_marks_preview` (the exported `Save.preview`), built on
+// a background queue from a snapshot of the store, and are opened with `leanpdf_doc_open_bytes`
 // as a second document over its own confined worker: the page canvas sends its renders there
 // (`PageCanvasView.setRenderSource`); layout, text and links stay with the opened document, as
 // in Tk. A newer edit supersedes a preview still being built; an error leaves the pages as they
 // are and the pill says why (Save would report the same error).
 
 import Foundation
-import SafePdfC
+import LeanPdfC
 
 /// A document opened from preview bytes: only its handle is used (renders). Released off the
 /// main thread (the last release drains the worker's outstanding requests).
@@ -27,7 +27,7 @@ final class PreviewSource: @unchecked Sendable {
     deinit {
         let bits = UInt(bitPattern: handle)
         MarksPreview.queue.async {
-            if let h = OpaquePointer(bitPattern: bits) { safepdf_doc_release(h) }
+            if let h = OpaquePointer(bitPattern: bits) { leanpdf_doc_release(h) }
         }
     }
 }
@@ -87,33 +87,33 @@ final class PreviewSource: @unchecked Sendable {
         }
         shownVersion = nil
         running += 1
-        let store = UInt(bitPattern: safepdf_marks_retain(model.handle))
+        let store = UInt(bitPattern: leanpdf_marks_retain(model.handle))
         Self.queue.async {
-            safepdf_thread_enter()
+            leanpdf_thread_enter()
             var docBits: UInt = 0
             var message: String? = nil
             if let m = OpaquePointer(bitPattern: store) {
-                var bytes = safepdf_marks_bytes()
+                var bytes = leanpdf_marks_bytes()
                 var err: UnsafeMutablePointer<CChar>? = nil
-                if safepdf_marks_preview(m, nil, &bytes, &err) != 0 {
+                if leanpdf_marks_preview(m, nil, &bytes, &err) != 0 {
                     message = Core.take(err) ?? "the preview failed"
                 } else if let data = bytes.data, bytes.size > 0 {
                     var oerr: UnsafeMutablePointer<CChar>? = nil
-                    if let d = safepdf_doc_open_bytes(data, bytes.size, nil, &oerr) {
+                    if let d = leanpdf_doc_open_bytes(data, bytes.size, nil, &oerr) {
                         docBits = UInt(bitPattern: d)
                         if let oerr { free(oerr) }
                     } else {
                         message = Core.take(oerr) ?? "the preview does not open"
                     }
                 }
-                safepdf_free_marks_bytes(&bytes)
+                leanpdf_free_marks_bytes(&bytes)
             }
             let msg = message
             let bits = docBits
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     // The store's reference is dropped where the store lives (the main thread).
-                    safepdf_marks_release(OpaquePointer(bitPattern: store))
+                    leanpdf_marks_release(OpaquePointer(bitPattern: store))
                     let doc = OpaquePointer(bitPattern: bits).map { PreviewSource(handle: $0) }
                     MarksPreview.deliver(self, gen: gen, version: version, source: doc, error: msg)
                 }

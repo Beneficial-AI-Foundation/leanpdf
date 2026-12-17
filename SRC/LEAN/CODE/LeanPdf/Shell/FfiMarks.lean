@@ -11,8 +11,8 @@ import LeanPdf.Shell.App.Budget
 The marks model of the Tk viewer exported to C for the native macOS shell
 (`SRC/DOC/macos-design.md` §3, decision 1: everything with a theorem or `#guard` stays in Lean;
 decision 2: flat C structs). This Shell module (unverified; no `IO` except the clock) exports
-`@[export safepdf_marks_lean_…]` functions; `SRC/NATIVE/macos/safepdf_marks.c` wraps them into the plain C
-API of `SRC/NATIVE/macos/safepdf_marks.h` and hides every `lean_object`. Nothing here reimplements a rule:
+`@[export leanpdf_marks_lean_…]` functions; `SRC/NATIVE/macos/leanpdf_marks.c` wraps them into the plain C
+API of `SRC/NATIVE/macos/leanpdf_marks.h` and hides every `lean_object`. Nothing here reimplements a rule:
 each export calls the function the Tk viewer (`Shell.App.Viewer`) calls on the same user
 action, in the same order.
 
@@ -31,7 +31,7 @@ action, in the same order.
   Groups (`beginGroup` / `endGroup`, task 11.6a): the edits between them are one undo step
   (`History.record` of the group's result on the history before it).
 * **Listing** (`list`): the marks of a page (or all) as numbers and texts, decoded by the C
-  side into `safepdf_mark` structs — kind, page, colour, display RGB (`Mark.hex`'s colour),
+  side into `leanpdf_mark` structs — kind, page, colour, display RGB (`Mark.hex`'s colour),
   new / saved / saved-and-changed (`Store.isSaved`, `Store.changedSaved`), whether a note is a
   highlight's comment (`Store.isComment`), the `/Rect` (`Mark.rect` in the page's CropBox),
   quads, point, strokes.
@@ -152,7 +152,7 @@ def rgbOf (v : UInt32) : Marks.Rgb :=
 /-- **Create** the store of the document `bytes` (the bytes the GUI read through the capped
 read): opened as the viewer opens a file, its saved marks restored (`Save.readMarks`), an empty
 history. An error message when the bytes do not open. -/
-@[export safepdf_marks_lean_create]
+@[export leanpdf_marks_lean_create]
 def create (bytes : ByteArray) : Except String Handle :=
   match Api.openBytes bytes { limits } with
   | .error e => .error e.message
@@ -161,7 +161,7 @@ def create (bytes : ByteArray) : Except String Handle :=
     .ok { doc := d, store, hist := History.start store.marks }
 
 /-- Number of pages of the store's document. -/
-@[export safepdf_marks_lean_page_count]
+@[export leanpdf_marks_lean_page_count]
 def pageCount (h : Handle) : USize := satU h.doc.doc.pages.size
 
 /-- The page box note icons are placed in (the CropBox, `Save.pageBox`; US Letter when the page
@@ -196,7 +196,7 @@ def colorOr (c : UInt8) : Except String Color :=
 
 /-- **Add a highlight** over `quads` (`llx lly urx ury` per quad, page space) in palette colour
 `color` (`Store.addHighlight`; refused without quads). -/
-@[export safepdf_marks_lean_add_highlight]
+@[export leanpdf_marks_lean_add_highlight]
 def addHighlight (h : Handle) (page : USize) (color : UInt8) (quads : FloatArray) : EditResult := do
   let p ← pageOr h page
   let c ← colorOr color
@@ -208,7 +208,7 @@ def addHighlight (h : Handle) (page : USize) (color : UInt8) (quads : FloatArray
 /-- **Add a note** with `text` in palette colour `color`: `anchor` 0 at the point `nums = x y`,
 1 on the quads `nums` (`Store.addNote`; the anchor comes from `Marks.noteAnchor`, exported as
 `noteAnchor`). -/
-@[export safepdf_marks_lean_add_note]
+@[export leanpdf_marks_lean_add_note]
 def addNote (h : Handle) (page : USize) (color : UInt8) (text : String) (anchor : UInt8)
     (nums : FloatArray) : EditResult := do
   let p ← pageOr h page
@@ -227,7 +227,7 @@ def addNote (h : Handle) (page : USize) (color : UInt8) (text : String) (anchor 
 /-- **The comment of highlight `id`** (`Viewer.addNote` with a highlight selected, task 9.8):
 its existing comment note (`Store.noteOn`, returned unchanged, the store as it is), else a new
 note with `text` anchored to exactly its quads, in its colour. -/
-@[export safepdf_marks_lean_add_comment]
+@[export leanpdf_marks_lean_add_comment]
 def addComment (h : Handle) (id : USize) (text : String) : EditResult := do
   let m ← markOr h id
   if m.isNote || m.quads.isEmpty then throw s!"mark {id.toNat} is not a highlight"
@@ -245,7 +245,7 @@ def widthOk (n : Nat) : Bool := 1 ≤ n && n ≤ 20
 
 /-- **Add free text** `text` with its box's upper-left corner at `(x, y)`, font size `size`
 (5–100) and colour `rgb` (`0xRRGGBB`). -/
-@[export safepdf_marks_lean_add_free_text]
+@[export leanpdf_marks_lean_add_free_text]
 def addFreeText (h : Handle) (page : USize) (text : String) (x y : Float) (size : UInt32)
     (rgb : UInt32) : EditResult := do
   let p ← pageOr h page
@@ -257,7 +257,7 @@ def addFreeText (h : Handle) (page : USize) (text : String) (x y : Float) (size 
 /-- **Add ink**: one stroke `pts` (`x y` pairs, at least one point), thickness `width` (1–20),
 `opacity` percent (0–100), colour `rgb`. Further strokes of the same drawing session:
 `addStroke`. -/
-@[export safepdf_marks_lean_add_ink]
+@[export leanpdf_marks_lean_add_ink]
 def addInk (h : Handle) (page : USize) (pts : FloatArray) (width opacity rgb : UInt32) :
     EditResult := do
   let p ← pageOr h page
@@ -269,7 +269,7 @@ def addInk (h : Handle) (page : USize) (pts : FloatArray) (width opacity rgb : U
   edit h s (id := id)
 
 /-- **Append a stroke** to ink `id` (`Store.addStroke`). -/
-@[export safepdf_marks_lean_add_stroke]
+@[export leanpdf_marks_lean_add_stroke]
 def addStroke (h : Handle) (id : USize) (pts : FloatArray) : EditResult := do
   let m ← markOr h id
   let .ink .. := m.kind | throw s!"mark {id.toNat} is not ink"
@@ -279,7 +279,7 @@ def addStroke (h : Handle) (id : USize) (pts : FloatArray) : EditResult := do
 
 /-- **Edit the text** of note or free text `id` (`Store.setText`; unchanged text: no step, as
 `Viewer.noteSave`). -/
-@[export safepdf_marks_lean_set_text]
+@[export leanpdf_marks_lean_set_text]
 def setText (h : Handle) (id : USize) (text : String) : EditResult := do
   let m ← markOr h id
   if !(m.isNote || m.isFreeText) then throw s!"mark {id.toNat} has no text"
@@ -288,7 +288,7 @@ def setText (h : Handle) (id : USize) (text : String) : EditResult := do
 
 /-- **Recolour** highlight or note `id` with palette colour `color` (`Store.recolor`; free text
 and ink take an RGB colour, `setRgb`). -/
-@[export safepdf_marks_lean_recolor]
+@[export leanpdf_marks_lean_recolor]
 def recolor (h : Handle) (id : USize) (color : UInt8) : EditResult := do
   let m ← markOr h id
   let c ← colorOr color
@@ -296,7 +296,7 @@ def recolor (h : Handle) (id : USize) (color : UInt8) : EditResult := do
   edit h (h.store.recolor m.id c) (id := m.id)
 
 /-- **Set the RGB colour** of free text or ink `id` (`Store.setRgb`). -/
-@[export safepdf_marks_lean_set_rgb]
+@[export leanpdf_marks_lean_set_rgb]
 def setRgb (h : Handle) (id : USize) (rgb : UInt32) (merge : UInt8) : EditResult := do
   let m ← markOr h id
   if !m.isEditor then throw s!"mark {id.toNat} takes a palette colour"
@@ -304,7 +304,7 @@ def setRgb (h : Handle) (id : USize) (rgb : UInt32) (merge : UInt8) : EditResult
 
 /-- **Set the font size** (5–100) of free text `id` or the thickness (1–20) of ink `id`
 (`Store.setSize`). -/
-@[export safepdf_marks_lean_set_size]
+@[export leanpdf_marks_lean_set_size]
 def setSize (h : Handle) (id : USize) (n : UInt32) (merge : UInt8) : EditResult := do
   let m ← markOr h id
   match m.kind with
@@ -314,7 +314,7 @@ def setSize (h : Handle) (id : USize) (n : UInt32) (merge : UInt8) : EditResult 
   edit h (h.store.setSize m.id n.toNat) (merge != 0) (id := m.id)
 
 /-- **Set the opacity** (percent, 0–100) of ink `id` (`Store.setOpacity`). -/
-@[export safepdf_marks_lean_set_opacity]
+@[export leanpdf_marks_lean_set_opacity]
 def setOpacity (h : Handle) (id : USize) (o : UInt32) (merge : UInt8) : EditResult := do
   let m ← markOr h id
   let .ink .. := m.kind | throw s!"mark {id.toNat} is not ink"
@@ -322,7 +322,7 @@ def setOpacity (h : Handle) (id : USize) (o : UInt32) (merge : UInt8) : EditResu
   edit h (h.store.setOpacity m.id o.toNat) (merge != 0) (id := m.id)
 
 /-- **Move** free text or ink `id` by `(dx, dy)` page units (`Store.translate`). -/
-@[export safepdf_marks_lean_translate]
+@[export leanpdf_marks_lean_translate]
 def translate (h : Handle) (id : USize) (dx dy : Float) (merge : UInt8) : EditResult := do
   let m ← markOr h id
   if !m.isEditor then throw s!"mark {id.toNat} cannot be moved"
@@ -330,7 +330,7 @@ def translate (h : Handle) (id : USize) (dx dy : Float) (merge : UInt8) : EditRe
   edit h (h.store.translate m.id dx dy) (merge != 0) (id := m.id)
 
 /-- **Close the open merge step** (a slider released, `History.seal`). -/
-@[export safepdf_marks_lean_seal]
+@[export leanpdf_marks_lean_seal]
 def sealStep (h : Handle) : Handle := { h with hist := h.hist.seal }
 
 /-- **Begin a group of edits** that Undo takes back as one step (task 11.6a: Paste re-creates
@@ -338,7 +338,7 @@ a cut mark through the usual add calls — a highlight and its comment, a drawin
 and the user undoes it at once). The history, brought in step with the store and sealed, is
 kept as the group's base; the edits of the group are recorded as usual until `endGroup`. A
 group already open is kept as it is. -/
-@[export safepdf_marks_lean_begin_group]
+@[export leanpdf_marks_lean_begin_group]
 def beginGroup (h : Handle) : Handle :=
   match h.groupBase with
   | some _ => h
@@ -350,21 +350,21 @@ def beginGroup (h : Handle) : Handle :=
 (`History.record`: nothing when the marks are as before the group; else Undo goes back to the
 marks before the group, `History.undo_record`, and redo is cleared). Nothing when no group is
 open. -/
-@[export safepdf_marks_lean_end_group]
+@[export leanpdf_marks_lean_end_group]
 def endGroup (h : Handle) : Handle :=
   match h.groupBase with
   | none => h
   | some base => { h with hist := base.record h.store.marks, groupBase := none }
 
 /-- **Delete** mark `id` (`Store.removeWithComment`: a highlight's comment goes with it). -/
-@[export safepdf_marks_lean_delete]
+@[export leanpdf_marks_lean_delete]
 def delete (h : Handle) (id : USize) : EditResult := do
   let m ← markOr h id
   edit h (h.store.removeWithComment m.id) (id := m.id)
 
 /-- **Undo** (`undo` ≠ 0) or **redo** the last edit (`Viewer.undoRedo`: the history is first
 brought in step with the store); an error when there is nothing to undo / redo. -/
-@[export safepdf_marks_lean_undo_redo]
+@[export leanpdf_marks_lean_undo_redo]
 def undoRedo (h : Handle) (undo : UInt8) : EditResult :=
   let hist := h.hist.record h.store.marks
   let r := if undo != 0 then hist.undo h.store else hist.redo h.store
@@ -375,7 +375,7 @@ def undoRedo (h : Handle) (undo : UInt8) : EditResult :=
 /-- **The store's state** as numbers: can undo, can redo, dirty (`Store.dirty`), pending
 (`Store.pending`), new marks, changed saved marks, deleted saved marks, undo depth, redo depth,
 encrypted, page count, number of marks. -/
-@[export safepdf_marks_lean_state]
+@[export leanpdf_marks_lean_state]
 def state (h : Handle) : FloatArray :=
   let s := h.store
   let b (x : Bool) : Float := if x then 1 else 0
@@ -386,7 +386,7 @@ def state (h : Handle) : FloatArray :=
 
 /-- **Hit test**: the topmost mark of `page` under the page point `(x, y)` (`Store.hitAt`, note
 icons in the page's CropBox); 0 when none. -/
-@[export safepdf_marks_lean_hit_at]
+@[export leanpdf_marks_lean_hit_at]
 def hitAt (h : Handle) (page : USize) (x y : Float) : USize :=
   match ratOfFloat x, ratOfFloat y with
   | some x, some y => satU ((h.store.hitAt (boxOf h page.toNat) page.toNat ⟨x, y⟩).getD 0)
@@ -394,7 +394,7 @@ def hitAt (h : Handle) (page : USize) (x y : Float) : USize :=
 
 /-- **Closing a note's popup without Save** showing `shown` (`Store.onUnsavedClose`, task
 9.r12): 0 keep, 1 save `shown` into it (`setText`), 2 delete it (`delete`). -/
-@[export safepdf_marks_lean_note_close]
+@[export leanpdf_marks_lean_note_close]
 def noteClose (h : Handle) (id : USize) (shown : String) : UInt8 :=
   match h.store.onUnsavedClose id.toNat shown with
   | .keep => 0
@@ -405,7 +405,7 @@ def noteClose (h : Handle) (id : USize) (shown : String) : UInt8 :=
 current selection on the clicked page (`llx lly urx ury` each), `click` ≠ 0 with the page point
 `(x, y)`. 0: no anchor (the caller picks the window centre), 1: the selection's quads, 2: the
 point; 255: bad numbers. -/
-@[export safepdf_marks_lean_note_anchor]
+@[export leanpdf_marks_lean_note_anchor]
 def noteAnchor (sel : FloatArray) (click : UInt8) (x y : Float) : UInt8 :=
   match boxesOf sel with
   | none => 255
@@ -438,7 +438,7 @@ def displayRgb (m : Mark) : Marks.Rgb :=
   | .freeText _ _ _ c | .ink _ _ _ c => c
   | _ => m.color.rgb
 
-/-- **The numbers of one mark** (layout read by `SRC/NATIVE/macos/safepdf_marks.c`): kind, page, colour
+/-- **The numbers of one mark** (layout read by `SRC/NATIVE/macos/leanpdf_marks.c`): kind, page, colour
 index, display R, G, B, state (0 new, 1 saved, 2 saved and changed), is a comment, size,
 opacity, has point, x, y, has rect, rect (4), quad count, quads (4 each), stroke count, stroke
 lengths, stroke points (2 each). -/
@@ -470,7 +470,7 @@ def markNums (h : Handle) (changed : List Nat) (m : Mark) : Array Float :=
 
 /-- **The marks of page `page`** (every page when `all` ≠ 0), oldest first: their ids, their
 numbers (`markNums`, concatenated) and their texts. -/
-@[export safepdf_marks_lean_list]
+@[export leanpdf_marks_lean_list]
 def list (h : Handle) (page : USize) (all : UInt8) : Array USize × FloatArray × Array String :=
   let ms := if all != 0 then h.store.marks.toList else h.store.onPage page.toNat
   let changed := h.store.changedSaved.map (·.id)
@@ -498,13 +498,13 @@ def noteRetention : Nat := 4
 def noteCopy : Nat := 8
 
 /-- The expected size of a Save's output (`Save.outputEstimate`; the GUI's budget). -/
-@[export safepdf_marks_lean_output_estimate]
+@[export leanpdf_marks_lean_output_estimate]
 def outputEstimate (h : Handle) : USize := satU (Save.outputEstimate h.doc.doc h.store)
 
 /-- **The save** (see the module doc): the bytes, then the numbers `[marks written or deleted,
 marks in the written file, bytes appended, note flags, deleted saved marks]` and the notes'
 texts; or an error code with its message. `date` empty: now (UTC); `maxOut` 0: no ceiling. -/
-@[export safepdf_marks_lean_save_build]
+@[export leanpdf_marks_lean_save_build]
 def saveBuild (h : Handle) (seed : ByteArray) (date : String) (maxOut : USize) :
     IO (Except (Nat × String) (ByteArray × FloatArray × Array String)) := do
   let doc := h.doc.doc
@@ -536,7 +536,7 @@ def saveBuild (h : Handle) (seed : ByteArray) (date : String) (maxOut : USize) :
 /-- **Is the opened file on disk unchanged?** (`Save.diskState`): `disk` the bytes the GUI
 read back (capped at the opened size + 1), `readable` 0 when it could not read them. 0 same,
 1 changed, 2 missing. -/
-@[export safepdf_marks_lean_disk_state]
+@[export leanpdf_marks_lean_disk_state]
 def diskState (h : Handle) (disk : ByteArray) (readable : UInt8) : UInt8 :=
   match Save.diskState h.doc.doc.file.bytes (if readable != 0 then some disk else none) with
   | .same => 0
@@ -545,7 +545,7 @@ def diskState (h : Handle) (disk : ByteArray) (readable : UInt8) : UInt8 :=
 
 /-- **Save's route** (`Save.route`): 0 nothing, 1 library, 2 Save As…, 3 overwrite without
 asking, 4 overwrite after the first-overwrite question. -/
-@[export safepdf_marks_lean_route]
+@[export leanpdf_marks_lean_route]
 def route (dirty library inMemory confirmed : UInt8) : UInt8 :=
   match Save.route (dirty != 0) (library != 0) (inMemory != 0) (confirmed != 0) with
   | .nothing => 0
@@ -556,52 +556,52 @@ def route (dirty library inMemory confirmed : UInt8) : UInt8 :=
 
 /-- The first-overwrite question for `name` with the store's pending count
 (`Save.overwriteQuestion`, as `Viewer.overwriteInto`). -/
-@[export safepdf_marks_lean_overwrite_question]
+@[export leanpdf_marks_lean_overwrite_question]
 def overwriteQuestion (h : Handle) (name : String) : String :=
   Save.overwriteQuestion name h.store.pending
 
 /-- The changed-on-disk question (`Save.changedQuestion`; `st` as `diskState`, 2 missing). -/
-@[export safepdf_marks_lean_changed_question]
+@[export leanpdf_marks_lean_changed_question]
 def changedQuestion (name : String) (st : UInt8) : String :=
   Save.changedQuestion name (if st == 2 then .missing else .changed)
 
 /-- The unsaved-changes question before `what` (`Save.unsavedQuestion` with the store's pending
 count). -/
-@[export safepdf_marks_lean_unsaved_question]
+@[export leanpdf_marks_lean_unsaved_question]
 def unsavedQuestion (h : Handle) (name what : String) (library inMemory into : UInt8) : String :=
   Save.unsavedQuestion name what h.store.pending (library != 0) (inMemory != 0) (into != 0)
 
 /-- Why the opened file cannot be overwritten (`Save.writeProblem`); empty when it can. -/
-@[export safepdf_marks_lean_write_problem]
+@[export leanpdf_marks_lean_write_problem]
 def writeProblem (name : String) (fileWritable dirWritable : UInt8) : String :=
   (Save.writeProblem name (fileWritable != 0) (dirWritable != 0)).getD ""
 
 /-- Why a Save As… / Export target cannot be written (`Save.targetProblem`); empty when it
 can. -/
-@[export safepdf_marks_lean_target_problem]
+@[export leanpdf_marks_lean_target_problem]
 def targetProblem (name : String) (isDir isThere fileWritable dirWritable opened : UInt8) :
     String :=
   (Save.targetProblem name (isDir != 0) (isThere != 0) (fileWritable != 0) (dirWritable != 0)
     (opened != 0)).getD ""
 
 /-- The Save As… proposal (`Save.defaultTarget`). -/
-@[export safepdf_marks_lean_default_target]
+@[export leanpdf_marks_lean_default_target]
 def defaultTarget (path : String) : String := Save.defaultTarget path
 
 /-- A chosen name with the extension `ext` (`Save.withExt`). -/
-@[export safepdf_marks_lean_with_ext]
+@[export leanpdf_marks_lean_with_ext]
 def withExt (name ext : String) : String := Save.withExt name ext
 
 /-! ## XFDF -/
 
 /-- The expected size of an XFDF export (`Xfdf.exportEstimate`; the GUI's budget). -/
-@[export safepdf_marks_lean_xfdf_estimate]
+@[export leanpdf_marks_lean_xfdf_estimate]
 def xfdfEstimate (h : Handle) : USize := satU (Xfdf.exportEstimate h.store)
 
 /-- **Export** every mark as XFDF (`Xfdf.toXfdf`, page boxes of the document): `href` the PDF's
 file name for `<f href>` (empty: none), `date` (empty: now), `maxOut` a ceiling on
 `Xfdf.exportEstimate` (0: none). UTF-8 bytes, or an error. -/
-@[export safepdf_marks_lean_xfdf_export]
+@[export leanpdf_marks_lean_xfdf_export]
 def xfdfExport (h : Handle) (href date : String) (maxOut : USize) : IO (Except String ByteArray) := do
   let est := Xfdf.exportEstimate h.store
   if maxOut != 0 && est > maxOut.toNat then
@@ -615,7 +615,7 @@ def xfdfExport (h : Handle) (href date : String) (maxOut : USize) : IO (Except S
 count, then `Xfdf.importItems`; one undo step): the new handle, the numbers `[added, already
 present, skipped, ignored]`, and per skipped annotation (the first `Xfdf.maxReport`) its element
 and reason, alternating. A refused file is an error and changes nothing. -/
-@[export safepdf_marks_lean_xfdf_import]
+@[export leanpdf_marks_lean_xfdf_import]
 def xfdfImport (h : Handle) (bytes : ByteArray) :
     Except String (Handle × FloatArray × Array String) :=
   match Xfdf.readXfdf {} bytes (pages := some h.doc.doc.pages.size) with
@@ -628,7 +628,7 @@ def xfdfImport (h : Handle) (bytes : ByteArray) :
       (rep.skipped.flatMap fun k => [k.element, k.reason]).toArray)
 
 /-- The message of an `IO` error (the only `IO` here is the clock). -/
-@[export safepdf_marks_lean_error_text]
+@[export leanpdf_marks_lean_error_text]
 def errorText (e : IO.Error) : String := toString e
 
 /-! ## Tool state, bubble and parameters (task 11.3e1)
@@ -642,12 +642,12 @@ def rgbNums (c : Marks.Rgb) : List Float := [natF c.1, natF c.2.1, natF c.2.2]
 /-- `0xRRGGBB` of an RGB triple. -/
 def rgbWord (c : Marks.Rgb) : Nat := c.1 % 256 * 65536 + c.2.1 % 256 * 256 + c.2.2 % 256
 
-/-- **The tools' parameters** (layout read by `SRC/NATIVE/macos/safepdf_marks.c`): the highlight palette
+/-- **The tools' parameters** (layout read by `SRC/NATIVE/macos/leanpdf_marks.c`): the highlight palette
 (`Color.all`, R G B each), the Add text / Draw palette (`Bubble.EdPop.palette`: count, then R G
 B each), the font size, thickness and opacity sliders (`Bubble.EdPop.fontSize`, `thickness`,
 `opacity`: lo, hi, step, the default of `Bubble.Ui`), the default text and line colours
 (`Bubble.Ui`), `Core.Write.Annots.ftPad`, `lineFactor` and `Marks.noteSize`. `_u` is ignored. -/
-@[export safepdf_marks_lean_tool_params]
+@[export leanpdf_marks_lean_tool_params]
 def toolParams (_u : UInt8) : FloatArray :=
   let u : Bubble.Ui := {}
   let sl (s : Bubble.Slider) (d : Nat) : List Float := [natF s.lo, natF s.hi, natF s.step, natF d]
@@ -670,7 +670,7 @@ def editorOf (n : Nat) : Bubble.Editor :=
   | 2 => .draw
   | _ => .none
 
-/-- The mode as `safepdf_tool_mode` (`Toolbar.Mode.of`): 0 select, 1 highlight, 2 text,
+/-- The mode as `leanpdf_tool_mode` (`Toolbar.Mode.of`): 0 select, 1 highlight, 2 text,
 3 draw. -/
 def modeCode (u : Bubble.Ui) : Nat :=
   match Toolbar.Mode.of u with
@@ -708,7 +708,7 @@ def uiOf (a : FloatArray) : Bubble.Ui :=
 button (`Toolbar.selectTool`), 5 Escape (`Ui.escape`). The new state (`uiNums`), then its mode
 (`modeCode`) and whether the Highlight button highlights the selection (op 1). Empty for an
 unknown op. -/
-@[export safepdf_marks_lean_ui_step]
+@[export leanpdf_marks_lean_ui_step]
 def uiStep (ui : FloatArray) (op arg : UInt8) : FloatArray :=
   let u := uiOf ui
   let r : Option (Bubble.Ui × Bool) := match op.toNat with
@@ -748,7 +748,7 @@ def btnNum : Bubble.Btn → Nat
   | .delete => 3
 
 /-- **The bubble to show** (`Bubble.kindFor`): 0 float, 1 edit, 255 none. -/
-@[export safepdf_marks_lean_bubble_kind]
+@[export leanpdf_marks_lean_bubble_kind]
 def bubbleKind (selHere markHere showAll : UInt8) : UInt8 :=
   let u : Bubble.Ui := { showAll := showAll != 0 }
   match Bubble.kindFor (selHere != 0) (markHere != 0) u with
@@ -759,7 +759,7 @@ def bubbleKind (selHere markHere showAll : UInt8) : UInt8 :=
 (`btnNum`), its command (`Btn.cmd?`, index in `Menu.Cmd.all`, -1 none) and its range x0 x1
 from the bubble's left edge; the tooltips (`Btn.tip`) in the same order. Empty for an unknown
 kind. -/
-@[export safepdf_marks_lean_bubble_layout]
+@[export leanpdf_marks_lean_bubble_layout]
 def bubbleLayout (kind : UInt8) : FloatArray × Array String :=
   match kindOfNum kind.toNat with
   | none => (FloatArray.empty, #[])
@@ -775,7 +775,7 @@ def bubbleLayout (kind : UInt8) : FloatArray × Array String :=
 /-- **Where a bubble goes** (`Bubble.place`): `sel` the selection's rectangles in canvas
 coordinates (`x0 y0 x1 y1` each, y down), the bubble's size `w × h`, the area `x0 y0 x1 y1`.
 The rectangle (4 numbers), or empty when there is none or a number is refused. -/
-@[export safepdf_marks_lean_bubble_place]
+@[export leanpdf_marks_lean_bubble_place]
 def bubblePlace (sel : FloatArray) (w h : Float) (area : FloatArray) : FloatArray :=
   let r : Option Bubble.Rect := do
     let rs ← boxesOf sel
@@ -791,7 +791,7 @@ def bubblePlace (sel : FloatArray) (w h : Float) (area : FloatArray) : FloatArra
 /-- **Escape over the open transients** (`Toolbar.onEscape`): `opened` and the result are bit
 masks over `Toolbar.Transient.order` (bit 0 the note popup, 1 the colour picker, 2 the
 Highlight pop-over, 3 the Add text / Draw pop-over, 4 the go-to bar, 5 the find bar). -/
-@[export safepdf_marks_lean_escape_closes]
+@[export leanpdf_marks_lean_escape_closes]
 def escapeCloses (opened : UInt32) : UInt32 :=
   let order := Toolbar.Transient.order
   let idx := List.range order.length
@@ -814,7 +814,7 @@ only the changes of saved marks applied (an in-memory incremental update, reopen
 dated `date` (empty: now); empty bytes when no saved mark is changed or deleted. The GUI opens
 these bytes as the document its pages are rendered from (the Tk viewer sends them to its
 document worker). -/
-@[export safepdf_marks_lean_preview]
+@[export leanpdf_marks_lean_preview]
 def preview (h : Handle) (date : String) : IO (Except String ByteArray) := do
   let s := h.store
   if s.changedSaved.isEmpty && s.deletedSaved.isEmpty then return .ok ByteArray.empty
@@ -827,40 +827,40 @@ def preview (h : Handle) (date : String) : IO (Except String ByteArray) := do
 /-- **The output ceiling** of a Save or an XFDF export: the Tk viewer reserves the output in its
 work pool first (`Viewer.withOutput`, task 12.3b), whose ceiling is
 `Budget.ceilings.poolBytes`; the native shell passes it as `max_output`. -/
-@[export safepdf_marks_lean_output_ceiling]
+@[export leanpdf_marks_lean_output_ceiling]
 def outputCeiling (_u : UInt8) : USize := satU Budget.ceilings.poolBytes
 
 /-- **The status after a save** (`Save.savedStatus`): `notes` the protection notes only (the
 retention suffix comes from `deleted`). -/
-@[export safepdf_marks_lean_saved_status]
+@[export leanpdf_marks_lean_saved_status]
 def savedStatus (path : String) (marks appended total deleted : USize) (notes : Array String) :
     String :=
   Save.savedStatus path marks.toNat appended.toNat total.toNat notes.toList deleted.toNat
 
 /-- **The status after an import** (`Xfdf.importStatus`): `hasFirst` 0 when nothing was
 skipped. -/
-@[export safepdf_marks_lean_import_status]
+@[export leanpdf_marks_lean_import_status]
 def importStatus (name : String) (added dups skipped : USize) (hasFirst : UInt8)
     (elem reason : String) : String :=
   Xfdf.importStatus name added.toNat dups.toNat skipped.toNat
     (if hasFirst != 0 then some (elem, reason) else none)
 
 /-- The proposed XFDF export file of the PDF `path` (`Xfdf.exportTarget`). -/
-@[export safepdf_marks_lean_xfdf_target]
+@[export leanpdf_marks_lean_xfdf_target]
 def xfdfTarget (path : String) : String := Xfdf.exportTarget path
 
 /-- The question when adding the extension named an existing file (`Save.replaceQuestion`). -/
-@[export safepdf_marks_lean_replace_question]
+@[export leanpdf_marks_lean_replace_question]
 def replaceQuestion (name : String) : String := Save.replaceQuestion name
 
 /-- The question when Save As… names the opened file (`Save.openedOverwriteQuestion`). -/
-@[export safepdf_marks_lean_opened_overwrite_question]
+@[export leanpdf_marks_lean_opened_overwrite_question]
 def openedOverwriteQuestion (name : String) : String := Save.openedOverwriteQuestion name
 
 /-- **A dialog's buttons** in display order, keys and labels alternating: `kind` 0 the
 unsaved-changes question (`Save.unsavedButtons`), 1 the first overwrite
 (`Save.overwriteButtons`), 2 changed on disk (`Save.changedButtons`); `aqua` the macOS order. -/
-@[export safepdf_marks_lean_dialog_buttons]
+@[export leanpdf_marks_lean_dialog_buttons]
 def dialogButtons (kind aqua : UInt8) : Array String :=
   let a := aqua != 0
   let bs := match kind with
@@ -875,7 +875,7 @@ def dialogButtons (kind aqua : UInt8) : Array String :=
 
 /-- **The unsaved-changes answer** (`Save.onUnsavedAnswer`): 1 save first, 2 go on without
 saving, 0 abort (Cancel or anything else). -/
-@[export safepdf_marks_lean_unsaved_answer]
+@[export leanpdf_marks_lean_unsaved_answer]
 def unsavedAnswer (key : String) : UInt8 :=
   match Save.onUnsavedAnswer key with
   | some true => 1
@@ -883,7 +883,7 @@ def unsavedAnswer (key : String) : UInt8 :=
   | none => 0
 
 /-- **Whether a close goes on** (`Save.closeGoesOn`): `answer` as `unsavedAnswer`. -/
-@[export safepdf_marks_lean_close_goes_on]
+@[export leanpdf_marks_lean_close_goes_on]
 def closeGoesOn (dirty answer saved : UInt8) : UInt8 :=
   let a := if answer == 1 then some true else if answer == 2 then some false else none
   if Save.closeGoesOn (dirty != 0) a (saved != 0) then 1 else 0
@@ -892,17 +892,17 @@ def closeGoesOn (dirty answer saved : UInt8) : UInt8 :=
   closeGoesOn 0 0 0 == 1
 
 /-- The folder a file dialog starts in (`Save.dialogDir`; `home` empty: none). -/
-@[export safepdf_marks_lean_dialog_dir]
+@[export leanpdf_marks_lean_dialog_dir]
 def dialogDir (dir : String) (usable : UInt8) (home : String) : String :=
   Save.dialogDir dir (usable != 0) (if home.isEmpty then none else some home)
 
 /-- The temporary file name of a save of `base` (`Save.tmpName`; the GUI's atomic write puts it
 next to the target). -/
-@[export safepdf_marks_lean_tmp_name]
+@[export leanpdf_marks_lean_tmp_name]
 def tmpName (base : String) (stamp : UInt64) : String := Save.tmpName base stamp.toNat
 
 /-- A message on one line (`Save.oneLine`). -/
-@[export safepdf_marks_lean_one_line]
+@[export leanpdf_marks_lean_one_line]
 def oneLine (s : String) : String := Save.oneLine s
 
 end LeanPdf.Shell.FfiMarks

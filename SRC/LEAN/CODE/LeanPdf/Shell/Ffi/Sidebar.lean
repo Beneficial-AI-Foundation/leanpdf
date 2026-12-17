@@ -19,8 +19,8 @@ thumbnail of a page of an open document (as the Tk viewer's `pageSizeRot` / `thu
 `identityLine` follows `Viewer.identityLine` step by step (that module links Tk and cannot be
 imported here) and repeats its `#guard`s, as `FfiView.layout` follows `Viewer.computeLayout`.
 
-Unverified shell code. Not the public C API: `SRC/NATIVE/macos/safepdf_core.c` wraps these exports
-(`SRC/NATIVE/macos/safepdf_core.h`, section "sidebar"). Lists cross as `ByteArray`s of 64-bit
+Unverified shell code. Not the public C API: `SRC/NATIVE/macos/leanpdf_core.c` wraps these exports
+(`SRC/NATIVE/macos/leanpdf_core.h`, section "sidebar"). Lists cross as `ByteArray`s of 64-bit
 little-endian unsigned integers (`Flat.putU64` / `Flat.getU64`); every result is owned by the
 caller.
 -/
@@ -34,12 +34,12 @@ open LeanPdf.Core.Doc.OpenSettings (PageMode)
 /-! ## Panels -/
 
 /-- The content flags of a document (bit 0 outline, bit 1 attachments, bit 2 layers; the C
-struct `safepdf_sidebar_content`). -/
+struct `leanpdf_sidebar_content`). -/
 def contentOf (bits : UInt32) : Sidebar.Content :=
   { hasOutline := bits &&& 1 != 0, hasAttachments := bits &&& 2 != 0,
     hasLayers := bits &&& 4 != 0 }
 
-/-- The C number of a panel (`safepdf_panel`: the order of `Sidebar.panels`). -/
+/-- The C number of a panel (`leanpdf_panel`: the order of `Sidebar.panels`). -/
 def panelIdx : Sidebar.Panel → UInt32
   | .thumbnails => 0 | .outline => 1 | .attachments => 2 | .layers => 3
 
@@ -48,7 +48,7 @@ def panelOf : UInt32 → Option Sidebar.Panel
   | 0 => some .thumbnails | 1 => some .outline | 2 => some .attachments | 3 => some .layers
   | _ => none
 
-/-- The page mode of its C number (`safepdf_page_mode`, `V2.pageModeIdx`); `none` for UNSET or
+/-- The page mode of its C number (`leanpdf_page_mode`, `V2.pageModeIdx`); `none` for UNSET or
 anything else. -/
 def modeOf (m : UInt32) : Option PageMode :=
   match m.toNat with
@@ -60,7 +60,7 @@ def modeOf (m : UInt32) : Option PageMode :=
 
 /-- **The panel the sidebar opens with** (`Sidebar.onLoad`) for page mode `mode` (C number,
 `0xFFFFFFFF` for none) and content bits `c`; 4 means closed. -/
-@[export safepdf_lean_sidebar_on_load]
+@[export leanpdf_lean_sidebar_on_load]
 def onLoad (mode c : UInt32) : UInt32 :=
   match Sidebar.onLoad (modeOf mode) (contentOf c) with
   | some p => panelIdx p
@@ -71,7 +71,7 @@ def onLoad (mode c : UInt32) : UInt32 :=
 
 /-- Whether panel `p`'s switcher button shows for content bits `c` (`Panel.available`, the
 filter of `Sidebar.buttons`); 0 for an unknown panel. -/
-@[export safepdf_lean_sidebar_available]
+@[export leanpdf_lean_sidebar_available]
 def available (p c : UInt32) : UInt8 :=
   match panelOf p with
   | some q => if q.available (contentOf c) then 1 else 0
@@ -82,7 +82,7 @@ def available (p c : UInt32) : UInt8 :=
 
 /-- **The panel the sidebar toggle opens** (`Sidebar.pick`): the last one chosen while it is
 available, else the outline, else the thumbnails. -/
-@[export safepdf_lean_sidebar_pick]
+@[export leanpdf_lean_sidebar_pick]
 def pick (last c : UInt32) : UInt32 :=
   panelIdx (Sidebar.pick ((panelOf last).getD .thumbnails) (contentOf c))
 
@@ -106,13 +106,13 @@ def thumbScaleFor (bytes : Nat) : Nat :=
 
 /-- The sidebar's thumbnail constants: `thumbW`, `thumbTop`, `thumbLabelH`, `thumbGap`,
 `thumbMargin`, `thumbBudget` (eight bytes each). -/
-@[export safepdf_lean_sidebar_constants]
+@[export leanpdf_lean_sidebar_constants]
 def constants (_u : Unit) : ByteArray :=
   [Sidebar.thumbW, Sidebar.thumbTop, Sidebar.thumbLabelH, Sidebar.thumbGap, Sidebar.thumbMargin,
     Sidebar.thumbBudget].foldl Flat.putU64 .empty
 
 /-- The scale (`thumbScaleFor`) of a thumbnail image of `w × h` pixels (RGBA). -/
-@[export safepdf_lean_sidebar_thumb_scale]
+@[export leanpdf_lean_sidebar_thumb_scale]
 def thumbScale (w h : USize) : UInt32 := (thumbScaleFor (w.toNat * h.toNat * 4)).toUInt32
 
 /-- **The thumbnail of page `i`** of an open document with the user's extra rotation of `q`
@@ -121,7 +121,7 @@ the page's crop box with `/Rotate` plus the user rotation, its size in points, t
 size in pixels at 1x and its zoom `thumbW / width` (1 for a degenerate page). Out: width,
 height, zoom numerator, zoom denominator (eight bytes each); empty when `i` is out of range or
 `q` above 3. -/
-@[export safepdf_lean_doc_thumb]
+@[export leanpdf_lean_doc_thumb]
 def docThumb (d : V2.Handle) (i : USize) (q : UInt8) : ByteArray :=
   match d.api.page i.toNat, V2.rotOfQuarters q.toNat with
   | .ok p, some r =>
@@ -140,7 +140,7 @@ def listW (xs : List Nat) : ByteArray := xs.foldl Flat.putU64 (Flat.putU64 .empt
 
 /-- **The thumbnails laid out** (`Sidebar.thumbLayout`). In: count `n`, then `n` (width, height)
 pairs. Out: `listW` of each image's top y, then the total height. -/
-@[export safepdf_lean_sidebar_thumb_layout]
+@[export leanpdf_lean_sidebar_thumb_layout]
 def thumbLayoutW (a : ByteArray) : ByteArray :=
   let n := min (Flat.getU64 a 0) (a.size / 16)
   let xs := nums a 1 (2 * n)
@@ -155,7 +155,7 @@ def thumbLayoutW (a : ByteArray) : ByteArray :=
 (`Sidebar.thumbsWanted` with `thumbMargin` over `Sidebar.thumbLayout` of the sizes). In: count
 `n`, then `n` (width, height) pairs, `top`, `bot`. Out: `listW` of the pages, nearest to the
 band's middle first. Counts are capped by the input's size. -/
-@[export safepdf_lean_sidebar_thumbs_wanted]
+@[export leanpdf_lean_sidebar_thumbs_wanted]
 def thumbsWanted (a : ByteArray) : ByteArray :=
   let n := min (Flat.getU64 a 0) (a.size / 16)
   let xs := nums a 1 (2 * n)
@@ -171,7 +171,7 @@ def thumbsWanted (a : ByteArray) : ByteArray :=
 /-- **The thumbnails to drop** (`Sidebar.thumbEvict` with `thumbBudget`): in `listW` of the
 held pages, `listW` of the wanted pages, then the centre page. Out: `listW` of the pages to
 drop, farthest first. -/
-@[export safepdf_lean_sidebar_thumb_evict]
+@[export leanpdf_lean_sidebar_thumb_evict]
 def thumbEvict (a : ByteArray) : ByteArray :=
   let nh := min (Flat.getU64 a 0) (a.size / 8)
   let held := nums a 1 nh
@@ -189,7 +189,7 @@ def thumbEvict (a : ByteArray) : ByteArray :=
 per entry its depth and whether it starts open (`/Count > 0`; for the layers panel: not the
 italic "Additional Layers" heading, `Sidebar.layerEntries`). Out: per row its parent plus one
 (0: none), whether it has children, whether it starts open. -/
-@[export safepdf_lean_sidebar_tree]
+@[export leanpdf_lean_sidebar_tree]
 def tree (a : ByteArray) : ByteArray :=
   let n := min (Flat.getU64 a 0) (a.size / 16)
   let xs := nums a 1 (2 * n)
@@ -206,9 +206,9 @@ def tree (a : ByteArray) : ByteArray :=
   [0, 1, 1, 1, 1, 0, 2, 0, 0, 0, 0, 0]
 
 /-- **What an outline item does, in words** (`Links.describe`, the status text of an item that
-is not followed): `kind` is the C `safepdf_action_kind` (0 go to page `page`, 1 URI `text`,
+is not followed): `kind` is the C `leanpdf_action_kind` (0 go to page `page`, 1 URI `text`,
 2 bad page, 3 unresolved name `text`, 4 other action `text`, 5 none). -/
-@[export safepdf_lean_action_describe]
+@[export leanpdf_lean_action_describe]
 def describe (labels : Array String) (n : USize) (kind : UInt8) (page : USize) (text : String) :
     String :=
   let a : Links.Action := match kind.toNat with
@@ -228,7 +228,7 @@ def describe (labels : Array String) (n : USize) (kind : UInt8) (page : USize) (
 /-- **Why a chosen file cannot take an attachment** (`Attach.targetProblem`, task 9.r6's rules):
 flags bit 0 a folder, bit 1 exists, bit 2 the file is writable, bit 3 its folder is writable,
 bit 4 it is the opened document. `""` when it can. -/
-@[export safepdf_lean_attachment_target_problem]
+@[export leanpdf_lean_attachment_target_problem]
 def targetProblem (name : String) (flags : UInt32) : String :=
   let f (k : UInt32) : Bool := flags &&& (1 <<< k) != 0
   (Attach.targetProblem name (f 0) (f 1) (f 2) (f 3) (f 4)).getD ""
@@ -240,7 +240,7 @@ def targetProblem (name : String) (flags : UInt32) : String :=
 /-- The size column after decoding an attachment for saving (`Attach.sizeColumn` with the
 probe's outcome) — `listed` is the size known without decoding (`has` 0: none), `stream`
 whether it has an embedded stream, `ok` whether decoding succeeded and `n` the decoded size. -/
-@[export safepdf_lean_attachment_size_after]
+@[export leanpdf_lean_attachment_size_after]
 def sizeAfter (has : UInt8) (listed : UInt64) (stream ok : UInt8) (n : UInt64) : String :=
   let a : Doc.Attachments.Attachment :=
     { name := "", fileName := "", size := if has != 0 then some listed.toNat else none,
@@ -278,7 +278,7 @@ def identityLine (path : Option String) (inMemory : Bool) : String :=
   library, not from a file) - this line is drawn by SafePDF, never by the document"
 
 /-- `identityLine` for the C side: `has` 0 means no document. -/
-@[export safepdf_lean_identity_line]
+@[export leanpdf_lean_identity_line]
 def identity (path : String) (has inMemory : UInt8) : String :=
   identityLine (if has != 0 then some path else none) (inMemory != 0)
 

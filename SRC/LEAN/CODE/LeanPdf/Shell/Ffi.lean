@@ -9,13 +9,13 @@ and §8 (the shell is unverified and replaceable; the core as a library is the d
 
 This Shell module (unverified; `IO` allowed) is the root of the `LeanPdfFfi` library: it
 imports the document layer of the C API v2 so that `lake build macosFfi` archives it, and
-exports the one helper the C shim (`SRC/NATIVE/macos/safepdf_core.c`) uses for every `IO` error. The
-exports are **not** the public C API: `SRC/NATIVE/macos/safepdf_core.c` wraps them into plain C functions
-(`SRC/NATIVE/macos/safepdf_core.h`) and hides every `lean_object`. Every object parameter is **owned**
+exports the one helper the C shim (`SRC/NATIVE/macos/leanpdf_core.c`) uses for every `IO` error. The
+exports are **not** the public C API: `SRC/NATIVE/macos/leanpdf_core.c` wraps them into plain C functions
+(`SRC/NATIVE/macos/leanpdf_core.h`) and hides every `lean_object`. Every object parameter is **owned**
 (Lean v4.36 rejects `@&` on `@[export]`), and every result is owned by the caller.
 
 * `LeanPdf.Shell.Ffi.V2` — the document layer over the confined worker (refcounted handles,
-  asynchronous requests through `Worker.Session`, completion through the `safepdf_c_deliver`
+  asynchronous requests through `Worker.Session`, completion through the `leanpdf_c_deliver`
   callback, page geometry for layout).
 * `LeanPdf.Shell.Ffi.Sidebar` — the sidebar's rules (panels, page mode, thumbnails, outline
   tree, attachment save targets) and the 12.5 identity line (task 11.3d2).
@@ -31,7 +31,7 @@ now compares it with `V2.testRender` (the same verified renderer, in this proces
 namespace LeanPdf.Shell.Ffi
 
 /-- The text of an `IO` error thrown by an export (every `IO` export of the C API). -/
-@[export safepdf_lean_error_text]
+@[export leanpdf_lean_error_text]
 def errorText (e : IO.Error) : String := toString e
 
 end LeanPdf.Shell.Ffi

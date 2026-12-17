@@ -138,7 +138,7 @@ package «safe-pdf» where
   version := appVersion
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
   -- macOS: compile Lean's C output for the app's minimum, macOS 15 (decided 2026-11-24, task
-  -- 11.6a), so `libsafepdfffi.a` links into `SafePdf.app` without "built for newer macOS"
+  -- 11.6a), so `libleanpdfffi.a` links into `SafePdf.app` without "built for newer macOS"
   -- warnings; no effect elsewhere.
   moreLeancArgs := if System.Platform.isOSX then #["-mmacosx-version-min=15.0"] else #[]
 
@@ -376,7 +376,7 @@ lean_lib LeanPdfFfi where
   srcDir := "SRC/LEAN/CODE"
   roots := ffiModules
 
-/-- `libsafepdfffi.a`: the object files of the `ffiModules` and of every module they import
+/-- `libleanpdfffi.a`: the object files of the `ffiModules` and of every module they import
 (the closure Lake would link into an executable, without duplicates), for `SRC/NATIVE/macos/build.sh` to
 link with Lean's runtime libraries. -/
 target macosFfi pkg : FilePath := do
@@ -387,7 +387,7 @@ target macosFfi pkg : FilePath := do
   (Job.collectArray infos).bindM fun is => do
     let objs := is.foldl (fun acc i => i.objs.foldl
       (fun a o => if a.contains o then a else a.push o) acc) #[]
-    buildStaticLib (pkg.staticLibDir / "libsafepdfffi.a") (objs.map pure)
+    buildStaticLib (pkg.staticLibDir / "libleanpdfffi.a") (objs.map pure)
 
 /-! ## Platform viewer selection (task 11.4; not default targets)
 
@@ -402,7 +402,7 @@ target macosFfi pkg : FilePath := do
 then runs `SRC/NATIVE/macos/build.sh` with `SAFEPDF_MACOS_LAKE_DONE=1` (the script then skips its own
 `lake build` step, so no `lake build` runs inside this one). `SRC/NATIVE/macos/build.sh` stays the single
 source of the clang/swiftc flags; it also writes `SRC/NATIVE/macos/build/safepdf-mac`,
-`SRC/NATIVE/macos/build/safepdf_core.o` and `SRC/NATIVE/macos/build/core_test`. Not traced: the script runs on every
+`SRC/NATIVE/macos/build/leanpdf_core.o` and `SRC/NATIVE/macos/build/core_test`. Not traced: the script runs on every
 `lake build macosApp`. Off macOS this target fails before building anything. -/
 target macosApp pkg : FilePath := do
   unless Platform.isOSX do

@@ -4,7 +4,7 @@
 //
 // The flow is the Tk viewer's (LeanPdf/Shell/App/Viewer.lean: save, overwriteInto, saveAsOnce,
 // saveAs, saveTo, afterWrite, checkTarget, dialogDirOf, confirmDiscard, importXfdf, exportXfdf),
-// step for step; every rule and text comes from the exported Lean code (safepdf_marks.h:
+// step for step; every rule and text comes from the exported Lean code (leanpdf_marks.h:
 // save_route, disk_state, write_problem, target_problem, the questions and their buttons,
 // unsaved_answer, close_goes_on, default_target, with_ext, dialog_dir, saved_status,
 // import_status, tmp_name, save_build with its checks and notes, xfdf_export / _import). This
@@ -15,13 +15,13 @@
 // SecRandomCopyBytes; without them nothing is saved (the store also refuses, ERR_NEED_SEED).
 // The bytes are never logged and are zeroed after the call.
 // Output budget (task 12.3b): the Tk viewer reserves a save's output in its 192 MiB work pool
-// (Viewer.withOutput); here the pool's ceiling (safepdf_marks_output_ceiling) is the
+// (Viewer.withOutput); here the pool's ceiling (leanpdf_marks_output_ceiling) is the
 // `max_output` of a save, and half of it that of an XFDF export (Tk reserves twice the
 // export's estimate: the text and its UTF-8 bytes).
 
 import AppKit
 import Security
-import SafePdfC
+import LeanPdfC
 import UniformTypeIdentifiers
 
 /// A dialog button: its key (Save.*Buttons: "save", "dontsave", "overwrite", "saveas",
@@ -57,12 +57,12 @@ struct DialogButton: Equatable {
     func reopenAfterSave(_ url: URL, keep: KeptView?) -> Bool
 }
 
-/// A built save (safepdf_save_result, freed with this object).
+/// A built save (leanpdf_save_result, freed with this object).
 final class BuiltSave {
-    private var r: safepdf_save_result
+    private var r: leanpdf_save_result
 
-    init(_ r: safepdf_save_result) { self.r = r }
-    deinit { safepdf_free_save_result(&r) }
+    init(_ r: leanpdf_save_result) { self.r = r }
+    deinit { leanpdf_free_save_result(&r) }
 
     var data: Data {
         guard let b = r.bytes else { return Data() }
@@ -80,7 +80,7 @@ final class BuiltSave {
 
     /// The status after it was written to `path` (Save.savedStatus).
     func status(path: String) -> String {
-        Core.take(safepdf_marks_saved_status(path, &r)) ?? "saved to \(path)"
+        Core.take(leanpdf_marks_saved_status(path, &r)) ?? "saved to \(path)"
     }
 }
 
@@ -156,17 +156,17 @@ struct WriteError: Error { let message: String }
         let dir = dirOf(path)
         let usable = isDir(dir) && (writable(dir) || !write)
         let home = ProcessInfo.processInfo.environment["HOME"] ?? ""
-        let d = Core.take(safepdf_marks_dialog_dir(dir, usable ? 1 : 0, home)) ?? dir
+        let d = Core.take(leanpdf_marks_dialog_dir(dir, usable ? 1 : 0, home)) ?? dir
         return URL(fileURLWithPath: d, isDirectory: true)
     }
 
     /// A message on one line (Save.oneLine).
-    static func oneLine(_ s: String) -> String { Core.take(safepdf_marks_one_line(s)) ?? s }
+    static func oneLine(_ s: String) -> String { Core.take(leanpdf_marks_one_line(s)) ?? s }
 
-    /// The buttons of a dialog (SAFEPDF_DIALOG_*) in the macOS order.
+    /// The buttons of a dialog (LEANPDF_DIALOG_*) in the macOS order.
     static func buttons(_ dialog: Int32) -> [DialogButton] {
-        var b = safepdf_dialog_buttons()
-        guard safepdf_marks_dialog_buttons(dialog, 1, &b) == 0 else { return [] }
+        var b = leanpdf_dialog_buttons()
+        guard leanpdf_marks_dialog_buttons(dialog, 1, &b) == 0 else { return [] }
         let keys = withUnsafeBytes(of: b.key) { Array($0) }
         let labels = withUnsafeBytes(of: b.label) { Array($0) }
         func str(_ bytes: [UInt8], _ i: Int, _ w: Int) -> String {
@@ -187,17 +187,17 @@ struct WriteError: Error { let message: String }
     }
 
     /// The opened file on disk against the bytes the store was opened from (Save.diskStateAt):
-    /// SAFEPDF_DISK_*.
+    /// LEANPDF_DISK_*.
     static func diskState(_ m: MarksModel, path: String) -> Int32 {
         guard let d = readCapped(path, cap: m.originalSize + 1) else {
-            return safepdf_marks_disk_state(m.handle, nil, 0)
+            return leanpdf_marks_disk_state(m.handle, nil, 0)
         }
         return d.withUnsafeBytes { raw in
             let p = raw.bindMemory(to: UInt8.self).baseAddress
             // An empty read is still "read": a non-NULL pointer with length 0.
             var zero: UInt8 = 0
-            return p.map { safepdf_marks_disk_state(m.handle, $0, raw.count) }
-                ?? safepdf_marks_disk_state(m.handle, &zero, 0)
+            return p.map { leanpdf_marks_disk_state(m.handle, $0, raw.count) }
+                ?? leanpdf_marks_disk_state(m.handle, &zero, 0)
         }
     }
 
@@ -209,7 +209,7 @@ struct WriteError: Error { let message: String }
                             kind: FilesTouched.Kind = .saved) throws(WriteError) {
         let dir = dirOf(target)
         let stamp = DispatchTime.now().uptimeNanoseconds
-        guard let name = Core.take(safepdf_marks_tmp_name(base(target), stamp)) else {
+        guard let name = Core.take(leanpdf_marks_tmp_name(base(target), stamp)) else {
             throw WriteError(message: "no temporary file name")
         }
         let tmp = (dir as NSString).appendingPathComponent(name)
@@ -251,7 +251,7 @@ struct WriteError: Error { let message: String }
 
     // MARK: building
 
-    /// Builds the bytes Save writes (safepdf_marks_save_build: C7, strict reopen, read-back of
+    /// Builds the bytes Save writes (leanpdf_marks_save_build: C7, strict reopen, read-back of
     /// every mark; fresh IVs for an encrypted document; the output ceiling). On failure the pill
     /// says why (`prefix` names the target), a certified document's refusal is a sheet that
     /// offers the XFDF export instead; nil.
@@ -268,19 +268,19 @@ struct WriteError: Error { let message: String }
             // The seed is never kept or logged.
             for i in seed.indices { seed[i] = 0 }
         }
-        var r = safepdf_save_result()
+        var r = leanpdf_save_result()
         var err: UnsafeMutablePointer<CChar>? = nil
-        let ceiling = safepdf_marks_output_ceiling()
+        let ceiling = leanpdf_marks_output_ceiling()
         let rc: Int32 = seed.withUnsafeBufferPointer { b in
-            safepdf_marks_save_build(m.handle, b.count > 0 ? b.baseAddress : nil, b.count, nil, ceiling, &r, &err)
+            leanpdf_marks_save_build(m.handle, b.count > 0 ? b.baseAddress : nil, b.count, nil, ceiling, &r, &err)
         }
-        if rc == Int32(SAFEPDF_SAVE_OK) {
+        if rc == Int32(LEANPDF_SAVE_OK) {
             if let err { free(err) }
             return BuiltSave(r)
         }
         let msg = Core.take(err) ?? "the save failed (\(rc))"
         status("\(prefix): \(msg)")
-        if rc == Int32(SAFEPDF_SAVE_ERR_CERTIFIED) {
+        if rc == Int32(LEANPDF_SAVE_ERR_CERTIFIED) {
             // /DocMDP P1/P2: refused; the marks can still leave as XFDF (Save.certifiedRefusal).
             dialogs.choose("This document cannot be saved with marks", msg,
                            buttons: [DialogButton(key: "cancel", label: "OK"),
@@ -302,15 +302,15 @@ struct WriteError: Error { let message: String }
         guard let doc = host?.pdf, let m = model else { done(false); return }
         let path = doc.url.path
         let st = m.state
-        let route = safepdf_marks_save_route(st.dirty, 0, 0, (confirmed || isOwn(path)) ? 1 : 0)
+        let route = leanpdf_marks_save_route(st.dirty, 0, 0, (confirmed || isOwn(path)) ? 1 : 0)
         switch route {
-        case Int32(SAFEPDF_ROUTE_NOTHING):
+        case Int32(LEANPDF_ROUTE_NOTHING):
             status("no unsaved marks: nothing to save")
             done(true)
-        case Int32(SAFEPDF_ROUTE_SAVE_AS):
+        case Int32(LEANPDF_ROUTE_SAVE_AS):
             saveAs(done: done)
-        case Int32(SAFEPDF_ROUTE_OVERWRITE), Int32(SAFEPDF_ROUTE_OVERWRITE_ASK):
-            overwriteInto(path, ask: route == Int32(SAFEPDF_ROUTE_OVERWRITE_ASK)) { [weak self] r in
+        case Int32(LEANPDF_ROUTE_OVERWRITE), Int32(LEANPDF_ROUTE_OVERWRITE_ASK):
+            overwriteInto(path, ask: route == Int32(LEANPDF_ROUTE_OVERWRITE_ASK)) { [weak self] r in
                 if let r { done(r) } else { self?.saveAs(done: done) ?? done(false) }
             }
         default:
@@ -332,15 +332,15 @@ struct WriteError: Error { let message: String }
         let real = Self.resolved(path)
         let dir = Self.dirOf(real)
         if Self.exists(real),
-           let p = Core.take(safepdf_marks_write_problem(name, Self.writable(real) ? 1 : 0, Self.writable(dir) ? 1 : 0)) {
+           let p = Core.take(leanpdf_marks_write_problem(name, Self.writable(real) ? 1 : 0, Self.writable(dir) ? 1 : 0)) {
             status("cannot save: \(p)")
             done(false)
             return
         }
         let changed: (Int32) -> Void = { [weak self] ds in
             guard let self else { done(false); return }
-            let q = Core.take(safepdf_marks_changed_question(name, ds)) ?? ""
-            self.dialogs.choose("File changed on disk", q, buttons: Self.buttons(Int32(SAFEPDF_DIALOG_CHANGED)),
+            let q = Core.take(leanpdf_marks_changed_question(name, ds)) ?? ""
+            self.dialogs.choose("File changed on disk", q, buttons: Self.buttons(Int32(LEANPDF_DIALOG_CHANGED)),
                                 dflt: "saveas") { [weak self] key in
                 if key == "saveas" { done(nil); return }
                 self?.status("not saved: \(name) changed on disk since it was opened; nothing was written (Save As… writes a new file)")
@@ -348,12 +348,12 @@ struct WriteError: Error { let message: String }
             }
         }
         let d0 = Self.diskState(m, path: real)
-        if d0 != Int32(SAFEPDF_DISK_SAME) { changed(d0); return }
+        if d0 != Int32(LEANPDF_DISK_SAME) { changed(d0); return }
         let keep = pv.keptView
         let write: () -> Void = { [weak self] in
             guard let self else { done(false); return }
             let d1 = Self.diskState(m, path: real)
-            if d1 != Int32(SAFEPDF_DISK_SAME) { changed(d1); return }
+            if d1 != Int32(LEANPDF_DISK_SAME) { changed(d1); return }
             self.status("saving to \(path)...")
             do {
                 try Self.writeAtomic(real, built.data)
@@ -366,8 +366,8 @@ struct WriteError: Error { let message: String }
             done(true)
         }
         guard ask else { write(); return }
-        let q = Core.take(safepdf_marks_overwrite_question(m.handle, name)) ?? ""
-        dialogs.choose("Save", q, buttons: Self.buttons(Int32(SAFEPDF_DIALOG_OVERWRITE)), dflt: "overwrite") { [weak self] key in
+        let q = Core.take(leanpdf_marks_overwrite_question(m.handle, name)) ?? ""
+        dialogs.choose("Save", q, buttons: Self.buttons(Int32(LEANPDF_DIALOG_OVERWRITE)), dflt: "overwrite") { [weak self] key in
             if key == "saveas" { done(nil); return }
             if key != "overwrite" {
                 self?.status("save cancelled")
@@ -411,7 +411,7 @@ struct WriteError: Error { let message: String }
     func saveAsOnce(done: @escaping @MainActor (Bool?) -> Void) {
         guard let doc = host?.pdf, model != nil else { done(false); return }
         let path = doc.url.path
-        let proposal = Core.take(safepdf_marks_default_target(path)) ?? path
+        let proposal = Core.take(leanpdf_marks_default_target(path)) ?? path
         dialogs.saveURL("Save As", directory: Self.dialogDir(of: path), name: Self.base(proposal), type: .pdf) { [weak self] chosen in
             guard let self else { done(false); return }
             guard let chosen else {
@@ -426,7 +426,7 @@ struct WriteError: Error { let message: String }
                         self.overwriteInto(path, ask: false, done: done)
                         return
                     }
-                    let q = Core.take(safepdf_marks_opened_overwrite_question(Self.base(path))) ?? ""
+                    let q = Core.take(leanpdf_marks_opened_overwrite_question(Self.base(path))) ?? ""
                     self.dialogs.yesNo("Save As", q) { [weak self] yes in
                         guard let self else { done(false); return }
                         if !yes {
@@ -468,7 +468,7 @@ struct WriteError: Error { let message: String }
     /// opened document itself (Save.targetProblem). `done(nil)`: nothing is written.
     func checkTarget(_ chosen: String, ext: String, export: Bool, done: @escaping @MainActor (String?) -> Void) {
         let what = export ? "export" : "save"
-        let target = Core.take(safepdf_marks_with_ext(chosen, ext)) ?? chosen
+        let target = Core.take(leanpdf_marks_with_ext(chosen, ext)) ?? chosen
         let name = Self.base(target)
         let rest: () -> Void = { [weak self] in
             guard let self else { done(nil); return }
@@ -478,7 +478,7 @@ struct WriteError: Error { let message: String }
             let dw = Self.writable(Self.dirOf(target))
             var opened = false
             if export, let pdf = self.host?.pdf { opened = Self.samePath(target, pdf.url.path) }
-            if let p = Core.take(safepdf_marks_target_problem(name, isDir ? 1 : 0, ex ? 1 : 0, fw ? 1 : 0,
+            if let p = Core.take(leanpdf_marks_target_problem(name, isDir ? 1 : 0, ex ? 1 : 0, fw ? 1 : 0,
                                                               dw ? 1 : 0, opened ? 1 : 0)) {
                 self.status("cannot \(what): \(p)")
                 done(nil)
@@ -487,7 +487,7 @@ struct WriteError: Error { let message: String }
             done(target)
         }
         if target != chosen && Self.exists(target) {
-            let q = Core.take(safepdf_marks_replace_question(name)) ?? ""
+            let q = Core.take(leanpdf_marks_replace_question(name)) ?? ""
             dialogs.yesNo(export ? "Export Annotations" : "Save As", q) { [weak self] yes in
                 if !yes {
                     self?.status("\(what) cancelled")
@@ -511,14 +511,14 @@ struct WriteError: Error { let message: String }
         guard let doc = host?.pdf, let m = model, m.state.dirty != 0 else { done(true); return }
         let path = doc.url.path
         let name = Self.base(path)
-        let q = Core.take(safepdf_marks_unsaved_question(m.handle, name, what, 0, 0, isOwn(path) ? 0 : 1)) ?? ""
-        dialogs.choose("Unsaved marks", q, buttons: Self.buttons(Int32(SAFEPDF_DIALOG_UNSAVED)), dflt: "save") { [weak self] key in
+        let q = Core.take(leanpdf_marks_unsaved_question(m.handle, name, what, 0, 0, isOwn(path) ? 0 : 1)) ?? ""
+        dialogs.choose("Unsaved marks", q, buttons: Self.buttons(Int32(LEANPDF_DIALOG_UNSAVED)), dflt: "save") { [weak self] key in
             guard let self else { done(false); return }
-            let ans = safepdf_marks_unsaved_answer(key)
+            let ans = leanpdf_marks_unsaved_answer(key)
             let finish: @MainActor (Bool) -> Void = { [weak self] saved in
-                let go = safepdf_marks_close_goes_on(1, ans, saved ? 1 : 0) != 0
+                let go = leanpdf_marks_close_goes_on(1, ans, saved ? 1 : 0) != 0
                 if !go, let self {
-                    if ans == Int32(SAFEPDF_ANSWER_CANCEL) {
+                    if ans == Int32(LEANPDF_ANSWER_CANCEL) {
                         self.status("\(what) cancelled: there are unsaved marks")
                     } else {
                         self.status("\(self.lastStatus); \(what) cancelled")
@@ -526,7 +526,7 @@ struct WriteError: Error { let message: String }
                 }
                 done(go)
             }
-            if ans == Int32(SAFEPDF_ANSWER_SAVE) { self.save(confirmed: true, done: finish) } else { finish(false) }
+            if ans == Int32(LEANPDF_ANSWER_SAVE) { self.save(confirmed: true, done: finish) } else { finish(false) }
         }
     }
 
@@ -550,16 +550,16 @@ struct WriteError: Error { let message: String }
             self.checkTarget(chosen.path, ext: "xfdf", export: true) { [weak self] target in
                 guard let self, let target, let m = self.model else { return }
                 let name = Self.base(target)
-                var out = safepdf_marks_bytes()
+                var out = leanpdf_marks_bytes()
                 var err: UnsafeMutablePointer<CChar>? = nil
                 // Tk reserves twice the estimate (the text and its UTF-8 bytes) in its pool.
-                let ceiling = safepdf_marks_output_ceiling() / 2
-                guard safepdf_marks_xfdf_export(m.handle, Self.base(pdf), nil, ceiling, &out, &err) == 0 else {
+                let ceiling = leanpdf_marks_output_ceiling() / 2
+                guard leanpdf_marks_xfdf_export(m.handle, Self.base(pdf), nil, ceiling, &out, &err) == 0 else {
                     self.status("cannot export to \(name): \(Core.take(err) ?? "the export failed")")
                     return
                 }
                 if let err { free(err) }
-                defer { safepdf_free_marks_bytes(&out) }
+                defer { leanpdf_free_marks_bytes(&out) }
                 let data = out.data.map { Data(bytes: $0, count: out.size) } ?? Data()
                 do {
                     try Self.writeAtomic(target, data, kind: .exported)
@@ -570,7 +570,7 @@ struct WriteError: Error { let message: String }
             }
         }
         if let url { go(url); return }
-        let proposal = Core.take(safepdf_marks_xfdf_target(pdf)) ?? "annotations.xfdf"
+        let proposal = Core.take(leanpdf_marks_xfdf_target(pdf)) ?? "annotations.xfdf"
         dialogs.saveURL("Export Annotations", directory: Self.dialogDir(of: pdf), name: Self.base(proposal),
                         type: Self.xfdfType, done: go)
     }

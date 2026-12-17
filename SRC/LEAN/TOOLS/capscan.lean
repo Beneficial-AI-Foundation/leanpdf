@@ -36,7 +36,7 @@ For each executable the scan imports its root module's environment and walks the
 reachable from:
 * `main`;
 * every `@[export]` declared in a project module of that environment (C code calls it: the Tk
-  shim's `safepdf_gui_dispatch`);
+  shim's `leanpdf_gui_dispatch`);
 * every `initialize`/`[init]` function declared in a project or **dependency** module of that
   environment (they run at startup whether or not `main` reaches them; dependencies since task
   22.6);
@@ -92,7 +92,7 @@ fails the scan, so the list only shrinks honestly. **It must be empty at M17.**
 
 ## The C API (task 18.4)
 
-The `LeanPdfFfi` exports are called straight from C (`SRC/NATIVE/macos/safepdf_core.c`); they are plain
+The `LeanPdfFfi` exports are called straight from C (`SRC/NATIVE/macos/leanpdf_core.c`); they are plain
 `IO`, not `App` programs, so no reference monitor stands in front of them and the "only through
 `Run`" rule does not describe them. Instead each export's effects are **recorded**:
 `SRC/TOOLS/capscan-ffi-policy.txt` gives, per C symbol, the capability classes it may reach

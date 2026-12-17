@@ -56,30 +56,30 @@ open LeanPdf LeanPdf.Shell.Worker
 
 /-- Raw binding (probe object only): connect to 127.0.0.1:`port`; `"ok: connected"` or the
 failing call and error. -/
-@[extern "safepdf_probe_tcp"]
+@[extern "leanpdf_probe_tcp"]
 opaque probeTcp (port : UInt32) : IO String
 
 /-- Raw binding (probe object only): listen on an ephemeral 127.0.0.1 port (close-on-exec);
 the port, or 0. -/
-@[extern "safepdf_probe_listen"]
+@[extern "leanpdf_probe_listen"]
 opaque listen : IO UInt32
 
 /-- Raw binding (probe object only, task 18.1): read `RLIMIT_CPU` of process `pid` (0: the
 caller) with `prlimit64`, changing nothing; `"ok: soft S, hard H"`, `"denied: EPERM"` (or
 another error), or `"skip: …"` off Linux. -/
-@[extern "safepdf_probe_prlimit"]
+@[extern "leanpdf_probe_prlimit"]
 opaque probePrlimit (pid : UInt32) : IO String
 
 /-- Raw binding (probe object only, task 20.4): open process `pid` with `PROCESS_VM_READ |
 PROCESS_QUERY_INFORMATION`; `"ok: opened"`, `"denied: …"`, or `"skip: …"` off Windows. -/
-@[extern "safepdf_probe_open_process"]
+@[extern "leanpdf_probe_open_process"]
 opaque probeOpenProcess (pid : UInt32) : IO String
 
 /-- Raw binding (probe object only, task 20.4): make the Windows stage 1 leave part of the
 confinement out (1: no AppContainer, 2: one capability, 3: no UI restrictions), so that the
 worker must refuse to serve. `false` when `kind` is unknown or the platform has no such
 switch (everywhere but Windows). -/
-@[extern "safepdf_probe_weaken"]
+@[extern "leanpdf_probe_weaken"]
 opaque probeWeaken (kind : UInt32) : IO Bool
 
 /-- The environment variable the parent holds and the confined child must not see. -/

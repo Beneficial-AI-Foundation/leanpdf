@@ -13,7 +13,7 @@
 // decision 1 (enabled rules from the exported Menu.Ctx table).
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation,
     NSToolbarItemValidation, SafePdfCommandTarget, ZoomPresetTarget, ViewChoiceTarget, MarksCommandTarget,
@@ -267,15 +267,15 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     // MARK: chrome states
 
     /// What the enabled rules look at (Viewer.menuCtx): first and last spread, history.
-    private func context() -> safepdf_ctx {
+    private func context() -> leanpdf_ctx {
         var c = Self.context(pdf: pdf, pages: pages)
         if c.has_doc { c.has_outline = sidebar.content.has_outline }
         return c
     }
 
     /// Menu.Ctx of a page view (the self-test checks it without a window).
-    static func context(pdf: Document?, pages: PageViewController) -> safepdf_ctx {
-        var c = safepdf_ctx()
+    static func context(pdf: Document?, pages: PageViewController) -> leanpdf_ctx {
+        var c = leanpdf_ctx()
         if let doc = pdf, doc.pageCount > 0 {
             let page = pages.canvas.currentPage
             c.has_doc = true
@@ -307,7 +307,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         return text + (pages.shownPct.map { " · \($0)%" } ?? "")
     }
 
-    /// Recomputes enabled states (safepdf_view_states), the page field, the view-mode and zoom
+    /// Recomputes enabled states (leanpdf_view_states), the page field, the view-mode and zoom
     /// drop-downs and the subtitle.
     func updateChrome() {
         states = Chrome.states(context())
@@ -373,10 +373,10 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     @discardableResult
     func run(_ cmd: Int) -> Bool {
         if let ed = fieldEditor {
-            if cmd == Commands.id(SAFEPDF_CMD_COPY) { ed.copy(nil); return true }
-            if cmd == Commands.id(SAFEPDF_CMD_SELECT_ALL) { ed.selectAll(nil); return true }
-            if cmd == Commands.id(SAFEPDF_CMD_UNDO) { ed.undoManager?.undo(); return true }
-            if cmd == Commands.id(SAFEPDF_CMD_REDO) { ed.undoManager?.redo(); return true }
+            if cmd == Commands.id(LEANPDF_CMD_COPY) { ed.copy(nil); return true }
+            if cmd == Commands.id(LEANPDF_CMD_SELECT_ALL) { ed.selectAll(nil); return true }
+            if cmd == Commands.id(LEANPDF_CMD_UNDO) { ed.undoManager?.undo(); return true }
+            if cmd == Commands.id(LEANPDF_CMD_REDO) { ed.undoManager?.redo(); return true }
         }
         guard isEnabled(cmd) else { return false }
         guard pdf != nil else {
@@ -385,21 +385,21 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         }
         guard Self.perform(cmd, pages: pages) else {
             switch cmd {
-            case Commands.id(SAFEPDF_CMD_CLOSE):
+            case Commands.id(LEANPDF_CMD_CLOSE):
                 window?.performClose(nil)
-            case Commands.id(SAFEPDF_CMD_OUTLINE):
+            case Commands.id(LEANPDF_CMD_OUTLINE):
                 toggleSidebarPanel()
-            case Commands.id(SAFEPDF_CMD_GOTO_PAGE):
+            case Commands.id(LEANPDF_CMD_GOTO_PAGE):
                 chromeToolbar?.focusPageField(in: window)
-            case Commands.id(SAFEPDF_CMD_FIND):
+            case Commands.id(LEANPDF_CMD_FIND):
                 chromeToolbar?.focusSearch(in: window)
-            case Commands.id(SAFEPDF_CMD_SAVE):
+            case Commands.id(LEANPDF_CMD_SAVE):
                 saver.save()
-            case Commands.id(SAFEPDF_CMD_SAVE_AS):
+            case Commands.id(LEANPDF_CMD_SAVE_AS):
                 saver.saveAs()
-            case Commands.id(SAFEPDF_CMD_EXPORT_XFDF):
+            case Commands.id(LEANPDF_CMD_EXPORT_XFDF):
                 saver.exportXfdf()
-            case Commands.id(SAFEPDF_CMD_IMPORT_XFDF):
+            case Commands.id(LEANPDF_CMD_IMPORT_XFDF):
                 saver.importXfdf()
             default:
                 AppDelegate.shared?.perform(cmd)
@@ -417,53 +417,53 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         guard let doc = pages.canvas.document else { return false }
         var modes = pages.canvas.modes
         switch cmd {
-        case Commands.id(SAFEPDF_CMD_NEXT_PAGE), Commands.id(SAFEPDF_CMD_PREV_PAGE):
+        case Commands.id(LEANPDF_CMD_NEXT_PAGE), Commands.id(LEANPDF_CMD_PREV_PAGE):
             guard let info = pages.spreadInfo else { return true }
-            pages.goTo(cmd == Commands.id(SAFEPDF_CMD_NEXT_PAGE) ? info.next_page : info.prev_page)
-        case Commands.id(SAFEPDF_CMD_FIRST_PAGE):
+            pages.goTo(cmd == Commands.id(LEANPDF_CMD_NEXT_PAGE) ? info.next_page : info.prev_page)
+        case Commands.id(LEANPDF_CMD_FIRST_PAGE):
             pages.goTo(0)
-        case Commands.id(SAFEPDF_CMD_LAST_PAGE):
+        case Commands.id(LEANPDF_CMD_LAST_PAGE):
             pages.goTo(max(0, doc.pageCount - 1))
-        case Commands.id(SAFEPDF_CMD_BACK), Commands.id(SAFEPDF_CMD_FORWARD):
-            pages.historyMove(back: cmd == Commands.id(SAFEPDF_CMD_BACK))
-        case Commands.id(SAFEPDF_CMD_SCROLL_PAGE), Commands.id(SAFEPDF_CMD_SCROLL_VERTICAL):
-            modes.scroll = cmd == Commands.id(SAFEPDF_CMD_SCROLL_PAGE)
-                ? SAFEPDF_SCROLL_PAGE.rawValue : SAFEPDF_SCROLL_VERTICAL.rawValue
+        case Commands.id(LEANPDF_CMD_BACK), Commands.id(LEANPDF_CMD_FORWARD):
+            pages.historyMove(back: cmd == Commands.id(LEANPDF_CMD_BACK))
+        case Commands.id(LEANPDF_CMD_SCROLL_PAGE), Commands.id(LEANPDF_CMD_SCROLL_VERTICAL):
+            modes.scroll = cmd == Commands.id(LEANPDF_CMD_SCROLL_PAGE)
+                ? LEANPDF_SCROLL_PAGE.rawValue : LEANPDF_SCROLL_VERTICAL.rawValue
             pages.setModes(modes)
-        case Commands.id(SAFEPDF_CMD_SPREAD_NONE):
-            modes.spread = SAFEPDF_SPREAD_NONE.rawValue
+        case Commands.id(LEANPDF_CMD_SPREAD_NONE):
+            modes.spread = LEANPDF_SPREAD_NONE.rawValue
             pages.setModes(modes)
-        case Commands.id(SAFEPDF_CMD_SPREAD_ODD):
-            modes.spread = SAFEPDF_SPREAD_ODD.rawValue
+        case Commands.id(LEANPDF_CMD_SPREAD_ODD):
+            modes.spread = LEANPDF_SPREAD_ODD.rawValue
             pages.setModes(modes)
-        case Commands.id(SAFEPDF_CMD_SPREAD_EVEN):
-            modes.spread = SAFEPDF_SPREAD_EVEN.rawValue
+        case Commands.id(LEANPDF_CMD_SPREAD_EVEN):
+            modes.spread = LEANPDF_SPREAD_EVEN.rawValue
             pages.setModes(modes)
-        case Commands.id(SAFEPDF_CMD_ZOOM_IN), Commands.id(SAFEPDF_CMD_ZOOM_OUT):
-            pages.step(zoomIn: cmd == Commands.id(SAFEPDF_CMD_ZOOM_IN))
-        case Commands.id(SAFEPDF_CMD_ACTUAL_SIZE):
-            pages.setZoom(safepdf_zoom_choice(kind: SAFEPDF_ZOOM_ACTUAL.rawValue, pct: 0))
-        case Commands.id(SAFEPDF_CMD_FIT_PAGE):
-            pages.setZoom(safepdf_zoom_choice(kind: SAFEPDF_ZOOM_PAGE_FIT.rawValue, pct: 0))
-        case Commands.id(SAFEPDF_CMD_FIT_WIDTH):
-            pages.setZoom(safepdf_zoom_choice(kind: SAFEPDF_ZOOM_PAGE_WIDTH.rawValue, pct: 0))
-        case Commands.id(SAFEPDF_CMD_ROTATE_CW), Commands.id(SAFEPDF_CMD_ROTATE_CCW):
-            pages.rotate(clockwise: cmd == Commands.id(SAFEPDF_CMD_ROTATE_CW))
-        case Commands.id(SAFEPDF_CMD_COPY):
+        case Commands.id(LEANPDF_CMD_ZOOM_IN), Commands.id(LEANPDF_CMD_ZOOM_OUT):
+            pages.step(zoomIn: cmd == Commands.id(LEANPDF_CMD_ZOOM_IN))
+        case Commands.id(LEANPDF_CMD_ACTUAL_SIZE):
+            pages.setZoom(leanpdf_zoom_choice(kind: LEANPDF_ZOOM_ACTUAL.rawValue, pct: 0))
+        case Commands.id(LEANPDF_CMD_FIT_PAGE):
+            pages.setZoom(leanpdf_zoom_choice(kind: LEANPDF_ZOOM_PAGE_FIT.rawValue, pct: 0))
+        case Commands.id(LEANPDF_CMD_FIT_WIDTH):
+            pages.setZoom(leanpdf_zoom_choice(kind: LEANPDF_ZOOM_PAGE_WIDTH.rawValue, pct: 0))
+        case Commands.id(LEANPDF_CMD_ROTATE_CW), Commands.id(LEANPDF_CMD_ROTATE_CCW):
+            pages.rotate(clockwise: cmd == Commands.id(LEANPDF_CMD_ROTATE_CW))
+        case Commands.id(LEANPDF_CMD_COPY):
             pages.text.copy()
-        case Commands.id(SAFEPDF_CMD_SELECT_ALL):
+        case Commands.id(LEANPDF_CMD_SELECT_ALL):
             pages.text.selectAll()
-        case Commands.id(SAFEPDF_CMD_UNDO), Commands.id(SAFEPDF_CMD_REDO):
-            pages.marks.undoRedo(undo: cmd == Commands.id(SAFEPDF_CMD_UNDO))
-        case Commands.id(SAFEPDF_CMD_HIGHLIGHT):
+        case Commands.id(LEANPDF_CMD_UNDO), Commands.id(LEANPDF_CMD_REDO):
+            pages.marks.undoRedo(undo: cmd == Commands.id(LEANPDF_CMD_UNDO))
+        case Commands.id(LEANPDF_CMD_HIGHLIGHT):
             pages.marks.highlight(nil)
-        case Commands.id(SAFEPDF_CMD_ADD_NOTE):
+        case Commands.id(LEANPDF_CMD_ADD_NOTE):
             pages.marks.addNote(at: nil)
-        case Commands.id(SAFEPDF_CMD_DELETE_MARK):
+        case Commands.id(LEANPDF_CMD_DELETE_MARK):
             pages.marks.deleteSelected()
-        case Commands.id(SAFEPDF_CMD_HL_TOOL):
+        case Commands.id(LEANPDF_CMD_HL_TOOL):
             pages.marks.toggleHighlightTool()
-        case Commands.id(SAFEPDF_CMD_SHOW_ALL):
+        case Commands.id(LEANPDF_CMD_SHOW_ALL):
             pages.marks.toggleShowAll()
         default:
             return false
@@ -475,11 +475,11 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// the current one); nil for other commands.
     static func radioOn(_ cmd: Int, modes m: ViewModes) -> Bool? {
         switch cmd {
-        case Commands.id(SAFEPDF_CMD_SCROLL_PAGE): return m.scroll == SAFEPDF_SCROLL_PAGE.rawValue
-        case Commands.id(SAFEPDF_CMD_SCROLL_VERTICAL): return m.scroll == SAFEPDF_SCROLL_VERTICAL.rawValue
-        case Commands.id(SAFEPDF_CMD_SPREAD_NONE): return m.spread == SAFEPDF_SPREAD_NONE.rawValue
-        case Commands.id(SAFEPDF_CMD_SPREAD_ODD): return m.spread == SAFEPDF_SPREAD_ODD.rawValue
-        case Commands.id(SAFEPDF_CMD_SPREAD_EVEN): return m.spread == SAFEPDF_SPREAD_EVEN.rawValue
+        case Commands.id(LEANPDF_CMD_SCROLL_PAGE): return m.scroll == LEANPDF_SCROLL_PAGE.rawValue
+        case Commands.id(LEANPDF_CMD_SCROLL_VERTICAL): return m.scroll == LEANPDF_SCROLL_VERTICAL.rawValue
+        case Commands.id(LEANPDF_CMD_SPREAD_NONE): return m.spread == LEANPDF_SPREAD_NONE.rawValue
+        case Commands.id(LEANPDF_CMD_SPREAD_ODD): return m.spread == LEANPDF_SPREAD_ODD.rawValue
+        case Commands.id(LEANPDF_CMD_SPREAD_EVEN): return m.spread == LEANPDF_SPREAD_EVEN.rawValue
         default: return nil
         }
     }
@@ -504,8 +504,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// key bindings use the find bar's.
     @objc func performSafePdfAction(_ sender: Any?) {
         guard pdf != nil, let tag = (sender as? NSMenuItem)?.tag else { return }
-        let forward = tag == Int(SAFEPDF_ACTION_FIND_NEXT.rawValue)
-        guard forward || tag == Int(SAFEPDF_ACTION_FIND_PREV.rawValue) else { return }
+        let forward = tag == Int(LEANPDF_ACTION_FIND_NEXT.rawValue)
+        guard forward || tag == Int(LEANPDF_ACTION_FIND_PREV.rawValue) else { return }
         pages.text.find.step(raw: chromeToolbar?.searchText ?? "", forward: forward)
     }
 
@@ -533,22 +533,22 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         }
         if item.action == MainMenu.commandSelector {
             if let ed = fieldEditor {
-                if item.tag == Commands.id(SAFEPDF_CMD_COPY) { return ed.selectedRange().length > 0 }
-                if item.tag == Commands.id(SAFEPDF_CMD_SELECT_ALL) { return true }
-                if item.tag == Commands.id(SAFEPDF_CMD_UNDO) { return ed.undoManager?.canUndo ?? false }
-                if item.tag == Commands.id(SAFEPDF_CMD_REDO) { return ed.undoManager?.canRedo ?? false }
+                if item.tag == Commands.id(LEANPDF_CMD_COPY) { return ed.selectedRange().length > 0 }
+                if item.tag == Commands.id(LEANPDF_CMD_SELECT_ALL) { return true }
+                if item.tag == Commands.id(LEANPDF_CMD_UNDO) { return ed.undoManager?.canUndo ?? false }
+                if item.tag == Commands.id(LEANPDF_CMD_REDO) { return ed.undoManager?.canRedo ?? false }
             }
             // The Edit menu's check entries (Menu.hlToolVar, showAllVar).
-            if item.tag == Commands.id(SAFEPDF_CMD_HL_TOOL) {
+            if item.tag == Commands.id(LEANPDF_CMD_HL_TOOL) {
                 item.state = pdf != nil && pages.marks.ui.tool != 0 ? .on : .off
             }
-            if item.tag == Commands.id(SAFEPDF_CMD_SHOW_ALL) {
+            if item.tag == Commands.id(LEANPDF_CMD_SHOW_ALL) {
                 item.state = pdf != nil && pages.marks.ui.show_all != 0 ? .on : .off
             }
             if let on = Self.radioOn(item.tag, modes: pages.canvas.modes) {
                 item.state = pdf != nil && on ? .on : .off
             }
-            if item.tag == Commands.id(SAFEPDF_CMD_OUTLINE) { // a check entry (Menu.outlineVar)
+            if item.tag == Commands.id(LEANPDF_CMD_OUTLINE) { // a check entry (Menu.outlineVar)
                 item.state = pdf != nil && !(sidebarItem?.isCollapsed ?? true) ? .on : .off
             }
             return isEnabled(item.tag)
@@ -664,7 +664,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// `/PageMode /FullScreen` (Viewer.applyOpenSettings): the window enters native full screen
     /// once it is on screen, with the sidebar closed. The identity line shows before it enters.
     private func applyFullScreenSetting(_ doc: Document) {
-        guard doc.settings.pageMode == SAFEPDF_PAGE_MODE_FULL_SCREEN.rawValue, let window,
+        guard doc.settings.pageMode == LEANPDF_PAGE_MODE_FULL_SCREEN.rawValue, let window,
               !window.styleMask.contains(.fullScreen) else { return }
         DispatchQueue.main.async { [weak self, weak doc] in
             guard let self, let doc, self.pdf === doc, let w = self.window, w.isVisible,

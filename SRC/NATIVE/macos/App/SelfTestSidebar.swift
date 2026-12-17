@@ -9,7 +9,7 @@
 // output directory as the Tk smoke cases 1v and 1w generate theirs (no golden has either).
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 extension SelfTest {
     /// A PDF from its objects (object number -> body), with an xref table and `/Root 1 0 R`.
@@ -96,14 +96,14 @@ extension SelfTest {
 
     /// Opens `path` in the sidebar next to `pv` and waits until the panels' content is known.
     private static func openInSidebar(_ path: String, _ pv: PageViewController,
-                                      _ sb: SidebarViewController) -> (Document, safepdf_panel?)? {
+                                      _ sb: SidebarViewController) -> (Document, leanpdf_panel?)? {
         let doc: Document
         do { doc = try Document(url: URL(fileURLWithPath: path)) } catch {
             check(false, "open \(path): \(error.message)")
             return nil
         }
         var loaded = false
-        var panel: safepdf_panel? = nil
+        var panel: leanpdf_panel? = nil
         sb.onLoaded = { p in
             loaded = true
             panel = p
@@ -130,7 +130,7 @@ extension SelfTest {
         guard let (d0, p0) = openInSidebar(doc.url.path, pv, sb) else { return }
         _ = p0
         sb.isShown = true
-        sb.showPanel(SAFEPDF_PANEL_THUMBNAILS)
+        sb.showPanel(LEANPDF_PANEL_THUMBNAILS)
         let th = sb.thumbnails
         th.frame = NSRect(x: 0, y: 0, width: 220, height: 560)
         th.scroll.frame = th.bounds
@@ -189,7 +189,7 @@ extension SelfTest {
         check((try? pdfData(many).write(to: URL(fileURLWithPath: manyPath))) != nil, "write many.pdf")
         if openInSidebar(manyPath, pv, sb) != nil {
             sb.isShown = true
-            sb.showPanel(SAFEPDF_PANEL_THUMBNAILS)
+            sb.showPanel(LEANPDF_PANEL_THUMBNAILS)
             th.updateRenders()
             let firstAsked = th.inflight.keys.sorted()
             let clip = th.scroll.contentView
@@ -218,11 +218,11 @@ extension SelfTest {
            let (od, panel) = openInSidebar(outlinePath, pv, sb) {
             let ol = sb.outline
             check(sb.content.has_outline && !ol.rows.isEmpty, "outline.pdf: outline rows \(ol.rows.count)")
-            check(panel == SAFEPDF_PANEL_OUTLINE, "outline.pdf: the sidebar opens on the outline (no page mode)")
-            check(sb.buttons.contains(SAFEPDF_PANEL_OUTLINE) && !sb.buttons.contains(SAFEPDF_PANEL_ATTACHMENTS),
+            check(panel == LEANPDF_PANEL_OUTLINE, "outline.pdf: the sidebar opens on the outline (no page mode)")
+            check(sb.buttons.contains(LEANPDF_PANEL_OUTLINE) && !sb.buttons.contains(LEANPDF_PANEL_ATTACHMENTS),
                   "outline.pdf: switcher \(sb.buttons.map(\.rawValue))")
-            if let i = ol.rows.indices.last(where: { ol.rows[$0].action.kind == SAFEPDF_ACTION_GOTO && ol.rows[$0].action.page > 0 })
-                ?? ol.rows.indices.first(where: { ol.rows[$0].action.kind == SAFEPDF_ACTION_GOTO }) {
+            if let i = ol.rows.indices.last(where: { ol.rows[$0].action.kind == LEANPDF_ACTION_GOTO && ol.rows[$0].action.page > 0 })
+                ?? ol.rows.indices.first(where: { ol.rows[$0].action.kind == LEANPDF_ACTION_GOTO }) {
                 pv.history.clear()
                 let target = ol.rows[i].action.page
                 ol.activate(i)
@@ -239,8 +239,8 @@ extension SelfTest {
         check((try? attachmentsPDF().write(to: URL(fileURLWithPath: attPath))) != nil, "write att.pdf")
         if let (_, panel) = openInSidebar(attPath, pv, sb) {
             let at = sb.attachments
-            check(panel == SAFEPDF_PANEL_ATTACHMENTS, "att.pdf: /UseAttachments opens the attachments panel")
-            check(sb.buttons == [SAFEPDF_PANEL_THUMBNAILS, SAFEPDF_PANEL_OUTLINE, SAFEPDF_PANEL_ATTACHMENTS],
+            check(panel == LEANPDF_PANEL_ATTACHMENTS, "att.pdf: /UseAttachments opens the attachments panel")
+            check(sb.buttons == [LEANPDF_PANEL_THUMBNAILS, LEANPDF_PANEL_OUTLINE, LEANPDF_PANEL_ATTACHMENTS],
                   "att.pdf: switcher \(sb.buttons.map(\.rawValue))")
             let names = at.rows.map(\.name)
             check(names == ["data.bin", "hello.txt", "external.pdf", "icon.txt"], "attachments listed: \(names)")
@@ -270,7 +270,7 @@ extension SelfTest {
                 check(ic.page == 1 && ic.entry == i && at.iconAt(page: 1, x: 415, y: 620) == i &&
                       at.iconAt(page: 1, x: 300, y: 620) == nil && at.iconAt(page: 0, x: 415, y: 620) == nil,
                       "icon of icon.txt on page \(ic.page + 1) -> row \(ic.entry)")
-                sb.choose(SAFEPDF_PANEL_OUTLINE)
+                sb.choose(LEANPDF_PANEL_OUTLINE)
                 sb.isShown = false
                 pv.goTo(1)
                 waitRenders(pv)
@@ -281,7 +281,7 @@ extension SelfTest {
                     let v = CGPoint(x: r.midX, y: r.midY)
                     pv.canvas.pointer?.pointerDown(at: v, clicks: 1, shift: false)
                     pv.canvas.pointer?.pointerUp(at: v)
-                    check(sb.isShown && sb.panel == SAFEPDF_PANEL_ATTACHMENTS && at.table.selectedRow == i,
+                    check(sb.isShown && sb.panel == LEANPDF_PANEL_ATTACHMENTS && at.table.selectedRow == i,
                           "icon click: sidebar \(sb.isShown), panel \(sb.panel.rawValue), row \(at.table.selectedRow) (want \(i))")
                     check(pv.pill.message != before && pv.pill.message.hasPrefix("attachment icon.txt (") &&
                           pv.text.links.pendingAlert == nil, "icon click status: \(pv.pill.message)")
@@ -333,22 +333,22 @@ extension SelfTest {
         check((try? layersPDF().write(to: URL(fileURLWithPath: ocPath))) != nil, "write oc.pdf")
         if let (od, panel) = openInSidebar(ocPath, pv, sb) {
             let ly = sb.layers
-            check(panel == SAFEPDF_PANEL_LAYERS, "oc.pdf: /UseOC opens the layers panel")
-            check(sb.buttons.contains(SAFEPDF_PANEL_LAYERS), "oc.pdf: Show Layers button")
+            check(panel == LEANPDF_PANEL_LAYERS, "oc.pdf: /UseOC opens the layers panel")
+            check(sb.buttons.contains(LEANPDF_PANEL_LAYERS), "oc.pdf: Show Layers button")
             let labels = ly.rows.map(\.label)
             say("layers: \(labels.joined(separator: " | "))")
             check(labels == ["Base", "Extra", "Languages", "English", "French", "Notes", "Locked", "Additional Layers", "Orphan"],
                   "layer rows \(labels)")
             pump(limit: 60) { pv.canvas.pendingCount == 0 }
             sb.isShown = true
-            sb.showPanel(SAFEPDF_PANEL_THUMBNAILS)
+            sb.showPanel(LEANPDF_PANEL_THUMBNAILS)
             th.updateRenders()
             pump(limit: 60) { th.inflight.isEmpty && th.images[0] != nil }
             let before = renderBytes(od)
             let thumbsBefore = th.renderedCount
             check(od.layers == nil && ly.checked(1) == false, "Extra starts OFF in the default state")
             let changed = ly.toggle(1)
-            check(changed && ly.checked(1) == true && od.layers?.isOn(safepdf_oc_key(num: 11, gen: 0)) == true,
+            check(changed && ly.checked(1) == true && od.layers?.isOn(leanpdf_oc_key(num: 11, gen: 0)) == true,
                   "toggling Extra turns it ON in the document's layers state")
             check(pv.canvas.pendingCount > 0, "the toggle re-renders the visible pages")
             pump(limit: 60) { pv.canvas.pendingCount == 0 && th.inflight.isEmpty && th.images[0] != nil }
@@ -369,11 +369,11 @@ extension SelfTest {
         }
 
         // 5. Page modes: the panel each opens, the notes.
-        let modes: [(String, String, safepdf_panel?, String?)] = [
-            ("thumbs", "/PageMode /UseThumbs", SAFEPDF_PANEL_THUMBNAILS, nil),
-            ("outlines", "/PageMode /UseOutlines", SAFEPDF_PANEL_OUTLINE, nil),
+        let modes: [(String, String, leanpdf_panel?, String?)] = [
+            ("thumbs", "/PageMode /UseThumbs", LEANPDF_PANEL_THUMBNAILS, nil),
+            ("outlines", "/PageMode /UseOutlines", LEANPDF_PANEL_OUTLINE, nil),
             ("usenone", "/PageMode /UseNone", nil, nil),
-            ("oc-without", "/PageMode /UseOC", SAFEPDF_PANEL_OUTLINE, nil),
+            ("oc-without", "/PageMode /UseOC", LEANPDF_PANEL_OUTLINE, nil),
             ("fullscreen", "/PageMode /FullScreen /ViewerPreferences << /NonFullScreenPageMode /UseThumbs >>", nil, ViewNavNote.fullScreen),
         ]
         var lines: [String] = []
@@ -386,7 +386,7 @@ extension SelfTest {
             check(!pv.pill.message.contains("sidebar panel"), "\(name): no sidebar-panel note any more")
             if let note { check(pv.pill.message.contains(note), "\(name): pill \(pv.pill.message)") }
             if name == "fullscreen" {
-                check(SidebarRules.onLoad(pageMode: md.settings.nonFullScreenMode, sb.content) == SAFEPDF_PANEL_THUMBNAILS,
+                check(SidebarRules.onLoad(pageMode: md.settings.nonFullScreenMode, sb.content) == LEANPDF_PANEL_THUMBNAILS,
                       "leaving full screen opens /NonFullScreenPageMode's panel")
             }
         }
@@ -414,7 +414,7 @@ extension SelfTest {
     private static func renderBytes(_ doc: Document) -> Data? {
         var result: RenderResult? = nil
         let id = Rendering.submit(doc, page: 0, key: ZoomKey(num: 1, den: 1, rotation: 0),
-                                  priority: Int32(SAFEPDF_PRIO_CURRENT)) { result = $0 }
+                                  priority: Int32(LEANPDF_PRIO_CURRENT)) { result = $0 }
         guard id != 0 else { return nil }
         pump(limit: 60) { result != nil }
         return bytes(result?.image)

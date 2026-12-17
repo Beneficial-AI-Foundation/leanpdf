@@ -4,7 +4,7 @@
 // (application menu, NSOpenPanel, the bundle's open-with).
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     SafePdfCommandTarget
@@ -89,7 +89,7 @@ import SafePdfC
     /// Application-level commands (Open, Quit, About), also when no window is open.
     func perform(_ cmd: Int) {
         switch cmd {
-        case Commands.id(SAFEPDF_CMD_OPEN_FILE):
+        case Commands.id(LEANPDF_CMD_OPEN_FILE):
             let wc = ensureWindow()
             wc.showWindow(nil)
             // The unsaved-marks question comes before the panel (Viewer.openDialog).
@@ -97,9 +97,9 @@ import SafePdfC
                 guard go, let wc else { return }
                 Sheets.openPDF(on: wc.window) { [weak wc] url in wc?.openConfirmed(url) }
             }
-        case Commands.id(SAFEPDF_CMD_QUIT):
+        case Commands.id(LEANPDF_CMD_QUIT):
             NSApp.terminate(nil)
-        case Commands.id(SAFEPDF_CMD_ABOUT):
+        case Commands.id(LEANPDF_CMD_ABOUT):
             // Task 19.8 (LIN-5): the version is Menu.appVersion, not the bundle's (the build
             // number is left out); the credits name the licence and link the source and store.
             NSApp.orderFrontStandardAboutPanel(options: [
@@ -144,7 +144,7 @@ import SafePdfC
 
     /// Without a document window: the exported rule for "no document" (Open, Quit, About).
     private func isEnabled(_ cmd: Int) -> Bool {
-        guard Commands.implemented.contains(cmd), let st = Chrome.states(safepdf_ctx()),
+        guard Commands.implemented.contains(cmd), let st = Chrome.states(leanpdf_ctx()),
               cmd >= 0, cmd < st.commandEnabled.count else { return false }
         return st.commandEnabled[cmd]
     }

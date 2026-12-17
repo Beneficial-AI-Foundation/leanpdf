@@ -63,7 +63,7 @@ def appName : String := "SafePDF"
 /-- **The app's version** (task 19.8, LIN-5), the one place it is written: `lakefile.lean` reads
 its package `version` from this line (`include_str`: keep the definition on one line, a
 string literal after `String :=`), the About boxes of both shells show it (Tk
-`::safepdf::about`; macOS `safepdf_view_app_version`) and `inspect --version` prints it. It is
+`::safepdf::about`; macOS `leanpdf_view_app_version`) and `inspect --version` prints it. It is
 the store's version of the next release; a release tag is `v` followed by it. Two other
 version strings are not read from here: the macOS `Info.plist` keeps only `MAJOR.MINOR.PATCH`
 (Apple's format), and the Linux `.deb`, which VeriLib packs, takes the release's version
@@ -1065,7 +1065,7 @@ theorem panel_eq_fsOps {α : Type} (mc : Effect.MonitorConfig) (p : Effect.App �
   "3 entries: 2 font files read at startup, 1 reads, 0 writes, 0 folders created, 0 queries"
 
 /-- The Help menu's Files touched… entry (label, script). Not a `Cmd`: the command table is
-exported to the macOS app through the C API (`safepdf_cmd`), whose shell has its own Files
+exported to the macOS app through the C API (`leanpdf_cmd`), whose shell has its own Files
 Touched window (`SRC/NATIVE/macos/App/FilesTouched.swift`), so the Tk viewer appends this entry to the
 Help menu after the table's entries (`Viewer.buildMenus`), where it is always enabled. -/
 def filesEntry : String × String := ("Files touched...", "::safepdf::emit filesTouched")

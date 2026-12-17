@@ -1,9 +1,9 @@
 // SidebarAttachments.swift — the attachments panel (task 11.3d2; the Tk viewer's 9.r10 panel).
 // Plan.md §6 Phase 11 and §1 (embedded files are never executed); SRC/DOC/viewer.md "Attachments
-// panel". The list comes from the in-process parse (safepdf_doc_attachments: listing decodes
+// panel". The list comes from the in-process parse (leanpdf_doc_attachments: listing decodes
 // nothing): name, the size known without decoding (Attach.sizeColumn) and a tooltip with the
 // description, type, dates, page and problem (Attach.tooltip). Save attachment as… (double-click,
-// Return, or the context menu) decodes the file first (safepdf_doc_attachment_bytes; an error is
+// Return, or the context menu) decodes the file first (leanpdf_doc_attachment_bytes; an error is
 // reported and no panel opens), then asks with an NSSavePanel starting in the opened file's folder
 // with the sanitized name (Attachments.fileNameOf), refuses what Attach.targetProblem refuses (a
 // folder, the opened PDF, a read-only file, a folder that is not writable) and writes exactly the
@@ -14,16 +14,16 @@
 // (`iconAt`, Attach.iconAt: the topmost icon, last in /Annots order; the sidebar opens the panel,
 // Viewer.attSelect). When a row's tooltip is about to show and its size is not known without
 // decoding (a filtered stream: the "?" column), the file is decoded once in the background
-// (Viewer.attProbe) and the size column shows the decoded size (safepdf_attachment_size_after);
+// (Viewer.attProbe) and the size column shows the decoded size (leanpdf_attachment_size_after);
 // the result is kept per row, one probe runs at a time, and the bytes are dropped at once.
 // Deviation: the Tk probe lowers the per-stream cap to 16 MB (Attach.probeLimit);
-// safepdf_doc_attachment_bytes has no cap parameter, so a probe here decodes under the viewer's
+// leanpdf_doc_attachment_bytes has no cap parameter, so a probe here decodes under the viewer's
 // own limits (as Save attachment as... does) and a file larger than 16 MB shows its decoded size
 // instead of "> 16 MB". The tooltip text itself is the C API's (Attach.tooltip without a probe
 // outcome).
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 /// An attachment row copied from the C struct.
 struct AttachmentRow {
@@ -38,7 +38,7 @@ struct AttachmentRow {
     let hasStream: Bool
     let page: Int?
 
-    init(_ a: safepdf_attachment) {
+    init(_ a: leanpdf_attachment) {
         name = Core.string(a.name)
         fileName = Core.string(a.file_name)
         sizeText = Core.string(a.size_text)
@@ -51,9 +51,9 @@ struct AttachmentRow {
         page = a.has_page != 0 ? a.page : nil
     }
 
-    /// The C struct for safepdf_attachment_size_after (only the size fields matter).
-    var sizeFields: safepdf_attachment {
-        var a = safepdf_attachment()
+    /// The C struct for leanpdf_attachment_size_after (only the size fields matter).
+    var sizeFields: leanpdf_attachment {
+        var a = leanpdf_attachment()
         a.has_size = hasSize ? 1 : 0
         a.size = size
         a.has_stream = hasStream ? 1 : 0
@@ -61,10 +61,10 @@ struct AttachmentRow {
     }
 }
 
-/// A file attachment annotation's icon (safepdf_attachment_icon): page, rectangle, row.
+/// A file attachment annotation's icon (leanpdf_attachment_icon): page, rectangle, row.
 struct AttachmentIcon {
     let page: Int
-    let rect: safepdf_box
+    let rect: leanpdf_box
     let entry: Int
 }
 
@@ -80,7 +80,7 @@ final class AttachmentsPanel: NSView, NSTableViewDataSource, NSTableViewDelegate
     /// Decoding errors by row (the status text of a selected row).
     private var decodeErrors: [Int: String] = [:]
     /// The probe in flight: its row and request id.
-    private(set) var probing: (row: Int, id: safepdf_request_id)?
+    private(set) var probing: (row: Int, id: leanpdf_request_id)?
     /// Probes started so far (the self-test counts them).
     private(set) var probes = 0
     private(set) weak var document: Document?
@@ -126,7 +126,7 @@ final class AttachmentsPanel: NSView, NSTableViewDataSource, NSTableViewDelegate
 
     /// Lists the attachments of `doc` (nil: none); `done(hasAttachments)` once they arrived.
     func load(_ doc: Document?, done: @escaping @MainActor (Bool) -> Void) {
-        if let p = probing, let old = document { safepdf_doc_cancel(old.handle, p.id) }
+        if let p = probing, let old = document { leanpdf_doc_cancel(old.handle, p.id) }
         probing = nil
         decoded = [:]
         decodeErrors = [:]
@@ -143,16 +143,16 @@ final class AttachmentsPanel: NSView, NSTableViewDataSource, NSTableViewDelegate
             done(!self.rows.isEmpty)
         }
         let ctx = Unmanaged.passRetained(ticket).toOpaque()
-        if safepdf_doc_attachments(doc.handle, DispatchQueue.main, Self.listCallback, ctx) == 0 {
+        if leanpdf_doc_attachments(doc.handle, DispatchQueue.main, Self.listCallback, ctx) == 0 {
             Unmanaged<AttachmentsTicket>.fromOpaque(ctx).release()
             done(false)
         }
     }
 
-    private static let listCallback: safepdf_attachments_fn = { context, _, status, _, list in
+    private static let listCallback: leanpdf_attachments_fn = { context, _, status, _, list in
         var rows: [AttachmentRow]? = nil
         var icons: [AttachmentIcon] = []
-        if status == SAFEPDF_STATUS_OK, let l = list, let items = l.pointee.items {
+        if status == LEANPDF_STATUS_OK, let l = list, let items = l.pointee.items {
             rows = (0..<l.pointee.count).map { AttachmentRow(items[$0]) }
             if let ics = l.pointee.icons {
                 icons = (0..<l.pointee.icon_count).map {
@@ -160,7 +160,7 @@ final class AttachmentsPanel: NSView, NSTableViewDataSource, NSTableViewDelegate
                 }
             }
         }
-        safepdf_free_attachments(list)
+        leanpdf_free_attachments(list)
         guard let context else { return }
         let bits = UInt(bitPattern: context)
         let copied = rows
@@ -187,19 +187,19 @@ final class AttachmentsPanel: NSView, NSTableViewDataSource, NSTableViewDelegate
             if let data { done(data, nil) } else { done(nil, "cannot save attachment \(row.name): \(error ?? "decoding failed")") }
         }
         let ctx = Unmanaged.passRetained(ticket).toOpaque()
-        if safepdf_doc_attachment_bytes(doc.handle, i, DispatchQueue.main, Self.bytesCallback, ctx) == 0 {
+        if leanpdf_doc_attachment_bytes(doc.handle, i, DispatchQueue.main, Self.bytesCallback, ctx) == 0 {
             Unmanaged<BytesTicket>.fromOpaque(ctx).release()
             done(nil, "cannot save attachment \(row.name): the request was not accepted")
         }
     }
 
-    private static let bytesCallback: safepdf_bytes_fn = { context, _, status, error, bytes in
+    private static let bytesCallback: leanpdf_bytes_fn = { context, _, status, error, bytes in
         var data: Data? = nil
-        if status == SAFEPDF_STATUS_OK, let b = bytes {
+        if status == LEANPDF_STATUS_OK, let b = bytes {
             data = b.pointee.len == 0 ? Data() : b.pointee.data.map { Data(bytes: $0, count: b.pointee.len) }
         }
-        safepdf_free_bytes(bytes)
-        let err = status == SAFEPDF_STATUS_CANCELLED ? "cancelled" : error.map { String(cString: $0) }
+        leanpdf_free_bytes(bytes)
+        let err = status == LEANPDF_STATUS_CANCELLED ? "cancelled" : error.map { String(cString: $0) }
         guard let context else { return }
         let bits = UInt(bitPattern: context)
         let copied = data
@@ -210,14 +210,14 @@ final class AttachmentsPanel: NSView, NSTableViewDataSource, NSTableViewDelegate
     }
 
     /// Keeps what decoding row `i` gave (Viewer.attRecord): its size column after decoding
-    /// (safepdf_attachment_size_after) and whether it worked. A cancelled request is not kept.
+    /// (leanpdf_attachment_size_after) and whether it worked. A cancelled request is not kept.
     private func record(_ i: Int, data: Data?, error: String?) {
         guard rows.indices.contains(i), data != nil || error != "cancelled" else { return }
         decoded[i] = data != nil
         if data == nil { decodeErrors[i] = error ?? "decoding failed" }
         let fields = rows[i].sizeFields
         let after = withUnsafePointer(to: fields) {
-            Core.take(safepdf_attachment_size_after($0, data != nil, UInt64(data?.count ?? 0)))
+            Core.take(leanpdf_attachment_size_after($0, data != nil, UInt64(data?.count ?? 0)))
         }
         if let after { rows[i].sizeText = after }
         table.reloadData(forRowIndexes: IndexSet(integer: i), columnIndexes: IndexSet(integer: 1))
@@ -246,7 +246,7 @@ final class AttachmentsPanel: NSView, NSTableViewDataSource, NSTableViewDelegate
             self.record(i, data: data, error: error)
         }
         let ctx = Unmanaged.passRetained(ticket).toOpaque()
-        let id = safepdf_doc_attachment_bytes(doc.handle, i, DispatchQueue.main, Self.bytesCallback, ctx)
+        let id = leanpdf_doc_attachment_bytes(doc.handle, i, DispatchQueue.main, Self.bytesCallback, ctx)
         if id == 0 {
             Unmanaged<BytesTicket>.fromOpaque(ctx).release()
             return false

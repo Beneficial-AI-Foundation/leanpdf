@@ -6,9 +6,9 @@
 // the shipped app; nothing outside them and main.swift's `#if SAFEPDF_TEST_MODES` may use them.
 //
 // Checks: the chrome tables build (every command in the menubar, every toolbar item), open and
-// its error path, page 1 rendered through safepdf_doc_render at 1x and 2x with the expected
+// its error path, page 1 rendered through leanpdf_doc_render at 1x and 2x with the expected
 // pixel size, pages 1-10 at 2x, the real scroll view and page canvas at 1x and 2x backing
-// (layout through safepdf_view_layout), scrolling to page 2, and dark mode (canvas changes,
+// (layout through leanpdf_view_layout), scrolling to page 2, and dark mode (canvas changes,
 // paper stays white). Task 11.3c1: the exact page geometry, the page view's keys, the zoom
 // drop-down, zoom steps and presets anchored at the centre (C2), a pinch committed to a
 // quantised zoom, the cross-fade of sharp renders, rotation both ways, and a backing-scale
@@ -18,7 +18,7 @@
 // DIR; prints `failures: N`.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 @MainActor enum SelfTest {
     private static var log = ""
@@ -63,11 +63,11 @@ import SafePdfC
         return rep
     }
 
-    /// Renders one page through safepdf_doc_render and waits for it.
+    /// Renders one page through leanpdf_doc_render and waits for it.
     private static func renderOnce(_ doc: Document, page: Int, num: UInt32, den: UInt32) -> RenderResult? {
         var result: RenderResult? = nil
         let id = Rendering.submit(doc, page: page, key: ZoomKey(num: num, den: den, rotation: 0),
-                                  priority: Int32(SAFEPDF_PRIO_CURRENT)) { result = $0 }
+                                  priority: Int32(LEANPDF_PRIO_CURRENT)) { result = $0 }
         guard id != 0 else { return nil }
         pump(limit: 60) { result != nil }
         return result
@@ -279,8 +279,8 @@ import SafePdfC
         var rotates: [UInt32] = []
         for i in 0..<n {
             var g = doc.geometry[i]
-            var info = safepdf_rotation_info()
-            guard safepdf_view_rotation(g.rotate, &g.box, &info) == 0 else {
+            var info = leanpdf_rotation_info()
+            guard leanpdf_view_rotation(g.rotate, &g.box, &info) == 0 else {
                 check(false, "rotation info of page \(i + 1)")
                 continue
             }
@@ -295,13 +295,13 @@ import SafePdfC
 
         // Keys of the page view, through the exported key table.
         let keys = PageKeys.shared
-        let expect: [(String, NSEvent.ModifierFlags, safepdf_cmd?)] = [
-            ("+", [.shift], SAFEPDF_CMD_ZOOM_IN), ("-", [], SAFEPDF_CMD_ZOOM_OUT),
-            ("0", [], SAFEPDF_CMD_ACTUAL_SIZE), ("f", [], SAFEPDF_CMD_FIT_PAGE),
-            ("w", [], SAFEPDF_CMD_FIT_WIDTH), ("r", [], SAFEPDF_CMD_ROTATE_CW),
-            ("R", [.shift], SAFEPDF_CMD_ROTATE_CCW),
-            (function(NSHomeFunctionKey), [.function], SAFEPDF_CMD_FIRST_PAGE),
-            (function(NSEndFunctionKey), [.function], SAFEPDF_CMD_LAST_PAGE),
+        let expect: [(String, NSEvent.ModifierFlags, leanpdf_cmd?)] = [
+            ("+", [.shift], LEANPDF_CMD_ZOOM_IN), ("-", [], LEANPDF_CMD_ZOOM_OUT),
+            ("0", [], LEANPDF_CMD_ACTUAL_SIZE), ("f", [], LEANPDF_CMD_FIT_PAGE),
+            ("w", [], LEANPDF_CMD_FIT_WIDTH), ("r", [], LEANPDF_CMD_ROTATE_CW),
+            ("R", [.shift], LEANPDF_CMD_ROTATE_CCW),
+            (function(NSHomeFunctionKey), [.function], LEANPDF_CMD_FIRST_PAGE),
+            (function(NSEndFunctionKey), [.function], LEANPDF_CMD_LAST_PAGE),
             ("r", [.command], nil), ("x", [], nil), ("f", [.shift], nil),
         ]
         var keyLog: [String] = []
@@ -322,7 +322,7 @@ import SafePdfC
         var ran: [Int] = []
         pv.canvas.onKeyCommand = { ran.append($0); return true }
         if let ev = key("r") { pv.canvas.keyDown(with: ev) }
-        check(ran == [Commands.id(SAFEPDF_CMD_ROTATE_CW)], "canvas keyDown r ran \(ran)")
+        check(ran == [Commands.id(LEANPDF_CMD_ROTATE_CW)], "canvas keyDown r ran \(ran)")
         pv.canvas.onKeyCommand = nil
 
         // Zoom (scale 2): 200 % (the centre well inside page 1, so the anchored scroll is not
@@ -352,7 +352,7 @@ import SafePdfC
         check(pv.step(zoomIn: true), "zoom in from 200 %")
         let pctIn = pv.canvas.zoomChoice.pct
         let inClamped = pv.lastScrollClamped
-        check(pv.canvas.zoomChoice.kind == SAFEPDF_ZOOM_PERCENT.rawValue && pctIn > 200,
+        check(pv.canvas.zoomChoice.kind == LEANPDF_ZOOM_PERCENT.rawValue && pctIn > 200,
               "zoom in: choice \(pv.canvas.zoomChoice.kind)/\(pctIn)")
         if inClamped {
             say("zoom in: the anchored scroll was clamped at the document's edge (small pages); centre check skipped")
@@ -388,12 +388,12 @@ import SafePdfC
 
         // Fit modes: the page whose size picked the zoom fits the visible area / its width
         // (unless the pixel cap lowered its zoom).
-        pv.setZoom(safepdf_zoom_choice(kind: SAFEPDF_ZOOM_PAGE_FIT.rawValue, pct: 0))
+        pv.setZoom(leanpdf_zoom_choice(kind: LEANPDF_ZOOM_PAGE_FIT.rawValue, pct: 0))
         if let r = pv.canvas.rect(ofPage: pv.canvas.laidOutPage) {
             check(r.height <= pv.canvasSize.height + 0.5 && r.width <= pv.canvasSize.width + 0.5,
                   "page fit: page \(pv.canvas.laidOutPage + 1) \(r.size) in \(pv.canvasSize)")
         }
-        pv.setZoom(safepdf_zoom_choice(kind: SAFEPDF_ZOOM_PAGE_WIDTH.rawValue, pct: 0))
+        pv.setZoom(leanpdf_zoom_choice(kind: LEANPDF_ZOOM_PAGE_WIDTH.rawValue, pct: 0))
         // (View.fitZoom keeps the zoom at most 8 px per page unit: a narrow page stays narrower.)
         if let r = pv.canvas.rect(ofPage: pv.canvas.laidOutPage), let k = ZoomModel.constants,
            let pl = pv.canvas.place(ofPage: pv.canvas.laidOutPage), !pl.capped, ZoomModel.double(pl.zoom) < 8 {
@@ -411,7 +411,7 @@ import SafePdfC
         pv.commitMagnification(anchor: pv.centreAnchor())
         let want = ZoomModel.pinchPct(base: z100, magnification: 1.5, scaling: s2)
         check(pv.scrollView.magnification == 1, "magnification after the pinch: \(pv.scrollView.magnification)")
-        check(pv.canvas.zoomChoice.kind == SAFEPDF_ZOOM_PERCENT.rawValue && pv.canvas.zoomChoice.pct == want,
+        check(pv.canvas.zoomChoice.kind == LEANPDF_ZOOM_PERCENT.rawValue && pv.canvas.zoomChoice.pct == want,
               "pinch to 1.5x: \(pv.canvas.zoomChoice.pct) %, expected \(want.map(String.init) ?? "?")")
         if let a = pinchBefore, let b = centrePoint(pv), let z = pv.canvas.baseZoom.map(ZoomModel.double),
            !pv.lastScrollClamped {

@@ -29,7 +29,7 @@
 
 import AppKit
 import Darwin
-import SafePdfC
+import LeanPdfC
 import UniformTypeIdentifiers
 
 @MainActor final class SmokeSession: NSObject {
@@ -470,7 +470,7 @@ import UniformTypeIdentifiers
         var ran = false
         let mark = closeMark()
         timed("command \(name)") { ran = wc.run(id) }
-        if id == Commands.id(SAFEPDF_CMD_CLOSE), ran { settleClose(mark, should: nil) }
+        if id == Commands.id(LEANPDF_CMD_CLOSE), ran { settleClose(mark, should: nil) }
         vars["ran"] = ran ? "1" : "0"
         if mustRun { check(ran, "command \(name) did not run (disabled)") } else { say("  ran: \(ran)") }
         waitIdle()
@@ -531,7 +531,7 @@ import UniformTypeIdentifiers
             say("  \(spec): menu item “\(item.title)”\(item.isHidden ? " (hidden alternate)" : "")\(enabled ? "" : " — disabled")")
             guard enabled else { vars["ran"] = "0"; waitIdle(); return }
             let mark = closeMark()
-            defer { if item.tag == Commands.id(SAFEPDF_CMD_CLOSE), item.action == MainMenu.commandSelector { settleClose(mark, should: nil) } }
+            defer { if item.tag == Commands.id(LEANPDF_CMD_CLOSE), item.action == MainMenu.commandSelector { settleClose(mark, should: nil) } }
             timed("key \(spec)") {
                 switch item.action {
                 case MainMenu.commandSelector: wc.performSafePdfCommand(item)
@@ -591,8 +591,8 @@ import UniformTypeIdentifiers
     }
 
     private func tool(_ name: String) {
-        let tools = ["select": SAFEPDF_TOOL_SELECT, "highlight": SAFEPDF_TOOL_HIGHLIGHT, "comment": SAFEPDF_TOOL_COMMENT,
-                     "text": SAFEPDF_TOOL_TEXT, "draw": SAFEPDF_TOOL_DRAW]
+        let tools = ["select": LEANPDF_TOOL_SELECT, "highlight": LEANPDF_TOOL_HIGHLIGHT, "comment": LEANPDF_TOOL_COMMENT,
+                     "text": LEANPDF_TOOL_TEXT, "draw": LEANPDF_TOOL_DRAW]
         guard let t = tools[name] else { check(false, "tool \(name)"); return }
         let item = NSMenuItem(title: name, action: MainMenu.toolSelector, keyEquivalent: "")
         item.tag = Int(t.rawValue)
@@ -747,7 +747,7 @@ import UniformTypeIdentifiers
 
     private func index(_ p: Int) -> SelectPage? {
         var done: TextOutcome<SelectPage>? = nil
-        pages.text.store.withIndex(p, priority: Int32(SAFEPDF_PRIO_CURRENT)) { done = $0 }
+        pages.text.store.withIndex(p, priority: Int32(LEANPDF_PRIO_CURRENT)) { done = $0 }
         pump(60) { done != nil }
         if case .ready(let sp)? = done { return sp }
         return nil
@@ -813,7 +813,7 @@ import UniformTypeIdentifiers
     private func link(_ a: [String]) {
         guard a.count == 2, let p = Int(a[0]), let i = Int(a[1]) else { check(false, "link PAGE N"); return }
         var got: TextOutcome<PageLinks>? = nil
-        pages.text.store.withLinks(p - 1, priority: Int32(SAFEPDF_PRIO_CURRENT)) { got = $0 }
+        pages.text.store.withLinks(p - 1, priority: Int32(LEANPDF_PRIO_CURRENT)) { got = $0 }
         pump(60) { got != nil }
         guard case .ready(let ls)? = got, i - 1 < ls.links.count, i >= 1 else { check(false, "page \(p) has no link \(i)"); return }
         // The click itself, through the canvas's pointer (Links.linkAt at the link's centre).
@@ -834,7 +834,7 @@ import UniformTypeIdentifiers
                 pages.marks.pointerDown(at: v, clicks: 1, shift: false)
                 pages.marks.pointerUp(at: v)
             }
-            vars["hover_cursor"] = pages.text.cursor == SAFEPDF_CURSOR_POINTING_HAND.rawValue ? "hand" : "other"
+            vars["hover_cursor"] = pages.text.cursor == LEANPDF_CURSOR_POINTING_HAND.rawValue ? "hand" : "other"
         } else {
             timed("link") { pages.text.links.activate(ls, i - 1) }
         }
@@ -884,8 +884,8 @@ import UniformTypeIdentifiers
     }
 
     private func panel(_ name: String) {
-        let ps = ["thumbnails": SAFEPDF_PANEL_THUMBNAILS, "outline": SAFEPDF_PANEL_OUTLINE,
-                  "attachments": SAFEPDF_PANEL_ATTACHMENTS, "layers": SAFEPDF_PANEL_LAYERS]
+        let ps = ["thumbnails": LEANPDF_PANEL_THUMBNAILS, "outline": LEANPDF_PANEL_OUTLINE,
+                  "attachments": LEANPDF_PANEL_ATTACHMENTS, "layers": LEANPDF_PANEL_LAYERS]
         guard let p = ps[name] else { check(false, "panel \(name)"); return }
         timed("panel") {
             wc.sidebar.choose(p)
@@ -1136,11 +1136,11 @@ import UniformTypeIdentifiers
         case "doc": return doc?.url.lastPathComponent ?? ""
         case "zoom": return pages.shownPct.map(String.init) ?? "-"
         case "choice": return ZoomModel.label(canvas.zoomChoice)
-        case "scroll": return canvas.modes.scroll == SAFEPDF_SCROLL_PAGE.rawValue ? "page" : "vertical"
+        case "scroll": return canvas.modes.scroll == LEANPDF_SCROLL_PAGE.rawValue ? "page" : "vertical"
         case "spread":
             switch canvas.modes.spread {
-            case SAFEPDF_SPREAD_ODD.rawValue: return "odd"
-            case SAFEPDF_SPREAD_EVEN.rawValue: return "even"
+            case LEANPDF_SPREAD_ODD.rawValue: return "odd"
+            case LEANPDF_SPREAD_EVEN.rawValue: return "even"
             default: return "none"
             }
         case "rtl": return canvas.modes.rtl ? "1" : "0"
@@ -1170,9 +1170,9 @@ import UniformTypeIdentifiers
         case "sidebar": return wc.sidebar.isShown ? "shown" : "hidden"
         case "panel":
             switch wc.sidebar.panel {
-            case SAFEPDF_PANEL_OUTLINE: return "outline"
-            case SAFEPDF_PANEL_ATTACHMENTS: return "attachments"
-            case SAFEPDF_PANEL_LAYERS: return "layers"
+            case LEANPDF_PANEL_OUTLINE: return "outline"
+            case LEANPDF_PANEL_ATTACHMENTS: return "attachments"
+            case LEANPDF_PANEL_LAYERS: return "layers"
             default: return "thumbnails"
             }
         case "buttons": return String(wc.sidebar.buttons.count)
@@ -1279,7 +1279,7 @@ import UniformTypeIdentifiers
             guardSteps += 1
             let from = canvas.currentPage
             let t0 = Core.nowMs()
-            timed("next page") { _ = wc.run(Commands.id(SAFEPDF_CMD_NEXT_PAGE)) }
+            timed("next page") { _ = wc.run(Commands.id(LEANPDF_CMD_NEXT_PAGE)) }
             let cur = canvas.currentPage
             pump(30) { (firstImage[cur] != nil || renderErrors[cur] != nil) && canvas.pendingCount == 0 }
             waits.append(Core.nowMs() - t0)

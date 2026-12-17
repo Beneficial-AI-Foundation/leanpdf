@@ -18,7 +18,7 @@
 # Needs: the Lean toolchain (elan), the Xcode command line tools (clang, swiftc, iconutil,
 # codesign; macOS SDK). No other dependency. Never launches the app.
 #
-# Swift sees the C API through SRC/NATIVE/macos/module.modulemap (module SafePdfC: the four headers).
+# Swift sees the C API through SRC/NATIVE/macos/module.modulemap (module LeanPdfC: the four headers).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,7 +38,7 @@ fi
 if [ "${SAFEPDF_MACOS_LAKE_DONE:-0}" != 1 ]; then
   (cd "$repo" && lake build macosFfi worker)
 fi
-ffi="$repo/.lake/build/lib/libsafepdfffi.a"
+ffi="$repo/.lake/build/lib/libleanpdfffi.a"
 worker="$repo/.lake/build/bin/worker"
 prefix="$(cd "$repo" && lean --print-prefix)"
 leanlibs=(-L "$prefix/lib/lean" -L "$prefix/lib"
@@ -50,7 +50,7 @@ leanlibs=(-L "$prefix/lib/lean" -L "$prefix/lib"
 min=15.0
 cflags=(-O2 -Wall -Wextra -I "$prefix/include" -I "$here")
 for m in core view marks select; do
-  clang "${cflags[@]}" -mmacosx-version-min="$min" -c "$here/safepdf_$m.c" -o "$out/safepdf_$m.o"
+  clang "${cflags[@]}" -mmacosx-version-min="$min" -c "$here/leanpdf_$m.c" -o "$out/leanpdf_$m.o"
 done
 
 # 3. The Swift app (Swift 6 language mode, strict concurrency), linked by swiftc against the
@@ -58,7 +58,7 @@ done
 #    libraries the core's closure does not use (Lean, Lake, LeanExport, ssl).
 #    Objects marked for a newer macOS than $min make the linker warn once per object: since
 #    the minimum is 15.0 the toolchain's libgmp.a / libuv.a (15.0) no longer do; the C that
-#    Lake compiles for libsafepdfffi.a carries the build machine's macOS (Lake passes no
+#    Lake compiles for libleanpdfffi.a carries the build machine's macOS (Lake passes no
 #    deployment target). Those warnings are counted, not repeated (the full text stays in
 #    build/swift-link.log); any other diagnostic is shown.
 # 3a. Two builds from one source tree (task 18.7, the Tk precedent `viewer` / `viewer-test`):
@@ -85,7 +85,7 @@ swift_link() {
   shift 2
   if ! swiftc -swift-version 6 -O -target "$(uname -m)-apple-macos$min" -module-name SafePdfApp \
     -I "$here" "$@" \
-    "$out/safepdf_core.o" "$out/safepdf_view.o" "$out/safepdf_marks.o" "$out/safepdf_select.o" \
+    "$out/leanpdf_core.o" "$out/leanpdf_view.o" "$out/leanpdf_marks.o" "$out/leanpdf_select.o" \
     "$ffi" "${leanlibs[@]}" \
     -framework AppKit -framework CoreGraphics -framework UniformTypeIdentifiers \
     -Xlinker -dead_strip \
@@ -135,7 +135,7 @@ done
 
 # 3c. The C API v2 test program (task 11.3a1; run it with SRC/NATIVE/macos/tests/run.sh): plain C over
 #     the same library, no AppKit (built as before 11.3b: no deployment target).
-clang -O2 -Wall -Wextra -I "$prefix/include" -c "$here/safepdf_core.c" -o "$out/core_test_core.o"
+clang -O2 -Wall -Wextra -I "$prefix/include" -c "$here/leanpdf_core.c" -o "$out/core_test_core.o"
 clang -O2 -Wall -Wextra -I "$prefix/include" -c "$here/tests/core_test.c" -o "$out/core_test.o"
 clang -o "$out/core_test" "$out/core_test.o" "$out/core_test_core.o" "$ffi" "${leanlibs[@]}" \
   -Wl,-dead_strip

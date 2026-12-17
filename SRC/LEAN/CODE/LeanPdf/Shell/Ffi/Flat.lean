@@ -8,10 +8,10 @@ import LeanPdf.Core.Doc.Attachments
 # Flat tables: Lean values in the layout the C API v2 copies out (task 11.3a1)
 
 Plan.md §6 Phase 11 and `SRC/DOC/macos-design.md` §3 decision 2 ("structured data crosses as flat
-C structs, caller-owned, freed by one `safepdf_free_*` per type"). Unverified shell code, but
+C structs, caller-owned, freed by one `leanpdf_free_*` per type"). Unverified shell code, but
 pure: every conversion here is a total function from the worker's or the core's values to a
-**flat blob** that `SRC/NATIVE/macos/safepdf_core.c` turns into the public C structs of
-`SRC/NATIVE/macos/safepdf_core.h` (glyph cells, links, outline rows, labels, attachments, layer rows,
+**flat blob** that `SRC/NATIVE/macos/leanpdf_core.c` turns into the public C structs of
+`SRC/NATIVE/macos/leanpdf_core.h` (glyph cells, links, outline rows, labels, attachments, layer rows,
 layers states). The blob is an internal transport between the two halves of the shim, never
 part of the public API.
 
@@ -30,7 +30,7 @@ first (`cText`), so the C side can hand out plain `const char *` pointers into o
 pool. Rows shorter than the table's column count are padded with `u 0`, longer ones cut, so
 every table is rectangular by construction (`Table.norm`).
 
-The layers state the C side passes **in** (`safepdf_layers_state`) uses a simpler encoding,
+The layers state the C side passes **in** (`leanpdf_layers_state`) uses a simpler encoding,
 `encodeState`/`decodeState`: the number of known groups, their (object, generation) pairs, the
 number of OFF groups, their pairs.
 -/
@@ -125,7 +125,7 @@ def encode (ts : List Table) : ByteArray :=
 def boxFields (b : Raster.Geom.Box) : Array Field :=
   #[.f (ratToFloat b.llx), .f (ratToFloat b.lly), .f (ratToFloat b.urx), .f (ratToFloat b.ury)]
 
-/-- The C kind number of a link action (`safepdf_action_kind`). -/
+/-- The C kind number of a link action (`leanpdf_action_kind`). -/
 def actionKind : Links.Action → Nat
   | .goto _ => 0 | .uri _ => 1 | .badPage => 2 | .unresolved _ => 3 | .other _ => 4 | .none => 5
 

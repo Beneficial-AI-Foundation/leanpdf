@@ -15,11 +15,11 @@ file through the capped read (task 12.1), keeps the parse it needs for layout (p
 sizes), and hands the bytes to a **confined document worker** (`Worker.Session`, tasks
 12.2a–d) that renders pages and answers the text index, link and outline requests with
 priorities, cancellation, a deadline kill and respawn. Completion is reported to C through one
-`@[extern]` callback (`deliver`); `SRC/NATIVE/macos/safepdf_core.c` copies the result into flat C structs
+`@[extern]` callback (`deliver`); `SRC/NATIVE/macos/leanpdf_core.c` copies the result into flat C structs
 and enqueues the caller's callback on its dispatch queue.
 
 Unverified shell code (`IO`). The exports here are **not** the public C API: they take and
-return Lean objects and are wrapped by `SRC/NATIVE/macos/safepdf_core.c` (`SRC/NATIVE/macos/safepdf_core.h`). Every
+return Lean objects and are wrapped by `SRC/NATIVE/macos/leanpdf_core.c` (`SRC/NATIVE/macos/leanpdf_core.h`). Every
 object parameter is owned (Lean v4.36 rejects `@&` on `@[export]`), so the C side `lean_inc`s
 the handle before each call.
 
@@ -69,7 +69,7 @@ structure Handle where
   /-- The in-process parse (page count, sizes, labels, attachments, layers). -/
   api : Api.Document
   /-- The bytes the document was opened from (task 11.3e1: the marks store is created from
-  them, `safepdf_doc_bytes`). -/
+  them, `leanpdf_doc_bytes`). -/
   bytes : ByteArray
   /-- The worker session of this document (one worker process per document). -/
   session : Session
@@ -91,14 +91,14 @@ structure Handle where
 /-- The session's document id (one document per session). -/
 def docId : Nat := 1
 
-/-- **The C callback** (`SRC/NATIVE/macos/safepdf_core.c`): delivers the outcome of the request whose C
+/-- **The C callback** (`SRC/NATIVE/macos/leanpdf_core.c`): delivers the outcome of the request whose C
 record is `token` — `status` 0 OK (`blob`, and `w`·`h` for an image), 1 error (`msg`),
 2 cancelled. It copies what it needs before it returns and never calls back into Lean. -/
-@[extern "safepdf_c_deliver"]
+@[extern "leanpdf_c_deliver"]
 opaque deliver (token : USize) (status : UInt8) (msg : @& String) (blob : @& ByteArray)
   (w h : USize) : IO Unit
 
-/-- The kinds of request (`safepdf_core.c` passes the number). -/
+/-- The kinds of request (`leanpdf_core.c` passes the number). -/
 inductive Kind where
   | render | pageIndex | links | outline | labels | attachments | attachmentBytes | layers
   deriving DecidableEq, Repr
@@ -228,7 +228,7 @@ def workerRequest (k : Kind) (page num den rot : Nat) (layers : ByteArray) :
 `rot` the extra rotation of a render, `layers` an encoded layers state (`Flat.encodeState`;
 empty: the document's default), `prio` the worker priority (0 most urgent). Never throws: every
 call delivers exactly once (a bad argument is delivered as an error). -/
-@[export safepdf_lean_doc_submit]
+@[export leanpdf_lean_doc_submit]
 def submit (d : Handle) (token : USize) (cid : UInt64) (kind : UInt8) (page : USize)
     (num den : USize) (rot : UInt8) (layers : ByteArray) (prio : UInt8) : IO Unit := do
   let some k := Kind.ofNat? kind.toNat
@@ -265,7 +265,7 @@ def submit (d : Handle) (token : USize) (cid : UInt64) (kind : UInt8) (page : US
 /-- **Cancels** request `cid`: a worker request is dropped while queued and its worker killed
 after `SessionConfig.preemptMs` when in flight; an in-process request that has not started is
 delivered as cancelled. A delivered (or unknown) id changes nothing. -/
-@[export safepdf_lean_doc_cancel]
+@[export leanpdf_lean_doc_cancel]
 def cancel (d : Handle) (cid : UInt64) : IO Unit := do
   let ps ← d.pending.modifyGet fun ps =>
     (ps, ps.map fun p => if p.cid == cid then { p with cancelled := true } else p)
@@ -274,7 +274,7 @@ def cancel (d : Handle) (cid : UInt64) : IO Unit := do
 
 /-- **Raises** queued worker request `cid` to priority `prio` when that is more urgent
 (`Session.raise`). -/
-@[export safepdf_lean_doc_raise]
+@[export leanpdf_lean_doc_raise]
 def raise (d : Handle) (cid : UInt64) (prio : UInt8) : IO Unit := do
   if let some p := (← d.pending.get).find? (·.cid == cid) then
     if let some sid := p.sid then d.session.raise sid prio.toNat
@@ -282,7 +282,7 @@ def raise (d : Handle) (cid : UInt64) (prio : UInt8) : IO Unit := do
 /-- **Closes** the document's session: queued requests are delivered as cancelled, a request in
 flight is killed, the worker stops; in-process requests not started yet are delivered as
 cancelled. The C side waits for every delivery afterwards. -/
-@[export safepdf_lean_doc_shutdown]
+@[export leanpdf_lean_doc_shutdown]
 def shutdown (d : Handle) : IO Unit := do
   d.closed.set true
   d.session.shutdown
@@ -304,7 +304,7 @@ its worker session with the bytes. `worker` is the worker executable (`""`: `wor
 `stallMs` a test hook (the worker sleeps before each render). A relative `worker` is resolved
 against the current directory. Throws an `IO.userError` with the
 English error text when the bytes do not open or there is no worker executable. -/
-@[export safepdf_lean_doc_open_bytes]
+@[export leanpdf_lean_doc_open_bytes]
 def openBytes (bytes : ByteArray) (worker : String) (deadlineMs : USize) (strict : UInt8)
     (stallMs : USize) : IO Handle := do
   let allowRepair := strict == 0
@@ -332,7 +332,7 @@ def openBytes (bytes : ByteArray) (worker : String) (deadlineMs : USize) (strict
 
 /-- **Opens the file `path`** through the capped read (`Shell.Read.readFile`, task 12.1: at
 most `maxInputBytes + 1` bytes through a handle), then `openBytes`. -/
-@[export safepdf_lean_doc_open_file]
+@[export leanpdf_lean_doc_open_file]
 def openFile (path : String) (worker : String) (deadlineMs : USize) (strict : UInt8)
     (stallMs : USize) : IO Handle := do
   let bytes ← match ← Read.readFile path limits.maxInputBytes .inputBytes with
@@ -341,12 +341,12 @@ def openFile (path : String) (worker : String) (deadlineMs : USize) (strict : UI
   openBytes bytes worker deadlineMs strict stallMs
 
 /-- Number of pages. -/
-@[export safepdf_lean_doc_page_count]
+@[export leanpdf_lean_doc_page_count]
 def pageCount (d : Handle) : USize := d.api.pageCount.toUSize
 
 /-- Displayed width and height in points of page `i` (CropBox, `/Rotate` applied), as a
 two-element `FloatArray`; empty when `i` is out of range. -/
-@[export safepdf_lean_doc_page_size]
+@[export leanpdf_lean_doc_page_size]
 def pageSize (d : Handle) (i : USize) : FloatArray :=
   match Api.pageInfo d.api i.toNat with
   | .ok info => ⟨#[Flat.ratToFloat info.size.1, Flat.ratToFloat info.size.2]⟩
@@ -355,11 +355,11 @@ def pageSize (d : Handle) (i : USize) : FloatArray :=
 /-- **The bytes the document was opened from** (the capped read's, or the caller's buffer;
 task 11.3e1: the GUI creates the document's marks store from them, as the Tk viewer keeps the
 bytes it read for Save). -/
-@[export safepdf_lean_doc_bytes]
+@[export leanpdf_lean_doc_bytes]
 def docBytes (d : Handle) : ByteArray := d.bytes
 
 /-- Bit 0: the file was opened by the repair path; bit 1: it is encrypted. -/
-@[export safepdf_lean_doc_flags]
+@[export leanpdf_lean_doc_flags]
 def flags (d : Handle) : UInt8 :=
   (if d.api.repaired then 1 else 0) + (if d.api.encrypted then 2 else 0)
 
@@ -368,7 +368,7 @@ def flags (d : Handle) : UInt8 :=
 groups, locked groups unchanged; a heading changes nothing). Returns the new state as a blob
 (`Flat.state`); throws for a malformed state. Runs on the calling thread (it reads the
 document's optional content the first time). -/
-@[export safepdf_lean_doc_layers_toggle]
+@[export leanpdf_lean_doc_layers_toggle]
 def layersToggle (d : Handle) (state : ByteArray) (row : USize) : IO ByteArray := do
   match d.ocCfg.get with
   | none => return Flat.state {}
@@ -391,7 +391,7 @@ def putI64 (b : ByteArray) (v : Int) : ByteArray := Flat.putU64 b (v % 2 ^ 64).t
 def rotDeg : Doc.Rotation → Nat
   | .r0 => 0 | .r90 => 90 | .r180 => 180 | .r270 => 270
 
-/-- The integers of a page's geometry, as `safepdf_page_geom` (`SRC/NATIVE/macos/safepdf_view.h`) holds
+/-- The integers of a page's geometry, as `leanpdf_page_geom` (`SRC/NATIVE/macos/leanpdf_view.h`) holds
 it: the CropBox's `llx lly urx ury`, each as numerator and (positive) denominator of the exact
 rational, then `/Rotate` in degrees — what `FfiView.layoutW` reads per page. -/
 def geomInts (b : Raster.Geom.Box) (r : Doc.Rotation) : List Int :=
@@ -403,12 +403,12 @@ def geomInts (b : Raster.Geom.Box) (r : Doc.Rotation) : List Int :=
   [-10, 1, 0, 1, 148819, 250, 84189, 100, 270]
 #guard (geomInts ⟨(2 : Rat) ^ 64, 0, 1, 1⟩ .r0).all fitsI64 == false
 
-/-- **The geometry of page `i`** for layout (`safepdf_doc_page_geom`): its effective CropBox
+/-- **The geometry of page `i`** for layout (`leanpdf_doc_page_geom`): its effective CropBox
 (`Box.ofRect` of the page's crop rectangle, exactly the box `Api.pageInfo`, the renderer and the
 Tk viewer's layout use) and its effective `/Rotate`, as `geomInts` in the wire format (nine
 64-bit little-endian integers). Empty when `i` is out of range or a coordinate does not fit
 64 bits. -/
-@[export safepdf_lean_doc_page_geom]
+@[export leanpdf_lean_doc_page_geom]
 def pageGeom (d : Handle) (i : USize) : ByteArray :=
   match d.api.page i.toNat with
   | .error _ => .empty
@@ -418,7 +418,7 @@ def pageGeom (d : Handle) (i : USize) : ByteArray :=
 
 /-! ## Open settings (task 11.3c2) -/
 
-/-- Index of a page mode (the C enum `safepdf_page_mode`). -/
+/-- Index of a page mode (the C enum `leanpdf_page_mode`). -/
 def pageModeIdx : Core.Doc.OpenSettings.PageMode → Nat
   | .useNone => 0 | .useOutlines => 1 | .useThumbs => 2 | .fullScreen => 3 | .useOC => 4
   | .useAttachments => 5
@@ -445,7 +445,7 @@ through `Toolbar.zoomChoiceOf` from Automatic Zoom, where every open starts), th
 preferences, and the window title (`/DisplayDocTitle`: the `/Title` as text when not blank).
 Integers: layout flag, scroll mode (0 page, 1 vertical), spread mode (0 none, 1 odd, 2 even),
 right to left, page mode (−1 none, else `pageModeIdx`), destination flag, page, left
-(`optRatInts`), top (`optRatInts`), zoom kind and percent (`safepdf_zoom_choice`), hide
+(`optRatInts`), top (`optRatInts`), zoom kind and percent (`leanpdf_zoom_choice`), hide
 toolbar, hide menubar, hide window UI, fit window, centre window, display doc title,
 `/NonFullScreenPageMode`. Strings: the title (`""` when not shown), then `Issue.message` of every
 issue (what was not honoured). -/
@@ -479,23 +479,23 @@ def openSettingsOf (doc : Doc.Doc) : OpenOut :=
       ((o.title.map App.Links.textString).filter (·.any (· != ' '))).getD "" else ""
   { ints := ints.foldl putI64 .empty, strs := #[title] ++ (o.issues.map (·.message)).toArray }
 
-/-- **The open settings of the document** (`safepdf_doc_open_settings`): `openSettingsOf` on the
+/-- **The open settings of the document** (`leanpdf_doc_open_settings`): `openSettingsOf` on the
 in-process parse, on the calling thread. -/
-@[export safepdf_lean_doc_open_settings]
+@[export leanpdf_lean_doc_open_settings]
 def openSettings (d : Handle) : OpenOut := openSettingsOf d.api.doc
 
 /-- The rotation of `q` quarter turns clockwise (`none` above 3). -/
 def rotOfQuarters : Nat → Option Doc.Rotation
   | 0 => some .r0 | 1 => some .r90 | 2 => some .r180 | 3 => some .r270 | _ => none
 
-/-- **TESTS ONLY** (`safepdf_test_render_sync`, `SRC/NATIVE/macos/tests/core_test.c`): renders page `i` in
+/-- **TESTS ONLY** (`leanpdf_test_render_sync`, `SRC/NATIVE/macos/tests/core_test.c`): renders page `i` in
 this process, on the calling thread, with the call the worker answers a render with
 (`Raster.Glyph.renderDocPage` at `num / den` with `rot` extra quarter turns, a fresh decode
 budget, the substitute fonts found on this system, the default layers state). Returns the
 width and height (eight bytes each, `Flat.putU64`) followed by the RGBA bytes; throws an
 `IO.userError` for a bad page, zoom or rotation, or a core error. The C test compares it with
-the worker's answer to `safepdf_doc_render` byte for byte. -/
-@[export safepdf_lean_doc_test_render]
+the worker's answer to `leanpdf_doc_render` byte for byte. -/
+@[export leanpdf_lean_doc_test_render]
 def testRender (d : Handle) (i : USize) (num den : USize) (rot : UInt8) : IO ByteArray := do
   if num == 0 || den == 0 then throw (IO.userError "zoom must be positive")
   let some r := rotOfQuarters rot.toNat

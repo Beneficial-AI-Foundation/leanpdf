@@ -13,8 +13,8 @@ the existing functions of `App.View`, `App.Toolbar` and `App.Menu`; nothing with
 `Viewer.computeLayout`/`baseZoom`/`viewParamsAt` (that module links Tk, so it cannot be
 imported here) step by step.
 
-This module is unverified shell code. It is **not** the public C API: `SRC/NATIVE/macos/safepdf_view.c`
-wraps it into plain C (`SRC/NATIVE/macos/safepdf_view.h`: flat structs, `safepdf_free_*`).
+This module is unverified shell code. It is **not** the public C API: `SRC/NATIVE/macos/leanpdf_view.c`
+wraps it into plain C (`SRC/NATIVE/macos/leanpdf_view.h`: flat structs, `leanpdf_free_*`).
 
 **Internal wire format.** Numbers cross as a `ByteArray` of little-endian 64-bit two's
 complement integers (`enc`, `getI64`): a rational is two of them, numerator and denominator
@@ -121,25 +121,25 @@ def ctorName {α : Type} [Repr α] (a : α) : String :=
 
 /-! ## Enumerations as indices -/
 
-/-- Index of a command in `Menu.Cmd.all` (the C enum `safepdf_cmd`). -/
+/-- Index of a command in `Menu.Cmd.all` (the C enum `leanpdf_cmd`). -/
 def cmdIdx (c : Menu.Cmd) : Nat := Menu.Cmd.all.idxOf c
 
 /-- The command of index `i`. -/
 def cmdOf (i : Nat) : Option Menu.Cmd := Menu.Cmd.all[i]?
 
-/-- Every toolbar tool, in the order of the C enum `safepdf_tool`. -/
+/-- Every toolbar tool, in the order of the C enum `leanpdf_tool`. -/
 def toolAll : List Toolbar.Tool := [.select, .highlight, .comment, .text, .draw, .image, .print]
 
 /-- Index of a tool in `toolAll`. -/
 def toolIdx (t : Toolbar.Tool) : Nat := toolAll.idxOf t
 
-/-- Every active-tool mode, in the order of the C enum `safepdf_tool_mode`. -/
+/-- Every active-tool mode, in the order of the C enum `leanpdf_tool_mode`. -/
 def modeAll : List Toolbar.Mode := [.select, .highlight, .text, .draw]
 
-/-- Every pointer hit, in the order of the C enum `safepdf_hit`. -/
+/-- Every pointer hit, in the order of the C enum `leanpdf_hit`. -/
 def hitAll : List Toolbar.Hit := [.text, .link, .mark, .empty]
 
-/-- Every key action, in the order of the C enum `safepdf_action` (`Menu.Action.all`). -/
+/-- Every key action, in the order of the C enum `leanpdf_action` (`Menu.Action.all`). -/
 def actionIdx (a : Menu.Action) : Nat := Menu.Action.all.idxOf a
 
 /-- Scroll mode from its index (`page`, `vertical`). -/
@@ -199,27 +199,27 @@ def viewChoiceIdx (c : Toolbar.ViewChoice) : Nat := Toolbar.ViewChoice.all.idxOf
 /-- The view constants, in order: `View.margin`, `View.pageGap`, `View.minPct`,
 `View.maxPct`, `Toolbar.autoMaxPct`, `Budget.ceilings.pagePixels` (the per-page pixel cap the
 Tk viewer passes to `capZoom`), `Limits.maxPageSide` (default limits), `View.maxViewPixels`. -/
-@[export safepdf_lean_view_constants]
+@[export leanpdf_lean_view_constants]
 def constants (_u : Unit) : ByteArray :=
   enc [View.margin, View.pageGap, View.minPct, View.maxPct, Toolbar.autoMaxPct,
     Budget.ceilings.pagePixels, Limits.default.maxPageSide, View.maxViewPixels]
 
 /-- The zoom steps in percent (`View.zoomSteps`). -/
-@[export safepdf_lean_view_zoom_steps]
+@[export leanpdf_lean_view_zoom_steps]
 def zoomSteps (_u : Unit) : ByteArray := enc (View.zoomSteps.map Int.ofNat)
 
 /-! ## Zoom (View) -/
 
 /-- `View.quant`. In: `z` (2). Out: rational. -/
-@[export safepdf_lean_view_quant]
+@[export leanpdf_lean_view_quant]
 def quant (a : ByteArray) : ByteArray := enc (ratW (View.quant (getRat a 0)))
 
 /-- `View.pctZoom`. In: `pct`, `scaling` (2). Out: rational. -/
-@[export safepdf_lean_view_pct_zoom]
+@[export leanpdf_lean_view_pct_zoom]
 def pctZoom (a : ByteArray) : ByteArray := enc (ratW (View.pctZoom (getNat a 0) (getRat a 1)))
 
 /-- `View.zoomPct`. In: `z` (2), `scaling` (2). Out: percent. -/
-@[export safepdf_lean_view_zoom_pct]
+@[export leanpdf_lean_view_zoom_pct]
 def zoomPct (a : ByteArray) : ByteArray := enc [View.zoomPct (getRat a 0) (getRat a 2)]
 
 /-- An `Option Nat` on the wire: flag, value. -/
@@ -229,21 +229,21 @@ def optW : Option Nat → List Int
 
 /-- `View.stepInZ` (Zoom In on the quantised zoom, task 10.12). In: `z` (2), `scaling` (2).
 Out: found flag, percent. -/
-@[export safepdf_lean_view_step_in]
+@[export leanpdf_lean_view_step_in]
 def stepIn (a : ByteArray) : ByteArray := enc (optW (View.stepInZ (getRat a 0) (getRat a 2)))
 
 /-- `View.stepOutZ`. In and out as `stepIn`. -/
-@[export safepdf_lean_view_step_out]
+@[export leanpdf_lean_view_step_out]
 def stepOut (a : ByteArray) : ByteArray := enc (optW (View.stepOutZ (getRat a 0) (getRat a 2)))
 
 /-- `View.fitZoom`. In: `widthOnly`, `cw`, `ch`, `pw` (2), `ph` (2). Out: rational. -/
-@[export safepdf_lean_view_fit_zoom]
+@[export leanpdf_lean_view_fit_zoom]
 def fitZoom (a : ByteArray) : ByteArray :=
   enc (ratW (View.fitZoom (getBool a 0) (getNat a 1) (getNat a 2) (getRat a 3) (getRat a 5)))
 
 /-- `View.capZoom`. In: `maxPx`, `z` (2), rotation degrees, box (8). Out: rational, lowered
 flag. -/
-@[export safepdf_lean_view_cap_zoom]
+@[export leanpdf_lean_view_cap_zoom]
 def capZoom (a : ByteArray) : ByteArray :=
   let (z, low) := View.capZoom (getNat a 0) (getRat a 1) (rotOf (getNat a 3)) (getBox a 4)
   enc (ratW z ++ [boolW low])
@@ -251,7 +251,7 @@ def capZoom (a : ByteArray) : ByteArray :=
 /-- `View.pixelSize`, `Clip.pageSize` with side `side`, and `View.cropped side`. In: `side`,
 `z` (2), rotation degrees, box (8). Out: uncapped width, height; page image width, height (as
 the renderer makes it); cropped flag. -/
-@[export safepdf_lean_view_pixel_size]
+@[export leanpdf_lean_view_pixel_size]
 def pixelSize (a : ByteArray) : ByteArray :=
   let side := getNat a 0
   let z := getRat a 1
@@ -264,7 +264,7 @@ def pixelSize (a : ByteArray) : ByteArray :=
 /-- `View.rotCw`, `View.rotCcw` and `View.boxSize`. In: rotation degrees, box (8). Out:
 degrees after a clockwise and after a counter-clockwise quarter turn, displayed width (2) and
 height (2) in page units. -/
-@[export safepdf_lean_view_rotate]
+@[export leanpdf_lean_view_rotate]
 def rotate (a : ByteArray) : ByteArray :=
   let r := rotOf (getNat a 0)
   let (w, h) := View.boxSize r (getBox a 1)
@@ -272,7 +272,7 @@ def rotate (a : ByteArray) : ByteArray :=
 
 /-- `View.reanchor` (C2). In: `z` (2), `r`, `z'` (2), `r'`, box (8), point (4). Out: point
 (4). -/
-@[export safepdf_lean_view_reanchor]
+@[export leanpdf_lean_view_reanchor]
 def reanchor (a : ByteArray) : ByteArray :=
   let q := View.reanchor (getRat a 0) (rotOf (getNat a 2)) (getRat a 3) (rotOf (getNat a 5))
     (getBox a 6) ⟨getRat a 14, getRat a 16⟩
@@ -286,7 +286,7 @@ def reanchor (a : ByteArray) : ByteArray :=
 /-- `View.spreadOf`, `View.spreadCount`, `View.spreadPages` of the page's spread,
 `View.nextPage`, `View.prevPage`. In: spread mode, `n`, page. Out: spread, spread count, next
 page, previous page, number of pages in the spread, its pages (two slots, unused ones `0`). -/
-@[export safepdf_lean_view_spread]
+@[export leanpdf_lean_view_spread]
 def spread (a : ByteArray) : ByteArray :=
   let sp := spreadOf (getNat a 0)
   let n := getNat a 1
@@ -366,7 +366,7 @@ zoom percent, `scaling` (2), `cw`, `ch`, current page, right-to-left flag, then 
 (`pageInts`): box (8) and `/Rotate` degrees. Out: base zoom (2), region width, region height,
 place count, then per place (`placeInts`): page, `x`, `y`, `w`, `h`, zoom (2), rotation
 degrees, capped flag, cropped flag. -/
-@[export safepdf_lean_view_layout]
+@[export leanpdf_lean_view_layout]
 def layoutW (a : ByteArray) : ByteArray :=
   let hdr := 11
   let n := (a.size / 8 - hdr) / pageInts
@@ -414,7 +414,7 @@ def getPlaces (a : ByteArray) (start : Nat) : Array View.Place :=
 
 /-- `View.visiblePages` and `View.wantedPages`. In: `top`, `bot`, then places (5 each). Out:
 visible count, the visible pages, then the wanted pages (the rest). -/
-@[export safepdf_lean_view_pages_in_band]
+@[export leanpdf_lean_view_pages_in_band]
 def pagesInBand (a : ByteArray) : ByteArray :=
   let ps := getPlaces a 2
   let vis := View.visiblePages ps (getNat a 0) (getNat a 1)
@@ -424,7 +424,7 @@ def pagesInBand (a : ByteArray) : ByteArray :=
 /-- `View.pageAt`, and `View.topFor` / `View.bottomFor` of that page's place. In: `x`, `y`,
 view height, then places (5 each). Out: found flag, page, its top and bottom scroll
 positions. -/
-@[export safepdf_lean_view_page_at]
+@[export leanpdf_lean_view_page_at]
 def pageAtW (a : ByteArray) : ByteArray :=
   let ps := getPlaces a 3
   match View.pageAt ps (getNat a 0) (getNat a 1) with
@@ -436,18 +436,18 @@ def pageAtW (a : ByteArray) : ByteArray :=
 /-! ## Zoom choices, view choices, page field (Toolbar) -/
 
 /-- The zoom drop-down (`ZoomChoice.presets`). Rows: kind, percent | label, key. -/
-@[export safepdf_lean_view_zoom_presets]
+@[export leanpdf_lean_view_zoom_presets]
 def zoomPresets (_u : Unit) : Table :=
   .ofRows (Toolbar.ZoomChoice.presets.map fun c => (zoomW c, [c.label, c.key]))
 
 /-- `ZoomChoice.label` and `ZoomChoice.key` of a choice (kind, percent). -/
-@[export safepdf_lean_view_zoom_label]
+@[export leanpdf_lean_view_zoom_label]
 def zoomLabel (kind pct : UInt32) : Array String :=
   let c := zoomOf kind.toNat pct.toNat
   #[c.label, c.key]
 
 /-- `ZoomChoice.ofKey`. Out: found flag, kind, percent. -/
-@[export safepdf_lean_view_zoom_parse]
+@[export leanpdf_lean_view_zoom_parse]
 def zoomParse (key : String) : ByteArray :=
   match Toolbar.ZoomChoice.ofKey key with
   | some c => enc ([1] ++ zoomW c)
@@ -455,14 +455,14 @@ def zoomParse (key : String) : ByteArray :=
 
 /-- `ZoomChoice.zoomWith`. In: kind, percent, `cw`, `ch`, `scaling` (2), `pw` (2), `ph` (2),
 portrait flag. Out: rational. -/
-@[export safepdf_lean_view_zoom_with]
+@[export leanpdf_lean_view_zoom_with]
 def zoomWith (a : ByteArray) : ByteArray :=
   enc (ratW ((zoomOf (getNat a 0) (getNat a 1)).zoomWith (getNat a 2) (getNat a 3) (getRat a 4)
     (getRat a 6) (getRat a 8) (getBool a 10)))
 
 /-- The view-mode drop-down (`ViewChoice.all`). Rows: index, scroll mode, spread mode (from
 spread mode none) | label, key. -/
-@[export safepdf_lean_view_choices]
+@[export leanpdf_lean_view_choices]
 def viewChoices (_u : Unit) : Table :=
   .ofRows (Toolbar.ViewChoice.all.map fun c =>
     let (sc, sp) := c.modes .none
@@ -471,7 +471,7 @@ def viewChoices (_u : Unit) : Table :=
 /-- `ViewChoice.ofModes` and `ViewChoice.modes`. In: scroll mode, spread mode, choice index.
 Out: the choice the modes show; the scroll and spread modes the choice sets from that spread
 mode. -/
-@[export safepdf_lean_view_choice_modes]
+@[export leanpdf_lean_view_choice_modes]
 def viewChoiceModes (a : ByteArray) : ByteArray :=
   let sp := spreadOf (getNat a 1)
   let shown := Toolbar.ViewChoice.ofModes (scrollOf (getNat a 0)) sp
@@ -480,12 +480,12 @@ def viewChoiceModes (a : ByteArray) : ByteArray :=
   enc [viewChoiceIdx shown, scrollIdx sc', spreadIdx sp']
 
 /-- `Toolbar.entryText` and `Toolbar.ofText` on page `page` of `n`. -/
-@[export safepdf_lean_view_page_field]
+@[export leanpdf_lean_view_page_field]
 def pageField (labels : Array String) (page n : USize) : Array String :=
   #[Toolbar.entryText labels page.toNat, Toolbar.ofText labels page.toNat n.toNat]
 
 /-- `Toolbar.pageEntry`. Out: page, valid flag. -/
-@[export safepdf_lean_view_page_entry]
+@[export leanpdf_lean_view_page_entry]
 def pageEntry (labels : Array String) (n cur : USize) (input : String) : ByteArray :=
   let (p, ok) := Toolbar.pageEntry labels n.toNat cur.toNat input
   enc [p, boolW ok]
@@ -520,7 +520,7 @@ def toolbarItems : List (Nat × Toolbar.Item) :=
     items.map (g, ·)
 
 /-- The toolbar (`Toolbar.layout`). Rows: as `itemRow` (5 integers, 3 strings). -/
-@[export safepdf_lean_view_toolbar]
+@[export leanpdf_lean_view_toolbar]
 def toolbar (_u : Unit) : Table :=
   .ofRows (toolbarItems.map fun (g, it) => itemRow g it)
 
@@ -537,7 +537,7 @@ def ctxOf (a : ByteArray) : Menu.Ctx :=
 /-- `Cmd.enabled` of every command (`Cmd.all` order), then per toolbar item its enabled and
 visible flags (`Button.enabled`, `Button.visible`; items other than buttons `1, 1`). In: the
 context (`ctxOf`). -/
-@[export safepdf_lean_view_states]
+@[export leanpdf_lean_view_states]
 def states (a : ByteArray) : ByteArray :=
   let c := ctxOf a
   enc (Menu.Cmd.all.map (boolW ∘ Menu.Cmd.enabled c) ++ toolbarItems.flatMap fun (_, it) =>
@@ -554,26 +554,26 @@ def states (a : ByteArray) : ByteArray :=
     getI64 (toolbar ()).ints (5 * i + 1) == 0 && getBool s (38 + 2 * i)).map
     (fun i => ids[3 * i]?) == [some "more"]
 
-/-- Cursor kinds of the C enum `safepdf_cursor`: the Tk cursor names of `Toolbar.cursorFor`
+/-- Cursor kinds of the C enum `leanpdf_cursor`: the Tk cursor names of `Toolbar.cursorFor`
 (`""` arrow, `xterm` I-beam, `hand2` pointing hand, `crosshair`). -/
 def cursorKind (s : String) : Nat :=
   if s == "xterm" then 1 else if s == "hand2" then 2 else if s == "crosshair" then 3 else 0
 
 /-- `Toolbar.cursorFor` of a mode and a hit (indices in `modeAll`, `hitAll`), as a cursor
 kind. -/
-@[export safepdf_lean_view_cursor_for]
+@[export leanpdf_lean_view_cursor_for]
 def cursorFor (mode hit : UInt32) : UInt32 :=
   let m := (modeAll[mode.toNat]?).getD .select
   let h := (hitAll[hit.toNat]?).getD .empty
   (cursorKind (Toolbar.cursorFor m h)).toUInt32
 
 /-- `Toolbar.hitOf` (index in `hitAll`). -/
-@[export safepdf_lean_view_hit_of]
+@[export leanpdf_lean_view_hit_of]
 def hitOf (mark link text : UInt8) : UInt32 :=
   (hitAll.idxOf (Toolbar.hitOf (mark != 0) (link != 0) (text != 0))).toUInt32
 
 /-- `Toolbar.Mode.tool`: the tool (index in `toolAll`) whose button shows pressed in a mode. -/
-@[export safepdf_lean_view_mode_tool]
+@[export leanpdf_lean_view_mode_tool]
 def modeTool (mode : UInt32) : UInt32 :=
   (toolIdx ((modeAll[mode.toNat]?).getD .select).tool).toUInt32
 
@@ -605,7 +605,7 @@ def accelW (c : Menu.Cmd) : List Int × List String :=
 
 /-- The commands (`Cmd.all`). Rows: index, macOS accelerator modifiers | name (the
 constructor, for the C enum check), label, accelerator key sym (Tk keysym), shown key name. -/
-@[export safepdf_lean_view_commands]
+@[export leanpdf_lean_view_commands]
 def commands (_u : Unit) : Table :=
   .ofRows (Menu.Cmd.all.map fun c =>
     let (ki, ks) := accelW c
@@ -634,7 +634,7 @@ def entryRow (m : Nat) : Menu.Entry → List Int × List String
 
 /-- The menubar (`Menu.menubar`): the menu labels, then the entries. Out: (labels, entry table
 with rows as `entryRow`: 5 integers, 4 strings). -/
-@[export safepdf_lean_view_menubar]
+@[export leanpdf_lean_view_menubar]
 def menubar (_u : Unit) : Array String × Table :=
   ((Menu.menubar.map (·.label)).toArray,
     .ofRows (((List.range Menu.menubar.length).zip Menu.menubar).flatMap fun (i, m) =>
@@ -642,7 +642,7 @@ def menubar (_u : Unit) : Array String × Table :=
 
 /-- The toolbar's overflow menu (`Toolbar.overflow`) as one menu (index 0) labelled as the
 overflow button's tooltip. Out: as `menubar`. -/
-@[export safepdf_lean_view_overflow]
+@[export leanpdf_lean_view_overflow]
 def overflow (_u : Unit) : Array String × Table :=
   (((Toolbar.buttons.find? (·.act == .more)).map (·.tip)).toArray,
     .ofRows (Toolbar.overflow.map fun e => match e with
@@ -683,7 +683,7 @@ def keyRows : List KeyRow :=
 /-- The key table (`keyRows`). Rows: target kind (0 command, 1 action), target index,
 modifiers (the column's meaning of the primary modifier applied), X11-column flag | key sym
 (Tk keysym; a letter in lower case unless `R` with Shift), shown key name. -/
-@[export safepdf_lean_view_keys]
+@[export leanpdf_lean_view_keys]
 def keys (_u : Unit) : Table :=
   .ofRows (keyRows.map fun r =>
     let (kind, idx) : Int × Int := match r.target with
@@ -693,13 +693,13 @@ def keys (_u : Unit) : Table :=
       [r.key.sym, r.key.shown]))
 
 /-- The key action names (`Action.all`): constructor name, then `Action.name`. -/
-@[export safepdf_lean_view_actions]
+@[export leanpdf_lean_view_actions]
 def actions (_u : Unit) : Array String :=
   (Menu.Action.all.flatMap fun a => [ctorName a, a.name]).toArray
 
 /-- `Menu.appName`, `Menu.aboutCredits` (the About panel's credits: the line about the app, the
 licence and the links; task 19.8) and `Menu.appVersion`. -/
-@[export safepdf_lean_view_app_strings]
+@[export leanpdf_lean_view_app_strings]
 def appStrings (_u : Unit) : Array String := #[Menu.appName, Menu.aboutCredits, Menu.appVersion]
 
 #guard (commands ()).strs.size == 4 * 38
@@ -711,7 +711,7 @@ def appStrings (_u : Unit) : Array String := #[Menu.appName, Menu.aboutCredits, 
 /-! ## Viewing parity, part 2 (task 11.3c2): wheel, page text, history, page → screen -/
 
 /-- `View.WheelKind` from its index (`notch`, `line`, `pixel`; the C enum
-`safepdf_wheel_kind`). -/
+`leanpdf_wheel_kind`). -/
 def wheelKindOf : Nat → View.WheelKind
   | 0 => .notch
   | 1 => .line
@@ -723,7 +723,7 @@ movement of `View.wheelPixels` and the push of `View.wheelThreshold`. In: wheel 
 (the vertical axis in the page scroll mode), `now` (ms), `top`, `view`, `region` (pixels).
 Out: action (0 none, 1 scroll to, 2 next page, 3 previous page), position (action 1), the new
 state (`acc` (2), `push` (2), `last`). -/
-@[export safepdf_lean_view_wheel_step]
+@[export leanpdf_lean_view_wheel_step]
 def wheelStep (a : ByteArray) : ByteArray :=
   let w : View.Wheel := { acc := getRat a 0, push := getRat a 2, last := getNat a 4 }
   let k := wheelKindOf (getNat a 5)
@@ -747,7 +747,7 @@ def wheelStep (a : ByteArray) : ByteArray :=
 
 /-- `Links.pageText`: the page as the window title and status line show it (`page k/n`, or
 `page L (k/n)` with page labels). -/
-@[export safepdf_lean_view_page_text]
+@[export leanpdf_lean_view_page_text]
 def pageText (labels : Array String) (page n : USize) : String :=
   Links.pageText labels page.toNat n.toNat
 
@@ -773,7 +773,7 @@ then 5 integers per location, nearest first), the forward stack (the same). Leng
 by the input's size. Out: found flag (always 1 for `push`), the location to show (`cur` for
 `push` and when nothing was found), the new history (`historyW`; unchanged when nothing was
 found). -/
-@[export safepdf_lean_view_history]
+@[export leanpdf_lean_view_history]
 def history (a : ByteArray) : ByteArray :=
   let cap := a.size / 40
   let cur := getLoc a 1
@@ -801,7 +801,7 @@ def history (a : ByteArray) : ByteArray :=
 image's top-left, at zoom `z` and rotation `r` of box `bx` — how the Tk viewer scrolls to a
 destination (`Viewer.applyScroll`, `.dest`). In: `z` (2), rotation degrees, box (8), point (4).
 Out: point (4). -/
-@[export safepdf_lean_view_to_screen]
+@[export leanpdf_lean_view_to_screen]
 def toScreenW (a : ByteArray) : ByteArray :=
   let q := toScreen (getRat a 0) (rotOf (getNat a 2)) (getBox a 3) ⟨getRat a 11, getRat a 13⟩
   enc (ratW q.x ++ ratW q.y)

@@ -1,9 +1,9 @@
 // KeyEquivalents.swift — neutral keys (Menu.lean's key table) to AppKit key equivalents
 // (task 11.3b). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §1 "Keys" (the macOS column of the
-// key table) — safepdf_view.h says translating keysyms is the shell's job.
+// key table) — leanpdf_view.h says translating keysyms is the shell's job.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 enum KeyEquivalents {
     /// AppKit key equivalent and modifier mask for a neutral key, or nil when the key has no
@@ -11,10 +11,10 @@ enum KeyEquivalents {
     static func translate(_ k: KeySpec) -> (String, NSEvent.ModifierFlags)? {
         guard let equivalent = character(for: k.key) else { return nil }
         var flags: NSEvent.ModifierFlags = []
-        if k.mods & UInt32(SAFEPDF_MOD_COMMAND) != 0 { flags.insert(.command) }
-        if k.mods & UInt32(SAFEPDF_MOD_SHIFT) != 0 { flags.insert(.shift) }
-        if k.mods & UInt32(SAFEPDF_MOD_OPTION) != 0 { flags.insert(.option) }
-        if k.mods & UInt32(SAFEPDF_MOD_CONTROL) != 0 { flags.insert(.control) }
+        if k.mods & UInt32(LEANPDF_MOD_COMMAND) != 0 { flags.insert(.command) }
+        if k.mods & UInt32(LEANPDF_MOD_SHIFT) != 0 { flags.insert(.shift) }
+        if k.mods & UInt32(LEANPDF_MOD_OPTION) != 0 { flags.insert(.option) }
+        if k.mods & UInt32(LEANPDF_MOD_CONTROL) != 0 { flags.insert(.control) }
         return (equivalent, flags)
     }
 
@@ -23,7 +23,7 @@ enum KeyEquivalents {
     /// text fields, so only function and paging keys may go without them; the rest is left for
     /// the page view (PageKeys in PageCanvasView.swift, task 11.3c1).
     static func usableInMenu(_ k: KeySpec) -> Bool {
-        let strong = UInt32(SAFEPDF_MOD_COMMAND | SAFEPDF_MOD_CONTROL)
+        let strong = UInt32(LEANPDF_MOD_COMMAND | LEANPDF_MOD_CONTROL)
         if k.mods & strong != 0 { return true }
         return ["Prior", "Next", "PageUp", "PageDown", "F1", "F2", "F3", "F4", "F5", "F6", "F7",
                 "F8", "F9", "F10", "F11", "F12"].contains(k.key)

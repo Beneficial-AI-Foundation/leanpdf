@@ -2,8 +2,8 @@
 
 Plan.md §6 Phase 8: *"the core as a library is the real deliverable — e.g. as a drop-in
 verified backend for a Zotero-class reference manager (annotation anchoring, text indexing:
-exactly C2/C3/C6)."* The API is one module, [`SRC/LEAN/CODE/SafePdf/Api.lean`](../LEAN/CODE/SafePdf/Api.lean)
-in the `SafePdf.Api` namespace. It delegates to the same core functions as the viewer and
+exactly C2/C3/C6)."* The API is one module, [`SRC/LEAN/CODE/LeanPdf/Api.lean`](../LEAN/CODE/LeanPdf/Api.lean)
+in the `LeanPdf.Api` namespace. It delegates to the same core functions as the viewer and
 inspector. Only `openFile` uses `IO` to read up to the input cap and check for excess
 before calling `openBytes`. Each function's docstring names the guarantees it inherits.
 
@@ -21,15 +21,15 @@ require «safe-pdf» from git
 ```
 
 (`lakefile.toml`: `[[require]] name = "safe-pdf"`, `git = "…"`, `rev = "main"`.) Then
-`import SafePdf.Api`. Building your project builds only the modules `SafePdf.Api` imports
-(the verified core; no shell, no Tcl/Tk). In this repository, `lake build SafePdfCore`
+`import LeanPdf.Api`. Building your project builds only the modules `LeanPdf.Api` imports
+(the verified core; no shell, no Tcl/Tk). In this repository, `lake build LeanPdfCore`
 builds exactly that closure.
 
 ## Example
 
 ```lean
-import SafePdf.Api
-open SafePdf.Api
+import LeanPdf.Api
+open LeanPdf.Api
 
 def main (args : List String) : IO Unit := do
   let some path := args.head? | IO.eprintln "usage: FILE"
@@ -98,7 +98,7 @@ document), `unresolved name`, `uri uri` (the `/URI` string's bytes, one characte
 — a URI is an ASCII string, not a text string, so it is not decoded; the viewers show it
 through `Links.uriText`, which percent-encodes every byte outside printable ASCII, so links
 and outline items show the same address), `action kind` (other actions: never executed or
-followed). `Error`: `pdf e` (a core `SafePdf.Error`: malformed, limit exceeded,
+followed). `Error`: `pdf e` (a core `LeanPdf.Error`: malformed, limit exceeded,
 unsupported, reference cycle, encryption), `repairRefused e` (strict mode: the strict path
 failed with the non-final error `e`; the repair path was not run), `pageOutOfRange i n`,
 `badZoom z`; `Error.message` / `toString` give English text.
@@ -130,15 +130,15 @@ stated over the API's own types or re-exported from the core:
 | Property (Plan.md §4) | Theorem |
 |---|---|
 | S1/S3: every function is total; the core's counted work is bounded by `Limits` | by construction: no `partial`, no `IO` but `openFile`; the core's proved bounds on returned bytes, model steps and budget debits (not on a whole call's memory or time; see "Limits and costs") |
-| S7: a document opened in strict mode carries a repaired flag of false (that its result is the strict path's is stated one level below, `Core.Open.openFileBLogged_false`) | `SafePdf.Api.openBytes_strict` |
-| C2: `toPage ∘ toScreen = id`, `toScreen ∘ toPage = id` (zoom > 0, every rotation) | `SafePdf.Api.toPage_toScreen`, `SafePdf.Api.toScreen_toPage` |
-| C2: `toScreen` is `Geom.viewMatrix` (by definition; that the renderer uses it is not a theorem) | `SafePdf.Api.toScreen_eq` |
-| C6: glyph provenance within extraction's own run (page content, `withAnnots := false`; not agreement with the render) | `SafePdf.Api.pageText_glyphs` (`t.core.glyphs` = the extraction of the display items in `t.core.items`) |
-| C3: glyph ↔ display-list provenance | `SafePdf.Api.glyph_provenance` (`Core.Text.extract_from_items`) |
-| C3: code bytes neither dropped nor invented | `SafePdf.Api.glyph_codes` (`Core.Text.runGlyphs_codes`) |
-| API glyphs are the core glyphs, one to one | `SafePdf.Api.pageText_glyphs_ofCore` |
-| Rendered buffer shape `4·w·h` (the width and height themselves are not pinned by a theorem; the viewers call `Glyph.renderDocPage`, which by its code ends in the same core renderer) | `SafePdf.Api.renderPage_size` (`Core.Raster.Glyph.renderPage_size`) |
-| Outline walk bounded: at most `objectCount` items (does not by itself say that no entry is repeated; the walk's visited check, which cuts repeats, is code) | `SafePdf.Api.outline_bounded` (`Core.Doc.Nav.outline_items_le`) |
+| S7: a document opened in strict mode carries a repaired flag of false (that its result is the strict path's is stated one level below, `Core.Open.openFileBLogged_false`) | `LeanPdf.Api.openBytes_strict` |
+| C2: `toPage ∘ toScreen = id`, `toScreen ∘ toPage = id` (zoom > 0, every rotation) | `LeanPdf.Api.toPage_toScreen`, `LeanPdf.Api.toScreen_toPage` |
+| C2: `toScreen` is `Geom.viewMatrix` (by definition; that the renderer uses it is not a theorem) | `LeanPdf.Api.toScreen_eq` |
+| C6: glyph provenance within extraction's own run (page content, `withAnnots := false`; not agreement with the render) | `LeanPdf.Api.pageText_glyphs` (`t.core.glyphs` = the extraction of the display items in `t.core.items`) |
+| C3: glyph ↔ display-list provenance | `LeanPdf.Api.glyph_provenance` (`Core.Text.extract_from_items`) |
+| C3: code bytes neither dropped nor invented | `LeanPdf.Api.glyph_codes` (`Core.Text.runGlyphs_codes`) |
+| API glyphs are the core glyphs, one to one | `LeanPdf.Api.pageText_glyphs_ofCore` |
+| Rendered buffer shape `4·w·h` (the width and height themselves are not pinned by a theorem; the viewers call `Glyph.renderDocPage`, which by its code ends in the same core renderer) | `LeanPdf.Api.renderPage_size` (`Core.Raster.Glyph.renderPage_size`) |
+| Outline walk bounded: at most `objectCount` items (does not by itself say that no entry is repeated; the walk's visited check, which cuts repeats, is code) | `LeanPdf.Api.outline_bounded` (`Core.Doc.Nav.outline_items_le`) |
 
 **Not proved** (tested): the reading order and line grouping of `pageText` (a heuristic
 matched against MuPDF), glyph box heights (0.2 em below to 0.8 em above the baseline, as the
@@ -186,9 +186,9 @@ viewer's selection), pixel accuracy of `renderPage` (compared with MuPDF in CI),
 
 ## Stability
 
-`SafePdf.Api` is the stable surface: names, argument order and result fields listed above
+`LeanPdf.Api` is the stable surface: names, argument order and result fields listed above
 change only with a version bump and a note here. Additions (new fields with defaults, new
 functions, new `Target`/`Error` constructors) may happen in minor versions — match with a
-wildcard case. Everything under `SafePdf.Core.*` (reachable through `Document.doc` and
+wildcard case. Everything under `LeanPdf.Core.*` (reachable through `Document.doc` and
 `PageText.core`) is internal and may change at any time; the theorems above are restated
 over the API so that client proofs do not depend on core names.

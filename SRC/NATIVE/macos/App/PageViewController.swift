@@ -19,7 +19,7 @@
 
 import AppKit
 import QuartzCore
-import SafePdfC
+import LeanPdfC
 
 /// Centres the document view when it is narrower than the clip view.
 final class CenteringClipView: NSClipView {
@@ -79,7 +79,7 @@ final class PageScrollView: NSScrollView {
 /// over): the view modes, the zoom choice, the user's rotation and the page.
 struct KeptView {
     let modes: ViewModes
-    let zoom: safepdf_zoom_choice
+    let zoom: leanpdf_zoom_choice
     let rotation: UInt32
     let page: Int
 }
@@ -90,9 +90,9 @@ enum ScrollTarget {
     /// The page's bottom (View.bottomFor; the region's bottom in the page scroll mode).
     case bottom
     /// A destination's left and top in page units (Geom.toScreen; nil: the page's edge).
-    case dest(left: safepdf_rat?, top: safepdf_rat?)
+    case dest(left: leanpdf_rat?, top: leanpdf_rat?)
     /// Scroll fractions of the region (a history location).
-    case frac(x: safepdf_rat, y: safepdf_rat)
+    case frac(x: leanpdf_rat, y: leanpdf_rat)
     /// A fraction of the current page's height at the view's top (a new layout of the
     /// vertical modes keeps the view's place in the current page).
     case within(CGFloat)
@@ -367,11 +367,11 @@ final class PageViewController: NSViewController {
         let ins = scrollView.contentInsets
         let o = scrollView.contentView.bounds.origin
         let size = canvas.frame.size
-        func frac(_ v: CGFloat, _ total: CGFloat) -> safepdf_rat {
+        func frac(_ v: CGFloat, _ total: CGFloat) -> leanpdf_rat {
             let den = max(1, (total * b).rounded())
             let num = min(max(0, (v * b).rounded()), den)
-            guard den.isFinite, den < 9e15 else { return safepdf_rat(num: 0, den: 1) }
-            return safepdf_rat(num: Int64(num), den: Int64(den))
+            guard den.isFinite, den < 9e15 else { return leanpdf_rat(num: 0, den: 1) }
+            return leanpdf_rat(num: Int64(num), den: Int64(den))
         }
         return NavLoc(page: canvas.currentPage, x: frac(o.x + ins.left, size.width),
                       y: frac(o.y + ins.top, size.height))
@@ -381,7 +381,7 @@ final class PageViewController: NSViewController {
     /// the history, then the page shows at the destination (Viewer.jumpTo). Returns false when
     /// the page is not in the document (the pill says so).
     @discardableResult
-    func jump(to page: Int, left: safepdf_rat? = nil, top: safepdf_rat? = nil) -> Bool {
+    func jump(to page: Int, left: leanpdf_rat? = nil, top: leanpdf_rat? = nil) -> Bool {
         guard let doc = canvas.document else { return false }
         guard page < doc.pageCount else {
             pill.show("destination page \(page + 1) is not in the document")
@@ -433,7 +433,7 @@ final class PageViewController: NSViewController {
     }
 
     /// The spread information of the current page in the current spread mode.
-    var spreadInfo: safepdf_spread_info? {
+    var spreadInfo: leanpdf_spread_info? {
         guard let doc = canvas.document else { return nil }
         return Spreads.info(canvas.modes.spread, pages: doc.pageCount, page: canvas.currentPage)
     }
@@ -615,7 +615,7 @@ final class PageViewController: NSViewController {
         let p = canvas.currentPage
         if let pl = canvas.place(ofPage: p) {
             let c = canvas.zoomChoice
-            if c.kind == SAFEPDF_ZOOM_PERCENT.rawValue && !pl.capped { return c.pct }
+            if c.kind == LEANPDF_ZOOM_PERCENT.rawValue && !pl.capped { return c.pct }
             return ZoomModel.zoomPct(pl.zoom, scaling: canvas.scaling)
         }
         return canvas.shownPct
@@ -651,13 +651,13 @@ final class PageViewController: NSViewController {
         for vertical in [false, true] {
             let raw = vertical ? event.scrollingDeltaY : event.scrollingDeltaX
             guard raw != 0, raw.isFinite else { continue }
-            let kind: safepdf_wheel_kind
+            let kind: leanpdf_wheel_kind
             let delta: Int64
             if event.hasPreciseScrollingDeltas {
-                kind = SAFEPDF_WHEEL_PIXEL
+                kind = LEANPDF_WHEEL_PIXEL
                 delta = Int64(max(-1e6, min(1e6, (raw * b).rounded())))
             } else {
-                kind = SAFEPDF_WHEEL_LINE
+                kind = LEANPDF_WHEEL_LINE
                 let r = max(-1e3, min(1e3, raw.rounded()))
                 delta = r == 0 ? (raw > 0 ? 1 : -1) : Int64(r)
             }
@@ -670,12 +670,12 @@ final class PageViewController: NSViewController {
             let (act, pos) = axis.step(kind: kind, delta: delta, cross: vertical, nowMs: now,
                                        top: top, view: view, region: max(region, view))
             switch act {
-            case SAFEPDF_WHEEL_SCROLL:
+            case LEANPDF_WHEEL_SCROLL:
                 var origin = clip.bounds.origin
                 if vertical { origin.y = CGFloat(pos) / b - ins.top } else { origin.x = CGFloat(pos) / b - ins.left }
                 scrollClip(to: origin)
-            case SAFEPDF_WHEEL_NEXT, SAFEPDF_WHEEL_PREV:
-                let next = act == SAFEPDF_WHEEL_NEXT
+            case LEANPDF_WHEEL_NEXT, LEANPDF_WHEEL_PREV:
+                let next = act == LEANPDF_WHEEL_NEXT
                 if let info = Spreads.info(canvas.modes.spread, pages: doc.pageCount, page: canvas.currentPage) {
                     let q = next ? info.next_page : info.prev_page
                     if q != canvas.currentPage {
@@ -739,7 +739,7 @@ final class PageViewController: NSViewController {
 
     /// Sets the zoom choice (a preset, Actual Size, Page Fit, Page Width, Automatic Zoom),
     /// anchored at the window centre unless an anchor is given.
-    func setZoom(_ c: safepdf_zoom_choice, anchor: ViewAnchor? = nil) {
+    func setZoom(_ c: leanpdf_zoom_choice, anchor: ViewAnchor? = nil) {
         change(anchor: anchor ?? centreAnchor()) { canvas.zoomChoice = c }
     }
 
