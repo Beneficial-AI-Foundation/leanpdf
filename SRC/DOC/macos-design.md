@@ -53,7 +53,7 @@ simply looks pre-glass there.
 
 | Tk viewer surface | Native implementation |
 |---|---|
-| Window + title `NAME - page k/n - SafePDF` | `NSWindow`, full-size content view, unified toolbar style; `title` = document name with the **document proxy icon** (drag the file out of the title bar), `subtitle` = `page k/n · zoom` (labels as in Tk); native full screen |
+| Window + title `NAME - page k/n - LeanPDF` | `NSWindow`, full-size content view, unified toolbar style; `title` = document name with the **document proxy icon** (drag the file out of the title bar), `subtitle` = `page k/n · zoom` (labels as in Tk); native full screen |
 | Toolbar (40 px Tk canvas buttons, hand-drawn icons) | `NSToolbar` with standard items; **SF Symbols** icons; adjacent buttons grouped onto shared glass automatically on 26 (`NSToolbarItemGroup` where the grouping should differ); same item order as the Tk bar; no user customisation (parity) |
 | Zoom drop-down, view-mode drop-down | `NSMenuToolbarItem`s backed by the same pure models (`ZoomChoice.presets`, `ViewChoice`) |
 | Page field | toolbar `NSTextField`, same label/`(k of N)` rules, Enter/Escape/revert semantics from `Toolbar.pageEntry` |
@@ -66,10 +66,10 @@ simply looks pre-glass there.
 | Selection bubble (Tk window) | a floating glass bar (`NSGlassEffectView`, `NSVisualEffectView` before 26) with SF Symbol buttons; same contents and rules |
 | Highlight pop-over, note popup | `NSPopover` anchored to the button / the mark; ⌘Return / Escape / ⌘. as today |
 | Right-click menu | `NSMenu` context menu, same items |
-| Menubar built from `Menu.lean` | real `NSMenu` menubar **built from the same exported table** (labels, key equivalents, enabled rules); a proper application menu (About SafePDF, Hide, Quit); File/Edit/View/Go plus the standard Window and Help menus |
+| Menubar built from `Menu.lean` | real `NSMenu` menubar **built from the same exported table** (labels, key equivalents, enabled rules); a proper application menu (About LeanPDF, Hide, Quit); File/Edit/View/Go plus the standard Window and Help menus |
 | Dialogs (Tk message boxes, file dialogs) | `NSOpenPanel`/`NSSavePanel` (UTType `pdf`), `NSAlert` as **document-modal sheets** (Save / Don't Save / Cancel, external link, first overwrite) |
 | Dark mode (none in Tk) | full dark-mode support: semantic colours everywhere, dark canvas around the paper-white pages (as Preview), template-rendered symbols |
-| Unbundled binary, generic Dock icon | **`SafePdf.app` bundle**: Info.plist (name *SafePDF*, viewer role for `com.adobe.pdf`), `.icns` from `SRC/DOC/branding/`, ad-hoc code signing. The bundle fixes the application-menu name (viewer.md's "task 11.x") and gives Finder/Dock open-with and Dock-drop for free (part of issue #14) |
+| Unbundled binary, generic Dock icon | **`LeanPdf.app` bundle**: Info.plist (name *LeanPDF*, viewer role for `com.adobe.pdf`), `.icns` from `SRC/DOC/branding/`, ad-hoc code signing. The bundle fixes the application-menu name (viewer.md's "task 11.x") and gives Finder/Dock open-with and Dock-drop for free (part of issue #14) |
 
 Design rules, following Apple's own restraint guidance: glass only on floating controls
 (toolbar, selection bubble, status pill) — never behind content; standard controls
@@ -94,7 +94,7 @@ only widgets and events.** The spike's six open questions, answered:
    data**. The UI event loop, views and gesture recognisers are native. Nothing proven is
    reimplemented, so the proofs keep applying to the shipped behaviour.
 2. **Structured data crosses as flat C structs** (glyph cells, link rects, outline rows,
-   menu/toolbar tables), caller-owned, freed by one `safepdf_free_*` per type — the
+   menu/toolbar tables), caller-owned, freed by one `leanpdf_free_*` per type — the
    simplest shape to import into Swift. No JSON, no opaque accessor forests.
 3. **Pixels**: keep the one `memcpy` for now (measured inside the spike's 70–200 ms page
    times); a retain/release pair over the Lean `ByteArray` is a later optimisation, not a
@@ -107,7 +107,7 @@ only widgets and events.** The spike's six open questions, answered:
    sandboxed and stall-free from day one — the spike's in-process render path and its
    known limitations (single thread, no cancellation, document leak) are retired rather
    than fixed.
-5. **Packaging**: `safepdf_core.h` + `libsafepdfffi.a` stay the `safe-pdf-core` C
+5. **Packaging**: `leanpdf_core.h` + `libleanpdfffi.a` stay the `leanpdf-core` C
    deliverable under `SRC/NATIVE/macos/` for now; promoting them to `include/` + an SwiftPM wrapper is
    deferred until someone outside this repo consumes them. Distribution signing/notarisation
    deferred likewise (ad-hoc signing for M11).
@@ -140,7 +140,7 @@ the C API's command table is unchanged.
 * **11.3a — C API v2 over the worker**: document handles with retain/release (close cancels
   and drains), open from GUI-read capped bytes; async render/text-index/links/outline/
   labels/attachments/layers through `Worker.Session` with callbacks onto a dispatch queue;
-  flat C structs + `safepdf_free_*`; the exported pure-logic surface (View/Select/Marks/
+  flat C structs + `leanpdf_free_*`; the exported pure-logic surface (View/Select/Marks/
   Save/Toolbar/Menu tables).
 * **11.3b — App scaffold (Swift)**: bundle, window, toolbar, sidebar, scroll view, menubar
   from the exported table, panels/sheets, dark mode, build script.
@@ -153,9 +153,9 @@ the C API's command table is unchanged.
 
 Status of 11.3 (2026-11-24; details in [SRC/NATIVE/macos/README.md](../NATIVE/macos/README.md)):
 
-* **11.3a — done** (11.3a1–a5): the four headers `safepdf_core.h`, `_view.h`, `_marks.h`,
+* **11.3a — done** (11.3a1–a5): the four headers `leanpdf_core.h`, `_view.h`, `_marks.h`,
   `_select.h` over refcounted documents and the confined worker, their C tests and `run_all.sh`.
-* **11.3b — done** (11.3b, b2): the Swift app replacing the spike, `SafePdf.app` with ad-hoc
+* **11.3b — done** (11.3b, b2): the Swift app replacing the spike, `LeanPdf.app` with ad-hoc
   signing, menubar and toolbar from the exported tables, the headless self-test.
 * **11.3c — done** (11.3c1, c2): exact page geometry, zoom model, pinch, rotation; view modes and
   spreads, page field, history, open settings, subtitle, status pill, titlebar flags.
@@ -173,7 +173,7 @@ Deviations already decided (each as the Tk viewer does, unless noted):
 * A drag selects on the page where it started (as Tk).
 * Find reports counts per page ("hit k/c on page p", as Tk).
 * The attachment size probe decodes under the viewer's limits, not Tk's 16 MB probe cap
-  (`safepdf_doc_attachment_bytes` has no cap parameter; recorded under 11.3f).
+  (`leanpdf_doc_attachment_bytes` has no cap parameter; recorded under 11.3f).
 * The minimum macOS (**resolved**, the human's decision in 11.6a): macOS 15 —
   `LSMinimumSystemVersion` 15.0, `build.sh` compiles and links for 15.0 (the Lean toolchain's
   `libgmp.a` / `libuv.a` are built for 15.0).
@@ -189,7 +189,7 @@ The human's decisions after the manual check (task 11.6a):
   its text (or the highlighted text) going on the pasteboard as plain text; Paste re-creates it
   as a new mark — at the same place on its own page, else at the same page coordinates moved
   inside the current page's CropBox — through the existing add exports in one undo step
-  (`safepdf_marks_begin_group` / `_end_group`). Text fields keep their own ⌘X / ⌘V.
+  (`leanpdf_marks_begin_group` / `_end_group`). Text fields keep their own ⌘X / ⌘V.
 
 Fixes from the manual check (11.6a): the page field is sized for the document's widest page
 label or number with "of N" right after it; the Highlight tool shows a highlighter cursor over

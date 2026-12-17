@@ -15,16 +15,16 @@ For each layer there are three artefacts, each in its own file:
 
 | Artefact | Where | Style |
 |---|---|---|
-| Shared contract | `SRC/LEAN/CODE/SafePdf/Core/Token.lean` | types and signatures only, no logic |
-| Spec | `SRC/LEAN/PROOFS/SafePdfProof/Spec/<Layer>.lean` | structural over `List UInt8` / `List Token`; slow, obviously correct |
-| Impl | `SRC/LEAN/CODE/SafePdf/Core/<Layer>.lean` | `ByteArray` plus position; linear time, reversed accumulators |
-| Equivalence | `SRC/LEAN/PROOFS/SafePdfProof/Spec/<Layer>Equiv.lean` | one theorem `impl = translate spec` and its lemmas |
+| Shared contract | `SRC/LEAN/CODE/LeanPdf/Core/Token.lean` | types and signatures only, no logic |
+| Spec | `SRC/LEAN/PROOFS/LeanPdfProof/Spec/<Layer>.lean` | structural over `List UInt8` / `List Token`; slow, obviously correct |
+| Impl | `SRC/LEAN/CODE/LeanPdf/Core/<Layer>.lean` | `ByteArray` plus position; linear time, reversed accumulators |
+| Equivalence | `SRC/LEAN/PROOFS/LeanPdfProof/Spec/<Layer>Equiv.lean` | one theorem `impl = translate spec` and its lemmas |
 
 ### 1.1 The contract
 
 `Token.lean` is written first, by one author, before spec and impl exist. It fixes the shared
 output type (`Token`, `LexErrorKind`, `LexError`) and the two `next` signatures, so the
-equivalence can be plain equality (`SRC/LEAN/CODE/SafePdf/Core/Token.lean:11-27`):
+equivalence can be plain equality (`SRC/LEAN/CODE/LeanPdf/Core/Token.lean:11-27`):
 
 ```
 * Spec (task 1.2), over the remaining input as a list:
@@ -59,7 +59,7 @@ Rules for `Spec/`:
 * Where the grammar is not a function (nesting, choice), state it twice and prove them equal:
   an **inductive relation** (the specification proper, closest to the standard) and an
   **executable spec function** (what the equivalence theorem is stated against).
-  `SRC/LEAN/PROOFS/SafePdfProof/Spec/Object.lean` does this:
+  `SRC/LEAN/PROOFS/LeanPdfProof/Spec/Object.lean` does this:
   * relation `Parses` / `ParsesItems` / `ParsesEntries`, mutual, `fuel → input → result → rest`
     (`Spec/Object.lean:84-146`);
   * function `parse` / `parseItems` / `parseEntries` (`Spec/Object.lean:167-238`);
@@ -119,7 +119,7 @@ where
 
 ### 1.4 The equivalence theorem
 
-Exact shape for the lexer (`SRC/LEAN/PROOFS/SafePdfProof/Spec/LexEquiv.lean:741`, whole-input version `:968`):
+Exact shape for the lexer (`SRC/LEAN/PROOFS/LeanPdfProof/Spec/LexEquiv.lean:741`, whole-input version `:968`):
 
 ```lean
 theorem next_eq (bytes : ByteArray) (pos : Nat) :
@@ -469,7 +469,7 @@ Non-obvious positive habits:
 ### 6.1 Forbidden constructs
 
 `SRC/TOOLS/check-hygiene.sh` (python scanner `SRC/TOOLS/hygiene.py`) strips comments and string
-literals, then greps. In `SRC/LEAN/CODE/SafePdf/Core/`, `SRC/LEAN/PROOFS/SafePdfProof/Spec/`, `SRC/LEAN/CODE/SafePdf/Repair.lean`:
+literals, then greps. In `SRC/LEAN/CODE/LeanPdf/Core/`, `SRC/LEAN/PROOFS/LeanPdfProof/Spec/`, `SRC/LEAN/CODE/LeanPdf/Repair.lean`:
 `partial`, `unsafe`, `panic!`, any `ident!` call (`get!`, `head!`, ...), `xs[i]!`, `sorry`.
 Elsewhere under `SRC/LEAN/{CODE,SPECS,PROOFS,TEST,APPS}`: `sorry`. All of `SRC/LEAN/SPECS` and
 `SRC/LEAN/PROOFS` are strict, and CODE may import neither of them (task 19.2a).
@@ -488,9 +488,9 @@ theorem, add one line per top-level theorem to `SRC/LEAN/TOOLS/axioms.lean` (the
 explains this), under a comment naming the task and file:
 
 ```lean
--- Phase 1, task 1.6: lexer equivalence, C5 (SRC/LEAN/PROOFS/SafePdfProof/Spec/LexEquiv.lean)
-#print axioms SafePdf.Spec.LexEquiv.next_eq
-#print axioms SafePdf.Spec.LexEquiv.lexAll_eq
+-- Phase 1, task 1.6: lexer equivalence, C5 (SRC/LEAN/PROOFS/LeanPdfProof/Spec/LexEquiv.lean)
+#print axioms LeanPdf.Spec.LexEquiv.next_eq
+#print axioms LeanPdf.Spec.LexEquiv.lexAll_eq
 ```
 
 (`SRC/LEAN/TOOLS/axioms.lean` near the end.) List the main theorem, the dispatch lemma, every scanner
@@ -510,7 +510,7 @@ Options: `--root DIR` scans another tree, `--no-axioms` skips the audit.
   file that imports another new, unbuilt file cannot be checked this way; say so in the
   report, or work in a git worktree, where building is free (the project has no Lake
   dependencies).
-* New files must be added by the orchestrator to `SRC/LEAN/CODE/SafePdf.lean` (umbrella; proofs: `SRC/LEAN/PROOFS/SafePdfProof.lean`) and, for tests, to
+* New files must be added by the orchestrator to `SRC/LEAN/CODE/LeanPdf.lean` (umbrella; proofs: `SRC/LEAN/PROOFS/LeanPdfProof.lean`) and, for tests, to
   `SRC/LEAN/TEST/Tests/Main.lean`. Executables that run code (`SRC/LEAN/TOOLS/lexdiff.lean`, `lake exe tests`) are
   orchestrator-only in the shared checkout.
 * Lake builds only modules that belong to a `lean_lib`; a module outside every lib fails with
@@ -539,8 +539,8 @@ silently, and `sorry` never lands.
 ## TODO (after 1.7/1.8)
 
 Sections to add when tasks 1.7 (printer and round-trip `parse (print o) = o` over
-`PdfObject.Canonical`, `SRC/LEAN/PROOFS/SafePdfProof/Spec/RoundTrip.lean`) and 1.8 (parser equivalence,
-`SRC/LEAN/PROOFS/SafePdfProof/Spec/ObjEquiv.lean`) land:
+`PdfObject.Canonical`, `SRC/LEAN/PROOFS/LeanPdfProof/Spec/RoundTrip.lean`) and 1.8 (parser equivalence,
+`SRC/LEAN/PROOFS/LeanPdfProof/Spec/ObjEquiv.lean`) land:
 
 * Equivalence for a *mutual, fueled* parser: how the position measure and fuel measure line up
   with the spec's `(ts.length, 0 | 1)`, and how `parseObjTok_pos` discharges the dead guard.

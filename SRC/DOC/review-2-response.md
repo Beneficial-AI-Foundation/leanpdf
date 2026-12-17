@@ -1,5 +1,7 @@
 # Response to the two reviews of commit 507d955
 
+> **Phase 23 name history.** This record uses the original names SafePDF, `safe-pdf` and `SafePdf*` for today’s LeanPDF, `leanpdf` and `LeanPdf*`.
+
 > **Reading this historical record after Phase 19.** Paths and theorem names below
 > refer to the reviewed tree. `docs/` is now `SRC/DOC/`. Under `SRC/LEAN/`, find
 > `SafePdf/` in `CODE/`, the former `SafePdf/Spec/` in `PROOFS/SafePdfProof/Spec/`
