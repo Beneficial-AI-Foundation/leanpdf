@@ -370,7 +370,7 @@ none pending since 11.3e2).
 
 | File | Role (from its header comment) |
 |---|---|
-| `main.swift` | Entry point: `SafePdf [FILE.pdf]`; in the test build only (`-D SAFEPDF_TEST_MODES`, see Build), also the headless self-test when `SAFEPDF_MACOS_SELFTEST=DIR` is set and the scripted session when `SAFEPDF_MACOS_SESSION=SCRIPT` is set |
+| `main.swift` | Entry point: `SafePdf [--] [FILE.pdf]` (an argument that begins with `-` is a file when that file exists, and every argument after `--` is a file; other `-Name value` pairs are AppKit's); in the test build only (`-D SAFEPDF_TEST_MODES`, see Build), also the headless self-test when `SAFEPDF_MACOS_SELFTEST=DIR` is set and the scripted session when `SAFEPDF_MACOS_SESSION=SCRIPT` is set |
 | `AppDelegate.swift` | Application life cycle: menubar, the document window, files from Finder and `open -a`, About and Quit; the unsaved-marks question before quitting and before opening another file |
 | `ChromeTables.swift` | Swift copies of the exported chrome tables (every C struct copied into Swift values and freed at once) |
 | `Commands.swift` | Which exported commands this shell implements (all since 11.3e2) |

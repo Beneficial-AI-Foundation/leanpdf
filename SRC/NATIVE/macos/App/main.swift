@@ -1,7 +1,7 @@
 // main.swift — entry point of the native macOS shell (task 11.3b).
 // Plan.md §6 Phase 11; SRC/DOC/macos-design.md §3 decision 6 (Swift over the C API).
 //
-//   SafePdf [FILE.pdf]                              the app (normally launched from the bundle)
+//   SafePdf [--] [FILE.pdf]                         the app (normally launched from the bundle)
 // Only in the test build (SRC/NATIVE/macos/build/test/, compiled with -D SAFEPDF_TEST_MODES together with
 // SelfTest*.swift and SmokeSession.swift; task 18.7, #44): the shipped app has neither mode and
 // reads neither variable (SRC/NATIVE/macos/build.sh checks its binary for the names).
@@ -31,15 +31,25 @@ if let problem = Core.initialise() {
     exit(1)
 }
 
-// File arguments (AppKit's own `-Name value` defaults arguments are skipped).
+// File arguments. AppKit's own `-Name value` defaults arguments are skipped, but an argument
+// that names an existing file is a file even when it begins with "-" (`-notes.pdf`), and every
+// argument after "--" is a file.
 var fileArgs: [String] = []
 var argIndex = 1
 let argv = CommandLine.arguments
+var onlyFiles = false
 while argIndex < argv.count {
-    if argv[argIndex].hasPrefix("-") {
+    let arg = argv[argIndex]
+    if onlyFiles {
+        fileArgs.append(arg)
+        argIndex += 1
+    } else if arg == "--" {
+        onlyFiles = true
+        argIndex += 1
+    } else if arg.hasPrefix("-") && !FileManager.default.fileExists(atPath: arg) {
         argIndex += 2
     } else {
-        fileArgs.append(argv[argIndex])
+        fileArgs.append(arg)
         argIndex += 1
     }
 }
