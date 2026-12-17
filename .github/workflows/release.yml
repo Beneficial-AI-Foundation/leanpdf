@@ -84,7 +84,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.target }}
+          name: LeanPDF-inspect-${{ matrix.target }}
           path: |
             LeanPDF-inspect-*.tar.gz
             LeanPDF-inspect-*.tar.gz.sha256
