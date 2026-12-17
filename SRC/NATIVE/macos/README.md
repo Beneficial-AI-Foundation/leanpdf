@@ -18,7 +18,7 @@ a header is silent the text says so. When this text and a header differ, the hea
 | `leanpdf_marks.h` | `leanpdf_marks.c` | Marks store (highlight, note, free text, ink) with undo/redo, Save (incremental update bytes), XFDF import and export, dialog texts; tool, bubble and pop-over rules (11.3e1); the preview, status texts and dialog helpers (11.3e2) | `tests/marks_test.c` (148) |
 | `leanpdf_select.h` | `leanpdf_select.c` | Text selection, copy and search over a page's index; pointer, links and the search allowance (11.3d1) | `tests/select_test.c` (70) |
 
-The Lean side is `SRC/LEAN/CODE/SafePdf/Shell/Ffi.lean`, `Ffi/V2.lean`, `Ffi/Flat.lean`, `Ffi/Sidebar.lean`,
+The Lean side is `SRC/LEAN/CODE/LeanPdf/Shell/Ffi.lean`, `Ffi/V2.lean`, `Ffi/Flat.lean`, `Ffi/Sidebar.lean`,
 `FfiView.lean`, `FfiMarks.lean` and `FfiSelect.lean`; the headers call the Tk viewer's own Lean
 functions, so the theorems and `#guard`s there hold for these results. Plain-C structs are copied
 out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
@@ -103,7 +103,7 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
   `leanpdf_set_worker_path` (copied; NULL clears; 0 on success); else a file named `worker` next to
   the host executable. If the file does not exist the open fails with the error
   "no document worker at PATH" (`tests/core_test.c` checks this).
-* The header does not mention the environment. From `SRC/LEAN/CODE/SafePdf/Shell/Worker/Client.lean` and the
+* The header does not mention the environment. From `SRC/LEAN/CODE/LeanPdf/Shell/Worker/Client.lean` and the
   ledger (12.2a, 12.2b): the worker is spawned with an empty environment and `/` as working
   directory, and refuses to run with a non-empty environment (exit code 3). The host's environment
   therefore never reaches it, and test settings reach it as command-line flags only (the tests use
@@ -247,7 +247,7 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_view_page_field` | The page field's text and its "of N" / "(k of N)" label |
 | `leanpdf_view_page_entry` | Return in the page field (`Toolbar.pageEntry`): 1 valid with the page, 0 invalid (revert) |
 | `leanpdf_view_commands` / `leanpdf_view_actions` / `leanpdf_free_commands` | The commands (`Menu.Cmd`, with macOS accelerators) and the key actions |
-| `leanpdf_view_app_name` / `leanpdf_view_about_detail` | "SafePDF" and the About text |
+| `leanpdf_view_app_name` / `leanpdf_view_about_detail` | "LeanPDF" and the About text |
 | `leanpdf_view_menubar` / `leanpdf_view_overflow_menu` / `leanpdf_free_menu_table` | The menubar (File, Edit, View, Go, Help) and the toolbar's overflow menu |
 | `leanpdf_view_keys` / `leanpdf_free_key_table` | The main window's key bindings (`Menu.keyTable .aqua`) |
 | `leanpdf_view_toolbar` / `leanpdf_free_toolbar` | The toolbar left to right (`Toolbar.layout`) |
@@ -370,7 +370,7 @@ none pending since 11.3e2).
 
 | File | Role (from its header comment) |
 |---|---|
-| `main.swift` | Entry point: `SafePdf [--] [FILE.pdf]` (an argument that begins with `-` is a file when that file exists, and every argument after `--` is a file; other `-Name value` pairs are AppKit's); in the test build only (`-D LEANPDF_TEST_MODES`, see Build), also the headless self-test when `LEANPDF_MACOS_SELFTEST=DIR` is set and the scripted session when `LEANPDF_MACOS_SESSION=SCRIPT` is set |
+| `main.swift` | Entry point: `LeanPdf [--] [FILE.pdf]` (an argument that begins with `-` is a file when that file exists, and every argument after `--` is a file; other `-Name value` pairs are AppKit's); in the test build only (`-D LEANPDF_TEST_MODES`, see Build), also the headless self-test when `LEANPDF_MACOS_SELFTEST=DIR` is set and the scripted session when `LEANPDF_MACOS_SESSION=SCRIPT` is set |
 | `AppDelegate.swift` | Application life cycle: menubar, the document window, files from Finder and `open -a`, About and Quit; the unsaved-marks question before quitting and before opening another file |
 | `ChromeTables.swift` | Swift copies of the exported chrome tables (every C struct copied into Swift values and freed at once) |
 | `Commands.swift` | Which exported commands this shell implements (all since 11.3e2) |
@@ -592,7 +592,7 @@ queue.
 
 ```
 SRC/NATIVE/macos/build.sh            # needs elan's Lean and the Xcode command line tools only
-lake build macosApp       # macOS only: macosFfi + worker, then SRC/NATIVE/macos/build.sh -> SRC/NATIVE/macos/build/SafePdf.app
+lake build macosApp       # macOS only: macosFfi + worker, then SRC/NATIVE/macos/build.sh -> SRC/NATIVE/macos/build/LeanPdf.app
 lake build app            # the platform viewer: macosApp on macOS, the Tk viewer + worker elsewhere
 lake build viewer worker  # the Tk viewer on Linux or macOS (needs Tk through pkg-config)
 ```
@@ -608,28 +608,28 @@ the test build) and `codesign`.
 `-mmacosx-version-min=15.0`, links the Swift sources with `swiftc` (`-target …-macos15.0`) against the shims,
 `libleanpdfffi.a` and Lean's runtime, and writes into `SRC/NATIVE/macos/build/`:
 
-* `safepdf-mac`: the app binary, unbundled, with a copy of `worker` beside it. It is compiled
+* `leanpdf-mac`: the app binary, unbundled, with a copy of `worker` beside it. It is compiled
   from `App/*.swift` minus the test-only sources (`SelfTest*.swift`, `SmokeSession.swift`), and
   without `LEANPDF_TEST_MODES`, so `main.swift` has no test-mode branch: the shipped app has no
   self-test or session mode and reads neither variable;
-* `SafePdf.app`: `Contents/MacOS/SafePdf`, the worker in `Contents/Helpers/worker`,
-  `Contents/Resources/SafePdf.icns` (made with `iconutil` from `SRC/DOC/branding/icon-*.png`),
-  `Info.plist` (`CFBundleIdentifier` `org.baif.safe-pdf`) and `PkgInfo`; the worker and the
+* `LeanPdf.app`: `Contents/MacOS/LeanPdf`, the worker in `Contents/Helpers/worker`,
+  `Contents/Resources/LeanPdf.icns` (made with `iconutil` from `SRC/DOC/branding/icon-*.png`),
+  `Info.plist` (`CFBundleIdentifier` `org.baif.leanpdf`) and `PkgInfo`; the worker and the
   bundle are signed ad hoc (`codesign --sign -`). The release (`SRC/DOC/release.md`) adds the
   licence; VeriLib signs and notarises it;
 * `core_test`: the C API v2 test program (run it with `SRC/NATIVE/macos/tests/run.sh`);
 * `test/`: the **test build** (task 18.7, issue #44; the Tk precedent is `viewer` /
-  `viewer-test`, `SRC/DOC/viewer.md`): `test/safepdf-mac`, `test/worker` and `test/SafePdf.app`,
+  `viewer-test`, `SRC/DOC/viewer.md`): `test/leanpdf-mac`, `test/worker` and `test/LeanPdf.app`,
   the same layout, Info.plist, icon and ad-hoc signing, compiled from every `App/*.swift` with
   `-D LEANPDF_TEST_MODES` and otherwise the same `swiftc` flags. Only it carries the headless
   self-test and the scripted session (`SRC/NATIVE/macos/selftest.sh`, `SRC/TOOLS/macos-smoke.sh`,
   `SRC/TOOLS/macos-corpus.sh` run it). Never shipped.
 
-After linking, `build.sh` scans the shipped binary (`safepdf-mac` and
-`SafePdf.app/Contents/MacOS/SafePdf`) with `nm` and `strings -a`: it fails if any test-only type
+After linking, `build.sh` scans the shipped binary (`leanpdf-mac` and
+`LeanPdf.app/Contents/MacOS/LeanPdf`) with `nm` and `strings -a`: it fails if any test-only type
 name (`SelfTest…`, `SmokeSession`, `ScriptedDialogs`) or test-mode variable name
 (`LEANPDF_MACOS_SELFTEST`, `LEANPDF_MACOS_SESSION…`, `LEANPDF_SESSION_IN`) appears. The same scan
-must find them in `test/safepdf-mac`, so a scan that cannot see such names fails instead of
+must find them in `test/leanpdf-mac`, so a scan that cannot see such names fails instead of
 passing. The Swift sources are compiled twice (about as long again as one app build).
 
 Scripts never launch the app.
@@ -637,8 +637,8 @@ Scripts never launch the app.
 ## Running it by hand
 
 ```
-open SRC/NATIVE/macos/build/SafePdf.app
-SRC/NATIVE/macos/build/SafePdf.app/Contents/MacOS/SafePdf FILE.pdf
+open SRC/NATIVE/macos/build/LeanPdf.app
+SRC/NATIVE/macos/build/LeanPdf.app/Contents/MacOS/LeanPdf FILE.pdf
 ```
 
 ## Headless self-test
@@ -648,8 +648,8 @@ SRC/NATIVE/macos/selftest.sh FILE.pdf [OUTDIR]        # OUTDIR defaults to SRC/N
 LEANPDF_SELFTEST_BUNDLE=1 SRC/NATIVE/macos/selftest.sh FILE.pdf    # the test bundle's binary instead
 ```
 
-The self-test runs the test build (`SRC/NATIVE/macos/build/test/safepdf-mac`, or
-`SRC/NATIVE/macos/build/test/SafePdf.app/Contents/MacOS/SafePdf`): the shipped app does not carry it.
+The self-test runs the test build (`SRC/NATIVE/macos/build/test/leanpdf-mac`, or
+`SRC/NATIVE/macos/build/test/LeanPdf.app/Contents/MacOS/LeanPdf`): the shipped app does not carry it.
 `LEANPDF_MACOS_SELFTEST=DIR` makes `main.swift` set the activation policy to Prohibited before
 anything else; there is no window and the app never calls `run` or activates. Give `OUTDIR` as an
 absolute path. `SelfTest.swift` checks that the chrome tables build (every command in the menubar,
@@ -693,7 +693,7 @@ It writes PNGs and `timings.txt` to DIR, prints `failures: N` and exits 0 when `
 
 `selftest.sh` samples `lsappinfo front` every 0.5 s and checks `lsappinfo list` for a Foreground
 registration, both only for the PID the script started (a copy launched by hand is ignored; the
-match is by PID, so it covers the names `safepdf-mac`, `SafePdf` and `SafePDF`). It kills only
+match is by PID, so it covers the names `leanpdf-mac`, `LeanPdf` and `LeanPDF`). It kills only
 that PID if either shows up, and reports `leaks: N`. When `lsappinfo` reports no front
 application at all (a session without a window server, as on a CI runner), it prints a SKIP line
 for the watcher instead (task 11.4).
@@ -826,7 +826,7 @@ Decisions entry): Lean logic exported (1), flat C structs (2), `memcpy` kept for
 document worker instead of in-process threads (4), packaging deferred (5), Swift (6).
 
 1. **Where the shared logic lives.** View, Select, Links, Marks and Save are Lean today
-   (`SRC/LEAN/CODE/SafePdf/Shell/App/*`, Tk-free). They could be exported through the C API (one Lean
+   (`SRC/LEAN/CODE/LeanPdf/Shell/App/*`, Tk-free). They could be exported through the C API (one Lean
    source of truth: proofs such as the selection/search soundness carry over, but every UI
    event crosses the FFI), or the AppKit shell could reimplement them in Objective-C/Swift
    (natural with AppKit, but the logic is duplicated and the proofs no longer apply). A
@@ -839,7 +839,7 @@ document worker instead of in-process threads (4), packaging deferred (5), Swift
    `memcpy`ing it.
 4. **Parallel rendering** with N render threads, all registered with the runtime, and with
    cancellation.
-5. **Packaging**: the C API header and `libleanpdfffi.a` as the `safe-pdf-core` C deliverable
+5. **Packaging**: the C API header and `libleanpdfffi.a` as the `leanpdf-core` C deliverable
    (a `c/` or `include/` directory, plus an Xcode project or SwiftPM wrapper), versus
    keeping them under `macos/`. Code signing and notarisation for a distributable `.app`.
 6. **Swift or Objective-C** for 11.3. The C header imports into Swift unchanged through a

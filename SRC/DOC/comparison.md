@@ -1,6 +1,6 @@
-# SafePDF guarantees, side by side
+# LeanPDF guarantees, side by side
 
-How SafePDF's guarantees (Plan.md §4: S1–S8 security, C1–C6 correctness) compare with the
+How LeanPDF's guarantees (Plan.md §4: S1–S8 security, C1–C6 correctness) compare with the
 other formal-methods work on PDF and with the deployed defenses that share our threat model
 (reading a hostile PDF safely). Status date: 2026-11-23 — milestones M0–M8 met their
 recorded exit criteria, a mix of machine-checked proofs and measurements (see progress.md
@@ -15,7 +15,7 @@ architecture or language, no separate proof artifact; **tested** = empirical evi
 
 ## Table 1 — formal-methods work on PDF
 
-| | **SafePDF** (Lean 4) | **Bogk & Schöpl 2014** (Coq) | **Li et al. 2021** (ACL2) | **Caradoc** (ANSSI, OCaml) | **SafeDocs / DaeDaLus** (Galois) |
+| | **LeanPDF** (Lean 4) | **Bogk & Schöpl 2014** (Coq) | **Li et al. 2021** (ACL2) | **Caradoc** (ANSSI, OCaml) | **SafeDocs / DaeDaLus** (Galois) |
 |---|---|---|---|---|---|
 | Scope | Full read path: parse → document → interpret → rasterize → positioned text; viewer shell | Subset parser only | Reference parser + semantic validator (proof of concept) | Strict/relaxed parser, formal grammar for a restricted syntax, object type checker | Declarative format spec → generated parsers; PDF reference implementation + Arlington object model |
 | Memory safety (S1) | Proven environment: Lean type system; CI forbids `unsafe`/`partial`/`panic!`/`!`-indexing in `Core/`, and in the code of the pinned `jpeg2000` decoder that the core reaches; axioms audited | By construction (Coq) | By construction (ACL2/Lisp) | By construction (OCaml) | By construction: generated "safe-by-construction" parsers (C++/Haskell) |
@@ -34,7 +34,7 @@ architecture or language, no separate proof artifact; **tested** = empirical evi
 
 ## Table 2 — deployed readers and isolation defenses
 
-| | **SafePDF** | **pdf.js** (Mozilla) | **MuPDF / pdfium / Poppler** | **Dangerzone** (FPF) |
+| | **LeanPDF** | **pdf.js** (Mozilla) | **MuPDF / pdfium / Poppler** | **Dangerzone** (FPF) |
 |---|---|---|---|---|
 | Approach | Prove the core correct and total | Memory-safe language (JS/WASM) inside the browser sandbox | Native C/C++ engines, hardened by fuzzing; pdfium sandboxed in Chrome | Don't trust the parser at all: convert to pixels inside a disposable sandbox, rebuild a clean file |
 | Memory safety | Proven environment (Lean, hygiene CI) | Inherited from the JS runtime | — (decades of parser CVEs; mitigated by OSS-Fuzz + process sandbox) | Inherited from containment |
@@ -62,7 +62,7 @@ architecture or language, no separate proof artifact; **tested** = empirical evi
   crypto is a pointed contrast: our RC4/AES/SHA are *tested against vectors, not proven*
   (Plan.md §8 open question).
 
-## What no other project provides (the gap SafePDF fills)
+## What no other project provides (the gap LeanPDF fills)
 
 1. Machine-checked **termination of xref resolution on arbitrary input** — full model
    (classic tables, xref streams, object streams, hybrids, incremental updates), not a subset.

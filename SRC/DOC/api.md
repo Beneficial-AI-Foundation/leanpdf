@@ -1,4 +1,4 @@
-# `safe-pdf-core`: the library API
+# `leanpdf-core`: the library API
 
 Plan.md §6 Phase 8: *"the core as a library is the real deliverable — e.g. as a drop-in
 verified backend for a Zotero-class reference manager (annotation anchoring, text indexing:

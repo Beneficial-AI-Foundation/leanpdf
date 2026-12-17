@@ -1,6 +1,6 @@
-# safe-pdf — the safety account
+# LeanPDF — the safety account
 
-What safe-pdf does for safety, how that compares with other projects attacking the same
+What LeanPDF does for safety, how that compares with other projects attacking the same
 problem, and what would raise the degree of safety further. Status date: 2026-11-23 —
 milestones **M0–M8 met their recorded exit criteria** — a mix of machine-checked proofs and
 measurements (see [progress.md](../../progress.md) for which is which); M9's remaining clause
@@ -24,7 +24,7 @@ xref cycles hang mainstream readers (Bogk & Schöpl 2014); decompression bombs e
 memory; shadow attacks exploit ambiguous incremental updates; JavaScript and launch actions
 turn documents into droppers. The defender's problem is not one bug but a *class* of them.
 
-## 2. What safe-pdf does
+## 2. What LeanPDF does
 
 ### 2.1 Remove the attack surface that cannot be made safe
 
@@ -36,7 +36,7 @@ scope): the viewer opens no network connection.
 
 ### 2.2 Prove the rest
 
-The core in `SRC/LEAN/CODE/SafePdf/Core/` is pure Lean 4. Its rules forbid `IO`, `partial`,
+The core in `SRC/LEAN/CODE/LeanPdf/Core/` is pure Lean 4. Its rules forbid `IO`, `partial`,
 `unsafe`, panics and `sorry`. Each theorem below applies to the function named in the
 evidence column. Where the viewers call a different function, §5 lists the missing proofs.
 
@@ -55,7 +55,7 @@ evidence column. Where the viewers call a different function, §5 lists the miss
 | C7 conservative writes | **proven** for the core writers | `save_appends_only` covers the add-only writer `writeAnnots` used in tests. `save_edits_appends_only` covers `writeUpdate`, which the viewers call through `Save.build` and `writeEdits`. Both leave the original bytes as a prefix, including the bytes of deleted notes (§4). A rewritten page is the page at the edited index and preserves every dictionary entry except `/Annots` (`writeUpdate_page_kept`). For untouched objects, `save_edits_preserve_untouched_objects` uses `c7Value'` and assumes the unbudgeted open reproduces the original file state. The viewer checks the result by reopening before writing. The proof does not extend to `Save.build` (§5, proof gap 12). |
 | Raster faithfulness | tested, not proven (by design) | pixel differential vs MuPDF: 2,435/2,450 corpus pages within threshold (99.39%, M7) |
 
-**The two classes of limit** (`SRC/LEAN/CODE/SafePdf/Core/Limits.lean`; S3 above). Twelve limits make the
+**The two classes of limit** (`SRC/LEAN/CODE/LeanPdf/Core/Limits.lean`; S3 above). Twelve limits make the
 function that checks them return `Error.limitExceeded` with the kind in brackets. What happens
 next depends on the caller: an open fails, a page whose content is over a limit fails that page,
 an image over a limit is drawn as a placeholder or skipped, and a font program over a font limit
@@ -97,11 +97,11 @@ never change a result. `LimitKind` also has `xobjectDepth` and `opsPerPage`, whi
 returns.
 
 **How the core's rules are checked** (`SRC/TOOLS/check-hygiene.sh`, issue #43, task 18.5).
-Under `SRC/LEAN`, the strict rules cover `CODE/SafePdf/{Core,Quarantine}`,
-`CODE/SafePdf/{Repair,Api}.lean`, all of `SPECS` and all of `PROOFS`.
+Under `SRC/LEAN`, the strict rules cover `CODE/LeanPdf/{Core,Quarantine}`,
+`CODE/LeanPdf/{Repair,Api}.lean`, all of `SPECS` and all of `PROOFS`.
 
 * *Axiom audit* (`SRC/LEAN/TOOLS/axiom-audit.lean`, issue #43, task 18.3) checks the project
-  modules under `SafePdf`, `SafePdfSpec`, `SafePdfProof`, `MODELS`, `SPECS_FOR_HUMANS`
+  modules under `LeanPdf`, `LeanPdfSpec`, `LeanPdfProof`, `MODELS`, `SPECS_FOR_HUMANS`
   and `SECONDARY_SPECS`, loading each executable root in its own environment. At Phase 19
   integration it checked 12,789 theorems and 38,949 declarations in total against
   `propext`, `Classical.choice` and `Quot.sound`, recomputing each declaration's axioms from its
@@ -146,7 +146,7 @@ Under `SRC/LEAN`, the strict rules cover `CODE/SafePdf/{Core,Quarantine}`,
   (`#eval`, `run_cmd`, a custom elaborator or macro from a non-strict module); options a macro
   emits that change checking without a trace — `set_option debug.skipKernelTC` adds
   declarations the kernel never checked (the backstop is CI's `SRC/TOOLS/lean4lean-check.sh`,
-  which re-type-checks every declaration of `SafePdf.*` with a second kernel); calls made
+  which re-type-checks every declaration of `LeanPdf.*` with a second kernel); calls made
   indirectly — the run-time rules apply to **direct** references only, so a strict definition
   calling a non-strict project function, or a library function, that panics or traces passes
   (only axioms are followed transitively); constants outside the strict modules (the
@@ -175,7 +175,7 @@ Under `SRC/LEAN`, the strict rules cover `CODE/SafePdf/{Core,Quarantine}`,
   calls it; §5 proof gap 12); encrypted files are annotated with the document's own handler; the
   result is strictly re-parsed before a byte reaches disk. The writer refuses a repaired
   document (rule W1, `planUpdate`), so Save never writes into a file that opened only through
-  repair. The macOS C marks API (`safepdf_marks_create`) opens the bytes with repair allowed and
+  repair. The macOS C marks API (`leanpdf_marks_create`) opens the bytes with repair allowed and
   takes no strict option; a store of a repaired document can be edited but not saved.
   Since task 22.2 Save supersedes only notes: an `/Annots` entry is taken as one of ours only
   when its `/Type` is absent or `/Annot`, a highlight's `/Popup` only when it names a popup
@@ -189,7 +189,7 @@ Under `SRC/LEAN`, the strict rules cover `CODE/SafePdf/{Core,Quarantine}`,
 
 ### 2.4 The confined document worker (tasks 12.2a, 12.2b)
 
-The `worker` executable (`SRC/LEAN/CODE/SafePdf/Shell/Worker/`) receives a document as **bytes** over
+The `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`) receives a document as **bytes** over
 stdin and answers render, text, outline and link requests over stdout; the client starts it
 with an empty environment and `/` as working directory, and can kill it at any time. Since
 12.2b it confines itself before it reads its first request (`Sandbox.prepare`,
@@ -304,10 +304,10 @@ it starts a second copy of itself, **stage 2**, inside the confinement below, wa
 passes on its exit code. Stage 2 checks its own confinement before it reads a request — that it
 is in an AppContainer with zero capabilities, inside a job with the limits below — removes its
 token privileges, and **exits 4 if any check fails**, the same contract as elsewhere. The
-mechanism line it reports on the runner starts `Windows AppContainer SafePDF.Worker (…,
+mechanism line it reports on the runner starts `Windows AppContainer LeanPDF.Worker (…,
 0 capabilities, low integrity, …) + job object (1 active process, kill on close, …)`.
 
-**The confinement.** Stage 2 runs in the AppContainer `SafePDF.Worker` with **zero
+**The confinement.** Stage 2 runs in the AppContainer `LeanPDF.Worker` with **zero
 capabilities** (low integrity), inside a job object that stage 1 alone holds: kill on close (so
 killing stage 1 kills stage 2), **one active process**, die on unhandled exception, every UI
 restriction (desktop, handles, clipboard, global atoms, system parameters, display settings,
@@ -330,13 +330,13 @@ system adds `TEMP`/`TMP`) and deletes every variable before it serves.
   The client's 20 s deadline, which kills the worker, stays the outer fence.
 * **Footprint.** Stage 1 creates an AppContainer profile (`CreateProcessW` fails with only the
   derived SID): a per-user registry mapping and the folder
-  `%LOCALAPPDATA%\Packages\safepdf.worker`.
+  `%LOCALAPPDATA%\Packages\leanpdf.worker`.
 * **Measured oddities.** Reading an OS file (`hosts`) from stage 2 is **denied**, not only
   contained (the removed `SeChangeNotifyPrivilege` is suspected, untested). `socket()` fails with
   WSA error 10106 before any connect, so the probes do not exercise the AppContainer's own
   network isolation; the cause is unexplained.
 * **Windows on ARM: weaker, and the viewer says so** (ledger Decisions 2026-12-15 (21.5b),
-  the human's choice). SafePDF ships only an x86_64 build, which Windows on ARM runs under
+  the human's choice). LeanPDF ships only an x86_64 build, which Windows on ARM runs under
   emulation. Two things differ there, and only when Windows reports x64 code on an ARM64
   machine (`IsWow64Process2`'s native machine plus `GetProcessInformation
   (ProcessMachineTypeInfo)`; neither alone can tell):
@@ -361,8 +361,8 @@ system adds `TEMP`/`TMP`) and deletes every variable before it serves.
   runner that reports emulation.
 * **Probes on a machine** (2026-12-15, commit 9194a75, Windows 11 Pro Insider build 26300, ARM64 VM,
   x64 emulation; ledger row 21.3a): `SRC/TOOLS/worker-confinement-test.sh --no-build` printed
-  `worker-confinement-test: PASS` (exit 0). Its confinement line begins `Windows AppContainer
-  SafePDF.Worker (…, 0 capabilities, low integrity, …) + job object (…)` and says
+  `worker-confinement-test: PASS` (exit 0). The pre-rename [Windows verification record](windows-verification.md)
+  reports zero capabilities, low integrity, a job object and the message
   `dynamic code allowed (x64 emulation on an ARM64 machine)`.
 
 ### 2.5 Evidence beyond the proofs
@@ -375,17 +375,17 @@ bombs, hostile names), a corpus dashboard where regressions block merge, and CI 
 the core for forbidden constructs and audits axioms on every build.
 For the unverified layers (C shims, Swift, the linked runtime, the bundle) CI runs
 `SRC/TOOLS/capability-scan.py` (task 17.7): our objects and call sites in the built `viewer`,
-`worker` and `SafePdf.app` may reference no camera, microphone or network API, no such
+`worker` and `LeanPdf.app` may reference no camera, microphone or network API, no such
 library or framework may be linked, and no plist may carry a camera/microphone usage key or
 a device/network entitlement.
 
 ### 2.6 Capability guarantees: camera, microphone, network, files (Phase 17)
 
 The shipped Lean executables (`viewer`, `worker`, `inspect`) are written over an effect
-type whose values are data. `SafePdf.Shell.Effect` defines `Capability`, the operation
+type whose values are data. `LeanPdf.Shell.Effect` defines `Capability`, the operation
 signature `Op` (one constructor per primitive the programs may perform), the deep monad
 `App`, and a pure **reference monitor** `Policy.check`. Each executable's `main` is
-`Run.run backend cfg program`. The interpreter `SafePdf.Shell.Run` matches on `Op`, runs
+`Run.run backend cfg program`. The interpreter `LeanPdf.Shell.Run` matches on `Op`, runs
 `Policy.check` before every operation, and maps each allowed operation to one `IO`
 primitive. The model semantics `App.Reach` applies the same check, so the theorems below
 hold **for every `App` program**, whatever the event order or Tk callback nesting, and
@@ -399,11 +399,11 @@ therefore for ours. Each claim is labelled with the level at which it holds.
 | The files-touched list is complete. The monitor's log equals the trace's file projection (operations are logged when issued, so failed attempts appear), and the Tk panel's rows are formatted from that log; that Tk displays them is shell code | **Proven** (log, row formatting) | `filesTouched_eq_fsOps`, `filesTouched_log_unchanged`, `Menu.panel_eq_fsOps` |
 | No Tcl command the Lean side emits contains `socket`, `open`, `exec`, `file` or `send` as a word, and none uses a numeric escape to spell one. Every constant script the viewer defines passes this check by `#guard` | **Proven** (stream); `#guard` (scripts) | `tclStream_safe`, `tcl_words_checked`; `Menu.scriptPasses` |
 | The worker's serve loop, for every input, issues only stdin/stdout/stderr, clock and lifecycle operations. Before confinement it reads fonts, applies its fences and confines itself | **Proven** | `worker_ops_stdio_only`, `Startup.worker_program_ops` |
-| The only process the shipped executables `viewer`, `worker` and `inspect` can start is our own worker binary. Its path is fixed by the interpreter, not taken as an argument. (The macOS C API is different: `safepdf_lean_doc_open_bytes`/`_open_file` start the worker at the path the C caller passes, or `worker` beside the running executable when it is empty; they are its only exports that may spawn, next row but one) | **Proven** (no other spawn `Op`) + interpreter | `Op.workerSpawn`; `Run.lean` |
-| No Lean code reachable in the executables `viewer`, `worker` and `inspect` (from `main`, the initialisers, closed terms using `unsafe*IO`, and `@[export]`s) performs raw effectful IO outside the interpreter modules `SafePdf.Shell.Run*`. This covers the file system, processes, environment, stdio, clock, randomness, sockets and every `@[extern]`. The test executables and `extract` are not scanned | **CI-enforced** | `SRC/LEAN/TOOLS/capscan.lean`, run by `SRC/TOOLS/check-hygiene.sh`; the allowlist is empty; planted violations fail it |
-| Every `@[export]` of the macOS C API library `SafePdfFfi` (lakefile `ffiModules`, linked into SafePdf.app) reaches exactly the capability classes recorded for it, counting primitives inside `Run*` too. Only `open_bytes`/`open_file` reach files, environment, the executable's own path and spawning (plus stderr and the clock); `test_render` (tests only) the font search; `raise`/`shutdown` the clock; `submit` the clock and the C delivery callback; three marks exports the wall clock; the other 136 exports and the initialisers nothing. These exports are plain `IO` called from C: no reference monitor and no theorem covers them, and a closure stored in the document handle counts for the export that builds it | **CI-enforced** (recorded policy, not proven) | `SRC/LEAN/TOOLS/capscan.lean` (exports found by attribute; no line, an extra class or a stale line fails), `SRC/TOOLS/capscan-ffi-policy.txt`; a planted capability in an FFI-reachable module fails it |
-| Our objects and call sites in the built `viewer`, `worker` and `SafePdf.app` reference no camera, microphone or network API. No such framework is linked. No plist carries a camera/microphone usage key or a device/network entitlement | **CI-enforced** | `SRC/TOOLS/capability-scan.py` (§2.5) |
-| Tk's own `exec`, `socket` and `send` commands are deleted before any Lean-emitted Tcl runs | **Belt** (runtime) | `safepdf_tk_init` in `SRC/NATIVE/c/tk_shim.c`; smoke case 1l |
+| The only process the shipped executables `viewer`, `worker` and `inspect` can start is our own worker binary. Its path is fixed by the interpreter, not taken as an argument. (The macOS C API is different: `leanpdf_lean_doc_open_bytes`/`_open_file` start the worker at the path the C caller passes, or `worker` beside the running executable when it is empty; they are its only exports that may spawn, next row but one) | **Proven** (no other spawn `Op`) + interpreter | `Op.workerSpawn`; `Run.lean` |
+| No Lean code reachable in the executables `viewer`, `worker` and `inspect` (from `main`, the initialisers, closed terms using `unsafe*IO`, and `@[export]`s) performs raw effectful IO outside the interpreter modules `LeanPdf.Shell.Run*`. This covers the file system, processes, environment, stdio, clock, randomness, sockets and every `@[extern]`. The test executables and `extract` are not scanned | **CI-enforced** | `SRC/LEAN/TOOLS/capscan.lean`, run by `SRC/TOOLS/check-hygiene.sh`; the allowlist is empty; planted violations fail it |
+| Every `@[export]` of the macOS C API library `LeanPdfFfi` (lakefile `ffiModules`, linked into LeanPdf.app) reaches exactly the capability classes recorded for it, counting primitives inside `Run*` too. Only `open_bytes`/`open_file` reach files, environment, the executable's own path and spawning (plus stderr and the clock); `test_render` (tests only) the font search; `raise`/`shutdown` the clock; `submit` the clock and the C delivery callback; three marks exports the wall clock; the other 136 exports and the initialisers nothing. These exports are plain `IO` called from C: no reference monitor and no theorem covers them, and a closure stored in the document handle counts for the export that builds it | **CI-enforced** (recorded policy, not proven) | `SRC/LEAN/TOOLS/capscan.lean` (exports found by attribute; no line, an extra class or a stale line fails), `SRC/TOOLS/capscan-ffi-policy.txt`; a planted capability in an FFI-reachable module fails it |
+| Our objects and call sites in the built `viewer`, `worker` and `LeanPdf.app` reference no camera, microphone or network API. No such framework is linked. No plist carries a camera/microphone usage key or a device/network entitlement | **CI-enforced** | `SRC/TOOLS/capability-scan.py` (§2.5) |
+| Tk's own `exec`, `socket` and `send` commands are deleted before any Lean-emitted Tcl runs | **Belt** (runtime) | `leanpdf_tk_init` in `SRC/NATIVE/c/tk_shim.c`; smoke case 1l |
 | A compromised worker cannot open files or reach the network | **Kernel-contained** | §2.4 (seatbelt / seccomp) |
 | The macOS app's Files Touched window lists what the Swift shell opened, saved, exported, imported and saved as an attachment. The log is a record the Swift code writes at those call sites; nothing forces a new call site to write it | **Checked by tests, not proven**: the app self-test checks the log after an open, a save, an XFDF export and an XFDF import (not attachment saves); the binary scan does not look at file access | `SRC/NATIVE/macos/App/FilesTouched.swift`, `SRC/NATIVE/macos/App/SelfTestSave.swift` |
 
@@ -483,7 +483,7 @@ within the extraction run (C6), a repair path proven total and bounded that neve
 * **The Lean kernel and compiler.** Theorems are checked by Lean's kernel (small, but
   trusted); the Lean→C compiler and runtime are entirely unverified — a miscompilation
   could break a "proven" property at runtime.
-* **The capability interpreter** (§2.6): `SafePdf.Shell.Run` and its backends perform each
+* **The capability interpreter** (§2.6): `LeanPdf.Shell.Run` and its backends perform each
   monitor-approved operation with one `IO` primitive. They are audited, not proven, and the
   capability theorems are about the model they implement.
 * **The C shim and Tk.** `SRC/NATIVE/c/tk_shim.c` and the Tcl/Tk libraries are C in the shell process.
@@ -750,7 +750,7 @@ or says that none is on file.
 are in `.github/workflows/ci.yml` since 2026-11-24.
 * Item 5: `SRC/TOOLS/lean4lean-check.sh` fetches lean4lean at a pinned commit (its `master`
   targets our v4.36.0), SHA-256-verified, builds it from a fresh directory and re-checks every
-  `SafePdf.*` module from its `.olean`. lean4lean is derived from the C++ kernel, so this is a
+  `LeanPdf.*` module from its `.olean`. lean4lean is derived from the C++ kernel, so this is a
   second implementation, not an independent theory. Local run (2026-11-23): all 114
   modules re-check, after raising lean4lean's fuel limits. Upstream selects modules by name
   prefix and replays the matches on parallel tasks; that mode segfaulted (macOS

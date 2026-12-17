@@ -1,6 +1,6 @@
-# Contributing to safe-pdf
+# Contributing to LeanPDF
 
-Thanks for your interest in contributing. safe-pdf is a formally verified, read-only
+Thanks for your interest in contributing. LeanPDF is a formally verified, read-only
 PDF viewer and inspector written in Lean 4: parsing, cross-reference resolution,
 decompression, the content-stream interpreter, fonts, text extraction and
 rasterization form a pure, total, resource-bounded core with machine-checked
@@ -36,7 +36,7 @@ lake exe inspect FILE.pdf           # the inspector CLI (lake exe inspect --help
 lake exe extract FILE.pdf [PAGE]    # example client of the library API
 
 lake build viewer worker            # Tk viewer (Linux or macOS; needs Tk)
-lake build macosApp                 # macOS: the native app -> SRC/NATIVE/macos/build/SafePdf.app
+lake build macosApp                 # macOS: the native app -> SRC/NATIVE/macos/build/LeanPdf.app
 ```
 
 `lake build` and the tests never compile Tk or Swift.
@@ -58,7 +58,7 @@ differential comparisons against qpdf/MuPDF/poppler on every push and pull reque
 ## Proof discipline
 
 Correctness and safety come from machine-checked proofs, so the verified core
-(`SRC/LEAN/CODE/SafePdf/Core/`, `SRC/LEAN/PROOFS/SafePdfProof/Spec/`, `SRC/LEAN/CODE/SafePdf/Api.lean`) must stay free of escape
+(`SRC/LEAN/CODE/LeanPdf/Core/`, `SRC/LEAN/PROOFS/LeanPdfProof/Spec/`, `SRC/LEAN/CODE/LeanPdf/Api.lean`) must stay free of escape
 hatches. `SRC/TOOLS/check-hygiene.sh` enforces this and the build fails on a hit:
 
 - **No `sorry`, `partial`, `unsafe`, `panic!` or `!`-indexing (`get!`, `xs[i]!`)** in
@@ -88,7 +88,7 @@ safety account and its limits.
 ## Reporting issues
 
 Open a GitHub issue with a clear title, what you expected, what happened, and the
-smallest PDF that reproduces it. Since safe-pdf parses untrusted input, please report
+smallest PDF that reproduces it. Since LeanPDF parses untrusted input, please report
 security-relevant findings privately to **support@beneficialaifoundation.org**
 instead of a public issue.
 

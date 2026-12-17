@@ -1,20 +1,20 @@
 # JPX source-PDF page comparisons
 
-The M10.2c gate renders the original, SHA-256-verified PDFs through SafePDF's confined
+The M10.2c gate renders the original, SHA-256-verified PDFs through LeanPDF's confined
 worker. The two pikepdf PDFs exercise the same image behind different filter chains.
 Their 90 × 33 pages expose the old worker's solid gray placeholder over 2,764 of
-2,970 pixels by the existing SafePDF metric.
+2,970 pixels by the existing LeanPDF metric.
 
 ## Running the gate
 
-From the safe-pdf root, build the worker and its client. Set `JPX_CACHE` to an existing
+From the leanpdf root, build the worker and its client. Set `JPX_CACHE` to an existing
 decoder corpus `files` directory or a new cache outside either checkout. The clean fetch
 below downloads only the pinned source PDFs. It verifies an existing cache offline when
 all files are present. The gate independently checks size and SHA-256 before opening each
 PDF. Third-party PDFs, extracted images and rendered pages stay out of Git.
 
 ```sh
-lake build worker SafePdf.Shell.Worker.Client
+lake build worker LeanPdf.Shell.Worker.Client
 pkg=.lake/packages/jpeg2000
 python3 -I "$pkg/scripts/fetch-corpus.py" --only pdf-sources/ --root "$JPX_CACHE"
 JPX_TOOLS=$(mktemp -d)
@@ -40,7 +40,7 @@ python3 -I SRC/TEST/differential/jpx/pages.py --cache "$JPX_CACHE" \
 
 `--only` takes exact PDF stems and labels the result `focused`. An existing Lean build
 with the same Lake manifest can be used from a reference-only checkout via
-`--build-root /path/to/built/safe-pdf`. The default worker in that build is
+`--build-root /path/to/built/leanpdf`. The default worker in that build is
 `.lake/build/bin/worker`. Use `--worker /absolute/path/to/worker` to measure an earlier
 binary against the same references. The JSON includes the worker binary and catalog hashes,
 page RGB hashes, image dictionaries, actual filter chains, object numbers and the two
@@ -272,7 +272,7 @@ pixels under the reviewed comparison. All percentages use the original metric.
 
 ### Earlier renderer
 
-At safe-pdf `8e6983b`, the full 22-page run measured all 45 painted image and mask
+At commit `8e6983b`, the full 22-page run measured all 45 painted image and mask
 rows across 20 PDFs. Of those, 33 passed, ten exceeded the 1% placement tolerance,
 and two produced a gray placeholder. Two additional objects were unpainted thumbnails.
 The direct and Flate-prefixed pikepdf placements both passed at 0.404%, the PDF

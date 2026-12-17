@@ -45,7 +45,7 @@ For local sample (x,y), red is floor(255x/31). For the odd origin the first stor
 
 ## Reproduce
 
-Run these commands from the safe-pdf root with the worker built.
+Run these commands from the LeanPDF root with the worker built.
 
 ~~~sh
 JPX_CACHE=/path/to/jpeg2000/corpus/files python3 -IB SRC/TEST/differential/jpx/test_sampling.py
