@@ -2,8 +2,8 @@
  * safepdf_marks.h — C API v2: user marks, Save and XFDF (task 11.3a3).
  *
  * Plain C: no Lean types leak through. Implemented in safepdf_marks.c over the Lean exports
- * of SafePdf/Shell/FfiMarks.lean, which call the Tk viewer's own marks model
- * (SafePdf/Shell/App/Marks.lean), save flow (Save.lean, C7) and XFDF reader/writer (Xfdf.lean):
+ * of LeanPdf/Shell/FfiMarks.lean, which call the Tk viewer's own marks model
+ * (LeanPdf/Shell/App/Marks.lean), save flow (Save.lean, C7) and XFDF reader/writer (Xfdf.lean):
  * nothing is reimplemented here (SRC/DOC/macos-design.md §3, decisions 1 and 2). Link with
  * libsafepdfffi.a (`lake build macosFfi`) and Lean's runtime (see SRC/NATIVE/macos/build.sh).
  *

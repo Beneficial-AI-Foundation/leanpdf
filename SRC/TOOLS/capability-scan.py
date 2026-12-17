@@ -695,10 +695,10 @@ def self_test(root: Path) -> int:
            lib_findings(parse_otool_l(OTOOL_L_CLEAN), True) == [])
     tc = {"uv__tcp_connect", "lean_uv_tcp_connect_boxed"}
     imports = {"socket", "connect", "objc_msgSend"}
-    clean = OTOOL_TV.replace("{SWIFT}", "_$s7SafePdf8AppDelegateC4openyyF").replace("{EXTRA}", "")
+    clean = OTOOL_TV.replace("{SWIFT}", "_$s7LeanPdf8AppDelegateC4openyyF").replace("{EXTRA}", "")
     msgs = callsite_findings(parse_disasm(clean, True), imports, tc, set())
     expect("macho: socket/connect/lean_uv_tcp called only from the runtime pass", msgs == [], str(msgs))
-    planted = OTOOL_TV.replace("{SWIFT}", "_$s7SafePdf8AppDelegateC4openyyF").replace(
+    planted = OTOOL_TV.replace("{SWIFT}", "_$s7LeanPdf8AppDelegateC4openyyF").replace(
         "{EXTRA}", "0000000100002004\tbl\t0x100009010 ; symbol stub for: _socket")
     msgs = callsite_findings(parse_disasm(planted, True), imports, tc, set())
     expect("macho: socket called from a Swift function caught",

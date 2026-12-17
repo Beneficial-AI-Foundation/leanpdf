@@ -481,7 +481,7 @@ def files():
 
 
 def vectors():
-    """Values pasted into SafePdf/Core/Crypt.lean #guards."""
+    """Values pasted into LeanPdf/Core/Crypt.lean #guards."""
     c = Crypt("rc4-128.pdf", **dict(SETUPS[1][1]))
     print("alg2 R3 O   =", c.o.hex())
     print("alg2 R3 id0 =", c.id0.hex())

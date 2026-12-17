@@ -4,7 +4,7 @@
  *
  * Linked only into the `worker` executable (and, compiled a second time with
  * -DSAFEPDF_WORKER_PROBE, into the test-only `worker-probe` executable); see `lakefile.lean`.
- * The Lean side is `SafePdf.Shell.Worker.Sandbox`; the design is in `SRC/DOC/safety.md` §2.4.
+ * The Lean side is `LeanPdf.Shell.Worker.Sandbox`; the design is in `SRC/DOC/safety.md` §2.4.
  *
  *   safepdf_worker_env_count : IO UInt32   — number of entries in `environ`
  *   safepdf_worker_confine   : IO String   — drop privileges for good, or fail (IO error);

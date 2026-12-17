@@ -1,6 +1,6 @@
 /*
  * safepdf_core.c — the C API of safepdf_core.h over the Lean exports of
- * SafePdf/Shell/Ffi.lean (the error text) and SafePdf/Shell/Ffi/V2.lean (v2, task 11.3a1; page
+ * LeanPdf/Shell/Ffi.lean (the error text) and LeanPdf/Shell/Ffi/V2.lean (v2, task 11.3a1; page
  * geometry and the test-only in-process render, task 11.3c1, which also retired v1).
  *
  * Reference counting: Lean v4.36 `@[export]` functions take every object argument as
@@ -8,8 +8,8 @@
  * afterwards first adds a reference with lean_inc. Every object a Lean function returns is
  * owned here and released with lean_dec once its contents are copied out.
  *
- * v2 delivery: Lean calls safepdf_c_deliver (an @[extern] of SafePdf.Shell.Ffi.V2) exactly
- * once per accepted request, from a Lean task thread, with a flat blob (SafePdf.Shell.Ffi.Flat:
+ * v2 delivery: Lean calls safepdf_c_deliver (an @[extern] of LeanPdf.Shell.Ffi.V2) exactly
+ * once per accepted request, from a Lean task thread, with a flat blob (LeanPdf.Shell.Ffi.Flat:
  * tables of 64-bit little-endian cells and a NUL-terminated string pool). The shim copies the
  * blob into the public structs, enqueues the caller's callback with dispatch_async_f and
  * decrements the document's outstanding count; the callback itself runs outside Lean.
@@ -26,12 +26,12 @@
 extern void lean_initialize_runtime_module(void);
 extern void lean_initialize_thread(void);
 extern void lean_finalize_thread(void);
-extern lean_object *initialize_safe_x2dpdf_SafePdf_Shell_Ffi(uint8_t builtin);
+extern lean_object *initialize_safe_x2dpdf_LeanPdf_Shell_Ffi(uint8_t builtin);
 
-/* Lean exports (SafePdf/Shell/Ffi.lean). */
+/* Lean exports (LeanPdf/Shell/Ffi.lean). */
 extern lean_object *safepdf_lean_error_text(lean_object *e);
 
-/* Lean exports (SafePdf/Shell/Ffi/V2.lean, v2). */
+/* Lean exports (LeanPdf/Shell/Ffi/V2.lean, v2). */
 extern lean_object *safepdf_lean_doc_open_bytes(lean_object *bytes, lean_object *worker,
                                                 size_t deadline_ms, uint8_t strict,
                                                 size_t stall_ms);
@@ -55,7 +55,7 @@ extern lean_object *safepdf_lean_doc_layers_toggle(lean_object *d, lean_object *
                                                    size_t row);
 extern lean_object *safepdf_lean_doc_open_settings(lean_object *d);
 
-/* Lean exports (SafePdf/Shell/Ffi/Sidebar.lean, task 11.3d2). */
+/* Lean exports (LeanPdf/Shell/Ffi/Sidebar.lean, task 11.3d2). */
 extern uint32_t safepdf_lean_sidebar_on_load(uint32_t mode, uint32_t c);
 extern uint8_t safepdf_lean_sidebar_available(uint32_t p, uint32_t c);
 extern uint32_t safepdf_lean_sidebar_pick(uint32_t last, uint32_t c);
@@ -87,7 +87,7 @@ static void reg_dtor(void *v) {
 int safepdf_init(void) {
     if (initialised) return 0;
     lean_initialize_runtime_module();
-    lean_object *res = initialize_safe_x2dpdf_SafePdf_Shell_Ffi(1 /* builtin */);
+    lean_object *res = initialize_safe_x2dpdf_LeanPdf_Shell_Ffi(1 /* builtin */);
     if (!lean_io_result_is_ok(res)) {
         lean_io_result_show_error(res);
         lean_dec(res);
@@ -137,7 +137,7 @@ static void set_error(char **error, char *msg) {
 /* ================================================================ v2: documents */
 
 struct safepdf_document {
-    lean_object *handle;   /* SafePdf.Shell.Ffi.V2.Handle, one reference owned, thread-shared */
+    lean_object *handle;   /* LeanPdf.Shell.Ffi.V2.Handle, one reference owned, thread-shared */
     atomic_long refs;      /* C references (safepdf_doc_retain / release) */
     size_t pages;
     double *sizes;         /* 2 * pages: width, height in points (-1 when unknown) */
@@ -418,7 +418,7 @@ safepdf_image *safepdf_test_render_sync(safepdf_document *doc, size_t page, uint
 /* One table of a blob: rows x cols cells of 8 bytes. */
 typedef struct { size_t rows, cols; const uint8_t *cells; } ftab;
 
-/* A parsed blob (layout: SafePdf/Shell/Ffi/Flat.lean). */
+/* A parsed blob (layout: LeanPdf/Shell/Ffi/Flat.lean). */
 typedef struct {
     ftab t[3];
     const uint8_t *pool;
@@ -782,7 +782,7 @@ static void *build(int k, const uint8_t *p, size_t n, size_t w, size_t h) {
     return NULL;
 }
 
-/* The @[extern] callback of SafePdf.Shell.Ffi.V2.deliver; runs on a Lean task thread. */
+/* The @[extern] callback of LeanPdf.Shell.Ffi.V2.deliver; runs on a Lean task thread. */
 LEAN_EXPORT lean_object *safepdf_c_deliver(size_t token, uint8_t status, b_lean_obj_arg msg,
                                            b_lean_obj_arg blob, size_t w, size_t h) {
     request *r = (request *)token;

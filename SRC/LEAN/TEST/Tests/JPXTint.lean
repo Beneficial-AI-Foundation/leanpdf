@@ -1,4 +1,4 @@
-import SafePdf.Core.Raster.Image
+import LeanPdf.Core.Raster.Image
 
 /-!
 # JPX tint transforms (decoder Plan.md §9, M10.2t)
@@ -9,7 +9,7 @@ The resource dictionary, space, colorants, alternate and function are indirect, 
 the function stream has a byte filter. No corpus files are needed.
 -/
 
-namespace SafePdf.Tests.JPXTint
+namespace LeanPdf.Tests.JPXTint
 
 open Core Core.Content
 open Core.Content.Run (nm)
@@ -129,4 +129,4 @@ def run : IO Nat := do
       failures := failures + 1
   return failures
 
-end SafePdf.Tests.JPXTint
+end LeanPdf.Tests.JPXTint

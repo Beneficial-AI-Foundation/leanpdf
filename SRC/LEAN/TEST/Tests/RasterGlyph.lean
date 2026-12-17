@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 import Tests.CFFText
 
 /-!
@@ -34,12 +34,12 @@ Set `SAFEPDF_PPM_DIR=<dir>` to also write the rendered pages as PPM files there 
 Type 3 pages as `glyph-t3-*.pdf`, for a pixel comparison with `mutool draw`).
 -/
 
-namespace SafePdf.Tests.RasterGlyph
+namespace LeanPdf.Tests.RasterGlyph
 
-open SafePdf.Core
-open SafePdf.Core.Raster
-open SafePdf.Core.Raster.Glyph
-open SafePdf.Tests.CFFText (mkPdf strmObj hex)
+open LeanPdf.Core
+open LeanPdf.Core.Raster
+open LeanPdf.Core.Raster.Glyph
+open LeanPdf.Tests.CFFText (mkPdf strmObj hex)
 
 /-- Ink of an image: `Σ (255 − R)` over all pixels (`255` per fully black pixel). -/
 def ink (img : Clip.Image) : Nat := Id.run do
@@ -67,20 +67,20 @@ def page (font c : String) (extra : List String) : ByteArray := mkPdf ([
 
 /-- A simple TrueType font over `tiny.ttf`. -/
 def ttPage (ttf : ByteArray) (c : String) : ByteArray :=
-  page "<< /Type /Font /Subtype /TrueType /BaseFont /SafePdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>"
-    c [ "<< /Type /FontDescriptor /FontName /SafePdfTiny /Flags 32 /FontFile2 7 0 R >>",
+  page "<< /Type /Font /Subtype /TrueType /BaseFont /LeanPdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>"
+    c [ "<< /Type /FontDescriptor /FontName /LeanPdfTiny /Flags 32 /FontFile2 7 0 R >>",
         strmObj "/Filter /ASCIIHexDecode" (hex ttf) ]
 
 /-- A simple Type 1 font over `tiny.t1` (`/Length1 568 /Length2 696`). -/
 def t1Page (t1 : ByteArray) (c : String) : ByteArray :=
-  page "<< /Type /Font /Subtype /Type1 /BaseFont /SafePdfTiny /FirstChar 65 /LastChar 67 /Widths [600 650 700] /FontDescriptor 6 0 R >>"
-    c [ "<< /Type /FontDescriptor /FontName /SafePdfTiny /Flags 4 /FontFile 7 0 R >>",
+  page "<< /Type /Font /Subtype /Type1 /BaseFont /LeanPdfTiny /FirstChar 65 /LastChar 67 /Widths [600 650 700] /FontDescriptor 6 0 R >>"
+    c [ "<< /Type /FontDescriptor /FontName /LeanPdfTiny /Flags 4 /FontFile 7 0 R >>",
         strmObj "/Length1 568 /Length2 696 /Length3 0 /Filter /ASCIIHexDecode" (hex t1) ]
 
 /-- A simple Type1C font over `tiny.cff`. -/
 def cffPage (cff : ByteArray) (c : String) : ByteArray :=
-  page "<< /Type /Font /Subtype /Type1 /BaseFont /SafePdfTinyCFF /FontDescriptor 6 0 R >>"
-    c [ "<< /Type /FontDescriptor /FontName /SafePdfTinyCFF /Flags 4 /FontFile3 7 0 R >>",
+  page "<< /Type /Font /Subtype /Type1 /BaseFont /LeanPdfTinyCFF /FontDescriptor 6 0 R >>"
+    c [ "<< /Type /FontDescriptor /FontName /LeanPdfTinyCFF /Flags 4 /FontFile3 7 0 R >>",
         strmObj "/Subtype /Type1C /Filter /ASCIIHexDecode" (hex cff) ]
 
 /-- A non-embedded Helvetica. -/
@@ -143,8 +143,8 @@ def displayListGaps (ttf : ByteArray) : List (String × Option Clip.Image × (Cl
       "q 200 0 0 200 0 0 cm BI /W 1 /H 1 /CS /Ix /BPC 8 /F /AHx ID 01> EI Q"]
   let txt := resPage "<< /Font << /F1 5 0 R >> /Pattern << /P0 8 0 R >> >>"
     "BT /F1 100 Tf /Pattern cs /P0 scn 20 20 Td (A) Tj ET"
-    ["<< /Type /Font /Subtype /TrueType /BaseFont /SafePdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
-     "<< /Type /FontDescriptor /FontName /SafePdfTiny /Flags 32 /FontFile2 7 0 R >>",
+    ["<< /Type /Font /Subtype /TrueType /BaseFont /LeanPdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
+     "<< /Type /FontDescriptor /FontName /LeanPdfTiny /Flags 32 /FontFile2 7 0 R >>",
      strmObj "/Filter /ASCIIHexDecode" (hex ttf),
      "<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] " ++
        "/Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N 1 >> /Extend [true true] >> >>"]
@@ -444,4 +444,4 @@ def run : IO Nat := do
       IO.FS.writeBinFile (System.FilePath.mk dir / s!"glyph-{name}.pdf") pdf
   return failures
 
-end SafePdf.Tests.RasterGlyph
+end LeanPdf.Tests.RasterGlyph

@@ -6,7 +6,7 @@
 #
 # 1. Compiled: `lake exe tests` (the natively compiled runner, Lean -> C -> clang).
 # 2. Interpreted: `lake env lean SRC/LEAN/TOOLS/interp-suites.lean`, whose #eval runs the same
-#    registered suites (SafePdf.Tests.suites) in Lean's IR interpreter, loading the project
+#    registered suites (LeanPdf.Tests.suites) in Lean's IR interpreter, loading the project
 #    code from the .olean files instead of the compiled binary.
 # 3. SRC/TOOLS/suite-diff.py compares the two outputs suite by suite, after replacing
 #    wall-clock figures ("12.3 ms") by "<t>"; anything else that differs is a failure.

@@ -1,18 +1,18 @@
-import SafePdf.Shell.Effect
+import LeanPdf.Shell.Effect
 
 /-!
 # Privacy & Security: no network, camera or microphone
 
 Primary specs (Plan.md §10, §3; the VeriApps Guide's Appendix C.3.1 and C.2.6): the Lean
-programs' fixed list of operations (`SafePdf.Shell.Effect.Op`) has no network, camera or
+programs' fixed list of operations (`LeanPdf.Shell.Effect.Op`) has no network, camera or
 microphone operation. Each statement is exactly that of the existing theorem in
-`SafePdf.Shell.Effect`, restated by `SafePdfProof.ForHumans.PrivacySecurity.
+`LeanPdf.Shell.Effect`, restated by `LeanPdfProof.ForHumans.PrivacySecurity.
 NoNetworkCameraOrMicrophone`.
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
-open SafePdf.Shell.Effect
+open LeanPdf.Shell.Effect
 
 /--PRIMARY SPEC
 The fixed list of operations used by the Linux viewer, rendering worker and inspector has no
@@ -48,4 +48,4 @@ and for a microphone permission request in the macOS app. The Swift code is outs
 def no_microphone : Prop :=
   ∀ {α : Type} (o : Op α), o.cap ≠ .microphone
 
-end SafePdfSpec
+end LeanPdfSpec

@@ -1,7 +1,7 @@
-import SafePdf
-import SafePdfProof.Spec.Lex
+import LeanPdf
+import LeanPdfProof.Spec.Lex
 -- Randomized Core-vs-Spec lexer agreement check (orchestrator, wave 6). Run: lake env lean --run SRC/LEAN/TOOLS/lexdiff.lean
-open SafePdf
+open LeanPdf
 
 def alphabet : Array UInt8 := "  \n\r\t%()<>[]{}/#\\0123456789.+-abfnrtAFxRobjtrue7".toUTF8.data
 

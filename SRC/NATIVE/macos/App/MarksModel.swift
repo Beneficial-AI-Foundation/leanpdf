@@ -1,7 +1,7 @@
 // MarksModel.swift — the marks store of one document over safepdf_marks.h (task 11.3e1).
 // Plan.md §6 Phases 9–11; SRC/DOC/macos-design.md §3 decision 1: the store, its undo/redo history,
 // the note anchoring and closing rules, hit testing and the tool rules are the Tk viewer's own
-// Lean code (SafePdf/Shell/App/Marks.lean, Bubble.lean, Toolbar.lean through FfiMarks); this
+// Lean code (LeanPdf/Shell/App/Marks.lean, Bubble.lean, Toolbar.lean through FfiMarks); this
 // file only moves values between Swift and the C API. Unverified shell code (Plan.md §8).
 //
 // The store is created from the bytes the document was opened from (safepdf_doc_bytes: the

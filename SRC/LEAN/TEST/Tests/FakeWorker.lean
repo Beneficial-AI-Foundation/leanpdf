@@ -22,7 +22,7 @@ action, the rest is written to stderr verbatim before the action.
 An unknown action exits with 97, an unreadable file with 96.
 -/
 
-namespace SafePdf.Tests.FakeWorker
+namespace LeanPdf.Tests.FakeWorker
 
 /-- Ends this process from outside on POSIX (a death by `SIGKILL`); returns only if that
 failed. On Windows, the shape of the two-stage worker (Decisions (20.4)) instead: this process
@@ -63,7 +63,7 @@ def run (args : List String) : IO UInt32 := do
   | ["hang"] => IO.sleep 30000; return 98
   | _ => return 97
 
-end SafePdf.Tests.FakeWorker
+end LeanPdf.Tests.FakeWorker
 
 /-- The fake worker's entry point. -/
-def main (args : List String) : IO UInt32 := SafePdf.Tests.FakeWorker.run args
+def main (args : List String) : IO UInt32 := LeanPdf.Tests.FakeWorker.run args

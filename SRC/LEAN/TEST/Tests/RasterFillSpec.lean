@@ -1,4 +1,4 @@
-import SafePdf.Core.Raster.Fill
+import LeanPdf.Core.Raster.Fill
 
 /-!
 # Fast scanline filler vs. reference filler (task 7.2f)
@@ -29,11 +29,11 @@ compares them on pseudo-random inputs (fixed seed):
 A guard checks that most fill cases paint something.
 -/
 
-namespace SafePdf.Tests.RasterFillSpec
+namespace LeanPdf.Tests.RasterFillSpec
 
-open SafePdf.Core
-open SafePdf.Core.Raster.Geom
-open SafePdf.Core.Raster.Fill
+open LeanPdf.Core
+open LeanPdf.Core.Raster.Geom
+open LeanPdf.Core.Raster.Fill
 
 /-- Linear congruential generator step (Knuth's MMIX constants, 64 bits). -/
 def next (s : UInt64) : UInt64 := s * 6364136223846793005 + 1442695040888963407
@@ -399,4 +399,4 @@ def run : IO Nat := do
   IO.println s!"  raster-fill-spec: {nPath} paths ({fast} fast) + {nEdge} edge sets ({painted} painting), {nMap} mappings ({mapFast} 64-bit), {failures} mismatches"
   return failures
 
-end SafePdf.Tests.RasterFillSpec
+end LeanPdf.Tests.RasterFillSpec

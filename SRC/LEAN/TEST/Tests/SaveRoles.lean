@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Shell.App.Save
+import LeanPdf
+import LeanPdf.Shell.App.Save
 
 /-!
 # Save refuses to supersede what is not a note (task 22.2, finding G6)
@@ -32,11 +32,11 @@ and delete of our own marks keep passing. `Save.pageCheck` (the page-list compar
 checked directly on two different documents.
 -/
 
-namespace SafePdf.Tests.SaveRoles
+namespace LeanPdf.Tests.SaveRoles
 
-open SafePdf SafePdf.Core
-open SafePdf.Shell.App
-open SafePdf.Shell.App.Marks (Store Mark)
+open LeanPdf LeanPdf.Core
+open LeanPdf.Shell.App
+open LeanPdf.Shell.App.Marks (Store Mark)
 
 /-- Report a failed check. -/
 def check (ctx what : String) (ok : Bool) (detail : String := "") : IO Nat := do
@@ -198,4 +198,4 @@ def run : IO Nat := do
   IO.println s!"  save-roles: 7 fixtures, {f} failure(s)"
   return f
 
-end SafePdf.Tests.SaveRoles
+end LeanPdf.Tests.SaveRoles

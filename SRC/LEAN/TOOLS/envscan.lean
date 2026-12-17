@@ -63,7 +63,7 @@ open Lean
 
 /-- Constants of a strict module that may mention `IO` (the optional file helper of the library
 facade; `Api.lean` documents it as the only `IO` of the module). -/
-def ioAllowed : List Name := [`SafePdf.Api.openFile]
+def ioAllowed : List Name := [`LeanPdf.Api.openFile]
 
 /-- `partial` constants of the shipped tree allowed by name (empty). Each entry must still be a
 `partial` constant, or the scan fails (stale); an entry is judged only when its module (second
@@ -132,7 +132,7 @@ def isNativeDecideAxiom (n : Name) : Bool :=
 toolchain's `lib/lean` is a **dependency** module (the pinned `jpeg2000` package; in the
 fixtures, the planted `PlantedDep.*` modules). -/
 def projectPrefixes : List Name :=
-  [`SafePdf, `SafePdfSpec, `SafePdfProof, `MODELS, `SPECS_FOR_HUMANS, `SECONDARY_SPECS]
+  [`LeanPdf, `LeanPdfSpec, `LeanPdfProof, `MODELS, `SPECS_FOR_HUMANS, `SECONDARY_SPECS]
 
 /-- The dependency modules of `env`: neither project modules nor the toolchain's own (`Init`,
 `Std`, `Lean`, `Lake`, found under `<sysroot>/lib/lean`). -/

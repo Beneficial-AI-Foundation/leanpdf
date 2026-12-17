@@ -3,7 +3,7 @@
 // thumbnail band, the outline tree, attachment save targets, the 12.5 identity line, and the
 // layers state the renders use. Plan.md §6 Phase 11; SRC/DOC/macos-design.md §3 decision 1: every
 // rule is one call into the Lean function the Tk viewer uses (App.Sidebar, App.Attach,
-// Viewer.identityLine through SafePdf/Shell/Ffi/Sidebar.lean); Swift only converts values.
+// Viewer.identityLine through LeanPdf/Shell/Ffi/Sidebar.lean); Swift only converts values.
 
 import CoreGraphics
 import Foundation

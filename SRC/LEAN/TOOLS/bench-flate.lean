@@ -1,4 +1,4 @@
-import SafePdf.Core.Filter.Flate
+import LeanPdf.Core.Filter.Flate
 
 /-!
 # Flate throughput benchmark (task 3.11; Plan.md §8 "Inflate performance in Lean (M3)")
@@ -16,7 +16,7 @@ library's object files with `leanc`, so no lakefile target is needed. Inputs can
 Python's `zlib` (`zlib.compress(data, 6)`).
 -/
 
-open SafePdf SafePdf.Core.Filter
+open LeanPdf LeanPdf.Core.Filter
 
 /-- Run the decoder between two clock readings; the result is matched on before the second
 reading so the work cannot float past it. Returns the output size (or `none`) and ns. -/

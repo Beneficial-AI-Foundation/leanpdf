@@ -1,6 +1,6 @@
-import SafePdf
-import SafePdf.Core.Raster.Subst
-import SafePdf.Shell.Fonts
+import LeanPdf
+import LeanPdf.Core.Raster.Subst
+import LeanPdf.Shell.Fonts
 import Tests.RasterGlyph
 
 /-!
@@ -27,12 +27,12 @@ most 0.1% of the page's pixels differ by the `pixels.py` metric (3 × 3 neighbou
 tolerance 32). Without the fonts the suite skips those checks (prints why), without failing.
 -/
 
-namespace SafePdf.Tests.RasterSubst
+namespace LeanPdf.Tests.RasterSubst
 
-open SafePdf.Core
-open SafePdf.Core.Raster
-open SafePdf.Core.Raster.Glyph
-open SafePdf.Tests.RasterGlyph (ink pxAt)
+open LeanPdf.Core
+open LeanPdf.Core.Raster
+open LeanPdf.Core.Raster.Glyph
+open LeanPdf.Tests.RasterGlyph (ink pxAt)
 
 /-- The fixture's path. -/
 def fixture : System.FilePath := "SRC/TEST/fixtures-subst/subst.pdf"
@@ -371,12 +371,12 @@ def run : IO Nat := do
   -- 2c. the Windows font folder (fixtures below a temporary root)
   failures := failures + (← runWindows)
   -- 3. with the system's substitute fonts
-  let files ← SafePdf.Shell.Fonts.findFiles
+  let files ← LeanPdf.Shell.Fonts.findFiles
   let need := [Font.Std14.helvetica, .helveticaBold, .timesRoman, .courier, .timesBold]
   if !need.all fun f => files.any (·.1 == f) then
     IO.println "  raster-subst: substitute fonts not found (install fonts-urw-base35 or set SAFEPDF_FONT_DIR); painting checks skipped"
     return failures
-  let subst ← SafePdf.Shell.Fonts.loadSubstFonts {}
+  let subst ← LeanPdf.Shell.Fonts.loadSubstFonts {}
   let some img := renderWith bytes subst
     | report "fixture does not render with substitutes"; return failures + 1
   let ours := Rgb.ofImage img
@@ -411,4 +411,4 @@ def run : IO Nat := do
     failures := failures + 1; report s!"{n} of {ours.w * ours.h} pixels differ from MuPDF"
   return failures
 
-end SafePdf.Tests.RasterSubst
+end LeanPdf.Tests.RasterSubst

@@ -1,7 +1,7 @@
 // ChromeTables.swift — Swift copies of the exported chrome tables (task 11.3b).
 // Plan.md §6 Phase 11; SRC/DOC/macos-design.md §2 (menubar and toolbar "built from the same
 // exported table") and §3 decision 2 (flat C structs, one safepdf_free_* each). The tables are
-// SafePdf/Shell/App/Menu.lean and Toolbar.lean, reached through safepdf_view.h; every C struct
+// LeanPdf/Shell/App/Menu.lean and Toolbar.lean, reached through safepdf_view.h; every C struct
 // is copied into Swift values and freed at once.
 
 import Foundation

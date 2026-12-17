@@ -1,11 +1,11 @@
-import SafePdf.Core.Token
+import LeanPdf.Core.Token
 
 /-!
 # Reference object grammar model (Plan.md §5.1, §10; task 1.4, moved to SPECS by task 19.3b)
 
 The grammar of *direct* PDF objects over tokens (`Parses`, `ParsesItems`, `ParsesEntries`) and
 the executable reference parser `parse` (with `parseItems`, `parseEntries`), which the
-efficient parser `SafePdf.Core.ObjParse` is proven equal to. ISO 32000-2 §7.3.
+efficient parser `LeanPdf.Core.ObjParse` is proven equal to. ISO 32000-2 §7.3.
 
 ## Grammar (with nesting fuel `F`)
 
@@ -37,7 +37,7 @@ termination. `parseEntries` keeps the keys seen so far and rejects a repeat at t
 as G5 says.
 -/
 
-namespace SafePdf.Spec.Object
+namespace LeanPdf.Spec.Object
 
 /-! ## Errors and keywords -/
 
@@ -232,4 +232,4 @@ def parseEntries (fuel : Nat) (seen : List Name) (ts : List Token) :
 termination_by (ts.length, 1)
 end
 
-end SafePdf.Spec.Object
+end LeanPdf.Spec.Object

@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Shell.Views.Svg
+import LeanPdf
+import LeanPdf.Shell.Views.Svg
 import Tests.Golden
 
 /-!
@@ -20,25 +20,25 @@ section is well-formed XML.
 resources (`ok` or the mismatch).
 -/
 
-namespace SafePdf.Tests.SvgView
+namespace LeanPdf.Tests.SvgView
 
-open SafePdf.Shell.Views.Svg
+open LeanPdf.Shell.Views.Svg
 
 /-- Directory of the inputs. -/
 def dir : System.FilePath := Tests.Golden.goldenRoot / "svg"
 
 /-- Compare the attributed fold with `interpBytes` on one page's contents. -/
-def consistency (limits : Limits) (doc : SafePdf.Core.Doc.Doc) (po : PageOps) : String :=
+def consistency (limits : Limits) (doc : LeanPdf.Core.Doc.Doc) (po : PageOps) : String :=
   match doc.pages[po.index]? with
   | none => "no page"
   | some page =>
-    match (doc.decodeContentsB limits (SafePdf.Core.Filter.Budget.init limits) page).1 with
+    match (doc.decodeContentsB limits (LeanPdf.Core.Filter.Budget.init limits) page).1 with
     | .error _ => if po.error.isSome then "ok" else "decode mismatch"
     | .ok parts =>
-      let env : SafePdf.Core.Content.Env SafePdf.Core.Filter.Budget Unit :=
+      let env : LeanPdf.Core.Content.Env LeanPdf.Core.Filter.Budget Unit :=
         { cfg := interpConfig limits, src := docSource limits doc, observe := fun u _ _ _ => u }
-      let r := SafePdf.Core.Content.runBytes env (page.resources.getD []) (joinParts parts)
-        (SafePdf.Core.Filter.Budget.init limits) ()
+      let r := LeanPdf.Core.Content.runBytes env (page.resources.getD []) (joinParts parts)
+        (LeanPdf.Core.Filter.Budget.init limits) ()
       if r.items.size == po.itemCount && r.warnings == po.interpWarnings + po.tokWarnings &&
           r.unsupported == po.unsupported then "ok"
       else s!"MISMATCH items {r.items.size}/{po.itemCount} warnings {r.warnings}/{po.interpWarnings + po.tokWarnings} unsupported {r.unsupported}/{po.unsupported}"
@@ -46,9 +46,9 @@ def consistency (limits : Limits) (doc : SafePdf.Core.Doc.Doc) (po : PageOps) : 
 /-- Render one input (the path is shown as `input`). -/
 def render (bytes : ByteArray) : String :=
   let l := Limits.default
-  let r := SafePdf.parseWith l bytes
-  match SafePdf.Shell.Views.Pages.docOf l r with
-  | .error e => s!"error: {SafePdf.Shell.renderError e}\n"
+  let r := LeanPdf.parseWith l bytes
+  match LeanPdf.Shell.Views.Pages.docOf l r with
+  | .error e => s!"error: {LeanPdf.Shell.renderError e}\n"
   | .ok doc =>
     let pages := analyzeDoc l doc true
     let lines :=
@@ -78,4 +78,4 @@ def run : IO Nat := do
   else IO.println s!"  svg view: {c.cases} case(s), {c.failures} failure(s)"
   return c.failures
 
-end SafePdf.Tests.SvgView
+end LeanPdf.Tests.SvgView

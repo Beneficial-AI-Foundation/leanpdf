@@ -21,14 +21,14 @@ audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit
 
 ## What is audited
 
-* **Modules.** Every module whose name starts with `SafePdf`, `SafePdfSpec` or `SafePdfProof`
+* **Modules.** Every module whose name starts with `LeanPdf`, `LeanPdfSpec` or `LeanPdfProof`
   (string prefixes; task 19.2a), or with `MODELS`, `SPECS_FOR_HUMANS` or `SECONDARY_SPECS` (the
   SPECS modules named by folder, ledger Decisions 19.3 wave 82; task 19.3a): every `.lean` file under the three libraries' source
-  directories `SRC/LEAN/CODE` (`SafePdf.lean` and `SafePdf/**`: the libraries `SafePdf`,
-  `SafePdfApp`, `SafePdfCore`, `SafePdfFfi`, plus modules only the executables import),
-  `SRC/LEAN/SPECS` (`SafePdfSpec`) and `SRC/LEAN/PROOFS` (`SafePdfProof`, incl. the former
-  `SafePdf/Spec/` files), and the executables' root modules
-  `SRC/LEAN/APPS/SafePdf*.lean` (`SafePdfViewer`, `SafePdfWorker`, `SafePdfInspect`, …). The import
+  directories `SRC/LEAN/CODE` (`LeanPdf.lean` and `LeanPdf/**`: the libraries `LeanPdf`,
+  `LeanPdfApp`, `LeanPdfCore`, `LeanPdfFfi`, plus modules only the executables import),
+  `SRC/LEAN/SPECS` (`LeanPdfSpec`) and `SRC/LEAN/PROOFS` (`LeanPdfProof`, incl. the former
+  `LeanPdf/Spec/` files), and the executables' root modules
+  `SRC/LEAN/APPS/LeanPdf*.lean` (`LeanPdfViewer`, `LeanPdfWorker`, `LeanPdfInspect`, …). The import
   list is discovered from the source tree, not kept by hand, so a new file is audited without
   an edit here; every module of the imported environment whose name has the prefix is
   audited too, and a source module that was not audited fails the run. The executables'
@@ -64,8 +64,8 @@ and the capability scan's business.
 
 ## Options
 
-    --prefix P       project module-name prefix (string; repeatable; default `SafePdf`,
-                     `SafePdfSpec`, `SafePdfProof`, `MODELS`, `SPECS_FOR_HUMANS`,
+    --prefix P       project module-name prefix (string; repeatable; default `LeanPdf`,
+                     `LeanPdfSpec`, `LeanPdfProof`, `MODELS`, `SPECS_FOR_HUMANS`,
                      `SECONDARY_SPECS`)
     --module M       import M (repeatable; replaces discovery from the source tree)
     --search DIR     prepend DIR to the `.olean` search path
@@ -109,16 +109,16 @@ def moduleOfPath (rel : System.FilePath) : Name :=
 /-- The libraries' source directories (task 19.2a): CODE, SPECS, PROOFS. -/
 def libSrcDirs : List System.FilePath := ["SRC/LEAN/CODE", "SRC/LEAN/SPECS", "SRC/LEAN/PROOFS"]
 
-/-- The executables' source directory (srcDir of every `lean_exe` with a `SafePdf*` root). -/
+/-- The executables' source directory (srcDir of every `lean_exe` with a `LeanPdf*` root). -/
 def appsDir : System.FilePath := "SRC/LEAN/APPS"
 
 /-- The executables' root modules from the source tree (run from the repository root):
-`SRC/LEAN/APPS/SafePdf*.lean`. -/
+`SRC/LEAN/APPS/LeanPdf*.lean`. -/
 def discoverRoots : IO (Array Name) := do
   let mut ms : Array Name := #[]
   if ← appsDir.isDir then
     for e in ← appsDir.readDir do
-      if e.fileName.startsWith "SafePdf" && e.fileName.endsWith ".lean" then
+      if e.fileName.startsWith "LeanPdf" && e.fileName.endsWith ".lean" then
         ms := ms.push (moduleOfPath e.fileName)
   return ms
 
@@ -265,7 +265,7 @@ def run (args : List String) : IO UInt32 := do
   let o ← match parseArgs args {} with
     | .ok o => pure o
     | .error e => do IO.eprintln s!"axiom-audit: {e}"; return 2
-  let prefixes := if o.prefixes.isEmpty then ["SafePdf", "SafePdfSpec", "SafePdfProof", "MODELS",
+  let prefixes := if o.prefixes.isEmpty then ["LeanPdf", "LeanPdfSpec", "LeanPdfProof", "MODELS",
       "SPECS_FOR_HUMANS", "SECONDARY_SPECS"]
     else o.prefixes
   let mods ← if o.modules.isEmpty then discoverModules else pure o.modules.toArray

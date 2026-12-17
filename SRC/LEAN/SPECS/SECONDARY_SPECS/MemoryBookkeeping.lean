@@ -1,4 +1,4 @@
-import SafePdf.Shell.App.Budget
+import LeanPdf.Shell.App.Budget
 
 /-!
 # Secondary spec: the viewer's memory bookkeeping
@@ -6,12 +6,12 @@ import SafePdf.Shell.App.Budget
 Plan.md §3 S3, §10; the VeriApps Guide's Appendix C.3.1 (secondary specs are marked SECONDARY
 SPEC and do not appear in `specs.csv`). Ledger task 19.3c, VAL-5: the pool invariant is a fact
 about the viewer's own bookkeeping, not a user-visible promise, so it is a secondary spec. Its
-proof is `SafePdf.Proofs.used_le_ceiling` in `SafePdfProof.ForHumans.Secondary.MemoryBookkeeping`.
+proof is `LeanPdf.Proofs.used_le_ceiling` in `LeanPdfProof.ForHumans.Secondary.MemoryBookkeeping`.
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
-open SafePdf.Shell.App.Budget
+open LeanPdf.Shell.App.Budget
 
 /--SECONDARY SPEC
 The Linux viewer's recorded reservations for work and for photos stay within each pool's own
@@ -25,4 +25,4 @@ different ceiling. The macOS app does not use this structure.
 def used_le_ceiling : Prop :=
   ∀ (p : Pool), p.used ≤ p.ceiling
 
-end SafePdfSpec
+end LeanPdfSpec

@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 
 /-!
 # Font identity across resource frames (task 6.7a)
@@ -11,10 +11,10 @@ must take the metrics (glyph positions, i.e. the interpreter's `Config.advance`)
 map of its own font object (`Core.Text.extractDocPage`).
 -/
 
-namespace SafePdf.Tests.FontIdentity
+namespace LeanPdf.Tests.FontIdentity
 
-open SafePdf.Core
-open SafePdf.Core.Text
+open LeanPdf.Core
+open LeanPdf.Core.Text
 
 /-- A PDF whose objects `1 …` are the given bodies. -/
 def mkPdf (objs : List String) : ByteArray := Id.run do
@@ -104,4 +104,4 @@ def run : IO Nat := do
       bad := bad + 1
   return bad
 
-end SafePdf.Tests.FontIdentity
+end LeanPdf.Tests.FontIdentity

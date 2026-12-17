@@ -31,8 +31,8 @@
 #
 # Steps: fetch + verify + unpack -> `lake -d … build l4lexact` (our exact-name driver over
 # lean4lean's Replay, not its metatheory) -> `lake env <driver> FUEL M` for every built module M equal
-# to or under each MODULE (default: SafePdf SafePdfSpec SafePdfProof, i.e. the three libraries'
-# umbrellas and every module under them — task 19.2a moved the proofs to SafePdfProof.*; the oleans
+# to or under each MODULE (default: LeanPdf LeanPdfSpec LeanPdfProof, i.e. the three libraries'
+# umbrellas and every module under them — task 19.2a moved the proofs to LeanPdfProof.*; the oleans
 # must be built), one process per module. FUEL defaults to raised lean4lean fuel limits
 # (see below); override with the environment variable L4L_FUEL.
 #
@@ -67,7 +67,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ ${#modules[@]} -gt 0 ] || modules=(SafePdf SafePdfSpec SafePdfProof)
+[ ${#modules[@]} -gt 0 ] || modules=(LeanPdf LeanPdfSpec LeanPdfProof)
 
 skip() {  # skip MESSAGE: a condition under which the check cannot run on this machine
   echo "lean4lean-check: SKIPPED: $1" >&2
@@ -215,9 +215,9 @@ checker="$src/lean4lean/.lake/build/bin/l4lexact"
 [ -x "$checker" ] || { echo "lean4lean-check: $checker not built" >&2; exit 1; }
 
 # Module selection. Upstream lean4lean matches each MODULE argument as a name *prefix* and
-# replays all matches on parallel tasks, so a parent such as SafePdf.Core.Crypt (Crypt.lean
+# replays all matches on parallel tasks, so a parent such as LeanPdf.Core.Crypt (Crypt.lean
 # beside Crypt/) could not be checked alone; on Linux CI those prefix runs crashed every time
-# (SIGSEGV: SafePdf.Core.Crypt, .Doc, .Xref, .Filter; 127 other modules passed) and macOS
+# (SIGSEGV: LeanPdf.Core.Crypt, .Doc, .Xref, .Filter; 127 other modules passed) and macOS
 # crashed intermittently. Here every built module equal to or under each MODULE is listed
 # from the .olean tree and checked by *exact* name with our own driver (ExactMain.lean
 # above), one process per module, so a parent module is checked on its own declarations and
@@ -259,7 +259,7 @@ t0=$(date +%s)
 
 # Fuel: lean4lean bounds its recursion and unfolding by FuelConfig (Lean4Lean/FuelConfig.lean)
 # instead of the native stack; its defaults are below what some of our definitions need
-# (e.g. "deep recursion" on SafePdf.Core.Filter.Ascii.a85Spec_encode._f at recDepth 50000).
+# (e.g. "deep recursion" on LeanPdf.Core.Filter.Ascii.a85Spec_encode._f at recDepth 50000).
 # Raising fuel only lets the checker run longer; it does not accept anything it would reject.
 read -r -a fuel <<<"${L4L_FUEL:---config:recDepth=1000000 --config:whnf=10000000 --config:whnfEager=100000000 --config:lazyDelta=1000000}"
 

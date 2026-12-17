@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Shell.Views.Streams
+import LeanPdf
+import LeanPdf.Shell.Views.Streams
 import Tests.Golden
 
 /-!
@@ -7,23 +7,23 @@ import Tests.Golden
 
 Each input under `SRC/TEST/golden/streams/` (tiny generated PDFs: Flate, ASCIIHex→Flate, a DCT
 placeholder, indirect `/Filter` and `/DecodeParms`, a bad zlib stream, an unknown filter) is
-rendered with the deterministic text form of `SafePdf.Shell.Views.Streams` (no timings),
+rendered with the deterministic text form of `LeanPdf.Shell.Views.Streams` (no timings),
 twice: under `Limits.default` and under a 50-byte `maxDecodedTotalBytes` budget (exercising
 the "budget exhausted" path), separated by `--- <limits>` lines, and compared with
 `<input>.expected` by `Tests.Golden.runCase` (Plan.md §6 Phase 3, M3 decoded-stream viewer).
 `SAFEPDF_GOLDEN_UPDATE=1` regenerates.
 -/
 
-namespace SafePdf.Tests.StreamsView
+namespace LeanPdf.Tests.StreamsView
 
-open SafePdf.Shell.Views.Streams
+open LeanPdf.Shell.Views.Streams
 
 /-- Directory of the inputs. -/
 def dir : System.FilePath := Tests.Golden.goldenRoot / "streams"
 
 /-- The view's text form under `limits` (the path is shown as `input`). -/
 def renderWith (limits : Limits) (bytes : ByteArray) : List String :=
-  let result := SafePdf.parseWith limits bytes
+  let result := LeanPdf.parseWith limits bytes
   let (recs, sc) := match result with
     | .ok d => decodeAll limits d.doc
     | .error _ => (#[], {})
@@ -55,4 +55,4 @@ def run : IO Nat := do
   else IO.println s!"  streams view: {c.cases} case(s), {c.failures} failure(s)"
   return c.failures
 
-end SafePdf.Tests.StreamsView
+end LeanPdf.Tests.StreamsView

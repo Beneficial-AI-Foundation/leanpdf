@@ -1,22 +1,22 @@
-import SafePdf.Core.Doc
+import LeanPdf.Core.Doc
 
 /-!
 # Model: the page tree seen as a graph of `/Kids` links
 
 Plan.md §10 (specification library), §5.2 (page tree), §6 Phase 4; ISO 32000-2 §7.7.3; the
 VeriApps Guide's Appendix C.1 (SPECS holds "any definitions needed only to state them"). Moved
-verbatim from `SafePdfProof.Spec.Doc` by task 19.3a, keeping its namespace
-(`SafePdf.Spec.PageTree`), so every proof that uses these names is unchanged. The primary specs
-`SafePdfSpec.openDoc_cycle_error` and `SafePdfSpec.walk_shared_error` are stated with them.
+verbatim from `LeanPdfProof.Spec.Doc` by task 19.3a, keeping its namespace
+(`LeanPdf.Spec.PageTree`), so every proof that uses these names is unchanged. The primary specs
+`LeanPdfSpec.openDoc_cycle_error` and `LeanPdfSpec.walk_shared_error` are stated with them.
 -/
 
 set_option autoImplicit false
 
-namespace SafePdf.Spec.PageTree
+namespace LeanPdf.Spec.PageTree
 
-open SafePdf
-open SafePdf.Core.Open (OpenDoc)
-open SafePdf.Core.Doc
+open LeanPdf
+open LeanPdf.Core.Open (OpenDoc)
+open LeanPdf.Core.Doc
 
 /-- Node `x` is an intermediate node (rule W4) whose resolved `/Kids` are `ks` (rule W5). -/
 def KidsOf (d : OpenDoc) (limits : Limits) (x : Nat × Nat) (ks : List (Nat × Nat)) : Prop :=
@@ -73,4 +73,4 @@ def WellFormedTree (d : OpenDoc) (limits : Limits) (root : Nat × Nat) : Prop :=
   ∀ anc x, Descends d limits root anc x → (anc.map (·.1.1) ++ [x.1]).Nodup →
     NodeOK d limits anc.length x
 
-end SafePdf.Spec.PageTree
+end LeanPdf.Spec.PageTree

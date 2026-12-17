@@ -1,20 +1,20 @@
-import SafePdf.Api
-import SafePdf.Shell.App.Select
+import LeanPdf.Api
+import LeanPdf.Shell.App.Select
 
 /-!
 # Correctness: text, search and copy (primary specs)
 
 Plan.md §4 C3/C6, §10; the VeriApps Guide's Appendix C.3.1 (each primary spec is a
 `def … : Prop` directly after its PRIMARY SPEC docstring, proved under the same name in
-`SafePdfProof.ForHumans.Correctness.TextAndSearch`). Ledger task 19.3c, Decisions 19.3.
+`LeanPdfProof.ForHumans.Correctness.TextAndSearch`). Ledger task 19.3c, Decisions 19.3.
 
 Each statement is exactly that of an existing theorem: `pageText_glyphs`, `glyph_provenance`,
-`glyph_codes` (`SafePdf.Api`) and `findAll_sound` (`SafePdf.Shell.App.Select`).
+`glyph_codes` (`LeanPdf.Api`) and `findAll_sound` (`LeanPdf.Shell.App.Select`).
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
-open SafePdf SafePdf.Core
+open LeanPdf LeanPdf.Core
 
 /--PRIMARY SPEC
 When text extraction succeeds with annotations off, the returned core glyphs are exactly those
@@ -65,4 +65,4 @@ def findAll_sound : Prop :=
     k ∈ Shell.App.Select.findAll hay q →
     k + q.size ≤ hay.size ∧ ∀ j, j < q.size → (hay[k + j]?).map Prod.fst = q[j]?
 
-end SafePdfSpec
+end LeanPdfSpec

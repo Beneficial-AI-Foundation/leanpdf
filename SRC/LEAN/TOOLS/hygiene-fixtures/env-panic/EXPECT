@@ -1,2 +1,2 @@
 env
-f (SafePdf.Core.Planted): references panic
+f (LeanPdf.Core.Planted): references panic

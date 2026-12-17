@@ -1,5 +1,5 @@
 /-! Planted dependency module for the hygiene guard's fixtures (SRC/TOOLS/test-hygiene.sh, task
-22.6): plays the pinned `jpeg2000` package. `PlantedDep` is outside `SafePdf/`, so the source scan
+22.6): plays the pinned `jpeg2000` package. `PlantedDep` is outside `LeanPdf/`, so the source scan
 never reads it; the environment scan must find the `partial` because a strict module reaches it
 through `wrap`. -/
 

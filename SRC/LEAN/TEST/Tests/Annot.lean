@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Core.Annot
+import LeanPdf
+import LeanPdf.Core.Annot
 import Tests.CFFText
 
 /-!
@@ -68,11 +68,11 @@ Task 8.3d adds (`run83d`):
   and line gap against MuPDF's `-F stext`, pixels; every differing pixel lies in a text run.
 -/
 
-namespace SafePdf.Tests.Annot
+namespace LeanPdf.Tests.Annot
 
-open SafePdf SafePdf.Core
-open SafePdf.Core.Raster
-open SafePdf.Tests.CFFText (mkPdf strmObj hex)
+open LeanPdf LeanPdf.Core
+open LeanPdf.Core.Raster
+open LeanPdf.Tests.CFFText (mkPdf strmObj hex)
 
 /-- Annotation fixture objects (see the module doc); `ttf` is `SRC/TEST/fonts/tiny.ttf`. -/
 def fixture (ttf : ByteArray) : ByteArray := mkPdf [
@@ -83,8 +83,8 @@ def fixture (ttf : ByteArray) : ByteArray := mkPdf [
     "/Annots [10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 22 0 R 23 0 R 10 0 R] >>",
   strmObj "" "0 0 1 rg 0 0 20 20 re f",
   -- 5–7: the page's font (tiny.ttf)
-  "<< /Type /Font /Subtype /TrueType /BaseFont /SafePdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
-  "<< /Type /FontDescriptor /FontName /SafePdfTiny /Flags 32 /FontFile2 7 0 R >>",
+  "<< /Type /Font /Subtype /TrueType /BaseFont /LeanPdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
+  "<< /Type /FontDescriptor /FontName /LeanPdfTiny /Flags 32 /FontFile2 7 0 R >>",
   strmObj "/Filter /ASCIIHexDecode" (hex ttf),
   -- 8: red 10 × 10 appearance; 9: green /On appearance
   strmObj "/Type /XObject /Subtype /Form /BBox [0 0 10 10]" "1 0 0 rg 0 0 10 10 re f",
@@ -112,7 +112,7 @@ def fixture (ttf : ByteArray) : ByteArray := mkPdf [
   -- 20: free-text appearance with its own font /FA = 21
   strmObj "/Type /XObject /Subtype /Form /BBox [0 0 100 20] /Resources << /Font << /FA 21 0 R >> >>"
     "BT 0 g /FA 12 Tf 2 4 Td (AA) Tj ET",
-  "<< /Type /Font /Subtype /TrueType /BaseFont /SafePdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
+  "<< /Type /Font /Subtype /TrueType /BaseFont /LeanPdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
   -- 22: widget without /FT; 23: NoView
   "<< /Type /Annot /Subtype /Widget /T (x) /Rect [0 0 10 10] /AP << /N 8 0 R >> >>",
   "<< /Type /Annot /Subtype /Square /F 32 /Rect [0 0 10 10] /AP << /N 8 0 R >> >>",
@@ -787,4 +787,4 @@ def run : IO Nat := do
   failures := failures + (← run83e)
   return failures
 
-end SafePdf.Tests.Annot
+end LeanPdf.Tests.Annot

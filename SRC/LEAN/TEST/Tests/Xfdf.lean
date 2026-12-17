@@ -1,10 +1,10 @@
-import SafePdf.Shell.App.Xfdf
+import LeanPdf.Shell.App.Xfdf
 
 /-!
 # XFDF import/export (tasks 9.5d, 9.11)
 
 Plan.md §6 Phase 9 ("Persistence — annotations inside the PDF": XFDF stays as import/export).
-The pure module `SafePdf.Shell.App.Xfdf` carries most checks as `#guard`s; this suite covers
+The pure module `LeanPdf.Shell.App.Xfdf` carries most checks as `#guard`s; this suite covers
 what needs files or large inputs:
 
 * round trip export → file → import on a store with highlights, notes, a highlight's comment
@@ -25,11 +25,11 @@ what needs files or large inputs:
   a 9 MiB file, 100,000 attributes, 300,000 elements.
 -/
 
-namespace SafePdf.Tests.Xfdf
+namespace LeanPdf.Tests.Xfdf
 
-open SafePdf.Core.Raster.Geom (Pt Box)
-open SafePdf.Shell.App.Marks (Mark Color Store Kind Anchor)
-open SafePdf.Shell.App.Xfdf
+open LeanPdf.Core.Raster.Geom (Pt Box)
+open LeanPdf.Shell.App.Marks (Mark Color Store Kind Anchor)
+open LeanPdf.Shell.App.Xfdf
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) (detail : String := "") : IO Nat := do
@@ -126,7 +126,7 @@ def timed {α : Type} (f : Unit → α) : IO (α × Nat) := do
   return (r, t1 - t0)
 
 /-- Checks that `bytes` is refused with an error satisfying `ok`, within `quickMs`. -/
-def hostile (what : String) (bytes : ByteArray) (ok : SafePdf.Shell.App.Xfdf.Error → Bool) : IO Nat := do
+def hostile (what : String) (bytes : ByteArray) (ok : LeanPdf.Shell.App.Xfdf.Error → Bool) : IO Nat := do
   let (r, ms) ← timed fun _ => readXfdf {} bytes (pages := some 10)
   match r with
   | .ok _ => check s!"{what} refused" false "(accepted)"
@@ -257,4 +257,4 @@ def run : IO Nat := do
     fun | .notUtf8 => true | _ => false)
   return failures
 
-end SafePdf.Tests.Xfdf
+end LeanPdf.Tests.Xfdf

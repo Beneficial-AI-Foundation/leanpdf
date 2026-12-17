@@ -7,9 +7,9 @@
   hygiene.py modules [--root DIR]   print the strict modules (dotted names) for SRC/LEAN/TOOLS/envscan.lean
 
 DIR is the Lean tree (default `SRC/LEAN`, task 19.2a): the libraries' source directories CODE/
-(`SafePdf.*`), SPECS/ (`SafePdfSpec.*`), PROOFS/ (`SafePdfProof.*`), and TEST/, APPS/.
-Strict files (CODE/SafePdf/Core/, CODE/SafePdf/Quarantine/, CODE/SafePdf/Repair.lean,
-CODE/SafePdf/Api.lean, all of SPECS/ and PROOFS/) forbid: partial, unsafe, panic!,
+(`LeanPdf.*`), SPECS/ (`LeanPdfSpec.*`), PROOFS/ (`LeanPdfProof.*`), and TEST/, APPS/.
+Strict files (CODE/LeanPdf/Core/, CODE/LeanPdf/Quarantine/, CODE/LeanPdf/Repair.lean,
+CODE/LeanPdf/Api.lean, all of SPECS/ and PROOFS/) forbid: partial, unsafe, panic!,
 any `ident!` call (get!, head!, back!, getElem!, ...), `xs[i]!` indexing, and sorry.
 Everything under CODE/, SPECS/, PROOFS/, TEST/ and APPS/ forbids sorry.
 Task 18.5 (issue #43) adds source rules for strict files: `extern`, `implemented_by`, `axiom`
@@ -17,7 +17,7 @@ declarations, `native_decide`, `decide +native`, `ofReduceBool`, `admit`, a bare
 `dbg_trace`/`dbgTrace*`, `skipKernelTC` (also forbidden anywhere in those five directories).
 
 Import direction (task 19.2a; the Guide's Appendix C.1, G2): no file under CODE/ imports a
-`SafePdfSpec` or `SafePdfProof` module, and no file under SPECS/ imports a `SafePdfProof` module.
+`LeanPdfSpec` or `LeanPdfProof` module, and no file under SPECS/ imports a `LeanPdfProof` module.
 
 This scan reads source text with comments and strings blanked, so it cannot see what a macro
 expands to (a macro defined in a non-strict module can emit `partial def`), nor `xs[i]!` inside
@@ -62,15 +62,15 @@ DEFAULT_ROOT = os.path.join("SRC", "LEAN")
 
 # Strict directories and files: (source directory, path inside it), relative to the Lean tree; the
 # module name is the path inside the source directory (shared with envscan.lean via `modules`).
-STRICT_TARGETS = (("CODE", "SafePdf/Core"), ("CODE", "SafePdf/Repair.lean"),
-                  ("CODE", "SafePdf/Api.lean"), ("CODE", "SafePdf/Quarantine"),
+STRICT_TARGETS = (("CODE", "LeanPdf/Core"), ("CODE", "LeanPdf/Repair.lean"),
+                  ("CODE", "LeanPdf/Api.lean"), ("CODE", "LeanPdf/Quarantine"),
                   ("SPECS", ""), ("PROOFS", ""))
 
 # Source directories where everything forbids sorry / skipKernelTC.
 ANY_DIRS = ("CODE", "SPECS", "PROOFS", "TEST", "APPS")
 
 # Import direction: source directory -> module-name roots its files may not import.
-FORBIDDEN_IMPORTS = {"CODE": ("SafePdfSpec", "SafePdfProof"), "SPECS": ("SafePdfProof",)}
+FORBIDDEN_IMPORTS = {"CODE": ("LeanPdfSpec", "LeanPdfProof"), "SPECS": ("LeanPdfProof",)}
 
 
 def blank(ch):
@@ -240,8 +240,8 @@ def main(argv):
             print("hygiene: %d violation(s)" % len(v), file=sys.stderr)
             return 1
         print("hygiene: source scan OK")
-        print("hygiene: import direction OK (CODE imports no SafePdfSpec/SafePdfProof, "
-              "SPECS no SafePdfProof)")
+        print("hygiene: import direction OK (CODE imports no LeanPdfSpec/LeanPdfProof, "
+              "SPECS no LeanPdfProof)")
         return 0
     if len(argv) >= 2 and argv[1] == "modules":
         root = argv[argv.index("--root") + 1] if "--root" in argv else DEFAULT_ROOT

@@ -1,4 +1,4 @@
-import SafePdf.Core.Xref.Chain
+import LeanPdf.Core.Xref.Chain
 import MODELS.Unambiguous
 
 /-!
@@ -6,14 +6,14 @@ import MODELS.Unambiguous
 
 Primary spec (Plan.md §10, §4 S6; ISO 32000-2 §7.5.6; the VeriApps Guide's Appendix C.3.1): a
 file's numbered parts resolve without ambiguity across incremental updates. The statement is
-exactly that of the existing theorem in `SafePdfProof.Spec.Unambiguous`, restated by
-`SafePdfProof.ForHumans.PrivacySecurity.OneEntryPerObject`; `resolveEntry` is in
+exactly that of the existing theorem in `LeanPdfProof.Spec.Unambiguous`, restated by
+`LeanPdfProof.ForHumans.PrivacySecurity.OneEntryPerObject`; `resolveEntry` is in
 `MODELS.Unambiguous`.
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
-open SafePdf SafePdf.Core.Xref SafePdf.Core.Xref.Chain SafePdf.Spec.Unambiguous
+open LeanPdf LeanPdf.Core.Xref LeanPdf.Core.Xref.Chain LeanPdf.Spec.Unambiguous
 
 /--PRIMARY SPEC
 A PDF object's number can appear in several saved revisions. A lookup finds an entry exactly when
@@ -35,4 +35,4 @@ def resolveEntry_eq_some_iff : Prop :=
         ∃ i, ∃ h : i < revs.length, (n, e) ∈ revs[i].1.entries ∧
           ∀ j, ∀ hj : j < i, n ∉ (revs[j]'(Nat.lt_trans hj h)).1.entries.map Prod.fst
 
-end SafePdfSpec
+end LeanPdfSpec

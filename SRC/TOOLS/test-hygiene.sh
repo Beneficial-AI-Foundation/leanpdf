@@ -6,8 +6,8 @@
 #
 # PlantedDep plays the decoder dependency reached by a strict module (22.6).
 # Each directory SRC/LEAN/TOOLS/hygiene-fixtures/<case>/ is a small Lean tree laid out like SRC/LEAN
-# (task 19.2a: CODE/SafePdf/Core/..., often with a non-strict CODE/SafePdf/Shell/Macros.lean whose
-# macros hide the forbidden words; PROOFS/SafePdfProof/..., SPECS/SafePdfSpec/...) and a file EXPECT:
+# (task 19.2a: CODE/LeanPdf/Core/..., often with a non-strict CODE/LeanPdf/Shell/Macros.lean whose
+# macros hide the forbidden words; PROOFS/LeanPdfProof/..., SPECS/LeanPdfSpec/...) and a file EXPECT:
 # the kind on line 1, then the lines the scan must print (each as a substring of its output).
 #   env     the tree's modules are compiled (`lean -o`, they import only Init and each other), then
 #           the environment scan alone (SRC/LEAN/TOOLS/envscan.lean on the tree's strict modules, found by
@@ -48,8 +48,8 @@ compile_tree() {
       >"$tmp/compile.log" 2>&1 || { cat "$tmp/compile.log"; return 1; }
   done < <(cd "$root" && {
       [ -d PlantedDep ] && find PlantedDep -name '*.lean' | sort | sed 's|^|. |'
-      [ -d CODE ] && (cd CODE && find SafePdf -path 'SafePdf/Shell/*' -name '*.lean' | sort | sed 's|^|CODE |')
-      [ -d CODE ] && (cd CODE && find SafePdf -name '*.lean' -not -path 'SafePdf/Shell/*' | sort | sed 's|^|CODE |')
+      [ -d CODE ] && (cd CODE && find LeanPdf -path 'LeanPdf/Shell/*' -name '*.lean' | sort | sed 's|^|CODE |')
+      [ -d CODE ] && (cd CODE && find LeanPdf -name '*.lean' -not -path 'LeanPdf/Shell/*' | sort | sed 's|^|CODE |')
       for sd in SPECS PROOFS; do
         [ -d "$sd" ] && (cd "$sd" && find . -name '*.lean' | sed 's|^\./||' | sort | sed "s|^|$sd |")
       done; true; })

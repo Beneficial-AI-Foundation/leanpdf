@@ -3,7 +3,7 @@
 
 Writes, next to this script:
 
-* ``tiny.cff`` -- a name-keyed CFF (``/FontFile3 /Subtype /Type1C``) "SafePdfTinyCFF":
+* ``tiny.cff`` -- a name-keyed CFF (``/FontFile3 /Subtype /Type1C``) "LeanPdfTinyCFF":
   7 glyphs ``.notdef space A B C foo bad`` (charset format 0, two custom strings), a custom
   encoding (format 0 + one supplement), a Private DICT with ``defaultWidthX 500``,
   ``nominalWidthX 600``, a real ``BlueScale`` and one local subroutine, one global subroutine.
@@ -13,7 +13,7 @@ Writes, next to this script:
   Codes: 32 space, 65 A, 66 B, 67 C, 102 foo, 120 bad, supplement 97 -> A.
   FontMatrix ``[1E-3 0 0 0.001 0 0]`` (two real-number forms).
 
-* ``tiny-cid.cff`` -- a CID-keyed CFF (``/CIDFontType0C``) "SafePdfTinyCID", ROS
+* ``tiny-cid.cff`` -- a CID-keyed CFF (``/CIDFontType0C``) "LeanPdfTinyCID", ROS
   Adobe-Identity-0, 4 glyphs with CIDs 0 1 100 101 (charset format 2), two Font DICTs
   (FDSelect format 3: GIDs 0-1 -> FD 0, 2-3 -> FD 1). Top FontMatrix ``[1 0 0 1 0 0]``,
   FD 0 ``[0.001 ...]`` (default 1000, nominal 0), FD 1 ``[0.0005 ...]`` (default 2000,
@@ -152,7 +152,7 @@ def tiny():
                 + num5(o[0]) + op(15) + num5(o[1]) + op(16) + num5(o[2]) + op(17)
                 + num5(len(private)) + num5(o[3]) + op(18))
 
-    return build(b"SafePdfTinyCFF", strings, top_fn, gsubrs,
+    return build(b"LeanPdfTinyCFF", strings, top_fn, gsubrs,
                  lambda: [charset, encoding, cstrings, private + subrs])
 
 
@@ -194,7 +194,7 @@ def tiny_cid():
                 + num5(o[0]) + op(15) + num5(o[2]) + op(17)
                 + num5(o[3]) + op(12, 36) + num5(o[1]) + op(12, 37))
 
-    data = build(b"SafePdfTinyCID", strings, top_fn, [], tail)
+    data = build(b"LeanPdfTinyCID", strings, top_fn, [], tail)
     # Patch the FDArray with the real Private offsets.
     blocks = tail()
     start = len(data) - sum(len(b) for b in blocks)

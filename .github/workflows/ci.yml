@@ -64,7 +64,7 @@ jobs:
         run: lake build
 
       - name: Build the C API's Lean modules (runs their #guards)
-        # Non-default target (task 11.3a5): SRC/LEAN/CODE/SafePdf/Shell/Ffi*.lean and Ffi/Flat.lean hold
+        # Non-default target (task 11.3a5): SRC/LEAN/CODE/LeanPdf/Shell/Ffi*.lean and Ffi/Flat.lean hold
         # #guards that only run when this builds. Lean code only (no macOS code).
         run: lake build macosFfi
 
@@ -74,7 +74,7 @@ jobs:
       - name: Tests
         run: lake exe tests
 
-      # Includes the axiom audit by rule (task 18.3): every declaration of every SafePdf*
+      # Includes the axiom audit by rule (task 18.3): every declaration of every LeanPdf*
       # module against propext / Classical.choice / Quot.sound, plus its planted fixtures.
       - name: Proof hygiene guard
         run: SRC/TOOLS/check-hygiene.sh
@@ -135,7 +135,7 @@ jobs:
       # tk provides wish (the viewer-corpus driver); qpdf and mutool are optional checks of
       # saved files in both scripts. Ubuntu 24.04's tk-dev is Tk 8.6 (not 9): the viewer and
       # the smoke test take that path (task 10.c1). fonts-urw-base35: the substitute fonts
-      # (SRC/LEAN/CODE/SafePdf/Shell/Fonts.lean) the smoke's M9 case expects to paint the Add-text mark;
+      # (SRC/LEAN/CODE/LeanPdf/Shell/Fonts.lean) the smoke's M9 case expects to paint the Add-text mark;
       # x11-xserver-utils: xhost, for the 1l drive control's X server access list.
       - name: Install Tk, Xvfb, fonts, qpdf and mutool
         run: |
@@ -370,7 +370,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Task 12.6 (SRC/DOC/safety.md §5 item 5): re-check every SafePdf.* declaration from the
+  # Task 12.6 (SRC/DOC/safety.md §5 item 5): re-check every LeanPdf.* declaration from the
   # .olean files with lean4lean, a second kernel implementation written in Lean. The
   # checker is fetched at a pinned commit, SHA-256-verified and built from a fresh directory
   # by SRC/TOOLS/lean4lean-check.sh (no Lake dependency of this project). The script skips with
@@ -418,8 +418,8 @@ jobs:
       - name: Build library
         run: lake build
 
-      - name: lean4lean re-check of SafePdf.*, SafePdfSpec.*, SafePdfProof.*
-        run: SRC/TOOLS/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" SafePdf SafePdfSpec SafePdfProof
+      - name: lean4lean re-check of LeanPdf.*, LeanPdfSpec.*, LeanPdfProof.*
+        run: SRC/TOOLS/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" LeanPdf LeanPdfSpec LeanPdfProof
 
   # Phase 1 exit M1 clause 3: object-level differential test against
   # `qpdf --json=2` over the corpus (SRC/TEST/differential/objects.py).

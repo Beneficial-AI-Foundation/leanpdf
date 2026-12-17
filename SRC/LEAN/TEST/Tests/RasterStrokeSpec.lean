@@ -1,10 +1,10 @@
-import SafePdf.Core.Raster.Stroke
+import LeanPdf.Core.Raster.Stroke
 
 /-!
 # Fast stroker vs. reference stroker (task 7.2i)
 
 Plan.md §6 Phase 7 (stroking; M7 speed criterion). The stroker of
-`SafePdf.Core.Raster.Stroke` (sections 4–8: integer frame, 64-bit offsets, joins and
+`LeanPdf.Core.Raster.Stroke` (sections 4–8: integer frame, 64-bit offsets, joins and
 orientation tests with exact `Int` fallbacks, common-denominator chord geometry `mkSeg`) must
 return exactly the edges — hence exactly the masks — of the `Rat` reference of section 10
 (`strokeDPathSpec`, `strokeEdgesSpec`, `mkSegSpec`). This suite compares them on
@@ -40,13 +40,13 @@ Guards check that most cases produce edges, that the `Int` fallbacks (frames out
 64-bit bounds) are exercised, and that both chord paths (64-bit and exact) are taken.
 -/
 
-namespace SafePdf.Tests.RasterStrokeSpec
+namespace LeanPdf.Tests.RasterStrokeSpec
 
-open SafePdf.Core
-open SafePdf.Core.Raster.Geom
-open SafePdf.Core.Raster.Fill
-open SafePdf.Core.Raster.Stroke
-open SafePdf.Core.Content (LineCap LineJoin LineStyle DashPattern)
+open LeanPdf.Core
+open LeanPdf.Core.Raster.Geom
+open LeanPdf.Core.Raster.Fill
+open LeanPdf.Core.Raster.Stroke
+open LeanPdf.Core.Content (LineCap LineJoin LineStyle DashPattern)
 
 /-- Linear congruential generator step (Knuth's MMIX constants, 64 bits). -/
 def next (s : UInt64) : UInt64 := s * 6364136223846793005 + 1442695040888963407
@@ -483,4 +483,4 @@ def run : IO Nat := do
     failures := failures + 1; report s!"{bad} 64-bit kernel mismatches"
   return failures
 
-end SafePdf.Tests.RasterStrokeSpec
+end LeanPdf.Tests.RasterStrokeSpec

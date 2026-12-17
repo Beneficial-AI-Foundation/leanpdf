@@ -1,19 +1,19 @@
-import SafePdf
-import SafePdf.Shell.Views.Xref
+import LeanPdf
+import LeanPdf.Shell.Views.Xref
 import Tests.Golden
 
 /-!
 # Golden tests of the `xref`, `revisions` and `repair` inspector views (task 2.8)
 
 Each input under `SRC/TEST/golden/xref/` is rendered with the deterministic text forms of the
-three views of `SafePdf.Shell.Views.Xref` (no timings) under `Limits.default`, separated by
+three views of `LeanPdf.Shell.Views.Xref` (no timings) under `Limits.default`, separated by
 `--- <view>` lines, and compared with `<input>.expected` by `Tests.Golden.runCase`
 (Plan.md §6 Phase 2, milestone M2 inspector views). `SAFEPDF_GOLDEN_UPDATE=1` regenerates.
 -/
 
-namespace SafePdf.Tests.XrefViews
+namespace LeanPdf.Tests.XrefViews
 
-open SafePdf.Shell.Views.Xref
+open LeanPdf.Shell.Views.Xref
 
 /-- Directory of the inputs. -/
 def dir : System.FilePath := Tests.Golden.goldenRoot / "xref"
@@ -46,4 +46,4 @@ def run : IO Nat := do
   else IO.println s!"  xref views: {c.cases} case(s), {c.failures} failure(s)"
   return c.failures
 
-end SafePdf.Tests.XrefViews
+end LeanPdf.Tests.XrefViews

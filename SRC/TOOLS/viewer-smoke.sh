@@ -2691,14 +2691,14 @@ case_end
 
 case_begin "19.7 limit message"
 # 19.7 (LIN-3). A page whose content stream expands past the 256 MiB limit (the 1 GiB flate
-# bomb): the page frame says so in a plain sentence, no internal name (`LimitKind`, `SafePdf.`)
+# bomb): the page frame says so in a plain sentence, no internal name (`LimitKind`, `LeanPdf.`)
 # anywhere in the window's texts.
 d="$work/bomb"
 if run_viewer "$d" "SRC/TEST/adversarial/bombs/flate-1g.pdf"; then
   grep -E '^(title|status|page-message):' "$d/state.txt" || true
   grep -q '^page-message: Page 1 was not drawn\. | The document uses a stream whose data is larger than the 256 MiB limit\.$' "$d/state.txt" \
     || { echo "FAIL: 19.7: no plain limit message on page 1" >&2; fail=1; }
-  if grep -q -E 'LimitKind|SafePdf\.' "$d/state.txt"; then
+  if grep -q -E 'LimitKind|LeanPdf\.' "$d/state.txt"; then
     echo "FAIL: 19.7: an internal name reaches the window" >&2; fail=1
   fi
 else

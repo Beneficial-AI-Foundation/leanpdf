@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 
 /-!
 # Stable object rendering for golden tests (task 1.10)
@@ -16,9 +16,9 @@ Format, one line per value, two spaces of indentation per nesting level:
 * `dict (<n>)` then one line per entry `<key>: <value>`, nested values indented.
 -/
 
-namespace SafePdf.Tests.ObjRender
+namespace LeanPdf.Tests.ObjRender
 
-open SafePdf
+open LeanPdf
 
 /-- Two lowercase hex digits of a byte. -/
 def hexByte (b : UInt8) : String :=
@@ -86,4 +86,4 @@ def renderIndirect (io : IndirectObject) : List String :=
 /-- Join lines, each terminated by a newline. -/
 def unlines (ls : List String) : String := String.join (ls.map (· ++ "\n"))
 
-end SafePdf.Tests.ObjRender
+end LeanPdf.Tests.ObjRender

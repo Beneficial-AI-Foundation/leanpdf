@@ -4,8 +4,8 @@
  * v2 (task 11.3a1, the document layer over the worker; page geometry, task 11.3c1). The v1
  * calls of the 11.1 spike (safepdf_open, the synchronous safepdf_render, safepdf_image_free)
  * were retired in task 11.3c1. Plain C: no Lean types leak through. Implemented in
- * safepdf_core.c over the Lean exports of SafePdf/Shell/Ffi.lean, SafePdf/Shell/Ffi/V2.lean
- * and SafePdf/Shell/Ffi/Flat.lean; link
+ * safepdf_core.c over the Lean exports of LeanPdf/Shell/Ffi.lean, LeanPdf/Shell/Ffi/V2.lean
+ * and LeanPdf/Shell/Ffi/Flat.lean; link
  * with libsafepdfffi.a (`lake build macosFfi`) and Lean's runtime libraries (SRC/NATIVE/macos/build.sh).
  * Design: SRC/DOC/macos-design.md §3 (decisions 2 and 4).
  *
@@ -477,7 +477,7 @@ int safepdf_layers_toggle(safepdf_document *doc, const safepdf_layers_state *cur
 
 /* ----------------------------------------------------------------- v2: the sidebar (11.3d2) */
 
-/* The sidebar's rules (App.Sidebar, App.Attach, Viewer.identityLine; SafePdf/Shell/Ffi/Sidebar.lean).
+/* The sidebar's rules (App.Sidebar, App.Attach, Viewer.identityLine; LeanPdf/Shell/Ffi/Sidebar.lean).
  * Pure and synchronous, any thread after safepdf_init. */
 
 /** A sidebar panel (Sidebar.panels order). */

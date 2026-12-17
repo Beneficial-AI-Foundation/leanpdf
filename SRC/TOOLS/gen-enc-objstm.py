@@ -5,14 +5,14 @@
     python3 -I SRC/TOOLS/gen-enc-objstm.py --pdf DIR  # also write them as DIR/<name>.pdf
 
 Stdlib only (hashlib for MD5); RC4 is a small pure-Python implementation written here,
-independent of `SafePdf.Core.Crypt`. Deterministic: no timestamps, no randomness.
+independent of `LeanPdf.Core.Crypt`. Deterministic: no timestamps, no randomness.
 
 Standard security handler, ISO 32000-2 §7.6.4: /V 1 /R 2 (RC4, 40-bit key), empty user
 password, owner password "owner", /P -4, /ID = two copies of the bytes 20..2F.
 Algorithm 2 (file key), 3 (/O), 4 (/U, R2), 1 (object keys: MD5(key ‖ num[3] ‖ gen[2]),
 first n + 5 = 10 bytes).
 
-encObjStm (`encObjStmBytes` in `SRC/LEAN/PROOFS/SafePdfProof/Spec/RepairAgreeEncComp.lean`):
+encObjStm (`encObjStmBytes` in `SRC/LEAN/PROOFS/LeanPdfProof/Spec/RepairAgreeEncComp.lean`):
   1 catalog, classic: /Type /Catalog /Pages 2 0 R /Lang (en-US)      (string encrypted)
   2 page tree node, in object stream 6 at index 0                     (not encrypted itself)
   3 page, in object stream 6 at index 1, with /Kind (member)          (not encrypted itself)

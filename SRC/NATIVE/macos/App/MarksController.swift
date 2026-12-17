@@ -2,7 +2,7 @@
 // comment, Add text, Draw), highlights and notes, free text and drawings, selecting, moving,
 // recolouring and deleting marks, undo/redo, the selection bubble and Escape (task 11.3e1).
 // Plan.md §6 Phases 9–11; SRC/DOC/macos-design.md §1–§3. Behaviour of the Tk viewer
-// (SafePdf/Shell/App/Viewer.lean: highlight, addNote, noteClose, deleteMark, selectMarkAt,
+// (LeanPdf/Shell/App/Viewer.lean: highlight, addNote, noteClose, deleteMark, selectMarkAt,
 // press / dragTo / selectWord in the editor modes, inkBegin / inkEnd, moveDrag, commitFt,
 // undoRedo, escape, drawMarks, drawBubble; SRC/DOC/viewer.md 9.4, 9.5g, 9.8, 9.9, 10.6, 10.7,
 // 10.17). Every rule is a call into the exported Lean code (safepdf_marks.h: the store, its

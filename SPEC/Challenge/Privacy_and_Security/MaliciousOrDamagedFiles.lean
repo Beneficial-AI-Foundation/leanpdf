@@ -1,17 +1,17 @@
 import Challenge.Definitions.SPECS_FOR_HUMANS.Privacy_and_Security.MaliciousOrDamagedFiles
 
-namespace SafePdf.Proofs
+namespace LeanPdf.Proofs
 
 /-- However a file is built, reading its history of saved revisions parses at most 4096 index sections under the default limits, and never more sections than the file has bytes. On success the list contains no repeated revision offset. The unbudgeted reader loadChain takes the result of loadChainCounted, which counts section parses, including cross-reference streams. The count bounds neither the time nor the memory each parse takes. The viewers and API use loadChainB, which charges decodes to a budget. The theorem loadChainB_eq equates its result with loadChain only for a starting budget of at least maxRevisions × (maxFilters + 1) × (maxDecodedStreamBytes + file size). At the defaults that requires 9 TiB plus 36,864 bytes per byte of the file, far above the 1 GiB available per operation. No theorem bounds the parse count of loadChainB. -/
-theorem loadChain_reads_bounded : SafePdfSpec.loadChain_reads_bounded := sorry
+theorem loadChain_reads_bounded : LeanPdfSpec.loadChain_reads_bounded := sorry
 
 /-- If a file's history of revisions loops back on itself, reading the history returns an error instead of going round forever. This covers loops of any length reachable from the starting index by following readable back-pointers. A loop behind an unreadable pointer is outside the guarantee. The proof concerns the unbudgeted reader loadChain. The viewers and API use loadChainB, which charges decodes to a budget. The theorem loadChainB_eq equates its result with loadChain only for a starting budget of at least maxRevisions × (maxFilters + 1) × (maxDecodedStreamBytes + file size). At the defaults that requires 9 TiB plus 36,864 bytes per byte of the file, far above the 1 GiB available per operation. For the default budget, rejection rests on the code and tests. -/
-theorem loadChain_cycle_rejected : SafePdfSpec.loadChain_cycle_rejected := sorry
+theorem loadChain_cycle_rejected : LeanPdfSpec.loadChain_cycle_rejected := sorry
 
 /-- If an entry in the tree that lists a document's pages lists itself or an ancestor as a child, opening the document returns an error instead of looping. This assumes the file opens and its catalog identifies the root of the page tree. It covers loops reachable from that root. The theorem concerns openDoc, which opens the file with Core.Open.openFile and walks the tree with Core.Doc.ofOpen, both without a decoding budget. The viewers and API use Core.Doc.ofSession, the budgeted walker. The theorem ofSession_eq relates it to ofOpen. Agreement requires an exact object-stream cache at the start and at least one decode allowance, (maxFilters + 1) × (maxDecodedStreamBytes + file size), left after the walk. At the defaults even one allowance exceeds the whole 1 GiB starting budget. -/
-theorem openDoc_cycle_error : SafePdfSpec.openDoc_cycle_error := sorry
+theorem openDoc_cycle_error : LeanPdfSpec.openDoc_cycle_error := sorry
 
 /-- In a well-formed page tree, reaching a live page or group through two different chains of ancestors makes the walk fail with a cycle error instead of counting it twice. Every entry reached without repetition must be a dangling link or a readable page or group within the depth limit. The shared entry must be live, so a dangling link does not qualify. Listing the same child twice under one parent gives identical ancestor chains and is outside the theorem. The proof concerns the unbudgeted Core.Doc.walk. The viewers and API use walkB through Core.Doc.ofSession. The theorems walkB_sim and ofSession_eq relate these walks. Agreement requires an exact object-stream cache at the start and at least one decode allowance, (maxFilters + 1) × (maxDecodedStreamBytes + file size), left after the walk. At the defaults even one allowance exceeds the whole 1 GiB starting budget. -/
-theorem walk_shared_error : SafePdfSpec.walk_shared_error := sorry
+theorem walk_shared_error : LeanPdfSpec.walk_shared_error := sorry
 
-end SafePdf.Proofs
+end LeanPdf.Proofs

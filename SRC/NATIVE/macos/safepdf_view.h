@@ -6,7 +6,7 @@
  * re-anchoring, spreads and page layout, the zoom and view-mode drop-downs, the page field,
  * the toolbar (items, enabled and visible rules), the pointer cursor, the commands, the
  * menubar and overflow menu, and the key table. Every function calls the Lean function that
- * the Tk viewer uses (SafePdf/Shell/FfiView.lean over App/View, App/Toolbar, App/Menu), so the
+ * the Tk viewer uses (LeanPdf/Shell/FfiView.lean over App/View, App/Toolbar, App/Menu), so the
  * theorems and #guards there hold for these results. Plain C: no Lean types leak through.
  *
  * Initialisation
@@ -51,7 +51,7 @@
 extern "C" {
 #endif
 
-/** Initialise the view module (SafePdf.Shell.FfiView). Requires safepdf_init first.
+/** Initialise the view module (LeanPdf.Shell.FfiView). Requires safepdf_init first.
     0 on success; idempotent. */
 int safepdf_view_init(void);
 

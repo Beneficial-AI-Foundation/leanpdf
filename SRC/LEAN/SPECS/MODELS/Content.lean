@@ -1,4 +1,4 @@
-import SafePdf.Core.Content.Interp
+import LeanPdf.Core.Content.Interp
 
 /-!
 # Content-stream interpreter: reference transition model (Plan.md §5.1, §10; task 5.3, moved to SPECS by task 19.3b)
@@ -65,9 +65,9 @@ helpers of `Core.Content.Interp`: `nums n` = the last `n` operands, all numbers;
 
 set_option autoImplicit false
 
-namespace SafePdf.Spec.Content
+namespace LeanPdf.Spec.Content
 
-open SafePdf SafePdf.Core.Content
+open LeanPdf LeanPdf.Core.Content
 
 /-! ## Operator tables -/
 
@@ -579,4 +579,4 @@ inductive Steps (cfg : Config) : Machine → List Op → Machine → List Displa
       (h : Step cfg m op m₁ is₁) (t : Steps cfg m₁ ops m₂ is₂) :
       Steps cfg m (op :: ops) m₂ (is₁ ++ is₂)
 
-end SafePdf.Spec.Content
+end LeanPdf.Spec.Content

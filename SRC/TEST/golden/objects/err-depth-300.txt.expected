@@ -1,2 +1,2 @@
 error
-limitExceeded: SafePdf.LimitKind.objectDepth
+limitExceeded: LeanPdf.LimitKind.objectDepth

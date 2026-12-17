@@ -31,11 +31,11 @@ steps = [
 
 [lean]                      # the Lean code the certificate is about
 src_dir = "."               # the Lake project root (lakefile.lean); the sources are under SRC/LEAN
-# The three libraries to certify (task 19.2b; not read by VeriLib yet): `SafePdf` the program
-# (SRC/LEAN/CODE), `SafePdfSpec` the specs (SRC/LEAN/SPECS), `SafePdfProof` the proofs
+# The three libraries to certify (task 19.2b; not read by VeriLib yet): `LeanPdf` the program
+# (SRC/LEAN/CODE), `LeanPdfSpec` the specs (SRC/LEAN/SPECS), `LeanPdfProof` the proofs
 # (SRC/LEAN/PROOFS).
-modules = ["SafePdf", "SafePdfSpec", "SafePdfProof"]
-exe_root = "SafePdfViewer"   # SRC/LEAN/APPS/SafePdfViewer.lean
+modules = ["LeanPdf", "LeanPdfSpec", "LeanPdfProof"]
+exe_root = "LeanPdfViewer"   # SRC/LEAN/APPS/LeanPdfViewer.lean
 
 [[source]]                  # third-party sources: name, version and hash only (pinned by VeriLib)
 # The one Lake dependency (lakefile.lean `require jpeg2000`), at the revision in

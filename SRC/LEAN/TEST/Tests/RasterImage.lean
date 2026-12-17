@@ -1,5 +1,5 @@
-import SafePdf.Core.Raster.Image
-import SafePdf.Core.Content.Interp
+import LeanPdf.Core.Raster.Image
+import LeanPdf.Core.Content.Interp
 
 /-!
 # Image rendering suite (tasks 7.3b, 7.3e)
@@ -7,7 +7,7 @@ import SafePdf.Core.Content.Interp
 Plan.md §6 Phase 7 ("images composited from quarantine-zone decodes"), ISO 32000-2 §8.9.
 The buffer shapes (`samples_size`, `Pixmap.size_eq`, `renderImage_size`), the read range
 (`sampleOffset_lt`) and the work bounds (`place_steps_le`, `renderImage_steps_le`) are
-theorems in `SafePdf.Core.Raster.Image`; this suite checks behaviour by evaluation, on small
+theorems in `LeanPdf.Core.Raster.Image`; this suite checks behaviour by evaluation, on small
 pages with exact expected pixels:
 
 * DeviceGray 8-bit and 1-bit (row padding), DeviceRGB 8-bit, 16-bit gray (high byte),
@@ -28,14 +28,14 @@ pages with exact expected pixels:
 Set `SAFEPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
 -/
 
-namespace SafePdf.Tests.RasterImage
+namespace LeanPdf.Tests.RasterImage
 
-open SafePdf.Core
-open SafePdf.Core.Raster.Geom
-open SafePdf.Core.Raster.Image
-open SafePdf.Core.Content (Fixed Comp Color Clip ClipPath DisplayItem DisplayList Path Matrix
+open LeanPdf.Core
+open LeanPdf.Core.Raster.Geom
+open LeanPdf.Core.Raster.Image
+open LeanPdf.Core.Content (Fixed Comp Color Clip ClipPath DisplayItem DisplayList Path Matrix
   FillStyle Source)
-open SafePdf.Core.Raster
+open LeanPdf.Core.Raster
 
 /-- A name. -/
 def nm (s : String) : Name := Name.ofString s
@@ -340,4 +340,4 @@ def run : IO Nat := do
       writePpm (System.FilePath.mk dir / s!"image-{name}.ppm") img
   return failures
 
-end SafePdf.Tests.RasterImage
+end LeanPdf.Tests.RasterImage

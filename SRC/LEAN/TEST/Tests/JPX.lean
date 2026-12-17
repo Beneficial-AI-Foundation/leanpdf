@@ -1,5 +1,5 @@
-import SafePdf.Quarantine.JPX
-import SafePdf.Core.Raster.Image
+import LeanPdf.Quarantine.JPX
+import LeanPdf.Core.Raster.Image
 
 /-!
 # JPX quarantine adapter (Plan.md §3, decoder integration plan §9, M10 task 10.2a)
@@ -10,9 +10,9 @@ assemble those independent packets into codestreams and build the JP2 boxes in L
 They need no external codec, generated file or corpus download.
 -/
 
-namespace SafePdf.Tests.JPX
+namespace LeanPdf.Tests.JPX
 
-open SafePdf.Quarantine.JPX
+open LeanPdf.Quarantine.JPX
 
 private abbrev Bytes := List UInt8
 
@@ -364,4 +364,4 @@ def run : IO Nat := do
       failures := failures + 1
   return failures
 
-end SafePdf.Tests.JPX
+end LeanPdf.Tests.JPX

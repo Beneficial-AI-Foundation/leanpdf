@@ -1,2 +1,2 @@
 env
-f (SafePdf.Core.Planted): references dbgTrace
+f (LeanPdf.Core.Planted): references dbgTrace

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fuzz smoke campaign (Plan.md §6 Phase 0): build the `fuzz` executable and run a short,
-# deterministic campaign against the parser entry points (`SafePdf.parse`, `parseObjectAt`,
+# deterministic campaign against the parser entry points (`LeanPdf.parse`, `parseObjectAt`,
 # `parseIndirectAt`, `Core.Lex.lexAll`). Extra arguments are passed to the fuzzer
 # and override the defaults below (later flags win), e.g. `SRC/TOOLS/fuzz.sh --iters 100000`.
 # Seed directories SRC/TEST/adversarial and corpus are used when present.

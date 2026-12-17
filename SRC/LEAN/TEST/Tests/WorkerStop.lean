@@ -1,5 +1,5 @@
-import SafePdf.Shell.App.Viewer
-import SafePdf.Shell.Run
+import LeanPdf.Shell.App.Viewer
+import LeanPdf.Shell.Run
 
 /-!
 # The worker's stop reason reaches the user (task 18.9, issue #48)
@@ -34,9 +34,9 @@ executable in both shells' clients:
   (SIGKILL) on POSIX and `Stop.windowsKillCode` on Windows; the suite prints the code.
 -/
 
-namespace SafePdf.Tests.WorkerStop
+namespace LeanPdf.Tests.WorkerStop
 
-open SafePdf SafePdf.Shell SafePdf.Shell.Effect SafePdf.Shell.Worker
+open LeanPdf LeanPdf.Shell LeanPdf.Shell.Effect LeanPdf.Shell.Worker
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -240,4 +240,4 @@ def run : IO Nat := do
     removeDirRetry dir
   return fails
 
-end SafePdf.Tests.WorkerStop
+end LeanPdf.Tests.WorkerStop

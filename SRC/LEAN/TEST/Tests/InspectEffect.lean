@@ -1,6 +1,6 @@
-import SafePdf.Api
-import SafePdf.Shell.Inspect
-import SafePdf.Shell.Run
+import LeanPdf.Api
+import LeanPdf.Shell.Inspect
+import LeanPdf.Shell.Run
 
 /-!
 # The inspector over the effect layer (task 17.4c)
@@ -23,9 +23,9 @@ buffers, and checks the grant flow:
   and a font read after startup.
 -/
 
-namespace SafePdf.Tests.InspectEffect
+namespace LeanPdf.Tests.InspectEffect
 
-open SafePdf SafePdf.Shell SafePdf.Shell.Effect
+open LeanPdf LeanPdf.Shell LeanPdf.Shell.Effect
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -142,4 +142,4 @@ def run : IO Nat := do
     ((← ctx.state.get).mon.refusals == 4))
   return f
 
-end SafePdf.Tests.InspectEffect
+end LeanPdf.Tests.InspectEffect

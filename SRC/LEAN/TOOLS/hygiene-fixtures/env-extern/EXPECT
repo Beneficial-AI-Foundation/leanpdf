@@ -1,2 +1,2 @@
 env
-cfn (SafePdf.Api): @[extern]
+cfn (LeanPdf.Api): @[extern]

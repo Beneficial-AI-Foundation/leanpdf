@@ -1,6 +1,6 @@
 /*
  * safepdf_select.c — the C API of safepdf_select.h over the Lean exports of
- * SafePdf/Shell/FfiSelect.lean (task 11.3a4).
+ * LeanPdf/Shell/FfiSelect.lean (task 11.3a4).
  *
  * Reference counting (as safepdf_marks.c): Lean v4.36 `@[export]` functions take every object
  * argument as OWNED, so the page's handle gets a lean_inc before each call that passes it;
@@ -19,9 +19,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern lean_object *initialize_safe_x2dpdf_SafePdf_Shell_FfiSelect(uint8_t builtin);
+extern lean_object *initialize_safe_x2dpdf_LeanPdf_Shell_FfiSelect(uint8_t builtin);
 
-/* Lean exports (SafePdf/Shell/FfiSelect.lean). */
+/* Lean exports (LeanPdf/Shell/FfiSelect.lean). */
 extern lean_object *safepdf_select_lean_page_new(lean_object *nums, lean_object *strs,
                                                  size_t n_cells, size_t n_lines);
 extern size_t safepdf_select_lean_cell_count(lean_object *h);
@@ -49,7 +49,7 @@ extern lean_object *safepdf_select_lean_allowance_spend(uint64_t pages, uint64_t
 
 struct safepdf_select_page {
     atomic_size_t refs;
-    lean_object *handle; /* SafePdf.Shell.App.Select.PageIndex, one reference owned, MT */
+    lean_object *handle; /* LeanPdf.Shell.App.Select.PageIndex, one reference owned, MT */
 };
 
 /* ---- Helpers --------------------------------------------------------------------------- */
@@ -59,7 +59,7 @@ static int select_initialised = 0;
 int safepdf_select_init(void) {
     if (select_initialised) return 0;
     if (safepdf_init() != 0) return -1;
-    lean_object *res = initialize_safe_x2dpdf_SafePdf_Shell_FfiSelect(1 /* builtin */);
+    lean_object *res = initialize_safe_x2dpdf_LeanPdf_Shell_FfiSelect(1 /* builtin */);
     if (!lean_io_result_is_ok(res)) {
         lean_io_result_show_error(res);
         lean_dec(res);

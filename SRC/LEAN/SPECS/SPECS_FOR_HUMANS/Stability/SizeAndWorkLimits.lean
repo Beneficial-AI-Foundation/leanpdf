@@ -1,7 +1,7 @@
-import SafePdf.Core.Filter
-import SafePdf.Core.Doc
-import SafePdf.Quarantine.DCT
-import SafePdf.Api
+import LeanPdf.Core.Filter
+import LeanPdf.Core.Doc
+import LeanPdf.Quarantine.DCT
+import LeanPdf.Api
 import MODELS.FlateWork
 
 /-!
@@ -9,18 +9,18 @@ import MODELS.FlateWork
 
 Plan.md §3 S3 (bounded memory and time), §10; the VeriApps Guide's Appendix C.3.1 (each
 primary spec is a `def … : Prop` directly after its PRIMARY SPEC docstring, proved under
-the same name in `SafePdfProof.ForHumans.Stability.SizeAndWorkLimits`). Ledger task 19.3c,
+the same name in `LeanPdfProof.ForHumans.Stability.SizeAndWorkLimits`). Ledger task 19.3c,
 Decisions 19.1c (STORE-4: the decode budget is per operation, not per document) and 19.3.
 
 Each statement is exactly that of an existing theorem: `page_contents_within_budget`
-(`SafePdf.Spec.Budget`), `decodeStreamB_size_le` (`SafePdf.Core.Filter`), `flateDecodeW_steps_le`
-(`SafePdf.Spec.FlateWork`, about the counted decoder of `MODELS.FlateWork`), `decode_pixels`
-(`SafePdf.Quarantine.DCT`) and `outline_bounded` (`SafePdf.Api`).
+(`LeanPdf.Spec.Budget`), `decodeStreamB_size_le` (`LeanPdf.Core.Filter`), `flateDecodeW_steps_le`
+(`LeanPdf.Spec.FlateWork`, about the counted decoder of `MODELS.FlateWork`), `decode_pixels`
+(`LeanPdf.Quarantine.DCT`) and `outline_bounded` (`LeanPdf.Api`).
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
-open SafePdf
+open LeanPdf
 
 /--PRIMARY SPEC
 When one page's content is unpacked successfully from a fresh allowance, the pieces together come to at most that allowance: 1 GiB under the default limits. The allowance belongs to an operation, not to the document: each operation that unpacks data (such as showing a page, extracting its text or reading an attachment) starts a new one, so more than 1 GiB can be unpacked from one file over a session. The bound is on the data handed back, not on memory used while unpacking.
@@ -76,4 +76,4 @@ bound limits the work of building the list or rules out repeated items.
 def outline_bounded : Prop :=
   ∀ (d : Api.Document), (Api.outline d).length ≤ d.doc.file.objectCount
 
-end SafePdfSpec
+end LeanPdfSpec

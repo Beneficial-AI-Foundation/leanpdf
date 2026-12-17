@@ -1,7 +1,7 @@
-import SafePdf.Core.Content.Run
-import SafePdf.Core.Filter
-import SafePdf.Core.Filter.Deflate
-import SafePdf.Core.ObjParse
+import LeanPdf.Core.Content.Run
+import LeanPdf.Core.Filter
+import LeanPdf.Core.Filter.Deflate
+import LeanPdf.Core.ObjParse
 
 /-!
 # Per-page form cache suite (task 7.9b)
@@ -27,10 +27,10 @@ This suite checks by evaluation, against `runPageUncached` (the runner without t
 * timing of 20,000 `Do`s of one Flate form, cached and uncached (printed).
 -/
 
-namespace SafePdf.Tests.RunCache
+namespace LeanPdf.Tests.RunCache
 
-open SafePdf.Core
-open SafePdf.Core.Content
+open LeanPdf.Core
+open LeanPdf.Core.Content
 
 /-- A parsed object. -/
 def obj (s : String) : PdfObject :=
@@ -206,4 +206,4 @@ def run : IO Nat := do
   IO.println s!"  run-cache: 20000 Do of a Flate form: cached {t1 - t0} ms, uncached {t2 - t1} ms"
   return failures
 
-end SafePdf.Tests.RunCache
+end LeanPdf.Tests.RunCache

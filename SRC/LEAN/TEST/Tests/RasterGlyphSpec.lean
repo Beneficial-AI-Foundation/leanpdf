@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 import Tests.RasterGlyph
 import Tests.RasterFillSpec
 
@@ -28,15 +28,15 @@ run's path into groups whose fills partition the whole fill's coverage. Pseudo-r
 Guards check that most matrices take the fixed-point path and that some groups split.
 -/
 
-namespace SafePdf.Tests.RasterGlyphSpec
+namespace LeanPdf.Tests.RasterGlyphSpec
 
-open SafePdf.Core
-open SafePdf.Core.Content
-open SafePdf.Core.Raster
-open SafePdf.Core.Raster.Geom
-open SafePdf.Core.Raster.Glyph
-open SafePdf.Core.Font.Outline (Outline OSeg)
-open SafePdf.Tests.RasterFillSpec (rand randI)
+open LeanPdf.Core
+open LeanPdf.Core.Content
+open LeanPdf.Core.Raster
+open LeanPdf.Core.Raster.Geom
+open LeanPdf.Core.Raster.Glyph
+open LeanPdf.Core.Font.Outline (Outline OSeg)
+open LeanPdf.Tests.RasterFillSpec (rand randI)
 
 /-- A `Fixed` from a raw value (clamped). -/
 def fx (r : Int) : Fixed := Fixed.clamp r
@@ -319,4 +319,4 @@ def run : IO Nat := do
   IO.println s!"  raster-glyph-spec: {nOut} outlines ({fast} fixed-point, {ties} tie-heavy), {runs} runs ({split} split), {failures} mismatches"
   return failures
 
-end SafePdf.Tests.RasterGlyphSpec
+end LeanPdf.Tests.RasterGlyphSpec

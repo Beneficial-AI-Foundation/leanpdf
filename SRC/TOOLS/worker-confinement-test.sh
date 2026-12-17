@@ -25,7 +25,7 @@
 # SafePDF.Worker + job object); its file probes are the user file, a repository file and the
 # user's temporary directory, an OS file (hosts) may be read (contained) or denied, it spawns cmd.exe and
 # opens the parent process instead of prlimit64, and three weakened workers must refuse to
-# serve (exit 4). See SafePdf.Shell.Worker.Probe.
+# serve (exit 4). See LeanPdf.Shell.Worker.Probe.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

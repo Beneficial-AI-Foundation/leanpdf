@@ -1,6 +1,6 @@
-import SafePdf.Shell.Effect
-import SafePdf.Shell.Run
-import SafePdf.Shell.App.Menu
+import LeanPdf.Shell.Effect
+import LeanPdf.Shell.Run
+import LeanPdf.Shell.App.Menu
 
 /-!
 # The effect layer (task 17.3)
@@ -29,9 +29,9 @@ monitor must allow and refuse what the policy says:
   (`Menu.panelRows`) have one row per entry.
 -/
 
-namespace SafePdf.Tests.Effect
+namespace LeanPdf.Tests.Effect
 
-open SafePdf SafePdf.Shell SafePdf.Shell.Effect
+open LeanPdf LeanPdf.Shell LeanPdf.Shell.Effect
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -281,4 +281,4 @@ def run : IO Nat := do
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 
-end SafePdf.Tests.Effect
+end LeanPdf.Tests.Effect

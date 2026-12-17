@@ -1,7 +1,7 @@
 /*
  * view_test.c — checks of the view/chrome C API (safepdf_view.h, task 11.3a2) against values
- * the Lean side also checks (#guards in SafePdf/Shell/App/View.lean, Toolbar.lean, Menu.lean
- * and SafePdf/Shell/FfiView.lean). Prints one line per failed check and a summary; exit
+ * the Lean side also checks (#guards in LeanPdf/Shell/App/View.lean, Toolbar.lean, Menu.lean
+ * and LeanPdf/Shell/FfiView.lean). Prints one line per failed check and a summary; exit
  * status 0 when everything passed. Built and run by SRC/NATIVE/macos/tests/run_view.sh.
  */
 #include "safepdf_core.h"

@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 import Tests.ObjRender
 
 /-!
@@ -17,7 +17,7 @@ are not inputs.
 Paths are resolved relative to the current directory: run `lake exe tests` from the repo root.
 -/
 
-namespace SafePdf.Tests.Golden
+namespace LeanPdf.Tests.Golden
 
 /-- Directory holding one subdirectory per golden suite. -/
 def goldenRoot : System.FilePath := "SRC" / "TEST" / "golden"
@@ -47,24 +47,24 @@ def formatError (e : Error) : String :=
     | .encryption what => s!"encryption: {what}"
   s!"error\n{body}\n"
 
-/-- Renderer for the `header` suite: the result of `SafePdf.parse` (header check, then
+/-- Renderer for the `header` suite: the result of `LeanPdf.parse` (header check, then
 `Core.Open.openFile`). -/
 def renderHeader (bytes : ByteArray) : String :=
-  match SafePdf.parse bytes with
+  match LeanPdf.parse bytes with
   | .ok d => formatDocument d
   | .error e => formatError e
 
 /-- Renderer for the `objects` suite: one direct object from offset 0 under `Limits.default`
-(`SafePdf.parseObjectAt`), then the end position. -/
+(`LeanPdf.parseObjectAt`), then the end position. -/
 def renderObjects (bytes : ByteArray) : String :=
-  match SafePdf.parseObjectAt Limits.default bytes 0 with
+  match LeanPdf.parseObjectAt Limits.default bytes 0 with
   | .ok (o, r) => "ok\n" ++ ObjRender.unlines (ObjRender.renderObj 0 "" o) ++ s!"end: {r}\n"
   | .error e => formatError e
 
 /-- Renderer for the `indirect` suite: one indirect object or stream from offset 0 under
-`Limits.default` (`SafePdf.parseIndirectAt`), then the end position. -/
+`Limits.default` (`LeanPdf.parseIndirectAt`), then the end position. -/
 def renderIndirect (bytes : ByteArray) : String :=
-  match SafePdf.parseIndirectAt Limits.default bytes 0 with
+  match LeanPdf.parseIndirectAt Limits.default bytes 0 with
   | .ok (io, r) => "ok\n" ++ ObjRender.unlines (ObjRender.renderIndirect io) ++ s!"end: {r}\n"
   | .error e => formatError e
 
@@ -151,4 +151,4 @@ def run : IO Nat := do
     IO.println s!"  golden: {c.cases} case(s), {c.failures} failure(s)"
   return c.failures
 
-end SafePdf.Tests.Golden
+end LeanPdf.Tests.Golden

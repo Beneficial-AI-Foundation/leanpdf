@@ -1,17 +1,17 @@
-import SafePdf.Core.Xref.Chain
+import LeanPdf.Core.Xref.Chain
 
 /-!
 # Model: the `/Prev` relation between cross-reference sections
 
 Plan.md §10 (specification library), §5.2, §4 S2; the VeriApps Guide's Appendix C.1 (SPECS holds
-"any definitions needed only to state them"). Moved verbatim from `SafePdfProof.Spec.XrefTerm`
-by task 19.3a, keeping its namespace (`SafePdf.Spec.XrefTerm`), so every proof that uses these
-names is unchanged. The primary spec `SafePdfSpec.loadChain_cycle_rejected` is stated with them.
+"any definitions needed only to state them"). Moved verbatim from `LeanPdfProof.Spec.XrefTerm`
+by task 19.3a, keeping its namespace (`LeanPdf.Spec.XrefTerm`), so every proof that uses these
+names is unchanged. The primary spec `LeanPdfSpec.loadChain_cycle_rejected` is stated with them.
 -/
 
-namespace SafePdf.Spec.XrefTerm
+namespace LeanPdf.Spec.XrefTerm
 
-open SafePdf SafePdf.Core.Xref SafePdf.Core.Xref.Chain
+open LeanPdf LeanPdf.Core.Xref LeanPdf.Core.Xref.Chain
 
 /-- One `/Prev` step: the section at `o` (classic table or xref stream, `parseSection`)
 parses and its trailer's `/Prev` is `o'`. -/
@@ -26,4 +26,4 @@ inductive PrevReach (limits : Limits) (bytes : ByteArray) : Nat → Nat → Prop
   | step {o o' t : Nat} : PrevStep limits bytes o o' → PrevReach limits bytes o' t →
       PrevReach limits bytes o t
 
-end SafePdf.Spec.XrefTerm
+end LeanPdf.Spec.XrefTerm
