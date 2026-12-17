@@ -3,6 +3,9 @@
 
 Small PDFs covering the cross-reference shapes the writer must extend (ISO 32000-2 §7.5):
 
+  Every page has an empty /Resources dictionary (its content uses none): qpdf 12 --check
+  warns, exit 3, about a page without one.
+
   classic.pdf          2 pages, classic xref; page 1 without /Annots, page 2 with a direct
                        /Annots [ 7 0 R ] (a /Square), an /Info and an /ID.
   annots-indirect.pdf  classic xref; both pages share ONE indirect /Annots array object
@@ -83,11 +86,11 @@ def base_objs(page1_extra=b"", page2_extra=b"/Annots [ 7 0 R ]", page1_gen=0):
         (1, 0, plain_obj(1, 0, b"<< /Type /Catalog /Pages 2 0 R >>")),
         (2, 0, plain_obj(2, 0, b"<< /Type /Pages /Kids [ 3 %d R 5 0 R ] /Count 2 >>" % page1_gen)),
         (3, page1_gen, plain_obj(3, page1_gen,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Contents 4 0 R %s >>"
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Resources << >> /Contents 4 0 R %s >>"
             % page1_extra)),
         (4, 0, stream_obj(4, 0, b"", CONTENT)),
         (5, 0, plain_obj(5, 0,
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Contents 4 0 R %s >>"
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Resources << >> /Contents 4 0 R %s >>"
             % page2_extra)),
         (6, 0, plain_obj(6, 0, b"<< /Title (Write fixture) >>")),
         (7, 0, plain_obj(7, 0,
@@ -147,8 +150,8 @@ def xrefstream():
     n, first, data = objstm([
         (1, b"<< /Type /Catalog /Pages 2 0 R >>"),
         (2, b"<< /Type /Pages /Kids [ 3 0 R 5 0 R ] /Count 2 >>"),
-        (3, b"<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Contents 4 0 R >>"),
-        (5, b"<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Contents 4 0 R "
+        (3, b"<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Resources << >> /Contents 4 0 R >>"),
+        (5, b"<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Resources << >> /Contents 4 0 R "
             b"/Annots [ 7 0 R ] >>"),
         (7, b"<< /Type /Annot /Subtype /Square /Rect [ 10 10 50 50 ] /C [ 1 0 0 ] >>"),
     ])

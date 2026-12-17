@@ -2,9 +2,10 @@
 # Smoke test of the native viewer (tasks 8.2a–8.2d, 9.1–9.4, 9.5c, 9.5g, 9.6–9.9, 9.11, 9.r1, 9.r2, 9.r3, 9.r4, 9.r6, 9.r8, 9.r9, 9.r10, 9.r11b, 9.r12; SRC/DOC/viewer.md). Run from the repo root.
 #   SRC/TOOLS/viewer-smoke.sh [--no-build]
 #
-# Builds `viewer` and its test executable `viewer-test` (task 17.4a; needs Tcl/Tk development
-# files), then runs `viewer-test` (the viewer plus the smoke drivers) headless in smoke mode
-# (SAFEPDF_VIEWER_SMOKE=DIR) on
+# Builds `viewer` and its test executable `viewer-test` (task 17.4a; needs Tcl/Tk 9.0 development
+# files: Tk 8.6 is not supported, CI passes with Ubuntu 24.04's 8.6.14 but 8.6.16 fails five
+# groups, LIN-8), then runs `viewer-test` (the viewer plus the smoke drivers) headless in smoke
+# mode (SAFEPDF_VIEWER_SMOKE=DIR) on
 #   1. a generated two-page PDF (SRC/TOOLS/viewer-smoke-pdf.py), shown at fit page (`f`; the
 #      viewer opens in Automatic Zoom): page 1 must contain non-white
 #      pixels, the viewer must reach page 2 through a Tk key event (from the prefetch cache),

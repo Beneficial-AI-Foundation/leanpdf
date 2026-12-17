@@ -11,7 +11,7 @@ written here, independent of the Lean code. Deterministic: IVs, salts and IDs co
 seeded counter (SHA-256 of a label), no timestamps, no randomness.
 
 Every file holds:
-  1 Catalog, 2 Pages, 3 Page (MediaBox 0 0 612 792, /Contents 4 0 R),
+  1 Catalog, 2 Pages, 3 Page (MediaBox 0 0 612 792, empty /Resources, /Contents 4 0 R),
   4 content stream (FlateDecode, encrypted),
   5 Info dictionary with /Title (a text string, encrypted),
   6 a dictionary inside object stream 7 with /Kind (a string, NOT encrypted on its own: the
@@ -372,7 +372,7 @@ def build(c):
     else:
         obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
     obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
-    obj(3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>")
+    obj(3, b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>")
     content4 = c.enc(4, 0, zlib.compress(CONTENT, 9))
     if c.length_in_objstm:
         add(4, b"4 0 obj\n<< /Filter /FlateDecode /Length 12 0 R >>\nstream\n"

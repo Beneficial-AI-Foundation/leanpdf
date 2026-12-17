@@ -62,9 +62,13 @@ def appName : String := "SafePDF"
 
 /-- **The app's version** (task 19.8, LIN-5), the one place it is written: `lakefile.lean` reads
 its package `version` from this line (`include_str`: keep the definition on one line, a
-string literal after `String :=`), and the About boxes of both shells show it (Tk
-`::safepdf::about`; macOS `safepdf_view_app_version`). A release tag is `v` followed by it. -/
-def appVersion : String := "0.1.0"
+string literal after `String :=`), the About boxes of both shells show it (Tk
+`::safepdf::about`; macOS `safepdf_view_app_version`) and `inspect --version` prints it. It is
+the store's version of the next release; a release tag is `v` followed by it. Two other
+version strings are not read from here: the macOS `Info.plist` keeps only `MAJOR.MINOR.PATCH`
+(Apple's format), and the Linux `.deb`, which VeriLib packs, takes the release's version
+(`0.1.0~poc.4` for `0.1.0-poc.4`). -/
+def appVersion : String := "0.1.0-poc.6"
 
 /-- The licence the app is distributed under (`LICENSE`; task 19.8). -/
 def licence : String := "MIT"
