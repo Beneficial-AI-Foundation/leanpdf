@@ -1,10 +1,10 @@
-import SafePdf.Core.Raster.Stroke
+import LeanPdf.Core.Raster.Stroke
 
 /-!
 # Stroking suite (task 7.2b)
 
 Plan.md §6 Phase 7 (stroking: width, caps, joins, miter limit, dashes) and §4 S3. The square
-root bound and the edge-count bound are theorems in `SafePdf.Core.Raster.Stroke`; this suite
+root bound and the edge-count bound are theorems in `LeanPdf.Core.Raster.Stroke`; this suite
 checks the stroker's behaviour by evaluation:
 
 * a circle (4 cubics) stroked with width 4 and 40 covers the annulus area within 0.5%;
@@ -20,17 +20,17 @@ checks the stroker's behaviour by evaluation:
 * pseudo-random polylines (fixed seed): mask buffer shape, mask inside the window, and the
   edge count within `strokeEdges_size_le`'s bound.
 
-Set `SAFEPDF_PGM_DIR=<dir>` to also write a few stroke masks as PGM files there (for
+Set `LEANPDF_PGM_DIR=<dir>` to also write a few stroke masks as PGM files there (for
 eyeballing; never committed).
 -/
 
-namespace SafePdf.Tests.RasterStroke
+namespace LeanPdf.Tests.RasterStroke
 
-open SafePdf.Core
-open SafePdf.Core.Raster.Geom
-open SafePdf.Core.Raster.Fill
-open SafePdf.Core.Raster.Stroke
-open SafePdf.Core.Content (LineCap LineJoin LineStyle)
+open LeanPdf.Core
+open LeanPdf.Core.Raster.Geom
+open LeanPdf.Core.Raster.Fill
+open LeanPdf.Core.Raster.Stroke
+open LeanPdf.Core.Content (LineCap LineJoin LineStyle)
 
 /-- One step of a 31-bit linear congruential generator. -/
 def lcg (x : Nat) : Nat := (x * 1103515245 + 12345) % 2147483648
@@ -189,7 +189,7 @@ def run : IO Nat := do
     if es.size > 3 * c.polyCap * (max 2 c.segCap * p.size + c.maxDashSteps + p.size + 1) then
       failures := failures + 1; report s!"random {i}: {es.size} edges above the bound"
   -- Optional PGM dump.
-  if let some dir ← IO.getEnv "SAFEPDF_PGM_DIR" then
+  if let some dir ← IO.getEnv "LEANPDF_PGM_DIR" then
     IO.FS.createDirAll dir
     writePgm (System.FilePath.mk dir / "stroke-circle40.pgm")
       (mask (geo id1 40) (style) (circle 100 100 25))
@@ -199,4 +199,4 @@ def run : IO Nat := do
       (mask (geo (Aff.scale 3 1) 4) (style .round .round 10 [6, 4]) (circle 100 100 40))
   return failures
 
-end SafePdf.Tests.RasterStroke
+end LeanPdf.Tests.RasterStroke

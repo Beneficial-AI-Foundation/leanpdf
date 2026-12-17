@@ -1,6 +1,6 @@
-# SafePDF — cryptography review package
+# LeanPDF — cryptography review package
 
-Preparation for an external review of the cryptography in SafePDF (Plan.md §6 Phase 12
+Preparation for an external review of the cryptography in LeanPDF (Plan.md §6 Phase 12
 "Writer confidentiality", task 12.4; `SRC/DOC/safety.md` §5 item 9, independent review). This
 page says what to review, what we claim and do not claim, and how to reproduce every test
 vector. Everything here is pure Lean 4 (toolchain `leanprover/lean4:v4.36.0`, no
@@ -10,14 +10,14 @@ dependencies) unless stated otherwise.
 
 | Component | File | What it is |
 |---|---|---|
-| MD5 | `SRC/LEAN/CODE/SafePdf/Core/Crypt/Md5.lean` | RFC 1321; key derivation (Algorithms 1–5), `/ID` update |
-| SHA-256/384/512 | `SRC/LEAN/CODE/SafePdf/Core/Crypt/Sha2.lean` | FIPS 180-4; `/R 5`, `/R 6` key derivation (Algorithm 2.B), writer IVs |
-| RC4 | `SRC/LEAN/CODE/SafePdf/Core/Crypt/Rc4.lean` | ARCFOUR; `/V 1`, `/V 2`, `/CFM /V2` |
-| AES | `SRC/LEAN/CODE/SafePdf/Core/Crypt/Aes.lean` | FIPS 197 AES-128/192/256; ECB block ops, CBC encrypt (no padding) and decrypt (strict PKCS#7) |
-| Security handler | `SRC/LEAN/CODE/SafePdf/Core/Crypt.lean` | ISO 32000-2 §7.6: `/Encrypt` parsing (rules C1–C3), file key for the **empty user password** (C4: Algorithms 2, 2.A, 2.B, 4, 5), per-object key (C5, Algorithm 1), what is decrypted (C6–C7''), `/Perms` check (advisory) |
-| Writer encryption | `SRC/LEAN/CODE/SafePdf/Core/Write/Encrypt.lean` | Encrypting the objects of an incremental update with the document's own handler (rules E1–E7, E3'): RC4, AES-CBC with PKCS#7 padding (`pkcs7Pad`) and the IV prepended; IV derivation (`ivInput`, `deriveIv`) |
-| IV seed (shell) | `SRC/LEAN/CODE/SafePdf/Shell/App/Save.lean` | `freshSeed`, `seedFor`: OS randomness for the writer; the RC4 / signed-input policy (`protection`, `notes`, `refusal`) |
-| Writer self-check | `SRC/LEAN/CODE/SafePdf/Core/Write/Incremental.lean` (W8, W10) | Re-opens every written file with the strict parser and checks each written object decrypts to its plaintext and the decryption state equals the original's |
+| MD5 | `SRC/LEAN/CODE/LeanPdf/Core/Crypt/Md5.lean` | RFC 1321; key derivation (Algorithms 1–5), `/ID` update |
+| SHA-256/384/512 | `SRC/LEAN/CODE/LeanPdf/Core/Crypt/Sha2.lean` | FIPS 180-4; `/R 5`, `/R 6` key derivation (Algorithm 2.B), writer IVs |
+| RC4 | `SRC/LEAN/CODE/LeanPdf/Core/Crypt/Rc4.lean` | ARCFOUR; `/V 1`, `/V 2`, `/CFM /V2` |
+| AES | `SRC/LEAN/CODE/LeanPdf/Core/Crypt/Aes.lean` | FIPS 197 AES-128/192/256; ECB block ops, CBC encrypt (no padding) and decrypt (strict PKCS#7) |
+| Security handler | `SRC/LEAN/CODE/LeanPdf/Core/Crypt.lean` | ISO 32000-2 §7.6: `/Encrypt` parsing (rules C1–C3), file key for the **empty user password** (C4: Algorithms 2, 2.A, 2.B, 4, 5), per-object key (C5, Algorithm 1), what is decrypted (C6–C7''), `/Perms` check (advisory) |
+| Writer encryption | `SRC/LEAN/CODE/LeanPdf/Core/Write/Encrypt.lean` | Encrypting the objects of an incremental update with the document's own handler (rules E1–E7, E3'): RC4, AES-CBC with PKCS#7 padding (`pkcs7Pad`) and the IV prepended; IV derivation (`ivInput`, `deriveIv`) |
+| IV seed (shell) | `SRC/LEAN/CODE/LeanPdf/Shell/App/Save.lean` | `freshSeed`, `seedFor`: OS randomness for the writer; the RC4 / signed-input policy (`protection`, `notes`, `refusal`) |
+| Writer self-check | `SRC/LEAN/CODE/LeanPdf/Core/Write/Incremental.lean` (W8, W10) | Re-opens every written file with the strict parser and checks each written object decrypts to its plaintext and the decryption state equals the original's |
 
 Out of scope: password entry and owner-password authentication (not supported: files that do
 not open with the empty user password are refused, rule C4), public-key security handlers,
@@ -60,7 +60,7 @@ policy), and the unverified Tk shell other than the two functions above.
 | The IV leads the ciphertext; distinct IVs give distinct ciphertexts | Theorems `Write.Encrypt.aesEncrypt_prefix`, `aesEncrypt_extract`, `aesEncrypt_iv_ne` (standard axioms only). |
 | Fresh IVs per save | `SRC/LEAN/TEST/Tests/WriteConfidentiality.lean`: AES-128, AES-256, AES-256 with object streams — two saves with fresh seeds differ, the same seed reproduces the bytes, both reopen strictly with the marks read back; fresh seeds are 64 bytes and differ. |
 | The empty seed is the old deterministic IV (task 9.5f) | `#guard` in `Core/Write/Encrypt.lean`. |
-| C7 (original bytes are a prefix, strict re-open, every other object unchanged) holds for every seed | `SRC/LEAN/PROOFS/SafePdfProof/Spec/Write.lean`: every theorem is stated for an arbitrary `ivSeed`. |
+| C7 (original bytes are a prefix, strict re-open, every other object unchanged) holds for every seed | `SRC/LEAN/PROOFS/LeanPdfProof/Spec/Write.lean`: every theorem is stated for an arbitrary `ivSeed`. |
 
 ## 4. Policies (task 12.4)
 
@@ -115,7 +115,7 @@ python3 -I SRC/TEST/adversarial/encrypted/generate.py --check      # independent
 python3 -I SRC/TEST/fixtures-write/encrypted/generate.py --check   # qpdf fixtures (needs qpdf)
 ```
 
-Single files: `lake env lean SRC/LEAN/CODE/SafePdf/Core/Crypt/Aes.lean` (and `Md5`, `Sha2`, `Rc4`,
+Single files: `lake env lean SRC/LEAN/CODE/LeanPdf/Core/Crypt/Aes.lean` (and `Md5`, `Sha2`, `Rc4`,
 `Core/Crypt.lean`, `Core/Write/Encrypt.lean`) re-runs that file's vectors after a build.
-`SAFEPDF_WRITE_OUT=DIR lake exe tests` writes the writer's outputs for `qpdf --check` and
+`LEANPDF_WRITE_OUT=DIR lake exe tests` writes the writer's outputs for `qpdf --check` and
 `mutool` inspection.

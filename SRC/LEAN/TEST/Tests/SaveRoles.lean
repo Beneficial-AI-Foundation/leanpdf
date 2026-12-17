@@ -1,12 +1,12 @@
-import SafePdf
-import SafePdf.Shell.App.Save
+import LeanPdf
+import LeanPdf.Shell.App.Save
 
 /-!
 # Save refuses to supersede what is not a note (task 22.2, finding G6)
 
 Plan.md §4 S8/C7, §6 Phase 22. Fixtures: `SRC/TEST/adversarial/save/` (`generate.py`), one-page
 files whose page `/Annots` (or a highlight's `/Popup`) points at an object that is not one of
-our annotations but carries what Save's read-back looks for (`/NM (safepdf-mark-1)`, a mark
+our annotations but carries what Save's read-back looks for (`/NM (leanpdf-mark-1)`, a mark
 subtype, geometry):
 
 * `annots-catalog.pdf`, `annots-pages.pdf`: the catalog / the page tree root, with their
@@ -32,11 +32,11 @@ and delete of our own marks keep passing. `Save.pageCheck` (the page-list compar
 checked directly on two different documents.
 -/
 
-namespace SafePdf.Tests.SaveRoles
+namespace LeanPdf.Tests.SaveRoles
 
-open SafePdf SafePdf.Core
-open SafePdf.Shell.App
-open SafePdf.Shell.App.Marks (Store Mark)
+open LeanPdf LeanPdf.Core
+open LeanPdf.Shell.App
+open LeanPdf.Shell.App.Marks (Store Mark)
 
 /-- Report a failed check. -/
 def check (ctx what : String) (ok : Bool) (detail : String := "") : IO Nat := do
@@ -154,7 +154,7 @@ def runControl : IO Nat := do
         (((Doc.Nav.fetchDict d2 lim 8 0).any fun pd =>
           Dict.get? pd (Name.ofString "Subtype") == some (.name (Name.ofString "Popup")) &&
           Dict.get? pd (Name.ofString "NM") ==
-            some (.string "safepdf-mark-1-popup-2".toUTF8.toList)) &&
+            some (.string "leanpdf-mark-1-popup-2".toUTF8.toList)) &&
         objBytes d2 8 0 != objBytes doc 8 0))
   -- Delete: the highlight with its comment.
   match Save.build lim doc (store.removeWithComment 1) date ByteArray.empty with
@@ -198,4 +198,4 @@ def run : IO Nat := do
   IO.println s!"  save-roles: 7 fixtures, {f} failure(s)"
   return f
 
-end SafePdf.Tests.SaveRoles
+end LeanPdf.Tests.SaveRoles

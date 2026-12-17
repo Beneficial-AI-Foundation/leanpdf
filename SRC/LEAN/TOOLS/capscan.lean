@@ -4,39 +4,39 @@ import Lean
 # Capability scan (task 17.3b; Plan.md §6 "Phase 17 — Capability theorems")
 
 Ledger Decisions "2026-12-10 (17.1)" §1, §6 and §7. Phase 17 makes the shell's effects Lean
-values (`SafePdf.Shell.Effect`) run by one trusted interpreter (`SafePdf.Shell.Run`, plus any
-`SafePdf.Shell.Run.*` submodule). This scan enforces, on every hygiene run, that the shipped
+values (`LeanPdf.Shell.Effect`) run by one trusted interpreter (`LeanPdf.Shell.Run`, plus any
+`LeanPdf.Shell.Run.*` submodule). This scan enforces, on every hygiene run, that the shipped
 executables reach capability-bearing IO **only** through that interpreter. It stands in for
 Phase 13's `SRC/LEAN/TOOLS/envscan.lean` (PR #25, not on main); whichever lands second folds the two.
 
 Run from the repository root after the executables' root modules are built:
 
-    lake env lean --run SRC/LEAN/TOOLS/capscan.lean              # viewer, worker, inspect, SafePdfFfi
+    lake env lean --run SRC/LEAN/TOOLS/capscan.lean              # viewer, worker, inspect, LeanPdfFfi
     lake env lean --run SRC/LEAN/TOOLS/capscan.lean --selftest   # synthetic-graph unit cases
     lake env lean --run SRC/LEAN/TOOLS/capscan.lean --emit-policy  # the C-API policy lines needed now
 
 `SRC/TOOLS/check-hygiene.sh` builds the three root modules' `.olean`s (no Tk needed: only
-linking `viewer` needs Tk) and the `SafePdfFfi` library, runs the first two commands above,
+linking `viewer` needs Tk) and the `LeanPdfFfi` library, runs the first two commands above,
 then the planted-module fixtures (`SRC/TOOLS/capscan-fixtures/run.sh`). Exit code 0 = clean,
 1 = violation, stale allowlist entry or C-API policy breach, 2 = usage or missing `.olean`.
 
 ## What is scanned
 
-Coverage (Decisions §6): the shipped Lean executables `viewer` (root `SafePdfViewer`),
-`worker` (`SafePdfWorker`) and `inspect` (`SafePdfInspect`). The test-only executables
+Coverage (Decisions §6): the shipped Lean executables `viewer` (root `LeanPdfViewer`),
+`worker` (`LeanPdfWorker`) and `inspect` (`LeanPdfInspect`). The test-only executables
 `tests`, `fuzz`, `worker-probe` and the future `viewer-test` are **not** scanned: they are
 never shipped and drive the shipped code from outside (the probe deliberately opens sockets).
 `extract` is an example client of the library API, not a shipped executable, and is not
 scanned either.
 
-The C API (`lean_lib SafePdfFfi`, the `ffiModules` of `lakefile.lean`, linked into SafePdf.app)
+The C API (`lean_lib LeanPdfFfi`, the `ffiModules` of `lakefile.lean`, linked into LeanPdf.app)
 is scanned too, under a different rule (task 18.4, section "The C API" below).
 
 For each executable the scan imports its root module's environment and walks the constants
 reachable from:
 * `main`;
 * every `@[export]` declared in a project module of that environment (C code calls it: the Tk
-  shim's `safepdf_gui_dispatch`);
+  shim's `leanpdf_gui_dispatch`);
 * every `initialize`/`[init]` function declared in a project or **dependency** module of that
   environment (they run at startup whether or not `main` reaches them; dependencies since task
   22.6);
@@ -76,10 +76,10 @@ A constant is a **primitive** when it is a `def`/`opaque` and either
 A library constant (any module outside the project) that reaches a primitive through library
 code is **tainted** (e.g. a `Std.Time` helper that reads the zone database through `IO.FS`).
 
-A **violation** is a reachable project constant, in a module that is not `SafePdf.Shell.Run`
+A **violation** is a reachable project constant, in a module that is not `LeanPdf.Shell.Run`
 or below it, or a reachable dependency constant (task 22.6: the decoder has no interpreter of its
 own), whose value directly references a primitive or a tainted library constant. Project
-modules are `SafePdf.*` and the executables' root modules (`SRC/LEAN/APPS/*.lean`, so an `IO.println`
+modules are `LeanPdf.*` and the executables' root modules (`SRC/LEAN/APPS/*.lean`, so an `IO.println`
 in `SRC/LEAN/APPS/*.lean`'s `main` counts as outside `Run`). The `@[extern]` declarations themselves
 (`Shim`, `Sandbox`) are primitives, not violations; their callers outside `Run` are.
 
@@ -92,12 +92,12 @@ fails the scan, so the list only shrinks honestly. **It must be empty at M17.**
 
 ## The C API (task 18.4)
 
-The `SafePdfFfi` exports are called straight from C (`SRC/NATIVE/macos/safepdf_core.c`); they are plain
+The `LeanPdfFfi` exports are called straight from C (`SRC/NATIVE/macos/leanpdf_core.c`); they are plain
 `IO`, not `App` programs, so no reference monitor stands in front of them and the "only through
 `Run`" rule does not describe them. Instead each export's effects are **recorded**:
 `SRC/TOOLS/capscan-ffi-policy.txt` gives, per C symbol, the capability classes it may reach
 (`capClass`: `fs`, `fs.query`, `env`, `self-path`, `spawn`, `process`, `exit`, `stdio`, `clock`,
-`random`, `net`, `async`, `extern:NAME`), and `[init:SafePdfFfi]` those of the library's
+`random`, `net`, `async`, `extern:NAME`), and `[init:LeanPdfFfi]` those of the library's
 initialisers. The scan imports the library's root modules (read from `lakefile.lean`) into one
 environment, finds the exports **by attribute** (`exportsOf`), and computes for each the classes
 of every primitive reachable from it in **any** module, `Run.*` included (`capsOf`). It fails
@@ -116,14 +116,14 @@ import only `Init`/`Std`) and runs the real environment extraction on them throu
 `--exe`/`--project`/`--run`/`--allow`/`--search` options below.
 
     --exe NAME=MODULE   scan this executable instead of the built-in three (repeatable)
-    --project PREFIX    project module prefix (repeatable; replaces `SafePdf` + the roots)
-    --run PREFIX        interpreter module prefix (repeatable; replaces `SafePdf.Shell.Run`)
+    --project PREFIX    project module prefix (repeatable; replaces `LeanPdf` + the roots)
+    --run PREFIX        interpreter module prefix (repeatable; replaces `LeanPdf.Shell.Run`)
     --allow MODULE      allowlist entry (repeatable; replaces the built-in allowlist, which
                         is also dropped whenever --exe is given)
     --search DIR        prepend DIR to the `.olean` search path
     --olean-dir DIR     where to look for the roots' `.olean`s (default `.lake/build/lib/lean`)
     --verbose           list every violation (default: only those outside the allowlist)
-    --ffi NAME=M1,M2    scan this C-API library (its root modules) instead of `SafePdfFfi`
+    --ffi NAME=M1,M2    scan this C-API library (its root modules) instead of `LeanPdfFfi`
                         (repeatable; --exe or --ffi drop every built-in target)
     --policy FILE       the C-API policy (default `SRC/TOOLS/capscan-ffi-policy.txt`)
     --emit-policy       print the policy lines the C-API exports need now, do not judge
@@ -147,13 +147,13 @@ structure Exe where
 
 /-- The shipped executables (Decisions 17.1 §6). Test-only executables are not listed. -/
 def shippedExes : List Exe :=
-  [⟨"viewer", `SafePdfViewer⟩, ⟨"worker", `SafePdfWorker⟩, ⟨"inspect", `SafePdfInspect⟩]
+  [⟨"viewer", `LeanPdfViewer⟩, ⟨"worker", `LeanPdfWorker⟩, ⟨"inspect", `LeanPdfInspect⟩]
 
-/-- The interpreter modules: `SafePdf.Shell.Run` and its submodules (Decisions 17.1 §1). -/
-def runPrefixes : List Name := [`SafePdf.Shell.Run]
+/-- The interpreter modules: `LeanPdf.Shell.Run` and its submodules (Decisions 17.1 §1). -/
+def runPrefixes : List Name := [`LeanPdf.Shell.Run]
 
 /-- **The allowlist** (must be empty at M17): modules that still use raw capability IO
-outside `SafePdf.Shell.Run`, one per line, with the task that ports them to the effect layer
+outside `LeanPdf.Shell.Run`, one per line, with the task that ports them to the effect layer
 (the module's violation count on 2026-12-10, all three executables together, in the comment).
 An entry whose module no longer violates is reported as stale and fails the scan. -/
 def allowlist : List (Name × String) := [
@@ -207,8 +207,8 @@ structure Config where
   deps : Std.HashSet Name := {}
   deriving Inhabited
 
-/-- `n` is `p` or lies below `p`, component-wise (`SafePdf.Shell.Runner` is not below
-`SafePdf.Shell.Run`). -/
+/-- `n` is `p` or lies below `p`, component-wise (`LeanPdf.Shell.Runner` is not below
+`LeanPdf.Shell.Run`). -/
 def under (ps : List Name) (n : Name) : Bool := ps.any (·.isPrefixOf n)
 
 /-- Is module `m` a project module? -/
@@ -415,7 +415,7 @@ def capClass (p : Name) (own : Bool) : String :=
 /-- The capability classes reached from `roots` in `g`, each with one primitive that
 witnesses it (sorted by class). Every reachable primitive counts, **in any module**: an export
 is called straight from C, with no reference monitor in front of it, so a primitive inside
-`SafePdf.Shell.Run.*` reached from an export is as much the export's capability as one in its
+`LeanPdf.Shell.Run.*` reached from an export is as much the export's capability as one in its
 own module. -/
 def capsOf (cfg : Config) (g : Graph) (roots : Array Name) : Array (String × Name) := Id.run do
   let seen := reach g roots
@@ -890,10 +890,10 @@ def run (args : List String) : IO UInt32 := do
   let exes := if custom then o.exes else shippedExes
   let ffis ← if custom then pure o.ffi else
     match ← lakefileFfiModules with
-    | .ok ms => pure [("SafePdfFfi", ms)]
+    | .ok ms => pure [("LeanPdfFfi", ms)]
     | .error e => do IO.eprintln s!"capscan: {e}"; return 2
   let cfg : Config := {
-    project := if o.project.isEmpty then `SafePdf :: shippedExes.map (·.root) else o.project
+    project := if o.project.isEmpty then `LeanPdf :: shippedExes.map (·.root) else o.project
     run := if o.run.isEmpty then runPrefixes else o.run
     allow := match o.allow with
       | some l => l.map (·, "--allow")

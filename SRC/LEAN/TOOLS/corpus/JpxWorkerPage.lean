@@ -1,5 +1,5 @@
-import SafePdf.Shell.Worker.Client
-import SafePdf.Shell.App.Budget
+import LeanPdf.Shell.Worker.Client
+import LeanPdf.Shell.App.Budget
 
 /-!
 # Source-PDF page comparison (jpeg2000 Plan §9)
@@ -8,7 +8,7 @@ The production viewer client sends the original document bytes to the confined w
 Only the client writes the returned RGBA to disk. Page numbers in the corpus report start at 1.
 -/
 
-open SafePdf.Shell.Worker
+open LeanPdf.Shell.Worker
 
 /-- Render with the default budgets, default layers and no extra rotation or font substitution. -/
 def main (args : List String) : IO Unit := do
@@ -17,7 +17,7 @@ def main (args : List String) : IO Unit := do
   let some page := pageArg.toNat? | throw <| IO.userError "invalid page"
   let some denom := scaleArg.toNat? | throw <| IO.userError "invalid scale"
   if page == 0 || denom == 0 then throw <| IO.userError "page and scale must be positive"
-  let ceilings := SafePdf.Shell.App.Budget.ceilings
+  let ceilings := LeanPdf.Shell.App.Budget.ceilings
   let client ← spawn worker {} #[] { noSubst := true, memLimitMiB := ceilings.workerMemMiB,
                                      cpuLimitS := ceilings.workerCpuS }
   try

@@ -1,17 +1,17 @@
-import SafePdf.Shell.Worker.Serve
+import LeanPdf.Shell.Worker.Serve
 
 /-!
 # Privacy & Security: the rendering worker
 
 Primary spec (Plan.md §10, Decisions 17.1 §5; the VeriApps Guide's Appendix C.3.1): after
 startup the worker's loop uses only its standard streams, the clock and its own lifecycle. The
-statement is exactly that of `SafePdf.Shell.Worker.Serve.worker_ops_stdio_only`, restated by
-`SafePdfProof.ForHumans.PrivacySecurity.RenderingWorker`.
+statement is exactly that of `LeanPdf.Shell.Worker.Serve.worker_ops_stdio_only`, restated by
+`LeanPdfProof.ForHumans.PrivacySecurity.RenderingWorker`.
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
-open SafePdf SafePdf.Shell.Effect SafePdf.Shell.Worker.Serve
+open LeanPdf LeanPdf.Shell.Effect LeanPdf.Shell.Worker.Serve
 
 /--PRIMARY SPEC
 For every input, the rendering worker's main loop can only read its input, write its output or
@@ -24,8 +24,8 @@ is not covered. (primary-spec)
 def worker_ops_stdio_only : Prop :=
   ∀ (limits : Limits) (stallMs spinMs fuel : Nat) (st : State),
     App.AllOps ServeOp (serve limits stallMs spinMs fuel st) ∧
-    ∀ (mc : MonitorConfig) (c : SafePdf.Shell.Effect.Config),
+    ∀ (mc : MonitorConfig) (c : LeanPdf.Shell.Effect.Config),
       App.Reach mc (serve limits stallMs spinMs fuel st) c →
       ∀ e ∈ c.trace, e.cap = .stdio ∨ e.cap = .clock ∨ e.cap = .lifecycle
 
-end SafePdfSpec
+end LeanPdfSpec

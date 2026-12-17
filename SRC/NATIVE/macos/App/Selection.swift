@@ -1,8 +1,8 @@
 // Selection.swift — text selection on the page view, Copy and Select All, the pointer's cursor
 // (task 11.3d1). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §1 (selection bands, accent colour)
 // and §3 decision 1: every rule is a call into the exported logic the Tk viewer uses
-// (safepdf_select.h: Select.dragRange, wordAt, lineAt, selBands, rangeText / copyStatus;
-// safepdf_view.h: Toolbar.hitOf / cursorFor); Swift converts coordinates and draws.
+// (leanpdf_select.h: Select.dragRange, wordAt, lineAt, selBands, rangeText / copyStatus;
+// leanpdf_view.h: Toolbar.hitOf / cursorFor); Swift converts coordinates and draws.
 //
 // The Tk viewer's behaviour (Viewer.press / dragTo / selectWord / selectAll / copySel /
 // hover): a press clears the selection; a drag selects on the page it started on, from the
@@ -14,10 +14,10 @@
 // colour at 35 % — edges on device pixels so joined bands share an edge — above the page image.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 /// The page-space ↔ view mapping of a laid-out page (the view's points), read from the exact
-/// Geom.toScreen (safepdf_view_to_screen) at three page points: page → view is that affine map
+/// Geom.toScreen (leanpdf_view_to_screen) at three page points: page → view is that affine map
 /// (a quarter-turn rotation, a y-flip and the zoom), view → page its inverse (Geom.toPage is the
 /// inverse of toScreen, theorem toPage_toScreen). Display doubles only.
 struct PageTransform {
@@ -38,7 +38,7 @@ struct PageTransform {
     }
 
     /// The view rectangle of a page-space box (Viewer's Slot.rect: the two corners' images).
-    func rect(_ b: safepdf_box) -> CGRect {
+    func rect(_ b: leanpdf_box) -> CGRect {
         let p = view(b.llx, b.lly), q = view(b.urx, b.ury)
         return CGRect(x: min(p.x, q.x), y: min(p.y, q.y), width: abs(q.x - p.x), height: abs(q.y - p.y))
     }
@@ -50,7 +50,7 @@ extension PageCanvasView {
         guard let doc = document, page >= 0, page < doc.geometry.count, let pl = place(ofPage: page)
         else { return nil }
         let box = doc.geometry[page].box
-        let zero = safepdf_rat(num: 0, den: 1), one = safepdf_rat(num: 1, den: 1)
+        let zero = leanpdf_rat(num: 0, den: 1), one = leanpdf_rat(num: 1, den: 1)
         guard let o = ZoomModel.toScreen(z: pl.zoom, rot: pl.rotation, box: box, x: zero, y: zero),
               let ex = ZoomModel.toScreen(z: pl.zoom, rot: pl.rotation, box: box, x: one, y: zero),
               let ey = ZoomModel.toScreen(z: pl.zoom, rot: pl.rotation, box: box, x: zero, y: one)
@@ -68,12 +68,12 @@ extension PageCanvasView {
         guard let holder = layout else { return [] }
         let b = laidOutBacking
         let v = visibleRect
-        var band = safepdf_page_band()
-        guard safepdf_view_pages_in_band(&holder.raw, UInt64(max(0, v.minY * b)), UInt64(max(0, v.maxY * b)),
+        var band = leanpdf_page_band()
+        guard leanpdf_view_pages_in_band(&holder.raw, UInt64(max(0, v.minY * b)), UInt64(max(0, v.maxY * b)),
                                          &band) == 0 else { return [] }
         var out: [Int] = []
         if let p = band.visible { for i in 0..<band.visible_count { out.append(p[i]) } }
-        safepdf_free_page_band(&band)
+        leanpdf_free_page_band(&band)
         return out
     }
 
@@ -112,7 +112,7 @@ struct TextSelection: Equatable {
     /// The selection (nil: none).
     private(set) var selection: TextSelection?
     /// The selection's bands in page space (Select.selBands), computed when it changes.
-    private(set) var bands: [safepdf_box] = []
+    private(set) var bands: [leanpdf_box] = []
     /// Where the selection started (page point): shift-click extends from here.
     private var anchor: (page: Int, x: Double, y: Double)?
     /// A press that may become a drag: its page and page point, and its view point.
@@ -129,11 +129,11 @@ struct TextSelection: Equatable {
     /// A click in place on a file attachment annotation's icon (Viewer.attSelect): its row.
     var onAttachmentIcon: ((Int) -> Void)?
     /// The active tool (Toolbar.Mode; Select text until the tools of task 11.3e).
-    var mode = UInt32(SAFEPDF_MODE_SELECT.rawValue)
+    var mode = UInt32(LEANPDF_MODE_SELECT.rawValue)
     /// The pasteboard Copy and Copy Address write (the self-test uses a private one).
     var pasteboard = NSPasteboard.general
-    /// The cursor the pointer shows now (safepdf_cursor; the self-test reads it).
-    private(set) var cursor = UInt32(SAFEPDF_CURSOR_ARROW.rawValue)
+    /// The cursor the pointer shows now (leanpdf_cursor; the self-test reads it).
+    private(set) var cursor = UInt32(LEANPDF_CURSOR_ARROW.rawValue)
     /// The link under the pointer (page, index), for the status text on entering it.
     private var hoverLink: (page: Int, index: Int)?
     /// Called when the selection changes (the window's Copy state).
@@ -200,15 +200,15 @@ struct TextSelection: Equatable {
 
     /// The key text of a command as the menu shows it (its accelerator: modifiers in Apple's
     /// order ⌃⌥⇧⌘, then the key's name; e.g. "⌘C").
-    static func keyText(_ cmd: safepdf_cmd) -> String {
+    static func keyText(_ cmd: leanpdf_cmd) -> String {
         let id = Commands.id(cmd)
         guard let cs = Chrome.commands(), id < cs.count, !cs[id].accel.shown.isEmpty else { return "" }
         let k = cs[id].accel
         var s = ""
-        if k.mods & UInt32(SAFEPDF_MOD_CONTROL) != 0 { s += "⌃" }
-        if k.mods & UInt32(SAFEPDF_MOD_OPTION) != 0 { s += "⌥" }
-        if k.mods & UInt32(SAFEPDF_MOD_SHIFT) != 0 { s += "⇧" }
-        if k.mods & UInt32(SAFEPDF_MOD_COMMAND) != 0 { s += "⌘" }
+        if k.mods & UInt32(LEANPDF_MOD_CONTROL) != 0 { s += "⌃" }
+        if k.mods & UInt32(LEANPDF_MOD_OPTION) != 0 { s += "⌥" }
+        if k.mods & UInt32(LEANPDF_MOD_SHIFT) != 0 { s += "⇧" }
+        if k.mods & UInt32(LEANPDF_MOD_COMMAND) != 0 { s += "⌘" }
         return s + k.shown
     }
 
@@ -219,9 +219,9 @@ struct TextSelection: Equatable {
         let old = selection
         selection = s
         bands = []
-        if let s, let sp = store.index(s.page), let l = safepdf_select_bands(sp.handle, s.first, s.last) {
+        if let s, let sp = store.index(s.page), let l = leanpdf_select_bands(sp.handle, s.first, s.last) {
             if let bs = l.pointee.boxes { for i in 0..<l.pointee.count { bands.append(bs[i]) } }
-            safepdf_select_free_box_list(l)
+            leanpdf_select_free_box_list(l)
         }
         if let o = old { redraw(o.page) }
         if let s { redraw(s.page) }
@@ -231,10 +231,10 @@ struct TextSelection: Equatable {
     /// The status after a selection change (Viewer.selStatus).
     private func selStatus() {
         guard let s = selection, let sp = store.index(s.page),
-              let c = safepdf_select_copy(sp.handle, s.first, s.last) else { return }
+              let c = leanpdf_select_copy(sp.handle, s.first, s.last) else { return }
         let n = c.pointee.chars
-        safepdf_select_free_copy_result(c)
-        let key = Self.keyText(SAFEPDF_CMD_COPY)
+        leanpdf_select_free_copy_result(c)
+        let key = Self.keyText(LEANPDF_CMD_COPY)
         status("page \(s.page + 1): selected \(n) characters (\(key.isEmpty ? "Copy" : key) copies)")
     }
 
@@ -242,7 +242,7 @@ struct TextSelection: Equatable {
     /// dropped if another press came meanwhile). A page without text says so.
     private func withIndex(_ page: Int, _ body: @escaping (SelectPage) -> Void) {
         let token = interaction
-        store.withIndex(page, priority: Int32(SAFEPDF_PRIO_CURRENT)) { [weak self] outcome in
+        store.withIndex(page, priority: Int32(LEANPDF_PRIO_CURRENT)) { [weak self] outcome in
             guard let self, self.interaction == token else { return }
             switch outcome {
             case .ready(let sp): body(sp)
@@ -275,14 +275,14 @@ struct TextSelection: Equatable {
     @discardableResult
     func copy() -> String? {
         guard let s = selection, let sp = store.index(s.page) else {
-            let key = Self.keyText(SAFEPDF_CMD_SELECT_ALL)
+            let key = Self.keyText(LEANPDF_CMD_SELECT_ALL)
             status("nothing selected (drag over text, double-click a word, or \(key.isEmpty ? "Select All" : key))")
             return nil
         }
-        guard let c = safepdf_select_copy(sp.handle, s.first, s.last) else { return nil }
+        guard let c = leanpdf_select_copy(sp.handle, s.first, s.last) else { return nil }
         let text = Core.string(c.pointee.text)
         let st = Core.string(c.pointee.status)
-        safepdf_select_free_copy_result(c)
+        leanpdf_select_free_copy_result(c)
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         status(st)
@@ -293,14 +293,14 @@ struct TextSelection: Equatable {
     /// the pasteboard): the cells from the first quad's left end to the last quad's right end
     /// (Select.nearest, quads in reading order as Select.rangeBoxes makes them), copied as Copy
     /// copies cells; nil when the page's text index is not loaded or there is no text.
-    func text(under quads: [safepdf_box], page: Int) -> String? {
+    func text(under quads: [leanpdf_box], page: Int) -> String? {
         guard let f = quads.first, let l = quads.last, let sp = store.index(page), sp.cellCount > 0 else { return nil }
         var a = 0, b = 0
         let fx = min(f.llx + 0.5, (f.llx + f.urx) / 2), lx = max(l.urx - 0.5, (l.llx + l.urx) / 2)
-        guard safepdf_select_nearest(sp.handle, fx, (f.lly + f.ury) / 2, &a) == 0,
-              safepdf_select_nearest(sp.handle, lx, (l.lly + l.ury) / 2, &b) == 0,
-              let c = safepdf_select_copy(sp.handle, min(a, b), max(a, b)) else { return nil }
-        defer { safepdf_select_free_copy_result(c) }
+        guard leanpdf_select_nearest(sp.handle, fx, (f.lly + f.ury) / 2, &a) == 0,
+              leanpdf_select_nearest(sp.handle, lx, (l.lly + l.ury) / 2, &b) == 0,
+              let c = leanpdf_select_copy(sp.handle, min(a, b), max(a, b)) else { return nil }
+        defer { leanpdf_select_free_copy_result(c) }
         let s = Core.string(c.pointee.text)
         return s.isEmpty ? nil : s
     }
@@ -320,18 +320,18 @@ struct TextSelection: Equatable {
 
     /// The highlight boxes of the selection (Select.rangeBoxes: the quads a highlight gets and
     /// a note anchors to, as in the Tk viewer); empty without a selection or its index.
-    func selectionBoxes() -> [safepdf_box] {
+    func selectionBoxes() -> [leanpdf_box] {
         guard let s = selection, let sp = store.index(s.page),
-              let l = safepdf_select_range_boxes(sp.handle, s.first, s.last) else { return [] }
-        defer { safepdf_select_free_box_list(l) }
-        var out: [safepdf_box] = []
+              let l = leanpdf_select_range_boxes(sp.handle, s.first, s.last) else { return [] }
+        defer { leanpdf_select_free_box_list(l) }
+        var out: [leanpdf_box] = []
         if let bs = l.pointee.boxes { for i in 0..<l.pointee.count { out.append(bs[i]) } }
         return out
     }
 
     func pointerDown(at v: CGPoint, clicks: Int, shift: Bool) {
         guard document != nil,
-              mode == SAFEPDF_MODE_SELECT.rawValue || mode == SAFEPDF_MODE_HIGHLIGHT.rawValue else { return }
+              mode == LEANPDF_MODE_SELECT.rawValue || mode == LEANPDF_MODE_HIGHLIGHT.rawValue else { return }
         interaction += 1
         pressMoved = false
         dragTo = nil
@@ -347,8 +347,8 @@ struct TextSelection: Equatable {
             withIndex(page) { [weak self] sp in
                 guard let self else { return }
                 var cell = 0
-                guard safepdf_select_nearest(sp.handle, x, y, &cell) == 0 else { return }
-                let r = clicks >= 3 ? safepdf_select_line_at(sp.handle, cell) : safepdf_select_word_at(sp.handle, cell)
+                guard leanpdf_select_nearest(sp.handle, x, y, &cell) == 0 else { return }
+                let r = clicks >= 3 ? leanpdf_select_line_at(sp.handle, cell) : leanpdf_select_word_at(sp.handle, cell)
                 self.anchor = (page, x, y)
                 self.setSelection(TextSelection(page: page, first: r.first, last: r.last))
                 self.selStatus()
@@ -369,7 +369,7 @@ struct TextSelection: Equatable {
         anchor = (page, x, y)
         setSelection(nil)
         // Ask for the page's text now: the drag needs it.
-        store.withIndex(page, priority: Int32(SAFEPDF_PRIO_CURRENT))
+        store.withIndex(page, priority: Int32(LEANPDF_PRIO_CURRENT))
     }
 
     func pointerDragged(at v: CGPoint) {
@@ -417,7 +417,7 @@ struct TextSelection: Equatable {
             dragWaiting = true
             if final { pendingFinal = (p.page, p.x, p.y, to) }
             let token = interaction
-            store.withIndex(p.page, priority: Int32(SAFEPDF_PRIO_CURRENT)) { [weak self] outcome in
+            store.withIndex(p.page, priority: Int32(LEANPDF_PRIO_CURRENT)) { [weak self] outcome in
                 guard let self, self.interaction == token else { return }
                 self.dragWaiting = false
                 if case .failed(let e) = outcome { self.status("page \(p.page + 1): no text: \(e)") }
@@ -440,8 +440,8 @@ struct TextSelection: Equatable {
     private func select(_ page: Int, from a: (Double, Double), to b: (x: Double, y: Double), final: Bool,
                         page sp: SelectPage? = nil) {
         guard let sp = sp ?? store.index(page) else { return }
-        var r = safepdf_select_range()
-        if safepdf_select_drag(sp.handle, a.0, a.1, b.x, b.y, &r) == 0 {
+        var r = leanpdf_select_range()
+        if leanpdf_select_drag(sp.handle, a.0, a.1, b.x, b.y, &r) == 0 {
             setSelection(TextSelection(page: page, first: r.first, last: r.last))
             if final {
                 selStatus()
@@ -469,25 +469,25 @@ struct TextSelection: Equatable {
             if let ls = store.links(page) {
                 if let i = ls.index(at: x, y) { link = (page, i) }
             } else if !store.linksKnown(page) {
-                store.withLinks(page, priority: Int32(SAFEPDF_PRIO_VISIBLE))
+                store.withLinks(page, priority: Int32(LEANPDF_PRIO_VISIBLE))
             }
             let m = UInt32(mode)
-            let wantsText = m == SAFEPDF_MODE_SELECT.rawValue || m == SAFEPDF_MODE_HIGHLIGHT.rawValue
+            let wantsText = m == LEANPDF_MODE_SELECT.rawValue || m == LEANPDF_MODE_HIGHLIGHT.rawValue
             if link == nil && wantsText {
                 if let sp = store.index(page) {
-                    text = safepdf_select_over_text(sp.handle, x, y) != 0
+                    text = leanpdf_select_over_text(sp.handle, x, y) != 0
                 } else if !store.indexKnown(page) {
-                    store.withIndex(page, priority: Int32(SAFEPDF_PRIO_VISIBLE))
+                    store.withIndex(page, priority: Int32(LEANPDF_PRIO_VISIBLE))
                 }
             }
         }
-        let hit = safepdf_view_hit_of(mark, link != nil, text)
-        cursor = safepdf_view_cursor_for(UInt32(mode), hit)
+        let hit = leanpdf_view_hit_of(mark, link != nil, text)
+        cursor = leanpdf_view_cursor_for(UInt32(mode), hit)
         // Task 11.6a: with the Highlight tool the page shows the highlighter where the exported
         // rule (Toolbar.cursorFor) gives the I-beam or the arrow — the rule is kept, only its
         // AppKit picture differs; links and marks keep the pointing hand.
-        showsHighlighter = overPage && UInt32(mode) == SAFEPDF_MODE_HIGHLIGHT.rawValue
-            && (cursor == SAFEPDF_CURSOR_IBEAM.rawValue || cursor == SAFEPDF_CURSOR_ARROW.rawValue)
+        showsHighlighter = overPage && UInt32(mode) == LEANPDF_MODE_HIGHLIGHT.rawValue
+            && (cursor == LEANPDF_CURSOR_IBEAM.rawValue || cursor == LEANPDF_CURSOR_ARROW.rawValue)
         if canvas?.window != nil { (showsHighlighter ? Self.highlighterCursor : Self.nsCursor(cursor)).set() }
         if let l = link {
             if hoverLink.map({ $0.page != l.page || $0.index != l.index }) ?? true,
@@ -535,12 +535,12 @@ struct TextSelection: Equatable {
         return NSCursor(image: image, hotSpot: NSPoint(x: origin.x + 0.13 * s.width, y: top + 0.77 * s.height))
     }()
 
-    /// The AppKit cursor of a safepdf_cursor.
+    /// The AppKit cursor of a leanpdf_cursor.
     static func nsCursor(_ c: UInt32) -> NSCursor {
         switch c {
-        case SAFEPDF_CURSOR_IBEAM.rawValue: return .iBeam
-        case SAFEPDF_CURSOR_POINTING_HAND.rawValue: return .pointingHand
-        case SAFEPDF_CURSOR_CROSSHAIR.rawValue: return .crosshair
+        case LEANPDF_CURSOR_IBEAM.rawValue: return .iBeam
+        case LEANPDF_CURSOR_POINTING_HAND.rawValue: return .pointingHand
+        case LEANPDF_CURSOR_CROSSHAIR.rawValue: return .crosshair
         default: return .arrow
         }
     }

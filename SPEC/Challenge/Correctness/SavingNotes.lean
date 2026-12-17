@@ -1,17 +1,17 @@
 import Challenge.Definitions.SPECS_FOR_HUMANS.Correctness.SavingNotes
 
-namespace SafePdf.Proofs
+namespace LeanPdf.Proofs
 
 /-- When the add-only writer successfully saves highlights and notes, it appends bytes to the original file. Untouched objects keep their index entries and the result reopens without repair. Each rewritten page matches the original page at its index, including object number and generation. Its old notes stay in order, followed by references to the new ones. This covers the bytes returned by writeAnnots and reopening the index and catalog with the unbudgeted Core.Open.openFile. Only tests call this add-only form of writeUpdate. The viewers use Save.build, which sends edits to writeUpdate through Annots.writeEdits. No theorem covers Save.build, reopening in the full viewer, rendering the saved page or writing the bytes to disk. -/
-theorem save_appends_only : SafePdfSpec.save_appends_only := sorry
+theorem save_appends_only : LeanPdfSpec.save_appends_only := sorry
 
 /-- Deleting a note leaves earlier revisions in the saved file. Do not rely on deletion to remove sensitive text. A successful edit or deletion only appends bytes, so the old bytes remain even if a deleted note is unreadable, for example because it was encrypted. Untouched objects keep their index entries. Each rewritten page matches the original page at its index, including object number and generation, and lists the retained notes in order followed by new ones. Each replaced object reads back as its new version. The proof covers the bytes returned by writeUpdate and reopening without repair with the unbudgeted Core.Open.openFile. The viewers' Save.build computes edits, calls writeUpdate through Annots.writeEdits for changes, then checks a strict reopen with Api.openBytes, the page list and the notes. No theorem covers Save.build or Annots.writeEdits. The choice of edits, those checks and the shell's disk writes lie outside this proof. -/
-theorem save_edits_appends_only : SafePdfSpec.save_edits_appends_only := sorry
+theorem save_edits_appends_only : LeanPdfSpec.save_edits_appends_only := sorry
 
 /-- A successful save preserves every entry except the annotation list in the page record for each edited page, including the references to its content, size, resources and parent. The record belongs to the page at the edited index in the original document. This compares entries in the original and saved page dictionaries, such as the reference to a content stream. The separate object preservation guarantee covers the contents of untouched objects. This theorem concerns the bytes returned by writeUpdate and the unbudgeted opener Core.Open.openFile. It does not cover Save.build or rendering the saved page. -/
-theorem writeUpdate_page_kept : SafePdfSpec.writeUpdate_page_kept := sorry
+theorem writeUpdate_page_kept : LeanPdfSpec.writeUpdate_page_kept := sorry
 
 /-- After a successful save that adds, edits or deletes notes, every untouched original object that could be read before reads back with the same content, and the decryption state stays the same, encrypted or not. This holds for writeUpdate, which the viewers call through Save.build and Annots.writeEdits. Reading back uses the unbudgeted opener Core.Open.openFile. The theorem assumes that opening the original bytes with openFile gives the document's original file state. The theorem openFile_self establishes this for a document opened without repair by the unbudgeted Doc.openDoc. The viewers use a budgeted open for which this condition remains unproved. No theorem is stated at Save.build. -/
-theorem save_edits_preserve_untouched_objects : SafePdfSpec.save_edits_preserve_untouched_objects := sorry
+theorem save_edits_preserve_untouched_objects : LeanPdfSpec.save_edits_preserve_untouched_objects := sorry
 
-end SafePdf.Proofs
+end LeanPdf.Proofs

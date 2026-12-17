@@ -11,7 +11,7 @@ Live mode is driven by run.py (`--comparator positions`).  Offline mode:
                     [--ctm CTM.jsonl] [--min-within PCT] [--json OUT]
     python3 -I SRC/TEST/differential/positions.py --selftest
 
-Our side: `SAFEPDF_TEXT_GLYPHS=1 inspect --view text --json FILE`; per page
+Our side: `LEANPDF_TEXT_GLYPHS=1 inspect --view text --json FILE`; per page
     {"page": N, ..., "error": null|msg, "glyphList": [[item, seq, x, y, width, size, text], ...]}
 then {"summary": {...}}.  (x, y) is the glyph ORIGIN on the baseline in PDF default
 user space of the page (unrotated; CropBox not subtracted), `size` the page-space
@@ -191,7 +191,7 @@ def load_ours(text):
         chars = []
         if rec.get("error") is None:
             if "glyphList" not in rec:
-                raise Bad("ours line %d: no glyphList (SAFEPDF_TEXT_GLYPHS=1 not honoured)" % ln)
+                raise Bad("ours line %d: no glyphList (LEANPDF_TEXT_GLYPHS=1 not honoured)" % ln)
             for g in rec["glyphList"]:
                 _, _, x, y, _, size, t = g
                 for i, ch in enumerate(norm_chars(t)):
@@ -605,7 +605,7 @@ _JS_PATH = []
 
 def _js_path():
     if not _JS_PATH:
-        d = tempfile.mkdtemp(prefix="safepdf-positions-")
+        d = tempfile.mkdtemp(prefix="leanpdf-positions-")
         p = os.path.join(d, "ctm.js")
         with open(p, "w") as fh:
             fh.write(_CTM_JS)
@@ -617,8 +617,8 @@ def _js_path():
 def run_ours(inspect, path):
     if not os.path.exists(inspect):
         raise Skip("inspector not built")
-    env = dict(os.environ, SAFEPDF_TEXT_GLYPHS="1")
-    env.pop("SAFEPDF_PAGE", None)
+    env = dict(os.environ, LEANPDF_TEXT_GLYPHS="1")
+    env.pop("LEANPDF_PAGE", None)
     p = subprocess.run([inspect, "--view", "text", "--json", path], capture_output=True,
                        timeout=TIMEOUT, env=env)
     out = p.stdout.decode("utf-8", "replace")
@@ -836,7 +836,7 @@ def selftest():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Compare glyph positions offline")
-    ap.add_argument("--ours", help="SAFEPDF_TEXT_GLYPHS=1 inspect --view text --json output")
+    ap.add_argument("--ours", help="LEANPDF_TEXT_GLYPHS=1 inspect --view text --json output")
     ap.add_argument("--ref", help="mutool draw -q -F stext -o - output")
     ap.add_argument("--ctm", help='page transforms, lines {"page": N, "ctm": [a,b,c,d,e,f]}')
     ap.add_argument("--min-within", type=float, default=None, metavar="PCT",

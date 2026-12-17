@@ -1,15 +1,15 @@
 // DocumentToolbar.swift — the unified toolbar built from the exported toolbar table
 // (task 11.3b). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §2 ("NSToolbar with standard items;
 // SF Symbols icons; ... same item order as the Tk bar; no user customisation"). Items and order
-// come from safepdf_view_toolbar (Toolbar.layout), enabled and visible states from
-// safepdf_view_states. The zoom drop-down chooses Toolbar.ZoomChoice presets (task 11.3c1); the
+// come from leanpdf_view_toolbar (Toolbar.layout), enabled and visible states from
+// leanpdf_view_states. The zoom drop-down chooses Toolbar.ZoomChoice presets (task 11.3c1); the
 // page field is editable (Toolbar.pageEntry: Return jumps, Escape restores; page labels) and the
 // view-mode drop-down chooses Toolbar.ViewChoice entries (task 11.3c2); the search field
 // (NSSearchToolbarItem, after the table's items) runs Find (task 11.3d1: Return / ⇧Return find
 // next / previous, Escape returns to the page); the tools are task 11.3e.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 /// The zoom drop-down's entries send this up the responder chain (tag = preset index).
 @MainActor @objc protocol ZoomPresetTarget {
@@ -17,7 +17,7 @@ import SafePdfC
 }
 
 /// The view-mode drop-down's entries send this up the responder chain (tag = the
-/// Toolbar.ViewChoice index, safepdf_view_choice).
+/// Toolbar.ViewChoice index, leanpdf_view_choice).
 @MainActor @objc protocol ViewChoiceTarget {
     func chooseViewChoice(_ sender: Any?)
 }
@@ -38,7 +38,7 @@ import SafePdfC
     /// The search field's clear button (the search closes).
     var onSearchClear: (() -> Void)?
     /// The search field's identifier (not in the exported table: the Tk viewer's find bar).
-    static let searchID = NSToolbarItem.Identifier("org.safe-pdf.toolbar.search")
+    static let searchID = NSToolbarItem.Identifier("org.leanpdf.toolbar.search")
     private var searchItem: NSSearchToolbarItem?
     private var viewMenuItem: NSMenuToolbarItem?
     private let viewChoices: [ViewChoiceSpec] = Chrome.viewChoices() ?? []
@@ -100,12 +100,12 @@ import SafePdfC
         for (i, s) in specs.enumerated() {
             if let g = lastGroup, g != s.group { order.append(.flexibleSpace) }
             lastGroup = s.group
-            guard s.kind != SAFEPDF_ITEM_SEPARATOR.rawValue else { continue }
-            let id = NSToolbarItem.Identifier("org.safe-pdf.toolbar.\(s.id)")
+            guard s.kind != LEANPDF_ITEM_SEPARATOR.rawValue else { continue }
+            let id = NSToolbarItem.Identifier("org.leanpdf.toolbar.\(s.id)")
             identifierOf[i] = id
             specOf[id] = i
             order.append(id)
-            if s.action == SAFEPDF_ACT_COMMAND.rawValue && s.cmd == Int32(Commands.id(SAFEPDF_CMD_OUTLINE)) {
+            if s.action == LEANPDF_ACT_COMMAND.rawValue && s.cmd == Int32(Commands.id(LEANPDF_CMD_OUTLINE)) {
                 order.append(.sidebarTrackingSeparator)
             }
         }
@@ -142,11 +142,11 @@ import SafePdfC
         let s = specs[i]
         let item: NSToolbarItem
         switch s.kind {
-        case SAFEPDF_ITEM_PAGE_FIELD.rawValue:
+        case LEANPDF_ITEM_PAGE_FIELD.rawValue:
             item = pageFieldItem(id)
-        case SAFEPDF_ITEM_ZOOM_BOX.rawValue:
+        case LEANPDF_ITEM_ZOOM_BOX.rawValue:
             item = zoomItem(id)
-        case SAFEPDF_ITEM_VIEW_BOX.rawValue:
+        case LEANPDF_ITEM_VIEW_BOX.rawValue:
             item = viewItem(id)
         default:
             item = buttonItem(id, s)
@@ -165,7 +165,7 @@ import SafePdfC
 
     private func buttonItem(_ id: NSToolbarItem.Identifier, _ s: ToolbarItemSpec) -> NSToolbarItem {
         let image = NSImage(systemSymbolName: Self.symbol(for: s.icon), accessibilityDescription: label(s.tooltip))
-        if s.action == SAFEPDF_ACT_MORE.rawValue {
+        if s.action == LEANPDF_ACT_MORE.rawValue {
             let item = NSMenuToolbarItem(itemIdentifier: id)
             item.image = image
             item.label = label(s.tooltip)
@@ -179,10 +179,10 @@ import SafePdfC
         item.label = label(s.tooltip)
         item.toolTip = s.tooltip
         item.isBordered = true
-        if s.action == SAFEPDF_ACT_COMMAND.rawValue {
+        if s.action == LEANPDF_ACT_COMMAND.rawValue {
             item.action = MainMenu.commandSelector
             item.tag = Int(s.cmd)
-        } else if s.action == SAFEPDF_ACT_TOOL.rawValue {
+        } else if s.action == LEANPDF_ACT_TOOL.rawValue {
             // Task 11.3e1: the tools (Toolbar.Tool; the active mode's button shows pressed).
             item.action = MainMenu.toolSelector
             item.tag = Int(s.tool)
@@ -195,14 +195,14 @@ import SafePdfC
         return item
     }
 
-    /// The tool buttons by tool (safepdf_tool), once built.
+    /// The tool buttons by tool (leanpdf_tool), once built.
     private var toolItems: [Int32: NSToolbarItem] = [:]
     private var toolSymbols: [Int32: String] = [:]
     private var pressed: Int32 = -1
 
     /// The toolbar item of a tool (a pop-over's anchor).
     func item(forTool t: Int32) -> NSToolbarItem? {
-        if toolItems[t] == nil, let i = specs.firstIndex(where: { $0.action == SAFEPDF_ACT_TOOL.rawValue && $0.tool == t }),
+        if toolItems[t] == nil, let i = specs.firstIndex(where: { $0.action == LEANPDF_ACT_TOOL.rawValue && $0.tool == t }),
            let id = identifierOf[i] {
             _ = makeItem(id)
         }
@@ -233,7 +233,7 @@ import SafePdfC
         let menu = NSMenu(title: "Tools")
         guard let t = Chrome.overflowMenu() else { return menu }
         for e in t.entries {
-            if e.kind == SAFEPDF_ENTRY_SEPARATOR.rawValue {
+            if e.kind == LEANPDF_ENTRY_SEPARATOR.rawValue {
                 if let last = menu.items.last, !last.isSeparatorItem { menu.addItem(.separator()) }
             } else if e.cmd >= 0 {
                 let item = NSMenuItem(title: e.label, action: MainMenu.commandSelector, keyEquivalent: "")
@@ -300,10 +300,10 @@ import SafePdfC
         for (i, p) in zoomPresets.enumerated() {
             let mi = NSMenuItem(title: p.label, action: Self.zoomSelector, keyEquivalent: "")
             mi.tag = i
-            mi.state = p.kind == SAFEPDF_ZOOM_AUTO.rawValue ? .on : .off
+            mi.state = p.kind == LEANPDF_ZOOM_AUTO.rawValue ? .on : .off
             menu.addItem(mi)
             // The named choices, a separator, the percentages.
-            let pctKind = SAFEPDF_ZOOM_PERCENT.rawValue
+            let pctKind = LEANPDF_ZOOM_PERCENT.rawValue
             if p.kind != pctKind, i + 1 < zoomPresets.count, zoomPresets[i + 1].kind == pctKind {
                 menu.addItem(.separator())
             }
@@ -335,9 +335,9 @@ import SafePdfC
     /// The SF Symbol of a view-mode choice.
     static func viewSymbol(_ choice: UInt32) -> String {
         switch choice {
-        case SAFEPDF_VIEW_SINGLE.rawValue: return "doc"
-        case SAFEPDF_VIEW_TWO.rawValue: return "book"
-        case SAFEPDF_VIEW_TWO_SCROLL.rawValue: return "rectangle.split.2x2"
+        case LEANPDF_VIEW_SINGLE.rawValue: return "doc"
+        case LEANPDF_VIEW_TWO.rawValue: return "book"
+        case LEANPDF_VIEW_TWO_SCROLL.rawValue: return "rectangle.split.2x2"
         default: return "rectangle.split.1x2"
         }
     }
@@ -370,9 +370,9 @@ import SafePdfC
 
     private func apply(_ st: ChromeStates, to item: NSToolbarItem, index i: Int) {
         let s = specs[i]
-        guard s.kind == SAFEPDF_ITEM_BUTTON.rawValue else { return }
+        guard s.kind == LEANPDF_ITEM_BUTTON.rawValue else { return }
         var enabled = i < st.itemEnabled.count ? st.itemEnabled[i] : false
-        if s.action == SAFEPDF_ACT_COMMAND.rawValue {
+        if s.action == LEANPDF_ACT_COMMAND.rawValue {
             enabled = enabled && Commands.implemented.contains(Int(s.cmd))
         }
         item.isEnabled = enabled
@@ -381,7 +381,7 @@ import SafePdfC
 
     /// Shows the zoom choice: its entry checked, its label (ZoomChoice.label, e.g. "137%" after a
     /// pinch) as the drop-down's title.
-    func setZoom(_ c: safepdf_zoom_choice) {
+    func setZoom(_ c: leanpdf_zoom_choice) {
         guard let item = zoomMenuItem else { return }
         for mi in item.menu.items where mi.action == Self.zoomSelector && mi.tag < zoomPresets.count {
             mi.state = ZoomModel.same(ZoomModel.choice(zoomPresets[mi.tag]), c) ? .on : .off
@@ -392,7 +392,7 @@ import SafePdfC
     /// The zoom drop-down's title (the self-test checks it).
     var zoomTitle: String? { zoomMenuItem?.title }
 
-    /// Shows the page field's texts (safepdf_view_page_field); empty without a document. The
+    /// Shows the page field's texts (leanpdf_view_page_field); empty without a document. The
     /// field is left alone while it is being edited (unless `force`).
     func setPage(entry: String, of: String, force: Bool = false) {
         if force || !isEditingPage { pageField.stringValue = entry }

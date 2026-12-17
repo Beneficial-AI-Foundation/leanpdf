@@ -8,7 +8,7 @@
 // Headless like SelfTest.swift: no window; the pasteboard is a private one.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 extension SelfTest {
     static func polishChecks(_ doc: Document, _ pv: PageViewController, dir: String) {
@@ -67,10 +67,10 @@ extension SelfTest {
 
     // MARK: page field
 
-    /// Diagnostic (SAFEPDF_TOOLBAR_DIAG=1): the toolbar laid out in a window that is never
+    /// Diagnostic (LEANPDF_TOOLBAR_DIAG=1): the toolbar laid out in a window that is never
     /// ordered in; prints every toolbar-related view's frame in window coordinates.
     static func toolbarDiag(_ wc: NSWindowController) {
-        guard ProcessInfo.processInfo.environment["SAFEPDF_TOOLBAR_DIAG"] == "1",
+        guard ProcessInfo.processInfo.environment["LEANPDF_TOOLBAR_DIAG"] == "1",
               let w = wc.window, let frameView = w.contentView?.superview else { return }
         w.layoutIfNeeded()
         frameView.layoutSubtreeIfNeeded()
@@ -89,7 +89,7 @@ extension SelfTest {
     }
 
     private static func pageFieldWidth(_ doc: Document) {
-        guard let tb = DocumentToolbar(identifier: "org.safe-pdf.selftest.field") else {
+        guard let tb = DocumentToolbar(identifier: "org.leanpdf.selftest.field") else {
             check(false, "toolbar for the page field")
             return
         }
@@ -134,7 +134,7 @@ extension SelfTest {
 
     private static func index(_ t: TextController, _ p: Int) -> SelectPage? {
         var done: TextOutcome<SelectPage>? = nil
-        t.store.withIndex(p, priority: Int32(SAFEPDF_PRIO_CURRENT)) { done = $0 }
+        t.store.withIndex(p, priority: Int32(LEANPDF_PRIO_CURRENT)) { done = $0 }
         pump(limit: 60) { done != nil }
         if case .ready(let sp)? = done { return sp }
         return nil
@@ -189,13 +189,13 @@ extension SelfTest {
     private static func cutPaste(_ doc: Document, _ pv: PageViewController) {
         let mc = pv.marks
         let t = pv.text
-        let pb = NSPasteboard(name: NSPasteboard.Name("org.safe-pdf.selftest.cut.\(getpid())"))
+        let pb = NSPasteboard(name: NSPasteboard.Name("org.leanpdf.selftest.cut.\(getpid())"))
         defer { pb.releaseGlobally(); t.pasteboard = .general }
         t.pasteboard = pb
         pv.canvas.scaleOverride = 2
         pv.show(doc)
         waitRenders(pv)
-        mc.tool(Int32(SAFEPDF_TOOL_SELECT.rawValue))
+        mc.tool(Int32(LEANPDF_TOOL_SELECT.rawValue))
         guard let m = mc.model, let box = doc.geometry.first?.box else { check(false, "cut/paste: no store"); return }
         MarksController.clipboard = nil
         check(!mc.canCut && !mc.canPaste, "nothing selected, nothing cut: Cut and Paste disabled")
@@ -208,7 +208,7 @@ extension SelfTest {
                   "Edit has Cut (⌘X) and Paste (⌘V)")
             if let e = edit, let ci = e.items.firstIndex(where: { $0.action == #selector(NSText.cut(_:)) }),
                let pi = e.items.firstIndex(where: { $0.action == #selector(NSText.paste(_:)) }) {
-                check(pi == ci + 2 && e.items[ci + 1].tag == Commands.id(SAFEPDF_CMD_COPY), "Cut, Copy, Paste in order")
+                check(pi == ci + 2 && e.items[ci + 1].tag == Commands.id(LEANPDF_CMD_COPY), "Cut, Copy, Paste in order")
             }
         }
         let x0 = ZoomModel.double(box.llx), y0 = ZoomModel.double(box.lly)
@@ -217,30 +217,30 @@ extension SelfTest {
         var log: [String] = []
 
         // 1. A highlight with its comment (over the page's first words when it has text).
-        var quads = [safepdf_box(llx: cx - 60, lly: cy + 100, urx: cx + 20, ury: cy + 112)]
+        var quads = [leanpdf_box(llx: cx - 60, lly: cy + 100, urx: cx + 20, ury: cy + 112)]
         var hlText: String? = nil
         if let sp = index(t, 0), sp.cellCount >= 6,
-           let l = safepdf_select_range_boxes(sp.handle, 0, min(sp.cellCount - 1, 12)) {
-            var qs: [safepdf_box] = []
+           let l = leanpdf_select_range_boxes(sp.handle, 0, min(sp.cellCount - 1, 12)) {
+            var qs: [leanpdf_box] = []
             if let bs = l.pointee.boxes { for i in 0..<l.pointee.count { qs.append(bs[i]) } }
-            safepdf_select_free_box_list(l)
+            leanpdf_select_free_box_list(l)
             if !qs.isEmpty {
                 quads = qs
-                if let c = safepdf_select_copy(sp.handle, 0, min(sp.cellCount - 1, 12)) {
+                if let c = leanpdf_select_copy(sp.handle, 0, min(sp.cellCount - 1, 12)) {
                     hlText = Core.string(c.pointee.text)
-                    safepdf_select_free_copy_result(c)
+                    leanpdf_select_free_copy_result(c)
                 }
             }
         }
-        if case .success(let hl) = m.addHighlight(page: 0, color: Int32(SAFEPDF_COLOR_GREEN), quads: quads),
+        if case .success(let hl) = m.addHighlight(page: 0, color: Int32(LEANPDF_COLOR_GREEN), quads: quads),
            case .success(let cm) = m.addComment(hl, text: "travels with it"), let hm = m.find(hl) {
-            _ = m.recolor(cm, Int32(SAFEPDF_COLOR_PINK))
+            _ = m.recolor(cm, Int32(LEANPDF_COLOR_PINK))
             if let pm = cutAndPaste(mc, m, pb, hl, label: "highlight", wantText: hlText) {
                 check(sameGeometry(hm, pm), "highlight pasted at the same place with its colour")
                 let comments = m.list(0).filter { $0.isNote && $0.isComment && $0.quads.count == pm.quads.count
                     && zip($0.quads, pm.quads).allSatisfy { MarksModel.same($0.0, $0.1) } }
                 check(comments.count == 1 && comments.first?.text == "travels with it"
-                      && comments.first?.color == Int32(SAFEPDF_COLOR_PINK), "the comment travelled with its highlight")
+                      && comments.first?.color == Int32(LEANPDF_COLOR_PINK), "the comment travelled with its highlight")
                 // Undo takes the paste (highlight and comment) back at once; redo brings both.
                 let n = m.listAll().count
                 mc.undoRedo(undo: true)
@@ -258,8 +258,8 @@ extension SelfTest {
         }
 
         // 2. A note at a point, 3. free text, 4. a drawing of two strokes.
-        if case .success(let id) = m.addNote(page: 0, color: Int32(SAFEPDF_COLOR_BLUE), text: "a note",
-                                             anchor: Int32(SAFEPDF_ANCHOR_POINT), point: CGPoint(x: cx - min(150, abs(x1 - x0) / 4), y: cy), quads: []),
+        if case .success(let id) = m.addNote(page: 0, color: Int32(LEANPDF_COLOR_BLUE), text: "a note",
+                                             anchor: Int32(LEANPDF_ANCHOR_POINT), point: CGPoint(x: cx - min(150, abs(x1 - x0) / 4), y: cy), quads: []),
            let before = m.find(id), let pm = cutAndPaste(mc, m, pb, id, label: "note", wantText: "a note") {
             check(sameGeometry(before, pm), "note pasted at the same place, colour and text kept")
             log.append("note")
@@ -325,11 +325,11 @@ extension SelfTest {
         let vis = r.intersection(pv.canvas.visibleRect)
         guard !vis.isNull else { return }
         let at = CGPoint(x: vis.maxX - 12, y: vis.maxY - 12)
-        mc.tool(Int32(SAFEPDF_TOOL_SELECT.rawValue))
+        mc.tool(Int32(LEANPDF_TOOL_SELECT.rawValue))
         t.updateCursor(at: at)
         check(!t.showsHighlighter, "Select text: no highlighter cursor")
-        mc.tool(Int32(SAFEPDF_TOOL_HIGHLIGHT.rawValue))
-        check(mc.mode == SAFEPDF_MODE_HIGHLIGHT.rawValue, "the Highlight tool is on")
+        mc.tool(Int32(LEANPDF_TOOL_HIGHLIGHT.rawValue))
+        check(mc.mode == LEANPDF_MODE_HIGHLIGHT.rawValue, "the Highlight tool is on")
         t.updateCursor(at: at)
         check(t.showsHighlighter, "Highlight tool over the page: the highlighter cursor (rule gave \(t.cursor))")
         let c = TextController.highlighterCursor
@@ -337,8 +337,8 @@ extension SelfTest {
               && c.hotSpot.x < 8 && c.hotSpot.y > 12, "the highlighter cursor: 24 pt, hot spot at the tip \(c.hotSpot)")
         t.updateCursor(at: CGPoint(x: r.minX - 40, y: r.minY - 40))
         check(!t.showsHighlighter, "off the page: not the highlighter")
-        mc.tool(Int32(SAFEPDF_TOOL_SELECT.rawValue))
-        check(mc.mode == SAFEPDF_MODE_SELECT.rawValue, "back to Select text")
+        mc.tool(Int32(LEANPDF_TOOL_SELECT.rawValue))
+        check(mc.mode == LEANPDF_MODE_SELECT.rawValue, "back to Select text")
         say("cursor: highlighter \(c.image.size) hot spot \(c.hotSpot)")
     }
 
@@ -412,7 +412,7 @@ extension SelfTest {
 extension Mark {
     /// A copy moved by `d` page units on both axes (the self-test's far-away mark).
     init(copying m: Mark, shiftedBy d: Double) {
-        var c = safepdf_mark()
+        var c = leanpdf_mark()
         c.id = m.id
         c.kind = m.kind
         c.page = m.page
@@ -421,11 +421,11 @@ extension Mark {
         c.opacity = m.opacity
         if let p = m.point {
             c.has_point = 1
-            c.point = safepdf_point(x: Double(p.x) + d, y: Double(p.y) + d)
+            c.point = leanpdf_point(x: Double(p.x) + d, y: Double(p.y) + d)
         }
         if let r = m.rect {
             c.has_rect = 1
-            c.rect = safepdf_box(llx: r.llx + d, lly: r.lly + d, urx: r.urx + d, ury: r.ury + d)
+            c.rect = leanpdf_box(llx: r.llx + d, lly: r.lly + d, urx: r.urx + d, ury: r.ury + d)
         }
         self.init(c)
     }

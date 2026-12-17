@@ -1,7 +1,7 @@
-import SafePdf.Api
-import SafePdf.Shell.Worker.Client
-import SafePdf.Shell.Worker.Serve
-import SafePdf.Shell.Worker.ExeName
+import LeanPdf.Api
+import LeanPdf.Shell.Worker.Client
+import LeanPdf.Shell.Worker.Serve
+import LeanPdf.Shell.Worker.ExeName
 import Tests.OptionalContent
 
 /-!
@@ -9,7 +9,7 @@ import Tests.OptionalContent
 
 Plan.md §6 Phase 12, "Restricted, stoppable document worker". Spawns the real `worker`
 executable (`.lake/build/bin/worker`, a default build target) through
-`SafePdf.Shell.Worker.Client` and checks:
+`LeanPdf.Shell.Worker.Client` and checks:
 
 * **End to end**: open `SRC/TEST/golden/text/latin.pdf` from its bytes; page count; page info;
   render page 1 and compare with the in-process render (`Core.Raster.Glyph.renderDocPage`
@@ -53,11 +53,11 @@ executable (`.lake/build/bin/worker`, a default build target) through
   and the step that ended it.
 -/
 
-namespace SafePdf.Tests.Worker
+namespace LeanPdf.Tests.Worker
 
-open SafePdf SafePdf.Core
-open SafePdf.Shell.Worker
-open SafePdf.Shell.Worker.Protocol (Request Response ErrorKind)
+open LeanPdf LeanPdf.Core
+open LeanPdf.Shell.Worker
+open LeanPdf.Shell.Worker.Protocol (Request Response ErrorKind)
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -67,7 +67,7 @@ def check (what : String) (ok : Bool) : IO Nat := do
 
 /-- The worker executable (absolute: the worker runs with `/` as working directory). -/
 def workerExe : IO (Option System.FilePath) := do
-  let p : System.FilePath := ".lake/build/bin" / SafePdf.Shell.Worker.workerFileName
+  let p : System.FilePath := ".lake/build/bin" / LeanPdf.Shell.Worker.workerFileName
   if ← p.pathExists then return some (← IO.FS.realPath p) else return none
 
 /-- A short description of a response, for failure messages. -/
@@ -458,7 +458,7 @@ def startupFlags (exe : System.FilePath) : IO Nat := do
   let cases : List (String × Protocol.StartConfig × Raster.Subst.SubstFonts) :=
     [("--no-subst", { noSubst := true }, {}),
      ("--home/--font-dir of missing directories",
-       { home := some "/nonexistent-safepdf-home", fontDirs := ["/nonexistent-safepdf-fonts"] },
+       { home := some "/nonexistent-leanpdf-home", fontDirs := ["/nonexistent-leanpdf-fonts"] },
        subst)]
   for (what, start, sf) in cases do
     let c ← spawn exe limits #[] start
@@ -611,4 +611,4 @@ def run : IO Nat := do
   f := f + (← fences exe)
   return f
 
-end SafePdf.Tests.Worker
+end LeanPdf.Tests.Worker

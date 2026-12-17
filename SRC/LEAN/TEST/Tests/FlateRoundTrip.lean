@@ -1,4 +1,4 @@
-import SafePdf.Core.Filter.Deflate
+import LeanPdf.Core.Filter.Deflate
 
 /-!
 # Flate round-trip property suite (task 3.8)
@@ -6,7 +6,7 @@ import SafePdf.Core.Filter.Deflate
 Plan.md §6 Phase 3: "Correctness via round-trip with a Lean deflate on random data". For many
 deterministic pseudo-random inputs (fixed seeds; sizes 0 … 200 000, around the 65535-byte
 stored-block boundary; uniform and biased byte distributions) each encoder of
-`SafePdf.Core.Filter.Deflate` (stored blocks, fixed Huffman with LZ77, fixed Huffman literals
+`LeanPdf.Core.Filter.Deflate` (stored blocks, fixed Huffman with LZ77, fixed Huffman literals
 only) is decoded by `Flate.flateDecode` (zlib wrapper, Adler-32 checked) and by raw
 `Flate.inflate`, and the suite checks:
 
@@ -18,11 +18,11 @@ The stored-block round trip is also a theorem (`Deflate.inflate_deflateStored`,
 `Deflate.zlibDecode_zlibStored`); fixed-Huffman blocks are checked only here.
 -/
 
-namespace SafePdf.Tests.FlateRoundTrip
+namespace LeanPdf.Tests.FlateRoundTrip
 
-open SafePdf
-open SafePdf.Core.Filter.Flate
-open SafePdf.Core.Filter.Deflate
+open LeanPdf
+open LeanPdf.Core.Filter.Flate
+open LeanPdf.Core.Filter.Deflate
 
 /-- One step of a 31-bit linear congruential generator. -/
 def lcg (x : Nat) : Nat := (x * 1103515245 + 12345) % 2147483648
@@ -156,4 +156,4 @@ def run : IO Nat := do
   IO.println s!"  flate round trip: {cases} input(s) × {encoders.length} encoder(s), {failures} failure(s)"
   return failures
 
-end SafePdf.Tests.FlateRoundTrip
+end LeanPdf.Tests.FlateRoundTrip

@@ -7,14 +7,14 @@ diff)".
 ## Inspector view `raster`
 
     inspect --view raster [--json] FILE
-    SAFEPDF_PAGE=N  SAFEPDF_DPI=D  SAFEPDF_RASTER_DIR=dir  SAFEPDF_RASTER_FORMAT=png
+    LEANPDF_PAGE=N  LEANPDF_DPI=D  LEANPDF_RASTER_DIR=dir  LEANPDF_RASTER_FORMAT=png
 
-`SRC/LEAN/CODE/SafePdf/Shell/Views/Raster.lean`. Every page (or page `N`) is rendered by the verified
+`SRC/LEAN/CODE/LeanPdf/Shell/Views/Raster.lean`. Every page (or page `N`) is rendered by the verified
 full-page renderer `Core.Raster.Glyph.renderDocPage` at zoom `D/72` (default 72 dpi, as
 `mutool draw`), CropBox as the visible area, the page's `/Rotate` applied, opaque white
 background. Each page gets a fresh decoded-bytes budget (pages are independent, as in a
-viewer). With `SAFEPDF_RASTER_DIR` each page is written as `page-N.ppm` (binary `P6`) or,
-with `SAFEPDF_RASTER_FORMAT=png`, `page-N.png` (8-bit RGB, stored DEFLATE through
+viewer). With `LEANPDF_RASTER_DIR` each page is written as `page-N.ppm` (binary `P6`) or,
+with `LEANPDF_RASTER_FORMAT=png`, `page-N.png` (8-bit RGB, stored DEFLATE through
 `Core.Filter.Deflate.zlibStored`, CRC-32 in the shell). `--json` prints per page
 `{"page","width","height","dpi","ms","nanos","status","error","file"}` and a summary with
 `medianMs`, `maxMs`, `totalMs`, `parseMs`.
@@ -33,11 +33,11 @@ substitute MuPDF 1.25.1 would use, **when a substitute program is found on the s
 Nothing is committed: the repository is MIT, the fonts are not (URW base-35: AGPL-3.0 with a
 font exception; TeX Gyre: GUST font licence). Ledger Decisions 2026-11-20 (7.7).
 
-**Where they come from** (`SRC/LEAN/CODE/SafePdf/Shell/Fonts.lean`, first readable candidate per face wins;
+**Where they come from** (`SRC/LEAN/CODE/LeanPdf/Shell/Fonts.lean`, first readable candidate per face wins;
 every path is fixed or one level of a sorted directory listing — nothing is searched
 recursively):
 
-1. `SAFEPDF_FONT_DIR` (a directory, or several separated by `:`), with the URW file names
+1. `LEANPDF_FONT_DIR` (a directory, or several separated by `:`), with the URW file names
    (`NimbusSans-Regular`, `NimbusSans-Bold`, `NimbusSans-Italic`, `NimbusSans-BoldItalic`,
    `NimbusRoman-*`, `NimbusMonoPS-*`, `StandardSymbolsPS`, `D050000L`) or the TeX Gyre names
    (`texgyreheros-regular`, …, `texgyretermes-*`, `texgyrecursor-*`), extension `.t1`,
@@ -80,12 +80,12 @@ recursively):
    elsewhere only `Windows/Fonts` below a test's temporary root). ZapfDingbats has no
    Windows substitute (Wingdings holds other characters).
 
-When Helvetica, Times or Courier has no substitute (none found, or `SAFEPDF_SUBST_FONTS=0`),
+When Helvetica, Times or Courier has no substitute (none found, or `LEANPDF_SUBST_FONTS=0`),
 the Tk viewer's status line ends with a note that names those faces, for example
 `Helvetica/Times/Courier text not drawn unless embedded (no substitute font)`.
 
-`SAFEPDF_SUBST_FONTS=0` disables substitutes (the behaviour before 7.7; used for before/after
-comparisons). **`SAFEPDF_SUBST_FONTS=report`** prints on stderr, when the inspector or the
+`LEANPDF_SUBST_FONTS=0` disables substitutes (the behaviour before 7.7; used for before/after
+comparisons). **`LEANPDF_SUBST_FONTS=report`** prints on stderr, when the inspector or the
 viewer loads the table, one line per standard-14 name: `subst: Helvetica-Bold <-
 /System/Library/Fonts/Helvetica.ttc #1`, `… (does not parse)` when the chosen face fails to
 parse, or `subst: Symbol <- none (unpainted)`. A face that is missing, unreadable (or over
@@ -135,19 +135,19 @@ for every TrueType font here).
 
 **Checking it on a Mac** (source build, Homebrew Tk; no Ghostscript or TeX installed):
 
-1. `SAFEPDF_SUBST_FONTS=report .lake/build/bin/inspect --view raster --json receipts.pdf
+1. `LEANPDF_SUBST_FONTS=report .lake/build/bin/inspect --view raster --json receipts.pdf
    > /dev/null` — the stderr lines should name `Helvetica.ttc #0…#3`, `Times.ttc`,
    `Courier.ttc`, and none should say `(does not parse)`; Symbol / ZapfDingbats show which
    file was taken or `none`. (The same lines appear when starting the viewer with
-   `SAFEPDF_SUBST_FONTS=report`.)
+   `LEANPDF_SUBST_FONTS=report`.)
 2. Reopen the receipts PDF in the viewer: the page-1 table text (non-embedded Helvetica and
    Helvetica-Bold) must be painted, bold headers visibly bolder, columns aligned.
 3. Reopen the M9 paper saved with a FreeText ("Add text") mark: the "M9 text" must be painted
    by the renderer from its appearance stream (since 9.r5 the canvas draws it itself only when
    no Helvetica substitute loads, so with a substitute it must still show — before any click,
    at every zoom and rotation).
-4. Optionally `SAFEPDF_RASTER_DIR=/tmp/r SAFEPDF_RASTER_FORMAT=png …inspect --view raster
-   receipts.pdf` and look at `/tmp/r/page-1.png`; and `SAFEPDF_SUBST_FONTS=0` to confirm the
+4. Optionally `LEANPDF_RASTER_DIR=/tmp/r LEANPDF_RASTER_FORMAT=png …inspect --view raster
+   receipts.pdf` and look at `/tmp/r/page-1.png`; and `LEANPDF_SUBST_FONTS=0` to confirm the
    text disappears without substitutes (the old behaviour).
 5. Report the `subst:` lines if any face is `none` or `(does not parse)`.
 
@@ -163,7 +163,7 @@ directories newest first; `~/Library/Fonts` before the system fonts), the fixtur
 with the macOS faces (Helvetica-Bold darker than Helvetica: the right face), and, when python3
 and DejaVu Sans are installed, the page painted from a collection of DejaVu Sans + Bold.
 
-**Which substitute** (`SRC/LEAN/CODE/SafePdf/Core/Raster/Subst.lean`, MuPDF `pdf-font.c`):
+**Which substitute** (`SRC/LEAN/CODE/LeanPdf/Core/Raster/Subst.lean`, MuPDF `pdf-font.c`):
 `pdf_clean_font_name`'s exact table (standard names; `Arial`, `ArialMT`, `Arial,Bold`,
 `TimesNewRoman…`, `CourierNew…`, `SymbolMT…`; spaces ignored, no subset-tag stripping) gives
 a built-in face; a font without `/FontDescriptor` and an unknown name gets Times-Roman; a
@@ -515,7 +515,7 @@ unchanged within noise.
    points with `Int`/`Int64` arithmetic; or cache device paths per (glyph, matrix-without-
    translation) and add the translation in integers. Expected: text page ≈ 70 ms.
 2. **Inspector start-up ≈ 1.0 s** (`inspect --help` takes 1.04 s): gdb shows the time in
-   `initialize_…SafePdf_Core_Filter_LZW` → `LZW.pack` — the test constants `longCodes`,
+   `initialize_…LeanPdf_Core_Filter_LZW` → `LZW.pack` — the test constants `longCodes`,
    `bomb`, `wideCodes` (private top-level defs used by `#guard`s) are closed terms the
    compiler evaluates at module initialisation, on every program start (inspector, tests,
    fuzz). Fix: make them functions of `Unit`, or move them into `SRC/LEAN/TEST/Tests/`.
@@ -531,11 +531,11 @@ unchanged within noise.
 
 ## Error bounds (task 12.8)
 
-Plan.md §6 Phase 12 "Proof gaps". **There is no IEEE `Float` in `SRC/LEAN/CODE/SafePdf/Core`, `Spec` or
+Plan.md §6 Phase 12 "Proof gaps". **There is no IEEE `Float` in `SRC/LEAN/CODE/LeanPdf/Core`, `Spec` or
 `Repair`** (grep: the only hit is the `Object.lean` doc saying reals are never `Float`), so
 Lean's lack of a `Float` semantics is not an obstacle: every "float surface" is a rounding
 fixed-point or integer approximation of an exact `Rat` quantity. Theorems in
-`SRC/LEAN/PROOFS/SafePdfProof/Spec/RasterError.lean`; all bounds two-sided (`Near x y ε := −ε ≤ x − y ≤ ε`), no
+`SRC/LEAN/PROOFS/LeanPdfProof/Spec/RasterError.lean`; all bounds two-sided (`Near x y ε := −ε ≤ x − y ≤ ε`), no
 saturation/clamping assumed where stated.
 
 | Surface | Representation | ℚ model | Bound |
@@ -560,7 +560,7 @@ The chain bound needs a magnitude hypothesis: an error made at step `j` is carri
 end by the exact product of the matrices concatenated after it, so a large later scale
 magnifies it. `PartialNormLe K` states that hypothesis; no unconditional linear bound exists.
 
-### More error bounds (task 12.8b, `SRC/LEAN/PROOFS/SafePdfProof/Spec/RasterError2.lean`)
+### More error bounds (task 12.8b, `SRC/LEAN/PROOFS/LeanPdfProof/Spec/RasterError2.lean`)
 
 | Surface | Proved | Open |
 |---|---|---|

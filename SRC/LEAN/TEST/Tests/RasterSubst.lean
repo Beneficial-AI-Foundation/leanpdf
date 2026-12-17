@@ -1,6 +1,6 @@
-import SafePdf
-import SafePdf.Core.Raster.Subst
-import SafePdf.Shell.Fonts
+import LeanPdf
+import LeanPdf.Core.Raster.Subst
+import LeanPdf.Shell.Fonts
 import Tests.RasterGlyph
 
 /-!
@@ -16,7 +16,7 @@ TrueType `/Arial` (MuPDF alias of Helvetica), a TrueType `/Verdana` with `/Width
 Always checked: the MuPDF substitute choice (`Subst.choose`/`chooseFor` on the fixture's fonts)
 and that without substitute programs (`renderDocPage` default) the page stays blank.
 
-With the system fonts (`Shell.Fonts.findFiles`: `SAFEPDF_FONT_DIR`, URW base-35, TeX Gyre)
+With the system fonts (`Shell.Fonts.findFiles`: `LEANPDF_FONT_DIR`, URW base-35, TeX Gyre)
 every line must be painted inside its band. Task 9.r7 (always run, `runMac`): TrueType
 collections and the macOS search below a temporary root, with generated box fonts; a
 collection of real fonts (DejaVu Sans) when installed. When every needed face comes from a URW
@@ -27,12 +27,12 @@ most 0.1% of the page's pixels differ by the `pixels.py` metric (3 × 3 neighbou
 tolerance 32). Without the fonts the suite skips those checks (prints why), without failing.
 -/
 
-namespace SafePdf.Tests.RasterSubst
+namespace LeanPdf.Tests.RasterSubst
 
-open SafePdf.Core
-open SafePdf.Core.Raster
-open SafePdf.Core.Raster.Glyph
-open SafePdf.Tests.RasterGlyph (ink pxAt)
+open LeanPdf.Core
+open LeanPdf.Core.Raster
+open LeanPdf.Core.Raster.Glyph
+open LeanPdf.Tests.RasterGlyph (ink pxAt)
 
 /-- The fixture's path. -/
 def fixture : System.FilePath := "SRC/TEST/fixtures-subst/subst.pdf"
@@ -196,7 +196,7 @@ def place (root : System.FilePath) (rel : String) (src : System.FilePath) : IO U
   if let some d := p.parent then IO.FS.createDirAll d
   IO.FS.writeBinFile p (← IO.FS.readBinFile src)
 
-/-- The faces found below `root` (home `root/home`, no `$SAFEPDF_FONT_DIR`), as
+/-- The faces found below `root` (home `root/home`, no `$LEANPDF_FONT_DIR`), as
 `(face, path relative to root, index)`, and their substitute table. -/
 def foundBelow (root : System.FilePath) :
     IO (List (Font.Std14 × String × Nat) × Subst.SubstFonts) := do
@@ -371,12 +371,12 @@ def run : IO Nat := do
   -- 2c. the Windows font folder (fixtures below a temporary root)
   failures := failures + (← runWindows)
   -- 3. with the system's substitute fonts
-  let files ← SafePdf.Shell.Fonts.findFiles
+  let files ← LeanPdf.Shell.Fonts.findFiles
   let need := [Font.Std14.helvetica, .helveticaBold, .timesRoman, .courier, .timesBold]
   if !need.all fun f => files.any (·.1 == f) then
-    IO.println "  raster-subst: substitute fonts not found (install fonts-urw-base35 or set SAFEPDF_FONT_DIR); painting checks skipped"
+    IO.println "  raster-subst: substitute fonts not found (install fonts-urw-base35 or set LEANPDF_FONT_DIR); painting checks skipped"
     return failures
-  let subst ← SafePdf.Shell.Fonts.loadSubstFonts {}
+  let subst ← LeanPdf.Shell.Fonts.loadSubstFonts {}
   let some img := renderWith bytes subst
     | report "fixture does not render with substitutes"; return failures + 1
   let ours := Rgb.ofImage img
@@ -411,4 +411,4 @@ def run : IO Nat := do
     failures := failures + 1; report s!"{n} of {ours.w * ours.h} pixels differ from MuPDF"
   return failures
 
-end SafePdf.Tests.RasterSubst
+end LeanPdf.Tests.RasterSubst

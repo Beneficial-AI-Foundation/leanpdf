@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Corpus acquisition for safe-pdf.  Run as:  python3 -I SRC/TOOLS/corpus/fetch.py
+"""Corpus acquisition for leanpdf.  Run as:  python3 -I SRC/TOOLS/corpus/fetch.py
 
   (no args)            download every manifest entry missing from SRC/TEST/corpus/files/,
                        verify SHA-256 + size of all present files, report.
@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 MANIFEST = os.path.join(ROOT, "SRC", "TEST", "corpus", "manifest.json")
 FILES = os.path.join(ROOT, "SRC", "TEST", "corpus", "files")
-UA = "safe-pdf-corpus-fetch/0.1 (research corpus; polite rate limit)"
+UA = "leanpdf-corpus-fetch/0.1 (research corpus; polite rate limit)"
 MIN_INTERVAL = {"arxiv.org": 3.5}   # seconds between requests per host
 DEFAULT_INTERVAL = 1.0
 MAX_BYTES = 64 * 1024 * 1024

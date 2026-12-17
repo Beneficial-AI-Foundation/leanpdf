@@ -1,4 +1,4 @@
-import SafePdf.Shell.Worker.ExeName
+import LeanPdf.Shell.Worker.ExeName
 
 /-!
 # Worker confinement suite (task 12.2b)
@@ -9,8 +9,8 @@ Drives the built executables (default targets `worker` and `worker-probe`):
 
 * the production `worker` started with a **non-empty environment** refuses to serve: exit
   status 3, nothing on stdout;
-* `worker-probe --parent` (see `SafePdf.Shell.Worker.Probe`), run with
-  `SAFEPDF_PROBE_TOKEN` in its environment: the child started exactly like the client starts
+* `worker-probe --parent` (see `LeanPdf.Shell.Worker.Probe`), run with
+  `LEANPDF_PROBE_TOKEN` in its environment: the child started exactly like the client starts
   the worker is confined (file reads, a file re-read after startup, file creation, directory
   listing, a TCP connect to 127.0.0.1, the token variable and process spawning all denied;
   a thread and a render still work), and the unconfined control child is allowed all of
@@ -18,7 +18,7 @@ Drives the built executables (default targets `worker` and `worker-probe`):
   fails with the filter's EPERM, while its own (pid 0) re-arms the CPU fence and reads its
   limit back; the control child may read the parent's limit. `SRC/TOOLS/worker-confinement-test.sh` runs the same probe and prints every line.
 * Windows (task 20.4): the confined child (the worker's stage 2, in the AppContainer
-  `SafePDF.Worker` and the job object) is denied the user file, a repository file, creating
+  `LeanPDF.Worker` and the job object) is denied the user file, a repository file, creating
   a file in and listing the user's temporary directory, the parent's port, listening, the
   token, `cmd.exe` and opening the parent process; an OS file (`hosts`) may be read
   (contained) or denied (measured on windows-latest: denied). Three weakened workers (no AppContainer, one capability, no job UI
@@ -33,7 +33,7 @@ Rendering through the confined worker is also covered by the `worker` suite (ren
 byte-equal to in-process rendering), since every `worker` now confines itself.
 -/
 
-namespace SafePdf.Tests.WorkerConfinement
+namespace LeanPdf.Tests.WorkerConfinement
 
 /-- Report a failed check. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -43,7 +43,7 @@ def check (what : String) (ok : Bool) : IO Nat := do
 
 /-- A built executable (absolute path), if present (`name.exe` on Windows). -/
 def exe (name : String) : IO (Option System.FilePath) := do
-  let p : System.FilePath := ".lake/build/bin" / SafePdf.Shell.Worker.exeFileName name
+  let p : System.FilePath := ".lake/build/bin" / LeanPdf.Shell.Worker.exeFileName name
   if ← p.pathExists then return some (← IO.FS.realPath p) else return none
 
 /-- The production worker refuses a non-empty environment (the test runner's own, plus a
@@ -51,7 +51,7 @@ token). Not `inheritEnv := false` with a non-empty `env`: in Lean 4.36 that spaw
 the child (SIGSEGV even for `/usr/bin/env`, task 12.2b). -/
 def refusesEnvironment (w : System.FilePath) : IO Nat := do
   let out ← IO.Process.output
-    { cmd := w.toString, cwd := some "/", env := #[("SAFEPDF_PROBE_TOKEN", some "secret")],
+    { cmd := w.toString, cwd := some "/", env := #[("LEANPDF_PROBE_TOKEN", some "secret")],
       stdin := .null }
   let mut f := 0
   f := f + (← check s!"worker with an environment exits 3 (got {out.exitCode})" (out.exitCode == 3))
@@ -80,7 +80,7 @@ def windowsChecks (conf lines : List String) : IO Nat := do
   f := f + (← deniedOne "process creation (cmd.exe)" "spawn ")
   f := f + (← deniedOne "opening the parent process" "open process ")
   f := f + (← check "confined child: the confinement is the AppContainer + job object"
-    (conf.any fun l => l.startsWith "mode: confined; confinement: Windows AppContainer SafePDF.Worker"))
+    (conf.any fun l => l.startsWith "mode: confined; confinement: Windows AppContainer LeanPDF.Worker"))
   let refusals := lines.filter (·.startsWith "refusal ")
   f := f + (← check s!"three weakened workers refuse to serve with exit 4 ({refusals})"
     (refusals.length == 3 && refusals.all (·.contains ": ok (exit (some 4);")))
@@ -105,7 +105,7 @@ def windowsEmulationChecks (w : System.FilePath) (conf : List String) : IO Nat :
     else
       check s!"native: PROCESSOR_ARCHITECTURE=AMD64 alone exits 3 (got {one.exitCode})"
         (one.exitCode == 3))
-  let two ← spawn #[("PROCESSOR_ARCHITECTURE", some "AMD64"), ("SAFEPDF_PROBE_TOKEN", some "secret")]
+  let two ← spawn #[("PROCESSOR_ARCHITECTURE", some "AMD64"), ("LEANPDF_PROBE_TOKEN", some "secret")]
   f := f + (← check s!"PROCESSOR_ARCHITECTURE=AMD64 and a second entry exit 3 (got {two.exitCode})"
     (two.exitCode == 3))
   return f
@@ -115,7 +115,7 @@ def probe (w p : System.FilePath) : IO Nat := do
   let pdf ← IO.FS.realPath "SRC/TEST/golden/text/latin.pdf"
   let out ← IO.Process.output
     { cmd := p.toString, args := #["--parent", pdf.toString], stdin := .null
-      env := #[("SAFEPDF_PROBE_TOKEN", some "probe-token-value")] }
+      env := #[("LEANPDF_PROBE_TOKEN", some "probe-token-value")] }
   let lines := out.stdout.splitOn "\n"
   -- Split at the control child's header: the confined part comes first.
   let (conf, ctl) := lines.span (!·.startsWith "--- unconfined")
@@ -155,4 +155,4 @@ def run : IO Nat := do
         false
   return (← refusesEnvironment w) + (← probe w p)
 
-end SafePdf.Tests.WorkerConfinement
+end LeanPdf.Tests.WorkerConfinement

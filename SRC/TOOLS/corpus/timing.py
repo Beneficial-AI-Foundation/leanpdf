@@ -3,11 +3,11 @@
 run as `python3 -I SRC/TOOLS/corpus/timing.py`.
 
 Runs the already-built inspector once per file,
-`SAFEPDF_DPI=D inspect --view raster --json FILE`, which renders every page and reports
+`LEANPDF_DPI=D inspect --view raster --json FILE`, which renders every page and reports
 each page's wall-clock time around the pure `renderDocPage` call (`nanos`; parsing, process
 start-up and file writing excluded; SRC/DOC/raster.md "Timing"). A file whose run exceeds the
 per-file timeout is killed; the pages it reported are kept, its remaining pages are rendered
-one process per page (`SAFEPDF_PAGE=N`) with the per-page timeout, and a page that still
+one process per page (`LEANPDF_PAGE=N`) with the per-page timeout, and a page that still
 times out is recorded with status "timeout" and its time as the timeout (a lower bound).
 
 Prints the number of pages, median / p95 / max page time and the N slowest pages.
@@ -69,9 +69,9 @@ def time_file(args, path):
     """Every page record of one file (and a file-level note)."""
     name = os.path.basename(path)
     env = dict(os.environ)
-    env["SAFEPDF_DPI"] = str(args.dpi)
-    env.pop("SAFEPDF_PAGE", None)
-    env.pop("SAFEPDF_RASTER_DIR", None)
+    env["LEANPDF_DPI"] = str(args.dpi)
+    env.pop("LEANPDF_PAGE", None)
+    env.pop("LEANPDF_RASTER_DIR", None)
     cmd = [args.inspector, "--view", "raster", "--json", path]
     t0 = time.perf_counter()
     out, timed_out = run(cmd, env, args.file_timeout)
@@ -88,7 +88,7 @@ def time_file(args, path):
         n = len(pages) + 1
         while True:
             env1 = dict(env)
-            env1["SAFEPDF_PAGE"] = str(n)
+            env1["LEANPDF_PAGE"] = str(n)
             out1, to1 = run(cmd, env1, args.page_timeout)
             p1, s1 = parse_lines(out1)
             if to1 and not p1:

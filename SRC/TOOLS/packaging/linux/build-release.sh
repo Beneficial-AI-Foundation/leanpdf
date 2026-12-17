@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds, self-checks and packs the Linux release archive of SafePDF (SRC/DOC/release.md).
+# Builds, self-checks and packs the Linux release archive of LeanPDF (SRC/DOC/release.md).
 #
 #   SRC/TOOLS/packaging/linux/build-release.sh LEAN_PREFIX JPEG2000_SRC TCLTK_PREFIX TCL_SRC TK_SRC OUT_ARCHIVE
 #
@@ -43,11 +43,11 @@ lake build viewer tests
 #    verified directories; every audited theorem depends only on the three standard axioms).
 # The adversarial suite's wall-clock bounds (2 s per call, 5 s per file) are for a developer machine;
 # on a shared build machine a call took 2010 ms once, so the release build allows three times as long.
-SAFEPDF_TIME_SCALE=3 lake exe tests
+LEANPDF_TIME_SCALE=3 lake exe tests
 SRC/TOOLS/check-hygiene.sh
 
 # 3. Stage. The viewer looks for `worker` next to its own executable.
-dist=dist/SafePDF
+dist=dist/LeanPDF
 rm -rf dist
 mkdir -p "$dist/bin" "$dist/lib"
 cp .lake/build/bin/viewer .lake/build/bin/worker .lake/build/bin/inspect "$dist/bin/"
@@ -56,15 +56,15 @@ for f in "$tcltk"/lib/lib*.so*; do
 done
 cp -R "$tcltk/lib/tcl9.0" "$tcltk/lib/tk9.0" "$dist/lib/"
 if [ -d "$tcltk/lib/tcl9" ]; then cp -R "$tcltk/lib/tcl9" "$dist/lib/"; fi
-cp SRC/TOOLS/packaging/linux/safe-pdf "$dist/safe-pdf"
+cp SRC/TOOLS/packaging/linux/leanpdf "$dist/leanpdf"
 cp SRC/TOOLS/packaging/linux/README.txt "$dist/README.txt"
 cp LICENSE "$dist/LICENSE"
 cp "$tclsrc/license.terms" "$dist/LICENSE-tcl.txt"
 cp "$tksrc/license.terms" "$dist/LICENSE-tk.txt"
-chmod 0755 "$dist/safe-pdf" "$dist/bin/viewer" "$dist/bin/worker" "$dist/bin/inspect"
+chmod 0755 "$dist/leanpdf" "$dist/bin/viewer" "$dist/bin/worker" "$dist/bin/inspect"
 
 # 4. Pack deterministically.
 (cd dist && tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
   --mode=a+rX,u+w,go-w --pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime \
-  -cf - SafePDF) | gzip -n -9 > "$out"
+  -cf - LeanPDF) | gzip -n -9 > "$out"
 echo "wrote $out"

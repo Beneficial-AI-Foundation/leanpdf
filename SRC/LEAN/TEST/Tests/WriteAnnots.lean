@@ -1,7 +1,7 @@
-import SafePdf
-import SafePdf.Core.Write.Annots
+import LeanPdf
+import LeanPdf.Core.Write.Annots
 import Tests.RasterSubst
-import SafePdf.Shell.App.Save
+import LeanPdf.Shell.App.Save
 
 /-!
 # Annotation dictionaries for user marks (task 9.5b)
@@ -41,7 +41,7 @@ highlight 1 and gives it a comment (a **new** popup object), recolours highlight
 changes its comment (its popup **superseded**), edits note 3's text, **removes** highlight 5
 (page 2) and adds a note 7. Checked: the earlier file is a byte prefix; strict reopen with
 one more revision; page 1's `/Annots` is the old list in order (superseded references in
-place) followed by note 7 and the new popup `safepdf-mark-1-popup-8` (rule A11), page 2's has
+place) followed by note 7 and the new popup `leanpdf-mark-1-popup-8` (rule A11), page 2's has
 no highlight 5; the superseded objects keep their numbers and carry the new `/C`,
 `/Contents`, `/M` and the old `/CreationDate`; the new popup's `/Parent` is highlight 1;
 our render shows highlight 1 green and page 2 without the blue; `mutool` shows it green;
@@ -64,16 +64,16 @@ new strings in the clear when encrypted. Then one update moves and re-words the 
 (superseded under its own number, W11) and removes the green drawing: read back moved and
 re-worded, the green gone, the blue kept; `qpdf --check`.
 
-Environment: `SAFEPDF_WRITEANNOTS_CORPUS=FILE` also writes a highlight over the first text
+Environment: `LEANPDF_WRITEANNOTS_CORPUS=FILE` also writes a highlight over the first text
 line of page 1 of `FILE` plus a note, and checks reopen, read-back and our render;
-`SAFEPDF_WRITE_OUT=DIR` keeps the written files (`DIR/annots-*.pdf`).
+`LEANPDF_WRITE_OUT=DIR` keeps the written files (`DIR/annots-*.pdf`).
 -/
 
-namespace SafePdf.Tests.WriteAnnots
+namespace LeanPdf.Tests.WriteAnnots
 
-open SafePdf SafePdf.Core
-open SafePdf.Core.Write.Annots
-open SafePdf.Tests.RasterSubst (Rgb parsePpm)
+open LeanPdf LeanPdf.Core
+open LeanPdf.Core.Write.Annots
+open LeanPdf.Tests.RasterSubst (Rgb parsePpm)
 
 /-- Fixture. -/
 def fixture : System.FilePath := "SRC" / "TEST" / "fixtures-write" / "annots" / "text.pdf"
@@ -230,13 +230,13 @@ def readBack (out : ByteArray) : IO Nat := do
     | .ok a0, .ok a1 =>
       let names (as : List Api.Annotation) := as.filterMap (·.name)
       f := f + (← check "page 1 names"
-        (names a0 == ["safepdf-mark-1", "safepdf-mark-2", "safepdf-mark-2-popup",
-          "safepdf-mark-3"]) (toString (names a0)))
+        (names a0 == ["leanpdf-mark-1", "leanpdf-mark-2", "leanpdf-mark-2-popup",
+          "leanpdf-mark-3"]) (toString (names a0)))
       f := f + (← check "page 2: old /Square first, then the marks"
         ((a1.map (·.subtype)) == ["Square", "Text", "Highlight"] &&
-          names a1 == ["safepdf-mark-4", "safepdf-mark-5"]) (toString (a1.map (·.subtype))))
+          names a1 == ["leanpdf-mark-4", "leanpdf-mark-5"]) (toString (a1.map (·.subtype))))
       let byName (as : List Api.Annotation) (n : String) := as.find? (·.name == some n)
-      match byName a0 "safepdf-mark-1", byName a0 "safepdf-mark-2", byName a0 "safepdf-mark-3" with
+      match byName a0 "leanpdf-mark-1", byName a0 "leanpdf-mark-2", byName a0 "leanpdf-mark-3" with
       | some h1, some h2, some n3 =>
         f := f + (← check "highlight subtype/flags" (h1.subtype == "Highlight" && h1.flags == 4))
         f := f + (← check "highlight /QuadPoints round trip"
@@ -256,9 +256,9 @@ def readBack (out : ByteArray) : IO Nat := do
       -- raw dictionaries
       let doc := d.doc
       let pageRef (i : Nat) : Option PdfObject := doc.pages[i]?.map fun p => .ref p.num p.gen
-      match rawByNm doc lim 0 "safepdf-mark-1", rawByNm doc lim 0 "safepdf-mark-2",
-          rawByNm doc lim 0 "safepdf-mark-2-popup", rawByNm doc lim 0 "safepdf-mark-3",
-          rawByNm doc lim 1 "safepdf-mark-5" with
+      match rawByNm doc lim 0 "leanpdf-mark-1", rawByNm doc lim 0 "leanpdf-mark-2",
+          rawByNm doc lim 0 "leanpdf-mark-2-popup", rawByNm doc lim 0 "leanpdf-mark-3",
+          rawByNm doc lim 1 "leanpdf-mark-5" with
       | some h1, some h2, some pp, some n3, some h5 =>
         f := f + (← check "/C of the highlight"
           (Dict.get? h1 kC == some (colorObj (1, 1, 152 / 255))))
@@ -303,10 +303,10 @@ def readBack (out : ByteArray) : IO Nat := do
     | _, _ => f := f + (← check "pageAnnotations" false)
     return f
 
-/-- Write `out` to a temporary file (or `SAFEPDF_WRITE_OUT/name`); returns the path and
+/-- Write `out` to a temporary file (or `LEANPDF_WRITE_OUT/name`); returns the path and
 whether it is temporary. -/
 def place (name : String) (out : ByteArray) : IO (System.FilePath × Bool) := do
-  match ← IO.getEnv "SAFEPDF_WRITE_OUT" with
+  match ← IO.getEnv "LEANPDF_WRITE_OUT" with
   | some d =>
     IO.FS.createDirAll d
     let p := System.FilePath.mk d / name
@@ -367,7 +367,7 @@ def corpus (file : String) : IO Nat := do
               let mine := as.filter fun a => (a.name.getD "").startsWith nmPrefix
               f := f + (← check s!"corpus {file}: marks read back"
                 ((mine.map (·.name.getD "")) ==
-                  ["safepdf-mark-1", "safepdf-mark-1-popup", "safepdf-mark-2"] &&
+                  ["leanpdf-mark-1", "leanpdf-mark-1-popup", "leanpdf-mark-2"] &&
                   (mine.find? (·.subtype == "Text")).bind (·.contents) == some "note ✓"))
             | .error _ => f := f + (← check s!"corpus {file}: annotations" false)
             match ours bytes 0, ours out 0 with
@@ -428,8 +428,8 @@ def runEdits (ctx : String) (orig : System.FilePath) (out1 : ByteArray) (enc : B
   let .ok d1 := Api.openBytes out1 | return (← check s!"{ctx}: reopen" false)
   let get (n : String) (pg : Nat) := refByNm d1.doc lim pg n
   let (some (r1, _), some (r2, h2), some (r3, n3), some (r5, _), some (rp2, _)) :=
-      (get "safepdf-mark-1" 0, get "safepdf-mark-2" 0, get "safepdf-mark-3" 0,
-        get "safepdf-mark-5" 1, get "safepdf-mark-2-popup" 0)
+      (get "leanpdf-mark-1" 0, get "leanpdf-mark-2" 0, get "leanpdf-mark-3" 0,
+        get "leanpdf-mark-5" 1, get "leanpdf-mark-2-popup" 0)
     | return (← check s!"{ctx}: first write's annotations" false)
   let created := match Dict.get? n3 (nm "CreationDate") with
     | some (.string bs) => String.fromUTF8? ⟨bs.toArray⟩ |>.getD ""
@@ -453,22 +453,22 @@ def runEdits (ctx : String) (orig : System.FilePath) (out1 : ByteArray) (enc : B
   f := f + (← check s!"{ctx}: first revision is a prefix" (out2.extract 0 out1.size == out1))
   if enc then
     f := f + (← check s!"{ctx}: no plaintext /NM in the edit update"
-      (!contains (out2.extract out1.size out2.size).toList (ascii "safepdf-mark")))
+      (!contains (out2.extract out1.size out2.size).toList (ascii "leanpdf-mark")))
   match Open.openFile lim out1, Open.openFile lim out2 with
   | .ok o1, .ok o2 =>
     f := f + (← check s!"{ctx}: strict reopen, one more revision"
       (!o2.repaired && o2.revisions == o1.revisions + 1))
   | _, _ => f := f + (← check s!"{ctx}: strict reopen of the edit update" false)
   f := f + (← check s!"{ctx}: page 1 annotations after the edits"
-    (namesOn out2 0 == ["safepdf-mark-1", "safepdf-mark-2", "safepdf-mark-2-popup",
-      "safepdf-mark-3", "safepdf-mark-7", "safepdf-mark-1-popup-8"])
+    (namesOn out2 0 == ["leanpdf-mark-1", "leanpdf-mark-2", "leanpdf-mark-2-popup",
+      "leanpdf-mark-3", "leanpdf-mark-7", "leanpdf-mark-1-popup-8"])
     (toString (namesOn out2 0)))
   f := f + (← check s!"{ctx}: highlight 5 removed from page 2"
-    (namesOn out2 1 == ["safepdf-mark-4"]) (toString (namesOn out2 1)))
+    (namesOn out2 1 == ["leanpdf-mark-4"]) (toString (namesOn out2 1)))
   let .ok d2 := Api.openBytes out2 | return f + (← check s!"{ctx}: Api reopen" false)
   let get2 (n : String) (pg : Nat) := refByNm d2.doc lim pg n
-  match get2 "safepdf-mark-1" 0, get2 "safepdf-mark-2" 0, get2 "safepdf-mark-3" 0,
-      get2 "safepdf-mark-1-popup-8" 0, get2 "safepdf-mark-2-popup" 0 with
+  match get2 "leanpdf-mark-1" 0, get2 "leanpdf-mark-2" 0, get2 "leanpdf-mark-3" 0,
+      get2 "leanpdf-mark-1-popup-8" 0, get2 "leanpdf-mark-2-popup" 0 with
   | some (q1, e1), some (q2, e2), some (q3, e3), some (qp1, p1), some (qp2, p2) =>
     f := f + (← check s!"{ctx}: superseded objects keep their numbers"
       (q1 == r1 && q2 == r2 && q3 == r3 && qp2 == rp2))
@@ -513,11 +513,11 @@ def runEdits (ctx : String) (orig : System.FilePath) (out1 : ByteArray) (enc : B
   | .ok out3 =>
     f := f + (← check s!"{ctx}: third update: prefix" (out3.extract 0 out2.size == out2))
     f := f + (← check s!"{ctx}: third update: popup reference removed"
-      (namesOn out3 0 == ["safepdf-mark-1", "safepdf-mark-2", "safepdf-mark-3",
-        "safepdf-mark-7", "safepdf-mark-1-popup-8"]) (toString (namesOn out3 0)))
+      (namesOn out3 0 == ["leanpdf-mark-1", "leanpdf-mark-2", "leanpdf-mark-3",
+        "leanpdf-mark-7", "leanpdf-mark-1-popup-8"]) (toString (namesOn out3 0)))
     match Api.openBytes out3 with
     | .ok d3 =>
-      match refByNm d3.doc lim 0 "safepdf-mark-2" with
+      match refByNm d3.doc lim 0 "leanpdf-mark-2" with
       | some (_, e) => f := f + (← check s!"{ctx}: third update: no /Contents, no /Popup"
           ((Dict.get? e kContents).isNone && (Dict.get? e (nm "Popup")).isNone))
       | none => f := f + (← check s!"{ctx}: third update: highlight 2" false)
@@ -557,9 +557,9 @@ def edMarks : List Mark :=
 /-- Our render of page `i` at zoom 2 with the system's substitute fonts (`none` without the
 Helvetica substitute or when the page does not render). -/
 def oursSubst (bytes : ByteArray) (i : Nat) : IO (Option Rgb) := do
-  let files ← SafePdf.Shell.Fonts.findFiles
+  let files ← LeanPdf.Shell.Fonts.findFiles
   if !files.any (·.1 == Font.Std14.helvetica) then return none
-  let subst ← SafePdf.Shell.Fonts.loadSubstFonts {}
+  let subst ← LeanPdf.Shell.Fonts.loadSubstFonts {}
   match Api.openBytes bytes with
   | .ok d => match d.doc.pages[i]? with
     | some p => match (Raster.Glyph.renderDocPage d.limits d.doc p 2 .r0
@@ -605,8 +605,8 @@ def runEditors (ctx : String) (orig : System.FilePath) (enc : Bool) : IO Nat := 
   let doc := d2.doc
   let some ft := edMarks[0]? | check s!"{ctx}: marks" false
   let some k1 := edMarks[1]? | check s!"{ctx}: marks" false
-  match rawByNm doc lim 1 "safepdf-mark-11", rawByNm doc lim 1 "safepdf-mark-12",
-      rawByNm doc lim 1 "safepdf-mark-13" with
+  match rawByNm doc lim 1 "leanpdf-mark-11", rawByNm doc lim 1 "leanpdf-mark-12",
+      rawByNm doc lim 1 "leanpdf-mark-13" with
   | some t, some i1, some i2 =>
     f := f + (← check s!"{ctx}: free text dictionary" (Dict.get? t kSubtype ==
       some (.name (nm "FreeText")) && Dict.get? t kContents == some (.string (textBytes ftText)) &&
@@ -633,8 +633,8 @@ def runEditors (ctx : String) (orig : System.FilePath) (enc : Bool) : IO Nat := 
     | _, _, _ => f := f + (← check s!"{ctx}: appearance streams resolve" false)
   | _, _, _ => f := f + (← check s!"{ctx}: free text / ink dictionaries" false)
   -- the shell's read-back
-  let got := SafePdf.Shell.App.Save.readMarks doc lim
-  let kindOf (id : Nat) : Option SafePdf.Shell.App.Marks.Kind := (got.find? (·.id == id)).map (·.kind)
+  let got := LeanPdf.Shell.App.Save.readMarks doc lim
+  let kindOf (id : Nat) : Option LeanPdf.Shell.App.Marks.Kind := (got.find? (·.id == id)).map (·.kind)
   f := f + (← check s!"{ctx}: read back free text" ((kindOf 11).any (·.same
     (.freeText ftText ⟨40, 110⟩ 20 (215, 0, 34)))) (reprStr (kindOf 11)))
   f := f + (← check s!"{ctx}: read back ink" ((kindOf 12).any (·.same
@@ -657,7 +657,7 @@ def runEditors (ctx : String) (orig : System.FilePath) (enc : Bool) : IO Nat := 
   | none => IO.println "  write-annots: mutool not found, editor render check skipped"
   if tmp then IO.FS.removeFile path
   -- an update: the free text moved and re-worded (superseded), the green drawing removed
-  match refByNm doc lim 1 "safepdf-mark-11", refByNm doc lim 1 "safepdf-mark-13" with
+  match refByNm doc lim 1 "leanpdf-mark-11", refByNm doc lim 1 "leanpdf-mark-13" with
   | some (r11, _), some (r13, _) =>
     let moved : Mark := { ft with rect := ⟨40, 140, 40, 140⟩, contents := "Moved", date := date2,
                                   created := date }
@@ -668,13 +668,13 @@ def runEditors (ctx : String) (orig : System.FilePath) (enc : Bool) : IO Nat := 
       match Api.openBytes out2 with
       | .error e => f := f + (← check s!"{ctx}: edit reopen" false e.message)
       | .ok d3 =>
-        let got2 := SafePdf.Shell.App.Save.readMarks d3.doc lim
+        let got2 := LeanPdf.Shell.App.Save.readMarks d3.doc lim
         f := f + (← check s!"{ctx}: edit read back" (got2.length == 2 &&
           (got2.find? (·.id == 11)).any (·.kind.same (.freeText "Moved" ⟨40, 140⟩ 20 (215, 0, 34))) &&
           (got2.find? (·.id == 12)).isSome && (got2.find? (·.id == 13)).isNone)
           (reprStr (got2.map (·.id))))
         f := f + (← check s!"{ctx}: edit keeps the object number" ((refByNm d3.doc lim 1
-          "safepdf-mark-11").any (·.1 == r11)))
+          "leanpdf-mark-11").any (·.1 == r11)))
         let (p2, tmp2) ← place s!"annots-editors-edit-{ctx}.pdf" out2
         match ← qpdfCheck p2 with
         | some code => f := f + (← check s!"{ctx}: edit qpdf --check" (code == 0) s!"exit {code}")
@@ -709,7 +709,7 @@ def runEncrypted (name : String) : IO Nat := do
       f := f + (← check s!"{ctx}: original is a prefix" (out.extract 0 bytes.size == bytes))
       let upd := (out.extract bytes.size out.size).toList
       f := f + (← check s!"{ctx}: no plaintext /NM in the update"
-        (!contains upd (ascii "safepdf-mark")))
+        (!contains upd (ascii "leanpdf-mark")))
       f := f + (← check s!"{ctx}: no plaintext /M date in the update"
         (!contains upd (ascii "D:2026")))
       f := f + (← check s!"{ctx}: no plaintext appearance stream in the update"
@@ -742,9 +742,9 @@ def runEncrypted (name : String) : IO Nat := do
           match Api.openBytes out2 with
           | .ok d3 => match Api.pageAnnotations d3 1 with
             | .ok as => f := f + (← check s!"{ctx}: second update read back"
-                ((as.filterMap (·.name)) == ["safepdf-mark-4", "safepdf-mark-5",
-                  "safepdf-mark-6"] &&
-                  (as.find? (·.name == some "safepdf-mark-6")).bind (·.contents) ==
+                ((as.filterMap (·.name)) == ["leanpdf-mark-4", "leanpdf-mark-5",
+                  "leanpdf-mark-6"] &&
+                  (as.find? (·.name == some "leanpdf-mark-6")).bind (·.contents) ==
                     some "zweite Sicherung ✓") (toString (as.filterMap (·.name))))
             | .error _ => f := f + (← check s!"{ctx}: second update annotations" false)
           | .error e => f := f + (← check s!"{ctx}: second update reopen" false e.message)
@@ -822,9 +822,9 @@ def run : IO Nat := do
       | .error e => f := f + (← check "reopen for second update" false e.message)
   for name in encFixtures do
     f := f + (← runEncrypted name)
-  match ← IO.getEnv "SAFEPDF_WRITEANNOTS_CORPUS" with
+  match ← IO.getEnv "LEANPDF_WRITEANNOTS_CORPUS" with
   | some file => f := f + (← corpus file)
   | none => pure ()
   return f
 
-end SafePdf.Tests.WriteAnnots
+end LeanPdf.Tests.WriteAnnots

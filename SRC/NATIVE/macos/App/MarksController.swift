@@ -2,10 +2,10 @@
 // comment, Add text, Draw), highlights and notes, free text and drawings, selecting, moving,
 // recolouring and deleting marks, undo/redo, the selection bubble and Escape (task 11.3e1).
 // Plan.md §6 Phases 9–11; SRC/DOC/macos-design.md §1–§3. Behaviour of the Tk viewer
-// (SafePdf/Shell/App/Viewer.lean: highlight, addNote, noteClose, deleteMark, selectMarkAt,
+// (LeanPdf/Shell/App/Viewer.lean: highlight, addNote, noteClose, deleteMark, selectMarkAt,
 // press / dragTo / selectWord in the editor modes, inkBegin / inkEnd, moveDrag, commitFt,
 // undoRedo, escape, drawMarks, drawBubble; SRC/DOC/viewer.md 9.4, 9.5g, 9.8, 9.9, 10.6, 10.7,
-// 10.17). Every rule is a call into the exported Lean code (safepdf_marks.h: the store, its
+// 10.17). Every rule is a call into the exported Lean code (leanpdf_marks.h: the store, its
 // history, noteAnchor, note_close, hit_at, the tool state steps, the bubble's kind, layout and
 // place, Escape's order); Swift converts coordinates, keeps the transient UI state and draws.
 //
@@ -16,7 +16,7 @@
 // store's list on top of the file's picture.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 /// An open free-text box (Viewer's FtEdit): the mark it edits (nil: a new one), its page, the
 /// box's upper-left corner (page space), font size and colour.
@@ -39,12 +39,12 @@ struct MarkClip {
     private weak var pages: PageViewController?
     /// The document's marks store (nil: no document, or its marks could not be read).
     private(set) var model: MarksModel?
-    /// The tool state (Bubble.Ui), stepped by safepdf_marks_ui_step.
-    private(set) var ui = safepdf_tool_ui()
-    /// The active tool (Toolbar.Mode.of): SAFEPDF_MODE_*.
-    private(set) var mode = UInt32(SAFEPDF_MODE_SELECT.rawValue)
-    /// The current highlight colour (SAFEPDF_COLOR_*).
-    private(set) var hlColor = Int32(SAFEPDF_COLOR_YELLOW)
+    /// The tool state (Bubble.Ui), stepped by leanpdf_marks_ui_step.
+    private(set) var ui = leanpdf_tool_ui()
+    /// The active tool (Toolbar.Mode.of): LEANPDF_MODE_*.
+    private(set) var mode = UInt32(LEANPDF_MODE_SELECT.rawValue)
+    /// The current highlight colour (LEANPDF_COLOR_*).
+    private(set) var hlColor = Int32(LEANPDF_COLOR_YELLOW)
     /// The selected mark.
     private(set) var markSel: UInt64?
     /// The stroke being drawn: its page and points (page space).
@@ -82,8 +82,8 @@ struct MarkClip {
     var canvas: PageCanvasView? { pages?.canvas }
 
     init() {
-        var u = safepdf_tool_ui()
-        mode = UInt32(max(0, safepdf_marks_ui_step(nil, Int32(SAFEPDF_UI_INIT), 0, &u, nil)))
+        var u = leanpdf_tool_ui()
+        mode = UInt32(max(0, leanpdf_marks_ui_step(nil, Int32(LEANPDF_UI_INIT), 0, &u, nil)))
         ui = u
     }
 
@@ -202,7 +202,7 @@ struct MarkClip {
     }
 
     /// A page-space box (llx lly urx ury) of an origin and a size.
-    static func box(_ r: safepdf_box) -> safepdf_box { r }
+    static func box(_ r: leanpdf_box) -> leanpdf_box { r }
 
     // MARK: queries
 
@@ -236,13 +236,13 @@ struct MarkClip {
 
     // MARK: tool state
 
-    /// Applies a tool-state step (safepdf_marks_ui_step); returns whether the Highlight button
+    /// Applies a tool-state step (leanpdf_marks_ui_step); returns whether the Highlight button
     /// highlights the selection instead.
     @discardableResult
     private func step(_ op: Int32, _ arg: Int32 = 0) -> Bool {
         var u = ui
         var hl: Int32 = 0
-        let m = safepdf_marks_ui_step(&ui, op, arg, &u, &hl)
+        let m = leanpdf_marks_ui_step(&ui, op, arg, &u, &hl)
         guard m >= 0 else { return false }
         if hl != 0 { return true }
         ui = u
@@ -257,15 +257,15 @@ struct MarkClip {
     /// The pop-overs follow the tool state (shown only in a window).
     private func syncPopovers() {
         let window = canvas?.window
-        if ui.popover != 0, model != nil, window != nil, let item = toolbarItem?(Int32(SAFEPDF_TOOL_HIGHLIGHT.rawValue)) {
+        if ui.popover != 0, model != nil, window != nil, let item = toolbarItem?(Int32(LEANPDF_TOOL_HIGHLIGHT.rawValue)) {
             popovers.showHighlight(at: item, color: hlColor, showAll: ui.show_all != 0)
         } else {
             popovers.closeHighlight()
         }
-        if ui.ed_pop != 0, ui.editor != Int32(SAFEPDF_EDITOR_NONE), model != nil, window != nil,
-           let item = toolbarItem?(ui.editor == Int32(SAFEPDF_EDITOR_DRAW) ? Int32(SAFEPDF_TOOL_DRAW.rawValue)
-                                                                          : Int32(SAFEPDF_TOOL_TEXT.rawValue)) {
-            popovers.showEditor(at: item, draw: ui.editor == Int32(SAFEPDF_EDITOR_DRAW), ui: ui)
+        if ui.ed_pop != 0, ui.editor != Int32(LEANPDF_EDITOR_NONE), model != nil, window != nil,
+           let item = toolbarItem?(ui.editor == Int32(LEANPDF_EDITOR_DRAW) ? Int32(LEANPDF_TOOL_DRAW.rawValue)
+                                                                          : Int32(LEANPDF_TOOL_TEXT.rawValue)) {
+            popovers.showEditor(at: item, draw: ui.editor == Int32(LEANPDF_EDITOR_DRAW), ui: ui)
         } else {
             popovers.closeEditor()
         }
@@ -276,24 +276,24 @@ struct MarkClip {
     func tool(_ t: Int32) {
         guard model != nil else { return }
         switch t {
-        case Int32(SAFEPDF_TOOL_SELECT.rawValue):
+        case Int32(LEANPDF_TOOL_SELECT.rawValue):
             _ = commitFreeText()
             inkSession = nil
-            step(Int32(SAFEPDF_UI_SELECT_TOOL))
+            step(Int32(LEANPDF_UI_SELECT_TOOL))
             status("Select text: drag over the text to select it; click a link to follow it, a mark to select it")
-        case Int32(SAFEPDF_TOOL_HIGHLIGHT.rawValue):
-            if step(Int32(SAFEPDF_UI_TOOL_CLICK), text?.selection != nil ? 1 : 0) {
+        case Int32(LEANPDF_TOOL_HIGHLIGHT.rawValue):
+            if step(Int32(LEANPDF_UI_TOOL_CLICK), text?.selection != nil ? 1 : 0) {
                 highlight(nil)
             } else {
                 toolStatus()
             }
-        case Int32(SAFEPDF_TOOL_COMMENT.rawValue):
+        case Int32(LEANPDF_TOOL_COMMENT.rawValue):
             addNote(at: nil)
-        case Int32(SAFEPDF_TOOL_TEXT.rawValue), Int32(SAFEPDF_TOOL_DRAW.rawValue):
+        case Int32(LEANPDF_TOOL_TEXT.rawValue), Int32(LEANPDF_TOOL_DRAW.rawValue):
             _ = commitFreeText()
             inkSession = nil
-            let e = t == Int32(SAFEPDF_TOOL_DRAW.rawValue) ? SAFEPDF_EDITOR_DRAW : SAFEPDF_EDITOR_TEXT
-            step(Int32(SAFEPDF_UI_SELECT_EDITOR), Int32(e))
+            let e = t == Int32(LEANPDF_TOOL_DRAW.rawValue) ? LEANPDF_EDITOR_DRAW : LEANPDF_EDITOR_TEXT
+            step(Int32(LEANPDF_UI_SELECT_EDITOR), Int32(e))
             editorStatus()
         default:
             status("not available yet")
@@ -303,7 +303,7 @@ struct MarkClip {
     /// Edit → Highlight tool (Ui.toggleTool).
     func toggleHighlightTool() {
         guard model != nil else { return }
-        step(Int32(SAFEPDF_UI_TOGGLE_TOOL))
+        step(Int32(LEANPDF_UI_TOGGLE_TOOL))
         toolStatus()
     }
 
@@ -317,9 +317,9 @@ struct MarkClip {
 
     private func editorStatus() {
         switch ui.editor {
-        case Int32(SAFEPDF_EDITOR_TEXT):
+        case Int32(LEANPDF_EDITOR_TEXT):
             status("Add text: click on the page to place a text box (font colour and size in the pop-over)")
-        case Int32(SAFEPDF_EDITOR_DRAW):
+        case Int32(LEANPDF_EDITOR_DRAW):
             status("Draw: drag on the page to draw (the strokes until Escape or the end of the mode form one drawing)")
         default:
             status("Add text / Draw off")
@@ -338,7 +338,7 @@ struct MarkClip {
     }
 
     /// The pressed toolbar tool (Toolbar.Mode.tool).
-    var pressedTool: UInt32 { safepdf_view_mode_tool(mode) }
+    var pressedTool: UInt32 { leanpdf_view_mode_tool(mode) }
 
     // MARK: highlights and notes
 
@@ -398,16 +398,16 @@ struct MarkClip {
     /// selection's highlight boxes (Marks.noteAnchor), which comments on the selection.
     func addNote(at v: CGPoint?) {
         guard let m = model, let t = text, let c = canvas else { return }
-        var anchor = Int32(SAFEPDF_ANCHOR_NONE)
+        var anchor = Int32(LEANPDF_ANCHOR_NONE)
         var page = c.currentPage
         var point: CGPoint? = nil
-        var quads: [safepdf_box] = []
+        var quads: [leanpdf_box] = []
         let selQs = t.selectionBoxes()
         let selPage = t.selection?.page ?? c.currentPage
         if let v, let (pg, p) = pagePoint(v) {
             let qs = pg == selPage ? selQs : []
             anchor = MarksModel.noteAnchor(sel: qs, click: p)
-            if anchor == Int32(SAFEPDF_ANCHOR_QUADS) {
+            if anchor == Int32(LEANPDF_ANCHOR_QUADS) {
                 page = selPage
                 quads = qs
             } else {
@@ -419,8 +419,8 @@ struct MarkClip {
             page = selPage
             quads = selQs
         }
-        var color = Int32(SAFEPDF_COLOR_YELLOW)
-        if anchor == Int32(SAFEPDF_ANCHOR_NONE), v == nil, let mk = selectedMark, c.isLaidOut(mk.page),
+        var color = Int32(LEANPDF_COLOR_YELLOW)
+        if anchor == Int32(LEANPDF_ANCHOR_NONE), v == nil, let mk = selectedMark, c.isLaidOut(mk.page),
            !mk.isNote, !mk.quads.isEmpty {
             // The edit bubble's Comment: the highlight's note, or a new one on its quads.
             let before = m.state.mark_count
@@ -440,16 +440,16 @@ struct MarkClip {
             return
         }
         _ = color
-        if anchor == Int32(SAFEPDF_ANCHOR_NONE) {
+        if anchor == Int32(LEANPDF_ANCHOR_NONE) {
             let ctr = pages?.centreAnchor().doc ?? CGPoint(x: c.visibleRect.midX, y: c.visibleRect.midY)
             if let (pg, p) = pagePoint(ctr) {
-                anchor = Int32(SAFEPDF_ANCHOR_POINT)
+                anchor = Int32(LEANPDF_ANCHOR_POINT)
                 page = pg
                 point = p
             }
         }
-        guard anchor != Int32(SAFEPDF_ANCHOR_NONE) else { return }
-        color = Int32(SAFEPDF_COLOR_YELLOW)
+        guard anchor != Int32(LEANPDF_ANCHOR_NONE) else { return }
+        color = Int32(LEANPDF_COLOR_YELLOW)
         switch m.addNote(page: page, color: color, text: "", anchor: anchor, point: point, quads: quads) {
         case .success(let id):
             markSel = id
@@ -500,10 +500,10 @@ struct MarkClip {
         noteEditor.close()
         noteOpen = nil
         switch m.noteClose(id, shown: shown) {
-        case Int32(SAFEPDF_NOTE_SAVE):
+        case Int32(LEANPDF_NOTE_SAVE):
             _ = m.setText(id, shown)
             status("note saved (\(shown.count) characters)")
-        case Int32(SAFEPDF_NOTE_DELETE):
+        case Int32(LEANPDF_NOTE_DELETE):
             deleteMark(id)
             status("empty note removed")
         default:
@@ -637,7 +637,7 @@ struct MarkClip {
     /// The move that puts a mark pasted at its own page coordinates inside page box `box`
     /// (CropBox, page space): none when it fits; else the least move, along an axis where it is
     /// larger than the box its left and top edges at the box's.
-    static func pasteOffset(_ mk: Mark, into box: safepdf_rat_box?) -> CGVector {
+    static func pasteOffset(_ mk: Mark, into box: leanpdf_rat_box?) -> CGVector {
         guard let box, let e = extent(mk) else { return CGVector(dx: 0, dy: 0) }
         let x0 = ZoomModel.double(box.llx), y0 = ZoomModel.double(box.lly)
         let x1 = ZoomModel.double(box.urx), y1 = ZoomModel.double(box.ury)
@@ -656,30 +656,30 @@ struct MarkClip {
     static func recreate(_ clip: MarkClip, page: Int, dx: Double, dy: Double,
                          in m: MarksModel) -> Result<UInt64, EditError> {
         let mk = clip.mark
-        func q(_ b: safepdf_box) -> safepdf_box {
-            safepdf_box(llx: b.llx + dx, lly: b.lly + dy, urx: b.urx + dx, ury: b.ury + dy)
+        func q(_ b: leanpdf_box) -> leanpdf_box {
+            leanpdf_box(llx: b.llx + dx, lly: b.lly + dy, urx: b.urx + dx, ury: b.ury + dy)
         }
         func p(_ v: CGPoint) -> CGPoint { CGPoint(x: Double(v.x) + dx, y: Double(v.y) + dy) }
         let rgb = (UInt32(mk.rgb.r) << 16) | (UInt32(mk.rgb.g) << 8) | UInt32(mk.rgb.b)
         switch mk.kind {
-        case Int32(SAFEPDF_MARK_HIGHLIGHT):
+        case Int32(LEANPDF_MARK_HIGHLIGHT):
             let quads = mk.quads.map(q)
             let r = m.addHighlight(page: page, color: mk.color, quads: quads)
             guard case .success = r, let cm = clip.comment else { return r }
             if case .failure(let e) = m.addNote(page: page, color: cm.color, text: cm.text,
-                                                anchor: Int32(SAFEPDF_ANCHOR_QUADS), point: nil, quads: quads) {
+                                                anchor: Int32(LEANPDF_ANCHOR_QUADS), point: nil, quads: quads) {
                 return .failure(e)
             }
             return r
-        case Int32(SAFEPDF_MARK_NOTE):
+        case Int32(LEANPDF_MARK_NOTE):
             if !mk.quads.isEmpty {
-                return m.addNote(page: page, color: mk.color, text: mk.text, anchor: Int32(SAFEPDF_ANCHOR_QUADS),
+                return m.addNote(page: page, color: mk.color, text: mk.text, anchor: Int32(LEANPDF_ANCHOR_QUADS),
                                  point: nil, quads: mk.quads.map(q))
             }
             guard let pt = mk.point else { return .failure(EditError(message: "the note has no anchor")) }
-            return m.addNote(page: page, color: mk.color, text: mk.text, anchor: Int32(SAFEPDF_ANCHOR_POINT),
+            return m.addNote(page: page, color: mk.color, text: mk.text, anchor: Int32(LEANPDF_ANCHOR_POINT),
                              point: p(pt), quads: [])
-        case Int32(SAFEPDF_MARK_FREETEXT):
+        case Int32(LEANPDF_MARK_FREETEXT):
             guard let pt = mk.point else { return .failure(EditError(message: "the text box has no position")) }
             return m.addFreeText(page: page, text: mk.text, at: p(pt), size: mk.size, rgb: rgb)
         default:
@@ -715,7 +715,7 @@ struct MarkClip {
             noteOpen = nil
         }
         let st = m.state
-        let undoKey = TextController.keyText(SAFEPDF_CMD_UNDO), redoKey = TextController.keyText(SAFEPDF_CMD_REDO)
+        let undoKey = TextController.keyText(LEANPDF_CMD_UNDO), redoKey = TextController.keyText(LEANPDF_CMD_REDO)
         if undo {
             status("undone (\(st.undo_depth) more to undo, \(st.redo_depth) to redo with \(redoKey))")
         } else {
@@ -879,7 +879,7 @@ struct MarkClip {
     /// A colour of the Add text / Draw pop-over: new marks of the mode, the selected mark of the
     /// mode's kind and an open text box take it (Viewer.edClick).
     func editorColor(_ rgb: UInt32) {
-        let draw = ui.editor == Int32(SAFEPDF_EDITOR_DRAW)
+        let draw = ui.editor == Int32(LEANPDF_EDITOR_DRAW)
         if draw { ui.ink_rgb = rgb } else {
             ui.ft_rgb = rgb
             ftEdit?.rgb = rgb
@@ -898,7 +898,7 @@ struct MarkClip {
             m.seal()
             sliding = true
         }
-        let draw = ui.editor == Int32(SAFEPDF_EDITOR_DRAW)
+        let draw = ui.editor == Int32(LEANPDF_EDITOR_DRAW)
         let mk = selectedMark
         if draw && row == 2 {
             ui.ink_opacity = value
@@ -933,17 +933,17 @@ struct MarkClip {
     func escape() -> Bool {
         let committed = commitFreeText()
         var opened: UInt32 = 0
-        if noteOpen != nil { opened |= UInt32(SAFEPDF_TRANSIENT_NOTE) }
-        if ui.picker != 0 { opened |= UInt32(SAFEPDF_TRANSIENT_PICKER) }
-        if ui.popover != 0 && model != nil { opened |= UInt32(SAFEPDF_TRANSIENT_HL_POP) }
-        if ui.ed_pop != 0 && ui.editor != Int32(SAFEPDF_EDITOR_NONE) && model != nil {
-            opened |= UInt32(SAFEPDF_TRANSIENT_ED_POP)
+        if noteOpen != nil { opened |= UInt32(LEANPDF_TRANSIENT_NOTE) }
+        if ui.picker != 0 { opened |= UInt32(LEANPDF_TRANSIENT_PICKER) }
+        if ui.popover != 0 && model != nil { opened |= UInt32(LEANPDF_TRANSIENT_HL_POP) }
+        if ui.ed_pop != 0 && ui.editor != Int32(LEANPDF_EDITOR_NONE) && model != nil {
+            opened |= UInt32(LEANPDF_TRANSIENT_ED_POP)
         }
-        let closes = safepdf_marks_escape_closes(opened)
-        if closes & UInt32(SAFEPDF_TRANSIENT_NOTE) != 0 { noteCloseWithoutSave(noteEditor.text) }
-        if closes & UInt32(SAFEPDF_TRANSIENT_PICKER) != 0 { ui.picker = 0 }
-        if closes & UInt32(SAFEPDF_TRANSIENT_HL_POP) != 0 { ui.popover = 0 }
-        if closes & UInt32(SAFEPDF_TRANSIENT_ED_POP) != 0 { ui.ed_pop = 0 }
+        let closes = leanpdf_marks_escape_closes(opened)
+        if closes & UInt32(LEANPDF_TRANSIENT_NOTE) != 0 { noteCloseWithoutSave(noteEditor.text) }
+        if closes & UInt32(LEANPDF_TRANSIENT_PICKER) != 0 { ui.picker = 0 }
+        if closes & UInt32(LEANPDF_TRANSIENT_HL_POP) != 0 { ui.popover = 0 }
+        if closes & UInt32(LEANPDF_TRANSIENT_ED_POP) != 0 { ui.ed_pop = 0 }
         ui.picker = 0
         text?.setSelection(nil)
         markSel = nil
@@ -976,7 +976,7 @@ struct MarkClip {
             placeBubble()
         }
         let pp = pagePoint(v)
-        if mode == SAFEPDF_MODE_DRAW.rawValue {
+        if mode == LEANPDF_MODE_DRAW.rawValue {
             route = .consumed
             if let (pg, p) = pp {
                 inkBegin(page: pg, p)
@@ -1015,7 +1015,7 @@ struct MarkClip {
         // clears the press point).
         if let (pg, p) = pp { press = (pg, Double(p.x), Double(p.y), v, clicks >= 2) }
         route = .text
-        if mode != SAFEPDF_MODE_TEXT.rawValue { t.pointerDown(at: v, clicks: clicks, shift: shift) }
+        if mode != LEANPDF_MODE_TEXT.rawValue { t.pointerDown(at: v, clicks: clicks, shift: shift) }
         placeBubble()
     }
 
@@ -1027,7 +1027,7 @@ struct MarkClip {
             if let p = press, hypot(v.x - p.view.x, v.y - p.view.y) > TextController.clickSlop {
                 press = (p.page, p.x, p.y, p.view, true)
             }
-            if mode != SAFEPDF_MODE_TEXT.rawValue {
+            if mode != LEANPDF_MODE_TEXT.rawValue {
                 text?.pointerDragged(at: v)
                 placeBubble()
             }
@@ -1052,13 +1052,13 @@ struct MarkClip {
                     text?.cancelPress()
                     return
                 }
-                if mode == SAFEPDF_MODE_TEXT.rawValue {
+                if mode == LEANPDF_MODE_TEXT.rawValue {
                     text?.cancelPress()
                     ftOpen(id: nil, page: p.page, pos: q, text: "", size: ui.ft_size, rgb: ui.ft_rgb)
                     return
                 }
             }
-            if mode != SAFEPDF_MODE_TEXT.rawValue { text?.pointerUp(at: v) }
+            if mode != LEANPDF_MODE_TEXT.rawValue { text?.pointerUp(at: v) }
             placeBubble()
         default: break
         }
@@ -1111,42 +1111,42 @@ struct MarkClip {
             picker.hide()
             return
         }
-        var selRects: [safepdf_box] = []
+        var selRects: [leanpdf_box] = []
         if let s = t.selection, !t.isPressing, let tr = c.transform(ofPage: s.page) {
             selRects = t.selectionBoxes().map { Self.canvasBox(tr.rect($0)) }
         }
         let mk = selectedMark
-        var markRects: [safepdf_box] = []
-        var edRects: [safepdf_box] = []
+        var markRects: [leanpdf_box] = []
+        var edRects: [leanpdf_box] = []
         if let mk, let tr = c.transform(ofPage: mk.page) {
             if mk.isHighlight { markRects = mk.quads.map { Self.canvasBox(tr.rect($0)) } }
             if mk.isEditor, let r = mk.rect { edRects = [Self.canvasBox(tr.rect(r))] }
         }
         var kind: Int32 = -1
-        var rects: [safepdf_box] = []
+        var rects: [leanpdf_box] = []
         if selRects.isEmpty && !edRects.isEmpty && ftEdit == nil && inkStroke == nil && moveFrom == nil {
-            kind = Int32(SAFEPDF_BUBBLE_EDITOR)
+            kind = Int32(LEANPDF_BUBBLE_EDITOR)
             rects = edRects
         } else {
-            kind = safepdf_marks_bubble_kind(selRects.isEmpty ? 0 : 1, markRects.isEmpty ? 0 : 1, ui.show_all)
-            rects = kind == Int32(SAFEPDF_BUBBLE_FLOAT) ? selRects : markRects
+            kind = leanpdf_marks_bubble_kind(selRects.isEmpty ? 0 : 1, markRects.isEmpty ? 0 : 1, ui.show_all)
+            rects = kind == Int32(LEANPDF_BUBBLE_FLOAT) ? selRects : markRects
         }
         guard kind >= 0, !rects.isEmpty else {
             bubble.hide()
             picker.hide()
             return
         }
-        var layout = safepdf_bubble_layout()
-        guard safepdf_marks_bubble_layout(kind, &layout) == 0 else { bubble.hide(); return }
+        var layout = leanpdf_bubble_layout()
+        guard leanpdf_marks_bubble_layout(kind, &layout) == 0 else { bubble.hide(); return }
         bubble.configure(kind: kind, layout: layout, markColor: mk?.color ?? hlColor, pickerOpen: ui.picker != 0)
         let size = bubble.fittingSize
         var area = Self.canvasBox(c.bounds)
-        var out = safepdf_box()
-        guard safepdf_marks_bubble_place(&rects, rects.count, Double(size.width), Double(size.height), &area, &out) == 1
+        var out = leanpdf_box()
+        guard leanpdf_marks_bubble_place(&rects, rects.count, Double(size.width), Double(size.height), &area, &out) == 1
         else { bubble.hide(); return }
         bubble.frame = CGRect(x: out.llx, y: out.lly, width: out.urx - out.llx, height: out.ury - out.lly)
         bubble.isHidden = false
-        if kind == Int32(SAFEPDF_BUBBLE_EDIT), ui.picker != 0 {
+        if kind == Int32(LEANPDF_BUBBLE_EDIT), ui.picker != 0 {
             picker.configurePicker(current: mk?.color ?? hlColor)
             let ps = picker.fittingSize
             let below = bubble.frame.maxY + 4
@@ -1159,8 +1159,8 @@ struct MarkClip {
     }
 
     /// A view rectangle as a canvas box (llx/lly = left/top, urx/ury = right/bottom; y down).
-    static func canvasBox(_ r: CGRect) -> safepdf_box {
-        safepdf_box(llx: Double(r.minX), lly: Double(r.minY), urx: Double(r.maxX), ury: Double(r.maxY))
+    static func canvasBox(_ r: CGRect) -> leanpdf_box {
+        leanpdf_box(llx: Double(r.minX), lly: Double(r.minY), urx: Double(r.maxX), ury: Double(r.maxY))
     }
 
     /// The kind of bubble shown (nil: none).
@@ -1206,10 +1206,10 @@ struct MarkClip {
             let tt = shift.map { PageTransform(ox: t.ox + t.ax * Double($0.width) + t.bx * Double($0.height),
                                                oy: t.oy + t.ay * Double($0.width) + t.by * Double($0.height),
                                                ax: t.ax, ay: t.ay, bx: t.bx, by: t.by) } ?? t
-            let changed = mk.state == Int32(SAFEPDF_MARK_SAVED_CHANGED) && !previewShown
+            let changed = mk.state == Int32(LEANPDF_MARK_SAVED_CHANGED) && !previewShown
             let drawn = !mk.isSaved || changed
             switch mk.kind {
-            case Int32(SAFEPDF_MARK_HIGHLIGHT):
+            case Int32(LEANPDF_MARK_HIGHLIGHT):
                 if drawn {
                     cg.saveGState()
                     cg.setBlendMode(.multiply)
@@ -1217,7 +1217,7 @@ struct MarkClip {
                     for q in mk.quads { cg.fill(c.pixelAligned(tt.rect(q))) }
                     cg.restoreGState()
                 }
-            case Int32(SAFEPDF_MARK_NOTE):
+            case Int32(LEANPDF_MARK_NOTE):
                 cg.saveGState()
                 cg.setStrokeColor(Self.anchorColor.cgColor)
                 cg.setLineWidth(1)
@@ -1231,7 +1231,7 @@ struct MarkClip {
                 if drawn && ftEdit?.id != mk.id { drawEditorMark(mk, tt, s, cg) }
             }
             if markSel == mk.id {
-                var boxes: [safepdf_box] = []
+                var boxes: [leanpdf_box] = []
                 if mk.isNote || mk.isEditor { if let r = mk.rect { boxes = [r] } } else { boxes = mk.quads }
                 cg.saveGState()
                 cg.setStrokeColor(Self.selColor.cgColor)
@@ -1311,7 +1311,7 @@ struct MarkClip {
 
 /// Menus of the highlight colours (the Edit menu's colour submenu, the context menu).
 @MainActor enum MarksMenus {
-    /// The five colours (Marks.Color.all) with swatch images; tag = SAFEPDF_COLOR_*.
+    /// The five colours (Marks.Color.all) with swatch images; tag = LEANPDF_COLOR_*.
     static func colorMenu(target: AnyObject?, action: Selector, current: Int32?) -> NSMenu {
         let menu = NSMenu(title: "Highlight Color")
         for (i, label) in MarksPalette.labels.enumerated() {
@@ -1337,7 +1337,7 @@ struct MarkClip {
     }
 }
 
-/// The note icon (Tk's `::safepdf::noteIcon`): a speech bubble in the note's colour with lines.
+/// The note icon (Tk's `::leanpdf::noteIcon`): a speech bubble in the note's colour with lines.
 @MainActor enum NoteIcon {
     static func draw(in r: CGRect, color: NSColor, cg: CGContext) {
         cg.saveGState()

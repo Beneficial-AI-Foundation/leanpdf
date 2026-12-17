@@ -1,16 +1,16 @@
-import SafePdf.Shell.App.Xfdf
+import LeanPdf.Shell.App.Xfdf
 
 /-!
 # XFDF import/export (tasks 9.5d, 9.11)
 
 Plan.md §6 Phase 9 ("Persistence — annotations inside the PDF": XFDF stays as import/export).
-The pure module `SafePdf.Shell.App.Xfdf` carries most checks as `#guard`s; this suite covers
+The pure module `LeanPdf.Shell.App.Xfdf` carries most checks as `#guard`s; this suite covers
 what needs files or large inputs:
 
 * round trip export → file → import on a store with highlights, notes, a highlight's comment
   and non-ASCII / non-BMP / control-character text: the identity on our marks (ids included);
 * the standard comment form (task 9.11): a highlight's comment is exported as `<contents>` and
-  a `<popup name="safepdf-mark-H-popup-C">` inside the `<highlight>`, with no `<text>` of its
+  a `<popup name="leanpdf-mark-H-popup-C">` inside the `<highlight>`, with no `<text>` of its
   own, and comes back with its id; 9.5d's form (a separate `<text>` with `coords`) is still
   imported, as is a foreign popup without our name (fresh id);
 * free text and ink (task 9.9): `<freetext>` with `<contents>` and `<defaultappearance>`,
@@ -25,11 +25,11 @@ what needs files or large inputs:
   a 9 MiB file, 100,000 attributes, 300,000 elements.
 -/
 
-namespace SafePdf.Tests.Xfdf
+namespace LeanPdf.Tests.Xfdf
 
-open SafePdf.Core.Raster.Geom (Pt Box)
-open SafePdf.Shell.App.Marks (Mark Color Store Kind Anchor)
-open SafePdf.Shell.App.Xfdf
+open LeanPdf.Core.Raster.Geom (Pt Box)
+open LeanPdf.Shell.App.Marks (Mark Color Store Kind Anchor)
+open LeanPdf.Shell.App.Xfdf
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) (detail : String := "") : IO Nat := do
@@ -126,7 +126,7 @@ def timed {α : Type} (f : Unit → α) : IO (α × Nat) := do
   return (r, t1 - t0)
 
 /-- Checks that `bytes` is refused with an error satisfying `ok`, within `quickMs`. -/
-def hostile (what : String) (bytes : ByteArray) (ok : SafePdf.Shell.App.Xfdf.Error → Bool) : IO Nat := do
+def hostile (what : String) (bytes : ByteArray) (ok : LeanPdf.Shell.App.Xfdf.Error → Bool) : IO Nat := do
   let (r, ms) ← timed fun _ => readXfdf {} bytes (pages := some 10)
   match r with
   | .ok _ => check s!"{what} refused" false "(accepted)"
@@ -174,22 +174,22 @@ def run : IO Nat := do
     let (_, ids2, dups2) := importItems s rep.items
     failures := failures + (← check "free text / ink re-import" (ids2.isEmpty && dups2 == 4))
   failures := failures + (← check "freetext element" ((xmlEd.splitOn (
-    "<freetext page=\"0\" rect=\"72.5,658.45,186.064,700.25\" name=\"safepdf-mark-1\" flags=\"print\" " ++
+    "<freetext page=\"0\" rect=\"72.5,658.45,186.064,700.25\" name=\"leanpdf-mark-1\" flags=\"print\" " ++
     "date=\"D:20261120120000Z\"><contents>Typed &lt;b&gt; &amp; &quot;q&quot; ✓\nsecond line</contents>" ++
     "<defaultappearance>/Helv 14 Tf 0.8431 0 0.1333 rg</defaultappearance></freetext>")).length == 2) xmlEd)
   failures := failures + (← check "ink element" ((xmlEd.splitOn "\n").any (·.startsWith
-    "<ink page=\"1\" rect=\"2,2,43,38.5\" color=\"#0060DF\" name=\"safepdf-mark-3\" flags=\"print\" date=\"D:20261120120000Z\" width=\"3\" opacity=\"0.4\"><inklist><gesture>10,10;20.25,30;40,35.5</gesture><gesture>5,5</gesture></inklist></ink>")))
+    "<ink page=\"1\" rect=\"2,2,43,38.5\" color=\"#0060DF\" name=\"leanpdf-mark-3\" flags=\"print\" date=\"D:20261120120000Z\" width=\"3\" opacity=\"0.4\"><inklist><gesture>10,10;20.25,30;40,35.5</gesture><gesture>5,5</gesture></inklist></ink>")))
   -- 1b. The standard comment form (task 9.11): mark 4 is the comment of highlight 3.
   let hl3 := (xml.splitOn "\n").find? (·.startsWith "<highlight page=\"3\"")
   failures := failures + (← check "comment inside its highlight" (hl3.any fun l =>
       l.endsWith ("><contents>its comment</contents><popup page=\"3\" rect=\"10,10,20,20\" " ++
-        "name=\"safepdf-mark-3-popup-4\" open=\"no\"/></highlight>")) s!"{hl3}")
+        "name=\"leanpdf-mark-3-popup-4\" open=\"no\"/></highlight>")) s!"{hl3}")
   failures := failures + (← check "no separate comment element"
-    (!(xml.splitOn "name=\"safepdf-mark-4\"").length > 1 && (xml.splitOn "<text ").length == 4))
+    (!(xml.splitOn "name=\"leanpdf-mark-4\"").length > 1 && (xml.splitOn "<text ").length == 4))
   -- 9.5d's form of the same store (the comment as `<text coords>`) imports to the same marks.
   let oldForm := "<xfdf xmlns='http://ns.adobe.com/xfdf/'><annots>" ++
-    "<highlight page='3' rect='10,10,20,20' color='#53FFBC' name='safepdf-mark-3' coords='10,20,20,20,10,10,20,10'/>" ++
-    "<text page='3' rect='20,0,40,20' color='#53FFBC' name='safepdf-mark-4' icon='Comment' " ++
+    "<highlight page='3' rect='10,10,20,20' color='#53FFBC' name='leanpdf-mark-3' coords='10,20,20,20,10,10,20,10'/>" ++
+    "<text page='3' rect='20,0,40,20' color='#53FFBC' name='leanpdf-mark-4' icon='Comment' " ++
     "coords='10,20,20,20,10,10,20,10'><contents>its comment</contents></text></annots></xfdf>"
   match readXfdf {} oldForm.toUTF8 (pages := some 5) with
   | .ok rep =>
@@ -201,13 +201,13 @@ def run : IO Nat := do
   | .error e => failures := failures + (← check "9.5d comment form imports" false e.message)
   -- A foreign popup name (or none) gives the comment a fresh id; a popup with our name for
   -- another highlight is not taken.
-  let foreign := "<xfdf><annots><highlight page='0' coords='0,1,1,1,0,0,1,0' name='safepdf-mark-7'>" ++
-    "<contents>c</contents><popup page='0' rect='0,0,1,1' name='safepdf-mark-8-popup-20'/></highlight>" ++
+  let foreign := "<xfdf><annots><highlight page='0' coords='0,1,1,1,0,0,1,0' name='leanpdf-mark-7'>" ++
+    "<contents>c</contents><popup page='0' rect='0,0,1,1' name='leanpdf-mark-8-popup-20'/></highlight>" ++
     "<highlight page='0' coords='0,2,1,2,0,0,1,0'><contents>d</contents><popup name='x'/></highlight>" ++
     "</annots></xfdf>"
   match readXfdf {} foreign.toUTF8 with
   | .ok rep => failures := failures + (← check "foreign popup names"
-      ((importItems {} rep.items).2.1 == [7, 8, 9, 10] && rep.items.all (·.name != some "safepdf-mark-20")))
+      ((importItems {} rep.items).2.1 == [7, 8, 9, 10] && rep.items.all (·.name != some "leanpdf-mark-20")))
   | .error e => failures := failures + (← check "foreign popup names" false e.message)
   -- A page beyond the document is skipped, not an error (the highlight on page 3 with its
   -- comment is one element).
@@ -257,4 +257,4 @@ def run : IO Nat := do
     fun | .notUtf8 => true | _ => false)
   return failures
 
-end SafePdf.Tests.Xfdf
+end LeanPdf.Tests.Xfdf

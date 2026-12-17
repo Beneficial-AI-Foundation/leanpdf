@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 
 /-!
 # Encrypted documents (task 4.3b; Plan.md §6 Phase 4, ISO 32000-2 §7.6)
@@ -41,10 +41,10 @@ Task 4.6:
   decrypted; the file opens strictly.
 -/
 
-namespace SafePdf.Tests.Crypt
+namespace LeanPdf.Tests.Crypt
 
-open SafePdf
-open SafePdf.Core
+open LeanPdf
+open LeanPdf.Core
 
 /-- The test files' directory. -/
 def dir : System.FilePath := "SRC" / "TEST" / "adversarial" / "encrypted"
@@ -254,4 +254,4 @@ def run : IO Nat := do
   f := f + (← runSig "sig-aesv2.pdf")
   return f
 
-end SafePdf.Tests.Crypt
+end LeanPdf.Tests.Crypt

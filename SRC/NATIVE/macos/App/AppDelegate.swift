@@ -4,10 +4,10 @@
 // (application menu, NSOpenPanel, the bundle's open-with).
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
-    SafePdfCommandTarget
+    LeanPdfCommandTarget
 {
     /// The running delegate (window controllers forward app-level commands to it).
     static weak var shared: AppDelegate?
@@ -25,13 +25,13 @@ import SafePdfC
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let (menu, _) = MainMenu.build() else {
-            Sheets.error("SafePDF cannot start", detail: "The menu tables could not be read from the core.", on: nil)
+            Sheets.error("LeanPDF cannot start", detail: "The menu tables could not be read from the core.", on: nil)
             NSApp.terminate(nil)
             return
         }
         NSApp.mainMenu = menu
         if let problem = Core.configureWorker() {
-            Sheets.error("SafePDF cannot render documents", detail: problem, on: nil)
+            Sheets.error("LeanPDF cannot render documents", detail: problem, on: nil)
         }
         let wc = ensureWindow()
         wc.showWindow(nil)
@@ -47,7 +47,7 @@ import SafePdfC
         pending = []
     }
 
-    /// Files from Finder, the Dock or `open -a SafePDF FILE` (one window: the first file).
+    /// Files from Finder, the Dock or `open -a LeanPDF FILE` (one window: the first file).
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first else { return }
         if !launched {
@@ -89,7 +89,7 @@ import SafePdfC
     /// Application-level commands (Open, Quit, About), also when no window is open.
     func perform(_ cmd: Int) {
         switch cmd {
-        case Commands.id(SAFEPDF_CMD_OPEN_FILE):
+        case Commands.id(LEANPDF_CMD_OPEN_FILE):
             let wc = ensureWindow()
             wc.showWindow(nil)
             // The unsaved-marks question comes before the panel (Viewer.openDialog).
@@ -97,9 +97,9 @@ import SafePdfC
                 guard go, let wc else { return }
                 Sheets.openPDF(on: wc.window) { [weak wc] url in wc?.openConfirmed(url) }
             }
-        case Commands.id(SAFEPDF_CMD_QUIT):
+        case Commands.id(LEANPDF_CMD_QUIT):
             NSApp.terminate(nil)
-        case Commands.id(SAFEPDF_CMD_ABOUT):
+        case Commands.id(LEANPDF_CMD_ABOUT):
             // Task 19.8 (LIN-5): the version is Menu.appVersion, not the bundle's (the build
             // number is left out); the credits name the licence and link the source and store.
             NSApp.orderFrontStandardAboutPanel(options: [
@@ -135,16 +135,16 @@ import SafePdfC
         return s
     }
 
-    @objc func performSafePdfCommand(_ sender: Any?) {
+    @objc func performLeanPdfCommand(_ sender: Any?) {
         let cmd = (sender as? NSMenuItem)?.tag ?? -1
         if isEnabled(cmd) { perform(cmd) }
     }
 
-    @objc func performSafePdfAction(_ sender: Any?) {}
+    @objc func performLeanPdfAction(_ sender: Any?) {}
 
     /// Without a document window: the exported rule for "no document" (Open, Quit, About).
     private func isEnabled(_ cmd: Int) -> Bool {
-        guard Commands.implemented.contains(cmd), let st = Chrome.states(safepdf_ctx()),
+        guard Commands.implemented.contains(cmd), let st = Chrome.states(leanpdf_ctx()),
               cmd >= 0, cmd < st.commandEnabled.count else { return false }
         return st.commandEnabled[cmd]
     }

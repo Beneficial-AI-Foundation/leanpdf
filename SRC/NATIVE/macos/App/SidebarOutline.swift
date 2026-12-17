@@ -1,13 +1,13 @@
 // SidebarOutline.swift — the outline panel and the tree both tree panels use (task 11.3d2; the
 // Tk viewer's outline panel, task 9.7). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §2
 // ("NSOutlineView outline"); SRC/DOC/viewer.md "Outline panel". The outline comes from the worker
-// (safepdf_doc_outline, at the current-page priority); its rows become a tree by Sidebar.rows
+// (leanpdf_doc_outline, at the current-page priority); its rows become a tree by Sidebar.rows
 // (each row's parent) and start expanded as Sidebar.initialOpen says (a positive /Count); long
 // titles wrap; clicking a title activates its destination (the window's jump, recorded in the
 // history) and marks the row. The Tk viewer has no current-section highlight; neither has this.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 /// A row of a tree panel (the outline's entries, the layers' rows): its index in the flat
 /// list, its children and whether it starts open.
@@ -56,8 +56,8 @@ final class OutlinePanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
     private(set) var nodes: [TreeNode] = []
     /// Activates an outline item's action (the window: jump, or what the item is).
     var onActivate: ((NavAction) -> Void)?
-    private var request: (doc: Document, id: safepdf_request_id)?
-    static let column = NSUserInterfaceItemIdentifier("org.safe-pdf.outline.title")
+    private var request: (doc: Document, id: leanpdf_request_id)?
+    static let column = NSUserInterfaceItemIdentifier("org.leanpdf.outline.title")
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -90,7 +90,7 @@ final class OutlinePanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
     /// Requests the outline of `doc` (nil: none); `done(hasOutline)` runs once it arrived (or
     /// failed: no outline).
     func load(_ doc: Document?, done: @escaping @MainActor (Bool) -> Void) {
-        if let r = request { safepdf_doc_cancel(r.doc.handle, r.id) }
+        if let r = request { leanpdf_doc_cancel(r.doc.handle, r.id) }
         request = nil
         setRows([])
         guard let doc else { done(false); return }
@@ -101,7 +101,7 @@ final class OutlinePanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
             done(!(rows ?? []).isEmpty)
         }
         let ctx = Unmanaged.passRetained(ticket).toOpaque()
-        let id = safepdf_doc_outline(doc.handle, Int32(SAFEPDF_PRIO_CURRENT), DispatchQueue.main,
+        let id = leanpdf_doc_outline(doc.handle, Int32(LEANPDF_PRIO_CURRENT), DispatchQueue.main,
                                      Self.callback, ctx)
         if id == 0 {
             Unmanaged<OutlineTicket>.fromOpaque(ctx).release()
@@ -112,9 +112,9 @@ final class OutlinePanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
     }
 
     /// The C callback: runs on the main queue.
-    private static let callback: safepdf_outline_fn = { context, _, status, _, outline in
+    private static let callback: leanpdf_outline_fn = { context, _, status, _, outline in
         var rows: [OutlineRow]? = nil
-        if status == SAFEPDF_STATUS_OK, let o = outline, let items = o.pointee.items {
+        if status == LEANPDF_STATUS_OK, let o = outline, let items = o.pointee.items {
             var rs: [OutlineRow] = []
             for i in 0..<o.pointee.count {
                 let it = items[i]
@@ -123,7 +123,7 @@ final class OutlinePanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
             }
             rows = rs
         }
-        safepdf_free_outline(outline)
+        leanpdf_free_outline(outline)
         guard let context else { return }
         let bits = UInt(bitPattern: context)
         let copied = rows
@@ -185,7 +185,7 @@ final class OutlinePanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let n = item as? TreeNode, rows.indices.contains(n.index) else { return nil }
-        let id = NSUserInterfaceItemIdentifier("org.safe-pdf.outline.cell")
+        let id = NSUserInterfaceItemIdentifier("org.leanpdf.outline.cell")
         let cell = (outlineView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView) ?? {
             let c = NSTableCellView()
             c.identifier = id

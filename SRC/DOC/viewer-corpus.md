@@ -25,21 +25,21 @@ takes about 5 minutes on the sandbox (8 cores, one file at a time).
 
 * Every file gets its **own Xvfb** (display `:140`–`:199`, the first free one; the script never
   uses `$DISPLAY`, so a stale `:99` does not matter, and never `xvfb-run`) and is killed after
-  the file. The viewer runs at `SAFEPDF_VIEWER_GEOMETRY=1600x1000` in the continuous view
-  (`SAFEPDF_VIEWER_VIEW=continuous`), Automatic Zoom (125 % on the corpus' Letter/A4 pages
+  the file. The viewer runs at `LEANPDF_VIEWER_GEOMETRY=1600x1000` in the continuous view
+  (`LEANPDF_VIEWER_VIEW=continuous`), Automatic Zoom (125 % on the corpus' Letter/A4 pages
   with the outline sidebar open), substitute fonts on (the default).
 * The driver is a small Tcl script run by `wish` on the same display. It reaches the viewer's
   interpreter with Tk's **`send`** (the viewer registers as Tk application `tk`) and only
   evaluates what a user's input would cause: `.menubar.go invoke {Next page}`, `event generate`
   of keys and clicks, the find bar, the context menu, Ctrl+S / Ctrl+W.
-* It **instruments** the viewer from the outside: `::safepdf::emit` — the single Tcl command
+* It **instruments** the viewer from the outside: `::leanpdf::emit` — the single Tcl command
   through which every Tk event reaches the Lean code — is renamed and wrapped by a procedure
   that times each event (`clock microseconds`), and execution traces on `image` and `.c` note
-  which page photos (`image create photo ::safepdf::pgN`) or render-error texts (canvas items
+  which page photos (`image create photo ::leanpdf::pgN`) or render-error texts (canvas items
   tagged `perr eN`) each event created. Before task 8.8 rendering was synchronous, so the
   event time was the time-to-display and the time the window was blocked. Since 8.8 pages are
   rendered on worker threads and shown by a later `poll` event; the viewer records each page's
-  time from the request of its render to its display in `::safepdf::ttd(N)`, which the
+  time from the request of its render to its display in `::leanpdf::ttd(N)`, which the
   wrapper logs with the event, and that is the page's time-to-display; the event times now
   only say how long the window was blocked (`max event`).
 * `File > Open` is answered by the driver (`tk_getOpenFile` is replaced in the viewer's
@@ -68,7 +68,7 @@ takes about 5 minutes on the sandbox (8 cores, one file at a time).
   (status `highlighted`, the photo's paper pixel under it `255 255 152`); a right click left of
   it, `Add note...` in the context menu, a note text with Tcl metacharacters and `ü`, Save in
   the popup (status `note saved`); the title starts with `* `; Ctrl+S (status `saved …` to
-  `FILE-annotated.pdf`); Ctrl+W (title back to `SafePDF`); `File > Open` the saved file: the
+  `FILE-annotated.pdf`); Ctrl+W (title back to `LeanPDF`); `File > Open` the saved file: the
   status must report ≥ 2 saved marks and, on the hit's page, the paper under the highlight is
   yellow again (now drawn by the renderer from the appearance stream); Ctrl+W, Quit. The
   script then runs `qpdf --check` on the saved file and checks that the original is a
@@ -78,7 +78,7 @@ takes about 5 minutes on the sandbox (8 cores, one file at a time).
 
 * `send` must work: Tk refuses it when the X server's access control is off (`xhost +`); the
   private Xvfb started here has it on. Since task 8.7 the viewer deletes `send` at start-up
-  unless the test hook `SAFEPDF_VIEWER_DRIVE=1` is set, which this script sets. Since task
+  unless the test hook `LEANPDF_VIEWER_DRIVE=1` is set, which this script sets. Since task
   17.4a that hook exists only in the test executable `viewer-test`, which this script runs; the
   shipped `viewer` always deletes `send`.
 * Times are wall-clock on a shared machine (the sandbox: 8 cores, one viewer at a time); they
@@ -140,7 +140,7 @@ the threshold is left at 1 GiB on purpose (see *Findings*, F1).
 
 * **F1 — 1.4 GiB peak on one page (memory).** `arxiv-2501.12948.pdf` page 16 holds one
   DCT image of **11881×7646** RGB (90 Mpx, 272 MB decoded). Rendering that page alone
-  (`SAFEPDF_PAGE=16 inspect --view raster`) peaks at **1,203 MiB RSS** at 72, 90 and 150 dpi
+  (`LEANPDF_PAGE=16 inspect --view raster`) peaks at **1,203 MiB RSS** at 72, 90 and 150 dpi
   alike (every other page of the file: 53–58 MiB), so the image is decoded at full resolution
   regardless of the output size and held in several full-size copies. In the viewer the
   page takes 1.0 s and VmHWM jumps from 201 MiB to 1,413 MiB while pages 11–20 are visited.
@@ -151,7 +151,7 @@ the threshold is left at 1 GiB on purpose (see *Findings*, F1).
 * **F2 — slow vector pages (not hangs).** Ten pages take over 1 s, the slowest
   `arxiv-2307.09288` p25 3.39 s, `arxiv-2210.00002` p36 2.28 s / p31 1.91 s,
   `arxiv-1303.5076` p22 1.78 s / p23 1.76 s, `arxiv-2112.10752` p32 1.31 s. The core alone
-  gives the same (`SAFEPDF_PAGE=25 SAFEPDF_DPI=125 inspect --view raster
+  gives the same (`LEANPDF_PAGE=25 LEANPDF_DPI=125 inspect --view raster
   SRC/TEST/corpus/files/arxiv-2307.09288.pdf` → 2.75 s; `arxiv-2210.00002` p36 2.27 s;
   `arxiv-1303.5076` p22 1.33 s), so it is renderer cost (M7 work), not the shell. Because
   rendering is synchronous, the window is frozen for that time (SRC/DOC/viewer.md, "Not done:
@@ -170,8 +170,8 @@ the threshold is left at 1 GiB on purpose (see *Findings*, F1).
   access check admits can evaluate arbitrary Tcl in it (`exec` included) — this script relies
   on exactly that. A PDF cannot reach it, so it is outside the threat model of the core, but a
   shell meant to be safe could `rename send {}` in `Viewer.setupScript` unless a test hook asks for it; this script would then need such a
-  hook (e.g. keep `send` only when `SAFEPDF_VIEWER_DRIVE=1`). **Fixed by 8.7:** `send` is deleted
-  unless `SAFEPDF_VIEWER_DRIVE=1`; X resources can no longer set script-valued widget options
+  hook (e.g. keep `send` only when `LEANPDF_VIEWER_DRIVE=1`). **Fixed by 8.7:** `send` is deleted
+  unless `LEANPDF_VIEWER_DRIVE=1`; X resources can no longer set script-valued widget options
   either (SRC/DOC/viewer.md, "No Tcl from other X clients").
 * No crash, no hang, no render error, no stderr output, no failed session step. The encrypted
   NTSB file (AES-256, R6) saves by incremental update (9.5f) and reopens with its marks.

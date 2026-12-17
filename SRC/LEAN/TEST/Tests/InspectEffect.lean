@@ -1,6 +1,6 @@
-import SafePdf.Api
-import SafePdf.Shell.Inspect
-import SafePdf.Shell.Run
+import LeanPdf.Api
+import LeanPdf.Shell.Inspect
+import LeanPdf.Shell.Run
 
 /-!
 # The inspector over the effect layer (task 17.4c)
@@ -23,9 +23,9 @@ buffers, and checks the grant flow:
   and a font read after startup.
 -/
 
-namespace SafePdf.Tests.InspectEffect
+namespace LeanPdf.Tests.InspectEffect
 
-open SafePdf SafePdf.Shell SafePdf.Shell.Effect
+open LeanPdf LeanPdf.Shell LeanPdf.Shell.Effect
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -125,15 +125,15 @@ def run : IO Nat := do
   -- `--version` (LIN-9): exit 0, the app's version on stdout
   let (code, _, out, _) ← runInspect ["--version"]
   f := f + (← check s!"version: exit 0 and the app's version (got {code}, {out})"
-    (code == 0 && out == s!"inspect (SafePDF) {App.Menu.appVersion}\n"))
+    (code == 0 && out == s!"inspect (LeanPDF) {App.Menu.appVersion}\n"))
   -- refusals: what the inspector never does
   let ctx ← Run.Ctx.new Run.Backend.default { args := [fixture], cliOutputs := true }
   let refused (p : App Unit) : IO Bool :=
     ctx.run (App.tryCatch (do p; pure false) fun _ => pure true)
   f := f + (← check "forged output grant refused"
-    (← refused (Cli.writeFile ⟨"/tmp/safepdf-forged", .cliOutput⟩ "x".toUTF8)))
+    (← refused (Cli.writeFile ⟨"/tmp/leanpdf-forged", .cliOutput⟩ "x".toUTF8)))
   f := f + (← check "output grant of an unnamed path refused"
-    (← refused (discard <| Cli.outputGrant "/tmp/safepdf-unnamed")))
+    (← refused (discard <| Cli.outputGrant "/tmp/leanpdf-unnamed")))
   f := f + (← check "the input's read grant is not writable"
     (← refused (do Cli.writeFile (← App.perform (.cliGrant fixture false)) "x".toUTF8)))
   f := f + (← check "font read after startup refused"
@@ -142,4 +142,4 @@ def run : IO Nat := do
     ((← ctx.state.get).mon.refusals == 4))
   return f
 
-end SafePdf.Tests.InspectEffect
+end LeanPdf.Tests.InspectEffect

@@ -1,8 +1,8 @@
 // TextStore.swift — the per-document cache of page text indexes and links for selection, find
 // and links (task 11.3d1). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §3 decisions 1, 2 and 4:
-// indexes and links come from the confined worker (safepdf_doc_page_index / safepdf_doc_links,
-// callbacks on the main queue); each index becomes one immutable `safepdf_select_page` handle
-// (safepdf_select_page_new) that every selection and search query uses.
+// indexes and links come from the confined worker (leanpdf_doc_page_index / leanpdf_doc_links,
+// callbacks on the main queue); each index becomes one immutable `leanpdf_select_page` handle
+// (leanpdf_select_page_new) that every selection and search query uses.
 //
 // Requests are asynchronous; a page's request is made once and every caller waiting for it is
 // told when it ends. An index that failed is kept as failed (the page has no text for this
@@ -11,7 +11,7 @@
 // not re-request a cancelled index forever).
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 /// A page's selection handle (one reference owned; released with the object), plus the glyph
 /// boxes and line count of its index (the self-test's coverage checks).
@@ -19,21 +19,21 @@ import SafePdfC
     nonisolated(unsafe) let handle: OpaquePointer
     let cellCount: Int
     /// The cells' boxes in page space (reading order).
-    let boxes: [safepdf_box]
+    let boxes: [leanpdf_box]
 
-    init(handle: OpaquePointer, boxes: [safepdf_box]) {
+    init(handle: OpaquePointer, boxes: [leanpdf_box]) {
         self.handle = handle
         self.boxes = boxes
-        cellCount = safepdf_select_cell_count(handle)
+        cellCount = leanpdf_select_cell_count(handle)
     }
 
-    deinit { safepdf_select_page_release(handle) }
+    deinit { leanpdf_select_page_release(handle) }
 }
 
-/// One link of a page, copied out of its `safepdf_link_list`.
+/// One link of a page, copied out of its `leanpdf_link_list`.
 struct LinkInfo {
-    let box: safepdf_box
-    let kind: safepdf_action_kind
+    let box: leanpdf_box
+    let kind: leanpdf_action_kind
     let page: Int
     let left: Double?
     let top: Double?
@@ -43,10 +43,10 @@ struct LinkInfo {
 /// A page's links: the C list (owned; freed with the object: the C calls on links read it) and
 /// a Swift copy.
 @MainActor final class PageLinks {
-    nonisolated(unsafe) let list: UnsafeMutablePointer<safepdf_link_list>
+    nonisolated(unsafe) let list: UnsafeMutablePointer<leanpdf_link_list>
     let links: [LinkInfo]
 
-    init(taking list: UnsafeMutablePointer<safepdf_link_list>) {
+    init(taking list: UnsafeMutablePointer<leanpdf_link_list>) {
         self.list = list
         var ls: [LinkInfo] = []
         if let p = list.pointee.links {
@@ -60,10 +60,10 @@ struct LinkInfo {
         links = ls
     }
 
-    /// The link at page point (x, y) (Links.linkAt through safepdf_select_link_at).
+    /// The link at page point (x, y) (Links.linkAt through leanpdf_select_link_at).
     func index(at x: Double, _ y: Double) -> Int? {
         var i = 0
-        return safepdf_select_link_at(list, x, y, &i) == 0 && i < links.count ? i : nil
+        return leanpdf_select_link_at(list, x, y, &i) == 0 && i < links.count ? i : nil
     }
 
     /// Links.describe of link `i` with the document's page labels.
@@ -71,11 +71,11 @@ struct LinkInfo {
         guard i >= 0, i < links.count, let p = list.pointee.links else { return "" }
         var action = p[i].action
         return PageText.withCStrings(labels) { ptrs, n in
-            Core.take(safepdf_select_link_describe(&action, ptrs, n, pages))
+            Core.take(leanpdf_select_link_describe(&action, ptrs, n, pages))
         } ?? ""
     }
 
-    deinit { safepdf_free_links(list) }
+    deinit { leanpdf_free_links(list) }
 }
 
 /// How a request for a page's data ended.
@@ -87,9 +87,9 @@ enum TextOutcome<T> {
 
 /// Who gets a request's result (retained across the C call, released once by the callback).
 @MainActor final class TextTicket {
-    let deliver: @MainActor (safepdf_status, String?, UInt) -> Void
+    let deliver: @MainActor (leanpdf_status, String?, UInt) -> Void
 
-    init(deliver: @escaping @MainActor (safepdf_status, String?, UInt) -> Void) { self.deliver = deliver }
+    init(deliver: @escaping @MainActor (leanpdf_status, String?, UInt) -> Void) { self.deliver = deliver }
 }
 
 /// The text indexes and links of one document's pages.
@@ -104,10 +104,10 @@ enum TextOutcome<T> {
     }
 
     private var indexes: [Int: Slot<SelectPage>] = [:]
-    private var indexInflight: [Int: (id: safepdf_request_id, priority: Int32)] = [:]
+    private var indexInflight: [Int: (id: leanpdf_request_id, priority: Int32)] = [:]
     private var indexWaiters: [Int: [(TextOutcome<SelectPage>) -> Void]] = [:]
     private var linkLists: [Int: Slot<PageLinks>] = [:]
-    private var linkInflight: [Int: (id: safepdf_request_id, priority: Int32)] = [:]
+    private var linkInflight: [Int: (id: leanpdf_request_id, priority: Int32)] = [:]
     private var linkWaiters: [Int: [(TextOutcome<PageLinks>) -> Void]] = [:]
 
     /// Called when a page's index arrived (ready or failed): the page view redraws it.
@@ -121,8 +121,8 @@ enum TextOutcome<T> {
     /// Drops everything of the previous document and cancels its requests.
     func reset(_ doc: Document?) {
         if let old = document {
-            for (_, r) in indexInflight { safepdf_doc_cancel(old.handle, r.id) }
-            for (_, r) in linkInflight { safepdf_doc_cancel(old.handle, r.id) }
+            for (_, r) in indexInflight { leanpdf_doc_cancel(old.handle, r.id) }
+            for (_, r) in linkInflight { leanpdf_doc_cancel(old.handle, r.id) }
         }
         epoch += 1
         let iw = indexWaiters, lw = linkWaiters
@@ -142,8 +142,8 @@ enum TextOutcome<T> {
     /// come), keeping what arrived.
     func cancelAll() {
         guard let doc = document else { return }
-        for (_, r) in indexInflight { safepdf_doc_cancel(doc.handle, r.id) }
-        for (_, r) in linkInflight { safepdf_doc_cancel(doc.handle, r.id) }
+        for (_, r) in indexInflight { leanpdf_doc_cancel(doc.handle, r.id) }
+        for (_, r) in linkInflight { leanpdf_doc_cancel(doc.handle, r.id) }
     }
 
     // MARK: indexes
@@ -179,30 +179,30 @@ enum TextOutcome<T> {
         if let then { indexWaiters[page, default: []].append(then) }
         if let r = indexInflight[page] {
             if priority < r.priority {
-                safepdf_doc_raise(doc.handle, r.id, priority)
+                leanpdf_doc_raise(doc.handle, r.id, priority)
                 indexInflight[page] = (r.id, priority)
             }
             return
         }
         let e = epoch
         let ticket = TextTicket { [weak self] status, error, bits in
-            let index = UnsafeMutablePointer<safepdf_page_index>(bitPattern: bits)
+            let index = UnsafeMutablePointer<leanpdf_page_index>(bitPattern: bits)
             guard let self, self.epoch == e else {
-                safepdf_free_page_index(index)
+                leanpdf_free_page_index(index)
                 return
             }
             self.indexDone(page, status: status, error: error, index: index)
         }
         let ctx = Unmanaged.passRetained(ticket).toOpaque()
         // Under the document's layers state, as the renders (Tk `applyLayers`; nil: default).
-        let id: safepdf_request_id
+        let id: leanpdf_request_id
         if let layers = doc.layers {
             id = layers.withC { st in
-                safepdf_doc_page_index(doc.handle, page, st, priority, DispatchQueue.main,
+                leanpdf_doc_page_index(doc.handle, page, st, priority, DispatchQueue.main,
                                        TextStore.indexCallback, ctx)
             }
         } else {
-            id = safepdf_doc_page_index(doc.handle, page, nil, priority, DispatchQueue.main,
+            id = leanpdf_doc_page_index(doc.handle, page, nil, priority, DispatchQueue.main,
                                         TextStore.indexCallback, ctx)
         }
         if id == 0 {
@@ -215,14 +215,14 @@ enum TextOutcome<T> {
         indexInflight[page] = (id, priority)
     }
 
-    private func indexDone(_ page: Int, status: safepdf_status, error: String?,
-                           index: UnsafeMutablePointer<safepdf_page_index>?) {
+    private func indexDone(_ page: Int, status: leanpdf_status, error: String?,
+                           index: UnsafeMutablePointer<leanpdf_page_index>?) {
         indexInflight[page] = nil
         let outcome: TextOutcome<SelectPage>
-        if status == SAFEPDF_STATUS_OK, let index {
+        if status == LEANPDF_STATUS_OK, let index {
             var err: UnsafeMutablePointer<CChar>? = nil
-            if let h = safepdf_select_page_new(index, &err) {
-                var boxes: [safepdf_box] = []
+            if let h = leanpdf_select_page_new(index, &err) {
+                var boxes: [leanpdf_box] = []
                 if let cells = index.pointee.cells {
                     boxes.reserveCapacity(index.pointee.cell_count)
                     for i in 0..<index.pointee.cell_count { boxes.append(cells[i].box) }
@@ -235,12 +235,12 @@ enum TextOutcome<T> {
                 indexes[page] = .failed(msg)
                 outcome = .failed(msg)
             }
-            safepdf_free_page_index(index)
-        } else if status == SAFEPDF_STATUS_CANCELLED {
-            safepdf_free_page_index(index)
+            leanpdf_free_page_index(index)
+        } else if status == LEANPDF_STATUS_CANCELLED {
+            leanpdf_free_page_index(index)
             outcome = .cancelled // not cached: a later request asks again
         } else {
-            safepdf_free_page_index(index)
+            leanpdf_free_page_index(index)
             let msg = error ?? "the page text could not be read"
             indexes[page] = .failed(msg)
             outcome = .failed(msg)
@@ -251,9 +251,9 @@ enum TextOutcome<T> {
     }
 
     /// The C callback: runs on the main queue (the queue passed above).
-    private static let indexCallback: safepdf_page_index_fn = { context, _, status, error, index in
+    private static let indexCallback: leanpdf_page_index_fn = { context, _, status, error, index in
         guard let context else {
-            safepdf_free_page_index(index)
+            leanpdf_free_page_index(index)
             return
         }
         let text = error.map { String(cString: $0) }
@@ -290,22 +290,22 @@ enum TextOutcome<T> {
         if let then { linkWaiters[page, default: []].append(then) }
         if let r = linkInflight[page] {
             if priority < r.priority {
-                safepdf_doc_raise(doc.handle, r.id, priority)
+                leanpdf_doc_raise(doc.handle, r.id, priority)
                 linkInflight[page] = (r.id, priority)
             }
             return
         }
         let e = epoch
         let ticket = TextTicket { [weak self] status, error, bits in
-            let list = UnsafeMutablePointer<safepdf_link_list>(bitPattern: bits)
+            let list = UnsafeMutablePointer<leanpdf_link_list>(bitPattern: bits)
             guard let self, self.epoch == e else {
-                safepdf_free_links(list)
+                leanpdf_free_links(list)
                 return
             }
             self.linksDone(page, status: status, error: error, list: list)
         }
         let ctx = Unmanaged.passRetained(ticket).toOpaque()
-        let id = safepdf_doc_links(doc.handle, page, priority, DispatchQueue.main, TextStore.linksCallback, ctx)
+        let id = leanpdf_doc_links(doc.handle, page, priority, DispatchQueue.main, TextStore.linksCallback, ctx)
         if id == 0 {
             Unmanaged<TextTicket>.fromOpaque(ctx).release()
             let ws = linkWaiters.removeValue(forKey: page) ?? []
@@ -315,19 +315,19 @@ enum TextOutcome<T> {
         linkInflight[page] = (id, priority)
     }
 
-    private func linksDone(_ page: Int, status: safepdf_status, error: String?,
-                           list: UnsafeMutablePointer<safepdf_link_list>?) {
+    private func linksDone(_ page: Int, status: leanpdf_status, error: String?,
+                           list: UnsafeMutablePointer<leanpdf_link_list>?) {
         linkInflight[page] = nil
         let outcome: TextOutcome<PageLinks>
-        if status == SAFEPDF_STATUS_OK, let list {
+        if status == LEANPDF_STATUS_OK, let list {
             let l = PageLinks(taking: list)
             linkLists[page] = .ready(l)
             outcome = .ready(l)
-        } else if status == SAFEPDF_STATUS_CANCELLED {
-            safepdf_free_links(list)
+        } else if status == LEANPDF_STATUS_CANCELLED {
+            leanpdf_free_links(list)
             outcome = .cancelled
         } else {
-            safepdf_free_links(list)
+            leanpdf_free_links(list)
             let msg = error ?? "the page's links could not be read"
             linkLists[page] = .failed(msg)
             outcome = .failed(msg)
@@ -336,9 +336,9 @@ enum TextOutcome<T> {
         for w in ws { w(outcome) }
     }
 
-    private static let linksCallback: safepdf_links_fn = { context, _, status, error, list in
+    private static let linksCallback: leanpdf_links_fn = { context, _, status, error, list in
         guard let context else {
-            safepdf_free_links(list)
+            leanpdf_free_links(list)
             return
         }
         let text = error.map { String(cString: $0) }

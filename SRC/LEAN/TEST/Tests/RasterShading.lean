@@ -1,5 +1,5 @@
-import SafePdf.Core.Raster.Shading
-import SafePdf.Core.Content.Interp
+import LeanPdf.Core.Raster.Shading
+import LeanPdf.Core.Content.Interp
 
 /-!
 # Shading suite (task 7.3d)
@@ -8,7 +8,7 @@ Plan.md §6 Phase 7 ("shadings"), ISO 32000-2 §7.10 (functions), §8.7.4 (shadi
 (shading patterns). The buffer shapes (`paint_size`, `renderShading_size`,
 `renderFill_size`), the lookup-index ranges (`axialIndex_range`, `radialIndex_range`), the
 function output size (`Fn.eval_length`) and the work bounds (`paint_steps_le`,
-`renderShading_steps_le`) are theorems in `SafePdf.Core.Raster.Shading`; this suite checks
+`renderShading_steps_le`) are theorems in `LeanPdf.Core.Raster.Shading`; this suite checks
 behaviour by evaluation:
 
 * functions: exponential `N = 1, 2` and non-integral `N`, stitching at and between bounds,
@@ -23,17 +23,17 @@ behaviour by evaluation:
   pattern in a form scaled ×2 (fill and stroke), run through `Content.runBytes`;
 * timing of a full-page 612 × 792 axial and radial shading (printed).
 
-Set `SAFEPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
+Set `LEANPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
 -/
 
-namespace SafePdf.Tests.RasterShading
+namespace LeanPdf.Tests.RasterShading
 
-open SafePdf.Core
-open SafePdf.Core.Raster.Geom
-open SafePdf.Core.Raster.Shading
-open SafePdf.Core.Content (Fixed Comp Color Clip ClipPath DisplayItem DisplayList Path Matrix
+open LeanPdf.Core
+open LeanPdf.Core.Raster.Geom
+open LeanPdf.Core.Raster.Shading
+open LeanPdf.Core.Content (Fixed Comp Color Clip ClipPath DisplayItem DisplayList Path Matrix
   FillStyle Source FillRule)
-open SafePdf.Core.Raster
+open LeanPdf.Core.Raster
 
 /-- A name. -/
 def nm (s : String) : Name := Name.ofString s
@@ -379,10 +379,10 @@ def run : IO Nat := do
   dumps := dumps.push ("full-axial", fa)
   dumps := dumps.push ("full-radial", fr)
   dumps := dumps.push ("full-function", fm)
-  if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+  if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
     IO.FS.createDirAll dir
     for (name, img) in dumps do
       writePpm (System.FilePath.mk dir / s!"shading-{name}.ppm") img
   return failures
 
-end SafePdf.Tests.RasterShading
+end LeanPdf.Tests.RasterShading

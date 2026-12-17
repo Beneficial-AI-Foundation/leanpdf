@@ -7,21 +7,21 @@
 # Run from the repo root.
 #   SRC/TOOLS/interleave.sh [--no-build] [--file PDF]
 #
-# Runs the viewer in smoke mode SAFEPDF_VIEWER_SMOKE_MODE=interleave (`Viewer.Smoke.smokeInterleave`:
+# Runs the viewer in smoke mode LEANPDF_VIEWER_SMOKE_MODE=interleave (`Viewer.Smoke.smokeInterleave`:
 # rounds of zoom in, a frequent and a missing word searched, the thumbnails panel scrolled,
 # page changes and zoom out, all overlapping) on a real paper (default the pinned corpus file
 # SRC/TEST/corpus/files/arxiv-1706.03762.pdf; a generated two-page PDF when it is missing), and samples
 # every 0.2 s the resident memory of the viewer and of every document worker it starts (`ps`;
 # on Linux also VmHWM from /proc/PID/status, the kernel's own peak). Checks:
 #   * viewer peak RSS <= Budget.ceilings.viewerRssMiB, each worker's <= workerRssMiB (the
-#     numbers are read from SRC/LEAN/CODE/SafePdf/Shell/App/Budget.lean, the published source);
+#     numbers are read from SRC/LEAN/CODE/LeanPdf/Shell/App/Budget.lean, the published source);
 #   * the viewer's own report: done, no reservation held at the end (no leak), the pool's peak
 #     under its ceiling, nothing refused, no text request without a reservation, renders made;
 #     the photo pool's peak under its ceiling, every live photo reserved at its size, the deep
 #     zoom phase run and its zoom limited;
 #   * a process above three times its ceiling is killed at once and the run fails.
 # Headless: on macOS the viewer runs in the smoke tests' background mode (never activated,
-# windows hidden; SAFEPDF_SMOKE_BG=1) and the sampler watches the front application: should
+# windows hidden; LEANPDF_SMOKE_BG=1) and the sampler watches the front application: should
 # the viewer ever become frontmost, it kills the processes it started (only those) and fails.
 # Elsewhere it uses $DISPLAY when an X server answers, else `xvfb-run -a`.
 set -euo pipefail
@@ -49,7 +49,7 @@ viewer="$repo/.lake/build/bin/viewer-test"
 [ -x "$viewer" ] || { echo "interleave: $viewer not built" >&2; exit 1; }
 [ -x "$repo/.lake/build/bin/worker" ] || { echo "interleave: no worker executable" >&2; exit 1; }
 
-ceil() { sed -n "s/^ *$1 : Nat := \([0-9]*\)$/\1/p" SRC/LEAN/CODE/SafePdf/Shell/App/Budget.lean; }
+ceil() { sed -n "s/^ *$1 : Nat := \([0-9]*\)$/\1/p" SRC/LEAN/CODE/LeanPdf/Shell/App/Budget.lean; }
 viewer_mib="$(ceil viewerRssMiB)"
 worker_mib="$(ceil workerRssMiB)"
 [ -n "$viewer_mib" ] && [ -n "$worker_mib" ] || { echo "interleave: ceilings not found in Budget.lean" >&2; exit 1; }
@@ -66,7 +66,7 @@ fi
 
 wrap=(env)
 if [ "$(uname -s)" = Darwin ]; then
-  export SAFEPDF_SMOKE_BG=1
+  export LEANPDF_SMOKE_BG=1
   echo "interleave: macOS, smoke background mode (never activated, windows hidden)"
 elif [ -n "${DISPLAY:-}" ] && command -v xdpyinfo >/dev/null 2>&1 && xdpyinfo >/dev/null 2>&1; then
   echo "interleave: using DISPLAY=$DISPLAY"
@@ -80,7 +80,7 @@ fi
 
 mkdir -p "$work/out"
 echo "interleave: $file; ceilings: viewer ${viewer_mib} MiB, worker ${worker_mib} MiB"
-SAFEPDF_VIEWER_VIEW= SAFEPDF_VIEWER_SMOKE="$work/out" SAFEPDF_VIEWER_SMOKE_MODE=interleave \
+LEANPDF_VIEWER_VIEW= LEANPDF_VIEWER_SMOKE="$work/out" LEANPDF_VIEWER_SMOKE_MODE=interleave \
   timeout 300 "${wrap[@]}" "$viewer" "$file" >"$work/viewer.log" 2>&1 &
 root=$!
 

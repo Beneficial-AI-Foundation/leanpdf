@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Core.Annot
+import LeanPdf
+import LeanPdf.Core.Annot
 import Tests.CFFText
 
 /-!
@@ -22,7 +22,7 @@ Plan.md §6 Phase 8 ("display existing annotations via appearance streams"), ISO
 * the shared operator budget (a tiny budget truncates; `Budget.after` leaves the page run's
   remainder);
 * pixels of the full render (`Glyph.renderPage` over page items ++ annotation items).
-  Set `SAFEPDF_PPM_DIR=<dir>` to write the render (`annot.ppm`) and the PDF (`annot.pdf`).
+  Set `LEANPDF_PPM_DIR=<dir>` to write the render (`annot.ppm`) and the PDF (`annot.pdf`).
 
 Task 8.3b adds:
 
@@ -33,7 +33,7 @@ Task 8.3b adds:
   box, Underline, StrikeOut with `/CA`): recomputed rectangles, the Multiply `/H` ExtGState,
   and pixels sampled from `mutool draw -r 72` (MuPDF 1.25.1) within 32 per channel. The whole
   page differs from MuPDF in 0.21% of pixels (84 of 40,000; thin-line anti-aliasing) under
-  `run.py --comparator pixels` (`SAFEPDF_PPM_DIR` writes `synth.pdf`).
+  `run.py --comparator pixels` (`LEANPDF_PPM_DIR` writes `synth.pdf`).
 
 Task 8.3c adds (`run83c`):
 
@@ -43,7 +43,7 @@ Task 8.3c adds (`run83c`):
 * synthesised Polygon, PolyLine, all nine line endings, Squiggly, Caret and Text/FileAttachment/
   Sound icons (`synth2Fixture`, 17 annotations): recomputed rectangles, the form box of Caret
   and icons, pixels sampled from `mutool draw -r 72`; the whole page differs from MuPDF in
-  0.024% of pixels (22 of 90,000) under `pixels.py` (`SAFEPDF_PPM_DIR` writes `synth2.pdf`).
+  0.024% of pixels (22 of 90,000) under `pixels.py` (`LEANPDF_PPM_DIR` writes `synth2.pdf`).
 
 Task 8.3e adds (`run83e`):
 
@@ -63,16 +63,16 @@ Task 8.3d adds (`run83d`):
   `-F stext` line origins), the text lines of `mutool draw -F txt`, and pixels away from the
   text sampled from `mutool draw -r 72`. Every differing pixel of the whole page lies in a text
   run (the rasterizer does not draw non-embedded base-14 glyphs yet) or on a 1-pixel edge of the
-  turned stamp frames (`SAFEPDF_PPM_DIR` writes `text.pdf`).
+  turned stamp frames (`LEANPDF_PPM_DIR` writes `text.pdf`).
 * Line `/Cap` captions (`capFixture`: inline, `/CP /Top`, too long, `/CO`): the inline origin
   and line gap against MuPDF's `-F stext`, pixels; every differing pixel lies in a text run.
 -/
 
-namespace SafePdf.Tests.Annot
+namespace LeanPdf.Tests.Annot
 
-open SafePdf SafePdf.Core
-open SafePdf.Core.Raster
-open SafePdf.Tests.CFFText (mkPdf strmObj hex)
+open LeanPdf LeanPdf.Core
+open LeanPdf.Core.Raster
+open LeanPdf.Tests.CFFText (mkPdf strmObj hex)
 
 /-- Annotation fixture objects (see the module doc); `ttf` is `SRC/TEST/fonts/tiny.ttf`. -/
 def fixture (ttf : ByteArray) : ByteArray := mkPdf [
@@ -83,8 +83,8 @@ def fixture (ttf : ByteArray) : ByteArray := mkPdf [
     "/Annots [10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 22 0 R 23 0 R 10 0 R] >>",
   strmObj "" "0 0 1 rg 0 0 20 20 re f",
   -- 5–7: the page's font (tiny.ttf)
-  "<< /Type /Font /Subtype /TrueType /BaseFont /SafePdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
-  "<< /Type /FontDescriptor /FontName /SafePdfTiny /Flags 32 /FontFile2 7 0 R >>",
+  "<< /Type /Font /Subtype /TrueType /BaseFont /LeanPdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
+  "<< /Type /FontDescriptor /FontName /LeanPdfTiny /Flags 32 /FontFile2 7 0 R >>",
   strmObj "/Filter /ASCIIHexDecode" (hex ttf),
   -- 8: red 10 × 10 appearance; 9: green /On appearance
   strmObj "/Type /XObject /Subtype /Form /BBox [0 0 10 10]" "1 0 0 rg 0 0 10 10 re f",
@@ -112,7 +112,7 @@ def fixture (ttf : ByteArray) : ByteArray := mkPdf [
   -- 20: free-text appearance with its own font /FA = 21
   strmObj "/Type /XObject /Subtype /Form /BBox [0 0 100 20] /Resources << /Font << /FA 21 0 R >> >>"
     "BT 0 g /FA 12 Tf 2 4 Td (AA) Tj ET",
-  "<< /Type /Font /Subtype /TrueType /BaseFont /SafePdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
+  "<< /Type /Font /Subtype /TrueType /BaseFont /LeanPdfTiny /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
   -- 22: widget without /FT; 23: NoView
   "<< /Type /Annot /Subtype /Widget /T (x) /Rect [0 0 10 10] /AP << /N 8 0 R >> >>",
   "<< /Type /Annot /Subtype /Square /F 32 /Rect [0 0 10 10] /AP << /N 8 0 R >> >>",
@@ -298,7 +298,7 @@ def run83b (pdf : ByteArray) : IO Nat := do
       ("strike out edge", 130, 64, (255, 244, 244)), ("white", 100, 99, (255, 255, 255))]
     for (n, x, y, c) in samples do
       failures := failures + (← check s!"synth px {n}" (near (pxAt img x y) c))
-    if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+    if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
       writePpm (System.FilePath.mk dir / "synth.ppm") img
       IO.FS.writeBinFile (System.FilePath.mk dir / "synth.pdf") synthFixture
   return failures
@@ -380,7 +380,7 @@ def synth2Fixture : ByteArray := mkPdf ([
   "<< /Type /Annot /Subtype /PolyLine /Rect [0 0 1 1] /Vertices [60 260 140 270] " ++
     "/C [0 0 0] /LE [/Butt /Square] /Border [0 0 2 [4 2]] >>"])
 
-/-- Task 8.3c checks (`SAFEPDF_PPM_DIR` writes `oc-d.pdf`, `oc-configs.pdf` and their renders). -/
+/-- Task 8.3c checks (`LEANPDF_PPM_DIR` writes `oc-d.pdf`, `oc-configs.pdf` and their renders). -/
 def run83c : IO Nat := do
   let mut failures := 0
   -- (1) /D: 6 off (7 off by its /Usage). (2) /D is the default even with /Configs (task
@@ -402,7 +402,7 @@ def run83c : IO Nat := do
       for (i, (x, y)) in (List.range 8).zip ocCentres do
         let want := if drawn.contains i then (255, 0, 0) else (255, 255, 255)
         failures := failures + (← check s!"{name} px {i}" (pxAt o.img x y == want))
-      if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+      if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
         writePpm (System.FilePath.mk dir / s!"{name}.ppm") o.img
         IO.FS.writeBinFile (System.FilePath.mk dir / s!"{name}.pdf") pdf
   -- (3) Polygon, PolyLine, line endings, Squiggly, Caret, icons
@@ -430,7 +430,7 @@ def run83c : IO Nat := do
       ("help cmyk fill", 240, 70, (71, 80, 89)), ("white", 260, 190, (255, 255, 255))]
     for (n, x, y, c) in samples do
       failures := failures + (← check s!"synth2 px {n}" (near (pxAt o.img x y) c))
-    if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+    if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
       writePpm (System.FilePath.mk dir / "synth2.ppm") o.img
       IO.FS.writeBinFile (System.FilePath.mk dir / "synth2.pdf") synth2Fixture
   return failures
@@ -502,7 +502,7 @@ def run83d : IO Nat := do
     | some o =>
       for (x, y, c) in samples do
         failures := failures + (← check s!"norot {rot} px ({x}, {y})" (pxAt o.img x y == c))
-      if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+      if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
         writePpm (System.FilePath.mk dir / s!"norot{rot}.ppm") o.img
         IO.FS.writeBinFile (System.FilePath.mk dir / s!"norot{rot}.pdf") pdf
   -- (2, 3) FreeText and Stamp
@@ -540,7 +540,7 @@ def run83d : IO Nat := do
       ("stamp half opacity", 230, 92, (154, 154, 154)), ("white", 235, 30, (255, 255, 255))]
     for (n, x, y, c) in samples do
       failures := failures + (← check s!"text px {n}" (near (pxAt o.img x y) c))
-    if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+    if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
       writePpm (System.FilePath.mk dir / "text.ppm") o.img
       IO.FS.writeBinFile (System.FilePath.mk dir / "text.pdf") textFixture
     -- text: the lines of `mutool draw -F txt` (MuPDF 1.25.1), blank lines aside
@@ -581,7 +581,7 @@ def run83d : IO Nat := do
       ("white", 150, 200, (255, 255, 255))]
     for (n, x, y, c) in samples do
       failures := failures + (← check s!"cap px {n}" (near (pxAt o.img x y) c))
-    if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+    if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
       writePpm (System.FilePath.mk dir / "cap.ppm") o.img
       IO.FS.writeBinFile (System.FilePath.mk dir / "cap.pdf") capFixture
     match firstPage capFixture with
@@ -670,7 +670,7 @@ def run83e : IO Nat := do
        close (Annot.atan2R (-1) (-1)) (-3 * Annot.piR / 4) &&
        close (Annot.atanR 3) (1249045772 / 1000000000) &&
        close (Annot.sqrtR 2) (1414213562 / 1000000000)))
-    if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+    if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
       writePpm (System.FilePath.mk dir / "cloud.ppm") o.img
       IO.FS.writeBinFile (System.FilePath.mk dir / "cloud.pdf") cloudFixture
   -- CSS pieces
@@ -709,7 +709,7 @@ def run83e : IO Nat := do
       ("rc da border", 150, 279, (0, 0, 255)), ("white", 150, 220, (255, 255, 255))]
     for (n, x, y, c) in samples do
       failures := failures + (← check s!"rich px {n}" (near (pxAt o.img x y) c))
-    if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+    if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
       writePpm (System.FilePath.mk dir / "rich.ppm") o.img
       IO.FS.writeBinFile (System.FilePath.mk dir / "rich.pdf") richFixture
   -- text: the lines of `mutool draw -F txt` (MuPDF 1.25.1)
@@ -773,7 +773,7 @@ def run : IO Nat := do
     -- at 12 pt) has ink near its base centre
     let (r, _, _) := pxAt img 25 44
     failures := failures + (← check "px free text ink" (r < 128))
-    if let some dir ← IO.getEnv "SAFEPDF_PPM_DIR" then
+    if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
       writePpm (System.FilePath.mk dir / "annot.ppm") img
       IO.FS.writeBinFile (System.FilePath.mk dir / "annot.pdf") pdf
   -- a tiny shared budget truncates: 2 operators in all
@@ -787,4 +787,4 @@ def run : IO Nat := do
   failures := failures + (← run83e)
   return failures
 
-end SafePdf.Tests.Annot
+end LeanPdf.Tests.Annot

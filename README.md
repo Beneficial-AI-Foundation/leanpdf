@@ -1,14 +1,19 @@
-<p align="center"><img src="SRC/DOC/branding/safe-pdf.png" alt="SafePDF logo" width="200"></p>
+<p align="center"><img src="SRC/DOC/branding/icon-256.png" alt="LeanPDF logo" width="200"></p>
 
-# SafePDF
+# LeanPDF
 
 **A PDF viewer and annotator in Lean 4, with a formally verified core.**
 
-SafePDF is the product name; `safe-pdf` is its repository and Lake package, and `SafePdf` the Lean
-module prefix. They are one project: this repository is SafePDF's source.
+**LeanPDF** is the name of the app and this project. The repository and Lake package use
+`leanpdf`, and the Lean modules use the prefix `LeanPdf`.
+LeanPDF is a fork of SafePDF (`safe-pdf`) at commit `5818a78`.
+
+LeanPDF reads PDF and XFDF annotations saved under the previous name, including their
+mark and popup comment IDs. New annotations use the `leanpdf-mark-` prefix. Update scripts
+to use `LEANPDF_*` environment variables. The previous prefix is no longer read.
 
 Formally verified work on PDF has so far covered parsers only, usually for restricted subsets.
-SafePDF goes further: parsing, cross-reference resolution, decompression, image decoding, the
+LeanPDF goes further: parsing, cross-reference resolution, decompression, image decoding, the
 content-stream interpreter, fonts, text extraction and rasterization form a **pure, total,
 resource-bounded core** with machine-checked properties, and so does the annotation writer
 that saves highlights and notes into the PDF. A thin, unverified shell (window, scrolling,
@@ -147,7 +152,7 @@ In short:
   camera, microphone or network reference ([SRC/DOC/safety.md §2.6](SRC/DOC/safety.md)).
 * **Scope of these proofs:** the theorems are about Lean code. The capability theorems are
   stated over the operations (`Op`) the Lean programs issue; the interpreter that performs
-  each `Op` (`SafePdf.Shell.Run` and its backends) is audited, not proven, and Tcl/Tk, the C
+  each `Op` (`LeanPdf.Shell.Run` and its backends) is audited, not proven, and Tcl/Tk, the C
   shims, Swift/AppKit, the OS, and the Lean compiler and runtime are trusted. The macOS app's
   own file access is Swift code, not covered by a proof: its Files Touched log is kept by
   that code and checked by tests ([SRC/DOC/safety.md §2.6, §4](SRC/DOC/safety.md)).
@@ -164,7 +169,7 @@ In short:
   conservative incremental update (the original bytes stay a prefix; the theorems are about
   the writer `writeUpdate`, not about the Save handler that calls it); repair agrees with the
   strict parser under explicit hypotheses (a successful strict parse always wins; C4 as first
-  sketched is false, see `SRC/LEAN/PROOFS/SafePdfProof/Spec/RepairAgree.lean`).
+  sketched is false, see `SRC/LEAN/PROOFS/LeanPdfProof/Spec/RepairAgree.lean`).
 * **Tested, not proven:** rendering faithfulness (pixel comparison against MuPDF: 2,435 of
   2,450 corpus pages within threshold), font rasterization quality, float-level behaviour of
   the rasterizer, and the cryptographic primitives (against published test vectors).
@@ -209,7 +214,7 @@ The original roadmap through milestone M12 is complete and merged. The
   updates, filters, document structure, encryption, the content-stream interpreter, fonts and
   text extraction, and the rasterizer, with the strict/repair parser pair and the proofs above.
 * **Viewers (Phases 8–11):**
-  * **macOS:** a native app, **SafePDF** (Swift/AppKit, macOS 15 or later), on top of the
+  * **macOS:** a native app, **LeanPDF** (Swift/AppKit, macOS 15 or later), on top of the
     verified core through a C API.
   * **Linux (and macOS):** a Tcl/Tk viewer.
   * **What they do:** viewing, selection and search, links (external addresses are shown,
@@ -224,7 +229,7 @@ The original roadmap through milestone M12 is complete and merged. The
     reason). The GUI process still reads and parses the file itself (page tree, page labels,
     open settings, attachments, layers, Save), and it is not sandboxed (the macOS app is
     signed ad hoc, with no entitlements). Without the worker executable, or with
-    `SAFEPDF_VIEWER_WORKER=0`, the Tk viewer renders in its own process;
+    `LEANPDF_VIEWER_WORKER=0`, the Tk viewer renders in its own process;
   * memory is budgeted per user operation;
   * every encrypted save gets fresh random IVs;
   * the viewer shows when a file was repaired or encrypted, and flags text that is hidden on
@@ -247,6 +252,9 @@ The remaining items of the plan are in [Plan.md §6, "Tier 2 / later"](SRC/DOC/P
 
 ## Download
 
+The first release and VeriApps listing under the LeanPDF name are pending.
+To try this revision now, follow the [build instructions](#build-test-run) below.
+
 The Linux release (x86_64) is built and signed by VeriLib ([SRC/DOC/release.md](SRC/DOC/release.md)).
 The same recipe builds the native macOS app (Apple silicon, macOS 15 or later); no release has
 included it yet.
@@ -255,10 +263,10 @@ x86_64 download runs under Rosetta: there the inspector is fully functional, but
 not render pages, because the document worker refuses to run without its sandbox (Rosetta
 rejects its seccomp filter) — the safe choice.
 
-Windows (x86_64): `SafePDF-windows-x86_64.zip` (the viewer, the confined document worker, the
+Windows (x86_64): `LeanPDF-windows-x86_64.zip` (the viewer, the confined document worker, the
 inspector and a bundled Tcl/Tk 9.0.4) and the `windows-x86_64` inspector archive are built by
 `release.yml` on GitHub's Windows runner, which also runs every test suite, the worker
-confinement probes and a viewer smoke test through the confined worker. They were also
+confinement probes and a viewer smoke test through the confined worker. The pre-rename Windows build was also
 verified on one Windows machine (Phase 21, [SRC/DOC/windows-verification.md](SRC/DOC/windows-verification.md)):
 Windows 11 Pro Insider Preview build 26300, **ARM64**, in a QEMU virtual machine with UAC off,
 where the x86_64 build runs under emulation. There every test suite passed (at commit
@@ -305,8 +313,8 @@ lake exe inspect FILE.pdf           # inspector CLI (lake exe inspect --help)
 lake exe extract FILE.pdf [PAGE]    # example client of the library API (text)
 lake exe extract --render FILE.pdf [PAGE]
 
-lake build macosApp                 # macOS: the native app -> SRC/NATIVE/macos/build/SafePdf.app
-open SRC/NATIVE/macos/build/SafePdf.app        # or, with a file: open -a "$PWD/SRC/NATIVE/macos/build/SafePdf.app" FILE.pdf
+lake build macosApp                 # macOS: the native app -> SRC/NATIVE/macos/build/LeanPdf.app
+open SRC/NATIVE/macos/build/LeanPdf.app        # or, with a file: open -a "$PWD/SRC/NATIVE/macos/build/LeanPdf.app" FILE.pdf
                                     # (open -a needs an absolute path to the .app)
 
 lake build viewer worker            # Tk viewer (Linux or macOS; needs Tk)
@@ -326,31 +334,31 @@ its C API and its tests in [SRC/NATIVE/macos/README.md](SRC/NATIVE/macos/README.
 
 ## Using the core as a library
 
-`SafePdf.Api` is a small facade over the verified core, pure except for `Api.openFile` (`IO`:
+`LeanPdf.Api` is a small facade over the verified core, pure except for `Api.openFile` (`IO`:
 a capped file read, then `openBytes`): open a file or bytes, pages, text with glyph positions,
 page rendering to RGBA, outline, links and annotations. From
 another Lake project on the same toolchain:
 
 ```lean
-require «safe-pdf» from git
-  "https://github.com/Beneficial-AI-Foundation/safe-pdf.git" @ "main"
+require leanpdf from git
+  "https://github.com/Beneficial-AI-Foundation/leanpdf.git" @ "main"
 ```
 
-then `import SafePdf.Api`. See [SRC/DOC/api.md](SRC/DOC/api.md) for the reference, guarantees and
+then `import LeanPdf.Api`. See [SRC/DOC/api.md](SRC/DOC/api.md) for the reference, guarantees and
 limits.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `SRC/LEAN/CODE/SafePdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
-| `SRC/LEAN/SPECS/` | What is promised (library `SafePdfSpec`, imports only the code): the primary specs in `SPECS_FOR_HUMANS/<Category>/<Topic>.lean`, secondary specs in `SECONDARY_SPECS/`, and in `MODELS/` the reference definitions the statements need |
-| `SRC/LEAN/PROOFS/SafePdfProof/` | The proofs (library `SafePdfProof`; the code never imports it): `ForHumans/` proves each spec under its own name, `Spec/` holds the denotational specifications and the theorems behind them |
-| `SRC/LEAN/CODE/SafePdf/Repair.lean` | The total, bounded repair path runs only if strict parsing fails. A strict success takes precedence. |
-| `SRC/LEAN/CODE/SafePdf/Api.lean` | The library API (`safe-pdf-core`) |
-| `SRC/LEAN/CODE/SafePdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
-| `SRC/LEAN/CODE/SafePdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
-| `SRC/LEAN/APPS/` | The executables' root modules (`main` only), outside the `SafePdf` library so that VeriLib's probe-lean accepts the layout |
+| `SRC/LEAN/CODE/LeanPdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
+| `SRC/LEAN/SPECS/` | What is promised (library `LeanPdfSpec`, imports only the code): the primary specs in `SPECS_FOR_HUMANS/<Category>/<Topic>.lean`, secondary specs in `SECONDARY_SPECS/`, and in `MODELS/` the reference definitions the statements need |
+| `SRC/LEAN/PROOFS/LeanPdfProof/` | The proofs (library `LeanPdfProof`; the code never imports it): `ForHumans/` proves each spec under its own name, `Spec/` holds the denotational specifications and the theorems behind them |
+| `SRC/LEAN/CODE/LeanPdf/Repair.lean` | The total, bounded repair path runs only if strict parsing fails. A strict success takes precedence. |
+| `SRC/LEAN/CODE/LeanPdf/Api.lean` | The library API (`leanpdf-core`) |
+| `SRC/LEAN/CODE/LeanPdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
+| `SRC/LEAN/CODE/LeanPdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
+| `SRC/LEAN/APPS/` | The executables' root modules (`main` only), outside the `LeanPdf` library so that VeriLib's probe-lean accepts the layout |
 | `SRC/NATIVE/macos/` | The native macOS app (Swift), its C API headers and C tests |
 | `SRC/NATIVE/c/` | Small C shims (Tk, worker sandbox) |
 | `SRC/LEAN/TEST/Tests/` | Unit and property suites, the fuzz driver |

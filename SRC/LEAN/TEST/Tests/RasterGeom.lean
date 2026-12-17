@@ -1,10 +1,10 @@
-import SafePdf.Core.Raster.Geom
+import LeanPdf.Core.Raster.Geom
 
 /-!
 # Rational geometry and C2 property suite (task 7.1)
 
 Plan.md §4 C2 and §6 Phase 7. The C2 round-trips are theorems in
-`SafePdf.Core.Raster.Geom`; this suite exercises the same definitions on many deterministic
+`LeanPdf.Core.Raster.Geom`; this suite exercises the same definitions on many deterministic
 pseudo-random inputs (fixed seed) and checks, by evaluation:
 
 * `toPage ∘ toScreen = id` and `toScreen ∘ toPage = id` over ℚ, for random zooms, all four
@@ -19,10 +19,10 @@ pseudo-random inputs (fixed seed) and checks, by evaluation:
   rasterizer's own float code does not exist yet).
 -/
 
-namespace SafePdf.Tests.RasterGeom
+namespace LeanPdf.Tests.RasterGeom
 
-open SafePdf.Core
-open SafePdf.Core.Raster.Geom
+open LeanPdf.Core
+open LeanPdf.Core.Raster.Geom
 
 /-- One step of a 31-bit linear congruential generator. -/
 def lcg (x : Nat) : Nat := (x * 1103515245 + 12345) % 2147483648
@@ -130,4 +130,4 @@ def run : IO Nat := do
       failures := failures + 1; report s!"case {i}: Float round trip error > 1e-6"
   return failures
 
-end SafePdf.Tests.RasterGeom
+end LeanPdf.Tests.RasterGeom

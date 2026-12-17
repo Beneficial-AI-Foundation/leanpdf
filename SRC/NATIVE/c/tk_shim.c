@@ -1,32 +1,32 @@
 /*
- * tk_shim.c — the Tcl/Tk shim of the safe-pdf viewer (trusted, hand-written, unverified;
+ * tk_shim.c — the Tcl/Tk shim of the leanpdf viewer (trusted, hand-written, unverified;
  * task 8.2a, Plan.md §8 native app, ledger Decisions 8.1).
  *
  * Adapted from the sibling project bib-lean's `c/tk_shim.c` (same author/organisation):
  * interpreter, Tk init, script evaluation, the `emit` callback into Lean and the event loop
- * are that file's, renamed to the `safepdf_` prefix; the photo upload
- * (`safepdf_tk_photo_put`) is new.
+ * are that file's, renamed to the `leanpdf_` prefix; the photo upload
+ * (`leanpdf_tk_photo_put`) is new.
  *
  * One Tcl interpreter per process, kept in a static and touched only from the thread that
  * runs Lean's `main`. The shim has no logic: it creates the interpreter, evaluates scripts,
- * forwards the Tcl command `::safepdf::emit arg ?arg ...?` to the exported Lean function
- * `safepdf_gui_dispatch : Array String → IO Unit`, copies an RGBA byte buffer into a Tk
+ * forwards the Tcl command `::leanpdf::emit arg ?arg ...?` to the exported Lean function
+ * `leanpdf_gui_dispatch : Array String → IO Unit`, copies an RGBA byte buffer into a Tk
  * photo image, and runs the event loop. No data is spliced into script text here: the
  * photo's pixels go through `Tk_PhotoPutBlock`, its name is looked up with
  * `Tk_FindPhoto`, and `emit` hands its argument words to Lean as separate strings.
  *
- * The belt (task 17.6): right after Tk starts, `safepdf_tk_init` deletes the Tcl commands
+ * The belt (task 17.6): right after Tk starts, `leanpdf_tk_init` deletes the Tcl commands
  * `exec`, `socket` and `send` (the last also withdraws the application from the display's
  * registry, task 8.7). That is all it removes: the interpreter is a full one, so other routes
  * stay open to any script it runs. `open "|cmd"` starts a process, a child interpreter
  * (`interp create`) has its own `exec` and `socket`, and `open` and `file` stay because Tcl's
  * autoloader and Tk's own file dialog use them. The belt is defense in depth behind the
- * reference monitor's Tcl check (`Tcl.forbidden` in `SafePdf/Shell/Effect.lean`), which refuses
+ * reference monitor's Tcl check (`Tcl.forbidden` in `LeanPdf/Shell/Effect.lean`), which refuses
  * any script the viewer issues that names `socket`, `open`, `exec`, `file` or `send` as a
  * literal word; neither stops a script from starting a process or opening a socket. Blocking
  * pipes and child interpreters is not done here.
  * The shim reads no environment variable: the test-only options (keep `send`, the macOS
- * background smoke mode) are set by `viewer-test` through `safepdf_tk_test_options`, which the
+ * background smoke mode) are set by `viewer-test` through `leanpdf_tk_test_options`, which the
  * shipped viewer never calls (task 17.4a/17.6).
  *
  * Lean calling conventions used here (Lean 4.36):
@@ -50,9 +50,9 @@
 typedef int Tcl_Size;
 #endif
 
-/* The exported Lean handler (`SafePdf.Shell.App.Shim.guiDispatch`). Owns `args`
+/* The exported Lean handler (`LeanPdf.Shell.App.Shim.guiDispatch`). Owns `args`
  * (an `Array String`). */
-extern lean_obj_res safepdf_gui_dispatch(lean_obj_arg args);
+extern lean_obj_res leanpdf_gui_dispatch(lean_obj_arg args);
 
 #ifdef __APPLE__
 /* Keep Lean's `main` on the process main thread (macOS only).
@@ -63,7 +63,7 @@ extern lean_obj_res safepdf_gui_dispatch(lean_obj_arg args);
  * "0" makes it call `main` directly. This constructor runs before `main`; it does not
  * override a value the user set. Cost: Lean's `main` gets the main-thread stack (8 MiB).
  * On X11 Tk only needs one thread to use it, so Linux keeps Lean's big stack. */
-__attribute__((constructor)) static void safepdf_keep_main_thread(void) {
+__attribute__((constructor)) static void leanpdf_keep_main_thread(void) {
   setenv("LEAN_MAIN_USE_THREAD", "0", 0);
 }
 
@@ -75,7 +75,7 @@ __attribute__((constructor)) static void safepdf_keep_main_thread(void) {
  * never the active application. Called before Tk_Init (creating NSApp as Tk's own class, which
  * Tk then reuses) and again after it, in case Tk's setup asked for the regular policy. Does
  * nothing when a symbol or the class is missing. */
-static void safepdf_prohibit_activation(void) {
+static void leanpdf_prohibit_activation(void) {
   void *(*getClass)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "objc_getClass");
   void *(*selName)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "sel_registerName");
   void *msgSend = dlsym(RTLD_DEFAULT, "objc_msgSend");
@@ -100,41 +100,41 @@ static void safepdf_prohibit_activation(void) {
  * on Tk's NSApplication subclass `setActivationPolicy:` (every policy becomes Prohibited) and
  * the activation methods `activateIgnoringOtherApps:`, `activate` and `unhide:` (no-ops), and
  * on NSWindow `toggleFullScreen:` (a no-op: full screen never happens, as without a window
- * manager). With the trace option (`viewer-test` under SAFEPDF_SMOKE_TRACE_ACTIVATION=1) each
+ * manager). With the trace option (`viewer-test` under LEANPDF_SMOKE_TRACE_ACTIVATION=1) each
  * blocked call is logged to stderr with a millisecond timestamp. Normal launches never reach
  * this code. */
-static signed char (*safepdf_orig_set_policy)(void *, void *, long) = NULL;
-static int safepdf_trace_activation = 0;
+static signed char (*leanpdf_orig_set_policy)(void *, void *, long) = NULL;
+static int leanpdf_trace_activation = 0;
 
-static void safepdf_trace(const char *what, long arg) {
-  if (!safepdf_trace_activation) return;
+static void leanpdf_trace(const char *what, long arg) {
+  if (!leanpdf_trace_activation) return;
   struct timespec ts;
   clock_gettime(CLOCK_REALTIME, &ts);
-  fprintf(stderr, "safepdf-shim: %lld blocked %s (%ld)\n",
+  fprintf(stderr, "leanpdf-shim: %lld blocked %s (%ld)\n",
           (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000, what, arg);
 }
-static signed char safepdf_set_policy(void *self, void *cmd, long policy) {
-  safepdf_trace("setActivationPolicy:", policy);
-  return safepdf_orig_set_policy != NULL ? safepdf_orig_set_policy(self, cmd, 2L) : 1;
+static signed char leanpdf_set_policy(void *self, void *cmd, long policy) {
+  leanpdf_trace("setActivationPolicy:", policy);
+  return leanpdf_orig_set_policy != NULL ? leanpdf_orig_set_policy(self, cmd, 2L) : 1;
 }
-static void safepdf_no_activate_bool(void *self, void *cmd, signed char flag) {
+static void leanpdf_no_activate_bool(void *self, void *cmd, signed char flag) {
   (void)self; (void)cmd;
-  safepdf_trace("activateIgnoringOtherApps:", flag);
+  leanpdf_trace("activateIgnoringOtherApps:", flag);
 }
-static void safepdf_no_activate(void *self, void *cmd) {
+static void leanpdf_no_activate(void *self, void *cmd) {
   (void)self; (void)cmd;
-  safepdf_trace("activate", 0);
+  leanpdf_trace("activate", 0);
 }
-static void safepdf_no_unhide(void *self, void *cmd, void *sender) {
+static void leanpdf_no_unhide(void *self, void *cmd, void *sender) {
   (void)self; (void)cmd; (void)sender;
-  safepdf_trace("unhide:", 0);
+  leanpdf_trace("unhide:", 0);
 }
-static void safepdf_no_fullscreen(void *self, void *cmd, void *sender) {
+static void leanpdf_no_fullscreen(void *self, void *cmd, void *sender) {
   (void)self; (void)cmd; (void)sender;
-  safepdf_trace("toggleFullScreen:", 0);
+  leanpdf_trace("toggleFullScreen:", 0);
 }
 
-static void safepdf_block_activation(void) {
+static void leanpdf_block_activation(void) {
   void *(*getClass)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "objc_getClass");
   void *(*selName)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "sel_registerName");
   void *(*getMethod)(void *, void *) =
@@ -150,16 +150,16 @@ static void safepdf_block_activation(void) {
   void *setSel = selName("setActivationPolicy:");
   void *m = getMethod(cls, setSel);
   if (m == NULL) return;
-  safepdf_orig_set_policy = (signed char (*)(void *, void *, long))getImp(m);
-  replace(cls, setSel, (void *)safepdf_set_policy, "c@:q");
-  replace(cls, selName("activateIgnoringOtherApps:"), (void *)safepdf_no_activate_bool, "v@:c");
-  replace(cls, selName("activate"), (void *)safepdf_no_activate, "v@:");
-  replace(cls, selName("unhide:"), (void *)safepdf_no_unhide, "v@:@");
+  leanpdf_orig_set_policy = (signed char (*)(void *, void *, long))getImp(m);
+  replace(cls, setSel, (void *)leanpdf_set_policy, "c@:q");
+  replace(cls, selName("activateIgnoringOtherApps:"), (void *)leanpdf_no_activate_bool, "v@:c");
+  replace(cls, selName("activate"), (void *)leanpdf_no_activate, "v@:");
+  replace(cls, selName("unhide:"), (void *)leanpdf_no_unhide, "v@:@");
   void *fsSel = selName("toggleFullScreen:");
   void *win = getClass("NSWindow");
-  if (win != NULL) replace(win, fsSel, (void *)safepdf_no_fullscreen, "v@:@");
+  if (win != NULL) replace(win, fsSel, (void *)leanpdf_no_fullscreen, "v@:@");
   void *tkWin = getClass("TKWindow");
-  if (tkWin != NULL) replace(tkWin, fsSel, (void *)safepdf_no_fullscreen, "v@:@");
+  if (tkWin != NULL) replace(tkWin, fsSel, (void *)leanpdf_no_fullscreen, "v@:@");
 }
 #endif
 
@@ -168,7 +168,7 @@ static int quit_requested = 0;
 
 static lean_obj_res io_ok_unit(void) { return lean_io_result_mk_ok(lean_box(0)); }
 
-/* Test-only options (task 17.6), set by `safepdf_tk_test_options` before `safepdf_tk_init`:
+/* Test-only options (task 17.6), set by `leanpdf_tk_test_options` before `leanpdf_tk_init`:
  * keep Tk's `send` (the corpus driver's drive mode), and on macOS the background smoke mode
  * (task 10.11: the run never activates the application or shows a window over the user's
  * work) with its activation trace. All off in the shipped viewer. */
@@ -177,15 +177,15 @@ static int keep_send = 0;
 static int smoke_background = 0; /* read only on macOS (clang warns when set but unused) */
 #endif
 
-/* safepdf_tk_test_options (keepSend background traceActivation : Bool) : IO Unit
+/* leanpdf_tk_test_options (keepSend background traceActivation : Bool) : IO Unit
  * Test executable only (`Shim.setTestOptions`). `background` and `traceActivation` matter only
  * on macOS. */
-LEAN_EXPORT lean_obj_res safepdf_tk_test_options(uint8_t keepSend, uint8_t background,
+LEAN_EXPORT lean_obj_res leanpdf_tk_test_options(uint8_t keepSend, uint8_t background,
                                                  uint8_t traceActivation) {
   keep_send = keepSend != 0;
 #ifdef __APPLE__
   smoke_background = background != 0;
-  safepdf_trace_activation = traceActivation != 0;
+  leanpdf_trace_activation = traceActivation != 0;
 #else
   (void)background;
   (void)traceActivation;
@@ -228,10 +228,10 @@ static lean_obj_res interp_result(void) {
   return tcl_to_lean(s, len);
 }
 
-/* safepdf_tk_init (argv0 : @& String) : IO Unit
+/* leanpdf_tk_init (argv0 : @& String) : IO Unit
  * Creates the interpreter and loads Tcl's and Tk's init scripts (this creates the main
  * window "."), then deletes `exec`, `socket` and (unless kept for a test) `send`. Idempotent. */
-LEAN_EXPORT lean_obj_res safepdf_tk_init(b_lean_obj_arg argv0) {
+LEAN_EXPORT lean_obj_res leanpdf_tk_init(b_lean_obj_arg argv0) {
   if (interp != NULL) return io_ok_unit();
   Tcl_FindExecutable(lean_string_cstr(argv0));
   interp = Tcl_CreateInterp();
@@ -239,8 +239,8 @@ LEAN_EXPORT lean_obj_res safepdf_tk_init(b_lean_obj_arg argv0) {
 #ifdef __APPLE__
   int background = smoke_background;
   if (background) {
-    safepdf_block_activation();
-    safepdf_prohibit_activation();
+    leanpdf_block_activation();
+    leanpdf_prohibit_activation();
   }
 #endif
   if (Tcl_Init(interp) != TCL_OK || Tk_Init(interp) != TCL_OK) {
@@ -258,7 +258,7 @@ LEAN_EXPORT lean_obj_res safepdf_tk_init(b_lean_obj_arg argv0) {
   if (!keep_send) Tcl_DeleteCommand(interp, "::send");
 #ifdef __APPLE__
   if (background) {
-    safepdf_prohibit_activation();
+    leanpdf_prohibit_activation();
     /* Keep every toplevel invisible and off the screen: "." now, later ones when mapped.
      * Constant script, no data spliced in. */
     Tcl_EvalEx(interp,
@@ -272,11 +272,11 @@ LEAN_EXPORT lean_obj_res safepdf_tk_init(b_lean_obj_arg argv0) {
   return io_ok_unit();
 }
 
-/* safepdf_tcl_eval (script : @& String) : IO (UInt32 × String)
+/* leanpdf_tcl_eval (script : @& String) : IO (UInt32 × String)
  * Evaluates `script` at global level; returns the Tcl status code (TCL_OK = 0,
  * TCL_ERROR = 1, ...) and the interpreter result. */
-LEAN_EXPORT lean_obj_res safepdf_tcl_eval(b_lean_obj_arg script) {
-  if (interp == NULL) return io_error("safepdf_tcl_eval: Tk not initialised");
+LEAN_EXPORT lean_obj_res leanpdf_tcl_eval(b_lean_obj_arg script) {
+  if (interp == NULL) return io_error("leanpdf_tcl_eval: Tk not initialised");
   int status = Tcl_EvalEx(interp, lean_string_cstr(script),
                           (Tcl_Size)(lean_string_size(script) - 1), TCL_EVAL_GLOBAL);
   lean_object *pair = lean_alloc_ctor(0, 2, 0);
@@ -285,7 +285,7 @@ LEAN_EXPORT lean_obj_res safepdf_tcl_eval(b_lean_obj_arg script) {
   return lean_io_result_mk_ok(pair);
 }
 
-/* The Tcl command `::safepdf::emit arg ?arg ...?`: hands its arguments to Lean as an
+/* The Tcl command `::leanpdf::emit arg ?arg ...?`: hands its arguments to Lean as an
  * `Array String` (each word as Tcl passed it: no list parsing on either side). A Lean
  * exception becomes a Tcl error (reported by Tk's background-error handler). */
 static int emit_cmd(void *cd, Tcl_Interp *ip, int objc, Tcl_Obj *const objv[]) {
@@ -301,43 +301,43 @@ static int emit_cmd(void *cd, Tcl_Interp *ip, int objc, Tcl_Obj *const objv[]) {
     const char *s = Tcl_GetStringFromObj(objv[i + 1], &len);
     lean_array_set_core(arr, i, tcl_to_lean(s, len));
   }
-  lean_object *r = safepdf_gui_dispatch(arr);
+  lean_object *r = leanpdf_gui_dispatch(arr);
   int ok = lean_io_result_is_ok(r);
   if (!ok) lean_io_result_show_error(r); /* prints "uncaught exception: ..." */
   lean_dec_ref(r);
   if (!ok) {
-    Tcl_SetObjResult(ip, Tcl_NewStringObj("safepdf::emit: Lean handler failed", -1));
+    Tcl_SetObjResult(ip, Tcl_NewStringObj("leanpdf::emit: Lean handler failed", -1));
     return TCL_ERROR;
   }
   return TCL_OK;
 }
 
-/* safepdf_tk_register_emit : IO Unit — defines the Tcl command `::safepdf::emit`. */
-LEAN_EXPORT lean_obj_res safepdf_tk_register_emit(void) {
-  if (interp == NULL) return io_error("safepdf_tk_register_emit: Tk not initialised");
-  if (Tcl_Eval(interp, "namespace eval ::safepdf {}") != TCL_OK)
-    return io_error("safepdf_tk_register_emit: cannot create namespace ::safepdf");
-  Tcl_CreateObjCommand(interp, "::safepdf::emit", emit_cmd, NULL, NULL);
+/* leanpdf_tk_register_emit : IO Unit — defines the Tcl command `::leanpdf::emit`. */
+LEAN_EXPORT lean_obj_res leanpdf_tk_register_emit(void) {
+  if (interp == NULL) return io_error("leanpdf_tk_register_emit: Tk not initialised");
+  if (Tcl_Eval(interp, "namespace eval ::leanpdf {}") != TCL_OK)
+    return io_error("leanpdf_tk_register_emit: cannot create namespace ::leanpdf");
+  Tcl_CreateObjCommand(interp, "::leanpdf::emit", emit_cmd, NULL, NULL);
   return io_ok_unit();
 }
 
-/* safepdf_tk_photo_put (name : @& String) (w h : UInt32) (rgba : @& ByteArray) : IO Unit
+/* leanpdf_tk_photo_put (name : @& String) (w h : UInt32) (rgba : @& ByteArray) : IO Unit
  * Resizes the existing photo image `name` to w×h and copies `rgba` (rows top to bottom,
  * 4 bytes per pixel R, G, B, A, no padding) into it, replacing its pixels. Fails when the
  * image does not exist, the buffer is shorter than 4·w·h bytes, or Tk runs out of memory. */
-LEAN_EXPORT lean_obj_res safepdf_tk_photo_put(b_lean_obj_arg name, uint32_t w, uint32_t h,
+LEAN_EXPORT lean_obj_res leanpdf_tk_photo_put(b_lean_obj_arg name, uint32_t w, uint32_t h,
                                               b_lean_obj_arg rgba) {
-  if (interp == NULL) return io_error("safepdf_tk_photo_put: Tk not initialised");
+  if (interp == NULL) return io_error("leanpdf_tk_photo_put: Tk not initialised");
   if (w == 0 || h == 0 || w > 65535 || h > 65535)
-    return io_error("safepdf_tk_photo_put: image size out of range");
+    return io_error("leanpdf_tk_photo_put: image size out of range");
   size_t need = (size_t)w * (size_t)h * 4;
   if (lean_sarray_size(rgba) < need)
-    return io_error("safepdf_tk_photo_put: pixel buffer too short");
+    return io_error("leanpdf_tk_photo_put: pixel buffer too short");
   Tk_PhotoHandle ph = Tk_FindPhoto(interp, lean_string_cstr(name));
-  if (ph == NULL) return io_error("safepdf_tk_photo_put: no such photo image");
+  if (ph == NULL) return io_error("leanpdf_tk_photo_put: no such photo image");
   Tk_PhotoBlank(ph);
   if (Tk_PhotoSetSize(interp, ph, (int)w, (int)h) != TCL_OK)
-    return io_error("safepdf_tk_photo_put: cannot resize photo");
+    return io_error("leanpdf_tk_photo_put: cannot resize photo");
   Tk_PhotoImageBlock block;
   block.pixelPtr = (unsigned char *)lean_sarray_cptr(rgba);
   block.width = (int)w;
@@ -350,26 +350,26 @@ LEAN_EXPORT lean_obj_res safepdf_tk_photo_put(b_lean_obj_arg name, uint32_t w, u
   block.offset[3] = 3;
   if (Tk_PhotoPutBlock(interp, ph, &block, 0, 0, (int)w, (int)h, TK_PHOTO_COMPOSITE_SET) !=
       TCL_OK)
-    return io_error("safepdf_tk_photo_put: Tk_PhotoPutBlock failed");
+    return io_error("leanpdf_tk_photo_put: Tk_PhotoPutBlock failed");
   return io_ok_unit();
 }
 
-/* safepdf_tk_mainloop : IO Unit — processes events until the main window is destroyed or
- * safepdf_tk_quit is called. */
-LEAN_EXPORT lean_obj_res safepdf_tk_mainloop(void) {
-  if (interp == NULL) return io_error("safepdf_tk_mainloop: Tk not initialised");
+/* leanpdf_tk_mainloop : IO Unit — processes events until the main window is destroyed or
+ * leanpdf_tk_quit is called. */
+LEAN_EXPORT lean_obj_res leanpdf_tk_mainloop(void) {
+  if (interp == NULL) return io_error("leanpdf_tk_mainloop: Tk not initialised");
   quit_requested = 0;
   while (!quit_requested && Tk_GetNumMainWindows() > 0) Tcl_DoOneEvent(0);
   return io_ok_unit();
 }
 
-/* safepdf_tk_quit : IO Unit — makes safepdf_tk_mainloop return after the current event. */
-LEAN_EXPORT lean_obj_res safepdf_tk_quit(void) {
+/* leanpdf_tk_quit : IO Unit — makes leanpdf_tk_mainloop return after the current event. */
+LEAN_EXPORT lean_obj_res leanpdf_tk_quit(void) {
   quit_requested = 1;
   return io_ok_unit();
 }
 
-/* safepdf_tk_x64_on_arm64 : IO Bool — whether this process is x64 code emulated on an ARM64
+/* leanpdf_tk_x64_on_arm64 : IO Bool — whether this process is x64 code emulated on an ARM64
  * machine (Windows on ARM; ledger Decisions 2026-12-15 (21.5b)). The worker is the same x64
  * build on the same machine, so it then runs without the dynamic-code mitigation, and the
  * viewer warns (`Viewer.emulationWarning`). The check is the worker's `sp_x64_on_arm64`:
@@ -381,7 +381,7 @@ LEAN_EXPORT lean_obj_res safepdf_tk_quit(void) {
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-LEAN_EXPORT lean_obj_res safepdf_tk_x64_on_arm64(void) {
+LEAN_EXPORT lean_obj_res leanpdf_tk_x64_on_arm64(void) {
   USHORT pm = 0, nm = 0;
   int on = 0;
   if (IsWow64Process2(GetCurrentProcess(), &pm, &nm) && nm == IMAGE_FILE_MACHINE_ARM64) {
@@ -393,7 +393,7 @@ LEAN_EXPORT lean_obj_res safepdf_tk_x64_on_arm64(void) {
   return lean_io_result_mk_ok(lean_box(on ? 1 : 0));
 }
 #else
-LEAN_EXPORT lean_obj_res safepdf_tk_x64_on_arm64(void) {
+LEAN_EXPORT lean_obj_res leanpdf_tk_x64_on_arm64(void) {
   return lean_io_result_mk_ok(lean_box(0));
 }
 #endif

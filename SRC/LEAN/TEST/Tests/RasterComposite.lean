@@ -1,4 +1,4 @@
-import SafePdf.Core.Raster.Clip
+import LeanPdf.Core.Raster.Clip
 
 /-!
 # Fast compositor vs. reference compositor (task 7.2e)
@@ -16,10 +16,10 @@ This suite compares the two on pseudo-random inputs (fixed seed):
 * random colours and alphas (0, 255, random, and out-of-range values → reference fallback).
 -/
 
-namespace SafePdf.Tests.RasterComposite
+namespace LeanPdf.Tests.RasterComposite
 
-open SafePdf.Core.Raster.Fill
-open SafePdf.Core.Raster.Clip
+open LeanPdf.Core.Raster.Fill
+open LeanPdf.Core.Raster.Clip
 
 /-- Linear congruential generator step (Knuth's MMIX constants, 64 bits). -/
 def next (s : UInt64) : UInt64 := s * 6364136223846793005 + 1442695040888963407
@@ -120,4 +120,4 @@ def run : IO Nat := do
   IO.println s!"  raster-composite: {n} cases, {painted} painting, {failures} mismatches"
   return failures
 
-end SafePdf.Tests.RasterComposite
+end LeanPdf.Tests.RasterComposite

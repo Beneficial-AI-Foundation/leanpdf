@@ -1,5 +1,5 @@
-import SafePdf.Core.Xref.Chain
-import SafePdf.Core.Doc
+import LeanPdf.Core.Xref.Chain
+import LeanPdf.Core.Doc
 import MODELS.XrefTerm
 import MODELS.Doc
 
@@ -8,16 +8,16 @@ import MODELS.Doc
 
 Primary specs (Plan.md §10, §5.2, §4 S2/S3; the VeriApps Guide's Appendix C.3.1): reading a
 file's revision history and its page tree takes bounded work and rejects loops. Each statement
-is exactly that of the existing theorem named in its proof (`SafePdfProof.ForHumans.
+is exactly that of the existing theorem named in its proof (`LeanPdfProof.ForHumans.
 PrivacySecurity.MaliciousOrDamagedFiles`); the models it mentions are in `MODELS.XrefTerm` and
 `MODELS.Doc`.
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
 section RevisionChain
 
-open SafePdf SafePdf.Core.Xref SafePdf.Core.Xref.Chain SafePdf.Spec.XrefTerm
+open LeanPdf LeanPdf.Core.Xref LeanPdf.Core.Xref.Chain LeanPdf.Spec.XrefTerm
 
 /--PRIMARY SPEC
 However a file is built, reading its history of saved revisions parses at most 4096 index sections
@@ -59,9 +59,9 @@ end RevisionChain
 
 section PageTree
 
-open SafePdf
-open SafePdf.Core.Open (OpenDoc)
-open SafePdf.Core.Doc SafePdf.Spec.PageTree
+open LeanPdf
+open LeanPdf.Core.Open (OpenDoc)
+open LeanPdf.Core.Doc LeanPdf.Spec.PageTree
 
 /--PRIMARY SPEC
 If an entry in the tree that lists a document's pages lists itself or an ancestor as a child,
@@ -109,4 +109,4 @@ def walk_shared_error : Prop :=
 
 end PageTree
 
-end SafePdfSpec
+end LeanPdfSpec

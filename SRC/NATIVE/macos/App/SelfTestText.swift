@@ -8,7 +8,7 @@
 // ever opened (there is no NSWorkspace call in the app at all).
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 extension SelfTest {
     /// A three-page PDF with Helvetica text: "needle" once on page 1, never on page 2, twice on
@@ -42,7 +42,7 @@ extension SelfTest {
     /// Waits for page `p`'s index (nil: none).
     private static func indexOf(_ t: TextController, _ p: Int) -> SelectPage? {
         var done: TextOutcome<SelectPage>? = nil
-        t.store.withIndex(p, priority: Int32(SAFEPDF_PRIO_CURRENT)) { done = $0 }
+        t.store.withIndex(p, priority: Int32(LEANPDF_PRIO_CURRENT)) { done = $0 }
         pump(limit: 60) { done != nil }
         if case .ready(let sp)? = done { return sp }
         if case .failed(let e)? = done { say("  page \(p + 1): no index: \(e)") }
@@ -50,7 +50,7 @@ extension SelfTest {
     }
 
     /// The view point of the centre of a page-space box.
-    private static func centre(_ t: PageTransform, _ b: safepdf_box) -> CGPoint {
+    private static func centre(_ t: PageTransform, _ b: leanpdf_box) -> CGPoint {
         t.view((b.llx + b.urx) / 2, (b.lly + b.ury) / 2)
     }
 
@@ -80,7 +80,7 @@ extension SelfTest {
 
     static func textParity(_ doc: Document, _ pv: PageViewController, dir: String, path: String) {
         let t = pv.text
-        let pb = NSPasteboard(name: NSPasteboard.Name("org.safe-pdf.selftest.\(getpid())"))
+        let pb = NSPasteboard(name: NSPasteboard.Name("org.leanpdf.selftest.\(getpid())"))
         defer { pb.releaseGlobally() }
         t.pasteboard = pb
         pv.canvas.scaleOverride = 2
@@ -89,14 +89,14 @@ extension SelfTest {
         let file = (path as NSString).lastPathComponent
 
         // Commands: Copy, Select All, Find are implemented; Copy needs a selection.
-        for c in [SAFEPDF_CMD_COPY, SAFEPDF_CMD_SELECT_ALL, SAFEPDF_CMD_FIND] {
+        for c in [LEANPDF_CMD_COPY, LEANPDF_CMD_SELECT_ALL, LEANPDF_CMD_FIND] {
             check(Commands.implemented.contains(Commands.id(c)) && Commands.pendingTask(Commands.id(c)) == nil,
                   "command \(c.rawValue) not implemented")
         }
-        func enabled(_ c: safepdf_cmd) -> Bool {
+        func enabled(_ c: leanpdf_cmd) -> Bool {
             Chrome.states(DocumentWindowController.context(pdf: doc, pages: pv))?.commandEnabled[Commands.id(c)] ?? false
         }
-        check(!enabled(SAFEPDF_CMD_COPY) && enabled(SAFEPDF_CMD_SELECT_ALL) && enabled(SAFEPDF_CMD_FIND),
+        check(!enabled(LEANPDF_CMD_COPY) && enabled(LEANPDF_CMD_SELECT_ALL) && enabled(LEANPDF_CMD_FIND),
               "without a selection: Copy disabled, Select All and Find enabled")
 
         if let sp = indexOf(t, 0), sp.cellCount >= 10, let tr = pv.canvas.transform(ofPage: 0) {
@@ -114,7 +114,7 @@ extension SelfTest {
 
     private static func selection(_ t: TextController, _ pv: PageViewController, _ sp: SelectPage,
                                   _ tr: PageTransform, _ pb: NSPasteboard, dir: String, file: String,
-                                  enabled: (safepdf_cmd) -> Bool) {
+                                  enabled: (leanpdf_cmd) -> Bool) {
         let n = sp.cellCount
         let b0 = sp.boxes[0], k = min(15, n - 1), bk = sp.boxes[k]
         let a = centre(tr, b0), z = centre(tr, bk)
@@ -124,12 +124,12 @@ extension SelfTest {
         t.pointerDragged(at: CGPoint(x: (a.x + z.x) / 2, y: (a.y + z.y) / 2))
         t.pointerDragged(at: z)
         t.pointerUp(at: z)
-        var want = safepdf_select_range()
-        let ok = safepdf_select_drag(sp.handle, (b0.llx + b0.urx) / 2, (b0.lly + b0.ury) / 2,
+        var want = leanpdf_select_range()
+        let ok = leanpdf_select_drag(sp.handle, (b0.llx + b0.urx) / 2, (b0.lly + b0.ury) / 2,
                                      (bk.llx + bk.urx) / 2, (bk.lly + bk.ury) / 2, &want) == 0
         check(ok && t.selection == TextSelection(page: 0, first: want.first, last: want.last),
               "drag 0 -> \(k): selection \(String(describing: t.selection)), expected \(want.first)...\(want.last)")
-        check(enabled(SAFEPDF_CMD_COPY), "Copy enabled with a selection")
+        check(enabled(LEANPDF_CMD_COPY), "Copy enabled with a selection")
         var uncovered = 0
         if let s = t.selection {
             for i in s.first...s.last {
@@ -179,8 +179,8 @@ extension SelfTest {
         let k2 = min(25, n - 1), b2 = sp.boxes[k2], z2 = centre(tr, b2)
         t.pointerDown(at: z2, clicks: 1, shift: true)
         t.pointerUp(at: z2)
-        var ext = safepdf_select_range()
-        _ = safepdf_select_drag(sp.handle, (b0.llx + b0.urx) / 2, (b0.lly + b0.ury) / 2,
+        var ext = leanpdf_select_range()
+        _ = leanpdf_select_drag(sp.handle, (b0.llx + b0.urx) / 2, (b0.lly + b0.ury) / 2,
                                 (b2.llx + b2.urx) / 2, (b2.lly + b2.ury) / 2, &ext)
         check(t.selection == TextSelection(page: 0, first: ext.first, last: ext.last),
               "shift-click at glyph \(k2): \(String(describing: t.selection)), expected \(ext.first)...\(ext.last)")
@@ -189,19 +189,19 @@ extension SelfTest {
         let w = min(8, n - 1), wp = centre(tr, sp.boxes[w])
         var near = 0
         let bw = sp.boxes[w]
-        _ = safepdf_select_nearest(sp.handle, (bw.llx + bw.urx) / 2, (bw.lly + bw.ury) / 2, &near)
+        _ = leanpdf_select_nearest(sp.handle, (bw.llx + bw.urx) / 2, (bw.lly + bw.ury) / 2, &near)
         t.pointerDown(at: wp, clicks: 1, shift: false)
         t.pointerUp(at: wp)
         check(t.selection == nil, "a click in place clears the selection")
         t.pointerDown(at: wp, clicks: 2, shift: false)
         t.pointerUp(at: wp)
-        let word = safepdf_select_word_at(sp.handle, near)
+        let word = leanpdf_select_word_at(sp.handle, near)
         check(t.selection == TextSelection(page: 0, first: word.first, last: word.last),
               "double click at glyph \(w): \(String(describing: t.selection)), word \(word.first)...\(word.last)")
         let wordText = t.copy()
         t.pointerDown(at: wp, clicks: 3, shift: false)
         t.pointerUp(at: wp)
-        let line = safepdf_select_line_at(sp.handle, near)
+        let line = leanpdf_select_line_at(sp.handle, near)
         check(t.selection == TextSelection(page: 0, first: line.first, last: line.last),
               "triple click at glyph \(w): \(String(describing: t.selection)), line \(line.first)...\(line.last)")
         let lineText = t.copy()
@@ -216,10 +216,10 @@ extension SelfTest {
         let copied = t.copy()
         var expect = ""
         var hidden = 0
-        if let c = safepdf_select_copy(sp.handle, 0, n - 1) {
+        if let c = leanpdf_select_copy(sp.handle, 0, n - 1) {
             expect = Core.string(c.pointee.text)
             hidden = c.pointee.hidden_chars
-            safepdf_select_free_copy_result(c)
+            leanpdf_select_free_copy_result(c)
         }
         check(copied == expect && pb.string(forType: .string) == expect,
               "copy after select all: the pasteboard holds the select-all text (\(expect.count) characters)")
@@ -241,9 +241,9 @@ extension SelfTest {
         t.pointerMoved(at: a)
         pump(limit: 10) { pv.text.store.pendingCount == 0 }
         t.pointerMoved(at: a)
-        check(t.cursor == SAFEPDF_CURSOR_IBEAM.rawValue, "cursor over a glyph: \(t.cursor)")
+        check(t.cursor == LEANPDF_CURSOR_IBEAM.rawValue, "cursor over a glyph: \(t.cursor)")
         t.pointerMoved(at: off)
-        check(t.cursor == SAFEPDF_CURSOR_ARROW.rawValue, "cursor off the text: \(t.cursor)")
+        check(t.cursor == LEANPDF_CURSOR_ARROW.rawValue, "cursor off the text: \(t.cursor)")
 
         // Through the canvas's own mouse handlers (a synthetic click in place clears).
         t.selectAll()
@@ -265,7 +265,7 @@ extension SelfTest {
                              single: Bool) {
         // The query: "e" (many hits), as SRC/NATIVE/macos/tests/select_test.c.
         let q = "E"
-        let c = safepdf_select_count(sp.handle, q)
+        let c = leanpdf_select_count(sp.handle, q)
         guard c >= 2 else {
             say("find: fewer than two hits of \"e\" on page 1: skipped")
             return
@@ -367,14 +367,14 @@ extension SelfTest {
 
     private static func links(_ t: TextController, _ pv: PageViewController, _ doc: Document, _ pb: NSPasteboard) {
         var got: TextOutcome<PageLinks>? = nil
-        t.store.withLinks(0, priority: Int32(SAFEPDF_PRIO_CURRENT)) { got = $0 }
+        t.store.withLinks(0, priority: Int32(LEANPDF_PRIO_CURRENT)) { got = $0 }
         pump(limit: 60) { got != nil }
         guard case .ready(let ls)? = got, ls.links.count == 2, let tr = pv.canvas.transform(ofPage: 0) else {
             check(false, "tree.pdf page 1: two links")
             return
         }
-        check(ls.links[0].kind == SAFEPDF_ACTION_GOTO && ls.links[0].page == 3, "link 1 goes to page 4")
-        check(ls.links[1].kind == SAFEPDF_ACTION_URI && ls.links[1].text == "http://x", "link 2 is http://x")
+        check(ls.links[0].kind == LEANPDF_ACTION_GOTO && ls.links[0].page == 3, "link 1 goes to page 4")
+        check(ls.links[1].kind == LEANPDF_ACTION_URI && ls.links[1].text == "http://x", "link 2 is http://x")
         check(ls.index(at: 55, 55) == 1 && ls.index(at: 30, 30) == 1 && ls.index(at: 5, 5) == nil,
               "link hit test (Links.linkAt, the topmost)")
         say("links: \(ls.describe(0, labels: doc.labels, pages: doc.pageCount)) | \(ls.describe(1, labels: doc.labels, pages: doc.pageCount))")
@@ -383,7 +383,7 @@ extension SelfTest {
         // Hover: the pointing hand and the target in the status.
         let v = tr.view(55, 55)
         t.pointerMoved(at: v)
-        check(t.cursor == SAFEPDF_CURSOR_POINTING_HAND.rawValue, "cursor over a link: \(t.cursor)")
+        check(t.cursor == LEANPDF_CURSOR_POINTING_HAND.rawValue, "cursor over a link: \(t.cursor)")
         check(pv.pill.message == "external link (click to copy the address): http://x", "hover status: \(pv.pill.message)")
 
         // A click on the external link (through the canvas's mouse handlers): the sheet, never

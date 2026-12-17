@@ -1,18 +1,18 @@
-import SafePdf.Api
+import LeanPdf.Api
 
 /-!
 # Example client of the library API (task 8.4; Plan.md §6 Phase 8, `SRC/DOC/api.md`)
 
-`lake exe extract [--render] FILE [PAGE]` opens `FILE` with `SafePdf.Api.openFile` and prints
+`lake exe extract [--render] FILE [PAGE]` opens `FILE` with `LeanPdf.Api.openFile` and prints
 the page count, the outline titles (indented by depth, with their target page), the links and
 annotations of the page, and the page's text with the bounding box of each line. `PAGE` is
 1-based and defaults to 1. `--render` also renders the page at 72 dpi and prints the image
 size.
 
-This file is unverified client code: it only calls `SafePdf.Api`.
+This file is unverified client code: it only calls `LeanPdf.Api`.
 -/
 
-open SafePdf.Api
+open LeanPdf.Api
 
 /-- A rational with three decimals. -/
 def fmt (q : Rat) : String :=

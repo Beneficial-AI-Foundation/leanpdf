@@ -23,7 +23,7 @@ python3 -I SRC/TOOLS/corpus/fetch.py --reindex  # recompute producer/engine from
 
 Stdlib only. Files go to git-ignored `SRC/TEST/corpus/files/<id>.pdf` (temp name `.part`, verified,
 then renamed; a mismatch is reported and the file deleted, exit status 1). Requests use the
-User-Agent `safe-pdf-corpus-fetch/0.1`, >= 3.5 s apart on arxiv.org. A second run with
+User-Agent `leanpdf-corpus-fetch/0.1`, >= 3.5 s apart on arxiv.org. A second run with
 everything present makes no network requests. `SRC/TEST/corpus/manifest.json` is the committed
 catalogue: `id, url, sha256, size, source, license, category{engine, year, producer,
 embedded}, creator`. `producer` and `creator` are read from the trailer's Info dictionary

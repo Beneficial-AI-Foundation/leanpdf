@@ -7,17 +7,17 @@
 // slider drag as one undo step; undo / redo and the dirty state; deleting a highlight with its
 // comment; the bubble's items and its dismissal by Escape; the tools' modes, pressed buttons and
 // cursors; the enabled states of the Edit commands; and the saved marks of a file written by
-// safepdf_marks_save_build (into the self-test's directory only) listed as saved when reopened.
+// leanpdf_marks_save_build (into the self-test's directory only) listed as saved when reopened.
 // Plan.md §6 Phase 11; SRC/DOC/macos-design.md §1–§3. Headless like SelfTest.swift: no window, no
 // popover or panel is ever shown (the controllers' state is driven directly).
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 extension SelfTest {
     private static func marksIndex(_ t: TextController, _ p: Int) -> SelectPage? {
         var done: TextOutcome<SelectPage>? = nil
-        t.store.withIndex(p, priority: Int32(SAFEPDF_PRIO_CURRENT)) { done = $0 }
+        t.store.withIndex(p, priority: Int32(LEANPDF_PRIO_CURRENT)) { done = $0 }
         pump(limit: 60) { done != nil }
         if case .ready(let sp)? = done { return sp }
         return nil
@@ -43,7 +43,7 @@ extension SelfTest {
         return n > 0 ? (sr / n, sg / n, sb / n) : nil
     }
 
-    private static func sameBoxes(_ a: [safepdf_box], _ b: [safepdf_box]) -> Bool {
+    private static func sameBoxes(_ a: [leanpdf_box], _ b: [leanpdf_box]) -> Bool {
         a.count == b.count && zip(a, b).allSatisfy { MarksModel.same($0, $1) }
     }
 
@@ -52,7 +52,7 @@ extension SelfTest {
     static func marksParity(_ doc: Document, _ pv: PageViewController, dir: String, path: String) {
         let mc = pv.marks
         let t = pv.text
-        let pb = NSPasteboard(name: NSPasteboard.Name("org.safe-pdf.selftest.marks.\(getpid())"))
+        let pb = NSPasteboard(name: NSPasteboard.Name("org.leanpdf.selftest.marks.\(getpid())"))
         defer { pb.releaseGlobally() }
         t.pasteboard = pb
         pv.canvas.scaleOverride = 2
@@ -65,20 +65,20 @@ extension SelfTest {
         let st0 = m.state
         say("marks: store of \(st0.page_count) pages, \(st0.mark_count) saved marks, dirty \(st0.dirty)")
         check(st0.dirty == 0 && st0.can_undo == 0, "a fresh store is clean")
-        check(mc.mode == SAFEPDF_MODE_SELECT.rawValue && mc.pressedTool == SAFEPDF_TOOL_SELECT.rawValue,
+        check(mc.mode == LEANPDF_MODE_SELECT.rawValue && mc.pressedTool == LEANPDF_TOOL_SELECT.rawValue,
               "the default tool is Select text")
-        for c in [SAFEPDF_CMD_UNDO, SAFEPDF_CMD_REDO, SAFEPDF_CMD_HIGHLIGHT, SAFEPDF_CMD_ADD_NOTE,
-                  SAFEPDF_CMD_DELETE_MARK, SAFEPDF_CMD_HL_TOOL, SAFEPDF_CMD_SHOW_ALL] {
+        for c in [LEANPDF_CMD_UNDO, LEANPDF_CMD_REDO, LEANPDF_CMD_HIGHLIGHT, LEANPDF_CMD_ADD_NOTE,
+                  LEANPDF_CMD_DELETE_MARK, LEANPDF_CMD_HL_TOOL, LEANPDF_CMD_SHOW_ALL] {
             check(Commands.implemented.contains(Commands.id(c)), "command \(c.rawValue) implemented")
         }
-        for c in [SAFEPDF_CMD_SAVE, SAFEPDF_CMD_SAVE_AS, SAFEPDF_CMD_IMPORT_XFDF, SAFEPDF_CMD_EXPORT_XFDF] {
+        for c in [LEANPDF_CMD_SAVE, LEANPDF_CMD_SAVE_AS, LEANPDF_CMD_IMPORT_XFDF, LEANPDF_CMD_EXPORT_XFDF] {
             check(Commands.implemented.contains(Commands.id(c)), "command \(c.rawValue) implemented (11.3e2)")
         }
-        func enabled(_ c: safepdf_cmd) -> Bool {
+        func enabled(_ c: leanpdf_cmd) -> Bool {
             Chrome.states(DocumentWindowController.context(pdf: doc, pages: pv))?.commandEnabled[Commands.id(c)] ?? false
         }
-        check(!enabled(SAFEPDF_CMD_UNDO) && !enabled(SAFEPDF_CMD_REDO) && !enabled(SAFEPDF_CMD_DELETE_MARK)
-              && enabled(SAFEPDF_CMD_ADD_NOTE) && enabled(SAFEPDF_CMD_HL_TOOL),
+        check(!enabled(LEANPDF_CMD_UNDO) && !enabled(LEANPDF_CMD_REDO) && !enabled(LEANPDF_CMD_DELETE_MARK)
+              && enabled(LEANPDF_CMD_ADD_NOTE) && enabled(LEANPDF_CMD_HL_TOOL),
               "fresh: Undo, Redo, Delete mark disabled; Add note, Highlight tool enabled")
         guard let pr = pv.canvas.rect(ofPage: 0), let tr = pv.canvas.transform(ofPage: 0) else {
             check(false, "marks: page 1 not laid out")
@@ -103,7 +103,7 @@ extension SelfTest {
         if let hlId, let commentId {
             mc.selectMark(page: 0, at: centreOf(m.find(hlId)?.quads.first), openIt: false)
             check(mc.markSel == hlId, "click selects the highlight")
-            check(enabled(SAFEPDF_CMD_DELETE_MARK), "Delete mark enabled with a selected mark")
+            check(enabled(LEANPDF_CMD_DELETE_MARK), "Delete mark enabled with a selected mark")
             mc.deleteSelected()
             check(m.find(hlId) == nil && m.find(commentId) == nil, "deleting the highlight removed its comment")
             mc.undoRedo(undo: true)
@@ -113,7 +113,7 @@ extension SelfTest {
         t.pasteboard = .general
     }
 
-    private static func centreOf(_ b: safepdf_box?) -> CGPoint {
+    private static func centreOf(_ b: leanpdf_box?) -> CGPoint {
         guard let b else { return .zero }
         return CGPoint(x: (b.llx + b.urx) / 2, y: (b.lly + b.ury) / 2)
     }
@@ -122,10 +122,10 @@ extension SelfTest {
 
     private static func highlightChecks(_ mc: MarksController, _ t: TextController, _ pv: PageViewController,
                                         _ sp: SelectPage, _ tr: PageTransform, dir: String,
-                                        enabled: (safepdf_cmd) -> Bool) -> (UInt64?, UInt64?) {
+                                        enabled: (leanpdf_cmd) -> Bool) -> (UInt64?, UInt64?) {
         guard let m = mc.model else { return (nil, nil) }
         let k = min(15, sp.cellCount - 1)
-        func centre(_ b: safepdf_box) -> CGPoint { tr.view((b.llx + b.urx) / 2, (b.lly + b.ury) / 2) }
+        func centre(_ b: leanpdf_box) -> CGPoint { tr.view((b.llx + b.urx) / 2, (b.lly + b.ury) / 2) }
         let a = centre(sp.boxes[0]), z = centre(sp.boxes[k])
         mc.pointerDown(at: a, clicks: 1, shift: false)
         mc.pointerDragged(at: CGPoint(x: (a.x + z.x) / 2, y: (a.y + z.y) / 2))
@@ -134,7 +134,7 @@ extension SelfTest {
         check(t.selection != nil, "drag through the marks controller selects text")
         let quads = t.selectionBoxes()
         check(!quads.isEmpty, "the selection has highlight boxes")
-        check(mc.bubbleKind == Int32(SAFEPDF_BUBBLE_FLOAT), "the float bubble shows after a selection")
+        check(mc.bubbleKind == Int32(LEANPDF_BUBBLE_FLOAT), "the float bubble shows after a selection")
         let items = mc.bubble.items.map { "\($0.action)\($0.color >= 0 ? "\($0.color)" : "")" }
         say("marks: float bubble \(items.joined(separator: " ")) at \(mc.bubble.frame)")
         check(items == ["highlight0", "highlight1", "highlight2", "highlight3", "highlight4", "comment", "copy"],
@@ -165,12 +165,12 @@ extension SelfTest {
         let hls = m.list(0).filter { $0.isHighlight }
         check(hls.count == 1, "one highlight after the bubble's Highlight (\(hls.count))")
         guard let hl = hls.first else { return (nil, nil) }
-        check(hl.color == Int32(SAFEPDF_COLOR_GREEN) && sameBoxes(hl.quads, quads),
+        check(hl.color == Int32(LEANPDF_COLOR_GREEN) && sameBoxes(hl.quads, quads),
               "highlight in green over the selection's quads (Select.rangeBoxes)")
-        check(hl.state == Int32(SAFEPDF_MARK_NEW), "the highlight is new (unsaved)")
+        check(hl.state == Int32(LEANPDF_MARK_NEW), "the highlight is new (unsaved)")
         check(mc.markSel == hl.id && t.selection == nil, "the new highlight is selected, the text selection cleared")
-        check(mc.bubbleKind == Int32(SAFEPDF_BUBBLE_EDIT), "the edit bubble shows on the selected highlight")
-        check(mc.dirty && enabled(SAFEPDF_CMD_UNDO) && !enabled(SAFEPDF_CMD_REDO),
+        check(mc.bubbleKind == Int32(LEANPDF_BUBBLE_EDIT), "the edit bubble shows on the selected highlight")
+        check(mc.dirty && enabled(LEANPDF_CMD_UNDO) && !enabled(LEANPDF_CMD_REDO),
               "dirty, Undo enabled after the highlight")
         let editItems = mc.bubble.items.map { "\($0.action)" }
         check(editItems == ["color", "comment", "delete"], "edit bubble items \(editItems)")
@@ -193,7 +193,7 @@ extension SelfTest {
         mc.bubble.press(0)
         check(mc.ui.picker != 0 && !mc.picker.isHidden && mc.picker.items.count == 5, "the colour picker opens")
         mc.picker.press(4)
-        check(m.find(hl.id)?.color == Int32(SAFEPDF_COLOR_RED) && m.state.undo_depth == depth + 1 && mc.ui.picker == 0,
+        check(m.find(hl.id)?.color == Int32(LEANPDF_COLOR_RED) && m.state.undo_depth == depth + 1 && mc.ui.picker == 0,
               "the picker recoloured the highlight red (one undo step)")
 
         // A comment on the highlight (the edit bubble's Comment): a note on exactly its quads.
@@ -201,7 +201,7 @@ extension SelfTest {
         let notes = m.list(0).filter { $0.isNote }
         check(notes.count == 1, "one note after Comment")
         guard let c = notes.first else { return (hl.id, nil) }
-        check(sameBoxes(c.quads, hl.quads) && c.color == Int32(SAFEPDF_COLOR_RED),
+        check(sameBoxes(c.quads, hl.quads) && c.color == Int32(LEANPDF_COLOR_RED),
               "the comment is anchored to the highlight's quads, in its colour (quads \(sameBoxes(c.quads, hl.quads)), colour \(c.color))")
         check(mc.noteOpen == c.id && !mc.noteEditor.isShown, "the comment's editor is open (state only, headless)")
         mc.noteSave("a comment")
@@ -217,11 +217,11 @@ extension SelfTest {
         check(m.find(c.id)?.text == "a comment", "closing an unchanged comment keeps it")
 
         // The Highlight tool: a selection is highlighted on release; Escape keeps the tool.
-        mc.tool(Int32(SAFEPDF_TOOL_HIGHLIGHT.rawValue))
-        check(mc.mode == SAFEPDF_MODE_HIGHLIGHT.rawValue && mc.ui.tool != 0 && mc.ui.popover != 0,
+        mc.tool(Int32(LEANPDF_TOOL_HIGHLIGHT.rawValue))
+        check(mc.mode == LEANPDF_MODE_HIGHLIGHT.rawValue && mc.ui.tool != 0 && mc.ui.popover != 0,
               "the Highlight button without a selection turns the tool and its pop-over on")
-        check(mc.pressedTool == SAFEPDF_TOOL_HIGHLIGHT.rawValue, "the Highlight button shows pressed")
-        mc.setColor(Int32(SAFEPDF_COLOR_BLUE))
+        check(mc.pressedTool == LEANPDF_TOOL_HIGHLIGHT.rawValue, "the Highlight button shows pressed")
+        mc.setColor(Int32(LEANPDF_COLOR_BLUE))
         let k2 = min(sp.cellCount - 1, k + 8)
         let a2 = centre(sp.boxes[k + 1 <= k2 ? k + 1 : k]), z2 = centre(sp.boxes[k2])
         let before = m.list(0).filter { $0.isHighlight }.count
@@ -229,24 +229,24 @@ extension SelfTest {
         mc.pointerDragged(at: z2)
         mc.pointerUp(at: z2)
         let after = m.list(0).filter { $0.isHighlight }
-        check(after.count == before + 1 && after.last?.color == Int32(SAFEPDF_COLOR_BLUE),
+        check(after.count == before + 1 && after.last?.color == Int32(LEANPDF_COLOR_BLUE),
               "with the Highlight tool on, the release highlights in the current colour")
         check(mc.escape() && mc.ui.popover == 0 && mc.ui.tool != 0, "Escape closes the pop-over; the tool stays")
         check(mc.markSel == nil && mc.bubbleKind == nil, "Escape dismisses the bubble")
-        mc.tool(Int32(SAFEPDF_TOOL_SELECT.rawValue))
-        check(mc.mode == SAFEPDF_MODE_SELECT.rawValue && mc.ui.tool == 0, "Select text turns the Highlight tool off")
+        mc.tool(Int32(LEANPDF_TOOL_SELECT.rawValue))
+        check(mc.mode == LEANPDF_MODE_SELECT.rawValue && mc.ui.tool == 0, "Select text turns the Highlight tool off")
         if let extra = after.last { mc.deleteMark(extra.id) }
 
         // Escape with only a selection: the bubble goes, nothing transient was open.
         mc.pointerDown(at: a, clicks: 2, shift: false)
         mc.pointerUp(at: a)
         pump(limit: 5) { t.selection != nil }
-        check(t.selection != nil && mc.bubbleKind == Int32(SAFEPDF_BUBBLE_FLOAT), "double click selects a word, the bubble shows")
+        check(t.selection != nil && mc.bubbleKind == Int32(LEANPDF_BUBBLE_FLOAT), "double click selects a word, the bubble shows")
         check(!mc.escape() && t.selection == nil && mc.bubbleKind == nil, "Escape dismisses the bubble and the selection")
 
         // Cursor over the highlight: the pointing hand (Toolbar.cursorFor .select .mark).
         t.updateCursor(at: tr.view(centreOf(hl.quads.first).x, centreOf(hl.quads.first).y))
-        check(t.cursor == SAFEPDF_CURSOR_POINTING_HAND.rawValue, "the cursor over a mark is the pointing hand")
+        check(t.cursor == LEANPDF_CURSOR_POINTING_HAND.rawValue, "the cursor over a mark is the pointing hand")
         return (hl.id, c.id)
     }
 
@@ -257,11 +257,11 @@ extension SelfTest {
         guard let m = mc.model, let q = tr.page(empty) else { return }
         let click = CGPoint(x: q.x, y: q.y)
         // The rules: a click inside the selection's boxes comments on it, elsewhere a point.
-        let box = safepdf_box(llx: q.x - 5, lly: q.y - 5, urx: q.x + 5, ury: q.y + 5)
-        check(MarksModel.noteAnchor(sel: [box], click: click) == Int32(SAFEPDF_ANCHOR_QUADS)
-              && MarksModel.noteAnchor(sel: [box], click: CGPoint(x: q.x + 50, y: q.y)) == Int32(SAFEPDF_ANCHOR_POINT)
-              && MarksModel.noteAnchor(sel: [box], click: nil) == Int32(SAFEPDF_ANCHOR_QUADS)
-              && MarksModel.noteAnchor(sel: [], click: nil) == Int32(SAFEPDF_ANCHOR_NONE),
+        let box = leanpdf_box(llx: q.x - 5, lly: q.y - 5, urx: q.x + 5, ury: q.y + 5)
+        check(MarksModel.noteAnchor(sel: [box], click: click) == Int32(LEANPDF_ANCHOR_QUADS)
+              && MarksModel.noteAnchor(sel: [box], click: CGPoint(x: q.x + 50, y: q.y)) == Int32(LEANPDF_ANCHOR_POINT)
+              && MarksModel.noteAnchor(sel: [box], click: nil) == Int32(LEANPDF_ANCHOR_QUADS)
+              && MarksModel.noteAnchor(sel: [], click: nil) == Int32(LEANPDF_ANCHOR_NONE),
               "note anchoring rules (Marks.noteAnchor)")
         t.setSelection(nil)
         _ = mc.escape()
@@ -293,11 +293,11 @@ extension SelfTest {
     private static func freeTextChecks(_ mc: MarksController, _ pv: PageViewController, _ tr: PageTransform,
                                        empty: CGPoint) {
         guard let m = mc.model else { return }
-        mc.tool(Int32(SAFEPDF_TOOL_TEXT.rawValue))
-        check(mc.mode == SAFEPDF_MODE_TEXT.rawValue && mc.pressedTool == SAFEPDF_TOOL_TEXT.rawValue && mc.ui.ed_pop != 0,
+        mc.tool(Int32(LEANPDF_TOOL_TEXT.rawValue))
+        check(mc.mode == LEANPDF_MODE_TEXT.rawValue && mc.pressedTool == LEANPDF_TOOL_TEXT.rawValue && mc.ui.ed_pop != 0,
               "Add text: the mode, its button and its pop-over")
         pv.text.updateCursor(at: empty)
-        check(pv.text.cursor == SAFEPDF_CURSOR_IBEAM.rawValue, "the Add text cursor is the I-beam")
+        check(pv.text.cursor == LEANPDF_CURSOR_IBEAM.rawValue, "the Add text cursor is the I-beam")
         let at = CGPoint(x: empty.x - 120, y: empty.y - 60)
         mc.pointerDown(at: at, clicks: 1, shift: false)
         mc.pointerUp(at: at)
@@ -336,8 +336,8 @@ extension SelfTest {
                   "the drag moved the text box by 30 pt (\(p1.x - p0.x), \(p1.y - p0.y) page units, expected \(dx), \(dy); undo \(depth) -> \(m.state.undo_depth))")
         }
         _ = mc.escape()
-        mc.tool(Int32(SAFEPDF_TOOL_TEXT.rawValue))
-        check(mc.mode == SAFEPDF_MODE_SELECT.rawValue, "the Add text button again ends the mode")
+        mc.tool(Int32(LEANPDF_TOOL_TEXT.rawValue))
+        check(mc.mode == LEANPDF_MODE_SELECT.rawValue, "the Add text button again ends the mode")
     }
 
     // MARK: ink
@@ -345,10 +345,10 @@ extension SelfTest {
     private static func inkChecks(_ mc: MarksController, _ pv: PageViewController, _ tr: PageTransform,
                                   at: CGPoint, dir: String) {
         guard let m = mc.model else { return }
-        mc.tool(Int32(SAFEPDF_TOOL_DRAW.rawValue))
-        check(mc.mode == SAFEPDF_MODE_DRAW.rawValue && mc.pressedTool == SAFEPDF_TOOL_DRAW.rawValue, "Draw mode")
+        mc.tool(Int32(LEANPDF_TOOL_DRAW.rawValue))
+        check(mc.mode == LEANPDF_MODE_DRAW.rawValue && mc.pressedTool == LEANPDF_TOOL_DRAW.rawValue, "Draw mode")
         pv.text.updateCursor(at: at)
-        check(pv.text.cursor == SAFEPDF_CURSOR_CROSSHAIR.rawValue, "the Draw cursor is the crosshair")
+        check(pv.text.cursor == LEANPDF_CURSOR_CROSSHAIR.rawValue, "the Draw cursor is the crosshair")
         let red: UInt32 = MarksPalette.editorColors.count > 1 ? MarksPalette.editorColors[1] : 0xD70022
         mc.editorColor(red)
         mc.slide(row: 1, value: 4, ended: true)
@@ -389,10 +389,10 @@ extension SelfTest {
         mc.undoRedo(undo: true)
         check(m.find(ink.id)?.size == 4, "undo restores the thickness")
         _ = mc.escape()
-        check(mc.inkSession == nil && mc.mode == SAFEPDF_MODE_DRAW.rawValue, "Escape ends the drawing session, the mode stays")
+        check(mc.inkSession == nil && mc.mode == LEANPDF_MODE_DRAW.rawValue, "Escape ends the drawing session, the mode stays")
         stroke(30)
         check(m.list(0).filter({ $0.isInk }).count == 2, "after Escape a stroke starts a new drawing")
-        mc.tool(Int32(SAFEPDF_TOOL_SELECT.rawValue))
+        mc.tool(Int32(LEANPDF_TOOL_SELECT.rawValue))
     }
 
     // MARK: undo / redo
@@ -417,22 +417,22 @@ extension SelfTest {
         check(k == n && m.listAll() == all && m.state.dirty != 0, "redo all restores every mark (\(k) of \(n) steps)")
     }
 
-    // MARK: saved marks (a file written by safepdf_marks_save_build, reopened)
+    // MARK: saved marks (a file written by leanpdf_marks_save_build, reopened)
 
     private static func savedChecks(_ mc: MarksController, _ pv: PageViewController, _ doc: Document, dir: String) {
         guard let m = mc.model else { return }
         let count = m.listAll().count
-        var r = safepdf_save_result()
+        var r = leanpdf_save_result()
         var err: UnsafeMutablePointer<CChar>? = nil
         var seed = [UInt8](repeating: 7, count: 64)
-        let rc = safepdf_marks_save_build(m.handle, &seed, seed.count, "D:20261124120000Z", 0, &r, &err)
-        guard rc == Int32(SAFEPDF_SAVE_OK), let bytes = r.bytes else {
+        let rc = leanpdf_marks_save_build(m.handle, &seed, seed.count, "D:20261124120000Z", 0, &r, &err)
+        guard rc == Int32(LEANPDF_SAVE_OK), let bytes = r.bytes else {
             check(false, "save build: \(rc) \(Core.take(err) ?? "")")
             return
         }
         if let err { free(err) }
         let data = Data(bytes: bytes, count: r.size)
-        safepdf_free_save_result(&r)
+        leanpdf_free_save_result(&r)
         let out = "\(dir)/marks-saved.pdf"
         guard (try? data.write(to: URL(fileURLWithPath: out))) != nil else {
             check(false, "write \(out)")
@@ -453,11 +453,11 @@ extension SelfTest {
         }
         let ms = m2.listAll()
         say("marks: saved file: \(ms.count) marks listed, states \(Set(ms.map(\.state)))")
-        check(ms.count == count && ms.allSatisfy({ $0.state == Int32(SAFEPDF_MARK_SAVED) }) && m2.state.dirty == 0,
+        check(ms.count == count && ms.allSatisfy({ $0.state == Int32(LEANPDF_MARK_SAVED) }) && m2.state.dirty == 0,
               "the saved file's \(count) marks are listed as saved (\(ms.count))")
         if let h = ms.first(where: { $0.isHighlight }) {
-            _ = m2.recolor(h.id, Int32(SAFEPDF_COLOR_PINK))
-            check(m2.find(h.id)?.state == Int32(SAFEPDF_MARK_SAVED_CHANGED) && mc.dirty,
+            _ = m2.recolor(h.id, Int32(LEANPDF_COLOR_PINK))
+            check(m2.find(h.id)?.state == Int32(LEANPDF_MARK_SAVED_CHANGED) && mc.dirty,
                   "a recoloured saved highlight is saved-changed, the document dirty")
             mc.undoRedo(undo: true)
             check(!mc.dirty, "undo back to the file's state is clean")

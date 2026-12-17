@@ -4,10 +4,10 @@
 # and publishes only if both archives are byte for byte equal.
 
 [app]
-slug = "safe-pdf"
+slug = "leanpdf"
 lean_toolchain = "leanprover/lean4:v4.36.0"   # must match lean-toolchain
 platform = "linux/amd64"
-output = "SafePDF-linux-x86_64.tar.gz"
+output = "LeanPDF-linux-x86_64.tar.gz"
 reproducible = true
 
 [build]
@@ -26,16 +26,16 @@ steps = [
   "cd /build/tk/unix && ./configure --prefix=/build/tcltk --with-tcl=/build/tcltk/lib --disable-zipfs --enable-xft && make && make install",
   # build (the jpeg2000 Lake dependency from /build/jpeg2000, not the network), run every test
   # suite and the proof-hygiene/axiom guard, then pack deterministically
-  "sh SRC/TOOLS/packaging/linux/build-release.sh /opt/lean /build/jpeg2000 /build/tcltk /build/tcl /build/tk /out/SafePDF-linux-x86_64.tar.gz",
+  "sh SRC/TOOLS/packaging/linux/build-release.sh /opt/lean /build/jpeg2000 /build/tcltk /build/tcl /build/tk /out/LeanPDF-linux-x86_64.tar.gz",
 ]
 
 [lean]                      # the Lean code the certificate is about
 src_dir = "."               # the Lake project root (lakefile.lean); the sources are under SRC/LEAN
-# The three libraries to certify (task 19.2b; not read by VeriLib yet): `SafePdf` the program
-# (SRC/LEAN/CODE), `SafePdfSpec` the specs (SRC/LEAN/SPECS), `SafePdfProof` the proofs
+# The three libraries to certify (task 19.2b; not read by VeriLib yet): `LeanPdf` the program
+# (SRC/LEAN/CODE), `LeanPdfSpec` the specs (SRC/LEAN/SPECS), `LeanPdfProof` the proofs
 # (SRC/LEAN/PROOFS).
-modules = ["SafePdf", "SafePdfSpec", "SafePdfProof"]
-exe_root = "SafePdfViewer"   # SRC/LEAN/APPS/SafePdfViewer.lean
+modules = ["LeanPdf", "LeanPdfSpec", "LeanPdfProof"]
+exe_root = "LeanPdfViewer"   # SRC/LEAN/APPS/LeanPdfViewer.lean
 
 [[source]]                  # third-party sources: name, version and hash only (pinned by VeriLib)
 # The one Lake dependency (lakefile.lean `require jpeg2000`), at the revision in
@@ -68,7 +68,7 @@ platforms = ["linux-x86_64", "windows-x86_64"]   # the Tk viewer
 [platform.windows-x86_64]
 platform = "windows/amd64"
 lean_toolchain = "leanprover/lean4:v4.36.0"   # must match lean-toolchain
-output = "SafePDF-windows-x86_64.zip"
+output = "LeanPDF-windows-x86_64.zip"
 reproducible = true
 steps = ['powershell -NoProfile -ExecutionPolicy Bypass -File SRC\TOOLS\packaging\windows\build-release.ps1 -Deps "{deps}" -Out "{out}" -Work C:\spb']
 
@@ -215,6 +215,6 @@ sha256 = "5af8f32b46238361d56a9415ca12ef0c3bf8ecdadd42b3da7780deab5d9465e2"
 [platform.macos-arm64]
 platform = "darwin/arm64"
 lean_toolchain = "leanprover/lean4:v4.36.0"   # must match lean-toolchain
-output = "SafePDF-macos-arm64.zip"
+output = "LeanPDF-macos-arm64.zip"
 reproducible = true
 steps = ["bash SRC/TOOLS/packaging/macos/build-release.sh /deps /out"]

@@ -3,7 +3,7 @@
 The pinned decoder manifest at `9a8880a` identifies object 15 and records one
 128 × 64 unsigned 8-bit plane of zeros. The package's `docs/corpus.md` records
 exact agreement for all 8,192 samples through its raw and consumer APIs. This
-reference uses that existing observation. Only safe-pdf's worker renders the
+reference uses that existing observation. Only LeanPDF's worker renders the
 original source. The reference path uses qpdf JSON v2 with stream decoding off.
 
 The page has a 612 × 792 point CropBox and MediaBox, zero rotation, default

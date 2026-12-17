@@ -1,2 +1,2 @@
 env
-castly (SafePdfProof.Spec.Planted): unsafe
+castly (LeanPdfProof.Spec.Planted): unsafe

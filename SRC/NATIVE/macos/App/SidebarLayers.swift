@@ -1,20 +1,20 @@
 // SidebarLayers.swift — the layers panel (task 11.3d2; the Tk viewer's 9.r11b panel). Plan.md §6
 // Phase 11; SRC/DOC/viewer.md "Layers panel". The rows come from the in-process parse
-// (safepdf_doc_layers: Sidebar.layerRows — /Order as a tree, headings, "Additional Layers" in
+// (leanpdf_doc_layers: Sidebar.layerRows — /Order as a tree, headings, "Additional Layers" in
 // italics and collapsed, locked groups with a disabled checkbox) with the document's default
-// state; a checkbox click is Sidebar.layerToggle through safepdf_layers_toggle (radio-button
+// state; a checkbox click is Sidebar.layerToggle through leanpdf_layers_toggle (radio-button
 // groups turn the others off, locked groups never change); every checkbox is then set from the
 // new state and the document is shown again under it: the page view re-renders its pages, the
 // thumbnails are rendered again (`onChanged`). The state is never written to the file.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 /// A layers panel row copied from the C struct.
 struct LayerRow {
     let depth: Int
     let label: String
-    let group: safepdf_oc_key?
+    let group: leanpdf_oc_key?
     let italic: Bool
     let locked: Bool
 }
@@ -33,7 +33,7 @@ final class LayersPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
     var onStatus: ((String) -> Void)?
     /// Toggles applied (the self-test counts them).
     private(set) var toggles = 0
-    static let column = NSUserInterfaceItemIdentifier("org.safe-pdf.layers")
+    static let column = NSUserInterfaceItemIdentifier("org.leanpdf.layers")
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -75,15 +75,15 @@ final class LayersPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
             done(!self.rows.isEmpty)
         }
         let ctx = Unmanaged.passRetained(ticket).toOpaque()
-        if safepdf_doc_layers(doc.handle, DispatchQueue.main, Self.callback, ctx) == 0 {
+        if leanpdf_doc_layers(doc.handle, DispatchQueue.main, Self.callback, ctx) == 0 {
             Unmanaged<LayersTicket>.fromOpaque(ctx).release()
             done(false)
         }
     }
 
-    private static let callback: safepdf_layers_fn = { context, _, status, _, layers in
+    private static let callback: leanpdf_layers_fn = { context, _, status, _, layers in
         var result: ([LayerRow], LayersState)? = nil
-        if status == SAFEPDF_STATUS_OK, let l = layers {
+        if status == LEANPDF_STATUS_OK, let l = layers {
             var rs: [LayerRow] = []
             if let r = l.pointee.rows {
                 for i in 0..<l.pointee.count {
@@ -95,7 +95,7 @@ final class LayersPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
             }
             result = (rs, LayersState(l.pointee.initial))
         }
-        safepdf_free_layers(layers)
+        leanpdf_free_layers(layers)
         guard let context else { return }
         let bits = UInt(bitPattern: context)
         let copied = result
@@ -129,7 +129,7 @@ final class LayersPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
         return state.isOn(g)
     }
 
-    /// Toggles row `i` (Sidebar.layerToggle through safepdf_layers_toggle): the document gets the
+    /// Toggles row `i` (Sidebar.layerToggle through leanpdf_layers_toggle): the document gets the
     /// new state and the view is shown again under it. Returns whether the state changed.
     @discardableResult
     func toggle(_ i: Int) -> Bool {
@@ -138,10 +138,10 @@ final class LayersPanel: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate 
             onStatus?("layer \(rows[i].label) is locked")
             return false
         }
-        var out = safepdf_layers_state()
+        var out = leanpdf_layers_state()
         var err: UnsafeMutablePointer<CChar>? = nil
-        let rc = state.withC { safepdf_layers_toggle(doc.handle, $0, i, &out, &err) }
-        defer { safepdf_free_layers_state(&out) }
+        let rc = state.withC { leanpdf_layers_toggle(doc.handle, $0, i, &out, &err) }
+        defer { leanpdf_free_layers_state(&out) }
         if rc != 0 {
             onStatus?("cannot change the layer: \(Core.take(err) ?? "error")")
             return false

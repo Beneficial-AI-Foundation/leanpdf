@@ -1,17 +1,17 @@
-import SafePdf.Shell.Effect
+import LeanPdf.Shell.Effect
 
 /-!
 # Privacy & Security: window toolkit commands
 
 Primary spec (Plan.md §10; the VeriApps Guide's Appendix C.3.1): every Tcl command the Linux
 viewer issues passes the word check. The statement is exactly that of
-`SafePdf.Shell.Effect.tclStream_safe`, restated by
-`SafePdfProof.ForHumans.PrivacySecurity.WindowToolkitCommands`.
+`LeanPdf.Shell.Effect.tclStream_safe`, restated by
+`LeanPdfProof.ForHumans.PrivacySecurity.WindowToolkitCommands`.
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
-open SafePdf.Shell.Effect
+open LeanPdf.Shell.Effect
 
 /--PRIMARY SPEC
 Every command the Linux viewer sends to its window toolkit (Tcl/Tk, a small scripting language
@@ -30,4 +30,4 @@ def tclStream_safe : Prop :=
     App.Reach mc p c → ∀ (e : Event), e ∈ c.trace →
     (∀ w ∈ e.tclTokens, w ∉ Tcl.forbidden) ∧ e.tclNumericEscape = false
 
-end SafePdfSpec
+end LeanPdfSpec

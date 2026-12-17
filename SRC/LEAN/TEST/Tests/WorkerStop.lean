@@ -1,5 +1,5 @@
-import SafePdf.Shell.App.Viewer
-import SafePdf.Shell.Run
+import LeanPdf.Shell.App.Viewer
+import LeanPdf.Shell.Run
 
 /-!
 # The worker's stop reason reaches the user (task 18.9, issue #48)
@@ -34,9 +34,9 @@ executable in both shells' clients:
   (SIGKILL) on POSIX and `Stop.windowsKillCode` on Windows; the suite prints the code.
 -/
 
-namespace SafePdf.Tests.WorkerStop
+namespace LeanPdf.Tests.WorkerStop
 
-open SafePdf SafePdf.Shell SafePdf.Shell.Effect SafePdf.Shell.Worker
+open LeanPdf LeanPdf.Shell LeanPdf.Shell.Effect LeanPdf.Shell.Worker
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -46,7 +46,7 @@ def check (what : String) (ok : Bool) : IO Nat := do
 
 /-- The Rosetta refusal line of issue #48. -/
 def rosettaLine : String :=
-  "SafePDF document worker: it did not start, because it could not confine itself: \
+  "LeanPDF document worker: it did not start, because it could not confine itself: \
     seccomp(SET_MODE_FILTER, TSYNC) failed: Invalid argument"
 
 /-- The built fake worker (`Tests.FakeWorker`, the test-only `worker-fake` executable that
@@ -172,7 +172,7 @@ def run : IO Nat := do
     fails := fails + (← check "Tk: the status line went out as quoted Tcl words"
       (tcl.any fun s => s.startsWith ".status configure -text " && has s "(exit 4)"))
     fails := fails + (← check "Tk: the terminal shows the same text"
-      (has term s!"SafePDF viewer: the document worker stopped: {reason}; {detail}"))
+      (has term s!"LeanPDF viewer: the document worker stopped: {reason}; {detail}"))
     -- macOS app (IO client)
     let (text, reps) ← appRun rosetta pdf
     IO.println s!"  worker-stop: app: {text.getD "(none)"}"
@@ -186,7 +186,7 @@ def run : IO Nat := do
       (first == some s!"{reason}; {detail}"))
     fails := fails + (← check "idle death: the reason is taken once" second.isNone)
     fails := fails + (← check "idle death: the terminal shows the same text"
-      (has term2 s!"SafePDF viewer: the document worker stopped: {reason}; {detail}"))
+      (has term2 s!"LeanPDF viewer: the document worker stopped: {reason}; {detail}"))
     -- a hostile tail and other statuses
     let hostileBytes := "earlier line\n".toUTF8 ++ ⟨Array.replicate 400 0x41⟩ ++
       "\n\x1b[31m[exec rm -rf /] $HOME \\x65\x07\r\n\n".toUTF8
@@ -214,12 +214,12 @@ def run : IO Nat := do
     let silentText : Option String := (← appRun silent pdf).1
     fails := fails + (← check "silent: exit 3 mapped, no detail"
       (silentText == some "it refused to run with an inherited environment (exit 3)"))
-    let cpu ← fakeWorker dir "cpu" "exit 7" "safe-pdf worker: CPU time fence"
+    let cpu ← fakeWorker dir "cpu" "exit 7" "leanpdf worker: CPU time fence"
     let cpuText : Option String := (← appRun cpu pdf).1
     fails := fails + (← check "cpu: exit 7 mapped"
       (cpuText == some "it went over its CPU-time limit (exit 7); its last message (untrusted): \
-        safe-pdf worker: CPU time fence"))
-    let abort ← fakeWorker dir "abort" "exit 134" "safe-pdf worker: SIGABRT: the runtime aborted"
+        leanpdf worker: CPU time fence"))
+    let abort ← fakeWorker dir "abort" "exit 134" "leanpdf worker: SIGABRT: the runtime aborted"
     let abortText : Option String := (← appRun abort pdf).1
     IO.println s!"  worker-stop: abort: {abortText.getD "(none)"}"
     fails := fails + (← check "abort: exit 134 reads SIGABRT"
@@ -240,4 +240,4 @@ def run : IO Nat := do
     removeDirRetry dir
   return fails
 
-end SafePdf.Tests.WorkerStop
+end LeanPdf.Tests.WorkerStop

@@ -14,7 +14,7 @@ find a crash *in the proofs' model*. What it can find lies outside that model:
   depth of non-tail recursion on hostile nesting (the proofs bound *fuel*, not native stack).
 * **Resource behaviour**: inputs that stay within `Limits` but are slow or memory-hungry in
   compiled code (the timeout and RSS limits of ClusterFuzz report these).
-* **The C shim**: `SRC/NATIVE/macos/safepdf_core.c` (task 11.1) marshals pointers, sizes and strings by
+* **The C shim**: `SRC/NATIVE/macos/leanpdf_core.c` (task 11.1) marshals pointers, sizes and strings by
   hand; that code has no proofs at all.
 * **Spec misreadings are out of scope** for a fuzzer: it checks robustness, not that we
   parse what Acrobat parses (that is the differential suites' job).
@@ -30,13 +30,13 @@ onto them directly. In order of value:
 
 | Target | Entry point | Notes |
 |---|---|---|
-| `fuzz_open` | `SafePdf.Api.openBytes` (strict, then with repair) | xref, object streams, encryption dictionaries, repair scan |
+| `fuzz_open` | `LeanPdf.Api.openBytes` (strict, then with repair) | xref, object streams, encryption dictionaries, repair scan |
 | `fuzz_render` | `openBytes` + `Api.renderPage` on page 0 at zoom 1/4 | content streams, fonts, images, shading; the slowest, largest surface |
 | `fuzz_text` | `openBytes` + `Api.pageText` on the first pages | text layout, ToUnicode / CMap chains |
 | `fuzz_lex` | `Core.Lex.lexAll`, `parseObjectAt` | cheap, high exec/s; finds runtime issues fast |
-| `fuzz_filters` | the `SRC/LEAN/CODE/SafePdf/Core/Filter/` decoders (Flate, LZW, ASCII hex/85, RunLength, predictors) and the `Quarantine/` image decoders (CCITT, DCT) on raw bytes, with a 1-byte selector prefix | structure-free, very high exec/s |
-| `fuzz_xfdf` | the XFDF parser (`SafePdf.Shell.App.Xfdf.parse`) | the only non-PDF input format |
-| `fuzz_capi` | `safepdf_open_bytes` + `safepdf_render` through `SRC/NATIVE/macos/safepdf_core.h` | exercises the hand-written C marshalling under ASan/UBSan |
+| `fuzz_filters` | the `SRC/LEAN/CODE/LeanPdf/Core/Filter/` decoders (Flate, LZW, ASCII hex/85, RunLength, predictors) and the `Quarantine/` image decoders (CCITT, DCT) on raw bytes, with a 1-byte selector prefix | structure-free, very high exec/s |
+| `fuzz_xfdf` | the XFDF parser (`LeanPdf.Shell.App.Xfdf.parse`) | the only non-PDF input format |
+| `fuzz_capi` | `leanpdf_open_bytes` + `leanpdf_render` through `SRC/NATIVE/macos/leanpdf_core.h` | exercises the hand-written C marshalling under ASan/UBSan |
 
 Seeds: `SRC/TEST/adversarial/*.pdf`, `SRC/TEST/golden/**/*.pdf`, the generated fixtures under
 `SRC/TEST/fixtures-*`, and (not redistributed; fetched by the build script from the manifest,
@@ -48,29 +48,29 @@ operators `BT ET Tf Tj TJ cm re f S Do`, …) as `fuzz_*.dict` helps libFuzzer a
 
 Two ways to get a libFuzzer binary; plan for (A), keep (B) as the fallback.
 
-**(A) Lean `@[export]` + a C harness (preferred).** A new module `SRC/LEAN/CODE/SafePdf/Shell/FuzzEntry.lean`
+**(A) Lean `@[export]` + a C harness (preferred).** A new module `SRC/LEAN/CODE/LeanPdf/Shell/FuzzEntry.lean`
 exports one function per target, e.g.
 
 ```lean
-@[export safepdf_fuzz_open] def fuzzOpen (b : ByteArray) : UInt32 := …  -- 0 = ran, result discarded
+@[export leanpdf_fuzz_open] def fuzzOpen (b : ByteArray) : UInt32 := …  -- 0 = ran, result discarded
 ```
 
-and `fuzz/fuzz_open.c` initialises the runtime once (as `safepdf_init` does: `lean_initialize_runtime_module`,
+and `fuzz/fuzz_open.c` initialises the runtime once (as `leanpdf_init` does: `lean_initialize_runtime_module`,
 the module initialiser of the closure, `lean_io_mark_end_initialization`), then per input
 copies `data` into a `lean_alloc_sarray`, calls the export and `lean_dec`s the result.
 The Lake side mirrors `target macosFfi` (task 11.1): a static library of the
 `FuzzEntry` closure, linked by the OSS-Fuzz build with `$LIB_FUZZING_ENGINE`.
 
 `fuzz_capi` needs a bytes-based open in the C API, which does not exist yet:
-`safepdf_open` takes a path. Add `safepdf_open_bytes(const uint8_t *data, size_t len,
-char **error)` over `Api.openBytes` (a small change to `SRC/LEAN/CODE/SafePdf/Shell/Ffi.lean` and
-`SRC/NATIVE/macos/safepdf_core.{h,c}`; useful for embedders anyway). Until then, `fuzz_capi` writes the
+`leanpdf_open` takes a path. Add `leanpdf_open_bytes(const uint8_t *data, size_t len,
+char **error)` over `Api.openBytes` (a small change to `SRC/LEAN/CODE/LeanPdf/Shell/Ffi.lean` and
+`SRC/NATIVE/macos/leanpdf_core.{h,c}`; useful for embedders anyway). Until then, `fuzz_capi` writes the
 input to a temp file, which works but is slower.
 
 **(B) Pure-Lean driver.** Keep `SRC/LEAN/TEST/Tests/Fuzz/Main.lean` and run it under OSS-Fuzz as a
 "blackbox" fuzzer. No coverage guidance; only worth it if (A) stalls.
 
-## Build script outline (`projects/safe-pdf/build.sh`)
+## Build script outline (`projects/leanpdf/build.sh`)
 
 ```bash
 #!/bin/bash -eu
@@ -79,17 +79,17 @@ curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/$ELAN_REF/elan-ini
 echo "$ELAN_INIT_SHA256  /tmp/elan-init.sh" | sha256sum -c -
 sh /tmp/elan-init.sh -y --default-toolchain none
 export PATH="$HOME/.elan/bin:$PATH"
-cd "$SRC/safe-pdf"
+cd "$SRC/leanpdf"
 elan toolchain install "$(cat lean-toolchain)"
 
 # Lean -> C for the fuzz entry closure (lake's own clang compiles Lean's C output).
-lake build fuzzEntry                      # -> .lake/build/lib/libsafepdffuzz.a
+lake build fuzzEntry                      # -> .lake/build/lib/libleanpdffuzz.a
 prefix="$(lean --print-prefix)"
 
 # The harnesses with OSS-Fuzz's compiler and flags (sanitizers, coverage).
 for t in open render text lex filters xfdf; do
   $CC $CFLAGS -I "$prefix/include" -c "fuzz/fuzz_$t.c" -o "$WORK/fuzz_$t.o"
-  $CXX $CXXFLAGS "$WORK/fuzz_$t.o" .lake/build/lib/libsafepdffuzz.a \
+  $CXX $CXXFLAGS "$WORK/fuzz_$t.o" .lake/build/lib/libleanpdffuzz.a \
     -L "$prefix/lib/lean" -lInit -lStd -lleanrt -lleancpp -lgmp -luv -lpthread -ldl \
     $LIB_FUZZING_ENGINE -o "$OUT/fuzz_$t"
   zip -j "$OUT/fuzz_${t}_seed_corpus.zip" SRC/TEST/adversarial/*.pdf
@@ -103,10 +103,10 @@ installs `curl`, `zip`. No network access at fuzz time.
 ## `project.yaml` draft
 
 ```yaml
-homepage: "https://github.com/Beneficial-AI-Foundation/safe-pdf"
+homepage: "https://github.com/Beneficial-AI-Foundation/leanpdf"
 language: c          # the harnesses; the Lean code arrives as generated C
 primary_contact: "<maintainer e-mail, to be chosen by the maintainers>"
-main_repo: "https://github.com/Beneficial-AI-Foundation/safe-pdf"
+main_repo: "https://github.com/Beneficial-AI-Foundation/leanpdf"
 fuzzing_engines:
   - libfuzzer
   - afl
@@ -150,17 +150,17 @@ acceptance and is the realistic first step.
    but `fuzz_render` at default limits can legitimately take seconds; pass a reduced
    `Limits` record in the fuzz entries (smaller decode budget, page size cap) so slow-unit
    reports mean real problems.
-7. **Threading.** The C API requires `safepdf_thread_enter` off the main thread; libFuzzer
+7. **Threading.** The C API requires `leanpdf_thread_enter` off the main thread; libFuzzer
    calls the harness on the main thread, so no change is needed, but `-fork=N` / AFL
    persistent mode must be checked once.
 
 ## Steps
 
-1. Add `safepdf_open_bytes` to the C API and `SRC/LEAN/CODE/SafePdf/Shell/FuzzEntry.lean` with one export
+1. Add `leanpdf_open_bytes` to the C API and `SRC/LEAN/CODE/LeanPdf/Shell/FuzzEntry.lean` with one export
    per target; a `fuzzEntry` Lake target modelled on `macosFfi`.
 2. Write `fuzz/fuzz_*.c` and `fuzz/pdf.dict`; run them locally with clang `-fsanitize=fuzzer,address`.
 3. ClusterFuzzLite in CI (a short PR-time run plus a nightly batch), via a `.clusterfuzzlite/`
    directory with the Dockerfile and `build.sh` above. (CI workflow changes go through a patch
    under `docs/`, since pushes cannot touch `.github/workflows/`.)
-4. Once stable, file the OSS-Fuzz project (`projects/safe-pdf/` with `project.yaml`,
+4. Once stable, file the OSS-Fuzz project (`projects/leanpdf/` with `project.yaml`,
    `Dockerfile`, `build.sh`).

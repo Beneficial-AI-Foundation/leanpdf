@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Core.Doc.Attachments
+import LeanPdf
+import LeanPdf.Core.Doc.Attachments
 
 /-!
 # Attachments (task 9.r10)
@@ -19,10 +19,10 @@ Small PDFs built here exercise every rule of `Core.Doc.Attachments`:
   `maxAttachments` entries, a document without attachments.
 -/
 
-namespace SafePdf.Tests.Attachments
+namespace LeanPdf.Tests.Attachments
 
-open SafePdf.Core.Doc
-open SafePdf.Core.Doc.Attachments
+open LeanPdf.Core.Doc
+open LeanPdf.Core.Doc.Attachments
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -84,7 +84,7 @@ def treePdf : ByteArray := doc1 "/Names << /EmbeddedFiles 4 0 R >>" "/Annots [12
   T "<< /Type /Annot /Subtype /FileAttachment /Rect [10 40 30 10] /FS 7 0 R >>",         -- 12
   T "<< /Type /Annot /Subtype /FileAttachment /Rect [50 50 70 70] /FS 15 0 R >>",        -- 13
   S "/Type /EmbeddedFile /Filter [/ASCIIHexDecode /FlateDecode]"
-    (hex (SafePdf.Core.Filter.Deflate.zlibFixed payload) ++ ">").toUTF8,                 -- 14
+    (hex (LeanPdf.Core.Filter.Deflate.zlibFixed payload) ++ ">").toUTF8,                 -- 14
   T ("<< /Type /Filespec /UF <FEFF002E002E005C006500760069006C0007002E006500780065202E> " ++
      "/EF << /F 16 0 R >> >>"),                                                          -- 15
   S "" "abc".toUTF8]                                                                     -- 16
@@ -100,7 +100,7 @@ def oddPdf : ByteArray := doc1 "/Names << /EmbeddedFiles << /Names [(1) 4 0 R (2
   T "<< /Subtype /Link /Rect [0 0 1 1] >>",                                              -- 9
   S "/Filter /DCTDecode /DL 7" "xyz".toUTF8,                                                   -- 10
   S "/Filter /FlateDecode /Params << /Size 50000 >>"
-    (SafePdf.Core.Filter.Deflate.zlibFixed (String.join (List.replicate 50000 "a")).toUTF8)]  -- 11
+    (LeanPdf.Core.Filter.Deflate.zlibFixed (String.join (List.replicate 50000 "a")).toUTF8)]  -- 11
 
 /-- A name tree whose `/Kids` form a cycle (4 → 5 → 4). -/
 def cyclePdf : ByteArray := doc1 "/Names << /EmbeddedFiles 4 0 R >>" "" [
@@ -120,19 +120,19 @@ def plainPdf : ByteArray := doc1 "" "" []
 
 /-- Opens a fixture. -/
 def withDoc (what : String) (b : ByteArray) (k : Doc → IO Nat) : IO Nat := do
-  match openDoc SafePdf.Limits.default b with
+  match openDoc LeanPdf.Limits.default b with
   | .ok d => k d
   | .error e => check s!"{what}: opens ({repr e})" false
 
 /-- Decoded bytes, if they decode. -/
-def bytesOf (d : Doc) (l : SafePdf.Limits) (e : Attachment) : Option (List UInt8) :=
+def bytesOf (d : Doc) (l : LeanPdf.Limits) (e : Attachment) : Option (List UInt8) :=
   match decode d l e with
   | .ok b => some b.data.toList
   | .error _ => none
 
 /-- Runs the suite; the number of failures. -/
 def run : IO Nat := do
-  let L := SafePdf.Limits.default
+  let L := LeanPdf.Limits.default
   let mut f := 0
   f := f + (← withDoc "tree" treePdf fun d => do
     let l := list d L
@@ -186,7 +186,7 @@ def run : IO Nat := do
     let some bomb := es[3]? | check "odd: bomb" false
     f := f + (← check "odd: bomb decodes under default limits"
       ((bytesOf d L bomb).map List.length == some 50000))
-    let small : SafePdf.Limits := { maxDecodedStreamBytes := 1000 }
+    let small : LeanPdf.Limits := { maxDecodedStreamBytes := 1000 }
     f := f + (← check "odd: bomb is a limit error"
       (decode d small bomb matches .error (.limitExceeded .decodedStreamBytes)))
     f := f + (← check "odd: declared size kept" (shownSize bomb (decode d small bomb) == some 50000))
@@ -214,4 +214,4 @@ def run : IO Nat := do
   f := f + (← check "size text" (sizeText 0 == "0 B" && sizeText 2048 == "2.0 KB"))
   return f
 
-end SafePdf.Tests.Attachments
+end LeanPdf.Tests.Attachments

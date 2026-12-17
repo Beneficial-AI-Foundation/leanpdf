@@ -1,4 +1,4 @@
-# safe-pdf — Project Plan
+# LeanPDF — Project Plan
 
 **A formally verified PDF viewer, written in Lean 4.**
 
@@ -210,7 +210,7 @@ Phases 0–8 are **complete** — milestones M0–M8 ticked, with the evidence r
 | 5 | Content interpreter ≡ spec, typed DisplayList, SVG export | M5 |
 | 6 | Fonts (TrueType/CFF/Type 1/CID) + text extraction (C3/C6), 0.9949 vs MuPDF | M6 |
 | 7 | Rasterizer (fills, strokes, images, transparency), 99.4% pixel parity, median 64 ms | M7 |
-| 8 | Tk viewer shell, annotation display (`/AP`), library API `safe-pdf-core` | M8 |
+| 8 | Tk viewer shell, annotation display (`/AP`), library API `leanpdf-core` | M8 |
 
 ### Phase 9 — GUI enhancements (viewer UX + user annotations)
 Shell work (`Shell/App/`, unverified; Tk-free logic modules with `#guard`s and theorems, as
@@ -279,12 +279,12 @@ established in 8.2). The verified core is untouched.
 ### Phase 10 — Viewer polish
 
 (The bib-lean reader mode that used to be this phase was descoped on 2026-11-23 at the
-human's request: the integration will be implemented on the bib-lean side, with safe-pdf
+human's request: the integration will be implemented on the bib-lean side, with LeanPDF
 consumed there as a library / external reader. The `--biblean` code already built here
 (ledger tasks 10.1–10.4, archived) stays in the tree until bib-lean's replacement lands.)
 
 - **Viewer polish (this phase's content)**:
-  - The running app presents as **SafePDF** (window title, about); the executable stays
+  - The running app presents as **LeanPDF** (window title, about); the executable stays
     `viewer` for now.
   - Every transient dismisses on **Escape** and on clicking elsewhere: the tool pop-overs
     (today they never close), highlight/note popups, the find and go-to bars.
@@ -306,13 +306,13 @@ consumed there as a library / external reader. The `--biblean` code already buil
     the same glyph ranges; only the drawn shape changes.
 - **M10**: the polish list above lands, smoke-tested — Escape dismissal everywhere,
   delete/undo on marks, the select tool with its cursors, Cmd keys on macOS, translucent
-  Aqua highlights, the whole-text light-blue selection, and the SafePDF title.
+  Aqua highlights, the whole-text light-blue selection, and the LeanPDF title.
 
 ### Phase 11 — Native macOS shell (Tk stays on Linux)
 
 The Tk look is the ceiling on macOS (§8: the shell is unverified and replaceable; the core
 as a library is the deliverable). On macOS the viewer becomes a **native AppKit shell**
-over the `safe-pdf-core` C API; Linux keeps the Tk shell. Chosen at build time; one shared
+over the `leanpdf-core` C API; Linux keeps the Tk shell. Chosen at build time; one shared
 Tk-free logic layer (View, Select, Links, Marks, Save) serves both shells.
 - Spike first (11.1, **done**): a minimal Cocoa window (open, render, scroll, zoom) over
   the C API; the human's feel check passed ("scrolling, pinch and sharpness feel pretty
@@ -323,7 +323,7 @@ Tk-free logic layer (View, Select, Links, Marks, Save) serves both shells.
   rule kept; re-expressed in current AppKit (unified toolbar with SF Symbols and the
   macOS 26 glass treatment, sidebar material, native momentum + live pinch magnification
   with a cross-fade to the sharp re-render, dark mode, accent-coloured selection, sheets
-  and popovers, a proper `SafePdf.app` bundle) — glass APIs runtime-gated, minimum
+  and popovers, a proper `LeanPdf.app` bundle) — glass APIs runtime-gated, minimum
   macOS 14.
 - **Architecture (11.2, decided)**: the shared Lean logic is exported through the C API as
   pure functions and flat C structs — anything with a theorem or `#guard` stays in Lean, so
@@ -425,12 +425,12 @@ and there is no linux-aarch64 build, so under Rosetta the viewer rightly refuses
   check, so a confined worker can lower another same-uid process's limits; restrict it to
   the calling process (`args[0] == 0`, as the worker's own calls already pass), prove it
   with a foreign-PID probe on Linux CI, and list the call in safety.md's allowlist.
-- **Guard extensions** (#43): the axiom audit covers every theorem under `SafePdf` by
-  rule instead of a hand-kept list; capscan gains the `SafePdfFfi` exports (the macOS
+- **Guard extensions** (#43): the axiom audit covers every theorem under `LeanPdf` by
+  rule instead of a hand-kept list; capscan gains the `LeanPdfFfi` exports (the macOS
   app's Lean entry does raw IO and spawns the worker, unscanned today) under a recorded
   effect policy; the hygiene guard gains fixtures from the auditor's macro-evasion file,
   closing what the built environment can catch and stating what no scan can.
-- **The build split** (#44): the shipped SafePdf.app carries smoke/self-test modes that
+- **The build split** (#44): the shipped LeanPdf.app carries smoke/self-test modes that
   copy and remove files the Files Touched log does not record; move them to a separate
   test target, as the Tk viewer did with `viewer-test`.
 - **The wording truth-ups** (#42, #44, #45): the Tk shim comment, the App Sandbox claims
@@ -476,7 +476,7 @@ main, retiring the `veriapps/standard-layout` branch.)
   Privacy & Security, Stability, Correctness, in that order; `specs.csv` is generated by
   `SRC/TOOLS/specs_csv.py` (four columns, header first) with `--check` in CI and the
   tests; the README gains the Guide's what-is-verified figure. Module names stay
-  `SafePdf.*` via Lake's `srcDir` (the Guide's own lakefile does this), so imports and
+  `LeanPdf.*` via Lake's `srcDir` (the Guide's own lakefile does this), so imports and
   proofs are untouched; the move runs last, alone in its wave, independent of the open
   phase PRs (the human, 2026-12-14) — the rename conflicts are those PRs' to resolve when
   they rebase.
@@ -534,7 +534,7 @@ had already fixed the bad-page and same-pass wording and removed bib-lean.
 
 ### Phase 20 — Windows port, part 1 (no Windows machine needed)
 
-(Added 2026-12-14 at the human's request.) Bring SafePDF — inspector, confined worker, Tk
+(Added 2026-12-14 at the human's request.) Bring LeanPDF — inspector, confined worker, Tk
 viewer — to `windows-x86_64`, with every step done from a Linux checkout: Windows execution
 happens only on GitHub's `windows-latest` runners, driven by pushes and watched runs.
 
@@ -547,7 +547,7 @@ happens only on GitHub's `windows-latest` runners, driven by pushes and watched 
   Confinement probes run on the Windows runner.
 - Stop reasons without POSIX signals (exit codes and NTSTATUS crash values); the Tk viewer
   against the same pinned Tcl/Tk 9.0.4 sources; `windows-x86_64` release artifacts (the
-  inspector archive and a full `SafePDF-windows-x86_64.zip` bundle job).
+  inspector archive and a full `LeanPDF-windows-x86_64.zip` bundle job).
 - Honest docs: built and CI-checked, not yet verified on a Windows machine (that is
   Phase 21); unsigned, so SmartScreen warns; what the confinement covers and what not.
 - **M20**: the Windows CI job green on every suite; the confinement probes pass on the
@@ -565,6 +565,32 @@ subset, local confinement and stop-reason verification, the fresh-unzip user exp
 docs flip from "CI-checked" to "verified", naming machine, OS build and commit.
 
 - **M21**: ledger Phase 21.
+
+### Phase 23 — Complete rename to LeanPDF
+
+(Added 2026-12-17 at the human's request; the history was ported to
+`github.com/Beneficial-AI-Foundation/leanpdf` the same day, and this phase lives there.)
+Everything — product, repository, identifiers, store listing — says **LeanPDF**; nothing
+semantic changes.
+
+- One naming scheme, decided first (ledger 23.1): product LeanPDF; Lean libraries
+  `LeanPdf`/`LeanPdfSpec`/`LeanPdfProof`; C symbols `leanpdf_*`; C API constants and env
+  vars `LEANPDF_*`; Tcl `::leanpdf::`; package `leanpdf`; archives `LeanPDF-<target>`;
+  bundle `LeanPdf.app` (`org.baif.leanpdf`). Executables stay `viewer`/`worker`/`inspect`.
+- Sequential tasks: the atomic Lean namespace + tree rename with the guard ecosystem and
+  the regenerated `specs.csv`; the C/FFI symbols with the Swift callers and the capscan
+  policy; Tcl + env vars; brand + packaging; self-URLs + package identity; docs truth-up.
+- Living text renames; historical records (review records, old certificates, git history,
+  old tags) keep the old name with a header note.
+- Proceed with LeanPDF under the project team's decision in ledger 23.1. The fork
+  starts at `5818a78` and leaves the open PRs in the original repository untouched.
+  The team handles any archival of the original repository. The release and
+  re-certification carry the whole rename in **one** certification event with
+  a store history entry describing the rename.
+- **M23**: gate and guards green under the new names (planted fixtures still fail);
+  probe-lean sees the three `LeanPdf*` libraries and 42 primary specs; zero living
+  old-name references; a release dry run green with `LeanPDF-*` artifacts; original repository
+  archived; one new certificate (ledger Phase 23).
 
 ### Tier 2 / later
 CCITT fax + JBIG2 (in Lean), JPEG 2000, Type 3 fonts, Separation/DeviceN, blend modes,
@@ -648,14 +674,14 @@ every `.lean` file is under `SRC/LEAN`, everything else maintained is under `SRC
 the root holds only configuration.
 
 ```
-safe-pdf/
+leanpdf/
   lakefile.lean  lake-manifest.json  lean-toolchain  veriapps-build.toml  specs.csv
   README.md  LICENSE  CLAUDE.md  progress.md  .github/ (workflows, CONTRIBUTING.md)
   SRC/
     LEAN/
-      CODE/                    -- lib SafePdf: the program
-        SafePdf.lean           -- umbrella (never imports SPECS or PROOFS)
-        SafePdf/
+      CODE/                    -- lib LeanPdf: the program
+        LeanPdf.lean           -- umbrella (never imports SPECS or PROOFS)
+        LeanPdf/
           Core/                -- verified: no IO, no partial, no unsafe
             Lex.lean           -- Phase 1
             Object.lean
@@ -671,9 +697,9 @@ safe-pdf/
           Repair.lean          -- lenient path (total, conservative)
           Quarantine/          -- FFI decoders + revalidation proofs
           Shell/               -- unverified native viewer + inspector (MVP track)
-      SPECS/                   -- lib SafePdfSpec: what is promised (imports CODE only)
-      PROOFS/                  -- lib SafePdfProof: denotational specs + the theorems
-        SafePdfProof/Spec/
+      SPECS/                   -- lib LeanPdfSpec: what is promised (imports CODE only)
+      PROOFS/                  -- lib LeanPdfProof: denotational specs + the theorems
+        LeanPdfProof/Spec/
       APPS/                    -- the executables' root modules
       TEST/Tests/              -- lib Tests: the suites, the fuzz driver
       TOOLS/                   -- the Lean guards, benches, their fixtures
@@ -705,7 +731,8 @@ safe-pdf/
 6. Phase 22 (review response II, §6) incorporated PR #40 and merged into main through
    PR #54. Phase 19 tasks 19.m1–19.m6 bring those fixes into the new layout and check
    both milestones together before PR #50 returns to review.
-7. Phases 20–21 (Windows port, §6) are the loop's scope (`Loop scope: phases 20–21`).
-   Phase 20 runs entirely from a Linux checkout — Windows execution only on `windows-latest`
-   CI; Phase 21 is gated on a real Windows machine and is skipped, with one Blocked line,
-   anywhere else.
+7. Phases 20–21 (Windows port, §6) are done: M20 and M21 ticked 2026-12-15, merged through
+   PRs #53/#57/#58. Windows x86_64 ships with the confined worker (AppContainer + job
+   object), verified on a Windows machine.
+8. Phase 23 (complete rename to LeanPDF, §6) is the loop's scope (`Loop scope: phases
+   23–23`), on the `leanpdf` repository. One certification event covers the entire rename.

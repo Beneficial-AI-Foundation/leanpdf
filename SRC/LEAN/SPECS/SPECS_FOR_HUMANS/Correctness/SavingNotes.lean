@@ -1,4 +1,4 @@
-import SafePdf.Core.Write.Incremental
+import LeanPdf.Core.Write.Incremental
 import MODELS.Unambiguous
 
 /-!
@@ -6,20 +6,20 @@ import MODELS.Unambiguous
 
 Plan.md §4 C7/S8, §10; the VeriApps Guide's Appendix C.3.1 (each primary spec is a
 `def … : Prop` directly after its PRIMARY SPEC docstring, proved under the same name in
-`SafePdfProof.ForHumans.Correctness.SavingNotes`). Ledger task 19.3c, Decisions 19.3 (VAL-6:
+`LeanPdfProof.ForHumans.Correctness.SavingNotes`). Ledger task 19.3c, Decisions 19.3 (VAL-6:
 the save specs sit under Correctness).
 
-Each statement restates the same-named theorem in `SafePdf.Spec.Write`, except
+Each statement restates the same-named theorem in `LeanPdf.Spec.Write`, except
 `save_edits_preserve_untouched_objects`, which restates `c7Value'` (19.m2).
 The object lookup `resolveEntry` comes from `MODELS.Unambiguous`.
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
-open SafePdf SafePdf.Core
-open SafePdf.Core.Write.Incremental
-open SafePdf.Core.Xref.Chain (loadChain)
-open SafePdf.Spec.Unambiguous (resolveEntry)
+open LeanPdf LeanPdf.Core
+open LeanPdf.Core.Write.Incremental
+open LeanPdf.Core.Xref.Chain (loadChain)
+open LeanPdf.Spec.Unambiguous (resolveEntry)
 
 /--PRIMARY SPEC
 When the add-only writer successfully saves highlights and notes, it appends bytes to the original
@@ -122,4 +122,4 @@ def save_edits_preserve_untouched_objects : Prop :=
       ∀ n, n ∉ p.keys → ∀ g v, doc.file.getObject limits n g = .ok v →
         d'.getObject limits n g = .ok v
 
-end SafePdfSpec
+end LeanPdfSpec

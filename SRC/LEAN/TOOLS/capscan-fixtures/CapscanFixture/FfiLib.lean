@@ -3,7 +3,7 @@ import CapscanFixture.Run
 /-!
 # Capscan fixture: a C-API library (task 18.4; Plan.md §6 "Phase 18")
 
-Plays the role of `SafePdfFfi`: two `@[export]`s, one pure and one that opens a file through
+Plays the role of `LeanPdfFfi`: two `@[export]`s, one pure and one that opens a file through
 the interpreter module (an export gets no exemption for going through `Run`: it is called from
 C with no reference monitor in front). Its policy (written by `run.sh`) is
 `fx_zoom -` and `fx_open fs fs.query` (`IO.FS.readFile` asks the size first). Compiled into a temporary directory by

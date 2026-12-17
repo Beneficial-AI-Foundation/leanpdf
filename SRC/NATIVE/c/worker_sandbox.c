@@ -1,23 +1,23 @@
 /*
- * worker_sandbox.c — confinement of the safe-pdf document worker (trusted, hand-written,
+ * worker_sandbox.c — confinement of the leanpdf document worker (trusted, hand-written,
  * unverified; task 12.2b, Plan.md §6 Phase 12 "Restricted, stoppable document worker").
  *
  * Linked only into the `worker` executable (and, compiled a second time with
- * -DSAFEPDF_WORKER_PROBE, into the test-only `worker-probe` executable); see `lakefile.lean`.
- * The Lean side is `SafePdf.Shell.Worker.Sandbox`; the design is in `SRC/DOC/safety.md` §2.4.
+ * -DLEANPDF_WORKER_PROBE, into the test-only `worker-probe` executable); see `lakefile.lean`.
+ * The Lean side is `LeanPdf.Shell.Worker.Sandbox`; the design is in `SRC/DOC/safety.md` §2.4.
  *
- *   safepdf_worker_env_count : IO UInt32   — number of entries in `environ`
- *   safepdf_worker_confine   : IO String   — drop privileges for good, or fail (IO error);
+ *   leanpdf_worker_env_count : IO UInt32   — number of entries in `environ`
+ *   leanpdf_worker_confine   : IO String   — drop privileges for good, or fail (IO error);
  *                                            returns a one-line description of the mechanism
- *   safepdf_worker_fence     : UInt64 → UInt32 → IO String — task 12.3: the worker's memory
+ *   leanpdf_worker_fence     : UInt64 → UInt32 → IO String — task 12.3: the worker's memory
  *                                            ceiling (bytes) and per-request CPU time (s),
  *                                            outside Lean's cost model; called before confine
- *   safepdf_worker_arm_cpu   : IO Unit      — re-arm the CPU fence before a request
- *   safepdf_probe_tcp, safepdf_probe_listen,
- *   safepdf_probe_prlimit,
- *   safepdf_probe_open_process,
- *   safepdf_probe_weaken                   — test-only, compiled only with
- *                                            -DSAFEPDF_WORKER_PROBE (`worker-probe`)
+ *   leanpdf_worker_arm_cpu   : IO Unit      — re-arm the CPU fence before a request
+ *   leanpdf_probe_tcp, leanpdf_probe_listen,
+ *   leanpdf_probe_prlimit,
+ *   leanpdf_probe_open_process,
+ *   leanpdf_probe_weaken                   — test-only, compiled only with
+ *                                            -DLEANPDF_WORKER_PROBE (`worker-probe`)
  *
  * macOS: `sandbox_init` with the SBPL profile below: `(deny default)` and nothing allowed
  *   at all. Read/write on already-open descriptors
@@ -45,23 +45,23 @@
 #include <lean/lean.h>
 
 /* ------------------------------------------------------------------------------------ */
-#if defined(_WIN32) && defined(SAFEPDF_WIN_SDK)
+#if defined(_WIN32) && defined(LEANPDF_WIN_SDK)
 /* Windows (task 20.4; ledger Decisions 2026-12-15 (20.1) (a), (f), (h)): a two-stage worker.
  *
  * Compiled with the MSYS2 CLANG64 environment's clang and its MinGW-w64 headers (UCRT, as
- * Lean's own Windows toolchain), selected by the lakefile, which then defines SAFEPDF_WIN_SDK:
+ * Lean's own Windows toolchain), selected by the lakefile, which then defines LEANPDF_WIN_SDK:
  * Lean's Windows sysroot has no Windows SDK or C library headers (ledger Gotchas 20.2, 20.6),
  * and the structures used here (STARTUPINFOEXW, SECURITY_CAPABILITIES,
  * JOBOBJECT_EXTENDED_LIMIT_INFORMATION, PROCESS_MEMORY_COUNTERS_EX, TOKEN_PRIVILEGES, …) are
  * not worth declaring by hand. Lean's clang/lld still links the object.
  *
- * A Windows process cannot put itself into an AppContainer, so `safepdf_worker_confine` has two
+ * A Windows process cannot put itself into an AppContainer, so `leanpdf_worker_confine` has two
  * arms, chosen by `TokenIsAppContainer` of the process's own token:
  *
  * Stage 1 (not in an AppContainer: the process the client spawned). It never reads stdin and
  *   never returns to Lean. It creates a job object (kill on job close, one active process, die
  *   on unhandled exception, a per-process commit limit when a memory fence was asked for, and
- *   every UI restriction), creates (or finds) the AppContainer profile `SafePDF.Worker`
+ *   every UI restriction), creates (or finds) the AppContainer profile `LeanPDF.Worker`
  *   (`CreateAppContainerProfile`; without a profile CreateProcessW fails, measured) and its
  *   SID, and starts its own
  *   executable again with its own command line (`GetCommandLineW`), an empty environment block,
@@ -75,7 +75,7 @@
  *   job handle (not inheritable): when the client kills stage 1, the kernel kills stage 2. Any
  *   failure is an IO error, so the worker exits 4.
  * Stage 2 (in an AppContainer). It checks its confinement: an AppContainer token whose SID is
- *   `SafePDF.Worker`'s, zero capabilities, a member of a job whose limits (queried with
+ *   `LeanPDF.Worker`'s, zero capabilities, a member of a job whose limits (queried with
  *   `QueryInformationJobObject(NULL, …)`) include kill on close, one active process, die on
  *   unhandled exception, the commit limit (when fenced) and every UI restriction, and dynamic
  *   code prohibited (`GetProcessMitigationPolicy`) unless x64 is emulated on ARM64. Then it
@@ -83,14 +83,14 @@
  *   never starts another process: it has no job handle, the job admits one process and the
  *   child-process policy forbids it.
  *
- * Fences (`safepdf_worker_fence`, before `confine` in both stages). In stage 1 it only records
+ * Fences (`leanpdf_worker_fence`, before `confine` in both stages). In stage 1 it only records
  *   the values and stage 1's own commit (`PrivateUsage`), from which stage 1 sets the job's
  *   commit limit: commit at fence time + 2 · mem_bytes (relative, like the Linux RLIMIT_DATA
- *   backstop), plus SAFEPDF_EMULATION_COMMIT_MARGIN under x64 emulation on ARM64. It starts no thread in stage 1, so nothing can end stage 1 while it waits. In
+ *   backstop), plus LEANPDF_EMULATION_COMMIT_MARGIN under x64 emulation on ARM64. It starts no thread in stage 1, so nothing can end stage 1 while it waits. In
  *   stage 2 it starts one watchdog thread that, every 10 ms, reads `PrivateUsage`
  *   (`GetProcessMemoryInfo`) and ends the process with status 6 above mem_bytes, and reads the
  *   process's CPU time (`GetProcessTimes`, user + kernel) and ends it with status 7 when the
- *   current request has used more than cpu_s seconds; `safepdf_worker_arm_cpu` re-arms that
+ *   current request has used more than cpu_s seconds; `leanpdf_worker_arm_cpu` re-arms that
  *   per request. The job's commit limit is the kernel backstop of the memory fence (an
  *   allocation above it fails).
  *
@@ -104,7 +104,7 @@
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 #endif
-#ifdef SAFEPDF_WORKER_PROBE
+#ifdef LEANPDF_WORKER_PROBE
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #endif
@@ -119,15 +119,15 @@
 
 /* The AppContainer name of the worker (its profile is created on first use; its SID is
  * derived from it). */
-#define SAFEPDF_APPCONTAINER L"SafePDF.Worker"
-#define SAFEPDF_APPCONTAINER_A "SafePDF.Worker"
+#define LEANPDF_APPCONTAINER L"LeanPDF.Worker"
+#define LEANPDF_APPCONTAINER_A "LeanPDF.Worker"
 
 /* The job's limit flags that stage 2 requires (plus JOB_OBJECT_LIMIT_PROCESS_MEMORY when a
  * memory fence was asked for). */
-#define SAFEPDF_JOB_FLAGS (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | \
+#define LEANPDF_JOB_FLAGS (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | \
                            JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION)
 
-static lean_obj_res safepdf_io_fail(const char *msg) {
+static lean_obj_res leanpdf_io_fail(const char *msg) {
   return lean_io_result_mk_error(lean_mk_io_user_error(lean_mk_string(msg)));
 }
 
@@ -176,7 +176,7 @@ static void sp_err(sp_buf *s, const char *what, DWORD e) {
   }
 }
 
-static lean_obj_res sp_fail_buf(const sp_buf *s) { return safepdf_io_fail(s->b); }
+static lean_obj_res sp_fail_buf(const sp_buf *s) { return leanpdf_io_fail(s->b); }
 
 static lean_obj_res sp_fail_last(const char *prefix, const char *what) {
   DWORD e = GetLastError();
@@ -187,7 +187,7 @@ static lean_obj_res sp_fail_last(const char *prefix, const char *what) {
 }
 
 /* One line on stderr (also from the watchdog and the abort handler: WriteFile only). */
-static void safepdf_say(const char *m) {
+static void leanpdf_say(const char *m) {
   HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
   if (h == NULL || h == INVALID_HANDLE_VALUE) return;
   DWORD len = 0;
@@ -204,15 +204,15 @@ static void sp_die(UINT code) {
 
 /* --- abort (Decisions 20.1 (h)) -------------------------------------------------------- */
 
-static void safepdf_on_abort(int sig) {
+static void leanpdf_on_abort(int sig) {
   (void)sig;
-  safepdf_say("safe-pdf worker: SIGABRT: the runtime aborted\n");
+  leanpdf_say("leanpdf worker: SIGABRT: the runtime aborted\n");
   sp_die(134);
 }
 
-__attribute__((constructor)) static void safepdf_win_startup(void) {
+__attribute__((constructor)) static void leanpdf_win_startup(void) {
   _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-  signal(SIGABRT, safepdf_on_abort);
+  signal(SIGABRT, leanpdf_on_abort);
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 }
 
@@ -221,8 +221,8 @@ __attribute__((constructor)) static void safepdf_win_startup(void) {
 static int sp_in_appcontainer(void);
 
 /* The variables stage 2 removed from its environment (names, ", "-separated). */
-static sp_buf safepdf_env_removed = {{0}, 0};
-static uint32_t safepdf_env_removed_n = 0;
+static sp_buf leanpdf_env_removed = {{0}, 0};
+static uint32_t leanpdf_env_removed_n = 0;
 
 /* 1 when this process is x64 code emulated on an ARM64 machine, else 0 (also when Windows
  * cannot tell: then the environment check stays strict). Measured on Windows 11 ARM64 (build
@@ -262,7 +262,7 @@ static const wchar_t sp_emulation_entry[] = L"PROCESSOR_ARCHITECTURE=AMD64";
  * (it must be empty) before it started stage 2. What was removed is named in stage 2's
  * mechanism line. A process outside an AppContainer (the client's child, stage 1) removes
  * nothing. */
-lean_obj_res safepdf_worker_env_count(void) {
+lean_obj_res leanpdf_worker_env_count(void) {
   if (sp_in_appcontainer() == 1) {
     wchar_t *blk = GetEnvironmentStringsW();
     if (blk != NULL) {
@@ -291,9 +291,9 @@ lean_obj_res safepdf_worker_env_count(void) {
         int j = 0;
         for (; names[i][j] != 0 && j < 127; j++) a[j] = names[i][j] < 128 ? (char)names[i][j] : '?';
         a[j] = 0;
-        if (safepdf_env_removed.n > 0) sp_s(&safepdf_env_removed, ", ");
-        sp_s(&safepdf_env_removed, a);
-        safepdf_env_removed_n++;
+        if (leanpdf_env_removed.n > 0) sp_s(&leanpdf_env_removed, ", ");
+        sp_s(&leanpdf_env_removed, a);
+        leanpdf_env_removed_n++;
       }
     }
   }
@@ -355,9 +355,9 @@ static void *sp_token_info(HANDLE tok, TOKEN_INFORMATION_CLASS cls) {
 
 /* --- fences ---------------------------------------------------------------------------- */
 
-static uint64_t safepdf_mem_ceiling = 0;   /* bytes; 0: no memory fence */
-static uint32_t safepdf_cpu_s = 0;         /* seconds per request; 0: no CPU fence */
-static uint64_t safepdf_commit_at_fence = 0;
+static uint64_t leanpdf_mem_ceiling = 0;   /* bytes; 0: no memory fence */
+static uint32_t leanpdf_cpu_s = 0;         /* seconds per request; 0: no CPU fence */
+static uint64_t leanpdf_commit_at_fence = 0;
 
 /* Added to the job's commit limit under x64 emulation on ARM64 (ledger Decisions 2026-12-15
  * (21.5b), the human: "Raise it, emulation only"). The emulator makes stage 2 start larger than
@@ -366,12 +366,12 @@ static uint64_t safepdf_commit_at_fence = 0;
  * large allocation reaches the backstop before the watchdog sees it, and the worker dies with
  * "out of memory" (exit 1) instead of the memory fence's status 6. 64 MiB is four times the
  * measured difference. */
-#define SAFEPDF_EMULATION_COMMIT_MARGIN ((uint64_t)64 << 20)
-static volatile LONG64 safepdf_cpu_base = 0; /* process CPU time (100 ns) at the last arm */
-static int safepdf_watchdog_started = 0;
+#define LEANPDF_EMULATION_COMMIT_MARGIN ((uint64_t)64 << 20)
+static volatile LONG64 leanpdf_cpu_base = 0; /* process CPU time (100 ns) at the last arm */
+static int leanpdf_watchdog_started = 0;
 
 /* a + k · b, saturating. */
-static uint64_t safepdf_sat_add_mul(uint64_t a, uint64_t k, uint64_t b) {
+static uint64_t leanpdf_sat_add_mul(uint64_t a, uint64_t k, uint64_t b) {
   if (b != 0 && k > (UINT64_MAX - a) / b) return UINT64_MAX;
   return a + k * b;
 }
@@ -400,43 +400,43 @@ static int sp_cpu_time(uint64_t *out) {
 static int sp_arm_cpu_now(void) {
   uint64_t t;
   if (sp_cpu_time(&t) != 0) return -1;
-  InterlockedExchange64(&safepdf_cpu_base, (LONG64)t);
+  InterlockedExchange64(&leanpdf_cpu_base, (LONG64)t);
   return 0;
 }
 
-static DWORD WINAPI safepdf_watchdog(LPVOID arg) {
+static DWORD WINAPI leanpdf_watchdog(LPVOID arg) {
   (void)arg;
   for (;;) {
-    if (safepdf_mem_ceiling > 0) {
+    if (leanpdf_mem_ceiling > 0) {
       uint64_t used = 0;
       if (sp_commit(&used) != 0) {
-        safepdf_say("safe-pdf worker: memory fence: the watchdog cannot read the commit\n");
+        leanpdf_say("leanpdf worker: memory fence: the watchdog cannot read the commit\n");
         sp_die(6);
       }
-      if (used > safepdf_mem_ceiling) {
+      if (used > leanpdf_mem_ceiling) {
         sp_buf s = {{0}, 0};
-        sp_s(&s, "safe-pdf worker: memory ceiling exceeded (");
+        sp_s(&s, "leanpdf worker: memory ceiling exceeded (");
         sp_u(&s, used >> 20);
         sp_s(&s, " MiB > ");
-        sp_u(&s, safepdf_mem_ceiling >> 20);
+        sp_u(&s, leanpdf_mem_ceiling >> 20);
         sp_s(&s, " MiB)\n");
-        safepdf_say(s.b);
+        leanpdf_say(s.b);
         sp_die(6);
       }
     }
-    if (safepdf_cpu_s > 0) {
+    if (leanpdf_cpu_s > 0) {
       uint64_t now = 0;
       if (sp_cpu_time(&now) != 0) {
-        safepdf_say("safe-pdf worker: cpu fence: the watchdog cannot read the CPU time\n");
+        leanpdf_say("leanpdf worker: cpu fence: the watchdog cannot read the CPU time\n");
         sp_die(7);
       }
-      uint64_t base = (uint64_t)InterlockedCompareExchange64(&safepdf_cpu_base, 0, 0);
-      if (now > base && now - base > (uint64_t)safepdf_cpu_s * 10000000ULL) {
+      uint64_t base = (uint64_t)InterlockedCompareExchange64(&leanpdf_cpu_base, 0, 0);
+      if (now > base && now - base > (uint64_t)leanpdf_cpu_s * 10000000ULL) {
         sp_buf s = {{0}, 0};
-        sp_s(&s, "safe-pdf worker: CPU time fence: the request used more than ");
-        sp_u(&s, safepdf_cpu_s);
+        sp_s(&s, "leanpdf worker: CPU time fence: the request used more than ");
+        sp_u(&s, leanpdf_cpu_s);
         sp_s(&s, " s of CPU time\n");
-        safepdf_say(s.b);
+        leanpdf_say(s.b);
         sp_die(7);
       }
     }
@@ -445,18 +445,18 @@ static DWORD WINAPI safepdf_watchdog(LPVOID arg) {
   return 0;
 }
 
-lean_obj_res safepdf_worker_arm_cpu(void) {
-  if (safepdf_cpu_s > 0 && sp_arm_cpu_now() != 0)
-    safepdf_say("safe-pdf worker: cpu fence: re-arming the CPU watchdog failed\n");
+lean_obj_res leanpdf_worker_arm_cpu(void) {
+  if (leanpdf_cpu_s > 0 && sp_arm_cpu_now() != 0)
+    leanpdf_say("leanpdf worker: cpu fence: re-arming the CPU watchdog failed\n");
   return lean_io_result_mk_ok(lean_box(0));
 }
 
-lean_obj_res safepdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
+lean_obj_res leanpdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
   if (mem_bytes == 0 && cpu_s == 0)
     return lean_io_result_mk_ok(lean_mk_string("no resource fence"));
-  safepdf_mem_ceiling = mem_bytes;
-  safepdf_cpu_s = cpu_s;
-  if (sp_commit(&safepdf_commit_at_fence) != 0)
+  leanpdf_mem_ceiling = mem_bytes;
+  leanpdf_cpu_s = cpu_s;
+  if (sp_commit(&leanpdf_commit_at_fence) != 0)
     return sp_fail_last("memory fence: ", "GetProcessMemoryInfo");
   int in_ac = sp_in_appcontainer();
   if (in_ac < 0) return sp_fail_last("fence: ", "GetTokenInformation(TokenIsAppContainer)");
@@ -467,34 +467,34 @@ lean_obj_res safepdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
     return lean_io_result_mk_ok(lean_mk_string(s.b));
   }
   /* Stage 2. */
-  if (mem_bytes > 0 && safepdf_commit_at_fence > mem_bytes) {
+  if (mem_bytes > 0 && leanpdf_commit_at_fence > mem_bytes) {
     sp_s(&s, "memory fence: the worker already holds ");
-    sp_mib(&s, safepdf_commit_at_fence);
+    sp_mib(&s, leanpdf_commit_at_fence);
     sp_s(&s, ", above its ceiling of ");
     sp_mib(&s, mem_bytes);
     return sp_fail_buf(&s);
   }
   if (cpu_s > 0 && sp_arm_cpu_now() != 0) return sp_fail_last("cpu fence: ", "GetProcessTimes");
-  if (!safepdf_watchdog_started) {
-    HANDLE t = CreateThread(NULL, 64 * 1024, safepdf_watchdog, NULL,
+  if (!leanpdf_watchdog_started) {
+    HANDLE t = CreateThread(NULL, 64 * 1024, leanpdf_watchdog, NULL,
                             STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     if (t == NULL) return sp_fail_last("fences: ", "CreateThread(watchdog)");
     CloseHandle(t);
-    safepdf_watchdog_started = 1;
+    leanpdf_watchdog_started = 1;
   }
   if (mem_bytes > 0) {
     sp_s(&s, "memory: commit (PrivateUsage) watchdog ");
     sp_mib(&s, mem_bytes);
     sp_s(&s, " / 10 ms (at start ");
-    sp_mib(&s, safepdf_commit_at_fence);
+    sp_mib(&s, leanpdf_commit_at_fence);
     sp_s(&s, ")");
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION li;
     ZeroMemory(&li, sizeof li);
     if (QueryInformationJobObject(NULL, JobObjectExtendedLimitInformation, &li, sizeof li, NULL) &&
         (li.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_PROCESS_MEMORY) != 0) {
       uint64_t lim = (uint64_t)li.ProcessMemoryLimit;
-      uint64_t margin = sp_x64_on_arm64() == 1 ? SAFEPDF_EMULATION_COMMIT_MARGIN : 0;
-      uint64_t twice = safepdf_sat_add_mul(margin, 2, mem_bytes);
+      uint64_t margin = sp_x64_on_arm64() == 1 ? LEANPDF_EMULATION_COMMIT_MARGIN : 0;
+      uint64_t twice = leanpdf_sat_add_mul(margin, 2, mem_bytes);
       sp_s(&s, "; backstop: job commit limit ");
       sp_mib(&s, lim);
       sp_s(&s, " (stage 1 at start ");
@@ -518,7 +518,7 @@ lean_obj_res safepdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
 /* 0 in `worker`. In `worker-probe`, `--weaken=K` makes stage 1 leave one part of the
  * confinement out, so that the probe can check that the worker then refuses to serve (exit 4):
  * 1 no AppContainer, 2 one capability (internetClient), 3 no UI restrictions. */
-static uint32_t safepdf_weaken = 0;
+static uint32_t leanpdf_weaken = 0;
 
 /* --- stage 1 --------------------------------------------------------------------------- */
 
@@ -531,18 +531,18 @@ static lean_obj_res sp_stage1(void) {
   if (job == NULL) return sp_fail_last(pre, "CreateJobObjectW");
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION li;
   ZeroMemory(&li, sizeof li);
-  li.BasicLimitInformation.LimitFlags = SAFEPDF_JOB_FLAGS;
+  li.BasicLimitInformation.LimitFlags = LEANPDF_JOB_FLAGS;
   li.BasicLimitInformation.ActiveProcessLimit = 1;
-  if (safepdf_mem_ceiling > 0) {
+  if (leanpdf_mem_ceiling > 0) {
     li.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-    uint64_t lim = safepdf_sat_add_mul(safepdf_commit_at_fence, 2, safepdf_mem_ceiling);
-    if (sp_x64_on_arm64() == 1) lim = safepdf_sat_add_mul(lim, 1, SAFEPDF_EMULATION_COMMIT_MARGIN);
+    uint64_t lim = leanpdf_sat_add_mul(leanpdf_commit_at_fence, 2, leanpdf_mem_ceiling);
+    if (sp_x64_on_arm64() == 1) lim = leanpdf_sat_add_mul(lim, 1, LEANPDF_EMULATION_COMMIT_MARGIN);
     if (lim > (uint64_t)SIZE_MAX) lim = (uint64_t)SIZE_MAX;
     li.ProcessMemoryLimit = (SIZE_T)lim;
   }
   if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li))
     return sp_fail_last(pre, "SetInformationJobObject(extended limits)");
-  if (safepdf_weaken != 3) {
+  if (leanpdf_weaken != 3) {
     JOBOBJECT_BASIC_UI_RESTRICTIONS ui;
     ui.UIRestrictionsClass = JOB_OBJECT_UILIMIT_ALL;
     if (!SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof ui))
@@ -551,15 +551,15 @@ static lean_obj_res sp_stage1(void) {
   /* (2) The AppContainer profile and SID. Measured on windows-latest (CI run 49557609747):
    * with only the derived SID and no profile, CreateProcessW fails with error 2 ("The system
    * cannot find the file specified"), so the profile is created; it is per user and persists
-   * (an AppContainer mapping under HKCU and a folder %LOCALAPPDATA%\Packages\safepdf.worker),
+   * (an AppContainer mapping under HKCU and a folder %LOCALAPPDATA%\Packages\leanpdf.worker),
    * and a later start finds it (ERROR_ALREADY_EXISTS) and derives the same SID. */
   PSID sid = NULL;
-  HRESULT hr = CreateAppContainerProfile(SAFEPDF_APPCONTAINER, L"SafePDF document worker",
-                                         L"SafePDF document worker (no capabilities)", NULL, 0,
+  HRESULT hr = CreateAppContainerProfile(LEANPDF_APPCONTAINER, L"LeanPDF document worker",
+                                         L"LeanPDF document worker (no capabilities)", NULL, 0,
                                          &sid);
   if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)) {
     sid = NULL;
-    hr = DeriveAppContainerSidFromAppContainerName(SAFEPDF_APPCONTAINER, &sid);
+    hr = DeriveAppContainerSidFromAppContainerName(LEANPDF_APPCONTAINER, &sid);
     if (FAILED(hr) || sid == NULL) {
       sp_s(&s, pre);
       sp_err(&s, "DeriveAppContainerSidFromAppContainerName", (DWORD)hr);
@@ -575,7 +575,7 @@ static lean_obj_res sp_stage1(void) {
   SECURITY_CAPABILITIES sc;
   ZeroMemory(&sc, sizeof sc);
   sc.AppContainerSid = sid;
-  if (safepdf_weaken == 2) {
+  if (leanpdf_weaken == 2) {
     /* internetClient (S-1-15-3-1). */
     if (!ConvertStringSidToSidW(L"S-1-15-3-1", &capSid))
       return sp_fail_last(pre, "ConvertStringSidToSidW");
@@ -607,10 +607,10 @@ static lean_obj_res sp_stage1(void) {
   SIZE_T asize = 0;
   InitializeProcThreadAttributeList(NULL, nattr, 0, &asize);
   LPPROC_THREAD_ATTRIBUTE_LIST al = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(heap, 0, asize);
-  if (al == NULL) return safepdf_io_fail("stage 1: out of memory (attribute list)");
+  if (al == NULL) return leanpdf_io_fail("stage 1: out of memory (attribute list)");
   if (!InitializeProcThreadAttributeList(al, nattr, 0, &asize))
     return sp_fail_last(pre, "InitializeProcThreadAttributeList");
-  if (safepdf_weaken != 1 &&
+  if (leanpdf_weaken != 1 &&
       !UpdateProcThreadAttribute(al, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &sc, sizeof sc,
                                  NULL, NULL))
     return sp_fail_last(pre, "UpdateProcThreadAttribute(SECURITY_CAPABILITIES)");
@@ -643,21 +643,21 @@ static lean_obj_res sp_stage1(void) {
   /* The image and the command line of this process (CreateProcessW may write to the latter). */
   DWORD cap_path = 32768;
   wchar_t *path = (wchar_t *)HeapAlloc(heap, 0, cap_path * sizeof(wchar_t));
-  if (path == NULL) return safepdf_io_fail("stage 1: out of memory (module path)");
+  if (path == NULL) return leanpdf_io_fail("stage 1: out of memory (module path)");
   DWORD plen = GetModuleFileNameW(NULL, path, cap_path);
   if (plen == 0 || plen >= cap_path) return sp_fail_last(pre, "GetModuleFileNameW");
   const wchar_t *cl = GetCommandLineW();
   size_t cllen = 0;
   while (cl[cllen] != 0) cllen++;
   wchar_t *cmd = (wchar_t *)HeapAlloc(heap, 0, (cllen + 1) * sizeof(wchar_t));
-  if (cmd == NULL) return safepdf_io_fail("stage 1: out of memory (command line)");
+  if (cmd == NULL) return leanpdf_io_fail("stage 1: out of memory (command line)");
   for (size_t i = 0; i <= cllen; i++) cmd[i] = cl[i];
   /* The environment block of stage 2: exactly `LOCALAPPDATA=<the user's local app data>`.
    * Measured on windows-latest (CI run 49564495035): CreateProcessW of an AppContainer process
    * fails with error 203 (ERROR_ENVVAR_NOT_FOUND) when the block lacks LOCALAPPDATA (an empty
    * block, a NULL block with an empty environment, a block with only USERPROFILE), and succeeds
    * with LOCALAPPDATA alone. Stage 2 removes the variables it finds before its own
-   * environment check (`safepdf_worker_env_count`), and names them in its mechanism line. */
+   * environment check (`leanpdf_worker_env_count`), and names them in its mechanism line. */
   /* FOLDERID_LocalAppData, defined here: its definition is in libuuid, which Lean's sysroot
    * does not link (measured: undefined symbol at link time). */
   static const GUID sp_folder_lad = { 0xF1B32785, 0x6FBA, 0x4FCF,
@@ -678,7 +678,7 @@ static lean_obj_res sp_stage1(void) {
   size_t nlen = sizeof lad_name / sizeof lad_name[0] - 1;
   wchar_t *child_env = (wchar_t *)HeapAlloc(heap, HEAP_ZERO_MEMORY,
                                             (nlen + ladlen + 2) * sizeof(wchar_t));
-  if (child_env == NULL) return safepdf_io_fail("stage 1: out of memory (environment block)");
+  if (child_env == NULL) return leanpdf_io_fail("stage 1: out of memory (environment block)");
   for (size_t i = 0; i < nlen; i++) child_env[i] = lad_name[i];
   for (size_t i = 0; i < ladlen; i++) child_env[nlen + i] = lad[i];
   CoTaskMemFree(lad);
@@ -687,7 +687,7 @@ static lean_obj_res sp_stage1(void) {
   DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT |
                 DETACHED_PROCESS;
   if (!CreateProcessW(path, cmd, NULL, NULL, ninherit > 0 ? TRUE : FALSE, flags,
-                      safepdf_weaken == 1 ? (void *)empty_env : (void *)child_env, NULL,
+                      leanpdf_weaken == 1 ? (void *)empty_env : (void *)child_env, NULL,
                       &si.StartupInfo, &pi))
     return sp_fail_last(pre, "CreateProcessW(stage 2)");
   DeleteProcThreadAttributeList(al);
@@ -704,7 +704,7 @@ static lean_obj_res sp_stage1(void) {
   DWORD code = 4;
   if (!GetExitCodeProcess(pi.hProcess, &code)) return sp_fail_last(pre, "GetExitCodeProcess");
   ExitProcess(code);
-  return safepdf_io_fail("stage 1: ExitProcess returned");
+  return leanpdf_io_fail("stage 1: ExitProcess returned");
 }
 
 /* --- stage 2 --------------------------------------------------------------------------- */
@@ -715,19 +715,19 @@ static lean_obj_res sp_stage2(void) {
   HANDLE tok;
   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &tok))
     return sp_fail_last(pre, "OpenProcessToken");
-  /* The AppContainer SID is SafePDF.Worker's. */
+  /* The AppContainer SID is LeanPDF.Worker's. */
   TOKEN_APPCONTAINER_INFORMATION *aci =
     (TOKEN_APPCONTAINER_INFORMATION *)sp_token_info(tok, TokenAppContainerSid);
   if (aci == NULL) return sp_fail_last(pre, "GetTokenInformation(TokenAppContainerSid)");
   PSID want = NULL;
-  HRESULT hr = DeriveAppContainerSidFromAppContainerName(SAFEPDF_APPCONTAINER, &want);
+  HRESULT hr = DeriveAppContainerSidFromAppContainerName(LEANPDF_APPCONTAINER, &want);
   if (FAILED(hr) || want == NULL) {
     sp_s(&s, pre);
     sp_err(&s, "DeriveAppContainerSidFromAppContainerName", (DWORD)hr);
     return sp_fail_buf(&s);
   }
   if (aci->TokenAppContainer == NULL || !EqualSid(aci->TokenAppContainer, want))
-    return safepdf_io_fail("stage 2: the AppContainer is not " SAFEPDF_APPCONTAINER_A);
+    return leanpdf_io_fail("stage 2: the AppContainer is not " LEANPDF_APPCONTAINER_A);
   char *sidStr = NULL;
   if (!ConvertSidToStringSidA(want, &sidStr)) sidStr = NULL;
   /* Zero capabilities. */
@@ -752,12 +752,12 @@ static lean_obj_res sp_stage2(void) {
   /* The job and its limits. */
   BOOL inJob = FALSE;
   if (!IsProcessInJob(GetCurrentProcess(), NULL, &inJob)) return sp_fail_last(pre, "IsProcessInJob");
-  if (!inJob) return safepdf_io_fail("stage 2: the process is not in a job");
+  if (!inJob) return leanpdf_io_fail("stage 2: the process is not in a job");
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION li;
   ZeroMemory(&li, sizeof li);
   if (!QueryInformationJobObject(NULL, JobObjectExtendedLimitInformation, &li, sizeof li, NULL))
     return sp_fail_last(pre, "QueryInformationJobObject(extended limits)");
-  DWORD need = SAFEPDF_JOB_FLAGS | (safepdf_mem_ceiling > 0 ? JOB_OBJECT_LIMIT_PROCESS_MEMORY : 0);
+  DWORD need = LEANPDF_JOB_FLAGS | (leanpdf_mem_ceiling > 0 ? JOB_OBJECT_LIMIT_PROCESS_MEMORY : 0);
   DWORD have = li.BasicLimitInformation.LimitFlags;
   if ((have & need) != need) {
     sp_s(&s, "stage 2: the job's limit flags are ");
@@ -768,9 +768,9 @@ static lean_obj_res sp_stage2(void) {
     return sp_fail_buf(&s);
   }
   if (li.BasicLimitInformation.ActiveProcessLimit != 1)
-    return safepdf_io_fail("stage 2: the job's active-process limit is not 1");
-  if (safepdf_mem_ceiling > 0 && li.ProcessMemoryLimit == 0)
-    return safepdf_io_fail("stage 2: the job has no commit limit");
+    return leanpdf_io_fail("stage 2: the job's active-process limit is not 1");
+  if (leanpdf_mem_ceiling > 0 && li.ProcessMemoryLimit == 0)
+    return leanpdf_io_fail("stage 2: the job has no commit limit");
   JOBOBJECT_BASIC_UI_RESTRICTIONS ui;
   ZeroMemory(&ui, sizeof ui);
   if (!QueryInformationJobObject(NULL, JobObjectBasicUIRestrictions, &ui, sizeof ui, NULL))
@@ -788,7 +788,7 @@ static lean_obj_res sp_stage2(void) {
     return sp_fail_last(pre, "GetProcessMitigationPolicy(ProcessDynamicCodePolicy)");
   int emulated = sp_x64_on_arm64();
   if (!dcp.ProhibitDynamicCode && !emulated)
-    return safepdf_io_fail("stage 2: dynamic code is not prohibited");
+    return leanpdf_io_fail("stage 2: dynamic code is not prohibited");
   /* Remove every privilege. */
   TOKEN_PRIVILEGES *tp = (TOKEN_PRIVILEGES *)sp_token_info(tok, TokenPrivileges);
   if (tp == NULL) return sp_fail_last(pre, "GetTokenInformation(TokenPrivileges)");
@@ -816,7 +816,7 @@ static lean_obj_res sp_stage2(void) {
     return sp_fail_buf(&s);
   }
   CloseHandle(tok);
-  sp_s(&s, "Windows AppContainer " SAFEPDF_APPCONTAINER_A " (");
+  sp_s(&s, "Windows AppContainer " LEANPDF_APPCONTAINER_A " (");
   if (sidStr != NULL) {
     sp_s(&s, sidStr);
     sp_s(&s, ", ");
@@ -832,7 +832,7 @@ static lean_obj_res sp_stage2(void) {
   }
   sp_s(&s, ") + job object (1 active process, kill on close, die on unhandled "
            "exception, all UI restrictions");
-  if (safepdf_mem_ceiling > 0) {
+  if (leanpdf_mem_ceiling > 0) {
     sp_s(&s, ", commit limit ");
     sp_mib(&s, (uint64_t)li.ProcessMemoryLimit);
   }
@@ -840,9 +840,9 @@ static lean_obj_res sp_stage2(void) {
   sp_s(&s, dcp.ProhibitDynamicCode ? "dynamic code prohibited"
                                    : "dynamic code allowed (x64 emulation on an ARM64 machine)");
   sp_s(&s, "; environment: ");
-  sp_u(&s, safepdf_env_removed_n);
+  sp_u(&s, leanpdf_env_removed_n);
   sp_s(&s, " variables set by stage 1 and the system removed (");
-  sp_s(&s, safepdf_env_removed.b);
+  sp_s(&s, leanpdf_env_removed.b);
   sp_s(&s, ")");
   if (emulated)
     sp_s(&s, "; x64 emulation on an ARM64 machine: stage 1 did not count the system-added "
@@ -851,13 +851,13 @@ static lean_obj_res sp_stage2(void) {
   return lean_io_result_mk_ok(lean_mk_string(s.b));
 }
 
-lean_obj_res safepdf_worker_confine(void) {
+lean_obj_res leanpdf_worker_confine(void) {
   int in_ac = sp_in_appcontainer();
   if (in_ac < 0) return sp_fail_last("", "GetTokenInformation(TokenIsAppContainer)");
   return in_ac == 0 ? sp_stage1() : sp_stage2();
 }
 
-#ifdef SAFEPDF_WORKER_PROBE
+#ifdef LEANPDF_WORKER_PROBE
 /* --- probes (worker-probe only) -------------------------------------------------------- */
 
 static int sp_wsa_ready = 0;
@@ -882,7 +882,7 @@ static int sp_wsa(sp_buf *s) {
 
 /* Connect to 127.0.0.1:port (non-blocking, at most 3 s). "ok: connected" or the failing call
  * and error. */
-lean_obj_res safepdf_probe_tcp(uint32_t port) {
+lean_obj_res leanpdf_probe_tcp(uint32_t port) {
   sp_buf s = {{0}, 0};
   if (sp_wsa(&s) != 0) return lean_io_result_mk_ok(lean_mk_string(s.b));
   SOCKET k = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -936,7 +936,7 @@ lean_obj_res safepdf_probe_tcp(uint32_t port) {
 
 /* A listening TCP socket on 127.0.0.1 (ephemeral port, not inheritable, kept open until the
  * process exits). Returns the port, 0 on failure. */
-lean_obj_res safepdf_probe_listen(void) {
+lean_obj_res leanpdf_probe_listen(void) {
   sp_buf s = {{0}, 0};
   if (sp_wsa(&s) != 0) return lean_io_result_mk_ok(lean_box_uint32(0));
   SOCKET k = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, NULL, 0, WSA_FLAG_NO_HANDLE_INHERIT);
@@ -955,14 +955,14 @@ lean_obj_res safepdf_probe_listen(void) {
   return lean_io_result_mk_ok(lean_box_uint32(ntohs(a.sin_port)));
 }
 
-lean_obj_res safepdf_probe_prlimit(uint32_t pid) {
+lean_obj_res leanpdf_probe_prlimit(uint32_t pid) {
   (void)pid;
   return lean_io_result_mk_ok(lean_mk_string("skip: no prlimit64 on this platform"));
 }
 
 /* Open process `pid` for reading its memory and querying it (OpenProcess with
  * PROCESS_VM_READ | PROCESS_QUERY_INFORMATION). "ok: opened" or "denied: <error>". */
-lean_obj_res safepdf_probe_open_process(uint32_t pid) {
+lean_obj_res leanpdf_probe_open_process(uint32_t pid) {
   sp_buf s = {{0}, 0};
   HANDLE h = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, (DWORD)pid);
   if (h == NULL) {
@@ -974,10 +974,10 @@ lean_obj_res safepdf_probe_open_process(uint32_t pid) {
   return lean_io_result_mk_ok(lean_mk_string("ok: opened"));
 }
 
-/* `worker-probe --weaken=K` (see `safepdf_weaken`). true when K is known on this platform. */
-lean_obj_res safepdf_probe_weaken(uint32_t kind) {
+/* `worker-probe --weaken=K` (see `leanpdf_weaken`). true when K is known on this platform. */
+lean_obj_res leanpdf_probe_weaken(uint32_t kind) {
   if (kind < 1 || kind > 3) return lean_io_result_mk_ok(lean_box(0));
-  safepdf_weaken = kind;
+  leanpdf_weaken = kind;
   return lean_io_result_mk_ok(lean_box(1));
 }
 #endif
@@ -987,8 +987,8 @@ lean_obj_res safepdf_probe_weaken(uint32_t kind) {
 /* Windows without the SDK headers (task 20.2; the object compiled with Lean's own clang, whose
  * sysroot has no Windows SDK or C library headers: ledger Gotchas 20.2, 20.6): this arm only
  * makes the file compile and link; the exported symbols are the same. The lakefile compiles
- * the real Windows arm above with the MSYS2 CLANG64 clang (`SAFEPDF_CLANG64`, or
- * `C:/msys64/clang64`) when that environment exists. Here `safepdf_worker_confine` fails, so the
+ * the real Windows arm above with the MSYS2 CLANG64 clang (`LEANPDF_CLANG64`, or
+ * `C:/msys64/clang64`) when that environment exists. Here `leanpdf_worker_confine` fails, so the
  * worker refuses to serve (exit 4), as on any platform without a sandbox; the fences fail when
  * a fence is asked for; the probes are not available. */
 #include <stddef.h>
@@ -1001,16 +1001,16 @@ lean_obj_res safepdf_probe_weaken(uint32_t kind) {
 __declspec(dllimport) wchar_t *__stdcall GetEnvironmentStringsW(void);
 __declspec(dllimport) int __stdcall FreeEnvironmentStringsW(wchar_t *penv);
 
-#define SAFEPDF_WIN_TODO "not available in this build (the worker object was compiled without " \
-  "the Windows SDK headers: build with MSYS2 CLANG64, SAFEPDF_CLANG64)"
+#define LEANPDF_WIN_TODO "not available in this build (the worker object was compiled without " \
+  "the Windows SDK headers: build with MSYS2 CLANG64, LEANPDF_CLANG64)"
 
-static lean_obj_res safepdf_io_fail(const char *msg) {
+static lean_obj_res leanpdf_io_fail(const char *msg) {
   return lean_io_result_mk_error(lean_mk_io_user_error(lean_mk_string(msg)));
 }
 
 /* Number of environment entries, read from the process's environment block (what the
  * spawner passed), not from the C runtime's copy. */
-lean_obj_res safepdf_worker_env_count(void) {
+lean_obj_res leanpdf_worker_env_count(void) {
   uint32_t n = 0;
   wchar_t *block = GetEnvironmentStringsW();
   if (block != NULL) {
@@ -1026,43 +1026,43 @@ lean_obj_res safepdf_worker_env_count(void) {
   return lean_io_result_mk_ok(lean_box_uint32(n));
 }
 
-lean_obj_res safepdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
+lean_obj_res leanpdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
   if (mem_bytes == 0 && cpu_s == 0)
     return lean_io_result_mk_ok(lean_mk_string("no resource fence"));
-  return safepdf_io_fail("resource fences: " SAFEPDF_WIN_TODO);
+  return leanpdf_io_fail("resource fences: " LEANPDF_WIN_TODO);
 }
 
 /* No CPU fence can be installed here (the fence above fails), and re-arming "does nothing
  * without a CPU fence" (`Sandbox.armCpu`), as on POSIX with cpu_s = 0. */
-lean_obj_res safepdf_worker_arm_cpu(void) {
+lean_obj_res leanpdf_worker_arm_cpu(void) {
   return lean_io_result_mk_ok(lean_box(0));
 }
 
-lean_obj_res safepdf_worker_confine(void) {
-  return safepdf_io_fail("worker sandbox: " SAFEPDF_WIN_TODO);
+lean_obj_res leanpdf_worker_confine(void) {
+  return leanpdf_io_fail("worker sandbox: " LEANPDF_WIN_TODO);
 }
 
-#ifdef SAFEPDF_WORKER_PROBE
-lean_obj_res safepdf_probe_tcp(uint32_t port) {
+#ifdef LEANPDF_WORKER_PROBE
+lean_obj_res leanpdf_probe_tcp(uint32_t port) {
   (void)port;
-  return safepdf_io_fail("tcp probe: " SAFEPDF_WIN_TODO);
+  return leanpdf_io_fail("tcp probe: " LEANPDF_WIN_TODO);
 }
 
-lean_obj_res safepdf_probe_listen(void) {
+lean_obj_res leanpdf_probe_listen(void) {
   return lean_io_result_mk_ok(lean_box_uint32(0));
 }
 
-lean_obj_res safepdf_probe_prlimit(uint32_t pid) {
+lean_obj_res leanpdf_probe_prlimit(uint32_t pid) {
   (void)pid;
   return lean_io_result_mk_ok(lean_mk_string("skip: no prlimit64 on this platform"));
 }
 
-lean_obj_res safepdf_probe_open_process(uint32_t pid) {
+lean_obj_res leanpdf_probe_open_process(uint32_t pid) {
   (void)pid;
-  return lean_io_result_mk_ok(lean_mk_string("skip: " SAFEPDF_WIN_TODO));
+  return lean_io_result_mk_ok(lean_mk_string("skip: " LEANPDF_WIN_TODO));
 }
 
-lean_obj_res safepdf_probe_weaken(uint32_t kind) {
+lean_obj_res leanpdf_probe_weaken(uint32_t kind) {
   (void)kind;
   return lean_io_result_mk_ok(lean_box(0));
 }
@@ -1082,13 +1082,13 @@ lean_obj_res safepdf_probe_weaken(uint32_t kind) {
 
 extern char **environ;
 
-static lean_obj_res safepdf_io_fail(const char *msg) {
+static lean_obj_res leanpdf_io_fail(const char *msg) {
   return lean_io_result_mk_error(lean_mk_io_user_error(lean_mk_string(msg)));
 }
 
 /* Number of environment entries. The client starts the worker with an empty environment;
  * the worker refuses to serve with a non-empty one (`Sandbox.prepare`). */
-lean_obj_res safepdf_worker_env_count(void) {
+lean_obj_res leanpdf_worker_env_count(void) {
   uint32_t n = 0;
   if (environ != NULL)
     for (char **e = environ; *e != NULL && n < UINT32_MAX; e++) n++;
@@ -1125,7 +1125,7 @@ lean_obj_res safepdf_worker_env_count(void) {
  *     confined probe aborted, a 2048 MiB worker died on a 124 MB render). Reserved but
  *     untouched arena pages are not resident, so the watchdog measures what is used.
  * CPU (`cpu_s` > 0): RLIMIT_CPU. The soft limit is re-armed before every request
- *   (`safepdf_worker_arm_cpu`) to the CPU time used so far + cpu_s + 1, so a long-lived
+ *   (`leanpdf_worker_arm_cpu`) to the CPU time used so far + cpu_s + 1, so a long-lived
  *   worker is not ended by the CPU time of earlier requests; crossing it sends SIGXCPU, whose
  *   default action ends the process. The hard limit is left as it is (the worker has no
  *   privilege to raise it; a compromised worker could raise its own soft limit up to it,
@@ -1137,25 +1137,25 @@ lean_obj_res safepdf_worker_env_count(void) {
  *   "timed out" at 20 s and the client's SIGKILL ended the dump).
  */
 
-static uint32_t safepdf_cpu_s = 0;
-static uint64_t safepdf_mem_ceiling = 0;
+static uint32_t leanpdf_cpu_s = 0;
+static uint64_t leanpdf_mem_ceiling = 0;
 
 /* CPU time of the process so far, in whole seconds (rounded down). */
-static uint64_t safepdf_cpu_used_s(void) {
+static uint64_t leanpdf_cpu_used_s(void) {
   struct timespec ts;
   if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) return 0;
   return (uint64_t)ts.tv_sec;
 }
 
 /* One line on stderr (also from a signal handler or the watchdog: write(2) only). */
-static void safepdf_say(const char *m) {
+static void leanpdf_say(const char *m) {
   ssize_t w = write(2, m, strlen(m));
   (void)w;
 }
 
 #if defined(__linux__)
 /* a + k · b, saturating at UINT64_MAX (= RLIM_INFINITY on Linux). */
-static uint64_t safepdf_sat_add_mul(uint64_t a, uint64_t k, uint64_t b) {
+static uint64_t leanpdf_sat_add_mul(uint64_t a, uint64_t k, uint64_t b) {
   if (b != 0 && k > (UINT64_MAX - a) / b) return UINT64_MAX;
   return a + k * b;
 }
@@ -1163,34 +1163,34 @@ static uint64_t safepdf_sat_add_mul(uint64_t a, uint64_t k, uint64_t b) {
 #include <fcntl.h>
 #include <sys/syscall.h>
 /* setrlimit through prlimit64 (the seccomp allowlist has prlimit64, not setrlimit). */
-static int safepdf_set_rlimit(int res, const struct rlimit *r) {
+static int leanpdf_set_rlimit(int res, const struct rlimit *r) {
   return (int)syscall(__NR_prlimit64, 0, res, r, NULL);
 }
-static int safepdf_get_rlimit(int res, struct rlimit *r) {
+static int leanpdf_get_rlimit(int res, struct rlimit *r) {
   return (int)syscall(__NR_prlimit64, 0, res, NULL, r);
 }
 #else
-static int safepdf_set_rlimit(int res, const struct rlimit *r) { return setrlimit(res, r); }
-static int safepdf_get_rlimit(int res, struct rlimit *r) { return getrlimit(res, r); }
+static int leanpdf_set_rlimit(int res, const struct rlimit *r) { return setrlimit(res, r); }
+static int leanpdf_get_rlimit(int res, struct rlimit *r) { return getrlimit(res, r); }
 #endif
 
-static int safepdf_arm_cpu_now(void) {
-  if (safepdf_cpu_s == 0) return 0;
+static int leanpdf_arm_cpu_now(void) {
+  if (leanpdf_cpu_s == 0) return 0;
   struct rlimit cur;
-  if (safepdf_get_rlimit(RLIMIT_CPU, &cur) != 0) return -1;
-  rlim_t soft = (rlim_t)(safepdf_cpu_used_s() + safepdf_cpu_s + 1);
+  if (leanpdf_get_rlimit(RLIMIT_CPU, &cur) != 0) return -1;
+  rlim_t soft = (rlim_t)(leanpdf_cpu_used_s() + leanpdf_cpu_s + 1);
   if (cur.rlim_max != RLIM_INFINITY && soft > cur.rlim_max) soft = cur.rlim_max;
   struct rlimit r = { soft, cur.rlim_max };
-  return safepdf_set_rlimit(RLIMIT_CPU, &r);
+  return leanpdf_set_rlimit(RLIMIT_CPU, &r);
 }
 
-lean_obj_res safepdf_worker_arm_cpu(void) {
-  if (safepdf_arm_cpu_now() != 0) {
+lean_obj_res leanpdf_worker_arm_cpu(void) {
+  if (leanpdf_arm_cpu_now() != 0) {
     /* Not fatal by itself (the client's deadline still holds), but visible. */
     char buf[160];
-    snprintf(buf, sizeof buf, "safe-pdf worker: cpu fence: re-arming RLIMIT_CPU failed: %s\n",
+    snprintf(buf, sizeof buf, "leanpdf worker: cpu fence: re-arming RLIMIT_CPU failed: %s\n",
              strerror(errno));
-    safepdf_say(buf);
+    leanpdf_say(buf);
   }
   return lean_io_result_mk_ok(lean_box(0));
 }
@@ -1198,8 +1198,8 @@ lean_obj_res safepdf_worker_arm_cpu(void) {
 /* The process's private resident memory in bytes (0: ok, -1: cannot be read). */
 #if defined(__APPLE__)
 #include <mach/mach.h>
-#define SAFEPDF_HAS_WATCHDOG 1
-static int safepdf_footprint(uint64_t *out) {
+#define LEANPDF_HAS_WATCHDOG 1
+static int leanpdf_footprint(uint64_t *out) {
   task_vm_info_data_t info;
   mach_msg_type_number_t cnt = TASK_VM_INFO_COUNT;
   if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &cnt) != KERN_SUCCESS)
@@ -1208,15 +1208,15 @@ static int safepdf_footprint(uint64_t *out) {
   return 0;
 }
 #elif defined(__linux__)
-#define SAFEPDF_HAS_WATCHDOG 1
-static int safepdf_statm_fd = -1;
-static uint64_t safepdf_page_size = 4096;
+#define LEANPDF_HAS_WATCHDOG 1
+static int leanpdf_statm_fd = -1;
+static uint64_t leanpdf_page_size = 4096;
 
 /* The first six fields of /proc/self/statm (pages): size resident shared text lib data. */
-static int safepdf_statm(uint64_t f[6]) {
+static int leanpdf_statm(uint64_t f[6]) {
   char b[256];
-  if (safepdf_statm_fd < 0 || lseek(safepdf_statm_fd, 0, SEEK_SET) != 0) return -1;
-  ssize_t k = read(safepdf_statm_fd, b, sizeof b - 1);
+  if (leanpdf_statm_fd < 0 || lseek(leanpdf_statm_fd, 0, SEEK_SET) != 0) return -1;
+  ssize_t k = read(leanpdf_statm_fd, b, sizeof b - 1);
   if (k <= 0) return -1;
   b[k] = 0;
   size_t i = 0;
@@ -1234,30 +1234,30 @@ static int safepdf_statm(uint64_t f[6]) {
   return 0;
 }
 
-static int safepdf_footprint(uint64_t *out) {
+static int leanpdf_footprint(uint64_t *out) {
   uint64_t f[6];
-  if (safepdf_statm(f) != 0) return -1;
+  if (leanpdf_statm(f) != 0) return -1;
   uint64_t priv = f[1] > f[2] ? f[1] - f[2] : 0;
-  *out = safepdf_sat_add_mul(0, priv, safepdf_page_size);
+  *out = leanpdf_sat_add_mul(0, priv, leanpdf_page_size);
   return 0;
 }
 #endif
 
-#ifdef SAFEPDF_HAS_WATCHDOG
-static void *safepdf_watchdog(void *arg) {
+#ifdef LEANPDF_HAS_WATCHDOG
+static void *leanpdf_watchdog(void *arg) {
   (void)arg;
   for (;;) {
     uint64_t used = 0;
-    if (safepdf_footprint(&used) != 0) {
-      safepdf_say("safe-pdf worker: memory fence: the watchdog cannot read the footprint\n");
+    if (leanpdf_footprint(&used) != 0) {
+      leanpdf_say("leanpdf worker: memory fence: the watchdog cannot read the footprint\n");
       _exit(6);
     }
-    if (used > safepdf_mem_ceiling) {
+    if (used > leanpdf_mem_ceiling) {
       char buf[160];
       snprintf(buf, sizeof buf,
-               "safe-pdf worker: memory ceiling exceeded (%llu MiB > %llu MiB)\n",
-               (unsigned long long)(used >> 20), (unsigned long long)(safepdf_mem_ceiling >> 20));
-      safepdf_say(buf);
+               "leanpdf worker: memory ceiling exceeded (%llu MiB > %llu MiB)\n",
+               (unsigned long long)(used >> 20), (unsigned long long)(leanpdf_mem_ceiling >> 20));
+      leanpdf_say(buf);
       _exit(6);
     }
     struct timespec ts = { 0, 10 * 1000 * 1000 };
@@ -1266,18 +1266,18 @@ static void *safepdf_watchdog(void *arg) {
   return NULL;
 }
 
-static int safepdf_start_watchdog(void) {
+static int leanpdf_start_watchdog(void) {
   pthread_attr_t a;
   pthread_t t;
   if (pthread_attr_init(&a) != 0) return -1;
   int rc = pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
-  if (rc == 0) rc = pthread_create(&t, &a, safepdf_watchdog, NULL);
+  if (rc == 0) rc = pthread_create(&t, &a, leanpdf_watchdog, NULL);
   pthread_attr_destroy(&a);
   return rc;
 }
 #endif
 
-lean_obj_res safepdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
+lean_obj_res leanpdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
   char buf[640];
   size_t n = 0;
   buf[0] = 0;
@@ -1290,9 +1290,9 @@ lean_obj_res safepdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
       n += (size_t)snprintf(buf + n, sizeof buf - n, "memory: RLIMIT_AS %llu MiB",
                             (unsigned long long)(mem_bytes >> 20));
     } else {
-      safepdf_mem_ceiling = mem_bytes;
-      if (safepdf_start_watchdog() != 0)
-        return safepdf_io_fail("memory fence: cannot start the watchdog thread");
+      leanpdf_mem_ceiling = mem_bytes;
+      if (leanpdf_start_watchdog() != 0)
+        return leanpdf_io_fail("memory fence: cannot start the watchdog thread");
       n += (size_t)snprintf(buf + n, sizeof buf - n,
                             "memory: phys_footprint watchdog %llu MiB / 10 ms "
                             "(RLIMIT_AS refused: %s)",
@@ -1300,45 +1300,45 @@ lean_obj_res safepdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
     }
 #elif defined(__linux__)
     long ps = sysconf(_SC_PAGESIZE);
-    if (ps > 0) safepdf_page_size = (uint64_t)ps;
-    if (safepdf_statm_fd < 0) safepdf_statm_fd = open("/proc/self/statm", O_RDONLY | O_CLOEXEC);
-    if (safepdf_statm_fd < 0) {
+    if (ps > 0) leanpdf_page_size = (uint64_t)ps;
+    if (leanpdf_statm_fd < 0) leanpdf_statm_fd = open("/proc/self/statm", O_RDONLY | O_CLOEXEC);
+    if (leanpdf_statm_fd < 0) {
       snprintf(buf, sizeof buf, "memory fence: open(/proc/self/statm) failed: %s",
                strerror(errno));
-      return safepdf_io_fail(buf);
+      return leanpdf_io_fail(buf);
     }
     uint64_t f[6];
-    if (safepdf_statm(f) != 0)
-      return safepdf_io_fail("memory fence: cannot read /proc/self/statm");
-    uint64_t vsz = safepdf_sat_add_mul(0, f[0], safepdf_page_size);
-    uint64_t data = safepdf_sat_add_mul(0, f[5], safepdf_page_size);
-    uint64_t priv = safepdf_sat_add_mul(0, f[1] > f[2] ? f[1] - f[2] : 0, safepdf_page_size);
-    uint64_t data_lim = safepdf_sat_add_mul(data, 2, mem_bytes);
-    uint64_t as_lim = safepdf_sat_add_mul(vsz, 4, mem_bytes);
+    if (leanpdf_statm(f) != 0)
+      return leanpdf_io_fail("memory fence: cannot read /proc/self/statm");
+    uint64_t vsz = leanpdf_sat_add_mul(0, f[0], leanpdf_page_size);
+    uint64_t data = leanpdf_sat_add_mul(0, f[5], leanpdf_page_size);
+    uint64_t priv = leanpdf_sat_add_mul(0, f[1] > f[2] ? f[1] - f[2] : 0, leanpdf_page_size);
+    uint64_t data_lim = leanpdf_sat_add_mul(data, 2, mem_bytes);
+    uint64_t as_lim = leanpdf_sat_add_mul(vsz, 4, mem_bytes);
     if (priv > mem_bytes) {
       snprintf(buf, sizeof buf, "memory fence: the worker already holds %llu MiB, above its "
                "ceiling of %llu MiB", (unsigned long long)(priv >> 20),
                (unsigned long long)(mem_bytes >> 20));
-      return safepdf_io_fail(buf);
+      return leanpdf_io_fail(buf);
     }
     struct rlimit d = { (rlim_t)data_lim, (rlim_t)data_lim };
     struct rlimit as = { (rlim_t)as_lim, (rlim_t)as_lim };
-    if (safepdf_set_rlimit(RLIMIT_DATA, &d) != 0) {
+    if (leanpdf_set_rlimit(RLIMIT_DATA, &d) != 0) {
       snprintf(buf, sizeof buf, "memory fence: setrlimit(RLIMIT_DATA, %llu MiB) failed: %s",
                (unsigned long long)(data_lim >> 20), strerror(errno));
-      return safepdf_io_fail(buf);
+      return leanpdf_io_fail(buf);
     }
-    if (safepdf_set_rlimit(RLIMIT_AS, &as) != 0) {
+    if (leanpdf_set_rlimit(RLIMIT_AS, &as) != 0) {
       snprintf(buf, sizeof buf, "memory fence: setrlimit(RLIMIT_AS, %llu MiB) failed: %s",
                (unsigned long long)(as_lim >> 20), strerror(errno));
-      return safepdf_io_fail(buf);
+      return leanpdf_io_fail(buf);
     }
-    safepdf_mem_ceiling = mem_bytes;
-    int wrc = safepdf_start_watchdog();
+    leanpdf_mem_ceiling = mem_bytes;
+    int wrc = leanpdf_start_watchdog();
     if (wrc != 0) {
       snprintf(buf, sizeof buf, "memory fence: cannot start the watchdog thread: %s",
                strerror(wrc));
-      return safepdf_io_fail(buf);
+      return leanpdf_io_fail(buf);
     }
     n += (size_t)snprintf(buf + n, sizeof buf - n,
                           "memory: private resident watchdog %llu MiB / 10 ms (at start %llu "
@@ -1348,14 +1348,14 @@ lean_obj_res safepdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
                           (unsigned long long)(data_lim >> 20), (unsigned long long)(data >> 20),
                           (unsigned long long)(as_lim >> 20), (unsigned long long)(vsz >> 20));
 #else
-    return safepdf_io_fail("memory fence: not available on this platform");
+    return leanpdf_io_fail("memory fence: not available on this platform");
 #endif
   }
   if (cpu_s > 0) {
-    safepdf_cpu_s = cpu_s;
-    if (safepdf_arm_cpu_now() != 0) {
+    leanpdf_cpu_s = cpu_s;
+    if (leanpdf_arm_cpu_now() != 0) {
       snprintf(buf, sizeof buf, "cpu fence: setrlimit(RLIMIT_CPU) failed: %s", strerror(errno));
-      return safepdf_io_fail(buf);
+      return leanpdf_io_fail(buf);
     }
     if (n > 0 && n < sizeof buf) n += (size_t)snprintf(buf + n, sizeof buf - n, "; ");
     if (n < sizeof buf)
@@ -1376,15 +1376,15 @@ lean_obj_res safepdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
  * loop only reads and writes descriptors it already holds, allocates memory and starts
  * threads, none of which is a sandbox operation (measured on macOS 26, task 12.2b: an
  * earlier draft allowed `sysctl-read`; removing it changed no probe or test result). */
-static const char safepdf_worker_profile[] =
+static const char leanpdf_worker_profile[] =
   "(version 1)\n"
   "(deny default)\n";
 
-lean_obj_res safepdf_worker_confine(void) {
+lean_obj_res leanpdf_worker_confine(void) {
   char *err = NULL;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-  int rc = sandbox_init(safepdf_worker_profile, 0, &err);
+  int rc = sandbox_init(leanpdf_worker_profile, 0, &err);
 #pragma clang diagnostic pop
   if (rc != 0) {
     char buf[512];
@@ -1393,7 +1393,7 @@ lean_obj_res safepdf_worker_confine(void) {
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     if (err != NULL) sandbox_free_error(err);
 #pragma clang diagnostic pop
-    return safepdf_io_fail(buf);
+    return leanpdf_io_fail(buf);
   }
   return lean_io_result_mk_ok(lean_mk_string("macOS seatbelt: (deny default), nothing allowed"));
 }
@@ -1412,9 +1412,9 @@ lean_obj_res safepdf_worker_confine(void) {
 #include <sys/syscall.h>
 
 #if defined(__x86_64__)
-#define SAFEPDF_AUDIT_ARCH AUDIT_ARCH_X86_64
+#define LEANPDF_AUDIT_ARCH AUDIT_ARCH_X86_64
 #else
-#define SAFEPDF_AUDIT_ARCH AUDIT_ARCH_AARCH64
+#define LEANPDF_AUDIT_ARCH AUDIT_ARCH_AARCH64
 #endif
 
 #ifndef SECCOMP_RET_KILL_PROCESS
@@ -1434,16 +1434,16 @@ lean_obj_res safepdf_worker_confine(void) {
  * with the same signal (SA_RESETHAND: the default action; the re-raised signal stays pending
  * while the handler runs and is delivered when it returns). write, rt_sigprocmask and
  * tgkill-to-self are in the allowlist. */
-static void safepdf_fatal_signal(int sig) {
-  safepdf_say(sig == SIGXCPU ? "safe-pdf worker: SIGXCPU: the CPU time fence ended the request\n"
-                             : "safe-pdf worker: SIGABRT: the runtime aborted\n");
+static void leanpdf_fatal_signal(int sig) {
+  leanpdf_say(sig == SIGXCPU ? "leanpdf worker: SIGXCPU: the CPU time fence ended the request\n"
+                             : "leanpdf worker: SIGABRT: the runtime aborted\n");
   raise(sig);
 }
 
-static int safepdf_install_fatal_handlers(void) {
+static int leanpdf_install_fatal_handlers(void) {
   struct sigaction sa;
   memset(&sa, 0, sizeof sa);
-  sa.sa_handler = safepdf_fatal_signal;
+  sa.sa_handler = leanpdf_fatal_signal;
   sa.sa_flags = SA_RESETHAND;
   sigemptyset(&sa.sa_mask);
   if (sigaction(SIGXCPU, &sa, NULL) != 0) return -1;
@@ -1464,16 +1464,16 @@ static int safepdf_install_fatal_handlers(void) {
 
 #define SP_MAX 160
 
-lean_obj_res safepdf_worker_confine(void) {
+lean_obj_res leanpdf_worker_confine(void) {
   struct sock_filter f[SP_MAX];
   size_t n = 0;
 #define EMIT(...) do { struct sock_filter t_[] = { __VA_ARGS__ }; \
     for (size_t i_ = 0; i_ < sizeof t_ / sizeof t_[0]; i_++) { \
-      if (n >= SP_MAX) return safepdf_io_fail("seccomp filter too long"); f[n++] = t_[i_]; } } while (0)
+      if (n >= SP_MAX) return leanpdf_io_fail("seccomp filter too long"); f[n++] = t_[i_]; } } while (0)
 
   /* Architecture check: anything but the native ABI is killed. */
   EMIT(SP_LD(offsetof(struct seccomp_data, arch)));
-  EMIT(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SAFEPDF_AUDIT_ARCH, 1, 0));
+  EMIT(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, LEANPDF_AUDIT_ARCH, 1, 0));
   EMIT(SP_RET(SECCOMP_RET_KILL_PROCESS));
   EMIT(SP_LD(offsetof(struct seccomp_data, nr)));
 #if defined(__x86_64__)
@@ -1537,7 +1537,7 @@ lean_obj_res safepdf_worker_confine(void) {
   EMIT(SP_RET(SECCOMP_RET_ERRNO | EPERM));
   /* prlimit64 only on this process (task 18.1, issue #41): pid argument 0, both 32-bit
    * halves of args[0] checked (so the rule does not depend on byte order). The worker's own
-   * calls (safepdf_set_rlimit / safepdf_get_rlimit, glibc's getrlimit/setrlimit) pass 0;
+   * calls (leanpdf_set_rlimit / leanpdf_get_rlimit, glibc's getrlimit/setrlimit) pass 0;
    * any other pid, the worker's own included, gets EPERM, so a confined worker can neither
    * read nor lower another process's limits (a lower RLIMIT_CPU would deliver SIGXCPU or
    * SIGKILL to it). */
@@ -1572,21 +1572,21 @@ lean_obj_res safepdf_worker_confine(void) {
    * worker outlives the client's deadline. Non-dumpable also keeps other processes of the
    * same user from attaching to it (ptrace) or reading /proc/<pid>/mem. */
   struct rlimit nocore = { 0, 0 };
-  if (safepdf_set_rlimit(RLIMIT_CORE, &nocore) != 0) {
+  if (leanpdf_set_rlimit(RLIMIT_CORE, &nocore) != 0) {
     snprintf(buf, sizeof buf, "setrlimit(RLIMIT_CORE, 0) failed: %s", strerror(errno));
-    return safepdf_io_fail(buf);
+    return leanpdf_io_fail(buf);
   }
   if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0) {
     snprintf(buf, sizeof buf, "prctl(PR_SET_DUMPABLE, 0) failed: %s", strerror(errno));
-    return safepdf_io_fail(buf);
+    return leanpdf_io_fail(buf);
   }
-  if (safepdf_install_fatal_handlers() != 0) {
+  if (leanpdf_install_fatal_handlers() != 0) {
     snprintf(buf, sizeof buf, "sigaction(SIGXCPU/SIGABRT) failed: %s", strerror(errno));
-    return safepdf_io_fail(buf);
+    return leanpdf_io_fail(buf);
   }
   if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
     snprintf(buf, sizeof buf, "prctl(PR_SET_NO_NEW_PRIVS) failed: %s", strerror(errno));
-    return safepdf_io_fail(buf);
+    return leanpdf_io_fail(buf);
   }
   long rc = syscall(__NR_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, &prog);
   if (rc != 0) {
@@ -1594,7 +1594,7 @@ lean_obj_res safepdf_worker_confine(void) {
       snprintf(buf, sizeof buf, "seccomp: thread %ld could not be synchronised", rc);
     else
       snprintf(buf, sizeof buf, "seccomp(SET_MODE_FILTER, TSYNC) failed: %s", strerror(errno));
-    return safepdf_io_fail(buf);
+    return leanpdf_io_fail(buf);
   }
   return lean_io_result_mk_ok(lean_mk_string("Linux seccomp-bpf allowlist + no_new_privs, "
                                                  "not dumpable, RLIMIT_CORE 0"));
@@ -1603,22 +1603,22 @@ lean_obj_res safepdf_worker_confine(void) {
 /* ------------------------------------------------------------------------------------ */
 #else
 
-lean_obj_res safepdf_worker_confine(void) {
-  return safepdf_io_fail("no worker sandbox on this platform (macOS seatbelt or Linux "
+lean_obj_res leanpdf_worker_confine(void) {
+  return leanpdf_io_fail("no worker sandbox on this platform (macOS seatbelt or Linux "
                          "seccomp with x86-64/arm64 and the kernel headers are required)");
 }
 
 #endif
 
 /* ------------------------------------------------------------------------------------ */
-#ifdef SAFEPDF_WORKER_PROBE
+#ifdef LEANPDF_WORKER_PROBE
 /* Test-only (the `worker-probe` executable, never `worker`): try to open a TCP connection
  * to 127.0.0.1:port. Returns "ok: connected" or "socket: <error>" / "connect: <error>". */
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 
-lean_obj_res safepdf_probe_tcp(uint32_t port) {
+lean_obj_res leanpdf_probe_tcp(uint32_t port) {
   char buf[256];
   int s = socket(AF_INET, SOCK_STREAM, 0);
   if (s < 0) {
@@ -1643,7 +1643,7 @@ lean_obj_res safepdf_probe_tcp(uint32_t port) {
  * until the process exits; connections complete in the backlog without accept). Returns the
  * port, 0 on failure. */
 #include <fcntl.h>
-lean_obj_res safepdf_probe_listen(void) {
+lean_obj_res leanpdf_probe_listen(void) {
   int s = socket(AF_INET, SOCK_STREAM, 0);
   if (s < 0) return lean_io_result_mk_ok(lean_box_uint32(0));
   fcntl(s, F_SETFD, FD_CLOEXEC);
@@ -1666,7 +1666,7 @@ lean_obj_res safepdf_probe_listen(void) {
  * The seccomp rule checks only the pid argument, so a read stands for a write. Returns
  * "ok: soft S, hard H", "denied: EPERM" / "denied: <error>", or "skip: <reason>" where
  * prlimit64 does not exist (macOS: no call reads or sets another process's limits). */
-lean_obj_res safepdf_probe_prlimit(uint32_t pid) {
+lean_obj_res leanpdf_probe_prlimit(uint32_t pid) {
   char buf[160];
 #if defined(__linux__)
   struct rlimit old;
@@ -1686,14 +1686,14 @@ lean_obj_res safepdf_probe_prlimit(uint32_t pid) {
 
 /* Test-only (task 20.4): open another process for reading its memory. Windows only (the
  * Windows arm above); here nothing is attempted. */
-lean_obj_res safepdf_probe_open_process(uint32_t pid) {
+lean_obj_res leanpdf_probe_open_process(uint32_t pid) {
   (void)pid;
   return lean_io_result_mk_ok(lean_mk_string("skip: Windows only"));
 }
 
 /* Test-only (task 20.4): `worker-probe --weaken=K` leaves a part of the Windows confinement
  * out; no such switch exists here (false). */
-lean_obj_res safepdf_probe_weaken(uint32_t kind) {
+lean_obj_res leanpdf_probe_weaken(uint32_t kind) {
   (void)kind;
   return lean_io_result_mk_ok(lean_box(0));
 }

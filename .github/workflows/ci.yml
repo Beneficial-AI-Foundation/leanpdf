@@ -64,7 +64,7 @@ jobs:
         run: lake build
 
       - name: Build the C API's Lean modules (runs their #guards)
-        # Non-default target (task 11.3a5): SRC/LEAN/CODE/SafePdf/Shell/Ffi*.lean and Ffi/Flat.lean hold
+        # Non-default target (task 11.3a5): SRC/LEAN/CODE/LeanPdf/Shell/Ffi*.lean and Ffi/Flat.lean hold
         # #guards that only run when this builds. Lean code only (no macOS code).
         run: lake build macosFfi
 
@@ -74,7 +74,7 @@ jobs:
       - name: Tests
         run: lake exe tests
 
-      # Includes the axiom audit by rule (task 18.3): every declaration of every SafePdf*
+      # Includes the axiom audit by rule (task 18.3): every declaration of every LeanPdf*
       # module against propext / Classical.choice / Quot.sound, plus its planted fixtures.
       - name: Proof hygiene guard
         run: SRC/TOOLS/check-hygiene.sh
@@ -135,7 +135,7 @@ jobs:
       # tk provides wish (the viewer-corpus driver); qpdf and mutool are optional checks of
       # saved files in both scripts. Ubuntu 24.04's tk-dev is Tk 8.6 (not 9): the viewer and
       # the smoke test take that path (task 10.c1). fonts-urw-base35: the substitute fonts
-      # (SRC/LEAN/CODE/SafePdf/Shell/Fonts.lean) the smoke's M9 case expects to paint the Add-text mark;
+      # (SRC/LEAN/CODE/LeanPdf/Shell/Fonts.lean) the smoke's M9 case expects to paint the Add-text mark;
       # x11-xserver-utils: xhost, for the 1l drive control's X server access list.
       - name: Install Tk, Xvfb, fonts, qpdf and mutool
         run: |
@@ -168,7 +168,7 @@ jobs:
         run: python3 -I SRC/TOOLS/corpus/pinned.py --fetch
 
       # With SRC/TEST/corpus/files/arxiv-1706.03762.pdf present (pinned), the M9 / wheel-flow parts
-      # also run on that real paper (viewer-smoke.sh SAFEPDF_SMOKE_PAPERS default).
+      # also run on that real paper (viewer-smoke.sh LEANPDF_SMOKE_PAPERS default).
       - name: Viewer smoke test (Xvfb)
         run: env -u DISPLAY SRC/TOOLS/viewer-smoke.sh --no-build
 
@@ -210,7 +210,7 @@ jobs:
   # older SDK would compile them out rather than fail). Steps mirror SRC/NATIVE/macos/README.md:
   # `lake build macosFfi worker`, SRC/NATIVE/macos/build.sh, the headless C API suites, the headless
   # self-test (activation policy Prohibited, no window) and the bundle's ad-hoc signature.
-  # Task 18.7 (#44): build.sh builds the shipped app (SRC/NATIVE/macos/build/safepdf-mac, SafePdf.app) and
+  # Task 18.7 (#44): build.sh builds the shipped app (SRC/NATIVE/macos/build/leanpdf-mac, LeanPdf.app) and
   # a test build (SRC/NATIVE/macos/build/test/) that alone carries the self-test and the scripted session;
   # it fails if the shipped binary contains a test-mode name. The self-test drives the test build;
   # the capability scan and the signature check look at the shipped bundle.
@@ -275,7 +275,7 @@ jobs:
 
       # Task 17.7: the app's main binary (Swift + C API + Lean), its bundled worker and the
       # plists/entitlements: no capture or network framework, symbol, call site or usage key.
-      - name: Capability scan of SafePdf.app and the worker
+      - name: Capability scan of LeanPdf.app and the worker
         run: python3 -I SRC/TOOLS/capability-scan.py --require worker --require app
 
       - name: C API suites (headless)
@@ -286,8 +286,8 @@ jobs:
 
       - name: Verify the bundle's ad-hoc signature
         run: |
-          codesign -v --strict --verbose=2 SRC/NATIVE/macos/build/SafePdf.app
-          codesign -v --verbose=2 SRC/NATIVE/macos/build/SafePdf.app/Contents/Helpers/worker
+          codesign -v --strict --verbose=2 SRC/NATIVE/macos/build/LeanPdf.app
+          codesign -v --verbose=2 SRC/NATIVE/macos/build/LeanPdf.app/Contents/Helpers/worker
 
       # actions/upload-artifact v4.6.2
       - name: Upload the link log and self-test output
@@ -370,7 +370,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Task 12.6 (SRC/DOC/safety.md §5 item 5): re-check every SafePdf.* declaration from the
+  # Task 12.6 (SRC/DOC/safety.md §5 item 5): re-check every LeanPdf.* declaration from the
   # .olean files with lean4lean, a second kernel implementation written in Lean. The
   # checker is fetched at a pinned commit, SHA-256-verified and built from a fresh directory
   # by SRC/TOOLS/lean4lean-check.sh (no Lake dependency of this project). The script skips with
@@ -418,8 +418,8 @@ jobs:
       - name: Build library
         run: lake build
 
-      - name: lean4lean re-check of SafePdf.*, SafePdfSpec.*, SafePdfProof.*
-        run: SRC/TOOLS/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" SafePdf SafePdfSpec SafePdfProof
+      - name: lean4lean re-check of LeanPdf.*, LeanPdfSpec.*, LeanPdfProof.*
+        run: SRC/TOOLS/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" LeanPdf LeanPdfSpec LeanPdfProof
 
   # Phase 1 exit M1 clause 3: object-level differential test against
   # `qpdf --json=2` over the corpus (SRC/TEST/differential/objects.py).
@@ -664,7 +664,7 @@ jobs:
         run: python3 -I SRC/TOOLS/corpus/pinned.py --stage "$RUNNER_TEMP/pinned"
 
       # Task 6.10 / M6 "all glyph positions within tolerance": per-glyph origins
-      # (SAFEPDF_TEXT_GLYPHS=1) vs MuPDF `mutool draw -F stext` char origins
+      # (LEANPDF_TEXT_GLYPHS=1) vs MuPDF `mutool draw -F stext` char origins
       # (SRC/TEST/differential/positions.py). Offline self-test on the fixtures, then
       # the pinned subset. Report only: no --min-within threshold yet.
       - name: Glyph-position comparison on the pinned subset

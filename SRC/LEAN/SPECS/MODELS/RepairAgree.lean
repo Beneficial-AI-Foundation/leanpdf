@@ -1,10 +1,10 @@
-import SafePdf.Core.Open
-import SafePdf.Repair
+import LeanPdf.Core.Open
+import LeanPdf.Repair
 
 /-!
 # C4 hypothesis model: when the repair path must agree with the strict path (Plan.md §5, §5.4, §10; task 12.7, moved to SPECS by task 19.3b)
 
-The definitions the repair-conservativity theorem `SafePdfProof.Spec.RepairAgree.repair_agrees_with_strict`
+The definitions the repair-conservativity theorem `LeanPdfProof.Spec.RepairAgree.repair_agrees_with_strict`
 is stated with. Why the hypothesis is needed (the `repair-diff.pdf` counterexample) and what it
 leaves open: see that module's documentation.
 
@@ -29,17 +29,17 @@ over (rules R1, R2). For a strictly opened document `d` (`Core.Open.strictOpen`)
   `RepairAgreeExt.c4_comp` covers files where R6 does add entries;
 * H6 `plain`: the strict document has no decryption state.
 
-`Hyp` is decidable (`instDecidableHyp`); `check limits bytes` (in `SafePdfProof.Spec.RepairAgree`)
+`Hyp` is decidable (`instDecidableHyp`); `check limits bytes` (in `LeanPdfProof.Spec.RepairAgree`)
 runs the strict path and decides
 it.
 -/
 
-namespace SafePdf.Spec.RepairAgree
+namespace LeanPdf.Spec.RepairAgree
 
-open SafePdf
-open SafePdf.Core.Open
-open SafePdf.Core.Xref (XrefEntry XrefSection Trailer)
-open SafePdf.Repair (scanRaw keepAsc keyLe scanObjects scanSection toEntries)
+open LeanPdf
+open LeanPdf.Core.Open
+open LeanPdf.Core.Xref (XrefEntry XrefSection Trailer)
+open LeanPdf.Repair (scanRaw keepAsc keyLe scanObjects scanSection toEntries)
 
 /-! ## Newest hit per object number (rule R3) -/
 
@@ -107,4 +107,4 @@ instance instDecidableHyp (limits : Limits) (bytes : ByteArray) (d : OpenDoc) :
     Decidable (Hyp limits bytes d) := by
   unfold Hyp; infer_instance
 
-end SafePdf.Spec.RepairAgree
+end LeanPdf.Spec.RepairAgree

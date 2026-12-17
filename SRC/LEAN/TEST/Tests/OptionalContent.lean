@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 
 /-!
 # Optional content in the renderer and text extraction (task 9.r11a)
@@ -25,10 +25,10 @@ optional content filter (`Core.Content.Run.ocTrack`, `doStep`, `Annot.ocHidden`)
   without `/OCProperties`, arXiv 1207.7235/1706.03762/2412.19437, are unchanged).
 -/
 
-namespace SafePdf.Tests.OptionalContent
+namespace LeanPdf.Tests.OptionalContent
 
-open SafePdf.Core
-open SafePdf.Core.Doc.OptionalContent (Config State)
+open LeanPdf.Core
+open LeanPdf.Core.Doc.OptionalContent (Config State)
 
 /-- Reports a failed check; 1 on failure. -/
 def check (what : String) (ok : Bool) : IO Nat := do
@@ -227,4 +227,4 @@ def run : IO Nat := do
     bothOff false)
   return f
 
-end SafePdf.Tests.OptionalContent
+end LeanPdf.Tests.OptionalContent

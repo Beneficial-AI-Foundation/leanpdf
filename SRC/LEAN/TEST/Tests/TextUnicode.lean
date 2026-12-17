@@ -1,4 +1,4 @@
-import SafePdf
+import LeanPdf
 
 /-!
 # Unicode mapping of simple fonts without a complete ToUnicode (task 6.7b)
@@ -19,10 +19,10 @@ PDFs, each checked against the page text and per-glyph texts that MuPDF 1.25
   font converted from a TrueType subset, task 6.8a) map to nothing, so codes read as ASCII.
 -/
 
-namespace SafePdf.Tests.TextUnicode
+namespace LeanPdf.Tests.TextUnicode
 
-open SafePdf.Core
-open SafePdf.Core.Text
+open LeanPdf.Core
+open LeanPdf.Core.Text
 
 /-- A PDF whose objects `1 …` are the given bodies. -/
 def mkPdf (objs : List String) : ByteArray := Id.run do
@@ -66,7 +66,7 @@ def texGlyphs : List String :=
 
 /-- Clear text of `texFont`: an explicit built-in encoding as in CMR10/CMSY10/CMEX10. -/
 def texClear : String :=
-  "%!PS-AdobeFont-1.0: SafePdfTeX 001.000\n11 dict begin\n/FontName /SafePdfTeX def\n" ++
+  "%!PS-AdobeFont-1.0: LeanPdfTeX 001.000\n11 dict begin\n/FontName /LeanPdfTeX def\n" ++
   "/PaintType 0 def\n/FontType 1 def\n/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n" ++
   "/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n" ++
   "dup 11 /ff put\ndup 33 /parenleftbig put\ndup 54 /negationslash put\n" ++
@@ -95,10 +95,10 @@ def texFont : ByteArray := texClear.toUTF8 ++ texCipher
 /-- An embedded `texFont` with `/Widths` (codes 0–127, 500 each) and the extra font dictionary
 entries `extra`; 6 descriptor, 7 program, then `more`. -/
 def texDoc (extra c : String) (more : List String := []) : ByteArray :=
-  doc ("<< /Type /Font /Subtype /Type1 /BaseFont /SafePdfTeX /FirstChar 0 /LastChar 127 " ++
+  doc ("<< /Type /Font /Subtype /Type1 /BaseFont /LeanPdfTeX /FirstChar 0 /LastChar 127 " ++
       "/Widths [" ++ " ".intercalate (List.replicate 128 "500") ++ "] " ++
       "/FontDescriptor 6 0 R " ++ extra ++ " >>") c
-    ([ "<< /Type /FontDescriptor /FontName /SafePdfTeX /Flags 4 /FontBBox [0 0 1000 1000] " ++
+    ([ "<< /Type /FontDescriptor /FontName /LeanPdfTeX /Flags 4 /FontBBox [0 0 1000 1000] " ++
         "/ItalicAngle 0 /Ascent 1000 /Descent 0 /CapHeight 1000 /StemV 80 /FontFile 7 0 R >>",
       strmObj (s!"/Filter /ASCIIHexDecode /Length1 {texClear.utf8ByteSize} " ++
         s!"/Length2 {texCipher.size} /Length3 0") (hex texFont) ] ++ more)
@@ -219,4 +219,4 @@ def run : IO Nat := do
     bad := bad + 1
   return bad
 
-end SafePdf.Tests.TextUnicode
+end LeanPdf.Tests.TextUnicode

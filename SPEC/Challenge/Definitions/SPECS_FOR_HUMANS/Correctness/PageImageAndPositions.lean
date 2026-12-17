@@ -1,20 +1,20 @@
-import SafePdf.Api
+import LeanPdf.Api
 
 /-!
 # Correctness: the page image and positions on it (primary specs)
 
 Plan.md §4 C2, §10; the VeriApps Guide's Appendix C.3.1 (each primary spec is a
 `def … : Prop` directly after its PRIMARY SPEC docstring, proved under the same name in
-`SafePdfProof.ForHumans.Correctness.PageImageAndPositions`). Ledger task 19.3c, Decisions 19.3.
+`LeanPdfProof.ForHumans.Correctness.PageImageAndPositions`). Ledger task 19.3c, Decisions 19.3.
 
-The round trips and corner statement are from `SafePdf.Core.Raster.Geom`.
-`toScreen_eq` and `renderPage_size` are from `SafePdf.Api`.
+The round trips and corner statement are from `LeanPdf.Core.Raster.Geom`.
+`toScreen_eq` and `renderPage_size` are from `LeanPdf.Api`.
 -/
 
-namespace SafePdfSpec
+namespace LeanPdfSpec
 
-open SafePdf SafePdf.Core
-open SafePdf.Core.Raster.Geom (Box Pt toPage toScreen screenSize)
+open LeanPdf LeanPdf.Core
+open LeanPdf.Core.Raster.Geom (Box Pt toPage toScreen screenSize)
 
 /--PRIMARY SPEC
 Turning a point on the page into a position on the page image and back gives the same point, at every zoom above zero, each of the four rotations and every page box, in exact arithmetic with fractions. The Linux viewer calls Core.Raster.Geom.toScreen and Geom.toPage to map clicks and page boxes. The macOS app calls Geom.toScreen through its foreign function interface and calculates the inverse in Swift with floating-point numbers, outside this theorem. Api.toScreen and Api.toPage also add the page's own rotation to the user's (Api.toPage_toScreen). The separate corner lemmas fix the direction of rotation. Pixel rounding and how viewers use these conversions to place notes and selections are outside this theorem.
@@ -70,4 +70,4 @@ def renderPage_size : Prop :=
     {oc : Option Doc.OptionalContent.State} {img : Api.Image},
     Api.renderPage d i zoom rot oc = .ok img → img.data.size = 4 * img.w * img.h
 
-end SafePdfSpec
+end LeanPdfSpec

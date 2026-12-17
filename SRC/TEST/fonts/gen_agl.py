@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the glyph-name table `aglData` of `SafePdf/Core/Font/Encoding.lean` (task 6.7b).
+"""Generate the glyph-name table `aglData` of `LeanPdf/Core/Font/Encoding.lean` (task 6.7b).
 
 Standard library only; run with
   python3 -I SRC/TEST/fonts/gen_agl.py GLYPHLIST TEXGLYPHLIST > table.txt

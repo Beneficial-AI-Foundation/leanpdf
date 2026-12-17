@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Core.Write.Incremental
+import LeanPdf
+import LeanPdf.Core.Write.Incremental
 
 /-!
 # Incremental-update writer (task 9.5a)
@@ -51,16 +51,16 @@ encrypted one), a page index out of range, a duplicate page index, a non-canonic
 (duplicate key), a mark with a reference out of range.
 
 Environment:
-* `SAFEPDF_WRITE_CORPUS=DIR` also runs the checks on every `*.pdf` of `DIR` (encrypted files
+* `LEANPDF_WRITE_CORPUS=DIR` also runs the checks on every `*.pdf` of `DIR` (encrypted files
   included, task 9.5f).
-* `SAFEPDF_WRITE_OUT=DIR` writes each result as `DIR/<name>` (for `qpdf --check`,
+* `LEANPDF_WRITE_OUT=DIR` writes each result as `DIR/<name>` (for `qpdf --check`,
   `mutool draw`).
 -/
 
-namespace SafePdf.Tests.WriteIncremental
+namespace LeanPdf.Tests.WriteIncremental
 
-open SafePdf SafePdf.Core
-open SafePdf.Core.Write.Incremental
+open LeanPdf LeanPdf.Core
+open LeanPdf.Core.Write.Incremental
 
 /-- Fixture directory. -/
 def dir : System.FilePath := "SRC" / "TEST" / "fixtures-write"
@@ -91,7 +91,7 @@ def square (x y w h : Int) : Dict :=
     (nm "Rect", .array [.int x, .int y, .int (x + w), .int (y + h)]),
     (nm "C", .array [.int 0, .int 0, .int 1]),
     (nm "BS", .dict [(nm "W", .int 4)]),
-    (nm "Contents", .string "safe-pdf 9.5a".toUTF8.toList)]
+    (nm "Contents", .string "leanpdf 9.5a".toUTF8.toList)]
 
 /-- Same result: equal bodies, or an error in both. -/
 def sameResult (a b : Except Error IndirectBody) : Bool :=
@@ -173,9 +173,9 @@ def marksFor (pages : Nat) : Marks :=
   if pages ≥ 2 then [(0, [square 20 20 60 40]), (1, [square 30 120 50 50, square 100 30 40 40])]
   else [(0, [square 20 20 60 40])]
 
-/-- Write a result to `SAFEPDF_WRITE_OUT` if set. -/
+/-- Write a result to `LEANPDF_WRITE_OUT` if set. -/
 def dump (name : String) (out : ByteArray) : IO Unit := do
-  match ← IO.getEnv "SAFEPDF_WRITE_OUT" with
+  match ← IO.getEnv "LEANPDF_WRITE_OUT" with
   | some d =>
     IO.FS.createDirAll d
     IO.FS.writeBinFile (System.FilePath.mk d / name) out
@@ -213,7 +213,7 @@ def runEncrypted (name : String) (bytes : ByteArray) (verbose : Bool := true) : 
     | .error e => return f + (← check name "writeAnnots (encrypted)" false (errS e))
     | .ok out =>
       let upd := (out.extract bytes.size out.size).toList
-      let pat := "safe-pdf 9.5a".toUTF8.toList
+      let pat := "leanpdf 9.5a".toUTF8.toList
       let clear := (List.range (upd.length + 1)).any fun i => (upd.drop i).take pat.length == pat
       f := f + (← check name "mark strings encrypted in the update" (!clear))
       match Open.openFile lim out with
@@ -274,7 +274,7 @@ def square2 (x y w h : Int) : Dict :=
   [(nm "Type", .name (nm "Annot")), (nm "Subtype", .name (nm "Square")),
     (nm "Rect", .array [.int x, .int y, .int (x + w), .int (y + h)]),
     (nm "C", .array [.int 1, .int 0, .int 0]),
-    (nm "Contents", .string "safe-pdf 9.5g".toUTF8.toList)]
+    (nm "Contents", .string "leanpdf 9.5g".toUTF8.toList)]
 
 /-- The page plan's annotation references after `n` old ones. -/
 def lastRefs (d : Open.OpenDoc) (lim : Limits) (pg : Doc.Page) (k : Nat) :
@@ -312,7 +312,7 @@ def runEdit (name : String) (bytes : ByteArray) (enc : Bool) : IO Nat := do
       (out2.size ≥ out1.size && out2.extract 0 out1.size == out1))
     if enc then
       let upd := (out2.extract out1.size out2.size).toList
-      let pat := "safe-pdf 9.5g".toUTF8.toList
+      let pat := "leanpdf 9.5g".toUTF8.toList
       f := f + (← check ctx "superseding strings encrypted"
         (!(List.range (upd.length + 1)).any fun i => (upd.drop i).take pat.length == pat))
     match Open.openFile lim out2 with
@@ -545,7 +545,7 @@ def run : IO Nat := do
     f := f + (← runDirect name (← IO.FS.readBinFile (encDir / name)))
   f := f + (← runRefusals)
   f := f + (← runEncryptUnit)
-  match ← IO.getEnv "SAFEPDF_WRITE_CORPUS" with
+  match ← IO.getEnv "LEANPDF_WRITE_CORPUS" with
   | none => pure ()
   | some cdir =>
     let entries ← System.FilePath.readDir cdir
@@ -562,4 +562,4 @@ def run : IO Nat := do
       f := f + r
   return f
 
-end SafePdf.Tests.WriteIncremental
+end LeanPdf.Tests.WriteIncremental

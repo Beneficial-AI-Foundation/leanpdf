@@ -8,7 +8,7 @@ wrapped in `timeout 60` when the `timeout` command exists and killed after 65 s 
 over every manifest entry whose PDF is present in <corpus>/files/ and whose SHA-256 matches the
 manifest, and writes SRC/DOC/opcoverage.md and SRC/DOC/opcoverage.json.
 
-Definitions (see SRC/LEAN/CODE/SafePdf/Shell/Views/Svg.lean):
+Definitions (see SRC/LEAN/CODE/LeanPdf/Shell/Views/Svg.lean):
   * an operator occurrence is *unsupported* iff the interpreter reported it as unknown (it
     emitted a DisplayItem.unsupported item); every other occurrence is *covered*;
   * *covered (strict)* additionally excludes the operators that phase 5 executes only as

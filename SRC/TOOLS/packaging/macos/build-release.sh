@@ -1,14 +1,14 @@
 #!/bin/bash
-# Builds, self-checks and packs the macOS (Apple silicon) release of SafePDF: the native app
+# Builds, self-checks and packs the macOS (Apple silicon) release of LeanPDF: the native app
 # (SRC/NATIVE/macos, Swift/AppKit over the Lean core), offline and reproducible (SRC/DOC/release.md).
 #
 #   SRC/TOOLS/packaging/macos/build-release.sh DEPS_DIR OUT_DIR
 #
 # DEPS_DIR  holds the pinned source of the one Lake dependency, jpeg2000-lean-<rev>.tar.gz (the same
 #           pin as the Linux release); Lake uses it through .lake/package-overrides.json, no cloning
-# OUT_DIR   receives SafePDF-macos-arm64.zip
+# OUT_DIR   receives LeanPDF-macos-arm64.zip
 #
-# The archive holds exactly one thing, SafePdf.app, with the licence in Contents/Resources: VeriLib
+# The archive holds exactly one thing, LeanPdf.app, with the licence in Contents/Resources: VeriLib
 # signs it with the Developer ID and notarizes it, and its signing step takes one .app and nothing
 # beside it. The bundle leaves this script signed ad hoc.
 # Environment: LEAN_TOOLCHAIN (default: elan's copy of the pinned toolchain), SOURCE_DATE_EPOCH.
@@ -52,9 +52,9 @@ lake build
 lake build tests
 SRC/NATIVE/macos/build.sh
 
-# 2. Self-checks: every Lean suite (SAFEPDF_TIME_SCALE=3 as in the Linux release), proof hygiene,
+# 2. Self-checks: every Lean suite (LEANPDF_TIME_SCALE=3 as in the Linux release), proof hygiene,
 #    the C API suites the Swift app calls through, and the capability scan of the shipped bundle.
-SAFEPDF_TIME_SCALE=3 lake exe tests
+LEANPDF_TIME_SCALE=3 lake exe tests
 SRC/TOOLS/check-hygiene.sh
 SRC/NATIVE/macos/tests/run_all.sh --no-build
 /usr/bin/python3 -I SRC/TOOLS/capability-scan.py --require worker --require app
@@ -62,13 +62,13 @@ SRC/NATIVE/macos/tests/run_all.sh --no-build
 # 3. Stage: the shipped bundle plus the licence, signed ad hoc again because its contents changed.
 #    The hardened runtime is on in both executables, as Apple requires for notarization: the checks
 #    below then test the app under it, and the Developer ID signature keeps the flag.
-app="$work/SafePdf.app"
-cp -R SRC/NATIVE/macos/build/SafePdf.app "$app"
+app="$work/LeanPdf.app"
+cp -R SRC/NATIVE/macos/build/LeanPdf.app "$app"
 cp LICENSE "$app/Contents/Resources/LICENSE"
 codesign --force --options runtime --sign - "$app/Contents/Helpers/worker"
 codesign --force --options runtime --sign - "$app"
 codesign --verify --deep --strict "$app"
-for m in "$app/Contents/MacOS/SafePdf" "$app/Contents/Helpers/worker"; do
+for m in "$app/Contents/MacOS/LeanPdf" "$app/Contents/Helpers/worker"; do
   otool -l "$m" | grep -A3 LC_BUILD_VERSION | grep -q 'minos 15.0' || fail "$m does not target macOS 15.0"
   if otool -L "$m" | tail -n +2 | grep -v -E '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
     fail "$m links a library that is not part of macOS"
@@ -84,9 +84,9 @@ rc=0; (cd / && env -i X=1 "$worker" </dev/null >/dev/null 2>&1) || rc=$?
 (cd / && env -i "$worker" </dev/null) || fail "the packed worker did not confine itself"
 cp .lake/build/bin/worker-probe "$work/worker-probe"
 codesign --force --options runtime --sign - "$work/worker-probe"
-SAFEPDF_PROBE_TOKEN="probe-$$" "$work/worker-probe" --parent "$root/SRC/TEST/golden/text/latin.pdf" \
+LEANPDF_PROBE_TOKEN="probe-$$" "$work/worker-probe" --parent "$root/SRC/TEST/golden/text/latin.pdf" \
   || fail "the confinement probes failed under the hardened runtime"
 
 # 5. Pack deterministically.
-/usr/bin/python3 -I SRC/TOOLS/packaging/pack_zip.py "$app" "$out/SafePDF-macos-arm64.zip"
-shasum -a 256 "$out/SafePDF-macos-arm64.zip"
+/usr/bin/python3 -I SRC/TOOLS/packaging/pack_zip.py "$app" "$out/LeanPDF-macos-arm64.zip"
+shasum -a 256 "$out/LeanPDF-macos-arm64.zip"

@@ -1,4 +1,4 @@
-import SafePdf.Core.Lex
+import LeanPdf.Core.Lex
 
 /-!
 # Positioned token streams (Plan.md §5.1, §10; task 1.8, moved to SPECS by task 19.3b)
@@ -6,12 +6,12 @@ import SafePdf.Core.Lex
 `LexFrom bytes p ps` says that lexing `bytes` with the efficient tokenizer `Core.Lex.next` from
 position `p` yields exactly the tokens of `ps`, each with the position just after it, and then
 end of input; `endAfter q pre` is the end of the last token of `pre`. The object-parser
-equivalence (`SafePdfProof.Spec.ObjEquiv.parseObj_ok_iff`) is stated with them.
+equivalence (`LeanPdfProof.Spec.ObjEquiv.parseObj_ok_iff`) is stated with them.
 -/
 
-namespace SafePdf.Spec.ObjEquiv
+namespace LeanPdf.Spec.ObjEquiv
 
-open SafePdf
+open LeanPdf
 
 /-! ## Positioned token streams -/
 
@@ -31,4 +31,4 @@ def endAfter : Nat → List (Token × Nat) → Nat
   | q, [] => q
   | _, (_, q') :: pre => endAfter q' pre
 
-end SafePdf.Spec.ObjEquiv
+end LeanPdf.Spec.ObjEquiv

@@ -1,5 +1,5 @@
-import SafePdf
-import SafePdf.Shell.Views.Text
+import LeanPdf
+import LeanPdf.Shell.Views.Text
 import Tests.Golden
 
 /-!
@@ -12,12 +12,12 @@ code, rotated text, a page whose contents do not decode) is rendered in sections
 `--- <name>` lines and compared with `<input>.expected` by `Tests.Golden.runCase` (Plan.md §6
 Phase 6, M6 row of the MVP / visibility track):
 
-* `text`: the text form of all pages with per-glyph lines (`SAFEPDF_TEXT_GLYPHS=1`);
-* `json`: the `--json` form (no glyph list), then the `SAFEPDF_PAGE=1` form with glyph list;
+* `text`: the text form of all pages with per-glyph lines (`LEANPDF_TEXT_GLYPHS=1`);
+* `json`: the `--json` form (no glyph list), then the `LEANPDF_PAGE=1` form with glyph list;
 * `page out of range`: the result for a page number past the end (`none`);
-* `svg overlay page N`: the `SAFEPDF_SVG_TEXT=1` glyph boxes of every page.
+* `svg overlay page N`: the `LEANPDF_SVG_TEXT=1` glyph boxes of every page.
 
-`SAFEPDF_GOLDEN_UPDATE=1` regenerates.
+`LEANPDF_GOLDEN_UPDATE=1` regenerates.
 
 Task 6.8d (`/ActualText`): `actualtext.pdf` covers a dot leader whose space carries '.', an
 ActualText spanning two shows, fewer and more characters than glyphs, an empty ActualText,
@@ -39,9 +39,9 @@ open when it is meant to (`adversarialFailures`; those pages have no `/Resources
 `/F1` is the substitute font).
 -/
 
-namespace SafePdf.Tests.TextView
+namespace LeanPdf.Tests.TextView
 
-open SafePdf.Shell.Views
+open LeanPdf.Shell.Views
 
 /-- Directory of the inputs. -/
 def dir : System.FilePath := Tests.Golden.goldenRoot / "text"
@@ -49,12 +49,12 @@ def dir : System.FilePath := Tests.Golden.goldenRoot / "text"
 /-- Render one input (the path is shown as `input`). -/
 def render (bytes : ByteArray) : String :=
   let l := Limits.default
-  let r := SafePdf.parseWith l bytes
-  match SafePdf.Shell.Views.Pages.docOf l r with
-  | .error e => s!"error: {SafePdf.Shell.renderError e}\n"
+  let r := LeanPdf.parseWith l bytes
+  match LeanPdf.Shell.Views.Pages.docOf l r with
+  | .error e => s!"error: {LeanPdf.Shell.renderError e}\n"
   | .ok doc =>
-    let txt : SafePdf.Shell.Config := { limits := l }
-    let js : SafePdf.Shell.Config := { limits := l, json := true }
+    let txt : LeanPdf.Shell.Config := { limits := l }
+    let js : LeanPdf.Shell.Config := { limits := l, json := true }
     let sect (name : String) (ls : Option (List String)) : List String :=
       [s!"--- {name}"] ++ ls.getD ["(none)"]
     let overlay := (List.range doc.pages.size).filterMap fun k =>
@@ -75,7 +75,7 @@ def jsonEscapeFailures : Nat :=
     Char.ofNat 0x85, Char.ofNat 0x7f, Char.ofNat 0x1f, 'x', Char.ofNat 0x20ac]
   let want := "\"\\u2028\\u2029\\t\\u0000\\\"\\\\\\u0085\\u007f\\u001fx" ++
     String.ofList [Char.ofNat 0x20ac] ++ "\""
-  if SafePdf.Shell.jsonString s == want then 0 else 1
+  if LeanPdf.Shell.jsonString s == want then 0 else 1
 
 /-- Task 6.12: every encrypted variant `enc-*.pdf` renders exactly as `enc-plain.pdf`. -/
 def encryptedFailures : IO Nat := do
@@ -133,7 +133,7 @@ keep the shown code's own text (C3), the shown glyphs carry the ActualText. -/
 def actualTextFailures : IO Nat := do
   let bytes ← IO.FS.readBinFile (dir / "actualtext.pdf")
   let l := Limits.default
-  match SafePdf.Shell.Views.Pages.docOf l (SafePdf.parseWith l bytes) with
+  match LeanPdf.Shell.Views.Pages.docOf l (LeanPdf.parseWith l bytes) with
   | .error _ =>
     IO.println "  FAIL text view: actualtext.pdf does not open"
     return 1
@@ -143,7 +143,7 @@ def actualTextFailures : IO Nat := do
       IO.println "  FAIL text view: actualtext.pdf has no page"
       return 1
     | some page =>
-      match (SafePdf.Core.Text.extractDocPage l doc page (SafePdf.Core.Filter.Budget.init l)).1 with
+      match (LeanPdf.Core.Text.extractDocPage l doc page (LeanPdf.Core.Filter.Budget.init l)).1 with
       | .error _ =>
         IO.println "  FAIL text view: actualtext.pdf page 1 does not extract"
         return 1
@@ -183,4 +183,4 @@ def run : IO Nat := do
   let atf ← actualTextFailures
   return c.failures + jf + ef + af + atf
 
-end SafePdf.Tests.TextView
+end LeanPdf.Tests.TextView

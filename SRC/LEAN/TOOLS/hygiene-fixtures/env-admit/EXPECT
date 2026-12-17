@@ -1,2 +1,2 @@
 env
-t (SafePdf.Core.Planted): depends on disallowed axiom(s): sorryAx
+t (LeanPdf.Core.Planted): depends on disallowed axiom(s): sorryAx

@@ -1,6 +1,6 @@
-# Releasing SafePDF through VeriLib
+# Releasing LeanPDF through VeriLib
 
-SafePDF's Linux and macOS releases are built, checked and signed by **VeriLib**, not by GitHub. A tag
+LeanPDF's Linux and macOS releases are built, checked and signed by **VeriLib**, not by GitHub. A tag
 `v*` starts the workflow `.github/workflows/verilib-release.yml`, whose one job asks VeriLib to
 release the tagged commit. VeriLib then:
 
@@ -10,7 +10,7 @@ release the tagged commit. VeriLib then:
    with inputs it pinned itself, and refuses if the two archives differ;
 4. signs `SHA256SUMS` and publishes the files under stable links.
 
-VeriApps lists the app and links VeriLib's files; it builds and hosts nothing. The recipe covers
+Once published, the VeriApps listing will link to the files hosted by VeriLib. The recipe covers
 Linux x86_64 (the Tk viewer) and macOS on Apple silicon (the native app, see
 [The macOS archive](#the-macos-archive)). No release has included the macOS app yet.
 
@@ -20,24 +20,24 @@ inspector is fully functional, but the viewer will not render pages: Rosetta ref
 document worker's seccomp filter, and the worker refuses to run without its sandbox (exit 4)
 rather than read documents unconfined — the safe choice. Current viewers say why ("the
 document worker stopped: it could not confine itself (exit 4)"). The GitHub workflow
-`.github/workflows/release.yml` builds `SafePDF-linux-aarch64.tar.gz` natively on GitHub's
+`.github/workflows/release.yml` builds `LeanPDF-linux-aarch64.tar.gz` natively on GitHub's
 arm64 runner (`ubuntu-24.04-arm`) with this recipe and its checks (see
 [the arm64 archive](#the-arm64-archive-github-actions)); unlike the x86_64 archive it is not
 built twice or signed by VeriLib.
 
 ## What a release contains
 
-`SafePDF-linux-x86_64.tar.gz`, with one top-level folder `SafePDF/`:
+`LeanPDF-linux-x86_64.tar.gz`, with one top-level folder `LeanPDF/`:
 
 | Path | What |
 |---|---|
-| `safe-pdf` | launcher ([`SRC/TOOLS/packaging/linux/safe-pdf`](../TOOLS/packaging/linux/safe-pdf)): sets the bundled Tcl/Tk paths, runs `bin/viewer` |
+| `leanpdf` | launcher ([`SRC/TOOLS/packaging/linux/leanpdf`](../TOOLS/packaging/linux/leanpdf)): sets the bundled Tcl/Tk paths, runs `bin/viewer` |
 | `bin/viewer`, `bin/worker`, `bin/inspect` | the viewer, the confined document worker (found next to the viewer), the inspector |
 | `lib/` | Tcl/Tk 9.0.4, built from source in the recipe (shared libraries and script libraries) |
 | `README.txt`, `LICENSE`, `LICENSE-tcl.txt`, `LICENSE-tk.txt` | [`SRC/TOOLS/packaging/linux/README.txt`](../TOOLS/packaging/linux/README.txt) and the licenses |
 
 Fonts are not bundled (the URW base-35 fonts are AGPL-3.0 with a font exception; see
-`SRC/LEAN/CODE/SafePdf/Shell/Fonts.lean`): users install `fonts-urw-base35` or `fonts-texgyre` for PDFs
+`SRC/LEAN/CODE/LeanPdf/Shell/Fonts.lean`): users install `fonts-urw-base35` or `fonts-texgyre` for PDFs
 that use the standard 14 fonts without embedding them.
 
 ## The recipe
@@ -56,7 +56,7 @@ LeanEdit uses), then runs
 3. runs `lake exe tests` (every suite) and `SRC/TOOLS/check-hygiene.sh` (no `sorry`, `partial`,
    `unsafe` in the verified directories; every audited theorem depends only on `propext`,
    `Classical.choice`, `Quot.sound`) — a failure stops the release;
-4. stages `SafePDF/` and packs it deterministically from `SOURCE_DATE_EPOCH` (sorted names,
+4. stages `LeanPDF/` and packs it deterministically from `SOURCE_DATE_EPOCH` (sorted names,
    owner 0, fixed mtime and modes, `gzip -n`).
 
 VeriLib runs the steps in a Debian 12 builder (pinned by digest) with the listed packages from
@@ -66,7 +66,7 @@ in `/deps/<name>/`. Nothing else is downloaded; the recipe holds no URLs.
 
 ## The macOS archive
 
-`SafePDF-macos-arm64.zip` holds one thing, `SafePdf.app`: the native app (`SRC/NATIVE/macos/`) with
+`LeanPDF-macos-arm64.zip` holds one thing, `LeanPdf.app`: the native app (`SRC/NATIVE/macos/`) with
 the document worker in `Contents/Helpers/worker` and the licence in `Contents/Resources/LICENSE`.
 It needs macOS 15 or later on Apple silicon. The Tk viewer and the inspector are not in it.
 
@@ -86,13 +86,13 @@ Xcode command line tools and elan's Lean, twice, and compares the two archives.
 6. packs the bundle with [`pack_zip.py`](../TOOLS/packaging/pack_zip.py) (sorted names, fixed times
    and modes).
 
-VeriLib then signs the bundle (`org.baif.safe-pdf`) with the Developer ID and has Apple notarize it,
+VeriLib then signs the bundle (`org.baif.leanpdf`) with the Developer ID and has Apple notarize it,
 so the signed download differs from the reproducible archive by its signatures. The app needs no
 entitlements: the worker confines itself with `sandbox_init`, which the hardened runtime allows.
 
 ## The Windows archive
 
-`SafePDF-windows-x86_64.zip` (one folder `SafePDF/`, the layout of ledger Decisions 2026-12-15 (20.1)
+`LeanPDF-windows-x86_64.zip` (one folder `LeanPDF/`, the layout of ledger Decisions 2026-12-15 (20.1)
 (d)) holds the Tk viewer, the document worker and the inspector in `bin/` with the Tcl/Tk DLLs next to
 them, the Tcl/Tk scripts in `lib/`, [`README.txt`](../TOOLS/packaging/windows/README.txt) and the
 licences. The programs carry no Windows code signature.
@@ -131,7 +131,7 @@ prebuilt zlib and libtommath DLLs of Tcl's archive, so the two files are not byt
 ## The arm64 archive (GitHub Actions)
 
 VeriLib has no arm64 builder, so the job `linux-bundle` of `.github/workflows/release.yml`
-builds `SafePDF-linux-aarch64.tar.gz` on GitHub's native arm64 runner (`ubuntu-24.04-arm`,
+builds `LeanPDF-linux-aarch64.tar.gz` on GitHub's native arm64 runner (`ubuntu-24.04-arm`,
 Ubuntu 24.04) from the same recipe:
 
 1. it fetches the recipe's `[[source]]` archives (jpeg2000-lean from GitHub, Tcl/Tk 9.0.4
@@ -148,10 +148,10 @@ Ubuntu 24.04) from the same recipe:
 Differences from the x86_64 archive: the packages come from Ubuntu 24.04, not VeriLib's
 Debian 12 snapshot; the build runs once, so its reproducibility is not checked; it is not
 certified or signed by VeriLib, only accompanied by a `.sha256` file on the GitHub Release.
-The same workflow also attaches the inspector alone (`SafePDF-inspect-<version>-<target>`)
+The same workflow also attaches the inspector alone (`LeanPDF-inspect-<version>-<target>`)
 for each target (`linux-x86_64`, `linux-aarch64`, `macos-arm64` on `macos-15` and
 `windows-x86_64`; there is no Intel macOS inspector — task 18.12). The job `windows-bundle`
-builds `SafePDF-windows-x86_64.zip` (viewer, confined worker, inspector, bundled Tcl/Tk 9.0.4;
+builds `LeanPDF-windows-x86_64.zip` (viewer, confined worker, inspector, bundled Tcl/Tk 9.0.4;
 not signed) on GitHub's Windows runner, after every test suite, the confinement probes and a
 viewer smoke through the confined worker pass (task 20.7). Publishing waits for every build, so a stalled runner
 stops the whole release. Only a tag push publishes a GitHub Release; a run
@@ -174,19 +174,19 @@ artifacts.
 2. **Certifier.** The account whose key is used must be allowed to certify Lean; otherwise
    the release still builds, but without a certificate (`certificate_error`).
 3. **API key.** On VeriLib, account page → API keys: a new key named
-   `github-ci-safe-pdf`, access ALL, with an expiry date. It is shown once.
+   `github-ci-leanpdf`, access ALL, with an expiry date. It is shown once.
 4. **GitHub.** Store the key as a secret and the instance as variables:
 
    ```bash
-   gh secret set VERILIB_API_KEY -R Beneficial-AI-Foundation/safe-pdf
+   gh secret set VERILIB_API_KEY -R Beneficial-AI-Foundation/leanpdf
    ```
 
    ```bash
-   gh variable set VERILIB_URL -R Beneficial-AI-Foundation/safe-pdf --body https://verilib.org
+   gh variable set VERILIB_URL -R Beneficial-AI-Foundation/leanpdf --body https://verilib.org
    ```
 
    ```bash
-   gh variable set VERILIB_REPO_ID -R Beneficial-AI-Foundation/safe-pdf --body <id>
+   gh variable set VERILIB_REPO_ID -R Beneficial-AI-Foundation/leanpdf --body <id>
    ```
 
    (Use the dev server's URL instead of `https://verilib.org` while trying the flow.)
@@ -194,23 +194,27 @@ artifacts.
 ## Try the build before tagging
 
 Every VeriLib release publishes `rebuild.tar.gz` (the build engine plus a recipe). Unpack one,
-copy `veriapps-build.toml` into `trust/submissions/safe-pdf/` with `repo` and `commit` added
+copy `veriapps-build.toml` into `trust/submissions/leanpdf/` with `repo` and `commit` added
 under `[app]`, and run (Docker, Python 3.11+):
 
 ```bash
-python3 trust/build/veriapps_build.py safe-pdf
+python3 trust/build/veriapps_build.py leanpdf
 ```
 
 It runs the same two builds and the same comparison as VeriLib.
 
 ## Releasing
 
-```bash
-git tag -a v0.1.0 -m "SafePDF 0.1.0"
-```
+The first LeanPDF release and store certification are pending. After merge, use the
+version from `Menu.appVersion` in `SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean`.
+Check that the corresponding tag is unused and that the VeriLib configuration points
+to this repository. Tagging starts the release and certification workflows.
 
 ```bash
-git push origin v0.1.0
+version=$(sed -n 's/^def appVersion : String := "\(.*\)"$/\1/p' SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean)
+test -n "$version" &&
+  git tag -a "v$version" -m "LeanPDF $version" &&
+  git push origin "refs/tags/v$version"
 ```
 
 The version is the tag without its `v` (letters, digits, `. _ + -`). The workflow can also be
@@ -237,17 +241,17 @@ curl -s -H 'X-Requested-With: XMLHttpRequest' "$VERILIB_URL/v2/repo/$VERILIB_REP
 ## What the certificate's module list names
 
 The `[lean]` section of [veriapps-build.toml](../../veriapps-build.toml) specifies
-`modules = ["SafePdf", "SafePdfSpec", "SafePdfProof"]`. These are the three library
-roots in `SRC/LEAN`. The code umbrella `CODE/SafePdf.lean` imports the core and omits
+`modules = ["LeanPdf", "LeanPdfSpec", "LeanPdfProof"]`. These are the three library
+roots in `SRC/LEAN`. The code umbrella `CODE/LeanPdf.lean` imports the core and omits
 the shell. The other two roots bring in the shell modules used by the guarantees.
-`SPECS/SafePdfSpec.lean` imports their statements and `PROOFS/SafePdfProof.lean`
-imports the corresponding `SafePdfProof.ForHumans` modules. Each proof refers to the
+`SPECS/LeanPdfSpec.lean` imports their statements and `PROOFS/LeanPdfProof.lean`
+imports the corresponding `LeanPdfProof.ForHumans` modules. Each proof refers to the
 existing theorem in the code or proof library.
 
 In particular, these 13 of the 42 primary specs in [specs.csv](../../specs.csv)
 depend on shell theorems.
 
-| Module under `SafePdf.Shell` | Names in the specification library |
+| Module under `LeanPdf.Shell` | Names in the specification library |
 |---|---|
 | `App.Links` | `uriText_ascii` |
 | `App.Select` | `findAll_sound` |
@@ -260,7 +264,7 @@ memory spec. Secondary specs stay out of the CSV. The guard pins the underlying 
 in `SRC/LEAN/TOOLS/axioms.lean` and audits the project declarations.
 
 **Finding D5** in the [review record](review-2-response.md) concerned a recipe naming only
-`SafePdf`. All the shell guarantees above are now reachable through the declared roots.
+`LeanPdf`. All the shell guarantees above are now reachable through the declared roots.
 VeriLib does not yet read this field. The import graph describes what loading those roots
 brings into Lean. It cannot establish what a published certificate includes or extend
 a theorem to the shell's interpreter, the GUI or the operating system.

@@ -91,8 +91,8 @@ PY
 fi
 
 if [ "$build" = 1 ]; then SRC/NATIVE/macos/build.sh; fi
-# The test build (task 18.7): the shipped SRC/NATIVE/macos/build/safepdf-mac has no session mode.
-bin="$repo/SRC/NATIVE/macos/build/test/safepdf-mac"
+# The test build (task 18.7): the shipped SRC/NATIVE/macos/build/leanpdf-mac has no session mode.
+bin="$repo/SRC/NATIVE/macos/build/test/leanpdf-mac"
 [ -x "$bin" ] || { echo "macos-corpus: $bin not built (SRC/NATIVE/macos/build.sh)" >&2; exit 1; }
 
 samples=0; alerts=0
@@ -102,7 +102,7 @@ watchlog="$work/front-app.log"; : > "$watchlog"
 run_app() {
   local name="$1" script="$2" limit=$(( $3 * 5 )) out="$work/out-$1" pid t=0
   mkdir -p "$out"
-  SAFEPDF_MACOS_SESSION="$script" SAFEPDF_MACOS_SESSION_OUT="$out" SAFEPDF_SESSION_IN="$work" \
+  LEANPDF_MACOS_SESSION="$script" LEANPDF_MACOS_SESSION_OUT="$out" LEANPDF_SESSION_IN="$work" \
     "$bin" 2>"$out/stderr.log" &
   pid=$!
   rc=0; leaked=0

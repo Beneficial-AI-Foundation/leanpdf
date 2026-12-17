@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Second half of the Windows release (build-release.ps1 next to this file starts it): builds,
-# self-checks and packs SafePDF-windows-x86_64.zip under MSYS2's bash, offline.
+# self-checks and packs LeanPDF-windows-x86_64.zip under MSYS2's bash, offline.
 #
 #   build-release.sh WORK OUT      (Windows paths with forward slashes, e.g. C:/spb C:/out)
 #
@@ -68,7 +68,7 @@ set -e
 # 9.0.4's win/configure leaves autoconf placeholders in the .pc files (task 20.6).
 sed -i 's/@[A-Z_]*@//g' "$W/tcltk/lib/pkgconfig/tcl.pc" "$W/tcltk/lib/pkgconfig/tk.pc"
 
-step "SafePDF"
+step "LeanPDF"
 cd "$W/src"
 # The Lake dependency from the pinned source, not the network (as in the Linux release).
 rev=$(python3 -I -c 'import json,sys; print([p["rev"] for p in json.load(open(sys.argv[1]))["packages"] if p["name"] == "jpeg2000"][0], end="")' lake-manifest.json)
@@ -78,7 +78,7 @@ tar -xzf "$W/in/jpeg2000-lean-$rev.tar.gz" -C "$W/jpeg2000" --strip-components=1
 printf '{"version": "1.3.0",\n "packages": [{"type": "path", "name": "jpeg2000", "dir": "%s", "inherited": false, "scope": "", "configFile": "lakefile.lean", "manifestFile": "lake-manifest.json"}]}\n' "$w/jpeg2000" > .lake/package-overrides.json
 # Set before the first `lake` call: the lakefile computes the viewer's Tk link flags when it is
 # elaborated.
-export PKG_CONFIG_PATH="$w/tcltk/lib/pkgconfig" SAFEPDF_CLANG64="$w/msys64/clang64"
+export PKG_CONFIG_PATH="$w/tcltk/lib/pkgconfig" LEANPDF_CLANG64="$w/msys64/clang64"
 lake build
 lake build viewer viewer-test tests
 
@@ -89,12 +89,12 @@ step "self-checks: every suite and the worker's confinement"
 clang -municode -O2 -Wall -o "$w/desktop.exe" SRC/TOOLS/packaging/windows/desktop.c -ladvapi32 -luser32
 on_desktop() { "$W/desktop.exe" "$1"; }   # see desktop.c
 bash_w=$(cygpath -m /usr/bin/bash.exe)
-export SAFEPDF_TIME_SCALE=3
+export LEANPDF_TIME_SCALE=3
 on_desktop "$w/lean/bin/lake.exe exe tests"
 on_desktop "$bash_w --noprofile --norc SRC/TOOLS/worker-confinement-test.sh --no-build"
 
 step "staging"
-b=.lake/build/bin d=dist/SafePDF
+b=.lake/build/bin d=dist/LeanPDF
 SRC/TOOLS/packaging/windows/stage.sh $b "$W/tcltk" "$W/tcl" "$W/tk" dist
 # Everything the executables import is in the archive or part of Windows.
 for f in "$d"/bin/*; do
@@ -110,10 +110,10 @@ smoke=dist/smoke
 mkdir -p $smoke/out; cp -R "$d/bin" "$d/lib" $smoke/; cp $b/viewer-test.exe $smoke/bin/
 # The viewer renders page 1 through its confined worker.
 python3 -I SRC/TOOLS/viewer-smoke-pdf.py $smoke/two.pdf
-SAFEPDF_VIEWER_VIEW=single SAFEPDF_VIEWER_SMOKE="$w/src/$smoke/out" \
+LEANPDF_VIEWER_VIEW=single LEANPDF_VIEWER_SMOKE="$w/src/$smoke/out" \
   on_desktop "$w/src/$smoke/bin/viewer-test.exe $w/src/$smoke/two.pdf"
 cat $smoke/out/state.txt
-grep -q '^title: two.pdf - page [12]/2 - SafePDF' $smoke/out/state.txt || fail "the viewer did not open the document"
+grep -q '^title: two.pdf - page [12]/2 - LeanPDF' $smoke/out/state.txt || fail "the viewer did not open the document"
 grep -q '^status: .*rendered in ' $smoke/out/state.txt || fail "the viewer did not render a page"
 ! grep -q 'in this process' $smoke/out/state.txt || fail "the viewer did not use its confined worker"
 # The scripted keys (next page, zoom, rotation) need a desktop that can give a window the focus.
@@ -124,4 +124,4 @@ else
 fi
 
 step "packing"
-python3 -I SRC/TOOLS/packaging/pack_zip.py "$d" "$out/SafePDF-windows-x86_64.zip"
+python3 -I SRC/TOOLS/packaging/pack_zip.py "$d" "$out/LeanPDF-windows-x86_64.zip"

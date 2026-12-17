@@ -1,19 +1,19 @@
 // ChromeTables.swift — Swift copies of the exported chrome tables (task 11.3b).
 // Plan.md §6 Phase 11; SRC/DOC/macos-design.md §2 (menubar and toolbar "built from the same
-// exported table") and §3 decision 2 (flat C structs, one safepdf_free_* each). The tables are
-// SafePdf/Shell/App/Menu.lean and Toolbar.lean, reached through safepdf_view.h; every C struct
+// exported table") and §3 decision 2 (flat C structs, one leanpdf_free_* each). The tables are
+// LeanPdf/Shell/App/Menu.lean and Toolbar.lean, reached through leanpdf_view.h; every C struct
 // is copied into Swift values and freed at once.
 
 import Foundation
-import SafePdfC
+import LeanPdfC
 
-/// A neutral key: modifier mask (SAFEPDF_MOD_*), X11/Tk keysym, the name shown in labels.
+/// A neutral key: modifier mask (LEANPDF_MOD_*), X11/Tk keysym, the name shown in labels.
 struct KeySpec: Equatable {
     let mods: UInt32
     let key: String
     let shown: String
 
-    init(_ k: safepdf_key) {
+    init(_ k: leanpdf_key) {
         mods = k.mods
         key = Core.string(k.key)
         shown = Core.string(k.shown)
@@ -89,23 +89,23 @@ struct ChromeStates {
 
 /// Readers of the exported tables. Each returns nil when the C call fails.
 enum Chrome {
-    static let commandCount = Int(SAFEPDF_CMD_COUNT.rawValue)
+    static let commandCount = Int(LEANPDF_CMD_COUNT.rawValue)
 
     static func commands() -> [CommandSpec]? {
-        var c = safepdf_commands()
-        guard safepdf_view_commands(&c) == 0 else { return nil }
-        defer { safepdf_free_commands(&c) }
+        var c = leanpdf_commands()
+        guard leanpdf_view_commands(&c) == 0 else { return nil }
+        defer { leanpdf_free_commands(&c) }
         return copy(c)
     }
 
     static func actions() -> [CommandSpec]? {
-        var c = safepdf_commands()
-        guard safepdf_view_actions(&c) == 0 else { return nil }
-        defer { safepdf_free_commands(&c) }
+        var c = leanpdf_commands()
+        guard leanpdf_view_actions(&c) == 0 else { return nil }
+        defer { leanpdf_free_commands(&c) }
         return copy(c)
     }
 
-    private static func copy(_ c: safepdf_commands) -> [CommandSpec] {
+    private static func copy(_ c: leanpdf_commands) -> [CommandSpec] {
         guard let items = c.items else { return [] }
         return (0..<c.count).map { i in
             let it = items[i]
@@ -116,21 +116,21 @@ enum Chrome {
 
     /// The menubar (Menu.menubar).
     static func menubar() -> MenuTableSpec? {
-        var t = safepdf_menu_table()
-        guard safepdf_view_menubar(&t) == 0 else { return nil }
-        defer { safepdf_free_menu_table(&t) }
+        var t = leanpdf_menu_table()
+        guard leanpdf_view_menubar(&t) == 0 else { return nil }
+        defer { leanpdf_free_menu_table(&t) }
         return copy(t)
     }
 
     /// The toolbar's overflow menu (Toolbar.overflow).
     static func overflowMenu() -> MenuTableSpec? {
-        var t = safepdf_menu_table()
-        guard safepdf_view_overflow_menu(&t) == 0 else { return nil }
-        defer { safepdf_free_menu_table(&t) }
+        var t = leanpdf_menu_table()
+        guard leanpdf_view_overflow_menu(&t) == 0 else { return nil }
+        defer { leanpdf_free_menu_table(&t) }
         return copy(t)
     }
 
-    private static func copy(_ t: safepdf_menu_table) -> MenuTableSpec {
+    private static func copy(_ t: leanpdf_menu_table) -> MenuTableSpec {
         var menus: [String] = []
         if let labels = t.menu_labels {
             for i in 0..<t.menu_count { menus.append(Core.string(labels[i])) }
@@ -149,9 +149,9 @@ enum Chrome {
     }
 
     static func toolbar() -> [ToolbarItemSpec]? {
-        var t = safepdf_toolbar()
-        guard safepdf_view_toolbar(&t) == 0 else { return nil }
-        defer { safepdf_free_toolbar(&t) }
+        var t = leanpdf_toolbar()
+        guard leanpdf_view_toolbar(&t) == 0 else { return nil }
+        defer { leanpdf_free_toolbar(&t) }
         guard let items = t.items else { return [] }
         return (0..<t.count).map { i in
             let it = items[i]
@@ -162,9 +162,9 @@ enum Chrome {
     }
 
     static func keys() -> [KeyBindingSpec]? {
-        var t = safepdf_key_table()
-        guard safepdf_view_keys(&t) == 0 else { return nil }
-        defer { safepdf_free_key_table(&t) }
+        var t = leanpdf_key_table()
+        guard leanpdf_view_keys(&t) == 0 else { return nil }
+        defer { leanpdf_free_key_table(&t) }
         guard let items = t.items else { return [] }
         return (0..<t.count).map { i in
             let it = items[i]
@@ -174,9 +174,9 @@ enum Chrome {
     }
 
     static func zoomPresets() -> [ZoomPresetSpec]? {
-        var p = safepdf_zoom_presets()
-        guard safepdf_view_zoom_presets(&p) == 0 else { return nil }
-        defer { safepdf_free_zoom_presets(&p) }
+        var p = leanpdf_zoom_presets()
+        guard leanpdf_view_zoom_presets(&p) == 0 else { return nil }
+        defer { leanpdf_free_zoom_presets(&p) }
         guard let items = p.items else { return [] }
         return (0..<p.count).map { i in
             let it = items[i]
@@ -186,9 +186,9 @@ enum Chrome {
     }
 
     static func viewChoices() -> [ViewChoiceSpec]? {
-        var c = safepdf_view_choices()
-        guard safepdf_view_view_choices(&c) == 0 else { return nil }
-        defer { safepdf_free_view_choices(&c) }
+        var c = leanpdf_view_choices()
+        guard leanpdf_view_view_choices(&c) == 0 else { return nil }
+        defer { leanpdf_free_view_choices(&c) }
         guard let items = c.items else { return [] }
         return (0..<c.count).map { i in
             let it = items[i]
@@ -197,11 +197,11 @@ enum Chrome {
         }
     }
 
-    static func states(_ ctx: safepdf_ctx) -> ChromeStates? {
+    static func states(_ ctx: leanpdf_ctx) -> ChromeStates? {
         var ctx = ctx
-        var s = safepdf_chrome_states()
-        guard safepdf_view_states(&ctx, &s) == 0 else { return nil }
-        defer { safepdf_free_chrome_states(&s) }
+        var s = leanpdf_chrome_states()
+        guard leanpdf_view_states(&ctx, &s) == 0 else { return nil }
+        defer { leanpdf_free_chrome_states(&s) }
         let cmds = withUnsafeBytes(of: s.command_enabled) { raw in
             raw.bindMemory(to: Bool.self).prefix(commandCount).map { $0 }
         }
@@ -216,11 +216,11 @@ enum Chrome {
         return ChromeStates(commandEnabled: cmds, itemEnabled: enabled, itemVisible: visible)
     }
 
-    static func appName() -> String { Core.take(safepdf_view_app_name()) ?? "SafePDF" }
+    static func appName() -> String { Core.take(leanpdf_view_app_name()) ?? "LeanPDF" }
 
     /// Menu.aboutCredits: the line about the app, the licence and the links (task 19.8).
-    static func aboutDetail() -> String { Core.take(safepdf_view_about_detail()) ?? "" }
+    static func aboutDetail() -> String { Core.take(leanpdf_view_about_detail()) ?? "" }
 
     /// Menu.appVersion, the app's one version string (task 19.8, LIN-5).
-    static func appVersion() -> String { Core.take(safepdf_view_app_version()) ?? "" }
+    static func appVersion() -> String { Core.take(leanpdf_view_app_version()) ?? "" }
 }

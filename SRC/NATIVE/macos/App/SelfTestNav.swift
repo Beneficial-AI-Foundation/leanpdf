@@ -6,7 +6,7 @@
 // output directory (no golden has /PageLayout or /OpenAction), as the Tk smoke case 1s does.
 
 import AppKit
-import SafePdfC
+import LeanPdfC
 
 extension SelfTest {
     /// A key-down event (no window needed).
@@ -93,7 +93,7 @@ extension SelfTest {
             let want = pv.canvas.modes.continuous ? n : (info?.page_count ?? 0)
             check(pv.canvas.places.count == want, "\(c.key): \(pv.canvas.places.count) pages laid out, expected \(want)")
             check(pv.canvas.errors.isEmpty, "\(c.key): render errors \(pv.canvas.errors)")
-            if m.spread == SAFEPDF_SPREAD_ODD.rawValue, n > 1, let a = pv.canvas.rect(ofPage: 0), let b = pv.canvas.rect(ofPage: 1) {
+            if m.spread == LEANPDF_SPREAD_ODD.rawValue, n > 1, let a = pv.canvas.rect(ofPage: 0), let b = pv.canvas.rect(ofPage: 1) {
                 check(abs(a.midY - b.midY) < 1 || a.minY == b.minY || a.maxX <= b.minX,
                       "\(c.key): pages 1 and 2 side by side (\(a), \(b))")
                 check(a.maxX <= b.minX, "\(c.key): page 1 left of page 2")
@@ -103,38 +103,38 @@ extension SelfTest {
         }
         say("view modes: \(modeLog.joined(separator: "; "))")
         // Next and Previous by spreads (facing: two pages on), the first / last spread rules.
-        pv.setModes(ViewModes(scroll: SAFEPDF_SCROLL_PAGE.rawValue, spread: SAFEPDF_SPREAD_ODD.rawValue))
+        pv.setModes(ViewModes(scroll: LEANPDF_SCROLL_PAGE.rawValue, spread: LEANPDF_SPREAD_ODD.rawValue))
         pv.show(page: 0, .top)
         let ctx0 = DocumentWindowController.context(pdf: doc, pages: pv)
         check(ctx0.on_first && (n > 2) != ctx0.on_last, "facing, page 1: on_first \(ctx0.on_first) on_last \(ctx0.on_last)")
         if n > 2 {
-            _ = DocumentWindowController.perform(Commands.id(SAFEPDF_CMD_NEXT_PAGE), pages: pv)
+            _ = DocumentWindowController.perform(Commands.id(LEANPDF_CMD_NEXT_PAGE), pages: pv)
             check(pv.canvas.currentPage == 2, "facing: Next from page 1 goes to page \(pv.canvas.currentPage + 1), expected 3")
             check(pv.canvas.places.map(\.page).contains(2), "facing: the spread of page 3 is laid out")
-            _ = DocumentWindowController.perform(Commands.id(SAFEPDF_CMD_PREV_PAGE), pages: pv)
+            _ = DocumentWindowController.perform(Commands.id(LEANPDF_CMD_PREV_PAGE), pages: pv)
             check(pv.canvas.currentPage == 0, "facing: Previous back to page 1")
         }
         // Right to left: page 1 to the right of page 2.
         if n > 1 {
-            pv.setModes(ViewModes(scroll: SAFEPDF_SCROLL_PAGE.rawValue, spread: SAFEPDF_SPREAD_ODD.rawValue, rtl: true))
+            pv.setModes(ViewModes(scroll: LEANPDF_SCROLL_PAGE.rawValue, spread: LEANPDF_SPREAD_ODD.rawValue, rtl: true))
             if let a = pv.canvas.rect(ofPage: 0), let b = pv.canvas.rect(ofPage: 1) {
                 check(a.minX >= b.maxX, "right to left: page 1 \(a) right of page 2 \(b)")
             }
         }
         // The View menu's radio entries (Menu.Cmd.radio) and the commands that set the modes.
-        _ = DocumentWindowController.perform(Commands.id(SAFEPDF_CMD_SCROLL_VERTICAL), pages: pv)
-        _ = DocumentWindowController.perform(Commands.id(SAFEPDF_CMD_SPREAD_EVEN), pages: pv)
-        check(pv.canvas.modes.scroll == SAFEPDF_SCROLL_VERTICAL.rawValue && pv.canvas.modes.spread == SAFEPDF_SPREAD_EVEN.rawValue,
+        _ = DocumentWindowController.perform(Commands.id(LEANPDF_CMD_SCROLL_VERTICAL), pages: pv)
+        _ = DocumentWindowController.perform(Commands.id(LEANPDF_CMD_SPREAD_EVEN), pages: pv)
+        check(pv.canvas.modes.scroll == LEANPDF_SCROLL_VERTICAL.rawValue && pv.canvas.modes.spread == LEANPDF_SPREAD_EVEN.rawValue,
               "View menu: vertical scrolling, even spreads")
-        check(DocumentWindowController.radioOn(Commands.id(SAFEPDF_CMD_SPREAD_EVEN), modes: pv.canvas.modes) == true &&
-              DocumentWindowController.radioOn(Commands.id(SAFEPDF_CMD_SPREAD_ODD), modes: pv.canvas.modes) == false &&
-              DocumentWindowController.radioOn(Commands.id(SAFEPDF_CMD_ZOOM_IN), modes: pv.canvas.modes) == nil,
+        check(DocumentWindowController.radioOn(Commands.id(LEANPDF_CMD_SPREAD_EVEN), modes: pv.canvas.modes) == true &&
+              DocumentWindowController.radioOn(Commands.id(LEANPDF_CMD_SPREAD_ODD), modes: pv.canvas.modes) == false &&
+              DocumentWindowController.radioOn(Commands.id(LEANPDF_CMD_ZOOM_IN), modes: pv.canvas.modes) == nil,
               "radio states of the view-mode entries")
         // A mode change keeps the current page, shown from its top (Viewer.setViewMode); so does
         // a zoom change (the anchored scroll is the viewer's own).
         if n > 1 {
             let keep = min(2, n - 1)
-            pv.setModes(ViewModes(scroll: SAFEPDF_SCROLL_PAGE.rawValue, spread: SAFEPDF_SPREAD_NONE.rawValue))
+            pv.setModes(ViewModes(scroll: LEANPDF_SCROLL_PAGE.rawValue, spread: LEANPDF_SPREAD_NONE.rawValue))
             pv.show(page: keep, .top)
             pv.setModes(.start)
             check(pv.canvas.currentPage == keep, "page -> vertical scrolling keeps page \(keep + 1): \(pv.canvas.currentPage + 1)")
@@ -146,16 +146,16 @@ extension SelfTest {
             check(pv.canvas.currentPage == keep, "zoom changes keep page \(keep + 1): \(pv.canvas.currentPage + 1)")
             pv.setZoom(ZoomModel.auto)
         }
-        if let two = ViewModes(spread: SAFEPDF_SPREAD_EVEN.rawValue).choosing(SAFEPDF_VIEW_TWO.rawValue) {
-            check(two.spread == SAFEPDF_SPREAD_EVEN.rawValue && two.scroll == SAFEPDF_SCROLL_PAGE.rawValue,
+        if let two = ViewModes(spread: LEANPDF_SPREAD_EVEN.rawValue).choosing(LEANPDF_VIEW_TWO.rawValue) {
+            check(two.spread == LEANPDF_SPREAD_EVEN.rawValue && two.scroll == LEANPDF_SCROLL_PAGE.rawValue,
                   "Two Pages keeps Even Spreads (ViewChoice.modes)")
         }
 
         // 3. Page-at-a-time: the wheel pushed past the edge and space at the end turn the page
         // (single page, Page Fit: the page fits, no room to scroll).
         if n > 1 {
-            pv.setModes(ViewModes(scroll: SAFEPDF_SCROLL_PAGE.rawValue, spread: SAFEPDF_SPREAD_NONE.rawValue))
-            pv.setZoom(safepdf_zoom_choice(kind: SAFEPDF_ZOOM_PAGE_FIT.rawValue, pct: 0))
+            pv.setModes(ViewModes(scroll: LEANPDF_SCROLL_PAGE.rawValue, spread: LEANPDF_SPREAD_NONE.rawValue))
+            pv.setZoom(leanpdf_zoom_choice(kind: LEANPDF_ZOOM_PAGE_FIT.rawValue, pct: 0))
             pv.show(page: 0, .top)
             var events = 0
             if wheelEvent(dy: -30) != nil {
@@ -195,7 +195,7 @@ extension SelfTest {
         // 4. Page field (Toolbar.pageEntry) and 5. history (Links.History).
         pv.setZoom(ZoomModel.auto)
         pv.show(page: 0, .top)
-        if let tb = DocumentToolbar(identifier: "org.safe-pdf.selftest.nav") {
+        if let tb = DocumentToolbar(identifier: "org.leanpdf.selftest.nav") {
             for id in tb.identifiers where id != .flexibleSpace && id != .sidebarTrackingSeparator { _ = tb.makeItem(id) }
             tb.onPageEntry = { pv.pageEntry($0) }
             let f = PageText.field(labels: doc.labels, page: 0, pages: n)
@@ -218,7 +218,7 @@ extension SelfTest {
                 check(pv.pill.message == "nothing to go forward to", "pill: \(pv.pill.message)")
                 // First / Last page are not recorded (Viewer.goTo).
                 let backs = pv.history.back.count
-                _ = DocumentWindowController.perform(Commands.id(SAFEPDF_CMD_FIRST_PAGE), pages: pv)
+                _ = DocumentWindowController.perform(Commands.id(LEANPDF_CMD_FIRST_PAGE), pages: pv)
                 check(pv.history.back.count == backs && pv.canvas.currentPage == 0, "First page is not a history entry")
             }
             tb.typePage("zz9", commit: true)
@@ -289,7 +289,7 @@ extension SelfTest {
             }
             // The user's changes to the previous file never carry over (every open starts afresh).
             pv.rotate(clockwise: true)
-            pv.setModes(ViewModes(scroll: SAFEPDF_SCROLL_PAGE.rawValue, spread: SAFEPDF_SPREAD_EVEN.rawValue))
+            pv.setModes(ViewModes(scroll: LEANPDF_SCROLL_PAGE.rawValue, spread: LEANPDF_SPREAD_EVEN.rawValue))
             pv.show(doc)
             pump(limit: 60) { pv.canvas.pendingCount == 0 }
             let c = pv.canvas
@@ -300,21 +300,21 @@ extension SelfTest {
             check(c.errors.isEmpty, "\(name): render errors \(c.errors)")
             switch name {
             case "xyz":
-                check(c.modes == .start && c.currentPage == 2 && c.zoomChoice.kind == SAFEPDF_ZOOM_PERCENT.rawValue &&
+                check(c.modes == .start && c.currentPage == 2 && c.zoomChoice.kind == LEANPDF_ZOOM_PERCENT.rawValue &&
                       c.zoomChoice.pct == 150, "xyz: page 3 at 150 % in continuous mode")
                 check(abs(off) <= 1 || pv.lastScrollClamped, "xyz: the page top at the view top (offset \(off))")
                 check(pv.ownTop != nil, "xyz: the destination is the viewer's own place")
             case "r2l":
-                check(c.modes.scroll == SAFEPDF_SCROLL_PAGE.rawValue && c.modes.spread == SAFEPDF_SPREAD_ODD.rawValue &&
+                check(c.modes.scroll == LEANPDF_SCROLL_PAGE.rawValue && c.modes.spread == LEANPDF_SPREAD_ODD.rawValue &&
                       c.modes.rtl, "r2l: two pages, right to left")
                 if let a = c.rect(ofPage: 0), let b = c.rect(ofPage: 1) {
                     check(a.minX >= b.maxX, "r2l: page 1 right of page 2")
                 }
             case "layout-TwoColumnRight":
-                check(c.modes.scroll == SAFEPDF_SCROLL_VERTICAL.rawValue && c.modes.spread == SAFEPDF_SPREAD_EVEN.rawValue,
+                check(c.modes.scroll == LEANPDF_SCROLL_VERTICAL.rawValue && c.modes.spread == LEANPDF_SPREAD_EVEN.rawValue,
                       "TwoColumnRight: continuous, even spreads")
             case "named":
-                check(c.currentPage == 3 && c.zoomChoice.kind == SAFEPDF_ZOOM_PAGE_WIDTH.rawValue,
+                check(c.currentPage == 3 && c.zoomChoice.kind == LEANPDF_ZOOM_PAGE_WIDTH.rawValue,
                       "named destination: page 4 at Page Width")
             case "js":
                 check(pv.pill.message.contains("not executed") && c.currentPage == 0, "js: noted, not run: \(pv.pill.message)")

@@ -1,5 +1,5 @@
-import SafePdf.Core.Raster.Transparency
-import SafePdf.Core.Raster.Glyph
+import LeanPdf.Core.Raster.Transparency
+import LeanPdf.Core.Raster.Glyph
 
 /-!
 # Raster benchmark (task 7.2d; Plan.md §6 Phase 7 exit criterion M7: median page < 100 ms)
@@ -50,9 +50,9 @@ Run it compiled, not interpreted (the interpreter is far slower):
 `leanc -O3`, like `bench-flate.sh`; no lakefile target is needed.
 -/
 
-open SafePdf SafePdf.Core SafePdf.Core.Raster.Geom SafePdf.Core.Raster.Fill
-  SafePdf.Core.Raster.Clip
-open SafePdf.Core.Content (FillRule Clip Color Comp DisplayItem DisplayList Path Segment)
+open LeanPdf LeanPdf.Core LeanPdf.Core.Raster.Geom LeanPdf.Core.Raster.Fill
+  LeanPdf.Core.Raster.Clip
+open LeanPdf.Core.Content (FillRule Clip Color Comp DisplayItem DisplayList Path Segment)
 
 /-- A page-space point in thousandths of a point. -/
 def ptm (x y : Int) : Content.Point := ⟨Content.Fixed.clamp (x * 1000), Content.Fixed.clamp (y * 1000)⟩
