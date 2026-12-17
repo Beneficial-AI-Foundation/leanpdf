@@ -71,7 +71,7 @@ Added 2026-12-15 at the human's request (Decisions 2026-12-15 (W1)–(W7)). The 
 | 22 | `phase-22-review-response` | `origin/main` (independent of the open #25/#34/#35/#50/#53 at the human's request; #40's branch is merged in by 22.1) | [#54](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/54) | merged (2026-12-14, a0f7304) |
 | 20 | `phase-20-windows-port` | `origin/main` (cut independent of the open #25/#34/#35/#40/#50 at the human's request; main merged in 2026-12-15 after #50 and #54 landed) | [#53](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/53) | merged (2026-12-15; via the veriapps/windows merges #57/#58) |
 | 21 | `phase-21-windows-machine` — created by the loop when Phase 21 opened, **on the Windows machine** (gate in the phase header) | `phase-20-windows-port` until the Phase 20 PR merged, then `origin/main` | [#58](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/58) | merged (2026-12-15) |
-| 23 | `phase-23-rename` — **on the `leanpdf` repository** (github.com/Beneficial-AI-Foundation/leanpdf, the ported copy of this history; the PR and all Phase 23 pushes go there, not to `safe-pdf`) | `main` (leanpdf, = safe-pdf main at 5818a78) | PR number recorded after opening | draft |
+| 23 | `phase-23-rename` — **on the `leanpdf` repository** (github.com/Beneficial-AI-Foundation/leanpdf, the ported copy of this history; the PR and all Phase 23 pushes go there, not to `safe-pdf`) | `main` (leanpdf, = safe-pdf main at 5818a78) | [leanpdf#1](https://github.com/Beneficial-AI-Foundation/leanpdf/pull/1) | draft |
 States: none · draft · awaiting-ci · ready (<date>) · changes-requested · merged · closed.
 
 ## Phase 0 — Infrastructure
