@@ -1,6 +1,7 @@
 import LeanPdf.Shell.Effect
 import LeanPdf.Shell.Run
 import LeanPdf.Shell.App.Menu
+import LeanPdf.Shell.Views.Common
 
 /-!
 # The effect layer (task 17.3)
@@ -21,7 +22,8 @@ monitor must allow and refuse what the policy says:
   refused; a save dialog's answer with the dialog's extension added is writable; the font
   read passes before the event handler is installed and is refused after.
 * **inspector-like**: command-line grants (only for paths on the command line), files
-  directly inside an output folder writable, `out/../x` and `out/a/b` refused, stdout.
+  directly inside an output folder writable (also when named by `Cli.childGrant`, the
+  inspector's own join), `out/../x` and `out/a/b` refused, stdout.
 * **interpreter only**: references, `fork`/`await`, a 100 000-step loop (constant native
   stack), nested handlers, passive operations without recording.
 * **files touched** (task 17.8): `Op.filesTouched` returns the interpreter's monitor log as it
@@ -100,6 +102,8 @@ def inspectorProg (input outDir : String) : App (List String) := do
   perf (.createDirAll d)
   out := out ++ (← attempt "child" (perf (.writeFile ⟨outDir ++ "/page-1.svg", .cliOutput⟩
     "<svg/>".toUTF8)))
+  out := out ++ (← attempt "child-grant" (perf (.writeFile (Cli.childGrant d "page-2.svg")
+    "<svg/>".toUTF8)))
   out := out ++ (← attempt "dotdot" (perf (.writeFile ⟨outDir ++ "/../evil", .cliOutput⟩
     "x".toUTF8)))
   out := out ++ (← attempt "nested" (perf (.writeFile ⟨outDir ++ "/a/b", .cliOutput⟩
@@ -111,7 +115,7 @@ def inspectorProg (input outDir : String) : App (List String) := do
 
 /-- What `inspectorProg` must answer. -/
 def inspectorExpected : List String :=
-  ["read 8", "child ok", "dotdot refused", "nested refused", "input-write refused",
+  ["read 8", "child ok", "child-grant ok", "dotdot refused", "nested refused", "input-write refused",
    "foreign refused"]
 
 /-- The bytes of the test document. -/
@@ -189,6 +193,8 @@ def inspectorChecks (dir : System.FilePath) : IO Nat := do
     (inspectorProg input outDir) inspectorExpected
   f := f + (← check "inspector: child written"
     ((← IO.FS.readBinFile (outDir ++ "/page-1.svg")).data == "<svg/>".toUTF8.data))
+  f := f + (← check "inspector: child written through Cli.childGrant"
+    ((← IO.FS.readBinFile (outDir ++ "/page-2.svg")).data == "<svg/>".toUTF8.data))
   f := f + (← check "inspector: no evil file" !(← System.FilePath.pathExists (dir / "evil")))
   f := f + (← check "inspector: stdout"
     ((← buf.get).data.data == "hello\n".toUTF8.data))

@@ -6808,9 +6808,9 @@ def parseGeometry (g : String) : Option (Nat × Nat) :=
 #guard parseGeometry "1900x" == none && parseGeometry "10x10" == none &&
   parseGeometry "1x2x3" == none
 
-/-- The first window size on Windows for a screen of `sw` x `sh` pixels: Windows puts a new
-window at the top of the screen without fitting it to the work area, so the default 1200x960
-reached under the taskbar of a 1280x800 screen and hid the status line. At most 90 % of the
+/-- The first window size on Windows for a screen of `sw` x `sh` pixels: Windows does not fit
+a new window to the work area, so the default 1200x960 reached under the taskbar of a 1280x800
+screen and hid the status line. At most 90 % of the
 screen's width and 85 % of its height (room for the taskbar, the title bar and the borders),
 at least the minimum size 480x240. -/
 def winStartSize (sw sh : Nat) : Nat × Nat :=
@@ -6821,6 +6821,20 @@ def winStartSize (sw sh : Nat) : Nat × Nat :=
 #guard winStartSize 1920 1080 == (1200, 918)
 #guard winStartSize 2560 1440 == (1200, 960)
 #guard winStartSize 400 200 == (480, 240)
+
+/-- The first window's geometry on Windows (`wm geometry`): the size of `winStartSize`, placed
+at the top of the screen and centred across it. Without a position Windows places the window
+itself, lower down (61 pixels down on a 1280x800 screen), and the window still reached under
+the taskbar. The top edge assumes the taskbar is not at the top of the screen (Windows puts it
+at the bottom by default). -/
+def winStartGeometry (sw sh : Nat) : String :=
+  let (w, h) := winStartSize sw sh
+  s!"{w}x{h}+{(sw - w) / 2}+0"
+
+#guard winStartGeometry 1280 800 == "1152x680+64+0"
+#guard winStartGeometry 1920 1080 == "1200x918+360+0"
+#guard winStartGeometry 400 200 == "480x240+0+0"
+#guard parseGeometry "1152x680" == some (1152, 680)
 
 /-! ## The constant scripts pass the monitor's Tcl check (task 17.6) -/
 
@@ -6923,13 +6937,12 @@ def buildWindow (st : IO.Ref State) (hooks : Hooks) (smoke : Bool) : App Unit :=
   match (← App.getEnv .viewerGeometry).bind parseGeometry with
   | some (w, h) => discard <| run ["wm", "geometry", ".", s!"{w}x{h}"]
   | none =>
-    -- Windows does not fit a new window to the work area (`winStartSize`); window managers on
+    -- Windows does not fit a new window to the work area (`winStartGeometry`); window managers on
     -- X11 and macOS do, so the default size stays as it is there.
     if ws == "win32" then
       let num (w : String) : App (Option Nat) := return (← run ["winfo", w, "."]).toNat?
       if let (some sw, some sh) := (← num "screenwidth", ← num "screenheight") then
-        let (w, h) := winStartSize sw sh
-        discard <| run ["wm", "geometry", ".", s!"{w}x{h}"]
+        discard <| run ["wm", "geometry", ".", winStartGeometry sw sh]
   if smoke then discard <| run ["set", "::leanpdf::autoConfirm", "1"]
   -- The initial view mode (task 9.3).
   if let some v ← App.getEnv .viewerView then

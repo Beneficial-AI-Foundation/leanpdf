@@ -134,6 +134,22 @@ jobs:
             test "$rc" -eq 0
           done
 
+      # An output folder named by a Windows path: the files the inspector writes into it
+      # (`Cli.childGrant`) must be accepted by the capability monitor's `isChildPath`, which
+      # looks for `/` after the folder. Without that every write was refused there
+      # ("no writable grant"; VeriApps review, 18 December 2026).
+      - name: Inspector writes rendered pages into an output folder
+        run: |
+          inspect=.lake/build/bin/inspect.exe
+          mkdir -p "$RUNNER_TEMP/inspect-out"
+          out="$RUNNER_TEMP\\inspect-out"
+          echo "output folder: $out"
+          LEANPDF_RASTER_DIR="$out" LEANPDF_RASTER_FORMAT=png LEANPDF_PAGE=1 "$inspect" --view raster SRC/TEST/fixtures-write/classic.pdf
+          LEANPDF_SVG_DIR="$out" "$inspect" --view svg SRC/TEST/fixtures-write/classic.pdf
+          ls -la "$RUNNER_TEMP/inspect-out"
+          test -f "$RUNNER_TEMP/inspect-out/page-1.png"
+          test -f "$RUNNER_TEMP/inspect-out/page-1.svg"
+
       # Task 20.3. Shared with ci.yml's `build` job.
       - name: Build test and fuzz executables
         run: lake build tests fuzz
