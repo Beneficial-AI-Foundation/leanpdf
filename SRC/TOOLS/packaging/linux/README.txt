@@ -11,8 +11,20 @@ Run
   bin/inspect FILE.pdf       the command-line inspector (no display needed; run it
                              without arguments for its usage)
 
+Application menu (optional)
+  Keep the extracted LeanPDF folder in a permanent location. From that folder run
+  ./install-desktop.sh as your normal user. This adds LeanPDF to your application
+  menu and to the PDF "Open With" list. Run it again if you move the folder.
+
+  To remove the menu entry and icon, delete these files under $XDG_DATA_HOME
+  (normally ~/.local/share):
+    applications/leanpdf.desktop
+    icons/hicolor/512x512/apps/leanpdf.png
+
 Contents
   leanpdf       launcher: sets the bundled Tcl/Tk paths and starts bin/viewer
+  leanpdf.desktop, leanpdf.png, install-desktop.sh
+                menu entry, square 512 x 512 icon and per-user installer
   bin/viewer     the viewer
   bin/worker     the document worker: the viewer starts it per document, confined by a
                  seccomp allowlist with an empty environment; it receives document bytes only

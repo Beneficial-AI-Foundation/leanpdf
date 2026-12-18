@@ -56,12 +56,14 @@ for f in "$tcltk"/lib/lib*.so*; do
 done
 cp -R "$tcltk/lib/tcl9.0" "$tcltk/lib/tk9.0" "$dist/lib/"
 if [ -d "$tcltk/lib/tcl9" ]; then cp -R "$tcltk/lib/tcl9" "$dist/lib/"; fi
-cp SRC/TOOLS/packaging/linux/leanpdf "$dist/leanpdf"
+cp SRC/TOOLS/packaging/linux/leanpdf SRC/TOOLS/packaging/linux/leanpdf.desktop \
+  SRC/TOOLS/packaging/linux/install-desktop.sh "$dist/"
+cp SRC/DOC/branding/icon-512.png "$dist/leanpdf.png"
 cp SRC/TOOLS/packaging/linux/README.txt "$dist/README.txt"
 cp LICENSE "$dist/LICENSE"
 cp "$tclsrc/license.terms" "$dist/LICENSE-tcl.txt"
 cp "$tksrc/license.terms" "$dist/LICENSE-tk.txt"
-chmod 0755 "$dist/leanpdf" "$dist/bin/viewer" "$dist/bin/worker" "$dist/bin/inspect"
+chmod 0755 "$dist/leanpdf" "$dist/install-desktop.sh" "$dist/bin/viewer" "$dist/bin/worker" "$dist/bin/inspect"
 
 # 4. Pack deterministically.
 (cd dist && tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \

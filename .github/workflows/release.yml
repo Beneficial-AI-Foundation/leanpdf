@@ -125,7 +125,7 @@ jobs:
       - name: Install the build packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc make pkg-config python3 libx11-dev libxft-dev
+          sudo apt-get install -y --no-install-recommends gcc make pkg-config python3 libx11-dev libxft-dev desktop-file-utils
 
       # The recipe's [[source]] entries: each archive goes into a fresh directory and must match
       # the SHA-256 pinned in veriapps-build.toml, or the job stops.
@@ -193,8 +193,18 @@ jobs:
           for f in LeanPDF/leanpdf LeanPDF/bin/viewer LeanPDF/bin/worker LeanPDF/bin/inspect; do
             grep -qx "$f" "$RUNNER_TEMP/listing.txt" || { echo "::error::$f missing from $a"; exit 1; }
           done
-          d="$RUNNER_TEMP/unpacked"; rm -rf "$d"; mkdir -p "$d"
+          d="$(mktemp -d "$RUNNER_TEMP/LeanPDF 100%.XXXXXX")"
           tar -xzf "$a" -C "$d"
+          desktop-file-validate "$d/LeanPDF/leanpdf.desktop"
+          export XDG_DATA_HOME="$RUNNER_TEMP/menu data"
+          "$d/LeanPDF/install-desktop.sh"
+          entry="$XDG_DATA_HOME/applications/leanpdf.desktop"
+          desktop-file-validate "$entry"
+          grep -Fx "Exec=/bin/sh \"${d//%/%%}/LeanPDF/leanpdf\" %f" "$entry"
+          grep -Fx 'Icon=leanpdf' "$entry"
+          icon="$XDG_DATA_HOME/icons/hicolor/512x512/apps/leanpdf.png"
+          cmp SRC/DOC/branding/icon-512.png "$icon"
+          file -b "$icon" | grep -F 'PNG image data, 512 x 512'
           file "$d"/LeanPDF/bin/viewer "$d"/LeanPDF/bin/worker "$d"/LeanPDF/bin/inspect
           for f in viewer worker inspect; do
             case "$(file -b "$d/LeanPDF/bin/$f")" in
