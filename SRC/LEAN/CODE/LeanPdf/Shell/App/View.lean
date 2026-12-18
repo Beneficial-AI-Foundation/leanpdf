@@ -378,11 +378,9 @@ event is ever swallowed. -/
 
 /-- Kind of a wheel event's delta. -/
 inductive WheelKind where
-  /-- `<MouseWheel>` `%D` in 1/120 notches (Tk ≥ 8.7 everywhere, Windows; X11 Button-4/5
-  are sent as ±120). High-resolution wheels and trackpads give smaller deltas. -/
+  /-- `<MouseWheel>` `%D` in 1/120 notches. Tk 9 maps X11 wheel buttons to this event. -/
   | notch
-  /-- `<MouseWheel>` `%D` in whole lines (Tk 8.6 on macOS: ±1 per notch, small values from a
-  trackpad). -/
+  /-- Whole lines from the native AppKit viewer (LEANPDF_WHEEL_LINE). -/
   | line
   /-- Pixels (`<TouchpadScroll>` through `tk::PreciseScrollDeltas`, Tk ≥ 9 on macOS). -/
   | pixel

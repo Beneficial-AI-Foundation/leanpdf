@@ -36,7 +36,7 @@
  *   - `@&` arguments are borrowed (no dec_ref); other object arguments are owned;
  *     `UInt32` arguments arrive unboxed as `uint32_t`.
  *
- * Builds against Tcl/Tk 9.0 (Debian, Homebrew) and 8.6 (Ubuntu's `tk-dev`).
+ * Requires Tcl/Tk 9.0.
  */
 #include <lean/lean.h>
 #include <tcl.h>
@@ -46,8 +46,8 @@
 #include <string.h>
 #include <time.h>
 
-#ifndef TCL_SIZE_MAX /* Tcl 8.6 has no Tcl_Size; lengths are int there */
-typedef int Tcl_Size;
+#if TK_MAJOR_VERSION < 9
+#error "Tk 9.0 is required"
 #endif
 
 /* The exported Lean handler (`LeanPdf.Shell.App.Shim.guiDispatch`). Owns `args`

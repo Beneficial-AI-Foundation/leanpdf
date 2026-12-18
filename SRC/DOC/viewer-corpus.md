@@ -17,8 +17,10 @@ Without files it takes `SRC/TEST/corpus/files/*.pdf` (git-ignored; see `SRC/DOC/
 `--out DIR` keeps the raw driver logs (otherwise a temporary directory is removed);
 `--timeout` is the hard limit per file (default 900 s; the driver and then the viewer are
 killed and the file counts as a crash). The exit status is 0 exactly when M8 holds under the
-thresholds below. Needs `Xvfb`, `wish` (Tk 8.6 or 9.0 — the lean-tools sandbox has Debian's
-`wish9.0`), `python3`; `qpdf` is optional (session check). A full run over the 81 corpus files
+thresholds below. Install `Xvfb`, Tk 9.0 and `python3`. For the optional session check,
+install `qpdf`. With the [private Tk installation](../../README.md#linux-source-build),
+run `export PATH="$HOME/.local/leanpdf-tk/bin:$PATH"` so the driver finds `wish9.0`.
+A full run over the 81 corpus files
 takes about 5 minutes on the sandbox (8 cores, one file at a time).
 
 ### How it drives the viewer

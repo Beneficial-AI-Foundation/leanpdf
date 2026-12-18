@@ -794,7 +794,7 @@ def smokeTint (st : IO.Ref State) (dir : String) : IO Unit := do
   settle st
   discard <| run ["update"]
   out := out.push s!"aqua: {!(← st.get).stipple}"
-  out := out.push s!"tk: {← run ["package", "provide", "Tk"]} rgba-put={← run ["set", "::leanpdf::tintRgba"]} get-alpha={← run ["set", "::leanpdf::getAlpha"]}"
+  out := out.push s!"tk: {← run ["package", "provide", "Tk"]}"
   let .ok ix ← pageIndex st (← st.get).page | do
     IO.FS.writeFile (file "tint.txt") "error: no text index\n"
     discard <| run ["destroy", "."]
@@ -823,7 +823,7 @@ def smokeTint (st : IO.Ref State) (dir : String) : IO Unit := do
         let img ← run [".c", "itemcget", id, "-image"]
         let px ← match ((← run [".c", "coords", id]).splitOn " ").filterMap View.parseDecimal with
           | [ix0, iy0] =>
-            try run ["::leanpdf::pixel", img, toString (x - ix0.floor), toString (y - iy0.floor)]
+            try run [img, "get", toString (x - ix0.floor), toString (y - iy0.floor), "-withalpha"]
             catch _ => pure "outside"
           | _ => pure "?"
         parts := parts.push s!"{tag}={kind}({px})"

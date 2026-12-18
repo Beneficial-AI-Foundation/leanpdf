@@ -305,9 +305,8 @@ def flowBurst (st : IO.Ref State) (trace : IO.Ref (Array String)) (label : Strin
 the view mode a freshly opened file is in (`default:`, the state and the View menu's radio
 variables); then, in each of the four view modes at Page Width and in the single-page mode at
 Page Fit, a trackpad-like burst of small `<TouchpadScroll>` deltas (12 px down, with ±1 px
-of sideways jitter, as Tk 9 on macOS delivers them), a burst of third-notch `<MouseWheel>`
-deltas (high-resolution wheels) and (task 10.c2) a burst of `<Button-5>` presses (the X11
-wheel of Tk 8.6, one notch each) from page 1 to page 5 (`flowBurst`). Task 10.c2: every line
+of sideways jitter, as Tk 9 on macOS delivers them) and a burst of third-notch `<MouseWheel>`
+deltas (high-resolution wheels) from page 1 to page 5 (`flowBurst`). Task 10.c2: every line
 of `wheelflow.txt` and each burst's part of the per-event trace `wheelflow-trace.txt` are
 written as soon as they are known, progress goes to stdout (`wheelflow-progress:`), and past
 `totalMs` the run stops with an `error:` line instead of running into the smoke script's
@@ -331,21 +330,14 @@ def smokeWheelFlow (st : IO.Ref State) (dir : String) (totalMs : Nat := 140000) 
     continuous={← run ["set", "::leanpdf::continuous"]}"
   let trace ← IO.mkRef (#[] : Array String)
   let tk ← run ["package", "provide", "Tk"]
-  -- `<TouchpadScroll>` exists from Tk 8.7 on; on Tk 8.6 (Ubuntu's tk-dev) `bind` does not fail
-  -- through `run`, so probing the binding reported a touchpad there (CI 50d5dd9) — test the
-  -- version instead.
-  let touchpad := (← run ["package", "vsatisfies", tk, "8.7-"]) == "1"
   let ws ← run ["tk", "windowingsystem"]
-  out s!"tk: {tk} touchpad={touchpad} ws={ws}"
-  progress s!"tk {tk} touchpad={touchpad} ws={ws}"
+  out s!"tk: {tk} ws={ws}"
+  progress s!"tk {tk} ws={ws}"
   let pad (i : Nat) : IO Unit :=
     sendEvent ".c" "<TouchpadScroll>"
       ["-delta", toString (touchpadDelta ([0, 1, 0, -1].getD (i % 4) 0) (-12)), "-x", "300", "-y", "300"]
   let fine (_ : Nat) : IO Unit :=
     sendEvent ".c" "<MouseWheel>" ["-delta", "-40", "-x", "300", "-y", "300"]
-  let button (_ : Nat) : IO Unit := do
-    sendEvent ".c" "<Button-5>" ["-x", "300", "-y", "300"]
-    sendEvent ".c" "<ButtonRelease-5>" ["-x", "300", "-y", "300"]
   let cases : List (String × String × String × Toolbar.ZoomChoice) :=
     [("single", "page", "none", .pageWidth), ("continuous", "vertical", "none", .pageWidth),
      ("facing", "page", "odd", .pageWidth), ("continuous-facing", "vertical", "odd", .pageWidth),
@@ -365,12 +357,8 @@ def smokeWheelFlow (st : IO.Ref State) (dir : String) (totalMs : Nat := 140000) 
     setViewMode st "spread" sp
     setMode st z none
     settle st
-    -- Task 10.c1: Tk 8.6 has no `<TouchpadScroll>` (generated ones are dropped, and the
-    -- burst would run its 3000 events without moving).
-    if touchpad then burst s!"{label}-pad" pad
-    else out s!"flow-{label}-pad: skipped (Tk {tk} has no <TouchpadScroll>)"
+    burst s!"{label}-pad" pad
     burst s!"{label}-fine" fine
-    burst s!"{label}-button" button
   progress "done"
   discard <| run ["destroy", "."]
 

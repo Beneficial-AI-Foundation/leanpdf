@@ -22,7 +22,7 @@
 #    of the saved file.
 # Output: a table and a summary on stdout; --json OUT writes everything as JSON; --out DIR keeps
 # the raw driver logs (default: a temporary directory, removed at the end).
-# Needs: the viewer's test executable (lake build viewer-test), Xvfb, wish (Tk 8.6/9.0), python3; qpdf optional.
+# Needs: the viewer's test executable (lake build viewer-test), Xvfb, wish9.0, python3; qpdf optional.
 # Exit status: 0 when M8 holds under the thresholds of SRC/DOC/viewer-corpus.md, else 1. Task 17.4b
 # adds the threshold zero_refusals: every viewer run reports its capability monitor at exit
 # (LEANPDF_SMOKE_REFUSALS) with no refusal and a forged grant refused.
@@ -59,7 +59,7 @@ viewer="$repo/.lake/build/bin/viewer-test"
 [ -x "$viewer" ] || { echo "viewer-corpus: $viewer not built" >&2; exit 1; }
 command -v Xvfb >/dev/null || { echo "viewer-corpus: Xvfb missing" >&2; exit 1; }
 wish=""
-for w in wish9.0 wish8.6 wish; do
+for w in wish9.0 wish; do
   if command -v "$w" >/dev/null; then wish="$w"; break; fi
 done
 [ -n "$wish" ] || { echo "viewer-corpus: wish (Tk) missing" >&2; exit 1; }
@@ -337,7 +337,7 @@ set hb {}
 foreach i [v {.c find withtag hit}] {
   set f [v [list .c itemcget $i -fill]]
   set o [v [list .c itemcget $i -outline]]
-  if {$f eq "orange" || $o eq "orange"} { set hb [v [list .c bbox $i]]; break }
+  if {$f eq "#ffa500" || $o eq "#ffa500"} { set hb [v [list .c bbox $i]]; break }
 }
 set copied ""
 if {[llength $hb] == 4} {
@@ -347,11 +347,10 @@ if {[llength $hb] == 4} {
   set wx [expr {$x0 + min(6, ($x1 - $x0) / 2.0)}]
   lassign [winOf $wx $cy] wx wy
   v {focus -force .c}
-  set tm 5000000
-  v [list event generate .c <ButtonPress-1> -x $wx -y $wy -time $tm]
-  v [list event generate .c <ButtonRelease-1> -x $wx -y $wy -time [expr {$tm + 10}]]
-  v [list event generate .c <ButtonPress-1> -x $wx -y $wy -time [expr {$tm + 60}]]
-  set sst [v "[list event generate .c <ButtonRelease-1> -x $wx -y $wy -time [expr {$tm + 70}]]; .status cget -text"]
+  # Send both clicks together so Tk can recognize a double click.
+  set press [list event generate .c <ButtonPress-1> -x $wx -y $wy]
+  set release [list event generate .c <ButtonRelease-1> -x $wx -y $wy]
+  set sst [v "$press; $release; $press; $release; .status cget -text"]
   v {clipboard clear}
   v {focus -force .c; update; event generate .c <Control-Key-c>}
   catch {set copied [v {clipboard get}]}
@@ -363,6 +362,11 @@ if {[llength $hb] == 4} {
   # The hit box relative to its page photo (the page may sit elsewhere after reopening).
   lassign [v [list .c coords p[expr {$hp - 1}]]] ix iy
   set rb [list [expr {$x0 - $ix}] [expr {$y0 - $iy}] [expr {$x1 - $ix}] [expr {$y1 - $iy}]]
+  # The find bar reduces the page height in Fit Page. Record the photo dimensions
+  # so we sample the same document region after reopening with the bar closed.
+  set photo ::leanpdf::pg[expr {$hp - 1}]
+  set pw [v [list image width $photo]]
+  set ph [v [list image height $photo]]
   set pxBefore [pixelAt [expr {$hp - 1}] {*}$rb]
   check highlight [expr {[string match "*highlighted*" $hst] && [yellowish $pxBefore]}] "$hst; pixel $pxBefore; box $hb on [v [list .c coords p[expr {$hp - 1}]]]"
   lassign [winOf [expr {max(5, $x0 - 40)}] $cy] nx ny
@@ -386,17 +390,19 @@ v {::leanpdf::hideFind; update}
 set title [v {wm title .}]
 check unsaved-mark [string match "\\* *" $title] "title \"$title\""
 # Save (Ctrl+S): FILE-annotated.pdf, then the viewer opens it.
-v {set ::leanpdf::lastAsk {}}
+set target [file rootname $file]-annotated.pdf
+v [list set ::leanpdf::autoPath $target]
+v {set ::leanpdf::lastAsk {}; set ::leanpdf::autoAnswer saveas}
 set t [now]
 set sst [v {focus -force .c; update; event generate .c <Control-Key-s>; .status cget -text}]
 set saved [string match "saved *" $sst]
 rec save_ms [ms [expr {[now] - $t}]]
 check save $saved "$sst; asked \"[v {set ::leanpdf::lastAsk}]\""
-set target [file rootname $file]-annotated.pdf
+v {set ::leanpdf::autoPath {}}
 # Close (Ctrl+W; unsaved marks are discarded if the save failed), reopen the saved file.
-v {set ::leanpdf::autoAnswer no}
+v {set ::leanpdf::autoAnswer dontsave}
 v {focus -force .c; update; event generate .c <Control-Key-w>}
-check close [string equal [v {wm title .}] leanpdf] "title \"[v {wm title .}]\""
+check close [string equal [v {wm title .}] LeanPDF] "title \"[v {wm title .}]\""
 v {set ::leanpdf::autoAnswer {}}
 if {$saved} {
   set dt [vopen $target]
@@ -408,14 +414,17 @@ if {$saved} {
   set t [now]
   for {set k 1} {$k < $hp} {incr k} { v {.menubar.go invoke {Next page}} }
   waitPage [expr {$hp - 1}] $t 60000000
-  set pxAfter [pixelAt [expr {$hp - 1}] {*}$rb]
+  set sx [expr {[v [list image width $photo]] / double($pw)}]
+  set sy [expr {[v [list image height $photo]] / double($ph)}]
+  set scaled [lmap pos $rb factor [list $sx $sy $sx $sy] {expr {$pos * $factor}}]
+  set pxAfter [pixelAt [expr {$hp - 1}] {*}$scaled]
   check reopen-marks [expr {$nm >= 2 && [yellowish $pxAfter]}] "[ms $dt] ms; $nm saved marks; pixel at the highlight $pxAfter (before save $pxBefore); page at [v [list .c coords p[expr {$hp - 1}]]]; $rst"
   v {focus -force .c; update; event generate .c <Control-Key-w>}
 }
 rec target $target
 dumpLog
 rec hwm [hwm]
-v {set ::leanpdf::autoAnswer no}
+v {set ::leanpdf::autoAnswer dontsave}
 catch {send -async $::app {::leanpdf::emit quit}}
 rec result [expr {$ok ? "ok" : "FAIL"}]
 close $fh

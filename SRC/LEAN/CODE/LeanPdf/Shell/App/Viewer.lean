@@ -1055,47 +1055,8 @@ proc ::leanpdf::rrect {c x0 y0 x1 y1 r args} {
 # Translucent highlight fills (task 10.10; Tk Aqua has no stipples): a canvas image item showing
 # a photo filled with colour rgb (6 hex digits) at alpha a (2 hex digits), one photo per colour,
 # alpha and size, shared by every item of that size (search hits of one word, full lines).
-# Task 10.c1: Tk 9 takes `#RRGGBBAA` in `photo put`; Tk 8.6 (Ubuntu's tk-dev) does not (\"can't
-# parse color\") and has no `get -withalpha`. There the fill tiles a one-pixel RGBA PNG (built
-# here; Tk 8.6 reads PNG alpha and blends partly transparent photos on X11) with `copy -to`,
-# and `::leanpdf::pixel` reads a pixel back as a one-pixel PNG. Decided once, at start;
-# LEANPDF_TINT_PNG=1 forces the Tk 8.6 paths (the smoke test runs them on Aqua).
-set ::leanpdf::tintRgba [expr {![catch {
-  image create photo ::leanpdf::tintProbe -width 1 -height 1
-  ::leanpdf::tintProbe put {{#3874f25a}}
-}]}]
-catch {image delete ::leanpdf::tintProbe}
-set ::leanpdf::getAlpha [expr {![catch {
-  image create photo ::leanpdf::tintProbe -width 1 -height 1
-  ::leanpdf::tintProbe get 0 0 -withalpha
-}]}]
-catch {image delete ::leanpdf::tintProbe}
-if {[info exists ::env(LEANPDF_TINT_PNG)] && $::env(LEANPDF_TINT_PNG) eq \"1\"} {
-  set ::leanpdf::tintRgba 0; set ::leanpdf::getAlpha 0
-}
-# A PNG chunk: length, type, data, CRC-32 of type and data.
-proc ::leanpdf::pngChunk {type data} {
-  set td [encoding convertto iso8859-1 $type]$data
-  return [binary format I [string length $data]]$td[binary format I [zlib crc32 $td]]
-}
-# A one-pixel PNG (8-bit RGBA, colour type 6) of colour rgb (6 hex digits) at alpha a (2 hex
-# digits).
-proc ::leanpdf::rgbaPng {rgb a} {
-  scan $rgb$a %2x%2x%2x%2x r g b al
-  set px [binary format c5 [list 0 $r $g $b $al]]
-  return [binary format H* 89504e470d0a1a0a][::leanpdf::pngChunk IHDR [binary format IIc5 1 1 {8 6 0 0 0}]][::leanpdf::pngChunk IDAT [zlib compress $px]][::leanpdf::pngChunk IEND {}]
-}
-# Fills photo img (w x h) with colour rgb at alpha a.
 proc ::leanpdf::tintFill {img rgb a w h} {
-  if {$::leanpdf::tintRgba} {
-    $img put [list [list #$rgb$a]] -to 0 0 $w $h
-    return
-  }
-  set src ::leanpdf::tintpx_${rgb}_$a
-  if {[catch {image type $src}]} {
-    image create photo $src -format png -data [binary encode base64 [::leanpdf::rgbaPng $rgb $a]]
-  }
-  $img copy $src -to 0 0 $w $h -compositingrule set
+  $img put [list [list #$rgb$a]] -to 0 0 $w $h
 }
 proc ::leanpdf::tint {c x0 y0 x1 y1 rgb a tags} {
   set w [expr {$x1 - $x0}]; set h [expr {$y1 - $y0}]
@@ -1106,29 +1067,6 @@ proc ::leanpdf::tint {c x0 y0 x1 y1 rgb a tags} {
     ::leanpdf::tintFill $img $rgb $a $w $h
   }
   $c create image $x0 $y0 -anchor nw -image $img -tags $tags
-}
-# The pixel (x, y) of photo img as `R G B A` (smoke probes): Tk 9's `get -withalpha`; on Tk 8.6
-# the pixel written as a one-pixel PNG and decoded (IHDR colour type, inflated IDAT; with one
-# pixel every PNG filter leaves the bytes as they are).
-proc ::leanpdf::pixel {img x y} {
-  if {$::leanpdf::getAlpha} { return [$img get $x $y -withalpha] }
-  set d [$img data -format png -from $x $y [expr {$x + 1}] [expr {$y + 1}]]
-  if {[string range $d 1 3] ne \"PNG\"} { set d [binary decode base64 $d] }
-  set i 8; set idat {}; set ct 6
-  while {$i + 12 <= [string length $d]} {
-    binary scan $d @${i}Iua4 n t
-    set body [string range $d [expr {$i + 8}] [expr {$i + 7 + $n}]]
-    if {$t eq \"IHDR\"} { binary scan $body @9cu ct }
-    if {$t eq \"IDAT\"} { append idat $body }
-    incr i [expr {12 + $n}]
-  }
-  binary scan [zlib decompress $idat] @1cu* px
-  switch -- $ct {
-    0 { return [list [lindex $px 0] [lindex $px 0] [lindex $px 0] 255] }
-    4 { return [list [lindex $px 0] [lindex $px 0] [lindex $px 0] [lindex $px 1]] }
-    2 { return [concat [lrange $px 0 2] 255] }
-    default { return [lrange $px 0 3] }
-  }
 }
 # Deletes the tint photos no canvas item shows any more (after a redraw of the overlays).
 proc ::leanpdf::tintGc {} {
@@ -1691,14 +1629,10 @@ proc ::leanpdf::lyClick {x y} {
 bind .ol.ly <ButtonRelease-1> {::leanpdf::lyClick %x %y}
 foreach w {.ol.ly LyWheel} {
   bind $w <MouseWheel> {.ol.ly yview scroll [expr {%D > 0 ? -2 : 2}] units; break}
-  bind $w <Button-4> {.ol.ly yview scroll -2 units; break}
-  bind $w <Button-5> {.ol.ly yview scroll 2 units; break}
-  catch {
-    bind $w <TouchpadScroll> {
-      lassign [tk::PreciseScrollDeltas %D] ::leanpdf::tdx ::leanpdf::tdy
-      if {$::leanpdf::tdy != 0} { .ol.ly yview scroll [expr {-int($::leanpdf::tdy)}] pixels }
-      break
-    }
+  bind $w <TouchpadScroll> {
+    lassign [tk::PreciseScrollDeltas %D] ::leanpdf::tdx ::leanpdf::tdy
+    if {$::leanpdf::tdy != 0} { .ol.ly yview scroll [expr {-int($::leanpdf::tdy)}] pixels }
+    break
   }
 }
 bind .ol.th <ButtonRelease-1> {focus .ol.th; ::leanpdf::emit thClick [%W canvasy %y]}
@@ -1708,15 +1642,11 @@ bind .ol.th <Key-Return> {::leanpdf::emit thKey go; break}
 bind .ol.th <Key-KP_Enter> {::leanpdf::emit thKey go; break}
 bind .ol.th <FocusOut> {::leanpdf::emit thBlur}
 bind .ol.th <MouseWheel> {.ol.th yview scroll [expr {%D > 0 ? -2 : 2}] units; break}
-bind .ol.th <Button-4> {.ol.th yview scroll -2 units; break}
-bind .ol.th <Button-5> {.ol.th yview scroll 2 units; break}
-catch {
-  bind .ol.th <TouchpadScroll> {
-    lassign [tk::PreciseScrollDeltas %D] ::leanpdf::tdx ::leanpdf::tdy
-    lassign [.ol.th yview] ::leanpdf::tha ::leanpdf::thb
-    .ol.th yview moveto [expr {$::leanpdf::tha - $::leanpdf::tdy / double(max($::leanpdf::thH, 1))}]
-    break
-  }
+bind .ol.th <TouchpadScroll> {
+  lassign [tk::PreciseScrollDeltas %D] ::leanpdf::tdx ::leanpdf::tdy
+  lassign [.ol.th yview] ::leanpdf::tha ::leanpdf::thb
+  .ol.th yview moveto [expr {$::leanpdf::tha - $::leanpdf::tdy / double(max($::leanpdf::thH, 1))}]
+  break
 }
 .ol.t tag configure hover -background $::leanpdf::col(olHover)
 .ol.t tag configure cur -background $::leanpdf::col(olCur)
@@ -1769,8 +1699,6 @@ bind .ol.t <ButtonRelease-1> {::leanpdf::olClick %x %y}
 bind .ol.t <Motion> {::leanpdf::olHover %x %y}
 bind .ol.t <Leave> {.ol.t tag remove hover 1.0 end}
 bind .ol.t <MouseWheel> {.ol.t yview scroll [expr {%D > 0 ? -2 : 2}] units; break}
-bind .ol.t <Button-4> {.ol.t yview scroll -2 units; break}
-bind .ol.t <Button-5> {.ol.t yview scroll 2 units; break}
 ttk::frame .v
 # View modes (9.3): radio variables of the View and overflow menus; in the vertical modes every
 # change of the vertical view (keys, scroll bar, wheel) is reported once per idle moment as
@@ -1836,12 +1764,7 @@ proc ::leanpdf::step {axis dir what} {
 }
 # Wheel (9.2): the delta goes to Lean (`View.wheelStep`), which scrolls, accumulates small
 # deltas and turns the page after a push past the edge. Kinds: notch (%D in 1/120 notches,
-# Tk >= 8.7 everywhere and Windows), line (Tk 8.6 on macOS: %D in lines), pixel (Tk 9
-# <TouchpadScroll>, macOS trackpads).
-set ::leanpdf::wheelKind notch
-if {[tk windowingsystem] eq {aqua} && [package vcompare [package provide Tk] 8.7] < 0} {
-  set ::leanpdf::wheelKind line
-}
+# <MouseWheel>) and pixel (<TouchpadScroll>, both axes).
 proc ::leanpdf::wheel {axis kind d} {
   if {$d != 0} { ::leanpdf::emit wheel $axis $kind $d }
 }
@@ -1873,24 +1796,16 @@ bind . <Key-f> {::leanpdf::emit zoom fitpage}
 bind . <Key-w> {::leanpdf::emit zoom fitwidth}
 bind . <Key-r> {::leanpdf::emit rotate cw}
 bind . <Key-R> {::leanpdf::emit rotate ccw}
-bind .c <MouseWheel> {::leanpdf::wheel y $::leanpdf::wheelKind %D; break}
-bind .c <Shift-MouseWheel> {::leanpdf::wheel x $::leanpdf::wheelKind %D; break}
+bind .c <MouseWheel> {::leanpdf::wheel y notch %D; break}
+bind .c <Shift-MouseWheel> {::leanpdf::wheel x notch %D; break}
 bind .c <Control-MouseWheel> {::leanpdf::wheelZoom %D %x %y; break}
-bind .c <Button-4> {::leanpdf::wheel y notch 120; break}
-bind .c <Button-5> {::leanpdf::wheel y notch -120; break}
-bind .c <Shift-Button-4> {::leanpdf::wheel x notch 120; break}
-bind .c <Shift-Button-5> {::leanpdf::wheel x notch -120; break}
 # Tk 9 trackpads (macOS): pixel deltas; Shift is not needed, the gesture has both axes.
-catch {
-  bind .c <TouchpadScroll> {
-    lassign [tk::PreciseScrollDeltas %D] ::leanpdf::tdx ::leanpdf::tdy
-    ::leanpdf::wheel x pixel $::leanpdf::tdx
-    ::leanpdf::wheel y pixel $::leanpdf::tdy
-    break
-  }
+bind .c <TouchpadScroll> {
+  lassign [tk::PreciseScrollDeltas %D] ::leanpdf::tdx ::leanpdf::tdy
+  ::leanpdf::wheel x pixel $::leanpdf::tdx
+  ::leanpdf::wheel y pixel $::leanpdf::tdy
+  break
 }
-bind .c <Control-Button-4> {::leanpdf::wheelZoom 1 %x %y; break}
-bind .c <Control-Button-5> {::leanpdf::wheelZoom -1 %x %y; break}
 bind . <Control-o> {::leanpdf::emit openFile}
 bind . <Control-w> {::leanpdf::emit close}
 bind . <Control-q> {::leanpdf::emit quit}
@@ -4577,7 +4492,7 @@ def zoomChoose (st : IO.Ref State) (key : String) : App Unit := do
   | none => setStatus s!"internal: unknown zoom choice {key}"
 
 /-- Handles `wheel AXIS KIND D` (task 9.2): a wheel or trackpad delta `D` of kind `KIND`
-(`notch`, `line`, `pixel`; `View.WheelKind`) on axis `x` or `y`. `View.wheelStep` decides:
+(`notch`, `pixel`; `View.WheelKind`) on axis `x` or `y`. `View.wheelStep` decides:
 scroll within the page (small deltas accumulate), or, on the vertical axis after reaching the
 edge and pushing on past it by `View.wheelThreshold`, turn to the top of the next page (spread)
 or the bottom of the previous one, as the keys do. In the vertical modes the wheel only
@@ -4590,7 +4505,6 @@ def wheel (st : IO.Ref State) (axis kindS dS : String) : App Unit := do
   let some d := dS.toInt? | return
   let kind : View.WheelKind ← match kindS with
     | "notch" => pure .notch
-    | "line" => pure .line
     | "pixel" => pure .pixel
     | _ => return
   let isY := axis == "y"

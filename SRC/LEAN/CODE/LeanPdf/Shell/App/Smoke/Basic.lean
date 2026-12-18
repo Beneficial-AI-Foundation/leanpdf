@@ -510,7 +510,7 @@ def smokeMenu (st : IO.Ref State) (dir : String) : IO Unit := do
   invoke .selectAll
   out := out.push s!"status-select-all: {← status}"
   -- Wheel across pages (task 9.2), with generated Tk 9 `<MouseWheel>` events (%D in 1/120
-  -- notches), X11 Button-4/5 and Shift+wheel.
+  -- notches) and Shift+wheel.
   let wheelEv (pat : String) (d : Int) : IO Unit :=
     sendEvent ".c" pat ["-delta", toString d, "-x", "200", "-y", "200"]
   let yv : IO String := run [".c", "yview"]
@@ -558,12 +558,6 @@ def smokeMenu (st : IO.Ref State) (dir : String) : IO Unit := do
   let y2 ← yv
   out := out.push s!"y-frac: {first y0} {first y1} {first y2}"
   out := out.push s!"region-h: {(← st.get).regionH}"
-  -- X11 legacy wheel buttons (Tk 8.6; Tk 9 turns real wheel buttons into <MouseWheel>).
-  let b0 ← yv
-  sendEvent ".c" "<Button-5>" ["-x", "200", "-y", "200"]
-  let b1 ← yv
-  sendEvent ".c" "<Button-4>" ["-x", "200", "-y", "200"]
-  out := out.push s!"button-5-4: {first b0} {first b1} {first (← yv)}"
   -- Shift+wheel scrolls horizontally and never turns the page.
   let x0 ← xv
   wheelEv "<Shift-MouseWheel>" (-120)

@@ -17,12 +17,8 @@ executables `inspect`, `tests`, `fuzz`.
 **Tk stays out of the default build.** The shim is *not* an `extern_lib`: Lake links every
 `extern_lib` of a package into every executable, so `inspect`, `tests` and `fuzz` would need
 Tcl/Tk to link. Instead the shim is a custom `target tkShim` (an object file) attached only to
-the `viewer` executable through its `moreLinkObjs`, with the Tk link flags in that
-executable's `moreLinkArgs`. `lake build` (targets `LeanPdf`, `LeanPdfApp`, `inspect`) and
-`lake build tests fuzz` therefore neither compile the shim nor run `pkg-config` for it;
-only `lake build viewer` / `lake exe viewer` do. On a machine without Tk the link flags
-come out empty (silently) and building `viewer` fails at the shim's compile step with
-`pkg-config`'s message.
+the viewer executables through their `moreLinkObjs`. Lake probes for link flags when it
+loads the configuration. A missing Tk is only an error when building the shim.
 
 The pattern (pkg-config helper, macOS Homebrew keg paths, Linux system library directories
 behind Lean's sysroot) is copied from the sibling project bib-lean's `lakefile.lean` (same
@@ -77,11 +73,15 @@ def pkgConfig (args : Array String) (loud : Bool := false) : IO (Option (Array S
     if loud then IO.eprintln s!"could not run pkg-config: {e}"
     return none
 
-/-- The library search directories of the system C compiler (`cc -print-search-dirs`) plus
-Tk's `libdir`; only existing directories, resolved and deduplicated in order. Linux only
-(see `tkLinkArgs`). -/
+/-- Some distributions suffix the pkg-config name. Skip an older unsuffixed Tk. -/
+def tkPackage : IO (Option String) := do
+  for name in #["tk", "tk9.0"] do
+    if (← pkgConfig #["--atleast-version=9.0", name]).isSome then return some name
+  return none
+
+/-- Existing system library directories in compiler search order, without private Tk paths. -/
 def systemLibDirs : IO (Array String) := do
-  let mut cands : Array String := (← pkgConfig #["--variable=libdir", "tk"]).getD #[]
+  let mut cands : Array String := #[]
   try
     let out ← IO.Process.output { cmd := "cc", args := #["-print-search-dirs"] }
     for line in out.stdout.splitOn "\n" do
@@ -115,13 +115,25 @@ as `-Wl,-L<dir>` (searched **after** the toolchain's own directories, so `-lc`, 
 resolving to Lean's copies) and `--allow-shlib-undefined` lets the system Tk reference newer
 glibc symbol versions, resolved by the system glibc at run time. (bib-lean docs/SPIKES.md.)
 -/
-def tkLinkArgs : Array String := run_io do
-  let some libs ← pkgConfig #["--libs", "tk"] | return #[]
+def currentTkLinkArgs : IO (Array String) := do
+  let some name ← tkPackage | return #[]
+  let some libs ← pkgConfig #["--libs", name] | return #[]
   if Platform.isOSX || Platform.isWindows then
     return libs
   let libs := libs.map fun a => if a.startsWith "-L" && a.length > 2 then s!"-Wl,{a}" else a
   let dirs ← systemLibDirs
-  return libs ++ dirs.map (s!"-Wl,-L{·}") ++ #["-Wl,--allow-shlib-undefined"]
+  let mut args := libs
+  if let some (dir : String) := ((← pkgConfig #["--variable=libdir", name]).getD #[])[0]? then
+    if ← FilePath.isDir dir then
+      let path := (← IO.FS.realPath dir).toString
+      unless dirs.contains path do
+        unless args.contains s!"-Wl,-L{path}" do args := args.push s!"-Wl,-L{path}"
+        if (← IO.getEnv "LEANPDF_NO_TK_RPATH") != some "1" then
+          args := args.push s!"-Wl,-rpath,{path}"
+  return args ++ dirs.map (s!"-Wl,-L{·}") ++ #["-Wl,--allow-shlib-undefined"]
+
+/-- Capture the flags at configuration time for both executables and the stale-config check. -/
+def tkLinkArgs : Array String := run_io currentTkLinkArgs
 
 /-- The package version, read from the app's one version line `Menu.appVersion`
 (`SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean`, task 19.8): the About boxes show that constant, so
@@ -211,7 +223,14 @@ for PE/COFF. -/
 
 /-- The compiler of the C targets: `cc`, or Lean's bundled clang on Windows. -/
 def nativeCc : FetchM FilePath := do
-  if Platform.isWindows then getLeanCc else pure "cc"
+  if Platform.isWindows then return ← getLeanCc
+  let available ← try
+    let out ← IO.Process.output { cmd := "cc", args := #["--version"] }
+    pure (out.exitCode == 0)
+  catch _ => pure false
+  unless available do
+    error "A C compiler (cc) is required. See Requirements in README.md."
+  return "cc"
 
 /-- Extra weak (untraced) flags of the C targets: Lean's own C flags on Windows (without
 `-fPIC`), none elsewhere. -/
@@ -331,10 +350,16 @@ headers again). -/
 target tkShim pkg : FilePath := do
   let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "tk_shim.c"
   let oFile := pkg.buildDir / "c" / "tk_shim.o"
-  let some cflags ← pkgConfig #["--cflags", "tk"] (loud := true)
-    | error "tk_shim: Tcl/Tk development files not found by pkg-config (Debian/Ubuntu: \
-        apt-get install tk-dev; macOS: brew install tcl-tk; Windows: build Tcl/Tk 9.0.4 \
-        under MSYS2 CLANG64 and set PKG_CONFIG_PATH: job windows-viewer of .github/workflows/windows.yml)"
+  let missing := "tk_shim: Tk 9.0 is required. Install pkg-config and Tcl/Tk development files. \
+    Linux: SRC/TOOLS/build-tcltk.sh PREFIX and set PKG_CONFIG_PATH as printed. \
+    macOS: brew install tcl-tk. Windows: build Tcl/Tk under MSYS2 CLANG64 and set \
+    PKG_CONFIG_PATH as in windows-viewer in .github/workflows/windows.yml."
+  let some name ← tkPackage | error missing
+  let some cflags ← pkgConfig #["--cflags", name] | error missing
+  let flags ← currentTkLinkArgs
+  if flags.isEmpty then error missing
+  if flags != tkLinkArgs then
+    error "tk_shim: Tk link flags changed since Lake was configured. Run lake -R build viewer worker"
   if Platform.isWindows then
     let some env ← winClang64
       | error "tk_shim: no MSYS2 CLANG64 environment (set LEANPDF_CLANG64, e.g. C:/msys64/clang64)"

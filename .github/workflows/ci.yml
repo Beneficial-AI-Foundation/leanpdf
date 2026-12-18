@@ -16,6 +16,29 @@ permissions:
   contents: read
 
 jobs:
+  # Issue #15. No restored Lake cache or build dependencies from the runner.
+  source-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: ubuntu
+            image: ubuntu:24.04
+          - distro: arch
+            image: archlinux:latest
+    env:
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build from source in a fresh container
+        run: |
+          docker run --rm -e ELAN_INIT_REF -v "$PWD:/src" -w /src \
+            "${{ matrix.image }}" SRC/TOOLS/source-build.sh "${{ matrix.distro }}"
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -95,7 +118,7 @@ jobs:
   # Task 8.2a: the native viewer (Tcl/Tk shim, `lake build viewer`) builds and
   # passes its headless smoke test (SRC/TOOLS/viewer-smoke.sh under xvfb-run).
   # Separate job: the `build` job's default targets do not need Tk.
-  # ubuntu-24.04's tk-dev is Tk 8.6 (the shim builds against 8.6 and 9.0).
+  # Use the Linux release's pinned Tcl/Tk 9.0.4 for both viewer and wish.
   viewer:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -132,23 +155,48 @@ jobs:
           restore-keys: |
             lake-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
-      # tk provides wish (the viewer-corpus driver); qpdf and mutool are optional checks of
-      # saved files in both scripts. Ubuntu 24.04's tk-dev is Tk 8.6 (not 9): the viewer and
-      # the smoke test take that path (task 10.c1). fonts-urw-base35: the substitute fonts
-      # (SRC/LEAN/CODE/LeanPdf/Shell/Fonts.lean) the smoke's M9 case expects to paint the Add-text mark;
-      # x11-xserver-utils: xhost, for the 1l drive control's X server access list.
-      - name: Install Tk, Xvfb, fonts, qpdf and mutool
+      # The smoke test needs substitute fonts for Add-text and xhost for the drive control.
+      - name: Install Tcl/Tk build dependencies, Xvfb, fonts, qpdf and mutool
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends tk-dev tk xvfb xauth x11-xserver-utils \
-            fonts-urw-base35 qpdf mupdf-tools
-          dpkg-query -W -f '${Package} ${Version}\n' 'tk*-dev' fonts-urw-base35  || true
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config python3 curl \
+            libx11-dev libxft-dev zlib1g-dev xvfb xauth x11-xserver-utils fonts-urw-base35 qpdf mupdf-tools
+
+      - name: Read the pinned Tcl/Tk checksums
+        id: sources
+        run: |
+          python3 -I - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import tomllib
+          with open("veriapps-build.toml", "rb") as f:
+              pins = {s["name"]: s["sha256"] for s in tomllib.load(f)["source"]}
+          for name in ("tcl", "tk"):
+              print(f"{name}={pins[name]}")
+          PYTHON
+
+      # The build script hash is the recipe revision. Tcl/Tk embeds the installation prefix.
+      - name: Cache Tcl/Tk 9.0
+        id: tcltk
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ${{ runner.temp }}/tcltk
+          key: tcltk-ubuntu24-${{ runner.arch }}-${{ steps.sources.outputs.tcl }}-${{ steps.sources.outputs.tk }}-${{ hashFiles('SRC/TOOLS/build-tcltk.sh') }}
+
+      - name: Build Tcl/Tk from pinned sources
+        if: steps.tcltk.outputs.cache-hit != 'true'
+        run: SRC/TOOLS/build-tcltk.sh "$RUNNER_TEMP/tcltk"
+
+      - name: Use the same Tk for Lake and wish9.0
+        run: |
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/tcltk/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/tcltk/bin" >> "$GITHUB_PATH"
 
       # The smoke test's 1d case compares against the inspector's text. Task 17.4a: the smoke,
       # interleave and corpus scripts drive `viewer-test` (the viewer plus its test hooks, never
       # shipped); the smoke test checks the shipped `viewer` from outside.
       - name: Build viewer, viewer-test and inspector
-        run: lake build viewer viewer-test inspect worker
+        run: |
+          pkg-config --modversion tk
+          lake -R build viewer viewer-test inspect worker
 
       # Task 17.7: no camera, microphone or network symbol referenced by our code in the
       # built viewer and worker (object and call-site level; the static Lean runtime's own
@@ -182,7 +230,7 @@ jobs:
 
       # Task 12.6 / M8 on the pinned subset: every page of every pinned file through the
       # viewer, plus the three-paper session (SRC/TOOLS/viewer-corpus.sh, SRC/DOC/viewer-corpus.md).
-      # Report only for now: its timing thresholds were measured on macOS, not on a shared
+      # Report timing separately. The thresholds were measured on macOS, not on a shared
       # runner under Xvfb; the JSON is uploaded for comparison.
       - name: Viewer corpus run on the pinned subset (Xvfb)
         continue-on-error: true
@@ -191,6 +239,16 @@ jobs:
           mapfile -t pinned < <(python3 -I SRC/TOOLS/corpus/pinned.py --paths)
           env -u DISPLAY SRC/TOOLS/viewer-corpus.sh --no-build --timeout 600 \
             --json viewer-corpus.json "${pinned[@]}" 2>&1 | tee viewer-corpus.log
+
+      - name: Require all three reading sessions to pass
+        run: |
+          python3 -I - <<'PYTHON'
+          import json
+          with open("viewer-corpus.json") as f:
+              summary = json.load(f)["summary"]
+          if summary["session_ok"] != 3 or summary["session_runs"] != 3:
+              raise SystemExit("Expected three passing reading sessions")
+          PYTHON
 
       # actions/upload-artifact v4.6.2
       - name: Upload viewer corpus results
