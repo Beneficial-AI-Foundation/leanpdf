@@ -233,6 +233,11 @@ def allLimitKinds (_ : Unit) : List LimitKind :=
   "The document is protected by a password or by encryption LeanPDF cannot open (user password)."
 #guard pdfOpenMessage (.malformed 0 "no header") ==
   "This file is damaged or is not a PDF file (at byte 0: no header)."
+-- A lexer error reads as plain words, never as `LexErrorKind.badNumber`.
+#guard pdfOpenMessage (ObjParse.lexErr ⟨3, .badNumber⟩) ==
+  "This file is damaged or is not a PDF file (at byte 3: a number is not valid)."
+#guard pdfMessage (ObjParse.lexErr ⟨40, .unterminatedString⟩) ==
+  "The document is damaged (at byte 40: a string is not closed)."
 #guard pdfOpenMessage (.limitExceeded .inputBytes) ==
   "This file is larger than the 1 GiB limit for one file."
 #guard (Error.pageOutOfRange 3 1).message == "There is no page 4: the document has 1 page."

@@ -88,8 +88,32 @@ def refOk (n g : Int) : Bool := decide (1 ≤ n) && decide (0 ≤ g) && decide (
 /-- Offset of the token that `Lex.next bytes pos` would return (after whitespace). -/
 def tokStart (bytes : ByteArray) (pos : Nat) : Nat := Lex.skipWs bytes pos false
 
-/-- A lexer error as a core error, keeping its offset. -/
-def lexErr (e : LexError) : Error := .malformed e.offset s!"lexer: {reprStr e.kind}"
+/-- What a lexer error means, in plain words. The text is the detail of an `Error.malformed`,
+which the message table shows to people (`Api.pdfMessage`, `Api.pdfOpenMessage`), so it never
+names an internal identifier such as `LexErrorKind.badNumber`. -/
+def lexErrText : LexErrorKind → String
+  | .badNumber => "a number is not valid"
+  | .unterminatedString => "a string is not closed"
+  | .unterminatedHexString => "a hexadecimal string is not closed"
+  | .badHexDigit => "a hexadecimal string has a character that is not a hexadecimal digit"
+  | .badNameEscape => "a # in a name is not followed by two hexadecimal digits"
+  | .nulInName => "a name contains a zero byte"
+  | .unexpectedDelimiter => "unexpected ) or >"
+
+/-- Every `LexErrorKind`, for the checks of `lexErrText`. -/
+def allLexErrorKinds (_ : Unit) : List LexErrorKind :=
+  [.badNumber, .unterminatedString, .unterminatedHexString, .badHexDigit, .badNameEscape,
+   .nulInName, .unexpectedDelimiter]
+
+-- One text per kind, all different, none naming an internal identifier.
+#guard ((allLexErrorKinds ()).map lexErrText).eraseDups.length == 7
+#guard (allLexErrorKinds ()).all fun k =>
+  let m := lexErrText k
+  !m.isEmpty && (m.splitOn "LexErrorKind").length == 1 && (m.splitOn "LeanPdf").length == 1 &&
+  (m.splitOn "lexer").length == 1 && (m.splitOn (reprStr k)).length == 1
+
+/-- A lexer error as a core error, keeping its offset; the detail is `lexErrText`. -/
+def lexErr (e : LexError) : Error := .malformed e.offset (lexErrText e.kind)
 
 /-- A malformed-input error at the token `Lex.next bytes pos` starts at. -/
 def errAt (bytes : ByteArray) (pos : Nat) (msg : String) : Error :=
