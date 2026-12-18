@@ -282,7 +282,7 @@ def clampInto (lo hi s v : Rat) : Rat :=
   if hi - lo < s then lo else max lo (min v (hi - s))
 
 /-- The note icon's page-space box inside the page box `pb`: upper-left corner at a point
-anchor, right of the first quad's upper-right corner for a quad anchor; moved inside `pb`.
+anchor, old first-quad corner for smoke helpers pending migration; moved inside `pb`.
 `none` for a highlight. -/
 def Mark.iconBox (pb : Box) (m : Mark) : Option Box :=
   let place (x yTop : Rat) : Box :=
@@ -302,12 +302,15 @@ upper-right, lower-left, lower-right (the order PDF.js and Acrobat write and rea
 def Mark.quadPoints (m : Mark) : List Rat :=
   m.quads.flatMap fun b => [b.llx, b.ury, b.urx, b.ury, b.llx, b.lly, b.urx, b.lly]
 
+/-- Note icons by mark id, shared by painting, hit tests and serialization. -/
+abbrev Icons := Std.TreeMap Nat Box
+
 /-- The `/Rect` of the annotation (task 9.5b): the union of the quads, and for a note its
-icon box (the page box `pb` places the icon). -/
-def Mark.rect (pb : Box) (m : Mark) : Option Box :=
+icon box (from the page layout). -/
+def Mark.rect (icons : Icons) (m : Mark) : Option Box :=
   match m.kind with
   | .highlight qs => unionAll qs
-  | .note _ _ => m.iconBox pb
+  | .note _ _ => icons.get? m.id
   | _ => m.box
 
 /-! ## Store -/
@@ -325,6 +328,8 @@ structure Store where
   saved : List Nat := []
   /-- The saved marks as they are in the file (task 9.5g: what edits are compared with). -/
   base : List Mark := []
+  /-- Actual /Rect of saved /Text annotations, including legacy selection notes. -/
+  savedRects : Icons := ∅
   deriving Inhabited
 
 /-- Adds a mark of `kind` on `page` in `color`; returns the store and the new mark's id. -/
@@ -562,9 +567,6 @@ def Store.translate (s : Store) (id : Nat) (dx dy : Rat) : Store :=
 def Store.onPage (s : Store) (p : Nat) : List Mark :=
   (s.marks.filter (·.page == p)).toList
 
-/-- Note icons by mark id, shared by painting, hit tests and serialization. -/
-abbrev Icons := Std.TreeMap Nat Box
-
 -- Free vertical intervals in the margin, keyed by their bottom. Keep only those
 -- large enough for an icon, so finding and splitting a gap costs O(log n).
 private abbrev Gaps := Std.TreeMap Rat Rat (fun a b => compareOfLessAndEq a b)
@@ -586,7 +588,7 @@ private def takeGap (gaps : Gaps) (target : Rat) : Rat × Gaps :=
 no explicit rectangles to compute the placement for a new save. -/
 def Store.icons (s : Store) (pb : Box) (page : Nat)
     (fixed : Mark → Option Box := fun _ => none) : Icons := Id.run do
-  let ms := s.onPage page
+  let ms := (s.onPage page).mergeSort (fun a b => a.id ≤ b.id)
   let x := clampInto pb.llx pb.urx noteSize (pb.urx - 4 - noteSize)
   let right := min pb.urx (x + noteSize)
   let mut icons : Icons := ∅
@@ -614,6 +616,24 @@ def Store.icons (s : Store) (pb : Box) (page : Nat)
         icons := icons.insert m.id ⟨x, y, right, min pb.ury (y + noteSize)⟩
   return icons
 
+/-- Screen geometry reserves the rectangles that the renderer draws from the file. -/
+def Store.screenIcons (s : Store) (pb : Box) (page : Nat) : Icons :=
+  s.icons pb page fun m => s.savedRects.get? m.id
+
+/-- Compute a layout once per page of the document for bulk export. For screen display
+and previews, supply the saved rectangles. Sort by stable id since reopening inserts each
+comment immediately after its parent highlight, regardless of creation order. -/
+def Store.allIcons (s : Store) (box : Nat → Box) (fixed : Icons := ∅) : Icons := Id.run do
+  let mut pages : Std.TreeMap Nat (Array Mark) := ∅
+  for m in s.marks do
+    if m.isNote then pages := pages.insert m.page ((pages.getD m.page #[]).push m)
+  let mut result : Icons := ∅
+  for (page, notes) in pages do
+    let sub : Store := { marks := notes }
+    for (id, rect) in sub.icons (box page) page (fun m => fixed.get? m.id) do
+      result := result.insert id rect
+  return result
+
 /-- Whether box `b` contains the point `p` (borders included). -/
 def Box.contains (b : Box) (p : Pt) : Bool :=
   decide (b.llx ≤ p.x) && decide (p.x ≤ b.urx) && decide (b.lly ≤ p.y) && decide (p.y ≤ b.ury)
@@ -624,8 +644,9 @@ earlier ones; on the quads of a highlight with a comment (a note anchored to the
 the highlight. -/
 def Store.hitAt (s : Store) (pb : Box) (page : Nat) (pt : Pt) : Option Nat :=
   let ms := (s.onPage page).reverse
+  let icons := s.screenIcons pb page
   let icon := ms.find? fun m =>
-    (m.iconBox pb).any (Box.contains · pt) || m.box.any (Box.contains · pt)
+    (icons.get? m.id).any (Box.contains · pt) || m.box.any (Box.contains · pt)
   let quad := ms.find? fun m => m.quads.any (Box.contains · pt)
   -- On the quads of a commented highlight (a note anchored to exactly its quads, task 9.8)
   -- the highlight wins; the comment is reached through its icon.
@@ -947,10 +968,10 @@ private def lineNotes (a b : Box) : Store :=
 -- Quad points: upper-left, upper-right, lower-left, lower-right.
 #guard ((sample.find? 1).map Mark.quadPoints) ==
   some [100, 708, 166, 708, 100, 698, 166, 698, 100, 696, 111, 696, 100, 686, 111, 686]
-#guard ((sample.find? 1).bind (Mark.rect pb)) == some ⟨100, 686, 166, 708⟩
--- Note icons: at the point, right of the first quad, kept inside the page.
+#guard ((sample.find? 1).bind (Mark.rect (sample.icons pb 0))) == some ⟨100, 686, 166, 708⟩
+-- Note icons: at the point, in the right margin, kept inside the page.
 #guard ((sample.find? 2).bind (Mark.iconBox pb)) == some ⟨300, 380, 320, 400⟩
-#guard ((sample.find? 4).bind (Mark.iconBox pb)) == some ⟨111, 676, 131, 696⟩
+#guard (sample.icons pb 0).get? 4 == some ⟨588, 676, 608, 696⟩
 #guard (Mark.iconBox pb ⟨9, 0, .yellow, .note "" (.point ⟨605, 5⟩)⟩) == some ⟨592, 0, 612, 20⟩
 #guard ((sample.find? 1).bind (Mark.iconBox pb)).isNone
 -- The comment of a highlight: the note anchored to the same quads, on the same page.
@@ -960,12 +981,12 @@ private def lineNotes (a b : Box) : Store :=
 #guard sample.hitAt pb 0 ⟨310, 390⟩ == some 2
 #guard sample.hitAt pb 0 ⟨150, 700⟩ == some 1
 #guard sample.hitAt pb 0 ⟨105, 690⟩ == some 4
-#guard sample.hitAt pb 0 ⟨115, 680⟩ == some 4
+#guard sample.hitAt pb 0 ⟨595, 680⟩ == some 4
 #guard sample.hitAt pb 1 ⟨105, 690⟩ == some 3
 #guard sample.hitAt pb 0 ⟨500, 100⟩ == none
 -- A highlight's comment (same quads) does not hide the highlight; its icon selects it.
 #guard let s := (sample.addNote 1 .green "comment" (.quads [q2])).1
-  s.hitAt pb 1 ⟨105, 690⟩ == some 3 && s.hitAt pb 1 ⟨120, 690⟩ == some 5
+  s.hitAt pb 1 ⟨105, 690⟩ == some 3 && s.hitAt pb 1 ⟨595, 690⟩ == some 5
 -- Free text and ink (task 9.9): boxes from the Core layout, hit above highlights, edits.
 private def ed : Store :=
   let (s, _) := sample.add 0 .yellow (.freeText "Hi" ⟨100, 710⟩ 12 (255, 0, 0))
