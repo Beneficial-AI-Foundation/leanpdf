@@ -722,12 +722,12 @@ def daText (size : Nat) (c : Marks.Rgb) : String :=
 /-- One stroke as a `<gesture>` text: `x,y;x,y;…`. -/
 def gestureXml (st : List Pt) : String := ";".intercalate (st.map fun p => numsXml [p.x, p.y])
 
-/-- The XFDF element of mark `m` on a page with page box `pb`, dated `date`; `none` for a
+/-- The XFDF element of mark `m` using its computed icon layout, dated `date`; `none` for a
 highlight without quads. A highlight's `comment` (`Store.commentOf`) goes into its element as
 `<contents>` and a `<popup>` named `popupName` (task 9.11). -/
-def markXml (pb : Box) (date : String) (m : Mark) (comment : Option Mark := none) :
+def markXml (icons : Marks.Icons) (date : String) (m : Mark) (comment : Option Mark := none) :
     Option String :=
-  (m.rect pb).map fun r =>
+  (m.rect icons).map fun r =>
     let common := [("page", toString m.page), ("rect", boxXml r), ("color", m.color.hex),
       ("name", m.nm), ("flags", "print")] ++ (if date.isEmpty then [] else [("date", date)])
     let coords := if m.quads.isEmpty then [] else [("coords", numsXml m.quadPoints)]
@@ -780,10 +780,11 @@ def toXfdf (s : Store) (box : Nat → Option Box) (date : String) (href : Option
      | some h => "<f" ++ attrsXml [("href", h)] ++ "/>\n"
      | none => "")
   let ms := s.marks.toList
+  let icons := s.allIcons fun p => (box p).getD letter
   let comments := ms.filterMap s.commentOf
   let annots := ms.filterMap fun m =>
     if m.isNote && comments.any (·.id == m.id) then none
-    else markXml ((box m.page).getD letter) date m (s.commentOf m)
+    else markXml icons date m (s.commentOf m)
   head ++ "<annots>\n" ++ annots.foldl (fun acc x => acc ++ x ++ "\n") "" ++ "</annots>\n</xfdf>\n"
 
 -- The bound holds for a highlight with a comment and a note full of characters to escape.
