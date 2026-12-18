@@ -224,7 +224,7 @@ def smokeReopen (st : IO.Ref State) (dir : String) : IO Unit := do
   -- A click on the note's place (drawn by the renderer) opens its popup.
   if let some m := note then
     if let some bx := shownBox s0 then
-      if let some ib := m.iconBox bx then
+      if let some ib := (s0.marks.screenIcons bx m.page).get? m.id then
         if let some pos ← boxWindowPos st ib then k.clickAt pos
   discard <| run ["update", "idletasks"]
   let shown ← try run [".note.t", "get", "1.0", "end - 1 chars"] catch _ => pure "<none>"
@@ -255,6 +255,67 @@ def smokeReopen (st : IO.Ref State) (dir : String) : IO Unit := do
   IO.FS.writeFile (file "reopen.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["set", "::leanpdf::autoAnswer", "save"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.quit.label]
+
+-- #11. Append a pre-margin selection note to the edited fixture. Click the stored
+-- rectangle, then add comments on “Hello” and “safe” and check both sides of Save As.
+private def marginNotes (st : IO.Ref State) (file : String → String)
+    (hello safe second : Box) : IO String := do
+  let some doc := (← st.get).doc | return "no document"
+  let old : Box := ⟨second.urx, second.ury - 20, second.urx + 20, second.ury⟩
+  let some legacy := Save.toCore ((∅ : Marks.Icons).insert 100 old) "D:20261218000000Z"
+      ⟨100, 0, .yellow, .note "Legacy" (.quads [second])⟩ | return "no mark"
+  let .ok bytes := LeanPdf.Core.Write.Annots.writeMarks limits doc [legacy]
+    | return "legacy write"
+  IO.FS.writeBinFile (file "legacy.pdf") bytes
+  openPath st (file "legacy.pdf")
+  let click (b : Box) (id : Nat) (txt : String) : IO Bool := do
+    let some pos ← boxWindowPos st b | return false
+    (saveKit st).clickAt pos
+    discard <| run ["update", "idletasks"]
+    if (← run ["winfo", "exists", ".note"]) != "1" then return false
+    let body ← run [".note.t", "get", "1.0", "end - 1 chars"]
+    let selected := (← st.get).markSel
+    discard <| run [".note.b.save", "invoke"]
+    discard <| run ["destroy", ".note"]
+    return selected == some id && body == txt
+  let legacyHit ← click old 100 "Legacy"
+  let add (s : Marks.Store) (q : Box) (txt : String) :=
+    let (s, _) := s.add 0 .yellow (.highlight [q])
+    s.addNote 0 .yellow txt (.quads [q])
+  let (s, a) := add (← st.get).marks hello "First"
+  let (s, b) := add s safe "Second"
+  st.modify fun v => { v with marks := s }
+  repaint st
+  let check (pct : Nat) : IO Bool := do
+    discard <| run [".zoommenu", "invoke", s!"{pct}%"]
+    discard <| run ["update", "idletasks"]
+    let .ok ix ← pageIndex st 0 | return false
+    let v ← st.get
+    let some pb := shownBox v | return false
+    let icons := v.marks.screenIcons pb 0
+    let (some p, some q) := (icons.get? a, icons.get? b) | return false
+    unless (View.zoomPct v.shownZoom v.scaling - pct ≤ 1 &&
+        pct - View.zoomPct v.shownZoom v.scaling ≤ 1 && q.ury ≤ p.lly &&
+        !ix.cells.isEmpty) do return false
+    for (id, icon) in [(a, p), (b, q)] do
+      unless icon.urx == pb.urx - 4 && ix.cells.all (fun c => c.box.urx < icon.llx) do
+        return false
+      -- Check the actual Tk items, excluding the dashed anchor with the same mark id.
+      let (x, y, r, t) := canvasRect v pb icon
+      let [l, u, h, d] := ((← run [".c", "bbox", s!"m{id}&&note"]).splitOn " ").filterMap String.toInt?
+        | return false
+      unless (l - x.floor).natAbs ≤ 3 && (u - y.floor).natAbs ≤ 3 &&
+          (h - r.ceil).natAbs ≤ 3 && (d - t.ceil).natAbs ≤ 3 do return false
+    return (← click p a "First") && (← click q b "Second")
+  let before ← check 100
+  let target := file "margin.pdf"
+  withAutoPath target do discard <| run [".menubar.file", "invoke", Menu.Cmd.saveAs.label]
+  openPath st target
+  let saved ← st.get
+  let some pb := shownBox saved | return "no saved page"
+  let moved := (saved.marks.savedRects.get? 100).any fun r => r.urx == pb.urx - 4
+  let restored := saved.path == some target && saved.marks.isSaved a && saved.marks.isSaved b
+  return s!"{legacyHit} {before} {moved} {restored} {← check 100} {← check 125}"
 
 /-- Smoke steps of editing saved marks (`LEANPDF_VIEWER_SMOKE_MODE=edit`, task 9.5g) on the
 `text-annotated.pdf` left by `smokeReopen` (5 saved marks: highlights on `world`, `safe` and
@@ -346,6 +407,9 @@ def smokeEdit (st : IO.Ref State) (dir : String) : IO Unit := do
   let s3 ← st.get
   out := out.push s!"third: {s3.marks.marks.size} {s3.marks.dirty} {((s3.marks.find? wid).map (·.color.name))} {(cid.bind s3.marks.find?).isNone} {← k.px (ctr world)}"
   out := out.push s!"file-marks2: {← fileMarks path}"
+  let (some hello, some second) := (boxOf "hello", boxOf "second") |
+    throw (IO.userError "margin fixture words not found")
+  out := out.push s!"margin-notes: {← marginNotes st file hello safe second}"
   IO.FS.writeFile (file "edit.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
