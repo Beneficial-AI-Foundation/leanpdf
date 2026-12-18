@@ -296,6 +296,11 @@ ARM64). How the worker is confined on Windows, and what that does not cover:
   does not find. Tk 8.6 (Debian/Ubuntu `tk-dev`) is not supported: the viewer builds with it
   and CI runs the smoke test with Ubuntu 24.04's 8.6.14, but with Ubuntu 26.04's 8.6.16 five
   smoke groups fail, save and reopen among them.
+* **Linux viewer fonts.** If a page lists an unembedded font without an available substitute,
+  the viewer warns “Some text on this page may not be drawn.” For standard fonts such as
+  Helvetica, install `fonts-urw-base35` or `fonts-texgyre` on Debian or Ubuntu, or set
+  `LEANPDF_FONT_DIR` to a directory containing the substitute fonts. Restart the viewer.
+  For a Type 0 font, ask for a PDF with the font embedded.
 * On Windows: [MSYS2](https://www.msys2.org) with the CLANG64 packages (clang, make, pkgconf,
   zlib), for the worker's C file (without it the worker builds as a stub that always refuses
   to serve) and for building Tcl/Tk 9.0.4 and the Tk viewer

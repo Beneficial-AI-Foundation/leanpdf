@@ -82,7 +82,7 @@ check failed.
 | `link P N`, `link-answer copy\|cancel` | click link N of page P (a point of it no later link covers), answer the external-link sheet |
 | `outline N\|third\|last`, `outline-answer copy\|cancel` | activate an outline row; answer an external address |
 | `panel NAME`, `thumb N`, `attach-save I PATH`, `layer I` | sidebar panels |
-| `color NAME`, `tool NAME`, `note TEXT`, `note-at P X Y`, `note-left`, `note-save TEXT`, `note-close [TEXT]`, `select-mark first\|last`, `open-mark …`, `freetext P X Y TEXT`, `ink P X Y`, `escape` | marks |
+| `color NAME`, `tool NAME`, `note TEXT`, `note-at P X Y`, `note-left`, `note-save TEXT`, `note-close cancel\|away [TEXT]`, `select-mark first\|last`, `open-mark …`, `freetext P X Y TEXT`, `ink P X Y`, `escape` | marks |
 | `answer KEY…`, `saveurl PATH`, `openurl PATH`, `seedless`, `seeded` | script the dialogs; fail the IV random source |
 | `close`, `quit` | the close button (`closed`), the quit question (`quit`) |
 | `wheel DY N`, `wheel-turn DY` | N precise wheel events of DY points; events until the page turns |
@@ -129,7 +129,7 @@ last_ms policy visible-windows cursor doc-title`, `enabled:CMD`, `radio:CMD`, `l
 | 1q r4 | ported | the view-mode drop-down follows the View menu and the other way round |
 | 1r savedlg | ported | Save As proposes STEM-annotated.pdf, refuses a folder, adds the extension; the XFDF export refuses a folder |
 | 1s opensettings | ported | /OpenAction XYZ, R2L, TwoColumnRight, a named destination, JavaScript not run, ViewerPreferences (window title), /PageMode UseThumbs / UseNone, defaults again; /FullScreen skipped |
-| 1t noteclose | ported | an empty new note goes, a typed one stays, a stored text survives a close without Save, an empty highlight comment goes |
+| 1t noteclose | ported | Cancel discards a new draft, clicking away keeps typed text, a stored text survives a close without Save, an empty highlight comment goes |
 | 1u thumbs | ported | the panel, a click jumps (history), rotation; thumbperf: the corpus timings are macos-corpus.sh's |
 | 1v attach | ported | listed, saved exactly, the opened document refused as a target |
 | 1w layers | ported | /UseOC, toggling re-renders, toggling back |

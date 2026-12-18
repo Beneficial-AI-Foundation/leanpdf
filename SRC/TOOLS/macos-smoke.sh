@@ -588,7 +588,7 @@ EOF
 run_session c1hx "$work/c1hx.txt"
 fi
 
-# 1t (Tk 1t): closing a note without Save: an empty new note goes, a typed one is saved, a
+# 1t (Tk 1t): closing a note without Save: Cancel discards, a click away keeps typed text, a
 # stored text stays; an empty highlight comment goes, the highlight stays.
 if wanted "1t note"; then
 case_begin "1t noteclose"
@@ -597,22 +597,29 @@ fixture text3 $OUT/n.pdf
 open $OUT/n.pdf
 note-at 1 300 500
 expect note-open = 1
-note-close
+note-close away
 expect marks = 0
 expect pill = empty note removed
 note-at 1 300 500
-note-close typed
+note-close cancel discard this draft
+expect marks = 0
+expect note-open = 0
+expect dirty = 0
+expect pill = note discarded
+note-at 1 300 500
+note-close away typed
+expect pill = note saved (5 characters)
 expect marks = 1
 expect last-mark ~ typed
 open-mark last
 expect note-open = 1
-note-close changed but not saved
+note-close cancel changed but not saved
 expect last-mark ~ typed
 dblclick 1 0
 cmd highlight
 cmd addNote
 expect note-open = 1
-note-close
+note-close cancel
 expect kinds = NH
 EOF
 run_session c1t "$work/c1t.txt"

@@ -92,8 +92,8 @@
 #      (hiding, DisplayDocTitle, R2L, FullScreen, FitWindow/CenterWindow), then a file without
 #      settings opens in the defaults again (9.r8);
 #   1t. closing a note popup without Save (LEANPDF_VIEWER_SMOKE_MODE=noteclose): Escape in the
-#      text widget, Cancel and the window's close button delete an empty new note (no icon
-#      left), save the typed text of a new one, keep a stored text; an empty highlight comment
+#      text widget, Cancel and the window's close button discard a new note (typed or empty),
+#      switching to another popup saves typed text, and stored text stays; an empty highlight comment
 #      goes, the highlight stays (9.r12);
 #   1u. the thumbnails panel (LEANPDF_VIEWER_SMOKE_MODE=thumbs) on generated files: view buttons
 #      per content, lazy rendering, click / keyboard / highlight following the main view, the
@@ -366,6 +366,69 @@ run_viewer "$work/out-odd" "$work/$odd"
 grep -qxF "title: $odd - page 2/2 - LeanPDF" "$work/out-odd/state.txt" \
   || { echo "FAIL: odd file name not shown verbatim" >&2; fail=1; }
 echo "odd name: $(grep '^title:' "$work/out-odd/state.txt")"
+case_begin "25.3 persistent page font warning"
+# A receipt with unembedded Helvetica, then a page using an embedded TrueType font.
+receipt="$work/$(printf '%0116d' 0).pdf"
+python3 -I -c '
+import sys
+font = open("SRC/TEST/fonts/tiny.ttf", "rb").read()
+objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>"]
+for i, text in enumerate([b"Total 30.00", b"A"]):
+    c = b"BT /F 18 Tf 72 700 Td (" + text + b") Tj ET\n"
+    objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+                b"/Resources << /Font << /F %d 0 R >> >> >>" % (4 + 2*i, 7 + i))
+    objs.append(b"<< /Length %d >>\nstream\n" % len(c) + c + b"endstream")
+objs += [b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+         b"<< /Type /Font /Subtype /TrueType /BaseFont /Tiny /FirstChar 65 /LastChar 65 "
+         b"/Widths [600] /Encoding /WinAnsiEncoding /FontDescriptor 9 0 R >>",
+         b"<< /Type /FontDescriptor /FontName /Tiny /Flags 32 /FontBBox [0 0 600 800] "
+         b"/ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 10 0 R >>",
+         b"<< /Length %d /Length1 %d >>\nstream\n" % (len(font), len(font)) + font + b"\nendstream"]
+out = bytearray(b"%PDF-1.4\n")
+offs = []
+for i, body in enumerate(objs, start=1):
+    offs.append(len(out))
+    out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+x = len(out)
+out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+open(sys.argv[1], "wb").write(out)
+' "$receipt"
+# Supply a real test program under the expected alias, independent of the host fonts.
+mkdir -p "$work/fonts"
+cp SRC/TEST/fonts/tiny.pfb "$work/fonts/NimbusSans-Regular.pfb"
+for subst in 0 1; do
+  d="$work/out-warning-$subst"
+  LEANPDF_SUBST_FONTS="$subst" LEANPDF_FONT_DIR="$work/fonts" LEANPDF_VIEWER_SMOKE_MODE=fontWarning \
+    run_viewer "$d" "$receipt"
+  cat "$d/warning.txt"
+  python3 -I -c '
+import sys
+enabled = sys.argv[2] == "1"
+lines = open(sys.argv[1]).read().splitlines()
+assert len(lines) == 7, lines
+for step, line in zip("open find zoom status embedded return narrow".split(), lines):
+    info, msg, status = line.split("|", 2)
+    name, page, found, packed, w, h, rw, rh = info.split()
+    assert name == step and int(page) == (step == "embedded"), line
+    assert (found == "true") == enabled, line
+    assert "no substitute" not in status and "Some text" not in status, line
+    if step == "find": assert "hit 1/1" in status, line
+    if step == "status": assert status == "another message", line
+    if enabled or step == "embedded":
+        assert packed == "false" and not msg, line
+    else:
+        assert packed == "true" and msg.startswith("Some text on this page"), line
+        assert "Helvetica" in msg and "LEANPDF_FONT_DIR" in msg, line
+        if sys.platform.startswith("linux"):
+            assert "fonts-urw-base35" in msg and "fonts-texgyre" in msg, line
+            assert int(w) == (640 if step == "narrow" else 1200), line
+        assert 0 < int(rw) <= int(w) and 0 < int(rh) <= int(h), line
+' "$d/warning.txt" "$subst" || fail=1
+done
+
 
 case_begin "1d text/select/search"
 # 1d. Selection, copy and search (task 8.2c) on a generated two-page text PDF (Helvetica):
@@ -2246,7 +2309,7 @@ sys.exit(1 if errs else 0)
 case_begin "1t noteclose"
 # 1t. Closing a note popup without Save (task 9.r12, LEANPDF_VIEWER_SMOKE_MODE=noteclose,
 #     `Viewer.Smoke.smokeNoteClose`) on the text PDF: a new note + Escape (focus in the text widget)
-#     -> no note, no icon; a new note + typed text + Escape -> kept with the typed text; that
+#     -> no note, no icon; typed draft + Escape -> removed, switching notes saves the draft; that
 #     note saved, reopened by a click, cleared + Escape -> kept with its text, still saved; an
 #     empty saved note reopened + Escape -> removed, an unsaved change (`*`); an empty
 #     highlight comment + Escape -> the comment goes, the highlight stays; white space only
@@ -2263,7 +2326,10 @@ v = dict(l.split(": ", 1) for l in lines if ": " in l)
 want = {
     "menu-open": "notes=1 icons=true popup=1  focus=.note.t",
     "menu-esc": "notes=0 icons=false popup=0 ",
-    "typed-esc": "notes=1 icons=true popup=0 typed text",
+    "typed-esc": "notes=0 icons=false popup=0 <gone> dirty=false star=false status=note discarded",
+    "undo-cancel": "notes=1 icons=true popup=0 ",
+    "redo-cancel": "notes=0 icons=false popup=0 <gone>",
+    "switch-typed": "notes=2 icons=true popup=1 typed text status=note saved (10 characters)",
     "saved-clear-esc": "notes=1 icons=false popup=0 typed text shown=typed text dirty=false star=false",
     "saved-empty-before": "notes=2 icons=false popup=0  star=false",
     "saved-empty-open": "1",
@@ -2272,14 +2338,14 @@ want = {
     "comment-esc": "notes=1 icons=false popup=0 <gone> highlight=true",
     "selection-blank-esc": "notes=1 icons=false popup=0 <gone>",
     "cancel-empty": "notes=1 icons=false popup=0 <gone>",
-    "cancel-typed": "notes=2 icons=true popup=0 via cancel",
-    "wm-empty": "notes=2 icons=true popup=0 <gone>",
-    "wm-typed": "notes=3 icons=true popup=0 via close",
-    "switch": "notes=4 icons=true popup=1 <gone> other=true for=true",
-    "switch-esc": "notes=3 icons=true popup=0 <gone>",
-    "deleted-open": "notes=3 icons=true popup=0 <gone>",
-    "stale-close": "notes=3 icons=true popup=0 ",
-    "texts": "[typed text, via cancel, via close]",
+    "cancel-typed": "notes=1 icons=false popup=0 <gone> status=note discarded",
+    "wm-empty": "notes=1 icons=false popup=0 <gone>",
+    "wm-typed": "notes=1 icons=false popup=0 <gone> status=note discarded",
+    "switch": "notes=2 icons=true popup=1 <gone> other=true for=true",
+    "switch-esc": "notes=1 icons=false popup=0 <gone>",
+    "deleted-open": "notes=1 icons=false popup=0 <gone>",
+    "stale-close": "notes=1 icons=false popup=0 ",
+    "texts": "[typed text]",
 }
 import os, re
 if os.environ.get("LEANPDF_SMOKE_BG") == "1":  # no keyboard focus in background mode
@@ -2801,7 +2867,7 @@ case_begin "10.6 dismiss"
 #     and Add text pop-overs stay on presses inside them and on the page, close on a press
 #     elsewhere and on Escape (tool / mode stay on); the colour picker closes on a press off
 #     the page; a note popup closes on a press on the page keeping its typed text (9.r12) and,
-#     empty, on Escape in the main window (the note goes).
+#     on Escape in the main window (the typed draft goes).
 LEANPDF_SUBST_FONTS=0 LEANPDF_VIEWER_SMOKE_MODE=dismiss run_viewer "$work/out-dismiss" "$work/text.pdf" || true
 cat "$work/out-dismiss/dismiss.txt" 2>/dev/null | cut -c1-160 || true
 python3 -I -c '

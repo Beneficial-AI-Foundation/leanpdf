@@ -15,7 +15,7 @@ a header is silent the text says so. When this text and a header differ, the hea
 |---|---|---|---|
 | `leanpdf_core.h` | `leanpdf_core.c` | Document layer over the confined worker: open, reference counting, page geometry, open settings, asynchronous requests (render, page index, links, outline, labels, attachments, attachment bytes, layers), cancel; the sidebar's rules (11.3d2); the test-only in-process render | `tests/core_test.c` (144 checks) |
 | `leanpdf_view.h` | `leanpdf_view.c` | View and chrome logic: zoom, rotation, re-anchoring, spreads and layout, zoom and view-mode drop-downs, page field, commands, menus, key table, toolbar, enabled states, cursor; wheel step, page text, history, page → screen (11.3c2) | `tests/view_test.c` (314) |
-| `leanpdf_marks.h` | `leanpdf_marks.c` | Marks store (highlight, note, free text, ink) with undo/redo, Save (incremental update bytes), XFDF import and export, dialog texts; tool, bubble and pop-over rules (11.3e1); the preview, status texts and dialog helpers (11.3e2) | `tests/marks_test.c` (167) |
+| `leanpdf_marks.h` | `leanpdf_marks.c` | Marks store (highlight, note, free text, ink) with undo/redo, Save (incremental update bytes), XFDF import and export, dialog texts; tool, bubble and pop-over rules (11.3e1); the preview, status texts and dialog helpers (11.3e2) | `tests/marks_test.c` (171) |
 | `leanpdf_select.h` | `leanpdf_select.c` | Text selection, copy and search over a page's index; pointer, links and the search allowance (11.3d1) | `tests/select_test.c` (70) |
 
 The Lean side is `SRC/LEAN/CODE/LeanPdf/Shell/Ffi.lean`, `Ffi/V2.lean`, `Ffi/Flat.lean`, `Ffi/Sidebar.lean`,
@@ -269,7 +269,7 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_marks_list` / `leanpdf_marks_list_all` / `leanpdf_free_mark_list` | The marks of a page / of every page |
 | `leanpdf_marks_hit_at` | The topmost mark under a page point (note icons first); 0 none |
 | `leanpdf_marks_note_anchor` | Where a new note anchors (`Marks.noteAnchor`: the clicked point, the selection's quads, or none) |
-| `leanpdf_marks_note_close` | What closing a note popup without Save does: keep, save the text shown, or delete |
+| `leanpdf_marks_note_close` | Pass `LEANPDF_NOTE_CANCEL` to discard a new draft or `LEANPDF_NOTE_AWAY` to keep nonblank draft text. Both preserve stored text. |
 | `leanpdf_marks_add_highlight` / `_add_note` / `_add_comment` / `_add_free_text` / `_add_ink` / `_add_stroke` | Add a mark (each one undo step; a comment reuses a highlight's existing note; a stroke joins a drawing) |
 | `leanpdf_marks_set_text` / `_recolor` / `_set_rgb` / `_set_size` / `_set_opacity` / `_translate` | Edit a mark; `merge` joins the current slider drag's undo step |
 | `leanpdf_marks_seal` | Close the open merge step (slider released) |
@@ -535,8 +535,12 @@ it. A document's `/PageMode /FullScreen` enters full screen on open with the not
   quads). The C API supplies the rectangle used for drawing, clicks and editor placement.
   Point notes stay at their point. Selection notes and highlight comments sit 4 page units
   inside the right edge, moving down to avoid other icons or up if space runs out below.
-  Older saved selection notes keep their stored rectangle until resaved. The editor is an `NSPopover` with Delete, Cancel and Save (⌘Return); closing it
-  without Save follows `leanpdf_marks_note_close`.
+  Older saved selection notes keep their stored rectangle until resaved.
+  The note editor is an `NSPopover` with Delete, Cancel and Save (⌘Return); closing it
+  without Save follows `leanpdf_marks_note_close`. Cancel, Escape and ⌘. remove a note without
+  stored text, including any draft, and report `note discarded`. Clicking outside the editor
+  saves a nonblank draft to the new note or removes an empty one. Either way, if the note
+  already had text, its original text survives and the edits are dropped.
 * **Edit**: a click on a mark selects it; free text and drawings move by dragging; a double click
   edits a text box in place (Escape or a click elsewhere commits); a drawing session's strokes are
   one mark; a slider drag is one undo step. Delete removes the selected mark (a highlight's comment

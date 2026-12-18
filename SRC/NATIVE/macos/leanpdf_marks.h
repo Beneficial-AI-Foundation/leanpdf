@@ -184,6 +184,9 @@ enum {
     LEANPDF_ANCHOR_POINT = 2  /* the clicked point */
 };
 
+/** Why the editor closed. Only AWAY can save a new draft. */
+enum { LEANPDF_NOTE_CANCEL = 0, LEANPDF_NOTE_AWAY = 1 };
+
 /** Closing a note popup without Save (leanpdf_marks_note_close). */
 enum { LEANPDF_NOTE_KEEP = 0, LEANPDF_NOTE_SAVE = 1, LEANPDF_NOTE_DELETE = 2 };
 
@@ -225,9 +228,9 @@ uint64_t leanpdf_marks_hit_at(leanpdf_marks *m, size_t page, double x, double y)
     LEANPDF_ANCHOR_*; -1 on bad numbers. Needs no store. */
 int leanpdf_marks_note_anchor(const leanpdf_box *sel, size_t sel_count, const leanpdf_point *click);
 
-/** What closing note `id`'s popup without Save does when it shows `shown`: LEANPDF_NOTE_KEEP,
+/** For LEANPDF_NOTE_CANCEL or LEANPDF_NOTE_AWAY and the text shown, return LEANPDF_NOTE_KEEP,
     _SAVE (call leanpdf_marks_set_text with `shown`) or _DELETE (leanpdf_marks_delete). */
-int leanpdf_marks_note_close(leanpdf_marks *m, uint64_t id, const char *shown);
+int leanpdf_marks_note_close(leanpdf_marks *m, uint64_t id, int kind, const char *shown);
 
 /* ---- Edits (each one undo step; 0 on success, -1 with *error) ------------------------ */
 

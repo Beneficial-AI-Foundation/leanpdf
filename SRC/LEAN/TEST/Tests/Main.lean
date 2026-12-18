@@ -50,6 +50,7 @@ import Tests.Effect
 import Tests.WorkerEffect
 import Tests.InspectEffect
 import Tests.SaveRoles
+import Tests.NoteCancel
 import Tests.PrevCycleBudget
 import Tests.UriShown
 
@@ -121,6 +122,7 @@ def suites : List Suite :=
     { name := "worker-effect", run := LeanPdf.Tests.WorkerEffect.run },
     { name := "inspect-effect", run := LeanPdf.Tests.InspectEffect.run },
     { name := "save-roles", run := LeanPdf.Tests.SaveRoles.run },
+    { name := "note-cancel", run := LeanPdf.Tests.NoteCancel.run },
     { name := "prev-cycle-budget", run := LeanPdf.Tests.PrevCycleBudget.run },
     { name := "worker-stop", run := LeanPdf.Tests.WorkerStop.run },
     { name := "uri-shown", run := LeanPdf.Tests.UriShown.run } ]

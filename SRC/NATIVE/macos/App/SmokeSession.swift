@@ -331,7 +331,12 @@ import UniformTypeIdentifiers
             check(ok, "two right-margin comments clear of text and individually clickable")
             waitIdle()
         case "note": note(rest(line, after: 1))
-        case "note-close": noteClose(rest(line, after: 1))
+        case "note-close":
+            guard let kind = NoteCloseKind(rawValue: a.first ?? "") else {
+                check(false, "note-close cancel|away [TEXT]")
+                return
+            }
+            noteClose(kind, shown: rest(line, after: 2))
         case "note-at": noteAt(a)
         case "note-left": noteLeft()
         case "note-save":
@@ -925,9 +930,9 @@ import UniformTypeIdentifiers
         waitIdle()
     }
 
-    private func noteClose(_ shown: String) {
+    private func noteClose(_ kind: NoteCloseKind, shown: String) {
         check(pages.marks.noteOpen != nil, "no note editor open")
-        timed("note close") { pages.marks.noteCloseWithoutSave(shown) }
+        timed("note close") { pages.marks.noteCloseWithoutSave(kind, shown: shown) }
         wc.updateChrome()
         waitIdle()
     }

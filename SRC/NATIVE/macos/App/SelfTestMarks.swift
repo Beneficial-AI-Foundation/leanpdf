@@ -213,8 +213,8 @@ extension SelfTest {
         let count = m.state.mark_count
         mc.addNote(at: nil)
         check(m.state.mark_count == count && mc.noteOpen == c.id, "Comment on a commented highlight opens its comment")
-        mc.noteCloseWithoutSave("a comment")
-        check(m.find(c.id)?.text == "a comment", "closing an unchanged comment keeps it")
+        mc.noteCloseWithoutSave(.cancel, shown: "changed draft")
+        check(m.find(c.id)?.text == "a comment", "cancelling edits keeps the stored comment")
 
         // The Highlight tool: a selection is highlighted on release; Escape keeps the tool.
         mc.tool(Int32(LEANPDF_TOOL_HIGHLIGHT.rawValue))
@@ -268,7 +268,7 @@ extension SelfTest {
             mc.pointerUp(at: v)
             guard mc.markSel == comment.id, mc.noteOpen == comment.id,
                   mc.noteEditor.text == comment.text else { return false }
-            mc.noteCloseWithoutSave(comment.text)
+            mc.noteCloseWithoutSave(.cancel, shown: comment.text)
         }
         return true
     }
@@ -297,16 +297,25 @@ extension SelfTest {
         check(n.isNote && n.quads.isEmpty && n.point.map { near($0.x, click.x, 1e-3) && near($0.y, click.y, 1e-3) } == true,
               "the note is anchored at the clicked point")
         // Closing a new note without text deletes it (Store.onUnsavedClose).
-        mc.noteCloseWithoutSave("")
+        mc.noteCloseWithoutSave(.away, shown: "")
         check(m.find(id) == nil, "an empty new note closed without Save is removed")
         mc.addNote(at: empty)
+        if let draft = mc.noteOpen {
+            mc.noteEditor.text = "discard on escape"
+            check(mc.escape() && mc.noteOpen == nil && m.find(draft) == nil && mc.noteEditor.text.isEmpty,
+                  "Escape discards a new draft")
+        } else {
+            check(false, "no editor for the Escape test")
+        }
+        mc.addNote(at: empty)
         if let id2 = mc.noteOpen {
-            mc.noteCloseWithoutSave("typed, not saved")
+            mc.noteCloseWithoutSave(.away, shown: "typed, not saved")
             check(m.find(id2)?.text == "typed, not saved", "a new note's typed text is kept when it closes")
             // Escape closes the note editor first (the topmost transient).
             mc.openNote(id2)
-            mc.noteEditor.text = "typed, not saved"
-            check(mc.escape() && mc.noteOpen == nil, "Escape closes the note editor")
+            mc.noteEditor.text = "edits"
+            check(mc.escape() && mc.noteOpen == nil && m.find(id2)?.text == "typed, not saved",
+                  "Escape closes the note editor and keeps the stored text")
             mc.deleteMark(id2)
         }
     }
