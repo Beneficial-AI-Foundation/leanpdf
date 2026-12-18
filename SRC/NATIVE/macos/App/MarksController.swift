@@ -111,7 +111,7 @@ struct MarkClip {
         bubble.onButton = { [weak self] b, arg in self?.bubbleButton(b, arg) }
         picker.onButton = { [weak self] b, arg in self?.bubbleButton(b, arg) }
         noteEditor.onSave = { [weak self] text in self?.noteSave(text) }
-        noteEditor.onClose = { [weak self] shown in self?.noteCloseWithoutSave(shown) }
+        noteEditor.onClose = { [weak self] kind, shown in self?.noteCloseWithoutSave(kind, shown: shown) }
         noteEditor.onDelete = { [weak self] in
             guard let self, let id = self.noteOpen else { return }
             self.noteEditor.close()
@@ -492,20 +492,19 @@ struct MarkClip {
         onChange?()
     }
 
-    /// The note editor closed without Save (Escape, ⌘., a click away; Viewer.noteClose):
-    /// Store.onUnsavedClose keeps the stored text, saves a new note's typed text, or deletes an
-    /// empty note (a highlight's comment goes, the highlight stays).
-    func noteCloseWithoutSave(_ shown: String) {
+    /// Explicit cancellation discards a new draft. Only a click away can commit it.
+    func noteCloseWithoutSave(_ kind: NoteCloseKind, shown: String) {
         guard let id = noteOpen, let m = model else { return }
-        noteEditor.close()
         noteOpen = nil
-        switch m.noteClose(id, shown: shown) {
+        noteEditor.close()
+        noteEditor.text = ""
+        switch m.noteClose(id, kind: kind, shown: shown) {
         case Int32(LEANPDF_NOTE_SAVE):
             _ = m.setText(id, shown)
             status("note saved (\(shown.count) characters)")
         case Int32(LEANPDF_NOTE_DELETE):
             deleteMark(id)
-            status("empty note removed")
+            status(kind == .cancel ? "note discarded" : "empty note removed")
         default:
             if m.find(id) != nil { status("note edits discarded") }
         }
@@ -940,7 +939,7 @@ struct MarkClip {
             opened |= UInt32(LEANPDF_TRANSIENT_ED_POP)
         }
         let closes = leanpdf_marks_escape_closes(opened)
-        if closes & UInt32(LEANPDF_TRANSIENT_NOTE) != 0 { noteCloseWithoutSave(noteEditor.text) }
+        if closes & UInt32(LEANPDF_TRANSIENT_NOTE) != 0 { noteCloseWithoutSave(.cancel, shown: noteEditor.text) }
         if closes & UInt32(LEANPDF_TRANSIENT_PICKER) != 0 { ui.picker = 0 }
         if closes & UInt32(LEANPDF_TRANSIENT_HL_POP) != 0 { ui.popover = 0 }
         if closes & UInt32(LEANPDF_TRANSIENT_ED_POP) != 0 { ui.ed_pop = 0 }

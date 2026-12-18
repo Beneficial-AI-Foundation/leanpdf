@@ -92,8 +92,8 @@
 #      (hiding, DisplayDocTitle, R2L, FullScreen, FitWindow/CenterWindow), then a file without
 #      settings opens in the defaults again (9.r8);
 #   1t. closing a note popup without Save (LEANPDF_VIEWER_SMOKE_MODE=noteclose): Escape in the
-#      text widget, Cancel and the window's close button delete an empty new note (no icon
-#      left), save the typed text of a new one, keep a stored text; an empty highlight comment
+#      text widget, Cancel and the window's close button discard a new note (typed or empty),
+#      switching to another popup saves typed text, and stored text stays; an empty highlight comment
 #      goes, the highlight stays (9.r12);
 #   1u. the thumbnails panel (LEANPDF_VIEWER_SMOKE_MODE=thumbs) on generated files: view buttons
 #      per content, lazy rendering, click / keyboard / highlight following the main view, the
@@ -2308,7 +2308,7 @@ sys.exit(1 if errs else 0)
 case_begin "1t noteclose"
 # 1t. Closing a note popup without Save (task 9.r12, LEANPDF_VIEWER_SMOKE_MODE=noteclose,
 #     `Viewer.Smoke.smokeNoteClose`) on the text PDF: a new note + Escape (focus in the text widget)
-#     -> no note, no icon; a new note + typed text + Escape -> kept with the typed text; that
+#     -> no note, no icon; typed draft + Escape -> removed, switching notes saves the draft; that
 #     note saved, reopened by a click, cleared + Escape -> kept with its text, still saved; an
 #     empty saved note reopened + Escape -> removed, an unsaved change (`*`); an empty
 #     highlight comment + Escape -> the comment goes, the highlight stays; white space only
@@ -2325,7 +2325,10 @@ v = dict(l.split(": ", 1) for l in lines if ": " in l)
 want = {
     "menu-open": "notes=1 icons=true popup=1  focus=.note.t",
     "menu-esc": "notes=0 icons=false popup=0 ",
-    "typed-esc": "notes=1 icons=true popup=0 typed text",
+    "typed-esc": "notes=0 icons=false popup=0 <gone> dirty=false star=false status=note discarded",
+    "undo-cancel": "notes=1 icons=true popup=0 ",
+    "redo-cancel": "notes=0 icons=false popup=0 <gone>",
+    "switch-typed": "notes=2 icons=true popup=1 typed text status=note saved (10 characters)",
     "saved-clear-esc": "notes=1 icons=false popup=0 typed text shown=typed text dirty=false star=false",
     "saved-empty-before": "notes=2 icons=false popup=0  star=false",
     "saved-empty-open": "1",
@@ -2334,14 +2337,14 @@ want = {
     "comment-esc": "notes=1 icons=false popup=0 <gone> highlight=true",
     "selection-blank-esc": "notes=1 icons=false popup=0 <gone>",
     "cancel-empty": "notes=1 icons=false popup=0 <gone>",
-    "cancel-typed": "notes=2 icons=true popup=0 via cancel",
-    "wm-empty": "notes=2 icons=true popup=0 <gone>",
-    "wm-typed": "notes=3 icons=true popup=0 via close",
-    "switch": "notes=4 icons=true popup=1 <gone> other=true for=true",
-    "switch-esc": "notes=3 icons=true popup=0 <gone>",
-    "deleted-open": "notes=3 icons=true popup=0 <gone>",
-    "stale-close": "notes=3 icons=true popup=0 ",
-    "texts": "[typed text, via cancel, via close]",
+    "cancel-typed": "notes=1 icons=false popup=0 <gone> status=note discarded",
+    "wm-empty": "notes=1 icons=false popup=0 <gone>",
+    "wm-typed": "notes=1 icons=false popup=0 <gone> status=note discarded",
+    "switch": "notes=2 icons=true popup=1 <gone> other=true for=true",
+    "switch-esc": "notes=1 icons=false popup=0 <gone>",
+    "deleted-open": "notes=1 icons=false popup=0 <gone>",
+    "stale-close": "notes=1 icons=false popup=0 ",
+    "texts": "[typed text]",
 }
 import os, re
 if os.environ.get("LEANPDF_SMOKE_BG") == "1":  # no keyboard focus in background mode
@@ -2863,7 +2866,7 @@ case_begin "10.6 dismiss"
 #     and Add text pop-overs stay on presses inside them and on the page, close on a press
 #     elsewhere and on Escape (tool / mode stay on); the colour picker closes on a press off
 #     the page; a note popup closes on a press on the page keeping its typed text (9.r12) and,
-#     empty, on Escape in the main window (the note goes).
+#     on Escape in the main window (the typed draft goes).
 LEANPDF_SUBST_FONTS=0 LEANPDF_VIEWER_SMOKE_MODE=dismiss run_viewer "$work/out-dismiss" "$work/text.pdf" || true
 cat "$work/out-dismiss/dismiss.txt" 2>/dev/null | cut -c1-160 || true
 python3 -I -c '
