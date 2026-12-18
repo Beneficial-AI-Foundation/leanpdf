@@ -72,14 +72,13 @@ expect_failure lake build viewer worker
 grep -F 'lake -R build viewer worker' /tmp/expected.log
 lake -R build viewer worker
 
-# Only the old system package is visible. Ubuntu can suffix its pkg-config file.
+# Ubuntu's versioned Tk package requires the unversioned Tcl pkg-config name.
 unset PKG_CONFIG_PATH
-apt-get install -y --no-install-recommends tk8.6-dev
-if ! pkg-config --exists tk; then
-    mkdir /tmp/old-tk
-    ln -s "$(pkg-config --variable=pcfiledir tk8.6)/tk8.6.pc" /tmp/old-tk/tk.pc
-    export PKG_CONFIG_PATH=/tmp/old-tk
-fi
+apt-get install -y --no-install-recommends tk8.6-dev tcl-dev
+mkdir /tmp/old-tk
+tkdir=$(pkg-config --variable=pcfiledir tk8.6)
+ln -s "$tkdir/tk8.6.pc" /tmp/old-tk/tk.pc
+export PKG_CONFIG_PATH=/tmp/old-tk
 [[ $(pkg-config --modversion tk) == 8.6.* ]]
 expect_failure lake -R build viewer
 grep -F 'Tk 9.0 is required' /tmp/expected.log | grep -F 'SRC/TOOLS/build-tcltk.sh'
