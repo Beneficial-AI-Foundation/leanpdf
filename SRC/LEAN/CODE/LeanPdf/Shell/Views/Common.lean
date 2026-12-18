@@ -172,9 +172,17 @@ allows it only for a value just read from `LEANPDF_RASTER_DIR`, `LEANPDF_SVG_DIR
 def outputGrant (path : String) : App Grant := App.perform (.cliGrant path true)
 
 /-- The grant of the file `name` directly inside the granted output folder `dir` (writable by
-`Monitor.canWrite` because `dir` is a command-line output). -/
+`Monitor.canWrite` because `dir` is a command-line output). The path is `dir/name` on every
+system: `Monitor.canWrite` accepts a child of an output folder by `Effect.isChildPath`, which
+looks for `/` after the folder, while `System.FilePath`'s `/` puts `\` there on Windows, so every
+file the inspector wrote into an output folder was refused there ("no writable grant").
+Windows accepts `/` in paths. -/
 def childGrant (dir : Grant) (name : String) : Grant :=
-  ⟨((dir.path : System.FilePath) / name).toString, .cliOutput⟩
+  ⟨dir.path ++ "/" ++ name, .cliOutput⟩
+
+#guard Effect.isChildPath "C:\\work\\out" (childGrant ⟨"C:\\work\\out", .cliOutput⟩ "page-1.png").path &&
+  Effect.isChildPath "out" (childGrant ⟨"out", .cliOutput⟩ "page-1.svg").path &&
+  (childGrant ⟨"/tmp/out", .cliOutput⟩ "page-2.ppm").path == "/tmp/out/page-2.ppm"
 
 /-- Write `bytes` to the grant's file. -/
 def writeFile (g : Grant) (bytes : ByteArray) : App Unit := App.perform (.writeFile g bytes)

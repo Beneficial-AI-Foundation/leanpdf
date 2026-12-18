@@ -915,7 +915,6 @@ def svgView : View where
       match ← Cli.env .svgDir with
       | some dir =>
         let g ← Cli.outputGrant dir
-        let dir : System.FilePath := dir
         Cli.createDirAll g
         let mut ok := true
         let mut budget := Budget.init cfg.limits
@@ -927,20 +926,20 @@ def svgView : View where
           budget := b
           let svg := renderPage cfg.limits doc page k po
             (if text then textOverlay cfg.limits doc page else [])
-          let out := dir / s!"page-{k + 1}.svg"
-          Cli.writeFile (Cli.childGrant g s!"page-{k + 1}.svg") svg.toUTF8
+          let out := Cli.childGrant g s!"page-{k + 1}.svg"
+          Cli.writeFile out svg.toUTF8
           let err := match po.error with
             | some e => some e
             | none => none
           if err.isSome then ok := false
           if cfg.json then
-            Cli.println (jsonObject [ ("page", toString (k + 1)), ("file", jsonString out.toString),
+            Cli.println (jsonObject [ ("page", toString (k + 1)), ("file", jsonString out.path),
               ("items", toString po.itemCount), ("bytes", toString svg.utf8ByteSize),
               ("error", match err with
                 | some e => jsonString (technicalError e)
                 | none => "null") ])
           else
-            Cli.println s!"page {k + 1}: {po.itemCount} items, {svg.utf8ByteSize} bytes -> {out}{match err with | some e => s!" (contents: {renderError e})" | none => ""}"
+            Cli.println s!"page {k + 1}: {po.itemCount} items, {svg.utf8ByteSize} bytes -> {out.path}{match err with | some e => s!" (contents: {renderError e})" | none => ""}"
         pure ok
       | none =>
         let n ← match ← Cli.env .page with

@@ -268,9 +268,9 @@ def view : View where
         let (p, img?) ← renderTimed cfg.limits doc k zoom subst
         let mut p := p
         if let (some g, some img) := (dirGrant, img?) then
-          let path := (g.path : System.FilePath) / s!"page-{k + 1}.{fmt.ext}"
-          Cli.writeFile (Cli.childGrant g s!"page-{k + 1}.{fmt.ext}") (fmt.encode img)
-          p := { p with file := some path.toString }
+          let out := Cli.childGrant g s!"page-{k + 1}.{fmt.ext}"
+          Cli.writeFile out (fmt.encode img)
+          p := { p with file := some out.path }
         if cfg.json then Cli.println (pageJson dpi p) else Cli.println (pageText p)
         outs := outs.push p
       let times := outs.toList.map (·.nanos)
