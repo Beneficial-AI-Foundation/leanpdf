@@ -65,6 +65,34 @@ static const leanpdf_mark *find(const leanpdf_mark_list *l, uint64_t id) {
 
 static const char *fixed_date = "D:20261124120000Z";
 
+/* Issue #11: "blue crates" and "before" on one line of the letter-size page. */
+static void margin_notes(const uint8_t *plain, size_t plen) {
+    char *err = NULL;
+    leanpdf_marks *m = leanpdf_marks_create(plain, plen, &err);
+    CHECK(m != NULL, "margin store: %s", nz(err));
+    if (!m) { free(err); return; }
+    leanpdf_box words[] = {{100, 698, 166, 708}, {170, 698, 202, 708}};
+    uint64_t ids[2] = {0};
+    for (int i = 0; i < 2; i++) {
+        uint64_t h = 0;
+        CHECK(leanpdf_marks_add_highlight(m, 0, LEANPDF_COLOR_GREEN, &words[i], 1, &h, &err) == 0 &&
+              leanpdf_marks_add_comment(m, h, i ? "second" : "first", &ids[i], &err) == 0,
+              "comment %d: %s", i, nz(err));
+    }
+    leanpdf_mark_list l = {0};
+    CHECK(leanpdf_marks_list(m, 0, &l, &err) == 0, "margin list: %s", nz(err));
+    for (int i = 0; i < 2; i++) {
+        const leanpdf_mark *n = find(&l, ids[i]);
+        double top = 708 - 20 * i;
+        CHECK(n && n->is_comment && n->has_rect && n->rect.llx == 588 && n->rect.urx == 608 &&
+              n->rect.ury == top && n->rect.lly == top - 20, "margin rectangle %d", i);
+        CHECK(ids[i] && leanpdf_marks_hit_at(m, 0, 598, top - 10) == ids[i], "comment hit %d", i);
+    }
+    leanpdf_free_mark_list(&l);
+    leanpdf_marks_release(m);
+    free(err);
+}
+
 int main(int argc, char **argv) {
     if (argc != 5) {
         fprintf(stderr, "usage: %s PLAIN.pdf AES.pdf RC4.pdf OUTDIR\n", argv[0]);
@@ -77,6 +105,8 @@ int main(int argc, char **argv) {
     size_t plen;
     uint8_t *plain = read_all(argv[1], &plen);
     char *err = NULL;
+
+    margin_notes(plain, plen);
 
     /* --- create, add a highlight + a note + a comment ---------------------------------- */
     leanpdf_marks *m = leanpdf_marks_create(plain, plen, &err);
