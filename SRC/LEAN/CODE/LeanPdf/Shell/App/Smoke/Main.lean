@@ -21,6 +21,34 @@ open LeanPdf.Core.Doc (Doc)
 open LeanPdf.Core.Raster (Clip.Image)
 open LeanPdf.Core.Raster.Geom (Pt Box rotAdd toPage toScreen)
 
+/-- Exercise the independent page warning through status changes and page switches (D25). -/
+private def smokeFontWarning (st : IO.Ref State) (dir : String) : IO Unit := do
+  let file := (dir : System.FilePath) / "warning.txt"
+  let record (step : String) : IO Unit := do
+    discard <| run ["update", "idletasks"]
+    let s ← st.get
+    let dim (key : String) := inViewer (run ["winfo", key, ".fontWarning"])
+    let label ← run [".fontWarning", "cget", "-text"]
+    let status ← run [".status", "cget", "-text"]
+    IO.FS.withFile file .append fun h => do
+      h.putStrLn s!"{step} {s.page} {s.paintsHelvetica} {(← dim "manager") == "pack"} \
+        {← dim "width"} {← dim "height"} {← dim "reqwidth"} {← dim "reqheight"}|{label}|{status}"
+  record "open"
+  find st ["next", "Total"]
+  record "find"
+  zoom st "actual" none
+  record "zoom"
+  setStatus "another message"
+  record "status"
+  goTo st 1
+  record "embedded"
+  goTo st 0
+  record "return"
+  discard <| run ["wm", "geometry", ".", "640x720"]
+  discard <| run ["update"]
+  record "narrow"
+  discard <| run ["destroy", "."]
+
 /-- One step of the smoke test. Every step but the last schedules the next one 300 ms later
 (the prefetch runs 100 ms after a page is shown). Files written into the smoke directory:
 * step 0: `f` (fit page; the viewer opens in Automatic Zoom);
@@ -36,6 +64,7 @@ A document that failed to open ends after step 2. -/
 def smoke (st : IO.Ref State) : IO Unit := do
   let s ← st.get
   let some dir := s.smokeDir | return
+  if s.smokeMode == "fontWarning" then smokeFontWarning st dir; return
   if s.smokeMode == "text" then smokeText st dir; return
   if s.smokeMode == "worker" then
     try smokeWorker st dir
