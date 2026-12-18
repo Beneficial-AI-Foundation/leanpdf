@@ -269,7 +269,7 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_marks_list` / `leanpdf_marks_list_all` / `leanpdf_free_mark_list` | The marks of a page / of every page |
 | `leanpdf_marks_hit_at` | The topmost mark under a page point (note icons first); 0 none |
 | `leanpdf_marks_note_anchor` | Where a new note anchors (`Marks.noteAnchor`: the clicked point, the selection's quads, or none) |
-| `leanpdf_marks_note_close` | What closing a note popup without Save does: keep, save the text shown, or delete |
+| `leanpdf_marks_note_close` | Pass `LEANPDF_NOTE_CANCEL` to discard a new draft or `LEANPDF_NOTE_AWAY` to keep nonblank draft text. Both preserve stored text. |
 | `leanpdf_marks_add_highlight` / `_add_note` / `_add_comment` / `_add_free_text` / `_add_ink` / `_add_stroke` | Add a mark (each one undo step; a comment reuses a highlight's existing note; a stroke joins a drawing) |
 | `leanpdf_marks_set_text` / `_recolor` / `_set_rgb` / `_set_size` / `_set_opacity` / `_translate` | Edit a mark; `merge` joins the current slider drag's undo step |
 | `leanpdf_marks_seal` | Close the open merge step (slider released) |
@@ -533,7 +533,10 @@ it. A document's `/PageMode /FullScreen` enters full screen on open with the not
   edit bubble offers its colour (the picker), Comment and Delete. Placement is `Bubble.place`.
 * **Notes**: Add comment anchors by `Marks.noteAnchor` (the clicked point, or the selection's
   quads); the note editor is an `NSPopover` with Delete, Cancel and Save (⌘Return); closing it
-  without Save follows `leanpdf_marks_note_close`.
+  without Save follows `leanpdf_marks_note_close`. Cancel, Escape and ⌘. remove a note without
+  stored text, including any draft, and report `note discarded`. Clicking outside the editor
+  saves a nonblank draft to the new note or removes an empty one. Either way, if the note
+  already had text, its original text survives and the edits are dropped.
 * **Edit**: a click on a mark selects it; free text and drawings move by dragging; a double click
   edits a text box in place (Escape or a click elsewhere commits); a drawing session's strokes are
   one mark; a slider drag is one undo step. Delete removes the selected mark (a highlight's comment

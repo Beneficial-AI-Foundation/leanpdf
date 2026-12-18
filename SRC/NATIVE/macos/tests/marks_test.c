@@ -140,7 +140,9 @@ int main(int argc, char **argv) {
     leanpdf_free_mark_list(&l);
     CHECK(leanpdf_marks_hit_at(m, 0, 120, 700) == hl, "hit test on the highlight's quads");
     CHECK(leanpdf_marks_hit_at(m, 0, 10, 10) == 0, "hit test on nothing");
-    CHECK(leanpdf_marks_note_close(m, note, "") == LEANPDF_NOTE_KEEP, "note with text keeps it");
+    CHECK(leanpdf_marks_note_close(m, note, LEANPDF_NOTE_CANCEL, "") == LEANPDF_NOTE_KEEP &&
+          leanpdf_marks_note_close(m, note, LEANPDF_NOTE_AWAY, "edited") == LEANPDF_NOTE_KEEP,
+          "note with text keeps it");
 
     /* --- undo / redo --------------------------------------------------------------------- */
     leanpdf_marks_get_state(m, &st);
@@ -561,6 +563,15 @@ int main(int argc, char **argv) {
     leanpdf_marks_retain(m);
     leanpdf_marks_release(m);
     CHECK(count_all(m) == 3, "store alive after retain/release");
+    uint64_t draft = 0;
+    CHECK(leanpdf_marks_add_note(m, 0, LEANPDF_COLOR_YELLOW, "", anc, &outside,
+                                 NULL, 0, &draft, &err) == 0, "add empty note");
+    CHECK(leanpdf_marks_note_close(m, draft, LEANPDF_NOTE_CANCEL, "typed") == LEANPDF_NOTE_DELETE,
+          "Cancel discards a typed draft");
+    CHECK(leanpdf_marks_note_close(m, draft, LEANPDF_NOTE_AWAY, "typed") == LEANPDF_NOTE_SAVE,
+          "clicking away saves a typed draft");
+    CHECK(leanpdf_marks_note_close(m, draft, LEANPDF_NOTE_AWAY, " ") == LEANPDF_NOTE_DELETE,
+          "clicking away removes an empty draft");
     leanpdf_marks_release(m);
     leanpdf_marks_release(NULL);
 
