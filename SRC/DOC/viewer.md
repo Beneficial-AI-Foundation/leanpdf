@@ -9,15 +9,17 @@ bib-lean is out of scope); the viewer opens no network connection.
 
 ## Build and run
 
-    lake build viewer                 # needs Tcl/Tk development files (pkg-config tk)
+    lake build viewer worker
     .lake/build/bin/viewer FILE.pdf   # or `lake exe viewer FILE.pdf`
     .lake/build/bin/viewer            # asks for a file (tk_getOpenFile)
 
-Dependencies: Tcl/Tk 9.0 development files (releases bundle Tk 9.0.4; Tk 8.6, Debian/Ubuntu
-`tk-dev`, is not supported, see the README's Requirements; the lean-tools sandbox has Debian's Tk
-9.0), macOS `brew install tcl-tk` (the lakefile adds Homebrew's keg `pkgconfig` directories
-to `PKG_CONFIG_PATH`). The Tk link flags are computed when Lake elaborates `lakefile.lean`;
-after installing or moving Tk run `lake -R build viewer` once to reconfigure.
+Install Tcl/Tk 9.0 development files before the first Lake build. Lake asks
+`pkg-config` for `tk`, then `tk9.0`. On Linux follow the
+[README instructions](../../README.md#linux-source-build) for a private Tk 9.0.4
+installation. On macOS use `brew install pkg-config tcl-tk`. Lake searches the
+Homebrew keg directories automatically. After installing or moving Tk, run
+`lake -R build viewer worker` once to refresh the link flags. Keep any required
+`PKG_CONFIG_PATH` set when using `lake exe viewer`.
 
 `viewer` is **not** a default target: `lake build`, `lake build tests fuzz` and `lake exe tests`
 never compile the shim or link Tk (the shim is a custom `target` attached only to the
@@ -2132,9 +2134,10 @@ so `+` does nothing visible and `+` `-` ends at 100 % (1i's later clicks miss; 1
 second render). **1s opensettings** — a `/PageMode /FullScreen` file's status line lacks
 "full screen (Escape leaves)" until the next status update.
 
-CI: job `viewer` in `.github/workflows/ci.yml` (since 2026-11-24) installs `tk-dev`/`xvfb`,
-builds `viewer` and runs the smoke test on the pinned corpus subset; the cache keys hash
-`lakefile.lean`.
+The `viewer` job in `.github/workflows/ci.yml` builds Tcl/Tk 9.0.4 with
+`SRC/TOOLS/build-tcltk.sh` and caches the installation by source hashes and script
+revision. It runs the smoke test, interleave scenario and pinned corpus under Xvfb.
+The corpus timings are reported separately.
 
 ## M9 evidence (9.6, 9.10)
 

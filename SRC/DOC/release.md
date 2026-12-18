@@ -42,6 +42,42 @@ Fonts are not bundled (the URW base-35 fonts are AGPL-3.0 with a font exception;
 `SRC/LEAN/CODE/LeanPdf/Shell/Fonts.lean`): users install `fonts-urw-base35` or `fonts-texgyre` for PDFs
 that use the standard 14 fonts without embedding them.
 
+## Installation text for the VeriApps store
+
+**Downloads**
+
+Choose the build for your operating system and CPU.
+
+* Linux archives contain `LeanPDF/leanpdf` for opening PDFs and
+  `LeanPDF/bin/inspect` for the command-line inspector.
+* The VeriApps Debian package puts `leanpdf` on your path. Run the inspector
+  with `/opt/LeanPDF/bin/inspect FILE.pdf`.
+* The Windows viewer ZIP includes `LeanPDF/bin/inspect.exe`.
+* The macOS app contains only the viewer. Download the standalone macOS arm64
+  inspector separately.
+* In inspector-only downloads, open the extracted `LeanPDF-inspect-<version>-<target>`
+  folder and run `inspect` (on Windows, `inspect.exe`).
+
+**Build from source on Linux**
+
+Install [elan](https://github.com/leanprover/elan)
+and a C compiler (`build-essential` on Debian or Ubuntu, `gcc` and `make` on Arch).
+Install the [build dependencies](../../README.md#linux-source-build), then build
+Tcl/Tk 9.0 before running Lake. From the repository root, run
+
+```sh
+SRC/TOOLS/build-tcltk.sh "$HOME/.local/leanpdf-tk"
+export PKG_CONFIG_PATH="$HOME/.local/leanpdf-tk/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+lake build
+lake build tests fuzz && lake exe tests
+lake build viewer worker
+.lake/build/bin/viewer FILE.pdf
+.lake/build/bin/inspect FILE.pdf
+```
+
+Replace `FILE.pdf` with your PDF's path. If you already ran Lake before installing
+Tk, run `lake -R build viewer worker` to refresh the configuration.
+
 ## The recipe
 
 [`veriapps-build.toml`](../../veriapps-build.toml) unpacks the `jpeg2000` Lake dependency and
