@@ -149,8 +149,8 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   (the topmost one; only with none open does Escape leave full screen) and on a mouse press
   elsewhere in the main window (`::leanpdf::clickAway` on the tag `all`, `clickAway`; the
   press is not consumed). A press on the page keeps the tool pop-overs (their tool is in use
-  there) and is the picker's own (`press`); the note closes through `noteDone … close`
-  (9.r12); opening the find or go-to bar closes the other (`opening`).
+  there) and is the picker's own (`press`); the note closes through `noteDone … away` on click or `noteDone … close` on Escape
+  (D24); opening the find or go-to bar closes the other (`opening`).
 * **Review 2026-11-23** (task 9.r4): the toolbar's view-mode drop-down `.bar.vmode` after the
   page count (`Toolbar.ViewChoice`, kept in sync with the View and `»` menus by
   `setViewMode` / `showViewChoice`); opening or closing the outline sidebar lays the pages out
@@ -2147,18 +2147,14 @@ proc ::leanpdf::noteIcon {c x0 y0 x1 y1 fill tags} {
 }
 # Note popup: a small window with the note text (inserted by variable substitution, never
 # parsed as script); Save (Ctrl+Return) sends the text back as one word, Delete removes the
-# note. Closing it without Save — Escape (bound on the toplevel, so it works in the text
-# widget), Cancel or the window's close button — sends the text as `noteClose` and Lean
-# decides (Marks.Store.onUnsavedClose, 9.r12): a note with a stored text keeps it (the edits
-# are discarded); a new note (stored text empty) gets the typed text, or is deleted when the
-# popup is empty or white space only. Opening another note's popup first closes this one
-# the same way; reopening the same note's popup keeps it and its edits.
+# note. Only opening a different note or clicking away can save a new draft implicitly.
+# Explicit cancellation omits the draft text. Reopening the same popup keeps its edits.
 set ::leanpdf::noteId {}
 proc ::leanpdf::noteEdit {id text x y} {
   set w .note
   if {[winfo exists $w]} {
     if {$::leanpdf::noteId eq $id} { raise $w; focus $w.t; return }
-    ::leanpdf::noteDone $::leanpdf::noteId close
+    ::leanpdf::noteDone $::leanpdf::noteId away
   }
   destroy $w
   set ::leanpdf::noteId $id
@@ -2192,7 +2188,8 @@ proc ::leanpdf::noteDone {id what} {
   switch -- $what {
     save { ::leanpdf::emit noteSave $id $t }
     delete { ::leanpdf::emit noteDelete $id }
-    default { ::leanpdf::emit noteClose $id $t }
+    away { ::leanpdf::emit noteClose $id away $t }
+    close { ::leanpdf::emit noteClose $id cancel {} }
   }
 }
 # Note id was deleted elsewhere (Delete key, Edit → Delete mark, its highlight deleted): its
@@ -5802,18 +5799,16 @@ def deleteMark (st : IO.Ref State) (id : Nat) : App Unit := do
     if ((← App.getRef st).marks.find? nid).isNone then discard <| run ["::leanpdf::noteGone", toString nid]
   setStatus s!"{markName m} deleted"
 
-/-- Handles `noteClose ID TEXT`: the note popup closed without Save (Escape, Cancel, the
-window's close button; task 9.r12) showing `TEXT`; `Marks.Store.onUnsavedClose` decides
-between keeping the stored text, saving the typed text of a new note, and deleting an empty
-note (the Delete path: a highlight's comment goes, the highlight stays). -/
-def noteClose (st : IO.Ref State) (idS text : String) : App Unit := do
+/-- Handles `noteClose ID KIND TEXT` according to D24. Removing a comment keeps
+its highlight, just as for explicit Delete. -/
+def noteClose (st : IO.Ref State) (idS : String) (kind : Marks.CloseKind) (text : String) : App Unit := do
   let some id := idS.toNat? | return
-  match (← App.getRef st).marks.onUnsavedClose id text with
+  match (← App.getRef st).marks.onUnsavedClose id kind text with
   | .keep => if ((← App.getRef st).marks.find? id).isSome then setStatus "note edits discarded"
   | .save t => noteSave st idS t
   | .delete =>
     deleteMark st id
-    setStatus "empty note removed"
+    setStatus (if kind == .cancel then "note discarded" else "empty note removed")
 
 /-- Handles `markDelete`: removes the selected mark. -/
 def markDelete (st : IO.Ref State) : App Unit := do
@@ -5960,14 +5955,14 @@ def openTransients (st : IO.Ref State) : App (List Toolbar.Transient) := do
     | .find => find
 
 /-- Closes transient `t` the way its own Close does: the note popup through `noteDone … close`
-(task 9.r12: a typed text is kept, an empty new note removed; never a bare `destroy .note`),
+for Cancel or `noteDone … away` for an outside click (never a bare `destroy .note`),
 the bars through `hideFind` / `hideGoto`, the picker and the pop-overs in the tool state
 (`Transient.closeUi`: the tool and the mode stay on). -/
-def dismiss (st : IO.Ref State) (t : Toolbar.Transient) : App Unit := do
+def dismiss (st : IO.Ref State) (t : Toolbar.Transient) (kind : Marks.CloseKind := .cancel) : App Unit := do
   match t with
   | .note =>
     let id ← try run ["set", "::leanpdf::noteId"] catch _ => pure ""
-    discard <| run ["::leanpdf::noteDone", id, "close"]
+    discard <| run ["::leanpdf::noteDone", id, if kind == .away then "away" else "close"]
   | .goto => discard <| run ["::leanpdf::hideGoto"]
   | .find => discard <| run ["::leanpdf::hideFind"]
   | .picker =>
@@ -5981,7 +5976,7 @@ def dismiss (st : IO.Ref State) (t : Toolbar.Transient) : App Unit := do
 the open transients it lies outside of (`Toolbar.onClick`). The press is not consumed: the
 widget's own bindings have already run (the binding sits on the tag `all`). -/
 def clickAway (st : IO.Ref State) (w : String) : App Unit := do
-  for t in Toolbar.onClick (← openTransients st) w do dismiss st t
+  for t in Toolbar.onClick (← openTransients st) w do dismiss st t .away
 
 /-- Handles `opening find` / `opening goto` (task 10.6): before a bar opens, its rival closes
 (`Toolbar.onOpen`; the pop-overs' rivalry is in `Bubble.Ui`). -/
@@ -6694,7 +6689,8 @@ def handle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit 
   | ["note", x, y] => addNote st (intPos x y)
   | ["noteSave", id, text] => noteSave st id text
   | ["noteDelete", id] => if let some id := id.toNat? then deleteMark st id
-  | ["noteClose", id, text] => noteClose st id text
+  | ["noteClose", id, "cancel", _] => noteClose st id .cancel ""
+  | ["noteClose", id, "away", text] => noteClose st id .away text
   | ["markDelete"] => markDelete st
   | ["backspace"] =>
     if s.doc.isSome && s.markSel.isSome then markDelete st
