@@ -1,5 +1,9 @@
 # Windows verification on a machine (Phase 21)
 
+> **Phase 23 name history.** This record uses the original names SafePDF, `safe-pdf` and `SafePdf*` for today’s LeanPDF, `leanpdf` and `LeanPdf*`.
+> Its environment variables `SAFEPDF_*` are today’s `LEANPDF_*` (for example `LEANPDF_TIME_SCALE=3 lake exe tests`);
+> LeanPDF no longer reads the old prefix.
+
 What was checked by hand on a Windows machine, as opposed to GitHub's Windows runner (ledger
 Phase 21, milestone M21). The machine: Windows 11 Pro Insider Preview, build 26300 (26H2),
 **ARM64**, a QEMU virtual machine, 4 cores, 8 GB RAM. The x86_64 build runs there under x64

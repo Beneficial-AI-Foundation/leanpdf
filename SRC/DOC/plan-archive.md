@@ -1,5 +1,7 @@
 # Plan archive — completed phases
 
+> **Phase 23 name history.** This record uses the original names SafePDF, `safe-pdf` and `SafePdf*` for today’s LeanPDF, `leanpdf` and `LeanPdf*`.
+
 Moved out of [Plan.md](../Plan.md) on 2026-11-23: the full descriptions of completed
 phases 0–8, the MVP / visibility track (delivered through M7) and the original
 parallelism note. Milestone evidence lives in [progress.md](../progress.md) and
