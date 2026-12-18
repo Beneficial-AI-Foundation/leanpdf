@@ -22,11 +22,12 @@ curl https://elan.lean-lang.org/elan-init.sh -sSf | sh
 
 The one Lake dependency is the pinned pure Lean JPEG 2000 decoder, fetched by Lake (no
 Mathlib, no Batteries). Python 3 (standard library
-only) is used by the corpus and differential scripts. The core and the inspector CLI
-build on **macOS and Linux**. The viewers are optional and need extra tools: the Tk
-viewer needs Tcl/Tk development files (`tk-dev` on Debian/Ubuntu, `brew install
-tcl-tk` on macOS); the native macOS app needs macOS 15 or later and the Xcode command
-line tools. Neither viewer is a default target.
+only) is used by the corpus and differential scripts. Every Linux or macOS build needs a C compiler.
+For the optional Tk viewer, install Tcl/Tk 9.0 before the first build following the
+[README requirements](../README.md#requirements). Use `SRC/TOOLS/build-tcltk.sh` on Linux
+or `brew install pkg-config tcl-tk` on macOS. If you install Tk later, refresh Lake's
+configuration with `lake -R build viewer worker`. The native macOS app needs macOS 15
+or later and the Xcode command line tools. Neither viewer is a default target.
 
 ## Building
 

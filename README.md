@@ -287,15 +287,15 @@ ARM64). How the worker is confined on Windows, and what that does not cover:
   (`leanprover/lean4:v4.36.0`). Lake fetches the one dependency, the pure Lean JPEG 2000
   decoder [`jpeg2000-lean`](https://github.com/Beneficial-AI-Foundation/jpeg2000-lean), at the
   revision in `lake-manifest.json`.
-* For the macOS app only: macOS 15 or later with the Xcode command line tools (Swift 6, the
-  macOS 26 SDK to build).
-* For the Tk viewer only: Tcl/Tk development files, found by `pkg-config tk`. **Use Tk 9.0**
-  (macOS `brew install tcl-tk`). Releases bundle Tk 9.0.4, built from source by the recipe in
-  `veriapps-build.toml`; for a Tk built that way set `PKG_CONFIG_PATH` to
-  `<prefix>/lib/pkgconfig`. Ubuntu's `tk9.0-dev` installs `tk9.0.pc`, which `pkg-config tk`
-  does not find. Tk 8.6 (Debian/Ubuntu `tk-dev`) is not supported: the viewer builds with it
-  and CI runs the smoke test with Ubuntu 24.04's 8.6.14, but with Ubuntu 26.04's 8.6.16 five
-  smoke groups fail, save and reopen among them.
+* Every Linux or macOS build needs a C compiler (`cc`) for the document worker.
+  Install `build-essential` on Debian or Ubuntu, `gcc` and `make` on Arch Linux, or
+  the Xcode command line tools on macOS (`xcode-select --install`). The native macOS
+  app also needs macOS 15 or later, Swift 6 and the macOS 26 SDK.
+* For the Tk viewer, install **Tcl/Tk 9.0** development files and `pkg-config`
+  **before the first Lake build**. On macOS run `brew install pkg-config tcl-tk`.
+  On Linux, use your distribution's development package if
+  `pkg-config --atleast-version=9.0 tk` or `pkg-config --atleast-version=9.0 tk9.0`
+  succeeds. Otherwise follow the Linux instructions below.
 * **Linux viewer fonts.** If a page lists an unembedded font without an available substitute,
   the viewer warns “Some text on this page may not be drawn.” For standard fonts such as
   Helvetica, install `fonts-urw-base35` or `fonts-texgyre` on Debian or Ubuntu, or set
@@ -307,7 +307,32 @@ ARM64). How the worker is confined on Windows, and what that does not cover:
   ([SRC/DOC/viewer.md](SRC/DOC/viewer.md)).
 * Python 3 (standard library only) for the corpus and differential scripts.
 
+### Linux source build
+
+On Ubuntu 24.04, install the build tools and headers below. The last three packages
+let you test the viewer without a desktop and can be omitted for normal use.
+
+<!-- linux-source-packages -->
+```sh
+sudo apt-get install -y --no-install-recommends ca-certificates git curl build-essential python3 pkg-config libx11-dev libxft-dev zlib1g-dev xvfb xauth x11-utils
+```
+
+On Arch Linux, install `git curl gcc make python pkgconf libx11 libxft zlib`.
+The build script needs Python 3.11 or newer. From the repository root, build the
+same Tcl/Tk 9.0.4 as the Linux release in a private directory without spaces.
+
+```sh
+SRC/TOOLS/build-tcltk.sh "$HOME/.local/leanpdf-tk"
+export PKG_CONFIG_PATH="$HOME/.local/leanpdf-tk/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+```
+
 ## Build, test, run
+
+If you installed or moved Tk after running Lake, run `lake -R build viewer worker`
+once to refresh the cached link flags. Keep `PKG_CONFIG_PATH` set for subsequent
+builds, including `lake exe viewer`, which rebuilds as needed. To run the built
+viewer directly, use `.lake/build/bin/viewer FILE.pdf`. On Linux it finds the
+private libraries without `LD_LIBRARY_PATH`. Keep the installation in place.
 
 ```sh
 lake build                          # library, inspector, example client
