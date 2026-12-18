@@ -754,6 +754,29 @@ def runEncrypted (name : String) : IO Nat := do
       | .error e => f := f + (← check s!"{ctx}: reopen for second update" false e.message)
       return f
 
+-- #11: write the old standalone selection note, without its matching highlight.
+-- The first save must move even an unedited note. The second must be a no-op.
+open LeanPdf.Shell.App in
+private def legacySelection (doc : Doc.Doc) : IO Nat := do
+  let lim := Limits.default
+  let .ok old := writeMarks lim doc (marks.filter (·.id == 4))
+    | return ← check "legacy selection fixture" false
+  let .ok before := Api.openBytes old | return ← check "legacy selection reopen" false
+  let some pb := Save.pageBox before.doc 1 | return ← check "legacy page" false
+  let store := Save.readStore before.doc lim
+  let mut f ← check "legacy selection hit at stored /Rect"
+    (store.hitAt pb 1 ⟨142, 156⟩ == some 4 && !store.dirty)
+  let .ok (saved, _, count) := Save.build lim before.doc store date2 ByteArray.empty
+    | return f + (← check "legacy selection resave" false)
+  let .ok after := Api.openBytes saved | return f + (← check "selection reopen" false)
+  let moved := Save.readStore after.doc lim
+  f := f + (← check "selection /Rect migrated to margin" (count == 1 &&
+    moved.savedRects.get? 4 == some ⟨pb.urx - 24, 146, pb.urx - 4, 166⟩ &&
+    moved.hitAt pb 1 ⟨pb.urx - 14, 156⟩ == some 4 && moved.hitAt pb 1 ⟨142, 156⟩ == none))
+  let .ok (again, _, n) := Save.build lim after.doc moved date2 ByteArray.empty
+    | return f + (← check "migrated selection resave" false)
+  return f + (← check "migrated selection unchanged" (n == 0 && again == saved))
+
 /-- **Suite entry point.** -/
 def run : IO Nat := do
   let lim := Limits.default
@@ -762,6 +785,7 @@ def run : IO Nat := do
   match Api.openBytes bytes with
   | .error e => return (← check "open fixture" false e.message)
   | .ok d =>
+    f := f + (← legacySelection d.doc)
     -- build: shapes and numbering
     match build d.doc marks with
     | .error _ => f := f + (← check "build" false)

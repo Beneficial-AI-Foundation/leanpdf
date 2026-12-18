@@ -326,6 +326,10 @@ import UniformTypeIdentifiers
         case "layer": layer(a)
         case "color": colorItem(a.first ?? "yellow")
         case "tool": tool(a.first ?? "select")
+        case "margin-comments":
+            let ok = index(0).map { SelfTest.marginComments(pages, $0) } ?? false
+            check(ok, "two right-margin comments clear of text and individually clickable")
+            waitIdle()
         case "note": note(rest(line, after: 1))
         case "note-close":
             guard let kind = NoteCloseKind(rawValue: a.first ?? "") else {

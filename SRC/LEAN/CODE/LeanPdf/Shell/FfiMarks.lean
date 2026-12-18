@@ -17,8 +17,8 @@ each export calls the function the Tk viewer (`Shell.App.Viewer`) calls on the s
 action, in the same order.
 
 * **The store handle** (`Handle`): the document opened from the bytes the GUI read
-  (`Api.openBytes` under `Limits.default`, as the viewer), its marks (`Marks.Store.load` of
-  `Save.readMarks`: the marks already saved in the file are listed as saved) and the undo
+  (`Api.openBytes` under `Limits.default`, as the viewer), its marks
+  (`Save.readStore`: the marks already saved in the file are listed as saved) and the undo
   history (`Marks.History.start`). Handles are immutable Lean values: every edit returns a new
   handle, which the C side swaps in.
 * **Edits** (`edit`): every change of the store is recorded in the history
@@ -150,14 +150,14 @@ def rgbOf (v : UInt32) : Marks.Rgb :=
 /-! ## The store -/
 
 /-- **Create** the store of the document `bytes` (the bytes the GUI read through the capped
-read): opened as the viewer opens a file, its saved marks restored (`Save.readMarks`), an empty
+read): opened as the viewer opens a file, its saved marks restored (`Save.readStore`), an empty
 history. An error message when the bytes do not open. -/
 @[export leanpdf_marks_lean_create]
 def create (bytes : ByteArray) : Except String Handle :=
   match Api.openBytes bytes { limits } with
   | .error e => .error e.message
   | .ok d =>
-    let store := Store.load (Save.readMarks d.doc limits)
+    let store := Save.readStore d.doc limits
     .ok { doc := d, store, hist := History.start store.marks }
 
 /-- Number of pages of the store's document. -/
@@ -442,7 +442,7 @@ def displayRgb (m : Mark) : Marks.Rgb :=
 index, display R, G, B, state (0 new, 1 saved, 2 saved and changed), is a comment, size,
 opacity, has point, x, y, has rect, rect (4), quad count, quads (4 each), stroke count, stroke
 lengths, stroke points (2 each). -/
-def markNums (h : Handle) (changed : List Nat) (m : Mark) : Array Float :=
+def markNums (h : Handle) (icons : Marks.Icons) (changed : List Nat) (m : Mark) : Array Float :=
   let s := h.store
   let b (x : Bool) : Float := if x then 1 else 0
   let (r, g, bl) := displayRgb m
@@ -455,7 +455,7 @@ def markNums (h : Handle) (changed : List Nat) (m : Mark) : Array Float :=
     | .note _ (.point p) => some p
     | .freeText _ p _ _ => some p
     | _ => none
-  let rect := m.rect (boxOf h m.page)
+  let rect := m.rect icons
   let rectNums := match rect with
     | some r => [toF r.llx, toF r.lly, toF r.urx, toF r.ury]
     | none => [0, 0, 0, 0]
@@ -474,7 +474,9 @@ numbers (`markNums`, concatenated) and their texts. -/
 def list (h : Handle) (page : USize) (all : UInt8) : Array USize × FloatArray × Array String :=
   let ms := if all != 0 then h.store.marks.toList else h.store.onPage page.toNat
   let changed := h.store.changedSaved.map (·.id)
-  (ms.toArray.map (satU ·.id), ⟨ms.foldl (fun acc m => acc ++ markNums h changed m) #[]⟩,
+  let icons := if all != 0 then h.store.allIcons (boxOf h) h.store.savedRects
+    else h.store.screenIcons (boxOf h page.toNat) page.toNat
+  (ms.toArray.map (satU ·.id), ⟨ms.foldl (fun acc m => acc ++ markNums h icons changed m) #[]⟩,
     ms.toArray.map (·.text))
 
 /-! ## Save -/

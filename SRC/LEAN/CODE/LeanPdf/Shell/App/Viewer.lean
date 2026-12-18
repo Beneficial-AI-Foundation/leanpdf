@@ -2771,6 +2771,7 @@ and the outline of the selected mark (tag `marksel`). Highlight fills are pixels
 (`showPhoto`). -/
 def drawMarks (s : State) (sl : Slot) : App Unit := do
   let bx := sl.vp.box
+  let icons := s.marks.screenIcons bx sl.place.page
   for m in visibleMarks s sl.place.page do
     let tags := s!"mark m{m.id}"
     if m.isNote then
@@ -2780,7 +2781,7 @@ def drawMarks (s : State) (sl : Slot) : App Unit := do
           toString x1.ceil, toString y1.ceil, "-outline", "#c99a00", "-dash", "4 2",
           "-width", "1", "-tags", tags]
       if let some ib := (if s.marks.isSaved m.id && !s.marks.isComment m then none
-          else m.iconBox bx) then
+          else icons.get? m.id) then
         let (x0, y0, x1, y1) := sl.rect ib
         discard <| run ["::leanpdf::noteIcon", ".c", toString x0.floor, toString y0.floor,
           toString x1.ceil, toString y1.ceil, m.color.hex, s!"{tags} note"]
@@ -2788,7 +2789,7 @@ def drawMarks (s : State) (sl : Slot) : App Unit := do
         (s.ftEdit.bind (·.id)) != some m.id then
       drawEditorMark s sl m tags
     if s.markSel == some m.id then
-      let boxes := if m.isNote then (m.iconBox bx).toList
+      let boxes := if m.isNote then (icons.get? m.id).toList
         else if m.isEditor then m.box.toList else m.quads
       for q in boxes do
         let (x0, y0, x1, y1) := sl.rect q
@@ -4441,7 +4442,7 @@ def openWith (st : IO.Ref State) (path : String) (load : App (Except String Doc)
     -- Task 12.2c: the worker opens the same bytes meanwhile and reads the outline.
     let outlineT ← workerOpen st doc.file.bytes
     -- Our marks already in the file (task 9.5c): restored with their ids, saved.
-    let marks ← App.lazy fun _ => Marks.Store.load (Save.readMarks doc limits)
+    let marks ← App.lazy fun _ => Save.readStore doc limits
     App.modifyRef st ({ · with doc := some doc, texts := Array.replicate doc.pages.size none,
                                marks, markHist := Marks.History.start marks.marks })
     let labels ← App.lazy fun _ => Links.labels doc limits
@@ -5732,7 +5733,7 @@ def openNote (st : IO.Ref State) (id : Nat) : App Unit := do
   let s ← App.getRef st
   let some m := s.marks.find? id | return
   let some sl := slotOf s m.page | return
-  let some ib := m.iconBox sl.vp.box | return
+  let some ib := (s.marks.screenIcons sl.vp.box m.page).get? id | return
   let (_, y0, x1, _) := sl.rect ib
   let (some vx, some vy) := (View.parseDecimal (← run [".c", "canvasx", "0"]),
     View.parseDecimal (← run [".c", "canvasy", "0"])) | return

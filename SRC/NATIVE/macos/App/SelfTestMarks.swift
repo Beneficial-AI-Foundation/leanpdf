@@ -250,6 +250,29 @@ extension SelfTest {
         return (hl.id, c.id)
     }
 
+    /// Issue #11 on textPDF's 612-unit first page. Use the same transform and rect as
+    /// drawing, then send each icon a pointer click without a selection fallback.
+    static func marginComments(_ pv: PageViewController, _ sp: SelectPage) -> Bool {
+        let mc = pv.marks
+        guard let model = mc.model, let tr = pv.canvas.transform(ofPage: 0),
+              !sp.boxes.isEmpty else { return false }
+        let comments = model.list(0).filter { $0.isComment }.sorted { $0.id < $1.id }
+        guard comments.count == 2, let first = comments[0].rect, let second = comments[1].rect,
+              second.ury <= first.lly, comments[0].text == "first", comments[1].text == "second"
+        else { return false }
+        for comment in comments {
+            guard let r = comment.rect, r.urx == 608, r.llx == 588,
+                  sp.boxes.allSatisfy({ tr.rect($0).maxX < tr.rect(r).minX }) else { return false }
+            let v = tr.view((r.llx + r.urx) / 2, (r.lly + r.ury) / 2)
+            mc.pointerDown(at: v, clicks: 1, shift: false)
+            mc.pointerUp(at: v)
+            guard mc.markSel == comment.id, mc.noteOpen == comment.id,
+                  mc.noteEditor.text == comment.text else { return false }
+            mc.noteCloseWithoutSave(.cancel, shown: comment.text)
+        }
+        return true
+    }
+
     // MARK: notes (Marks.noteAnchor; note_close)
 
     private static func noteChecks(_ mc: MarksController, _ t: TextController, _ pv: PageViewController,

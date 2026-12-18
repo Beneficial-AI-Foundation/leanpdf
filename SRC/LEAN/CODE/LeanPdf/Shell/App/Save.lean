@@ -15,7 +15,7 @@ The Tk-free save flow of the viewer (unverified shell code; the pure parts are c
 checks and stores.
 
 * **Conversion** (`toCore`): a `Marks.Mark` becomes a `Core.Write.Annots.Mark` — quads
-  (`Quad.ofBox` of each page-space box), `/Rect` (a note's icon box `Mark.iconBox` inside the
+  (`Quad.ofBox` of each page-space box), `/Rect` (a note's icon box `Store.icons` inside the
   page's CropBox, as the viewer draws it; a highlight's is the union of its quads, computed by
   the writer), `/C` (`Color.unit`), opacity 1, `/Contents` (a note's text), the id (`/NM` =
   `leanpdf-mark-ID`) and the date. A highlight's comment (the note anchored to its quads with
@@ -180,11 +180,11 @@ def nowDate : IO String := do
 /-- A page-space box as a writer quad (upper-left, upper-right, lower-left, lower-right). -/
 def quadOf (b : Box) : Write.Annots.Quad := Write.Annots.Quad.ofBox b.llx b.lly b.urx b.ury
 
-/-- **The Core record of a mark** on a page with CropBox `pb`, dated `date`, without author;
+/-- **The Core record of a mark** using the computed icon layout, dated `date`, without author;
 `none` for a highlight without quads or a note without an icon box. A highlight's
 `comment` (the comment note, `Store.commentOf`) becomes its `/Contents` and popup (rule A3,
 with the note's id, rule A11). -/
-def toCore (pb : Box) (date : String) (m : Mark) (comment : Option Mark := none) :
+def toCore (icons : Marks.Icons) (date : String) (m : Mark) (comment : Option Mark := none) :
     Option Write.Annots.Mark :=
   match m.kind with
   | .highlight qs =>
@@ -194,7 +194,7 @@ def toCore (pb : Box) (date : String) (m : Mark) (comment : Option Mark := none)
                 contents := (comment.map (·.text)).getD "",
                 commentId := comment.map (·.id) }
   | .note t _ =>
-    (m.iconBox pb).map fun ib =>
+    (icons.get? m.id).map fun ib =>
       { page := m.page, kind := .note, quads := m.quads.map quadOf,
         rect := ⟨ib.llx, ib.lly, ib.urx, ib.ury⟩, color := m.color.unit, contents := t,
         id := m.id, date }
@@ -312,6 +312,8 @@ def markOf (doc : Doc.Doc) (limits : Limits) (page : Nat) (ad : Dict) : Option M
 
 /-- One of our annotations in the file (task 9.5g). -/
 structure Entry where
+  /-- The actual rectangle of a /Text annotation (never a folded comment). -/
+  noteRect : Option Box := none
   /-- The mark as read (a highlight, or a `/Text` note). -/
   mark : Mark
   /-- Its object, when `/Annots` refers to it indirectly (else it cannot be changed). -/
@@ -379,7 +381,10 @@ def entryOf (doc : Doc.Doc) (limits : Limits) (page : Nat) (a : PdfObject) : Opt
   let created := match Doc.Nav.getL doc limits ad "CreationDate" with
     | .string bs => String.fromUTF8? ⟨bs.toArray⟩ |>.getD ""
     | _ => ""
-  if !m.isHighlight then return { mark := m, ref, created }
+  if !m.isHighlight then
+    let noteRect := if m.isNote then
+      (Doc.rectOf (Doc.Nav.getL doc limits ad "Rect")).map Box.ofRect else none
+    return { mark := m, noteRect, ref, created }
   let popDict : Option Dict := match Doc.Nav.raw ad "Popup" with
     | some o => match Doc.Nav.res doc limits o with
       | .dict pd => if isPopupDict pd then some pd else none
@@ -425,6 +430,16 @@ def marksOf (es : List Entry) : List Mark :=
 /-- **Our marks in `doc`**, page by page in `/Annots` order (see the module doc). -/
 def readMarks (doc : Doc.Doc) (limits : Limits) : List Mark := marksOf (scan doc limits)
 
+private def noteRects (entries : List Entry) : Marks.Icons :=
+  entries.foldr (fun e rs => match e.noteRect with
+    | some b => rs.insert e.mark.id b
+    | none => rs) ∅
+
+/-- Load marks with the icon positions actually painted by their stored appearances. -/
+def readStore (doc : Doc.Doc) (limits : Limits) : Store :=
+  let entries := scan doc limits
+  { Store.load (marksOf entries) with savedRects := noteRects entries }
+
 /-! ## Checks -/
 
 /-- Tolerance of the read-back comparison (the writer rounds to 1/1000). -/
@@ -446,21 +461,21 @@ def editorNums (k : Marks.Kind) : List Rat × List Nat :=
     (ss.flatMap (·.flatMap fun p => [p.x, p.y]), [1, w, o, r, g, b] ++ ss.map List.length)
   | _ => ([], [])
 
-/-- Whether `got` (read back) is the mark `m` (page box `pb`): id, page, colour, kind, text,
+/-- Whether `got` (read back) is the mark `m` (including its actual /Rect): id, page, colour, kind, text,
 quads and note icon box; free text and ink: position and points within `tol`, the rest
 exactly. -/
-def sameMark (pb : Box) (m got : Mark) : Bool :=
+def sameMark (wantRects gotRects : Marks.Icons) (m got : Mark) : Bool :=
   m.id == got.id && m.page == got.page && m.color == got.color && m.isNote == got.isNote &&
   m.isEditor == got.isEditor &&
   m.text == got.text && close m.quadPoints got.quadPoints &&
-  close ((m.iconBox pb).map boxNums |>.getD []) ((got.iconBox pb).map boxNums |>.getD []) &&
+  close ((wantRects.get? m.id).map boxNums |>.getD []) ((gotRects.get? got.id).map boxNums |>.getD []) &&
   close (editorNums m.kind).1 (editorNums got.kind).1 &&
   (editorNums m.kind).2 == (editorNums got.kind).2
 
 /-- The first problem of a read-back: `got` must contain every mark of `want` (`sameMark`),
 the ones in `fresh` (the ids just written) exactly once, and none of `gone` (the ids just
 deleted). `none` when all is well. -/
-def verify (box : Nat → Option Box) (want : List Mark) (fresh : List Nat) (got : List Mark)
+def verify (wantRects gotRects : Marks.Icons) (want : List Mark) (fresh : List Nat) (got : List Mark)
     (gone : List Nat := []) : Option String :=
   (gone.findSome? fun id =>
     if got.any (·.id == id) then some s!"deleted mark {id} is still in the written file"
@@ -472,7 +487,7 @@ def verify (box : Nat → Option Box) (want : List Mark) (fresh : List Nat) (got
     | g :: _ =>
       if fresh.contains m.id && found.length != 1 then
         some s!"mark {m.id} is in the written file {found.length} times"
-      else if sameMark ((box m.page).getD ⟨0, 0, 612, 792⟩) m g then none
+      else if sameMark wantRects gotRects m g then none
       else some s!"mark {m.id} reads back differently"
 
 /-- **The page-list check after the strict reopen** (task 22.2, finding G6): `none` when the
@@ -816,6 +831,8 @@ def normalize (store : Store) : List Mark :=
 /-- What one save does (task 9.5g): the Core edit set, the ids it writes (added or
 superseded marks and comments) and the ids it deletes. -/
 structure Plan where
+  /-- Expected standalone /Text rectangles for comparison after strict reopen. -/
+  rects : Marks.Icons := ∅
   /-- The Core edit set. -/
   edits : Write.Annots.EditSet := {}
   /-- Ids written. -/
@@ -832,13 +849,16 @@ def edits (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
   let folded (n : Mark) : Bool := comments.any (·.id == n.id)
   let fileOf (m : Mark) : Option Entry :=
     file.find? fun e => e.mark.id == m.id && e.mark.isNote == m.isNote
-  let mut plan : Plan := {}
+  -- A preview must keep old icons under the same click targets until save.
+  let icons := store.allIcons (fun p => (pageBox doc p).getD ⟨0, 0, 612, 792⟩)
+    (if adds then ∅ else noteRects file)
+  let mut plan : Plan := { rects := comments.foldl (fun rs m => rs.erase m.id) icons }
   for m in ms do
     if m.isNote && folded m then continue
-    let some pb := pageBox doc m.page
+    let some _ := pageBox doc m.page
       | throw s!"mark {m.id}: page {m.page + 1} is not in the document"
     let comment := if m.isNote then none else store.commentOf m
-    let some c := toCore pb date m comment
+    let some c := toCore icons date m comment
       | throw s!"mark {m.id} cannot be written (no quads or icon)"
     let cids := (comment.map (·.id)).toList
     match fileOf m with
@@ -851,7 +871,9 @@ def edits (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
       let wantComment := comment.map fun n => (some n.id, n.text)
       let same := if m.isEditor then e.mark.kind.same m.kind
         else e.mark.color == m.color && e.mark.text == m.text &&
-          (m.isNote || fileComment == wantComment)
+          (if m.isNote then close ((e.noteRect.map boxNums).getD [])
+            (((icons.get? m.id).map boxNums).getD [])
+           else fileComment == wantComment)
       if !same then
         let some ref := e.ref
           | throw s!"mark {m.id} is stored directly in the page's /Annots and cannot be changed"
@@ -1114,8 +1136,9 @@ def build (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String)
     | .ok d => pure d
     | .error e => throw s!"the result does not reopen strictly: {e.message}"
   if let some why := pageCheck doc d.doc then throw why
-  let got := readMarks d.doc limits
-  match verify (pageBox d.doc) (normalize store) plan.written got plan.gone with
+  let entries := scan d.doc limits
+  let got := marksOf entries
+  match verify plan.rects (noteRects entries) (normalize store) plan.written got plan.gone with
   | some msg => throw msg
   | none => return (out, got, plan.written.length + plan.gone.length)
 

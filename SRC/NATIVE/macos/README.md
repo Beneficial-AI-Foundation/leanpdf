@@ -15,7 +15,7 @@ a header is silent the text says so. When this text and a header differ, the hea
 |---|---|---|---|
 | `leanpdf_core.h` | `leanpdf_core.c` | Document layer over the confined worker: open, reference counting, page geometry, open settings, asynchronous requests (render, page index, links, outline, labels, attachments, attachment bytes, layers), cancel; the sidebar's rules (11.3d2); the test-only in-process render | `tests/core_test.c` (144 checks) |
 | `leanpdf_view.h` | `leanpdf_view.c` | View and chrome logic: zoom, rotation, re-anchoring, spreads and layout, zoom and view-mode drop-downs, page field, commands, menus, key table, toolbar, enabled states, cursor; wheel step, page text, history, page → screen (11.3c2) | `tests/view_test.c` (314) |
-| `leanpdf_marks.h` | `leanpdf_marks.c` | Marks store (highlight, note, free text, ink) with undo/redo, Save (incremental update bytes), XFDF import and export, dialog texts; tool, bubble and pop-over rules (11.3e1); the preview, status texts and dialog helpers (11.3e2) | `tests/marks_test.c` (148) |
+| `leanpdf_marks.h` | `leanpdf_marks.c` | Marks store (highlight, note, free text, ink) with undo/redo, Save (incremental update bytes), XFDF import and export, dialog texts; tool, bubble and pop-over rules (11.3e1); the preview, status texts and dialog helpers (11.3e2) | `tests/marks_test.c` (171) |
 | `leanpdf_select.h` | `leanpdf_select.c` | Text selection, copy and search over a page's index; pointer, links and the search allowance (11.3d1) | `tests/select_test.c` (70) |
 
 The Lean side is `SRC/LEAN/CODE/LeanPdf/Shell/Ffi.lean`, `Ffi/V2.lean`, `Ffi/Flat.lean`, `Ffi/Sidebar.lean`,
@@ -532,7 +532,11 @@ it. A document's `/PageMode /FullScreen` enters full screen on open with the not
   five highlight colours and Comment (plus Copy, a native addition); on a selected highlight the
   edit bubble offers its colour (the picker), Comment and Delete. Placement is `Bubble.place`.
 * **Notes**: Add comment anchors by `Marks.noteAnchor` (the clicked point, or the selection's
-  quads); the note editor is an `NSPopover` with Delete, Cancel and Save (⌘Return); closing it
+  quads). The C API supplies the rectangle used for drawing, clicks and editor placement.
+  Point notes stay at their point. Selection notes and highlight comments sit 4 page units
+  inside the right edge, moving down to avoid other icons or up if space runs out below.
+  Older saved selection notes keep their stored rectangle until resaved.
+  The note editor is an `NSPopover` with Delete, Cancel and Save (⌘Return); closing it
   without Save follows `leanpdf_marks_note_close`. Cancel, Escape and ⌘. remove a note without
   stored text, including any draft, and report `note discarded`. Clicking outside the editor
   saves a nonblank draft to the new note or removes an empty one. Either way, if the note

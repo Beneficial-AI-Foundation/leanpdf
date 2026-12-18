@@ -263,7 +263,7 @@ def m9Pixels (st : IO.Ref State) (ms : List Marks.Mark) : IO String := do
     | .highlight qs =>
       hl := hl + (← m9CountAt k (qs.flatMap m9Grid) m9Yellow)
     | .note .. =>
-      if let some ib := m.iconBox bx then note := note + (← m9CountAt k (m9Grid ib) m9Yellow)
+      if let some ib := (s.marks.screenIcons bx m.page).get? m.id then note := note + (← m9CountAt k (m9Grid ib) m9Yellow)
     | .freeText .. =>
       if let some b := m.box then text := text + (← m9CountAt k (m9Grid b) m9Red)
     | .ink ss .. =>
@@ -294,7 +294,7 @@ def m9Boxes (st : IO.Ref State) : IO String := do
   let parts := s.marks.marks.toList.filterMap fun m =>
     match m.kind with
     | .highlight qs => qs.head?.map fun b => s!"hl {f b}"
-    | .note .. => (m.iconBox bx).map fun b => s!"note {f b}"
+    | .note .. => ((s.marks.screenIcons bx m.page).get? m.id).map fun b => s!"note {f b}"
     | .freeText .. => m.box.map fun b => s!"text {f b}"
     | .ink .. => m.box.map fun b => s!"ink {f b}"
   return ";".intercalate parts
@@ -718,7 +718,7 @@ def smokeNoteClose (st : IO.Ref State) (dir : String) : IO Unit := do
     let s ← st.get
     let some bx := shownBox s | return
     let some m := s.marks.find? id | return
-    let some ib := m.iconBox bx | return
+    let some ib := (s.marks.screenIcons bx m.page).get? m.id | return
     let some pos ← boxWindowPos st ib | return
     k.clickAt pos
     discard <| run ["update", "idletasks"]
