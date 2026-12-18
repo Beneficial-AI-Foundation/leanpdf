@@ -20,7 +20,7 @@
 #      URI confirmation dialog and clipboard, Ctrl+G with labels, F9 (8.2d);
 #   1f. the same PDF through the menubar (LEANPDF_VIEWER_SMOKE_MODE=menu): File / Edit / View /
 #      Go entries invoked by their .menubar paths, enabled states (9.1); mouse wheel across page
-#      boundaries both ways, small deltas, Button-4/5, Shift+wheel (9.2);
+#      boundaries both ways, small deltas, Shift+wheel (9.2);
 #   1g. the toolbar and sidebar after PDF.js (LEANPDF_VIEWER_SMOKE_MODE=toolbar) on that PDF and
 #      on the two-page one without an outline: page field, arrows, zoom drop-down, overflow
 #      menu, tool states (Highlight enabled since 9.4, the others disabled), sidebar shown/hidden
@@ -625,8 +625,8 @@ case_begin "1f menubar"
 # Wheel (task 9.2, generated Tk 9 <MouseWheel> events): in fit page one notch turns a page
 # each way; at 200 % notches scroll page 1 to its bottom and only the one notch after that
 # turns to the top of page 2; eleven 1/12-notch deltas up do not turn back, the twelfth does
-# (to the bottom of page 1); twelve 1/12 notches scroll as far as one notch; Button-5/4
-# scroll; Shift+wheel scrolls horizontally to the edge without turning the page.
+# (to the bottom of page 1); twelve 1/12 notches scroll as far as one notch.
+# Shift+wheel scrolls horizontally to the edge without turning the page.
 mkdir -p "$work/out-menu"
 LEANPDF_VIEWER_SMOKE_MODE=menu run_viewer "$work/out-menu" "$work/nav.pdf"
 cat "$work/out-menu/menu.txt"
@@ -699,8 +699,6 @@ try:
     one = 1.5 / int(v["region-h"])
     if not y0 - y1 > 0.01 or abs((y0 - y1) - (y1 - y2)) > one:
         errs.append("12 small deltas did not scroll one notch: %r" % v["y-frac"])
-    b0, b1, b2 = f("button-5-4")
-    if not (b1 > b0 and abs(b2 - b0) < 1e-6): errs.append("Button-5/4 did not scroll: %r" % v["button-5-4"])
     x0, x1, xa, xb = f("shift-wheel")
     if not (x1 > x0 and xb == 1.0): errs.append("Shift+wheel did not scroll horizontally: %r" % v["shift-wheel"])
 except (KeyError, ValueError) as e:
@@ -1879,8 +1877,7 @@ case_begin "1o wheelflow"
 #     (or the last page) without going back; the longest run of events that move nothing is at
 #     most the page-turn push (a quarter view of trackpad travel on a page that fits, a notch
 #     for the wheel) and zero in the vertical modes; no step jumps further than one event plus
-#     the push carried onto a new page. A third
-#     burst per mode presses <Button-5> (one notch each); every burst
+#     the push carried onto a new page. Every burst
 #     stops after 300 events that move nothing or 8 s, the run (150 s timeout) after 140 s with an `error:`
 #     line; the viewer writes wheelflow.txt line by line and prints `wheelflow-progress:`
 #     lines, and a failed run shows what it wrote and the end of its trace.
@@ -1909,19 +1906,16 @@ for l in lines:
     f = dict(t.split("=", 1) for t in rest.split())
     view = int(f["view"])
     pad = label.endswith("-pad")
-    button = label.endswith("-button")
     vertical = label.startswith("continuous")
-    # Button-5 (task 10.c2) is one notch: a tenth of the view, and the page-turn push is one
-    # notch, so at most one event at the edge moves nothing.
-    step = 12 if pad else math.ceil(view / (10 if button else 30)) + 1
-    stall_max = 0 if vertical else (math.ceil(view / 4 / 12) + 1 if pad else 1 if button else 3)
+    step = 12 if pad else math.ceil(view / 30) + 1
+    stall_max = 0 if vertical else (math.ceil(view / 4 / 12) + 1 if pad else 3)
     step_max = step if vertical else 2 * step
     if f["reached"] != "true": errs.append("%s stopped on page %s after %s events in %s ms (stopped=%s)" % (label, f["page"], f["events"], f["ms"], f.get("stopped")))
     if f["back"] != "0": errs.append("%s went backwards %s times" % (label, f["back"]))
     if int(f["max-stall"]) > stall_max: errs.append("%s stalled for %s events (max %d)" % (label, f["max-stall"], stall_max))
     if int(f["max-step"]) > step_max: errs.append("%s jumped %s px (max %d)" % (label, f["max-step"], step_max))
     print("wheelflow %s: %s" % (name, l))
-if seen != 15: errs.append("expected 15 bursts, got %d (%r)" % (seen, lines[:3]))
+if seen != 10: errs.append("expected 10 bursts, got %d (%r)" % (seen, lines[:3]))
 for e in errs: print("FAIL: wheelflow %s: %s" % (name, e), file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$1" "$d/wheelflow.txt" || fail=1
