@@ -32,6 +32,8 @@ built twice or signed by VeriLib.
 | Path | What |
 |---|---|
 | `leanpdf` | launcher ([`SRC/TOOLS/packaging/linux/leanpdf`](../TOOLS/packaging/linux/leanpdf)): sets the bundled Tcl/Tk paths, runs `bin/viewer` |
+| `leanpdf.desktop`, `leanpdf.png` | PDF viewer menu entry and the [512 × 512 application icon](branding/icon-512.png) |
+| `install-desktop.sh` | Optional per-user installer. Registers the extracted launcher's absolute path and copies the icon into the hicolor theme. Run again after moving the folder. |
 | `bin/viewer`, `bin/worker`, `bin/inspect` | the viewer, the confined document worker (found next to the viewer), the inspector |
 | `lib/` | Tcl/Tk 9.0.4, built from source in the recipe (shared libraries and script libraries) |
 | `README.txt`, `LICENSE`, `LICENSE-tcl.txt`, `LICENSE-tk.txt` | [`SRC/TOOLS/packaging/linux/README.txt`](../TOOLS/packaging/linux/README.txt) and the licenses |
