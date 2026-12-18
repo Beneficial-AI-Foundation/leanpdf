@@ -490,16 +490,21 @@ inductive Unsaved where
   | delete
   deriving DecidableEq, Repr
 
-/-- Closing the popup of note `id` showing `shown` without its Save button — Escape, Cancel or
-the window's close button (task 9.r12, the human's rule of 2026-11-23). A note whose stored
-text is empty (or white space) is still new: it gets the popup's text when that has more than
-white space, else it is removed. A note with a stored text keeps it (Escape cancels the
-edits, even when the popup was cleared). A missing mark, or one that is not a note: nothing. -/
-def Store.onUnsavedClose (s : Store) (id : Nat) (shown : String) : Unsaved :=
+/-- Why a note editor closed without an explicit Save (D24). -/
+inductive CloseKind where
+  /-- Cancel, Escape, ⌘. or the window's close button. -/
+  | cancel
+  /-- The user clicked elsewhere or opened another editor. -/
+  | away
+  deriving DecidableEq, Repr
+
+/-- Preserve existing text on either close. Only an incidental dismissal can commit
+a typed draft to a note without stored text (D24, amending 9.r12). -/
+def Store.onUnsavedClose (s : Store) (id : Nat) (kind : CloseKind) (shown : String) : Unsaved :=
   match s.find? id with
   | some m =>
     if !m.isNote || !m.text.trimAscii.isEmpty then .keep
-    else if shown.trimAscii.isEmpty then .delete
+    else if kind == .cancel || shown.trimAscii.isEmpty then .delete
     else .save shown
   | none => .keep
 
@@ -849,17 +854,22 @@ private def sample : Store :=
   ((s.find? 7).bind s.commentOf |>.map (·.id)) == some 3 &&
   ((s.find? 3).map s.isComment) == some true &&
   (((s.setText 3 "").find? 7).bind (s.setText 3 "").commentOf).isNone
--- Closing a note popup without Save (9.r12): a new note takes the typed text or goes; a note
--- with a text keeps it; highlights and missing ids are left alone.
+-- Explicit cancellation never commits a draft, even when the editor contains text.
 #guard let s := (sample.addNote 0 .yellow "" (.point ⟨1, 1⟩)).1
-  s.onUnsavedClose 5 "" == .delete && s.onUnsavedClose 5 " \n\t " == .delete &&
-  s.onUnsavedClose 5 "typed" == .save "typed" && s.onUnsavedClose 5 " x\n" == .save " x\n"
-#guard sample.onUnsavedClose 2 "" == .keep && sample.onUnsavedClose 2 "other" == .keep
-#guard sample.onUnsavedClose 1 "" == .keep && sample.onUnsavedClose 9 "" == .keep
-#guard ((sample.setText 4 "  ").onUnsavedClose 4 "") == .delete
+  s.onUnsavedClose 5 .cancel "typed" == .delete &&
+  s.onUnsavedClose 5 .away "typed" == .save "typed" &&
+  s.onUnsavedClose 5 .away " x\n" == .save " x\n" &&
+  [CloseKind.cancel, .away].all fun kind =>
+    s.onUnsavedClose 5 kind "" == .delete &&
+    s.onUnsavedClose 5 kind " \n\t " == .delete &&
+    (sample.setText 4 "  ").onUnsavedClose 4 kind "" == .delete &&
+    sample.onUnsavedClose 2 kind "" == .keep &&
+    sample.onUnsavedClose 2 kind "other" == .keep &&
+    sample.onUnsavedClose 1 kind "" == .keep &&
+    sample.onUnsavedClose 9 kind "" == .keep
 -- An empty comment goes with `remove`, its highlight stays (the Delete path, `removeWithComment`).
 #guard let s := Store.load [⟨7, 0, .red, .highlight [q1]⟩, ⟨3, 0, .blue, .note "" (.quads [q1])⟩]
-  s.onUnsavedClose 3 "" == .delete && ((s.removeWithComment 3).marks.map (·.id)) == #[7] &&
+  s.onUnsavedClose 3 .cancel "" == .delete && ((s.removeWithComment 3).marks.map (·.id)) == #[7] &&
   (s.removeWithComment 3).dirty
 -- `/NM` names.
 #guard ((sample.find? 3).map Mark.nm) == some "leanpdf-mark-3"

@@ -679,7 +679,8 @@ task 9.r12, script case 1t) on the text PDF of `smokeText`. Each line of `notecl
 the notes left (`notes=`), whether a note icon is on the canvas (`icons=`), whether the popup
 is open (`popup=`) and the case's note text or state:
 `menu-esc` (Edit → Add note…, Escape in the text widget: removed, no icon),
-`typed-esc` (context menu, typed text, Escape: kept with the text), `saved-clear-esc` (that
+`typed-esc` (context menu, typed text, Escape: discarded), `switch-typed` (opening another
+popup keeps the draft), `saved-clear-esc` (that
 note made saved, reopened by a click on its icon, cleared, Escape: kept, still saved),
 `saved-empty-esc` (an empty saved note, reopened by a click: removed, the title gets `*`),
 `comment-esc` (Edit → Add note… on a selected highlight, Escape: the comment goes, the
@@ -740,12 +741,23 @@ def smokeNoteClose (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"menu-open: {← state ""} focus={← run ["focus"]}"
   esc
   out := out.push s!"menu-esc: {← state ""}"
-  -- 2. A new note (context menu) with typed text + Escape: the text is saved.
+  -- 2. Explicit cancellation discards even typed text. Undo may restore the empty note.
   ctxNote 300 400
-  typeText "typed text"
+  let discarded ← newest
+  typeText "discard this draft"
   esc
+  out := out.push s!"typed-esc: {← state (← textOf discarded)} dirty={(← st.get).marks.dirty} star={← k.star} status={← k.status}"
+  discard <| run ["::leanpdf::emit", "undo"]
+  out := out.push s!"undo-cancel: {← state (← textOf discarded)}"
+  discard <| run ["::leanpdf::emit", "redo"]
+  out := out.push s!"redo-cancel: {← state (← textOf discarded)}"
+  -- Opening a second note instead commits the first draft (D24).
+  ctxNote 300 400
   let typed ← newest
-  out := out.push s!"typed-esc: {← state (← textOf typed)}"
+  typeText "typed text"
+  menuNote
+  out := out.push s!"switch-typed: {← state (← textOf typed)} status={← k.status}"
+  esc
   -- 3. That note saved in the file; reopened by a click on its icon, cleared, Escape.
   markSaved
   clickNote (typed.getD 0)
@@ -790,7 +802,7 @@ def smokeNoteClose (st : IO.Ref State) (dir : String) : IO Unit := do
   let c2 ← newest
   typeText "via cancel"
   discard <| run [".note.b.cancel", "invoke"]
-  out := out.push s!"cancel-typed: {← state (← textOf c2)}"
+  out := out.push s!"cancel-typed: {← state (← textOf c2)} status={← k.status}"
   -- 8. The window's close button.
   let wmClose : IO Unit := do
     discard <| run ["uplevel", "#0", ← run ["wm", "protocol", ".note", "WM_DELETE_WINDOW"]]
@@ -803,7 +815,7 @@ def smokeNoteClose (st : IO.Ref State) (dir : String) : IO Unit := do
   let w2 ← newest
   typeText "via close"
   wmClose
-  out := out.push s!"wm-typed: {← state (← textOf w2)}"
+  out := out.push s!"wm-typed: {← state (← textOf w2)} status={← k.status}"
   -- 9. Add note… while an empty note's popup is open: the first note goes.
   ctxNote 200 200
   let a ← newest
@@ -817,8 +829,8 @@ def smokeNoteClose (st : IO.Ref State) (dir : String) : IO Unit := do
   let d ← newest
   discard <| run [".menubar.edit", "invoke", Menu.Cmd.deleteMark.label]
   out := out.push s!"deleted-open: {← state (← textOf d)}"
-  discard <| run ["::leanpdf::emit", "noteClose", toString (d.getD 0), ""]
-  discard <| run ["::leanpdf::emit", "noteClose", "999", "x"]
+  discard <| run ["::leanpdf::emit", "noteClose", toString (d.getD 0), "cancel", ""]
+  discard <| run ["::leanpdf::emit", "noteClose", "999", "away", "x"]
   out := out.push s!"stale-close: {← state ""}"
   out := out.push s!"texts: {(← notes).map (·.text)}"
   out := out.push "done"
@@ -834,7 +846,7 @@ and closes on a press on the status line; the Highlight pop-over stays on a pres
 and on the page, closes on a press elsewhere (the tool stays on) and on Escape; the Add text
 pop-over likewise (the mode stays on); the edit bubble's colour picker closes on a press
 outside the page; a note popup with typed text closes on a press on the page (the text is
-kept, task 9.r12), an empty new one on Escape in the main window (the note goes). -/
+kept, task 9.r12), a typed draft on Escape in the main window (the note goes). -/
 def smokeDismiss (st : IO.Ref State) (dir : String) : IO Unit := do
   let file (name : String) : String := ((dir : System.FilePath) / name).toString
   let mut out : Array String := #[]
@@ -947,6 +959,7 @@ def smokeDismiss (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"note-away: popup={← note} notes={(← notes).length} text={((← notes).getLast?.map (·.text)).getD "<none>"}"
   discard <| run [".menubar.edit", "invoke", Menu.Cmd.addNote.label]
   upd
+  discard <| run [".note.t", "insert", "end", "discard on main Escape"]
   out := out.push s!"note-open: popup={← note} notes={(← notes).length}"
   sendKey "Escape"
   upd

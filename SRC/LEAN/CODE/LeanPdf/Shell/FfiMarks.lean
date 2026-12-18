@@ -396,7 +396,7 @@ def hitAt (h : Handle) (page : USize) (x y : Float) : USize :=
 9.r12): 0 keep, 1 save `shown` into it (`setText`), 2 delete it (`delete`). -/
 @[export leanpdf_marks_lean_note_close]
 def noteClose (h : Handle) (id : USize) (shown : String) : UInt8 :=
-  match h.store.onUnsavedClose id.toNat shown with
+  match h.store.onUnsavedClose id.toNat .away shown with
   | .keep => 0
   | .save _ => 1
   | .delete => 2
