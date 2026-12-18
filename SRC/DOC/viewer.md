@@ -36,6 +36,14 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   or "from cache", notes, the view mode when it is not the default, the file's flags (below),
   notes about open settings that were not honoured, or the error). Every open starts afresh (task 9.r8): a mode or zoom
   chosen for one file does not carry over to the next; only the reopen after Save keeps them.
+* **“Some text on this page may not be drawn.”** This warning wraps above the status line
+  and stays visible through Find, zoom and other status changes. Find can match text even
+  where the page looks blank. The viewer checks each page and its Form XObjects for
+  unembedded fonts without substitutes and caches the result per page until the file closes.
+  A listed font can be unused, so the warning indicates possible missing text.
+  For standard faces such as Helvetica, install `fonts-urw-base35` or `fonts-texgyre` on
+  Debian or Ubuntu, or point `LEANPDF_FONT_DIR` at the substitute fonts and restart the viewer.
+  Type 0 fonts require a PDF with the font embedded.
 * Title: `NAME - page k/n - LeanPDF`, with page labels `NAME - page iii (3/120) - LeanPDF`;
   `NAME - no pages - LeanPDF` for a document without pages (its page field is empty, `of 0`).
 * **About LeanPDF** (tasks 10.5 and 19.8, LIN-5) opens from Help or the macOS application menu.
