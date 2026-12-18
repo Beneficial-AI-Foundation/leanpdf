@@ -1014,6 +1014,7 @@ want = {
     "after-world": "(some green) " + green,
     "after-safe": "true true",
     "after-comment": "true true true",
+    "margin-notes": "true true true true true true",
     "after-note": "true",
     "file-marks1": "4 4",
     "third": "3 false (some blue) true " + blue,

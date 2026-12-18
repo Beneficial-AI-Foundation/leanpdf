@@ -281,21 +281,12 @@ def unionAll : List Box → Option Box
 def clampInto (lo hi s v : Rat) : Rat :=
   if hi - lo < s then lo else max lo (min v (hi - s))
 
-/-- The note icon's page-space box inside the page box `pb`: upper-left corner at a point
-anchor, old first-quad corner for smoke helpers pending migration; moved inside `pb`.
-`none` for a highlight. -/
-def Mark.iconBox (pb : Box) (m : Mark) : Option Box :=
-  let place (x yTop : Rat) : Box :=
-    let x := clampInto pb.llx pb.urx noteSize x
-    let y := clampInto pb.lly pb.ury noteSize (yTop - noteSize)
-    ⟨x, y, x + noteSize, y + noteSize⟩
-  match m.kind with
-  | .highlight _ | .freeText .. | .ink .. => none
-  | .note _ (.point p) => some (place p.x p.y)
-  | .note _ (.quads qs) =>
-    match qs with
-    | q :: _ => some (place q.urx q.ury)
-    | [] => none
+/-- Point note icon clamped to the page. Text anchors use `Store.icons`. -/
+def Mark.pointIcon (pb : Box) (m : Mark) : Option Box := do
+  let .note _ (.point p) := m.kind | none
+  let x := clampInto pb.llx pb.urx noteSize p.x
+  let y := clampInto pb.lly pb.ury noteSize (p.y - noteSize)
+  return ⟨x, y, x + noteSize, y + noteSize⟩
 
 /-- The `/QuadPoints` of a mark: per quad `x1 y1 x2 y2 x3 y3 x4 y4` = upper-left,
 upper-right, lower-left, lower-right (the order PDF.js and Acrobat write and read). -/
@@ -595,7 +586,7 @@ def Store.icons (s : Store) (pb : Box) (page : Nat)
   let mut obstacles : List Box := []
   for m in ms do
     let b := match m.kind with
-      | .note _ (.point _) => m.iconBox pb
+      | .note _ (.point _) => m.pointIcon pb
       | .note _ (.quads _) => fixed m
       | _ => none
     if let some b := b then
@@ -970,10 +961,10 @@ private def lineNotes (a b : Box) : Store :=
   some [100, 708, 166, 708, 100, 698, 166, 698, 100, 696, 111, 696, 100, 686, 111, 686]
 #guard ((sample.find? 1).bind (Mark.rect (sample.icons pb 0))) == some ⟨100, 686, 166, 708⟩
 -- Note icons: at the point, in the right margin, kept inside the page.
-#guard ((sample.find? 2).bind (Mark.iconBox pb)) == some ⟨300, 380, 320, 400⟩
+#guard ((sample.find? 2).bind (Mark.pointIcon pb)) == some ⟨300, 380, 320, 400⟩
 #guard (sample.icons pb 0).get? 4 == some ⟨588, 676, 608, 696⟩
-#guard (Mark.iconBox pb ⟨9, 0, .yellow, .note "" (.point ⟨605, 5⟩)⟩) == some ⟨592, 0, 612, 20⟩
-#guard ((sample.find? 1).bind (Mark.iconBox pb)).isNone
+#guard (Mark.pointIcon pb ⟨9, 0, .yellow, .note "" (.point ⟨605, 5⟩)⟩) == some ⟨592, 0, 612, 20⟩
+#guard ((sample.find? 1).bind (Mark.pointIcon pb)).isNone
 -- The comment of a highlight: the note anchored to the same quads, on the same page.
 #guard sample.noteOn 0 [q2] == some 4 && sample.noteOn 1 [q2] == none &&
   sample.noteOn 0 [q1, q2] == none

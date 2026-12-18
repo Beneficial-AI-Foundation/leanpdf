@@ -671,7 +671,7 @@ def smokeMarks (st : IO.Ref State) (dir : String) : IO Unit := do
     let s ← st.get
     let some bx := shownBox s | return false
     let some m := s.marks.find? (noteId.getD 0) | return false
-    let some ib := m.iconBox bx | return false
+    let some ib := (s.marks.screenIcons bx m.page).get? m.id | return false
     let (x0, y0, x1, y1) := canvasRect s bx ib
     match ((← run [".c", "bbox", "note"]).splitOn " ").filterMap String.toInt? with
     | [a, b, c, d] =>
@@ -684,7 +684,7 @@ def smokeMarks (st : IO.Ref State) (dir : String) : IO Unit := do
     let s ← st.get
     let some bx := shownBox s | return none
     let some m := s.marks.find? (noteId.getD 0) | return none
-    let some ib := m.iconBox bx | return none
+    let some ib := (s.marks.screenIcons bx m.page).get? m.id | return none
     boxWindowPos st ib
   if let some ipos ← iconCentre then clickAt ipos
   discard <| run ["update", "idletasks"]
