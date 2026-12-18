@@ -11,6 +11,11 @@
 import AppKit
 import LeanPdfC
 
+/// An explicit dismissal or an incidental close of the note editor (D24).
+enum NoteCloseKind: String {
+    case cancel, away
+}
+
 /// One mark, copied out of a `leanpdf_mark` (page space, points, y up).
 struct Mark: Equatable {
     let id: UInt64
@@ -245,8 +250,9 @@ struct Mark: Equatable {
     }
 
     /// What closing note `id`'s popup without Save does (LEANPDF_NOTE_*).
-    func noteClose(_ id: UInt64, shown: String) -> Int32 {
-        leanpdf_marks_note_close(handle, id, shown)
+    func noteClose(_ id: UInt64, kind: NoteCloseKind, shown: String) -> Int32 {
+        let code = kind == .away ? LEANPDF_NOTE_AWAY : LEANPDF_NOTE_CANCEL
+        return leanpdf_marks_note_close(handle, id, Int32(code), shown)
     }
 
     // MARK: edits (each returns nil on success, else the error message)

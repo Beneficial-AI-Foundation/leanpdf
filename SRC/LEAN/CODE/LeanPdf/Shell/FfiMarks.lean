@@ -393,10 +393,10 @@ def hitAt (h : Handle) (page : USize) (x y : Float) : USize :=
   | _, _ => 0
 
 /-- **Closing a note's popup without Save** showing `shown` (`Store.onUnsavedClose`, task
-9.r12): 0 keep, 1 save `shown` into it (`setText`), 2 delete it (`delete`). -/
+D24). Only kind 1 (Away) may commit a draft. Returns 0 keep, 1 save, 2 delete. -/
 @[export leanpdf_marks_lean_note_close]
-def noteClose (h : Handle) (id : USize) (shown : String) : UInt8 :=
-  match h.store.onUnsavedClose id.toNat .away shown with
+def noteClose (h : Handle) (id : USize) (kind : UInt8) (shown : String) : UInt8 :=
+  match h.store.onUnsavedClose id.toNat (if kind == 1 then .away else .cancel) shown with
   | .keep => 0
   | .save _ => 1
   | .delete => 2

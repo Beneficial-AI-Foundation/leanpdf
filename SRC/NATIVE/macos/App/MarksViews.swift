@@ -204,19 +204,26 @@ final class BubbleView: NSView {
 
 /// The note editor: an NSPopover anchored at the note's icon, with the text, Delete, Cancel and
 /// Save (⌘Return). Closing it without Save (Escape, ⌘., a click away) reports the text shown.
-@MainActor final class NoteEditor: NSObject, NSPopoverDelegate {
+@MainActor final class NoteEditor: NSObject, NSPopoverDelegate, NSTextViewDelegate {
     var onSave: ((String) -> Void)?
-    var onClose: ((String) -> Void)?
+    var onClose: ((NoteCloseKind, String) -> Void)?
     var onDelete: (() -> Void)?
     private var popover: NSPopover?
     private let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 260, height: 120))
     private let titleLabel = NSTextField(labelWithString: "Note")
     private var closingQuietly = false
+    // A reused popover must not restore a previous draft via the text view's Undo.
+    private let editHistory = UndoManager()
+
+    func undoManager(for view: NSTextView) -> UndoManager? { editHistory }
 
     /// The text shown (kept also while no popover is shown: the headless self-test).
     var text: String {
         get { textView.string }
-        set { textView.string = newValue }
+        set {
+            textView.string = newValue
+            editHistory.removeAllActions()
+        }
     }
 
     var isShown: Bool { popover?.isShown ?? false }
@@ -230,6 +237,7 @@ final class BubbleView: NSView {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
+        textView.delegate = self
         textView.isRichText = false
         textView.allowsUndo = true
         textView.font = .systemFont(ofSize: NSFont.systemFontSize)
@@ -290,7 +298,7 @@ final class BubbleView: NSView {
     private func closeWithoutSave() {
         let shown = text
         close()
-        onClose?(shown)
+        onClose?(.cancel, shown)
     }
 
     @objc private func saveClicked() {
@@ -302,9 +310,21 @@ final class BubbleView: NSView {
 
     @objc private func deleteClicked() { onDelete?() }
 
-    /// A click away (or the system) closes the popover: as closing without Save.
+    /// AppKit can dismiss a transient popover itself before a key reaches the controls.
+    /// Preserve an explicit Escape or ⌘. through the closing animation.
+    private var dismissal: NoteCloseKind?
+
+    func popoverWillClose(_ notification: Notification) {
+        dismissal = closingQuietly ? nil : .away
+        guard !closingQuietly, let e = NSApp.currentEvent, e.type == .keyDown else { return }
+        if e.keyCode == 53 || (e.modifierFlags.contains(.command) && e.charactersIgnoringModifiers == ".") {
+            dismissal = .cancel
+        }
+    }
+
+    /// Outside clicks dismiss the popover without pressing a button.
     func popoverDidClose(_ notification: Notification) {
-        if !closingQuietly { onClose?(text) }
+        if let dismissal { onClose?(dismissal, text) }
     }
 }
 
