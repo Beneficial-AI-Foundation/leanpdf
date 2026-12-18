@@ -24,6 +24,8 @@ lean=$1 jpx=$2 tcltk=$3 tclsrc=$4 tksrc=$5 out=$6
 export PATH="$lean/bin:$PATH"
 # Set before the first `lake` call: the lakefile computes the viewer's Tk link flags with
 # pkg-config when it is elaborated, and Lake caches that elaboration.
+# The wrapper loads the bundled libraries. Never embed the build prefix.
+export LEANPDF_NO_TK_RPATH=1
 export PKG_CONFIG_PATH="$tcltk/lib/pkgconfig"
 pkg-config --exists tk || { echo "Tk not found under $tcltk/lib/pkgconfig" >&2; exit 1; }
 
@@ -36,7 +38,7 @@ mkdir -p .lake
 printf '{"version": "1.3.0",\n "packages": [{"type": "path", "name": "jpeg2000", "dir": "%s", "inherited": false, "scope": "", "configFile": "lakefile.lean", "manifestFile": "lake-manifest.json"}]}\n' "$jpx" > .lake/package-overrides.json
 
 # 1. Build: the default targets (library, inspect, worker, worker-probe), the viewer, the tests.
-lake build
+lake -R build
 lake build viewer tests
 
 # 2. Self-checks: every test suite, then proof hygiene (no sorry/partial/unsafe in the
