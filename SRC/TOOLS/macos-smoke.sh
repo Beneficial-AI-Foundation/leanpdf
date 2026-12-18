@@ -509,6 +509,33 @@ cmd showAll
 expect radio:showAll = 1
 EOF
 run_session c1h "$work/c1h.txt"
+
+# Issue #11: comment on “needle” and “in” in the same line, then exercise both
+# on-screen icon rectangles and both editors before and after Save As.
+case_begin "1h margin comments"
+cat > "$work/c1hm.txt" <<'EOF'
+fixture text3 $OUT/line.pdf
+open $OUT/line.pdf
+zoompct 100
+dblclick 1 0
+cmd highlight
+note first
+dblclick 1 7
+cmd highlight
+note second
+margin-comments
+saveurl $OUT/comments.pdf
+cmd saveAs
+expect doc = comments.pdf
+close
+open $OUT/comments.pdf
+expect saved = 4
+zoompct 100
+margin-comments
+zoompct 125
+margin-comments
+EOF
+run_session c1hm "$work/c1hm.txt"
 fi
 
 # 11.6a (no Tk case: the native app's Cmd-X / Cmd-V on marks): Cut of a selected highlight
