@@ -230,7 +230,7 @@ jobs:
 
       # Task 12.6 / M8 on the pinned subset: every page of every pinned file through the
       # viewer, plus the three-paper session (SRC/TOOLS/viewer-corpus.sh, SRC/DOC/viewer-corpus.md).
-      # Report only for now: its timing thresholds were measured on macOS, not on a shared
+      # Report timing separately. The thresholds were measured on macOS, not on a shared
       # runner under Xvfb; the JSON is uploaded for comparison.
       - name: Viewer corpus run on the pinned subset (Xvfb)
         continue-on-error: true
@@ -239,6 +239,16 @@ jobs:
           mapfile -t pinned < <(python3 -I SRC/TOOLS/corpus/pinned.py --paths)
           env -u DISPLAY SRC/TOOLS/viewer-corpus.sh --no-build --timeout 600 \
             --json viewer-corpus.json "${pinned[@]}" 2>&1 | tee viewer-corpus.log
+
+      - name: Require all three reading sessions to pass
+        run: |
+          python3 -I - <<'PYTHON'
+          import json
+          with open("viewer-corpus.json") as f:
+              summary = json.load(f)["summary"]
+          if summary["session_ok"] != 3 or summary["session_runs"] != 3:
+              raise SystemExit("Expected three passing reading sessions")
+          PYTHON
 
       # actions/upload-artifact v4.6.2
       - name: Upload viewer corpus results
