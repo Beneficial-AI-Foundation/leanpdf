@@ -22,7 +22,7 @@
 #    of the saved file.
 # Output: a table and a summary on stdout; --json OUT writes everything as JSON; --out DIR keeps
 # the raw driver logs (default: a temporary directory, removed at the end).
-# Needs: the viewer's test executable (lake build viewer-test), Xvfb, wish (Tk 8.6/9.0), python3; qpdf optional.
+# Needs: the viewer's test executable (lake build viewer-test), Xvfb, wish9.0, python3; qpdf optional.
 # Exit status: 0 when M8 holds under the thresholds of SRC/DOC/viewer-corpus.md, else 1. Task 17.4b
 # adds the threshold zero_refusals: every viewer run reports its capability monitor at exit
 # (LEANPDF_SMOKE_REFUSALS) with no refusal and a forged grant refused.
@@ -59,7 +59,7 @@ viewer="$repo/.lake/build/bin/viewer-test"
 [ -x "$viewer" ] || { echo "viewer-corpus: $viewer not built" >&2; exit 1; }
 command -v Xvfb >/dev/null || { echo "viewer-corpus: Xvfb missing" >&2; exit 1; }
 wish=""
-for w in wish9.0 wish8.6 wish; do
+for w in wish9.0 wish; do
   if command -v "$w" >/dev/null; then wish="$w"; break; fi
 done
 [ -n "$wish" ] || { echo "viewer-corpus: wish (Tk) missing" >&2; exit 1; }

@@ -3,8 +3,7 @@
 #   SRC/TOOLS/viewer-smoke.sh [--no-build]
 #
 # Builds `viewer` and its test executable `viewer-test` (task 17.4a; needs Tcl/Tk 9.0 development
-# files: Tk 8.6 is not supported, CI passes with Ubuntu 24.04's 8.6.14 but 8.6.16 fails five
-# groups, LIN-8), then runs `viewer-test` (the viewer plus the smoke drivers) headless in smoke
+# files), then runs `viewer-test` (the viewer plus the smoke drivers) headless in smoke
 # mode (LEANPDF_VIEWER_SMOKE=DIR) on
 #   1. a generated two-page PDF (SRC/TOOLS/viewer-smoke-pdf.py), shown at fit page (`f`; the
 #      viewer opens in Automatic Zoom): page 1 must contain non-white
@@ -1385,7 +1384,7 @@ case_begin "1l lockdown"
 #     (with the drive hook only `send` is left), still has `open` and `file`, and on X11 Tk's
 #     own file dialog, scripted, returns the opened document (`dialog-pick`).
 lockwish=""
-for w in wish9.0 wish8.6 wish; do
+for w in wish9.0 wish; do
   if command -v "$w" >/dev/null; then lockwish="$w"; break; fi
 done
 if [ -z "$lockwish" ]; then
@@ -1880,9 +1879,8 @@ case_begin "1o wheelflow"
 #     (or the last page) without going back; the longest run of events that move nothing is at
 #     most the page-turn push (a quarter view of trackpad travel on a page that fits, a notch
 #     for the wheel) and zero in the vertical modes; no step jumps further than one event plus
-#     the push carried onto a new page. Tk 8.6 (Ubuntu's tk-dev, the Linux CI) has no
-#     <TouchpadScroll>: there the trackpad bursts are skipped (task 10.c1). Task 10.c2: a third
-#     burst per mode presses <Button-5> (the X11 wheel of Tk 8.6, one notch each); every burst
+#     the push carried onto a new page. A third
+#     burst per mode presses <Button-5> (one notch each); every burst
 #     stops after 300 events that move nothing or 8 s, the run (150 s timeout) after 140 s with an `error:`
 #     line; the viewer writes wheelflow.txt line by line and prints `wheelflow-progress:`
 #     lines, and a failed run shows what it wrote and the end of its trace.
@@ -1904,17 +1902,10 @@ if "error" in v: errs.append("smoke step failed: %s" % v["error"])
 if v.get("default") != "scroll=vertical spread=none radio=vertical none continuous=1":
     errs.append("a fresh file is not in Vertical Scrolling: %r" % v.get("default"))
 seen = 0
-tk = v.get("tk", "")
 for l in lines:
     if not l.startswith("flow-"): continue
     seen += 1
     label, rest = l[5:].split(": ", 1)
-    # Task 10.c1: Tk 8.6 (Ubuntu) has no <TouchpadScroll>; only the trackpad bursts may skip.
-    if rest.startswith("skipped"):
-        if not label.endswith("-pad") or "touchpad=false" not in tk:
-            errs.append("%s skipped with %r" % (label, tk))
-        print("wheelflow %s: %s" % (name, l))
-        continue
     f = dict(t.split("=", 1) for t in rest.split())
     view = int(f["view"])
     pad = label.endswith("-pad")
@@ -1931,10 +1922,9 @@ for l in lines:
     if int(f["max-step"]) > step_max: errs.append("%s jumped %s px (max %d)" % (label, f["max-step"], step_max))
     print("wheelflow %s: %s" % (name, l))
 if seen != 15: errs.append("expected 15 bursts, got %d (%r)" % (seen, lines[:3]))
-if "touchpad=false" in tk and sys.argv[3] == "aqua": errs.append("Tk Aqua without <TouchpadScroll>: %r" % tk)
 for e in errs: print("FAIL: wheelflow %s: %s" % (name, e), file=sys.stderr)
 sys.exit(1 if errs else 0)
-' "$1" "$d/wheelflow.txt" "$platform" || fail=1
+' "$1" "$d/wheelflow.txt" || fail=1
 }
 wheelflow_case four "$work/m9four.pdf"
 for p in $m9papers; do
