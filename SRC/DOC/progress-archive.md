@@ -1,5 +1,7 @@
 # Ledger archive — completed phases 0–8
 
+> **Phase 23 name history.** This record uses the original names SafePDF, `safe-pdf` and `SafePdf*` for today’s LeanPDF, `leanpdf` and `LeanPdf*`.
+
 Task tables moved out of [progress.md](../progress.md) on 2026-11-23. The exit lines
 (milestone evidence) remain in the ledger; statuses here are final.
 
