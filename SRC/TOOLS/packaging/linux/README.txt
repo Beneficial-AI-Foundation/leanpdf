@@ -33,10 +33,15 @@ Contents
   LICENSE        LeanPDF (MIT); LICENSE-tcl.txt and LICENSE-tk.txt for Tcl/Tk
 
 Requirements
-  glibc, libX11 and libXft (present on any desktop Linux). PDFs that use the standard 14
-  fonts without embedding them need substitute fonts on the system: install the URW base-35
-  fonts (Debian/Ubuntu: fonts-urw-base35) or TeX Gyre (fonts-texgyre). Without either, that
-  text is not drawn; embedded fonts are unaffected.
+  glibc, libX11 and libXft (present on any desktop Linux).
+
+Missing fonts
+  If a page lists an unembedded font without an available substitute, the viewer warns
+  "Some text on this page may not be drawn." The warning stays above the status line
+  even when Find reports a match. For standard fonts like Helvetica, install URW Base 35
+  (Debian/Ubuntu package fonts-urw-base35) or TeX Gyre (fonts-texgyre), or set
+  LEANPDF_FONT_DIR to the folder containing the substitute fonts. Restart the viewer.
+  For a Type 0 font, ask for a copy of the PDF with the font embedded.
 
 Checking this download
   Only the x86_64 archive is published. VeriLib built it twice from the commit named on
