@@ -16,6 +16,29 @@ permissions:
   contents: read
 
 jobs:
+  # Issue #15. No restored Lake cache or build dependencies from the runner.
+  source-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: ubuntu
+            image: ubuntu:24.04
+          - distro: arch
+            image: archlinux:latest
+    env:
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build from source in a fresh container
+        run: |
+          docker run --rm -e ELAN_INIT_REF -v "$PWD:/src" -w /src \
+            "${{ matrix.image }}" SRC/TOOLS/source-build.sh "${{ matrix.distro }}"
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
