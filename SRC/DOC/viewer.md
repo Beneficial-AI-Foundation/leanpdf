@@ -341,7 +341,7 @@ icon file is copied** — the icons are drawn with Tk canvas lines and polygons
   follows the main view (scrolled into view when the page changes, PDF.js's
   `scrollThumbnailIntoView`). **Click** a thumbnail to go to its page (recorded in the
   history, as a link); in the focused panel **Up / Down** move a blue focus ring, **Return**
-  goes there. Wheel, Button-4/5 and Tk 9 `<TouchpadScroll>` scroll the panel.
+  goes there. Wheel and Tk 9 `<TouchpadScroll>` scroll the panel.
   **Rendering is lazy and off the critical path**: only the visible thumbnails and 3 more on
   each side (`Sidebar.thumbsWanted`) are rendered, by the same renderer at the thumbnail's
   zoom (98 px / page width) on worker threads (`thumbSubmit`, at most 2 at once and only while
@@ -544,9 +544,8 @@ The wheel continues into the next / previous page as the keys do. Pure logic in
 continuous modes (the default) the wheel simply scrolls the document; the rules below on page
 edges are for the page scroll modes (single page, facing).
 
-* **Deltas.** `<MouseWheel>` `%D` is in 1/120 notches on Tk ≥ 8.7 (Tk 9 turns X11 wheel
-  buttons into `<MouseWheel>`) and on Windows; `<Button-4>`/`<Button-5>` (Tk 8.6 on X11) are
-  sent as ±120; Tk 8.6 on macOS gives lines (`KIND line`); Tk 9 trackpads (`<TouchpadScroll>`,
+* **Deltas.** `<MouseWheel>` `%D` is in 1/120 notches. Tk 9 delivers X11 wheel
+  button events as `<MouseWheel>`. Trackpad gestures (`<TouchpadScroll>`,
   unpacked with `tk::PreciseScrollDeltas`) give pixels. One notch scrolls a tenth of the view
   (as Tk's `scroll 1 units`); smaller deltas (high-resolution wheels, trackpads) accumulate
   their fractions (`View.Wheel.acc`) instead of being rounded to a notch or lost.
@@ -572,7 +571,7 @@ edges are for the page scroll modes (single page, facing).
   turns pages (the `Left`/`Right` keys still do).
 * **Smoke** (`LEANPDF_VIEWER_SMOKE_MODE=wheelflow`, case 1o): bursts of 12 px
   `<TouchpadScroll>` events with sideways jitter and of third-notch `<MouseWheel>` events, 8 ms
-  apart (and, since 10.c2, of `<Button-5>` presses), through five pages in every view mode at Page Width and in the single page at Page
+  apart, through five pages in every view mode at Page Width and in the single page at Page
   Fit; trace of (event, ms, page, top) in `wheelflow-trace.txt`. On `arxiv-1706.03762.pdf`
   (882 px view) before 9.r1 the trackpad bursts never left page 1 in the page modes; after,
   the longest run of events that moved nothing is 3 (single, Page Width), 18 (Page Fit and
@@ -581,8 +580,7 @@ edges are for the page scroll modes (single page, facing).
   generates Tk 9 `<TouchpadScroll>` and `<MouseWheel>` events on X11 (and `xdotool` wheel
   buttons); whether Tk 9 on macOS delivers momentum as further `<TouchpadScroll>` events, the
   size of its deltas, the scale of `<MouseWheel>` `%D` for a mouse there, and the feel of the
-  thresholds are not tested; the `line` kind (Tk 8.6 on macOS) is covered by the `#guard`s
-  only.
+  thresholds are not tested.
 
 ## View modes (9.3)
 
@@ -1343,15 +1341,8 @@ the extracted glyphs ([safety.md](safety.md) §5, proof gap 13).
   blending reads the window back per redraw, and a page can have hundreds of hits; the
   selection is one band per line); switching it is the `State.stipple` flag. User
   highlight marks are not affected (multiplied into the page image, below); unsaved drawings
-  with an opacity below 88 % are stippled on X11 and opaque on Aqua. **Tk 8.6** (task 10.c1;
-  Ubuntu 24.04's `tk-dev`, the Linux CI) takes no `#RRGGBBAA` in `photo put` ("can't parse
-  color") and has no `get -withalpha`: at start the viewer probes `put` once
-  (`::leanpdf::tintRgba`); without it `::leanpdf::tintFill` builds a one-pixel 8-bit RGBA PNG in
-  Tcl (`zlib`, `binary`; `::leanpdf::rgbaPng`) and tiles it over the photo with
-  `copy -to … -compositingrule set`. Tk 8.6 reads PNG alpha and blends partly transparent
-  photos on X11, so the selection looks the same. The smoke probes read pixels through
-  `::leanpdf::pixel` (a one-pixel PNG decoded in Tcl on Tk 8.6). `LEANPDF_TINT_PNG=1` forces
-  both Tk 8.6 paths, so they can be checked on Aqua.
+  with an opacity below 88 % are stippled on X11 and opaque on Aqua. Tk 9 accepts `#RRGGBBAA` in
+  `photo put`. The smoke test checks the resulting colours with `get -withalpha`.
 * **Ctrl+C** (or the right-button menu: Copy, Select All on Page, Find…) copies the selected text
   (`Select.rangeText`) with `clipboard clear; clipboard append -- TEXT`, the text one word
   quoted by `Tcl.quote`. The selection is per page and cleared when the page changes.
@@ -1703,8 +1694,8 @@ same run checks the wheel (9.2) with generated Tk 9 `<MouseWheel>` events: in fi
 notch down turns to page 2 and one up back to page 1; at 200 % notches scroll page 1 down,
 the view reaches the bottom and exactly one notch more turns to the top of page 2; eleven
 1/12-notch deltas up leave page 2, the twelfth turns to the bottom of page 1; twelve 1/12
-notches scroll as far as one notch (within 1.5 px); `<Button-5>`/`<Button-4>` scroll down and
-back; Shift+wheel scrolls horizontally to the right edge and the page stays.
+notches scroll as far as one notch (within 1.5 px).
+Shift+wheel scrolls horizontally to the right edge and the page stays.
 
 The toolbar and sidebar (9.7) run in a fifth variant (`LEANPDF_VIEWER_SMOKE_MODE=toolbar`,
 `Viewer.Smoke.smokeToolbar`), once on the three-page labelled PDF with an outline and once on the
@@ -1868,20 +1859,12 @@ open in Vertical Scrolling, No Spreads (state and both radio variables); then th
 described under *Wheel scrolling across pages* must reach page 5 (or the last page) in every
 view mode without going back, without a run of motionless events longer than the page-turn
 push (none in the continuous modes), and without a step longer than one event plus the
-carried push. About 12 s per file. Tk 8.6 (the Linux CI) has no `<TouchpadScroll>`: a
-generated one is dropped and each trackpad burst would run its 3000 events without moving (the
-run timed out at 60 s), so there the five trackpad bursts print `skipped` and only the wheel
-bursts are checked (task 10.c1; `tk:` line of `wheelflow.txt`). Task 10.c2: the second CI run
-still timed out on both files with no output at all, because `wheelflow.txt` was written
-only at the end. Now every line is written when it is known, each burst's trace is appended
+carried push. Every line is written when it is known, and each burst's trace is appended
 after the burst, and the viewer prints `wheelflow-progress:` lines (ms since start, mode,
 burst summary) on stdout, flushed. Each burst stops after 300 motionless events
 (`stopped=stall`, an event type the platform drops) or 8 s (`stopped=time`), and the run stops
 with an `error:` line after 140 s (script timeout 150 s for this case). A failed run shows the
-lines it wrote and the end of its trace. Each mode also gets a third burst of `<Button-5>`
-presses (with releases): one notch each, the X11 wheel of Tk 8.6. It is checked like the wheel
-burst, with a step of a tenth of the view and at most one motionless event at a page edge. So
-there are 15 bursts per file.
+lines it wrote and the end of its trace. Each file exercises ten bursts across five modes.
 
 A 9.4 screenshot (`arxiv-1706.03762.pdf`, two abstract lines highlighted in yellow, a note
 with its popup) was taken this way, with `xdotool` driving drag, `h`, right click and the
@@ -1919,10 +1902,8 @@ screen), the control is skipped, not failed. On X11 Tk executes a received `send
 server is "secure" (access control on and no host-list entries but `SI:localuser`/`localgroup`;
 otherwise "X server insecure", silently for `-async`): the drive run first prints the test
 server's `xhost` list (`xhost:` lines) and removes other entries, and when the file does not
-appear the `wish` tries a synchronous `send` and prints its result (`send-sync`, task 10.c1:
-the first Linux CI run, Tk 8.6, saw the async send accepted and never run). Task 10.c2: the
-second CI run had the synchronous send return the viewer’s interpreter name and Tk version 8.6.14
-while the file still never appeared. Best explanation: on X11 `send -async` is a property
+appear the `wish` tries a synchronous `send` and prints its result (`send-sync`).
+On X11 `send -async` is a property
 change that stays in Xlib's output buffer until the client flushes it, and the `wish` only
 polled with `after 50` (which never flushes); it now calls `update` after the send and in its
 wait. On X11 a synchronous send that returns the viewer's Tk version and its application name

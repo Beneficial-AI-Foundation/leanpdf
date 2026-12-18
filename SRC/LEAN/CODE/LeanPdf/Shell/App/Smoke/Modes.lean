@@ -305,9 +305,8 @@ def flowBurst (st : IO.Ref State) (trace : IO.Ref (Array String)) (label : Strin
 the view mode a freshly opened file is in (`default:`, the state and the View menu's radio
 variables); then, in each of the four view modes at Page Width and in the single-page mode at
 Page Fit, a trackpad-like burst of small `<TouchpadScroll>` deltas (12 px down, with ±1 px
-of sideways jitter, as Tk 9 on macOS delivers them), a burst of third-notch `<MouseWheel>`
-deltas (high-resolution wheels) and (task 10.c2) a burst of `<Button-5>` presses (the X11
-wheel button binding, one notch each) from page 1 to page 5 (`flowBurst`). Task 10.c2: every line
+of sideways jitter, as Tk 9 on macOS delivers them) and a burst of third-notch `<MouseWheel>`
+deltas (high-resolution wheels) from page 1 to page 5 (`flowBurst`). Task 10.c2: every line
 of `wheelflow.txt` and each burst's part of the per-event trace `wheelflow-trace.txt` are
 written as soon as they are known, progress goes to stdout (`wheelflow-progress:`), and past
 `totalMs` the run stops with an `error:` line instead of running into the smoke script's
@@ -339,9 +338,6 @@ def smokeWheelFlow (st : IO.Ref State) (dir : String) (totalMs : Nat := 140000) 
       ["-delta", toString (touchpadDelta ([0, 1, 0, -1].getD (i % 4) 0) (-12)), "-x", "300", "-y", "300"]
   let fine (_ : Nat) : IO Unit :=
     sendEvent ".c" "<MouseWheel>" ["-delta", "-40", "-x", "300", "-y", "300"]
-  let button (_ : Nat) : IO Unit := do
-    sendEvent ".c" "<Button-5>" ["-x", "300", "-y", "300"]
-    sendEvent ".c" "<ButtonRelease-5>" ["-x", "300", "-y", "300"]
   let cases : List (String × String × String × Toolbar.ZoomChoice) :=
     [("single", "page", "none", .pageWidth), ("continuous", "vertical", "none", .pageWidth),
      ("facing", "page", "odd", .pageWidth), ("continuous-facing", "vertical", "odd", .pageWidth),
@@ -363,7 +359,6 @@ def smokeWheelFlow (st : IO.Ref State) (dir : String) (totalMs : Nat := 140000) 
     settle st
     burst s!"{label}-pad" pad
     burst s!"{label}-fine" fine
-    burst s!"{label}-button" button
   progress "done"
   discard <| run ["destroy", "."]
 

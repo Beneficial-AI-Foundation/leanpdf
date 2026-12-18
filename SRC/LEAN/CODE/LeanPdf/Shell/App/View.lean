@@ -22,7 +22,7 @@ LRU cache of rendered pages bounded by total bytes.
   screen position, in the new view, of the page point that was at `q` in the old one. By
   `Geom.toPage_toScreen`/`toScreen_toPage` this is the identity when nothing changed.
 * **Wheel across pages** (tasks 9.2, 9.r1). `wheelStep` turns one wheel/trackpad event into a
-  scroll within the page or a page turn: deltas in notches, lines or pixels (`wheelPixels`),
+  scroll within the page or a page turn: deltas in notches or pixels (`wheelPixels`),
   sub-pixel remainders accumulated, the page turned only after the view is at the edge and the
   user pushes on past it by `wheelThreshold`; the push beyond it is carried onto the new page
   and no event is ever swallowed (9.r1), each axis keeps its own state (`Wheels`), and
@@ -378,12 +378,8 @@ event is ever swallowed. -/
 
 /-- Kind of a wheel event's delta. -/
 inductive WheelKind where
-  /-- `<MouseWheel>` `%D` in 1/120 notches (Tk ≥ 8.7 everywhere, Windows; X11 Button-4/5
-  are sent as ±120). High-resolution wheels and trackpads give smaller deltas. -/
+  /-- `<MouseWheel>` `%D` in 1/120 notches. Tk 9 maps X11 wheel buttons to this event. -/
   | notch
-  /-- `<MouseWheel>` `%D` in whole lines (Tk 8.6 on macOS: ±1 per notch, small values from a
-  trackpad). -/
-  | line
   /-- Pixels (`<TouchpadScroll>` through `tk::PreciseScrollDeltas`, Tk ≥ 9 on macOS). -/
   | pixel
   deriving DecidableEq, Repr, Inhabited
@@ -431,7 +427,6 @@ does with the default scroll increment. -/
 def wheelPixels (k : WheelKind) (d : Int) (view : Nat) : Rat :=
   match k with
   | .notch => -(d : Rat) * (view : Rat) / 1200
-  | .line => -(d : Rat) * (view : Rat) / 10
   | .pixel => -(d : Rat)
 
 /-- How far (pixels) the user must push on past a page edge before the page turns, for a page
@@ -538,7 +533,6 @@ def longestStall (xs : List (Nat × Nat)) : Nat :=
 -- Wheel notches (view 100 px, region 250 px: max top 150; a notch is 10 px).
 #guard wheelPixels .notch (-120) 100 = 10
 #guard wheelPixels .notch 120 100 = -10
-#guard wheelPixels .line (-1) 100 = 10
 #guard wheelPixels .pixel 7 100 = -7
 -- Thresholds: a notch for wheels; for trackpads the page gap on a page that scrolls, a
 -- quarter of a view of travel on a page that fits.
