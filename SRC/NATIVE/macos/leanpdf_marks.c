@@ -56,7 +56,7 @@ extern lean_object *leanpdf_marks_lean_delete(lean_object *h, size_t id);
 extern lean_object *leanpdf_marks_lean_undo_redo(lean_object *h, uint8_t undo);
 extern lean_object *leanpdf_marks_lean_state(lean_object *h);
 extern size_t leanpdf_marks_lean_hit_at(lean_object *h, size_t page, double x, double y);
-extern uint8_t leanpdf_marks_lean_note_close(lean_object *h, size_t id, lean_object *shown);
+extern uint8_t leanpdf_marks_lean_note_close(lean_object *h, size_t id, uint8_t kind, lean_object *shown);
 extern uint8_t leanpdf_marks_lean_note_anchor(lean_object *sel, uint8_t click, double x, double y);
 extern size_t leanpdf_marks_lean_output_estimate(lean_object *h);
 extern lean_object *leanpdf_marks_lean_save_build(lean_object *h, lean_object *seed,
@@ -363,9 +363,9 @@ int leanpdf_marks_note_anchor(const leanpdf_box *sel, size_t sel_count,
     return r == 255 ? -1 : r;
 }
 
-int leanpdf_marks_note_close(leanpdf_marks *m, uint64_t id, const char *shown) {
+int leanpdf_marks_note_close(leanpdf_marks *m, uint64_t id, int kind, const char *shown) {
     lock(m);
-    uint8_t r = leanpdf_marks_lean_note_close(h_arg(m), id, mk_str(shown));
+    uint8_t r = leanpdf_marks_lean_note_close(h_arg(m), id, kind == LEANPDF_NOTE_AWAY, mk_str(shown));
     unlock(m);
     return r;
 }
