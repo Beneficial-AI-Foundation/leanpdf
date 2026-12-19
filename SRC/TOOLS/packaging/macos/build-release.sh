@@ -4,11 +4,11 @@
 #
 #   SRC/TOOLS/packaging/macos/build-release.sh DEPS_DIR OUT_DIR
 #
-# DEPS_DIR  holds the pinned source of the one Lake dependency, jpeg2000-lean-<rev>.tar.gz (the same
-#           pin as the Linux release); Lake uses it through .lake/package-overrides.json, no cloning
+# DEPS_DIR  holds jpeg2000-lean-<rev>.tar.gz and lean-jbig2-<rev>.tar.gz at their manifest pins.
+#           Lake uses them through .lake/package-overrides.json without cloning.
 # OUT_DIR   receives LeanPDF-macos-arm64.zip
 #
-# The archive holds exactly one thing, LeanPdf.app, with the licence in Contents/Resources: VeriLib
+# The archive holds exactly one thing, LeanPdf.app, with the licences in Contents/Resources: VeriLib
 # signs it with the Developer ID and notarizes it, and its signing step takes one .app and nothing
 # beside it. The bundle leaves this script signed ad hoc.
 # Environment: LEAN_TOOLCHAIN (default: elan's copy of the pinned toolchain), SOURCE_DATE_EPOCH.
@@ -37,15 +37,26 @@ unset CFLAGS CPPFLAGS LDFLAGS CC CXX SDKROOT
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 cd "$root"
 
-# 0. The Lake dependency from the pinned source, not the network (as in the Linux script).
-rev=$(/usr/bin/python3 -I -c 'import json,sys; print([p["rev"] for p in json.load(open(sys.argv[1]))["packages"] if p["name"] == "jpeg2000"][0])' lake-manifest.json)
-jpx="$deps/jpeg2000-lean-$rev.tar.gz"
-[ -f "$jpx" ] || fail "no pinned jpeg2000-lean $rev in $deps"
-mkdir -p .lake/jpeg2000
-tar -xzf "$jpx" -C .lake/jpeg2000 --strip-components=1
-[ -f .lake/jpeg2000/lakefile.lean ] || fail "the jpeg2000 archive has no lakefile.lean"
-printf '{"version": "1.3.0",\n "packages": [{"type": "path", "name": "jpeg2000", "dir": "%s", "inherited": false, "scope": "", "configFile": "lakefile.lean", "manifestFile": "lake-manifest.json"}]}\n' \
-  "$root/.lake/jpeg2000" > .lake/package-overrides.json
+# 0. Use both pinned Lake sources offline, as in the Linux release.
+unpack_lake_source() {
+  local package=$1 repo=$2 rev archive
+  rev=$(/usr/bin/python3 -I -c 'import json,sys; print(next(p["rev"] for p in json.load(open("lake-manifest.json"))["packages"] if p["name"] == sys.argv[1]), end="")' "$package")
+  archive="$deps/$repo-$rev.tar.gz"
+  [ -f "$archive" ] || fail "no pinned $repo $rev in $deps"
+  mkdir -p ".lake/$package"
+  tar -xzf "$archive" -C ".lake/$package" --strip-components=1
+  [ -f ".lake/$package/lakefile.lean" ] || fail "the $package archive has no lakefile.lean"
+}
+unpack_lake_source jpeg2000 jpeg2000-lean
+unpack_lake_source jbig2 lean-jbig2
+[ -f ".lake/jbig2/LICENSE" ] || fail "the jbig2 archive has no LICENSE"
+/usr/bin/python3 -I - "$root/.lake" > .lake/package-overrides.json <<'PY'
+import json, sys
+packages = [{"type": "path", "name": name, "dir": sys.argv[1] + "/" + name,
+             "inherited": False, "scope": "", "configFile": "lakefile.lean",
+             "manifestFile": "lake-manifest.json"} for name in ("jpeg2000", "jbig2")]
+json.dump({"version": "1.3.0", "packages": packages}, sys.stdout)
+PY
 
 # 1. Build: the default targets (library, proofs, inspect, worker, worker-probe), the tests, the app.
 lake build
@@ -59,12 +70,13 @@ SRC/TOOLS/check-hygiene.sh
 SRC/NATIVE/macos/tests/run_all.sh --no-build
 /usr/bin/python3 -I SRC/TOOLS/capability-scan.py --require worker --require app
 
-# 3. Stage: the shipped bundle plus the licence, signed ad hoc again because its contents changed.
+# 3. Stage: the shipped bundle plus the licences, signed ad hoc again because its contents changed.
 #    The hardened runtime is on in both executables, as Apple requires for notarization: the checks
 #    below then test the app under it, and the Developer ID signature keeps the flag.
 app="$work/LeanPdf.app"
 cp -R SRC/NATIVE/macos/build/LeanPdf.app "$app"
 cp LICENSE "$app/Contents/Resources/LICENSE"
+cp .lake/jbig2/LICENSE "$app/Contents/Resources/LICENSE-jbig2.txt"
 codesign --force --options runtime --sign - "$app/Contents/Helpers/worker"
 codesign --force --options runtime --sign - "$app"
 codesign --verify --deep --strict "$app"
