@@ -651,12 +651,20 @@ Order: 27.1; then 27.2 and 27.3 (disjoint Owns); then 27.4, 27.5, 27.6 one after
 | 27.8 | **Audit, release dry run and hand-over.** The grep audit of exit item 5; a `release.yml` branch dispatch and the `readelf -d` check of exit item 8; a Blocked entry for the human: pass to VeriApps (i) the install text of `SRC/DOC/release.md` for the store page and (ii) that the `.deb` links only `/usr/bin/leanpdf`, so `inspect` is at `/opt/LeanPDF/bin/inspect` and off `PATH` | 27.5, 27.6, 27.7 | ledger only | solo | done (2026-12-18) |
 Exit criterion checked: [x]
 
+## JBIG2 integration (lean-jbig2 Phase 9)
+
+The user explicitly authorized this previously deferred task on 2026-12-19.
+The [decoder ledger](https://github.com/Beneficial-AI-Foundation/lean-jbig2/blob/phase-9-safe-pdf/progress.md) tracks the individual waves. The earlier Windows machine settings do not apply to the Linux integration checkout.
+
+| ID | Task | Needs | Owns | Par | Status |
+|---|---|---|---|---|---|
+| J.1 | Integrate bounded pure Lean JBIG2 image decoding through the confined worker, including globals, masks, polarity and placement tests. | — | Quarantine, raster, worker, packaging, differential checks | solo | doing (2026-12-19) |
+
 ## Deferred by the human (outside the loop's scope)
 Tasks the human has deferred; the loop does not select them and they do not keep a phase open. The human moves one back into a phase when it is to be done.
 | ID | Task | Needs | Owns | Par | Status |
 |---|---|---|---|---|---|
 | 12.9 | External review / red team: scope and commission (core, writer, shell boundary); record the findings' disposition | — | `SRC/DOC/` | solo | blocked (deferred by the human 2026-11-24: "external review will be decided later") |
-| J.1 | **Optional TODO, only with the human's explicit thumbs up: JBIG2 image decoding, in pure Lean** (Plan.md §3 rule 4 and §6 "Tier 2 / later": "JBIG2 ships late, written in Lean, or not at all"; never through FFI, as FORCEDENTRY was). Today JBIG2 images are gray placeholders (`Core.Filter`, `SRC/DOC/api.md`), so scanned documents such as JSTOR scans show gray pages with only their invisible OCR text (found 2026-12-15 on `Frege - The Thought a Logical Inquiry.pdf`: 23 JBIG2 page scans, 24 pages). Scope when it is picked up: a decoder in `SafePdf/Quarantine/` like the JPEG and CCITT decoders (generic region with arithmetic coding first, then symbol and text regions, refinement, halftone), total and bounded by `SafePdf.Limits`, with differential tests against a reference decoder and the corpus's JBIG2 files; split into rows then. A design change needs the human's agreement before Plan.md moves it out of Tier 2 | — | `SRC/LEAN/CODE/SafePdf/Quarantine/`, `SRC/LEAN/CODE/SafePdf/Core/Filter.lean`, `SRC/LEAN/TEST/Tests/` | wt | todo, **optional; no agent starts it without the human's explicit thumbs up** (the human, 2026-12-15: "don't let an agent to start working on that without my explicit thumbs up", "that's optional work"). Not the loop, not a subagent, not a session started on Claude's initiative, and not as part of another row, even if JBIG2 blocks it: record the obstacle and ask. Recorded at the human's request 2026-12-15: "record JBIG2 as a TODO in the ledger" |
 
 ## Gotchas (append-only; read before every wave, pasted into every brief)
 * 27.c2 — Tk returns the current hit as #ffa500. Fit Page scales the photo when Find closes. Sample the same relative coordinates after reopening.
@@ -1130,6 +1138,7 @@ Tasks the human has deferred; the loop does not select them and they do not keep
 * 26.4 — SmokeSession open-mark can select directly. Use pointerDown and pointerUp to test actual icon hits.
 
 ## Decisions and deviations from the design document
+* 2026-12-19 — J.1 was explicitly requested by the user. Use the MIT [lean-jbig2 decoder](https://github.com/Beneficial-AI-Foundation/lean-jbig2/tree/4466c7ed6c5733e8acb8e3923ba396736793ca6c) at `4466c7ed6c5733e8acb8e3923ba396736793ca6c`, like jpeg2000 via HTTPS Git and `libraryOnly`. Release archive SHA-256 `ca5aff190ec7a396e813fc166d0305e5feb2876b73078c62ec41b93b34c36223`. Both packages use Lean 4.36.0. Keep decoding in pure Lean with dimension and byte checks in the worker. Recheck original source PDFs against independent renderers in this repository.
 * 2026-12-18 (27.6) — Keep the line constructor and guard in View. PageViewController.swift sends LEANPDF_WHEEL_LINE for mice without precise scrolling deltas. Only the Tk binding went away.
 * 2026-12-18 (27.6) — Removed the PNG tint and pixel fallbacks, LEANPDF_TINT_PNG, wheel button bindings, Aqua line deltas and optional trackpad checks. Tk 9 photo put accepts RGBA for selections and Aqua search, and get -withalpha checks compositing. X11 search uses stipples to avoid repeated blending. Aqua lacks stipples. MouseWheel handles notches, converted X11 buttons, Shift and Control. TouchpadScroll carries pixel deltas on both axes. X11 still uses synchronous send verification and flushing.
 * 2026-12-18 (27.2) — Verify the production archives on both Ubuntu and Arch in 27.5 on x86-64. Local Ubuntu testing used a separate test manifest for repacked Debian Tcl, leaving the release hashes unchanged.
@@ -1699,3 +1708,4 @@ Cancelling a new note restores the prior dirty state. Removing an empty note alr
 * 2026-12-18 — wave 129 (phase 27, PR #16) — 27.c2 done. Both builds, 55 suites and hygiene passed. Pinned corpus on Tk 9.0.4 displayed 326/326 pages in 16 PDFs (p95 196.7 ms). All three sessions passed including qpdf and byte-prefix checks. Interleave passed on the pinned paper. CI requires all three sessions. Commit "wave 129: 27.c2 — check the three corpus reading sessions against current controls".
 * 2026-12-18 — wave 130 (phase 27, PR #16) — 27.8 done. M27 verified on da3e68e. All 12 PR checks passed, including both source builds, viewer (43 smoke cases, interleave, 326 pages and three sessions), macos, windows and windows-viewer. Both local builds, 55 suites, hygiene and grep audit passed. All six targets of release dispatch 50353135389 passed on db11432 (same release inputs). SHA-256 verified. readelf -d on LeanPDF/bin/viewer in the Linux aarch64 archive showed no RPATH or RUNPATH. VeriApps handover recorded. Commit "wave 130: 27.8 — verify M27 and record the VeriApps handover".
 * 2026-12-18 — phase 27 milestone: PR #16 marked ready for review.
+* 2026-12-19 — J.1 started from main `9379df1` on `phase-jbig2`, paired with [lean-jbig2 #10](https://github.com/Beneficial-AI-Foundation/lean-jbig2/pull/10). The archived [SafePDF #60](https://github.com/Beneficial-AI-Foundation/safe-pdf/pull/60) provides the prior implementation and comparison baseline.
