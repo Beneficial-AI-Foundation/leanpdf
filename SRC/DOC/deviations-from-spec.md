@@ -87,8 +87,8 @@ entry is a bug in the comparator.
   tool's reconstruction on some damaged files)
 - Found by: design of repair rule R6 (task 12.7e) on the fixture `objStmBytes`
   (`SRC/LEAN/PROOFS/LeanPdfProof/Spec/RepairAgreeExt.lean`) and `SRC/TEST/adversarial/objstm-*.pdf`, 2026-11-23.
-  Not observed by a comparator: every corpus file opens strictly, so the repair path is
-  not exercised by the differential runs.
+  Every file in that 2026-11-23 corpus opened strictly. The later JBIG2 worker
+  comparison enables bounded repair for ordinary files.
 - Reference tool and version: qpdf 11.x (behaviour from its documentation: when the
   cross-reference data is unusable it reconstructs it by scanning, including object
   streams). Not yet confirmed by a CI run.
@@ -109,3 +109,37 @@ entry is a bug in the comparator.
   check. The two gaps are recorded for follow-up (notes in `RepairAgreeExt`'s module doc).
 - Comparator handling: none.
 - Status: open
+
+### D-004: JBIG2 segment references
+
+- **Deliberate compatibility choice.** The two pdf.js `issue17871` images
+  refer to expired segments and request XOR despite a fixed OR page default.
+  See ISO 32000-1 §7.4.7 and the embedded decoder's segment validation.
+- [The adapter](../LEAN/CODE/LeanPdf/Quarantine/JBIG2.lean) retries validation
+  once, only on `deadReference`, under unchanged limits. That retry permits
+  expired references and honours the region operator. An operator mismatch
+  alone does not trigger the retry. PDF file repair is a separate decision.
+- **Historical evidence.** In the [archived SafePDF report at `36592e5`][archived-jbig2],
+  the worker matched MuPDF 1.25.1 byte for byte at 72 dpi on both
+  `issue17871_top_right.pdf` and `issue17871_bottom_right.pdf`.
+- **Status.** Accepted. LeanPDF implements the retry in `02023d1`.
+  The [LeanPDF comparison](jbig2-pages.md) scores both placements without
+  a tolerance exception.
+
+### D-005: Native JBIG2 bitmap references
+
+- **Reference selection.** For the pinned 399 × 400 bitmap suite,
+  [pages.py](../TEST/differential/jbig2/pages.py) requires an exact match to
+  the independently pinned SerenityOS BMP before accepting a renderer.
+  Membership is by source path and digest. The comparison uses the original
+  PDF at native scale (ISO 32000-1 §7.4.7).
+- **Historical evidence.** In the [archived SafePDF report][archived-jbig2],
+  MuPDF 1.25.1 produced nonblank pixels differing from the BMP on
+  `bitmap-halftone-composite.pdf`, `bitmap-refine-page-subrect.pdf` and
+  `bitmap-symbol-symhuffrefineone.pdf`. PDF.js 6.5.438 reproduced the BMP
+  exactly on all three. The SafePDF worker also matched all three exactly.
+- **Status.** Accepted. The [LeanPDF comparison](jbig2-pages.md) records why
+  the reference renderer changed. It selects each reference before running
+  the worker and applies the same tolerance to every required placement.
+
+[archived-jbig2]: https://github.com/Beneficial-AI-Foundation/safe-pdf/blob/36592e522dc5fc21fae377f566d9e9ce0422c141/SRC/TEST/differential/jbig2/report.json
