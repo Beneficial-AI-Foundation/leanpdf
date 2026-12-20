@@ -19,14 +19,15 @@ steps = [
   "mkdir -p /build/tcl /build/tk",
   "tar -xzf /deps/tcl/tcl9.0.4-src.tar.gz -C /build/tcl --strip-components=1",
   "tar -xzf /deps/tk/tk9.0.4-src.tar.gz -C /build/tk --strip-components=1",
-  "mkdir -p /build/jpeg2000",
+  "mkdir -p /build/jpeg2000 /build/jbig2",
   "tar -xzf /deps/jpeg2000/jpeg2000-lean-9a8880a8604dbebf93b99253e7965d54673dc534.tar.gz -C /build/jpeg2000 --strip-components=1",
+  "tar -xzf /deps/jbig2/lean-jbig2-4466c7ed6c5733e8acb8e3923ba396736793ca6c.tar.gz -C /build/jbig2 --strip-components=1",
   "rm -rf /build/tcl/pkgs/*",
   "cd /build/tcl/unix && ./configure --prefix=/build/tcltk --disable-zipfs --without-system-libtommath && make && make install",
   "cd /build/tk/unix && ./configure --prefix=/build/tcltk --with-tcl=/build/tcltk/lib --disable-zipfs --enable-xft && make && make install",
-  # build (the jpeg2000 Lake dependency from /build/jpeg2000, not the network), run every test
-  # suite and the proof-hygiene/axiom guard, then pack deterministically
-  "sh SRC/TOOLS/packaging/linux/build-release.sh /opt/lean /build/jpeg2000 /build/tcltk /build/tcl /build/tk /out/LeanPDF-linux-x86_64.tar.gz",
+  # Use the two unpacked Lake dependencies offline, run every test suite and the
+  # proof-hygiene/axiom guard, then pack deterministically.
+  "sh SRC/TOOLS/packaging/linux/build-release.sh /opt/lean /build/jpeg2000 /build/jbig2 /build/tcltk /build/tcl /build/tk /out/LeanPDF-linux-x86_64.tar.gz",
 ]
 
 [lean]                      # the Lean code the certificate is about
@@ -38,14 +39,18 @@ modules = ["LeanPdf", "LeanPdfSpec", "LeanPdfProof"]
 exe_root = "LeanPdfViewer"   # SRC/LEAN/APPS/LeanPdfViewer.lean
 
 [[source]]                  # third-party sources: name, version and hash only (pinned by VeriLib)
-# The one Lake dependency (lakefile.lean `require jpeg2000`), at the revision in
-# lake-manifest.json: GitHub's archive of that commit
-# (github.com/Beneficial-AI-Foundation/jpeg2000-lean/archive/<rev>.tar.gz). Change it together
-# with the manifest.
+# Both Lake sources are GitHub archives of the commits in lake-manifest.json.
+# Update version, filename, hash and extraction step together with each manifest pin.
 name = "jpeg2000"
 version = "9a8880a8604dbebf93b99253e7965d54673dc534"
 file = "jpeg2000-lean-9a8880a8604dbebf93b99253e7965d54673dc534.tar.gz"
 sha256 = "42464be1c8224289e3bfa21cf2b37f5ee99554b91572b6869f21b1d04fad57c8"
+
+[[source]]
+name = "jbig2"
+version = "4466c7ed6c5733e8acb8e3923ba396736793ca6c"
+file = "lean-jbig2-4466c7ed6c5733e8acb8e3923ba396736793ca6c.tar.gz"
+sha256 = "ca5aff190ec7a396e813fc166d0305e5feb2876b73078c62ec41b93b34c36223"
 
 [[source]]
 name = "tcl"
