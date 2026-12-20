@@ -3,6 +3,7 @@ import LeanPdf.Core.Content.Run
 import LeanPdf.Quarantine.DCT
 import LeanPdf.Quarantine.CCITT
 import LeanPdf.Quarantine.JPX
+import LeanPdf.Quarantine.JBIG2
 
 /-!
 # Images: decoding sample data and placing it on the page (tasks 7.3b, 7.3e)
@@ -25,6 +26,13 @@ top-left corner). Rendering choices follow MuPDF 1.25.1 (`source/fitz/draw-devic
    predictors) are the core's byte filters. A terminal image codec follows the byte filters.
    Supported codecs run through their quarantine adapters. Unsupported codec chains use a
    1 × 1 opaque mid-grey placeholder, painted on the image's unit square.
+   **`/JBIG2Decode`** uses the embedded decoder for XObjects and external masks only.
+   The source decodes byte filters on the image and optional globals. The document
+   budget also pays for packed samples and the final RGBA pixmap. Malformed main
+   images skip placement. Malformed subsidiary masks are ignored, quota errors propagate.
+   Opaque, unmasked JBIG2 downscales use aligned block averages and fractional
+   overlap in each axis (`jbig2Pixmap`). Colour keys, masks and stencils retain
+   the alpha-aware row compositor.
    **`/JPXDecode`** (M10.2b) decodes a terminal JPX payload after bounded byte filters.
    The adapter validates the full SIZ against the PDF dimensions and selects mapped colour,
    literal indices and opacity. Ordinary PDF Decode and BitsPerComponent are ignored. A
@@ -1404,7 +1412,7 @@ def scaleFor (iw ih : Nat) : Option Extent → Nat
 /-- `DeviceGray`, the colour space of soft-mask images. -/
 def grayInfo : CSInfo := .dev .gray (.gray Comp.zero)
 
-/-! ### JPEG 2000 image dictionaries (decoder integration plan §9, M10.2b) -/
+/-! ### Document budgets for image codecs -/
 
 /-- Document budget access for image codecs. Standalone raster callers use their supplied
 limits. The confined render supplies the current Filter.Budget after each prefix and mask. -/
@@ -1420,6 +1428,137 @@ def CodecBudget.document : CodecBudget Filter.Budget :=
 
 private def CodecBudget.limits {σ : Type} (b : CodecBudget σ) (s : σ) (l : Limits) : Limits :=
   { l with maxDecodedTotalBytes := b.remaining s l.maxDecodedTotalBytes }
+
+/-! ### Embedded JBIG2 streams (ISO 32000-2 §7.4.7) -/
+
+-- Preserve the source state on errors too, including charges for earlier byte filters.
+private def jbRun {σ α : Type} (s : σ) (m : EStateM Error σ α) : Except Error α × σ :=
+  match m s with
+  | .ok a s => (.ok a, s)
+  | .error e s => (.error e, s)
+
+private def jbRead {σ α : Type} (f : σ → Except Error α × σ) : EStateM Error σ α :=
+  fun s => match f s with
+  | (.ok a, s) => .ok a s
+  | (.error e, s) => .error e s
+
+-- A filter or parameter may be indirect. Do not turn a failed fetch into null or
+-- replace a stream by its dictionary, either of which could discard required globals.
+private def jbResolve {σ : Type} (src : Source σ) (o : PdfObject) : EStateM Error σ PdfObject := do
+  let .ref n g := o | return o
+  let .obj v ← jbRead (fun s => src.fetch s n g)
+    | throw (.malformed 0 "JBIG2 filter or parameter refers to a stream")
+  if let .ref .. := v then throw (.malformed 0 "Nested indirect JBIG2 parameter")
+  return v
+
+-- Resolve both an indirect array and its immediate elements, checking the stage
+-- count before fetching any element. The JBIG2Globals reference stays intact.
+private def jbEntry {σ : Type} (limits : Limits) (src : Source σ) (d : Dict) (key : String) :
+    EStateM Error σ Dict := do
+  let k := Content.Run.nm key
+  let some value := Dict.get? d k | return d
+  let value ← jbResolve src value
+  let value ← match value with
+    | .array xs => do
+      if xs.length > limits.maxFilters then throw (.limitExceeded .filters)
+      pure (.array (← xs.mapM (jbResolve src)))
+    | o => pure o
+  return (k, value) :: d.filter (·.1 != k)
+
+private def jbAfterFilter {σ : Type} (limits : Limits) (src : Source σ) (d : Dict) :
+    EStateM Error σ (Option (Dict × Dict)) := do
+  let names ← ofExcept (Filter.filterNames limits d)
+  unless names.contains (Content.Run.nm "JBIG2Decode") do return none
+  let d ← jbEntry limits src d "DecodeParms"
+  let _ ← ofExcept (Filter.parseChain limits d)
+  let some pair := codecSplit .jbig2 limits d
+    | throw (.malformed 0 "JBIG2Decode requires a byte-filter prefix and must be last")
+  return some pair
+
+/-- Split a JBIG2 XObject into a byte-filter prefix dictionary and the final
+JBIG2 parameter dictionary. Other codecs return `none`. A misplaced JBIG2 stage
+or a malformed JBIG2 chain is an error, never an unfiltered fallback. -/
+def jbig2Split {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (d : Dict) :
+    Except Error (Option (Dict × Dict)) × σ := jbRun s do
+  let d ← jbEntry limits src d "Filter"
+  jbAfterFilter limits src d
+
+-- Resolve only parameters used by byte filters. In particular, no recursive
+-- traversal of arbitrary dictionaries and no attempt to decode another image.
+private def jbByteParms {σ : Type} (src : Source σ) (o : PdfObject) : EStateM Error σ PdfObject := do
+  let .dict d := o | return o
+  let mut parms := d
+  for key in ["Predictor", "Colors", "BitsPerComponent", "Columns", "EarlyChange", "Name"] do
+    let k := Content.Run.nm key
+    if let some value := Dict.get? d k then
+      let v ← jbResolve src value
+      parms := (k, v) :: parms.filter (·.1 != k)
+  return .dict parms
+
+private def jbPrefix {σ : Type} (limits : Limits) (src : Source σ) (num : Nat) (st : Stream) :
+    EStateM Error σ ByteArray := do
+  let stages ← ofExcept (Filter.parseChain limits st.dict)
+  if stages.any (fun stage => match stage.kind with | .image _ => true | _ => false) then
+    throw (.malformed 0 "Image codec in JBIG2 byte filters")
+  let k := Content.Run.nm "DecodeParms"
+  let d ← if stages.isEmpty then pure (st.dict.filter (·.1 != k)) else do
+    match Dict.get? st.dict k with
+    | none => pure st.dict
+    | some o =>
+      let v ← match o with
+        | .array xs => do pure (.array (← xs.mapM (jbByteParms src)))
+        | _ => jbByteParms src o
+      pure ((k, v) :: st.dict.filter (·.1 != k))
+  let bytes ← jbRead (fun s => src.decode s num { st with dict := d })
+  if bytes.size > limits.maxDecodedStreamBytes then throw (.limitExceeded .decodedStreamBytes)
+  return bytes
+
+private def jbGlobals {σ : Type} (limits : Limits) (src : Source σ) (parms : Dict) :
+    EStateM Error σ (Option ByteArray) := do
+  let some ref := Dict.get? parms (Content.Run.nm "JBIG2Globals") | return none
+  let .ref n g := ref | throw (.malformed 0 "JBIG2Globals must reference a stream")
+  let .stream st ← jbRead (fun s => src.fetch s n g)
+    | throw (.malformed 0 "JBIG2Globals is not a stream")
+  let d ← jbEntry limits src st.dict "Filter"
+  let d ← jbEntry limits src d "DecodeParms"
+  return some (← jbPrefix limits src n { st with dict := d })
+
+private def jbSourceB {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (budget : CodecBudget σ)
+    (num : Nat) (st : Stream) (split : Dict × Dict) (p : ImgDict) (info : Option CSInfo) :
+    Except Error (Src × Nat) × σ := jbRun s do
+  if p.w == 0 || p.h == 0 then throw (.malformed 0 "Empty JBIG2 image dimensions")
+  if p.w * p.h > limits.maxImagePixels then throw (.limitExceeded .imagePixels)
+  let implicitBit := p.mask && (Dict.get? st.dict (Content.Run.nm "BitsPerComponent")).isNone
+  unless p.bpc == some 1 || (p.bpc.isNone && implicitBit) do
+    throw (.malformed 0 "JBIG2Decode requires one bit per component")
+  -- Check arity before constructing any DeviceN palette.
+  let plan := if p.mask then some (1, Conv.stencil, Norm.unit)
+    else info.bind fun cs => if Shading.csComps cs == 1 then planOf cs else none
+  let some (1, cv, norm) := plan
+    | throw (.malformed 0 "JBIG2Decode requires one colour component")
+  let globals ← jbGlobals limits src split.2
+  let data ← jbPrefix limits src num { st with dict := split.1 }
+  -- The document source charges every byte stage. Standalone sources can
+  -- leave the state unchanged, so also cap the sum of the two prefix outputs.
+  let used := data.size + (globals.map (·.size)).getD 0
+  let total := (budget.limits s limits).maxDecodedTotalBytes
+  if used > total then throw (.limitExceeded .decodedTotalBytes)
+  let l := budget.limits (← get) { limits with maxDecodedTotalBytes := total - used }
+  let rows ← ofExcept (Quarantine.JBIG2.decode l p.w p.h globals data)
+  modify (fun s => budget.spend s rows.size)
+  return (Src.ofPlan p 1 1 cv norm rows, used + rows.size)
+
+/-- Decode the image and optional globals through the source's byte filters, then
+charge the exact packed sample output to the live codec budget. `split` comes from
+`jbig2Split` on `st.dict`. The caller supplies the effective mask and colour space
+and separately accounts for the rendered pixmap. -/
+def jbig2Source {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (budget : CodecBudget σ)
+    (num : Nat) (st : Stream) (split : Dict × Dict) (p : ImgDict) (info : Option CSInfo) :
+    Except Error Src × σ :=
+  let (r, s) := jbSourceB limits src s budget num st split p info
+  (r.map Prod.fst, s)
+
+/-! ### JPEG 2000 image dictionaries (decoder integration plan §9, M10.2b) -/
 
 /-- PDF entries used specifically by the JPX filter. -/
 private structure JPXDict where
@@ -1563,20 +1702,29 @@ private def jpxSource (l : Limits) (p : ImgDict) (j : JPXDict) (info : Option CS
   return { img, mask, norm := n, charge := i.data.size + (coverage.map (·.size)).getD 0 +
     (i.iccProfile.map (·.size)).getD 0 }
 
-private def jpxPrefix {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (d : Dict) :
-    Option Dict × σ := Id.run do
-  let (filter, s) := resolvedEntry src s d "Filter"
+-- Resolve the filter list once for both codecs. The JBIG2 split preserves
+-- errors and bounded array resolution even on indirect chains.
+private def imagePrefixes {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (d : Dict) :
+    Except Error (Option Dict × Option (Dict × Dict)) × σ := jbRun s do
+  let dict ← jbEntry limits src d "Filter"
+  let filter := Dict.get? dict (Content.Run.nm "Filter")
   let codec := PdfObject.name (Content.Run.nm "JPXDecode")
   let terminal := match filter with
     | some (.array xs) => xs.getLast? == some codec
     | _ => filter == some codec
-  unless terminal do return (none, s)
-  let (parms, s) := resolvedEntry src s d "DecodeParms"
-  let dict := d.map fun (k, v) =>
-    if k == Content.Run.nm "Filter" then (k, filter.getD v)
-    else if k == Content.Run.nm "DecodeParms" then (k, parms.getD v)
-    else (k, v)
-  return ((codecSplit .jpx limits dict).map (·.1), s)
+  let jb ← jbAfterFilter limits src dict
+  unless terminal do return (none, jb)
+  let (parms, s) := resolvedEntry src (← get) d "DecodeParms"
+  set s
+  let dict := dict.map fun (k, v) =>
+    if k == Content.Run.nm "DecodeParms" then (k, parms.getD v) else (k, v)
+  return ((codecSplit .jpx limits dict).map (·.1), none)
+
+private structure LoadedMask where
+  img : Src
+  matte : Option (List Fixed)
+  -- Prefix and sample bytes when either the parent or the mask uses JBIG2.
+  jbBytes : Option Nat := none
 
 /-- **Load a mask image** (`/SMask` when `soft`, else a `/Mask` stream) from its reference, as
 a `Src` (task 8.6: converted row by row with its image) — decoded through the source like an
@@ -1584,39 +1732,51 @@ image XObject: a soft mask as `DeviceGray` with its own `/Decode` (the mask valu
 `/BitsPerComponent` required), an explicit mask as an `/ImageMask` stencil (`/Decode`
 honoured, coverage in channel 3: sample 0 paints) — plus a soft mask's `/Matte` components; a
 `/DCTDecode` mask goes through `dctSrc` (full size, as before). `none` for anything else (not a
-stream, another image codec, a decode error): the image is then drawn unmasked. -/
+stream, an unsupported codec, a malformed mask). JPX and JBIG2 quota failures
+propagate to the placement. -/
 private def loadMaskB {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (soft : Bool)
-    (ref : Option PdfObject) (ext : Option Extent := none) (budget : CodecBudget σ := {}) :
-    Except Error (Option (Src × Option (List Fixed))) × σ := Id.run do
+    (ref : Option PdfObject) (ext : Option Extent := none) (budget : CodecBudget σ := {})
+    (jbParent := false) : Except Error (Option LoadedMask) × σ := Id.run do
   let some (.ref n g) := ref | return (.ok none, s)
   let (body, s) := src.fetch s n g
+  if let .error (.limitExceeded k) := body then return (.error (.limitExceeded k), s)
   let .ok (.stream st) := body | return (.ok none, s)
-  let (jpx, s) := jpxPrefix limits src s st.dict
+  let (r, s) := imagePrefixes limits src s st.dict
+  if let .error (.limitExceeded k) := r then return (.error (.limitExceeded k), s)
+  let .ok (jpx, jb) := r | return (.ok none, s)
   let dct := dctSplit limits st.dict
-  if hasCodec limits st.dict && dct.isNone && jpx.isNone then return (.ok none, s)
+  if hasCodec limits st.dict && dct.isNone && jpx.isNone && jb.isNone then return (.ok none, s)
   let (p, s) := imgDictOf src s st.dict
   let (mt, s) := arrayEntry src s st.dict "Matte"
   let matte := if soft then mt.bind (·.mapM Content.Interp.num?) else none
   if soft && p.bpc.isNone && jpx.isNone then return (.ok none, s)
   let p := { p with mask := !soft, key := none }
+  if let some split := jb then
+    match jbSourceB limits src s budget n st split p (some grayInfo) with
+    | (.ok (img, charge), s) => return (.ok (some ⟨img, matte, some charge⟩), s)
+    | (.error (.limitExceeded k), s) => return (.error (.limitExceeded k), s)
+    | (.error _, s) => return (.ok none, s)
   let d := (jpx <|> dct.map (·.1)).getD (withDL st.dict (dataSize p (some grayInfo)))
   let (r, s) := src.decode s n { st with dict := d }
+  let maskBytes := fun (n : Nat) => if jbParent then some (n + (r.toOption.map (·.size)).getD 0) else none
   if jpx.isSome then
     match r.bind (fun bytes => jpxSource (budget.limits s limits) p {} (some grayInfo) bytes ext soft) with
-    | .ok i => return (.ok (some (i.img, matte)), budget.spend s i.charge)
+    | .ok i => return (.ok (some { img := i.img, matte, jbBytes := maskBytes i.charge }), budget.spend s i.charge)
     | .error (.limitExceeded k) => return (.error (.limitExceeded k), s)
     | .error _ => return (.ok none, s)
   let r := r.bind fun bytes => match dct with
     | some (_, parms) => dctSrc limits p (some grayInfo) parms bytes
     | none => srcOf limits p (some grayInfo) bytes
-  return (.ok (r.toOption.map fun m => (m, matte)), s)
+  if jbParent then
+    if let .error (.limitExceeded k) := r then return (.error (.limitExceeded k), s)
+  return (.ok (r.toOption.map fun m => { img := m, matte, jbBytes := maskBytes 0 }), s)
 
 /-- Read an external mask through a standalone source. The document path also propagates
-JPX quota failures and charges the mask to its live budget. -/
+JPX and JBIG2 quota failures and charges the mask to its live budget. -/
 def loadMask {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (soft : Bool)
     (ref : Option PdfObject) : Option (Src × Option (List Fixed)) × σ :=
   let (r, s) := loadMaskB limits src s soft ref
-  (r.toOption.join, s)
+  (r.toOption.join.map (fun m => (m.img, m.matte)), s)
 
 /-- **Device extents of the image XObjects of a page**: for each `(num, gen)` drawn in
 `items` (page content and annotations, inside soft masks too, `depth` levels) the `Extent`
@@ -1652,6 +1812,152 @@ def maskedPixmap (limits : Limits) (img : Src) (mk : Option (Src × Nat))
   if limits.maxDecodedStreamBytes < 4 * t.1 * t.2 then .error (.limitExceeded .decodedStreamBytes)
   else .ok (fused img mk matte g.1 g.2 t.1 t.2)
 
+/-! ### Streaming reduction of opaque JBIG2 images
+
+See `SRC/TEST/differential/jbig2/sampling.md`. First form aligned block
+means, clipping the last block on each axis. Then integrate fractional
+pixel overlap on the reduced grid, horizontally and vertically. The two
+possible sample colours already incorporate Decode, tint and palette lookup.
+This makes one pass over the packed bits with only output-width row buffers.
+-/
+
+private structure JbRGB where
+  r : Nat
+  g : Nat
+  b : Nat
+
+private def jbZero : JbRGB := ⟨0, 0, 0⟩
+
+@[inline] private def jbAdd (a b : JbRGB) (k : Nat) : JbRGB :=
+  ⟨a.r + k * b.r, a.g + k * b.g, a.b + k * b.b⟩
+
+@[inline] private def jbMean (a : JbRGB) (n bias : Nat) : JbRGB :=
+  ⟨(a.r + bias) / n, (a.g + bias) / n, (a.b + bias) / n⟩
+
+private structure JbGrid where
+  data : ByteArray
+  w : Nat
+  h : Nat
+  stride : Nat
+  zero : JbRGB
+  one : JbRGB
+  step : Nat
+  rw : Nat
+  rh : Nat
+  tw : Nat
+  th : Nat
+
+-- An aligned block has at most 64 × 64 bits. At the row end use only
+-- actual samples, excluding both byte padding and missing edge pixels.
+private def jbBlock (g : JbGrid) (x y : Nat) : JbRGB := Id.run do
+  if g.step == 1 then
+    return if sampleAt g.data (y * g.stride) x 1 == 0 then g.zero else g.one
+  let x0 := x * g.step
+  let y0 := y * g.step
+  let x1 := min g.w (x0 + g.step)
+  let y1 := min g.h (y0 + g.step)
+  let n := (x1 - x0) * (y1 - y0)
+  let mut ones := 0
+  for j in [y0:y1] do
+    let row := j * g.stride
+    for i in [x0:x1] do
+      ones := ones + sampleAt g.data row i 1
+  return jbMean (jbAdd (jbAdd jbZero g.zero (n - ones)) g.one ones) n 0
+
+@[inline] private def jbAccumulate (row : Array JbRGB) (x : Nat) (c : JbRGB) (k : Nat) :
+    Array JbRGB :=
+  row.setIfInBounds x (jbAdd (row.getD x jbZero) c k)
+
+-- In units of 1 / tw reduced pixels, a reduced column spans tw units,
+-- and a target column spans rw. Since tw ≤ rw at most one boundary
+-- can split this contribution. Horizontal sums have denominator rw.
+private def jbHorizontal (g : JbGrid) (y : Nat) : Array JbRGB := Id.run do
+  let mut row := Array.replicate g.tw jbZero
+  for i in [:g.rw] do
+    let c := jbBlock g i y
+    let x := i * g.tw / g.rw
+    let k := min g.tw ((x + 1) * g.rw - i * g.tw)
+    row := jbAccumulate row x c k
+    if k < g.tw then row := jbAccumulate row (x + 1) c (g.tw - k)
+  return row
+
+-- The first contributing reduced row may already have been processed
+-- for the preceding target row. Its residual is in carry. Process only
+-- rows starting in this band, passing on the new residual exactly once.
+private def jbBand (g : JbGrid) (y : Nat) (carry : Array JbRGB) :
+    Array JbRGB × Array JbRGB := Id.run do
+  let mut sums := carry
+  let mut next := Array.replicate g.tw jbZero
+  let start := (y * g.rh + g.th - 1) / g.th
+  let stop := ((y + 1) * g.rh + g.th - 1) / g.th
+  for j in [start:stop] do
+    let row := jbHorizontal g j
+    let k := min g.th ((y + 1) * g.rh - j * g.th)
+    for x in [:g.tw] do
+      let c := jbMean (row.getD x jbZero) g.rw (g.rw / 2)
+      sums := jbAccumulate sums x c k
+      if k < g.th then next := jbAccumulate next x c (g.th - k)
+  return (sums, next)
+
+private def jbEmit (sums : Array JbRGB) (rh : Nat) :
+    (fuel x : Nat) → ByteArray → ByteArray
+  | 0, _, out => out
+  | fuel + 1, x, out =>
+    let c := jbMean (sums.getD x jbZero) rh (rh / 2)
+    jbEmit sums rh fuel (x + 1) ((((out.push (u8 c.r)).push (u8 c.g)).push (u8 c.b)).push 255)
+
+private theorem jbEmit_size (sums : Array JbRGB) (rh : Nat) :
+    ∀ (fuel x : Nat) (out : ByteArray),
+      (jbEmit sums rh fuel x out).size = out.size + 4 * fuel
+  | 0, _, _ => by simp [jbEmit]
+  | fuel + 1, x, out => by
+    simp only [jbEmit, jbEmit_size sums rh fuel, ByteArray.size_push, Nat.mul_succ]
+    omega
+
+private def jbRows (g : JbGrid) :
+    (fuel y : Nat) → Array JbRGB → ByteArray → ByteArray
+  | 0, _, _, out => out
+  | fuel + 1, y, carry, out =>
+    let band := jbBand g y carry
+    jbRows g fuel (y + 1) band.2 (jbEmit band.1 g.rh g.tw 0 out)
+
+private theorem jbRows_size (g : JbGrid) :
+    ∀ (fuel y : Nat) (carry : Array JbRGB) (out : ByteArray),
+      (jbRows g fuel y carry out).size = out.size + 4 * g.tw * fuel
+  | 0, _, _, _ => by simp [jbRows]
+  | fuel + 1, y, carry, out => by
+    simp only [jbRows, jbRows_size g fuel, jbEmit_size, Nat.mul_succ]
+    omega
+
+/-- Render a JBIG2 source without an external mask, at the capped placement
+target. Stencils and colour keys use the alpha-aware compositor. Opaque
+downscales use aligned block means followed by separable overlap filtering. -/
+def jbig2Pixmap (limits : Limits) (img : Src) (ext : Option Extent) : Except Error Pixmap := do
+  let tgt := ext.map (·.t)
+  let (tw, th) := fitTarget limits.maxDecodedStreamBytes img.w img.h tgt
+  if limits.maxDecodedStreamBytes < 4 * tw * th then throw (.limitExceeded .decodedStreamBytes)
+  if img.stencil || !img.ks.isEmpty || img.nc != 1 || img.bpc != 1 || img.bits != 1 ||
+      tw == 0 || th == 0 || (tw == img.w && th == img.h) then
+    return ← maskedPixmap limits img none none tgt
+  let factor := match ext with
+    | some e => 2 ^ l2Factor img.w img.h e.q.1 e.q.2
+    | none => 1
+  -- A grid-fitted target can exceed the unrounded extent. Never reduce
+  -- beyond either target, even for an inconsistent caller-supplied extent.
+  let step := if tw ≤ (img.w + factor - 1) / factor && th ≤ (img.h + factor - 1) / factor
+    then factor else 1
+  -- The two packed samples 0 and 1, in MSB-first order.
+  let pair := rowRGBA ⟨#[64]⟩ img.lut 2 1 1 1 img.cv 0 ByteArray.empty
+  let colour := fun i => JbRGB.mk (rd pair i) (rd pair (i + 1)) (rd pair (i + 2))
+  let g : JbGrid := {
+    data := img.data, w := img.w, h := img.h, stride := rowBytes img.w 1 1,
+    zero := colour 0, one := colour 4, step, rw := (img.w + step - 1) / step,
+    rh := (img.h + step - 1) / step, tw, th }
+  return {
+    w := tw, h := th, interpolate := img.interp, solid := true,
+    data := jbRows g th 0 (Array.replicate tw jbZero) (ByteArray.emptyWithCapacity (4 * tw * th)),
+    size_eq := by rw [jbRows_size]; exact Nat.zero_add _ }
+
 private def jpxPixmap (l : Limits) (i : JPXSource) (mask : Option (Src × Nat))
     (matte : Option (List Fixed)) (ext : Option Extent) : Except Error Pixmap :=
   let img := match mask, matte with
@@ -1675,82 +1981,122 @@ private def renderJPX {σ : Type} (limits : Limits) (budget : CodecBudget σ) (s
     | .ok pm => (.ok pm, budget.spend s pm.data.size)
     | .error e => (.error e, s)
 
+-- A bilevel image reaches only two decoded tint values. Evaluate even a
+-- calculator function just twice, then index by the usual Decode LUT output.
+private def jbTint (img : Src) (tint : Option Shading.ShadeCS) : Src := Id.run do
+  let some tint := tint | return img
+  let a := rd img.lut 0
+  let b := rd img.lut 1
+  let ca := tint.rgb [(a : Rat) / 255]
+  let cb := tint.rgb [(b : Rat) / 255]
+  let tbl := (List.range 256).foldl (fun acc i =>
+    let (r, g, blue) := if i == a then ca else cb
+    ((acc.push (u8 r)).push (u8 g)).push (u8 blue)) ByteArray.empty
+  return { img with cv := .pal false tbl }
+
 private def loadXObjectIn {σ : Type} (limits : Limits) (src : Source σ) (s : σ)
     (named : List (Name × CSInfo)) (resources : Dict) (num gen : Nat) (ext : Option Extent)
     (budget : CodecBudget σ) : Except Error Pixmap × σ :=
   match src.fetch s num gen with
   | (.ok (.stream st), s) =>
     let (p, s) := imgDictOf src s st.dict
-    let (jpx, s) := jpxPrefix limits src s st.dict
-    let (info, s) := if jpx.isSome && p.mask then (none, s) else csOf src s named p.cs
+    match imagePrefixes limits src s st.dict with
+    | (.error e, s) => (.error e, s)
+    | (.ok (jpx, jb), s) =>
+    let space := match p.cs with
+      | some (.array [.name n]) =>
+        if jb.isSome && n == Content.Run.nm "DeviceGray" then some (.name n) else p.cs
+      | _ => p.cs
+    let (info, s) := if (jpx.isSome || jb.isSome) && p.mask then (none, s) else csOf src s named space
+    if jb.isSome && !p.mask && info.map Shading.csComps != some 1 then
+      (.error (.malformed 0 "JBIG2Decode requires one colour component"), s)
+    else
     let (j, s) := if jpx.isSome then jpxDict src s st.dict resources p.cs info else ({}, s)
     let embedded := jpx.isSome && j.mode != 0
     let (sm, s) := if p.mask || embedded then (.ok none, s)
-      else loadMaskB limits src s true (Dict.get? st.dict (Content.Run.nm "SMask")) ext budget
+      else loadMaskB limits src s true (Dict.get? st.dict (Content.Run.nm "SMask")) ext budget jb.isSome
     match sm with
     | .error e => (.error e, s)
     | .ok sm =>
     let (mk, s) := if p.mask || embedded || sm.isSome then (.ok none, s)
-      else loadMaskB limits src s false (Dict.get? st.dict (Content.Run.nm "Mask")) ext budget
+      else loadMaskB limits src s false (Dict.get? st.dict (Content.Run.nm "Mask")) ext budget jb.isSome
     match mk with
     | .error e => (.error e, s)
     | .ok mk =>
     let p := if sm.isSome then { p with key := none } else p
     let mask : Option (Src × Nat) := match sm, mk with
-      | some (m, _), _ => some (m, 0)
-      | none, some (m, _) => some (m, 3)
+      | some m, _ => some (m.img, 0)
+      | none, some m => some (m.img, 3)
       | none, none => none
+    -- Standalone sources can leave state unchanged. Apply the same local
+    -- ceiling as on the document path without charging live bytes twice.
+    let maskCost := (sm <|> mk).bind (·.jbBytes)
+    let limits := { limits with maxDecodedTotalBytes := limits.maxDecodedTotalBytes - maskCost.getD 0 }
     if let some d := jpx then
       match src.decode s num { st with dict := d } with
       | (.ok bytes, s) =>
         let j := if p.mask || embedded || mask.isSome then { j with key := [] } else j
-        renderJPX limits budget s p j info bytes mask (sm.bind (·.2)) ext
+        renderJPX limits budget s p j info bytes mask (sm.bind (·.matte)) ext
       | (.error e, s) => (.error e, s)
     else
-    let matte : Option (Nat × Nat × Nat) := match sm, info with
-      | some (_, some ms), some i => some (Clip.deviceRGB (i.color ms))
+    let matte : Option (Nat × Nat × Nat) := match sm.bind (·.matte), info with
+      | some ms, some i => some (Clip.deviceRGB (i.color ms))
       | _, _ => none
     let tgt := ext.map (·.t)
-    let fin := fun (img : Src) => maskedPixmap limits img mask matte tgt
+    let fin := fun (s : σ) (charge : Nat) (r : Except Error Src) =>
+      match r with
+      | .error e => (.error e, s)
+      | .ok img =>
+        if jb.isNone && maskCost.isNone then (maskedPixmap limits img mask matte tgt, s) else
+        let rem := budget.remaining s (limits.maxDecodedTotalBytes - charge)
+        let capped := Filter.capped limits rem
+        let pixmap := if jb.isSome && mask.isNone then jbig2Pixmap capped img ext
+          else maskedPixmap capped img mask matte tgt
+        match pixmap with
+        | .ok pm => (.ok pm, budget.spend s pm.data.size)
+        | .error e => (.error (Filter.budgetErr limits rem e), s)
+    if let some split := jb then
+      let (tint, s) := imageTint src s resources space info
+      match jbSourceB limits src s budget num st split p info with
+      | (.error e, s) => (.error e, s)
+      | (.ok (img, charge), s) => fin s charge (.ok (jbTint img tint))
+    else
     let orGrey := fun (r : Except Error Src) => match r with
       | .ok i => i
       | .error _ => Src.grey
     match dctSplit limits st.dict with
     | some (d', parms) =>
-      let hasMatte := match sm with
-        | some (_, some _) => true
-        | _ => false
+      let hasMatte := (sm.bind (·.matte)).isSome
       let k := if hasMatte then 0 else scaleFor p.w p.h ext
       match src.decode s num { st with dict := d' } with
-      | (.ok bytes, s) => (fin (orGrey (dctSrc limits p info parms bytes k)), s)
+      | (.ok bytes, s) => fin s bytes.size (.ok (orGrey (dctSrc limits p info parms bytes k)))
       | (.error e, s) => (.error e, s)
     | none =>
     match ccittSplit limits st.dict with
     | some (d', parms) =>
       let (parms, s) := resolveDict src s parms
       match src.decode s num { st with dict := d' } with
-      | (.ok bytes, s) => (fin (orGrey (ccittSrc limits p info parms bytes)), s)
+      | (.ok bytes, s) => fin s bytes.size (.ok (orGrey (ccittSrc limits p info parms bytes)))
       | (.error e, s) => (.error e, s)
     | none =>
-    if hasCodec limits st.dict then (fin Src.grey, s) else
+    if hasCodec limits st.dict then fin s 0 (.ok Src.grey) else
     match src.decode s num { st with dict := withDL st.dict (dataSize p info) } with
-    | (.ok bytes, s) => ((srcOf limits p info bytes).bind fin, s)
+    | (.ok bytes, s) => fin s bytes.size (srcOf limits p info bytes)
     | (.error e, s) => (.error e, s)
   | (.ok (.obj _), s) => (.error (.malformed 0 "image XObject is not a stream"), s)
   | (.error e, s) => (.error e, s)
 
 /-- **Decode an image XObject** `num gen` through the source (its filters, the session
 budget); `/DCTDecode` through `dctSrc`, `/CCITTFaxDecode` through `ccittSrc` (their errors,
-and unsupported image codecs, yield the grey placeholder), JPX through `renderJPX`, other data through `srcOf`. Its
+and unsupported image codecs, yield the grey placeholder), JPX through `renderJPX`, JBIG2 through `jbSourceB`, other data through `srcOf`. Its
 `/SMask` (else its `/Mask` stream) is loaded (`loadMask`) and applied (`maskedPixmap`); a soft
 mask disables colour-key masking (§8.9.6.4); `/Matte` un-premultiplies the colours (converted
 through the image's colour space).
 `ext` (tasks 7.10, 8.6): how the image is drawn on the page (`imageExtents`). A JPEG is decoded
 at `1 / 2^k` of its size, `k = scaleFor …` (MuPDF's `l2factor`, one step less), except when its
-soft mask has a `/Matte` (MuPDF decodes those at full size); then **every image** is converted
-row by row and box-filtered to its placement target while decoding (`fused`), the pixels the
-placement would have produced from the full pixmap. A decode over `maxDecodedStreamBytes` is
-retried smaller (`dctSrc`, `fitTarget`). -/
+soft mask has a `/Matte` (MuPDF decodes those at full size). The placement target controls
+row-wise filtering (`fused`, or `jbig2Pixmap` for opaque JBIG2). A decode over
+`maxDecodedStreamBytes` is retried smaller (`dctSrc`, `fitTarget`). -/
 def loadXObject {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (named : List (Name × CSInfo))
     (num gen : Nat) (ext : Option Extent := none) (budget : CodecBudget σ := {}) : Except Error Pixmap × σ :=
   loadXObjectIn limits src s named [] num gen ext budget
