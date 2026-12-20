@@ -76,7 +76,7 @@ Added 2026-12-15 at the human's request (Decisions 2026-12-15 (W1)–(W7)). The 
 | 25 | `phase-25-font-warning` | `origin/main` (Phases 24, 25 and 26 are three separate PRs at the human's request, none stacked on another) | [#13](https://github.com/Beneficial-AI-Foundation/leanpdf/pull/13) | merged |
 | 26 | `phase-26-comment-icon` | `origin/main` (Phases 24, 25 and 26 are three separate PRs at the human's request, none stacked on another) | [#14](https://github.com/Beneficial-AI-Foundation/leanpdf/pull/14) | merged |
 | 27 | `phase-27-source-build-tk9` | `origin/main` | [#16](https://github.com/Beneficial-AI-Foundation/leanpdf/pull/16) | ready (2026-12-18) |
-| J.1 | `phase-jbig2` | `origin/main` | [#32](https://github.com/Beneficial-AI-Foundation/leanpdf/pull/32) | draft |
+| J.1 | `phase-jbig2` | `origin/main` | [#32](https://github.com/Beneficial-AI-Foundation/leanpdf/pull/32) | awaiting-ci |
 States: none · draft · awaiting-ci · ready (<date>) · changes-requested · merged · closed.
 
 ## Phase 0 — Infrastructure
@@ -659,7 +659,40 @@ The [decoder ledger](https://github.com/Beneficial-AI-Foundation/lean-jbig2/blob
 
 | ID | Task | Needs | Owns | Par | Status |
 |---|---|---|---|---|---|
-| J.1 | Integrate bounded pure Lean JBIG2 image decoding through the confined worker, including globals, masks, polarity and placement tests. | — | Quarantine, raster, worker, packaging, differential checks | solo | doing (2026-12-19) |
+| J.1 | Integrate bounded pure Lean JBIG2 image decoding through the confined worker, including globals, masks, polarity and placement tests. | — | Quarantine, raster, worker, packaging, differential checks | solo | done (2026-12-20) |
+
+### J.1 verification
+
+[LeanPDF #32](https://github.com/Beneficial-AI-Foundation/leanpdf/pull/32)
+and [lean-jbig2 #10](https://github.com/Beneficial-AI-Foundation/lean-jbig2/pull/10)
+share the decoder pin [`4466c7ed6c5733e8acb8e3923ba396736793ca6c`](https://github.com/Beneficial-AI-Foundation/lean-jbig2/tree/4466c7ed6c5733e8acb8e3923ba396736793ca6c).
+The HTTPS Lake dependency has `libraryOnly` enabled. The lockfile, Git
+checkout and release archive contents agree for both Lean dependencies.
+
+At [`987b2cd`](https://github.com/Beneficial-AI-Foundation/leanpdf/tree/987b2cd8ac8835ecd76c5dc4de33ead307200fb8)
+the confined worker and a separately packaged worker each rendered all
+157 required placements within tolerance at 72 dpi, including 102 exact
+RGB matches. The maximum difference was 0.82648% in `skew.pdf` against
+a 1% per-crop limit. No required crop was blank or a placeholder. All
+five negative controls rendered opaque white. The
+[report](SRC/TEST/differential/jbig2/report.json) at
+[`a5dc496`](https://github.com/Beneficial-AI-Foundation/leanpdf/commit/a5dc496223cbf89578e50a5337c5a8de30401878)
+covers 161 pages. See the [reproduction steps](SRC/DOC/jbig2-pages.md)
+for the hashes, reference choices, original encrypted input and two
+unscored objects.
+
+All 58 suites passed, including `jbig2`, `jbig2-routing`,
+`jbig2-sampling`, `worker` and `worker-confinement`. The optional
+256 MiB limit tests passed on 17 raw streams, 19 PDFs and the session
+budget cases. Hygiene checked 1,265 axiom lists and audited 12,854
+theorems with only the standard Lean axioms. The offline report check,
+14 comparator tests and 18 encrypted fixture regenerations passed.
+The documented procedure reproduced the report byte for byte in a third
+run using the pinned Lake checkout. All 12 checks passed on `a5dc496`
+([CI](https://github.com/Beneficial-AI-Foundation/leanpdf/actions/runs/50662503864),
+[Windows](https://github.com/Beneficial-AI-Foundation/leanpdf/actions/runs/50662503808)),
+including the encrypted fixtures and offline JBIG2 checks. The viewer job
+used the cache keyed by the pinned upstream Tcl/Tk hashes.
 
 ## Deferred by the human (outside the loop's scope)
 Tasks the human has deferred; the loop does not select them and they do not keep a phase open. The human moves one back into a phase when it is to be done.
@@ -1716,3 +1749,4 @@ Cancelling a new note restores the prior dirty state. Removing an empty note alr
 * 2026-12-20 — J.1, decoder wave 112. Registered JBIG2 decoding, routing, sampling and the worker proof `openDocUser_error`. Failure clears the document and prevents a later info query. Verified the confined client on the original encrypted fixture with the public password on stdin. Its 596 × 842 opaque RGB output matched the archived digest. All 58 suites and the hygiene gate passed. The scanner changes describe the two locked packages and leave the checks intact.
 * 2026-12-20 — J.1, decoder wave 113. Updated the API, viewer and compatibility notes and retained the provenance of the SafePDF experiments. Repeated the metadata check for the encrypted stencil. Both documented sampling controls matched the raw sample digests and scored zero differing pixels in focused LeanPDF comparisons. These two diagnostics leave full coverage to the complete worker run.
 * 2026-12-20 — J.1, decoder wave 114. The confined worker at `987b2cd8ac8835ecd76c5dc4de33ead307200fb8` and a separate Linux AArch64 build from the verified dependency archives produced byte-identical reports. Both scored 157/157 required placements within 1% at 72 dpi, including 102 exact RGB matches, with no placeholder or blank required crops. All five negative controls rendered opaque white. The unused object and malformed chain remain outside the score. The pinned checkout and archive sources match. The Linux package opened a two-page fixture in Xvfb and reproduced on repack. It used the verified Debian Tcl source described above. CI now checks the saved report, 14 comparator controls and all 18 encrypted fixtures.
+* 2026-12-20 — J.1 implementation and verification complete, decoder wave 115. The documented comparison reproduced the original report. All 58 suites, including the optional default-limit cases, and all 12 CI checks passed on the tested revision. Recorded the [M9 evidence](#j1-verification) and linked both PRs. The documentation commit goes through the same checks before review.
