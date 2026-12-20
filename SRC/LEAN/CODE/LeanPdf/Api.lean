@@ -23,6 +23,7 @@ it inherits. `SRC/DOC/api.md` is the user guide (Lake `require`, examples, stabi
 | Function | Delegates to | Guarantees |
 |---|---|---|
 | `openBytes`, `openFile` | `LeanPdf.parseWith`, `Core.Doc.ofSession` | S1 totality, S3 limits, S7 strict/repair flag (`openBytes_strict`) |
+| `openBytesUser` | `LeanPdf.parseUser`, `Core.Doc.ofSession` | strict encrypted open with supplied user password (`openBytesUser_ok`) |
 | `Document.pageCount`, `pageInfo` | `Core.Doc.Doc.pages`, `Core.Doc.Nav.pageLabel` | total page access (Phase 4); CropBox ⊆ MediaBox |
 | `pageText` | `Core.Annot.extractDocPageAnnots` / `Core.Text.extractDocPage` | C6 provenance: with annotations off, the glyphs are the extraction of the text run's own display list (`pageText_glyphs`; `renderPage` is a separate run); C3 text ↔ position (`glyph_provenance`, `glyph_codes`) |
 | `renderPage` | `Core.Raster.Glyph.renderDocPage` | total, bounded (`Limits`), RGBA shape (`renderPage_size`) |
@@ -317,6 +318,17 @@ def openBytes (bytes : ByteArray) (o : OpenOptions := {}) : Except Error Documen
     | .error e => .error (.pdf e)
     | .ok doc => .ok ⟨o.limits, d, doc⟩
 
+/-- Strictly open Standard V4/R4 with AESV2 stream and string defaults.
+Accept one user password of 1–32 printable ASCII bytes, with no fallback,
+repair or owner authentication. The page walk uses the opening session. -/
+def openBytesUser (bytes password : ByteArray) (limits : Limits) : Except Error Document :=
+  match LeanPdf.parseUser limits bytes password with
+  | .error e => .error (.pdf e)
+  | .ok d =>
+    match (Doc.ofSession d.session limits).1 with
+    | .error e => .error (.pdf e)
+    | .ok doc => .ok ⟨limits, d, doc⟩
+
 /-- **Open a PDF file** (the only `IO` in this module): the capped read `Shell.Read.readFile`
 (at most `Limits.maxInputBytes + 1` bytes through a handle, so a file that grows while it is
 read is still rejected; a file already larger is rejected before reading, task 12.1), then
@@ -334,8 +346,7 @@ def pageCount (d : Document) : Nat := d.doc.pageCount
 /-- `true` iff the file was opened by the repair path (Plan.md §4 S7). -/
 def repaired (d : Document) : Bool := d.parsed.repaired
 
-/-- `true` iff the trailer has `/Encrypt` (the document was decrypted with the empty user
-password). -/
+/-- `true` iff the trailer has `/Encrypt`. -/
 def encrypted (d : Document) : Bool := d.parsed.encrypted
 
 /-- `(major, minor)` of the `%PDF-` header, if it parses. -/
@@ -375,6 +386,22 @@ theorem openBytes_strict_no_repair {bytes : ByteArray} {o : OpenOptions}
     (hs : o.allowRepair = false) : (LeanPdf.parseLogged o.limits bytes o.allowRepair).2.attempts = 0 := by
   rw [hs]
   exact (LeanPdf.parseLogged_strictOnly o.limits bytes).1
+
+/-- A successful user-password open is strict, retains the encrypted input
+and uses the caller's limits. The initial session budget is never increased. -/
+theorem openBytesUser_ok {bytes password : ByteArray} {limits : Limits} {d : Document}
+    (h : openBytesUser bytes password limits = .ok d) :
+    d.repaired = false ∧ d.encrypted = true ∧ d.parsed.doc.bytes = bytes ∧
+    d.limits = limits ∧ d.parsed.session.budget.remaining ≤ limits.maxDecodedTotalBytes := by
+  unfold openBytesUser at h
+  split at h
+  · cases h
+  · rename_i parsed hp
+    obtain ⟨hr, he, hb, hl⟩ := LeanPdf.parseUser_ok hp
+    split at h
+    · cases h
+    · cases h
+      exact ⟨hr, he, hb, rfl, hl⟩
 
 /-! ## Pages -/
 
