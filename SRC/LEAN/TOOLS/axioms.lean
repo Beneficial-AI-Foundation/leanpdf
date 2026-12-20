@@ -520,6 +520,11 @@ import LeanPdf.Shell.Worker.Startup
 #print axioms LeanPdf.Core.Open.validateB_root
 #print axioms LeanPdf.Core.Open.validateB_eq
 #print axioms LeanPdf.Core.Open.strictOpenB_le
+#print axioms LeanPdf.Core.Open.strictOpenUserB_le
+#print axioms LeanPdf.Core.Open.strictOpenUserB_ok
+#print axioms LeanPdf.Core.Crypt.setupUser_ok
+#print axioms LeanPdf.parseUser_ok
+#print axioms LeanPdf.Api.openBytesUser_ok
 #print axioms LeanPdf.Core.Open.repairOpenB_le
 #print axioms LeanPdf.Core.Open.openFileB_le
 #print axioms LeanPdf.Core.Open.openFileB_strict
