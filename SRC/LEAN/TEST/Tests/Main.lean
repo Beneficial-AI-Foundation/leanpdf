@@ -37,6 +37,9 @@ import Tests.RasterTxFast
 import Tests.Annot
 import Tests.DCT
 import Tests.JPX
+import Tests.JBIG2Sampling
+import Tests.JBIG2Routing
+import Tests.JBIG2
 import Tests.JPXTint
 import Tests.OpenSettings
 import Tests.OptionalContent
@@ -110,6 +113,9 @@ def suites : List Suite :=
     { name := "annot", run := LeanPdf.Tests.Annot.run },
     { name := "dct", run := LeanPdf.Tests.DCT.run },
     { name := "jpx", run := LeanPdf.Tests.JPX.run },
+    { name := "jbig2-sampling", run := LeanPdf.Tests.JBIG2Sampling.run },
+    { name := "jbig2-routing", run := LeanPdf.Tests.JBIG2Routing.run },
+    { name := "jbig2", run := LeanPdf.Tests.JBIG2.run },
     { name := "jpx-tint", run := LeanPdf.Tests.JPXTint.run },
     { name := "open-settings", run := LeanPdf.Tests.OpenSettings.run },
     { name := "optional-content", run := LeanPdf.Tests.OptionalContent.run },

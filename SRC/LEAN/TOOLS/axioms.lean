@@ -525,6 +525,7 @@ import LeanPdf.Shell.Worker.Startup
 #print axioms LeanPdf.Core.Crypt.setupUser_ok
 #print axioms LeanPdf.parseUser_ok
 #print axioms LeanPdf.Api.openBytesUser_ok
+#print axioms LeanPdf.Shell.Worker.Serve.openDocUser_error
 #print axioms LeanPdf.Core.Open.repairOpenB_le
 #print axioms LeanPdf.Core.Open.openFileB_le
 #print axioms LeanPdf.Core.Open.openFileB_strict
