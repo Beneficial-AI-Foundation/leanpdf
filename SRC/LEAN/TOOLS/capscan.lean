@@ -44,8 +44,8 @@ reachable from:
   pure-typed closed term can run IO when the module is initialised).
 
 A **dependency** module (task 22.6) is one that is neither a project module nor the toolchain's
-own (its `.olean` is not under `<sysroot>/lib/lean`): at the pin, the 47 modules of the pinned
-`jpeg2000` package. Each executable's report gives how many of its reachable constants lie in
+own (its `.olean` lies outside `<sysroot>/lib/lean`). This includes modules loaded from
+`jpeg2000` and `jbig2`. Each executable's report gives how many of its reachable constants lie in
 dependency modules.
 
 Edges are the constants a definition's **value** mentions (types are erased at run time and
@@ -77,8 +77,8 @@ A library constant (any module outside the project) that reaches a primitive thr
 code is **tainted** (e.g. a `Std.Time` helper that reads the zone database through `IO.FS`).
 
 A **violation** is a reachable project constant, in a module that is not `LeanPdf.Shell.Run`
-or below it, or a reachable dependency constant (task 22.6: the decoder has no interpreter of its
-own), whose value directly references a primitive or a tainted library constant. Project
+or below it, or a reachable dependency constant (task 22.6: neither decoder has its own
+interpreter), whose value directly references a primitive or a tainted library constant. Project
 modules are `LeanPdf.*` and the executables' root modules (`SRC/LEAN/APPS/*.lean`, so an `IO.println`
 in `SRC/LEAN/APPS/*.lean`'s `main` counts as outside `Run`). The `@[extern]` declarations themselves
 (`Shim`, `Sandbox`) are primitives, not violations; their callers outside `Run` are.
@@ -202,7 +202,7 @@ structure Config where
   allow : List (Name × String)
   /-- Dependency modules (task 22.6): modules of the environment that are neither project
   modules nor the toolchain's own (`Init`, `Std`, `Lean`, `Lake`, whose `.olean`s lie under the
-  sysroot's `lib/lean`); at the pin, the 47 modules of the `jpeg2000` package. Filled per
+  sysroot's `lib/lean`). Includes loaded modules of `jpeg2000` and `jbig2`. Filled per
   environment by `depModules`. -/
   deps : Std.HashSet Name := {}
   deriving Inhabited
@@ -221,8 +221,8 @@ def Config.isRun (c : Config) (m : Name) : Bool := under c.run m
 def Config.isDep (c : Config) (m : Name) : Bool := c.deps.contains m
 
 /-- Is a constant of module `m` judged by `check`: a project module outside the interpreter, or
-a dependency module (the pinned decoder has no interpreter of its own, so any capability it
-reaches is a violation)? -/
+a dependency module (neither pinned decoder has its own interpreter, so any capability
+reached there is a violation)? -/
 def Config.judged (c : Config) (m : Name) : Bool :=
   (c.isProject m && !c.isRun m) || c.isDep m
 

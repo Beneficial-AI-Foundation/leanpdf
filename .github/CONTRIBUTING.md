@@ -20,9 +20,15 @@ uses, so you don't install Lean by hand:
 curl https://elan.lean-lang.org/elan-init.sh -sSf | sh
 ```
 
-The one Lake dependency is the pinned pure Lean JPEG 2000 decoder, fetched by Lake (no
-Mathlib, no Batteries). Python 3 (standard library
-only) is used by the corpus and differential scripts. Every Linux or macOS build needs a C compiler.
+Lake fetches two pure Lean decoders, `jpeg2000` and `jbig2`, at the revisions in
+[`lake-manifest.json`](../lake-manifest.json). A clean checkout needs read access to
+`Beneficial-AI-Foundation/jpeg2000-lean` and `Beneficial-AI-Foundation/lean-jbig2`.
+The project uses neither Mathlib nor Batteries. The corpus and differential scripts
+use the Python 3 standard library. Regenerating the JBIG2 inventory requires qpdf
+and MuPDF. Replaying all the pixel comparisons also needs Node.js with
+`pdfjs-dist` and `@napi-rs/canvas`.
+
+Every Linux or macOS build needs a C compiler.
 For the optional Tk viewer, install Tcl/Tk 9.0 before the first build following the
 [README requirements](../README.md#requirements). Use `SRC/TOOLS/build-tcltk.sh` on Linux
 or `brew install pkg-config tcl-tk` on macOS. If you install Tk later, refresh Lake's

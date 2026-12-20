@@ -30,17 +30,17 @@ the source scan, which reads text, but its output is in the environment.  Checks
 
 **The dependency closure (task 22.6).** The same rules apply to every constant of a
 *dependency* module (one that is neither a project module (see `projectPrefixes`) nor the toolchain's own:
-its `.olean` is not under `<sysroot>/lib/lean`; at the pin, the 47 modules of the `jpeg2000`
-package) that is reachable from the strict modules' constants along `SRC/LEAN/TOOLS/capscan.lean`'s code
+its `.olean` lies outside `<sysroot>/lib/lean`, as for `jpeg2000` and `jbig2`)
+that is reachable from the strict modules' constants along `SRC/LEAN/TOOLS/capscan.lean`'s code
 edges: the constants a definition's or opaque constant's value mentions, its `@[implemented_by]`
 target, and `f._unsafe_rec` (the compiled body of a `partial def`). Such violations are printed
 with a `[dependency]` tag. Exceptions are named one by one in `depAllowed` with their reason and
-printed on every run (empty at the pin); there is no blanket skip.
+printed on every run. The exception list is currently empty.
 
 What it does not see (stated in README and SRC/DOC/safety.md): for the strict modules' own
 constants only *direct* references are checked for the run-time rules (a strict definition calling
 a non-strict project function that panics, or a toolchain library function that panics
-internally, passes; axioms, by contrast, are followed transitively); in the dependency, only the
+internally, passes; axioms, by contrast, are followed transitively); in dependencies, only the
 constants reached along code edges are judged (a dependency constant mentioned only in a type or
 a proof, which never runs, is not; nor are dependency constants the strict modules do not reach);
 toolchain (`Init`/`Std`/`Lean`) code is trusted, not scanned; code that runs at **elaboration time** and leaves
@@ -129,8 +129,8 @@ def isNativeDecideAxiom (n : Name) : Bool :=
 /-! ## The dependency closure (task 22.6) -/
 
 /-- Module prefixes of the project. A module outside them whose `.olean` is not in the
-toolchain's `lib/lean` is a **dependency** module (the pinned `jpeg2000` package; in the
-fixtures, the planted `PlantedDep.*` modules). -/
+toolchain's `lib/lean` is a **dependency** module (including `jpeg2000`, `jbig2` and,
+in the fixtures, the planted `PlantedDep.*` modules). -/
 def projectPrefixes : List Name :=
   [`LeanPdf, `LeanPdfSpec, `LeanPdfProof, `MODELS, `SPECS_FOR_HUMANS, `SECONDARY_SPECS]
 
@@ -188,7 +188,7 @@ def depClosure (env : Environment) (deps : NameSet) (roots : Array Name) : Array
   return out
 
 /-- Exceptions for **dependency** constants, by name, each with its module and the reason it
-is accepted (empty: the closure reached from the strict modules has no violation at the pin).
+is accepted. The list is currently empty.
 They are printed on every run, and an entry that no longer matches a violation fails as stale.
 Never a blanket skip (e.g. of every derived `Repr`): each constant is named. -/
 def depAllowed : List (Name × Name × String) := []

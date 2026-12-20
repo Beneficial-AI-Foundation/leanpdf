@@ -28,7 +28,7 @@ checkout; a new file importing another new, unbuilt file must say so in its repo
 **Concurrent builds in one checkout are NOT safe.** Only the orchestrator runs `lake build`,
 `lake exe …` or any executable in the main checkout. A subagent in the shared checkout uses
 only the single-file check. A subagent in its own git worktree may build and test freely
-there. A fresh worktree resolves the pinned decoder from the Lake manifest.
+there. A fresh worktree resolves both pinned decoders from the Lake manifest.
 
 **Lean MCP server (`lean-lsp`, configured in `.mcp.json`).** It runs `lake serve` in the main
 checkout and can build on demand. Use its read-only tools (`lean_goal`,
@@ -85,7 +85,8 @@ are default targets; the executables are built from CODE (+ `SRC/LEAN/APPS`) alo
 * `SRC/LEAN/CODE/LeanPdf/Core/` — verified core: pure, no `IO`, no `partial`, no `unsafe`, no `panic!`,
   no `!` indexing (`get!`, `xs[i]!`), no `sorry`.
 * `SRC/LEAN/CODE/LeanPdf/Repair.lean` — lenient path; same rules (proven total and bounded).
-* `SRC/LEAN/CODE/LeanPdf/Quarantine/` — FFI decoders + revalidation.
+* `SRC/LEAN/CODE/LeanPdf/Quarantine/` — pure Lean JPEG and CCITT fax decoders and
+  adapters for the pinned JPEG 2000 and JBIG2 packages. The core's rules apply here.
 * `SRC/LEAN/CODE/LeanPdf/Shell/` — unverified shell and inspector; `IO` allowed, but still no `sorry`.
   `LeanPdfApp`, `LeanPdfCore` and `LeanPdfFfi` are further libraries over the same folder.
 * `SRC/LEAN/SPECS/` — what is promised: `SPECS_FOR_HUMANS/<Category>/`, `SECONDARY_SPECS/`,
@@ -109,7 +110,8 @@ are default targets; the executables are built from CODE (+ `SRC/LEAN/APPS`) alo
   `SRC/TEST/corpus/` holds the downloaded PDFs (`files/`, git-ignored) and the tracked
   `manifest.json`. The suites read the data cwd-relative (run them from the repository root).
 * `SRC/TOOLS/` — guards, benchmarks, corpus tooling, smoke scripts (non-Lean; e.g.
-  `SRC/TOOLS/check-hygiene.sh`, `SRC/TOOLS/viewer-smoke.sh`), and `packaging/` (the Linux release).
+  `SRC/TOOLS/check-hygiene.sh`, `SRC/TOOLS/viewer-smoke.sh`), and `packaging/` (Linux, macOS
+  and Windows releases).
 * `SRC/NATIVE/` — native code: `c/` (the Tk shim, the worker sandbox), `macos/` (the Swift app,
   its C API headers, C tests and build scripts).
 * `SRC/DOC/` — `Plan.md` (the design document), `proof-patterns.md`, `deviations-from-spec.md`,
@@ -121,8 +123,10 @@ are default targets; the executables are built from CODE (+ `SRC/LEAN/APPS`) alo
 
 ## Conventions
 
-* Toolchain `leanprover/lean4:v4.36.0`. The sole Lake dependency is the pinned pure Lean
-  `jpeg2000` decoder. Adding a dependency needs a ledger Decisions entry. `autoImplicit = false`.
+* Toolchain `leanprover/lean4:v4.36.0`. Lake pins two pure Lean decoders, `jpeg2000`
+  and `jbig2`. Keep `libraryOnly` set to `"true"` on both so their test targets do
+  not claim the project's `Tests.*` modules. Adding a dependency needs a ledger
+  Decisions entry. `autoImplicit = false`.
 * Every recursive structure in the format carries a fuel/measure argument or a visited set,
   justified by a proof (Plan.md §3 rule 2, §5.2). Prefer structural recursion or
   `termination_by` with an explicit measure; never `partial def`.
