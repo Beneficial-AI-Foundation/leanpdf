@@ -10,7 +10,9 @@ import LeanPdf.Core.Crypt.Aes
 ISO 32000-2 §7.6: parse the encryption dictionary (`/Encrypt`) of the standard security
 handler, derive the file key for the **empty user password**, and decrypt strings and stream
 data of individual objects. The wiring into object resolution (`OpenDoc.getObject`, object
-streams) is in `Core.Open`.
+streams) is in `Core.Open`. The separate `setupUser` path accepts an explicit
+user password only for Standard V4/R4 with AESV2 stream and string defaults.
+The original empty-password entry point does not call it.
 
 ## Supported (rules C1–C8)
 
@@ -312,14 +314,18 @@ theorem setupError_final {e : Error} (hl : ∀ k, e ≠ .limitExceeded k) :
   | cycle o w => rfl
   | limitExceeded k => exact absurd rfl (hl k)
 
-/-- **Algorithm 2** (`/R 2`–`/R 4`) with the empty user password and the first `/ID` string. -/
-def algorithm2 (h : Handler) (id0 : ByteArray) : ByteArray :=
+-- Algorithm 2 after padding the password to exactly 32 bytes.
+private def algorithm2Padded (h : Handler) (id0 first : ByteArray) : ByteArray :=
   let n := h.keyLen
-  let m := padding ++ h.o ++ le32 h.p ++ id0 ++
+  let m := first ++ h.o ++ le32 h.p ++ id0 ++
     (if 4 ≤ h.r ∧ !h.encryptMetadata then ⟨#[0xFF, 0xFF, 0xFF, 0xFF]⟩ else ByteArray.empty)
   let h0 := Md5.md5 m
   let k := if 3 ≤ h.r then Nat.repeat (fun x => Md5.md5 (x.extract 0 n)) 50 h0 else h0
   k.extract 0 n
+
+/-- **Algorithm 2** (`/R 2`–`/R 4`) with the empty user password and the first `/ID` string. -/
+def algorithm2 (h : Handler) (id0 : ByteArray) : ByteArray :=
+  algorithm2Padded h id0 padding
 
 /-- **Algorithms 4 and 5**: the `/U` check of the key (the first 32 bytes for `/R 2`, the
 first 16 for `/R 3`, `/R 4`). -/
@@ -410,6 +416,60 @@ def setup (enc trailer : Dict) (encRef : Option (Nat × Nat)) : Except Error Sta
     match deriveKey h (id0Of trailer) with
     | .error e => .error (setupError e)
     | .ok key => .ok { handler := h, fileKey := key, encRef, permsOk := permsOk h key }
+
+/-- The explicit user-password path accepts 1–32 printable ASCII bytes.
+Bound the length before scanning, without truncating any supplied bytes. -/
+def validUserPassword (password : ByteArray) : Bool :=
+  if password.size == 0 || password.size > 32 then false
+  else password.data.all fun b => 32 ≤ b && b ≤ 126
+
+/-- Generic final error for the explicit authentication path. -/
+def userAuthError : Error := .encryption "user authentication failed"
+
+private def userKey (h : Handler) (id0 password : ByteArray) : ByteArray :=
+  algorithm2Padded h id0 (password ++ padding.extract 0 (32 - password.size))
+
+/-- Authenticate a supplied Standard V4/R4 user password. The only successful
+path verifies the derived AES-128 file key against `/U`. There is no owner
+password check, retry or storage of the supplied password in `State`. -/
+def setupUser (enc trailer : Dict) (encRef : Option (Nat × Nat)) (password : ByteArray) :
+    Except Error State :=
+  if validUserPassword password then
+    match parseEncrypt enc with
+    | .error _ => .error userAuthError
+    | .ok h =>
+      if h.v = 4 ∧ h.r = 4 ∧ h.keyLen = 16 ∧ h.stmF = .aesv2 ∧ h.strF = .aesv2 then
+        let key := userKey h (id0Of trailer) password
+        if userKeyOk h (id0Of trailer) key then
+          .ok { handler := h, fileKey := key, encRef, permsOk := permsOk h key }
+        else .error userAuthError
+      else .error userAuthError
+  else .error userAuthError
+
+/-- A successful explicit setup has the requested encryption reference and
+a checked user key for a parsed AESV2 handler. -/
+theorem setupUser_ok {enc trailer : Dict} {ref : Option (Nat × Nat)} {password : ByteArray}
+    {st : State} (hs : setupUser enc trailer ref password = .ok st) :
+    validUserPassword password = true ∧ parseEncrypt enc = .ok st.handler ∧
+    st.encRef = ref ∧ st.handler.v = 4 ∧ st.handler.r = 4 ∧ st.handler.keyLen = 16 ∧
+    st.handler.stmF = .aesv2 ∧ st.handler.strF = .aesv2 ∧
+    userKeyOk st.handler (id0Of trailer) st.fileKey = true := by
+  unfold setupUser at hs
+  split at hs
+  · rename_i hp
+    split at hs
+    · cases hs
+    · rename_i h hh
+      split at hs
+      · rename_i hm
+        dsimp only at hs
+        split at hs
+        · rename_i hu
+          cases hs
+          exact ⟨hp, hh, rfl, hm.1, hm.2.1, hm.2.2.1, hm.2.2.2.1, hm.2.2.2.2, hu⟩
+        · cases hs
+      · cases hs
+  · cases hs
 
 /-- **Algorithm 1**: the key for object `num gen` under `m` (rule C5). -/
 def objectKey (m : Method) (fileKey : ByteArray) (num gen : Nat) : ByteArray :=

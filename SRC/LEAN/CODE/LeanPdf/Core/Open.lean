@@ -412,13 +412,33 @@ theorem withObjStmEnc_pre (d : OpenDoc) (limits : Limits) :
   unfold OpenDoc.pre
   rw [(withObjStmEnc_fields d limits).2.2.2.1]
 
+-- Both strict entries build the same unrepaired document before attaching
+-- their respective decryption state.
+private def chainDoc (bytes : ByteArray) (revs : List Core.Xref.Chain.Revision)
+    (tr : Trailer) : OpenDoc :=
+  OpenDoc.mk' bytes (Core.Xref.Chain.mergeChain revs) tr revs.length false
+
 /-- The document of a loaded chain (newest revision first), with its decryption state
 (`withCrypt`), before validation. -/
 def ofChain (limits : Limits) (bytes : ByteArray) :
     List Core.Xref.Chain.Revision → Except Error OpenDoc
   | [] => .error (.malformed 0 "no cross-reference section")
   | revs@((_, tr, _) :: _) =>
-    (OpenDoc.mk' bytes (Core.Xref.Chain.mergeChain revs) tr revs.length false).withCrypt limits
+    (chainDoc bytes revs tr).withCrypt limits
+
+private def ofChainUser (limits : Limits) (bytes password : ByteArray) :
+    List Core.Xref.Chain.Revision → Except Error OpenDoc
+  | [] => .error (.malformed 0 "no cross-reference section")
+  | revs@((_, tr, _) :: _) =>
+    let d := chainDoc bytes revs tr
+    if tr.encrypted then
+      match d.encryptDict limits with
+      | .error e => .error (Crypt.setupError e)
+      | .ok (enc, ref) =>
+        match Crypt.setupUser enc tr.dict ref password with
+        | .error e => .error e
+        | .ok st => .ok { d with crypt := some st }
+    else .error Crypt.userAuthError
 
 /-- **`/Size` check** (rule P1, ISO 32000-2 §7.5.5; task 2.12): every object number of the
 merged chain must be below the `/Size` of the newest trailer (which, per §7.5.6, counts the
@@ -1071,9 +1091,8 @@ theorem validateB_eq {limits : Limits} {budget : Budget} {cache : Cache} {d : Op
   rw [show d.objectCount + 2 = (d.objectCount + 1) + 1 by omega, Nat.succ_mul] at h
   omega
 
-/-- The budgeted strict path (rules P1, P2): `Chain.loadChainB`, `checkSize`, merge,
-`validateB` (with an empty cache). Returns the result, the budget and the cache. -/
-def strictOpenB (limits : Limits) (budget : Budget) (bytes : ByteArray) :
+private def strictReadB (limits : Limits) (budget : Budget) (bytes : ByteArray)
+    (build : List Core.Xref.Chain.Revision → Except Error OpenDoc) :
     (Except Error OpenDoc) × Budget × Cache :=
   match Core.Xref.Chain.loadChainB limits budget bytes with
   | (.error e, b1) => (.error e, b1, [])
@@ -1081,9 +1100,21 @@ def strictOpenB (limits : Limits) (budget : Budget) (bytes : ByteArray) :
     match checkSize revs with
     | .error e => (.error e, b1, [])
     | .ok () =>
-      match ofChain limits bytes revs with
+      match build revs with
       | .error e => (.error e, b1, [])
       | .ok d => validateB limits b1 [] d
+
+/-- The budgeted strict path (rules P1, P2): `Chain.loadChainB`, `checkSize`, merge,
+`validateB` (with an empty cache). Returns the result, the budget and the cache. -/
+def strictOpenB (limits : Limits) (budget : Budget) (bytes : ByteArray) :
+    (Except Error OpenDoc) × Budget × Cache :=
+  strictReadB limits budget bytes (ofChain limits bytes)
+
+/-- Strict budgeted reader with explicit user authentication. Shares the
+chain, size and root checks with `strictOpenB` and has no repair branch. -/
+def strictOpenUserB (limits : Limits) (budget : Budget) (bytes password : ByteArray) :
+    (Except Error OpenDoc) × Budget × Cache :=
+  strictReadB limits budget bytes (ofChainUser limits bytes password)
 
 /-- The budgeted repair path (rule P3), with an empty cache. -/
 def repairOpenB (limits : Limits) (budget : Budget) (bytes : ByteArray) :
@@ -1111,10 +1142,10 @@ def openFileB (limits : Limits) (budget : Budget) (bytes : ByteArray) :
       | (.ok d, b2, c2) => (.ok d, b2, c2)
       | (.error e', b2, _) => (.error (bothFailed e e'), b2, [])
 
-/-- `strictOpenB` never increases the budget. -/
-theorem strictOpenB_le (limits : Limits) (budget : Budget) (bytes : ByteArray) :
-    (strictOpenB limits budget bytes).2.1.remaining ≤ budget.remaining := by
-  unfold strictOpenB
+private theorem strictReadB_le (limits : Limits) (budget : Budget) (bytes : ByteArray)
+    (build : List Core.Xref.Chain.Revision → Except Error OpenDoc) :
+    (strictReadB limits budget bytes build).2.1.remaining ≤ budget.remaining := by
+  unfold strictReadB
   have h1 := Core.Xref.Chain.loadChainB_le limits budget bytes
   rcases hl : Core.Xref.Chain.loadChainB limits budget bytes with ⟨r1, b1⟩
   rw [hl] at h1
@@ -1127,6 +1158,53 @@ theorem strictOpenB_le (limits : Limits) (budget : Budget) (bytes : ByteArray) :
     · split
       · exact h1
       · exact Nat.le_trans (validateB_le _ _ _ _) h1
+
+/-- `strictOpenB` never increases the budget. -/
+theorem strictOpenB_le (limits : Limits) (budget : Budget) (bytes : ByteArray) :
+    (strictOpenB limits budget bytes).2.1.remaining ≤ budget.remaining := by
+  exact strictReadB_le _ _ _ _
+
+/-- The explicit authentication path cannot replenish the document budget. -/
+theorem strictOpenUserB_le (limits : Limits) (budget : Budget) (bytes password : ByteArray) :
+    (strictOpenUserB limits budget bytes password).2.1.remaining ≤ budget.remaining :=
+  strictReadB_le _ _ _ _
+
+/-- Success on the explicit path retains the input, without repair, and
+requires an encrypted trailer and a checked user key. -/
+theorem strictOpenUserB_ok {limits : Limits} {budget : Budget} {bytes password : ByteArray}
+    {d : OpenDoc} (h : (strictOpenUserB limits budget bytes password).1 = .ok d) :
+    d.repaired = false ∧ d.bytes = bytes ∧ d.trailer.encrypted = true ∧
+    Crypt.validUserPassword password = true ∧
+    ∃ st, d.crypt = some st ∧
+      Crypt.userKeyOk st.handler (Crypt.id0Of d.trailer.dict) st.fileKey = true := by
+  unfold strictOpenUserB strictReadB at h
+  rcases hl : Core.Xref.Chain.loadChainB limits budget bytes with ⟨r0, b0⟩
+  rw [hl] at h
+  rcases r0 with e | revs
+  · cases h
+  · simp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · rename_i d2 hd
+        have := validateB_eq_self h
+        subst this
+        unfold ofChainUser at hd
+        split at hd
+        · cases hd
+        · dsimp only at hd
+          split at hd
+          · rename_i he
+            split at hd
+            · cases hd
+            · split at hd
+              · cases hd
+              · rename_i st hs
+                cases hd
+                obtain ⟨hp, -, -, -, -, -, -, -, hu⟩ := Crypt.setupUser_ok hs
+                exact ⟨rfl, rfl, he, hp, st, rfl, hu⟩
+          · cases hd
 
 /-- `repairOpenB` never increases the budget. -/
 theorem repairOpenB_le (limits : Limits) (budget : Budget) (bytes : ByteArray) :
@@ -1204,7 +1282,7 @@ theorem openFileB_loadChain_cycle {limits : Limits} {budget : Budget} {bytes : B
     {e : Error} (h : (Core.Xref.Chain.loadChainB limits budget bytes).1 = .error e)
     (hc : e.isCycle = true) : (openFileB limits budget bytes).1 = .error e := by
   apply openFileB_cycle _ hc
-  unfold strictOpenB
+  unfold strictOpenB strictReadB
   rcases hl : Core.Xref.Chain.loadChainB limits budget bytes with ⟨r1, b1⟩
   rw [hl] at h
   simp only at h
@@ -1236,7 +1314,7 @@ theorem openFileB_root {limits : Limits} {budget : Budget} {bytes : ByteArray} {
         exact ⟨n, g, dict, b1, h1, h2⟩
   · simp only [Except.ok.injEq] at h
     subst h
-    unfold strictOpenB at hs
+    unfold strictOpenB strictReadB at hs
     rcases hl : Core.Xref.Chain.loadChainB limits budget bytes with ⟨r0, b0⟩
     rw [hl] at hs
     rcases r0 with e | revs
@@ -1281,7 +1359,7 @@ theorem openFileB_repaired {limits : Limits} {budget : Budget} {bytes : ByteArra
         cases hr
   · simp only [Except.ok.injEq] at h
     subst h
-    unfold strictOpenB at hs
+    unfold strictOpenB strictReadB at hs
     rcases hl : Core.Xref.Chain.loadChainB limits budget bytes with ⟨r0, b0⟩
     rw [hl] at hs
     rcases r0 with e | revs
@@ -1324,7 +1402,7 @@ theorem strictOpenB_eq {limits : Limits} {budget : Budget} {bytes : ByteArray}
       CacheExact d.pre d.lookup limits d.bytes d.objectCount (strictOpenB limits budget bytes).2.2 := by
   revert hf
   have he := Core.Xref.Chain.loadChainB_eq hK
-  unfold strictOpenB strictOpen
+  unfold strictOpenB strictReadB strictOpen
   rcases hl : Core.Xref.Chain.loadChainB limits budget bytes with ⟨r1, b1⟩
   rw [hl] at he
   simp only at he
@@ -1557,7 +1635,7 @@ theorem openFileB_bytes {limits : Limits} {budget : Budget} {bytes : ByteArray} 
         exact (withObjStmEnc_fields _ limits).1
   · simp only [Except.ok.injEq] at h
     subst h
-    unfold strictOpenB at hs
+    unfold strictOpenB strictReadB at hs
     rcases hl : Core.Xref.Chain.loadChainB limits budget bytes with ⟨r0, b0⟩
     rw [hl] at hs
     rcases r0 with e | revs
@@ -1735,7 +1813,7 @@ theorem openFileBLogged_false (limits : Limits) (budget : Budget) (bytes : ByteA
 /-- A document of the budgeted strict path is not flagged repaired. -/
 theorem strictOpenB_not_repaired {limits : Limits} {budget : Budget} {bytes : ByteArray}
     {d : OpenDoc} (h : (strictOpenB limits budget bytes).1 = .ok d) : d.repaired = false := by
-  unfold strictOpenB at h
+  unfold strictOpenB strictReadB at h
   rcases hl : Core.Xref.Chain.loadChainB limits budget bytes with ⟨r0, b0⟩
   rw [hl] at h
   rcases r0 with e | revs
