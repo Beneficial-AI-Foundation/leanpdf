@@ -18,6 +18,10 @@ executable (`.lake/build/bin/worker`, a default build target) through
   `Api.pageText` with annotations); outline and links of `SRC/TEST/golden/pages/outline.pdf`
   equal `Api.outline`; strict mode refuses a file that needs repair; requests before any
   open get `noDocument`; a bad page index and a bad rotation get `pageFailed`.
+* **Authenticated opens** (JBIG2 integration §9). Synthetic AESV2 PDFs exercise
+  the strict user request, ordinary empty-password behavior, authenticated text
+  and rendering, document isolation after failed opens, and the input limit
+  inside the frame cap.
 * **JPX stencil polarity**: the worker opens three PDFs in strict mode. JP2 image
   XObjects, inline JP2 images and their unfiltered control must paint the same six bands.
 * **JPX DeviceN tints**: an XObject and an inline image use the same indirect tint
@@ -111,6 +115,95 @@ private def checkImageBands (c : Client) (fixture : String) (bands : Array ByteA
   for _ in [0:8] do expected := expected ++ row
   check s!"{fixture} expected eight-pixel colour bands" (width == bands.size * 8 && pixels == expected)
 
+private def encryptedFixture (name : String) : IO ByteArray :=
+  IO.FS.readBinFile s!"SRC/TEST/adversarial/encrypted/{name}.pdf"
+
+private def strictEncrypted : Except ClientError Response → Bool
+  | .ok (.docInfo 1 false true) => true
+  | _ => false
+
+private def authenticatedOpens (c : Client) (plain : ByteArray) : IO Nat := do
+  let mut f := 0
+  let bytes ← encryptedFixture "userpw-aesv2"
+  let empty ← encryptedFixture "aesv2"
+  let password := "secret".toUTF8
+  -- Both files have identical visible content. Compare in the same worker
+  -- so font substitution is identical on every platform.
+  f := f + (← check "ordinary empty-password AESV2 open"
+    (strictEncrypted (← c.request (.openDoc empty false))))
+  let control ← c.request (.render 0 1 0 none)
+  let openUser := Request.openDocUser bytes password
+  f := f + (← check "strict user AESV2 open" (strictEncrypted (← c.request openUser)))
+  f := f + (← check "authenticated info" (strictEncrypted (← c.request .info)))
+  match ← c.request (.text 0 false) with
+  | .ok (.text text glyphs) =>
+    f := f + (← check "authenticated page text"
+      (text.contains "Hello, encrypted world" && !glyphs.isEmpty))
+  | _ => f := f + (← check "authenticated text request" false)
+  match control, ← c.request (.render 0 1 0 none) with
+  | .ok (.image 612 792 expected), .ok (.image 612 792 pixels) =>
+    f := f + (← check "authenticated render equals empty-password control"
+      (pixels.size == 4 * 612 * 792 && pixels == expected))
+  | _, _ => f := f + (← check "authenticated render and control dimensions" false)
+  -- An ordinary open never reuses the password of a previous request.
+  for repair in [false, true] do
+    f := f + (← check s!"ordinary encrypted open refused (repair={repair})"
+      (isErr .openFailed (← c.request (.openDoc bytes repair))))
+    f := f + (← check "failed ordinary open clears authenticated page"
+      (isErr .noDocument (← c.request .info)))
+  let short ← encryptedFixture "userpw-aesv2-1"
+  let long ← encryptedFixture "userpw-aesv2-32"
+  let maxPw := "0123456789abcdef0123456789abcdef".toUTF8
+  f := f + (← check "one-byte user password"
+    (strictEncrypted (← c.request (.openDocUser short "a".toUTF8))))
+  f := f + (← check "32-byte user password"
+    (strictEncrypted (← c.request (.openDocUser long maxPw))))
+  let rc4 ← encryptedFixture "userpw-rc4-128"
+  let aes3 ← encryptedFixture "userpw-aesv3"
+  let refusals : List (String × ByteArray × ByteArray) := [
+    ("wrong user", bytes, "wrong".toUTF8), ("owner only", bytes, "owner".toUTF8),
+    ("missing", empty, ByteArray.empty), ("nonprintable", bytes, password.push 10),
+    ("33 bytes with valid prefix", long, maxPw.push 65),
+    ("unsupported RC4", rc4, password), ("unsupported AESV3", aes3, password),
+    ("unencrypted", plain, password), ("repair required", needsRepair, password)]
+  for (label, pdf, pw) in refusals do
+    -- Start each rejection with a live document. Never log the password
+    -- or a worker message that might have echoed it.
+    f := f + (← check s!"{label} setup" (strictEncrypted (← c.request openUser)))
+    let result ← c.request (.openDocUser pdf pw)
+    f := f + (← check s!"{label} generic refusal" (match result with
+      | .ok (.error .openFailed "authenticated open failed") => true
+      | _ => false))
+    f := f + (← check s!"{label} clears document" (isErr .noDocument (← c.request .info)))
+    f := f + (← check s!"{label} blocks stale page"
+      (isErr .noDocument (← c.request (.render 0 1 0 none))))
+  -- The extra newline is valid PDF whitespace. Its sole effect in the
+  -- capped worker below should be to exceed the document byte limit.
+  f := f + (← check "authenticated open after refusals"
+    (strictEncrypted (← c.request (.openDocUser (bytes.push 10) password))))
+  return f
+
+private def authenticatedCap (exe : System.FilePath) : IO Nat := do
+  let bytes ← encryptedFixture "userpw-aesv2"
+  let password := "secret".toUTF8
+  let c ← spawn exe { maxInputBytes := bytes.size } #[] { noSubst := true }
+  try
+    let mut f := 0
+    f := f + (← check "authenticated PDF exactly at input cap"
+      (strictEncrypted (← c.request (.openDocUser bytes password))))
+    let tooLarge := bytes ++ ByteArray.mk (Array.replicate 65 0)
+    f := f + (← check "client rejects authenticated frame above cap"
+      (match ← c.request (.openDocUser tooLarge password) with
+        | .error .notEncodable => true
+        | _ => false))
+    f := f + (← check "unsent frame preserves document" (strictEncrypted (← c.request .info)))
+    f := f + (← check "worker rejects PDF one byte above input cap within frame cap"
+      (isErr .openFailed (← c.request (.openDocUser (bytes.push 10) password))))
+    f := f + (← check "input refusal clears document" (isErr .noDocument (← c.request .info)))
+    return f
+  finally
+    c.close
+
 /-- End-to-end checks against the in-process API. -/
 def endToEnd (exe : System.FilePath) : IO Nat := do
   let mut f := 0
@@ -198,6 +291,7 @@ def endToEnd (exe : System.FilePath) : IO Nat := do
   for fixture in ["plain-polarity", "polarity", "inline-polarity"] do
     f := f + (← checkImageBands c fixture #[black, white, red, white, white, red])
   f := f + (← checkImageBands c "named-tints" #[white, red, white, red])
+  f := f + (← authenticatedOpens c bytes)
   -- Strict mode.
   f := f + (← check "strict open of a damaged file is openFailed"
     (isErr .openFailed (← c.request (.openDoc needsRepair false))))
@@ -218,7 +312,8 @@ def malformed (exe : System.FilePath) : IO Nat := do
   let mut f := 0
   let c ← spawn exe
   let payloads : List (String × ByteArray) :=
-    [("tag 0", ⟨#[0]⟩), ("unknown tag", ⟨#[200]⟩), ("truncated field", ⟨#[3]⟩),
+    [("tag 0", ⟨#[0]⟩), ("unknown tag", ⟨#[200]⟩), ("reserved tag 12", ⟨#[12]⟩),
+     ("truncated user field", ⟨#[11, 1, 37, 2, 65]⟩), ("truncated field", ⟨#[3]⟩),
      ("trailing byte", ⟨#[2, 0]⟩), ("zero denominator", ⟨#[4, 0, 2, 0]⟩),
      ("empty payload", .empty), ("over-long number", ⟨#[3] ++ (List.replicate 30 (0x80 : UInt8)).toArray⟩)]
   for (what, p) in payloads do
@@ -603,6 +698,7 @@ def run : IO Nat := do
     | check "worker executable at .lake/build/bin/worker (run `lake build worker`)" false
   let mut f := 0
   f := f + (← endToEnd exe)
+  f := f + (← authenticatedCap exe)
   f := f + (← malformed exe)
   f := f + (← killAndRestart exe)
   f := f + (← overhead exe)

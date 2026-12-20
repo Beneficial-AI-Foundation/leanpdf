@@ -20,7 +20,7 @@ zigzag integers, rationals as numerator and denominator, length-prefixed byte st
 UTF-8 strings, Booleans as 0/1, options and tagged unions with a tag byte, lists with a count.
 
 **Caps** come from `Limits`: a request payload is at most `requestCap` (`maxInputBytes` + 64,
-the document of an `openDoc`), a response payload at most `responseCap` (a
+including the fields of either open request), a response payload at most `responseCap` (a
 `maxPageSide`² RGBA image plus 1 MiB). A header above the cap is an error before any payload
 byte is read (`decodeFrame_tooLong`); a list count above the bytes left is rejected before any
 item is decoded; a number longer than 20 bytes is rejected. Every decoder is total and
@@ -697,8 +697,9 @@ theorem decodeFrame_prefix {α : Type} (c : Codec α) {cap : Nat} {m : α} {k : 
 /-- The largest payload a 4-byte header can describe. -/
 def frameMax : Nat := 2 ^ 32 - 1
 
-/-- **Request cap**: the largest request payload the worker accepts — the document bytes of
-an `openDoc` (`Limits.maxInputBytes`) plus 64 bytes of framing fields, at most `frameMax`. -/
+/-- The worker allows 64 bytes beyond `Limits.maxInputBytes`, up to `frameMax`.
+Within the 32-bit frame limit `openDocUser` needs at most 39 extra bytes for
+the tag, two lengths and a printable password of at most 32 bytes. -/
 def requestCap (l : Limits) : Nat := min (l.maxInputBytes + 64) frameMax
 
 /-- **Response cap**: the largest response payload the client accepts — an RGBA page image
@@ -1200,8 +1201,8 @@ def StartConfig.ofArgs (args : List String) : Except String StartConfig :=
 
 /-! ## Requests and responses -/
 
-/-- **A request** from the client (the GUI) to the worker. The worker holds at most one open
-document; every request but `openDoc` and `quit` refers to it. -/
+/-- A request from the client to the worker. The worker holds at most one open
+document. All requests except the two opens and `quit` refer to it. -/
 inductive Request where
   /-- Open a document from its **bytes** (never a path); `allowRepair := false` is strict
   mode (`LeanPdf.Api.OpenOptions`). Answered by `docInfo` or `error`. -/
@@ -1230,9 +1231,12 @@ inductive Request where
   /-- Task 12.2d: the links of page `page` as the viewer reads them (`App.Links.pageLinks`).
   Answered by `viewLinks`. -/
   | viewLinks (page : Nat)
+  /-- Strictly open the supplied bytes using a user password. The worker
+  checks the password format and authenticates before installing a document. -/
+  | openDocUser (bytes password : ByteArray)
   deriving DecidableEq, Inhabited
 
-/-- The payload of each request tag (tag 0 and tags above 10 are invalid). -/
+/-- The payload of each request tag (tag 0 and tags above 11 are invalid). -/
 def RequestP : Nat → Type
   | 1 => ByteArray × Bool
   | 2 => Unit
@@ -1244,6 +1248,7 @@ def RequestP : Nat → Type
   | 8 => Unit
   | 9 => Nat × Option Doc.OptionalContent.State
   | 10 => Nat
+  | 11 => ByteArray × ByteArray
   | _ => Empty
 
 /-- The payload codec of each request tag. -/
@@ -1259,7 +1264,8 @@ def requestCs : (t : Nat) → Codec (RequestP t)
   | 8 => unit
   | 9 => pair nat (option ocState)
   | 10 => nat
-  | t + 11 => reject (t + 11)
+  | 11 => pair bytes bytes
+  | t + 12 => reject (t + 12)
 
 /-- `Request` as a tagged payload. -/
 def Request.toSig : Request → (t : Nat) × RequestP t
@@ -1273,6 +1279,7 @@ def Request.toSig : Request → (t : Nat) × RequestP t
   | .quit => ⟨8, ()⟩
   | .pageIndex i oc => ⟨9, (i, oc)⟩
   | .viewLinks i => ⟨10, i⟩
+  | .openDocUser b p => ⟨11, (b, p)⟩
 
 /-- The inverse of `Request.toSig`. -/
 def Request.ofSig : (t : Nat) × RequestP t → Request
@@ -1287,7 +1294,8 @@ def Request.ofSig : (t : Nat) × RequestP t → Request
   | ⟨8, _⟩ => .quit
   | ⟨9, (i, oc)⟩ => .pageIndex i oc
   | ⟨10, i⟩ => .viewLinks i
-  | ⟨_ + 11, e⟩ => e.elim
+  | ⟨11, (b, p)⟩ => .openDocUser b p
+  | ⟨_ + 12, e⟩ => e.elim
 
 /-- **The request codec**: one tag byte, then the fields. -/
 def request : Codec Request :=
@@ -1526,7 +1534,7 @@ private def sampleRequests : List Request :=
   [.openDoc ⟨#[37, 80, 68, 70]⟩ false, .info, .pageInfo 0, .render 2 (3/2) 1 none,
    .render 0 1 0 (some { known := [(5, 0), (6, 0)], off := [(6, 0)] }), .text 0 true,
    .outline, .links 300, .quit, .pageIndex 4 none, .pageIndex 0 (some { known := [(1, 2)] }),
-   .viewLinks 7]
+   .viewLinks 7, .openDocUser ⟨#[37, 80, 68, 70]⟩ ⟨#[65]⟩]
 
 #guard sampleRequests.all fun m => roundTrip request (requestCap {}) m == some m
 #guard sampleResponses.all fun m => roundTrip response (responseCap {}) m == some m
@@ -1538,10 +1546,24 @@ private def sampleRequests : List Request :=
   (List.range f.size).all fun k => match decodeFrame response (responseCap {}) (f.extract 0 k) 0 with
     | .incomplete => true
     | _ => false
--- Malformed payloads are errors: tag 0, unknown tag 9, truncated field, trailing byte, bad UTF-8,
+-- The byte codec carries all lengths. The strict open checks the password policy.
+#guard [0, 1, 32, 33].all fun n =>
+  let m := Request.openDocUser ⟨#[37, 80, 68, 70]⟩ ⟨Array.replicate n 65⟩
+  let cap := requestCap { maxInputBytes := 4 }
+  let f := encodeFrame request m
+  roundTrip request cap m == some m &&
+    (List.range f.size).all fun k => match decodeFrame request cap (f.extract 0 k) 0 with
+      | .incomplete => true
+      | _ => false
+#guard (request.enc (.openDoc ⟨#[37]⟩ true)).toList == [1, 1, 37, 1]
+#guard (request.enc (.openDocUser ⟨#[37]⟩ ⟨#[65]⟩)).toList == [11, 1, 37, 1, 65]
+-- Malformed payloads are errors: tag 0, unknown tag 12, truncated field, trailing byte, bad UTF-8,
 -- zero denominator, an over-long number, a list count above the bytes left.
 #guard errOf (decodeBody request ⟨#[0]⟩) == some (.badTag 1 0)
-#guard errOf (decodeBody request ⟨#[11]⟩) == some (.badTag 1 11)
+#guard errOf (decodeBody request ⟨#[12]⟩) == some (.badTag 1 12)
+-- Tag 11 is reserved for the authenticated request.
+#guard errOf (decodeBody response ⟨#[11]⟩) == some (.badTag 1 11)
+#guard errOf (decodeBody request ⟨#[11, 1, 37, 2, 65]⟩) == some (.truncated 4)
 #guard errOf (decodeBody request ⟨#[3]⟩) == some (.truncated 1)
 #guard errOf (decodeBody request ⟨#[2, 0]⟩) == some (.trailing 1)
 #guard errOf (decodeBody request ⟨#[1, 5, 1, 2]⟩) == some (.truncated 2)
