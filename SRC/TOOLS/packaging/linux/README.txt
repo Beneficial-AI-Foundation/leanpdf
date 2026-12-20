@@ -30,7 +30,10 @@ Contents
                  seccomp allowlist with an empty environment; it receives document bytes only
   bin/inspect    the inspector
   lib/           Tcl/Tk 9.0.4 shared libraries and scripts
-  LICENSE        LeanPDF (MIT); LICENSE-tcl.txt and LICENSE-tk.txt for Tcl/Tk
+  LICENSE            LeanPDF (MIT)
+  LICENSE-jbig2.txt  JBIG2 decoder (MIT)
+  LICENSE-tcl.txt    Tcl
+  LICENSE-tk.txt     Tk
 
 Requirements
   glibc, libX11 and libXft (present on any desktop Linux).
