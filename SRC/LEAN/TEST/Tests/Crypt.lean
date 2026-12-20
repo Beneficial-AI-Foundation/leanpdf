@@ -22,8 +22,9 @@ password:
   as stored;
 * `/V 5`: the `/Perms` check passes.
 
-The files with user password `secret` must fail to open (strict error, no repair) with
-`Error.encryption` "non-empty user password …".
+The ordinary reader must reject the nonempty user passwords. The explicit
+`Api.openBytesUser` path authenticates only the AESV2 user fixtures, including
+both password length boundaries, with the original input and decode limits.
 
 Task 4.6:
 
@@ -243,6 +244,67 @@ def runLostEncrypt (name : String) : IO Nat := do
   | some w, _ => check name "must fail with Error.encryption" false w
   | _, some w => check name "must fail with Error.encryption (budgeted)" false w
 
+-- All credential failures have the same final error, independent of input.
+private def authFailed (bytes password : ByteArray) : Bool :=
+  match Api.openBytesUser bytes password Limits.default with
+  | .error (.pdf (.encryption msg)) => msg == "user authentication failed"
+  | _ => false
+
+private def runUser (name : String) (password : ByteArray) : IO Nat := do
+  let bytes ← IO.FS.readBinFile (dir / name)
+  let lim := { Limits.default with maxInputBytes := bytes.size }
+  let mut f := 0
+  match Api.openBytesUser bytes password lim with
+  | .error _ => f := f + (← check name "explicit user open at exact input cap" false)
+  | .ok d =>
+    f := f + (← check name "strict encrypted original"
+      (d.pageCount == 1 && !d.repaired && d.encrypted && d.parsed.doc.bytes == bytes))
+    let s := d.parsed.session
+    f := f + (← check name "xref charged to opening session"
+      (s.budget.remaining < lim.maxDecodedTotalBytes))
+    let (r5, s) := s.getObject lim 5 0
+    f := f + (← checkEq name "authenticated title" (strOf r5 "Title") title)
+    let (r4, s) := s.getObject lim 4 0
+    f := f + (← checkEq name "authenticated content" (decoded r4) content)
+    let (r6, _) := s.getObject lim 6 0
+    f := f + (← checkEq name "authenticated object stream" (strOf r6 "Kind") kind)
+  for repair in [false, true] do
+    f := f + (← check name s!"ordinary open rejected (allowRepair={repair})"
+      (match Api.openBytes bytes { allowRepair := repair } with
+       | .error (.pdf (.encryption msg)) => msg.startsWith "non-empty user password"
+       | _ => false))
+  f := f + (← check name "owner-only password rejected" (authFailed bytes "owner".toUTF8))
+  f := f + (← check name "wrong password rejected" (authFailed bytes "wrong".toUTF8))
+  f := f + (← check name "empty password rejected" (authFailed bytes ByteArray.empty))
+  if password.size == 32 then
+    -- A truncating reader would accept this exact 32-byte prefix.
+    f := f + (← check name "33 bytes rejected" (authFailed bytes (password.push 97)))
+  f := f + (← check name "one byte above input cap"
+    (match Api.openBytesUser bytes password { lim with maxInputBytes := bytes.size - 1 } with
+     | .error (.pdf (.limitExceeded .inputBytes)) => true
+     | _ => false))
+  f := f + (← check name "exhausted xref budget"
+    (match Api.openBytesUser bytes password { lim with maxDecodedTotalBytes := 0 } with
+     | .error (.pdf (.limitExceeded .decodedTotalBytes)) => true
+     | _ => false))
+  IO.println s!"  {name} user authentication: {if f == 0 then "ok" else s!"{f} failure(s)"}"
+  return f
+
+private def runUserControls : IO Nat := do
+  let mut f := 0
+  let name := "aesv2.pdf"
+  let bytes ← IO.FS.readBinFile (dir / name)
+  f := f + (← check name "ordinary empty user open" (Api.openBytes bytes).toOption.isSome)
+  f := f + (← check name "explicit empty password refused" (authFailed bytes ByteArray.empty))
+  f := f + (← check name "no fallback to empty" (authFailed bytes "wrong".toUTF8))
+  for other in ["userpw-rc4-128.pdf", "userpw-aesv3.pdf"] do
+    let data ← IO.FS.readBinFile (dir / other)
+    f := f + (← check other "unsupported explicit handler" (authFailed data "secret".toUTF8))
+  f := f + (← check name "printable ASCII bounds" (Crypt.validUserPassword ⟨#[32, 126]⟩ &&
+    !Crypt.validUserPassword ⟨#[31]⟩ && !Crypt.validUserPassword ⟨#[127]⟩ &&
+    !Crypt.validUserPassword ⟨#[255]⟩))
+  return f
+
 /-- **Entry point.** The number of failures. -/
 def run : IO Nat := do
   let mut f := 0
@@ -250,6 +312,11 @@ def run : IO Nat := do
     f := f + (← runCase c)
   f := f + (← runWrongPassword "userpw-rc4-128.pdf")
   f := f + (← runWrongPassword "userpw-aesv3.pdf")
+  f := f + (← runWrongPassword "userpw-aesv2.pdf")
+  f := f + (← runUser "userpw-aesv2.pdf" "secret".toUTF8)
+  f := f + (← runUser "userpw-aesv2-1.pdf" "a".toUTF8)
+  f := f + (← runUser "userpw-aesv2-32.pdf" "0123456789abcdef0123456789abcdef".toUTF8)
+  f := f + (← runUserControls)
   f := f + (← runLostEncrypt "repair-lost-encrypt.pdf")
   f := f + (← runSig "sig-aesv2.pdf")
   return f

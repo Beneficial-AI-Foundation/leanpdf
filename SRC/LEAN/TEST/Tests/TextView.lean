@@ -95,7 +95,8 @@ def encDir : System.FilePath := "SRC" / "TEST" / "adversarial" / "encrypted"
 /-- Fixtures of `encDir` that must not open (a non-empty user password; `/Encrypt` names a
 missing object). -/
 def encMustFail : List String :=
-  ["userpw-aesv3.pdf", "userpw-rc4-128.pdf", "repair-lost-encrypt.pdf"]
+  ["userpw-aesv2.pdf", "userpw-aesv2-1.pdf", "userpw-aesv2-32.pdf",
+   "userpw-aesv3.pdf", "userpw-rc4-128.pdf", "repair-lost-encrypt.pdf"]
 
 /-- Task 6.12: the text of each fixture of `encDir` (MuPDF: `Hello, encrypted world`). -/
 def adversarialFailures : IO Nat := do
@@ -115,9 +116,9 @@ def adversarialFailures : IO Nat := do
     if !ok then
       IO.println s!"  FAIL text view: {encDir / name}: unexpected text"
       n := n + 1
-  -- 12 fixtures of tasks 4.3b/4.6, 3 direct-`/Encrypt` classic-xref fixtures of task 9.5e2
-  if files.size != 15 then
-    IO.println s!"  FAIL text view: {files.size} encryption fixtures, expected 15"
+  -- 12 original fixtures, 3 direct-`/Encrypt` fixtures and 3 explicit user-password fixtures
+  if files.size != 18 then
+    IO.println s!"  FAIL text view: {files.size} encryption fixtures, expected 18"
     n := n + 1
   return n
 
