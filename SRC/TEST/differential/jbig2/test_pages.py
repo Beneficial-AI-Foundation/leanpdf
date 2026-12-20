@@ -63,6 +63,16 @@ class Gate(unittest.TestCase):
         for values in ([255, 255, 0], [128, 128], [0, 255]):
             self.assertEqual(pages.compare(image(values), None, row)["status"], "negative painted")
 
+    def test_native_worker_path(self):
+        self.args.client = None
+        self.args.worker = ".lake/build/bin/worker"
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "worker.rgba").write_bytes(bytes([0, 0, 0, 255, 255, 255, 255, 255]))
+            with patch.object(pages, "run", return_value=SimpleNamespace(stdout="1 2 1", stderr="")) as r:
+                pages.worker(self.args, "doc", d, 1, 1, [2, 1], {})
+                self.assertEqual(r.call_args.args[0][-5], str(Path.cwd() / self.args.worker))
+
     def test_worker(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)

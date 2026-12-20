@@ -124,7 +124,10 @@ def from_rgba(data, w, h):
 def worker(args, pdf, tmp, page, count, view, log, *, password=""):
     out = tmp / "worker.rgba"
     client = [args.client] if args.client else ["lake", "env", "lean", "--run", CLIENT]
-    cmd = [*client, args.worker, pdf, str(page), "1", out]
+    # The native client starts the worker in a different working directory.
+    # Wrappers may map their own paths inside a container.
+    executable = args.worker if args.client else str(Path(args.worker).absolute())
+    cmd = [*client, executable, pdf, str(page), "1", out]
     if password:
         p = run([*cmd, "--user-password-stdin"], password=password, feed=True)
     else:
