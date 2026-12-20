@@ -70,12 +70,28 @@ sed -i 's/@[A-Z_]*@//g' "$W/tcltk/lib/pkgconfig/tcl.pc" "$W/tcltk/lib/pkgconfig/
 
 step "LeanPDF"
 cd "$W/src"
-# The Lake dependency from the pinned source, not the network (as in the Linux release).
-rev=$(python3 -I -c 'import json,sys; print([p["rev"] for p in json.load(open(sys.argv[1]))["packages"] if p["name"] == "jpeg2000"][0], end="")' lake-manifest.json)
-mkdir -p .lake "$W/jpeg2000"
-tar -xzf "$W/in/jpeg2000-lean-$rev.tar.gz" -C "$W/jpeg2000" --strip-components=1
-[ -f "$W/jpeg2000/lakefile.lean" ] || fail "the jpeg2000 archive has no lakefile.lean"
-printf '{"version": "1.3.0",\n "packages": [{"type": "path", "name": "jpeg2000", "dir": "%s", "inherited": false, "scope": "", "configFile": "lakefile.lean", "manifestFile": "lake-manifest.json"}]}\n' "$w/jpeg2000" > .lake/package-overrides.json
+# Use both pinned Lake sources offline, as in the Linux release.
+unpack_lake_source() {
+  local package=$1 repo=$2 rev archive
+  rev=$(python3 -I -c 'import json,sys; print(next(p["rev"] for p in json.load(open("lake-manifest.json"))["packages"] if p["name"] == sys.argv[1]), end="")' "$package")
+  archive="$W/in/$repo-$rev.tar.gz"
+  [ -f "$archive" ] || fail "no pinned $repo $rev in $W/in"
+  mkdir -p "$W/$package"
+  tar -xzf "$archive" -C "$W/$package" --strip-components=1
+  [ -f "$W/$package/lakefile.lean" ] || fail "the $package archive has no lakefile.lean"
+}
+unpack_lake_source jpeg2000 jpeg2000-lean
+unpack_lake_source jbig2 lean-jbig2
+[ -f "$W/jbig2/LICENSE" ] || fail "the jbig2 archive has no LICENSE"
+mkdir -p .lake
+python3 -I - "$w" > .lake/package-overrides.json <<'PY'
+import json, sys
+packages = [{"type": "path", "name": name, "dir": sys.argv[1] + "/" + name,
+             "inherited": False, "scope": "", "configFile": "lakefile.lean",
+             "manifestFile": "lake-manifest.json"} for name in ("jpeg2000", "jbig2")]
+json.dump({"version": "1.3.0", "packages": packages}, sys.stdout)
+PY
+
 # Set before the first `lake` call: the lakefile computes the viewer's Tk link flags when it is
 # elaborated.
 export PKG_CONFIG_PATH="$w/tcltk/lib/pkgconfig" LEANPDF_CLANG64="$w/msys64/clang64"
@@ -96,6 +112,7 @@ on_desktop "$bash_w --noprofile --norc SRC/TOOLS/worker-confinement-test.sh --no
 step "staging"
 b=.lake/build/bin d=dist/LeanPDF
 SRC/TOOLS/packaging/windows/stage.sh $b "$W/tcltk" "$W/tcl" "$W/tk" dist
+cp "$W/jbig2/LICENSE" "$d/LICENSE-jbig2.txt"
 # Everything the executables import is in the archive or part of Windows.
 for f in "$d"/bin/*; do
   objdump -p "$f" | sed -n 's/.*DLL Name: *//p' | tr -d '\r' | while read -r dll; do
