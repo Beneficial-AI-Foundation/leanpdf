@@ -37,7 +37,7 @@ from our code*, established in two independent ways:
 
 1. Object level (exact; needs Lake's link inputs). Lake writes the link command of every
    executable to `.lake/build/bin/<exe>.rsp`; the object files it names (`*.c.o.export`
-   compiled from our Lean modules and the pinned `jpeg2000` package, and our C shims
+   compiled from our Lean modules and imports from `jpeg2000` and `jbig2`, and our C shims
    `SRC/NATIVE/c/tk_shim.o` / `SRC/NATIVE/c/worker_sandbox.o`) are exactly the code we contribute; the toolchain
    enters only as `-l` libraries. For the macOS app the same role is played by
    `.lake/build/lib/libleanpdfffi.a` (the C API's Lean closure) and
