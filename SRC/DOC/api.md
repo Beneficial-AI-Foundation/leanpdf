@@ -9,9 +9,10 @@ before calling `openBytes`. Each function's docstring names the guarantees it in
 
 ## Using it from another Lake project
 
-The project pins `leanprover/lean4:v4.36.0` and the pure Lean `jpeg2000` package.
-Use the same toolchain in your project. The Git identity used by Lake needs read access to
-`Beneficial-AI-Foundation/jpeg2000-lean` to fetch the pinned revision on a clean checkout.
+Use the project's pinned toolchain `leanprover/lean4:v4.36.0`. On a clean checkout,
+Lake fetches the pure Lean `jpeg2000` and `jbig2` packages at the revisions in
+[`lake-manifest.json`](../../lake-manifest.json). Its Git identity needs read access
+to `Beneficial-AI-Foundation/jpeg2000-lean` and `Beneficial-AI-Foundation/lean-jbig2`.
 
 `lakefile.lean`:
 
@@ -22,8 +23,8 @@ require leanpdf from git
 
 (`lakefile.toml`: `[[require]] name = "leanpdf"`, `git = "…"`, `rev = "main"`.) Then
 `import LeanPdf.Api`. Building your project builds only the modules `LeanPdf.Api` imports
-(the verified core; no shell, no Tcl/Tk). In this repository, `lake build LeanPdfCore`
-builds exactly that closure.
+(the core and the capped file reader in `LeanPdf.Shell.Read`). Tcl/Tk is optional.
+In this repository, `lake build LeanPdfCore` builds that closure.
 
 ## Example
 
@@ -81,6 +82,7 @@ All coordinates are exact rationals (`Rat`) in PDF page space (points, origin bo
 | Function | Result |
 |---|---|
 | `openBytes (bytes) (o : OpenOptions := {})` | `Except Error Document`. `OpenOptions`: `limits` (default `Limits.default`), `allowRepair` (default `true`; `false` = strict mode). |
+| `openBytesUser bytes password limits` | `Except Error Document`. Strict open with a supplied user password of 1–32 printable ASCII bytes. Requires Standard V4/R4 with a 128-bit key and AESV2 defaults for streams and strings. Rejects unencrypted files and owner-only credentials. Never repairs or retries. |
 | `openFile (path) (o := {})` | `IO (Except Error Document)`: rejects a file larger than `limits.maxInputBytes` before reading it. The only `IO` in the API. |
 | `Document.pageCount`, `.repaired`, `.encrypted`, `.version` | document facts |
 | `pageInfo d i` | `PageInfo`: `label` (`/PageLabels`, else the page number), `mediaBox`, `cropBox`, `rotation` (`/Rotate`), displayed `size` in points |
@@ -92,6 +94,16 @@ All coordinates are exact rationals (`Rat`) in PDF page space (points, origin bo
 | `pageLinks d i` | `List Link`: `rect`, `target` |
 | `pageAnnotations d i` | `List Annotation`: `subtype`, `rect`, `contents`, `name` (`/NM`), `author` (`/T`), `flags`, `quadPoints`, `ref` (object number, a stable anchor key), `target` |
 | `textString bytes` | decode a PDF text string (UTF-16BE / UTF-8 with BOM, else PDFDocEncoding) |
+
+`openBytes` and `openFile` use the empty user password, as do the viewers and
+inspector. To opt in to user authentication, pass the original PDF and
+password as separate `ByteArray` values to `openBytesUser`. Supply bytes in
+the range 0x20–0x7E with no terminator. The function returns `Error.pdf` for
+a failed open. It uses the same input and decoded-byte limits and retains
+the derived key in the session. The [worker example](../TEST/differential/jbig2/encrypted.md)
+reads a published test password from standard input. Its separate `openDocUser`
+request uses this API inside the confined worker. A failed authenticated open
+clears any previously open document and returns a generic failure.
 
 `Target`: `none`, `page index fit`, `danglingDest fit` (a destination whose page is not in the
 document), `unresolved name`, `uri uri` (the `/URI` string's bytes, one character per byte
@@ -131,6 +143,7 @@ stated over the API's own types or re-exported from the core:
 |---|---|
 | S1/S3: every function is total; the core's counted work is bounded by `Limits` | by construction: no `partial`, no `IO` but `openFile`; the core's proved bounds on returned bytes, model steps and budget debits (not on a whole call's memory or time; see "Limits and costs") |
 | S7: a document opened in strict mode carries a repaired flag of false (that its result is the strict path's is stated one level below, `Core.Open.openFileBLogged_false`) | `LeanPdf.Api.openBytes_strict` |
+| A successful `openBytesUser` retains the encrypted input and the supplied limits, with no repair and at most the initial opening budget remaining | `LeanPdf.Api.openBytesUser_ok` |
 | C2: `toPage ∘ toScreen = id`, `toScreen ∘ toPage = id` (zoom > 0, every rotation) | `LeanPdf.Api.toPage_toScreen`, `LeanPdf.Api.toScreen_toPage` |
 | C2: `toScreen` is `Geom.viewMatrix` (by definition; that the renderer uses it is not a theorem) | `LeanPdf.Api.toScreen_eq` |
 | C6: glyph provenance within extraction's own run (page content, `withAnnots := false`; not agreement with the render) | `LeanPdf.Api.pageText_glyphs` (`t.core.glyphs` = the extraction of the display items in `t.core.items`) |
@@ -175,12 +188,32 @@ viewer's selection), pixel accuracy of `renderPage` (compared with MuPDF in CI),
   handles image XObjects, inline images and soft masks under the operation's decoded-byte
   and image-area limits. A malformed or unsupported JPEG 2000 image can produce a gray
   placeholder. [JPEG 2000 coverage and limitations](jpx-pages.md#confined-worker-results)
-* Remaining limitations listed in the ledger and `SRC/DOC/deviations-from-spec.md` include
-  JBIG2 images (gray placeholders), OpenType (`OTTO`) font programs; documents with a
-  non-empty user password; Separation /
-  DeviceN colour (approximated); optional-content visibility of page content; scripting and
-  actions (never). Unsupported parts degrade (placeholder image, substitute font); they do
-  not fail the page.
+* `renderPage` supports `/JBIG2Decode` as the final filter on image XObjects, including
+  stencils, explicit masks and soft masks. It resolves indirect filter parameters and
+  applies byte filters separately to the image and any shared `/JBIG2Globals` stream.
+  Each embedded image must have one bit per sample and one component. The decoder
+  rejects standalone JBIG2 file headers and requires a single page matching the PDF
+  width and height. For unknown-height pages the last stripe determines the height.
+  The adapter checks these dimensions before decoding the page bitmap. It retries
+  segment validation only for a reference to an expired segment. During that retry,
+  a region operator may override a fixed page default. An operator mismatch alone
+  cannot trigger this retry. See the [compatibility policy](deviations-from-spec.md#d-004-jbig2-segment-references).
+  The renderer applies `/Decode` once to the one-bit samples. With default DeviceGray
+  settings, zero is black and one is white. A stencil paints sample zero by default.
+  Inline images with this codec use the gray placeholder.
+* The decoded-byte budget covers the byte-filter outputs, packed JBIG2 rows and final
+  RGBA pixmap. The image-area limit applies before downsampling. The renderer skips
+  a malformed JBIG2 image XObject and ignores a malformed subsidiary mask. A JBIG2
+  mask that exceeds a decoding limit causes the renderer to skip the parent image.
+* Opaque JBIG2 downscales use aligned block averages followed by fractional
+  pixel overlap along each axis. Stencils, colour keys and external masks keep
+  the alpha-aware compositor. See the [historical sampling experiments](../TEST/differential/jbig2/sampling.md)
+  and [LeanPDF source-page comparison](jbig2-pages.md).
+* The viewers and default open calls cannot open documents that require a non-empty
+  user password. See `openBytesUser` for the explicit path and its restrictions.
+  Other limitations include OpenType (`OTTO`) font programs, approximate Separation
+  and DeviceN colours and incomplete optional-content visibility. Unsupported page
+  content can produce a placeholder or substitute font. Scripts and actions never run.
 * Pure functions run in the caller's thread; Lean values are immutable, so a `Document` can
   be shared between tasks (`Task.spawn`) freely.
 
