@@ -177,7 +177,10 @@ Option held some layouts change the character; `Ctrl+G` still works there).
 installed `viewer` does not need the source tree; `Viewer.setIcon` loads them with
 `image create photo -format png -data` and calls `wm iconphoto . -default` largest first
 (X11: `_NET_WM_ICON` with all six sizes; macOS: the first image becomes the Dock icon of the
-unbundled app).
+unbundled app). On Windows that sets only the window's own icon: the taskbar, the Start menu
+and Explorer show the executable's icon resource, so `viewer.exe` links
+`SRC/NATIVE/windows/viewer.rc` (`SRC/DOC/branding/leanpdf.ico`, 16 to 256 px, and the name
+LeanPDF), compiled by CLANG64's `windres` (lakefile `viewerResources`).
 
 ## Menubar (9.1)
 

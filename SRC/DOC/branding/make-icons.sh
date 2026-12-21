@@ -6,9 +6,9 @@
 # 16, 32, 64, 128, 256 and 512 px. 16 and 32 px are drawn from copies whose strokes are
 # thickened first (they would otherwise fade to grey).
 #
-# A one-time generation: the PNGs (SRC/DOC/branding/icon-N.png) and the Lean module that embeds
-# them as base64 (SRC/LEAN/CODE/LeanPdf/Shell/App/Icons.lean, read by Tk's `image create photo -data`) are
-# committed. Re-run only when the logo changes (needs ImageMagick 7 `magick`, coreutils
+# A one-time generation: the PNGs (SRC/DOC/branding/icon-N.png), the Windows icon leanpdf.ico
+# and the Lean module that embeds the PNGs as base64 (SRC/LEAN/CODE/LeanPdf/Shell/App/Icons.lean,
+# read by Tk's `image create photo -data`) are committed. Re-run only when the logo changes (needs ImageMagick 7 `magick`, coreutils
 # `base64`):
 #   SRC/DOC/branding/make-icons.sh [PNG-OUTDIR [LEAN-FILE]]
 set -euo pipefail
@@ -41,6 +41,10 @@ done
 for s in 64 128 256 512; do
   magick "$tmp/master.png" -filter Lanczos -resize "${s}x${s}" $png "$out/icon-$s.png"
 done
+# The Windows icon of viewer.exe (SRC/NATIVE/windows/viewer.rc): 16 to 128 px as bitmaps, 256 px
+# as PNG.
+magick "$out/icon-16.png" "$out/icon-32.png" "$out/icon-64.png" "$out/icon-128.png" \
+  "$out/icon-256.png" "$out/leanpdf.ico"
 # The Lean module. `all` lists the largest first: Tk on macOS uses only the first image of
 # `wm iconphoto` (for the Dock).
 {

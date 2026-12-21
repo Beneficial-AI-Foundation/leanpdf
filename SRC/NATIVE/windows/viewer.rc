@@ -1,0 +1,23 @@
+/* The icon and name of the Windows viewer.exe (lakefile.lean `viewerResources`). Windows shows
+   an executable's first icon resource in the taskbar, the Start menu and Explorer; without one
+   the taskbar button is generic, although `wm iconphoto` sets the icon of the window itself.
+   leanpdf.ico (SRC/DOC/branding/) holds icon-{16,32,64,128,256}.png. */
+1 ICON "leanpdf.ico"
+
+1 VERSIONINFO
+{
+  BLOCK "StringFileInfo"
+  {
+    BLOCK "040904B0"
+    {
+      VALUE "FileDescription", "LeanPDF"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Beneficial AI Foundation. MIT License."
+      VALUE "OriginalFilename", "viewer.exe"
+      VALUE "ProductName", "LeanPDF"
+    }
+  }
+  BLOCK "VarFileInfo"
+  {
+    VALUE "Translation", 0x409, 1200
+  }
+}

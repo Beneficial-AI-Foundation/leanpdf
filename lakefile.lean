@@ -370,11 +370,30 @@ target tkShim pkg : FilePath := do
     let weak := #["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs) ++ cflags
     buildO oFile src weak (nativePic ++ #["-O2", "-Wall", "-Wextra"]) (← nativeCc) getLeanTrace
 
-/-- The native viewer (Tcl/Tk shell; `SRC/DOC/viewer.md`). Links the Tk shim and Tk itself. -/
+/-- Windows only: the icon and name of `viewer.exe` (`SRC/NATIVE/windows/viewer.rc`, with
+`SRC/DOC/branding/leanpdf.ico`) as a COFF object, compiled by the MSYS2 CLANG64 environment's
+`windres.exe` (llvm-windres, `winClang64`) and linked into the viewer by Lean's clang/lld. The
+taskbar, Start menu and Explorer show an executable's icon resource; `wm iconphoto` only sets
+the icon of the window. Both files are traced. -/
+target viewerResources pkg : FilePath := do
+  let rc := pkg.dir / "SRC" / "NATIVE" / "windows" / "viewer.rc"
+  let icoDir := pkg.dir / "SRC" / "DOC" / "branding"
+  let oFile := pkg.buildDir / "c" / "viewer_res.o"
+  let some env ← winClang64
+    | error "viewerResources: no MSYS2 CLANG64 environment (set LEANPDF_CLANG64, e.g. C:/msys64/clang64)"
+  let src := (← inputTextFile rc).mix (← inputBinFile (icoDir / "leanpdf.ico"))
+  buildFileAfterDep oFile src fun _ => do
+    createParentDirs oFile
+    proc { cmd := (env / "bin" / "windres.exe").toString
+           args := #["--input", rc.toString, "--include-dir", icoDir.toString,
+                     "--output-format", "coff", "--output", oFile.toString] }
+
+/-- The native viewer (Tcl/Tk shell; `SRC/DOC/viewer.md`). Links the Tk shim and Tk itself, and
+on Windows its icon (`viewerResources`). -/
 lean_exe viewer where
   srcDir := "SRC/LEAN/APPS"
   root := `LeanPdfViewer
-  moreLinkObjs := #[tkShim]
+  moreLinkObjs := if Platform.isWindows then #[tkShim, viewerResources] else #[tkShim]
   moreLinkArgs := tkLinkArgs
 
 /-- The viewer's test executable (task 17.4a): the `viewer` plus its smoke drivers and the
