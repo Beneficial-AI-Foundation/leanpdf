@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=LeanPDF
+Comment=View and annotate PDF documents
+Exec=leanpdf %f
+Icon=leanpdf
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;

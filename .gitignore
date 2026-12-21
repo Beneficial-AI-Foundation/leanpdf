@@ -2,6 +2,7 @@
 .lake/
 # probe-lean output (VeriLib's atomizer, run locally)
 .verilib/
-corpus/files/
+SRC/TEST/corpus/files/
 .claude/worktrees/
 __pycache__/
+/.claude/scheduled_tasks.lock

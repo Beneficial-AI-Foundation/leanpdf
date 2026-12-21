@@ -1,0 +1,410 @@
+name: Windows
+
+# Phase 20 (Windows port, part 1). Ledger Decisions 2026-12-15 (wave 89, orchestrator): the
+# Windows CI lives in its own workflow so that Phase 20 subagents can iterate on it by pushing
+# scratch branches `ci-scratch/**`; pull requests run it too. `ci.yml` is unchanged.
+# Task 20.2: build the library and the default executables, and run the inspector on a golden
+# PDF. Task 20.3: build and run the test suites and the fuzz smoke (task 20.5: every suite,
+# none skipped). Task 20.4: the worker's confinement (MSYS2 CLANG64 for its C object) and its
+# probes.
+on:
+  pull_request:
+  push:
+    branches: ['ci-scratch/**']
+
+# Cancel superseded runs for the same ref.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        # Git Bash on GitHub's Windows runners.
+        shell: bash
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2. `.gitattributes` (`* -text`) keeps every file byte-for-byte,
+      # whatever the runner's core.autocrlf is.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      # elan-init.sh detects MINGW and installs the Windows elan into %USERPROFILE%\.elan.
+      # It unpacks a zip with `unzip`, which Git Bash lacks: a shim runs Windows' own
+      # tar.exe (bsdtar, reads zip) for that one call. $RUNNER_TEMP is a Windows path
+      # (D:\a\_temp), so it goes through cygpath -u before entering PATH; GITHUB_PATH takes
+      # a Windows path (cygpath -w), not Git Bash's /c/... form.
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          PATH="$shim:$PATH" sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
+
+      # Task 20.4: the worker's confinement object (SRC/NATIVE/c/worker_sandbox.c, AppContainer +
+      # job object) needs the Windows SDK and C library headers, which Lean's sysroot lacks; the
+      # lakefile compiles it with MSYS2 CLANG64's clang (UCRT, as Lean; the `windows-viewer` job
+      # below uses the same environment for the Tk shim) and Lean's clang/lld links it.
+      # msys2/setup-msys2 v2.34.0
+      - name: Set up MSYS2 (CLANG64) for the worker's C object
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: CLANG64
+          update: false
+          install: >-
+            mingw-w64-clang-x86_64-clang
+
+      - name: Locate the CLANG64 environment
+        run: |
+          set -euo pipefail
+          env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
+          echo "LEANPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          "$(cygpath -u "$env_w")/bin/clang.exe" --version
+
+      # The Lake build output. Lake checks every input by hash, so a restored stale build only
+      # rebuilds what changed; it can never stand in for a check. The fallback key restores
+      # this job's newest build for the same toolchain/manifest/lakefile.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-windows-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
+          restore-keys: |
+            lake-windows-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
+      # The default targets: the libraries and `executables` (extract, inspect, worker,
+      # worker-probe). The C targets use Lean's bundled clang here (lakefile.lean, Decisions
+      # 2026-12-15 (20.1) (f)).
+      - name: Build libraries and executables
+        run: lake build
+
+      - name: List the executables
+        run: ls -la .lake/build/bin
+
+      # Task 20.4: what the worker imports (it must start with an empty environment, so only
+      # System32 DLLs can be found).
+      - name: DLL imports of the worker
+        shell: msys2 {0}
+        run: |
+          od=llvm-objdump; command -v "$od" >/dev/null || od=objdump
+          for f in .lake/build/bin/worker.exe .lake/build/bin/worker-probe.exe; do
+            echo "== $f"; "$od" -p "$f" | grep -i 'DLL Name' | sort -u
+          done
+
+      # Exit code 0 required; the output is printed. A CR in the output is reported (not
+      # failed): golden comparisons on Windows are task 20.3.
+      - name: Inspector on golden PDFs
+        run: |
+          inspect=.lake/build/bin/inspect.exe
+          for args in "SRC/TEST/golden/header/minimal-valid.pdf" \
+                      "--view pages SRC/TEST/golden/pages/tree.pdf"; do
+            echo "=== inspect $args"
+            set +e
+            # shellcheck disable=SC2086
+            "$inspect" $args > "$RUNNER_TEMP/inspect.out" 2>&1
+            rc=$?
+            set -e
+            cat "$RUNNER_TEMP/inspect.out"
+            echo "=== exit code: $rc"
+            if grep -q $'\r' "$RUNNER_TEMP/inspect.out"; then
+              echo "note: the output contains CR characters (CRLF line ends)"
+            fi
+            test "$rc" -eq 0
+          done
+
+      # An output folder named by a Windows path: the files the inspector writes into it
+      # (`Cli.childGrant`) must be accepted by the capability monitor's `isChildPath`, which
+      # looks for `/` after the folder. Without that every write was refused there
+      # ("no writable grant"; VeriApps review, 18 December 2026).
+      - name: Inspector writes rendered pages into an output folder
+        run: |
+          inspect=.lake/build/bin/inspect.exe
+          mkdir -p "$RUNNER_TEMP/inspect-out"
+          out="$RUNNER_TEMP\\inspect-out"
+          echo "output folder: $out"
+          LEANPDF_RASTER_DIR="$out" LEANPDF_RASTER_FORMAT=png LEANPDF_PAGE=1 "$inspect" --view raster SRC/TEST/fixtures-write/classic.pdf
+          LEANPDF_SVG_DIR="$out" "$inspect" --view svg SRC/TEST/fixtures-write/classic.pdf
+          ls -la "$RUNNER_TEMP/inspect-out"
+          test -f "$RUNNER_TEMP/inspect-out/page-1.png"
+          test -f "$RUNNER_TEMP/inspect-out/page-1.svg"
+
+      # Task 20.3. Shared with ci.yml's `build` job.
+      - name: Build test and fuzz executables
+        run: lake build tests fuzz
+
+      # Run from the repository root: the suites read their test data cwd-relative. Every
+      # suite runs (task 20.5 emptied the skip list; `worker-stop` uses the portable
+      # `worker-fake` that `lake build tests` builds).
+      #
+      # LEANPDF_TIME_SCALE=2: the adversarial suite's wall-clock bounds (2 s per call, 5 s per
+      # file; SRC/LEAN/TEST/Tests/Adversarial.lean) doubled, the existing knob for slower
+      # machines (the release build uses 3). Measured: xobject-fanout.pdf's one interpret call
+      # took 2288 ms on windows-latest (run 49549308941) and 1288 ms on ubuntu-latest CI (`build` job)
+      # (run 49436176843); a termination bound, not a correctness check.
+      - name: Tests
+        timeout-minutes: 30
+        env:
+          LEANPDF_TIME_SCALE: "2"
+        run: lake exe tests
+
+      # Task 20.4: the worker's confinement, every probe line printed (the `worker-confinement`
+      # suite above checks the same). The runner's user is an elevated administrator; the
+      # AppContainer does not depend on the parent's rights.
+      - name: Worker confinement probes (verbose)
+        timeout-minutes: 10
+        run: SRC/TOOLS/worker-confinement-test.sh --no-build
+
+      - name: Fuzz smoke
+        timeout-minutes: 30
+        run: SRC/TOOLS/fuzz.sh
+
+  # Task 20.6 (ledger Decisions 2026-12-15 (20.1) (c), (d)): the Tk viewer on Windows. Builds the
+  # pinned Tcl/Tk 9.0.4 under MSYS2 CLANG64, links `viewer` and `viewer-test` against it and
+  # runs the Windows smoke (cases 1 and 1a of viewer-smoke.sh) on the runner's desktop. A job of
+  # its own: the `windows` job above (tests, task 20.3) does not need Tk.
+  windows-viewer:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+      # Bump to rebuild the cached Tcl/Tk prefix when the recipe below changes.
+      TCLTK_RECIPE: r2
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # The tcl and tk [[source]] entries of veriapps-build.toml (name, version, file, SHA-256):
+      # the same pinned archives as the Linux release. Their hashes key the Tcl/Tk cache.
+      - name: Read the pinned Tcl/Tk sources
+        id: src
+        run: |
+          set -euo pipefail
+          python -I -c '
+          import sys, tomllib
+          for s in tomllib.load(open(sys.argv[1], "rb"))["source"]:
+              if s["name"] in ("tcl", "tk"):
+                  print(s["name"], s["version"], s["file"], s["sha256"])
+          ' veriapps-build.toml | tr -d '\r' > "$RUNNER_TEMP/tcltk-sources.txt"
+          cat "$RUNNER_TEMP/tcltk-sources.txt"
+          while read -r name version file sha; do
+            echo "${name}_sha=$sha" >> "$GITHUB_OUTPUT"
+          done < "$RUNNER_TEMP/tcltk-sources.txt"
+
+      # MSYS2 CLANG64: UCRT C runtime and the LLVM toolchain, as Lean's own Windows build (the
+      # CRT step below checks lean.exe). clang (with llvm-tools: windres, objdump, ar), pkgconf
+      # (pkg-config.exe, read by the lakefile), zlib (tcl.pc's Requires.private), make.
+      # msys2/setup-msys2 v2.34.0
+      - name: Set up MSYS2 (CLANG64)
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: CLANG64
+          update: false
+          install: >-
+            make
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-zlib
+
+      - name: Locate the CLANG64 environment
+        run: |
+          set -euo pipefail
+          env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
+          echo "LEANPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          echo "TCLTK_PREFIX=$(cygpath -m "$RUNNER_TEMP")/tcltk" >> "$GITHUB_ENV"
+          ls "$(cygpath -u "$env_w")/bin" | grep -E '^(clang|pkg-config|pkgconf|llvm-objdump|objdump|windres|ar|ranlib)\.exe$'
+          "$(cygpath -u "$env_w")/bin/clang.exe" --version
+
+      # actions/cache v4.2.0. Keyed on the archives' SHA-256 (and the recipe revision): the prefix
+      # is rebuilt only when a pinned archive or this recipe changes.
+      - name: Cache the built Tcl/Tk
+        id: tcltk-cache
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ${{ runner.temp }}/tcltk
+          key: tcltk-windows-clang64-${{ steps.src.outputs.tcl_sha }}-${{ steps.src.outputs.tk_sha }}-${{ env.TCLTK_RECIPE }}
+
+      # Each archive goes into a fresh directory and must match the pinned SHA-256, or the job
+      # stops (the URLs of release.yml's linux-bundle job).
+      - name: Fetch and verify the pinned Tcl/Tk archives
+        if: steps.tcltk-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/tcltk-deps"
+          rm -rf "$src"; mkdir -p "$src"
+          while read -r name version file sha; do
+            url="https://downloads.sourceforge.net/project/tcl/Tcl/${version}/${file}"
+            mkdir -p "$src/$name"
+            curl -sSfL --retry 5 --retry-delay 10 -o "$src/$name/$file" "$url"
+            echo "$sha  $src/$name/$file" | sha256sum -c -
+          done < "$RUNNER_TEMP/tcltk-sources.txt"
+
+      # Decisions 20.1 (c): win/configure + make under MSYS2, the Linux options (`pkgs/`
+      # emptied, --disable-zipfs) plus --enable-64bit. Shared build: tcl90.dll, tcl9tk90.dll and
+      # the import libraries Lean's lld links. The Windows Tcl build copies the source archive's
+      # prebuilt zlib1.dll and libtommath.dll (compat/zlib/win64, libtommath/win64) instead of
+      # compiling them; they come from the same SHA-256-pinned archive.
+      - name: Build Tcl/Tk 9.0.4 (win/configure, CLANG64)
+        if: steps.tcltk-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          t="$(cygpath -u "$RUNNER_TEMP")"
+          b="$t/tcltk-build"
+          rm -rf "$b" "$(cygpath -u "$TCLTK_PREFIX")"; mkdir -p "$b/tcl" "$b/tk"
+          tar -xzf "$t/tcltk-deps/tcl/tcl9.0.4-src.tar.gz" -C "$b/tcl" --strip-components=1
+          tar -xzf "$t/tcltk-deps/tk/tk9.0.4-src.tar.gz" -C "$b/tk" --strip-components=1
+          rm -rf "$b"/tcl/pkgs/*
+          export CC=clang
+          (cd "$b/tcl/win" && ./configure --prefix="$TCLTK_PREFIX" --enable-64bit --disable-zipfs \
+            && make -j4 && make install)
+          (cd "$b/tk/win" && ./configure --prefix="$TCLTK_PREFIX" --with-tcl="$TCLTK_PREFIX/lib" \
+            --enable-64bit --disable-zipfs && make -j4 && make install)
+          # Tcl/Tk 9.0.4's win/configure leaves autoconf placeholders the unix one fills in
+          # (`@TCL_PC_REQUIRES_PRIVATE@`, `@TCL_PC_CFLAGS@`, `@TK_DEMO_DIR@`) in the installed
+          # .pc files; pkg-config then looks for a package named `@TCL_PC_REQUIRES_PRIVATE@` and
+          # fails. Drop them (they are empty on this build).
+          sed -i 's/@[A-Z_]*@//g' "$(cygpath -u "$TCLTK_PREFIX")"/lib/pkgconfig/tcl.pc \
+            "$(cygpath -u "$TCLTK_PREFIX")"/lib/pkgconfig/tk.pc
+
+      - name: Show the Tcl/Tk prefix
+        run: |
+          set -euo pipefail
+          p="$(cygpath -u "$TCLTK_PREFIX")"
+          ls -la "$p/bin" "$p/lib" "$p/lib/pkgconfig"
+          cat "$p/lib/pkgconfig/tcl.pc" "$p/lib/pkgconfig/tk.pc"
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      # As in the `windows` job (unzip shim, cygpath for PATH and GITHUB_PATH).
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          PATH="$shim:$PATH" sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          echo "LEAN_PREFIX=$(cygpath -m "$HOME/.elan/toolchains/$(sed 's|/|--|; s|:|---|' lean-toolchain)")" >> "$GITHUB_ENV"
+
+      # Decisions 20.1 (c): the MSYS2 environment is the one whose C runtime matches Lean's.
+      # lean.exe importing ucrtbase.dll / api-ms-win-crt-* means UCRT (UCRT64 or CLANG64;
+      # CLANG64 also matches Lean's libc++/LLVM toolchain); msvcrt.dll would mean MINGW64. The
+      # step fails if Lean is not on UCRT, and lists what the Tcl/Tk DLLs import.
+      - name: C runtime of Lean and of the Tcl/Tk DLLs (objdump -p)
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          od=llvm-objdump; command -v "$od" >/dev/null || od=objdump
+          lean="$(cygpath -u "$LEAN_PREFIX")/bin"
+          for f in "$lean/lean.exe" "$lean/libleanshared.dll" "$(cygpath -u "$TCLTK_PREFIX")"/bin/*.dll; do
+            echo "== $f"; "$od" -p "$f" | grep -i 'DLL Name' | sort -u
+          done
+          imports="$("$od" -p "$lean/lean.exe" | grep -i 'DLL Name')"
+          if echo "$imports" | grep -qiE 'ucrtbase\.dll|api-ms-win-crt-'; then
+            echo "lean.exe: UCRT -> CLANG64 (UCRT, LLVM) is the matching MSYS2 environment"
+          else
+            echo "::error::lean.exe does not import the UCRT; the CLANG64 choice is wrong"; exit 1
+          fi
+          if echo "$imports" | grep -qi 'msvcrt\.dll'; then
+            echo "::error::lean.exe imports msvcrt.dll"; exit 1
+          fi
+
+      # actions/cache v4.2.0. Its own key prefix: this job builds the viewer targets too.
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-windows-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
+          restore-keys: |
+            lake-windows-viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
+      # PKG_CONFIG_PATH is set before the first `lake` call: the lakefile computes the viewer's
+      # Tk link flags when it is elaborated (`tkLinkArgs`), with CLANG64's pkg-config.exe
+      # (`winClang64`, from LEANPDF_CLANG64). The shim compiles with CLANG64's clang.
+      - name: Build viewer and viewer-test
+        run: |
+          set -euo pipefail
+          export PKG_CONFIG_PATH="$TCLTK_PREFIX/lib/pkgconfig"
+          pc="$(cygpath -u "$LEANPDF_CLANG64")/bin/pkg-config.exe"
+          echo "pkg-config --cflags tk: $("$pc" --cflags tk)"
+          echo "pkg-config --libs tk: $("$pc" --libs tk)"
+          set +e
+          lake -R build -v viewer viewer-test worker > "$RUNNER_TEMP/lake-viewer.log" 2>&1
+          rc=$?
+          set -e
+          grep -v '^trace: ' "$RUNNER_TEMP/lake-viewer.log" | tail -60
+          echo "=== the shim's compile and the viewer links"
+          grep -E 'tk_shim|viewer(-test)?\.exe' "$RUNNER_TEMP/lake-viewer.log" | grep -vE '^(✔|ℹ|⚠)' || true
+          # Lake passes the link arguments in a response file; its non-object lines are the flags.
+          for r in .lake/build/bin/viewer.exe.rsp .lake/build/bin/viewer-test.exe.rsp; do
+            if [ -f "$r" ]; then echo "--- $r (the flags: object files left out)"; grep -vE '\.(o|noexport)"$' "$r" || true; fi
+          done
+          exit "$rc"
+
+      # Decisions 20.1 (d): the executables with the Tcl/Tk DLLs next to them (no PATH entry)
+      # and the script libraries in <bin>/../lib, where Tcl looks relative to its DLL. Staged
+      # outside .lake so the Lake cache holds only Lake's outputs.
+      - name: Stage viewer, DLLs and Tcl/Tk libraries
+        run: |
+          set -euo pipefail
+          p="$(cygpath -u "$TCLTK_PREFIX")"
+          s="$(cygpath -u "$RUNNER_TEMP")/stage"
+          rm -rf "$s"; mkdir -p "$s/bin" "$s/lib"
+          cp .lake/build/bin/viewer.exe .lake/build/bin/viewer-test.exe .lake/build/bin/worker.exe "$s/bin/"
+          cp "$p"/bin/*.dll "$s/bin/"
+          cp -R "$p/lib/tcl9.0" "$p/lib/tk9.0" "$s/lib/"
+          if [ -d "$p/lib/tcl9" ]; then cp -R "$p/lib/tcl9" "$s/lib/"; fi
+          ls -la "$s/bin" "$s/lib"
+          echo "STAGE=$s" >> "$GITHUB_ENV"
+
+      - name: DLL imports of the viewer
+        shell: msys2 {0}
+        run: |
+          od=llvm-objdump; command -v "$od" >/dev/null || od=objdump
+          for f in "$(cygpath -u "$STAGE")"/bin/*.exe; do
+            echo "== $f"; "$od" -p "$f" | grep -i 'DLL Name' | sort -u
+          done
+
+      # The smoke on the runner's interactive desktop (no Xvfb on Windows). No TCL_LIBRARY or
+      # TK_LIBRARY: the staged layout must be enough.
+      - name: Viewer smoke on the runner's desktop (cases 1, 1a)
+        run: SRC/TOOLS/viewer-smoke-windows.sh "$STAGE/bin"
+
+      # Task 20.7b: the same smoke with pages rendered by the confined worker next to the viewer;
+      # it fails if a page was rendered in the viewer's own process or the worker stopped.
+      - name: Viewer smoke through the confined worker
+        run: SMOKE_WORKER=1 SRC/TOOLS/viewer-smoke-windows.sh "$STAGE/bin"

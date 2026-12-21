@@ -1,0 +1,976 @@
+import Lean
+
+/-!
+# Capability scan (task 17.3b; Plan.md §6 "Phase 17 — Capability theorems")
+
+Ledger Decisions "2026-12-10 (17.1)" §1, §6 and §7. Phase 17 makes the shell's effects Lean
+values (`LeanPdf.Shell.Effect`) run by one trusted interpreter (`LeanPdf.Shell.Run`, plus any
+`LeanPdf.Shell.Run.*` submodule). This scan enforces, on every hygiene run, that the shipped
+executables reach capability-bearing IO **only** through that interpreter. It stands in for
+Phase 13's `SRC/LEAN/TOOLS/envscan.lean` (PR #25, not on main); whichever lands second folds the two.
+
+Run from the repository root after the executables' root modules are built:
+
+    lake env lean --run SRC/LEAN/TOOLS/capscan.lean              # viewer, worker, inspect, LeanPdfFfi
+    lake env lean --run SRC/LEAN/TOOLS/capscan.lean --selftest   # synthetic-graph unit cases
+    lake env lean --run SRC/LEAN/TOOLS/capscan.lean --emit-policy  # the C-API policy lines needed now
+
+`SRC/TOOLS/check-hygiene.sh` builds the three root modules' `.olean`s (no Tk needed: only
+linking `viewer` needs Tk) and the `LeanPdfFfi` library, runs the first two commands above,
+then the planted-module fixtures (`SRC/TOOLS/capscan-fixtures/run.sh`). Exit code 0 = clean,
+1 = violation, stale allowlist entry or C-API policy breach, 2 = usage or missing `.olean`.
+
+## What is scanned
+
+Coverage (Decisions §6): the shipped Lean executables `viewer` (root `LeanPdfViewer`),
+`worker` (`LeanPdfWorker`) and `inspect` (`LeanPdfInspect`). The test-only executables
+`tests`, `fuzz`, `worker-probe` and the future `viewer-test` are **not** scanned: they are
+never shipped and drive the shipped code from outside (the probe deliberately opens sockets).
+`extract` is an example client of the library API, not a shipped executable, and is not
+scanned either.
+
+The C API (`lean_lib LeanPdfFfi`, the `ffiModules` of `lakefile.lean`, linked into LeanPdf.app)
+is scanned too, under a different rule (task 18.4, section "The C API" below).
+
+For each executable the scan imports its root module's environment and walks the constants
+reachable from:
+* `main`;
+* every `@[export]` declared in a project module of that environment (C code calls it: the Tk
+  shim's `leanpdf_gui_dispatch`);
+* every `initialize`/`[init]` function declared in a project or **dependency** module of that
+  environment (they run at startup whether or not `main` reaches them; dependencies since task
+  22.6);
+* every project or dependency constant that references `unsafeBaseIO`/`unsafeEIO`/`unsafeIO` (a
+  pure-typed closed term can run IO when the module is initialised).
+
+A **dependency** module (task 22.6) is one that is neither a project module nor the toolchain's
+own (its `.olean` lies outside `<sysroot>/lib/lean`). This includes modules loaded from
+`jpeg2000` and `jbig2`. Each executable's report gives how many of its reachable constants lie in
+dependency modules.
+
+Edges are the constants a definition's **value** mentions (types are erased at run time and
+proofs never run), plus the `@[implemented_by]` target, plus `f._unsafe_rec` for an `f` that has
+one. The latter matters: a `partial def f` is an `opaque` whose value is a dummy inhabitant; the
+compiler takes its code from the unsafe definition `f._unsafe_rec`, linked by name only (no
+attribute), so a scan that followed values alone would miss every partial def.
+Compiler-generated auxiliary constants (`_private.*`, `match_*`, `_unsafe_rec`, `_spec*`,
+`_cstage*`, `proof_*`, instances, `_lambda*`) are ordinary constants of the module that
+declares them, so they are attributed to that module (`Environment.getModuleIdxFor?`).
+
+## Capability primitives (Decisions §7)
+
+A constant is a **primitive** when it is a `def`/`opaque` and either
+1. its name starts with one of `capabilityPrefixes` (`IO.FS.*` incl. handles, streams and
+   directories, `IO.Process.*`, the `System.FilePath` IO queries, `IO.getEnv`, stdio and
+   `IO.print*`/`IO.eprint*`, `IO.getRandomBytes`, `IO.appPath`, `IO.currentDir`, `IO.sleep`,
+   `IO.monoMsNow`/`IO.monoNanosNow`, `Std.Async.*`, `Std.Net.*`, `Std.Http.*`,
+   `Std.Internal.UV.*`) **and** its type is effectful (mentions `IO`, `EIO`, `BaseIO` or
+   `IO.RealWorld`; so `IO.FS.Mode` or a `Std.Net.SocketAddress` value is data, not a
+   capability), or
+2. it is `@[extern]` and either declared in a project or dependency module (whatever its type:
+   our own C code, or a package's, can do anything; dependencies since task 22.6) or effectful. Pure library externs (`Nat.add`, `ByteArray.push`) are
+   arithmetic, not capabilities. Effectful library externs that are not capabilities
+   (Decisions §7: "refs and tasks are not capabilities") are listed in `notCapabilities`:
+   `ST`/`IO.Ref` cells, tasks and promises, mutexes/channels/cancel tokens, heartbeats.
+
+A library constant (any module outside the project) that reaches a primitive through library
+code is **tainted** (e.g. a `Std.Time` helper that reads the zone database through `IO.FS`).
+
+A **violation** is a reachable project constant, in a module that is not `LeanPdf.Shell.Run`
+or below it, or a reachable dependency constant (task 22.6: neither decoder has its own
+interpreter), whose value directly references a primitive or a tainted library constant. Project
+modules are `LeanPdf.*` and the executables' root modules (`SRC/LEAN/APPS/*.lean`, so an `IO.println`
+in `SRC/LEAN/APPS/*.lean`'s `main` counts as outside `Run`). The `@[extern]` declarations themselves
+(`Shim`, `Sandbox`) are primitives, not violations; their callers outside `Run` are.
+
+## The allowlist
+
+`allowlist` names the modules still waiting to be ported to the effect layer, each with the
+task that removes it. Violations in an allowlisted module are reported but do not fail.
+An allowlisted module with no violation in any scanned executable is a **stale** entry and
+fails the scan, so the list only shrinks honestly. **It must be empty at M17.**
+
+## The C API (task 18.4)
+
+The `LeanPdfFfi` exports are called straight from C (`SRC/NATIVE/macos/leanpdf_core.c`); they are plain
+`IO`, not `App` programs, so no reference monitor stands in front of them and the "only through
+`Run`" rule does not describe them. Instead each export's effects are **recorded**:
+`SRC/TOOLS/capscan-ffi-policy.txt` gives, per C symbol, the capability classes it may reach
+(`capClass`: `fs`, `fs.query`, `env`, `self-path`, `spawn`, `process`, `exit`, `stdio`, `clock`,
+`random`, `net`, `async`, `extern:NAME`), and `[init:LeanPdfFfi]` those of the library's
+initialisers. The scan imports the library's root modules (read from `lakefile.lean`) into one
+environment, finds the exports **by attribute** (`exportsOf`), and computes for each the classes
+of every primitive reachable from it in **any** module, `Run.*` included (`capsOf`). It fails
+when an export has no policy line, reaches a class not on its line, or when a line is stale (a
+class no longer reached, or no such export). Reachability is static: a closure stored in the
+document handle is attributed to the export that builds it (`open_bytes`), not to the export
+that later runs it.
+
+## Fixtures
+
+The decision procedure is the pure `check` over a `Graph` (constants → module, value
+references, primitive reason) and the pure `judge` over its results and the allowlist. The
+`--selftest` mode feeds them synthetic graphs (instant). `SRC/TOOLS/capscan-fixtures/run.sh`
+compiles a few planted modules into a temporary directory with `lean -o` (seconds: they
+import only `Init`/`Std`) and runs the real environment extraction on them through the
+`--exe`/`--project`/`--run`/`--allow`/`--search` options below.
+
+    --exe NAME=MODULE   scan this executable instead of the built-in three (repeatable)
+    --project PREFIX    project module prefix (repeatable; replaces `LeanPdf` + the roots)
+    --run PREFIX        interpreter module prefix (repeatable; replaces `LeanPdf.Shell.Run`)
+    --allow MODULE      allowlist entry (repeatable; replaces the built-in allowlist, which
+                        is also dropped whenever --exe is given)
+    --search DIR        prepend DIR to the `.olean` search path
+    --olean-dir DIR     where to look for the roots' `.olean`s (default `.lake/build/lib/lean`)
+    --verbose           list every violation (default: only those outside the allowlist)
+    --ffi NAME=M1,M2    scan this C-API library (its root modules) instead of `LeanPdfFfi`
+                        (repeatable; --exe or --ffi drop every built-in target)
+    --policy FILE       the C-API policy (default `SRC/TOOLS/capscan-ffi-policy.txt`)
+    --emit-policy       print the policy lines the C-API exports need now, do not judge
+
+This file is outside the library and is never imported.
+-/
+
+open Lean
+
+namespace Capscan
+
+/-! ## Configuration -/
+
+/-- A shipped executable: its Lake name and its root module. -/
+structure Exe where
+  /-- The `lean_exe` name in `lakefile.lean`. -/
+  name : String
+  /-- The root module, whose `main` is the entry point. -/
+  root : Name
+  deriving Inhabited
+
+/-- The shipped executables (Decisions 17.1 §6). Test-only executables are not listed. -/
+def shippedExes : List Exe :=
+  [⟨"viewer", `LeanPdfViewer⟩, ⟨"worker", `LeanPdfWorker⟩, ⟨"inspect", `LeanPdfInspect⟩]
+
+/-- The interpreter modules: `LeanPdf.Shell.Run` and its submodules (Decisions 17.1 §1). -/
+def runPrefixes : List Name := [`LeanPdf.Shell.Run]
+
+/-- **The allowlist** (must be empty at M17): modules that still use raw capability IO
+outside `LeanPdf.Shell.Run`, one per line, with the task that ports them to the effect layer
+(the module's violation count on 2026-12-10, all three executables together, in the comment).
+An entry whose module no longer violates is reported as stale and fails the scan. -/
+def allowlist : List (Name × String) := [
+  -- ALLOWLIST-BEGIN (one module per line: module, task that removes it; -- count (executables))
+  -- (empty since task 17.4b: every shipped executable reaches capability IO only through Run)
+  -- ALLOWLIST-END
+]
+
+/-- Name prefixes of capability-bearing primitives (Decisions 17.1 §7). A constant under one of
+these prefixes is a primitive when its type is effectful (`effectfulType`). -/
+def capabilityPrefixes : List Name := [
+  `IO.FS, `IO.Process,
+  `System.FilePath.pathExists, `System.FilePath.isDir, `System.FilePath.readDir,
+  `System.FilePath.metadata, `System.FilePath.walkDir,
+  `IO.getEnv,
+  `IO.getStdin, `IO.getStdout, `IO.getStderr, `IO.setStdin, `IO.setStdout, `IO.setStderr,
+  `IO.print, `IO.println, `IO.eprint, `IO.eprintln,
+  `IO.getRandomBytes, `IO.appPath, `IO.appDir, `IO.currentDir, `IO.sleep,
+  `IO.monoMsNow, `IO.monoNanosNow,
+  `Std.Async, `Std.Net, `Std.Http, `Std.Internal.UV]
+
+/-- Effectful library externs that are not capabilities (Decisions 17.1 §7: refs and tasks are
+not capabilities): mutable cells, tasks, promises, synchronisation, heartbeats. A name here is
+exempt together with everything below it. -/
+def notCapabilities : List Name := [
+  `ST.Prim, `IO.mkRef, `IO.Ref,
+  `IO.asTask, `IO.mapTask, `IO.mapTasks, `IO.bindTask, `IO.bindTasks, `IO.wait, `IO.waitAny,
+  `BaseIO.asTask, `BaseIO.mapTask, `BaseIO.mapTasks, `BaseIO.bindTask, `BaseIO.bindTasks,
+  `EIO.asTask, `EIO.mapTask, `EIO.mapTasks, `EIO.bindTask, `EIO.bindTasks,
+  `IO.cancel, `IO.checkCanceled, `IO.getTaskState, `IO.hasFinished, `IO.Promise,
+  `IO.CancelToken, `IO.Mutex, `IO.BaseMutex, `IO.Condvar, `IO.Channel, `Std.Mutex,
+  `Std.BaseMutex, `Std.Condvar, `Std.Channel, `Std.CloseableChannel,
+  `IO.getNumHeartbeats, `IO.addHeartbeats]
+
+/-- Constants whose use marks a closed term that can run IO at module initialisation. -/
+def unsafeIOConsts : List Name := [`unsafeBaseIO, `unsafeEIO, `unsafeIO]
+
+/-- Scan parameters: which modules are the project's, which are the interpreter, the
+allowlist. -/
+structure Config where
+  /-- Module prefixes of the project (violations are only reported in these modules). -/
+  project : List Name
+  /-- Module prefixes of the interpreter (capability IO allowed). -/
+  run : List Name
+  /-- Allowlisted modules (with the task that removes each). -/
+  allow : List (Name × String)
+  /-- Dependency modules (task 22.6): modules of the environment that are neither project
+  modules nor the toolchain's own (`Init`, `Std`, `Lean`, `Lake`, whose `.olean`s lie under the
+  sysroot's `lib/lean`). Includes loaded modules of `jpeg2000` and `jbig2`. Filled per
+  environment by `depModules`. -/
+  deps : Std.HashSet Name := {}
+  deriving Inhabited
+
+/-- `n` is `p` or lies below `p`, component-wise (`LeanPdf.Shell.Runner` is not below
+`LeanPdf.Shell.Run`). -/
+def under (ps : List Name) (n : Name) : Bool := ps.any (·.isPrefixOf n)
+
+/-- Is module `m` a project module? -/
+def Config.isProject (c : Config) (m : Name) : Bool := under c.project m
+
+/-- Is module `m` an interpreter module? -/
+def Config.isRun (c : Config) (m : Name) : Bool := under c.run m
+
+/-- Is module `m` a dependency module (task 22.6)? -/
+def Config.isDep (c : Config) (m : Name) : Bool := c.deps.contains m
+
+/-- Is a constant of module `m` judged by `check`: a project module outside the interpreter, or
+a dependency module (neither pinned decoder has its own interpreter, so any capability
+reached there is a violation)? -/
+def Config.judged (c : Config) (m : Name) : Bool :=
+  (c.isProject m && !c.isRun m) || c.isDep m
+
+/-! ## The pure core: constant graph, reachability, violations -/
+
+/-- One constant of the graph. -/
+structure Node where
+  /-- The module that declares it. -/
+  module : Name
+  /-- Constants its value references, plus its `@[implemented_by]` target and `_unsafe_rec`
+  body. -/
+  refs : Array Name
+  /-- Why it is a capability primitive, if it is one. -/
+  prim? : Option String := none
+  deriving Inhabited
+
+/-- A constant graph. Names without a node are leaves (no value, nothing to follow). -/
+abbrev Graph := Std.HashMap Name Node
+
+/-- A project constant outside the interpreter that directly references a capability. -/
+structure Violation where
+  /-- The offending constant. -/
+  const : Name
+  /-- Its module. -/
+  module : Name
+  /-- The primitive or tainted library constant it references. -/
+  target : Name
+  /-- Why `target` is a capability (for a tainted constant: the primitive it reaches). -/
+  why : String
+  deriving Inhabited, BEq
+
+/-- The result of scanning one executable. -/
+structure Result where
+  /-- Number of constants reachable from the roots. -/
+  reached : Nat
+  /-- The violations, in discovery order. -/
+  violations : Array Violation
+  /-- Reachable constants declared in dependency modules (task 22.6). -/
+  depReached : Nat := 0
+  /-- Dependency modules declaring at least one reachable constant. -/
+  depModsReached : Nat := 0
+  /-- Dependency modules in the environment. -/
+  depMods : Nat := 0
+  deriving Inhabited
+
+/-- Breadth-first closure of `roots` over `refs` (with a visited set; terminates because the
+`fuel` bound is the graph size plus the roots, and each step marks a new name). -/
+def reach (g : Graph) (roots : Array Name) : Std.HashSet Name := Id.run do
+  let mut seen : Std.HashSet Name := {}
+  let mut todo : Array Name := #[]
+  for r in roots do
+    unless seen.contains r do
+      seen := seen.insert r
+      todo := todo.push r
+  let mut i := 0
+  -- every iteration consumes one queued name; each name is queued once
+  for _ in [0:g.size + roots.size + 1] do
+    if h : i < todo.size then
+      let n := todo[i]
+      i := i + 1
+      if let some nd := g[n]? then
+        for r in nd.refs do
+          unless seen.contains r do
+            seen := seen.insert r
+            todo := todo.push r
+    else break
+  return seen
+
+/-- The tainted constants among `seen`: the primitives, and every library (non-project)
+constant that reaches a tainted one through its references. Maps each to the reason
+(a primitive's reason, or `reaches <primitive>`). -/
+def taint (cfg : Config) (g : Graph) (seen : Std.HashSet Name) : Std.HashMap Name String :=
+  Id.run do
+  -- reverse edges among reachable library constants
+  let mut rev : Std.HashMap Name (Array Name) := {}
+  let mut out : Std.HashMap Name String := {}
+  let mut todo : Array Name := #[]
+  for n in seen do
+    let some nd := g[n]? | continue
+    if let some w := nd.prim? then
+      out := out.insert n w
+      todo := todo.push n
+    if !cfg.isProject nd.module then
+      for r in nd.refs do
+        rev := rev.insert r ((rev.getD r #[]).push n)
+  let mut i := 0
+  for _ in [0:seen.size + 1] do
+    if h : i < todo.size then
+      let n := todo[i]
+      i := i + 1
+      let why := match g[n]? with
+        | some { prim? := some w, .. } => s!"reaches {n}, {w}"
+        | _ => out.getD n ""
+      for p in rev.getD n #[] do
+        unless out.contains p do
+          out := out.insert p why
+          todo := todo.push p
+    else break
+  return out
+
+/-- **The check.** Reach from `roots`, taint, then every reachable project constant outside
+the interpreter that references a tainted constant is a violation. -/
+def check (cfg : Config) (g : Graph) (roots : Array Name) : Result := Id.run do
+  let seen := reach g roots
+  let bad := taint cfg g seen
+  let mut vs : Array Violation := #[]
+  for n in seen do
+    let some nd := g[n]? | continue
+    unless cfg.judged nd.module do continue
+    for r in nd.refs do
+      if let some why := bad[r]? then
+        vs := vs.push { const := n, module := nd.module, target := r, why }
+  let sorted := vs.qsort fun a b =>
+    a.module.toString < b.module.toString ||
+      (a.module == b.module && a.const.toString < b.const.toString) ||
+      (a.module == b.module && a.const == b.const && a.target.toString < b.target.toString)
+  let mut depReached := 0
+  let mut depMs : Std.HashSet Name := {}
+  for n in seen do
+    let some nd := g[n]? | continue
+    if cfg.isDep nd.module then
+      depReached := depReached + 1
+      depMs := depMs.insert nd.module
+  return { reached := seen.size, violations := sorted, depReached,
+           depModsReached := depMs.size, depMods := cfg.deps.size }
+
+/-- The verdict over all scanned executables. -/
+structure Verdict where
+  /-- Violations in modules not on the allowlist (fail). -/
+  unlisted : Array (String × Violation)
+  /-- Allowlisted modules with their violation count (all executables together). -/
+  listed : Array (Name × Nat)
+  /-- Allowlisted modules that no longer violate anywhere (fail). -/
+  stale : Array Name
+  deriving Inhabited
+
+/-- Did the scan pass? -/
+def Verdict.ok (v : Verdict) : Bool := v.unlisted.isEmpty && v.stale.isEmpty
+
+/-- Judge the per-executable results against the allowlist. `complete` is false when an
+executable was skipped; staleness is then not judged (a skipped executable may hold the
+module's only violations). -/
+def judge (cfg : Config) (rs : Array (String × Result)) (complete : Bool) : Verdict := Id.run do
+  let allowed := cfg.allow.map (·.1)
+  let mut unlisted := #[]
+  for (e, r) in rs do
+    for v in r.violations do
+      unless allowed.contains v.module do unlisted := unlisted.push (e, v)
+  let mut listed := #[]
+  let mut stale := #[]
+  for m in allowed do
+    -- count distinct (constant, target) pairs; the same constant is reached from several exes
+    let mut pairs : Std.HashSet (Name × Name) := {}
+    for (_, r) in rs do
+      for v in r.violations do
+        if v.module == m then pairs := pairs.insert (v.const, v.target)
+    listed := listed.push (m, pairs.size)
+    if pairs.size == 0 && complete then stale := stale.push m
+  return { unlisted, listed, stale }
+
+/-! ## The C API: exports under a recorded effect policy (task 18.4) -/
+
+/-- The capability class of primitive `p` (module doc, "The C API"). `own` says `p` is declared
+in a project module (then it is one of our `@[extern]`s, which can do anything in C, and is
+named individually). -/
+def capClass (p : Name) (own : Bool) : String :=
+  let s := p.toString
+  let has (t : String) := (s.splitOn t).length > 1
+  let netish := has "TCP" || has "UDP" || has "DNS" || has "Socket" || has "socket"
+  if own then s!"extern:{s}"
+  else if under [`Std.Net, `Std.Http] p then "net"
+  else if under [`Std.Async, `Std.Internal.UV, `Std.Internal.Async] p then
+    if netish then "net" else "async"
+  else if under [`IO.Process.spawn, `IO.Process.output, `IO.Process.run, `IO.Process.Child] p then
+    "spawn"
+  else if under [`IO.Process.exit] p then "exit"
+  else if under [`IO.Process] p then "process"
+  else if under [`IO.FS.Stream, `IO.getStdin, `IO.getStdout, `IO.getStderr, `IO.setStdin,
+      `IO.setStdout, `IO.setStderr, `IO.print, `IO.println, `IO.eprint, `IO.eprintln] p then "stdio"
+  else if under [`System.FilePath.pathExists, `System.FilePath.isDir,
+      `System.FilePath.metadata, `IO.FS.Handle.isTty] p then "fs.query"
+  else if under [`System.FilePath.readDir, `System.FilePath.walkDir, `IO.FS] p then "fs"
+  else if under [`IO.getEnv] p then "env"
+  else if under [`IO.appPath, `IO.appDir, `IO.currentDir] p then "self-path"
+  else if under [`IO.monoMsNow, `IO.monoNanosNow, `IO.sleep, `Std.Time.Timestamp.now,
+      `Std.Time.Timestamp.getSystemTime, `Std.Time.PlainDateTime.now, `Std.Time.ZonedDateTime.now] p then "clock"
+  else if under [`IO.getRandomBytes] p then "random"
+  else s!"extern:{s}"
+
+/-- The capability classes reached from `roots` in `g`, each with one primitive that
+witnesses it (sorted by class). Every reachable primitive counts, **in any module**: an export
+is called straight from C, with no reference monitor in front of it, so a primitive inside
+`LeanPdf.Shell.Run.*` reached from an export is as much the export's capability as one in its
+own module. -/
+def capsOf (cfg : Config) (g : Graph) (roots : Array Name) : Array (String × Name) := Id.run do
+  let seen := reach g roots
+  let mut m : Std.HashMap String Name := {}
+  for n in seen do
+    let some nd := g[n]? | continue
+    if nd.prim?.isSome then
+      let c := capClass n (cfg.isProject nd.module || cfg.isDep nd.module)
+      match m[c]? with
+      | some w => if n.toString < w.toString then m := m.insert c n
+      | none => m := m.insert c n
+  return m.toArray.qsort (·.1 < ·.1)
+
+/-- One export of a C-API library (or its pseudo-export `[init:LIB]`: the library's
+initialisers, run when the C side initialises the Lean modules) with the capability classes it
+reaches. -/
+structure ExportUse where
+  /-- The C symbol (`@[export sym]`), or `[init:LIB]`. -/
+  sym : String
+  /-- The Lean constant (`.anonymous` for `[init:…]`). -/
+  const : Name
+  /-- Capability classes with a witness primitive. -/
+  caps : Array (String × Name)
+  deriving Inhabited
+
+/-- A recorded policy: C symbol → the capability classes it may reach. -/
+abbrev Policy := List (String × List String)
+
+/-- Parse a policy file: one `SYMBOL CLASS…` per line (`SYMBOL -` for none), `#` comments.
+A symbol given twice, or a line with no class and no `-`, is an error. -/
+def parsePolicy (text : String) : Except String Policy := do
+  let mut out : Policy := []
+  let mut ln := 0
+  for raw in text.splitOn "\n" do
+    ln := ln + 1
+    let line := ((raw.splitOn "#").headD "").trimAscii.toString
+    if line.isEmpty then continue
+    let ws := (line.splitOn " ").filter (!·.isEmpty)
+    match ws with
+    | sym :: rest@(_ :: _) =>
+      if out.any (·.1 == sym) then throw s!"line {ln}: {sym} listed twice"
+      out := out ++ [(sym, if rest == ["-"] then [] else rest)]
+    | _ => throw s!"line {ln}: expected SYMBOL CLASS… or SYMBOL -"
+  return out
+
+/-- The verdict of the C-API exports against the policy. -/
+structure PolicyVerdict where
+  /-- Exports with no policy line (fail). -/
+  unlisted : Array String
+  /-- `(symbol, class)`: a class reached but not in the export's line (fail). -/
+  excess : Array (String × String)
+  /-- `(symbol, class)`: a class in the line no longer reached, or `(symbol, "(no such
+  export)")` (fail: the policy only describes what exists). -/
+  stale : Array (String × String)
+  deriving Inhabited
+
+/-- Did the exports pass? -/
+def PolicyVerdict.ok (v : PolicyVerdict) : Bool :=
+  v.unlisted.isEmpty && v.excess.isEmpty && v.stale.isEmpty
+
+/-- **The policy judgement.** Each export must have a line, reach nothing outside it, and
+reach everything in it; a line naming no export is stale. `complete` is false when a library
+was skipped; lines naming no export are then not judged. -/
+def judgePolicy (uses : Array ExportUse) (pol : Policy) (complete : Bool) : PolicyVerdict :=
+  Id.run do
+  let mut v : PolicyVerdict := { unlisted := #[], excess := #[], stale := #[] }
+  for u in uses do
+    match pol.find? (·.1 == u.sym) with
+    | none => v := { v with unlisted := v.unlisted.push u.sym }
+    | some (_, allowed) =>
+      for (c, _) in u.caps do
+        unless allowed.contains c do v := { v with excess := v.excess.push (u.sym, c) }
+      for c in allowed do
+        unless u.caps.any (·.1 == c) do v := { v with stale := v.stale.push (u.sym, c) }
+  if complete then
+    for (s, _) in pol do
+      unless uses.any (·.sym == s) do v := { v with stale := v.stale.push (s, "(no such export)") }
+  return v
+
+/-! ## From a Lean environment to a graph -/
+
+/-- The constants `ty` mentions include `IO`, `EIO`, `BaseIO` or `IO.RealWorld`. -/
+def effectfulType (ty : Expr) : Bool :=
+  ty.getUsedConstants.any fun c => c == ``IO || c == ``EIO || c == ``BaseIO || c == ``IO.RealWorld
+
+/-- The module that declares `n` (`.anonymous` for the main module). -/
+def moduleOf (env : Environment) (n : Name) : Name :=
+  match env.getModuleIdxFor? n with
+  | some i => env.header.moduleNames[i.toNat]?.getD .anonymous
+  | none => .anonymous
+
+/-- Why `n` is a capability primitive in `env`, if it is (module doc, "Capability
+primitives"). -/
+def primitive? (cfg : Config) (env : Environment) (n : Name) (ci : ConstantInfo) :
+    Option String :=
+  let isCode := match ci with
+    | .defnInfo _ | .opaqueInfo _ => true
+    | _ => false
+  if !isCode || under notCapabilities n then none
+  else
+    let eff := effectfulType ci.type
+    let m := moduleOf env n
+    -- task 22.6: a dependency's `@[extern]` is foreign code too, whatever its type
+    if isExtern env n && (cfg.isProject m || cfg.isDep m || eff) then some "@[extern]"
+    else if under capabilityPrefixes n && eff then some "§7 name"
+    else none
+
+/-- The graph node of a constant: module, value references (+ `implemented_by`), primitive. -/
+def nodeOf (cfg : Config) (env : Environment) (n : Name) (ci : ConstantInfo) : Node :=
+  let vals : Array Name := match ci with
+    | .defnInfo d => d.value.getUsedConstants
+    | .opaqueInfo d => d.value.getUsedConstants
+    | _ => #[]
+  let refs := match Compiler.getImplementedBy? env n with
+    | some impl => vals.push impl
+    | none => vals
+  -- a `partial def f` is an `opaque f` compiled from `f._unsafe_rec` (by name, no attribute)
+  let unsafeRec := Name.str n "_unsafe_rec"
+  let refs := if env.contains unsafeRec then refs.push unsafeRec else refs
+  { module := moduleOf env n, refs, prim? := primitive? cfg env n ci }
+
+/-- The extra roots of an environment: `[init]` functions declared in project or dependency
+modules (task 22.6: a dependency's initialisers run at startup too), and constants of those
+modules that reference `unsafeBaseIO`/`unsafeEIO`/`unsafeIO`. -/
+def startupRoots (cfg : Config) (env : Environment) : Array Name := Id.run do
+  let mut out := #[]
+  for h : i in [0:env.header.moduleNames.size] do
+    let m := env.header.moduleNames[i]
+    unless cfg.isProject m || cfg.isDep m do continue
+    let some md := env.header.moduleData[i]? | continue
+    for n in md.constNames do
+      if let some f := getInitFnNameFor? env n then out := out.push f
+      if isIOUnitInitFn env n then out := out.push n
+      if let some ci := env.find? n then
+        let vals := match ci with
+          | .defnInfo d => d.value.getUsedConstants
+          | .opaqueInfo d => d.value.getUsedConstants
+          | _ => #[]
+        if vals.any (unsafeIOConsts.contains ·) then out := out.push n
+  return out
+
+/-- The `@[export]`s declared in project modules of `env`, as `(C symbol, constant)`, sorted by
+symbol. Found by attribute, so a new export is covered (and must get a policy line) without
+editing this file. -/
+def exportsOf (cfg : Config) (env : Environment) : Array (String × Name) := Id.run do
+  let mut out := #[]
+  for h : i in [0:env.header.moduleNames.size] do
+    unless cfg.isProject env.header.moduleNames[i] do continue
+    let some md := env.header.moduleData[i]? | continue
+    for n in md.constNames do
+      if let some s := getExportNameFor? env n then out := out.push (s.toString, n)
+  return out.qsort (·.1 < ·.1)
+
+/-- The dependency modules of `env` (task 22.6): not project modules, and their `.olean` is not
+under the toolchain's `<sysroot>/lib/lean` (a module whose `.olean` cannot be found counts as a
+dependency too). Needs the search path initialised. -/
+def depModules (cfg : Config) (env : Environment) : IO (Std.HashSet Name) := do
+  let tool := toString ((← findSysroot) / "lib" / "lean")
+  let mut out : Std.HashSet Name := {}
+  for m in env.header.moduleNames do
+    if cfg.isProject m then continue
+    let p ← try pure (some (← findOLean m)) catch _ => pure none
+    match p with
+    | some f => unless (toString f).startsWith tool do out := out.insert m
+    | none => out := out.insert m
+  return out
+
+/-- The graph of everything reachable from `roots` in `env` (only the reachable part is
+materialised). -/
+def graphOf (cfg : Config) (env : Environment) (roots : Array Name) : Graph := Id.run do
+  let mut g : Graph := {}
+  let mut todo := roots
+  let mut i := 0
+  let mut seen : Std.HashSet Name := Std.HashSet.ofArray roots
+  -- each iteration consumes one queued name; each name is queued once
+  while h : i < todo.size do
+    let n := todo[i]
+    i := i + 1
+    let some ci := env.find? n | continue
+    let nd := nodeOf cfg env n ci
+    g := g.insert n nd
+    for r in nd.refs do
+      unless seen.contains r do
+        seen := seen.insert r
+        todo := todo.push r
+  return g
+
+/-! ## Synthetic self-test (the pure core on hand-made graphs) -/
+
+/-- A fixture configuration: project `P`, interpreter `P.Run`. -/
+def fxCfg (allow : List Name := []) (deps : List Name := []) : Config :=
+  { project := [`P], run := [`P.Run], allow := allow.map (·, "fixture"),
+    deps := Std.HashSet.ofList deps }
+
+/-- Build a graph from `(constant, module, refs, primitive?)` rows. -/
+def mkGraph (rows : List (Name × Name × List Name × Option String)) : Graph :=
+  rows.foldl (fun g (n, m, rs, p) => g.insert n { module := m, refs := rs.toArray, prim? := p }) {}
+
+/-- The library half of every synthetic graph: a primitive `IO.FS.readFile`, a library helper
+`Lib.slurp` that reaches it, and a harmless library function. -/
+def libRows : List (Name × Name × List Name × Option String) := [
+  (`IO.FS.readFile, `Init.System.IO, [], some "IO.FS.readFile"),
+  (`Std.Net.connect, `Std.Net, [], some "Std.Net.connect"),
+  (`Lib.slurp, `Lib, [`Lib.helper, `IO.FS.readFile], none),
+  (`Lib.helper, `Lib, [], none),
+  (`Lib.pure, `Lib, [`Lib.helper], none)]
+
+/-- One synthetic case: its name, the graph, the roots, the allowlist, and the expected
+`(violating constants, stale modules)`. -/
+structure Case where
+  /-- Shown in the output. -/
+  name : String
+  /-- The graph's project rows (library rows `libRows` are added). -/
+  rows : List (Name × Name × List Name × Option String)
+  /-- The allowlist. -/
+  allow : List Name := []
+  /-- Expected violating constants (sorted by module, then name). -/
+  expectViol : List Name
+  /-- Expected stale allowlist modules. -/
+  expectStale : List Name := []
+  /-- Dependency modules (task 22.6). -/
+  deps : List Name := []
+  /-- The roots (`main`, plus a dependency initialiser where the case needs one). -/
+  roots : List Name := [`main]
+
+/-- The synthetic cases. -/
+def cases : List Case := [
+  { name := "clean: main → Run → IO.FS.readFile"
+    rows := [(`main, `P.App, [`P.Run.read, `Lib.pure], none),
+             (`P.Run.read, `P.Run, [`IO.FS.readFile], none)]
+    expectViol := [] },
+  { name := "planted: main → helper → IO.FS.readFile outside Run"
+    rows := [(`main, `P.App, [`P.helper], none),
+             (`P.helper, `P.Shell.Viewer, [`IO.FS.readFile], none)]
+    expectViol := [`P.helper] },
+  { name := "planted: tainted library helper (Lib.slurp reaches IO.FS.readFile)"
+    rows := [(`main, `P.App, [`Lib.slurp], none)]
+    expectViol := [`main] },
+  { name := "planted: network primitive in a Run look-alike (P.Runner is not P.Run)"
+    rows := [(`main, `P.App, [`P.Runner.go], none),
+             (`P.Runner.go, `P.Runner, [`Std.Net.connect], none)]
+    expectViol := [`P.Runner.go] },
+  { name := "planted: own @[extern] called outside Run"
+    rows := [(`main, `P.App, [`P.Shim.eval], none),
+             (`P.Shim.eval, `P.Shim, [], some "@[extern] P.Shim.eval")]
+    expectViol := [`main] },
+  { name := "unreachable violation is ignored"
+    rows := [(`main, `P.App, [`Lib.pure], none),
+             (`P.dead, `P.App, [`IO.FS.readFile], none)]
+    expectViol := [] },
+  { name := "cycle through a partial def (implemented_by edge) terminates"
+    rows := [(`main, `P.App, [`P.loop], none),
+             (`P.loop, `P.App, [`P.loop._unsafe_rec], none),
+             (`P.loop._unsafe_rec, `P.App, [`P.loop._unsafe_rec, `IO.FS.readFile], none)]
+    expectViol := [`P.loop._unsafe_rec] },
+  { name := "allowlisted module passes"
+    rows := [(`main, `P.App, [`P.helper], none),
+             (`P.helper, `P.Shell.Viewer, [`IO.FS.readFile], none)]
+    allow := [`P.Shell.Viewer]
+    expectViol := [] },
+  { name := "stale allowlist entry fails"
+    rows := [(`main, `P.App, [`P.Run.read], none),
+             (`P.Run.read, `P.Run, [`IO.FS.readFile], none)]
+    allow := [`P.Shell.Viewer]
+    expectViol := []
+    expectStale := [`P.Shell.Viewer] },
+  { name := "clean: pure dependency code (task 22.6)"
+    rows := [(`main, `P.App, [`D.decode], none),
+             (`D.decode, `D, [`Lib.pure], none)]
+    deps := [`D]
+    expectViol := [] },
+  { name := "planted: pure-typed @[extern] in a dependency is a primitive (task 22.6)"
+    rows := [(`main, `P.App, [`D.decode], none),
+             (`D.decode, `D, [`D.idct], none),
+             (`D.idct, `D, [], some "@[extern]")]
+    deps := [`D]
+    expectViol := [`D.decode, `main] },
+  { name := "planted: dependency initialiser reaching IO.FS is a root and a violation (task 22.6)"
+    rows := [(`main, `P.App, [`Lib.pure], none),
+             (`D.initFn, `D, [`IO.FS.readFile], none)]
+    deps := [`D]
+    roots := [`main, `D.initFn]
+    expectViol := [`D.initFn] }]
+
+/-- One synthetic C-API case: export rows `(symbol, root constant)`, the policy, and the expected
+`(unlisted, excess, stale)` symbols. -/
+structure FfiCase where
+  /-- Shown in the output. -/
+  name : String
+  /-- Project rows of the graph (library rows `libRows` are added). -/
+  rows : List (Name × Name × List Name × Option String)
+  /-- The exports. -/
+  exports : List (String × Name)
+  /-- The policy. -/
+  policy : Policy
+  /-- Expected `(unlisted, excess, stale)` symbols. -/
+  expect : List String × List String × List String
+
+/-- The synthetic C-API cases. The `P.Run` module gives no exemption to an export. -/
+def ffiCases : List FfiCase :=
+  let rows : List (Name × Name × List Name × Option String) := [
+    (`P.zoom, `P.View, [`Lib.pure], none),
+    (`P.open, `P.Doc, [`P.Run.read], none),
+    (`P.Run.read, `P.Run, [`IO.FS.readFile], none),
+    (`P.view, `P.View, [`P.helper], none),
+    (`P.helper, `P.Util, [`Lib.slurp], none)]
+  let base : List (String × Name) := [("c_zoom", `P.zoom), ("c_open", `P.open)]
+  [{ name := "exports within their policy (fs through Run still counts)"
+     rows, exports := base, policy := [("c_zoom", []), ("c_open", ["fs"])]
+     expect := ([], [], []) },
+   { name := "planted: a pure export reaches IO.FS through a library helper"
+     rows, exports := base ++ [("c_view", `P.view)]
+     policy := [("c_zoom", []), ("c_open", ["fs"]), ("c_view", [])]
+     expect := ([], ["c_view"], []) },
+   { name := "export without a policy line fails"
+     rows, exports := base, policy := [("c_open", ["fs"])]
+     expect := (["c_zoom"], [], []) },
+   { name := "stale policy class (no longer reached) fails"
+     rows, exports := base, policy := [("c_zoom", ["env"]), ("c_open", ["fs"])]
+     expect := ([], [], ["c_zoom"]) },
+   { name := "stale policy line (export gone) fails"
+     rows, exports := base, policy := [("c_zoom", []), ("c_open", ["fs"]), ("c_gone", [])]
+     expect := ([], [], ["c_gone"]) }]
+
+/-- Run the synthetic cases; returns the number of failures. -/
+def selftest : IO Nat := do
+  let mut fails := 0
+  for c in ffiCases do
+    let cfg := fxCfg
+    let g := mkGraph (libRows ++ c.rows)
+    let uses := c.exports.toArray.map fun (s, n) => { sym := s, const := n, caps := capsOf cfg g #[n] }
+    let v := judgePolicy uses c.policy true
+    let got := (v.unlisted.toList, (v.excess.map (·.1)).toList, (v.stale.map (·.1)).toList)
+    let ok := got == c.expect
+    unless ok do fails := fails + 1
+    IO.println s!"[{if ok then "ok" else "FAIL"}] C API: {c.name}: {if v.ok then "scan passes" else "scan fails"}; unlisted/excess/stale {got}"
+  for c in cases do
+    let cfg := fxCfg c.allow c.deps
+    let r := check cfg (mkGraph (libRows ++ c.rows)) c.roots.toArray
+    let v := judge cfg #[("fixture", r)] true
+    let gotViol := (v.unlisted.map (·.2.const)).toList
+    let gotStale := v.stale.toList
+    let ok := gotViol == c.expectViol && gotStale == c.expectStale
+    unless ok do fails := fails + 1
+    let verdict := if v.ok then "scan passes" else "scan fails"
+    IO.println s!"[{if ok then "ok" else "FAIL"}] {c.name}: {verdict}; violations {gotViol}, stale {gotStale}"
+  let total := cases.length + ffiCases.length
+  IO.println s!"capscan selftest: {total - fails}/{total} cases as expected"
+  return fails
+
+/-! ## Driver -/
+
+/-- Command-line options. -/
+structure Opts where
+  /-- Executables to scan. -/
+  exes : List Exe := []
+  /-- Project prefixes given with `--project`. -/
+  project : List Name := []
+  /-- Interpreter prefixes given with `--run`. -/
+  run : List Name := []
+  /-- Allowlist given with `--allow` (`none`: the built-in one). -/
+  allow : Option (List Name) := none
+  /-- Extra search-path directories. -/
+  search : List System.FilePath := []
+  /-- Directory of the roots' `.olean`s. -/
+  oleanDir : System.FilePath := ".lake/build/lib/lean"
+  /-- List every violation. -/
+  verbose : Bool := false
+  /-- Run the synthetic self-test. -/
+  selftest : Bool := false
+  /-- C-API libraries given with `--ffi` (name, root modules). -/
+  ffi : List (String × List Name) := []
+  /-- The C-API policy file (`none`: the built-in `SRC/TOOLS/capscan-ffi-policy.txt`). -/
+  policy : Option System.FilePath := none
+  /-- Print the policy the C-API exports currently need, instead of judging. -/
+  emitPolicy : Bool := false
+
+/-- Parse the command line. -/
+def parseArgs : List String → Opts → Except String Opts
+  | [], o => .ok o
+  | "--selftest" :: r, o => parseArgs r { o with selftest := true }
+  | "--verbose" :: r, o => parseArgs r { o with verbose := true }
+  | "--exe" :: a :: r, o =>
+    match a.splitOn "=" with
+    | [n, m] => parseArgs r { o with exes := o.exes ++ [⟨n, m.toName⟩] }
+    | _ => .error s!"--exe expects NAME=MODULE, got {a}"
+  | "--project" :: a :: r, o => parseArgs r { o with project := o.project ++ [a.toName] }
+  | "--run" :: a :: r, o => parseArgs r { o with run := o.run ++ [a.toName] }
+  | "--allow" :: a :: r, o => parseArgs r { o with allow := some ((o.allow.getD []) ++ [a.toName]) }
+  | "--search" :: a :: r, o => parseArgs r { o with search := o.search ++ [(a : System.FilePath)] }
+  | "--olean-dir" :: a :: r, o => parseArgs r { o with oleanDir := a }
+  | "--ffi" :: a :: r, o =>
+    match a.splitOn "=" with
+    | [n, ms] => parseArgs r { o with ffi := o.ffi ++ [(n, (ms.splitOn ",").map String.toName)] }
+    | _ => .error s!"--ffi expects NAME=MODULE,MODULE…, got {a}"
+  | "--policy" :: a :: r, o => parseArgs r { o with policy := some a }
+  | "--emit-policy" :: r, o => parseArgs r { o with emitPolicy := true }
+  | a :: _, _ => .error s!"unknown argument {a}"
+
+/-- The olean of module `m` under `dir`. -/
+def oleanPath (dir : System.FilePath) (m : Name) : System.FilePath :=
+  (m.components.foldl (fun p c => p / c.toString) dir).addExtension "olean"
+
+/-- Scan one executable: import its root, build the graph, check. -/
+def scanExe (cfg : Config) (e : Exe) : IO Result := do
+  let env ← importModules #[{ module := e.root }] {} (loadExts := false)
+  let cfg := { cfg with deps := ← depModules cfg env }
+  -- `@[export]`s are entry points too: C code (e.g. the Tk shim's dispatch) calls them
+  let roots := #[`main] ++ startupRoots cfg env ++ (exportsOf cfg env).map (·.2)
+  let r := check cfg (graphOf cfg env roots) roots
+  return r
+
+/-- Print one executable's result. -/
+def report (cfg : Config) (verbose : Bool) (e : Exe) (r : Result) : IO Unit := do
+  let allowed := cfg.allow.map (·.1)
+  let mods := r.violations.foldl (fun (acc : Array Name) v =>
+    if acc.contains v.module then acc else acc.push v.module) #[]
+  let listedMods := mods.filter allowed.contains
+  let unlisted := r.violations.filter (!allowed.contains ·.module)
+  IO.println s!"capscan {e.name} ({e.root}): {r.reached} reachable constants, \
+    {r.violations.size} violations ({unlisted.size} not allowlisted), \
+    {listedMods.size} allowlisted modules still violating; dependency code: {r.depReached} \
+    reachable constants in {r.depModsReached} of {r.depMods} dependency modules, judged like \
+    project code outside Run (pure @[extern]s are primitives, initialisers are roots)"
+  for m in mods do
+    let vs := r.violations.filter (·.module == m)
+    let tag := if allowed.contains m then "allowlisted" else "VIOLATION"
+    IO.println s!"  [{tag}] {m}: {vs.size}"
+    let shown := if verbose || !allowed.contains m then vs else #[]
+    for v in shown do
+      let c := (privateToUserName? v.const).getD v.const
+      IO.println s!"      {c} → {v.target} ({v.why})"
+    if 0 < shown.size && shown.size < vs.size then IO.println s!"      … {vs.size - shown.size} more (--verbose)"
+
+/-- The C-API library's root modules, read from `lakefile.lean`'s `def ffiModules` (the line
+after it lists them as backquoted names), so the scan and `lake build macosFfi` cannot drift. -/
+def lakefileFfiModules : IO (Except String (List Name)) := do
+  let text ← IO.FS.readFile "lakefile.lean"
+  let ls := (text.splitOn "\n").toArray
+  let some i := ls.findIdx? (·.startsWith "def ffiModules") | return .error "lakefile.lean: no `def ffiModules`"
+  let body := ls[i + 1]?.getD ""
+  let ms := ((body.splitOn "`").drop 1).filterMap fun w =>
+    let n := (w.takeWhile fun c => c.isAlphanum || c == '.' || c == '_').toString
+    if n.isEmpty then none else some n.toName
+  return if ms.isEmpty then .error "lakefile.lean: `ffiModules` lists no module" else .ok ms
+
+/-- Scan one C-API library: import its roots into one environment, find its `@[export]`s, and
+compute the capability classes each reaches (plus `[init:NAME]` for the initialisers). -/
+def scanFfi (cfg : Config) (name : String) (mods : List Name) : IO (Array ExportUse) := do
+  let env ← importModules (mods.toArray.map ({ module := · })) {} (loadExts := false)
+  let cfg := { cfg with deps := ← depModules cfg env }
+  let exps := exportsOf cfg env
+  let inits := startupRoots cfg env
+  let g := graphOf cfg env (exps.map (·.2) ++ inits)
+  let uses := exps.map fun (s, n) => { sym := s, const := n, caps := capsOf cfg g #[n] }
+  return uses.push { sym := s!"[init:{name}]", const := .anonymous, caps := capsOf cfg g inits }
+
+/-- The policy line an export needs now (`--emit-policy`). -/
+def policyLine (u : ExportUse) : String :=
+  let cs := if u.caps.isEmpty then "-" else " ".intercalate (u.caps.map (·.1)).toList
+  s!"{u.sym} {cs}"
+
+/-- Entry point. -/
+def run (args : List String) : IO UInt32 := do
+  let o ← match parseArgs args {} with
+    | .ok o => pure o
+    | .error e => do IO.eprintln s!"capscan: {e}"; return 2
+  if o.selftest then
+    return if (← selftest) == 0 then 0 else 1
+  -- `--exe`/`--ffi` replace the built-in targets (and the built-in allowlist and policy)
+  let custom := !o.exes.isEmpty || !o.ffi.isEmpty
+  let exes := if custom then o.exes else shippedExes
+  let ffis ← if custom then pure o.ffi else
+    match ← lakefileFfiModules with
+    | .ok ms => pure [("LeanPdfFfi", ms)]
+    | .error e => do IO.eprintln s!"capscan: {e}"; return 2
+  let cfg : Config := {
+    project := if o.project.isEmpty then `LeanPdf :: shippedExes.map (·.root) else o.project
+    run := if o.run.isEmpty then runPrefixes else o.run
+    allow := match o.allow with
+      | some l => l.map (·, "--allow")
+      | none => if custom then [] else allowlist }
+  initSearchPath (← findSysroot) o.search
+  let t0 ← IO.monoMsNow
+  let mut rs : Array (String × Result) := #[]
+  let mut complete := true
+  for e in exes do
+    let p := oleanPath o.oleanDir e.root
+    unless ← p.pathExists do
+      IO.println s!"capscan {e.name}: SKIPPED, {p} not built (lake build +{e.root})"
+      complete := false
+      continue
+    let r ← scanExe cfg e
+    report cfg o.verbose e r
+    rs := rs.push (e.name, r)
+  -- the C-API libraries: every export against its policy line
+  let mut uses : Array ExportUse := #[]
+  let mut ffiComplete := true
+  for (name, mods) in ffis do
+    let missing ← mods.filterM fun m => do return !(← (oleanPath o.oleanDir m).pathExists)
+    unless missing.isEmpty do
+      IO.println s!"capscan {name}: SKIPPED, {missing} not built (lake build {name})"
+      ffiComplete := false
+      continue
+    let us ← scanFfi cfg name mods
+    let nCaps := (us.filter (!·.caps.isEmpty)).size
+    IO.println s!"capscan {name} ({mods}): {us.size - 1} @[export]s + initialisers, \
+      {nCaps} reaching a capability"
+    uses := uses ++ us
+  if o.emitPolicy then
+    for u in uses do IO.println (policyLine u)
+    return 0
+  let polPath := o.policy.getD "SRC/TOOLS/capscan-ffi-policy.txt"
+  let pol ← if ffis.isEmpty then pure [] else do
+    let text ← try IO.FS.readFile polPath catch e => do
+      IO.eprintln s!"capscan: cannot read the C-API policy {polPath}: {e}"; return 2
+    match parsePolicy text with
+    | .ok p => pure p
+    | .error e => do IO.eprintln s!"capscan: {polPath}: {e}"; return 2
+  let pv := judgePolicy uses pol ffiComplete
+  for u in uses do
+    if u.caps.isEmpty then continue
+    let ws := ", ".intercalate (u.caps.map fun (c, w) => s!"{c} (e.g. {w})").toList
+    IO.println s!"  {u.sym}{if u.const.isAnonymous then "" else s!" ({u.const})"}: {ws}"
+  for s in pv.unlisted do
+    IO.println s!"  [POLICY] {s}: @[export] with no line in {polPath} (needs: \
+      {(uses.find? (·.sym == s)).map policyLine |>.getD s})"
+  for (s, c) in pv.excess do
+    let w := (uses.find? (·.sym == s)).bind (·.caps.find? (·.1 == c)) |>.map (·.2) |>.getD .anonymous
+    IO.println s!"  [POLICY] {s}: reaches {c} (via {w}), not allowed by its line"
+  for (s, c) in pv.stale do
+    if c == "(no such export)" then
+      IO.println s!"  [POLICY] {s}: STALE policy line, no such export (remove it)"
+    else
+      IO.println s!"  [POLICY] {s}: STALE policy class {c}, no longer reached (remove it)"
+  let v := judge cfg rs complete
+  for (m, k) in v.listed do
+    let task := (cfg.allow.find? (·.1 == m)).map (·.2) |>.getD ""
+    IO.println s!"  allowlist {m} ({task}): {k} violations{if k == 0 then (if complete then " — STALE, remove it" else " (not judged: an executable was skipped)") else ""}"
+  let ms := (← IO.monoMsNow) - t0
+  let allDone := complete && ffiComplete
+  if !allDone then
+    IO.println "capscan: incomplete (a target was skipped); stale entries not judged"
+  if v.ok && pv.ok then
+    IO.println s!"capscan: OK ({rs.size} executables, {v.listed.size} allowlisted modules; \
+      {ffis.length} C-API libraries, {uses.size} exports+initialisers within {polPath}; {ms} ms)"
+    return (if allDone then 0 else 2)
+  else
+    IO.println s!"capscan: FAILED: {v.unlisted.size} violations outside the allowlist, \
+      {v.stale.size} stale allowlist entries; C API: {pv.unlisted.size} exports without a \
+      policy line, {pv.excess.size} capabilities beyond the policy, {pv.stale.size} stale \
+      policy entries ({ms} ms)"
+    return 1
+
+end Capscan
+
+/-- Entry point of `lake env lean --run SRC/LEAN/TOOLS/capscan.lean`. -/
+def main (args : List String) : IO UInt32 := Capscan.run args

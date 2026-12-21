@@ -1,0 +1,193 @@
+# C-API effect policy (task 18.4; SRC/LEAN/TOOLS/capscan.lean, module doc "The C API"; SRC/DOC/safety.md §2.6).
+#
+# One line per @[export] of the LeanPdfFfi library (lakefile.lean `ffiModules`, linked into
+# LeanPdf.app as libleanpdfffi.a), plus `[init:LeanPdfFfi]` for its module initialisers:
+#   C_SYMBOL CLASS...      the capability classes the export may reach
+#   C_SYMBOL -             it may reach none
+# capscan finds the exports by attribute, computes every capability primitive reachable from each
+# (in any module, LeanPdf.Shell.Run.* included: an export is called straight from C, with no
+# reference monitor in front of it) and fails when an export has no line, reaches a class not on
+# its line, or a line names a class no longer reached or an export that no longer exists.
+# `lake env lean --run SRC/LEAN/TOOLS/capscan.lean --emit-policy` prints the lines the code needs now;
+# copy a changed line here only after reviewing why the effect is needed.
+#
+# Classes: fs (IO.FS.*: files, handles, directories), fs.query (System.FilePath.pathExists/isDir/
+# metadata, Handle.isTty), env (IO.getEnv), self-path (IO.appPath/appDir/currentDir), spawn
+# (IO.Process.spawn/output/run/Child.*: start, talk to, kill and wait for a child), process (other
+# IO.Process), exit, stdio (stdio handles, IO.print*, IO.FS.Stream.* incl. a child's pipes), clock
+# (monotonic and wall clock, sleep), random, net (Std.Net/Http, TCP/UDP/DNS), async, and
+# extern:NAME for an own @[extern] (our C code) or any other effectful library extern.
+#
+# Reachability is static (values, implemented_by, _unsafe_rec): a closure stored in the document
+# handle (the worker session's reader and kill tasks) is attributed to the export that builds it
+# (open_bytes / open_file), not to the later export that runs it (raise, shutdown, submit).
+
+# Document layer (SRC/LEAN/CODE/LeanPdf/Shell/Ffi/V2.lean). open_bytes: reads HOME, LEANPDF_SUBST_FONTS and
+# the font directories (env, fs, fs.query) for the worker's start config, resolves `worker` next
+# to the executable or against the current directory (self-path, fs.query), and starts the
+# worker session: spawn, pipes, kill and wait (spawn), the stop report on our stderr
+# (stdio, Worker.reportStop), deadlines (clock).
+# open_file adds the capped read of the C-passed path (fs) and then calls open_bytes.
+leanpdf_lean_doc_open_bytes clock env fs fs.query self-path spawn stdio
+leanpdf_lean_doc_open_file clock env fs fs.query self-path spawn stdio
+# Request scheduling against the session's deadline clock; submit delivers through the C callback.
+leanpdf_lean_doc_raise clock
+leanpdf_lean_doc_shutdown clock
+leanpdf_lean_doc_submit clock extern:LeanPdf.Shell.Ffi.V2.deliver
+# submit_region (task 16.11): a region request through the same queue, deadline and delivery as submit.
+leanpdf_lean_doc_submit_region clock extern:LeanPdf.Shell.Ffi.V2.deliver
+# TESTS ONLY (SRC/NATIVE/macos/tests/core_test.c): in-process render with the substitute fonts found on this
+# system (env, fs, fs.query); stdio: Fonts.loadSubstFonts's warnings on stderr.
+leanpdf_lean_doc_test_render env fs fs.query stdio
+# Marks (SRC/LEAN/CODE/LeanPdf/Shell/FfiMarks.lean): the annotation /M date and the XFDF date (wall clock).
+leanpdf_marks_lean_preview clock
+leanpdf_marks_lean_save_build clock
+leanpdf_marks_lean_xfdf_export clock
+
+# Every other export is pure computation over its arguments (view geometry, zoom, toolbar, marks,
+# selection, sidebar, flat result encoding) and the initialisers reach nothing.
+leanpdf_lean_action_describe -
+leanpdf_lean_attachment_size_after -
+leanpdf_lean_attachment_target_problem -
+leanpdf_lean_doc_bytes -
+leanpdf_lean_doc_cancel -
+leanpdf_lean_doc_flags -
+leanpdf_lean_doc_layers_toggle -
+leanpdf_lean_doc_open_settings -
+leanpdf_lean_doc_page_count -
+leanpdf_lean_doc_page_geom -
+leanpdf_lean_doc_page_size -
+leanpdf_lean_doc_thumb -
+leanpdf_lean_error_text -
+leanpdf_lean_identity_line -
+leanpdf_lean_sidebar_available -
+leanpdf_lean_sidebar_constants -
+leanpdf_lean_sidebar_on_load -
+leanpdf_lean_sidebar_pick -
+leanpdf_lean_sidebar_thumb_evict -
+leanpdf_lean_sidebar_thumb_layout -
+leanpdf_lean_sidebar_thumb_scale -
+leanpdf_lean_sidebar_thumbs_wanted -
+leanpdf_lean_sidebar_tree -
+leanpdf_lean_view_actions -
+leanpdf_lean_view_app_strings -
+leanpdf_lean_view_cap_zoom -
+leanpdf_lean_view_choice_modes -
+leanpdf_lean_view_choices -
+leanpdf_lean_view_commands -
+leanpdf_lean_view_constants -
+leanpdf_lean_view_cursor_for -
+leanpdf_lean_view_fit_zoom -
+leanpdf_lean_view_history -
+leanpdf_lean_view_hit_of -
+leanpdf_lean_view_keys -
+leanpdf_lean_view_layout -
+leanpdf_lean_view_menubar -
+leanpdf_lean_view_mode_tool -
+leanpdf_lean_view_overflow -
+leanpdf_lean_view_page_at -
+leanpdf_lean_view_page_entry -
+leanpdf_lean_view_page_field -
+leanpdf_lean_view_page_text -
+leanpdf_lean_view_pages_in_band -
+# tiling / tiles (task 16.10): pure tile geometry.
+leanpdf_lean_view_tiles -
+leanpdf_lean_view_tiling -
+leanpdf_lean_view_pct_zoom -
+leanpdf_lean_view_pixel_size -
+leanpdf_lean_view_quant -
+leanpdf_lean_view_reanchor -
+leanpdf_lean_view_rotate -
+leanpdf_lean_view_spread -
+leanpdf_lean_view_states -
+leanpdf_lean_view_step_in -
+leanpdf_lean_view_step_out -
+leanpdf_lean_view_to_screen -
+leanpdf_lean_view_toolbar -
+leanpdf_lean_view_wheel_step -
+leanpdf_lean_view_zoom_label -
+leanpdf_lean_view_zoom_parse -
+leanpdf_lean_view_zoom_pct -
+leanpdf_lean_view_zoom_presets -
+leanpdf_lean_view_zoom_steps -
+leanpdf_lean_view_zoom_with -
+leanpdf_marks_lean_add_comment -
+leanpdf_marks_lean_add_free_text -
+leanpdf_marks_lean_add_highlight -
+leanpdf_marks_lean_add_ink -
+leanpdf_marks_lean_add_note -
+leanpdf_marks_lean_add_stroke -
+leanpdf_marks_lean_begin_group -
+leanpdf_marks_lean_bubble_kind -
+leanpdf_marks_lean_bubble_layout -
+leanpdf_marks_lean_bubble_place -
+leanpdf_marks_lean_changed_question -
+leanpdf_marks_lean_close_goes_on -
+leanpdf_marks_lean_create -
+leanpdf_marks_lean_default_target -
+leanpdf_marks_lean_delete -
+leanpdf_marks_lean_dialog_buttons -
+leanpdf_marks_lean_dialog_dir -
+leanpdf_marks_lean_disk_state -
+leanpdf_marks_lean_end_group -
+leanpdf_marks_lean_error_text -
+leanpdf_marks_lean_escape_closes -
+leanpdf_marks_lean_hit_at -
+leanpdf_marks_lean_import_status -
+leanpdf_marks_lean_list -
+# move_note, note_event, note_mode, note_glyph (tasks 16.2-16.5): pure store edits and the note-editor machine.
+leanpdf_marks_lean_move_note -
+leanpdf_marks_lean_note_event -
+leanpdf_marks_lean_note_glyph -
+leanpdf_marks_lean_note_mode -
+leanpdf_marks_lean_note_anchor -
+leanpdf_marks_lean_note_close -
+leanpdf_marks_lean_one_line -
+leanpdf_marks_lean_opened_overwrite_question -
+leanpdf_marks_lean_output_ceiling -
+leanpdf_marks_lean_output_estimate -
+leanpdf_marks_lean_overwrite_question -
+leanpdf_marks_lean_page_count -
+leanpdf_marks_lean_recolor -
+leanpdf_marks_lean_replace_question -
+leanpdf_marks_lean_route -
+leanpdf_marks_lean_saved_status -
+leanpdf_marks_lean_seal -
+leanpdf_marks_lean_set_opacity -
+leanpdf_marks_lean_set_rgb -
+leanpdf_marks_lean_set_size -
+leanpdf_marks_lean_set_text -
+leanpdf_marks_lean_state -
+leanpdf_marks_lean_target_problem -
+leanpdf_marks_lean_tmp_name -
+leanpdf_marks_lean_tool_params -
+leanpdf_marks_lean_translate -
+leanpdf_marks_lean_ui_step -
+leanpdf_marks_lean_undo_redo -
+leanpdf_marks_lean_unsaved_answer -
+leanpdf_marks_lean_unsaved_question -
+leanpdf_marks_lean_with_ext -
+leanpdf_marks_lean_write_problem -
+leanpdf_marks_lean_xfdf_estimate -
+leanpdf_marks_lean_xfdf_import -
+leanpdf_marks_lean_xfdf_target -
+leanpdf_select_lean_allowance_spend -
+leanpdf_select_lean_allowance_start -
+leanpdf_select_lean_bands -
+leanpdf_select_lean_cell_count -
+leanpdf_select_lean_copy -
+leanpdf_select_lean_count -
+leanpdf_select_lean_drag -
+leanpdf_select_lean_find -
+leanpdf_select_lean_find_doc -
+leanpdf_select_lean_line_at -
+leanpdf_select_lean_link_at -
+leanpdf_select_lean_link_describe -
+leanpdf_select_lean_nearest -
+leanpdf_select_lean_next_hit -
+leanpdf_select_lean_norm_query -
+leanpdf_select_lean_over_text -
+leanpdf_select_lean_page_new -
+leanpdf_select_lean_range_boxes -
+leanpdf_select_lean_word_at -
+[init:LeanPdfFfi] -

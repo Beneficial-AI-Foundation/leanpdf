@@ -1,0 +1,899 @@
+/*
+ * core_test.c — end-to-end test of the C API v2 (task 11.3a1) on the goldens under
+ * SRC/TEST/golden/, through the real confined worker.
+ *
+ *   core_test WORKER GOLDEN_DIR      (SRC/NATIVE/macos/tests/run.sh passes .lake/build/bin/worker and
+ *                                     SRC/TEST/golden)
+ *
+ * Headless: no window, no AppKit. Every callback runs on a private serial dispatch queue and
+ * signals a semaphore the main thread waits on (with a timeout, so a lost callback fails the
+ * test instead of hanging it). Exit status 0 iff every check passed.
+ */
+#include "../leanpdf_core.h"
+
+#include <dispatch/dispatch.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+static int checks = 0, failures = 0;
+
+#define CHECK(cond, ...) do { \
+    checks++; \
+    if (!(cond)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } \
+} while (0)
+
+static const char *worker;
+static const char *golden;
+static dispatch_queue_t q;
+
+static double now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+}
+
+static char *path_of(const char *rel) {
+    size_t n = strlen(golden) + strlen(rel) + 2;
+    char *p = malloc(n);
+    snprintf(p, n, "%s/%s", golden, rel);
+    return p;
+}
+
+static uint8_t *read_all(const char *path, size_t *len) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *b = malloc(n > 0 ? (size_t)n : 1);
+    *len = fread(b, 1, (size_t)n, f);
+    fclose(f);
+    return b;
+}
+
+/* What a callback reports back to the waiting test. */
+typedef struct {
+    dispatch_semaphore_t done;
+    leanpdf_request_id id;
+    leanpdf_status status;
+    char error[512];
+    void *result;
+    int calls;
+} reply;
+
+static void reply_init(reply *r) {
+    memset(r, 0, sizeof *r);
+    r->done = dispatch_semaphore_create(0);
+}
+
+static void got(void *ctx, leanpdf_request_id id, leanpdf_status st, const char *err, void *res) {
+    reply *r = ctx;
+    r->id = id;
+    r->status = st;
+    r->result = res;
+    r->calls++;
+    if (err) snprintf(r->error, sizeof r->error, "%s", err);
+    dispatch_semaphore_signal(r->done);
+}
+
+static void on_image(void *c, leanpdf_request_id i, leanpdf_status s, const char *e, leanpdf_image *x) { got(c, i, s, e, x); }
+static void on_index(void *c, leanpdf_request_id i, leanpdf_status s, const char *e, leanpdf_page_index *x) { got(c, i, s, e, x); }
+static void on_links(void *c, leanpdf_request_id i, leanpdf_status s, const char *e, leanpdf_link_list *x) { got(c, i, s, e, x); }
+static void on_outline(void *c, leanpdf_request_id i, leanpdf_status s, const char *e, leanpdf_outline *x) { got(c, i, s, e, x); }
+static void on_labels(void *c, leanpdf_request_id i, leanpdf_status s, const char *e, leanpdf_label_list *x) { got(c, i, s, e, x); }
+static void on_atts(void *c, leanpdf_request_id i, leanpdf_status s, const char *e, leanpdf_attachment_list *x) { got(c, i, s, e, x); }
+static void on_bytes(void *c, leanpdf_request_id i, leanpdf_status s, const char *e, leanpdf_bytes *x) { got(c, i, s, e, x); }
+static void on_layers(void *c, leanpdf_request_id i, leanpdf_status s, const char *e, leanpdf_layers *x) { got(c, i, s, e, x); }
+
+/* Waits for the callback (at most `ms`); 0 when it came. */
+static int wait_for(reply *r, long ms) {
+    return dispatch_semaphore_wait(r->done, dispatch_time(DISPATCH_TIME_NOW, ms * 1000000L)) == 0 ? 0 : -1;
+}
+
+static leanpdf_document *open_golden(const char *rel, const leanpdf_open_options *o) {
+    char *p = path_of(rel);
+    size_t len = 0;
+    uint8_t *b = read_all(p, &len);
+    char *err = NULL;
+    leanpdf_document *d = b ? leanpdf_doc_open_bytes(b, len, o, &err) : NULL;
+    if (!d) printf("open %s failed: %s\n", p, err ? err : "(cannot read)");
+    free(err);
+    free(b);
+    free(p);
+    return d;
+}
+
+/* Renders `page` of `d` through the worker and in process (leanpdf_test_render_sync, the same
+   renderer call) and checks the two images are equal byte for byte. */
+static void check_render_equal(leanpdf_document *d, const char *name, size_t page, uint32_t num,
+                               uint32_t den, unsigned rot) {
+    reply r;
+    reply_init(&r);
+    leanpdf_request_id id = leanpdf_doc_render(d, page, num, den, rot, NULL, LEANPDF_PRIO_CURRENT,
+                                               q, on_image, &r);
+    CHECK(id > 0, "render id");
+    CHECK(wait_for(&r, 30000) == 0, "render callback");
+    CHECK(r.status == LEANPDF_STATUS_OK && r.id == id, "%s p%zu render status %d (%s)", name, page,
+          r.status, r.error);
+    char *err = NULL;
+    leanpdf_image *b = leanpdf_test_render_sync(d, page, num, den, rot, &err);
+    CHECK(b != NULL, "%s p%zu in-process render: %s", name, page, err ? err : "");
+    leanpdf_image *a = r.result;
+    if (a && b) {
+        CHECK(a->width == b->width && a->height == b->height && a->stride == b->stride,
+              "%s p%zu sizes %zux%zu vs %zux%zu", name, page, a->width, a->height, b->width, b->height);
+        CHECK(a->width == b->width && a->height == b->height &&
+                  memcmp(a->rgba, b->rgba, 4 * a->width * a->height) == 0,
+              "%s p%zu rot %u: worker render equals the in-process render byte for byte", name, page, rot);
+        printf("render %s p%zu at %u/%u rot %u: %zux%zu, worker == in-process\n", name, page, num, den,
+               rot, a->width, a->height);
+    }
+    leanpdf_free_image(a);
+    leanpdf_free_image(b);
+    free(err);
+}
+
+/* ---- open from bytes, page count and size; the worker's render equals the in-process one
+   (task 11.3c1: replaces the comparison with the retired v1 synchronous render) ---- */
+static void test_render_equal(void) {
+    leanpdf_document *d = open_golden("text/latin.pdf", NULL);
+    CHECK(d != NULL, "open latin.pdf from bytes");
+    if (!d) return;
+    CHECK(leanpdf_doc_page_count(d) >= 1, "page count %zu", leanpdf_doc_page_count(d));
+    double w = 0, h = 0;
+    CHECK(leanpdf_doc_page_size(d, 0, &w, &h) == 0 && w > 0 && h > 0, "page size %gx%g", w, h);
+    CHECK(leanpdf_doc_page_size(d, 100000, &w, &h) == -1, "page size out of range");
+
+    check_render_equal(d, "latin.pdf", 0, 3, 2, 0);
+    check_render_equal(d, "latin.pdf", 0, 1, 1, 1);
+
+    /* The test render's own error path. */
+    char *err = NULL;
+    CHECK(leanpdf_test_render_sync(d, 9999, 1, 1, 0, &err) == NULL && err != NULL,
+          "in-process render of a bad page -> error");
+    free(err);
+
+    /* Bad arguments are delivered as errors, not crashes. */
+    reply r;
+    reply_init(&r);
+    leanpdf_doc_render(d, 0, 0, 1, 0, NULL, 0, q, on_image, &r);
+    CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_ERROR, "zero zoom -> error (%s)", r.error);
+    reply_init(&r);
+    leanpdf_doc_render(d, 9999, 1, 1, 0, NULL, 0, q, on_image, &r);
+    CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_ERROR, "bad page -> error (%s)", r.error);
+    CHECK(leanpdf_doc_render(NULL, 0, 1, 1, 0, NULL, 0, q, on_image, &r) == 0, "NULL doc -> 0");
+    leanpdf_doc_release(d);
+}
+
+/* Renders the whole of `page` through the worker (NULL on failure). */
+static leanpdf_image *render_whole(leanpdf_document *d, size_t page, uint32_t num, uint32_t den,
+                                   unsigned rot) {
+    reply r;
+    reply_init(&r);
+    leanpdf_doc_render(d, page, num, den, rot, NULL, LEANPDF_PRIO_CURRENT, q, on_image, &r);
+    if (wait_for(&r, 30000) != 0 || r.status != LEANPDF_STATUS_OK) return NULL;
+    return r.result;
+}
+
+/* Requests the window (x, y, w, h) and waits for its callback; the reply's status and image. */
+static leanpdf_image *region(leanpdf_document *d, size_t page, uint32_t num, uint32_t den,
+                             unsigned rot, uint64_t x, uint64_t y, uint64_t w, uint64_t h,
+                             int prio, reply *r) {
+    reply_init(r);
+    leanpdf_request_id id = leanpdf_doc_render_region(d, page, num, den, rot, x, y, w, h, NULL,
+                                                      prio, q, on_image, r);
+    CHECK(id > 0, "region id");
+    CHECK(wait_for(r, 30000) == 0 && r->calls == 1 && r->id == id, "region callback");
+    return r->status == LEANPDF_STATUS_OK ? r->result : NULL;
+}
+
+/* Whether `t` is the window (x, y) of `whole`, `t`'s size. */
+static int is_crop(const leanpdf_image *whole, const leanpdf_image *t, uint64_t x, uint64_t y) {
+    if (x + t->width > whole->width || y + t->height > whole->height) return 0;
+    for (size_t j = 0; j < t->height; j++)
+        if (memcmp(t->rgba + j * t->stride, whole->rgba + (y + j) * whole->stride + 4 * x,
+                   4 * t->width) != 0)
+            return 0;
+    return 1;
+}
+
+/* ---- task 16.11: region renders (tiles of leanpdf_view_tiles' grid) equal the crop of the
+   whole render; refused windows; cancel ---- */
+static void test_region(void) {
+    leanpdf_document *d = open_golden("text/latin.pdf", NULL);
+    CHECK(d != NULL, "open latin.pdf");
+    if (!d) return;
+    for (unsigned rot = 0; rot < 2; rot++) {
+        leanpdf_image *whole = render_whole(d, 0, 2, 1, rot);
+        CHECK(whole != NULL, "whole render at 200 %% rot %u", rot);
+        if (!whole) continue;
+        /* Every 512-pixel tile of the page image (the last row and column clipped), as
+           leanpdf_view_tiles lays them out. */
+        int tiles = 0, equal = 0, sized = 0;
+        for (uint64_t y = 0; y < whole->height; y += 512)
+            for (uint64_t x = 0; x < whole->width; x += 512) {
+                uint64_t w = whole->width - x < 512 ? whole->width - x : 512;
+                uint64_t h = whole->height - y < 512 ? whole->height - y : 512;
+                reply r;
+                leanpdf_image *t = region(d, 0, 2, 1, rot, x, y, w, h, LEANPDF_PRIO_CURRENT, &r);
+                tiles++;
+                if (t) {
+                    sized += t->width == w && t->height == h && t->stride == 4 * w;
+                    equal += is_crop(whole, t, x, y);
+                } else {
+                    printf("region (%llu, %llu, %llu, %llu) rot %u: status %d (%s)\n",
+                           (unsigned long long)x, (unsigned long long)y, (unsigned long long)w,
+                           (unsigned long long)h, rot, r.status, r.error);
+                }
+                leanpdf_free_image(t);
+            }
+        CHECK(tiles > 4 && sized == tiles, "rot %u: %d of %d tiles have the asked size", rot,
+              sized, tiles);
+        CHECK(tiles > 4 && equal == tiles, "rot %u: %d of %d tiles equal the crop of the whole render",
+              rot, equal, tiles);
+        printf("region latin.pdf p0 at 2/1 rot %u: %zux%zu, %d tiles == crop\n", rot,
+               whole->width, whole->height, equal);
+
+        /* Refused: past the page (right, below), too large, empty. */
+        reply r;
+        CHECK(region(d, 0, 2, 1, rot, whole->width - 10, 0, 20, 20, 0, &r) == NULL &&
+                  r.status == LEANPDF_STATUS_ERROR && strstr(r.error, "outside") != NULL,
+              "a window past the right edge -> error (%s)", r.error);
+        CHECK(region(d, 0, 2, 1, rot, 0, whole->height, 1, 1, 0, &r) == NULL &&
+                  r.status == LEANPDF_STATUS_ERROR,
+              "a window below the page -> error (%s)", r.error);
+        CHECK(region(d, 0, 2, 1, rot, 0, 0, 1025, 1024, 0, &r) == NULL &&
+                  r.status == LEANPDF_STATUS_ERROR,
+              "a window of 1025 x 1024 pixels -> error (%s)", r.error);
+        CHECK(region(d, 0, 2, 1, rot, 0, 0, UINT64_MAX, UINT64_MAX, 0, &r) == NULL &&
+                  r.status == LEANPDF_STATUS_ERROR,
+              "a huge window -> error (%s)", r.error);
+        CHECK(region(d, 0, 2, 1, rot, 0, 0, 0, 10, 0, &r) == NULL &&
+                  r.status == LEANPDF_STATUS_ERROR,
+              "an empty window -> error (%s)", r.error);
+        /* 2^20 pixels is the largest window. */
+        leanpdf_image *big = region(d, 0, 2, 1, rot, 0, 0, 1024, 1024, 0, &r);
+        CHECK(big != NULL && big->width == 1024 && big->height == 1024 && is_crop(whole, big, 0, 0),
+              "a 1024 x 1024 window equals the crop (%s)", r.error);
+        leanpdf_free_image(big);
+        leanpdf_free_image(whole);
+    }
+    /* Bad arguments, as for a render. */
+    reply r;
+    CHECK(region(d, 0, 0, 1, 0, 0, 0, 8, 8, 0, &r) == NULL && r.status == LEANPDF_STATUS_ERROR,
+          "zero zoom -> error (%s)", r.error);
+    CHECK(region(d, 9999, 1, 1, 0, 0, 0, 8, 8, 0, &r) == NULL && r.status == LEANPDF_STATUS_ERROR,
+          "bad page -> error (%s)", r.error);
+    CHECK(region(d, 0, 1, 1, 4, 0, 0, 8, 8, 0, &r) == NULL && r.status == LEANPDF_STATUS_ERROR,
+          "rotation 4 -> error (%s)", r.error);
+    CHECK(leanpdf_doc_render_region(NULL, 0, 1, 1, 0, 0, 0, 8, 8, NULL, 0, q, on_image, &r) == 0,
+          "NULL doc -> 0");
+    CHECK(leanpdf_doc_render_region(d, 0, 1, 1, 0, 0, 0, 8, 8, NULL, 0, q, NULL, &r) == 0,
+          "NULL callback -> 0");
+    leanpdf_doc_release(d);
+
+    /* Cancel: a stalled region (the worker sleeps before each render) is cancelled. */
+    leanpdf_open_options o = { .deadline_ms = 20000, .test_stall_ms = 3000 };
+    d = open_golden("text/latin.pdf", &o);
+    CHECK(d != NULL, "open latin.pdf with a stall");
+    if (!d) return;
+    reply a;
+    reply_init(&a);
+    double t0 = now_ms();
+    leanpdf_request_id ia = leanpdf_doc_render_region(d, 0, 1, 1, 0, 0, 0, 256, 256, NULL,
+                                                      LEANPDF_PRIO_CURRENT, q, on_image, &a);
+    usleep(400 * 1000);
+    leanpdf_doc_cancel(d, ia);
+    CHECK(wait_for(&a, 10000) == 0 && a.status == LEANPDF_STATUS_CANCELLED && a.calls == 1,
+          "a cancelled region -> CANCELLED (status %d)", a.status);
+    CHECK(now_ms() - t0 < 2500, "cancel did not wait for the stalled region (%.0f ms)", now_ms() - t0);
+    leanpdf_doc_release(d);
+}
+
+/* ---- page geometry (task 11.3c1): exact CropBox and /Rotate, as SRC/TEST/golden/pages/tree.pdf's
+   expected inspector output lists them ---- */
+static int rat_is(leanpdf_rat q, int64_t num, int64_t den) { return q.num == num && q.den == den; }
+
+static double rat_d(leanpdf_rat q) { return (double)q.num / (double)q.den; }
+
+static void test_geom(void) {
+    leanpdf_document *d = open_golden("pages/tree.pdf", NULL);
+    CHECK(d != NULL, "open tree.pdf");
+    if (!d) return;
+    CHECK(leanpdf_doc_page_count(d) == 4, "tree.pdf has 4 pages (%zu)", leanpdf_doc_page_count(d));
+    /* crop [0 0 595.276 841.89] rotate 270; [0 0 300.5 400] 180; [0 0 595.276 841.89] 0;
+       [0 0 612 792] 90 (tree.pdf.expected). */
+    static const int64_t want[4][9] = {
+        { 0, 1, 0, 1, 148819, 250, 84189, 100, 270 },
+        { 0, 1, 0, 1, 601, 2, 400, 1, 180 },
+        { 0, 1, 0, 1, 148819, 250, 84189, 100, 0 },
+        { 0, 1, 0, 1, 612, 1, 792, 1, 90 },
+    };
+    for (size_t p = 0; p < 4 && p < leanpdf_doc_page_count(d); p++) {
+        leanpdf_page_geom g;
+        int rc = leanpdf_doc_page_geom(d, p, &g);
+        CHECK(rc == 0, "page_geom %zu", p);
+        const int64_t *e = want[p];
+        CHECK(rat_is(g.box.llx, e[0], e[1]) && rat_is(g.box.lly, e[2], e[3]) &&
+                  rat_is(g.box.urx, e[4], e[5]) && rat_is(g.box.ury, e[6], e[7]) && g.rotate == e[8],
+              "page %zu geom [%lld/%lld %lld/%lld %lld/%lld %lld/%lld] rot %u", p,
+              (long long)g.box.llx.num, (long long)g.box.llx.den, (long long)g.box.lly.num,
+              (long long)g.box.lly.den, (long long)g.box.urx.num, (long long)g.box.urx.den,
+              (long long)g.box.ury.num, (long long)g.box.ury.den, g.rotate);
+        /* Consistent with the displayed size (/Rotate swaps the sides). */
+        double w = 0, h = 0;
+        double bw = rat_d(g.box.urx) - rat_d(g.box.llx), bh = rat_d(g.box.ury) - rat_d(g.box.lly);
+        leanpdf_doc_page_size(d, p, &w, &h);
+        int swap = g.rotate == 90 || g.rotate == 270;
+        CHECK(fabs((swap ? bh : bw) - w) < 1e-6 && fabs((swap ? bw : bh) - h) < 1e-6,
+              "page %zu size %gx%g vs geom %gx%g rot %u", p, w, h, bw, bh, g.rotate);
+    }
+    printf("geom: tree.pdf pages 0-3 match tree.pdf.expected (crop boxes exact, /Rotate 270 180 0 90)\n");
+    leanpdf_page_geom g;
+    CHECK(leanpdf_doc_page_geom(d, 4, &g) == -1 && g.box.llx.den == 0, "page_geom out of range -> -1, zeroed");
+    CHECK(leanpdf_doc_page_geom(NULL, 0, &g) == -1, "page_geom NULL doc -> -1");
+    CHECK(leanpdf_doc_page_geom(d, 0, NULL) == -1, "page_geom NULL out -> -1");
+
+    /* Rotated pages render the same through the worker and in process, with and without an
+       extra rotation. */
+    check_render_equal(d, "tree.pdf", 1, 1, 2, 0);
+    check_render_equal(d, "tree.pdf", 0, 1, 2, 3);
+    check_render_equal(d, "tree.pdf", 3, 1, 2, 1);
+    leanpdf_doc_release(d);
+}
+
+/* ---- page index non-empty on a text page; in-process requests ---- */
+static void test_text(void) {
+    leanpdf_document *d = open_golden("text/latin.pdf", NULL);
+    if (!d) { CHECK(0, "open latin.pdf"); return; }
+    reply r;
+    reply_init(&r);
+    leanpdf_doc_page_index(d, 0, NULL, LEANPDF_PRIO_CURRENT, q, on_index, &r);
+    CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_OK, "page index (%s)", r.error);
+    leanpdf_page_index *x = r.result;
+    if (x) {
+        CHECK(x->cell_count > 0 && x->line_count > 0, "cells %zu lines %zu", x->cell_count, x->line_count);
+        size_t chars = 0, badline = 0, badbox = 0;
+        for (size_t i = 0; i < x->cell_count; i++) {
+            chars += strlen(x->cells[i].text);
+            if (x->cells[i].line >= x->line_count) badline++;
+            if (!(x->cells[i].box.llx <= x->cells[i].box.urx)) badbox++;
+        }
+        CHECK(chars > 0, "cell text present");
+        CHECK(badline == 0 && badbox == 0, "cells consistent (%zu bad lines, %zu bad boxes)", badline, badbox);
+        printf("page index: %zu cells, %zu lines, first \"%s\"\n", x->cell_count, x->line_count,
+               x->cell_count ? x->cells[0].text : "");
+    }
+    leanpdf_free_page_index(x);
+
+    reply_init(&r);
+    leanpdf_doc_attachments(d, q, on_atts, &r);
+    CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_OK, "attachments (%s)", r.error);
+    leanpdf_attachment_list *al = r.result;
+    CHECK(al && al->count == 0 && al->icon_count == 0, "no attachments in latin.pdf");
+    leanpdf_free_attachments(al);
+
+    reply_init(&r);
+    leanpdf_doc_attachment_bytes(d, 0, q, on_bytes, &r);
+    CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_ERROR, "attachment 0 -> error (%s)", r.error);
+
+    reply_init(&r);
+    leanpdf_doc_layers(d, q, on_layers, &r);
+    CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_OK, "layers (%s)", r.error);
+    leanpdf_layers *ly = r.result;
+    CHECK(ly && ly->count == 0 && ly->initial.known_count == 0, "no layers in latin.pdf");
+    leanpdf_free_layers(ly);
+
+    leanpdf_layers_state st;
+    char *err = NULL;
+    CHECK(leanpdf_layers_toggle(d, NULL, 0, &st, &err) == 0 && st.known_count == 0, "toggle without layers");
+    leanpdf_free_layers_state(&st);
+    free(err);
+
+    /* A page index under an explicit (empty) layers state. */
+    leanpdf_layers_state empty = { 0 };
+    reply_init(&r);
+    leanpdf_doc_page_index(d, 0, &empty, 0, q, on_index, &r);
+    CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_OK, "page index with a layers state (%s)", r.error);
+    leanpdf_free_page_index(r.result);
+    leanpdf_doc_release(d);
+}
+
+/* ---- links, labels and outline on files that have them ---- */
+static void test_nav(void) {
+    leanpdf_document *d = open_golden("pages/outline.pdf", NULL);
+    CHECK(d != NULL, "open outline.pdf");
+    if (d) {
+        reply r;
+        reply_init(&r);
+        leanpdf_doc_outline(d, LEANPDF_PRIO_CURRENT, q, on_outline, &r);
+        CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_OK, "outline (%s)", r.error);
+        leanpdf_outline *o = r.result;
+        CHECK(o && o->count > 0, "outline has items");
+        if (o) {
+            int depth_ok = 1;
+            for (size_t i = 0; i < o->count; i++) {
+                if (i == 0 ? o->items[i].depth != 0 : o->items[i].depth > o->items[i - 1].depth + 1) depth_ok = 0;
+                if (!o->items[i].title || !o->items[i].action.text) depth_ok = 0;
+            }
+            CHECK(depth_ok, "outline depths clamped, strings present");
+            printf("outline: %zu items, first \"%s\" (action %d page %zu)\n", o->count,
+                   o->count ? o->items[0].title : "", o->count ? (int)o->items[0].action.kind : -1,
+                   o->count ? o->items[0].action.page : 0);
+        }
+        leanpdf_free_outline(o);
+        leanpdf_doc_release(d);
+    }
+
+    d = open_golden("pages/tree.pdf", NULL);
+    CHECK(d != NULL, "open tree.pdf");
+    if (!d) return;
+    size_t n = leanpdf_doc_page_count(d), total = 0;
+    for (size_t p = 0; p < n; p++) {
+        reply r;
+        reply_init(&r);
+        leanpdf_doc_links(d, p, LEANPDF_PRIO_VISIBLE, q, on_links, &r);
+        CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_OK, "links of page %zu (%s)", p, r.error);
+        leanpdf_link_list *l = r.result;
+        if (l) {
+            total += l->count;
+            for (size_t i = 0; i < l->count; i++)
+                printf("link p%zu: [%g %g %g %g] kind %d page %zu text \"%s\"\n", p, l->links[i].box.llx,
+                       l->links[i].box.lly, l->links[i].box.urx, l->links[i].box.ury,
+                       (int)l->links[i].action.kind, l->links[i].action.page, l->links[i].action.text);
+        }
+        leanpdf_free_links(l);
+    }
+    CHECK(total > 0, "tree.pdf has links (%zu)", total);
+
+    reply r;
+    reply_init(&r);
+    leanpdf_doc_page_labels(d, q, on_labels, &r);
+    CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_OK, "labels (%s)", r.error);
+    leanpdf_label_list *lb = r.result;
+    CHECK(lb && lb->count == n, "one label per page");
+    if (lb) {
+        size_t named = 0;
+        for (size_t i = 0; i < lb->count; i++) if (lb->labels[i][0]) named++;
+        CHECK(named > 0, "tree.pdf has page labels");
+        printf("labels: %zu pages, first \"%s\"\n", lb->count, lb->count ? lb->labels[0] : "");
+    }
+    leanpdf_free_labels(lb);
+    leanpdf_doc_release(d);
+}
+
+/* ---- open settings (task 11.3c2): generated three-page files, as the Tk smoke case 1s ---- */
+
+/* A three-page PDF whose catalog adds `cat` and whose /Info /Title is `title`, malloc'd. */
+static uint8_t *settings_pdf(const char *cat, const char *title, size_t *len) {
+    char objs[10][256];
+    snprintf(objs[1], 256, "<< /Type /Catalog /Pages 2 0 R %s >>", cat);
+    snprintf(objs[2], 256, "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /MediaBox [0 0 612 792] >>");
+    for (int i = 0; i < 3; i++) {
+        snprintf(objs[3 + i], 256, "<< /Type /Page /Parent 2 0 R /Contents %d 0 R >>", 6 + i);
+        char c[64];
+        snprintf(c, sizeof c, "0.%d g 72 72 %d %d re f", 2 + i, 100 + 60 * i, 100 + 100 * i);
+        snprintf(objs[6 + i], 256, "<< /Length %zu >>\nstream\n%s\nendstream", strlen(c), c);
+    }
+    snprintf(objs[9], 256, "<< /Title (%s) >>", title);
+    size_t cap = 8192, n = 0;
+    char *b = malloc(cap);
+    if (!b) return NULL;
+    long offs[10];
+    n += (size_t)snprintf(b + n, cap - n, "%%PDF-1.7\n");
+    for (int i = 1; i <= 9; i++) {
+        offs[i] = (long)n;
+        n += (size_t)snprintf(b + n, cap - n, "%d 0 obj\n%s\nendobj\n", i, objs[i]);
+    }
+    long x = (long)n;
+    n += (size_t)snprintf(b + n, cap - n, "xref\n0 10\n0000000000 65535 f \n");
+    for (int i = 1; i <= 9; i++) n += (size_t)snprintf(b + n, cap - n, "%010ld 00000 n \n", offs[i]);
+    n += (size_t)snprintf(b + n, cap - n,
+                          "trailer\n<< /Size 10 /Root 1 0 R /Info 9 0 R >>\nstartxref\n%ld\n%%%%EOF\n", x);
+    *len = n;
+    return (uint8_t *)b;
+}
+
+static int open_settings_of(const char *cat, const char *title, leanpdf_open_settings *os) {
+    size_t len = 0;
+    uint8_t *b = settings_pdf(cat, title, &len);
+    char *err = NULL;
+    leanpdf_document *d = b ? leanpdf_doc_open_bytes(b, len, NULL, &err) : NULL;
+    free(b);
+    if (!d) { CHECK(0, "open settings fixture (%s): %s", cat, err ? err : "?"); free(err); return -1; }
+    int rc = leanpdf_doc_open_settings(d, os);
+    CHECK(rc == 0, "leanpdf_doc_open_settings (%s)", cat);
+    leanpdf_doc_release(d);
+    return rc;
+}
+
+static void test_open_settings(void) {
+    leanpdf_open_settings os;
+    CHECK(leanpdf_doc_open_settings(NULL, &os) == -1, "open settings of NULL");
+    /* No settings: the default view, nothing to note. */
+    if (open_settings_of("", "unused", &os) == 0) {
+        CHECK(!os.has_layout && os.scroll == LEANPDF_SCROLL_VERTICAL && os.spread == LEANPDF_SPREAD_NONE &&
+              !os.rtl && os.page_mode == LEANPDF_PAGE_MODE_UNSET && !os.has_dest &&
+              os.zoom.kind == LEANPDF_ZOOM_AUTO && !os.title && os.note_count == 0,
+              "no settings: defaults");
+        leanpdf_free_open_settings(&os);
+    }
+    /* Two pages, page 1 on the right; open at page 3, 150 %, its top-left. */
+    if (open_settings_of("/PageLayout /TwoPageRight /OpenAction [5 0 R /XYZ 0 792 1.5]", "unused", &os) == 0) {
+        CHECK(os.has_layout && os.scroll == LEANPDF_SCROLL_PAGE && os.spread == LEANPDF_SPREAD_EVEN,
+              "TwoPageRight: page scrolling, even spreads (%u, %u)", os.scroll, os.spread);
+        CHECK(os.has_dest && os.dest_page == 2 && os.has_left && os.left.num == 0 && os.has_top &&
+              os.top.num == 792 && os.top.den == 1 && os.zoom.kind == LEANPDF_ZOOM_PERCENT &&
+              os.zoom.pct == 150, "XYZ open action: page %zu zoom %u/%u", os.dest_page,
+              os.zoom.kind, os.zoom.pct);
+        printf("open settings: TwoPageRight + XYZ -> scroll %u spread %u page %zu zoom %u%%\n",
+               os.scroll, os.spread, os.dest_page + 1, os.zoom.pct);
+        leanpdf_free_open_settings(&os);
+    }
+    /* FitH: Page Width, a top and no left. */
+    if (open_settings_of("/PageLayout /TwoColumnLeft /OpenAction [4 0 R /FitH 700]", "unused", &os) == 0) {
+        CHECK(os.scroll == LEANPDF_SCROLL_VERTICAL && os.spread == LEANPDF_SPREAD_ODD &&
+              os.dest_page == 1 && !os.has_left && os.has_top && os.top.num == 700 &&
+              os.zoom.kind == LEANPDF_ZOOM_PAGE_WIDTH, "TwoColumnLeft + FitH");
+        leanpdf_free_open_settings(&os);
+    }
+    /* JavaScript is never run: no destination, a note. */
+    if (open_settings_of("/OpenAction << /S /JavaScript /JS (app.alert\\(1\\)) >>", "unused", &os) == 0) {
+        CHECK(!os.has_dest && os.zoom.kind == LEANPDF_ZOOM_AUTO && os.note_count == 1 &&
+              strstr(os.notes[0], "JavaScript") && strstr(os.notes[0], "not executed"),
+              "JavaScript open action ignored with a note (%s)", os.note_count ? os.notes[0] : "-");
+        if (os.note_count) printf("open settings note: %s\n", os.notes[0]);
+        leanpdf_free_open_settings(&os);
+    }
+    /* Right to left, the outline page mode, the document title. */
+    if (open_settings_of("/PageMode /UseOutlines /ViewerPreferences << /Direction /R2L /DisplayDocTitle true "
+                         "/HideToolbar true /CenterWindow true >>", "Open Settings Test", &os) == 0) {
+        CHECK(os.rtl && os.page_mode == LEANPDF_PAGE_MODE_USE_OUTLINES && os.hide_toolbar &&
+              os.center_window && !os.fit_window && os.display_doc_title && os.title &&
+              strcmp(os.title, "Open Settings Test") == 0, "R2L, UseOutlines, title %s",
+              os.title ? os.title : "(none)");
+        leanpdf_free_open_settings(&os);
+    }
+    /* A bad /PageLayout value: ignored with a note. */
+    if (open_settings_of("/PageLayout /Sideways", "unused", &os) == 0) {
+        CHECK(!os.has_layout && os.note_count == 1 && strstr(os.notes[0], "PageLayout"),
+              "bad /PageLayout noted (%s)", os.note_count ? os.notes[0] : "-");
+        leanpdf_free_open_settings(&os);
+    }
+}
+
+/* ---- cancel a queued request and one in flight ---- */
+static void test_cancel(void) {
+    leanpdf_open_options o = { .test_stall_ms = 4000 };
+    leanpdf_document *d = open_golden("text/latin.pdf", &o);
+    if (!d) { CHECK(0, "open with stall"); return; }
+    reply a, b;
+    reply_init(&a);
+    reply_init(&b);
+    leanpdf_request_id ia = leanpdf_doc_render(d, 0, 1, 1, 0, NULL, LEANPDF_PRIO_CURRENT, q, on_image, &a);
+    usleep(1000 * 1000); /* the worker is spawned and A is in flight (stalled for 4 s) */
+    CHECK(dispatch_semaphore_wait(a.done, DISPATCH_TIME_NOW) != 0, "A still running");
+    leanpdf_request_id ib = leanpdf_doc_render(d, 0, 2, 1, 0, NULL, LEANPDF_PRIO_THUMBNAIL, q, on_image, &b);
+    double t0 = now_ms();
+    leanpdf_doc_cancel(d, ib);
+    leanpdf_doc_cancel(d, ia);
+    CHECK(wait_for(&a, 30000) == 0, "in-flight cancel delivered");
+    CHECK(wait_for(&b, 30000) == 0, "queued cancel delivered");
+    double dt = now_ms() - t0;
+    CHECK(a.status == LEANPDF_STATUS_CANCELLED && a.result == NULL, "in flight -> cancelled (%d %s)", a.status, a.error);
+    CHECK(b.status == LEANPDF_STATUS_CANCELLED && b.result == NULL, "queued -> cancelled (%d %s)", b.status, b.error);
+    CHECK(dt < 2000, "cancel did not wait for the stalled render (%.0f ms)", dt);
+    printf("cancel: in-flight and queued delivered %.0f ms after the cancel\n", dt);
+
+    /* The next request works (fresh worker): a page index is not stalled. */
+    reply c;
+    reply_init(&c);
+    leanpdf_doc_page_index(d, 0, NULL, 0, q, on_index, &c);
+    CHECK(wait_for(&c, 30000) == 0 && c.status == LEANPDF_STATUS_OK, "request after a cancel (%s)", c.error);
+    leanpdf_free_page_index(c.result);
+
+    /* raise: harmless on queued and unknown ids. */
+    leanpdf_doc_raise(d, 999999, 0);
+    leanpdf_doc_cancel(d, 999999);
+    leanpdf_doc_release(d);
+}
+
+/* ---- release while a request is pending; retain/release ---- */
+static void test_release_pending(void) {
+    leanpdf_open_options o = { .test_stall_ms = 5000 };
+    leanpdf_document *d = open_golden("text/latin.pdf", &o);
+    if (!d) { CHECK(0, "open with stall"); return; }
+    CHECK(leanpdf_doc_retain(d) == d, "retain");
+    leanpdf_doc_release(d); /* back to one reference: nothing closes */
+    reply a, b;
+    reply_init(&a);
+    reply_init(&b);
+    leanpdf_doc_render(d, 0, 1, 1, 0, NULL, 0, q, on_image, &a);
+    leanpdf_doc_render(d, 0, 2, 1, 0, NULL, 1, q, on_image, &b);
+    usleep(1000 * 1000); /* A in flight (stalled for 5 s), B queued */
+    CHECK(dispatch_semaphore_wait(a.done, DISPATCH_TIME_NOW) != 0, "A still running");
+    double t0 = now_ms();
+    leanpdf_doc_release(d);
+    double dt = now_ms() - t0;
+    CHECK(wait_for(&a, 5000) == 0 && wait_for(&b, 5000) == 0, "pending callbacks delivered after release");
+    CHECK(a.status == LEANPDF_STATUS_CANCELLED && b.status == LEANPDF_STATUS_CANCELLED,
+          "pending -> cancelled (%d %d)", a.status, b.status);
+    CHECK(a.calls == 1 && b.calls == 1, "exactly once");
+    CHECK(dt < 4000, "release drained without waiting for the stalled render (%.0f ms)", dt);
+    printf("release with 2 pending: %.0f ms\n", dt);
+}
+
+/* ---- the deadline kills the worker; the next request respawns it ---- */
+static void test_deadline(void) {
+    leanpdf_open_options o = { .test_stall_ms = 3000, .deadline_ms = 700 };
+    leanpdf_document *d = open_golden("text/latin.pdf", &o);
+    if (!d) { CHECK(0, "open with deadline"); return; }
+    reply a;
+    reply_init(&a);
+    leanpdf_doc_render(d, 0, 1, 1, 0, NULL, 0, q, on_image, &a);
+    CHECK(wait_for(&a, 30000) == 0, "deadline delivered");
+    CHECK(a.status == LEANPDF_STATUS_ERROR && strstr(a.error, "too long"), "deadline -> error (%d %s)", a.status, a.error);
+    printf("deadline: \"%s\"\n", a.error);
+    reply b;
+    reply_init(&b);
+    leanpdf_doc_page_index(d, 0, NULL, 0, q, on_index, &b);
+    CHECK(wait_for(&b, 30000) == 0 && b.status == LEANPDF_STATUS_OK, "respawned after the deadline (%s)", b.error);
+    leanpdf_free_page_index(b.result);
+    leanpdf_doc_release(d);
+}
+
+/* ---- the API from a callback (a GCD thread the runtime has not seen) ---- */
+typedef struct { leanpdf_document *d; reply inner; dispatch_semaphore_t done; } chain;
+
+static void chain_first(void *c, leanpdf_request_id i, leanpdf_status s, const char *e, leanpdf_image *x) {
+    (void)i; (void)s; (void)e;
+    chain *ch = c;
+    leanpdf_free_image(x);
+    leanpdf_doc_page_index(ch->d, 0, NULL, 0, q, on_index, &ch->inner);
+    dispatch_semaphore_signal(ch->done);
+}
+
+static void test_chain(void) {
+    leanpdf_document *d = open_golden("text/latin.pdf", NULL);
+    if (!d) { CHECK(0, "open"); return; }
+    chain ch = { .d = d, .done = dispatch_semaphore_create(0) };
+    reply_init(&ch.inner);
+    dispatch_queue_t other = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
+    leanpdf_doc_render(d, 0, 1, 2, 0, NULL, 0, other, chain_first, &ch);
+    CHECK(dispatch_semaphore_wait(ch.done, dispatch_time(DISPATCH_TIME_NOW, 30000000000L)) == 0, "first callback");
+    CHECK(wait_for(&ch.inner, 30000) == 0 && ch.inner.status == LEANPDF_STATUS_OK,
+          "request submitted from a callback (%s)", ch.inner.error);
+    leanpdf_free_page_index(ch.inner.result);
+    leanpdf_doc_release(d);
+}
+
+/* ---- malformed and missing files: errors, not crashes ---- */
+static void test_errors(void) {
+    char *err = NULL;
+    const char junk[] = "this is not a PDF at all";
+    leanpdf_document *d = leanpdf_doc_open_bytes((const uint8_t *)junk, sizeof junk - 1, NULL, &err);
+    CHECK(d == NULL && err != NULL, "garbage bytes -> error");
+    printf("garbage: \"%s\"\n", err ? err : "");
+    free(err);
+    err = NULL;
+    d = open_golden("header/missing-header.bin", NULL);
+    CHECK(d == NULL, "missing header -> error");
+    char *p = path_of("header/broken-startxref.pdf");
+    d = leanpdf_doc_open_file(p, NULL, &err);
+    printf("broken-startxref: %s%s\n", d ? "opened (repaired: " : "error: ", d ? (leanpdf_doc_is_repaired(d) ? "yes)" : "no)") : (err ? err : ""));
+    leanpdf_doc_release(d);
+    free(err);
+    err = NULL;
+    leanpdf_open_options strict = { .strict = 1 };
+    d = leanpdf_doc_open_file(p, &strict, &err);
+    CHECK(d == NULL || !leanpdf_doc_is_repaired(d), "strict mode never repairs");
+    leanpdf_doc_release(d);
+    free(err);
+    err = NULL;
+    free(p);
+    d = leanpdf_doc_open_file("/nonexistent/file.pdf", NULL, &err);
+    CHECK(d == NULL && err != NULL, "missing file -> error");
+    free(err);
+    err = NULL;
+    p = path_of("text/latin.pdf");
+    d = leanpdf_doc_open_file(p, NULL, &err);
+    CHECK(d != NULL, "open_file latin.pdf (%s)", err ? err : "");
+    leanpdf_doc_release(d);
+    free(err);
+    err = NULL;
+    leanpdf_open_options nowk = { .worker_path = "/nonexistent/worker" };
+    d = leanpdf_doc_open_file(p, &nowk, &err);
+    CHECK(d == NULL && err && strstr(err, "no document worker"), "missing worker -> error (%s)", err ? err : "");
+    free(err);
+    free(p);
+}
+
+/* ---- the sidebar's rules and the identity line (task 11.3d2) ---- */
+
+/* A PDF of `n` objects (objs[0] is object 1) with an xref table; malloc'd, length in *len. */
+static uint8_t *mini_pdf(const char *const *objs, size_t n, size_t *len) {
+    size_t cap = 4096;
+    for (size_t i = 0; i < n; i++) cap += strlen(objs[i]) + 64;
+    char *b = malloc(cap + 64 * n);
+    size_t *offs = calloc(n, sizeof *offs);
+    size_t k = (size_t)sprintf(b, "%%PDF-1.7\n");
+    for (size_t i = 0; i < n; i++) {
+        offs[i] = k;
+        k += (size_t)sprintf(b + k, "%zu 0 obj\n%s\nendobj\n", i + 1, objs[i]);
+    }
+    size_t x = k;
+    k += (size_t)sprintf(b + k, "xref\n0 %zu\n0000000000 65535 f \n", n + 1);
+    for (size_t i = 0; i < n; i++) k += (size_t)sprintf(b + k, "%010zu 00000 n \n", offs[i]);
+    k += (size_t)sprintf(b + k, "trailer\n<< /Size %zu /Root 1 0 R >>\nstartxref\n%zu\n%%%%EOF\n", n + 1, x);
+    free(offs);
+    *len = k;
+    return (uint8_t *)b;
+}
+
+static void test_sidebar(void) {
+    leanpdf_sidebar_content none = { false, false, false };
+    leanpdf_sidebar_content outl = { true, false, false };
+    leanpdf_sidebar_content all = { true, true, true };
+    CHECK(leanpdf_sidebar_on_load(LEANPDF_PAGE_MODE_UNSET, outl) == LEANPDF_PANEL_OUTLINE &&
+          leanpdf_sidebar_on_load(LEANPDF_PAGE_MODE_UNSET, none) == LEANPDF_PANEL_NONE &&
+          leanpdf_sidebar_on_load(LEANPDF_PAGE_MODE_USE_THUMBS, none) == LEANPDF_PANEL_THUMBNAILS &&
+          leanpdf_sidebar_on_load(LEANPDF_PAGE_MODE_USE_ATTACHMENTS, outl) == LEANPDF_PANEL_OUTLINE &&
+          leanpdf_sidebar_on_load(LEANPDF_PAGE_MODE_USE_ATTACHMENTS, all) == LEANPDF_PANEL_ATTACHMENTS &&
+          leanpdf_sidebar_on_load(LEANPDF_PAGE_MODE_USE_OC, all) == LEANPDF_PANEL_LAYERS &&
+          leanpdf_sidebar_on_load(LEANPDF_PAGE_MODE_FULL_SCREEN, all) == LEANPDF_PANEL_NONE,
+          "Sidebar.onLoad");
+    CHECK(leanpdf_sidebar_available(LEANPDF_PANEL_THUMBNAILS, none) &&
+          !leanpdf_sidebar_available(LEANPDF_PANEL_OUTLINE, none) &&
+          leanpdf_sidebar_available(LEANPDF_PANEL_LAYERS, all) &&
+          !leanpdf_sidebar_available(LEANPDF_PANEL_NONE, all), "Sidebar.buttons");
+    CHECK(leanpdf_sidebar_pick(LEANPDF_PANEL_LAYERS, outl) == LEANPDF_PANEL_OUTLINE &&
+          leanpdf_sidebar_pick(LEANPDF_PANEL_LAYERS, none) == LEANPDF_PANEL_THUMBNAILS, "Sidebar.pick");
+    leanpdf_thumb_constants k;
+    CHECK(leanpdf_sidebar_constants(&k) == 0 && k.width == 98 && k.top == 12 && k.label_h == 20 &&
+          k.gap == 14 && k.margin == 3 && k.budget == 40, "thumbnail constants");
+    CHECK(leanpdf_sidebar_thumb_scale(196, 254) == 0 && leanpdf_sidebar_thumb_scale(512, 512) == 1,
+          "thumbnail scale (12.3b)");
+
+    uint32_t hs[100];
+    for (size_t i = 0; i < 100; i++) hs[i] = 127;
+    size_t *w = NULL, nw = 0;
+    CHECK(leanpdf_sidebar_thumbs_wanted(hs, 100, 98, 0, 400, &w, &nw) == 0 && nw == 6 && w &&
+          w[0] == 1 && w[1] == 0 && w[2] == 2 && w[5] == 5, "Sidebar.thumbsWanted");
+    free(w);
+    uint64_t ys[2], total = 0;
+    uint32_t two[2] = { 127, 76 };
+    CHECK(leanpdf_sidebar_thumb_layout(two, 2, 98, ys, &total) == 0 && ys[0] == 12 &&
+          ys[1] == 12 + 127 + 34 && total == 12 + 127 + 34 + 76 + 34, "Sidebar.thumbLayout");
+    size_t held[45], want[2] = { 0, 1 };
+    for (size_t i = 0; i < 45; i++) held[i] = i;
+    size_t *ev = NULL, nev = 0;
+    CHECK(leanpdf_sidebar_thumb_evict(held, 45, want, 2, 0, &ev, &nev) == 0 && nev == 5 && ev &&
+          ev[0] == 44, "Sidebar.thumbEvict");
+    free(ev);
+    size_t depths[4] = { 0, 1, 2, 0 };
+    bool opens[4] = { true, false, false, false };
+    leanpdf_tree_row rows[4];
+    CHECK(leanpdf_sidebar_tree(depths, opens, 4, rows) == 0 && rows[0].parent == -1 &&
+          rows[1].parent == 0 && rows[2].parent == 1 && rows[3].parent == -1 && rows[0].has_kids &&
+          rows[0].open && rows[1].has_kids && !rows[1].open && !rows[2].has_kids, "Sidebar.rows");
+
+    char *s = leanpdf_identity_line("/a/b\xE2\x80\xAE" "fdp.pdf", false);
+    CHECK(s && strcmp(s, "LeanPDF is showing b fdp.pdf (/a/b fdp.pdf) - this line is drawn by LeanPDF, never by the document") == 0,
+          "identity line: %s", s ? s : "(null)");
+    free(s);
+    s = leanpdf_identity_line(NULL, false);
+    CHECK(s && strcmp(s, "LeanPDF: no document") == 0, "identity line without a document");
+    free(s);
+    s = leanpdf_attachment_target_problem("x.txt", false, true, false, true, false);
+    CHECK(s && strcmp(s, "x.txt is read-only; choose another name") == 0, "target problem: %s", s ? s : "(null)");
+    free(s);
+    CHECK(leanpdf_attachment_target_problem("x.txt", false, false, false, true, false) == NULL, "target ok");
+    leanpdf_action act = { .kind = LEANPDF_ACTION_OTHER, .text = "Launch" };
+    s = leanpdf_action_describe(&act, NULL, 0, 3);
+    CHECK(s && strcmp(s, "link action /Launch (not followed)") == 0, "Links.describe: %s", s ? s : "(null)");
+    free(s);
+
+    /* The thumbnail of a page: outline.pdf's first page. */
+    leanpdf_document *d = open_golden("pages/outline.pdf", NULL);
+    CHECK(d != NULL, "open outline.pdf");
+    if (d) {
+        double pw = 0, ph = 0;
+        leanpdf_doc_page_size(d, 0, &pw, &ph);
+        leanpdf_thumb t, t1;
+        CHECK(leanpdf_doc_thumb(d, 0, 0, &t) == 0 && t.width == 98 && t.zoom_den > 0 &&
+              fabs((double)t.zoom_num / (double)t.zoom_den * pw - 98) < 1e-6 &&
+              fabs(t.height - 98 * ph / pw) <= 1, "thumbnail of page 1: %u x %u", t.width, t.height);
+        CHECK(leanpdf_doc_thumb(d, 0, 1, &t1) == 0 && fabs(t1.height - 98 * pw / ph) <= 1,
+              "thumbnail of page 1 turned: %u x %u", t1.width, t1.height);
+        CHECK(leanpdf_doc_thumb(d, 99999, 0, &t) == -1 && leanpdf_doc_thumb(d, 0, 4, &t) == -1,
+              "thumbnail out of range");
+        printf("thumbnail of outline.pdf page 1: %u x %u px at %llu/%llu px/pt\n", t1.width, t1.height,
+               (unsigned long long)t1.zoom_num, (unsigned long long)t1.zoom_den);
+        leanpdf_doc_release(d);
+    }
+
+    /* Attachments: what the panel shows before decoding, and the bytes. */
+    static const char hello[] = "Hello from an attachment.\n";
+    char ef[256];
+    snprintf(ef, sizeof ef, "<< /Type /EmbeddedFile /Subtype /text#2Fplain /Params << /Size %zu >> /Length %zu >>\nstream\n%s\nendstream",
+             strlen(hello), strlen(hello), hello);
+    const char *objs[] = {
+        "<< /Type /Catalog /Pages 2 0 R /PageMode /UseAttachments /Names << /EmbeddedFiles << /Names [(hello.txt) 5 0 R (ext) 6 0 R] >> >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>",
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>",
+        "<< /Length 0 >>\nstream\n\nendstream",
+        "<< /Type /Filespec /F (hello.txt) /UF (hello.txt) /Desc (A greeting) /EF << /F 7 0 R >> >>",
+        "<< /Type /Filespec /F (external.pdf) >>",
+        ef,
+    };
+    size_t len = 0;
+    uint8_t *pdf = mini_pdf(objs, 7, &len);
+    char *err = NULL;
+    d = leanpdf_doc_open_bytes(pdf, len, NULL, &err);
+    free(pdf);
+    CHECK(d != NULL, "open the attachments PDF (%s)", err ? err : "");
+    free(err);
+    if (d) {
+        reply r;
+        reply_init(&r);
+        leanpdf_doc_attachments(d, q, on_atts, &r);
+        CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_OK, "attachments (%s)", r.error);
+        leanpdf_attachment_list *al = r.result;
+        CHECK(al && al->count == 2, "two attachments (%zu)", al ? al->count : 0);
+        if (al && al->count == 2) {
+            leanpdf_attachment *a = &al->items[0], *e = &al->items[1];
+            CHECK(strcmp(a->size_text, "26 B") == 0 && a->has_stream &&
+                  strstr(a->tooltip, "A greeting") && strstr(a->tooltip, "Type: text/plain"),
+                  "hello.txt row: %s / %s", a->size_text, a->tooltip);
+            CHECK(strcmp(e->size_text, "\xE2\x80\x94") == 0 && !e->has_stream && e->problem == 1,
+                  "external row: %s problem %d", e->size_text, e->problem);
+            char *after = leanpdf_attachment_size_after(a, true, 26);
+            CHECK(after && strcmp(after, "26 B") == 0, "size after decoding");
+            free(after);
+            printf("attachments: %s %s [%s]; %s %s\n", a->name, a->size_text, a->tooltip, e->name, e->size_text);
+        }
+        leanpdf_free_attachments(al);
+        reply_init(&r);
+        leanpdf_doc_attachment_bytes(d, 0, q, on_bytes, &r);
+        CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_OK, "attachment bytes (%s)", r.error);
+        leanpdf_bytes *by = r.result;
+        CHECK(by && by->len == strlen(hello) && memcmp(by->data, hello, by->len) == 0, "attachment bytes equal");
+        leanpdf_free_bytes(by);
+        leanpdf_open_settings os;
+        CHECK(leanpdf_doc_open_settings(d, &os) == 0 && os.page_mode == LEANPDF_PAGE_MODE_USE_ATTACHMENTS,
+              "UseAttachments page mode");
+        leanpdf_free_open_settings(&os);
+        leanpdf_doc_release(d);
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc != 3) {
+        fprintf(stderr, "usage: %s WORKER GOLDEN_DIR\n", argv[0]);
+        return 2;
+    }
+    worker = argv[1];
+    golden = argv[2];
+    if (leanpdf_init() != 0) { fprintf(stderr, "init failed\n"); return 1; }
+    leanpdf_set_worker_path(worker);
+    q = dispatch_queue_create("org.leanpdf.core-test", DISPATCH_QUEUE_SERIAL);
+    double t0 = now_ms();
+    test_render_equal();
+    test_region();
+    test_geom();
+    test_text();
+    test_nav();
+    test_open_settings();
+    test_cancel();
+    test_release_pending();
+    test_deadline();
+    test_chain();
+    test_errors();
+    test_sidebar();
+    printf("core_test: %d checks, %d failures (%.0f ms)\n", checks, failures, now_ms() - t0);
+    return failures ? 1 : 0;
+}

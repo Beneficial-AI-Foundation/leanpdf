@@ -1,0 +1,84 @@
+import LeanPdf.Shell.Effect
+
+/-!
+# Privacy & Security: which files the app touches
+
+Primary specs (Plan.md §10, Decisions 17.1; the VeriApps Guide's Appendix C.3.1): in the model of
+the Lean programs' operations, every file access rests on an earlier permission and is recorded.
+Each statement is exactly that of the existing theorem in `LeanPdf.Shell.Effect`, restated by
+`LeanPdfProof.ForHumans.PrivacySecurity.WhichFilesTheAppTouches`.
+-/
+
+namespace LeanPdfSpec
+
+open LeanPdf.Shell.Effect
+
+/--PRIMARY SPEC
+In the model of the Lean programs (the Linux viewer, the rendering worker and the inspector), a
+file is read only with a permission given earlier, by an open or save dialog, a confirmation or
+the command line (next entry), and written only with an earlier writable permission (from a save
+dialog, a confirmation or an inspector output setting) or directly inside an inspector output
+folder; questions about a path (does it exist, its size, its full name and so on) name only a
+permitted path, a name an earlier allowed question returned, or the folder of one of those; an
+overwrite confirmation names a permitted path; and font files are read only during startup.
+Permissions are the model's record of where they came from, not proof that a person acted, and
+folder paths are compared as text. The interpreter that turns these operations into real file
+access is trusted, and the macOS app's own file access (Swift code) is not covered.
+(primary-spec)
+-/
+def fs_ops_user_justified : Prop :=
+  ∀ {α : Type} (mc : MonitorConfig) (p : App α) (c : Config),
+    App.Reach mc p c → ∀ (pre post : List Event) (e : Event),
+    c.trace = pre ++ e :: post →
+    (∀ g, e.readTarget = some g → ∃ e' ∈ pre, UserMint e' g) ∧
+    (∀ g, e.writeTarget = some g →
+      (∃ e' ∈ pre, UserMint e' g ∧ g.writable = true) ∨
+      (∃ d, ∃ e' ∈ pre, UserMint e' d ∧ d.source = .cliOutput ∧
+        isChildPath d.path g.path = true)) ∧
+    (∀ path, e.metaTarget = some path → ∃ e' ∈ pre, path ∈ e'.metaNames) ∧
+    (e.isFontRead = true → ∀ e' ∈ pre, e'.endsStartup = false) ∧
+    (∀ t, e.confirmTarget = some t → ∃ e' ∈ pre, UserMint e' t)
+
+/--PRIMARY SPEC
+In the same model, a command-line permission can only name a path given as a command-line
+argument (alone or after an equals sign, as in --out=path) or a value an earlier request returned
+for one of the inspector's output environment variables, and a permission to write also needs the
+program's settings to allow outputs, which only the inspector's do. Which arguments and variables
+are present is up to whoever starts the program; the interpreter is trusted to report them
+faithfully. (primary-spec)
+-/
+def cliGrant_named : Prop :=
+  ∀ {α : Type} (mc : MonitorConfig) (p : App α) (c : Config),
+    App.Reach mc p c → ∀ (pre post : List Event) (path : String) (out : Bool),
+    c.trace = pre ++ Event.issue (Op.cliGrant path out) :: post →
+    ((∃ a ∈ mc.args, a = path ∨ a.endsWith ("=" ++ path) = true) ∨
+      ∃ e' ∈ pre, ∃ k, k.isOutput = true ∧ e' = .ret (.getEnv k) (some path)) ∧
+    (out = true → mc.cliOutputs = true)
+
+/--PRIMARY SPEC
+Every operation the model counts as file access is a read, a write (including creating a folder),
+a question about a path or the startup font read, so the first entry of this topic covers them
+all; there is no delete operation. Some operations do further file work inside their own
+implementation, outside this model: a safe save writes a temporary file and renames it over the
+original, and random numbers are read from the system's random device. (primary-spec)
+-/
+def fs_ops_covered : Prop :=
+  ∀ {α : Type} (o : Op α),
+    (o.cap = .fsRead ∨ o.cap = .fsWrite ∨ o.cap = .fsMeta) →
+    (Event.issue o).readTarget.isSome ∨ (Event.issue o).writeTarget.isSome ∨
+      (Event.issue o).metaTarget.isSome ∨ (Event.issue o).isFontRead
+
+/--PRIMARY SPEC
+The record of files touched that a Lean program keeps lists, in order, every file read, write,
+folder creation and path question the model issues, plus the font files reported at startup, with
+nothing added or left out; an attempt that then fails is still listed. File work inside an
+operation's own implementation (such as a safe save's temporary file) is not listed separately,
+and the worker keeps its own record, so its font read is not in the viewer's list. Showing the
+record is the job of the unverified window code, and the macOS window keeps its own log in Swift,
+checked by tests only, so neither is covered. (primary-spec)
+-/
+def filesTouched_eq_fsOps : Prop :=
+  ∀ {α : Type} (mc : MonitorConfig) (p : App α) (c : Config),
+    App.Reach mc p c → c.mon.log = c.trace.flatMap Event.files
+
+end LeanPdfSpec
