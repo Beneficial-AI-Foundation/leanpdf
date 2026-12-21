@@ -83,10 +83,11 @@ static void margin_notes(const uint8_t *plain, size_t plen) {
     CHECK(leanpdf_marks_list(m, 0, &l, &err) == 0, "margin list: %s", nz(err));
     for (int i = 0; i < 2; i++) {
         const leanpdf_mark *n = find(&l, ids[i]);
-        double top = 708 - 20 * i;
-        CHECK(n && n->is_comment && n->has_rect && n->rect.llx == 588 && n->rect.urx == 608 &&
-              n->rect.ury == top && n->rect.lly == top - 20, "margin rectangle %d", i);
-        CHECK(ids[i] && leanpdf_marks_hit_at(m, 0, 598, top - 10) == ids[i], "comment hit %d", i);
+        /* D26 with the 14-unit icon of task 16.1(b): right edge 4 inside the page. */
+        double top = 708 - 14 * i;
+        CHECK(n && n->is_comment && n->has_rect && n->rect.llx == 594 && n->rect.urx == 608 &&
+              n->rect.ury == top && n->rect.lly == top - 14, "margin rectangle %d", i);
+        CHECK(ids[i] && leanpdf_marks_hit_at(m, 0, 601, top - 7) == ids[i], "comment hit %d", i);
     }
     leanpdf_free_mark_list(&l);
     leanpdf_marks_release(m);
@@ -626,7 +627,8 @@ int main(int argc, char **argv) {
         leanpdf_marks_get_state(n, &st);
         CHECK(st.undo_depth == d0 + 1, "one drag is one undo step (%zu -> %zu)", d0, st.undo_depth);
         leanpdf_marks_seal(n);
-        CHECK(leanpdf_marks_move_note(n, nc, 40, 30, 1, &err) == 0, "move the comment: %s", nz(err));
+        /* The comment starts at its margin place (D26: x 594): drag it into the page. */
+        CHECK(leanpdf_marks_move_note(n, nc, -388, 30, 1, &err) == 0, "move the comment: %s", nz(err));
         leanpdf_marks_get_state(n, &st);
         CHECK(st.undo_depth == d0 + 2, "a sealed press starts a new step");
         CHECK(leanpdf_marks_move_note(n, nh, 1, 1, 0, &err) == -1, "a highlight is not moved as a note");
@@ -646,7 +648,7 @@ int main(int argc, char **argv) {
         leanpdf_free_mark_list(&l);
         CHECK(leanpdf_marks_undo(n, &err) == 0 && leanpdf_marks_list(n, 0, &l, &err) == 0, "undo");
         c = find(&l, nc);
-        CHECK(c && !c->icon_moved && c->has_leader && c->rect.llx == 166, "undo: the icon is back");
+        CHECK(c && !c->icon_moved && c->has_leader && c->rect.llx == 594, "undo: the icon is back");
         leanpdf_free_mark_list(&l);
         CHECK(leanpdf_marks_redo(n, &err) == 0, "redo: %s", nz(err));
 
