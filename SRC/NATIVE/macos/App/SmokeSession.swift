@@ -503,7 +503,7 @@ import UniformTypeIdentifiers
         func fn(_ c: Int) -> String { SelfTest.function(c) }
         let named: [String: String] = [
             "plus": "+", "minus": "-", "equal": "=", "space": " ", "escape": "\u{1b}", "return": "\r",
-            "tab": "\t", "delete": fn(NSDeleteFunctionKey), "backspace": "\u{8}",
+            "tab": "\t", "delete": fn(NSDeleteFunctionKey), "backspace": "\u{7f}",
             "up": fn(NSUpArrowFunctionKey), "down": fn(NSDownArrowFunctionKey),
             "left": fn(NSLeftArrowFunctionKey), "right": fn(NSRightArrowFunctionKey),
             "pageup": fn(NSPageUpFunctionKey), "pagedown": fn(NSPageDownFunctionKey),
@@ -558,9 +558,11 @@ import UniformTypeIdentifiers
         } else {
             var f = flags
             if (chars.unicodeScalars.first?.value ?? 0) >= 0xF700 { f.insert(.function) }
+            // The delete keys carry their real key codes (the others are matched by character only).
+            let code: UInt16 = chars == "\u{7f}" ? 51 : chars == SelfTest.function(NSDeleteFunctionKey) ? 117 : 0
             guard let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0,
                                             windowNumber: 0, context: nil, characters: chars,
-                                            charactersIgnoringModifiers: chars, isARepeat: false, keyCode: 0)
+                                            charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)
             else { check(false, "key event \(spec)"); return }
             vars["via"] = "page view"
             say("  \(spec): page view key")

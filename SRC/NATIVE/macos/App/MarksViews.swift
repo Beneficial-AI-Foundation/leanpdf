@@ -214,7 +214,8 @@ final class BubbleView: NSView {
     /// A user action on the editor: the event (LEANPDF_NOTE_EV_*) and the text shown.
     var onEvent: ((Int32, String) -> Void)?
     private var popover: NSPopover?
-    private let textView = NoteTextView(frame: NSRect(x: 0, y: 0, width: 260, height: 120))
+    /// The note's text view (the self-test sends it keys).
+    let textView = NoteTextView(frame: NSRect(x: 0, y: 0, width: 260, height: 120))
     private let titleLabel = NSTextField(labelWithString: "Note")
     private var editButton: NSButton?
     private var deleteButton: NSButton?
@@ -225,6 +226,17 @@ final class BubbleView: NSView {
     private(set) var isEditing = false
     // A reused popover must not restore a previous draft via the text view's Undo.
     private let editHistory = UndoManager()
+
+    override init() {
+        super.init()
+        // The text view's keys, wired before the popover exists (headless there is none).
+        textView.isEditable = false
+        textView.onDoubleClick = { [weak self] in self?.report(Int32(LEANPDF_NOTE_EV_DOUBLE_CLICK)) }
+        textView.onReturn = { [weak self] in self?.report(Int32(LEANPDF_NOTE_EV_ENTER)) }
+        textView.onCommandReturn = { [weak self] in self?.report(Int32(LEANPDF_NOTE_EV_NEWLINE)) }
+        textView.onEscape = { [weak self] in self?.report(Int32(LEANPDF_NOTE_EV_ESCAPE)) }
+        textView.onDelete = { [weak self] in self?.report(Int32(LEANPDF_NOTE_EV_DELETE_BUTTON)) }
+    }
 
     func undoManager(for view: NSTextView) -> UndoManager? { editHistory }
 
@@ -261,10 +273,6 @@ final class BubbleView: NSView {
         textView.setAccessibilityLabel("Note text")
         textView.isEditable = isEditing
         textView.isSelectable = true
-        textView.onDoubleClick = { [weak self] in self?.report(Int32(LEANPDF_NOTE_EV_DOUBLE_CLICK)) }
-        textView.onReturn = { [weak self] in self?.report(Int32(LEANPDF_NOTE_EV_ENTER)) }
-        textView.onCommandReturn = { [weak self] in self?.report(Int32(LEANPDF_NOTE_EV_NEWLINE)) }
-        textView.onEscape = { [weak self] in self?.report(Int32(LEANPDF_NOTE_EV_ESCAPE)) }
         scroll.documentView = textView
         let edit = NSButton(title: "Edit", target: self, action: #selector(editClicked))
         edit.toolTip = "Edit (or double-click the text)"
@@ -416,13 +424,15 @@ final class NoteEditorController: NSViewController {
 }
 
 /// The note editor's text view: reports a double click while read-only, Return and ⌘Return
-/// (the machine tells saving from a new line) and Escape / ⌘. (Escape would otherwise ask for
-/// completions, `complete:`).
+/// (the machine tells saving from a new line), Escape / ⌘. (Escape would otherwise ask for
+/// completions, `complete:`) and, while read-only, ⌫ and forward delete (D28 (2): they delete the
+/// note as its Delete button does; in edit mode they edit the text).
 final class NoteTextView: NSTextView {
     var onDoubleClick: (() -> Void)?
     var onReturn: (() -> Void)?
     var onCommandReturn: (() -> Void)?
     var onEscape: (() -> Void)?
+    var onDelete: (() -> Void)?
 
     /// Return or the keypad's Enter.
     private static func isReturn(_ e: NSEvent) -> Bool { e.keyCode == 36 || e.keyCode == 76 }
@@ -451,6 +461,10 @@ final class NoteTextView: NSTextView {
             } else {
                 onReturn?()
             }
+            return
+        }
+        if !isEditable && PageKeys.shared.isDelete(event) {
+            onDelete?()
             return
         }
         super.keyDown(with: event)

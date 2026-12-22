@@ -109,6 +109,7 @@ struct MarkClip {
         }
         pv.canvas.onLayout = { [weak self] in self?.layoutChanged() }
         pv.canvas.contextMenu = { [weak self] v in self?.contextMenu(at: v) }
+        pv.canvas.onDeleteKey = { [weak self] in self?.noteDeleteKey() ?? false }
         for v in [bubble, picker] as [NSView] {
             v.isHidden = true
             pv.canvas.addSubview(v)
@@ -594,6 +595,16 @@ struct MarkClip {
         // The open note editor learns of the change (its note may be gone: it closes).
         if noteOpen != nil && !noteStepping { noteEvent(Int32(LEANPDF_NOTE_EV_CHANGED)) }
         status("\(mk.name) deleted")
+    }
+
+    /// ⌫ or forward delete in the page view while a note's editor is open (D28 (2)): read-only,
+    /// the note goes, as with its Delete button (whatever mark is selected); in edit mode the keys
+    /// belong to the text, so no mark goes. Returns whether an editor was open (else the key is the
+    /// Delete mark command).
+    func noteDeleteKey() -> Bool {
+        guard noteOpen != nil else { return false }
+        if !noteEditing { noteEvent(Int32(LEANPDF_NOTE_EV_DELETE_BUTTON)) }
+        return true
     }
 
     /// Delete / Edit → Delete mark: the selected mark.

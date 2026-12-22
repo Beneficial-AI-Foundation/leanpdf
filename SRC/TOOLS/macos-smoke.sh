@@ -463,7 +463,8 @@ fi
 
 # 1h / 1x / 10.8 (Tk 1h, 1x, 10.8): highlight (yellow pixels), recolour from the Highlight
 # menu, delete, undo / redo (Cmd keys), a note (since 16.5 its editor stays open read-only after
-# the save; Escape closes it), marks kept across zoom, rotation and pages; the tool states.
+# the save; Escape closes it), the real ⌫ (`key backspace`, U+007F) on the selected mark and on an
+# open read-only note, marks kept across zoom, rotation and pages; the tool states.
 if wanted "1h marks"; then
 case_begin "1h marks/undo/tools"
 cat > "$work/c1h.txt" <<'EOF'
@@ -488,11 +489,24 @@ expect marks = 1
 key cmd+shift+z
 expect marks = 0
 key cmd+z
+select-mark last
+key backspace
+expect via = page view
+expect marks = 0
+key cmd+z
+expect marks = 1
 note a note
 expect note-open = 1
 escape
 expect note-open = 0
 expect marks = 2
+expect kinds = HN
+open-mark last
+expect note-open = 1
+key backspace
+expect note-open = 0
+expect kinds = H
+key cmd+z
 expect kinds = HN
 zoompct 150
 key cmd+r
