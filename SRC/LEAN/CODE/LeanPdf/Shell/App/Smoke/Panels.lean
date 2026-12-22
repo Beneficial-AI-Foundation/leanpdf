@@ -601,6 +601,9 @@ Ctrl+Z restores it (clean again, the saved mark shown from the file: tinted, Sav
 it is recoloured green and Ctrl+S writes that: the reopened file holds both marks, the
 highlight green with its id. With the highlight selected, Backspace and Delete typed into the
 find entry and into the note's popup edit their text (marks, selection and page unchanged).
+Task 28.6: Delete and Backspace delete the note whose popup is open in view, typed in the popup
+or in the main window, and nothing else; repeats of the held key delete no other mark; in the
+note's edit mode, the page field and the free-text box they edit text and delete no mark.
 Each click takes `world`'s position from the current view and carries its own `-time` (task
 10.14: untimed clicks were double clicks on Aqua; the word they selected anchored the note to
 the highlight's quads, making it the comment that Delete removes with the highlight). Results
@@ -634,11 +637,11 @@ def smokeUndo (st : IO.Ref State) (dir : String) : IO Unit := do
   -- (Save reopens the file, which can scroll), scrolled into the window first when it is
   -- outside; every click carries an explicit `-time` 2 s after the previous one (Tk Aqua counts
   -- generated clicks without `-time` as double clicks, which select the word under them).
-  let wposNow : IO (String × String) := do
+  let wposOf (b : Box) : IO (String × String) := do
     settle st
     let s ← st.get
-    let some bx := shownBox s | throw (IO.userError "world not shown")
-    let (x0, y0, x1, y1) := canvasRect s bx world
+    let some bx := shownBox s | throw (IO.userError "page not shown")
+    let (x0, y0, x1, y1) := canvasRect s bx b
     let (some vx, some vy) := (View.parseDecimal (← run [".c", "canvasx", "0"]),
       View.parseDecimal (← run [".c", "canvasy", "0"])) | throw (IO.userError "no view")
     if y0 < vy || vy + (s.canvasH : Rat) < y1 then
@@ -648,18 +651,20 @@ def smokeUndo (st : IO.Ref State) (dir : String) : IO Unit := do
       discard <| run [".c", "xview", "moveto",
         fmtFrac (((x0 + x1) / 2 - (s.canvasW : Rat) / 2) / (s.regionW : Rat))]
     settle st
-    let some p ← boxWindowPos st world | throw (IO.userError "world not shown")
+    let some p ← boxWindowPos st b | throw (IO.userError "box not shown")
     return p
+  let wposNow : IO (String × String) := wposOf world
   let clock ← IO.mkRef ((← IO.monoMsNow) % 1000000000)
   -- `n` press/release pairs 1 ms apart (2: a double click), 2 s after the last click.
-  let clicks (n : Nat) : IO Unit := do
-    let pos ← wposNow
+  let clicksOn (b : Box) (n : Nat) : IO Unit := do
+    let pos ← wposOf b
     clock.modify (· + 2000)
     for i in [0:n] do
       let t := toString ((← clock.get) + i)
       sendEvent ".c" "<ButtonPress-1>" ["-x", pos.1, "-y", pos.2, "-time", t]
       sendEvent ".c" "<ButtonRelease-1>" ["-x", pos.1, "-y", pos.2, "-time", t]
     discard <| run ["update", "idletasks"]
+  let clicks (n : Nat) : IO Unit := clicksOn world n
   -- The click's selection: (a mark selected, a text selection).
   let selState : IO String := do
     let s ← st.get
@@ -783,7 +788,87 @@ def smokeUndo (st : IO.Ref State) (dir : String) : IO Unit := do
   let (some px1, some py1) := (pos1.1.toInt?, pos1.2.toInt?) | throw (IO.userError "bad position")
   addNote st (some (px1, py1))
   out := out.push s!"note-inside: {← noteKind} {(← st.get).sel.isSome}"
+  let cid := (← st.get).markSel
   discard <| run ["destroy", ".note"]
+  -- 10. Task 28.6 (D28 (2)): Delete and Backspace with a note's popup open. `n` is the point
+  -- note `first`, `c` the highlight's comment, `h` the highlight.
+  let (some n, some c, some h) := (nid, cid, sid) | throw (IO.userError "marks missing")
+  noteSave st (toString c) "about"
+  -- A command on the popup; when the popup is wrongly gone the checks below say so.
+  let onPopup (ws : List String) : IO Unit := do
+    try discard <| run ws catch _ => pure ()
+  -- The popup: `closed`, or its mode and the note it shows (`n`, `c`).
+  let popupNow : IO String := do
+    if (← run ["winfo", "exists", ".note"]) != "1" then return "closed"
+    let who := match (← st.get).noteMode.id? with
+      | some i => if i == n then "n" else if i == c then "c" else "?"
+      | none => "none"
+    return s!"{← run [".note.t", "cget", "-state"]}-{who}"
+  -- Which of `n`, `c`, `h` exist, and which one is selected.
+  let marksNow : IO String := do
+    let s ← st.get
+    let have3 := [(n, "n"), (c, "c"), (h, "h")].filter fun (i, _) => (s.marks.find? i).isSome
+    let sel := match s.markSel with
+      | some i => if i == n then "n" else if i == c then "c" else if i == h then "h" else "?"
+      | none => "-"
+    return s!"{"".intercalate (have3.map (·.2))} sel={sel}"
+  let clickIcon (id : Nat) : IO Unit := do
+    let s ← st.get
+    let some bx := shownBox s | throw (IO.userError "page not shown")
+    let some m := s.marks.find? id | throw (IO.userError "note missing")
+    let some ib := (s.marks.screenIcons bx m.page).get? id | throw (IO.userError "no icon")
+    clicksOn ib 1
+  -- The popup opened by a click on the icon: each key deletes the note, undo restores it.
+  for key in ["Delete", "BackSpace"] do
+    clickIcon n
+    out := out.push s!"popup-open-{key}: {← popupNow} {← marksNow}"
+    sendEvent ".note.t" s!"<Key-{key}>"
+    out := out.push s!"popup-{key}: {← popupNow} {← marksNow} {← k.status}"
+    undoKey
+    out := out.push s!"popup-undo-{key}: {← marksNow} {← noteText}"
+  -- Edit mode: the keys edit the text in the popup; from the main window they do nothing.
+  clickIcon n
+  onPopup [".note.b.edit", "invoke"]
+  onPopup [".note.t", "mark", "set", "insert", "1.2"]
+  sendEvent ".note.t" "<Key-Delete>"
+  out := out.push s!"edit-Delete: {← noteShown} {← popupNow} {← marksNow}"
+  sendEvent ".note.t" "<Key-BackSpace>"
+  out := out.push s!"edit-BackSpace: {← noteShown} {← popupNow} {← marksNow}"
+  sendKey "Delete"
+  sendKey "BackSpace"
+  out := out.push s!"edit-main: {← noteShown} {← popupNow} {← marksNow}"
+  discard <| run ["::leanpdf::noteEv", "escape"]
+  discard <| run ["::leanpdf::noteEv", "escape"]
+  -- The highlight is selected and its comment's popup open (the bubble's Comment): the keys
+  -- delete the comment, not the highlight, typed in the main window or on a popup button; the
+  -- same keys again, as repeats of a held key arrive in the main window, delete nothing.
+  for (key, w) in [("Delete", ".c"), ("BackSpace", ".c"), ("Delete", ".note.b.edit"),
+      ("BackSpace", ".note.b.edit")] do
+    clicks 1
+    addNote st none
+    let before := s!"{← popupNow} {← marksNow}"
+    sendEvent w s!"<Key-{key}>"
+    let after := s!"{← popupNow} {← marksNow}"
+    sendKey key
+    sendKey key
+    out := out.push s!"comment-{key}{w}: {before} | {after} | {← marksNow}"
+    undoKey
+  -- The page field and the free-text box, with the highlight selected.
+  clicks 1
+  discard <| run [".bar.pg.e", "delete", "0", "end"]
+  discard <| run [".bar.pg.e", "insert", "end", "1234"]
+  discard <| run [".bar.pg.e", "icursor", "2"]
+  sendEvent ".bar.pg.e" "<Key-BackSpace>"
+  sendEvent ".bar.pg.e" "<Key-Delete>"
+  out := out.push s!"page-keys: {← run [".bar.pg.e", "get"]} {← marksNow}"
+  let size := (← st.get).ui.ftSize
+  let color := (← st.get).ui.ftColor
+  ftOpenAt st none 0 ⟨100, 300⟩ "abcd" size color
+  st.modify ({ · with markSel := some h })
+  discard <| run [".c.ft", "mark", "set", "insert", "1.2"]
+  sendEvent ".c.ft" "<Key-BackSpace>"
+  sendEvent ".c.ft" "<Key-Delete>"
+  out := out.push s!"box-keys: {← run [".c.ft", "get", "1.0", "end-1c"]} {← marksNow}"
   IO.FS.writeFile (file "undo.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
