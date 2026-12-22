@@ -5,6 +5,7 @@ import LeanPdf.Shell.App.Tcl
 import LeanPdf.Shell.App.View
 import LeanPdf.Shell.App.Select
 import LeanPdf.Shell.App.Links
+import LeanPdf.Shell.App.Drop
 import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.App.Toolbar
 import LeanPdf.Shell.App.Sidebar
@@ -40,9 +41,9 @@ current page as a Tk photo image, and a status line.
 Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
 
 * **Opening.** A file named on the command line, else `tk_getOpenFile` (also Ctrl+O and the
-  Open… button). The file is read and parsed exactly as the inspector does
-  (`Inspect.load`: size check against `Limits.maxInputBytes`, `LeanPdf.parseWith`), then
-  `Views.Pages.docOf` builds the page tree.
+  Open… button), or a PDF dropped on the window (`openDropped`; the rules are `Drop.choose`).
+  The file is read and parsed exactly as the inspector does (`Inspect.load`: size check against
+  `Limits.maxInputBytes`, `LeanPdf.parseWith`), then `Views.Pages.docOf` builds the page tree.
 * **Rendering.** The verified full-page renderer `Core.Raster.Glyph.renderDocPage` with a
   fresh decoded-bytes budget per page (as the inspector's `raster` view), at the zoom of the
   current `View.Mode` (fit page, fit width, or a percentage of actual size: 100 % = 72 dpi ×
@@ -291,7 +292,8 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   (`Fonts.substFontsApp`). Files only through grants: the open dialog (`openChosen`, XFDF
   import), the save dialog (Save As…, XFDF export, attachments; `checkTarget`), the overwrite
   question with the opened file as target (`chooseGrant`: `Op.askChoice` mints a `confirmed`
-  grant; `State.ownGrants` keeps it for later saves) and the command line (`Op.cliGrant`).
+  grant; `State.ownGrants` keeps it for later saves), the command line (`Op.cliGrant`) and the
+  files dropped on the window (`Op.takeDrop`, read-only).
   Window titles and clipboard text go through Tcl variables (`setTitle`, `setVar`), so a title
   containing `file` passes the monitor's deep scan of `wm`.
 
@@ -653,8 +655,9 @@ structure State where
   /-- What the document's viewer preferences hide (task 9.r8): toolbar, menubar, scroll bars
   (`/HideToolbar`, `/HideMenubar`, `/HideWindowUI`); Escape shows them again. -/
   hidden : Bool × Bool × Bool := (false, false, false)
-  /-- Notes about open settings that were not honoured (task 9.r8), added to the status line
-  until the next open. -/
+  /-- Notes about this open, added to the status line until the next one: open settings that were
+  not honoured (task 9.r8), and how many other files were dropped with the one that opened
+  (`openDropped`). -/
   openNote : String := ""
   /-- The laid-out pages (one spread in the page scroll mode, all pages in the vertical ones),
   in page order. -/
@@ -2169,6 +2172,19 @@ proc ::leanpdf::askXfdfSave {dir name args} {
   if {$::leanpdf::autoPath ne {}} { return $::leanpdf::autoPath }
   return [tk_getSaveFile -parent . -title {Export annotations} -initialdir $dir -initialfile $name \\
     {*}$args]
+}
+# Dialogs that are up (28.16): each runs an event loop of its own, so a drop on the window can
+# arrive meanwhile and must be refused (Viewer.dialogUp). An execution trace on every command that
+# shows a dialog counts its calls, also when it ends with an error; it works alike for Tk's own
+# dialogs (X11) and the system's (macOS, Windows). A new dialog command must be added here.
+set ::leanpdf::dialogs 0
+proc ::leanpdf::dialogTrace {args} {
+  incr ::leanpdf::dialogs [expr {[lindex $args end] eq {enter} ? 1 : -1}]
+}
+foreach c {::leanpdf::ask ::leanpdf::choose ::leanpdf::askUri ::leanpdf::askOpenPath
+    ::leanpdf::askSavePath ::leanpdf::askAttachSave ::leanpdf::askXfdfOpen ::leanpdf::askXfdfSave
+    tk_messageBox tk_getOpenFile tk_getSaveFile} {
+  trace add execution $c {enter leave} ::leanpdf::dialogTrace
 }
 wm protocol . WM_DELETE_WINDOW ::leanpdf::quit
 bind . <Control-s> {::leanpdf::emit save}
@@ -5663,13 +5679,6 @@ def openChosen (st : IO.Ref State) (keepView : Bool := false) : App Bool := do
   | some g => openFile st g keepView; return true
   | none => return false
 
-/-- The open dialog (after the unsaved-marks question); opens the chosen file (nothing when
-cancelled). -/
-def openDialog (st : IO.Ref State) : App Unit := do
-  if !(← confirmDiscard st "opening another file") then return
-  if !(← openChosen st) then setStatus "open cancelled"
-
-
 /-! ## Menubar (task 9.1) -/
 
 /-- Closes the document (File → Close, Ctrl+W): the window stays, empty, as after starting
@@ -6804,6 +6813,70 @@ def commitFt (st : IO.Ref State) : App Bool := do
       setStatus s!"text edited ({t.length} characters)"
   return true
 
+/-! ## Opening another file: File > Open and a drop on the window -/
+
+/-- Before another file opens: the open text box is committed and the open note is closed as by a
+click away, so that what was typed is a mark and the unsaved-marks question counts it. -/
+def settleEdits (st : IO.Ref State) : App Unit := do
+  discard <| commitFt st
+  if (← noteModeNow st).isOpen then dismiss st .note .away
+
+/-- File > Open: what is being typed is settled (`settleEdits`), then the unsaved-marks question,
+then the open dialog; opens the chosen file (nothing when cancelled). -/
+def openDialog (st : IO.Ref State) : App Unit := do
+  settleEdits st
+  if !(← confirmDiscard st "opening another file") then return
+  if !(← openChosen st) then setStatus "open cancelled"
+
+/-- The script that tells how many dialogs of the viewer are up. -/
+def dialogsScript : String := "set ::leanpdf::dialogs"
+
+/-- Whether a dialog of the viewer is up: a question, a file dialog, the external-link dialog or the
+About box (`::leanpdf::dialogTrace` counts them, the system's own ones too). True only for an event
+that arrives in the dialog's event loop. -/
+def dialogUp : App Bool := return (← script dialogsScript) != "0"
+
+/-- Takes every file of the last drop on the window, in order, each as a read-only grant
+(`Op.takeDrop`); nothing of the drop is left afterwards. -/
+def takeDropped : App (List Grant) := do
+  let mut files := #[]
+  for _ in [0:Drop.maxEntries + 1] do
+    let some g ← App.perform .takeDrop | break
+    files := files.push g
+  return files.toList
+
+/-- **Files dropped on the window** (event `drop`; Decision D28 (3)): takes them all, then
+`Drop.choose` picks the one that opens. The check comes before anything else: a refused drop only
+sets the status line, so an open text box or note stays open and the document, its marks and the
+view stay as they are. Refused as a whole while a dialog is up (`dialogUp`), so that a second
+question never lies over the first.
+
+The file that opens does so as from File > Open: `settleEdits`, the unsaved-marks question (Cancel
+keeps the document), then `openFile` with the grant of the drop. Files that were ignored are told in
+`State.openNote`, which every later status line of this document repeats. -/
+def openDropped (st : IO.Ref State) : App Unit := do
+  let files ← takeDropped
+  if ← dialogUp then
+    setStatus Drop.busyText
+    return
+  let current := (← App.getRef st).path
+  let name (g : Grant) : String := baseName (Drop.noEndSeparator g.path)
+  let isFolder (g : Grant) : App Bool := App.perform (.query .isDir g.path)
+  let isOpen (g : Grant) : App Bool := match current with
+    | some p => samePath g.path p
+    | none => pure false
+  match ← Drop.choose name isFolder isOpen files with
+  | .nothing => setStatus Drop.nothingText
+  | .refuse why => setStatus why
+  | .take g ignored =>
+    settleEdits st
+    if !(← confirmDiscard st "opening another file") then return
+    openFile st g
+    if ignored > 0 && (← App.getRef st).doc.isSome then
+      let note := s!"; {Drop.openedText (name g) ignored}"
+      App.modifyRef st fun s => { s with openNote := s.openNote ++ note }
+      setStatus s!"{← run [".status", "cget", "-text"]}{note}"
+
 /-- Status line after the Add text / Draw mode changed. -/
 def editorStatus (st : IO.Ref State) : App Unit := do
   match (← App.getRef st).ui.editor with
@@ -7463,6 +7536,7 @@ def handle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit 
   | ["first"] => goTo st 0
   | ["last"] => goTo st (s.pageCount - 1)
   | ["openFile"] => openDialog st
+  | ["drop"] => openDropped st
   | ["smoke"] => pure ()
   | ["prefetch"] => prefetch st
   | ["zoom", "choose", key] => zoomChoose st key
@@ -7665,7 +7739,8 @@ def startupOpenCmd : List String := ["after", "idle", "::leanpdf::emit openFile"
   Menu.wordsPass ["after", "idle", "::leanpdf::emit thView"] &&
   Menu.wordsPass ["after", "100", "::leanpdf::emit prefetch"] &&
   Menu.wordsPass ["after", toString pollMs, "::leanpdf::emit poll"]
-#guard ["tk windowingsystem", "tk scaling", "update", "winfo width .c", "winfo height .c"].all
+#guard ["tk windowingsystem", "tk scaling", "update", "winfo width .c", "winfo height .c",
+    dialogsScript].all
   Menu.scriptPasses
 -- The colour menus (`colorMenu`), the view and zoom menus and the overflow menu (`buildToolbar`).
 #guard Marks.Color.all.all fun c => Menu.wordsPass [".menubar.edit.hl", "add", "radiobutton",
@@ -7705,6 +7780,7 @@ Opens FILE (or asks for one) in a window.
 Keys: Next/space, Prior/BackSpace scroll by a window (then next/previous page);
 Down/Up/Right/Left scroll; Home/End first/last page; + - zoom in/out; 0 actual size;
 f fit page; w fit width; r/R rotate right/left; Ctrl+wheel zoom; Ctrl+O open; Ctrl+W close;
+a PDF dropped on the window opens as with Ctrl+O;
 View menu: Page/Vertical Scrolling, No/Odd/Even Spreads (continuous and facing pages);
 Ctrl+Q quit (on macOS every Ctrl key is also Command). The menubar (File, Edit, View, Go) has every command.
 Mouse drag selects text, double-click a word; Ctrl+A select page; Ctrl+C copy;

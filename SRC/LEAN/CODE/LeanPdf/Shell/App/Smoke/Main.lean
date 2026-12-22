@@ -1,5 +1,6 @@
 import LeanPdf.Shell.App.Smoke.Panels
 import LeanPdf.Shell.App.Smoke.DeepZoom
+import LeanPdf.Shell.App.Smoke.Drop
 import LeanPdf.Shell.Run.Tk
 
 /-!
@@ -234,7 +235,8 @@ def smoke (st : IO.Ref State) : IO Unit := do
   if s.smokeMode == "drop" then
     try smokeDrop st dir
     catch e =>
-      IO.FS.writeFile ((dir : System.FilePath) / "drop.txt") s!"error: {e}\n"
+      -- Appended, after the checks already written.
+      appendLine ((dir : System.FilePath) / "drop.txt") s!"FAIL no error: {e}"
       discard <| run ["destroy", "."]
     return
   if s.smokeMode == "editors" || s.smokeMode == "editors-shot" then
@@ -344,7 +346,8 @@ LEANPDF_VIEWER_SMOKE_MODE=editors: Add text and Draw, save, move, delete (task 9
 LEANPDF_VIEWER_SMOKE_MODE=modes: the view-mode steps; =scroll: scroll the document through in
 the vertical mode and write timings (a benchmark).
 LEANPDF_VIEWER_SMOKE_MODE=lockdown: Tk send and hostile X resources (task 8.7).
-LEANPDF_VIEWER_SMOKE_MODE=drop: files dropped on the window (task 28.15).
+LEANPDF_VIEWER_SMOKE_MODE=drop: files dropped on the window, and the text being typed
+when another file opens (tasks 28.15, 28.16).
 LEANPDF_VIEWER_SMOKE_MODE=async: rendering on worker threads, placeholders, stale results
 (task 8.8).
 LEANPDF_VIEWER_DRIVE=1: test hook keeping Tk's send command (SRC/TOOLS/viewer-corpus.sh drives
