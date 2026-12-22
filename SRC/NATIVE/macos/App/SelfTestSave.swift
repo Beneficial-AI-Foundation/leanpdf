@@ -576,7 +576,7 @@ extension SelfTest {
             check(op == want.rawValue && taken == (want != []), "drag, \(what): operation \(op), expected \(want.rawValue); taken \(taken)")
             if want != [] { check(badge == 1, "drag, \(what): the badge says \(badge)") }
             check(wc.pdf === was && dialogs.asked.count == asked, "drag, \(what): nothing is asked or loaded before the drop has returned")
-            pump(limit: 0.05) { false }
+            mainQueueDone()
         }
         drag("two PDFs", [two, three], .copy)
         check(name() == "TWO.PDF" && status() == "opened TWO.PDF; 1 other file ignored", "drag, two PDFs: \(name()), “\(status())”")
@@ -591,13 +591,13 @@ extension SelfTest {
         wc.openFiles(urls([one]))
         let late = TestDrag(files: [one])
         check(!window.performDragOperation(late), "drag: the drop itself is refused while a sheet is up")
-        pump(limit: 0.05) { false }
+        mainQueueDone()
         check(name() == "TWO.PDF" && pv.pill.history.count == quiet, "drop while a sheet is up: \(name()) stays, no status")
         sheet = false
         // A sheet that comes up between the drop and the opening.
         check(window.performDragOperation(late), "drag: taken without a sheet")
         sheet = true
-        pump(limit: 0.05) { false }
+        mainQueueDone()
         check(name() == "TWO.PDF", "drop: a sheet that came up before the opening refuses it")
         sheet = false
         late.release()
@@ -680,8 +680,86 @@ extension SelfTest {
         say("drop: unsaved marks (Cancel, Don't Save, Save), an open text box and an open note checked; \(dialogs.asked.count) questions")
 
         dockOpen(wc, dialogs, one: one, two: two, notes: notes, bare: bare, folder: folder)
+        closeWithOpenText(wc, dialogs, window, file: three)
         check(!window.isVisible, "drop: the window is not shown")
         pv.show(nil)
+    }
+
+    /// Waits until the main queue has run what was put on it before this call (a drop opens its file
+    /// from there): a fixed time is too short on a busy machine, as CI showed.
+    private static func mainQueueDone() {
+        var done = false
+        DispatchQueue.main.async { done = true }
+        let ms = pump(limit: 10) { done }
+        check(done, "the main queue did not get to its work in \(Int(ms)) ms")
+    }
+
+    /// Close, Quit, File > Open, Save and Save As… while text is being typed in a free-text box (task 28.c4): the
+    /// text becomes a mark before the question, which Cancel answers, so nothing is lost. The first
+    /// three on a document without other changes, where a box that is not committed gives no question at all.
+    private static func closeWithOpenText(_ wc: DocumentWindowController, _ dialogs: ScriptedDialogs, _ window: DocumentWindow,
+                                          file: String) {
+        let mc = wc.pages.marks
+        let app = AppDelegate(initialPath: file)
+        app.present = { _ in }
+        var replies: [Bool] = []
+        app.replyToQuit = { replies.append($0) }
+        app.finishLaunch(wc)
+        func typed(_ what: String, _ verb: String, _ act: () -> Bool) {
+            dialogs.answers = ["dontsave"]
+            _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+            let clean = !mc.dirty, had = mc.model?.listAll().count ?? -1
+            mc.ftOpen(id: nil, page: 0, pos: CGPoint(x: 100, y: 600), text: "", size: 12, rgb: 0)
+            mc.freeTextString = "typed, \(what)"
+            let asked = dialogs.asked.count
+            dialogs.answers = ["cancel"]
+            let waits = act()
+            mainQueueDone()
+            let new = dialogs.asked.count - asked
+            let q = dialogs.asked.last?.message ?? ""
+            let texts = mc.model?.listAll().map(\.text) ?? []
+            check(clean && waits && new == 1 && q.contains("before \(verb)?"), "\(what) with an open text box: \(new) questions, waits \(waits)")
+            check(wc.pdf != nil && mc.ftEdit == nil && texts.count == had + 1 && texts.contains("typed, \(what)"),
+                  "\(what) with an open text box, Cancel: the marks are \(texts)")
+        }
+        typed("Close", "closing") { !wc.windowShouldClose(window) }
+        typed("Quit", "quitting") { app.applicationShouldTerminate(NSApp) == .terminateLater }
+        let said = replies
+        check(said == [false], "Quit with an open text box, Cancel: the app was told \(said)")
+        typed("Open", "opening another file") {
+            app.perform(Commands.id(LEANPDF_CMD_OPEN_FILE))
+            return true
+        }
+        dialogs.answers = ["dontsave"]
+        _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+        // Save and Save As… reopen the file: the text must be in it. With another unsaved mark, as
+        // a document without changes has nothing to save.
+        let copy = file + ".save.pdf", other = file + ".saveas.pdf"
+        for f in [copy, other] { try? FileManager.default.removeItem(atPath: f) }
+        guard (try? FileManager.default.copyItem(atPath: file, toPath: copy)) != nil else {
+            check(false, "close: cannot copy \(file)")
+            return
+        }
+        for (what, cmd, out) in [("Save", LEANPDF_CMD_SAVE, copy), ("Save As", LEANPDF_CMD_SAVE_AS, other)] {
+            _ = wc.reopenAfterSave(URL(fileURLWithPath: copy), keep: nil)
+            let had = mc.model?.listAll().count ?? -1
+            _ = mc.model?.addNote(page: 0, color: Int32(LEANPDF_COLOR_YELLOW), text: "a note, \(what)",
+                                  anchor: Int32(LEANPDF_ANCHOR_POINT), point: CGPoint(x: 100, y: 500), quads: [])
+            mc.ftOpen(id: nil, page: 0, pos: CGPoint(x: 100, y: 600), text: "", size: 12, rgb: 0)
+            mc.freeTextString = "typed, \(what)"
+            wc.updateChrome()
+            dialogs.answers = ["overwrite"]
+            dialogs.saveURLs = [URL(fileURLWithPath: other)]
+            let ran = wc.run(Commands.id(cmd))
+            mainQueueDone()
+            let saved = marks(in: out), texts = mc.model?.listAll().map(\.text) ?? []
+            check(ran && saved == had + 2 && texts.contains("typed, \(what)"),
+                  "\(what) with an open text box: ran \(ran), \(saved) marks in the file, expected \(had + 2); shown \(texts)")
+        }
+        dialogs.answers = []
+        dialogs.saveURLs = []
+        _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+        say("close: Close, Quit, File > Open, Save and Save As commit an open text box first")
     }
 
     /// The marks in a file.

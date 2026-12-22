@@ -128,7 +128,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         }
     }
 
-    /// Before another file opens (D28 (3)): the open text box is committed and the open note
+    /// Before another file opens (D28 (3)), a close and quitting (task 28.c4): the open text box is committed and the open note
     /// closed as by a click away, so that what was typed is a mark and the unsaved-marks question
     /// counts it.
     func settleEdits() {
@@ -452,8 +452,10 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
             case Commands.id(LEANPDF_CMD_FIND):
                 chromeToolbar?.focusSearch(in: window)
             case Commands.id(LEANPDF_CMD_SAVE):
+                pages.marks.commitFreeText() // the reopen after it would drop the text (28.c4)
                 saver.save()
             case Commands.id(LEANPDF_CMD_SAVE_AS):
+                pages.marks.commitFreeText()
                 saver.saveAs()
             case Commands.id(LEANPDF_CMD_EXPORT_XFDF):
                 saver.exportXfdf()
@@ -642,8 +644,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     }
 
     /// ⌘W, the close button, File → Close: with unsaved marks the close waits for Save / Don't
-    /// Save / Cancel (Viewer: confirmDiscard "closing").
+    /// Save / Cancel (Viewer: confirmDiscard "closing"). Text being typed becomes a mark first.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if !closeConfirmed { settleEdits() }
         if closeConfirmed || pdf == nil || !pages.marks.dirty { return true }
         saver.confirmDiscard("closing") { [weak self] go in
             guard let self, go else { return }

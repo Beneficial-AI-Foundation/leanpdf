@@ -19,6 +19,8 @@ import LeanPdfC
     private let initialPath: String?
     /// Brings a document window to the front (the self-test, which shows none, replaces it).
     var present: (DocumentWindowController) -> Void = { $0.showWindow(nil) }
+    /// Tells AppKit whether to quit after the questions (the self-test replaces it).
+    var replyToQuit: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
 
     init(initialPath: String?) {
         self.initialPath = initialPath
@@ -75,20 +77,22 @@ import LeanPdfC
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     /// ⌘Q with unsaved marks: each document window asks Save / Don't Save / Cancel in turn
-    /// (Viewer: confirmDiscard "quitting"); Cancel, or a failed save, keeps the app running.
+    /// (Viewer: confirmDiscard "quitting"); Cancel, or a failed save, keeps the app running. Text
+    /// being typed becomes a mark first, so that it is asked about.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        controller?.settleEdits()
         let windows = [controller].compactMap { $0 }.filter { $0.window != nil && $0.pages.marks.dirty }
         guard !windows.isEmpty else { return .terminateNow }
-        Self.askInTurn(windows[...]) { go in NSApp.reply(toApplicationShouldTerminate: go) }
+        askInTurn(windows[...]) { [weak self] go in self?.replyToQuit(go) }
         return .terminateLater
     }
 
     /// Asks each window in turn; stops at the first that does not go on.
-    private static func askInTurn(_ ws: ArraySlice<DocumentWindowController>, done: @escaping @MainActor (Bool) -> Void) {
+    private func askInTurn(_ ws: ArraySlice<DocumentWindowController>, done: @escaping @MainActor (Bool) -> Void) {
         guard let first = ws.first else { done(true); return }
-        first.showWindow(nil)
-        first.confirmQuit { go in
-            if go { askInTurn(ws.dropFirst(), done: done) } else { done(false) }
+        present(first)
+        first.confirmQuit { [weak self] go in
+            if go, let self { self.askInTurn(ws.dropFirst(), done: done) } else { done(false) }
         }
     }
 
@@ -104,7 +108,7 @@ import LeanPdfC
         switch cmd {
         case Commands.id(LEANPDF_CMD_OPEN_FILE):
             let wc = ensureWindow()
-            wc.showWindow(nil)
+            present(wc)
             // The unsaved-marks question comes before the panel (Viewer.openDialog).
             wc.settleEdits()
             wc.saver.confirmDiscard("opening another file") { [weak wc] go in
