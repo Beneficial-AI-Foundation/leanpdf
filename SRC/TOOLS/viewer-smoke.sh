@@ -3528,36 +3528,76 @@ for e in errs: print("FAIL: files touched: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$work/out-files/files.txt" || fail=1
 
-case_begin "28.15 dropped files"
-# 28.15. Files dropped on the window, up to the interpreter (LEANPDF_VIEWER_SMOKE_MODE=drop,
-#     `Viewer.Smoke.smokeDrop`): the shim's queue through its test hook (a path, a URI list with a
-#     comment and entries that name no local file, a new drop replacing the old, the bounds); on
-#     macOS `::tk::mac::OpenDocument`; on X11 real drags by another client of the display
-#     (SRC/TOOLS/xdnd-source.py): text is not accepted, a URI list among three and among five
-#     types is, a list over the bound is refused, and a source that is gone does not end the
-#     viewer.
+case_begin "28.15/28.16 dropped files"
+# 28.15, 28.16. Files dropped on the window (LEANPDF_VIEWER_SMOKE_MODE=drop,
+#     `Viewer.Smoke.smokeDrop`), through the shim's test hook: the queue (a path, a URI list with a
+#     comment and entries that name no local file, a new drop replacing the old, the bounds; on
+#     macOS `::tk::mac::OpenDocument`); then the viewer: which file opens, the refusals with their
+#     words, unsaved marks (Cancel, Don't Save, Save), text being typed in a text box or a note
+#     (also for File > Open), and drops while a dialog is up. The run writes `ok NAME` or
+#     `FAIL NAME: DETAIL` for each check into drop.txt.
+#     On X11 then real drags by another client of the display (SRC/TOOLS/xdnd-source.py): text is
+#     not accepted; a list among three and among five types opens its first PDF; a list over the
+#     bound and one without a PDF are refused; a source that is gone ends neither the viewer nor
+#     the open document.
 drop_out="$work/out-drop"
 mkdir -p "$drop_out"
 python3 -I "$here/viewer-smoke-pdf.py" "$drop_out/doc.pdf"
 if [ "$platform" = aqua ]; then
-  LEANPDF_VIEWER_SMOKE_MODE=drop run_viewer "$drop_out" "$drop_out/doc.pdf" \
+  viewer_timeout=120 LEANPDF_VIEWER_SMOKE_MODE=drop run_viewer "$drop_out" "$drop_out/doc.pdf" \
     || { echo "FAIL: drop run failed" >&2; fail=1; }
 else
-  printf 'file:///tmp/one%%20x.pdf\r\nfile:///tmp/two.pdf\r\n' > "$drop_out/two.uris"
-  printf 'file:///tmp/five.pdf\n' > "$drop_out/five.uris"
-  python3 -I -c 'print("file:///a\n" * 10001)' > "$drop_out/many.uris"
+  cp "$drop_out/doc.pdf" "$drop_out/x one.pdf"
+  cp "$drop_out/doc.pdf" "$drop_out/x two.PDF"
+  printf 'file://%s/x%%20one.pdf\r\nfile://%s/x%%20two.PDF\r\n' "$drop_out" "$drop_out" > "$drop_out/two.uris"
+  printf 'file://%s/x%%20two.PDF\n' "$drop_out" > "$drop_out/five.uris"
+  printf 'file://%s/none.txt\r\n' "$drop_out" > "$drop_out/text.uris"
+  printf 'file://%s/doc.pdf\r\n' "$drop_out" > "$drop_out/doc.uris"
+  python3 -I -c 'print("file:///a.pdf\n" * 10001)' > "$drop_out/many.uris"
+  # The viewer writes one line COUNT|FILE|STATUS every 100 ms into `seen`. `expect WHAT PATTERN`
+  # waits (at most 20 s) until that line matches the extended regular expression.
   LEANPDF_VIEWER_VIEW=single LEANPDF_VIEWER_SMOKE="$drop_out" LEANPDF_VIEWER_SMOKE_MODE=drop \
-    timeout 90 "${wrap[@]}" bash -c '
+    timeout 240 "${wrap[@]}" bash -c '
       "$1" "$2/doc.pdf" & v=$!
-      for _ in $(seq 200); do [ -e "$2/up" ] && break; sleep 0.1; done
+      for _ in $(seq 1200); do [ -e "$2/up" ] && break; kill -0 $v 2>/dev/null || break; sleep 0.1; done
       src="$3/xdnd-source.py"
-      drag() { echo "== $1"; python3 -I -u "$src" "$@" 2>&1 || echo "exit $?"; sleep 0.5; }
-      { drag text; drag uris "$2/two.uris"; drag types "$2/five.uris"
-        drag uris "$2/many.uris"; drag gone; drag uris "$2/five.uris"; } > "$2/drags.txt"
-      : > "$2/dragged"
+      drag() { echo "== $1"; python3 -I -u "$src" "$@" 2>&1 || echo "exit $?"; }
+      expect() {
+        local what="$1" want="$2" l="" i
+        for i in $(seq 200); do
+          l="$(cat "$d/seen" 2>/dev/null)"
+          if printf "%s\n" "$l" | grep -qE "$want"; then echo "ok $what" >> "$d/drags-seen.txt"; return; fi
+          sleep 0.1
+        done
+        echo "FAIL $what: the viewer shows \"$l\", want $want" >> "$d/drags-seen.txt"
+      }
+      # Five more lines of `seen`: the viewer lives and has answered every event before them.
+      alive() {
+        local n; n="$(cut -d "|" -f 1 "$d/seen" 2>/dev/null)"; n=${n:-0}
+        for _ in $(seq 200); do
+          [ "$(cut -d "|" -f 1 "$d/seen" 2>/dev/null || echo 0)" -ge $((n + 5)) ] 2>/dev/null && return
+          sleep 0.1
+        done
+        echo "FAIL $1: the viewer does not go on" >> "$d/drags-seen.txt"
+      }
+      d="$2"
+      { alive start
+        drag text; alive text; expect "drag of text: the document stays" "^[0-9]+[|]doc[.]pdf[|]"
+        drag uris "$d/two.uris"
+        expect "drag of two PDFs: the first opens" "^[0-9]+[|]x one[.]pdf[|].*; opened x one[.]pdf; 1 other file ignored\$"
+        drag types "$d/five.uris"
+        expect "drag with five types: the PDF opens" "^[0-9]+[|]x two[.]PDF[|].*/x two[.]PDF: "
+        drag uris "$d/many.uris"
+        expect "too many files: refused" "^[0-9]+[|]x two[.]PDF[|]nothing could be opened: "
+        drag uris "$d/text.uris"
+        expect "drag of a text file: refused" "^[0-9]+[|]x two[.]PDF[|]cannot open none[.]txt: not a PDF file\$"
+        drag gone; alive gone; expect "source gone: the document stays" "^[0-9]+[|]x two[.]PDF[|]"
+        drag uris "$d/doc.uris"
+        expect "a drag afterwards opens" "^[0-9]+[|]doc[.]pdf[|].*/doc[.]pdf: "; } > "$d/drags.txt"
+      : > "$d/dragged"
       wait $v' _ "$viewer" "$drop_out" "$here" > "$drop_out/log" 2>&1 \
     || { echo "FAIL: drop run failed" >&2; fail=1; }
-  cat "$drop_out/log" "$drop_out/drags.txt"
+  cat "$drop_out/log" "$drop_out/drags.txt" "$drop_out/drags-seen.txt" || fail=1
   grep 'Tcl error' "$drop_out/log" >> "$tcl_log" || true
 fi
 python3 -I -c '
@@ -3566,27 +3606,20 @@ d, platform = sys.argv[1], sys.argv[2]
 def read(n):
     try: return open(d + "/" + n, encoding="utf-8").read()
     except OSError: return ""
-got = read("drop.txt")
-want = """none: #[]
-path: #[/tmp/a b%20é.pdf]
-path-again: #[]
-list: #[/tmp/a b.pdf, /tmp/é.txt]
-replaced: #[/new]
-most: 10000
-too-many: 0
-too-long: 0
-"""
-if platform == "aqua": want += "open-document: #[/tmp/a b.pdf, /tmp/é [x] $y.pdf]\n"
-else:
-    five = "drag: #[/tmp/five.pdf]\n"
-    want += "drag: #[/tmp/one x.pdf, /tmp/two.pdf]\n" + five + five
-want += "status: internal: unknown event #[drop]\ndone\n"
-errs = [] if got == want else ["drop.txt is\n%swant\n%s" % (got, want)]
+got = read("drop.txt").splitlines()
+errs = [l for l in got if not l.startswith("ok ") and l != "done"]
+n = sum(l.startswith("ok ") for l in got)
+if got[-1:] != ["done"]: errs.append("the run did not reach its end; last lines: %r" % got[-2:])
 if platform != "aqua":
     ok = "version 5\nstatus 1 copy\nasked text/uri-list\nfinished 1\n"
-    drags = ("== text\nversion 5\nstatus 0\n== uris\n" + ok + "== types\n" + ok + "== uris\n"
-             + ok.replace("finished 1", "finished 0") + "== gone\nversion 5\ngone\n== uris\n" + ok)
+    uris = "== uris\n" + ok
+    drags = ("== text\nversion 5\nstatus 0\n" + uris + "== types\n" + ok
+             + uris.replace("finished 1", "finished 0") + uris + "== gone\nversion 5\ngone\n" + uris)
     if read("drags.txt") != drags: errs.append("drags.txt is\n%swant\n%s" % (read("drags.txt"), drags))
+    seen = read("drags-seen.txt").splitlines()
+    errs += [l for l in seen if not l.startswith("ok ")]
+    if len(seen) != 7: errs.append("%d checks of the drags, want 7" % len(seen))
+print("dropped files: %d checks passed" % n)
 for e in errs: print("FAIL: dropped files: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$drop_out" "$platform" || fail=1

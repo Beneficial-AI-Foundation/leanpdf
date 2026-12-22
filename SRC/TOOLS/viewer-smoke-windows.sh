@@ -11,8 +11,10 @@
 # Tk's Windows backend): `viewer-test` in smoke mode (LEANPDF_VIEWER_SMOKE=DIR) on the
 # generated two-page PDF; page 1 must have ink, a key event must reach page 2 (from the
 # prefetch cache), page 2 (/Rotate 90) must be landscape, zoom in/out must scale the image and
-# the ink, rotation must swap the sides. The rest of viewer-smoke.sh needs X11 tools (xdotool,
-# xwininfo, send) and stays Linux/macOS only.
+# the ink, rotation must swap the sides. Then case 28.16: the checks of files dropped on the window
+# (LEANPDF_VIEWER_SMOKE_MODE=drop), and real WM_DROPFILES messages posted by another process
+# (SRC/TOOLS/wm-dropfiles.py). The rest of viewer-smoke.sh needs X11 tools (xdotool, xwininfo, send)
+# and stays Linux/macOS only.
 #
 # Without SMOKE_WORKER, pages render in the viewer process (LEANPDF_VIEWER_WORKER=0). With
 # SMOKE_WORKER=1, the viewer uses the worker.exe next to it, and the run fails if a page was
@@ -105,5 +107,54 @@ within 0.50 0.62 "$no" "$na" || { echo "FAIL: ink does not shrink with zoom out"
 if [ "$wr" != "$ho" ] || [ "$hr" != "$wo" ]; then echo "FAIL: rotation did not swap the sides" >&2; fail=1; fi
 within 0.95 1.05 "$nr" "$no" || { echo "FAIL: rotated page has different ink" >&2; fail=1; }
 
-if [ "$fail" = 0 ]; then echo "viewer-smoke-windows: cases 1 and 1a passed"; else echo "viewer-smoke-windows: FAILED" >&2; fi
+# Case 28.16: files dropped on the window. The viewer writes a line `ok NAME` or `FAIL NAME: DETAIL`
+# for each of its own checks into drop.txt, leaves the file `up`, and goes on until the file `dragged`
+# exists; meanwhile it rewrites `seen` (COUNT|FILE|STATUS), which wm-dropfiles.py reads.
+mkdir -p "$work/drop"
+"$py" -I "$here/viewer-smoke-pdf.py" "$wwork/drop/doc.pdf"
+"$py" -I -c 'import shutil, sys; d = sys.argv[1]; shutil.copy(d + "/doc.pdf", d + "/x \u00e9\u4e2d.PDF")' "$wwork/drop"
+printf 'text' > "$work/drop/none.txt"
+LEANPDF_VIEWER_VIEW=single LEANPDF_VIEWER_SMOKE="$wwork/drop" LEANPDF_VIEWER_SMOKE_MODE=drop \
+  timeout 240 "$viewer" "$wwork/drop/doc.pdf" > "$work/drop-stdout.txt" 2> "$work/drop-stderr.txt" &
+drop_pid=$!
+for _ in $(seq 1200); do
+  if [ -e "$work/drop/up" ] || ! kill -0 "$drop_pid" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+# dropfiles WHAT PATTERN FILE...: one drop; the arguments reach Python as they are.
+dropfiles() {
+  local what="$1"; shift
+  if MSYS2_ARG_CONV_EXCL='*' "$py" -I "$(cygpath -m "$here/wm-dropfiles.py")" "$wwork/drop/seen" "$@"; then
+    echo "ok $what"
+  else
+    echo "FAIL: WM_DROPFILES: $what" >&2; fail=1
+  fi
+}
+if [ -e "$work/drop/up" ]; then
+  dropfiles "several files: the PDF opens" \
+    '^[0-9]+\|x \u00e9\u4e2d\.PDF\|.*; opened x \u00e9\u4e2d\.PDF; 2 other files ignored\s*$' \
+    "$wwork/drop/none.txt" "$wwork/drop/x \\u00e9\\u4e2d.PDF" "$wwork/drop/doc.pdf"
+  dropfiles "a text file: refused" \
+    '^[0-9]+\|x \u00e9\u4e2d\.PDF\|cannot open none\.txt: not a PDF file\s*$' "$wwork/drop/none.txt"
+  dropfiles "one PDF opens" '^[0-9]+\|doc\.pdf\|.*doc\.pdf: ' "$wwork/drop/doc.pdf"
+else
+  echo "FAIL: the drop run did not reach the drags" >&2; fail=1
+fi
+: > "$work/drop/dragged"
+rc=0; wait "$drop_pid" || rc=$?
+echo "=== drop run: viewer-test exit code: $rc"
+cat "$work/drop-stdout.txt" "$work/drop-stderr.txt"
+if [ "$rc" -ne 0 ]; then echo "FAIL: the drop run exited with $rc" >&2; fail=1; fi
+if grep -h 'Tcl error' "$work/drop-stdout.txt" "$work/drop-stderr.txt"; then
+  echo "FAIL: the drop run printed Tcl errors" >&2; fail=1
+fi
+grep -q 'monitor refusals 0 forged refused' "$work/drop-stderr.txt" \
+  || { echo "FAIL: the drop run's monitor refused something" >&2; fail=1; }
+touch "$work/drop/drop.txt"
+tr -d '\r' < "$work/drop/drop.txt" > "$work/drop.txt"
+cat "$work/drop.txt"
+if grep -vE '^(ok .*|done)$' "$work/drop.txt" >&2; then echo "FAIL: dropped files" >&2; fail=1; fi
+[ "$(tail -n 1 "$work/drop.txt")" = done ] || { echo "FAIL: the drop run did not reach its end" >&2; fail=1; }
+
+if [ "$fail" = 0 ]; then echo "viewer-smoke-windows: cases 1, 1a and 28.16 passed"; else echo "viewer-smoke-windows: FAILED" >&2; fi
 exit "$fail"
