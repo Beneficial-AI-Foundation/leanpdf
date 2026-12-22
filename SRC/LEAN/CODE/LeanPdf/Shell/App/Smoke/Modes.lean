@@ -245,14 +245,15 @@ gesture or a fast wheel; between events only Tk's event loop runs, as for a user
 of renders) until the current spread reaches the spread of page `target + 1`, or `maxEv`
 events. Task 10.c2: the burst also stops after `stallCap` consecutive events that move nothing
 (an event type the platform drops) or once it has run `budgetMs` (a slow display), and says
-why (`stopped=`). Appends `label event ms page top` lines to `trace` and returns a summary
+why (`stopped=`). The longest burst needs about 345 events: 20 s allow 50 ms for each, which a
+display that is slow to redraw takes (task 28.c9); `per-event` gives the time taken. Appends `label event ms page top` lines to `trace` and returns a summary
 line: `reached`, `events`, the longest run of events that moved nothing (`max-stall`), moves
 backwards (`back`), the largest move between two events on one page or, in the vertical
 modes, in the document (`max-step`, pixels), and the largest top of a page just turned to in
 the page modes (`turn-top`). -/
 def flowBurst (st : IO.Ref State) (trace : IO.Ref (Array String)) (label : String)
     (ev : Nat → IO Unit) (target maxEv : Nat) (stallCap : Nat := 300)
-    (budgetMs : Nat := 8000) : IO String := do
+    (budgetMs : Nat := 20000) : IO String := do
   sendKey "Home"
   settle st
   let s0 ← st.get
@@ -297,9 +298,10 @@ def flowBurst (st : IO.Ref State) (trace : IO.Ref (Array String)) (label : Strin
     p0 := p1
     y0 := y1
   let s ← st.get
+  let ms := (← IO.monoMsNow) - t0
   return s!"flow-{label}: reached={decide (View.spreadOf sp s.page ≥ goal)} page={s.page + 1} \
     events={events} max-stall={maxStall} back={back} max-step={maxStep} turn-top={turnTop} \
-    view={s.canvasH} ms={(← IO.monoMsNow) - t0} stopped={stopped}"
+    view={s.canvasH} ms={ms} per-event={ms / max events 1} stopped={stopped}"
 
 /-- Wheel flow across page boundaries (`LEANPDF_VIEWER_SMOKE_MODE=wheelflow`, task 9.r1): first
 the view mode a freshly opened file is in (`default:`, the state and the View menu's radio

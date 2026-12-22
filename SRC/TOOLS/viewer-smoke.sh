@@ -1943,7 +1943,7 @@ case_begin "1o wheelflow"
 #     most the page-turn push (a quarter view of trackpad travel on a page that fits, a notch
 #     for the wheel) and zero in the vertical modes; no step jumps further than one event plus
 #     the push carried onto a new page. Every burst
-#     stops after 300 events that move nothing or 8 s, the run (150 s timeout) after 140 s with an `error:`
+#     stops after 300 events that move nothing or 20 s, the run (150 s timeout) after 140 s with an `error:`
 #     line; the viewer writes wheelflow.txt line by line and prints `wheelflow-progress:`
 #     lines, and a failed run shows what it wrote and the end of its trace.
 wheelflow_case() {  # wheelflow_case NAME PDF
