@@ -188,10 +188,13 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   font size × zoom in the chosen colour); a click elsewhere or Escape commits it as a free-text
   mark (an empty box is dropped); a double click on a text box edits it again. Draw: each
   press–drag–release draws a stroke (canvas line `inkcur`); the strokes of one session (until
-  the mode is left, Escape, or the drawing is on another page) form one ink mark. Free text
+  the mode is left, Escape, or the drawing is on another page) form one ink mark as long as
+  the pen's colour, thickness and opacity stay the same (`Marks.Store.inkJoins`). Free text
   and drawings are selected by a click, moved by dragging them (`Marks.Store.translate`),
-  deleted with Delete or their bubble's Delete; the pop-over's colour and sliders apply to the
-  selected one of the mode's kind. Unsaved ones are canvas items (`drawMarks`), saved ones are
+  deleted with Delete or their bubble's Delete. The Add text pop-over's colour and size apply
+  to the selected text box too; the Draw pop-over sets the pen for later strokes only and
+  never changes a drawing that exists, so a change of the pen is no undo step (task 28.3,
+  D28 (1); unlike PDF.js). Unsaved ones are canvas items (`drawMarks`), saved ones are
   drawn by the renderer from their appearance streams (edits through the preview). Add
   comment adds a note (`addNote`).
 * **Delete, undo and redo** (task 10.7): Delete or Backspace removes the selected mark
@@ -736,7 +739,8 @@ structure State where
   openFailed : Bool := false
   /-- The free-text editor on the canvas (task 9.9). -/
   ftEdit : Option FtEdit := none
-  /-- The ink mark of the current drawing session (task 9.9): further strokes join it. -/
+  /-- The ink mark of the current drawing session (task 9.9): further strokes join it while the
+  pen's settings stay the same (`Marks.Store.inkJoins`). -/
   inkSession : Option Nat := none
   /-- The stroke being drawn: its page and points (page space). -/
   inkStroke : Option (Nat × Array Pt) := none
@@ -6777,7 +6781,8 @@ def editorStatus (st : IO.Ref State) : App Unit := do
   | .text => setStatus "Add text: click on the page to place a text box (font colour and size in \
       the pop-over; Escape closes it, the button ends the mode)"
   | .draw => setStatus "Draw: drag on the page to draw (colour, thickness and opacity in the \
-      pop-over; the strokes until Escape or the end of the mode form one drawing)"
+      pop-over apply to the next strokes; strokes on one page with the same settings form one \
+      drawing until Escape or the end of the mode)"
   | .none => setStatus "Add text / Draw off"
 
 /-- The toolbar's Add text or Draw button: turns that mode on (with its pop-over; the Highlight
@@ -6790,24 +6795,27 @@ def toggleEditor (st : IO.Ref State) (e : Bubble.Editor) : App Unit := do
   syncTool st
   editorStatus st
 
-/-- Applies a pop-over change to the selected mark when it is of the mode's kind (`pred`),
-as PDF.js applies the parameters to the selected editor. `merge`: a step of a slider drag
-(one undo step per drag, task 10.7). -/
-def edApply (st : IO.Ref State) (pred : Marks.Mark → Bool)
-    (f : Marks.Store → Nat → Marks.Store) (merge : Bool := false) : App Unit := do
-  let s ← App.getRef st
-  let some m := s.markSel.bind s.marks.find? | return
-  if !pred m then return
-  App.modifyRef st ({ · with marks := f s.marks m.id })
-  marksChanged st merge
-  if !(← updatePreview st) then drawOverlay st
-
 /-- Whether a mark is free text / ink. -/
 def isFt (m : Marks.Mark) : Bool := match m.kind with | .freeText .. => true | _ => false
 /-- See `isFt`. -/
 def isInk (m : Marks.Mark) : Bool := match m.kind with | .ink .. => true | _ => false
 
-/-- Sets slider `row` of the pop-over to the value at x position `x`. -/
+/-- Applies a change in the Add text pop-over to the selected mark when it is a text box, as
+PDF.js applies the parameters to the selected editor. The Draw pop-over has no such step: it
+never changes a mark (task 28.3, D28 (1)). `merge`: a step of a slider drag (one undo step
+per drag, task 10.7). -/
+def edApply (st : IO.Ref State) (f : Marks.Store → Nat → Marks.Store) (merge : Bool := false) :
+    App Unit := do
+  let s ← App.getRef st
+  let some m := s.markSel.bind s.marks.find? | return
+  if !isFt m then return
+  App.modifyRef st ({ · with marks := f s.marks m.id })
+  marksChanged st merge
+  if !(← updatePreview st) then drawOverlay st
+
+/-- Sets slider `row` of the pop-over to the value at x position `x`: in Draw mode the pen's
+opacity or thickness (no mark changes), in Add text mode the font size, also of the selected
+text box and of an open one. -/
 def edSlideTo (st : IO.Ref State) (row : Nat) (x : Rat) : App Unit := do
   let s ← App.getRef st
   let (sl, old) := edSlider s.ui row
@@ -6816,23 +6824,22 @@ def edSlideTo (st : IO.Ref State) (row : Nat) (x : Rat) : App Unit := do
   match s.ui.editor, row with
   | .draw, 2 =>
     App.modifyRef st fun s => { s with ui := { s.ui with inkOpacity := v } }
-    edApply st isInk (fun ms id => ms.setOpacity id v) (merge := true)
     setStatus s!"opacity {v}%"
   | .draw, _ =>
     App.modifyRef st fun s => { s with ui := { s.ui with inkThick := v } }
-    edApply st isInk (fun ms id => ms.setSize id v) (merge := true)
     setStatus s!"thickness {v}"
   | _, _ =>
     App.modifyRef st fun s => { s with ui := { s.ui with ftSize := v },
                                        ftEdit := s.ftEdit.map ({ · with size := v }) }
-    edApply st isFt (fun ms id => ms.setSize id v) (merge := true)
+    edApply st (fun ms id => ms.setSize id v) (merge := true)
     setStatus s!"font size {v}"
   syncTool st
   drawOverlay st
 
 /-- A press in the Add text / Draw pop-over at `(x, y)` (`Bubble.EdPop.hit`): a swatch sets
-the colour, a slider row its value (drags follow, `edDrag`); both apply to the selected mark
-of the mode's kind and to an open text box. -/
+the colour, a slider row its value (drags follow, `edDrag`). In Add text mode both apply to
+the selected text box and to an open one; in Draw mode they set the pen for later strokes and
+change no mark (task 28.3, D28 (1)). -/
 def edClick (st : IO.Ref State) (xs ys : String) : App Unit := do
   let (some x, some y) := (xs.toInt?, ys.toInt?) | return
   App.modifyRef st ({ · with edSlide := none })
@@ -6842,16 +6849,15 @@ def edClick (st : IO.Ref State) (xs ys : String) : App Unit := do
     let some c := Bubble.EdPop.palette[i]? | return
     if s.ui.editor == .draw then
       App.modifyRef st fun s => { s with ui := { s.ui with inkColor := c } }
-      edApply st isInk fun ms id => ms.setRgb id c
     else
       App.modifyRef st fun s => { s with ui := { s.ui with ftColor := c },
                                          ftEdit := s.ftEdit.map ({ · with rgb := c }) }
-      edApply st isFt fun ms id => ms.setRgb id c
+      edApply st fun ms id => ms.setRgb id c
     syncTool st
     drawOverlay st
     setStatus s!"colour {Marks.rgbHex c}"
   | some (.slider row) =>
-    -- A new drag: its steps form one undo step of their own (task 10.7).
+    -- A new drag: the changes it makes to a text box form one undo step (task 10.7).
     App.modifyRef st fun s => { s with edSlide := some row, markHist := s.markHist.seal }
     edSlideTo st row x
   | none => pure ()
@@ -6863,7 +6869,7 @@ def edDrag (st : IO.Ref State) (xs _ys : String) : App Unit := do
   edSlideTo st row x
 
 /-- Starts a stroke at point `p` of page `pg` (Draw mode, task 9.9): canvas line `inkcur` in
-the drawing's colour and thickness. -/
+the pen's colour and thickness. -/
 def inkBegin (st : IO.Ref State) (pg : Nat) (p : Pt) : App Unit := do
   let s ← App.getRef st
   let some sl := slotOf s pg | return
@@ -6874,16 +6880,17 @@ def inkBegin (st : IO.Ref State) (pg : Nat) (p : Pt) : App Unit := do
   discard <| run ["::leanpdf::inkStart", num x, num y,
     num (max 1 ((s.ui.inkThick : Rat) * sl.vp.zoom)), Marks.rgbHex s.ui.inkColor]
 
-/-- Ends the stroke being drawn: it joins the session's drawing when that is still unsaved and
-on the same page, else it starts a new drawing (one ink mark per session, as PDF.js). -/
+/-- Ends the stroke being drawn: it joins the session's drawing when that is still unsaved, on
+the same page and has the pen's colour, thickness and opacity (`Marks.Store.inkJoins`, D28
+(1)), else it starts a new drawing with the pen's settings. -/
 def inkEnd (st : IO.Ref State) : App Unit := do
   let s ← App.getRef st
   let some (pg, pts) := s.inkStroke | return
   App.modifyRef st ({ · with inkStroke := none })
   discard <| run [".c", "delete", "inkcur"]
   let stroke := pts.toList
-  let joins := s.inkSession.bind fun id => (s.marks.find? id).filter fun m =>
-    m.page == pg && !s.marks.isSaved id && isInk m
+  let joins := (s.inkSession.filter fun id =>
+    s.marks.inkJoins id pg s.ui.inkThick s.ui.inkOpacity s.ui.inkColor).bind s.marks.find?
   let (marks, id, n) := match joins with
     | some m => (s.marks.addStroke m.id stroke, m.id, match m.kind with
         | .ink ss .. => ss.length + 1
