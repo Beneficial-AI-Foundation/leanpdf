@@ -7,7 +7,7 @@ import LeanPdf.Core.Raster.Geom
 # Viewer navigation: outline, links, page labels, history (task 8.2d; Plan.md §6 Phase 8, §10 `SRC/LEAN/CODE/LeanPdf/Shell/`)
 
 The pure, Tk-free part of the viewer's navigation (unverified shell code, but total and checked
-by `#guard`s and two small theorems). Everything comes from the verified navigation layer
+by `#guard`s and a few small theorems). Everything comes from the verified navigation layer
 `Core.Doc.Nav` (task 4.2): the outline (`Nav.outline`, a flat preorder list with depths and
 cycle cuts), link annotations (`Nav.targetOf` on each `/Link`), named destinations (resolved by
 `Nav.resolveDest`) and page labels (`Nav.labelTable`).
@@ -28,6 +28,10 @@ cycle cuts), link annotations (`Nav.targetOf` on each `/Link`), named destinatio
   (space, controls, non-ASCII) percent-encoded, so the string shown is exactly the address
   (§12.6.4.8: a URI is 7-bit ASCII) and nothing in it can be invisible or reorder the text.
   `uriText_ascii` proves the result is printable ASCII.
+* **Web addresses** (`openable`, task 28.17): the shown texts that a viewer may offer to open in
+  the web browser: `http://` or `https://` in any case, printable ASCII, no `"` and no `\`.
+  `openable_web` proves the scheme and the characters. The Tk viewer's capability monitor
+  (`LeanPdf.Shell.Effect`) refuses to open any other text.
 * **Page labels**: `pageText label i n` is `page L (i+1/n)`, or `page i+1/n` when the label
   is the plain page number. `gotoPage labels input` (Ctrl+G) accepts an exact label first,
   then a page number `1..n`, then a label ignoring ASCII case.
@@ -151,6 +155,73 @@ theorem uriText_ascii (bs : List UInt8) :
   simp only [uriText, String.toList_ofList, List.mem_flatMap] at hc
   obtain ⟨b, _, hb⟩ := hc
   exact uriByte_ascii b c hb
+
+/-! ## Web addresses that may be opened -/
+
+/-- A character allowed in an address that is handed to the system: printable ASCII (`!`…`~`),
+except `"` and `\`. Neither of the two may stand in a URI (RFC 3986, Appendix A), and both can
+change how a command line is split: Windows starts a browser with a command line such as
+`browser.exe "ADDRESS"`, where a `"` ends the argument and a `\` before the closing `"` escapes
+it. Browsers also read `\` as `/`, so an address with one may lead to another host than it seems. -/
+def openableChar (c : Char) : Bool :=
+  decide (0x21 ≤ c.toNat) && decide (c.toNat ≤ 0x7E) && c != '"' && c != '\\'
+
+/-- **Whether a shown address may be opened in the web browser.** `text` is the address as the
+user sees it (`uriText`): it must start with `http://` or `https://` (in any case), have something
+after that, and hold only the characters of `openableChar`. Every other kind of address (`file:`,
+`javascript:`, `mailto:`, a relative one, an empty one) is only shown and copied.
+
+What a program that opens addresses could misread, and what excludes it:
+* a leading `-` (taken as an option) or `/` (taken as a file): the text starts with `http`;
+* spaces, line breaks and other control characters, invisible or non-ASCII characters: not
+  printable ASCII, so refused; `uriText` writes them as `%XX`, which is allowed;
+* `"` and `\`: refused, see `openableChar`;
+* `'`, `&`, `;`, `$`, `(`, `%`, `*`: legal in a web address and allowed, so whoever opens the
+  address must pass it as **one argument and never through a shell** or a Tcl script.
+
+`uriText` never shortens an address, so its result is the whole address. A text shortened with
+`…` is refused, since `…` is not ASCII; one shortened in another way cannot be recognised here, so
+a viewer must ask about the text of `uriText` itself. Being openable does not make an address
+trustworthy: `https://bank.example@other.example/` is openable and leads to `other.example`; the
+user sees all of it before confirming. -/
+def openable (text : String) : Bool :=
+  text.toList.all openableChar &&
+    ["http://", "https://"].any fun scheme =>
+      scheme.toList.isPrefixOf (text.toList.map Char.toLower) &&
+        decide (scheme.length < text.length)
+
+#guard openable "http://x" && openable "https://example.org/a?b=c&d=[e]#f"
+#guard openable "HTTPS://EXAMPLE.ORG/" && openable "hTtP://x"
+#guard openable (uriText (bytes "https://example.org/a b\n\u202E"))  -- shown as %XX
+#guard openable "https://user:secret@example.org/"  -- user info: shown whole, so the user decides
+#guard !openable "" && !openable "http://" && !openable "https://" && !openable "http:"
+#guard !openable "file:///etc/passwd" && !openable "javascript:alert(1)" &&
+  !openable "mailto:a@example.org" && !openable "ftp://x" && !openable "data:text/html,x"
+#guard !openable "httpx://x" && !openable "http:/x" && !openable "https:x" && !openable "//x" &&
+  !openable "www.example.org" && !openable "/etc/passwd"
+#guard !openable "-http://x" && !openable "--new-window=http://x" && !openable " http://x" &&
+  !openable "file:http://x"
+#guard !openable "http://x y" && !openable "http://x\n" && !openable "http://x\u0000" &&
+  !openable "http://x\u007F" && !openable "http://\u0430.org"
+#guard !openable "http://x/\"-new-window" && !openable "http://good.example\\@bad.example"
+#guard !openable "https://example.org/long…"  -- a shortened text
+-- `uriText` does not shorten: a long address is shown, and openable, whole.
+#guard (uriText (bytes ("http://x/" ++ String.ofList (List.replicate 5000 'a')))).length == 5009
+
+/-- **An openable address is a printable web address**: every character lies in `!`…`~` (no
+space, control or non-ASCII character), and the text, in lower case, starts with `http://` or
+`https://`. -/
+theorem openable_web {text : String} (h : openable text = true) :
+    (∀ c ∈ text.toList, 0x21 ≤ c.toNat ∧ c.toNat ≤ 0x7E) ∧
+    ("http://".toList <+: text.toList.map Char.toLower ∨
+      "https://".toList <+: text.toList.map Char.toLower) := by
+  simp only [openable, Bool.and_eq_true, List.all_eq_true, List.any_cons, List.any_nil,
+    Bool.or_false, Bool.or_eq_true, List.isPrefixOf_iff_prefix] at h
+  obtain ⟨hc, hs⟩ := h
+  refine ⟨fun c hm => ?_, hs.imp And.left And.left⟩
+  have := hc c hm
+  simp only [openableChar, Bool.and_eq_true, decide_eq_true_eq] at this
+  exact this.1.1
 
 /-! ## Destinations and links -/
 

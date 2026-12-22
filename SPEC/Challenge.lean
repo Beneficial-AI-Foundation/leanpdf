@@ -1,6 +1,7 @@
 import Challenge.Privacy_and_Security.MaliciousOrDamagedFiles
 import Challenge.Privacy_and_Security.NoNetworkCameraOrMicrophone
 import Challenge.Privacy_and_Security.OneEntryPerObject
+import Challenge.Privacy_and_Security.OpeningLinks
 import Challenge.Privacy_and_Security.RenderingWorker
 import Challenge.Privacy_and_Security.RepairSwitchedOff
 import Challenge.Privacy_and_Security.ShownLinkAddresses
