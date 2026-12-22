@@ -2884,7 +2884,10 @@ case_begin "1x undo"
 # highlight is deleted with Delete and restored with Ctrl+Z (clean again, drawn from the
 # file), then recoloured green and saved: the file holds both marks; with the highlight
 # selected, Backspace and Delete typed into the find entry and a note popup edit their text
-# (marks and page unchanged). Clicks carry -time and take `world`'s position from the current
+# (marks and page unchanged). Task 28.6: Delete and Backspace delete the note whose popup is
+# open and not in edit mode (n: a point note, c: the comment of the highlight h), typed in the
+# popup or in the main window, and undo restores it; repeats of the key delete no other mark;
+# in edit mode, the page field and the free-text box they edit text. Clicks carry -time and take `world`'s position from the current
 # view each time (task 10.14: on Aqua untimed clicks were double clicks selecting the word, so
 # the note became the highlight's comment and went with it). Externally: qpdf --check.
 mkdir -p "$work/undo" "$work/out-undo"
@@ -2921,6 +2924,21 @@ want = {
     "note-keys": "fst 2 true",
     "note-far": "true point false",
     "note-inside": "quads false",
+    "popup-open-Delete": "disabled-n nch sel=n",
+    "popup-Delete": "closed ch sel=- note deleted",
+    "popup-undo-Delete": "nch sel=- first",
+    "popup-open-BackSpace": "disabled-n nch sel=n",
+    "popup-BackSpace": "closed ch sel=- note deleted",
+    "popup-undo-BackSpace": "nch sel=- first",
+    "edit-Delete": "fist normal-n nch sel=n",
+    "edit-BackSpace": "fst normal-n nch sel=n",
+    "edit-main": "fst normal-n nch sel=n",
+    "comment-Delete.c": "disabled-c nch sel=h | closed nh sel=- | nh sel=-",
+    "comment-BackSpace.c": "disabled-c nch sel=h | closed nh sel=- | nh sel=-",
+    "comment-Delete.note.b.edit": "disabled-c nch sel=h | closed nh sel=- | nh sel=-",
+    "comment-BackSpace.note.b.edit": "disabled-c nch sel=h | closed nh sel=- | nh sel=-",
+    "page-keys": "14 nch sel=h",
+    "box-keys": "ad nch sel=h",
 }
 errs = ["undo %s: %r, expected %r" % (k, v.get(k), w) for k, w in want.items() if v.get(k) != w]
 for e in errs: print("FAIL: " + e, file=sys.stderr)

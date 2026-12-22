@@ -206,6 +206,8 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   title's `*` and Save follow `Marks.Store.dirty`: undoing back to the opened state is clean.
   The text fields (note popup, find and go-to bars, page field, text box) have their own bind
   tags, so their Backspace, Delete and Ctrl+Z stay theirs.
+  With a note popup open and not in edit mode, both keys delete that note, in the popup and in
+  the main window; in its edit mode they delete no mark (task 28.6, `noteDeleteKey`).
 * **macOS keys and the icon** (task 9.r3): after the window is built, `Menu.platformScript`
   gives every Ctrl binding its Command twin on aqua (menu labels `Command-S`, ⌘ in the Save
   tooltip and status hints via `keyText`, `::tk::mac::Quit` → Quit); `setIcon` sets the
@@ -2176,7 +2178,7 @@ set ::leanpdf::hlColor yellow
 set ::leanpdf::popX {}
 set ::leanpdf::popY {}
 bind . <Key-h> {::leanpdf::emit highlight}
-bind . <Key-Delete> {::leanpdf::emit markDelete}
+bind . <Key-Delete> {::leanpdf::emit deleteKey}
 bind . <Control-z> {::leanpdf::emit undo}
 bind . <Control-Z> {::leanpdf::emit redo}
 # A note icon (task 16.4): the rounded sticky note of Core.Write.Annots.noteGlyph, the geometry
@@ -2201,6 +2203,8 @@ proc ::leanpdf::noteIcon {c body fold lines fill shade ink ow lw tags} {
 # double-click or Edit edits. Edit: buttons Save and Cancel; Return saves (back to view),
 # Ctrl+Return (Command+Return on macOS) inserts a newline; Escape (bound on the toplevel, so
 # it works in the text widget) and Cancel discard; the window's close button is a D24 Cancel.
+# Delete and BackSpace anywhere in the window delete the note in view (task 28.6, D28 (2));
+# Lean knows the mode (`noteDeleteKey`): in edit it does nothing, the Text class has edited.
 set ::leanpdf::noteId {}
 proc ::leanpdf::noteEv {what} {
   if {![winfo exists .note.t]} return
@@ -2233,6 +2237,8 @@ proc ::leanpdf::noteOpen {id text x y} {
   pack $w.t -side top -fill both -expand 1 -padx 6 -pady {6 0}
   bind $w <Escape> {::leanpdf::noteEv escape}
   ::leanpdf::cancelBind $w {::leanpdf::noteEv cancelbtn}
+  bind $w <Key-Delete> {::leanpdf::emit noteDeleteKey}
+  bind $w <Key-BackSpace> {::leanpdf::emit noteDeleteKey}
   bind $w.t <Double-Button-1> {::leanpdf::noteEv dblclick}
   # break: Return never reaches the Text class binding (no newline); the window may be gone.
   bind $w.t <Return> {::leanpdf::noteEv enter; break}
@@ -6415,6 +6421,23 @@ def openNote (st : IO.Ref State) (id : Nat) : App Unit := do
 def noteEvent (st : IO.Ref State) (words : List String) : App Unit := do
   if let some e := Note.Event.ofWords words then noteStep st e
 
+/-- Delete or BackSpace (task 28.6, Decision D28 (2)), typed in the note popup (its text widget
+has already edited the text in edit mode) or in the main window while the popup is open: in
+view mode the shown note is deleted (the machine's `deleteButton`), in edit mode nothing
+happens here. Returns whether a popup was open, that is, whether the key was the note's.
+
+No mark stays selected: a held key repeats, and once the popup is gone its repeats reach the
+main window, where they would delete the selected mark (the highlight whose comment this
+was). -/
+def noteDeleteKey (st : IO.Ref State) : App Bool := do
+  match ← noteModeNow st with
+  | .closed => return false
+  | .edit _ => return true
+  | .view _ =>
+    App.modifyRef st ({ · with markSel := none })
+    noteStep st .deleteButton
+    return true
+
 /-- Removes mark `id` (Delete, Edit → Delete mark, a highlight's bubble Delete); the note
 editor is told (`changed`: it closes when its note went, the note or a deleted highlight's
 comment). -/
@@ -7475,8 +7498,11 @@ def handle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit 
   | ["note"] => addNote st none
   | ["note", x, y] => addNote st (intPos x y)
   | "noteEv" :: ws => noteEvent st ws
+  | ["noteDeleteKey"] => discard <| noteDeleteKey st
   | ["markDelete"] => markDelete st
+  | ["deleteKey"] => if !(← noteDeleteKey st) then markDelete st
   | ["backspace"] =>
+    if ← noteDeleteKey st then return
     if s.doc.isSome && s.markSel.isSome then markDelete st
     else discard <| run ["::leanpdf::step", "y", "-1", "pages"]
   | ["undo"] => undoRedo st true
@@ -7683,7 +7709,7 @@ h or the Highlight button highlights the selection (the button without one: High
 tool and its pop-over); a selection shows a Highlight bubble, a selected highlight its
 colour/comment/delete bubble; Escape dismisses them; right button: Highlight colours,
 Add note...; click a mark to select it (a note opens its text), Delete or Backspace
-removes it; Ctrl+Z undoes a mark edit, Ctrl+Shift+Z redoes it (Edit > Undo / Redo).
+removes it (also the note shown); Ctrl+Z undoes a mark edit, Ctrl+Shift+Z redoes it (Edit > Undo / Redo).
 Ctrl+S saves the marks into FILE-annotated.pdf (an incremental update: the original bytes
 stay unchanged at its start); Ctrl+Shift+S saves to a chosen file; marks saved in a file are
 restored when it is opened; saved marks can be recoloured, deleted and edited (9.5g). Closing or quitting asks about unsaved marks.
