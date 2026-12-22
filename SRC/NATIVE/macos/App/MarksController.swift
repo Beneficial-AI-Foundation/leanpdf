@@ -1235,7 +1235,7 @@ struct MarkClip {
         text?.pointerMoved(at: v)
     }
 
-    // MARK: context menu (the Tk viewer's mark menu: colours, Add note…, Delete mark)
+    // MARK: context menu (Copy, D28 (7); the Tk viewer's mark menu: colours, Add note…, Delete mark)
 
     private var contextPoint: CGPoint?
 
@@ -1248,6 +1248,12 @@ struct MarkClip {
             placeBubble()
         }
         let menu = NSMenu(title: "Marks")
+        // The click keeps the text selection; without one Copy is disabled.
+        let copy = NSMenuItem(title: "Copy", action: text?.selection != nil ? #selector(MarksMenuTarget.contextCopy(_:)) : nil,
+                              keyEquivalent: "")
+        copy.target = menuTarget
+        menu.addItem(copy)
+        menu.addItem(.separator())
         let colors = NSMenuItem(title: "Highlight Color", action: nil, keyEquivalent: "")
         colors.submenu = MarksMenus.colorMenu(target: menuTarget, action: #selector(MarksMenuTarget.contextColor(_:)),
                                               current: hlColor)
@@ -1264,6 +1270,7 @@ struct MarkClip {
 
     private lazy var menuTarget = MarksMenuTarget(self)
 
+    fileprivate func contextCopy() { text?.copy() }
     fileprivate func contextNote() { addNote(at: contextPoint) }
 
     // MARK: the bubble (Bubble.kindFor / layout / place)
@@ -1332,8 +1339,8 @@ struct MarkClip {
     /// The kind of bubble shown (nil: none).
     var bubbleKind: Int32? { bubble.isHidden ? nil : bubble.kind }
 
-    /// A bubble button: highlight (in a colour), the colour picker, Comment / Add note, Copy,
-    /// Delete (Bubble.Btn.cmd?: the same commands as the menu).
+    /// A bubble button: highlight (in a colour), the colour picker, Comment / Add note, Delete
+    /// (Bubble.Btn.cmd?: the same commands as the menu).
     func bubbleButton(_ b: BubbleView.Action, _ color: Int32) {
         switch b {
         case .highlight: highlight(color)
@@ -1345,7 +1352,6 @@ struct MarkClip {
             highlight(color)
             placeBubble()
         case .comment: addNote(at: nil)
-        case .copy: text?.copy()
         case .delete: deleteSelected()
         }
         onChange?()
@@ -1503,6 +1509,7 @@ struct MarkClip {
 
     init(_ owner: MarksController) { self.owner = owner }
 
+    @objc func contextCopy(_ sender: NSMenuItem) { owner?.contextCopy() }
     @objc func contextColor(_ sender: NSMenuItem) { owner?.highlight(Int32(sender.tag)) }
     @objc func contextNote(_ sender: NSMenuItem) { owner?.contextNote() }
     @objc func contextDelete(_ sender: NSMenuItem) { owner?.deleteSelected() }

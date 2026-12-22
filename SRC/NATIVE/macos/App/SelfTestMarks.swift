@@ -132,6 +132,30 @@ extension SelfTest {
         return CGPoint(x: (b.llx + b.urx) / 2, y: (b.lly + b.ury) / 2)
     }
 
+    /// The page's context menu (D28 (7), task 28.12): Copy comes first and copies the selected
+    /// text, which the click keeps.
+    private static func contextCopyChecks(_ t: TextController, _ pv: PageViewController, at v: CGPoint) {
+        guard let before = t.selection, let want = t.copy(), !want.isEmpty else {
+            check(false, "context menu: no selected text to copy")
+            return
+        }
+        t.pasteboard.clearContents()
+        guard let menu = pv.canvas.contextMenu?(v), let item = menu.items.first else {
+            check(false, "the page has no context menu")
+            return
+        }
+        menu.update()
+        let title = item.title, enabled = item.isEnabled
+        check(title == "Copy" && enabled, "context menu with a selection: first item \(title), enabled \(enabled)")
+        if enabled { menu.performActionForItem(at: 0) }
+        let got = t.pasteboard.string(forType: .string) ?? ""
+        let kept = t.selection
+        check(got == want, "the context menu's Copy put \(got.count) characters on the pasteboard, not the \(want.count) selected")
+        check(kept?.page == before.page && kept?.first == before.first && kept?.last == before.last,
+              "the context menu changed the selection")
+        say("context menu: \(menu.items.map(\.title).joined(separator: ", ")); Copy copied \(got.count) characters")
+    }
+
     // MARK: highlight, bubble, picker, comment, pixels, Escape
 
     private static func highlightChecks(_ mc: MarksController, _ t: TextController, _ pv: PageViewController,
@@ -141,6 +165,11 @@ extension SelfTest {
         let k = min(15, sp.cellCount - 1)
         func centre(_ b: leanpdf_box) -> CGPoint { tr.view((b.llx + b.urx) / 2, (b.lly + b.ury) / 2) }
         let a = centre(sp.boxes[0]), z = centre(sp.boxes[k])
+        let selected = t.selection != nil
+        let none = pv.canvas.contextMenu?(a)
+        none?.update()
+        let off = none?.items.first.map { !$0.isEnabled && $0.title == "Copy" } ?? false
+        check(!selected && off, "context menu without a selection: Copy is not there and disabled (selection: \(selected))")
         mc.pointerDown(at: a, clicks: 1, shift: false)
         mc.pointerDragged(at: CGPoint(x: (a.x + z.x) / 2, y: (a.y + z.y) / 2))
         mc.pointerDragged(at: z)
@@ -151,7 +180,7 @@ extension SelfTest {
         check(mc.bubbleKind == Int32(LEANPDF_BUBBLE_FLOAT), "the float bubble shows after a selection")
         let items = mc.bubble.items.map { "\($0.action)\($0.color >= 0 ? "\($0.color)" : "")" }
         say("marks: float bubble \(items.joined(separator: " ")) at \(mc.bubble.frame)")
-        check(items == ["highlight0", "highlight1", "highlight2", "highlight3", "highlight4", "comment", "copy"],
+        check(items == ["highlight0", "highlight1", "highlight2", "highlight3", "highlight4", "comment"],
               "float bubble items \(items)")
         if let sel = t.selection {
             var lastY = -Double.infinity, lastX = -Double.infinity
@@ -169,11 +198,7 @@ extension SelfTest {
                   "the bubble's right edge is at the selection's last point (\(mc.bubble.frame.maxX) vs \(want))")
             _ = sel
         }
-        // Copy from the bubble.
-        if let ci = mc.bubble.items.firstIndex(where: { $0.action == .copy }) {
-            mc.bubble.press(ci)
-            check(!(t.pasteboard.string(forType: .string) ?? "").isEmpty, "the bubble's Copy copies")
-        }
+        contextCopyChecks(t, pv, at: a)
         // Highlight in green through the bubble.
         mc.bubble.press(1)
         let hls = m.list(0).filter { $0.isHighlight }

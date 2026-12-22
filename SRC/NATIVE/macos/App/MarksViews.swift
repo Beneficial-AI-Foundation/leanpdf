@@ -15,7 +15,7 @@ import LeanPdfC
 /// under the edit bubble. A subview of the page canvas, so it scrolls with the page.
 final class BubbleView: NSView {
     /// What a button does.
-    enum Action: Equatable { case highlight, color, pick, comment, copy, delete }
+    enum Action: Equatable { case highlight, color, pick, comment, delete }
 
     /// Called with a button's action and its colour (highlight, pick) or -1.
     var onButton: ((Action, Int32) -> Void)?
@@ -87,8 +87,7 @@ final class BubbleView: NSView {
     }
 
     /// Shows the buttons of bubble `kind` (its layout's buttons in order: Highlight as the five
-    /// colours, the colour swatch of the edit bubble, Comment, Delete; Copy after the float
-    /// bubble's, the native shell's addition).
+    /// colours, the colour swatch of the edit bubble, Comment, Delete), and no others (D28 (7)).
     func configure(kind: Int32, layout: leanpdf_bubble_layout, markColor: Int32, pickerOpen: Bool) {
         var its: [(Action, Int32, String)] = []
         let buttons = withUnsafeBytes(of: layout.buttons) { raw in
@@ -107,7 +106,6 @@ final class BubbleView: NSView {
             default: break
             }
         }
-        if kind == Int32(LEANPDF_BUBBLE_FLOAT) { its.append((.copy, -1, "Copy")) }
         build(kind: kind, its, extra: pickerOpen ? "open" : "")
     }
 
@@ -169,7 +167,6 @@ final class BubbleView: NSView {
                 return true
             }
         case .comment: return symbol("text.bubble")
-        case .copy: return symbol("doc.on.doc")
         case .delete: return symbol("trash")
         }
     }
