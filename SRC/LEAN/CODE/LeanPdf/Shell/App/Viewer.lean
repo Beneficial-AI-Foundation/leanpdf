@@ -7637,8 +7637,12 @@ def guarded (act : App Unit) : App Unit :=
     App.tryCatch (setStatus s!"error: {e}") fun _ => App.eprintln s!"viewer: {e}"
 
 /-- `handle`, with every exception shown in the status line instead of escaping into Tk;
-then the menubar and toolbar enabled states are brought up to date (`syncMenus`). -/
+then the menubar and toolbar enabled states are brought up to date (`syncMenus`). Does nothing once
+the main window is gone. -/
 def safeHandle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit := do
+  -- Tk deletes the widget commands with the main window, but events queued before that may still
+  -- come (on Windows Tcl runs several in one go): there is nothing left to handle them on.
+  if (← run ["info", "commands", ".c"]) == "" then return
   guarded (handle hooks st args)
   guarded (syncMenus st)
 

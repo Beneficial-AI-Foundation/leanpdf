@@ -136,6 +136,14 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         pages.marks.noteCloseWithoutSave(.away, shown: pages.marks.noteEditor.text)
     }
 
+    /// Before the marks are written (Save, Save As…, the export; task 28.c7): the open text box is
+    /// committed and a note being edited is saved as by its Save button, so that what was typed is
+    /// written. A note that is only shown stays as it is.
+    func storeEdits() {
+        pages.marks.commitFreeText()
+        if pages.marks.noteEditing { pages.marks.noteEvent(Int32(LEANPDF_NOTE_EV_SAVE_BUTTON)) }
+    }
+
     /// What the files `urls` would do here (FileDrop.choose with the open file).
     func choose(_ urls: [URL], count: Int? = nil, dropped: Bool = true) -> FileChoice {
         FileDrop.choose(urls, count: count, current: pdf?.url, anyName: !dropped)
@@ -452,12 +460,13 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
             case Commands.id(LEANPDF_CMD_FIND):
                 chromeToolbar?.focusSearch(in: window)
             case Commands.id(LEANPDF_CMD_SAVE):
-                pages.marks.commitFreeText() // the reopen after it would drop the text (28.c4)
+                storeEdits() // the reopen after it would drop the text (28.c4)
                 saver.save()
             case Commands.id(LEANPDF_CMD_SAVE_AS):
-                pages.marks.commitFreeText()
+                storeEdits()
                 saver.saveAs()
             case Commands.id(LEANPDF_CMD_EXPORT_XFDF):
+                storeEdits()
                 saver.exportXfdf()
             case Commands.id(LEANPDF_CMD_IMPORT_XFDF):
                 saver.importXfdf()

@@ -705,61 +705,99 @@ extension SelfTest {
         var replies: [Bool] = []
         app.replyToQuit = { replies.append($0) }
         app.finishLaunch(wc)
-        func typed(_ what: String, _ verb: String, _ act: () -> Bool) {
+        /// Opens a text box, or a new note, and types `text` into it.
+        func type(_ text: String, note: Bool) {
+            if note {
+                let id = mc.model?.addNote(page: 0, color: Int32(LEANPDF_COLOR_YELLOW), text: "", anchor: Int32(LEANPDF_ANCHOR_POINT),
+                                           point: CGPoint(x: 200, y: 500), quads: [])
+                if case .success(let id)? = id { mc.openNote(id) }
+                if !mc.noteEditing { mc.noteEvent(Int32(LEANPDF_NOTE_EV_EDIT_BUTTON)) }
+                mc.noteEditor.text = text
+            } else {
+                mc.ftOpen(id: nil, page: 0, pos: CGPoint(x: 100, y: 600), text: "", size: 12, rgb: 0)
+                mc.freeTextString = text
+            }
+        }
+        for note in [false, true] {
+            let open = note ? "an open note" : "an open text box"
+            func typed(_ what: String, _ verb: String, _ act: () -> Bool) {
+                dialogs.answers = ["dontsave"]
+                _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+                let clean = !mc.dirty, had = mc.model?.listAll().count ?? -1
+                type("typed, \(what)", note: note)
+                let asked = dialogs.asked.count
+                dialogs.answers = ["cancel"]
+                let waits = act()
+                mainQueueDone()
+                let new = dialogs.asked.count - asked
+                let q = dialogs.asked.last?.message ?? ""
+                let texts = mc.model?.listAll().map(\.text) ?? []
+                check(clean && waits && new == 1 && q.contains("before \(verb)?"), "\(what) with \(open): \(new) questions, waits \(waits)")
+                check(wc.pdf != nil && mc.ftEdit == nil && mc.noteOpen == nil && texts.count == had + 1 && texts.contains("typed, \(what)"),
+                      "\(what) with \(open), Cancel: the marks are \(texts)")
+            }
+            typed("Close", "closing") { !wc.windowShouldClose(window) }
+            typed("Quit", "quitting") { app.applicationShouldTerminate(NSApp) == .terminateLater }
+            let said = replies
+            replies = []
+            check(said == [false], "Quit with \(open), Cancel: the app was told \(said)")
+            typed("Open", "opening another file") {
+                app.perform(Commands.id(LEANPDF_CMD_OPEN_FILE))
+                return true
+            }
             dialogs.answers = ["dontsave"]
             _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
-            let clean = !mc.dirty, had = mc.model?.listAll().count ?? -1
-            mc.ftOpen(id: nil, page: 0, pos: CGPoint(x: 100, y: 600), text: "", size: 12, rgb: 0)
-            mc.freeTextString = "typed, \(what)"
-            let asked = dialogs.asked.count
-            dialogs.answers = ["cancel"]
-            let waits = act()
-            mainQueueDone()
-            let new = dialogs.asked.count - asked
-            let q = dialogs.asked.last?.message ?? ""
-            let texts = mc.model?.listAll().map(\.text) ?? []
-            check(clean && waits && new == 1 && q.contains("before \(verb)?"), "\(what) with an open text box: \(new) questions, waits \(waits)")
-            check(wc.pdf != nil && mc.ftEdit == nil && texts.count == had + 1 && texts.contains("typed, \(what)"),
-                  "\(what) with an open text box, Cancel: the marks are \(texts)")
-        }
-        typed("Close", "closing") { !wc.windowShouldClose(window) }
-        typed("Quit", "quitting") { app.applicationShouldTerminate(NSApp) == .terminateLater }
-        let said = replies
-        check(said == [false], "Quit with an open text box, Cancel: the app was told \(said)")
-        typed("Open", "opening another file") {
-            app.perform(Commands.id(LEANPDF_CMD_OPEN_FILE))
-            return true
-        }
-        dialogs.answers = ["dontsave"]
-        _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
-        // Save and Save As… reopen the file: the text must be in it. With another unsaved mark, as
-        // a document without changes has nothing to save.
-        let copy = file + ".save.pdf", other = file + ".saveas.pdf"
-        for f in [copy, other] { try? FileManager.default.removeItem(atPath: f) }
-        guard (try? FileManager.default.copyItem(atPath: file, toPath: copy)) != nil else {
-            check(false, "close: cannot copy \(file)")
-            return
-        }
-        for (what, cmd, out) in [("Save", LEANPDF_CMD_SAVE, copy), ("Save As", LEANPDF_CMD_SAVE_AS, other)] {
-            _ = wc.reopenAfterSave(URL(fileURLWithPath: copy), keep: nil)
-            let had = mc.model?.listAll().count ?? -1
-            _ = mc.model?.addNote(page: 0, color: Int32(LEANPDF_COLOR_YELLOW), text: "a note, \(what)",
-                                  anchor: Int32(LEANPDF_ANCHOR_POINT), point: CGPoint(x: 100, y: 500), quads: [])
-            mc.ftOpen(id: nil, page: 0, pos: CGPoint(x: 100, y: 600), text: "", size: 12, rgb: 0)
-            mc.freeTextString = "typed, \(what)"
+            // Save and Save As… reopen the file: the text must be in it. With another unsaved mark, as
+            // a document without changes has nothing to save.
+            let copy = file + ".save.pdf", other = file + ".saveas.pdf"
+            for f in [copy, other] { try? FileManager.default.removeItem(atPath: f) }
+            guard (try? FileManager.default.copyItem(atPath: file, toPath: copy)) != nil else {
+                check(false, "close: cannot copy \(file)")
+                return
+            }
+            for (what, cmd, out) in [("Save", LEANPDF_CMD_SAVE, copy), ("Save As", LEANPDF_CMD_SAVE_AS, other)] {
+                _ = wc.reopenAfterSave(URL(fileURLWithPath: copy), keep: nil)
+                let had = mc.model?.listAll().count ?? -1
+                _ = mc.model?.addNote(page: 0, color: Int32(LEANPDF_COLOR_YELLOW), text: "a note, \(what)",
+                                      anchor: Int32(LEANPDF_ANCHOR_POINT), point: CGPoint(x: 100, y: 500), quads: [])
+                type("typed, \(what)", note: note)
+                wc.updateChrome()
+                dialogs.answers = ["overwrite"]
+                dialogs.saveURLs = [URL(fileURLWithPath: other)]
+                let ran = wc.run(Commands.id(cmd))
+                mainQueueDone()
+                let saved = marks(in: out), texts = mc.model?.listAll().map(\.text) ?? []
+                check(ran && saved == had + 2 && texts.contains("typed, \(what)"),
+                      "\(what) with \(open): ran \(ran), \(saved) marks in the file, expected \(had + 2); shown \(texts)")
+            }
+            // The export of annotations, then a cancelled Save, which leaves a note open for reading.
+            _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+            let xfdf = file + ".typed.xfdf"
+            try? FileManager.default.removeItem(atPath: xfdf)
+            type("typed, Export", note: note)
             wc.updateChrome()
-            dialogs.answers = ["overwrite"]
-            dialogs.saveURLs = [URL(fileURLWithPath: other)]
-            let ran = wc.run(Commands.id(cmd))
+            dialogs.saveURLs = [URL(fileURLWithPath: xfdf)]
+            let ran = wc.run(Commands.id(LEANPDF_CMD_EXPORT_XFDF))
             mainQueueDone()
-            let saved = marks(in: out), texts = mc.model?.listAll().map(\.text) ?? []
-            check(ran && saved == had + 2 && texts.contains("typed, \(what)"),
-                  "\(what) with an open text box: ran \(ran), \(saved) marks in the file, expected \(had + 2); shown \(texts)")
+            let xml = (try? String(contentsOfFile: xfdf, encoding: .utf8)) ?? ""
+            check(ran && xml.contains("typed, Export"), "Export with \(open): ran \(ran), the text is not in the file (\(xml.count) characters)")
+            if note {
+                dialogs.answers = ["dontsave"]
+                _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+                type("typed, cancelled", note: true)
+                wc.updateChrome()
+                dialogs.answers = ["cancel"]
+                _ = wc.run(Commands.id(LEANPDF_CMD_SAVE))
+                mainQueueDone()
+                let texts = mc.model?.listAll().map(\.text) ?? []
+                check(mc.noteOpen != nil && !mc.noteEditing && texts.contains("typed, cancelled"),
+                      "Save with an open note, Cancel: open \(mc.noteOpen != nil), editing \(mc.noteEditing), the marks are \(texts)")
+            }
         }
         dialogs.answers = []
         dialogs.saveURLs = []
         _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
-        say("close: Close, Quit, File > Open, Save and Save As commit an open text box first")
+        say("close: Close, Quit, File > Open, Save, Save As and Export take the text of an open text box or note")
     }
 
     /// The marks in a file.

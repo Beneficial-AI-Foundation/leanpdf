@@ -381,6 +381,11 @@ def smokeDrop (st : IO.Ref State) (dir : String) : IO Unit := do
   let finish : IO Unit := do
     line "done"
     discard <| run ["destroy", "."]
+    -- On Windows Tcl may still run events that were queued before the window went; here some come
+    -- for certain. The viewer must not touch its widgets then (the scripts fail on a `Tcl error`).
+    for e in [["viewChanged"], ["renderMore"], ["poll"], ["hover", "", ""], ["resize", "300", "300"],
+        ["next"]] do
+      discard <| run ("::leanpdf::emit" :: e)
   if s.smokeStep == 0 then
     IO.FS.writeFile (file "drop.txt") ""
     let check (name : String) (ok : Bool) (detail : String) : IO Unit :=
