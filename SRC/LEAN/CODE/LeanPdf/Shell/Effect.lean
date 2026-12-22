@@ -20,7 +20,8 @@ applies exactly the same check. The policy theorems therefore hold **for every `
 program**, whatever its event order or nesting:
 
 * `fs_ops_user_justified`: every file read names a grant minted earlier in the trace by an
-  open or save dialog, an overwrite confirmation or the command line; every write names a
+  open or save dialog, a file dropped on the window, an overwrite confirmation or the command
+  line; every write names a
   writable grant (save dialog, confirmation, inspector command-line output, or a file directly
   inside an output directory); every metadata query names a granted path, its folder, or a
   resolved name of an allowed query; the startup font read happens only before the first
@@ -85,6 +86,9 @@ inductive Source where
   | cli
   /-- An output path named on the command line of the inspector (writable). -/
   | cliOutput
+  /-- A file dropped on the window (`Op.takeDrop`; readable only, so writing into it needs a
+  confirmation, as for a file from the open dialog). -/
+  | drop
   deriving DecidableEq, Repr
 
 /-- A **grant**: permission to touch `path`. Any value can be built, but the monitor only
@@ -100,7 +104,7 @@ structure Grant where
 def Grant.writable (g : Grant) : Bool :=
   match g.source with
   | .saveDialog | .confirmed | .cliOutput => true
-  | .openDialog | .cli => false
+  | .openDialog | .cli | .drop => false
 
 /-- The folder of `path` (`.` when it has none); `Viewer.dirOf`. -/
 def parentOf (path : String) : String :=
@@ -327,6 +331,10 @@ inductive Op : Type → Type 1 where
   | askOpen (spec : DialogSpec) : Op (Option Grant)
   /-- The save dialog: the grant of the chosen file, `none` when cancelled. -/
   | askSave (spec : DialogSpec) : Op (Option Grant)
+  /-- Take the next file dropped on the window: its read-only grant (source `drop`), `none` when
+  no dropped file is waiting. The path comes from the interpreter's backend, never from the
+  program, so an event that reports a drop need not carry it. -/
+  | takeDrop : Op (Option Grant)
   /-- A choice dialog; answering `spec.grantKey` with a `target` mints a writable
   (`confirmed`) grant of the target's path. Returns the chosen key. -/
   | askChoice (spec : ChoiceSpec) (target : Option Grant) : Op String
@@ -470,8 +478,8 @@ def Op.cap {α : Type} : Op α → Capability
   | .readFile .. | .startupFonts _ => .fsRead
   | .writeFile .. | .writeFileAtomic .. | .createDirAll _ => .fsWrite
   | .query .. => .fsMeta
-  | .askOpen _ | .askSave _ | .askChoice .. | .uiInit | .tcl _ | .tclScript _ | .photoPut ..
-  | .uiSetHandler _ | .uiMainLoop | .uiQuit => .ui
+  | .askOpen _ | .askSave _ | .takeDrop | .askChoice .. | .uiInit | .tcl _ | .tclScript _
+  | .photoPut .. | .uiSetHandler _ | .uiMainLoop | .uiQuit => .ui
   | .workerSpawn _ | .workerSend .. | .workerRecv .. | .workerPoll _ | .workerKill _
   | .workerStderr _ | .workerFound | .x64Emulated => .worker
   | .readStdin _ | .writeStdout .. | .writeStderr .. => .stdio
@@ -603,6 +611,9 @@ def Op.retMints : {α : Type} → Op α → α → List Grant
       | some e => [⟨withExt g.path e, .saveDialog⟩]
       | none => [])
     | none => []
+  | _, .takeDrop => fun r => match r with
+    | some g => [⟨g.path, .drop⟩]
+    | none => []
   | _, .askChoice spec t => fun key => match t with
     | some t => if key == spec.grantKey then [⟨t.path, .confirmed⟩] else []
     | none => []
@@ -686,6 +697,7 @@ def Op.label {α : Type} : Op α → String
   | .cliGrant p out => s!"cliGrant {p} {out}"
   | .askOpen s => s!"askOpen {s.title}"
   | .askSave s => s!"askSave {s.title}"
+  | .takeDrop => "takeDrop"
   | .askChoice s _ => s!"askChoice {s.title}"
   | .uiInit => "uiInit"
   | .tcl ws => s!"tcl {ws}"
@@ -738,7 +750,7 @@ def Op.retLabel : {α : Type} → Op α → α → String
     | .pathExists | .isDir | .writable => fun (r : Bool) => toString r
     | .size => fun (r : Nat) => toString r
   | _, .cliGrant .. => fun g => g.path
-  | _, .askOpen _ | _, .askSave _ => fun r => match r with
+  | _, .askOpen _ | _, .askSave _ | _, .takeDrop => fun r => match r with
     | some g => g.path
     | none => "none"
   | _, .askChoice .. | _, .tcl _ | _, .tclScript _ => fun r => r
@@ -1135,6 +1147,9 @@ inductive UserMint : Event → Grant → Prop
   | savedExt (spec : DialogSpec) (g : Grant) (e : String) :
       spec.ext = some e →
       UserMint (.ret (.askSave spec) (some g)) ⟨withExt g.path e, .saveDialog⟩
+  /-- A file dropped on the window was taken. -/
+  | dropped (g : Grant) :
+      UserMint (.ret .takeDrop (some g)) ⟨g.path, .drop⟩
   /-- The user confirmed writing into `t` in a choice dialog. -/
   | confirmed (spec : ChoiceSpec) (t : Grant) :
       UserMint (.ret (.askChoice spec (some t)) spec.grantKey) ⟨t.path, .confirmed⟩
@@ -1160,6 +1175,9 @@ theorem retMints_user {α : Type} (o : Op α) (r : α) (g : Grant) (h : g ∈ o.
       · cases hx : spec.ext with
         | none => simp [hx] at h
         | some e => simp [hx] at h; subst h; exact .savedExt _ _ _ hx
+  case takeDrop =>
+    cases r <;> simp at h
+    subst h; exact .dropped _
   case askChoice spec t =>
     cases t with
     | none => simp at h
@@ -1215,8 +1233,8 @@ theorem fs_ops_covered {α : Type} (o : Op α)
 
 /-- **File operations happen only at the user's request.** In every reachable trace of every
 program, for an event `e` with the events `pre` before it:
-* a read's grant was minted in `pre` by an open or save dialog, a confirmation or the
-  command line (`UserMint`);
+* a read's grant was minted in `pre` by an open or save dialog, a file dropped on the window,
+  a confirmation or the command line (`UserMint`);
 * a write's grant was minted in `pre` and is writable (save dialog, confirmation, inspector
   output), or names a file directly inside an inspector output folder minted in `pre`;
 * a metadata query names a path made queryable in `pre` (a minted grant's path or folder, or
