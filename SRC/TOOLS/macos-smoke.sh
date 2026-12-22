@@ -1094,6 +1094,49 @@ run_session c1u "$work/c1u.txt"
 skip_case "1u thumbperf (reported only)" "the corpus timings are SRC/TOOLS/macos-corpus.sh's"
 fi
 
+# 28.10 (no Tk case): the page area is the part of the window right of the sidebar. The content is
+# in its window (never shown), where macOS 26 floats the sidebar over the page view; at Page Width
+# the page lies wholly beside the sidebar, at 400 % and 800 % both its edges can be scrolled into
+# view there; showing and hiding the sidebar lays the pages out again (after a short pause).
+if wanted "28.10 sidebar"; then
+case_begin "28.10 sidebar area"
+cat > "$work/c2810.txt" <<'EOF'
+open $IN/two.pdf
+window on
+size 900 700
+zoom Page Width
+page-edges
+remember w0 page-w
+remember a0 area-w
+panel thumbnails
+sleep 400
+expect sidebar = shown
+expect page-w < @w0
+page-edges
+expect area-w < @a0
+expect choice = Page Width
+zoompct 400
+page-edges
+zoompct 800
+page-edges
+size 700 600
+page-edges
+zoompct 50
+page-edges
+zoom Page Width
+page-edges
+size 900 700
+key ctrl+cmd+s
+sleep 400
+expect sidebar = hidden
+expect page-w near @w0 1
+page-edges
+expect errors = 0
+window off
+EOF
+run_session c2810 "$work/c2810.txt"
+fi
+
 # 1v (Tk 1v): the attachments panel: listed without decoding, saved exactly.
 if wanted "1v attach"; then
 case_begin "1v attach"
