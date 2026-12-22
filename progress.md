@@ -78,7 +78,7 @@ Added 2026-12-15 at the human's request (Decisions 2026-12-15 (W1)–(W7)). The 
 | 26 | `phase-26-comment-icon` | `origin/main` (Phases 24, 25 and 26 are three separate PRs at the human's request, none stacked on another) | [#14](https://github.com/Beneficial-AI-Foundation/leanpdf/pull/14) | merged |
 | 27 | `phase-27-source-build-tk9` | `origin/main` | [#16](https://github.com/Beneficial-AI-Foundation/leanpdf/pull/16) | ready (2026-12-18) |
 | J.1 | `phase-jbig2` | `origin/main` | [#32](https://github.com/Beneficial-AI-Foundation/leanpdf/pull/32) | ready (2026-12-20) |
-| 30 | `phase-30-lean-gtk-viewer` | `origin/main` | PR-CELL-30 | none |
+| 30 | `phase-30-lean-gtk-viewer` | `origin/main` | [#39](https://github.com/Beneficial-AI-Foundation/leanpdf/pull/39) | draft |
 States: none · draft · awaiting-ci · ready (<date>) · changes-requested · merged · closed.
 
 ## Phase 0 — Infrastructure
