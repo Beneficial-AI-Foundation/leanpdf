@@ -1,6 +1,7 @@
 // AppDelegate.swift — application life cycle: menubar, the document window, files from Finder
 // and `open -a`, About and Quit (task 11.3b); the unsaved-marks question before quitting and
-// before opening another file (task 11.3e2). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §2
+// before opening another file (task 11.3e2); files from Finder and the Dock icon by the rules of a
+// drop (task 28.13). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §2
 // (application menu, NSOpenPanel, the bundle's open-with).
 
 import AppKit
@@ -16,6 +17,8 @@ import LeanPdfC
     private var launched = false
     private var pending: [URL] = []
     private let initialPath: String?
+    /// Brings a document window to the front (the self-test, which shows none, replaces it).
+    var present: (DocumentWindowController) -> Void = { $0.showWindow(nil) }
 
     init(initialPath: String?) {
         self.initialPath = initialPath
@@ -34,11 +37,18 @@ import LeanPdfC
             Sheets.error("LeanPDF cannot render documents", detail: problem, on: nil)
         }
         let wc = ensureWindow()
-        wc.showWindow(nil)
+        present(wc)
         NSApp.activate()
+        finishLaunch(wc)
+    }
+
+    /// The end of the launch: `wc` is the document window, and what the app was started with opens
+    /// in it, else the open panel asks.
+    func finishLaunch(_ wc: DocumentWindowController) {
+        controller = wc
         launched = true
-        if let url = pending.first {
-            wc.open(url)
+        if !pending.isEmpty {
+            wc.openFiles(pending, dropped: false)
         } else if let path = initialPath {
             wc.open(URL(fileURLWithPath: path))
         } else {
@@ -47,16 +57,19 @@ import LeanPdfC
         pending = []
     }
 
-    /// Files from Finder, the Dock or `open -a LeanPDF FILE` (one window: the first file).
+    /// Files from Finder, the Dock or `open -a LeanPDF FILE` (one window: one file), by the rules
+    /// of a drop on the window (DocumentWindowController.openFiles, D28 (3)) with two differences:
+    /// a file without a `.pdf` name opens when there is no other, and an open sheet (the open panel
+    /// of an empty window) does not refuse them.
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let url = urls.first else { return }
+        guard !urls.isEmpty else { return }
         if !launched {
             pending = urls
             return
         }
         let wc = ensureWindow()
-        if wc.pdf?.url.standardizedFileURL != url.standardizedFileURL { wc.open(url) }
-        wc.showWindow(nil)
+        wc.openFiles(urls, dropped: false)
+        present(wc)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -93,6 +106,7 @@ import LeanPdfC
             let wc = ensureWindow()
             wc.showWindow(nil)
             // The unsaved-marks question comes before the panel (Viewer.openDialog).
+            wc.settleEdits()
             wc.saver.confirmDiscard("opening another file") { [weak wc] go in
                 guard go, let wc else { return }
                 Sheets.openPDF(on: wc.window) { [weak wc] url in wc?.openConfirmed(url) }

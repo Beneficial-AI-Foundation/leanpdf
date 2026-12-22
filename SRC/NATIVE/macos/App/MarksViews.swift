@@ -424,7 +424,7 @@ final class NoteEditorController: NSViewController {
 /// (the machine tells saving from a new line), Escape / ⌘. (Escape would otherwise ask for
 /// completions, `complete:`) and, while read-only, ⌫ and forward delete (D28 (2): they delete the
 /// note as its Delete button does; in edit mode they edit the text).
-final class NoteTextView: NSTextView {
+final class NoteTextView: FileDropTextView {
     var onDoubleClick: (() -> Void)?
     var onReturn: (() -> Void)?
     var onCommandReturn: (() -> Void)?
@@ -558,7 +558,7 @@ final class FreeTextBox: NSView, NSTextViewDelegate {
 }
 
 /// The text view of the free-text box: Escape commits.
-final class FreeTextView: NSTextView {
+final class FreeTextView: FileDropTextView {
     var onEscape: (() -> Void)?
 
     override func cancelOperation(_ sender: Any?) { onEscape?() }

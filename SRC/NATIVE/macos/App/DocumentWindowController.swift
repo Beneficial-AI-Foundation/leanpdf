@@ -7,7 +7,7 @@
 // sidebar's panels, the page mode's panel, native full screen with the identity line (task
 // 11.3d2, SidebarViewController, FullScreen.swift); Save, Save As…, XFDF import / export, the
 // unsaved-marks question on close and on opening another file, the reopen after Save keeping
-// the view (task 11.3e2, SaveController).
+// the view (task 11.3e2, SaveController); files dropped on the window (task 28.13, FileDrop.swift).
 // Plan.md §6 Phase 11; SRC/DOC/macos-design.md §2 (window with full-size content view, unified
 // toolbar, title = document name with proxy icon; NSSplitViewController sidebar) and §3
 // decision 1 (enabled rules from the exported Menu.Ctx table).
@@ -38,9 +38,23 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private(set) var saver = SaveController(dialogs: SheetDialogs(window: { nil }))
     /// The unsaved-marks question was answered for this close (the next close goes through).
     private var closeConfirmed = false
+    /// Whether a sheet or a dialog is up: a file dropped then is refused (the self-test, which
+    /// shows none, replaces it).
+    lazy var modalUp: () -> Bool = { [weak self] in
+        self?.window?.attachedSheet != nil || NSApp.modalWindow != nil
+    }
+    /// Notes an opened file as recent (the self-test and the smoke session replace it: their files
+    /// are not the user's).
+    var noteRecent: (URL) -> Void = { NSDocumentController.shared.noteNewRecentDocumentURL($0) }
+    /// The editor of the window's text fields: a file dropped on one opens, no path is typed.
+    private lazy var fieldText: FileDropTextView = {
+        let t = FileDropTextView(frame: .zero)
+        t.isFieldEditor = true
+        return t
+    }()
 
     init() {
-        let window = NSWindow(
+        let window = DocumentWindow(
             contentRect: NSRect(x: 0, y: 0, width: 980, height: 1000),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: true)
@@ -51,6 +65,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         window.tabbingMode = .disallowed // window tabs are a later issue (#13)
         super.init(window: window)
         window.delegate = self
+        window.registerForDraggedTypes([.fileURL]) // DocumentWindow: the whole window (task 28.13)
 
         let side = NSSplitViewItem(sidebarWithViewController: sidebar)
         side.canCollapse = true
@@ -101,12 +116,53 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     /// Opens `url` in this window after the unsaved-marks question (Viewer.openDialog:
-    /// confirmDiscard "opening another file"); errors from the C API appear as a sheet.
-    func open(_ url: URL) {
+    /// confirmDiscard "opening another file"); errors from the C API appear as a sheet. `loaded`
+    /// runs once the file is open (not when the user cancelled or it could not be opened).
+    func open(_ url: URL, loaded: (@MainActor () -> Void)? = nil) {
+        settleEdits()
         saver.confirmDiscard("opening another file") { [weak self] go in
-            if go { self?.load(url) }
+            guard go, let self else { return }
+            let before = self.pdf
+            self.load(url)
+            if self.pdf !== before { loaded?() }
         }
     }
+
+    /// Before another file opens (D28 (3)): the open text box is committed and the open note
+    /// closed as by a click away, so that what was typed is a mark and the unsaved-marks question
+    /// counts it.
+    func settleEdits() {
+        pages.marks.commitFreeText()
+        pages.marks.noteCloseWithoutSave(.away, shown: pages.marks.noteEditor.text)
+    }
+
+    /// What the files `urls` would do here (FileDrop.choose with the open file).
+    func choose(_ urls: [URL], count: Int? = nil, dropped: Bool = true) -> FileChoice {
+        FileDrop.choose(urls, count: count, current: pdf?.url, anyName: !dropped)
+    }
+
+    /// **Files from outside** (D28 (3)): dropped on the window, or (`dropped` false) from Finder, the
+    /// Dock icon or `open -a`. One opens, through `open`; the pill says how many were ignored, or why
+    /// none opens. A drop is refused while a sheet or a dialog is up. `count`: FileDrop.read.
+    func openFiles(_ urls: [URL], count: Int? = nil, dropped: Bool = true) {
+        if dropped && modalUp() { return }
+        switch choose(urls, count: count, dropped: dropped) {
+        case .none:
+            break
+        case .refuse(let why):
+            pages.pill.show(why)
+        case .open(let url, let ignored):
+            open(url) { [weak self] in
+                guard ignored > 0, let pill = self?.pages.pill else { return }
+                // After the notes the document itself gave.
+                let notes = pill.message.isEmpty ? "" : "\(pill.message); "
+                pill.show("\(notes)opened \(FileDrop.shown(url)); \(FileDrop.ignoredText(ignored))")
+            }
+        }
+    }
+
+    /// The text fields' editor (the page field and the search field).
+    func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? { fieldText }
 
     /// Opens `url` once the unsaved-marks question was answered already (File → Open…).
     func openConfirmed(_ url: URL) { load(url) }
@@ -141,7 +197,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         sidebar.show(doc, pages: pages, keep: keep != nil)
         if keep == nil, doc.settings.centerWindow { window?.center() }
         window?.makeFirstResponder(pages.canvas)
-        NSDocumentController.shared.noteNewRecentDocumentURL(url)
+        noteRecent(url)
         doc.loadLabels { [weak self, weak doc] in
             guard let self, let doc, self.pdf === doc else { return }
             self.sidebar.labelsArrived()
