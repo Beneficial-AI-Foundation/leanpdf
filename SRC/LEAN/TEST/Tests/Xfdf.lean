@@ -163,8 +163,8 @@ def run : IO Nat := do
   -- 1m. Moved notes (task 16.2): a point note, a selection note's icon and a highlight's
   -- comment moved; through a file, with the page boxes given to the importer.
   let box (_ : Nat) : Option Box := some ⟨0, 0, 595, 842⟩
-  -- (the comment 4 starts at its margin place, D26: x 577 on this A4 page)
-  let moved := ((sample.moveNote ⟨0, 0, 595, 842⟩ 2 15 (-7.5)).moveNote ⟨0, 0, 595, 842⟩ 4 (-457) 200)
+  -- (the comment 4 starts at the end of its text, D28 (4): ⟨21, 11, 29, 19⟩)
+  let moved := ((sample.moveNote ⟨0, 0, 595, 842⟩ 2 15 (-7.5)).moveNote ⟨0, 0, 595, 842⟩ 4 99 201)
     |>.moveNote ⟨0, 0, 595, 842⟩ 5 (1 / 7) 0
   let xmlM := toXfdf moved box "D:20261120120000Z" none
   let (h, pathM) ← IO.FS.createTempFile
@@ -178,12 +178,12 @@ def run : IO Nat := do
     let (s, _, _) := importItems {} rep.items
     let ib (st : Store) (id : Nat) := (st.find? id).bind fun m => (st.screenIcons ⟨0, 0, 595, 842⟩ m.page).get? id
     failures := failures + (← check "moved notes round trip" (sameMarks s moved &&
-      ib s 2 == some ⟨415, 478.5, 429, 492.5⟩ && ib s 4 == some ⟨120, 206, 134, 220⟩ &&
+      ib s 2 == some ⟨415, 478.5, 429, 492.5⟩ && ib s 4 == some ⟨120, 212, 128, 220⟩ &&
       ((s.find? 3).bind s.commentOf).map (·.id) == some 4 &&
       ((s.find? 5).map (·.iconMoved)) == some true && ((s.find? 6).map (·.iconMoved)) == some false)
       s!"{reprStr (rep.items.map (·.kind))}")
     failures := failures + (← check "moved comment in its popup's rect"
-      ((xmlM.splitOn "<popup page=\"3\" rect=\"120,206,134,220\"").length == 2) xmlM)
+      ((xmlM.splitOn "<popup page=\"3\" rect=\"120,212,128,220\"").length == 2) xmlM)
     let (_, ids2, _) := importItems s rep.items
     failures := failures + (← check "moved notes re-import adds nothing" ids2.isEmpty)
   -- 1a. Free text and ink (task 9.9).

@@ -13,8 +13,8 @@ text.pdf`, two 300 × 200 pages: not US Letter, so the page boxes matter):
   not moved as a note; undo puts the icon back;
 * the moved notes survive `saveBuild` and a new store of the saved bytes (the C7 read-back);
 * XFDF export and `xfdfImport` round-trip a moved note, and an unmoved quad note near the
-  page's right edge imports unmoved — the import places icons in the document's page boxes
-  (without them, US Letter, it would come back moved);
+  page's right edge, whose icon is clamped there, imports unmoved — the import places icons in
+  the document's page boxes (without them, US Letter, it would come back moved);
 * `noteEvent`: the editor's mode kept in the handle, `Note.step`'s effects in their codes, the
   mode kept across an edit and undo, an unknown event refused;
 * `noteGlyph`: the paths have one segment per `Core.Write.Annots.noteGlyph` segment.
@@ -41,7 +41,7 @@ def date : String := "D:20261204120000Z"
 def markOf (h : Handle) (id : USize) : Option Shell.App.Marks.Mark := h.store.find? id.toNat
 
 /-- The icon box of mark `id` as the page layout places it (`Store.screenIcons` in its page's
-box, D26). -/
+box). -/
 def iconOf (h : Handle) (id : USize) : Option Raster.Geom.Box :=
   (markOf h id).bind fun m => (h.store.screenIcons (boxOf h m.page) m.page).get? id.toNat
 
@@ -81,8 +81,8 @@ def run : IO Nat := do
   let .ok (h, hl) := addHighlight h 0 2 ⟨#[38, 114, 210, 136]⟩ | check "add highlight" false
   let .ok (h, cm) := addComment h hl "comment" | check "add comment" false
   let .ok (h, en) := addNote h 0 0 "edge" 1 ⟨#[200, 180, 290, 196]⟩ | check "add edge note" false
-  f := f + (← check "the edge note's icon is in the right margin (D26)"
-    (iconOf h en == some ⟨282, 182, 296, 196⟩) (reprStr (iconOf h en)))
+  f := f + (← check "the edge note's icon is clamped at the page's right edge (D28 (4))"
+    (iconOf h en == some ⟨287.2, 181.6, 300, 194.4⟩) (reprStr (iconOf h en)))
   -- one drag: seal on the press, merged steps
   let d0 := depth h
   let h := sealStep h
@@ -93,8 +93,9 @@ def run : IO Nat := do
   f := f + (← check "the point note moved by the drag"
     ((markOf h pn).map (·.kind.same (.note "point" (.point ⟨65, 135⟩))) == some true))
   let h := sealStep h
-  -- (the comment starts at its margin place, D26: x 282 on these 300-unit pages)
-  let .ok (h, _) := moveNote h cm (-32) 30 1 | check "move the comment" false
+  f := f + (← check "the comment's icon is at the end of its text (D28 (4))"
+    (iconOf h cm == some ⟨211, 118, 225, 132⟩) (reprStr (iconOf h cm)))
+  let .ok (h, _) := moveNote h cm 39 34 1 | check "move the comment" false
   f := f + (← check "a sealed press starts a step of its own" (depth h == d0 + 2))
   f := f + (← check "the comment's icon moved, its quads and its tie kept"
     ((markOf h cm).any (·.iconMoved) && iconOf h cm == some ⟨250, 152, 264, 166⟩ &&
@@ -153,7 +154,7 @@ def run : IO Nat := do
       f := f + (← check "import: the moved comment's icon at its place"
         (cnote.bind (iconIn hi.store pb0) == some ⟨250, 152, 264, 166⟩ && cnote.any (·.iconMoved)))
       f := f + (← check "import: the edge note is unmoved (the page boxes place its icon)"
-        (enote.any (!·.iconMoved) && enote.bind (iconIn hi.store pb0) == some ⟨282, 182, 296, 196⟩)
+        (enote.any (!·.iconMoved) && enote.bind (iconIn hi.store pb0) == some ⟨287.2, 181.6, 300, 194.4⟩)
         (reprStr (enote.map (·.kind))))
       -- the same file read with US Letter boxes would place the edge note's icon explicitly
       let letter := Shell.App.Xfdf.readXfdf {} xml (pages := some 2)
