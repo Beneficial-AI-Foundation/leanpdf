@@ -404,6 +404,13 @@ struct NoteStep {
         return .success(id)
     }
 
+    /// Whether a new stroke on `page` with these pen settings joins the drawing `id`
+    /// (Store.inkJoins, D28 (1)): an unsaved ink mark of that page with equal thickness, opacity
+    /// and colour. Else the stroke starts a new mark (addInk).
+    func inkJoins(_ id: UInt64, page: Int, width: UInt32, opacity: UInt32, rgb: UInt32) -> Bool {
+        leanpdf_marks_ink_joins(handle, id, page, width, opacity, rgb) != 0
+    }
+
     @discardableResult
     func addStroke(_ id: UInt64, points: [CGPoint]) -> String? {
         var pts = points.map { leanpdf_point(x: Double($0.x), y: Double($0.y)) }
