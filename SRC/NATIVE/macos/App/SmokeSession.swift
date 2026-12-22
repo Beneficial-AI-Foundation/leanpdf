@@ -41,6 +41,8 @@ import UniformTypeIdentifiers
     private var lineNo = 0
     private let wc: DocumentWindowController
     private let root: NSView
+    /// The window's content controller (off the window, except between `window on` and `off`).
+    private let content: NSViewController?
     private let dialogs = ScriptedDialogs()
     private let pb: NSPasteboard
     private var menu: NSMenu?
@@ -90,6 +92,7 @@ import UniformTypeIdentifiers
         host.layoutSubtreeIfNeeded()
         wc = controller
         root = host
+        self.content = content
         super.init()
         canvas.scaleOverride = 2
         wc.saver.dialogs = dialogs
@@ -294,6 +297,8 @@ import UniformTypeIdentifiers
         case "goto": timed("page field") { pages.pageEntry(rest(line, after: 1)); wc.updateChrome() }
             waitIdle()
         case "size": resize(a)
+        case "window": hostInWindow(a.first == "on")
+        case "page-edges": pageEdges()
         case "scale": scale(a)
         case "dark": dark(a.first == "on")
         case "measure-paper": measurePaper()
@@ -619,12 +624,46 @@ import UniformTypeIdentifiers
     private func resize(_ a: [String]) {
         guard a.count == 2, let w = Double(a[0]), let h = Double(a[1]) else { check(false, "size W H"); return }
         timed("resize") {
-            root.setFrameSize(NSSize(width: w, height: h))
+            if let win = root.window {
+                win.setContentSize(NSSize(width: w, height: h))
+            } else {
+                root.setFrameSize(NSSize(width: w, height: h))
+            }
             root.layoutSubtreeIfNeeded()
             pages.liveResizeEnded()
         }
         waitIdle()
         say("  page area \(pages.canvasSize)")
+    }
+
+    /// `window on`: puts the content into its window, which stays unshown, until `window off`
+    /// (task 28.10): only in a window does AppKit inset the page area by the floating sidebar and
+    /// the toolbar. For layout steps only: a step that opens a popover or a sheet belongs off it.
+    private func hostInWindow(_ on: Bool) {
+        guard let w = wc.window, let c = content, (root.window != nil) != on else {
+            check(false, "window on|off")
+            return
+        }
+        let size = root.frame.size
+        w.contentViewController = on ? c : nil
+        if on { w.setContentSize(size) } else { root.frame = NSRect(origin: .zero, size: size) }
+        root.layoutSubtreeIfNeeded()
+        pages.liveResizeEnded()
+        waitIdle()
+        say("  window \(on ? "on" : "off"): \(root.frame.size), page area \(pages.canvasSize)")
+    }
+
+    /// Checks that the pages can be seen whole beside the sidebar at this zoom (task 28.10): both
+    /// edges of the widest page can be scrolled to in the area right of the sidebar, a narrower
+    /// page is centred there. Stores the area's width (`area-w`) and the page view's left inset
+    /// (`area-inset`: above 0 where the sidebar floats over the page view).
+    private func pageEdges() {
+        let res = SelfTest.pageEdges(pages, sidebar: wc.sidebar.isShown ? wc.sidebar.view : nil, in: root)
+        check(res.problems.isEmpty, "page-edges: \(res.problems.joined(separator: "; "))")
+        vars["area-w"] = String(format: "%.1f", pages.canvasSize.width)
+        vars["area-inset"] = String(format: "%.1f", pages.scrollView.contentInsets.left)
+        say("  \(res.text); left inset \(vars["area-inset"] ?? "?")")
+        waitIdle()
     }
 
     private func scale(_ a: [String]) {

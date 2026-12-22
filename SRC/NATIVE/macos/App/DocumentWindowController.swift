@@ -60,7 +60,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         let content = NSSplitViewItem(viewController: pages)
         #if compiler(>=6.2) // the macOS 26 SDK (Xcode 26) ships with Swift 6.2
         if #available(macOS 26, *) {
-            // Liquid Glass: the sidebar floats over the page area, which extends under it.
+            // Liquid Glass: the sidebar floats over the page view, which extends under it; the
+            // sidebar is then the scroll view's left inset, and the pages are laid out, centred
+            // and scrolled right of it (task 28.10, CenteringClipView, canvasSize).
             content.automaticallyAdjustsSafeAreaInsets = true
         }
         #endif
