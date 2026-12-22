@@ -79,6 +79,7 @@ jobs:
           exe=.lake/build/bin/inspect; if [ -f "$exe.exe" ]; then exe="$exe.exe"; fi
           cp "$exe" "dist/${name}/"
           cp README.md LICENSE "dist/${name}/" 2>/dev/null || true
+          cp .lake/packages/jbig2/LICENSE "dist/${name}/LICENSE-jbig2.txt"
           tar -C dist -czf "${name}.tar.gz" "${name}"
           if command -v sha256sum >/dev/null; then sha256sum "${name}.tar.gz"; else shasum -a 256 "${name}.tar.gz"; fi > "${name}.tar.gz.sha256"
 
@@ -143,6 +144,7 @@ jobs:
           while read -r name version file sha; do
             case "$name" in
               jpeg2000) url="https://github.com/Beneficial-AI-Foundation/jpeg2000-lean/archive/${version}.tar.gz" ;;
+              jbig2) url="https://github.com/Beneficial-AI-Foundation/lean-jbig2/archive/${version}.tar.gz" ;;
               tcl) url="https://downloads.sourceforge.net/project/tcl/Tcl/${version}/${file}" ;;
               tk) url="https://downloads.sourceforge.net/project/tcl/Tcl/${version}/${file}" ;;
               *) echo "::error::no download location for source $name"; exit 1 ;;
@@ -159,10 +161,11 @@ jobs:
         run: |
           set -euo pipefail
           b="$RUNNER_TEMP/build"
-          rm -rf "$b"; mkdir -p "$b/tcl" "$b/tk" "$b/jpeg2000"
+          rm -rf "$b"; mkdir -p "$b/tcl" "$b/tk" "$b/jpeg2000" "$b/jbig2"
           tar -xzf "$DEPS"/tcl/tcl9.0.4-src.tar.gz -C "$b/tcl" --strip-components=1
           tar -xzf "$DEPS"/tk/tk9.0.4-src.tar.gz -C "$b/tk" --strip-components=1
           tar -xzf "$DEPS"/jpeg2000/jpeg2000-lean-*.tar.gz -C "$b/jpeg2000" --strip-components=1
+          tar -xzf "$DEPS"/jbig2/lean-jbig2-*.tar.gz -C "$b/jbig2" --strip-components=1
           rm -rf "$b"/tcl/pkgs/*
           (cd "$b/tcl/unix" && ./configure --prefix="$b/tcltk" --disable-zipfs --without-system-libtommath && make && make install)
           (cd "$b/tk/unix" && ./configure --prefix="$b/tcltk" --with-tcl="$b/tcltk/lib" --disable-zipfs --enable-xft && make && make install)
@@ -176,7 +179,7 @@ jobs:
         run: |
           set -euo pipefail
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          sh SRC/TOOLS/packaging/linux/build-release.sh "$LEAN_PREFIX" "$BUILD/jpeg2000" "$BUILD/tcltk" \
+          sh SRC/TOOLS/packaging/linux/build-release.sh "$LEAN_PREFIX" "$BUILD/jpeg2000" "$BUILD/jbig2" "$BUILD/tcltk" \
             "$BUILD/tcl" "$BUILD/tk" "$GITHUB_WORKSPACE/LeanPDF-${{ matrix.target }}.tar.gz"
 
       # The same confinement checks as the suite, printed line by line, against the binaries
@@ -190,7 +193,7 @@ jobs:
           a="LeanPDF-${{ matrix.target }}.tar.gz"
           tar -tzvf "$a"
           tar -tzf "$a" > "$RUNNER_TEMP/listing.txt"
-          for f in LeanPDF/leanpdf LeanPDF/bin/viewer LeanPDF/bin/worker LeanPDF/bin/inspect; do
+          for f in LeanPDF/leanpdf LeanPDF/bin/viewer LeanPDF/bin/worker LeanPDF/bin/inspect LeanPDF/LICENSE-jbig2.txt; do
             grep -qx "$f" "$RUNNER_TEMP/listing.txt" || { echo "::error::$f missing from $a"; exit 1; }
           done
           d="$(mktemp -d "$RUNNER_TEMP/LeanPDF 100%.XXXXXX")"
@@ -391,6 +394,7 @@ jobs:
           set -euo pipefail
           b="$(cygpath -u "$RUNNER_TEMP")/tcltk-build"
           SRC/TOOLS/packaging/windows/stage.sh .lake/build/bin "$TCLTK_PREFIX" "$b/tcl" "$b/tk" dist
+          cp .lake/packages/jbig2/LICENSE dist/LeanPDF/LICENSE-jbig2.txt
 
       # The smoke on the staged layout (plus viewer-test), pages rendered by the confined worker.
       - name: Viewer smoke through the confined worker, on the staged layout
@@ -406,7 +410,7 @@ jobs:
           set -euo pipefail
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           python -I SRC/TOOLS/packaging/pack_zip.py dist/LeanPDF LeanPDF-windows-x86_64.zip
-          python -I -c 'import sys, zipfile; need = {"LeanPDF/bin/viewer.exe", "LeanPDF/bin/worker.exe", "LeanPDF/bin/inspect.exe", "LeanPDF/bin/tcl90.dll", "LeanPDF/bin/tcl9tk90.dll", "LeanPDF/README.txt", "LeanPDF/LICENSE"}; miss = sorted(need - set(zipfile.ZipFile(sys.argv[1]).namelist())); print("missing:", miss) if miss else print("archive ok"); sys.exit(1 if miss else 0)' LeanPDF-windows-x86_64.zip
+          python -I -c 'import sys, zipfile; need = {"LeanPDF/bin/viewer.exe", "LeanPDF/bin/worker.exe", "LeanPDF/bin/inspect.exe", "LeanPDF/bin/tcl90.dll", "LeanPDF/bin/tcl9tk90.dll", "LeanPDF/README.txt", "LeanPDF/LICENSE", "LeanPDF/LICENSE-jbig2.txt"}; miss = sorted(need - set(zipfile.ZipFile(sys.argv[1]).namelist())); print("missing:", miss) if miss else print("archive ok"); sys.exit(1 if miss else 0)' LeanPDF-windows-x86_64.zip
           sha256sum LeanPDF-windows-x86_64.zip | tee LeanPDF-windows-x86_64.zip.sha256
 
       - uses: actions/upload-artifact@v4

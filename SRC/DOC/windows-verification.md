@@ -18,9 +18,10 @@ everything looks good". The lines below carry that one summary; no defect was re
 of them. The report did not name the files used or whether pages rendered in the viewer's own
 process (`SAFEPDF_VIEWER_WORKER=0`) or through the confined worker, which started on this machine
 the same day (row 21.5b). The one file the human named earlier,
-`Frege - The Thought a Logical Inquiry.pdf` (a JSTOR scan), shows gray placeholders for its page
-scans: they are JBIG2 images, which SafePDF does not decode, by design (Plan.md §2), so this is
-not a defect.
+`Frege - The Thought a Logical Inquiry.pdf` (a JSTOR scan), showed gray placeholders for its page
+scans in that SafePDF build. It predated [LeanPDF's JBIG2 support](jbig2-pages.md).
+This file is outside the [pinned comparison inventory](../TEST/differential/jbig2/inventory.json).
+This record does not establish how the current viewer renders it.
 
 | Check | How | Result (ok / defect) | Notes |
 |---|---|---|---|

@@ -64,6 +64,7 @@ import LeanPdf.Core.Raster.Subst
 import LeanPdf.Quarantine.DCT
 import LeanPdf.Quarantine.CCITT
 import LeanPdf.Quarantine.JPX
+import LeanPdf.Quarantine.JBIG2
 import LeanPdf.Core.Write.Serialize
 import LeanPdf.Core.Write.Incremental
 import LeanPdf.Core.Write.Encrypt

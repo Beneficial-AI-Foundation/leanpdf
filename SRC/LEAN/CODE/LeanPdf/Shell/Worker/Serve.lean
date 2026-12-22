@@ -15,8 +15,10 @@ the open document and does the work on untrusted bytes (parsing, rendering, text
 so that the GUI can stop it (kill) at any time and, in task 12.2b, run it in a sandbox.
 
 * **Input is bytes, never a path.** The worker opens no document file: the client sends the
-  document in a `Request.openDoc` frame (`LeanPdf.Api.openBytes`, strict mode available). The
-  only files it reads are the substitute fonts in the fixed system font directories
+  document in a `Request.openDoc` frame (`LeanPdf.Api.openBytes`, strict mode available)
+  or explicitly chooses strict user authentication with `Request.openDocUser`.
+  A failed open clears the previous document. The only files it reads are the substitute
+  fonts in the fixed system font directories
   (`Worker.workerFaces`), read once at startup **before** the worker confines itself (task
   12.2b, `LeanPdf.Shell.Worker.Sandbox`); the loop receives them as the initial `State` and
   does no file or environment access of its own.
@@ -190,7 +192,7 @@ def answerDocB (d : Api.Document) (subst : Raster.Subst.SubstFonts) (b : Filter.
     | .error e => pageError e
     | .ok _ => .viewLinks ((App.Links.pageLinks d.doc d.limits i).toList.map fun l =>
         { box := l.box, action := action l.action })
-  | .openDoc .. | .quit => .error .malformed "unreachable"
+  | .openDoc .. | .openDocUser .. | .quit => .error .malformed "unreachable"
 
 /-- Answer one request on the open document `d` (pure; `subst` are the fonts). Before task
 12.3b; kept as the reference `answerDocB_init` compares with. -/
@@ -235,7 +237,7 @@ def answerDoc (d : Api.Document) (subst : Raster.Subst.SubstFonts) : Request →
     | .error e => pageError e
     | .ok _ => .viewLinks ((App.Links.pageLinks d.doc d.limits i).toList.map fun l =>
         { box := l.box, action := action l.action })
-  | .openDoc .. | .quit => .error .malformed "unreachable"
+  | .openDoc .. | .openDocUser .. | .quit => .error .malformed "unreachable"
 
 /-- **Threading the request's budget changes no answer**: from `requestBudget` the worker
 answers exactly as before task 12.3b (a fresh budget per call), so the `worker` suite's byte
@@ -253,11 +255,25 @@ def answer (st : State) (req : Request) (limits : Limits := {}) : State × Respo
     match Api.openBytes bytes { allowRepair, limits } with
     | .error e => ({ st with doc := none }, .error .openFailed e.message)
     | .ok d => ({ st with doc := some d }, .docInfo d.pageCount d.repaired d.encrypted)
+  | .openDocUser bytes password =>
+    match Api.openBytesUser bytes password limits with
+    | .error _ => ({ st with doc := none }, .error .openFailed "authenticated open failed")
+    | .ok d => ({ st with doc := some d }, .docInfo d.pageCount d.repaired d.encrypted)
   | .quit => (st, .bye)
   | _ =>
     match st.doc with
     | none => (st, .error .noDocument "no document is open")
     | some d => (st, answerDocB d st.subst (requestBudget d.limits) req)
+
+/-- Failed user authentication clears any previous document. Even a document
+already loaded by an ordinary open is unavailable to a subsequent info query. -/
+theorem openDocUser_error (st : State) (bytes password : ByteArray) (limits : Limits)
+    {e : Api.Error} (h : Api.openBytesUser bytes password limits = .error e) :
+    let result := answer st (.openDocUser bytes password) limits
+    result.1.doc = none ∧
+    result.2 = .error .openFailed "authenticated open failed" ∧
+    (answer result.1 .info limits).2 = .error .noDocument "no document is open" := by
+  simp [answer, h]
 
 /-! ## The serve loop as an `App` program (task 17.2) -/
 

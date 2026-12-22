@@ -7,7 +7,7 @@
   build-release.ps1 -Deps DIR -Out DIR [-Work DIR]
 
   -Deps  the files of the recipe's [[source]] entries for Windows (veriapps-build.toml): the Lean
-         toolchain, jpeg2000-lean, Tcl/Tk, MSYS2 with its CLANG64 packages, Python. Every SHA-256
+         toolchain, jpeg2000-lean, lean-jbig2, Tcl/Tk, MSYS2 with its CLANG64 packages, Python. Every SHA-256
          is read from the recipe and checked before anything is unpacked.
   -Out   receives LeanPDF-windows-x86_64.zip
   -Work  the build folder, wiped first. Tcl records its install prefix in tcl90.dll, so the folder

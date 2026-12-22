@@ -2,9 +2,10 @@
 """Generate small encrypted PDFs for the standard security handler (task 4.3b).
 
 ISO 32000-2 §7.6: RC4 (V1 R2, V2 R3, V4 R4 /V2), AES-128 (V4 R4 /AESV2), AES-256 (V5 R5 and
-V5 R6 /AESV3), each with an EMPTY user password (and owner password "owner"), plus files whose
-user password is "secret" (must fail to open cleanly: only the empty user password is
-supported).
+V5 R6 /AESV3), each with an empty user password and owner password "owner".
+The userpw-* fixtures have nonempty synthetic user passwords. Only the
+AESV2 cases can be opened by the explicit user-password API. The ordinary
+open must reject them all.
 
 Stdlib only (hashlib for MD5/SHA-2, zlib); RC4 and AES are small pure-Python implementations
 written here, independent of the Lean code. Deterministic: IVs, salts and IDs come from a
@@ -458,6 +459,11 @@ SETUPS = [
     ("aesv3.pdf", dict(v=5, r=6, bits=256, method="aesv3")),
     ("userpw-rc4-128.pdf", dict(v=2, r=3, bits=128, method="rc4", upw=b"secret")),
     ("userpw-aesv3.pdf", dict(v=5, r=6, bits=256, method="aesv3", upw=b"secret")),
+    # Explicit user authentication, including the two accepted length boundaries.
+    ("userpw-aesv2.pdf", dict(v=4, r=4, bits=128, method="aesv2", upw=b"secret")),
+    ("userpw-aesv2-1.pdf", dict(v=4, r=4, bits=128, method="aesv2", upw=b"a")),
+    ("userpw-aesv2-32.pdf", dict(v=4, r=4, bits=128, method="aesv2",
+                                upw=b"0123456789abcdef" * 2)),
     # task 4.6
     ("repair-aesv2.pdf", dict(v=4, r=4, bits=128, method="aesv2", encrypt_metadata=False,
                               broken_startxref=True)),

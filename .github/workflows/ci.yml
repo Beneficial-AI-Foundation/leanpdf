@@ -112,6 +112,14 @@ jobs:
       - name: Adversarial corpus is up to date
         run: python3 -I SRC/TEST/adversarial/generate.py --check
 
+      - name: Check encrypted PDF fixtures
+        run: python3 -I SRC/TEST/adversarial/encrypted/generate.py --check
+
+      - name: Test the JBIG2 comparator and verify the recorded report offline
+        run: |
+          python3 -I -B SRC/TEST/differential/jbig2/test_pages.py
+          python3 -I SRC/TEST/differential/jbig2/verify_report.py
+
       - name: Fuzz smoke
         run: SRC/TOOLS/fuzz.sh
 

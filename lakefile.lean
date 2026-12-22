@@ -159,6 +159,11 @@ require jpeg2000 from git
   "9a8880a8604dbebf93b99253e7965d54673dc534"
   with NameMap.empty.insert `libraryOnly "true"
 
+require jbig2 from git
+  "https://github.com/Beneficial-AI-Foundation/lean-jbig2.git" @
+  "4466c7ed6c5733e8acb8e3923ba396736793ca6c"
+  with NameMap.empty.insert `libraryOnly "true"
+
 /-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the
 unverified shell modules it umbrella-imports (`SRC/LEAN/CODE/LeanPdf.lean`). It imports neither
 `LeanPdfSpec` nor `LeanPdfProof` (checked by `SRC/TOOLS/check-hygiene.sh`). `LeanPdfApp`,

@@ -17,7 +17,10 @@ Contents
                     bytes only and refuses to serve (exit 4) unless it is confined
   bin\inspect.exe   the inspector
   bin\*.dll, lib\   Tcl/Tk 9.0.4, built from source
-  LICENSE           LeanPDF (MIT); LICENSE-tcl.txt and LICENSE-tk.txt for Tcl/Tk
+  LICENSE            LeanPDF (MIT)
+  LICENSE-jbig2.txt  JBIG2 decoder (MIT)
+  LICENSE-tcl.txt    Tcl
+  LICENSE-tk.txt     Tk
 
 How the worker is confined on Windows
   It runs in an AppContainer without capabilities, inside a job object: no network, no access to

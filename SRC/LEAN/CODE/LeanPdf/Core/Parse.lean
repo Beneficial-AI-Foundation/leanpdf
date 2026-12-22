@@ -114,6 +114,58 @@ def readVersion (bytes : ByteArray) (i : Nat) : Option (Nat × Nat) :=
 
 end Parse
 
+/-- Parse an encrypted document with one supplied user password and no
+repair. Bound both inputs before opening and keep the cache and budget
+returned by root validation for the page-tree walk. -/
+def parseUser (limits : Limits) (bytes password : ByteArray) : Except Error Document :=
+  if bytes.size > limits.maxInputBytes then .error (.limitExceeded .inputBytes)
+  else if !Core.Crypt.validUserPassword password then .error Core.Crypt.userAuthError
+  else
+    match Parse.findHeader bytes with
+    | none => .error (.malformed 0 "missing %PDF header")
+    | some off =>
+      match Core.Open.strictOpenUserB limits (Core.Filter.Budget.init limits) bytes password with
+      | (.error e, _, _) => .error e
+      | (.ok d, budget, cache) =>
+        match d.trailer.root? with
+        | none => .error (.malformed 0 "trailer has no /Root")
+        | some root =>
+          .ok { headerOffset := off
+                version := Parse.readVersion bytes (off + Parse.headerMagic.length)
+                byteLength := bytes.size
+                doc := d
+                root
+                session := ⟨d, budget, cache⟩
+                session_doc := rfl }
+
+/-- Explicit user authentication opens the original encrypted input on
+the strict path and retains at most the initial decoded-byte budget. -/
+theorem parseUser_ok {limits : Limits} {bytes password : ByteArray} {d : Document}
+    (h : parseUser limits bytes password = .ok d) :
+    d.repaired = false ∧ d.encrypted = true ∧ d.doc.bytes = bytes ∧
+    d.session.budget.remaining ≤ limits.maxDecodedTotalBytes := by
+  unfold parseUser at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  have hl := Core.Open.strictOpenUserB_le limits (Core.Filter.Budget.init limits) bytes password
+  rcases ho : Core.Open.strictOpenUserB limits (Core.Filter.Budget.init limits) bytes password
+    with ⟨r, b, c⟩
+  rw [ho] at h hl
+  cases r with
+  | error => cases h
+  | ok opened =>
+    have hs := Core.Open.strictOpenUserB_ok (limits := limits) (budget := Core.Filter.Budget.init limits)
+      (bytes := bytes) (password := password) (d := opened) (by rw [ho])
+    simp only at h
+    split at h
+    · cases h
+    · cases h
+      exact ⟨hs.1, hs.2.2.1, hs.2.1, hl⟩
+
 /-- Parse `bytes` under explicit resource limits, logging the repair path (task 12.1): the
 input size, the `%PDF-x.y` header, then `Core.Open.Session.openLogged` (strict, else — only
 when `allowRepair` — repaired; decodes charged to the document budget, task 4.5). With

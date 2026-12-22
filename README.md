@@ -27,8 +27,8 @@ Document → PageIndex → PositionedText    -- text extraction with glyph posit
 ```
 
 The core's types contain no `IO`, so it cannot touch the network, the file system or other
-processes. The hygiene guard applies the same rules to the code the core reaches in its
-one dependency, the pinned pure Lean JPEG 2000 decoder. See [the design](SRC/DOC/Plan.md)
+processes. The hygiene guard applies the same rules to the code the core reaches in both
+pinned pure Lean decoders, `jpeg2000` and `jbig2`. See [the design](SRC/DOC/Plan.md)
 and [progress, decisions and known gaps](progress.md).
 
 ## What is verified, at a glance
@@ -132,12 +132,12 @@ In short:
   decompression-bomb suite), not proved ([SRC/DOC/safety.md §2.2](SRC/DOC/safety.md));
   unambiguous interpretation across incremental updates, for a strict open (one winning entry
   per object number, proved for the reader without the decode budget).
-* **Security (by construction, not a theorem):** memory safety is argued from Lean's type
+* **Security by construction.** The argument for memory safety rests on Lean's type
   system and the core's source rules (no `unsafe`, no FFI, no `partial`, no panics or `!`
-  indexing), which the hygiene guard below checks, for the pinned decoder's reachable code
-  too; no ambient authority — the core's types
-  contain no `IO`, which the compiler checks; local, visible failure — errors are values and
-  repaired files are flagged. A fault found while a page is interpreted or rendered (a
+  indexing). There is no end-to-end memory safety theorem. The hygiene guard also
+  checks the code the core reaches in both pinned decoders. The compiler checks
+  that the core's types contain no `IO`. Errors are values and the viewers flag repaired
+  files. A fault found while a page is interpreted or rendered (a
   malformed content stream, say) fails that page only, but opening is strict: a malformed
   object that the open or the page-tree walk reads (a page-tree node, a page dictionary, its
   `/Resources`) fails the whole file, by design.
@@ -184,13 +184,12 @@ coding rules with two scans: a source scan (regexes over text, comments and stri
 blanked) and an environment scan of the built core modules (`SRC/LEAN/TOOLS/envscan.lean`), which sees
 what macros expand to — `partial`, `unsafe`, `@[implemented_by]`, `@[extern]`, axioms (incl.
 `sorry`/`admit`/`native_decide`), direct calls to `panic`, `dbg_trace` and `!` operations.
-The environment scan also applies the strict rules (no `partial`, `unsafe`, `@[extern]`,
-`@[implemented_by]`, panics or `IO`; only the three standard axioms) to every constant of the
-pinned `jpeg2000` decoder that the strict modules reach through code (2316 constants in 41 of its
-47 modules at the pin). The capability scan treats the decoder's code like project code outside
-the interpreter: any `@[extern]` in it counts as a capability and its initialisers count as
-entry points. Planted fixtures check both. Neither scan judges decoder constants the core does
-not reach through code, and neither proves anything about what the decoder computes.
+The environment scan applies the strict rules to the code that strict modules reach in
+`jpeg2000` and `jbig2`. It reports the number of dependency constants and modules reached
+on each run. The capability scan treats both packages like project code outside the
+interpreter. Any `@[extern]` counts as a capability and initialisers count as entry
+points. Planted fixtures check both scans. The checks follow code references and
+do not establish decoder correctness.
 The scans do not see code run at elaboration time, options such as `debug.skipKernelTC` emitted by a
 macro, or panics inside project or toolchain functions outside the strict modules that the core
 calls. See [the safety account, §2.2](SRC/DOC/safety.md) for the limits.
@@ -213,6 +212,17 @@ The original roadmap through milestone M12 is complete and merged. The
 * **Core (Phases 0–7):** lexer and object model, cross-reference tables and incremental
   updates, filters, document structure, encryption, the content-stream interpreter, fonts and
   text extraction, and the rasterizer, with the strict/repair parser pair and the proofs above.
+* **Images.** The viewer decodes JPEG, CCITT fax, JPEG 2000 and JBIG2 in Lean.
+  It supports embedded JBIG2 image XObjects, stencils, explicit masks and soft masks,
+  including streams that share `/JBIG2Globals`. The [confined worker comparison](SRC/DOC/jbig2-pages.md)
+  checks 157 required JBIG2 placements at 72 dpi and five negative controls.
+  Inline JBIG2 images remain unsupported. See [image limits and fallback behaviour](SRC/DOC/api.md#limits-and-costs).
+  All 45 [JPEG 2000 image and mask comparisons](SRC/DOC/jpx-pages.md#confined-worker-results)
+  in the pinned corpus pass.
+* **Encrypted documents.** The viewers, inspector and ordinary open calls use the empty
+  user password. The [explicit user-password API](SRC/DOC/api.md#reference) supports
+  strict Standard V4/R4 AESV2 opens. The corpus client uses that path for
+  [one encrypted stencil](SRC/TEST/differential/jbig2/encrypted.md).
 * **Viewers (Phases 8–11):**
   * **macOS:** a native app, **LeanPDF** (Swift/AppKit, macOS 15 or later), on top of the
     verified core through a C API.
@@ -241,8 +251,6 @@ The original roadmap through milestone M12 is complete and merged. The
 
 Known gaps:
 
-* JBIG2 images render as placeholder boxes. The viewer decodes JPEG, CCITT fax and JPEG 2000
-  in Lean. All 45 painted JPEG 2000 image and mask comparisons in the pinned corpus pass. [JPEG 2000 corpus results](SRC/DOC/jpx-pages.md#confined-worker-results)
 * `Separation`, `DeviceN` and `Lab` colours are approximated.
 * VoiceOver can't read the page content in the macOS app (only its controls).
 * A macOS app you build yourself is ad-hoc signed, not notarised.
@@ -283,10 +291,11 @@ ARM64). How the worker is confined on Windows, and what that does not cover:
 
 ## Requirements
 
-* [elan](https://github.com/leanprover/elan); the toolchain is pinned in `lean-toolchain`
-  (`leanprover/lean4:v4.36.0`). Lake fetches the one dependency, the pure Lean JPEG 2000
-  decoder [`jpeg2000-lean`](https://github.com/Beneficial-AI-Foundation/jpeg2000-lean), at the
-  revision in `lake-manifest.json`.
+* [elan](https://github.com/leanprover/elan) installs the toolchain pinned in `lean-toolchain`
+  (`leanprover/lean4:v4.36.0`). Lake fetches two pure Lean decoders at the revisions
+  in [`lake-manifest.json`](lake-manifest.json). A clean checkout needs read access to
+  [jpeg2000-lean](https://github.com/Beneficial-AI-Foundation/jpeg2000-lean) and
+  [lean-jbig2](https://github.com/Beneficial-AI-Foundation/lean-jbig2).
 * Every Linux or macOS build needs a C compiler (`cc`) for the document worker.
   Install `build-essential` on Debian or Ubuntu, `gcc` and `make` on Arch Linux, or
   the Xcode command line tools on macOS (`xcode-select --install`). The native macOS
@@ -306,6 +315,8 @@ ARM64). How the worker is confined on Windows, and what that does not cover:
   to serve) and for building Tcl/Tk 9.0.4 and the Tk viewer
   ([SRC/DOC/viewer.md](SRC/DOC/viewer.md)).
 * Python 3 (standard library only) for the corpus and differential scripts.
+  To regenerate the [JBIG2 comparisons](SRC/DOC/jbig2-pages.md), you also need
+  qpdf, MuPDF and Node.js with `pdfjs-dist` and `@napi-rs/canvas`.
 
 ### Linux source build
 
@@ -386,7 +397,7 @@ limits.
 | `SRC/LEAN/PROOFS/LeanPdfProof/` | The proofs (library `LeanPdfProof`; the code never imports it): `ForHumans/` proves each spec under its own name, `Spec/` holds the denotational specifications and the theorems behind them |
 | `SRC/LEAN/CODE/LeanPdf/Repair.lean` | The total, bounded repair path runs only if strict parsing fails. A strict success takes precedence. |
 | `SRC/LEAN/CODE/LeanPdf/Api.lean` | The library API (`leanpdf-core`) |
-| `SRC/LEAN/CODE/LeanPdf/Quarantine/` | Image decoders (JPEG, CCITT fax; JPEG 2000 through the pinned `jpeg2000` dependency) whose output is re-validated |
+| `SRC/LEAN/CODE/LeanPdf/Quarantine/` | JPEG and CCITT fax decoders and adapters for the pinned `jpeg2000` and `jbig2` packages |
 | `SRC/LEAN/CODE/LeanPdf/Shell/` | Unverified shell: inspector CLI, the Tk viewer, the sandboxed document worker, the C API exports |
 | `SRC/LEAN/APPS/` | The executables' root modules (`main` only), outside the `LeanPdf` library so that VeriLib's probe-lean accepts the layout |
 | `SRC/NATIVE/macos/` | The native macOS app (Swift), its C API headers and C tests |
@@ -412,3 +423,5 @@ limits.
 ## License
 
 MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Beneficial AI Foundation.
+[Release archives](SRC/DOC/release.md) also include the JBIG2 decoder’s MIT licence
+as `LICENSE-jbig2.txt`.

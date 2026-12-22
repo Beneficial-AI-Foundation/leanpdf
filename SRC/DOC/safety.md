@@ -42,11 +42,11 @@ evidence column. Where the viewers call a different function, §5 lists the miss
 
 | Property | Status today | Key evidence |
 |---|---|---|
-| S1 memory safety | holds (argued, not a theorem) | an argument from Lean's type system and the core's source rules (no `unsafe`, no FFI, no `partial`, no panics or `!` indexing), checked by the CI hygiene guard; axiom audit (`propext`/`Classical.choice`/`Quot.sound` only). The code of the pinned `jpeg2000` decoder that the strict modules reach is held to the same rules by the environment scan (below) |
+| S1 memory safety | holds (argued, not a theorem) | an argument from Lean's type system and the core's source rules (no `unsafe`, no FFI, no `partial`, no panics or `!` indexing), checked by the CI hygiene guard; axiom audit (`propext`/`Classical.choice`/`Quot.sound` only). The environment scan applies the same rules to code reached by strict modules in `jpeg2000` and `jbig2` |
 | S2 totality on **any** input | **proven** | Lean checks termination of each definition. For the unbudgeted revision reader `loadChain`, the primary spec `loadChain_reads_bounded` replaces the old termination marker. Its counted copy returns the same result, parses at most `min(bytes.size, maxRevisions)` sections and lists distinct revision offsets on success. The M2 tests rejected xref `/Prev` cycles, cyclic `/Length`, self-containing object streams and `/Kids` cycles in < 0.01 ms. The cycle theorems (`loadChain_cycle_rejected`, `openDoc_cycle_error`, `walk_shared_error`) concern the unbudgeted readers. Tests exercise the viewer's budgeted readers (§5, proof gap 5). Since task 22.3, exhausting the total decode budget before detecting a cycle ends the open without repair. Lowering the revision or per-stream limit can still trigger repair (§5, proof gap 10). |
 | S3 resource bounds | **proven** for what the theorems count, per operation; rejection of excess **tested** | Two classes of limit (table below): twelve limits make the function that checks them return `Error.limitExceeded`; the others degrade with a warning, a skip, a clamp or a crop. The proved bounds are on returned bytes, model steps and budget debits: decode output (`decodeStreamB_size_le` for the budgeted decoder the viewer uses, `decodeStream_size_le` for the plain one), the Flate pass's steps (`flateDecodeW_steps_le`, about a counted copy of the decoder: it counts the Flate pass only, not the predictor pass after it, and does not show that the real decoder does no work the copy leaves uncounted, §5 proof gap 18), the chain reader's section parses (`loadChainCounted_calls_le`), a decode budget per operation (1 GiB by default) threaded through the open, the sum of the decoded content streams of one page under a fresh budget (`page_contents_within_budget`), operators per page (cut at the cap). They do not bound the memory or time of a whole operation. That an input over a limit gives the error and never a truncated result is **tested**, not proved: the `bombs` suite rejects 74 decompression-bomb cases with `limitExceeded` (M3; §5 proof gap 9). Each per-page API call starts a **fresh** budget, so repeated calls (concurrent renders, thumbnails) multiply it; since 12.3 the viewer's work in flight is reserved in one pool and a search shares one allowance, and the worker has OS memory/CPU fences; since 12.3b the live Tk photos have their own pool, Save and XFDF export reserve their output, a page image is capped at 10 Mpx and each worker request has one decode budget (§5 item 0c) |
 | S4 no ambient authority | holds | the core's type contains no `IO` — compiler-checked |
-| S5 unverified-code isolation | holds (vacuously strong) | no FFI decoders at all: the JPEG and CCITT fax decoders are pure Lean in `Quarantine/`, held to the core's rules; the JPEG 2000 decoder is the pure Lean package `jpeg2000` at a pinned revision, called through `Quarantine.JPX`, whose output is re-validated — its code that the strict modules reach is held to the core's rules by the environment scan (below), the rest of it is not scanned; a source-code boundary, not a proof about the decoders; the process boundary is separate: pages render in the confined worker (§2.4), while the GUI process parses the file itself and is not sandboxed |
+| S5 unverified-code isolation | holds (no FFI image decoders) | All image decoders use pure Lean. `Quarantine/` contains the JPEG and CCITT fax decoders and the `JPX` and `JBIG2` adapters for the two pinned packages. The environment scan checks reachable code (§2.2). It cannot prove decoder correctness. Pages render in the confined worker (§2.4), while the GUI parses the file itself and is unsandboxed. |
 | S6 unambiguity | **proven**, for a strict open and for lookups | one winner per object id across incremental updates, newest-revision-wins (`Spec.Unambiguous`, `resolveEntry_eq_some_iff`) — the *ambiguity* half of shadow attacks: it settles which revision we display; signatures and other viewers' precedence rules are out of scope. Proven for the reference lookup over the strict chain reader without the decode budget, not for the budgeted reader the viewer runs (§5, proof gap 5), not for a repaired file, and not at `Api.openBytes` (§5, proof gap 10). That the merged section holds every object number of every revision (merge completeness) is not proved (§5, proof gap 11) |
 | S7 local, visible failure | holds, scoped | structured `Error` values; `repaired` flag; a fault found while a page is interpreted or rendered (e.g. a malformed content stream) fails that page only, but a strict parse failure in an object the open or the page-tree walk reads (a page-tree node, a page dictionary, its `/Resources`, `/MediaBox`, `/CropBox`, `/Rotate`) fails the whole file by design — e.g. a repeated key in page 2's resource dictionary (issue #45) |
 | S8 never modify in place | holds | explicit save emits `bytes ++ update` to a new file (or atomic temp+rename after the user confirms); the original bytes are a prefix. The `library` route of `Save.route` is left over from bib-lean: no caller passes it since task 17.10, and it stays for the C API's numbering (`FfiMarks.route`) |
@@ -127,21 +127,23 @@ Under `SRC/LEAN`, the strict rules cover `CODE/LeanPdf/{Core,Quarantine}`,
   nested inductives that were `partial` were replaced by hand-written structural instances (task
   18.11), so the scan's list of allowed `partial` constants is empty (an entry that is no longer
   `partial` fails).
-* *The pinned decoder* (task 22.6): the environment scan also applies these rules (no `partial`,
-  `unsafe`, `@[extern]`, `@[implemented_by]`, panics or `IO`; only the three standard axioms) to
-  every constant of the pinned `jpeg2000` decoder that the strict modules reach through code:
-  2316 constants in 41 of its 47 modules at the pin, 0 violations, an empty exception list.
+* *The pinned decoders* (task 22.6). The environment scan applies the strict rules to
+  every constant that strict modules reach through code in `jpeg2000` and `jbig2`.
+  It rejects `partial`, `unsafe`, `@[extern]`, `@[implemented_by]`, panics and `IO`,
+  and admits only the three standard axioms. The `envscan: dependency closure` line
+  reports reached constants and modules for the current imports. The dependency
+  exception list is empty.
   The environment scan counts a module as a dependency if it lies outside the six project
   prefixes above and the toolchain's library. The capability scan
-  (`SRC/LEAN/TOOLS/capscan.lean`, §2.6) treats the decoder's code like project code
-  outside the interpreter: any `@[extern]` in it counts as a capability, whatever its type, and
-  its initialisers and users of `unsafeIO` count as entry points. Planted fixtures fail them: a
-  `partial` and a pure `@[extern]` in a fixture dependency fail the environment scan; a
-  pure-typed `@[extern]` and an initialiser reaching the file system in a fixture dependency fail
-  the capability scan. Limits: only constants reached
-  through code are judged (not those mentioned only in types or proofs, and not unreached
-  code); toolchain code and the compiler stay trusted; the scans inspect elaborated constants
-  and prove nothing about what the decoder computes.
+  (`SRC/LEAN/TOOLS/capscan.lean`, §2.6) treats both packages like project code
+  outside the interpreter. Any `@[extern]` counts as a capability, whatever its type.
+  Initialisers and users of `unsafeIO` count as entry points. Tests plant violations
+  in a fixture dependency. The environment scan rejects a `partial` definition and a
+  pure-typed `@[extern]`. The capability scan rejects a pure-typed `@[extern]` and an
+  initialiser that accesses the file system. These scans inspect elaborated constants
+  reached through code. They leave out dependencies mentioned only in types or proofs.
+  The toolchain and compiler remain trusted. Neither scan establishes what either
+  decoder computes.
 * *What neither scan checks:* code that runs at **elaboration time** and leaves no constant
   (`#eval`, `run_cmd`, a custom elaborator or macro from a non-strict module); options a macro
   emits that change checking without a trace — `set_option debug.skipKernelTC` adds
@@ -151,7 +153,7 @@ Under `SRC/LEAN`, the strict rules cover `CODE/LeanPdf/{Core,Quarantine}`,
   calling a non-strict project function, or a library function, that panics or traces passes
   (only axioms are followed transitively); constants outside the strict modules (the
   shell), which only the axiom audit and the capability scan cover; and constants of the pinned
-  decoder that the strict modules do not reach through code.
+  decoders that the strict modules do not reach through code.
 
 ### 2.3 Architecture that keeps the proofs meaningful
 
@@ -347,7 +349,7 @@ system adds `TEMP`/`TMP`) and deletes every variable before it serves.
   * **Dynamic code is allowed in stage 2.** The emulator translates x64 code at run time, and
     with the mitigation on, stage 2 dies at once (status 0xC0000604). Everything else above holds
     under emulation, measured with the confinement probe on Windows 11 ARM64 (build 26300). The
-    cost is that a memory-safety bug in the worker's native code (the image decoders) is easier
+    cost is that a memory-safety bug in the worker's native code (such as the Lean runtime) is easier
     to exploit, because injected code can be made executable. The worker stays confined as
     above.
   * **The memory backstop is 64 MiB higher.** The emulator makes stage 2 start about 16 MiB
@@ -511,10 +513,10 @@ within the extraction run (C6), a repair path proven total and bounded that neve
   weaken them (defaults are measured, e.g. 256 MiB per decoded stream and a 1 GiB decode budget
   per operation). A caller who lowers `maxRevisions` or `maxDecodedStreamBytes` far enough can
   send a cyclic file to the repair path (§5, proof gap 10).
-* **The pinned JPEG 2000 decoder** (`jpeg2000`, revision in `lake-manifest.json`): pure Lean,
-  outside this repository. The hygiene guard holds the code the strict modules reach to the
-  core's rules (§2.2, "The pinned decoder"); no theorem here is about what it computes, and its
-  output is re-validated by `Quarantine.JPX`.
+* **The pinned decoders.** The pure Lean packages `jpeg2000` and `jbig2` live outside
+  this repository. Their revisions are in `lake-manifest.json`. The hygiene guard checks
+  reachable code (§2.2, “The pinned decoders”). The `Quarantine.JPX` and `Quarantine.JBIG2`
+  adapters check image dimensions. The scans cannot establish that the pixels are correct.
 * **Process**: one project's self-run tests; no independent red team or audit yet.
 
 ## 5. Raising the degree of safety
@@ -775,14 +777,12 @@ are in `.github/workflows/ci.yml` since 2026-11-24.
 12. **The write path is the newest surface**: keep every new annotation kind behind C7
     restatements (done so far: W9–W15 rules each re-prove it); never add an in-place write;
     keep strict-reparse-before-write mandatory.
-13. **Supply chain**: toolchain pinned (done); one pinned dependency, the pure Lean JPEG 2000
-    decoder `jpeg2000` (revision in `lake-manifest.json`), imported only through
-    `Quarantine.JPX`, whose output is re-validated; since task 22.6 the hygiene guard holds
-    the decoder code the strict modules reach to the core's rules and the capability scan
-    covers its externs and initialisers (§2.2, "The pinned decoder"), so a new revision that
-    adds `partial`, `unsafe`, an `@[extern]` or `IO` to that code fails CI; adding another
-    dependency needs a Decisions entry (no Batteries — keep it out of `Core/` proofs);
-    reproducible builds and signed releases before distribution.
+13. **Supply chain.** Keep the toolchain and both decoder revisions pinned.
+    Check the [release recipe](release.md#the-recipe) when either revision changes.
+    The hygiene guard checks the decoder code that strict modules reach. The capability
+    scan covers externs and initialisers (§2.2, “The pinned decoders”). Adding another
+    dependency needs a Decisions entry. Keep Batteries out of `Core/` proofs and check
+    reproducibility and signatures before distribution.
 14. **Process discipline** (already policy, worth stating): never widen the grammar without
     extending the proofs; every spec deviation recorded; limits changes need a theorem
     re-check; proof patterns documented against the bus factor.
