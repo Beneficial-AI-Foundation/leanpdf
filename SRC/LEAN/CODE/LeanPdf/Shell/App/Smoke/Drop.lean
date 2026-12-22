@@ -25,8 +25,20 @@ structure DialogAct where
   tries : Nat := 200
 
 /-- The action of the dialog a smoke step has started and is waiting in. The step's `smoke` events
-that arrive meanwhile (in the dialog's event loop) carry it out (`smokeDrop`). -/
+that arrive meanwhile (in the dialog's event loop) carry it out (`runDialogAct`). -/
 initialize dialogAct : IO.Ref (Option DialogAct) ← IO.mkRef none
+
+/-- For a `smoke` event inside a dialog's event loop: carries out `dialogAct` once its window is up,
+else looks again in 50 ms. False when there is none, so that the event starts the next step. -/
+def runDialogAct : IO Bool := do
+  let some d ← dialogAct.get | return false
+  if (← run ["winfo", "exists", d.win]) == "1" && (← run ["winfo", "viewable", d.win]) == "1" then
+    dialogAct.set none
+    d.act
+  else if d.tries > 0 then
+    dialogAct.set (some { d with tries := d.tries - 1 })
+    discard <| run ["after", "50", "::leanpdf::emit smoke"]
+  return true
 
 /-- Runs the event loop until `cond` holds; false after 10 s. -/
 def pumpUntil (cond : IO Bool) : IO Bool := do
@@ -364,15 +376,7 @@ and Windows, another process drags over the window (`SRC/TOOLS/xdnd-source.py`,
 `SRC/TOOLS/wm-dropfiles.py`); every 100 ms the file `seen` gets one line, `COUNT|FILE|STATUS`, until
 the scripts leave the file `dragged` (at most 90 s). -/
 def smokeDrop (st : IO.Ref State) (dir : String) : IO Unit := do
-  -- A `smoke` event inside a dialog's event loop: the step that opened the dialog is still running.
-  if let some d ← dialogAct.get then
-    if (← run ["winfo", "exists", d.win]) == "1" && (← run ["winfo", "viewable", d.win]) == "1" then
-      dialogAct.set none
-      d.act
-    else if d.tries > 0 then
-      dialogAct.set (some { d with tries := d.tries - 1 })
-      discard <| run ["after", "50", "::leanpdf::emit smoke"]
-    return
+  if ← runDialogAct then return
   let file (name : String) : System.FilePath := (dir : System.FilePath) / name
   let line (l : String) : IO Unit := IO.FS.withFile (file "drop.txt") .append fun h => h.putStrLn l
   let s ← st.get

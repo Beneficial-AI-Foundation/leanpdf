@@ -49,6 +49,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#endif
 
 #if TK_MAJOR_VERSION < 9
 #error "Tk 9.0 is required"
@@ -172,6 +175,18 @@ static int quit_requested = 0;
 
 static void drop_init(void); /* the drop section, below */
 
+/* Programs the viewer starts (the worker, the opener of a web address) get none of the descriptors
+ * open now: on macOS one pipe of the toolkit would otherwise reach them (seen in 28.18). Lean opens
+ * the worker's pipes later and marks them itself. On Windows handles are not passed on by default. */
+static void keep_descriptors(void) {
+#ifndef _WIN32
+  for (int fd = 3; fd < 256; fd++) {
+    int flags = fcntl(fd, F_GETFD);
+    if (flags != -1) fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+  }
+#endif
+}
+
 static lean_obj_res io_ok_unit(void) { return lean_io_result_mk_ok(lean_box(0)); }
 
 /* Test-only options (task 17.6), set by `leanpdf_tk_test_options` before `leanpdf_tk_init`:
@@ -276,6 +291,7 @@ LEAN_EXPORT lean_obj_res leanpdf_tk_init(b_lean_obj_arg argv0) {
   }
 #endif
   drop_init();
+  keep_descriptors();
   return io_ok_unit();
 }
 
@@ -765,3 +781,29 @@ static void drop_init(void) {
 }
 
 #endif
+
+/* ---- Opening a web address (task 28.18) ------------------------------------------------ */
+
+/* leanpdf_tk_shell_open (address : @& String) : IO UInt32
+ * Windows only: gives the address as it is (UTF-16) to the program registered for its scheme;
+ * no command line is built here. Returns ShellExecuteW's result: above 32 is success. The caller
+ * (`Run.Tk.openUri`) has checked that it is a web address without quotes or backslashes. On Linux
+ * and macOS the interpreter starts xdg-open or open itself. */
+LEAN_EXPORT lean_obj_res leanpdf_tk_shell_open(b_lean_obj_arg address) {
+#ifdef _WIN32
+  const char *s = lean_string_cstr(address);
+  int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
+  WCHAR *w = n > 0 ? malloc((size_t)n * sizeof(WCHAR)) : NULL;
+  if (w == NULL) return io_error("the address could not be converted");
+  if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, w, n) != n) {
+    free(w);
+    return io_error("the address could not be converted");
+  }
+  INT_PTR r = (INT_PTR)ShellExecuteW(NULL, L"open", w, NULL, NULL, SW_SHOWNORMAL);
+  free(w);
+  return lean_io_result_mk_ok(lean_box_uint32(r > 32 ? 33 : (uint32_t)r));
+#else
+  (void)address;
+  return io_error("ShellExecuteW exists only on Windows");
+#endif
+}
