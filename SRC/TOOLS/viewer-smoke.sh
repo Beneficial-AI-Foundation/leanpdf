@@ -51,7 +51,8 @@
 #      text box placed, typed, edited (double click), recoloured and resized from the pop-over;
 #      two strokes drawn as one drawing; saved and reopened (read back, painted by the
 #      renderer); the text box moved by dragging and saved; both deleted and saved; qpdf
-#      --check, prefixes, mutool shows the text and the strokes (9.9);
+#      --check, prefixes, mutool shows the text and the strokes (9.9); a change of the pen
+#      leaves every drawing as it was, the next stroke is a new mark (28.3);
 #   1k. view modes (LEANPDF_VIEWER_SMOKE_MODE=modes) on a generated three-page text PDF, each mode
 #      chosen through the View menu: continuous (three page frames, the wheel scrolls the
 #      document and the page field follows 1, 2, 3, a highlight on page 2, a search hit on page
@@ -1230,6 +1231,10 @@ case_begin "1j''' editors"
 # Ctrl+S (Overwrite) writes into text.pdf and reopens it (both marks read back exactly, drawn by the
 # renderer: text pixels, a blue stroke pixel); the text box dragged 50 units right, saved;
 # Delete and the drawing's bubble Delete remove both, saved (none left, white paper).
+# Then the pen (task 28.3, D28 (1)): a change of colour, thickness or opacity in the Draw
+# pop-over changes no drawing, keeps the selection and adds no undo step, and the next stroke is
+# a mark of its own; strokes with unchanged settings join; also after Draw off and on, with an
+# older drawing selected and for drawings saved in the file.
 # Externally: qpdf --check, the original a prefix of the first save and that of the final
 # file, and mutool draws the red text and the blue strokes of the first save.
 mkdir -p "$work/editors" "$work/out-editors"
@@ -1239,6 +1244,11 @@ cat "$work/out-editors/editors.txt"
 python3 -I -c '
 import sys
 v = dict(l.split(": ", 1) for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if ": " in l)
+kept = " marks=true selected=true undo=true dirty=true"
+inks = ["2 [3, 3] 4 100 #0060DF", "1 [3] 4 100 #D70022", "1 [3] 8 100 #D70022",
+        "2 [3, 3] 8 50 #D70022", "1 [3] 3 100 #058B00", "1 [3] 6 75 #D76E00"]
+def pens(n, depth):
+    return " | ".join("ink " + d for d in inks[:n]) + " depth=%d" % depth
 want = {
     "text-mode": "true 1 normal", "editor-open": "1 true", "edit-open": "true",
     "draw-mode": "true 1 normal", "drawn": "2 ink 2 [5, 4] 4 100 #0060DF 2",
@@ -1248,6 +1258,16 @@ want = {
     "text-selected": "true (some true)", "ink-selected": "true (some true)",
     "deleted": "0 true true", "deleted-saved": "0 false 0 0",
     "after-delete-pixels": "0 255 255 255",
+    # task 28.3 (D28 (1)): the pen settings change no drawing and add no undo step
+    "pen-start": "4 100 #0060DF", "pen-same": pens(1, 2), "pen-colour": "4 100 #D70022" + kept,
+    "pen-colour-stroke": pens(2, 3), "pen-thick": "8 100 #D70022" + kept,
+    "pen-thick-stroke": pens(3, 4), "pen-opacity": "8 50 #D70022" + kept,
+    "pen-opacity-stroke": pens(4, 6), "pen-off-on": "3 100 #058B00" + kept,
+    "pen-off-on-stroke": pens(5, 7), "pen-older-selected": "true",
+    "pen-older": "6 75 #D76E00" + kept, "pen-older-stroke": pens(6, 8),
+    "pen-saved": pens(6, 0) + " 6 6 6", "pen-saved-selected": "true",
+    "pen-saved-change": "2 50 #8000D7" + kept,
+    "pen-saved-stroke": "ink 1 [3] 2 50 #8000D7 depth=1 7 true", "pen-undo": "true false depth=0",
 }
 # task 9.r5: without a substitute Helvetica the saved free text is drawn on the canvas
 if v.get("subst") != "true": want["canvas-after-save"] = "1 0"
