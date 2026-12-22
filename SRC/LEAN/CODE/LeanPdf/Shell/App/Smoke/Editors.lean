@@ -1362,7 +1362,7 @@ def smokeNoteMove (st : IO.Ref State) (dir : String) : IO Unit := do
     let s ← st.get
     return ((s.marks.find? hid).bind s.marks.commentOf).map (·.id)
   let leaders0 ← tagCount "leader"
-  -- (the comment starts in the right margin, D26: drag it left, into the page)
+  -- (the comment starts at the end of its text, D28 (4): drag it off the line, up and left)
   discard <| dragWin (← iconPos cid) (-80) (-50)
   let cm := (← st.get).marks.find? cid
   out := out.push s!"comment-moved: {(← commentOf) == some cid} {(cm.map (·.iconMoved)) == some true} {leaders0} {← tagCount "leader"} {(← k.status).startsWith "comment moved"}"

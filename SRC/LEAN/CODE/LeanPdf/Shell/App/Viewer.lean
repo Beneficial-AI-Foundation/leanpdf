@@ -2910,8 +2910,9 @@ def Slot.pt (sl : Slot) (p : Pt) : Rat × Rat :=
   (x, y)
 
 /-- Draws the note icon (task 16.4) in the page-space icon box `ib` on the page of slot `sl`
-in colour `c`: `Core.Write.Annots.noteGlyph`, the geometry of the saved appearance, scaled
-to the box (`noteSide` page units) and mapped point by point through the page transform, so
+in colour `c`: `Core.Write.Annots.noteGlyph`, the geometry of the saved appearance (`noteSide`
+units), scaled to the box (8 to 14 units, D28 (4); the outline and the text lines stay at least
+1 pixel wide) and mapped point by point through the page transform, so
 on a rotated page it turns with the page as the renderer turns the saved icon; drawn by
 `::leanpdf::noteIcon` with `-smooth raw` polygons (tags `tags note`). -/
 def drawNoteIcon (sl : Slot) (ib : Box) (c : Marks.Color) (tags : String) : App Unit := do
@@ -2929,7 +2930,7 @@ def drawNoteIcon (sl : Slot) (ib : Box) (c : Marks.Color) (tags : String) : App 
 /-- Draws the canvas items of note `m` on the page of slot `sl` (tags `tags`): the dashed
 quads it is anchored to, the dashed leader line from a moved icon to its first quad
 (`Mark.iconMoved`, task 16.4), and, when `icon` is set, its icon (`drawNoteIcon`) at `ib?`,
-its box in the page layout (`Store.screenIcons`, D26). -/
+its box in the page layout (`Store.screenIcons`, D28 (4)). -/
 def drawNote (sl : Slot) (m : Marks.Mark) (ib? : Option Box) (tags : String) (icon : Bool) :
     App Unit := do
   for q in m.quads do
@@ -2950,14 +2951,19 @@ def drawNote (sl : Slot) (m : Marks.Mark) (ib? : Option Box) (tags : String) (ic
 /-- Draws the canvas items of the marks of the page of slot `sl` (tag `mark`, task 9.4): note
 icons (`drawNote`, tag `note` and `mID`; a saved note's icon is drawn by the renderer, a
 comment's by the viewer), the dashed quads a note is anchored to and its leader line, and the
-outline of the selected mark (tag `marksel`). Highlight fills are pixels (`showPhoto`). -/
+outline of the selected mark (tag `marksel`). Highlight fills are pixels (`showPhoto`). The
+dashed lines of all notes come first: an icon at the end of its text can lie on the text
+another note is anchored to (D28 (4)), whose lines must not cross it. -/
 def drawMarks (s : State) (sl : Slot) : App Unit := do
   let bx := sl.vp.box
   let icons := s.marks.screenIcons bx sl.place.page
-  for m in visibleMarks s sl.place.page do
+  let ms := visibleMarks s sl.place.page
+  for m in ms do
+    if m.isNote then drawNote sl m (icons.get? m.id) s!"mark m{m.id}" false
+  for m in ms do
     let tags := s!"mark m{m.id}"
-    if m.isNote then
-      drawNote sl m (icons.get? m.id) tags (!s.marks.isSaved m.id || s.marks.isComment m)
+    if m.isNote && (!s.marks.isSaved m.id || s.marks.isComment m) then
+      if let some ib := icons.get? m.id then drawNoteIcon sl ib m.color tags
     if (!s.marks.isSaved m.id || (m.isFreeText && !s.paintsHelvetica)) &&
         (s.ftEdit.bind (·.id)) != some m.id then
       drawEditorMark s sl m tags

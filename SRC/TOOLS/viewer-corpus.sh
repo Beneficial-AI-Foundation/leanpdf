@@ -691,7 +691,8 @@ TCL
 # photo, y down, and `notetext KIND TEXT`) against what SRC/TOOLS/pdfjs-annots.mjs printed. The
 # two notes must be /Text annotations with their texts and appearances whose /Rect has the
 # moved icon's centre (within 3 units); the highlight must carry the comment as /Contents and a
-# /Popup whose /Rect is the moved icon box (14 x 14, same centre). Prints "ok (...)" or
+# /Popup whose /Rect is the moved icon box: the same centre and the side of D28 (4), 4/5 of the
+# height of the text (the highlight's /Rect, one line), between 8 and 14. Prints "ok (...)" or
 # "FAIL ...".
 cat > "$work/pdfjs-check.py" <<'PY'
 import json, re, sys
@@ -757,8 +758,10 @@ elif hs[0]["popup"] not in pops:
     errs.append("comment: the highlight's /Popup %s is not listed" % hs[0]["popup"])
 else:
     r = pops[hs[0]["popup"]]["rect"]
-    if not (near(r, c) and abs(r[2] - r[0] - 14) <= 0.5 and abs(r[3] - r[1] - 14) <= 0.5):
-        errs.append("comment: /Popup /Rect %s, moved icon centre (%.1f, %.1f)" % (fmt(r), *c))
+    h = hs[0]["rect"]
+    side = min(14, max(8, 0.8 * (h[3] - h[1]))) if len(h) == 4 else 0
+    if not (near(r, c) and abs(r[2] - r[0] - side) <= 0.3 and abs(r[3] - r[1] - side) <= 0.3):
+        errs.append("comment: /Popup /Rect %s, moved icon centre (%.1f, %.1f), side %.1f" % (fmt(r), *c, side))
     else:
         got.append("Highlight /Contents + Popup %s" % fmt(r))
 print(("FAIL " + "; ".join(errs)) if errs else "ok (" + "; ".join(got) + ")")
