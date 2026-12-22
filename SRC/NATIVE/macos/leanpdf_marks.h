@@ -251,7 +251,8 @@ typedef struct {
     `C x1 y1 x2 y2 x y` (cubic Bezier), `Z` (close); numbers are decimals ("-"? digits
     ("." digits)?). */
 typedef struct {
-    double side;          /* the icon's side in page units (Marks.noteSize, 14) */
+    double side;          /* the side of the glyph's own box (Marks.noteSize, 14); an icon is
+                             drawn scaled to the note's rect (8 to 14 units for a text note) */
     double outline_width; /* the body's and the fold's outline (page units) */
     double line_width;    /* the text lines' width */
     double ink_r, ink_g, ink_b; /* outline and line colour, 0..1 (#3b3b44) */
@@ -468,7 +469,8 @@ void leanpdf_free_xfdf_import(leanpdf_xfdf_import *r);
 /* ---- Tools, bubble and pop-over parameters (task 11.3e1) ------------------------------- */
 
 /** The tools' parameters (Marks.Color.all, Bubble.EdPop, Bubble.Ui's defaults,
-    Core.Write.Annots.ftPad / lineFactor, Marks.noteSize). */
+    Core.Write.Annots.ftPad / lineFactor, Marks.noteSize: the icon's side of a note at a
+    point). */
 typedef struct {
     uint8_t highlight_rgb[5][3];    /* LEANPDF_COLOR_* order */
     uint8_t editor_rgb[8][3];       /* the Add text / Draw palette (black first) */
@@ -479,7 +481,8 @@ typedef struct {
     uint32_t text_rgb_default, ink_rgb_default;                    /* 0xRRGGBB */
     double ft_pad;       /* free text: padding around the lines (page units) */
     double line_factor;  /* free text: line height / font size */
-    double note_size;    /* a note icon's side (page units) */
+    double note_size;    /* the icon's side of a note at a point (page units); the icon of a
+                            note on text has the side of the mark's rect */
 } leanpdf_tool_params;
 
 /** Fill `out`. 0 on success, -1 on failure. Needs no store. */
