@@ -326,9 +326,11 @@ import UniformTypeIdentifiers
         case "layer": layer(a)
         case "color": colorItem(a.first ?? "yellow")
         case "tool": tool(a.first ?? "select")
-        case "margin-comments":
-            let ok = index(0).map { SelfTest.marginComments(pages, $0) } ?? false
-            check(ok, "two right-margin comments clear of text and individually clickable")
+        case "end-of-text-comments":
+            let problems = index(0).map { SelfTest.endOfTextComments(pages, $0, texts: ["first", "second"]) }
+                ?? ["page 1 has no text index"]
+            check(problems.isEmpty, "two comments with their icons at the end of their text, individually clickable: "
+                  + problems.joined(separator: "; "))
             waitIdle()
         case "note": note(rest(line, after: 1))
         case "note-close":
@@ -380,6 +382,7 @@ import UniformTypeIdentifiers
         let data: Data
         switch a[0] {
         case "text3": data = SelfTest.textPDF()
+        case "icons": data = SelfTest.iconsPDF()
         case "attachments": data = SelfTest.attachmentsPDF()
         case "layers": data = SelfTest.layersPDF()
         case "settings": data = SelfTest.settingsPDF(rest(line, after: 3), title: "Open Settings Test")

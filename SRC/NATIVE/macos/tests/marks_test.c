@@ -65,29 +65,53 @@ static const leanpdf_mark *find(const leanpdf_mark_list *l, uint64_t id) {
 
 static const char *fixed_date = "D:20261124120000Z";
 
-/* Issue #11: "blue crates" and "before" on one line of the letter-size page. */
-static void margin_notes(const uint8_t *plain, size_t plen) {
+static int near(double a, double b) { return a - b <= 1.0 / 500 && b - a <= 1.0 / 500; }
+
+/* D28 (4), computed from the end box `e` of a note's text alone: the icon is a square of 4/5
+   of the box's height, from 8 to 14 units, 1 unit right of the box and centred on it. */
+static leanpdf_box icon_at_end(leanpdf_box e) {
+    double h = e.ury - e.lly, s = h * 4 / 5, mid = (e.lly + e.ury) / 2;
+    if (s < 8) s = 8;
+    if (s > 14) s = 14;
+    leanpdf_box r = {e.urx + 1, mid - s / 2, e.urx + 1 + s, mid + s / 2};
+    return r;
+}
+
+static int same_box(leanpdf_box a, leanpdf_box b) {
+    return near(a.llx, b.llx) && near(a.lly, b.lly) && near(a.urx, b.urx) && near(a.ury, b.ury);
+}
+
+/* Issue #11's layout, "blue crates" and "before" on one line of the letter-size page, and lines
+   of other heights: each comment's icon is at the end of its text (D28 (4)). */
+static void end_of_text_notes(const uint8_t *plain, size_t plen) {
     char *err = NULL;
     leanpdf_marks *m = leanpdf_marks_create(plain, plen, &err);
-    CHECK(m != NULL, "margin store: %s", nz(err));
+    CHECK(m != NULL, "end-of-text store: %s", nz(err));
     if (!m) { free(err); return; }
-    leanpdf_box words[] = {{100, 698, 166, 708}, {170, 698, 202, 708}};
-    uint64_t ids[2] = {0};
-    for (int i = 0; i < 2; i++) {
+    /* sides 8, 8, 12 (4/5 of 15), 8 (the lower limit, for 9) and 14 (the upper one, for 20) */
+    leanpdf_box words[] = {{100, 698, 166, 708}, {170, 698, 202, 708}, {100, 640, 180, 655},
+                           {100, 600, 150, 609}, {100, 540, 220, 560}};
+    const char *texts[] = {"first", "second", "third", "fourth", "fifth"};
+    enum { N = sizeof words / sizeof words[0] };
+    uint64_t ids[N] = {0};
+    for (int i = 0; i < N; i++) {
         uint64_t h = 0;
         CHECK(leanpdf_marks_add_highlight(m, 0, LEANPDF_COLOR_GREEN, &words[i], 1, &h, &err) == 0 &&
-              leanpdf_marks_add_comment(m, h, i ? "second" : "first", &ids[i], &err) == 0,
+              leanpdf_marks_add_comment(m, h, texts[i], &ids[i], &err) == 0,
               "comment %d: %s", i, nz(err));
     }
     leanpdf_mark_list l = {0};
-    CHECK(leanpdf_marks_list(m, 0, &l, &err) == 0, "margin list: %s", nz(err));
-    for (int i = 0; i < 2; i++) {
+    CHECK(leanpdf_marks_list(m, 0, &l, &err) == 0, "end-of-text list: %s", nz(err));
+    for (int i = 0; i < N; i++) {
         const leanpdf_mark *n = find(&l, ids[i]);
-        /* D26 with the 14-unit icon of task 16.1(b): right edge 4 inside the page. */
-        double top = 708 - 14 * i;
-        CHECK(n && n->is_comment && n->has_rect && n->rect.llx == 594 && n->rect.urx == 608 &&
-              n->rect.ury == top && n->rect.lly == top - 14, "margin rectangle %d", i);
-        CHECK(ids[i] && leanpdf_marks_hit_at(m, 0, 601, top - 7) == ids[i], "comment hit %d", i);
+        leanpdf_box want = icon_at_end(words[i]);
+        CHECK(n && n->is_comment && !n->icon_moved && n->has_rect && same_box(n->rect, want),
+              "end-of-text rectangle %d: %g %g %g %g, expected %g %g %g %g", i, n ? n->rect.llx : -1,
+              n ? n->rect.lly : -1, n ? n->rect.urx : -1, n ? n->rect.ury : -1, want.llx, want.lly,
+              want.urx, want.ury);
+        CHECK(ids[i] && leanpdf_marks_hit_at(m, 0, (want.llx + want.urx) / 2,
+                                             (want.lly + want.ury) / 2) == ids[i],
+              "comment hit %d", i);
     }
     leanpdf_free_mark_list(&l);
     leanpdf_marks_release(m);
@@ -107,7 +131,7 @@ int main(int argc, char **argv) {
     uint8_t *plain = read_all(argv[1], &plen);
     char *err = NULL;
 
-    margin_notes(plain, plen);
+    end_of_text_notes(plain, plen);
 
     /* --- create, add a highlight + a note + a comment ---------------------------------- */
     leanpdf_marks *m = leanpdf_marks_create(plain, plen, &err);
@@ -639,8 +663,12 @@ int main(int argc, char **argv) {
         leanpdf_marks_get_state(n, &st);
         CHECK(st.undo_depth == d0 + 1, "one drag is one undo step (%zu -> %zu)", d0, st.undo_depth);
         leanpdf_marks_seal(n);
-        /* The comment starts at its margin place (D26: x 594): drag it into the page. */
-        CHECK(leanpdf_marks_move_note(n, nc, -388, 30, 1, &err) == 0, "move the comment: %s", nz(err));
+        /* The comment starts at the end of its text (D28 (4)): drag its upper-left corner to
+           (206, 738). It keeps its own side, 4/5 of the text's height. */
+        leanpdf_box home = icon_at_end(q);
+        double side = home.urx - home.llx;
+        CHECK(leanpdf_marks_move_note(n, nc, 206 - home.llx, 738 - home.ury, 1, &err) == 0,
+              "move the comment: %s", nz(err));
         leanpdf_marks_get_state(n, &st);
         CHECK(st.undo_depth == d0 + 2, "a sealed press starts a new step");
         CHECK(leanpdf_marks_move_note(n, nh, 1, 1, 0, &err) == -1, "a highlight is not moved as a note");
@@ -653,14 +681,16 @@ int main(int argc, char **argv) {
                   !a->icon_moved && !a->has_leader,
               "the point note moved by the drag: %g %g", a ? a->point.x : -1, a ? a->point.y : -1);
         CHECK(c && c->is_comment && c->quad_count == 1 && c->quads[0].llx == 100 && c->icon_moved &&
-                  c->rect.llx == 206 && c->rect.ury == 738 && c->rect.urx == 220 && c->has_leader &&
-                  c->leader_from.x == 166 && c->leader_from.y == 708 && c->leader_to.x == 206 &&
-                  c->leader_to.y == 724,
+                  near(c->rect.llx, 206) && near(c->rect.ury, 738) && near(c->rect.urx, 206 + side) &&
+                  near(c->rect.lly, 738 - side) && c->has_leader && c->leader_from.x == 166 &&
+                  c->leader_from.y == 708 && near(c->leader_to.x, 206) &&
+                  near(c->leader_to.y, 738 - side),
               "the comment's icon moved, its quads stay, its leader line");
         leanpdf_free_mark_list(&l);
         CHECK(leanpdf_marks_undo(n, &err) == 0 && leanpdf_marks_list(n, 0, &l, &err) == 0, "undo");
         c = find(&l, nc);
-        CHECK(c && !c->icon_moved && c->has_leader && c->rect.llx == 594, "undo: the icon is back");
+        CHECK(c && !c->icon_moved && c->has_leader && same_box(c->rect, home),
+              "undo: the icon is back at the end of its text");
         leanpdf_free_mark_list(&l);
         CHECK(leanpdf_marks_redo(n, &err) == 0, "redo: %s", nz(err));
 
@@ -722,7 +752,8 @@ int main(int argc, char **argv) {
             }
             CHECK(a2 && a2->point.x == 315 && a2->point.y == 385 && a2->state == LEANPDF_MARK_SAVED,
                   "the point note reopens at its new place");
-            CHECK(c2 && c2->icon_moved && c2->rect.llx == 206 && c2->rect.ury == 738,
+            CHECK(c2 && c2->icon_moved && near(c2->rect.llx, 206) && near(c2->rect.ury, 738) &&
+                      near(c2->rect.urx, 206 + side) && near(c2->rect.lly, 738 - side),
                   "the comment's icon reopens at its new place");
             leanpdf_free_mark_list(&l);
             leanpdf_marks_release(n2);

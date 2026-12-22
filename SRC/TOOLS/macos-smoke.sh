@@ -527,20 +527,24 @@ expect radio:showAll = 1
 EOF
 run_session c1h "$work/c1h.txt"
 
-# Issue #11: comment on “needle” and “in” in the same line, then exercise both
-# on-screen icon rectangles and both editors before and after Save As.
-case_begin "1h margin comments"
+# Issue #11 and D28 (4): comment on “in” and “needle” in the same 12 pt line (both are highlighted
+# first, because the icon of “needle” lies on “in”), then check both icon rectangles at the end
+# of their text and open both editors by a click, before and after Save As.
+case_begin "1h end-of-text comments"
 cat > "$work/c1hm.txt" <<'EOF'
-fixture text3 $OUT/line.pdf
+fixture icons $OUT/line.pdf
 open $OUT/line.pdf
 zoompct 100
 dblclick 1 0
 cmd highlight
-note first
 dblclick 1 7
 cmd highlight
+note first
+note-close cancel
+click-glyph 1 0
 note second
-margin-comments
+note-close cancel
+end-of-text-comments
 saveurl $OUT/comments.pdf
 cmd saveAs
 expect doc = comments.pdf
@@ -548,9 +552,9 @@ close
 open $OUT/comments.pdf
 expect saved = 4
 zoompct 100
-margin-comments
+end-of-text-comments
 zoompct 125
-margin-comments
+end-of-text-comments
 EOF
 run_session c1hm "$work/c1hm.txt"
 fi

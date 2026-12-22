@@ -1358,19 +1358,20 @@ struct MarkClip {
 
     /// Draws the marks of `page` (under the search hits and the selection): unsaved highlights
     /// multiplied into the page (saved ones are in the rendered page), note anchors and icons,
-    /// free text and drawings, the stroke being drawn, the selected mark's outline.
+    /// free text and drawings, the stroke being drawn, the selected mark's outline. The dashed
+    /// lines of all notes are drawn when the first note is reached, so before every note icon
+    /// (Viewer.drawMarks): an icon at the end of its text can lie on the text another note is
+    /// anchored to (D28 (4)), whose lines must not cross it. The marks keep their order.
     func draw(_ page: Int, _ t: PageTransform, _ c: PageCanvasView) {
         guard let cg = NSGraphicsContext.current?.cgContext, model != nil else { return }
         let s = Self.scale(t)
         // Saved marks the renderer paints: all of them while the pages show the store's state of
         // the saved marks (the file, or the preview); else edited ones are drawn here too.
         let previewShown = model.map { preview.isCurrent($0) } ?? false
-        for mk in visible(page) {
-            let shift = moveFrom.flatMap { mf -> CGSize? in
-                mf.id == mk.id ? CGSize(width: mf.last.x - mf.p0.x, height: mf.last.y - mf.p0.y) : nil
-            } ?? noteDrag.flatMap { nd -> CGSize? in
-                nd.id == mk.id && nd.moved ? CGSize(width: nd.last.x - nd.p0.x, height: nd.last.y - nd.p0.y) : nil
-            }
+        let marks = visible(page)
+        var linesDrawn = false
+        for mk in marks {
+            let shift = dragShift(mk.id)
             let tt = shift.map { PageTransform(ox: t.ox + t.ax * Double($0.width) + t.bx * Double($0.height),
                                                oy: t.oy + t.ay * Double($0.width) + t.by * Double($0.height),
                                                ax: t.ax, ay: t.ay, bx: t.bx, by: t.by) } ?? t
@@ -1386,23 +1387,13 @@ struct MarkClip {
                     cg.restoreGState()
                 }
             case Int32(LEANPDF_MARK_NOTE):
-                // The anchor's quads stay where they are while the icon is dragged (tt).
-                cg.saveGState()
-                cg.setStrokeColor(Self.anchorColor.cgColor)
-                cg.setLineWidth(1)
-                cg.setLineDash(phase: 0, lengths: [4, 2])
-                for q in mk.quads { cg.stroke(c.pixelOutward(t.rect(q))) }
-                // A moved icon's dashed leader line to its first quad (Decisions 16.1(a)).
-                if mk.iconMoved || shift != nil, let (a, b) = mk.leader {
-                    let d = shift ?? .zero
-                    cg.setLineDash(phase: 0, lengths: [3, 3])
-                    cg.move(to: t.view(Double(a.x), Double(a.y)))
-                    cg.addLine(to: t.view(Double(b.x + d.width), Double(b.y + d.height)))
-                    cg.strokePath()
+                if !linesDrawn {
+                    linesDrawn = true
+                    for n in marks where n.isNote { drawNoteLines(n, t, c, cg) }
                 }
-                cg.restoreGState()
                 if (!mk.isSaved || mk.isComment || changed || shift != nil), let r = mk.rect {
-                    NoteIcon.draw(box: r, tt, color: MarksPalette.color(mk.color), cg: cg)
+                    NoteIcon.draw(box: r, tt, color: MarksPalette.color(mk.color), cg: cg,
+                                  pixel: 1 / c.laidOutBacking)
                 }
             default:
                 if drawn && ftEdit?.id != mk.id { drawEditorMark(mk, tt, s, cg) }
@@ -1421,6 +1412,37 @@ struct MarkClip {
             Self.strokePath(pts, t, width: max(1, CGFloat(ui.ink_thick) * s),
                             color: MarksPalette.nsColor(rgb: ui.ink_rgb, alpha: CGFloat(ui.ink_opacity) / 100), cg: cg)
         }
+    }
+
+    /// How far mark `id` is being dragged now, in page units (nil: it is not).
+    private func dragShift(_ id: UInt64) -> CGSize? {
+        if let mf = moveFrom, mf.id == id {
+            return CGSize(width: mf.last.x - mf.p0.x, height: mf.last.y - mf.p0.y)
+        }
+        if let nd = noteDrag, nd.id == id, nd.moved {
+            return CGSize(width: nd.last.x - nd.p0.x, height: nd.last.y - nd.p0.y)
+        }
+        return nil
+    }
+
+    /// The dashed lines of note `mk` (Viewer.drawNote): the quads it is anchored to, which stay
+    /// where they are while its icon is dragged, and a moved or dragged icon's leader line to
+    /// its first quad (Decisions 16.1(a)).
+    private func drawNoteLines(_ mk: Mark, _ t: PageTransform, _ c: PageCanvasView, _ cg: CGContext) {
+        let shift = dragShift(mk.id)
+        cg.saveGState()
+        cg.setStrokeColor(Self.anchorColor.cgColor)
+        cg.setLineWidth(1)
+        cg.setLineDash(phase: 0, lengths: [4, 2])
+        for q in mk.quads { cg.stroke(c.pixelOutward(t.rect(q))) }
+        if mk.iconMoved || shift != nil, let (a, b) = mk.leader {
+            let d = shift ?? .zero
+            cg.setLineDash(phase: 0, lengths: [3, 3])
+            cg.move(to: t.view(Double(a.x), Double(a.y)))
+            cg.addLine(to: t.view(Double(b.x + d.width), Double(b.y + d.height)))
+            cg.strokePath()
+        }
+        cg.restoreGState()
     }
 
     /// Free text (one line per text line, the first baseline `ftPad` + size below the box's
@@ -1518,8 +1540,8 @@ struct MarkClip {
 /// sticky note of task 16.1(b) with its folded corner and two text lines, drawn from the one
 /// geometry `Core.Write.Annots.noteGlyph`, exported as path texts (leanpdf_marks_note_glyph)
 /// and parsed here into NSBezierPaths: no second copy of the geometry in Swift. Its box is the
-/// note's /Rect from the store's icon layout (D26: a text note's icon in the right margin, or
-/// where the reader dragged it).
+/// note's /Rect from the store's icon layout (D28 (4): a text note's icon at the end of its
+/// text, 8 to 14 units, or where the reader dragged it; a note at a point: 14 units).
 @MainActor enum NoteIcon {
     /// The exported glyph: its numbers and its three paths in the box [0, side]² with y up.
     struct Glyph {
@@ -1607,8 +1629,10 @@ struct MarkClip {
 
     /// Draws the icon of page-space box `box` (the note's /Rect, Mark.iconBox) through the page
     /// transform `t` (it turns with the page, as the saved appearance): the body filled with
-    /// `color`, the fold with its shade, both outlined; the text lines stroked.
-    static func draw(box: leanpdf_box, _ t: PageTransform, color: NSColor, cg: CGContext) {
+    /// `color`, the fold with its shade, both outlined; the text lines stroked. The lines scale
+    /// with the box but stay at least one screen pixel wide (`pixel`: its size in view points),
+    /// as in the Tk viewer (Viewer.drawNoteIcon).
+    static func draw(box: leanpdf_box, _ t: PageTransform, color: NSColor, cg: CGContext, pixel: CGFloat) {
         guard let g = glyph else { return }
         let kx = CGFloat(box.urx - box.llx) / g.side, ky = CGFloat(box.ury - box.lly) / g.side
         // glyph (x, y) -> page (llx + kx x, lly + ky y) -> view (t)
@@ -1624,7 +1648,7 @@ struct MarkClip {
         cg.saveGState()
         cg.setLineJoin(.round)
         cg.setStrokeColor(g.ink.cgColor)
-        cg.setLineWidth(max(0.5, g.outline * unit))
+        cg.setLineWidth(max(pixel, g.outline * unit))
         cg.setFillColor(color.cgColor)
         cg.addPath(placed(g.body))
         cg.drawPath(using: .fillStroke)
@@ -1632,7 +1656,7 @@ struct MarkClip {
         cg.addPath(placed(g.fold))
         cg.drawPath(using: .fillStroke)
         cg.setLineCap(.round)
-        cg.setLineWidth(max(0.5, g.lineWidth * unit))
+        cg.setLineWidth(max(pixel, g.lineWidth * unit))
         cg.addPath(placed(g.lines))
         cg.strokePath()
         cg.restoreGState()

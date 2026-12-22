@@ -10,6 +10,8 @@
 // cursors; the delete keys on a selected mark of each kind, new and saved, on an open note, and in
 // the texts (D28 (2), task 28.5); the enabled states of the Edit commands; and the saved marks of a file written by
 // leanpdf_marks_save_build (into the self-test's directory only) listed as saved when reopened.
+// Task 28.9: note icons at the end of their text (D28 (4)): place, size, clicks and drawing at
+// 100 % and 125 %, before and after a save and a reopen.
 // Task 16.5: the note glyph parsed as exported, the note editor's modes, notes moved by dragging
 // their icons (one undo step each), the moved places through Save and reopen.
 // Plan.md §6 Phase 11, Phase 16; SRC/DOC/macos-design.md §1–§3. Headless like SelfTest.swift: no window, no
@@ -118,6 +120,10 @@ extension SelfTest {
         }
         deleteKeyChecks(mc, m, pv, doc, "new marks", highlight: hlId != nil)
         savedChecks(mc, pv, doc, dir: dir)
+        noteIconDrawChecks()
+        endOfTextChecks(pv, dir: dir)
+        pv.show(doc)
+        waitRenders(pv)
         t.pasteboard = .general
     }
 
@@ -233,7 +239,7 @@ extension SelfTest {
         check(mc.pressedTool == LEANPDF_TOOL_HIGHLIGHT.rawValue, "the Highlight button shows pressed")
         mc.setColor(Int32(LEANPDF_COLOR_BLUE))
         // The drag starts on the first cell past the highlight that is not under its comment's
-        // icon (in the right margin since D26, issue #11, so normally the next cell): a press on
+        // icon (at the end of the highlighted text since D28 (4), so on the next cells): a press on
         // a note icon drags or opens the note and selects no text (Decisions 16.4/16.5).
         let icon = m.find(c.id)?.rect ?? c.rect
         func onIcon(_ b: leanpdf_box) -> Bool {
@@ -272,27 +278,291 @@ extension SelfTest {
         return (hl.id, c.id)
     }
 
-    /// Issue #11 on textPDF's 612-unit first page. Use the same transform and rect as
-    /// drawing, then send each icon a pointer click without a selection fallback.
-    static func marginComments(_ pv: PageViewController, _ sp: SelectPage) -> Bool {
+    // MARK: note icons at the end of their text (task 28.9; D28 (4), issue #11)
+
+    /// The lines of `iconsPDF`: font size and baseline. Two lines give an icon side between the
+    /// limits, 9 pt the lower limit and 24 pt the upper one; the last two carry a comment over
+    /// two lines.
+    private static let iconLines: [(size: Int, y: Int)] = [(12, 700), (15, 650), (9, 610), (24, 560), (12, 500), (12, 484)]
+
+    /// A one-page PDF, 612 x 792, with "needle in a haystack" in Helvetica on each of `iconLines`.
+    static func iconsPDF() -> Data {
+        let c = iconLines.map { "BT /F1 \($0.size) Tf 72 \($0.y) Td (needle in a haystack) Tj ET" }.joined(separator: "\n")
+        let objs = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            "<< /Length \(c.utf8.count) >>\nstream\n\(c)\nendstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        ]
+        var body = "%PDF-1.7\n"
+        var table = "xref\n0 6\n0000000000 65535 f \n"
+        for (i, o) in objs.enumerated() {
+            table += String(format: "%010d 00000 n \n", body.utf8.count)
+            body += "\(i + 1) 0 obj\n\(o)\nendobj\n"
+        }
+        let x = body.utf8.count
+        body += table + "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n\(x)\n%%EOF\n"
+        return Data(body.utf8)
+    }
+
+    /// The comments of page 1 against D28 (4) and exit item 4, with the page's text boxes: their
+    /// texts are `texts` in creation order; each icon is a square of 4/5 of the height of its end
+    /// box (the lowest line of its anchor), 8 to 14 units, 1 unit right of the end of the text and
+    /// centred on it, inside the text's height (when that is at least the side) and the page; no
+    /// two icons overlap; a click on each icon opens its own note. Returns what is wrong (empty:
+    /// nothing). Saved numbers are rounded to 1/1000, hence the tolerance.
+    static func endOfTextComments(_ pv: PageViewController, _ sp: SelectPage, texts: [String]) -> [String] {
         let mc = pv.marks
-        guard let model = mc.model, let tr = pv.canvas.transform(ofPage: 0),
-              !sp.boxes.isEmpty else { return false }
+        let eps = 1.0 / 500
+        guard let model = mc.model, let tr = pv.canvas.transform(ofPage: 0) else { return ["page 1 is not shown"] }
         let comments = model.list(0).filter { $0.isComment }.sorted { $0.id < $1.id }
-        guard comments.count == 2, let first = comments[0].rect, let second = comments[1].rect,
-              second.ury <= first.lly, comments[0].text == "first", comments[1].text == "second"
-        else { return false }
+        guard comments.map(\.text) == texts else { return ["the comments are \(comments.map(\.text))"] }
+        var problems: [String] = []
+        var icons: [leanpdf_box] = []
         for comment in comments {
-            guard let r = comment.rect, r.urx == 608, r.llx == 588,
-                  sp.boxes.allSatisfy({ tr.rect($0).maxX < tr.rect(r).minX }) else { return false }
+            let name = comment.text
+            guard let r = comment.rect, let bottom = comment.quads.map(\.lly).min(),
+                  let end = comment.quads.filter({ $0.lly < bottom + 1 }).max(by: { $0.urx < $1.urx }) else {
+                problems.append("\(name): no icon or no anchor")
+                continue
+            }
+            let height = end.ury - end.lly
+            let side = min(14, max(8, height * 4 / 5))
+            if !sp.boxes.contains(where: { abs($0.urx - end.urx) < eps && $0.lly < end.ury && $0.ury > end.lly }) {
+                problems.append("\(name): its anchor does not end at a character")
+            }
+            if abs(r.llx - (end.urx + 1)) > eps {
+                problems.append("\(name): the icon is \(r.llx - end.urx) units from the end of the text, not 1")
+            }
+            if abs(r.urx - r.llx - side) > eps || abs(r.ury - r.lly - side) > eps {
+                problems.append("\(name): the icon is \(r.urx - r.llx) x \(r.ury - r.lly), not \(side)")
+            }
+            if abs((r.lly + r.ury) - (end.lly + end.ury)) > 2 * eps {
+                problems.append("\(name): the icon is not centred on its text")
+            }
+            if side <= height, r.lly < end.lly - eps || r.ury > end.ury + eps {
+                problems.append("\(name): the icon leaves the text's height")
+            }
+            if comment.iconMoved { problems.append("\(name): the icon counts as dragged") }
+            if r.llx < 0 || r.lly < 0 || r.urx > 612 || r.ury > 792 { problems.append("\(name): the icon leaves the page") }
+            if icons.contains(where: { min($0.urx, r.urx) - max($0.llx, r.llx) > eps && min($0.ury, r.ury) - max($0.lly, r.lly) > eps }) {
+                problems.append("\(name): the icon overlaps another one")
+            }
+            icons.append(r)
             let v = tr.view((r.llx + r.urx) / 2, (r.lly + r.ury) / 2)
             mc.pointerDown(at: v, clicks: 1, shift: false)
             mc.pointerUp(at: v)
-            guard mc.markSel == comment.id, mc.noteOpen == comment.id,
-                  mc.noteEditor.text == comment.text else { return false }
-            mc.noteCloseWithoutSave(.cancel, shown: comment.text)
+            if mc.markSel != comment.id || mc.noteOpen != comment.id || mc.noteEditor.text != name {
+                problems.append("\(name): a click on the icon does not open it")
+            }
+            mc.noteCloseWithoutSave(.cancel, shown: name)
         }
-        return true
+        _ = mc.escape()
+        return problems
+    }
+
+    /// The colour of the pixel at view point `v` moved by (dx, dy) pixels, in a 2x snapshot of
+    /// the scroll view (nil: outside it).
+    private static func pixel(_ rep: NSBitmapImageRep, _ pv: PageViewController, _ v: CGPoint, _ dx: Int = 0, _ dy: Int = 0)
+        -> (r: CGFloat, g: CGFloat, b: CGFloat)?
+    {
+        let o = pv.scrollView.contentView.bounds.origin
+        let x = Int(((v.x - o.x) * 2).rounded(.down)) + dx, y = Int(((v.y - o.y) * 2).rounded(.down)) + dy
+        guard x >= 0, y >= 0, x < rep.pixelsWide, y < rep.pixelsHigh,
+              let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return nil }
+        return (c.redComponent, c.greenComponent, c.blueComponent)
+    }
+
+    /// The comments' icons as drawn: the outline of the glyph is at the four sides of the icon's
+    /// box (so the glyph is scaled to it), and no dashed line of any note crosses an icon, though
+    /// the anchor of a later note starts inside an earlier note's icon.
+    private static func endOfTextPixels(_ pv: PageViewController, _ what: String, png: String) {
+        guard let m = pv.marks.model, let tr = pv.canvas.transform(ofPage: 0), let g = NoteIcon.glyph else {
+            check(false, "end of text, \(what): page 1 is not shown")
+            return
+        }
+        pv.canvas.needsDisplay = true
+        guard let rep = snapshot(pv.scrollView, scale: 2) else {
+            check(false, "end of text, \(what): no snapshot")
+            return
+        }
+        check(writePNG(rep, png), "write \(png)")
+        /// The colour of the dashed lines, #C99A00.
+        func gold(_ c: (r: CGFloat, g: CGFloat, b: CGFloat)) -> Bool {
+            abs(c.r - 0.79) < 0.12 && abs(c.g - 0.60) < 0.12 && c.b < 0.2
+        }
+        let notes = m.list(0).filter { $0.isComment }.sorted { $0.id < $1.id }
+        var edges = 0, covered = 0, lines = 0, crossings = 0
+        for (i, n) in notes.enumerated() {
+            guard let r = n.rect else { continue }
+            let k = (r.urx - r.llx) / Double(g.side)
+            // Points of the body's outline, in the glyph's box, away from its text lines. A line 1.14
+            // pixels wide (8 units) can lie half on each of two pixels: then both are 0.6 light;
+            // the yellow fill is 0.87.
+            for (x, y) in [(0.5, 6.0), (13.5, 6.0), (7.0, 0.5), (6.0, 13.5)] {
+                let v = tr.view(r.llx + x * k, r.lly + y * k)
+                let near = (-1...1).flatMap { dx in (-1...1).compactMap { dy in pixel(rep, pv, v, dx, dy) } }
+                if near.contains(where: { ($0.r + $0.g + $0.b) / 3 < 0.65 }) { edges += 1 }
+            }
+            let box = tr.rect(r).insetBy(dx: 1, dy: 1)
+            for y in stride(from: box.minY, to: box.maxY, by: 0.5) {
+                for x in stride(from: box.minX, to: box.maxX, by: 0.5) {
+                    if let c = pixel(rep, pv, CGPoint(x: x, y: y)), gold(c) { covered += 1 }
+                }
+            }
+            for q in n.quads {
+                let b = tr.rect(q)
+                for x in stride(from: b.minX, to: b.maxX, by: 0.5) {
+                    if (-2...2).contains(where: { dy in pixel(rep, pv, CGPoint(x: x, y: b.maxY), 0, dy).map { gold($0) } ?? false }) {
+                        lines += 1
+                    }
+                }
+            }
+            for later in notes[(i + 1)...] {
+                for q in later.quads where q.llx > r.llx && q.llx < r.urx && q.lly < r.ury && q.ury > r.lly { crossings += 1 }
+            }
+        }
+        say("marks: end of text, \(what): \(edges) of \(4 * notes.count) icon sides outlined, \(lines) dash samples, "
+            + "\(crossings) anchors start inside an earlier icon, \(covered) dash pixels on icons")
+        check(edges == 4 * notes.count, "end of text, \(what): each icon's glyph fills the icon's box")
+        check(lines > 0 && crossings > 0, "end of text, \(what): the page has dashed lines that meet an earlier icon")
+        check(covered == 0, "end of text, \(what): the dashed lines of all notes are drawn below the icons")
+    }
+
+    /// D28 (4) in the app (task 28.9): on `iconsPDF`, "needle" and "in" of four lines and a text
+    /// over two lines are highlighted by the pointer and commented; place, size, clicks
+    /// (endOfTextComments) and pixels (endOfTextPixels) at 100 % and 125 %, then the same after a
+    /// save and a reopen.
+    private static func endOfTextChecks(_ pv: PageViewController, dir: String) {
+        let mc = pv.marks
+        let path = "\(dir)/icons.pdf"
+        guard (try? iconsPDF().write(to: URL(fileURLWithPath: path))) != nil,
+              let doc = try? Document(url: URL(fileURLWithPath: path)) else {
+            check(false, "end of text: no fixture")
+            return
+        }
+        let zoom = pv.canvas.zoomChoice
+        defer { pv.setZoom(zoom) }
+        func show(_ percent: UInt32) -> SelectPage? {
+            pv.setZoom(ZoomModel.percent(percent))
+            pv.show(page: 0, .dest(left: nil, top: nil))
+            waitRenders(pv)
+            return marksIndex(pv.text, 0)
+        }
+        pv.show(doc)
+        guard let sp = show(100), let m = mc.model, let tr = pv.canvas.transform(ofPage: 0) else {
+            check(false, "end of text: the fixture has no text index")
+            return
+        }
+        // The cells of each line, in reading order: "needle" from 0, "in" from 7, "haystack" from 12.
+        let cells = iconLines.map { l in
+            sp.boxes.indices.filter { sp.boxes[$0].lly < Double(l.y) + 1 && sp.boxes[$0].ury > Double(l.y) + 1 }
+        }
+        guard cells.allSatisfy({ $0.count == 20 }) else {
+            check(false, "end of text: characters per line \(cells.map(\.count)), expected 20")
+            return
+        }
+        func at(_ line: Int, _ i: Int) -> CGPoint {
+            let c = centreOf(sp.boxes[cells[line][i]])
+            return tr.view(Double(c.x), Double(c.y))
+        }
+        // All highlights first: the icon of "needle" lies on "in", and a press on it opens the note.
+        for line in 0..<4 {
+            for i in [0, 7] {
+                mc.pointerDown(at: at(line, i), clicks: 2, shift: false)
+                mc.pointerUp(at: at(line, i))
+                pump(limit: 5) { pv.text.selection != nil }
+                mc.highlight(Int32(LEANPDF_COLOR_YELLOW))
+            }
+        }
+        mc.pointerDown(at: at(4, 12), clicks: 1, shift: false)
+        mc.pointerDragged(at: at(5, 2))
+        mc.pointerDragged(at: at(5, 5))
+        mc.pointerUp(at: at(5, 5))
+        mc.highlight(Int32(LEANPDF_COLOR_YELLOW))
+        let highlights = m.list(0).filter { $0.isHighlight }.sorted { $0.id < $1.id }
+        check(highlights.count == 9 && highlights.last?.quads.count == 2,
+              "end of text: nine highlights, the last over two lines (\(highlights.count), \(highlights.last?.quads.count ?? 0))")
+        let texts = highlights.indices.map { "comment \($0 + 1)" }
+        for (h, text) in zip(highlights, texts) {
+            if case .failure(let e) = m.addComment(h.id, text: text) { check(false, "end of text: \(text): \(e.message)") }
+        }
+        _ = mc.escape()
+        let sides = m.list(0).filter { $0.isComment }.compactMap(\.rect).map { String(format: "%.2f", $0.urx - $0.llx) }
+        let heights = highlights.compactMap(\.quads.last).map { String(format: "%.2f", $0.ury - $0.lly) }
+        say("marks: end of text: text heights \(heights.joined(separator: " ")), icon sides \(sides.joined(separator: " "))")
+
+        func checks(_ what: String) {
+            for percent in [UInt32(100), 125] {
+                guard let index = show(percent) else {
+                    check(false, "end of text, \(what), \(percent) %: no text index")
+                    continue
+                }
+                let problems = endOfTextComments(pv, index, texts: texts)
+                say("marks: end of text, \(what), \(percent) %: \(texts.count) comments, \(problems.count) problems")
+                check(problems.isEmpty, "end of text, \(what), \(percent) %: \(problems.joined(separator: "; "))")
+                endOfTextPixels(pv, "\(what), \(percent) %", png: "\(dir)/icons-\(what)-\(percent).png")
+            }
+        }
+        checks("new")
+        guard let saved = savedCopy(m, "\(dir)/icons-saved.pdf") else { return }
+        pv.show(saved)
+        checks("reopened")
+    }
+
+    /// NoteIcon.draw alone, for icons of 8, 10 and 14 units at 100 % on a 1x and a 2x screen: the
+    /// glyph fills its box and stays within a pixel of it, and its outline is at least one pixel
+    /// wide, so it stays dark (as the Tk viewer's lines).
+    private static func noteIconDrawChecks() {
+        for scale in [1, 2] {
+            for side in [8.0, 10.0, 14.0] {
+                let n = 24 * scale
+                guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8,
+                                                 samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                      let cg = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else {
+                    check(false, "note icon: no bitmap")
+                    return
+                }
+                let s = CGFloat(scale)
+                cg.setFillColor(NSColor.white.cgColor)
+                cg.fill(CGRect(x: 0, y: 0, width: n, height: n))
+                // The canvas's coordinates: points, y down; page y up from 24 at the top.
+                cg.translateBy(x: 0, y: CGFloat(n))
+                cg.scaleBy(x: s, y: -s)
+                NoteIcon.draw(box: leanpdf_box(llx: 4, lly: 4, urx: 4 + side, ury: 4 + side),
+                              PageTransform(ox: 0, oy: 24, ax: 1, ay: 0, bx: 0, by: -1),
+                              color: MarksPalette.color(Int32(LEANPDF_COLOR_YELLOW)), cg: cg, pixel: 1 / s)
+                cg.flush()
+                func light(_ x: Int, _ y: Int) -> CGFloat {
+                    guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return 1 }
+                    return (c.redComponent + c.greenComponent + c.blueComponent) / 3
+                }
+                var x0 = n, x1 = 0, y0 = n, y1 = 0
+                for y in 0..<n {
+                    for x in 0..<n where light(x, y) < 0.97 {
+                        x0 = min(x0, x)
+                        x1 = max(x1, x + 1)
+                        y0 = min(y0, y)
+                        y1 = max(y1, y + 1)
+                    }
+                }
+                let left = 4 * scale, right = (4 + Int(side)) * scale
+                let top = (20 - Int(side)) * scale, bottom = 20 * scale
+                // The left outline, half way up; the lower text line, at 5/14 of the side.
+                let row = (top + bottom) / 2
+                let outline = (left - 1...left + 2).map { light($0, row) }.min() ?? 1
+                let column = left + Int(5 * side / 14 * Double(scale))
+                let lineRow = bottom - Int((4.5 * side / 14 * Double(scale)).rounded(.up))
+                let text = (lineRow - 1...lineRow + 1).map { light(column, $0) }.min() ?? 1
+                say(String(format: "marks: note icon of %.0f units at %dx: pixels %d-%d x %d-%d, darkest outline %.2f, text line %.2f",
+                           side, scale, x0, x1, y0, y1, outline, text))
+                let fits = [(x0, left), (x1, right), (y0, top), (y1, bottom)].allSatisfy { abs($0.0 - $0.1) <= 1 }
+                check(fits, "note icon of \(side) units at \(scale)x fills its box")
+                check(outline < 0.5 && text < 0.6, "note icon of \(side) units at \(scale)x: its lines are at least a pixel wide")
+            }
+        }
     }
 
     // MARK: notes (Marks.noteAnchor; note_close)
@@ -821,34 +1091,38 @@ extension SelfTest {
 
     // MARK: saved marks (a file written by leanpdf_marks_save_build, reopened)
 
-    private static func savedChecks(_ mc: MarksController, _ pv: PageViewController, _ doc: Document, dir: String) {
-        guard let m = mc.model else { return }
-        let count = m.listAll().count
-        // The notes' places (task 16.5: moved notes survive Save and reopen).
-        let places = m.listAll().filter(\.isNote).map { ($0.text, $0.rect, $0.iconMoved) }
+    /// Writes the store with leanpdf_marks_save_build to `out` and opens the file; nil (and a
+    /// failed check) when that fails.
+    private static func savedCopy(_ m: MarksModel, _ out: String) -> Document? {
         var r = leanpdf_save_result()
         var err: UnsafeMutablePointer<CChar>? = nil
         var seed = [UInt8](repeating: 7, count: 64)
         let rc = leanpdf_marks_save_build(m.handle, &seed, seed.count, "D:20261124120000Z", 0, &r, &err)
         guard rc == Int32(LEANPDF_SAVE_OK), let bytes = r.bytes else {
             check(false, "save build: \(rc) \(Core.take(err) ?? "")")
-            return
+            return nil
         }
         if let err { free(err) }
         let data = Data(bytes: bytes, count: r.size)
         leanpdf_free_save_result(&r)
-        let out = "\(dir)/marks-saved.pdf"
         guard (try? data.write(to: URL(fileURLWithPath: out))) != nil else {
             check(false, "write \(out)")
-            return
+            return nil
         }
-        let saved: Document
         do {
-            saved = try Document(url: URL(fileURLWithPath: out))
+            return try Document(url: URL(fileURLWithPath: out))
         } catch {
             check(false, "reopen \(out): \(error.message)")
-            return
+            return nil
         }
+    }
+
+    private static func savedChecks(_ mc: MarksController, _ pv: PageViewController, _ doc: Document, dir: String) {
+        guard let m = mc.model else { return }
+        let count = m.listAll().count
+        // The notes' places (task 16.5: moved notes survive Save and reopen).
+        let places = m.listAll().filter(\.isNote).map { ($0.text, $0.rect, $0.iconMoved) }
+        guard let saved = savedCopy(m, "\(dir)/marks-saved.pdf") else { return }
         pv.show(saved)
         waitRenders(pv)
         guard let m2 = mc.model else {
