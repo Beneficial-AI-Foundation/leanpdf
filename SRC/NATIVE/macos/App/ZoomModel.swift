@@ -122,4 +122,38 @@ import LeanPdfC
     }
 
     static func double(_ q: leanpdf_rat) -> Double { q.den > 0 ? Double(q.num) / Double(q.den) : 0 }
+
+    // MARK: deep zoom (task 16.13, issue #38)
+
+    /// View.tileSide (512 page-image pixels), as leanpdf_view_tiling reports it; 512 when the
+    /// call fails.
+    static let tileSide: UInt32 = {
+        let zero = leanpdf_rat(num: 0, den: 1), one = leanpdf_rat(num: 1, den: 1)
+        var box = leanpdf_rat_box(llx: zero, lly: zero, urx: one, ury: one)
+        var t = leanpdf_tiling()
+        return leanpdf_view_tiling(1, one, 0, &box, &t) == 0 && t.tile_side > 0 ? t.tile_side : 512
+    }()
+
+    /// View.tiled / pageImageSize / backdropZoom of a page box at zoom `z` and rotation `rot`
+    /// (degrees), at the pixel cap `maxPixels` (constants.page_pixels).
+    static func tiling(maxPixels: UInt64, z: leanpdf_rat, rot: UInt32, box: leanpdf_rat_box) -> leanpdf_tiling? {
+        var b = box
+        var t = leanpdf_tiling()
+        return leanpdf_view_tiling(maxPixels, z, rot, &b, &t) == 0 ? t : nil
+    }
+
+    /// View.tilesFor: the grid tiles of a `width` x `height` page image meeting `band` (page-image
+    /// pixels), clipped to the page, then a `ring` tiles wide around them — the visible tiles
+    /// first (row-major), then the ring. nil when the call fails.
+    static func tiles(width: UInt64, height: UInt64, band: leanpdf_band, side: UInt32,
+                      ring: UInt32) -> [leanpdf_tile]? {
+        let n = leanpdf_view_tiles(width, height, band, side, ring, nil, 0)
+        guard n >= 0 else { return nil }
+        if n == 0 { return [] }
+        var buf = [leanpdf_tile](repeating: leanpdf_tile(), count: Int(n))
+        let got = buf.withUnsafeMutableBufferPointer { p in
+            leanpdf_view_tiles(width, height, band, side, ring, p.baseAddress, p.count)
+        }
+        return got == n ? buf : nil
+    }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test of the native viewer (tasks 8.2a–8.2d, 9.1–9.4, 9.5c, 9.5g, 9.6–9.9, 9.11, 9.r1, 9.r2, 9.r3, 9.r4, 9.r6, 9.r8, 9.r9, 9.r10, 9.r11b, 9.r12; SRC/DOC/viewer.md). Run from the repo root.
+# Smoke test of the native viewer (tasks 8.2a–8.2d, 9.1–9.4, 9.5c, 9.5g, 9.6–9.9, 9.11, 9.r1, 9.r2, 9.r3, 9.r4, 9.r6, 9.r8, 9.r9, 9.r10, 9.r11b, 9.r12, 16.4; SRC/DOC/viewer.md). Run from the repo root.
 #   SRC/TOOLS/viewer-smoke.sh [--no-build]
 #
 # Builds `viewer` and its test executable `viewer-test` (task 17.4a; needs Tcl/Tk 9.0 development
@@ -94,6 +94,10 @@
 #      text widget, Cancel and the window's close button discard a new note (typed or empty),
 #      switching to another popup saves typed text, and stored text stays; an empty highlight comment
 #      goes, the highlight stays (9.r12);
+#   16.4. moving notes and the note editor's modes (LEANPDF_VIEWER_SMOKE_MODE=notemove): read-only
+#      on open, double-click edits, Return saves, Ctrl+Return newline, Escape discards, a
+#      click-away saves; a drag of the icon moves a note (one undo step), a highlight's comment
+#      stays its comment; Save and reopen keep the places; a saved note moves via the preview;
 #   1u. the thumbnails panel (LEANPDF_VIEWER_SMOKE_MODE=thumbs) on generated files: view buttons
 #      per content, lazy rendering, click / keyboard / highlight following the main view, the
 #      image budget, rotation, /PageMode /UseThumbs, the toggle without an outline; and
@@ -130,7 +134,12 @@
 #      process, no event blocked while a (test-hook) slow render runs, a stalled render killed
 #      after the deadline with the status saying so, a fresh worker for the same document and
 #      for the next file, render times in-process vs through the worker; (12.2d) the page text
-#      index and links read by the worker equal the in-process ones.
+#      index and links read by the worker equal the in-process ones;
+#   16.12. deep zoom (LEANPDF_VIEWER_SMOKE_MODE=deepzoom) on the two-page PDF and the corpus
+#      paper: at 800 % (and 600 %) the page is tiled, the visible tiles are at full resolution
+#      (each equal to the core's region render, the highlight composited per tile), scrolling
+#      brings new tiles, two tiled pages in one view stay within the photo pool, 100 % leaves
+#      no tile behind (issue #38).
 # Uses $DISPLAY when an X server answers there, else `xvfb-run -a`; on macOS the viewer runs
 # natively on Tk Aqua (task 10.11, SRC/DOC/viewer.md "Smoke test on macOS"). Ends with a summary of
 # the cases passed / skipped / failed. Exit 0 on success.
@@ -796,8 +805,9 @@ case_begin "1h marks"
 # green with multiply (the black marker stays black, the paper above it turns green); a click
 # selects the "world" highlight and Delete makes it white again; right button at a blank
 # point + Add note... opens the note popup, its text (Tcl metacharacters) is saved verbatim
-# and the icon is drawn where the model puts it; a click on the icon reopens the popup with
-# that text, which is edited; zoom in, rotation, page 2 (no marks) and back keep the marks
+# (the popup stays open in view mode, task 16.4) and the icon is drawn where the model puts
+# it; a click on the icon reopens the popup with that text, read-only, which is edited after
+# Edit; zoom in, rotation, page 2 (no marks) and back keep the marks
 # in place; Edit > Delete mark removes the selected note; ids are never reused.
 mkdir -p "$work/out-marks"
 LEANPDF_SUBST_FONTS=0 LEANPDF_VIEWER_SMOKE_MODE=marks run_viewer "$work/out-marks" "$work/text.pdf"
@@ -828,10 +838,11 @@ want = {
     "note-popup": "1",
     "marks-after-note": "2",
     "note-text-ok": "true",
-    "note-popup-after-save": "0",
+    "note-popup-after-save": "1",
     "note-icon": "true true",
     "note-popup-reopened": "1",
     "note-popup-text-ok": "true",
+    "note-reopened-state": "disabled",
     "note-edited-ok": "true",
     "zoom-safe": black + "|" + green,
     "zoom-note-icon": "true true",
@@ -1067,7 +1078,7 @@ want = {
     "restored": "5 false false",
     "del-all": "4 true true true true",
     "recolour": "(some green) " + green,
-    "comment": "true 5",
+    "comment": "true 4",
     "del-safe": "true true",
     "pending": "5 true true",
     "saved": "true 4 false false true",
@@ -2294,12 +2305,13 @@ case_begin "1t noteclose"
 # 1t. Closing a note popup without Save (task 9.r12, LEANPDF_VIEWER_SMOKE_MODE=noteclose,
 #     `Viewer.Smoke.smokeNoteClose`) on the text PDF: a new note + Escape (focus in the text widget)
 #     -> no note, no icon; typed draft + Escape -> removed, switching notes saves the draft; that
-#     note saved, reopened by a click, cleared + Escape -> kept with its text, still saved; an
+#     note saved (shown in view mode after its Save, task 16.4), reopened by a click (read-only:
+#     the clear does nothing) + Escape -> kept with its text, still saved; an
 #     empty saved note reopened + Escape -> removed, an unsaved change (`*`); an empty
 #     highlight comment + Escape -> the comment goes, the highlight stays; white space only
 #     on a selection -> removed; Cancel and the window's close button as Escape; Add note…
 #     while an empty note's popup is open removes that note; a note deleted while its popup
-#     is open closes the popup, a stale close is ignored.
+#     is open closes the popup, a stale close (stale editor events) is ignored.
 LEANPDF_SUBST_FONTS=0 LEANPDF_VIEWER_SMOKE_MODE=noteclose run_viewer "$work/out-noteclose" "$work/text.pdf" || true
 cat "$work/out-noteclose/noteclose.txt" 2>/dev/null | cut -c1-160 || true
 python3 -I -c '
@@ -2315,7 +2327,7 @@ want = {
     "redo-cancel": "notes=0 icons=false popup=0 <gone>",
     "switch-typed": "notes=2 icons=true popup=1 typed text status=note saved (10 characters)",
     "saved-clear-esc": "notes=1 icons=false popup=0 typed text shown=typed text dirty=false star=false",
-    "saved-empty-before": "notes=2 icons=false popup=0  star=false",
+    "saved-empty-before": "notes=2 icons=false popup=1  star=false",
     "saved-empty-open": "1",
     "saved-empty-esc": "notes=1 icons=false popup=0 <gone> dirty=true star=true",
     "comment-open": "1 anchored=true",
@@ -2340,6 +2352,60 @@ if "done" not in lines: errs.append("not done: %r" % lines[-1:])
 for e in errs: print("FAIL: noteclose: %s" % e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$work/out-noteclose/noteclose.txt" || fail=1
+
+case_begin "16.4 notemove"
+# 16.4. Moving notes and the note editor's modes (task 16.4, LEANPDF_VIEWER_SMOKE_MODE=notemove,
+#     `Viewer.smokeNoteMove`) on a copy of the text PDF: a new note opens in edit (Save and
+#     Cancel); Return saves and shows view (read-only, Edit and Delete); Return in view does
+#     nothing; a double click in the text edits; Ctrl+Return inserts a newline without saving;
+#     Escape in edit discards; Edit + Save; Edit + a press on the page saves and closes; a click
+#     on the icon opens view, a double click on it edits, Escape twice closes. A press on the
+#     icon with 2 px of movement is a click (opens, nothing moved); a 60x40 px drag moves the
+#     canvas items with the pointer (move cursor) and on release moves the note by that
+#     distance in page space, one undo step (undo/redo); a highlight's comment dragged away
+#     stays its comment with a dashed leader line. Save (Overwrite) and a reopen from disk keep
+#     both places and the comment tie; the saved note (drawn by the renderer) dragged 50 px
+#     down shows a canvas icon while dragged and is rendered at its new place from the
+#     preview (paper at the old place); saved and reopened again it stays there.
+mkdir -p "$work/notemove" "$work/out-notemove"
+cp "$work/text.pdf" "$work/notemove/text.pdf"
+LEANPDF_SUBST_FONTS=0 LEANPDF_VIEWER_SMOKE_MODE=notemove run_viewer "$work/out-notemove" "$work/notemove/text.pdf" || true
+cat "$work/out-notemove/notemove.txt" 2>/dev/null | cut -c1-160 || true
+python3 -I -c '
+import sys
+try: lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+except OSError: print("FAIL: notemove: no notemove.txt", file=sys.stderr); sys.exit(1)
+v = dict(l.split(": ", 1) for l in lines if ": " in l)
+view, edit = "view disabled [.note.b.edit .note.b.del]", "edit normal [.note.b.cancel .note.b.save]"
+want = {
+    "new": edit,
+    "enter": view + " line one",
+    "enter-view": view + " line one",
+    "dblclick": edit,
+    "newline": edit + " 2 line one",
+    "escape": view + " line one",
+    "savebtn": view + " line one more",
+    "clickaway": "closed line one more!",
+    "reopen": view + " line one more!",
+    "icon-dblclick": edit,
+    "esc-esc": view + " closed",
+    "jitter": "true " + view + " true",
+    "dragging": "true fleur true",
+    "moved": "true true 1 true closed true",
+    "move-undo": "true",
+    "move-redo": "true",
+    "comment-moved": "true true 0 1 true",
+    "saved": "false true true true",
+    "reopened": "2 true true true true true",
+    "saved-dragging": "0 true true",
+    "saved-moved": "true true true true true 1",
+    "saved-reopened": "true true false",
+}
+errs = ["%s = %r, want %r" % (k, v.get(k), w) for k, w in want.items() if v.get(k) != w]
+if "done" not in lines: errs.append("not done: %r" % lines[-1:])
+for e in errs: print("FAIL: notemove: %s" % e, file=sys.stderr)
+sys.exit(1 if errs else 0)
+' "$work/out-notemove/notemove.txt" || fail=1
 
 case_begin "1u thumbs"
 # 1u. Thumbnails panel (task 9.r9, LEANPDF_VIEWER_SMOKE_MODE=thumbs, `Viewer.Smoke.smokeThumbs`) on
@@ -3209,6 +3275,93 @@ for k in ["measure-a", "measure-b"]: print("worker: %s: %s" % (k, v.get(k)))
 for e in errs: print("FAIL: worker: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$work/out-worker/worker.txt" || fail=1
+fi
+
+case_begin "16.12 deepzoom"
+# 16.12. Deep zoom with tiles (issue #38; LEANPDF_VIEWER_SMOKE_MODE=deepzoom,
+#     `Viewer.Smoke.smokeDeepZoom`, Vertical Scrolling) on the two-page PDF and on the corpus
+#     paper of LEANPDF_SMOKE_DEEPZOOM_PAPER (default SRC/TEST/corpus/files/arxiv-1706.03762.pdf, skipped
+#     when missing): a highlight on page 1, then 800 %: the page is tiled (its whole image above
+#     the 10 Mpx cap, no photo of it, no "zoom limited" note, the status says 800 %), every
+#     visible tile is shown (as many as `View.viewVisible` expects) at full resolution (photo
+#     size = tile size, item at the tile's place), each checked tile's image equals the core's
+#     region render of its window byte for byte, each tile photo equals that image with the
+#     highlight multiplied in at the tile's offset (`Marks.compositeAt`; some tiles show it);
+#     a scroll brings new tiles and drops those that left; a burst of scrolls cancels renders
+#     and leaves no tile render or work reservation behind; a view across pages 1 and 2 keeps
+#     both pages' tiles within the photo pool's room; page 2 (/Rotate 90 on the fixture) and
+#     600 % likewise; back at 100 % no tile, tile item or tile photo is left and the page photo
+#     is back. Every photo holds its reservation (`photoMismatch` 0), nothing is refused.
+#     Time to sharp at 800 % and the peak memory are printed.
+dzpaper="${LEANPDF_SMOKE_DEEPZOOM_PAPER-SRC/TEST/corpus/files/arxiv-1706.03762.pdf}"
+dz_check() {
+  python3 -I -c '
+import re, sys
+name = sys.argv[2]
+try: lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+except OSError: print("FAIL: deepzoom %s: no deepzoom.txt" % name, file=sys.stderr); sys.exit(1)
+v = dict(l.split(": ", 1) for l in lines if ": " in l)
+errs = []
+def need(c, m):
+    if not c: errs.append(m)
+def n(k):
+    try: return int(v.get(k, "-1"))
+    except ValueError: return -1
+if "error" in v: errs.append("smoke step failed: %s" % v["error"])
+need("done" in lines, "the run did not finish")
+def tiled(tag, pct, marked=False, check=True):
+    need(v.get(tag + "-tiled") == "true", "%s: page not tiled" % tag)
+    need(abs(n(tag + "-zoom-pct") - pct) <= 1, "%s: zoom %s" % (tag, v.get(tag + "-zoom-pct")))
+    need("%d%%" % pct in v.get(tag + "-status", ""), "%s: status %r" % (tag, v.get(tag + "-status")))
+    need("zoom limited" not in v.get(tag + "-status", ""), "%s: zoom limited note" % tag)
+    need(n(tag + "-image-px") > n(tag + "-page-pixels") > 0, "%s: image not above the cap" % tag)
+    need(v.get(tag + "-has-photo") == "false", "%s: a whole-page photo of a tiled page" % tag)
+    need(n(tag + "-tiles") > 0 and n(tag + "-tiles-err") == 0, "%s: tiles %s, errors %s" % (tag, v.get(tag + "-tiles"), v.get(tag + "-tiles-err")))
+    need(n(tag + "-visible") == n(tag + "-visible-expected") > 0, "%s: visible tiles %s of %s" % (tag, v.get(tag + "-visible"), v.get(tag + "-visible-expected")))
+    need(n(tag + "-missing") == 0, "%s: %s tiles missing" % (tag, v.get(tag + "-missing")))
+    need(n(tag + "-items") == n(tag + "-tiles") == n(tag + "-photos"), "%s: items %s photos %s tiles %s" % (tag, v.get(tag + "-items"), v.get(tag + "-photos"), v.get(tag + "-tiles")))
+    need(n(tag + "-fullres-bad") == 0, "%s: %s tiles not at full resolution" % (tag, v.get(tag + "-fullres-bad")))
+    if check:
+        need(n(tag + "-checked") > 0, "%s: no tile checked" % tag)
+        need(n(tag + "-region-bad") == 0, "%s: %s tiles differ from the region render" % (tag, v.get(tag + "-region-bad")))
+        need(n(tag + "-photo-bad") == 0, "%s: %s tile photos differ from the composited tile" % (tag, v.get(tag + "-photo-bad")))
+    if marked: need(n(tag + "-marked") > 0, "%s: the highlight is in no tile" % tag)
+    need(0 <= n(tag + "-tile-bytes") <= n(tag + "-room"), "%s: tiles hold %s of %s" % (tag, v.get(tag + "-tile-bytes"), v.get(tag + "-room")))
+    need(0 < n(tag + "-photo-used") <= n(tag + "-photo-ceiling"), "%s: photo pool %s" % (tag, v.get(tag + "-photo-used")))
+    need(n(tag + "-mismatch") == 0, "%s: photo reservations mismatch %s" % (tag, v.get(tag + "-mismatch")))
+tiled("z800", 800, marked=True)
+tiled("scroll", 800)
+need(n("scroll-new") > 0 and n("scroll-gone") > 0, "scrolling: new %s gone %s" % (v.get("scroll-new"), v.get("scroll-gone")))
+tiled("burst", 800)
+need(n("burst-tile-jobs-end") == 0 and n("burst-pool-used-end") == 0, "burst: tile jobs %s, work pool %s left" % (v.get("burst-tile-jobs-end"), v.get("burst-pool-used-end")))
+tiled("two", 800)
+need(len([p for p in v.get("two-tile-pages", "").split(",") if p]) == 2, "two pages: tiles of pages %r" % v.get("two-tile-pages"))
+if n("pages") > 1: tiled("rot", 800)
+tiled("z600", 600)
+need(v.get("z100-tiled") == "false" and n("z100-tiles") == 0 and n("z100-items") == 0 and n("z100-photos") == 0,
+     "100 %%: tiles left: tiled %s tiles %s items %s photos %s" % (v.get("z100-tiled"), v.get("z100-tiles"), v.get("z100-items"), v.get("z100-photos")))
+need(v.get("z100-has-photo") == "true" and "tiles" not in v.get("z100-status", ""), "100 %%: page photo %s, status %r" % (v.get("z100-has-photo"), v.get("z100-status")))
+need(n("z100-mismatch") == 0, "100 %: photo reservations mismatch")
+need(0 < n("photo-peak") <= n("z800-photo-ceiling"), "photo peak %s" % v.get("photo-peak"))
+need(n("photo-refused") == 0, "photos refused: %s" % v.get("photo-refused"))
+print("deepzoom %s: time to sharp at 800 %%: %s ms; %s tiles put, %s rendered (%s ms), %s cancelled; visible at 800 %%: %s; photo peak %.1f MiB; VmHWM %.1f MiB; worker %s"
+      % (name, v.get("time-to-sharp-ms"), v.get("tiles-put"), v.get("tile-renders"), v.get("tile-render-ms"), v.get("tiles-cancelled"),
+         v.get("z800-visible"), n("photo-peak") / 1048576, n("hwm-kib") / 1024, v.get("worker")))
+for e in errs: print("FAIL: deepzoom %s: %s" % (name, e), file=sys.stderr)
+sys.exit(1 if errs else 0)
+' "$1" "$2"
+}
+mkdir -p "$work/out-deepzoom"
+LEANPDF_VIEWER_VIEW= LEANPDF_VIEWER_SMOKE_MODE=deepzoom run_viewer "$work/out-deepzoom" "$work/two.pdf" \
+  || { echo "FAIL: deepzoom: run failed" >&2; fail=1; }
+dz_check "$work/out-deepzoom/deepzoom.txt" two.pdf || fail=1
+if [ -n "$dzpaper" ] && [ -f "$dzpaper" ]; then
+  mkdir -p "$work/out-deepzoom-paper"
+  LEANPDF_VIEWER_VIEW= LEANPDF_VIEWER_SMOKE_MODE=deepzoom run_viewer "$work/out-deepzoom-paper" "$dzpaper" \
+    || { echo "FAIL: deepzoom: paper run failed" >&2; fail=1; }
+  dz_check "$work/out-deepzoom-paper/deepzoom.txt" "$(basename "$dzpaper")" || fail=1
+else
+  echo "viewer-smoke: deepzoom: no corpus paper ($dzpaper); the fixture only"
 fi
 
 case_begin "17.4a shipped viewer"

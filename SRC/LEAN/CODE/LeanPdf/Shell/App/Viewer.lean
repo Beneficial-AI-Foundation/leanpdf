@@ -10,6 +10,7 @@ import LeanPdf.Shell.App.Toolbar
 import LeanPdf.Shell.App.Sidebar
 import LeanPdf.Shell.App.Attach
 import LeanPdf.Shell.App.Marks
+import LeanPdf.Shell.App.Note
 import LeanPdf.Shell.App.Bubble
 import LeanPdf.Shell.App.Save
 import LeanPdf.Shell.App.Xfdf
@@ -20,6 +21,7 @@ import LeanPdf.Shell.Inspect
 import LeanPdf.Shell.Views.Pages
 import LeanPdf.Shell.Fonts
 import LeanPdf.Shell.Worker.ClientApp
+import LeanPdf.Core.Raster.Region
 
 /-!
 # Native viewer (tasks 8.2a–8.2d, 9.1–9.4, 9.5c, 9.7, 9.8; Plan.md §6 Phases 8–9, §8 native app, §10 `SRC/LEAN/CODE/LeanPdf/Shell/`)
@@ -45,12 +47,17 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   fresh decoded-bytes budget per page (as the inspector's `raster` view), at the zoom of the
   current `View.Mode` (fit page, fit width, or a percentage of actual size: 100 % = 72 dpi ×
   `tk scaling`) and the user rotation (added to the page's `/Rotate` by the renderer through
-  `rotAdd`). Zoom is capped at `Budget.Ceilings.pagePixels` (task 12.3b) pixels per page image (status line says
-  so); a side above `Limits.maxPageSide` is cropped by the renderer (status line says so).
+  `rotAdd`). A page whose whole image at the zoom would exceed `Budget.Ceilings.pagePixels`
+  (10 Mpx) is **tiled** (task 16.12, issue #38; Decisions 16.8): laid out at the real zoom and
+  drawn as 512-pixel tile photos (`View.tilesFor`, rendered by the document worker's region
+  requests, `Worker.ClientApp.Session.submitRegion`) for the visible band plus a one-tile
+  ring, budgeted per view (`View.viewTiles`), over its white frame while they arrive
+  (`tileView`); until 16.12 the zoom was lowered instead ("zoom limited"). An untiled page
+  whose side exceeds `Limits.maxPageSide` is cropped by the renderer (status line says so).
   Non-embedded fonts are painted with the substitute programs `Shell.Fonts.loadSubstFonts`
   finds at start-up (task 7.7, `SRC/DOC/raster.md`; `State.subst`).
-* **Page cache** (`View.Cache`): render results keyed by (document generation, page, zoom,
-  rotation), LRU, at most `Budget.Ceilings.cacheBytes` (96 MiB) of images. After a page is shown the
+* **Page cache** (`View.RenderCache`): render results keyed by (document generation, page, zoom,
+  rotation) and, for tiles, the tile's column and row (task 16.12), LRU, at most `Budget.Ceilings.cacheBytes` (96 MiB) of images. After a page is shown the
   next page is prefetched 100 ms later (on a worker, below) when it is at most
   `prefetchPixels` pixels.
 * **Rendering on worker threads** (task 8.8). Every render runs on a dedicated thread
@@ -138,6 +145,19 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   icons, note anchors and the selected-mark outline are canvas items (tag `mark`). A click on
   a mark selects it (a note also opens its popup); Delete or Edit → Delete mark removes it,
   a colour entry recolours it.
+* **Notes UX** (task 16.4, Plan.md §6 Phase 16): the note icon is the rounded sticky note of
+  `Core.Write.Annots.noteGlyph` (`drawNoteIcon`: the saved appearance's geometry as `-smooth
+  raw` polygons, mapped through the page transform); a moved quad note's icon has a dashed
+  leader line to its first quad (`drawNote`, `leaderEnds`). Dragging a note icon moves the
+  note (`noteDrag`: past `noteDragPx` the canvas items follow the pointer under a move cursor,
+  the release applies `Marks.Store.moveNote` as one undo step; a point note moves its point, a
+  quad note only its icon and stays a highlight's comment; saved notes through the preview);
+  less movement is a click, which opens the note, and a double click on the icon edits it.
+  The note popup is the mode machine `Note.step` (`noteStep`, `noteApply`): read-only on open
+  (Edit, Delete), a double click or Edit edits (Save, Cancel), Return saves and returns to
+  view, Ctrl+Return (⌘Return) inserts a newline, Escape discards in edit and closes in view, a
+  click-away saves and closes, the close button follows 9.r12; opening another note, a delete
+  elsewhere and undo/redo (`changed`) go through it too; a new note opens in edit.
 * **Selection bubble and Highlight pop-over** (task 9.8, pure logic in `Bubble`): after a
   text selection a floating bubble at the selection's end with Highlight and Add comment (task
   9.r4: a note anchored to the selection; tooltips on both); on a selected highlight
@@ -151,8 +171,10 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   (the topmost one; only with none open does Escape leave full screen) and on a mouse press
   elsewhere in the main window (`::leanpdf::clickAway` on the tag `all`, `clickAway`; the
   press is not consumed). A press on the page keeps the tool pop-overs (their tool is in use
-  there) and is the picker's own (`press`); the note closes through `noteDone … away` on click or `noteDone … close` on Escape
-  (D24); opening the find or go-to bar closes the other (`opening`).
+  there) and is the picker's own (`press`); the note editor gets Escape or the click-away
+  as an event of its mode machine (task 16.4, `dismiss`: Escape and the close button are
+  D24's Cancel, the click-away its Away; a press on the shown note's own
+  icon is none); opening the find or go-to bar closes the other (`opening`).
 * **Review 2026-11-23** (task 9.r4): the toolbar's view-mode drop-down `.bar.vmode` after the
   page count (`Toolbar.ViewChoice`, kept in sync with the View and `»` menus by
   `setViewMode` / `showViewChoice`); opening or closing the outline sidebar lays the pages out
@@ -299,7 +321,7 @@ inductive ScrollTo where
   | within (page : Nat) (f : Rat)
 
 /-- How page `p` is displayed: zoom, total rotation (`/Rotate` + user rotation), page box,
-whether the zoom was capped and whether the image is cropped. -/
+whether it is tiled and whether the image is cropped. -/
 structure ViewParams where
   /-- Zoom in pixels per page unit. -/
   zoom : Rat
@@ -307,9 +329,10 @@ structure ViewParams where
   rot : LeanPdf.Core.Doc.Rotation
   /-- CropBox. -/
   box : Box
-  /-- The zoom was lowered to `Budget.Ceilings.pagePixels`. -/
-  capped : Bool
-  /-- The image is cropped to `Limits.maxPageSide`. -/
+  /-- Task 16.12: the page's whole image at `zoom` exceeds `Budget.Ceilings.pagePixels`
+  (`View.tiled`): it is drawn as tiles (`tileView`), never as one photo. -/
+  tiled : Bool
+  /-- The (untiled) image is cropped to `Limits.maxPageSide`. -/
   cropped : Bool
 
 /-- A page laid out in the scroll region (task 9.3): its place (`View.layoutRows`) and how it
@@ -376,6 +399,51 @@ structure SideJob where
   request is dropped (`sweepSide`, `dropSideJob`). -/
   ticket : Option Budget.Ticket := none
 
+/-- A tile of a tiled page (task 16.12; Decisions 16.8 (b)): the page's render key (document
+generation, page, zoom, user rotation; the layers state is covered by the generation) and the
+tile's grid column and row. -/
+structure TileKey where
+  /-- The page's key. -/
+  key : View.Key
+  /-- Grid column. -/
+  col : Nat
+  /-- Grid row. -/
+  row : Nat
+  deriving DecidableEq
+
+/-- The render cache key of a tile. -/
+def TileKey.render (k : TileKey) : View.RenderKey := .tile k.key k.col k.row
+
+/-- A tile render queued for the document worker (`Worker.ClientApp.Session.submitRegion`) or
+running on a thread in this process (task 16.12): as `Job`, with the tile. -/
+structure TileJob where
+  /-- The tile rendered. -/
+  key : TileKey
+  /-- Its rectangle in page-image pixels. -/
+  tile : View.Tile
+  /-- Submission time (ns). -/
+  start : Nat
+  /-- The render. -/
+  task : Task RenderOut
+  /-- The worker request; `none` for an in-process render. -/
+  id : Option Nat := none
+  /-- Its reservation in `State.pool`, released when the job leaves `State.tileJobs`. -/
+  ticket : Option Budget.Ticket := none
+
+/-- A tile on the canvas (task 16.12): its key and rectangle, the render result before the
+highlights are multiplied in (`Marks.compositeAt`), or why it is not shown, and whether it is
+in the visible band (else in the ring). An `ok` tile holds a photo (`tilePhoto`) with a
+reservation in `State.photoPool`. -/
+structure TileShown where
+  /-- The tile. -/
+  key : TileKey
+  /-- Its rectangle in page-image pixels. -/
+  tile : View.Tile
+  /-- The image, or the error text. -/
+  res : Except String Clip.Image
+  /-- In the visible band (not the ring). -/
+  visible : Bool
+
 /-- The free-text editor open on the canvas (task 9.9). -/
 structure FtEdit where
   /-- The mark it edits (`none`: a new one). -/
@@ -416,8 +484,9 @@ structure State where
   rot : LeanPdf.Core.Doc.Rotation := .r0
   /-- Screen scale: pixels per point (`tk scaling`). -/
   scaling : Rat := 4 / 3
-  /-- Rendered pages (task 12.3b: at most `Budget.ceilings.cacheBytes`). -/
-  cache : View.Cache := { budget := Budget.ceilings.cacheBytes }
+  /-- Rendered pages and tiles (task 12.3b: at most `Budget.ceilings.cacheBytes`; task 16.12:
+  tiles share the budget). -/
+  cache : View.RenderCache := { budget := Budget.ceilings.cacheBytes }
   /-- Substitute programs for non-embedded fonts (task 7.7, `Shell.Fonts`), found at start-up
   and parsed on first use. -/
   subst : LeanPdf.Core.Raster.Subst.SubstFonts := {}
@@ -671,8 +740,15 @@ structure State where
   inkSession : Option Nat := none
   /-- The stroke being drawn: its page and points (page space). -/
   inkStroke : Option (Nat × Array Pt) := none
-  /-- A free text or drawing being dragged: its id, the press point and the last point. -/
+  /-- A free text, drawing or note (task 16.4) being dragged: its id, the press point and the
+  last point. -/
   moveFrom : Option (Nat × Pt × Pt) := none
+  /-- The note editor's mode (task 16.4, `Note.Mode`; `noteModeNow` reads it, closed when
+  the `.note` window is gone). -/
+  noteMode : Note.Mode := .closed
+  /-- The last press was on the icon of the note whose editor is open (task 16.4): that press
+  is no click-away for it (`clickAway` clears this). -/
+  keepNote : Bool := false
   /-- The pop-over slider row being dragged (task 9.9). -/
   edSlide : Option Nat := none
   /-- The document worker session (task 12.2c); `none`: everything renders in this process. -/
@@ -703,6 +779,25 @@ structure State where
   workerTexts : Nat := 0
   /-- See `workerTexts`. -/
   workerLinks : Nat := 0
+  /-- Task 16.12: the tiles on the canvas (photos `tilePhoto`, items `tile pN tN_C_R`). -/
+  tiles : Array TileShown := #[]
+  /-- Tile renders in flight (at most `maxTileJobs`). -/
+  tileJobs : Array TileJob := #[]
+  /-- The tiles the view keeps (`View.viewTiles` at the last `tileView`), in priority order,
+  with whether each is in the visible band. -/
+  tileWant : List (TileKey × View.Tile × Bool) := []
+  /-- When the current page's missing visible tiles were asked for (`App.monoNanosNow`; the
+  status line's "tiles in N ms"); `none` when none is missing. -/
+  tileT0 : Option Nat := none
+  /-- Tile photos put on the canvas, tile renders finished and their time (ns), tile renders
+  cancelled because the view left them (smoke measurements). -/
+  tilesPut : Nat := 0
+  /-- See `tilesPut`. -/
+  tileRenders : Nat := 0
+  /-- See `tilesPut`. -/
+  tileNs : Nat := 0
+  /-- See `tilesPut`. -/
+  tilesCancelled : Nat := 0
 
 /-- The limits the viewer parses and renders with. -/
 def limits : Limits := Limits.default
@@ -731,14 +826,23 @@ def State.pageCount (s : State) : Nat :=
   | some d => d.pages.size
   | none => 0
 
-/-- View parameters of page `p` of `doc` at the layout zoom `z0` (capped per page at
-`Budget.Ceilings.pagePixels`, task 12.3b). -/
+/-- View parameters of page `p` of `doc` at the layout zoom `z0`. Task 16.12 (Decisions 16.8
+(a)): the page is laid out at `z0` itself — no longer lowered to `Budget.Ceilings.pagePixels`
+(`View.capZoom`, task 12.3b) — and is **tiled** when its whole image would exceed that cap
+(`View.tiled`); only an untiled page can be cropped at `Limits.maxPageSide`. -/
 def viewParamsAt (s : State) (doc : Doc) (p : Nat) (z0 : Rat) : Option ViewParams :=
   doc.pages[p]?.map fun page =>
     let r := rotAdd page.rotate s.rot
     let bx := Box.ofRect page.cropBox
-    let (z, capped) := View.capZoom Budget.ceilings.pagePixels z0 r bx
-    ⟨z, r, bx, capped, View.cropped limits.maxPageSide z r bx⟩
+    let tiled := View.tiled Budget.ceilings.pagePixels z0 r bx
+    ⟨z0, r, bx, tiled, !tiled && View.cropped limits.maxPageSide z0 r bx⟩
+
+/-- The pixel size of a page's image in the layout: the renderer's (`Clip.pageSize`, cropped
+at `Limits.maxPageSide`) for an untiled page, the whole uncropped image (`View.pageImageSize`,
+the space of its tiles) for a tiled one. -/
+def ViewParams.size (vp : ViewParams) : Nat × Nat :=
+  if vp.tiled then View.pageImageSize vp.zoom vp.rot vp.box
+  else LeanPdf.Core.Raster.Clip.pageSize limits.maxPageSide vp.zoom vp.rot vp.box
 
 /-- The zoom of a layout, chosen (`Toolbar.ZoomChoice.zoomWith`) for page `basis`: its size,
 or twice its width in the facing modes (`View.fitBox`, PDF.js), in the canvas less the gap
@@ -762,8 +866,9 @@ def layoutRowsOf (s : State) (n : Nat) : List (List Nat) :=
   | .vertical => View.spreads s.spread n
 
 /-- Lays out the pages of `doc` (task 9.3): zoom from the current page (`baseZoom`), page
-images of `Clip.pageSize` pixels placed by `View.layoutRows` (centred vertically in the page
-scroll mode). Returns the slots in page order and the scroll region's size. -/
+images of `ViewParams.size` pixels (`Clip.pageSize`; a tiled page its whole uncropped image,
+task 16.12) placed by `View.layoutRows` (centred vertically in the page scroll mode). Returns
+the slots in page order and the scroll region's size. -/
 def computeLayout (s : State) (doc : Doc) : Array Slot × Nat × Nat :=
   let n := doc.pages.size
   let rows := layoutRowsOf s n
@@ -771,7 +876,7 @@ def computeLayout (s : State) (doc : Doc) : Array Slot × Nat × Nat :=
   let vps : Array (Option ViewParams) := (Array.range n).map fun p =>
     if s.scroll == .vertical || rows.any (·.contains p) then viewParamsAt s doc p z0 else none
   let sizes := vps.map fun o => match o with
-    | some vp => LeanPdf.Core.Raster.Clip.pageSize limits.maxPageSide vp.zoom vp.rot vp.box
+    | some vp => vp.size
     | none => (0, 0)
   let (ps, rw, rh) := View.layoutRows sizes rows s.canvasW s.canvasH (s.scroll == .page)
   -- Task 9.r8, `/Direction /R2L`: spreads mirrored, the first page of each on the right (rows
@@ -808,6 +913,14 @@ def Slot.toPage (sl : Slot) (cx cy : Rat) : Pt :=
 /-- Whether page `p` has a photo (or a render error) on the canvas. -/
 def State.hasPhoto (s : State) (p : Nat) : Bool :=
   s.photos.any (·.1 == p)
+
+/-- Whether page `p` is laid out tiled (task 16.12). -/
+def State.isTiled (s : State) (p : Nat) : Bool :=
+  (slotOf s p).any (·.vp.tiled)
+
+/-- Whether page `p` has tiles on the canvas (task 16.12). -/
+def State.hasTiles (s : State) (p : Nat) : Bool :=
+  s.tiles.any (·.key.key.page == p)
 
 /-- What the status line adds for the view mode (nothing in the default view, vertical
 scrolling without spreads, task 9.r1). -/
@@ -2062,74 +2175,105 @@ bind . <Key-h> {::leanpdf::emit highlight}
 bind . <Key-Delete> {::leanpdf::emit markDelete}
 bind . <Control-z> {::leanpdf::emit undo}
 bind . <Control-Z> {::leanpdf::emit redo}
-# A note icon (a speech bubble, after the /Text annotation's Comment icon) in the box
-# x0 y0 x1 y1 of canvas c, filled with colour fill; selected: a blue ring.
-proc ::leanpdf::noteIcon {c x0 y0 x1 y1 fill tags} {
-  set w [expr {$x1 - $x0}]; set h [expr {$y1 - $y0}]
-  set r [expr {max(1.0, $w / 8.0)}]
-  set by [expr {$y0 + $h * 0.75}]
-  ::leanpdf::rrect $c $x0 $y0 $x1 $by $r -fill $fill -outline #3b3b44 -width 1 -tags $tags
-  $c create polygon [expr {$x0 + $w * 0.25}] [expr {$by - 0.5}] [expr {$x0 + $w * 0.25}] $y1 \
-    [expr {$x0 + $w * 0.5}] [expr {$by - 0.5}] -fill $fill -outline #3b3b44 -width 1 -tags $tags
-  $c create line [expr {$x0 + $w * 0.25}] [expr {$by - 0.5}] [expr {$x0 + $w * 0.5}] [expr {$by - 0.5}] \
-    -fill $fill -width 2 -tags $tags
-  foreach f {0.28 0.5} {
-    set y [expr {$y0 + $h * $f}]
-    $c create line [expr {$x0 + $w * 0.22}] $y [expr {$x1 - $w * 0.22}] $y -fill #3b3b44 \
-      -width [expr {max(1.0, $h / 16.0)}] -tags $tags
+# A note icon (task 16.4): the rounded sticky note of Core.Write.Annots.noteGlyph, the geometry
+# of the saved appearance, drawn by Lean's `drawNoteIcon` with the coordinates it computed:
+# body and fold are `-smooth raw` Bézier polygons (knot, control, control, knot, …), lines a
+# flat list of x0 y0 x1 y1 per text line; fill the note colour, shade the fold's colour.
+proc ::leanpdf::noteIcon {c body fold lines fill shade ink ow lw tags} {
+  $c create polygon {*}$body -smooth raw -fill $fill -outline $ink -width $ow -joinstyle round \\
+    -tags $tags
+  $c create polygon {*}$fold -smooth raw -fill $shade -outline $ink -width $ow -joinstyle round \\
+    -tags $tags
+  foreach {x0 y0 x1 y1} $lines {
+    $c create line $x0 $y0 $x1 $y1 -fill $ink -width $lw -capstyle round -tags $tags
   }
 }
-# Note popup: a small window with the note text (inserted by variable substitution, never
-# parsed as script); Save (Ctrl+Return) sends the text back as one word, Delete removes the
-# note. Only opening a different note or clicking away can save a new draft implicitly.
-# Explicit cancellation omits the draft text. Reopening the same popup keeps its edits.
+# Note editor (task 16.4): the popup of the mode machine `Note.step` (Lean decides, these procs
+# only show). Every user action is `::leanpdf::noteEv WORD` and reaches Lean as
+# `emit noteEv WORD [TEXT]` (`Note.Event.ofWords`; the widget's text is one word, passed by
+# variable substitution and never parsed as script). Lean answers with the effects: noteOpen
+# (a new window showing TEXT), noteMode view|edit, noteReload, noteNewline, noteRaise,
+# noteClose. View: the text is read-only but selectable, buttons Edit and Delete;
+# double-click or Edit edits. Edit: buttons Save and Cancel; Return saves (back to view),
+# Ctrl+Return (Command+Return on macOS) inserts a newline; Escape (bound on the toplevel, so
+# it works in the text widget) and Cancel discard; the window's close button is a D24 Cancel.
 set ::leanpdf::noteId {}
-proc ::leanpdf::noteEdit {id text x y} {
-  set w .note
-  if {[winfo exists $w]} {
-    if {$::leanpdf::noteId eq $id} { raise $w; focus $w.t; return }
-    ::leanpdf::noteDone $::leanpdf::noteId away
+proc ::leanpdf::noteEv {what} {
+  if {![winfo exists .note.t]} return
+  switch -- $what {
+    enter - savebtn - escape - cancelbtn - clickaway - closebtn {
+      ::leanpdf::emit noteEv $what [.note.t get 1.0 {end - 1 chars}]
+    }
+    default { ::leanpdf::emit noteEv $what }
   }
+}
+proc ::leanpdf::noteOpen {id text x y} {
+  set w .note
   destroy $w
   set ::leanpdf::noteId $id
   toplevel $w -background $::leanpdf::col(panel)
   wm title $w Note
   wm transient $w .
   wm geometry $w +$x+$y
-  wm protocol $w WM_DELETE_WINDOW [list ::leanpdf::noteDone $id close]
-  text $w.t -wrap word -width 36 -height 6 -font ::leanpdf::fOl -relief solid -borderwidth 1 \
+  wm protocol $w WM_DELETE_WINDOW {::leanpdf::noteEv closebtn}
+  text $w.t -wrap word -width 36 -height 6 -font ::leanpdf::fOl -relief solid -borderwidth 1 \\
     -undo 1 -background #ffffe8 -foreground $::leanpdf::col(text) -padx 6 -pady 4
   $w.t insert end $text
+  $w.t edit reset
   ttk::frame $w.b
-  ttk::button $w.b.save -text Save -command [list ::leanpdf::noteDone $id save]
-  ttk::button $w.b.del -text Delete -command [list ::leanpdf::noteDone $id delete]
-  ttk::button $w.b.cancel -text Cancel -command [list ::leanpdf::noteDone $id close]
-  pack $w.b.cancel $w.b.save -side right -padx 4 -pady 4
-  pack $w.b.del -side left -padx 4 -pady 4
+  ttk::button $w.b.edit -text Edit -command {::leanpdf::noteEv editbtn}
+  ttk::button $w.b.del -text Delete -command {::leanpdf::noteEv delete}
+  ttk::button $w.b.save -text Save -command {::leanpdf::noteEv savebtn}
+  ttk::button $w.b.cancel -text Cancel -command {::leanpdf::noteEv cancelbtn}
   pack $w.b -side bottom -fill x
   pack $w.t -side top -fill both -expand 1 -padx 6 -pady {6 0}
-  bind $w <Escape> [list ::leanpdf::noteDone $id close]
-  ::leanpdf::cancelBind $w [list ::leanpdf::noteDone $id close]
-  # break: the popup is gone after noteDone, so the Text class binding must not run.
-  ::leanpdf::primaryBind $w.t Return \"[list ::leanpdf::noteDone $id save]; break\"
+  bind $w <Escape> {::leanpdf::noteEv escape}
+  ::leanpdf::cancelBind $w {::leanpdf::noteEv cancelbtn}
+  bind $w.t <Double-Button-1> {::leanpdf::noteEv dblclick}
+  # break: Return never reaches the Text class binding (no newline); the window may be gone.
+  bind $w.t <Return> {::leanpdf::noteEv enter; break}
+  bind $w.t <KP_Enter> {::leanpdf::noteEv enter; break}
+  ::leanpdf::primaryBind $w.t Return {::leanpdf::noteEv newline; break}
+}
+proc ::leanpdf::noteMode {mode} {
+  set w .note
+  if {![winfo exists $w]} return
+  pack forget $w.b.edit $w.b.del $w.b.save $w.b.cancel
+  if {$mode eq {edit}} {
+    $w.t configure -state normal -background #ffffe8
+    pack $w.b.cancel $w.b.save -side right -padx 4 -pady 4
+    wm title $w {Edit note}
+  } else {
+    $w.t configure -state disabled -background #f7f7ee
+    pack $w.b.edit -side right -padx 4 -pady 4
+    pack $w.b.del -side left -padx 4 -pady 4
+    wm title $w Note
+  }
   focus $w.t
 }
-proc ::leanpdf::noteDone {id what} {
+proc ::leanpdf::noteReload {text} {
+  if {![winfo exists .note.t]} return
+  set s [.note.t cget -state]
+  .note.t configure -state normal
+  .note.t delete 1.0 end
+  .note.t insert end $text
+  .note.t edit reset
+  .note.t configure -state $s
+}
+proc ::leanpdf::noteNewline {} {
+  if {![winfo exists .note.t]} return
+  .note.t insert insert \\n
+  .note.t see insert
+}
+proc ::leanpdf::noteRaise {} {
   if {![winfo exists .note]} return
-  set t [.note.t get 1.0 {end - 1 chars}]
+  raise .note
+  focus .note.t
+}
+# Closes the editor (idempotent; also when a document is opened or closed).
+proc ::leanpdf::noteClose {} {
   destroy .note
   set ::leanpdf::noteId {}
-  switch -- $what {
-    save { ::leanpdf::emit noteSave $id $t }
-    delete { ::leanpdf::emit noteDelete $id }
-    away { ::leanpdf::emit noteClose $id away $t }
-    close { ::leanpdf::emit noteClose $id cancel {} }
-  }
-}
-# Note id was deleted elsewhere (Delete key, Edit → Delete mark, its highlight deleted): its
-# popup goes too, if shown (called by Lean's deleteMark).
-proc ::leanpdf::noteGone {id} {
-  if {[winfo exists .note] && $::leanpdf::noteId eq $id} { destroy .note; set ::leanpdf::noteId {} }
 }
 # Selection bubble, colour picker and Highlight pop-over (9.8), after PDF.js's editToolbar,
 # colorPicker and #editorHighlightParamsToolbar; positions come from Bubble.lean. Colours
@@ -2680,26 +2824,130 @@ def drawEditorMark (s : State) (sl : Slot) (m : Marks.Mark) (tags : String) : Ap
           ["-tags", s!"{tags} ink"])
   | _ => pure ()
 
+/-! ### The note icon and its leader line (task 16.4) -/
+
+/-- The points of a glyph path (`Core.Write.Annots.GlyphSeg`, one subpath) for a Tk polygon
+with `-smooth raw` (task 16.4): the first knot, then per segment two control points and the
+next knot; a straight segment gets control points equal to its endpoints, and `close` adds
+such a segment back to the start unless the path is there already. The list is closed (its
+last point is its first), so Tk adds no segment of its own. -/
+def glyphKnots (segs : List LeanPdf.Core.Write.Annots.GlyphSeg) : List (Rat × Rat) :=
+  let step (acc : Option (Rat × Rat) × (Rat × Rat) × Array (Rat × Rat))
+      (g : LeanPdf.Core.Write.Annots.GlyphSeg) :=
+    let (start, cur, out) := acc
+    match g with
+    | .move x y => (some (x, y), (x, y), out.push (x, y))
+    | .line x y => (start, (x, y), ((out.push cur).push (x, y)).push (x, y))
+    | .curve x1 y1 x2 y2 x y => (start, (x, y), ((out.push (x1, y1)).push (x2, y2)).push (x, y))
+    | .close =>
+      match start with
+      | some p => if p == cur then acc else (start, p, ((out.push cur).push p).push p)
+      | none => acc
+  (segs.foldl step (none, (0, 0), #[])).2.2.toList
+
+-- The body: a start knot and eight segments, closed by its last curve; the fold: a start
+-- knot, two lines and the closing line.
+#guard (glyphKnots LeanPdf.Core.Write.Annots.noteGlyph.body).length == 25 &&
+  (glyphKnots LeanPdf.Core.Write.Annots.noteGlyph.body).head? ==
+    (glyphKnots LeanPdf.Core.Write.Annots.noteGlyph.body).getLast?
+#guard glyphKnots LeanPdf.Core.Write.Annots.noteGlyph.fold ==
+  [(19 / 2, 27 / 2), (19 / 2, 27 / 2), (19 / 2, 19 / 2), (19 / 2, 19 / 2),
+   (19 / 2, 19 / 2), (27 / 2, 19 / 2), (27 / 2, 19 / 2), (27 / 2, 19 / 2), (19 / 2, 27 / 2),
+   (19 / 2, 27 / 2)]
+#guard glyphKnots [.move 0 0, .curve 1 2 3 4 5 6, .close] ==
+  [(0, 0), (1, 2), (3, 4), (5, 6), (5, 6), (0, 0), (0, 0)]
+
+/-- A colour component in `[0, 1]` as a byte (rounded). -/
+def unitByte (v : Rat) : Nat := (v * 255 + 1 / 2).floor.toNat
+
+/-- The note glyph's outline and line colour (`noteGlyph.ink`) as `#rrggbb`. -/
+def noteInkHex : String :=
+  let (r, g, b) := LeanPdf.Core.Write.Annots.noteGlyph.ink
+  Marks.rgbHex (unitByte r, unitByte g, unitByte b)
+
+/-- The fill of a note's folded corner: its colour times `noteGlyph.foldShade` (as the saved
+appearance's `noteIcon`). -/
+def foldHex (c : Marks.Color) : String :=
+  let k := LeanPdf.Core.Write.Annots.noteGlyph.foldShade
+  let sh (n : Nat) : Nat := ((n : Rat) * k).floor.toNat
+  let (r, g, b) := c.rgb
+  Marks.rgbHex (sh r, sh g, sh b)
+
+#guard noteInkHex.toLower == "#3b3b44"
+#guard foldHex .yellow == Marks.rgbHex (Marks.Color.yellow.rgb.1 * 3 / 4,
+  Marks.Color.yellow.rgb.2.1 * 3 / 4, Marks.Color.yellow.rgb.2.2 * 3 / 4)
+
+/-- `v` moved into `[lo, hi]`. -/
+def clampTo (lo hi v : Rat) : Rat := max lo (min hi v)
+
+/-- The ends of the dashed leader line of a moved note icon (task 16.2/16.4, `Mark.iconMoved`):
+the point of the first quad `q` nearest to the icon box `ib`'s centre, and the point of `ib`
+nearest to that one (so the line runs between the facing edges, and has length zero when
+they touch). -/
+def leaderEnds (q ib : Box) : Pt × Pt :=
+  let c : Pt := ⟨(ib.llx + ib.urx) / 2, (ib.lly + ib.ury) / 2⟩
+  let a : Pt := ⟨clampTo q.llx q.urx c.x, clampTo q.lly q.ury c.y⟩
+  (a, ⟨clampTo ib.llx ib.urx a.x, clampTo ib.lly ib.ury a.y⟩)
+
+-- An icon above and right of the quad: from the quad's upper-right corner to the icon's
+-- lower-left one; an icon straight below: vertical, between the facing edges.
+#guard leaderEnds ⟨100, 700, 160, 710⟩ ⟨200, 750, 214, 764⟩ == (⟨160, 710⟩, ⟨200, 750⟩)
+#guard leaderEnds ⟨100, 700, 160, 710⟩ ⟨120, 600, 134, 614⟩ == (⟨127, 700⟩, ⟨127, 614⟩)
+
+/-- The canvas point of page point `p` on the page of slot `sl`. -/
+def Slot.pt (sl : Slot) (p : Pt) : Rat × Rat :=
+  let (x, y, _, _) := sl.rect ⟨p.x, p.y, p.x, p.y⟩
+  (x, y)
+
+/-- Draws the note icon (task 16.4) in the page-space icon box `ib` on the page of slot `sl`
+in colour `c`: `Core.Write.Annots.noteGlyph`, the geometry of the saved appearance, scaled
+to the box (`noteSide` page units) and mapped point by point through the page transform, so
+on a rotated page it turns with the page as the renderer turns the saved icon; drawn by
+`::leanpdf::noteIcon` with `-smooth raw` polygons (tags `tags note`). -/
+def drawNoteIcon (sl : Slot) (ib : Box) (c : Marks.Color) (tags : String) : App Unit := do
+  let g := LeanPdf.Core.Write.Annots.noteGlyph
+  let k := (ib.urx - ib.llx) / LeanPdf.Core.Write.Annots.noteSide
+  let at' (x y : Rat) : Rat × Rat := sl.pt ⟨ib.llx + x * k, ib.lly + y * k⟩
+  let flat (ps : List (Rat × Rat)) : String :=
+    " ".intercalate (ps.flatMap fun (x, y) => let (a, b) := at' x y; [num a, num b])
+  let lines := g.lines.flatMap fun (a, b) => [a, b]
+  let z := sl.vp.zoom * k
+  discard <| run ["::leanpdf::noteIcon", ".c", flat (glyphKnots g.body), flat (glyphKnots g.fold),
+    flat lines, c.hex, foldHex c, noteInkHex, num (max 1 (g.outline * z)),
+    num (max 1 (g.lineWidth * z)), s!"{tags} note"]
+
+/-- Draws the canvas items of note `m` on the page of slot `sl` (tags `tags`): the dashed
+quads it is anchored to, the dashed leader line from a moved icon to its first quad
+(`Mark.iconMoved`, task 16.4), and, when `icon` is set, its icon (`drawNoteIcon`) at `ib?`,
+its box in the page layout (`Store.screenIcons`, D26). -/
+def drawNote (sl : Slot) (m : Marks.Mark) (ib? : Option Box) (tags : String) (icon : Bool) :
+    App Unit := do
+  for q in m.quads do
+    let (x0, y0, x1, y1) := sl.rect q
+    discard <| run [".c", "create", "rectangle", toString x0.floor, toString y0.floor,
+      toString x1.ceil, toString y1.ceil, "-outline", "#c99a00", "-dash", "4 2",
+      "-width", "1", "-tags", tags]
+  if m.iconMoved then
+    if let (some q, some ib) := (m.quads.head?, ib?) then
+      let (a, b) := leaderEnds q ib
+      let (ax, ay) := sl.pt a
+      let (bx', by') := sl.pt b
+      discard <| run [".c", "create", "line", num ax, num ay, num bx', num by', "-fill",
+        "#c99a00", "-dash", "4 2", "-width", "1", "-tags", s!"{tags} leader"]
+  if icon then
+    if let some ib := ib? then drawNoteIcon sl ib m.color tags
+
 /-- Draws the canvas items of the marks of the page of slot `sl` (tag `mark`, task 9.4): note
-icons (`::leanpdf::noteIcon`, tag `note` and `mID`), the dashed quads a note is anchored to,
-and the outline of the selected mark (tag `marksel`). Highlight fills are pixels
-(`showPhoto`). -/
+icons (`drawNote`, tag `note` and `mID`; a saved note's icon is drawn by the renderer, a
+comment's by the viewer), the dashed quads a note is anchored to and its leader line, and the
+outline of the selected mark (tag `marksel`). Highlight fills are pixels (`showPhoto`). -/
 def drawMarks (s : State) (sl : Slot) : App Unit := do
   let bx := sl.vp.box
   let icons := s.marks.screenIcons bx sl.place.page
   for m in visibleMarks s sl.place.page do
     let tags := s!"mark m{m.id}"
     if m.isNote then
-      for q in m.quads do
-        let (x0, y0, x1, y1) := sl.rect q
-        discard <| run [".c", "create", "rectangle", toString x0.floor, toString y0.floor,
-          toString x1.ceil, toString y1.ceil, "-outline", "#c99a00", "-dash", "4 2",
-          "-width", "1", "-tags", tags]
-      if let some ib := (if s.marks.isSaved m.id && !s.marks.isComment m then none
-          else icons.get? m.id) then
-        let (x0, y0, x1, y1) := sl.rect ib
-        discard <| run ["::leanpdf::noteIcon", ".c", toString x0.floor, toString y0.floor,
-          toString x1.ceil, toString y1.ceil, m.color.hex, s!"{tags} note"]
+      drawNote sl m (icons.get? m.id) tags (!s.marks.isSaved m.id || s.marks.isComment m)
     if (!s.marks.isSaved m.id || (m.isFreeText && !s.paintsHelvetica)) &&
         (s.ftEdit.bind (·.id)) != some m.id then
       drawEditorMark s sl m tags
@@ -2818,9 +3066,11 @@ def Tint.over (a f p : Nat) : Nat := (f * a + p * (255 - a) + 127) / 255
 #guard (Tint.over 90 0x38 255, Tint.over 90 0x74 255, Tint.over 90 0xf2 255) == (185, 206, 250)
 #guard Tint.over 90 0xf2 0 < 90
 
-/-- The slots that get overlays: the pages with a photo and the current page (task 9.3). -/
+/-- The slots that get overlays: the pages with a photo or tiles (task 16.12) and the current
+page (task 9.3). -/
 def overlaySlots (s : State) : List Slot :=
-  s.slots.toList.filter fun sl => sl.place.page == s.page || s.hasPhoto sl.place.page
+  s.slots.toList.filter fun sl =>
+    sl.place.page == s.page || s.hasPhoto sl.place.page || s.hasTiles sl.place.page
 
 /-- Redraws the overlays of the pages on screen (`overlaySlots`): the marks' canvas items
 (`drawMarks`), all search hits (tag `hit`, the current one in orange), the selection (tag
@@ -2895,11 +3145,16 @@ def renderPage (doc : Doc) (p : Nat) (zoom : Rat) (rot : LeanPdf.Core.Doc.Rotati
 def keyOf (s : State) (sl : Slot) : View.Key :=
   ⟨s.gen, sl.place.page, sl.vp.zoom, s.rot⟩
 
-/-- The cached render result for `key` (and marks it used). -/
-def cached (st : IO.Ref State) (key : View.Key) : App (Option (Except Error Clip.Image)) := do
+/-- The cached render result for the render key `key` (a page or a tile; marks it used). -/
+def cachedR (st : IO.Ref State) (key : View.RenderKey) :
+    App (Option (Except Error Clip.Image)) := do
   let (hit, cache) := (← App.getRef st).cache.find? key
   App.modifyRef st ({ · with cache })
   return hit
+
+/-- The cached render result for page `key` (and marks it used). -/
+def cached (st : IO.Ref State) (key : View.Key) : App (Option (Except Error Clip.Image)) :=
+  cachedR st (.page key)
 
 
 /-- Starts rendering `key`: queued for the document worker with priority `prio` when it can
@@ -2940,7 +3195,7 @@ def submit (st : IO.Ref State) (doc : Doc) (key : View.Key) (prio : Nat := 1) : 
       App.modifyRef st ({ · with budgetWait := true })
       return
     | .refuse =>
-      App.modifyRef st fun s => { s with cache := s.cache.insert key (.error (.limitExceeded .imagePixels)) }
+      App.modifyRef st fun s => { s with cache := s.cache.insert (.page key) (.error (.limitExceeded .imagePixels)) }
       return
   let start ← App.monoNanosNow
   let (task, id) ← renderTask st doc key prio
@@ -2983,24 +3238,28 @@ def finish (st : IO.Ref State) (j : Job) : App RenderOut := do
   | some (r, ns) =>
     if j.key.gen == (← App.getRef st).gen then
       let w := if j.id.isSome then 1 else 0
-      App.modifyRef st fun s => { s with cache := s.cache.insert j.key r, renderNs := s.renderNs + ns,
+      App.modifyRef st fun s => { s with cache := s.cache.insert (.page j.key) r, renderNs := s.renderNs + ns,
                                          renders := s.renders + 1, workerRenders := s.workerRenders + w,
                                          workerNs := s.workerNs + w * ns }
     return some (r, ns)
 
 /-- Cancels the worker renders whose result would be dropped (task 12.2c): pages of another
-document generation or now laid out at another zoom or rotation, thumbnails of another
-generation or rotation. Queued ones are dropped; a running one is killed after
-`Worker.ClientApp.SessionConfig.preemptMs`. -/
+document generation or now laid out at another zoom or rotation (or tiled, task 16.12), tiles
+of another layout, thumbnails of another generation or rotation. Queued ones are dropped; a
+running one is killed after `Worker.ClientApp.SessionConfig.preemptMs`. Tiles the view no
+longer keeps are cancelled by `tileView`. -/
 def cancelStale (st : IO.Ref State) : App Unit := do
   let s ← App.getRef st
   let some ses := s.worker | return
+  let staleKey (k : View.Key) : Bool := k.gen != s.gen || (match slotOf s k.page with
+    | some sl => keyOf s sl != k
+    | none => false)
   for j in s.jobs do
     if let some id := j.id then
-      let stale := j.key.gen != s.gen || (match slotOf s j.key.page with
-        | some sl => keyOf s sl != j.key
-        | none => false)
-      if stale then ses.cancel id
+      if staleKey j.key || s.isTiled j.key.page then ses.cancel id
+  for j in s.tileJobs do
+    if let some id := j.id then
+      if staleKey j.key.key || !s.isTiled j.key.key.page then ses.cancel id
   for j in s.thJobs do
     if let some id := j.id then
       if j.key.gen != s.gen || j.key.rot != s.rot then ses.cancel id
@@ -3070,12 +3329,58 @@ def dropPhoto (st : IO.Ref State) (p : Nat) : App Unit := do
           | .ok _ => false) then
         dropPhotoOnly st q
 
-/-- Removes every page photo and page item from the canvas (task 9.3) and releases their
+/-! ### Tiles on the canvas (task 16.12) -/
+
+/-- Name of the Tk photo of tile `k` (`::leanpdf::tP_C_R`; one layout has one zoom per page,
+and a new layout deletes every tile, `clearTiles`). -/
+def tilePhoto (k : TileKey) : String := s!"::leanpdf::t{k.key.page}_{k.col}_{k.row}"
+
+/-- The canvas tag of tile `k`'s item (`tP_C_R`); its items also carry `tile` and `pP`. -/
+def tileTag (k : TileKey) : String := s!"t{k.key.page}_{k.col}_{k.row}"
+
+/-- Removes tile `k` from the canvas — its items, its photo and its entry — without releasing
+its reservation (already released when it was evicted, `photoAdmit`). -/
+def dropTileOnly (st : IO.Ref State) (k : TileKey) : App Unit := do
+  let s ← App.getRef st
+  if let some ts := s.tiles.find? (·.key == k) then
+    discard <| run [".c", "delete", tileTag k]
+    if let .ok _ := ts.res then
+      try discard <| run ["image", "delete", tilePhoto k] catch _ => pure ()
+    App.modifyRef st fun s => { s with tiles := s.tiles.filter (·.key != k) }
+
+/-- Removes tile `k` from the canvas and releases its photo reservation (a tile the view no
+longer keeps). -/
+def dropTile (st : IO.Ref State) (k : TileKey) : App Unit := do
+  dropTileOnly st k
+  discard <| photoUnreserve st (tilePhoto k)
+
+/-- Cancels the tile render `j` while it is still queued for the document worker. A tile the
+worker already runs is left to finish (its result goes to the cache): a tile takes
+milliseconds once its page is prepared, and cancelling a running request kills the worker
+after `preemptMs` — with the prepared page the next tiles of the view need. Renders of another
+zoom, rotation or document are cancelled outright by `cancelStale`. -/
+def cancelQueuedTile (ses : Worker.ClientApp.Session) (j : TileJob) : App Unit := do
+  let some id := j.id | return
+  if (← App.getRef ses.state).queue.any (·.id == id) then ses.cancel id
+
+/-- Removes every tile from the canvas and releases their reservations; the queued renders are
+cancelled (`cancelQueuedTile`; a new layout, Close). Results still go to the cache when they
+are for the open document (`finishTile`). -/
+def clearTiles (st : IO.Ref State) : App Unit := do
+  let s ← App.getRef st
+  for ts in s.tiles do dropTile st ts.key
+  discard <| run [".c", "delete", "tile"]
+  if let some ses := s.worker then
+    for j in s.tileJobs do cancelQueuedTile ses j
+  App.modifyRef st ({ · with tiles := #[], tileWant := [], tileT0 := none })
+
+/-- Removes every page photo, tile and page item from the canvas (task 9.3) and releases their
 reservations. -/
 def clearPages (st : IO.Ref State) : App Unit := do
   for (p, _) in (← App.getRef st).photos do
     try discard <| run ["image", "delete", photoOf p] catch _ => pure ()
     discard <| photoUnreserve st (photoOf p)
+  clearTiles st
   discard <| run [".c", "delete", "pageframe", "pimg", "perr", "pwait"]
   App.modifyRef st ({ · with photos := #[], photoDeferred := [] })
 
@@ -3119,7 +3424,10 @@ def showPhoto (st : IO.Ref State) (sl : Slot) (res : Except Error Clip.Image) : 
       ((s.photos.toList.map (·.1)).filter fun q => q != p && q != s.page && !vis.contains q)
         |>.mergeSort fun a b => dist a ≥ dist b
     let bytes := Budget.photoBytes img.w img.h
-    match ← photoAdmit st (photoOf p) bytes false (cands.map photoOf) with
+    -- Task 16.12: a page in view may also evict ring tiles (tiles outside the visible band).
+    let ring : List TileKey := if !visible then [] else
+      (s.tiles.toList.filter fun t => !t.visible && t.res.toBool).map (·.key)
+    match ← photoAdmit st (photoOf p) bytes false (cands.map photoOf ++ ring.map tilePhoto) with
     | none =>
       App.modifyRef st fun s => { s with photoRefused := s.photoRefused + 1,
                                          photoDeferred := p :: s.photoDeferred.filter (· != p) }
@@ -3141,6 +3449,8 @@ def showPhoto (st : IO.Ref State) (sl : Slot) (res : Except Error Clip.Image) : 
     | some evicted =>
       for q in cands do
         if evicted.contains (photoOf q) then dropPhotoOnly st q
+      for k in ring do
+        if evicted.contains (tilePhoto k) then dropTileOnly st k
     let s ← App.getRef st
     if !s.hasPhoto p then
       discard <| run ["image", "create", "photo", photoOf p]
@@ -3183,9 +3493,10 @@ def setMirror (st : IO.Ref State) (sl : Slot) : App Unit :=
              shownRot := sl.vp.rot }
 
 /-- The status line for the current page: file, page, zoom, rotation, image size, `how` it
-was obtained (render time, "from cache", "rendering…"), notes (zoom limited, cropped), the
-view mode (task 9.3), the open file's flags (task 22.4, `State.flagNote`) and the open notes;
-or the page's render error. -/
+was obtained (render time, "from cache", "rendering…"; for a tiled page what its tiles are
+doing, task 16.12), the crop note, the view mode (task 9.3), the open file's flags (task 22.4,
+`State.flagNote`) and the open notes; or the page's render error. Task 16.12 (Decisions 16.8
+(g)): the zoom shown is the real one — the "zoom limited" note is gone. -/
 def showStatus (st : IO.Ref State) (how : String) : App Unit := do
   -- Task 21.5c: a worker found dead and replaced between requests: its stop reason stays in
   -- the status line (`State.workerStopNote`) until the next one or another document.
@@ -3204,13 +3515,11 @@ def showStatus (st : IO.Ref State) (how : String) : App Unit := do
     let (w, h) := match r with
       | some (.ok img) => (img.w, img.h)
       | _ => (sl.place.w, sl.place.h)
-    let how := if r.isSome then how else "rendering..."
+    let how := if r.isSome || vp.tiled then how else "rendering..."
     let pct := match s.zoomSel.mode with
-      | some (.scale p) => if vp.capped then View.zoomPct vp.zoom s.scaling else p
+      | some (.scale p) => p
       | _ => View.zoomPct vp.zoom s.scaling
-    let notes := (if vp.capped then
-        s!"; zoom limited to {Budget.ceilings.pagePixels / 1048576} Mpx per page" else "") ++
-      (if vp.cropped then s!"; cropped to {limits.maxPageSide} px per side" else "")
+    let notes := if vp.cropped then s!"; cropped to {limits.maxPageSide} px per side" else ""
     setStatus s!"{path}: {page}, {pct}% ({modeName s.zoomSel}), \
       rotation {View.rotDeg s.rot}, {w}x{h} px, {how}{notes}{modeNote s}{s.flagNote}{s.openNote}{s.workerStopNote}"
 
@@ -3245,6 +3554,304 @@ def viewBand (s : State) : App (Option (Nat × Nat × Nat × Nat)) := do
   let px (f : Rat) (r : Nat) : Nat := (f * (r : Rat) + 1 / 2).floor.toNat
   return some (px a s.regionH, px b s.regionH, px xa s.regionW, px xb s.regionW)
 
+/-! ## Deep zoom: the tiles of the view (task 16.12, issue #38; Decisions 16.8)
+
+A tiled page (`ViewParams.tiled`: its whole image would exceed `Budget.Ceilings.pagePixels`)
+is laid out at the real zoom and never rendered whole. Its white frame (`buildCanvas`) shows
+while its tiles arrive (Decisions 16.8 (c): a Tk photo cannot be scaled without a full-size
+copy, so there is no backdrop). `tileView` decides, after every view change, which tiles the
+view keeps (`View.viewTiles`: the visible band of every tiled page in view, the current page
+first, then the one-tile rings, within the photo budget of the **whole view**), drops the
+others and starts their renders through the document worker's region requests; `pollTiles`
+shows the results. Tiles live in the render cache (`View.RenderKey.tile`) and in the photo
+pool (`photoAdmit`); their highlights are multiplied in per tile (`Marks.compositeAt`), and
+everything drawn from page coordinates (selection, hits, notes, links) follows the real zoom
+unchanged. -/
+
+/-- Schedules a `poll` event while renders (pages, thumbnails, tiles) are running (task 8.8). -/
+def ensurePoll (st : IO.Ref State) : App Unit := do
+  let s ← App.getRef st
+  if (!s.jobs.isEmpty || !s.thJobs.isEmpty || !s.tileJobs.isEmpty || s.budgetWait) &&
+      !s.pollQueued then
+    App.modifyRef st ({ · with pollQueued := true })
+    discard <| run ["after", toString pollMs, "::leanpdf::emit poll"]
+
+/-- Most tile renders in flight at once (task 16.12): the document worker answers one request
+at a time, so a few queued keep it busy while the view can still move away from them; without
+a worker each runs on its own thread here, so fewer. -/
+def maxTileJobs (worker : Bool) : Nat := if worker then 8 else 2
+
+/-- The tiled pages in the view band `(top, bottom, left, right)` (scroll-region pixels, as
+`viewBand`), the current page first: each with its image size and its band
+(`View.pageBand`), when the band meets it. -/
+def tiledInView (s : State) (band : Nat × Nat × Nat × Nat) : List View.TiledPage :=
+  let (top, bot, left, right) := band
+  let tps := s.slots.toList.filterMap fun sl =>
+    if !sl.vp.tiled then none
+    else
+      let pl := sl.place
+      let tp : View.TiledPage :=
+        ⟨pl.page, pl.w, pl.h, View.pageBand pl left top (right - left) (bot - top)⟩
+      if tp.visibleCount > 0 then some tp else none
+  tps.filter (·.page == s.page) ++ tps.filter (·.page != s.page)
+
+/-- **The photo budget of the view's tiles** (`View.viewTiles`' budget): the page photos' room
+of the photo pool (`photoPoolBytes` less `thumbReserve`) less the reservations that stay — the
+thumbnails' and the photos of the pages in view `vis` (and the current page). Tiles and photos
+of pages out of view may be evicted for tiles, so they do not count. -/
+def tileBudget (s : State) (vis : List Nat) : Nat :=
+  let limit := s.photoPool.ceiling - Budget.ceilings.thumbReserve
+  let evictable (n : String) : Bool :=
+    s.tiles.any (tilePhoto ·.key == n) ||
+      s.photos.any fun (p, _) => photoOf p == n && !vis.contains p && p != s.page
+  limit - s.photoTix.foldl (fun a (n, t) => if evictable n then a else a + t.bytes) 0
+
+/-- The key of tile `t` of the page in slot `sl`. -/
+def tileKeyOf (s : State) (sl : Slot) (t : View.Tile) : TileKey := ⟨keyOf s sl, t.col, t.row⟩
+
+/-- The tiles the view keeps (`State.tileWant`) that are not on the canvas yet: only those in
+the visible band when `visibleOnly`, only page `page`'s when given. -/
+def State.tilesMissing (s : State) (visibleOnly : Bool) (page : Option Nat := none) :
+    List TileKey :=
+  (s.tileWant.filter fun (k, _, v) => (v || !visibleOnly) && page.all (· == k.key.page) &&
+    !s.tiles.any (·.key == k)).map (·.1)
+
+/-- Starts rendering tile `k` (its rectangle `t`, priority `prio`): a region request to the
+document worker (`Worker.ClientApp.Session.submitRegion`; a window the protocol refuses gives
+an error at once), else the core's `Region.renderDocPageRegion` on a dedicated thread here,
+with the substitute fonts and the layers state of the pages (`renderTask`). -/
+def tileTask (st : IO.Ref State) (doc : Doc) (k : TileKey) (t : View.Tile) (prio : Nat) :
+    App (Task RenderOut × Option Nat) := do
+  let s ← App.getRef st
+  if let some (ses, src) ← workerFor st doc then
+    match ← ses.submitRegion src k.key.page k.key.zoom (Worker.rotationToNat k.key.rot) s.oc
+        t.x t.y t.w t.h prio with
+    | some (id, task) => return (task.map (sync := true) (outOfReply ses.cfg.deadlineMs), some id)
+    | none =>
+      return (Task.pure (some (.error (workerErr "the tile's window was refused"), 0)), none)
+  let d := s.view.getD doc
+  let subst := s.subst
+  let oc := s.oc
+  let task ← App.asTask (dedicated := true) do
+    let t0 ← App.monoNanosNow
+    let r ← match d.pages[k.key.page]? with
+      | some page => App.lazy fun _ =>
+          (LeanPdf.Core.Raster.Region.renderDocPageRegion limits d page k.key.zoom k.key.rot
+            (LeanPdf.Core.Filter.Budget.init limits) t.x t.y t.w t.h (subst := subst)
+            (oc := oc)).1
+      | none => pure (.error (.malformed 0 "page index out of range"))
+    let t1 ← App.monoNanosNow
+    return (r, t1 - t0)
+  let out : Except IO.Error (Except Error Clip.Image × Nat) → RenderOut
+    | .ok v => some v
+    | .error e => some (.error (.malformed 0 s!"render failed: {e}"), 0)
+  return (task.map (sync := true) out, none)
+
+/-- Starts rendering tile `k` unless it is running (`tileTask`), after reserving its work in
+the pool (`Worker.ClientApp.regionOp`: never refused, `region_fits_pool`); without room it
+waits (`budgetWait`: `poll` asks again after a release). Whether it started. -/
+def submitTile (st : IO.Ref State) (doc : Doc) (k : TileKey) (t : View.Tile) (prio : Nat) :
+    App Bool := do
+  let s ← App.getRef st
+  if s.tileJobs.any (·.key == k) then return false
+  let ticket ← match ← admit st (Worker.ClientApp.regionOp t.w t.h) with
+    | .reserved tk _ _ => pure tk
+    | .wait =>
+      App.modifyRef st ({ · with budgetWait := true })
+      return false
+    | .refuse =>
+      App.modifyRef st fun s =>
+        { s with cache := s.cache.insert k.render (.error (.limitExceeded .imagePixels)) }
+      return false
+  let start ← App.monoNanosNow
+  let (task, id) ← tileTask st doc k t prio
+  App.modifyRef st fun s => { s with tileJobs := s.tileJobs.push ⟨k, t, start, task, id, some ticket⟩ }
+  return true
+
+/-- Takes the finished tile job `j` out of `tileJobs` (releasing its work reservation) and
+returns its result; the result goes into the render cache when it is for the open document. A
+cancelled worker request gives `none`. -/
+def finishTile (st : IO.Ref State) (j : TileJob) : App RenderOut := do
+  releaseTicket st j.ticket
+  App.modifyRef st fun s => { s with tileJobs := s.tileJobs.filter (·.key != j.key) }
+  match j.task.get with
+  | none =>
+    App.modifyRef st fun s => { s with tilesCancelled := s.tilesCancelled + 1 }
+    return none
+  | some (r, ns) =>
+    if j.key.key.gen == (← App.getRef st).gen then
+      App.modifyRef st fun s => { s with cache := s.cache.insert j.key.render r,
+                                         tileRenders := s.tileRenders + 1, tileNs := s.tileNs + ns }
+    return some (r, ns)
+
+/-- **Shows tile `k`** (rectangle `t`, in the visible band when `visible`) of the page in slot
+`sl`: the image, with the page's highlights multiplied in at the tile's offset
+(`Marks.compositeAt`: the same pixels as on the whole page), in photo `tilePhoto k` on canvas
+item `tile pP tP_C_R` at the tile's place, just above the page frame and below the overlays.
+The photo is reserved first (`photoAdmit`), evicting tiles the view no longer keeps and the
+photos of pages out of view (`vis`: the pages in view); a tile that still does not fit is
+recorded without a photo (counted in `photoRefused`). An error is written into the tile's
+rectangle. -/
+def showTile (st : IO.Ref State) (sl : Slot) (k : TileKey) (t : View.Tile) (visible : Bool)
+    (res : Except Error Clip.Image) (vis : List Nat) : App Unit := do
+  let p := sl.place.page
+  let s ← App.getRef st
+  if s.tiles.any (·.key == k) then return
+  let x := sl.place.x + t.x
+  let y := sl.place.y + t.y
+  match res with
+  | .ok img =>
+    let cands := (s.photos.toList.map (·.1)).filter fun q => q != s.page && !vis.contains q
+    let stale := (s.tiles.toList.filter fun u => !s.tileWant.any (·.1 == u.key)).map (·.key)
+    match ← photoAdmit st (tilePhoto k) (Budget.photoBytes img.w img.h) false
+        (stale.map tilePhoto ++ cands.map photoOf) with
+    | none =>
+      App.modifyRef st fun s => { s with photoRefused := s.photoRefused + 1,
+                                         tiles := s.tiles.push ⟨k, t, .error photoRefusal, visible⟩ }
+    | some evicted =>
+      for u in stale do
+        if evicted.contains (tilePhoto u) then dropTileOnly st u
+      for q in cands do
+        if evicted.contains (photoOf q) then dropPhotoOnly st q
+      discard <| run ["image", "create", "photo", tilePhoto k]
+      discard <| run [".c", "create", "image", toString x, toString y, "-anchor", "nw",
+        "-image", tilePhoto k, "-tags", s!"tile p{p} {tileTag k}"]
+      discard <| run [".c", "lower", tileTag k]
+      discard <| run [".c", "lower", "pageframe"]
+      let s ← App.getRef st
+      photoPut (tilePhoto k) img.w.toUInt32 img.h.toUInt32
+        (Marks.compositeAt sl.vp.zoom sl.vp.rot sl.vp.box t.x t.y img.w img.h img.data
+          (drawnMarks s p))
+      App.modifyRef st fun s => { s with tiles := s.tiles.push ⟨k, t, .ok img, visible⟩,
+                                         tilesPut := s.tilesPut + 1 }
+  | .error e =>
+    discard <| run [".c", "create", "text", toString (x + t.w / 2), toString (y + t.h / 2),
+      "-text", s!"page {p + 1}: cannot render: {pageErr e}", "-width",
+      toString (max 40 (t.w - 20)), "-fill", "#5b5b66", "-justify", "center",
+      "-tags", s!"perr tile p{p} {tileTag k}"]
+    discard <| run [".c", "lower", tileTag k]
+    discard <| run [".c", "lower", "pageframe"]
+    App.modifyRef st fun s => { s with tiles := s.tiles.push ⟨k, t, .error (pageErr e), visible⟩ }
+
+/-- The pages with tiles on the canvas. -/
+def tilePages (s : State) : List Nat :=
+  (s.tiles.toList.map (·.key.key.page)).eraseDups
+
+/-- **The tiles of the view** (task 16.12; Decisions 16.8 (b), (f)). For the tiled pages in
+the view band (`tiledInView`, the current page first) the tiles `View.viewTiles` keeps within
+the photo budget of the whole view (`tileBudget`): the visible tiles first, then the one-tile
+rings, as far as they fit — the ring is budgeted per view, not per page, so a large canvas or a
+view across two tiled pages loses ring tiles first. Tiles the view no longer keeps are removed
+(their photos released, their images kept in the render cache) and their queued worker
+requests cancelled (`cancelQueuedTile`); kept tiles without a photo come from the render cache
+at once, else are rendered (`submitTile`, in the order of `View.viewTiles`: the current page's
+visible tiles first; visible tiles with priority 1, the rings 2 — never 0, because the worker
+preempts a running priority-0 request for a newer one, which would kill the worker with the
+prepared page every tile of the view shares; at most `maxTileJobs` in flight). `pollTiles`
+shows the renders as they finish. -/
+def tileView (st : IO.Ref State) : App Unit := do
+  let s ← App.getRef st
+  let some doc := s.doc | return
+  if s.shown.isNone then return
+  let some band ← viewBand s | return
+  let tps := tiledInView s band
+  if tps.isEmpty && s.tiles.isEmpty && s.tileJobs.isEmpty && s.tileWant.isEmpty then return
+  let vis ← inView s
+  let sel := View.viewTiles tps (tileBudget s vis)
+  let visKeys := (View.viewVisible tps).map fun (p, t) => (p, t.col, t.row)
+  let want : List (TileKey × View.Tile × Bool) := sel.filterMap fun (p, t) =>
+    (slotOf s p).map fun sl => (tileKeyOf s sl t, t, visKeys.contains (p, t.col, t.row))
+  let before := tilePages s
+  App.modifyRef st ({ · with tileWant := want })
+  for ts in s.tiles do
+    if !want.any (·.1 == ts.key) then dropTile st ts.key
+  let mark (ts : TileShown) : TileShown :=
+    { ts with visible := (want.find? (·.1 == ts.key)).elim ts.visible (·.2.2) }
+  App.modifyRef st fun s => { s with tiles := s.tiles.map mark }
+  if let some ses := s.worker then
+    for j in s.tileJobs do
+      if !want.any (·.1 == j.key) then cancelQueuedTile ses j
+  for (k, t, v) in want do
+    let s ← App.getRef st
+    if s.tiles.any (·.key == k) then continue
+    let some sl := slotOf s k.key.page | continue
+    match ← cachedR st k.render with
+    | some r => showTile st sl k t v r vis
+    | none =>
+      let prio := if v then 1 else 2
+      match s.tileJobs.find? (·.key == k), s.worker with
+      | some j, some ses => if let some id := j.id then ses.raise id prio
+      | some _, none => pure ()
+      | none, _ =>
+        if s.tileJobs.size < maxTileJobs s.worker.isSome then
+          if k.key.page == s.page && v && s.tileT0.isNone then
+            let now ← App.monoNanosNow
+            App.modifyRef st ({ · with tileT0 := some now })
+          discard <| submitTile st doc k t prio
+  let s ← App.getRef st
+  if (tilePages s).any (!before.contains ·) then drawOverlay st
+  ensurePoll st
+
+/-- When the current page's visible tiles have all arrived after some were rendered
+(`tileT0`), the status line says how long that took. -/
+def tileStatus (st : IO.Ref State) : App Unit := do
+  let s ← App.getRef st
+  let some t0 := s.tileT0 | return
+  if !s.isTiled s.page || !(s.tilesMissing true (some s.page)).isEmpty then return
+  let now ← App.monoNanosNow
+  App.modifyRef st ({ · with tileT0 := none })
+  let n := (s.tiles.filter fun t => t.key.key.page == s.page && t.visible).size
+  showStatus st s!"{n} tiles rendered in {formatMs (now - t0)} ms"
+
+/-- Takes the finished tile renders (`finishTile`, into the render cache) and shows those the
+view still keeps (`showTile`); the status line follows (`tileStatus`). Whether a tile was
+shown. -/
+def pollTiles (st : IO.Ref State) : App Bool := do
+  let done ← App.filterM (← App.getRef st).tileJobs (App.hasFinished ·.task)
+  if done.isEmpty then return false
+  let s0 ← App.getRef st
+  let vis ← inView s0
+  let before := tilePages s0
+  let mut shown := false
+  for j in done do
+    if let some (r, _) ← finishTile st j then
+      let s ← App.getRef st
+      if let some (_, t, v) := s.tileWant.find? (·.1 == j.key) then
+        if let some sl := slotOf s j.key.key.page then
+          if tileKeyOf s sl t == j.key && !s.tiles.any (·.key == j.key) then
+            showTile st sl j.key t v r vis
+            shown := true
+  if shown then
+    let s ← App.getRef st
+    if (tilePages s).any (!before.contains ·) then drawOverlay st
+    tileStatus st
+  return shown
+
+/-- Waits for the tiles the view keeps (task 16.12; `refresh`, `settle`): shows finished
+renders (`pollTiles`) and starts more (`tileView`) until none is missing — only the visible
+ones unless `all` — or `wait` ms have passed (`none`: until done; also when nothing is left to
+wait for, e.g. the work pool is held by page renders). -/
+def waitTiles (st : IO.Ref State) (wait : Option Nat) (all : Bool) : App Unit := do
+  let t0 ← App.monoNanosNow
+  for _ in [0:100000] do
+    discard <| pollTiles st
+    if ((← App.getRef st).tilesMissing (!all)).isEmpty then break
+    tileView st
+    let s ← App.getRef st
+    if (s.tilesMissing (!all)).isEmpty then break
+    let some j := s.tileJobs[0]? | break
+    match wait with
+    | none => discard <| App.wait j.task
+    | some ms =>
+      if (← App.monoNanosNow) - t0 ≥ ms * 1000000 then break
+      App.sleep 1
+
+/-- The status text of a tiled current page: how many of its visible tiles are shown. -/
+def tileHow (s : State) : String :=
+  let n := (s.tiles.filter fun t => t.key.key.page == s.page && t.visible).size
+  let m := (s.tilesMissing true (some s.page)).length
+  if m == 0 then s!"{n} tiles" else s!"rendering tiles ({n} of {n + m})"
+
 /-- The pages to show for the view (`View.wantedPages`: visible, and one more each side) that
 have no photo yet, nearest to the current page first; neighbours deferred for lack of photo
 room (task 12.3b) are left out until a photo is released. -/
@@ -3255,7 +3862,8 @@ def missingPages (st : IO.Ref State) : App (List Nat) := do
   -- Task 12.3b: neighbours whose photo did not fit wait for a release (`photoDeferred`).
   let vis := View.visiblePages s.places top bot
   let miss := (View.wantedPages s.places top bot).filter fun p =>
-    !s.hasPhoto p && (!s.photoDeferred.contains p || vis.contains p || p == s.page)
+    !s.hasPhoto p && !s.isTiled p &&
+      (!s.photoDeferred.contains p || vis.contains p || p == s.page)
   let d (p : Nat) : Nat := if p ≥ s.page then p - s.page else s.page - p
   return miss.mergeSort fun a b => d a ≤ d b
 
@@ -3277,7 +3885,7 @@ def place (st : IO.Ref State) (want : List Nat) (j : Job) (r : Except Error Clip
     (ns : Nat) : App Bool := do
   let s ← App.getRef st
   let p := j.key.page
-  let stale := j.key.gen != s.gen || (match slotOf s p with
+  let stale := j.key.gen != s.gen || s.isTiled p || (match slotOf s p with
     | some sl => keyOf s sl != j.key
     | none => false)
   if stale then
@@ -3290,13 +3898,6 @@ def place (st : IO.Ref State) (want : List Nat) (j : Job) (r : Except Error Clip
   discard <| run ["set", s!"::leanpdf::ttd({p})", formatMs (t - j.start)]
   if p == s.page then showStatus st s!"rendered in {formatMs ns} ms"
   return true
-
-/-- Schedules a `poll` event while renders are running (task 8.8). -/
-def ensurePoll (st : IO.Ref State) : App Unit := do
-  let s ← App.getRef st
-  if (!s.jobs.isEmpty || !s.thJobs.isEmpty || s.budgetWait) && !s.pollQueued then
-    App.modifyRef st ({ · with pollQueued := true })
-    discard <| run ["after", toString pollMs, "::leanpdf::emit poll"]
 
 /-- Shows pages that must be on screen now (task 8.8: the current page, in the page scroll
 mode its spread; the smoke tests' `settle`): from the cache at once, else rendered by
@@ -3313,7 +3914,7 @@ def showNow (st : IO.Ref State) (pages : List Nat) (wait : Option Nat) : App Uni
     for p in pages do
       let s ← App.getRef st
       let some sl := slotOf s p | continue
-      if s.hasPhoto p then continue
+      if s.hasPhoto p || s.isTiled p then continue
       let key := keyOf s sl
       match ← cached st key with
       | some r =>
@@ -3344,14 +3945,15 @@ def showNow (st : IO.Ref State) (pages : List Nat) (wait : Option Nat) : App Uni
   let s ← App.getRef st
   for p in pages do
     if let some sl := slotOf s p then
-      if !s.hasPhoto p then showWaiting sl
+      if !s.hasPhoto p && !sl.vp.tiled then showWaiting sl
   ensurePoll st
 
 /-- After the view moved (task 9.3): in the vertical modes the current page becomes the page
 under the window centre (`View.pageAt`), unless the view is still where the viewer put it
 (`ownTop`); photos of pages no longer wanted (`View.wantedPages`) are deleted, which bounds the
 memory Tk holds; missing pages are rendered one per event-loop turn (`renderMore`), so the
-window stays responsive and shows the white page frames meanwhile. -/
+window stays responsive and shows the white page frames meanwhile. Task 16.12: the tiles of the
+view follow (`tileView`: new ones asked for, those that left band and ring dropped). -/
 def viewChanged (st : IO.Ref State) : App Unit := do
   let s ← App.getRef st
   if s.doc.isNone || s.shown.isNone || s.slots.isEmpty then return
@@ -3369,9 +3971,10 @@ def viewChanged (st : IO.Ref State) : App Unit := do
       dropped := true
   if dropped then drawOverlay st
   let s ← App.getRef st
-  if !s.renderQueued && want.any (!s.hasPhoto ·) then
+  if !s.renderQueued && want.any (fun p => !s.hasPhoto p && !s.isTiled p) then
     App.modifyRef st ({ · with renderQueued := true })
     discard <| run ["after", "1", "::leanpdf::emit renderMore"]
+  tileView st
 
 /-- Shows the missing pages in view and their neighbours (`missingPages`, nearest to the
 current page first; task 9.3): cached ones at once, the others get a placeholder and a
@@ -3593,13 +4196,15 @@ def syncThumbs (st : IO.Ref State) : App Unit := do
   else if s.thMarked != some s.page then markThumb st
 
 /-- Handles `poll` (task 8.8, every `pollMs` while renders run): takes the finished renders
-(`finish`, into the cache), shows those still wanted (`place`), starts more (`renderMore`). -/
+(`finish`, into the cache), shows those still wanted (`place`), starts more (`renderMore`);
+task 16.12: likewise the tiles (`pollTiles`, then `tileView` for the next ones). -/
 def poll (st : IO.Ref State) : App Unit := do
   App.modifyRef st ({ · with pollQueued := false })
   cancelStale st
   sweepSide st
-  -- Task 12.3: a page that waited for the pool is asked for again.
-  if (← App.getRef st).budgetWait then
+  -- Task 12.3: a page (or tile) that waited for the pool is asked for again.
+  let waited := (← App.getRef st).budgetWait
+  if waited then
     App.modifyRef st ({ · with budgetWait := false })
     if (← App.getRef st).doc.isSome then renderMore st
   let done ← App.filterM (← App.getRef st).jobs (App.hasFinished ·.task)
@@ -3611,13 +4216,17 @@ def poll (st : IO.Ref State) : App Unit := do
         if ← place st want j r ns then shown := true
     if shown then drawOverlay st
     if (← App.getRef st).doc.isSome then renderMore st
+  -- Task 16.12: finished tiles shown, the next ones started.
+  let tilesDone := (← App.filterM (← App.getRef st).tileJobs (App.hasFinished ·.task)).size
+  discard <| pollTiles st
+  if tilesDone > 0 || waited then tileView st
   -- Thumbnails (task 9.r9): finished ones shown, more started while page renders leave room.
   thumbPoll st
   thumbView st
   ensurePoll st
 
 /-- Renders every missing page now and waits for every running render (smoke tests and
-benchmarks). -/
+benchmarks); task 16.12: also every tile the view keeps (`waitTiles`). -/
 def settle (st : IO.Ref State) : App Unit := do
   cancelStale st
   viewChanged st
@@ -3629,6 +4238,8 @@ def settle (st : IO.Ref State) : App Unit := do
     match ← missingPages st with
     | [] => break
     | miss => showNow st miss none
+  tileView st
+  waitTiles st none true
   drawOverlay st
 
 /-- Applies the pending scroll (`State.pending`) to the current layout. In the page scroll mode
@@ -3726,9 +4337,18 @@ def refresh (st : IO.Ref State) : App Unit := do
     showNow st now s.syncWaitMs
     applyScroll st
     viewChanged st
+    -- Task 16.12: a tiled current page waits for its visible tiles at most `syncWaitMs` (smoke
+    -- mode: for every tile the view keeps, after the scroll), as a page waits for its render.
+    let tileRenders0 := (← App.getRef st).tileRenders
+    if sl.vp.tiled then waitTiles st s.syncWaitMs s.syncWaitMs.isNone
     drawOverlay st
     let s ← App.getRef st
-    if had || (s.hasPhoto s.page && s.renders == renders0) then showStatus st "from cache"
+    if s.isTiled s.page then
+      -- `tileStatus` already said how long rendered tiles took.
+      if s.tileT0.isSome || s.tileRenders == tileRenders0 then
+        showStatus st (if s.tileRenders == tileRenders0 && (s.tilesMissing true (some s.page)).isEmpty
+          then s!"{tileHow s} from cache" else tileHow s)
+    else if had || (s.hasPhoto s.page && s.renders == renders0) then showStatus st "from cache"
     else if !s.hasPhoto s.page then showStatus st "rendering..."
     let s ← App.getRef st
     if s.scroll == .page && View.nextPage s.spread s.pageCount s.page != s.page then
@@ -3744,13 +4364,19 @@ def refresh (st : IO.Ref State) : App Unit := do
     clearPages st
 
 /-- Shows the page images again with the marks of each page multiplied in, and redraws the
-overlays (after a mark was added, removed or recoloured; task 9.4). -/
+overlays (after a mark was added, removed or recoloured; task 9.4); task 16.12: the tiles too,
+each with the marks at its offset (`Marks.compositeAt`). -/
 def repaint (st : IO.Ref State) : App Unit := do
   let s ← App.getRef st
   for (p, r) in s.photos do
     if let (.ok img, some sl) := (r, slotOf s p) then
       photoPut (photoOf p) img.w.toUInt32 img.h.toUInt32
         (Marks.composite sl.vp.zoom sl.vp.rot sl.vp.box img.w img.h img.data (drawnMarks s p))
+  for ts in s.tiles do
+    if let (.ok img, some sl) := (ts.res, slotOf s ts.key.key.page) then
+      photoPut (tilePhoto ts.key) img.w.toUInt32 img.h.toUInt32
+        (Marks.compositeAt sl.vp.zoom sl.vp.rot sl.vp.box ts.tile.x ts.tile.y img.w img.h img.data
+          (drawnMarks s ts.key.key.page))
   drawOverlay st
 
 /-- Renders the pages of the next spread (page scroll mode; the next page in the single-page
@@ -3766,7 +4392,7 @@ def prefetch (st : IO.Ref State) : App Unit := do
   for sl in slots do
     let key : View.Key := ⟨s.gen, sl.place.page, sl.vp.zoom, s.rot⟩
     let s ← App.getRef st
-    if !s.cache.contains key && !s.running key && sl.place.w * sl.place.h ≤ prefetchPixels &&
+    if !s.cache.contains (.page key) && !s.running key && sl.place.w * sl.place.h ≤ prefetchPixels &&
         s.jobs.size + 1 < maxJobs then
       submit st doc key
   ensurePoll st
@@ -3996,7 +4622,7 @@ render cache, running renders and the thumbnails are stale: `syncThumbs` lays th
 when the panel shows), the text indexes dropped (hidden text is neither selectable nor
 found), the selection and the search hit cleared. -/
 def applyLayers (st : IO.Ref State) : App Unit := do
-  App.modifyRef st fun s => { s with gen := s.gen + 1, cache := ({ budget := Budget.ceilings.cacheBytes } : View.Cache), shown := none,
+  App.modifyRef st fun s => { s with gen := s.gen + 1, cache := ({ budget := Budget.ceilings.cacheBytes } : View.RenderCache), shown := none,
                                      texts := Array.replicate s.texts.size none, sel := none,
                                      hit := none, pressPt := none }
   for (p, _) in (← App.getRef st).photos do dropPhoto st p
@@ -4327,7 +4953,7 @@ def openWith (st : IO.Ref State) (path : String) (load : App (Except String Doc)
   App.modifyRef st ({ · with thRendered := 0, thFirstNs := none, thOpenNs := t0 })
   App.modifyRef st fun s => { s with path := some path, grant := none, doc := none, view := none, page := 0,
                                      shown := none, repaired := false, encrypted := false }
-  App.modifyRef st fun s => { s with gen := s.gen + 1, cache := ({ budget := Budget.ceilings.cacheBytes } : View.Cache), pending := some .top,
+  App.modifyRef st fun s => { s with gen := s.gen + 1, cache := ({ budget := Budget.ceilings.cacheBytes } : View.RenderCache), pending := some .top,
                                      fontWarnings := {}, texts := #[], sel := none, pressPt := none, hit := none,
                                      labels := #[], outline := #[], links := #[], hover := none,
                                      history := {}, marks := {}, markSel := none, markHist := {},
@@ -4338,7 +4964,8 @@ def openWith (st : IO.Ref State) (path : String) (load : App (Except String Doc)
   clearPages st
   discard <| run ["::leanpdf::attClear"]
   fillLayers st
-  discard <| run ["destroy", ".note"]
+  discard <| run ["::leanpdf::noteClose"]
+  App.modifyRef st ({ · with noteMode := .closed })
   discard <| run ["destroy", ".c.ft"]
   discard <| run [".c", "delete", "ftedit", "inkcur", "openerr"]
   App.modifyRef st ({ · with openFailed := false })
@@ -4601,7 +5228,7 @@ def updatePreview (st : IO.Ref State) : App Bool := do
     | .error e =>
       setStatus s!"cannot show the change of a saved mark: {e}"
       return false
-  App.modifyRef st fun s => { s with view := v, gen := s.gen + 1, cache := ({ budget := Budget.ceilings.cacheBytes } : View.Cache),
+  App.modifyRef st fun s => { s with view := v, gen := s.gen + 1, cache := ({ budget := Budget.ceilings.cacheBytes } : View.RenderCache),
                                      shown := none, srcSerial := s.srcSerial + 1 }
   for (p, _) in (← App.getRef st).photos do dropPhoto st p
   refresh st
@@ -4906,19 +5533,21 @@ def importStatus (name : String) (added dups : Nat) (rep : Xfdf.Report) : String
 
 /-- **Import annotations…** (File menu, `»` menu): asks for an XFDF file (the open dialog,
 kind `xfdf`: `::leanpdf::askXfdfOpen`), reads it through the dialog's grant
-(`Xfdf.readGrant`) with the document's page count as bound, adds its marks to the store as
+(`Xfdf.readGrant`) with the document's page count as bound and its page boxes
+(`Save.pageBox`, task 16.4), adds its marks to the store as
 unsaved marks (`Xfdf.importItems`: marks already present are not added again) and redraws. A
 refused or unreadable file only shows its error in the status line. -/
 def importXfdf (st : IO.Ref State) : App Unit := do
   let s ← App.getRef st
-  let (some pdf, some _) := (s.path, s.doc) | return
+  let (some pdf, some doc) := (s.path, s.doc) | return
   let spec : DialogSpec :=
     { title := "Import annotations", initialDir := some (← dialogDirOf pdf (write := false)),
       kind := "xfdf" }
   let some g ← App.perform (.askOpen spec)
     | setStatus "import cancelled"
   let path := g.path
-  match ← Xfdf.readGrant {} g (pages := some s.pageCount) with
+  -- Task 16.4: the page boxes place a moved icon's default exactly on non-Letter pages.
+  match ← Xfdf.readGrant {} g (pages := some s.pageCount) (boxes := Save.pageBox doc) with
   | .error e => setStatus s!"cannot import {baseName path}: {e}"
   | .ok rep =>
     let s ← App.getRef st
@@ -5031,7 +5660,7 @@ def openDialog (st : IO.Ref State) : App Unit := do
 without a file. -/
 def closeFile (st : IO.Ref State) : App Unit := do
   App.modifyRef st fun s => { s with path := none, grant := none, doc := none, view := none, page := 0, shown := none,
-                                     gen := s.gen + 1, cache := ({ budget := Budget.ceilings.cacheBytes } : View.Cache), pending := none,
+                                     gen := s.gen + 1, cache := ({ budget := Budget.ceilings.cacheBytes } : View.RenderCache), pending := none,
                                      fontWarnings := {}, texts := #[], sel := none, pressPt := none, query := #[],
                                      hit := none, labels := #[], outline := #[], links := #[],
                                      hover := none, history := {}, toggleShown := none,
@@ -5045,7 +5674,8 @@ def closeFile (st : IO.Ref State) : App Unit := do
   workerStop st
   fillLayers st
   discard <| run ["pack", "forget", ".find", ".goto"]
-  discard <| run ["destroy", ".note"]
+  discard <| run ["::leanpdf::noteClose"]
+  App.modifyRef st ({ · with noteMode := .closed })
   discard <| run ["::leanpdf::popHide"]
   discard <| run ["::leanpdf::btnToggled", ".bar.highlight", "0"]
   discard <| run ["::leanpdf::btnToggled", ".bar.select",
@@ -5642,21 +6272,151 @@ def highlight (st : IO.Ref State) (color : Option String) : App Unit := do
     | _, some c => setStatus s!"highlight colour: {c.name} (select text, then Highlight)"
     | _, none => setStatus "select text first (drag over it or double-click a word), then Highlight"
 
-/-- Opens the popup of note `id` next to its icon. -/
-def openNote (st : IO.Ref State) (id : Nat) : App Unit := do
+/-! ### The note editor (task 16.4, the mode machine `Note.step`) -/
+
+/-- The note editor's mode, closed when the `.note` window is gone (a document was opened or
+closed, or the window was destroyed otherwise). -/
+def noteModeNow (st : IO.Ref State) : App Note.Mode := do
+  let m := (← App.getRef st).noteMode
+  if m.isOpen && (← try run ["winfo", "exists", ".note"] catch _ => pure "0") != "1" then
+    App.modifyRef st ({ · with noteMode := .closed })
+    return .closed
+  return m
+
+/-- The text the note editor shows now (empty when it is closed). -/
+def noteShown : App String := do
+  try run [".note.t", "get", "1.0", "end - 1 chars"] catch _ => pure ""
+
+/-- Opens the editor window of note `id` showing `text` next to the note's icon (the
+`openWindow` effect); at the top left of the page canvas when the icon is not laid out. -/
+def noteWindow (st : IO.Ref State) (id : Nat) (text : String) : App Unit := do
   let s ← App.getRef st
-  let some m := s.marks.find? id | return
-  let some sl := slotOf s m.page | return
-  let some ib := (s.marks.screenIcons sl.vp.box m.page).get? id | return
-  let (_, y0, x1, _) := sl.rect ib
-  let (some vx, some vy) := (View.parseDecimal (← run [".c", "canvasx", "0"]),
-    View.parseDecimal (← run [".c", "canvasy", "0"])) | return
   let (some rx, some ry) := ((← run ["winfo", "rootx", ".c"]).toInt?,
     (← run ["winfo", "rooty", ".c"]).toInt?) | return
-  let x := rx + (x1 - vx).ceil + 8
-  let y := ry + (y0 - vy).floor
-  discard <| run ["::leanpdf::noteEdit", toString id, m.text, toString (max 0 x),
+  let mut x : Int := rx + 40
+  let mut y : Int := ry + 40
+  if let some m := s.marks.find? id then
+    if let some sl := slotOf s m.page then
+      if let some ib := (s.marks.screenIcons sl.vp.box m.page).get? id then
+        let (_, y0, x1, _) := sl.rect ib
+        if let (some vx, some vy) := (View.parseDecimal (← run [".c", "canvasx", "0"]),
+            View.parseDecimal (← run [".c", "canvasy", "0"])) then
+          x := rx + (x1 - vx).ceil + 8
+          y := ry + (y0 - vy).floor
+  discard <| run ["::leanpdf::noteOpen", toString id, text, toString (max 0 x),
     toString (max 0 y)]
+
+/-- Stores `text` into note `id` (the editor's `save` effect; Save, Return, a click-away). -/
+def noteSave (st : IO.Ref State) (idS text : String) : App Unit := do
+  let some id := idS.toNat? | return
+  let s ← App.getRef st
+  let some m := s.marks.find? id | return
+  if m.text == text then
+    setStatus "note unchanged"
+    return
+  App.modifyRef st ({ · with marks := s.marks.setText id text })
+  marksChanged st
+  if !(← updatePreview st) then drawOverlay st
+  setStatus s!"note saved ({text.length} characters)"
+
+/-- Removes mark `id` and, for a highlight, its comment (`Marks.Store.removeWithComment`);
+the note editor is not told (`deleteMark` tells it). -/
+def deleteMarkCore (st : IO.Ref State) (id : Nat) : App Unit := do
+  let s ← App.getRef st
+  let some m := s.marks.find? id | return
+  App.modifyRef st ({ · with marks := s.marks.removeWithComment id,
+                             markSel := if s.markSel == some id then none else s.markSel })
+  marksChanged st
+  if !(← updatePreview st) then repaint st
+  setStatus s!"{markName m} deleted"
+
+/-- Carries out one effect of the note editor (`Note.Effect`, task 16.4). Texts reach Tcl as
+words (`run` quotes every word), never as script. -/
+def noteApply (st : IO.Ref State) : Note.Effect → App Unit
+  | .save id t => noteSave st (toString id) t
+  | .delete id => deleteMarkCore st id
+  | .reload t => discard <| run ["::leanpdf::noteReload", t]
+  | .newline => discard <| run ["::leanpdf::noteNewline"]
+  | .closeWindow => discard <| run ["::leanpdf::noteClose"]
+  | .openWindow id t => noteWindow st id t
+  | .raise => discard <| run ["::leanpdf::noteRaise"]
+  | .view => discard <| run ["::leanpdf::noteMode", "view"]
+  | .edit => discard <| run ["::leanpdf::noteMode", "edit"]
+
+/-- The status line after a step of the note editor from mode `m` to `m'` with effects `fx`
+(`none`: keep what the effects said, e.g. `noteSave`'s "note saved"). -/
+def noteStepStatus (m m' : Note.Mode) (e : Note.Event) (fx : List Note.Effect) :
+    Option String :=
+  let deleted := fx.any fun | .delete _ => true | _ => false
+  let saved := fx.any fun | .save .. => true | _ => false
+  let opened := fx.any fun | .openWindow .. => true | _ => false
+  let reloaded := fx.any fun | .reload _ => true | _ => false
+  let isEdit : Note.Mode → Bool := fun | .edit _ => true | _ => false
+  -- D24 (issue #9): a note removed by a Cancel (Escape, Cancel, the close button) was
+  -- discarded, whatever it held.
+  let cancel := match e with
+    | .escape _ | .cancelButton _ | .closeButton _ => true
+    | _ => false
+  if deleted then
+    some (if e == .deleteButton then "note deleted"
+      else if cancel then "note discarded" else "empty note removed")
+  else if saved then none
+  else if isEdit m' && !(isEdit m && m.id? == m'.id?) then
+    some "editing the note: Return saves, Ctrl+Return starts a new line, Escape cancels"
+  else if opened then
+    some "note: double-click the text (or Edit) to change it"
+  else if reloaded && isEdit m && !isEdit m' then some "note edits discarded"
+  else match e with
+    | .enter _ | .saveButton _ => if isEdit m then some "note unchanged" else none
+    | _ => none
+
+#guard noteStepStatus .closed (.view 1) (.openNote 1 "") [.openWindow 1 "a", .view] ==
+  some "note: double-click the text (or Edit) to change it"
+#guard noteStepStatus (.view 1) (.edit 1) .doubleClick [.edit] ==
+  some "editing the note: Return saves, Ctrl+Return starts a new line, Escape cancels"
+#guard noteStepStatus (.edit 1) (.view 1) (.escape "x") [.reload "a", .view] ==
+  some "note edits discarded"
+#guard noteStepStatus (.edit 1) .closed (.clickAway "") [.delete 1, .closeWindow] ==
+  some "empty note removed"
+#guard [Note.Event.escape "typed", .cancelButton "typed", .closeButton ""].all fun e =>
+  noteStepStatus (.edit 1) .closed e [.delete 1, .closeWindow] == some "note discarded"
+#guard noteStepStatus (.edit 1) (.view 1) (.enter "b") [.save 1 "b", .view] == none
+#guard noteStepStatus (.edit 1) (.view 1) (.enter "a") [.view] == some "note unchanged"
+
+/-- **One step of the note editor** (task 16.4): `Note.step` on the store as it is now and the
+current mode, then its effects in order (`noteApply`), then the status line
+(`noteStepStatus`). Every way the editor changes goes through here: the editor's own keys and
+buttons (`noteEvent`), opening a note (`openNote`), the click-away and Escape dismissals
+(`dismiss`), and a store changed elsewhere (`changed`, from `deleteMark` and `undoRedo`). -/
+def noteStepFx (st : IO.Ref State) (e : Note.Event) : App (List Note.Effect) := do
+  let m ← noteModeNow st
+  let (m', fx) := Note.step (← App.getRef st).marks m e
+  App.modifyRef st ({ · with noteMode := m' })
+  for x in fx do noteApply st x
+  if let some msg := noteStepStatus m m' e fx then setStatus (← keyText msg)
+  return fx
+
+/-- `noteStepFx` without its effects. -/
+def noteStep (st : IO.Ref State) (e : Note.Event) : App Unit := do
+  discard <| noteStepFx st e
+
+/-- Opens the editor of note `id` (a click on its icon, a new note, a highlight's Comment):
+the `open` event of `Note.step` (a new note opens in edit, any other in view; another open
+note is closed first as by a click-away). -/
+def openNote (st : IO.Ref State) (id : Nat) : App Unit := do
+  noteStep st (.openNote id (← noteShown))
+
+/-- Handles `noteEv WORD [TEXT]` from the editor window (`::leanpdf::noteEv`;
+`Note.Event.ofWords`). Unknown words are ignored. -/
+def noteEvent (st : IO.Ref State) (words : List String) : App Unit := do
+  if let some e := Note.Event.ofWords words then noteStep st e
+
+/-- Removes mark `id` (Delete, Edit → Delete mark, a highlight's bubble Delete); the note
+editor is told (`changed`: it closes when its note went, the note or a deleted highlight's
+comment). -/
+def deleteMark (st : IO.Ref State) (id : Nat) : App Unit := do
+  deleteMarkCore st id
+  noteStep st .changed
 
 /-- Handles `note [X Y]` (Edit → Add note…, the selection bubble's Add comment, or the context
 menu at window position `(X, Y)`). Without a position: a note anchored to the selection on the
@@ -5684,7 +6444,7 @@ def addNote (st : IO.Ref State) (pos : Option (Int × Int)) : App Unit := do
   if let some (pg, pt) := click then
     -- A click on another page than the selection is never inside it.
     anchor := Marks.noteAnchor (if pg == selPage then selQs else []) (some pt)
-    page := if (anchor.map fun | .quads _ => true | _ => false) == some true then selPage else pg
+    page := if (anchor.map fun | .quads _ _ => true | _ => false) == some true then selPage else pg
   else if pos.isNone then
     anchor := Marks.noteAnchor selQs none
     page := selPage
@@ -5698,7 +6458,7 @@ def addNote (st : IO.Ref State) (pos : Option (Int × Int)) : App Unit := do
           setStatus s!"page {m.page + 1}: comment of the {m.color.name} highlight"
           openNote st id
           return
-        anchor := some (.quads m.quads)
+        anchor := some (.quads m.quads none)
         page := m.page
         color := m.color
   if anchor.isNone then
@@ -5711,45 +6471,12 @@ def addNote (st : IO.Ref State) (pos : Option (Int × Int)) : App Unit := do
   App.modifyRef st ({ · with marks, markSel := some id, sel := none })
   marksChanged st
   repaint st
-  setStatus s!"page {page + 1}: note added (type its text, then Save)"
-  openNote st id
-
-/-- Handles `noteSave ID TEXT` from the note popup. -/
-def noteSave (st : IO.Ref State) (idS text : String) : App Unit := do
-  let some id := idS.toNat? | return
-  let s ← App.getRef st
-  let some m := s.marks.find? id | return
-  if m.text == text then
-    setStatus "note unchanged"
-    return
-  App.modifyRef st ({ · with marks := s.marks.setText id text })
-  marksChanged st
-  if !(← updatePreview st) then drawOverlay st
-  setStatus s!"note saved ({text.length} characters)"
-
-/-- Removes mark `id` (Delete, Edit → Delete mark, the note popup's Delete). -/
-def deleteMark (st : IO.Ref State) (id : Nat) : App Unit := do
-  let s ← App.getRef st
-  let some m := s.marks.find? id | return
-  App.modifyRef st ({ · with marks := s.marks.removeWithComment id,
-                             markSel := if s.markSel == some id then none else s.markSel })
-  marksChanged st
-  if !(← updatePreview st) then repaint st
-  -- An open popup of a note that is gone now (the note, or a deleted highlight's comment).
-  if let some nid := (← run ["set", "::leanpdf::noteId"]).toNat? then
-    if ((← App.getRef st).marks.find? nid).isNone then discard <| run ["::leanpdf::noteGone", toString nid]
-  setStatus s!"{markName m} deleted"
-
-/-- Handles `noteClose ID KIND TEXT` according to D24. Removing a comment keeps
-its highlight, just as for explicit Delete. -/
-def noteClose (st : IO.Ref State) (idS : String) (kind : Marks.CloseKind) (text : String) : App Unit := do
-  let some id := idS.toNat? | return
-  match (← App.getRef st).marks.onUnsavedClose id kind text with
-  | .keep => if ((← App.getRef st).marks.find? id).isSome then setStatus "note edits discarded"
-  | .save t => noteSave st idS t
-  | .delete =>
-    deleteMark st id
-    setStatus (if kind == .cancel then "note discarded" else "empty note removed")
+  let fx ← noteStepFx st (.openNote id (← noteShown))
+  -- Opening the new note closed another one with a draft (D24 Away): it was saved, and the
+  -- status says so (`noteSave`'s "note saved", as before the mode machine).
+  if !fx.any (fun | .save .. => true | _ => false) then
+    setStatus (← keyText s!"page {page + 1}: note added (type its text; Return saves, \
+      Ctrl+Return starts a new line, Escape cancels)")
 
 /-- Handles `markDelete`: removes the selected mark. -/
 def markDelete (st : IO.Ref State) : App Unit := do
@@ -5895,15 +6622,20 @@ def openTransients (st : IO.Ref State) : App (List Toolbar.Transient) := do
     | .goto => goto
     | .find => find
 
-/-- Closes transient `t` the way its own Close does: the note popup through `noteDone … close`
-for Cancel or `noteDone … away` for an outside click (never a bare `destroy .note`),
-the bars through `hideFind` / `hideGoto`, the picker and the pop-overs in the tool state
-(`Transient.closeUi`: the tool and the mode stay on). -/
-def dismiss (st : IO.Ref State) (t : Toolbar.Transient) (kind : Marks.CloseKind := .cancel) : App Unit := do
+/-- Closes transient `t` the way its own Close does: the note editor through the mode machine
+(task 16.4, `Note.step`), never a bare `destroy .note`: Escape (`esc`) as its `escape` (in edit
+it only leaves edit mode, `Note.escapeCloses`), an outside click (`kind := .away`) as its
+`clickAway` (D24 Away: edit saves the text, a blank note is removed), any other close (opening
+another transient, `kind := .cancel`) as its close button (D24 Cancel: a new note's draft is
+discarded; the window always closes); the bars through `hideFind` / `hideGoto`, the picker
+and the pop-overs in the tool state (`Transient.closeUi`: the tool and the mode stay on). -/
+def dismiss (st : IO.Ref State) (t : Toolbar.Transient) (kind : Marks.CloseKind := .cancel)
+    (esc : Bool := false) : App Unit := do
   match t with
   | .note =>
-    let id ← try run ["set", "::leanpdf::noteId"] catch _ => pure ""
-    discard <| run ["::leanpdf::noteDone", id, if kind == .away then "away" else "close"]
+    let shown ← noteShown
+    noteStep st (if esc then .escape shown
+      else if kind == .away then .clickAway shown else .closeButton shown)
   | .goto => discard <| run ["::leanpdf::hideGoto"]
   | .find => discard <| run ["::leanpdf::hideFind"]
   | .picker =>
@@ -5917,7 +6649,14 @@ def dismiss (st : IO.Ref State) (t : Toolbar.Transient) (kind : Marks.CloseKind 
 the open transients it lies outside of (`Toolbar.onClick`). The press is not consumed: the
 widget's own bindings have already run (the binding sits on the tag `all`). -/
 def clickAway (st : IO.Ref State) (w : String) : App Unit := do
-  for t in Toolbar.onClick (← openTransients st) w do dismiss st t .away
+  -- Task 16.4: a press on the icon of the note being shown (to drag it, or the second press
+  -- of a double click) is not a click-away for its editor.
+  let keep := (← App.getRef st).keepNote
+  App.modifyRef st ({ · with keepNote := false })
+  for t in Toolbar.onClick (← openTransients st) w do
+    match t with
+    | .note => if !keep then dismiss st t .away
+    | _ => dismiss st t .away
 
 /-- Handles `opening find` / `opening goto` (task 10.6): before a bar opens, its rival closes
 (`Toolbar.onOpen`; the pop-overs' rivalry is in `Bubble.Ui`). -/
@@ -5937,7 +6676,7 @@ picker with it) and ends a drawing session; the Highlight tool and the Add text 
 stay on. -/
 def escape (st : IO.Ref State) : App Unit := do
   let closed := Toolbar.onEscape (← openTransients st)
-  for t in closed do dismiss st t
+  for t in closed do dismiss st t (esc := true)
   if closed.isEmpty then discard <| escapeWindow st
   App.modifyRef st fun s => { s with ui := { s.ui with picker := false }, sel := none, markSel := none,
                                      pressPt := none, inkSession := none }
@@ -6172,14 +6911,94 @@ def inkMove (st : IO.Ref State) (wx wy : Int) (final : Bool) : App Unit := do
         discard <| run ["::leanpdf::inkAdd", num x, num y]
   if final then inkEnd st
 
+/-- The marks a click can hit: all of them, or none of the highlights while "Show all" is off
+(task 9.8). -/
+def hittable (s : State) : Marks.Store :=
+  if s.ui.showAll then s.marks
+  else { s.marks with marks := s.marks.marks.filter (!·.isHighlight) }
+
+/-- The note whose icon is the topmost mark under page point `p` of page `pg` (task 16.4: a
+press there starts a drag of the note; its quads do not). -/
+def noteIconAt (s : State) (pg : Nat) (p : Pt) : Option Marks.Mark := do
+  let sl ← slotOf s pg
+  let id ← (hittable s).hitAt sl.vp.box pg p
+  let m ← s.marks.find? id
+  if m.isNote && ((s.marks.screenIcons sl.vp.box pg).get? m.id).any (Marks.Box.contains · p) then
+    some m
+  else none
+
+/-- How far (in pixels, along x plus along y) the pointer must move after a press on a note
+icon before the press is a drag (task 16.4): less is a click, which opens the note, so a
+click or a double click is never a tiny move. -/
+def noteDragPx : Rat := 4
+
+/-- The status line after note `m` (before the move) was dragged to `moved`. -/
+def noteMoveStatus (s : Marks.Store) (m moved : Marks.Mark) : String :=
+  match moved.kind with
+  | .note _ (.quads _ none) => "the note's icon is back at its place"
+  | .note _ (.quads _ (some _)) =>
+    if s.isComment m then
+      s!"comment moved (it stays the comment of its {m.color.name} highlight; the dashed \
+        line leads to it)"
+    else "note moved (it stays anchored to its text; the dashed line leads to it)"
+  | _ => "note moved"
+
+/-- A drag of note `id` from page point `p0` to `p` on the page of slot `sl` (task 16.4):
+past `noteDragPx` its canvas items follow the pointer (drawn again at the moved place,
+`Store.moveNote`, with the leader line of a moved comment; a saved note, drawn by the
+renderer, gets its icon on the canvas while dragged) and the cursor is a move cursor. On
+release a drag moves the note (`Store.moveNote`: one undo step) and redraws it, saved notes
+through the preview as moved saved free text and ink; a release before `noteDragPx` is a
+click: the note is selected and its editor opens (`openNote`). -/
+def noteDrag (st : IO.Ref State) (sl : Slot) (id : Nat) (p0 p : Pt) (final : Bool) :
+    App Unit := do
+  let s ← App.getRef st
+  let some m := s.marks.find? id | return
+  let dx := p.x - p0.x
+  let dy := p.y - p0.y
+  let far := sl.vp.zoom * (max dx (-dx) + max dy (-dy)) ≥ noteDragPx
+  let bx := sl.vp.box
+  if !final then
+    App.modifyRef st ({ · with moveFrom := some (id, p0, p) })
+    let moved := if far then s.marks.moveNote bx id dx dy else s.marks
+    let shown := (moved.find? id).getD m
+    let ib? := (moved.screenIcons bx m.page).get? id
+    discard <| run [".c", "delete", s!"m{id}"]
+    drawNote sl shown ib? s!"mark m{id}" true
+    if let some ib := ib? then
+      let (x0, y0, x1, y1) := sl.rect ib
+      discard <| run [".c", "create", "rectangle", toString (x0.floor - 2),
+        toString (y0.floor - 2), toString (x1.ceil + 2), toString (y1.ceil + 2),
+        "-outline", "#0060df", "-width", "2", "-tags", s!"mark m{id} marksel"]
+    setCursor (if far then "fleur" else "hand2")
+    if far then setStatus "moving the note (release to drop it)"
+    return
+  App.modifyRef st ({ · with moveFrom := none })
+  if far then
+    let marks := s.marks.moveNote bx id dx dy
+    App.modifyRef st ({ · with marks, markSel := some id })
+    marksChanged st
+    if !(← updatePreview st) then drawOverlay st
+    refreshCursor st
+    setStatus (noteMoveStatus s.marks m ((marks.find? id).getD m))
+  else
+    App.modifyRef st ({ · with markSel := some id })
+    drawOverlay st
+    refreshCursor st
+    openNote st id
+
 /-- A drag of a free text or drawing (task 9.9): its canvas items follow the pointer; on
-release the mark is moved by the distance dragged (`Marks.Store.translate`). -/
+release the mark is moved by the distance dragged (`Marks.Store.translate`). A note is
+dragged by `noteDrag` (task 16.4). -/
 def moveDrag (st : IO.Ref State) (wx wy : Int) (final : Bool) : App Unit := do
   let s ← App.getRef st
   let some (id, p0, last) := s.moveFrom | return
   let some m := s.marks.find? id | return
   let some sl := slotOf s m.page | return
   let some p ← pagePointOn st m.page wx wy | return
+  if m.isNote then
+    noteDrag st sl id p0 p final
+    return
   let (ax, ay, _, _) := sl.rect ⟨last.x, last.y, last.x, last.y⟩
   let (bx, by', _, _) := sl.rect ⟨p.x, p.y, p.x, p.y⟩
   discard <| run [".c", "move", s!"m{id}", num (bx - ax), num (by' - ay)]
@@ -6199,7 +7018,8 @@ edit (task 10.7, `Marks.History`): an open text box is committed first (its edit
 step undone); the marks go back (forward) one step and are drawn again — saved marks through
 the preview (9.5g), so a saved mark whose edit or deletion is undone shows as in the file and
 the title's `*` goes when nothing is left to save. The selection is kept when its mark is
-still there; a drawing session ends; an open note popup whose note is gone or changed closes. -/
+still there; a drawing session ends; the note editor is told (`changed`: it closes when its note
+is gone, shows the restored text in view mode). -/
 def undoRedo (st : IO.Ref State) (undo : Bool) : App Unit := do
   if (← App.getRef st).doc.isNone then return
   discard <| commitFt st
@@ -6213,9 +7033,9 @@ def undoRedo (st : IO.Ref State) (undo : Bool) : App Unit := do
                              moveFrom := none })
   marksChanged st
   if !(← updatePreview st) then repaint st
-  if let some nid := (← run ["set", "::leanpdf::noteId"]).toNat? then
-    if ((marks.find? nid).map (·.text)) != ((s.marks.find? nid).map (·.text)) then
-      discard <| run ["::leanpdf::noteGone", toString nid]
+  -- Task 16.4: the note editor reloads the stored text in view (keeps the edits in edit) and
+  -- closes when its note is gone (`Note.Event.changed`).
+  noteStep st .changed
   let n := (if undo then h.future else h.past).length
   let left := if undo then h.past.length else h.future.length
   setStatus (← keyText (if undo then
@@ -6264,7 +7084,7 @@ def selStatus (st : IO.Ref State) : App Unit := do
 /-- Mouse press at window position `(wx, wy)`: clears the selection and remembers the page
 point where a drag starts. -/
 def press (st : IO.Ref State) (wx wy : Int) : App Unit := do
-  App.modifyRef st ({ · with bubblePress := false, moveFrom := none })
+  App.modifyRef st ({ · with bubblePress := false, moveFrom := none, keepNote := false })
   if ← bubbleClick st wx wy then return
   -- Task 9.9: a click elsewhere commits an open text box (and does nothing else, as PDF.js);
   -- in Draw mode a press starts a stroke; a press on a free text or drawing selects it and
@@ -6282,6 +7102,17 @@ def press (st : IO.Ref State) (wx wy : Int) : App Unit := do
       drawOverlay st
       let dbl := if isFt m then "; double-click edits it" else ""
       setStatus s!"{markName m} selected (drag to move it; Delete removes it{dbl})"
+      return
+    -- Task 16.4: a press on a note icon may start a drag of the note (`noteDrag`); released
+    -- in place it opens the note. A press on the icon of the note being shown keeps its
+    -- editor open (`keepNote`, read by the click-away that follows).
+    if let some m := noteIconAt (← App.getRef st) pg p then
+      let shownId := (← noteModeNow st).id?
+      App.modifyRef st fun s => { s with sel := none, pressPt := none, markSel := some m.id,
+                                         moveFrom := some (m.id, p, p), keepNote := shownId == some m.id,
+                                         ui := { s.ui with picker := false } }
+      drawOverlay st
+      setStatus "note selected (drag the icon to move it; a click opens it, Delete removes it)"
       return
   App.modifyRef st fun s => { s with sel := none, pressPt := none, markSel := none,
                                      ui := { s.ui with picker := false } }
@@ -6334,7 +7165,7 @@ def dragTo (st : IO.Ref State) (wx wy : Int) (final : Bool) : App Unit := do
 
 /-- Double click at `(wx, wy)`: selects the word of the nearest glyph (`Select.wordAt`). -/
 def selectWord (st : IO.Ref State) (wx wy : Int) : App Unit := do
-  App.modifyRef st ({ · with pressPt := none, moveFrom := none })
+  App.modifyRef st ({ · with pressPt := none, moveFrom := none, keepNote := false })
   let s ← App.getRef st
   -- The second click of a double click on the bubble is not a word selection (task 9.8).
   if let some (cx, cy) ← canvasPos wx wy then
@@ -6351,6 +7182,14 @@ def selectWord (st : IO.Ref State) (wx wy : Int) : App Unit := do
       if let .freeText t pos sz c := m.kind then
         App.modifyRef st ({ · with markSel := some m.id })
         ftOpenAt st (some m.id) pg pos t sz c
+      return
+    -- Task 16.4: a double click on a note icon edits the note (its first click opened it;
+    -- this press is no click-away for it).
+    if let some m := noteIconAt s pg p then
+      App.modifyRef st ({ · with markSel := some m.id })
+      if (← noteModeNow st).id? != some m.id then openNote st m.id
+      App.modifyRef st ({ · with keepNote := true })
+      noteStep st .doubleClick
       return
   let some (pg, p) ← pagePointAt st wx wy | return
   match ← pageIndex st pg with
@@ -6628,10 +7467,7 @@ def handle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit 
   | ["highlight", c] => highlight st (some c)
   | ["note"] => addNote st none
   | ["note", x, y] => addNote st (intPos x y)
-  | ["noteSave", id, text] => noteSave st id text
-  | ["noteDelete", id] => if let some id := id.toNat? then deleteMark st id
-  | ["noteClose", id, "cancel", _] => noteClose st id .cancel ""
-  | ["noteClose", id, "away", text] => noteClose st id .away text
+  | "noteEv" :: ws => noteEvent st ws
   | ["markDelete"] => markDelete st
   | ["backspace"] =>
     if s.doc.isSome && s.markSel.isSome then markDelete st

@@ -15,7 +15,7 @@ a header is silent the text says so. When this text and a header differ, the hea
 |---|---|---|---|
 | `leanpdf_core.h` | `leanpdf_core.c` | Document layer over the confined worker: open, reference counting, page geometry, open settings, asynchronous requests (render, page index, links, outline, labels, attachments, attachment bytes, layers), cancel; the sidebar's rules (11.3d2); the test-only in-process render | `tests/core_test.c` (144 checks) |
 | `leanpdf_view.h` | `leanpdf_view.c` | View and chrome logic: zoom, rotation, re-anchoring, spreads and layout, zoom and view-mode drop-downs, page field, commands, menus, key table, toolbar, enabled states, cursor; wheel step, page text, history, page → screen (11.3c2) | `tests/view_test.c` (314) |
-| `leanpdf_marks.h` | `leanpdf_marks.c` | Marks store (highlight, note, free text, ink) with undo/redo, Save (incremental update bytes), XFDF import and export, dialog texts; tool, bubble and pop-over rules (11.3e1); the preview, status texts and dialog helpers (11.3e2) | `tests/marks_test.c` (171) |
+| `leanpdf_marks.h` | `leanpdf_marks.c` | Marks store (highlight, note, free text, ink) with undo/redo, Save (incremental update bytes), XFDF import and export, dialog texts; tool, bubble and pop-over rules (11.3e1); the preview, status texts and dialog helpers (11.3e2); note moves, the note editor's mode machine and the note icon's geometry (16.5) | `tests/marks_test.c` (171 before 16.5; more since) |
 | `leanpdf_select.h` | `leanpdf_select.c` | Text selection, copy and search over a page's index; pointer, links and the search allowance (11.3d1) | `tests/select_test.c` (70) |
 
 The Lean side is `SRC/LEAN/CODE/LeanPdf/Shell/Ffi.lean`, `Ffi/V2.lean`, `Ffi/Flat.lean`, `Ffi/Sidebar.lean`,
@@ -187,6 +187,7 @@ a line says otherwise.
 | `leanpdf_doc_open_settings` / `leanpdf_free_open_settings` | The open settings (`Core.Doc.OpenSettings.read`, `View.modesOf`, `Links.jumpOf`, `Toolbar.zoomChoiceOf`): `/PageLayout` as view modes, `/Direction /R2L`, `/PageMode`, `/NonFullScreenPageMode`, the open destination and its zoom, the viewer preferences, the window title (`/DisplayDocTitle`), and the notes of what was not honoured; 0 / -1 |
 | `leanpdf_doc_bytes` | A copy of the bytes the document was opened from (the marks store is created from them); free with `leanpdf_free_bytes` |
 | `leanpdf_doc_render` | Render a page at `zoom_num/zoom_den` px/pt with an extra clockwise rotation (quarter turns) under a layers state (NULL: default). Worker |
+| `leanpdf_doc_render_region` | Render the window (x, y, w, h) of a page's image at that zoom and rotation (task 16.11; a window inside the uncropped page, at most 2²⁰ px), byte-equal to the same crop of `leanpdf_doc_render`; the worker keeps the last prepared page, so the tiles of one view prepare once. Same callback, priorities, cancel and deadline. Worker |
 | `leanpdf_doc_page_index` | The selection and search index of a page under a layers state. Worker |
 | `leanpdf_doc_links` | The links of a page. Worker |
 | `leanpdf_doc_outline` | The outline. Worker |
@@ -231,7 +232,9 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_view_pct_zoom` / `leanpdf_view_zoom_pct` | Percentage → quantised zoom at a screen scale, and back (rounded) |
 | `leanpdf_view_step_in` / `leanpdf_view_step_out` | Zoom In / Out on the effective zoom: 1 with the step, 0 at the end of the range (theorems `stepInZ_gt`, `stepOutZ_lt`) |
 | `leanpdf_view_fit_zoom` | The zoom fitting a box into a canvas less the margin (width only optional), quantised, in [1/16, 8] |
-| `leanpdf_view_cap_zoom` | A zoom lowered so the page image has at most N pixels (`View.capZoom`), with whether it was lowered |
+| `leanpdf_view_cap_zoom` | A zoom lowered so the page image has at most N pixels (`View.capZoom`), with whether it was lowered; since 16.13 the layout no longer lowers the zoom (deep zoom is tiled) |
+| `leanpdf_view_tiling` | Whether a page at a zoom is tiled (its whole image above N pixels, `View.tiled`), its uncropped image size, the backdrop zoom (`View.backdropZoom`) and the tile side (task 16.10) |
+| `leanpdf_view_tiles` | The 512-pixel grid tiles of a page image that meet a band (viewport minus the page's place) plus a ring, visible first, clipped to the page (`View.tilesFor`: inside, covering, disjoint, bounded count); returns the total, writes at most `max` (task 16.10) |
 | `leanpdf_view_pixel_size` | Screen and rendered pixel sizes of a box at a zoom, and whether the renderer crops it |
 | `leanpdf_view_rotation` | Quarter-turn steps and the displayed size of a box at a rotation |
 | `leanpdf_view_reanchor` | Where the page point shown at `q` lies after a zoom / rotation change (C2; theorem `reanchor_self`) |
@@ -239,7 +242,7 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_view_zoom_presets` / `leanpdf_free_zoom_presets` | The zoom drop-down (`ZoomChoice.presets`) |
 | `leanpdf_view_zoom_label` / `leanpdf_view_zoom_parse` | A zoom choice's label; a key ("auto", "150", …) to a choice |
 | `leanpdf_view_zoom_with` | A zoom choice's zoom for a page in a canvas (Automatic Zoom: page width when portrait, else page fit, capped) |
-| `leanpdf_view_layout` / `leanpdf_free_layout` | Lay out the pages as the Tk viewer (`Viewer.computeLayout`): places, render zoom and rotation, capped / cropped flags |
+| `leanpdf_view_layout` / `leanpdf_free_layout` | Lay out the pages as the Tk viewer (`Viewer.computeLayout`) at the real zoom: places, zoom and rotation, cropped flag, and (16.13) the tiled flag and backdrop zoom of a page above the pixel cap (`capped` is always false) |
 | `leanpdf_view_pages_in_band` / `leanpdf_free_page_band` | Visible pages of a band and the wanted ones (one more each side) |
 | `leanpdf_view_page_at` | The page at (or nearest) a scroll-region point and the scroll tops that show it |
 | `leanpdf_view_view_choices` / `leanpdf_free_view_choices` | The view-mode drop-down (`Toolbar.ViewChoice`) |
@@ -266,13 +269,17 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_marks_create` | The store of a PDF's bytes, its saved marks listed as saved; NULL with `*error`. The bytes are opened with repair allowed (`Api.openBytes` with default options) and there is no strict option; the core writer refuses a repaired document (rule W1), so the changes made in a store of a repaired file cannot be saved (`leanpdf_marks_save_build` returns a `LEANPDF_SAVE_ERR_*` code) |
 | `leanpdf_marks_retain` / `leanpdf_marks_release` | Add / drop a reference |
 | `leanpdf_marks_get_state` | Counts, dirty flag, undo / redo availability |
-| `leanpdf_marks_list` / `leanpdf_marks_list_all` / `leanpdf_free_mark_list` | The marks of a page / of every page |
+| `leanpdf_marks_list` / `leanpdf_marks_list_all` / `leanpdf_free_mark_list` | The marks of a page / of every page (16.5: a note on text says whether its icon was moved, `icon_moved`, and gives its leader line's ends) |
 | `leanpdf_marks_hit_at` | The topmost mark under a page point (note icons first); 0 none |
 | `leanpdf_marks_note_anchor` | Where a new note anchors (`Marks.noteAnchor`: the clicked point, the selection's quads, or none) |
 | `leanpdf_marks_note_close` | Pass `LEANPDF_NOTE_CANCEL` to discard a new draft or `LEANPDF_NOTE_AWAY` to keep nonblank draft text. Both preserve stored text. |
+| `leanpdf_marks_note_event` / `leanpdf_free_note_step` | One step of the note editor (`Note.step`, 16.5): an event (`LEANPDF_NOTE_EV_*`: open, double click, Edit, Return, Save, ⌘Return, Escape, Cancel, click away, close, Delete, changed) with the editor's text in; the new mode and the effects (save, delete, reload, newline, close, open, raise, view, edit) out, which the caller carries out in order. The store keeps the mode; its marks are not changed |
+| `leanpdf_marks_note_mode` | The note editor's mode (closed, view, edit) and the note it shows |
+| `leanpdf_marks_note_glyph` / `leanpdf_free_note_glyph` | The note icon's geometry (`Core.Write.Annots.noteGlyph`, 16.5): its side (14), outline and line widths, ink colour, fold shade, and the body, fold and text lines as path texts (`M`, `L`, `C`, `Z`, y up) |
 | `leanpdf_marks_add_highlight` / `_add_note` / `_add_comment` / `_add_free_text` / `_add_ink` / `_add_stroke` | Add a mark (each one undo step; a comment reuses a highlight's existing note; a stroke joins a drawing) |
 | `leanpdf_marks_set_text` / `_recolor` / `_set_rgb` / `_set_size` / `_set_opacity` / `_translate` | Edit a mark; `merge` joins the current slider drag's undo step |
-| `leanpdf_marks_seal` | Close the open merge step (slider released) |
+| `leanpdf_marks_move_note` | Move a note by the distance its icon was dragged (`Store.moveNote`, 16.5): a point note its point, a note on text only its icon (its quads and its highlight stay); dropped back on the default place it is unmoved again; `merge` after a `seal` on the press makes the drag one undo step |
+| `leanpdf_marks_seal` | Close the open merge step (slider released; a note icon pressed) |
 | `leanpdf_marks_begin_group` / `leanpdf_marks_end_group` | The edits between them are one undo step (11.6a: Paste re-creates a cut mark — a highlight and its comment, a drawing's strokes) |
 | `leanpdf_marks_delete` | Delete a mark (a highlight's comment goes with it) |
 | `leanpdf_marks_undo` / `leanpdf_marks_redo` | One step; -1 "nothing to undo" / "nothing to redo" |
@@ -426,7 +433,16 @@ Swift sees the C API through `module.modulemap`: one Clang module, `LeanPdfC`, m
   Command-MouseWheel binding).
 * **Pinch**: live magnification (the bitmap scales during the gesture), committed to a quantised
   zoom at the gesture's end; smart magnify (two-finger double tap) is ignored. The sharp render
-  cross-fades over the scaled image.
+  cross-fades over the scaled image. No tiles are asked for during the gesture.
+* **Deep zoom (16.13, issue #38)**: pages are laid out at the real zoom up to 800 %. A page whose
+  image would exceed the 10 Mpx per-page cap is *tiled*: the canvas draws its whole-page render at
+  the capped (backdrop) zoom scaled up to the page, and over it, pixel for pixel, the 512-pixel
+  tiles (`leanpdf_view_tiles`) meeting the visible band plus a one-tile ring, rendered at the real
+  zoom through `leanpdf_doc_render_region`; the current page's render first, then its tiles, the
+  visible tiles before the ring. Tiles that leave band and ring are cancelled; tiles live in a
+  cache of at most 128 MiB next to the page cache (tiles not wanted go first, then the least
+  recently wanted); a change of layers or of the rendering source keeps them as stand-ins until
+  re-rendered. Each tile in view cross-fades in. There is no "zoom limited" note any more.
 * **Rotation**: quarter turns clockwise and counter-clockwise, re-anchored as zoom.
 * **View modes**: the view-mode drop-down's four choices (page or vertical scrolling, with or
   without two-page spreads) with odd / even spreads and `/Direction /R2L` mirroring; in the page scroll mode only the
@@ -443,7 +459,7 @@ Swift sees the C API through `module.modulemap`: one Clang module, `LeanPdfC`, m
   honoured goes to the status pill.
 * **Window and status**: title = document name with the proxy icon, subtitle `page k/n · zoom`
   (page labels as in Tk); the transient status pill (bottom centre, 4 s, then fades) shows notes
-  and errors (the 10 Mpx per-page cap, open-settings notes, render errors); a titlebar accessory
+  and errors (open-settings notes, render errors); a titlebar accessory
   flags repaired and encrypted files.
 
 ## Text (11.3d1)
@@ -534,13 +550,38 @@ it. A document's `/PageMode /FullScreen` enters full screen on open with the not
 * **Notes**: Add comment anchors by `Marks.noteAnchor` (the clicked point, or the selection's
   quads). The C API supplies the rectangle used for drawing, clicks and editor placement.
   Point notes stay at their point. Selection notes and highlight comments sit 4 page units
-  inside the right edge, moving down to avoid other icons or up if space runs out below.
-  Older saved selection notes keep their stored rectangle until resaved.
-  The note editor is an `NSPopover` with Delete, Cancel and Save (⌘Return); closing it
-  without Save follows `leanpdf_marks_note_close`. Cancel, Escape and ⌘. remove a note without
-  stored text, including any draft, and report `note discarded`. Clicking outside the editor
-  saves a nonblank draft to the new note or removes an empty one. Either way, if the note
-  already had text, its original text survives and the edits are dropped.
+  inside the right edge, moving down to avoid other icons or up if space runs out below (D26,
+  issue #11); a note on text whose icon the reader dragged (16.5) keeps the place it was
+  dropped at. Older saved selection notes keep their stored rectangle until resaved.
+  **The icon** (16.5) is the rounded sticky note of Decisions 16.1(b): 14 × 14 page
+  units, a rounded square in the note's colour with its upper-right corner folded (the fold in
+  the colour times the fold shade), outlined `#3b3b44`, two dark text lines. `NoteIcon` parses
+  the paths of `leanpdf_marks_note_glyph` into `NSBezierPath`s (no second copy of the
+  geometry in Swift), so it matches the Tk icon and the saved appearance the renderer paints
+  for saved notes; a comment's icon is always drawn by the view, in the rectangle the C API
+  gives. A note on text shows its quads dashed and, once its icon was moved, a dashed leader
+  line from the first quad to the icon.
+  **Moving** (16.5): a press on a note's icon (`noteIconAt`: the icon box only; a press on its
+  quads still selects text) seals the history; past `TextController.clickSlop` the icon (with
+  its leader line) follows the pointer, and on release `leanpdf_marks_move_note` moves the note
+  by the distance dragged in page space — one undo step, the note selected, the status "note
+  moved (⌘Z puts it back)"; an open editor follows the icon. A release within the slop is a
+  click: the note is selected and its editor opens. **The editor** (16.5) is an `NSPopover`
+  driven by `leanpdf_marks_note_event` (the mode lives in the store): it opens **read-only**
+  (the text selectable; buttons Edit and Delete), a just-created note opens in **edit**
+  (buttons Save and Cancel). A double click in the read-only text or Edit enters edit; in
+  edit, **Return** or Save saves and goes back to read-only (the editor stays open), **⌘Return**
+  inserts a newline; read-only, Escape or ⌘. closes the editor. Closing without Save follows
+  D24 (issue #9): Cancel, Escape and ⌘. are an explicit cancellation — on a note without
+  stored text they remove the note, including any draft, and report `note discarded`; on a
+  note with stored text, Escape or Cancel in edit discards the edits and goes back to
+  read-only. Clicking outside the editor (the popover's transient close, 10.6) or opening
+  another note is a click away: it saves an edit and closes (a note left blank is removed).
+  If AppKit closes the popover itself on Escape or ⌘., that is the cancellation too (the close
+  event). Delete removes the note (a highlight's comment goes, the highlight stays). The smoke
+  session's `note-close cancel|away` sends the close or click-away event. A press on the open
+  note's own icon is no click away (16.c2, `keepsNote`); a double click on a note's icon opens
+  it in edit.
 * **Edit**: a click on a mark selects it; free text and drawings move by dragging; a double click
   edits a text box in place (Escape or a click elsewhere commits); a drawing session's strokes are
   one mark; a slider drag is one undo step. Delete removes the selected mark (a highlight's comment
@@ -667,7 +708,10 @@ pages 1 to 10 at 2x, the real scroll view and page canvas at 1x and 2x backing, 
 * `SelfTestNav.swift` (11.3c2): the current-page rule after Last page, every view-mode choice with
   its spreads, right to left, Next / Previous by spreads, the wheel and Space / Up turning pages in
   the page scroll mode, the page field (Return, an invalid entry), back / forward, the subtitle
-  with the document's page labels, the 10 Mpx cap pill, the titlebar flags, and open settings on
+  with the document's page labels, deep zoom (16.13: at 800 % the page is tiled at the real zoom,
+  tiles asked for the visible band and its ring only, cached and drawn at full resolution, the
+  tile cache within its bound, new tiles after scrolling, a pinch from 200 % to 400 % ending
+  tiled with cross-fades, no "zoom limited" note), the titlebar flags, and open settings on
   generated files written to `DIR/opensettings/` (the files of the Tk smoke case 1s);
 * `SelfTestText.swift` (11.3d1): selection by drag, double / triple click and shift-click, the
   accent-coloured bands, Select All and Copy (onto a private pasteboard), the cursor, Find Next /
@@ -682,7 +726,11 @@ pages 1 to 10 at 2x, the real scroll view and page canvas at 1x and 2x backing, 
   of a generated `oc.pdf`, the page modes' panels, and the identity line;
 * `SelfTestMarks.swift` (11.3e1): highlights through the real pointer path and the bubble, the
   picker, comments and notes, free text, ink, undo / redo, the tools and cursors, the Edit
-  commands' states, saved marks listed after a reopen;
+  commands' states, saved marks listed after a reopen; since 16.5 the note glyph (parsed paths
+  as exported, inside the box), the note editor's modes (read-only first, double click, Return,
+  ⌘Return, Escape, Edit, click away, Delete), moving notes by their icons through the pointer
+  path (one undo step, a click opens read-only, a note on text keeps its quads with a leader
+  line, undo / redo) and the moved places after Save and reopen;
 * `SelfTestSave.swift` (11.3e2, 11.3f): Save on a copy in `DIR/save/` through the real controller
   with scripted dialogs (overwrite question, C7 prefix, reopen keeping the view, a second save
   appending, the preview after deleting a saved highlight — pixels — and, 11.3f, the thumbnails

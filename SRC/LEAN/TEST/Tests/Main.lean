@@ -56,6 +56,9 @@ import Tests.SaveRoles
 import Tests.NoteCancel
 import Tests.PrevCycleBudget
 import Tests.UriShown
+import Tests.NoteModes
+import Tests.FfiMarksNotes
+import Tests.RegionRender
 
 /-!
 # Test runner
@@ -131,7 +134,10 @@ def suites : List Suite :=
     { name := "note-cancel", run := LeanPdf.Tests.NoteCancel.run },
     { name := "prev-cycle-budget", run := LeanPdf.Tests.PrevCycleBudget.run },
     { name := "worker-stop", run := LeanPdf.Tests.WorkerStop.run },
-    { name := "uri-shown", run := LeanPdf.Tests.UriShown.run } ]
+    { name := "uri-shown", run := LeanPdf.Tests.UriShown.run },
+    { name := "note-modes", run := LeanPdf.Tests.NoteModes.run },
+    { name := "ffi-marks-notes", run := LeanPdf.Tests.FfiMarksNotes.run },
+    { name := "region-render", run := LeanPdf.Tests.RegionRender.run } ]
 
 end LeanPdf.Tests
 

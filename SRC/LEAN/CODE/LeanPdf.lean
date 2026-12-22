@@ -61,6 +61,7 @@ import LeanPdf.Core.Raster.Shading
 import LeanPdf.Core.Raster.Tiling
 import LeanPdf.Core.Raster.Type3
 import LeanPdf.Core.Raster.Subst
+import LeanPdf.Core.Raster.Region
 import LeanPdf.Quarantine.DCT
 import LeanPdf.Quarantine.CCITT
 import LeanPdf.Quarantine.JPX

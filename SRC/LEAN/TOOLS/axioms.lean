@@ -29,6 +29,8 @@ import LeanPdf.Shell.Worker.Protocol
 import LeanPdf.Shell.Effect
 import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.Worker.Startup
+import LeanPdf.Shell.App.Note
+import LeanPdf.Shell.Worker.ClientApp
 
 -- Smoke check on a definition that exists today; replace/extend as theorems land.
 #print axioms LeanPdf.Limits.default
@@ -1481,3 +1483,88 @@ import LeanPdf.Shell.Worker.Startup
 
 -- Task 19.5: one page's content streams within one operation's budget (SRC/LEAN/PROOFS/LeanPdfProof/Spec/Budget.lean)
 #print axioms LeanPdf.Spec.Budget.page_contents_within_budget
+
+-- Phase 16 (notes UX, deep zoom): moved notes, editor modes, tiles, region render, worker region requests
+#print axioms LeanPdf.Shell.App.Marks.Mark.moveIcon_keeps
+#print axioms LeanPdf.Shell.App.Marks.Mark.moveIcon_not_note
+#print axioms LeanPdf.Shell.App.Marks.Store.moveNote_ids
+#print axioms LeanPdf.Shell.App.Marks.Store.moveNote_not_note
+#print axioms LeanPdf.Shell.App.Marks.Store.moveNote_noteOn
+#print axioms LeanPdf.Shell.App.Budget.photoBytes_le_tile
+#print axioms LeanPdf.Shell.App.Budget.tiles_photoBytes_le
+#print axioms LeanPdf.Shell.App.Budget.tiles_fit_photos
+#print axioms LeanPdf.Shell.App.View.capZoom_snd
+#print axioms LeanPdf.Shell.App.View.backdropZoom_untiled
+#print axioms LeanPdf.Shell.App.View.lt_ceilDiv
+#print axioms LeanPdf.Shell.App.View.ceilDiv_mono
+#print axioms LeanPdf.Shell.App.View.ceilDiv_le_div_add
+#print axioms LeanPdf.Shell.App.View.ceilDiv_zero
+#print axioms LeanPdf.Shell.App.View.tileSpan_pos
+#print axioms LeanPdf.Shell.App.View.tileSpan_le
+#print axioms LeanPdf.Shell.App.View.tileSpan_width
+#print axioms LeanPdf.Shell.App.View.tileSpan_mem
+#print axioms LeanPdf.Shell.App.View.mem_rectKeys
+#print axioms LeanPdf.Shell.App.View.rectKeys_nodup
+#print axioms LeanPdf.Shell.App.View.length_rectKeys
+#print axioms LeanPdf.Shell.App.View.mem_tilesFor
+#print axioms LeanPdf.Shell.App.View.tilesFor_inside
+#print axioms LeanPdf.Shell.App.View.tilesFor_key
+#print axioms LeanPdf.Shell.App.View.tilesFor_covers
+#print axioms LeanPdf.Shell.App.View.tilesFor_nodup
+#print axioms LeanPdf.Shell.App.View.tilesFor_disjoint
+#print axioms LeanPdf.Shell.App.View.tilesFor_length_le
+#print axioms LeanPdf.Shell.App.View.tilesFor_fit_photos
+#print axioms LeanPdf.Shell.App.Note.Mode.ofCode_code
+#print axioms LeanPdf.Shell.App.Note.Event.ofCode_code
+#print axioms LeanPdf.Shell.App.Note.Effect.ofCode_code
+#print axioms LeanPdf.Shell.App.Note.step_closed
+#print axioms LeanPdf.Shell.App.Note.step_saveButton
+#print axioms LeanPdf.Shell.App.Note.step_cancelButton
+#print axioms LeanPdf.Shell.App.Note.step_editButton
+#print axioms LeanPdf.Shell.App.Note.step_target
+#print axioms LeanPdf.Shell.App.Note.step_edit_escape_kept
+#print axioms LeanPdf.Shell.App.Note.step_edit_cancel_new
+#print axioms LeanPdf.Shell.App.Note.step_view_no_save
+#print axioms LeanPdf.Shell.App.Note.step_clickAway_closed
+#print axioms LeanPdf.Shell.App.Note.step_closeButton_closed
+#print axioms LeanPdf.Shell.App.Note.step_deleteButton_closed
+#print axioms LeanPdf.Shell.App.Note.step_open_note
+#print axioms LeanPdf.Core.Raster.Region.pageSize_eq_min
+#print axioms LeanPdf.Core.Raster.Region.pageSize_le_full
+#print axioms LeanPdf.Core.Raster.Region.regionMatrix_apply
+#print axioms LeanPdf.Core.Raster.Region.regionMatrix_zero
+#print axioms LeanPdf.Core.Raster.Region.renderDocPage_eq_prepare
+#print axioms LeanPdf.Core.Raster.Region.renderWindow_size
+#print axioms LeanPdf.Core.Raster.Region.renderWindow_origin
+#print axioms LeanPdf.Core.Raster.Region.renderRegion_eq
+#print axioms LeanPdf.Core.Raster.Region.renderRegion_ok
+#print axioms LeanPdf.Core.Raster.Region.renderRegion_size
+#print axioms LeanPdf.Core.Raster.Region.renderRegion_pixels
+#print axioms LeanPdf.Core.Raster.Region.renderRegion_inside
+#print axioms LeanPdf.Shell.Worker.Protocol.region_le_responseCap
+#print axioms LeanPdf.Shell.Worker.Protocol.Request.region?_pixels
+#print axioms LeanPdf.Shell.Worker.Protocol.renderRegion_roundtrip
+#print axioms LeanPdf.Shell.Worker.Serve.maxRegionPixels_eq
+#print axioms LeanPdf.Shell.Worker.Serve.cacheOk_init
+#print axioms LeanPdf.Shell.Worker.Serve.answerRegion_cache
+#print axioms LeanPdf.Shell.Worker.Serve.answerRegion_keeps
+#print axioms LeanPdf.Shell.Worker.Serve.answer_cacheOk
+#print axioms LeanPdf.Shell.Worker.Serve.answer_cache_transparent
+#print axioms LeanPdf.Shell.Worker.Serve.answer_region_fresh
+#print axioms LeanPdf.Shell.Worker.ClientApp.region_fits_pool
+#print axioms LeanPdf.Core.Raster.Image.rowLoopAt_size
+#print axioms LeanPdf.Core.Raster.Tiling.fillRect_eq
+#print axioms LeanPdf.Core.Raster.Tiling.strokeRect_eq
+#print axioms LeanPdf.Core.Raster.Tiling.clipRectIn_eq
+#print axioms LeanPdf.Core.Raster.Tiling.layerBox_none
+#print axioms LeanPdf.Core.Raster.Tiling.layerBox_self
+#print axioms LeanPdf.Core.Raster.Glyph.runMasks_page_none
+#print axioms LeanPdf.Shell.App.View.takeFit_sum_le
+#print axioms LeanPdf.Shell.App.View.takeFit_prefix
+#print axioms LeanPdf.Shell.App.View.takeFit_append
+#print axioms LeanPdf.Shell.App.View.takeFit_all
+#print axioms LeanPdf.Shell.App.View.viewTiles_fit
+#print axioms LeanPdf.Shell.App.View.viewTiles_prefix
+#print axioms LeanPdf.Shell.App.View.viewTiles_visible
+#print axioms LeanPdf.Shell.App.View.viewTiles_mem
+#print axioms LeanPdf.Shell.App.View.viewTiles_one_page

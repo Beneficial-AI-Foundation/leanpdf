@@ -60,6 +60,8 @@ extern lean_object *leanpdf_lean_view_wheel_step(lean_object *a);
 extern lean_object *leanpdf_lean_view_page_text(lean_object *labels, size_t page, size_t n);
 extern lean_object *leanpdf_lean_view_history(lean_object *a);
 extern lean_object *leanpdf_lean_view_to_screen(lean_object *a);
+extern lean_object *leanpdf_lean_view_tiling(lean_object *a);
+extern lean_object *leanpdf_lean_view_tiles(lean_object *a);
 
 static int initialised = 0;
 
@@ -299,6 +301,50 @@ int leanpdf_view_pixel_size(uint32_t side, leanpdf_rat z, uint32_t rotation,
     return 0;
 }
 
+/* ---------------------------------------------------------------- deep zoom: tiles */
+
+int leanpdf_view_tiling(uint64_t max_pixels, leanpdf_rat z, uint32_t rotation,
+                        const leanpdf_rat_box *box, leanpdf_tiling *out) {
+    ints in = {0};
+    push(&in, u64(max_pixels)); push_rat(&in, z); push(&in, rotation); push_box(&in, box);
+    lean_object *r = call(leanpdf_lean_view_tiling, &in, 6);
+    if (!r) return -1;
+    leanpdf_tiling t;
+    t.tiled = num(r, 0) != 0;
+    t.width = unum(r, 1);
+    t.height = unum(r, 2);
+    int rc = rat_at(r, 3, &t.backdrop_zoom);
+    t.tile_side = (uint32_t)unum(r, 5);
+    lean_dec(r);
+    if (rc) return -1;
+    if (out) *out = t;
+    return 0;
+}
+
+int64_t leanpdf_view_tiles(uint64_t width, uint64_t height, leanpdf_band band, uint32_t side,
+                           uint32_t ring, leanpdf_tile *out, size_t max) {
+    if (!out && max > 0) return -1;
+    ints in = {0};
+    push(&in, u64(width)); push(&in, u64(height));
+    push(&in, band.x); push(&in, band.y); push(&in, band.w); push(&in, band.h);
+    push(&in, side); push(&in, ring);
+    lean_object *r = call(leanpdf_lean_view_tiles, &in, 1);
+    if (!r) return -1;
+    uint64_t n = unum(r, 0);
+    if (nums_len(r) != 1 + 6 * n) { lean_dec(r); return -1; }
+    for (uint64_t i = 0; i < n && i < max; i++) {
+        size_t o = 1 + 6 * (size_t)i;
+        out[i].col = (uint32_t)unum(r, o);
+        out[i].row = (uint32_t)unum(r, o + 1);
+        out[i].x = unum(r, o + 2);
+        out[i].y = unum(r, o + 3);
+        out[i].w = unum(r, o + 4);
+        out[i].h = unum(r, o + 5);
+    }
+    lean_dec(r);
+    return (int64_t)n;
+}
+
 /* ---------------------------------------------------------------- rotation, anchoring */
 
 int leanpdf_view_rotation(uint32_t rotation, const leanpdf_rat_box *box, leanpdf_rotation_info *out) {
@@ -406,7 +452,7 @@ int leanpdf_view_zoom_with(leanpdf_zoom_choice c, uint32_t cw, uint32_t ch, lean
 
 /* ---------------------------------------------------------------- layout */
 
-#define PLACE_INTS 10
+#define PLACE_INTS 13
 
 void leanpdf_free_layout(leanpdf_layout *l) {
     if (!l) return;
@@ -442,6 +488,10 @@ int leanpdf_view_layout(const leanpdf_page_geom *pages, size_t n,
         pl->rotation = (uint32_t)unum(r, o + 7);
         pl->capped = num(r, o + 8) != 0;
         pl->cropped = num(r, o + 9) != 0;
+        pl->tiled = num(r, o + 10) != 0;
+        if (rat_at(r, o + 11, &pl->backdrop_zoom)) {
+            lean_dec(r); leanpdf_free_layout(out); return -1;
+        }
     }
     out->count = count;
     lean_dec(r);

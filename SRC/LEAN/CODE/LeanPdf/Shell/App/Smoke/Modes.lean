@@ -711,11 +711,11 @@ def smokeR4 (st : IO.Ref State) (dir : String) : IO Unit := do
           let s ← st.get
           let added := s.marks.marks.toList.drop n0
           let anchored := added.any fun m => match m.kind with
-            | .note _ (.quads qs) => qs == quads && !qs.isEmpty
+            | .note _ (.quads qs _) => qs == quads && !qs.isEmpty
             | _ => false
           out := out.push s!"comment: added={added.length} note-on-selection={anchored} popup={← run ["winfo", "exists", ".note"]} bubble-after={s.bubble.isSome} sel-after={s.sel.isSome}"
-          if let some m := added.head? then
-            discard <| run ["::leanpdf::noteDone", toString m.id, "save"]
+          if let some _ := added.head? then
+            discard <| run ["::leanpdf::noteEv", "savebtn"]
             discard <| run ["update"]
         | none => out := out.push "bubble: none"
   -- (c) The outline toggle at Page Fit.

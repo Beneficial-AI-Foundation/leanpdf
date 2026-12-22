@@ -34,6 +34,8 @@ leanpdf_lean_doc_open_file clock env fs fs.query self-path spawn stdio
 leanpdf_lean_doc_raise clock
 leanpdf_lean_doc_shutdown clock
 leanpdf_lean_doc_submit clock extern:LeanPdf.Shell.Ffi.V2.deliver
+# submit_region (task 16.11): a region request through the same queue, deadline and delivery as submit.
+leanpdf_lean_doc_submit_region clock extern:LeanPdf.Shell.Ffi.V2.deliver
 # TESTS ONLY (SRC/NATIVE/macos/tests/core_test.c): in-process render with the substitute fonts found on this
 # system (env, fs, fs.query); stdio: Fonts.loadSubstFonts's warnings on stderr.
 leanpdf_lean_doc_test_render env fs fs.query stdio
@@ -88,6 +90,9 @@ leanpdf_lean_view_page_entry -
 leanpdf_lean_view_page_field -
 leanpdf_lean_view_page_text -
 leanpdf_lean_view_pages_in_band -
+# tiling / tiles (task 16.10): pure tile geometry.
+leanpdf_lean_view_tiles -
+leanpdf_lean_view_tiling -
 leanpdf_lean_view_pct_zoom -
 leanpdf_lean_view_pixel_size -
 leanpdf_lean_view_quant -
@@ -130,6 +135,11 @@ leanpdf_marks_lean_escape_closes -
 leanpdf_marks_lean_hit_at -
 leanpdf_marks_lean_import_status -
 leanpdf_marks_lean_list -
+# move_note, note_event, note_mode, note_glyph (tasks 16.2-16.5): pure store edits and the note-editor machine.
+leanpdf_marks_lean_move_note -
+leanpdf_marks_lean_note_event -
+leanpdf_marks_lean_note_glyph -
+leanpdf_marks_lean_note_mode -
 leanpdf_marks_lean_note_anchor -
 leanpdf_marks_lean_note_close -
 leanpdf_marks_lean_one_line -

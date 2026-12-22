@@ -82,10 +82,13 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   (Ctrl+wheel) or at the window centre (keys, toolbar) is computed with `Geom.toPage` before
   the change and put back under the same window position with `Geom.toScreen` after it
   (C2; `View.reanchor`). Window resizes re-render in the fit modes (debounced 100 ms).
-* **Huge zooms are bounded**: a page image above `Budget.Ceilings.pagePixels` (10 Mpx = 40 MiB
-  RGBA since task 12.3b; `View.maxViewPixels`, 2²⁶ px, before) gets a smaller zoom ("zoom
-  limited to 10 Mpx per page" in the status line; "Budgets and ceilings"); a side above `Limits.maxPageSide`
-  (16384) is cropped by the renderer ("cropped" in the status line).
+* **Deep zoom is tiled** (task 16.12, issue #38): a page whose whole image would exceed
+  `Budget.Ceilings.pagePixels` (10 Mpx = 40 MiB RGBA) is laid out at the real zoom and drawn as
+  512-pixel tile photos of the visible band plus a one-tile ring (`View.tilesFor`,
+  `View.viewTiles`), each rendered by the worker's region request from one prepared page and
+  byte-equal to the same crop of the whole render (suite `region-render`). Until 16.12 such a
+  zoom was lowered ("zoom limited to 10 Mpx per page", 12.3b). An untiled page whose side is above
+  `Limits.maxPageSide` (16384) is cropped by the renderer ("cropped" in the status line).
 * **Rotation**: view rotation in 90° steps, combined with each page's `/Rotate`; the window
   centre's page point stays at the centre.
 * **Scrolling** in the single-page view (and the facing view; not the default since 9.r1) is page-at-a-time: the canvas
@@ -139,7 +142,8 @@ instead of a plain Command twin of the Ctrl key (task 10.9). "10.7" marks keys o
 | highlight the selection | `h` | **⌃⌘H** (Preview); `h` |
 | delete the selected mark | `Delete`; more keys: 10.7 | `Delete` (fn+⌫); ⌫: 10.7 |
 | undo / redo a mark change | 10.7: `Ctrl+Z` / `Ctrl+Shift+Z` | 10.7: ⌘Z / ⇧⌘Z |
-| save / cancel the note popup (Cancel discards the draft) | `Ctrl+Return` / `Escape` | **⌘Return** / `Escape`, **⌘.** |
+| note popup (16.4): save and back to view / new line (edit mode) | `Return` / `Ctrl+Return` | `Return` / **⌘Return** |
+| note popup: edit (view mode) / discard the edits (edit; a draft of a note without stored text is discarded, D24) / close (view) | double-click / `Escape` / `Escape` | same; **⌘.** as Cancel |
 | finish the text-box editor | `Escape` (or a click elsewhere) | same |
 | dialogs (external link, Save / Don't Save / Cancel): press the focused button / cancel | `Return` / `Escape` | `Return` / `Escape`, **⌘.** |
 | selection bubble, Highlight pop-over, tools | mouse; `Escape` (its rules: task 10.6) | same |
@@ -615,8 +619,8 @@ starts).
   Zoom, Page Fit, Page Width) use the page's size in the single and continuous modes and twice
   its width (and the window less the 10 px gap) in the facing modes, as PDF.js does
   (`View.fitBox`, `#pageWidthScaleFactor` 2), so every spread of a paper shows at the same zoom;
-  Automatic Zoom still asks whether the page itself is portrait. Each page is capped at
-  `Budget.Ceilings.pagePixels` separately. A new layout is computed when the document, mode, zoom,
+  Automatic Zoom still asks whether the page itself is portrait. Each page above
+  `Budget.Ceilings.pagePixels` is tiled separately (16.12). A new layout is computed when the document, mode, zoom,
   rotation, window size or (page scroll mode) the spread shown changes — never by scrolling in
   the continuous modes; there it keeps the view's place in the current page.
 * **Current page**: in the continuous modes the page under the window centre
@@ -786,7 +790,8 @@ process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12
 | Estimate of one image in flight | `8·w·h` bytes (`workBytes`: the reply frame and the decoded image; `4·w·h` in 12.3; the largest page is 80 MiB and always fits: `page_fits_pool`) | `Pool.admit` |
 | Estimate of one text or links request | **2 MiB** (`textBytes`) | `Pool.admit` |
 | Estimate of one Save / XFDF export | the original bytes plus a bound on the update (`Save.outputEstimate`) / twice a bound on the XFDF text (`Xfdf.exportEstimate`, `#guard`ed against `toXfdf`) | `Pool.admit` (`Op.output`; room: the whole pool) |
-| One page image in the view | **10 Mpx** (`pagePixels`; 2²⁶ px before 12.3b): a larger zoom is lowered with a status note | `Viewer.viewParamsAt` (`View.capZoom`) |
+| One whole-page image in the view | **10 Mpx** (`pagePixels`; 2²⁶ px before 12.3b): a page above it is tiled (16.12; until then the zoom was lowered with a status note) | `View.tiled`, `Viewer.viewParamsAt` |
+| Tiles of one view | 512 × 512 px each (`View.tileSide`; a region request is at most 2²⁰ px, `Region.maxRegionPixels`); the visible tiles plus a one-tile ring, the ring cut to the photo room left (`View.viewTiles`; a band ≤ 4096 × 2048 with its ring fits the page photos' 320 MiB: `tiles_fit_photos`) | `View.viewTiles_fit`, the photo pool |
 | Live Tk photos (page photos on the canvas, thumbnails) | **352 MiB** (`photoPoolBytes`), of which page photos leave **32 MiB** to thumbnails (`thumbReserve`); a photo is estimated at `16·w·h` (`photoBytes`) | a second `Budget.Pool` (`Pool.admitPhoto`, `makeRoom_fits`, `two_pages_fit_photos`, `thumbs_fit_reserve`) |
 | Render cache | **96 MiB** (`cacheBytes`; 256 MiB until 12.3b) / 64 entries | `View.Cache` |
 | The viewer's plan | base 160 MiB (`baseBytes`) + work pool + photo pool + cache = 800 MiB ≤ 1024 MiB | `plan_fits` (`decide`) |
@@ -843,6 +848,16 @@ process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12
   limited to 10 Mpx per page` (a deliberate trade: PDF.js renders larger zooms at a lower
   resolution and stretches the canvas; Tk photos cannot be stretched without a copy of the
   full size).
+* **Tiles instead of the cap (16.8–16.12, issue #38, 2026-12-10).** The cap now decides only
+  whether a page is drawn whole or in tiles. A tiled page is laid out at the real zoom; the Tk
+  viewer shows its white frame and puts 512-pixel tile photos over it as they arrive (the macOS
+  app draws the capped whole-page image scaled up under them). Tiles come from the worker's
+  `renderRegion` request: the worker keeps the last prepared page (`answer_cache_transparent`:
+  the cache never changes a reply), and an item whose pixel bound misses the window is skipped,
+  so a 512² tile at 800 % costs ~2 ms after a ~70 ms preparation. Tiles are requested at
+  worker priority 1 (visible) and 2 (ring), never 0 (a newer priority-0 request preempts the
+  running one, losing the prepared page), and cancelled only while queued. Measured on Linux
+  (Xvfb, arXiv 1706.03762 at 800 %): 9 visible tiles sharp in 115–260 ms.
 * **Reply frames (12.3b).** The client reads a reply of up to `Client.presizeMax` (a page at
   the pixel cap plus 1 MiB) into one buffer of its announced size (`readFrameSized`), instead
   of growing it by appending (which briefly held up to three times the frame); a longer frame
@@ -903,7 +918,11 @@ process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12
   pool peak 156 MiB of 192, 920 waits (a page at the cap takes most of the pool, so the
   neighbours' renders wait), photo pool peak 315 MiB of 352, nothing evicted or refused; zoom
   shown at 344 % ("zoom limited to 10 Mpx per page"). Before 12.3b the same phase peaked at
-  2.6 GiB (viewer) and 1.2 GiB (a worker).
+  2.6 GiB (viewer) and 1.2 GiB (a worker). With tiles (16.12; Linux, Xvfb, 2026-12-11, the
+  Transformer paper): viewer peak 308 MiB (246 MiB in the deep phase), 18 workers, worker peak
+  120 MiB, work pool peak 60 MiB of 192, photo pool peak 173 MiB of 352, nothing evicted or
+  refused; 24 deep-zoom steps at the real 600/800 % with tiles, at most 25 tiles at once, 503
+  tiles rendered.
 
 ## Highlights and notes (9.4)
 
@@ -942,14 +961,47 @@ back from a file with its own id).
   from the selection never turns the selection into a comment, task 10.17,
   `Marks.noteAnchor`; the selection bubble's Add comment has no click position, so it
   comments on the selection) adds a yellow note and opens its
-  popup (a small window: text, Delete, Save (Ctrl+Return), Cancel/Escape; closing it is
-  described below). A note shows as a
-  speech-bubble icon of 20 × 20 page units (the size of a `/Text` annotation icon; it scales
-  with the zoom as in PDF.js), its upper-left corner at the point, or right of the first
-  quad for a note on text (whose quads get a dashed outline); the icon is kept inside the page.
-  The text enters Tk by variable substitution and comes back as one event word, never parsed
-  as script.
-* **Closing a note popup without Save** (D24, amending 9.r12). **Cancel**, **Escape**
+  popup in edit mode (modes: *Note editor modes* below). A note shows as a
+  rounded sticky note of 14 × 14 page units (task 16.1(b); it scales with the zoom as in
+  PDF.js), its upper-left corner at the point, or right of the first quad for a note on text
+  (whose quads get a dashed outline) unless its icon was dragged elsewhere; the icon is kept
+  inside the page. The text enters Tk by variable substitution and comes back as one event
+  word, never parsed as script.
+* **The icon** (16.4): drawn from `Core.Write.Annots.noteGlyph`, the one geometry of the saved
+  appearance (`noteAp`) and the macOS app: a rounded square with its upper-right corner
+  folded (fill the note colour, the fold `foldShade` = ¾ of it), outlined `#3b3b44`, two text
+  lines. `Viewer.drawNoteIcon` maps every glyph point through the page transform (so on a
+  rotated page the icon turns with the page, as the renderer turns the saved one) and draws
+  the Bézier paths as Tk `-smooth raw` polygons (`glyphKnots`: knot, control, control, knot,
+  …; a straight segment gets control points equal to its ends). A note on text whose icon was
+  moved has a dashed leader line from the icon to its first quad (`Mark.iconMoved`,
+  `Viewer.leaderEnds`: between the facing edges).
+* **Moving notes** (16.4): pressing on a note icon and dragging moves the note. Past 4 pixels
+  (`noteDragPx`) the note's canvas items follow the pointer under a move cursor (`fleur`;
+  a saved note, drawn by the renderer, gets a canvas icon while dragged); on release
+  `Marks.Store.moveNote` moves it by the distance dragged in page space — a point note its
+  point, a note on text only its icon (it keeps its quads, so a highlight's comment stays
+  its comment) — as one undo step, and the status line says what moved. Saved notes are then
+  drawn from the preview, as edited saved marks are (9.5g). Less movement is a click: the note
+  is selected and its popup opens; a double click on the icon opens it in edit mode. A press
+  on the icon of the note whose popup is open does not close the popup. Save writes the moved
+  place (`/Rect`, or a comment's popup `/Rect`) and the reopen reads it back (16.2).
+* **Note editor modes** (16.4; the Tk-free mode machine `Note.step`, decisions 16.1(c) and
+  16.3): the popup opens **read-only** (view mode: the text is selectable but not editable,
+  buttons Edit and Delete); a just-created note opens in **edit** mode (buttons Save and
+  Cancel). Double-click in the text or Edit → edit. In edit, **Return** (or Save) saves and
+  goes back to view, **Ctrl+Return** (⌘Return on macOS) inserts a newline, **Escape** (or
+  Cancel, ⌘.) discards the edits and goes back to view — on a note without a stored text it
+  discards the draft and the note (D24, below); in view Escape closes. A **click
+  away** (a press elsewhere in the main window, 10.6) saves an edit and closes (a note left
+  blank is removed); in view it closes. The window's close button follows D24 (below).
+  Opening another note is a click-away for the open one. A delete elsewhere and undo/redo
+  tell the editor (`changed`): it closes when its note is gone and shows the restored text in
+  view mode. The shell only shows: every event goes to `Viewer.noteStep` (`emit noteEv WORD
+  [TEXT]`, `Note.Event.ofWords`), which runs `Note.step` and carries out its effects in order
+  (`noteApply`: save, delete, reload, newline, close, open, raise, view, edit).
+* **Closing a note popup without Save** (D24, amending 9.r12; with the editor modes of 16.4
+  these are the closes of a note in edit mode). **Cancel**, **Escape**
   (including while typing), **⌘.** and the window’s close button discard the draft.
   If the note had no stored text, its icon disappears and the status reads `note discarded`.
   Cancelling a new note leaves a previously clean document clean. Removing a note saved
@@ -962,25 +1014,30 @@ back from a file with its own id).
   in memory until you save the document. A blank or whitespace-only draft removes
   the empty note instead. Reopening the same note leaves the popup and edits in place.
 
-  If a note already had text, both kinds of close keep the original and drop the edits,
-  even if you cleared the popup. Use **Save** in the popup to keep edits to existing text.
+  If a note already had text, Cancel, Escape, **⌘.** and the close button keep the original
+  and drop the edits, even if you cleared the popup (in edit mode Cancel and Escape go back to
+  view, 16.4). Use **Save** (or Return) in the popup to keep edits to existing text; since
+  16.4 a click away from a note in edit mode saves its edits too (decision 16.3, *Note editor
+  modes* above).
   Deleting a note or its highlight also closes its popup.
 * **Selecting, recolouring, deleting**: a click (press and release in place) on a mark selects
   it (icons before highlights, the newest first, except that a highlight wins over its comment
   on its quads (9.8); marks before links) and a note's click
-  opens its popup; a right click on a mark selects it, on empty paper deselects. A colour
+  opens its popup (a press on a note icon that moves is a drag, above); a right click on a mark selects it, on empty paper deselects. A colour
   entry recolours the selected highlight; **Delete**, Edit → Delete mark or the context menu's
   Delete mark removes it (the note popup's Delete removes its note).
 * Marks are stored in page space, so they follow zoom, rotation and page changes; a page's
   marks are drawn whenever it is shown.
 
-Not done here: free (drawn) highlights, undo. Saving: next section (9.5c). The selected-mark outline
+Not done here: free (drawn) highlights (undo: 10.7). Saving: next section (9.5c). The selected-mark outline
 is drawn per quad (PDF.js outlines the union shape).
 
 | Key / mouse | Action |
 |---|---|
 | `h`, toolbar Highlight | highlight the selection in the current colour (toolbar without a selection: Highlight tool on/off, 9.8) |
-| click on a mark | select it (a note opens its popup) |
+| click on a mark | select it (a note opens its popup, read-only) |
+| drag a note icon | move the note (16.4) |
+| double-click a note icon | open its popup in edit mode |
 | `Delete` | delete the selected mark |
 | right button | menu: … Highlight ▸ colours, Add note…, Delete mark |
 
@@ -1061,7 +1118,13 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   so the login name never ends up in the file). A highlight's comment (the note on its quads
   with a text, `Store.commentOf`, 9.8) is written **into the highlight** as pdf.js does:
   `/Contents` + a `/Popup` annotation whose `/NM` is `leanpdf-mark-ID-popup-CID` (CID = the
-  comment note's id, so it comes back with the same id). Files saved by 9.5c builds, with the
+  comment note's id, so it comes back with the same id). The popup's `/Rect` is the highlight's
+  rect, or (16.2) the comment's 14 × 14 icon box once its icon was dragged away
+  (`Write.Annots.Mark.popupRect`); read back, only such an icon-sized box other than the
+  highlight's rect counts as a moved icon (`Marks.iconFromPopup`; other tools' popup windows,
+  e.g. Acrobat's 180 × 120 in the margin, leave the icon at its default place). A note on text
+  keeps its `/QuadPoints` and its `/Rect` is its icon box, wherever the icon was dragged
+  (deviation D-006 in `SRC/DOC/deviations-from-spec.md`). Files saved by 9.5c builds, with the
   comment as a separate `/Text`, are still read; that `/Text` is removed and the comment moved
   into the highlight on the next save that touches the highlight or the note.
 * **Checked before anything is written**: the result must start with the original bytes, must
@@ -1527,7 +1590,8 @@ or as variables inside constant procs, never as script): document and outline ti
 (`wm title`, `.ol.t insert` in `fillOutline`), link URIs (`::leanpdf::askUri` inserts them into
 a text widget by variable; `clipboard append --`), file names (title, status line, dialogs'
 `-initialdir`/`-initialfile` through `::leanpdf::askSavePath`/`askXfdf*` arguments), note and
-comment text (`::leanpdf::noteEdit` inserts it by variable; it comes back as one `emit` word),
+comment text (`::leanpdf::noteOpen`/`noteReload` insert it by variable; it comes back as one
+`emit noteEv` word),
 XFDF content (parsed in Lean, `Xfdf.readFile`; only marks reach Tk, as above), search and
 go-to text (`emit … $::leanpdf::query` is one word), render errors (`-text` of a canvas item).
 Every `after`/`-command`/`bind` script is a constant (`Menu.Cmd.script`, `Toolbar` tool
@@ -1998,6 +2062,25 @@ Closing a saved empty note marks the document changed. Removing an empty comment
 keeps its highlight. The test also covers whitespace and stale close events after
 deletion. The `dismiss` case checks a click away and Escape in the main window.
 The `note-cancel` suite reads back saved PDFs and exported XFDF for both kinds of close.
+
+The `notemove` case (16.4, `Viewer.smokeNoteMove`, case 16.4) runs on a copy of the text PDF.
+Editor modes: a new note (context menu) opens in edit (text state `normal`, packed buttons
+Cancel and Save); Return (a generated `<Key-Return>` on the text) saves and shows view
+(`disabled`, Edit and Delete); Return in view does nothing; a double click in the text (two
+timed presses 100 ms apart) edits; `<Control-Key-Return>` adds a line without saving; Escape
+discards and shows view; Edit + typing + Save saves; Edit + typing + a press on the page
+saves and closes; a click on the icon opens view, a double click on it edits, Escape twice
+closes. Moving: a press on the icon with 2 px of movement is a click (the editor opens,
+nothing moves, no undo step); a 60 × 40 px drag (press, four `<Motion>` events with
+`-state 256`, release, each with `-time`) moves the note's canvas items by that much under a
+`fleur` cursor before the release, and after it the note's point by (60, −40) / zoom page units,
+as one undo step that undo and redo step over; the `world` highlight's comment dragged away
+stays its comment (`Store.commentOf`) and gets a leader line (tag `leader`). Save (Overwrite)
+and a reopen from disk (`openFile`) keep the note's point and the comment's moved icon (still
+the comment); the now saved note — drawn by the renderer, no canvas items — dragged 50 px down
+gets a canvas icon while dragged, then the page is rendered from the preview (`State.view`)
+with the note's fill at the new place and paper at the old one; saved and reopened again it
+stays there.
 
 The `attach` case (9.r10, `Viewer.Smoke.smokeAttach`, case 1v) generates `att.pdf`
 (`/PageMode /UseAttachments`, an outline, an `/EmbeddedFiles` tree with kids holding a plain
