@@ -16,8 +16,9 @@ open LeanPdf.Shell.App.Links
 The link formatter produces only visible ASCII characters, from ! through ~, with no spaces. This
 rules out invisible controls and non-ASCII look-alikes in the output of uriText. Its code writes
 other bytes as percent escapes. The theorem checks the output character range only. Displaying and
-copying that result and never following an external address are properties of the viewer code
-outside this proof.
+copying that result, and opening an address only when the user asks for it, are properties of the
+viewer code outside this proof. The topic OpeningLinks covers the opening in the Linux and
+Windows viewer.
 (primary-spec)
 -/
 def uriText_ascii : Prop :=

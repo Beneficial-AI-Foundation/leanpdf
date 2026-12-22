@@ -29,6 +29,12 @@ monitor must allow and refuse what the policy says:
   a choice dialog confirms it; a grant for the same path claimed to come from an open dialog, and
   a `drop` grant for another path, are refused; the file log has the dropped file's read. A
   backend without drops answers none.
+* **a web address** (task 28.17): `Op.openUri` is refused without a confirmation (`Op.askUri`
+  answered `openInBrowser`), after a confirmation of another text (also one that differs only in
+  case), after Cancel and after Copy, a second time after one confirmation, after a failed opening,
+  and for every text that is not `Links.openable`, even when the dialog confirmed it; the opener is
+  called once for each allowed opening, with exactly the confirmed text, and never for a refused
+  one. The default backend opens nothing and gives the reason. No test starts a program.
 * **interpreter only**: references, `fork`/`await`, a 100 000-step loop (constant native
   stack), nested handlers, passive operations without recording.
 * **files touched** (task 17.8): `Op.filesTouched` returns the interpreter's monitor log as it
@@ -150,13 +156,18 @@ def dropExpected : List String :=
    "read-as-dialog refused", "write-as-confirmed refused", "read-other refused", "confirm ok",
    "write-confirmed ok"]
 
-/-- The model's oracle: the answers the test backend and the file system give. -/
-def oracle (openPath savePath real : String) (dropPath : Option String := none) : Oracle where
+/-- The model's oracle: the answers the test backend and the file system give. `uriAnswer` and
+`uriOpened` answer the external-link dialog and the opener. -/
+def oracle (openPath savePath real : String) (dropPath : Option String := none)
+    (uriAnswer : String → UriAnswer := fun _ => .cancel)
+    (uriOpened : String → Except String Unit := fun _ => .ok ()) : Oracle where
   answer := fun {β} (o : Op β) => match o with
     | .askOpen _ => .ok (some ⟨openPath, .openDialog⟩)
     | .askSave _ => .ok (some ⟨savePath, .saveDialog⟩)
     | .takeDrop => .ok (dropPath.map fun p => ⟨p, .drop⟩)
     | .askChoice spec _ => .ok spec.grantKey
+    | .askUri address => .ok (uriAnswer address)
+    | .openUri address => .ok (uriOpened address)
     | .readFile .. => .ok (.ok (docBytes ()))
     | .writeFile .. | .writeFileAtomic .. | .createDirAll _ => .ok ()
     | .query .realPath _ => .ok real
@@ -274,6 +285,109 @@ def dropChecks (dir : System.FilePath) : IO Nat := do
     (mon.grants.isEmpty && mon.metaPaths.isEmpty && mon.log.isEmpty))
   return f
 
+/-- Tries to open `address`: `opened`, the opener's reason, or `refused` by the monitor. -/
+def tryOpen (what address : String) : App (List String) :=
+  App.tryCatch (do
+    match ← perf (.openUri address) with
+    | .ok () => pure [s!"{what} opened"]
+    | .error why => pure [s!"{what} failed: {why}"]) fun _ => pure [s!"{what} refused"]
+
+/-- The address the tests confirm. -/
+def webUri : String := "https://example.org/a%20b?c=d&e='f'"
+
+/-- An address whose dialog is cancelled. -/
+def cancelledUri : String := "https://example.org/cancelled"
+
+/-- An address whose dialog is answered with Copy. -/
+def copiedUri : String := "https://example.org/copied"
+
+/-- An address that the test opener fails to open. -/
+def failingUri : String := "http://example.org/failing"
+
+/-- Texts that must never be opened, whatever the dialog answers. -/
+def notOpenable : List String :=
+  ["", "file:///etc/passwd", "javascript:alert(1)", "mailto:a@example.org", "http://",
+    "--new-window", "https://example.org/a b", "https://example.org/long…",
+    "https://example.org/\"x"]
+
+/-- **The program that opens web addresses** (task 28.17). -/
+def uriProg : App (List String) := do
+  let ask (address : String) : App Unit := discard <| perf (.askUri address)
+  let mut out ← tryOpen "unconfirmed" webUri
+  ask webUri
+  out := out ++ (← tryOpen "other text" "https://example.org/")
+  out := out ++ (← tryOpen "other case" "HTTPS://example.org/a%20b?c=d&e='f'")
+  out := out ++ (← tryOpen "confirmed" webUri)
+  out := out ++ (← tryOpen "second time" webUri)
+  ask webUri
+  ask webUri
+  for what in ["twice 1", "twice 2", "twice 3"] do
+    out := out ++ (← tryOpen what webUri)
+  ask cancelledUri
+  out := out ++ (← tryOpen "cancelled" cancelledUri)
+  ask copiedUri
+  out := out ++ (← tryOpen "copied" copiedUri)
+  ask failingUri
+  out := out ++ (← tryOpen "failing" failingUri)
+  out := out ++ (← tryOpen "failing again" failingUri)
+  for address in notOpenable do
+    ask address
+    out := out ++ (← tryOpen s!"[{address}]" address)
+  return out
+
+/-- What `uriProg` must answer. -/
+def uriExpected : List String :=
+  ["unconfirmed refused", "other text refused", "other case refused", "confirmed opened",
+   "second time refused", "twice 1 opened", "twice 2 opened", "twice 3 refused",
+   "cancelled refused", "copied refused", "failing failed: no opener", "failing again refused"] ++
+  notOpenable.map fun address => s!"[{address}] refused"
+
+/-- The dialog's answers in the tests: every address is confirmed, except two. -/
+def uriAnswer (address : String) : UriAnswer :=
+  if address == cancelledUri then .cancel
+  else if address == copiedUri then .copy
+  else .openInBrowser
+
+/-- The test opener's answers. -/
+def uriOpened (address : String) : Except String Unit :=
+  if address == failingUri then .error "no opener" else .ok ()
+
+/-- The checks of web addresses (task 28.17): run and model compared, and what reached the
+dialog and the (recording) opener. -/
+def uriChecks : IO Nat := do
+  let buf ← IO.mkRef {}
+  let asked ← IO.mkRef ([] : List (String × Bool))
+  let opened ← IO.mkRef ([] : List String)
+  let b : Run.Backend := { backend "" "" buf with
+    askUri := fun address canOpen => do
+      asked.modify (· ++ [(address, canOpen)])
+      return uriAnswer address
+    openUri := fun address => do
+      opened.modify (· ++ [address])
+      return uriOpened address }
+  let o := oracle "" "" "" none uriAnswer uriOpened
+  let mut f ← compare "uri" {} b o uriProg uriExpected
+  let reached := [webUri, webUri, webUri, failingUri]
+  f := f + (← check "uri: the opener gets exactly the confirmed texts" ((← opened.get) == reached))
+  f := f + (← check "uri: the dialog may offer opening only for web addresses"
+    ((← asked.get) == [webUri, webUri, webUri, cancelledUri, copiedUri, failingUri].map (·, true) ++
+      notOpenable.map (·, false)))
+  -- The same without recording: no file is touched and no grant is minted; the confirmations
+  -- left over are those that no opening may use.
+  opened.set []
+  let ctx ← Run.Ctx.new b {}
+  f := f + (← check "uri: result without recording" ((← ctx.run uriProg) == uriExpected))
+  f := f + (← check "uri: openings without recording" ((← opened.get) == reached))
+  let mon := (← ctx.state.get).mon
+  f := f + (← check "uri: no file and no grant" (mon.log.isEmpty && mon.grants.isEmpty))
+  f := f + (← check "uri: confirmations left over" (mon.uris == notOpenable))
+  -- The default opener opens nothing and says so.
+  let ctx ← Run.Ctx.new { askUri := fun _ _ => pure .openInBrowser } {}
+  let r ← ctx.run (do discard <| perf (.askUri webUri); tryOpen "default" webUri)
+  f := f + (← check s!"uri: default opener {r}"
+    (r == ["default failed: this program does not open web addresses"]))
+  return f
+
 /-- A loop of `n` steps in `App` (a `for` over a range). -/
 def countLoop (n : Nat) : App Nat := do
   let r ← perf (.newRef 0)
@@ -352,7 +466,7 @@ def run : IO Nat := do
   let dir ← IO.FS.createTempDir
   try
     return (← viewerChecks dir) + (← inspectorChecks dir) + (← runChecks) +
-      (← filesTouchedChecks dir) + (← dropChecks dir)
+      (← filesTouchedChecks dir) + (← dropChecks dir) + (← uriChecks)
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 
