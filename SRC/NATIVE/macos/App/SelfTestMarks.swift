@@ -978,6 +978,19 @@ extension SelfTest {
             undone(name)
             done += 2
         }
+        // The repeats of a held key delete nothing: one press, one mark.
+        for (k, ev) in deleteKeys(held: true) {
+            mc.openNote(note.id)
+            check(select(mc, other), "\(k) held, \(what): another mark selected")
+            mc.noteEditor.textView.keyDown(with: ev)
+            pv.canvas.keyDown(with: ev)
+            check(m.listAll() == all && mc.noteOpen == note.id, "\(k) held, \(what), open note: a repeat deletes nothing")
+            _ = mc.escape()
+            check(select(mc, other), "\(k) held, \(what): a mark selected")
+            pv.canvas.keyDown(with: ev)
+            check(m.listAll() == all, "\(k) held, \(what), selected mark: a repeat deletes nothing")
+        }
+        _ = mc.escape()
         let depth = m.state.undo_depth
         mc.openNote(note.id)
         mc.noteEvent(Int32(LEANPDF_NOTE_EV_EDIT_BUTTON))

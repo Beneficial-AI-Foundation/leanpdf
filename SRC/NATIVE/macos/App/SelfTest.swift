@@ -249,16 +249,21 @@ import LeanPdfC
     // MARK: task 11.3c1 — geometry, keys, zoom, pinch, cross-fade, rotation, backing scale
 
     /// A key-down event for the page view's key handling (no window needed).
-    static func key(_ chars: String, _ flags: NSEvent.ModifierFlags = [], code: UInt16 = 0) -> NSEvent? {
+    static func key(_ chars: String, _ flags: NSEvent.ModifierFlags = [], code: UInt16 = 0,
+                    held: Bool = false) -> NSEvent? {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
                          windowNumber: 0, context: nil, characters: chars,
-                         charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)
+                         charactersIgnoringModifiers: chars, isARepeat: held, keyCode: code)
     }
 
     /// The delete keys' events as AppKit makes them from the key codes: ⌫ (51) is U+007F, forward
     /// delete (fn+⌫, 117) is U+F728 with the function flag.
-    static var deleteKeys: [(name: String, event: NSEvent)] {
-        [("⌫", key("\u{7f}", code: 51)), ("fn+⌫", key(function(NSDeleteFunctionKey), [.function], code: 117))]
+    static var deleteKeys: [(name: String, event: NSEvent)] { deleteKeys(held: false) }
+
+    /// `deleteKeys`; `held`: the repeats that a held key sends.
+    static func deleteKeys(held: Bool) -> [(name: String, event: NSEvent)] {
+        [("⌫", key("\u{7f}", code: 51, held: held)),
+         ("fn+⌫", key(function(NSDeleteFunctionKey), [.function], code: 117, held: held))]
             .compactMap { k in k.1.map { (k.0, $0) } }
     }
 

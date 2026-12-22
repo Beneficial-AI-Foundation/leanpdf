@@ -464,7 +464,8 @@ final class NoteTextView: NSTextView {
             return
         }
         if !isEditable && PageKeys.shared.isDelete(event) {
-            onDelete?()
+            // A repeat of a held key is no new press (as in PageCanvasView.keyDown).
+            if !event.isARepeat { onDelete?() }
             return
         }
         super.keyDown(with: event)

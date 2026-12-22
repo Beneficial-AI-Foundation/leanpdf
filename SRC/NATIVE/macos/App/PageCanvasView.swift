@@ -764,7 +764,11 @@ final class PageCanvasView: NSView {
            onEscape?() == true {
             return
         }
-        if document != nil, PageKeys.shared.isDelete(event), onDeleteKey?() == true { return }
+        if document != nil, PageKeys.shared.isDelete(event) {
+            // One press deletes one mark: the repeats of a held key must not go on to another
+            // (the one still selected after an open note was deleted).
+            if event.isARepeat || onDeleteKey?() == true { return }
+        }
         if document != nil, let cmd = PageKeys.shared.command(for: event), onKeyCommand?(cmd) == true {
             return
         }
