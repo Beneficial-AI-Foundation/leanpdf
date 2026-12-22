@@ -3534,7 +3534,7 @@ case_begin "28.15/28.16 dropped files"
 #     comment and entries that name no local file, a new drop replacing the old, the bounds; on
 #     macOS `::tk::mac::OpenDocument`); then the viewer: which file opens, the refusals with their
 #     words, unsaved marks (Cancel, Don't Save, Save), text being typed in a text box or a note
-#     (also for File > Open), and drops while a dialog is up. The run writes `ok NAME` or
+#     (also for File > Open, Close, Quit, Save, Save As and the export: 28.c6), and drops while a dialog is up. The run writes `ok NAME` or
 #     `FAIL NAME: DETAIL` for each check into drop.txt.
 #     On X11 then real drags by another client of the display (SRC/TOOLS/xdnd-source.py): text is
 #     not accepted; a list among three and among five types opens its first PDF; a list over the

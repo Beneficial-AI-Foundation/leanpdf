@@ -212,6 +212,62 @@ def smokeDropViewer (st : IO.Ref State) (dir : String)
   settled "File > Open" "note" openNoteEditor viaMenu
   settled "drop" "text box" openBox (drop two)
   settled "drop" "note" openNoteEditor (drop two)
+  -- Close, Quit, Save, Save As and the export of annotations settle it too (28.c4, 28.c6).
+  let written (path : String) : IO (List String) := do
+    match LeanPdf.Api.openBytes (← IO.FS.readBinFile path) { allowRepair := false } with
+    | .ok d => return (Save.readMarks d.doc limits).map (·.text)
+    | .error e => return [s!"error {e.message}"]
+  let command (c a : String) : IO String := do
+    answer a
+    setStatus "?"
+    discard <| run ["::leanpdf::emit", c]
+    let _ ← pumpUntil (return (← status) != "?")
+    status
+  let fresh : IO Unit := do
+    clean
+    IO.FS.writeBinFile one bytes
+    openPath st one
+  for (what, opener) in [("text box", openBox), ("note", openNoteEditor)] do
+    for (c, title) in [("close", "Close"), ("quit", "Quit")] do
+      fresh
+      opener
+      let r ← command c "cancel"
+      check s!"{title}, {what}: the question comes, Cancel keeps the text"
+        ((← get "lastAsk").contains "one.pdf" && (← shownFile) == "one.pdf" &&
+          (← texts) == [typed] && (← st.get).marks.dirty)
+        s!"file {← shownFile}, texts {repr (← texts)}, asked '{← get "lastAsk"}', status '{r}'"
+    fresh
+    opener
+    let r ← command "save" "overwrite"
+    check s!"Save, {what}: the text is in the file" ((← written one) == [typed] &&
+      !(← st.get).marks.dirty) s!"file {repr (← written one)}, texts {repr (← texts)}, status '{r}'"
+    let old ← get "autoPath"
+    for (c, title, target) in [("saveAs", "Save As", "copy.pdf"),
+        ("exportXfdf", "Export", "copy.xfdf")] do
+      fresh
+      opener
+      try IO.FS.removeFile (file target) catch _ => pure ()
+      set "autoPath" (file target)
+      let r ← command c "yes"
+      let ok ← if c == "saveAs" then pure ((← written (file target)) == [typed])
+        else pure (((← IO.FS.readFile (file target)).splitOn typed).length == 2)
+      check s!"{title}, {what}: the text is in the file" ok
+        s!"texts {repr (← texts)}, status '{r}'"
+    set "autoPath" old
+  -- A cancelled Save leaves the note open, for reading, with the text stored; so does Save As then.
+  -- (On `two`, which this run has not saved: a second save of `one` asks nothing.)
+  clean
+  openPath st two
+  openNoteEditor
+  for c in ["save", "saveAs"] do
+    let old ← get "autoPath"
+    set "autoPath" two
+    let r ← command c "cancel"
+    set "autoPath" old
+    check s!"{c} cancelled: the note stays open" ((← has ".note") &&
+      (← content ".note.t") == typed && (← noteModeNow st) matches .view _ &&
+      (← texts) == [typed] && r == "save cancelled") s!"{← content ".note.t"}, status '{r}'"
+  fresh
   -- A refused drop leaves both open, with what was typed.
   clean
   answer "cancel"

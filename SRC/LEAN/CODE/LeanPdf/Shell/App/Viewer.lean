@@ -6815,11 +6815,19 @@ def commitFt (st : IO.Ref State) : App Bool := do
 
 /-! ## Opening another file: File > Open and a drop on the window -/
 
-/-- Before another file opens: the open text box is committed and the open note is closed as by a
-click away, so that what was typed is a mark and the unsaved-marks question counts it. -/
+/-- Before the document goes (another file, Close, Quit): the open text box is committed and the
+open note is closed as by a click away, so that what was typed is a mark and the unsaved-marks
+question counts it. -/
 def settleEdits (st : IO.Ref State) : App Unit := do
   discard <| commitFt st
   if (← noteModeNow st).isOpen then dismiss st .note .away
+
+/-- Before the marks are written (Save, Save As, the export of annotations): the open text box is
+committed and a note being edited is saved as by its Save button, so that what was typed is written.
+A note that is only shown stays as it is. -/
+def storeEdits (st : IO.Ref State) : App Unit := do
+  discard <| commitFt st
+  if let .edit _ ← noteModeNow st then noteStep st (.saveButton (← noteShown))
 
 /-- File > Open: what is being typed is settled (`settleEdits`), then the unsaved-marks question,
 then the open dialog; opens the chosen file (nothing when cancelled). -/
@@ -7600,15 +7608,15 @@ def handle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit 
   | ["popup", x, y, rx, ry] => popup st x y rx ry
   | ["wheel", axis, kind, d] => wheel st axis kind d
   | ["close"] =>
-    discard <| commitFt st
+    settleEdits st
     if ← confirmDiscard st "closing" then closeFile st
-  | ["save"] => discard <| commitFt st; discard <| save st
-  | ["saveAs"] => discard <| commitFt st; discard <| saveAs st
+  | ["save"] => storeEdits st; discard <| save st
+  | ["saveAs"] => storeEdits st; discard <| saveAs st
   | ["importXfdf"] => importXfdf st
   | ["filesTouched"] => showFilesTouched
-  | ["exportXfdf"] => exportXfdf st
+  | ["exportXfdf"] => storeEdits st; exportXfdf st
   | ["quit"] =>
-    discard <| commitFt st
+    settleEdits st
     if ← confirmDiscard st "quitting" then discard <| run ["after", "0", "destroy ."]
   | ["outline", id] => outlineClick st id
   | ["goto", txt] => gotoText st txt
