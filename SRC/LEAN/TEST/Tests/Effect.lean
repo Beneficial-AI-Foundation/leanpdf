@@ -24,6 +24,11 @@ monitor must allow and refuse what the policy says:
 * **inspector-like**: command-line grants (only for paths on the command line), files
   directly inside an output folder writable (also when named by `Cli.childGrant`, the
   inspector's own join), `out/../x` and `out/a/b` refused, stdout.
+* **a dropped file** (task 28.14): `Op.takeDrop` with no file waiting mints nothing (a read
+  claiming a `drop` grant is refused); a dropped file's grant can be read, but not written until
+  a choice dialog confirms it; a grant for the same path claimed to come from an open dialog, and
+  a `drop` grant for another path, are refused; the file log has the dropped file's read. A
+  backend without drops answers none.
 * **interpreter only**: references, `fork`/`await`, a 100 000-step loop (constant native
   stack), nested handlers, passive operations without recording.
 * **files touched** (task 17.8): `Op.filesTouched` returns the interpreter's monitor log as it
@@ -121,11 +126,36 @@ def inspectorExpected : List String :=
 /-- The bytes of the test document. -/
 def docBytes (_ : Unit) : ByteArray := "%PDF-1.4".toUTF8
 
+/-- **The program that takes a dropped file** (task 28.14). -/
+def dropProg (dropPath otherPath : String) : App (List String) := do
+  let mut out : List String := []
+  let read (g : Grant) : App Unit := discard <| perf (.readFile g 1000 .inputBytes)
+  let write (g : Grant) : App Unit := perf (.writeFileAtomic g "x".toUTF8 false false)
+  out := out ++ (← attempt "read-before-drop" (read ⟨dropPath, .drop⟩))
+  let some g ← perf .takeDrop | return out ++ ["no drop"]
+  out := out ++ [s!"writable {g.writable}"]
+  out := out ++ (← attempt "read" (read g))
+  out := out ++ (← attempt "query" (discard <| perf (.query .pathExists g.path)))
+  out := out ++ (← attempt "write" (write g))
+  out := out ++ (← attempt "read-as-dialog" (read ⟨g.path, .openDialog⟩))
+  out := out ++ (← attempt "write-as-confirmed" (write ⟨g.path, .confirmed⟩))
+  out := out ++ (← attempt "read-other" (read ⟨otherPath, .drop⟩))
+  out := out ++ (← attempt "confirm" (discard <| perf (.askChoice overwriteSpec (some g))))
+  out := out ++ (← attempt "write-confirmed" (write ⟨g.path, .confirmed⟩))
+  return out
+
+/-- What `dropProg` must answer when a file was dropped. -/
+def dropExpected : List String :=
+  ["read-before-drop refused", "writable false", "read ok", "query ok", "write refused",
+   "read-as-dialog refused", "write-as-confirmed refused", "read-other refused", "confirm ok",
+   "write-confirmed ok"]
+
 /-- The model's oracle: the answers the test backend and the file system give. -/
-def oracle (openPath savePath real : String) : Oracle where
+def oracle (openPath savePath real : String) (dropPath : Option String := none) : Oracle where
   answer := fun {β} (o : Op β) => match o with
     | .askOpen _ => .ok (some ⟨openPath, .openDialog⟩)
     | .askSave _ => .ok (some ⟨savePath, .saveDialog⟩)
+    | .takeDrop => .ok (dropPath.map fun p => ⟨p, .drop⟩)
     | .askChoice spec _ => .ok spec.grantKey
     | .readFile .. => .ok (.ok (docBytes ()))
     | .writeFile .. | .writeFileAtomic .. | .createDirAll _ => .ok ()
@@ -138,9 +168,11 @@ def oracle (openPath savePath real : String) : Oracle where
     | .writeStdout .. => .ok ()
     | _ => .error (IO.userError "oracle: no answer")
 
-/-- The test backend: fixed dialog answers, Tcl answers the empty string, stdout to `buf`. -/
-def backend (openPath savePath : String) (buf : IO.Ref IO.FS.Stream.Buffer) : Run.Backend :=
-  { askOpen := fun _ => pure openPath, askSave := fun _ => pure savePath,
+/-- The test backend: fixed dialog answers, `dropPath` as the dropped file (empty: none), Tcl
+answers the empty string, stdout to `buf`. -/
+def backend (openPath savePath : String) (buf : IO.Ref IO.FS.Stream.Buffer)
+    (dropPath : String := "") : Run.Backend :=
+  { takeDrop := pure dropPath, askOpen := fun _ => pure openPath, askSave := fun _ => pure savePath,
     askChoice := fun spec => pure spec.grantKey, tclEval := fun _ => pure "",
     setEmitHandler := fun _ => pure (), stdout := pure (IO.FS.Stream.ofBuffer buf) }
 
@@ -203,6 +235,43 @@ def inspectorChecks (dir : System.FilePath) : IO Nat := do
   let r ← ctx.run (App.tryCatch (do discard <| perf (.cliGrant outDir true); pure true)
     fun _ => pure false)
   f := f + (← check "viewer config: no writable command-line grant" (!r))
+  return f
+
+/-- The checks of a dropped file (task 28.14): `dropProg` with a file waiting and without one,
+run and model compared; the monitor's grants and its file log. -/
+def dropChecks (dir : System.FilePath) : IO Nat := do
+  let dropPath := (dir / "dropped.pdf").toString
+  let otherPath := (dir / "other.pdf").toString
+  IO.FS.writeBinFile dropPath (docBytes ())
+  IO.FS.writeBinFile otherPath (docBytes ())
+  let prog := dropProg dropPath otherPath
+  let buf ← IO.mkRef {}
+  let b := backend "" "" buf dropPath
+  let mut f ← compare "drop" {} b (oracle "" "" "" (some dropPath)) prog dropExpected
+  f := f + (← check "drop: confirmed write landed"
+    ((← IO.FS.readBinFile dropPath).data == "x".toUTF8.data))
+  -- The grants and the log, without recording: the drop's own grant, then the confirmation's;
+  -- the refused operations leave no entry.
+  let ctx ← Run.Ctx.new b {}
+  discard <| ctx.run prog
+  let mon := (← ctx.state.get).mon
+  f := f + (← check "drop: grants minted"
+    (mon.grants == [⟨dropPath, .drop⟩, ⟨dropPath, .confirmed⟩]))
+  f := f + (← check "drop: file log"
+    (mon.log == [⟨.read, dropPath⟩, ⟨.query, dropPath⟩, ⟨.write, dropPath⟩]))
+  -- No file waiting: nothing is minted, so nothing becomes readable or queryable.
+  let noDrop : List String := ["read-before-drop refused", "no drop"]
+  f := f + (← compare "no drop" {} (backend "" "" buf) (oracle "" "" "") prog noDrop)
+  let ctx ← Run.Ctx.new Run.Backend.default {}
+  let after : App (List String) := do
+    let r ← prog
+    return r ++ (← attempt "read" (discard <| perf (.readFile ⟨dropPath, .drop⟩ 1000 .inputBytes)))
+      ++ (← attempt "query" (discard <| perf (.query .pathExists dropPath)))
+  f := f + (← check "no drop: default backend"
+    ((← ctx.run after) == noDrop ++ ["read refused", "query refused"]))
+  let mon := (← ctx.state.get).mon
+  f := f + (← check "no drop: nothing minted"
+    (mon.grants.isEmpty && mon.metaPaths.isEmpty && mon.log.isEmpty))
   return f
 
 /-- A loop of `n` steps in `App` (a `for` over a range). -/
@@ -283,7 +352,7 @@ def run : IO Nat := do
   let dir ← IO.FS.createTempDir
   try
     return (← viewerChecks dir) + (← inspectorChecks dir) + (← runChecks) +
-      (← filesTouchedChecks dir)
+      (← filesTouchedChecks dir) + (← dropChecks dir)
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 

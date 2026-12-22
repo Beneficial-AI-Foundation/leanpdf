@@ -15,10 +15,10 @@ open LeanPdf.Shell.Effect
 
 /--PRIMARY SPEC
 In the model of the Lean programs (the Linux viewer, the rendering worker and the inspector), a
-file is read only with a permission given earlier, by an open or save dialog, a confirmation or
-the command line (next entry), and written only with an earlier writable permission (from a save
-dialog, a confirmation or an inspector output setting) or directly inside an inspector output
-folder; questions about a path (does it exist, its size, its full name and so on) name only a
+file is read only with a permission given earlier, by an open or save dialog, a file dropped on
+the window, a confirmation or the command line (next entry), and written only with an earlier
+writable permission (from a save dialog, a confirmation or an inspector output setting) or
+directly inside an inspector output folder; questions about a path (does it exist, its size, its full name and so on) name only a
 permitted path, a name an earlier allowed question returned, or the folder of one of those; an
 overwrite confirmation names a permitted path; and font files are read only during startup.
 Permissions are the model's record of where they came from, not proof that a person acted, and

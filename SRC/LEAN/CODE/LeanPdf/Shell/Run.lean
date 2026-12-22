@@ -67,6 +67,9 @@ structure Backend where
   askOpen : DialogSpec → IO String := fun _ => throw (unavailable "a file dialog")
   /-- Run a save dialog; the chosen path, empty when cancelled. -/
   askSave : DialogSpec → IO String := fun _ => throw (unavailable "a file dialog")
+  /-- Take the next file dropped on the window; its path, empty when none is waiting (always, in
+  an executable without a window). -/
+  takeDrop : IO String := pure ""
   /-- Run a choice dialog; the chosen key. -/
   askChoice : ChoiceSpec → IO String := fun _ => throw (unavailable "a dialog")
   /-- Whether a path is writable. -/
@@ -313,6 +316,9 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .askSave spec => do
     let p ← c.backend.askSave spec
     return if p.isEmpty then none else some ⟨p, .saveDialog⟩
+  | .takeDrop => do
+    let p ← c.backend.takeDrop
+    return if p.isEmpty then none else some ⟨p, .drop⟩
   | .askChoice spec _ => c.backend.askChoice spec
   | .uiInit => c.backend.uiInit
   | .tcl ws => c.backend.tclEval (App.Tcl.Script.render ⟨[App.Tcl.cmd ws]⟩)
