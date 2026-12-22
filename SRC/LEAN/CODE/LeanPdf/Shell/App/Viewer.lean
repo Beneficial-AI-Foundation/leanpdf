@@ -125,8 +125,8 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   over a link the cursor is a hand and the status line shows the target (`go to page …`, or
   the full address of a URI as `Links.uriText`); a click in place on an internal link (also
   through a named destination) jumps; a click on a URI link opens the `::leanpdf::askUri`
-  dialog showing the exact address and, only when confirmed, copies it to the clipboard —
-  nothing is ever opened or launched. Jumps (links, outline, Ctrl+G) record the previous place
+  dialog, which shows the exact address and offers to copy it and, for a web address, to open it in
+  the web browser (`confirmUri`, task 28.18); without that answer nothing is opened. Jumps (links, outline, Ctrl+G) record the previous place
   (page and scroll fractions) in a back/forward history (Alt+Left/Alt+Right, toolbar). Page
   labels (`Nav.labelTable`) appear in the title, toolbar and status line (`page iii (3/120)`);
   Ctrl+G opens a go-to bar accepting a label or a page number (`Links.gotoPage`).
@@ -2032,44 +2032,86 @@ bind .goto.e <KP_Enter> {::leanpdf::emit goto $::leanpdf::gotoText; break}
 bind .goto.e <Escape> {::leanpdf::hideGoto; break}
 bind .goto.e <Control-q> {::leanpdf::emit quit}
 bind . <Control-g> ::leanpdf::showGoto
-# External-link confirmation: shows the exact address (a read-only text widget filled by
-# variable substitution, never parsed as script) and returns 1 only when the user chooses
-# to copy it. Nothing is opened. In smoke mode (autoConfirm) the dialog confirms itself.
-proc ::leanpdf::askUri {uri} {
+# External link (28.18, D28 (8)): shows the exact address whole (a read-only text widget filled by
+# variable substitution, never parsed as script) and returns what the user chose: browse, copy or
+# cancel. The button for the browser exists only when web is true (Links.openable). Cancel is the
+# default: Return cancels wherever the focus is, as do Escape and closing the window; the space bar
+# presses the focused button. The field grows to 12 lines of 60 characters; a longer address starts
+# at its beginning, with a scroll bar, a line that says so, and the scrolling keys. In smoke mode
+# (autoConfirm) the dialog answers copy itself.
+proc ::leanpdf::askUri {uri {web 0}} {
+  set old [focus]
   set w .uri
   destroy $w
   toplevel $w
+  wm withdraw $w
   wm title $w {External link}
   wm transient $w .
-  ttk::label $w.msg -justify left -wraplength 460 -text {This link points outside the \\
-document, to the address below. LeanPDF never opens it; it can copy the address to the \\
-clipboard.}
-  text $w.t -wrap char -width 60 -height 4 -relief sunken -borderwidth 1
-  $w.t insert end $uri
-  $w.t configure -state disabled
+  wm resizable $w 0 0
+  if {$web} {
+    set msg {This link leads out of the document, to the web address below. The author of the \\
+document chose the address, so check it first. Open in Browser hands it to your web browser, \\
+another program, which connects to the internet.}
+  } else {
+    set msg {This link leads out of the document, to the address below. The author of the \\
+document chose the address. It can't be opened from here: LeanPDF opens only addresses that start \\
+with http:// or https:// and have no quotation mark or backslash. You can copy it.}
+  }
+  ttk::label $w.msg -justify left -wraplength 460 -text $msg
+  set len [string length $uri]
+  set lines [expr {($len + 59) / 60}]
+  ttk::frame $w.f
+  text $w.f.t -wrap char -width 60 -height [expr {max(2, min(12, $lines))}] -font TkFixedFont \\
+    -relief sunken -borderwidth 1 -yscrollcommand [list $w.f.s set]
+  ttk::scrollbar $w.f.s -orient vertical -command [list $w.f.t yview]
+  $w.f.t insert end $uri
+  $w.f.t configure -state disabled
   ttk::frame $w.b
-  ttk::button $w.b.copy -text {Copy address} -command {set ::leanpdf::uriAnswer 1}
-  ttk::button $w.b.cancel -text {Cancel} -command {set ::leanpdf::uriAnswer 0}
+  ttk::button $w.b.copy -text {Copy Address} -command {set ::leanpdf::uriAnswer copy}
+  ttk::button $w.b.cancel -text {Cancel} -default active -command {set ::leanpdf::uriAnswer cancel}
   pack $w.b.cancel $w.b.copy -side right -padx 4 -pady 4
+  if {$web} {
+    ttk::button $w.b.browse -text {Open in Browser} -command {set ::leanpdf::uriAnswer browse}
+    pack $w.b.browse -side right -padx 4 -pady 4
+  }
   pack $w.msg -side top -fill x -padx 8 -pady 6
-  pack $w.t -side top -fill both -expand 1 -padx 8
+  if {$lines > 12} {
+    ttk::label $w.more -justify left -wraplength 460 \\
+      -text \"The address has $len characters and does not fit here: scroll down to read all of it.\"
+    pack $w.more -side top -fill x -padx 8 -pady {0 6}
+    pack $w.f.s -side right -fill y
+  }
+  pack $w.f.t -side left -fill both -expand 1
+  pack $w.f -side top -fill both -expand 1 -padx 8
   pack $w.b -side bottom -fill x
-  wm protocol $w WM_DELETE_WINDOW {set ::leanpdf::uriAnswer 0}
-  bind $w <Escape> {set ::leanpdf::uriAnswer 0}
-  ::leanpdf::cancelBind $w {set ::leanpdf::uriAnswer 0}
+  set cancel {set ::leanpdf::uriAnswer cancel}
+  wm protocol $w WM_DELETE_WINDOW $cancel
+  foreach k {Escape Return KP_Enter} { bind $w <$k> $cancel }
+  ::leanpdf::cancelBind $w $cancel
+  foreach {k how} {Up {scroll -1 units} Down {scroll 1 units} Prior {scroll -1 pages}
+      Next {scroll 1 pages} Home {moveto 0} End {moveto 1}} {
+    bind $w <Key-$k> [list ::leanpdf::uriScroll {*}$how]
+  }
   set ::leanpdf::uriAnswer {}
   if {$::leanpdf::autoConfirm} {
     after 300 {
-      set ::leanpdf::shownUri [.uri.t get 1.0 {end - 1 chars}]
+      set ::leanpdf::shownUri [.uri.f.t get 1.0 {end - 1 chars}]
       .uri.b.copy invoke
     }
   }
+  ::tk::PlaceWindow $w widget .
+  wm deiconify $w
   catch {grab $w}
   focus $w.b.cancel
   vwait ::leanpdf::uriAnswer
   catch {grab release $w}
   destroy $w
+  if {$old ne {} && [winfo exists $old]} { catch {focus $old} }
   return $::leanpdf::uriAnswer
+}
+# The scrolling keys of the dialog; the text field has its own when it has the focus.
+proc ::leanpdf::uriScroll {args} {
+  if {[focus] ne {.uri.f.t}} { .uri.f.t yview {*}$args }
 }
 set ::leanpdf::autoConfirm 0
 # Save (9.5c): questions (a Tk message box; its answer yes/no/cancel) and the Save As dialog.
@@ -6004,16 +6046,32 @@ def histMove (st : IO.Ref State) (back : Bool) : App Unit := do
     showAt st l.page (.frac l.x l.y)
   | none => setStatus (if back then "nothing to go back to" else "nothing to go forward to")
 
-/-- Asks whether to copy an external link's address (dialog `::leanpdf::askUri`, which shows
-the exact address); copies it to the clipboard only when confirmed. Nothing is opened. -/
+/-- An address for the status line: whole up to 120 characters, else its first 119 and `…`. Only for
+display: the dialog, the clipboard and the browser get the whole address. -/
+def statusUri (u : String) : String :=
+  if u.length ≤ 120 then u else (u.take 119).toString ++ "…"
+
+#guard statusUri "https://example.org/a%20b" == "https://example.org/a%20b"
+#guard (statusUri ("".pushn 'a' 120)).length == 120 && statusUri ("".pushn 'a' 120) == "".pushn 'a' 120
+#guard statusUri ("".pushn 'a' 121) == "".pushn 'a' 119 ++ "…"
+
+/-- Shows an external address in the External link dialog (`Op.askUri`, which shows exactly this
+text) and does what the user chose there: hands the same text to the web browser (`Op.openUri`, which
+the monitor allows only after this answer), copies it to the clipboard, or nothing. Every external
+address of a document, of a link or of an outline item, comes through here; nothing is opened without
+the user's answer. -/
 def confirmUri (u : String) : App Unit := do
-  let ans ← run ["::leanpdf::askUri", u]
-  if ans == "1" then
+  match ← App.perform (.askUri u) with
+  | .openInBrowser =>
+    match ← App.perform (.openUri u) with
+    | .ok () => setStatus s!"opened in the browser: {statusUri u}"
+    | .error why => setStatus s!"cannot open the address: {why}"
+  | .copy =>
     discard <| run ["clipboard", "clear"]
     setVar "::leanpdf::clip" u
     discard <| script "clipboard append -- $::leanpdf::clip"
-    setStatus s!"copied the link address to the clipboard (not opened): {u}"
-  else setStatus s!"external link not followed: {u}"
+    setStatus s!"copied the link address to the clipboard (not opened): {statusUri u}"
+  | .cancel => setStatus s!"external link not followed: {statusUri u}"
 
 /-- Activates a link or outline action. -/
 def activate (st : IO.Ref State) (a : Links.Action) : App Unit := do

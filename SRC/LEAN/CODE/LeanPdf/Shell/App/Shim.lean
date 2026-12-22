@@ -83,6 +83,12 @@ system's messages. The shipped `viewer` never calls it. -/
 @[extern "leanpdf_tk_test_drop"]
 opaque testDrop (text : @& String) (uriList : Bool) : IO Unit
 
+/-- Raw binding (Windows only, task 28.18): hands `address` to the program registered for it, with
+`ShellExecuteW` and the verb `open`; a result above 32 is success. It checks nothing: only
+`Run.Tk.systemOpener` calls it, after `Links.openable`. Elsewhere it fails. -/
+@[extern "leanpdf_tk_shell_open"]
+opaque shellOpen (address : @& String) : IO UInt32
+
 /-- The handler `guiDispatch` forwards every `::leanpdf::emit` call to. -/
 initialize emitHandler : IO.Ref (Array String → IO Unit) ← IO.mkRef fun _ => pure ()
 

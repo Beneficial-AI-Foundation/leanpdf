@@ -142,6 +142,8 @@
 #      (each equal to the core's region render, the highlight composited per tile), scrolling
 #      brings new tiles, two tiled pages in one view stay within the photo pool, 100 % leaves
 #      no tile behind (issue #38).
+#   28.18. external links (LEANPDF_VIEWER_SMOKE_MODE=links): the dialog, and what is opened, with a
+#      stand-in for the browser (LEANPDF_SMOKE_OPENER); no run opens a real address.
 # Uses $DISPLAY when an X server answers there, else `xvfb-run -a`; on macOS the viewer runs
 # natively on Tk Aqua (task 10.11, SRC/DOC/viewer.md "Smoke test on macOS"). Ends with a summary of
 # the cases passed / skipped / failed. Exit 0 on success.
@@ -3444,7 +3446,8 @@ case_begin "17.4a shipped viewer"
 #     Task 17.6: nor the C shim's macOS background-mode variables (`viewer-test` sets the
 #     shim's options through `leanpdf_tk_test_options`; the shim reads no environment).
 for v in LEANPDF_VIEWER_SMOKE LEANPDF_VIEWER_DRIVE LEANPDF_VIEWER_SHOT LEANPDF_VIEWER_PLATFORM \
-    LEANPDF_WORKER_DEADLINE_MS LEANPDF_SMOKE_FOREGROUND LEANPDF_SMOKE_TRACE_ACTIVATION; do
+    LEANPDF_WORKER_DEADLINE_MS LEANPDF_SMOKE_FOREGROUND LEANPDF_SMOKE_TRACE_ACTIVATION \
+    LEANPDF_SMOKE_OPENER opener-fails; do
   n="$(LC_ALL=C grep -a -c "$v" "$shipped" || true)"
   echo "shipped viewer: $v: $n"
   [ "$n" = 0 ] || { echo "FAIL: the shipped viewer contains $v" >&2; fail=1; }
@@ -3623,6 +3626,59 @@ print("dropped files: %d checks passed" % n)
 for e in errs: print("FAIL: dropped files: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$drop_out" "$platform" || fail=1
+
+case_begin "28.18 external links"
+# 28.18. The External link dialog (LEANPDF_VIEWER_SMOKE_MODE=links, `Viewer.Smoke.smokeLinks`) on a
+#     document the run makes itself: Cancel, Return, Escape, closing and Copy open nothing; Open in
+#     Browser starts the opener once with exactly the shown address; no such button for a `file:`
+#     address or one with a quote or a backslash; a long address can be read to its end; an opener
+#     that fails, is missing or runs on. The opener is always a stand-in, never a browser:
+#     `viewer-test` starts only the program LEANPDF_SMOKE_OPENER names, and nothing without it.
+#     The stand-in also reports what it got from the viewer besides its argument.
+links_out="$work/out-links"
+mkdir -p "$links_out"
+python3 -I "$here/viewer-smoke-pdf.py" "$links_out/doc.pdf"
+printf '#!%s -I\n' "$(command -v python3)" > "$links_out/opener"
+cat >> "$links_out/opener" <<'EOF'
+import os, stat, sys, time
+d = os.environ["LEANPDF_VIEWER_SMOKE"]
+def pipes():
+    out = []
+    for fd in range(3, 256):
+        try: m = os.fstat(fd).st_mode
+        except OSError: continue
+        if stat.S_ISFIFO(m) or stat.S_ISSOCK(m): out.append(fd)
+    return out
+null = os.stat(os.devnull).st_rdev
+std = [stat.S_ISCHR(os.fstat(i).st_mode) and os.fstat(i).st_rdev == null for i in range(3)]
+with open(d + "/got", "a") as f:
+    print("null", all(std), "session", os.getsid(0) == os.getpid(), "cwd", os.getcwd(), "pipes", pipes(), file=f)
+with open(d + "/pids", "a") as f: print(os.getpid(), file=f)
+with open(d + "/opened.txt", "a") as f: print(len(sys.argv) - 1, *sys.argv[1:2], file=f)
+if "opener-fails" in sys.argv[1]: sys.exit(3)
+if "opener-hangs" in sys.argv[1]: time.sleep(6)
+EOF
+chmod +x "$links_out/opener"
+LEANPDF_SMOKE_OPENER="$links_out/opener" viewer_timeout=120 LEANPDF_VIEWER_SMOKE_MODE=links \
+  run_viewer "$links_out" "$links_out/doc.pdf" || { echo "FAIL: links run failed" >&2; fail=1; }
+python3 -I -c '
+import sys
+d = sys.argv[1]
+def read(n):
+    try: return open(d + "/" + n, encoding="utf-8").read().splitlines()
+    except OSError: return []
+got = read("links.txt")
+errs = [l for l in got if not l.startswith("ok ") and l != "done"]
+if got[-1:] != ["done"]: errs.append("the run did not reach its end; last lines: %r" % got[-2:])
+if len(got) < 90: errs.append("only %d lines" % len(got))
+want = "null True session True cwd / pipes []"
+child = read("got")
+if len(child) != 6: errs.append("the opener ran %d times, want 6" % len(child))
+errs += ["the opener got: %s; want: %s" % (l, want) for l in child if l != want]
+print("external links: %d checks passed" % sum(l.startswith("ok ") for l in got))
+for e in errs: print("FAIL: external links: " + e, file=sys.stderr)
+sys.exit(1 if errs else 0)
+' "$links_out" || fail=1
 
 case_begin "17.4b zero refusals"
 # 17.4b. The viewer runs as an `App` program through the interpreter's reference monitor

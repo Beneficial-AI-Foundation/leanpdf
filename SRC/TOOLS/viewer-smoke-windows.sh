@@ -13,7 +13,8 @@
 # prefetch cache), page 2 (/Rotate 90) must be landscape, zoom in/out must scale the image and
 # the ink, rotation must swap the sides. Then case 28.16: the checks of files dropped on the window
 # (LEANPDF_VIEWER_SMOKE_MODE=drop), and real WM_DROPFILES messages posted by another process
-# (SRC/TOOLS/wm-dropfiles.py). The rest of viewer-smoke.sh needs X11 tools (xdotool, xwininfo, send)
+# (SRC/TOOLS/wm-dropfiles.py), and case 28.18: the External link dialog, with a stand-in for the
+# browser (LEANPDF_VIEWER_SMOKE_MODE=links). The rest of viewer-smoke.sh needs X11 tools (xdotool, xwininfo, send)
 # and stays Linux/macOS only.
 #
 # Without SMOKE_WORKER, pages render in the viewer process (LEANPDF_VIEWER_WORKER=0). With
@@ -156,5 +157,28 @@ cat "$work/drop.txt"
 if grep -vE '^(ok .*|done)$' "$work/drop.txt" >&2; then echo "FAIL: dropped files" >&2; fail=1; fi
 [ "$(tail -n 1 "$work/drop.txt")" = done ] || { echo "FAIL: the drop run did not reach its end" >&2; fail=1; }
 
-if [ "$fail" = 0 ]; then echo "viewer-smoke-windows: cases 1, 1a and 28.16 passed"; else echo "viewer-smoke-windows: FAILED" >&2; fi
+# Case 28.18: external links. The program opens no real address: `viewer-test` starts only the
+# stand-in LEANPDF_SMOKE_OPENER names, here itself, which adds the address to opened.txt. So
+# ShellExecuteW is compiled and linked here but not called.
+mkdir -p "$work/links"
+"$py" -I "$here/viewer-smoke-pdf.py" "$wwork/links/doc.pdf"
+rc=0
+LEANPDF_SMOKE_OPENER="$(cygpath -m "$viewer")" LEANPDF_VIEWER_VIEW=single \
+  LEANPDF_VIEWER_SMOKE="$wwork/links" LEANPDF_VIEWER_SMOKE_MODE=links \
+  timeout 240 "$viewer" "$wwork/links/doc.pdf" > "$work/links-stdout.txt" 2> "$work/links-stderr.txt" || rc=$?
+echo "=== links run: viewer-test exit code: $rc"
+cat "$work/links-stdout.txt" "$work/links-stderr.txt"
+if [ "$rc" -ne 0 ]; then echo "FAIL: the links run exited with $rc" >&2; fail=1; fi
+if grep -h 'Tcl error' "$work/links-stdout.txt" "$work/links-stderr.txt"; then
+  echo "FAIL: the links run printed Tcl errors" >&2; fail=1
+fi
+grep -q 'monitor refusals 0 forged refused' "$work/links-stderr.txt" \
+  || { echo "FAIL: the links run's monitor refused something" >&2; fail=1; }
+touch "$work/links/links.txt"
+tr -d '\r' < "$work/links/links.txt" > "$work/links.txt"
+cat "$work/links.txt"
+if grep -vE '^(ok .*|done)$' "$work/links.txt" >&2; then echo "FAIL: external links" >&2; fail=1; fi
+[ "$(tail -n 1 "$work/links.txt")" = done ] || { echo "FAIL: the links run did not reach its end" >&2; fail=1; }
+
+if [ "$fail" = 0 ]; then echo "viewer-smoke-windows: cases 1, 1a, 28.16 and 28.18 passed"; else echo "viewer-smoke-windows: FAILED" >&2; fi
 exit "$fail"
