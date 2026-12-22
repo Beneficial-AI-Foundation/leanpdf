@@ -1137,6 +1137,64 @@ EOF
 run_session c2810 "$work/c2810.txt"
 fi
 
+# 28.13: files dropped on the window (issue #21): the window's own dragging methods with a stand-in
+# for the drag; names, folders, several files, the open file, unsaved marks, an open note.
+if wanted "28.13 drop"; then
+case_begin "28.13 drop to open"
+mkdir -p "$work/drop/folder.pdf"
+cp "$work/two.pdf" "$work/drop/one.pdf"
+cp "$work/latin.pdf" "$work/drop/odd [ü] {x} \$y.PDF"
+echo text > "$work/drop/notes.txt"
+cat > "$work/c2813.txt" <<'EOF'
+drop $IN/drop/notes.txt
+expect drop-op = none
+expect doc =
+expect pill = cannot open notes.txt: not a PDF file
+drop $IN/drop/one.pdf
+expect drop-op = copy
+expect drop-early = 0
+expect doc = one.pdf
+expect pages = 2
+drop $IN/drop/one.pdf
+expect drop-op = none
+expect pill = one.pdf is already open
+drop $IN/drop/folder.pdf
+expect drop-op = none
+expect pill = cannot open folder.pdf: it is a folder
+note a note
+expect dirty = 1
+drop $IN/drop/notes.txt
+expect drop-op = none
+expect asked =
+expect dirty = 1
+answer cancel
+drop $IN/drop/odd [ü] {x} $y.PDF
+expect drop-op = copy
+expect drop-early = 0
+expect asked ~ Unsaved marks
+expect doc = one.pdf
+expect marks = 1
+expect pill = opening another file cancelled: there are unsaved marks
+answer save
+drop $IN/drop/notes.txt | $IN/drop/odd [ü] {x} $y.PDF | $IN/drop/one.pdf
+expect drop-op = copy
+expect doc = odd [ü] {x} $y.PDF
+expect pill ~ opened odd [ü] {x} $y.PDF; 2 other files ignored
+expect dirty = 0
+drop $IN/drop/one.pdf
+expect doc = one.pdf
+expect saved = 1
+note-at 1 100 300
+expect note-open = 1
+answer dontsave
+drop $IN/two.pdf
+expect doc = two.pdf
+expect errors = 0
+EOF
+run_session c2813 "$work/c2813.txt"
+qpdf_check "$work/drop/one.pdf"
+fi
+
 # 1v (Tk 1v): the attachments panel: listed without decoding, saved exactly.
 if wanted "1v attach"; then
 case_begin "1v attach"

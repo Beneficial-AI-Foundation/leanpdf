@@ -96,6 +96,7 @@ import UniformTypeIdentifiers
         super.init()
         canvas.scaleOverride = 2
         wc.saver.dialogs = dialogs
+        wc.noteRecent = { _ in } // the session's files are not the user's recent documents
         pages.text.pasteboard = pb
         // Outline items with an external address: the session answers Copy Address / Cancel
         // (the window's own sheet is never shown headless).
@@ -284,6 +285,7 @@ import UniformTypeIdentifiers
         case "stop": break
         case "fixture": fixture(a, line)
         case "open": open(rest(line, after: 1))
+        case "drop": drop(rest(line, after: 1))
         case "open-error": openError(rest(line, after: 1))
         case "cmd": command(rest(line, after: 1), mustRun: true)
         case "try": command(rest(line, after: 1), mustRun: false)
@@ -419,6 +421,28 @@ import UniformTypeIdentifiers
         } else {
             say("  not opened (pdf \(wc.pdf?.url.lastPathComponent ?? "none"))")
         }
+    }
+
+    /// `drop PATH[ | PATH…]` (task 28.13): the files dragged over the document window and dropped
+    /// there, by AppKit's calls on the window with a stand-in for the drag (SelfTest's TestDrag, a
+    /// private pasteboard). Stores `drop-op` (the operation shown: copy or none) and `drop-early`
+    /// (1: the document changed or a question came before the drop had returned).
+    private func drop(_ list: String) {
+        guard let w = wc.window as? DocumentWindow else { check(false, "drop: no document window"); return }
+        let files = list.components(separatedBy: " | ").filter { !$0.isEmpty }
+        let before = wc.pdf, asked = dialogs.asked.count
+        let drag = TestDrag(files: files)
+        timed("drop") {
+            let r = drag.drop(on: w)
+            vars["drop-op"] = r.op == .copy ? "copy" : r.op == [] ? "none" : String(r.op.rawValue)
+            check(r.taken == (r.op != []), "drop: operation \(r.op.rawValue), taken \(r.taken)")
+        }
+        vars["drop-early"] = wc.pdf === before && dialogs.asked.count == asked ? "0" : "1"
+        pump(0.2) { false }
+        drag.release()
+        wc.updateChrome()
+        waitIdle()
+        say("  dropped \(files.count) file(s): \(vars["drop-op"] ?? "?"); open: \(wc.pdf?.url.lastPathComponent ?? "none")")
     }
 
     private func openError(_ path: String) {
