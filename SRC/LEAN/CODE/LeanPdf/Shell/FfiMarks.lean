@@ -493,8 +493,14 @@ def leaderNote (icon : Option Pt) (_ : Unit) : Mark :=
 
 #guard leaderOf (some ⟨300, 286, 314, 300⟩) (leaderNote (some ⟨300, 300⟩) ()) ==
   some (⟨200, 120⟩, ⟨300, 286⟩)
--- Unmoved, in the right margin (D26): the line would join the quad to the margin icon.
-#guard leaderOf (some ⟨594, 106, 608, 120⟩) (leaderNote none ()) == some (⟨200, 113⟩, ⟨594, 110⟩)
+-- Unmoved, at the end of the text (D28 (4)): the line would join the quad to the icon beside it.
+#guard ((({} : Store).addNote 0 .yellow "n" (.quads [⟨100, 100, 200, 120⟩] none)).1.icons
+    ⟨0, 0, 612, 792⟩ 0).get? 1 == some ⟨201, 103, 215, 117⟩ &&
+  leaderOf (some ⟨201, 103, 215, 117⟩) (leaderNote none ()) == some (⟨200, 110⟩, ⟨201, 110⟩)
+-- On several lines the leader line of a dragged icon still starts at the first quad.
+#guard leaderOf (some ⟨300, 286, 314, 300⟩)
+    ⟨1, 0, .yellow, .note "n" (.quads [⟨100, 100, 200, 120⟩, ⟨100, 80, 150, 90⟩] (some ⟨300, 300⟩))⟩ ==
+  some (⟨200, 120⟩, ⟨300, 286⟩)
 #guard leaderOf none (leaderNote none ()) == none
 #guard (leaderNote (some ⟨300, 300⟩) ()).iconMoved && !(leaderNote none ()).iconMoved
 #guard leaderOf (some ⟨5, -9, 19, 5⟩) ⟨2, 0, .yellow, .note "p" (.point ⟨5, 5⟩)⟩ == none
@@ -717,7 +723,9 @@ def rgbWord (c : Marks.Rgb) : Nat := c.1 % 256 * 65536 + c.2.1 % 256 * 256 + c.2
 (`Color.all`, R G B each), the Add text / Draw palette (`Bubble.EdPop.palette`: count, then R G
 B each), the font size, thickness and opacity sliders (`Bubble.EdPop.fontSize`, `thickness`,
 `opacity`: lo, hi, step, the default of `Bubble.Ui`), the default text and line colours
-(`Bubble.Ui`), `Core.Write.Annots.ftPad`, `lineFactor` and `Marks.noteSize`. `_u` is ignored. -/
+(`Bubble.Ui`), `Core.Write.Annots.ftPad`, `lineFactor` and `Marks.noteSize`: the side of the
+icon of a note at a point, 14 (a text note's icon has a side of its own, 8 to 14: the listed
+`/Rect`, `markNums`). `_u` is ignored. -/
 @[export leanpdf_marks_lean_tool_params]
 def toolParams (_u : UInt8) : FloatArray :=
   let u : Bubble.Ui := {}
@@ -1030,7 +1038,8 @@ def glyphLinesStr (ls : List ((Rat × Rat) × (Rat × Rat))) : String :=
     s!"M {glyphNum a} {glyphNum b} L {glyphNum c} {glyphNum d}")
 
 /-- **The note icon's geometry** (`Core.Write.Annots.noteGlyph`, the one geometry of the saved
-appearance and both shells; task 16.1(b)): the numbers `[side (Marks.noteSize), outline
+appearance and both shells; task 16.1(b)), in its own box of `side` = 14 units, to be scaled to
+each note's icon box (the listed `/Rect`; D28 (4)): the numbers `[side (Marks.noteSize), outline
 width, text line width, ink R, G, B (0–1), fold shade]` and three path texts in the box
 `[0, side]²` with y up — the body (filled with the note's colour, outlined), the fold (filled
 with the colour times the fold shade, outlined) and the text lines (stroked). `_u` is
