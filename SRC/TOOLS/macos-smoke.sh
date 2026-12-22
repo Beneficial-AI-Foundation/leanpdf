@@ -319,12 +319,12 @@ drag 1 0 8
 expect selection ^ p1:0-
 expect pill ^ page 1: selected
 find needle
-expect find = "needle": hit 1/1 on page 1
+expect find ^ "needle": hit 1/1 on page 1,
 find-next
-expect find = "needle": hit 1/2 on page 3
+expect find = "needle": hit 1/2 on page 3, 2 of 3 in the document
 expect page = 3
 find-next
-expect find = "needle": hit 2/2 on page 3
+expect find = "needle": hit 2/2 on page 3, 3 of 3 in the document
 find-next
 expect find ~ (wrapped)
 expect hit = 1:0
