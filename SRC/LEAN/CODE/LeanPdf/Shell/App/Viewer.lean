@@ -6266,8 +6266,8 @@ def highlight (st : IO.Ref State) (color : Option String) : App Unit := do
     match s.markSel, chosen with
     | some id, some c =>
       if ((s.marks.find? id).map (·.isEditor)).getD false then
-        setStatus s!"highlight colour: {c.name} (a text box or drawing takes its colour from \
-          its own pop-over)"
+        setStatus s!"highlight colour: {c.name} (a text box takes its colour from the \
+          Add text pop-over, a drawing keeps its own)"
       else
       App.modifyRef st ({ · with marks := s.marks.recolor id c })
       marksChanged st
