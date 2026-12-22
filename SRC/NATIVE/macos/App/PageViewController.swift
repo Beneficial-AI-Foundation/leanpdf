@@ -189,6 +189,10 @@ final class PageViewController: NSViewController {
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
+        // A trackpad gesture moves both axes at once (D28 (6)); AppKit's default locks it to its
+        // main axis. A page that fits the width stays centred (CenteringClipView), and AppKit's
+        // automatic elasticity does not bounce it sideways.
+        scrollView.usesPredominantAxisScrolling = false
         // Semantic: light grey in light mode, dark in dark mode; the pages stay white.
         scrollView.backgroundColor = .underPageBackgroundColor
         scrollView.drawsBackground = true
