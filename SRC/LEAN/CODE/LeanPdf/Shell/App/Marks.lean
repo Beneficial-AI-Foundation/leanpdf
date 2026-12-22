@@ -34,6 +34,14 @@ the PDF and restores them from it.
   dragged icon is reserved there like a point icon, so the margin packs around it). A move is
   a change Save writes (`Kind.same` compares the point and the icon place), and one drag is
   one undo step (`History.record` with `merge` after a `seal`).
+* **The end-of-text rule** (`Store.endIcons`, task 28.7a, D28 (4)) stands beside the margin rule
+  and is **not used yet**; task 28.7b makes `Store.icons` this rule. A text note's icon is a
+  square of side `iconSide` (4/5 of the height of the anchor's last box, between 8 and 14
+  units), 1 unit right of that box and centred on it (`endIcon`), clamped into the page box.
+  Where it would overlap another icon it moves right to the first free place, else left to
+  the nearest one (`freeX`). "Right" and "centred" are meant in page space, as everything
+  here: `/Rotate` plays no part. A dragged icon keeps its corner and gets its own `iconSide`
+  (`Mark.draggedIcon`); a note at a point is as before.
 * **Store** (`Store`): the marks of a document in creation order (later ones on top) and the
   next id; `Store.noteOn` finds the note anchored to a highlight's quads (its comment, 9.8). Ids are never reused (`Store.add_id`, `Store.add_next`); `Store.restore` keeps
   the ids of marks read back from a file and `Store.load` builds the store of a file's marks
@@ -313,6 +321,104 @@ corner, clamped into the page. `none` for every other mark, including an unmoved
 def Mark.movedIcon (pb : Box) (m : Mark) : Option Box := do
   let .note _ (.quads (_ :: _) (some p)) := m.kind | none
   return iconAt pb p.x p.y
+
+/-! ### The end-of-text rule (task 28.7a, D28 (4); not used yet) -/
+
+/-- The *end box* of an anchor: its last box in reading order. `Select.rangeBoxes` lists the
+boxes in reading order (in a selection over two columns the last one is not the lowest), and
+the file keeps that order, so it is the last of the list. The quads of another tool's file
+are taken in the order the file lists them. `none` for an anchor without boxes. -/
+def endBox (qs : List Box) : Option Box := qs.getLast?
+
+/-- The side of the icon of a text note with end box `b`, in page units: 4/5 of the box's
+height, at least 8 and at most 14. -/
+def iconSide (b : Box) : Rat := min 14 (max 8 (4 / 5 * (b.ury - b.lly)))
+
+/-- The square of side `s` whose upper-left corner is `(x, yTop)`, moved inside the page box
+`pb` (`clampInto`). In a page box narrower or lower than `s` it starts at the box's left or
+bottom edge and sticks out, as with `iconAt`, which is the case `s = noteSize`. -/
+def iconAtSide (pb : Box) (s x yTop : Rat) : Box :=
+  let x := clampInto pb.llx pb.urx s x
+  let y := clampInto pb.lly pb.ury s (yTop - s)
+  ⟨x, y, x + s, y + s⟩
+
+/-- The default place of the icon of a text note with end box `b`, before other icons are
+looked at: 1 unit right of `b`, centred on it vertically, clamped into the page box `pb`. -/
+def endIcon (pb b : Box) : Box :=
+  let s := iconSide b
+  iconAtSide pb s (b.urx + 1) ((b.lly + b.ury + s) / 2)
+
+/-- The icon box of a text note whose icon the reader dragged: at its moved corner, with the
+side its own end box gives, clamped into the page (`Mark.movedIcon` with `iconSide`). `none`
+for every other mark. -/
+def Mark.draggedIcon (pb : Box) (m : Mark) : Option Box := do
+  let .note _ (.quads qs (some p)) := m.kind | none
+  let b ← endBox qs
+  return iconAtSide pb (iconSide b) p.x p.y
+
+/-- Whether two boxes overlap (common edges do not count). -/
+def Box.overlaps (a b : Box) : Bool :=
+  decide (a.llx < b.urx) && decide (b.llx < a.urx) && decide (a.lly < b.ury) &&
+    decide (b.lly < a.ury)
+
+/-- The left edge for an icon that wants the box `b` when the boxes `taken` are occupied: `b`'s
+own when it is free there, else the first free one to the right that keeps the icon in the
+page box `pb`, else the nearest free one to the left. The height never changes. When the
+whole row is full the icon stays at `b` and overlaps. One pass over the row's boxes, sorted
+by their near edge, finds each candidate: a box passed without contact cannot be met later. -/
+def freeX (pb : Box) (taken : List Box) (b : Box) : Rat :=
+  let s := b.urx - b.llx
+  let row := taken.filter fun t => decide (t.lly < b.ury) && decide (b.lly < t.ury)
+  let hit (x : Rat) (t : Box) : Bool := decide (t.llx < x + s) && decide (x < t.urx)
+  let right := (row.mergeSort (fun t u => t.llx ≤ u.llx)).foldl
+    (fun x t => if hit x t then t.urx else x) b.llx
+  if pb.llx ≤ right ∧ right + s ≤ pb.urx then right
+  else
+    let left := (row.mergeSort (fun t u => u.urx ≤ t.urx)).foldl
+      (fun x t => if hit x t then t.llx - s else x) b.llx
+    if pb.llx ≤ left ∧ left + s ≤ pb.urx then left else b.llx
+
+/-- The box `b` moved sideways to the free place `freeX` gives. -/
+def freeBox (pb : Box) (taken : List Box) (b : Box) : Box :=
+  let x := freeX pb taken b
+  ⟨x, b.lly, x + (b.urx - b.llx), b.ury⟩
+
+/-- The side of a text note's icon lies between 8 and 14 units. -/
+theorem iconSide_bounds (b : Box) : 8 ≤ iconSide b ∧ iconSide b ≤ 14 := by
+  unfold iconSide
+  rw [Rat.max_def, Rat.min_def]
+  constructor <;> split <;> split <;> grind
+
+/-- **The clamped icon is inside the page box** when the page box is large enough for it. -/
+theorem iconAtSide_inside (pb : Box) (s x yTop : Rat) (hw : s ≤ pb.urx - pb.llx)
+    (hh : s ≤ pb.ury - pb.lly) :
+    pb.llx ≤ (iconAtSide pb s x yTop).llx ∧ pb.lly ≤ (iconAtSide pb s x yTop).lly ∧
+    (iconAtSide pb s x yTop).urx ≤ pb.urx ∧ (iconAtSide pb s x yTop).ury ≤ pb.ury := by
+  have clamp (lo hi v : Rat) (h : s ≤ hi - lo) :
+      lo ≤ clampInto lo hi s v ∧ clampInto lo hi s v + s ≤ hi := by
+    unfold clampInto
+    rw [Rat.max_def, Rat.min_def]
+    split <;> (try split) <;> (try split) <;> grind
+  have hx := clamp pb.llx pb.urx x hw
+  have hy := clamp pb.lly pb.ury (yTop - s) hh
+  exact ⟨hx.1, hy.1, hx.2, hy.2⟩
+
+/-- **Making room keeps an icon inside the page box**, whatever is occupied. -/
+theorem freeBox_inside (pb : Box) (taken : List Box) (b : Box)
+    (h : pb.llx ≤ b.llx ∧ pb.lly ≤ b.lly ∧ b.urx ≤ pb.urx ∧ b.ury ≤ pb.ury) :
+    pb.llx ≤ (freeBox pb taken b).llx ∧ pb.lly ≤ (freeBox pb taken b).lly ∧
+    (freeBox pb taken b).urx ≤ pb.urx ∧ (freeBox pb taken b).ury ≤ pb.ury := by
+  have hx : pb.llx ≤ freeX pb taken b ∧ freeX pb taken b + (b.urx - b.llx) ≤ pb.urx := by
+    unfold freeX
+    dsimp only
+    split
+    · assumption
+    · split
+      · assumption
+      · grind
+  exact ⟨hx.1, h.2.1, hx.2, h.2.2.2⟩
+
+/-! ### The margin rule (D26) -/
 
 /-- The left edge of the margin column of text-note icons on page box `pb` (D26: the icon's
 right edge 4 units inside the page box). -/
@@ -715,6 +821,38 @@ def Store.icons (s : Store) (pb : Box) (page : Nat)
         let (y, rest) := takeGap gaps target
         gaps := rest
         icons := icons.insert m.id ⟨x, y, right, min pb.ury (y + noteSize)⟩
+  return icons
+
+/-- **The icon boxes of a page by the end-of-text rule** (task 28.7a, D28 (4)), with the
+parameters of `Store.icons`, which task 28.7b makes this rule; no caller yet. As there, the
+notes whose place is given come first, whatever their age: notes at a point (`Mark.pointIcon`),
+dragged icons (`Mark.draggedIcon`) and the explicit rectangles `fixed`. They stay where they
+are, also over each other. Then the other text notes in creation order, each at its default
+place (`endIcon`) or the nearest free one of its row (`freeX`). In a row without a free place
+an icon stays at its default place, inside the page and over others. A note whose anchor has
+no boxes gets no icon. The work per note is linear in the number of distinct boxes of the page
+(equal ones are kept once), plus sorting those of its row. -/
+def Store.endIcons (s : Store) (pb : Box) (page : Nat)
+    (fixed : Mark → Option Box := fun _ => none) : Icons := Id.run do
+  let ms := (s.onPage page).mergeSort (fun a b => a.id ≤ b.id)
+  let mut icons : Icons := ∅
+  let mut taken : List Box := []
+  for m in ms do
+    let b := match m.kind with
+      | .note _ (.point _) => m.pointIcon pb
+      | .note _ (.quads _ (some _)) => m.draggedIcon pb
+      | .note _ (.quads _ none) => fixed m
+      | _ => none
+    if let some b := b then
+      icons := icons.insert m.id b
+      taken := taken.insert b
+  for m in ms do
+    if let .note _ (.quads qs none) := m.kind then
+      if let some e := endBox qs then
+        unless icons.contains m.id do
+          let b := freeBox pb taken (endIcon pb e)
+          icons := icons.insert m.id b
+          taken := taken.insert b
   return icons
 
 /-- Screen geometry reserves the rectangles that the renderer draws from the file. -/
@@ -1200,6 +1338,99 @@ private def lineNotes (a b : Box) : Store :=
   let s := (lineNotes q1 before).moveNote pb 2 0 14
   let icons := s.icons pb 0
   icons.get? 2 == some ⟨594, 694, 608, 708⟩ && icons.get? 1 == some ⟨594, 680, 608, 694⟩
+
+/-! ### The end-of-text rule (task 28.7a, D28 (4)) -/
+
+/-- A store of unmoved text notes on page 0, one per anchor, with the ids 1, 2, …. -/
+private def endNotes (anchors : List (List Box)) : Store :=
+  anchors.foldl (fun s qs => (s.addNote 0 .yellow "n" (.quads qs none)).1) {}
+
+/-- The boxes of `Store.endIcons` on page 0 of page box `pb`, by id. -/
+private def endBoxes (pb : Box) (s : Store) : List Box := (s.endIcons pb 0).toList.map (·.2)
+
+/-- No two of the boxes overlap and each is inside `pb`. -/
+private def apartIn (pb : Box) : List Box → Bool
+  | [] => true
+  | b :: bs => decide (pb.llx ≤ b.llx ∧ pb.lly ≤ b.lly ∧ b.urx ≤ pb.urx ∧ b.ury ≤ pb.ury) &&
+      bs.all (!Box.overlaps b ·) && apartIn pb bs
+
+-- The side: 4/5 of the height, at least 8, at most 14, also for a flat or a tall box.
+#guard [0, 5, 10, 12, 35 / 2, 20, 200].map (fun h => iconSide ⟨0, 0, 50, h⟩) ==
+  [8, 8, 8, 48 / 5, 14, 14, 14]
+-- #11, highlight "blue crates" (q1): 1 unit from the end of the text, centred on it.
+#guard endBoxes pb (endNotes [[q1]]) == [⟨167, 699, 175, 707⟩]
+-- Boxes 10 to 17.5 units high: within the end box's height and smaller than it.
+#guard (List.range 16).all fun k =>
+  let h : Rat := 10 + k / 2
+  let q : Box := ⟨100, 698, 166, 698 + h⟩
+  match endBoxes pb (endNotes [[q]]) with
+  | [b] => b.llx == q.urx + 1 && q.lly ≤ b.lly && b.ury ≤ q.ury && b.ury - b.lly < h &&
+      b.urx - b.llx == b.ury - b.lly && b.lly - q.lly == q.ury - b.ury
+  | _ => false
+-- Several lines: at the end of the last one. The last box in reading order counts, so a
+-- selection over two columns ends at the top of the second, not at the lowest line.
+#guard endBoxes pb (endNotes [[q1, q2]]) == [⟨112, 687, 120, 695⟩]
+#guard endBoxes pb (endNotes [[⟨50, 60, 250, 70⟩, ⟨320, 700, 400, 710⟩]]) ==
+  [⟨401, 701, 409, 709⟩]
+-- No boxes, no icon, dragged or not (as `Store.icons`).
+#guard endBoxes pb (endNotes [[]]) == [] &&
+  endBoxes pb (({} : Store).addNote 0 .yellow "" (.quads [] (some ⟨9, 9⟩))).1 == []
+-- Two notes that end at the same place: the later one is right of the earlier one.
+#guard endBoxes pb (endNotes [[q1], [q1]]) == [⟨167, 699, 175, 707⟩, ⟨175, 699, 183, 707⟩]
+-- Creation order, not the order in the array, decides who keeps the place.
+#guard let s := endNotes [[q1], [q1]]
+  endBoxes pb { s with marks := s.marks.reverse } == endBoxes pb s
+-- A gap too narrow for the icon is passed over (5 units between the icons 1 and 2).
+#guard endBoxes pb (endNotes [[q1], [⟨100, 698, 179, 708⟩], [q1]]) ==
+  [⟨167, 699, 175, 707⟩, ⟨180, 699, 188, 707⟩, ⟨188, 699, 196, 707⟩]
+-- An end box at each edge of the page: right, top, bottom, left.
+#guard endBoxes pb (endNotes [[⟨560, 400, 612, 410⟩], [⟨50, 788, 90, 792⟩], [⟨50, 0, 90, 4⟩],
+    [⟨0, 300, 0, 310⟩]]) ==
+  [⟨604, 401, 612, 409⟩, ⟨91, 784, 99, 792⟩, ⟨91, 0, 99, 8⟩, ⟨1, 301, 9, 309⟩]
+-- Boxes that stick out of the page: the icon is inside.
+#guard apartIn pb (endBoxes pb (endNotes [[⟨600, 780, 700, 830⟩], [⟨-90, -40, -20, -10⟩]]))
+-- At the right edge the later ones go to the nearest free place on the left.
+#guard let e : Box := ⟨560, 400, 612, 410⟩
+  endBoxes pb (endNotes [[e], [e], [e]]) ==
+    [⟨604, 401, 612, 409⟩, ⟨596, 401, 604, 409⟩, ⟨588, 401, 596, 409⟩]
+-- A page box whose origin is not (0, 0).
+#guard let pb' : Box := ⟨-100, 50, 200, 350⟩
+  let e : Box := ⟨100, 345, 198, 355⟩
+  endBoxes pb' (endNotes [[e], [e], [⟨-300, 0, -200, 10⟩]]) ==
+    [⟨192, 342, 200, 350⟩, ⟨184, 342, 192, 350⟩, ⟨-100, 50, -92, 58⟩]
+-- A crowded line: 76 icons of 8 units fit on 612, from any place, and none overlaps; with
+-- one more the row is full, and that icon stays at its default place, inside the page.
+#guard let bs := endBoxes pb (endNotes (List.replicate 76 [⟨200, 698, 303, 708⟩]))
+  bs.length == 76 && apartIn pb bs
+#guard let bs := endBoxes pb (endNotes (List.replicate 77 [⟨200, 698, 303, 708⟩]))
+  apartIn pb (bs.take 76) && bs.getLast? == some ⟨304, 699, 312, 707⟩
+-- Crowded lines of different heights, 12 units apart, the icons up to 14 units high.
+#guard let qs := (List.range 60).map fun k =>
+    let y : Rat := 700 - 12 * ((k % 4 : Nat) : Rat)
+    [(⟨100, y, 300 + 40 * ((k % 7 : Nat) : Rat), y + 8 + ((k % 11 : Nat) : Rat)⟩ : Box)]
+  let bs := endBoxes pb (endNotes qs)
+  bs.length == 60 && apartIn pb bs
+-- A page box smaller than an icon: at its lower-left corner, as `iconAt`.
+#guard endBoxes ⟨10, 20, 15, 26⟩ (endNotes [[q1]]) == [⟨10, 20, 18, 28⟩]
+-- Notes at a point keep 14 units and their place; a text note makes room for them.
+#guard let s := (endNotes [[q1]]).addNote 0 .yellow "" (.point ⟨170, 710⟩) |>.1
+  let s := s.addNote 0 .yellow "" (.point ⟨605, 5⟩) |>.1
+  endBoxes pb s == [⟨184, 699, 192, 707⟩, ⟨170, 696, 184, 710⟩, ⟨598, 0, 612, 14⟩] &&
+    [2, 3].all fun id => (s.endIcons pb 0).get? id == (s.icons pb 0).get? id
+-- A dragged icon keeps its corner, takes its side from its own end box (8, 14), is clamped
+-- into the page, and is an obstacle for the unmoved ones, also for older ones.
+#guard let s := endNotes [[q1]]
+  let s := s.addNote 0 .yellow "" (.quads [⟨50, 100, 90, 110⟩] (some ⟨170, 706⟩)) |>.1
+  let s := s.addNote 0 .yellow "" (.quads [⟨50, 100, 90, 130⟩] (some ⟨300, 500⟩)) |>.1
+  let s := s.addNote 0 .yellow "" (.quads [⟨50, 100, 90, 130⟩] (some ⟨700, 900⟩)) |>.1
+  endBoxes pb s == [⟨178, 699, 186, 707⟩, ⟨170, 698, 178, 706⟩, ⟨300, 486, 314, 500⟩,
+    ⟨598, 778, 612, 792⟩]
+-- Explicit rectangles (saved icons as drawn) are kept and avoided.
+#guard let s := endNotes [[q1], [q1]]
+  let fixed (m : Mark) : Option Box := if m.id == 2 then some ⟨160, 690, 180, 710⟩ else none
+  ((s.endIcons pb 0 fixed).toList.map (·.2)) == [⟨180, 699, 188, 707⟩, ⟨160, 690, 180, 710⟩]
+-- Only the notes of the page, and no highlight, have a box.
+#guard (sample.endIcons pb 0).toList.map (·.1) == [2, 4] && (sample.endIcons pb 1).isEmpty
 
 #guard sample.marks.map (·.id) == #[1, 2, 3, 4] && sample.nextId == 5
 #guard (sample.onPage 0).map (·.id) == [1, 2, 4] && (sample.onPage 1).map (·.id) == [3]
