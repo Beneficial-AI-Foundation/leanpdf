@@ -196,7 +196,18 @@ int main(int argc, char **argv) {
     leanpdf_point stroke[3] = {{50, 50}, {60, 55}, {70, 52}};
     CHECK(leanpdf_marks_add_ink(m, 0, stroke, 3, 2, 80, 0x0000FF, &ink, &err) == 0,
           "ink: %s", nz(err));
+    /* Which stroke joins the drawing (task 28.2): only one with equal settings, same page. */
+    CHECK(leanpdf_marks_ink_joins(m, ink, 0, 2, 80, 0x0000FF) == 1, "equal settings join");
     CHECK(leanpdf_marks_add_stroke(m, ink, stroke, 2, &err) == 0, "stroke: %s", nz(err));
+    CHECK(leanpdf_marks_ink_joins(m, ink, 0, 2, 80, 0x0000FF) == 1, "a third stroke joins too");
+    CHECK(leanpdf_marks_ink_joins(m, ink, 0, 3, 80, 0x0000FF) == 0, "another thickness: new mark");
+    CHECK(leanpdf_marks_ink_joins(m, ink, 0, 2, 81, 0x0000FF) == 0, "another opacity: new mark");
+    CHECK(leanpdf_marks_ink_joins(m, ink, 0, 2, 80, 0x0001FF) == 0, "another colour: new mark");
+    CHECK(leanpdf_marks_ink_joins(m, ink, 1, 2, 80, 0x0000FF) == 0, "another page: new mark");
+    CHECK(leanpdf_marks_ink_joins(m, ft, 0, 12, 100, 0xFF0000) == 0, "free text is not joined");
+    CHECK(leanpdf_marks_ink_joins(m, 0, 0, 2, 80, 0x0000FF) == 0 &&
+              leanpdf_marks_ink_joins(m, 424242, 0, 2, 80, 0x0000FF) == 0,
+          "no mark, unknown mark: new mark");
     leanpdf_marks_get_state(m, &st);
     size_t depth = st.undo_depth;
     CHECK(leanpdf_marks_set_size(m, ink, 3, 1, &err) == 0 && leanpdf_marks_set_size(m, ink, 4, 1, &err) == 0,
@@ -260,6 +271,7 @@ int main(int argc, char **argv) {
     leanpdf_free_mark_list(&l);
     CHECK(leanpdf_marks_delete(m, ink, &err) == 0 && leanpdf_marks_delete(m, ft, &err) == 0,
           "delete editors: %s", nz(err));
+    CHECK(leanpdf_marks_ink_joins(m, ink, 0, 4, 80, 0x0000FF) == 0, "a deleted drawing is not joined");
     CHECK(leanpdf_marks_delete(m, 424242, &err) == -1, "delete of a missing id refused");
     free(err); err = NULL;
     CHECK(count_all(m) == 3, "back to three marks");
@@ -713,6 +725,34 @@ int main(int argc, char **argv) {
             CHECK(c2 && c2->icon_moved && c2->rect.llx == 206 && c2->rect.ury == 738,
                   "the comment's icon reopens at its new place");
             leanpdf_free_mark_list(&l);
+            leanpdf_marks_release(n2);
+        }
+        leanpdf_free_save_result(&sr);
+        free(err); err = NULL;
+        leanpdf_marks_release(n);
+    }
+
+    /* --- a saved drawing is never joined (task 28.2) -------------------------------------- */
+    {
+        leanpdf_marks *n = leanpdf_marks_create(plain, plen, &err);
+        CHECK(n != NULL, "create: %s", nz(err));
+        uint64_t di = 0;
+        CHECK(leanpdf_marks_add_ink(n, 0, stroke, 3, 2, 80, 0x0000FF, &di, &err) == 0 &&
+                  leanpdf_marks_ink_joins(n, di, 0, 2, 80, 0x0000FF) == 1,
+              "an unsaved drawing is joined: %s", nz(err));
+        rc = leanpdf_marks_save_build(n, NULL, 0, fixed_date, 0, &sr, &err);
+        CHECK(rc == LEANPDF_SAVE_OK, "save the drawing: %d %s", rc, nz(err));
+        leanpdf_marks *n2 = rc == LEANPDF_SAVE_OK ? leanpdf_marks_create(sr.bytes, sr.size, &err) : NULL;
+        CHECK(n2 != NULL, "reopen: %s", nz(err));
+        if (n2) {
+            CHECK(leanpdf_marks_list(n2, 0, &l, &err) == 0, "list");
+            const leanpdf_mark *d2 = find(&l, di);
+            CHECK(d2 && d2->kind == LEANPDF_MARK_INK && d2->state == LEANPDF_MARK_SAVED &&
+                      d2->size == 2 && d2->opacity == 80 && d2->b == 255,
+                  "the drawing reopens as saved, with its settings");
+            leanpdf_free_mark_list(&l);
+            CHECK(leanpdf_marks_ink_joins(n2, di, 0, 2, 80, 0x0000FF) == 0,
+                  "a saved drawing is not joined");
             leanpdf_marks_release(n2);
         }
         leanpdf_free_save_result(&sr);

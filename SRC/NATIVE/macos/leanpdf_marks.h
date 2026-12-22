@@ -294,6 +294,13 @@ void leanpdf_free_mark_list(leanpdf_mark_list *list);
 /** The topmost mark of `page` under page point (x, y) (note icons first); 0 when none. */
 uint64_t leanpdf_marks_hit_at(leanpdf_marks *m, size_t page, double x, double y);
 
+/** Whether a new stroke on `page` joins the drawing `id` (Store.inkJoins, task 28.2): 1 when
+    `id` is an ink mark of `page`, not saved in the file, whose thickness, opacity (%) and colour
+    (0xRRGGBB) equal the pen's: append it with leanpdf_marks_add_stroke. Else 0, also for id 0
+    and an unknown or deleted id: start a new mark with leanpdf_marks_add_ink. */
+int leanpdf_marks_ink_joins(leanpdf_marks *m, uint64_t id, size_t page, uint32_t width,
+                            uint32_t opacity, uint32_t rgb);
+
 /** Where a new note anchors (Marks.noteAnchor): `sel` the boxes of the current selection on
     the page in question (may be empty), `click` the clicked page point or NULL (menu / bubble).
     LEANPDF_ANCHOR_*; -1 on bad numbers. Needs no store. */
@@ -350,7 +357,7 @@ int leanpdf_marks_add_free_text(leanpdf_marks *m, size_t page, const char *text,
 int leanpdf_marks_add_ink(leanpdf_marks *m, size_t page, const leanpdf_point *points, size_t count,
                           uint32_t width, uint32_t opacity, uint32_t rgb, uint64_t *id, char **error);
 
-/** Append a stroke to ink `id` (one drawing session = one mark). */
+/** Append a stroke to ink `id` (which strokes belong to it: leanpdf_marks_ink_joins). */
 int leanpdf_marks_add_stroke(leanpdf_marks *m, uint64_t id, const leanpdf_point *points,
                              size_t count, char **error);
 

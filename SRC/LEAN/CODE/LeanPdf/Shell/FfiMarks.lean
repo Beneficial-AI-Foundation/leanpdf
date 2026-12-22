@@ -26,7 +26,9 @@ action, in the same order.
   (`Marks.History.record`, `merge` for the steps of one slider drag, `seal` to close it) —
   `Viewer.marksChanged`. Adding: `Store.addHighlight`, `addNote` (anchor from
   `Marks.noteAnchor`), the comment of a highlight (`Store.noteOn`, else a note on its exact
-  quads in its colour — `Viewer.addNote`), free text and ink (`Store.add`, `addStroke`).
+  quads in its colour — `Viewer.addNote`), free text and ink (`Store.add`, `addStroke`;
+  whether a stroke joins the session's drawing or starts a new one: `inkJoins`,
+  `Store.inkJoins`, D28 (1)).
   Changing: `setText`, `recolor`, `setRgb`, `setSize`, `setOpacity`, `translate`. Deleting:
   `removeWithComment` (a highlight's comment goes with it). Undo/redo: `History.undo`/`redo`.
   Groups (`beginGroup` / `endGroup`, task 11.6a): the edits between them are one undo step
@@ -279,6 +281,14 @@ def addInk (h : Handle) (page : USize) (pts : FloatArray) (width opacity rgb : U
   if opacity.toNat > 100 then throw "opacity must be 0 to 100"
   let (s, id) := h.store.add p .yellow (.ink [st] width.toNat opacity.toNat (rgbOf rgb))
   edit h s (id := id)
+
+/-- **Whether a new stroke joins mark `id`** (`Store.inkJoins`, task 28.2): 1 when `id` is an
+unsaved ink mark of `page` with the pen's thickness `width`, `opacity` percent and colour `rgb`
+(`0xRRGGBB`, read as `addInk` reads it), so the stroke goes to `addStroke`; else 0 (also for
+id 0 and an unknown or deleted id): the stroke starts a new mark, `addInk`. -/
+@[export leanpdf_marks_lean_ink_joins]
+def inkJoins (h : Handle) (id page : USize) (width opacity rgb : UInt32) : UInt8 :=
+  if h.store.inkJoins id.toNat page.toNat width.toNat opacity.toNat (rgbOf rgb) then 1 else 0
 
 /-- **Append a stroke** to ink `id` (`Store.addStroke`). -/
 @[export leanpdf_marks_lean_add_stroke]
