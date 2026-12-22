@@ -863,12 +863,19 @@ def smokeUndo (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"page-keys: {← run [".bar.pg.e", "get"]} {← marksNow}"
   let size := (← st.get).ui.ftSize
   let color := (← st.get).ui.ftColor
-  ftOpenAt st none 0 ⟨100, 300⟩ "abcd" size color
+  -- Just below `world`, which the click scrolled into view. The box takes keys only once it is
+  -- on the screen (X11 gives an unmapped window no focus): wait for that, at most 5 s.
+  ftOpenAt st none 0 ⟨world.llx, world.lly - 4⟩ "abcd" size color
+  for _ in [0:100] do
+    discard <| run ["update"]
+    if (← run ["winfo", "ismapped", ".c.ft"]) == "1" then break
+    IO.sleep 50
   st.modify ({ · with markSel := some h })
   discard <| run [".c.ft", "mark", "set", "insert", "1.2"]
   sendEvent ".c.ft" "<Key-BackSpace>"
   sendEvent ".c.ft" "<Key-Delete>"
-  out := out.push s!"box-keys: {← run [".c.ft", "get", "1.0", "end-1c"]} {← marksNow}"
+  out := out.push s!"box-keys: {← run [".c.ft", "get", "1.0", "end-1c"]} {← marksNow} \
+    mapped={← run ["winfo", "ismapped", ".c.ft"]}"
   IO.FS.writeFile (file "undo.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 

@@ -2938,7 +2938,7 @@ want = {
     "comment-Delete.note.b.edit": "disabled-c nch sel=h | closed nh sel=- | nh sel=-",
     "comment-BackSpace.note.b.edit": "disabled-c nch sel=h | closed nh sel=- | nh sel=-",
     "page-keys": "14 nch sel=h",
-    "box-keys": "ad nch sel=h",
+    "box-keys": "ad nch sel=h mapped=1",
 }
 errs = ["undo %s: %r, expected %r" % (k, v.get(k), w) for k, w in want.items() if v.get(k) != w]
 for e in errs: print("FAIL: " + e, file=sys.stderr)
