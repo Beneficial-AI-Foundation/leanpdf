@@ -294,7 +294,9 @@ import LeanPdfC
                     equivalents["Delete mark"] = it.keyEquivalent
                 }
                 if ["\u{8}", "\u{7f}", function(NSDeleteFunctionKey)].contains(it.keyEquivalent) {
-                    check(false, "“\(it.title)” has a delete key as its key equivalent")
+                    // Only the title goes into check's autoclosure: Swift 6.3 rejects the item.
+                    let title = it.title
+                    check(false, "“\(title)” has a delete key as its key equivalent")
                 }
                 if let s = it.submenu { walk(s) }
             }
