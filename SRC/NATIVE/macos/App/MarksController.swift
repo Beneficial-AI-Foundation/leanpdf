@@ -50,7 +50,8 @@ struct MarkClip {
     private(set) var markSel: UInt64?
     /// The stroke being drawn: its page and points (page space).
     private(set) var inkStroke: (page: Int, points: [CGPoint])?
-    /// The drawing of this session (strokes join it until Escape or the end of the mode).
+    /// The drawing of this session (strokes join it until Escape or the end of the mode, while
+    /// the pen's settings stay the same: MarksModel.inkJoins).
     private(set) var inkSession: UInt64?
     /// A free text or drawing being moved: its id, page, where the drag started and is now.
     private var moveFrom: (id: UInt64, page: Int, p0: CGPoint, last: CGPoint)?
@@ -68,7 +69,7 @@ struct MarkClip {
     private enum Route { case none, text, ink, move, note, consumed }
     private var route = Route.none
     private var press: (page: Int, x: Double, y: Double, view: CGPoint, moved: Bool)?
-    /// Whether a slider drag of a pop-over is going on (its steps are one undo step).
+    /// Whether a drag of the Add text pop-over's slider is going on (its steps are one undo step).
     private var sliding = false
 
     let bubble = BubbleView()
@@ -325,7 +326,8 @@ struct MarkClip {
         case Int32(LEANPDF_EDITOR_TEXT):
             status("Add text: click on the page to place a text box (font colour and size in the pop-over)")
         case Int32(LEANPDF_EDITOR_DRAW):
-            status("Draw: drag on the page to draw (the strokes until Escape or the end of the mode form one drawing)")
+            status("Draw: drag on the page to draw (colour, thickness and opacity in the pop-over apply to the next strokes; "
+                   + "strokes on one page with the same settings form one drawing until Escape or the end of the mode)")
         default:
             status("Add text / Draw off")
         }
@@ -377,7 +379,7 @@ struct MarkClip {
         }
         if let id = markSel, let color, let mk = model?.find(id) {
             if mk.isEditor {
-                status("highlight colour: \(MarksPalette.name(color)) (a text box or drawing takes its colour from its own pop-over)")
+                status("highlight colour: \(MarksPalette.name(color)) (a text box takes its colour from the Add text pop-over, a drawing keeps its own)")
             } else if let e = m.recolor(id, color) {
                 status("recolour: \(e)")
             } else {
@@ -890,13 +892,16 @@ struct MarkClip {
         if final { inkEnd() }
     }
 
-    /// Ends the stroke: it joins the session's drawing when that is still unsaved and on the same
-    /// page (one undo step per stroke, `_add_stroke`), else it starts a new drawing.
+    /// Ends the stroke: it joins the session's drawing when that is still unsaved, on the same
+    /// page and has the pen's colour, thickness and opacity (MarksModel.inkJoins, D28 (1); one
+    /// undo step per stroke, `_add_stroke`), else it starts a new drawing with the pen's settings.
     private func inkEnd() {
         guard let (page, pts) = inkStroke, let m = model else { return }
         inkStroke = nil
         var n = 1
-        if let sid = inkSession, let mk = m.find(sid), mk.page == page, !mk.isSaved, mk.isInk {
+        if let sid = inkSession,
+           m.inkJoins(sid, page: page, width: ui.ink_thick, opacity: ui.ink_opacity, rgb: ui.ink_rgb),
+           let mk = m.find(sid) {
             if let e = m.addStroke(sid, points: pts) { status("drawing: \(e)"); return }
             n = mk.strokes.count + 1
             markSel = sid
@@ -995,45 +1000,46 @@ struct MarkClip {
         }
     }
 
-    /// A colour of the Add text / Draw pop-over: new marks of the mode, the selected mark of the
-    /// mode's kind and an open text box take it (Viewer.edClick).
+    /// A colour of the Add text / Draw pop-over (Viewer.edClick). Add text: new text boxes, the
+    /// selected one and an open one take it. Draw: it sets the pen for later strokes and changes
+    /// no mark (D28 (1)).
     func editorColor(_ rgb: UInt32) {
-        let draw = ui.editor == Int32(LEANPDF_EDITOR_DRAW)
-        if draw { ui.ink_rgb = rgb } else {
+        if ui.editor == Int32(LEANPDF_EDITOR_DRAW) { ui.ink_rgb = rgb } else {
             ui.ft_rgb = rgb
             ftEdit?.rgb = rgb
             placeFreeText()
+            if let mk = selectedMark, mk.isFreeText { _ = model?.setRgb(mk.id, rgb) }
         }
-        if let mk = selectedMark, draw ? mk.isInk : mk.isFreeText { _ = model?.setRgb(mk.id, rgb) }
         status(String(format: "colour #%06X", rgb))
         onChange?()
     }
 
-    /// A slider of the Add text / Draw pop-over (row 1: font size or thickness, 2: opacity): the
+    /// A slider of the Add text / Draw pop-over (row 1: font size or thickness, 2: opacity;
+    /// Viewer.edSlideTo). Draw: it sets the pen for later strokes; no mark and no undo history
+    /// changes (D28 (1)). Add text: the selected text box and an open one take the size, and the
     /// steps of one drag are one undo step (merge, then seal when it ends; task 10.7).
     func slide(row: Int, value: UInt32, ended: Bool) {
         guard let m = model else { return }
+        if ui.editor == Int32(LEANPDF_EDITOR_DRAW) {
+            if row == 2 {
+                ui.ink_opacity = value
+                status("opacity \(value)%")
+            } else {
+                ui.ink_thick = value
+                status("thickness \(value)")
+            }
+            onChange?()
+            return
+        }
         if !sliding {
             m.seal()
             sliding = true
         }
-        let draw = ui.editor == Int32(LEANPDF_EDITOR_DRAW)
-        let mk = selectedMark
-        if draw && row == 2 {
-            ui.ink_opacity = value
-            if let mk, mk.isInk, mk.opacity != value { _ = m.setOpacity(mk.id, value, merge: true) }
-            status("opacity \(value)%")
-        } else if draw {
-            ui.ink_thick = value
-            if let mk, mk.isInk, mk.size != value { _ = m.setSize(mk.id, value, merge: true) }
-            status("thickness \(value)")
-        } else {
-            ui.ft_size = value
-            ftEdit?.size = value
-            placeFreeText()
-            if let mk, mk.isFreeText, mk.size != value { _ = m.setSize(mk.id, value, merge: true) }
-            status("font size \(value)")
-        }
+        ui.ft_size = value
+        ftEdit?.size = value
+        placeFreeText()
+        if let mk = selectedMark, mk.isFreeText, mk.size != value { _ = m.setSize(mk.id, value, merge: true) }
+        status("font size \(value)")
         if ended {
             m.seal()
             sliding = false

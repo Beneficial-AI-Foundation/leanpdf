@@ -3,8 +3,9 @@
 // pointer path and the bubble (quads = the selection's Select.rangeBoxes, as the Tk viewer's);
 // its pixels multiplied into the page; recolouring through the picker; a comment on the
 // highlight and notes anchored by Marks.noteAnchor (point vs the selection's quads), saved and
-// closed per note_close; free text added, edited and moved; ink strokes joining one drawing; a
-// slider drag as one undo step; undo / redo and the dirty state; deleting a highlight with its
+// closed per note_close; free text added, edited, moved and restyled (a slider drag as one undo
+// step); ink strokes joining one drawing; the Draw pop-over setting the pen only, never a drawing
+// that exists (D28 (1), task 28.4); undo / redo and the dirty state; deleting a highlight with its
 // comment; the bubble's items and its dismissal by Escape; the tools' modes, pressed buttons and
 // cursors; the enabled states of the Edit commands; and the saved marks of a file written by
 // leanpdf_marks_save_build (into the self-test's directory only) listed as saved when reopened.
@@ -609,6 +610,32 @@ extension SelfTest {
             check(near(p1.x - p0.x, dx, 1e-3) && near(p1.y - p0.y, dy, 1e-3) && m.state.undo_depth == depth + 1,
                   "the drag moved the text box by 30 pt (\(p1.x - p0.x), \(p1.y - p0.y) page units, expected \(dx), \(dy); undo \(depth) -> \(m.state.undo_depth))")
         }
+        // The Add text pop-over applies to the selected text box (D28, P0 (c)); a slider drag
+        // (several steps) is one undo step.
+        if let b0 = m.find(ft.id) {
+            let d2 = m.state.undo_depth
+            mc.slide(row: 1, value: b0.size + 2, ended: false)
+            mc.slide(row: 1, value: b0.size + 4, ended: false)
+            mc.slide(row: 1, value: b0.size + 5, ended: true)
+            check(m.find(ft.id)?.size == b0.size + 5 && m.state.undo_depth == d2 + 1 && mc.markSel == ft.id,
+                  "a font size drag changes the selected text box in one undo step")
+            mc.undoRedo(undo: true)
+            check(m.find(ft.id) == b0 && m.state.undo_depth == d2, "undo restores the font size")
+            let c = penColour(2)
+            mc.editorColor(c)
+            check(rgb(m.find(ft.id)) == c && m.state.undo_depth == d2 + 1,
+                  "a colour of the Add text pop-over recolours the selected text box")
+            mc.undoRedo(undo: true)
+            check(m.find(ft.id) == b0 && m.state.undo_depth == d2, "undo restores the text box's colour")
+        }
+        // An open text box takes both too.
+        mc.pointerDown(at: at, clicks: 1, shift: false)
+        mc.pointerUp(at: at)
+        let open = mc.ftEdit != nil
+        mc.editorColor(penColour(3))
+        mc.slide(row: 1, value: 18, ended: true)
+        check(open && mc.ftEdit?.rgb == penColour(3) && mc.ftEdit?.size == 18,
+              "an open text box takes the pop-over's colour and size")
         _ = mc.escape()
         mc.tool(Int32(LEANPDF_TOOL_TEXT.rawValue))
         check(mc.mode == LEANPDF_MODE_SELECT.rawValue, "the Add text button again ends the mode")
@@ -654,19 +681,118 @@ extension SelfTest {
                 check(c.r > 0.6 && c.g < 0.35 && c.b < 0.4, "the stroke's pixels are red")
             }
         }
-        // A slider drag (several steps) is one undo step.
-        let d2 = m.state.undo_depth
-        mc.slide(row: 1, value: 6, ended: false)
-        mc.slide(row: 1, value: 8, ended: false)
-        mc.slide(row: 1, value: 9, ended: true)
-        check(m.find(ink.id)?.size == 9 && m.state.undo_depth == d2 + 1, "a thickness drag is one undo step")
-        mc.undoRedo(undo: true)
-        check(m.find(ink.id)?.size == 4, "undo restores the thickness")
         _ = mc.escape()
         check(mc.inkSession == nil && mc.mode == LEANPDF_MODE_DRAW.rawValue, "Escape ends the drawing session, the mode stays")
         stroke(30)
         check(m.list(0).filter({ $0.isInk }).count == 2, "after Escape a stroke starts a new drawing")
+        penChecks(mc, m, oldest: ink.id, at: at)
         mc.tool(Int32(LEANPDF_TOOL_SELECT.rawValue))
+    }
+
+    // MARK: the pen (task 28.4, D28 (1))
+
+    /// Colour `i` of the Add text / Draw pop-over.
+    private static func penColour(_ i: Int) -> UInt32 {
+        let cs = MarksPalette.editorColors
+        return cs[i % cs.count]
+    }
+
+    private static func rgb(_ mk: Mark?) -> UInt32? {
+        mk.map { UInt32($0.rgb.r) << 16 | UInt32($0.rgb.g) << 8 | UInt32($0.rgb.b) }
+    }
+
+    /// Runs `act`, a change in the Draw pop-over: the pen changes; every mark, the selection (a
+    /// drawing), the undo and redo depths and the unsaved state stay as they were.
+    private static func penChange(_ mc: MarksController, _ m: MarksModel, _ what: String, _ act: () -> Void) {
+        func pen() -> [UInt32] { [mc.ui.ink_rgb, mc.ui.ink_thick, mc.ui.ink_opacity] }
+        let marks = m.listAll(), sel = mc.markSel, st = m.state, p0 = pen()
+        act()
+        let s1 = m.state
+        check(pen() != p0, "pen, \(what): the pop-over sets the pen")
+        check(m.listAll() == marks, "pen, \(what): every mark stays as it was")
+        check(sel != nil && mc.markSel == sel && mc.selectedMark?.isInk == true,
+              "pen, \(what): the drawing stays selected")
+        check(s1.undo_depth == st.undo_depth && s1.redo_depth == st.redo_depth && s1.dirty == st.dirty,
+              "pen, \(what): no undo step (undo \(st.undo_depth) -> \(s1.undo_depth))")
+    }
+
+    /// Draws a stroke at view point `v`: with `joins`, it joins the last mark; else it is a mark
+    /// of its own with the pen's settings. The other marks stay; one undo step.
+    private static func penStroke(_ mc: MarksController, _ m: MarksModel, _ what: String, at v: CGPoint,
+                                  joins: Bool = false) {
+        let old = m.listAll(), depth = m.state.undo_depth
+        mc.pointerDown(at: v, clicks: 1, shift: false)
+        for i in 1...6 { mc.pointerDragged(at: CGPoint(x: v.x + CGFloat(i) * 10, y: v.y)) }
+        mc.pointerUp(at: CGPoint(x: v.x + 60, y: v.y))
+        let new = m.listAll()
+        let kept = joins ? Array(old.dropLast()) : old
+        guard let mk = new.last, mk.isInk, new.count == kept.count + 1 else {
+            check(false, "pen, \(what): \(joins ? "the stroke joins the drawing" : "the stroke is a mark of its own") "
+                  + "(\(old.count) -> \(new.count) marks)")
+            return
+        }
+        let id = joins ? old.last?.id : mk.id
+        check(mk.id == id && mk.strokes.count == (joins ? (old.last?.strokes.count ?? 0) + 1 : 1),
+              "pen, \(what): \(joins ? "the stroke joins the drawing" : "the stroke is a mark of its own")")
+        check(rgb(mk) == mc.ui.ink_rgb && mk.size == mc.ui.ink_thick && mk.opacity == mc.ui.ink_opacity
+              && mc.markSel == mk.id && mc.inkSession == mk.id,
+              "pen, \(what): the stroke's drawing has the pen's settings and is selected")
+        check(Array(new.dropLast()) == kept && m.state.undo_depth == depth + 1,
+              "pen, \(what): the other marks stay, one undo step")
+    }
+
+    /// Selects the drawing `id` by a click at view point `v` on it with Draw off, then Draw on.
+    private static func penSelect(_ mc: MarksController, _ what: String, _ id: UInt64, at v: CGPoint) {
+        mc.tool(Int32(LEANPDF_TOOL_SELECT.rawValue))
+        _ = mc.escape()
+        mc.pointerDown(at: v, clicks: 1, shift: false)
+        mc.pointerUp(at: v)
+        mc.tool(Int32(LEANPDF_TOOL_DRAW.rawValue))
+        check(mc.markSel == id && mc.mode == LEANPDF_MODE_DRAW.rawValue, "pen, \(what): selected, Draw on")
+    }
+
+    /// The Draw pop-over sets the pen for later strokes and never changes a drawing: after a
+    /// stroke, after Draw off and on, with an older drawing selected (savedChecks: with one saved
+    /// in the file). Called in Draw mode, the session's drawing just below `at`, where `oldest`
+    /// has its first stroke; the new drawings go up the page from there.
+    private static func penChecks(_ mc: MarksController, _ m: MarksModel, oldest: UInt64, at: CGPoint) {
+        func up(_ k: Int) -> CGPoint { CGPoint(x: at.x, y: at.y - 8 - 22 * CGFloat(k)) }
+        // Below the session's drawing, so that its box does not cover the oldest one (a click takes
+        // the topmost box).
+        penStroke(mc, m, "same settings", at: CGPoint(x: at.x, y: at.y + 42), joins: true)
+        penChange(mc, m, "colour") { mc.editorColor(penColour(2)) }
+        penStroke(mc, m, "colour", at: up(1))
+        penChange(mc, m, "thickness") {
+            mc.slide(row: 1, value: 6, ended: false)
+            mc.slide(row: 1, value: 8, ended: false)
+            mc.slide(row: 1, value: 9, ended: true)
+        }
+        penStroke(mc, m, "thickness", at: up(2))
+        penChange(mc, m, "opacity") {
+            mc.slide(row: 2, value: 80, ended: false)
+            mc.slide(row: 2, value: 50, ended: true)
+        }
+        penStroke(mc, m, "opacity", at: up(3))
+        penStroke(mc, m, "opacity, again", at: up(4), joins: true)
+        // Draw off and on: the last drawing is still selected.
+        mc.tool(Int32(LEANPDF_TOOL_DRAW.rawValue))
+        check(mc.mode == LEANPDF_MODE_SELECT.rawValue, "the Draw button again ends the mode")
+        mc.tool(Int32(LEANPDF_TOOL_DRAW.rawValue))
+        penChange(mc, m, "Draw off and on") {
+            mc.editorColor(penColour(3))
+            mc.slide(row: 1, value: 3, ended: true)
+            mc.slide(row: 2, value: 100, ended: true)
+        }
+        penStroke(mc, m, "Draw off and on", at: up(5))
+        // An older drawing selected.
+        penSelect(mc, "older drawing", oldest, at: CGPoint(x: at.x + 30, y: at.y))
+        penChange(mc, m, "older drawing") {
+            mc.editorColor(penColour(4))
+            mc.slide(row: 1, value: 6, ended: true)
+            mc.slide(row: 2, value: 75, ended: true)
+        }
+        penStroke(mc, m, "older drawing", at: up(6))
+        say("marks: pen: \(m.listAll().filter(\.isInk).count) drawings after the pen checks")
     }
 
     // MARK: undo / redo
@@ -747,6 +873,24 @@ extension SelfTest {
                   "a recoloured saved highlight is saved-changed, the document dirty")
             mc.undoRedo(undo: true)
             check(!mc.dirty, "undo back to the file's state is clean")
+        }
+        // The pen never changes a drawing saved in the file (D28 (1)).
+        if let ink = ms.first(where: { $0.isInk && $0.page == 0 }), let s = ink.strokes.first, !s.isEmpty,
+           let tr = pv.canvas.transform(ofPage: 0) {
+            let p = s[s.count / 2]
+            let v = tr.view(Double(p.x), Double(p.y))
+            penSelect(mc, "saved drawing", ink.id, at: v)
+            penChange(mc, m2, "saved drawing") {
+                mc.editorColor(penColour(5))
+                mc.slide(row: 1, value: 2, ended: true)
+                mc.slide(row: 2, value: 50, ended: true)
+            }
+            penStroke(mc, m2, "saved drawing", at: CGPoint(x: v.x + 90, y: v.y))
+            mc.undoRedo(undo: true)
+            check(m2.listAll() == ms && !mc.dirty, "pen, saved drawing: undo of the stroke leaves the file's marks, clean")
+            mc.tool(Int32(LEANPDF_TOOL_SELECT.rawValue))
+        } else {
+            check(false, "pen: no saved drawing on page 1")
         }
         pv.show(doc)
         waitRenders(pv)
