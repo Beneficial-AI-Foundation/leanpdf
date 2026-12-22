@@ -41,7 +41,8 @@
 #      Don't Save leaves the file untouched, Save saves) (9.r2); then (LEANPDF_VIEWER_SMOKE_MODE=edit on a copy of the
 #      result) saved marks recoloured, deleted, commented and edited, saved, reopened, and a
 #      third revision on top; qpdf --check, prefixes, no duplicate ids, mutool shows the new
-#      colour and not the deleted highlight (9.5g);
+#      colour and not the deleted highlight (9.5g); note icons at the end of their text, and
+#      those of earlier files (28.8);
 #   1j''. XFDF (LEANPDF_VIEWER_SMOKE_MODE=xfdf) on a copy of the text PDF: highlight + comment +
 #      note, File → Export annotations… (the comment as <contents> inside the <highlight>),
 #      every mark deleted, import brings them back (pixels, texts, status counts), re-import
@@ -1066,7 +1067,36 @@ case_begin "1j' edit"
 # with its id); a second round (blue, comment deleted) adds a third revision on top (3 marks).
 # Externally: qpdf --check, each revision a byte prefix of the next, no duplicate ids, and
 # mutool draws "world" in the new colour and "safe" without a highlight.
+# Then the place of note icons (task 28.8, D28 (4); `noteIcons` and `earlyIcons` in
+# Smoke/Save.lean) on icons.pdf, with text boxes 18, 12 and 9 units high: each icon 1 unit from
+# the end of its text, within its height, 14, 9.6 and 8 units; an anchor of three lines; two
+# notes ending at one place; the Tk items and a click per icon; all at 100 % and 125 %, before
+# Save As and after the reopen; files with the icon places of before D26 (20 units), of the
+# margin of D26 (14 units) and with a dragged icon. Externally: qpdf --check on the saved files.
 mkdir -p "$work/edit" "$work/out-edit"
+python3 -I -c '
+import sys
+c = (b"BT /F1 18 Tf 72 700 Td (Hello safe world) Tj ET\n"
+     b"BT /F1 12 Tf 72 640 Td (Small print starts on this line) Tj "
+     b"0 -15 Td (runs on over a second one) Tj 0 -15 Td (and ends here after three) Tj ET\n"
+     b"BT /F1 9 Tf 72 560 Td (Tiny words too) Tj ET\n")
+objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(c) + c + b"endstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
+out = bytearray(b"%PDF-1.4\n")
+offs = []
+for i, body in enumerate(objs, start=1):
+    offs.append(len(out))
+    out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+x = len(out)
+out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+open(sys.argv[1], "wb").write(out)
+' "$work/out-edit/icons.pdf"
 cp "$work/save/text.pdf" "$work/edit/text-annotated.pdf"
 cp "$work/save/text.pdf" "$work/out-edit/before.pdf"
 LEANPDF_SUBST_FONTS=0 LEANPDF_VIEWER_SMOKE_MODE=edit run_viewer "$work/out-edit" "$work/edit/text-annotated.pdf"
@@ -1086,7 +1116,11 @@ want = {
     "after-world": "(some green) " + green,
     "after-safe": "true true",
     "after-comment": "true true true",
-    "margin-notes": "true true true true true true",
+    "icon-end": "ok", "icon-lines": "ok", "icon-pair": "ok", "icon-items": "ok",
+    "icon-click": "ok", "icon-reopened": "ok",
+    "icon-before-d26-open": "ok", "icon-before-d26-saved": "ok",
+    "icon-margin-open": "ok", "icon-margin-saved": "ok",
+    "icon-dragged-open": "ok", "icon-dragged-saved": "ok",
     "after-note": "true",
     "file-marks1": "4 4",
     "third": "3 false (some blue) true " + blue,
@@ -1096,7 +1130,7 @@ errs = ["edit %s: %r, expected %r" % (k, v.get(k), w) for k, w in want.items() i
 for e in errs: print("FAIL: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$work/out-edit/edit.txt" || fail=1
-for f in "$work/out-edit/edit1.pdf" "$work/edit/text-annotated.pdf"; do
+for f in "$work/out-edit/edit1.pdf" "$work/edit/text-annotated.pdf" "$work"/out-edit/icons-*saved.pdf; do
   if command -v qpdf >/dev/null 2>&1; then
     qpdf --check "$f" >/dev/null 2>&1 || { echo "FAIL: qpdf --check $f" >&2; fail=1; }
   else echo "viewer-smoke: qpdf missing, check skipped"; fi
