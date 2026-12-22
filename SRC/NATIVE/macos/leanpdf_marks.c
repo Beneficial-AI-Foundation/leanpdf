@@ -38,6 +38,8 @@ extern lean_object *leanpdf_marks_lean_add_free_text(lean_object *h, size_t page
                                                      uint32_t size, uint32_t rgb);
 extern lean_object *leanpdf_marks_lean_add_ink(lean_object *h, size_t page, lean_object *pts,
                                                uint32_t width, uint32_t opacity, uint32_t rgb);
+extern uint8_t leanpdf_marks_lean_ink_joins(lean_object *h, size_t id, size_t page,
+                                            uint32_t width, uint32_t opacity, uint32_t rgb);
 extern lean_object *leanpdf_marks_lean_add_stroke(lean_object *h, size_t id, lean_object *pts);
 extern lean_object *leanpdf_marks_lean_set_text(lean_object *h, size_t id, lean_object *text);
 extern lean_object *leanpdf_marks_lean_recolor(lean_object *h, size_t id, uint8_t color);
@@ -364,6 +366,14 @@ uint64_t leanpdf_marks_hit_at(leanpdf_marks *m, size_t page, double x, double y)
     size_t id = leanpdf_marks_lean_hit_at(h_arg(m), page, x, y);
     unlock(m);
     return id;
+}
+
+int leanpdf_marks_ink_joins(leanpdf_marks *m, uint64_t id, size_t page, uint32_t width,
+                            uint32_t opacity, uint32_t rgb) {
+    lock(m);
+    uint8_t r = leanpdf_marks_lean_ink_joins(h_arg(m), id, page, width, opacity, rgb);
+    unlock(m);
+    return r;
 }
 
 int leanpdf_marks_note_anchor(const leanpdf_box *sel, size_t sel_count,

@@ -51,9 +51,11 @@ the PDF and restores them from it.
   holds its text, the page point of its box's upper-left corner, the font size (5–100, PDF.js
   default 10) and a text colour of its own (any RGB, `Rgb`); its box is
   `Core.Write.Annots.freeTextBox` (Helvetica metrics, the box Save writes as `/Rect`). An ink
-  mark holds its strokes (page-space points, in drawing order; one mark per drawing session,
-  as PDF.js groups them), the thickness (1–20), the opacity in percent and a colour; its box
-  is `Core.Write.Annots.inkBox`. Their `Mark.color` is unused (yellow). Both are drawn as
+  mark holds its strokes (page-space points, in drawing order), the thickness (1–20), the
+  opacity in percent and a colour; its box is `Core.Write.Annots.inkBox`. The strokes of one
+  drawing session form one mark, as PDF.js groups them, while the page and the pen's
+  thickness, opacity and colour stay the same (`Store.inkJoins`, D28 (1)): a stroke drawn
+  after a change of the pen starts a new mark. Their `Mark.color` is unused (yellow). Both are drawn as
   canvas items while unsaved, are hit-tested by their boxes (above highlights), and can be
   moved (`Store.translate`), edited (`setText`, `setRgb`, `setSize`, `setOpacity`,
   `addStroke`) and deleted.
@@ -634,8 +636,19 @@ def Store.setOpacity (s : Store) (id : Nat) (o : Nat) : Store :=
     | .ink ss w _ c => .ink ss w o c
     | k => k
 
-/-- Appends a stroke to ink `id` (task 9.9: the strokes of one drawing session form one
-mark). -/
+/-- **Whether a new stroke joins mark `id`** (task 28.2, D28 (1); the one rule of both
+shells): `id` is an ink mark of page `page`, not yet saved in the file, whose thickness,
+opacity (percent) and colour equal the pen's `width`, `opacity` and `rgb`. Otherwise, also for
+an unknown or deleted `id`, the stroke starts a new mark. `id` is the drawing session's mark;
+a stroke that joins is appended with `Store.addStroke`. -/
+def Store.inkJoins (s : Store) (id page width opacity : Nat) (rgb : Rgb) : Bool :=
+  match s.find? id with
+  | some { page := p, kind := .ink _ w o c, .. } =>
+    p == page && !s.isSaved id && w == width && o == opacity && c == rgb
+  | _ => false
+
+/-- Appends a stroke to ink `id` (task 9.9). Whether a new stroke belongs to the mark is
+`Store.inkJoins`. -/
 def Store.addStroke (s : Store) (id : Nat) (st : List Pt) : Store :=
   s.mapKind id fun
     | .ink ss w o c => .ink (ss ++ [st]) w o c
@@ -1363,6 +1376,20 @@ private def ftKind (t : String) (sz : Nat) (c : Rgb) : Kind := .freeText t ⟨10
   (.ink [[⟨410, 395⟩, ⟨430, 425⟩], [⟨1, 1⟩]] 2 100 (0, 0, 255))) == some true
 #guard ((ed.setOpacity 6 50).find? 6).map
   (·.kind.same (.ink [[⟨400, 400⟩, ⟨420, 430⟩]] 2 50 (0, 0, 255))) == some true
+-- Which stroke joins a drawing (task 28.2): equal settings join, also after a joined stroke.
+#guard ed.inkJoins 6 0 2 100 (0, 0, 255)
+#guard (ed.addStroke 6 [⟨1, 1⟩]).inkJoins 6 0 2 100 (0, 0, 255)
+-- Another thickness, opacity or colour (each component) starts a new mark.
+#guard !ed.inkJoins 6 0 3 100 (0, 0, 255)
+#guard !ed.inkJoins 6 0 2 99 (0, 0, 255)
+#guard !ed.inkJoins 6 0 2 100 (1, 0, 255) && !ed.inkJoins 6 0 2 100 (0, 1, 255) &&
+  !ed.inkJoins 6 0 2 100 (0, 0, 254)
+-- Another page, a saved mark, a mark that is not ink, an unknown and a deleted id never join.
+#guard !ed.inkJoins 6 1 2 100 (0, 0, 255)
+#guard let s := Store.load [⟨7, 0, .yellow, .ink [[⟨1, 1⟩]] 2 100 (0, 0, 255)⟩]
+  s.isSaved 7 && !s.inkJoins 7 0 2 100 (0, 0, 255)
+#guard !ed.inkJoins 5 0 12 100 (255, 0, 0) && !ed.inkJoins 1 0 2 100 (0, 0, 255)
+#guard !ed.inkJoins 99 0 2 100 (0, 0, 255) && !(ed.remove 6).inkJoins 6 0 2 100 (0, 0, 255)
 #guard let s := Store.load [⟨7, 0, .yellow, .freeText "x" ⟨1, 2⟩ 10 (0, 0, 0)⟩]
   !s.dirty && (s.translate 7 1 0).dirty && (s.setSize 7 11).dirty && !(s.setOpacity 7 3).dirty
 -- Undo/redo (task 10.7). An edit, recorded, then undone gives back the marks; redo again.
