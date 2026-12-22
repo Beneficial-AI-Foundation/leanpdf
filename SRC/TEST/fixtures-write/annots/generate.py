@@ -8,6 +8,12 @@
              page 2: one line of text and an existing /Square annotation (so the writer
              keeps an old /Annots entry first).
 
+Not written by this script: moved-notes.pdf (task 16.6), the viewer's own Save of
+SRC/TEST/golden/text/latin.pdf after the scripted session of SRC/TOOLS/viewer-corpus.sh (search
+"paragraph"): a note on half of the word (quads, its icon dragged away), the word highlighted
+with a comment whose icon was dragged away (the highlight's /Popup /Rect), and a point note
+dragged away; the human's Acrobat / Okular sample for M16 (SRC/DOC/viewer-corpus.md).
+
 Stdlib only, deterministic. Usage:
     python3 -I SRC/TEST/fixtures-write/annots/generate.py           # write the PDF
     python3 -I SRC/TEST/fixtures-write/annots/generate.py --check   # verify the file on disk

@@ -119,6 +119,49 @@ typedef struct {
 int leanpdf_view_pixel_size(uint32_t side, leanpdf_rat z, uint32_t rotation,
                             const leanpdf_rat_box *box, leanpdf_pixel_size *out);
 
+/* ---------------------------------------------------------------- deep zoom: tiles (16.10) */
+
+/* A page whose whole image at the layout zoom exceeds the pixel cap (constants.page_pixels)
+   is *tiled* (issue #38): it is laid out at the real zoom, its capped image (backdrop_zoom)
+   may be drawn scaled up under it, and its visible part is rendered in tiles of the grid
+   below. Coordinates are page-image pixels: the pixels of the page's whole, uncropped image at
+   the layout zoom and rotation, origin at its top-left corner (already rotated; the same
+   space as leanpdf_view_reanchor's points and the core's region render). */
+
+/** Whether and how a page is tiled at zoom `z`. */
+typedef struct {
+    bool tiled;                /* View.tiled: width * height > max_pixels */
+    uint64_t width, height;    /* View.pageImageSize: the uncropped page-image size */
+    leanpdf_rat backdrop_zoom; /* View.backdropZoom: capZoom's zoom (z itself when untiled) */
+    uint32_t tile_side;        /* View.tileSide: 512 */
+} leanpdf_tiling;
+
+/** View.tiled / pageImageSize / backdropZoom at `max_pixels` (pass constants.page_pixels). */
+int leanpdf_view_tiling(uint64_t max_pixels, leanpdf_rat z, uint32_t rotation,
+                        const leanpdf_rat_box *box, leanpdf_tiling *out);
+
+/** The visible part of a page in page-image pixels; may extend past the page or miss it.
+    From a viewport (vx, vy, vw, vh) in the scroll region and the page's place (x, y) laid out
+    at the real zoom: { vx - x, vy - y, vw, vh } (View.pageBand), in backing pixels on a 2x
+    screen when the zoom is in backing pixels. */
+typedef struct { int64_t x, y, w, h; } leanpdf_band;
+
+/** One tile: grid column and row, and its rectangle in page-image pixels (the last column
+    and row are clipped to the page, so w and h may be below the side). */
+typedef struct { uint32_t col, row; uint64_t x, y, w, h; } leanpdf_tile;
+
+/** View.tilesFor: the grid tiles (side `side`, anchored at (0, 0)) of a width x height page
+    image meeting `band`, clipped to the page, then a ring `ring` tiles wide around them
+    (1 in both shells). Order: the visible tiles row-major, then the ring row-major. Fills
+    `out` with at most `max` tiles (out may be NULL when max is 0) and returns the number of
+    tiles (which may exceed max: call again with a larger buffer), or -1 on error. Lean's
+    theorems: every tile lies in the page with positive area (tilesFor_inside), the tiles cover
+    band ∩ page (tilesFor_covers) and are pairwise disjoint (tilesFor_disjoint), and there are
+    at most (ceil(w/side) + 1 + 2 ring) * (ceil(h/side) + 1 + 2 ring) of them
+    (tilesFor_length_le). A band that misses the page, or side 0, gives 0 tiles. */
+int64_t leanpdf_view_tiles(uint64_t width, uint64_t height, leanpdf_band band, uint32_t side,
+                           uint32_t ring, leanpdf_tile *out, size_t max);
+
 /* ---------------------------------------------------------------- rotation, anchoring */
 
 /** Rotation steps and the displayed size of a box. */
@@ -204,14 +247,22 @@ typedef struct {
     bool rtl;               /* /Direction /R2L: spreads mirrored */
 } leanpdf_layout_params;
 
-/** A laid-out page: its rectangle in the scroll region (pixels) and render parameters. */
+/** A laid-out page: its rectangle in the scroll region (pixels) and render parameters.
+    Since task 16.13 (issue #38) every page is laid out at the real zoom: a page whose image
+    exceeds the pixel cap (constants.page_pixels) is `tiled`; its place is its whole,
+    uncropped page image (leanpdf_view_tiling's width x height), its visible part is rendered
+    in tiles at `zoom` (leanpdf_view_tiles, leanpdf_doc_render_region), and its whole image at
+    `backdrop_zoom` (at most page_pixels pixels) may be drawn scaled up under the tiles. */
 typedef struct {
     size_t page;
     uint64_t x, y, w, h;
-    leanpdf_rat zoom;  /* render at this zoom (the base zoom, capped per page) */
+    leanpdf_rat zoom;  /* the page's zoom (the base zoom; the tiles' zoom on a tiled page) */
     uint32_t rotation; /* render with this rotation (page /Rotate + user rotation), degrees */
-    bool capped;       /* the pixel cap lowered the zoom (say "zoom limited") */
-    bool cropped;      /* the renderer crops this page */
+    bool capped;       /* always false since 16.13 (the zoom is never lowered; see `tiled`) */
+    bool cropped;      /* the renderer crops this page (never a tiled page) */
+    bool tiled;        /* View.tiled at constants.page_pixels: drawn from tiles (16.13) */
+    leanpdf_rat backdrop_zoom; /* View.backdropZoom: the whole-page render's zoom (16.13);
+                                  `zoom` itself when the page is not tiled */
 } leanpdf_place;
 
 /** A layout: places in page order (only the shown spread in the page scroll mode). */
@@ -223,7 +274,8 @@ typedef struct {
 } leanpdf_layout;
 
 /** Lays out `n` pages as the Tk viewer does (Viewer.computeLayout over View.layoutRows,
-    ZoomChoice.zoomWith, View.capZoom, Clip.pageSize, View.mirrorPlace). */
+    ZoomChoice.zoomWith, Clip.pageSize, View.mirrorPlace), at the real zoom: tiled pages
+    (View.tiled, View.pageImageSize, View.backdropZoom) instead of View.capZoom (16.13). */
 int leanpdf_view_layout(const leanpdf_page_geom *pages, size_t n,
                         const leanpdf_layout_params *params, leanpdf_layout *out);
 void leanpdf_free_layout(leanpdf_layout *l);

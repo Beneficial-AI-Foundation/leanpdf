@@ -1,4 +1,5 @@
 import LeanPdf.Shell.App.Smoke.Panels
+import LeanPdf.Shell.App.Smoke.DeepZoom
 import LeanPdf.Shell.Run.Tk
 
 /-!
@@ -170,6 +171,12 @@ def smoke (st : IO.Ref State) : IO Unit := do
       IO.FS.writeFile ((dir : System.FilePath) / "interleave.txt") s!"error: {e}\n"
       discard <| run ["destroy", "."]
     return
+  if s.smokeMode == "deepzoom" then
+    try smokeDeepZoom st dir
+    catch e =>
+      IO.FS.writeFile ((dir : System.FilePath) / "deepzoom.txt") s!"error: {e}\n"
+      discard <| run ["destroy", "."]
+    return
   if s.smokeMode == "attach" then
     try smokeAttach st dir
     catch e =>
@@ -180,6 +187,12 @@ def smoke (st : IO.Ref State) : IO Unit := do
     try smokeLayers st dir
     catch e =>
       IO.FS.writeFile ((dir : System.FilePath) / "layers.txt") s!"error: {e}\n"
+      discard <| run ["destroy", "."]
+    return
+  if s.smokeMode == "notemove" then
+    try smokeNoteMove st dir
+    catch e =>
+      IO.FS.writeFile ((dir : System.FilePath) / "notemove.txt") s!"error: {e}\n"
       discard <| run ["destroy", "."]
     return
   if s.smokeMode == "noteclose" then

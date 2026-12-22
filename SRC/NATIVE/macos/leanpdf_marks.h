@@ -100,6 +100,11 @@ typedef struct {
     size_t stroke_count;
     leanpdf_point *points; /* ink: all strokes' points, in order */
     size_t point_count;
+    int icon_moved;        /* a note on quads whose icon the reader moved (Mark.iconMoved):
+                              draw its leader line, dashed */
+    int has_leader;        /* a note on quads: its leader line, page space, from the first
+                              quad to the icon box (the points nearest each other's centre) */
+    leanpdf_point leader_from, leader_to;
 } leanpdf_mark;
 
 /** A list of marks, oldest first (later ones are drawn on top). */
@@ -190,6 +195,72 @@ enum { LEANPDF_NOTE_CANCEL = 0, LEANPDF_NOTE_AWAY = 1 };
 /** Closing a note popup without Save (leanpdf_marks_note_close). */
 enum { LEANPDF_NOTE_KEEP = 0, LEANPDF_NOTE_SAVE = 1, LEANPDF_NOTE_DELETE = 2 };
 
+/** The note editor's modes (Note.Mode, task 16.5): closed, the note shown read-only (buttons
+    Edit and Delete), the note being edited (buttons Save and Cancel). */
+enum { LEANPDF_NOTE_MODE_CLOSED = 0, LEANPDF_NOTE_MODE_VIEW = 1, LEANPDF_NOTE_MODE_EDIT = 2 };
+
+/** Events of the note editor (Note.Event.ofCode; leanpdf_marks_note_event). `text` is the
+    editor's text where marked (T); `id` the note to open (OPEN only). */
+enum {
+    LEANPDF_NOTE_EV_OPEN = 0,          /* open note `id` (T: the open editor's text) */
+    LEANPDF_NOTE_EV_DOUBLE_CLICK = 1,  /* a double click in the text */
+    LEANPDF_NOTE_EV_EDIT_BUTTON = 2,   /* the Edit button */
+    LEANPDF_NOTE_EV_ENTER = 3,         /* Return (T) */
+    LEANPDF_NOTE_EV_SAVE_BUTTON = 4,   /* the Save button (T) */
+    LEANPDF_NOTE_EV_NEWLINE = 5,       /* Command-Return: the newline request */
+    LEANPDF_NOTE_EV_ESCAPE = 6,        /* Escape (T) */
+    LEANPDF_NOTE_EV_CANCEL_BUTTON = 7, /* the Cancel button (T) */
+    LEANPDF_NOTE_EV_CLICK_AWAY = 8,    /* a press elsewhere, the transient dismissal (T) */
+    LEANPDF_NOTE_EV_CLOSE_BUTTON = 9,  /* the close button, a close by Escape (T; D24: a cancellation) */
+    LEANPDF_NOTE_EV_DELETE_BUTTON = 10,/* the Delete button */
+    LEANPDF_NOTE_EV_CHANGED = 11       /* the store changed elsewhere (delete, undo, import) */
+};
+
+/** Effects of a note-editor step (Note.Effect.code), carried out in order. */
+enum {
+    LEANPDF_NOTE_FX_SAVE = 0,    /* store `text` into note `id` (leanpdf_marks_set_text) */
+    LEANPDF_NOTE_FX_DELETE = 1,  /* delete note `id` (leanpdf_marks_delete) */
+    LEANPDF_NOTE_FX_RELOAD = 2,  /* the editor shows `text` again (edits discarded) */
+    LEANPDF_NOTE_FX_NEWLINE = 3, /* insert a newline at the insertion point */
+    LEANPDF_NOTE_FX_CLOSE = 4,   /* close the editor (idempotent) */
+    LEANPDF_NOTE_FX_OPEN = 5,    /* open the editor of note `id` next to its icon, showing `text` */
+    LEANPDF_NOTE_FX_RAISE = 6,   /* bring the open editor to the front, focus it */
+    LEANPDF_NOTE_FX_VIEW = 7,    /* read-only: text selectable, buttons Edit + Delete */
+    LEANPDF_NOTE_FX_EDIT = 8     /* editable and focused: buttons Save + Cancel */
+};
+
+/** One effect of a note-editor step. */
+typedef struct {
+    int effect;      /* LEANPDF_NOTE_FX_* */
+    uint64_t id;     /* the note (SAVE, DELETE, OPEN), else 0 */
+    char *text;      /* SAVE, RELOAD, OPEN: the text (UTF-8, NUL-terminated); else "" */
+    size_t text_len; /* bytes, without the terminator */
+} leanpdf_note_effect;
+
+/** What a note-editor step returned: the new mode and the effects, in order. */
+typedef struct {
+    int mode;        /* LEANPDF_NOTE_MODE_* */
+    uint64_t id;     /* the note the editor shows (0 when closed) */
+    leanpdf_note_effect *effects;
+    size_t count;
+} leanpdf_note_step;
+
+/** The note icon's geometry (Core.Write.Annots.noteGlyph, the one geometry of the saved
+    appearance and both shells' icons). The paths are in the box [0, side] x [0, side] with y
+    UP, as text: segments separated by single spaces, `M x y` (move), `L x y` (line),
+    `C x1 y1 x2 y2 x y` (cubic Bezier), `Z` (close); numbers are decimals ("-"? digits
+    ("." digits)?). */
+typedef struct {
+    double side;          /* the icon's side in page units (Marks.noteSize, 14) */
+    double outline_width; /* the body's and the fold's outline (page units) */
+    double line_width;    /* the text lines' width */
+    double ink_r, ink_g, ink_b; /* outline and line colour, 0..1 (#3b3b44) */
+    double fold_shade;    /* the fold is filled with the note's colour times this */
+    char *body;           /* the rounded body: fill with the note's colour, stroke */
+    char *fold;           /* the folded corner: fill with the shaded colour, stroke */
+    char *lines;          /* the text lines: stroke (round caps) */
+} leanpdf_note_glyph;
+
 /* ---- Lifetime ---------------------------------------------------------------------- */
 
 /** Initialise the marks module (calls leanpdf_init first, which is idempotent). Once, on the
@@ -231,6 +302,28 @@ int leanpdf_marks_note_anchor(const leanpdf_box *sel, size_t sel_count, const le
 /** For LEANPDF_NOTE_CANCEL or LEANPDF_NOTE_AWAY and the text shown, return LEANPDF_NOTE_KEEP,
     _SAVE (call leanpdf_marks_set_text with `shown`) or _DELETE (leanpdf_marks_delete). */
 int leanpdf_marks_note_close(leanpdf_marks *m, uint64_t id, int kind, const char *shown);
+
+/** One step of the note editor (Note.step, task 16.5): event LEANPDF_NOTE_EV_* with the note
+    `id` (OPEN only) and the editor's `text` (NULL: ""). The store keeps the editor's mode;
+    the store's marks are NOT changed: carry out `*out`'s effects in order (SAVE through
+    leanpdf_marks_set_text, DELETE through leanpdf_marks_delete, the others in the window).
+    0 with `*out` filled (release with leanpdf_free_note_step), -1 with *error for an unknown
+    event (nothing changes) or out of memory (the mode has stepped; the effects are lost). */
+int leanpdf_marks_note_event(leanpdf_marks *m, int event, uint64_t id, const char *text,
+                             leanpdf_note_step *out, char **error);
+
+/** Release a note step's contents and zero it. NULL is allowed. */
+void leanpdf_free_note_step(leanpdf_note_step *s);
+
+/** The note editor's mode (LEANPDF_NOTE_MODE_*); `*id` (may be NULL) the note it shows. */
+int leanpdf_marks_note_mode(leanpdf_marks *m, uint64_t *id);
+
+/** The note icon's geometry. 0 with `*out` filled (release with leanpdf_free_note_glyph), -1
+    on failure. Needs no store. */
+int leanpdf_marks_note_glyph(leanpdf_note_glyph *out);
+
+/** Release a note glyph's strings and zero it. NULL is allowed. */
+void leanpdf_free_note_glyph(leanpdf_note_glyph *g);
 
 /* ---- Edits (each one undo step; 0 on success, -1 with *error) ------------------------ */
 
@@ -276,7 +369,14 @@ int leanpdf_marks_set_opacity(leanpdf_marks *m, uint64_t id, uint32_t opacity, i
 int leanpdf_marks_translate(leanpdf_marks *m, uint64_t id, double dx, double dy, int merge,
                             char **error);
 
-/** Close the open merge step (slider released). */
+/** Move note `id` by (dx, dy) (task 16.5, dragging its icon; Store.moveNote): a note at a
+    point moves its point, a note on quads only its icon (its quads and its highlight stay;
+    dropped back on its default place it is unmoved again). Call leanpdf_marks_seal on the
+    press and pass `merge` != 0 for every step of the drag: the drag is one undo step. */
+int leanpdf_marks_move_note(leanpdf_marks *m, uint64_t id, double dx, double dy, int merge,
+                            char **error);
+
+/** Close the open merge step (slider released; a note icon pressed). */
 void leanpdf_marks_seal(leanpdf_marks *m);
 
 /** A group of edits that Undo takes back as ONE step (task 11.6a: Paste re-creates a cut mark

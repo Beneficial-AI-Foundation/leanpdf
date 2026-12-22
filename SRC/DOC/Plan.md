@@ -369,6 +369,37 @@ even if every current theorem is correct.
   killing a stalled worker leaves the GUI able to open the next file; an interleaved
   zoom/search/thumbnail CI scenario stays within published memory ceilings.
 
+### Phase 16 — Notes UX (issue #32)
+
+(Added 2026-12-04 at the human's request, from issue #32. **Built independently of
+Phase 13**: the branch is cut from `main`, not stacked on `phase-13-hardening-ii` (PR #25),
+and nothing here waits for or repeats Phase 13 work; where both phases touch the same shell
+files (`Viewer.lean`, `Xfdf.lean`), whichever merges second resolves the overlap.)
+
+Notes — the `/Text` annotations a reader adds (Phase 9) — get the interactions readers
+expect:
+
+- **Move with the mouse**: dragging a note's icon moves the note; the move survives save
+  and reopen (the C7 read-back), undo/redo covers it, XFDF round-trips it. The model
+  decision — what a drag does to a quad-anchored note, and to a highlight's comment, whose
+  tie to its highlight is "anchored to exactly its quads" — is recorded in Decisions first.
+- **A lighter icon**: a smaller rounded design replacing the bulky speech bubble, drawn
+  from the same geometry by the Tk viewer and the macOS app; a file we saved still shows a
+  standard note icon in other readers.
+- **Read-only and edit modes**: a note opens read-only; double-click enters edit; Enter
+  saves and returns to read-only; Ctrl+Enter (⌘Enter on macOS) inserts a newline. The mode
+  machine is Tk-free Lean with `#guard`s, shared by both shells; the close semantics of
+  9.r12 keep holding.
+
+- **Deep zoom (issue #38, added 2026-12-10)**: at 400–800 % a page is no longer limited to
+  the 10 Mpx whole-page image: the visible part is rendered in tiles at full resolution
+  (core region render, a worker region request, tile geometry shared by both shells),
+  within the viewer's 1024 MiB and the worker's 512 MiB ceilings; design in the ledger's
+  Decisions (16.8).
+
+- **M16**: both shells show all four (the notes features and deep zoom); the mode logic and the move have their guards and
+  theorems; the save/reopen, XFDF and external-viewer checks pass (ledger Phase 16).
+
 ### Phase 17 — Capability theorems (the shell's effects are Lean values)
 
 (Added 2026-12-10 at the human's request; queues behind Phase 14 — signature verification,
@@ -717,7 +748,9 @@ leanpdf/
    [SRC/DOC/macos-design.md](macos-design.md); the Linux Tk build stays green.
 2. Phase 12 remainder: the open C4 follow-ups (12.7g, 12.7h); the external review (12.9)
    is deferred by the human.
-3. Phase 17 (capability theorems, §6) runs now, from main, independent of PRs #25/#34/#35
+3. Phase 16 (notes UX, issue #32), on its own branch from `main`: the design decisions
+   (16.1: moving a quad-anchored note, the icon, the editor modes) go to Decisions first.
+4. Phase 17 (capability theorems, §6) runs now, from main, independent of PRs #25/#34/#35
    (the human, 2026-12-10). Its design decisions (17.1) are in the ledger's Decisions. It
    brings its own capability scan instead of waiting for Phase 13's environment scan, and
    bib-lean is removed so that `no_network` is unconditional.

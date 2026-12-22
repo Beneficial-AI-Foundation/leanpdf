@@ -55,7 +55,7 @@ def saveKit (st : IO.Ref State) : SaveKit where
   status := run [".status", "cget", "-text"]
 
 /-- Adds a note at page point `(x, y)` of the shown page through the context menu, with
-`text`. -/
+`text` (typed in edit mode, Save, then Escape closes the editor). -/
 def smokeNoteAt (st : IO.Ref State) (x y : Rat) (text : String) : IO Unit := do
   let some npos ← boxWindowPos st ⟨x, y, x, y⟩ | return
   sendEvent ".c" "<ButtonPress-3>" ["-x", npos.1, "-y", npos.2]
@@ -63,6 +63,8 @@ def smokeNoteAt (st : IO.Ref State) (x y : Rat) (text : String) : IO Unit := do
   discard <| run ["update", "idletasks"]
   discard <| run [".note.t", "insert", "end", text]
   discard <| run [".note.b.save", "invoke"]
+  -- Task 16.4: Save shows the note in view mode; Escape there closes the editor.
+  discard <| run ["::leanpdf::noteEv", "escape"]
 
 /-- The note text of the save smoke steps (Tcl metacharacters and non-ASCII). -/
 def smokeNoteText : String := "Saved note [exit 7] $HOME {x\" ü ✓"
@@ -263,7 +265,7 @@ private def marginNotes (st : IO.Ref State) (file : String → String)
   let some doc := (← st.get).doc | return "no document"
   let old : Box := ⟨second.urx, second.ury - 20, second.urx + 20, second.ury⟩
   let some legacy := Save.toCore ((∅ : Marks.Icons).insert 100 old) "D:20261218000000Z"
-      ⟨100, 0, .yellow, .note "Legacy" (.quads [second])⟩ | return "no mark"
+      ⟨100, 0, .yellow, .note "Legacy" (.quads [second] none)⟩ | return "no mark"
   let .ok bytes := LeanPdf.Core.Write.Annots.writeMarks limits doc [legacy]
     | return "legacy write"
   IO.FS.writeBinFile (file "legacy.pdf") bytes
@@ -281,7 +283,7 @@ private def marginNotes (st : IO.Ref State) (file : String → String)
   let legacyHit ← click old 100 "Legacy"
   let add (s : Marks.Store) (q : Box) (txt : String) :=
     let (s, _) := s.add 0 .yellow (.highlight [q])
-    s.addNote 0 .yellow txt (.quads [q])
+    s.addNote 0 .yellow txt (.quads [q] none)
   let (s, a) := add (← st.get).marks hello "First"
   let (s, b) := add s safe "Second"
   st.modify fun v => { v with marks := s }

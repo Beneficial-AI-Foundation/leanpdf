@@ -191,7 +191,7 @@ quoting is injection-free. A default target so that `SRC/LEAN/TOOLS/axioms.lean`
 theorems after a plain `lake build`. -/
 @[default_target] lean_lib LeanPdfApp where
   srcDir := "SRC/LEAN/CODE"
-  roots := #[`LeanPdf.Shell.App.Tcl, `LeanPdf.Shell.App.TclLemmas, `LeanPdf.Shell.App.View, `LeanPdf.Shell.App.Select, `LeanPdf.Shell.App.Links, `LeanPdf.Shell.App.Menu, `LeanPdf.Shell.App.Icons, `LeanPdf.Shell.App.Toolbar, `LeanPdf.Shell.App.Sidebar, `LeanPdf.Shell.App.Marks, `LeanPdf.Shell.App.Bubble, `LeanPdf.Shell.App.Save, `LeanPdf.Shell.App.Xfdf, `LeanPdf.Shell.App.Budget, `LeanPdf.Shell.Effect, `LeanPdf.Shell.Run]
+  roots := #[`LeanPdf.Shell.App.Tcl, `LeanPdf.Shell.App.TclLemmas, `LeanPdf.Shell.App.View, `LeanPdf.Shell.App.Select, `LeanPdf.Shell.App.Links, `LeanPdf.Shell.App.Menu, `LeanPdf.Shell.App.Icons, `LeanPdf.Shell.App.Toolbar, `LeanPdf.Shell.App.Sidebar, `LeanPdf.Shell.App.Marks, `LeanPdf.Shell.App.Bubble, `LeanPdf.Shell.App.Save, `LeanPdf.Shell.App.Xfdf, `LeanPdf.Shell.App.Budget, `LeanPdf.Shell.Effect, `LeanPdf.Shell.Run, `LeanPdf.Shell.App.Note, `LeanPdf.Shell.Worker.ClientApp]
 
 /-- `leanpdf-core` (task 8.4, Plan.md §6 Phase 8): the public library API `LeanPdf.Api` and
 the verified core it imports, without the shell (inspector, viewer). A separate target so
