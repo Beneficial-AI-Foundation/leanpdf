@@ -231,6 +231,12 @@ def smoke (st : IO.Ref State) : IO Unit := do
       IO.FS.writeFile ((dir : System.FilePath) / "lockdown.txt") s!"error: {e}\n"
       discard <| run ["destroy", "."]
     return
+  if s.smokeMode == "drop" then
+    try smokeDrop st dir
+    catch e =>
+      IO.FS.writeFile ((dir : System.FilePath) / "drop.txt") s!"error: {e}\n"
+      discard <| run ["destroy", "."]
+    return
   if s.smokeMode == "editors" || s.smokeMode == "editors-shot" then
     try
       if s.smokeMode == "editors" then smokeEditors st dir else smokeEditorsShot st dir
@@ -338,6 +344,7 @@ LEANPDF_VIEWER_SMOKE_MODE=editors: Add text and Draw, save, move, delete (task 9
 LEANPDF_VIEWER_SMOKE_MODE=modes: the view-mode steps; =scroll: scroll the document through in
 the vertical mode and write timings (a benchmark).
 LEANPDF_VIEWER_SMOKE_MODE=lockdown: Tk send and hostile X resources (task 8.7).
+LEANPDF_VIEWER_SMOKE_MODE=drop: files dropped on the window (task 28.15).
 LEANPDF_VIEWER_SMOKE_MODE=async: rendering on worker threads, placeholders, stale results
 (task 8.8).
 LEANPDF_VIEWER_DRIVE=1: test hook keeping Tk's send command (SRC/TOOLS/viewer-corpus.sh drives

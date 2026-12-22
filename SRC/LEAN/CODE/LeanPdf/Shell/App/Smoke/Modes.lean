@@ -1057,4 +1057,57 @@ def smokeLockdown (st : IO.Ref State) (dir : String) : IO Unit := do
   else
     discard <| run ["after", "250", "::leanpdf::emit smoke"]
 
+/-- Smoke steps of the files dropped on the window, up to the interpreter's backend
+(`LEANPDF_VIEWER_SMOKE_MODE=drop`, task 28.15). Step 0 queues drops through the shim's test hook
+(`Shim.testDrop`) and on aqua through `::tk::mac::OpenDocument`, and records what
+`Run.Tk.takeDrop` gives; then, on X11, `SRC/TOOLS/xdnd-source.py` drags over the window from
+another process, and each step records the files that arrived, until it leaves the file
+`dragged` (at most 40 s). At the end: the status line, which tells whether the event reached the
+program. Written to `drop.txt`. -/
+def smokeDrop (st : IO.Ref State) (dir : String) : IO Unit := do
+  let file (name : String) : System.FilePath := (dir : System.FilePath) / name
+  let s ← st.get
+  st.modify ({ · with smokeStep := s.smokeStep + 1 })
+  let takeAll : IO (Array String) := do
+    let mut out := #[]
+    for _ in [0:Drop.maxEntries + 1] do
+      let p ← Run.Tk.takeDrop
+      if p.isEmpty then break
+      out := out.push p
+    return out
+  let x11 := (← run ["tk", "windowingsystem"]) == "x11"
+  if s.smokeStep == 0 then
+    discard <| run ["update"]
+    let mut out : Array String := #[s!"none: {← takeAll}"]
+    Shim.testDrop "/tmp/a b%20é.pdf" false
+    out := out.push s!"path: {← takeAll}"
+    out := out.push s!"path-again: {← takeAll}"
+    Shim.testDrop "# a comment\r\nfile:///tmp/a%20b.pdf\r\n\r\nhttp://example.org/x.pdf\r\nfile://other/y.pdf\r\nfile://localhost/tmp/%C3%A9.txt" true
+    out := out.push s!"list: {← takeAll}"
+    Shim.testDrop "file:///old1\nfile:///old2" true
+    discard <| Run.Tk.takeDrop
+    Shim.testDrop "file:///new" true
+    out := out.push s!"replaced: {← takeAll}"
+    let lines (n : Nat) := "\n".intercalate (List.replicate n "file:///a")
+    Shim.testDrop (lines Drop.maxEntries) true
+    out := out.push s!"most: {(← takeAll).size}"
+    Shim.testDrop (lines (Drop.maxEntries + 1)) true
+    out := out.push s!"too-many: {(← takeAll).size}"
+    Shim.testDrop ("file:///" ++ "".pushn 'a' (4 * 1024 * 1024)) true
+    out := out.push s!"too-long: {(← takeAll).size}"
+    if (← run ["tk", "windowingsystem"]) == "aqua" then
+      discard <| run ["::tk::mac::OpenDocument", "/tmp/a b.pdf", "/tmp/é [x] $y.pdf"]
+      out := out.push s!"open-document: {← takeAll}"
+    IO.FS.writeFile (file "drop.txt") ("\n".intercalate out.toList ++ "\n")
+    IO.FS.writeFile (file "up") ""
+    discard <| run ["after", "100", "::leanpdf::emit smoke"]
+    return
+  let got ← takeAll
+  let mut more := if got.isEmpty then "" else s!"drag: {got}\n"
+  let last := !x11 || (← (file "dragged").pathExists) || s.smokeStep > 400
+  if last then more := more ++ s!"status: {← run [".status", "cget", "-text"]}\ndone\n"
+  IO.FS.writeFile (file "drop.txt") ((← IO.FS.readFile (file "drop.txt")) ++ more)
+  if last then discard <| run ["destroy", "."]
+  else discard <| run ["after", "100", "::leanpdf::emit smoke"]
+
 end LeanPdf.Shell.App.Viewer.Smoke

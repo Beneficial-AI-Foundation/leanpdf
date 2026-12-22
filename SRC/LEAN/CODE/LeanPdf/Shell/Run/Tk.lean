@@ -1,5 +1,6 @@
 import LeanPdf.Shell.Run
 import LeanPdf.Shell.App.Shim
+import LeanPdf.Shell.App.Drop
 
 /-!
 # The Tk backend of the interpreter (task 17.4b)
@@ -19,6 +20,7 @@ An interpreter module (`LeanPdf.Shell.Run.*`, where the capability scan allows r
   and `::leanpdf::autoAnswer` stay as they were), else `tk_getOpenFile`/`tk_getSaveFile`. The
   answer becomes a grant in `Run.runPrim` (`Op.askOpen`/`askSave`) or mints one in the monitor
   (`Op.askChoice`), so a file the user picked is the only file the viewer can touch.
+* `takeDrop` takes the next file dropped on the window from the shim's queue (task 28.15).
 * `writable` is Tcl's `file writable`; `copyMode` copies a replaced file's permissions onto the
   temporary file of an atomic write (Tcl `file attributes -permissions`, Unix only). These Tcl
   calls happen here, inside the trusted interpreter: the program's own Tcl stream never names
@@ -77,6 +79,16 @@ def askChoice (spec : ChoiceSpec) : IO String :=
   | _ => cmd (["::leanpdf::choose", spec.title, spec.msg, spec.dflt, spec.cancel] ++
       spec.buttons.flatMap fun (k, l) => [k, l])
 
+/-- The path of the next file dropped on the window, empty when none is left. An entry that gives no
+path (`Drop.entryPath?`: another scheme, another host, not UTF-8) is passed over, so that it does
+not hide the files after it. -/
+def takeDrop : IO String := do
+  for _ in [0:App.Drop.maxEntries + 1] do
+    let (kind, bytes) ← LeanPdf.Shell.App.Shim.takeDropRaw
+    if kind == 0 then return ""
+    if let some path := App.Drop.entryPath? kind bytes then return path
+  return ""
+
 /-- Whether `path` is writable (Tcl `file writable`). -/
 def writable (path : String) : IO Bool := return (← cmd ["file", "writable", path]) == "1"
 
@@ -97,6 +109,6 @@ def backend : Backend :=
     mainLoop := LeanPdf.Shell.App.Shim.mainLoop
     quit := LeanPdf.Shell.App.Shim.quit
     x64OnArm64 := LeanPdf.Shell.App.Shim.x64OnArm64
-    askOpen, askSave, askChoice, writable, copyMode }
+    askOpen, askSave, takeDrop, askChoice, writable, copyMode }
 
 end LeanPdf.Shell.Run.Tk
