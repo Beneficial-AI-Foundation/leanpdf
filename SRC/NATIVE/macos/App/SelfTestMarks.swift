@@ -7,7 +7,8 @@
 // step); ink strokes joining one drawing; the Draw pop-over setting the pen only, never a drawing
 // that exists (D28 (1), task 28.4); undo / redo and the dirty state; deleting a highlight with its
 // comment; the bubble's items and its dismissal by Escape; the tools' modes, pressed buttons and
-// cursors; the enabled states of the Edit commands; and the saved marks of a file written by
+// cursors; the delete keys on a selected mark of each kind, new and saved, on an open note, and in
+// the texts (D28 (2), task 28.5); the enabled states of the Edit commands; and the saved marks of a file written by
 // leanpdf_marks_save_build (into the self-test's directory only) listed as saved when reopened.
 // Task 16.5: the note glyph parsed as exported, the note editor's modes, notes moved by dragging
 // their icons (one undo step each), the moved places through Save and reopen.
@@ -115,6 +116,7 @@ extension SelfTest {
             mc.undoRedo(undo: true)
             check(m.find(hlId) != nil && m.find(commentId) != nil, "undo restored the highlight and its comment")
         }
+        deleteKeyChecks(mc, m, pv, doc, "new marks", highlight: hlId != nil)
         savedChecks(mc, pv, doc, dir: dir)
         t.pasteboard = .general
     }
@@ -892,7 +894,128 @@ extension SelfTest {
         } else {
             check(false, "pen: no saved drawing on page 1")
         }
+        deleteKeyChecks(mc, m2, pv, saved, "saved marks", highlight: ms.contains(where: \.isHighlight))
+        check(m2.listAll() == ms && !mc.dirty, "delete keys, saved marks: undone, the file's marks, clean")
         pv.show(doc)
         waitRenders(pv)
+    }
+
+    // MARK: the delete keys (task 28.5, D28 (2))
+
+    /// Selects mark `mk` by a click's path (the topmost mark under a point of it); false when other
+    /// marks cover it.
+    private static func select(_ mc: MarksController, _ mk: Mark) -> Bool {
+        var at = mk.quads.map { centreOf($0) }
+        if let r = mk.rect { at.append(centreOf(r)) }
+        for s in mk.strokes { at += s.map { CGPoint(x: Double($0.x), y: Double($0.y)) } }
+        return at.contains { mc.selectMark(page: mk.page, at: $0, openIt: false) && mc.markSel == mk.id }
+    }
+
+    /// ⌫ and fn+⌫ sent to the views' `keyDown`, on the marks as they are (undone after each step):
+    /// the page view's delete the selected mark of each kind; with a note's editor open read-only
+    /// they delete that note, from its text view and from the page view (also with another mark
+    /// selected); in the note's edit mode and in the free-text box they edit the text.
+    private static func deleteKeyChecks(_ mc: MarksController, _ m: MarksModel, _ pv: PageViewController,
+                                        _ doc: Document, _ what: String, highlight: Bool) {
+        _ = mc.escape()
+        // As DocumentWindowController.run: an enabled command runs. A key never goes on to
+        // super.keyDown here (it would beep).
+        var commands = 0
+        pv.canvas.onKeyCommand = { cmd in
+            let on = Chrome.states(DocumentWindowController.context(pdf: doc, pages: pv))?.commandEnabled[cmd] ?? false
+            if on, DocumentWindowController.perform(cmd, pages: pv) { commands += 1 }
+            return true
+        }
+        defer { pv.canvas.onKeyCommand = nil }
+        let all = m.listAll()
+        func undone(_ name: String) {
+            mc.undoRedo(undo: true)
+            check(m.listAll() == all, "\(name): undo restores the marks")
+        }
+        var done = 0
+        let kinds: [(String, (Mark) -> Bool)] = [("highlight", \.isHighlight), ("note", \.isNote),
+                                                 ("free text", \.isFreeText), ("drawing", \.isInk)]
+        for (kind, isKind) in kinds where kind != "highlight" || highlight {
+            for (k, ev) in deleteKeys {
+                let name = "\(k), \(what), \(kind)"
+                guard let mk = all.first(where: { isKind($0) && select(mc, $0) }) else {
+                    check(false, "\(name): no mark to select")
+                    continue
+                }
+                let depth = m.state.undo_depth
+                pv.canvas.keyDown(with: ev)
+                check(m.find(mk.id) == nil && mc.markSel == nil && m.state.undo_depth == depth + 1,
+                      "\(name): the selected mark is deleted in one undo step")
+                undone(name)
+                done += 1
+            }
+        }
+        _ = mc.escape()
+        let before = commands
+        for (k, ev) in deleteKeys {
+            pv.canvas.keyDown(with: ev)
+            check(m.listAll() == all && commands == before, "\(k), \(what): nothing happens with no mark selected")
+        }
+
+        // A note's editor.
+        guard let note = all.last(where: { $0.isNote && !$0.isComment && !$0.text.isEmpty }),
+              let other = all.first(where: { !$0.isNote && select(mc, $0) }) else {
+            check(false, "delete keys, \(what): no note with a text and another mark")
+            return
+        }
+        for (k, ev) in deleteKeys {
+            let name = "\(k), \(what), open note"
+            mc.openNote(note.id)
+            check(mc.noteOpen == note.id && !mc.noteEditing, "\(name): opened read-only")
+            mc.noteEditor.textView.keyDown(with: ev)
+            check(m.find(note.id) == nil && mc.noteOpen == nil, "\(name): its text view's key deletes it")
+            undone(name)
+            mc.openNote(note.id)
+            check(select(mc, other), "\(name): another mark selected")
+            pv.canvas.keyDown(with: ev)
+            check(m.find(note.id) == nil && mc.noteOpen == nil && m.find(other.id) != nil,
+                  "\(name): the page view's key deletes the note, not the selected mark")
+            undone(name)
+            done += 2
+        }
+        let depth = m.state.undo_depth
+        mc.openNote(note.id)
+        mc.noteEvent(Int32(LEANPDF_NOTE_EV_EDIT_BUTTON))
+        _ = select(mc, other)
+        for (k, ev) in deleteKeys {
+            pv.canvas.keyDown(with: ev)
+            check(mc.noteEditing && mc.noteOpen == note.id && m.listAll() == all,
+                  "\(k), \(what), note in edit mode: the page view's key deletes no mark")
+        }
+        let noteText = mc.noteEditor.textView
+        editKeys("\(what), note in edit mode", noteText)
+        check(mc.noteEditing && mc.noteOpen == note.id && m.listAll() == all && m.state.undo_depth == depth,
+              "delete keys, \(what), note in edit mode: no mark changes")
+        mc.noteEvent(Int32(LEANPDF_NOTE_EV_ESCAPE))
+        _ = mc.escape()
+
+        // The free-text box, open on a text box of the page (selected, as after a double click).
+        if let ft = all.first(where: { $0.isFreeText && select(mc, $0) }), let p = ft.point {
+            mc.ftOpen(id: ft.id, page: ft.page, pos: p, text: ft.text, size: ft.size, rgb: rgb(ft) ?? 0)
+            editKeys("\(what), free-text box", mc.freeText.textView)
+            check(mc.ftEdit?.id == ft.id && m.listAll() == all && m.state.undo_depth == depth,
+                  "delete keys, \(what), free-text box: no mark changes")
+            mc.freeTextString = ft.text
+            _ = mc.escape()
+        } else {
+            check(false, "delete keys, \(what): no free text to edit")
+        }
+        check(m.listAll() == all, "delete keys, \(what): the marks are as before")
+        say("marks: delete keys, \(what): \(done) deletions undone; the note's edit mode and the free-text box edit")
+    }
+
+    /// The delete keys edit the text of `view`: with the caret in "abcd" after b, ⌫ takes b and fn+⌫ c.
+    private static func editKeys(_ what: String, _ view: NSTextView) {
+        view.string = "abcd"
+        view.setSelectedRange(NSRange(location: 2, length: 0))
+        for (k, want) in zip(deleteKeys, ["acd", "ad"]) {
+            view.keyDown(with: k.event)
+            check(view.string == want, "\(k.name), \(what): the text is “\(view.string)”, expected “\(want)”")
+        }
     }
 }
