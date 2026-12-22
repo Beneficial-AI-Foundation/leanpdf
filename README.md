@@ -33,7 +33,7 @@ and [progress, decisions and known gaps](progress.md).
 
 ## What is verified, at a glance
 
-The **42 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (17), Stability (5) and
+The **43 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (18), Stability (5) and
 Correctness (20). Each row names the Lean statement and explains where the guarantee
 applies. The diagram groups related results by the component they describe.
 
