@@ -30,7 +30,8 @@ the PDF and restores them from it.
 * **A text note's icon is at the end of its text** (D28 (4)): a square of side `iconSide` (4/5
   of the height of the anchor's last box, between 8 and 14 units), 1 unit right of that box
   and centred on it (`endIcon`), clamped into the page box. Where it would overlap another
-  icon it moves right to the first free place, else left to the nearest one (`freeX`). "Right"
+  icon it moves right to the first free place, else left to the nearest one (`freeX`); only the
+  first `roomNotes` = 300 notes of a page make room for each other. "Right"
   and "centred" are meant in page space, as everything here: `/Rotate` plays no part.
 * **Notes move** (task 16.2; `Store.moveNote`, dragging the icon): a point note moves its
   point; a text note keeps its quads, and so its tie to a highlight (`Mark.anchoredTo`,
@@ -305,12 +306,35 @@ def unionAll : List Box → Option Box
 def clampInto (lo hi s v : Rat) : Rat :=
   if hi - lo < s then lo else max lo (min v (hi - s))
 
-/-- The square of side `s` whose upper-left corner is `(x, yTop)`, moved inside the page box
-`pb` (`clampInto`). In a page box narrower or lower than `s` it starts at the box's left or
-bottom edge and sticks out. -/
+/-- A number rounded to 1/1000, as Save writes `/QuadPoints`. -/
+def fileNum (v : Rat) : Rat := Raster.Geom.decimalToRat (Core.Write.Annots.decRound 3 v)
+
+/-- The largest coordinate of the icon layout, in page units (`tame`). A page has at most
+14,400 units a side (ISO 32000-1 Annex C). -/
+def tameMax : Rat := 10 ^ 9
+
+/-- The largest denominator of a coordinate of the icon layout (`tame`): 18 decimals, more than
+a double has. -/
+def tameDen : Nat := 10 ^ 18
+
+/-- A coordinate as the icon layout uses it: `v` itself when it is between `-tameMax` and
+`tameMax` with a denominator of at most `tameDen`, as in every real file; else cut to that
+range and rounded to 1/1000. A PDF number may have any number of digits, and every step of the
+layout compares coordinates, so a file with coordinates of thousands of digits would otherwise
+make a page of notes slow. -/
+def tame (v : Rat) : Rat :=
+  if v.den ≤ tameDen && decide (-tameMax ≤ v) && decide (v ≤ tameMax) then v
+  else fileNum (max (-tameMax) (min tameMax v))
+
+/-- A box with `tame` coordinates. -/
+def tameBox (b : Box) : Box := ⟨tame b.llx, tame b.lly, tame b.urx, tame b.ury⟩
+
+/-- The square of side `s` whose upper-left corner is `(x, yTop)` (`tame`), moved inside the
+page box `pb` (`clampInto`). In a page box narrower or lower than `s` it starts at the box's
+left or bottom edge and sticks out. -/
 def iconAtSide (pb : Box) (s x yTop : Rat) : Box :=
-  let x := clampInto pb.llx pb.urx s x
-  let y := clampInto pb.lly pb.ury s (yTop - s)
+  let x := clampInto pb.llx pb.urx s (tame x)
+  let y := clampInto pb.lly pb.ury s (tame yTop - s)
   ⟨x, y, x + s, y + s⟩
 
 /-- `iconAtSide` for the `noteSize` icon of a note at a point (and of every note in the files
@@ -338,9 +362,7 @@ def nearPt (p q : Pt) : Bool := nearRat p.x q.x && nearRat p.y q.y
 /-! ### The end-of-text rule (D28 (4)) -/
 
 /-- A box with its coordinates rounded to 1/1000, as Save writes `/QuadPoints`. -/
-def fileBox (b : Box) : Box :=
-  let r (v : Rat) : Rat := Raster.Geom.decimalToRat (Core.Write.Annots.decRound 3 v)
-  ⟨r b.llx, r b.lly, r b.urx, r b.ury⟩
+def fileBox (b : Box) : Box := ⟨fileNum b.llx, fileNum b.lly, fileNum b.urx, fileNum b.ury⟩
 
 /-- The *end box* of an anchor: its last box in reading order. `Select.rangeBoxes` lists the
 boxes in reading order (in a selection over two columns the last one is not the lowest), and
@@ -349,7 +371,7 @@ are taken in the order the file lists them. The box is taken as the file stores 
 (`fileBox`), so a note has the same icon before a save and after reopening; otherwise the
 rounding of the sides would add up along a row of icons. `none` for an anchor without
 boxes. -/
-def endBox (qs : List Box) : Option Box := qs.getLast?.map fileBox
+def endBox (qs : List Box) : Option Box := qs.getLast?.map (fileBox ∘ tameBox)
 
 /-- The side of the icon of a text note with end box `b`, in page units: 4/5 of the box's
 height, at least 8 and at most 14. -/
@@ -426,8 +448,8 @@ theorem iconAtSide_inside (pb : Box) (s x yTop : Rat) (hw : s ≤ pb.urx - pb.ll
     unfold clampInto
     rw [Rat.max_def, Rat.min_def]
     split <;> (try split) <;> (try split) <;> grind
-  have hx := clamp pb.llx pb.urx x hw
-  have hy := clamp pb.lly pb.ury (yTop - s) hh
+  have hx := clamp pb.llx pb.urx (tame x) hw
+  have hy := clamp pb.lly pb.ury (tame yTop - s) hh
   exact ⟨hx.1, hy.1, hx.2, hy.2⟩
 
 /-- **Making room keeps an icon inside the page box**, whatever is occupied. -/
@@ -456,6 +478,20 @@ def placeIcons (pb : Box) (icons : Icons) (taken : List Box) (wants : List (Nat 
   (wants.foldl (fun (icons, taken) (key, b) =>
     let b := freeBox pb taken b
     (icons.insert key b, taken.insert b)) (icons, taken)).1
+
+/-- **How many notes of a page take part in making room**: the first `roomNotes` in the order
+of their ids, of every kind (unmoved, dragged, at a point). A later note's icon is at its given
+place or at its default one (`endIcon`), whatever it overlaps, and no other icon avoids it.
+
+The reason is the time a crafted file can take: the work is quadratic in the notes that take
+part, a page may have 4096 annotations and an XFDF file 10,000 marks, and the layout runs again
+for every hit test and every step of a drag. Measured (compiled, Apple silicon), 300 notes in
+one row take about 50 ms, and about 160 ms when a file gives them coordinates of 17 decimals.
+A page read by people does not come near 300 notes; a line has room for 76 icons.
+
+The rank by id, not by what a note's icon does, makes the choice the same when a file is saved
+and when it is read back (`settleIcons`), whichever icons were dragged. -/
+def roomNotes : Nat := 300
 
 /-! ### Icon places read back from a file -/
 
@@ -801,12 +837,17 @@ box only while the icon is still at that box's corner, so an icon saved with ano
 (14 units before D28) is drawn as saved until it is dragged. Then the other text notes in
 creation order, each at its default place (`endIcon`) or the nearest free one of its row
 (`freeX`). In a row without a free place an icon stays at its default place, inside the page
-and over others. A note whose anchor has no boxes gets no icon. The work per note is linear in
-the number of distinct boxes of the page (equal ones are kept once), plus sorting those of its
-row. -/
+and over others. A note whose anchor has no boxes gets no icon.
+
+Only the first `roomNotes` notes of the page make room for each other. The work per such note is
+linear in the number of their distinct boxes (equal ones are kept once), plus sorting those of
+its row; every later note costs a constant. -/
 def Store.icons (s : Store) (pb : Box) (page : Nat)
     (fixed : Mark → Option Box := fun _ => none) : Icons :=
-  let ms := (s.onPage page).mergeSort (fun a b => a.id ≤ b.id)
+  let pb := tameBox pb
+  let (first, later) :=
+    (((s.onPage page).filter (·.isNote)).mergeSort (fun a b => a.id ≤ b.id)).splitAt roomNotes
+  let fixed (m : Mark) : Option Box := (fixed m).map tameBox
   let given (m : Mark) : Option Box := match m.kind with
     | .note _ (.point _) => m.pointIcon pb
     | .note _ (.quads _ (some p)) =>
@@ -815,12 +856,16 @@ def Store.icons (s : Store) (pb : Box) (page : Nat)
       | none => m.draggedIcon pb
     | .note _ (.quads _ none) => fixed m
     | _ => none
-  let (icons, taken, wants) := ms.foldl (fun (icons, taken, wants) m =>
+  let alone := later.foldl (fun (icons : Icons) m =>
+    match given m <|> m.defaultIcon pb with
+    | some b => icons.insert m.id b
+    | none => icons) ∅
+  let (icons, taken, wants) := first.foldl (fun (icons, taken, wants) m =>
     match given m with
     | some b => (icons.insert m.id b, taken.insert b, wants)
     | none => match m.defaultIcon pb with
       | some b => (icons, taken, (m.id, b) :: wants)
-      | none => (icons, taken, wants)) ((∅ : Icons), ([] : List Box), ([] : List (Nat × Box)))
+      | none => (icons, taken, wants)) (alone, ([] : List Box), ([] : List (Nat × Box)))
   placeIcons pb icons taken wants.reverse
 
 /-- Screen geometry reserves the rectangles that the renderer draws from the file. -/
@@ -1063,7 +1108,8 @@ private def sift (pb : Box) (ss : List Spot) : List Spot := Id.run do
 box `pb` that places the icons `ss` in this order. Whatever is returned, that layout puts each
 of them where the file has it (`fits` is checked; with no `free` icon there is nothing to
 check), and the others are kept at their corners: so every icon stays where the file has it.
-All unmoved is tried first. The rest takes a few passes, each quadratic in the notes. -/
+All unmoved is tried first. The rest takes a few passes, each quadratic in the notes, of which
+`settlePage` gives at most `roomNotes`. -/
 private def settle (pb : Box) (ss : List Spot) : List Spot :=
   if fits pb ss then ss
   else
@@ -1072,6 +1118,15 @@ private def settle (pb : Box) (ss : List Spot) : List Spot :=
     else
       let cs := sift pb cs
       if fits pb cs then cs else ss.map ({ · with free := false })
+
+/-- The keys of the unmoved icons among the notes `ss` of a page, all of them in the order of
+their ids (`none`: a note without an icon). `settle` decides for the first `roomNotes`, as they
+alone make room for each other in `Store.icons`; a later one is unmoved when the file has it at
+its default place. -/
+private def settlePage (pb : Box) (ss : List (Option Spot)) : List Nat :=
+  let (first, later) := ss.splitAt roomNotes
+  let alone := (later.filterMap id).filter fun s => s.free && s.saved.any (sits · s.want)
+  ((settle pb (first.filterMap id)).filter (·.free) ++ alone).map (·.key)
 
 /-- The page seen with "down" as "right". D26's margin layout is `freeX` on it: the first
 free place downwards from the default one, else the nearest one upwards. -/
@@ -1122,7 +1177,11 @@ Two cases cannot be told apart from the file, as both give the same boxes: an ic
 (within `placeTol`) where the layout would put it, given all other icons, counts as unmoved;
 and in a row without any free place, where icons overlap, an unmoved icon can come back as a
 dragged one at the same corner when another icon of the page was dragged. An icon of side 14
-dropped exactly on its D26 margin place counts as a D26 icon. -/
+dropped exactly on its D26 margin place counts as a D26 icon.
+
+On a page with more than `roomNotes` notes, the later ones are looked at one by one
+(`settlePage`). D26's layout had no such bound: a later icon that it had moved down or up its
+column reads back as dragged, at the place the file has. -/
 def settleIcons (box : Nat → Box) (rects : Icons) (ms : List Mark) : List Mark := Id.run do
   let ks := ms.zipIdx.map fun (m, k) => (k, m)
   let mut pages : Std.TreeMap Nat (List (Nat × Mark)) := ∅
@@ -1132,16 +1191,14 @@ def settleIcons (box : Nat → Box) (rects : Icons) (ms : List Mark) : List Mark
     if let some l := pages.get? m.page then pages := pages.insert m.page ((k, m) :: l)
   let mut unmoved : Std.TreeSet Nat := ∅
   for (page, l) in pages do
-    let pb := box page
-    let notes := l.reverse.mergeSort fun a b => a.2.id ≤ b.2.id
-    let old := notes.filterMap fun (k, m) => legacySpot pb (rects.get? m.id) k m
-    if old.any (·.free) then
-      for s in settle (turned pb) old do
-        if s.free then unmoved := unmoved.insert s.key
-    let spots := notes.filterMap fun (k, m) =>
+    let pb := tameBox (box page)
+    let notes := (l.reverse.filter (·.2.isNote)).mergeSort fun a b => a.2.id ≤ b.2.id
+    let old := notes.map fun (k, m) => legacySpot pb (rects.get? m.id) k m
+    if old.any (·.any (·.free)) then
+      unmoved := unmoved.insertMany (settlePage (turned pb) old)
+    let spots := notes.map fun (k, m) =>
       endSpot pb (rects.get? m.id) k (if unmoved.contains k then m.unpinned else m)
-    for s in settle pb spots do
-      if s.free then unmoved := unmoved.insert s.key
+    unmoved := unmoved.insertMany (settlePage pb spots)
   return ks.map fun (k, m) => if unmoved.contains k then m.unpinned else m
 
 /-! ## Undo and redo (task 10.7) -/
@@ -1785,6 +1842,32 @@ private def withComment : Store :=
 #guard let s := endNotes (List.replicate 77 [⟨200, 698, 303, 708⟩])
   let s' := s.moveNote pb 9 0 300
   keepsIcons pb s && drawnAt pb (readBack pb s' (s'.icons pb 0)) (s'.icons pb 0)
+
+-- **More than `roomNotes` notes.** `atCap k`: 296 notes at one point, then `k` text notes with
+-- the ids 297, 298, … that end at the same place. The first four make room for each other; the
+-- later ones are at the default place.
+private def atCap (k : Nat) : Store :=
+  (List.replicate k q1).foldl (fun s q => (s.addNote 0 .yellow "n" (.quads [q] none)).1)
+    ((List.replicate (roomNotes - 4) (⟨20, 20⟩ : Pt)).foldl
+      (fun s p => (s.addNote 0 .yellow "p" (.point p)).1) {})
+#guard
+  let icons := (atCap 6).icons pb 0
+  [297, 298, 299, 300, 301, 302].map (fun id => (icons.get? id).map (·.llx)) ==
+    [167, 175, 183, 191, 167, 167].map some
+-- A dragged note keeps its rank (302 is not moved up into the free place), and a later one is
+-- no obstacle (301 on the place of 298).
+#guard
+  let icons := (((atCap 6).moveNote pb 297 0 90).moveNote pb 301 8 0).icons pb 0
+  [298, 299, 300, 301, 302].map (fun id => (icons.get? id).map (·.llx)) ==
+    [167, 175, 183, 175, 167].map some
+-- Read back just below, at and above the bound: nothing dragged, and one of the last notes.
+#guard [3, 4, 5, 6].all fun k => keepsIcons pb (atCap k) &&
+  [297, 296 + k].all fun id => keepsIcons pb ((atCap k).moveNote pb id 30 90)
+#guard keepsIcons pb (((atCap 6).moveNote pb 300 30 90).moveNote pb 301 (-30) 90)
+-- Coordinates with very many digits are cut before the layout (`tame`), other ones are kept.
+#guard [0, 1 / 3, -612, 123456789 / 1000, 1 / (10 : Rat) ^ 18].all fun (v : Rat) => tame v == v
+#guard let v : Rat := 10 ^ 5000
+  tame v == 10 ^ 9 && tame (-v / 3) == -(10 ^ 9) && tame (1 / 3 + 1 / v) == 333 / 1000
 
 -- **Files with D26's margin places** (14 units, the right edge 4 units inside the page). Two
 -- notes on one line, the second pushed down; and the first one dragged away.
