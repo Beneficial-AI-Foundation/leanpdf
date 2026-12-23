@@ -1,4 +1,5 @@
 import LeanPdf.Core.Print
+import MODELS.RoundTrip
 import LeanPdfProof.Spec.Lex
 import LeanPdfProof.Spec.Object
 import LeanPdfProof.Spec.LexEquiv
@@ -20,7 +21,8 @@ number token is at most `maxNumberLen` bytes long, and since task 13.64 every pr
 most `maxNameLen` bytes after its `/`: the lexer refuses longer number and name tokens, so this
 is the weakest hypothesis on them; it is new in task 13.61 and was added to `lexAll_print`,
 `roundTrip_spec`, `roundTrip_core`, `roundTrip_core_spec` and, downstream,
-`RoundTripCore.parseObject_print` and `Write.serialize_roundtrip`). All are decidable. The
+`RoundTripCore.parseObject_print` and `Write.serialize_roundtrip`). All are decidable. `NumbersFit`
+and `fitTok` live in `MODELS.RoundTrip` (task 29.4a: a spec cannot import a proof). The
 `#guard`s at the end show the round trip failing outside them.
 
 ## Proof structure
@@ -440,16 +442,6 @@ theorem lex_keyword (b : UInt8) (w : List UInt8) (hb : isRegular b = true)
   simp [hsn]
   simpa using hk
 
-/-- A token whose printed spelling the lexer accepts as a whole (task 13.61): a number token is
-spelled in at most `maxNumberLen` bytes (longer number runs are a `badNumber`), and (task 13.64)
-a name token in at most `maxNameLen` bytes after its `/` (longer name runs are a `badNumber`);
-every other token qualifies. -/
-def fitTok : Token → Bool
-  | .int i => decide ((tokBytes (.int i)).length ≤ maxNumberLen)
-  | .real d => decide ((tokBytes (.real d)).length ≤ maxNumberLen)
-  | .name n => decide ((tokBytes (.name n)).length ≤ maxNameLen + 1)
-  | _ => true
-
 /-- **One token.** Every printable token whose spelling fits (`fitTok`), followed by input that
 ends a regular run, is read back by `nextAt` (at any offset), and `skipWs` does not move before
 it. -/
@@ -562,22 +554,6 @@ theorem printEntries_printable : (es : List (Name × PdfObject)) →
     simp only [printEntries, List.all_cons, List.all_append, printableTok, hk.1,
       printTokens_printable v h.1, printEntries_printable es hk.2 h.2, Bool.and_self]
 end
-
-/-- **The round trip's token-length hypothesis** (task 13.61): every number the printer writes for
-`o` (integers, reals, and both numbers of each reference) is spelled in at most `maxNumberLen`
-bytes, and (task 13.64) every name it writes (dictionary keys included) in at most
-`maxNameLen` bytes after the `/`, `#xx` escapes counted as written. Decidable (`numbersFit`). It
-is exactly what the lexer needs: a printed number or name token that is longer is a
-`badNumber` (`Spec.Lex.lexNumber`, `Spec.Lex.nextAt`), so no weaker hypothesis on the numbers
-and names gives the round trip. The name is kept from task 13.61 so that the statements using
-it are unchanged in text. -/
-def NumbersFit (o : PdfObject) : Prop := (printTokens o).all fitTok = true
-
-/-- `NumbersFit` as a Boolean. -/
-def numbersFit (o : PdfObject) : Bool := (printTokens o).all fitTok
-
-instance (o : PdfObject) : Decidable (NumbersFit o) :=
-  inferInstanceAs (Decidable ((printTokens o).all fitTok = true))
 
 /-- **(A) Lexing half.** The spec lexer reads the printed bytes of a canonical object whose
 numbers fit (`NumbersFit`, task 13.61) back as exactly the printed tokens. -/
