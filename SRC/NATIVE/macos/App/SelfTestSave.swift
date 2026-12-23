@@ -10,7 +10,8 @@
 // Save / Save paths and a failed save aborting the close; XFDF export, import (one undo step,
 // already present on a second import), a malformed file refused with the store unchanged, and
 // the export refused onto a folder. Task 11.3f: the thumbnails follow the preview (rendered from
-// it while a saved mark is deleted, from the file again after the undo).
+// it while a saved mark is deleted, from the file again after the undo). Task 28.13: files dropped
+// on the window and on the Dock icon (dropToOpen, a stand-in for the drag on a private pasteboard).
 // Plan.md §4 S8/C7, §6 Phases 9–12; SRC/DOC/macos-design.md §3 ("Save stays in the GUI process").
 
 import AppKit
@@ -431,5 +432,484 @@ extension SelfTest {
               "files touched: the XFDF export and import are logged")
         say("save: \(dialogs.asked.count) questions and panels answered by script")
         pv.show(nil)
+    }
+}
+
+// MARK: - files dropped on the window (task 28.13)
+
+/// A stand-in for the drag AppKit reports: files or text on a private pasteboard (never the drag
+/// pasteboard), and AppKit's calls in their order. No real drag, no event.
+@MainActor final class TestDrag: NSObject, NSDraggingInfo {
+    private static var count = 0
+    let draggingPasteboard: NSPasteboard
+    let draggingSequenceNumber: Int
+    var draggingSourceOperationMask: NSDragOperation = .every
+    var draggingSource: Any?
+    var draggingDestinationWindow: NSWindow?
+    var draggingLocation = NSPoint.zero
+    var draggedImageLocation = NSPoint.zero
+    nonisolated var draggedImage: NSImage? { nil }
+    var draggingFormation = NSDraggingFormation.default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 0
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+
+    init(_ objects: [NSPasteboardWriting]) {
+        Self.count += 1
+        draggingSequenceNumber = Self.count
+        draggingPasteboard = NSPasteboard(name: NSPasteboard.Name("org.leanpdf.drop.\(getpid()).\(Self.count)"))
+        draggingPasteboard.clearContents()
+        draggingPasteboard.writeObjects(objects)
+        super.init()
+    }
+
+    convenience init(files: [String]) { self.init(files.map { NSURL(fileURLWithPath: $0) }) }
+
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    nonisolated override func namesOfPromisedFilesDropped(atDestination dropDestination: URL) -> [String]? { nil }
+    func enumerateDraggingItems(options enumOpts: NSDraggingItemEnumerationOptions, for view: NSView?,
+                                classes classArray: [AnyClass],
+                                searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+                                using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    func resetSpringLoading() {}
+
+    /// The pointer comes over `w` and the button is released there: the operation shown, and
+    /// whether the drop was taken (a refused drag is never dropped, as in AppKit).
+    func drop(on w: DocumentWindow) -> (op: NSDragOperation, taken: Bool) {
+        draggingDestinationWindow = w
+        _ = w.draggingEntered(self)
+        let op = w.draggingUpdated(self)
+        guard op != [] else { return (op, false) }
+        return (op, w.prepareForDragOperation(self) && w.performDragOperation(self))
+    }
+
+    func release() { draggingPasteboard.releaseGlobally() }
+}
+
+extension SelfTest {
+    /// **Drop to open** (task 28.13, D28 (3)) on a document window that is never shown: the rules,
+    /// the window as the destination, Finder and the Dock icon, the text views. Generated files
+    /// only; the scripted dialogs answer, and no file becomes a recent document.
+    static func dropToOpen(dir: String) {
+        let d = "\(dir)/drop"
+        try? FileManager.default.removeItem(atPath: d)
+        try? FileManager.default.createDirectory(atPath: "\(d)/folder.pdf", withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(atPath: "\(d)/plain", withIntermediateDirectories: true)
+        let one = "\(d)/one.pdf", two = "\(d)/TWO.PDF", three = "\(d)/three.pdf", notes = "\(d)/notes.txt"
+        let bare = "\(d)/bare", folder = "\(d)/folder.pdf"
+        for p in [one, two, three, bare] {
+            guard (try? textPDF().write(to: URL(fileURLWithPath: p))) != nil else {
+                check(false, "drop: write \(p)")
+                return
+            }
+        }
+        try? Data("text".utf8).write(to: URL(fileURLWithPath: notes))
+        try? FileManager.default.createSymbolicLink(atPath: "\(d)/link.pdf", withDestinationPath: one)
+
+        let wc = DocumentWindowController()
+        guard let window = wc.window as? DocumentWindow, let root = window.contentView else {
+            check(false, "drop: the document window is no DocumentWindow")
+            return
+        }
+        window.setFrameAutosaveName("")
+        window.isReleasedWhenClosed = false
+        let dialogs = ScriptedDialogs()
+        wc.saver.dialogs = dialogs
+        var recent: [String] = []
+        wc.noteRecent = { recent.append($0.lastPathComponent) }
+        check(!wc.modalUp(), "drop: no sheet and no dialog is up")
+        var sheet = false
+        wc.modalUp = { sheet }
+        let pv = wc.pages, mc = pv.marks
+        pv.canvas.scaleOverride = 1
+        func name() -> String { wc.pdf?.url.lastPathComponent ?? "none" }
+        func status() -> String { pv.pill.history.last ?? "" }
+        func urls(_ ps: [String]) -> [URL] { ps.map { URL(fileURLWithPath: $0) } }
+
+        dropTextViews(wc, window, root)
+        // Off the window as in the smoke session: no popover can be ordered in.
+        window.contentViewController = nil
+
+        // 1. The rules, through the one function.
+        let said = pv.pill.history.count
+        wc.openFiles([])
+        check(wc.pdf == nil && pv.pill.history.count == said, "drop, no files: nothing happens")
+        wc.openFiles(urls([one]))
+        check(name() == "one.pdf" && dialogs.asked.isEmpty, "drop, a PDF: \(name()) is open")
+        let d1 = wc.pdf
+        /// The files are refused with `why` and the open document stays.
+        func refused(_ what: String, _ files: [URL], _ why: String) {
+            let was = wc.pdf, asked = dialogs.asked.count
+            wc.openFiles(files)
+            let got = status(), same = wc.pdf === was && dialogs.asked.count == asked
+            check(got == why && same, "drop, \(what): the status “\(got)”, expected “\(why)”; document kept, no question: \(same)")
+        }
+        refused("another name", urls([notes]), "cannot open notes.txt: not a PDF file")
+        refused("a PDF without the name", urls([bare]), "cannot open bare: not a PDF file")
+        refused("a folder named .pdf", urls([folder]), "cannot open folder.pdf: it is a folder")
+        refused("a folder", urls(["\(d)/plain"]), "cannot open plain: it is a folder")
+        refused("the open file", urls([one]), "one.pdf is already open")
+        refused("the open file by a link", urls(["\(d)/link.pdf"]), "link.pdf is already open")
+        refused("several, no PDF", urls([notes, folder, bare]), "cannot open notes.txt: not a PDF file; 2 other files ignored")
+        refused("the open file and others", urls([notes, one, two]), "one.pdf is already open; 2 other files ignored")
+        let tricky = URL(fileURLWithPath: "\(d)/a\u{202E}b\nc\u{1b}\u{2028}d.txt")
+        refused("a name with controls", [tricky], "cannot open a b c  d.txt: not a PDF file")
+        check(IdentityLine.text(for: URL(fileURLWithPath: "/a\u{202E}b\nc\u{1b}d.txt")).contains(" a b c d.txt "),
+              "drop: the identity line cleans a name the same way")
+        let long = FileDrop.shown(URL(fileURLWithPath: "/" + String(repeating: "x", count: 5000)))
+        check(long.count == FileDrop.maxName, "drop: a name is shown with \(long.count) characters")
+        check(wc.pdf === d1, "drop: the refused files left the document")
+        wc.openFiles(urls([two]))
+        check(name() == "TWO.PDF", "drop, X.PDF: \(name()) is open")
+        wc.openFiles(urls([notes, folder, one, two, three]))
+        check(name() == "one.pdf" && status() == "opened one.pdf; 4 other files ignored", "drop, several: \(name()), “\(status())”")
+        check(recent == ["one.pdf", "TWO.PDF", "one.pdf"], "drop: the files opened are noted as recent: \(recent)")
+        say("drop: the rules checked; “\(status())”")
+
+        // 2. The window as the destination: the operation shown, and the load after the drop's end.
+        func drag(_ what: String, _ files: [String], _ want: NSDragOperation) {
+            let was = wc.pdf, asked = dialogs.asked.count
+            let t = TestDrag(files: files)
+            defer { t.release() }
+            let r = t.drop(on: window)
+            let op = r.op.rawValue, taken = r.taken, badge = t.numberOfValidItemsForDrop
+            check(op == want.rawValue && taken == (want != []), "drag, \(what): operation \(op), expected \(want.rawValue); taken \(taken)")
+            if want != [] { check(badge == 1, "drag, \(what): the badge says \(badge)") }
+            check(wc.pdf === was && dialogs.asked.count == asked, "drag, \(what): nothing is asked or loaded before the drop has returned")
+            mainQueueDone()
+        }
+        drag("two PDFs", [two, three], .copy)
+        check(name() == "TWO.PDF" && status() == "opened TWO.PDF; 1 other file ignored", "drag, two PDFs: \(name()), “\(status())”")
+        drag("text file", [notes], [])
+        check(name() == "TWO.PDF" && status() == "cannot open notes.txt: not a PDF file", "drag, text file: \(name()), “\(status())”")
+        drag("folder", [folder], [])
+        drag("the open file", [two], [])
+        drag("nothing", [], [])
+        sheet = true
+        let quiet = pv.pill.history.count
+        drag("a PDF while a sheet is up", [one], [])
+        wc.openFiles(urls([one]))
+        let late = TestDrag(files: [one])
+        check(!window.performDragOperation(late), "drag: the drop itself is refused while a sheet is up")
+        mainQueueDone()
+        check(name() == "TWO.PDF" && pv.pill.history.count == quiet, "drop while a sheet is up: \(name()) stays, no status")
+        sheet = false
+        // A sheet that comes up between the drop and the opening.
+        check(window.performDragOperation(late), "drag: taken without a sheet")
+        sheet = true
+        mainQueueDone()
+        check(name() == "TWO.PDF", "drop: a sheet that came up before the opening refuses it")
+        sheet = false
+        late.release()
+        let own = TestDrag(files: [one])
+        own.draggingSource = window
+        let ownOp = own.drop(on: window).op.rawValue
+        own.draggingSource = nil
+        own.draggingSourceOperationMask = .move
+        let moveOp = own.drop(on: window).op.rawValue
+        check(ownOp == 0 && moveOp == 0, "drag: the window's own drags and a move-only drag are refused (\(ownOp), \(moveOp))")
+        own.release()
+        let many = TestDrag((0...FileDrop.maxFiles).map { NSURL(fileURLWithPath: "/none/\($0).pdf") })
+        let t0 = Core.nowMs()
+        let manyOp = many.drop(on: window).op.rawValue
+        let ms = Core.nowMs() - t0
+        check(manyOp == 0 && status() == "cannot open \(FileDrop.maxFiles + 1) files at once", "drag, too many files: \(manyOp), “\(status())”")
+        many.release()
+        let most = TestDrag((0..<FileDrop.maxFiles).map { NSURL(fileURLWithPath: "/none/\($0).txt") })
+        let t1 = Core.nowMs()
+        _ = most.drop(on: window)
+        let ms1 = Core.nowMs() - t1
+        most.release()
+        say(String(format: "drag: the window answers copy or none, the load waits; %d files refused in %.0f ms, %d looked at in %.0f ms",
+                   FileDrop.maxFiles + 1, ms, FileDrop.maxFiles, ms1))
+
+        // 3. Unsaved marks: Cancel, Don't Save, Save.
+        /// Adds a note, drops `file` and answers the question.
+        func unsaved(_ answer: String, _ file: String) {
+            guard let m = mc.model else { check(false, "drop, \(answer): no marks store"); return }
+            _ = m.addNote(page: 0, color: Int32(LEANPDF_COLOR_YELLOW), text: "unsaved",
+                          anchor: Int32(LEANPDF_ANCHOR_POINT), point: CGPoint(x: 100, y: 500), quads: [])
+            let asked = dialogs.asked.count
+            dialogs.answers = [answer]
+            drag("unsaved marks, \(answer)", [file], .copy)
+            let q = dialogs.asked.last
+            let ok = dialogs.asked.count == asked + 1 && q?.title == "Unsaved marks"
+                && q?.message.contains("before opening another file?") == true
+            check(ok, "drop, unsaved marks, \(answer): the question “\(q?.message ?? "none")”")
+        }
+        let disk = fileBytes(two)
+        let d2 = wc.pdf
+        unsaved("cancel", one)
+        check(wc.pdf === d2 && mc.model?.state.mark_count == 1 && mc.dirty, "drop, Cancel: \(name()) and its mark stay")
+        check(status() == "opening another file cancelled: there are unsaved marks", "drop, Cancel: “\(status())”")
+        refused("the open file with unsaved marks", urls([two]), "TWO.PDF is already open")
+        refused("another name with unsaved marks", urls([notes]), "cannot open notes.txt: not a PDF file")
+        unsaved("dontsave", one)
+        check(name() == "one.pdf" && !mc.dirty && fileBytes(two) == disk, "drop, Don't Save: \(name()) is open, nothing was written")
+        unsaved("save", two)
+        check(name() == "TWO.PDF" && marks(in: one) == 1, "drop, Save: \(name()) is open, \(marks(in: one)) mark in one.pdf")
+
+        // 4. An open text box and an open note are settled before the question.
+        mc.ftOpen(id: nil, page: 0, pos: CGPoint(x: 100, y: 600), text: "", size: 12, rgb: 0)
+        mc.freeTextString = "typed"
+        refused("another name with an open text box", urls([notes]), "cannot open notes.txt: not a PDF file")
+        check(mc.ftEdit != nil && mc.freeTextString == "typed", "drop: a refused file leaves the text box open")
+        dialogs.answers = ["cancel"]
+        drag("an open text box", [three], .copy)
+        check(name() == "TWO.PDF" && mc.ftEdit == nil && mc.model?.listAll().map(\.text) == ["typed"],
+              "drop, open text box, Cancel: the text is a mark (\(mc.model?.listAll().map(\.text) ?? []))")
+        dialogs.answers = ["save"]
+        drag("a text box's mark", [three], .copy)
+        check(name() == "three.pdf" && marks(in: two) == 1, "drop, open text box, Save: \(name()), \(marks(in: two)) mark in TWO.PDF")
+        guard let m3 = mc.model,
+              case .success(let note) = m3.addNote(page: 0, color: Int32(LEANPDF_COLOR_YELLOW), text: "",
+                                                   anchor: Int32(LEANPDF_ANCHOR_POINT), point: CGPoint(x: 100, y: 500), quads: []) else {
+            check(false, "drop: add a note")
+            return
+        }
+        mc.openNote(note)
+        mc.noteEditor.text = "typed note"
+        check(mc.noteEditing, "drop: the new note is in edit mode")
+        dialogs.answers = ["cancel"]
+        drag("an open note", [one], .copy)
+        check(name() == "three.pdf" && mc.noteOpen == nil && m3.listAll().map(\.text) == ["typed note"],
+              "drop, open note, Cancel: closed with its text (\(m3.listAll().map(\.text)))")
+        dialogs.answers = ["dontsave"]
+        drag("a note's mark", [one], .copy)
+        check(name() == "one.pdf", "drop, open note, Don't Save: \(name())")
+        say("drop: unsaved marks (Cancel, Don't Save, Save), an open text box and an open note checked; \(dialogs.asked.count) questions")
+
+        dockOpen(wc, dialogs, one: one, two: two, notes: notes, bare: bare, folder: folder)
+        closeWithOpenText(wc, dialogs, window, file: three)
+        check(!window.isVisible, "drop: the window is not shown")
+        pv.show(nil)
+    }
+
+    /// Waits until the main queue has run what was put on it before this call (a drop opens its file
+    /// from there): a fixed time is too short on a busy machine, as CI showed.
+    private static func mainQueueDone() {
+        var done = false
+        DispatchQueue.main.async { done = true }
+        let ms = pump(limit: 10) { done }
+        check(done, "the main queue did not get to its work in \(Int(ms)) ms")
+    }
+
+    /// Close, Quit, File > Open, Save and Save As… while text is being typed in a free-text box (task 28.c4): the
+    /// text becomes a mark before the question, which Cancel answers, so nothing is lost. The first
+    /// three on a document without other changes, where a box that is not committed gives no question at all.
+    private static func closeWithOpenText(_ wc: DocumentWindowController, _ dialogs: ScriptedDialogs, _ window: DocumentWindow,
+                                          file: String) {
+        let mc = wc.pages.marks
+        let app = AppDelegate(initialPath: file)
+        app.present = { _ in }
+        var replies: [Bool] = []
+        app.replyToQuit = { replies.append($0) }
+        app.finishLaunch(wc)
+        /// Opens a text box, or a new note, and types `text` into it.
+        func type(_ text: String, note: Bool) {
+            if note {
+                let id = mc.model?.addNote(page: 0, color: Int32(LEANPDF_COLOR_YELLOW), text: "", anchor: Int32(LEANPDF_ANCHOR_POINT),
+                                           point: CGPoint(x: 200, y: 500), quads: [])
+                if case .success(let id)? = id { mc.openNote(id) }
+                if !mc.noteEditing { mc.noteEvent(Int32(LEANPDF_NOTE_EV_EDIT_BUTTON)) }
+                mc.noteEditor.text = text
+            } else {
+                mc.ftOpen(id: nil, page: 0, pos: CGPoint(x: 100, y: 600), text: "", size: 12, rgb: 0)
+                mc.freeTextString = text
+            }
+        }
+        for note in [false, true] {
+            let open = note ? "an open note" : "an open text box"
+            func typed(_ what: String, _ verb: String, _ act: () -> Bool) {
+                dialogs.answers = ["dontsave"]
+                _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+                let clean = !mc.dirty, had = mc.model?.listAll().count ?? -1
+                type("typed, \(what)", note: note)
+                let asked = dialogs.asked.count
+                dialogs.answers = ["cancel"]
+                let waits = act()
+                mainQueueDone()
+                let new = dialogs.asked.count - asked
+                let q = dialogs.asked.last?.message ?? ""
+                let texts = mc.model?.listAll().map(\.text) ?? []
+                check(clean && waits && new == 1 && q.contains("before \(verb)?"), "\(what) with \(open): \(new) questions, waits \(waits)")
+                check(wc.pdf != nil && mc.ftEdit == nil && mc.noteOpen == nil && texts.count == had + 1 && texts.contains("typed, \(what)"),
+                      "\(what) with \(open), Cancel: the marks are \(texts)")
+            }
+            typed("Close", "closing") { !wc.windowShouldClose(window) }
+            typed("Quit", "quitting") { app.applicationShouldTerminate(NSApp) == .terminateLater }
+            let said = replies
+            replies = []
+            check(said == [false], "Quit with \(open), Cancel: the app was told \(said)")
+            typed("Open", "opening another file") {
+                app.perform(Commands.id(LEANPDF_CMD_OPEN_FILE))
+                return true
+            }
+            dialogs.answers = ["dontsave"]
+            _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+            // Save and Save As… reopen the file: the text must be in it. With another unsaved mark, as
+            // a document without changes has nothing to save.
+            let copy = file + ".save.pdf", other = file + ".saveas.pdf"
+            for f in [copy, other] { try? FileManager.default.removeItem(atPath: f) }
+            guard (try? FileManager.default.copyItem(atPath: file, toPath: copy)) != nil else {
+                check(false, "close: cannot copy \(file)")
+                return
+            }
+            for (what, cmd, out) in [("Save", LEANPDF_CMD_SAVE, copy), ("Save As", LEANPDF_CMD_SAVE_AS, other)] {
+                _ = wc.reopenAfterSave(URL(fileURLWithPath: copy), keep: nil)
+                let had = mc.model?.listAll().count ?? -1
+                _ = mc.model?.addNote(page: 0, color: Int32(LEANPDF_COLOR_YELLOW), text: "a note, \(what)",
+                                      anchor: Int32(LEANPDF_ANCHOR_POINT), point: CGPoint(x: 100, y: 500), quads: [])
+                type("typed, \(what)", note: note)
+                wc.updateChrome()
+                dialogs.answers = ["overwrite"]
+                dialogs.saveURLs = [URL(fileURLWithPath: other)]
+                let ran = wc.run(Commands.id(cmd))
+                mainQueueDone()
+                let saved = marks(in: out), texts = mc.model?.listAll().map(\.text) ?? []
+                check(ran && saved == had + 2 && texts.contains("typed, \(what)"),
+                      "\(what) with \(open): ran \(ran), \(saved) marks in the file, expected \(had + 2); shown \(texts)")
+            }
+            // The export of annotations, then a cancelled Save, which leaves a note open for reading.
+            _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+            let xfdf = file + ".typed.xfdf"
+            try? FileManager.default.removeItem(atPath: xfdf)
+            type("typed, Export", note: note)
+            wc.updateChrome()
+            dialogs.saveURLs = [URL(fileURLWithPath: xfdf)]
+            let ran = wc.run(Commands.id(LEANPDF_CMD_EXPORT_XFDF))
+            mainQueueDone()
+            let xml = (try? String(contentsOfFile: xfdf, encoding: .utf8)) ?? ""
+            check(ran && xml.contains("typed, Export"), "Export with \(open): ran \(ran), the text is not in the file (\(xml.count) characters)")
+            if note {
+                dialogs.answers = ["dontsave"]
+                _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+                type("typed, cancelled", note: true)
+                wc.updateChrome()
+                dialogs.answers = ["cancel"]
+                _ = wc.run(Commands.id(LEANPDF_CMD_SAVE))
+                mainQueueDone()
+                let texts = mc.model?.listAll().map(\.text) ?? []
+                check(mc.noteOpen != nil && !mc.noteEditing && texts.contains("typed, cancelled"),
+                      "Save with an open note, Cancel: open \(mc.noteOpen != nil), editing \(mc.noteEditing), the marks are \(texts)")
+            }
+        }
+        dialogs.answers = []
+        dialogs.saveURLs = []
+        _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+        say("close: Close, Quit, File > Open, Save, Save As and Export take the text of an open text box or note")
+    }
+
+    /// The marks in a file.
+    private static func marks(in path: String) -> Int {
+        guard let doc = try? Document(url: URL(fileURLWithPath: path)), let m = try? MarksModel(document: doc) else { return -1 }
+        return m.listAll().count
+    }
+
+    /// The Dock icon, Finder and `open -a` (`application(_:open:)`), before and after the end of the
+    /// launch. `wc` shows one.pdf.
+    private static func dockOpen(_ wc: DocumentWindowController, _ dialogs: ScriptedDialogs, one: String, two: String,
+                                 notes: String, bare: String, folder: String) {
+        func name() -> String { wc.pdf?.url.lastPathComponent ?? "none" }
+        func status() -> String { wc.pages.pill.history.last ?? "" }
+        func urls(_ ps: [String]) -> [URL] { ps.map { URL(fileURLWithPath: $0) } }
+        let app = AppDelegate(initialPath: nil)
+        var shown = 0
+        app.present = { _ in shown += 1 }
+        app.application(NSApp, open: urls([notes, two]))
+        check(name() == "one.pdf" && shown == 0, "Dock, before the launch has finished: \(name()) is open, nothing shown")
+        app.finishLaunch(wc)
+        check(name() == "TWO.PDF" && status() == "opened TWO.PDF; 1 other file ignored", "Dock, at the end of the launch: \(name()), “\(status())”")
+        let was = wc.pdf, asked = dialogs.asked.count
+        app.application(NSApp, open: urls([two]))
+        check(wc.pdf === was && shown == 1, "Dock, the open file: not opened again, the window comes to the front (\(shown))")
+        app.application(NSApp, open: urls([folder]))
+        check(wc.pdf === was && status() == "cannot open folder.pdf: it is a folder", "Dock, a folder: “\(status())”")
+        app.application(NSApp, open: [])
+        check(wc.pdf === was && dialogs.asked.count == asked && shown == 2, "Dock, no files: nothing happens (\(shown))")
+        let up = wc.modalUp
+        wc.modalUp = { true }
+        app.application(NSApp, open: urls([one, notes]))
+        wc.modalUp = up
+        check(name() == "one.pdf" && status() == "opened one.pdf; 1 other file ignored", "Dock, several while the open panel is up: \(name()), “\(status())”")
+        app.application(NSApp, open: urls([bare]))
+        check(name() == "bare", "Dock, a PDF without the name (open -a): \(name()) is open")
+        _ = wc.pages.marks.model?.addNote(page: 0, color: Int32(LEANPDF_COLOR_YELLOW), text: "unsaved",
+                                          anchor: Int32(LEANPDF_ANCHOR_POINT), point: CGPoint(x: 100, y: 500), quads: [])
+        dialogs.answers = ["cancel"]
+        app.application(NSApp, open: urls([one]))
+        check(name() == "bare" && dialogs.asked.count == asked + 1, "Dock, unsaved marks, Cancel: \(name()) stays")
+        dialogs.answers = ["dontsave"]
+        app.application(NSApp, open: urls([one]))
+        check(name() == "one.pdf", "Dock, unsaved marks, Don't Save: \(name()) is open")
+        say("Dock: application(_:open:) checked before and after the launch; the window brought to the front \(shown) times")
+    }
+
+    /// The views of the window: only a FileDropTextView is registered for files, and none takes one
+    /// as text: the fields' editor and the free-text box hand it to the window, the note editor (in
+    /// its popover's window) refuses it. Dragged text still goes into them.
+    private static func dropTextViews(_ wc: DocumentWindowController, _ window: DocumentWindow, _ root: NSView) {
+        window.layoutIfNeeded()
+        let fileTypes: Set<String> = [NSPasteboard.PasteboardType.fileURL.rawValue, "NSFilenamesPboardType",
+                                      NSPasteboard.PasteboardType.URL.rawValue, "Apple URL pasteboard type"]
+        var views = 0, fields: [NSTextField] = [], takers: [String] = []
+        func walk(_ v: NSView) {
+            views += 1
+            if let f = v as? NSTextField, f.isEditable { fields.append(f) }
+            if !(v is FileDropTextView), !fileTypes.isDisjoint(with: v.registeredDraggedTypes.map(\.rawValue)) {
+                takers.append(String(describing: type(of: v)))
+            }
+            for s in v.subviews { walk(s) }
+        }
+        walk(root.superview ?? root)
+        check(takers.isEmpty, "drop: views that would take a file before the window: \(takers)")
+        check(fields.count == 2, "drop: the page field and the search field are in the window (\(fields.count))")
+        var editors: [(String, NSTextView)] = [("free-text box", wc.pages.marks.freeText.textView),
+                                               ("note editor", wc.pages.marks.noteEditor.textView)]
+        for f in fields {
+            let kind = f is NSSearchField ? "search field" : "page field"
+            f.isEnabled = true
+            window.makeFirstResponder(f)
+            guard let ed = f.currentEditor() as? NSTextView else {
+                check(false, "drop: the \(kind) took no focus")
+                continue
+            }
+            editors.append((kind, ed))
+            fileDrop(kind, ed, window)
+        }
+        window.makeFirstResponder(nil)
+        for (kind, v) in editors.prefix(2) { fileDrop(kind, v, window) }
+        say("drop: \(views) views, none registered for files but the text editors; \(editors.map(\.0).joined(separator: ", ")) take no path")
+    }
+
+    /// A text file and a PDF dropped on the text view `v` put no text in it; the window answers for
+    /// it (`.copy` for the PDF) when `v` is in the document window. Text is dropped as before.
+    private static func fileDrop(_ kind: String, _ v: NSTextView, _ window: DocumentWindow) {
+        check(v is FileDropTextView, "drop: the \(kind)'s text view is a FileDropTextView")
+        let editable = v.isEditable
+        v.isEditable = true
+        v.string = "abc"
+        let inWindow = v.window === window
+        for (file, want) in [("/none/x.txt", false), ("/none/x.pdf", inWindow)] {
+            let t = TestDrag(files: [file])
+            // Finder also offers the name as text.
+            t.draggingPasteboard.pasteboardItems?.first?.setString("the name", forType: .string)
+            let op = v.draggingEntered(t).rawValue, moved = v.draggingUpdated(t).rawValue
+            let expected = want ? NSDragOperation.copy.rawValue : 0
+            check(op == expected && moved == expected, "drop, \(kind), \(file): operation \(op), \(moved), expected \(expected)")
+            // Refused by the text view also when AppKit would ask for the drop.
+            if !want { check(!v.prepareForDragOperation(t) && !v.performDragOperation(t), "drop, \(kind), \(file): refused") }
+            v.draggingExited(t)
+            let s = v.string
+            check(s == "abc", "drop, \(kind), \(file): the text is “\(s)”")
+            t.release()
+        }
+        let text = TestDrag(["dragged" as NSString])
+        let op = v.draggingEntered(text).rawValue
+        v.draggingExited(text)
+        check(op != 0, "drop, \(kind): dragged text is taken (\(op))")
+        text.release()
+        v.string = ""
+        v.isEditable = editable
     }
 }

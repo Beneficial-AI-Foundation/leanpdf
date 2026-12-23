@@ -134,6 +134,7 @@ leanpdf_marks_lean_error_text -
 leanpdf_marks_lean_escape_closes -
 leanpdf_marks_lean_hit_at -
 leanpdf_marks_lean_import_status -
+leanpdf_marks_lean_ink_joins -
 leanpdf_marks_lean_list -
 # move_note, note_event, note_mode, note_glyph (tasks 16.2-16.5): pure store edits and the note-editor machine.
 leanpdf_marks_lean_move_note -
@@ -183,6 +184,7 @@ leanpdf_select_lean_find_doc -
 leanpdf_select_lean_line_at -
 leanpdf_select_lean_link_at -
 leanpdf_select_lean_link_describe -
+leanpdf_select_lean_link_openable -
 leanpdf_select_lean_nearest -
 leanpdf_select_lean_next_hit -
 leanpdf_select_lean_norm_query -

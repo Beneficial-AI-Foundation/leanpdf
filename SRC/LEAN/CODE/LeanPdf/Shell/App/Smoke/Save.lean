@@ -258,66 +258,251 @@ def smokeReopen (st : IO.Ref State) (dir : String) : IO Unit := do
   discard <| run ["set", "::leanpdf::autoAnswer", "save"]
   discard <| run [".menubar.file", "invoke", Menu.Cmd.quit.label]
 
--- #11. Append a pre-margin selection note to the edited fixture. Click the stored
--- rectangle, then add comments on “Hello” and “safe” and check both sides of Save As.
-private def marginNotes (st : IO.Ref State) (file : String → String)
-    (hello safe second : Box) : IO String := do
-  let some doc := (← st.get).doc | return "no document"
-  let old : Box := ⟨second.urx, second.ury - 20, second.urx + 20, second.ury⟩
-  let some legacy := Save.toCore ((∅ : Marks.Icons).insert 100 old) "D:20261218000000Z"
-      ⟨100, 0, .yellow, .note "Legacy" (.quads [second] none)⟩ | return "no mark"
-  let .ok bytes := LeanPdf.Core.Write.Annots.writeMarks limits doc [legacy]
-    | return "legacy write"
-  IO.FS.writeBinFile (file "legacy.pdf") bytes
-  openPath st (file "legacy.pdf")
-  let click (b : Box) (id : Nat) (txt : String) : IO Bool := do
-    let some pos ← boxWindowPos st b | return false
-    (saveKit st).clickAt pos
-    discard <| run ["update", "idletasks"]
-    if (← run ["winfo", "exists", ".note"]) != "1" then return false
-    let body ← run [".note.t", "get", "1.0", "end - 1 chars"]
-    let selected := (← st.get).markSel
-    discard <| run [".note.b.save", "invoke"]
-    discard <| run ["destroy", ".note"]
-    return selected == some id && body == txt
-  let legacyHit ← click old 100 "Legacy"
-  let add (s : Marks.Store) (q : Box) (txt : String) :=
-    let (s, _) := s.add 0 .yellow (.highlight [q])
-    s.addNote 0 .yellow txt (.quads [q] none)
-  let (s, a) := add (← st.get).marks hello "First"
-  let (s, b) := add s safe "Second"
-  st.modify fun v => { v with marks := s }
+/-! ### Note icons at the end of their text (task 28.8, Decision D28 (4))
+
+The steps run on `icons.pdf` (made by case 1j' of `SRC/TOOLS/viewer-smoke.sh`), whose lines of
+18, 12 and 9 points give text boxes of 18, 12 and 9 units: icons of 14 units (the upper limit),
+9.6 units (4/5 of the height) and 8 units (the lower limit). The expected places are computed
+here from the page's text boxes, not with the model's `iconSide` and `endIcon`. -/
+
+/-- Whether two page coordinates agree within the rounding of a saved file (`Marks.placeTol`). -/
+private def sameNum (a b : Rat) : Bool := Marks.nearRat a b
+
+/-- Whether two boxes agree within `Marks.placeTol`. -/
+private def sameBox (a b : Box) : Bool :=
+  sameNum a.llx b.llx && sameNum a.lly b.lly && sameNum a.urx b.urx && sameNum a.ury b.ury
+
+/-- A box as `[llx lly urx ury]`, for the failure texts. -/
+private def showBox (b : Box) : String := s!"[{num b.llx} {num b.lly} {num b.urx} {num b.ury}]"
+
+/-- D28 (4) for one icon `ib` and the box `e` of the text's end: the side is 4/5 of the height,
+between 8 and 14, and smaller than the height; the icon's lower-left corner is 1 unit inside the
+text's upper-right corner (D29). The list of what is wrong. -/
+private def endFaults (e ib : Box) : List String :=
+  let h := e.ury - e.lly
+  let side := max 8 (min 14 (h * 4 / 5))
+  (if sameNum (ib.urx - ib.llx) side && sameNum (ib.ury - ib.lly) side then []
+    else [s!"side {num (ib.urx - ib.llx)} x {num (ib.ury - ib.lly)}, not {num side}"]) ++
+  (if ib.ury - ib.lly < h then [] else [s!"not smaller than the text ({num h})"]) ++
+  (if sameNum ib.llx (e.urx - 1) then [] else [s!"{num (ib.llx - e.urx)} units from the text"]) ++
+  (if sameNum ib.lly (e.ury - 1) then [] else [s!"{num (ib.lly - e.ury)} units above the text"])
+
+/-- The boxes of the shown page's text from the first hit of `a` to the first hit of `b`. -/
+private def textBoxes (ix : Select.PageIndex) (a b : String) : List Box :=
+  match (ix.hits (Select.normQuery a))[0]?, (ix.hits (Select.normQuery b))[0]? with
+  | some (i, _), some (_, j) => Select.rangeBoxes ix.cells i j
+  | _, _ => []
+
+/-- Clicks page point `p` of the shown page (scrolled into view; 2 s of event time after the
+previous click, `clock`) and tells whether that selected note `id` and opened its popup with
+the text `txt`; closes the popup. -/
+private def clickOpens (st : IO.Ref State) (clock : IO.Ref Nat) (p : Pt) (id : Nat)
+    (txt : String) : IO Bool := do
+  let b : Box := ⟨p.x, p.y, p.x, p.y⟩
+  st.modify ({ · with markSel := none })
+  unless ← showPageBox st b do return false
+  let some pos ← boxWindowPos st b | return false
+  clock.modify (· + 2000)
+  let t := toString (← clock.get)
+  sendEvent ".c" "<ButtonPress-1>" ["-x", pos.1, "-y", pos.2, "-time", t]
+  sendEvent ".c" "<ButtonRelease-1>" ["-x", pos.1, "-y", pos.2, "-time", t]
+  discard <| run ["update"]
+  let body ← try run [".note.t", "get", "1.0", "end - 1 chars"] catch _ => pure "<none>"
+  let selected := (← st.get).markSel
+  discard <| run ["::leanpdf::noteEv", "escape"]
+  discard <| run ["destroy", ".note"]
+  discard <| run ["update"]
+  return selected == some id && body == txt
+
+/-- Whether the page image (the renderer) shows a yellow note icon in the box `b` and nowhere
+around it: at least a third of a 12 × 12 grid inside is the note's fill, and no point 2 units
+outside the edges is. -/
+private def iconPainted (k : SaveKit) (b : Box) : IO Bool := do
+  let yellow (p : Pt) : IO Bool := do
+    match ((← k.px p).splitOn " ").filterMap String.toNat? with
+    | [r, g, b] => return r > 200 && g > 200 && b < 200
+    | _ => return false
+  let mut inside := 0
+  let mut outside := 0
+  for i in [0:12] do
+    let x := b.llx + (b.urx - b.llx) * (2 * i + 1) / 24
+    let y := b.lly + (b.ury - b.lly) * (2 * i + 1) / 24
+    for j in [0:12] do
+      if ← yellow ⟨x, b.lly + (b.ury - b.lly) * (2 * j + 1) / 24⟩ then inside := inside + 1
+    for p in [(⟨x, b.lly - 2⟩ : Pt), ⟨x, b.ury + 2⟩, ⟨b.llx - 2, y⟩, ⟨b.urx + 2, y⟩] do
+      if ← yellow p then outside := outside + 1
+  return decide (inside ≥ 48) && outside == 0
+
+/-- **Note icons at the end of their text** (task 28.8, exit item 4 of Phase 28): highlights with
+a comment (whose icons the viewer draws, saved or not) on `icons.pdf`, looked at in 100 % and
+125 %, before Save As and after reopening the saved file. One line per property, `ok` or what
+is wrong in which view:
+* `icon-end`: the place and the side of the icons on 18, 12 and 9 point text (`endFaults`);
+* `icon-lines`: an anchor of three lines has its icon at the end of the last one;
+* `icon-pair`: of two notes that end at the same place the first has the default place and the
+  second the free place right of it; no two icons of the page overlap, each is inside the page;
+* `icon-items`: the Tk items of each icon lie at its box (3 pixels of tolerance), the dashed
+  lines around the notes' texts are all below the icons, and there is no leader line;
+* `icon-click`: a click on each icon opens its own note;
+* `icon-reopened`: the saved file is open, with every mark saved and no icon dragged. -/
+private def noteIcons (st : IO.Ref State) (clock : IO.Ref Nat) (file : String → String) :
+    IO (Array String) := do
+  openPath st (file "icons.pdf")
+  let .ok ix ← pageIndex st 0 | return #["icon-end: no text index"]
+  -- The notes: text, first and last word of the anchor.
+  let specs := [("Large", "hello", "hello"), ("Small", "print", "print"),
+    ("Tiny", "tiny", "words"), ("Lines", "starts", "ends"), ("Pair one", "three", "three"),
+    ("Pair two", "after", "three")]
+  let mut store := (← st.get).marks
+  let mut notes : List (String × Nat × List Box) := []
+  for (txt, a, b) in specs do
+    let qs := textBoxes ix a b
+    if qs.isEmpty then return #[s!"icon-end: no text {a} ... {b}"]
+    let (s, _) := store.add 0 .yellow (.highlight qs)
+    let (s, id) := s.addNote 0 .yellow txt (.quads qs none)
+    store := s
+    notes := notes ++ [(txt, id, qs)]
+  let marks := store
+  st.modify ({ · with marks })
+  marksChanged st
   repaint st
-  let check (pct : Nat) : IO Bool := do
+  let names := ["icon-end", "icon-lines", "icon-pair", "icon-items", "icon-click"]
+  let faults ← IO.mkRef ([] : List (String × String))
+  let bad (name what : String) : IO Unit := faults.modify (· ++ [(name, what)])
+  let look (view : String) (pct : Nat) : IO Unit := do
+    let view := s!"{view} {pct} %"
     discard <| run [".zoommenu", "invoke", s!"{pct}%"]
-    discard <| run ["update", "idletasks"]
-    let .ok ix ← pageIndex st 0 | return false
-    let v ← st.get
-    let some pb := shownBox v | return false
-    let icons := v.marks.screenIcons pb 0
-    let (some p, some q) := (icons.get? a, icons.get? b) | return false
-    unless (View.zoomPct v.shownZoom v.scaling - pct ≤ 1 &&
-        pct - View.zoomPct v.shownZoom v.scaling ≤ 1 && q.ury ≤ p.lly &&
-        !ix.cells.isEmpty) do return false
-    for (id, icon) in [(a, p), (b, q)] do
-      unless icon.urx == pb.urx - 4 && ix.cells.all (fun c => c.box.urx < icon.llx) do
-        return false
-      -- Check the actual Tk items, excluding the dashed anchor with the same mark id.
-      let (x, y, r, t) := canvasRect v pb icon
-      let [l, u, h, d] := ((← run [".c", "bbox", s!"m{id}&&note"]).splitOn " ").filterMap String.toInt?
-        | return false
-      unless (l - x.floor).natAbs ≤ 3 && (u - y.floor).natAbs ≤ 3 &&
-          (h - r.ceil).natAbs ≤ 3 && (d - t.ceil).natAbs ≤ 3 do return false
-    return (← click p a "First") && (← click q b "Second")
-  let before ← check 100
-  let target := file "margin.pdf"
+    st.modify ({ · with markSel := none })
+    settle st
+    let s ← st.get
+    let some pb := shownBox s | for n in names do bad n s!"{view}: no page"
+    let z := View.zoomPct s.shownZoom s.scaling
+    if z > pct + 1 || pct > z + 1 then for n in names do bad n s!"{view}: zoom {z}"
+    let icons := s.marks.screenIcons pb 0
+    let placed := notes.filterMap fun (txt, id, qs) => do
+      return (txt, id, qs, ← qs.getLast?, ← icons.get? id)
+    if placed.length != notes.length then
+      for n in names do bad n s!"{view}: {placed.length} icons for {notes.length} notes"
+    for (txt, _, qs, e, ib) in placed do
+      if txt == "Lines" then
+        for f in endFaults e ib do bad "icon-lines" s!"{view}: {f}"
+        unless qs.length == 3 && qs.head?.any (ib.ury < ·.lly) do
+          bad "icon-lines" s!"{view}: {showBox ib} is not below the first of {qs.length} lines"
+      else if txt != "Pair two" then
+        for f in endFaults e ib do
+          bad (if txt == "Pair one" then "icon-pair" else "icon-end") s!"{view}: {txt}: {f}"
+    let boxOf (txt : String) : Option Box :=
+      (placed.find? (·.1 == txt)).map fun (_, _, _, _, ib) => ib
+    if let (some p, some q) := (boxOf "Pair one", boxOf "Pair two") then
+      unless sameBox q ⟨p.urx, p.lly, p.urx + (p.urx - p.llx), p.ury⟩ do
+        bad "icon-pair" s!"{view}: {showBox q} is not right of {showBox p}"
+    for (txt, id, _, _, ib) in placed do
+      unless pb.llx ≤ ib.llx && pb.lly ≤ ib.lly && ib.urx ≤ pb.urx && ib.ury ≤ pb.ury do
+        bad "icon-pair" s!"{view}: {txt} {showBox ib} leaves the page"
+      for (txt', id', _, _, ib') in placed do
+        if id < id' && Marks.Box.overlaps ib ib' Marks.placeTol then
+          bad "icon-pair" s!"{view}: {txt} overlaps {txt'}"
+      -- The Tk items of the icon, without the dashed anchor of the same mark.
+      let (x0, y0, x1, y1) := canvasRect s pb ib
+      let items ← run [".c", "bbox", s!"m{id}&&note"]
+      let ok := match (items.splitOn " ").filterMap String.toInt? with
+        | [a, b, c, d] => (a - x0.floor).natAbs ≤ 3 && (b - y0.floor).natAbs ≤ 3 &&
+            (c - x1.ceil).natAbs ≤ 3 && (d - y1.ceil).natAbs ≤ 3
+        | _ => false
+      unless ok do
+        bad "icon-items" s!"{view}: {txt}: items [{items}], box {num x0} {num y0} {num x1} {num y1}"
+    -- (`find` lists the items from the lowest to the topmost)
+    let itemsOf (tag : String) : IO (List String) :=
+      return ((← run [".c", "find", "withtag", tag]).splitOn " ").filter (!·.isEmpty)
+    let iconItems ← itemsOf "note"
+    unless ((← itemsOf "mark").dropWhile (!iconItems.contains ·)).all iconItems.contains do
+      bad "icon-items" s!"{view}: the dashed lines of a note cross an icon"
+    unless (← tagCount "leader") == 0 do bad "icon-items" s!"{view}: a leader line"
+    for (txt, id, _, _, ib) in placed do
+      unless ← clickOpens st clock ⟨(ib.llx + ib.urx) / 2, (ib.lly + ib.ury) / 2⟩ id txt do
+        bad "icon-click" s!"{view}: {txt} did not open"
+  look "unsaved" 100
+  look "unsaved" 125
+  let target := file "icons-saved.pdf"
   withAutoPath target do discard <| run [".menubar.file", "invoke", Menu.Cmd.saveAs.label]
   openPath st target
-  let saved ← st.get
-  let some pb := shownBox saved | return "no saved page"
-  let moved := (saved.marks.savedRects.get? 100).any fun r => r.urx == pb.urx - 4
-  let restored := saved.path == some target && saved.marks.isSaved a && saved.marks.isSaved b
-  return s!"{legacyHit} {before} {moved} {restored} {← check 100} {← check 125}"
+  let s ← st.get
+  let reopened := s.path == some target && !s.marks.dirty &&
+    notes.all fun (txt, id, _) => s.marks.isSaved id &&
+      (s.marks.find? id).any fun m => m.text == txt && !m.iconMoved && s.marks.isComment m
+  look "reopened" 100
+  look "reopened" 125
+  let all ← faults.get
+  let line (n : String) : String :=
+    let fs := (all.filter (·.1 == n)).map (·.2)
+    s!"{n}: {if fs.isEmpty then "ok" else "; ".intercalate fs}"
+  return (names.map line).toArray.push s!"icon-reopened: {if reopened then "ok" else "not as saved"}"
+
+/-- **Note icons of earlier files** (task 28.8, exit item 4 of Phase 28): a note on the word
+`print` (12 units high) of `icons.pdf`, saved with the icon of a build before D26 (20 units,
+right of the text), at D26's margin place (14 units, the right edge 4 units inside the page)
+and dragged to (400, 500) (14 units). Two lines per file, `ok` or what is wrong:
+* `icon-KIND-open`: on opening, the icon is the saved rectangle: in the layout, painted there by
+  the renderer (no canvas icon), hit near two opposite corners; only the third is dragged;
+* `icon-KIND-saved`: after another mark, Save As and a reopen, the first two are at the end of
+  their text and not dragged; the third has its corner, its own side and its leader line. -/
+private def earlyIcons (st : IO.Ref State) (clock : IO.Ref Nat) (file : String → String) :
+    IO (Array String) := do
+  let k := saveKit st
+  openPath st (file "icons.pdf")
+  let .ok ix ← pageIndex st 0 | return #["icon-early: no text index"]
+  let s ← st.get
+  let (some doc, some pb) := (s.doc, shownBox s) | return #["icon-early: no page"]
+  let some q := (textBoxes ix "print" "print").head? | return #["icon-early: no text"]
+  let id := 100
+  let mut out := #[]
+  let kinds : List (String × Box × Bool) :=
+    [("before-d26", ⟨q.urx, q.ury - 20, q.urx + 20, q.ury⟩, false),
+     ("margin", ⟨pb.urx - 18, q.ury - 14, pb.urx - 4, q.ury⟩, false),
+     ("dragged", ⟨400, 486, 414, 500⟩, true)]
+  for (kind, old, dragged) in kinds do
+    -- What is wrong with the shown icon, wanted at `want` (`fault`: the place itself).
+    let look (want : Box) (fault : Option Box → List String) : IO (List String) := do
+      settle st
+      let s ← st.get
+      let ib := (s.marks.screenIcons pb 0).get? id
+      let mut fs := fault ib
+      unless (s.marks.find? id).map (·.iconMoved) == some dragged do
+        fs := fs ++ [s!"dragged is not {dragged}"]
+      unless (← tagCount "leader") == (if dragged then 1 else 0) do fs := fs ++ ["leader lines"]
+      unless (← tagCount s!"m{id}&&note") == 0 do fs := fs ++ ["a canvas icon"]
+      unless ← iconPainted k want do fs := fs ++ [s!"not painted at {showBox want}"]
+      for p in [(⟨want.llx + 1, want.ury - 1⟩ : Pt), ⟨want.urx - 1, want.lly + 1⟩] do
+        unless ← clickOpens st clock p id kind do
+          fs := fs ++ [s!"no note at {num p.x} {num p.y}"]
+      return fs
+    let line (what : String) (fs : List String) : String :=
+      s!"icon-{kind}-{what}: {if fs.isEmpty then "ok" else "; ".intercalate fs}"
+    let some mark := Save.toCore ((∅ : Marks.Icons).insert id old) "D:20261218000000Z"
+      ⟨id, 0, .yellow, .note kind (.quads [q] none)⟩ | return out.push s!"icon-{kind}-open: no mark"
+    let .ok bytes := LeanPdf.Core.Write.Annots.writeMarks limits doc [mark]
+      | return out.push s!"icon-{kind}-open: not written"
+    IO.FS.writeBinFile (file s!"icons-{kind}.pdf") bytes
+    openPath st (file s!"icons-{kind}.pdf")
+    let place (want : Box) (ib : Option Box) : List String :=
+      if ib.any (sameBox want) then [] else [s!"at {(ib.map showBox).getD "no place"}"]
+    out := out.push (line "open" (← look old (place old)))
+    let (marks, _) := (← st.get).marks.add 0 .green (.highlight (textBoxes ix "tiny" "words"))
+    st.modify ({ · with marks })
+    marksChanged st
+    let target := file s!"icons-{kind}-saved.pdf"
+    withAutoPath target do discard <| run [".menubar.file", "invoke", Menu.Cmd.saveAs.label]
+    openPath st target
+    let s ← st.get
+    let some r := s.marks.savedRects.get? id
+      | out := out.push s!"icon-{kind}-saved: no saved icon"; continue
+    let side := (q.ury - q.lly) * 4 / 5
+    let faults (ib : Option Box) : List String :=
+      (if s.path == some target && !s.marks.dirty then [] else ["not saved"]) ++ place r ib ++
+      (if dragged then place ⟨old.llx, old.ury - side, old.llx + side, old.ury⟩ ib
+       else endFaults q r)
+    out := out.push (line "saved" (← look r faults))
+  return out
 
 /-- Smoke steps of editing saved marks (`LEANPDF_VIEWER_SMOKE_MODE=edit`, task 9.5g) on the
 `text-annotated.pdf` left by `smokeReopen` (5 saved marks: highlights on `world`, `safe` and
@@ -328,7 +513,8 @@ Delete removes it; a click on `world` then selects its highlight, which is recol
 text is edited. Ctrl+S (the opened file: answered Overwrite) writes one update and reopens: 4 marks,
 nothing unsaved, the comment restored with its id and the highlight's colour, the note text
 and the colours as edited, each id once in the file. Then a second round on top: the world
-highlight back to blue and its comment deleted, Ctrl+S, reopened: 3 marks. Results in
+highlight back to blue and its comment deleted, Ctrl+S, reopened: 3 marks. Then, on
+`icons.pdf`, the place of note icons (`noteIcons`, `earlyIcons`, task 28.8). Results in
 `edit.txt` (world/safe boxes for the external `mutool` check). -/
 def smokeEdit (st : IO.Ref State) (dir : String) : IO Unit := do
   let file (name : String) : String := ((dir : System.FilePath) / name).toString
@@ -409,9 +595,10 @@ def smokeEdit (st : IO.Ref State) (dir : String) : IO Unit := do
   let s3 ← st.get
   out := out.push s!"third: {s3.marks.marks.size} {s3.marks.dirty} {((s3.marks.find? wid).map (·.color.name))} {(cid.bind s3.marks.find?).isNone} {← k.px (ctr world)}"
   out := out.push s!"file-marks2: {← fileMarks path}"
-  let (some hello, some second) := (boxOf "hello", boxOf "second") |
-    throw (IO.userError "margin fixture words not found")
-  out := out.push s!"margin-notes: {← marginNotes st file hello safe second}"
+  -- 7. Note icons at the end of their text, and those of earlier files (task 28.8).
+  let clock ← IO.mkRef ((← IO.monoMsNow) % 1000000000)
+  for steps in [noteIcons, earlyIcons] do
+    out := out ++ (← try steps st clock file catch e => pure #[s!"icon-error: {e}"])
   IO.FS.writeFile (file "edit.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 

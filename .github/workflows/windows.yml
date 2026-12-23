@@ -187,7 +187,7 @@ jobs:
 
   # Task 20.6 (ledger Decisions 2026-12-15 (20.1) (c), (d)): the Tk viewer on Windows. Builds the
   # pinned Tcl/Tk 9.0.4 under MSYS2 CLANG64, links `viewer` and `viewer-test` against it and
-  # runs the Windows smoke (cases 1 and 1a of viewer-smoke.sh) on the runner's desktop. A job of
+  # runs the Windows smoke (cases 1 and 1a of viewer-smoke.sh, dropped files) on the runner's desktop. A job of
   # its own: the `windows` job above (tests, task 20.3) does not need Tk.
   windows-viewer:
     runs-on: windows-latest
@@ -411,7 +411,7 @@ jobs:
 
       # The smoke on the runner's interactive desktop (no Xvfb on Windows). No TCL_LIBRARY or
       # TK_LIBRARY: the staged layout must be enough.
-      - name: Viewer smoke on the runner's desktop (cases 1, 1a)
+      - name: Viewer smoke on the runner's desktop (cases 1, 1a, dropped files)
         run: SRC/TOOLS/viewer-smoke-windows.sh "$STAGE/bin"
 
       # Task 20.7b: the same smoke with pages rendered by the confined worker next to the viewer;

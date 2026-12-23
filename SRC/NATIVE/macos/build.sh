@@ -135,6 +135,49 @@ for n in LEANPDF_MACOS_SELFTEST LEANPDF_MACOS_SESSION SelfTest SmokeSession; do
   fi
 done
 
+# 3b'. Opening an address in the browser (task 28.19): the app's sources have one call that opens
+#      anything through macOS, in LinkController.swift (WebOpener.open, after the user's answer), and
+#      the test build is compiled without it, so no test can open a real address.
+# opener_uses: of `FILE:LINE:TEXT` lines on stdin, those outside whole-line comments that use
+# NSWorkspace or Launch Services, except two uses that open nothing.
+opener_uses() {
+  grep -E 'NSWorkspace|LSOpen' | grep -v -E '^[^:]*:[0-9]+: *//' \
+    | sed -e 's/NSWorkspace\.shared\.accessibilityDisplayShouldReduceMotion//' \
+          -e 's/NSWorkspace\.OpenConfiguration()//' \
+    | grep -E 'NSWorkspace|LSOpen' || true
+}
+# one_opener: whether stdin has exactly the one allowed use.
+one_opener() {
+  local uses
+  uses="$(opener_uses)"
+  [ "$(printf '%s\n' "$uses" | grep -c .)" = 1 ] || return 1
+  [[ "$uses" =~ ^LinkController\.swift:[0-9]+:\ *NSWorkspace\.shared\.open\( ]]
+}
+sources="$(cd "$here/App" && grep -n '' *.swift)"
+if ! printf '%s\n' "$sources" | one_opener; then
+  echo "SRC/NATIVE/macos/build.sh: the app may open something through macOS in one place only, WebOpener.open in LinkController.swift; found:" >&2
+  printf '%s\n' "$sources" | opener_uses >&2
+  exit 1
+fi
+# The check must see a planted second use.
+for planted in 'X.swift:1:    NSWorkspace.shared.open(url)' 'X.swift:1:let w = NSWorkspace.shared' \
+               'X.swift:1:LSOpenCFURLRef(url, nil)'; do
+  if printf '%s\n%s\n' "$sources" "$planted" | one_opener; then
+    echo "SRC/NATIVE/macos/build.sh: the check of the one opening call misses: $planted" >&2
+    exit 1
+  fi
+done
+# The call's selector: in the shipped binary (else this check sees nothing), not in the test binary.
+open_selector='openURL:configuration:completionHandler:'
+if ! grep -F -q "$open_selector" "$out/names-scan.txt"; then
+  echo "SRC/NATIVE/macos/build.sh: no '$open_selector' in the shipped binary: this check cannot vouch for the test one" >&2
+  exit 1
+fi
+if grep -F -q "$open_selector" "$out/test/names-scan.txt"; then
+  echo "SRC/NATIVE/macos/build.sh: the test binary can open an address ('$open_selector')" >&2
+  exit 1
+fi
+
 # 3c. The C API v2 test program (task 11.3a1; run it with SRC/NATIVE/macos/tests/run.sh): plain C over
 #     the same library, no AppKit (built as before 11.3b: no deployment target).
 clang -O2 -Wall -Wextra "${harden[@]}" -I "$prefix/include" -c "$here/leanpdf_core.c" -o "$out/core_test_core.o"

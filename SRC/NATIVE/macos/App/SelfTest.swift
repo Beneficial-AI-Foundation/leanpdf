@@ -238,6 +238,7 @@ import LeanPdfC
         sidebarChecks(doc, pv, dir: dir) // task 11.3d2 (SelfTestSidebar.swift)
         marksParity(doc, pv, dir: dir, path: path) // task 11.3e1 (SelfTestMarks.swift)
         saveParity(pv, dir: dir, path: path) // task 11.3e2 (SelfTestSave.swift)
+        dropToOpen(dir: dir) // task 28.13 (SelfTestSave.swift)
         polishChecks(doc, pv, dir: dir) // task 11.6a (SelfTestCutPaste.swift)
 
         pv.show(nil)
@@ -249,10 +250,96 @@ import LeanPdfC
     // MARK: task 11.3c1 — geometry, keys, zoom, pinch, cross-fade, rotation, backing scale
 
     /// A key-down event for the page view's key handling (no window needed).
-    private static func key(_ chars: String, _ flags: NSEvent.ModifierFlags = []) -> NSEvent? {
+    static func key(_ chars: String, _ flags: NSEvent.ModifierFlags = [], code: UInt16 = 0,
+                    held: Bool = false) -> NSEvent? {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
                          windowNumber: 0, context: nil, characters: chars,
-                         charactersIgnoringModifiers: chars, isARepeat: false, keyCode: 0)
+                         charactersIgnoringModifiers: chars, isARepeat: held, keyCode: code)
+    }
+
+    /// The delete keys' events as AppKit makes them from the key codes: ⌫ (51) is U+007F, forward
+    /// delete (fn+⌫, 117) is U+F728 with the function flag.
+    static var deleteKeys: [(name: String, event: NSEvent)] { deleteKeys(held: false) }
+
+    /// `deleteKeys`; `held`: the repeats that a held key sends.
+    static func deleteKeys(held: Bool) -> [(name: String, event: NSEvent)] {
+        [("⌫", key("\u{7f}", code: 51, held: held)),
+         ("fn+⌫", key(function(NSDeleteFunctionKey), [.function], code: 117, held: held))]
+            .compactMap { k in k.1.map { (k.0, $0) } }
+    }
+
+    /// The content view of the field checks: counts the keys that a field did not take.
+    private final class KeyCatcher: NSView {
+        var passed = 0
+        override func keyDown(with event: NSEvent) { passed += 1 }
+    }
+
+    /// The delete keys' characters as the system makes them (an event made from the key code, not
+    /// posted), then: they are no menu key equivalents, and in the page field and the find field
+    /// (in a window that is never shown) they edit the text and go no further.
+    private static func deleteKeyBasics() {
+        for (code, flags, want) in [(51, [], NSDeleteCharacter), (117, .maskSecondaryFn, NSDeleteFunctionKey)]
+            as [(CGKeyCode, CGEventFlags, Int)] {
+            let cg = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
+            cg?.flags = flags
+            let c = cg.flatMap { NSEvent(cgEvent: $0) }?.charactersIgnoringModifiers?.unicodeScalars.map { Int($0.value) }
+            check(c == [want], "key code \(code) sends \(c ?? []), expected \(want)")
+        }
+        let keys = deleteKeys
+        check(keys.count == 2, "the delete keys' events")
+        guard let (menu, _) = MainMenu.build() else { check(false, "delete keys: no menubar"); return }
+        var equivalents: [String: String] = [:]
+        func walk(_ m: NSMenu) {
+            for it in m.items {
+                if it.action == MainMenu.commandSelector, it.tag == Commands.id(LEANPDF_CMD_DELETE_MARK) {
+                    equivalents["Delete mark"] = it.keyEquivalent
+                }
+                if ["\u{8}", "\u{7f}", function(NSDeleteFunctionKey)].contains(it.keyEquivalent) {
+                    // Only the title goes into check's autoclosure: Swift 6.3 rejects the item.
+                    let title = it.title
+                    check(false, "“\(title)” has a delete key as its key equivalent")
+                }
+                if let s = it.submenu { walk(s) }
+            }
+        }
+        walk(menu)
+        check(equivalents["Delete mark"] == "", "the menu's Delete mark has no key equivalent (\(equivalents))")
+
+        guard let tb = DocumentToolbar(identifier: "org.leanpdf.selftest.keys") else { check(false, "delete keys: no toolbar"); return }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 200), styleMask: [.titled],
+                              backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let root = KeyCatcher(frame: NSRect(x: 0, y: 0, width: 600, height: 200))
+        window.contentView = root
+        var fields: [(String, NSTextField)] = []
+        for id in tb.identifiers + [DocumentToolbar.searchID] {
+            guard let item = tb.makeItem(id) else { continue }
+            if let s = item as? NSSearchToolbarItem { fields.append(("find field", s.searchField)) }
+            if let f = (item.view as? NSStackView)?.views.compactMap({ $0 as? NSTextField }).first(where: \.isEditable) {
+                fields.append(("page field", f))
+            }
+        }
+        check(fields.count == 2, "delete keys: the page field and the find field (\(fields.map(\.0)))")
+        for (name, field) in fields {
+            field.removeFromSuperview()
+            root.addSubview(field)
+            field.stringValue = "123"
+            window.makeFirstResponder(field)
+            guard let ed = field.currentEditor() as? NSTextView, window.firstResponder === ed else {
+                check(false, "delete keys: the \(name) took no focus")
+                continue
+            }
+            ed.setSelectedRange(NSRange(location: 2, length: 0))
+            for (k, want) in zip(keys, ["13", "1"]) {
+                window.firstResponder?.keyDown(with: k.event)
+                check(ed.string == want, "\(k.name) in the \(name): “\(ed.string)”, expected “\(want)”")
+            }
+            window.makeFirstResponder(nil)
+        }
+        check(root.passed == 0, "delete keys: \(root.passed) keys left a text field")
+        check(!window.isVisible, "delete keys: the field window is not shown")
+        window.contentView = nil
+        say("delete keys: ⌫ U+007F (51), fn+⌫ U+F728 (117); no menu key; \(fields.map(\.0).joined(separator: ", ")) edit with them")
     }
 
     static func function(_ code: Int) -> String {
@@ -303,12 +390,17 @@ import LeanPdfC
             (function(NSHomeFunctionKey), [.function], LEANPDF_CMD_FIRST_PAGE),
             (function(NSEndFunctionKey), [.function], LEANPDF_CMD_LAST_PAGE),
             ("r", [.command], nil), ("x", [], nil), ("f", [.shift], nil),
+            // ⌫ and fn+⌫ (D28 (2)); with Command, Option or Control they are other keys.
+            ("\u{7f}", [], LEANPDF_CMD_DELETE_MARK),
+            (function(NSDeleteFunctionKey), [.function], LEANPDF_CMD_DELETE_MARK),
+            ("\u{7f}", [.command], nil), ("\u{7f}", [.option], nil), ("\u{7f}", [.control], nil),
+            (function(NSDeleteFunctionKey), [.function, .command], nil),
         ]
         var keyLog: [String] = []
         for (c, f, want) in expect {
             guard let ev = key(c, f) else { check(false, "key event \(c)"); continue }
             let got = keys.command(for: ev)
-            let shown = (c.unicodeScalars.first?.value ?? 0) < 0xF700 ? c : "fn"
+            let shown = c == "\u{7f}" ? "⌫" : (c.unicodeScalars.first?.value ?? 0) < 0xF700 ? c : "fn"
             keyLog.append("\(shown)\(f.contains(.shift) ? "⇧" : "")\(f.contains(.command) ? "⌘" : "")→\(got.map(String.init) ?? "-")")
             check(got == want.map { Commands.id($0) }, "key \(c) \(f.rawValue): command \(got.map(String.init) ?? "none"), expected \(want.map { String(Commands.id($0)) } ?? "none")")
         }
@@ -318,6 +410,7 @@ import LeanPdfC
             check(PageKeys.scroll(for: ss).map { $0 == (0, -1, true) } == true, "shift-space scrolls a view up")
             check(PageKeys.scroll(for: dn).map { $0 == (0, 1, false) } == true, "down arrow scrolls a line")
         }
+        deleteKeyBasics()
         // Through the canvas: a key runs the command callback.
         var ran: [Int] = []
         pv.canvas.onKeyCommand = { ran.append($0); return true }

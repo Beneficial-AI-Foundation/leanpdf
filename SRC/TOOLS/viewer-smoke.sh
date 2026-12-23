@@ -41,7 +41,8 @@
 #      Don't Save leaves the file untouched, Save saves) (9.r2); then (LEANPDF_VIEWER_SMOKE_MODE=edit on a copy of the
 #      result) saved marks recoloured, deleted, commented and edited, saved, reopened, and a
 #      third revision on top; qpdf --check, prefixes, no duplicate ids, mutool shows the new
-#      colour and not the deleted highlight (9.5g);
+#      colour and not the deleted highlight (9.5g); note icons at the end of their text, and
+#      those of earlier files (28.8);
 #   1j''. XFDF (LEANPDF_VIEWER_SMOKE_MODE=xfdf) on a copy of the text PDF: highlight + comment +
 #      note, File → Export annotations… (the comment as <contents> inside the <highlight>),
 #      every mark deleted, import brings them back (pixels, texts, status counts), re-import
@@ -51,7 +52,8 @@
 #      text box placed, typed, edited (double click), recoloured and resized from the pop-over;
 #      two strokes drawn as one drawing; saved and reopened (read back, painted by the
 #      renderer); the text box moved by dragging and saved; both deleted and saved; qpdf
-#      --check, prefixes, mutool shows the text and the strokes (9.9);
+#      --check, prefixes, mutool shows the text and the strokes (9.9); a change of the pen
+#      leaves every drawing as it was, the next stroke is a new mark (28.3);
 #   1k. view modes (LEANPDF_VIEWER_SMOKE_MODE=modes) on a generated three-page text PDF, each mode
 #      chosen through the View menu: continuous (three page frames, the wheel scrolls the
 #      document and the page field follows 1, 2, 3, a highlight on page 2, a search hit on page
@@ -140,6 +142,8 @@
 #      (each equal to the core's region render, the highlight composited per tile), scrolling
 #      brings new tiles, two tiled pages in one view stay within the photo pool, 100 % leaves
 #      no tile behind (issue #38).
+#   28.18. external links (LEANPDF_VIEWER_SMOKE_MODE=links): the dialog, and what is opened, with a
+#      stand-in for the browser (LEANPDF_SMOKE_OPENER); no run opens a real address.
 # Uses $DISPLAY when an X server answers there, else `xvfb-run -a`; on macOS the viewer runs
 # natively on Tk Aqua (task 10.11, SRC/DOC/viewer.md "Smoke test on macOS"). Ends with a summary of
 # the cases passed / skipped / failed. Exit 0 on success.
@@ -600,7 +604,7 @@ want = {
     "page-after-forward": "3",
     "page-after-back2": "1",
     "cursor-uri": "hand2",
-    "status-hover-uri": "external link (click to copy the address): " + uri,
+    "status-hover-uri": "external link (click to see the address): " + uri,
     "page-after-uri": "1",
     "page-after-outline-section": "2",
     "title-after-outline-section": "nav.pdf - page ii (2/3) - LeanPDF",
@@ -1065,7 +1069,36 @@ case_begin "1j' edit"
 # with its id); a second round (blue, comment deleted) adds a third revision on top (3 marks).
 # Externally: qpdf --check, each revision a byte prefix of the next, no duplicate ids, and
 # mutool draws "world" in the new colour and "safe" without a highlight.
+# Then the place of note icons (task 28.8, D28 (4), D29; `noteIcons` and `earlyIcons` in
+# Smoke/Save.lean) on icons.pdf, with text boxes 18, 12 and 9 units high: each icon on
+# the upper-right corner of its text, 14, 9.6 and 8 units; an anchor of three lines; two
+# notes ending at one place; the Tk items and a click per icon; all at 100 % and 125 %, before
+# Save As and after the reopen; files with the icon places of before D26 (20 units), of the
+# margin of D26 (14 units) and with a dragged icon. Externally: qpdf --check on the saved files.
 mkdir -p "$work/edit" "$work/out-edit"
+python3 -I -c '
+import sys
+c = (b"BT /F1 18 Tf 72 700 Td (Hello safe world) Tj ET\n"
+     b"BT /F1 12 Tf 72 640 Td (Small print starts on this line) Tj "
+     b"0 -15 Td (runs on over a second one) Tj 0 -15 Td (and ends here after three) Tj ET\n"
+     b"BT /F1 9 Tf 72 560 Td (Tiny words too) Tj ET\n")
+objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(c) + c + b"endstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
+out = bytearray(b"%PDF-1.4\n")
+offs = []
+for i, body in enumerate(objs, start=1):
+    offs.append(len(out))
+    out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+x = len(out)
+out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+open(sys.argv[1], "wb").write(out)
+' "$work/out-edit/icons.pdf"
 cp "$work/save/text.pdf" "$work/edit/text-annotated.pdf"
 cp "$work/save/text.pdf" "$work/out-edit/before.pdf"
 LEANPDF_SUBST_FONTS=0 LEANPDF_VIEWER_SMOKE_MODE=edit run_viewer "$work/out-edit" "$work/edit/text-annotated.pdf"
@@ -1085,7 +1118,11 @@ want = {
     "after-world": "(some green) " + green,
     "after-safe": "true true",
     "after-comment": "true true true",
-    "margin-notes": "true true true true true true",
+    "icon-end": "ok", "icon-lines": "ok", "icon-pair": "ok", "icon-items": "ok",
+    "icon-click": "ok", "icon-reopened": "ok",
+    "icon-before-d26-open": "ok", "icon-before-d26-saved": "ok",
+    "icon-margin-open": "ok", "icon-margin-saved": "ok",
+    "icon-dragged-open": "ok", "icon-dragged-saved": "ok",
     "after-note": "true",
     "file-marks1": "4 4",
     "third": "3 false (some blue) true " + blue,
@@ -1095,7 +1132,7 @@ errs = ["edit %s: %r, expected %r" % (k, v.get(k), w) for k, w in want.items() i
 for e in errs: print("FAIL: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$work/out-edit/edit.txt" || fail=1
-for f in "$work/out-edit/edit1.pdf" "$work/edit/text-annotated.pdf"; do
+for f in "$work/out-edit/edit1.pdf" "$work/edit/text-annotated.pdf" "$work"/out-edit/icons-*saved.pdf; do
   if command -v qpdf >/dev/null 2>&1; then
     qpdf --check "$f" >/dev/null 2>&1 || { echo "FAIL: qpdf --check $f" >&2; fail=1; }
   else echo "viewer-smoke: qpdf missing, check skipped"; fi
@@ -1230,6 +1267,10 @@ case_begin "1j''' editors"
 # Ctrl+S (Overwrite) writes into text.pdf and reopens it (both marks read back exactly, drawn by the
 # renderer: text pixels, a blue stroke pixel); the text box dragged 50 units right, saved;
 # Delete and the drawing's bubble Delete remove both, saved (none left, white paper).
+# Then the pen (task 28.3, D28 (1)): a change of colour, thickness or opacity in the Draw
+# pop-over changes no drawing, keeps the selection and adds no undo step, and the next stroke is
+# a mark of its own; strokes with unchanged settings join; also after Draw off and on, with an
+# older drawing selected and for drawings saved in the file.
 # Externally: qpdf --check, the original a prefix of the first save and that of the final
 # file, and mutool draws the red text and the blue strokes of the first save.
 mkdir -p "$work/editors" "$work/out-editors"
@@ -1239,6 +1280,11 @@ cat "$work/out-editors/editors.txt"
 python3 -I -c '
 import sys
 v = dict(l.split(": ", 1) for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if ": " in l)
+kept = " marks=true selected=true undo=true dirty=true"
+inks = ["2 [3, 3] 4 100 #0060DF", "1 [3] 4 100 #D70022", "1 [3] 8 100 #D70022",
+        "2 [3, 3] 8 50 #D70022", "1 [3] 3 100 #058B00", "1 [3] 6 75 #D76E00"]
+def pens(n, depth):
+    return " | ".join("ink " + d for d in inks[:n]) + " depth=%d" % depth
 want = {
     "text-mode": "true 1 normal", "editor-open": "1 true", "edit-open": "true",
     "draw-mode": "true 1 normal", "drawn": "2 ink 2 [5, 4] 4 100 #0060DF 2",
@@ -1248,6 +1294,16 @@ want = {
     "text-selected": "true (some true)", "ink-selected": "true (some true)",
     "deleted": "0 true true", "deleted-saved": "0 false 0 0",
     "after-delete-pixels": "0 255 255 255",
+    # task 28.3 (D28 (1)): the pen settings change no drawing and add no undo step
+    "pen-start": "4 100 #0060DF", "pen-same": pens(1, 2), "pen-colour": "4 100 #D70022" + kept,
+    "pen-colour-stroke": pens(2, 3), "pen-thick": "8 100 #D70022" + kept,
+    "pen-thick-stroke": pens(3, 4), "pen-opacity": "8 50 #D70022" + kept,
+    "pen-opacity-stroke": pens(4, 6), "pen-off-on": "3 100 #058B00" + kept,
+    "pen-off-on-stroke": pens(5, 7), "pen-older-selected": "true",
+    "pen-older": "6 75 #D76E00" + kept, "pen-older-stroke": pens(6, 8),
+    "pen-saved": pens(6, 0) + " 6 6 6", "pen-saved-selected": "true",
+    "pen-saved-change": "2 50 #8000D7" + kept,
+    "pen-saved-stroke": "ink 1 [3] 2 50 #8000D7 depth=1 7 true", "pen-undo": "true false depth=0",
 }
 # task 9.r5: without a substitute Helvetica the saved free text is drawn on the canvas
 if v.get("subst") != "true": want["canvas-after-save"] = "1 0"
@@ -1392,6 +1448,11 @@ case_begin "1l lockdown"
 #     Task 17.6, the belt: after start-up the interpreter has no `socket`, `exec` or `send`
 #     (with the drive hook only `send` is left), still has `open` and `file`, and on X11 Tk's
 #     own file dialog, scripted, returns the opened document (`dialog-pick`).
+#     Task 28.c11: on macOS a send needs the user's permission for this copy of viewer-test (System
+#     Settings, Privacy & Security, Automation), and the first one shows a question on the user's
+#     screen. A background run never causes that question: the control first asks macOS whether the
+#     permission is there (ae-permission.py) and is skipped when it is not.
+#     LEANPDF_SMOKE_FOREGROUND=1 sends anyway, so that the user can answer.
 lockwish=""
 for w in wish9.0 wish; do
   if command -v "$w" >/dev/null; then lockwish="$w"; break; fi
@@ -1400,6 +1461,23 @@ if [ -z "$lockwish" ]; then
   echo "viewer-smoke: wish missing, lockdown case skipped"
   skip_case "19.m5 open transitions" "wish missing"
 else
+  # ae-permission.py PID: whether this program may send Tcl scripts (the Apple event misc/dosc) to
+  # the process PID: 0 yes, -1743 the user refused, -1744 macOS would have to ask. Never asks.
+  cat > "$work/ae-permission.py" <<'PY'
+import ctypes, sys
+code = lambda s: int.from_bytes(s, "big")
+lib = ctypes.CDLL("/System/Library/Frameworks/CoreServices.framework/CoreServices")
+u32, ptr = ctypes.c_uint32, ctypes.c_void_p
+lib.AECreateDesc.argtypes = [u32, ptr, ctypes.c_long, ptr]
+lib.AECreateDesc.restype = ctypes.c_int16
+ask = lib.AEDeterminePermissionToAutomateTarget
+ask.argtypes = [ptr, u32, u32, ctypes.c_ubyte]
+ask.restype = ctypes.c_int32
+target = ctypes.create_string_buffer(16)  # an AEDesc (12 bytes)
+pid = ctypes.c_int32(int(sys.argv[1]))
+if lib.AECreateDesc(code(b"kpid"), ctypes.byref(pid), 4, target) != 0: sys.exit("no address for the process")
+print(ask(target, code(b"misc"), code(b"dosc"), 0))
+PY
   cat > "$work/attacker.tcl" <<'TCL'
 wm withdraw .
 lassign $argv dir plat
@@ -1463,7 +1541,16 @@ proc checkTransitions {viewer dir log} {
     }
   }
 }
-if {$vname ne ""} {
+set permission 0
+if {$vname ne "" && $plat eq "aqua"} {
+  if {[catch {exec python3 -I [file dirname [info script]]/ae-permission.py [lindex [split $vname -] end]} permission]} {
+    set permission "unknown: [string map {\n { }} $permission]"
+  }
+  puts $f "send-permission: $permission"
+}
+if {$permission in {-1743 -1744} && !([info exists env(LEANPDF_SMOKE_FOREGROUND)] && $env(LEANPDF_SMOKE_FOREGROUND) eq "1")} {
+  # No send: it would show a question on the user's screen, or the user has refused.
+} elseif {$vname ne ""} {
   set t1 [clock milliseconds]
   set code [catch {send -async $vname "close \[open $dir/sent w\]; set ::leanpdf::lockSent 1"} r]
   puts $f "send-async $vname: $code $r"
@@ -1613,11 +1700,15 @@ sys.exit(1 if errs else 0)
     || { echo "FAIL: with LEANPDF_VIEWER_DRIVE=1 the belt did not keep exactly send" >&2; fail=1; }
   [ ! -f "$work/out-drive/xhost.txt" ] || sed 's/^/xhost: /' "$work/out-drive/xhost.txt"
   if ! grep -q '^sends-ok: [1-9]' "$work/out-drive/attack.txt" 2>/dev/null; then
-    # The control failed. If Tk Aqua cannot deliver a send between two plain wish processes
+    # The control failed, or macOS has no permission for it (send-permission, above).
+    # If Tk Aqua cannot deliver a send between two plain wish processes
     # either (task 10.19: AppleEvents are not dispatched in a session with a locked screen),
     # the control is inconclusive in this session: skipped, not failed. Any other failure
     # stays one.
-    if [ "$platform" = aqua ] && ! aqua_send_works; then
+    if [ "$platform" = aqua ] && [ "${LEANPDF_SMOKE_FOREGROUND:-}" != 1 ] \
+        && grep -qxE 'send-permission: -174[34]' "$work/out-drive/attack.txt" 2>/dev/null; then
+      skip_case "1l drive control" "macOS has no permission to send to this copy of viewer-test; LEANPDF_SMOKE_FOREGROUND=1 lets it ask the user"
+    elif [ "$platform" = aqua ] && ! aqua_send_works; then
       skip_case "1l drive control" "Tk Aqua send does not deliver between two plain wish processes in this session (locked screen?)"
     else
       echo "FAIL: with LEANPDF_VIEWER_DRIVE=1 send does not reach the viewer" >&2; fail=1
@@ -1888,8 +1979,10 @@ case_begin "1o wheelflow"
 #     (or the last page) without going back; the longest run of events that move nothing is at
 #     most the page-turn push (a quarter view of trackpad travel on a page that fits, a notch
 #     for the wheel) and zero in the vertical modes; no step jumps further than one event plus
-#     the push carried onto a new page. Every burst
-#     stops after 300 events that move nothing or 8 s, the run (150 s timeout) after 140 s with an `error:`
+#     the push carried onto a new page. Last (28.22), in the page and the vertical scroll mode at
+#     400 % with the sidebar open: the canvas starts right of the sidebar, both edges of the page can
+#     be scrolled into view, and one <TouchpadScroll> with both deltas moves both axes. Every burst
+#     stops after 300 events that move nothing or 20 s, the run (150 s timeout) after 140 s with an `error:`
 #     line; the viewer writes wheelflow.txt line by line and prints `wheelflow-progress:`
 #     lines, and a failed run shows what it wrote and the end of its trace.
 wheelflow_case() {  # wheelflow_case NAME PDF
@@ -1927,6 +2020,15 @@ for l in lines:
     if int(f["max-step"]) > step_max: errs.append("%s jumped %s px (max %d)" % (label, f["max-step"], step_max))
     print("wheelflow %s: %s" % (name, l))
 if seen != 10: errs.append("expected 10 bursts, got %d (%r)" % (seen, lines[:3]))
+for label in ("single", "continuous"):
+    l = v.get("area-" + label, "")
+    print("wheelflow %s: area-%s: %s" % (name, label, l))
+    f = {k: int(x) for k, x in (t.split("=", 1) for t in l.split())}
+    if not f: errs.append("no line area-%s" % label); continue
+    if f["sidebar"] != 1 or f["beside"] < 0: errs.append("%s: the page area is not beside the sidebar: %s" % (label, l))
+    if f["page"] <= f["view"]: errs.append("%s: the page is not wider than its area at 400 %%: %s" % (label, l))
+    if f["left"] < 1 or f["right"] < 1: errs.append("%s: an edge of the page cannot be reached: %s" % (label, l))
+    if abs(f["dx"] - 30) > 1 or abs(f["dy"] - 20) > 1: errs.append("%s: a diagonal gesture of 30 x 20 px moved the view by %d x %d" % (label, f["dx"], f["dy"]))
 for e in errs: print("FAIL: wheelflow %s: %s" % (name, e), file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$1" "$d/wheelflow.txt" || fail=1
@@ -2864,7 +2966,10 @@ case_begin "1x undo"
 # highlight is deleted with Delete and restored with Ctrl+Z (clean again, drawn from the
 # file), then recoloured green and saved: the file holds both marks; with the highlight
 # selected, Backspace and Delete typed into the find entry and a note popup edit their text
-# (marks and page unchanged). Clicks carry -time and take `world`'s position from the current
+# (marks and page unchanged). Task 28.6: Delete and Backspace delete the note whose popup is
+# open and not in edit mode (n: a point note, c: the comment of the highlight h), typed in the
+# popup or in the main window, and undo restores it; repeats of the key delete no other mark;
+# in edit mode, the page field and the free-text box they edit text. Clicks carry -time and take `world`'s position from the current
 # view each time (task 10.14: on Aqua untimed clicks were double clicks selecting the word, so
 # the note became the highlight's comment and went with it). Externally: qpdf --check.
 mkdir -p "$work/undo" "$work/out-undo"
@@ -2901,6 +3006,21 @@ want = {
     "note-keys": "fst 2 true",
     "note-far": "true point false",
     "note-inside": "quads false",
+    "popup-open-Delete": "disabled-n nch sel=n",
+    "popup-Delete": "closed ch sel=- note deleted",
+    "popup-undo-Delete": "nch sel=- first",
+    "popup-open-BackSpace": "disabled-n nch sel=n",
+    "popup-BackSpace": "closed ch sel=- note deleted",
+    "popup-undo-BackSpace": "nch sel=- first",
+    "edit-Delete": "fist normal-n nch sel=n",
+    "edit-BackSpace": "fst normal-n nch sel=n",
+    "edit-main": "fst normal-n nch sel=n",
+    "comment-Delete.c": "disabled-c nch sel=h | closed nh sel=- | nh sel=-",
+    "comment-BackSpace.c": "disabled-c nch sel=h | closed nh sel=- | nh sel=-",
+    "comment-Delete.note.b.edit": "disabled-c nch sel=h | closed nh sel=- | nh sel=-",
+    "comment-BackSpace.note.b.edit": "disabled-c nch sel=h | closed nh sel=- | nh sel=-",
+    "page-keys": "14 nch sel=h",
+    "box-keys": "ad nch sel=h mapped=1",
 }
 errs = ["undo %s: %r, expected %r" % (k, v.get(k), w) for k, w in want.items() if v.get(k) != w]
 for e in errs: print("FAIL: " + e, file=sys.stderr)
@@ -3372,7 +3492,8 @@ case_begin "17.4a shipped viewer"
 #     Task 17.6: nor the C shim's macOS background-mode variables (`viewer-test` sets the
 #     shim's options through `leanpdf_tk_test_options`; the shim reads no environment).
 for v in LEANPDF_VIEWER_SMOKE LEANPDF_VIEWER_DRIVE LEANPDF_VIEWER_SHOT LEANPDF_VIEWER_PLATFORM \
-    LEANPDF_WORKER_DEADLINE_MS LEANPDF_SMOKE_FOREGROUND LEANPDF_SMOKE_TRACE_ACTIVATION; do
+    LEANPDF_WORKER_DEADLINE_MS LEANPDF_SMOKE_FOREGROUND LEANPDF_SMOKE_TRACE_ACTIVATION \
+    LEANPDF_SMOKE_OPENER opener-fails; do
   n="$(LC_ALL=C grep -a -c "$v" "$shipped" || true)"
   echo "shipped viewer: $v: $n"
   [ "$n" = 0 ] || { echo "FAIL: the shipped viewer contains $v" >&2; fail=1; }
@@ -3455,6 +3576,155 @@ print("files touched: %d startup fonts, %d entries after the save" % (nf, len(r2
 for e in errs: print("FAIL: files touched: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$work/out-files/files.txt" || fail=1
+
+case_begin "28.15/28.16 dropped files"
+# 28.15, 28.16. Files dropped on the window (LEANPDF_VIEWER_SMOKE_MODE=drop,
+#     `Viewer.Smoke.smokeDrop`), through the shim's test hook: the queue (a path, a URI list with a
+#     comment and entries that name no local file, a new drop replacing the old, the bounds; on
+#     macOS `::tk::mac::OpenDocument`); then the viewer: which file opens, the refusals with their
+#     words, unsaved marks (Cancel, Don't Save, Save), text being typed in a text box or a note
+#     (also for File > Open, Close, Quit, Save, Save As and the export: 28.c6), and drops while a dialog is up. The run writes `ok NAME` or
+#     `FAIL NAME: DETAIL` for each check into drop.txt.
+#     On X11 then real drags by another client of the display (SRC/TOOLS/xdnd-source.py): text is
+#     not accepted; a list among three and among five types opens its first PDF; a list over the
+#     bound and one without a PDF are refused; a source that is gone ends neither the viewer nor
+#     the open document.
+drop_out="$work/out-drop"
+mkdir -p "$drop_out"
+python3 -I "$here/viewer-smoke-pdf.py" "$drop_out/doc.pdf"
+if [ "$platform" = aqua ]; then
+  viewer_timeout=120 LEANPDF_VIEWER_SMOKE_MODE=drop run_viewer "$drop_out" "$drop_out/doc.pdf" \
+    || { echo "FAIL: drop run failed" >&2; fail=1; }
+else
+  cp "$drop_out/doc.pdf" "$drop_out/x one.pdf"
+  cp "$drop_out/doc.pdf" "$drop_out/x two.PDF"
+  printf 'file://%s/x%%20one.pdf\r\nfile://%s/x%%20two.PDF\r\n' "$drop_out" "$drop_out" > "$drop_out/two.uris"
+  printf 'file://%s/x%%20two.PDF\n' "$drop_out" > "$drop_out/five.uris"
+  printf 'file://%s/none.txt\r\n' "$drop_out" > "$drop_out/text.uris"
+  printf 'file://%s/doc.pdf\r\n' "$drop_out" > "$drop_out/doc.uris"
+  python3 -I -c 'print("file:///a.pdf\n" * 10001)' > "$drop_out/many.uris"
+  # The viewer writes one line COUNT|FILE|STATUS every 100 ms into `seen`. `expect WHAT PATTERN`
+  # waits (at most 20 s) until that line matches the extended regular expression.
+  LEANPDF_VIEWER_VIEW=single LEANPDF_VIEWER_SMOKE="$drop_out" LEANPDF_VIEWER_SMOKE_MODE=drop \
+    timeout 240 "${wrap[@]}" bash -c '
+      "$1" "$2/doc.pdf" & v=$!
+      for _ in $(seq 1200); do [ -e "$2/up" ] && break; kill -0 $v 2>/dev/null || break; sleep 0.1; done
+      src="$3/xdnd-source.py"
+      drag() { echo "== $1"; python3 -I -u "$src" "$@" 2>&1 || echo "exit $?"; }
+      expect() {
+        local what="$1" want="$2" l="" i
+        for i in $(seq 200); do
+          l="$(cat "$d/seen" 2>/dev/null)"
+          if printf "%s\n" "$l" | grep -qE "$want"; then echo "ok $what" >> "$d/drags-seen.txt"; return; fi
+          sleep 0.1
+        done
+        echo "FAIL $what: the viewer shows \"$l\", want $want" >> "$d/drags-seen.txt"
+      }
+      # Five more lines of `seen`: the viewer lives and has answered every event before them.
+      alive() {
+        local n; n="$(cut -d "|" -f 1 "$d/seen" 2>/dev/null)"; n=${n:-0}
+        for _ in $(seq 200); do
+          [ "$(cut -d "|" -f 1 "$d/seen" 2>/dev/null || echo 0)" -ge $((n + 5)) ] 2>/dev/null && return
+          sleep 0.1
+        done
+        echo "FAIL $1: the viewer does not go on" >> "$d/drags-seen.txt"
+      }
+      d="$2"
+      { alive start
+        drag text; alive text; expect "drag of text: the document stays" "^[0-9]+[|]doc[.]pdf[|]"
+        drag uris "$d/two.uris"
+        expect "drag of two PDFs: the first opens" "^[0-9]+[|]x one[.]pdf[|].*; opened x one[.]pdf; 1 other file ignored\$"
+        drag types "$d/five.uris"
+        expect "drag with five types: the PDF opens" "^[0-9]+[|]x two[.]PDF[|].*/x two[.]PDF: "
+        drag uris "$d/many.uris"
+        expect "too many files: refused" "^[0-9]+[|]x two[.]PDF[|]nothing could be opened: "
+        drag uris "$d/text.uris"
+        expect "drag of a text file: refused" "^[0-9]+[|]x two[.]PDF[|]cannot open none[.]txt: not a PDF file\$"
+        drag gone; alive gone; expect "source gone: the document stays" "^[0-9]+[|]x two[.]PDF[|]"
+        drag uris "$d/doc.uris"
+        expect "a drag afterwards opens" "^[0-9]+[|]doc[.]pdf[|].*/doc[.]pdf: "; } > "$d/drags.txt"
+      : > "$d/dragged"
+      wait $v' _ "$viewer" "$drop_out" "$here" > "$drop_out/log" 2>&1 \
+    || { echo "FAIL: drop run failed" >&2; fail=1; }
+  cat "$drop_out/log" "$drop_out/drags.txt" "$drop_out/drags-seen.txt" || fail=1
+  grep 'Tcl error' "$drop_out/log" >> "$tcl_log" || true
+fi
+python3 -I -c '
+import sys
+d, platform = sys.argv[1], sys.argv[2]
+def read(n):
+    try: return open(d + "/" + n, encoding="utf-8").read()
+    except OSError: return ""
+got = read("drop.txt").splitlines()
+errs = [l for l in got if not l.startswith("ok ") and l != "done"]
+n = sum(l.startswith("ok ") for l in got)
+if got[-1:] != ["done"]: errs.append("the run did not reach its end; last lines: %r" % got[-2:])
+if platform != "aqua":
+    ok = "version 5\nstatus 1 copy\nasked text/uri-list\nfinished 1\n"
+    uris = "== uris\n" + ok
+    drags = ("== text\nversion 5\nstatus 0\n" + uris + "== types\n" + ok
+             + uris.replace("finished 1", "finished 0") + uris + "== gone\nversion 5\ngone\n" + uris)
+    if read("drags.txt") != drags: errs.append("drags.txt is\n%swant\n%s" % (read("drags.txt"), drags))
+    seen = read("drags-seen.txt").splitlines()
+    errs += [l for l in seen if not l.startswith("ok ")]
+    if len(seen) != 7: errs.append("%d checks of the drags, want 7" % len(seen))
+print("dropped files: %d checks passed" % n)
+for e in errs: print("FAIL: dropped files: " + e, file=sys.stderr)
+sys.exit(1 if errs else 0)
+' "$drop_out" "$platform" || fail=1
+
+case_begin "28.18 external links"
+# 28.18. The External link dialog (LEANPDF_VIEWER_SMOKE_MODE=links, `Viewer.Smoke.smokeLinks`) on a
+#     document the run makes itself: Cancel, Return, Escape, closing and Copy open nothing; Open in
+#     Browser starts the opener once with exactly the shown address; no such button for a `file:`
+#     address or one with a quote or a backslash; a long address can be read to its end; an opener
+#     that fails, is missing or runs on. The opener is always a stand-in, never a browser:
+#     `viewer-test` starts only the program LEANPDF_SMOKE_OPENER names, and nothing without it.
+#     The stand-in also reports what it got from the viewer besides its argument.
+links_out="$work/out-links"
+mkdir -p "$links_out"
+python3 -I "$here/viewer-smoke-pdf.py" "$links_out/doc.pdf"
+printf '#!%s -I\n' "$(command -v python3)" > "$links_out/opener"
+cat >> "$links_out/opener" <<'EOF'
+import os, stat, sys, time
+d = os.environ["LEANPDF_VIEWER_SMOKE"]
+def pipes():
+    out = []
+    for fd in range(3, 256):
+        try: m = os.fstat(fd).st_mode
+        except OSError: continue
+        if stat.S_ISFIFO(m) or stat.S_ISSOCK(m): out.append(fd)
+    return out
+null = os.stat(os.devnull).st_rdev
+std = [stat.S_ISCHR(os.fstat(i).st_mode) and os.fstat(i).st_rdev == null for i in range(3)]
+with open(d + "/got", "a") as f:
+    print("null", all(std), "session", os.getsid(0) == os.getpid(), "cwd", os.getcwd(), "pipes", pipes(), file=f)
+with open(d + "/pids", "a") as f: print(os.getpid(), file=f)
+with open(d + "/opened.txt", "a") as f: print(len(sys.argv) - 1, *sys.argv[1:2], file=f)
+if "opener-fails" in sys.argv[1]: sys.exit(3)
+if "opener-hangs" in sys.argv[1]: time.sleep(6)
+EOF
+chmod +x "$links_out/opener"
+LEANPDF_SMOKE_OPENER="$links_out/opener" viewer_timeout=120 LEANPDF_VIEWER_SMOKE_MODE=links \
+  run_viewer "$links_out" "$links_out/doc.pdf" || { echo "FAIL: links run failed" >&2; fail=1; }
+python3 -I -c '
+import sys
+d = sys.argv[1]
+def read(n):
+    try: return open(d + "/" + n, encoding="utf-8").read().splitlines()
+    except OSError: return []
+got = read("links.txt")
+errs = [l for l in got if not l.startswith("ok ") and l != "done"]
+if got[-1:] != ["done"]: errs.append("the run did not reach its end; last lines: %r" % got[-2:])
+if len(got) < 90: errs.append("only %d lines" % len(got))
+want = "null True session True cwd / pipes []"
+child = read("got")
+if len(child) != 6: errs.append("the opener ran %d times, want 6" % len(child))
+errs += ["the opener got: %s; want: %s" % (l, want) for l in child if l != want]
+print("external links: %d checks passed" % sum(l.startswith("ok ") for l in got))
+for e in errs: print("FAIL: external links: " + e, file=sys.stderr)
+sys.exit(1 if errs else 0)
+' "$links_out" || fail=1
 
 case_begin "17.4b zero refusals"
 # 17.4b. The viewer runs as an `App` program through the interpreter's reference monitor

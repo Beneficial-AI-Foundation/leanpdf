@@ -1,6 +1,7 @@
 // AppDelegate.swift — application life cycle: menubar, the document window, files from Finder
 // and `open -a`, About and Quit (task 11.3b); the unsaved-marks question before quitting and
-// before opening another file (task 11.3e2). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §2
+// before opening another file (task 11.3e2); files from Finder and the Dock icon by the rules of a
+// drop (task 28.13). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §2
 // (application menu, NSOpenPanel, the bundle's open-with).
 
 import AppKit
@@ -16,6 +17,10 @@ import LeanPdfC
     private var launched = false
     private var pending: [URL] = []
     private let initialPath: String?
+    /// Brings a document window to the front (the self-test, which shows none, replaces it).
+    var present: (DocumentWindowController) -> Void = { $0.showWindow(nil) }
+    /// Tells AppKit whether to quit after the questions (the self-test replaces it).
+    var replyToQuit: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
 
     init(initialPath: String?) {
         self.initialPath = initialPath
@@ -34,11 +39,18 @@ import LeanPdfC
             Sheets.error("LeanPDF cannot render documents", detail: problem, on: nil)
         }
         let wc = ensureWindow()
-        wc.showWindow(nil)
+        present(wc)
         NSApp.activate()
+        finishLaunch(wc)
+    }
+
+    /// The end of the launch: `wc` is the document window, and what the app was started with opens
+    /// in it, else the open panel asks.
+    func finishLaunch(_ wc: DocumentWindowController) {
+        controller = wc
         launched = true
-        if let url = pending.first {
-            wc.open(url)
+        if !pending.isEmpty {
+            wc.openFiles(pending, dropped: false)
         } else if let path = initialPath {
             wc.open(URL(fileURLWithPath: path))
         } else {
@@ -47,35 +59,40 @@ import LeanPdfC
         pending = []
     }
 
-    /// Files from Finder, the Dock or `open -a LeanPDF FILE` (one window: the first file).
+    /// Files from Finder, the Dock or `open -a LeanPDF FILE` (one window: one file), by the rules
+    /// of a drop on the window (DocumentWindowController.openFiles, D28 (3)) with two differences:
+    /// a file without a `.pdf` name opens when there is no other, and an open sheet (the open panel
+    /// of an empty window) does not refuse them.
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let url = urls.first else { return }
+        guard !urls.isEmpty else { return }
         if !launched {
             pending = urls
             return
         }
         let wc = ensureWindow()
-        if wc.pdf?.url.standardizedFileURL != url.standardizedFileURL { wc.open(url) }
-        wc.showWindow(nil)
+        wc.openFiles(urls, dropped: false)
+        present(wc)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     /// ⌘Q with unsaved marks: each document window asks Save / Don't Save / Cancel in turn
-    /// (Viewer: confirmDiscard "quitting"); Cancel, or a failed save, keeps the app running.
+    /// (Viewer: confirmDiscard "quitting"); Cancel, or a failed save, keeps the app running. Text
+    /// being typed becomes a mark first, so that it is asked about.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        controller?.settleEdits()
         let windows = [controller].compactMap { $0 }.filter { $0.window != nil && $0.pages.marks.dirty }
         guard !windows.isEmpty else { return .terminateNow }
-        Self.askInTurn(windows[...]) { go in NSApp.reply(toApplicationShouldTerminate: go) }
+        askInTurn(windows[...]) { [weak self] go in self?.replyToQuit(go) }
         return .terminateLater
     }
 
     /// Asks each window in turn; stops at the first that does not go on.
-    private static func askInTurn(_ ws: ArraySlice<DocumentWindowController>, done: @escaping @MainActor (Bool) -> Void) {
+    private func askInTurn(_ ws: ArraySlice<DocumentWindowController>, done: @escaping @MainActor (Bool) -> Void) {
         guard let first = ws.first else { done(true); return }
-        first.showWindow(nil)
-        first.confirmQuit { go in
-            if go { askInTurn(ws.dropFirst(), done: done) } else { done(false) }
+        present(first)
+        first.confirmQuit { [weak self] go in
+            if go, let self { self.askInTurn(ws.dropFirst(), done: done) } else { done(false) }
         }
     }
 
@@ -91,8 +108,9 @@ import LeanPdfC
         switch cmd {
         case Commands.id(LEANPDF_CMD_OPEN_FILE):
             let wc = ensureWindow()
-            wc.showWindow(nil)
+            present(wc)
             // The unsaved-marks question comes before the panel (Viewer.openDialog).
+            wc.settleEdits()
             wc.saver.confirmDiscard("opening another file") { [weak wc] go in
                 guard go, let wc else { return }
                 Sheets.openPDF(on: wc.window) { [weak wc] url in wc?.openConfirmed(url) }

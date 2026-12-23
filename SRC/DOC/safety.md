@@ -12,7 +12,7 @@ review of commit `1c7927a`. Revised 2026-12-14 (ledger Phase 22) after the spec 
 reverse-Lamport review of commit `507d955`: every claim is reduced to what its theorem says, and
 each gap is listed under "Close the stated proof gaps" (§5) with the statement that would close
 it ([review-2-statements.md](review-2-statements.md)). Phase 19 updated the evidence for the
-[42 primary specs](../../specs.csv) and the three-library layout on 2026-12-15.
+[43 primary specs](../../specs.csv) and the three-library layout on 2026-12-15.
 
 ## 1. The threat
 
@@ -32,7 +32,8 @@ No JavaScript, no AcroForm/XFA forms, no launch actions or `GoToR`, no embedded-
 execution, no multimedia/3D, no network access ([Plan.md](Plan.md) §1). Most historical
 PDF exploit chains need one of these; here there is nothing to exploit.
 The bib-lean integration (a loopback HTTP client) was removed on 2026-12-10 (task 17.10, out of
-scope): the viewer opens no network connection.
+scope): the viewer opens no network connection. A web address the user confirms goes to the web
+browser, another program, which connects itself (§2.6).
 
 ### 2.2 Prove the rest
 
@@ -166,8 +167,9 @@ Under `SRC/LEAN`, the strict rules cover `CODE/LeanPdf/{Core,Quarantine}`,
   `repaired := true`.
 * **The shell is thin and outside the TCB for document data**: Tk UI code makes no parsing
   decisions; its Tk-free logic modules carry `#guard`s and theorems (e.g. the proven
-  injection-free `Tcl.quote`, so no document data is ever spliced into script text; URI
-  links are never auto-opened and are displayed as proven-printable ASCII). Every constant
+  injection-free `Tcl.quote`, so no document data is ever spliced into script text; an
+  external address is displayed as proven-printable ASCII and goes to the web browser only after
+  the user confirms it, §2.6). Every constant
   Tcl script and command the viewer defines passes the reference monitor's Tcl check (no
   `socket`, `open`, `exec`, `file` or `send` as a Tcl word: `#guard`s in `Menu`/`Viewer`,
   task 17.6), and as a belt the Tk shim deletes `exec`, `socket` and `send` right after Tk
@@ -396,27 +398,34 @@ therefore for ours. Each claim is labelled with the level at which it holds.
 | Claim | Level | Where |
 |---|---|---|
 | No operation is labelled as a camera, microphone or network operation: `Capability` has `.camera`, `.microphone` and `.network`, and the label table `Op.cap` maps no `Op` to them. This is a marker of the design, not a proof about behaviour: the labels are written by hand, and neither the monitor nor the interpreter reads them. What each operation does rests on the hand-reviewed interpreter and the two scans below; for the `tcl` and `tclScript` operations (labelled `ui`) it rests on the Tcl word check and the deletion of Tcl's `socket` | **Proven** (labels only); behaviour: reviewed + CI-enforced | `no_camera`, `no_microphone`, `no_network` (`∀ o : Op α, o.cap ≠ …`) and the trace forms `no_*_trace` |
-| Every file operation in every reachable trace is justified by an earlier grant. A read needs a grant minted by the open or save dialog, a confirmation or a command-line grant, or is a startup-font read before startup ends. A write needs a writable grant (save dialog, overwrite confirmation, inspector output) or names a file directly inside an inspector output folder. A metadata query names a granted path, a resolved name returned earlier, or the folder of one. A command-line grant names only a command-line argument (or the part after `=` in one) or a value an earlier `getEnv` of an inspector output variable returned, and only the inspector's monitor configuration allows a writable one | **Proven** | `fs_ops_user_justified`, `cliGrant_named` |
+| Every file operation in every reachable trace is justified by an earlier grant. A read needs a grant minted by the open or save dialog, a file dropped on the window (read-only), a confirmation or a command-line grant, or is a startup-font read before startup ends. A write needs a writable grant (save dialog, overwrite confirmation, inspector output) or names a file directly inside an inspector output folder. A metadata query names a granted path, a resolved name returned earlier, or the folder of one. A command-line grant names only a command-line argument (or the part after `=` in one) or a value an earlier `getEnv` of an inspector output variable returned, and only the inspector's monitor configuration allows a writable one | **Proven** | `fs_ops_user_justified`, `cliGrant_named` |
 | There is no delete: the only file operations are read, write, create-folder, query and the startup font read. An atomic save's temp file is created, renamed and cleaned up inside the one write primitive | **Proven** | `fs_ops_covered` |
 | The files-touched list is complete. The monitor's log equals the trace's file projection (operations are logged when issued, so failed attempts appear), and the Tk panel's rows are formatted from that log; that Tk displays them is shell code | **Proven** (log, row formatting) | `filesTouched_eq_fsOps`, `filesTouched_log_unchanged`, `Menu.panel_eq_fsOps` |
 | No Tcl command the Lean side emits contains `socket`, `open`, `exec`, `file` or `send` as a word, and none uses a numeric escape to spell one. Every constant script the viewer defines passes this check by `#guard` | **Proven** (stream); `#guard` (scripts) | `tclStream_safe`, `tcl_words_checked`; `Menu.scriptPasses` |
 | The worker's serve loop, for every input, issues only stdin/stdout/stderr, clock and lifecycle operations. Before confinement it reads fonts, applies its fences and confines itself | **Proven** | `worker_ops_stdio_only`, `Startup.worker_program_ops` |
-| The only process the shipped executables `viewer`, `worker` and `inspect` can start is our own worker binary. Its path is fixed by the interpreter, not taken as an argument. (The macOS C API is different: `leanpdf_lean_doc_open_bytes`/`_open_file` start the worker at the path the C caller passes, or `worker` beside the running executable when it is empty; they are its only exports that may spawn, next row but one) | **Proven** (no other spawn `Op`) + interpreter | `Op.workerSpawn`; `Run.lean` |
+| The shipped executables `viewer`, `worker` and `inspect` can start two things: our own worker binary, whose path is fixed by the interpreter and not taken as an argument, and, only for a web address the user confirmed (next row), the system's opener: `/usr/bin/open` on macOS, the first `xdg-open` in the absolute folders of `PATH` on Linux, `ShellExecuteW` on Windows. The opener gets the address as one argument, without a shell. (The macOS C API is different: `leanpdf_lean_doc_open_bytes`/`_open_file` start the worker at the path the C caller passes, or `worker` beside the running executable when it is empty; they are its only exports that may spawn, see the row on `LeanPdfFfi`) | **Proven** (no other `Op` starts a process) + interpreter | `Op.workerSpawn`, `Op.openUri`; `Run.lean`, `Run/Tk.lean` (`systemOpener`) |
+| The Tk viewer hands an address to the web browser only when the External link dialog for exactly that address was answered Open in Browser earlier in the run. Each such answer allows at most one opening. The address starts with `http://` or `https://` (any case) and holds only visible ASCII characters. The answer is the model's record, not proof that a person clicked. That the dialog shows the address and that the browser gets it unchanged rests on the interpreter, the shim and Tk. What the browser does is outside the claim | **Proven** (in the model); no test opens a real browser | `web_address_confirmed`, `browser_ops_covered` (only `Op.openUri` has the capability `browser`) |
+| The macOS app hands an address to the browser only from its own External link dialog, for an address the core calls openable. `web_address_confirmed` does not cover this Swift code | **Checked, not proven**: `build.sh` fails when the sources use `NSWorkspace` or Launch Services outside the one call; the app self-test and the smoke session check every way out of the dialog, with a recorder in place of the browser | `WebOpener.open` in `SRC/NATIVE/macos/App/LinkController.swift`; `SRC/NATIVE/macos/build.sh`; `SRC/NATIVE/macos/App/SelfTestLinks.swift` |
 | No Lean code reachable in the executables `viewer`, `worker` and `inspect` (from `main`, the initialisers, closed terms using `unsafe*IO`, and `@[export]`s) performs raw effectful IO outside the interpreter modules `LeanPdf.Shell.Run*`. This covers the file system, processes, environment, stdio, clock, randomness, sockets and every `@[extern]`. The test executables and `extract` are not scanned | **CI-enforced** | `SRC/LEAN/TOOLS/capscan.lean`, run by `SRC/TOOLS/check-hygiene.sh`; the allowlist is empty; planted violations fail it |
-| Every `@[export]` of the macOS C API library `LeanPdfFfi` (lakefile `ffiModules`, linked into LeanPdf.app) reaches exactly the capability classes recorded for it, counting primitives inside `Run*` too. Only `open_bytes`/`open_file` reach files, environment, the executable's own path and spawning (plus stderr and the clock); `test_render` (tests only) the font search; `raise`/`shutdown` the clock; `submit` the clock and the C delivery callback; three marks exports the wall clock; the other 136 exports and the initialisers nothing. These exports are plain `IO` called from C: no reference monitor and no theorem covers them, and a closure stored in the document handle counts for the export that builds it | **CI-enforced** (recorded policy, not proven) | `SRC/LEAN/TOOLS/capscan.lean` (exports found by attribute; no line, an extra class or a stale line fails), `SRC/TOOLS/capscan-ffi-policy.txt`; a planted capability in an FFI-reachable module fails it |
+| Every `@[export]` of the macOS C API library `LeanPdfFfi` (lakefile `ffiModules`, linked into LeanPdf.app) reaches exactly the capability classes recorded for it, counting primitives inside `Run*` too. Only `open_bytes`/`open_file` reach files, environment, the executable's own path and spawning (plus stderr and the clock); `test_render` (tests only) the font search; `raise`/`shutdown` the clock; `submit` the clock and the C delivery callback; three marks exports the wall clock; the other 144 exports and the initialisers nothing. These exports are plain `IO` called from C: no reference monitor and no theorem covers them, and a closure stored in the document handle counts for the export that builds it | **CI-enforced** (recorded policy, not proven) | `SRC/LEAN/TOOLS/capscan.lean` (exports found by attribute; no line, an extra class or a stale line fails), `SRC/TOOLS/capscan-ffi-policy.txt`; a planted capability in an FFI-reachable module fails it |
 | Our objects and call sites in the built `viewer`, `worker` and `LeanPdf.app` reference no camera, microphone or network API. No such framework is linked. No plist carries a camera/microphone usage key or a device/network entitlement | **CI-enforced** | `SRC/TOOLS/capability-scan.py` (§2.5) |
 | Tk's own `exec`, `socket` and `send` commands are deleted before any Lean-emitted Tcl runs | **Belt** (runtime) | `leanpdf_tk_init` in `SRC/NATIVE/c/tk_shim.c`; smoke case 1l |
 | A compromised worker cannot open files or reach the network | **Kernel-contained** | §2.4 (seatbelt / seccomp) |
 | The macOS app's Files Touched window lists what the Swift shell opened, saved, exported, imported and saved as an attachment. The log is a record the Swift code writes at those call sites; nothing forces a new call site to write it | **Checked by tests, not proven**: the app self-test checks the log after an open, a save, an XFDF export and an XFDF import (not attachment saves); the binary scan does not look at file access | `SRC/NATIVE/macos/App/FilesTouched.swift`, `SRC/NATIVE/macos/App/SelfTestSave.swift` |
 
 **What stays trusted, said plainly.**
-* The interpreter. `Run.lean` (≈360 lines) and its backends `Run/Tk.lean`,
-  `Run/Worker.lean`, `Run/Read.lean` and `Run/Fonts.lean` (≈340 lines together) are the
+* The interpreter. `Run.lean` (≈415 lines) and its backends `Run/Tk.lean`,
+  `Run/Worker.lean`, `Run/Read.lean` and `Run/Fonts.lean` (≈470 lines together) are the
   audited residue. One `match` arm per `Op` performs the primitive it names, after the
   monitor allows it.
 * Tcl/Tk. Tk's file dialog uses Tcl's own `file`/`glob`/`open` internally, which is why
   only `exec`, `socket` and `send` are deleted. Tk 9's start-up on X11 runs `exec ps`/`xrdb`
   before the deletion.
+* The C shim (`SRC/NATIVE/c/tk_shim.c`). It reads the names of files dropped on the window from the
+  window system (XDND, `WM_DROPFILES`, `::tk::mac::OpenDocument`; at most 10,000 files and 4 MiB of
+  names), so a grant of source `drop` is as good as this code. It calls `ShellExecuteW` on
+  Windows, and on Linux and macOS it marks the descriptors that Tk has opened close-on-exec, so
+  that the worker and the opener of a web address do not inherit them.
 * AppKit, Swift and the OS. The macOS app's own file access is Swift code, not covered by a
   proof: the Files Touched log records the accesses the Swift code logs at its call sites, and
   the app self-test checks it for an open, a save, an XFDF export and an XFDF import; the binary

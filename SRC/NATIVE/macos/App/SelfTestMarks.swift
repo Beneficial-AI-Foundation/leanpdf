@@ -3,11 +3,15 @@
 // pointer path and the bubble (quads = the selection's Select.rangeBoxes, as the Tk viewer's);
 // its pixels multiplied into the page; recolouring through the picker; a comment on the
 // highlight and notes anchored by Marks.noteAnchor (point vs the selection's quads), saved and
-// closed per note_close; free text added, edited and moved; ink strokes joining one drawing; a
-// slider drag as one undo step; undo / redo and the dirty state; deleting a highlight with its
+// closed per note_close; free text added, edited, moved and restyled (a slider drag as one undo
+// step); ink strokes joining one drawing; the Draw pop-over setting the pen only, never a drawing
+// that exists (D28 (1), task 28.4); undo / redo and the dirty state; deleting a highlight with its
 // comment; the bubble's items and its dismissal by Escape; the tools' modes, pressed buttons and
-// cursors; the enabled states of the Edit commands; and the saved marks of a file written by
+// cursors; the delete keys on a selected mark of each kind, new and saved, on an open note, and in
+// the texts (D28 (2), task 28.5); the enabled states of the Edit commands; and the saved marks of a file written by
 // leanpdf_marks_save_build (into the self-test's directory only) listed as saved when reopened.
+// Task 28.9: note icons at the end of their text (D28 (4)): place, size, clicks and drawing at
+// 100 % and 125 %, before and after a save and a reopen.
 // Task 16.5: the note glyph parsed as exported, the note editor's modes, notes moved by dragging
 // their icons (one undo step each), the moved places through Save and reopen.
 // Plan.md §6 Phase 11, Phase 16; SRC/DOC/macos-design.md §1–§3. Headless like SelfTest.swift: no window, no
@@ -114,13 +118,42 @@ extension SelfTest {
             mc.undoRedo(undo: true)
             check(m.find(hlId) != nil && m.find(commentId) != nil, "undo restored the highlight and its comment")
         }
+        deleteKeyChecks(mc, m, pv, doc, "new marks", highlight: hlId != nil)
         savedChecks(mc, pv, doc, dir: dir)
+        noteIconDrawChecks()
+        endOfTextChecks(pv, dir: dir)
+        pv.show(doc)
+        waitRenders(pv)
         t.pasteboard = .general
     }
 
     private static func centreOf(_ b: leanpdf_box?) -> CGPoint {
         guard let b else { return .zero }
         return CGPoint(x: (b.llx + b.urx) / 2, y: (b.lly + b.ury) / 2)
+    }
+
+    /// The page's context menu (D28 (7), task 28.12): Copy comes first and copies the selected
+    /// text, which the click keeps.
+    private static func contextCopyChecks(_ t: TextController, _ pv: PageViewController, at v: CGPoint) {
+        guard let before = t.selection, let want = t.copy(), !want.isEmpty else {
+            check(false, "context menu: no selected text to copy")
+            return
+        }
+        t.pasteboard.clearContents()
+        guard let menu = pv.canvas.contextMenu?(v), let item = menu.items.first else {
+            check(false, "the page has no context menu")
+            return
+        }
+        menu.update()
+        let title = item.title, enabled = item.isEnabled
+        check(title == "Copy" && enabled, "context menu with a selection: first item \(title), enabled \(enabled)")
+        if enabled { menu.performActionForItem(at: 0) }
+        let got = t.pasteboard.string(forType: .string) ?? ""
+        let kept = t.selection
+        check(got == want, "the context menu's Copy put \(got.count) characters on the pasteboard, not the \(want.count) selected")
+        check(kept?.page == before.page && kept?.first == before.first && kept?.last == before.last,
+              "the context menu changed the selection")
+        say("context menu: \(menu.items.map(\.title).joined(separator: ", ")); Copy copied \(got.count) characters")
     }
 
     // MARK: highlight, bubble, picker, comment, pixels, Escape
@@ -132,6 +165,11 @@ extension SelfTest {
         let k = min(15, sp.cellCount - 1)
         func centre(_ b: leanpdf_box) -> CGPoint { tr.view((b.llx + b.urx) / 2, (b.lly + b.ury) / 2) }
         let a = centre(sp.boxes[0]), z = centre(sp.boxes[k])
+        let selected = t.selection != nil
+        let none = pv.canvas.contextMenu?(a)
+        none?.update()
+        let off = none?.items.first.map { !$0.isEnabled && $0.title == "Copy" } ?? false
+        check(!selected && off, "context menu without a selection: Copy is not there and disabled (selection: \(selected))")
         mc.pointerDown(at: a, clicks: 1, shift: false)
         mc.pointerDragged(at: CGPoint(x: (a.x + z.x) / 2, y: (a.y + z.y) / 2))
         mc.pointerDragged(at: z)
@@ -142,7 +180,7 @@ extension SelfTest {
         check(mc.bubbleKind == Int32(LEANPDF_BUBBLE_FLOAT), "the float bubble shows after a selection")
         let items = mc.bubble.items.map { "\($0.action)\($0.color >= 0 ? "\($0.color)" : "")" }
         say("marks: float bubble \(items.joined(separator: " ")) at \(mc.bubble.frame)")
-        check(items == ["highlight0", "highlight1", "highlight2", "highlight3", "highlight4", "comment", "copy"],
+        check(items == ["highlight0", "highlight1", "highlight2", "highlight3", "highlight4", "comment"],
               "float bubble items \(items)")
         if let sel = t.selection {
             var lastY = -Double.infinity, lastX = -Double.infinity
@@ -160,11 +198,7 @@ extension SelfTest {
                   "the bubble's right edge is at the selection's last point (\(mc.bubble.frame.maxX) vs \(want))")
             _ = sel
         }
-        // Copy from the bubble.
-        if let ci = mc.bubble.items.firstIndex(where: { $0.action == .copy }) {
-            mc.bubble.press(ci)
-            check(!(t.pasteboard.string(forType: .string) ?? "").isEmpty, "the bubble's Copy copies")
-        }
+        contextCopyChecks(t, pv, at: a)
         // Highlight in green through the bubble.
         mc.bubble.press(1)
         let hls = m.list(0).filter { $0.isHighlight }
@@ -230,7 +264,7 @@ extension SelfTest {
         check(mc.pressedTool == LEANPDF_TOOL_HIGHLIGHT.rawValue, "the Highlight button shows pressed")
         mc.setColor(Int32(LEANPDF_COLOR_BLUE))
         // The drag starts on the first cell past the highlight that is not under its comment's
-        // icon (in the right margin since D26, issue #11, so normally the next cell): a press on
+        // icon (at the end of the highlighted text since D28 (4), so on the next cells): a press on
         // a note icon drags or opens the note and selects no text (Decisions 16.4/16.5).
         let icon = m.find(c.id)?.rect ?? c.rect
         func onIcon(_ b: leanpdf_box) -> Bool {
@@ -269,27 +303,288 @@ extension SelfTest {
         return (hl.id, c.id)
     }
 
-    /// Issue #11 on textPDF's 612-unit first page. Use the same transform and rect as
-    /// drawing, then send each icon a pointer click without a selection fallback.
-    static func marginComments(_ pv: PageViewController, _ sp: SelectPage) -> Bool {
+    // MARK: note icons at the end of their text (task 28.9; D28 (4), issue #11)
+
+    /// The lines of `iconsPDF`: font size and baseline. Two lines give an icon side between the
+    /// limits, 9 pt the lower limit and 24 pt the upper one; the last two carry a comment over
+    /// two lines.
+    private static let iconLines: [(size: Int, y: Int)] = [(12, 700), (15, 650), (9, 610), (24, 560), (12, 500), (12, 484)]
+
+    /// A one-page PDF, 612 x 792, with "needle in a haystack" in Helvetica on each of `iconLines`.
+    static func iconsPDF() -> Data {
+        let c = iconLines.map { "BT /F1 \($0.size) Tf 72 \($0.y) Td (needle in a haystack) Tj ET" }.joined(separator: "\n")
+        let objs = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            "<< /Length \(c.utf8.count) >>\nstream\n\(c)\nendstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        ]
+        var body = "%PDF-1.7\n"
+        var table = "xref\n0 6\n0000000000 65535 f \n"
+        for (i, o) in objs.enumerated() {
+            table += String(format: "%010d 00000 n \n", body.utf8.count)
+            body += "\(i + 1) 0 obj\n\(o)\nendobj\n"
+        }
+        let x = body.utf8.count
+        body += table + "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n\(x)\n%%EOF\n"
+        return Data(body.utf8)
+    }
+
+    /// The comments of page 1 against D28 (4) and exit item 4, with the page's text boxes: their
+    /// texts are `texts` in creation order; each icon is a square of 4/5 of the height of its end
+    /// box (the lowest line of its anchor), 8 to 14 units, on the upper-right corner of
+    /// that box (D29: 1 unit into it both ways), inside the page; no
+    /// two icons overlap; a click on each icon opens its own note. Returns what is wrong (empty:
+    /// nothing). Saved numbers are rounded to 1/1000, hence the tolerance.
+    static func endOfTextComments(_ pv: PageViewController, _ sp: SelectPage, texts: [String]) -> [String] {
         let mc = pv.marks
-        guard let model = mc.model, let tr = pv.canvas.transform(ofPage: 0),
-              !sp.boxes.isEmpty else { return false }
+        let eps = 1.0 / 500
+        guard let model = mc.model, let tr = pv.canvas.transform(ofPage: 0) else { return ["page 1 is not shown"] }
         let comments = model.list(0).filter { $0.isComment }.sorted { $0.id < $1.id }
-        guard comments.count == 2, let first = comments[0].rect, let second = comments[1].rect,
-              second.ury <= first.lly, comments[0].text == "first", comments[1].text == "second"
-        else { return false }
+        guard comments.map(\.text) == texts else { return ["the comments are \(comments.map(\.text))"] }
+        var problems: [String] = []
+        var icons: [leanpdf_box] = []
         for comment in comments {
-            guard let r = comment.rect, r.urx == 608, r.llx == 588,
-                  sp.boxes.allSatisfy({ tr.rect($0).maxX < tr.rect(r).minX }) else { return false }
+            let name = comment.text
+            guard let r = comment.rect, let bottom = comment.quads.map(\.lly).min(),
+                  let end = comment.quads.filter({ $0.lly < bottom + 1 }).max(by: { $0.urx < $1.urx }) else {
+                problems.append("\(name): no icon or no anchor")
+                continue
+            }
+            let height = end.ury - end.lly
+            let side = min(14, max(8, height * 4 / 5))
+            if !sp.boxes.contains(where: { abs($0.urx - end.urx) < eps && $0.lly < end.ury && $0.ury > end.lly }) {
+                problems.append("\(name): its anchor does not end at a character")
+            }
+            if abs(r.llx - (end.urx - 1)) > eps {
+                problems.append("\(name): the icon is \(r.llx - end.urx) units from the end of the text, not -1")
+            }
+            if abs(r.urx - r.llx - side) > eps || abs(r.ury - r.lly - side) > eps {
+                problems.append("\(name): the icon is \(r.urx - r.llx) x \(r.ury - r.lly), not \(side)")
+            }
+            if abs(r.lly - (end.ury - 1)) > eps {
+                problems.append("\(name): the icon is \(r.lly - end.ury) units above its text, not -1")
+            }
+            if comment.iconMoved { problems.append("\(name): the icon counts as dragged") }
+            if r.llx < 0 || r.lly < 0 || r.urx > 612 || r.ury > 792 { problems.append("\(name): the icon leaves the page") }
+            if icons.contains(where: { min($0.urx, r.urx) - max($0.llx, r.llx) > eps && min($0.ury, r.ury) - max($0.lly, r.lly) > eps }) {
+                problems.append("\(name): the icon overlaps another one")
+            }
+            icons.append(r)
             let v = tr.view((r.llx + r.urx) / 2, (r.lly + r.ury) / 2)
             mc.pointerDown(at: v, clicks: 1, shift: false)
             mc.pointerUp(at: v)
-            guard mc.markSel == comment.id, mc.noteOpen == comment.id,
-                  mc.noteEditor.text == comment.text else { return false }
-            mc.noteCloseWithoutSave(.cancel, shown: comment.text)
+            if mc.markSel != comment.id || mc.noteOpen != comment.id || mc.noteEditor.text != name {
+                problems.append("\(name): a click on the icon does not open it")
+            }
+            mc.noteCloseWithoutSave(.cancel, shown: name)
         }
-        return true
+        _ = mc.escape()
+        return problems
+    }
+
+    /// The colour of the pixel at view point `v` moved by (dx, dy) pixels, in a 2x snapshot of
+    /// the scroll view (nil: outside it).
+    private static func pixel(_ rep: NSBitmapImageRep, _ pv: PageViewController, _ v: CGPoint, _ dx: Int = 0, _ dy: Int = 0)
+        -> (r: CGFloat, g: CGFloat, b: CGFloat)?
+    {
+        let o = pv.scrollView.contentView.bounds.origin
+        let x = Int(((v.x - o.x) * 2).rounded(.down)) + dx, y = Int(((v.y - o.y) * 2).rounded(.down)) + dy
+        guard x >= 0, y >= 0, x < rep.pixelsWide, y < rep.pixelsHigh,
+              let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return nil }
+        return (c.redComponent, c.greenComponent, c.blueComponent)
+    }
+
+    /// The comments' icons as drawn: the outline of the glyph is at the four sides of the icon's
+    /// box (so the glyph is scaled to it), and no dashed line of any note crosses an icon, though
+    /// the anchor of a later note starts inside an earlier note's icon.
+    private static func endOfTextPixels(_ pv: PageViewController, _ what: String, png: String) {
+        guard let m = pv.marks.model, let tr = pv.canvas.transform(ofPage: 0), let g = NoteIcon.glyph else {
+            check(false, "end of text, \(what): page 1 is not shown")
+            return
+        }
+        pv.canvas.needsDisplay = true
+        guard let rep = snapshot(pv.scrollView, scale: 2) else {
+            check(false, "end of text, \(what): no snapshot")
+            return
+        }
+        check(writePNG(rep, png), "write \(png)")
+        /// The colour of the dashed lines, #C99A00.
+        func gold(_ c: (r: CGFloat, g: CGFloat, b: CGFloat)) -> Bool {
+            abs(c.r - 0.79) < 0.12 && abs(c.g - 0.60) < 0.12 && c.b < 0.2
+        }
+        let notes = m.list(0).filter { $0.isComment }.sorted { $0.id < $1.id }
+        var edges = 0, covered = 0, lines = 0, crossings = 0
+        for (i, n) in notes.enumerated() {
+            guard let r = n.rect else { continue }
+            let k = (r.urx - r.llx) / Double(g.side)
+            // Points of the body's outline, in the glyph's box, away from its text lines. A line 1.14
+            // pixels wide (8 units) can lie half on each of two pixels: then both are 0.6 light;
+            // the yellow fill is 0.87.
+            for (x, y) in [(0.5, 6.0), (13.5, 6.0), (7.0, 0.5), (6.0, 13.5)] {
+                let v = tr.view(r.llx + x * k, r.lly + y * k)
+                let near = (-1...1).flatMap { dx in (-1...1).compactMap { dy in pixel(rep, pv, v, dx, dy) } }
+                if near.contains(where: { ($0.r + $0.g + $0.b) / 3 < 0.65 }) { edges += 1 }
+            }
+            let box = tr.rect(r).insetBy(dx: 1, dy: 1)
+            for y in stride(from: box.minY, to: box.maxY, by: 0.5) {
+                for x in stride(from: box.minX, to: box.maxX, by: 0.5) {
+                    if let c = pixel(rep, pv, CGPoint(x: x, y: y)), gold(c) { covered += 1 }
+                }
+            }
+            for q in n.quads {
+                let b = tr.rect(q)
+                for x in stride(from: b.minX, to: b.maxX, by: 0.5) {
+                    if (-2...2).contains(where: { dy in pixel(rep, pv, CGPoint(x: x, y: b.maxY), 0, dy).map { gold($0) } ?? false }) {
+                        lines += 1
+                    }
+                }
+            }
+            for later in notes[(i + 1)...] {
+                for q in later.quads where q.llx > r.llx && q.llx < r.urx && q.lly < r.ury && q.ury > r.lly { crossings += 1 }
+            }
+        }
+        say("marks: end of text, \(what): \(edges) of \(4 * notes.count) icon sides outlined, \(lines) dash samples, "
+            + "\(crossings) anchors start inside an earlier icon, \(covered) dash pixels on icons")
+        check(edges == 4 * notes.count, "end of text, \(what): each icon's glyph fills the icon's box")
+        check(lines > 0 && crossings > 0, "end of text, \(what): the page has dashed lines that meet an earlier icon")
+        check(covered == 0, "end of text, \(what): the dashed lines of all notes are drawn below the icons")
+    }
+
+    /// D28 (4) in the app (task 28.9): on `iconsPDF`, "needle" and "in" of four lines and a text
+    /// over two lines are highlighted by the pointer and commented; place, size, clicks
+    /// (endOfTextComments) and pixels (endOfTextPixels) at 100 % and 125 %, then the same after a
+    /// save and a reopen.
+    private static func endOfTextChecks(_ pv: PageViewController, dir: String) {
+        let mc = pv.marks
+        let path = "\(dir)/icons.pdf"
+        guard (try? iconsPDF().write(to: URL(fileURLWithPath: path))) != nil,
+              let doc = try? Document(url: URL(fileURLWithPath: path)) else {
+            check(false, "end of text: no fixture")
+            return
+        }
+        let zoom = pv.canvas.zoomChoice
+        defer { pv.setZoom(zoom) }
+        func show(_ percent: UInt32) -> SelectPage? {
+            pv.setZoom(ZoomModel.percent(percent))
+            pv.show(page: 0, .dest(left: nil, top: nil))
+            waitRenders(pv)
+            return marksIndex(pv.text, 0)
+        }
+        pv.show(doc)
+        guard let sp = show(100), let m = mc.model, let tr = pv.canvas.transform(ofPage: 0) else {
+            check(false, "end of text: the fixture has no text index")
+            return
+        }
+        // The cells of each line, in reading order: "needle" from 0, "in" from 7, "haystack" from 12.
+        let cells = iconLines.map { l in
+            sp.boxes.indices.filter { sp.boxes[$0].lly < Double(l.y) + 1 && sp.boxes[$0].ury > Double(l.y) + 1 }
+        }
+        guard cells.allSatisfy({ $0.count == 20 }) else {
+            check(false, "end of text: characters per line \(cells.map(\.count)), expected 20")
+            return
+        }
+        func at(_ line: Int, _ i: Int) -> CGPoint {
+            let c = centreOf(sp.boxes[cells[line][i]])
+            return tr.view(Double(c.x), Double(c.y))
+        }
+        // All highlights first: the icon of "needle" lies on "in", and a press on it opens the note.
+        for line in 0..<4 {
+            for i in [0, 7] {
+                mc.pointerDown(at: at(line, i), clicks: 2, shift: false)
+                mc.pointerUp(at: at(line, i))
+                pump(limit: 5) { pv.text.selection != nil }
+                mc.highlight(Int32(LEANPDF_COLOR_YELLOW))
+            }
+        }
+        mc.pointerDown(at: at(4, 12), clicks: 1, shift: false)
+        mc.pointerDragged(at: at(5, 2))
+        mc.pointerDragged(at: at(5, 5))
+        mc.pointerUp(at: at(5, 5))
+        mc.highlight(Int32(LEANPDF_COLOR_YELLOW))
+        let highlights = m.list(0).filter { $0.isHighlight }.sorted { $0.id < $1.id }
+        check(highlights.count == 9 && highlights.last?.quads.count == 2,
+              "end of text: nine highlights, the last over two lines (\(highlights.count), \(highlights.last?.quads.count ?? 0))")
+        let texts = highlights.indices.map { "comment \($0 + 1)" }
+        for (h, text) in zip(highlights, texts) {
+            if case .failure(let e) = m.addComment(h.id, text: text) { check(false, "end of text: \(text): \(e.message)") }
+        }
+        _ = mc.escape()
+        let sides = m.list(0).filter { $0.isComment }.compactMap(\.rect).map { String(format: "%.2f", $0.urx - $0.llx) }
+        let heights = highlights.compactMap(\.quads.last).map { String(format: "%.2f", $0.ury - $0.lly) }
+        say("marks: end of text: text heights \(heights.joined(separator: " ")), icon sides \(sides.joined(separator: " "))")
+
+        func checks(_ what: String) {
+            for percent in [UInt32(100), 125] {
+                guard let index = show(percent) else {
+                    check(false, "end of text, \(what), \(percent) %: no text index")
+                    continue
+                }
+                let problems = endOfTextComments(pv, index, texts: texts)
+                say("marks: end of text, \(what), \(percent) %: \(texts.count) comments, \(problems.count) problems")
+                check(problems.isEmpty, "end of text, \(what), \(percent) %: \(problems.joined(separator: "; "))")
+                endOfTextPixels(pv, "\(what), \(percent) %", png: "\(dir)/icons-\(what)-\(percent).png")
+            }
+        }
+        checks("new")
+        guard let saved = savedCopy(m, "\(dir)/icons-saved.pdf") else { return }
+        pv.show(saved)
+        checks("reopened")
+    }
+
+    /// NoteIcon.draw alone, for icons of 8, 10 and 14 units at 100 % on a 1x and a 2x screen: the
+    /// glyph fills its box and stays within a pixel of it, and its outline is at least one pixel
+    /// wide, so it stays dark (as the Tk viewer's lines).
+    private static func noteIconDrawChecks() {
+        for scale in [1, 2] {
+            for side in [8.0, 10.0, 14.0] {
+                let n = 24 * scale
+                guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8,
+                                                 samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                      let cg = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else {
+                    check(false, "note icon: no bitmap")
+                    return
+                }
+                let s = CGFloat(scale)
+                cg.setFillColor(NSColor.white.cgColor)
+                cg.fill(CGRect(x: 0, y: 0, width: n, height: n))
+                // The canvas's coordinates: points, y down; page y up from 24 at the top.
+                cg.translateBy(x: 0, y: CGFloat(n))
+                cg.scaleBy(x: s, y: -s)
+                NoteIcon.draw(box: leanpdf_box(llx: 4, lly: 4, urx: 4 + side, ury: 4 + side),
+                              PageTransform(ox: 0, oy: 24, ax: 1, ay: 0, bx: 0, by: -1),
+                              color: MarksPalette.color(Int32(LEANPDF_COLOR_YELLOW)), cg: cg, pixel: 1 / s)
+                cg.flush()
+                func light(_ x: Int, _ y: Int) -> CGFloat {
+                    guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return 1 }
+                    return (c.redComponent + c.greenComponent + c.blueComponent) / 3
+                }
+                var x0 = n, x1 = 0, y0 = n, y1 = 0
+                for y in 0..<n {
+                    for x in 0..<n where light(x, y) < 0.97 {
+                        x0 = min(x0, x)
+                        x1 = max(x1, x + 1)
+                        y0 = min(y0, y)
+                        y1 = max(y1, y + 1)
+                    }
+                }
+                let left = 4 * scale, right = (4 + Int(side)) * scale
+                let top = (20 - Int(side)) * scale, bottom = 20 * scale
+                // The left outline, half way up; the lower text line, at 5/14 of the side.
+                let row = (top + bottom) / 2
+                let outline = (left - 1...left + 2).map { light($0, row) }.min() ?? 1
+                let column = left + Int(5 * side / 14 * Double(scale))
+                let lineRow = bottom - Int((4.5 * side / 14 * Double(scale)).rounded(.up))
+                let text = (lineRow - 1...lineRow + 1).map { light(column, $0) }.min() ?? 1
+                say(String(format: "marks: note icon of %.0f units at %dx: pixels %d-%d x %d-%d, darkest outline %.2f, text line %.2f",
+                           side, scale, x0, x1, y0, y1, outline, text))
+                let fits = [(x0, left), (x1, right), (y0, top), (y1, bottom)].allSatisfy { abs($0.0 - $0.1) <= 1 }
+                check(fits, "note icon of \(side) units at \(scale)x fills its box")
+                check(outline < 0.5 && text < 0.6, "note icon of \(side) units at \(scale)x: its lines are at least a pixel wide")
+            }
+        }
     }
 
     // MARK: notes (Marks.noteAnchor; note_close)
@@ -609,6 +904,32 @@ extension SelfTest {
             check(near(p1.x - p0.x, dx, 1e-3) && near(p1.y - p0.y, dy, 1e-3) && m.state.undo_depth == depth + 1,
                   "the drag moved the text box by 30 pt (\(p1.x - p0.x), \(p1.y - p0.y) page units, expected \(dx), \(dy); undo \(depth) -> \(m.state.undo_depth))")
         }
+        // The Add text pop-over applies to the selected text box (D28, P0 (c)); a slider drag
+        // (several steps) is one undo step.
+        if let b0 = m.find(ft.id) {
+            let d2 = m.state.undo_depth
+            mc.slide(row: 1, value: b0.size + 2, ended: false)
+            mc.slide(row: 1, value: b0.size + 4, ended: false)
+            mc.slide(row: 1, value: b0.size + 5, ended: true)
+            check(m.find(ft.id)?.size == b0.size + 5 && m.state.undo_depth == d2 + 1 && mc.markSel == ft.id,
+                  "a font size drag changes the selected text box in one undo step")
+            mc.undoRedo(undo: true)
+            check(m.find(ft.id) == b0 && m.state.undo_depth == d2, "undo restores the font size")
+            let c = penColour(2)
+            mc.editorColor(c)
+            check(rgb(m.find(ft.id)) == c && m.state.undo_depth == d2 + 1,
+                  "a colour of the Add text pop-over recolours the selected text box")
+            mc.undoRedo(undo: true)
+            check(m.find(ft.id) == b0 && m.state.undo_depth == d2, "undo restores the text box's colour")
+        }
+        // An open text box takes both too.
+        mc.pointerDown(at: at, clicks: 1, shift: false)
+        mc.pointerUp(at: at)
+        let open = mc.ftEdit != nil
+        mc.editorColor(penColour(3))
+        mc.slide(row: 1, value: 18, ended: true)
+        check(open && mc.ftEdit?.rgb == penColour(3) && mc.ftEdit?.size == 18,
+              "an open text box takes the pop-over's colour and size")
         _ = mc.escape()
         mc.tool(Int32(LEANPDF_TOOL_TEXT.rawValue))
         check(mc.mode == LEANPDF_MODE_SELECT.rawValue, "the Add text button again ends the mode")
@@ -654,19 +975,118 @@ extension SelfTest {
                 check(c.r > 0.6 && c.g < 0.35 && c.b < 0.4, "the stroke's pixels are red")
             }
         }
-        // A slider drag (several steps) is one undo step.
-        let d2 = m.state.undo_depth
-        mc.slide(row: 1, value: 6, ended: false)
-        mc.slide(row: 1, value: 8, ended: false)
-        mc.slide(row: 1, value: 9, ended: true)
-        check(m.find(ink.id)?.size == 9 && m.state.undo_depth == d2 + 1, "a thickness drag is one undo step")
-        mc.undoRedo(undo: true)
-        check(m.find(ink.id)?.size == 4, "undo restores the thickness")
         _ = mc.escape()
         check(mc.inkSession == nil && mc.mode == LEANPDF_MODE_DRAW.rawValue, "Escape ends the drawing session, the mode stays")
         stroke(30)
         check(m.list(0).filter({ $0.isInk }).count == 2, "after Escape a stroke starts a new drawing")
+        penChecks(mc, m, oldest: ink.id, at: at)
         mc.tool(Int32(LEANPDF_TOOL_SELECT.rawValue))
+    }
+
+    // MARK: the pen (task 28.4, D28 (1))
+
+    /// Colour `i` of the Add text / Draw pop-over.
+    private static func penColour(_ i: Int) -> UInt32 {
+        let cs = MarksPalette.editorColors
+        return cs[i % cs.count]
+    }
+
+    private static func rgb(_ mk: Mark?) -> UInt32? {
+        mk.map { UInt32($0.rgb.r) << 16 | UInt32($0.rgb.g) << 8 | UInt32($0.rgb.b) }
+    }
+
+    /// Runs `act`, a change in the Draw pop-over: the pen changes; every mark, the selection (a
+    /// drawing), the undo and redo depths and the unsaved state stay as they were.
+    private static func penChange(_ mc: MarksController, _ m: MarksModel, _ what: String, _ act: () -> Void) {
+        func pen() -> [UInt32] { [mc.ui.ink_rgb, mc.ui.ink_thick, mc.ui.ink_opacity] }
+        let marks = m.listAll(), sel = mc.markSel, st = m.state, p0 = pen()
+        act()
+        let s1 = m.state
+        check(pen() != p0, "pen, \(what): the pop-over sets the pen")
+        check(m.listAll() == marks, "pen, \(what): every mark stays as it was")
+        check(sel != nil && mc.markSel == sel && mc.selectedMark?.isInk == true,
+              "pen, \(what): the drawing stays selected")
+        check(s1.undo_depth == st.undo_depth && s1.redo_depth == st.redo_depth && s1.dirty == st.dirty,
+              "pen, \(what): no undo step (undo \(st.undo_depth) -> \(s1.undo_depth))")
+    }
+
+    /// Draws a stroke at view point `v`: with `joins`, it joins the last mark; else it is a mark
+    /// of its own with the pen's settings. The other marks stay; one undo step.
+    private static func penStroke(_ mc: MarksController, _ m: MarksModel, _ what: String, at v: CGPoint,
+                                  joins: Bool = false) {
+        let old = m.listAll(), depth = m.state.undo_depth
+        mc.pointerDown(at: v, clicks: 1, shift: false)
+        for i in 1...6 { mc.pointerDragged(at: CGPoint(x: v.x + CGFloat(i) * 10, y: v.y)) }
+        mc.pointerUp(at: CGPoint(x: v.x + 60, y: v.y))
+        let new = m.listAll()
+        let kept = joins ? Array(old.dropLast()) : old
+        guard let mk = new.last, mk.isInk, new.count == kept.count + 1 else {
+            check(false, "pen, \(what): \(joins ? "the stroke joins the drawing" : "the stroke is a mark of its own") "
+                  + "(\(old.count) -> \(new.count) marks)")
+            return
+        }
+        let id = joins ? old.last?.id : mk.id
+        check(mk.id == id && mk.strokes.count == (joins ? (old.last?.strokes.count ?? 0) + 1 : 1),
+              "pen, \(what): \(joins ? "the stroke joins the drawing" : "the stroke is a mark of its own")")
+        check(rgb(mk) == mc.ui.ink_rgb && mk.size == mc.ui.ink_thick && mk.opacity == mc.ui.ink_opacity
+              && mc.markSel == mk.id && mc.inkSession == mk.id,
+              "pen, \(what): the stroke's drawing has the pen's settings and is selected")
+        check(Array(new.dropLast()) == kept && m.state.undo_depth == depth + 1,
+              "pen, \(what): the other marks stay, one undo step")
+    }
+
+    /// Selects the drawing `id` by a click at view point `v` on it with Draw off, then Draw on.
+    private static func penSelect(_ mc: MarksController, _ what: String, _ id: UInt64, at v: CGPoint) {
+        mc.tool(Int32(LEANPDF_TOOL_SELECT.rawValue))
+        _ = mc.escape()
+        mc.pointerDown(at: v, clicks: 1, shift: false)
+        mc.pointerUp(at: v)
+        mc.tool(Int32(LEANPDF_TOOL_DRAW.rawValue))
+        check(mc.markSel == id && mc.mode == LEANPDF_MODE_DRAW.rawValue, "pen, \(what): selected, Draw on")
+    }
+
+    /// The Draw pop-over sets the pen for later strokes and never changes a drawing: after a
+    /// stroke, after Draw off and on, with an older drawing selected (savedChecks: with one saved
+    /// in the file). Called in Draw mode, the session's drawing just below `at`, where `oldest`
+    /// has its first stroke; the new drawings go up the page from there.
+    private static func penChecks(_ mc: MarksController, _ m: MarksModel, oldest: UInt64, at: CGPoint) {
+        func up(_ k: Int) -> CGPoint { CGPoint(x: at.x, y: at.y - 8 - 22 * CGFloat(k)) }
+        // Below the session's drawing, so that its box does not cover the oldest one (a click takes
+        // the topmost box).
+        penStroke(mc, m, "same settings", at: CGPoint(x: at.x, y: at.y + 42), joins: true)
+        penChange(mc, m, "colour") { mc.editorColor(penColour(2)) }
+        penStroke(mc, m, "colour", at: up(1))
+        penChange(mc, m, "thickness") {
+            mc.slide(row: 1, value: 6, ended: false)
+            mc.slide(row: 1, value: 8, ended: false)
+            mc.slide(row: 1, value: 9, ended: true)
+        }
+        penStroke(mc, m, "thickness", at: up(2))
+        penChange(mc, m, "opacity") {
+            mc.slide(row: 2, value: 80, ended: false)
+            mc.slide(row: 2, value: 50, ended: true)
+        }
+        penStroke(mc, m, "opacity", at: up(3))
+        penStroke(mc, m, "opacity, again", at: up(4), joins: true)
+        // Draw off and on: the last drawing is still selected.
+        mc.tool(Int32(LEANPDF_TOOL_DRAW.rawValue))
+        check(mc.mode == LEANPDF_MODE_SELECT.rawValue, "the Draw button again ends the mode")
+        mc.tool(Int32(LEANPDF_TOOL_DRAW.rawValue))
+        penChange(mc, m, "Draw off and on") {
+            mc.editorColor(penColour(3))
+            mc.slide(row: 1, value: 3, ended: true)
+            mc.slide(row: 2, value: 100, ended: true)
+        }
+        penStroke(mc, m, "Draw off and on", at: up(5))
+        // An older drawing selected.
+        penSelect(mc, "older drawing", oldest, at: CGPoint(x: at.x + 30, y: at.y))
+        penChange(mc, m, "older drawing") {
+            mc.editorColor(penColour(4))
+            mc.slide(row: 1, value: 6, ended: true)
+            mc.slide(row: 2, value: 75, ended: true)
+        }
+        penStroke(mc, m, "older drawing", at: up(6))
+        say("marks: pen: \(m.listAll().filter(\.isInk).count) drawings after the pen checks")
     }
 
     // MARK: undo / redo
@@ -693,34 +1113,38 @@ extension SelfTest {
 
     // MARK: saved marks (a file written by leanpdf_marks_save_build, reopened)
 
-    private static func savedChecks(_ mc: MarksController, _ pv: PageViewController, _ doc: Document, dir: String) {
-        guard let m = mc.model else { return }
-        let count = m.listAll().count
-        // The notes' places (task 16.5: moved notes survive Save and reopen).
-        let places = m.listAll().filter(\.isNote).map { ($0.text, $0.rect, $0.iconMoved) }
+    /// Writes the store with leanpdf_marks_save_build to `out` and opens the file; nil (and a
+    /// failed check) when that fails.
+    private static func savedCopy(_ m: MarksModel, _ out: String) -> Document? {
         var r = leanpdf_save_result()
         var err: UnsafeMutablePointer<CChar>? = nil
         var seed = [UInt8](repeating: 7, count: 64)
         let rc = leanpdf_marks_save_build(m.handle, &seed, seed.count, "D:20261124120000Z", 0, &r, &err)
         guard rc == Int32(LEANPDF_SAVE_OK), let bytes = r.bytes else {
             check(false, "save build: \(rc) \(Core.take(err) ?? "")")
-            return
+            return nil
         }
         if let err { free(err) }
         let data = Data(bytes: bytes, count: r.size)
         leanpdf_free_save_result(&r)
-        let out = "\(dir)/marks-saved.pdf"
         guard (try? data.write(to: URL(fileURLWithPath: out))) != nil else {
             check(false, "write \(out)")
-            return
+            return nil
         }
-        let saved: Document
         do {
-            saved = try Document(url: URL(fileURLWithPath: out))
+            return try Document(url: URL(fileURLWithPath: out))
         } catch {
             check(false, "reopen \(out): \(error.message)")
-            return
+            return nil
         }
+    }
+
+    private static func savedChecks(_ mc: MarksController, _ pv: PageViewController, _ doc: Document, dir: String) {
+        guard let m = mc.model else { return }
+        let count = m.listAll().count
+        // The notes' places (task 16.5: moved notes survive Save and reopen).
+        let places = m.listAll().filter(\.isNote).map { ($0.text, $0.rect, $0.iconMoved) }
+        guard let saved = savedCopy(m, "\(dir)/marks-saved.pdf") else { return }
         pv.show(saved)
         waitRenders(pv)
         guard let m2 = mc.model else {
@@ -748,7 +1172,159 @@ extension SelfTest {
             mc.undoRedo(undo: true)
             check(!mc.dirty, "undo back to the file's state is clean")
         }
+        // The pen never changes a drawing saved in the file (D28 (1)).
+        if let ink = ms.first(where: { $0.isInk && $0.page == 0 }), let s = ink.strokes.first, !s.isEmpty,
+           let tr = pv.canvas.transform(ofPage: 0) {
+            let p = s[s.count / 2]
+            let v = tr.view(Double(p.x), Double(p.y))
+            penSelect(mc, "saved drawing", ink.id, at: v)
+            penChange(mc, m2, "saved drawing") {
+                mc.editorColor(penColour(5))
+                mc.slide(row: 1, value: 2, ended: true)
+                mc.slide(row: 2, value: 50, ended: true)
+            }
+            penStroke(mc, m2, "saved drawing", at: CGPoint(x: v.x + 90, y: v.y))
+            mc.undoRedo(undo: true)
+            check(m2.listAll() == ms && !mc.dirty, "pen, saved drawing: undo of the stroke leaves the file's marks, clean")
+            mc.tool(Int32(LEANPDF_TOOL_SELECT.rawValue))
+        } else {
+            check(false, "pen: no saved drawing on page 1")
+        }
+        deleteKeyChecks(mc, m2, pv, saved, "saved marks", highlight: ms.contains(where: \.isHighlight))
+        check(m2.listAll() == ms && !mc.dirty, "delete keys, saved marks: undone, the file's marks, clean")
         pv.show(doc)
         waitRenders(pv)
+    }
+
+    // MARK: the delete keys (task 28.5, D28 (2))
+
+    /// Selects mark `mk` by a click's path (the topmost mark under a point of it); false when other
+    /// marks cover it.
+    private static func select(_ mc: MarksController, _ mk: Mark) -> Bool {
+        var at = mk.quads.map { centreOf($0) }
+        if let r = mk.rect { at.append(centreOf(r)) }
+        for s in mk.strokes { at += s.map { CGPoint(x: Double($0.x), y: Double($0.y)) } }
+        return at.contains { mc.selectMark(page: mk.page, at: $0, openIt: false) && mc.markSel == mk.id }
+    }
+
+    /// ⌫ and fn+⌫ sent to the views' `keyDown`, on the marks as they are (undone after each step):
+    /// the page view's delete the selected mark of each kind; with a note's editor open read-only
+    /// they delete that note, from its text view and from the page view (also with another mark
+    /// selected); in the note's edit mode and in the free-text box they edit the text.
+    private static func deleteKeyChecks(_ mc: MarksController, _ m: MarksModel, _ pv: PageViewController,
+                                        _ doc: Document, _ what: String, highlight: Bool) {
+        _ = mc.escape()
+        // As DocumentWindowController.run: an enabled command runs. A key never goes on to
+        // super.keyDown here (it would beep).
+        var commands = 0
+        pv.canvas.onKeyCommand = { cmd in
+            let on = Chrome.states(DocumentWindowController.context(pdf: doc, pages: pv))?.commandEnabled[cmd] ?? false
+            if on, DocumentWindowController.perform(cmd, pages: pv) { commands += 1 }
+            return true
+        }
+        defer { pv.canvas.onKeyCommand = nil }
+        let all = m.listAll()
+        func undone(_ name: String) {
+            mc.undoRedo(undo: true)
+            check(m.listAll() == all, "\(name): undo restores the marks")
+        }
+        var done = 0
+        let kinds: [(String, (Mark) -> Bool)] = [("highlight", \.isHighlight), ("note", \.isNote),
+                                                 ("free text", \.isFreeText), ("drawing", \.isInk)]
+        for (kind, isKind) in kinds where kind != "highlight" || highlight {
+            for (k, ev) in deleteKeys {
+                let name = "\(k), \(what), \(kind)"
+                guard let mk = all.first(where: { isKind($0) && select(mc, $0) }) else {
+                    check(false, "\(name): no mark to select")
+                    continue
+                }
+                let depth = m.state.undo_depth
+                pv.canvas.keyDown(with: ev)
+                check(m.find(mk.id) == nil && mc.markSel == nil && m.state.undo_depth == depth + 1,
+                      "\(name): the selected mark is deleted in one undo step")
+                undone(name)
+                done += 1
+            }
+        }
+        _ = mc.escape()
+        let before = commands
+        for (k, ev) in deleteKeys {
+            pv.canvas.keyDown(with: ev)
+            check(m.listAll() == all && commands == before, "\(k), \(what): nothing happens with no mark selected")
+        }
+
+        // A note's editor.
+        guard let note = all.last(where: { $0.isNote && !$0.isComment && !$0.text.isEmpty }),
+              let other = all.first(where: { !$0.isNote && select(mc, $0) }) else {
+            check(false, "delete keys, \(what): no note with a text and another mark")
+            return
+        }
+        for (k, ev) in deleteKeys {
+            let name = "\(k), \(what), open note"
+            mc.openNote(note.id)
+            check(mc.noteOpen == note.id && !mc.noteEditing, "\(name): opened read-only")
+            mc.noteEditor.textView.keyDown(with: ev)
+            check(m.find(note.id) == nil && mc.noteOpen == nil, "\(name): its text view's key deletes it")
+            undone(name)
+            mc.openNote(note.id)
+            check(select(mc, other), "\(name): another mark selected")
+            pv.canvas.keyDown(with: ev)
+            check(m.find(note.id) == nil && mc.noteOpen == nil && m.find(other.id) != nil,
+                  "\(name): the page view's key deletes the note, not the selected mark")
+            undone(name)
+            done += 2
+        }
+        // The repeats of a held key delete nothing: one press, one mark.
+        for (k, ev) in deleteKeys(held: true) {
+            mc.openNote(note.id)
+            check(select(mc, other), "\(k) held, \(what): another mark selected")
+            mc.noteEditor.textView.keyDown(with: ev)
+            pv.canvas.keyDown(with: ev)
+            check(m.listAll() == all && mc.noteOpen == note.id, "\(k) held, \(what), open note: a repeat deletes nothing")
+            _ = mc.escape()
+            check(select(mc, other), "\(k) held, \(what): a mark selected")
+            pv.canvas.keyDown(with: ev)
+            check(m.listAll() == all, "\(k) held, \(what), selected mark: a repeat deletes nothing")
+        }
+        _ = mc.escape()
+        let depth = m.state.undo_depth
+        mc.openNote(note.id)
+        mc.noteEvent(Int32(LEANPDF_NOTE_EV_EDIT_BUTTON))
+        _ = select(mc, other)
+        for (k, ev) in deleteKeys {
+            pv.canvas.keyDown(with: ev)
+            check(mc.noteEditing && mc.noteOpen == note.id && m.listAll() == all,
+                  "\(k), \(what), note in edit mode: the page view's key deletes no mark")
+        }
+        let noteText = mc.noteEditor.textView
+        editKeys("\(what), note in edit mode", noteText)
+        check(mc.noteEditing && mc.noteOpen == note.id && m.listAll() == all && m.state.undo_depth == depth,
+              "delete keys, \(what), note in edit mode: no mark changes")
+        mc.noteEvent(Int32(LEANPDF_NOTE_EV_ESCAPE))
+        _ = mc.escape()
+
+        // The free-text box, open on a text box of the page (selected, as after a double click).
+        if let ft = all.first(where: { $0.isFreeText && select(mc, $0) }), let p = ft.point {
+            mc.ftOpen(id: ft.id, page: ft.page, pos: p, text: ft.text, size: ft.size, rgb: rgb(ft) ?? 0)
+            editKeys("\(what), free-text box", mc.freeText.textView)
+            check(mc.ftEdit?.id == ft.id && m.listAll() == all && m.state.undo_depth == depth,
+                  "delete keys, \(what), free-text box: no mark changes")
+            mc.freeTextString = ft.text
+            _ = mc.escape()
+        } else {
+            check(false, "delete keys, \(what): no free text to edit")
+        }
+        check(m.listAll() == all, "delete keys, \(what): the marks are as before")
+        say("marks: delete keys, \(what): \(done) deletions undone; the note's edit mode and the free-text box edit")
+    }
+
+    /// The delete keys edit the text of `view`: with the caret in "abcd" after b, ⌫ takes b and fn+⌫ c.
+    private static func editKeys(_ what: String, _ view: NSTextView) {
+        view.string = "abcd"
+        view.setSelectedRange(NSRange(location: 2, length: 0))
+        for (k, want) in zip(deleteKeys, ["acd", "ad"]) {
+            view.keyDown(with: k.event)
+            check(view.string == want, "\(k.name), \(what): the text is “\(view.string)”, expected “\(want)”")
+        }
     }
 }

@@ -31,6 +31,7 @@ import LeanPdfProof.Spec.Budget
 import LeanPdfProof.ForHumans.PrivacySecurity.MaliciousOrDamagedFiles
 import LeanPdfProof.ForHumans.PrivacySecurity.NoNetworkCameraOrMicrophone
 import LeanPdfProof.ForHumans.PrivacySecurity.OneEntryPerObject
+import LeanPdfProof.ForHumans.PrivacySecurity.OpeningLinks
 import LeanPdfProof.ForHumans.PrivacySecurity.RenderingWorker
 import LeanPdfProof.ForHumans.PrivacySecurity.RepairSwitchedOff
 import LeanPdfProof.ForHumans.PrivacySecurity.ShownLinkAddresses

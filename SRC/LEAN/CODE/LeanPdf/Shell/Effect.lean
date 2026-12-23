@@ -1,5 +1,6 @@
 import LeanPdf.Core.Error
 import LeanPdf.Core.Font.Std14
+import LeanPdf.Shell.App.Links
 
 /-!
 # The effect layer: capabilities, operations, programs, the reference monitor (task 17.3)
@@ -20,7 +21,8 @@ applies exactly the same check. The policy theorems therefore hold **for every `
 program**, whatever its event order or nesting:
 
 * `fs_ops_user_justified`: every file read names a grant minted earlier in the trace by an
-  open or save dialog, an overwrite confirmation or the command line; every write names a
+  open or save dialog, a file dropped on the window, an overwrite confirmation or the command
+  line; every write names a
   writable grant (save dialog, confirmation, inspector command-line output, or a file directly
   inside an output directory); every metadata query names a granted path, its folder, or a
   resolved name of an allowed query; the startup font read happens only before the first
@@ -29,6 +31,10 @@ program**, whatever its event order or nesting:
 * `tclStream_safe`: no `tcl`/`tclScript` operation in any trace contains `socket`, `open`,
   `exec`, `file` or `send` as a Tcl word (`Tcl.forbidden`, conservative tokenizer
   `Tcl.scriptTokens`).
+* `openUri_confirmed` (task 28.17): every web address handed to the browser is one that
+  `Links.openable` accepts (`http`/`https`, printable) and that the user confirmed earlier in the
+  trace, as exactly that text, each confirmation serving for one opening. `browser_ops_covered`:
+  no other operation has the `browser` capability.
 * `filesTouched_eq_fsOps`: the monitor's file log is the trace's file projection; the passive
   `Op.filesTouched` reads it for the viewer's panel without changing it
   (`filesTouched_log_unchanged`, task 17.8).
@@ -65,6 +71,9 @@ inductive Capability where
   | env
   /-- Exit, tasks, references, startup phase and self-confinement. -/
   | lifecycle
+  /-- Hand a web address to the system's web browser, another program (`Op.openUri` only,
+  `browser_ops_covered`). It is not `network`: the browser connects, this program does not. -/
+  | browser
   /-- A camera. No operation has it (`no_camera`). -/
   | camera
   /-- A microphone. No operation has it (`no_microphone`). -/
@@ -85,6 +94,9 @@ inductive Source where
   | cli
   /-- An output path named on the command line of the inspector (writable). -/
   | cliOutput
+  /-- A file dropped on the window (`Op.takeDrop`; readable only, so writing into it needs a
+  confirmation, as for a file from the open dialog). -/
+  | drop
   deriving DecidableEq, Repr
 
 /-- A **grant**: permission to touch `path`. Any value can be built, but the monitor only
@@ -100,7 +112,7 @@ structure Grant where
 def Grant.writable (g : Grant) : Bool :=
   match g.source with
   | .saveDialog | .confirmed | .cliOutput => true
-  | .openDialog | .cli => false
+  | .openDialog | .cli | .drop => false
 
 /-- The folder of `path` (`.` when it has none); `Viewer.dirOf`. -/
 def parentOf (path : String) : String :=
@@ -276,6 +288,17 @@ structure WorkerId where
   id : Nat
   deriving DecidableEq, Repr
 
+/-- What the user chose in the dialog that shows an external link's address (`Op.askUri`). -/
+inductive UriAnswer where
+  /-- Open the address in the web browser: the confirmation that permits one `Op.openUri`. -/
+  | openInBrowser
+  /-- Copy the address to the clipboard. Permits no opening. -/
+  | copy
+  /-- Do nothing (the Cancel button, Escape, Return on the default button, closing the
+  dialog). -/
+  | cancel
+  deriving DecidableEq, Repr
+
 /-- What a file entry of the log records. -/
 inductive FileKind where
   /-- A content read. -/
@@ -302,8 +325,8 @@ structure FileEntry where
 
 mutual
 /-- **The operations**, one constructor per primitive (Decisions 17.1 §3). There is no
-operation for a camera, a microphone, the network, starting a process other than our worker,
-or deleting a file. -/
+operation for a camera, a microphone, the network, starting a process other than our worker and
+the system's opener of a confirmed web address (`openUri`), or deleting a file. -/
 inductive Op : Type → Type 1 where
   /-- Capped read of the grant's file (`Read.readFile`). -/
   | readFile (g : Grant) (cap : Nat) (kind : LimitKind) : Op (Except Error ByteArray)
@@ -327,9 +350,22 @@ inductive Op : Type → Type 1 where
   | askOpen (spec : DialogSpec) : Op (Option Grant)
   /-- The save dialog: the grant of the chosen file, `none` when cancelled. -/
   | askSave (spec : DialogSpec) : Op (Option Grant)
+  /-- Take the next file dropped on the window: its read-only grant (source `drop`), `none` when
+  no dropped file is waiting. The path comes from the interpreter's backend, never from the
+  program, so an event that reports a drop need not carry it. -/
+  | takeDrop : Op (Option Grant)
   /-- A choice dialog; answering `spec.grantKey` with a `target` mints a writable
   (`confirmed`) grant of the target's path. Returns the chosen key. -/
   | askChoice (spec : ChoiceSpec) (target : Option Grant) : Op String
+  /-- The external-link dialog: shows exactly `address` and asks whether to open it in the web
+  browser, copy it, or neither. The answer `openInBrowser` mints the permission for one `openUri`
+  of exactly this text. The program supplies nothing but the address, so it cannot make the dialog
+  say something else; the dialog offers opening only for a `Links.openable` address. -/
+  | askUri (address : String) : Op UriAnswer
+  /-- Hand `address` to the system's web browser. Allowed only for a `Links.openable` text with an
+  unused confirmation by `askUri`, and uses that confirmation up, also when the opening then
+  fails. An opening that did not happen returns `.error` with the reason, fit to be shown. -/
+  | openUri (address : String) : Op (Except String Unit)
   /-- Load Tcl/Tk and register `::leanpdf::emit`. -/
   | uiInit : Op Unit
   /-- Evaluate one Tcl command of literal (quoted) words; throws on a Tcl error. -/
@@ -470,14 +506,15 @@ def Op.cap {α : Type} : Op α → Capability
   | .readFile .. | .startupFonts _ => .fsRead
   | .writeFile .. | .writeFileAtomic .. | .createDirAll _ => .fsWrite
   | .query .. => .fsMeta
-  | .askOpen _ | .askSave _ | .askChoice .. | .uiInit | .tcl _ | .tclScript _ | .photoPut ..
-  | .uiSetHandler _ | .uiMainLoop | .uiQuit => .ui
+  | .askOpen _ | .askSave _ | .takeDrop | .askChoice .. | .askUri _ | .uiInit | .tcl _
+  | .tclScript _ | .photoPut .. | .uiSetHandler _ | .uiMainLoop | .uiQuit => .ui
   | .workerSpawn _ | .workerSend .. | .workerRecv .. | .workerPoll _ | .workerKill _
   | .workerStderr _ | .workerFound | .x64Emulated => .worker
   | .readStdin _ | .writeStdout .. | .writeStderr .. => .stdio
   | .monoNanos | .sleep _ => .clock
   | .randomBytes _ => .random
   | .getEnv _ | .cliGrant .. => .env
+  | .openUri _ => .browser
   | .exit _ | .endStartup | .filesTouched | .selfEnvCount | .selfFence .. | .selfConfine
   | .selfArmCpu
   | .newRef _ | .getRef _ | .setRef .. | .modifyGetRef .. | .fork .. | .await _ | .awaitAny ..
@@ -491,7 +528,8 @@ theorem no_camera : ∀ {α : Type} (o : Op α), o.cap ≠ .camera := by
 theorem no_microphone : ∀ {α : Type} (o : Op α), o.cap ≠ .microphone := by
   intro α o; cases o <;> simp [Op.cap]
 
-/-- **No operation uses the network.** -/
+/-- **No operation uses the network.** `openUri` hands an address the user confirmed to the web
+browser, another program, which then connects; it is labelled `browser`. -/
 theorem no_network : ∀ {α : Type} (o : Op α), o.cap ≠ .network := by
   intro α o; cases o <;> simp [Op.cap]
 
@@ -603,6 +641,9 @@ def Op.retMints : {α : Type} → Op α → α → List Grant
       | some e => [⟨withExt g.path e, .saveDialog⟩]
       | none => [])
     | none => []
+  | _, .takeDrop => fun r => match r with
+    | some g => [⟨g.path, .drop⟩]
+    | none => []
   | _, .askChoice spec t => fun key => match t with
     | some t => if key == spec.grantKey then [⟨t.path, .confirmed⟩] else []
     | none => []
@@ -618,6 +659,31 @@ def Event.mints : Event → List Grant
   | .issue o => o.issueMints
   | .ret o r => o.retMints r
   | _ => []
+
+/-- The address a returned operation confirms for opening: `askUri` answered
+`openInBrowser`. -/
+def Op.retConfirmsUri : {α : Type} → Op α → α → Option String
+  | _, .askUri address => fun answer => match answer with
+    | .openInBrowser => some address
+    | .copy | .cancel => none
+  | _, _ => fun _ => none
+
+/-- The address that the user confirmed for opening in this event, if any: the external-link
+dialog that showed it was answered `openInBrowser`. -/
+def Event.confirmedUri : Event → Option String
+  | .ret o r => o.retConfirmsUri r
+  | _ => none
+
+/-- The address an issued operation hands to the browser. -/
+def Op.opensUri {α : Type} : Op α → Option String
+  | .openUri address => some address
+  | _ => none
+
+/-- The address that this event hands to the web browser, if any: an `openUri` that passed the
+monitor. -/
+def Event.openedUri : Event → Option String
+  | .issue o => o.opensUri
+  | _ => none
 
 /-- A resolved name returned by a `realPath` query. -/
 def Op.retResolved : {α : Type} → Op α → α → List String
@@ -686,7 +752,10 @@ def Op.label {α : Type} : Op α → String
   | .cliGrant p out => s!"cliGrant {p} {out}"
   | .askOpen s => s!"askOpen {s.title}"
   | .askSave s => s!"askSave {s.title}"
+  | .takeDrop => "takeDrop"
   | .askChoice s _ => s!"askChoice {s.title}"
+  | .askUri a => s!"askUri {a}"
+  | .openUri a => s!"openUri {a}"
   | .uiInit => "uiInit"
   | .tcl ws => s!"tcl {ws}"
   | .tclScript sc => s!"tclScript {sc.length}"
@@ -738,10 +807,17 @@ def Op.retLabel : {α : Type} → Op α → α → String
     | .pathExists | .isDir | .writable => fun (r : Bool) => toString r
     | .size => fun (r : Nat) => toString r
   | _, .cliGrant .. => fun g => g.path
-  | _, .askOpen _ | _, .askSave _ => fun r => match r with
+  | _, .askOpen _ | _, .askSave _ | _, .takeDrop => fun r => match r with
     | some g => g.path
     | none => "none"
   | _, .askChoice .. | _, .tcl _ | _, .tclScript _ => fun r => r
+  | _, .askUri _ => fun r => match r with
+    | .openInBrowser => "openInBrowser"
+    | .copy => "copy"
+    | .cancel => "cancel"
+  | _, .openUri _ => fun r => match r with
+    | .ok () => "ok"
+    | .error why => s!"error {why}"
   | _, .getEnv _ => fun r => toString r
   | _, .startupFonts _ => fun fs => toString (fs.map (·.path))
   | _, .readStdin _ | _, .randomBytes _ | _, .workerRecv .. | _, .workerStderr _ =>
@@ -785,9 +861,22 @@ structure Monitor where
   log : List FileEntry := []
   /-- How many operations were refused. -/
   refusals : Nat := 0
+  /-- The web addresses the user confirmed and that were not opened yet, one entry per
+  confirmation. -/
+  uris : List String := []
 
 /-- The initial monitor. -/
 def Monitor.init (cfg : MonitorConfig) : Monitor := { cfg }
+
+/-- The unused confirmations of web addresses after an event: a confirmation adds one, an opening
+takes one of the same text away. One confirmation serves for **one** opening, unlike a file grant:
+the user answered for this one click, and a program that kept the permission could open the page
+again, any number of times, without asking. A failed opening uses it up too; the next click asks
+again. -/
+def Event.urisAfter (uris : List String) (e : Event) : List String :=
+  (match e.openedUri with
+    | some address => uris.erase address
+    | none => uris) ++ e.confirmedUri.toList
 
 /-- **The monitor after an event.** -/
 def Monitor.after (s : Monitor) (e : Event) : Monitor :=
@@ -796,7 +885,8 @@ def Monitor.after (s : Monitor) (e : Event) : Monitor :=
            envOutputs := s.envOutputs ++ e.envOutputs
            startup := s.startup && !e.endsStartup
            log := s.log ++ e.files
-           refusals := s.refusals + e.refusals }
+           refusals := s.refusals + e.refusals
+           uris := e.urisAfter s.uris }
 
 /-- The monitor's verdict. -/
 inductive Decision where
@@ -829,6 +919,11 @@ by an inspector output variable read earlier. -/
 def Monitor.cliNamed (s : Monitor) (p : String) : Bool :=
   s.cfg.args.any (fun a => a == p || a.endsWith ("=" ++ p)) || s.envOutputs.contains p
 
+/-- Whether the monitor lets `address` go to the web browser: it may be opened at all
+(`Links.openable`), and the user confirmed exactly this text and it was not opened since. -/
+def Monitor.canOpenUri (s : Monitor) (address : String) : Bool :=
+  App.Links.openable address && s.uris.contains address
+
 /-- **The reference monitor.** -/
 def Policy.check (s : Monitor) : {α : Type} → Op α → Decision
   | _, .readFile g .. => .need (s.canRead g) s!"read of {g.path}: no grant"
@@ -839,6 +934,8 @@ def Policy.check (s : Monitor) : {α : Type} → Op α → Decision
   | _, .cliGrant p out =>
     .need (s.cliNamed p && (!out || s.cfg.cliOutputs)) s!"{p} is not a command-line path"
   | _, .askChoice _ (some t) => .need (s.grants.contains t) s!"confirm of {t.path}: no grant"
+  | _, .openUri address =>
+    .need (s.canOpenUri address) s!"opening of {address}: not a confirmed web address"
   | _, .tcl ws =>
     .need (!(Op.tcl ws).tclTokens.any (Tcl.forbidden.contains ·) &&
       !(Op.tcl ws).tclNumericEscape) "a forbidden Tcl word"
@@ -869,7 +966,8 @@ theorem passive_transparent {α : Type} (o : Op α) (h : o.passive = true) (s : 
     Policy.check s o = .allow ∧ s.after (.issue o) = s ∧ ∀ r, s.after (.ret o r) = s := by
   cases o <;> simp_all [Op.passive, Policy.check, Monitor.after, Event.mints, Event.metaNames,
     Event.envOutputs, Event.endsStartup, Event.files, Event.refusals, Op.issueMints,
-    Op.retMints, Op.retResolved, Op.retEnv, Op.issueFiles, Op.retFiles, Op.endsStartup]
+    Op.retMints, Op.retResolved, Op.retEnv, Op.issueFiles, Op.retFiles, Op.endsStartup,
+    Event.urisAfter, Event.openedUri, Event.confirmedUri, Op.opensUri, Op.retConfirmsUri]
 
 /-! ## The model semantics -/
 
@@ -1135,6 +1233,9 @@ inductive UserMint : Event → Grant → Prop
   | savedExt (spec : DialogSpec) (g : Grant) (e : String) :
       spec.ext = some e →
       UserMint (.ret (.askSave spec) (some g)) ⟨withExt g.path e, .saveDialog⟩
+  /-- A file dropped on the window was taken. -/
+  | dropped (g : Grant) :
+      UserMint (.ret .takeDrop (some g)) ⟨g.path, .drop⟩
   /-- The user confirmed writing into `t` in a choice dialog. -/
   | confirmed (spec : ChoiceSpec) (t : Grant) :
       UserMint (.ret (.askChoice spec (some t)) spec.grantKey) ⟨t.path, .confirmed⟩
@@ -1160,6 +1261,9 @@ theorem retMints_user {α : Type} (o : Op α) (r : α) (g : Grant) (h : g ∈ o.
       · cases hx : spec.ext with
         | none => simp [hx] at h
         | some e => simp [hx] at h; subst h; exact .savedExt _ _ _ hx
+  case takeDrop =>
+    cases r <;> simp at h
+    subst h; exact .dropped _
   case askChoice spec t =>
     cases t with
     | none => simp at h
@@ -1215,8 +1319,8 @@ theorem fs_ops_covered {α : Type} (o : Op α)
 
 /-- **File operations happen only at the user's request.** In every reachable trace of every
 program, for an event `e` with the events `pre` before it:
-* a read's grant was minted in `pre` by an open or save dialog, a confirmation or the
-  command line (`UserMint`);
+* a read's grant was minted in `pre` by an open or save dialog, a file dropped on the window,
+  a confirmation or the command line (`UserMint`);
 * a write's grant was minted in `pre` and is writable (save dialog, confirmation, inspector
   output), or names a file directly inside an inspector output folder minted in `pre`;
 * a metadata query names a path made queryable in `pre` (a minted grant's path or folder, or
@@ -1296,6 +1400,102 @@ theorem fs_ops_user_justified {α : Type} (mc : MonitorConfig) (p : App α) (c :
       subst ht
       exact minted _ (List.contains_iff_mem.1 (Decision.need_allow (reach_issue_checked hr he)))
     | _ => simp [Event.confirmTarget] at ht
+
+/-- An event that confirms `address` is the answer `openInBrowser` to the dialog that showed
+exactly `address`. -/
+theorem confirmedUri_eq {e : Event} {address : String} (h : e.confirmedUri = some address) :
+    e = .ret (.askUri address) .openInBrowser := by
+  cases e with
+  | ret o r =>
+    cases o <;> simp [Event.confirmedUri, Op.retConfirmsUri] at h
+    cases r <;> simp at h
+    subst h; rfl
+  | _ => simp [Event.confirmedUri] at h
+
+/-- **The unused confirmations are counted exactly**: over a checked trace, for every address,
+those left at the end plus the openings are those at the start plus the confirmations. -/
+theorem uris_count (address : String) (s : Monitor) (l : List Event) (h : Checked s l) :
+    (l.foldl Monitor.after s).uris.count address + (l.filterMap Event.openedUri).count address =
+      s.uris.count address + (l.filterMap Event.confirmedUri).count address := by
+  induction l generalizing s with
+  | nil => simp
+  | cons e es ih =>
+    obtain ⟨he, hes⟩ := h
+    have ih := ih _ hes
+    -- One event: what it takes away was there, because the check passed.
+    have one : (e.urisAfter s.uris).count address + e.openedUri.toList.count address =
+        s.uris.count address + e.confirmedUri.toList.count address := by
+      cases ho : e.openedUri with
+      | none => simp [Event.urisAfter, ho, List.count_append]
+      | some a =>
+        have hmem : a ∈ s.uris := by
+          cases e with
+          | issue o =>
+            cases o <;> simp [Event.openedUri, Op.opensUri] at ho
+            subst ho
+            have hc := Decision.need_allow (show Decision.need _ _ = .allow from he)
+            simp only [Monitor.canOpenUri, Bool.and_eq_true] at hc
+            exact List.contains_iff_mem.1 hc.2
+          | _ => simp [Event.openedUri] at ho
+        have hp := (List.perm_cons_erase hmem).count_eq address
+        simp only [Event.urisAfter, ho, List.count_append, Option.toList_some]
+        rw [hp, List.count_cons, List.count_cons, List.count_nil]
+        omega
+    have split (f : Event → Option String) : ((e :: es).filterMap f).count address =
+        (f e).toList.count address + (es.filterMap f).count address := by
+      cases hf : f e <;> simp [hf, List.count_cons, Nat.add_comm]
+    rw [List.foldl_cons, split, split]
+    have hu : (s.after e).uris = e.urisAfter s.uris := rfl
+    rw [hu] at ih
+    omega
+
+/-- **A web address is opened only after the user confirmed exactly it** (task 28.17). In every
+reachable trace of every program, when an operation hands `address` to the web browser:
+* the address may be opened at all (`Links.openable`; `Links.openable_web`: printable ASCII, and
+  `http://` or `https://`);
+* earlier in the trace the dialog that showed exactly this text was answered `openInBrowser`;
+* the confirmations of this text so far outnumber its earlier openings, so each confirmation
+  serves for one opening only. -/
+theorem openUri_confirmed {α : Type} (mc : MonitorConfig) (p : App α) (c : Config)
+    (hr : App.Reach mc p c) (pre post : List Event) (address : String)
+    (he : c.trace = pre ++ Event.issue (Op.openUri address) :: post) :
+    App.Links.openable address = true ∧
+    Event.ret (Op.askUri address) .openInBrowser ∈ pre ∧
+    (pre.filterMap Event.openedUri).count address <
+      (pre.filterMap Event.confirmedUri).count address := by
+  have hk := (reach_inv hr).2
+  rw [he, checked_append] at hk
+  have hc := Decision.need_allow (reach_issue_checked hr he)
+  simp only [Monitor.canOpenUri, Bool.and_eq_true] at hc
+  have hpos := List.count_pos_iff.2 (List.contains_iff_mem.1 hc.2)
+  have hcount := uris_count address _ pre hk.1
+  have h0 : (Monitor.init mc).uris.count address = 0 := rfl
+  have hlt : (pre.filterMap Event.openedUri).count address <
+      (pre.filterMap Event.confirmedUri).count address := by omega
+  refine ⟨hc.1, ?_, hlt⟩
+  obtain ⟨e', hm, hconf⟩ :=
+    List.mem_filterMap.1 (List.count_pos_iff.1 (Nat.lt_of_le_of_lt (Nat.zero_le _) hlt))
+  exact confirmedUri_eq hconf ▸ hm
+
+/-- **Only confirmed web addresses are opened**: `openUri_confirmed` with the meaning of
+`Links.openable` written out, the form of the primary spec `LeanPdfSpec.web_address_confirmed`. -/
+theorem web_address_confirmed {α : Type} (mc : MonitorConfig) (p : App α) (c : Config)
+    (hr : App.Reach mc p c) (pre post : List Event) (address : String)
+    (he : c.trace = pre ++ Event.issue (Op.openUri address) :: post) :
+    Event.ret (Op.askUri address) .openInBrowser ∈ pre ∧
+    (pre.filterMap Event.openedUri).count address <
+      (pre.filterMap Event.confirmedUri).count address ∧
+    (∀ ch ∈ address.toList, 0x21 ≤ ch.toNat ∧ ch.toNat ≤ 0x7E) ∧
+    ("http://".toList <+: address.toList.map Char.toLower ∨
+      "https://".toList <+: address.toList.map Char.toLower) :=
+  have h := openUri_confirmed mc p c hr pre post address he
+  ⟨h.2.1, h.2.2, App.Links.openable_web h.1⟩
+
+/-- **Every operation with the `browser` capability is an `openUri`**, so `openUri_confirmed`
+covers them all. -/
+theorem browser_ops_covered {α : Type} (o : Op α) (h : o.cap = .browser) :
+    (Event.issue o).openedUri.isSome := by
+  cases o <;> simp_all [Op.cap, Event.openedUri, Op.opensUri]
 
 /-- The Tcl words of an issued event. -/
 def Event.tclTokens : Event → List String

@@ -47,17 +47,4 @@ import UniformTypeIdentifiers
             alert.runModal()
         }
     }
-
-    /// Asks a question with buttons (first is the default) as a sheet; the completion receives
-    /// the index of the button pressed (used by the 11.3e prompts and the link confirmation).
-    static func ask(_ title: String, detail: String, buttons: [String], on window: NSWindow,
-                    completion: @escaping @MainActor (Int) -> Void) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = detail
-        for b in buttons { alert.addButton(withTitle: b) }
-        alert.beginSheetModal(for: window) { response in
-            completion(response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue)
-        }
-    }
 }

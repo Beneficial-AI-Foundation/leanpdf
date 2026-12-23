@@ -59,18 +59,19 @@ simply looks pre-glass there.
 | Zoom drop-down, view-mode drop-down | `NSMenuToolbarItem`s backed by the same pure models (`ZoomChoice.presets`, `ViewChoice`) |
 | Page field | toolbar `NSTextField`, same label/`(k of N)` rules, Enter/Escape/revert semantics from `Toolbar.pageEntry` |
 | Find bar | `NSSearchToolbarItem` (collapses to an icon), match count + previous/next beside it; same search semantics and highlight-all |
-| Sidebar (Tk frame, 9.r9 panels) | `NSSplitViewController` with a sidebar item — glass/vibrancy material automatic; a segmented control (SF Symbols) switches thumbnails / outline / attachments / layers; `NSCollectionView` thumbnails, `NSOutlineView` outline; ⌃⌘S and the toolbar toggle animate it |
-| Canvas + scroll bars, Tcl-emulated momentum | `NSScrollView`: native momentum, rubber-banding, responsive scrolling, overlay scrollers; **live magnification** during pinch (bitmap scales in the gesture, sharp re-render at gesture end); the content scrolls edge-to-edge under the toolbar with the 26 **scroll-edge effect** |
+| Sidebar (Tk frame, 9.r9 panels) | `NSSplitViewController` with a sidebar item — glass/vibrancy material automatic; a segmented control (SF Symbols) switches thumbnails / outline / attachments / layers; `NSCollectionView` thumbnails, `NSOutlineView` outline; ⌃⌘S and the toolbar toggle animate it. It floats over the page view (macOS 26), and the pages are laid out and scrolled in the area right of it |
+| Canvas + scroll bars, Tcl-emulated momentum | `NSScrollView`: native momentum, rubber-banding, responsive scrolling, overlay scrollers; **live magnification** during pinch (bitmap scales in the gesture, sharp re-render at gesture end); a trackpad gesture scrolls both axes, so also diagonally; the content scrolls edge-to-edge under the toolbar with the 26 **scroll-edge effect** |
 | Blurry-then-sharp swap after zoom | the sharp image **cross-fades** over the scaled one (short `CALayer` transition) — the swap stops being visible |
 | Status line (bottom strip) | no status bar (modern apps have none): page/zoom live in the subtitle; render notes, open-settings notes, errors appear (the "zoom limited to 10 Mpx" note is gone since 16.13: deep zoom is tiled) as a **transient glass pill** overlay (bottom centre, fades out); persistent flags (`repaired`, encryption) as a small titlebar accessory; the full-screen identity line stays as its own overlay (12.5 requires it) |
 | Selection fill `#3874f2` at 35 % | the user's **accent colour** at 35 % over the same `Select.selBands` geometry (falls back to the Tk blue for the default accent); I-beam/hand/crosshair via `NSCursor` from `Toolbar.cursorFor` |
-| Selection bubble (Tk window) | a floating glass bar (`NSGlassEffectView`, `NSVisualEffectView` before 26) with SF Symbol buttons; same contents and rules |
+| Selection bubble (Tk window) | a floating glass bar (`NSGlassEffectView`, `NSVisualEffectView` before 26) with SF Symbol buttons; same rules; after a selection it shows the five highlight colours where Tk has one Highlight button |
 | Highlight pop-over, note popup | `NSPopover` anchored to the button / the mark; the note editor's modes as Tk since Phase 16 (read-only first, Return saves, ⌘Return newline, Escape / ⌘. discard or close; below) |
 | Right-click menu | `NSMenu` context menu, same items |
 | Menubar built from `Menu.lean` | real `NSMenu` menubar **built from the same exported table** (labels, key equivalents, enabled rules); a proper application menu (About LeanPDF, Hide, Quit); File/Edit/View/Go plus the standard Window and Help menus |
 | Dialogs (Tk message boxes, file dialogs) | `NSOpenPanel`/`NSSavePanel` (UTType `pdf`), `NSAlert` as **document-modal sheets** (Save / Don't Save / Cancel, external link, first overwrite) |
 | Dark mode (none in Tk) | full dark-mode support: semantic colours everywhere, dark canvas around the paper-white pages (as Preview), template-rendered symbols |
 | Unbundled binary, generic Dock icon | **`LeanPdf.app` bundle**: Info.plist (name *LeanPDF*, viewer role for `com.adobe.pdf`), `.icns` from `SRC/DOC/branding/`, ad-hoc code signing. The bundle fixes the application-menu name (viewer.md's "task 11.x") and gives Finder/Dock open-with and Dock-drop for free (part of issue #14) |
+| Files dropped on the window (Tk since issue #21) | the window itself is the dragging destination, so the page area, the sidebar, the toolbar and the text boxes all take a PDF; same rules and words as Tk (`FileDrop.swift`). A drag that would open nothing is refused while it is over the window, with the reason in the pill |
 
 Design rules, following Apple's own restraint guidance: glass only on floating controls
 (toolbar, selection bubble, status pill) — never behind content; standard controls
@@ -80,8 +81,7 @@ re-render cross-fade, find-match pulse); first page visible fast (the spike's nu
 
 Explicitly *not* in scope for M11 (natural unlocks later): printing via `NSPrintOperation`
 (the toolbar keeps the disabled placeholder, as Tk), window tabs for multiple PDFs
-(issue #13 — `NSWindow` tabbing makes this cheap later), in-window drag-and-drop
-(issue #14), the inspector views.
+(issue #13 — `NSWindow` tabbing makes this cheap later), the inspector views.
 
 ## 3. Architecture (closes task 11.2)
 
@@ -170,7 +170,9 @@ Status of 11.3 (2026-11-24; details in [SRC/NATIVE/macos/README.md](../NATIVE/ma
 
 Deviations already decided (each as the Tk viewer does, unless noted):
 
-* External links are never opened: the sheet offers Copy Address / Cancel (as Tk).
+* External links open in the browser only after a confirmation: the sheet shows the exact address
+  and offers Open in Browser (`http` and `https` only) / Copy Address / Cancel, with Cancel the
+  default (as Tk). An address whose text macOS would change is not opened (Tk opens it).
 * A drag selects on the page where it started (as Tk).
 * Find reports counts per page ("hit k/c on page p", as Tk).
 * The attachment size probe decodes under the viewer's limits, not Tk's 16 MB probe cap
@@ -184,7 +186,7 @@ The human's decisions after the manual check (task 11.6a):
 * The Lean tests do not run on the `macos` CI job (the Linux job runs them; the macOS job builds
   the native app and runs its C, self-test and smoke checks).
 * The attachment size probe gap (above) is accepted.
-* External links offer Copy Address only (never opened), as above.
+* External links offered Copy Address only at the time; now they can also be opened, as above.
 * ⌘X / ⌘V work on marks: Cut removes the selected mark (highlight, note, free text, drawing; a
   highlight's comment with it) in one undo step and keeps it on an app-internal mark clipboard,
   its text (or the highlighted text) going on the pasteboard as plain text; Paste re-creates it
@@ -210,8 +212,10 @@ distance; immediate with "Reduce motion").
 Phase 16 (notes UX, issue #32; task 16.5, Decisions 16.1 and 16.4/16.5), the same behaviour as
 the Tk viewer through the C API:
 
-* **The icon**: the rounded sticky note of 16.1(b), 14 × 14 page units (a rounded square in the
-  note's colour, the upper-right corner folded, outlined `#3b3b44`, two text lines). `NoteIcon`
+* **The icon**: the rounded sticky note of 16.1(b), a rounded square in the note's colour, the
+  upper-right corner folded, outlined `#3b3b44`, with two text lines. It is 14 × 14 page units for
+  a point note; for a note on text it sits at the end of the text, with a side of 8 to 14 units
+  (D-006 in `SRC/DOC/deviations-from-spec.md`). `NoteIcon`
   draws it from the path texts of `leanpdf_marks_note_glyph` (`Core.Write.Annots.noteGlyph`, the
   one geometry of the saved appearance and the Tk icon), scaled with the zoom.
 * **The drag**: a press on a note's icon box seals the history; past

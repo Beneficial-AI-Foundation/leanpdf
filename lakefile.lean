@@ -114,15 +114,21 @@ On Linux Lean links with its bundled `clang` + `ld.lld` and `--sysroot <toolchai
 as `-Wl,-L<dir>` (searched **after** the toolchain's own directories, so `-lc`, `-lm`, … keep
 resolving to Lean's copies) and `--allow-shlib-undefined` lets the system Tk reference newer
 glibc symbol versions, resolved by the system glibc at run time. (bib-lean docs/SPIKES.md.)
+
+Beside Tk, the shim itself calls Xlib on Linux (`-lX11`; Tk needs it anyway) and
+`DragQueryFileW` on Windows (`-lshell32`, in Lean's sysroot) for files dropped on the window
+(task 28.15).
 -/
 def currentTkLinkArgs : IO (Array String) := do
   let some name ← tkPackage | return #[]
   let some libs ← pkgConfig #["--libs", name] | return #[]
-  if Platform.isOSX || Platform.isWindows then
+  if Platform.isOSX then
     return libs
+  if Platform.isWindows then
+    return libs.push "-lshell32"
   let libs := libs.map fun a => if a.startsWith "-L" && a.length > 2 then s!"-Wl,{a}" else a
   let dirs ← systemLibDirs
-  let mut args := libs
+  let mut args := libs.push "-lX11"
   if let some (dir : String) := ((← pkgConfig #["--variable=libdir", name]).getD #[])[0]? then
     if ← FilePath.isDir dir then
       let path := (← IO.FS.realPath dir).toString
@@ -191,7 +197,7 @@ quoting is injection-free. A default target so that `SRC/LEAN/TOOLS/axioms.lean`
 theorems after a plain `lake build`. -/
 @[default_target] lean_lib LeanPdfApp where
   srcDir := "SRC/LEAN/CODE"
-  roots := #[`LeanPdf.Shell.App.Tcl, `LeanPdf.Shell.App.TclLemmas, `LeanPdf.Shell.App.View, `LeanPdf.Shell.App.Select, `LeanPdf.Shell.App.Links, `LeanPdf.Shell.App.Menu, `LeanPdf.Shell.App.Icons, `LeanPdf.Shell.App.Toolbar, `LeanPdf.Shell.App.Sidebar, `LeanPdf.Shell.App.Marks, `LeanPdf.Shell.App.Bubble, `LeanPdf.Shell.App.Save, `LeanPdf.Shell.App.Xfdf, `LeanPdf.Shell.App.Budget, `LeanPdf.Shell.Effect, `LeanPdf.Shell.Run, `LeanPdf.Shell.App.Note, `LeanPdf.Shell.Worker.ClientApp]
+  roots := #[`LeanPdf.Shell.App.Tcl, `LeanPdf.Shell.App.TclLemmas, `LeanPdf.Shell.App.View, `LeanPdf.Shell.App.Select, `LeanPdf.Shell.App.Links, `LeanPdf.Shell.App.Drop, `LeanPdf.Shell.App.Menu, `LeanPdf.Shell.App.Icons, `LeanPdf.Shell.App.Toolbar, `LeanPdf.Shell.App.Sidebar, `LeanPdf.Shell.App.Marks, `LeanPdf.Shell.App.Bubble, `LeanPdf.Shell.App.Save, `LeanPdf.Shell.App.Xfdf, `LeanPdf.Shell.App.Budget, `LeanPdf.Shell.Effect, `LeanPdf.Shell.Run, `LeanPdf.Shell.App.Note, `LeanPdf.Shell.Worker.ClientApp]
 
 /-- `leanpdf-core` (task 8.4, Plan.md §6 Phase 8): the public library API `LeanPdf.Api` and
 the verified core it imports, without the shell (inspector, viewer). A separate target so

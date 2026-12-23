@@ -178,6 +178,30 @@ def boxWindowPos (st : IO.Ref State) (b : Box) : IO (Option (String × String)) 
     View.parseDecimal (← run [".c", "canvasy", "0"])) | return none
   return some (toString ((x0 + x1) / 2 - vx).floor, toString ((y0 + y1) / 2 - vy).floor)
 
+/-- Scrolls the canvas until the box `b` of the shown page lies inside the window, and waits for
+it (at most 40 slices of 25 ms), as a click on a point outside the window hits nothing on X11.
+Returns whether it does. -/
+def showPageBox (st : IO.Ref State) (b : Box) : IO Bool := do
+  for _ in [0:40] do
+    let s ← st.get
+    let some bx := shownBox s | return false
+    let (x0, y0, x1, y1) := canvasRect s bx b
+    let (some vx, some vy) := (View.parseDecimal (← run [".c", "canvasx", "0"]),
+      View.parseDecimal (← run [".c", "canvasy", "0"])) | return false
+    let (some w, some h) := ((← run ["winfo", "width", ".c"]).toNat?,
+      (← run ["winfo", "height", ".c"]).toNat?) | return false
+    let inX := decide (vx ≤ x0) && decide (x1 ≤ vx + w)
+    let inY := decide (vy ≤ y0) && decide (y1 ≤ vy + h)
+    if inX && inY then return true
+    let start (a c : Rat) (len region : Nat) : String :=
+      fmtFracFine (((a + c) / 2 - (len : Rat) / 2) / ((max region 1 : Nat) : Rat))
+    if !inX then discard <| run [".c", "xview", "moveto", start x0 x1 w s.regionW]
+    if !inY then discard <| run [".c", "yview", "moveto", start y0 y1 h s.regionH]
+    viewChanged st
+    discard <| run ["after", "25"]
+    discard <| run ["update"]
+  return false
+
 /-- Window position (in `.ol.t`) of the first character of outline row `id` (`oK`); `none`
 when the row is hidden (elided under a closed parent) or scrolled away. -/
 def olItemPos (id : String) : IO (Option (String × String)) := do
