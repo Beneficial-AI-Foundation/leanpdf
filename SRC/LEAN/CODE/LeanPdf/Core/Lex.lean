@@ -68,14 +68,16 @@ building the run's list); `badEnd` also skips the positions whose suffix of the 
 (`NumSt.len`, `badEnd_bad` unchanged), so callers that resume after an error stay linear.
 
 Task 13.64 (long keywords and names): a keyword run longer than `maxKeywordLen` (255) bytes and a
-name whose run after `/` is longer than `maxNameLen` (255) bytes are `badNumber` errors too (the
+name of more than `maxNameLen` (255) decoded bytes are `badNumber` errors too (the
 spec's `nextAt` has the same checks, so `next_eq` is unchanged). Before, such a token built a
 `List UInt8` of its whole run (about 24 bytes of heap per input byte: 1.6 GB for a 64 MiB keyword
-or name). `tokenOf` decides a name's length with `regularFor` (at most `maxNameLen + 1` bytes
-read, `regularFor_eq`) before decoding it; `tokenOfF` refuses an over-long keyword after reading
+or name). A name is counted decoded, a `#xx` escape as one byte (task 29.4a; the old branch
+counted it as written, and a name read raw could then be refused in its printed form): `tokenOf`
+decides the length with `nameAtLeast` (`maxNameLen + 1` decoded bytes at most, so 768 bytes read,
+`nameAtLeast_of_nameRun`) before building it; `tokenOfF` refuses an over-long keyword after reading
 `maxKeywordLen` bytes (`kwStart`, `tokenOfF_eq`); `headOk` also rejects a too-long keyword
 suffix, so `badEnd` jumps over the run of a long keyword or name at once. Proven: `regularFor_eq`,
-`nameRun_length`, `classifyRun_len`, `tokenOf_len`, `next_len`, `lexAll_len` (every lexed keyword
+`nameAtLeast_of_nameRun`, `classifyRun_len`, `tokenOf_len`, `next_len`, `lexAll_len` (every lexed keyword
 has at most `maxKeywordLen` bytes and every name at most `maxNameLen`, `LenBounded`). Literal and
 hex strings stay unbounded (real files carry large strings): since task 13.67b their payload is a
 `ByteArray` in `Token` and `PdfObject`, and the compiled lexer decodes a string into an array
@@ -325,6 +327,22 @@ def regularFor (bytes : ByteArray) : Nat → Nat → Bool
   | i, n + 1 =>
     if h : i < bytes.size then isRegular bytes[i] && regularFor bytes (i + 1) n else false
 
+/-- Whether the name body from `i` decodes to at least `n` bytes (a `#xx` escape is one byte)
+before the run ends or `nameRun` reports an error. Reads at most `3 * n` bytes and allocates
+nothing (`nameAtLeast_of_nameRun`; task 29.4a). -/
+def nameAtLeast (bytes : ByteArray) : Nat → Nat → Bool
+  | _, 0 => true
+  | i, n + 1 =>
+    if h : i < bytes.size then
+      if !isRegular bytes[i] then false
+      else if bytes[i] == 35 then
+        match (bytes[i + 1]?).bind hexVal?, (bytes[i + 2]?).bind hexVal? with
+        | some v1, some v2 =>
+          if v1 * 16 + v2 == 0 then false else nameAtLeast bytes (i + 3) n
+        | _, _ => false
+      else nameAtLeast bytes (i + 1) n
+    else false
+
 /-- Lift a sub-scanner result to a token result, reporting errors at absolute offset
 `start`. -/
 def liftAt (start : Nat) (mk : List UInt8 → Token) :
@@ -341,9 +359,10 @@ def runToken (p : Nat) : List UInt8 × Nat → Except LexError (Option (Token ×
     | .error k => .error { offset := p, kind := k }
 
 /-- The token whose first byte `b` is at position `p` (`b = bytes[p]`). Whitespace and `%`
-never occur here (they were skipped), so the final branch sees a regular byte. A name whose run
-after `/` is longer than `maxNameLen` bytes is a `badNumber` (task 13.64), found by reading at
-most `maxNameLen + 1` bytes of the run (`regularFor`), before the name is decoded. -/
+never occur here (they were skipped), so the final branch sees a regular byte. A name that
+decodes to more than `maxNameLen` bytes is a `badNumber` (task 13.64), found by reading at most
+its first `maxNameLen + 1` decoded bytes (`nameAtLeast`), before the name is built; an error
+among those bytes is reported as itself. -/
 def tokenOf (bytes : ByteArray) (p : Nat) (b : UInt8) : Except LexError (Option (Token × Nat)) :=
   if b == 91 then .ok (some (.arrayOpen, p + 1))
   else if b == 93 then .ok (some (.arrayClose, p + 1))
@@ -361,7 +380,7 @@ def tokenOf (bytes : ByteArray) (p : Nat) (b : UInt8) : Except LexError (Option 
     | none => .error { offset := p, kind := .unterminatedString }
   else if b == 41 then .error { offset := p, kind := .unexpectedDelimiter }
   else if b == 47 then
-    if regularFor bytes (p + 1) (maxNameLen + 1) then .error { offset := p, kind := .badNumber }
+    if nameAtLeast bytes (p + 1) (maxNameLen + 1) then .error { offset := p, kind := .badNumber }
     else liftAt p (fun s => .name ⟨s⟩) (nameRun bytes (p + 1) [])
   else runToken p (readRun bytes (p + 1) [b])
 
@@ -1823,8 +1842,7 @@ theorem lexAll_bounds {bytes : ByteArray} {ts : List Token} (h : lexAll bytes = 
 /-! ## Bounds on lexed keywords and names (task 13.64)
 
 Every keyword the lexer produces has at most `maxKeywordLen` bytes and every name at most
-`maxNameLen` bytes (`LenBounded`; a name's decoded bytes are no more than its written ones,
-`nameRun_length`), so one token's payload list is bounded whatever the input. -/
+`maxNameLen` bytes (`LenBounded`; `nameAtLeast_of_nameRun`), so one token's payload list is bounded whatever the input. -/
 
 /-- What task 13.64 bounds: a keyword has at most `maxKeywordLen` bytes, a name at most
 `maxNameLen` bytes; other tokens are unconstrained here. -/
@@ -1833,58 +1851,66 @@ def LenBounded : Token → Prop
   | .name n => n.bytes.length ≤ maxNameLen
   | _ => True
 
-/-- Hex digits are regular bytes. -/
-theorem isRegular_of_hexVal? : ∀ b : UInt8, (hexVal? b).isSome = true → isRegular b = true := by
-  decide
-
-/-- A byte read as a hex digit is in range and regular. -/
-theorem regular_of_bind_hexVal? {bytes : ByteArray} {i : Nat} {v : UInt8}
-    (h : (bytes[i]?).bind hexVal? = some v) : ∃ hi : i < bytes.size, isRegular bytes[i] = true := by
-  have hi := lt_size_of_bind_eq_some h
-  refine ⟨hi, isRegular_of_hexVal? _ ?_⟩
-  rw [getElem?_pos bytes i hi] at h
-  simp only [Option.bind_some] at h
-  simp [h]
-
-/-- One regular byte more of the run. -/
-theorem runList_length_of_regular {bytes : ByteArray} {i : Nat} (hi : i < bytes.size)
-    (hr : isRegular bytes[i] = true) :
-    (runList bytes i).length = (runList bytes (i + 1)).length + 1 := by
-  rw [runList, dite_eq_left hi, ite_eq_left hr]
-  simp
-
-/-- **A name's decoded bytes are no more than its written ones**: `nameRun` adds at most the
-length of the regular run from `pos` to its accumulator. -/
-theorem nameRun_length (bytes : ByteArray) (pos : Nat) (acc : List UInt8) (s : List UInt8)
-    (q : Nat) (h : nameRun bytes pos acc = .ok (s, q)) :
-    s.length ≤ acc.length + (runList bytes pos).length := by
+/-- `nameRun` only extends its accumulator. -/
+theorem nameRun_le_length {bytes : ByteArray} {pos : Nat} {acc s : List UInt8} {q : Nat}
+    (h : nameRun bytes pos acc = .ok (s, q)) : acc.length ≤ s.length := by
   fun_induction nameRun bytes pos acc with
+  | case1 | case6 =>
+    simp only [Except.ok.injEq, Prod.mk.injEq] at h
+    simp [← h.1]
+  | case2 | case4 => simp at h
+  | case3 _ _ _ _ _ _ _ _ _ _ _ _ ih | case5 _ _ _ _ _ _ ih =>
+    have := ih h
+    simp only [List.length_cons] at this
+    omega
+
+/-- **`nameAtLeast` decides a readable name's length** (task 29.4a): when `nameRun` succeeds, its
+result has at least `n` bytes beyond the accumulator exactly when `nameAtLeast` says so. -/
+theorem nameAtLeast_of_nameRun {bytes : ByteArray} {pos : Nat} {acc s : List UInt8} {q : Nat}
+    (h : nameRun bytes pos acc = .ok (s, q)) (n : Nat) :
+    nameAtLeast bytes pos n = decide (n + acc.length ≤ s.length) := by
+  fun_induction nameRun bytes pos acc generalizing n with
   | case1 pos acc hp bb hr =>
     simp only [Except.ok.injEq, Prod.mk.injEq] at h
     rw [← h.1]
-    simp
+    cases n with
+    | zero => simp [nameAtLeast]
+    | succ n =>
+      simp only [bb] at hr
+      have hn : ¬ n + 1 + acc.length ≤ acc.reverse.length := by rw [List.length_reverse]; omega
+      rw [nameAtLeast, decide_eq_false hn]
+      simp [hp, hr]
   | case2 => simp at h
   | case3 pos acc hp bb hr h35 v1 v2 hv2 hv1 d hd ih =>
-    have h1 := ih h
-    obtain ⟨hi1, hr1⟩ := regular_of_bind_hexVal? hv1
-    obtain ⟨hi2, hr2⟩ := regular_of_bind_hexVal? hv2
-    have hr0 : isRegular bytes[pos] = true := by simpa [bb] using hr
-    rw [runList_length_of_regular hp hr0, runList_length_of_regular hi1 hr1,
-      runList_length_of_regular hi2 hr2]
-    simp only [List.length_cons] at h1
-    rw [show pos + 2 + 1 = pos + 3 by omega]
-    omega
+    have hl := nameRun_le_length h
+    cases n with
+    | zero =>
+      simp only [List.length_cons] at hl
+      simp only [nameAtLeast, Nat.zero_add, true_eq_decide_iff]
+      omega
+    | succ n =>
+      simp only [bb] at hr h35
+      simp only [d] at hd
+      rw [nameAtLeast]
+      simp only [hp, ↓reduceDIte, hr, h35, hv1, hv2, hd, ↓reduceIte, Bool.false_eq_true]
+      rw [ih h n, List.length_cons, show n + (acc.length + 1) = n + 1 + acc.length by omega]
   | case4 => simp at h
   | case5 pos acc hp bb hr h35 ih =>
-    have h1 := ih h
-    have hr0 : isRegular bytes[pos] = true := by simpa [bb] using hr
-    rw [runList_length_of_regular hp hr0]
-    simp only [List.length_cons] at h1
-    omega
+    have hl := nameRun_le_length h
+    cases n with
+    | zero =>
+      simp only [List.length_cons] at hl
+      simp only [nameAtLeast, Nat.zero_add, true_eq_decide_iff]
+      omega
+    | succ n =>
+      simp only [bb] at hr h35
+      rw [nameAtLeast]
+      simp only [hp, ↓reduceDIte, hr, h35, ↓reduceIte, Bool.false_eq_true]
+      rw [ih h n, List.length_cons, show n + (acc.length + 1) = n + 1 + acc.length by omega]
   | case6 pos acc hp =>
     simp only [Except.ok.injEq, Prod.mk.injEq] at h
     rw [← h.1]
-    simp
+    cases n <;> simp [nameAtLeast, hp]
 
 /-- `parseNumber` returns a number token. -/
 theorem parseNumber_num {l : List UInt8} {t : Token} (h : parseNumber l = some t) :
@@ -1947,10 +1973,9 @@ theorem tokenOf_len {bytes : ByteArray} {p : Nat} {b : UInt8} {t : Token} {q : N
        · rename_i s q' hx
          simp only [Except.ok.injEq, Option.some.injEq, Prod.mk.injEq] at h
          obtain ⟨rfl, -⟩ := h
-         have hl := nameRun_length _ _ _ _ _ hx
-         rw [regularFor_eq] at hrf
-         simp only [decide_eq_true_eq, Nat.not_le] at hrf
-         simp only [LenBounded, List.length_nil, Nat.zero_add] at hl ⊢
+         rw [nameAtLeast_of_nameRun hx] at hrf
+         simp only [List.length_nil, Nat.add_zero, decide_eq_true_eq, Nat.not_le] at hrf
+         simp only [LenBounded]
          omega
        · cases h)
 
@@ -2126,8 +2151,8 @@ private def tokF (s : String) : Bool :=
 #guard badEnd (sevens 1000).toUTF8 0 = 1000 - maxNumberLen
 #guard badEnd ("x " ++ sevens 300 ++ "a").toUTF8 2 = 2 + 300
 
--- Task 13.64: keywords of at most `maxKeywordLen` bytes and names whose run after `/` has at
--- most `maxNameLen` bytes; a longer one is a `badNumber` at its first byte, the same through
+-- Task 13.64: keywords of at most `maxKeywordLen` bytes and names of at most `maxNameLen`
+-- decoded bytes; a longer one is a `badNumber` at its first byte, the same through
 -- `next`, `nextT` and the compiled `tokenOfF` path
 private def ks (n : Nat) : String := String.ofList (List.replicate n 'k')
 #guard toks (ks 255) = some [.keyword (bs (ks 255))]
@@ -2136,13 +2161,19 @@ private def ks (n : Nat) : String := String.ofList (List.replicate n 'k')
 #guard toks ("/" ++ ks 255) = some [.name ⟨bs (ks 255)⟩]
 #guard err ("/" ++ ks 256) = some ⟨0, .badNumber⟩
 #guard err ("[ /" ++ ks 255 ++ "7") = some ⟨2, .badNumber⟩
--- the bound counts the written bytes: `#41` is three of them
-#guard toks ("/" ++ String.join (List.replicate 85 "#41")) =
-  some [.name ⟨List.replicate 85 65⟩]
-#guard err ("/" ++ String.join (List.replicate 86 "#41")) = some ⟨0, .badNumber⟩
--- the length check comes before the escapes are decoded
-#guard err ("/#zz" ++ ks 300) = some ⟨0, .badNumber⟩
-#guard err ("/#zz" ++ ks 200) = some ⟨0, .badNameEscape⟩
+-- the bound counts the decoded bytes: `#41` is one of them (task 29.4a)
+#guard toks ("/" ++ String.join (List.replicate 255 "#41")) =
+  some [.name ⟨List.replicate 255 65⟩]
+#guard err ("/" ++ String.join (List.replicate 256 "#41")) = some ⟨0, .badNumber⟩
+#guard toks ("/" ++ ks 254 ++ "#41 1") = some [.name ⟨bs (ks 254) ++ [65]⟩, .int 1]
+#guard err ("/" ++ ks 255 ++ "#41") = some ⟨0, .badNumber⟩
+-- whichever comes first is reported: a bad escape or NUL among the first 256 decoded bytes, else
+-- the length
+#guard err ("/#zz" ++ ks 300) = some ⟨0, .badNameEscape⟩
+#guard err ("/" ++ ks 255 ++ "#zz") = some ⟨0, .badNameEscape⟩
+#guard err ("/" ++ ks 255 ++ "#00") = some ⟨0, .nulInName⟩
+#guard err ("/" ++ ks 256 ++ "#zz") = some ⟨0, .badNumber⟩
+#guard err ("/" ++ ks 255 ++ "#4") = some ⟨0, .badNameEscape⟩
 private def tokK (s : String) : Bool :=
   let b := s.toUTF8
   match tokenOfF b 0 107, runToken 0 (readRun b 1 [107]) with

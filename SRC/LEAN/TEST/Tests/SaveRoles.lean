@@ -30,6 +30,11 @@ the target object byte for byte as before and the page list `(num, gen)` unchang
 `control.pdf` (our own highlight with a real popup and our own note) checks that ordinary edit
 and delete of our own marks keep passing. `Save.pageCheck` (the page-list comparison) is
 checked directly on two different documents.
+
+Task 29.4a: a page whose dictionary has a key of up to `maxNameLen` (255) raw non-ASCII bytes
+takes a note (`runLongNames`). The writer spells each such byte `#xx`, so the key is three times as
+long in the update; the lexer's limit counts decoded bytes, or the save would fail its own strict
+re-parse from 86 bytes on.
 -/
 
 namespace LeanPdf.Tests.SaveRoles
@@ -183,6 +188,49 @@ def runPageCheck : IO Nat := do
     return f
   | _, _ => check ctx "fixtures open" false
 
+/-- A one-page file whose page dictionary has the key `name` (written raw, as a name may be). -/
+def longNameFile (name : List UInt8) : ByteArray :=
+  let objs : List ByteArray :=
+    [ "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".toUTF8,
+      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".toUTF8,
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /".toUTF8 ++
+        name.toByteArray ++ " true >>\nendobj\n".toUTF8 ]
+  let pad (n : Nat) : String :=
+    let d := toString n
+    String.ofList (List.replicate (10 - d.length) '0') ++ d
+  let (body, offs) := objs.foldl (fun (b, os) o => (b ++ o, os ++ [b.size]))
+    ("%PDF-1.7\n".toUTF8, ([] : List Nat))
+  body ++ ("xref\n0 4\n0000000000 65535 f \n" ++
+    String.join (offs.map fun o => pad o ++ " 00000 n \n") ++
+    s!"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{body.size}\n%%EOF\n").toUTF8
+
+/-- **A note on a page with a long non-ASCII key** (task 29.4a): saved for every length the
+reader accepts, the key kept; one byte more is refused when the file is opened. -/
+def runLongNames : IO Nat := do
+  let mut f := 0
+  for n in [85, 86, 255] do
+    let ctx := s!"save-roles key of {n} bytes"
+    let key : List UInt8 := List.replicate n 0xE4
+    match openStrict (longNameFile key) with
+    | .error e => f := f + (← check ctx "opens strictly" false e)
+    | .ok doc =>
+      let store := ((Store.load []).addNote 0 .yellow "a note" (.point ⟨300, 500⟩)).1
+      match Save.build lim doc store date ByteArray.empty with
+      | .error e => f := f + (← check ctx "the note saves" false e)
+      | .ok (out, got, _) =>
+        f := f + (← check ctx "the note reads back" (got.map (·.text) == ["a note"]))
+        match openStrict out with
+        | .error e => f := f + (← check ctx "reopens strictly" false e)
+        | .ok d2 =>
+          f := f + (← check ctx "the page keeps its key"
+            ((Doc.Nav.fetchDict d2 lim 3 0).any fun pd =>
+              Dict.get? pd ⟨key⟩ == some (.bool true) && (Dict.get? pd ⟨"Annots".toUTF8.toList⟩).isSome))
+  f := f + (← check "save-roles key of 256 bytes" "refused at open"
+    (match openStrict (longNameFile (List.replicate 256 0xE4)) with
+      | .error _ => true
+      | .ok _ => false))
+  return f
+
 /-- **Suite entry point.** -/
 def run : IO Nat := do
   let mut f := 0
@@ -195,7 +243,8 @@ def run : IO Nat := do
     f := f + (← runFixture name t ex)
   f := f + (← runControl)
   f := f + (← runPageCheck)
-  IO.println s!"  save-roles: 7 fixtures, {f} failure(s)"
+  f := f + (← runLongNames)
+  IO.println s!"  save-roles: 7 fixtures, 4 long keys, {f} failure(s)"
   return f
 
 end LeanPdf.Tests.SaveRoles

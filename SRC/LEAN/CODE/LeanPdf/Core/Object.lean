@@ -209,10 +209,11 @@ is no token), in the spec lexer (`Spec.Lex.nextAt`) and in the efficient one
 pdfium. -/
 def maxKeywordLen : Nat := 255
 
-/-- **Longest name token** (task 13.64): a name whose body (the regular run after `/`, `#xx`
-escapes counted as written) is longer than this many bytes is a `badNumber` error, in the spec
-lexer (`Spec.Lex.nextAt`) and in the efficient one (`Core.Lex.tokenOf`, which reads at most this
-many bytes plus one of the run before deciding). So a decoded name has at most this many bytes.
+/-- **Longest name token** (task 13.64): a name of more than this many bytes, counted decoded (a
+`#xx` escape is one byte, task 29.4a), is a `badNumber` error, in the spec lexer
+(`Spec.Lex.nextAt`) and in the efficient one (`Core.Lex.tokenOf`, which reads at most this many
+decoded bytes plus one, three times as many written ones, before deciding). The count does not
+depend on the spelling, so every name that is read is also read back after it is printed.
 ISO 32000-1 Annex C gives 127 bytes as an implementation limit; the longest name in the corpus
 and the test fixtures has 38 bytes. -/
 def maxNameLen : Nat := 255

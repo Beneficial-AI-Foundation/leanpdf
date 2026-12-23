@@ -16,15 +16,14 @@ The M1 headline `parse (print o) = o`, stated for the efficient `ByteArray` pars
 Hypotheses: the object is canonical (`PdfObject.Canonical`: canonical reals, NUL-free names,
 distinct dictionary keys), its references are in range (`RefsInRange`: object number ≥ 1,
 generation ≤ 65535), its nesting depth is within `limits.maxObjectDepth`, and (task 13.61)
-every number it prints is spelled in at most `maxNumberLen` bytes and (task 13.64) every name in
-at most `maxNameLen` bytes after its `/` (`Spec.RoundTrip.NumbersFit`, decidable; the lexer
+every number it prints is spelled in at most `maxNumberLen` bytes and (task 13.64) every name has
+at most `maxNameLen` bytes (`Spec.RoundTrip.NumbersFit`, decidable; the lexer
 refuses longer number and name tokens, so this is the weakest hypothesis on them). The parser
 produces no object outside the first three (`Spec.Object.Parses.canonical`,
 `Core.ObjParse.parseObject_depth`), but it can produce one outside the fourth (found by task
-29.4a), because the limits count a token as written and the printed form can be longer. The
-printer writes a byte that is not safe in a name as `#xx`, so a name of 86 to 255 raw non-ASCII
-bytes is read, and its printed form (258 bytes or more after the `/`) is refused. A real of 255
-bytes that is written without a digit before the `.` prints with a `0` there, one byte too long.
+29.4a), because the number limit counts the token as written and the printed form can be longer: a
+real of 255 bytes that is written without a digit before the `.` prints with a `0` there, one byte
+too long. A name cannot: the limit counts its decoded bytes, which printing does not change.
 -/
 
 namespace LeanPdf.Spec.RoundTripCore

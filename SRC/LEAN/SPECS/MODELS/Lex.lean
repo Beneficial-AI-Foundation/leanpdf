@@ -30,8 +30,9 @@ recurses on the rest of the input and terminates because `next` consumes at leas
 5. Hex strings (§7.3.4.3): `hexBody` collects nibbles skipping whitespace; `packNibbles`
    pads an odd final nibble with 0.
 6. Names (§7.3.5): `decodeName` decodes `#xx` in the regular run after `/`; a bad escape is
-   `badNameEscape`, a decoded 0 byte is `nulInName`. A run after `/` longer than `maxNameLen`
-   (255) bytes is a `badNumber`, checked first (task 13.64).
+   `badNameEscape`, a decoded 0 byte is `nulInName`. A name of more than `maxNameLen` (255)
+   decoded bytes is a `badNumber` (`nameAtLeast`; tasks 13.64 and 29.4a), unless one of those
+   errors comes first.
 7. Every error offset is the offset of the first byte of the offending token, relative to
    the start of the list passed to `next`.
 
@@ -232,6 +233,23 @@ def decodeName : List UInt8 → Except LexErrorKind (List UInt8)
     else if b == 0 then .error .nulInName
     else (decodeName bs).map (b :: ·)
 
+/-- Whether the regular run after `/` decodes to at least `n` bytes before it ends or
+`decodeName` meets an error: a `#xx` escape counts as one byte. For a run that decodes, this is
+`n ≤` the length of the decoded name (`Spec.RoundTrip.nameAtLeast_of_decodeName`). -/
+def nameAtLeast : Nat → List UInt8 → Bool
+  | 0, _ => true
+  | _ + 1, [] => false
+  | n + 1, b :: bs =>
+    if b == 35 then
+      match bs with
+      | h :: l :: rest =>
+        match hexVal h, hexVal l with
+        | some x, some y => if x * 16 + y = 0 then false else nameAtLeast n rest
+        | _, _ => false
+      | _ => false
+    else if b == 0 then false
+    else nameAtLeast n bs
+
 /-! ## The next token -/
 
 /-- Lex one token from input that starts at a non-whitespace, non-comment byte. `off` is the
@@ -263,7 +281,7 @@ def nextAt (off : Nat) : List UInt8 → Except LexError (Option (Token × List U
       | some (s, rest) => .ok (some (.litString s.toByteArray, rest))
       | none => err .unterminatedString
     else if b == 47 then
-      if maxNameLen < (regularRun bs).1.length then err .badNumber else
+      if nameAtLeast (maxNameLen + 1) (regularRun bs).1 then err .badNumber else
       match decodeName (regularRun bs).1 with
       | .ok n => .ok (some (.name ⟨n⟩, (regularRun bs).2))
       | .error k => err k

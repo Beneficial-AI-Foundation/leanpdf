@@ -42,8 +42,8 @@ the interface contract in `SRC/LEAN/CODE/LeanPdf/Core/Token.lean`:
    loop, with the spec loop unfolded through equation lemmas (`lexAll_of_some`, …) rather
    than `split` on its dependent `match h : next l`.
 
-Task 13.64: the name bound in `Core.Lex.tokenOf` is a `regularFor` test; `regularFor_spec`
-(through `runList_eq`) turns it into the spec's `maxNameLen < (regularRun cs).1.length`. The
+Tasks 13.64 and 29.4a: the name bound in `Core.Lex.tokenOf` is a `nameAtLeast` test;
+`nameAtLeast_eq` turns it into the spec's `nameAtLeast` on the regular run. The
 spec's `nextAt` grew two `if`s, which pushed `split at h` on its whole `if` chain past `simp`'s
 step limit: the proofs that destructure it (`Spec.Lex.nextAt_consumes`, `nextAt_suffix`) settle the
 first byte test with `by_cases` and `simp only [c1, ↓reduceIte]` before splitting.
@@ -236,12 +236,6 @@ theorem runList_eq (bytes : ByteArray) (pos : Nat) (hp : pos ≤ bytes.size) :
     Core.Lex.runList bytes pos = (Spec.Lex.regularRun (restAt bytes pos)).1 := by
   have h := (Core.Lex.readRun_eq bytes pos []).symm.trans (readRun_eq bytes pos [] hp)
   simpa using congrArg Prod.fst h
-
-/-- `regularFor` on the spec's regular run (task 13.64). -/
-theorem regularFor_spec (bytes : ByteArray) (pos n : Nat) (hp : pos ≤ bytes.size) :
-    Core.Lex.regularFor bytes pos n =
-      decide (n ≤ (Spec.Lex.regularRun (restAt bytes pos)).1.length) := by
-  rw [Core.Lex.regularFor_eq, runList_eq bytes pos hp]
 
 /-- `readDigits` is `digitRun` followed by a decimal fold of the digits. -/
 theorem readDigits_eq (l : List UInt8) (m n : Nat) :
@@ -487,6 +481,71 @@ theorem nameRun_eq (bytes : ByteArray) (pos : Nat) (acc : List UInt8) (hp : pos 
     rw [restAt_nil (by omega)]
     simp [Spec.Lex.decodeName, Spec.Lex.regularRun]; omega
 
+/-- **Name lengths** (task 29.4a). The core's `nameAtLeast` is the spec's on the regular run. -/
+theorem nameAtLeast_eq (bytes : ByteArray) (pos n : Nat) (hp : pos ≤ bytes.size) :
+    Core.Lex.nameAtLeast bytes pos n =
+      Spec.Lex.nameAtLeast n (Spec.Lex.regularRun (restAt bytes pos)).1 := by
+  induction n generalizing pos with
+  | zero => simp [Core.Lex.nameAtLeast, Spec.Lex.nameAtLeast]
+  | succ n ih =>
+    rw [Core.Lex.nameAtLeast]
+    by_cases h : pos < bytes.size
+    case neg =>
+      rw [restAt_nil (by omega)]
+      simp [h, Spec.Lex.regularRun, Spec.Lex.nameAtLeast]
+    simp only [h, ↓reduceDIte]
+    rw [restAt_cons h]
+    by_cases hr : Core.Lex.isRegular bytes[pos] = true
+    case neg =>
+      have hr' : Spec.Lex.isRegular bytes[pos] = false := by simpa using hr
+      have hr1 : Core.Lex.isRegular bytes[pos] = false := by simpa using hr
+      rw [regularRun_nonreg hr']
+      simp only [hr1, Bool.not_false, ite_true, Spec.Lex.nameAtLeast]
+    have hr' : Spec.Lex.isRegular bytes[pos] = true := hr
+    simp only [hr, Bool.not_true, Bool.false_eq_true, ite_false]
+    by_cases h35 : bytes[pos] = 35
+    · rw [h35, regularRun_reg (by decide)]
+      simp only [show ((35 : UInt8) == 35) = true from rfl, ite_true]
+      split
+      · rename_i v1 v2 hv1 hv2
+        obtain ⟨c1, x, e1, hx, rfl, -⟩ := hex_lookup hv1
+        obtain ⟨c2, y, e2, hy, rfl, hlt⟩ := hex_lookup hv2
+        obtain ⟨-, hz⟩ := nib_byte (hexVal_lt hx) (hexVal_lt hy)
+        rw [show pos + 1 + 1 = pos + 2 by omega] at e1
+        rw [show pos + 2 + 1 = pos + 3 by omega] at e2
+        rw [e1, e2, regularRun_reg (isRegular_of_hexVal hx),
+          regularRun_reg (isRegular_of_hexVal hy), ih (pos + 3) (by omega)]
+        simp only [Spec.Lex.nameAtLeast, hx, hy, show ((35 : UInt8) == 35) = true from rfl,
+          ite_true]
+        by_cases h0 : x * 16 + y = 0
+        · simp only [h0, ite_true, hz.mpr h0]
+        · have h0' := fun hc => h0 (hz.mp hc)
+          rw [ite_eq_right h0, ite_eq_right h0']
+      · rename_i hno
+        rw [Spec.Lex.nameAtLeast.eq_def]
+        simp only [show ((35 : UInt8) == 35) = true from rfl, ite_true]
+        split
+        · rename_i c1 c2 r hr12
+          split
+          · rename_i x y hx hy
+            exfalso
+            obtain ⟨t1, e1, ht1⟩ := regularRun_fst_cons hr12
+            obtain ⟨t2, e2, -⟩ := regularRun_fst_cons ht1
+            have g1 : bytes[pos + 1]? = some c1 := by rw [getElem?_eq_head?, e1]; rfl
+            have g2 : bytes[pos + 2]? = some c2 := by
+              rw [getElem?_eq_head?, show pos + 2 = pos + 1 + 1 by omega, restAt_succ, e1, e2]
+              rfl
+            apply hno (UInt8.ofNat x) (UInt8.ofNat y)
+            · simp [g1, hexVal?_eq, hx]
+            · simp [g2, hexVal?_eq, hy]
+          · rfl
+        · rfl
+    · have h0 := ne_zero_of_regular_aux _ hr'
+      have h35' : (bytes[pos] == 35) = false := by simpa using h35
+      rw [regularRun_reg hr', ih (pos + 1) (by omega)]
+      conv => rhs; rw [Spec.Lex.nameAtLeast.eq_def]
+      simp only [h35', h0, Bool.false_eq_true, ite_false]
+
 /-! ## Literal strings -/
 
 /-- **Literal-string escapes.** One backslash escape in `litBody` is what `escapeAt` decodes: the
@@ -674,7 +733,7 @@ theorem tokenAt_eq (bytes : ByteArray) (p off base : Nat) (hob : off + base = p)
   rw [restAt_cons h]
   unfold Core.Lex.tokenOf
   rw [hexStr_eq, nameRun_eq _ _ _ (by omega), litStr_eq _ _ _ _ (Nat.le_refl 1),
-    readRun_eq _ _ _ (by omega), regularFor_spec _ _ _ (by omega)]
+    readRun_eq _ _ _ (by omega), nameAtLeast_eq _ _ _ (by omega)]
   generalize bytes[p] = b
   have g1 : bytes[p + 1]? = (restAt bytes (p + 1)).head? := getElem?_eq_head? _ _
   have r2 : restAt bytes (p + 2) = (restAt bytes (p + 1)).tail := restAt_succ _ _
@@ -726,13 +785,11 @@ theorem tokenAt_eq (bytes : ByteArray) (p off base : Nat) (hob : off + base = p)
   · simp at h41; subst h41; simp [tr, hob]
   by_cases h47 : (b == 47) = true
   · simp at h47; subst h47
-    by_cases hn : maxNameLen < (Spec.Lex.regularRun cs).1.length
-    · have hn' : maxNameLen + 1 ≤ (Spec.Lex.regularRun cs).1.length := hn
-      simp [tr, hn, hn', hob]
-    · have hn' : ¬ maxNameLen + 1 ≤ (Spec.Lex.regularRun cs).1.length := hn
-      cases Spec.Lex.decodeName (Spec.Lex.regularRun cs).1 with
-      | error k => simp [tr, Core.Lex.liftAt, hob, hn, hn']
-      | ok n => simp [tr, Core.Lex.liftAt, hn, hn']
+    by_cases hn : Spec.Lex.nameAtLeast (maxNameLen + 1) (Spec.Lex.regularRun cs).1 = true
+    · simp [tr, hn, hob]
+    · cases Spec.Lex.decodeName (Spec.Lex.regularRun cs).1 with
+      | error k => simp [tr, Core.Lex.liftAt, hob, hn]
+      | ok n => simp [tr, Core.Lex.liftAt, hn]
   simp only [h91, h93, h123, h125, h60, h62, h40, h41, h47, Bool.false_eq_true, ite_false]
   simp only [Core.Lex.runToken, Core.Lex.classifyRun, List.reverse_cons, List.reverse_nil,
     List.nil_append, List.cons_append, parseNumber_eq]

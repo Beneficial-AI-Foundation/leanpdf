@@ -17,8 +17,8 @@ The round trip holds for objects that are `PdfObject.Canonical` (canonical reals
 names, distinct keys) **and** `Print.RefsInRange` (every reference `n g R` has `1 ≤ n` and
 `g ≤ 65535`; `Canonical` does not include this, but the grammar's G1 rejects other
 references), parsed with fuel `F ≥ o.depth`, and (task 13.61) `NumbersFit` (every printed
-number token is at most `maxNumberLen` bytes long, and since task 13.64 every printed name at
-most `maxNameLen` bytes after its `/`: the lexer refuses longer number and name tokens, so this
+number token is at most `maxNumberLen` bytes long, and since task 13.64 every name at most
+`maxNameLen` bytes, counted decoded since task 29.4a: the lexer refuses longer number and name tokens, so this
 is the weakest hypothesis on them; it is new in task 13.61 and was added to `lexAll_print`,
 `roundTrip_spec`, `roundTrip_core`, `roundTrip_core_spec` and, downstream,
 `RoundTripCore.parseObject_print` and `Write.serialize_roundtrip`). All are decidable. `NumbersFit`
@@ -54,7 +54,7 @@ namespace LeanPdf.Spec.RoundTrip
 open LeanPdf
 open LeanPdf.Core.Print
 open LeanPdf.Spec.Lex (isWhite isRegular isDigit hexVal regularRun digitRun digitsVal
-  lexNumber startsNumber hexBody packNibbles decodeName nextAt next skipWs)
+  lexNumber startsNumber hexBody packNibbles decodeName nameAtLeast nextAt next skipWs)
 
 /-! ## Finite byte facts (checked on all bytes) -/
 
@@ -371,21 +371,62 @@ theorem decodeName_body (bytes : List UInt8) (h : (0 : UInt8) ∉ bytes) :
       conv => lhs; rw [decodeName.eq_def]
       simp [h35, h0, ih', Except.map]
 
-/-- A canonical name token whose spelling has at most `maxNameLen` bytes after the `/` (task
-13.64) lexes back. -/
+/-- **`nameAtLeast` decides a readable name's length** (task 29.4a). -/
+theorem nameAtLeast_of_decodeName {run s : List UInt8} (h : decodeName run = .ok s) (n : Nat) :
+    nameAtLeast n run = decide (n ≤ s.length) := by
+  induction n generalizing run s with
+  | zero => simp [nameAtLeast]
+  | succ n ih =>
+    unfold decodeName at h
+    split at h
+    · simp only [Except.ok.injEq] at h
+      simp [← h, nameAtLeast]
+    · rename_i b bs
+      rw [nameAtLeast.eq_def]
+      simp only
+      split at h
+      · rename_i h35
+        simp only [h35, ite_true]
+        split at h
+        · split at h
+          · rename_i hx hy
+            split at h
+            · cases h
+            · rename_i hnz
+              cases hd : decodeName _ with
+              | error k => rw [hd] at h; simp [Except.map] at h
+              | ok t =>
+                rw [hd] at h
+                simp only [Except.map, Except.ok.injEq] at h
+                simp only [ite_eq_right hnz, ih hd, ← h, List.length_cons,
+                  Nat.add_le_add_iff_right]
+          · cases h
+        · cases h
+      · rename_i h35
+        split at h
+        · cases h
+        · rename_i h0
+          cases hd : decodeName bs with
+          | error k => rw [hd] at h; simp [Except.map] at h
+          | ok t =>
+            rw [hd] at h
+            simp only [Except.map, Except.ok.injEq] at h
+            simp [h35, h0, ih hd, ← h]
+
+/-- A canonical name token of at most `maxNameLen` bytes (task 13.64) lexes back, however many
+of them are escaped (task 29.4a). -/
 theorem lex_name (n : Name) (hc : n.isCanonical = true)
-    (hf : (tokBytes (.name n)).length ≤ maxNameLen + 1) (rest : List UInt8) (hs : StopsRun rest) :
+    (hf : n.bytes.length ≤ maxNameLen) (rest : List UInt8) (hs : StopsRun rest) :
     (∀ off, nextAt off (tokBytes (.name n) ++ rest) = .ok (some (.name n, rest))) ∧
       skipWs (tokBytes (.name n) ++ rest) = tokBytes (.name n) ++ rest := by
   have h0 : (0 : UInt8) ∉ n.bytes := by
     simpa [Name.isCanonical] using hc
-  have hl : ¬ maxNameLen < (n.bytes.flatMap nameByte).length := by
-    simp only [tokBytes, nameBytes, List.length_cons] at hf
-    omega
+  have hl : nameAtLeast (maxNameLen + 1) (n.bytes.flatMap nameByte) = false := by
+    rw [nameAtLeast_of_decodeName (decodeName_body _ h0)]
+    exact decide_eq_false (by omega)
   refine ⟨fun off => ?_, skipWs_head _ _ (by decide) (by decide)⟩
   simp only [tokBytes, nameBytes, List.cons_append]
-  simp [nextAt, regularRun_append _ rest (nameBody_regular n.bytes) hs, decodeName_body _ h0]
-  simpa [List.length_flatMap] using Nat.not_lt.mp hl
+  simp [nextAt, regularRun_append _ rest (nameBody_regular n.bytes) hs, decodeName_body _ h0, hl]
 
 /-- The nibbles of a byte string, as `hexBody` reads them. -/
 def nibbles (s : List UInt8) : List Nat := s.flatMap fun b => [b.toNat / 16, b.toNat % 16]
@@ -757,15 +798,18 @@ private def samples : List PdfObject :=
 #guard numbersFit (.real ⟨-1, 252⟩) && rtCore (.real ⟨-1, 252⟩)
 #guard !numbersFit (.real ⟨1, 254⟩) && !rtCore (.real ⟨1, 254⟩)
 #guard !numbersFit (.ref (10 ^ 256) 0) && !rtSpec (.array [.ref (10 ^ 256) 0])
--- names up to `maxNameLen` bytes after the `/` round-trip, escapes counted as written; one byte
--- more is a `badNumber` (task 13.64)
+-- names up to `maxNameLen` bytes round-trip, escaped or not; one byte more is a `badNumber`
+-- (tasks 13.64 and 29.4a)
 #guard numbersFit (.name ⟨List.replicate 255 65⟩) && rtSpec (.name ⟨List.replicate 255 65⟩) &&
   rtCore (.name ⟨List.replicate 255 65⟩)
 #guard !numbersFit (.name ⟨List.replicate 256 65⟩) && !rtSpec (.name ⟨List.replicate 256 65⟩) &&
   !rtCore (.name ⟨List.replicate 256 65⟩)
-#guard numbersFit (.name ⟨List.replicate 85 32⟩) && rtCore (.name ⟨List.replicate 85 32⟩)
-#guard !numbersFit (.dict [(⟨List.replicate 86 32⟩, .null)]) &&
-  !rtCore (.dict [(⟨List.replicate 86 32⟩, .null)])
+#guard numbersFit (.name ⟨List.replicate 255 0xE4⟩) && rtSpec (.name ⟨List.replicate 255 0xE4⟩) &&
+  rtCore (.name ⟨List.replicate 255 0xE4⟩)
+#guard numbersFit (.dict [(⟨List.replicate 255 32⟩, .null)]) &&
+  rtCore (.dict [(⟨List.replicate 255 32⟩, .null)])
+#guard !numbersFit (.dict [(⟨List.replicate 256 32⟩, .null)]) &&
+  !rtCore (.dict [(⟨List.replicate 256 32⟩, .null)])
 -- outside the theorem's hypotheses the round trip may fail
 #guard !rtSpec (.ref 0 0)
 #guard !rtSpec (.real ⟨50, 1⟩)

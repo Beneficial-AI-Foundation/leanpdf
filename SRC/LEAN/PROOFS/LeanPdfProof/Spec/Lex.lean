@@ -30,8 +30,9 @@ recurses on the rest of the input and terminates because `next` consumes at leas
 5. Hex strings (§7.3.4.3): `hexBody` collects nibbles skipping whitespace; `packNibbles`
    pads an odd final nibble with 0.
 6. Names (§7.3.5): `decodeName` decodes `#xx` in the regular run after `/`; a bad escape is
-   `badNameEscape`, a decoded 0 byte is `nulInName`. A run after `/` longer than `maxNameLen`
-   (255) bytes is a `badNumber`, checked first (task 13.64).
+   `badNameEscape`, a decoded 0 byte is `nulInName`. A name of more than `maxNameLen` (255)
+   decoded bytes is a `badNumber` (`nameAtLeast`; tasks 13.64 and 29.4a), unless one of those
+   errors comes first.
 7. Every error offset is the offset of the first byte of the offending token, relative to
    the start of the list passed to `next`.
 
