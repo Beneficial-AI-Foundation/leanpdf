@@ -158,22 +158,71 @@ open again, and then record the rest:
 | `SafePdf/Spec/Write.lean` | fa5a2f7af2 aa8cdc9c5e 04bf618996 f88ca5debf c323f78dd9 7c71e59131 fbf61f5c3f 9b0823e7e5 8a44e846fe f1a9db414e 784fc9cc9e dc381aacab 5684217cf6 d5b3b20913 1943b903d9 27cc8eafc7 8003bcdb66 d1576f6e24 fa94112044 66558309cc 4b1c4d2e28 | taken | 29.4a |  |
 | `SafePdf/Spec/WriteCap.lean` | a8da96edce | resolved | 29.4a | whole file taken; one theorem name in a comment follows the rename of c7 |
 | `SafePdf/Spec/XrefTerm.lean` | 562ef8f8df 22580ec46c 313088a2aa da9e86a708 399b704334 2984205f31 971156de07 7aa7d54f20 7a126ba257 9101e4bac5 34a7a9e69f cc6e816077 25c01a1039 b09d90b3a8 e7a1f51227 8e9e9adb67 e3f9917c77 0d2bd15852 529bef96dd d10461e628 7f291860fd 6c077c5cfe 4455dc5f4f 70f99ba95c 14ec7276ed 51855d9040 bc397cb0bf 488a1b018f 00664e0c2d | taken | 29.4a |  |
+| `Tests/Adversarial.lean` | 8d10e74271 0e914c0510 f8808a842a | resolved | 29.4b | budgets and inspector times measured again |
+| `Tests/Adversarial.lean` | 6314fea547 a4d54738c3 4ec363e342 4a2db72852 ba4cfaf325 681c12330c | taken | 29.4b |  |
 | `Tests/Annot.lean` | f4d7d4df48 9dde195368 6259cc8531 29c1b3b70b | taken | 29.4a |  |
 | `Tests/CFFText.lean` | 5365d396af | taken | 29.4a |  |
 | `Tests/Crypt.lean` | 3d86c8f64a 6be69ac701 | taken | 29.4a |  |
 | `Tests/DictKeys.lean` | 6bc9387f2a | taken | 29.4a |  |
+| `Tests/Fuzz/Common.lean` | 02c11bed7c | taken | 29.4b |  |
+| `Tests/Fuzz/Content.lean` | c704ecabf2 | taken | 29.4b |  |
+| `Tests/Fuzz/Filters.lean` | 0421d2bfcb | taken | 29.4b |  |
+| `Tests/Fuzz/Fonts.lean` | ef9cbb9851 | taken | 29.4b |  |
+| `Tests/Fuzz/Main.lean` | ce4f42178b ba7e5a8d5a 432c8b6a22 58cf35d71e | resolved | 29.4b | five core targets; worker comes with 29.7, writer and xfdf with 29.8 |
+| `Tests/Fuzz/Main.lean` | 8b8d300e54 aaeb58e494 fa487217b9 50bf10c015 87ab8506f4 a8609d0a53 6df713364f 520e44a667 2cfc112e9a c2da55536b eee8f2387c 61bb61176b 61e392019f 4a591629a1 96e75dd40f 2d2a54f1f9 0708c3b65d 3ba38ac82e a023601dfd a681d329ab 1e18185246 1282e41a26 | taken | 29.4b |  |
+| `Tests/Fuzz/Parser.lean` | 2c8ca54dac | resolved | 29.4b | seed directory is SRC/TEST/corpus on main |
+| `Tests/Fuzz/Repair.lean` | 46a8fd7e65 | taken | 29.4b |  |
 | `Tests/JPX.lean` | 21136bd05f | taken | 29.4a |  |
 | `Tests/JPXTint.lean` | 02fcd690ca | taken | 29.4a |  |
 | `Tests/ObjRender.lean` | f93bc5b88a a52060bfe5 | taken | 29.4a |  |
 | `Tests/RasterClip.lean` | ac21fda729 947ae3406c 1c67372245 d3b050dc1a | taken | 29.4a |  |
 | `Tests/RasterImage.lean` | a6157f3612 | taken | 29.4a |  |
 | `Tests/RasterTxFast.lean` | 1b8d73d963 54264dcfbc 755a801335 c892d6607d | taken | 29.4a |  |
+| `Tests/Scaling.lean` | e7dfe6596d | resolved | 29.4b | 59 of 65 probes; save-marks, store-load, marks-page, xfdf-export, xfdf-import wait for 29.8, search-normalize for the row that takes Select.lean |
 | `Tests/TextLayout.lean` | 14008563d3 | taken | 29.4a |  |
 | `Tests/TextUnicode.lean` | ba7c649a6d | taken | 29.4a |  |
 | `Tests/WriteAnnots.lean` | fbde798a0f d57f3192b5 | resolved | 29.4a | both sides kept; the add-time check of Marks.Store.overCap waits for the shell rows |
 | `Tests/WriteAnnots.lean` | 31dd4b822f 40c1beb44c c958371a94 be308298f9 06a504ab05 31746e49cb b4b5a03389 d352f19d99 3168affb87 13ba53a0ef | taken | 29.4a |  |
 | `Tests/WriteIncremental.lean` | 5c159e32e3 0e3db59286 | taken | 29.4a |  |
+| `Tests/adversarial/README.md` | b87c9a10ae | resolved | 29.4b | budgets and inspector times measured again |
+| `Tests/adversarial/clip-stack.pdf` | 6817cf5006 | taken | 29.4b |  |
+| `Tests/adversarial/dests-name-tree.pdf` | 6949d3deb6 | taken | 29.4b |  |
+| `Tests/adversarial/dests-names.pdf` | 5ddd24b21c | taken | 29.4b |  |
+| `Tests/adversarial/distinct-fonts.pdf` | ca4a6c1ccf | taken | 29.4b |  |
+| `Tests/adversarial/flat-outline.pdf` | dfab229476 | taken | 29.4b |  |
+| `Tests/adversarial/full-fills.pdf` | 63daf788c7 | taken | 29.4b |  |
+| `Tests/adversarial/generate.py` | d48ee00d81 c6ca991874 | resolved | 29.4b | merged with main's prev argument, xrefstm files and CI shards |
+| `Tests/adversarial/generate.py` | 9dc661d208 da53033a19 4058a1a591 89c07719b4 702a746c24 07944e6a33 ca16e6d57c 8f7e420f57 f00584525e 01f6e08f59 b7994b634d 25cc667650 983e880f89 f0a989fe1a 3c5ec259ff 16262fb851 6185902da3 | taken | 29.4b |  |
+| `Tests/adversarial/long-number-box.pdf` | 48b8abe605 | taken | 29.4b |  |
+| `Tests/adversarial/long-number-content.pdf` | f88ddc53de | taken | 29.4b |  |
+| `Tests/adversarial/long-number-huge.pdf` | 7ab8e4c4f5 | taken | 29.4b |  |
+| `Tests/adversarial/long-path.pdf` | 4c0c354d6b | taken | 29.4b |  |
+| `Tests/adversarial/long-stroke-dashed-solid.pdf` | 9e812bc1a3 | taken | 29.4b |  |
+| `Tests/adversarial/long-stroke-dashed.pdf` | 32dbdc5ede | taken | 29.4b |  |
+| `Tests/adversarial/long-stroke-shading.pdf` | 13f752ffa3 | taken | 29.4b |  |
+| `Tests/adversarial/long-stroke-tiling.pdf` | 859f818b31 | taken | 29.4b |  |
+| `Tests/adversarial/long-stroke.pdf` | 22d40560c3 | taken | 29.4b |  |
+| `Tests/adversarial/long-stroked-text.pdf` | a75ea7cd6c | resolved | 29.4b | regenerated: the font's name changed with the rename |
+| `Tests/adversarial/lookups-colorspace.pdf` | 91a5648edb | taken | 29.4b |  |
+| `Tests/adversarial/lookups-extgstate.pdf` | 536a37bb8f | taken | 29.4b |  |
+| `Tests/adversarial/lookups-font-indirect.pdf` | 906ecabfdd | taken | 29.4b |  |
+| `Tests/adversarial/lookups-font.pdf` | 7af5fcda7c | taken | 29.4b |  |
+| `Tests/adversarial/lookups-xobject.pdf` | 1436ee7b03 | taken | 29.4b |  |
+| `Tests/adversarial/many-revisions.pdf` | 6574b96c8e | taken | 29.4b |  |
+| `Tests/adversarial/objstm-annots.pdf` | c0dbb5f40c | taken | 29.4b |  |
+| `Tests/adversarial/objstm-cache.pdf` | 03627d5545 | taken | 29.4b |  |
+| `Tests/adversarial/objstm-overshare.pdf` | d4e58a10bd | taken | 29.4b |  |
+| `Tests/adversarial/objstm-pages.pdf` | a041a2760c | taken | 29.4b |  |
+| `Tests/adversarial/objstm-redecode.pdf` | d583bb4c8a | taken | 29.4b |  |
+| `Tests/adversarial/page-tree-kids.pdf` | 01623c5ed2 | taken | 29.4b |  |
+| `Tests/adversarial/unclosed-brackets.pdf` | 9cccef141b | taken | 29.4b |  |
+| `Tests/adversarial/wide-dict.pdf` | 9bb3f10d3b | taken | 29.4b |  |
+| `Tests/adversarial/wide-inline-dict.pdf` | 1e4de8b46a | taken | 29.4b |  |
 | `scripts/axioms.lean` | 50b178a6ce 3642ae1245 17b83cd0d9 d25ef040dc 07f82bdba0 e0746438a8 d35e6b971c 68d70e5595 d30fdeb351 | taken | 29.4a |  |
+| `scripts/compiled-vs-interpreted.sh` | ece8817fa7 | resolved | 29.4b | merged with main's prev argument, xrefstm files and CI shards |
+| `scripts/compiled-vs-interpreted.sh` | 76d034f642 2c7cce1ff4 0b85020108 eeb3d79768 | taken | 29.4b |  |
+| `scripts/fuzz.sh` | 157b0e7d66 dc9ce2d88d | resolved | 29.4b | five core targets; worker comes with 29.7, writer and xfdf with 29.8 |
+| `scripts/fuzz.sh` | c3193432f5 | taken | 29.4b |  |
 <!-- port13:account:end -->
 
 ## Both changed (108)
