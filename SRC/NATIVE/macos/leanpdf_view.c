@@ -11,6 +11,7 @@
  * borrowed parameters on @[export]); arguments built here are passed with their single
  * reference. Every result is owned here and released with lean_dec after copying out.
  */
+#include "../c/leanpdf_assert.h" /* before lean.h: a failed assert aborts, never reads stdin */
 #include "leanpdf_view.h"
 
 #include <lean/lean.h>

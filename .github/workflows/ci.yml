@@ -212,6 +212,11 @@ jobs:
       - name: Capability scan of the viewer and worker binaries
         run: python3 -I SRC/TOOLS/capability-scan.py --require viewer --require worker
 
+      # Task 29.3: no object of ours references the runtime's lean_notify_assert, which reads
+      # its answer from stdin; a confined worker with a failing assert dies with its input unread.
+      - name: A failed C assertion aborts without reading stdin
+        run: SRC/TOOLS/assert-abort-test.sh --no-build --require tk_shim.o
+
       # Task 12.6: the viewer runs on the pinned corpus subset (SRC/TOOLS/corpus/pinned.txt,
       # each file pinned by SHA-256 in SRC/TEST/corpus/manifest.json). actions/cache v4.2.0.
       - name: Cache pinned corpus files
@@ -346,6 +351,13 @@ jobs:
 
       - name: C API suites (headless)
         run: SRC/NATIVE/macos/tests/run_all.sh --no-build
+
+      # Task 29.3: the object scan (Lake's objects and the C API glue) and the abort; the
+      # confined-worker part is Linux only.
+      - name: A failed C assertion aborts without reading stdin
+        run: >-
+          SRC/TOOLS/assert-abort-test.sh --no-build --require leanpdf_core.o
+          --require leanpdf_view.o --require leanpdf_marks.o --require leanpdf_select.o
 
       - name: Headless self-test of the app (the test build)
         run: SRC/NATIVE/macos/selftest.sh SRC/TEST/golden/text/latin.pdf "$RUNNER_TEMP/selftest"

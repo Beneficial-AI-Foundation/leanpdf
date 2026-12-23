@@ -12,6 +12,7 @@
  * with one field; `α × β` is constructor 0 with two fields; scalars inside them (USize, small
  * Nat) are boxed; FloatArray / ByteArray are scalar arrays.
  */
+#include "../c/leanpdf_assert.h" /* before lean.h: a failed assert aborts, never reads stdin */
 #include "leanpdf_marks.h"
 #include "leanpdf_core.h"
 

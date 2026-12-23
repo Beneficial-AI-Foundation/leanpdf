@@ -176,6 +176,11 @@ jobs:
         timeout-minutes: 10
         run: SRC/TOOLS/worker-confinement-test.sh --no-build
 
+      # Task 29.3: the object scan and the abort; the confined-worker part is Linux only.
+      - name: A failed C assertion aborts without reading stdin
+        timeout-minutes: 10
+        run: SRC/TOOLS/assert-abort-test.sh --no-build
+
       - name: Fuzz smoke
         timeout-minutes: 30
         run: SRC/TOOLS/fuzz.sh
@@ -374,6 +379,11 @@ jobs:
             if [ -f "$r" ]; then echo "--- $r (the flags: object files left out)"; grep -vE '\.(o|noexport)"$' "$r" || true; fi
           done
           exit "$rc"
+
+      # Task 29.3: as in the `windows` job, here with the Tk shim's object.
+      - name: A failed C assertion aborts without reading stdin
+        timeout-minutes: 10
+        run: SRC/TOOLS/assert-abort-test.sh --no-build --require tk_shim.o
 
       # Decisions 20.1 (d): the executables with the Tcl/Tk DLLs next to them (no PATH entry)
       # and the script libraries in <bin>/../lib, where Tcl looks relative to its DLL. Staged

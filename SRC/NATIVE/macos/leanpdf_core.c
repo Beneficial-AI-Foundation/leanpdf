@@ -14,6 +14,7 @@
  * blob into the public structs, enqueues the caller's callback with dispatch_async_f and
  * decrements the document's outstanding count; the callback itself runs outside Lean.
  */
+#include "../c/leanpdf_assert.h" /* before lean.h: a failed assert aborts, never reads stdin */
 #include "leanpdf_core.h"
 
 #include <lean/lean.h>
