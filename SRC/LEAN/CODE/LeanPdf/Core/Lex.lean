@@ -529,11 +529,15 @@ decreasing_by
     | (have := lt_escapeAt bytes (pos + 1) bytes[pos + 1]; omega)
     | (split <;> omega)
 
-/-- Position of the first `>` from `pos`: a capacity hint for `hexStrB` (task 13.67b), read
-without allocating. -/
+/-- Position of the `>` that closes the hex string body from `pos`: a capacity hint for `hexStrB`
+(task 13.67b), read without allocating. It stops where `hexStr` does, at the first byte that is
+neither a hex digit nor whitespace (task 29.4d): a scan on to the next `>`, however far, made `n`
+unclosed `<` quadratic in every caller that resumes after the error. -/
 def hexEnd (bytes : ByteArray) (pos : Nat) : Option Nat :=
   if h : pos < bytes.size then
-    if bytes[pos] == 62 then some pos else hexEnd bytes (pos + 1)
+    if bytes[pos] == 62 then some pos
+    else if isWhite bytes[pos] || (hexVal? bytes[pos]).isSome then hexEnd bytes (pos + 1)
+    else none
   else none
 termination_by bytes.size - pos
 

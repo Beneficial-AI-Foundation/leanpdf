@@ -49,22 +49,16 @@ Excluded from `SRC/TOOLS/compiled-vs-interpreted.sh` (wall-clock figures, like `
 ## Probes of the old suite that are not here yet
 
 Task 29.4b ported the suite (task numbers `13.x` are the old branch's, whose version is
-`6aa3399:Tests/Scaling.lean`). These six probes measure shell code whose fix is not ported;
+`6aa3399:Tests/Scaling.lean`). These five probes measure shell code whose fix is not ported;
 each comes back with the fix, not with a `known` tag:
 
 * `save-marks` (`Save.build`), `store-load` (`Store.load`, `restoreAll`), `marks-page`
-  (`Store.markFacts`), `xfdf-export`, `xfdf-import`: row 29.8;
-* `search-normalize` (`Select.normChars`, old task 13.27, the open hunk of
-  `CODE/Shell/App/Select.lean`): super-linear today, and no row owns that file yet.
+  (`Store.markFacts`), `xfdf-export`, `xfdf-import`: row 29.8.
 
-## Found by task 29.4b, not fixed, not probed
+## Found by task 29.4b, fixed by 29.4d
 
-`n` hex strings that are never closed (`< ` repeated, or `< /Type /Ca`) are quadratic in
-`Ops.tokenize`, `CMap.tokenize` and `Objects.discover`: `Lex.tokenOfS` looks for the closing `>` of
-each one up to the end of the input (`Lex.hexEnd`, a capacity hint) before it reads the string, and
-these callers resume after the error. 16,000 / 32,000 / 64,000 bytes of `< `: `Ops.tokenize` 0.2 /
-0.5 / 2.0 s (load 21). The long fuzz profile fails on it (`parser.runBytes`, seed 20260128,
-iteration 160). A probe `unclosed-hex` belongs here with the fix.
+`n` hex strings that are never closed (`unclosed-hex`): `Lex.hexEnd`, the capacity hint of a hex
+string, looked for a `>` up to the end of the input, for each one again.
 -/
 
 namespace LeanPdf.Tests.Scaling
@@ -531,6 +525,23 @@ def searchCellsP (known : Option String := none) : Probe where
         (cs.size == n && hs.size == n, cs.size + hs.size + 1)
 
 open LeanPdf.Shell.App.Select in
+/-- `n` synthetic cells "a", "b", … (untimed). -/
+def synthCells (n : Nat) : Array Cell :=
+  (Array.range n).map fun i => { text := if i % 2 == 0 then "a" else "b", sep := "", box := default, line := 0 }
+
+open LeanPdf.Shell.App.Select in
+/-- The normalised search text of `n` cells (the second half of `PageIndex.ofText`; task 13.27,
+fixed on this branch by 29.4d). -/
+def searchNormP : Probe where
+  name := "search-normalize"
+  entry := "Select.normChars"
+  n0 := 1000
+  maxN := 4000000
+  setup n := prep (synthCells n) fun cs =>
+    let hay := normChars cs
+    (hay.size == n, hay.size + 1)
+
+open LeanPdf.Shell.App.Select in
 /-- The hits of two queries ("ab", "a") in a page index of `n` characters "abab…". -/
 def searchHitsP (known : Option String := none) : Probe where
   name := "search-hits"
@@ -612,7 +623,7 @@ def newProbes : List Probe := [
           | _ => false
         (ls.length == n && found.length == n, ls.length + found.length + 1)
       else (false, 0)),
-  searchCellsP, searchHitsP,
+  searchCellsP, searchNormP, searchHitsP,
   renderP "inline-images" 200 100000 (fun n =>
     paintPage (gen n fun i => s!"q 5 0 0 5 {gx i} {gy i} cm BI /W 1 /H 1 /BPC 8 /CS /G ID \x00 EI Q ")),
   renderP "path-under-full-q-stack" 500 60000 (fun n =>
@@ -752,6 +763,22 @@ def unterminatedP : Probe where
       let d := (Shell.Views.Objects.discover {} opens).size
       (t1 == 2 * n + 3 && t2 == 2 && r.ops.size == 0 && r.warnings == n && d == 0,
         t1 + t2 + r.warnings + d + 1)
+
+/-- The probe of task 29.4d (found by the long fuzz profile of 29.4b): `n` hex strings `<` that are
+never closed, through the same three callers. -/
+def unclosedHexP : Probe where
+  name := "unclosed-hex"
+  entry := "CMap.tokenize, Ops.tokenize, Objects.discover"
+  n0 := 1000
+  maxN := 1000000
+  setup n :=
+    let opens := (gen n fun _ => "< ").toUTF8
+    let cmap := ("begincmap " ++ gen n fun _ => "< ").toUTF8
+    prep (cmap, opens) fun (cmap, opens) =>
+      let t := (Font.CMap.tokenize cmap).length
+      let r := Content.Ops.tokenize {} opens
+      let d := (Shell.Views.Objects.discover {} opens).size
+      (t == 1 && r.ops.size == 0 && r.warnings > 0 && d == 0, t + r.warnings + d + 1)
 
 /-! ## Probes added by 13.48 -/
 
@@ -1243,7 +1270,7 @@ def actualTextCMapP : Probe where
 
 /-- Every probe. -/
 def probes : List Probe :=
-  baseline ++ newProbes ++ probes1333 ++ [cmapEntriesP, unterminatedP,
+  baseline ++ newProbes ++ probes1333 ++ [cmapEntriesP, unterminatedP, unclosedHexP,
     cmapDuplicatesP, cmapSectionsP, badRunsP, failedHeadersP] ++ probes1356 ++ [patternCellP,
     longNumberP] ++ probes1358 ++ [writeMarksObjStmP, longTokensP] ++ [saveMarksPagesP, longStringP,
     saveLongTextP, shownStringP, actualTextCMapP]
