@@ -28,6 +28,9 @@ import LeanPdfProof.Spec.RepairAgreeExt
 import LeanPdfProof.Spec.RepairAgreeComp
 import LeanPdfProof.Spec.RepairAgreeEncComp
 import LeanPdfProof.Spec.Budget
+import LeanPdfProof.Spec.FixedFast
+import LeanPdfProof.Spec.ContentTokenize
+import LeanPdfProof.Spec.WriteCap
 import LeanPdfProof.ForHumans.PrivacySecurity.MaliciousOrDamagedFiles
 import LeanPdfProof.ForHumans.PrivacySecurity.NoNetworkCameraOrMicrophone
 import LeanPdfProof.ForHumans.PrivacySecurity.OneEntryPerObject
