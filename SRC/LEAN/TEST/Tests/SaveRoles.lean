@@ -154,7 +154,7 @@ def runControl : IO Nat := do
         (((Doc.Nav.fetchDict d2 lim 8 0).any fun pd =>
           Dict.get? pd (Name.ofString "Subtype") == some (.name (Name.ofString "Popup")) &&
           Dict.get? pd (Name.ofString "NM") ==
-            some (.string "leanpdf-mark-1-popup-2".toUTF8.toList)) &&
+            some (.string "leanpdf-mark-1-popup-2".toUTF8)) &&
         objBytes d2 8 0 != objBytes doc 8 0))
   -- Delete: the highlight with its comment.
   match Save.build lim doc (store.removeWithComment 1) date ByteArray.empty with

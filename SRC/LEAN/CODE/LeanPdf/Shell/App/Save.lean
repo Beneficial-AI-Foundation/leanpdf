@@ -1200,6 +1200,9 @@ def build (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String)
   let orig := doc.file.bytes
   if !plan.isEmpty then
     if let some why := refusal (protection doc limits) then throw why
+    -- Writer rule A16 (task 13.42): a page past the readers' annotation cap, in its own words.
+    if let some (p, n) := Write.Annots.editCapProblem limits doc plan.edits then
+      throw (Write.Annots.capText p n)
   let out ← if plan.isEmpty then pure orig
     else match Write.Annots.writeEdits limits doc plan.edits ivSeed with
       | .ok b => pure b
@@ -1230,6 +1233,8 @@ def preview (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String) :
     Except String (Option Doc.Doc) := do
   let plan ← edits doc (scan doc limits) store date (adds := false)
   if plan.isEmpty then return none
+  if let some (p, n) := Write.Annots.editCapProblem limits doc plan.edits then
+    throw (Write.Annots.capText p n)
   let out ← match Write.Annots.writeEdits limits doc plan.edits with
     | .ok b => pure b
     | .error e => throw (renderError e)

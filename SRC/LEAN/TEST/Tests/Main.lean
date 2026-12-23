@@ -59,6 +59,7 @@ import Tests.UriShown
 import Tests.NoteModes
 import Tests.FfiMarksNotes
 import Tests.RegionRender
+import Tests.DictKeys
 
 /-!
 # Test runner
@@ -137,7 +138,8 @@ def suites : List Suite :=
     { name := "uri-shown", run := LeanPdf.Tests.UriShown.run },
     { name := "note-modes", run := LeanPdf.Tests.NoteModes.run },
     { name := "ffi-marks-notes", run := LeanPdf.Tests.FfiMarksNotes.run },
-    { name := "region-render", run := LeanPdf.Tests.RegionRender.run } ]
+    { name := "region-render", run := LeanPdf.Tests.RegionRender.run },
+    { name := "dict-keys", run := LeanPdf.Tests.DictKeys.run } ]
 
 end LeanPdf.Tests
 
