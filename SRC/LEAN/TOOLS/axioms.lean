@@ -2083,6 +2083,15 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Core.Raster.Region.renderRegion_size
 #print axioms LeanPdf.Core.Raster.Region.renderRegion_pixels
 #print axioms LeanPdf.Core.Raster.Region.renderRegion_inside
+-- Task 29.5: the render work allowance of a region render (SRC/LEAN/PROOFS/LeanPdfProof/Spec/RegionWork.lean)
+#print axioms LeanPdf.Spec.RegionWork.renderTx_keeps
+#print axioms LeanPdf.Spec.RegionWork.renderItemWith_limit
+#print axioms LeanPdf.Spec.RegionWork.renderItems_limit
+#print axioms LeanPdf.Spec.RegionWork.renderItems_steps
+#print axioms LeanPdf.Spec.RegionWork.windowCfg_allowance_le
+#print axioms LeanPdf.Spec.RegionWork.renderRegion_steps
+#print axioms LeanPdf.Spec.RegionWork.windowPaths_steps_le
+#print axioms LeanPdf.Spec.RegionWork.renderPageR_steps
 #print axioms LeanPdf.Shell.Worker.Protocol.region_le_responseCap
 #print axioms LeanPdf.Shell.Worker.Protocol.Request.region?_pixels
 #print axioms LeanPdf.Shell.Worker.Protocol.renderRegion_roundtrip

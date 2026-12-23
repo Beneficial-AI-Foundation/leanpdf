@@ -1,6 +1,7 @@
 import LeanPdf.Core.Raster.Clip
 import LeanPdf.Core.Content.Interp
 import LeanPdf.Core.Raster.Glyph
+import LeanPdf.Core.Raster.Region
 import Tests.CFFText
 
 /-!
@@ -38,6 +39,14 @@ The coverage bounds, buffer shape and work bound are theorems in
   64,000 glyphs and a `0 Tr` run of 64,000 glyphs (its fill group cut by
   `Fill.fillEdgesCountedR`) stop with the page marked `exceeded` within 2 s ×
   `LEANPDF_TIME_SCALE` (printed).
+* the allowance as a page and as a tile (task 29.5, `runTiles`): a clip stack, full-page fills, a
+  long stroke and long stroked text end in `limitExceeded .renderWork` both as the page at zoom 1
+  (`Glyph.renderDocPage`) and as one 512 × 512 tile at zoom 8 (`Region.renderRegion`), each
+  within 4 s × `LEANPDF_TIME_SCALE` (printed). They run with an eighth of the default allowance,
+  which is linear in `Limits.renderStepFactor` (`SRC/TOOLS/corpus/render-work.py --hostile` runs
+  larger ones with the default). A dense but legitimate tile, 100 fills over every pixel (more than
+  `renderStepFactor` steps per tile pixel), draws under the default allowance, and equals the
+  tile of its last fill alone.
 
 Set `LEANPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
 -/
@@ -142,6 +151,62 @@ def timeScale : IO Nat := do
   match (← IO.getEnv "LEANPDF_TIME_SCALE") with
   | some s => pure ((s.toNat?.getD 1).max 1)
   | none => pure 1
+
+/-- A one-page Letter file with the content `c`. -/
+def pathDoc (c : String) : ByteArray := LeanPdf.Tests.CFFText.doc "<< >>" c []
+
+/-- **The allowance as a page and as a tile** (task 29.5); returns the number of failures. -/
+def runTiles (ttf : ByteArray) (scale : Nat) : IO Nat := do
+  let mut failures := 0
+  let report := fun (msg : String) => IO.println s!"  FAIL raster-clip: {msg}"
+  let lines := fun (n : Nat) (f : Nat → String) =>
+    String.intercalate "\n" ((List.range n).map f)
+  let small : Limits := { renderStepFactor := 16, renderStepFloor := 1 <<< 17 }
+  let hostile : List (String × ByteArray) :=
+    [("clip-stack", pathDoc (lines 600 (fun i => s!"0 0 {612 - i / 10} {792 - i / 10} re W n") ++
+        "\n0 0 612 792 re f")),
+      ("full-fills", pathDoc (lines 600 fun i => s!"{i % 2} g 0 0 612 792 re f")),
+      ("long-stroke", pathDoc ("1 w 0 0 m\n" ++
+        lines 80000 (fun i => s!"{if i % 2 == 0 then 612 else 0} {(i + 1) * 53 % 793} l") ++ "\nS")),
+      ("long-stroked-text", longStrokedText ttf 16000)]
+  let open_ := fun (limits : Limits) (b : ByteArray) =>
+    match Doc.openDoc limits b with
+    | .ok d => d.pages[0]?.map (d, ·)
+    | .error _ => none
+  let isWork := fun (r : Except Error Image) => match r with
+    | .error (.limitExceeded .renderWork) => true
+    | _ => false
+  for (name, b) in hostile do
+    match open_ small b with
+    | none => failures := failures + 1; report s!"{name}: does not open"
+    | some (d, p) =>
+      let t0 ← IO.monoMsNow
+      let page := isWork (Raster.Glyph.renderDocPage small d p 1 .r0 (Filter.Budget.init small)).1
+      if !page then failures := failures + 1; report s!"{name}: the page did not stop"
+      let t1 ← IO.monoMsNow
+      let tile := isWork (Raster.Region.renderDocPageRegion small d p 8 .r0
+        (Filter.Budget.init small) 2048 3072 512 512).1
+      if !tile then failures := failures + 1; report s!"{name}: the tile did not stop"
+      let t2 ← IO.monoMsNow
+      IO.println s!"  raster-clip: {name}: limitExceeded renderWork as a page in {t1 - t0} ms, as a tile in {t2 - t1} ms"
+      if t1 - t0 > 4000 * scale || t2 - t1 > 4000 * scale then
+        failures := failures + 1
+        report s!"{name}: {t1 - t0} ms and {t2 - t1} ms (bound {4000 * scale} ms)"
+  let tileOf := fun (b : ByteArray) => match open_ {} b with
+    | some (d, p) =>
+      match (Raster.Region.prepareDocPage {} d p 8 .r0 (Filter.Budget.init {})).1 with
+      | .ok pp =>
+        some (Raster.Region.renderRegion pp 2048 3072 512 512,
+          (Raster.Region.windowState pp 2048 3072 512 512).rs.steps)
+      | .error _ => none
+    | none => none
+  let fill := fun (i : Nat) => s!"{i % 2} 0 0 rg 0 0 612 792 re f"
+  match tileOf (pathDoc (lines 100 fill)), tileOf (pathDoc (fill 99 ++ "\n0 g 0 0 1 1 re f")) with
+  | some (.ok a, n), some (.ok b, _) =>
+    if a.data != b.data || n ≤ 128 * 512 * 512 || px a 5 5 != (255, 0, 0) then
+      failures := failures + 1; report s!"dense tile: {n} steps, same {a.data == b.data}"
+  | _, _ => failures := failures + 1; report "dense tile: refused"
+  return failures
 
 /-- Run the suite; returns the number of failures. -/
 def run : IO Nat := do
@@ -407,6 +472,8 @@ def run : IO Nat := do
     if !okT || t3 - t2 > 2000 * scale then
       failures := failures + 1
       report s!"{n} glyphs ({label}): exceeded {okT}, {t3 - t2} ms (bound {2000 * scale} ms)"
+  -- 16. The allowance as a page and as a tile (task 29.5).
+  failures := failures + (← runTiles ttf scale)
   if let some dir ← IO.getEnv "LEANPDF_PPM_DIR" then
     IO.FS.createDirAll dir
     for (name, img) in dumps do
