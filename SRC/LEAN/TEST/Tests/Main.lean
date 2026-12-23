@@ -1,6 +1,7 @@
 import LeanPdf
 import Tests.Golden
 import Tests.Adversarial
+import Tests.Scaling
 import Tests.XrefViews
 import Tests.FlateRoundTrip
 import Tests.StreamsView
@@ -81,6 +82,7 @@ def suites : List Suite :=
         return if l.maxXObjectDepth == 32 then 0 else 1 },
     { name := "golden", run := LeanPdf.Tests.Golden.run },
     { name := "adversarial", run := LeanPdf.Tests.Adversarial.run },
+    { name := "scaling", run := LeanPdf.Tests.Scaling.run },
     { name := "xref-views", run := LeanPdf.Tests.XrefViews.run },
     { name := "flate-roundtrip", run := LeanPdf.Tests.FlateRoundTrip.run },
     { name := "streams-view", run := LeanPdf.Tests.StreamsView.run },
