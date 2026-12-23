@@ -33,7 +33,11 @@ thickness 4, two strokes form one drawing (two canvas lines); Ctrl+S (Overwrite)
 the opened file and reopens it (both read back, the text box's pixels dark, the stroke blue, drawn by the
 renderer); dragging the text box moves it by 50 units (saved, read back moved); Delete removes
 the text box and the drawing's bubble Delete the drawing; Ctrl+S leaves none in the file and
-white paper. Results in `editors.txt` (boxes for the external `mutool` check of
+white paper. Then the pen rule of D28 (1) (task 28.3): a change of colour, thickness (a slider
+drag) or opacity in the Draw pop-over leaves every drawing as it was, the selection and the
+undo depth too, and the next stroke is a mark of its own; strokes with unchanged settings
+join; the same after Draw off and on, with an older drawing selected, and for drawings saved
+in the file. Results in `editors.txt` (boxes for the external `mutool` check of
 `editors1.pdf`, the file with both). -/
 def smokeEditors (st : IO.Ref State) (dir : String) : IO Unit := do
   let file (name : String) : String := ((dir : System.FilePath) / name).toString
@@ -173,6 +177,109 @@ def smokeEditors (st : IO.Ref State) (dir : String) : IO Unit := do
   sendEvent ".c" "<Control-Key-s>"
   out := out.push s!"deleted-saved: {(← st.get).marks.marks.size} {(← st.get).marks.dirty} {← fileMarks path}"
   out := out.push s!"after-delete-pixels: {← inked tb2} {← k.px mid}"
+  -- 8. The pen (task 28.3, D28 (1)): the Draw pop-over never changes a drawing. Every click has
+  -- its own event time; the strokes go up the page, since the bubble of the selected drawing
+  -- lies below it and takes the presses on it.
+  let t ← IO.mkRef ((← IO.monoMsNow) % 1000000000)
+  let tick : IO (List String) := do
+    t.modify (· + 2500)
+    return ["-time", toString (← t.get)]
+  let at' (w : String × String) : List String := ["-x", w.1, "-y", w.2]
+  let clickOn (w : String) (p : String × String) : IO Unit := do
+    let tm ← tick
+    sendEvent w "<ButtonPress-1>" (at' p ++ tm)
+    sendEvent w "<ButtonRelease-1>" (at' p ++ tm)
+    discard <| run ["update"]
+  let pop (x : Rat) (row : Nat) : String × String :=
+    (toString x.floor, toString (Bubble.EdPop.ctrlY row).floor)
+  let stroke (y : Rat) : IO Unit := do
+    let tm ← tick
+    sendEvent ".c" "<ButtonPress-1>" (at' (← winAt 150 y) ++ tm)
+    for (x, dy) in [((200 : Rat), (3 : Rat)), (250, 6)] do
+      sendEvent ".c" "<Motion>" (at' (← winAt x (y + dy)) ++ ["-state", "256"] ++ tm)
+    sendEvent ".c" "<ButtonRelease-1>" (at' (← winAt 250 (y + 6)) ++ tm)
+    discard <| run ["update"]
+  let pen : IO String := do
+    let ui := (← st.get).ui
+    return s!"{ui.inkThick} {ui.inkOpacity} {Marks.rgbHex ui.inkColor}"
+  let depth : IO Nat := return (← st.get).markHist.past.length
+  -- The drawings, oldest first, and the undo depth.
+  let drawings : IO String := do
+    let ms := (← st.get).marks.marks.toList.filter isInk
+    return s!"{" | ".intercalate (ms.map (editorDesc <| some ·))} depth={← depth}"
+  -- Runs the pop-over change `act`: the pen after it, and whether the marks, the selection (of
+  -- a drawing), the undo depth and the unsaved state stayed as they were.
+  let change (act : IO Unit) : IO String := do
+    let s0 ← st.get
+    let d0 ← depth
+    act
+    let s1 ← st.get
+    let sel := s1.markSel == s0.markSel && (s1.markSel.bind s1.marks.find?).any isInk
+    return s!"{← pen} marks={Marks.sameMarks s0.marks.marks s1.marks.marks} selected={sel} \
+      undo={(← depth) == d0} dirty={s1.marks.dirty == s0.marks.dirty}"
+  let colour (i : Nat) : IO Unit := clickOn ".edbar" (pop (Bubble.EdPop.swatchX i) 0)
+  let thick (v : Nat) : IO Unit := clickOn ".edbar" (pop (Bubble.EdPop.thickness.thumbX v) 1)
+  let opac (v : Nat) : IO Unit := clickOn ".edbar" (pop (Bubble.EdPop.opacity.thumbX v) 2)
+  let drawBtn : IO Unit := clickOn ".bar.draw" ("16", "16")
+  let firstInk : IO (Option Nat) := return (← firstOf isInk).map (·.id)
+  -- Draw off, then a click on the oldest drawing (its first stroke, at height `y`), Draw on.
+  let selectOldest (y : Rat) : IO Bool := do
+    drawBtn
+    sendKey "Escape"
+    clickOn ".c" (← winAt 200 (y + 3))
+    let ok := (← st.get).markSel.isSome && (← st.get).markSel == (← firstInk)
+    drawBtn
+    return ok && (← st.get).ui.editor == .draw
+  drawBtn
+  colour 2
+  thick 4
+  opac 100
+  out := out.push s!"pen-start: {← pen}"
+  stroke 160
+  stroke 180
+  out := out.push s!"pen-same: {← drawings}"
+  out := out.push s!"pen-colour: {← change (colour 1)}"
+  stroke 200
+  out := out.push s!"pen-colour-stroke: {← drawings}"
+  -- The thickness by a drag of its slider.
+  out := out.push s!"pen-thick: {← change do
+    let tm ← tick
+    sendEvent ".edbar" "<ButtonPress-1>" (at' (pop (Bubble.EdPop.thickness.thumbX 5) 1) ++ tm)
+    for v in [6, 7, 8] do
+      sendEvent ".edbar" "<Motion>"
+        (at' (pop (Bubble.EdPop.thickness.thumbX v) 1) ++ ["-state", "256"] ++ tm)
+    sendEvent ".edbar" "<ButtonRelease-1>" (at' (pop (Bubble.EdPop.thickness.thumbX 8) 1) ++ tm)
+    discard <| run ["update"]}"
+  stroke 220
+  out := out.push s!"pen-thick-stroke: {← drawings}"
+  out := out.push s!"pen-opacity: {← change (opac 50)}"
+  stroke 240
+  stroke 260
+  out := out.push s!"pen-opacity-stroke: {← drawings}"
+  -- Draw off and on.
+  drawBtn
+  drawBtn
+  out := out.push s!"pen-off-on: {← change (do colour 3; thick 3; opac 100)}"
+  stroke 280
+  out := out.push s!"pen-off-on-stroke: {← drawings}"
+  -- An older drawing selected.
+  out := out.push s!"pen-older-selected: {← selectOldest 160}"
+  out := out.push s!"pen-older: {← change (do colour 4; thick 6; opac 75)}"
+  stroke 300
+  out := out.push s!"pen-older-stroke: {← drawings}"
+  -- Drawings saved in the file.
+  drawBtn
+  sendEvent ".c" "<Control-Key-s>"
+  out := out.push s!"pen-saved: {← drawings} {(← st.get).marks.saved.length} {← fileMarks path}"
+  out := out.push s!"pen-saved-selected: {← do drawBtn; selectOldest 160}"
+  out := out.push s!"pen-saved-change: {← change (do colour 5; thick 2; opac 50)}"
+  let kept := (← st.get).marks.marks
+  stroke 320
+  let after := (← st.get).marks
+  out := out.push s!"pen-saved-stroke: {editorDesc after.marks.back?} depth={← depth} \
+    {after.marks.size} {Marks.sameMarks kept after.marks.pop}"
+  sendEvent ".c" "<Control-Key-z>"
+  out := out.push s!"pen-undo: {Marks.sameMarks kept (← st.get).marks.marks} {(← st.get).marks.dirty} depth={← depth}"
   IO.FS.writeFile (file "editors.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
@@ -1255,7 +1362,7 @@ def smokeNoteMove (st : IO.Ref State) (dir : String) : IO Unit := do
     let s ← st.get
     return ((s.marks.find? hid).bind s.marks.commentOf).map (·.id)
   let leaders0 ← tagCount "leader"
-  -- (the comment starts in the right margin, D26: drag it left, into the page)
+  -- (the comment starts at the end of its text, D28 (4): drag it off the line, up and left)
   discard <| dragWin (← iconPos cid) (-80) (-50)
   let cm := (← st.get).marks.find? cid
   out := out.push s!"comment-moved: {(← commentOf) == some cid} {(cm.map (·.iconMoved)) == some true} {leaders0} {← tagCount "leader"} {(← k.status).startsWith "comment moved"}"

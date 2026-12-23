@@ -33,7 +33,7 @@ and [progress, decisions and known gaps](progress.md).
 
 ## What is verified, at a glance
 
-The **42 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (17), Stability (5) and
+The **43 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (18), Stability (5) and
 Correctness (20). Each row names the Lean statement and explains where the guarantee
 applies. The diagram groups related results by the component they describe.
 
@@ -143,8 +143,11 @@ In short:
   `/Resources`) fails the whole file, by design.
 * **Capabilities (proven):** the viewer, worker and inspector are written over an effect
   type checked by a reference monitor, so files are read and written only under a grant
-  (open/save dialog, command line, or the inspector's output variables), there is no delete
-  operation, and the Files touched panel lists every file operation issued. Camera,
+  (open/save dialog, a file dropped on the window, a confirmation, command line, or the inspector's
+  output variables), there is no delete operation, and the Files touched panel lists every file
+  operation issued. The Tk viewer hands a web address to the browser only after the dialog that
+  shows exactly that address was answered *Open in Browser* (`http` and `https` only); the macOS app
+  asks the same way, which is tested, not proved. Camera,
   microphone and network are excluded by design, not by proof: the fixed list of operations
   has none labelled as one (a marker theorem over hand-written labels), the interpreter
   behind the operations is reviewed by hand, and CI keeps raw IO out of everything but the
@@ -198,7 +201,8 @@ calls. See [the safety account, §2.2](SRC/DOC/safety.md) for the limits.
 
 JavaScript, interactive forms (AcroForm/XFA), launch actions and links to other files,
 embedded-file execution, multimedia and 3D, and network access: the viewer opens no network
-connection (the bib-lean integration was removed on 2026-12-10 as out of scope).
+connection (the bib-lean integration was removed on 2026-12-10 as out of scope). A web address
+you choose to open goes to your web browser, another program, which makes the connection.
 Annotations are saved as an incremental update, never by rewriting the file: to a new file,
 or over the opened file after the user confirms (a temporary file, then an atomic rename). The original bytes stay a prefix,
 so deleting a note leaves the bytes of its earlier revision in the file. Its text may still
@@ -227,10 +231,11 @@ The original roadmap through milestone M12 is complete and merged. The
   * **macOS:** a native app, **LeanPDF** (Swift/AppKit, macOS 15 or later), on top of the
     verified core through a C API.
   * **Linux (and macOS):** a Tcl/Tk viewer.
-  * **What they do:** viewing, selection and search, links (external addresses are shown,
-    never opened), outline, thumbnails, attachments (saved, never opened), layers,
-    highlights, notes, free text and ink, saving marks into the PDF as an incremental
-    update, and XFDF import/export.
+  * **What they do:** opening a PDF from the file dialog or by dropping it on the window,
+    viewing, selection and search, links (an external address is shown first and opens in the
+    web browser only when you confirm it), outline, thumbnails, attachments (saved, never
+    opened), layers, highlights, notes, free text and ink, saving marks into the PDF as an
+    incremental update, and XFDF import/export.
 * **Hardening (Phase 12),** from an independent security review:
   * every file read is capped, and a strict mode makes no repair attempts;
   * pages are rendered in a separate worker process, confined by the OS (seatbelt on macOS,

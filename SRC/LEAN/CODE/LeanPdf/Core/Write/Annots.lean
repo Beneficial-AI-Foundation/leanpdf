@@ -50,8 +50,9 @@ fallback), an RGB colour in `[0, 1]`, an opacity, the comment text, the stable i
 * A5. **Note appearance** (task 16.1(b)): a rounded sticky note — a rounded square with its
   upper-right corner folded, filled with the colour, outlined in `#3b3b44`, the fold in a
   darker shade, two dark text lines (`noteIcon`, from the one geometry `noteGlyph` that the
-  shells draw too) — in `/BBox [0 0 14 14]` (`noteSide`) with the identity `/Matrix`;
-  §12.5.5 maps that box onto `/Rect`. (Before Phase 16: a speech bubble in a 20 × 20 box.)
+  shells draw too) — in `/BBox [0 0 14 14]` (`noteSide`) with the identity `/Matrix`,
+  whatever the side of the icon: §12.5.5 maps that box onto `/Rect`, so a text note's smaller
+  icon (D28 (4)) is the same glyph scaled, outline and lines included. (Before Phase 16: a speech bubble in a 20 × 20 box.)
 * A6. **Text strings** (§7.9.2.2; `textBytes`): bytes of the string when every character is
   printable ASCII, TAB, LF or CR (the same bytes in PDFDocEncoding), else `FE FF` and
   UTF-16BE (`utf16be`, surrogate pairs above U+FFFF), as pdf.js `stringToAsciiOrUTF16BE`.
@@ -647,8 +648,10 @@ def highlightAp (m : Mark) : AuxStream :=
   ⟨formDict (rectObj m.annotRect) [(nm "ExtGState", .dict [(nm "R0", .dict gs)])],
     highlightContent m⟩
 
-/-- Side of the note icon in page units (rule A5, task 16.1(b)): the appearance's `/BBox` is
-`[0 0 noteSide noteSide]`, and the shells draw the icon `noteSide` × `noteSide` page units. -/
+/-- Side of the note glyph's own box (rule A5, task 16.1(b)): the appearance's `/BBox` is
+`[0 0 noteSide noteSide]`. It is also the side, in page units, of the icon of a note at a
+point; for a text note's icon (`Shell.App.Marks.iconSide`) readers and shells scale the glyph
+to the icon's box. -/
 def noteSide : Rat := 14
 
 /-- A path segment of the note glyph, in the icon's box `[0, noteSide]²` with y up (PDF
@@ -675,7 +678,7 @@ structure NoteGlyph where
   fold : List GlyphSeg
   /-- The "text" lines, each from one point to another, stroked dark. -/
   lines : List ((Rat × Rat) × (Rat × Rat))
-  /-- Outline width (page units at `noteSide`). -/
+  /-- Outline width (in the units of the glyph's box). -/
   outline : Rat
   /-- Width of the text lines. -/
   lineWidth : Rat
@@ -726,12 +729,15 @@ def noteIcon (c : Rat × Rat × Rat) : List UInt8 :=
     op [coord g.lineWidth] "w" ++ op [.int 1] "J" ++
     g.lines.flatMap (fun (a, b) => op (pt a) "m" ++ op (pt b) "l") ++ op [] "S"
 
-/-- The note appearance stream (rule A5). -/
+/-- The note appearance stream (rule A5): the same for every icon box `m.rect`. -/
 def noteAp (m : Mark) : AuxStream :=
   ⟨formDict (.array [.int 0, .int 0, .int 14, .int 14]) [], noteIcon m.color⟩
 
 /-- The appearance's box is the glyph's box. -/
 theorem noteSide_eq : noteSide = 14 := rfl
+
+/-- The note appearance does not depend on the icon's box: `/Rect` alone scales the glyph. -/
+theorem noteAp_rect (m : Mark) (r : Rect) : noteAp { m with rect := r } = noteAp m := rfl
 
 /-- The free-text content stream (rule A13): clip to the box, then one `Tj` per line. -/
 def freeTextContent (m : Mark) : List UInt8 :=

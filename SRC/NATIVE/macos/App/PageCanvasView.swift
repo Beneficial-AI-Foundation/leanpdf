@@ -159,6 +159,9 @@ final class PageCanvasView: NSView {
     var onSharpSwap: (() -> Void)?
     /// Runs a command of the key table (Menu.Cmd id); returns whether it ran.
     var onKeyCommand: ((Int) -> Bool)?
+    /// ⌫ or forward delete, before the Delete mark command: whether an open note's editor took it
+    /// (MarksController.noteDeleteKey).
+    var onDeleteKey: (() -> Bool)?
     /// Scrolls by lines (arrows) or views (space) when no command takes a key: (dx, dy) in
     /// lines, or pages when `pages`.
     var onKeyScroll: ((_ dx: Int, _ dy: Int, _ pages: Bool) -> Void)?
@@ -761,6 +764,11 @@ final class PageCanvasView: NSView {
            onEscape?() == true {
             return
         }
+        if document != nil, PageKeys.shared.isDelete(event) {
+            // One press deletes one mark: the repeats of a held key must not go on to another
+            // (the one still selected after an open note was deleted).
+            if event.isARepeat || onDeleteKey?() == true { return }
+        }
         if document != nil, let cmd = PageKeys.shared.command(for: event), onKeyCommand?(cmd) == true {
             return
         }
@@ -780,7 +788,7 @@ final class PageCanvasView: NSView {
     static let shared = PageKeys()
 
     private struct Binding {
-        let character: String      // what KeyEquivalents matches (lower case for letters)
+        let character: String      // what the key's events carry (KeyEquivalents.typed; lower case for letters)
         let flags: NSEvent.ModifierFlags
         let letter: Bool
         let command: Int
@@ -791,9 +799,11 @@ final class PageCanvasView: NSView {
     private init() {
         var bs: [Binding] = []
         for b in Chrome.keys() ?? [] where !b.isAction && !KeyEquivalents.usableInMenu(b.key) {
-            guard let (eq, flags) = KeyEquivalents.translate(b.key) else { continue }
-            let letter = eq.count == 1 && eq.unicodeScalars.allSatisfy { CharacterSet.letters.contains($0) }
-            bs.append(Binding(character: eq, flags: flags, letter: letter, command: b.target))
+            guard let (_, flags) = KeyEquivalents.translate(b.key) else { continue }
+            for c in KeyEquivalents.typed(for: b.key.key) {
+                let letter = c.count == 1 && c.unicodeScalars.allSatisfy { CharacterSet.letters.contains($0) }
+                bs.append(Binding(character: c, flags: flags, letter: letter, command: b.target))
+            }
         }
         bindings = bs
     }
@@ -819,6 +829,10 @@ final class PageCanvasView: NSView {
         }
         return nil
     }
+
+    /// Whether a key event is one of the keys of Delete mark (⌫, forward delete). The read-only
+    /// note editor asks too (NoteTextView).
+    func isDelete(_ event: NSEvent) -> Bool { command(for: event) == Commands.id(LEANPDF_CMD_DELETE_MARK) }
 
     /// Arrow keys (one line), space and shift-space (one view) without other modifiers.
     static func scroll(for event: NSEvent) -> (Int, Int, Bool)? {

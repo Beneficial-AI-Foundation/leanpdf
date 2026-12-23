@@ -91,13 +91,13 @@ with the character position. Over the tree, `<xfdf>` (any namespace prefix) →
   child named `NAME-popup-CID` (`NAME` the highlight's `name`, ours), else it gets a fresh
   one; its icon place (task 16.2) from the `<popup>`'s `rect` (`Marks.iconFromPopup`):
   unmoved when that is the highlight's own `rect`, not an icon-sized box (the popup windows
-  Acrobat and Foxit place, often in the margin) or its upper-left corner is on the default
-  place (on the page box `readXfdf` is given, US Letter by default), else that corner.
+  Acrobat and Foxit place, often in the margin), else that corner.
 * `<text page rect [color] [name] [coords]>` → a note with the text of `<contents>` (or the
   plain text of `<contents-richtext>`: text nodes, `<p>`/`<div>` ended by a line break,
   `<br/>` a line break), anchored to `coords` when present (ours; 9.5d's form of a
-  highlight's comment is such a note on the highlight's quads; the icon place from `rect`
-  as for a popup, task 16.2), else to the upper-left corner of `rect`. A `<text inreplyto=…>` is a reply in another tool's comment thread and
+  highlight's comment is such a note on the highlight's quads; the icon place from `rect`,
+  task 16.2: `Marks.iconFromBox` and `Marks.settleIcons`, on the page box `readXfdf` is given,
+  US Letter by default), else to the upper-left corner of `rect`. A `<text inreplyto=…>` is a reply in another tool's comment thread and
   is skipped.
 * `color` maps to the nearest PDF.js palette colour (`nearest`; the same squared distance and
   tie-break as `Save.nearestColor`, in bytes instead of units); missing or malformed: yellow.
@@ -816,6 +816,8 @@ structure Item where
   color : Color
   /-- Highlight or note. -/
   kind : Kind
+  /-- The `rect` of a `<text>` (its icon box; `none` for everything else, also a comment). -/
+  rect : Option Box := none
   deriving Repr, Inhabited
 
 /-- An annotation that was not imported. -/
@@ -920,9 +922,9 @@ def itemsOf (lim : Limits) (pages : Option Nat) (boxes : Nat → Option Box) (ln
       ((name.bind fun h => (attr pas "name").bind (commentIdOf h))).map
         (Marks.nmPrefix ++ toString ·)
     -- Its icon place from the popup's rect (task 16.2): none when the popup is at the
-    -- highlight's rect (unmoved; files before Phase 16) or on the default place.
+    -- highlight's rect (unmoved; files before Phase 16).
     let icon := (popup.bind rectAttr).bind fun pr =>
-      Marks.iconFromPopup ((boxes page).getD letter) quads pr (rectAttr as)
+      Marks.iconFromPopup quads pr (rectAttr as)
     pure (if t.isEmpty then [hl]
       else [hl, { name := cname, page, color, kind := .note t (.quads quads icon) }])
   else if ln == "text" then
@@ -934,7 +936,7 @@ def itemsOf (lim : Limits) (pages : Option Nat) (boxes : Nat → Option Box) (ln
     let anchor : Anchor := match ← coordsOf as with
       | some qs => .quads qs (Marks.iconFromBox ((boxes page).getD letter) qs b)
       | none => .point ⟨min x1 x2, max y1 y2⟩
-    pure [{ name, page, color, kind := .note ((contentsOf lim cs).getD "") anchor }]
+    pure [{ name, page, color, kind := .note ((contentsOf lim cs).getD "") anchor, rect := some b }]
   else if ln == "freetext" then
     let page ← pageOf as pages
     let some r := attr as "rect" | throw "no rect"
@@ -998,15 +1000,23 @@ def readTree (lim : Limits) (pages : Option Nat) (boxes : Nat → Option Box) (r
           else { r with ignored := r.ignored + 1 }) ({} : Report)
       .ok { r with items := r.items.reverse, skipped := r.skipped.reverse }
 
-/-- Text-note icons at their margin place come back unmoved (`Marks.settleIcons`, task 16.2
-with D26): the items are laid out in the order of their ids (our `name`s, else after them in
-document order), as export placed them. -/
+/-- Text-note icons at their default place come back unmoved (`Marks.settleIcons`, task 16.2):
+the items are laid out in the order of their ids (our `name`s; an item without one, or with
+one that came before, after them in document order), as export placed them. -/
 def settleItems (boxes : Nat → Option Box) (items : List Item) : List Item :=
-  let top := items.foldl (fun t it => max t ((it.name.bind Marks.idOfNm).getD 0)) 0
-  let ms : List Mark := (List.range items.length).zip items |>.map fun (i, it) =>
-    ⟨(it.name.bind Marks.idOfNm).getD (top + 1 + i), it.page, it.color, it.kind⟩
-  ((Marks.settleIcons (fun p => (boxes p).getD letter) ms).zip items).map fun (m, it) =>
-    { it with kind := m.kind }
+  let named (it : Item) : Option Nat := it.name.bind Marks.idOfNm
+  let top := items.foldl (fun t it => max t ((named it).getD 0)) 0
+  let (ms, rects, _, _) := items.foldl
+    (fun ((ms, rects, used, next) : List Mark × Marks.Icons × Std.TreeSet Nat × Nat) it =>
+      let (id, next) := match named it with
+        | some id => if used.contains id then (next, next + 1) else (id, next)
+        | none => (next, next + 1)
+      (⟨id, it.page, it.color, it.kind⟩ :: ms,
+        (match it.rect with
+          | some r => rects.insert id r
+          | none => rects), used.insert id, next)) ([], ∅, ∅, top + 1)
+  ((Marks.settleIcons (fun p => (boxes p).getD letter) rects ms.reverse).zip items).map
+    fun (m, it) => { it with kind := m.kind }
 
 /-- **Import**: the marks of the XFDF document `bytes` (pages checked against `pages` when
 given; `boxes` the page boxes that place note icons, US Letter when `none`, as `toXfdf`) and
@@ -1235,7 +1245,7 @@ private def roundTrip (s : Store) : Option Store :=
 -- `rect`), a comment's icon (its popup's `rect`); unmoved ones come back unmoved.
 private def moved : Store :=
   let s := (sample.remove 5).addNote 0 .blue "on a selection" (.quads [⟨200, 500, 250, 510⟩] none) |>.1
-  ((s.moveNote pb 2 (1 / 3) 7).moveNote pb 4 (-300) (-20)).moveNote pb 7 (-300) 30
+  ((s.moveNote pb 2 (1 / 3) 7).moveNote pb 4 200 (-40)).moveNote pb 7 200 30
 
 /-- The icon box of mark `id` as the page layout places it (`Store.screenIcons`). -/
 private def iconIn (s : Store) (id : Nat) : Option Box :=
@@ -1243,21 +1253,37 @@ private def iconIn (s : Store) (id : Nat) : Option Box :=
 
 #guard match roundTrip moved with
   | some s => sameMarks s moved && ((s.find? 4).map Mark.iconMoved) == some true &&
-    iconIn s 4 == some ⟨294, 662, 308, 676⟩ &&
-    iconIn s 7 == some ⟨294, 526, 308, 540⟩ &&
+    iconIn s 4 == some ⟨310, 655, 318, 663⟩ &&
+    iconIn s 7 == some ⟨449, 539, 457, 547⟩ &&
     ((s.find? 3).bind s.commentOf).map (·.id) == some 4 &&
     (iconIn s 2).map (·.llx) == some (300333333 / 1000000) &&
     ((s.find? 1).map Mark.iconMoved) == some false
   | none => false
 #guard (toXfdf moved (fun _ => some pb) "").splitOn "\n" |>.any (·.endsWith
-  "<contents>comment</contents><popup page=\"2\" rect=\"294,662,308,676\" name=\"leanpdf-mark-3-popup-4\" open=\"no\"/></highlight>")
+  "<contents>comment</contents><popup page=\"2\" rect=\"310,655,318,663\" name=\"leanpdf-mark-3-popup-4\" open=\"no\"/></highlight>")
 #guard (toXfdf moved (fun _ => some pb) "").splitOn "\n" |>.any (·.startsWith
-  "<text page=\"0\" rect=\"294,526,308,540\" color=\"#80EBFF\" name=\"leanpdf-mark-7\"")
--- Unmoved notes exported at their margin places come back unmoved (`settleIcons`).
+  "<text page=\"0\" rect=\"449,539,457,547\" color=\"#80EBFF\" name=\"leanpdf-mark-7\"")
+-- Unmoved notes exported at the end of their text come back unmoved (`settleIcons`).
 #guard let s := (sample.remove 5).addNote 0 .blue "on a selection" (.quads [⟨200, 500, 250, 510⟩] none) |>.1
   match roundTrip s with
   | some r => sameMarks r s && r.marks.all (!·.iconMoved)
   | none => false
+-- Two notes at the same end of text, the first dragged away: the second comes back unmoved.
+#guard let two := ((({} : Store).addNote 0 .blue "a" (.quads [q1] none)).1.addNote 0 .blue "b"
+      (.quads [q1] none)).1.moveNote pb 1 (-100) 50
+  match roundTrip two with
+  | some r => sameMarks r two && r.marks.toList.map (·.iconMoved) == [true, false]
+  | none => false
+-- The same scenario in a file exported with D26's margin places (14 units).
+#guard let el (name rect : String) : String := "<text page='0' rect='" ++ rect ++
+      "' color='#80EBFF' name='leanpdf-mark-" ++ name ++ "' coords='100,708,166,708,100,698,166,698'>" ++
+      "<contents>" ++ name ++ "</contents></text>"
+  let read (r1 r2 : String) : Option (List Bool) :=
+    match readXfdf {} ("<xfdf><annots>" ++ el "1" r1 ++ el "2" r2 ++ "</annots></xfdf>").toUTF8 with
+    | .ok r => some ((importItems {} r.items).1.marks.toList.map (·.iconMoved))
+    | .error _ => none
+  read "594,694,608,708" "594,680,608,694" == some [false, false] &&
+    read "394,694,408,708" "594,694,608,708" == some [true, false]
 -- Re-importing moved notes adds nothing (icon places compared within `placeTol`).
 #guard match readXfdf {} (toXfdf moved (fun _ => some pb) "").toUTF8 with
   | .ok r => (importItems moved r.items).2.1.isEmpty

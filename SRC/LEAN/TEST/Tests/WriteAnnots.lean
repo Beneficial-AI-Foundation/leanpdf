@@ -69,8 +69,13 @@ its comment, a point note, a note on a selection, an unmoved note) goes through 
 and the strict reader (`Save.readMarks`) three times — unmoved, moved, moved back — checking
 the icon places read back, the `/Text` and popup `/Rect`s, the comment tie, that only moved
 marks are rewritten, and that a file in the older form (20-unit icons, popup at the
-highlight's rect) reads back unmoved and is not rewritten. The note appearance's `/BBox` is
-`[0 0 14 14]` (task 16.1(b)).
+highlight's rect) reads back unmoved, its selection notes moving to the end of their text on
+the next save. The note appearance's `/BBox` is `[0 0 14 14]` (task 16.1(b)).
+
+Icon sizes and earlier files (task 28.7b, D28 (4)): `runSides` saves icons of 8, 9.067 and 14
+units and checks `/Rect`, `/BBox`, `/Matrix`, the painted pixels (ours; `mutool draw`: the place only) and
+the same icons dragged after reopening; `runEarlier` reads files with the default places of
+the Phase 16 and D26 builds and with dragged 14-unit icons.
 
 Environment: `LEANPDF_WRITEANNOTS_CORPUS=FILE` also writes a highlight over the first text
 line of page 1 of `FILE` plus a note, and checks reopen, read-back and our render;
@@ -703,7 +708,7 @@ def moveStore (_ : Unit) : Shell.App.Marks.Store :=
   s
 
 /-- The icon box of mark `id` among `ms` on page box `pb`, as the page layout places it
-(`Store.icons`, D26; a moved icon at its place). -/
+(`Store.icons`; a moved icon at its place). -/
 def iconOf (pb : Raster.Geom.Box) (ms : List Shell.App.Marks.Mark) (id : Nat) :
     Option Raster.Geom.Box :=
   (ms.find? (·.id == id)).bind fun m => ((Shell.App.Marks.Store.load ms).icons pb m.page).get? id
@@ -738,8 +743,12 @@ def runMoves : IO Nat := do
   f := f + (← check "moves: nothing to rewrite after reopen" (!s1.dirty &&
     (match plan1 with | .ok p => p.isEmpty | .error _ => false)))
   -- move the comment, the point note and the selection note
-  -- (the quad notes start at their margin places, D26: x 282 on these 300-unit pages)
-  let s2 := ((s1.moveNote pb0 2 (-12) (-40)).moveNote pb0 3 (1 / 3) (25 / 2)).moveNote pb1 4 (-172) 30
+  -- (the quad notes start at the end of their text, D29)
+  f := f + (← check "moves: unmoved icons at the end of their text"
+    (iconOf pb0 got1 2 == some ⟨209, 135, 223, 149⟩ &&
+      iconOf pb1 got1 4 == some ⟨129, 165, 143, 179⟩ &&
+      iconOf pb1 got1 5 == some ⟨99, 129, 107, 137⟩))
+  let s2 := ((s1.moveNote pb0 2 61 (-53)).moveNote pb0 3 (1 / 3) (25 / 2)).moveNote pb1 4 (-19) 17
   f := f + (← check "moves: moved saved notes are changes" (s2.dirty &&
     s2.changedSaved.map (·.id) == [2, 3, 4]) (reprStr (s2.changedSaved.map (·.id))))
   let .ok (out2, got2, n2) := Shell.App.Save.build lim d1.doc s2 date2 ByteArray.empty
@@ -772,7 +781,7 @@ def runMoves : IO Nat := do
      | .ok p => p.isEmpty && !s2r.dirty
      | .error _ => false))
   -- move both quad icons back to their default places
-  let s3 := (s2r.moveNote pb0 2 12 40).moveNote pb1 4 172 (-30)
+  let s3 := (s2r.moveNote pb0 2 (-61) 53).moveNote pb1 4 19 (-17)
   f := f + (← check "moves: moved back in the model" (!movedOf s3.marks.toList 2 &&
     !movedOf s3.marks.toList 4 && s3.dirty))
   match Shell.App.Save.build lim d2.doc s3 date2 ByteArray.empty with
@@ -780,7 +789,7 @@ def runMoves : IO Nat := do
   | .ok (out3, got3, _) =>
     f := f + (← check "moves: moved back reads back unmoved"
       (!movedOf got3 2 && !movedOf got3 4 &&
-        close (iconOf pb1 got3 4) (some ⟨282, 152, 296, 166⟩)))
+        close (iconOf pb1 got3 4) (some ⟨129, 165, 143, 179⟩)))
     match Api.openBytes out3 with
     | .error e => f := f + (← check "moves: reopen 3" false e.message)
     | .ok d3 =>
@@ -811,11 +820,145 @@ def runMoves : IO Nat := do
           ((sO.find? 1).bind sO.commentOf).map (·.id) == some 2) (reprStr (gotO.map (·.kind))))
       -- an older 20-unit icon is never a dragged place, also when clamped at the page edge
       f := f + (← check "moves: an older edge icon reads back unmoved" (!movedOf gotO 4))
-      -- D26(c) (issue #11): the first save moves the older selection notes (3, 4) into the
-      -- margin; the highlight with its unmoved comment is left as it is
-      f := f + (← check "moves: an older file migrates its selection notes to the margin"
+      -- D26(c), D28 (4): the first save moves the older selection notes (3, 4) to the end of
+      -- their text; the highlight with its unmoved comment is left as it is
+      f := f + (← check "moves: an older file migrates its selection notes to the end of their text"
         (match Shell.App.Save.edits dO.doc (Shell.App.Save.scan dO.doc lim) sO date2 with
          | .ok p => p.written == [3, 4] && p.gone.isEmpty
+         | .error _ => false))
+  return f
+
+/-- Pixels of `after` that differ from `before` inside and outside the page box
+`[x0, x1] × [y0, y1]` grown by one pixel, at 2 pixels per point on a page `ph` points high. -/
+def changedPixels (before after : Rgb) (ph x0 y0 x1 y1 : Nat) : Nat × Nat := Id.run do
+  let mut inside := 0
+  let mut outside := 0
+  for y in [0:after.h] do
+    for x in [0:after.w] do
+      if (List.range 3).any fun c => before.at x y c != after.at x y c then
+        if 2 * x0 ≤ x + 1 && x ≤ 2 * x1 && 2 * (ph - y1) ≤ y + 1 && y ≤ 2 * (ph - y0) then
+          inside := inside + 1
+        else outside := outside + 1
+  return (inside, outside)
+
+/-- **Icons of other sides than the glyph's 14 units** (task 28.7b, D28 (4)): notes on lines 10,
+34/3 and 20 units high are saved with `/Rect`s of side 8, 136/15 (rounded outwards to 1/1000)
+and 14, all with the glyph's `/BBox [0 0 14 14]` and the identity `/Matrix`, which §12.5.5 maps
+onto the `/Rect`; we paint a page with the 8-unit icon alone inside that `/Rect` only, and
+`mutool` paints it from the `/Rect`'s upper-left corner. Then two notes at the same end of text, the first dragged away: the file reads
+back with the first dragged, the second not, both at their places, and nothing to rewrite. -/
+def runSides : IO Nat := do
+  let lim := Limits.default
+  let bytes ← IO.FS.readBinFile fixture
+  let .ok d := Api.openBytes bytes | check "sides: open" false
+  let mut f := 0
+  let some pb1 := Shell.App.Save.pageBox d.doc 1 | check "sides: page box" false
+  let add (s : Shell.App.Marks.Store) (t : String) (b : Raster.Geom.Box) :=
+    (s.addNote 1 .green t (.quads [b] none)).1
+  let one := add {} "eight" ⟨28, 40, 100, 50⟩
+  let three := add (add one "nine" ⟨28, 20, 100, 20 + 34 / 3⟩) "fourteen" ⟨28, 60, 100, 80⟩
+  let .ok (out, got, _) := Shell.App.Save.build lim d.doc three date ByteArray.empty
+    | check "sides: save" false
+  f := f + (← check "sides: read back unmoved" (got.length == 3 && got.all (!·.iconMoved)))
+  let .ok d1 := Api.openBytes out | check "sides: reopen" false
+  for (n, r) in [("leanpdf-mark-1", (⟨99, 49, 107, 57⟩ : Raster.Geom.Box)),
+      ("leanpdf-mark-2", ⟨99, 30333 / 1000, 108067 / 1000, 39400 / 1000⟩),
+      ("leanpdf-mark-3", ⟨99, 79, 113, 93⟩)] do
+    let some nd := rawByNm d1.doc lim 1 n | f := f + (← check s!"sides: {n}" false)
+    f := f + (← check s!"sides: /Rect of {n}"
+      (Dict.get? nd kRect == some (rectObj (Shell.App.Save.rectOfBox r)))
+      (reprStr (Dict.get? nd kRect)))
+    f := f + (← check s!"sides: /BBox and /Matrix of {n}"
+      ((apStream d1.doc lim nd).any fun s =>
+        Dict.get? s.dict (nm "BBox") == some (.array [.int 0, .int 0, .int 14, .int 14]) &&
+          Dict.get? s.dict (nm "Matrix") == some identity))
+  -- painted inside the 8-unit /Rect only
+  let .ok (outOne, _, _) := Shell.App.Save.build lim d.doc one date ByteArray.empty
+    | check "sides: save one" false
+  match ours bytes 1, ours outOne 1 with
+  | some b, some a =>
+    let (i, o) := changedPixels b a 200 99 49 107 57
+    let (n, green, _, _) := stats a 2 200 99 49 107 57 (83, 255, 188) 0
+    f := f + (← check "sides: the 8-unit icon is painted in its /Rect only"
+      (o == 0 && i * 4 ≥ n * 3) s!"{i} pixels inside of {n}, {o} outside")
+    f := f + (← check "sides: in its colour" (green * 6 ≥ n) s!"{green}/{n}")
+  | _, _ => f := f + (← check "sides: our render" false)
+  -- MuPDF (1.28.6) does not scale a `/Text` appearance to `/Rect`, whatever the `/Matrix`: it
+  -- draws the 14-unit glyph at the `/Rect`'s upper-left corner. So only that place is checked.
+  let (path, tmp) ← place "annots-sides.pdf" outOne
+  match ← mutool fixture 1, ← mutool path 1 with
+  | some b, some a =>
+    let (i, o) := changedPixels b a 200 99 43 113 57
+    f := f + (← check "sides, mutool: the icon is painted from its /Rect's upper-left corner"
+      (o == 0 && i > 0) s!"{i} pixels inside, {o} outside")
+  | _, _ => pure ()
+  if tmp then IO.FS.removeFile path
+  -- two notes at the same end of text, the first dragged away
+  let two := (add (add {} "first" ⟨28, 40, 100, 50⟩) "second" ⟨28, 40, 100, 50⟩).moveNote pb1 1 60 40
+  let .ok (outT, _, _) := Shell.App.Save.build lim d.doc two date ByteArray.empty
+    | check "sides: save two" false
+  let .ok dT := Api.openBytes outT | check "sides: reopen two" false
+  let back := Shell.App.Save.readStore dT.doc lim
+  f := f + (← check "sides: the first dragged, the second not, both in place"
+    (movedOf back.marks.toList 1 && !movedOf back.marks.toList 2 && !back.dirty &&
+      [back.icons pb1 1, back.screenIcons pb1 1].all fun ic =>
+        ic.get? 1 == some ⟨159, 89, 167, 97⟩ && ic.get? 2 == some ⟨99, 49, 107, 57⟩)
+    (reprStr (back.marks.map (·.kind))))
+  f := f + (← check "sides: nothing to rewrite"
+    (match Shell.App.Save.edits dT.doc (Shell.App.Save.scan dT.doc lim) back date2 with
+     | .ok p => p.isEmpty
+     | .error _ => false))
+  return f
+
+/-- **Files of earlier builds with 14-unit icons** (task 28.7b): two notes at the end of one
+10-unit line of page 2, saved at (a) the Phase 16 place right of the quad, (b) D26's margin
+places, (c) the same with the first note dragged away, and (d) one Phase 16 note with one
+dragged. Only the dragged ones read back as dragged; until the next save every icon is drawn and
+hit at its `/Rect`; the next save (which checks itself, `Save.sameMark`) puts the unmoved ones
+at the end of their text and the dragged ones, with their own side, at the same corner; the
+file then reads back the same and has nothing to rewrite. -/
+def runEarlier : IO Nat := do
+  let lim := Limits.default
+  let bytes ← IO.FS.readBinFile fixture
+  let .ok d := Api.openBytes bytes | check "earlier: open" false
+  let mut f := 0
+  let some pb1 := Shell.App.Save.pageBox d.doc 1 | check "earlier: page box" false
+  let first : Raster.Geom.Box := ⟨99, 129, 107, 137⟩
+  let cases : List (String × Raster.Geom.Box × Raster.Geom.Box × List Nat ×
+      Raster.Geom.Box × Raster.Geom.Box) :=
+    [("Phase 16", ⟨100, 116, 114, 130⟩, ⟨100, 116, 114, 130⟩, [], first, ⟨107, 129, 115, 137⟩),
+     ("D26", ⟨282, 116, 296, 130⟩, ⟨282, 102, 296, 116⟩, [], first, ⟨107, 129, 115, 137⟩),
+     ("D26, first dragged", ⟨150, 50, 164, 64⟩, ⟨282, 116, 296, 130⟩, [1],
+       ⟨150, 56, 158, 64⟩, first),
+     ("Phase 16, second dragged", ⟨100, 116, 114, 130⟩, ⟨150, 50, 164, 64⟩, [2],
+       first, ⟨150, 56, 158, 64⟩)]
+  for (name, r1, r2, dragged, n1, n2) in cases do
+    let note (id : Nat) (r : Raster.Geom.Box) : Mark :=
+      { page := 1, kind := .note, quads := [Quad.ofBox 28 120 100 130],
+        rect := Shell.App.Save.rectOfBox r, color := (1, 1, 152 / 255), id, date,
+        contents := s!"note {id}" }
+    let .ok old := writeMarks lim d.doc [note 1 r1, note 2 r2]
+      | f := f + (← check s!"earlier, {name}: write" false)
+    let .ok dO := Api.openBytes old | f := f + (← check s!"earlier, {name}: reopen" false)
+    let s := Shell.App.Save.readStore dO.doc lim
+    let draggedOf (s : Shell.App.Marks.Store) := (s.marks.toList.filter (·.iconMoved)).map (·.id)
+    f := f + (← check s!"earlier, {name}: the dragged icons" (draggedOf s == dragged && !s.dirty)
+      (reprStr (s.marks.map (·.kind))))
+    let screen := s.screenIcons pb1 1
+    f := f + (← check s!"earlier, {name}: drawn and hit at /Rect"
+      (screen.get? 1 == some r1 && screen.get? 2 == some r2 &&
+        (s.hitAt pb1 1 ⟨r2.urx - 1, r2.lly + 1⟩) == some 2))
+    match Shell.App.Save.build lim dO.doc s date2 ByteArray.empty with
+    | .error e => f := f + (← check s!"earlier, {name}: next save" false e)
+    | .ok (out, _, n) =>
+      let .ok dN := Api.openBytes out | f := f + (← check s!"earlier, {name}: reopen 2" false)
+      let s' := Shell.App.Save.readStore dN.doc lim
+      f := f + (← check s!"earlier, {name}: places after the next save"
+        (n == 2 && draggedOf s' == dragged && s'.savedRects.get? 1 == some n1 &&
+          s'.savedRects.get? 2 == some n2) (reprStr (s'.savedRects.toList.map (·.2))))
+      f := f + (← check s!"earlier, {name}: then nothing to rewrite"
+        (match Shell.App.Save.edits dN.doc (Shell.App.Save.scan dN.doc lim) s' date2 with
+         | .ok p => p.isEmpty
          | .error _ => false))
   return f
 
@@ -891,7 +1034,7 @@ def runEncrypted (name : String) : IO Nat := do
       return f
 
 -- #11: write the old standalone selection note, without its matching highlight.
--- The first save must move even an unedited note. The second must be a no-op.
+-- The first save must move even an unedited note (to the end of its text, D29). The second must be a no-op.
 open LeanPdf.Shell.App in
 private def legacySelection (doc : Doc.Doc) : IO Nat := do
   let lim := Limits.default
@@ -906,13 +1049,12 @@ private def legacySelection (doc : Doc.Doc) : IO Nat := do
     | return f + (← check "legacy selection resave" false)
   let .ok after := Api.openBytes saved | return f + (← check "selection reopen" false)
   let moved := Save.readStore after.doc lim
-  f := f + (← check "selection /Rect migrated to margin" (count == 1 &&
-    -- the margin place (D26: right edge 4 inside the page, top at the quad's top), in the
-    -- icon size of task 16.1(b)
-    moved.savedRects.get? 4 ==
-      some ⟨pb.urx - 4 - Marks.noteSize, 166 - Marks.noteSize, pb.urx - 4, 166⟩ &&
-    moved.hitAt pb 1 ⟨pb.urx - 4 - Marks.noteSize / 2, 160⟩ == some 4 &&
-    moved.hitAt pb 1 ⟨142, 156⟩ == none))
+  f := f + (← check "selection /Rect migrated to the end of its text" (count == 1 &&
+    -- 1 unit into the upper-right corner of the quad ⟨28, 146, 130, 166⟩, 14 units (4/5 of 20 is more);
+    -- (148, 165) was on the 20-unit icon only
+    moved.savedRects.get? 4 == some ⟨129, 165, 143, 179⟩ &&
+    moved.hitAt pb 1 ⟨136, 172⟩ == some 4 && store.hitAt pb 1 ⟨148, 165⟩ == some 4 &&
+    moved.hitAt pb 1 ⟨148, 165⟩ == none))
   let .ok (again, _, n) := Save.build lim after.doc moved date2 ByteArray.empty
     | return f + (← check "migrated selection resave" false)
   return f + (← check "migrated selection unchanged" (n == 0 && again == saved))
@@ -968,6 +1110,8 @@ def run : IO Nat := do
       f := f + (← runEdits "plain" fixture out false)
       f := f + (← runEditors "plain" fixture false)
       f := f + (← runMoves)
+      f := f + (← runSides)
+      f := f + (← runEarlier)
       -- a second update on top of the first
       match Api.openBytes out with
       | .ok d2 =>

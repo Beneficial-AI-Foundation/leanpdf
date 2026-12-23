@@ -67,8 +67,22 @@ structure Backend where
   askOpen : DialogSpec → IO String := fun _ => throw (unavailable "a file dialog")
   /-- Run a save dialog; the chosen path, empty when cancelled. -/
   askSave : DialogSpec → IO String := fun _ => throw (unavailable "a file dialog")
+  /-- Take the next file dropped on the window; its path, empty when none is waiting (always, in
+  an executable without a window). -/
+  takeDrop : IO String := pure ""
   /-- Run a choice dialog; the chosen key. -/
   askChoice : ChoiceSpec → IO String := fun _ => throw (unavailable "a dialog")
+  /-- Run the external-link dialog (`Op.askUri`). It must show exactly the address it is given,
+  whole, and return `openInBrowser` only when the user chose that. The flag says whether the
+  address may be opened (`Links.openable`): when it is `false` the dialog must not offer
+  opening. -/
+  askUri : String → Bool → IO UriAnswer := fun _ _ => throw (unavailable "a dialog")
+  /-- Hand a confirmed web address (`Op.openUri`) to the system's web browser: as one argument,
+  exactly as given, never through a shell or a Tcl script. `.error` gives the reason why it was not
+  opened (e.g. no opener is installed), as words that can follow "cannot open the address: ". The
+  default opens nothing. -/
+  openUri : String → IO (Except String Unit) := fun _ =>
+    return .error "this program does not open web addresses"
   /-- Whether a path is writable. -/
   writable : String → IO Bool := defaultWritable
   /-- Copy the permissions of the first path onto the second (a temporary file) before an
@@ -313,7 +327,12 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .askSave spec => do
     let p ← c.backend.askSave spec
     return if p.isEmpty then none else some ⟨p, .saveDialog⟩
+  | .takeDrop => do
+    let p ← c.backend.takeDrop
+    return if p.isEmpty then none else some ⟨p, .drop⟩
   | .askChoice spec _ => c.backend.askChoice spec
+  | .askUri address => c.backend.askUri address (App.Links.openable address)
+  | .openUri address => c.backend.openUri address
   | .uiInit => c.backend.uiInit
   | .tcl ws => c.backend.tclEval (App.Tcl.Script.render ⟨[App.Tcl.cmd ws]⟩)
   | .tclScript s => c.backend.tclEval s

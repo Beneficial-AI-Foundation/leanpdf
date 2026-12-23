@@ -181,10 +181,15 @@ int leanpdf_select_over_text(const leanpdf_select_page *page, double x, double y
 int leanpdf_select_link_at(const leanpdf_link_list *links, double x, double y, size_t *index);
 
 /** A link's status text (Links.describe: "go to page iii (3/120)", "external link (click to
-    copy the address): …", "link action /Launch (not followed)", …) in a document of `pages`
+    see the address): …", "link action /Launch (not followed)", …) in a document of `pages`
     pages with page labels `labels` (NULL / 0: numbers). malloc'd; NULL when out of memory. */
 char *leanpdf_select_link_describe(const leanpdf_action *action, const char *const *labels,
                                    size_t nlabels, size_t pages);
+
+/** Whether an external address, as shown to the user (the text of a LEANPDF_ACTION_URI action), may
+    be opened in the web browser (Links.openable: http or https, printable ASCII, no quotation mark
+    or backslash). 1 yes; 0 no, also for NULL and before leanpdf_select_init. */
+int leanpdf_select_link_openable(const char *address);
 
 /** A search's work allowance (Budget.Allowance, task 12.3): pages it may still index and when
     it ends (ms on the caller's monotonic clock). */

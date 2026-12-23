@@ -1,5 +1,7 @@
 import LeanPdf.Shell.App.Smoke.Panels
 import LeanPdf.Shell.App.Smoke.DeepZoom
+import LeanPdf.Shell.App.Smoke.Drop
+import LeanPdf.Shell.App.Smoke.Links
 import LeanPdf.Shell.Run.Tk
 
 /-!
@@ -8,7 +10,8 @@ import LeanPdf.Shell.Run.Tk
 Plan.md §6 "Phase 17 — Capability theorems" (ledger Decisions 17.1 §8): `viewer-test`
 (`SRC/LEAN/APPS/LeanPdfViewerTest.lean`) is the viewer plus its test drivers and is never shipped. It
 reads the test-only environment (`LEANPDF_VIEWER_SMOKE`, `LEANPDF_VIEWER_SMOKE_MODE`,
-`LEANPDF_VIEWER_DRIVE`, `LEANPDF_VIEWER_PLATFORM`, `LEANPDF_WORKER_DEADLINE_MS`, and on macOS
+`LEANPDF_VIEWER_DRIVE`, `LEANPDF_VIEWER_PLATFORM`, `LEANPDF_WORKER_DEADLINE_MS`,
+`LEANPDF_SMOKE_OPENER`, and on macOS
 `LEANPDF_SMOKE_FOREGROUND`, `LEANPDF_SMOKE_TRACE_ACTIVATION`) into a `Viewer.Hooks` record
 (`hooksOfEnv`) and the shim's test options (`shimOptionsOfEnv`, task 17.6) and runs
 `Viewer.main` with them. The shipped `viewer` runs
@@ -231,6 +234,20 @@ def smoke (st : IO.Ref State) : IO Unit := do
       IO.FS.writeFile ((dir : System.FilePath) / "lockdown.txt") s!"error: {e}\n"
       discard <| run ["destroy", "."]
     return
+  if s.smokeMode == "drop" then
+    try smokeDrop st dir
+    catch e =>
+      -- Appended, after the checks already written.
+      appendLine ((dir : System.FilePath) / "drop.txt") s!"FAIL no error: {e}"
+      discard <| run ["destroy", "."]
+    return
+  if s.smokeMode == "links" then
+    try smokeLinks st dir
+    catch e =>
+      -- Appended, after the checks already written.
+      appendLine ((dir : System.FilePath) / "links.txt") s!"FAIL no error: {e}"
+      discard <| run ["destroy", "."]
+    return
   if s.smokeMode == "editors" || s.smokeMode == "editors-shot" then
     try
       if s.smokeMode == "editors" then smokeEditors st dir else smokeEditorsShot st dir
@@ -338,6 +355,12 @@ LEANPDF_VIEWER_SMOKE_MODE=editors: Add text and Draw, save, move, delete (task 9
 LEANPDF_VIEWER_SMOKE_MODE=modes: the view-mode steps; =scroll: scroll the document through in
 the vertical mode and write timings (a benchmark).
 LEANPDF_VIEWER_SMOKE_MODE=lockdown: Tk send and hostile X resources (task 8.7).
+LEANPDF_VIEWER_SMOKE_MODE=drop: files dropped on the window, and the text being typed
+when another file opens (tasks 28.15, 28.16).
+LEANPDF_VIEWER_SMOKE_MODE=links: the External link dialog and what its buttons do (task 28.18).
+LEANPDF_SMOKE_OPENER=PROGRAM (smoke runs only): the program that gets a confirmed web address as
+its one argument, in place of the web browser. This test program never starts a browser; without
+the variable it opens nothing.
 LEANPDF_VIEWER_SMOKE_MODE=async: rendering on worker threads, placeholders, stale results
 (task 8.8).
 LEANPDF_VIEWER_DRIVE=1: test hook keeping Tk's send command (SRC/TOOLS/viewer-corpus.sh drives
@@ -377,10 +400,12 @@ def shimOptionsOfEnv : IO Unit := do
 /-- The backend of `viewer-test` (task 17.4b): the Tk backend, whose event handler first runs
 the smoke step (`smoke`, raw `IO` in the test executable) on a `smoke` event and then hands
 every event to the viewer's handler (for `smoke` only its `syncMenus`). An exception of the
-step goes to the status line, as the viewer's `guarded` does. -/
+step goes to the status line, as the viewer's `guarded` does. A confirmed web address goes to the
+stand-in opener (`standIn`) and never to a browser, in every mode. -/
 def backend (st : IO.Ref State) : Run.Backend :=
   let base := Run.Tk.backend
   { base with
+    openUri := Run.Tk.openWith standIn
     setEmitHandler := fun h => base.setEmitHandler fun args => do
       if args == #["smoke"] then
         try smoke st
@@ -411,13 +436,15 @@ def refusalReport (ctx : Run.Ctx) (args : List String) : IO Unit := do
     let h ← IO.FS.Handle.mk f .append
     h.putStrLn s!"{line} mode={mode} args={args}"
 
-/-- Entry point of `viewer-test`: the shim's test options (`shimOptionsOfEnv`), then the viewer
+/-- Entry point of `viewer-test`: a run as the stand-in opener ends at once (`actAsOpener`); else the shim's test options (`shimOptionsOfEnv`), then the viewer
 program with the hooks of `hooksOfEnv`, run by the interpreter with the test backend
 (`backend`) in a context the smoke steps share (`liveCtx`); at the end the zero-refusal check
 (`refusalReport`), then the process exits (as the shipped viewer does, `Viewer.main`). -/
 def main (args : List String) : IO UInt32 := do
+  if let some code ← actAsOpener args then return code
   shimOptionsOfEnv
   let hooks ← hooksOfEnv
+  if hooks.smoke.isSome then opener.set (← IO.getEnv "LEANPDF_SMOKE_OPENER")
   let st ← IO.mkRef ({} : State)
   let record := (← IO.getEnv "LEANPDF_SMOKE_TRACE") == some "1"
   let ctx ← Run.Ctx.new (backend st) { args } record

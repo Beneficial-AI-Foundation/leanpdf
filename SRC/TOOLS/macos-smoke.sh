@@ -319,12 +319,12 @@ drag 1 0 8
 expect selection ^ p1:0-
 expect pill ^ page 1: selected
 find needle
-expect find = "needle": hit 1/1 on page 1
+expect find ^ "needle": hit 1/1 on page 1,
 find-next
-expect find = "needle": hit 1/2 on page 3
+expect find = "needle": hit 1/2 on page 3, 2 of 3 in the document
 expect page = 3
 find-next
-expect find = "needle": hit 2/2 on page 3
+expect find = "needle": hit 2/2 on page 3, 3 of 3 in the document
 find-next
 expect find ~ (wrapped)
 expect hit = 1:0
@@ -343,8 +343,8 @@ run_session c1d "$work/c1d.txt"
 fi
 
 # 1e (Tk 1e): navigation: page labels in the page field and subtitle, an internal link with
-# Back / Forward, the external link asked first (Cancel, then Copy Address: never opened), the
-# outline (a jump, an external item copied, never opened), the sidebar toggle by its key.
+# Back / Forward, the external link asked first (Cancel, then Copy Address: nothing opened), the
+# outline (a jump, an external item copied, nothing opened), the sidebar toggle by its key.
 if wanted "1e nav"; then
 case_begin "1e nav"
 cat > "$work/c1e.txt" <<'EOF'
@@ -388,6 +388,7 @@ expect pill ^ external link not followed
 outline 3
 outline-answer copy
 expect clipboard ^ http
+expect opened-count = 0
 key ctrl+cmd+s
 expect sidebar = hidden
 key f9
@@ -463,7 +464,8 @@ fi
 
 # 1h / 1x / 10.8 (Tk 1h, 1x, 10.8): highlight (yellow pixels), recolour from the Highlight
 # menu, delete, undo / redo (Cmd keys), a note (since 16.5 its editor stays open read-only after
-# the save; Escape closes it), marks kept across zoom, rotation and pages; the tool states.
+# the save; Escape closes it), the real ⌫ (`key backspace`, U+007F) on the selected mark and on an
+# open read-only note, marks kept across zoom, rotation and pages; the tool states.
 if wanted "1h marks"; then
 case_begin "1h marks/undo/tools"
 cat > "$work/c1h.txt" <<'EOF'
@@ -488,11 +490,24 @@ expect marks = 1
 key cmd+shift+z
 expect marks = 0
 key cmd+z
+select-mark last
+key backspace
+expect via = page view
+expect marks = 0
+key cmd+z
+expect marks = 1
 note a note
 expect note-open = 1
 escape
 expect note-open = 0
 expect marks = 2
+expect kinds = HN
+open-mark last
+expect note-open = 1
+key backspace
+expect note-open = 0
+expect kinds = H
+key cmd+z
 expect kinds = HN
 zoompct 150
 key cmd+r
@@ -513,20 +528,24 @@ expect radio:showAll = 1
 EOF
 run_session c1h "$work/c1h.txt"
 
-# Issue #11: comment on “needle” and “in” in the same line, then exercise both
-# on-screen icon rectangles and both editors before and after Save As.
-case_begin "1h margin comments"
+# Issue #11, D28 (4) and D29: comment on “in” and “needle” in the same 12 pt line (both are highlighted
+# first, because the icon of “needle” touches “in”), then check both icon rectangles at the end
+# of their text and open both editors by a click, before and after Save As.
+case_begin "1h end-of-text comments"
 cat > "$work/c1hm.txt" <<'EOF'
-fixture text3 $OUT/line.pdf
+fixture icons $OUT/line.pdf
 open $OUT/line.pdf
 zoompct 100
 dblclick 1 0
 cmd highlight
-note first
 dblclick 1 7
 cmd highlight
+note first
+note-close cancel
+click-glyph 1 0
 note second
-margin-comments
+note-close cancel
+end-of-text-comments
 saveurl $OUT/comments.pdf
 cmd saveAs
 expect doc = comments.pdf
@@ -534,9 +553,9 @@ close
 open $OUT/comments.pdf
 expect saved = 4
 zoompct 100
-margin-comments
+end-of-text-comments
 zoompct 125
-margin-comments
+end-of-text-comments
 EOF
 run_session c1hm "$work/c1hm.txt"
 fi
@@ -1074,6 +1093,183 @@ expect rotation = 90
 EOF
 run_session c1u "$work/c1u.txt"
 skip_case "1u thumbperf (reported only)" "the corpus timings are SRC/TOOLS/macos-corpus.sh's"
+fi
+
+# 28.10 (no Tk case): the page area is the part of the window right of the sidebar. The content is
+# in its window (never shown), where macOS 26 floats the sidebar over the page view; at Page Width
+# the page lies wholly beside the sidebar, at 400 % and 800 % both its edges can be scrolled into
+# view there; showing and hiding the sidebar lays the pages out again (after a short pause).
+if wanted "28.10 sidebar"; then
+case_begin "28.10 sidebar area"
+cat > "$work/c2810.txt" <<'EOF'
+open $IN/two.pdf
+window on
+size 900 700
+zoom Page Width
+page-edges
+remember w0 page-w
+remember a0 area-w
+panel thumbnails
+sleep 400
+expect sidebar = shown
+expect page-w < @w0
+page-edges
+expect area-w < @a0
+expect choice = Page Width
+zoompct 400
+page-edges
+zoompct 800
+page-edges
+size 700 600
+page-edges
+zoompct 50
+page-edges
+zoom Page Width
+page-edges
+size 900 700
+key ctrl+cmd+s
+sleep 400
+expect sidebar = hidden
+expect page-w near @w0 1
+page-edges
+expect errors = 0
+window off
+EOF
+run_session c2810 "$work/c2810.txt"
+fi
+
+# 28.13: files dropped on the window (issue #21): the window's own dragging methods with a stand-in
+# for the drag; names, folders, several files, the open file, unsaved marks, an open note.
+if wanted "28.13 drop"; then
+case_begin "28.13 drop to open"
+mkdir -p "$work/drop/folder.pdf"
+cp "$work/two.pdf" "$work/drop/one.pdf"
+cp "$work/latin.pdf" "$work/drop/odd [ü] {x} \$y.PDF"
+echo text > "$work/drop/notes.txt"
+cat > "$work/c2813.txt" <<'EOF'
+drop $IN/drop/notes.txt
+expect drop-op = none
+expect doc =
+expect pill = cannot open notes.txt: not a PDF file
+drop $IN/drop/one.pdf
+expect drop-op = copy
+expect drop-early = 0
+expect doc = one.pdf
+expect pages = 2
+drop $IN/drop/one.pdf
+expect drop-op = none
+expect pill = one.pdf is already open
+drop $IN/drop/folder.pdf
+expect drop-op = none
+expect pill = cannot open folder.pdf: it is a folder
+note a note
+expect dirty = 1
+drop $IN/drop/notes.txt
+expect drop-op = none
+expect asked =
+expect dirty = 1
+answer cancel
+drop $IN/drop/odd [ü] {x} $y.PDF
+expect drop-op = copy
+expect drop-early = 0
+expect asked ~ Unsaved marks
+expect doc = one.pdf
+expect marks = 1
+expect pill = opening another file cancelled: there are unsaved marks
+answer save
+drop $IN/drop/notes.txt | $IN/drop/odd [ü] {x} $y.PDF | $IN/drop/one.pdf
+expect drop-op = copy
+expect doc = odd [ü] {x} $y.PDF
+expect pill ~ opened odd [ü] {x} $y.PDF; 2 other files ignored
+expect dirty = 0
+drop $IN/drop/one.pdf
+expect doc = one.pdf
+expect saved = 1
+note-at 1 100 300
+expect note-open = 1
+answer dontsave
+drop $IN/two.pdf
+expect doc = two.pdf
+expect errors = 0
+EOF
+run_session c2813 "$work/c2813.txt"
+qpdf_check "$work/drop/one.pdf"
+fi
+
+# 28.19 (Tk 28.18): the External link dialog on a file made by the self-test: links to a web address, a
+# file:, an http address with a quotation mark, a very long one, one macOS would change, and an outline
+# item. A recorder stands in for the browser; the test build cannot open an address at all.
+if wanted "28.19 external"; then
+case_begin "28.19 external links"
+cat > "$work/c2819.txt" <<'EOF'
+fixture links $OUT/links.pdf
+open $OUT/links.pdf
+link 1 1
+expect uri = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+expect uri-buttons = Cancel|Copy Address|Open in Browser
+drop $IN/two.pdf
+expect drop-op = none
+expect doc = links.pdf
+link-answer cancel
+expect pill = external link not followed: https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+link 1 1
+link-answer return
+expect pill ^ external link not followed
+link 1 1
+link-answer enter
+expect pill ^ external link not followed
+link 1 1
+link-answer escape
+expect pill ^ external link not followed
+link 1 1
+link-answer cmd-period
+expect pill ^ external link not followed
+link 1 1
+link-answer close
+expect pill ^ external link not followed
+expect clipboard =
+link 1 1
+link-answer copy
+expect clipboard = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+link 1 2
+expect uri = file:///etc/passwd
+expect uri-buttons = Cancel|Copy Address
+link-answer return
+link 1 3
+expect uri = http://example.org/"-new-window
+expect uri-buttons = Cancel|Copy Address
+link-answer escape
+expect opened-count = 0
+link 1 1
+link-answer open
+expect opened-count = 1
+expect opened-last = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+expect pill = opened in the browser: https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+link 1 1
+expect uri-buttons = Cancel|Copy Address|Open in Browser
+link-answer cancel
+expect opened-count = 1
+link 1 4
+link-answer open
+expect opened-count = 2
+expect opened-last ~ lll/end
+link 1 5
+link-answer open
+expect pill ^ cannot open the address: macOS would change its text
+expect opened-count = 2
+outline 0
+expect uri-pending = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+outline-answer return
+expect opened-count = 2
+outline 0
+outline-answer open
+expect opened-count = 3
+browser-fails no program opens it
+link 1 1
+link-answer open
+expect pill = cannot open the address: no program opens it
+EOF
+run_session c2819 "$work/c2819.txt"
 fi
 
 # 1v (Tk 1v): the attachments panel: listed without decoding, saved exactly.

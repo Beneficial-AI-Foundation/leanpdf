@@ -686,8 +686,9 @@ def Transient.order : List Transient := [.note, .picker, .hlPop, .edPop, .goto, 
 widgets, the toolbar button that toggles it (its own click decides), and for the picker and
 the tool pop-overs the page canvas. A press on the page goes to the viewer's `press`, which
 closes the picker unless it hits the picker or its colour button (task 9.8); the tool
-pop-overs stay open over the page because a click there uses their tool, and their swatches
-restyle what it selects (PDF.js keeps the parameters toolbar open with the editor mode). -/
+pop-overs stay open over the page because a click there uses their tool, and the swatches of
+the Highlight and Add text pop-overs restyle what it selects (PDF.js keeps the parameters
+toolbar open with the editor mode); the Draw pop-over only sets the pen (D28 (1)). -/
 def Transient.keepPaths : Transient → List String
   | .note => [".note"]
   | .picker => [pagePath]

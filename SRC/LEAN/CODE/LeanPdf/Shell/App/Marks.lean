@@ -1,4 +1,5 @@
 import Std.Data.TreeMap.Basic
+import Std.Data.TreeSet.Basic
 import LeanPdf.Core.Raster.Geom
 import LeanPdf.Core.Write.Annots
 
@@ -22,18 +23,27 @@ the PDF and restores them from it.
   boxes of `Select.rangeBoxes`. `Mark.quadPoints` lists them in the `/QuadPoints` order that
   PDF.js and Acrobat use (upper-left, upper-right, lower-left, lower-right); `Mark.rect` is
   the `/Rect`. Everything is in page space, so marks survive zoom, rotation and page changes.
-* **Notes** are drawn as an icon of `noteSize` × `noteSize` page units (as a `/Text`
-  annotation's icon; PDF.js scales it with the page): at a point anchor its upper-left corner
-  is the point, clamped inside the page. Text notes align with the first quad's top,
-  4 units inside the right edge (`Store.icons`). Collisions push later icons down, then up
-  if the space below runs out. An exhausted margin can force overlap. Since task 16.2
-  (Decisions 16.1) the icon is 14 units (`Core.Write.Annots.noteSide`) and **notes move**
-  (`Store.moveNote`, dragging the icon): a point note moves its point; a text note keeps its
-  quads, and so its tie to a highlight (`Mark.anchoredTo`, `Store.moveNote_noteOn`), and only
-  its icon moves (`Anchor.quads qs icon`; `none` is the margin place of `Store.icons`, and a
-  dragged icon is reserved there like a point icon, so the margin packs around it). A move is
-  a change Save writes (`Kind.same` compares the point and the icon place), and one drag is
-  one undo step (`History.record` with `merge` after a `seal`).
+* **Notes** are drawn as a square icon in page units (as a `/Text` annotation's icon; PDF.js
+  scales it with the page), placed by `Store.icons`. At a point anchor it has `noteSize` = 14
+  units (`Core.Write.Annots.noteSide`, Decisions 16.1) and its upper-left corner is the point,
+  clamped inside the page.
+* **A text note's icon is at the end of its text** (D28 (4), D29): a square of side `iconSide`
+  (4/5 of the height of the anchor's last box, between 8 and 14 units) on that box's upper-right
+  corner, which it covers by 1 unit (`endIcon`), clamped into the page box. Where it would overlap another
+  icon it moves right to the first free place, else left to the nearest one (`freeX`); only the
+  first `roomNotes` = 300 notes of a page make room for each other. "Right"
+  and "upper" are meant in page space, as everything here: `/Rotate` plays no part.
+* **Notes move** (task 16.2; `Store.moveNote`, dragging the icon): a point note moves its
+  point; a text note keeps its quads, and so its tie to a highlight (`Mark.anchoredTo`,
+  `Store.moveNote_noteOn`), and only its icon moves (`Anchor.quads qs icon`; `none` is the
+  default place, and a dragged icon keeps its corner, with its own `iconSide`
+  (`Mark.draggedIcon`), and the others make room for it). A move is a change Save writes
+  (`Kind.same` compares the point and the icon place), and one drag is one undo step
+  (`History.record` with `merge` after a `seal`).
+* **Icon places read back from a file** (`iconFromBox`, `iconFromPopup`, `settleIcons`): the
+  file holds a box per icon, not whether it was dragged. A `/Text` icon at a default place,
+  this rule's or one of an earlier build's, is not dragged; every other box of a known icon
+  size is.
 * **Store** (`Store`): the marks of a document in creation order (later ones on top) and the
   next id; `Store.noteOn` finds the note anchored to a highlight's quads (its comment, 9.8). Ids are never reused (`Store.add_id`, `Store.add_next`); `Store.restore` keeps
   the ids of marks read back from a file and `Store.load` builds the store of a file's marks
@@ -51,9 +61,11 @@ the PDF and restores them from it.
   holds its text, the page point of its box's upper-left corner, the font size (5–100, PDF.js
   default 10) and a text colour of its own (any RGB, `Rgb`); its box is
   `Core.Write.Annots.freeTextBox` (Helvetica metrics, the box Save writes as `/Rect`). An ink
-  mark holds its strokes (page-space points, in drawing order; one mark per drawing session,
-  as PDF.js groups them), the thickness (1–20), the opacity in percent and a colour; its box
-  is `Core.Write.Annots.inkBox`. Their `Mark.color` is unused (yellow). Both are drawn as
+  mark holds its strokes (page-space points, in drawing order), the thickness (1–20), the
+  opacity in percent and a colour; its box is `Core.Write.Annots.inkBox`. The strokes of one
+  drawing session form one mark, as PDF.js groups them, while the page and the pen's
+  thickness, opacity and colour stay the same (`Store.inkJoins`, D28 (1)): a stroke drawn
+  after a change of the pen starts a new mark. Their `Mark.color` is unused (yellow). Both are drawn as
   canvas items while unsaved, are hit-tested by their boxes (above highlights), and can be
   moved (`Store.translate`), edited (`setText`, `setRgb`, `setSize`, `setOpacity`,
   `addStroke`) and deleted.
@@ -150,7 +162,7 @@ def Color.ofName (s : String) : Option Color :=
 inductive Anchor where
   /-- The quads of a text selection (page space), and where the reader moved the note's icon
   (task 16.2): `some p` puts the icon's upper-left corner at `p`; `none` keeps the default
-  place in the right margin (`Store.icons`, D26). The quads (and so a highlight's comment tie,
+  place at the end of the text (`Store.icons`). The quads (and so a highlight's comment tie,
   `noteOn`) do not change when the icon moves. An explicit argument, not an optParam: a
   pattern `.quads qs` would then silently match only unmoved notes (Decisions 16.1). -/
   | quads (qs : List Box) (icon : Option Pt)
@@ -276,8 +288,9 @@ def Mark.box (m : Mark) : Option Box :=
   | .ink ss w _ _ => (Core.Write.Annots.inkBox (ss.map (·.map ptPair)) w).map boxOfRect
   | _ => none
 
-/-- Side of a note icon in page units: the rounded sticky note of task 16.1(b), 14 × 14
-(`Core.Write.Annots.noteSide`; it was the usual 20 × 20 `/Text` icon before Phase 16). -/
+/-- Side of the icon of a note at a point in page units: the rounded sticky note of task
+16.1(b), 14 × 14, the glyph's own box (`Core.Write.Annots.noteSide`; it was the usual 20 × 20
+`/Text` icon before Phase 16). A text note's icon has the side `iconSide`, at most this. -/
 def noteSize : Rat := Core.Write.Annots.noteSide
 
 /-- Union of two boxes. -/
@@ -293,34 +306,196 @@ def unionAll : List Box → Option Box
 def clampInto (lo hi s v : Rat) : Rat :=
   if hi - lo < s then lo else max lo (min v (hi - s))
 
-/-- The note icon box whose upper-left corner is `(x, yTop)`, moved inside the page box `pb`
-(`clampInto`). -/
-def iconAt (pb : Box) (x yTop : Rat) : Box :=
-  let x := clampInto pb.llx pb.urx noteSize x
-  let y := clampInto pb.lly pb.ury noteSize (yTop - noteSize)
-  ⟨x, y, x + noteSize, y + noteSize⟩
+/-- A number rounded to 1/1000, as Save writes `/QuadPoints`. -/
+def fileNum (v : Rat) : Rat := Raster.Geom.decimalToRat (Core.Write.Annots.decRound 3 v)
+
+/-- The largest coordinate of the icon layout, in page units (`tame`). A page has at most
+14,400 units a side (ISO 32000-1 Annex C). -/
+def tameMax : Rat := 10 ^ 9
+
+/-- The largest denominator of a coordinate of the icon layout (`tame`): 18 decimals, more than
+a double has. -/
+def tameDen : Nat := 10 ^ 18
+
+/-- A coordinate as the icon layout uses it: `v` itself when it is between `-tameMax` and
+`tameMax` with a denominator of at most `tameDen`, as in every real file; else cut to that
+range and rounded to 1/1000. A PDF number may have any number of digits, and every step of the
+layout compares coordinates, so a file with coordinates of thousands of digits would otherwise
+make a page of notes slow. -/
+def tame (v : Rat) : Rat :=
+  if v.den ≤ tameDen && decide (-tameMax ≤ v) && decide (v ≤ tameMax) then v
+  else fileNum (max (-tameMax) (min tameMax v))
+
+/-- A box with `tame` coordinates. -/
+def tameBox (b : Box) : Box := ⟨tame b.llx, tame b.lly, tame b.urx, tame b.ury⟩
+
+/-- The square of side `s` whose upper-left corner is `(x, yTop)` (`tame`), moved inside the
+page box `pb` (`clampInto`). In a page box narrower or lower than `s` it starts at the box's
+left or bottom edge and sticks out. -/
+def iconAtSide (pb : Box) (s x yTop : Rat) : Box :=
+  let x := clampInto pb.llx pb.urx s (tame x)
+  let y := clampInto pb.lly pb.ury s (tame yTop - s)
+  ⟨x, y, x + s, y + s⟩
+
+/-- `iconAtSide` for the `noteSize` icon of a note at a point (and of every note in the files
+of earlier builds). -/
+def iconAt (pb : Box) (x yTop : Rat) : Box := iconAtSide pb noteSize x yTop
 
 /-- Point note icon clamped to the page. Text anchors use `Store.icons`. -/
 def Mark.pointIcon (pb : Box) (m : Mark) : Option Box := do
   let .note _ (.point p) := m.kind | none
   return iconAt pb p.x p.y
 
-/-- The icon box of a text note whose icon the reader dragged (task 16.2): at its moved
-corner, clamped into the page. `none` for every other mark, including an unmoved text note
-(its place comes from the page layout, `Store.icons`). -/
-def Mark.movedIcon (pb : Box) (m : Mark) : Option Box := do
-  let .note _ (.quads (_ :: _) (some p)) := m.kind | none
-  return iconAt pb p.x p.y
-
-/-- The left edge of the margin column of text-note icons on page box `pb` (D26: the icon's
-right edge 4 units inside the page box). -/
-def marginX (pb : Box) : Rat := clampInto pb.llx pb.urx noteSize (pb.urx - 4 - noteSize)
-
-/-- The right edge of the margin column (`marginX` plus the icon side, inside the page). -/
-def marginRight (pb : Box) : Rat := min pb.urx (marginX pb + noteSize)
-
 /-- The upper-left corner of a box. -/
 def cornerOf (b : Box) : Pt := ⟨b.llx, b.ury⟩
+
+/-- Tolerance of a read-back icon place (task 16.2): the writers round coordinates to 1/1000
+(`Save.tol` is the same). -/
+def placeTol : Rat := 1 / 500
+
+/-- Whether two numbers agree within `placeTol`. -/
+def nearRat (a b : Rat) : Bool := a - b ≤ placeTol && b - a ≤ placeTol
+
+/-- Whether two points agree within `placeTol` in both coordinates. -/
+def nearPt (p q : Pt) : Bool := nearRat p.x q.x && nearRat p.y q.y
+
+/-! ### The end-of-text rule (D28 (4), D29) -/
+
+/-- A box with its coordinates rounded to 1/1000, as Save writes `/QuadPoints`. -/
+def fileBox (b : Box) : Box := ⟨fileNum b.llx, fileNum b.lly, fileNum b.urx, fileNum b.ury⟩
+
+/-- The *end box* of an anchor: its last box in reading order. `Select.rangeBoxes` lists the
+boxes in reading order (in a selection over two columns the last one is not the lowest), and
+the file keeps that order, so it is the last of the list. The quads of another tool's file
+are taken in the order the file lists them. The box is taken as the file stores it
+(`fileBox`), so a note has the same icon before a save and after reopening; otherwise the
+rounding of the sides would add up along a row of icons. `none` for an anchor without
+boxes. -/
+def endBox (qs : List Box) : Option Box := qs.getLast?.map (fileBox ∘ tameBox)
+
+/-- The side of the icon of a text note with end box `b`, in page units: 4/5 of the box's
+height, at least 8 and at most 14. -/
+def iconSide (b : Box) : Rat := min 14 (max 8 (4 / 5 * (b.ury - b.lly)))
+
+/-- The default place of the icon of a text note with end box `b`, before other icons are
+looked at: on the upper-right corner of `b` (D29). The icon's lower-left corner is 1 unit left of
+and 1 unit below that corner, so the icon touches the box and leaves its text and the text after
+it readable; it can cover the end of the line above. Clamped into the page box `pb`. -/
+def endIcon (pb b : Box) : Box :=
+  let s := iconSide b
+  iconAtSide pb s (b.urx - 1) (b.ury - 1 + s)
+
+/-- The default place of note `m`'s icon (`endIcon` of its end box); `none` for a note at a
+point, an anchor without boxes and every other mark. -/
+def Mark.defaultIcon (pb : Box) (m : Mark) : Option Box := do
+  let .note _ (.quads qs _) := m.kind | none
+  return endIcon pb (← endBox qs)
+
+/-- The icon box of a text note whose icon the reader dragged (task 16.2): at its moved
+corner, with the side its own end box gives, clamped into the page. `none` for every other
+mark, including an unmoved text note (its place comes from the page layout, `Store.icons`). -/
+def Mark.draggedIcon (pb : Box) (m : Mark) : Option Box := do
+  let .note _ (.quads qs (some p)) := m.kind | none
+  let b ← endBox qs
+  return iconAtSide pb (iconSide b) p.x p.y
+
+/-- Whether two boxes overlap by more than `tol` in both directions (common edges do not
+count). -/
+def Box.overlaps (a b : Box) (tol : Rat := 0) : Bool :=
+  decide (a.llx + tol < b.urx) && decide (b.llx + tol < a.urx) &&
+    decide (a.lly + tol < b.ury) && decide (b.lly + tol < a.ury)
+
+/-- The left edge for an icon that wants the box `b` when the boxes `taken` are occupied: `b`'s
+own when it is free there, else the first free one to the right that keeps the icon in the
+page box `pb`, else the nearest free one to the left. The height never changes. When the
+whole row is full the icon stays at `b` and overlaps. One pass over the row's boxes, sorted
+by their near edge, finds each candidate: a box passed without contact cannot be met later.
+An overlap of up to `placeTol` does not count: icons that touch overlap by that much once
+their boxes have been rounded in a file, and must not push each other away then. -/
+def freeX (pb : Box) (taken : List Box) (b : Box) : Rat :=
+  let s := b.urx - b.llx
+  let lo := b.lly + placeTol
+  let hi := b.ury - placeTol
+  let row := taken.filter fun t => decide (t.lly < hi) && decide (lo < t.ury)
+  -- An icon at `x`: with its left and right edge drawn in by the tolerance.
+  let span (x : Rat) : Rat × Rat × Rat := (x, x + placeTol, x + s - placeTol)
+  let hit (i : Rat × Rat × Rat) (t : Box) : Bool :=
+    decide (i.2.1 < t.urx) && decide (t.llx < i.2.2)
+  let right := ((row.mergeSort (fun t u => t.llx ≤ u.llx)).foldl
+    (fun i t => if hit i t then span t.urx else i) (span b.llx)).1
+  if pb.llx ≤ right ∧ right + s ≤ pb.urx then right
+  else
+    let left := ((row.mergeSort (fun t u => u.urx ≤ t.urx)).foldl
+      (fun i t => if hit i t then span (t.llx - s) else i) (span b.llx)).1
+    if pb.llx ≤ left ∧ left + s ≤ pb.urx then left else b.llx
+
+/-- The box `b` moved sideways to the free place `freeX` gives. -/
+def freeBox (pb : Box) (taken : List Box) (b : Box) : Box :=
+  let x := freeX pb taken b
+  ⟨x, b.lly, x + (b.urx - b.llx), b.ury⟩
+
+/-- The side of a text note's icon lies between 8 and 14 units. -/
+theorem iconSide_bounds (b : Box) : 8 ≤ iconSide b ∧ iconSide b ≤ 14 := by
+  unfold iconSide
+  rw [Rat.max_def, Rat.min_def]
+  constructor <;> split <;> split <;> grind
+
+/-- **The clamped icon is inside the page box** when the page box is large enough for it. -/
+theorem iconAtSide_inside (pb : Box) (s x yTop : Rat) (hw : s ≤ pb.urx - pb.llx)
+    (hh : s ≤ pb.ury - pb.lly) :
+    pb.llx ≤ (iconAtSide pb s x yTop).llx ∧ pb.lly ≤ (iconAtSide pb s x yTop).lly ∧
+    (iconAtSide pb s x yTop).urx ≤ pb.urx ∧ (iconAtSide pb s x yTop).ury ≤ pb.ury := by
+  have clamp (lo hi v : Rat) (h : s ≤ hi - lo) :
+      lo ≤ clampInto lo hi s v ∧ clampInto lo hi s v + s ≤ hi := by
+    unfold clampInto
+    rw [Rat.max_def, Rat.min_def]
+    split <;> (try split) <;> (try split) <;> grind
+  have hx := clamp pb.llx pb.urx (tame x) hw
+  have hy := clamp pb.lly pb.ury (tame yTop - s) hh
+  exact ⟨hx.1, hy.1, hx.2, hy.2⟩
+
+/-- **Making room keeps an icon inside the page box**, whatever is occupied. -/
+theorem freeBox_inside (pb : Box) (taken : List Box) (b : Box)
+    (h : pb.llx ≤ b.llx ∧ pb.lly ≤ b.lly ∧ b.urx ≤ pb.urx ∧ b.ury ≤ pb.ury) :
+    pb.llx ≤ (freeBox pb taken b).llx ∧ pb.lly ≤ (freeBox pb taken b).lly ∧
+    (freeBox pb taken b).urx ≤ pb.urx ∧ (freeBox pb taken b).ury ≤ pb.ury := by
+  have hx : pb.llx ≤ freeX pb taken b ∧ freeX pb taken b + (b.urx - b.llx) ≤ pb.urx := by
+    unfold freeX
+    dsimp only
+    split
+    · assumption
+    · split
+      · assumption
+      · grind
+  exact ⟨hx.1, h.2.1, hx.2, h.2.2.2⟩
+
+/-- Note icons by mark id, shared by painting, hit tests and serialization. -/
+abbrev Icons := Std.TreeMap Nat Box
+
+/-- Places the icons `wants` (a key and the default box of each) one after the other: each at
+its default box, or at the nearest free place of its row (`freeBox`) when that overlaps a box
+of `taken` or an icon placed before it. Added to `icons`. -/
+def placeIcons (pb : Box) (icons : Icons) (taken : List Box) (wants : List (Nat × Box)) :
+    Icons :=
+  (wants.foldl (fun (icons, taken) (key, b) =>
+    let b := freeBox pb taken b
+    (icons.insert key b, taken.insert b)) (icons, taken)).1
+
+/-- **How many notes of a page take part in making room**: the first `roomNotes` in the order
+of their ids, of every kind (unmoved, dragged, at a point). A later note's icon is at its given
+place or at its default one (`endIcon`), whatever it overlaps, and no other icon avoids it.
+
+The reason is the time a crafted file can take: the work is quadratic in the notes that take
+part, a page may have 4096 annotations and an XFDF file 10,000 marks, and the layout runs again
+for every hit test and every step of a drag. Measured (compiled, Apple silicon), 300 notes in
+one row take about 50 ms, and about 160 ms when a file gives them coordinates of 17 decimals.
+A page read by people does not come near 300 notes; a line has room for 76 icons.
+
+The rank by id, not by what a note's icon does, makes the choice the same when a file is saved
+and when it is read back (`settleIcons`), whichever icons were dragged. -/
+def roomNotes : Nat := 300
+
+/-! ### Icon places read back from a file -/
 
 /-- The icon corner of a note on the quads `qs` before Phase 26 (D26): right of the first
 quad's upper-right corner, clamped into page box `pb`. Files saved before D26 put a text
@@ -328,43 +503,38 @@ note's `/Rect` there; read back it is the default place (`iconFromBox`). -/
 def legacyCorner (pb : Box) (qs : List Box) : Option Pt :=
   qs.head?.map fun q => cornerOf (iconAt pb q.urx q.ury)
 
-/-- Tolerance of a read-back icon place (task 16.2): the writers round coordinates to 1/1000
-(`Save.tol` is the same). -/
-def placeTol : Rat := 1 / 500
+/-- Whether box `r` is a square of side `s` (within `placeTol`). -/
+def squareOf (r : Box) (s : Rat) : Bool := nearRat (r.urx - r.llx) s && nearRat (r.ury - r.lly) s
 
-/-- Whether two points agree within `placeTol` in both coordinates. -/
-def nearPt (p q : Pt) : Bool :=
-  p.x - q.x ≤ placeTol && q.x - p.x ≤ placeTol && p.y - q.y ≤ placeTol && q.y - p.y ≤ placeTol
-
-/-- Whether two numbers agree within `placeTol`. -/
-def nearRat (a b : Rat) : Bool := a - b ≤ placeTol && b - a ≤ placeTol
+/-- Whether box `r` has a size our writers give the icon of a note on the quads `qs`: the
+note's own `iconSide`, or the `noteSize` every icon had from Phase 16 to D28. -/
+def knownSize (qs : List Box) (r : Box) : Bool :=
+  squareOf r noteSize || (endBox qs).any fun b => squareOf r (iconSide b)
 
 /-- **The icon place of a note on the quads `qs`** read back from the box `r` its icon was
-saved at (a `/Text` note's `/Rect`, a highlight comment's popup `/Rect`, XFDF's `rect` and
-`<popup rect>`; task 16.2, Decisions 16.1(a)) on page box `pb`, before `settleIcons`. Only
-the writer since Phase 16 saves an icon of `noteSize` (14 units, within `placeTol`); a box of
-any other size — a 20-unit icon of an older build, D26 or before, or another tool's icon — is
-the default place (`none`): D26(c) draws such a saved icon at its `/Rect` until the next save
-(`Store.savedRects`), which then moves it into the margin. A 14-unit box at the place right
-of the first quad (`legacyCorner`, an unmoved note of a Phase 16 build before D26) is the
-default place too. Any other 14-unit box gives its corner: a dragged icon, or an unmoved one
-at its margin place, which `settleIcons` then recognises. -/
+saved at (a `/Text` note's `/Rect`, XFDF's `rect`; task 16.2, Decisions 16.1(a)) on page box
+`pb`, before `settleIcons`. `none`, the default place, for a box that is no icon of ours by
+its size (`knownSize`: a 20-unit icon of a build before Phase 16, wherever it is, or another
+tool's icon) and for a 14-unit box at the place right of the first quad (`legacyCorner`, an
+unmoved note of a Phase 16 build before D26). Any other box gives its corner: a dragged icon,
+or an unmoved one at D26's margin place or at the end of its text, which `settleIcons` then
+recognises. When the note's own side is 14, an icon dragged exactly onto `legacyCorner`
+cannot be told from an unmoved one of Phase 16; it counts as unmoved. -/
 def iconFromBox (pb : Box) (qs : List Box) (r : Box) : Option Pt :=
-  let ours := nearRat (r.urx - r.llx) noteSize && nearRat (r.ury - r.lly) noteSize
-  if qs.isEmpty || !ours || (legacyCorner pb qs).any (nearPt (cornerOf r)) then none
-  else some (cornerOf r)
+  let legacy := squareOf r noteSize && (legacyCorner pb qs).any (nearPt (cornerOf r))
+  if qs.isEmpty || !knownSize qs r || legacy then none else some (cornerOf r)
 
 /-- **The icon place of a highlight's comment** read back from its popup's box `popup` (the
 PDF's popup `/Rect`, XFDF's `<popup rect>`; task 16.2), `hl` the highlight's own box: only a
-popup box of the icon's size (`noteSize` square within `placeTol`) is a moved icon, as Save
-and XFDF export write it — the highlight's own box (every file before Phase 16), and the
-larger popup windows other tools place, often in the page margin (Acrobat: 180 × 120 right
-of the page), give `none` (the default place). Otherwise as `iconFromBox`. -/
-def iconFromPopup (pb : Box) (qs : List Box) (popup : Box) (hl : Option Box) : Option Pt :=
-  let sq := nearPt ⟨popup.urx - popup.llx, popup.ury - popup.lly⟩ ⟨noteSize, noteSize⟩
+popup box of a known icon size (`knownSize`) is a moved icon, as Save and XFDF export write
+it. The highlight's own box (an unmoved comment, and every file before Phase 16) and the
+larger popup windows other tools place, often in the page margin (Acrobat: 180 × 120 right of
+the page), give `none` (the default place). Our writers have only ever given a **dragged**
+comment's popup an icon-sized box, so its place is certain, on a default place too. -/
+def iconFromPopup (qs : List Box) (popup : Box) (hl : Option Box) : Option Pt :=
   let isHl := hl.any fun h => nearPt (cornerOf popup) (cornerOf h) &&
     nearPt ⟨popup.urx, popup.lly⟩ ⟨h.urx, h.lly⟩
-  if !sq || isHl then none else iconFromBox pb qs popup
+  if qs.isEmpty || !knownSize qs popup || isHl then none else some (cornerOf popup)
 
 /-- Whether note `m` has an icon moved away from its default place (a quad-anchored note
 whose icon the reader dragged, task 16.2; the shells then draw a dashed leader line from the
@@ -378,9 +548,6 @@ def Mark.iconMoved (m : Mark) : Bool :=
 upper-right, lower-left, lower-right (the order PDF.js and Acrobat write and read). -/
 def Mark.quadPoints (m : Mark) : List Rat :=
   m.quads.flatMap fun b => [b.llx, b.ury, b.urx, b.ury, b.llx, b.lly, b.urx, b.lly]
-
-/-- Note icons by mark id, shared by painting, hit tests and serialization. -/
-abbrev Icons := Std.TreeMap Nat Box
 
 /-- The `/Rect` of the annotation (task 9.5b): the union of the quads, and for a note its
 icon box (from the page layout). -/
@@ -634,8 +801,19 @@ def Store.setOpacity (s : Store) (id : Nat) (o : Nat) : Store :=
     | .ink ss w _ c => .ink ss w o c
     | k => k
 
-/-- Appends a stroke to ink `id` (task 9.9: the strokes of one drawing session form one
-mark). -/
+/-- **Whether a new stroke joins mark `id`** (task 28.2, D28 (1); the one rule of both
+shells): `id` is an ink mark of page `page`, not yet saved in the file, whose thickness,
+opacity (percent) and colour equal the pen's `width`, `opacity` and `rgb`. Otherwise, also for
+an unknown or deleted `id`, the stroke starts a new mark. `id` is the drawing session's mark;
+a stroke that joins is appended with `Store.addStroke`. -/
+def Store.inkJoins (s : Store) (id page width opacity : Nat) (rgb : Rgb) : Bool :=
+  match s.find? id with
+  | some { page := p, kind := .ink _ w o c, .. } =>
+    p == page && !s.isSaved id && w == width && o == opacity && c == rgb
+  | _ => false
+
+/-- Appends a stroke to ink `id` (task 9.9). Whether a new stroke belongs to the mark is
+`Store.inkJoins`. -/
 def Store.addStroke (s : Store) (id : Nat) (st : List Pt) : Store :=
   s.mapKind id fun
     | .ink ss w o c => .ink (ss ++ [st]) w o c
@@ -653,56 +831,44 @@ def Store.translate (s : Store) (id : Nat) (dx dy : Rat) : Store :=
 def Store.onPage (s : Store) (p : Nat) : List Mark :=
   (s.marks.filter (·.page == p)).toList
 
--- Free vertical intervals in the margin, keyed by their bottom. Keep only those
--- large enough for an icon, so finding and splitting a gap costs O(log n).
-private abbrev Gaps := Std.TreeMap Rat Rat (fun a b => compareOfLessAndEq a b)
+/-- **The icon boxes of a page** (D28 (4)). The notes whose place is given come first, whatever
+their age: notes at a point (`Mark.pointIcon`), dragged icons (`Mark.draggedIcon`) and the
+explicit rectangles `fixed` (saved icons as the renderer draws them; none for the layout of a
+new save). They stay where they are, also over each other. `fixed` gives a dragged icon its
+box only while the icon is still at that box's corner, so an icon saved with another side
+(14 units before D28) is drawn as saved until it is dragged. Then the other text notes in
+creation order, each at its default place (`endIcon`) or the nearest free one of its row
+(`freeX`). In a row without a free place an icon stays at its default place, inside the page
+and over others. A note whose anchor has no boxes gets no icon.
 
-private def addGap (gaps : Gaps) (lo hi : Rat) : Gaps :=
-  if lo + noteSize ≤ hi then gaps.insert lo hi else gaps
-
-private def takeGap (gaps : Gaps) (target : Rat) : Rat × Gaps :=
-  -- Prefer the first fit downward. At the bottom, use the nearest fit above.
-  let gap := (gaps.getEntryLE? target).orElse fun _ => gaps.getEntryGT? target
-  match gap with
-  | none => (target, gaps) -- No icon-sized gap left. Preserve the anchor height in the margin.
-  | some (lo, hi) =>
-    let y := clampInto lo hi noteSize target
-    (y, addGap (addGap (gaps.erase lo) lo y) (y + noteSize) hi)
-
-/-- Place page notes in creation order. Reserve point icons, dragged text-note icons (task
-16.2, `Mark.movedIcon`) and any explicit rectangles (e.g. saved selection notes as drawn on
-screen) before packing the right margin. Pass no explicit rectangles to compute the
-placement for a new save. -/
+Only the first `roomNotes` notes of the page make room for each other. The work per such note is
+linear in the number of their distinct boxes (equal ones are kept once), plus sorting those of
+its row; every later note costs a constant. -/
 def Store.icons (s : Store) (pb : Box) (page : Nat)
-    (fixed : Mark → Option Box := fun _ => none) : Icons := Id.run do
-  let ms := (s.onPage page).mergeSort (fun a b => a.id ≤ b.id)
-  let x := marginX pb
-  let right := marginRight pb
-  let mut icons : Icons := ∅
-  let mut obstacles : List Box := []
-  for m in ms do
-    let b := match m.kind with
-      | .note _ (.point _) => m.pointIcon pb
-      | .note _ (.quads _ (some _)) => m.movedIcon pb
-      | .note _ (.quads _ none) => fixed m
-      | _ => none
-    if let some b := b then
-      icons := icons.insert m.id b
-      if b.llx < right && x < b.urx then obstacles := b :: obstacles
-  let mut gaps : Gaps := ∅
-  let mut bottom := pb.lly
-  for b in obstacles.mergeSort (fun a b => a.lly ≤ b.lly) do
-    gaps := addGap gaps bottom (min b.lly pb.ury)
-    bottom := max bottom b.ury
-  gaps := addGap gaps bottom pb.ury
-  for m in ms do
-    if let .note _ (.quads (q :: _) _) := m.kind then
-      unless icons.contains m.id do
-        let target := clampInto pb.lly pb.ury noteSize (q.ury - noteSize)
-        let (y, rest) := takeGap gaps target
-        gaps := rest
-        icons := icons.insert m.id ⟨x, y, right, min pb.ury (y + noteSize)⟩
-  return icons
+    (fixed : Mark → Option Box := fun _ => none) : Icons :=
+  let pb := tameBox pb
+  let (first, later) :=
+    (((s.onPage page).filter (·.isNote)).mergeSort (fun a b => a.id ≤ b.id)).splitAt roomNotes
+  let fixed (m : Mark) : Option Box := (fixed m).map tameBox
+  let given (m : Mark) : Option Box := match m.kind with
+    | .note _ (.point _) => m.pointIcon pb
+    | .note _ (.quads _ (some p)) =>
+      match fixed m with
+      | some r => if nearPt (cornerOf r) p then some r else m.draggedIcon pb
+      | none => m.draggedIcon pb
+    | .note _ (.quads _ none) => fixed m
+    | _ => none
+  let alone := later.foldl (fun (icons : Icons) m =>
+    match given m <|> m.defaultIcon pb with
+    | some b => icons.insert m.id b
+    | none => icons) ∅
+  let (icons, taken, wants) := first.foldl (fun (icons, taken, wants) m =>
+    match given m with
+    | some b => (icons.insert m.id b, taken.insert b, wants)
+    | none => match m.defaultIcon pb with
+      | some b => (icons, taken, (m.id, b) :: wants)
+      | none => (icons, taken, wants)) (alone, ([] : List Box), ([] : List (Nat × Box)))
+  placeIcons pb icons taken wants.reverse
 
 /-- Screen geometry reserves the rectangles that the renderer draws from the file. -/
 def Store.screenIcons (s : Store) (pb : Box) (page : Nat) : Icons :=
@@ -753,8 +919,8 @@ def Store.unmoved (s : Store) (id : Nat) : Store :=
 
 /-- Where note `id`'s icon is now on page box `pb` (`screenIcons`: as drawn, so after the
 clamp into the page, and a legacy saved icon at its `/Rect`) and the upper-left corner of its
-default place (the margin place `Store.icons` gives it unmoved; `none` for a point note or a
-missing id). -/
+default place (the one `Store.icons` gives it unmoved; `none` for a point note or a missing
+id). -/
 def Store.iconPlace (s : Store) (pb : Box) (id : Nat) : Option Box × Option Pt :=
   match s.find? id with
   | some m => ((s.screenIcons pb m.page).get? id,
@@ -762,24 +928,27 @@ def Store.iconPlace (s : Store) (pb : Box) (id : Nat) : Option Box × Option Pt 
   | none => (none, none)
 
 /-- Moves the icon of note `m` by `(dx, dy)` page units from its current box `cur` on page
-box `pb` (see `Store.moveNote`): the new corner is clamped into the page (`iconAt`), so the
-stored place is the one drawn and saved. A text note whose icon lands on its default place
-`home` gets `icon := none` again, so moving a note there and back leaves it as it was. -/
+box `pb` (see `Store.moveNote`): the new corner is clamped into the page, with the note's own
+side (`iconAtSide`; `noteSize` for a note at a point), so the stored place is the one drawn
+and saved. A text note whose icon lands on its default place `home` (within `placeTol`: a
+saved icon's corner is rounded) gets `icon := none` again, so moving a note there and back
+leaves it as it was. -/
 def Mark.moveIcon (pb : Box) (cur : Option Box) (home : Option Pt) (dx dy : Rat) (m : Mark) :
     Mark :=
   match cur, m.kind with
   | some ib, .note t (.point _) =>
     { m with kind := .note t (.point (cornerOf (iconAt pb (ib.llx + dx) (ib.ury + dy)))) }
   | some ib, .note t (.quads qs _) =>
-    let p : Pt := cornerOf (iconAt pb (ib.llx + dx) (ib.ury + dy))
-    { m with kind := .note t (.quads qs (if home == some p then none else some p)) }
+    let side := ((endBox qs).map iconSide).getD noteSize
+    let p : Pt := cornerOf (iconAtSide pb side (ib.llx + dx) (ib.ury + dy))
+    { m with kind := .note t (.quads qs (if home.any (nearPt p) then none else some p)) }
   | _, _ => m
 
 /-- Moves note `id` by `(dx, dy)` page units (task 16.2, dragging its icon): the new upper-left
 corner is the icon's current corner on page box `pb` (`iconPlace`, after the clamp into the
 page — an icon stuck at the edge answers the drag at once) plus the delta. A point note moves
 its point; a text note keeps its quads (and so its tie to a highlight, `noteOn`) and moves
-only its icon, which the margin layout then reserves (`Store.icons`). Other marks, and a note
+only its icon, for which the page layout then makes room (`Store.icons`). Other marks, and a note
 without an icon, are left alone. -/
 def Store.moveNote (s : Store) (pb : Box) (id : Nat) (dx dy : Rat) : Store :=
   let pl := s.iconPlace pb id
@@ -855,31 +1024,184 @@ theorem Store.moveNote_noteOn (s : Store) (pb : Box) (id : Nat) (dx dy : Rat) (p
   simp only [Store.noteOn, Array.filter_map, hp, Array.toList_map, ← List.map_reverse,
     List.find?_map, hq, Option.map_map, hi]
 
-/-- **Read-back icons at their margin place are unmoved** (task 16.2 with D26): `iconFromBox`
-gives a text note saved in the right margin an explicit corner, because the margin place of a
-note depends on the other notes of its page. This pass lays out each page once with every
-such candidate unmoved (`icon := none`) and keeps `none` for the notes whose corner is their
-place in that layout (within `placeTol`); the others keep their corner (dragged icons, also
-one dragged along the margin column). A file we wrote thus reads back as it was saved: its
-unmoved notes were laid out with the same inputs. `box` gives the page boxes. One layout per
-page. -/
-def settleIcons (box : Nat → Box) (ms : List Mark) : List Mark := Id.run do
-  let cand (m : Mark) : Bool := match m.kind with
-    | .note _ (.quads (_ :: _) (some _)) => true
-    | _ => false
-  if !ms.any cand then return ms
-  let unpinned : Store := { marks := (ms.map fun m => match m.kind with
-    | .note t (.quads qs (some _)) => { m with kind := .note t (.quads qs none) }
-    | _ => m).toArray }
-  let mut pages : Std.TreeMap Nat Icons := ∅
-  for m in ms do
-    if cand m && !pages.contains m.page then
-      pages := pages.insert m.page (unpinned.icons (box m.page) m.page)
-  return ms.map fun m => match m.kind with
-    | .note t (.quads qs (some p)) =>
-      let slot := ((pages.getD m.page ∅).get? m.id).map cornerOf
-      if slot.any (nearPt p) then { m with kind := .note t (.quads qs none) } else m
-    | _ => m
+/-! ## Which icons of a file were dragged
+
+A file gives every `/Text` icon a box, but not whether the reader dragged it there. The
+default place of a note depends on the other icons of its page, and so on which of *those*
+were dragged. `settle` finds a choice under which the layout puts every icon exactly where the
+file has it. -/
+
+/-- One icon of a page for `settle`. -/
+private structure Spot where
+  /-- Key of the note. -/
+  key : Nat
+  /-- Its default box, before other icons are looked at. -/
+  want : Box
+  /-- The box the file has it at; `none` for a note known to be unmoved whose place the file
+  does not have (an unmoved comment, an icon of an older build). -/
+  saved : Option Box
+  /-- Whether it may be unmoved (as an answer of `settle`: whether it is). `false` for notes at
+  a point and icons known to be dragged. -/
+  free : Bool
+
+/-- Whether an icon at `b` is where the file has it, `a` (icons of the same side). -/
+private def sits (a b : Box) : Bool := nearRat a.llx b.llx && nearRat a.ury b.ury
+
+/-- Whether the layout with exactly the `free` icons unmoved puts each of them where the file
+has it. -/
+private def fits (pb : Box) (ss : List Spot) : Bool :=
+  let icons := placeIcons pb ∅ (ss.filterMap fun s => if s.free then none else s.saved)
+    (ss.filterMap fun s => if s.free || s.saved.isNone then some (s.key, s.want) else none)
+  ss.all fun s => !s.free ||
+    (match s.saved, icons.get? s.key with
+      | some a, some b => sits a b
+      | _, _ => false)
+
+/-- First step of `settle`: an icon stays `free` when its saved box is the first free place
+from its default one with *all other* icons of the file as obstacles, and overlaps none of
+them. An icon that was never dragged passes: the icons placed after it, which the original
+layout did not know yet, keep clear of it. A dragged icon passes only when it was dropped
+exactly on such a place. -/
+private def candidates (pb : Box) (ss : List Spot) : List Spot :=
+  let boxes := ss.filterMap fun s => s.saved.map (s.key, ·)
+  let all := boxes.map (·.2)
+  -- `low`: the places of the icons so far that the file has no box for.
+  (ss.foldl (fun (out, low) s =>
+    match s.saved with
+    | none => (s :: out, freeBox pb (low ++ all) s.want :: low)
+    | some b =>
+      if !s.free then (s :: out, low)
+      else
+        let others := low ++ boxes.filterMap fun (k, o) => if k == s.key then none else some o
+        -- `freeBox` gives an occupied place only in a full row, where it stays at `want`.
+        ({ s with free := sits b (freeBox pb others s.want) &&
+            !(sits b s.want && others.any (Box.overlaps b · placeTol)) } :: out, low))
+    (([] : List Spot), ([] : List Box))).1.reverse
+
+/-- Second step of `settle`, for icons dropped exactly on a default place: goes through the
+`free` icons in creation order, with the dragged ones and the earlier ones as obstacles, and
+takes an icon that is not at its place for a dragged one. An icon the file has no box for (`saved = none`)
+was laid out clear of every dragged icon, so a later icon that overlaps its place was
+dragged. The inner loop ends when there is no such icon; each other round finds a new one. -/
+private def sift (pb : Box) (ss : List Spot) : List Spot := Id.run do
+  let mut taken := ss.filterMap fun s => if s.free then none else s.saved
+  let mut pending := ss.filter (·.free)
+  let mut dragged : List Nat := []
+  for s in ss do
+    match s.saved with
+    | none =>
+      for _ in ss do
+        let b := freeBox pb taken s.want
+        match pending.find? (·.saved.any (Box.overlaps b · placeTol)) with
+        | none => break
+        | some t =>
+          taken := t.saved.toList ++ taken
+          pending := pending.filter (·.key != t.key)
+          dragged := t.key :: dragged
+      taken := freeBox pb taken s.want :: taken
+    | some b =>
+      if pending.any (·.key == s.key) then
+        pending := pending.filter (·.key != s.key)
+        unless sits b (freeBox pb taken s.want) do dragged := s.key :: dragged
+        taken := b :: taken
+  return ss.map fun s => { s with free := s.free && !dragged.contains s.key }
+
+/-- **Which icons of a page are unmoved**: the `free` ones of the answer, in the layout of page
+box `pb` that places the icons `ss` in this order. Whatever is returned, that layout puts each
+of them where the file has it (`fits` is checked; with no `free` icon there is nothing to
+check), and the others are kept at their corners: so every icon stays where the file has it.
+All unmoved is tried first. The rest takes a few passes, each quadratic in the notes, of which
+`settlePage` gives at most `roomNotes`. -/
+private def settle (pb : Box) (ss : List Spot) : List Spot :=
+  if fits pb ss then ss
+  else
+    let cs := candidates pb ss
+    if fits pb cs then cs
+    else
+      let cs := sift pb cs
+      if fits pb cs then cs else ss.map ({ · with free := false })
+
+/-- The keys of the unmoved icons among the notes `ss` of a page, all of them in the order of
+their ids (`none`: a note without an icon). `settle` decides for the first `roomNotes`, as they
+alone make room for each other in `Store.icons`; a later one is unmoved when the file has it at
+its default place. -/
+private def settlePage (pb : Box) (ss : List (Option Spot)) : List Nat :=
+  let (first, later) := ss.splitAt roomNotes
+  let alone := (later.filterMap id).filter fun s => s.free && s.saved.any (sits · s.want)
+  ((settle pb (first.filterMap id)).filter (·.free) ++ alone).map (·.key)
+
+/-- The page seen with "down" as "right". D26's margin layout is `freeX` on it: the first
+free place downwards from the default one, else the nearest one upwards. -/
+private def turned (b : Box) : Box := ⟨-b.ury, b.llx, -b.lly, b.urx⟩
+
+/-- **Legacy: the default place in D26's margin column**, before other icons are looked at: a
+14-unit icon, its right edge 4 units inside the page box, its top at the top of the first
+quad. No icon is placed here any more; only files saved with it are recognised. -/
+private def legacyMargin (pb : Box) (qs : List Box) : Option Box :=
+  qs.head?.map fun q => iconAt pb (pb.urx - 4 - noteSize) q.ury
+
+/-- Note `m` in D26's margin layout, for `settle` on the `turned` page. Only a `/Text` icon of
+14 units (its box in the file: `rect`) in the margin column may be unmoved there. -/
+private def legacySpot (pb : Box) (rect : Option Box) (key : Nat) (m : Mark) : Option Spot :=
+  match m.kind with
+  | .note _ (.point _) =>
+    (m.pointIcon pb).map fun b => ⟨key, turned b, some (turned b), false⟩
+  | .note _ (.quads qs icon) => (legacyMargin pb qs).map fun w =>
+      ⟨key, turned w, icon.map fun p => turned (iconAt pb p.x p.y),
+        icon.any fun p => nearRat p.x w.llx && rect.any (squareOf · noteSize)⟩
+  | _ => none
+
+/-- Note `m` in the layout of `Store.icons`, for `settle`. A comment has no `/Text` icon in the
+file (`rect = none`); a corner read from its popup is always a dragged one
+(`iconFromPopup`). -/
+private def endSpot (pb : Box) (rect : Option Box) (key : Nat) (m : Mark) : Option Spot :=
+  match m.kind with
+  | .note _ (.point _) => (m.pointIcon pb).map fun b => ⟨key, b, some b, false⟩
+  | _ => (m.defaultIcon pb).map fun w => ⟨key, w, m.draggedIcon pb, m.iconMoved && rect.isSome⟩
+
+/-- Note `m` with its icon on the default place. -/
+private def Mark.unpinned (m : Mark) : Mark :=
+  match m.kind with
+  | .note t (.quads qs _) => { m with kind := .note t (.quads qs none) }
+  | _ => m
+
+/-- **Read-back icons at a default place are unmoved** (task 16.2, D28 (4)). `iconFromBox`
+gives every text note saved with an icon of ours an explicit corner; this pass sets it back to
+`none` for the notes that were not dragged, page by page (`box` gives the page boxes, `rects`
+the boxes of the `/Text` icons in the file, by mark id). First D26's margin places are looked
+for, among 14-unit icons in the margin column only; then the places of `Store.icons`, with the
+notes found before as unmoved. The other notes keep their corner. So what we saved reads back
+with the same icons dragged, and an icon stays where the file has it, except a D26 margin
+icon, which the next save moves to the end of its text (until then it is drawn at its
+`/Rect`, `Store.savedRects`).
+
+Two cases cannot be told apart from the file, as both give the same boxes: an icon dropped
+(within `placeTol`) where the layout would put it, given all other icons, counts as unmoved;
+and in a row without any free place, where icons overlap, an unmoved icon can come back as a
+dragged one at the same corner when another icon of the page was dragged. An icon of side 14
+dropped exactly on its D26 margin place counts as a D26 icon.
+
+On a page with more than `roomNotes` notes, the later ones are looked at one by one
+(`settlePage`). D26's layout had no such bound: a later icon that it had moved down or up its
+column reads back as dragged, at the place the file has. -/
+def settleIcons (box : Nat → Box) (rects : Icons) (ms : List Mark) : List Mark := Id.run do
+  let ks := ms.zipIdx.map fun (m, k) => (k, m)
+  let mut pages : Std.TreeMap Nat (List (Nat × Mark)) := ∅
+  for (_, m) in ks do
+    if m.iconMoved && rects.contains m.id then pages := pages.insert m.page []
+  for (k, m) in ks do
+    if let some l := pages.get? m.page then pages := pages.insert m.page ((k, m) :: l)
+  let mut unmoved : Std.TreeSet Nat := ∅
+  for (page, l) in pages do
+    let pb := tameBox (box page)
+    let notes := (l.reverse.filter (·.2.isNote)).mergeSort fun a b => a.2.id ≤ b.2.id
+    let old := notes.map fun (k, m) => legacySpot pb (rects.get? m.id) k m
+    if old.any (·.any (·.free)) then
+      unmoved := unmoved.insertMany (settlePage (turned pb) old)
+    let spots := notes.map fun (k, m) =>
+      endSpot pb (rects.get? m.id) k (if unmoved.contains k then m.unpinned else m)
+    unmoved := unmoved.insertMany (settlePage pb spots)
+  return ks.map fun (k, m) => if unmoved.contains k then m.unpinned else m
 
 /-! ## Undo and redo (task 10.7) -/
 
@@ -1155,38 +1477,150 @@ private def lineNotes (a b : Box) : Store :=
   let (s, _) := ({} : Store).addNote 0 .yellow "first" (.quads [a] none)
   (s.addNote 0 .yellow "second" (.quads [b] none)).1
 
+-- The icon is on the upper-right corner of the highlighted text and covers that corner by 1 unit
+-- (D29).
 #guard
   let before : Box := ⟨170, 698, 202, 708⟩
-  let loading : Box := ⟨206, 698, 245, 708⟩
   let icons := (lineNotes q1 before).icons pb 0
   match icons.get? 1, icons.get? 2 with
   | some a, some b =>
-    a == ⟨594, 694, 608, 708⟩ && b == ⟨594, 680, 608, 694⟩ && b.ury ≤ a.lly &&
-    [q1, before, loading].all (fun word => word.urx < a.llx && word.urx < b.llx)
+    a == ⟨165, 707, 173, 715⟩ && b == ⟨201, 707, 209, 715⟩ && !Box.overlaps a b &&
+    [(q1, a), (before, b)].all (fun (t, i) => i.llx == t.urx - 1 && i.lly == t.ury - 1)
   | _, _ => false
 #guard
   let icons := (lineNotes ⟨20, 782, 80, 792⟩ ⟨20, 0, 80, 10⟩).icons pb 0
-  icons.get? 1 == some ⟨594, 778, 608, 792⟩ && icons.get? 2 == some ⟨594, 0, 608, 14⟩
+  icons.get? 1 == some ⟨79, 784, 87, 792⟩ && icons.get? 2 == some ⟨79, 9, 87, 17⟩
+-- A point note at the end of the text keeps its place; both text notes make room.
 #guard
   let bottom : Box := ⟨20, 0, 80, 10⟩
-  let (s, _) := (lineNotes bottom bottom).addNote 0 .yellow "" (.point ⟨590, 20⟩)
+  let (s, _) := (lineNotes bottom bottom).addNote 0 .yellow "" (.point ⟨85, 12⟩)
   let icons := s.icons pb 0
-  icons.get? 3 == some ⟨590, 6, 604, 20⟩ && icons.get? 1 == some ⟨594, 20, 608, 34⟩ &&
-    icons.get? 2 == some ⟨594, 34, 608, 48⟩
+  icons.get? 3 == some ⟨85, 0, 99, 14⟩ && icons.get? 1 == some ⟨99, 9, 107, 17⟩ &&
+    icons.get? 2 == some ⟨107, 9, 115, 17⟩
 #guard (sample.icons pb 0).get? 2 == some ⟨300, 386, 314, 400⟩
--- A dragged text-note icon (task 16.2) is reserved where it was put and frees its margin
--- place: the next note on the line moves up into it.
+-- A dragged text-note icon (task 16.2) stays where it was put and frees its default place:
+-- the next note at the same end of text moves up into it.
+#guard
+  let s := (lineNotes q1 q1).moveNote pb 1 (-100) 0
+  let icons := s.icons pb 0
+  ((lineNotes q1 q1).icons pb 0).get? 2 == some ⟨173, 707, 181, 715⟩ &&
+  icons.get? 1 == some ⟨65, 707, 73, 715⟩ && icons.get? 2 == some ⟨165, 707, 173, 715⟩
+-- An icon dragged onto another's default place is an obstacle for the unmoved one.
 #guard
   let before : Box := ⟨170, 698, 202, 708⟩
-  let s := (lineNotes q1 before).moveNote pb 1 (-200) 0
+  let s := (lineNotes q1 before).moveNote pb 2 (-33) 0
   let icons := s.icons pb 0
-  icons.get? 1 == some ⟨394, 694, 408, 708⟩ && icons.get? 2 == some ⟨594, 694, 608, 708⟩
--- A dragged icon in the margin column is an obstacle for the unmoved ones.
-#guard
-  let before : Box := ⟨170, 698, 202, 708⟩
-  let s := (lineNotes q1 before).moveNote pb 2 0 14
-  let icons := s.icons pb 0
-  icons.get? 2 == some ⟨594, 694, 608, 708⟩ && icons.get? 1 == some ⟨594, 680, 608, 694⟩
+  icons.get? 2 == some ⟨168, 707, 176, 715⟩ && icons.get? 1 == some ⟨176, 707, 184, 715⟩
+
+/-! ### The end-of-text rule (D28 (4), D29) -/
+
+/-- A store of unmoved text notes on page 0, one per anchor, with the ids 1, 2, …. -/
+private def endNotes (anchors : List (List Box)) : Store :=
+  anchors.foldl (fun s qs => (s.addNote 0 .yellow "n" (.quads qs none)).1) {}
+
+/-- The boxes of `Store.icons` on page 0 of page box `pb`, by id. -/
+private def endBoxes (pb : Box) (s : Store) : List Box := (s.icons pb 0).toList.map (·.2)
+
+/-- No two of the boxes overlap and each is inside `pb`. -/
+private def apartIn (pb : Box) : List Box → Bool
+  | [] => true
+  | b :: bs => decide (pb.llx ≤ b.llx ∧ pb.lly ≤ b.lly ∧ b.urx ≤ pb.urx ∧ b.ury ≤ pb.ury) &&
+      bs.all (!Box.overlaps b ·) && apartIn pb bs
+
+-- The side: 4/5 of the height, at least 8, at most 14, also for a flat or a tall box.
+#guard [0, 5, 10, 12, 35 / 2, 20, 200].map (fun h => iconSide ⟨0, 0, 50, h⟩) ==
+  [8, 8, 8, 48 / 5, 14, 14, 14]
+-- #11, highlight "blue crates" (q1): on the upper-right corner of the text.
+#guard endBoxes pb (endNotes [[q1]]) == [⟨165, 707, 173, 715⟩]
+-- Boxes 10 to 17.5 units high: smaller than the end box, and 1 unit into its corner.
+#guard (List.range 16).all fun k =>
+  let h : Rat := 10 + k / 2
+  let q : Box := ⟨100, 698, 166, 698 + h⟩
+  match endBoxes pb (endNotes [[q]]) with
+  | [b] => b.llx == q.urx - 1 && b.lly == q.ury - 1 && b.ury - b.lly < h &&
+      b.urx - b.llx == b.ury - b.lly
+  | _ => false
+-- Several lines: at the end of the last one. The last box in reading order counts, so a
+-- selection over two columns ends at the top of the second, not at the lowest line.
+#guard endBoxes pb (endNotes [[q1, q2]]) == [⟨110, 695, 118, 703⟩]
+#guard endBoxes pb (endNotes [[⟨50, 60, 250, 70⟩, ⟨320, 700, 400, 710⟩]]) ==
+  [⟨399, 709, 407, 717⟩]
+-- No boxes, no icon, dragged or not.
+#guard endBoxes pb (endNotes [[]]) == [] &&
+  endBoxes pb (({} : Store).addNote 0 .yellow "" (.quads [] (some ⟨9, 9⟩))).1 == []
+-- Two notes that end at the same place: the later one is right of the earlier one.
+#guard endBoxes pb (endNotes [[q1], [q1]]) == [⟨165, 707, 173, 715⟩, ⟨173, 707, 181, 715⟩]
+-- Creation order, not the order in the array, decides who keeps the place.
+#guard let s := endNotes [[q1], [q1]]
+  endBoxes pb { s with marks := s.marks.reverse } == endBoxes pb s
+-- A gap too narrow for the icon is passed over (5 units between the icons 1 and 2).
+#guard endBoxes pb (endNotes [[q1], [⟨100, 698, 179, 708⟩], [q1]]) ==
+  [⟨165, 707, 173, 715⟩, ⟨178, 707, 186, 715⟩, ⟨186, 707, 194, 715⟩]
+-- An end box at each edge of the page: right, top, bottom, left.
+#guard endBoxes pb (endNotes [[⟨560, 400, 612, 410⟩], [⟨50, 788, 90, 792⟩], [⟨50, 0, 90, 4⟩],
+    [⟨0, 300, 0, 310⟩]]) ==
+  [⟨604, 409, 612, 417⟩, ⟨89, 784, 97, 792⟩, ⟨89, 3, 97, 11⟩, ⟨0, 309, 8, 317⟩]
+-- Boxes that stick out of the page: the icon is inside.
+#guard apartIn pb (endBoxes pb (endNotes [[⟨600, 780, 700, 830⟩], [⟨-90, -40, -20, -10⟩]]))
+-- At the right edge the later ones go to the nearest free place on the left.
+#guard let e : Box := ⟨560, 400, 612, 410⟩
+  endBoxes pb (endNotes [[e], [e], [e]]) ==
+    [⟨604, 409, 612, 417⟩, ⟨596, 409, 604, 417⟩, ⟨588, 409, 596, 417⟩]
+-- A page box whose origin is not (0, 0).
+#guard let pb' : Box := ⟨-100, 50, 200, 350⟩
+  let e : Box := ⟨100, 345, 198, 355⟩
+  endBoxes pb' (endNotes [[e], [e], [⟨-300, 0, -200, 10⟩]]) ==
+    [⟨192, 342, 200, 350⟩, ⟨184, 342, 192, 350⟩, ⟨-100, 50, -92, 58⟩]
+-- A crowded line: 76 icons of 8 units fit on 612 (starting at 304 = 38 · 8), and none overlaps; with
+-- one more the row is full, and that icon stays at its default place, inside the page.
+#guard let bs := endBoxes pb (endNotes (List.replicate 76 [⟨200, 698, 305, 708⟩]))
+  bs.length == 76 && apartIn pb bs
+#guard let bs := endBoxes pb (endNotes (List.replicate 77 [⟨200, 698, 305, 708⟩]))
+  apartIn pb (bs.take 76) && bs.getLast? == some ⟨304, 707, 312, 715⟩
+-- Crowded lines of different heights, 12 units apart, the icons up to 14 units high.
+#guard let qs := (List.range 60).map fun k =>
+    let y : Rat := 700 - 12 * ((k % 4 : Nat) : Rat)
+    [(⟨100, y, 300 + 40 * ((k % 7 : Nat) : Rat), y + 8 + ((k % 11 : Nat) : Rat)⟩ : Box)]
+  let bs := endBoxes pb (endNotes qs)
+  bs.length == 60 && apartIn pb bs
+-- A page box smaller than an icon: at its lower-left corner, as `iconAt`.
+#guard endBoxes ⟨10, 20, 15, 26⟩ (endNotes [[q1]]) == [⟨10, 20, 18, 28⟩]
+-- Notes at a point keep 14 units and their place; a text note makes room for them.
+#guard let s := (endNotes [[q1]]).addNote 0 .yellow "" (.point ⟨170, 710⟩) |>.1
+  let s := s.addNote 0 .yellow "" (.point ⟨605, 5⟩) |>.1
+  endBoxes pb s == [⟨184, 707, 192, 715⟩, ⟨170, 696, 184, 710⟩, ⟨598, 0, 612, 14⟩] &&
+    [2, 3].all fun id => (s.icons pb 0).get? id == (s.find? id).bind (Mark.pointIcon pb)
+-- A dragged icon keeps its corner, takes its side from its own end box (8, 14), is clamped
+-- into the page, and is an obstacle for the unmoved ones, also for older ones.
+#guard let s := endNotes [[q1]]
+  let s := s.addNote 0 .yellow "" (.quads [⟨50, 100, 90, 110⟩] (some ⟨168, 714⟩)) |>.1
+  let s := s.addNote 0 .yellow "" (.quads [⟨50, 100, 90, 130⟩] (some ⟨300, 500⟩)) |>.1
+  let s := s.addNote 0 .yellow "" (.quads [⟨50, 100, 90, 130⟩] (some ⟨700, 900⟩)) |>.1
+  endBoxes pb s == [⟨176, 707, 184, 715⟩, ⟨168, 706, 176, 714⟩, ⟨300, 486, 314, 500⟩,
+    ⟨598, 778, 612, 792⟩]
+-- Explicit rectangles (saved icons as drawn) are kept and avoided.
+#guard let s := endNotes [[q1], [q1]]
+  let fixed (m : Mark) : Option Box := if m.id == 2 then some ⟨160, 690, 180, 710⟩ else none
+  ((s.icons pb 0 fixed).toList.map (·.2)) == [⟨180, 707, 188, 715⟩, ⟨160, 690, 180, 710⟩]
+-- They hold for a dragged icon only while it is at their corner: an icon of 14 units saved by
+-- an earlier build is drawn as saved, and after a drag with its own side.
+#guard let s := (({} : Store).addNote 0 .yellow "" (.quads [q1] (some ⟨300, 500⟩))).1
+  let s := { s with savedRects := (∅ : Icons).insert 1 ⟨300, 486, 314, 500⟩ }
+  (s.screenIcons pb 0).get? 1 == some ⟨300, 486, 314, 500⟩ &&
+    (s.icons pb 0).get? 1 == some ⟨300, 492, 308, 500⟩ &&
+    ((s.moveNote pb 1 10 (-5)).screenIcons pb 0).get? 1 == some ⟨310, 487, 318, 495⟩ &&
+    s.hitAt pb 0 ⟨312, 488⟩ == some 1
+-- The rounding of a file does not push icons apart: an icon dropped right beside another
+-- one's default place, saved with its corner rounded down, leaves that one where it is.
+#guard let q : Box := ⟨100, 698, 166 + 1 / 3, 708⟩
+  let s := (endNotes [[q]]).addNote 0 .yellow "" (.quads [q] (some ⟨173333 / 1000 - 1 / 1000, 715⟩)) |>.1
+  (s.icons pb 0).get? 1 == some ⟨165333 / 1000, 707, 173333 / 1000, 715⟩
+-- The layout is the same for the exact quads and for those of the file, however long the row.
+#guard let q : Box := ⟨100, 698 + 1 / 7, 166 + 1 / 3, 709 + 13 / 30⟩
+  endBoxes pb (endNotes (List.replicate 40 [q])) ==
+    endBoxes pb (endNotes (List.replicate 40 [fileBox q]))
+-- Only the notes of the page, and no highlight, have a box.
+#guard (sample.icons pb 0).toList.map (·.1) == [2, 4] && (sample.icons pb 1).isEmpty
 
 #guard sample.marks.map (·.id) == #[1, 2, 3, 4] && sample.nextId == 5
 #guard (sample.onPage 0).map (·.id) == [1, 2, 4] && (sample.onPage 1).map (·.id) == [3]
@@ -1247,10 +1681,10 @@ private def lineNotes (a b : Box) : Store :=
 #guard ((sample.find? 1).map Mark.quadPoints) ==
   some [100, 708, 166, 708, 100, 698, 166, 698, 100, 696, 111, 696, 100, 686, 111, 686]
 #guard ((sample.find? 1).bind (Mark.rect (sample.icons pb 0))) == some ⟨100, 686, 166, 708⟩
--- Note icons (14 × 14 since task 16.1(b)): at the point, in the right margin, kept inside
--- the page.
+-- Note icons: 14 × 14 at the point (task 16.1(b)), at the end of the text, kept inside the
+-- page.
 #guard ((sample.find? 2).bind (Mark.pointIcon pb)) == some ⟨300, 386, 314, 400⟩
-#guard (sample.icons pb 0).get? 4 == some ⟨594, 682, 608, 696⟩
+#guard (sample.icons pb 0).get? 4 == some ⟨110, 695, 118, 703⟩
 #guard (Mark.pointIcon pb ⟨9, 0, .yellow, .note "" (.point ⟨605, 5⟩)⟩) == some ⟨598, 0, 612, 14⟩
 #guard ((sample.find? 1).bind (Mark.pointIcon pb)).isNone
 -- The comment of a highlight: the note anchored to the same quads, on the same page.
@@ -1260,12 +1694,13 @@ private def lineNotes (a b : Box) : Store :=
 #guard sample.hitAt pb 0 ⟨310, 390⟩ == some 2
 #guard sample.hitAt pb 0 ⟨150, 700⟩ == some 1
 #guard sample.hitAt pb 0 ⟨105, 690⟩ == some 4
-#guard sample.hitAt pb 0 ⟨595, 685⟩ == some 4 && sample.hitAt pb 0 ⟨595, 680⟩ == none
+#guard sample.hitAt pb 0 ⟨114, 699⟩ == some 4 && sample.hitAt pb 0 ⟨119, 699⟩ == some 1 &&
+  sample.hitAt pb 0 ⟨116, 697⟩ == some 4 && sample.hitAt pb 0 ⟨119, 697⟩ == none
 #guard sample.hitAt pb 1 ⟨105, 690⟩ == some 3
 #guard sample.hitAt pb 0 ⟨500, 100⟩ == none
 -- A highlight's comment (same quads) does not hide the highlight; its icon selects it.
 #guard let s := (sample.addNote 1 .green "comment" (.quads [q2] none)).1
-  s.hitAt pb 1 ⟨105, 690⟩ == some 3 && s.hitAt pb 1 ⟨595, 690⟩ == some 5
+  s.hitAt pb 1 ⟨105, 690⟩ == some 3 && s.hitAt pb 1 ⟨114, 700⟩ == some 5
 -- Moving notes (task 16.2): a point note moves its point (from the icon's clamped corner), a
 -- text note keeps its quads and its tie and moves only its icon; other marks stay.
 private def iconIn (s : Store) (id : Nat) : Option Box :=
@@ -1274,52 +1709,192 @@ private def iconIn (s : Store) (id : Nat) : Option Box :=
 #guard ((sample.moveNote pb 2 10 (-5)).find? 2).map (·.kind.same (.note "hello" (.point ⟨310, 395⟩))) ==
   some true
 #guard iconIn (sample.moveNote pb 2 10 (-5)) 2 == some ⟨310, 381, 324, 395⟩
-#guard let s := sample.moveNote pb 4 (-200) 30
+#guard let s := sample.moveNote pb 4 200 30
   ((s.find? 4).map Mark.quads) == some [q2] && ((s.find? 4).map Mark.iconMoved) == some true &&
   ((s.find? 4).map (·.text)) == some "on text" &&
-  iconIn s 4 == some ⟨394, 712, 408, 726⟩ && s.noteOn 0 [q2] == some 4 &&
-  s.hitAt pb 0 ⟨400, 720⟩ == some 4 && s.hitAt pb 0 ⟨600, 690⟩ == none
--- Back on the margin place, a text note's icon is unmoved again (`icon := none`).
-#guard let s := (sample.moveNote pb 4 (-200) 30).moveNote pb 4 200 (-30)
-  ((s.find? 4).map Mark.iconMoved) == some false && sameMarks s.marks sample.marks
+  iconIn s 4 == some ⟨310, 725, 318, 733⟩ && s.noteOn 0 [q2] == some 4 &&
+  s.hitAt pb 0 ⟨314, 730⟩ == some 4 && s.hitAt pb 0 ⟨116, 697⟩ == none
+-- Back on the default place (within the rounding of a saved corner), a text note's icon is unmoved again (`icon := none`).
+#guard let s := (sample.moveNote pb 4 200 30).moveNote pb 4 (-200) (-30)
+  let near := (sample.moveNote pb 4 200 30).moveNote pb 4 (-200 - 1 / 1000) (-30 + 1 / 1000)
+  sameMarks near.marks sample.marks && ((s.find? 4).map Mark.iconMoved) == some false && sameMarks s.marks sample.marks
 #guard legacyCorner pb [q2] == some ⟨111, 696⟩ && legacyCorner pb [] == none &&
   legacyCorner pb [⟨600, 780, 611, 791⟩] == some ⟨598, 791⟩
--- Read back (Save, XFDF): a box of another size than ours (20 units: builds before Phase 16,
--- in the margin or right of the quad) or ours at the place right of the quad is the default
--- place; any other 14-unit box a corner (`settleIcons` then unpins the ones at their margin
--- place).
+-- Read back (Save, XFDF). `none`, unmoved: a box of a size that is not ours (20 units: builds
+-- before Phase 16, in D26's margin or right of the quad), and 14 units at the place right of the
+-- quad. A corner: 14 units elsewhere, also in the margin (`settleIcons` then decides), and the
+-- note's own side, 8 units here, everywhere, also right of the quad.
 #guard iconFromBox pb [q1] ⟨594, 694, 608, 708⟩ == some ⟨594, 708⟩ &&
   iconFromBox pb [q1] ⟨588, 688, 608, 708⟩ == none &&
   iconFromBox pb [q1] ⟨166, 688, 186, 708⟩ == none &&
   iconFromBox pb [q1] ⟨168, 688, 188, 708⟩ == none &&
   iconFromBox pb [q1] ⟨166, 694, 180, 708⟩ == none &&
   iconFromBox pb [q1] ⟨300, 300, 314, 314⟩ == some ⟨300, 314⟩ &&
+  iconFromBox pb [q1] ⟨165, 707, 173, 715⟩ == some ⟨165, 715⟩ &&
+  iconFromBox pb [q1] ⟨166, 700, 174, 708⟩ == some ⟨166, 708⟩ &&
+  iconFromBox pb [q1] ⟨300, 300, 311, 311⟩ == none &&
+  iconFromBox pb [q1] ⟨300, 300, 308, 314⟩ == none &&
   iconFromBox pb [] ⟨300, 300, 314, 314⟩ == none
--- A comment's place from its popup's box: only an icon-sized box off the highlight is a moved
--- icon; the highlight's own box and other tools' popup windows are not.
-#guard iconFromPopup pb [q1] ⟨200, 300, 214, 314⟩ (some q1) == some ⟨200, 314⟩ &&
-  iconFromPopup pb [q1] q1 (some q1) == none &&
-  iconFromPopup pb [q1] ⟨612, 595, 792, 715⟩ (some q1) == none &&
-  iconFromPopup pb [q1] ⟨166, 694, 180, 708⟩ none == none &&
-  iconFromPopup pb [q1] ⟨166.001, 693.999, 180.001, 708.001⟩ (some q1) == none
--- Read back with `settleIcons`: notes saved at their margin places come back unmoved, a note
--- dragged along the margin column keeps its place.
-#guard
-  let before : Box := ⟨170, 698, 202, 708⟩
-  let s := lineNotes q1 before
-  let saved (s : Store) (id : Nat) : Option Pt := ((s.icons pb 0).get? id).map cornerOf
-  let asRead (s : Store) : List Mark := s.marks.toList.map fun m => match m.kind with
-    | .note t (.quads qs _) => { m with kind := .note t (.quads qs
-        ((saved s m.id).bind fun c => iconFromBox pb qs (iconAt pb c.x c.y))) }
+-- A side that is not a round number, with the rounding of a file: 4/5 of 11.3 and of 34/3.
+#guard iconFromBox pb [⟨100, 698, 166, 7093 / 10⟩] ⟨300, 300, 30904 / 100, 30904 / 100⟩ ==
+    some ⟨300, 30904 / 100⟩ &&
+  iconFromBox pb [⟨100, 698, 166, 709333 / 1000⟩] ⟨300, 300, 309067 / 1000, 309067 / 1000⟩ ==
+    some ⟨300, 309067 / 1000⟩
+-- A comment's place from its popup's box: only an icon-sized box (14 units or the note's own
+-- side) off the highlight is a moved icon; the highlight's own box and other tools' popup
+-- windows are not. An icon-sized one was dragged wherever it is, also right of the quad.
+#guard iconFromPopup [q1] ⟨200, 300, 214, 314⟩ (some q1) == some ⟨200, 314⟩ &&
+  iconFromPopup [q1] ⟨200, 300, 208, 308⟩ (some q1) == some ⟨200, 308⟩ &&
+  iconFromPopup [q1] ⟨200, 300, 211, 311⟩ (some q1) == none &&
+  iconFromPopup [q1] q1 (some q1) == none &&
+  iconFromPopup [⟨50, 50, 64, 64⟩] ⟨50, 50, 64, 64⟩ (some ⟨50, 50, 64, 64⟩) == none &&
+  iconFromPopup [q1] ⟨612, 595, 792, 715⟩ (some q1) == none &&
+  iconFromPopup [q1] ⟨166, 694, 180, 708⟩ none == some ⟨166, 708⟩ &&
+  iconFromPopup [q1] ⟨166.001, 693.999, 180.001, 708.001⟩ (some q1) == some ⟨166.001, 708.001⟩
+
+/-! ### Reading back what was saved (`settleIcons`) -/
+
+/-- An annotation `/Rect` as the file has it: rounded outwards to 1/1000. -/
+private def rectInFile (b : Box) : Box :=
+  let dn (v : Rat) : Rat := Raster.Geom.decimalToRat (Core.Write.Annots.decFloor 3 v)
+  let up (v : Rat) : Rat := Raster.Geom.decimalToRat (Core.Write.Annots.decCeil 3 v)
+  ⟨dn b.llx, dn b.lly, up b.urx, up b.ury⟩
+
+/-- The notes `ms` of page 0 of `pb` as read from a file that has their icons at `rects`. A
+comment's icon is in the file only when it is dragged (its popup's box). -/
+private def readBack (pb : Box) (s : Store) (rects : Icons) : List Mark :=
+  let ms := s.marks.toList.map fun m =>
+    let r := (rects.get? m.id).map rectInFile
+    match m.kind with
+    | .note t (.quads qs icon) =>
+      let qs := qs.map fileBox
+      { m with kind := .note t (.quads qs
+          (if s.isComment m then icon.bind fun _ => r.bind (iconFromPopup qs · (unionAll qs))
+           else r.bind (iconFromBox pb qs))) }
+    | .note t (.point p) => { m with kind := .note t (.point ((r.map cornerOf).getD p)) }
+    | .highlight qs => { m with kind := .highlight (qs.map fileBox) }
     | _ => m
-  let back := settleIcons (fun _ => pb) (asRead s)
-  let s2 := s.moveNote pb 2 0 (-100)
-  let back2 := settleIcons (fun _ => pb) (asRead s2)
-  back.all (!·.iconMoved) && sameMarks back.toArray s.marks &&
-    sameMarks back2.toArray s2.marks && (back2.find? (·.id == 2)).any (·.iconMoved)
+  let texts := s.marks.toList.foldl (fun (rs : Icons) m =>
+    match rects.get? m.id with
+    | some r => if s.isComment m then rs else rs.insert m.id (rectInFile r)
+    | none => rs) ∅
+  settleIcons (fun _ => pb) texts ms
+
+/-- The ids of the notes of `ms` with a dragged icon. -/
+private def draggedIds (ms : List Mark) : List Nat := (ms.filter (·.iconMoved)).map (·.id)
+
+/-- Whether the notes `ms` have their icons at the boxes `want` of page 0. -/
+private def drawnAt (pb : Box) (ms : List Mark) (want : Icons) : Bool :=
+  let got := ({ marks := ms.toArray } : Store).icons pb 0
+  got.size == want.size && want.toList.all fun (id, w) => (got.get? id).any fun g =>
+    nearPt (cornerOf g) (cornerOf w) && nearPt ⟨g.urx, g.lly⟩ ⟨w.urx, w.lly⟩
+
+/-- Store `s` saved and read back: the same icons dragged, every icon at the same place. -/
+private def keepsIcons (pb : Box) (s : Store) : Bool :=
+  let back := readBack pb s (s.icons pb 0)
+  draggedIds back == draggedIds s.marks.toList && drawnAt pb back (s.icons pb 0)
+
+-- **Two notes on one line, the first dragged away**: the second was never dragged and reads back
+-- so. (Laying out the page with every icon unmoved puts it beside the first one's place.)
+#guard let s := (endNotes [[q1], [q1]]).moveNote pb 1 (-100) 40
+  draggedIds s.marks.toList == [1] && keepsIcons pb s
+-- Three notes, the middle one dragged: also onto the first one's place, off the line, and
+-- one unit aside.
+#guard [(-8, 0), (0, 200), (1, 0), (-300, 0), (400, 0)].all fun (d : Rat × Rat) =>
+  let s := (endNotes [[q1], [q1], [q1]]).moveNote pb 2 d.1 d.2
+  s.marks.toList.any (·.iconMoved) && drawnAt pb (readBack pb s (s.icons pb 0)) (s.icons pb 0) &&
+    (d.1 == -8 || keepsIcons pb s)
+-- None dragged, all dragged, the first and the last of five.
+#guard keepsIcons pb (endNotes [[q1], [q1], [q1]]) &&
+  keepsIcons pb (((endNotes [[q1], [q1]]).moveNote pb 1 5 50).moveNote pb 2 (-50) 9) &&
+  keepsIcons pb (((endNotes (List.replicate 5 [q1])).moveNote pb 1 5 50).moveNote pb 5 (-50) 9)
+-- Notes at the right page edge, where the icons go left: one of three dragged, each in turn.
+#guard let e : Box := ⟨560, 400, 612, 410⟩
+  keepsIcons pb (endNotes [[e], [e], [e]]) && [1, 2, 3].all fun id =>
+    keepsIcons pb ((endNotes [[e], [e], [e]]).moveNote pb id (-150) 60)
+-- Heights and ends that a file rounds (4/5 of 11.3, of 34/3 and of 10 + 1/7), 30 notes in a row.
+#guard [(113 / 10 : Rat), 34 / 3, 71 / 7].all fun h =>
+  let q : Box := ⟨100, 698 + 1 / 3, 166 + 2 / 7, 698 + 1 / 3 + h⟩
+  let s := endNotes (List.replicate 30 [q])
+  keepsIcons pb s && keepsIcons pb ((s.moveNote pb 1 (1 / 3) 60).moveNote pb 17 (-50) (71 / 7))
+-- A side of 14, the size of the earlier builds' icons: unmoved, dragged, and dragged beside
+-- the margin column.
+#guard let q : Box := ⟨100, 600, 166, 620⟩
+  let s := endNotes [[q], [q], [q]]
+  keepsIcons pb s && keepsIcons pb (s.moveNote pb 1 50 50) && keepsIcons pb (s.moveNote pb 2 417 1)
+-- A comment has no box in the file while it is unmoved, and a dragged one is dragged also
+-- where the layout would put it: comment 2 of highlight 1, notes 3 and 4 at the same end.
+private def withComment : Store :=
+  let (s, _) := (({} : Store).addHighlight 0 .yellow [q1]).getD ({}, 0)
+  let (s, _) := s.addNote 0 .yellow "comment" (.quads [q1] none)
+  let q : Box := ⟨90, 698, 166, 708⟩
+  ((s.addNote 0 .yellow "a" (.quads [q] none)).1.addNote 0 .yellow "b" (.quads [q] none)).1
+
+#guard keepsIcons pb withComment && [2, 3, 4].all fun id =>
+  keepsIcons pb (withComment.moveNote pb id 100 (-40))
+#guard let s := withComment.mapKind 2 fun _ => .note "comment" (.quads [q1] (some ⟨165, 715⟩))
+  draggedIds s.marks.toList == [2] && keepsIcons pb s
+-- **What the file cannot tell**: of two notes at the same end the second is dropped on the
+-- first one's default place, which then moves beside it. The boxes are those of the first note
+-- dropped beside the second. One of them reads back as dragged, and both stay in place.
+#guard let s := (endNotes [[q1], [q1]]).moveNote pb 2 (-8) 0
+  let back := readBack pb s (s.icons pb 0)
+  draggedIds s.marks.toList == [2] && draggedIds back == [1] && drawnAt pb back (s.icons pb 0)
+-- A full row (77 icons of 8 units), where icons overlap: nothing dragged reads back so; with
+-- one dragged away every icon stays in place.
+#guard let s := endNotes (List.replicate 77 [⟨200, 698, 305, 708⟩])
+  let s' := s.moveNote pb 9 0 300
+  keepsIcons pb s && drawnAt pb (readBack pb s' (s'.icons pb 0)) (s'.icons pb 0)
+
+-- **More than `roomNotes` notes.** `atCap k`: 296 notes at one point, then `k` text notes with
+-- the ids 297, 298, … that end at the same place. The first four make room for each other; the
+-- later ones are at the default place.
+private def atCap (k : Nat) : Store :=
+  (List.replicate k q1).foldl (fun s q => (s.addNote 0 .yellow "n" (.quads [q] none)).1)
+    ((List.replicate (roomNotes - 4) (⟨20, 20⟩ : Pt)).foldl
+      (fun s p => (s.addNote 0 .yellow "p" (.point p)).1) {})
+#guard
+  let icons := (atCap 6).icons pb 0
+  [297, 298, 299, 300, 301, 302].map (fun id => (icons.get? id).map (·.llx)) ==
+    [165, 173, 181, 189, 165, 165].map some
+-- A dragged note keeps its rank (302 is not moved up into the free place), and a later one is
+-- no obstacle (301 on the place of 298).
+#guard
+  let icons := (((atCap 6).moveNote pb 297 0 90).moveNote pb 301 8 0).icons pb 0
+  [298, 299, 300, 301, 302].map (fun id => (icons.get? id).map (·.llx)) ==
+    [165, 173, 181, 173, 165].map some
+-- Read back just below, at and above the bound: nothing dragged, and one of the last notes.
+#guard [3, 4, 5, 6].all fun k => keepsIcons pb (atCap k) &&
+  [297, 296 + k].all fun id => keepsIcons pb ((atCap k).moveNote pb id 30 90)
+#guard keepsIcons pb (((atCap 6).moveNote pb 300 30 90).moveNote pb 301 (-30) 90)
+-- Coordinates with very many digits are cut before the layout (`tame`), other ones are kept.
+#guard [0, 1 / 3, -612, 123456789 / 1000, 1 / (10 : Rat) ^ 18].all fun (v : Rat) => tame v == v
+#guard let v : Rat := 10 ^ 5000
+  tame v == 10 ^ 9 && tame (-v / 3) == -(10 ^ 9) && tame (1 / 3 + 1 / v) == 333 / 1000
+
+-- **Files with D26's margin places** (14 units, the right edge 4 units inside the page). Two
+-- notes on one line, the second pushed down; and the first one dragged away.
+#guard let s := lineNotes q1 ⟨170, 698, 202, 708⟩
+  let file (a b : Box) : Icons := ((∅ : Icons).insert 1 a).insert 2 b
+  draggedIds (readBack pb s (file ⟨594, 694, 608, 708⟩ ⟨594, 680, 608, 694⟩)) == [] &&
+  draggedIds (readBack pb s (file ⟨394, 694, 408, 708⟩ ⟨594, 694, 608, 708⟩)) == [1] &&
+  -- the second one dragged down along the column: not at a place the layout gives
+  draggedIds (readBack pb s (file ⟨594, 694, 608, 708⟩ ⟨594, 580, 608, 594⟩)) == [2] &&
+  -- a dragged icon keeps its corner
+  ((readBack pb s (file ⟨394, 694, 408, 708⟩ ⟨594, 694, 608, 708⟩)).head?.bind
+    (Mark.draggedIcon pb)) == some ⟨394, 700, 402, 708⟩
+-- Three notes, the middle one dragged; at the bottom edge the column goes up.
+#guard let b : Box := ⟨20, 0, 80, 10⟩
+  let file (y1 y3 : Rat) (m : Box) : Icons := (((∅ : Icons).insert 1 ⟨594, y1, 608, y1 + 14⟩).insert 2
+    m).insert 3 ⟨594, y3, 608, y3 + 14⟩
+  draggedIds (readBack pb (endNotes [[q1], [q1], [q1]]) (file 694 680 ⟨300, 300, 314, 314⟩)) == [2] &&
+  draggedIds (readBack pb (endNotes [[b], [b], [b]]) (file 0 14 ⟨300, 300, 314, 314⟩)) == [2] &&
+  draggedIds (readBack pb (endNotes [[b], [b], [b]]) (file 0 28 ⟨594, 14, 608, 28⟩)) == []
+-- An icon of the note's own side, 8 units, in the margin column is a dragged one of this build.
+#guard draggedIds (readBack pb (endNotes [[q1]]) ((∅ : Icons).insert 1 ⟨594, 700, 602, 708⟩)) == [1]
 -- A drag past the page edge stores the clamped place (the one drawn and saved).
-#guard let s := sample.moveNote pb 4 80 0
-  ((s.find? 4).map (·.kind.same (.note "on text" (.quads [q2] (some ⟨598, 696⟩))))) == some true
+#guard let s := sample.moveNote pb 4 800 0
+  ((s.find? 4).map (·.kind.same (.note "on text" (.quads [q2] (some ⟨604, 703⟩))))) == some true
 -- An icon stuck at the page edge answers the drag at once (the clamped corner plus the delta).
 #guard let s := (Store.load [⟨9, 0, .yellow, .note "" (.point ⟨605, 5⟩)⟩]).moveNote pb 9 (-10) 0
   iconIn s 9 == some ⟨588, 0, 602, 14⟩
@@ -1363,6 +1938,20 @@ private def ftKind (t : String) (sz : Nat) (c : Rgb) : Kind := .freeText t ⟨10
   (.ink [[⟨410, 395⟩, ⟨430, 425⟩], [⟨1, 1⟩]] 2 100 (0, 0, 255))) == some true
 #guard ((ed.setOpacity 6 50).find? 6).map
   (·.kind.same (.ink [[⟨400, 400⟩, ⟨420, 430⟩]] 2 50 (0, 0, 255))) == some true
+-- Which stroke joins a drawing (task 28.2): equal settings join, also after a joined stroke.
+#guard ed.inkJoins 6 0 2 100 (0, 0, 255)
+#guard (ed.addStroke 6 [⟨1, 1⟩]).inkJoins 6 0 2 100 (0, 0, 255)
+-- Another thickness, opacity or colour (each component) starts a new mark.
+#guard !ed.inkJoins 6 0 3 100 (0, 0, 255)
+#guard !ed.inkJoins 6 0 2 99 (0, 0, 255)
+#guard !ed.inkJoins 6 0 2 100 (1, 0, 255) && !ed.inkJoins 6 0 2 100 (0, 1, 255) &&
+  !ed.inkJoins 6 0 2 100 (0, 0, 254)
+-- Another page, a saved mark, a mark that is not ink, an unknown and a deleted id never join.
+#guard !ed.inkJoins 6 1 2 100 (0, 0, 255)
+#guard let s := Store.load [⟨7, 0, .yellow, .ink [[⟨1, 1⟩]] 2 100 (0, 0, 255)⟩]
+  s.isSaved 7 && !s.inkJoins 7 0 2 100 (0, 0, 255)
+#guard !ed.inkJoins 5 0 12 100 (255, 0, 0) && !ed.inkJoins 1 0 2 100 (0, 0, 255)
+#guard !ed.inkJoins 99 0 2 100 (0, 0, 255) && !(ed.remove 6).inkJoins 6 0 2 100 (0, 0, 255)
 #guard let s := Store.load [⟨7, 0, .yellow, .freeText "x" ⟨1, 2⟩ 10 (0, 0, 0)⟩]
   !s.dirty && (s.translate 7 1 0).dirty && (s.setSize 7 11).dirty && !(s.setOpacity 7 3).dirty
 -- Undo/redo (task 10.7). An edit, recorded, then undone gives back the marks; redo again.
@@ -1418,13 +2007,13 @@ private def redo? (hs : History × Store) : Option (History × Store) := hs.1.re
   let hs := applyEdit (hs.1.seal, hs.2) (·.moveNote pb 5 (-7) 0) true
   let hs := applyEdit hs (·.moveNote pb 5 (-7) 0) true
   hs.1.past.length == 2 && hs.2.dirty &&
-  iconIn hs.2 3 == some ⟨579, 701, 593, 715⟩ &&
+  iconIn hs.2 3 == some ⟨150, 714, 158, 722⟩ &&
   iconIn hs.2 5 == some ⟨286, 386, 300, 400⟩ &&
   ((undo? hs).map fun (_, s) => s.dirty && (s.find? 5).map (·.same ⟨5, 0, .yellow, .note "p" (.point ⟨300, 400⟩)⟩) == some true) ==
     some true &&
   (((undo? hs).bind undo?).map fun (h, s) => !s.dirty && !h.canUndo) == some true &&
   ((((undo? hs).bind undo?).bind redo?).map fun (_, s) =>
-    s.dirty && iconIn s 3 == some ⟨579, 701, 593, 715⟩) == some true
+    s.dirty && iconIn s 3 == some ⟨150, 714, 158, 722⟩) == some true
 -- A non-merge edit after a drag starts its own step.
 #guard let hs := applyEdit (History.start sample.marks, sample) (·.recolor 1 .red) true
   (applyEdit hs (·.recolor 1 .blue)).1.past.length == 2

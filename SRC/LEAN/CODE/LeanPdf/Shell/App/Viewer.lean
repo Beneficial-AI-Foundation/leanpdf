@@ -5,6 +5,7 @@ import LeanPdf.Shell.App.Tcl
 import LeanPdf.Shell.App.View
 import LeanPdf.Shell.App.Select
 import LeanPdf.Shell.App.Links
+import LeanPdf.Shell.App.Drop
 import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.App.Toolbar
 import LeanPdf.Shell.App.Sidebar
@@ -40,9 +41,9 @@ current page as a Tk photo image, and a status line.
 Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
 
 * **Opening.** A file named on the command line, else `tk_getOpenFile` (also Ctrl+O and the
-  Open… button). The file is read and parsed exactly as the inspector does
-  (`Inspect.load`: size check against `Limits.maxInputBytes`, `LeanPdf.parseWith`), then
-  `Views.Pages.docOf` builds the page tree.
+  Open… button), or a PDF dropped on the window (`openDropped`; the rules are `Drop.choose`).
+  The file is read and parsed exactly as the inspector does (`Inspect.load`: size check against
+  `Limits.maxInputBytes`, `LeanPdf.parseWith`), then `Views.Pages.docOf` builds the page tree.
 * **Rendering.** The verified full-page renderer `Core.Raster.Glyph.renderDocPage` with a
   fresh decoded-bytes budget per page (as the inspector's `raster` view), at the zoom of the
   current `View.Mode` (fit page, fit width, or a percentage of actual size: 100 % = 72 dpi ×
@@ -124,8 +125,8 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   over a link the cursor is a hand and the status line shows the target (`go to page …`, or
   the full address of a URI as `Links.uriText`); a click in place on an internal link (also
   through a named destination) jumps; a click on a URI link opens the `::leanpdf::askUri`
-  dialog showing the exact address and, only when confirmed, copies it to the clipboard —
-  nothing is ever opened or launched. Jumps (links, outline, Ctrl+G) record the previous place
+  dialog, which shows the exact address and offers to copy it and, for a web address, to open it in
+  the web browser (`confirmUri`, task 28.18); without that answer nothing is opened. Jumps (links, outline, Ctrl+G) record the previous place
   (page and scroll fractions) in a back/forward history (Alt+Left/Alt+Right, toolbar). Page
   labels (`Nav.labelTable`) appear in the title, toolbar and status line (`page iii (3/120)`);
   Ctrl+G opens a go-to bar accepting a label or a page number (`Links.gotoPage`).
@@ -188,10 +189,13 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   font size × zoom in the chosen colour); a click elsewhere or Escape commits it as a free-text
   mark (an empty box is dropped); a double click on a text box edits it again. Draw: each
   press–drag–release draws a stroke (canvas line `inkcur`); the strokes of one session (until
-  the mode is left, Escape, or the drawing is on another page) form one ink mark. Free text
+  the mode is left, Escape, or the drawing is on another page) form one ink mark as long as
+  the pen's colour, thickness and opacity stay the same (`Marks.Store.inkJoins`). Free text
   and drawings are selected by a click, moved by dragging them (`Marks.Store.translate`),
-  deleted with Delete or their bubble's Delete; the pop-over's colour and sliders apply to the
-  selected one of the mode's kind. Unsaved ones are canvas items (`drawMarks`), saved ones are
+  deleted with Delete or their bubble's Delete. The Add text pop-over's colour and size apply
+  to the selected text box too; the Draw pop-over sets the pen for later strokes only and
+  never changes a drawing that exists, so a change of the pen is no undo step (task 28.3,
+  D28 (1); unlike PDF.js). Unsaved ones are canvas items (`drawMarks`), saved ones are
   drawn by the renderer from their appearance streams (edits through the preview). Add
   comment adds a note (`addNote`).
 * **Delete, undo and redo** (task 10.7): Delete or Backspace removes the selected mark
@@ -203,6 +207,8 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   title's `*` and Save follow `Marks.Store.dirty`: undoing back to the opened state is clean.
   The text fields (note popup, find and go-to bars, page field, text box) have their own bind
   tags, so their Backspace, Delete and Ctrl+Z stay theirs.
+  With a note popup open and not in edit mode, both keys delete that note, in the popup and in
+  the main window; in its edit mode they delete no mark (task 28.6, `noteDeleteKey`).
 * **macOS keys and the icon** (task 9.r3): after the window is built, `Menu.platformScript`
   gives every Ctrl binding its Command twin on aqua (menu labels `Command-S`, ⌘ in the Save
   tooltip and status hints via `keyText`, `::tk::mac::Quit` → Quit); `setIcon` sets the
@@ -286,7 +292,8 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   (`Fonts.substFontsApp`). Files only through grants: the open dialog (`openChosen`, XFDF
   import), the save dialog (Save As…, XFDF export, attachments; `checkTarget`), the overwrite
   question with the opened file as target (`chooseGrant`: `Op.askChoice` mints a `confirmed`
-  grant; `State.ownGrants` keeps it for later saves) and the command line (`Op.cliGrant`).
+  grant; `State.ownGrants` keeps it for later saves), the command line (`Op.cliGrant`) and the
+  files dropped on the window (`Op.takeDrop`, read-only).
   Window titles and clipboard text go through Tcl variables (`setTitle`, `setVar`), so a title
   containing `file` passes the monitor's deep scan of `wm`.
 
@@ -648,8 +655,9 @@ structure State where
   /-- What the document's viewer preferences hide (task 9.r8): toolbar, menubar, scroll bars
   (`/HideToolbar`, `/HideMenubar`, `/HideWindowUI`); Escape shows them again. -/
   hidden : Bool × Bool × Bool := (false, false, false)
-  /-- Notes about open settings that were not honoured (task 9.r8), added to the status line
-  until the next open. -/
+  /-- Notes about this open, added to the status line until the next one: open settings that were
+  not honoured (task 9.r8), and how many other files were dropped with the one that opened
+  (`openDropped`). -/
   openNote : String := ""
   /-- The laid-out pages (one spread in the page scroll mode, all pages in the vertical ones),
   in page order. -/
@@ -736,7 +744,8 @@ structure State where
   openFailed : Bool := false
   /-- The free-text editor on the canvas (task 9.9). -/
   ftEdit : Option FtEdit := none
-  /-- The ink mark of the current drawing session (task 9.9): further strokes join it. -/
+  /-- The ink mark of the current drawing session (task 9.9): further strokes join it while the
+  pen's settings stay the same (`Marks.Store.inkJoins`). -/
   inkSession : Option Nat := none
   /-- The stroke being drawn: its page and points (page space). -/
   inkStroke : Option (Nat × Array Pt) := none
@@ -2023,44 +2032,86 @@ bind .goto.e <KP_Enter> {::leanpdf::emit goto $::leanpdf::gotoText; break}
 bind .goto.e <Escape> {::leanpdf::hideGoto; break}
 bind .goto.e <Control-q> {::leanpdf::emit quit}
 bind . <Control-g> ::leanpdf::showGoto
-# External-link confirmation: shows the exact address (a read-only text widget filled by
-# variable substitution, never parsed as script) and returns 1 only when the user chooses
-# to copy it. Nothing is opened. In smoke mode (autoConfirm) the dialog confirms itself.
-proc ::leanpdf::askUri {uri} {
+# External link (28.18, D28 (8)): shows the exact address whole (a read-only text widget filled by
+# variable substitution, never parsed as script) and returns what the user chose: browse, copy or
+# cancel. The button for the browser exists only when web is true (Links.openable). Cancel is the
+# default: Return cancels wherever the focus is, as do Escape and closing the window; the space bar
+# presses the focused button. The field grows to 12 lines of 60 characters; a longer address starts
+# at its beginning, with a scroll bar, a line that says so, and the scrolling keys. In smoke mode
+# (autoConfirm) the dialog answers copy itself.
+proc ::leanpdf::askUri {uri {web 0}} {
+  set old [focus]
   set w .uri
   destroy $w
   toplevel $w
+  wm withdraw $w
   wm title $w {External link}
   wm transient $w .
-  ttk::label $w.msg -justify left -wraplength 460 -text {This link points outside the \\
-document, to the address below. LeanPDF never opens it; it can copy the address to the \\
-clipboard.}
-  text $w.t -wrap char -width 60 -height 4 -relief sunken -borderwidth 1
-  $w.t insert end $uri
-  $w.t configure -state disabled
+  wm resizable $w 0 0
+  if {$web} {
+    set msg {This link leads out of the document, to the web address below. The author of the \\
+document chose the address, so check it first. Open in Browser hands it to your web browser, \\
+another program, which connects to the internet.}
+  } else {
+    set msg {This link leads out of the document, to the address below. The author of the \\
+document chose the address. It can't be opened from here: LeanPDF opens only addresses that start \\
+with http:// or https:// and have no quotation mark or backslash. You can copy it.}
+  }
+  ttk::label $w.msg -justify left -wraplength 460 -text $msg
+  set len [string length $uri]
+  set lines [expr {($len + 59) / 60}]
+  ttk::frame $w.f
+  text $w.f.t -wrap char -width 60 -height [expr {max(2, min(12, $lines))}] -font TkFixedFont \\
+    -relief sunken -borderwidth 1 -yscrollcommand [list $w.f.s set]
+  ttk::scrollbar $w.f.s -orient vertical -command [list $w.f.t yview]
+  $w.f.t insert end $uri
+  $w.f.t configure -state disabled
   ttk::frame $w.b
-  ttk::button $w.b.copy -text {Copy address} -command {set ::leanpdf::uriAnswer 1}
-  ttk::button $w.b.cancel -text {Cancel} -command {set ::leanpdf::uriAnswer 0}
+  ttk::button $w.b.copy -text {Copy Address} -command {set ::leanpdf::uriAnswer copy}
+  ttk::button $w.b.cancel -text {Cancel} -default active -command {set ::leanpdf::uriAnswer cancel}
   pack $w.b.cancel $w.b.copy -side right -padx 4 -pady 4
+  if {$web} {
+    ttk::button $w.b.browse -text {Open in Browser} -command {set ::leanpdf::uriAnswer browse}
+    pack $w.b.browse -side right -padx 4 -pady 4
+  }
   pack $w.msg -side top -fill x -padx 8 -pady 6
-  pack $w.t -side top -fill both -expand 1 -padx 8
+  if {$lines > 12} {
+    ttk::label $w.more -justify left -wraplength 460 \\
+      -text \"The address has $len characters and does not fit here: scroll down to read all of it.\"
+    pack $w.more -side top -fill x -padx 8 -pady {0 6}
+    pack $w.f.s -side right -fill y
+  }
+  pack $w.f.t -side left -fill both -expand 1
+  pack $w.f -side top -fill both -expand 1 -padx 8
   pack $w.b -side bottom -fill x
-  wm protocol $w WM_DELETE_WINDOW {set ::leanpdf::uriAnswer 0}
-  bind $w <Escape> {set ::leanpdf::uriAnswer 0}
-  ::leanpdf::cancelBind $w {set ::leanpdf::uriAnswer 0}
+  set cancel {set ::leanpdf::uriAnswer cancel}
+  wm protocol $w WM_DELETE_WINDOW $cancel
+  foreach k {Escape Return KP_Enter} { bind $w <$k> $cancel }
+  ::leanpdf::cancelBind $w $cancel
+  foreach {k how} {Up {scroll -1 units} Down {scroll 1 units} Prior {scroll -1 pages}
+      Next {scroll 1 pages} Home {moveto 0} End {moveto 1}} {
+    bind $w <Key-$k> [list ::leanpdf::uriScroll {*}$how]
+  }
   set ::leanpdf::uriAnswer {}
   if {$::leanpdf::autoConfirm} {
     after 300 {
-      set ::leanpdf::shownUri [.uri.t get 1.0 {end - 1 chars}]
+      set ::leanpdf::shownUri [.uri.f.t get 1.0 {end - 1 chars}]
       .uri.b.copy invoke
     }
   }
+  ::tk::PlaceWindow $w widget .
+  wm deiconify $w
   catch {grab $w}
   focus $w.b.cancel
   vwait ::leanpdf::uriAnswer
   catch {grab release $w}
   destroy $w
+  if {$old ne {} && [winfo exists $old]} { catch {focus $old} }
   return $::leanpdf::uriAnswer
+}
+# The scrolling keys of the dialog; the text field has its own when it has the focus.
+proc ::leanpdf::uriScroll {args} {
+  if {[focus] ne {.uri.f.t}} { .uri.f.t yview {*}$args }
 }
 set ::leanpdf::autoConfirm 0
 # Save (9.5c): questions (a Tk message box; its answer yes/no/cancel) and the Save As dialog.
@@ -2164,6 +2215,19 @@ proc ::leanpdf::askXfdfSave {dir name args} {
   return [tk_getSaveFile -parent . -title {Export annotations} -initialdir $dir -initialfile $name \\
     {*}$args]
 }
+# Dialogs that are up (28.16): each runs an event loop of its own, so a drop on the window can
+# arrive meanwhile and must be refused (Viewer.dialogUp). An execution trace on every command that
+# shows a dialog counts its calls, also when it ends with an error; it works alike for Tk's own
+# dialogs (X11) and the system's (macOS, Windows). A new dialog command must be added here.
+set ::leanpdf::dialogs 0
+proc ::leanpdf::dialogTrace {args} {
+  incr ::leanpdf::dialogs [expr {[lindex $args end] eq {enter} ? 1 : -1}]
+}
+foreach c {::leanpdf::ask ::leanpdf::choose ::leanpdf::askUri ::leanpdf::askOpenPath
+    ::leanpdf::askSavePath ::leanpdf::askAttachSave ::leanpdf::askXfdfOpen ::leanpdf::askXfdfSave
+    tk_messageBox tk_getOpenFile tk_getSaveFile} {
+  trace add execution $c {enter leave} ::leanpdf::dialogTrace
+}
 wm protocol . WM_DELETE_WINDOW ::leanpdf::quit
 bind . <Control-s> {::leanpdf::emit save}
 bind . <Control-S> {::leanpdf::emit saveAs}
@@ -2172,7 +2236,7 @@ set ::leanpdf::hlColor yellow
 set ::leanpdf::popX {}
 set ::leanpdf::popY {}
 bind . <Key-h> {::leanpdf::emit highlight}
-bind . <Key-Delete> {::leanpdf::emit markDelete}
+bind . <Key-Delete> {::leanpdf::emit deleteKey}
 bind . <Control-z> {::leanpdf::emit undo}
 bind . <Control-Z> {::leanpdf::emit redo}
 # A note icon (task 16.4): the rounded sticky note of Core.Write.Annots.noteGlyph, the geometry
@@ -2197,6 +2261,8 @@ proc ::leanpdf::noteIcon {c body fold lines fill shade ink ow lw tags} {
 # double-click or Edit edits. Edit: buttons Save and Cancel; Return saves (back to view),
 # Ctrl+Return (Command+Return on macOS) inserts a newline; Escape (bound on the toplevel, so
 # it works in the text widget) and Cancel discard; the window's close button is a D24 Cancel.
+# Delete and BackSpace anywhere in the window delete the note in view (task 28.6, D28 (2));
+# Lean knows the mode (`noteDeleteKey`): in edit it does nothing, the Text class has edited.
 set ::leanpdf::noteId {}
 proc ::leanpdf::noteEv {what} {
   if {![winfo exists .note.t]} return
@@ -2229,6 +2295,8 @@ proc ::leanpdf::noteOpen {id text x y} {
   pack $w.t -side top -fill both -expand 1 -padx 6 -pady {6 0}
   bind $w <Escape> {::leanpdf::noteEv escape}
   ::leanpdf::cancelBind $w {::leanpdf::noteEv cancelbtn}
+  bind $w <Key-Delete> {::leanpdf::emit noteDeleteKey}
+  bind $w <Key-BackSpace> {::leanpdf::emit noteDeleteKey}
   bind $w.t <Double-Button-1> {::leanpdf::noteEv dblclick}
   # break: Return never reaches the Text class binding (no newline); the window may be gone.
   bind $w.t <Return> {::leanpdf::noteEv enter; break}
@@ -2900,8 +2968,9 @@ def Slot.pt (sl : Slot) (p : Pt) : Rat × Rat :=
   (x, y)
 
 /-- Draws the note icon (task 16.4) in the page-space icon box `ib` on the page of slot `sl`
-in colour `c`: `Core.Write.Annots.noteGlyph`, the geometry of the saved appearance, scaled
-to the box (`noteSide` page units) and mapped point by point through the page transform, so
+in colour `c`: `Core.Write.Annots.noteGlyph`, the geometry of the saved appearance (`noteSide`
+units), scaled to the box (8 to 14 units, D28 (4); the outline and the text lines stay at least
+1 pixel wide) and mapped point by point through the page transform, so
 on a rotated page it turns with the page as the renderer turns the saved icon; drawn by
 `::leanpdf::noteIcon` with `-smooth raw` polygons (tags `tags note`). -/
 def drawNoteIcon (sl : Slot) (ib : Box) (c : Marks.Color) (tags : String) : App Unit := do
@@ -2919,7 +2988,7 @@ def drawNoteIcon (sl : Slot) (ib : Box) (c : Marks.Color) (tags : String) : App 
 /-- Draws the canvas items of note `m` on the page of slot `sl` (tags `tags`): the dashed
 quads it is anchored to, the dashed leader line from a moved icon to its first quad
 (`Mark.iconMoved`, task 16.4), and, when `icon` is set, its icon (`drawNoteIcon`) at `ib?`,
-its box in the page layout (`Store.screenIcons`, D26). -/
+its box in the page layout (`Store.screenIcons`, D28 (4)). -/
 def drawNote (sl : Slot) (m : Marks.Mark) (ib? : Option Box) (tags : String) (icon : Bool) :
     App Unit := do
   for q in m.quads do
@@ -2940,14 +3009,19 @@ def drawNote (sl : Slot) (m : Marks.Mark) (ib? : Option Box) (tags : String) (ic
 /-- Draws the canvas items of the marks of the page of slot `sl` (tag `mark`, task 9.4): note
 icons (`drawNote`, tag `note` and `mID`; a saved note's icon is drawn by the renderer, a
 comment's by the viewer), the dashed quads a note is anchored to and its leader line, and the
-outline of the selected mark (tag `marksel`). Highlight fills are pixels (`showPhoto`). -/
+outline of the selected mark (tag `marksel`). Highlight fills are pixels (`showPhoto`). The
+dashed lines of all notes come first: an icon at the end of its text can lie on the text
+another note is anchored to (D28 (4)), whose lines must not cross it. -/
 def drawMarks (s : State) (sl : Slot) : App Unit := do
   let bx := sl.vp.box
   let icons := s.marks.screenIcons bx sl.place.page
-  for m in visibleMarks s sl.place.page do
+  let ms := visibleMarks s sl.place.page
+  for m in ms do
+    if m.isNote then drawNote sl m (icons.get? m.id) s!"mark m{m.id}" false
+  for m in ms do
     let tags := s!"mark m{m.id}"
-    if m.isNote then
-      drawNote sl m (icons.get? m.id) tags (!s.marks.isSaved m.id || s.marks.isComment m)
+    if m.isNote && (!s.marks.isSaved m.id || s.marks.isComment m) then
+      if let some ib := icons.get? m.id then drawNoteIcon sl ib m.color tags
     if (!s.marks.isSaved m.id || (m.isFreeText && !s.paintsHelvetica)) &&
         (s.ftEdit.bind (·.id)) != some m.id then
       drawEditorMark s sl m tags
@@ -5647,13 +5721,6 @@ def openChosen (st : IO.Ref State) (keepView : Bool := false) : App Bool := do
   | some g => openFile st g keepView; return true
   | none => return false
 
-/-- The open dialog (after the unsaved-marks question); opens the chosen file (nothing when
-cancelled). -/
-def openDialog (st : IO.Ref State) : App Unit := do
-  if !(← confirmDiscard st "opening another file") then return
-  if !(← openChosen st) then setStatus "open cancelled"
-
-
 /-! ## Menubar (task 9.1) -/
 
 /-- Closes the document (File → Close, Ctrl+W): the window stays, empty, as after starting
@@ -5979,16 +6046,32 @@ def histMove (st : IO.Ref State) (back : Bool) : App Unit := do
     showAt st l.page (.frac l.x l.y)
   | none => setStatus (if back then "nothing to go back to" else "nothing to go forward to")
 
-/-- Asks whether to copy an external link's address (dialog `::leanpdf::askUri`, which shows
-the exact address); copies it to the clipboard only when confirmed. Nothing is opened. -/
+/-- An address for the status line: whole up to 120 characters, else its first 119 and `…`. Only for
+display: the dialog, the clipboard and the browser get the whole address. -/
+def statusUri (u : String) : String :=
+  if u.length ≤ 120 then u else (u.take 119).toString ++ "…"
+
+#guard statusUri "https://example.org/a%20b" == "https://example.org/a%20b"
+#guard (statusUri ("".pushn 'a' 120)).length == 120 && statusUri ("".pushn 'a' 120) == "".pushn 'a' 120
+#guard statusUri ("".pushn 'a' 121) == "".pushn 'a' 119 ++ "…"
+
+/-- Shows an external address in the External link dialog (`Op.askUri`, which shows exactly this
+text) and does what the user chose there: hands the same text to the web browser (`Op.openUri`, which
+the monitor allows only after this answer), copies it to the clipboard, or nothing. Every external
+address of a document, of a link or of an outline item, comes through here; nothing is opened without
+the user's answer. -/
 def confirmUri (u : String) : App Unit := do
-  let ans ← run ["::leanpdf::askUri", u]
-  if ans == "1" then
+  match ← App.perform (.askUri u) with
+  | .openInBrowser =>
+    match ← App.perform (.openUri u) with
+    | .ok () => setStatus s!"opened in the browser: {statusUri u}"
+    | .error why => setStatus s!"cannot open the address: {why}"
+  | .copy =>
     discard <| run ["clipboard", "clear"]
     setVar "::leanpdf::clip" u
     discard <| script "clipboard append -- $::leanpdf::clip"
-    setStatus s!"copied the link address to the clipboard (not opened): {u}"
-  else setStatus s!"external link not followed: {u}"
+    setStatus s!"copied the link address to the clipboard (not opened): {statusUri u}"
+  | .cancel => setStatus s!"external link not followed: {statusUri u}"
 
 /-- Activates a link or outline action. -/
 def activate (st : IO.Ref State) (a : Links.Action) : App Unit := do
@@ -6262,8 +6345,8 @@ def highlight (st : IO.Ref State) (color : Option String) : App Unit := do
     match s.markSel, chosen with
     | some id, some c =>
       if ((s.marks.find? id).map (·.isEditor)).getD false then
-        setStatus s!"highlight colour: {c.name} (a text box or drawing takes its colour from \
-          its own pop-over)"
+        setStatus s!"highlight colour: {c.name} (a text box takes its colour from the \
+          Add text pop-over, a drawing keeps its own)"
       else
       App.modifyRef st ({ · with marks := s.marks.recolor id c })
       marksChanged st
@@ -6410,6 +6493,23 @@ def openNote (st : IO.Ref State) (id : Nat) : App Unit := do
 `Note.Event.ofWords`). Unknown words are ignored. -/
 def noteEvent (st : IO.Ref State) (words : List String) : App Unit := do
   if let some e := Note.Event.ofWords words then noteStep st e
+
+/-- Delete or BackSpace (task 28.6, Decision D28 (2)), typed in the note popup (its text widget
+has already edited the text in edit mode) or in the main window while the popup is open: in
+view mode the shown note is deleted (the machine's `deleteButton`), in edit mode nothing
+happens here. Returns whether a popup was open, that is, whether the key was the note's.
+
+No mark stays selected: a held key repeats, and once the popup is gone its repeats reach the
+main window, where they would delete the selected mark (the highlight whose comment this
+was). -/
+def noteDeleteKey (st : IO.Ref State) : App Bool := do
+  match ← noteModeNow st with
+  | .closed => return false
+  | .edit _ => return true
+  | .view _ =>
+    App.modifyRef st ({ · with markSel := none })
+    noteStep st .deleteButton
+    return true
 
 /-- Removes mark `id` (Delete, Edit → Delete mark, a highlight's bubble Delete); the note
 editor is told (`changed`: it closes when its note went, the note or a deleted highlight's
@@ -6771,13 +6871,86 @@ def commitFt (st : IO.Ref State) : App Bool := do
       setStatus s!"text edited ({t.length} characters)"
   return true
 
+/-! ## Opening another file: File > Open and a drop on the window -/
+
+/-- Before the document goes (another file, Close, Quit): the open text box is committed and the
+open note is closed as by a click away, so that what was typed is a mark and the unsaved-marks
+question counts it. -/
+def settleEdits (st : IO.Ref State) : App Unit := do
+  discard <| commitFt st
+  if (← noteModeNow st).isOpen then dismiss st .note .away
+
+/-- Before the marks are written (Save, Save As, the export of annotations): the open text box is
+committed and a note being edited is saved as by its Save button, so that what was typed is written.
+A note that is only shown stays as it is. -/
+def storeEdits (st : IO.Ref State) : App Unit := do
+  discard <| commitFt st
+  if let .edit _ ← noteModeNow st then noteStep st (.saveButton (← noteShown))
+
+/-- File > Open: what is being typed is settled (`settleEdits`), then the unsaved-marks question,
+then the open dialog; opens the chosen file (nothing when cancelled). -/
+def openDialog (st : IO.Ref State) : App Unit := do
+  settleEdits st
+  if !(← confirmDiscard st "opening another file") then return
+  if !(← openChosen st) then setStatus "open cancelled"
+
+/-- The script that tells how many dialogs of the viewer are up. -/
+def dialogsScript : String := "set ::leanpdf::dialogs"
+
+/-- Whether a dialog of the viewer is up: a question, a file dialog, the external-link dialog or the
+About box (`::leanpdf::dialogTrace` counts them, the system's own ones too). True only for an event
+that arrives in the dialog's event loop. -/
+def dialogUp : App Bool := return (← script dialogsScript) != "0"
+
+/-- Takes every file of the last drop on the window, in order, each as a read-only grant
+(`Op.takeDrop`); nothing of the drop is left afterwards. -/
+def takeDropped : App (List Grant) := do
+  let mut files := #[]
+  for _ in [0:Drop.maxEntries + 1] do
+    let some g ← App.perform .takeDrop | break
+    files := files.push g
+  return files.toList
+
+/-- **Files dropped on the window** (event `drop`; Decision D28 (3)): takes them all, then
+`Drop.choose` picks the one that opens. The check comes before anything else: a refused drop only
+sets the status line, so an open text box or note stays open and the document, its marks and the
+view stay as they are. Refused as a whole while a dialog is up (`dialogUp`), so that a second
+question never lies over the first.
+
+The file that opens does so as from File > Open: `settleEdits`, the unsaved-marks question (Cancel
+keeps the document), then `openFile` with the grant of the drop. Files that were ignored are told in
+`State.openNote`, which every later status line of this document repeats. -/
+def openDropped (st : IO.Ref State) : App Unit := do
+  let files ← takeDropped
+  if ← dialogUp then
+    setStatus Drop.busyText
+    return
+  let current := (← App.getRef st).path
+  let name (g : Grant) : String := baseName (Drop.noEndSeparator g.path)
+  let isFolder (g : Grant) : App Bool := App.perform (.query .isDir g.path)
+  let isOpen (g : Grant) : App Bool := match current with
+    | some p => samePath g.path p
+    | none => pure false
+  match ← Drop.choose name isFolder isOpen files with
+  | .nothing => setStatus Drop.nothingText
+  | .refuse why => setStatus why
+  | .take g ignored =>
+    settleEdits st
+    if !(← confirmDiscard st "opening another file") then return
+    openFile st g
+    if ignored > 0 && (← App.getRef st).doc.isSome then
+      let note := s!"; {Drop.openedText (name g) ignored}"
+      App.modifyRef st fun s => { s with openNote := s.openNote ++ note }
+      setStatus s!"{← run [".status", "cget", "-text"]}{note}"
+
 /-- Status line after the Add text / Draw mode changed. -/
 def editorStatus (st : IO.Ref State) : App Unit := do
   match (← App.getRef st).ui.editor with
   | .text => setStatus "Add text: click on the page to place a text box (font colour and size in \
       the pop-over; Escape closes it, the button ends the mode)"
   | .draw => setStatus "Draw: drag on the page to draw (colour, thickness and opacity in the \
-      pop-over; the strokes until Escape or the end of the mode form one drawing)"
+      pop-over apply to the next strokes; strokes on one page with the same settings form one \
+      drawing until Escape or the end of the mode)"
   | .none => setStatus "Add text / Draw off"
 
 /-- The toolbar's Add text or Draw button: turns that mode on (with its pop-over; the Highlight
@@ -6790,24 +6963,27 @@ def toggleEditor (st : IO.Ref State) (e : Bubble.Editor) : App Unit := do
   syncTool st
   editorStatus st
 
-/-- Applies a pop-over change to the selected mark when it is of the mode's kind (`pred`),
-as PDF.js applies the parameters to the selected editor. `merge`: a step of a slider drag
-(one undo step per drag, task 10.7). -/
-def edApply (st : IO.Ref State) (pred : Marks.Mark → Bool)
-    (f : Marks.Store → Nat → Marks.Store) (merge : Bool := false) : App Unit := do
-  let s ← App.getRef st
-  let some m := s.markSel.bind s.marks.find? | return
-  if !pred m then return
-  App.modifyRef st ({ · with marks := f s.marks m.id })
-  marksChanged st merge
-  if !(← updatePreview st) then drawOverlay st
-
 /-- Whether a mark is free text / ink. -/
 def isFt (m : Marks.Mark) : Bool := match m.kind with | .freeText .. => true | _ => false
 /-- See `isFt`. -/
 def isInk (m : Marks.Mark) : Bool := match m.kind with | .ink .. => true | _ => false
 
-/-- Sets slider `row` of the pop-over to the value at x position `x`. -/
+/-- Applies a change in the Add text pop-over to the selected mark when it is a text box, as
+PDF.js applies the parameters to the selected editor. The Draw pop-over has no such step: it
+never changes a mark (task 28.3, D28 (1)). `merge`: a step of a slider drag (one undo step
+per drag, task 10.7). -/
+def edApply (st : IO.Ref State) (f : Marks.Store → Nat → Marks.Store) (merge : Bool := false) :
+    App Unit := do
+  let s ← App.getRef st
+  let some m := s.markSel.bind s.marks.find? | return
+  if !isFt m then return
+  App.modifyRef st ({ · with marks := f s.marks m.id })
+  marksChanged st merge
+  if !(← updatePreview st) then drawOverlay st
+
+/-- Sets slider `row` of the pop-over to the value at x position `x`: in Draw mode the pen's
+opacity or thickness (no mark changes), in Add text mode the font size, also of the selected
+text box and of an open one. -/
 def edSlideTo (st : IO.Ref State) (row : Nat) (x : Rat) : App Unit := do
   let s ← App.getRef st
   let (sl, old) := edSlider s.ui row
@@ -6816,23 +6992,22 @@ def edSlideTo (st : IO.Ref State) (row : Nat) (x : Rat) : App Unit := do
   match s.ui.editor, row with
   | .draw, 2 =>
     App.modifyRef st fun s => { s with ui := { s.ui with inkOpacity := v } }
-    edApply st isInk (fun ms id => ms.setOpacity id v) (merge := true)
     setStatus s!"opacity {v}%"
   | .draw, _ =>
     App.modifyRef st fun s => { s with ui := { s.ui with inkThick := v } }
-    edApply st isInk (fun ms id => ms.setSize id v) (merge := true)
     setStatus s!"thickness {v}"
   | _, _ =>
     App.modifyRef st fun s => { s with ui := { s.ui with ftSize := v },
                                        ftEdit := s.ftEdit.map ({ · with size := v }) }
-    edApply st isFt (fun ms id => ms.setSize id v) (merge := true)
+    edApply st (fun ms id => ms.setSize id v) (merge := true)
     setStatus s!"font size {v}"
   syncTool st
   drawOverlay st
 
 /-- A press in the Add text / Draw pop-over at `(x, y)` (`Bubble.EdPop.hit`): a swatch sets
-the colour, a slider row its value (drags follow, `edDrag`); both apply to the selected mark
-of the mode's kind and to an open text box. -/
+the colour, a slider row its value (drags follow, `edDrag`). In Add text mode both apply to
+the selected text box and to an open one; in Draw mode they set the pen for later strokes and
+change no mark (task 28.3, D28 (1)). -/
 def edClick (st : IO.Ref State) (xs ys : String) : App Unit := do
   let (some x, some y) := (xs.toInt?, ys.toInt?) | return
   App.modifyRef st ({ · with edSlide := none })
@@ -6842,16 +7017,15 @@ def edClick (st : IO.Ref State) (xs ys : String) : App Unit := do
     let some c := Bubble.EdPop.palette[i]? | return
     if s.ui.editor == .draw then
       App.modifyRef st fun s => { s with ui := { s.ui with inkColor := c } }
-      edApply st isInk fun ms id => ms.setRgb id c
     else
       App.modifyRef st fun s => { s with ui := { s.ui with ftColor := c },
                                          ftEdit := s.ftEdit.map ({ · with rgb := c }) }
-      edApply st isFt fun ms id => ms.setRgb id c
+      edApply st fun ms id => ms.setRgb id c
     syncTool st
     drawOverlay st
     setStatus s!"colour {Marks.rgbHex c}"
   | some (.slider row) =>
-    -- A new drag: its steps form one undo step of their own (task 10.7).
+    -- A new drag: the changes it makes to a text box form one undo step (task 10.7).
     App.modifyRef st fun s => { s with edSlide := some row, markHist := s.markHist.seal }
     edSlideTo st row x
   | none => pure ()
@@ -6863,7 +7037,7 @@ def edDrag (st : IO.Ref State) (xs _ys : String) : App Unit := do
   edSlideTo st row x
 
 /-- Starts a stroke at point `p` of page `pg` (Draw mode, task 9.9): canvas line `inkcur` in
-the drawing's colour and thickness. -/
+the pen's colour and thickness. -/
 def inkBegin (st : IO.Ref State) (pg : Nat) (p : Pt) : App Unit := do
   let s ← App.getRef st
   let some sl := slotOf s pg | return
@@ -6874,16 +7048,17 @@ def inkBegin (st : IO.Ref State) (pg : Nat) (p : Pt) : App Unit := do
   discard <| run ["::leanpdf::inkStart", num x, num y,
     num (max 1 ((s.ui.inkThick : Rat) * sl.vp.zoom)), Marks.rgbHex s.ui.inkColor]
 
-/-- Ends the stroke being drawn: it joins the session's drawing when that is still unsaved and
-on the same page, else it starts a new drawing (one ink mark per session, as PDF.js). -/
+/-- Ends the stroke being drawn: it joins the session's drawing when that is still unsaved, on
+the same page and has the pen's colour, thickness and opacity (`Marks.Store.inkJoins`, D28
+(1)), else it starts a new drawing with the pen's settings. -/
 def inkEnd (st : IO.Ref State) : App Unit := do
   let s ← App.getRef st
   let some (pg, pts) := s.inkStroke | return
   App.modifyRef st ({ · with inkStroke := none })
   discard <| run [".c", "delete", "inkcur"]
   let stroke := pts.toList
-  let joins := s.inkSession.bind fun id => (s.marks.find? id).filter fun m =>
-    m.page == pg && !s.marks.isSaved id && isInk m
+  let joins := (s.inkSession.filter fun id =>
+    s.marks.inkJoins id pg s.ui.inkThick s.ui.inkOpacity s.ui.inkColor).bind s.marks.find?
   let (marks, id, n) := match joins with
     | some m => (s.marks.addStroke m.id stroke, m.id, match m.kind with
         | .ink ss .. => ss.length + 1
@@ -7427,6 +7602,7 @@ def handle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit 
   | ["first"] => goTo st 0
   | ["last"] => goTo st (s.pageCount - 1)
   | ["openFile"] => openDialog st
+  | ["drop"] => openDropped st
   | ["smoke"] => pure ()
   | ["prefetch"] => prefetch st
   | ["zoom", "choose", key] => zoomChoose st key
@@ -7468,8 +7644,11 @@ def handle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit 
   | ["note"] => addNote st none
   | ["note", x, y] => addNote st (intPos x y)
   | "noteEv" :: ws => noteEvent st ws
+  | ["noteDeleteKey"] => discard <| noteDeleteKey st
   | ["markDelete"] => markDelete st
+  | ["deleteKey"] => if !(← noteDeleteKey st) then markDelete st
   | ["backspace"] =>
+    if ← noteDeleteKey st then return
     if s.doc.isSome && s.markSel.isSome then markDelete st
     else discard <| run ["::leanpdf::step", "y", "-1", "pages"]
   | ["undo"] => undoRedo st true
@@ -7487,15 +7666,15 @@ def handle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit 
   | ["popup", x, y, rx, ry] => popup st x y rx ry
   | ["wheel", axis, kind, d] => wheel st axis kind d
   | ["close"] =>
-    discard <| commitFt st
+    settleEdits st
     if ← confirmDiscard st "closing" then closeFile st
-  | ["save"] => discard <| commitFt st; discard <| save st
-  | ["saveAs"] => discard <| commitFt st; discard <| saveAs st
+  | ["save"] => storeEdits st; discard <| save st
+  | ["saveAs"] => storeEdits st; discard <| saveAs st
   | ["importXfdf"] => importXfdf st
   | ["filesTouched"] => showFilesTouched
-  | ["exportXfdf"] => exportXfdf st
+  | ["exportXfdf"] => storeEdits st; exportXfdf st
   | ["quit"] =>
-    discard <| commitFt st
+    settleEdits st
     if ← confirmDiscard st "quitting" then discard <| run ["after", "0", "destroy ."]
   | ["outline", id] => outlineClick st id
   | ["goto", txt] => gotoText st txt
@@ -7516,8 +7695,12 @@ def guarded (act : App Unit) : App Unit :=
     App.tryCatch (setStatus s!"error: {e}") fun _ => App.eprintln s!"viewer: {e}"
 
 /-- `handle`, with every exception shown in the status line instead of escaping into Tk;
-then the menubar and toolbar enabled states are brought up to date (`syncMenus`). -/
+then the menubar and toolbar enabled states are brought up to date (`syncMenus`). Does nothing once
+the main window is gone. -/
 def safeHandle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit := do
+  -- Tk deletes the widget commands with the main window, but events queued before that may still
+  -- come (on Windows Tcl runs several in one go): there is nothing left to handle them on.
+  if (← run ["info", "commands", ".c"]) == "" then return
   guarded (handle hooks st args)
   guarded (syncMenus st)
 
@@ -7626,7 +7809,8 @@ def startupOpenCmd : List String := ["after", "idle", "::leanpdf::emit openFile"
   Menu.wordsPass ["after", "idle", "::leanpdf::emit thView"] &&
   Menu.wordsPass ["after", "100", "::leanpdf::emit prefetch"] &&
   Menu.wordsPass ["after", toString pollMs, "::leanpdf::emit poll"]
-#guard ["tk windowingsystem", "tk scaling", "update", "winfo width .c", "winfo height .c"].all
+#guard ["tk windowingsystem", "tk scaling", "update", "winfo width .c", "winfo height .c",
+    dialogsScript].all
   Menu.scriptPasses
 -- The colour menus (`colorMenu`), the view and zoom menus and the overflow menu (`buildToolbar`).
 #guard Marks.Color.all.all fun c => Menu.wordsPass [".menubar.edit.hl", "add", "radiobutton",
@@ -7666,6 +7850,7 @@ Opens FILE (or asks for one) in a window.
 Keys: Next/space, Prior/BackSpace scroll by a window (then next/previous page);
 Down/Up/Right/Left scroll; Home/End first/last page; + - zoom in/out; 0 actual size;
 f fit page; w fit width; r/R rotate right/left; Ctrl+wheel zoom; Ctrl+O open; Ctrl+W close;
+a PDF dropped on the window opens as with Ctrl+O;
 View menu: Page/Vertical Scrolling, No/Odd/Even Spreads (continuous and facing pages);
 Ctrl+Q quit (on macOS every Ctrl key is also Command). The menubar (File, Edit, View, Go) has every command.
 Mouse drag selects text, double-click a word; Ctrl+A select page; Ctrl+C copy;
@@ -7676,16 +7861,17 @@ h or the Highlight button highlights the selection (the button without one: High
 tool and its pop-over); a selection shows a Highlight bubble, a selected highlight its
 colour/comment/delete bubble; Escape dismisses them; right button: Highlight colours,
 Add note...; click a mark to select it (a note opens its text), Delete or Backspace
-removes it; Ctrl+Z undoes a mark edit, Ctrl+Shift+Z redoes it (Edit > Undo / Redo).
-Ctrl+S saves the marks into FILE-annotated.pdf (an incremental update: the original bytes
-stay unchanged at its start); Ctrl+Shift+S saves to a chosen file; marks saved in a file are
+removes it (also the note shown); Ctrl+Z undoes a mark edit, Ctrl+Shift+Z redoes it (Edit > Undo / Redo).
+Ctrl+S saves the marks into the opened file, after a question the first time (an incremental
+update: the original bytes stay unchanged at its start); Ctrl+Shift+S saves to a chosen file
+(STEM-annotated.pdf by default); marks saved in a file are
 restored when it is opened; saved marks can be recoloured, deleted and edited (9.5g). Closing or quitting asks about unsaved marks.
 File > Import annotations... / Export annotations... read and write XFDF (STEM.xfdf by default).
 Files open as their /PageLayout, /PageMode, /OpenAction (destinations only; JavaScript and
 other actions are never run) and viewer preferences say; Escape leaves full screen and shows
 a toolbar, menubar or scroll bars the document hid.
-F9 outline panel; click a link to follow it (external addresses are only shown and, if
-confirmed, copied); Alt+Left/Alt+Right back/forward; Ctrl+G go to a page number or label.
+F9 outline panel; click a link to follow it (an external address is shown first; a web
+address opens in the browser only when confirmed there); Alt+Left/Alt+Right back/forward; Ctrl+G go to a page number or label.
 LEANPDF_VIEWER_GEOMETRY=WxH: initial window size (default 1200x960; on Windows at most 90% of
 the screen's width and 85% of its height).
 LEANPDF_VIEWER_VIEW=single|continuous|facing|continuous-facing: view mode of files without

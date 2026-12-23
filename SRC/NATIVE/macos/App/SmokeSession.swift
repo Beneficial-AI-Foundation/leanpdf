@@ -16,9 +16,10 @@
 // content off the window (the split view is detached from it), so no popover, note editor or
 // sheet can ever be ordered in: the controllers take their headless path (canvas.window == nil),
 // exactly as the self-test does. The save flow's questions and panels are answered by script
-// (ScriptedDialogs); Copy and Copy Address go to a private pasteboard, never the user's; external
-// addresses are never opened (there is no NSWorkspace call in the app). After every step the
-// session checks that no window of the process is visible.
+// (ScriptedDialogs); Copy and Copy Address go to a private pasteboard, never the user's. No address is
+// ever opened: the app has one call that opens an address (WebOpener in LinkController.swift, after
+// the user's answer in the dialog), the test build is compiled without it, and a recorder stands in
+// for it here. After every step the session checks that no window of the process is visible.
 //
 // The script: one command per line, `#` comments, `$OUT` (the output directory) and `$IN` (the
 // LEANPDF_SESSION_IN directory, inputs) expanded. Every command is listed in SRC/DOC/macos-smoke.md;
@@ -41,6 +42,8 @@ import UniformTypeIdentifiers
     private var lineNo = 0
     private let wc: DocumentWindowController
     private let root: NSView
+    /// The window's content controller (off the window, except between `window on` and `off`).
+    private let content: NSViewController?
     private let dialogs = ScriptedDialogs()
     private let pb: NSPasteboard
     private var menu: NSMenu?
@@ -54,8 +57,8 @@ import UniformTypeIdentifiers
     private var renderErrors: [Int: String] = [:]
     private var openStarted = 0.0
     private var openToFirst: Double?
-    /// An external outline address waiting for Copy Address / Cancel.
-    private var pendingOutlineURI: String?
+    /// Records the addresses the app would have opened in the web browser.
+    private let browser = OpenRecorder()
     /// The last find query typed (Find next / previous use it, as the search field's text).
     private var lastQuery = ""
     /// Values a measuring command stored (`expect` reads them as keys).
@@ -90,16 +93,13 @@ import UniformTypeIdentifiers
         host.layoutSubtreeIfNeeded()
         wc = controller
         root = host
+        self.content = content
         super.init()
         canvas.scaleOverride = 2
         wc.saver.dialogs = dialogs
+        wc.noteRecent = { _ in } // the session's files are not the user's recent documents
         pages.text.pasteboard = pb
-        // Outline items with an external address: the session answers Copy Address / Cancel
-        // (the window's own sheet is never shown headless).
-        wc.sidebar.onExternalLink = { [weak self] uri in
-            self?.pendingOutlineURI = uri
-            self?.say("  outline: external address asked: \(uri)")
-        }
+        browser.install()
         canvas.onRender = { [weak self] res in self?.rendered(res) }
         NotificationCenter.default.addObserver(self, selector: #selector(willClose(_:)),
                                                name: NSWindow.willCloseNotification, object: wc.window)
@@ -281,6 +281,7 @@ import UniformTypeIdentifiers
         case "stop": break
         case "fixture": fixture(a, line)
         case "open": open(rest(line, after: 1))
+        case "drop": drop(rest(line, after: 1))
         case "open-error": openError(rest(line, after: 1))
         case "cmd": command(rest(line, after: 1), mustRun: true)
         case "try": command(rest(line, after: 1), mustRun: false)
@@ -294,6 +295,8 @@ import UniformTypeIdentifiers
         case "goto": timed("page field") { pages.pageEntry(rest(line, after: 1)); wc.updateChrome() }
             waitIdle()
         case "size": resize(a)
+        case "window": hostInWindow(a.first == "on")
+        case "page-edges": pageEdges()
         case "scale": scale(a)
         case "dark": dark(a.first == "on")
         case "measure-paper": measurePaper()
@@ -316,9 +319,9 @@ import UniformTypeIdentifiers
         case "find-prev": find(forward: false, typed: false)
         case "find-close": pages.text.find.close()
         case "link": link(a)
-        case "link-answer": linkAnswer(a.first == "copy")
+        case "link-answer", "outline-answer": linkAnswer(a.first ?? "cancel")
+        case "browser-fails": browser.failure = a.isEmpty ? nil : rest(line, after: 1)
         case "outline": outline(a.first ?? "0")
-        case "outline-answer": outlineAnswer(a.first == "copy")
         case "panel": panel(a.first ?? "")
         case "thumb": timed("thumbnail") { wc.sidebar.thumbnails.activate((Int(a.first ?? "1") ?? 1) - 1); wc.updateChrome() }
             waitIdle()
@@ -326,9 +329,11 @@ import UniformTypeIdentifiers
         case "layer": layer(a)
         case "color": colorItem(a.first ?? "yellow")
         case "tool": tool(a.first ?? "select")
-        case "margin-comments":
-            let ok = index(0).map { SelfTest.marginComments(pages, $0) } ?? false
-            check(ok, "two right-margin comments clear of text and individually clickable")
+        case "end-of-text-comments":
+            let problems = index(0).map { SelfTest.endOfTextComments(pages, $0, texts: ["first", "second"]) }
+                ?? ["page 1 has no text index"]
+            check(problems.isEmpty, "two comments with their icons at the end of their text, individually clickable: "
+                  + problems.joined(separator: "; "))
             waitIdle()
         case "note": note(rest(line, after: 1))
         case "note-close":
@@ -380,6 +385,8 @@ import UniformTypeIdentifiers
         let data: Data
         switch a[0] {
         case "text3": data = SelfTest.textPDF()
+        case "icons": data = SelfTest.iconsPDF()
+        case "links": data = SelfTest.linksPDF()
         case "attachments": data = SelfTest.attachmentsPDF()
         case "layers": data = SelfTest.layersPDF()
         case "settings": data = SelfTest.settingsPDF(rest(line, after: 3), title: "Open Settings Test")
@@ -411,6 +418,28 @@ import UniformTypeIdentifiers
         } else {
             say("  not opened (pdf \(wc.pdf?.url.lastPathComponent ?? "none"))")
         }
+    }
+
+    /// `drop PATH[ | PATH…]` (task 28.13): the files dragged over the document window and dropped
+    /// there, by AppKit's calls on the window with a stand-in for the drag (SelfTest's TestDrag, a
+    /// private pasteboard). Stores `drop-op` (the operation shown: copy or none) and `drop-early`
+    /// (1: the document changed or a question came before the drop had returned).
+    private func drop(_ list: String) {
+        guard let w = wc.window as? DocumentWindow else { check(false, "drop: no document window"); return }
+        let files = list.components(separatedBy: " | ").filter { !$0.isEmpty }
+        let before = wc.pdf, asked = dialogs.asked.count
+        let drag = TestDrag(files: files)
+        timed("drop") {
+            let r = drag.drop(on: w)
+            vars["drop-op"] = r.op == .copy ? "copy" : r.op == [] ? "none" : String(r.op.rawValue)
+            check(r.taken == (r.op != []), "drop: operation \(r.op.rawValue), taken \(r.taken)")
+        }
+        vars["drop-early"] = wc.pdf === before && dialogs.asked.count == asked ? "0" : "1"
+        pump(0.2) { false }
+        drag.release()
+        wc.updateChrome()
+        waitIdle()
+        say("  dropped \(files.count) file(s): \(vars["drop-op"] ?? "?"); open: \(wc.pdf?.url.lastPathComponent ?? "none")")
     }
 
     private func openError(_ path: String) {
@@ -503,7 +532,7 @@ import UniformTypeIdentifiers
         func fn(_ c: Int) -> String { SelfTest.function(c) }
         let named: [String: String] = [
             "plus": "+", "minus": "-", "equal": "=", "space": " ", "escape": "\u{1b}", "return": "\r",
-            "tab": "\t", "delete": fn(NSDeleteFunctionKey), "backspace": "\u{8}",
+            "tab": "\t", "delete": fn(NSDeleteFunctionKey), "backspace": "\u{7f}",
             "up": fn(NSUpArrowFunctionKey), "down": fn(NSDownArrowFunctionKey),
             "left": fn(NSLeftArrowFunctionKey), "right": fn(NSRightArrowFunctionKey),
             "pageup": fn(NSPageUpFunctionKey), "pagedown": fn(NSPageDownFunctionKey),
@@ -558,9 +587,11 @@ import UniformTypeIdentifiers
         } else {
             var f = flags
             if (chars.unicodeScalars.first?.value ?? 0) >= 0xF700 { f.insert(.function) }
+            // The delete keys carry their real key codes (the others are matched by character only).
+            let code: UInt16 = chars == "\u{7f}" ? 51 : chars == SelfTest.function(NSDeleteFunctionKey) ? 117 : 0
             guard let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0,
                                             windowNumber: 0, context: nil, characters: chars,
-                                            charactersIgnoringModifiers: chars, isARepeat: false, keyCode: 0)
+                                            charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)
             else { check(false, "key event \(spec)"); return }
             vars["via"] = "page view"
             say("  \(spec): page view key")
@@ -614,12 +645,46 @@ import UniformTypeIdentifiers
     private func resize(_ a: [String]) {
         guard a.count == 2, let w = Double(a[0]), let h = Double(a[1]) else { check(false, "size W H"); return }
         timed("resize") {
-            root.setFrameSize(NSSize(width: w, height: h))
+            if let win = root.window {
+                win.setContentSize(NSSize(width: w, height: h))
+            } else {
+                root.setFrameSize(NSSize(width: w, height: h))
+            }
             root.layoutSubtreeIfNeeded()
             pages.liveResizeEnded()
         }
         waitIdle()
         say("  page area \(pages.canvasSize)")
+    }
+
+    /// `window on`: puts the content into its window, which stays unshown, until `window off`
+    /// (task 28.10): only in a window does AppKit inset the page area by the floating sidebar and
+    /// the toolbar. For layout steps only: a step that opens a popover or a sheet belongs off it.
+    private func hostInWindow(_ on: Bool) {
+        guard let w = wc.window, let c = content, (root.window != nil) != on else {
+            check(false, "window on|off")
+            return
+        }
+        let size = root.frame.size
+        w.contentViewController = on ? c : nil
+        if on { w.setContentSize(size) } else { root.frame = NSRect(origin: .zero, size: size) }
+        root.layoutSubtreeIfNeeded()
+        pages.liveResizeEnded()
+        waitIdle()
+        say("  window \(on ? "on" : "off"): \(root.frame.size), page area \(pages.canvasSize)")
+    }
+
+    /// Checks that the pages can be seen whole beside the sidebar at this zoom (task 28.10): both
+    /// edges of the widest page can be scrolled to in the area right of the sidebar, a narrower
+    /// page is centred there. Stores the area's width (`area-w`) and the page view's left inset
+    /// (`area-inset`: above 0 where the sidebar floats over the page view).
+    private func pageEdges() {
+        let res = SelfTest.pageEdges(pages, sidebar: wc.sidebar.isShown ? wc.sidebar.view : nil, in: root)
+        check(res.problems.isEmpty, "page-edges: \(res.problems.joined(separator: "; "))")
+        vars["area-w"] = String(format: "%.1f", pages.canvasSize.width)
+        vars["area-inset"] = String(format: "%.1f", pages.scrollView.contentInsets.left)
+        say("  \(res.text); left inset \(vars["area-inset"] ?? "?")")
+        waitIdle()
     }
 
     private func scale(_ a: [String]) {
@@ -847,19 +912,22 @@ import UniformTypeIdentifiers
         } else {
             timed("link") { pages.text.links.activate(ls, i - 1) }
         }
-        pump(5) { pages.text.links.pendingURI != nil || idle }
-        vars["uri"] = pages.text.links.pendingURI ?? ""
+        pump(5) { pages.text.links.dialog != nil || idle }
+        vars["uri"] = pages.text.links.dialog?.address ?? ""
         wc.updateChrome()
         waitIdle()
     }
 
-    private func linkAnswer(_ copy: Bool) {
-        guard let uri = pages.text.links.pendingURI else { check(false, "no external link is waiting"); return }
-        if let a = pages.text.links.pendingAlert {
-            check(a.buttons.map(\.title) == ["Copy Address", "Cancel"] && LinkController.shownAddress(a) == uri,
-                  "the external-link sheet: \(a.buttons.map(\.title)) \(LinkController.shownAddress(a) ?? "-")")
-        }
-        pages.text.links.answer(copy: copy, uri: uri)
+    /// `link-answer WAY` and `outline-answer WAY`: leaves the External link dialog, which the session
+    /// builds but never shows: `cancel`, `copy` and `open` press its buttons, `return`, `enter`,
+    /// `escape` and `cmd-period` send the key, `close` ends it without a button.
+    private func linkAnswer(_ way: String) {
+        guard let d = pages.text.links.dialog else { check(false, "no external link is waiting"); return }
+        let shown = d.field.text.string, address = d.address, titles = d.alert.buttons.map(\.title)
+        check(shown == address, "the External link dialog shows \(shown), not \(address)")
+        let said = pages.pill.history.count
+        check(d.leave(way), "the External link dialog has no \(way): \(titles)")
+        pump(20) { pages.pill.history.count > said }
     }
 
     private func outline(_ which: String) {
@@ -877,19 +945,6 @@ import UniformTypeIdentifiers
         vars["outline_title"] = rows[i].title
         vars["outline_ms"] = String(format: "%.0f", Core.nowMs() - t0)
         say("  outline row \(i) “\(rows[i].title)”: page \(before + 1) -> \(canvas.currentPage + 1) (\(vars["outline_ms"] ?? "?") ms)")
-    }
-
-    private func outlineAnswer(_ copy: Bool) {
-        guard let uri = pendingOutlineURI else { check(false, "no outline address is waiting"); return }
-        pendingOutlineURI = nil
-        // The window's confirmUri, with the private pasteboard.
-        if copy {
-            pb.clearContents()
-            pb.setString(uri, forType: .string)
-            pages.pill.show("copied the link address to the clipboard (not opened): \(uri)")
-        } else {
-            pages.pill.show("external link not followed: \(uri)")
-        }
     }
 
     private func panel(_ name: String) {
@@ -1191,7 +1246,10 @@ import UniformTypeIdentifiers
         case "layer-rows": return String(wc.sidebar.layers.rows.count)
         case "find": return pages.text.find.lastMessage
         case "hit": return pages.text.find.hit.map { "\($0.page + 1):\($0.index)" } ?? "none"
-        case "uri-pending": return pages.text.links.pendingURI ?? pendingOutlineURI ?? ""
+        case "uri-pending": return pages.text.links.dialog?.address ?? ""
+        case "uri-buttons": return pages.text.links.dialog?.alert.buttons.map(\.title).joined(separator: "|") ?? ""
+        case "opened-count": return String(browser.opened.count)
+        case "opened-last": return browser.opened.last ?? ""
         case "history-back": return pages.history.canBack ? "1" : "0"
         case "errors": return String(canvas.errors.count)
         case "key":

@@ -17,7 +17,9 @@ open LeanPdf.Shell.Effect
 /--PRIMARY SPEC
 The fixed list of operations used by the Linux viewer, rendering worker and inspector has no
 operation labelled for network access. The theorem checks the labels in Op.cap. It does not verify
-the implementation of each operation. Two operations send commands to Tcl/Tk, a general scripting
+the implementation of each operation. Handing a web address to the web browser has a label of its
+own, because the browser is another program and makes the connection itself; the topic OpeningLinks
+says when that may happen. Two operations send commands to Tcl/Tk, a general scripting
 language. The viewer checks command words and removes Tcl's socket command at startup. Separate
 build checks examine raw input and output calls and look for network references in our compiled
 code, including the macOS app's Swift code. The linked Lean runtime and window toolkits contain
