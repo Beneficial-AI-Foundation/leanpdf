@@ -42,11 +42,20 @@ through the page → device matrix `viewMatrix`).
   past the page). It never panics and never clips silently.
 * `renderDocPageRegion` = `prepareDocPage` then `renderRegion`, for a single window.
 
-**Render work allowance** (tasks 13.4b, 29.4a). A window has the allowance of the whole-page
-render at its zoom (`PreparedPage.windowCfg`), not one of its own size: a window counts only a
-part of the page's work, so a page that renders completely has complete windows, and a window
-stays the same crop of the page. A window that spends it is `limitExceeded .renderWork`, as a
-page is (`Glyph.renderDocPage`).
+**Render work allowance** (tasks 13.4b, 29.5). Every window has the same allowance,
+`windowAllowance` (2²⁸ steps by default), whatever its size, the page and the zoom; the
+whole-page window has the page's own. A window that spends it is `limitExceeded .renderWork`, as
+a page is (`Glyph.renderDocPage`). The numbers behind the choice (dense drawings need up to 401
+steps per pixel in one tile, so an allowance per pixel of the tile refuses pages that draw today,
+and the page's allowance grows with the zoom to billions of steps) are in
+`SRC/DOC/render-work-calibration.md`. Proved in `LeanPdfProof.Spec.RegionWork`: a returned window
+counted at most `windowAllowance` steps, for every item kind (`renderRegion_steps`); a stopped
+one, for path items, at most one inner unit more (`windowPaths_steps_le`).
+
+**The preparation is counted once.** `prepareDocPage` charges the decode budget and the page's
+operator limits when it runs; `renderRegion` charges neither, so the tiles of one prepared page
+do not pay for it again (`renderDocPageRegion`, one window, pays once). It spends no steps: the
+allowance is about painting.
 
 A caller rendering many tiles of one view (the worker of task 16.11) keeps one
 `PreparedPage` and calls `renderRegion` per tile.
@@ -380,28 +389,45 @@ theorem renderDocPage_eq_prepare (limits : Limits) (doc : Doc.Doc) (page : Doc.P
 def PreparedPage.isWhole (pp : PreparedPage) (x y w h : Nat) : Bool :=
   x == 0 && y == 0 && pp.pageSize.1 ≤ w && pp.pageSize.2 ≤ h
 
+/-- Most pixels of one window: 2²⁰ (four 512 × 512 tiles, `tileSide` of task 16.8; 4 MiB of
+RGBA). -/
+def maxRegionPixels : Nat := 1048576
+
+/-- **The render work allowance of one window** in counted steps (task 29.5): twice what a page of
+`maxRegionPixels` pixels gets (`Fill.Config.renderAllowance`), 2²⁸ with the default `Limits`. One
+number for every window, whatever its size, the page and the zoom: a tile of a page at a high zoom
+costs what the drawing under it costs, which neither the tile's pixels nor the page's foretell
+(`SRC/DOC/render-work-calibration.md` has the numbers). -/
+def windowAllowance (cfg : Fill.Config) : Nat :=
+  max cfg.renderStepFloor (2 * (cfg.renderStepFactor * maxRegionPixels))
+
 /-- The raster configuration of a window (task 16.9b): the page's own for the whole-page
 window; otherwise with `Fill.Config.page` set to the page's uncropped pixel box in the window's
 coordinates, `⟨−x, −y, W − x, H − y⟩`, so the painters that step from their rectangle's corner
 (images, axial and radial shadings, tiling instance origins) start where the whole page does,
-and with the whole page's render work allowance as the floor of the window's (task 29.4a: a
-window never stops where the page would not). -/
+and with `windowAllowance` as the floor of the render work allowance, which is then the
+allowance itself for a window of at most `maxRegionPixels` pixels (task 29.5). -/
 def PreparedPage.windowCfg (pp : PreparedPage) (x y w h : Nat) : Fill.Config :=
   if pp.isWhole x y w h then pp.cfg
   else
     { pp.cfg with
       page := some ⟨-(x : Int), -(y : Int), (pp.fullSize.1 : Int) - x, (pp.fullSize.2 : Int) - y⟩
-      renderStepFloor := pp.cfg.renderAllowance pp.pageSize.1 pp.pageSize.2 }
+      renderStepFloor := windowAllowance pp.cfg }
 
-/-- **Paint a window** of a prepared page: the display list once through
+/-- The painter's final state for a window of a prepared page: the display list once through
 `regionMatrix pp.view x y` onto a white `w × h` buffer, with the window's configuration
-(`PreparedPage.windowCfg`; no checks: `renderRegion` checks the window), with the stop reason
-(`exceeded`: the render work allowance was spent, the image is incomplete). -/
-def renderWindowR (pp : PreparedPage) (x y w h : Nat) : PageRender :=
+(`PreparedPage.windowCfg`). `rs.steps` is the window's counted work, `rs.limit` its render work
+allowance (no checks: `renderRegion` checks the window). -/
+def windowState (pp : PreparedPage) (x y w h : Nat) : TState :=
   let m := regionMatrix pp.view x y
   let items := pp.windowItems x y w h
   let cfg := pp.windowCfg x y w h
-  let s := renderItems cfg m w h pp.fonts items (Clip.tableStroke (pageGeoTable cfg m items))
+  renderItems cfg m w h pp.fonts items (Clip.tableStroke (pageGeoTable cfg m items))
+
+/-- **Paint a window** of a prepared page (`windowState`), with the stop reason (`exceeded`: the
+render work allowance was spent, the image is incomplete). -/
+def renderWindowR (pp : PreparedPage) (x y w h : Nat) : PageRender :=
+  let s := windowState pp x y w h
   ⟨⟨w, h, s.rs.buf⟩, s.exceeded⟩
 
 /-- The image of `renderWindowR`: a painted window, incomplete when its render work allowance
@@ -413,7 +439,7 @@ theorem renderWindow_size (pp : PreparedPage) (x y w h : Nat) :
     (renderWindow pp x y w h).w = w ∧ (renderWindow pp x y w h).h = h ∧
       (renderWindow pp x y w h).data.size = 4 * w * h := by
   refine ⟨rfl, rfl, ?_⟩
-  simp only [renderWindow, renderWindowR]
+  simp only [renderWindow, renderWindowR, windowState]
   exact renderItems_size ..
 
 /-- **The full page is the window `(0, 0, W, H)`**: with the whole-page buffer size, the
@@ -424,17 +450,13 @@ theorem renderWindowR_origin (pp : PreparedPage) :
     simp [PreparedPage.windowItems]
   have hc : pp.windowCfg 0 0 pp.pageSize.1 pp.pageSize.2 = pp.cfg := by
     simp [PreparedPage.windowCfg, PreparedPage.isWhole]
-  simp only [renderWindowR, hi, hc, regionMatrix_zero]
+  simp only [renderWindowR, windowState, hi, hc, regionMatrix_zero]
   rfl
 
 /-- The window `(0, 0, W, H)` is the whole-page render `Glyph.renderDocPage` returns. -/
 theorem renderWindow_origin (pp : PreparedPage) :
     renderWindow pp 0 0 pp.pageSize.1 pp.pageSize.2 = pp.renderFull := by
   rw [renderWindow, renderWindowR_origin]; rfl
-
-/-- Most pixels of one window: 2²⁰ (four 512 × 512 tiles, `tileSide` of task 16.8; 4 MiB of
-RGBA). -/
-def maxRegionPixels : Nat := 1048576
 
 /-- A window `(x, y, w, h)` is acceptable: inside the page's uncropped pixel box, at most
 `maxRegionPixels` pixels. -/
@@ -535,6 +557,8 @@ def renderDocPageRegion (limits : Limits) (doc : Doc.Doc) (page : Doc.Page) (zoo
   fullPageSize 30 .r0 ⟨0, 0, 612, 792⟩ == (18360, 23760)
 -- A 512² tile fits the window bound with room for four.
 #guard 512 * 512 * 4 == maxRegionPixels
+-- The default allowance of a window: 2²⁸ steps, 1024 per pixel of a 512² tile.
+#guard windowAllowance {} == 1 <<< 28 && windowAllowance {} == 1024 * (512 * 512)
 -- Window pixel (i, j) is page pixel (x + i, y + j).
 #guard (regionMatrix (viewMatrix 2 .r0 ⟨0, 0, 100, 100⟩) 30 50).apply ⟨10, 90⟩ == ⟨-10, -30⟩
 

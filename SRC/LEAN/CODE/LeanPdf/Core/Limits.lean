@@ -174,9 +174,11 @@ Also the most a call's object-stream window may hold (task 13.53,
   `Fill.fillEdgesCounted_steps_le` bound) one page render may spend are
   `max renderStepFloor (renderStepFactor · W · H)` for a page of `W × H` pixels at the
   requested zoom (`Limits.renderAllowance`). Default 128: Letter at 72 dpi gets 62,042,112,
-  2.13 times the heaviest corpus page since stroke fills are charged (task 13.46;
+  2.13 times the heaviest corpus page (measured again in task 29.5;
   `SRC/DOC/render-work-calibration.md`); the allowance is per
-  pixel because a page's work grows with its area. Once the allowance is spent the render
+  pixel because a page's work grows with its area. A window of a page (a deep-zoom tile) gets
+  `2 · renderStepFactor · 2²⁰` steps whatever its size and the zoom
+  (`Core.Raster.Region.windowAllowance`, 2²⁸ by default). Once the allowance is spent the render
   stops after the current inner unit (one clip-mask level or one fill, `Clip.clipMaskC`): the
   pixels so far are returned marked incomplete (`Glyph.renderDocPagePartial`), and
   `Api.renderPage` answers `limitExceeded .renderWork`. -/

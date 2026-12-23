@@ -173,7 +173,10 @@ open again, and then record the rest:
 | `Tests/WriteAnnots.lean` | fbde798a0f d57f3192b5 | resolved | 29.4a | both sides kept; the add-time check of Marks.Store.overCap waits for the shell rows |
 | `Tests/WriteAnnots.lean` | 31dd4b822f 40c1beb44c c958371a94 be308298f9 06a504ab05 31746e49cb b4b5a03389 d352f19d99 3168affb87 13ba53a0ef | taken | 29.4a |  |
 | `Tests/WriteIncremental.lean` | 5c159e32e3 0e3db59286 | taken | 29.4a |  |
+| `docs/render-work-calibration.md` | * | superseded | 29.5 | rewritten with the numbers of today's main, pages and tiles |
 | `scripts/axioms.lean` | 50b178a6ce 3642ae1245 17b83cd0d9 d25ef040dc 07f82bdba0 e0746438a8 d35e6b971c 68d70e5595 d30fdeb351 | taken | 29.4a |  |
+| `scripts/corpus/RenderWork.lean` | * | superseded | 29.5 | rewritten: windows of Region, no copied front half, steps only (the pixel replay of 13.4a had answered its question) |
+| `scripts/corpus/render-work.py` | * | superseded | 29.5 | rewritten: windows of Region, no copied front half, steps only (the pixel replay of 13.4a had answered its question) |
 <!-- port13:account:end -->
 
 ## Both changed (108)
