@@ -13,6 +13,9 @@ bib-lean is out of scope); the viewer opens no network connection.
     .lake/build/bin/viewer FILE.pdf   # or `lake exe viewer FILE.pdf`
     .lake/build/bin/viewer            # asks for a file (tk_getOpenFile)
 
+On Linux and Windows a PDF can also be dropped on the window (see *Files dropped on the window*
+below).
+
 Install Tcl/Tk 9.0 development files before the first Lake build. Lake asks
 `pkg-config` for `tk`, then `tk9.0`. On Linux follow the
 [README instructions](../../README.md#linux-source-build) for a private Tk 9.0.4
@@ -110,13 +113,12 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
 One row per action; the Linux/X11 column is also Windows. On macOS (aqua) **every X11 key
 keeps working** (the Ctrl bindings stay); the macOS column lists the keys added there and the
 one the menus show (first). Where macOS has its own convention (Preview, the HIG) it is used
-instead of a plain Command twin of the Ctrl key (task 10.9). "10.7" marks keys owned by task
-10.7 (undo/redo, deleting marks), listed here but not bound by 10.9.
+instead of a plain Command twin of the Ctrl key (task 10.9).
 
 | Action | Linux / X11 | macOS (aqua) |
 |---|---|---|
 | scroll down a window; at the bottom: next page (top) | `Next` (PageDown), `space` | same (fn+↓ is PageDown) |
-| scroll up a window; at the top: previous page (bottom) | `Prior` (PageUp), `BackSpace`, `Shift+space` | same (fn+↑) |
+| scroll up a window; at the top: previous page (bottom) | `Prior` (PageUp), `BackSpace` (with no mark selected), `Shift+space` | same (fn+↑) |
 | scroll a tenth of the window; past the edge: next / previous page | `Down` / `Up` | same |
 | scroll horizontally; past the edge: next / previous page (top) | `Right` / `Left` | same |
 | first / last page | `Home` / `End` | **⌘↑ / ⌘↓**; `Home` / `End` (fn+← / fn+→) |
@@ -125,10 +127,10 @@ instead of a plain Command twin of the Ctrl key (task 10.9). "10.7" marks keys o
 | actual size (100 %) | `0`, `Ctrl+0` | **⌘0**, `0` |
 | fit page / fit width | `f` / `w` | **⌘9** (Preview's Zoom to Fit), `f` / `w` |
 | rotate the view 90° clockwise / counter-clockwise | `r` / `R` | **⌘R / ⌘L** (Preview); `r` / `R` |
-| mouse wheel | scroll vertically; past the edge: next page (top) / previous page (bottom) | same; trackpad two-finger scroll in both axes |
+| mouse wheel | scroll vertically; past the edge: next page (top) / previous page (bottom) | same; a two-finger trackpad scroll moves both axes at once, so also diagonally |
 | horizontal wheel | `Shift`+wheel | same |
 | zoom about the pointer | `Ctrl`+wheel | **⌘**+wheel, `Ctrl`+wheel |
-| open a PDF | `Ctrl+O` | **⌘O** |
+| open a PDF | `Ctrl+O`; drop it on the window | **⌘O** |
 | close the document / quit (asks Save / Don't Save / Cancel about unsaved marks, 9.r2) | `Ctrl+W` / `Ctrl+Q` (Ctrl+Q also in the page field, find and go-to bars, text-box editor) | **⌘W** / **⌘Q** (also there; the application menu's Quit and a quit from the Dock run the same command, `::tk::mac::Quit`) |
 | save the marks into the opened file (asks before the first overwrite, 9.r2) / into a new file (9.5c) | `Ctrl+S` / `Ctrl+Shift+S` | **⌘S** / **⇧⌘S** |
 | copy the selection / select all text of the page | `Ctrl+C` / `Ctrl+A` | **⌘C** / **⌘A** |
@@ -140,12 +142,14 @@ instead of a plain Command twin of the Ctrl key (task 10.9). "10.7" marks keys o
 | show / hide the sidebar | `F9` | **⌃⌘S** (the HIG's Show Sidebar); `F9` (fn+F9) |
 | sidebar thumbnails: previous / next / go | `Up` / `Down` / `Return` (focused thumbnails) | same |
 | highlight the selection | `h` | **⌃⌘H** (Preview); `h` |
-| delete the selected mark | `Delete`; more keys: 10.7 | `Delete` (fn+⌫); ⌫: 10.7 |
-| undo / redo a mark change | 10.7: `Ctrl+Z` / `Ctrl+Shift+Z` | 10.7: ⌘Z / ⇧⌘Z |
+| delete the selected mark | `Delete`, `BackSpace` | `Delete` (fn+⌫), ⌫ |
+| undo / redo a mark change | `Ctrl+Z` / `Ctrl+Shift+Z` | **⌘Z / ⇧⌘Z** |
+| note popup, view mode: delete the note (typed in the popup or in the main window) | `Delete`, `BackSpace` | same |
 | note popup (16.4): save and back to view / new line (edit mode) | `Return` / `Ctrl+Return` | `Return` / **⌘Return** |
 | note popup: edit (view mode) / discard the edits (edit; a draft of a note without stored text is discarded, D24) / close (view) | double-click / `Escape` / `Escape` | same; **⌘.** as Cancel |
 | finish the text-box editor | `Escape` (or a click elsewhere) | same |
-| dialogs (external link, Save / Don't Save / Cancel): press the focused button / cancel | `Return` / `Escape` | `Return` / `Escape`, **⌘.** |
+| dialogs with a question (Save / Don't Save / Cancel, …): press the focused button / cancel | `Return` / `Escape` | `Return` / `Escape`, **⌘.** |
+| External link dialog: press the focused button / cancel | `space` / `Return`, `Escape` | `space` / `Return`, `Escape`, **⌘.** |
 | selection bubble, Highlight pop-over, tools | mouse; `Escape` (its rules: task 10.6) | same |
 | text fields (find, go-to, page field): select all, copy, paste, cut | Tk's entry keys (`Ctrl+/`, `Ctrl+C`, `Ctrl+V`, `Ctrl+X`) | Tk's aqua entry keys (⌘A, ⌘C, ⌘V, ⌘X) |
 
@@ -200,12 +204,13 @@ toolbar's overflow menu and its buttons). The toolbar (9.7, below) reuses the sa
 | Menu | Entries (accelerator) |
 |---|---|
 | File | Open… (Ctrl+O), Save (Ctrl+S), Save As… (Ctrl+Shift+S), Import annotations…, Export annotations… (XFDF, 9.11), Close (Ctrl+W), Quit (Ctrl+Q) |
-| Edit | Copy (Ctrl+C), Select All on Page (Ctrl+A; the current page's text — the selection is per page, Decisions 19.1 (e), task 19.8), Highlight selection (H), Highlight colour ▸ (five colours), Add note…, Delete mark (Delete), Highlight tool (check, 9.8), Show all highlights (check, 9.8), Find… (Ctrl+F) |
+| Edit | Undo (Ctrl+Z), Redo (Ctrl+Shift+Z), Copy (Ctrl+C), Select All on Page (Ctrl+A; the current page's text — the selection is per page, Decisions 19.1 (e), task 19.8), Highlight selection (H), Highlight colour ▸ (five colours), Add note…, Delete mark (Delete), Highlight tool (check, 9.8), Show all highlights (check, 9.8), Find… (Ctrl+F) |
 | View | Sidebar (F9, a check entry showing whether the sidebar is open; *Outline* before 9.r9), Zoom in (`+`), Zoom out (`-`), Actual size (`0`), Fit page (`f`), Fit width (`w`), Rotate right (`r`), Rotate left (`R`), then two radio groups (9.3): Page Scrolling / Vertical Scrolling, No Spreads / Odd Spreads / Even Spreads |
 | Go | Previous page (PageUp), Next page (PageDown), First page (Home), Last page (End), Go to page… (Ctrl+G), Back (Alt+Left), Forward (Alt+Right) |
 
 Disabled: everything but Open… and Quit without a document; Save without unsaved marks; Copy and Highlight selection
-without a selection; Delete mark without a selected mark;
+without a selection; Undo and Redo without a mark change to undo or redo; Delete mark without a
+selected mark;
 Previous/First on the first page (spread), Next/Last on the
 last (spread);
 Back/Forward with an empty history. The keys stay; a menu accelerator is only a label (also
@@ -962,20 +967,30 @@ back from a file with its own id).
   `Marks.noteAnchor`; the selection bubble's Add comment has no click position, so it
   comments on the selection) adds a yellow note and opens its
   popup in edit mode (modes: *Note editor modes* below). A note shows as a
-  rounded sticky note of 14 × 14 page units (task 16.1(b); it scales with the zoom as in
-  PDF.js), its upper-left corner at the point, or right of the first quad for a note on text
-  (whose quads get a dashed outline) unless its icon was dragged elsewhere; the icon is kept
-  inside the page. The text enters Tk by variable substitution and comes back as one event
-  word, never parsed as script.
+  rounded sticky note that scales with the zoom, as in PDF.js. A point note's icon is 14 × 14
+  page units with its upper-left corner at the point. A note on text gets a dashed outline
+  around its quads and its icon at the end of the text (*Place of the icon* below) unless the
+  icon was dragged elsewhere. The icon is kept inside the page. The text enters Tk by variable
+  substitution and comes back as one event word, never parsed as script.
+* **Place of the icon of a note on text** (`Marks.endIcon`, `iconSide`; how it is
+  saved and read back: D-006 in `SRC/DOC/deviations-from-spec.md`): 1 unit right of the last box of
+  the text in reading order and centred on its height. Its side is 4/5 of that height, at least 8
+  and at most 14 units. It can cover the text that follows on the line. When icons would overlap,
+  the later notes move right to the next free place of the row, else to the nearest free place left
+  of it; in a row without a free place the icon stays and overlaps. Dragged icons keep their
+  place. Only the first 300 notes of a page make room for each other (`Marks.roomNotes`).
 * **The icon** (16.4): drawn from `Core.Write.Annots.noteGlyph`, the one geometry of the saved
   appearance (`noteAp`) and the macOS app: a rounded square with its upper-right corner
   folded (fill the note colour, the fold `foldShade` = ¾ of it), outlined `#3b3b44`, two text
   lines. `Viewer.drawNoteIcon` maps every glyph point through the page transform (so on a
   rotated page the icon turns with the page, as the renderer turns the saved one) and draws
   the Bézier paths as Tk `-smooth raw` polygons (`glyphKnots`: knot, control, control, knot,
-  …; a straight segment gets control points equal to its ends). A note on text whose icon was
-  moved has a dashed leader line from the icon to its first quad (`Mark.iconMoved`,
-  `Viewer.leaderEnds`: between the facing edges).
+  …; a straight segment gets control points equal to its ends). The glyph is scaled to the
+  icon's side; its lines stay at least 1 pixel wide. The dashed outlines of all notes are drawn
+  before the icons, so none crosses an icon drawn on the canvas (the icon of a saved note that is
+  not a highlight's comment is part of the page image, so another note's outline can cross it). A
+  note on text whose icon was moved has a dashed leader line from the icon to its first quad
+  (`Mark.iconMoved`, `Viewer.leaderEnds`: between the facing edges).
 * **Moving notes** (16.4): pressing on a note icon and dragging moves the note. Past 4 pixels
   (`noteDragPx`) the note's canvas items follow the pointer under a move cursor (`fleur`;
   a saved note, drawn by the renderer, gets a canvas icon while dragged); on release
@@ -1020,16 +1035,24 @@ back from a file with its own id).
   16.4 a click away from a note in edit mode saves its edits too (decision 16.3, *Note editor
   modes* above).
   Deleting a note or its highlight also closes its popup.
+* **Text being typed when the document is saved or goes away.** Save, Save As… and Export
+  annotations… first take the text of a note in edit mode, as its Save button does, and of an
+  open text box (`Viewer.storeEdits`); a note that is only shown stays open. Open…, a dropped
+  file, Close and Quit commit the text box and close the note as a click away does
+  (`Viewer.settleEdits`), before the unsaved-changes question.
 * **Selecting, recolouring, deleting**: a click (press and release in place) on a mark selects
   it (icons before highlights, the newest first, except that a highlight wins over its comment
   on its quads (9.8); marks before links) and a note's click
   opens its popup (a press on a note icon that moves is a drag, above); a right click on a mark selects it, on empty paper deselects. A colour
-  entry recolours the selected highlight; **Delete**, Edit → Delete mark or the context menu's
-  Delete mark removes it (the note popup's Delete removes its note).
+  entry recolours the selected highlight; **Delete**, **BackSpace**, Edit → Delete mark or the
+  context menu's Delete mark removes it (the note popup's Delete button removes its note). While
+  a note's popup is open in view mode, Delete and BackSpace delete that note, typed in the popup
+  or in the main window; in edit mode they edit the text and delete no mark. No mark is selected
+  after a deletion, so a repeated key deletes nothing more. Undo brings the mark back.
 * Marks are stored in page space, so they follow zoom, rotation and page changes; a page's
   marks are drawn whenever it is shown.
 
-Not done here: free (drawn) highlights (undo: 10.7). Saving: next section (9.5c). The selected-mark outline
+Not done here: free (drawn) highlights. Saving: next section (9.5c). The selected-mark outline
 is drawn per quad (PDF.js outlines the union shape).
 
 | Key / mouse | Action |
@@ -1038,7 +1061,7 @@ is drawn per quad (PDF.js outlines the union shape).
 | click on a mark | select it (a note opens its popup, read-only) |
 | drag a note icon | move the note (16.4) |
 | double-click a note icon | open its popup in edit mode |
-| `Delete` | delete the selected mark |
+| `Delete`, `BackSpace` | delete the selected mark, or the note whose popup is open in view mode |
 | right button | menu: … Highlight ▸ colours, Add note…, Delete mark |
 
 ## Saving marks into the PDF (9.5c, 9.5g, 9.r2, 9.r6)
@@ -1119,11 +1142,12 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   with a text, `Store.commentOf`, 9.8) is written **into the highlight** as pdf.js does:
   `/Contents` + a `/Popup` annotation whose `/NM` is `leanpdf-mark-ID-popup-CID` (CID = the
   comment note's id, so it comes back with the same id). The popup's `/Rect` is the highlight's
-  rect, or (16.2) the comment's 14 × 14 icon box once its icon was dragged away
-  (`Write.Annots.Mark.popupRect`); read back, only such an icon-sized box other than the
+  rect, or (16.2) the comment's icon box (side 8 to 14) once its icon was dragged away
+  (`Write.Annots.Mark.popupRect`); read back, only a box of the icon's size other than the
   highlight's rect counts as a moved icon (`Marks.iconFromPopup`; other tools' popup windows,
   e.g. Acrobat's 180 × 120 in the margin, leave the icon at its default place). A note on text
-  keeps its `/QuadPoints` and its `/Rect` is its icon box, wherever the icon was dragged
+  keeps its `/QuadPoints` and its `/Rect` is its icon box, wherever the icon was dragged. A box
+  at one of the default places of earlier builds is not taken for a dragged icon
   (deviation D-006 in `SRC/DOC/deviations-from-spec.md`). Files saved by 9.5c builds, with the
   comment as a separate `/Text`, are still read; that `/Text` is removed and the comment moved
   into the highlight on the next save that touches the highlight or the note.
@@ -1178,10 +1202,10 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   (Ctrl+W, File → Close), Quit (File → Quit, Ctrl+Q, the window's close button
   `wm protocol . WM_DELETE_WINDOW`, and on macOS the application menu's Quit / Cmd+Q through
   `proc ::tk::mac::Quit`) — all quitting goes through the one Tcl proc `::leanpdf::quit` —,
-  and Open… (another file). Save saves (into the opened file without a second question, since
-  the prompt says so) and then goes on; Don't Save discards the marks and leaves the file untouched;
-  Cancel, or a Save that fails or is cancelled, keeps the document open (`Save.closeGoesOn`).
-  Nothing is ever saved without this answer.
+  and another file (Open…, or one dropped on the window). Save saves (into the opened file without a
+  second question, since the prompt says so) and then goes on; Don't Save discards the marks and
+  leaves the file untouched; Cancel, or a Save that fails or is cancelled, keeps the document open
+  (`Save.closeGoesOn`). Nothing is ever saved without this answer.
 * **Errors** (an encrypted document, refused by the writer until 9.5f; a document opened
   through the repair path; a failed check; a write error) appear in the status line as
   `cannot save to NAME: …` (a read-only file or folder: `cannot save: NAME is read-only…`; a
@@ -1207,24 +1231,29 @@ toolbar of `web/viewer.css` `.editorParamsToolbar`; nothing copied). Pure state 
 * **Add text.** A click on the page opens a text box: a Tk text widget in a canvas window
   (tag `ftedit`) with its upper-left corner at the click, Helvetica at font size × zoom in
   the chosen colour; typed keys stay in it (own bind tags). A click elsewhere, Escape, a tool
-  change, Save, Close or Quit commit it: a free-text mark (an empty box is dropped). A double
-  click on a text box opens it again with its text (emptying it deletes it). Unsaved text is
-  drawn as canvas text items with the first baseline where the appearance stream puts it.
+  change, Save, Save As…, Export annotations…, Open…, a dropped file, Close or Quit commit it: a
+  free-text mark (an empty box is dropped). A double click on a text box opens it again with its
+  text (emptying it deletes it). Unsaved text is drawn as canvas text items with the first baseline
+  where the appearance stream puts it.
 * **Draw.** Each press–drag–release draws a stroke (canvas line `inkcur`, points at least one
-  pixel apart, in page space). The strokes of one session — until Escape, the end of the
-  mode, or a stroke on another page — form one ink mark (PDF.js groups them in one editor).
+  pixel apart, in page space). The strokes of one session (until Escape or the end of the
+  mode) on one page with the same colour, thickness and opacity form one ink mark
+  (`Store.inkJoins`; PDF.js groups the strokes of a session in one editor). The pop-over sets the
+  pen for the next strokes only: it changes no existing drawing, keeps the selection and adds no
+  undo step. The next stroke after such a change starts a new mark. PDF.js applies the change to
+  the selected drawing instead (D-007 in `SRC/DOC/deviations-from-spec.md`).
   Unsaved drawings are canvas lines with round caps (opacity shown with a stipple).
 * **Select, move, edit, delete.** A press on a text box or drawing selects it (blue outline,
   the editor bubble with Delete) and dragging moves it (canvas items follow; on release
-  `Store.translate`); the pop-over's colour and sliders apply to the selected mark of the
-  mode's kind (as PDF.js applies parameters to the selected editor); Delete or the bubble's
-  Delete removes it. Saved ones are drawn by the renderer from their appearance streams, so
-  an edit of a saved one goes through the preview (9.5g) and Save supersedes its annotation
-  (W11). **Exception (task 9.r5):** a saved free text's appearance uses the non-embedded
-  standard-14 Helvetica, which the renderer paints only with a substitute font program (7.7,
-  `Shell/Fonts.lean`: URW base-35 or TeX Gyre files). Where none is found — macOS without
-  those fonts, the human's setup in the 2026-11-23 review — the reopened text box was
-  invisible until a double click opened its editor; now `drawMarks` draws saved free text on
+  `Store.translate`); the Add text pop-over's colour and size apply to the selected text box and
+  to an open one (as PDF.js applies parameters to the selected editor), the Draw pop-over to no
+  existing mark; Delete, BackSpace or the bubble's Delete removes it. Saved ones are drawn by the
+  renderer from their appearance streams, so an edit of a saved one goes through the preview (9.5g)
+  and Save supersedes its annotation (W11). **Exception (task 9.r5):** a saved free text's
+  appearance uses the non-embedded standard-14 Helvetica, which the renderer paints only with a
+  substitute font program (7.7, `Shell/Fonts.lean`: URW base-35 or TeX Gyre files). Where none is
+  found — macOS without those fonts, the human's setup in the 2026-11-23 review — the reopened text
+  box was invisible until a double click opened its editor; now `drawMarks` draws saved free text on
   the canvas like unsaved free text whenever `State.paintsHelvetica` is false (turned with the
   page rotation via Tk's `-angle`). Smoke: `m9-reopen` reports `screen-text` (red pixels in
   the text box on an X screenshot of the canvas, before any click) and `screen-after` (after
@@ -1473,16 +1502,44 @@ outline and name-tree cycles, every walk is bounded by the object count).
   `not followed`); leaving the link restores the status line. Overlapping links: the last
   one in `/Annots` order wins (it is painted on top). A **click** (press and release at the
   same point; a drag still selects text) on an internal link jumps.
-* **URI links are never opened.** A click opens a modal *External link* dialog that shows the
-  exact address in a read-only text widget (the address enters Tk as one `Tcl.quote`d word
-  and is inserted by variable substitution, never evaluated) with *Copy address* and *Cancel*
-  (default; Escape and closing the window cancel). Only *Copy address* puts it on the
-  clipboard. No browser is launched in this task. The address is shown as `Links.uriText`:
-  printable ASCII as written, every other byte (space, control characters, non-ASCII)
-  percent-encoded (`%20`, `%E2%80%AE`), so nothing in it can be invisible or reorder the
-  text (`Links.uriText_ascii` proves that the text `uriText` returns is printable ASCII; a URI
-  is 7-bit ASCII by §12.6.4.8, so a conforming address is shown unchanged — by the code and a
-  `#guard`, not a theorem: [safety.md](safety.md) §5, proof gap 14).
+* **External links are opened only after a confirmation.** A click on a link or an outline item
+  with a URI opens a modal *External link* dialog. It says that the author of the document chose
+  the address and that opening it hands it to the web browser, another program, which connects to
+  the internet. The exact address is in a read-only text widget (it enters Tk as one `Tcl.quote`d
+  word and is inserted by variable substitution, never evaluated). An address of more than 12
+  lines of 60 characters starts at its beginning, with a scroll bar and a line that gives its
+  length and says to scroll; the arrow, Page Up, Page Down, Home and End keys scroll it.
+  * Buttons: *Open in Browser*, *Copy Address* and *Cancel*. Cancel is the default and has the
+    focus. Return, keypad Enter, Escape and closing the window cancel wherever the focus is, so
+    only a click, or Tab and the space bar, opens the address.
+  * *Open in Browser* is there only for an address that starts with `http://` or `https://` (any
+    case), has something after it and holds only visible ASCII characters without a quotation mark
+    or backslash (`Links.openable`; `Links.openable_web`). For any other address (`mailto:`,
+    `file:`, …) the dialog says that it cannot be opened from here; it can still be copied.
+  * The address is shown as `Links.uriText`: printable ASCII as written, every other byte (space,
+    control characters, non-ASCII) percent-encoded (`%20`, `%E2%80%AE`), so nothing in it can be
+    invisible or reorder the text (`Links.uriText_ascii` proves that the text `uriText` returns is
+    printable ASCII; a URI is 7-bit ASCII by §12.6.4.8, so a conforming address is shown
+    unchanged — by the code and a `#guard`, not a theorem: [safety.md](safety.md) §5, proof
+    gap 14). This text is what is copied and opened.
+  * The status line then says `opened in the browser: …`, `cannot open the address: WHY`,
+    `copied the link address to the clipboard (not opened): …` or `external link not followed: …`;
+    an address of more than 120 characters is shortened there.
+* **How the address reaches the browser** (`Run.Tk.systemOpener`): as the one argument of
+  `/usr/bin/open` on macOS and of `xdg-open` on Linux, with no shell, and through `ShellExecuteW`
+  (the shim's `leanpdf_tk_shell_open`) on Windows. `xdg-open` is the first one in the absolute
+  folders of `PATH`, or in `/usr/local/bin`, `/usr/bin` and `/bin` when `PATH` names none. It is in
+  the package `xdg-utils`; without it the status line says so. On Linux and macOS the opener gets
+  the null device as its standard streams, `/` as its folder and a session of its own; started
+  from the Linux release archive, it does not get the archive's library variables. The viewer waits
+  for it at most 1 s (`Run.Tk.openerWaitMs`), so a failure after that is not reported.
+* **What is proved about it.** The primary spec `web_address_confirmed`: in the model of the
+  viewer's operations, an address goes to the browser only when the dialog for exactly that
+  address was answered *Open in Browser* earlier in the run, each answer allows at most one
+  opening, and the address starts with `http://` or `https://` and is visible ASCII. The monitor
+  refuses every other `Op.openUri`. That the dialog shows the address and that the browser gets it
+  unchanged rests on the interpreter, the shim and Tk, which are trusted. What the browser does
+  with the address, and the macOS app, are not covered.
 * **History**: every jump (link, outline item, Ctrl+G) records where the view was (page and
   scroll fractions) on a back stack and clears the forward stack, browser-style; **Alt+Left**
   / **Alt+Right** (and the *Back* / *Forward* buttons) move through it (at most 100 entries
@@ -1501,28 +1558,53 @@ outline and name-tree cycles, every walk is bounded by the object count).
 | click on a thumbnail; Up / Down + Return in the thumbnails | go to that page |
 | click on an outline item | go to its destination |
 | pointer over a link | hand cursor, target in the status line |
-| click on a link | internal: jump; URI: confirmation dialog (copy the address) |
+| click on a link | internal: jump; URI: *External link* dialog (open in the browser, copy, cancel) |
 | `Alt+Left` / `Alt+Right` | back / forward |
 | `Ctrl+G` | go to a page label or number |
 
-Not done: launching a browser (the address can only be copied), remote destinations
-(`/GoToR`), the `/XYZ` zoom, link borders/highlighting (`/H`), keyboard focus traversal of
-links. Continuous scrolling: see *View modes (9.3)*.
+Not done: remote destinations (`/GoToR`), the `/XYZ` zoom, link borders/highlighting (`/H`),
+keyboard focus traversal of links. Continuous scrolling: see *View modes (9.3)*.
+
+## Files dropped on the window
+
+Pure rules in `SRC/LEAN/CODE/LeanPdf/Shell/App/Drop.lean` (`Drop.choose`), carried out by
+`Viewer.openDropped`. On Linux/X11 and Windows a file is dropped anywhere on the window; on macOS
+the Tk window takes no drop. Files that macOS hands to the program (`::tk::mac::OpenDocument`)
+follow the same rules there; this has been tried only by calling that command.
+
+* **Which file opens**: the first one named `.pdf` (any case) that is not a folder; at most 100
+  of them are looked up. The status line then ends with `; opened NAME; N other files ignored` when
+  there were others, until another file is opened.
+* **Refused**, with the document, its marks and any text being typed left as they are:
+  `cannot open NAME: not a PDF file`, `cannot open NAME: it is a folder`, `NAME is already open`
+  (each with `; N other files ignored` when there were more), `nothing could be opened: no files on
+  this computer were dropped, or too many at once` (over 10,000 files or 4 MiB of names, or a
+  drag of web addresses) and, while a question, a file dialog, the External link dialog or the
+  About box is up, `cannot open a dropped file while a dialog is open`.
+* **An accepted file opens as from File → Open…**: text being typed is taken, then the
+  unsaved-changes question is asked (Cancel keeps the document).
+* **Permission**: each dropped file is a read-only grant (`Op.takeDrop`, source `drop`) that lasts
+  for the session, also for the files that were ignored. Save into a dropped file therefore asks
+  first, as for a file from the open dialog. The paths come from the shim, never from the program.
+* The shim speaks the window system's protocol: XDND on X11 (only `file:` addresses without a host
+  or with `localhost`), `WM_DROPFILES` on Windows. Drops from a real file manager have not been
+  tried yet; the smoke test uses drag sources of its own (case `28.15/28.16 dropped files`).
 
 ## Structure
 
 | File | Role |
 |---|---|
-| `SRC/NATIVE/c/tk_shim.c` | Tcl interpreter, Tk init, `::leanpdf::emit` → Lean callback, `Tk_PhotoPutBlock` from an RGBA `ByteArray`, event loop. Adapted from bib-lean's `c/tk_shim.c`. |
+| `SRC/NATIVE/c/tk_shim.c` | Tcl interpreter, Tk init, `::leanpdf::emit` → Lean callback, `Tk_PhotoPutBlock` from an RGBA `ByteArray`, event loop, files dropped on the window (XDND, `WM_DROPFILES`, `::tk::mac::OpenDocument`; a bounded queue), `ShellExecuteW` on Windows. Adapted from bib-lean's `c/tk_shim.c`. |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Shim.lean` | `@[extern]` bindings and the exported dispatcher `leanpdf_gui_dispatch`. Only the `viewer` executable may import it; since task 17.4b only the interpreter's Tk backend (`SRC/LEAN/CODE/LeanPdf/Shell/Run/Tk.lean`) calls them. |
-| `SRC/LEAN/CODE/LeanPdf/Shell/Run/Tk.lean` | The Tk backend of the interpreter (task 17.4b): `Run.Backend` filled from the shim (Tcl eval, photos, the emit handler, the event loop), the file and choice dialogs (`Op.askOpen`/`askSave`/`askChoice`, rendered by the viewer's `::leanpdf::ask*`/`choose` procs), `file writable` and the permission copy of an atomic write. An interpreter module: raw IO allowed. |
+| `SRC/LEAN/CODE/LeanPdf/Shell/Run/Tk.lean` | The Tk backend of the interpreter (task 17.4b): `Run.Backend` filled from the shim (Tcl eval, photos, the emit handler, the event loop), the file and choice dialogs (`Op.askOpen`/`askSave`/`askChoice`/`askUri`, rendered by the viewer's `::leanpdf::ask*`/`choose` procs), the paths of dropped files (`takeDrop`), the opener of a confirmed web address (`systemOpener`), `file writable` and the permission copy of an atomic write. An interpreter module: raw IO allowed. |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Ops.lean` | One-operation `App` helpers with the names of the `IO` functions they replace (`App.getRef`, `App.asTask`, `App.monoNanosNow`, …). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Tcl.lean`, `TclLemmas.lean` | Tcl scripts as data and the proof that `Tcl.quote` is injection-free (`parseWordStr_quote`, `parseScript_render`, …). Copied from bib-lean `BibLean/Gui/Tcl.lean` + `Tcl/Lemmas.lean`. Built by default (lib `LeanPdfApp`). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/View.lean` | Tk-free viewing logic with `#guard` checks: zoom modes/steps/cap, C2 re-anchoring (`reanchor`, `reanchor_self`), Tcl number parsing, wheel scrolling across pages (`wheelStep`, `wheelPages`, 9.2, 9.r1), view modes (9.3: spreads, paging by spread, page layout, visible and wanted pages, page at a point, scroll positions, fit box; theorems `mem_spreadPages`, `nextPage_spread`, `stack_pairwise`), the LRU page cache. |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Select.lean` | Tk-free selection and search logic with `#guard` checks: glyph cells in reading order (`cellsOf`, text equal to `Text.layout`'s), boxes, nearest glyph, drag range, word, copy text, highlight boxes, normalised search with hits mapped back to glyphs (`findAll_sound`). Lib `LeanPdfApp`. |
-| `SRC/LEAN/CODE/LeanPdf/Shell/App/Links.lean` | Tk-free navigation logic with `#guard` checks: PDF text strings, URI display (`uriText_ascii`), destinations and their positions, page links with URIs, topmost link at a point, outline entries and treeview parents, page-label display and Ctrl+G lookup, back/forward history (`History.back_push`). |
+| `SRC/LEAN/CODE/LeanPdf/Shell/App/Links.lean` | Tk-free navigation logic with `#guard` checks: PDF text strings, URI display (`uriText_ascii`), which addresses may be opened (`openable`, `openable_web`), destinations and their positions, page links with URIs, topmost link at a point, outline entries and treeview parents, page-label display and Ctrl+G lookup, back/forward history (`History.back_push`). |
+| `SRC/LEAN/CODE/LeanPdf/Shell/App/Drop.lean` | Tk-free rules for files dropped on the window, with `#guard` checks: the path of a queue entry (a plain path or a `file:` address), which file opens, the status texts. |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean` | Tk-free command and menubar model with `#guard` checks: commands (label, accelerator, script, enabled rule), menus, entry indices (task 9.1); mark commands, colour cascades and the context menu's mark entries (task 9.4). |
-| `SRC/LEAN/CODE/LeanPdf/Shell/App/Marks.lean` | Tk-free model of highlights and notes with `#guard` checks: PDF.js colours, marks with stable ids and `/NM` names, quads and `/QuadPoints`, note icon boxes, the store (add, remove, recolour, edit, restore), hit-testing, the multiply blend into the page image (task 9.4). |
+| `SRC/LEAN/CODE/LeanPdf/Shell/App/Marks.lean` | Tk-free model of highlights and notes with `#guard` checks: PDF.js colours, marks with stable ids and `/NM` names, quads and `/QuadPoints`, note icon boxes and their places (`endIcon`, `roomNotes`), which strokes join a drawing (`inkJoins`), the store (add, remove, recolour, edit, restore), hit-testing, the multiply blend into the page image (task 9.4). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Save.lean` | Tk-free save flow (task 9.5c) with `#guard` checks: marks → `Core.Write.Annots.Mark`, PDF dates, reading our marks back from a document, the read-back check, default target, atomic write. |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Bubble.lean` | Tk-free selection bubble and Highlight pop-over logic with `#guard` checks: bubble kinds and button layout after PDF.js (float bubble: Highlight and Add comment since 9.r4), placement at the selection's last point with clamping (`place_inside`), hit-testing, the colour picker, the pop-over layout and hits, thickness slider mapping, tool state (task 9.8). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Toolbar.lean` | Tk-free toolbar model after PDF.js with `#guard` checks: layout of the three groups, buttons and their enabled/visible rules, tools, overflow menu, all enabled-state targets, page-field text and parsing, zoom choices (labels, keys, Automatic Zoom rule) (task 9.7), the view-mode drop-down's choices (`ViewChoice`, theorems `ofModes_modes`, `modes_ofModes`; task 9.r4). |
@@ -1611,25 +1693,28 @@ session (`Worker.ClientApp`), the state reference (`newRef`; `IO.Ref State` as b
 `uiSetHandler`, which ends the startup phase; then the window, the file named on the command
 line (`cliGrant path false`), and `uiMainLoop`, whose callbacks are `safeHandle`. Files are
 touched only through **grants**: Open… and Import annotations… read the open dialog's answer
-(`askOpen`); Save As…, Export annotations… and Save attachment as… write the save dialog's
-answer (`askSave`, which also grants the name with the type's extension added); Save into the
-opened file needs the overwrite question (or the unsaved-changes prompt) answered through
-`askChoice` with the opened file's grant as target, which mints a `confirmed` writable grant
-kept for the session's later saves (`State.ownGrants`); the reopen after a save reads through
-the grant it wrote with. Writes are `writeFileAtomic` (temporary sibling, read-back,
-permissions kept, rename: one primitive, no delete in the trace); the changed-on-disk check
-reads the opened file's grant; metadata questions (`query`: exists, folder, writable, resolved
-name) name only granted paths and their folders. `file writable`/`file attributes` are no
-longer in the program's Tcl stream (they are the backend's `writable`/`copyMode`). Data words
-next to deeply scanned commands go through a variable: the window title (`setTitle`:
-`set ::leanpdf::title …`, then the constant `wm title . $::leanpdf::title`) and the clipboard
-text; a data word equal to a refused word (a copied word `open`) is sent as character codes to
-the constant proc `::leanpdf::setCodes` (`Viewer.setVar`). A data word equal to `open`, `file`,
-`exec`, `socket` or `send` as a plain argument of any other command is still refused by the
+(`askOpen`); a file dropped on the window is read through the grant of `takeDrop`; Save As…, Export
+annotations… and Save attachment as… write the save dialog's answer (`askSave`, which also grants
+the name with the type's extension added); Save into the opened file needs the overwrite question
+(or the unsaved-changes prompt) answered through `askChoice` with the opened file's grant as target,
+which mints a `confirmed` writable grant kept for the session's later saves (`State.ownGrants`); the
+reopen after a save reads through the grant it wrote with. Writes are `writeFileAtomic` (temporary
+sibling, read-back, permissions kept, rename: one primitive, no delete in the trace); the
+changed-on-disk check reads the opened file's grant; metadata questions (`query`: exists, folder,
+writable, resolved name) name only granted paths and their folders. `file writable`/`file
+attributes` are no longer in the program's Tcl stream (they are the backend's
+`writable`/`copyMode`). Data words next to deeply scanned commands go through a variable: the window
+title (`setTitle`: `set ::leanpdf::title …`, then the constant `wm title . $::leanpdf::title`) and
+the clipboard text; a data word equal to a refused word (a copied word `open`) is sent as character
+codes to the constant proc `::leanpdf::setCodes` (`Viewer.setVar`). A data word equal to `open`,
+`file`, `exec`, `socket` or `send` as a plain argument of any other command is still refused by the
 monitor: the event's handler shows the refusal in the status line. Outline titles are not
 affected: they are sent with a trailing newline, so the word is `open\n`. Clock, randomness (the IV seed: `randomBytes`), environment (the fixed `EnvKey` set),
 tasks (`fork`/`await`/`poll`) and promises (`newPromise`/`resolve`, added for the worker
-session) are ops too; the PDF date of a save comes from Tcl's `clock seconds`.
+session) are ops too. A web address goes to the browser through `openUri` (capability `browser`),
+which the monitor allows once for each answer *Open in Browser* of `askUri` with the same address
+(*Outline, links, history, page labels* above). The PDF date of a save comes from Tcl's
+`clock seconds`.
 
 **Files touched** (task 17.8, Plan.md §6 "Phase 17 — Capability theorems"). Help → Files
 touched… opens the window `.files`: every file the viewer has read, written or asked about since
@@ -1660,7 +1745,9 @@ constructor, as bib-lean does; on Linux Lean's `main` keeps its large-stack thre
 
 **Linux linking.** Lean links with its own clang/ld.lld and sysroot; the lakefile appends the
 system library directories as `-Wl,-L…` (searched after the toolchain's) plus
-`-Wl,--allow-shlib-undefined` so the system Tk links (pattern from bib-lean's lakefile).
+`-Wl,--allow-shlib-undefined` so the system Tk links (pattern from bib-lean's lakefile). It also
+adds `-lX11`: the shim calls Xlib itself for dropped files. On Windows it adds `-lshell32` for
+dropped files and for `ShellExecuteW`.
 
 ## Smoke test
 
@@ -1679,13 +1766,15 @@ and `LEANPDF_WORKER_DEADLINE_MS` (`Smoke.hooksOfEnv`). The C shim's test options
 under `LEANPDF_VIEWER_DRIVE=1`; on macOS the background mode, `LEANPDF_VIEWER_SMOKE` without
 `LEANPDF_SMOKE_FOREGROUND=1`, and `LEANPDF_SMOKE_TRACE_ACTIVATION`) are read by `viewer-test`
 too and handed to the shim before Tk starts (`Smoke.shimOptionsOfEnv`,
-`leanpdf_tk_test_options`, task 17.6): the shim itself reads no environment. Why: Phase 17's capability claims are about the shipped binary, which
-therefore must not contain a process spawn, a Tk `send` hook or a test-only environment read.
-`lake build viewer-test` builds it; `SRC/TOOLS/viewer-smoke.sh`, `SRC/TOOLS/interleave.sh` and
-`SRC/TOOLS/viewer-corpus.sh` run it (every smoke case drives the window through the smoke steps),
-and smoke case `17.4a shipped viewer` checks the shipped `viewer` from outside: none of those
-variable names in its binary (task 17.6: on macOS too, and neither the background-mode
-variables), none in its usage text, and under `LEANPDF_VIEWER_SMOKE` it
+`leanpdf_tk_test_options`, task 17.6): the shim itself reads no environment. `viewer-test` never
+starts a browser: a confirmed web address goes to the program named by `LEANPDF_SMOKE_OPENER`, and
+nowhere without it (`Smoke.standIn`). Why: Phase 17's capability claims are about the shipped
+binary, which therefore must not contain a process spawn, a Tk `send` hook or a test-only
+environment read. `lake build viewer-test` builds it; `SRC/TOOLS/viewer-smoke.sh`,
+`SRC/TOOLS/interleave.sh` and `SRC/TOOLS/viewer-corpus.sh` run it (every smoke case drives the
+window through the smoke steps), and smoke case `17.4a shipped viewer` checks the shipped `viewer`
+from outside: none of those variable names in its binary (task 17.6: on macOS too, and neither the
+background-mode variables), none in its usage text, and under `LEANPDF_VIEWER_SMOKE` it
 runs no step and keeps running.
 
 **Smoke steps and the monitor** (task 17.4b). `viewer-test` runs the same `Viewer.program`
@@ -1742,8 +1831,8 @@ it checks: the outline panel opens with the three titles and depths; the title s
 `page i (1/3)`; hovering the internal link gives the hand cursor and `go to page 1 (3/3)`; a
 click jumps to page 3; Alt+Left, Alt+Right, Alt+Left go to pages 1, 3, 1; hovering the URI
 link shows the exact address; a click opens the dialog, whose text widget holds exactly the
-address (read just before the dialog confirms itself), and the clipboard then holds exactly
-the address; clicking `Section` goes to page 2; at 200 % clicking `Chapter` goes to page 3
+address (read just before the dialog presses its own *Copy Address*), and the clipboard then holds
+exactly the address; clicking `Section` goes to page 2; at 200 % clicking `Chapter` goes to page 3
 with the window top at y = 400 (yview within 0.45–0.53); Ctrl+G `ii` → page 2, `1` → page 3
 (label before number), `nope` → error; F9 hides the panel.
 
@@ -1844,7 +1933,10 @@ a copy of that file deletes the whole-page highlight and the `safe` highlight, r
 a note's text, saves into the opened file (answered Overwrite; 4 marks, comment restored with its id, its icon
 drawn), then a third revision on top (blue, comment deleted: 3 marks); the script checks
 `qpdf --check`, the byte prefixes, no duplicate ids, and that `mutool draw` shows `world`
-green (then blue) and no tint in the box of `safe`. The `encrypted` run (RC4 fixture) saves a
+green (then blue) and no tint in the box of `safe`. It then checks the note icons (`noteIcons`,
+`earlyIcons`) on lines of 18, 12 and 9 points: their place and side at two zooms, two notes that
+end at one place, a click on each icon, and the reopened file; and files with the icon places of
+earlier builds and with a dragged icon. The `encrypted` run (RC4 fixture) saves a
 note: until 9.5f the status line shows the writer's refusal before any question and the file
 stays byte for byte unchanged.
 
@@ -1855,9 +1947,12 @@ commits; the pop-over's red swatch and size slider (20) restyle it; Draw in blue
 4: two strokes form one drawing; Ctrl+S (Overwrite) writes into and reopens `text.pdf` (both read
 back exactly; text pixels and a blue stroke pixel from the renderer); the text box dragged 50
 units right and saved; Delete and the drawing's bubble Delete remove both, saved (none left,
-white paper). The script checks `qpdf --check`, the byte prefixes, and that `mutool draw`
-shows the red text and the blue strokes. The variant `editors-shot` sets up a text box, a
-drawing and the open Draw pop-over and stays up 20 s for a screenshot.
+white paper). Then the pen: a change of colour, thickness or opacity in the Draw pop-over changes
+no drawing, keeps the selection and adds no undo step, and the next stroke is a mark of its own;
+strokes with unchanged settings join one drawing; also after Draw off and on, with an older drawing
+selected and with drawings saved in the file. The script checks `qpdf --check`, the byte prefixes,
+and that `mutool draw` shows the red text and the blue strokes. The variant `editors-shot` sets up a
+text box, a drawing and the open Draw pop-over and stays up 20 s for a screenshot.
 
 XFDF (9.11) runs in the variant `xfdf` (`Viewer.Smoke.smokeXfdf`) on a copy of the text PDF: a
 highlight on `world` with a comment and a note at (300, 400); File → Export annotations…
@@ -1929,7 +2024,7 @@ push (none in the continuous modes), and without a step longer than one event pl
 carried push. Every line is written when it is known, and each burst's trace is appended
 after the burst, and the viewer prints `wheelflow-progress:` lines (ms since start, mode,
 burst summary) on stdout, flushed. Each burst stops after 300 motionless events
-(`stopped=stall`, an event type the platform drops) or 8 s (`stopped=time`), and the run stops
+(`stopped=stall`, an event type the platform drops) or 20 s (`stopped=time`), and the run stops
 with an `error:` line after 140 s (script timeout 150 s for this case). A failed run shows the
 lines it wrote and the end of its trace. Each file exercises ten bursts across five modes.
 
@@ -2062,6 +2157,9 @@ Closing a saved empty note marks the document changed. Removing an empty comment
 keeps its highlight. The test also covers whitespace and stale close events after
 deletion. The `dismiss` case checks a click away and Escape in the main window.
 The `note-cancel` suite reads back saved PDFs and exported XFDF for both kinds of close.
+The `undo` case also types Delete and Backspace with a note's popup open: in view mode, in the
+popup or in the main window, they delete that note and nothing else, also when the key repeats; in
+edit mode, in the page field and in a text box they edit the text.
 
 The `notemove` case (16.4, `Viewer.smokeNoteMove`, case 16.4) runs on a copy of the text PDF.
 Editor modes: a new note (context menu) opens in edit (text state `normal`, packed buttons
@@ -2134,6 +2232,24 @@ creates nothing. The shell then checks that no `*.tmp` file is left. Disk full w
 by hand (a 16 KiB tmpfs: `cannot save to f.pdf: resource exhausted (… no space left on
 device)`, the title keeps `* `, Quit → Save stays open with `quitting cancelled`, no
 temporary file); `ulimit -f` cannot simulate it (SIGXFSZ kills the process).
+
+The `drop` case (`LEANPDF_VIEWER_SMOKE_MODE=drop`, `Viewer.Smoke.smokeDrop`, script case
+`28.15/28.16 dropped files`) writes `ok NAME` or `FAIL NAME: DETAIL` per check into `drop.txt`. It
+checks the shim's queue through a test hook (paths, address lists, the bounds, a new drop replacing
+the old one), which file opens, the refusals with their words, the unsaved-changes question, text
+being typed in a text box or a note (also for Open…, Close, Quit, Save, Save As… and the export),
+and drops while a dialog is up. On X11 a second program (`SRC/TOOLS/xdnd-source.py`) then makes real
+XDND drags; on Windows `SRC/TOOLS/wm-dropfiles.py`, run by `SRC/TOOLS/viewer-smoke-windows.sh`,
+posts real `WM_DROPFILES` messages. No run uses a file manager.
+
+The `links` case (`LEANPDF_VIEWER_SMOKE_MODE=links`, `Viewer.Smoke.smokeLinks`, script case
+`28.18 external links`; also on Windows) clicks links and an outline item of a document it makes.
+It checks the dialog's text, buttons and default, that Cancel, Return, Escape, closing and Copy
+Address open nothing, that Open in Browser starts the opener once with exactly the address shown, an
+address of 5,000 characters, and an opener that fails, is missing or keeps running. **No test opens
+a real browser**: `viewer-test` starts only the stand-in that `LEANPDF_SMOKE_OPENER` names. So
+`/usr/bin/open`, `xdg-open` and `ShellExecuteW` are not started by any test, and the look of the
+dialog has not been checked by a person yet.
 
 ### Smoke test on macOS (10.11)
 

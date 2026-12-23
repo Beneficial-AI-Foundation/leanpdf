@@ -275,7 +275,8 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_marks_note_close` | Pass `LEANPDF_NOTE_CANCEL` to discard a new draft or `LEANPDF_NOTE_AWAY` to keep nonblank draft text. Both preserve stored text. |
 | `leanpdf_marks_note_event` / `leanpdf_free_note_step` | One step of the note editor (`Note.step`, 16.5): an event (`LEANPDF_NOTE_EV_*`: open, double click, Edit, Return, Save, ⌘Return, Escape, Cancel, click away, close, Delete, changed) with the editor's text in; the new mode and the effects (save, delete, reload, newline, close, open, raise, view, edit) out, which the caller carries out in order. The store keeps the mode; its marks are not changed |
 | `leanpdf_marks_note_mode` | The note editor's mode (closed, view, edit) and the note it shows |
-| `leanpdf_marks_note_glyph` / `leanpdf_free_note_glyph` | The note icon's geometry (`Core.Write.Annots.noteGlyph`, 16.5): its side (14), outline and line widths, ink colour, fold shade, and the body, fold and text lines as path texts (`M`, `L`, `C`, `Z`, y up) |
+| `leanpdf_marks_note_glyph` / `leanpdf_free_note_glyph` | The note icon's geometry (`Core.Write.Annots.noteGlyph`, 16.5): the side of the glyph's own box (14; an icon is drawn scaled to its note's rectangle), outline and line widths, ink colour, fold shade, and the body, fold and text lines as path texts (`M`, `L`, `C`, `Z`, y up) |
+| `leanpdf_marks_ink_joins` | Whether a new stroke joins a drawing (`Store.inkJoins`): an ink mark of the same page, not saved in the file, with the pen's thickness, opacity and colour |
 | `leanpdf_marks_add_highlight` / `_add_note` / `_add_comment` / `_add_free_text` / `_add_ink` / `_add_stroke` | Add a mark (each one undo step; a comment reuses a highlight's existing note; a stroke joins a drawing) |
 | `leanpdf_marks_set_text` / `_recolor` / `_set_rgb` / `_set_size` / `_set_opacity` / `_translate` | Edit a mark; `merge` joins the current slider drag's undo step |
 | `leanpdf_marks_move_note` | Move a note by the distance its icon was dragged (`Store.moveNote`, 16.5): a point note its point, a note on text only its icon (its quads and its highlight stay); dropped back on the default place it is unmoved again; `merge` after a `seal` on the press makes the drag one undo step |
@@ -330,6 +331,7 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_select_over_text` | Whether a point lies in a glyph box (the cursor's text test) |
 | `leanpdf_select_link_at` | The topmost link containing a point (`Links.linkAt`); -1 none |
 | `leanpdf_select_link_describe` | A link's status text (`Links.describe`) |
+| `leanpdf_select_link_openable` | Whether an external address may be opened in the web browser (`Links.openable`: `http` or `https`, printable ASCII, no quotation mark or backslash) |
 | `leanpdf_select_allowance_start` / `leanpdf_select_allowance_spend` | A search's work allowance (`Budget.Allowance`: 400 pages, 60 s); spend one page, -1 when used up |
 | `leanpdf_select_free_box_list` / `_copy_result` / `_hit_list` | Free a result (NULL allowed) |
 
@@ -378,18 +380,19 @@ none pending since 11.3e2).
 | File | Role (from its header comment) |
 |---|---|
 | `main.swift` | Entry point: `LeanPdf [--] [FILE.pdf]` (an argument that begins with `-` is a file when that file exists, and every argument after `--` is a file; other `-Name value` pairs are AppKit's); in the test build only (`-D LEANPDF_TEST_MODES`, see Build), also the headless self-test when `LEANPDF_MACOS_SELFTEST=DIR` is set and the scripted session when `LEANPDF_MACOS_SESSION=SCRIPT` is set |
-| `AppDelegate.swift` | Application life cycle: menubar, the document window, files from Finder and `open -a`, About and Quit; the unsaved-marks question before quitting and before opening another file |
+| `AppDelegate.swift` | Application life cycle: menubar, the document window, files from Finder, the Dock icon and `open -a`, About and Quit; the unsaved-marks question before quitting and before opening another file |
 | `ChromeTables.swift` | Swift copies of the exported chrome tables (every C struct copied into Swift values and freed at once) |
 | `Commands.swift` | Which exported commands this shell implements (all since 11.3e2) |
 | `CoreBridge.swift` | Start-up of the C API and small conversions |
 | `Document.swift` | An open PDF over the C API v2 (a `leanpdf_document` reference, released with the object): exact page geometry, open settings, page labels |
 | `DocumentToolbar.swift` | The unified toolbar built from the exported toolbar table (SF Symbols, the Tk bar's order) |
 | `DocumentWindowController.swift` | The document window: toolbar, split view with sidebar and page area, command routing and enabled states, zoom and rotation commands, view modes, page field, back/forward, open settings, subtitle, titlebar flags, Copy / Find, the sidebar and full screen, Save / Save As / XFDF and the unsaved-marks question |
+| `FileDrop.swift` | Files dropped on the document window: which file opens, the refusals, the window as the drag's destination, the text view that takes no file as text |
 | `FilesTouched.swift` | The Files Touched window (Window → Files Touched, task 17.8): the Swift-side log of every file the app opened, saved, exported or imported |
 | `FindController.swift` | Find, Find Next / Previous and highlight-all on the page view |
 | `FullScreen.swift` | Native full screen with the trusted file-identity line |
 | `KeyEquivalents.swift` | Neutral keys (Menu.lean's key table) to AppKit key equivalents |
-| `LinkController.swift` | Following links on the page view; the external-link sheet (Copy Address / Cancel) |
+| `LinkController.swift` | Following links on the page view; the External link sheet (Open in Browser / Copy Address / Cancel); `WebOpener.open`, the app's only call that opens an address |
 | `MainMenu.swift` | The menubar built from the exported menu table |
 | `MarksController.swift` | Marks on the page view: the tools, highlights and notes, free text and drawings, selecting, moving, recolouring and deleting marks, undo/redo, the selection bubble and Escape |
 | `MarksModel.swift` | The marks store of one document over `leanpdf_marks.h`, created from the document's bytes |
@@ -407,6 +410,7 @@ none pending since 11.3e2).
 | `SelfTestMarks.swift` | The self-test's checks of 11.3e1 (marks on the page) |
 | `SelfTestSave.swift` | The self-test's checks of 11.3e2 and 11.3f (Save, XFDF, the preview and the thumbnails following it) |
 | `SelfTestCutPaste.swift` | The self-test's checks of 11.6a (page field width, ⌘X / ⌘V of marks, the highlighter cursor, sliding jumps) |
+| `SelfTestLinks.swift` | The self-test's checks of the External link sheet; the recorder that stands in for the browser |
 | `Sheets.swift` | Open and save panels and alerts as document-modal sheets |
 | `SidebarViewController.swift` | The sidebar item with its four panels and the switcher; wires them to the page view |
 | `SidebarModel.swift` | The sidebar's rules through the C API |
@@ -425,6 +429,12 @@ Swift sees the C API through `module.modulemap`: one Clang module, `LeanPdfC`, m
 
 ## Viewing (11.3c1, 11.3c2)
 
+* **Page area**: the part of the window beside the sidebar. On macOS 26 the sidebar floats over the
+  page view, so its glass shows the page behind it, but the pages are laid out, centred, fitted and
+  scrolled in the area right of it: at every zoom both edges of a page can be scrolled into view
+  there. Showing, hiding or resizing the sidebar lays the pages out once, shortly after the change.
+* **Scrolling**: a trackpad gesture moves both axes, so also diagonally. A page that fits the
+  width of the area stays centred.
 * **Zoom**: Zoom In / Out step through `View.stepInZ` / `stepOutZ` on the effective, quantised
   zoom; the toolbar's zoom drop-down offers the `ZoomChoice` presets (Automatic Zoom, Actual
   Size, Page Fit, Page Width, percentages). Every zoom or rotation change notes the page point
@@ -476,10 +486,22 @@ Swift sees the C API through `module.modulemap`: one Clang module, `LeanPdfC`, m
   60 s); highlight-all draws every hit on the visible pages in yellow and the current one in
   orange.
 * **Links**: a click in place follows the link under it (`Links.linkAt`): a destination in the
-  document is a jump recorded in the history; **an external URI is never opened** — a
-  document-modal sheet shows the exact address with **Copy Address** and **Cancel** (Copy Address
-  only puts it on the clipboard); any other action (Launch, GoToR, JavaScript, an unknown
-  destination) is described in the pill and not followed. The app makes no `NSWorkspace` call.
+  document is a jump recorded in the history. **An external address is opened only after a
+  confirmation**: a document-modal sheet, *External link*, shows the exact address with **Open in
+  Browser**, **Copy Address** and **Cancel**, with the same words and status texts as the Tk viewer
+  (`SRC/DOC/viewer.md`, "Outline, links, history, page labels"). Cancel is the default; Return,
+  keypad Enter, Escape and ⌘. cancel. Open in Browser is there only when the core calls the address
+  openable (`leanpdf_select_link_openable`: `http` or `https`, visible ASCII, no quotation mark or
+  backslash). Any other action (Launch, GoToR, JavaScript, an unknown destination) is described in
+  the pill and not followed.
+  * macOS would rewrite some addresses, for example one with `[`, `|`, `^` or a `%` without two
+    hexadecimal digits. The browser would then get another text than the one confirmed, so the app
+    does not open them: `cannot open the address: macOS would change its text (…)`. The Tk viewer
+    opens such an address as it is.
+  * The primary spec `web_address_confirmed` is about the Tk viewer's model and does not cover
+    this app. Here `build.sh` checks that the sources hold one opening call (`WebOpener.open`; see
+    Build), and the self-test and the smoke session check that only the button leads to it. No test
+    opens a real browser: the test build is compiled without the call.
 * **Cursor**: `Toolbar.cursorFor` over what lies under the pointer (text, link, mark). With the
   Highlight tool (11.6a) the page shows a highlighter cursor (the SF Symbol `highlighter`, black
   with a white outline, hot spot at the tip) where the rule gives the I-beam or the arrow; links
@@ -517,7 +539,7 @@ FullScreen keep it closed); the toggle reopens the last panel chosen while the d
   the pages (11.3f, as Tk's `State.view`); marks not yet saved are drawn only on the page view
   (as in Tk).
 * **Outline**: an `NSOutlineView` tree (`Sidebar.rows`, `initialOpen`); a click activates the
-  destination (a jump in the history; an external address goes to the same Copy Address sheet).
+  destination (a jump in the history; an external address goes to the same External link sheet).
 * **Attachments**: listed without decoding (name, the size known without decoding, a tooltip with
   description, type, dates, page, problem). Save Attachment As… (double-click, Return, the context
   menu) decodes, then asks with an `NSSavePanel` and refuses `Attach.targetProblem`'s targets.
@@ -545,22 +567,28 @@ it. A document's `/PageMode /FullScreen` enters full screen on open with the not
   colour, font size, thickness and opacity; Escape closes the topmost transient and keeps the tool
   (`leanpdf_marks_escape_closes`).
 * **Bubble**: after a selection a floating bar (glass on macOS 26, a material before) offers the
-  five highlight colours and Comment (plus Copy, a native addition); on a selected highlight the
+  five highlight colours and Comment; on a selected highlight the
   edit bubble offers its colour (the picker), Comment and Delete. Placement is `Bubble.place`.
+  Copy is ⌘C, Edit → Copy and the first entry of the page's context menu (enabled with a selection).
 * **Notes**: Add comment anchors by `Marks.noteAnchor` (the clicked point, or the selection's
   quads). The C API supplies the rectangle used for drawing, clicks and editor placement.
-  Point notes stay at their point. Selection notes and highlight comments sit 4 page units
-  inside the right edge, moving down to avoid other icons or up if space runs out below (D26,
-  issue #11); a note on text whose icon the reader dragged (16.5) keeps the place it was
-  dropped at. Older saved selection notes keep their stored rectangle until resaved.
-  **The icon** (16.5) is the rounded sticky note of Decisions 16.1(b): 14 × 14 page
-  units, a rounded square in the note's colour with its upper-right corner folded (the fold in
-  the colour times the fold shade), outlined `#3b3b44`, two dark text lines. `NoteIcon` parses
-  the paths of `leanpdf_marks_note_glyph` into `NSBezierPath`s (no second copy of the
+  Point notes stay at their point. The icon of a note on text, a highlight's comment included, sits
+  at the end of the text: 1 page unit right of its last box and centred on it, with a side of 4/5 of
+  that box's height, at least 8 and at most 14 units (deviation D-006 in
+  `SRC/DOC/deviations-from-spec.md`). Icons that would overlap move to the next free place of
+  the row, for at most 300 notes of a page. A note whose icon the reader dragged (16.5) keeps the
+  place it was dropped at. The saved icon of an earlier build keeps its stored rectangle until the
+  note is saved again.
+  **The icon** (16.5) is the rounded sticky note of Decisions 16.1(b), 14 × 14 page
+  units for a point note: a rounded square in the note's colour with its upper-right corner folded
+  (the fold in the colour times the fold shade), outlined `#3b3b44`, two dark text lines. `NoteIcon`
+  parses the paths of `leanpdf_marks_note_glyph` into `NSBezierPath`s (no second copy of the
   geometry in Swift), so it matches the Tk icon and the saved appearance the renderer paints
   for saved notes; a comment's icon is always drawn by the view, in the rectangle the C API
-  gives. A note on text shows its quads dashed and, once its icon was moved, a dashed leader
-  line from the first quad to the icon.
+  gives. The glyph is scaled to that rectangle, and all dashed lines are drawn before the icons. An
+  unsaved highlight made after a note is still multiplied over that note's icon and dashed lines
+  until it is saved. A note on text shows its quads dashed and, once its icon was moved, a dashed
+  leader line from the first quad to the icon.
   **Moving** (16.5): a press on a note's icon (`noteIconAt`: the icon box only; a press on its
   quads still selects text) seals the history; past `TextController.clickSlop` the icon (with
   its leader line) follows the pointer, and on release `leanpdf_marks_move_note` moves the note
@@ -583,9 +611,13 @@ it. A document's `/PageMode /FullScreen` enters full screen on open with the not
   note's own icon is no click away (16.c2, `keepsNote`); a double click on a note's icon opens
   it in edit.
 * **Edit**: a click on a mark selects it; free text and drawings move by dragging; a double click
-  edits a text box in place (Escape or a click elsewhere commits); a drawing session's strokes are
-  one mark; a slider drag is one undo step. Delete removes the selected mark (a highlight's comment
-  goes with it). Undo / Redo (⌘Z / ⇧⌘Z) step the store's history.
+  edits a text box in place (Escape or a click elsewhere commits). The strokes of a drawing session
+  on one page with the same colour, thickness and opacity are one mark. The Draw pop-over sets the
+  pen for the next strokes only and changes no existing drawing (deviation D-007); the Add text
+  pop-over applies to the selected or open text box, and a drag of its size slider is one undo step.
+  Both delete keys, ⌫ and fn+⌫, remove the selected mark (a highlight's comment goes with it); with
+  a note open read-only they remove that note, and in a text they edit it. A held key deletes one
+  mark only. Undo / Redo (⌘Z / ⇧⌘Z) step the store's history.
 * Saved marks are painted by the renderer; new ones are drawn by the page view over it.
 
 ## Save, Save As, XFDF (11.3e2)
@@ -603,17 +635,41 @@ marks asks Save / Don't Save / Cancel (a failed save aborts the close). Import X
 not already present (one undo step; a refused file changes nothing); Export XFDF writes
 `STEM.xfdf`. Output is capped at `leanpdf_marks_output_ceiling` (half of it for an export).
 
+What is being typed is not lost. Save, Save As… and Export first take the text of an open text box
+and of a note being edited (`storeEdits`); a note that is only shown stays open. Open, a dropped
+file, closing the window and quitting commit the text box and close the note as a click away does
+(`settleEdits`), before the unsaved-marks question.
+
+## Files dropped on the window
+
+A PDF dropped anywhere on the document window opens there: on the page area, the sidebar, the
+toolbar or a text field. The rules and words are the Tk viewer's (`SRC/DOC/viewer.md`, "Files
+dropped on the window"): the first file named `.pdf` (any case) that is no folder opens, after the
+unsaved-marks question, and the pill names it and counts the files that were ignored. The rules are
+Swift code here (`FileDrop.choose`). What differs:
+
+* A drag that would open nothing is refused while it is over the window, and the pill says why
+  (`cannot open NAME: not a PDF file`), because AppKit sends no drop for a refused drag. Over 10,000
+  files: `cannot open N files at once`.
+* While a sheet or dialog is up, a drag is refused without a message. A file dropped on the
+  note's pop-over is refused too.
+* Files from Finder, the Dock icon and `open -a` follow the same rules, except that a file without a
+  `.pdf` name opens when there is no other, and an open sheet does not refuse them.
+
+The self-test and the smoke session call the window's dragging methods with a stand-in for the drag.
+Real drops from Finder have not been tried yet.
+
 ## Files Touched (17.8)
 
 Window → Files Touched lists every file the app touched since it started, in order, with the time
 and what was done: **opened** (recorded in `Document.init(url:)`, which every way of opening goes
-through: the open panel, drag and drop, Open Recent, the command line, the reopen after a save),
-**saved** (`SaveController.writeAtomic`: Save, Save As…), **exported** (the same write for Export
-Annotations…), **imported** (the read of an XFDF file) and **attachment saved** (Save attachment
-as…). It is a **Swift-side record, checked by tests, not proven** (ledger Decisions 17.1 §9).
-The Tk viewer's Files touched… panel shows the Lean reference monitor's log, proven equal to the
-trace's file operations (`Effect.filesTouched_eq_fsOps`); AppKit's file I/O is not Lean code, so
-here the log is whatever the Swift code records at those call sites. The self-test
+through: the open panel, a dropped file, Finder and the Dock icon, the command line, the reopen
+after a save), **saved** (`SaveController.writeAtomic`: Save, Save As…), **exported** (the same
+write for Export Annotations…), **imported** (the read of an XFDF file) and **attachment saved**
+(Save attachment as…). It is a **Swift-side record, checked by tests, not proven** (ledger Decisions
+17.1 §9). The Tk viewer's Files touched… panel shows the Lean reference monitor's log, proven equal
+to the trace's file operations (`Effect.filesTouched_eq_fsOps`); AppKit's file I/O is not Lean code,
+so here the log is whatever the Swift code records at those call sites. The self-test
 (`SelfTestSave.swift`, run in CI by `SRC/NATIVE/macos/selftest.sh`) checks that an open, a save, an XFDF
 export and an XFDF import appear in it; an attachment save is recorded but not checked. Nothing
 checks that the log is complete: a file access added elsewhere in the Swift code would not be
@@ -678,7 +734,14 @@ After linking, `build.sh` scans the shipped binary (`leanpdf-mac` and
 name (`SelfTest…`, `SmokeSession`, `ScriptedDialogs`) or test-mode variable name
 (`LEANPDF_MACOS_SELFTEST`, `LEANPDF_MACOS_SESSION…`, `LEANPDF_SESSION_IN`) appears. The same scan
 must find them in `test/leanpdf-mac`, so a scan that cannot see such names fails instead of
-passing. The Swift sources are compiled twice (about as long again as one app build).
+passing.
+
+`build.sh` also checks that the app can open an address in one place only. It fails when the Swift
+sources use `NSWorkspace` or Launch Services anywhere but in the one call of `WebOpener.open`
+(`LinkController.swift`), apart from two uses that open nothing (the Reduce motion setting and the
+call's empty configuration), and it tests itself with planted uses. The opening call's selector must
+be in the shipped binary and must not be in the test binary. This is a check of the source text, not
+a proof. The Swift sources are compiled twice (about as long again as one app build).
 
 Scripts never launch the app.
 
@@ -742,7 +805,14 @@ pages 1 to 10 at 2x, the real scroll view and page canvas at 1x and 2x backing, 
   redo, a second paste, the text on a private pasteboard, the Edit items), the highlighter
   cursor, and sliding jumps (a page jump and an outline click on a generated five-page file pass
   through intermediate positions and end exactly where the immediate jump lands; the Reduce
-  motion rule).
+  motion rule);
+* `SelfTestLinks.swift`: the External link sheet on a generated file (its text, buttons and
+  default, every way out of it, long addresses, addresses that may not be opened or that macOS would
+  change, an outline item, a failure), with a recorder in place of the browser.
+
+The same files also check the page area beside the sidebar at several zooms, diagonal wheel events,
+files dropped on the window, text being typed when the document is saved or closed, the pen, the
+delete keys, Copy in the page's context menu, and the place, size and drawing of note icons.
 
 It writes PNGs and `timings.txt` to DIR, prints `failures: N` and exits 0 when `N` is 0.
 

@@ -305,7 +305,7 @@ the shell. The other two roots bring in the shell modules used by the guarantees
 imports the corresponding `LeanPdfProof.ForHumans` modules. Each proof refers to the
 existing theorem in the code or proof library.
 
-In particular, these 13 of the 42 primary specs in [specs.csv](../../specs.csv)
+In particular, these 14 of the 43 primary specs in [specs.csv](../../specs.csv)
 depend on shell theorems.
 
 | Module under `LeanPdf.Shell` | Names in the specification library |
@@ -313,7 +313,7 @@ depend on shell theorems.
 | `App.Links` | `uriText_ascii` |
 | `App.Select` | `findAll_sound` |
 | `App.Marks` | `undo_redo`, `redo_undo` |
-| `Effect` | `no_network`, `no_camera`, `no_microphone`, `fs_ops_user_justified`, `cliGrant_named`, `fs_ops_covered`, `filesTouched_eq_fsOps`, `tclStream_safe` |
+| `Effect` | `no_network`, `no_camera`, `no_microphone`, `fs_ops_user_justified`, `cliGrant_named`, `fs_ops_covered`, `filesTouched_eq_fsOps`, `tclStream_safe`, `web_address_confirmed` |
 | `Worker.Serve` | `worker_ops_stdio_only` |
 
 The same import path reaches `App.Budget.Pool.used_le_ceiling` through the secondary

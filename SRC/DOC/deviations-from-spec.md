@@ -163,22 +163,32 @@ entry is a bug in the comparator.
      page, away from the `/QuadPoints`. Other readers show the icon at the `/Rect` (pdf.js
      4.10.38: `/Text` at the moved `/Rect`, icon pixels there in pdf.js, MuPDF and poppler)
      and know nothing of the tie to the text; only our viewers draw the dashed leader line
-     from the icon to the first quad. Read back, the icon counts as moved when the `/Rect`'s
-     upper-left corner is not within `Save.tol` of the default place right of the first quad.
+     from the icon to the first quad. The **default place** is the end of the text: 1 unit
+     right of the last box of the quads in reading order and centred on it, with a side of 4/5
+     of that box's height, at least 8 and at most 14 units (`Marks.endIcon`, `iconSide`); a
+     point note's icon is 14 × 14 units at its point. Default icons that would overlap move
+     along their row to a free place; only the first 300 notes of a page do so
+     (`Marks.roomNotes`).
+     Read back, the icon counts as moved when the `/Rect` has a known icon size (the note's own
+     side, or the 14 units of earlier builds, within `placeTol` = 1/500) and lies at none of the
+     default places that a build of ours has used: the end of the text, the page's right margin,
+     or right of the first quad (`Marks.iconFromBox`, `settleIcons`). An unmoved icon at an older
+     default place is shown at its `/Rect` until the note is saved again.
   2. *A highlight's comment* has no icon of its own in the file (rule A3: `/Contents` and a
      `/Popup` on the highlight, as pdf.js writes it). Its moved place is stored as the
-     **popup's `/Rect`**: a 14 × 14 box (`noteSize`), the dragged icon's box; unmoved, the
+     **popup's `/Rect`**: the dragged icon's box, a square of 8 to 14 units; unmoved, the
      popup's `/Rect` is the highlight's rect, as before Phase 16. The spec makes `/Rect` the
      place of the popup window, so other readers open the comment's popup there (pdf.js
      lists the `/Popup` with that `/Rect`); a reader that sizes the window from `/Rect` may
-     open it 14 × 14 units small. They show the highlight itself unchanged.
-  3. *Reading foreign files* (Decisions 16.2): only a popup `/Rect` of the icon's size
-     (`noteSize` square within `placeTol`) other than the highlight's own rect counts as a
-     moved comment icon (`Marks.iconFromPopup`). Popup windows that other tools write, e.g.
-     Acrobat's 180 × 120 in the page margin (`612 595 792 715` in the Acrobat sample of
+     open it 8 to 14 units small. They show the highlight itself unchanged.
+  3. *Reading foreign files* (Decisions 16.2): only a popup `/Rect` of a known icon size (a
+     square of the comment's own side or of 14 units, within `placeTol`) other than the highlight's
+     own rect counts as a moved comment icon (`Marks.iconFromPopup`). Popup windows that other tools
+     write, e.g. Acrobat's 180 × 120 in the page margin (`612 595 792 715` in the Acrobat sample of
      `SRC/TEST/xfdf`), and every file before Phase 16 (popup = highlight rect) leave the comment's
-     icon at its default place, right of the first quad; a foreign 14 × 14 popup would be
-     read as a moved icon. XFDF uses the same rules for `<text rect>` and `<popup rect>`.
+     icon at its default place, the end of the text; a foreign popup of 14 × 14 units or of the
+     icon's own side would be read as a moved icon. XFDF uses the same rules for `<text rect>` and
+     `<popup rect>`.
 - Reading chosen and rationale: keeping the quads (instead of detaching a moved note to a
   point) keeps a moved comment the comment of its highlight (`Store.commentOf` compares quads
   only) and lets the shells draw the leader line; the popup is the only place the format
@@ -189,5 +199,24 @@ entry is a bug in the comparator.
   corpus session's `--pdfjs` check asserts the pdf.js reading above.
 - Status: accepted (Decisions 16.1(a), 16.2); the Acrobat / Okular look is the human's check
   for M16 (`SRC/TEST/fixtures-write/annots/moved-notes.pdf`).
+
+### D-007: pen-settings — the Draw pop-over changes no existing drawing
+
+- Classification: deliberate difference (viewer behaviour; no comparator involved)
+- Found by: the comparison of our Draw tool with PDF.js's ink editor (issue response, ledger
+  Decision D28 (1)); `SRC/LEAN/CODE/LeanPdf/Shell/App/Marks.lean` `Store.inkJoins`
+- Reference tool and version: PDF.js, the design reference of the viewers
+  (`SRC/DOC/viewer.md`, "Add text and Draw")
+- Spec reference: none (ISO 32000-2:2020 §12.5.6.13 defines the ink annotation, not the tool)
+- Observed: in PDF.js a change of colour, thickness or opacity is applied to the selected
+  drawing. In both our viewers it sets the pen for the next strokes only: every drawing, the
+  selection and the undo history stay as they are.
+- Reading chosen and rationale: a reader who changes the pen before the next stroke does not
+  expect the last drawing to change. So a stroke joins the session's drawing only when that
+  drawing is on the same page, not yet saved, and has the pen's colour, thickness and opacity;
+  otherwise it starts a new `/Ink` annotation. The settings of the Add text pop-over still apply
+  to the selected or open text box, as in PDF.js.
+- Comparator handling: none
+- Status: accepted (Decision D28 (1))
 
 [archived-jbig2]: https://github.com/Beneficial-AI-Foundation/safe-pdf/blob/36592e522dc5fc21fae377f566d9e9ce0422c141/SRC/TEST/differential/jbig2/report.json

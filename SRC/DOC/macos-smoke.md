@@ -37,15 +37,17 @@ missing an AX case could not run, and with it granted it would have to show a wi
   its validation, its action — what AppKit's `performKeyEquivalent` does) and otherwise the page
   view's `keyDown`, the zoom and view drop-downs' items, the colour and tool items, the page
   field, the sidebar panels, the marks controller's pointer, the `SaveController`.
-* The window's content is hosted **off the window** (the split view is detached from it), so no
+* The window's content is hosted **off the window** (the split view is detached from it; only the
+  step `window on` puts it there, for layout checks, and the window stays unshown), so no
   popover, note editor, text-box editor or sheet can ever be ordered in: the controllers take
   their headless path (no window), as in the self-test. The window itself is never ordered in;
   its frame autosave is turned off (no defaults written). After every step the session fails
   if any of its windows is visible or the app is active.
 * The save flow's questions and panels are answered by script (`ScriptedDialogs`, the
-  self-test's); Copy and Copy Address go to a private pasteboard, never the user's; external
-  addresses are never opened (the app has no NSWorkspace call); an outline item's external
-  address is answered by the session (Copy Address / Cancel) as the window's sheet would.
+  self-test's); Copy and Copy Address go to a private pasteboard, never the user's. **No session
+  opens a real address**: the test build is compiled without the opening call, and a recorder
+  takes the place of the browser. The External link dialog of a link or an outline item is built
+  but never shown; the session presses its buttons or sends it a key.
 * The front-app watcher of `SRC/NATIVE/macos/selftest.sh` runs around every session: `lsappinfo` every
   0.2 s; if the PID the script started is ever the front app or a Foreground app it is killed
   and the case fails. Only that PID is looked at.
@@ -74,15 +76,19 @@ check failed.
 | `open PATH`, `open-nowait PATH` | the window controller's open (the unsaved-marks question first), then waits for renders, sidebar, labels |
 | `open-error PATH` | the open path's `Document(url:)` must fail; `error` = its text |
 | `cmd NAME`, `try NAME` | a Menu.Cmd by its exported name or label (`nextPage`, `zoom in`); `cmd` fails when disabled |
-| `key SPEC` | `cmd+shift+s`, `ctrl+cmd+h`, `opt+cmd+g`, `pagedown`, `f9`, `delete`, `w` …: menubar key equivalent, else the page view's key |
+| `key SPEC` | `cmd+shift+s`, `ctrl+cmd+h`, `opt+cmd+g`, `pagedown`, `f9`, `delete` (fn+⌫), `backspace` (⌫), `w` …: menubar key equivalent, else the page view's key |
 | `zoom LABEL`, `zoompct N`, `view LABEL`, `goto TEXT` | zoom drop-down preset, a percentage, view-mode drop-down, page field |
+| `drop PATH[ \| PATH…]` | the files dragged over the window and dropped there, by AppKit's calls on the window with a stand-in for the drag |
+| `fixture KIND PATH` | write a generated file: `text3`, `icons`, `links`, `attachments`, `layers`, `settings …` |
 | `size W H`, `scale S`, `dark on\|off` | page-area size (points), backing scale (Retina 2 / 1), appearance |
 | `dblclick P G`, `click-glyph P G`, `drag P A B`, `dblclick-hit` | pointer on glyphs of page P (1-based), or on the current search hit |
 | `find TEXT`, `find-next`, `find-prev`, `find-close` | the search field's Find (and ⌘G / ⇧⌘G's action) |
-| `link P N`, `link-answer copy\|cancel` | click link N of page P (a point of it no later link covers), answer the external-link sheet |
-| `outline N\|third\|last`, `outline-answer copy\|cancel` | activate an outline row; answer an external address |
+| `window on\|off`, `page-edges` | put the content into its window (never shown) and take it out again; check that both edges of the page can be scrolled into view beside the sidebar |
+| `link P N`, `link-answer WAY` | click link N of page P (a point of it no later link covers); leave the External link dialog by WAY: `cancel\|copy\|open` (its buttons), `return\|enter\|escape\|cmd-period` (keys), `close` |
+| `outline N\|third\|last`, `outline-answer WAY` | activate an outline row; leave the dialog of its external address, as `link-answer` |
+| `browser-fails [REASON]` | the next openings fail with REASON; without one they succeed again |
 | `panel NAME`, `thumb N`, `attach-save I PATH`, `layer I` | sidebar panels |
-| `color NAME`, `tool NAME`, `note TEXT`, `note-at P X Y`, `note-left`, `note-save TEXT`, `note-close cancel\|away [TEXT]`, `select-mark first\|last`, `open-mark …`, `freetext P X Y TEXT`, `ink P X Y`, `escape` | marks |
+| `color NAME`, `tool NAME`, `note TEXT`, `note-at P X Y`, `note-left`, `note-save TEXT`, `note-close cancel\|away [TEXT]`, `end-of-text-comments`, `select-mark first\|last`, `open-mark …`, `freetext P X Y TEXT`, `ink P X Y`, `escape` | marks |
 | `answer KEY…`, `saveurl PATH`, `openurl PATH`, `seedless`, `seeded` | script the dialogs; fail the IV random source |
 | `close`, `quit` | the close button (`closed`), the quit question (`quit`) |
 | `wheel DY N`, `wheel-turn DY` | N precise wheel events of DY points; events until the page turns |
@@ -94,6 +100,7 @@ check failed.
 Keys `expect` reads: `page pages doc zoom choice scroll spread rtl rotation title subtitle pill
 pills edited dirty marks saved undo-depth last-mark kinds mark-selected note-open tool selection
 clipboard sidebar panel buttons outline-rows attachments layer-rows find hit uri uri-pending
+uri-buttons opened-count opened-last drop-op drop-early area-w area-inset
 history-back errors key backing encrypted repaired orient top centre-x centre-y centre-page
 viewchoice page-w page-h page1-x page2-x laid-out visible-pages asked asked-count maxblock
 last_ms policy visible-windows cursor doc-title`, `enabled:CMD`, `radio:CMD`, `layer:I`,
@@ -109,10 +116,11 @@ last_ms policy visible-windows cursor doc-title`, `enabled:CMD`, `radio:CMD`, `l
 | 1b scrolling/anchoring | ported | 200 %, a zoom step keeps the centre's page point (C2), arrows and space scroll, Page Down / Up, ⌘↓ ⌘↑ |
 | 1c odd file name | ported | spaces, brackets, braces, `$`, `ü` in the name and title |
 | 1d text/select/search | ported | ⌘A ⌘C, double click a word, drag, Find across pages with wrap, not found; hidden text announced (12.5) |
-| 1e nav | ported | page labels in the page field and subtitle, internal link + ⌘[ ⌘], external link asked (Cancel, Copy Address; never opened), outline jump and external item, ⌃⌘S and F9 |
+| 1e nav | ported | page labels in the page field and subtitle, internal link + ⌘[ ⌘], external link asked (Cancel, Copy Address; nothing opened), outline jump and external item, ⌃⌘S and F9 |
 | 1f menubar | ported | enabled states, Go / View commands, the wheel across page boundaries both ways (continuous scrolling emulated, see above) |
 | 1g toolbar | ported | zoom and view drop-downs, page field, sidebar toggle without an outline (thumbnails) |
-| 1h marks | ported | ⌃⌘H highlight (yellow pixels), recolour from the Highlight menu (red pixels), Delete, a note (16.5: its editor read-only and still open after the save, closed by Escape), marks kept across zoom / rotation / pages |
+| 1h marks | ported | ⌃⌘H highlight (yellow pixels), recolour from the Highlight menu (red pixels), Delete, ⌫ on the selected mark and on an open read-only note, a note (16.5: its editor read-only and still open after the save, closed by Escape), marks kept across zoom / rotation / pages |
+| 1h end-of-text comments | new (issue #11) | two comments on one line: each icon at the end of its text, a click on each opens its own note, before and after Save As |
 | 1hx cut/paste | new (11.6a) | ⌘X / ⌘V of a highlight and a note, onto another page, undo/redo, Cut/Paste disabled states |
 | 1i bubble | partly | tool-mode highlight on mouse-up and Show all (in 1h); the bubble's own buttons are skipped (views over the page; SRC/NATIVE/macos/selftest.sh drives them) |
 | 1j save/reopen | ported | first-overwrite question (Cancel writes nothing), Overwrite, C7 prefix, reopen keeps the zoom, marks saved, second save asks nothing, mutool sees the annotations |
@@ -133,6 +141,9 @@ last_ms policy visible-windows cursor doc-title`, `enabled:CMD`, `radio:CMD`, `l
 | 1u thumbs | ported | the panel, a click jumps (history), rotation; thumbperf: the corpus timings are macos-corpus.sh's |
 | 1v attach | ported | listed, saved exactly, the opened document refused as a target |
 | 1w layers | ported | /UseOC, toggling re-renders, toggling back |
+| 28.10 sidebar area | new | with the content in its unshown window: at Page Width the page lies beside the sidebar, at 400 % and 800 % both its edges can be reached, showing and hiding the sidebar lays the pages out again |
+| 28.13 drop to open | the Tk case 28.15/28.16 | a PDF, a text file, a folder, several files, the open file, unsaved marks (Cancel, Save), an open note; not a real drag from Finder |
+| 28.19 external links | the Tk case 28.18 | the dialog on five addresses, every way out of it, one opening per confirmation, an address macOS would change, an outline item, a failure, a drop refused while the dialog is up |
 | 2 bad inputs | ported | a non-PDF, a truncated and a missing file give an error text; the app goes on |
 | 1x undo | ported | ⌘Z / ⇧⌘Z (in 1h, 1j'') |
 | 10.6 dismiss | n.a. here | the bubble and pop-overs are views over the page; Escape's order is SRC/NATIVE/macos/selftest.sh's (SelfTestMarks) |
