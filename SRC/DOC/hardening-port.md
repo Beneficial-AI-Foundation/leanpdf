@@ -191,8 +191,8 @@ open again, and then record the rest:
 | `Tests/adversarial/distinct-fonts.pdf` | ca4a6c1ccf | taken | 29.4b |  |
 | `Tests/adversarial/flat-outline.pdf` | dfab229476 | taken | 29.4b |  |
 | `Tests/adversarial/full-fills.pdf` | 63daf788c7 | taken | 29.4b |  |
-| `Tests/adversarial/generate.py` | 9dc661d208 da53033a19 4058a1a591 89c07719b4 702a746c24 07944e6a33 ca16e6d57c 8f7e420f57 f00584525e 01f6e08f59 b7994b634d 25cc667650 983e880f89 f0a989fe1a 3c5ec259ff 16262fb851 6185902da3 | taken | 29.4b |  |
 | `Tests/adversarial/generate.py` | d48ee00d81 c6ca991874 | resolved | 29.4b | merged with main's prev argument, xrefstm files and CI shards |
+| `Tests/adversarial/generate.py` | 9dc661d208 da53033a19 4058a1a591 89c07719b4 702a746c24 07944e6a33 ca16e6d57c 8f7e420f57 f00584525e 01f6e08f59 b7994b634d 25cc667650 983e880f89 f0a989fe1a 3c5ec259ff 16262fb851 6185902da3 | taken | 29.4b |  |
 | `Tests/adversarial/long-number-box.pdf` | 48b8abe605 | taken | 29.4b |  |
 | `Tests/adversarial/long-number-content.pdf` | f88ddc53de | taken | 29.4b |  |
 | `Tests/adversarial/long-number-huge.pdf` | 7ab8e4c4f5 | taken | 29.4b |  |
@@ -219,9 +219,10 @@ open again, and then record the rest:
 | `Tests/adversarial/wide-dict.pdf` | 9bb3f10d3b | taken | 29.4b |  |
 | `Tests/adversarial/wide-inline-dict.pdf` | 1e4de8b46a | taken | 29.4b |  |
 | `docs/render-work-calibration.md` | * | superseded | 29.5 | rewritten with the numbers of today's main, pages and tiles |
+| `docs/string-payloads.md` | 3d8d83871a | taken | 29.4d |  |
 | `scripts/axioms.lean` | 50b178a6ce 3642ae1245 17b83cd0d9 d25ef040dc 07f82bdba0 e0746438a8 d35e6b971c 68d70e5595 d30fdeb351 | taken | 29.4a |  |
-| `scripts/compiled-vs-interpreted.sh` | 76d034f642 2c7cce1ff4 0b85020108 eeb3d79768 | taken | 29.4b |  |
 | `scripts/compiled-vs-interpreted.sh` | ece8817fa7 | resolved | 29.4b | merged with main's prev argument, xrefstm files and CI shards |
+| `scripts/compiled-vs-interpreted.sh` | 76d034f642 2c7cce1ff4 0b85020108 eeb3d79768 | taken | 29.4b |  |
 | `scripts/corpus/RenderWork.lean` | * | superseded | 29.5 | rewritten: windows of Region, no copied front half, steps only (the pixel replay of 13.4a had answered its question) |
 | `scripts/corpus/render-work.py` | * | superseded | 29.5 | rewritten: windows of Region, no copied front half, steps only (the pixel replay of 13.4a had answered its question) |
 | `scripts/fuzz.sh` | 157b0e7d66 dc9ce2d88d | resolved | 29.4b | five core targets; worker comes with 29.7, writer and xfdf with 29.8 |
