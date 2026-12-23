@@ -247,6 +247,22 @@ def nativeWeakArgs : FetchM (Array String) := do
 /-- `-fPIC` off Windows, nothing on Windows. -/
 def nativePic : Array String := if Platform.isWindows then #[] else #["-fPIC"]
 
+/-- Hardening flags of our C (task 29.3): stack canaries, `_FORTIFY_SOURCE=2` (needs `-O1` or
+more; `-U` first because some compilers predefine it) and format-string warnings. Windows gets
+the warnings only: canaries need `__stack_chk_fail` and `__stack_chk_guard` (and the checked
+functions `__chk_fail`) from the C library that Lean's clang/lld links, and it is not known that
+Lean's Windows sysroot has them. `SRC/NATIVE/macos/tests/cflags.sh` holds the same list. -/
+def hardenFlags : Array String :=
+  (if Platform.isWindows then #[]
+   else #["-fstack-protector-strong", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2"]) ++
+  #["-Wformat", "-Wformat-security"]
+
+/-- Extra trace of our C objects (task 29.3): Lean's trace plus `SRC/NATIVE/c/leanpdf_assert.h`,
+which every `SRC/NATIVE/c/*.c` includes before `lean.h`; `buildO` traces only the source file. -/
+def ourCTrace (pkg : Package) : JobM BuildTrace := do
+  let header := pkg.dir / "SRC" / "NATIVE" / "c" / "leanpdf_assert.h"
+  return (← getLeanTrace).mix (← computeTrace (TextFilePath.mk header))
+
 /-- The worker's confinement object `oFile` from `SRC/NATIVE/c/worker_sandbox.c`, with the extra
 traced flags `defs`. Linux and macOS: the system `cc` with `-fPIC`, unchanged.
 
@@ -264,10 +280,10 @@ def buildWorkerSandbox (pkg : Package) (oFile : FilePath) (defs : Array String) 
   if Platform.isWindows then
     if let some env ← winClang64 then
       let weak := #["--target=x86_64-w64-windows-gnu", "-I", (← getLeanIncludeDir).toString]
-      return ← buildO oFile src weak (#["-O2", "-Wall", "-Wextra", "-DLEANPDF_WIN_SDK"] ++ defs)
-        (env / "bin" / "clang.exe") getLeanTrace
+      return ← buildO oFile src weak (#["-O2", "-Wall", "-Wextra", "-DLEANPDF_WIN_SDK"] ++ hardenFlags ++ defs)
+        (env / "bin" / "clang.exe") (ourCTrace pkg)
   buildO oFile src (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
-    (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ defs) (← nativeCc) getLeanTrace
+    (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ hardenFlags ++ defs) (← nativeCc) (ourCTrace pkg)
 
 /-- `SRC/NATIVE/c/worker_sandbox.c` (task 12.2b): the worker's confinement (macOS seatbelt, Linux
 seccomp, Windows AppContainer + job object). Plain C with Lean's include directory; no
@@ -370,10 +386,12 @@ target tkShim pkg : FilePath := do
       | error "tk_shim: no MSYS2 CLANG64 environment (set LEANPDF_CLANG64, e.g. C:/msys64/clang64)"
     let weak := #["--target=x86_64-w64-windows-gnu", "-I", (← getLeanIncludeDir).toString] ++
       cflags
-    buildO oFile src weak #["-O2", "-Wall", "-Wextra"] (env / "bin" / "clang.exe") getLeanTrace
+    buildO oFile src weak (#["-O2", "-Wall", "-Wextra"] ++ hardenFlags)
+      (env / "bin" / "clang.exe") (ourCTrace pkg)
   else
     let weak := #["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs) ++ cflags
-    buildO oFile src weak (nativePic ++ #["-O2", "-Wall", "-Wextra"]) (← nativeCc) getLeanTrace
+    buildO oFile src weak (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ hardenFlags)
+      (← nativeCc) (ourCTrace pkg)
 
 /-- Windows only: the icon and name of `viewer.exe` (`SRC/NATIVE/windows/viewer.rc`, with
 `SRC/DOC/branding/leanpdf.ico`) as a COFF object, compiled by the MSYS2 CLANG64 environment's

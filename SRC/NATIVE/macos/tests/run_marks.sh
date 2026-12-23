@@ -16,7 +16,9 @@ mkdir -p "$out"
 ffi="$repo/.lake/build/lib/libleanpdfffi.a"
 prefix="$(cd "$repo" && lean --print-prefix)"
 
-cflags=(-O2 -Wall -Wextra -I "$prefix/include")
+# shellcheck source=cflags.sh
+. "$here/cflags.sh"   # harden (task 29.3)
+cflags=(-O2 -Wall -Wextra "${harden[@]}" -I "$prefix/include")
 clang "${cflags[@]}" -c "$macos/leanpdf_core.c" -o "$out/leanpdf_core.o"
 clang "${cflags[@]}" -c "$macos/leanpdf_marks.c" -o "$out/leanpdf_marks.o"
 clang "${cflags[@]}" -c "$here/marks_test.c" -o "$out/marks_test.o"

@@ -38,6 +38,7 @@
  *
  * Requires Tcl/Tk 9.0.
  */
+#include "leanpdf_assert.h" /* before lean.h: a failed assert aborts, never reads stdin */
 #include <lean/lean.h>
 #include <tcl.h>
 #include <tk.h>

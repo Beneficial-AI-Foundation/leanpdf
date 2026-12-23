@@ -12,6 +12,7 @@
  * exact doubles (below 2^53). Result shapes: `Except ε α` is constructor 0 `error e` / 1
  * `ok a`; `α × β` is constructor 0 with two fields; `Option α` is box(0) / constructor 1.
  */
+#include "../c/leanpdf_assert.h" /* before lean.h: a failed assert aborts, never reads stdin */
 #include "leanpdf_select.h"
 
 #include <lean/lean.h>

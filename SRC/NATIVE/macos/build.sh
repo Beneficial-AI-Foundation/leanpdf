@@ -25,6 +25,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"   # SRC/NATIVE/macos -> the repository root
 out="$here/build"
 mkdir -p "$out"
+# shellcheck source=tests/cflags.sh
+. "$here/tests/cflags.sh"   # harden (task 29.3)
 
 if [ "$(uname)" != Darwin ]; then
   echo "SRC/NATIVE/macos/build.sh: macOS only" >&2
@@ -48,7 +50,7 @@ leanlibs=(-L "$prefix/lib/lean" -L "$prefix/lib"
 #    target: macOS 15 (task 11.6a, the human's decision; the Lean toolchain's libgmp.a and
 #    libuv.a are built for 15.0, so nothing older can be promised).
 min=15.0
-cflags=(-O2 -Wall -Wextra -I "$prefix/include" -I "$here")
+cflags=(-O2 -Wall -Wextra "${harden[@]}" -I "$prefix/include" -I "$here")
 for m in core view marks select; do
   clang "${cflags[@]}" -mmacosx-version-min="$min" -c "$here/leanpdf_$m.c" -o "$out/leanpdf_$m.o"
 done
@@ -135,8 +137,8 @@ done
 
 # 3c. The C API v2 test program (task 11.3a1; run it with SRC/NATIVE/macos/tests/run.sh): plain C over
 #     the same library, no AppKit (built as before 11.3b: no deployment target).
-clang -O2 -Wall -Wextra -I "$prefix/include" -c "$here/leanpdf_core.c" -o "$out/core_test_core.o"
-clang -O2 -Wall -Wextra -I "$prefix/include" -c "$here/tests/core_test.c" -o "$out/core_test.o"
+clang -O2 -Wall -Wextra "${harden[@]}" -I "$prefix/include" -c "$here/leanpdf_core.c" -o "$out/core_test_core.o"
+clang -O2 -Wall -Wextra "${harden[@]}" -I "$prefix/include" -c "$here/tests/core_test.c" -o "$out/core_test.o"
 clang -o "$out/core_test" "$out/core_test.o" "$out/core_test_core.o" "$ffi" "${leanlibs[@]}" \
   -Wl,-dead_strip
 

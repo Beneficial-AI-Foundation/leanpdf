@@ -42,6 +42,7 @@
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
 #endif
+#include "leanpdf_assert.h" /* before lean.h: a failed assert aborts, never reads stdin */
 #include <lean/lean.h>
 
 /* ------------------------------------------------------------------------------------ */
