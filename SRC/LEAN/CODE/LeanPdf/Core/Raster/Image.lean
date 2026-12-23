@@ -2727,14 +2727,9 @@ def renderImage (cfg : Config) (m : Aff) (W H : Nat) (tbl : ImageTable) (st : Cl
   | some pm =>
     let c := Clip.clipMaskC cfg m W H st.room st.cache clip
     let p := place tbl.limits.maxImagePixels W H pm (Aff.ofMatrix ctm * m) c.1
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Raster/Image.lean
       (Clip.deviceRGB fill.color) (Clip.compByte fill.alpha) st.buf true
       (cfg.page.map fun P => Tiling.itemWindowIn cfg m P clip)
-    { buf := p.1, cache := c.2.1, steps := st.steps + c.2.2 + p.2 }
-=======
-      (Clip.deviceRGB fill.color) (Clip.compByte fill.alpha) st.buf
     { st with buf := p.1, cache := c.2.1, steps := st.steps + c.2.2 + p.2, smemo := none }
->>>>>>> phase13 6aa3399: SafePdf/Core/Raster/Image.lean
 
 /-- Painting an image preserves the buffer size. -/
 theorem renderImage_size (cfg : Config) (m : Aff) (W H : Nat) (tbl : ImageTable)

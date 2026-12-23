@@ -127,13 +127,8 @@ inductive Order where
   deriving Inhabited
 
 mutual
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Doc/OptionalContent.lean
 /-- `Repr` of an `/Order` entry at precedence `prec`, in the format `deriving Repr` produces
 (written by hand: the derived one on this nested inductive is a `partial` definition). -/
-=======
-/-- `Repr` of an entry at precedence `prec`, in the format `deriving Repr` produces. It is
-written by hand because the derived instance for this nested inductive is `partial`. -/
->>>>>>> phase13 6aa3399: SafePdf/Core/Doc/OptionalContent.lean
 def Order.reprAux : Order → Nat → Std.Format
   | .group k, prec =>
     Repr.addAppParen (Std.Format.group (Std.Format.nest (if prec >= 1024 then 1 else 2)
@@ -143,11 +138,7 @@ def Order.reprAux : Order → Nat → Std.Format
       ("LeanPdf.Core.Doc.OptionalContent.Order.node" ++ Std.Format.line ++ reprArg label ++
         Std.Format.line ++ PdfObject.reprListFmt (Order.reprList kids)))) prec
 
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Doc/OptionalContent.lean
 /-- The `Repr` of each entry of a list of `/Order` entries. -/
-=======
-/-- The `Repr` of each entry of a list of entries. -/
->>>>>>> phase13 6aa3399: SafePdf/Core/Doc/OptionalContent.lean
 def Order.reprList : List Order → List Std.Format
   | [] => []
   | x :: xs => Order.reprAux x 0 :: Order.reprList xs

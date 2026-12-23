@@ -2054,20 +2054,13 @@ def renderShading (cfg : Config) (m : Aff) (W H : Nat) (tbl : ShadingTable) (st 
   match tbl.shading? r name with
   | none => st
   | some sh =>
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Raster/Shading.lean
-    let c := Clip.clipMaskC cfg m W H st.cache (withBBox sh ctm clip)
+    let c := Clip.clipMaskC cfg m W H st.room st.cache (withBBox sh ctm clip)
     let pr := cfg.page.map fun P =>
       let cr := Tiling.clipRectIn cfg m P (withBBox sh ctm clip)
       paintRectIn P cr (Tiling.clipWindowIn P cr)
     let p := paint W H sh (Aff.ofMatrix ctm * m) c.1 (Clip.itemWindow W H c.1)
       (Clip.compByte alpha) st.buf pr
-    { buf := p.1, cache := c.2.1, steps := st.steps + c.2.2 + p.2 }
-=======
-    let c := Clip.clipMaskC cfg m W H st.room st.cache (withBBox sh ctm clip)
-    let p := paint W H sh (Aff.ofMatrix ctm * m) c.1 (Clip.itemWindow W H c.1)
-      (Clip.compByte alpha) st.buf
     { st with buf := p.1, cache := c.2.1, steps := st.steps + c.2.2 + p.2, smemo := none }
->>>>>>> phase13 6aa3399: SafePdf/Core/Raster/Shading.lean
 
 /-- Painting an `sh` item preserves the buffer size. -/
 theorem renderShading_size (cfg : Config) (m : Aff) (W H : Nat) (tbl : ShadingTable)
@@ -2090,17 +2083,11 @@ theorem renderShading_steps_le (cfg : Config) (m : Aff) (W H : Nat) (tbl : Shadi
     have h0 := Clip.clipMaskC_steps_le cfg m W H st.room st.cache (withBBox sh ctm clip)
     have h1 := withBBox_cost cfg W H sh ctm clip
     have h2 := paint_steps_le W H sh (Aff.ofMatrix ctm * m)
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Raster/Shading.lean
-      (Clip.clipMaskC cfg m W H st.cache (withBBox sh ctm clip)).1
-      (Clip.itemWindow W H (Clip.clipMaskC cfg m W H st.cache (withBBox sh ctm clip)).1)
+      (Clip.clipMaskC cfg m W H st.room st.cache (withBBox sh ctm clip)).1
+      (Clip.itemWindow W H (Clip.clipMaskC cfg m W H st.room st.cache (withBBox sh ctm clip)).1)
       (Clip.compByte alpha) st.buf (cfg.page.map fun P =>
         paintRectIn P (Tiling.clipRectIn cfg m P (withBBox sh ctm clip))
           (Tiling.clipWindowIn P (Tiling.clipRectIn cfg m P (withBBox sh ctm clip))))
-=======
-      (Clip.clipMaskC cfg m W H st.room st.cache (withBBox sh ctm clip)).1
-      (Clip.itemWindow W H (Clip.clipMaskC cfg m W H st.room st.cache (withBBox sh ctm clip)).1)
-      (Clip.compByte alpha) st.buf
->>>>>>> phase13 6aa3399: SafePdf/Core/Raster/Shading.lean
     simp only
     omega
 
@@ -2128,7 +2115,6 @@ def paintPattern (cfg : Config) (m : Aff) (W H : Nat) (st : Clip.RState) (pat : 
   let buf := match pat.shade.background with
     | some rgb => Clip.composite st.buf W mk none win rgb a
     | none => st.buf
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Raster/Shading.lean
   let q := match cfg.page, mkp with
     | some P, some r =>
       let r := match pat.shade.bbox with
@@ -2138,11 +2124,7 @@ def paintPattern (cfg : Config) (m : Aff) (W H : Nat) (st : Clip.RState) (pat : 
       some (paintRectIn P (some r) (r.inter P))
     | _, _ => none
   let pr := paint W H pat.shade (Aff.ofMatrix mat * m) (some mk) win a buf q
-  { buf := pr.1, cache := cc, steps := st.steps + s + bb.2 + mk.area + pr.2 }
-=======
-  let pr := paint W H pat.shade (Aff.ofMatrix mat * m) (some mk) win a buf
   { st with buf := pr.1, cache := cc, steps := st.steps + s + bb.2 + mk.area + pr.2, smemo := none }
->>>>>>> phase13 6aa3399: SafePdf/Core/Raster/Shading.lean
 
 /-- Painting a pattern through a mask preserves the buffer size. -/
 theorem paintPattern_size (cfg : Config) (m : Aff) (W H : Nat) (st : Clip.RState) (pat : Pattern)
@@ -2171,31 +2153,23 @@ theorem renderPatternFill_size (cfg : Config) (m : Aff) (W H : Nat) (st : Clip.R
     (renderPatternFill cfg m W H st pat base p rule alpha clip).buf.size = st.buf.size :=
   paintPattern_size _ _ _ _ _ _ _ _ _ _ _ _
 
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Raster/Shading.lean
-/-- **Paint a path stroked with a shading pattern** (task 7.3f): stroke mask (by `stroke`, as
-`Clip.renderItem`) ∩ clip, then `paintPattern` (in a window, with the whole page's mask
-rectangle from the default stroker's edges, `Tiling.strokeMaskRectIn`). -/
-def renderPatternStroke (cfg : Config) (m : Aff) (W H : Nat) (stroke : Clip.StrokeFn)
-    (st : Clip.RState) (pat : Pattern) (base : Matrix) (p : Path) (style : Content.StrokeStyle)
-    (clip : Clip) : Clip.RState :=
-  let c := Clip.clipMaskC cfg m W H st.cache clip
-  let fm := stroke cfg m (Clip.itemWindow W H c.1) p style
-  paintPattern cfg m W H st pat base (Clip.combine fm c.1) style.alpha c.2.1 c.2.2
-    (cfg.page.map fun P => Tiling.strokeMaskRectIn cfg m P p style clip)
-=======
 /-- **Paint a path stroked with a shading pattern** (task 7.3f): stroke mask (the outline of
 `stroke` filled by `Clip.strokeFill` within what is left of the render work allowance, its fill
-steps charged, as `Clip.renderItem` since task 13.46) ∩ clip, then `paintPattern`. Since task
-13.56 the outline is built against that room too (`Clip.strokeFillR`, `StrokeFn.edgesR`): a
-stroke whose construction stops paints nothing and counts `room + 1`, as in `Clip.renderItem`. -/
+steps charged, as `Clip.renderItem` since task 13.46) ∩ clip, then `paintPattern` (in a window,
+with the whole page's mask rectangle from the default stroker's edges,
+`Tiling.strokeMaskRectIn`). Since task 13.56 the outline is built against that room too
+(`Clip.strokeFillR`, `StrokeFn.edgesR`): a stroke whose construction stops paints nothing and
+counts `room + 1`, as in `Clip.renderItem`; its page rectangle is then not computed, so the
+outline is never built outside the room (task 29.4a). -/
 def renderPatternStroke (cfg : Config) (m : Aff) (W H : Nat) (stroke : Clip.StrokeFn)
     (st : Clip.RState) (pat : Pattern) (base : Matrix) (p : Path) (style : Content.StrokeStyle)
     (clip : Clip) : Clip.RState :=
   let c := Clip.clipMaskC cfg m W H st.room st.cache clip
   let win := Clip.itemWindow W H c.1
   let f := Clip.strokeFillR cfg stroke (st.room - c.2.2) m win p style
-  paintPattern cfg m W H st pat base (Clip.combine f.1 c.1) style.alpha c.2.1 (c.2.2 + f.2)
->>>>>>> phase13 6aa3399: SafePdf/Core/Raster/Shading.lean
+  let mkp := if st.room - c.2.2 < f.2 then none else
+    cfg.page.map fun P => Tiling.strokeMaskRectIn cfg m P p style clip
+  paintPattern cfg m W H st pat base (Clip.combine f.1 c.1) style.alpha c.2.1 (c.2.2 + f.2) mkp
 
 /-- **Paint a `fillPath` item**: a fill with a shading pattern colour through
 `renderPatternFill`, everything else (device colours, tiling patterns, unknown patterns) by

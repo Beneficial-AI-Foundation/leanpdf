@@ -32,19 +32,15 @@ structure Limits where
   maxInputBytes : Nat := 1 <<< 30
   /-- Maximum decompressed bytes per stream. -/
   maxDecodedStreamBytes : Nat := 256 <<< 20
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Limits.lean
   /-- Maximum total decompressed bytes per budgeted operation (opening a file, drawing a page,
-extracting a page's text, reading an attachment: each starts a fresh `Filter.Budget.init`). -/
-=======
-  /-- Maximum total decompressed bytes per document (the decoded-bytes budget a call starts
-  from, `Filter.Budget.init`). Also the most a call's object-stream window may hold (task 13.53,
+extracting a page's text, reading an attachment: each starts a fresh `Filter.Budget.init`).
+Also the most a call's object-stream window may hold (task 13.53,
   `Core.Doc.ObjStmWin`): each of the `N` containers of a document gets `1/N` of it for the
   duration of one call (`Core.Doc.Doc.withWindow`). Since task 13.57 the viewer paths
   (navigation, text, rendering, annotations: `Core.Doc.Doc.getObjectV`) decode a container under
   that share (`Core.Doc.shareLimits`: output cap three quarters of it, member count a 512th),
   so the containers a call decodes output at most this many bytes in all; a container that needs
   more is `limitExceeded` in those paths (the writer still reads it). -/
->>>>>>> phase13 6aa3399: SafePdf/Core/Limits.lean
   maxDecodedTotalBytes : Nat := 1 <<< 30
   /-- Maximum image area in pixels. -/
   maxImagePixels : Nat := 1 <<< 28

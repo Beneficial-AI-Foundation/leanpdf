@@ -59,20 +59,12 @@ ISO 32000-2 §7.3 defines nine basic object types plus the indirect reference `n
   All are defined by structural (mutual, nested) recursion.
 * **Equality.** `deriving DecidableEq` fails on this nested inductive in Lean v4.36 (even
   through `List` alone), so `PdfObject.instDecidableEq` is built from a structural Boolean
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Object.lean
-  `PdfObject.beq` with proofs `eq_of_beq` and `beq_self`. It reduces in the kernel, so
-  `decide` works on closed objects. `Inhabited` is derived; `Repr` of `PdfObject` is
-  hand-written (the derived one is `partial`), reproducing the derived format exactly;
-  `Stream` has a hand-written `Repr` (core has none for `ByteArray`) that prints only the
-  data length.
-=======
   `PdfObject.beq` with proofs `eq_of_beq` and `beq_self` (strings compare with `ByteArray`'s
   lawful `==`). It reduces in the kernel, so `decide` works on closed objects without strings
   (`List.toByteArray` is a well-founded loop: check string literals with `#guard`).
   `Inhabited` is derived; `Repr` of `PdfObject` is hand-written (the derived one is
   `partial`); `ByteArray` gets a `Repr` here (core has none) that prints the byte list, and
   `Stream` has a hand-written `Repr` that prints only the data length.
->>>>>>> phase13 6aa3399: SafePdf/Core/Object.lean
 
 Everything is pure and total.
 -/
@@ -363,11 +355,7 @@ def reprAux : PdfObject → Nat → Std.Format
       ("LeanPdf.PdfObject.real" ++ Std.Format.line ++ reprArg r))) prec
   | .string s, prec =>
     Repr.addAppParen (Std.Format.group (Std.Format.nest (if prec >= 1024 then 1 else 2)
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Object.lean
-      ("LeanPdf.PdfObject.string" ++ Std.Format.line ++ reprArg s))) prec
-=======
       ("LeanPdf.PdfObject.string" ++ Std.Format.line ++ reprArg (byteList s)))) prec
->>>>>>> phase13 6aa3399: SafePdf/Core/Object.lean
   | .name n, prec =>
     Repr.addAppParen (Std.Format.group (Std.Format.nest (if prec >= 1024 then 1 else 2)
       ("LeanPdf.PdfObject.name" ++ Std.Format.line ++ reprArg n))) prec
@@ -818,7 +806,7 @@ private def sample : PdfObject :=
 -- derived output, captured before the switch): nesting, list layout, and parentheses at
 -- application precedence (`reprArg`, 1024) but not below it.
 private def reprNested : PdfObject :=
-  .array [.null, .array [.int (-1), .string [1, 2]], .dict [(⟨[65]⟩, .ref 3 0)]]
+  .array [.null, .array [.int (-1), .string [1, 2].toByteArray], .dict [(⟨[65]⟩, .ref 3 0)]]
 #guard (reprPrec PdfObject.null 0).pretty == "LeanPdf.PdfObject.null"
 #guard (reprPrec PdfObject.null 1024).pretty == "(LeanPdf.PdfObject.null)"
 #guard (reprPrec (PdfObject.int (-5)) 1023).pretty == "LeanPdf.PdfObject.int (-5)"

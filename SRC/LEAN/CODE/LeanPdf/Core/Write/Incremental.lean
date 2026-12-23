@@ -703,7 +703,6 @@ def planPages (limits : Limits) (doc : Doc.Doc) (next : Nat) (marks : Marks) :
     Except Error (List PagePlan) :=
   planEditPages limits doc next (marks.map PageEdit.ofMarks)
 
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Write/Incremental.lean
 /-- Whether the trailer dictionary `t` names object number `n` (any generation) as its
 `/Root`, `/Info` or `/Encrypt` (task 22.2, finding G6). -/
 def trailerNames (t : Dict) (n : Nat) : Bool :=
@@ -718,19 +717,12 @@ def trailerNames (t : Dict) (n : Nat) : Bool :=
 
 /-- Whether a supersession is acceptable (rule W11): below `size`, not a page object, not an
 object the newest trailer names (`/Root`, `/Info`, `/Encrypt`: `trailerNames`, task 22.2), its
-new dictionary passes W2, and its old object is a dictionary under that generation. -/
+new dictionary passes W2, and its old object is a dictionary under that generation (fetched
+through the cached fetch `Doc.getObjectC`, task 13.60). -/
 def supOk (limits : Limits) (doc : Doc.Doc) (size : Nat) (s : Supersede) : Bool :=
   decide (s.1 < size) && doc.pages.all (fun p => p.num != s.1) &&
     !trailerNames doc.file.trailer.dict s.1 && markOk limits s.2.2 &&
-    match doc.file.getObject limits s.1 s.2.1 with
-=======
-/-- Whether a supersession is acceptable (rule W11): below `size`, not a page object, its new
-dictionary passes W2, and its old object is a dictionary under that generation (fetched
-through the cached fetch `Doc.getObjectC`, task 13.60). -/
-def supOk (limits : Limits) (doc : Doc.Doc) (size : Nat) (s : Supersede) : Bool :=
-  decide (s.1 < size) && doc.pages.all (fun p => p.num != s.1) && markOk limits s.2.2 &&
     match doc.getObjectC limits s.1 s.2.1 with
->>>>>>> phase13 6aa3399: SafePdf/Core/Write/Incremental.lean
     | .ok (.obj (.dict _)) => true
     | _ => false
 

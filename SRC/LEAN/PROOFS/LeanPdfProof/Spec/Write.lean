@@ -101,11 +101,6 @@ spec. This file proves, for every successful `Core.Write.Incremental.writeAnnots
    `writeAnnots_value`, `c7Value`, `c7ValueAnnots`, with `EncKept`) are unchanged and are now
    corollaries; `WritePrefix.crypt_eq_of_ref` (the 9.5e route for an indirect `/Encrypt`) is
    kept, no longer needed.
-
-<<<<<<< main: SRC/LEAN/PROOFS/LeanPdfProof/Spec/Write.lean
-`save_appends_only` bundles 1–5; `save_edits_appends_only` bundles 1–5 and 7 for the general
-writer; `c7Value` adds 8, `c7Value'` adds 8a.
-=======
 9. **New numbers collide with nothing in the original** (task 13.44, rule W3;
    `writeUpdate_fresh`, `writeAnnots_fresh`): the plan numbers from `firstNew doc` (the old
    `/Size` raised above every number the strict parser sees in the original), and no number
@@ -125,9 +120,8 @@ writer; `c7Value` adds 8, `c7Value'` adds 8a.
    gives the old `/Size` bounds: `plan_page`, `planUpdate_page`, `writeUpdate_annots`,
    `writeAnnots_annots`, `keys_cases`).
 
-`c7` bundles 1–5; `c7Update` bundles 1–5 and 7 for the general writer; `c7Value` adds 8,
-`c7Value'` adds 8a, `writeUpdate_fresh` adds 9.
->>>>>>> phase13 6aa3399: SafePdf/Spec/Write.lean
+`save_appends_only` bundles 1–5; `save_edits_appends_only` bundles 1–5 and 7 for the general
+writer; `c7Value` adds 8, `c7Value'` adds 8a, `writeUpdate_fresh` adds 9.
 
 ## What is proved by construction, what by the writer's self-check
 

@@ -23,20 +23,12 @@ it inherits. `SRC/DOC/api.md` is the user guide (Lake `require`, examples, stabi
 | Function | Delegates to | Guarantees |
 |---|---|---|
 | `openBytes`, `openFile` | `LeanPdf.parseWith`, `Core.Doc.ofSession` | S1 totality, S3 limits, S7 strict/repair flag (`openBytes_strict`) |
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Api.lean
 | `openBytesUser` | `LeanPdf.parseUser`, `Core.Doc.ofSession` | strict encrypted open with supplied user password (`openBytesUser_ok`) |
-| `Document.pageCount`, `pageInfo` | `Core.Doc.Doc.pages`, `Core.Doc.Nav.pageLabel` | total page access (Phase 4); CropBox ⊆ MediaBox |
+| `Document.pageCount`, `pageInfo` | `Core.Doc.Doc.pages`, `Core.Doc.Nav.pageLabel` (through the document's label index, `Document.pageLabel_eq`) | total page access (Phase 4); CropBox ⊆ MediaBox |
 | `pageText` | `Core.Annot.extractDocPageAnnots` / `Core.Text.extractDocPage` | C6 provenance: with annotations off, the glyphs are the extraction of the text run's own display list (`pageText_glyphs`; `renderPage` is a separate run); C3 text ↔ position (`glyph_provenance`, `glyph_codes`) |
 | `renderPage` | `Core.Raster.Glyph.renderDocPage` | total, bounded (`Limits`), RGBA shape (`renderPage_size`) |
 | `optionalContent`, `ocState` | `Core.Doc.OptionalContent.read`, `stateOf` | total, bounded (`Limits.maxOCGroups`, `maxOCDepth`); no `/OCProperties` → nothing hidden (`isVisible_inactive`, `Run.runOps_oc_visible`) |
-| `outline`, `pageLinks`, `pageAnnotations` | `Core.Doc.Nav.outline`, `Nav.targetOf`, `/Annots` | total; at most `objectCount` outline items (`outline_bounded`) |
-=======
-| `Document.pageCount`, `pageInfo` | `Core.Doc.Doc.pages`, `Core.Doc.Nav.pageLabel` (through the document's label index, `Document.pageLabel_eq`) | total page access (Phase 4); CropBox ⊆ MediaBox |
-| `pageText` | `Core.Annot.extractDocPageAnnots` / `Core.Text.extractDocPage` | C6 extracted = displayed, C3 text ↔ position (`glyph_provenance`, `glyph_codes`, `pageText_glyphs`) |
-| `renderPage` | `Core.Raster.Glyph.renderDocPage` | total, bounded (`Limits`), RGBA shape (`renderPage_size`) |
-| `optionalContent`, `ocState` | `Core.Doc.OptionalContent.read`, `stateOf` | total, bounded (`Limits.maxOCGroups`, `maxOCDepth`); no `/OCProperties` → nothing hidden (`isVisible_inactive`, `Run.runOps_oc_visible`) |
-| `outline`, `pageLinks`, `pageAnnotations` | `Core.Doc.Nav.outline`, `Nav.targetOfC` (= `Nav.targetOf`), `/Annots` | cycle-safe walks (`outline_bounded`); `outline_eq`, `pageAnnotations_eq` |
->>>>>>> phase13 6aa3399: SafePdf/Api.lean
+| `outline`, `pageLinks`, `pageAnnotations` | `Core.Doc.Nav.outline`, `Nav.targetOfC` (= `Nav.targetOf`), `/Annots` | total; at most `objectCount` outline items (`outline_bounded`); `outline_eq`, `pageAnnotations_eq` |
 | `toScreen`, `toPage` | `Core.Raster.Geom.toScreenView`/`toPageView` | C2 round trips (`toPage_toScreen`, `toScreen_toPage`) |
 
 Every per-page call runs with a **fresh** decoded-bytes budget (`Filter.Budget.init`, as the
@@ -152,6 +144,9 @@ def limitFact (k : LimitKind) : String :=
     s!"has an embedded font with more subroutines than the limit of {groupDigits l.maxFontSubrs}"
   | .fontDicts =>
     s!"has an embedded font made of more parts than the limit of {groupDigits l.maxFontDicts}"
+  | .renderWork =>
+    s!"needs more drawing work on one page than the limit of {groupDigits l.renderStepFactor} \
+      steps for each pixel"
 
 /-- The technical detail of an error at byte `off`: `at byte OFF: WHAT` (`at byte OFF` when
 `what` is empty). -/
@@ -202,7 +197,7 @@ def Error.openMessage : Error → String
 def allLimitKinds (_ : Unit) : List LimitKind :=
   [.inputBytes, .decodedStreamBytes, .decodedTotalBytes, .imagePixels, .objectDepth, .objects,
    .xobjectDepth, .gstateDepth, .opsPerPage, .revisions, .filters, .fontGlyphs, .fontSubrs,
-   .fontDicts]
+   .fontDicts, .renderWork]
 
 #guard pdfMessage (.limitExceeded .decodedStreamBytes) ==
   "The document uses a stream whose data is larger than the 256 MiB limit."
@@ -232,6 +227,8 @@ def allLimitKinds (_ : Unit) : List LimitKind :=
   "The document has an embedded font with more subroutines than the limit of 32,768."
 #guard pdfMessage (.limitExceeded .fontDicts) ==
   "The document has an embedded font made of more parts than the limit of 256."
+#guard pdfMessage (.limitExceeded .renderWork) ==
+  "The document needs more drawing work on one page than the limit of 128 steps for each pixel."
 #guard pdfMessage (.malformed 12 "expected obj") == "The document is damaged (at byte 12: expected obj)."
 #guard pdfMessage (.malformed 0 "") == "The document is damaged (at byte 0)."
 #guard pdfMessage (.unsupported "JBIG2") ==
@@ -255,8 +252,8 @@ def allLimitKinds (_ : Unit) : List LimitKind :=
 #guard (Error.repairRefused (.malformed 7 "bad xref")).openMessage ==
   "This file opens only after repair, which strict mode turns off: it is damaged (at byte 7: bad xref)."
 -- One sentence per limit, all different, none naming an internal identifier.
-#guard (allLimitKinds ()).length == 14
-#guard ((allLimitKinds ()).map limitFact).eraseDups.length == 14
+#guard (allLimitKinds ()).length == 15
+#guard ((allLimitKinds ()).map limitFact).eraseDups.length == 15
 #guard (allLimitKinds ()).all fun k =>
   let m := pdfMessage (.limitExceeded k)
   (m.splitOn "LimitKind").length == 1 && (m.splitOn "LeanPdf").length == 1 &&
@@ -524,7 +521,9 @@ def openBytesUser (bytes password : ByteArray) (limits : Limits) : Except Error 
   | .ok d =>
     match (Doc.ofSession d.session limits).1 with
     | .error e => .error (.pdf e)
-    | .ok doc => .ok ⟨limits, d, doc⟩
+    | .ok doc => .ok ⟨limits, d, doc,
+        Thunk.mk fun _ => Doc.Nav.LabelIdx.of (Doc.Nav.labelTable doc limits) doc.pages.size,
+        by rw [thunk_get_mk]; rfl⟩
 
 /-- **Open a PDF file** (the only `IO` in this module): the capped read `Shell.Read.readFile`
 (at most `Limits.maxInputBytes + 1` bytes through a handle, so a file that grows while it is
@@ -593,7 +592,6 @@ theorem openBytes_strict_no_repair {bytes : ByteArray} {o : OpenOptions}
   rw [hs]
   exact (LeanPdf.parseLogged_strictOnly o.limits bytes).1
 
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Api.lean
 /-- A successful user-password open is strict, retains the encrypted input
 and uses the caller's limits. The initial session budget is never increased. -/
 theorem openBytesUser_ok {bytes password : ByteArray} {limits : Limits} {d : Document}
@@ -609,7 +607,6 @@ theorem openBytesUser_ok {bytes password : ByteArray} {limits : Limits} {d : Doc
     · cases h
     · cases h
       exact ⟨hr, he, hb, rfl, hl⟩
-=======
 /-- **The document's content source fetches without touching its budget** (task 13.33):
 `Text.docSource` is `Content.Source.PureFetch`, so the content runner's per-frame cache of
 category dictionaries given by reference reads exactly what `Content.Run.resEntry` reads
@@ -617,7 +614,6 @@ category dictionaries given by reference reads exactly what `Content.Run.resEntr
 theorem docSource_pureFetch (limits : Limits) (doc : Doc.Doc) :
     (Text.docSource limits doc).PureFetch :=
   fun _ _ _ _ => rfl
->>>>>>> phase13 6aa3399: SafePdf/Api.lean
 
 /-! ## Pages -/
 
@@ -1037,30 +1033,20 @@ structure OutlineItem where
   count : Option Int
   deriving Repr, Inhabited
 
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Api.lean
 /-- **The document outline** in preorder with depths (`Core.Doc.Nav.outline`, rule N6).
 Proved: at most `objectCount` items are returned (`outline_bounded`). The walk skips a
 reference it has already visited (a cycle or a repeated item, rule N6), but that is the
 code's visited check: `outline_bounded` is a size bound and does not by itself say that no
 item is repeated (`Core.Doc.Nav.outline_nodup` is about the walk's visited list, not the
-items). Empty when there is none. -/
-=======
-/-- **The document outline** in preorder with depths (`Core.Doc.Nav.outline`, rule N6):
-cycles and repeated items are cut, the walk visits each object at most once and at most
-`objectCount` items are returned (`outline_bounded`). Empty when there is none. Each item's
-target is the one the outline walk computed (`outline_eq`: the target of its dictionary;
-task 13.33, the walk shares one name-tree cache between all items). -/
->>>>>>> phase13 6aa3399: SafePdf/Api.lean
+items). Empty when there is none. Each item's target is the one the outline walk computed
+(`outline_eq`: the target of its dictionary; task 13.33, the walk shares one name-tree cache
+between all items). -/
 def outline (d : Document) : List OutlineItem :=
   (Doc.Nav.outline d.doc d.limits).items.map fun it =>
     { title := textString it.title, depth := it.depth
       target := Target.ofCore it.target
       count := it.count }
 
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Api.lean
-/-- **Outline size bound** (re-export of `Core.Doc.Nav.outline_items_le`): the outline has at
-most `objectCount` items. A size bound only: it does not say that no item is repeated. -/
-=======
 /-- **`outline` refetches nothing**: it equals the outline whose targets are recomputed from
 each item's dictionary (`targetOfDict`), the definition before task 13.33. -/
 theorem outline_eq (d : Document) :
@@ -1079,8 +1065,8 @@ theorem outline_eq (d : Document) :
   | some nd =>
     simp only [targetOfDict, hok nd hf]
 
-/-- **Outline work bound** (re-export of `Core.Doc.Nav.outline_items_le`). -/
->>>>>>> phase13 6aa3399: SafePdf/Api.lean
+/-- **Outline size bound** (re-export of `Core.Doc.Nav.outline_items_le`): the outline has at
+most `objectCount` items. A size bound only: it does not say that no item is repeated. -/
 theorem outline_bounded (d : Document) : (outline d).length ≤ d.doc.file.objectCount := by
   simp only [outline, List.length_map]
   exact Doc.Nav.outline_items_le d.doc d.limits

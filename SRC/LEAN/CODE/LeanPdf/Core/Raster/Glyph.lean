@@ -1180,74 +1180,49 @@ the rectangle the whole page's mask ∩ clip (`clip`) has, computed from geometr
 box as the window (`Tiling.clipRectIn`, `Tiling.edgesRect`), so the pattern is anchored as on
 the whole page (`paintAll`); `none` otherwise. -/
 def runMasks (cfg : Fill.Config) (view : Aff) (win : IRect) (pf : PageFonts) (cache : Cache)
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Raster/Glyph.lean
-    (r : GlyphRun) (clip : Content.Clip := []) :
+    (r : GlyphRun) (clip : Content.Clip := []) (room : Nat := Clip.noLimit) :
     List (Mask × Color × Comp × Nat × Option IRect) × Cache :=
-=======
-    (r : GlyphRun) (room : Nat := Clip.noLimit) : List (Mask × Color × Comp × Nat) × Cache :=
->>>>>>> phase13 6aa3399: SafePdf/Core/Raster/Glyph.lean
   if !r.renderMode.paints then ([], cache) else
   match pf.source r.font with
   | .none => ([], cache)
   | some gs =>
     let (dp, cache) := runPath cfg view (pf.fonts.get r.font) (Text.fontKey r.font) gs r cache
     if dp.size = 0 then ([], cache) else
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Raster/Glyph.lean
     -- the whole page's clip rectangle and clip window (in window coordinates)
     let pc : Option (Option IRect × IRect) := cfg.page.map fun P =>
       let c := Tiling.clipRectIn cfg view P clip
       (c, Tiling.clipWindowIn P c)
-    let fillM : List (Mask × Color × Comp × Nat × Option IRect) :=
-      if TextRenderMode.fills r.renderMode then
-        if !pf.isPattern r.fill.color r.fill.pattern then
-          (columnGroups dp).toList.map fun g =>
-            let f := fillEdgesCounted (flatten cfg win g) .nonzero win cfg
-            (f.1, r.fill.color, r.fill.alpha, f.2, none)
-        else
-          let f := fillEdgesCounted (flatten cfg win dp) .nonzero win cfg
-          let mkp := pc.map fun (c, w) =>
-            Tiling.combineRect (Tiling.edgesRect (flatten cfg w dp) w) c
-          [(f.1, r.fill.color, r.fill.alpha, f.2, mkp)]
-      else []
-    let strokeM : List (Mask × Color × Comp × Nat × Option IRect) :=
-      if TextRenderMode.strokes r.renderMode then
-        let geo := Stroke.Geo.make (Stroke.userToSub view r.stroke.ctm)
-          (Fixed.toRat r.stroke.line.width) cfg
-        let es := Stroke.strokeDPath cfg geo r.stroke.line dp
-        let mkp := if !pf.isPattern r.stroke.color r.stroke.pattern then none else
-          pc.map fun (c, w) => Tiling.combineRect (Tiling.edgesRect es w) c
-        [(fillEdges es .nonzero win cfg, r.stroke.color, r.stroke.alpha, 0, mkp)]
-=======
     -- The fill masks and their work (counted rows plus the compositing of a flat colour).
-    let fillA : Array (Mask × Color × Comp × Nat) × Nat :=
+    let fillA : Array (Mask × Color × Comp × Nat × Option IRect) × Nat :=
       if TextRenderMode.fills r.renderMode then
-        let groups :=
-          if (pf.shadings.patternOf r.fill.color r.fill.pattern).isNone &&
-              (pf.tilings.tileOf r.fill.color r.fill.pattern).isNone then columnGroups dp
-          else #[dp]
+        let flat := !pf.isPattern r.fill.color r.fill.pattern
+        let groups := if flat then columnGroups dp else #[dp]
         -- Render work allowance (task 13.4b), checked per fill: no further group is filled once
         -- the work of those already filled (their counted rows, plus the compositing of a flat
         -- colour, which `paintAll` charges exactly so) exceeds `room`. Same masks, in the same
         -- order, when it never does. Task 13.54: each group is filled within what is left of
         -- `room` (`fillEdgesCountedR`, task 13.36): a group whose count alone exceeds it is not
         -- rasterized (all-zero mask, the same count), and no group follows it.
-        let flat := (pf.shadings.patternOf r.fill.color r.fill.pattern).isNone &&
-          (pf.tilings.tileOf r.fill.color r.fill.pattern).isNone
-        groups.foldl (fun (acc : Array (Mask × Color × Comp × Nat) × Nat) g =>
+        groups.foldl (fun (acc : Array (Mask × Color × Comp × Nat × Option IRect) × Nat) g =>
           if room < acc.2 then acc else
           let f := fillEdgesCountedR (room - acc.2) (flatten cfg win g) .nonzero win cfg
           let rr := f.1.rect.inter win
-          (acc.1.push (f.1, r.fill.color, r.fill.alpha, f.2),
+          -- the pattern's whole-page rectangle (task 16.9c); not for a fill that was not made
+          let mkp := if flat || room - acc.2 < f.2 then none else
+            pc.map fun (c, w) => Tiling.combineRect (Tiling.edgesRect (flatten cfg w g) w) c
+          (acc.1.push (f.1, r.fill.color, r.fill.alpha, f.2, mkp),
             acc.2 + f.2 + (if flat then rr.width * rr.height else 0))) (#[], 0)
       else (#[], 0)
     -- Task 13.51: the stroke's outline is filled within what the fill left of `room` and its
     -- counted steps are charged (`runStroke`); no stroke once the fill alone exceeds `room`.
-    let strokeM : List (Mask × Color × Comp × Nat) :=
+    let strokeM : List (Mask × Color × Comp × Nat × Option IRect) :=
       if TextRenderMode.strokes r.renderMode then
         if room < fillA.2 then [] else
         let f := runStroke cfg view win r dp (room - fillA.2)
-        [(f.1, r.stroke.color, r.stroke.alpha, f.2)]
->>>>>>> phase13 6aa3399: SafePdf/Core/Raster/Glyph.lean
+        let mkp := if !pf.isPattern r.stroke.color r.stroke.pattern || room - fillA.2 < f.2 then none
+          else pc.map fun (c, w) =>
+            Tiling.combineRect (Tiling.edgesRect (runStrokeEdges cfg view r dp) w) c
+        [(f.1, r.stroke.color, r.stroke.alpha, f.2, mkp)]
       else []
     (fillA.1.toList ++ strokeM, cache)
 
@@ -1257,29 +1232,39 @@ exactly as before. -/
 theorem runMasks_page_none (cfg : Fill.Config) (view : Aff) (win : IRect) (pf : PageFonts)
     (cache : Cache) (r : GlyphRun) (clip : Content.Clip) (h : cfg.page = none) :
     ∀ x ∈ (runMasks cfg view win pf cache r clip).1, x.2.2.2.2 = none := by
-  intro x hx
-  unfold runMasks at hx
-  simp only [h, Option.map_none] at hx
-  split at hx
-  · simp at hx
-  · split at hx
-    · simp at hx
-    · split at hx
-      · simp at hx
-      · simp only [List.mem_append] at hx
+  unfold runMasks
+  simp only [h, Option.map_none, ite_self]
+  split
+  · simp
+  · split
+    · simp
+    · split
+      · simp
+      · intro x hx
+        simp only [List.mem_append] at hx
         rcases hx with hx | hx
         · split at hx
+          · rw [Array.mem_toList_iff] at hx
+            revert x
+            refine Array.foldl_induction
+              (motive := fun _ (acc : Array (Mask × Color × Comp × Nat × Option IRect) × Nat) =>
+                ∀ x ∈ acc.1, x.2.2.2.2 = none) (by simp) ?_
+            intro i acc ih
+            split
+            · exact ih
+            · intro x hx
+              simp only [Array.mem_push] at hx
+              rcases hx with hx | rfl
+              · exact ih x hx
+              · rfl
+          · simp at hx
+        · generalize (ite (TextRenderMode.fills r.renderMode = true) _ _ :
+            Array (Mask × Color × Comp × Nat × Option IRect) × Nat).2 = n at hx
+          split at hx
           · split at hx
-            · simp only [List.mem_map] at hx
-              obtain ⟨_, _, rfl⟩ := hx
-              rfl
+            · simp at hx
             · simp only [List.mem_singleton] at hx
               subst hx; rfl
-          · simp at hx
-        · split at hx
-          · simp only [List.mem_singleton] at hx
-            subst hx
-            split <;> rfl
           · simp at hx
 
 /-! ## 5. Pages -/
@@ -1345,13 +1330,9 @@ def renderItemWith (cfg : Fill.Config) (m : Aff) (W H : Nat) (stroke : Clip.Stro
       let q := Type3.renderRun cfg paint m W H (pf.fonts.get r.font) f st.rs st.t3 r clip
       { st with rs := q.1, t3 := q.2 }
     | .none =>
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Raster/Glyph.lean
-    let c := Clip.clipMaskC cfg m W H st.rs.cache clip
-    let (ms, cache) := runMasks cfg m (Clip.itemWindow W H c.1) pf st.cache r clip
-=======
     let c := Clip.clipMaskC cfg m W H st.rs.room st.rs.cache clip
-    let (ms, cache) := runMasks cfg m (Clip.itemWindow W H c.1) pf st.cache r (st.rs.room - c.2.2)
->>>>>>> phase13 6aa3399: SafePdf/Core/Raster/Glyph.lean
+    let (ms, cache) := runMasks cfg m (Clip.itemWindow W H c.1) pf st.cache r clip
+      (st.rs.room - c.2.2)
     let rs := paintAll cfg m W H (runPattern pf.shadings r) (runTiling pf.tilings r) paint
       c.1 c.2.1 c.2.2 st.rs ms
     { st with rs, cache }
@@ -1489,12 +1470,8 @@ def cellPainterD (cfg : Fill.Config) (stroke : Clip.StrokeFn) (pf : PageFonts) :
 rs.limit`; the state is returned as it is). -/
 def renderItemG (cfg : Fill.Config) (m : Aff) (W H : Nat) (stroke : Clip.StrokeFn) (pf : PageFonts)
     (st : TState) (it : DisplayItem) : TState :=
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Raster/Glyph.lean
-  renderItemWith cfg m W H stroke pf (cellPainterD { cfg with page := none } stroke pf Tiling.maxTileDepth) st it
-=======
   if st.rs.limit < st.rs.steps then st else
-  renderItemWith cfg m W H stroke pf (cellPainterD cfg stroke pf Tiling.maxTileDepth) st it
->>>>>>> phase13 6aa3399: SafePdf/Core/Raster/Glyph.lean
+  renderItemWith cfg m W H stroke pf (cellPainterD { cfg with page := none } stroke pf Tiling.maxTileDepth) st it
 
 /-- One item preserves the buffer size. -/
 theorem renderItemG_size (cfg : Fill.Config) (m : Aff) (W H : Nat) (stroke : Clip.StrokeFn)
@@ -1641,28 +1618,31 @@ def renderPage (page : Doc.Page) (zoom : Rat) (rot : Doc.Rotation) (pf : PageFon
     Clip.Image :=
   (renderPageR page zoom rot pf items cfg stroke).image
 
+/-- **Buffer shape** of a rendered display list, complete or not: `4 · W · H` bytes. -/
+theorem renderItems_size (cfg : Fill.Config) (m : Aff) (W H : Nat) (pf : PageFonts)
+    (items : DisplayList) (stroke : Clip.StrokeFn) :
+    (renderItems cfg m W H pf items stroke).rs.buf.size = 4 * W * H := by
+  simp only [renderItems]
+  have hP := painterG_lawful cfg m W H stroke pf
+  have h0 : Transparency.Inv (painterG cfg m W H stroke pf) W H
+      ({ rs := { buf := Clip.whiteBuf W H, limit := cfg.renderAllowance W H } } : TState) :=
+    ⟨by simp only [painterG, painterWith]; exact Clip.whiteBuf_size _ _,
+      by intro l hl; exact absurd hl (by simp [painterG, painterWith])⟩
+  have h1 := loopTx_inv _ hP W H Transparency.maxMaskDepth (liftSh Transparency.maxMaskDepth items)
+    (liftSh Transparency.maxMaskDepth items).size 0 _ h0
+  generalize loopTx _ _ _ _ _ _ _ _ = s at h1 ⊢
+  split
+  · exact (closeLayers_inv _ hP _ _ _ _ h1).1
+  · exact h1.1
+
 /-- **Buffer shape** of a rendered page, complete or not: `4 · w · h` bytes. -/
 theorem renderPageR_size (page : Doc.Page) (zoom : Rat) (rot : Doc.Rotation) (pf : PageFonts)
     (items : DisplayList) (cfg : Fill.Config) (stroke : Clip.StrokeFn) :
     (renderPageR page zoom rot pf items cfg stroke).image.data.size =
       4 * (renderPageR page zoom rot pf items cfg stroke).image.w *
         (renderPageR page zoom rot pf items cfg stroke).image.h := by
-  simp only [renderPageR, renderItems]
-  have hP := painterG_lawful cfg (viewMatrix zoom (rotAdd page.rotate rot) (Box.ofRect page.cropBox))
-    (Clip.pageSize cfg.maxPageSide zoom (rotAdd page.rotate rot) (Box.ofRect page.cropBox)).1
-    (Clip.pageSize cfg.maxPageSide zoom (rotAdd page.rotate rot) (Box.ofRect page.cropBox)).2 stroke pf
-  generalize (Clip.pageSize cfg.maxPageSide zoom (rotAdd page.rotate rot) (Box.ofRect page.cropBox)) = sz at hP ⊢
-  generalize (viewMatrix zoom (rotAdd page.rotate rot) (Box.ofRect page.cropBox)) = m at hP ⊢
-  have h0 : Transparency.Inv (painterG cfg m sz.1 sz.2 stroke pf) sz.1 sz.2
-      ({ rs := { buf := Clip.whiteBuf sz.1 sz.2, limit := cfg.renderAllowance sz.1 sz.2 } } : TState) :=
-    ⟨by simp only [painterG, painterWith]; exact Clip.whiteBuf_size _ _,
-      by intro l hl; exact absurd hl (by simp [painterG, painterWith])⟩
-  have h1 := loopTx_inv _ hP sz.1 sz.2 Transparency.maxMaskDepth (liftSh Transparency.maxMaskDepth items)
-    (liftSh Transparency.maxMaskDepth items).size 0 _ h0
-  generalize loopTx _ _ _ _ _ _ _ _ = s at h1 ⊢
-  split
-  · exact (closeLayers_inv _ hP _ _ _ _ h1).1
-  · exact h1.1
+  simp only [renderPageR]
+  exact renderItems_size ..
 
 /-- **Buffer shape** of a rendered page: `4 · w · h` bytes. -/
 theorem renderPage_size (page : Doc.Page) (zoom : Rat) (rot : Doc.Rotation) (pf : PageFonts)

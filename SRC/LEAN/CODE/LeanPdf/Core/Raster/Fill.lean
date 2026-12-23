@@ -496,7 +496,6 @@ structure Config where
   maxPageSide : Nat := Limits.default.maxPageSide
   /-- `Limits.clipCacheSize`: cached clip masks per page. -/
   clipCacheSize : Nat := Limits.default.clipCacheSize
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Raster/Fill.lean
   /-- **Page box** of the buffer (task 16.9b, issue #38): `none` when the buffer is the whole
   page (and for every buffer of its own: tiling cells, Type 3 glyphs); `some P` when the buffer
   is a window of a larger page render, `P` the page's pixel box `[0, W) × [0, H)` in the
@@ -505,12 +504,10 @@ structure Config where
   (images, axial and radial shadings, tiling-pattern instance origins) then start from the
   rectangle the whole page would paint, so a window is the same crop of the whole render. -/
   page : Option IRect := none
-=======
   /-- `Limits.renderStepFactor`: render work allowance per page pixel (task 13.4b). -/
   renderStepFactor : Nat := Limits.default.renderStepFactor
   /-- `Limits.renderStepFloor`: floor of the render work allowance (task 13.4b). -/
   renderStepFloor : Nat := Limits.default.renderStepFloor
->>>>>>> phase13 6aa3399: SafePdf/Core/Raster/Fill.lean
   deriving Repr, Inhabited
 
 /-- The raster configuration with the caps of `l` (tolerance and sampling from `base`). -/
@@ -2508,7 +2505,7 @@ private def win : IRect := ⟨0, 0, 20, 20⟩
       .closePath
   let star := poly [(10, 1), (13, 18), (1, 7), (19, 7), (6, 18)]
   let w2 : IRect := ⟨-3, 5, 70, 100⟩
-  [(zig, w2, Config.mk 26 4 512 1073741824 64 100000 16384 16 128 1048576),
+  [(zig, w2, Config.mk 26 4 512 1073741824 64 100000 16384 16 none 128 1048576),
    (zig, win, {}), (star, win, {}), (star, w2, { vSamples := 5 }), (zig, w2, { vSamples := 3 })].all
     fun (p, w, cfg) =>
       let es := flatten cfg w p

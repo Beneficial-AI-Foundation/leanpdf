@@ -1136,15 +1136,9 @@ private def strictReadB (limits : Limits) (budget : Budget) (bytes : ByteArray)
     match checkSize revs with
     | .error e => (.error e, b1, ∅)
     | .ok () =>
-<<<<<<< main: SRC/LEAN/CODE/LeanPdf/Core/Open.lean
       match build revs with
-      | .error e => (.error e, b1, [])
-      | .ok d => validateB limits b1 [] d
-=======
-      match ofChain limits bytes revs with
       | .error e => (.error e, b1, ∅)
       | .ok d => validateB limits b1 ∅ d
->>>>>>> phase13 6aa3399: SafePdf/Core/Open.lean
 
 /-- The budgeted strict path (rules P1, P2): `Chain.loadChainB`, `checkSize`, merge,
 `validateB` (with an empty cache). Returns the result, the budget and the cache. -/
