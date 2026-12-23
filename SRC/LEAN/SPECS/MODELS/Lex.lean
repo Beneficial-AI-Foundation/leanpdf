@@ -23,12 +23,16 @@ recurses on the rest of the input and terminates because `next` consumes at leas
    `unexpectedDelimiter` errors.
 3. Any other maximal run of regular bytes (`regularRun`) is a number if it starts with
    `+ - .` or a digit (`lexNumber`, §7.3.3; malformed → `badNumber`), else a keyword.
+   A number run longer than `maxNumberLen` (255) bytes is a `badNumber` too (task 13.61), and so
+   is a keyword run longer than `maxKeywordLen` (255) bytes (task 13.64).
 4. Literal strings (§7.3.4.2): `litBody`, with balanced parentheses, escapes, octal escapes
    (mod 256), line continuations, and CR LF / CR read as LF.
 5. Hex strings (§7.3.4.3): `hexBody` collects nibbles skipping whitespace; `packNibbles`
    pads an odd final nibble with 0.
 6. Names (§7.3.5): `decodeName` decodes `#xx` in the regular run after `/`; a bad escape is
-   `badNameEscape`, a decoded 0 byte is `nulInName`.
+   `badNameEscape`, a decoded 0 byte is `nulInName`. A name of more than `maxNameLen` (255)
+   decoded bytes is a `badNumber` (`nameAtLeast`; tasks 13.64 and 29.4a), unless one of those
+   errors comes first.
 7. Every error offset is the offset of the first byte of the offending token, relative to
    the start of the list passed to `next`.
 
@@ -112,8 +116,10 @@ def digitsVal (ds : List UInt8) : Nat :=
 /-- Interpret a regular run that starts with `+ - .` or a digit as a number (ISO 32000-2
 §7.3.3): it must match `[+-]?(digits)?(\.(digits)?)?` with at least one digit. Without a
 `.` it is an integer; with one it is a real, `Decimal.normalize`d, whose mantissa is the
-signed value of all digits and whose scale is the number of digits after the `.`. -/
+signed value of all digits and whose scale is the number of digits after the `.`. A run
+longer than `maxNumberLen` bytes is not a number (task 13.61). -/
 def lexNumber (run : List UInt8) : Option Token :=
+  if maxNumberLen < run.length then none else
   let (neg, body) : Bool × List UInt8 :=
     match run with
     | b :: r => if b == 43 then (false, r) else if b == 45 then (true, r) else (false, run)
@@ -227,6 +233,23 @@ def decodeName : List UInt8 → Except LexErrorKind (List UInt8)
     else if b == 0 then .error .nulInName
     else (decodeName bs).map (b :: ·)
 
+/-- Whether the regular run after `/` decodes to at least `n` bytes before it ends or
+`decodeName` meets an error: a `#xx` escape counts as one byte. For a run that decodes, this is
+`n ≤` the length of the decoded name (`Spec.RoundTrip.nameAtLeast_of_decodeName`). -/
+def nameAtLeast : Nat → List UInt8 → Bool
+  | 0, _ => true
+  | _ + 1, [] => false
+  | n + 1, b :: bs =>
+    if b == 35 then
+      match bs with
+      | h :: l :: rest =>
+        match hexVal h, hexVal l with
+        | some x, some y => if x * 16 + y = 0 then false else nameAtLeast n rest
+        | _, _ => false
+      | _ => false
+    else if b == 0 then false
+    else nameAtLeast n bs
+
 /-! ## The next token -/
 
 /-- Lex one token from input that starts at a non-whitespace, non-comment byte. `off` is the
@@ -250,14 +273,15 @@ def nextAt (off : Nat) : List UInt8 → Except LexError (Option (Token × List U
       | c :: cs =>
         if c == 60 then .ok (some (.dictOpen, cs))
         else match hexBody bs with
-          | .ok (ns, rest) => .ok (some (.hexString (packNibbles ns), rest))
+          | .ok (ns, rest) => .ok (some (.hexString (packNibbles ns).toByteArray, rest))
           | .error k => err k
       | [] => err .unterminatedHexString
     else if b == 40 then
       match litBody 0 bs with
-      | some (s, rest) => .ok (some (.litString s, rest))
+      | some (s, rest) => .ok (some (.litString s.toByteArray, rest))
       | none => err .unterminatedString
     else if b == 47 then
+      if nameAtLeast (maxNameLen + 1) (regularRun bs).1 then err .badNumber else
       match decodeName (regularRun bs).1 with
       | .ok n => .ok (some (.name ⟨n⟩, (regularRun bs).2))
       | .error k => err k
@@ -268,6 +292,7 @@ def nextAt (off : Nat) : List UInt8 → Except LexError (Option (Token × List U
         match lexNumber run with
         | some t => .ok (some (t, rest))
         | none => err .badNumber
+      else if maxKeywordLen < run.length then err .badNumber
       else .ok (some (.keyword run, rest))
 
 /-- The next token of `l` and the input after it, or `none` at end of input (whitespace and
@@ -415,8 +440,9 @@ theorem nextAt_consumes (off : Nat) (l : List UInt8) (t : Token) (rest : List UI
     have hr := regularRun_snd_length_le bs
     unfold nextAt at h
     simp only at h
-    split at h
-    · simp at h; rw [← h.2]; simp
+    by_cases c1 : (b == 91) = true
+    · simp only [c1, ↓reduceIte] at h; simp at h; rw [← h.2]; simp
+    simp only [c1, ↓reduceIte, Bool.false_eq_true] at h
     split at h
     · simp at h; rw [← h.2]; simp
     split at h
@@ -451,12 +477,16 @@ theorem nextAt_consumes (off : Nat) (l : List UInt8) (t : Token) (rest : List UI
       · cases h
     split at h
     · split at h
-      · simp at h; rw [← h.2]; simp; omega
       · cases h
+      · split at h
+        · simp at h; rw [← h.2]; simp; omega
+        · cases h
     split at h
     · split at h
       · simp at h; rw [← h.2]; simp; omega
       · cases h
+    split at h
+    · cases h
     · simp at h; rw [← h.2]; simp; omega
 
 /-- **(a)** `next` consumes input: if it returns a token, the rest is strictly shorter than

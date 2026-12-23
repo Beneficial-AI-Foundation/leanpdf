@@ -92,10 +92,10 @@ inductive Parses : Nat → List Token → PdfObject → List Token → Prop
   | real {fuel : Nat} {d : Decimal} {ts : List Token} :
       Parses fuel (.real d :: ts) (.real d) ts
   /-- G2: a literal string. -/
-  | litString {fuel : Nat} {s : List UInt8} {ts : List Token} :
+  | litString {fuel : Nat} {s : ByteArray} {ts : List Token} :
       Parses fuel (.litString s :: ts) (.string s) ts
   /-- G2: a hexadecimal string. -/
-  | hexString {fuel : Nat} {s : List UInt8} {ts : List Token} :
+  | hexString {fuel : Nat} {s : ByteArray} {ts : List Token} :
       Parses fuel (.hexString s :: ts) (.string s) ts
   /-- G2: a name. -/
   | name {fuel : Nat} {k : Name} {ts : List Token} :

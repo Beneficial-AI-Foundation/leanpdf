@@ -155,10 +155,20 @@ def strokeRect (cfg : Config) (m : Aff) (p : Path) (style : Content.StrokeStyle)
     IRect :=
   edgesRect (Stroke.strokeEdges m p style cfg) win
 
-/-- `strokeRect` is the rectangle of the default stroke mask. -/
+/-- `strokeRect` is the rectangle of the default stroke mask (`Stroke.strokePath`; since task
+13.46 the stroker returns the outline, filled by `Clip.strokeFill`: `strokeFill_rect_eq`). -/
 theorem strokeRect_eq (cfg : Config) (m : Aff) (p : Path) (style : Content.StrokeStyle)
-    (win : IRect) : (Clip.defaultStroke cfg m win p style).rect = strokeRect cfg m p style win :=
+    (win : IRect) : (Stroke.strokePath m p style win cfg).rect = strokeRect cfg m p style win :=
   rfl
+
+/-- `strokeRect` is the rectangle of the default stroke mask filled with enough room
+(`Clip.strokeFill_default_eq`). -/
+theorem strokeFill_rect_eq (cfg : Config) (room : Nat) (m : Aff) (p : Path)
+    (style : Content.StrokeStyle) (win : IRect)
+    (h : win.height * (cfg.samples * Clip.strokeEdgeCap cfg p + win.width + 1) ≤ room) :
+    (Clip.strokeFill cfg room p (Clip.defaultStroke cfg m win p style) win).1.rect =
+      strokeRect cfg m p style win := by
+  rw [Clip.strokeFill_default_eq cfg room m win p style h]; rfl
 
 /-- `Clip.clipWindow` over the page box `P`: the older clips' rectangle ∩ `P`, or `P`. -/
 def clipWindowIn (P : IRect) : Option IRect → IRect
@@ -182,18 +192,37 @@ def clipRectIn (cfg : Config) (m : Aff) (P : IRect) : Clip → Option IRect
 def itemWindowIn (cfg : Config) (m : Aff) (P : IRect) (clip : Clip) : IRect :=
   clipWindowIn P (clipRectIn cfg m P clip)
 
-/-- On a page `[0, W) × [0, H)` with an empty cache, `clipRectIn` is the rectangle of the
-clip mask. -/
-theorem clipRectIn_eq (cfg : Config) (m : Aff) (W H : Nat) (c : Clip) :
-    clipRectIn cfg m (Clip.pageRect W H) c = (Clip.clipMaskC cfg m W H {} c).1.map Mask.rect := by
+/-- `clipRectIn_eq` for `Clip.clipMaskK`, whatever the length filter `d`. -/
+theorem clipRectIn_eqK (cfg : Config) (m : Aff) (W H room : Nat) (c : Clip) :
+    ∀ d : Nat, (Clip.clipMaskK cfg m W H room d {} c).2.2 ≤ room →
+      clipRectIn cfg m (Clip.pageRect W H) c =
+        (Clip.clipMaskK cfg m W H room d {} c).1.map Mask.rect := by
   induction c with
-  | nil => rfl
+  | nil => intro d _; rfl
   | cons cp rest ih =>
-    have hf : ({} : Clip.ClipCache).find? (cp :: rest) = none := rfl
-    simp only [clipRectIn, Clip.clipMaskC, hf, ih]
-    generalize Clip.clipMaskC cfg m W H {} rest = q
-    obtain ⟨o, _, _⟩ := q
-    cases o <;> rfl
+    intro d h
+    have hf : ({} : Clip.ClipCache).hit d (cp :: rest) = none := rfl
+    simp only [Clip.clipMaskK, hf] at h ⊢
+    have ih := ih (d - 1)
+    generalize Clip.clipMaskK cfg m W H room (d - 1) {} rest = q at h ih ⊢
+    split at h
+    · simp only at h; omega
+    · rename_i h1
+      split at h
+      · simp only at h; omega
+      · rename_i h2
+        simp only [h1, h2, ite_false, clipRectIn, ih (by omega)]
+        obtain ⟨o, _, _⟩ := q
+        cases o <;> rfl
+
+/-- On a page `[0, W) × [0, H)` with an empty cache, `clipRectIn` is the rectangle of the
+clip mask, unless the clip's work exceeded the render work allowance `room` (task 13.4b: the
+clip is then the empty mask). -/
+theorem clipRectIn_eq (cfg : Config) (m : Aff) (W H room : Nat) (c : Clip)
+    (h : (Clip.clipMaskC cfg m W H room {} c).2.2 ≤ room) :
+    clipRectIn cfg m (Clip.pageRect W H) c =
+      (Clip.clipMaskC cfg m W H room {} c).1.map Mask.rect :=
+  clipRectIn_eqK cfg m W H room c _ h
 
 /-! ## 2. Loading -/
 
@@ -249,6 +278,17 @@ def header (d : Dict) : Option (Nat × (Fixed × Fixed × Fixed × Fixed) × Rat
     else none
   | _, _, _, _, _ => none
 
+/-- The frame a cell (pattern object `num`, resources `res`) runs in: the pattern on the
+nesting path and as owner, identity base, with the category cache of `res` over `src`
+resolved in state `s` (task 13.35). -/
+def cellFrame {σ : Type} (src : Source σ) (s : σ) (num : Nat) (res : Dict) : Frame :=
+  Content.Frame.mkC src s res [num] num 0 Matrix.identity
+
+/-- A cell frame's category cache is valid (`Frame.mkC_valid`). -/
+theorem cellFrame_valid {σ : Type} (src : Source σ) (s : σ) (num : Nat) (res : Dict) :
+    (cellFrame src s num res).cats.Valid src res :=
+  Content.Frame.mkC_valid src s res [num] num 0 Matrix.identity
+
 /-- Run a cell's content (`bytes`) with resources `res` under the budget `bud`: the runner's
 operator cap becomes `bud.ops`, its form cap `bud.forms`. Returns the items, the source and
 observer states and the remaining budget. -/
@@ -259,7 +299,7 @@ def runCell {σ ω : Type} (env : Env σ ω) (s : σ) (obs : ω) (bud : Budget) 
     { env with cfg := { env.cfg with limits := { lim with maxOpsPerPage := bud.ops } },
                maxForms := bud.forms }
   let t := Content.Ops.tokenize lim bytes
-  let r := Content.Run.runOps env' lim.maxXObjectDepth ⟨res, [num], num, 0, Matrix.identity⟩ (St.init s obs) t.ops
+  let r := Content.Run.runOps env' lim.maxXObjectDepth (cellFrame env.src s num res) (St.init s obs) t.ops
   (r.items, r.s, r.obs, { ops := bud.ops - r.ops, forms := bud.forms - r.forms })
 
 /-- **Load a tiling pattern** with a growing context (task 7.3h2): as `loadTiling`, but
@@ -822,7 +862,7 @@ with `style.color = .pattern _`): fill mask ∩ clip, then `renderTiling` with t
 def renderTilingFill (cfg : Config) (paint : CellPainter) (m : Aff) (W H : Nat)
     (st : Clip.RState) (pat : Tiling) (pm : Aff) (color : Color) (p : Path) (rule : FillRule)
     (alpha : Comp) (clip : Clip) : Clip.RState :=
-  let c := Clip.clipMaskC cfg m W H st.cache clip
+  let c := Clip.clipMaskC cfg m W H st.room st.cache clip
   let f := Clip.fillCounted cfg m p rule (Clip.itemWindow W H c.1)
   let mk := Clip.combine f.1 c.1
   renderTiling paint m W H
@@ -841,16 +881,23 @@ theorem renderTilingFill_size (cfg : Config) (paint : CellPainter) (m : Aff) (W 
 /-- **Paint a path stroked with a tiling pattern** (task 7.3h2; `DisplayItem.strokePath p style
 clip` with `style.color = .pattern _`): stroke mask (by `stroke`, as `Clip.renderItem`) ∩
 clip, then `renderTiling` with the stroke alpha. In a window, the whole page's mask rectangle
-is computed with the default stroker's edges (`strokeMaskRectIn`). -/
+is computed with the default stroker's edges (`strokeMaskRectIn`). The outline of `stroke` is
+filled by `Clip.strokeFill` within what is left of the render work allowance and its fill steps
+are charged (task 13.46); since task 13.56 the outline is built against that room too
+(`Clip.strokeFillR`, `StrokeFn.edgesR`): a stroke whose construction stops paints nothing and
+counts `room + 1`, as in `Clip.renderItem`; its page rectangle is then not computed, so the
+outline is never built outside the room (task 29.4a). -/
 def renderTilingStroke (cfg : Config) (paint : CellPainter) (stroke : Clip.StrokeFn) (m : Aff)
     (W H : Nat) (st : Clip.RState) (pat : Tiling) (pm : Aff) (color : Color) (p : Path)
     (style : Content.StrokeStyle) (clip : Clip) : Clip.RState :=
-  let c := Clip.clipMaskC cfg m W H st.cache clip
-  let fm := stroke cfg m (Clip.itemWindow W H c.1) p style
-  let mk := Clip.combine fm c.1
-  renderTiling paint m W H { st with cache := c.2.1, steps := st.steps + c.2.2 + mk.area } pat pm
-    color mk (Clip.compByte style.alpha) cfg.page
-    (cfg.page.map fun pb => strokeMaskRectIn cfg m pb p style clip)
+  let c := Clip.clipMaskC cfg m W H st.room st.cache clip
+  let win := Clip.itemWindow W H c.1
+  let f := Clip.strokeFillR cfg stroke (st.room - c.2.2) m win p style
+  let mk := Clip.combine f.1 c.1
+  let mkp := if st.room - c.2.2 < f.2 then none else
+    cfg.page.map fun pb => strokeMaskRectIn cfg m pb p style clip
+  renderTiling paint m W H { st with cache := c.2.1, steps := st.steps + c.2.2 + f.2 + mk.area }
+    pat pm color mk (Clip.compByte style.alpha) cfg.page mkp
 
 /-- Painting a tiling-pattern stroke preserves the buffer size. -/
 theorem renderTilingStroke_size (cfg : Config) (paint : CellPainter) (stroke : Clip.StrokeFn)

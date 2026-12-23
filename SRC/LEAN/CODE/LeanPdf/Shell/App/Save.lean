@@ -315,14 +315,14 @@ def iconFromRect (pb : Box) (qs : List Box) (r : Box) : Option Pt := Marks.iconF
 /-- The text of a text-string value (empty when it is not a string). -/
 def textOf (o : PdfObject) : String :=
   match o with
-  | .string bs => Api.textString bs
+  | .string bs => Api.textStringOf bs
   | _ => ""
 
 /-- The mark of one annotation dictionary `ad` on page `page`, when it is one of ours. -/
 def markOf (doc : Doc.Doc) (limits : Limits) (page : Nat) (ad : Dict) : Option Mark := do
   let get := Doc.Nav.getL doc limits ad
   let nmStr ← match get "NM" with
-    | .string bs => some (Api.textString bs)
+    | .string bs => some (Api.textStringOf bs)
     | _ => none
   let id ← Marks.idOfNm nmStr
   let nums (o : PdfObject) : List Rat := match o with
@@ -348,7 +348,7 @@ def markOf (doc : Doc.Doc) (limits : Limits) (page : Nat) (ad : Dict) : Option M
       let r ← Doc.rectOf (get "Rect")
       let b := Box.ofRect r
       let da := match get "DA" with
-        | .string bs => Annot.parseDA bs
+        | .string bs => Annot.parseDA (byteList bs)
         | _ => {}
       some ⟨id, page, .yellow, .freeText (textOf (get "Contents")) ⟨b.llx, b.ury⟩
         (max 1 (roundNat da.size)) (rgbOf da.color)⟩
@@ -448,7 +448,7 @@ def entryOf (doc : Doc.Doc) (limits : Limits) (page : Nat) (a : PdfObject) : Opt
     | .ref n g => some (n, g)
     | _ => none
   let created := match Doc.Nav.getL doc limits ad "CreationDate" with
-    | .string bs => String.fromUTF8? ⟨bs.toArray⟩ |>.getD ""
+    | .string bs => String.fromUTF8? bs |>.getD ""
     | _ => ""
   if !m.isHighlight then
     let noteRect := if m.isNote then
@@ -1209,6 +1209,9 @@ def build (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String)
   let orig := doc.file.bytes
   if !plan.isEmpty then
     if let some why := refusal (protection doc limits) then throw why
+    -- Writer rule A16 (task 13.42): a page past the readers' annotation cap, in its own words.
+    if let some (p, n) := Write.Annots.editCapProblem limits doc plan.edits then
+      throw (Write.Annots.capText p n)
   let out ← if plan.isEmpty then pure orig
     else match Write.Annots.writeEdits limits doc plan.edits ivSeed with
       | .ok b => pure b
@@ -1239,6 +1242,8 @@ def preview (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String) :
     Except String (Option Doc.Doc) := do
   let plan ← edits doc (scan doc limits) store date (adds := false)
   if plan.isEmpty then return none
+  if let some (p, n) := Write.Annots.editCapProblem limits doc plan.edits then
+    throw (Write.Annots.capText p n)
   let out ← match Write.Annots.writeEdits limits doc plan.edits with
     | .ok b => pure b
     | .error e => throw (renderError e)

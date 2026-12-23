@@ -23,9 +23,16 @@ import LeanPdf.Shell.App.Bubble
 import LeanPdf.Shell.App.Select
 import LeanPdf.Shell.App.Links
 import LeanPdf.Shell.App.Toolbar
+import LeanPdf.Shell.Views.Objects
 import LeanPdf.Shell.App.Budget
 import LeanPdf.Shell.Worker.Serve
 import LeanPdf.Shell.Worker.Protocol
+-- Task 13.19 (until `LeanPdf.lean` imports it; harmless afterwards)
+import LeanPdfProof.Spec.FixedFast
+-- Task 13.34 (until `LeanPdf.lean` imports it; harmless afterwards)
+import LeanPdfProof.Spec.ContentTokenize
+-- Task 13.42 (until `LeanPdf.lean` imports it; harmless afterwards)
+import LeanPdfProof.Spec.WriteCap
 import LeanPdf.Shell.Effect
 import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.Worker.Startup
@@ -512,6 +519,9 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Core.Xref.ObjStm.cacheExact_nil
 #print axioms LeanPdf.Core.Xref.ObjStm.fetchCompressedB_eq
 #print axioms LeanPdf.Core.Xref.ObjStm.fetchCompressedB_depth
+-- task 13.37: the budgeted cache is an ordered map of indexed decodes (ObjStm.lean)
+#print axioms LeanPdf.Core.Xref.ObjStm.Cache.find?_empty
+#print axioms LeanPdf.Core.Xref.ObjStm.Cache.find?_insert
 #print axioms LeanPdf.Core.Open.getObjectB_le
 #print axioms LeanPdf.Core.Open.getObjectB_cost
 #print axioms LeanPdf.Core.Open.getObjectB_eq
@@ -741,6 +751,23 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Core.Font.CMap.tokenize_length_le
 #print axioms LeanPdf.Core.Font.CMap.CMap.codes_flatten
 #print axioms LeanPdf.Core.Font.CMap.CMap.decode_flatten
+-- Task 13.39: linear CMap parsing, range and codespace indexes equal to the list definitions
+#print axioms LeanPdf.Core.Font.CMap.parseTokens_eq
+#print axioms LeanPdf.Core.Font.CMap.parse_indexed
+#print axioms LeanPdf.Core.Font.CMap.foldl_acc
+#print axioms LeanPdf.Core.Font.CMap.STree.build_query
+#print axioms LeanPdf.Core.Font.CMap.lookup_isSome_iff
+#print axioms LeanPdf.Core.Font.CMap.cell_covers
+#print axioms LeanPdf.Core.Font.CMap.RangeIndex.find_build
+#print axioms LeanPdf.Core.Font.CMap.CsIndex.has_build
+#print axioms LeanPdf.Core.Font.CMap.CodeRange.matchesF_eq
+#print axioms LeanPdf.Core.Font.CMap.CMap.lookup_eq_list
+#print axioms LeanPdf.Core.Font.CMap.CMap.codeLen_eq_list
+#print axioms LeanPdf.Core.Font.CMap.CMap.codes_eq_list
+#print axioms LeanPdf.Core.Font.CMap.CMap.decode_eq_list
+#print axioms LeanPdf.Core.Font.CMap.parse_lookup
+#print axioms LeanPdf.Core.Font.CMap.parse_codeLen
+#print axioms LeanPdf.Core.Font.CMap.parse_decode
 #print axioms LeanPdf.Core.Text.SplitKind.codes_flatten
 #print axioms LeanPdf.Core.Text.extract_from_items
 #print axioms LeanPdf.Core.Text.runGlyphs_codes
@@ -819,9 +846,20 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Core.Raster.Clip.covAt_le_mask
 #print axioms LeanPdf.Core.Raster.Clip.covAt_le_clip
 #print axioms LeanPdf.Core.Raster.Clip.covAt_le_255
+#print axioms LeanPdf.Core.Raster.Clip.clipEq_eq
 #print axioms LeanPdf.Core.Raster.Clip.ClipCache.insert_length_le
 #print axioms LeanPdf.Core.Raster.Clip.clipMaskC_steps_le
 #print axioms LeanPdf.Core.Raster.Clip.renderItemsCounted_steps_le
+#print axioms LeanPdf.Core.Raster.Clip.clipMaskC_steps_le_room
+#print axioms LeanPdf.Core.Raster.Clip.clipMaskC_empty_of_over
+#print axioms LeanPdf.Core.Raster.Clip.clipMaskC_room_eq
+#print axioms LeanPdf.Core.Raster.Clip.clipMaskK_steps_le
+#print axioms LeanPdf.Core.Raster.Clip.clipMaskK_steps_le_room
+#print axioms LeanPdf.Core.Raster.Clip.clipMaskK_empty_of_over
+#print axioms LeanPdf.Core.Raster.Clip.clipMaskK_room_eq
+#print axioms LeanPdf.Core.Raster.Clip.renderItem_steps_le_room
+#print axioms LeanPdf.Core.Raster.Clip.renderItemsCountedAt_steps_le_limit
+#print axioms LeanPdf.Core.Raster.Clip.renderItemsCountedAt_eq_of_le
 #print axioms LeanPdf.Core.Raster.Clip.renderItems_size
 #print axioms LeanPdf.Core.Raster.Clip.renderPaths_size
 #print axioms LeanPdf.Core.Raster.Clip.pageSize_le
@@ -861,6 +899,9 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Core.Raster.Glyph.paintAll_size
 #print axioms LeanPdf.Core.Raster.Glyph.renderItemG_size
 #print axioms LeanPdf.Core.Raster.Glyph.renderPage_size
+#print axioms LeanPdf.Core.Raster.Glyph.renderPageR_size
+#print axioms LeanPdf.Core.Raster.Glyph.renderDocPagePartial_size
+#print axioms LeanPdf.Core.Raster.Glyph.renderDocPage_size
 
 -- Phase 7, task 7.2e: fast compositor (SRC/LEAN/CODE/LeanPdf/Core/Raster/Clip.lean)
 #print axioms LeanPdf.Core.Raster.Clip.composite_size
@@ -1054,6 +1095,7 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Api.glyph_provenance
 #print axioms LeanPdf.Api.glyph_codes
 #print axioms LeanPdf.Api.renderPage_size
+#print axioms LeanPdf.Api.renderPagePartial_size
 #print axioms LeanPdf.Api.outline_bounded
 
 -- Phase 8, task 8.3d: NoRotate
@@ -1215,6 +1257,18 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Spec.Write.writeAnnots_value'
 #print axioms LeanPdf.Spec.Write.c7Value'
 #print axioms LeanPdf.Spec.Write.c7ValueAnnots'
+-- Phase 13, task 13.44: new object numbers above every defined or referenced number
+#print axioms LeanPdf.Core.Write.Incremental.lt_bodyRefMax
+#print axioms LeanPdf.Core.Write.Incremental.size_le_firstNew
+#print axioms LeanPdf.Core.Write.Incremental.trailer_lt_firstNew
+#print axioms LeanPdf.Spec.Write.firstNew_entries
+#print axioms LeanPdf.Spec.Write.firstNew_container
+#print axioms LeanPdf.Spec.Write.firstNew_getObject
+#print axioms LeanPdf.Spec.Write.not_refOrDef
+#print axioms LeanPdf.Spec.Write.writeUpdate_fresh
+#print axioms LeanPdf.Spec.Write.writeAnnots_fresh
+#print axioms LeanPdf.Spec.Write.planUpdate_ok
+#print axioms LeanPdf.Spec.Write.plan_ok
 -- Phase 8, task 8.6: image memory bounds
 #print axioms LeanPdf.Core.Raster.Image.rowRGBA_size
 #print axioms LeanPdf.Core.Raster.Image.Src.row_size
@@ -1454,6 +1508,488 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Shell.Worker.Serve.answerDocB_init
 #print axioms LeanPdf.Shell.Worker.Serve.pageTextB_init
 #print axioms LeanPdf.Shell.Worker.Serve.pageIndexB_init
+-- Task 13.31: indexed font/source tables, Annot font table, cached name-tree lookups.
+#print axioms LeanPdf.Core.Text.loadTable_eq
+#print axioms LeanPdf.Core.Text.FontTable.get_eq
+#print axioms LeanPdf.Core.Text.KeyTable.find?_eq
+#print axioms LeanPdf.Core.Annot.loadAnnotFonts_eq
+#print axioms LeanPdf.Core.Raster.Glyph.loadSources_eq
+#print axioms LeanPdf.Core.Doc.Nav.popFreshV_eq
+#print axioms LeanPdf.Core.Doc.Nav.treeLookupC_eq
+#print axioms LeanPdf.Core.Doc.Nav.targetOfC_eq
+#print axioms LeanPdf.Core.Doc.Nav.pageLinks_eq
+-- Task 13.29: content tokenizer resumes after the depth limit.
+#print axioms LeanPdf.Core.Content.Ops.runK_ops_le
+#print axioms LeanPdf.Core.Content.Ops.runK_ops_le_max
+-- Task 13.33: remaining per-call lookups (resource categories given by reference, name-tree
+-- caches in the API and the viewer, page-label index).
+#print axioms LeanPdf.Core.Content.Run.resEntryF_eq
+#print axioms LeanPdf.Core.Content.Run.dictOf_pure
+#print axioms LeanPdf.Core.Content.CatCache.build_valid
+#print axioms LeanPdf.Core.Content.CatCache.empty_valid
+#print axioms LeanPdf.Core.Content.Frame.mkC_valid
+#print axioms LeanPdf.Core.Content.Run.FormCache.source_pureFetch
+#print axioms LeanPdf.Api.docSource_pureFetch
+#print axioms LeanPdf.Core.Doc.Nav.outlineLoopC_eq
+#print axioms LeanPdf.Core.Doc.Nav.outline_target
+#print axioms LeanPdf.Core.Doc.Nav.filterMapSt_eq
+#print axioms LeanPdf.Core.Doc.Nav.rangeFor_zero
+#print axioms LeanPdf.Core.Doc.Nav.rangeFor_succ
+#print axioms LeanPdf.Core.Doc.Nav.startsArr_get
+#print axioms LeanPdf.Core.Doc.Nav.sweep_spec
+#print axioms LeanPdf.Core.Doc.Nav.LabelIdx.label_eq
+#print axioms LeanPdf.Core.Doc.Nav.pageLabels_eq
+#print axioms LeanPdf.Api.Document.pageLabel_eq
+#print axioms LeanPdf.Api.outline_eq
+#print axioms LeanPdf.Api.annotOfC_eq
+#print axioms LeanPdf.Api.pageAnnotations_eq
+
+-- Task 13.19: 64-bit fixed-point paths equal the exact definitions (`@[csimp]`).
+#print axioms LeanPdf.Core.Content.fdivW_toInt
+#print axioms LeanPdf.Core.Content.rd2W_toInt
+#print axioms LeanPdf.Core.Content.rd2W_toInt0
+#print axioms LeanPdf.Core.Content.Fixed.clamp_eq_clampW
+#print axioms LeanPdf.Core.Content.Fixed.pow10I_eq
+#print axioms LeanPdf.Core.Content.Fixed.ofDecimal_eq_ofDecimalW
+#print axioms LeanPdf.Core.Content.Fixed.ofW_eq
+#print axioms LeanPdf.Core.Content.Fixed.ofW_rd2W
+#print axioms LeanPdf.Core.Content.Fixed.mul_eq_mulW
+#print axioms LeanPdf.Core.Content.Fixed.rdivW_toInt
+#print axioms LeanPdf.Core.Content.Fixed.div_eq_divW
+#print axioms LeanPdf.Core.Content.Matrix.apply_eq_applyW
+#print axioms LeanPdf.Core.Content.Matrix.mul_eq_mulW
+#print axioms LeanPdf.Core.Raster.Fill.gcdW_eq
+#print axioms LeanPdf.Core.Raster.Fill.lcmW_eq
+#print axioms LeanPdf.Core.Raster.Fill.ofAff?_eq_ofAffW?
+#print axioms LeanPdf.Core.Raster.Fill.roundDivW_toInt
+#print axioms LeanPdf.Core.Raster.Fill.bezNumW_ofInt
+#print axioms LeanPdf.Core.Raster.Fill.bezNum_bound
+#print axioms LeanPdf.Core.Raster.Fill.toSub_eq_toSubW
+#print axioms LeanPdf.Core.Raster.Fill.bezCoordW_eq
+#print axioms LeanPdf.Core.Raster.Fill.bezAt_eq_bezAtW
+#print axioms LeanPdf.Core.Raster.Fill.cubicLoopFDW_eq
+#print axioms LeanPdf.Core.Raster.Fill.cubicFD_eq_cubicFDW
+#print axioms LeanPdf.Spec.FixedFast.compiled_eq_exact
+#print axioms LeanPdf.Spec.FixedFast.mul_fast
+#print axioms LeanPdf.Spec.FixedFast.apply_fast
+#print axioms LeanPdf.Spec.FixedFast.toSub_fast
+#print axioms LeanPdf.Spec.FixedFast.bezAt_fast
+#print axioms LeanPdf.Spec.FixedFast.apply_guard_of_small
+-- Task 13.20: 64-bit rationals in `Geom.Aff.mul` (`@[csimp]`), rounded division by a product in `Stroke.mkSegW`.
+#print axioms LeanPdf.Core.Raster.Geom.gcdQ_eq
+#print axioms LeanPdf.Core.Raster.Geom.ratQ_eq
+#print axioms LeanPdf.Core.Raster.Geom.sratQ_eq
+#print axioms LeanPdf.Core.Raster.Geom.absQ64_toNat
+#print axioms LeanPdf.Core.Raster.Geom.sratQ_abs
+#print axioms LeanPdf.Core.Raster.Geom.small31_num
+#print axioms LeanPdf.Core.Raster.Geom.small31_den
+#print axioms LeanPdf.Core.Raster.Geom.qmulW_eq
+#print axioms LeanPdf.Core.Raster.Geom.qaddW_eq
+#print axioms LeanPdf.Core.Raster.Geom.Aff.mul_eq_mulW
+#print axioms LeanPdf.Core.Raster.Stroke.rdivFin2_eq
+#print axioms LeanPdf.Core.Raster.Stroke.shLoop2_eq
+#print axioms LeanPdf.Core.Raster.Stroke.rdiv36f_eq
+#print axioms LeanPdf.Spec.FixedFast.aff_compiled_eq_exact
+#print axioms LeanPdf.Spec.FixedFast.qmulW_fast
+#print axioms LeanPdf.Spec.FixedFast.qaddW_fast
+#print axioms LeanPdf.Spec.FixedFast.rdiv36f_exact
+
+-- Task 13.36: radix fallback of the crossing sort; fills within the render work allowance.
+#print axioms LeanPdf.Core.Raster.Fill.radixAct_size
+#print axioms LeanPdf.Core.Raster.Fill.fastSteps_le
+#print axioms LeanPdf.Core.Raster.Fill.fillRowsR_spec
+#print axioms LeanPdf.Core.Raster.Fill.fillRowsR_eq
+#print axioms LeanPdf.Core.Raster.Fill.fillEdgesCountedR_rect
+#print axioms LeanPdf.Core.Raster.Fill.fillEdgesCountedR_size
+#print axioms LeanPdf.Core.Raster.Fill.fillEdgesCountedR_steps_le
+#print axioms LeanPdf.Core.Raster.Fill.fillEdgesCountedR_eq
+#print axioms LeanPdf.Core.Raster.Clip.fillCountedR_rect
+#print axioms LeanPdf.Core.Raster.Clip.fillCountedR_steps_le
+#print axioms LeanPdf.Core.Raster.Clip.fillCountedR_w_le
+#print axioms LeanPdf.Core.Raster.Clip.fillCountedR_h_le
+#print axioms LeanPdf.Core.Raster.Clip.fillCountedR_eq
+#print axioms LeanPdf.Core.Raster.Clip.level_cost_leR
+#print axioms LeanPdf.Core.Raster.Clip.fillCountedR_eq_of_pathCost
+-- Phase 13, task 13.46: stroke outline fill charged to the render work allowance (SRC/LEAN/CODE/LeanPdf/Core/Raster/Clip.lean)
+#print axioms LeanPdf.Core.Raster.Clip.defaultStroke_size_le
+#print axioms LeanPdf.Core.Raster.Clip.strokeFill_steps_le
+#print axioms LeanPdf.Core.Raster.Clip.strokeFill_room_eq
+#print axioms LeanPdf.Core.Raster.Clip.strokeFill_default_eq
+#print axioms LeanPdf.Core.Raster.Clip.strokeMask_steps_le
+#print axioms LeanPdf.Core.Raster.Clip.strokeMask_room_eq
+-- Phase 13, task 13.51: glyph-run strokes charged to the render work allowance (SRC/LEAN/CODE/LeanPdf/Core/Raster/Clip.lean, SRC/LEAN/CODE/LeanPdf/Core/Raster/Glyph.lean)
+#print axioms LeanPdf.Core.Raster.Clip.strokeFillN_steps_le
+#print axioms LeanPdf.Core.Raster.Clip.strokeFillN_room_eq
+#print axioms LeanPdf.Core.Raster.Clip.strokeFillN_eq_fillEdges
+#print axioms LeanPdf.Core.Raster.Glyph.runStrokeEdges_size_le
+#print axioms LeanPdf.Core.Raster.Glyph.runStrokeCap_le
+#print axioms LeanPdf.Core.Raster.Glyph.runStroke_steps_le
+#print axioms LeanPdf.Core.Raster.Glyph.runStroke_room_eq
+#print axioms LeanPdf.Core.Raster.Glyph.runStroke_eq
+#print axioms LeanPdf.Core.Raster.Clip.renderItem_steps_le
+-- Phase 13, task 13.54: stroke outlines built against the render work allowance (SRC/LEAN/CODE/LeanPdf/Core/Raster/Stroke.lean, Clip.lean, Glyph.lean)
+#print axioms LeanPdf.Core.Raster.Stroke.Budget.step_ok
+#print axioms LeanPdf.Core.Raster.Stroke.solidStep_size
+#print axioms LeanPdf.Core.Raster.Stroke.solidEnd_size
+#print axioms LeanPdf.Core.Raster.Stroke.solidSub_eq_end
+#print axioms LeanPdf.Core.Raster.Stroke.solidFoldC_eq
+#print axioms LeanPdf.Core.Raster.Stroke.solidFoldC_ok
+#print axioms LeanPdf.Core.Raster.Stroke.solidSubC_eq
+#print axioms LeanPdf.Core.Raster.Stroke.solidSubC_ok
+#print axioms LeanPdf.Core.Raster.Stroke.dashLoopC_eq
+#print axioms LeanPdf.Core.Raster.Stroke.dashLoopC_ok
+#print axioms LeanPdf.Core.Raster.Stroke.strokeSubC_eq
+#print axioms LeanPdf.Core.Raster.Stroke.strokeSubC_ok
+#print axioms LeanPdf.Core.Raster.Stroke.strokeSubsC_eq
+#print axioms LeanPdf.Core.Raster.Stroke.strokeSubsC_ok
+#print axioms LeanPdf.Core.Raster.Stroke.strokeSubsC_append
+#print axioms LeanPdf.Core.Raster.Stroke.pSeg_done
+#print axioms LeanPdf.Core.Raster.Stroke.foldl_pSeg_done
+#print axioms LeanPdf.Core.Raster.Stroke.streamC_eq
+#print axioms LeanPdf.Core.Raster.Stroke.streamC_subpaths
+#print axioms LeanPdf.Core.Raster.Stroke.strokeDPathC_eq
+#print axioms LeanPdf.Core.Raster.Stroke.strokeDPathC_ok
+#print axioms LeanPdf.Core.Raster.Stroke.strokeDPathC_held_le
+#print axioms LeanPdf.Core.Raster.Stroke.strokeDPathC_held_le'
+#print axioms LeanPdf.Core.Raster.Stroke.samples_pos
+#print axioms LeanPdf.Core.Raster.Stroke.strokeDPathR_some
+#print axioms LeanPdf.Core.Raster.Stroke.strokeEdgesR_some
+#print axioms LeanPdf.Core.Raster.Clip.strokeFillR_steps_le
+#print axioms LeanPdf.Core.Raster.Clip.strokeFillR_eq_of_le
+#print axioms LeanPdf.Core.Raster.Glyph.runStrokeEdgesR_some
+
+
+-- Task 13.47: literal-end table (SRC/LEAN/CODE/LeanPdf/Core/Lex.lean) and the lexer callers that resume
+-- after an error (CMap.tokenize, the object parser with the table, inline image dictionaries)
+#print axioms LeanPdf.Core.Lex.litStr_map_snd
+#print axioms LeanPdf.Core.Lex.litEnd_add
+#print axioms LeanPdf.Core.Lex.litEntry_eq
+#print axioms LeanPdf.Core.Lex.litBuild_inv
+#print axioms LeanPdf.Core.Lex.LitTable.look_eq
+#print axioms LeanPdf.Core.Lex.nextT_eq
+#print axioms LeanPdf.Core.Lex.nextA_eq
+#print axioms LeanPdf.Core.Font.CMap.tokenizeAuxT_eq
+#print axioms LeanPdf.Core.Font.CMap.tokenize_eq_aux
+#print axioms LeanPdf.Core.ObjParse.parseIntTailT_eq
+#print axioms LeanPdf.Core.ObjParse.parseObjTokT_eq
+#print axioms LeanPdf.Core.ObjParse.parseArrayT_eq
+#print axioms LeanPdf.Core.ObjParse.parseDictT_eq
+-- Task 13.52: packed literal-end table, `nextU`, `tokenAtT`, malformed-number runs (`badEnd`),
+-- the CMap tokenizer's jump, the indirect-object parse with the table, the `objects` view scan
+#print axioms LeanPdf.Core.Lex.rd32_wr32_eq
+#print axioms LeanPdf.Core.Lex.rd32_wr32_lt
+#print axioms LeanPdf.Core.Lex.nextU_eq
+#print axioms LeanPdf.Core.Lex.tokenAtT_eq
+#print axioms LeanPdf.Core.Lex.parseNumber_none
+#print axioms LeanPdf.Core.Lex.classifyRun_of_headOk
+#print axioms LeanPdf.Core.Lex.readRun_eq
+#print axioms LeanPdf.Core.Lex.next_of_regular
+#print axioms LeanPdf.Core.Lex.badLoop_bad
+#print axioms LeanPdf.Core.Lex.badEnd_bad
+#print axioms LeanPdf.Core.Lex.next_ge
+#print axioms LeanPdf.Core.Font.CMap.tokenizeAux_skip
+#print axioms LeanPdf.Core.ObjParse.parseObjT_eq
+#print axioms LeanPdf.Core.ObjParse.parseObjectT_eq
+#print axioms LeanPdf.Core.ObjParse.expectKeywordT_eq
+#print axioms LeanPdf.Core.ObjParse.parseStreamBodyWithT_eq
+#print axioms LeanPdf.Core.ObjParse.parseIndirectBodyWithT_eq
+#print axioms LeanPdf.Core.ObjParse.parseHeaderT_eq
+#print axioms LeanPdf.Core.ObjParse.parseIndirectT_eq
+#print axioms LeanPdf.Shell.Views.Objects.scanRef_skip
+#print axioms LeanPdf.Shell.Views.Objects.scan_eq
+#print axioms LeanPdf.Core.Content.Ops.inlineDictT_eq
+#print axioms LeanPdf.Core.Content.Ops.inlineImageT_eq
+#print axioms LeanPdf.Core.Content.Ops.stepTokT_eq
+#print axioms LeanPdf.Core.Content.Ops.stepKT_eq
+#print axioms LeanPdf.Core.Content.Ops.runKT_eq
+#print axioms LeanPdf.Core.Content.Ops.run_eq_runK
+-- Phase 13, task 13.43: the bounded object-stream container cache (SRC/LEAN/CODE/LeanPdf/Core/Doc.lean)
+#print axioms LeanPdf.Core.Doc.slotCost_admitSlot_le
+#print axioms LeanPdf.Core.Doc.slotDec_admitSlot
+#print axioms LeanPdf.Core.Doc.objStmTable_held_le
+#print axioms LeanPdf.Core.Doc.objStmTable_get
+#print axioms LeanPdf.Core.Doc.Doc.objs_held_le
+#print axioms LeanPdf.Core.Doc.Doc.getObjectC_eq
+#print axioms LeanPdf.Core.Doc.Doc.resolveC_eq
+
+
+-- Task 13.48: duplicate CMap codes, the last bfchar entry in file order wins
+#print axioms LeanPdf.Core.Font.CMap.keyOf_inj
+#print axioms LeanPdf.Core.Font.CMap.binSearch_some
+#print axioms LeanPdf.Core.Font.CMap.binSearch_isSome
+#print axioms LeanPdf.Core.Font.CMap.mem_buildTable
+#print axioms LeanPdf.Core.Font.CMap.buildTable_sorted
+#print axioms LeanPdf.Core.Font.CMap.binSearch_buildTable
+#print axioms LeanPdf.Core.Font.CMap.CMap.lookupList_eq_spec
+#print axioms LeanPdf.Core.Font.CMap.CMap.lookup_eq_spec
+#print axioms LeanPdf.Core.Font.CMap.parse_lookup_spec
+
+
+-- Task 13.34: the resumable content tokenizer is the reference tokenizer
+#print axioms LeanPdf.Core.Content.Ops.go_sim
+#print axioms LeanPdf.Core.Content.Ops.operand_sim
+#print axioms LeanPdf.Core.Content.Ops.stepK_sim
+#print axioms LeanPdf.Core.Content.Ops.runK_eq_runRef
+#print axioms LeanPdf.Core.Content.Ops.run_eq_runRef
+#print axioms LeanPdf.Core.Content.Ops.tokenize_eq_tokenizeRef
+-- Task 13.56: every compiled caller of `next`/`tokenAt` runs the allocation-free `nextU`/`tokenAtU` (`@[csimp]`)
+#print axioms LeanPdf.Core.Lex.tokenAtU_eq
+#print axioms LeanPdf.Core.Lex.tokenAt_eq_tokenAtU
+#print axioms LeanPdf.Core.Lex.next_eq_nextU
+-- Task 13.56: solid strokes streamed chord by chord (`@[csimp]` strokeDPathC = strokeDPathS)
+#print axioms LeanPdf.Core.Raster.Stroke.mkSegs_eq_segAcc
+#print axioms LeanPdf.Core.Raster.Stroke.segAcc_push
+#print axioms LeanPdf.Core.Raster.Stroke.solidFoldC_append
+#print axioms LeanPdf.Core.Raster.Stroke.solidFoldC_single
+#print axioms LeanPdf.Core.Raster.Stroke.solidFoldC_snd
+#print axioms LeanPdf.Core.Raster.Stroke.SolidS.push_ofPts
+#print axioms LeanPdf.Core.Raster.Stroke.SolidS.cubic_ofPts
+#print axioms LeanPdf.Core.Raster.Stroke.degenSub_eq_degenAt
+#print axioms LeanPdf.Core.Raster.Stroke.SolidS.finish_ofPts
+#print axioms LeanPdf.Core.Raster.Stroke.strokeSubsC_single
+#print axioms LeanPdf.Core.Raster.Stroke.streamS_eq
+#print axioms LeanPdf.Core.Raster.Stroke.strokeDPathS_eq
+#print axioms LeanPdf.Core.Raster.Stroke.strokeDPathC_eq_strokeDPathS
+-- Task 13.53: the call window of over-share object-stream containers (SRC/LEAN/CODE/LeanPdf/Core/Doc.lean,
+-- SRC/LEAN/CODE/LeanPdf/Core/Doc/Nav.lean, SRC/LEAN/CODE/LeanPdf/Api.lean)
+#print axioms LeanPdf.Core.Doc.windowTable_held_le
+#print axioms LeanPdf.Core.Doc.windowTable_get
+#print axioms LeanPdf.Core.Doc.ObjStmWin.over_held_le
+#print axioms LeanPdf.Core.Doc.ObjStmWin.dec_eq
+#print axioms LeanPdf.Core.Doc.ObjStmIdx.winDec_eq
+#print axioms LeanPdf.Core.Doc.ObjStmIdx.withWindow_eq
+#print axioms LeanPdf.Core.Doc.Doc.withWindow_eq
+#print axioms LeanPdf.Core.Doc.Doc.withWindow_held_le
+#print axioms LeanPdf.Core.Doc.Nav.pageLinksW_withWindow
+#print axioms LeanPdf.Core.Doc.Nav.outlineW_withWindow
+#print axioms LeanPdf.Core.Doc.Nav.outline_eq_outlineW
+#print axioms LeanPdf.Api.Document.withWindow_eq
+#print axioms LeanPdf.Core.Write.Incremental.firstNew_eq_W
+-- Task 13.35: cached frames for annotation appearances, pattern cells and Type 3 charprocs
+-- (SRC/LEAN/CODE/LeanPdf/Core/Annot.lean, SRC/LEAN/CODE/LeanPdf/Core/Raster/Tiling.lean, SRC/LEAN/CODE/LeanPdf/Core/Raster/Type3.lean)
+#print axioms LeanPdf.Core.Annot.pageFrame_valid
+#print axioms LeanPdf.Core.Raster.Tiling.cellFrame_valid
+#print axioms LeanPdf.Core.Raster.Type3.glyphFrame_valid
+-- Task 13.42: writer and readers share one annotation cap (rule A16, fuzz finding F5)
+#print axioms LeanPdf.Core.Write.Annots.fitsCap_iff
+#print axioms LeanPdf.Core.Write.Annots.capProblem_eq
+#print axioms LeanPdf.Spec.WriteCap.take_cap
+#print axioms LeanPdf.Spec.WriteCap.planned_page_cap
+#print axioms LeanPdf.Spec.WriteCap.writeUpdate_capped
+#print axioms LeanPdf.Spec.WriteCap.writeMarks_cap
+#print axioms LeanPdf.Spec.WriteCap.writeMarks_refused
+#print axioms LeanPdf.Spec.WriteCap.writeEdits_cap
+#print axioms LeanPdf.Spec.WriteCap.writeEdits_refused
+-- Task 13.57: object streams in the viewer paths decoded under their share of a call's decode
+-- budget; one call window per page call (SRC/LEAN/CODE/LeanPdf/Core/Doc.lean, SRC/LEAN/CODE/LeanPdf/Core/Doc/Nav.lean,
+-- SRC/LEAN/CODE/LeanPdf/Core/Text.lean)
+#print axioms LeanPdf.Core.Doc.shareLimits_mul_le
+#print axioms LeanPdf.Core.Doc.decodeObjStm_data_le
+#print axioms LeanPdf.Core.Doc.containerOf_le
+#print axioms LeanPdf.Core.Doc.objStmCost_le_share
+#print axioms LeanPdf.Core.Doc.objStmTableS_held_le
+#print axioms LeanPdf.Core.Doc.objStmTableS_get
+#print axioms LeanPdf.Core.Doc.objStmTableS_size
+#print axioms LeanPdf.Core.Doc.windowTableS_held_le
+#print axioms LeanPdf.Core.Doc.windowTableS_get
+#print axioms LeanPdf.Core.Doc.windowTableS_kept
+#print axioms LeanPdf.Core.Doc.ObjStmWin.decS_eq
+#print axioms LeanPdf.Core.Doc.ObjStmWin.over_decodes
+#print axioms LeanPdf.Core.Doc.ObjStmWin.over_heldS_le
+#print axioms LeanPdf.Core.Doc.ObjStmIdx.winDecS_eq
+#print axioms LeanPdf.Core.Doc.ObjStmIdx.renew_eq
+#print axioms LeanPdf.Core.Doc.Doc.getObjectV_eq
+#print axioms LeanPdf.Core.Doc.Doc.resolveV_eq
+#print axioms LeanPdf.Core.Doc.Doc.objsS_held_le
+#print axioms LeanPdf.Core.Doc.Doc.withWindow_decodes
+#print axioms LeanPdf.Core.Doc.Nav.labelTable_eq_W
+#print axioms LeanPdf.Core.Text.extractDocPage_eq_W
+#print axioms LeanPdf.Decimal.normalizeAux_le
+#print axioms LeanPdf.Decimal.normalize_le
+#print axioms LeanPdf.Core.Lex.parseNumber_long
+#print axioms LeanPdf.Core.Lex.numSt_len
+#print axioms LeanPdf.Core.Lex.le_runList_length_of_regularFor
+#print axioms LeanPdf.Core.Lex.numStart_facts
+#print axioms LeanPdf.Core.Lex.tokenOfF_eq
+#print axioms LeanPdf.Core.Lex.tokenOf_eq_tokenOfF
+#print axioms LeanPdf.Core.Lex.digit_val_le
+#print axioms LeanPdf.Core.Lex.readDigits_lt
+#print axioms LeanPdf.Core.Lex.splitSign_length
+#print axioms LeanPdf.Core.Lex.applySign_natAbs
+#print axioms LeanPdf.Core.Lex.takeWhile_dropWhile_length
+#print axioms LeanPdf.Core.Lex.parseNumber_bounds
+#print axioms LeanPdf.Core.Lex.classifyRun_bounds
+#print axioms LeanPdf.Core.Lex.tokenOf_bounds
+#print axioms LeanPdf.Core.Lex.tokenAt_bounds
+#print axioms LeanPdf.Core.Lex.next_bounds
+#print axioms LeanPdf.Core.Lex.nextT_bounds
+#print axioms LeanPdf.Core.Lex.nextA_bounds
+#print axioms LeanPdf.Core.Lex.tokenAtT_bounds
+#print axioms LeanPdf.Core.Lex.lexAll_bounds
+#print axioms LeanPdf.Spec.LexEquiv.lexNumber_bounds
+#print axioms LeanPdf.Spec.LexEquiv.spec_next_bounds
+#print axioms LeanPdf.Spec.LexEquiv.spec_lexAll_bounds
+-- Task 13.58: dashed strokes streamed chord by chord (first pass `lenScan`, walk `streamD`)
+#print axioms LeanPdf.Core.Raster.Stroke.dashThrough_eq_N
+#print axioms LeanPdf.Core.Raster.Stroke.Budget.step_es
+#print axioms LeanPdf.Core.Raster.Stroke.dashLoopC_some
+#print axioms LeanPdf.Core.Raster.Stroke.dashOne_end
+#print axioms LeanPdf.Core.Raster.Stroke.walkL_stop
+#print axioms LeanPdf.Core.Raster.Stroke.walkL_fuel
+#print axioms LeanPdf.Core.Raster.Stroke.dashLoopC_walk
+#print axioms LeanPdf.Core.Raster.Stroke.foldl_chordD_stop
+#print axioms LeanPdf.Core.Raster.Stroke.walkL_chords
+#print axioms LeanPdf.Core.Raster.Stroke.foldl_chordD_none
+#print axioms LeanPdf.Core.Raster.Stroke.DashS.push_ofPts
+#print axioms LeanPdf.Core.Raster.Stroke.DashS.cubic_ofPts
+#print axioms LeanPdf.Core.Raster.Stroke.DashS.finish_ofPts
+#print axioms LeanPdf.Core.Raster.Stroke.totalLen_push
+#print axioms LeanPdf.Core.Raster.Stroke.LenS.push_ofPts
+#print axioms LeanPdf.Core.Raster.Stroke.LenS.cubic_ofPts
+#print axioms LeanPdf.Core.Raster.Stroke.LenS.est_ofPts
+#print axioms LeanPdf.Core.Raster.Stroke.LenS.fuel_ofPts
+#print axioms LeanPdf.Core.Raster.Stroke.lenScan_eq
+#print axioms LeanPdf.Core.Raster.Stroke.streamD_eq
+#print axioms LeanPdf.Core.Raster.Stroke.strokeSubsC_map
+-- task 13.63: the repair scan's object-stream decode budget
+#print axioms LeanPdf.Repair.r6Container_spec
+#print axioms LeanPdf.Repair.r6Dec1_spec
+#print axioms LeanPdf.Repair.r6Round1_spec
+#print axioms LeanPdf.Repair.r6Round2_spec
+#print axioms LeanPdf.Repair.r6Raw_decoded
+#print axioms LeanPdf.Repair.r6Charge_le
+#print axioms LeanPdf.Core.Open.repairOpen_decodes
+-- Task 13.60: the writer's per-page and per-object loops through the cached, windowed fetch;
+-- one container decode per container in `firstNew`; the cap check before `firstNew`; linear
+-- grouping and repetition checks (SRC/LEAN/CODE/LeanPdf/Core/Write/Incremental.lean, Annots.lean)
+#print axioms LeanPdf.Core.Write.Incremental.annotItemsC_eq
+#print axioms LeanPdf.Core.Write.Incremental.containerDec_eq
+#print axioms LeanPdf.Core.Write.Incremental.CSlot.dec_eq
+#print axioms LeanPdf.Core.Write.Incremental.CSlot.fetch_eq
+#print axioms LeanPdf.Core.Write.Incremental.scanStep_fst
+#print axioms LeanPdf.Core.Write.Incremental.foldl_scanStep
+#print axioms LeanPdf.Core.Write.Incremental.foldl_byContainer
+#print axioms LeanPdf.Core.Write.Incremental.nodupAux_iff
+#print axioms LeanPdf.Core.Write.Incremental.nodupNat_eq
+#print axioms LeanPdf.Core.Write.Incremental.planUpdateAt_eq
+#print axioms LeanPdf.Core.Write.Incremental.planUpdate_eq
+#print axioms LeanPdf.Core.Write.Incremental.writeUpdateAt_eq
+#print axioms LeanPdf.Core.Write.Annots.dedupTR_eq
+#print axioms LeanPdf.Core.Write.Annots.dedup_eq_dedupFast
+#print axioms LeanPdf.Core.Write.Annots.pageOrder_eq_dedup
+#print axioms LeanPdf.Core.Write.Annots.pageOrder_eq_pageOrderFast
+#print axioms LeanPdf.Core.Write.Annots.foldl_buckets_getD
+#print axioms LeanPdf.Core.Write.Annots.buckets_getD
+#print axioms LeanPdf.Core.Write.Annots.grouped_eq_groupedFast
+#print axioms LeanPdf.Core.Write.Annots.capStep_congr
+#print axioms LeanPdf.Core.Write.Annots.capProblem_congr
+#print axioms LeanPdf.Core.Write.Annots.map_ofMarks_editShape
+#print axioms LeanPdf.Core.Write.Annots.buildPages_shape
+#print axioms LeanPdf.Core.Write.Annots.buildAt_shape
+#print axioms LeanPdf.Core.Write.Annots.buildPages_shapePages
+#print axioms LeanPdf.Core.Write.Annots.buildAt_buildShape
+#print axioms LeanPdf.Core.Write.Annots.shapeEdits_editShape
+#print axioms LeanPdf.Core.Write.Annots.writeMarks_eq
+#print axioms LeanPdf.Core.Write.Annots.numbered_length
+#print axioms LeanPdf.Core.Write.Annots.supDicts_shape
+#print axioms LeanPdf.Core.Write.Annots.allSups_shape
+#print axioms LeanPdf.Core.Write.Annots.editPages_shape
+#print axioms LeanPdf.Core.Write.Annots.buildEditsAt_shape
+#print axioms LeanPdf.Core.Write.Annots.editCapProblem_eq
+#print axioms LeanPdf.Core.Write.Annots.writeEdits_eq
+#print axioms LeanPdf.Core.Lex.regularFor_eq
+#print axioms LeanPdf.Core.Lex.kwStart_facts
+#print axioms LeanPdf.Core.Lex.nameRun_le_length
+#print axioms LeanPdf.Core.Lex.nameAtLeast_of_nameRun
+#print axioms LeanPdf.Core.Lex.parseNumber_num
+#print axioms LeanPdf.Core.Lex.classifyRun_len
+#print axioms LeanPdf.Core.Lex.tokenOf_len
+#print axioms LeanPdf.Core.Lex.next_len
+#print axioms LeanPdf.Core.Lex.lexAll_len
+#print axioms LeanPdf.Spec.LexEquiv.runList_eq
+#print axioms LeanPdf.Spec.LexEquiv.nameAtLeast_eq
+#print axioms LeanPdf.Spec.RoundTrip.nameAtLeast_of_decodeName
+#print axioms LeanPdf.Core.Write.Annots.foldl_bucketsBy_getD
+#print axioms LeanPdf.Core.Write.Annots.bucketsBy_getD
+#print axioms LeanPdf.Core.Write.Annots.filter_page_freshPopup
+#print axioms LeanPdf.Core.Write.Annots.editPagesB_eq
+#print axioms LeanPdf.Core.Write.Annots.allSupsL_lookup
+#print axioms LeanPdf.Core.Write.Annots.lookup_filter_num
+#print axioms LeanPdf.Core.Write.Annots.lookupB_eq
+#print axioms LeanPdf.Core.Write.Annots.buildEditsAt_eq_fast
+#print axioms LeanPdf.Core.Doc.ObjStmIdx.overDec_eq
+#print axioms LeanPdf.byteListGo_eq
+#print axioms LeanPdf.byteList_eq_impl
+#print axioms LeanPdf.toByteArray_data_toList
+#print axioms LeanPdf.data_toList_push
+#print axioms LeanPdf.byteList_toByteArray
+#print axioms LeanPdf.toByteArray_byteList
+#print axioms LeanPdf.length_byteList
+#print axioms LeanPdf.Core.Lex.pushOptB_rev
+#print axioms LeanPdf.Core.Lex.litStrB_eq
+#print axioms LeanPdf.Core.Lex.hexStrB_eq
+#print axioms LeanPdf.Core.Lex.tokenOfS_eq
+#print axioms LeanPdf.byteList_drop
+#print axioms LeanPdf.byteList_take_succ
+#print axioms LeanPdf.Core.Text.onesGo_eq
+#print axioms LeanPdf.Core.Text.pairs_append_two
+#print axioms LeanPdf.Core.Text.pairs_append_one
+#print axioms LeanPdf.Core.Text.twosGo_eq
+#print axioms LeanPdf.Core.Text.SplitKind.codesOf_eq_impl
+#print axioms LeanPdf.Core.Text.advOnes_eq
+#print axioms LeanPdf.Core.Text.advTwos_eq
+#print axioms LeanPdf.Core.Text.advanceFn_eq_impl
+#print axioms LeanPdf.Core.Print.hexGo_eq
+#print axioms LeanPdf.Core.Print.hexTok_eq
+#print axioms LeanPdf.Core.Print.tokBytes_eq_fast
+#print axioms LeanPdf.Api.pdfDocGo_eq
+#print axioms LeanPdf.Api.byteList_drop_two
+#print axioms LeanPdf.Api.utf16_pair
+#print axioms LeanPdf.Api.utf16_high_bad
+#print axioms LeanPdf.Api.utf16_high_end
+#print axioms LeanPdf.Api.utf16_unit
+#print axioms LeanPdf.Api.utf16Go_eq
+#print axioms LeanPdf.Api.byteIs_eq
+#print axioms LeanPdf.Api.extract_eq_drop
+#print axioms LeanPdf.Api.textStringOf_eq_impl
+#print axioms LeanPdf.Core.Font.CMap.CodeRange.matches_take
+#print axioms LeanPdf.Core.Font.CMap.CodeRange.matchesF_take
+#print axioms LeanPdf.Core.Font.CMap.CsIndex.has_take
+#print axioms LeanPdf.Core.Font.CMap.CMap.codeLen_take
+#print axioms LeanPdf.Core.Font.CMap.sliceList_eq
+#print axioms LeanPdf.Core.Font.CMap.CMap.codes_drop
+#print axioms LeanPdf.Core.Font.CMap.CMap.codesGo_eq
+#print axioms LeanPdf.Core.Font.CMap.CMap.codesOf_eq_impl
+#print axioms LeanPdf.Core.Text.advCMap_eq
+#print axioms LeanPdf.Core.Text.viewU_two
+#print axioms LeanPdf.Core.Text.viewU_one
+#print axioms LeanPdf.Core.Text.viewU_nil
+#print axioms LeanPdf.Core.Text.ActSrc.left_step
+#print axioms LeanPdf.Core.Text.ActSrc.all_step
+#print axioms LeanPdf.Core.Text.ActCur.chars_next?
+#print axioms LeanPdf.Core.Text.actualSrc_chars
+#print axioms LeanPdf.Core.Text.actGlyphI_spec
+#print axioms LeanPdf.Core.Text.actGlyphsI_spec
+#print axioms LeanPdf.Core.Text.flushCur_eq
+#print axioms LeanPdf.Core.Text.actItemI_spec
+#print axioms LeanPdf.Core.Text.actualAuxI_spec
+#print axioms LeanPdf.Core.Text.closeAllI_eq
+#print axioms LeanPdf.Core.Text.shownAux_eq_impl
+#print axioms LeanPdf.Core.Text.shownItems_eq_impl
+
+-- Task 13.c6: slice back-reference copy and block Adler-32 (SRC/LEAN/CODE/LeanPdf/Core/Filter/Flate.lean)
+#print axioms LeanPdf.Core.Filter.Flate.getElem_push_lt'
+#print axioms LeanPdf.Core.Filter.Flate.getElem_push_eq'
+#print axioms LeanPdf.Core.Filter.Flate.copyBack_getElem
+#print axioms LeanPdf.Core.Filter.Flate.repeatTo_spec
+#print axioms LeanPdf.Core.Filter.Flate.copyBack_eq_fast
+#print axioms LeanPdf.Core.Filter.Flate.adlerU_eq
+#print axioms LeanPdf.Core.Filter.Flate.toUSize_toNat_le
+#print axioms LeanPdf.Core.Filter.Flate.adlerGo_end
+#print axioms LeanPdf.Core.Filter.Flate.adlerGo_plain
+#print axioms LeanPdf.Core.Filter.Flate.adlerU_block
+#print axioms LeanPdf.Core.Filter.Flate.adlerBlocks_eq
+#print axioms LeanPdf.Core.Filter.Flate.adler32_eq_fast
 #print axioms LeanPdf.Shell.Effect.no_camera
 #print axioms LeanPdf.Shell.Effect.no_microphone
 #print axioms LeanPdf.Shell.Effect.no_network
@@ -1574,3 +2110,9 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Shell.App.View.viewTiles_visible
 #print axioms LeanPdf.Shell.App.View.viewTiles_mem
 #print axioms LeanPdf.Shell.App.View.viewTiles_one_page
+-- Task 29.4a: region renders under the render-work allowance of Phase 13
+#print axioms LeanPdf.Core.Raster.Tiling.strokeFill_rect_eq
+#print axioms LeanPdf.Core.Raster.Tiling.clipRectIn_eqK
+#print axioms LeanPdf.Core.Raster.Region.renderDocPagePartial_eq_prepare
+#print axioms LeanPdf.Core.Raster.Region.renderWindowR_origin
+#print axioms LeanPdf.Core.Raster.Region.renderRegion_complete

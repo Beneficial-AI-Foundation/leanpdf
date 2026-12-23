@@ -79,6 +79,101 @@ open again, and then record the rest:
 <!-- port13:account:begin -->
 | Old path | Hunks | State | Row | Reason |
 |---|---|---|---|---|
+| `SafePdf.lean` | f944f11f67 0ef1f72d25 | resolved | 29.4a | DictIndex imported in the CODE umbrella; the Spec imports are in LeanPdfProof.lean |
+| `SafePdf/Api.lean` | 163f4863ff f6e426e258 5dc863a34b | resolved | 29.4a | texts of both sides merged |
+| `SafePdf/Api.lean` | 27eddf5653 87ceba629a 3f0f47545e 20a25be8e4 c5157c07cb 989cdfaa56 ccdc1d1210 7133ce5dc2 654460cbbc 5ee095e831 5b4adbf4e4 5bf770c703 9ec4bf7c94 4cd058fa5b e7f644d60f c693569a05 dab7b7f1a6 0a0a28685c a4f50ce661 905a04266a dc9debd67a 731b3313fe d2abecc43d b52486c23a 6c6ef802cf 72107674c9 | taken | 29.4a |  |
+| `SafePdf/Core/Annot.lean` | ba398b32ec 5f32a35926 1f887f68a6 7016dbac33 c5a529a642 69e70ab9bc f722c9e193 377ac7a07e f08517dcf5 62688e2d09 3adfae2033 3309d2d71b ebee04c646 7ac465adad b63e3f3559 d4c5f8d2ff 1128130927 95f30c9f8b | taken | 29.4a |  |
+| `SafePdf/Core/Content/DisplayList.lean` | a63f8fc846 8c01ed7cbb d3cc728f39 3d89ce92e3 | taken | 29.4a |  |
+| `SafePdf/Core/Content/GState.lean` | bd9002d554 2318961806 d5605efe4e fc5886a4d8 4550a157c0 1c247be07e | taken | 29.4a |  |
+| `SafePdf/Core/Content/Interp.lean` | cf661c6d65 1e3edaa5e5 8aa404161b f890c9ac59 29802896cb c849816937 fdda08bc7a | taken | 29.4a |  |
+| `SafePdf/Core/Content/Ops.lean` | 5d54e81251 4e15f7e2dc 50a9e0ed0b 574285c567 0c2215ab35 624caa2c7c 4e8ee1892c c73bee03a5 3002d58d4a d3dc2a7ae7 e06cf5f74d 12e952f3b9 145ca44036 2d604e037e c847f5318b a6208449e4 757ccb1eeb 86dd76ecb2 6c1dc4842a d6df4ad15f 3cbd99615d 8c10222bab 1026ed1205 238519e9be 3f90ef2aa5 | taken | 29.4a |  |
+| `SafePdf/Core/Content/Run.lean` | d997b184d1 2413871812 4492eff447 95c36235c5 45ab3463cc 9ccfc15585 5010a85a37 15810b69ff c41c512cb0 232e5d2f1a 1d8eef3391 913503d334 844f9387e0 0a6a25d595 eb325260da 54df2ee856 f833e1055b 089d84becc afa8e13624 491ec54843 6e1adf452d a709ed0fb8 d414e81064 dd26d22992 50ecefa3d7 918e26d448 9e42cfd48c 2b255ff092 df776dd7b2 d63d7cfdba 76f72a097f 35a3d794a8 a405b3bdac a668f5b7a4 a469ae176a | taken | 29.4a |  |
+| `SafePdf/Core/Crypt.lean` | 208c2f51b7 11c69f09c9 23b4c80fc9 34385b7a48 b64619f7de 915aca035f 03f84236e6 4863310dcd 1c28200d22 da7b85bc95 | taken | 29.4a |  |
+| `SafePdf/Core/DictIndex.lean` | 7aafc8d0bc | taken | 29.4a |  |
+| `SafePdf/Core/Doc.lean` | f361ffa0b4 c88195e15a 4014e0636b ca62467837 b81174dadf ec01a2af57 e420e6eca5 fa250538f8 0f892da287 a6d675869a 6a09f1e7cc 11ab34416b d801fe9da6 2853d38f76 0fd9ec8413 c4a42af264 ce93338a74 bd0db99c67 62d5f74872 9ceda06d62 46de15809b 455a4d1a7a 538bb06bcb 3c3d45f631 54bb53c03d 0560b9609f 12774148a3 88d2e00585 706e5faca5 204ba1f412 00b87ddb9b 7da08ab83d 3c829f0efa f814fdd03a 5b813e508d dd6767760a 5250b9d657 c46836b6a4 0b2400a1f3 7acc57e208 | taken | 29.4a |  |
+| `SafePdf/Core/Doc/Attachments.lean` | 5a714b7bc7 f4155bc8bd | taken | 29.4a |  |
+| `SafePdf/Core/Doc/Nav.lean` | 738a3c39e8 5c11872930 a64ec298d6 555576118f 4fe875dedb c0ce581ddc e6a4f4fb65 5383e9c256 11d6618ac3 bb16a0c080 c2cf480e8b f702539b65 5e995be02d 4b6d99633d 71fa3e2428 698dd54535 ab1c69c67d f3de06491b 96594dbb5d b08fcc1d2e 1b4c164faa 447c4eb2f9 649733243d 27dd52ae4d 481809bccd 92b8f67f88 652422128f df1e3244cd 36ab8f56a6 9ae25648d4 fede7969ee eb4a8baa26 70d77743c3 77baec5e6c 82298211e1 4b26b7d923 f78063bc53 692aa7e9a3 bc0b3ff09a b50d26d8b3 4287c4da43 0ff9caae4e 41a0e4a9f4 170a71e9ae 7f27fe892d bd26ce0644 c19a72f93b 5a80b79069 3700ae6580 bab8fca363 ee5441ce3e 5e4184e693 ef0ba906c7 3640882d44 92a6c51c69 d90d1c7a80 fd6ebbe520 98e19f61e9 bd9d1051e9 d25b671434 960f8910b1 fc2896af1c 41f453abe7 dc7728f688 887c04272f 6e9eea4d50 5a43c9a2ed 3cda2cbf68 08ded8e7a3 91c8663652 | taken | 29.4a |  |
+| `SafePdf/Core/Doc/OpenSettings.lean` | 24ed92f67b d867f30700 | taken | 29.4a |  |
+| `SafePdf/Core/Doc/OptionalContent.lean` | f4c0d14862 | resolved | 29.4a | main has the same hand-written Repr (18.11); main's docstrings |
+| `SafePdf/Core/Doc/OptionalContent.lean` | 734d80a40f 30745ddcfe 9303dcba91 bbd8764693 6377ee7c1c d85c7dd152 | taken | 29.4a |  |
+| `SafePdf/Core/Error.lean` | 7f7cab475f | taken | 29.4a |  |
+| `SafePdf/Core/Filter/Flate.lean` | 4065375545 08a57cf06d 525897bfc6 f570f8519f b76426e72a | taken | 29.4a |  |
+| `SafePdf/Core/Font/CMap.lean` | 7c528d4a23 94ed862a96 233de711c9 268b4f128c ea74788f71 9308d1f531 5ea05a559c 1e2f5ff4c1 7759cfbe7b 4433a4c015 6edf1bf0a3 28462c241d 5fa16677f1 63056fa92d 4e371c1af3 76249bb0c0 6687edb049 43c3d98556 6450df2415 ef3b7849f1 36259dbb2c 4e868a4422 35fdcee9c1 98629d3eba 0c63008a2b 9109313a3b 0d60bfd73c | taken | 29.4a |  |
+| `SafePdf/Core/Lex.lean` | 22ea17b405 52548312a1 7a24c1b3e0 c6d732ed87 2af4f53758 73982bdf65 ce02606a82 d9333af548 7037454101 7b7dc193f8 db719052cb 5b5e86c977 02642a0436 4665b4c428 facb20da8c 94cf1579da cca2c15a33 d06aba6dfb 76f95e58fa | taken | 29.4a |  |
+| `SafePdf/Core/Limits.lean` | 60f6de2ce7 | resolved | 29.4a | texts of both sides merged |
+| `SafePdf/Core/Limits.lean` | b46b07146d 7d8fa9ca0b | taken | 29.4a |  |
+| `SafePdf/Core/ObjParse.lean` | 22127baab9 1496b233cd 611ce7a398 40232183ab 56dddd3e2e 6b19ae7427 7dae2005d4 522cb557cc c660da65c1 40bf62df6a d256a04026 66d4e50ad4 c92ac9504a e7b11e9a4c 1740dac027 9e6b04f0da 868a208b7e ec5cb6e7a6 792d045ae7 1001779193 4e56ea8bd6 | taken | 29.4a |  |
+| `SafePdf/Core/Object.lean` | 6e7ec5865e 16971168dd 0f54174e75 45a3f7620e a1ef0d3e0d d0c0d987cb 8a8a5ec2f5 | taken | 29.4a |  |
+| `SafePdf/Core/Open.lean` | 75524a7131 ddb6d441e4 88fea169f8 c5c5806c36 f8fad6e230 3336254c28 0630140906 e370d21d18 f1aece9ebb 75a24cf5be 0d65691986 7db6d5a2ea 84e72886f5 a866f5c96e 96f9e2b612 70a6a9c28d a1dab0f376 f59b40a2e6 6cc640d9a9 9bea7cb009 | taken | 29.4a |  |
+| `SafePdf/Core/Print.lean` | 3fe98eeb4a c2d9d7e485 a3e6afea2d 6cac77cb1b f5e5a510c2 | taken | 29.4a |  |
+| `SafePdf/Core/Raster/Clip.lean` | 0a5e021874 16d09001da 842292787f ef27d8049a 40be4ed938 0443f5ebc5 f9114b8fcd 110cbe78a1 c66af916e7 c4b08970b1 cb87de20ed 0aa4c79d3d 1a668fe954 7be4dd684a 8e174e6581 11d9756ad1 9b7d3f4c2d be4704b2fd b44e0c5078 6fdb68e641 1237a1de92 cdc2c13d71 4e47e7d8bc f04ef1cb20 3ffaa1b361 400cad726a ea4f169ce8 a931138c99 06ff169bfe 207018f0cb aa48d58263 317dc4377c 89720e6713 9b7673ed00 deb84b4f15 11935aed5e c7bdb4af75 c6fab3c9a6 8424838b8d 963045e167 d8ec883ecc 9dafc6a761 959af61fa7 661aae52c9 31c2d82171 4ab9e0a1e4 d107b03fa8 | taken | 29.4a |  |
+| `SafePdf/Core/Raster/Fill.lean` | e3c01cae77 | resolved | 29.4a | the same guard; the positional Config.mk has one field more (page) |
+| `SafePdf/Core/Raster/Fill.lean` | 137c489345 fcbb12c14c fdbf1b5d3a 18e2d35e2c 17930f5624 07e207a187 724c2c20c2 57398d0dbe bcfbf14595 c973d9531e 570a560674 6baa57d0ef 0b60a9e816 04dea44a31 9166ae9bce f53c4b9f3a 9073bcd436 50f5f7317b b850865060 30e0cbfe3e ce50adc47a 2275e8884b 49f69a315a 12c53be67e 405b43e5d8 2fd6f7805e | taken | 29.4a |  |
+| `SafePdf/Core/Raster/Geom.lean` | 3ba54abd26 eb20bc4c76 | taken | 29.4a |  |
+| `SafePdf/Core/Raster/Glyph.lean` | 194b390a3c cba387651b 16c23ff7e6 529437e667 157552077b 8a3a34ad9f | resolved | 29.4a | the work allowance (room) layered on main's page rectangles; renderPageR kept |
+| `SafePdf/Core/Raster/Glyph.lean` | 97872a70d6 ec7ca706ec d1147fa6f6 13872f2601 e121d671be 5bd1021ba6 df4a58ba05 98e1f16b15 970ce067b1 5cad2a0a9c 86ec15ac98 6e9a2cc7af 1d7e71822d af5219b7c9 1b9577210b 75bc5fa323 07ea948006 fca8a68f75 20becca5be f1b169bd14 24d7ad8e0c 50f8ee9649 fb5ab579a8 70375050af cbcacab2df 0e71b1f0f9 fb9d0d1a66 94f7748a8d 5dc5940a4f 0c06aa2b71 675d5831fe 4ddc966fcb 239f2c885f f5e03629cd 52333266eb | taken | 29.4a |  |
+| `SafePdf/Core/Raster/Image.lean` | b4467cb8c3 d9d90e50aa 725977c587 0b6bbe0a30 4688818418 9c5baceaa8 a280ccc382 0b269fd16a c022e3036b 50bc1ef312 9bc6c3bb35 | taken | 29.4a |  |
+| `SafePdf/Core/Raster/Shading.lean` | c4ba34fb77 20c68cccec | resolved | 29.4a | the work allowance layered on main's page rectangles |
+| `SafePdf/Core/Raster/Shading.lean` | 9757abf066 4aaa89a3a8 08033552f3 b6cf00c6ea 8e7eeec5e5 f0e2249d21 | taken | 29.4a |  |
+| `SafePdf/Core/Raster/Stroke.lean` | 725c1e5834 71fc4e5c9e 5668e38d06 6c9d0375be fc7d356478 8ed717b350 c1c41778a8 0e2ed366d6 281680e841 b0646c0b99 b73b6540b4 48806aa6f7 05ffad9c09 22dd01b3b5 f708e794dc d4beb22492 aebd0475cd 6b854d225e 131a99f192 e8b4b3be6e 4717ede4fc | taken | 29.4a |  |
+| `SafePdf/Core/Raster/Tiling.lean` | 5a0601b29f c6e6ad0d6f | resolved | 29.4a | the work allowance layered on main's page rectangles |
+| `SafePdf/Core/Raster/Tiling.lean` | bee0da43cf 3f09b0d4f6 346bc323c8 | taken | 29.4a |  |
+| `SafePdf/Core/Raster/Transparency.lean` | bdeda50452 e043264b6d 1adbabce58 43b8747718 bae1b84eca | taken | 29.4a |  |
+| `SafePdf/Core/Raster/Type3.lean` | a09e5224ea 9db3c496c7 772c51c650 531b17205d | taken | 29.4a |  |
+| `SafePdf/Core/Text.lean` | 66964021a5 80b7473263 b89e68a70e 10d9d8d960 8c09e51004 6b2397206e 6200bbb992 8bfe1aa17f b71370fb97 58bece7a09 93bd904a43 544ac762d5 95e97934a1 ea0134f892 b72acb3551 b54fb6456c cebbab9cd3 55377eff74 c4695f2500 35d6a401e8 cffe5f90f8 0bd5da72ca 5e20fdddc8 4caf323124 2bb15f1ec0 ab18f2a7b1 1913ee32b2 | taken | 29.4a |  |
+| `SafePdf/Core/Token.lean` | 32889dd9b4 2234ccbeb5 | taken | 29.4a |  |
+| `SafePdf/Core/Write/Annots.lean` | 5c32761624 e8ace07fce 1e6c68badb a74103d6a0 2bd17f6bfc ce5649a825 fc9208a32b acb56d9cf6 c955435d5c 359cc4cab3 85c57e956c e5eeb78a3e 182597c177 35bdd73afb 74fff4a0fe 5263227026 7fc4594f0f 0d6dd7a759 b92056cc11 a08cc4ce2a 14239d7b88 358f9f4ada 9f96b18192 653d32f701 c21f46b7cc d17719372b 8e103f39d5 86d55769d0 45f1a29f6f | taken | 29.4a |  |
+| `SafePdf/Core/Write/Encrypt.lean` | d06a8216b5 0eb68ab49b | taken | 29.4a |  |
+| `SafePdf/Core/Write/Incremental.lean` | da73c0a507 | resolved | 29.4a | main's text with the cached fetch added |
+| `SafePdf/Core/Write/Incremental.lean` | 4cd2f31f7c aa4070c78d feaaa4cc0e cdde90d96b e8e651b512 868801eb4f aa26f70df5 87713e1263 557db0a66c 098ab04d63 33b4c64d25 f39d303e06 2d33a85db9 aa72bd2c90 716caa5eed 6e01107cc4 65e8726001 | taken | 29.4a |  |
+| `SafePdf/Core/Xref/Chain.lean` | 3367a34a1f 0fe7c69ee0 119179a84a c139867066 c5afcc6250 25aa890dbd 36e2caa8a6 62ca38aec5 803ffab12a 7752590f74 4e829ff776 14e8f31e15 4226c7a281 ac6adfe6b0 84120cb44f 7e8cd33f99 e9c1ffdc21 5c53124ef8 dcb85a9ca4 e30fa0b6c4 144237f8ac 43f6f7fa0a b467df5481 75102e96a8 fe1a4250b7 594e70c7db 18d663c3cb bce99e9389 5c26809942 9526c41fcf f7e5bc7ab0 dc951b5d47 e3c74a72d6 bfe0bfc2e6 d5036eb9cd dcd2549208 d66278dde3 dbe3afb037 3bebf6e694 58dca706c0 a27f76cc83 01ff922c67 3938222b70 60545b2245 2897499b6b 953737d599 | taken | 29.4a |  |
+| `SafePdf/Core/Xref/ObjStm.lean` | 954f37eae1 818f9ba65c aa215947c7 24db14cc75 d44f4f87a7 c0786c6b60 d486f82967 07dfc90217 88e11a760f 8dc4bd32c7 ae005a807d fca88d9086 3308ceb680 5ce417ed92 549cb406f4 cf39d03ef2 760743412d 3997349d70 a0e868c54c 95e3458d87 | taken | 29.4a |  |
+| `SafePdf/Core/Xref/ObjStmDecode.lean` | 8ffb5db1c1 034214eb94 | taken | 29.4a |  |
+| `SafePdf/Repair.lean` | 1298361f79 90b7f28ff5 95edf56b09 411736b70a 6e84200ed1 cada110077 ee45df9788 892efca2cd 6497352636 bfb1ca53d4 1facaa7a45 da9b613e91 835c18b74f 1181dc2432 c8a0460199 2d7edeb728 5368525607 42d72c2a01 3cd14f14bf 2297f926ff b9bbe44dcd cec5a26b06 | taken | 29.4a |  |
+| `SafePdf/Shell/App/Save.lean` | e2e24e4d01 47593f5e43 09285cbd2d 35692984f9 e7d482012a 62067f880c | taken | 29.4a |  |
+| `SafePdf/Shell/App/Select.lean` | 27ab9b2193 | taken | 29.4a |  |
+| `SafePdf/Shell/Views/Common.lean` | e91f583ce1 | taken | 29.4a |  |
+| `SafePdf/Shell/Views/Objects.lean` | 4799dcb25e d3fc520e75 9179ea3253 f1e2286126 c308a2bd6d dae4122f95 04eb9d51a0 14ce8d7290 5d92097eeb 1bf001634f 9cdf86525e 3dd8277603 6166bddf35 4f7001c1e1 1e3b96cf3a b320e92812 42ac181455 | taken | 29.4a |  |
+| `SafePdf/Shell/Views/Svg.lean` | 80398ee78a | taken | 29.4a |  |
+| `SafePdf/Shell/Views/Xref.lean` | ea71afd3f8 ee78db002b 9f59361097 7493e8ae06 7c3adb6fa6 07e1727e1e a8c2255cbb 70f2034dc5 d496197ec6 a01382fa84 0903cff56b 83682aa392 dd983ff8ba | taken | 29.4a |  |
+| `SafePdf/Shell/Worker/Protocol.lean` | e50c7254b7 63aecf5f57 9f4172a015 c0cdbece76 | taken | 29.4a |  |
+| `SafePdf/Spec/Content.lean` | 3aa8a63441 07483b5053 ca25d53d19 47fbd55fc5 77286e18f8 | resolved | 29.4a | applied in MODELS/Content.lean, where 19.3a moved the block |
+| `SafePdf/Spec/ContentTokenize.lean` | 011127102c | taken | 29.4a |  |
+| `SafePdf/Spec/Doc.lean` | 9306f24b53 053c6b5d47 93bcfae7eb ca325a021b 22c056816e 7c319ca36e 1cadd80107 3bb6ab1fac 2dbab7b9a2 988b6aafa5 6e766964fd 15ca636f69 9d7b579b3e | taken | 29.4a |  |
+| `SafePdf/Spec/FixedFast.lean` | 8075f1af23 | taken | 29.4a |  |
+| `SafePdf/Spec/Lex.lean` | 37216fd1f6 a1b13357d5 edcd880ee9 4df2c2d9e8 0de7c99576 fa7b4ae156 d445b83eee 2fade1f6d2 0cdf2de25c 1260088c82 | resolved | 29.4a | applied in MODELS/Lex.lean, where 19.3a moved the block |
+| `SafePdf/Spec/Lex.lean` | c4c513296f 0a01e81d8f 000cb240a9 159775bdc5 5f96673dad | taken | 29.4a |  |
+| `SafePdf/Spec/LexEquiv.lean` | 6e5f6f905e cd9083043d 90d2709020 9984e64bfa b1815ebe68 b55e1fadd9 c5e7e092f3 65d1127429 | taken | 29.4a |  |
+| `SafePdf/Spec/ObjEquiv.lean` | ad9e6c4e00 6cc4f0f494 caa0e29f67 244e71f8d8 70d1999e4d b24f51b698 66c12b0549 ffd4ea90df ab545285cf de88e3f3e4 0e481509cd bb82a066e2 820466b074 3558eebcfe 57e1f71e10 84dd580450 bb6ec0d857 bc4d06a7c7 | taken | 29.4a |  |
+| `SafePdf/Spec/Object.lean` | 597ee91b0f 7083bd8899 | resolved | 29.4a | applied in MODELS/Object.lean, where 19.3a moved the block |
+| `SafePdf/Spec/Object.lean` | 3aaad1563c | taken | 29.4a |  |
+| `SafePdf/Spec/PrefixStable.lean` | 7d4607e0d3 4c11baff7a 335ca772dd 8acdbfdcfb 8bda98c9fa f9958cbd63 ba35e878a9 ccc9b1cf30 750029648d ef21ab8e30 94a23e9611 58ed1ef7d2 fe1b0bf5ec 2f97757b4a 9c818e4ab8 230deee2f1 | taken | 29.4a |  |
+| `SafePdf/Spec/RepairAgreeEncComp.lean` | 4835d2b407 | taken | 29.4a |  |
+| `SafePdf/Spec/RepairAgreeExt.lean` | a36d7092a3 3aa73003ed | taken | 29.4a |  |
+| `SafePdf/Spec/RoundTrip.lean` | 25d5ce5860 009a0b0c2f 690b998941 | resolved | 29.4a | applied; fitTok and NumbersFit are in MODELS/RoundTrip.lean |
+| `SafePdf/Spec/RoundTrip.lean` | 724c22bc18 a1a7d2d60f c07b8595df 82961c01ea 7d54b005ac 5ae4d4c6d2 ba9e012914 d108ac53ef 85aeedfc21 8aabfeb246 606f9d4cce 75b362f1c2 9dcfc86a22 5f6e6c7d6f 469edaa6eb f25e3580e6 0cb3e89f81 c6ad5c248e a6f5b6b34b 110883b095 586b07bb1f 1a57c76bab 7b72ee1e8a 15761424d5 f9af5a66f2 4c52aaa721 179d0eea4b 8e90aac3b8 4327815690 601de887d3 d40d44e3ad fb60e14334 94e25d8714 548dc61b2f 1e498932f2 ed07f84b04 57af2bf0b8 | taken | 29.4a |  |
+| `SafePdf/Spec/RoundTripCore.lean` | 43533b3fdc 2027f91eb4 b28eff06ac 9249527cbd | taken | 29.4a |  |
+| `SafePdf/Spec/Unambiguous.lean` | a668e5eb84 e9cee52021 220780a640 8f61c9b489 ac15b101cc d90135c6f6 21379beebf ee4ff88bf9 45f18d253b 24304420c3 1d42c3050d a1a2a0cb5b 85faf16606 afbef86398 8ce828d4f1 0870d484b2 08cecff2ac 3d9fea2995 c32e592709 18abed0353 3000a641fb 86b6661b64 ddffde0523 8cdf6f229a 2c31192d6a 3e7dc2cf0e 8ad5eafa22 747655272b 5422722228 | taken | 29.4a |  |
+| `SafePdf/Spec/Write.lean` | 7614f6abaa | resolved | 29.4a | item 9 added to main's renamed list |
+| `SafePdf/Spec/Write.lean` | fa5a2f7af2 aa8cdc9c5e 04bf618996 f88ca5debf c323f78dd9 7c71e59131 fbf61f5c3f 9b0823e7e5 8a44e846fe f1a9db414e 784fc9cc9e dc381aacab 5684217cf6 d5b3b20913 1943b903d9 27cc8eafc7 8003bcdb66 d1576f6e24 fa94112044 66558309cc 4b1c4d2e28 | taken | 29.4a |  |
+| `SafePdf/Spec/WriteCap.lean` | a8da96edce | resolved | 29.4a | whole file taken; one theorem name in a comment follows the rename of c7 |
+| `SafePdf/Spec/XrefTerm.lean` | 562ef8f8df 22580ec46c 313088a2aa da9e86a708 399b704334 2984205f31 971156de07 7aa7d54f20 7a126ba257 9101e4bac5 34a7a9e69f cc6e816077 25c01a1039 b09d90b3a8 e7a1f51227 8e9e9adb67 e3f9917c77 0d2bd15852 529bef96dd d10461e628 7f291860fd 6c077c5cfe 4455dc5f4f 70f99ba95c 14ec7276ed 51855d9040 bc397cb0bf 488a1b018f 00664e0c2d | taken | 29.4a |  |
+| `Tests/Annot.lean` | f4d7d4df48 9dde195368 6259cc8531 29c1b3b70b | taken | 29.4a |  |
+| `Tests/CFFText.lean` | 5365d396af | taken | 29.4a |  |
+| `Tests/Crypt.lean` | 3d86c8f64a 6be69ac701 | taken | 29.4a |  |
+| `Tests/DictKeys.lean` | 6bc9387f2a | taken | 29.4a |  |
+| `Tests/JPX.lean` | 21136bd05f | taken | 29.4a |  |
+| `Tests/JPXTint.lean` | 02fcd690ca | taken | 29.4a |  |
+| `Tests/ObjRender.lean` | f93bc5b88a a52060bfe5 | taken | 29.4a |  |
+| `Tests/RasterClip.lean` | ac21fda729 947ae3406c 1c67372245 d3b050dc1a | taken | 29.4a |  |
+| `Tests/RasterImage.lean` | a6157f3612 | taken | 29.4a |  |
+| `Tests/RasterTxFast.lean` | 1b8d73d963 54264dcfbc 755a801335 c892d6607d | taken | 29.4a |  |
+| `Tests/TextLayout.lean` | 14008563d3 | taken | 29.4a |  |
+| `Tests/TextUnicode.lean` | ba7c649a6d | taken | 29.4a |  |
+| `Tests/WriteAnnots.lean` | fbde798a0f d57f3192b5 | resolved | 29.4a | both sides kept; the add-time check of Marks.Store.overCap waits for the shell rows |
+| `Tests/WriteAnnots.lean` | 31dd4b822f 40c1beb44c c958371a94 be308298f9 06a504ab05 31746e49cb b4b5a03389 d352f19d99 3168affb87 13ba53a0ef | taken | 29.4a |  |
+| `Tests/WriteIncremental.lean` | 5c159e32e3 0e3db59286 | taken | 29.4a |  |
+| `scripts/axioms.lean` | 50b178a6ce 3642ae1245 17b83cd0d9 d25ef040dc 07f82bdba0 e0746438a8 d35e6b971c 68d70e5595 d30fdeb351 | taken | 29.4a |  |
 <!-- port13:account:end -->
 
 ## Both changed (108)
