@@ -303,12 +303,55 @@ def flowBurst (st : IO.Ref State) (trace : IO.Ref (Array String)) (label : Strin
     events={events} max-stall={maxStall} back={back} max-step={maxStep} turn-top={turnTop} \
     view={s.canvasH} ms={ms} per-event={ms / max events 1} stopped={stopped}"
 
+/-- The page beside the sidebar at 400 % (task 28.22, exit criterion M28 (5) and (6)), for the
+current scroll mode `label`: opens the sidebar and gives, in pixels, how far the canvas starts
+right of the sidebar (`beside`), how much canvas is visible left of the page with the view at the
+left end (`left`) and right of it at the right end (`right`), and how far one `<TouchpadScroll>` event
+with the deltas (-30, -20) moves the view along both axes (`dx`, `dy`). -/
+def areaLine (st : IO.Ref State) (label : String) : IO String := do
+  let shown : IO Bool := return (← run ["winfo", "ismapped", ".ol"]) == "1"
+  if !(← shown) then discard <| run ["::leanpdf::emit", "outlineToggle"]
+  for _ in [0:80] do
+    discard <| run ["update"]
+    if ← shown then break
+    IO.sleep 25
+  setMode st (.pct 400) none
+  settle st
+  let int (args : List String) : IO Int := do
+    let r ← run args
+    let some q := View.parseDecimal r | throw <| IO.userError s!"not a number: {r}"
+    return (q + 1 / 2).floor
+  let origin : IO (Int × Int) := return (← int [".c", "canvasx", "0"], ← int [".c", "canvasy", "0"])
+  let view (x y : String) : IO Unit := do
+    discard <| run [".c", "xview", "moveto", x]
+    discard <| run [".c", "yview", "moveto", y]
+    discard <| run ["update"]
+  let mapped ← run ["winfo", "ismapped", ".ol"]
+  let beside := (← int ["winfo", "rootx", ".c"]) -
+    ((← int ["winfo", "rootx", ".ol"]) + (← int ["winfo", "width", ".ol"]))
+  let width ← int ["winfo", "width", ".c"]
+  let some slot := (← st.get).slots[0]? | throw <| IO.userError "no page is laid out"
+  let (pageL, pageW) : Int × Int := (slot.place.x, slot.place.w)
+  view "0" "0.02"
+  let left := pageL - (← origin).1
+  view "1" "0.02"
+  let right := (← origin).1 + width - (pageL + pageW)
+  view "0.2" "0.02"
+  let (x0, y0) ← origin
+  sendEvent ".c" "<TouchpadScroll>"
+    ["-delta", toString (touchpadDelta (-30) (-20)), "-x", "300", "-y", "300"]
+  discard <| run ["update"]
+  let (x1, y1) ← origin
+  return s!"area-{label}: sidebar={mapped} beside={beside} view={width} page={pageW} left={left} \
+    right={right} dx={x1 - x0} dy={y1 - y0}"
+
 /-- Wheel flow across page boundaries (`LEANPDF_VIEWER_SMOKE_MODE=wheelflow`, task 9.r1): first
 the view mode a freshly opened file is in (`default:`, the state and the View menu's radio
 variables); then, in each of the four view modes at Page Width and in the single-page mode at
 Page Fit, a trackpad-like burst of small `<TouchpadScroll>` deltas (12 px down, with ±1 px
 of sideways jitter, as Tk 9 on macOS delivers them) and a burst of third-notch `<MouseWheel>`
-deltas (high-resolution wheels) from page 1 to page 5 (`flowBurst`). Task 10.c2: every line
+deltas (high-resolution wheels) from page 1 to page 5 (`flowBurst`); last, in the page and the
+vertical scroll mode, the page beside the sidebar at 400 % (`areaLine`). Task 10.c2: every line
 of `wheelflow.txt` and each burst's part of the per-event trace `wheelflow-trace.txt` are
 written as soon as they are known, progress goes to stdout (`wheelflow-progress:`), and past
 `totalMs` the run stops with an `error:` line instead of running into the smoke script's
@@ -361,6 +404,13 @@ def smokeWheelFlow (st : IO.Ref State) (dir : String) (totalMs : Nat := 140000) 
     settle st
     burst s!"{label}-pad" pad
     burst s!"{label}-fine" fine
+  setViewMode st "spread" "none"
+  for (label, sc) in [("single", "page"), ("continuous", "vertical")] do
+    setViewMode st "scroll" sc
+    goTo st 0
+    let l ← areaLine st label
+    out l
+    progress l
   progress "done"
   discard <| run ["destroy", "."]
 

@@ -1979,7 +1979,9 @@ case_begin "1o wheelflow"
 #     (or the last page) without going back; the longest run of events that move nothing is at
 #     most the page-turn push (a quarter view of trackpad travel on a page that fits, a notch
 #     for the wheel) and zero in the vertical modes; no step jumps further than one event plus
-#     the push carried onto a new page. Every burst
+#     the push carried onto a new page. Last (28.22), in the page and the vertical scroll mode at
+#     400 % with the sidebar open: the canvas starts right of the sidebar, both edges of the page can
+#     be scrolled into view, and one <TouchpadScroll> with both deltas moves both axes. Every burst
 #     stops after 300 events that move nothing or 20 s, the run (150 s timeout) after 140 s with an `error:`
 #     line; the viewer writes wheelflow.txt line by line and prints `wheelflow-progress:`
 #     lines, and a failed run shows what it wrote and the end of its trace.
@@ -2018,6 +2020,15 @@ for l in lines:
     if int(f["max-step"]) > step_max: errs.append("%s jumped %s px (max %d)" % (label, f["max-step"], step_max))
     print("wheelflow %s: %s" % (name, l))
 if seen != 10: errs.append("expected 10 bursts, got %d (%r)" % (seen, lines[:3]))
+for label in ("single", "continuous"):
+    l = v.get("area-" + label, "")
+    print("wheelflow %s: area-%s: %s" % (name, label, l))
+    f = {k: int(x) for k, x in (t.split("=", 1) for t in l.split())}
+    if not f: errs.append("no line area-%s" % label); continue
+    if f["sidebar"] != 1 or f["beside"] < 0: errs.append("%s: the page area is not beside the sidebar: %s" % (label, l))
+    if f["page"] <= f["view"]: errs.append("%s: the page is not wider than its area at 400 %%: %s" % (label, l))
+    if f["left"] < 1 or f["right"] < 1: errs.append("%s: an edge of the page cannot be reached: %s" % (label, l))
+    if abs(f["dx"] - 30) > 1 or abs(f["dy"] - 20) > 1: errs.append("%s: a diagonal gesture of 30 x 20 px moved the view by %d x %d" % (label, f["dx"], f["dy"]))
 for e in errs: print("FAIL: wheelflow %s: %s" % (name, e), file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$1" "$d/wheelflow.txt" || fail=1
