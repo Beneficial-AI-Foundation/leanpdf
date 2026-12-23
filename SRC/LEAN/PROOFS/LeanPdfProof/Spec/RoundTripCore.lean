@@ -18,9 +18,13 @@ distinct dictionary keys), its references are in range (`RefsInRange`: object nu
 generation ≤ 65535), its nesting depth is within `limits.maxObjectDepth`, and (task 13.61)
 every number it prints is spelled in at most `maxNumberLen` bytes and (task 13.64) every name in
 at most `maxNameLen` bytes after its `/` (`Spec.RoundTrip.NumbersFit`, decidable; the lexer
-refuses longer number and name tokens, so this is the weakest hypothesis on them). Objects outside these hypotheses are not produced by the
-parser in the first place (`Spec.Object.Parses.canonical`, `Core.ObjParse.parseObject_depth`,
-`Core.Lex.next_bounds`).
+refuses longer number and name tokens, so this is the weakest hypothesis on them). The parser
+produces no object outside the first three (`Spec.Object.Parses.canonical`,
+`Core.ObjParse.parseObject_depth`), but it can produce one outside the fourth (found by task
+29.4a), because the limits count a token as written and the printed form can be longer. The
+printer writes a byte that is not safe in a name as `#xx`, so a name of 86 to 255 raw non-ASCII
+bytes is read, and its printed form (258 bytes or more after the `/`) is refused. A real of 255
+bytes that is written without a digit before the `.` prints with a `0` there, one byte too long.
 -/
 
 namespace LeanPdf.Spec.RoundTripCore
@@ -34,9 +38,9 @@ theorem print_data_toList (o : PdfObject) : (print o).data.toList = printObj o :
 
 /-- **Round trip (M1).** The efficient parser reads the printed bytes of a canonical object
 whose numbers and names fit the lexer (`NumbersFit`, tasks 13.61 and 13.64) back to the same
-object:
-`parseObject (print o) = o`. The returned position is followed only by whitespace and comments
-(in fact the printer emits none, so it is the end of input). -/
+object: `parseObject (print o) = o`. The statement fixes the object only, not the returned
+position `r`. That only whitespace and comments follow `r` is part of
+`Spec.ObjEquiv.parseObj_of_spec_full`, which the proof uses, but it is not stated here. -/
 theorem parseObject_print (limits : Limits) (o : PdfObject) (hc : o.Canonical)
     (hr : RefsInRange o) (hd : o.depth ≤ limits.maxObjectDepth)
     (hf : Spec.RoundTrip.NumbersFit o) :
