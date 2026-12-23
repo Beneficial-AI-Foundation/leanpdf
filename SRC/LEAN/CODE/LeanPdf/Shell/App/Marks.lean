@@ -27,12 +27,12 @@ the PDF and restores them from it.
   scales it with the page), placed by `Store.icons`. At a point anchor it has `noteSize` = 14
   units (`Core.Write.Annots.noteSide`, Decisions 16.1) and its upper-left corner is the point,
   clamped inside the page.
-* **A text note's icon is at the end of its text** (D28 (4)): a square of side `iconSide` (4/5
-  of the height of the anchor's last box, between 8 and 14 units), 1 unit right of that box
-  and centred on it (`endIcon`), clamped into the page box. Where it would overlap another
+* **A text note's icon is at the end of its text** (D28 (4), D29): a square of side `iconSide`
+  (4/5 of the height of the anchor's last box, between 8 and 14 units) on that box's upper-right
+  corner, which it covers by 1 unit (`endIcon`), clamped into the page box. Where it would overlap another
   icon it moves right to the first free place, else left to the nearest one (`freeX`); only the
   first `roomNotes` = 300 notes of a page make room for each other. "Right"
-  and "centred" are meant in page space, as everything here: `/Rotate` plays no part.
+  and "upper" are meant in page space, as everything here: `/Rotate` plays no part.
 * **Notes move** (task 16.2; `Store.moveNote`, dragging the icon): a point note moves its
   point; a text note keeps its quads, and so its tie to a highlight (`Mark.anchoredTo`,
   `Store.moveNote_noteOn`), and only its icon moves (`Anchor.quads qs icon`; `none` is the
@@ -359,7 +359,7 @@ def nearRat (a b : Rat) : Bool := a - b ≤ placeTol && b - a ≤ placeTol
 /-- Whether two points agree within `placeTol` in both coordinates. -/
 def nearPt (p q : Pt) : Bool := nearRat p.x q.x && nearRat p.y q.y
 
-/-! ### The end-of-text rule (D28 (4)) -/
+/-! ### The end-of-text rule (D28 (4), D29) -/
 
 /-- A box with its coordinates rounded to 1/1000, as Save writes `/QuadPoints`. -/
 def fileBox (b : Box) : Box := ⟨fileNum b.llx, fileNum b.lly, fileNum b.urx, fileNum b.ury⟩
@@ -378,10 +378,12 @@ height, at least 8 and at most 14. -/
 def iconSide (b : Box) : Rat := min 14 (max 8 (4 / 5 * (b.ury - b.lly)))
 
 /-- The default place of the icon of a text note with end box `b`, before other icons are
-looked at: 1 unit right of `b`, centred on it vertically, clamped into the page box `pb`. -/
+looked at: on the upper-right corner of `b` (D29). The icon's lower-left corner is 1 unit left of
+and 1 unit below that corner, so the icon touches the box and leaves its text and the text after
+it readable; it can cover the end of the line above. Clamped into the page box `pb`. -/
 def endIcon (pb b : Box) : Box :=
   let s := iconSide b
-  iconAtSide pb s (b.urx + 1) ((b.lly + b.ury + s) / 2)
+  iconAtSide pb s (b.urx - 1) (b.ury - 1 + s)
 
 /-- The default place of note `m`'s icon (`endIcon` of its end box); `none` for a note at a
 point, an anchor without boxes and every other mark. -/
@@ -1475,42 +1477,42 @@ private def lineNotes (a b : Box) : Store :=
   let (s, _) := ({} : Store).addNote 0 .yellow "first" (.quads [a] none)
   (s.addNote 0 .yellow "second" (.quads [b] none)).1
 
--- The icon is 1 unit from the end of the highlighted text, within the line's height and lower
--- than the line. It may lie on the text that follows (D28 (4)).
+-- The icon is on the upper-right corner of the highlighted text and covers that corner by 1 unit
+-- (D29).
 #guard
   let before : Box := ⟨170, 698, 202, 708⟩
   let icons := (lineNotes q1 before).icons pb 0
   match icons.get? 1, icons.get? 2 with
   | some a, some b =>
-    a == ⟨167, 699, 175, 707⟩ && b == ⟨203, 699, 211, 707⟩ && !Box.overlaps a b &&
-    [(q1, a), (before, b)].all (fun (t, i) => i.llx == t.urx + 1 && t.lly < i.lly && i.ury < t.ury)
+    a == ⟨165, 707, 173, 715⟩ && b == ⟨201, 707, 209, 715⟩ && !Box.overlaps a b &&
+    [(q1, a), (before, b)].all (fun (t, i) => i.llx == t.urx - 1 && i.lly == t.ury - 1)
   | _, _ => false
 #guard
   let icons := (lineNotes ⟨20, 782, 80, 792⟩ ⟨20, 0, 80, 10⟩).icons pb 0
-  icons.get? 1 == some ⟨81, 783, 89, 791⟩ && icons.get? 2 == some ⟨81, 1, 89, 9⟩
+  icons.get? 1 == some ⟨79, 784, 87, 792⟩ && icons.get? 2 == some ⟨79, 9, 87, 17⟩
 -- A point note at the end of the text keeps its place; both text notes make room.
 #guard
   let bottom : Box := ⟨20, 0, 80, 10⟩
   let (s, _) := (lineNotes bottom bottom).addNote 0 .yellow "" (.point ⟨85, 12⟩)
   let icons := s.icons pb 0
-  icons.get? 3 == some ⟨85, 0, 99, 14⟩ && icons.get? 1 == some ⟨99, 1, 107, 9⟩ &&
-    icons.get? 2 == some ⟨107, 1, 115, 9⟩
+  icons.get? 3 == some ⟨85, 0, 99, 14⟩ && icons.get? 1 == some ⟨99, 9, 107, 17⟩ &&
+    icons.get? 2 == some ⟨107, 9, 115, 17⟩
 #guard (sample.icons pb 0).get? 2 == some ⟨300, 386, 314, 400⟩
 -- A dragged text-note icon (task 16.2) stays where it was put and frees its default place:
 -- the next note at the same end of text moves up into it.
 #guard
   let s := (lineNotes q1 q1).moveNote pb 1 (-100) 0
   let icons := s.icons pb 0
-  ((lineNotes q1 q1).icons pb 0).get? 2 == some ⟨175, 699, 183, 707⟩ &&
-  icons.get? 1 == some ⟨67, 699, 75, 707⟩ && icons.get? 2 == some ⟨167, 699, 175, 707⟩
+  ((lineNotes q1 q1).icons pb 0).get? 2 == some ⟨173, 707, 181, 715⟩ &&
+  icons.get? 1 == some ⟨65, 707, 73, 715⟩ && icons.get? 2 == some ⟨165, 707, 173, 715⟩
 -- An icon dragged onto another's default place is an obstacle for the unmoved one.
 #guard
   let before : Box := ⟨170, 698, 202, 708⟩
   let s := (lineNotes q1 before).moveNote pb 2 (-33) 0
   let icons := s.icons pb 0
-  icons.get? 2 == some ⟨170, 699, 178, 707⟩ && icons.get? 1 == some ⟨178, 699, 186, 707⟩
+  icons.get? 2 == some ⟨168, 707, 176, 715⟩ && icons.get? 1 == some ⟨176, 707, 184, 715⟩
 
-/-! ### The end-of-text rule (D28 (4)) -/
+/-! ### The end-of-text rule (D28 (4), D29) -/
 
 /-- A store of unmoved text notes on page 0, one per anchor, with the ids 1, 2, …. -/
 private def endNotes (anchors : List (List Box)) : Store :=
@@ -1528,53 +1530,53 @@ private def apartIn (pb : Box) : List Box → Bool
 -- The side: 4/5 of the height, at least 8, at most 14, also for a flat or a tall box.
 #guard [0, 5, 10, 12, 35 / 2, 20, 200].map (fun h => iconSide ⟨0, 0, 50, h⟩) ==
   [8, 8, 8, 48 / 5, 14, 14, 14]
--- #11, highlight "blue crates" (q1): 1 unit from the end of the text, centred on it.
-#guard endBoxes pb (endNotes [[q1]]) == [⟨167, 699, 175, 707⟩]
--- Boxes 10 to 17.5 units high: within the end box's height and smaller than it.
+-- #11, highlight "blue crates" (q1): on the upper-right corner of the text.
+#guard endBoxes pb (endNotes [[q1]]) == [⟨165, 707, 173, 715⟩]
+-- Boxes 10 to 17.5 units high: smaller than the end box, and 1 unit into its corner.
 #guard (List.range 16).all fun k =>
   let h : Rat := 10 + k / 2
   let q : Box := ⟨100, 698, 166, 698 + h⟩
   match endBoxes pb (endNotes [[q]]) with
-  | [b] => b.llx == q.urx + 1 && q.lly ≤ b.lly && b.ury ≤ q.ury && b.ury - b.lly < h &&
-      b.urx - b.llx == b.ury - b.lly && b.lly - q.lly == q.ury - b.ury
+  | [b] => b.llx == q.urx - 1 && b.lly == q.ury - 1 && b.ury - b.lly < h &&
+      b.urx - b.llx == b.ury - b.lly
   | _ => false
 -- Several lines: at the end of the last one. The last box in reading order counts, so a
 -- selection over two columns ends at the top of the second, not at the lowest line.
-#guard endBoxes pb (endNotes [[q1, q2]]) == [⟨112, 687, 120, 695⟩]
+#guard endBoxes pb (endNotes [[q1, q2]]) == [⟨110, 695, 118, 703⟩]
 #guard endBoxes pb (endNotes [[⟨50, 60, 250, 70⟩, ⟨320, 700, 400, 710⟩]]) ==
-  [⟨401, 701, 409, 709⟩]
+  [⟨399, 709, 407, 717⟩]
 -- No boxes, no icon, dragged or not.
 #guard endBoxes pb (endNotes [[]]) == [] &&
   endBoxes pb (({} : Store).addNote 0 .yellow "" (.quads [] (some ⟨9, 9⟩))).1 == []
 -- Two notes that end at the same place: the later one is right of the earlier one.
-#guard endBoxes pb (endNotes [[q1], [q1]]) == [⟨167, 699, 175, 707⟩, ⟨175, 699, 183, 707⟩]
+#guard endBoxes pb (endNotes [[q1], [q1]]) == [⟨165, 707, 173, 715⟩, ⟨173, 707, 181, 715⟩]
 -- Creation order, not the order in the array, decides who keeps the place.
 #guard let s := endNotes [[q1], [q1]]
   endBoxes pb { s with marks := s.marks.reverse } == endBoxes pb s
 -- A gap too narrow for the icon is passed over (5 units between the icons 1 and 2).
 #guard endBoxes pb (endNotes [[q1], [⟨100, 698, 179, 708⟩], [q1]]) ==
-  [⟨167, 699, 175, 707⟩, ⟨180, 699, 188, 707⟩, ⟨188, 699, 196, 707⟩]
+  [⟨165, 707, 173, 715⟩, ⟨178, 707, 186, 715⟩, ⟨186, 707, 194, 715⟩]
 -- An end box at each edge of the page: right, top, bottom, left.
 #guard endBoxes pb (endNotes [[⟨560, 400, 612, 410⟩], [⟨50, 788, 90, 792⟩], [⟨50, 0, 90, 4⟩],
     [⟨0, 300, 0, 310⟩]]) ==
-  [⟨604, 401, 612, 409⟩, ⟨91, 784, 99, 792⟩, ⟨91, 0, 99, 8⟩, ⟨1, 301, 9, 309⟩]
+  [⟨604, 409, 612, 417⟩, ⟨89, 784, 97, 792⟩, ⟨89, 3, 97, 11⟩, ⟨0, 309, 8, 317⟩]
 -- Boxes that stick out of the page: the icon is inside.
 #guard apartIn pb (endBoxes pb (endNotes [[⟨600, 780, 700, 830⟩], [⟨-90, -40, -20, -10⟩]]))
 -- At the right edge the later ones go to the nearest free place on the left.
 #guard let e : Box := ⟨560, 400, 612, 410⟩
   endBoxes pb (endNotes [[e], [e], [e]]) ==
-    [⟨604, 401, 612, 409⟩, ⟨596, 401, 604, 409⟩, ⟨588, 401, 596, 409⟩]
+    [⟨604, 409, 612, 417⟩, ⟨596, 409, 604, 417⟩, ⟨588, 409, 596, 417⟩]
 -- A page box whose origin is not (0, 0).
 #guard let pb' : Box := ⟨-100, 50, 200, 350⟩
   let e : Box := ⟨100, 345, 198, 355⟩
   endBoxes pb' (endNotes [[e], [e], [⟨-300, 0, -200, 10⟩]]) ==
     [⟨192, 342, 200, 350⟩, ⟨184, 342, 192, 350⟩, ⟨-100, 50, -92, 58⟩]
--- A crowded line: 76 icons of 8 units fit on 612, from any place, and none overlaps; with
+-- A crowded line: 76 icons of 8 units fit on 612 (starting at 304 = 38 · 8), and none overlaps; with
 -- one more the row is full, and that icon stays at its default place, inside the page.
-#guard let bs := endBoxes pb (endNotes (List.replicate 76 [⟨200, 698, 303, 708⟩]))
+#guard let bs := endBoxes pb (endNotes (List.replicate 76 [⟨200, 698, 305, 708⟩]))
   bs.length == 76 && apartIn pb bs
-#guard let bs := endBoxes pb (endNotes (List.replicate 77 [⟨200, 698, 303, 708⟩]))
-  apartIn pb (bs.take 76) && bs.getLast? == some ⟨304, 699, 312, 707⟩
+#guard let bs := endBoxes pb (endNotes (List.replicate 77 [⟨200, 698, 305, 708⟩]))
+  apartIn pb (bs.take 76) && bs.getLast? == some ⟨304, 707, 312, 715⟩
 -- Crowded lines of different heights, 12 units apart, the icons up to 14 units high.
 #guard let qs := (List.range 60).map fun k =>
     let y : Rat := 700 - 12 * ((k % 4 : Nat) : Rat)
@@ -1586,20 +1588,20 @@ private def apartIn (pb : Box) : List Box → Bool
 -- Notes at a point keep 14 units and their place; a text note makes room for them.
 #guard let s := (endNotes [[q1]]).addNote 0 .yellow "" (.point ⟨170, 710⟩) |>.1
   let s := s.addNote 0 .yellow "" (.point ⟨605, 5⟩) |>.1
-  endBoxes pb s == [⟨184, 699, 192, 707⟩, ⟨170, 696, 184, 710⟩, ⟨598, 0, 612, 14⟩] &&
+  endBoxes pb s == [⟨184, 707, 192, 715⟩, ⟨170, 696, 184, 710⟩, ⟨598, 0, 612, 14⟩] &&
     [2, 3].all fun id => (s.icons pb 0).get? id == (s.find? id).bind (Mark.pointIcon pb)
 -- A dragged icon keeps its corner, takes its side from its own end box (8, 14), is clamped
 -- into the page, and is an obstacle for the unmoved ones, also for older ones.
 #guard let s := endNotes [[q1]]
-  let s := s.addNote 0 .yellow "" (.quads [⟨50, 100, 90, 110⟩] (some ⟨170, 706⟩)) |>.1
+  let s := s.addNote 0 .yellow "" (.quads [⟨50, 100, 90, 110⟩] (some ⟨168, 714⟩)) |>.1
   let s := s.addNote 0 .yellow "" (.quads [⟨50, 100, 90, 130⟩] (some ⟨300, 500⟩)) |>.1
   let s := s.addNote 0 .yellow "" (.quads [⟨50, 100, 90, 130⟩] (some ⟨700, 900⟩)) |>.1
-  endBoxes pb s == [⟨178, 699, 186, 707⟩, ⟨170, 698, 178, 706⟩, ⟨300, 486, 314, 500⟩,
+  endBoxes pb s == [⟨176, 707, 184, 715⟩, ⟨168, 706, 176, 714⟩, ⟨300, 486, 314, 500⟩,
     ⟨598, 778, 612, 792⟩]
 -- Explicit rectangles (saved icons as drawn) are kept and avoided.
 #guard let s := endNotes [[q1], [q1]]
   let fixed (m : Mark) : Option Box := if m.id == 2 then some ⟨160, 690, 180, 710⟩ else none
-  ((s.icons pb 0 fixed).toList.map (·.2)) == [⟨180, 699, 188, 707⟩, ⟨160, 690, 180, 710⟩]
+  ((s.icons pb 0 fixed).toList.map (·.2)) == [⟨180, 707, 188, 715⟩, ⟨160, 690, 180, 710⟩]
 -- They hold for a dragged icon only while it is at their corner: an icon of 14 units saved by
 -- an earlier build is drawn as saved, and after a drag with its own side.
 #guard let s := (({} : Store).addNote 0 .yellow "" (.quads [q1] (some ⟨300, 500⟩))).1
@@ -1611,8 +1613,8 @@ private def apartIn (pb : Box) : List Box → Bool
 -- The rounding of a file does not push icons apart: an icon dropped right beside another
 -- one's default place, saved with its corner rounded down, leaves that one where it is.
 #guard let q : Box := ⟨100, 698, 166 + 1 / 3, 708⟩
-  let s := (endNotes [[q]]).addNote 0 .yellow "" (.quads [q] (some ⟨175333 / 1000 - 1 / 1000, 707⟩)) |>.1
-  (s.icons pb 0).get? 1 == some ⟨167333 / 1000, 699, 175333 / 1000, 707⟩
+  let s := (endNotes [[q]]).addNote 0 .yellow "" (.quads [q] (some ⟨173333 / 1000 - 1 / 1000, 715⟩)) |>.1
+  (s.icons pb 0).get? 1 == some ⟨165333 / 1000, 707, 173333 / 1000, 715⟩
 -- The layout is the same for the exact quads and for those of the file, however long the row.
 #guard let q : Box := ⟨100, 698 + 1 / 7, 166 + 1 / 3, 709 + 13 / 30⟩
   endBoxes pb (endNotes (List.replicate 40 [q])) ==
@@ -1682,7 +1684,7 @@ private def apartIn (pb : Box) : List Box → Bool
 -- Note icons: 14 × 14 at the point (task 16.1(b)), at the end of the text, kept inside the
 -- page.
 #guard ((sample.find? 2).bind (Mark.pointIcon pb)) == some ⟨300, 386, 314, 400⟩
-#guard (sample.icons pb 0).get? 4 == some ⟨112, 687, 120, 695⟩
+#guard (sample.icons pb 0).get? 4 == some ⟨110, 695, 118, 703⟩
 #guard (Mark.pointIcon pb ⟨9, 0, .yellow, .note "" (.point ⟨605, 5⟩)⟩) == some ⟨598, 0, 612, 14⟩
 #guard ((sample.find? 1).bind (Mark.pointIcon pb)).isNone
 -- The comment of a highlight: the note anchored to the same quads, on the same page.
@@ -1692,12 +1694,13 @@ private def apartIn (pb : Box) : List Box → Bool
 #guard sample.hitAt pb 0 ⟨310, 390⟩ == some 2
 #guard sample.hitAt pb 0 ⟨150, 700⟩ == some 1
 #guard sample.hitAt pb 0 ⟨105, 690⟩ == some 4
-#guard sample.hitAt pb 0 ⟨116, 694⟩ == some 4 && sample.hitAt pb 0 ⟨121, 694⟩ == none
+#guard sample.hitAt pb 0 ⟨114, 699⟩ == some 4 && sample.hitAt pb 0 ⟨119, 699⟩ == some 1 &&
+  sample.hitAt pb 0 ⟨116, 697⟩ == some 4 && sample.hitAt pb 0 ⟨119, 697⟩ == none
 #guard sample.hitAt pb 1 ⟨105, 690⟩ == some 3
 #guard sample.hitAt pb 0 ⟨500, 100⟩ == none
 -- A highlight's comment (same quads) does not hide the highlight; its icon selects it.
 #guard let s := (sample.addNote 1 .green "comment" (.quads [q2] none)).1
-  s.hitAt pb 1 ⟨105, 690⟩ == some 3 && s.hitAt pb 1 ⟨116, 690⟩ == some 5
+  s.hitAt pb 1 ⟨105, 690⟩ == some 3 && s.hitAt pb 1 ⟨114, 700⟩ == some 5
 -- Moving notes (task 16.2): a point note moves its point (from the icon's clamped corner), a
 -- text note keeps its quads and its tie and moves only its icon; other marks stay.
 private def iconIn (s : Store) (id : Nat) : Option Box :=
@@ -1709,8 +1712,8 @@ private def iconIn (s : Store) (id : Nat) : Option Box :=
 #guard let s := sample.moveNote pb 4 200 30
   ((s.find? 4).map Mark.quads) == some [q2] && ((s.find? 4).map Mark.iconMoved) == some true &&
   ((s.find? 4).map (·.text)) == some "on text" &&
-  iconIn s 4 == some ⟨312, 717, 320, 725⟩ && s.noteOn 0 [q2] == some 4 &&
-  s.hitAt pb 0 ⟨316, 720⟩ == some 4 && s.hitAt pb 0 ⟨116, 690⟩ == none
+  iconIn s 4 == some ⟨310, 725, 318, 733⟩ && s.noteOn 0 [q2] == some 4 &&
+  s.hitAt pb 0 ⟨314, 730⟩ == some 4 && s.hitAt pb 0 ⟨116, 697⟩ == none
 -- Back on the default place (within the rounding of a saved corner), a text note's icon is unmoved again (`icon := none`).
 #guard let s := (sample.moveNote pb 4 200 30).moveNote pb 4 (-200) (-30)
   let near := (sample.moveNote pb 4 200 30).moveNote pb 4 (-200 - 1 / 1000) (-30 + 1 / 1000)
@@ -1727,7 +1730,7 @@ private def iconIn (s : Store) (id : Nat) : Option Box :=
   iconFromBox pb [q1] ⟨168, 688, 188, 708⟩ == none &&
   iconFromBox pb [q1] ⟨166, 694, 180, 708⟩ == none &&
   iconFromBox pb [q1] ⟨300, 300, 314, 314⟩ == some ⟨300, 314⟩ &&
-  iconFromBox pb [q1] ⟨167, 699, 175, 707⟩ == some ⟨167, 707⟩ &&
+  iconFromBox pb [q1] ⟨165, 707, 173, 715⟩ == some ⟨165, 715⟩ &&
   iconFromBox pb [q1] ⟨166, 700, 174, 708⟩ == some ⟨166, 708⟩ &&
   iconFromBox pb [q1] ⟨300, 300, 311, 311⟩ == none &&
   iconFromBox pb [q1] ⟨300, 300, 308, 314⟩ == none &&
@@ -1818,7 +1821,7 @@ private def keepsIcons (pb : Box) (s : Store) : Bool :=
 -- the margin column.
 #guard let q : Box := ⟨100, 600, 166, 620⟩
   let s := endNotes [[q], [q], [q]]
-  keepsIcons pb s && keepsIcons pb (s.moveNote pb 1 50 50) && keepsIcons pb (s.moveNote pb 2 415 1)
+  keepsIcons pb s && keepsIcons pb (s.moveNote pb 1 50 50) && keepsIcons pb (s.moveNote pb 2 417 1)
 -- A comment has no box in the file while it is unmoved, and a dragged one is dragged also
 -- where the layout would put it: comment 2 of highlight 1, notes 3 and 4 at the same end.
 private def withComment : Store :=
@@ -1829,7 +1832,7 @@ private def withComment : Store :=
 
 #guard keepsIcons pb withComment && [2, 3, 4].all fun id =>
   keepsIcons pb (withComment.moveNote pb id 100 (-40))
-#guard let s := withComment.mapKind 2 fun _ => .note "comment" (.quads [q1] (some ⟨167, 707⟩))
+#guard let s := withComment.mapKind 2 fun _ => .note "comment" (.quads [q1] (some ⟨165, 715⟩))
   draggedIds s.marks.toList == [2] && keepsIcons pb s
 -- **What the file cannot tell**: of two notes at the same end the second is dropped on the
 -- first one's default place, which then moves beside it. The boxes are those of the first note
@@ -1839,7 +1842,7 @@ private def withComment : Store :=
   draggedIds s.marks.toList == [2] && draggedIds back == [1] && drawnAt pb back (s.icons pb 0)
 -- A full row (77 icons of 8 units), where icons overlap: nothing dragged reads back so; with
 -- one dragged away every icon stays in place.
-#guard let s := endNotes (List.replicate 77 [⟨200, 698, 303, 708⟩])
+#guard let s := endNotes (List.replicate 77 [⟨200, 698, 305, 708⟩])
   let s' := s.moveNote pb 9 0 300
   keepsIcons pb s && drawnAt pb (readBack pb s' (s'.icons pb 0)) (s'.icons pb 0)
 
@@ -1853,13 +1856,13 @@ private def atCap (k : Nat) : Store :=
 #guard
   let icons := (atCap 6).icons pb 0
   [297, 298, 299, 300, 301, 302].map (fun id => (icons.get? id).map (·.llx)) ==
-    [167, 175, 183, 191, 167, 167].map some
+    [165, 173, 181, 189, 165, 165].map some
 -- A dragged note keeps its rank (302 is not moved up into the free place), and a later one is
 -- no obstacle (301 on the place of 298).
 #guard
   let icons := (((atCap 6).moveNote pb 297 0 90).moveNote pb 301 8 0).icons pb 0
   [298, 299, 300, 301, 302].map (fun id => (icons.get? id).map (·.llx)) ==
-    [167, 175, 183, 175, 167].map some
+    [165, 173, 181, 173, 165].map some
 -- Read back just below, at and above the bound: nothing dragged, and one of the last notes.
 #guard [3, 4, 5, 6].all fun k => keepsIcons pb (atCap k) &&
   [297, 296 + k].all fun id => keepsIcons pb ((atCap k).moveNote pb id 30 90)
@@ -1891,7 +1894,7 @@ private def atCap (k : Nat) : Store :=
 #guard draggedIds (readBack pb (endNotes [[q1]]) ((∅ : Icons).insert 1 ⟨594, 700, 602, 708⟩)) == [1]
 -- A drag past the page edge stores the clamped place (the one drawn and saved).
 #guard let s := sample.moveNote pb 4 800 0
-  ((s.find? 4).map (·.kind.same (.note "on text" (.quads [q2] (some ⟨604, 695⟩))))) == some true
+  ((s.find? 4).map (·.kind.same (.note "on text" (.quads [q2] (some ⟨604, 703⟩))))) == some true
 -- An icon stuck at the page edge answers the drag at once (the clamped corner plus the delta).
 #guard let s := (Store.load [⟨9, 0, .yellow, .note "" (.point ⟨605, 5⟩)⟩]).moveNote pb 9 (-10) 0
   iconIn s 9 == some ⟨588, 0, 602, 14⟩
@@ -2004,13 +2007,13 @@ private def redo? (hs : History × Store) : Option (History × Store) := hs.1.re
   let hs := applyEdit (hs.1.seal, hs.2) (·.moveNote pb 5 (-7) 0) true
   let hs := applyEdit hs (·.moveNote pb 5 (-7) 0) true
   hs.1.past.length == 2 && hs.2.dirty &&
-  iconIn hs.2 3 == some ⟨152, 706, 160, 714⟩ &&
+  iconIn hs.2 3 == some ⟨150, 714, 158, 722⟩ &&
   iconIn hs.2 5 == some ⟨286, 386, 300, 400⟩ &&
   ((undo? hs).map fun (_, s) => s.dirty && (s.find? 5).map (·.same ⟨5, 0, .yellow, .note "p" (.point ⟨300, 400⟩)⟩) == some true) ==
     some true &&
   (((undo? hs).bind undo?).map fun (h, s) => !s.dirty && !h.canUndo) == some true &&
   ((((undo? hs).bind undo?).bind redo?).map fun (_, s) =>
-    s.dirty && iconIn s 3 == some ⟨152, 706, 160, 714⟩) == some true
+    s.dirty && iconIn s 3 == some ⟨150, 714, 158, 722⟩) == some true
 -- A non-merge edit after a drag starts its own step.
 #guard let hs := applyEdit (History.start sample.marks, sample) (·.recolor 1 .red) true
   (applyEdit hs (·.recolor 1 .blue)).1.past.length == 2

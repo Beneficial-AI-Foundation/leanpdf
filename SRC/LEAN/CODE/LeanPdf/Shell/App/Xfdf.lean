@@ -1253,16 +1253,16 @@ private def iconIn (s : Store) (id : Nat) : Option Box :=
 
 #guard match roundTrip moved with
   | some s => sameMarks s moved && ((s.find? 4).map Mark.iconMoved) == some true &&
-    iconIn s 4 == some ⟨312, 647, 320, 655⟩ &&
-    iconIn s 7 == some ⟨451, 531, 459, 539⟩ &&
+    iconIn s 4 == some ⟨310, 655, 318, 663⟩ &&
+    iconIn s 7 == some ⟨449, 539, 457, 547⟩ &&
     ((s.find? 3).bind s.commentOf).map (·.id) == some 4 &&
     (iconIn s 2).map (·.llx) == some (300333333 / 1000000) &&
     ((s.find? 1).map Mark.iconMoved) == some false
   | none => false
 #guard (toXfdf moved (fun _ => some pb) "").splitOn "\n" |>.any (·.endsWith
-  "<contents>comment</contents><popup page=\"2\" rect=\"312,647,320,655\" name=\"leanpdf-mark-3-popup-4\" open=\"no\"/></highlight>")
+  "<contents>comment</contents><popup page=\"2\" rect=\"310,655,318,663\" name=\"leanpdf-mark-3-popup-4\" open=\"no\"/></highlight>")
 #guard (toXfdf moved (fun _ => some pb) "").splitOn "\n" |>.any (·.startsWith
-  "<text page=\"0\" rect=\"451,531,459,539\" color=\"#80EBFF\" name=\"leanpdf-mark-7\"")
+  "<text page=\"0\" rect=\"449,539,457,547\" color=\"#80EBFF\" name=\"leanpdf-mark-7\"")
 -- Unmoved notes exported at the end of their text come back unmoved (`settleIcons`).
 #guard let s := (sample.remove 5).addNote 0 .blue "on a selection" (.quads [⟨200, 500, 250, 510⟩] none) |>.1
   match roundTrip s with

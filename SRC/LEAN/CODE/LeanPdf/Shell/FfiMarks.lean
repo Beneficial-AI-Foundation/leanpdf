@@ -493,10 +493,10 @@ def leaderNote (icon : Option Pt) (_ : Unit) : Mark :=
 
 #guard leaderOf (some ⟨300, 286, 314, 300⟩) (leaderNote (some ⟨300, 300⟩) ()) ==
   some (⟨200, 120⟩, ⟨300, 286⟩)
--- Unmoved, at the end of the text (D28 (4)): the line would join the quad to the icon beside it.
+-- Unmoved, on the text's upper-right corner (D29): quad and icon overlap there by 1 unit.
 #guard ((({} : Store).addNote 0 .yellow "n" (.quads [⟨100, 100, 200, 120⟩] none)).1.icons
-    ⟨0, 0, 612, 792⟩ 0).get? 1 == some ⟨201, 103, 215, 117⟩ &&
-  leaderOf (some ⟨201, 103, 215, 117⟩) (leaderNote none ()) == some (⟨200, 110⟩, ⟨201, 110⟩)
+    ⟨0, 0, 612, 792⟩ 0).get? 1 == some ⟨199, 119, 213, 133⟩ &&
+  leaderOf (some ⟨199, 119, 213, 133⟩) (leaderNote none ()) == some (⟨200, 120⟩, ⟨199, 119⟩)
 -- On several lines the leader line of a dragged icon still starts at the first quad.
 #guard leaderOf (some ⟨300, 286, 314, 300⟩)
     ⟨1, 0, .yellow, .note "n" (.quads [⟨100, 100, 200, 120⟩, ⟨100, 80, 150, 90⟩] (some ⟨300, 300⟩))⟩ ==

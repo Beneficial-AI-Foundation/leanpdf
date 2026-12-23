@@ -528,8 +528,8 @@ expect radio:showAll = 1
 EOF
 run_session c1h "$work/c1h.txt"
 
-# Issue #11 and D28 (4): comment on “in” and “needle” in the same 12 pt line (both are highlighted
-# first, because the icon of “needle” lies on “in”), then check both icon rectangles at the end
+# Issue #11, D28 (4) and D29: comment on “in” and “needle” in the same 12 pt line (both are highlighted
+# first, because the icon of “needle” touches “in”), then check both icon rectangles at the end
 # of their text and open both editors by a click, before and after Save As.
 case_begin "1h end-of-text comments"
 cat > "$work/c1hm.txt" <<'EOF'

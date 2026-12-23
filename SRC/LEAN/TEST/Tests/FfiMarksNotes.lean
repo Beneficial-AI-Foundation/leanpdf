@@ -81,8 +81,8 @@ def run : IO Nat := do
   let .ok (h, hl) := addHighlight h 0 2 ⟨#[38, 114, 210, 136]⟩ | check "add highlight" false
   let .ok (h, cm) := addComment h hl "comment" | check "add comment" false
   let .ok (h, en) := addNote h 0 0 "edge" 1 ⟨#[200, 180, 290, 196]⟩ | check "add edge note" false
-  f := f + (← check "the edge note's icon is clamped at the page's right edge (D28 (4))"
-    (iconOf h en == some ⟨287.2, 181.6, 300, 194.4⟩) (reprStr (iconOf h en)))
+  f := f + (← check "the edge note's icon is clamped at the page's upper right corner (D29)"
+    (iconOf h en == some ⟨287.2, 187.2, 300, 200⟩) (reprStr (iconOf h en)))
   -- one drag: seal on the press, merged steps
   let d0 := depth h
   let h := sealStep h
@@ -93,9 +93,9 @@ def run : IO Nat := do
   f := f + (← check "the point note moved by the drag"
     ((markOf h pn).map (·.kind.same (.note "point" (.point ⟨65, 135⟩))) == some true))
   let h := sealStep h
-  f := f + (← check "the comment's icon is at the end of its text (D28 (4))"
-    (iconOf h cm == some ⟨211, 118, 225, 132⟩) (reprStr (iconOf h cm)))
-  let .ok (h, _) := moveNote h cm 39 34 1 | check "move the comment" false
+  f := f + (← check "the comment's icon is at the end of its text (D29)"
+    (iconOf h cm == some ⟨209, 135, 223, 149⟩) (reprStr (iconOf h cm)))
+  let .ok (h, _) := moveNote h cm 41 17 1 | check "move the comment" false
   f := f + (← check "a sealed press starts a step of its own" (depth h == d0 + 2))
   f := f + (← check "the comment's icon moved, its quads and its tie kept"
     ((markOf h cm).any (·.iconMoved) && iconOf h cm == some ⟨250, 152, 264, 166⟩ &&
@@ -154,7 +154,7 @@ def run : IO Nat := do
       f := f + (← check "import: the moved comment's icon at its place"
         (cnote.bind (iconIn hi.store pb0) == some ⟨250, 152, 264, 166⟩ && cnote.any (·.iconMoved)))
       f := f + (← check "import: the edge note is unmoved (the page boxes place its icon)"
-        (enote.any (!·.iconMoved) && enote.bind (iconIn hi.store pb0) == some ⟨287.2, 181.6, 300, 194.4⟩)
+        (enote.any (!·.iconMoved) && enote.bind (iconIn hi.store pb0) == some ⟨287.2, 187.2, 300, 200⟩)
         (reprStr (enote.map (·.kind))))
       -- the same file read with US Letter boxes would place the edge note's icon explicitly
       let letter := Shell.App.Xfdf.readXfdf {} xml (pages := some 2)

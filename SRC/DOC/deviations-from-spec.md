@@ -163,16 +163,18 @@ entry is a bug in the comparator.
      page, away from the `/QuadPoints`. Other readers show the icon at the `/Rect` (pdf.js
      4.10.38: `/Text` at the moved `/Rect`, icon pixels there in pdf.js, MuPDF and poppler)
      and know nothing of the tie to the text; only our viewers draw the dashed leader line
-     from the icon to the first quad. The **default place** is the end of the text: 1 unit
-     right of the last box of the quads in reading order and centred on it, with a side of 4/5
-     of that box's height, at least 8 and at most 14 units (`Marks.endIcon`, `iconSide`); a
+     from the icon to the first quad. The **default place** is the end of the text: the
+     upper-right corner of the last box of the quads in reading order, which the icon covers by
+     1 unit in each direction (Decision D29), with a side of 4/5 of that box's height, at least 8 and at most 14 units (`Marks.endIcon`, `iconSide`); a
      point note's icon is 14 × 14 units at its point. Default icons that would overlap move
      along their row to a free place; only the first 300 notes of a page do so
      (`Marks.roomNotes`).
      Read back, the icon counts as moved when the `/Rect` has a known icon size (the note's own
      side, or the 14 units of earlier builds, within `placeTol` = 1/500) and lies at none of the
-     default places that a build of ours has used: the end of the text, the page's right margin,
-     or right of the first quad (`Marks.iconFromBox`, `settleIcons`). An unmoved icon at an older
+     default places that a released build of ours has used: the end of the text, the page's right
+     margin, or right of the first quad (`Marks.iconFromBox`, `settleIcons`). (Builds of the
+     Phase 28 branch before D29 put the icon beside the text, centred on it; a note on text saved
+     by one of them reads back as moved and stays there.) An unmoved icon at an older
      default place is shown at its `/Rect` until the note is saved again.
   2. *A highlight's comment* has no icon of its own in the file (rule A3: `/Contents` and a
      `/Popup` on the highlight, as pdf.js writes it). Its moved place is stored as the

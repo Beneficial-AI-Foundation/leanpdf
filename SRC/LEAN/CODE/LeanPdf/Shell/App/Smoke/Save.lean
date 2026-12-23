@@ -276,17 +276,16 @@ private def sameBox (a b : Box) : Bool :=
 private def showBox (b : Box) : String := s!"[{num b.llx} {num b.lly} {num b.urx} {num b.ury}]"
 
 /-- D28 (4) for one icon `ib` and the box `e` of the text's end: the side is 4/5 of the height,
-between 8 and 14, and smaller than the height; the left edge is 1 unit from the text; the icon
-lies within the text's height, centred. The list of what is wrong. -/
+between 8 and 14, and smaller than the height; the icon's lower-left corner is 1 unit inside the
+text's upper-right corner (D29). The list of what is wrong. -/
 private def endFaults (e ib : Box) : List String :=
   let h := e.ury - e.lly
   let side := max 8 (min 14 (h * 4 / 5))
   (if sameNum (ib.urx - ib.llx) side && sameNum (ib.ury - ib.lly) side then []
     else [s!"side {num (ib.urx - ib.llx)} x {num (ib.ury - ib.lly)}, not {num side}"]) ++
   (if ib.ury - ib.lly < h then [] else [s!"not smaller than the text ({num h})"]) ++
-  (if sameNum ib.llx (e.urx + 1) then [] else [s!"{num (ib.llx - e.urx)} units from the text"]) ++
-  (if e.lly ≤ ib.lly && ib.ury ≤ e.ury && sameNum (ib.lly - e.lly) (e.ury - ib.ury) then []
-    else [s!"height {num ib.lly}..{num ib.ury} in {num e.lly}..{num e.ury}"])
+  (if sameNum ib.llx (e.urx - 1) then [] else [s!"{num (ib.llx - e.urx)} units from the text"]) ++
+  (if sameNum ib.lly (e.ury - 1) then [] else [s!"{num (ib.lly - e.ury)} units above the text"])
 
 /-- The boxes of the shown page's text from the first hit of `a` to the first hit of `b`. -/
 private def textBoxes (ix : Select.PageIndex) (a b : String) : List Box :=

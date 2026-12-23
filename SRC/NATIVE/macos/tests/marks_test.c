@@ -67,13 +67,13 @@ static const char *fixed_date = "D:20261124120000Z";
 
 static int near(double a, double b) { return a - b <= 1.0 / 500 && b - a <= 1.0 / 500; }
 
-/* D28 (4), computed from the end box `e` of a note's text alone: the icon is a square of 4/5
-   of the box's height, from 8 to 14 units, 1 unit right of the box and centred on it. */
+/* D28 (4) and D29, computed from the end box `e` of a note's text alone: the icon is a square of 4/5
+   of the box's height, from 8 to 14 units, whose lower-left corner is 1 unit inside the box's upper-right corner. */
 static leanpdf_box icon_at_end(leanpdf_box e) {
-    double h = e.ury - e.lly, s = h * 4 / 5, mid = (e.lly + e.ury) / 2;
+    double h = e.ury - e.lly, s = h * 4 / 5;
     if (s < 8) s = 8;
     if (s > 14) s = 14;
-    leanpdf_box r = {e.urx + 1, mid - s / 2, e.urx + 1 + s, mid + s / 2};
+    leanpdf_box r = {e.urx - 1, e.ury - 1, e.urx - 1 + s, e.ury - 1 + s};
     return r;
 }
 
@@ -82,7 +82,7 @@ static int same_box(leanpdf_box a, leanpdf_box b) {
 }
 
 /* Issue #11's layout, "blue crates" and "before" on one line of the letter-size page, and lines
-   of other heights: each comment's icon is at the end of its text (D28 (4)). */
+   of other heights: each comment's icon is at the end of its text (D29). */
 static void end_of_text_notes(const uint8_t *plain, size_t plen) {
     char *err = NULL;
     leanpdf_marks *m = leanpdf_marks_create(plain, plen, &err);
@@ -663,7 +663,7 @@ int main(int argc, char **argv) {
         leanpdf_marks_get_state(n, &st);
         CHECK(st.undo_depth == d0 + 1, "one drag is one undo step (%zu -> %zu)", d0, st.undo_depth);
         leanpdf_marks_seal(n);
-        /* The comment starts at the end of its text (D28 (4)): drag its upper-left corner to
+        /* The comment starts at the end of its text (D29): drag its upper-left corner to
            (206, 738). It keeps its own side, 4/5 of the text's height. */
         leanpdf_box home = icon_at_end(q);
         double side = home.urx - home.llx;

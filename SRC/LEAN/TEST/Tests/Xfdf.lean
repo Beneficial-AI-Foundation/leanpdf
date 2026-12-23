@@ -163,8 +163,8 @@ def run : IO Nat := do
   -- 1m. Moved notes (task 16.2): a point note, a selection note's icon and a highlight's
   -- comment moved; through a file, with the page boxes given to the importer.
   let box (_ : Nat) : Option Box := some ⟨0, 0, 595, 842⟩
-  -- (the comment 4 starts at the end of its text, D28 (4): ⟨21, 11, 29, 19⟩)
-  let moved := ((sample.moveNote ⟨0, 0, 595, 842⟩ 2 15 (-7.5)).moveNote ⟨0, 0, 595, 842⟩ 4 99 201)
+  -- (the comment 4 starts at the end of its text, D29: ⟨19, 19, 27, 27⟩)
+  let moved := ((sample.moveNote ⟨0, 0, 595, 842⟩ 2 15 (-7.5)).moveNote ⟨0, 0, 595, 842⟩ 4 101 193)
     |>.moveNote ⟨0, 0, 595, 842⟩ 5 (1 / 7) 0
   let xmlM := toXfdf moved box "D:20261120120000Z" none
   let (h, pathM) ← IO.FS.createTempFile

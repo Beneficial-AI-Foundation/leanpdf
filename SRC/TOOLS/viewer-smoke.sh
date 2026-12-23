@@ -1069,9 +1069,9 @@ case_begin "1j' edit"
 # with its id); a second round (blue, comment deleted) adds a third revision on top (3 marks).
 # Externally: qpdf --check, each revision a byte prefix of the next, no duplicate ids, and
 # mutool draws "world" in the new colour and "safe" without a highlight.
-# Then the place of note icons (task 28.8, D28 (4); `noteIcons` and `earlyIcons` in
-# Smoke/Save.lean) on icons.pdf, with text boxes 18, 12 and 9 units high: each icon 1 unit from
-# the end of its text, within its height, 14, 9.6 and 8 units; an anchor of three lines; two
+# Then the place of note icons (task 28.8, D28 (4), D29; `noteIcons` and `earlyIcons` in
+# Smoke/Save.lean) on icons.pdf, with text boxes 18, 12 and 9 units high: each icon on
+# the upper-right corner of its text, 14, 9.6 and 8 units; an anchor of three lines; two
 # notes ending at one place; the Tk items and a click per icon; all at 100 % and 125 %, before
 # Save As and after the reopen; files with the icon places of before D26 (20 units), of the
 # margin of D26 (14 units) and with a dragged icon. Externally: qpdf --check on the saved files.

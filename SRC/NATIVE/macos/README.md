@@ -573,8 +573,8 @@ it. A document's `/PageMode /FullScreen` enters full screen on open with the not
 * **Notes**: Add comment anchors by `Marks.noteAnchor` (the clicked point, or the selection's
   quads). The C API supplies the rectangle used for drawing, clicks and editor placement.
   Point notes stay at their point. The icon of a note on text, a highlight's comment included, sits
-  at the end of the text: 1 page unit right of its last box and centred on it, with a side of 4/5 of
-  that box's height, at least 8 and at most 14 units (deviation D-006 in
+  at the end of the text: on the upper-right corner of its last box, which it covers by 1 page unit
+  in each direction (Decision D29), with a side of 4/5 of that box's height, at least 8 and at most 14 units (deviation D-006 in
   `SRC/DOC/deviations-from-spec.md`). Icons that would overlap move to the next free place of
   the row, for at most 300 notes of a page. A note whose icon the reader dragged (16.5) keeps the
   place it was dropped at. The saved icon of an earlier build keeps its stored rectangle until the

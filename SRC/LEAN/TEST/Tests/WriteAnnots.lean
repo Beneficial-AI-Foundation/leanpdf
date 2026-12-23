@@ -743,12 +743,12 @@ def runMoves : IO Nat := do
   f := f + (← check "moves: nothing to rewrite after reopen" (!s1.dirty &&
     (match plan1 with | .ok p => p.isEmpty | .error _ => false)))
   -- move the comment, the point note and the selection note
-  -- (the quad notes start at the end of their text, D28 (4))
+  -- (the quad notes start at the end of their text, D29)
   f := f + (← check "moves: unmoved icons at the end of their text"
-    (iconOf pb0 got1 2 == some ⟨211, 118, 225, 132⟩ &&
-      iconOf pb1 got1 4 == some ⟨131, 149, 145, 163⟩ &&
-      iconOf pb1 got1 5 == some ⟨101, 121, 109, 129⟩))
-  let s2 := ((s1.moveNote pb0 2 59 (-36)).moveNote pb0 3 (1 / 3) (25 / 2)).moveNote pb1 4 (-21) 33
+    (iconOf pb0 got1 2 == some ⟨209, 135, 223, 149⟩ &&
+      iconOf pb1 got1 4 == some ⟨129, 165, 143, 179⟩ &&
+      iconOf pb1 got1 5 == some ⟨99, 129, 107, 137⟩))
+  let s2 := ((s1.moveNote pb0 2 61 (-53)).moveNote pb0 3 (1 / 3) (25 / 2)).moveNote pb1 4 (-19) 17
   f := f + (← check "moves: moved saved notes are changes" (s2.dirty &&
     s2.changedSaved.map (·.id) == [2, 3, 4]) (reprStr (s2.changedSaved.map (·.id))))
   let .ok (out2, got2, n2) := Shell.App.Save.build lim d1.doc s2 date2 ByteArray.empty
@@ -781,7 +781,7 @@ def runMoves : IO Nat := do
      | .ok p => p.isEmpty && !s2r.dirty
      | .error _ => false))
   -- move both quad icons back to their default places
-  let s3 := (s2r.moveNote pb0 2 (-59) 36).moveNote pb1 4 21 (-33)
+  let s3 := (s2r.moveNote pb0 2 (-61) 53).moveNote pb1 4 19 (-17)
   f := f + (← check "moves: moved back in the model" (!movedOf s3.marks.toList 2 &&
     !movedOf s3.marks.toList 4 && s3.dirty))
   match Shell.App.Save.build lim d2.doc s3 date2 ByteArray.empty with
@@ -789,7 +789,7 @@ def runMoves : IO Nat := do
   | .ok (out3, got3, _) =>
     f := f + (← check "moves: moved back reads back unmoved"
       (!movedOf got3 2 && !movedOf got3 4 &&
-        close (iconOf pb1 got3 4) (some ⟨131, 149, 145, 163⟩)))
+        close (iconOf pb1 got3 4) (some ⟨129, 165, 143, 179⟩)))
     match Api.openBytes out3 with
     | .error e => f := f + (← check "moves: reopen 3" false e.message)
     | .ok d3 =>
@@ -861,9 +861,9 @@ def runSides : IO Nat := do
     | check "sides: save" false
   f := f + (← check "sides: read back unmoved" (got.length == 3 && got.all (!·.iconMoved)))
   let .ok d1 := Api.openBytes out | check "sides: reopen" false
-  for (n, r) in [("leanpdf-mark-1", (⟨101, 41, 109, 49⟩ : Raster.Geom.Box)),
-      ("leanpdf-mark-2", ⟨101, 21133 / 1000, 110067 / 1000, 30200 / 1000⟩),
-      ("leanpdf-mark-3", ⟨101, 63, 115, 77⟩)] do
+  for (n, r) in [("leanpdf-mark-1", (⟨99, 49, 107, 57⟩ : Raster.Geom.Box)),
+      ("leanpdf-mark-2", ⟨99, 30333 / 1000, 108067 / 1000, 39400 / 1000⟩),
+      ("leanpdf-mark-3", ⟨99, 79, 113, 93⟩)] do
     let some nd := rawByNm d1.doc lim 1 n | f := f + (← check s!"sides: {n}" false)
     f := f + (← check s!"sides: /Rect of {n}"
       (Dict.get? nd kRect == some (rectObj (Shell.App.Save.rectOfBox r)))
@@ -877,8 +877,8 @@ def runSides : IO Nat := do
     | check "sides: save one" false
   match ours bytes 1, ours outOne 1 with
   | some b, some a =>
-    let (i, o) := changedPixels b a 200 101 41 109 49
-    let (n, green, _, _) := stats a 2 200 101 41 109 49 (83, 255, 188) 0
+    let (i, o) := changedPixels b a 200 99 49 107 57
+    let (n, green, _, _) := stats a 2 200 99 49 107 57 (83, 255, 188) 0
     f := f + (← check "sides: the 8-unit icon is painted in its /Rect only"
       (o == 0 && i * 4 ≥ n * 3) s!"{i} pixels inside of {n}, {o} outside")
     f := f + (← check "sides: in its colour" (green * 6 ≥ n) s!"{green}/{n}")
@@ -888,7 +888,7 @@ def runSides : IO Nat := do
   let (path, tmp) ← place "annots-sides.pdf" outOne
   match ← mutool fixture 1, ← mutool path 1 with
   | some b, some a =>
-    let (i, o) := changedPixels b a 200 101 35 115 49
+    let (i, o) := changedPixels b a 200 99 43 113 57
     f := f + (← check "sides, mutool: the icon is painted from its /Rect's upper-left corner"
       (o == 0 && i > 0) s!"{i} pixels inside, {o} outside")
   | _, _ => pure ()
@@ -902,7 +902,7 @@ def runSides : IO Nat := do
   f := f + (← check "sides: the first dragged, the second not, both in place"
     (movedOf back.marks.toList 1 && !movedOf back.marks.toList 2 && !back.dirty &&
       [back.icons pb1 1, back.screenIcons pb1 1].all fun ic =>
-        ic.get? 1 == some ⟨161, 81, 169, 89⟩ && ic.get? 2 == some ⟨101, 41, 109, 49⟩)
+        ic.get? 1 == some ⟨159, 89, 167, 97⟩ && ic.get? 2 == some ⟨99, 49, 107, 57⟩)
     (reprStr (back.marks.map (·.kind))))
   f := f + (← check "sides: nothing to rewrite"
     (match Shell.App.Save.edits dT.doc (Shell.App.Save.scan dT.doc lim) back date2 with
@@ -923,11 +923,11 @@ def runEarlier : IO Nat := do
   let .ok d := Api.openBytes bytes | check "earlier: open" false
   let mut f := 0
   let some pb1 := Shell.App.Save.pageBox d.doc 1 | check "earlier: page box" false
-  let first : Raster.Geom.Box := ⟨101, 121, 109, 129⟩
+  let first : Raster.Geom.Box := ⟨99, 129, 107, 137⟩
   let cases : List (String × Raster.Geom.Box × Raster.Geom.Box × List Nat ×
       Raster.Geom.Box × Raster.Geom.Box) :=
-    [("Phase 16", ⟨100, 116, 114, 130⟩, ⟨100, 116, 114, 130⟩, [], first, ⟨109, 121, 117, 129⟩),
-     ("D26", ⟨282, 116, 296, 130⟩, ⟨282, 102, 296, 116⟩, [], first, ⟨109, 121, 117, 129⟩),
+    [("Phase 16", ⟨100, 116, 114, 130⟩, ⟨100, 116, 114, 130⟩, [], first, ⟨107, 129, 115, 137⟩),
+     ("D26", ⟨282, 116, 296, 130⟩, ⟨282, 102, 296, 116⟩, [], first, ⟨107, 129, 115, 137⟩),
      ("D26, first dragged", ⟨150, 50, 164, 64⟩, ⟨282, 116, 296, 130⟩, [1],
        ⟨150, 56, 158, 64⟩, first),
      ("Phase 16, second dragged", ⟨100, 116, 114, 130⟩, ⟨150, 50, 164, 64⟩, [2],
@@ -1034,7 +1034,7 @@ def runEncrypted (name : String) : IO Nat := do
       return f
 
 -- #11: write the old standalone selection note, without its matching highlight.
--- The first save must move even an unedited note (to the end of its text, D28 (4)). The second must be a no-op.
+-- The first save must move even an unedited note (to the end of its text, D29). The second must be a no-op.
 open LeanPdf.Shell.App in
 private def legacySelection (doc : Doc.Doc) : IO Nat := do
   let lim := Limits.default
@@ -1050,10 +1050,10 @@ private def legacySelection (doc : Doc.Doc) : IO Nat := do
   let .ok after := Api.openBytes saved | return f + (← check "selection reopen" false)
   let moved := Save.readStore after.doc lim
   f := f + (← check "selection /Rect migrated to the end of its text" (count == 1 &&
-    -- 1 unit right of the quad ⟨28, 146, 130, 166⟩, centred on it, 14 units (4/5 of 20 is more);
+    -- 1 unit into the upper-right corner of the quad ⟨28, 146, 130, 166⟩, 14 units (4/5 of 20 is more);
     -- (148, 165) was on the 20-unit icon only
-    moved.savedRects.get? 4 == some ⟨131, 149, 145, 163⟩ &&
-    moved.hitAt pb 1 ⟨138, 156⟩ == some 4 && store.hitAt pb 1 ⟨148, 165⟩ == some 4 &&
+    moved.savedRects.get? 4 == some ⟨129, 165, 143, 179⟩ &&
+    moved.hitAt pb 1 ⟨136, 172⟩ == some 4 && store.hitAt pb 1 ⟨148, 165⟩ == some 4 &&
     moved.hitAt pb 1 ⟨148, 165⟩ == none))
   let .ok (again, _, n) := Save.build lim after.doc moved date2 ByteArray.empty
     | return f + (← check "migrated selection resave" false)

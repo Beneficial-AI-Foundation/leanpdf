@@ -333,8 +333,8 @@ extension SelfTest {
 
     /// The comments of page 1 against D28 (4) and exit item 4, with the page's text boxes: their
     /// texts are `texts` in creation order; each icon is a square of 4/5 of the height of its end
-    /// box (the lowest line of its anchor), 8 to 14 units, 1 unit right of the end of the text and
-    /// centred on it, inside the text's height (when that is at least the side) and the page; no
+    /// box (the lowest line of its anchor), 8 to 14 units, on the upper-right corner of
+    /// that box (D29: 1 unit into it both ways), inside the page; no
     /// two icons overlap; a click on each icon opens its own note. Returns what is wrong (empty:
     /// nothing). Saved numbers are rounded to 1/1000, hence the tolerance.
     static func endOfTextComments(_ pv: PageViewController, _ sp: SelectPage, texts: [String]) -> [String] {
@@ -357,17 +357,14 @@ extension SelfTest {
             if !sp.boxes.contains(where: { abs($0.urx - end.urx) < eps && $0.lly < end.ury && $0.ury > end.lly }) {
                 problems.append("\(name): its anchor does not end at a character")
             }
-            if abs(r.llx - (end.urx + 1)) > eps {
-                problems.append("\(name): the icon is \(r.llx - end.urx) units from the end of the text, not 1")
+            if abs(r.llx - (end.urx - 1)) > eps {
+                problems.append("\(name): the icon is \(r.llx - end.urx) units from the end of the text, not -1")
             }
             if abs(r.urx - r.llx - side) > eps || abs(r.ury - r.lly - side) > eps {
                 problems.append("\(name): the icon is \(r.urx - r.llx) x \(r.ury - r.lly), not \(side)")
             }
-            if abs((r.lly + r.ury) - (end.lly + end.ury)) > 2 * eps {
-                problems.append("\(name): the icon is not centred on its text")
-            }
-            if side <= height, r.lly < end.lly - eps || r.ury > end.ury + eps {
-                problems.append("\(name): the icon leaves the text's height")
+            if abs(r.lly - (end.ury - 1)) > eps {
+                problems.append("\(name): the icon is \(r.lly - end.ury) units above its text, not -1")
             }
             if comment.iconMoved { problems.append("\(name): the icon counts as dragged") }
             if r.llx < 0 || r.lly < 0 || r.urx > 612 || r.ury > 792 { problems.append("\(name): the icon leaves the page") }

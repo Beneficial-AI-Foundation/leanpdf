@@ -973,9 +973,10 @@ back from a file with its own id).
   icon was dragged elsewhere. The icon is kept inside the page. The text enters Tk by variable
   substitution and comes back as one event word, never parsed as script.
 * **Place of the icon of a note on text** (`Marks.endIcon`, `iconSide`; how it is
-  saved and read back: D-006 in `SRC/DOC/deviations-from-spec.md`): 1 unit right of the last box of
-  the text in reading order and centred on its height. Its side is 4/5 of that height, at least 8
-  and at most 14 units. It can cover the text that follows on the line. When icons would overlap,
+  saved and read back: D-006 in `SRC/DOC/deviations-from-spec.md`): on the upper-right corner of the last
+  box of the text in reading order; the icon covers that corner by 1 unit in each direction
+  (Decision D29). Its side is 4/5 of the box's height, at least 8 and at most 14 units. It leaves
+  the text and what follows it on the line readable, but can cover the end of the line above. When icons would overlap,
   the later notes move right to the next free place of the row, else to the nearest free place left
   of it; in a row without a free place the icon stays and overlaps. Dragged icons keep their
   place. Only the first 300 notes of a page make room for each other (`Marks.roomNotes`).
