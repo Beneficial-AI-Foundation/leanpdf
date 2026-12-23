@@ -1448,6 +1448,11 @@ case_begin "1l lockdown"
 #     Task 17.6, the belt: after start-up the interpreter has no `socket`, `exec` or `send`
 #     (with the drive hook only `send` is left), still has `open` and `file`, and on X11 Tk's
 #     own file dialog, scripted, returns the opened document (`dialog-pick`).
+#     Task 28.c11: on macOS a send needs the user's permission for this copy of viewer-test (System
+#     Settings, Privacy & Security, Automation), and the first one shows a question on the user's
+#     screen. A background run never causes that question: the control first asks macOS whether the
+#     permission is there (ae-permission.py) and is skipped when it is not.
+#     LEANPDF_SMOKE_FOREGROUND=1 sends anyway, so that the user can answer.
 lockwish=""
 for w in wish9.0 wish; do
   if command -v "$w" >/dev/null; then lockwish="$w"; break; fi
@@ -1456,6 +1461,23 @@ if [ -z "$lockwish" ]; then
   echo "viewer-smoke: wish missing, lockdown case skipped"
   skip_case "19.m5 open transitions" "wish missing"
 else
+  # ae-permission.py PID: whether this program may send Tcl scripts (the Apple event misc/dosc) to
+  # the process PID: 0 yes, -1743 the user refused, -1744 macOS would have to ask. Never asks.
+  cat > "$work/ae-permission.py" <<'PY'
+import ctypes, sys
+code = lambda s: int.from_bytes(s, "big")
+lib = ctypes.CDLL("/System/Library/Frameworks/CoreServices.framework/CoreServices")
+u32, ptr = ctypes.c_uint32, ctypes.c_void_p
+lib.AECreateDesc.argtypes = [u32, ptr, ctypes.c_long, ptr]
+lib.AECreateDesc.restype = ctypes.c_int16
+ask = lib.AEDeterminePermissionToAutomateTarget
+ask.argtypes = [ptr, u32, u32, ctypes.c_ubyte]
+ask.restype = ctypes.c_int32
+target = ctypes.create_string_buffer(16)  # an AEDesc (12 bytes)
+pid = ctypes.c_int32(int(sys.argv[1]))
+if lib.AECreateDesc(code(b"kpid"), ctypes.byref(pid), 4, target) != 0: sys.exit("no address for the process")
+print(ask(target, code(b"misc"), code(b"dosc"), 0))
+PY
   cat > "$work/attacker.tcl" <<'TCL'
 wm withdraw .
 lassign $argv dir plat
@@ -1519,7 +1541,16 @@ proc checkTransitions {viewer dir log} {
     }
   }
 }
-if {$vname ne ""} {
+set permission 0
+if {$vname ne "" && $plat eq "aqua"} {
+  if {[catch {exec python3 -I [file dirname [info script]]/ae-permission.py [lindex [split $vname -] end]} permission]} {
+    set permission "unknown: [string map {\n { }} $permission]"
+  }
+  puts $f "send-permission: $permission"
+}
+if {$permission in {-1743 -1744} && !([info exists env(LEANPDF_SMOKE_FOREGROUND)] && $env(LEANPDF_SMOKE_FOREGROUND) eq "1")} {
+  # No send: it would show a question on the user's screen, or the user has refused.
+} elseif {$vname ne ""} {
   set t1 [clock milliseconds]
   set code [catch {send -async $vname "close \[open $dir/sent w\]; set ::leanpdf::lockSent 1"} r]
   puts $f "send-async $vname: $code $r"
@@ -1669,11 +1700,15 @@ sys.exit(1 if errs else 0)
     || { echo "FAIL: with LEANPDF_VIEWER_DRIVE=1 the belt did not keep exactly send" >&2; fail=1; }
   [ ! -f "$work/out-drive/xhost.txt" ] || sed 's/^/xhost: /' "$work/out-drive/xhost.txt"
   if ! grep -q '^sends-ok: [1-9]' "$work/out-drive/attack.txt" 2>/dev/null; then
-    # The control failed. If Tk Aqua cannot deliver a send between two plain wish processes
+    # The control failed, or macOS has no permission for it (send-permission, above).
+    # If Tk Aqua cannot deliver a send between two plain wish processes
     # either (task 10.19: AppleEvents are not dispatched in a session with a locked screen),
     # the control is inconclusive in this session: skipped, not failed. Any other failure
     # stays one.
-    if [ "$platform" = aqua ] && ! aqua_send_works; then
+    if [ "$platform" = aqua ] && [ "${LEANPDF_SMOKE_FOREGROUND:-}" != 1 ] \
+        && grep -qxE 'send-permission: -174[34]' "$work/out-drive/attack.txt" 2>/dev/null; then
+      skip_case "1l drive control" "macOS has no permission to send to this copy of viewer-test; LEANPDF_SMOKE_FOREGROUND=1 lets it ask the user"
+    elif [ "$platform" = aqua ] && ! aqua_send_works; then
       skip_case "1l drive control" "Tk Aqua send does not deliver between two plain wish processes in this session (locked screen?)"
     else
       echo "FAIL: with LEANPDF_VIEWER_DRIVE=1 send does not reach the viewer" >&2; fail=1
