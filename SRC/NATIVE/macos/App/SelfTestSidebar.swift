@@ -285,7 +285,7 @@ extension SelfTest {
                     check(sb.isShown && sb.panel == LEANPDF_PANEL_ATTACHMENTS && at.table.selectedRow == i,
                           "icon click: sidebar \(sb.isShown), panel \(sb.panel.rawValue), row \(at.table.selectedRow) (want \(i))")
                     check(pv.pill.message != before && pv.pill.message.hasPrefix("attachment icon.txt (") &&
-                          pv.text.links.pendingAlert == nil, "icon click status: \(pv.pill.message)")
+                          pv.text.links.dialog == nil, "icon click status: \(pv.pill.message)")
                     say("attachments: icon click on page 2 -> \(pv.pill.message)")
                 } else {
                     check(false, "att.pdf: page 2 not laid out")

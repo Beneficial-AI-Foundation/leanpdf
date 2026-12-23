@@ -16,9 +16,10 @@
 // content off the window (the split view is detached from it), so no popover, note editor or
 // sheet can ever be ordered in: the controllers take their headless path (canvas.window == nil),
 // exactly as the self-test does. The save flow's questions and panels are answered by script
-// (ScriptedDialogs); Copy and Copy Address go to a private pasteboard, never the user's; external
-// addresses are never opened (there is no NSWorkspace call in the app). After every step the
-// session checks that no window of the process is visible.
+// (ScriptedDialogs); Copy and Copy Address go to a private pasteboard, never the user's. No address is
+// ever opened: the app has one call that opens an address (WebOpener in LinkController.swift, after
+// the user's answer in the dialog), the test build is compiled without it, and a recorder stands in
+// for it here. After every step the session checks that no window of the process is visible.
 //
 // The script: one command per line, `#` comments, `$OUT` (the output directory) and `$IN` (the
 // LEANPDF_SESSION_IN directory, inputs) expanded. Every command is listed in SRC/DOC/macos-smoke.md;
@@ -56,8 +57,8 @@ import UniformTypeIdentifiers
     private var renderErrors: [Int: String] = [:]
     private var openStarted = 0.0
     private var openToFirst: Double?
-    /// An external outline address waiting for Copy Address / Cancel.
-    private var pendingOutlineURI: String?
+    /// Records the addresses the app would have opened in the web browser.
+    private let browser = OpenRecorder()
     /// The last find query typed (Find next / previous use it, as the search field's text).
     private var lastQuery = ""
     /// Values a measuring command stored (`expect` reads them as keys).
@@ -98,12 +99,7 @@ import UniformTypeIdentifiers
         wc.saver.dialogs = dialogs
         wc.noteRecent = { _ in } // the session's files are not the user's recent documents
         pages.text.pasteboard = pb
-        // Outline items with an external address: the session answers Copy Address / Cancel
-        // (the window's own sheet is never shown headless).
-        wc.sidebar.onExternalLink = { [weak self] uri in
-            self?.pendingOutlineURI = uri
-            self?.say("  outline: external address asked: \(uri)")
-        }
+        browser.install()
         canvas.onRender = { [weak self] res in self?.rendered(res) }
         NotificationCenter.default.addObserver(self, selector: #selector(willClose(_:)),
                                                name: NSWindow.willCloseNotification, object: wc.window)
@@ -323,9 +319,9 @@ import UniformTypeIdentifiers
         case "find-prev": find(forward: false, typed: false)
         case "find-close": pages.text.find.close()
         case "link": link(a)
-        case "link-answer": linkAnswer(a.first == "copy")
+        case "link-answer", "outline-answer": linkAnswer(a.first ?? "cancel")
+        case "browser-fails": browser.failure = a.isEmpty ? nil : rest(line, after: 1)
         case "outline": outline(a.first ?? "0")
-        case "outline-answer": outlineAnswer(a.first == "copy")
         case "panel": panel(a.first ?? "")
         case "thumb": timed("thumbnail") { wc.sidebar.thumbnails.activate((Int(a.first ?? "1") ?? 1) - 1); wc.updateChrome() }
             waitIdle()
@@ -390,6 +386,7 @@ import UniformTypeIdentifiers
         switch a[0] {
         case "text3": data = SelfTest.textPDF()
         case "icons": data = SelfTest.iconsPDF()
+        case "links": data = SelfTest.linksPDF()
         case "attachments": data = SelfTest.attachmentsPDF()
         case "layers": data = SelfTest.layersPDF()
         case "settings": data = SelfTest.settingsPDF(rest(line, after: 3), title: "Open Settings Test")
@@ -915,19 +912,22 @@ import UniformTypeIdentifiers
         } else {
             timed("link") { pages.text.links.activate(ls, i - 1) }
         }
-        pump(5) { pages.text.links.pendingURI != nil || idle }
-        vars["uri"] = pages.text.links.pendingURI ?? ""
+        pump(5) { pages.text.links.dialog != nil || idle }
+        vars["uri"] = pages.text.links.dialog?.address ?? ""
         wc.updateChrome()
         waitIdle()
     }
 
-    private func linkAnswer(_ copy: Bool) {
-        guard let uri = pages.text.links.pendingURI else { check(false, "no external link is waiting"); return }
-        if let a = pages.text.links.pendingAlert {
-            check(a.buttons.map(\.title) == ["Copy Address", "Cancel"] && LinkController.shownAddress(a) == uri,
-                  "the external-link sheet: \(a.buttons.map(\.title)) \(LinkController.shownAddress(a) ?? "-")")
-        }
-        pages.text.links.answer(copy: copy, uri: uri)
+    /// `link-answer WAY` and `outline-answer WAY`: leaves the External link dialog, which the session
+    /// builds but never shows: `cancel`, `copy` and `open` press its buttons, `return`, `enter`,
+    /// `escape` and `cmd-period` send the key, `close` ends it without a button.
+    private func linkAnswer(_ way: String) {
+        guard let d = pages.text.links.dialog else { check(false, "no external link is waiting"); return }
+        let shown = d.field.text.string, address = d.address, titles = d.alert.buttons.map(\.title)
+        check(shown == address, "the External link dialog shows \(shown), not \(address)")
+        let said = pages.pill.history.count
+        check(d.leave(way), "the External link dialog has no \(way): \(titles)")
+        pump(20) { pages.pill.history.count > said }
     }
 
     private func outline(_ which: String) {
@@ -945,19 +945,6 @@ import UniformTypeIdentifiers
         vars["outline_title"] = rows[i].title
         vars["outline_ms"] = String(format: "%.0f", Core.nowMs() - t0)
         say("  outline row \(i) “\(rows[i].title)”: page \(before + 1) -> \(canvas.currentPage + 1) (\(vars["outline_ms"] ?? "?") ms)")
-    }
-
-    private func outlineAnswer(_ copy: Bool) {
-        guard let uri = pendingOutlineURI else { check(false, "no outline address is waiting"); return }
-        pendingOutlineURI = nil
-        // The window's confirmUri, with the private pasteboard.
-        if copy {
-            pb.clearContents()
-            pb.setString(uri, forType: .string)
-            pages.pill.show("copied the link address to the clipboard (not opened): \(uri)")
-        } else {
-            pages.pill.show("external link not followed: \(uri)")
-        }
     }
 
     private func panel(_ name: String) {
@@ -1259,7 +1246,10 @@ import UniformTypeIdentifiers
         case "layer-rows": return String(wc.sidebar.layers.rows.count)
         case "find": return pages.text.find.lastMessage
         case "hit": return pages.text.find.hit.map { "\($0.page + 1):\($0.index)" } ?? "none"
-        case "uri-pending": return pages.text.links.pendingURI ?? pendingOutlineURI ?? ""
+        case "uri-pending": return pages.text.links.dialog?.address ?? ""
+        case "uri-buttons": return pages.text.links.dialog?.alert.buttons.map(\.title).joined(separator: "|") ?? ""
+        case "opened-count": return String(browser.opened.count)
+        case "opened-last": return browser.opened.last ?? ""
         case "history-back": return pages.history.canBack ? "1" : "0"
         case "errors": return String(canvas.errors.count)
         case "key":

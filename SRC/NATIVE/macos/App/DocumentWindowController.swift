@@ -38,10 +38,10 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private(set) var saver = SaveController(dialogs: SheetDialogs(window: { nil }))
     /// The unsaved-marks question was answered for this close (the next close goes through).
     private var closeConfirmed = false
-    /// Whether a sheet or a dialog is up: a file dropped then is refused (the self-test, which
-    /// shows none, replaces it).
+    /// Whether a sheet or a dialog is up (the External link dialog also when the self-test only
+    /// builds it): a file dropped then is refused (the self-test, which shows none, replaces it).
     lazy var modalUp: () -> Bool = { [weak self] in
-        self?.window?.attachedSheet != nil || NSApp.modalWindow != nil
+        self?.window?.attachedSheet != nil || NSApp.modalWindow != nil || self?.pages.text.links.dialog != nil
     }
     /// Notes an opened file as recent (the self-test and the smoke session replace it: their files
     /// are not the user's).
@@ -682,7 +682,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     // MARK: sidebar (task 11.3d2)
 
     /// Connects the sidebar to the window: the page mode's panel on load, status notes in the
-    /// pill, external outline links confirmed before their address is copied.
+    /// pill, external addresses of outline items through the same dialog as those of links.
     private func wireSidebar() {
         sidebar.onLoaded = { [weak self] panel in
             guard let self else { return }
@@ -691,7 +691,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         }
         sidebar.onStatus = { [weak self] s in self?.pages.pill.show(s) }
         sidebar.onChange = { [weak self] in self?.updateChrome() }
-        sidebar.onExternalLink = { [weak self] uri in self?.confirmUri(uri) }
+        sidebar.onExternalLink = { [weak self] uri in self?.pages.text.links.confirm(uri) }
         sidebar.onReveal = { [weak self] in self?.setSidebar(shown: true) }
     }
 
@@ -711,22 +711,6 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         let shown = !(sidebarItem?.isCollapsed ?? true)
         if !shown { sidebar.choose(sidebar.togglePanel) }
         setSidebar(shown: !shown)
-    }
-
-    /// An external address of an outline item (Viewer.confirmUri): copied to the clipboard only
-    /// when the user confirms; never opened.
-    private func confirmUri(_ uri: String) {
-        guard let window else { return }
-        Sheets.ask("Copy the link address?", detail: "The outline item points to an external address:\n\(uri)\n\nLeanPDF never opens it.",
-                   buttons: ["Copy Address", "Cancel"], on: window) { [weak self] i in
-            if i == 0 {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(uri, forType: .string)
-                self?.pages.pill.show("copied the link address to the clipboard (not opened): \(uri)")
-            } else {
-                self?.pages.pill.show("external link not followed: \(uri)")
-            }
-        }
     }
 
     // MARK: full screen (task 11.3d2; Viewer.setFullScreen, 12.5 syncIdentity)

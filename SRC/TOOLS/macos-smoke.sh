@@ -343,8 +343,8 @@ run_session c1d "$work/c1d.txt"
 fi
 
 # 1e (Tk 1e): navigation: page labels in the page field and subtitle, an internal link with
-# Back / Forward, the external link asked first (Cancel, then Copy Address: never opened), the
-# outline (a jump, an external item copied, never opened), the sidebar toggle by its key.
+# Back / Forward, the external link asked first (Cancel, then Copy Address: nothing opened), the
+# outline (a jump, an external item copied, nothing opened), the sidebar toggle by its key.
 if wanted "1e nav"; then
 case_begin "1e nav"
 cat > "$work/c1e.txt" <<'EOF'
@@ -388,6 +388,7 @@ expect pill ^ external link not followed
 outline 3
 outline-answer copy
 expect clipboard ^ http
+expect opened-count = 0
 key ctrl+cmd+s
 expect sidebar = hidden
 key f9
@@ -1193,6 +1194,82 @@ expect errors = 0
 EOF
 run_session c2813 "$work/c2813.txt"
 qpdf_check "$work/drop/one.pdf"
+fi
+
+# 28.19 (Tk 28.18): the External link dialog on a file made by the self-test: links to a web address, a
+# file:, an http address with a quotation mark, a very long one, one macOS would change, and an outline
+# item. A recorder stands in for the browser; the test build cannot open an address at all.
+if wanted "28.19 external"; then
+case_begin "28.19 external links"
+cat > "$work/c2819.txt" <<'EOF'
+fixture links $OUT/links.pdf
+open $OUT/links.pdf
+link 1 1
+expect uri = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+expect uri-buttons = Cancel|Copy Address|Open in Browser
+drop $IN/two.pdf
+expect drop-op = none
+expect doc = links.pdf
+link-answer cancel
+expect pill = external link not followed: https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+link 1 1
+link-answer return
+expect pill ^ external link not followed
+link 1 1
+link-answer enter
+expect pill ^ external link not followed
+link 1 1
+link-answer escape
+expect pill ^ external link not followed
+link 1 1
+link-answer cmd-period
+expect pill ^ external link not followed
+link 1 1
+link-answer close
+expect pill ^ external link not followed
+expect clipboard =
+link 1 1
+link-answer copy
+expect clipboard = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+link 1 2
+expect uri = file:///etc/passwd
+expect uri-buttons = Cancel|Copy Address
+link-answer return
+link 1 3
+expect uri = http://example.org/"-new-window
+expect uri-buttons = Cancel|Copy Address
+link-answer escape
+expect opened-count = 0
+link 1 1
+link-answer open
+expect opened-count = 1
+expect opened-last = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+expect pill = opened in the browser: https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+link 1 1
+expect uri-buttons = Cancel|Copy Address|Open in Browser
+link-answer cancel
+expect opened-count = 1
+link 1 4
+link-answer open
+expect opened-count = 2
+expect opened-last ~ lll/end
+link 1 5
+link-answer open
+expect pill ^ cannot open the address: macOS would change its text
+expect opened-count = 2
+outline 0
+expect uri-pending = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+outline-answer return
+expect opened-count = 2
+outline 0
+outline-answer open
+expect opened-count = 3
+browser-fails no program opens it
+link 1 1
+link-answer open
+expect pill = cannot open the address: no program opens it
+EOF
+run_session c2819 "$work/c2819.txt"
 fi
 
 # 1v (Tk 1v): the attachments panel: listed without decoding, saved exactly.

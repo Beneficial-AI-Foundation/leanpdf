@@ -327,7 +327,7 @@ def describe (labels : Array String) (n : Nat) : Action → String
     let l := labels.getD j.page (toString (j.page + 1))
     if l == toString (j.page + 1) then s!"go to page {j.page + 1}"
     else s!"go to page {l} ({j.page + 1}/{n})"
-  | .uri s => s!"external link (click to copy the address): {s}"
+  | .uri s => s!"external link (click to see the address): {s}"
   | .badPage => "link to a page that is not in this document"
   | .unresolved nm => s!"link to an unknown destination \"{nm}\""
   | .other k => s!"link action /{k} (not followed)"
