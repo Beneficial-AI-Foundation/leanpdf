@@ -92,7 +92,8 @@ def smokeLinksChecks (st : IO.Ref State) (dir : String)
   let key (w k : String) : IO Unit := do
     discard <| run ["focus", "-force", w]
     discard <| run ["event", "generate", w, s!"<Key-{k}>"]
-  -- Starts something that shows the dialog and runs `act` in it; `act` must close the dialog.
+  -- Starts something that shows the dialog and runs `act` in it; `act` must answer the dialog. One
+  -- left without an answer is a failure and is cancelled, so that the run goes on.
   let asked (name : String) (start act : IO Unit) : IO Unit := do
     let ran ← IO.mkRef false
     setStatus "?"
@@ -100,7 +101,10 @@ def smokeLinksChecks (st : IO.Ref State) (dir : String)
       ran.set true
       try act catch e =>
         check s!"{name}: no error" false (toString e)
-        try press "cancel" catch _ => pure () }
+        try press "cancel" catch _ => pure ()
+      if (← run ["set", "::leanpdf::uriAnswer"]).isEmpty then
+        check s!"{name}: the dialog was answered" false "still open"
+        press "cancel" }
     discard <| run ["after", "50", "::leanpdf::emit smoke"]
     start
     dialogAct.set none
@@ -141,7 +145,9 @@ def smokeLinksChecks (st : IO.Ref State) (dir : String)
     nothing name
   quiet "Return" (key ".uri.b.cancel" "Return")
   quiet "Return with the focus on Open in Browser" (key ".uri.b.browse" "Return")
-  quiet "keypad Enter" (key ".uri.b.cancel" "KP_Enter")
+  -- Tk on Windows has no KP_Enter: the keypad's Enter is Return there.
+  if (← run ["tk", "windowingsystem"]) != "win32" then
+    quiet "keypad Enter" (key ".uri.b.cancel" "KP_Enter")
   quiet "Escape" (key ".uri.b.cancel" "Escape")
   quiet "Escape in the text" (key ".uri.f.t" "Escape")
   quiet "closing the window" (discard <| Shim.eval "eval [wm protocol .uri WM_DELETE_WINDOW]")
