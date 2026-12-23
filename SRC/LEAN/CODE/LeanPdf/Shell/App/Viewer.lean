@@ -7862,15 +7862,16 @@ tool and its pop-over); a selection shows a Highlight bubble, a selected highlig
 colour/comment/delete bubble; Escape dismisses them; right button: Highlight colours,
 Add note...; click a mark to select it (a note opens its text), Delete or Backspace
 removes it (also the note shown); Ctrl+Z undoes a mark edit, Ctrl+Shift+Z redoes it (Edit > Undo / Redo).
-Ctrl+S saves the marks into FILE-annotated.pdf (an incremental update: the original bytes
-stay unchanged at its start); Ctrl+Shift+S saves to a chosen file; marks saved in a file are
+Ctrl+S saves the marks into the opened file, after a question the first time (an incremental
+update: the original bytes stay unchanged at its start); Ctrl+Shift+S saves to a chosen file
+(STEM-annotated.pdf by default); marks saved in a file are
 restored when it is opened; saved marks can be recoloured, deleted and edited (9.5g). Closing or quitting asks about unsaved marks.
 File > Import annotations... / Export annotations... read and write XFDF (STEM.xfdf by default).
 Files open as their /PageLayout, /PageMode, /OpenAction (destinations only; JavaScript and
 other actions are never run) and viewer preferences say; Escape leaves full screen and shows
 a toolbar, menubar or scroll bars the document hid.
-F9 outline panel; click a link to follow it (external addresses are only shown and, if
-confirmed, copied); Alt+Left/Alt+Right back/forward; Ctrl+G go to a page number or label.
+F9 outline panel; click a link to follow it (an external address is shown first; a web
+address opens in the browser only when confirmed there); Alt+Left/Alt+Right back/forward; Ctrl+G go to a page number or label.
 LEANPDF_VIEWER_GEOMETRY=WxH: initial window size (default 1200x960; on Windows at most 90% of
 the screen's width and 85% of its height).
 LEANPDF_VIEWER_VIEW=single|continuous|facing|continuous-facing: view mode of files without

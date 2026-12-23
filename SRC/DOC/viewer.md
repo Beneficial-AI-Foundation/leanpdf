@@ -2058,7 +2058,12 @@ interpreter and to `tk`/`viewer`/`leanpdf` (all fail); no `pwned` file. A second
 `leanpdf-lock-PID` and records it (`appname` in `lockdown.txt`), the `wish` sends to exactly that
 name with `send -async` and the script creates a file `sent` (10.19). On Aqua the lockdown half
 tries only `tk`/`viewer`/`leanpdf` (`winfo interps` lists every Tk interpreter of the user,
-also other runs'), and when the control fails while a baseline `send` between two plain `wish`
+also other runs'). macOS lets a program send to another only with the user's permission, which it
+asks for once per copy of the target (System Settings, Privacy & Security, Automation), so a
+`viewer-test` built in a new folder has none. A background run never causes that question: the
+control first reads the permission without asking (`send-permission` in `attack.txt`) and is
+skipped when it is missing; `LEANPDF_SMOKE_FOREGROUND=1` sends anyway. When the control fails with
+the permission while a baseline `send` between two plain `wish`
 processes fails too (Tk Aqua delivers no AppleEvents in this session, seen with a locked
 screen), the control is skipped, not failed. On X11 Tk executes a received `send` only when the X
 server is "secure" (access control on and no host-list entries but `SI:localuser`/`localgroup`;
@@ -2297,7 +2302,8 @@ What differs on Aqua, and how the script handles it:
 * **1l lockdown** runs (Tk Aqua has `send` and reads `~/.Xdefaults`). `winfo interps` lists
   every Tk interpreter of the user, not of one display, so other Tk programs may appear; the
   check instead requires every `send` to fail with "no application named" or inside an
-  interpreter without `::leanpdf` (not a viewer).
+  interpreter without `::leanpdf` (not a viewer). The drive control needs the macOS permission
+  to send to this copy of `viewer-test`, else it is skipped (above).
 * **1p keys** and **1r savedlg**: only the aqua variant runs (natively); the X11 variant is
   skipped — Tk Aqua cannot install the X11 mapping or dialog options.
 * **1s opensettings**: page 1 alone in an even spread is checked against the midpoint of
