@@ -184,6 +184,7 @@ leanpdf_select_lean_find_doc -
 leanpdf_select_lean_line_at -
 leanpdf_select_lean_link_at -
 leanpdf_select_lean_link_describe -
+leanpdf_select_lean_link_openable -
 leanpdf_select_lean_nearest -
 leanpdf_select_lean_next_hit -
 leanpdf_select_lean_norm_query -

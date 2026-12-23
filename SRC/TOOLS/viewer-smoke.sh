@@ -604,7 +604,7 @@ want = {
     "page-after-forward": "3",
     "page-after-back2": "1",
     "cursor-uri": "hand2",
-    "status-hover-uri": "external link (click to copy the address): " + uri,
+    "status-hover-uri": "external link (click to see the address): " + uri,
     "page-after-uri": "1",
     "page-after-outline-section": "2",
     "title-after-outline-section": "nav.pdf - page ii (2/3) - LeanPDF",

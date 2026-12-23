@@ -3,9 +3,10 @@
 // colour, Select All and Copy (onto a private pasteboard, never the user's), the cursor, Find
 // Next / Previous with wrap and highlight-all, the NEED path across pages on a generated
 // three-page file, and links on pages/tree.pdf (internal jump with history; an external address
-// goes to the confirmation sheet — built, never shown or opened). Plan.md §6 Phase 11;
-// SRC/DOC/macos-design.md §1–§3. Headless like SelfTest.swift: no window, Prohibited; nothing is
-// ever opened (there is no NSWorkspace call in the app at all).
+// goes to the External link dialog — built, never shown). Plan.md §6 Phase 11;
+// SRC/DOC/macos-design.md §1–§3. Headless like SelfTest.swift: no window, Prohibited. No address is
+// ever opened: the app has one call that opens an address (WebOpener in LinkController.swift, after
+// the user's answer in the dialog), and the test build is compiled without it.
 
 import AppKit
 import LeanPdfC
@@ -108,6 +109,7 @@ extension SelfTest {
         if file == "tree.pdf" { links(t, pv, doc, pb) }
         findAcrossPages(t, pv, dir: dir)
         t.pasteboard = .general
+        externalLinks(dir: dir) // task 28.19 (SelfTestLinks.swift)
     }
 
     // MARK: selection, copy, cursor
@@ -384,10 +386,9 @@ extension SelfTest {
         let v = tr.view(55, 55)
         t.pointerMoved(at: v)
         check(t.cursor == LEANPDF_CURSOR_POINTING_HAND.rawValue, "cursor over a link: \(t.cursor)")
-        check(pv.pill.message == "external link (click to copy the address): http://x", "hover status: \(pv.pill.message)")
+        check(pv.pill.message == "external link (click to see the address): http://x", "hover status: \(pv.pill.message)")
 
-        // A click on the external link (through the canvas's mouse handlers): the sheet, never
-        // an open.
+        // A click on the external link (through the canvas's mouse handlers): the dialog.
         let loc = pv.canvas.convert(v, to: nil)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             if let ev = NSEvent.mouseEvent(with: type, location: loc, modifierFlags: [], timestamp: 0,
@@ -396,16 +397,13 @@ extension SelfTest {
                 if type == .leftMouseDown { pv.canvas.mouseDown(with: ev) } else { pv.canvas.mouseUp(with: ev) }
             }
         }
-        pump(limit: 5) { t.links.pendingURI != nil }
-        check(t.links.pendingURI == "http://x", "the external link asks first: \(t.links.pendingURI ?? "nothing")")
-        if let a = t.links.pendingAlert {
-            check(LinkController.shownAddress(a) == "http://x", "the sheet shows the exact address")
-            check(a.buttons.map(\.title) == ["Copy Address", "Cancel"], "sheet buttons \(a.buttons.map(\.title))")
-        }
-        t.links.answer(copy: false, uri: "http://x")
+        pump(limit: 5) { t.links.dialog != nil }
+        let shown = t.links.dialog?.field.text.string ?? "nothing"
+        check(shown == "http://x", "the external link asks first, with the exact address: \(shown)")
+        check(t.links.dialog?.leave("cancel") == true, "the dialog has Cancel")
         check(pv.pill.message == "external link not followed: http://x", "cancel: \(pv.pill.message)")
         t.links.confirm("http://x")
-        t.links.answer(copy: true, uri: "http://x")
+        check(t.links.dialog?.leave("copy") == true, "the dialog has Copy Address")
         check(pb.string(forType: .string) == "http://x" &&
               pv.pill.message == "copied the link address to the clipboard (not opened): http://x",
               "copy address: \(pv.pill.message)")
@@ -416,6 +414,6 @@ extension SelfTest {
         check(pv.canvas.currentPage == 3 && pv.history.canBack, "internal link: page \(pv.canvas.currentPage + 1), back \(pv.history.canBack)")
         pv.historyMove(back: true)
         check(pv.canvas.currentPage == 0, "back after the link: page \(pv.canvas.currentPage + 1)")
-        say("links on tree.pdf: hover hand, URI sheet (not opened; copy / cancel), internal jump to page 4 and back")
+        say("links on tree.pdf: hover hand, External link dialog (copy / cancel), internal jump to page 4 and back")
     }
 }
