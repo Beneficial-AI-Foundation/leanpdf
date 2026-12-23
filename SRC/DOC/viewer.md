@@ -1943,7 +1943,8 @@ e.g. `Xvfb :97 -screen 0 1900x940x24 &`, then
 `DISPLAY=:97 import -window root shot.png` (ImageMagick).
 
 The `async` case (8.8, `Viewer.Smoke.smokeAsync`) opens `viewer-smoke-pdf.py --slow 3000` (page 1:
-3000 stroked curves, about 2 s per render at 125–150 %; page 2 light) with `syncWaitMs = 0`:
+300 stroked curves and 891,000 unpainted ones, about 2 s per render and inside the render-work
+allowance; page 2 light) with `syncWaitMs = 0`:
 page 1 shows the placeholder while it renders; a Tcl timer every 20 ms keeps firing; `+`,
 `End` and `Home` return within 250 ms (measured ~0–3 ms); after the zoom change two renders
 run (old and new zoom); `End` shows page 2 (page field 2) while page 1 still renders; at the

@@ -21,7 +21,7 @@ two entry points, which run the check themselves, so there it holds unconditiona
 returns an error.
 
 **What it does not say.** That a reader *parses* each reference into an annotation is the
-existing C7 content (`Spec.Write.c7`: the new references fetch to exactly the written
+existing C7 content (`Spec.Write.save_appends_only`: the new references fetch to exactly the written
 dictionaries); this file adds only that no new reference is cut off by the readers' cap. The
 readers resolve `/Annots` through their own fetch path (`Doc.Nav`), whose agreement with
 `Incremental.annotsOf` on a strictly opened file is tested (`SRC/LEAN/TEST/Tests/WriteAnnots.lean`, the

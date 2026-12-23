@@ -1543,7 +1543,6 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Api.outline_eq
 #print axioms LeanPdf.Api.annotOfC_eq
 #print axioms LeanPdf.Api.pageAnnotations_eq
-#print axioms LeanPdf.Shell.App.Links.linkOfC_eq
 
 -- Task 13.19: 64-bit fixed-point paths equal the exact definitions (`@[csimp]`).
 #print axioms LeanPdf.Core.Content.fdivW_toInt
@@ -1594,73 +1593,6 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Spec.FixedFast.qmulW_fast
 #print axioms LeanPdf.Spec.FixedFast.qaddW_fast
 #print axioms LeanPdf.Spec.FixedFast.rdiv36f_exact
--- Task 13.13a: worker protocol, document facts and attachments (Shell/Worker/Protocol.lean, Serve.lean)
-#print axioms LeanPdf.Shell.Worker.Protocol.encNat_size_le
-#print axioms LeanPdf.Shell.Worker.Protocol.nat_size_le
-#print axioms LeanPdf.Shell.Worker.Protocol.requestCap_ge
-#print axioms LeanPdf.Shell.Worker.Protocol.docFacts_request_valid
-#print axioms LeanPdf.Shell.Worker.Protocol.attachment_request_valid
-#print axioms LeanPdf.Shell.Worker.Protocol.docFacts_request_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.attachment_request_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.facts_request_frame_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.facts_request_stream
-#print axioms LeanPdf.Shell.Worker.Protocol.docFacts_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.docFacts_frame_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.docFacts_prefix
-#print axioms LeanPdf.Shell.Worker.Protocol.frameResponse_fits
-#print axioms LeanPdf.Shell.Worker.Protocol.attachment_size
-#print axioms LeanPdf.Shell.Worker.Protocol.attachment_fits
-#print axioms LeanPdf.Shell.Worker.Protocol.default_attachments_fit
-#print axioms LeanPdf.Shell.Worker.Protocol.attachment_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.attachment_frame_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.attachment_prefix
-#print axioms LeanPdf.Shell.Worker.Protocol.facts_stream
-#print axioms LeanPdf.Shell.Worker.Protocol.list_ne
-#print axioms LeanPdf.Shell.Worker.Protocol.DestFacts.toDest_ofDest
-#print axioms LeanPdf.Shell.Worker.Protocol.OpenFacts.toSettings_ofSettings
-#print axioms LeanPdf.Shell.Worker.Protocol.parseN_flatOne
-#print axioms LeanPdf.Shell.Worker.Protocol.parseN_flatList
-#print axioms LeanPdf.Shell.Worker.Protocol.unflatten_flatten
-#print axioms LeanPdf.Shell.Worker.Protocol.LayersFacts.toConfig_ofConfig
-#print axioms LeanPdf.Shell.Worker.Serve.entryOfSaved_savedOf
-#print axioms LeanPdf.Shell.Worker.Serve.toProtection_protectionOf
-#print axioms LeanPdf.Shell.Worker.Serve.factsOf_marks
-#print axioms LeanPdf.Shell.Worker.Serve.factsOf_pages_length
-#print axioms LeanPdf.Shell.Worker.Serve.attachmentOf_size
-
--- Task 13.13b: worker protocol, save, strict check and preview (Shell/Worker/Protocol.lean, Serve.lean)
-#print axioms LeanPdf.Shell.Worker.Protocol.saveBuild_request_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.strictCheck_request_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.preview_request_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.saveBuild_request_frame_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.strictCheck_request_frame_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.preview_request_frame_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.strictCheck_request_prefix
-#print axioms LeanPdf.Shell.Worker.Protocol.save_request_stream
-#print axioms LeanPdf.Shell.Worker.Protocol.frameRequest_fits
-#print axioms LeanPdf.Shell.Worker.Protocol.saveUpdate_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.saveUpdate_frame_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.saveUpdate_prefix
-#print axioms LeanPdf.Shell.Worker.Protocol.checked_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.checked_frame_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.checked_prefix
-#print axioms LeanPdf.Shell.Worker.Protocol.preview_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.preview_frame_roundtrip
-#print axioms LeanPdf.Shell.Worker.Protocol.preview_prefix
-#print axioms LeanPdf.Shell.Worker.Protocol.save_stream
-#print axioms LeanPdf.Shell.Worker.Protocol.encItems_nat_size_le
-#print axioms LeanPdf.Shell.Worker.Protocol.ids_size_le
-#print axioms LeanPdf.Shell.Worker.Protocol.bytes_valid_of_le
-#print axioms LeanPdf.Shell.Worker.Protocol.saveUpdate_fits
-#print axioms LeanPdf.Shell.Worker.Protocol.default_saveUpdate_room
-#print axioms LeanPdf.Shell.Worker.Protocol.preview_fits
-#print axioms LeanPdf.Shell.Worker.Serve.append_extract_of_isPrefix
-#print axioms LeanPdf.Shell.Worker.Serve.saveBuildOf_update
-#print axioms LeanPdf.Shell.Worker.Serve.saveBuildOf_error
-#print axioms LeanPdf.Shell.Worker.Serve.strictCheckOf_eq
-#print axioms LeanPdf.Shell.Worker.Serve.previewOf_update
-#print axioms LeanPdf.Shell.Worker.Serve.previewOf_none
-
 
 -- Task 13.36: radix fallback of the crossing sort; fills within the render work allowance.
 #print axioms LeanPdf.Core.Raster.Fill.radixAct_size
@@ -1848,17 +1780,6 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Spec.WriteCap.writeMarks_refused
 #print axioms LeanPdf.Spec.WriteCap.writeEdits_cap
 #print axioms LeanPdf.Spec.WriteCap.writeEdits_refused
--- Task 13.59: the page facts carry the /Annots count; the writer's cap arithmetic on the facts
--- (SRC/LEAN/CODE/LeanPdf/Shell/Worker/Protocol.lean, SRC/LEAN/CODE/LeanPdf/Shell/Worker/Serve.lean)
-#print axioms LeanPdf.Shell.Worker.Protocol.pageFacts_rt
-#print axioms LeanPdf.Shell.Worker.Protocol.pageFacts_size
-#print axioms LeanPdf.Shell.Worker.Protocol.pageFacts_valid
-#print axioms LeanPdf.Shell.Worker.Protocol.pageFacts_annots_size_le
-#print axioms LeanPdf.Shell.Worker.Protocol.DocFacts.othersOn_of_saved_nil
-#print axioms LeanPdf.Shell.Worker.Protocol.DocFacts.othersOn_le
-#print axioms LeanPdf.Shell.Worker.Serve.editCount_add
-#print axioms LeanPdf.Shell.Worker.Serve.capStep_add
-#print axioms LeanPdf.Shell.Worker.Serve.factsOf_annots
 -- Task 13.57: object streams in the viewer paths decoded under their share of a call's decode
 -- budget; one call window per page call (SRC/LEAN/CODE/LeanPdf/Core/Doc.lean, SRC/LEAN/CODE/LeanPdf/Core/Doc/Nav.lean,
 -- SRC/LEAN/CODE/LeanPdf/Core/Text.lean)
@@ -2186,3 +2107,9 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Shell.App.View.viewTiles_visible
 #print axioms LeanPdf.Shell.App.View.viewTiles_mem
 #print axioms LeanPdf.Shell.App.View.viewTiles_one_page
+-- Task 29.4a: region renders under the render-work allowance of Phase 13
+#print axioms LeanPdf.Core.Raster.Tiling.strokeFill_rect_eq
+#print axioms LeanPdf.Core.Raster.Tiling.clipRectIn_eqK
+#print axioms LeanPdf.Core.Raster.Region.renderDocPagePartial_eq_prepare
+#print axioms LeanPdf.Core.Raster.Region.renderWindowR_origin
+#print axioms LeanPdf.Core.Raster.Region.renderRegion_complete

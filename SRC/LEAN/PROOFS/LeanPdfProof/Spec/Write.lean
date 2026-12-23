@@ -1198,14 +1198,14 @@ theorem save_edits_appends_only {limits : Limits} {doc : Doc.Doc} {edits : Edits
 
 /-- **C7, the rewritten page is kept** (general writer; the viewer's Save calls it through
 `Annots.writeEdits`). For every successful `writeUpdate limits doc edits sups aux ivSeed = .ok out`,
-with `p` the plan and `d'` the strict open of `out` (those of `c7Update`), each planned page
+with `p` the plan and `d'` the strict open of `out` (those of `save_edits_appends_only`), each planned page
 
 * is the page of `doc` at its index,
 * was a dictionary `pd` in the original and is a dictionary `pd'` on the result, and
 * `pd'` agrees with `pd` on every key except `/Annots`.
 
 So a save cannot drop or change `/Contents`, `/MediaBox`, `/Resources`, `/Parent` or any other
-entry of a page it rewrites; `c7Update` says what its `/Annots` becomes. `Dict.lookup` is the
+entry of a page it rewrites; `save_edits_appends_only` says what its `/Annots` becomes. `Dict.lookup` is the
 raw first-entry lookup, so the same holds for `Dict.get?`. It covers `writeAnnots` too, which
 is `writeUpdate` with add-only edits. -/
 theorem writeUpdate_page_kept {limits : Limits} {doc : Doc.Doc} {edits : Edits}
