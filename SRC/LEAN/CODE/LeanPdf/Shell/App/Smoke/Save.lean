@@ -452,7 +452,7 @@ private def earlyIcons (st : IO.Ref State) (clock : IO.Ref Nat) (file : String �
   openPath st (file "icons.pdf")
   let .ok ix ← pageIndex st 0 | return #["icon-early: no text index"]
   let s ← st.get
-  let (some doc, some pb) := (s.doc, shownBox s) | return #["icon-early: no page"]
+  let (some doc, some pb) := (← smokeDoc st, shownBox s) | return #["icon-early: no page"]
   let some q := (textBoxes ix "print" "print").head? | return #["icon-early: no text"]
   let id := 100
   let mut out := #[]
@@ -555,6 +555,21 @@ def smokeEdit (st : IO.Ref State) (dir : String) : IO Unit := do
   let wid := (← st.get).markSel.getD 0
   discard <| run [".menubar.edit.hl", "invoke", Marks.Color.green.label]
   out := out.push s!"recolour: {((← st.get).marks.find? wid).map (·.color.name)} {← k.px (ctr world)}"
+  -- Task 29.9: while the preview is shown (by its own worker) the document's worker, the same one,
+  -- answers for text and links.
+  let spawns (ses : Option Worker.ClientApp.Session) : IO Nat := do
+    let some ses := ses | return 0
+    return (← ses.state.get).spawns
+  let sv ← st.get
+  let mainBefore ← spawns sv.worker
+  st.modify fun s => { s with texts := s.texts.map fun _ => none, links := s.links.map fun _ => none }
+  let ixv ← pageIndex st 0
+  discard <| linksOf st 0
+  let sv' ← st.get
+  out := out.push s!"preview-text: {sv.view.isSome} \
+    {match ixv with | .ok i => decide (i.cells.size == ix.cells.size) | .error _ => false} \
+    {sv'.workerTexts - sv.workerTexts} {sv'.workerLinks - sv.workerLinks} \
+    {decide ((← spawns sv'.worker) == mainBefore)} {decide ((← spawns sv'.previewWorker) > 0)}"
   addNote st none
   discard <| run ["update", "idletasks"]
   discard <| run [".note.t", "insert", "end", "Comment ✓ [x]"]

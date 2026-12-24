@@ -37,6 +37,14 @@ def inViewer {α : Type} (p : App α) : IO α := do
 
 instance : MonadLift App IO := ⟨inViewer⟩
 
+/-- The open document parsed here, by the test: what the smoke steps compare the worker's answers
+with. The viewer itself does not parse on an open (task 29.9), and `State.parsed` stays as it is. -/
+def smokeDoc (st : IO.Ref State) : IO (Option LeanPdf.Core.Doc.Doc) := do
+  let some o := (← st.get).doc | return none
+  match LeanPdf.Api.openBytes o.bytes { limits } with
+  | .ok d => return some d.doc
+  | .error e => throw (IO.userError s!"the test cannot parse the open document: {e.message}")
+
 /-- The monitor's refusal count of the running viewer so far. -/
 def refusals : IO Nat := do
   match ← liveCtx.get with

@@ -280,10 +280,11 @@ byte-equal to in-process rendering through the confined worker.
   stdin/stdout/stderr.
 * The GUI process itself (Tk, the C shim, clipboard, saves) is not
   sandboxed (item 7 below; the macOS app is signed ad hoc with no entitlements, so no App
-  Sandbox either). Since task 12.2c both viewers render in the worker, but the GUI still reads
-  and parses the file itself (page tree, labels, open settings, attachments, layers, Save), and
-  the Tk viewer renders in-process when the worker executable is missing or
-  `LEANPDF_VIEWER_WORKER=0`. When the worker stops, the viewer shows its mapped exit reason.
+  Sandbox either). Since task 12.2c both viewers render in the worker. Since task 29.9 the Tk
+  viewer also opens documents there and opens nothing without a worker; Save and the preview of
+  edited saved marks still parse the file in its process. The macOS app still parses the file
+  itself (page tree, labels, open settings, attachments, layers, Save). When the worker stops, the
+  viewer shows its mapped exit reason.
 * Running the worker inside an already sandboxed app (e.g. a future App-Sandboxed macOS
   shell) may make `sandbox_init` fail; the worker then refuses to serve (task 11.x decides).
 

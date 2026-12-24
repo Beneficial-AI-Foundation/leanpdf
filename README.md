@@ -241,10 +241,10 @@ The original roadmap through milestone M12 is complete and merged. The
   * pages are rendered in a separate worker process, confined by the OS (seatbelt on macOS,
     seccomp on Linux), which also serves each page's text index and links and the outline;
     the GUI can kill and restart it, and when it stops the viewer shows why (its mapped exit
-    reason). The GUI process still reads and parses the file itself (page tree, page labels,
-    open settings, attachments, layers, Save), and it is not sandboxed (the macOS app is
-    signed ad hoc, with no entitlements). Without the worker executable, or with
-    `LEANPDF_VIEWER_WORKER=0`, the Tk viewer renders in its own process;
+    reason). The Tk viewer also opens documents there; without the worker executable it opens
+    nothing. Save, the preview of edited saved marks and, in the macOS app, opening still parse the
+    file in the GUI process, which is not sandboxed (the macOS app is signed ad hoc, with no
+    entitlements);
   * memory is budgeted per user operation;
   * every encrypted save gets fresh random IVs;
   * the viewer shows when a file was repaired or encrypted, and flags text that is hidden on

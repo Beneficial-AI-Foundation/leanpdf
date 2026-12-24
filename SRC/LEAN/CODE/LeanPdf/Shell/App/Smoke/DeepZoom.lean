@@ -84,7 +84,7 @@ def tileReport (st : IO.Ref State) (tag : String) (check : Nat := 12) : IO (Arra
   discard <| run ["update"]
   let s ← st.get
   let mut out : Array String := #[]
-  let some doc := s.doc | return #[s!"{tag}-error: no document"]
+  let some doc ← smokeDoc st | return #[s!"{tag}-error: no document"]
   let some sl := slotOf s s.page | return #[s!"{tag}-error: no slot"]
   out := out.push s!"{tag}-status: {← run [".status", "cget", "-text"]}"
   out := out.push s!"{tag}-page: {s.page + 1}"
@@ -177,7 +177,7 @@ def smokeDeepZoom (st : IO.Ref State) (dir : String) : IO Unit := do
   let s ← st.get
   let some doc := s.doc | throw (IO.userError "no document")
   let some pg0 := doc.pages[0]? | throw (IO.userError "no page")
-  let bx := Box.ofRect pg0.cropBox
+  let bx := pg0.box
   let w := bx.urx - bx.llx
   let h := bx.ury - bx.lly
   -- A highlight across the upper left part of page 1 (several tiles wide at 800 %).
@@ -319,7 +319,7 @@ def smokeStopped (st : IO.Ref State) (dir : String) : IO Unit := do
   settle st
   let s ← st.get
   let some pg := s.doc.bind (·.pages[1]?) | throw (IO.userError "no page 2")
-  let bx := Box.ofRect pg.cropBox
+  let bx := pg.box
   let top : IO Unit := do showAt st 1 (.dest (some bx.llx) (some bx.ury)); settle st
   let away : IO Unit := do
     showAt st 1 (.dest (some bx.llx) (some ((bx.lly + bx.ury) / 2))); settle st

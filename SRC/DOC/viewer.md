@@ -24,6 +24,10 @@ Homebrew keg directories automatically. After installing or moving Tk, run
 `lake -R build viewer worker` once to refresh the link flags. Keep any required
 `PKG_CONFIG_PATH` set when using `lake exe viewer`.
 
+The viewer opens documents only through the `worker` executable next to it (see *The document
+worker*). `lake build viewer-dev` builds a development variant that can also work without one, in
+its own process, and says so in the status line; it is never shipped.
+
 `viewer` is **not** a default target: `lake build`, `lake build tests fuzz` and `lake exe tests`
 never compile the shim or link Tk (the shim is a custom `target` attached only to the
 `viewer` executable, not an `extern_lib`, which Lake would link into every executable).
@@ -66,7 +70,7 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   `; repaired (the file is damaged: it was opened by the repair path and may not show as its
   author intended)`, `; encrypted (opened with the empty user password)` — also after "the
   document has no pages" for a file without pages. The flags come from the viewer's own open
-  (the GUI process parses the file itself; the document worker is not asked), are cleared by
+  (they come with the document worker's facts about the file), are cleared by
   the next open and by Close, and are absent from the title of a file that failed to open.
   The smoke tests check each flag separately (22.4) and open a repaired file, an
   unreadable file and a plain file in the same window (19.m5). The failed open shows
@@ -469,17 +473,22 @@ in its module doc), the panel's Tk-free model is `SRC/LEAN/CODE/LeanPdf/Shell/Ap
   `/Params /Size`, else the stream's `/DL`, else the stored length of an unfiltered stream);
   `?` for a compressed file of unknown size until it is decoded, `—` for an external file
   reference (no `/EF`), `error` once decoding failed. **Listing decodes nothing**, so a large
-  attachment never stalls the window. A file is decoded only on demand: when it is saved
-  (the filter chain under the viewer's limits: a decompression bomb is a limit error in the
-  status line and its row), and when its **tooltip** opens (600 ms over a row; a probe under
-  the viewer's limits with the per-stream cap lowered to 16 MB, `Attach.probeLimit`: a larger
-  file shows `> 16 MB` and is decoded only when saved). The tooltip shows the description
+  attachment never stalls the window. A file is decoded only on demand, by the document worker
+  (29.9, the request `attachment`): when it is saved (the filter chain under the viewer's limits: a
+  decompression bomb is a limit error in the status line and its row), and when its **tooltip**
+  opens (600 ms over a row) and the file does not say its size. Nothing waits for that: the first
+  tooltip shows what is known without decoding (`Stored: … (compressed)`), then the size appears in
+  the row and in the next tooltip. More than 16 MB (`Attach.probeLimit`) shows as `> 16 MB`. The
+  protocol has no request for the size alone, so the decoded bytes come to the viewer and are
+  dropped; an attachment stored in more than 16 MB is therefore not asked for, and its size stays
+  `?` until it is saved. The tooltip shows the description
   (`/Desc`), the MIME type (`/Subtype`), creation and modification dates (`/Params`), the page
   of its annotation, the stored size of a compressed file not decoded yet, and any problem or
   decoding error. Selecting a row describes it in the status line.
 * **Save attachment as…**: double-click a row, press Return, or right-click (on aqua also
-  Control-click / Button-2) → *Save attachment as…*. The bytes are decoded first (an error is
-  reported, no dialog), then `tk_getSaveFile` (title *Save attachment as*, no `-filetypes`:
+  Control-click / Button-2) → *Save attachment as…*. The worker decodes the bytes first (an
+  error is reported, no dialog; after 100 ms the status line says `reading attachment NAME...` and the
+  window goes on), then `tk_getSaveFile` (title *Save attachment as*, no `-filetypes`:
   any type; on aqua the Format pop-up would overflow, 9.r6) starts in the opened file's
   folder with the **sanitized** name proposed (`Attachments.fileNameOf`: the last path
   component only, `:*?"<>|` → `_`, no leading dots, ≤ 200 bytes; `../../etc/evil:name.txt` →
@@ -705,20 +714,44 @@ mode, an animated spinner (the placeholder is a static "Rendering…").
 * Smoke mode waits for every render (`syncWaitMs = none`, `settle` waits for all running
   renders), so its steps see the pages at once; the `async` case runs with no wait at all.
 
-## The document worker (12.2c, 12.2d)
+## The document worker (12.2c, 12.2d, 29.9)
 
 Since task 12.2c the viewer renders pages and thumbnails, and reads the outline, in a separate
-process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12.2a; OS confinement task
+process, and since task 29.9 it opens documents there too: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12.2a; OS confinement task
 12.2b), found next to the viewer (`.lake/build/bin/worker`; `lake build` builds it,
-`SRC/TOOLS/viewer-smoke.sh` builds `viewer viewer-test worker`). The client side is
-`Worker.Session` (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/Client.lean`).
+`SRC/TOOLS/viewer-smoke.sh` builds `viewer viewer-dev viewer-test worker`). The client side is
+`Worker.ClientApp.Session` (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/ClientApp.lean`).
 
-* **One process per open document.** The viewer still reads the file itself (capped at
-  `maxInputBytes`, task 12.1) and parses it for the page layout, labels, open settings,
-  attachments, layers and Save; the worker gets **the same bytes** in an `openDoc` request, never
-  a path. A new file, Close, or a preview of edited saved marks (9.5g, the preview's bytes)
-  gives the session a new document id (`State.srcSerial`): the old worker is killed and the next
-  request spawns a new one. Save keeps using the bytes the viewer read.
+* **Opening** (29.9; `Viewer.openWith`, `checkOpen`, `finishOpen`). The viewer reads the file
+  through its grant (capped at `maxInputBytes`, task 12.1) and does **not** parse it. The worker gets
+  the same bytes in an `openDoc` request, never a path, and answers `docFacts`: page boxes, rotations
+  and labels, open settings, layers, the attachments list, the repaired and encrypted flags, the
+  saved marks. From these the window is filled. The event that opens a file waits at most 100 ms
+  (`State.openWaitMs`); after that the window goes on, empty, titled `NAME - LeanPDF`, with
+  `opening NAME...` in the status line, and an `openPoll` event fills it when the answer is there.
+  * The outline and the fonts of the first page are asked for once the document is open. If they come
+    later than the first page, the sidebar or the warning strip opens then. An outline that fails
+    gives the note `outline unavailable: …`; it is never read in the viewer's process.
+  * A file the worker cannot open shows the worker's own sentence in the page area and the status
+    line, the same one as before. An open without an answer within the deadline (20 s, for `openDoc`
+    and for `docFacts` each) ends with `cannot open: the document took too long (no answer within
+    20 s; its worker was stopped)`; one whose worker stops, for example because it cannot confine
+    itself, with `cannot open: the document worker stopped: …` and the reason. The next file opens
+    in a fresh worker.
+  * Opening another file or closing while an open is still running does not wait for it: its worker
+    is killed at once (`ClientApp.Session.openIn`).
+  * A file above `maxInputBytes` is refused with a message and never handled in the viewer's process.
+* **No worker, no document** (29.9; ledger, Phase 29, P0 (a)). Without a worker executable the viewer
+  refuses to open anything: `cannot open: no document worker at …`. `LEANPDF_VIEWER_WORKER=0` is
+  ignored, with a note in the status line. Only the development build `viewer-dev`
+  (`SRC/LEAN/APPS/LeanPdfViewerDev.lean`) works in its own process in both cases
+  (`Fallback.InProcess.ops`, `SRC/LEAN/CODE/LeanPdf/Shell/App/Fallback.lean`), and its status line
+  always says so.
+* **One process per open document.** A new file or Close gives the session a new document id
+  (`State.srcSerial`): the old worker is killed and the next request spawns a new one. While edited
+  saved marks are previewed (9.5g), a **second session** (`State.previewWorker`) renders the preview's
+  bytes; the document's own worker goes on answering for its text, links and attachments. So two
+  workers can run at once, each with the limits below. Save keeps using the bytes the viewer read.
 * **Asynchronous, queued.** `Viewer.renderTask` queues a `render` request and returns a task (a
   promise the session resolves), so `poll`, `showNow` and `settle` work exactly as with the
   8.8 render threads and no event waits on the worker's pipes. The worker answers one request
@@ -742,11 +775,10 @@ process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12
   under the default limits (about 3.3 s).
 * **Images are checked** before Tk sees them: `4·w·h` bytes or the page shows an error
   (`Viewer.outOfReply`). Worker errors show their own text (`Viewer.workerErr`, `pageErr`).
-* **Outline**: asked for right after the `openDoc` and waited for during the open (after
-  labels, attachments and layers are read here); items become `Links.Entry`s with the same
-  display rules (`safeText`: controls and bidi overrides as spaces, 500 characters; URIs
-  percent-encoded by `Links.uriText`). A worker without an outline answer falls back to the
-  in-process outline with a status note.
+* **Texts from the worker are checked again**: outline items become `Links.Entry`s with the viewer's
+  own display rules (`safeText`: controls and bidi overrides as spaces, 500 characters; URIs
+  percent-encoded by `Links.uriText`); page labels go through `safeText` and attachment names through
+  the core's own cleaning (`Viewer.cleanAttachment`).
 * **Text, links, layers, fonts and limits (12.2d).** The protocol gained `pageIndex PAGE OC`
   (answered with the viewer's selection/search index: `Select.PageIndex.ofText` of
   `Annot.extractDocPageAnnots` — cells in reading order with text, separator, page-space box
@@ -765,31 +797,31 @@ process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12
   before confinement and the worker reads no environment; `Protocol.StartConfig`,
   `Viewer.workerStart`): `--limits=HEX` (the viewer's `Limits`, `limitsC` in hex,
   `limitsOfHex_limitsHex`), `--no-subst` (`LEANPDF_SUBST_FONTS=0`), `--home=DIR` (`$HOME`, for
-  `~/Library/Fonts`), `--font-dir=DIR` per `$LEANPDF_FONT_DIR` entry, `--test-stall-ms=N`,
+  `~/Library/Fonts`), `--font-dir=DIR` per `$LEANPDF_FONT_DIR` entry, `--test-stall-ms=N`
+  and `--test-stall-on=NAMES` (tests only, below),
   and since 12.3 `--mem-limit-mib=N` / `--cpu-limit-s=N` (the resource fences, "Budgets and
   ceilings" below) and `--test-spin-ms=N`; an unknown argument ends the worker with status 5. So the worker searches exactly the fonts the
   viewer would, and no render stays in-process for its layers state or font configuration.
-* **Still in this process:**
-  * the parse the GUI keeps for layout, page sizes and labels, open settings, attachments, the
-    layers panel, the 9.5c marks read from the file and Save;
-  * the text index and links while edited saved marks are previewed (`State.view`: the worker
-    then holds the preview's bytes, while text and links are read from the opened document);
-  * everything, when the worker executable is missing (a build of only `viewer`; the status
-    line says `no document worker at …: pages render in this process`) or with
-    `LEANPDF_VIEWER_WORKER=0` (for comparisons). This fallback keeps development builds
-    usable; a release should ship the worker and could refuse instead.
-  * The macOS FFI shell (`SRC/LEAN/CODE/LeanPdf/Shell/Ffi`, task 11.x) keeps rendering in-process until 11.2
-    decides.
+* **What the viewer's process still parses** (until row 29.10): Save and Save As…, and the preview of
+  edited saved marks (recolouring, moving, editing or deleting a mark that is already in the file, or
+  adding a comment to such a highlight). The first of these in a document parses it here
+  (`Viewer.localDoc`), and that parse is kept until the document changes. Building and checking the
+  new file parse the result once more. Opening, reading, searching, new marks, attachments and XFDF
+  files parse no PDF here. The macOS FFI shell (`SRC/LEAN/CODE/LeanPdf/Shell/Ffi`) opens in process
+  until row 29.12.
 * **Measurements** (macOS, the smoke case 12.2c, medians of 3): page 1 of the two-page fixture
   at 124 % (1014×1312 px) 8.2 ms in-process, 9.1 ms through the worker; page 1 of the
   Transformer paper at 82 % (670×867 px) 64.6 ms in-process, 58.1 ms through the worker. The
   1m `async` case's slow page at 150 % finished after 4.1 s through the worker, 4.3 s on the
   8.8 threads. While a render runs the Tk event loop keeps going: the smoke's 10 ms heartbeat
   never missed more than 16 ms.
-* **Test hook** (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/TestHooks.lean`): `LEANPDF_WORKER_TEST_STALL_MS=N` in a
-  session's test environment (`Worker.Session.setEnv`, only the smoke step) becomes the
-  worker's `--test-stall-ms=N` flag: it sleeps `N` ms before every render. The worker's own
-  environment stays empty (Lean 4.36's `IO.Process.spawn` crashes the child when
+* **Test hook** (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/TestHooks.lean`): the worker's flag
+  `--test-stall-ms=N` makes it sleep `N` ms before every render, and `--test-stall-on=NAMES` (29.7a)
+  before the named requests instead: a comma-separated list of `openDoc`, `docFacts`, `render`,
+  `renderRegion`. Only tests set them: the smoke steps with `ClientApp.Session.setStall` and
+  `setStallOn`, the suites and the C tests with `LEANPDF_WORKER_TEST_STALL_MS=N` and
+  `LEANPDF_WORKER_TEST_STALL_ON=NAMES` in a session's test environment (`Worker.Session.setEnv`),
+  which become these flags. The worker's own environment stays empty (Lean 4.36's `IO.Process.spawn` crashes the child when
   `inheritEnv := false` comes with a non-empty `env`, and the confined worker refuses one).
 
 ## Budgets and ceilings (12.3, 12.3b)
@@ -816,7 +848,7 @@ process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12
 
 * **Reservation before dispatch.** `Viewer.submit` (pages), `thumbView` (thumbnails) and
   `sideJob` (text index, links) ask `Viewer.admit` → `Budget.Pool.admit` before a request
-  goes to the worker (or to an in-process render thread). The answer is *reserved* (the
+  goes to the worker (or, in `viewer-dev` without a worker, to a render thread). The answer is *reserved* (the
   ticket is kept in the `Job`/`SideJob`), *wait* (a page: `State.budgetWait`, `poll` runs
   `renderMore` again; a thumbnail: later, from `thumbView`; a prefetch text/links request:
   skipped; a text request the user waits for: the GUI waits for the text requests in flight,
@@ -894,7 +926,8 @@ process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12
   the in-process render or index, which start fresh), and the protocol would have to carry the
   remainder. Work across the requests of one user operation is bounded by the search's shared
   allowance (pages, time), the work pool (memory) and the worker's fences.
-* **Not in a pool:** the open document's bytes and parse (bounded by `maxInputBytes`), the
+* **Not in a pool:** the open document's bytes and, after a Save or a preview, its parse (bounded by
+  `maxInputBytes`), an attachment on its way from the worker (bounded by `maxDecodedStreamBytes`), the
   text indexes and links (small, per page), tint photos and icons; the allocator's retention
   (macOS keeps freed blocks: the RSS after the 75–200 % rounds stays near 550 MiB with
   ~250 MiB live), which is why the scenario, not the plan alone, is the check.
@@ -1621,6 +1654,7 @@ follow the same rules there; this has been tried only by calling that command.
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Attach.lean` | Tk-free attachments-panel model with `#guard` checks: size column, tooltip, status text, refused save targets, the icon under a click (task 9.r10). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Sidebar.lean` | Tk-free sidebar model with `#guard` checks: the panel list and switcher buttons per content, the panel opened by page mode and by the toggle (9.r8, 9.r9), thumbnail sizes, layout, lazy band, eviction and keyboard steps (9.r9), the layers tree from `/Order`, checkbox states, locked rows and toggling (9.r11b), tree rows (parents, ancestors, children), open/closed state, visible rows, triangles, indentation (task 9.7). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Viewer.lean` | State, menubar, toolbar and sidebar (built from the models), page layout on the canvas (9.3: slots, per-page photos, deferred rendering), scrolling/zoom/rotation/view-mode handlers, prefetch, selection/copy/search handlers and highlights, outline panel, link hover/activation, history, go-to bar; the test-hook seam `Viewer.Hooks` (task 17.4a), empty in the shipped viewer. Since task 17.4b an `App` program (`Viewer.program`). |
+| `SRC/LEAN/CODE/LeanPdf/Shell/App/Fallback.lean` | What the viewer can do without a worker, in its own process, as one record of pure functions (`Ops`), and the only such record (`InProcess.ops`). Passed by `SRC/LEAN/APPS/LeanPdfViewerDev.lean` (`viewer-dev`), never by the released `viewer` (task 29.9). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Main.lean` | The `viewer` executable's program; `SRC/LEAN/APPS/LeanPdfViewer.lean`'s `main` runs it with `Run.run Run.Tk.backend {args}` (task 17.4b). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/Worker/ClientApp.lean` | The document-worker session as an `App` program over `Op.workerSpawn/Send/Recv/Poll/Kill` (task 17.4b; the `IO` client `Worker/Client.lean` stays for the macOS FFI, `worker-probe` and the worker tests). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Smoke/*.lean` | The smoke drivers (`Viewer.Smoke.smoke*`, task 17.4a: moved out of `Viewer.lean`) and `Smoke/Main.lean`: the test hooks read from the environment (`hooksOfEnv`) and `main` of the test executable `viewer-test` (`SRC/LEAN/APPS/LeanPdfViewerTest.lean`). Never part of the shipped `viewer`. |
@@ -1769,9 +1803,11 @@ screenshot (`import`) and memory (`ps`) helpers are not in the shipped `viewer`:
 (`SRC/LEAN/APPS/LeanPdfViewerTest.lean`, the same Tk link flags and shim object as `viewer`), which is
 the viewer plus the drivers and is never shipped. The seam is `Viewer.Hooks`: `Viewer.main`
 takes a hooks record (the smoke directory and mode, the aqua mapping, the worker deadline, the
-step driver, extra usage lines); the shipped `viewer` passes the empty record, `viewer-test`
+in-process operations of `viewer-dev`, the step driver, extra usage lines); the shipped `viewer` passes the empty record, `viewer-test`
 fills it from `LEANPDF_VIEWER_SMOKE`, `LEANPDF_VIEWER_SMOKE_MODE`, `LEANPDF_VIEWER_PLATFORM`
-and `LEANPDF_WORKER_DEADLINE_MS` (`Smoke.hooksOfEnv`). The C shim's test options (keep `send`
+and `LEANPDF_WORKER_DEADLINE_MS` (`Smoke.hooksOfEnv`). For smoke runs without a worker (29.9)
+`LEANPDF_VIEWER_TEST_FALLBACK=1` passes the operations of `viewer-dev` and
+`LEANPDF_VIEWER_WORKER_EXE=FILE` names another worker executable. The C shim's test options (keep `send`
 under `LEANPDF_VIEWER_DRIVE=1`; on macOS the background mode, `LEANPDF_VIEWER_SMOKE` without
 `LEANPDF_SMOKE_FOREGROUND=1`, and `LEANPDF_SMOKE_TRACE_ACTIVATION`) are read by `viewer-test`
 too and handed to the shim before Tk starts (`Smoke.shimOptionsOfEnv`,
@@ -1784,7 +1820,8 @@ environment read. `lake build viewer-test` builds it; `SRC/TOOLS/viewer-smoke.sh
 window through the smoke steps), and smoke case `17.4a shipped viewer` checks the shipped `viewer`
 from outside: none of those variable names in its binary (task 17.6: on macOS too, and neither the
 background-mode variables), none in its usage text, and under `LEANPDF_VIEWER_SMOKE` it
-runs no step and keeps running.
+runs no step and keeps running (that last run is skipped in background mode on macOS, where the
+shipped viewer would show its window).
 
 **Smoke steps and the monitor** (task 17.4b). `viewer-test` runs the same `Viewer.program`
 in an interpreter context it keeps (`Smoke.liveCtx`, with a backend whose event handler runs
@@ -1799,7 +1836,7 @@ records the run and prints the refused operations). Smoke case `17.4b zero refus
 every run to report `refusals 0 forged refused`; `SRC/TOOLS/viewer-corpus.sh` has the same
 threshold (`zero_refusals`).
 
-Builds `viewer`, `viewer-test` and `worker`, then runs `viewer-test` with `LEANPDF_VIEWER_SMOKE=DIR` (on Linux: uses `$DISPLAY` when
+Builds `viewer`, `viewer-dev`, `viewer-test` and `worker`, then runs `viewer-test` with `LEANPDF_VIEWER_SMOKE=DIR` (on Linux: uses `$DISPLAY` when
 an X server answers, else `xvfb-run -a`; on macOS see below). It ends with a summary: cases
 passed, skipped (with the reason) and failed on this platform (`case_begin NAME` starts a case;
 a new case appended to the script starts with it too). `LEANPDF_SMOKE_KEEP=1` keeps the work
@@ -2265,6 +2302,27 @@ address of 5,000 characters, and an opener that fails, is missing or keeps runni
 a real browser**: `viewer-test` starts only the stand-in that `LEANPDF_SMOKE_OPENER` names. So
 `/usr/bin/open`, `xdg-open` and `ShellExecuteW` are not started by any test, and the look of the
 dialog has not been checked by a person yet.
+
+**Opening through the worker** (29.9; `LEANPDF_VIEWER_SMOKE_MODE=opening`,
+`Viewer.Smoke.smokeOpening`, worker deadline 4 s). After a reading session (text, links, a search, a
+highlight, the thumbnails) the viewer's process must not have parsed the document. Then files open
+without the event waiting, and a 10 ms heartbeat must never miss more than 250 ms: workers that
+sleep before `openDoc`, then before `docFacts`: at the deadline there is no document and the window
+says `the document took too long`; the next file opens and its outline comes after it; a reopen as
+after a save keeps its page, outline panel and message; the size and the bytes of an attachment;
+`b.pdf`, opened while `a.pdf` stalls, is there within 2 s; a stalled open that is closed leaves
+nothing behind; a file that is no PDF; `wide-dict.pdf` and `long-path.pdf`. In `1j' edit` the text
+and links of a page are asked for while edited saved marks are previewed: the document's own worker
+answers, and it is the same one as before.
+
+**Without a worker** (29.9; mode `fallback`). As released: `LEANPDF_VIEWER_WORKER=0` adds a note and
+changes nothing else; with a missing worker executable, or one that ends as a worker does that cannot
+confine itself, nothing opens and the window says why. With the operations of `viewer-dev` the pages,
+text, links and outline come from the viewer's process, and the status line says so. `viewer-dev`
+itself is started once where that shows no window to a user (Linux, or a foreground run).
+
+On Windows `SRC/TOOLS/viewer-smoke-windows.sh` runs a shorter check of the same steps with
+`SMOKE_WORKER=1`.
 
 ### Smoke test on macOS (10.11)
 
