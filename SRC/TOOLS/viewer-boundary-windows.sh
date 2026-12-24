@@ -196,7 +196,15 @@ found = set(re.findall(rb"([A-Za-z]:[\\/][\x20-\x7e]{0,240}?)[\\/]lib[\\/]tk9\.0
 print(found.pop().decode().replace("\\", "/") if len(found) == 1 else "?%d" % len(found))
 ' "$(cygpath -m "$bin/tcl9tk90.dll")" | tr -d '\r')"
   case "$prefix" in
-    '?'*) bad "prefix: ${prefix#?} names of a built-in folder in tcl9tk90.dll, expected 1"; prefix="" ;;
+    '?'*) bad "prefix: ${prefix#?} names of a built-in folder in tcl9tk90.dll, expected 1"; prefix=""
+      echo "every text in it that names a script folder of Tk:"
+      "$py" -I -c '
+import re, sys
+b = open(sys.argv[1], "rb").read()
+for text in (b, b[::2], b[1::2]):  # bytes, and UTF-16 at both alignments
+    for m in re.finditer(rb"[\x20-\x7e]{0,240}tk9\.0[\x20-\x7e]{0,60}", text):
+        print("  %d: %r" % (m.start(), m.group().decode()))
+' "$(cygpath -m "$bin/tcl9tk90.dll")" | head -40 ;;
     *) echo "Tk was built for $prefix" ;;
   esac
   if [ -z "$prefix" ]; then :
