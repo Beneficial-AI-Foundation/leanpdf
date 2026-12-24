@@ -1,5 +1,6 @@
 import LeanPdf.Core.Object
 import LeanPdf.Core.Limits
+import Std.Data.TreeSet
 
 /-!
 # Optional content (task 9.r11a)
@@ -74,6 +75,71 @@ def refKey : PdfObject → Option Key
   | .ref n g => some (n, g)
   | _ => none
 
+/-! ### Key indexes (task 29.23)
+
+A document has up to `Limits.maxOCGroups` groups, and its lists of keys (`/OFF`, `/Locked`) have no
+bound but the file's size, so nothing may search a list of keys once per group, row or operator. -/
+
+/-- An ordered index of the keys `ks`, for asking many times whether a key is among them. -/
+structure KeySet (ks : List Key) where
+  /-- The keys as lists of two numbers. -/
+  set : Std.TreeSet (List Nat)
+  /-- The index answers as the list does. -/
+  ok : ∀ k : Key, set.contains [k.1, k.2] = ks.contains k
+
+/-- The index of `ks`. -/
+def KeySet.of (ks : List Key) : KeySet ks where
+  set := .ofList (ks.map fun k => [k.1, k.2])
+  ok k := by
+    rw [Std.TreeSet.contains_ofList, Bool.eq_iff_iff]
+    simp only [List.contains_iff_mem, List.mem_map, List.cons.injEq, and_true]
+    exact ⟨fun ⟨a, ha, h1, h2⟩ => by rwa [← Prod.ext h1 h2], fun h => ⟨k, h, rfl, rfl⟩⟩
+
+/-- Whether `k` is one of the keys. -/
+def KeySet.has {ks : List Key} (s : KeySet ks) (k : Key) : Bool := s.set.contains [k.1, k.2]
+
+/-- **The index answers as the list does.** -/
+theorem KeySet.has_eq {ks : List Key} (s : KeySet ks) (k : Key) : s.has k = ks.contains k := s.ok k
+
+/-- The same, for the function. -/
+theorem KeySet.has_eq_fun {ks : List Key} (s : KeySet ks) : s.has = ks.contains :=
+  funext s.has_eq
+
+/-- The index with one more key in front. -/
+def KeySet.cons {ks : List Key} (s : KeySet ks) (k : Key) : KeySet (k :: ks) where
+  set := s.set.insert [k.1, k.2]
+  ok j := by
+    rw [Std.TreeSet.contains_insert, s.ok, List.contains_cons, Bool.eq_iff_iff]
+    simp only [Bool.or_eq_true, beq_iff_eq, Std.LawfulEqCmp.compare_eq_iff_eq, List.cons.injEq,
+      and_true]
+    constructor
+    · rintro (⟨h1, h2⟩ | h)
+      · exact .inl (Prod.ext h1.symm h2.symm)
+      · exact .inr h
+    · rintro (rfl | h)
+      · exact .inl ⟨rfl, rfl⟩
+      · exact .inr h
+
+/-- A list of keys with its index. -/
+abbrev Indexed := (ks : List Key) × KeySet ks
+
+/-- Puts `k` in front of the list unless it is there or `skip` says so. -/
+def Indexed.add (skip : Key → Bool) (acc : Indexed) (k : Key) : Indexed :=
+  if skip k || acc.2.has k then acc else ⟨k :: acc.1, acc.2.cons k⟩
+
+/-- Adding keys one after the other, on the list alone. -/
+theorem Indexed.foldl_add (skip : Key → Bool) (ks : List Key) (acc : Indexed) :
+    (ks.foldl (Indexed.add skip) acc).1 =
+      ks.foldl (fun l k => if skip k || l.contains k then l else k :: l) acc.1 := by
+  induction ks generalizing acc with
+  | nil => rfl
+  | cons k ks ih =>
+    rw [List.foldl_cons, List.foldl_cons, ih]
+    congr 1
+    unfold Indexed.add
+    rw [KeySet.has_eq]
+    split <;> rfl
+
 /-! ## Visibility state -/
 
 /-- **The visibility state**: the groups of the document (`/OCProperties /OCGs`) and the set
@@ -104,6 +170,46 @@ theorem State.set_known (st : State) (k : Key) (on : Bool) : (st.set k on).known
   · split
     · rfl
     · split <;> rfl
+
+/-- Turns the groups `ks` OFF, one after the other (`State.setOff_eq`). -/
+def State.setOff (st : State) (ks : List Key) : State :=
+  let known := KeySet.of st.known
+  { st with off := (ks.foldl (Indexed.add (!known.has ·)) ⟨st.off, .of st.off⟩).1 }
+
+/-- **Turning groups OFF at once is turning them OFF one by one.** -/
+theorem State.setOff_eq (st : State) (ks : List Key) :
+    st.setOff ks = ks.foldl (fun st o => st.set o false) st := by
+  have h : ∀ (ks : List Key) (st : State),
+      ks.foldl (fun st o => st.set o false) st = { st with off := ks.foldl (fun l k =>
+        if !st.known.contains k || l.contains k then l else k :: l) st.off } := by
+    intro ks
+    induction ks with
+    | nil => intro st; rfl
+    | cons k ks ih =>
+      intro st
+      rw [List.foldl_cons, List.foldl_cons, ih, State.set_known]
+      congr 2
+      unfold State.set
+      cases st.known.contains k <;> cases st.off.contains k <;> simp
+  rw [h]
+  simp only [State.setOff, Indexed.foldl_add, KeySet.has_eq]
+
+/-- The indexes of a state, for asking about many pieces of content. -/
+structure State.Index (st : State) where
+  /-- The groups of the document. -/
+  known : KeySet st.known
+  /-- The groups that are OFF. -/
+  off : KeySet st.off
+
+/-- The indexes of `st`. -/
+def State.Index.of (st : State) : st.Index := ⟨.of _, .of _⟩
+
+/-- `State.isOn` through the index. -/
+def State.Index.isOn {st : State} (ix : st.Index) (k : Key) : Bool := !ix.off.has k
+
+/-- The index answers as the state does. -/
+theorem State.Index.isOn_eq {st : State} (ix : st.Index) : ix.isOn = st.isOn := by
+  funext k; simp [State.Index.isOn, State.isOn, KeySet.has_eq]
 
 /-! ## Configuration -/
 
@@ -183,9 +289,23 @@ def Config.initialOn (c : Config) (g : Group) : Bool :=
     else c.baseState != .off
   base && !g.viewOff
 
-/-- **The default visibility state** of a configuration. -/
-def Config.initial (c : Config) : State :=
+/-- The default visibility state, with a search of the lists per group (`Config.initial_eq_spec`). -/
+def Config.initialSpec (c : Config) : State :=
   { known := c.groups.map (·.key), off := (c.groups.filter (!c.initialOn ·)).map (·.key) }
+
+/-- **The default visibility state** of a configuration: the groups that `Config.initialOn` starts
+OFF are off. -/
+def Config.initial (c : Config) : State :=
+  let off := KeySet.of c.offList
+  let on := KeySet.of c.onList
+  { known := c.groups.map (·.key)
+    off := (c.groups.filter fun g =>
+      !((if off.has g.key then false else if on.has g.key then true else c.baseState != .off) &&
+        !g.viewOff)).map (·.key) }
+
+/-- **The default state is what `Config.initialOn` says of each group.** -/
+theorem Config.initial_eq_spec (c : Config) : c.initial = c.initialSpec := by
+  simp only [Config.initial, Config.initialSpec, Config.initialOn, KeySet.has_eq]
 
 /-- The default state of an optional configuration: no configuration → everything visible. -/
 def stateOf : Option Config → State
@@ -198,7 +318,7 @@ def Config.setGroup (c : Config) (st : State) (k : Key) (on : Bool) : State :=
   if c.locked.contains k then st
   else if on then
     let others := (c.rbGroups.filter (·.contains k)).flatten.filter (· != k)
-    (others.foldl (fun st o => st.set o false) st).set k true
+    (st.setOff others).set k true
   else st.set k false
 
 /-! ## Reading `/OCProperties` -/
@@ -219,9 +339,17 @@ def keysOf (s : σ) (d : Dict) (k : String) : List Key × σ :=
   | (.array xs, s) => (xs.filterMap refKey, s)
   | (_, s) => ([], s)
 
+/-- Keep the first occurrence of each key, with a search of the list per key (`dedup_eq_spec`). -/
+def dedupSpec (ks : List Key) : List Key :=
+  (ks.foldl (fun (acc : List Key) k => if acc.contains k then acc else k :: acc) []).reverse
+
 /-- Keep the first occurrence of each key. -/
 def dedup (ks : List Key) : List Key :=
-  (ks.foldl (fun (acc : List Key) k => if acc.contains k then acc else k :: acc) []).reverse
+  (ks.foldl (Indexed.add fun _ => false) ⟨[], .of []⟩).1.reverse
+
+/-- **`dedup` keeps what the search of the list keeps.** -/
+theorem dedup_eq_spec (ks : List Key) : dedup ks = dedupSpec ks := by
+  simp only [dedup, dedupSpec, Indexed.foldl_add, Bool.false_or]
 
 /-- A nested `/Order` array `ys` as a node (its first element, when a string, is the label),
 its elements read by `rec` with item budget `n`. -/
@@ -237,14 +365,14 @@ def orderNode (rec : Nat → σ → List PdfObject → List Order × Nat × σ) 
 
 /-- One element of an `/Order` array (items in reverse, item budget, source state); nested
 arrays are read by `rec`. Each element visited costs one item of the budget. -/
-def orderStep (known : List Key) (rec : Nat → σ → List PdfObject → List Order × Nat × σ)
+def orderStep (known : Key → Bool) (rec : Nat → σ → List PdfObject → List Order × Nat × σ)
     (acc : List Order × Nat × σ) (x : PdfObject) : List Order × Nat × σ :=
   match acc with
   | (out, 0, s) => (out, 0, s)
   | (out, m + 1, s) =>
     match x with
     | .ref a b =>
-      if known.contains (a, b) then (.group (a, b) :: out, m, s) else
+      if known (a, b) then (.group (a, b) :: out, m, s) else
       match R s x with
       | (.array ys, s) =>
         let r := orderNode rec m s ys
@@ -260,7 +388,7 @@ groups, arrays (direct, or by reference) as nested nodes labelled by a leading s
 elements are skipped. Nesting is bounded by `fuel` and the number of elements visited by the
 item budget `n` (a shared, possibly indirect, array cannot fan out). Returns the items, the
 budget left and the source state. -/
-def orderOf (known : List Key) : Nat → Nat → σ → List PdfObject → List Order × Nat × σ
+def orderOf (known : Key → Bool) : Nat → Nat → σ → List PdfObject → List Order × Nat × σ
   | 0, n, s, _ => ([], n, s)
   | f + 1, n, s, xs =>
     let r := xs.foldl (orderStep R known (orderOf known f)) ([], n, s)
@@ -276,7 +404,7 @@ theorem orderNode_le (rec : Nat → σ → List PdfObject → List Order × Nat 
   · exact h _ _ _
 
 /-- `orderStep` never adds to the budget. -/
-theorem orderStep_le (known : List Key) (rec : Nat → σ → List PdfObject → List Order × Nat × σ)
+theorem orderStep_le (known : Key → Bool) (rec : Nat → σ → List PdfObject → List Order × Nat × σ)
     (h : ∀ n s ys, (rec n s ys).2.1 ≤ n) (acc : List Order × Nat × σ) (x : PdfObject) :
     (orderStep R known rec acc x).2.1 ≤ acc.2.1 := by
   obtain ⟨out, k, s⟩ := acc
@@ -295,7 +423,7 @@ theorem orderStep_le (known : List Key) (rec : Nat → σ → List PdfObject →
     · simp only; omega
 
 /-- Reading `/Order` never adds to the item budget. -/
-theorem orderOf_count_le (known : List Key) :
+theorem orderOf_count_le (known : Key → Bool) :
     ∀ (f n : Nat) (s : σ) (xs : List PdfObject), (orderOf R known f n s xs).2.1 ≤ n
   | 0, n, s, xs => by simp [orderOf]
   | f + 1, n, s, xs => by
@@ -343,6 +471,7 @@ def read (lim : Limits) (s : σ) (cat : Dict) : Option Config × σ :=
       let (g, s) := groupOf R acc.2 k
       (g :: acc.1, s)) ([], s)
     let groups := groups.reverse
+    let known := KeySet.of (groups.map (·.key))
     let (d, s) := match get R s p "D" with
       | (.dict d, s) => (d, s)
       | (_, s) => ([], s)
@@ -364,7 +493,7 @@ def read (lim : Limits) (s : σ) (cat : Dict) : Option Config × σ :=
       | (_, s) => ([], s)
     let (order, s) := match get R s d "Order" with
       | (.array xs, s) =>
-        let r := orderOf R (groups.map (·.key)) lim.maxOCDepth lim.maxOCGroups s xs
+        let r := orderOf R known.has lim.maxOCDepth lim.maxOCGroups s xs
         (r.1, r.2.2)
       | (_, s) => ([], s)
     (some { groups, name, baseState := base, onList := onL, offList := offL, order,
@@ -396,36 +525,37 @@ def isExpr : PdfObject → Bool
   | .array (.name op :: _) => op = nm "And" || op = nm "Or" || op = nm "Not"
   | _ => false
 
-/-- **Visibility of optional content `o`** in state `st` (see the module doc), with fuel.
+/-- **Visibility of optional content `o`** (see the module doc), with fuel; `known` tells the groups
+of the document and `on` those that are ON.
 `ve`: `o` is an operand of a visibility expression (arrays are expressions, dictionaries are
 not allowed there). -/
-def visible (st : State) : Nat → Bool → σ → PdfObject → Bool × σ
+def visible (known on : Key → Bool) : Nat → Bool → σ → PdfObject → Bool × σ
   | 0, _, s, _ => (true, s)
   | f + 1, ve, s, o =>
     match o with
     | .ref n g =>
-      if st.known.contains (n, g) then (st.isOn (n, g), s)
+      if known (n, g) then (on (n, g), s)
       else
         match R s o with
         | (.ref _ _, s) => (true, s)
-        | (r, s) => visible st f ve s r
+        | (r, s) => visible known on f ve s r
     | .array xs =>
       if !ve then (true, s) else
       match xs with
       | [.name op, a] =>
         if op = nm "Not" then
-          let (v, s) := visible st f true s a
+          let (v, s) := visible known on f true s a
           (!v, s)
-        else if op = nm "And" || op = nm "Or" then visible st f true s a
+        else if op = nm "And" || op = nm "Or" then visible known on f true s a
         else (true, s)
       | .name op :: a :: args =>
         if op = nm "And" then
           (a :: args).foldl (fun (acc : Bool × σ) x =>
-            let (v, s) := visible st f true acc.2 x
+            let (v, s) := visible known on f true acc.2 x
             (acc.1 && v, s)) (true, s)
         else if op = nm "Or" then
           (a :: args).foldl (fun (acc : Bool × σ) x =>
-            let (v, s) := visible st f true acc.2 x
+            let (v, s) := visible known on f true acc.2 x
             (acc.1 || v, s)) (false, s)
         else (true, s)
       | _ => (true, s)
@@ -435,34 +565,45 @@ def visible (st : State) : Nat → Bool → σ → PdfObject → Bool × σ
       | some (.name t) =>
         if t != nm "OCMD" then (true, s) else
         let (vexp, s) := get R s d "VE"
-        if isExpr vexp then visible st f true s vexp else
+        if isExpr vexp then visible known on f true s vexp else
         let (keys, s) := match Dict.get? d (nm "OCGs") with
           | some (.ref a b) =>
-            if st.known.contains (a, b) then ([(a, b)], s) else
+            if known (a, b) then ([(a, b)], s) else
             match R s (.ref a b) with
             | (.array xs, s) => (xs.filterMap refKey, s)
             | (_, s) => ([], s)
           | some (.array xs) => (xs.filterMap refKey, s)
           | _ => ([], s)
-        let ks := keys.filter st.known.contains
+        let ks := keys.filter known
         if ks.isEmpty then (true, s) else
         let (p, s) := match get R s d "P" with
           | (.name p, s) => (some p, s)
           | (_, s) => (none, s)
-        (policy p (ks.map st.isOn), s)
+        (policy p (ks.map on), s)
       | _ => (true, s)
     | _ => (true, s)
 
 /-- **Visibility entry point**: everything is visible when no group is known (no
 `/OCProperties`); else `visible` with fuel `Limits.maxOCDepth`. -/
 def isVisible (lim : Limits) (st : State) (s : σ) (o : PdfObject) : Bool × σ :=
-  if st.known.isEmpty then (true, s) else visible R st lim.maxOCDepth false s o
+  if st.known.isEmpty then (true, s) else visible R st.known.contains st.isOn lim.maxOCDepth false s o
 
 /-- **No optional content, no effect**: with no known group every object is visible and the
 source state is untouched (nothing is fetched). -/
 theorem isVisible_inactive (lim : Limits) (st : State) (s : σ) (o : PdfObject)
     (h : st.known = []) : isVisible R lim st s o = (true, s) := by
   simp [isVisible, h]
+
+/-- `isVisible` through the indexes of the state (`isVisibleI_eq`). -/
+def isVisibleI (lim : Limits) {st : State} (ix : Thunk st.Index) (s : σ) (o : PdfObject) :
+    Bool × σ :=
+  if st.known.isEmpty then (true, s)
+  else visible R ix.get.known.has ix.get.isOn lim.maxOCDepth false s o
+
+/-- **The indexes change no answer.** -/
+theorem isVisibleI_eq (lim : Limits) {st : State} (ix : Thunk st.Index) (s : σ) (o : PdfObject) :
+    isVisibleI R lim ix s o = isVisible R lim st s o := by
+  simp only [isVisibleI, isVisible, KeySet.has_eq_fun, State.Index.isOn_eq]
 
 /-- The default state (`{}`) shows everything. -/
 theorem isVisible_default (lim : Limits) (s : σ) (o : PdfObject) :

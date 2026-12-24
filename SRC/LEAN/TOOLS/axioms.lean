@@ -23,6 +23,7 @@ import LeanPdf.Shell.App.Bubble
 import LeanPdf.Shell.App.Select
 import LeanPdf.Shell.App.Links
 import LeanPdf.Shell.App.Toolbar
+import LeanPdf.Shell.Ffi.Sidebar
 import LeanPdf.Shell.Views.Objects
 import LeanPdf.Shell.App.Budget
 import LeanPdf.Shell.Worker.Serve
@@ -2323,3 +2324,22 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Shell.App.Xfdf.Importing.Ok.push
 #print axioms LeanPdf.Shell.App.Xfdf.Importing.step_eq
 #print axioms LeanPdf.Shell.App.Xfdf.importItems_eq_spec
+
+-- Task 29.23: labels, selection bands, layers and the sidebar's wire through indexes equal their scans
+#print axioms LeanPdf.Core.Doc.OptionalContent.KeySet.has_eq
+#print axioms LeanPdf.Core.Doc.OptionalContent.Indexed.foldl_add
+#print axioms LeanPdf.Core.Doc.OptionalContent.State.setOff_eq
+#print axioms LeanPdf.Core.Doc.OptionalContent.State.Index.isOn_eq
+#print axioms LeanPdf.Core.Doc.OptionalContent.Config.initial_eq_spec
+#print axioms LeanPdf.Core.Doc.OptionalContent.dedup_eq_spec
+#print axioms LeanPdf.Core.Doc.OptionalContent.isVisibleI_eq
+#print axioms LeanPdf.Core.Content.Run.ocVisible_eq
+#print axioms LeanPdf.Core.Annot.ocHidden_eq
+#print axioms LeanPdf.Shell.App.Links.clampDepths_eq_spec
+#print axioms LeanPdf.Shell.App.Links.labels_eq_spec
+#print axioms LeanPdf.Shell.App.Select.selBands_eq_spec
+#print axioms LeanPdf.Shell.App.Sidebar.layerNameIn_eq
+#print axioms LeanPdf.Shell.App.Sidebar.layerRows_eq_spec
+#print axioms LeanPdf.Shell.App.Sidebar.LayerFlags.checked_eq
+#print axioms LeanPdf.Shell.App.Sidebar.LayerFlags.locked_eq
+#print axioms LeanPdf.Shell.Ffi.SidebarApi.numsA_getD

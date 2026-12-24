@@ -5019,12 +5019,13 @@ def attSelect (st : IO.Ref State) (i : Nat) : App Unit := do
 /-! ## Layers panel (task 9.r11b) -/
 
 /-- Sets every checkbox variable of the layers panel (`::leanpdf::ly(K)`) from the state
-(`Sidebar.layerChecked`). -/
+(`Sidebar.layerChecked`, for all rows at once). -/
 def syncLayerVars (s : State) : App Unit := do
   let some oc := s.oc | return
+  let flags := Sidebar.LayerFlags.of {} oc
   let mut i := 0
   for r in s.lyRows do
-    if let some on := Sidebar.layerChecked oc r then
+    if let some on := flags.checked r then
       discard <| run ["set", s!"::leanpdf::ly({i})", if on then "1" else "0"]
     i := i + 1
 
@@ -5042,6 +5043,7 @@ def fillLayers (st : IO.Ref State) : App Unit := do
   let isOpen := Sidebar.initialOpen es
   App.modifyRef st ({ · with lyTree := tree, lyOpen := isOpen })
   let some cfg := s.ocCfg | return
+  let flags := Sidebar.LayerFlags.of cfg {}
   let triW := ((← run ["font", "measure", "::leanpdf::fTri", Sidebar.triangle true false]).toNat?).getD 14
   let mut depths : List Nat := []
   for (t, r) in tree.zip rs do
@@ -5050,7 +5052,7 @@ def fillLayers (st : IO.Ref State) : App Unit := do
     discard <| run ["::leanpdf::lyRow", toString t.index,
       Sidebar.triangle t.hasKids (isOpen.getD t.index false), " ".intercalate tags, r.label,
       if r.group.isSome then "group" else if r.italic then "italic" else "heading",
-      if Sidebar.layerLocked cfg r then "1" else "0"]
+      if flags.locked r then "1" else "0"]
   for d in depths do
     let ind := Sidebar.indentPx d
     discard <| run [".ol.ly", "tag", "configure", s!"d{d}", "-lmargin1", toString ind,

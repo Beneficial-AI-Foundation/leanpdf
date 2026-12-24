@@ -187,6 +187,8 @@ structure Env (σ ω : Type) where
   document's groups and those that are OFF. Content hidden by it is not painted and not
   extracted. The default (no groups) shows everything, as before optional content existed. -/
   oc : Doc.OptionalContent.State := {}
+  /-- The indexes of `oc`, built when content first asks (task 29.23). -/
+  ocIndex : Thunk oc.Index := Thunk.mk fun _ => .of oc
 
 /-- The ordered index of a resolved category dictionary (`Dict.index`). -/
 abbrev SubIdx : Type := Std.TreeMap (List UInt8) PdfObject compare
@@ -1257,7 +1259,13 @@ def groupOf {σ : Type} (src : Source σ) (s : σ) (d : Dict) (gs : GState) (bbo
 visible in the environment's state (`Doc.OptionalContent.isVisible`, objects resolved through
 the source). -/
 def ocVisible {σ ω : Type} (env : Env σ ω) (s : σ) (o : PdfObject) : Bool × σ :=
-  Doc.OptionalContent.isVisible (resolve env.src) env.cfg.limits env.oc s o
+  Doc.OptionalContent.isVisibleI (resolve env.src) env.cfg.limits env.ocIndex s o
+
+/-- `ocVisible` is `isVisible` in the environment's state. -/
+theorem ocVisible_eq {σ ω : Type} (env : Env σ ω) (s : σ) (o : PdfObject) :
+    ocVisible env s o =
+      Doc.OptionalContent.isVisible (resolve env.src) env.cfg.limits env.oc s o :=
+  Doc.OptionalContent.isVisibleI_eq _ _ _ _ _
 
 /-- Whether the `/OC` entry of dictionary `d` (an XObject) leaves it visible (no entry:
 visible). -/
@@ -1312,7 +1320,8 @@ theorem bdcVisible_inactive {σ ω : Type} (env : Env σ ω) (fr : Frame) (s : �
 /-- With no optional content in the state, `/OC` entries are always visible. -/
 theorem dictVisible_inactive {σ ω : Type} (env : Env σ ω) (s : σ) (d : Dict)
     (h : env.oc.known = []) : dictVisible env s d = (true, s) := by
-  unfold dictVisible ocVisible
+  unfold dictVisible
+  simp only [ocVisible_eq]
   split
   · exact Doc.OptionalContent.isVisible_inactive _ _ _ _ _ h
   · rfl
@@ -2143,7 +2152,8 @@ end FormCache
 budget; the source state paired with a `FormCache`; `formCode` reads through the cache. -/
 def FormCache.env {σ ω : Type} (env : Env σ ω) : Env (σ × FormCache env.src env.cfg.limits) ω :=
   { cfg := env.cfg, src := FormCache.source env.src env.cfg.limits, observe := env.observe,
-    maxForms := env.maxForms, formCode := FormCache.code env.src env.cfg.limits, oc := env.oc }
+    maxForms := env.maxForms, formCode := FormCache.code env.src env.cfg.limits, oc := env.oc,
+    ocIndex := env.ocIndex }
 
 end Run
 

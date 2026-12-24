@@ -3,10 +3,15 @@ import LeanPdf
 import LeanPdf.Core.Write.Annots
 import LeanPdf.Shell.App.Save
 import LeanPdf.Shell.App.Select
+import LeanPdf.Shell.Effect
 import LeanPdf.Shell.App.Xfdf
 import LeanPdf.Shell.Worker.Protocol
 import LeanPdf.Shell.Views.Objects
+import LeanPdf.Shell.Ffi.Sidebar
 import LeanPdf.Shell.FfiMarks
+import LeanPdf.Shell.FfiView
+import LeanPdf.Shell.Fonts.Missing
+import LeanPdf.Shell.Worker.Serve
 import Tests.Adversarial
 import Tests.DCT
 import Tests.JBIG2
@@ -1783,6 +1788,482 @@ def capCheckP : Probe :=
 /-- The probes of task 29.8c, and the one of 29.11a. -/
 def probes298c : List Probe := [supersedePagesP, removeAnnotsP, capCheckP]
 
+/-! ## Probes added by 29.23
+
+**What main gained after the old branch's fork, and what phase 29 added**: the document facts, the
+outline, links, text index, tiles, save and preview as the worker answers them, their frames, and what
+the client makes of an answer; the layers; the sidebar; notes; images of a page; the open with a user
+password. `Viewer.lean` needs Tk and cannot be imported: the probes call the functions that it and the
+macOS app share.
+
+Not probed, because a fixed cap keeps the whole cost under the floor: `Budget.Pool` (tickets),
+`History` (100 steps). Memory is measured by hand, not tested (ledger, row 29.23).
+
+Found and fixed with them, each with the old definition kept as `…Spec` and proved equal:
+`Links.labels` (32,000 pages with a label range each: 5 s, now 40 ms), `Select.selBands`, the layers
+(`OptionalContent`, `Sidebar.layerRows`), and the wire of the macOS sidebar (`numsA`). An outline nested
+deeper than `Links.maxOutlineDepth` is shown at that depth. Some passed the ratio at the sizes a probe
+reaches from a small start: the quadratic part must dominate, so they start at 8,000. Found and left,
+tagged: `drop-files` (row 29.23a). `text-render` draws no outlines, since the library's render has no
+substitute fonts. -/
+
+open LeanPdf.Shell.Worker (Protocol.Response Protocol.Request)
+
+/-- A response as the client gets it: framed by the worker, decoded by the client. -/
+def overWire (r : Protocol.Response) : Option Protocol.Response :=
+  match Shell.Worker.Protocol.decodeFrame Shell.Worker.Protocol.response
+      (Shell.Worker.Protocol.responseCap {}) (Shell.Worker.Protocol.frameResponse {} r) 0 with
+  | .ok m _ => some m
+  | _ => none
+
+/-- A request as the worker gets it. -/
+def requestOverWire (r : Protocol.Request) : Option Protocol.Request := do
+  let f ← Shell.Worker.Protocol.frameRequest {} r
+  match Shell.Worker.Protocol.decodeFrame Shell.Worker.Protocol.request
+      (Shell.Worker.Protocol.requestCap {}) f 0 with
+  | .ok m _ => some m
+  | _ => none
+
+/-- The worker's answer to `req` on the open document `d`. -/
+def ask (d : Api.Document) (req : Protocol.Request) : Protocol.Response :=
+  (Shell.Worker.Serve.answer { doc := some d } req).2
+
+/-- A probe of the worker's side of `req`: the answer and its frame. -/
+def answerP (name : String) (n0 maxN : Nat) (mk : Nat → ByteArray) (req : Protocol.Request)
+    (ok : Nat → Protocol.Response → Bool) : Probe :=
+  onDoc name "Serve.answer, frameResponse" n0 maxN mk fun n d =>
+    let r := ask d req
+    let f := Shell.Worker.Protocol.frameResponse {} r
+    (ok n r && f.size > 4, f.size)
+
+/-- A probe of the client's side of `req`: the worker's frame (made untimed) decoded, and `act` on
+the answer. -/
+def clientP (name entry : String) (n0 maxN : Nat) (mk : Nat → ByteArray) (req : Protocol.Request)
+    (act : Nat → Protocol.Response → Bool × Nat) : Probe where
+  name := name
+  entry := "decodeFrame, " ++ entry
+  n0 := n0
+  maxN := maxN
+  setup n := match Api.openBytes (mk n) {} with
+    | .error _ => pure (pure (false, 0))
+    | .ok d => prep (Shell.Worker.Protocol.frameResponse {} (ask d req)) fun f =>
+      match Shell.Worker.Protocol.decodeFrame Shell.Worker.Protocol.response
+          (Shell.Worker.Protocol.responseCap {}) f 0 with
+      | .ok r _ => act n r
+      | _ => (false, 0)
+
+/-- `n` attachments in the name tree and `n` annotations that name them, 64 to a page. The list keeps
+the first `Attachments.maxAttachments` = 1,024. -/
+def attachmentsDoc (n : Nat) : ByteArray :=
+  let pages := (n + 63) / 64
+  let spec (i : Nat) : Nat := 4 + pages + 2 * i
+  mkPdf (#[
+    "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 3 0 R >> >>".toUTF8,
+    s!"<< /Type /Pages /MediaBox [0 0 612 792] /Kids [{gen pages fun p => s!"{p + 4} 0 R "}] /Count {pages} >>".toUTF8,
+    s!"<< /Names [{gen n fun i => s!"({pad 6 i}) {spec i} 0 R "}] >>".toUTF8] ++
+    ((Array.range pages).map fun p =>
+      s!"<< /Type /Page /Parent 2 0 R /Annots [{gen (min 64 (n - 64 * p)) fun k => s!"{spec (64 * p + k) + 1} 0 R "}] >>".toUTF8) ++
+    (Array.range n).flatMap fun i => #[
+      s!"<< /Type /Filespec /F (f{i}.txt) >>".toUTF8,
+      s!"<< /Type /Annot /Subtype /FileAttachment /Rect [10 40 30 60] /FS {spec i} 0 R >>".toUTF8])
+
+/-- `n` layers, every second one off, all in one radio button group, each listed in `/Order` and
+drawn on once on the one page, which also opens content that belongs to all of them 32 times. The
+document's groups are cut at `Limits.maxOCGroups` = 4,096. -/
+def layersDoc (n : Nat) : ByteArray :=
+  let refs (k : Nat) := gen n fun i => if i % k == 0 then s!"{i + 6} 0 R " else ""
+  page1 smallBox (gen n (fun i => s!"/OC /R{i} BDC {gx i} {gy i} 5 5 re f EMC ") ++
+      gen 32 fun _ => "/OC /All BDC EMC ")
+    s!"/Properties << {gen n fun i => s!"/R{i} {i + 6} 0 R "}/All << /Type /OCMD /OCGs [{refs 1}] >> >>"
+    (catalogExtra := s!"/OCProperties << /OCGs [{refs 1}] /D << /Order [{refs 1}] /OFF [{refs 2}] /ON [{refs 3}] /Locked [{refs 5}] /RBGroups [[{refs 1}]] >> >>")
+    (extra := (Array.range n).map fun i => s!"<< /Type /OCG /Name (Layer {i}) >>".toUTF8)
+
+/-- An outline of `n` items, each the only child of the one before. -/
+def nestedOutlineDoc (n : Nat) : ByteArray :=
+  page1 smallBox "" (catalogExtra := "/Outlines 6 0 R") (extra :=
+    #[s!"<< /Type /Outlines /First 7 0 R /Last 7 0 R /Count {n} >>".toUTF8] ++
+    (Array.range n).map fun i =>
+      let kid := if i + 1 < n then s!"/First {i + 8} 0 R /Last {i + 8} 0 R /Count 1 " else ""
+      s!"<< /Title (Item {i}) /Parent {i + 6} 0 R {kid}/Dest [3 0 R /Fit] >>".toUTF8)
+
+/-- `n` glyphs, `per` to a line. The lines start high up, so that the products of coordinates do not
+fit a machine word at any `n`: else the step from one word to two looks like growth. -/
+def linesDoc (per n : Nat) : ByteArray :=
+  let line := String.ofList (List.replicate per 'a')
+  let rows := (n + per - 1) / per
+  let y := 1000000
+  page1 s!"[0 {y} 1000 {y + 12 * rows + 40}]"
+    s!"BT /F1 10 Tf 12 TL 20 {y + 12 * rows + 10} Td {gen rows fun _ => s!"({line}) Tj T* "} ET"
+
+/-- `n` links, each to a web address. -/
+def uriLinksDoc (n : Nat) : ByteArray :=
+  page1 smallBox "" (pageExtra := s!"/Annots [{gen n fun i => s!"{i + 6} 0 R "}]")
+    (extra := (Array.range n).map fun i =>
+      s!"<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A << /S /URI /URI (https://example.org/{i}) >> >>".toUTF8)
+
+/-- `n` notes of ours at points, 64 to a page. -/
+def pointNotesDoc (n : Nat) : ByteArray :=
+  let pages := (n + 63) / 64
+  mkPdf (#[
+    "<< /Type /Catalog /Pages 2 0 R >>".toUTF8,
+    s!"<< /Type /Pages /MediaBox [0 0 612 792] /Kids [{gen pages fun p => s!"{p + 3} 0 R "}] /Count {pages} >>".toUTF8] ++
+    ((Array.range pages).map fun p =>
+      s!"<< /Type /Page /Parent 2 0 R /Annots [{gen (min 64 (n - 64 * p)) fun k => s!"{3 + pages + 64 * p + k} 0 R "}] >>".toUTF8) ++
+    (Array.range n).map fun i =>
+      let x := i % 8 * 90
+      let y := i % 64 / 8 * 110
+      s!"<< /Type /Annot /Subtype /Text /Rect [{x} {y} {x + 14} {y + 14}] /C [1 1 0.6] /NM (leanpdf-mark-{i + 1}) /Contents (note {i}) >>".toUTF8)
+
+/-- What the shells make of the facts at open: the marks, room and page boxes (`FfiMarks.ofFacts`, as
+`Opened.ofFacts` of the Tk viewer) and the panels. -/
+def rebuild (f : Shell.Worker.Protocol.DocFacts) : Shell.FfiMarks.Handle × Nat :=
+  let h := Shell.FfiMarks.ofFacts .empty f
+  let panels := (Shell.Ffi.Flat.labels (f.pages.map (·.label)).toArray).size +
+    (Shell.Ffi.Flat.attachments f.attachments).size +
+    (Shell.Ffi.Flat.layers (f.layers.map (·.toConfig))).size
+  (h, h.store.marks.size + h.doc.boxes.size + panels)
+
+/-- The document facts of `mk n`, made by the worker and rebuilt by the client; `cap` is where a list
+of the facts ends, and `c0` where the client's probe starts: the worker makes its input untimed, so
+smaller sizes would cost the suite time for nothing. -/
+def factsP (name : String) (n0 maxN : Nat) (mk : Nat → ByteArray)
+    (ok : Nat → Shell.Worker.Protocol.DocFacts → Bool) (cap : Nat := maxN) (c0 : Nat := min n0 cap) :
+    List Probe := [
+  answerP s!"facts-{name}" n0 maxN mk .docFacts fun n r => match r with
+    | .docFacts f => ok n f
+    | _ => false,
+  clientP s!"facts-{name}-client" "FfiMarks.ofFacts, Flat" c0 cap mk .docFacts fun n r => match r with
+    | .docFacts f => let (h, k) := rebuild f; (ok n f && h.doc.boxes.size == f.pages.length, k)
+    | _ => (false, 0)]
+
+/-- What the shells make of an outline: its rows, which are open and which shown. -/
+def outlineClient (n : Nat) (items : List Shell.Worker.Protocol.OutlineItem) : Bool × Nat :=
+  let es := Shell.App.Links.clampDepths 0 (items.map Shell.Ffi.Flat.entryOfItem)
+  let rows := Shell.App.Sidebar.rows es
+  let shown := Shell.App.Sidebar.visibleRows rows (Shell.App.Sidebar.initialOpen es)
+  let flat := Shell.Ffi.Flat.outline items
+  let tree := Shell.Ffi.SidebarApi.tree (es.foldl
+    (fun b e => Shell.Ffi.Flat.putU64 (Shell.Ffi.Flat.putU64 b e.depth) (if e.isOpen then 1 else 0))
+    (Shell.Ffi.Flat.putU64 .empty es.length))
+  (rows.length == n && shown.length == n && tree.size == 24 * n, flat.size + tree.size)
+
+/-- An outline, in the worker and in the client. -/
+def outlineP (name : String) (mk : Nat → ByteArray) : List Probe := [
+  answerP s!"outline-{name}" 500 65536 mk .outline fun n r => match r with
+    | .outline l => l.length == n
+    | _ => false,
+  clientP s!"outline-{name}-client" "Sidebar.rows, visibleRows, tree" 16000 64000 mk .outline fun n r =>
+    match r with
+    | .outline l => outlineClient n l
+    | _ => (false, 0)]
+
+/-- A page's text index, in the worker and in the client, which then selects the whole page. -/
+def indexP (name : String) (per : Nat) : List Probe := [
+  answerP s!"text-index-{name}" 1000 262144 (linesDoc per) (.pageIndex 0 none) fun n r => match r with
+    | .pageIndex cs _ hs => cs.length == n && hs.length == n
+    | _ => false,
+  clientP s!"text-index-{name}-client" "PageIndex.ofCells, bands, Flat.pageIndex" 16000 256000
+      (linesDoc per) (.pageIndex 0 none) fun n r => match r with
+    | .pageIndex cs ds hs =>
+      let ix := Shell.App.Select.PageIndex.ofCells (cs.map fun c =>
+        ({ text := c.text, sep := c.sep, box := c.box, line := c.line } : Shell.App.Select.Cell)).toArray
+        ds.toArray hs.toArray
+      let bands := ix.bands 0 (n - 1)
+      (ix.cells.size == n && bands.length == n / per,
+        (Shell.App.Select.rangeText ix.cells 0 (n - 1)).length + (Shell.Ffi.Flat.pageIndex cs ds hs).size)
+    | _ => (false, 0)]
+
+/-- `n` tiles of one page, asked for one after the other: the page is prepared once. Its content
+does not grow; the count of preparations is what a page prepared again for each tile fails. -/
+def tilesP : Probe :=
+  onDoc "tiles" "Serve.answer renderRegion" 32 4096 (fun _ => paintPage (gen 2000 fun i =>
+      s!"{gx i} {gy i} 3 3 re f ")) fun n d =>
+    let (st, k) := (List.range n).foldl (fun (st, k) i =>
+      match Shell.Worker.Serve.answer st
+          (.renderRegion 0 4 0 none (i % 12 * 64) (i / 12 % 12 * 64) 64 64) with
+      | (st, .image 64 64 _ true) => (st, k + 1)
+      | (st, _) => (st, k)) (({ doc := some d } : Shell.Worker.Serve.State), 0)
+    (k == n && st.prepares == 1, k)
+
+/-- `n` layers shown: the panel, a click that turns one ON and so all others of its radio button group
+OFF, every row's checkbox, the state to the shell and back. -/
+def layersPanelP : Probe :=
+  onDoc "layers-panel" "Sidebar.layerRows, layerToggle, Flat.layers" 2048 2048 layersDoc fun n d =>
+    match Shell.Worker.Serve.layersOf d.limits d.doc with
+    | none => (false, 0)
+    | some c =>
+      let rs := Shell.App.Sidebar.layerRows c
+      let st := Shell.App.Sidebar.layerToggle c c.initial rs 2
+      let flags := Shell.App.Sidebar.LayerFlags.of c st
+      let on := rs.foldl (fun k r =>
+        if flags.checked r == some true && !flags.locked r then k + 1 else k) 0
+      (rs.length == n && on == 1 && Shell.Ffi.Flat.decodeState (Shell.Ffi.Flat.encodeState st) == some st,
+        on + (Shell.Ffi.Flat.layers (some c)).size)
+
+/-- The fonts that a page with `n` fonts needs from outside the file, none of them drawn with. At
+most `Text.maxFonts` = 1,024 are looked at. -/
+def fontNeedsP : Probe :=
+  onDoc "font-needs" "Missing.pageNeeds, warning" 512 32768 (fun n => page1 smallBox ""
+      (resDict "Font" n fun i => s!"{i + 6} 0 R") (extra := (Array.range n).map fun i =>
+        s!"<< /Type /Font /Subtype /{if i % 2 == 0 then "Type1" else "Type0"} /BaseFont /F{i} >>".toUTF8))
+    fun _ d => match d.doc.pages[0]? with
+      | none => (false, 0)
+      | some p =>
+        let m := (Shell.Fonts.Missing.pageNeeds d.limits d.doc.withWindow p).missing {}
+        (m.type0 && !m.faces.isEmpty, (Shell.Fonts.Missing.warning false m).length)
+
+/-- The document `userpw-aesv2.pdf` with `n` pages added by an update, opened with its password. -/
+def userOpenP : Probe where
+  name := "user-password-open"
+  entry := "Api.openBytesUser"
+  n0 := 500
+  maxN := 65536
+  setup n := do
+    let base ← IO.FS.readBinFile ("SRC" / "TEST" / "adversarial" / "encrypted" / "userpw-aesv2.pdf")
+    let mut out := base ++ "\n".toUTF8
+    let mut x := s!"xref\n2 1\n{pad 10 out.size} 00000 n \n12 {n}\n"
+    out := out ++ objBytes 2
+      s!"<< /Type /Pages /MediaBox [0 0 10 10] /Kids [{gen n fun i => s!"{i + 12} 0 R "}] /Count {n} >>".toUTF8
+    for i in [0:n] do
+      x := x ++ s!"{pad 10 out.size} 00000 n \n"
+      out := out ++ objBytes (12 + i) "<< /Type /Page /Parent 2 0 R >>".toUTF8
+    let enc := "/Root 1 0 R /Encrypt 9 0 R /ID [<3e1d2d94884b18aace434027ffb72a31> <94c8739ac0c3c48bde96911132c5be31>]"
+    let bytes := out ++ (x ++ s!"trailer\n<< /Size {12 + n} {enc} /Prev 1269 >>\nstartxref\n{out.size}\n%%EOF\n").toUTF8
+    prep bytes fun b => match Api.openBytesUser b "secret".toUTF8 {} with
+      | .ok d => (d.pageCount == n && d.encrypted, d.pageCount)
+      | .error _ => (false, 0)
+
+/-- `n` image objects of 8 x 8 pixels drawn once each on a black page; the last one shows. -/
+def imagesP (name dict : String) (data : ByteArray) : Probe :=
+  onDoc name "Api.renderPage" 100 16384 (fun n => paintPage
+      ("0 g 0 0 200 200 re f " ++ gen n fun i => s!"q 8 0 0 8 {gx i} {gy i} cm /R{i} Do Q ")
+      (resDict "XObject" n fun i => s!"{i + 6} 0 R") (extra := (Array.range n).map fun _ =>
+        streamBody s!"/Type /XObject /Subtype /Image {dict}" data)) (lim := { renderStepFactor := 1000000 })
+    fun n d => match Api.renderPage d 0 1 with
+      | .ok img =>
+        let p := 4 * ((200 - gy (n - 1) - 4) * img.w + gx (n - 1) + 4)
+        ((img.data[p]?.getD 0) > 100, img.data.size)
+      | .error _ => (false, 0)
+
+open LeanPdf.Shell.App in
+/-- One page of `n` text notes and point notes, and the last one dragged, pressed and read. -/
+def dragNoteP : Probe where
+  name := "drag-note"
+  entry := "Store.moveNote, screenIcons, hitAt"
+  n0 := 500
+  maxN := 131072
+  setup n := prep ({ marks := (pageMarksOf n n).toArray, nextId := n + 1 } : Marks.Store) fun s =>
+    let pb : Raster.Geom.Box := ⟨0, 0, 612, 792⟩
+    let id := if n % 4 == 0 then n - 1 else 3
+    let s := s.moveNote pb id 5 (-7)
+    let icons := s.screenIcons pb 0
+    match icons.get? id with
+    | some b => (icons.size == n / 2 && (s.hitAt pb 0 ⟨b.llx + 1, b.lly + 1⟩).isSome, icons.size)
+    | none => (false, 0)
+
+open LeanPdf.Shell.App in
+/-- Edits of a file with `n` saved marks on 64-mark pages, each through the exports of the macOS app
+(with the check for room and the undo history): a highlight, a comment on it, its note opened,
+cancelled and deleted by the note editor's steps, a colour, a deletion, undo and redo. -/
+def editMarksP : Probe where
+  name := "edit-marks"
+  entry := "FfiMarks edits, noteEvent, undoRedo, state"
+  n0 := 500
+  maxN := 65536
+  setup n :=
+    let pages := (n + 63) / 64
+    let box : Raster.Geom.Box := ⟨0, 0, 612, 792⟩
+    let store := Marks.Store.load (pageMarksOf 64 n)
+    let h : Shell.FfiMarks.Handle := {
+      doc := { boxes := Array.replicate pages box
+               room := { annots := Array.replicate pages 64, boxes := Array.replicate pages box } }
+      store, hist := .start store.marks }
+    prep h fun h =>
+      let r := do
+        let (h, id) ← Shell.FfiMarks.addHighlight h 0 1 ⟨#[300, 700, 350, 710]⟩
+        let (h, c) ← Shell.FfiMarks.addComment h id ""
+        let (h, _, _) ← Shell.FfiMarks.noteEvent h 1 c ""
+        let (h, _, _) ← Shell.FfiMarks.noteEvent h 6 0 ""
+        let (h, _) ← Shell.FfiMarks.delete h c
+        let (h, p) ← Shell.FfiMarks.addNote h 0 1 "edge" 0 ⟨#[5000, 5000]⟩
+        let (h, _) ← Shell.FfiMarks.setText h p "text"
+        let (h, _) ← Shell.FfiMarks.recolor h id 2
+        let (h, _) ← Shell.FfiMarks.delete h 1
+        let (h, _) ← Shell.FfiMarks.undoRedo h 1
+        let (h, _) ← Shell.FfiMarks.undoRedo h 0
+        pure h
+      match r with
+      | .ok h => (h.store.marks.size ≥ n && (Shell.FfiMarks.state h).size == 12, h.store.marks.size)
+      | .error _ => (false, 0)
+
+open LeanPdf.Shell.App in
+/-- `n` notes at points read from a file, each point put where its icon is (`Marks.placedPoint`). -/
+def readNotesP : Probe :=
+  onDoc "read-store-points" "Save.readStore" 2048 65536 pointNotesDoc fun n d =>
+    let s := Save.readStore d.doc d.limits
+    (s.marks.size == n && s.nextId == n + 1 && !s.dirty, s.marks.size)
+
+/-- The page a save probe with `n` marks opens. -/
+def savePagesDoc (n : Nat) : ByteArray := kidsDoc ((n + 63) / 64)
+
+open LeanPdf.Shell.App in
+/-- The frames of a save with `n` marks and no work in the worker: the request with the store, the
+update's plan, the check's request and its answer. -/
+def saveFramesP : Probe where
+  name := "save-frames"
+  entry := "Protocol saveBuild, saveUpdate, strictCheck, checked"
+  n0 := 500
+  maxN := 65536
+  setup n :=
+    let ms := pageMarksOf 64 n
+    let s := Shell.Worker.Protocol.StoreFacts.ofStore (Marks.Store.load ms)
+    let ids := ms.map (·.id)
+    let plan : Shell.Worker.Protocol.PlanFacts := {
+      written := ids, gone := ids, rects := ids.map (·, ⟨0, 0, 14, 14⟩), pages := ids.map (·, 0) }
+    prep (ms, s, plan) fun (ms, s, plan) =>
+      let r := do
+        let .saveBuild s _ _ ← requestOverWire (.saveBuild s "D:20260101000000Z" .empty) | none
+        let .saveUpdate _ plan ← overWire (.saveUpdate .empty plan) | none
+        let .strictCheck _ s plan ← requestOverWire (.strictCheck .empty (.ofStore s.toStore) plan) | none
+        let .checked got ← overWire (.checked ms) | none
+        some (s.marks.length + got.length + plan.pages.length)
+      (r == some (3 * n), r.getD 0)
+
+open LeanPdf.Shell.App in
+/-- The two answers of a save with `n` marks, 64 to a page (`saveBuild` on the open document, then
+`strictCheck` of the output). -/
+def saveAnswersP : Probe :=
+  onDoc "save-answers" "Serve.answer saveBuild, strictCheck" 128 16384 savePagesDoc fun n d =>
+    let s := Shell.Worker.Protocol.StoreFacts.ofStore
+      ({ marks := (pageMarksOf 64 n).toArray, nextId := n + 1 } : Marks.Store)
+    match ask d (.saveBuild s "D:20260101000000Z" .empty) with
+    | .saveUpdate u plan => match ask d (.strictCheck (d.doc.file.bytes ++ u) s plan) with
+      | .checked got => (got.length == n && plan.count == n, u.size)
+      | _ => (false, 0)
+    | _ => (false, 0)
+
+open LeanPdf.Shell.App in
+/-- The preview of a file with `n` commented highlights, every one recoloured. -/
+def previewP : Probe :=
+  onDoc "preview-marks" "Serve.answer preview" 256 16384 objStmMarksDoc fun n d =>
+    let s := Save.readStore d.doc d.limits
+    let s := { s with marks := s.marks.map fun (m : Marks.Mark) => { m with color := .red } }
+    match ask d (.preview (.ofStore s) "D:20260101000000Z") with
+    | .preview (some u) => (s.marks.size == 2 * n && u.size > 50 * n, u.size)
+    | _ => (false, 0)
+
+open LeanPdf.Shell.App in
+/-- A drawing of `n` strokes saved, read back and checked. -/
+def saveInkP : Probe :=
+  onDoc "save-ink" "Save.build" 256 16384 (fun _ => page1 "[0 0 612 792]" "") fun n d =>
+    let strokes : List (List Raster.Geom.Pt) := (List.range n).map fun i =>
+      let x : Rat := ((i % 100 * 6 : Nat) : Rat)
+      let y : Rat := ((i / 100 % 100 * 7 : Nat) : Rat)
+      [⟨x, y⟩, ⟨x + 3, y + 5⟩, ⟨x + 5, y⟩]
+    let s := (({} : Marks.Store).add 0 .yellow (.ink strokes 2 60 (0, 0, 255))).1
+    match Save.build d.limits d.doc s "D:20260101000000Z" ByteArray.empty with
+    | .ok (out, got, k) => (got.length == 1 && k == 1, out.size)
+    | .error _ => (false, 0)
+
+open LeanPdf.Shell.App in
+/-- A page with `n` marks of ours drawn from their appearance streams. -/
+def renderMarksP : Probe where
+  name := "render-marks"
+  entry := "Api.renderPage (annotations)"
+  n0 := 128
+  maxN := 2048
+  setup n :=
+    let r := do
+      let d ← (Api.openBytes (page1 "[0 0 612 792]" "")).toOption
+      let s : Marks.Store := { marks := (pageMarksOf n n).toArray, nextId := n + 1 }
+      let (out, _, _) ← (Save.build d.limits d.doc s "D:20260101000000Z" ByteArray.empty).toOption
+      (Api.openBytes out { limits := { renderStepFactor := 1000000 } }).toOption
+    match r with
+    | none => pure (pure (false, 0))
+    | some d => prep d fun d => match Api.renderPage d 0 1 with
+      | .ok img => (img.data.data.any (· < 200), img.data.size)
+      | .error _ => (false, 0)
+
+open LeanPdf.Shell.App in
+/-- The window of `n` pages: their places (also as the macOS app asks), those in view, the thumbnails
+and a label looked up. -/
+def pagesLayoutP : Probe where
+  name := "pages-layout"
+  entry := "FfiView.layoutW, View.wantedPages, Ffi.Sidebar thumbnails"
+  n0 := 1000
+  maxN := 262144
+  setup n :=
+    let sizes : Array (Nat × Nat) := (Array.range n).map fun i => (600 + i % 7, 800 + i % 5)
+    let flat := sizes.foldl (fun b s => Shell.Ffi.Flat.putU64 (Shell.Ffi.Flat.putU64 b s.1) s.2)
+      (Shell.Ffi.Flat.putU64 .empty n)
+    let band := Shell.Ffi.Flat.putU64 (Shell.Ffi.Flat.putU64 flat (400 * n)) (400 * n + 900)
+    -- One spread per row, 100 % at scaling 1, a canvas of 1400 x 900; then each page's box and rotation.
+    let page : List Int := [0, 1, 0, 1, 612, 1, 792, 1, 0]
+    let pages := (List.range n).foldl (fun b _ => page.foldl Shell.FfiView.putI64 b)
+      (Shell.FfiView.enc [1, 1, 0, 4, 100, 1, 1, 1400, 900, 0, 0])
+    prep (sizes, flat, band, pages, (Array.range n).map fun i => s!"p{i}")
+        fun (sizes, flat, band, pages, labels) =>
+      let (ps, _, h) := View.layoutRows sizes (View.spreads .odd n) 1400 900 false
+      let seen := View.wantedPages ps (h / 2) (h / 2 + 900)
+      let tops := Shell.Ffi.SidebarApi.thumbLayoutW flat
+      let want := Shell.Ffi.SidebarApi.thumbsWanted band
+      let places := Shell.FfiView.layoutW pages
+      (ps.size == n && places.size == 8 * (5 + Shell.FfiView.placeInts * n) && !seen.isEmpty && tops.size == 8 * (n + 2) && want.size > 8 &&
+        Links.gotoPage labels s!"P{n - 1}" == some (n - 1), h + seen.length)
+
+/-- `n` files dropped on the window at once, as the capability monitor sees them (`Run.lean` applies
+`Monitor.after` to each event): a grant and two paths each, appended to lists. A drop has at most
+`Drop.maxEntries` = 10,000 files. -/
+def dropP : Probe where
+  name := "drop-files"
+  entry := "Effect.Monitor.after"
+  n0 := 2500
+  maxN := 2500
+  known := some "29.23a"
+  setup n := prep ((List.range n).map fun i => s!"/home/user/papers/file{i}.pdf") fun files =>
+    let m := files.foldl (fun (m : Shell.Effect.Monitor) p =>
+      (m.after (.issue .takeDrop)).after (.ret .takeDrop (some ⟨p, .drop⟩)))
+      (Shell.Effect.Monitor.init {})
+    (m.grants.length == n && m.metaPaths.length == 2 * n, m.metaPaths.length)
+
+/-- The probes of task 29.23. -/
+def probes2923 : List Probe :=
+  factsP "pages" 8000 32000 labelsDoc (fun n f => f.pages.length == n &&
+    (f.pages.getLast?.map (·.label)) == some s!"p{n - 1}-1") (c0 := 32000) ++
+  factsP "attachments" 2048 16384 attachmentsDoc (fun n f =>
+    f.attachments.entries.length == min n 1024 && f.attachments.icons.length == min n 1024) (cap := 512) ++
+  factsP "layers" 2048 2048 layersDoc (fun n f =>
+    (f.layers.map fun l => (l.groups.length, l.offList.length)) == some (n, (n + 1) / 2)) ++
+  factsP "marks" 1024 32768 objStmMarksDoc (fun n f => f.saved.length == n &&
+    f.store.marks.length == 2 * n) (c0 := 8192) ++
+  outlineP "flat" outlineDoc ++ outlineP "nested" nestedOutlineDoc ++
+  indexP "lines" 50 ++ indexP "short-lines" 1 ++ [
+  answerP "view-links" 256 2048 uriLinksDoc (.viewLinks 0) fun n r => match r with
+    | .viewLinks l => l.length == n
+    | _ => false,
+  clientP "view-links-client" "Flat.links" 256 2048 uriLinksDoc (.viewLinks 0) fun n r => match r with
+    | .viewLinks l => (l.length == n, (Shell.Ffi.Flat.links l).size)
+    | _ => (false, 0),
+  tilesP, layersPanelP,
+  onDoc "layers-page" "Api.renderPage" 2048 2048 layersDoc (lim := { renderStepFactor := 1000000 })
+    fun _ d => match Api.renderPage d 0 1 with
+      | .ok img => (img.data.data.any (· < 100), img.data.size)
+      | .error _ => (false, 0),
+  onDoc "text-render" "Api.renderPage" 1000 262144 (fun n => page1 smallBox
+      s!"BT /F1 5 Tf {gen (n / 50) fun i => s!"1 0 0 1 5 {gy i + 5} Tm ({String.ofList (List.replicate 50 'a')}) Tj "} ET")
+    (lim := { renderStepFactor := 1000000 }) fun _ d => match Api.renderPage d 0 1 with
+      | .ok img => (img.data.size == 4 * img.w * img.h, img.data.size)
+      | .error _ => (false, 0),
+  fontNeedsP, userOpenP,
+  imagesP "images-raw" "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8"
+    ⟨Array.replicate 64 200⟩,
+  imagesP "images-jbig2" "/Width 64 /Height 64 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode"
+    (JBIG2.whiteRegions 1 64 64),
+  imagesP "images-jpx" "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /JPXDecode"
+    (JPX.tileGrid 1 1 1 0),
+  dragNoteP, editMarksP, readNotesP, saveFramesP, saveAnswersP, previewP, saveInkP, renderMarksP,
+  pagesLayoutP, dropP]
+
 /-- Every probe. -/
 def probes : List Probe :=
   baseline ++ newProbes ++ probes1333 ++ [cmapEntriesP, unterminatedP, unclosedHexP,
@@ -1790,7 +2271,7 @@ def probes : List Probe :=
     longNumberP] ++ probes1358 ++ [writeMarksObjStmP, longTokensP] ++ [saveMarksPagesP, longStringP,
     saveLongTextP, shownStringP, actualTextCMapP, jpegScansP,
     jpegProgScansP, jpxTilesP, jbig2RegionsP, imageTableP] ++ probes298a ++ probes298b ++
-  probes298c
+  probes298c ++ probes2923
 
 /-- Runs the suite: the number of failing probes. -/
 def run : IO Nat := do
