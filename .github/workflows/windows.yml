@@ -6,11 +6,11 @@ name: Windows
 # Task 20.2: build the library and the default executables, and run the inspector on a golden
 # PDF. Task 20.3: build and run the test suites and the fuzz smoke (task 20.5: every suite,
 # none skipped). Task 20.4: the worker's confinement (MSYS2 CLANG64 for its C object) and its
-# probes.
+# probes. Task 29.24: also after a merge to main, as ci.yml.
 on:
   pull_request:
   push:
-    branches: ['ci-scratch/**']
+    branches: [main, 'ci-scratch/**']
 
 # Cancel superseded runs for the same ref.
 concurrency:
@@ -158,11 +158,11 @@ jobs:
       # suite runs (task 20.5 emptied the skip list; `worker-stop` uses the portable
       # `worker-fake` that `lake build tests` builds).
       #
-      # LEANPDF_TIME_SCALE=2: the adversarial suite's wall-clock bounds (2 s per call, 5 s per
-      # file; SRC/LEAN/TEST/Tests/Adversarial.lean) doubled, the existing knob for slower
-      # machines (the release build uses 3). Measured: xobject-fanout.pdf's one interpret call
-      # took 2288 ms on windows-latest (run 49549308941) and 1288 ms on ubuntu-latest CI (`build` job)
-      # (run 49436176843); a termination bound, not a correctness check.
+      # LEANPDF_TIME_SCALE=2: the factor on the suites' wall-clock budgets, which were set on Linux.
+      # Measured (task 29.25) from the CI logs of 2026-12-24, on the 73 calls of the adversarial suite
+      # that take 50 ms or more on ubuntu-latest: windows-latest took 0.95 times as long in the median
+      # and 1.83 times at most (`long-stroked-text.pdf`, text). So 2, the next whole number; in a later run of
+      # that day no call used more than a third of its budget. Compare again when a budget fails here only.
       - name: Tests
         timeout-minutes: 30
         env:
