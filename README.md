@@ -27,10 +27,10 @@ DisplayList → Bitmap                     -- rasterize
 Document → PageIndex → PositionedText    -- text extraction with glyph positions
 ```
 
-The core's types contain no `IO`, so its code has no way to touch the network, the file system or other
-processes (the Lean compiler and runtime are trusted). The hygiene guard applies the same rules to the code the core reaches in both
-pinned pure Lean decoders, `jpeg2000` and `jbig2`. See [the design](SRC/DOC/Plan.md)
-and [progress, decisions and known gaps](progress.md).
+The core's types contain no `IO`, so its code has no way to touch the network, the file system or
+other processes (the Lean compiler and runtime are trusted). The hygiene guard applies the same rules
+to the code the core reaches in both pinned pure Lean decoders, `jpeg2000` and `jbig2`. See
+[the design](SRC/DOC/Plan.md) and [progress, decisions and known gaps](progress.md).
 
 ## What is verified, at a glance
 
@@ -138,8 +138,8 @@ In short:
 * **Security by construction.** The argument for memory safety rests on Lean's type
   system and the core's source rules (no `unsafe`, no FFI, no `partial`, no panics or `!`
   indexing). There is no end-to-end memory safety theorem. The hygiene guard also
-  checks the code the core reaches in both pinned decoders and finds no `IO` in the core's types. Errors are values and the viewers flag repaired
-  files. A fault found while a page is interpreted or rendered (a
+  checks the code the core reaches in both pinned decoders and finds no `IO` in the core's types.
+  Errors are values and the viewers flag repaired files. A fault found while a page is interpreted or rendered (a
   malformed content stream, say) fails that page only, but opening is strict: a malformed
   object that the open or the page-tree walk reads (a page-tree node, a page dictionary, its
   `/Resources`) fails the whole file, by design.

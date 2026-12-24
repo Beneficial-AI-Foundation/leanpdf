@@ -214,13 +214,13 @@ Lean compiler and runtime, which are trusted. Three things are worth knowing abo
 * *The assertions build* (`SRC/TOOLS/asserts.sh`, tasks 29.14 and 29.14a). Release builds compile
   out the runtime's bounds assertions. This build keeps them in the C generated for this package and
   both decoders and adds the ones `lean.h` lacks for writes. The suites, the fuzzer, the hostile files
-  and a part of the corpus run on it. On macOS and in CI on Linux no assertion failed. CI on Windows has
-  not yet finished a run: it stopped at a download. Not covered: Lean's prebuilt runtime and libraries,
+  and a part of the corpus run on it. On macOS and in CI on Linux no assertion failed. In CI on
+  Windows it has not passed yet. Not covered: Lean's prebuilt runtime and libraries,
   accesses made through a closure, and string reads at a proved position.
 * *Our C* (the Tk shim, the worker's confinement, the macOS C API) runs under AddressSanitizer and
   UndefinedBehaviorSanitizer on Linux and macOS ([sanitizers.md](sanitizers.md)). They do not see
   Lean's heap. It is built with stack canaries and `_FORTIFY_SOURCE=2` (on Windows since 2026-12-24,
-  after a probe passed in CI). A failed assertion in it ends the process and does not read stdin, which
+  where the CI job `windows` passes with them). A failed assertion in it ends the process and does not read stdin, which
   in the worker is the pipe with the document's bytes (`leanpdf_assert.h`).
 
 **S3: what is proven, measured and contained.**
@@ -681,7 +681,7 @@ within the extraction run (C6), a repair path proven total and bounded that neve
 * The GUI processes are not sandboxed. The inspector is not sandboxed either.
 * On macOS only the worker's own watchdog caps its memory.
 * The sanitizers do not see Lean's heap, and there is no sanitizer run on Windows. The assertions build
-  has not finished a run in CI on Windows yet.
+  has not passed in CI on Windows yet.
 * Hostile inputs are generated, not collected; no external review, no OSS-Fuzz.
 * The images of one hostile page can take up to about 24 s, longer than the viewers' 20 s deadline, so such a
   page may end with "took too long" instead of being drawn partly.
