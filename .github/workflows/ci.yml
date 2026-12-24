@@ -120,6 +120,17 @@ jobs:
       - name: Check encrypted PDF fixtures
         run: python3 -I SRC/TEST/adversarial/encrypted/generate.py --check
 
+      # Task 29.30, M29 (1): every adversarial PDF in every view of the inspector ends with exit 0 or 1
+      # within its recorded budget, and every file and view has one. The budgets are 4 times the
+      # processor time on an Apple M5 Max; the runners are slower, hence the factor 2.
+      - name: Adversarial files in the inspector within their time budgets
+        timeout-minutes: 15
+        env:
+          LEANPDF_TIME_SCALE: "2"
+        run: |
+          python3 -I SRC/TOOLS/inspect-budgets.py --self-test
+          python3 -I SRC/TOOLS/inspect-budgets.py
+
       - name: Test the JBIG2 comparator and verify the recorded report offline
         run: |
           python3 -I -B SRC/TEST/differential/jbig2/test_pages.py
