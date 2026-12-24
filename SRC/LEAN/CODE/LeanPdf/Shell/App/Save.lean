@@ -145,13 +145,18 @@ checks and stores.
   `/QuadPoints` when it has any (rule A2 of 9.5b; the icon place from `/Rect`, task 16.2),
   else to the upper-left corner of its `/Rect`; the colour is the palette colour nearest to
   `/C` (`nearestColor`).
+* **Many marks** (task 29.8a): `marksOf`, `verify`, `normalize` and `edits` take time `n log n` in
+  the marks and annotations: comments, the file's entries and the marks read back are looked up in
+  ordered indexes built once, and results are collected in arrays. The scanning definitions they
+  replace are kept as `marksOfSpec`, `verifySpec`, `normalizeSpec` and `editsSpec`, with the
+  equalities proved (`edits_eq_spec`, …).
 -/
 
 namespace LeanPdf.Shell.App.Save
 
 open LeanPdf.Core
 open LeanPdf.Core.Raster.Geom (Pt Box)
-open LeanPdf.Shell.App.Marks (Mark Color Store)
+open LeanPdf.Shell.App.Marks (Mark Color Store firstOf firstOf_get? lookup_byKey)
 open LeanPdf.Shell.Effect (App Grant)
 
 /-! ## Dates -/
@@ -488,6 +493,19 @@ def scan (doc : Doc.Doc) (limits : Limits) : List Entry :=
 comments without an id get fresh ids after every other id, in order). -/
 def marksOf (es : List Entry) : List Mark :=
   let top := es.foldl (fun t e => max t (max e.mark.id (e.commentId.getD 0))) 0
+  let step (acc : Array Mark × Nat) (e : Entry) : Array Mark × Nat :=
+    let (ms, next) := acc
+    if e.mark.isNote || e.comment.isEmpty then (ms.push e.mark, next)
+    else
+      let (cid, next) := match e.commentId with
+        | some c => (c, next)
+        | none => (next, next + 1)
+      ((ms.push e.mark).push (e.commentMark cid), next)
+  (es.foldl step (#[], top + 1)).1.toList
+
+/-- `marksOf` with a list appended to for each entry. -/
+def marksOfSpec (es : List Entry) : List Mark :=
+  let top := es.foldl (fun t e => max t (max e.mark.id (e.commentId.getD 0))) 0
   let step (acc : List Mark × Nat) (e : Entry) : List Mark × Nat :=
     let (ms, next) := acc
     if e.mark.isNote || e.comment.isEmpty then (ms ++ [e.mark], next)
@@ -498,6 +516,18 @@ def marksOf (es : List Entry) : List Mark :=
       (ms ++ [e.mark, e.commentMark cid],
         next)
   (es.foldl step ([], top + 1)).1
+
+/-- `marksOf` is its definition with lists. -/
+theorem marksOf_eq_spec (es : List Entry) : marksOf es = marksOfSpec es := by
+  unfold marksOf marksOfSpec
+  dsimp only
+  refine (congrArg Prod.fst (List.foldl_hom (fun a : Array Mark × Nat => (a.1.toList, a.2))
+    (init := (#[], _)) ?_)).symm
+  intro a e
+  dsimp only
+  split
+  · simp
+  · cases e.commentId <;> simp
 
 /-- The `/Rect`s of the `/Text` annotations among `entries`, by mark id. -/
 private def noteRects (entries : List Entry) : Marks.Icons :=
@@ -546,10 +576,51 @@ def sameMark (pbOf : Nat → Box) (wantRects gotRects : Marks.Icons) (m got : Ma
   close (editorNums m.kind).1 (editorNums got.kind).1 &&
   (editorNums m.kind).2 == (editorNums got.kind).2
 
+/-- The marks read back by id: the first one with each id and how many have it. -/
+def gotIndex (got : List Mark) : Std.TreeMap Nat (Mark × Nat) :=
+  got.foldr (fun g t => t.insert g.id (g, ((t.get? g.id).map (·.2)).getD 0 + 1)) ∅
+
+/-- What the index holds: the first mark with the id, and their number. -/
+theorem gotIndex_get? (got : List Mark) (id : Nat) :
+    (gotIndex got).get? id = match got.filter (·.id == id) with
+      | [] => none
+      | g :: l => some (g, l.length + 1) := by
+  induction got with
+  | nil => simp [gotIndex]
+  | cons g got ih =>
+    have h : gotIndex (g :: got) = (gotIndex got).insert g.id
+      (g, (((gotIndex got).get? g.id).map (·.2)).getD 0 + 1) := rfl
+    rw [h, Std.TreeMap.get?_eq_getElem?, Std.TreeMap.getElem?_insert,
+      ← Std.TreeMap.get?_eq_getElem?, ih, List.filter_cons]
+    by_cases hg : g.id = id
+    · subst hg
+      rw [ih]
+      cases got.filter (·.id == g.id) <;> simp
+    · have h1 : compare g.id id ≠ Ordering.eq := by rw [ne_eq, Nat.compare_eq_eq]; exact hg
+      simp [h1, hg]
+
 /-- The first problem of a read-back: `got` must contain every mark of `want` (`sameMark`),
 the ones in `fresh` (the ids just written) exactly once, and none of `gone` (the ids just
 deleted). `none` when all is well. -/
 def verify (pbOf : Nat → Box) (wantRects gotRects : Marks.Icons) (want : List Mark)
+    (fresh : List Nat) (got : List Mark)
+    (gone : List Nat := []) : Option String :=
+  let byId := gotIndex got
+  let freshIds : Std.TreeSet Nat := .ofList fresh
+  (gone.findSome? fun id =>
+    if byId.contains id then some s!"deleted mark {id} is still in the written file"
+    else none) <|>
+  want.findSome? fun m =>
+    match byId.get? m.id with
+    | none => some s!"mark {m.id} is missing after the write"
+    | some (g, k) =>
+      if freshIds.contains m.id && k != 1 then
+        some s!"mark {m.id} is in the written file {k} times"
+      else if sameMark pbOf wantRects gotRects m g then none
+      else some s!"mark {m.id} reads back differently"
+
+/-- `verify` by scans of the marks read back per mark. -/
+def verifySpec (pbOf : Nat → Box) (wantRects gotRects : Marks.Icons) (want : List Mark)
     (fresh : List Nat) (got : List Mark)
     (gone : List Nat := []) : Option String :=
   (gone.findSome? fun id =>
@@ -564,6 +635,28 @@ def verify (pbOf : Nat → Box) (wantRects gotRects : Marks.Icons) (want : List 
         some s!"mark {m.id} is in the written file {found.length} times"
       else if sameMark pbOf wantRects gotRects m g then none
       else some s!"mark {m.id} reads back differently"
+
+/-- `verify` is its scanning definition. -/
+theorem verify_eq_spec (pbOf : Nat → Box) (wantRects gotRects : Marks.Icons) (want : List Mark)
+    (fresh : List Nat) (got : List Mark) (gone : List Nat) :
+    verify pbOf wantRects gotRects want fresh got gone =
+      verifySpec pbOf wantRects gotRects want fresh got gone := by
+  have hc (id : Nat) : (gotIndex got).contains id = got.any (·.id == id) := by
+    rw [Std.TreeMap.contains_eq_isSome_getElem?, ← Std.TreeMap.get?_eq_getElem?, gotIndex_get?,
+      ← Bool.not_inj_iff, List.not_any_eq_all_not]
+    cases h : got.filter (·.id == id) with
+    | nil => simpa [List.filter_eq_nil_iff] using h
+    | cons g l =>
+      have hg : g ∈ got.filter (·.id == id) := by rw [h]; exact List.mem_cons_self
+      rw [List.mem_filter] at hg
+      simpa using ⟨g, hg.1, by simpa using hg.2⟩
+  unfold verify verifySpec
+  simp only [hc, gotIndex_get?, Std.TreeSet.contains_ofList]
+  congr 1
+  funext _
+  congr 1
+  funext m
+  cases got.filter (·.id == m.id) <;> rfl
 
 /-- **The page-list check after the strict reopen** (task 22.2, finding G6): `none` when the
 reopened document `got` has the page list of `orig` — the same `(num, gen)` in the same order —
@@ -897,11 +990,27 @@ def isPrefix (pre bs : ByteArray) : Bool :=
 /-- The store as Save writes it: a comment note takes its highlight's colour (the popup
 form has none of its own). -/
 def normalize (store : Store) : List Mark :=
+  let colors := store.commentColors
+  store.marks.toList.map fun m =>
+    match colors.get? [m.page, m.id] with
+    | some c => { m with color := c }
+    | none => m
+
+/-- `normalize` by a scan of the highlights per mark, each with a scan for its comment. -/
+def normalizeSpec (store : Store) : List Mark :=
   let hs := store.marks.toList.filter (!·.isNote)
   store.marks.toList.map fun m =>
     match hs.find? fun h => h.page == m.page && ((store.commentOf h).map (·.id)) == some m.id with
     | some h => { m with color := h.color }
     | none => m
+
+/-- `normalize` is its scanning definition. -/
+theorem normalize_eq_spec (store : Store) : normalize store = normalizeSpec store := by
+  simp only [normalize, normalizeSpec, Store.commentColors_get?]
+  congr 1
+  funext m
+  cases List.find? (fun h => h.page == m.page && ((store.commentOf h).map (·.id)) == some m.id)
+    (store.marks.toList.filter (!·.isNote)) <;> rfl
 
 /-- What one save does (task 9.5g): the Core edit set, the ids it writes (added or
 superseded marks and comments) and the ids it deletes. -/
@@ -915,9 +1024,99 @@ structure Plan where
   /-- Ids deleted. -/
   gone : List Nat := []
 
+/-- A `Plan` being collected: arrays, so that adding to the end is cheap. -/
+structure PlanAcc where
+  /-- `EditSet.adds`. -/
+  adds : Array Write.Annots.Mark := #[]
+  /-- `EditSet.sups`. -/
+  sups : Array Write.Annots.SupMark := #[]
+  /-- `EditSet.removes`. -/
+  removes : Array (Nat × Nat × Nat) := #[]
+  /-- `Plan.written`. -/
+  written : Array Nat := #[]
+  /-- `Plan.gone`. -/
+  gone : Array Nat := #[]
+
+/-- The collected plan. -/
+def PlanAcc.plan (rects : Marks.Icons) (a : PlanAcc) : Plan :=
+  { rects, edits := { adds := a.adds.toList, sups := a.sups.toList, removes := a.removes.toList },
+    written := a.written.toList, gone := a.gone.toList }
+
+/-- A mark's id together with whether it is a note, as one number: what ties a mark of the store
+to an annotation of the file. -/
+def kindKey (m : Mark) : Nat := 2 * m.id + m.isNote.toNat
+
+/-- Two keys agree when the ids and the note flags do. -/
+theorem kindKey_beq (m n : Mark) :
+    (kindKey m == kindKey n) = (m.id == n.id && m.isNote == n.isNote) := by
+  rw [Bool.eq_iff_iff]
+  simp only [kindKey, beq_iff_eq, Bool.and_eq_true]
+  cases m.isNote <;> cases n.isNote <;> simp <;> omega
+
 /-- **The edits that bring the file `doc` (its entries `file`) to the store** (see the module
 doc); with `adds := false` only the changes of saved marks (the preview). -/
 def edits (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
+    (adds : Bool := true) : Except String Plan := do
+  let ms := store.marks.toList
+  let ix := store.commentIndex
+  let comments := ms.filterMap fun m => if m.isNote then none else ix.commentOf m
+  let foldedIds : Std.TreeSet Nat := .ofList (comments.map (·.id))
+  let byKind := firstOf (file.map fun e => (kindKey e.mark, e))
+  -- A preview must keep old icons under the same click targets until save.
+  let icons := store.allIcons (fun p => (pageBox doc p).getD ⟨0, 0, 612, 792⟩)
+    (if adds then ∅ else noteRects file)
+  let mut acc : PlanAcc := {}
+  for m in ms do
+    if m.isNote && foldedIds.contains m.id then continue
+    let some _ := pageBox doc m.page
+      | throw s!"mark {m.id}: page {m.page + 1} is not in the document"
+    let comment := if m.isNote then none else ix.commentOf m
+    let some c := toCore icons date m comment
+      | throw s!"mark {m.id} cannot be written (no quads or icon)"
+    let cids := (comment.map (·.id)).toList
+    match byKind.get? (kindKey m) with
+    | none =>
+      if adds then
+        acc := { acc with adds := acc.adds.push c, written := acc.written.push m.id ++ cids }
+    | some e =>
+      let fileComment := if e.comment.isEmpty then none else some (e.commentId, e.comment)
+      let wantComment := comment.map fun n => (some n.id, n.text)
+      -- A moved comment icon (task 16.2) is a change (a `/Text` note's icon, moved or not,
+      -- is compared through its `/Rect` against the layout, D26).
+      let pb := (pageBox doc m.page).getD letterBox
+      let commentIconSame := match comment with
+        | some n => close ((((e.commentMark n.id).draggedIcon pb).map boxNums).getD [])
+            (((n.draggedIcon pb).map boxNums).getD [])
+        | none => true
+      let same := if m.isEditor then e.mark.kind.same m.kind
+        else e.mark.color == m.color && e.mark.text == m.text &&
+          (if m.isNote then close ((e.noteRect.map boxNums).getD [])
+            (((icons.get? m.id).map boxNums).getD [])
+           else fileComment == wantComment && commentIconSame)
+      if !same then
+        let some ref := e.ref
+          | throw s!"mark {m.id} is stored directly in the page's /Annots and cannot be changed"
+        let sm : Write.Annots.SupMark := ⟨{ c with created := e.created }, ref, e.popup⟩
+        acc := { acc with sups := acc.sups.push sm, written := acc.written.push m.id ++ cids }
+  -- Our annotations whose mark is gone (deleted, or a comment now in its highlight).
+  let kept : Std.TreeSet Nat := .ofList
+    ((ms.filter fun m => !(m.isNote && foldedIds.contains m.id)).map kindKey)
+  let ids := store.idSet
+  for e in file do
+    if !kept.contains (kindKey e.mark) then
+      let some ref := e.ref
+        | throw s!"mark {e.mark.id} is stored directly in the page's /Annots and cannot be deleted"
+      let gone := if ids.contains e.mark.id then #[] else #[e.mark.id]
+      let goneC := match e.commentId with
+        | some c => if ids.contains c then #[] else #[c]
+        | none => #[]
+      acc := { acc with
+        removes := acc.removes ++ Write.Annots.removeMark e.mark.page ref e.popup,
+        gone := acc.gone ++ gone ++ goneC }
+  return acc.plan (comments.foldl (fun rs m => rs.erase m.id) icons)
+
+/-- `edits` by scans of the store and the file per mark, with lists appended to for each edit. -/
+def editsSpec (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
     (adds : Bool := true) : Except String Plan := do
   let ms := store.marks.toList
   let comments := ms.filterMap fun m => if m.isNote then none else store.commentOf m
@@ -979,6 +1178,103 @@ def edits (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
         gone := plan.gone ++ gone ++ goneC }
   return plan
 
+/-- A loop that keeps its state in another form, `φ` of which is the first loop's state. -/
+private theorem forIn_acc {ε α σ τ : Type} (φ : τ → σ) (f : α → σ → Except ε (ForInStep σ))
+    (g : α → τ → Except ε (ForInStep τ))
+    (h : ∀ a t, f a (φ t) = (g a t).map fun
+      | .yield t => .yield (φ t)
+      | .done t => .done (φ t)) (l : List α) (t : τ) :
+    forIn l (φ t) f = (forIn l t g).map φ := by
+  induction l generalizing t with
+  | nil => rfl
+  | cons a l ih =>
+    rw [List.forIn_cons, List.forIn_cons, h]
+    rcases g a t with e | (t | t)
+    · rfl
+    · rfl
+    · exact ih t
+
+/-- Two loops in a row that keep their state in another form (`forIn_acc`). -/
+private theorem forIn_acc₂ {ε α β σ τ : Type} (φ : τ → σ) {f₁ : α → σ → Except ε (ForInStep σ)}
+    {g₁ : α → τ → Except ε (ForInStep τ)} {f₂ : β → σ → Except ε (ForInStep σ)}
+    {g₂ : β → τ → Except ε (ForInStep τ)} (l₁ : List α) (l₂ : List β) (t : τ)
+    (h₁ : ∀ a t, f₁ a (φ t) = (g₁ a t).map fun
+      | .yield t => .yield (φ t)
+      | .done t => .done (φ t))
+    (h₂ : ∀ a t, f₂ a (φ t) = (g₂ a t).map fun
+      | .yield t => .yield (φ t)
+      | .done t => .done (φ t)) :
+    (forIn l₁ t g₁ >>= fun a => forIn l₂ a g₂ >>= fun b => pure (φ b)) =
+      (forIn l₁ (φ t) f₁ >>= fun a => forIn l₂ a f₂ >>= fun b => pure b) := by
+  rw [forIn_acc φ f₁ g₁ h₁]
+  cases forIn l₁ t g₁ with
+  | error => rfl
+  | ok a =>
+    have h : (forIn l₂ a g₂ >>= fun b => pure (φ b)) =
+        (forIn l₂ (φ a) f₂ >>= fun b => pure b) := by
+      rw [forIn_acc φ f₂ g₂ h₂]
+      cases forIn l₂ a g₂ <;> rfl
+    exact h
+
+/-- **`edits` is its scanning definition**, errors included. -/
+theorem edits_eq_spec (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
+    (adds : Bool) : edits doc file store date adds = editsSpec doc file store date adds := by
+  unfold edits editsSpec
+  dsimp only
+  rw [Store.commentIndex_commentOf]
+  have hfold (ms : List Mark) (id : Nat) : (Std.TreeSet.ofList (ms.map (·.id))).contains id =
+      ms.any (·.id == id) := by
+    rw [Std.TreeSet.contains_ofList, Bool.eq_iff_iff]; simp
+  have hfile (m : Mark) : (firstOf (file.map fun e => (kindKey e.mark, e))).get? (kindKey m) =
+      file.find? fun e => e.mark.id == m.id && e.mark.isNote == m.isNote := by
+    rw [firstOf_get?, lookup_byKey fun e : Entry => kindKey e.mark]
+    simp only [kindKey_beq]
+  have hids (id : Nat) : store.idSet.contains id = store.marks.toList.any (·.id == id) := hfold _ id
+  simp only [hfold, hfile, hids]
+  generalize store.allIcons _ _ = icons
+  generalize store.marks.toList.filterMap (fun m => if m.isNote then none else store.commentOf m)
+    = comments
+  have hkept (e : Entry) : (Std.TreeSet.ofList ((store.marks.toList.filter fun m =>
+        !(m.isNote && comments.any (·.id == m.id))).map kindKey)).contains (kindKey e.mark) =
+      store.marks.toList.any fun m => m.id == e.mark.id && m.isNote == e.mark.isNote &&
+        !(m.isNote && comments.any (·.id == m.id)) := by
+    rw [Std.TreeSet.contains_ofList, List.contains_eq_any_beq, List.any_map, List.any_filter]
+    congr 1
+    funext m
+    simp only [Function.comp, BEq.comm (a := kindKey e.mark), kindKey_beq]
+    exact Bool.and_comm _ _
+  simp only [hkept]
+  refine forIn_acc₂ (PlanAcc.plan (comments.foldl (fun rs m => rs.erase m.id) icons)) _ _ {} ?_ ?_
+  · intro m t
+    by_cases hm : (m.isNote && comments.any (·.id == m.id)) = true
+    · simp only [hm, ↓reduceIte]; rfl
+    · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+      cases pageBox doc m.page with
+      | none => rfl
+      | some pb =>
+        dsimp only
+        cases toCore icons date m (if m.isNote = true then none else store.commentOf m) with
+        | none => rfl
+        | some c =>
+          dsimp only
+          cases file.find? (fun e => e.mark.id == m.id && e.mark.isNote == m.isNote) with
+          | none => cases adds <;> simp [PlanAcc.plan, Except.map, pure, Except.pure]
+          | some e =>
+            dsimp only
+            generalize (!if m.isEditor = true then _ else _) = changed
+            cases changed
+            · rfl
+            · cases e.ref with
+              | none => rfl
+              | some r => simp [PlanAcc.plan, Except.map, pure, Except.pure]
+  · intro e t
+    split
+    · cases e.ref with
+      | none => rfl
+      | some r =>
+        simp only [PlanAcc.plan, Except.map, pure, Except.pure]
+        cases e.commentId <;> simp <;> (repeat' split) <;> simp
+    · rfl
 /-- Whether an edit set changes nothing. -/
 def Plan.isEmpty (p : Plan) : Bool :=
   p.edits.adds.isEmpty && p.edits.sups.isEmpty && p.edits.removes.isEmpty

@@ -2838,7 +2838,8 @@ file and drawn by the renderer from their appearance streams (task 9.5c; after a
 the preview `State.view`, task 9.5g). A comment's icon is a canvas item (`drawMarks`): the
 popup form written for it has no appearance of its own. -/
 def drawnMarks (s : State) (p : Nat) : List Marks.Mark :=
-  (visibleMarks s p).filter (!s.marks.isSaved ·.id)
+  let saved := s.marks.savedSet
+  (visibleMarks s p).filter (!saved.contains ·.id)
 
 /-- Whether the renderer can paint a saved free text (task 9.r5): its appearance stream uses
 the non-embedded standard-14 Helvetica (rule A13), which the renderer paints only with a
@@ -3037,18 +3038,20 @@ icons (`drawNote`, tag `note` and `mID`; a saved note's icon is drawn by the ren
 comment's by the viewer), the dashed quads a note is anchored to and its leader line, and the
 outline of the selected mark (tag `marksel`). Highlight fills are pixels (`showPhoto`). The
 dashed lines of all notes come first: an icon at the end of its text can lie on the text
-another note is anchored to (D28 (4)), whose lines must not cross it. -/
+another note is anchored to (D28 (4)), whose lines must not cross it. Which marks are saved and
+which notes are comments is looked up once for all marks (`Marks.Store.markFacts`, task 29.8a). -/
 def drawMarks (s : State) (sl : Slot) : App Unit := do
   let bx := sl.vp.box
   let icons := s.marks.screenIcons bx sl.place.page
   let ms := visibleMarks s sl.place.page
+  let facts := s.marks.markFacts
   for m in ms do
     if m.isNote then drawNote sl m (icons.get? m.id) s!"mark m{m.id}" false
   for m in ms do
     let tags := s!"mark m{m.id}"
-    if m.isNote && (!s.marks.isSaved m.id || s.marks.isComment m) then
+    if m.isNote && (!facts.isSaved m.id || facts.isComment m) then
       if let some ib := icons.get? m.id then drawNoteIcon sl ib m.color tags
-    if (!s.marks.isSaved m.id || (m.isFreeText && !s.paintsHelvetica)) &&
+    if (!facts.isSaved m.id || (m.isFreeText && !s.paintsHelvetica)) &&
         (s.ftEdit.bind (·.id)) != some m.id then
       drawEditorMark s sl m tags
     if s.markSel == some m.id then
