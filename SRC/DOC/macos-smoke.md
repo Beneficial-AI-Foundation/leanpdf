@@ -155,6 +155,7 @@ last_ms policy visible-windows cursor doc-title`, `enabled:CMD`, `radio:CMD`, `l
 | 10.8 tools | ported | tool states (in 1h, 1j''') |
 | 12.5 honest | partly | hidden characters on copy (1d), the revision-retention note (1j'); the identity line in full screen is skipped (needs a window on screen) |
 | 29.9 opening, 29.10 saving | ported (`29.12b opening`, `29.12b saving`) | an open and a save whose worker stalls: the window goes on, the message at the deadline, the file unchanged, the marks kept; another file while the first stalls; close and quit during a save; a save, an edit, a save; every main-thread block below 1 s |
+| 29.11 full page | ported | a page with 4,090 annotations of another program: six marks are added and saved, the seventh is refused with the message |
 | 12.2c worker | ported | pages, text and links through the confined worker; a stalled render ends at the deadline with its message (29.12b) |
 | (M11) dark mode | new | paper stays white, the canvas darkens, the selection keeps its accent tint |
 | (M11) Retina | new | backing scale 2 → 1 → 2: render key follows the pixels, zoom and page size in points stay |

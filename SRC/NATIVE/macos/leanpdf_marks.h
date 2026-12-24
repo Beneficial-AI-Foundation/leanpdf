@@ -348,6 +348,8 @@ int leanpdf_marks_note_glyph(leanpdf_note_glyph *out);
 void leanpdf_free_note_glyph(leanpdf_note_glyph *g);
 
 /* ---- Edits (each one undo step; 0 on success, -1 with *error) ------------------------ */
+/* An add fails with "... not added: page N would hold ..." when the page, with the annotations of
+   other programs, would go over the 4096 that Save writes (task 29.11). */
 
 /** Highlight over `quads` in palette colour `color`; `*id` the new mark (may be NULL). */
 int leanpdf_marks_add_highlight(leanpdf_marks *m, size_t page, int color, const leanpdf_box *quads,
@@ -491,7 +493,8 @@ void leanpdf_free_marks_bytes(leanpdf_marks_bytes *b);
 
 /** Import XFDF `bytes` (bounded reader: no DTDs or entities, limits on size, depth, nodes,
     marks; pages checked against the document). Marks already present are not added again.
-    0 on success, -1 with *error when the file is refused (the store is unchanged). */
+    0 on success, -1 with *error when the file is refused, also when one page has no room for its
+    marks ("nothing imported: page N would hold ..."); the store is then unchanged. */
 int leanpdf_marks_xfdf_import(leanpdf_marks *m, const uint8_t *bytes, size_t len,
                               leanpdf_xfdf_import *out, char **error);
 
