@@ -418,3 +418,30 @@ jobs:
       # it fails if a page was rendered in the viewer's own process or the worker stopped.
       - name: Viewer smoke through the confined worker
         run: SMOKE_WORKER=1 SRC/TOOLS/viewer-smoke-windows.sh "$STAGE/bin"
+
+      # Tasks 29.25 and 29.13c (SRC/TOOLS/viewer-boundary-windows.sh), each a step of its own that also
+      # runs after a failure above.
+      - name: The release viewer opens nothing without a worker
+        if: ${{ !cancelled() && env.STAGE != '' }}
+        timeout-minutes: 10
+        run: SRC/TOOLS/viewer-boundary-windows.sh "$STAGE/bin" no-worker
+
+      - name: A stalled save ends at its deadline and leaves the file
+        if: ${{ !cancelled() && env.STAGE != '' }}
+        timeout-minutes: 10
+        run: SRC/TOOLS/viewer-boundary-windows.sh "$STAGE/bin" saving
+
+      # The folder Tk was built for is on this machine, with the real scripts in it. It is moved aside, so
+      # that the test can plant its own in that place, and put back (the cache is saved after the job).
+      - name: Scripts planted in the folder Tk was built for do not run
+        if: ${{ !cancelled() && env.STAGE != '' }}
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          p="$(cygpath -u "$TCLTK_PREFIX")"
+          mv "$p" "$p.aside"
+          rc=0
+          REQUIRE_PREFIX=1 SRC/TOOLS/viewer-boundary-windows.sh "$STAGE/bin" prefix "$p.aside/bin/wish90.exe" || rc=$?
+          [ ! -e "$p" ] || { echo "::error::$p was not removed"; rm -rf "$p"; rc=1; }
+          mv "$p.aside" "$p"
+          exit "$rc"
