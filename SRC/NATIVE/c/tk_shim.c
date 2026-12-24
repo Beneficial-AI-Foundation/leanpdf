@@ -55,7 +55,12 @@
 #include <fcntl.h>
 #include <unistd.h>
 #else
+#include <io.h>
 #include <wchar.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #endif
 
 #if TK_MAJOR_VERSION < 9
@@ -203,10 +208,32 @@ static void keep_descriptors(void) {
  * TCL_LIBRARY and TK_LIBRARY. The shim finds that folder from the program's own path and sets the
  * two itself, to the launcher's values: Tcl would find `lib` by itself, but only after the folder
  * it was built for, and `Run.Tk.openerEnv` recognises the archive by them. Without such a folder (a
- * build from source) Tcl uses the one it was built for. On Windows Tcl finds `lib` by itself. */
+ * build from source) Tcl uses the one it was built for.
+ *
+ * On Windows the same (task 29.13c; read in the sources of Tcl/Tk 9.0.4). Tcl looks for `init.tcl` in
+ * TCL_LIBRARY, then in `lib` beside the folder of its DLL (`tclDefaultLibrary`, tclWinInit.c), and not
+ * in the folder it was built for. Tk looks for `tk.tcl` in TK_LIBRARY, then in the folder it was
+ * built for (`::tk::pkgconfig get scriptdir,runtime`, auto.tcl), and only then beside the program. For
+ * the packaged viewer that is C:/spb/tcltk/lib/tk9.0, a folder that any user of the PC may be able to
+ * make. */
 #ifdef _WIN32
+static void set_library(const wchar_t *variable, const wchar_t *root, const wchar_t *folder,
+                        const wchar_t *script) {
+  wchar_t dir[4096], file[4200];
+  size_t n = wcslen(root), f = wcslen(folder), k = wcslen(script);
+  if (n + f >= 4096 || n + f + k >= 4200) return;
+  wmemcpy(dir, root, n);
+  wmemcpy(dir + n, folder, f + 1);
+  wmemcpy(file, dir, n + f);
+  wmemcpy(file + n + f, script, k + 1);
+  if (_waccess(file, 4) != 0) return; /* 4: may be read */
+  for (wchar_t *p = dir; *p != 0; p++)
+    if (*p == L'\\') *p = L'/'; /* as Tcl writes paths */
+  (void)_wputenv_s(variable, dir);
+}
+
 static void drop_tcl_variables(const char *exe) {
-  (void)exe;
+  (void)exe; /* asked from Windows below, in UTF-16 */
   if (_wenviron == NULL) (void)_wgetenv(L"PATH"); /* fills _wenviron in a program with `main` */
   for (int i = 0; _wenviron != NULL && _wenviron[i] != NULL;) {
     const wchar_t *entry = _wenviron[i];
@@ -225,6 +252,17 @@ static void drop_tcl_variables(const char *exe) {
     }
     i++;
   }
+  /* ROOT\bin\viewer.exe: the folder ROOT */
+  wchar_t root[4096];
+  DWORD len = GetModuleFileNameW(NULL, root, 4096);
+  if (len == 0 || len >= 4096) return;
+  for (int up = 0; up < 2; up++) {
+    wchar_t *slash = wcsrchr(root, L'\\');
+    if (slash == NULL) return;
+    *slash = 0;
+  }
+  set_library(L"TCL_LIBRARY", root, L"\\lib\\tcl" TCL_VERSION, L"\\init.tcl");
+  set_library(L"TK_LIBRARY", root, L"\\lib\\tk" TK_VERSION, L"\\tk.tcl");
 }
 #else
 extern char **environ;
@@ -477,10 +515,6 @@ LEAN_EXPORT lean_obj_res leanpdf_tk_quit(void) {
  * emulated x64, so the process's machine comes from `GetProcessInformation
  * (ProcessMachineTypeInfo)`. False off Windows and when Windows cannot tell. */
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
 LEAN_EXPORT lean_obj_res leanpdf_tk_x64_on_arm64(void) {
   USHORT pm = 0, nm = 0;
   int on = 0;

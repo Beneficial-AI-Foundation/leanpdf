@@ -6,11 +6,11 @@ name: Windows
 # Task 20.2: build the library and the default executables, and run the inspector on a golden
 # PDF. Task 20.3: build and run the test suites and the fuzz smoke (task 20.5: every suite,
 # none skipped). Task 20.4: the worker's confinement (MSYS2 CLANG64 for its C object) and its
-# probes.
+# probes. Task 29.24: also after a merge to main, as ci.yml.
 on:
   pull_request:
   push:
-    branches: ['ci-scratch/**']
+    branches: [main, 'ci-scratch/**']
 
 # Cancel superseded runs for the same ref.
 concurrency:
@@ -158,11 +158,11 @@ jobs:
       # suite runs (task 20.5 emptied the skip list; `worker-stop` uses the portable
       # `worker-fake` that `lake build tests` builds).
       #
-      # LEANPDF_TIME_SCALE=2: the adversarial suite's wall-clock bounds (2 s per call, 5 s per
-      # file; SRC/LEAN/TEST/Tests/Adversarial.lean) doubled, the existing knob for slower
-      # machines (the release build uses 3). Measured: xobject-fanout.pdf's one interpret call
-      # took 2288 ms on windows-latest (run 49549308941) and 1288 ms on ubuntu-latest CI (`build` job)
-      # (run 49436176843); a termination bound, not a correctness check.
+      # LEANPDF_TIME_SCALE=2: the factor on the suites' wall-clock budgets, which were set on Linux.
+      # Measured (task 29.25) from the CI logs of 2026-12-24, on the 73 calls of the adversarial suite
+      # that take 50 ms or more on ubuntu-latest: windows-latest took 0.95 times as long in the median
+      # and 1.83 times at most (`long-stroked-text.pdf`, text). So 2, the next whole number; in a later run of
+      # that day no call used more than a third of its budget. Compare again when a budget fails here only.
       - name: Tests
         timeout-minutes: 30
         env:
@@ -184,6 +184,92 @@ jobs:
       - name: Fuzz smoke
         timeout-minutes: 30
         run: SRC/TOOLS/fuzz.sh
+
+      # Task 29.25: which of the hardening flags of our C link with Lean's libraries here, and whether a
+      # worker built with them still passes its probes. It changes nothing in the build. Last in the job.
+      - name: Hardening flags for our C (probe)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: SRC/TOOLS/harden-probe-windows.sh
+
+  # Task 29.25: the assertions build (SRC/TOOLS/asserts.sh, as the job `asserts` of ci.yml on Linux):
+  # every suite, the fuzz smoke, the hostile files and the pinned corpus with the asserts of the generated
+  # C live. The fuzzer's long profile is left to nightly.yml. A job of its own, with its own workspace.
+  windows-asserts:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2 (`.gitattributes` keeps every file byte for byte).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      # As in the `windows` job (unzip shim, cygpath for PATH and GITHUB_PATH).
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          PATH="$shim:$PATH" sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
+
+      # msys2/setup-msys2 v2.34.0
+      - name: Set up MSYS2 (CLANG64) for the worker's C object
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: CLANG64
+          update: false
+          install: >-
+            mingw-w64-clang-x86_64-clang
+
+      - name: Locate the CLANG64 environment
+        run: |
+          set -euo pipefail
+          env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
+          echo "LEANPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          "$(cygpath -u "$env_w")/bin/clang.exe" --version
+
+      # The pinned subset (SRC/TOOLS/corpus/pinned.txt), as in ci.yml. actions/cache v4.2.0.
+      - name: Cache pinned corpus files
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
+
+      - name: Fetch and verify the pinned corpus subset
+        run: python -I SRC/TOOLS/corpus/pinned.py --fetch
+
+      - name: Build with live assertions and run everything but the long fuzz profile on it
+        run: SRC/TOOLS/asserts.sh --smoke --work "$RUNNER_TEMP/asserts-ws"
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-asserts
+          path: |
+            ${{ runner.temp }}/asserts-ws/summary.txt
+            ${{ runner.temp }}/asserts-ws/logs/
+          if-no-files-found: warn
+          retention-days: 30
 
   # Task 20.6 (ledger Decisions 2026-12-15 (20.1) (c), (d)): the Tk viewer on Windows. Builds the
   # pinned Tcl/Tk 9.0.4 under MSYS2 CLANG64, links `viewer` and `viewer-test` against it and
@@ -418,3 +504,30 @@ jobs:
       # it fails if a page was rendered in the viewer's own process or the worker stopped.
       - name: Viewer smoke through the confined worker
         run: SMOKE_WORKER=1 SRC/TOOLS/viewer-smoke-windows.sh "$STAGE/bin"
+
+      # Tasks 29.25 and 29.13c (SRC/TOOLS/viewer-boundary-windows.sh), each a step of its own that also
+      # runs after a failure above.
+      - name: The release viewer opens nothing without a worker
+        if: ${{ !cancelled() && env.STAGE != '' }}
+        timeout-minutes: 10
+        run: SRC/TOOLS/viewer-boundary-windows.sh "$STAGE/bin" no-worker
+
+      - name: A stalled save ends at its deadline and leaves the file
+        if: ${{ !cancelled() && env.STAGE != '' }}
+        timeout-minutes: 10
+        run: SRC/TOOLS/viewer-boundary-windows.sh "$STAGE/bin" saving
+
+      # The folder Tk was built for is on this machine, with the real scripts in it. It is moved aside, so
+      # that the test can plant its own in that place, and put back (the cache is saved after the job).
+      - name: Scripts planted in the folder Tk was built for do not run
+        if: ${{ !cancelled() && env.STAGE != '' }}
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          p="$(cygpath -u "$TCLTK_PREFIX")"
+          mv "$p" "$p.aside"
+          rc=0
+          REQUIRE_PREFIX=1 SRC/TOOLS/viewer-boundary-windows.sh "$STAGE/bin" prefix "$p.aside/bin/wish90.exe" || rc=$?
+          [ ! -e "$p" ] || { echo "::error::$p was not removed"; rm -rf "$p"; rc=1; }
+          mv "$p.aside" "$p"
+          exit "$rc"

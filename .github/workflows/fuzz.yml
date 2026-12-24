@@ -2,7 +2,8 @@ name: Fuzz (nightly)
 
 # Task 29.16. The CI of a pull request runs the smoke and the long profile with fixed seeds, so that a
 # failure there comes from the change. This run looks for new inputs: a new seed each night, and ten
-# minutes for each of the nine targets (SRC/TOOLS/fuzz.sh). A failure prints the arguments that
+# minutes for each of the nine targets (SRC/TOOLS/fuzz.sh), on Linux, macOS and Windows (task 29.24: the
+# pull requests run the long profile on Linux only). A failure prints the arguments that
 # repeat its one case on the same commit.
 on:
   schedule:
@@ -25,9 +26,16 @@ concurrency:
 
 jobs:
   fuzz:
-    runs-on: ubuntu-24.04
-    # Nine targets, four side by side: 30 minutes at 600 s each, and the build.
-    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash   # Git Bash on Windows
+    # Nine targets, three or four side by side: 30 minutes at 600 s each, and the build.
+    timeout-minutes: 90
     env:
       # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
       ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
@@ -45,18 +53,36 @@ jobs:
           key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
 
       - name: Install elan and the pinned toolchain
+        if: runner.os != 'Windows'
         run: |
           curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
+
+      # As in windows.yml (unzip shim, cygpath for PATH and GITHUB_PATH).
+      - name: Install elan and the pinned toolchain (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          PATH="$shim:$PATH" sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
 
       - name: Fuzz every target with tonight's seed
         run: |
           seed="${SEED:-$(date -u +%Y%m%d)}"
           case "$seed$SECONDS_EACH" in *[!0-9]*) echo "seed and seconds must be numbers" >&2; exit 2 ;; esac
           FUZZ_LONG_SECONDS="$SECONDS_EACH" FUZZ_LONG_TARGET_SECONDS="$SECONDS_EACH" \
-            SRC/TOOLS/fuzz.sh long --jobs 4 --logs "$RUNNER_TEMP/fuzz" --seed "$seed" \
+            SRC/TOOLS/fuzz.sh long --jobs ${{ runner.os == 'macOS' && 3 || 4 }} --logs "$RUNNER_TEMP/fuzz" --seed "$seed" \
             --dump-failures "$RUNNER_TEMP/fuzz/inputs"
 
       # actions/upload-artifact v4.6.2
@@ -64,7 +90,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: fuzz
+          name: fuzz-${{ runner.os }}
           path: ${{ runner.temp }}/fuzz/
           if-no-files-found: warn
           retention-days: 30
