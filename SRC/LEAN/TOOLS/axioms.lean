@@ -26,6 +26,8 @@ import LeanPdf.Shell.App.Toolbar
 import LeanPdf.Shell.Ffi.Sidebar
 import LeanPdf.Shell.Views.Objects
 import LeanPdf.Shell.Views.Pages
+import LeanPdf.Shell.Views.Raster
+import LeanPdf.Shell.Views.Text
 import LeanPdf.Shell.App.Budget
 import LeanPdf.Shell.Worker.Serve
 import LeanPdf.Shell.Worker.Protocol
@@ -1547,6 +1549,17 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Core.Doc.Nav.isLinkAnnot_eq
 #print axioms LeanPdf.Core.Doc.Nav.pageLinkCount_eq
 #print axioms LeanPdf.Shell.Views.Pages.rows_eq_spec
+-- Task 29.31: the root of the destinations tree and the pages by number are kept in the cache; the
+-- `text` and `raster` views share one call window between the pages.
+#print axioms LeanPdf.Core.Doc.Nav.DestsCache.lookup_fst
+#print axioms LeanPdf.Core.Doc.Nav.pageIdx_get
+#print axioms LeanPdf.Core.Doc.Nav.DestsCache.pageIndex_eq
+#print axioms LeanPdf.Core.Doc.Nav.explicitDestC_eq
+#print axioms LeanPdf.Core.Doc.Nav.namedTargetC_eq
+#print axioms LeanPdf.Core.Doc.Nav.namedValueC_eq
+#print axioms LeanPdf.Core.Doc.Nav.resolveDestC_eq
+#print axioms LeanPdf.Shell.Views.Text.extractAll_eq
+#print axioms LeanPdf.Shell.Views.Raster.renderDoc_withWindow
 -- Task 13.29: content tokenizer resumes after the depth limit.
 #print axioms LeanPdf.Core.Content.Ops.runK_ops_le
 #print axioms LeanPdf.Core.Content.Ops.runK_ops_le_max

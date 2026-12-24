@@ -38,7 +38,8 @@ counted in a `warnings` field (where the result has one), never an `Error`.
   dropped, and the walk stops at the first match. Name keys compare as raw bytes (§7.9.6);
   name-tree keys may also be names (lenient). Several lookups in one call (`pageLinks`,
   `outline`; task 13.33 also `Api.pageAnnotations` through `filterMapSt`) share a node cache (`treeLookupC`, `NameCache`, task 13.31): the same walk, but each node's `/Limits`,
-  `/Kids` and an ordered index of its entries are read once per call, not once per lookup.
+  `/Kids` and an ordered index of its entries are read once per call, not once per lookup. The
+  tree's root (`destsRoot`) is kept with them (`DestsCache`, task 29.31).
 * N4. **Destinations** (§12.3.2). An explicit destination `[page /Fit …]` keeps its page
   reference (or integer page index, which some producers write) as data and resolves it to a
   page index of the document when it is one of its pages (`pageIndex`); otherwise the index
@@ -82,8 +83,12 @@ costs at most `objectCount · (objectCount + c)` fetches in the worst case (an u
 adversarial name tree); with valid `/Limits` a lookup fetches the kids of the nodes on one
 root-to-leaf path only (each kid is fetched to read its `/Limits`). Within one `pageLinks` (or
 `outline`) call the node cache reads each node once, and a lookup costs `O(log n)` per node it walks
-(`n` links into a flat tree of `n` entries: `O(n log n)`, not `O(n²)`). The visited tests of
-both walks use a `VSet` (`O(log n)`). `pageIndex` is linear in the page count.
+(`n` links into a flat tree of `n` entries: `O(n log n)`, not `O(n²)`). The call also reads the
+tree's root once, whatever the shape of `/Names` (task 29.31). A lookup still passes over every leaf
+before its own to read its `/Limits` from the cache, so `n` lookups in `m` sibling leaves take
+`n · m / 2` steps. The visited tests of both walks use a `VSet` (`O(log n)`). `pageIndex` is linear
+in the page count; a call that resolves more than `maxPageScans` destinations uses `pageIdx`
+instead (`O(log n)` each).
 
 ## Theorems
 
@@ -99,6 +104,8 @@ both walks use a `VSet` (`O(log n)`). `pageIndex` is linear in the page count.
 * `treeLookupC_eq` (the cached lookup is `treeLookup`, for every cache; via `lookupLoop_eq`,
   `nodeStep_kids`, `nodeStep_first`, `entIdx_get`), `namedValueC_eq`, `resolveDestC_eq`,
   `resolveActionC_eq`, `targetOfC_eq`, `linkOfC_eq`, `pageLinks_eq` (task 13.31);
+  `DestsCache.lookup_fst` (the root kept in the cache is `destsRoot`), `pageIdx_get`,
+  `DestsCache.pageIndex_eq`, `explicitDestC_eq`, `namedTargetC_eq` (task 29.31);
   `isLinkAnnot_eq`, `pageLinkCount_eq` (the number of a page's links without their targets, task
   29.30);
   `outlineLoopC_eq` (the outline walk with the cache is `outlineLoop`), `outline_target`
@@ -988,10 +995,158 @@ def targetOf (doc : Doc) (limits : Limits) (nd : Dict) : Target doc.pages.size :
     | some a => resolveAction doc limits a
     | none => .none
 
-/-! ### Destinations through the name-tree cache (task 13.31) -/
+/-! ### Destinations through the name-tree cache (tasks 13.31, 29.31) -/
 
-/-- The node cache of the document's `/Names /Dests` tree. -/
-abbrev DestsCache (doc : Doc) (limits : Limits) : Type := NameCache doc limits (destsRoot doc limits)
+/-- Folding into an index keeps the first element of each key. -/
+private theorem firstIdx_fold_get {α : Type} (key : α → Nat) (num : Nat) :
+    ∀ (l : List α) (m : Std.TreeMap Nat α compare),
+      (l.foldl (fun m i => m.insertIfNew (key i) i) m)[num]? =
+        (match m[num]? with
+          | some v => some v
+          | none => l.find? fun i => key i == num)
+  | [], m => by cases h : m[num]? <;> simp [h]
+  | i :: rest, m => by
+      simp only [List.foldl_cons]
+      rw [firstIdx_fold_get key num rest, Std.TreeMap.getElem?_insertIfNew]
+      by_cases hk : key i = num
+      · subst hk
+        cases hm : m[key i]? with
+        | some v0 =>
+          have hmem : key i ∈ m := by
+            have h1 : (m[key i]?).isSome = true := by simp [hm]
+            rw [Std.TreeMap.isSome_getElem?_eq_contains] at h1
+            exact Std.TreeMap.contains_iff_mem.mp h1
+          simp [hmem]
+        | none =>
+          have hmem : ¬ key i ∈ m := by
+            intro hin
+            have h1 := Std.TreeMap.contains_iff_mem.mpr hin
+            rw [← Std.TreeMap.isSome_getElem?_eq_contains] at h1
+            simp [hm] at h1
+          simp [hmem]
+      · have hc : ¬ compare (key i) num = Ordering.eq := fun h => hk (by simpa using h)
+        have hb : (key i == num) = false := by simpa using hk
+        simp [hc, hb]
+
+/-- The pages by object number, the first page of a number if there are several. -/
+def pageIdx (pages : Array Page) : Std.TreeMap Nat (Fin pages.size) compare :=
+  (List.finRange pages.size).foldl (fun m i => m.insertIfNew pages[i].num i) ∅
+
+/-- **The page index finds what the scan `pageIndex` finds**, for every array of pages. -/
+theorem pageIdx_get (pages : Array Page) (num : Nat) :
+    (pageIdx pages)[num]? = pageIndex pages num := by
+  unfold pageIdx pageIndex
+  rw [firstIdx_fold_get (fun i : Fin pages.size => pages[i].num)]
+  simp only [Std.TreeMap.getElem?_emptyc]
+  cases h : pages.findFinIdx? (fun p => p.num == num) with
+  | none =>
+    rw [Array.findFinIdx?_eq_none_iff] at h
+    rw [List.find?_eq_none]
+    exact fun i _ => h _ (Array.getElem_mem i.2)
+  | some i =>
+    rw [Array.findFinIdx?_eq_some_iff] at h
+    rw [List.find?_eq_some_iff_getElem]
+    refine ⟨h.1, i.1, by simp, by simp, fun j hj => ?_⟩
+    have h2 := h.2 ⟨j, Nat.lt_trans hj i.2⟩ hj
+    simpa using h2
+
+/-- The most destinations of one call whose page is found by a scan of the pages. A call that
+resolves more builds `pageIdx`, which costs as much as some hundred scans: a call for one link must not
+pay for it. -/
+def maxPageScans : Nat := 64
+
+/-- What the lookups of one call share: the root of the document's `/Names /Dests` tree (read on
+first use, task 29.31: a tree that is a direct dictionary in an indirect `/Names` was read again at
+every lookup, 24.8 s for 8,192 outline items), the tree's node cache, and the pages by object
+number. -/
+structure DestsCache (doc : Doc) (limits : Limits) where
+  /-- The root of the tree. -/
+  root : Thunk PdfObject
+  /-- It is `destsRoot`. -/
+  hroot : root.get = destsRoot doc limits
+  /-- The nodes read so far. -/
+  tree : NameCache doc limits root.get
+  /-- The pages by object number. -/
+  pages : Thunk (Std.TreeMap Nat (Fin doc.pages.size) compare)
+  /-- They are `pageIdx`. -/
+  hpages : pages.get = pageIdx doc.pages
+  /-- How many destinations were resolved (`maxPageScans`). -/
+  used : Nat
+
+/-- The empty cache: nothing is read yet. -/
+def DestsCache.empty {doc : Doc} {limits : Limits} : DestsCache doc limits :=
+  ⟨Thunk.mk fun _ => destsRoot doc limits, thunk_get_mk _, NameCache.empty,
+    Thunk.mk fun _ => pageIdx doc.pages, thunk_get_mk _, 0⟩
+
+/-- Look key `s` up in the name tree (`DestsCache.lookup_fst`). -/
+def DestsCache.lookup {doc : Doc} {limits : Limits} (c : DestsCache doc limits) (s : List UInt8) :
+    Option PdfObject × DestsCache doc limits :=
+  match c with
+  | ⟨root, hroot, tree, pages, hpages, used⟩ =>
+    match treeLookupC doc limits root.get tree s with
+    | (r, tree) => (r, ⟨root, hroot, tree, pages, hpages, used⟩)
+
+/-- **The cached lookup is the tree lookup from `destsRoot`**, for every cache. -/
+theorem DestsCache.lookup_fst {doc : Doc} {limits : Limits} (c : DestsCache doc limits)
+    (s : List UInt8) :
+    (c.lookup s).1 = treeLookup doc limits nameTree (destsRoot doc limits) s := by
+  rw [← c.hroot]
+  exact treeLookupC_eq doc limits _ c.tree s
+
+/-- Count one more destination. -/
+def DestsCache.tick {doc : Doc} {limits : Limits} (c : DestsCache doc limits) :
+    DestsCache doc limits :=
+  { c with used := c.used + 1 }
+
+/-- The page with object number `num`: a scan for the first `maxPageScans` destinations of a call,
+then the index (`DestsCache.pageIndex_eq`). -/
+def DestsCache.pageIndex {doc : Doc} {limits : Limits} (c : DestsCache doc limits) (num : Nat) :
+    Option (Fin doc.pages.size) :=
+  if c.used ≤ maxPageScans then Nav.pageIndex doc.pages num else c.pages.get[num]?
+
+/-- **The cache finds the page of the scan**, for every cache. -/
+theorem DestsCache.pageIndex_eq {doc : Doc} {limits : Limits} (c : DestsCache doc limits)
+    (num : Nat) : c.pageIndex num = Nav.pageIndex doc.pages num := by
+  unfold DestsCache.pageIndex
+  split
+  · rfl
+  · rw [c.hpages, pageIdx_get]
+
+/-- `explicitDest` through the cache `c` (`explicitDestC_eq`). -/
+def explicitDestC (doc : Doc) {limits : Limits} (c : DestsCache doc limits)
+    (name : Option (List UInt8)) : List PdfObject → Option (Dest doc.pages.size)
+  | .ref n g :: rest => some ⟨name, .ref n g, c.pageIndex n, fitOf rest⟩
+  | xs => explicitDest doc name xs
+
+/-- **`explicitDestC` is `explicitDest`**, for every cache. -/
+theorem explicitDestC_eq (doc : Doc) {limits : Limits} (c : DestsCache doc limits)
+    (name : Option (List UInt8)) (xs : List PdfObject) :
+    explicitDestC doc c name xs = explicitDest doc name xs := by
+  unfold explicitDestC
+  split
+  · rw [c.pageIndex_eq]; rfl
+  · rfl
+
+/-- `namedTarget` through the cache `c` (`namedTargetC_eq`). -/
+def namedTargetC (doc : Doc) (limits : Limits) (c : DestsCache doc limits) (s : List UInt8)
+    (v : PdfObject) : Target doc.pages.size :=
+  let arr : PdfObject :=
+    match res doc limits v with
+    | .dict dd => getL doc limits dd "D"
+    | o => o
+  match arr with
+  | .array xs =>
+    match explicitDestC doc c (some s) xs with
+    | some d => .dest d
+    | none => .unresolved s
+  | _ => .unresolved s
+
+/-- **`namedTargetC` is `namedTarget`**, for every cache. -/
+theorem namedTargetC_eq (doc : Doc) (limits : Limits) (c : DestsCache doc limits)
+    (s : List UInt8) (v : PdfObject) :
+    namedTargetC doc limits c s v = namedTarget doc limits s v := by
+  unfold namedTargetC namedTarget
+  simp only [explicitDestC_eq]
 
 /-- `namedValue` through the name-tree cache `c` (`namedValueC_eq`). -/
 def namedValueC (doc : Doc) (limits : Limits) (c : DestsCache doc limits) (isName : Bool)
@@ -999,16 +1154,16 @@ def namedValueC (doc : Doc) (limits : Limits) (c : DestsCache doc limits) (isNam
   if isName then
     match destsLookup doc limits ⟨s⟩ with
     | some v => (some v, c)
-    | none => treeLookupC doc limits _ c s
+    | none => c.lookup s
   else
-    match treeLookupC doc limits _ c s with
+    match c.lookup s with
     | (some v, c) => (some v, c)
     | (none, c) => (destsLookup doc limits ⟨s⟩, c)
 
 /-- **`namedValueC` is `namedValue`**, for every cache. -/
 theorem namedValueC_eq (doc : Doc) (limits : Limits) (c : DestsCache doc limits) (isName : Bool)
     (s : List UInt8) : (namedValueC doc limits c isName s).1 = namedValue doc limits isName s := by
-  have ht := treeLookupC_eq doc limits _ c s
+  have ht := c.lookup_fst s
   unfold namedValueC namedValue
   cases isName with
   | true =>
@@ -1018,7 +1173,7 @@ theorem namedValueC_eq (doc : Doc) (limits : Limits) (c : DestsCache doc limits)
     | none => simp only [Option.orElse, ht]
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
-    rcases hc : treeLookupC doc limits (destsRoot doc limits) c s with ⟨r, c'⟩
+    rcases hc : c.lookup s with ⟨r, c'⟩
     rw [hc] at ht
     simp only [] at ht
     rw [← ht]
@@ -1027,13 +1182,14 @@ theorem namedValueC_eq (doc : Doc) (limits : Limits) (c : DestsCache doc limits)
 /-- `resolveDest` through the name-tree cache `c` (`resolveDestC_eq`). -/
 def resolveDestC (doc : Doc) (limits : Limits) (c : DestsCache doc limits) (o : PdfObject) :
     Target doc.pages.size × DestsCache doc limits :=
+  let c := c.tick
   let named (isName : Bool) (s : List UInt8) : Target doc.pages.size × DestsCache doc limits :=
     match namedValueC doc limits c isName s with
-    | (some v, c) => (namedTarget doc limits s v, c)
+    | (some v, c) => (namedTargetC doc limits c s v, c)
     | (none, c) => (.unresolved s, c)
   match res doc limits o with
   | .array xs =>
-    (match explicitDest doc none xs with
+    (match explicitDestC doc c none xs with
       | some d => .dest d
       | none => .none, c)
   | .name nm => named true nm.bytes
@@ -1044,24 +1200,26 @@ def resolveDestC (doc : Doc) (limits : Limits) (c : DestsCache doc limits) (o : 
 theorem resolveDestC_eq (doc : Doc) (limits : Limits) (c : DestsCache doc limits) (o : PdfObject) :
     (resolveDestC doc limits c o).1 = resolveDest doc limits o := by
   have hn : ∀ (isName : Bool) (s : List UInt8),
-      (match namedValueC doc limits c isName s with
-        | (some v, c) => ((namedTarget doc limits s v, c) : Target doc.pages.size × DestsCache doc limits)
+      (match namedValueC doc limits c.tick isName s with
+        | (some v, c) => ((namedTargetC doc limits c s v, c) : Target doc.pages.size × DestsCache doc limits)
         | (none, c) => (.unresolved s, c)).1 =
       (match namedValue doc limits isName s with
         | some v => namedTarget doc limits s v
         | none => .unresolved s) := by
     intro isName s
-    have h := namedValueC_eq doc limits c isName s
-    rcases hc : namedValueC doc limits c isName s with ⟨r, c'⟩
+    have h := namedValueC_eq doc limits c.tick isName s
+    rcases hc : namedValueC doc limits c.tick isName s with ⟨r, c'⟩
     rw [hc] at h
     simp only [] at h
     rw [← h]
-    cases r <;> rfl
+    cases r with
+    | none => rfl
+    | some v => exact namedTargetC_eq doc limits c' s v
   unfold resolveDestC resolveDest
   cases res doc limits o with
   | name nm => exact hn true nm.bytes
   | string s => exact hn false (byteList s)
-  | array xs => rfl
+  | array xs => simp only [explicitDestC_eq]
   | _ => rfl
 
 /-- `resolveAction` through the name-tree cache `c` (`resolveActionC_eq`). -/
@@ -1303,7 +1461,7 @@ def outlineW (doc : Doc) (limits : Limits) : Outline doc.pages.size :=
       | some f =>
         Outline.ofState
           (outlineLoopC doc limits (rootNums o) doc.file.objectCount
-            ⟨[(f, 0)], [], rootSeen (rootNums o), [], 0⟩ NameCache.empty)
+            ⟨[(f, 0)], [], rootSeen (rootNums o), [], 0⟩ DestsCache.empty)
       | none => ⟨[], 0, []⟩
     | .null => ⟨[], 0, []⟩
     | _ => ⟨[], 1, []⟩
@@ -1423,7 +1581,7 @@ def pageLinksW (doc : Doc) (limits : Limits) (i : Fin doc.pages.size) :
   | none => []
   | some pd =>
     match getL doc limits pd "Annots" with
-    | .array xs => linksAux doc limits xs NameCache.empty []
+    | .array xs => linksAux doc limits xs DestsCache.empty []
     | _ => []
 
 /-- `pageLinksW` on the windowed document is `pageLinksW` on the document. -/
@@ -1459,7 +1617,7 @@ theorem pageLinks_eq (doc : Doc) (limits : Limits) (i : Fin doc.pages.size) :
   | some pd =>
     simp only []
     cases getL doc limits pd "Annots" with
-    | array xs => exact (linksAux_eq doc limits xs NameCache.empty []).trans (by simp)
+    | array xs => exact (linksAux_eq doc limits xs DestsCache.empty []).trans (by simp)
     | _ => rfl
 
 /-- Whether an `/Annots` element is a link of `pageLinks`: a `/Link` with a valid rectangle. Its

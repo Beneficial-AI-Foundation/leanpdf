@@ -89,8 +89,8 @@ def pageOut (number : Nat) (page : Page) : Except Error PageText → PageOut
                 hidden := pt.hiddenRunsOn page, hiddenChars := pt.hiddenChars }
   | .error e => { number, error := some e }
 
-/-- Extract every page in document order under one document budget. -/
-def extractAll (limits : Limits) (doc : Doc) : Array PageOut := Id.run do
+/-- Extract every page in document order under one document budget, on the document as given. -/
+def extractAllW (limits : Limits) (doc : Doc) : Array PageOut := Id.run do
   let mut budget := Budget.init limits
   let mut out := #[]
   for h : k in [0:doc.pages.size] do
@@ -98,6 +98,18 @@ def extractAll (limits : Limits) (doc : Doc) : Array PageOut := Id.run do
     budget := b
     out := out.push (pageOut (k + 1) (doc.pages[k]'h.upper) r)
   return out
+
+/-- Extract every page in document order under one document budget. Task 29.31: the pages share one
+object-stream call window (`Doc.withWindow`), so a container over its share of the document's cache
+is decoded once, not once for each page. Equal to `extractAllW` (`extractAll_eq`). -/
+def extractAll (limits : Limits) (doc : Doc) : Array PageOut :=
+  extractAllW limits doc.withWindow
+
+/-- **The shared window changes nothing**, for every document and limits. -/
+theorem extractAll_eq (limits : Limits) (doc : Doc) :
+    extractAll limits doc = extractAllW limits doc := by
+  unfold extractAll
+  rw [Doc.withWindow_eq]
 
 /-- Extract page `n` (1-based) with a fresh budget; `none` when out of range. -/
 def extractOne (limits : Limits) (doc : Doc) (n : Nat) : Option PageOut :=

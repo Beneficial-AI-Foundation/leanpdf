@@ -9,6 +9,8 @@ import LeanPdf.Shell.App.Xfdf
 import LeanPdf.Shell.Worker.Protocol
 import LeanPdf.Shell.Views.Objects
 import LeanPdf.Shell.Views.Pages
+import LeanPdf.Shell.Views.Raster
+import LeanPdf.Shell.Views.Text
 import LeanPdf.Shell.Ffi.Sidebar
 import LeanPdf.Shell.FfiMarks
 import LeanPdf.Shell.FfiView
@@ -2380,10 +2382,10 @@ def namedPagesDoc (leaf n : Nat) : ByteArray :=
       s!"<< /Limits [({nm (j * leaf)}) ({nm (hi - 1)})] /Names [{names (j * leaf) hi}] >>".toUTF8)
 
 /-- `n` pages (objects `3 …`) with one link each, the links in one object stream (object `n + 3`). -/
-def objStmLinkPagesDoc (n : Nat) : ByteArray :=
+def objStmLinkPagesDoc (n : Nat) (box : String := smallBox) : ByteArray :=
   mkPdfXS (#[
     "<< /Type /Catalog /Pages 2 0 R >>".toUTF8,
-    s!"<< /Type /Pages /MediaBox {smallBox} /Kids [{gen n fun i => s!"{i + 3} 0 R "}] /Count {n} >>".toUTF8] ++
+    s!"<< /Type /Pages /MediaBox {box} /Kids [{gen n fun i => s!"{i + 3} 0 R "}] /Count {n} >>".toUTF8] ++
     (Array.range n).map fun i =>
       s!"<< /Type /Page /Parent 2 0 R /Annots [{n + 4 + i} 0 R] >>".toUTF8)
     ((Array.range n).map fun _ =>
@@ -2404,7 +2406,100 @@ def pagesViewP (name : String) (n0 maxN : Nat) (mk : Nat → ByteArray) (lim : L
 def probes2930 : List Probe := [
   pagesViewP "view-pages-named" 1024 65536 (namedPagesDoc 0),
   pagesViewP "view-pages-leaves" 1024 65536 (namedPagesDoc 64),
-  pagesViewP "view-pages-objstm" 256 65536 objStmLinkPagesDoc { maxCachedObjStmBytes := 0 }]
+  pagesViewP "view-pages-objstm" 256 65536 (objStmLinkPagesDoc ·) { maxCachedObjStmBytes := 0 }]
+
+/-! ## Probes added by 29.31: the root of the name tree, the pages, the `text` and `raster` views
+
+`/Names` is an indirect dictionary that holds the whole `/Dests` tree. The root of the tree was
+computed again for every name, which read all names again: 8,192 outline items took 26 s. One probe for
+each function that hands the cache from name to name (the outline, the worker's links, `Api.pageLinks`).
+`outline-pages` is the scan of the pages for each destination. The `text` and `raster` views decoded an
+object stream that the document's cache does not hold once for each page. -/
+
+/-- `n` names in a tree that is a direct dictionary in an indirect `/Names` (object 4); `items` makes
+the objects from 6 on, which lead to the names `(N0)`, `(N1)`, …; the outline root is object 6. -/
+def indirectNamesDoc (n : Nat) (pageExtra : String) (items : Array ByteArray) : ByteArray :=
+  mkPdf (#[
+    "<< /Type /Catalog /Pages 2 0 R /Names 4 0 R /Outlines 6 0 R >>".toUTF8,
+    s!"<< /Type /Pages /MediaBox {smallBox} /Kids [3 0 R] /Count 1 >>".toUTF8,
+    s!"<< /Type /Page /Parent 2 0 R {pageExtra} >>".toUTF8,
+    s!"<< /Dests << /Names [{gen n fun i => s!"(N{i}) [3 0 R /Fit] "}] >> >>".toUTF8,
+    "null".toUTF8] ++ items)
+
+/-- `n` links on one page to the names of `indirectNamesDoc`. -/
+def indirectNamesLinksDoc (n : Nat) : ByteArray :=
+  indirectNamesDoc n s!"/Annots [{gen n fun i => s!"{i + 7} 0 R "}]" (#["null".toUTF8] ++
+    (Array.range n).map fun i =>
+      s!"<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /Dest (N{i}) >>".toUTF8)
+
+/-- The outline root (object `root`) and `n` flat items after it, item `i` with destination `dest i`. -/
+def flatOutline (root n : Nat) (dest : Nat → String) : Array ByteArray :=
+  #[s!"<< /Type /Outlines /First {root + 1} 0 R /Last {root + n} 0 R /Count {n} >>".toUTF8] ++
+  (Array.range n).map fun i =>
+    s!"<< /Title (Item {i}) /Parent {root} 0 R {if i + 1 < n then s!"/Next {root + i + 2} 0 R " else ""}/Dest {dest i} >>".toUTF8
+
+/-- An outline of `n` items that lead to the names of `indirectNamesDoc`. -/
+def indirectNamesOutlineDoc (n : Nat) : ByteArray :=
+  indirectNamesDoc n "" (flatOutline 6 n fun i => s!"(N{i})")
+
+/-- `n` pages (objects `3 …`) and an outline of `n` items, item `i` leading to page `i`. -/
+def outlinePagesDoc (n : Nat) : ByteArray :=
+  mkPdf (#[
+    s!"<< /Type /Catalog /Pages 2 0 R /Outlines {n + 3} 0 R >>".toUTF8,
+    s!"<< /Type /Pages /MediaBox {smallBox} /Kids [{gen n fun i => s!"{i + 3} 0 R "}] /Count {n} >>".toUTF8] ++
+    ((Array.range n).map fun _ => "<< /Type /Page /Parent 2 0 R >>".toUTF8) ++
+    flatOutline (n + 3) n fun i => s!"[{i + 3} 0 R /Fit]")
+
+/-- The inspector's `outline` view (its text form) of a document whose `n` items all lead to a page. -/
+def outlineViewP (name : String) (n0 maxN : Nat) (mk : Nat → ByteArray) : Probe where
+  name := name
+  entry := "Views.Pages.outlineText"
+  n0 := n0
+  maxN := maxN
+  setup n := prep (LeanPdf.parseWith {} (mk n)) fun r =>
+    let ls := Shell.Views.Pages.outlineText "" {} r
+    let rows := ls.filter fun l => (l.splitOn "page ").length == 2 && (l.splitOn "not a page").length == 1
+    (rows.length == n, ls.length)
+
+/-- An inspector view run on a document of `n` pages, with an empty document cache for object streams;
+`mark` starts the line that the view prints for each page. -/
+def windowViewP (name : String) (view : Shell.View) (mark : String) (n0 maxN : Nat)
+    (mk : Nat → ByteArray) : Probe where
+  name := name
+  entry := s!"the {view.name} view"
+  n0 := n0
+  maxN := maxN
+  setup n := do
+    let limits : Limits := { maxCachedObjStmBytes := 0 }
+    let bytes := mk n
+    let input : Shell.Input :=
+      { path := "x.pdf", size := bytes.size, bytes, result := LeanPdf.parseWith limits bytes,
+        parseNanos := 0 }
+    return do
+      let out ← IO.mkRef {}
+      let ctx ← Shell.Run.Ctx.new { stdout := pure (IO.FS.Stream.ofBuffer out) } {}
+      let ok ← ctx.run (view.run { limits } input)
+      let text := (String.fromUTF8? (← out.get).data).getD ""
+      let rows := (text.splitOn "\n").filter (·.startsWith mark)
+      return (ok && rows.length == n, text.length)
+
+/-- The probes of task 29.31. -/
+def probes2931 : List Probe := [
+  outlineViewP "view-outline-indirect" 256 65536 indirectNamesOutlineDoc,
+  answerP "view-links-indirect" 256 8192 indirectNamesLinksDoc (.viewLinks 0) fun n r => match r with
+    | .viewLinks l => l.length == n && l.all fun x => match x.action with
+      | .goto .. => true
+      | _ => false
+    | _ => false,
+  onDoc "api-links-indirect" "Api.pageLinks" 256 2048 indirectNamesLinksDoc fun n d =>
+    match Api.pageLinks d 0 with
+    | .ok ls => (ls.length == n && allDests ls, ls.length + 1)
+    | .error _ => (false, 0),
+  outlineViewP "outline-pages" 32768 32768 outlinePagesDoc,
+  windowViewP "view-text-objstm" Shell.Views.Text.view "--- page " 1024 65536
+    (objStmLinkPagesDoc · "[0 0 4 4]"),
+  windowViewP "view-raster-objstm" Shell.Views.Raster.view "page " 1024 8192
+    (objStmLinkPagesDoc · "[0 0 4 4]")]
 
 /-- Every probe. -/
 def probes : List Probe :=
@@ -2413,7 +2508,7 @@ def probes : List Probe :=
     longNumberP] ++ probes1358 ++ [writeMarksObjStmP, longTokensP] ++ [saveMarksPagesP, longStringP,
     saveLongTextP, shownStringP, actualTextCMapP, jpegScansP,
     jpegProgScansP, jpxTilesP, jbig2RegionsP, imageTableP] ++ probes298a ++ probes298b ++
-  probes298c ++ probes2923 ++ probes2930
+  probes298c ++ probes2923 ++ probes2930 ++ probes2931
 
 /-- Runs the suite: the number of failing probes. -/
 def run : IO Nat := do
