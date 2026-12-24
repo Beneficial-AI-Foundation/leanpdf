@@ -40,6 +40,8 @@ through the page → device matrix `viewMatrix`).
   `maxRegionPixels` pixels (2²⁰, four 512 × 512 tiles). Otherwise it returns an error value
   (`Error.limitExceeded .imagePixels` for a too-large window, `Error.unsupported` for a window
   past the page). It never panics and never clips silently.
+* `renderRegionPartial` (task 29.6) keeps a window stopped by its render work allowance: the pixels
+  painted until then, marked (`PageRender.exceeded`); the document worker answers with it.
 * `renderDocPageRegion` = `prepareDocPage` then `renderRegion`, for a single window.
 
 **Render work allowance** (tasks 13.4b, 29.5). Every window has the same allowance,
@@ -475,6 +477,44 @@ def renderRegion (pp : PreparedPage) (x y w h : Nat) : Except Error Clip.Image :
       if r.exceeded then .error (.limitExceeded .renderWork) else .ok r.image
     else .error (.unsupported "region outside the page")
   else .error (.limitExceeded .imagePixels)
+
+/-- **Render a window, keeping a stopped one** (task 29.6): as `renderRegion`, with the same refusals,
+but a window whose render work allowance was spent is returned with the pixels painted until then
+and `exceeded = true` instead of the error `limitExceeded .renderWork` (`renderRegion_eq_partial`).
+The document worker and the viewers answer with it. -/
+def renderRegionPartial (pp : PreparedPage) (x y w h : Nat) : Except Error PageRender :=
+  if w * h ≤ maxRegionPixels then
+    if x + w ≤ pp.fullSize.1 && y + h ≤ pp.fullSize.2 then .ok (renderWindowR pp x y w h)
+    else .error (.unsupported "region outside the page")
+  else .error (.limitExceeded .imagePixels)
+
+/-- `renderRegion` is `renderRegionPartial` with a stopped window turned into an error. -/
+theorem renderRegion_eq_partial (pp : PreparedPage) (x y w h : Nat) :
+    renderRegion pp x y w h = match renderRegionPartial pp x y w h with
+      | .ok r => if r.exceeded then .error (.limitExceeded .renderWork) else .ok r.image
+      | .error e => .error e := by
+  unfold renderRegion renderRegionPartial
+  split
+  · split <;> rfl
+  · rfl
+
+/-- **Shape of a kept window**: `renderRegionPartial` returns exactly `renderWindowR` of an
+acceptable window, `w × h` with `4 · w · h` bytes, stopped or not. -/
+theorem renderRegionPartial_ok {pp : PreparedPage} {x y w h : Nat} {r : PageRender}
+    (hr : renderRegionPartial pp x y w h = .ok r) :
+    pp.windowOk x y w h = true ∧ r = renderWindowR pp x y w h ∧ r.image.w = w ∧ r.image.h = h ∧
+      r.image.data.size = 4 * w * h := by
+  unfold renderRegionPartial at hr
+  split at hr
+  · split at hr
+    · rename_i h1 h2
+      cases hr
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h2
+      refine ⟨?_, rfl, renderWindow_size pp x y w h⟩
+      simp only [PreparedPage.windowOk, Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨⟨h1, h2.1⟩, h2.2⟩
+    · cases hr
+  · cases hr
 
 /-- A rendered window is `renderWindow` of an acceptable window. -/
 theorem renderRegion_eq {pp : PreparedPage} {x y w h : Nat} {img : Clip.Image}

@@ -126,6 +126,8 @@ static void check_render_equal(leanpdf_document *d, const char *name, size_t pag
     if (a && b) {
         CHECK(a->width == b->width && a->height == b->height && a->stride == b->stride,
               "%s p%zu sizes %zux%zu vs %zux%zu", name, page, a->width, a->height, b->width, b->height);
+        CHECK(a->partial == b->partial, "%s p%zu drawn partly: %d vs %d", name, page, a->partial,
+              b->partial);
         CHECK(a->width == b->width && a->height == b->height &&
                   memcmp(a->rgba, b->rgba, 4 * a->width * a->height) == 0,
               "%s p%zu rot %u: worker render equals the in-process render byte for byte", name, page, rot);
@@ -299,6 +301,82 @@ static void test_region(void) {
 static int rat_is(leanpdf_rat q, int64_t num, int64_t den) { return q.num == num && q.den == den; }
 
 static double rat_d(leanpdf_rat q) { return (double)q.num / (double)q.den; }
+
+/* A PDF of two 612 x 792 pages: page 0 fills the page `fills` times and then draws a red square in
+   the lower left corner, page 1 draws the square alone. */
+static uint8_t *many_fills(int fills, size_t *len) {
+    static const char fill[] = "0 0 612 792 re f\n";
+    static const char square[] = "1 0 0 rg 20 20 60 60 re f\n";
+    size_t c0 = (size_t)fills * (sizeof fill - 1) + sizeof square - 1, c1 = sizeof square - 1;
+    size_t cap = c0 + c1 + 4096, n = 0, at[7] = {0};
+    char *b = malloc(cap);
+    if (!b) return NULL;
+#define PUT(...) n += (size_t)snprintf(b + n, cap - n, __VA_ARGS__)
+    PUT("%%PDF-1.4\n");
+    at[1] = n; PUT("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    at[2] = n; PUT("2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n");
+    for (int i = 0; i < 2; i++) {
+        at[3 + i] = n;
+        PUT("%d 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> "
+            "/Contents %d 0 R >>\nendobj\n", 3 + i, 5 + i);
+    }
+    at[5] = n; PUT("5 0 obj\n<< /Length %zu >>\nstream\n0.8 0.9 1 rg\n", c0 + 13);
+    for (int i = 0; i < fills; i++) { memcpy(b + n, fill, sizeof fill - 1); n += sizeof fill - 1; }
+    PUT("%sendstream\nendobj\n", square);
+    at[6] = n; PUT("6 0 obj\n<< /Length %zu >>\nstream\n%sendstream\nendobj\n", c1, square);
+    size_t xref = n;
+    PUT("xref\n0 7\n0000000000 65535 f \n");
+    for (int i = 1; i < 7; i++) PUT("%010zu 00000 n \n", at[i]);
+    PUT("trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n%zu\n%%%%EOF\n", xref);
+#undef PUT
+    *len = n;
+    return (uint8_t *)b;
+}
+
+/* Whether pixel (x, y) of `t` is pure red. */
+static int is_red(const leanpdf_image *t, size_t x, size_t y) {
+    const uint8_t *p = t->rgba + y * t->stride + 4 * x;
+    return p[0] == 255 && p[1] == 0 && p[2] == 0;
+}
+
+/* ---- task 29.6: a page or window whose render work limit is reached is delivered as an image
+   marked `partial`; a complete one is not marked ---- */
+static void test_partial(void) {
+    size_t len = 0;
+    uint8_t *b = many_fills(1400, &len);
+    char *err = NULL;
+    leanpdf_document *d = b ? leanpdf_doc_open_bytes(b, len, NULL, &err) : NULL;
+    CHECK(d != NULL, "open the many-fills PDF: %s", err ? err : "");
+    free(err);
+    free(b);
+    if (!d) return;
+    leanpdf_image *page = render_whole(d, 0, 1, 1, 0), *light = render_whole(d, 1, 1, 1, 0);
+    CHECK(page != NULL && page->partial && page->width == 612 && page->height == 792,
+          "a stopped page is an image marked partial");
+    CHECK(page != NULL && !is_red(page, 50, 742), "the stopped page lacks what came last");
+    CHECK(light != NULL && !light->partial && is_red(light, 50, 742), "a complete page is not marked");
+    /* The windows with the lower left corner: the red square is drawn last on both pages. */
+    reply r;
+    leanpdf_image *t = region(d, 0, 1, 1, 0, 0, 280, 512, 512, LEANPDF_PRIO_CURRENT, &r);
+    CHECK(t != NULL && t->partial && t->width == 512 && t->height == 512,
+          "a stopped window is an image marked partial (status %d, %s)", r.status, r.error);
+    CHECK(t != NULL && !is_red(t, 50, 462), "the stopped window lacks what came last");
+    leanpdf_image *small = region(d, 0, 1, 1, 0, 0, 720, 72, 72, LEANPDF_PRIO_CURRENT, &r);
+    CHECK(small != NULL && !small->partial && is_red(small, 50, 22),
+          "a small window of the same page is complete (status %d, %s)", r.status, r.error);
+    leanpdf_image *lt = region(d, 1, 1, 1, 0, 0, 280, 512, 512, LEANPDF_PRIO_CURRENT, &r);
+    CHECK(lt != NULL && !lt->partial && is_red(lt, 50, 462),
+          "a complete window is not marked (status %d, %s)", r.status, r.error);
+    check_render_equal(d, "many fills", 0, 1, 1, 0);
+    printf("partial: page %d, window %d, small window %d, light page %d\n", page ? page->partial : -1,
+           t ? t->partial : -1, small ? small->partial : -1, light ? light->partial : -1);
+    leanpdf_free_image(page);
+    leanpdf_free_image(light);
+    leanpdf_free_image(t);
+    leanpdf_free_image(small);
+    leanpdf_free_image(lt);
+    leanpdf_doc_release(d);
+}
 
 static void test_geom(void) {
     leanpdf_document *d = open_golden("pages/tree.pdf", NULL);
@@ -884,6 +962,7 @@ int main(int argc, char **argv) {
     double t0 = now_ms();
     test_render_equal();
     test_region();
+    test_partial();
     test_geom();
     test_text();
     test_nav();

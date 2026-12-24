@@ -98,7 +98,7 @@ check failed.
 | `async on\|off`, `corpus-pass`, `skip REASON`, `stop` | no waiting; the M8 pass; a skipped step |
 
 Keys `expect` reads: `page pages doc zoom choice scroll spread rtl rotation title subtitle pill
-pills edited dirty marks saved undo-depth last-mark kinds mark-selected note-open tool selection
+pills partial partial-tiles partial-notes partial-results partial-thumbs tiles-drawn requests edited dirty marks saved undo-depth last-mark kinds mark-selected note-open tool selection
 clipboard sidebar panel buttons outline-rows attachments layer-rows find hit uri uri-pending
 uri-buttons opened-count opened-last drop-op drop-early area-w area-inset
 history-back errors key backing encrypted repaired orient top centre-x centre-y centre-page
@@ -132,6 +132,7 @@ last_ms policy visible-windows cursor doc-title`, `enabled:CMD`, `radio:CMD`, `l
 | 1l lockdown | n.a. | Tk `send` and X resources: the native app has no Tcl interpreter |
 | 1m async | ported | a slow page 1: open, zoom and Last page return at once (< 250 ms), page 2 shown meanwhile |
 | 1n m9 | n.a. here | the M9 paper run is `SRC/TOOLS/macos-corpus.sh`'s session (below) |
+| 29.6 stopped | ported | a page and, at 800 %, a tile whose render work limit is reached: the pill's text, the note on the page and on each stopped tile (counted in the last drawing), complete tiles beside them, nothing asked for again |
 | 1o wheelflow | ported | small precise deltas cross pages without going back (continuous, emulated), page-at-a-time wheel turns |
 | 1p keys | ported | every accelerator of the exported table reaches its own command through the menubar (27/27), ⌘G is Find next, ⌥⌘G Go to page, ⌘W closes; the icon sizes are skipped (the bundle's .icns) |
 | 1q r4 | ported | the view-mode drop-down follows the View menu and the other way round |

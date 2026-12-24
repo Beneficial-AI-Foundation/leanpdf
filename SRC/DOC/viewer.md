@@ -92,6 +92,14 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   byte-equal to the same crop of the whole render (suite `region-render`). Until 16.12 such a
   zoom was lowered ("zoom limited to 10 Mpx per page", 12.3b). An untiled page whose side is above
   `Limits.maxPageSide` (16384) is cropped by the renderer ("cropped" in the status line).
+* **Pages and tiles drawn partly** (task 29.6): a page has a render work allowance
+  (`Limits.renderStepFactor`, `renderStepFloor`) and so has every tile
+  (`Region.windowAllowance`). When it is spent, what was painted until then is shown, not an
+  error: the status line says `page drawn partly: render work limit reached` while the current page
+  shows such an image or, tiled, while such a tile is in view (`State.partialNow`), and the
+  canvas says it in the upper left corner of the page or of every stopped tile, which also gets a
+  dashed frame. A thumbnail says "drawn partly". The image is cached like any other and
+  not requested again while it is cached.
 * **Rotation**: view rotation in 90° steps, combined with each page's `/Rotate`; the window
   centre's page point stays at the centre.
 * **Scrolling** in the single-page view (and the facing view; not the default since 9.r1) is page-at-a-time: the canvas

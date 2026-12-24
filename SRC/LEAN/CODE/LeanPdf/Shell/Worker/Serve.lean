@@ -31,7 +31,12 @@ so that the GUI can stop it (kill) at any time and, in task 12.2b, run it in a s
   and the loop goes on (the frame boundary is intact). A header above the cap gets an
   `error .tooLong` answer and the worker exits with status 2 (the stream cannot be
   resynchronised without reading the oversized payload). End of input or `quit` ends it.
-* **The same calls as the viewer.** Rendering is `Core.Raster.Glyph.renderDocPage` with the
+* **Pages and tiles drawn partly** (tasks 13.4d, 29.6). A render or region request whose render work
+  allowance (`Limits.renderStepFactor`, `renderStepFloor`; a window's is `Region.windowAllowance`)
+  is spent is answered with `image … (complete := false)`: the pixels painted until then,
+  `4 · w · h` bytes as for any image. That is an answer, not an error; the client shows it with a
+  message and does not ask again.
+* **The same calls as the viewer.** Rendering is `Core.Raster.Glyph.renderDocPagePartial` with the
   substitute fonts (as `App.Viewer.renderPage` and the FFI's test-only `Shell.Ffi.V2.testRender`); text is
   `LeanPdf.Api.pageText` (with or without annotation text); page info, outline and links are
   `LeanPdf.Api.pageInfo`, `outline`, `pageLinks`. Limits are the startup configuration's
@@ -58,7 +63,7 @@ so that the GUI can stop it (kill) at any time and, in task 12.2b, run it in a s
   `Core.Raster.Region`: the page is prepared once (`prepareDocPage`: display list, fonts,
   glyph sources, images at their drawn extents, shadings, tilings, Type 3 — exactly what
   `.render` loads before it paints, with the same substitute fonts and layers state, so a
-  window is the crop of the whole render), then the window is painted (`renderRegion`). The
+  window is the crop of the whole render), then the window is painted (`renderRegionPartial`). The
   window is checked first, from the page box alone, so a refused window costs no preparation:
   more than `maxRegionPixels` pixels is `limitExceeded`, a window past the uncropped page
   image is `unsupported` (both `error .pageFailed`).
@@ -211,7 +216,7 @@ theorem pageIndexB_init (limits : Limits) (doc : Doc.Doc) (page : Doc.Page)
 theorem maxRegionPixels_eq : Protocol.maxRegionPixels = Raster.Region.maxRegionPixels := rfl
 
 /-- **The window check** of a region request, from the page box alone (no preparation):
-`renderRegion`'s own check on the page's uncropped pixel box (`Region.fullPageSize`) — too
+`renderRegionPartial`'s own check on the page's uncropped pixel box (`Region.fullPageSize`) — too
 many pixels, then a window past the page image. `none`: acceptable. -/
 def regionCheck (p : Doc.Page) (zoom : Rat) (r : Doc.Rotation) (x y w h : Nat) : Option Error :=
   let full := Raster.Region.fullPageSize zoom (Raster.Geom.rotAdd p.rotate r)
@@ -221,11 +226,35 @@ def regionCheck (p : Doc.Page) (zoom : Rat) (r : Doc.Rotation) (x y w h : Nat) :
     else some (.unsupported "region outside the page")
   else some (.limitExceeded .imagePixels)
 
-/-- The answer for a window of a prepared page. -/
+/-- The answer for a window of a prepared page; a stopped window is an image with
+`complete = false` (task 29.6). -/
 def regionResponse (pp : Raster.Region.PreparedPage) (x y w h : Nat) : Response :=
-  match Raster.Region.renderRegion pp x y w h with
-  | .ok img => .image img.w img.h img.data
+  match Raster.Region.renderRegionPartial pp x y w h with
+  | .ok r => .image r.image.w r.image.h r.image.data (!r.exceeded)
   | .error e => pageError (.pdf e)
+
+/-- **A stopped window is never passed off as finished** (task 29.6): the answer for a window that
+`Region.renderRegion` renders is that image marked complete; for one it refuses because its render
+work allowance was spent, an image of the same window marked incomplete. -/
+theorem regionResponse_complete (pp : Raster.Region.PreparedPage) (x y w h : Nat)
+    (hw : pp.windowOk x y w h = true) :
+    ∃ d : ByteArray, d.size = 4 * w * h ∧
+      ((regionResponse pp x y w h = .image w h d true ∧
+          Raster.Region.renderRegion pp x y w h = .ok ⟨w, h, d⟩) ∨
+        (regionResponse pp x y w h = .image w h d false ∧
+          Raster.Region.renderRegion pp x y w h = .error (.limitExceeded .renderWork))) := by
+  have hp : Raster.Region.renderRegionPartial pp x y w h =
+      .ok (Raster.Region.renderWindowR pp x y w h) := by
+    simp only [Raster.Region.PreparedPage.windowOk, Bool.and_eq_true, decide_eq_true_eq] at hw
+    simp only [Raster.Region.renderRegionPartial, hw.1.1, ↓reduceIte, hw.1.2, hw.2, decide_true,
+      Bool.and_self]
+  obtain ⟨-, -, -, -, hs⟩ := Raster.Region.renderRegionPartial_ok hp
+  refine ⟨_, hs, ?_⟩
+  rw [Raster.Region.renderRegion_eq_partial]
+  simp only [regionResponse, hp]
+  cases (Raster.Region.renderWindowR pp x y w h).exceeded
+  · exact .inl ⟨rfl, rfl⟩
+  · exact .inr ⟨rfl, rfl⟩
 
 /-- **Answer a region request** for key `k` and window `(x, y, w, h)` on the open document `d`
 with the request's decode budget `b` and the worker's prepared page `cache` (pure). Returns the
@@ -274,9 +303,9 @@ def answerDocB (d : Api.Document) (subst : Raster.Subst.SubstFonts) (b : Filter.
       | .ok p =>
         if zoom ≤ 0 then pageError (.badZoom zoom)
         else
-          match (Raster.Glyph.renderDocPage d.limits d.doc p zoom r b (subst := subst)
+          match (Raster.Glyph.renderDocPagePartial d.limits d.doc p zoom r b (subst := subst)
               (oc := oc)).1 with
-          | .ok img => .image img.w img.h img.data
+          | .ok r => .image r.image.w r.image.h r.image.data (!r.exceeded)
           | .error e => pageError (.pdf e)
   | .text i withAnnots =>
     match (pageTextB d i { withAnnots } b).map (Api.PageText.ofCore {}) with
@@ -321,9 +350,9 @@ def answerDoc (d : Api.Document) (subst : Raster.Subst.SubstFonts) : Request →
       | .ok p =>
         if zoom ≤ 0 then pageError (.badZoom zoom)
         else
-          match (Raster.Glyph.renderDocPage d.limits d.doc p zoom r
+          match (Raster.Glyph.renderDocPagePartial d.limits d.doc p zoom r
               (Filter.Budget.init d.limits) (subst := subst) (oc := oc)).1 with
-          | .ok img => .image img.w img.h img.data
+          | .ok r => .image r.image.w r.image.h r.image.data (!r.exceeded)
           | .error e => pageError (.pdf e)
   | .text i withAnnots =>
     match Api.pageText d i { withAnnots } with
@@ -544,7 +573,7 @@ theorem answer_cache_transparent (st : State) (req : Request) (limits : Limits) 
 
 /-- **A region answer is the fresh one**: with no prepared page kept, the worker answers a
 region request as `answerDocB` from the request's budget — the window check, then
-`Region.prepareDocPage` and `Region.renderRegion`. With `answer_cache_transparent`, the same
+`Region.prepareDocPage` and `Region.renderRegionPartial`. With `answer_cache_transparent`, the same
 holds in every state reached from startup (`cacheOk_init`, `answer_cacheOk`). -/
 theorem answer_region_fresh (st : State) (d : Api.Document) (hd : st.doc = some d)
     (i : Nat) (zoom : Rat) (rot : Nat) (oc : Option Doc.OptionalContent.State) (x y w h : Nat)

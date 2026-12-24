@@ -390,6 +390,10 @@ structure Job where
   id : Option Nat := none
   /-- Its reservation in `State.pool` (task 12.3), released when the job leaves its list. -/
   ticket : Option Budget.Ticket := none
+  /-- Tasks 13.4d, 29.6: finishes with `task`; `true` when the image was **drawn partly** because the
+  render work allowance was spent (the worker's `image … (complete := false)`, or the in-process
+  render's `PageRender.exceeded`). -/
+  incomplete : Task Bool := .pure false
 
 /-- A text-index or links request queued for the document worker (task 12.2d): the page, the
 document generation it was asked for, the worker request id and the reply. -/
@@ -436,6 +440,8 @@ structure TileJob where
   id : Option Nat := none
   /-- Its reservation in `State.pool`, released when the job leaves `State.tileJobs`. -/
   ticket : Option Budget.Ticket := none
+  /-- Task 29.6: as `Job.incomplete`, for the tile's own allowance (`Region.windowAllowance`). -/
+  incomplete : Task Bool := .pure false
 
 /-- A tile on the canvas (task 16.12): its key and rectangle, the render result before the
 highlights are multiplied in (`Marks.compositeAt`), or why it is not shown, and whether it is
@@ -494,6 +500,13 @@ structure State where
   /-- Rendered pages and tiles (task 12.3b: at most `Budget.ceilings.cacheBytes`; task 16.12:
   tiles share the budget). -/
   cache : View.RenderCache := { budget := Budget.ceilings.cacheBytes }
+  /-- Tasks 13.4d, 29.6: the render keys of the pages and tiles **drawn partly** (their render work
+  allowance was spent) that are in the cache or on the canvas (`State.notePartial` forgets the
+  others, so an image shown never loses its message). They are shown with `partialText` and, like
+  every cached image, not rendered again. -/
+  partialKeys : Array View.RenderKey := #[]
+  /-- Whether the status line last said that the current page is drawn partly (`showStatus`). -/
+  partialSaid : Bool := false
   /-- Substitute programs for non-embedded fonts (task 7.7, `Shell.Fonts`), found at start-up
   and parsed on first use. -/
   subst : LeanPdf.Core.Raster.Subst.SubstFonts := {}
@@ -2524,7 +2537,7 @@ def timeoutText (deadlineMs : Nat) : String :=
 /-- A render job's outcome from the worker's reply. The image is checked against its size
 before Tk sees it (`Shim.photoPut` reads `4·w·h` bytes). -/
 def outOfReply (deadlineMs : Nat) : Worker.Reply → RenderOut
-  | .response (.image w h data) ns =>
+  | .response (.image w h data _) ns =>
     if data.size == 4 * w * h then some (.ok ⟨w, h, data⟩, ns)
     else some (.error (workerErr
       s!"the document worker sent a malformed image ({w}x{h}, {data.size} bytes)"), ns)
@@ -2533,6 +2546,19 @@ def outOfReply (deadlineMs : Nat) : Worker.Reply → RenderOut
   | .failed .timeout => some (.error (workerErr (timeoutText deadlineMs)), 0)
   | .failed e => some (.error (workerErr s!"the document worker stopped: {failText e}"), 0)
   | .cancelled => none
+
+/-- Tasks 13.4d, 29.6: whether a render's reply is an image **drawn partly** (marked
+`complete := false` by the worker, its size right; a malformed image is an error). -/
+def incompleteOfReply : Worker.Reply → Bool
+  | .response (.image w h data false) _ => data.size == 4 * w * h
+  | _ => false
+
+/-- What the status line and the canvas say of a page or tile drawn partly (tasks 13.4d, 29.6). -/
+def partialText : String := "page drawn partly: render work limit reached"
+
+#guard incompleteOfReply (.response (.image 1 1 ⟨#[1, 2, 3, 4]⟩ false) 0)
+#guard !incompleteOfReply (.response (.image 1 1 ⟨#[1, 2, 3, 4]⟩ true) 0) &&
+  !incompleteOfReply (.response (.image 2 1 ⟨#[1, 2, 3, 4]⟩ false) 0) && !incompleteOfReply .cancelled
 
 /-- The worker session and document id to render `doc`'s pages with (task 12.2c): a session
 exists and the bytes fit the protocol. Since task 12.2d the worker renders under the layers
@@ -3203,21 +3229,56 @@ def drawOverlay (st : IO.Ref State) : App Unit := do
 
 /-- Renders page `p` of `doc` at `zoom` and user rotation `rot` with a fresh budget (the
 inspector's `raster` view does the same), under the optional content state `oc` (task 9.r11b;
-`none`: the document's default). -/
+`none`: the document's default), with whether its render work allowance was spent (tasks 13.4d,
+29.6: the page is then drawn partly). -/
+def renderPageP (doc : Doc) (p : Nat) (zoom : Rat) (rot : LeanPdf.Core.Doc.Rotation)
+    (subst : LeanPdf.Core.Raster.Subst.SubstFonts := {})
+    (oc : Option Core.Doc.OptionalContent.State := none) :
+    App (Except Error LeanPdf.Core.Raster.Glyph.PageRender) := do
+  match doc.pages[p]? with
+  | some page =>
+    App.lazy fun _ =>
+      (LeanPdf.Core.Raster.Glyph.renderDocPagePartial limits doc page zoom rot
+        (LeanPdf.Core.Filter.Budget.init limits) (subst := subst) (oc := oc)).1
+  | none => return .error (.malformed 0 "page index out of range")
+
+/-- The image of `renderPageP`, drawn partly or not. -/
 def renderPage (doc : Doc) (p : Nat) (zoom : Rat) (rot : LeanPdf.Core.Doc.Rotation)
     (subst : LeanPdf.Core.Raster.Subst.SubstFonts := {})
     (oc : Option Core.Doc.OptionalContent.State := none) :
     App (Except Error Clip.Image) := do
-  match doc.pages[p]? with
-  | some page =>
-    App.lazy fun _ =>
-      (LeanPdf.Core.Raster.Glyph.renderDocPage limits doc page zoom rot
-        (LeanPdf.Core.Filter.Budget.init limits) (subst := subst) (oc := oc)).1
-  | none => return .error (.malformed 0 "page index out of range")
+  return (← renderPageP doc p zoom rot subst oc).map (·.image)
+
+/-- What a render on a thread of this process gives its job: the image and the time, and whether
+it was drawn partly (`Job.incomplete`). -/
+def localOut (task : Task (Except IO.Error
+    (Except Error LeanPdf.Core.Raster.Glyph.PageRender × Nat))) : Task RenderOut × Task Bool :=
+  (task.map (sync := true) fun
+    | .ok (r, ns) => some (r.map (·.image), ns)
+    | .error e => some (.error (.malformed 0 s!"render failed: {e}"), 0),
+   task.map (sync := true) fun
+    | .ok (.ok r, _) => r.exceeded
+    | _ => false)
 
 /-- The cache key of the page in slot `sl`. -/
 def keyOf (s : State) (sl : Slot) : View.Key :=
   ⟨s.gen, sl.place.page, sl.vp.zoom, s.rot⟩
+
+/-- **Remembers that render `k` was drawn partly** (tasks 13.4d, 29.6) and forgets the keys whose
+image is neither in the cache nor laid out on the canvas: nothing can show them again without
+rendering them again. So the list is bounded by the cache and the canvas. -/
+def State.notePartial (s : State) (k : View.RenderKey) : State :=
+  let live (k' : View.RenderKey) : Bool := s.cache.contains k' ||
+    s.tiles.any (·.key.render == k') || s.slots.any fun sl => .page (keyOf s sl) == k'
+  { s with partialKeys := (s.partialKeys.filter fun k' => k' != k && live k').push k }
+
+/-- Whether something the view shows of the current page was drawn partly: its image, or for a
+tiled page one of its tiles in the visible band. -/
+def State.partialNow (s : State) : Bool :=
+  if s.isTiled s.page then
+    s.tiles.any fun t => t.visible && t.key.key.page == s.page && t.res.toBool &&
+      s.partialKeys.contains t.key.render
+  else s.hasPhoto s.page && (slotOf s s.page).any fun sl => s.partialKeys.contains (.page (keyOf s sl))
 
 /-- The cached render result for the render key `key` (a page or a tile; marks it used). -/
 def cachedR (st : IO.Ref State) (key : View.RenderKey) :
@@ -3234,26 +3295,26 @@ def cached (st : IO.Ref State) (key : View.Key) : App (Option (Except Error Clip
 /-- Starts rendering `key`: queued for the document worker with priority `prio` when it can
 render it (`workerFor`), else on a dedicated thread in this process (task 8.8: the task only
 runs the pure renderer on the document (`State.view`, else `doc`) and the substitute fonts; it
-never touches Tk or the state). Returns the task and the worker request id. -/
+never touches Tk or the state). Returns the task, whether its image is drawn partly
+(`Job.incomplete`) and the worker request id. -/
 def renderTask (st : IO.Ref State) (doc : Doc) (key : View.Key) (prio : Nat) :
-    App (Task RenderOut × Option Nat) := do
+    App (Task RenderOut × Task Bool × Option Nat) := do
   if let some (ses, src) ← workerFor st doc then
     let (id, t) ← ses.submit src
       (.render key.page key.zoom (Worker.rotationToNat key.rot) (← App.getRef st).oc) prio
-    return (t.map (sync := true) (outOfReply ses.cfg.deadlineMs), some id)
+    return (t.map (sync := true) (outOfReply ses.cfg.deadlineMs),
+      t.map (sync := true) incompleteOfReply, some id)
   let s ← App.getRef st
   let d := s.view.getD doc
   let subst := s.subst
   let oc := s.oc
   let task ← App.asTask (dedicated := true) do
     let t0 ← App.monoNanosNow
-    let r ← renderPage d key.page key.zoom key.rot subst oc
+    let r ← renderPageP d key.page key.zoom key.rot subst oc
     let t1 ← App.monoNanosNow
     return (r, t1 - t0)
-  let out : Except IO.Error (Except Error Clip.Image × Nat) → RenderOut
-    | .ok v => some v
-    | .error e => some (.error (.malformed 0 s!"render failed: {e}"), 0)
-  return (task.map (sync := true) out, none)
+  let (out, incomplete) := localOut task
+  return (out, incomplete, none)
 
 /-- Starts rendering `key` (`renderTask`, priority `prio`: 0 for the page that must be shown
 now), unless a render of it is already running. -/
@@ -3272,8 +3333,9 @@ def submit (st : IO.Ref State) (doc : Doc) (key : View.Key) (prio : Nat := 1) : 
       App.modifyRef st fun s => { s with cache := s.cache.insert (.page key) (.error (.limitExceeded .imagePixels)) }
       return
   let start ← App.monoNanosNow
-  let (task, id) ← renderTask st doc key prio
-  App.modifyRef st fun s => { s with jobs := s.jobs.push ⟨key, start, task, id, some ticket⟩ }
+  let (task, incomplete, id) ← renderTask st doc key prio
+  App.modifyRef st fun s => { s with jobs := s.jobs.push { key, start, task, id, ticket := some ticket,
+                                                           incomplete } }
   -- Task 12.2d: with the worker, a page in view also gets its links asked for (after the
   -- renders of its priority), so that pointer motion finds them without waiting; the current
   -- page (priority 0) its text index too.
@@ -3315,6 +3377,7 @@ def finish (st : IO.Ref State) (j : Job) : App RenderOut := do
       App.modifyRef st fun s => { s with cache := s.cache.insert (.page j.key) r, renderNs := s.renderNs + ns,
                                          renders := s.renders + 1, workerRenders := s.workerRenders + w,
                                          workerNs := s.workerNs + w * ns }
+      if r.toBool && j.incomplete.get then App.modifyRef st (·.notePartial (.page j.key))
     return some (r, ns)
 
 /-- Cancels the worker renders whose result would be dropped (task 12.2c): pages of another
@@ -3455,7 +3518,7 @@ def clearPages (st : IO.Ref State) : App Unit := do
     try discard <| run ["image", "delete", photoOf p] catch _ => pure ()
     discard <| photoUnreserve st (photoOf p)
   clearTiles st
-  discard <| run [".c", "delete", "pageframe", "pimg", "perr", "pwait"]
+  discard <| run [".c", "delete", "pageframe", "pimg", "perr", "pwait", "ppart"]
   App.modifyRef st ({ · with photos := #[], photoDeferred := [] })
 
 /-- Draws the layout on the canvas (task 9.3): a white page frame with a 1 px grey border per
@@ -3477,6 +3540,23 @@ def pageErrorText (p : Nat) (msg : String) : String := s!"Page {p + 1} was not d
 
 #guard pageErrorText 0 "The document uses a stream whose data is larger than the 256 MiB limit." ==
   "Page 1 was not drawn.\nThe document uses a stream whose data is larger than the 256 MiB limit."
+
+/-- The colour of the marks of a page or tile drawn partly (tasks 13.4d, 29.6). -/
+def partialColor : String := "#9a3412"
+
+/-- **Says on canvas `c` that an image was drawn partly** (tasks 13.4d, 29.6): `text` on a light plate
+in the upper left corner of the image's rectangle (`x`, `y`, `w` pixels wide), above the image.
+The items carry `tags`, so they go when the image goes. -/
+def partialNote (c : String) (x y : Int) (w : Nat) (text tags : String) : App Unit := do
+  let id ← run [c, "create", "text", toString (x + 10), toString (y + 7), "-anchor", "nw",
+    "-text", text, "-width", toString (max 60 (w - min w 20)), "-fill", partialColor,
+    "-font", "::leanpdf::fBar", "-tags", tags]
+  match ((← run [c, "bbox", id]).splitOn " ").filterMap (·.toInt?) with
+  | [x0, y0, x1, y1] =>
+    let plate ← run [c, "create", "rectangle", toString (x0 - 4), toString (y0 - 3), toString (x1 + 4),
+      toString (y1 + 3), "-fill", "#fff7ed", "-outline", partialColor, "-tags", tags]
+    discard <| run [c, "lower", plate, id]
+  | _ => pure ()
 
 /-- Shows a render result in slot `sl`: the image (with the page's marks multiplied in,
 `Marks.composite`) in the page's photo `::leanpdf::pgN` on canvas item `pimg pN`, created
@@ -3534,6 +3614,11 @@ def showPhoto (st : IO.Ref State) (sl : Slot) (res : Except Error Clip.Image) : 
       discard <| run [".c", "lower", "pageframe"]
     photoPut (photoOf p) img.w.toUInt32 img.h.toUInt32
       (Marks.composite sl.vp.zoom sl.vp.rot sl.vp.box img.w img.h img.data (drawnMarks s p))
+    -- Tasks 13.4d, 29.6: a page drawn partly says so (the note goes with the photo, tag `eN`).
+    discard <| run [".c", "delete", s!"e{p}"]
+    if s.partialKeys.contains (.page (keyOf s sl)) then
+      partialNote ".c" sl.place.x sl.place.y sl.place.w partialText s!"ppart e{p}"
+      for tag in [s!"e{p}", s!"p{p}", "pageframe"] do discard <| run [".c", "lower", tag]
     App.modifyRef st fun s => { s with photos := (s.photos.filter (·.1 != p)).push (p, .ok img) }
   | .error e =>
     dropPhoto st p
@@ -3568,7 +3653,8 @@ def setMirror (st : IO.Ref State) (sl : Slot) : App Unit :=
 
 /-- The status line for the current page: file, page, zoom, rotation, image size, `how` it
 was obtained (render time, "from cache", "rendering…"; for a tiled page what its tiles are
-doing, task 16.12), the crop note, the view mode (task 9.3), the open file's flags (task 22.4,
+doing, task 16.12), `partialText` when something shown of the page was drawn partly (tasks 13.4d,
+29.6; `State.partialNow`), the crop note, the view mode (task 9.3), the open file's flags (task 22.4,
 `State.flagNote`) and the open notes; or the page's render error. Task 16.12 (Decisions 16.8
 (g)): the zoom shown is the real one — the "zoom limited" note is gone. -/
 def showStatus (st : IO.Ref State) (how : String) : App Unit := do
@@ -3583,6 +3669,8 @@ def showStatus (st : IO.Ref State) (how : String) : App Unit := do
   let vp := sl.vp
   let page := Links.pageText s.labels s.page s.pageCount
   let r : Option (Except String Clip.Image) := (s.photos.find? (·.1 == s.page)).map (·.2)
+  let part := s.partialNow
+  App.modifyRef st ({ · with partialSaid := part })
   match r with
   | some (.error e) => setStatus s!"{path}: {page}: cannot render: {e}"
   | r =>
@@ -3593,7 +3681,8 @@ def showStatus (st : IO.Ref State) (how : String) : App Unit := do
     let pct := match s.zoomSel.mode with
       | some (.scale p) => p
       | _ => View.zoomPct vp.zoom s.scaling
-    let notes := if vp.cropped then s!"; cropped to {limits.maxPageSide} px per side" else ""
+    let notes := (if part then s!"; {partialText}" else "") ++
+      (if vp.cropped then s!"; cropped to {limits.maxPageSide} px per side" else "")
     setStatus s!"{path}: {page}, {pct}% ({modeName s.zoomSel}), \
       rotation {View.rotDeg s.rot}, {w}x{h} px, {how}{notes}{modeNote s}{s.flagNote}{s.openNote}{s.workerStopNote}"
 
@@ -3692,17 +3781,20 @@ def State.tilesMissing (s : State) (visibleOnly : Bool) (page : Option Nat := no
 
 /-- Starts rendering tile `k` (its rectangle `t`, priority `prio`): a region request to the
 document worker (`Worker.ClientApp.Session.submitRegion`; a window the protocol refuses gives
-an error at once), else the core's `Region.renderDocPageRegion` on a dedicated thread here,
-with the substitute fonts and the layers state of the pages (`renderTask`). -/
+an error at once), else the core's `Region.prepareDocPage` and `renderRegionPartial` on a dedicated
+thread here, with the substitute fonts and the layers state of the pages (`renderTask`; the same
+result). -/
 def tileTask (st : IO.Ref State) (doc : Doc) (k : TileKey) (t : View.Tile) (prio : Nat) :
-    App (Task RenderOut × Option Nat) := do
+    App (Task RenderOut × Task Bool × Option Nat) := do
   let s ← App.getRef st
   if let some (ses, src) ← workerFor st doc then
     match ← ses.submitRegion src k.key.page k.key.zoom (Worker.rotationToNat k.key.rot) s.oc
         t.x t.y t.w t.h prio with
-    | some (id, task) => return (task.map (sync := true) (outOfReply ses.cfg.deadlineMs), some id)
+    | some (id, task) => return (task.map (sync := true) (outOfReply ses.cfg.deadlineMs),
+        task.map (sync := true) incompleteOfReply, some id)
     | none =>
-      return (Task.pure (some (.error (workerErr "the tile's window was refused"), 0)), none)
+      return (Task.pure (some (.error (workerErr "the tile's window was refused"), 0)),
+        .pure false, none)
   let d := s.view.getD doc
   let subst := s.subst
   let oc := s.oc
@@ -3710,16 +3802,15 @@ def tileTask (st : IO.Ref State) (doc : Doc) (k : TileKey) (t : View.Tile) (prio
     let t0 ← App.monoNanosNow
     let r ← match d.pages[k.key.page]? with
       | some page => App.lazy fun _ =>
-          (LeanPdf.Core.Raster.Region.renderDocPageRegion limits d page k.key.zoom k.key.rot
-            (LeanPdf.Core.Filter.Budget.init limits) t.x t.y t.w t.h (subst := subst)
-            (oc := oc)).1
+          match (LeanPdf.Core.Raster.Region.prepareDocPage limits d page k.key.zoom k.key.rot
+            (LeanPdf.Core.Filter.Budget.init limits) (subst := subst) (oc := oc)).1 with
+          | .ok pp => LeanPdf.Core.Raster.Region.renderRegionPartial pp t.x t.y t.w t.h
+          | .error e => .error e
       | none => pure (.error (.malformed 0 "page index out of range"))
     let t1 ← App.monoNanosNow
     return (r, t1 - t0)
-  let out : Except IO.Error (Except Error Clip.Image × Nat) → RenderOut
-    | .ok v => some v
-    | .error e => some (.error (.malformed 0 s!"render failed: {e}"), 0)
-  return (task.map (sync := true) out, none)
+  let (out, incomplete) := localOut task
+  return (out, incomplete, none)
 
 /-- Starts rendering tile `k` unless it is running (`tileTask`), after reserving its work in
 the pool (`Worker.ClientApp.regionOp`: never refused, `region_fits_pool`); without room it
@@ -3738,8 +3829,9 @@ def submitTile (st : IO.Ref State) (doc : Doc) (k : TileKey) (t : View.Tile) (pr
         { s with cache := s.cache.insert k.render (.error (.limitExceeded .imagePixels)) }
       return false
   let start ← App.monoNanosNow
-  let (task, id) ← tileTask st doc k t prio
-  App.modifyRef st fun s => { s with tileJobs := s.tileJobs.push ⟨k, t, start, task, id, some ticket⟩ }
+  let (task, incomplete, id) ← tileTask st doc k t prio
+  App.modifyRef st fun s => { s with tileJobs := s.tileJobs.push { key := k, tile := t, start, task, id,
+                                                                   ticket := some ticket, incomplete } }
   return true
 
 /-- Takes the finished tile job `j` out of `tileJobs` (releasing its work reservation) and
@@ -3756,6 +3848,7 @@ def finishTile (st : IO.Ref State) (j : TileJob) : App RenderOut := do
     if j.key.key.gen == (← App.getRef st).gen then
       App.modifyRef st fun s => { s with cache := s.cache.insert j.key.render r,
                                          tileRenders := s.tileRenders + 1, tileNs := s.tileNs + ns }
+      if r.toBool && j.incomplete.get then App.modifyRef st (·.notePartial j.key.render)
     return some (r, ns)
 
 /-- **Shows tile `k`** (rectangle `t`, in the visible band when `visible`) of the page in slot
@@ -3765,7 +3858,8 @@ item `tile pP tP_C_R` at the tile's place, just above the page frame and below t
 The photo is reserved first (`photoAdmit`), evicting tiles the view no longer keeps and the
 photos of pages out of view (`vis`: the pages in view); a tile that still does not fit is
 recorded without a photo (counted in `photoRefused`). An error is written into the tile's
-rectangle. -/
+rectangle. A tile drawn partly (task 29.6) gets a dashed frame along its edge and the note of
+`partialNote`: what lies inside the frame is incomplete, whatever part of the tile is in view. -/
 def showTile (st : IO.Ref State) (sl : Slot) (k : TileKey) (t : View.Tile) (visible : Bool)
     (res : Except Error Clip.Image) (vis : List Nat) : App Unit := do
   let p := sl.place.page
@@ -3796,6 +3890,13 @@ def showTile (st : IO.Ref State) (sl : Slot) (k : TileKey) (t : View.Tile) (visi
       photoPut (tilePhoto k) img.w.toUInt32 img.h.toUInt32
         (Marks.compositeAt sl.vp.zoom sl.vp.rot sl.vp.box t.x t.y img.w img.h img.data
           (drawnMarks s p))
+      if s.partialKeys.contains k.render then
+        let tags := s!"ppart tile p{p} {tileTag k}"
+        discard <| run [".c", "create", "rectangle", toString x, toString y,
+          toString (x + t.w - 1), toString (y + t.h - 1), "-outline", partialColor, "-width", "1",
+          "-dash", "4 4", "-tags", tags]
+        partialNote ".c" x y t.w partialText tags
+        for tag in [tileTag k, "pageframe"] do discard <| run [".c", "lower", tag]
       App.modifyRef st fun s => { s with tiles := s.tiles.push ⟨k, t, .ok img, visible⟩,
                                          tilesPut := s.tilesPut + 1 }
   | .error e =>
@@ -3810,6 +3911,19 @@ def showTile (st : IO.Ref State) (sl : Slot) (k : TileKey) (t : View.Tile) (visi
 /-- The pages with tiles on the canvas. -/
 def tilePages (s : State) : List Nat :=
   (s.tiles.toList.map (·.key.key.page)).eraseDups
+
+/-- The status text of a tiled current page: how many of its visible tiles are shown. -/
+def tileHow (s : State) : String :=
+  let n := (s.tiles.filter fun t => t.key.key.page == s.page && t.visible).size
+  let m := (s.tilesMissing true (some s.page)).length
+  if m == 0 then s!"{n} tiles" else s!"rendering tiles ({n} of {n + m})"
+
+/-- Task 29.6: writes the status line of a tiled current page again when a tile drawn partly came
+into view or the last one left it (`State.partialNow`), e.g. when the view scrolls onto a tile of
+the ring that was rendered before. -/
+def partialStatus (st : IO.Ref State) : App Unit := do
+  let s ← App.getRef st
+  if s.isTiled s.page && s.partialNow != s.partialSaid then showStatus st (tileHow s)
 
 /-- **The tiles of the view** (task 16.12; Decisions 16.8 (b), (f)). For the tiled pages in
 the view band (`tiledInView`, the current page first) the tiles `View.viewTiles` keeps within
@@ -3864,6 +3978,7 @@ def tileView (st : IO.Ref State) : App Unit := do
           discard <| submitTile st doc k t prio
   let s ← App.getRef st
   if (tilePages s).any (!before.contains ·) then drawOverlay st
+  partialStatus st
   ensurePoll st
 
 /-- When the current page's visible tiles have all arrived after some were rendered
@@ -3899,6 +4014,7 @@ def pollTiles (st : IO.Ref State) : App Bool := do
     let s ← App.getRef st
     if (tilePages s).any (!before.contains ·) then drawOverlay st
     tileStatus st
+    partialStatus st
   return shown
 
 /-- Waits for the tiles the view keeps (task 16.12; `refresh`, `settle`): shows finished
@@ -3919,12 +4035,6 @@ def waitTiles (st : IO.Ref State) (wait : Option Nat) (all : Bool) : App Unit :=
     | some ms =>
       if (← App.monoNanosNow) - t0 ≥ ms * 1000000 then break
       App.sleep 1
-
-/-- The status text of a tiled current page: how many of its visible tiles are shown. -/
-def tileHow (s : State) : String :=
-  let n := (s.tiles.filter fun t => t.key.key.page == s.page && t.visible).size
-  let m := (s.tilesMissing true (some s.page)).length
-  if m == 0 then s!"{n} tiles" else s!"rendering tiles ({n} of {n + m})"
 
 /-- The pages to show for the view (`View.wantedPages`: visible, and one more each side) that
 have no photo yet, nearest to the current page first; neighbours deferred for lack of photo
@@ -4191,8 +4301,8 @@ after every page render). -/
 def thumbSubmit (st : IO.Ref State) (doc : Doc) (key : View.Key)
     (ticket : Option Budget.Ticket := none) : App Unit := do
   let start ← App.monoNanosNow
-  let (task, id) ← renderTask st doc key 2
-  App.modifyRef st fun s => { s with thJobs := s.thJobs.push ⟨key, start, task, id, ticket⟩ }
+  let (task, incomplete, id) ← renderTask st doc key 2
+  App.modifyRef st fun s => { s with thJobs := s.thJobs.push { key, start, task, id, ticket, incomplete } }
 
 /-- **Lazy thumbnail rendering** (task 9.r9): for the visible band of the panel
 (`thumbBand`), the visible thumbnails and `Sidebar.thumbMargin` more on each side
@@ -4225,7 +4335,8 @@ def thumbView (st : IO.Ref State) : App Unit := do
 
 /-- Takes the finished thumbnail renders (task 9.r9) and shows those still laid out for the
 open document and rotation: the image in photo `::leanpdf::thN` on its frame (tags
-`thi thiN`); a page that cannot be rendered keeps its empty frame. Others are dropped. -/
+`thi thiN`), with a note when it was drawn partly (task 29.6); a page that cannot be rendered
+keeps its empty frame. Others are dropped. -/
 def thumbPoll (st : IO.Ref State) : App Unit := do
   let done ← App.filterM (← App.getRef st).thJobs (App.hasFinished ·.task)
   for j in done do
@@ -4251,6 +4362,8 @@ def thumbPoll (st : IO.Ref State) : App Unit := do
       discard <| run [".ol.th", "create", "image", toString x0, toString t.y, "-anchor", "nw",
         "-image", thumbPhoto p, "-tags", s!"thi thi{p}"]
       discard <| run [".ol.th", "raise", s!"thi{p}", s!"thf{p}"]
+      if j.incomplete.get then
+        partialNote ".ol.th" x0 t.y img.w "drawn partly" s!"thi thi{p}"
     | _ => pure ()
     let now ← App.monoNanosNow
     App.modifyRef st fun s => { s with thHave := p :: s.thHave, thRendered := s.thRendered + 1,

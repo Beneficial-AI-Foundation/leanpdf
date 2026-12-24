@@ -67,6 +67,8 @@ struct TileEntry {
     let w: UInt64
     let h: UInt64
     let gen: Int
+    /// Drawn partly: the tile's render work limit was reached (task 29.6).
+    let partial: Bool
     var used: UInt64
 
     /// Bytes the image holds.
@@ -107,7 +109,7 @@ final class PageCanvasView: NSView {
     private(set) var layout: LayoutHolder?
     private(set) var places: [PagePlace] = []
     private var placeOf: [Int: Int] = [:]
-    private var cache: [Int: (key: ZoomKey, image: CGImage)] = [:]
+    private var cache: [Int: (key: ZoomKey, image: CGImage, partial: Bool)] = [:]
     private var inflight: [Int: (key: ZoomKey, id: leanpdf_request_id)] = [:]
     /// The tile cache of tiled pages (task 16.13, Decisions 16.8 (b), (f)): at most
     /// `tileCacheBytes`; tiles out of the wanted band and ring go first, then the least
@@ -133,6 +135,14 @@ final class PageCanvasView: NSView {
     /// (image size equal to the tile's, at the layout's backing scale; the self-test reads them).
     private(set) var drawnTiles = 0
     private(set) var drawnTilesExact = 0
+    /// The notes of `drawPartialNote` drawn by the last `draw(_:)` (the self-test and the smoke read
+    /// them), and the render requests made so far, pages and tiles.
+    private(set) var drawnPartialNotes = 0
+    private(set) var requestCount = 0
+    /// Results drawn partly that came back so far (the smoke: none is asked for again).
+    private(set) var partialResults = 0
+    /// The pages that show, in view, an image or a tile drawn partly (task 29.6).
+    private(set) var partialPages: Set<Int> = []
     /// The last render error per page (the status pill shows it, task 11.3c2).
     private(set) var errors: [Int: String] = [:]
     private(set) var currentPage = 0
@@ -152,6 +162,9 @@ final class PageCanvasView: NSView {
     var onCurrentPageChange: ((Int) -> Void)?
     /// Called with a page and its render error (the status pill shows it).
     var onRenderError: ((Int, String) -> Void)?
+    /// Called with a page when something drawn partly of it comes into view (task 29.6: the status
+    /// pill says so; a note on the page stays).
+    var onPartial: ((Int) -> Void)?
     /// Called when a layout cannot be computed (the window shows it as a sheet).
     var onError: ((String) -> Void)?
     /// Called just before a sharp render replaces a scaled (stale-zoom) image of a page in
@@ -232,6 +245,7 @@ final class PageCanvasView: NSView {
         tileBands = [:]
         wantedTiles = [:]
         errors.removeAll()
+        partialPages = []
         document = doc
         currentPage = 0
         zoomChoice = ZoomModel.auto
@@ -424,6 +438,56 @@ final class PageCanvasView: NSView {
         for page in wanted where page != currentPage {
             request(page, doc: doc, priority: Int32(LEANPDF_PRIO_VISIBLE))
         }
+        updatePartial(visible: visible)
+    }
+
+    // MARK: pages and tiles drawn partly (task 29.6)
+
+    /// The tiles in `visible` that are drawn partly (the smoke reads their number).
+    func partialTiles(in visible: NSRect) -> [TileKey] {
+        tiles.compactMap { k, e in
+            guard e.partial, let i = placeOf[k.page], places[i].tileKey == k.key,
+                  tileRect(places[i], x: e.x, y: e.y, w: e.w, h: e.h).intersects(visible) else { return nil }
+            return k
+        }
+    }
+
+    /// Finds the pages that show something drawn partly in `visible` — an untiled page's image, a
+    /// tiled page's tile — and tells `onPartial` of those that did not before.
+    private func updatePartial(visible: NSRect) {
+        guard document != nil else { return }
+        var now = Set(partialTiles(in: visible).map(\.page))
+        for (page, entry) in cache where entry.partial {
+            guard let i = placeOf[page], !places[i].tiled, let r = rect(ofPage: page),
+                  r.intersects(visible) else { continue }
+            now.insert(page)
+        }
+        let new = now.subtracting(partialPages)
+        partialPages = now
+        for page in new.sorted() { onPartial?(page) }
+    }
+
+    /// Says on the page that what fills `r` (the page's image, or one tile) was drawn partly: a
+    /// dashed frame around it and the text in its upper left corner. It is part of the drawing, so
+    /// it stays as long as the image does.
+    private func drawPartialNote(in r: NSRect) {
+        let color = NSColor(srgbRed: 0.60, green: 0.20, blue: 0.07, alpha: 1)
+        let frame = NSBezierPath(rect: r.insetBy(dx: 0.5, dy: 0.5))
+        frame.setLineDash([4, 4], count: 2, phase: 0)
+        frame.lineWidth = 1
+        color.setStroke()
+        frame.stroke()
+        let text = NSAttributedString(string: Rendering.partialText, attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: color,
+        ])
+        let room = CGSize(width: max(40, r.width - 20), height: .greatestFiniteMagnitude)
+        let size = text.boundingRect(with: room, options: [.usesLineFragmentOrigin]).size
+        let plate = NSRect(x: r.minX + 6, y: r.minY + 6, width: size.width.rounded(.up) + 8,
+                           height: size.height.rounded(.up) + 6)
+        NSColor(srgbRed: 1, green: 0.97, blue: 0.93, alpha: 1).setFill()
+        plate.fill()
+        text.draw(with: plate.insetBy(dx: 4, dy: 3), options: [.usesLineFragmentOrigin])
+        drawnPartialNotes += 1
     }
 
     // MARK: tiles (task 16.13, issue #38; Decisions 16.8 (b), (c), (f))
@@ -506,7 +570,10 @@ final class PageCanvasView: NSView {
                                             x: x, y: y, w: w, h: hh, priority: prio) { [weak self] res in
                 self?.tileDone(k, x: x, y: y, w: w, h: hh, gen: gen, res)
             }
-            if id != 0 { tileInflight[k] = (id, gen) }
+            if id != 0 {
+                tileInflight[k] = (id, gen)
+                requestCount += 1
+            }
         }
     }
 
@@ -516,10 +583,11 @@ final class PageCanvasView: NSView {
     private func tileDone(_ k: TileKey, x: UInt64, y: UInt64, w: UInt64, h: UInt64, gen: Int,
                           _ res: RenderResult) {
         if tileInflight[k]?.id == res.id { tileInflight[k] = nil }
+        if res.partial { partialResults += 1 }
         if let image = res.image {
             guard gen == tileGen else { return }
             if let old = tiles[k] { tileBytes -= old.bytes }
-            let e = TileEntry(image: image, x: x, y: y, w: w, h: h, gen: gen, used: tileClock)
+            let e = TileEntry(image: image, x: x, y: y, w: w, h: h, gen: gen, partial: res.partial, used: tileClock)
             tiles[k] = e
             tileBytes += e.bytes
             trimTiles()
@@ -531,6 +599,7 @@ final class PageCanvasView: NSView {
                 onSharpSwap?()
             }
             setNeedsDisplay(r)
+            updatePartial(visible: visibleRect)
         } else if let e = res.error {
             errors[k.page] = e
             NSLog("LeanPDF: page %d, tile %u,%u: %@", k.page + 1, k.col, k.row, e)
@@ -565,12 +634,14 @@ final class PageCanvasView: NSView {
 
     /// Draws the cached tiles of a tiled page at its tile key over its backdrop, each pixel for
     /// pixel into its rectangle (a stale tile, of an older layers state or rendering source,
-    /// stands in until its replacement comes).
+    /// stands in until its replacement comes). A tile drawn partly is framed and says so, above all
+    /// the tiles.
     private func drawTiles(_ place: PagePlace, page r: NSRect, dirty: NSRect, in cg: CGContext) {
         guard let tk = place.tileKey else { return }
         let b = laidOutBacking
         cg.saveGState()
         cg.clip(to: r)
+        var partial: [NSRect] = []
         for (k, e) in tiles where k.page == place.page && k.key == tk {
             let tr = tileRect(place, x: e.x, y: e.y, w: e.w, h: e.h)
             guard tr.intersects(dirty) else { continue }
@@ -580,8 +651,10 @@ final class PageCanvasView: NSView {
             cg.draw(e.image, in: CGRect(origin: .zero, size: tr.size))
             cg.restoreGState()
             drawnTiles += 1
+            if e.partial { partial.append(tr) }
             if e.image.width == Int(e.w) && e.image.height == Int(e.h) && b == backing { drawnTilesExact += 1 }
         }
+        for tr in partial { drawPartialNote(in: tr) }
         cg.restoreGState()
     }
 
@@ -598,11 +671,15 @@ final class PageCanvasView: NSView {
                                   priority: priority) { [weak self] res in
             self?.renderDone(res)
         }
-        if id != 0 { inflight[page] = (key, id) }
+        if id != 0 {
+            inflight[page] = (key, id)
+            requestCount += 1
+        }
     }
 
     private func renderDone(_ res: RenderResult) {
         if inflight[res.page]?.id == res.id { inflight[res.page] = nil }
+        if res.partial { partialResults += 1 }
         if let image = res.image, let i = placeOf[res.page] {
             // Keep it when it is for the current zoom, or nothing better is there yet.
             let current = places[i].key == res.key
@@ -612,9 +689,10 @@ final class PageCanvasView: NSView {
                     sharpSwaps += 1
                     onSharpSwap?()
                 }
-                cache[res.page] = (res.key, image)
+                cache[res.page] = (res.key, image, res.partial)
                 errors[res.page] = nil
                 if let r = rect(ofPage: res.page) { setNeedsDisplay(r) }
+                updatePartial(visible: visibleRect)
             }
         } else if let e = res.error {
             errors[res.page] = e
@@ -639,7 +717,8 @@ final class PageCanvasView: NSView {
         tileInflight.removeAll()
         tileGen += 1
         for (page, entry) in cache {
-            cache[page] = (ZoomKey(num: 0, den: 1, rotation: entry.key.rotation), entry.image)
+            cache[page] = (ZoomKey(num: 0, den: 1, rotation: entry.key.rotation), entry.image,
+                           entry.partial)
         }
         errors.removeAll()
         updateRenders(visible: visibleRect)
@@ -670,8 +749,9 @@ final class PageCanvasView: NSView {
         let b = laidOutBacking
         drawnTiles = 0
         drawnTilesExact = 0
+        drawnPartialNotes = 0
         // Per page, bottom to top: the white paper, the page image (a tiled page's backdrop,
-        // scaled up), the tiles of a tiled page, the overlays, the frame.
+        // scaled up), the note of an image drawn partly (task 29.6; complete tiles cover it), the tiles of a tiled page, the overlays, the frame.
         for place in places {
             guard let r = rect(ofPage: place.page), r.intersects(dirtyRect) else { continue }
             // The paper stays white in dark mode (SRC/DOC/macos-design.md §2).
@@ -696,6 +776,7 @@ final class PageCanvasView: NSView {
                 cg.scaleBy(x: 1, y: -1)
                 cg.draw(entry.image, in: CGRect(origin: .zero, size: target.size))
                 cg.restoreGState()
+                if entry.partial { drawPartialNote(in: r) }
             }
             if place.tiled { drawTiles(place, page: r, dirty: dirtyRect, in: cg) }
             drawOverlay?(place.page)

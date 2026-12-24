@@ -11,7 +11,8 @@ region render of its window (`Core.Raster.Region.renderRegion`), and each tile p
 exactly that image with the page's highlights multiplied in at the tile's offset
 (`Marks.compositeAt`) — that scrolling brings new tiles and drops those that left, that a view
 across two tiled pages keeps both pages' tiles within the photo pool, and that going back to
-100 % leaves no tile behind. Test-only code (raw `IO`, like the other smoke drivers; only
+100 % leaves no tile behind. The case `stopped` (task 29.6) checks what the viewer says of pages
+and tiles whose render work allowance is spent. Test-only code (raw `IO`, like the other smoke drivers; only
 `viewer-test` imports it).
 -/
 
@@ -264,6 +265,73 @@ def smokeDeepZoom (st : IO.Ref State) (dir : String) : IO Unit := do
   out := out.push s!"hwm0-kib: {hwm0}"
   out := out.push "done"
   IO.FS.writeFile ((dir : System.FilePath) / "deepzoom.txt") ("\n".intercalate out.toList ++ "\n")
+  discard <| run ["destroy", "."]
+
+/-- **What the viewer says of drawings that stopped** (task 29.6): `TAG-…: value` lines — the status
+line; the texts of the notes on the canvas (`ppart`); the current page's visible tiles, how many of
+them were drawn partly and how many of those carry a note; the renders so far. -/
+def stoppedReport (st : IO.Ref State) (tag : String) : IO (Array String) := do
+  discard <| run ["update"]
+  let s ← st.get
+  let mut out : Array String := #[]
+  out := out.push s!"{tag}-status: {← run [".status", "cget", "-text"]}"
+  out := out.push s!"{tag}-page: {s.page + 1}"
+  out := out.push s!"{tag}-tiled: {s.isTiled s.page}"
+  let texts (tag : String) : IO (List String) := do
+    let ids := ((← run [".c", "find", "withtag", tag]).splitOn " ").filter (!·.isEmpty)
+    let mut ts : List String := []
+    for id in ids do
+      if (← run [".c", "type", id]) == "text" then ts := (← run [".c", "itemcget", id, "-text"]) :: ts
+    return ts
+  out := out.push s!"{tag}-notes: {" | ".intercalate (← texts "ppart")}"
+  out := out.push s!"{tag}-page-note: {" | ".intercalate (← texts s!"ppart&&e{s.page}")}"
+  let shown := s.tiles.toList.filter fun t => t.visible && t.key.key.page == s.page && t.res.toBool
+  let part := shown.filter fun t => s.partialKeys.contains t.key.render
+  out := out.push s!"{tag}-tiles: {shown.length}"
+  out := out.push s!"{tag}-tiles-err: {(s.tiles.filter (!·.res.toBool)).size}"
+  out := out.push s!"{tag}-partial: {part.length}"
+  let mut noted := 0
+  for t in part do
+    if (← texts s!"ppart&&{tileTag t.key}") == [partialText] then noted := noted + 1
+  out := out.push s!"{tag}-noted: {noted}"
+  out := out.push s!"{tag}-renders: {s.workerRenders + s.tileRenders}"
+  return out
+
+/-- **The smoke steps for drawings that stop at their render work allowance** (task 29.6,
+`LEANPDF_VIEWER_SMOKE_MODE=stopped`, on `viewer-smoke-pdf.py --stopped`): page 1 at 100 % is drawn
+partly (`p1`); page 2 is complete (`p2`); back on page 1 nothing is rendered again (`back`); page 2
+at 800 % has stopped tiles along its top beside complete ones (`top`); scrolled away
+from them the message goes (`away`), and back it returns without a new render (`again`). Writes
+`stopped.txt`. -/
+def smokeStopped (st : IO.Ref State) (dir : String) : IO Unit := do
+  let mut out : Array String := #[]
+  let go (p : Nat) : IO Unit := do goTo st p; settle st
+  zoomChoose st "100"
+  settle st
+  go 1; go 0
+  out := out ++ (← stoppedReport st "p1")
+  go 1
+  out := out ++ (← stoppedReport st "p2")
+  go 0
+  out := out ++ (← stoppedReport st "back")
+  go 1
+  zoomChoose st "800"
+  settle st
+  let s ← st.get
+  let some pg := s.doc.bind (·.pages[1]?) | throw (IO.userError "no page 2")
+  let bx := Box.ofRect pg.cropBox
+  let top : IO Unit := do showAt st 1 (.dest (some bx.llx) (some bx.ury)); settle st
+  let away : IO Unit := do
+    showAt st 1 (.dest (some bx.llx) (some ((bx.lly + bx.ury) / 2))); settle st
+  top; away; top
+  out := out ++ (← stoppedReport st "top")
+  away
+  out := out ++ (← stoppedReport st "away")
+  top
+  out := out ++ (← stoppedReport st "again")
+  out := out.push s!"worker: {(← st.get).worker.isSome}"
+  out := out.push "done"
+  IO.FS.writeFile ((dir : System.FilePath) / "stopped.txt") ("\n".intercalate out.toList ++ "\n")
   discard <| run ["destroy", "."]
 
 end LeanPdf.Shell.App.Viewer.Smoke

@@ -13,6 +13,9 @@ struct RenderResult {
     let page: Int
     let key: ZoomKey
     let image: CGImage?
+    /// The image was drawn partly: its render work limit was reached (leanpdf_image.partial, task
+    /// 29.6). It is shown with `Rendering.partialText` and not asked for again.
+    let partial: Bool
     let error: String?
     let cancelled: Bool
     let ms: Double
@@ -42,6 +45,10 @@ struct ZoomKey: Hashable {
 }
 
 enum Rendering {
+    /// What the page and the status pill say of a page or tile drawn partly (task 29.6; the Tk
+    /// viewer's Viewer.partialText).
+    static let partialText = "page drawn partly: render work limit reached"
+
     /// Submits a render of `page` at `key` with `priority`; the result arrives on the main
     /// queue. Returns the request id (0: not submitted, `deliver` is never called).
     @MainActor static func submit(_ doc: Document, page: Int, key: ZoomKey, priority: Int32,
@@ -112,12 +119,16 @@ enum Rendering {
             let ticket = Unmanaged<RenderTicket>.fromOpaque(ctx).takeRetainedValue()
             let image = UnsafeMutablePointer<leanpdf_image>(bitPattern: imageBits)
             var cg: CGImage? = nil
+            var partial = false
             if status == LEANPDF_STATUS_OK, let image {
+                // Read before the image's owner becomes the CGImage (which may free it).
+                partial = image.pointee.partial
                 cg = cgImage(taking: image)
             } else {
                 leanpdf_free_image(image)
             }
             ticket.deliver(RenderResult(id: requestId, page: ticket.page, key: ticket.key, image: cg,
+                                        partial: partial && cg != nil,
                                         error: status == LEANPDF_STATUS_ERROR ? (errorText ?? "render failed") : nil,
                                         cancelled: status == LEANPDF_STATUS_CANCELLED,
                                         ms: Core.nowMs() - ticket.started))

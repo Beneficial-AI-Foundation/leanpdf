@@ -95,6 +95,7 @@
 #define LEANPDF_CORE_H
 
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <dispatch/dispatch.h>
 
@@ -107,12 +108,16 @@ extern "C" {
 /* ----------------------------------------------------------------- common */
 
 /** A rendered page: `height` rows of `stride` bytes, each pixel R, G, B, A (A = 255;
-    white background), rows from the top. */
+    white background), rows from the top. `partial`: the page or window was drawn partly, because
+    its render work limit was reached (task 29.6): the pixels are what was painted until then.
+    That is a result (LEANPDF_STATUS_OK), not an error; show the image with a message that says
+    so, and do not ask for it again: the same request stops at the same place. */
 typedef struct {
     uint8_t *rgba;
     size_t width;
     size_t height;
     size_t stride;
+    bool partial;
 } leanpdf_image;
 
 /** Initialise the Lean runtime and the core's modules. 0 on success. Idempotent. */

@@ -2098,6 +2098,15 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Shell.Worker.Protocol.region_le_responseCap
 #print axioms LeanPdf.Shell.Worker.Protocol.Request.region?_pixels
 #print axioms LeanPdf.Shell.Worker.Protocol.renderRegion_roundtrip
+-- Task 29.6: pages and tiles drawn partly
+#print axioms LeanPdf.Shell.Worker.Protocol.image_roundtrip
+#print axioms LeanPdf.Shell.Worker.Protocol.image_frame_roundtrip
+#print axioms LeanPdf.Shell.Worker.Protocol.encNat_size_le
+#print axioms LeanPdf.Shell.Worker.Protocol.region_answer_size
+#print axioms LeanPdf.Shell.Worker.Protocol.region_answer_roundtrip
+#print axioms LeanPdf.Core.Raster.Region.renderRegion_eq_partial
+#print axioms LeanPdf.Core.Raster.Region.renderRegionPartial_ok
+#print axioms LeanPdf.Shell.Worker.Serve.regionResponse_complete
 #print axioms LeanPdf.Shell.Worker.Serve.maxRegionPixels_eq
 #print axioms LeanPdf.Shell.Worker.Serve.cacheOk_init
 #print axioms LeanPdf.Shell.Worker.Serve.answerRegion_cache
