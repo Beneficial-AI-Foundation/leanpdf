@@ -721,8 +721,8 @@ theorem walk_eq {L : _root_.JBIG2.Limits} {opt : DecodeOptions} {inp : Input} :
     · rename_i hd; rw [ite_eq_left hd]
       split at h
       · cases h
-      · rename_i h1; cases h; rw [step_eq h1]
-      · rename_i h1; rw [step_eq h1]
+      · rename_i h1; cases h; rw [step_eq (stepOr_ok h1)]
+      · rename_i h1; rw [step_eq (stepOr_ok h1)]
         simp only at h ⊢
         split at h
         · cases h
@@ -761,10 +761,12 @@ theorem walk_cost {L : _root_.JBIG2.Limits} {opt : DecodeOptions} {inp : Input} 
       split at h
       · cases h
       · rename_i h1; cases h
+        replace h1 := stepOr_ok h1
         have := step_cost h1
         rw [step_eq h1]
         simpa using this
       · rename_i h1
+        replace h1 := stepOr_ok h1
         have h2 := step_cost h1
         rw [step_eq h1]
         simp only at h ⊢

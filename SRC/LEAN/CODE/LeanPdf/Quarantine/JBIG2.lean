@@ -274,8 +274,10 @@ def dictSegment (L : _root_.JBIG2.Limits) (data : Reader) (referred : List Refer
   let dicts := Referred.dicts referred
   let n := Referred.numSymbols referred
   L.check .symbolsTotal n .symbolDict r.pos
-  -- Gathering and exporting the symbols, and the code table of aggregates.
-  let k ← take k ((if fl.refAgg then 64 else 2) * (n + hd.numNewSyms)) data.pos
+  -- Gathering and exporting the symbols, and the code table of aggregates. The dictionary keeps
+  -- eight bytes for each symbol, also for one it only passes on, which the decoder's limit on
+  -- retained bytes does not count: at eight units a symbol an image holds 512 MiB of them (29.22).
+  let k ← take k ((if fl.refAgg then 64 else 8) * (n + hd.numNewSyms)) data.pos
   let inputs := Referred.symbols referred
   let start ← SymbolSegment.startContexts hd dicts data.pos
   if fl.huff then
@@ -292,6 +294,12 @@ def dictSegment (L : _root_.JBIG2.Limits) (data : Reader) (referred : List Refer
 
 /-- Units for each segment, whatever it holds. -/
 def segmentCost : Nat := 64
+
+/-- Units for a code table beside its bytes. Its lookup table may have 4,096 entries (about 40 KiB)
+and is kept, and the decoder's limit on retained bytes does not count it: at this price an image
+holds about 8,000 of them, 390 MB (task 29.22; before, 40,000 tables of 23 bytes took 1.7 GB, 110,000
+4.7 GB). -/
+def tableCost : Nat := 1 <<< 16
 
 open _root_.JBIG2 in
 /-- Units charged for a node before it is decoded: what its data header declares. A header that
@@ -322,7 +330,7 @@ def cost (inp : Input) (st : Control.State) (n : Node) : Nat :=
         | .error _ => 0)
   | .symbolDict => 1024
   | .intermediateText | .immediateText | .immediateLosslessText => 1024 + page / 1024
-  | .tables => 1024 + 128 * n.seg.dataLen
+  | .tables => tableCost + 128 * n.seg.dataLen
   | .endOfStripe | .endOfPage => page / 1024
   | _ => 0
 
@@ -362,6 +370,27 @@ def leftAfter (inp : Input) (st : Control.State) (n : Node) (k : Nat) : Nat :=
   | .symbolDict | .intermediateText | .immediateText | .immediateLosslessText => 0
   | _ => k - cost inp st n
 
+/-- `step`, with `after` beside an error. The caller computes `after` from the state before the call
+and then holds the state no longer, so the decoder updates its table of results in place. (Kept for
+the error case, the state made every stored result copy the table: 200,000 empty dictionaries, a
+600 KB file, took 42 s, task 29.22.) Not inlined, or the compiler moves `after` behind the step. -/
+@[noinline] def stepOr (after : Nat) (L : _root_.JBIG2.Limits) (opt : _root_.JBIG2.DecodeOptions)
+    (inp : _root_.JBIG2.Input) (st : _root_.JBIG2.Control.State) (i : Nat) (n : _root_.JBIG2.Node)
+    (k : Nat) : Except (_root_.JBIG2.Error × Nat) (_root_.JBIG2.Control.Next × Nat) :=
+  match step L opt inp st i n k with
+  | .error e => .error (e, after)
+  | .ok x => .ok x
+
+/-- When `stepOr` answers, `step` does. -/
+theorem stepOr_ok {after : Nat} {L : _root_.JBIG2.Limits} {opt : _root_.JBIG2.DecodeOptions}
+    {inp : _root_.JBIG2.Input} {st : _root_.JBIG2.Control.State} {i : Nat} {n : _root_.JBIG2.Node}
+    {k : Nat} {x : _root_.JBIG2.Control.Next × Nat} (h : stepOr after L opt inp st i n k = .ok x) :
+    step L opt inp st i n k = .ok x := by
+  unfold stepOr at h
+  split at h
+  · cases h
+  · rename_i h1; cases h; exact h1
+
 open _root_.JBIG2 in
 /-- `JBIG2.Control.walk` under the allowance `k`. An error comes with what is left of it. -/
 def walk (L : _root_.JBIG2.Limits) (opt : DecodeOptions) (inp : Input) :
@@ -369,8 +398,8 @@ def walk (L : _root_.JBIG2.Limits) (opt : DecodeOptions) (inp : Input) :
   | [], _, st, k => .ok (st, k)
   | n :: rest, i, st, k =>
     if opt.pages.decodes (Control.pageOf n) then
-      match step L opt inp st i n k with
-      | .error e => .error (e, leftAfter inp st n k)
+      match stepOr (leftAfter inp st n k) L opt inp st i n k with
+      | .error e => .error e
       | .ok (.stop st', k) => .ok (st', k)
       | .ok (.cont st', k) =>
         let next := Control.releaseReferred opt st' n
