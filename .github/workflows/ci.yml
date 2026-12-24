@@ -294,7 +294,7 @@ jobs:
   # Tk is not installed here: the Linux `viewer` job covers the Tk shell.
   macos:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
       ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
@@ -378,6 +378,33 @@ jobs:
         run: |
           codesign -v --strict --verbose=2 SRC/NATIVE/macos/build/LeanPdf.app
           codesign -v --verbose=2 SRC/NATIVE/macos/build/LeanPdf.app/Contents/Helpers/worker
+
+      # Task 29.24: the claims made for macOS, tested here and not only by the release script: the
+      # worker's seatbelt denials, the hostile files, the fuzz smoke, and the Lean suites. `scaling`
+      # is left to nightly.yml: it takes half as long as all the others together, and on macOS it measures
+      # wall clock, so a busy runner can fail one probe. LEANPDF_TIME_SCALE=2 as on the Windows
+      # runner. Last in the job, so that a failure here hides nothing above.
+      - name: Build test and fuzz executables
+        if: ${{ !cancelled() }}
+        run: lake build worker worker-probe tests fuzz
+
+      - name: Worker confinement probes
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: SRC/TOOLS/worker-confinement-test.sh --no-build
+
+      - name: Tests (every suite but scaling)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        env:
+          LEANPDF_TIME_SCALE: "2"
+          LEANPDF_TEST_SKIP: scaling
+        run: lake exe tests
+
+      - name: Fuzz smoke
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: SRC/TOOLS/fuzz.sh smoke --jobs 3
 
       # actions/upload-artifact v4.6.2
       - name: Upload the link log and self-test output
