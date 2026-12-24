@@ -38,15 +38,22 @@ shrinking index), checked by `#guard`s and the suite `SRC/LEAN/TEST/Tests/Xfdf.l
   annotation attributes `page`, `rect`, `color`, `name`, `flags`, `date`, `opacity`;
   `highlight` `coords`; `text` `icon`) as written by Adobe's "XML Forms Data Format
   Specification" 3.0 examples.
-* A note's `rect` is its icon box inside the page box (`Mark.rect`, as Save writes the
-  `/Rect`). A note anchored to a selection keeps its quads in a `coords` attribute on the
+* A note's `rect` (`exportRect`): for a note at a point the 14 × 14 square whose upper-left corner
+  is that point, **not** moved into the page (task 29.8b; finding F1 of the old branch). A note
+  clicked within 14 units of the right or bottom edge is drawn and saved with its icon inside
+  the page, but it is stored where it was clicked, and with the moved box it came back as another
+  note, so that importing a file into the store it came from added a duplicate. Files exported
+  by earlier versions have the moved box: they import as they always did, with the note at that
+  box's corner, where its icon was drawn; only into a store that still holds the note at its
+  clicked point does it come as a second one. For a note on a selection `rect` is its icon box
+  inside the page box (`Mark.rect`, as Save writes the `/Rect`). A note anchored to a selection keeps its quads in a `coords` attribute on the
   `<text>` element — not part of the `text` element in ISO 19444-1, ignored by other readers,
   read back by us — exactly as 9.5b keeps them in a non-standard `/QuadPoints` on the `/Text`
   annotation. A **moved** note (task 16.2, Decisions 16.1(a)) is exported the same way: its
   `rect` is the icon box at the place the reader dragged it to.
 * **A highlight's comment** (`Marks.Store.commentOf`: the newest note anchored to exactly its
   quads, with a text; task 9.8) is exported in the standard form (task 9.11): `<contents>` of
-  the `<highlight>`, followed by a `<popup>` whose `name` is `leanpdf-mark-ID-popup-CID` — the
+  the `<highlight>` (of the first one, when several lie on the same quads), followed by a `<popup>` whose `name` is `leanpdf-mark-ID-popup-CID` — the
   form Save writes into the PDF since 9.5g (`/Contents` + `/Popup`, rule A11: the popup's
   `/NM` carries the comment note's id), and the form Acrobat, Foxit and Okular write. As in
   the PDF, the comment has no colour of its own: it is the highlight's (`Save.normalize`).
@@ -121,6 +128,13 @@ saved id can never be taken over) and no earlier item of the import took it, oth
 gets a fresh id. The added marks are appended in id order (so a comment exported
 inside its highlight comes back after an older note on the same quads, and `commentOf` finds
 the same note again). Imported marks are unsaved: the next Save writes them.
+
+**Many marks** (task 29.8b): import and export look marks up through ordered indexes
+(`MarkIndex`, `Marks.Store.commentIndex`), so their time grows as `n log n`; the definitions by
+scans are kept as `importItemsSpec` and `toXfdfSpec`, with the equality proved
+(`importItems_eq_spec`, `toXfdf_eq_spec`). One case is left where an import is slower: a PDF with
+thousands of notes of one text at places less than 1/500 unit apart, but not equal, and
+an XFDF file aimed just beside them; an item is then compared with at most the notes of its page.
 -/
 
 namespace LeanPdf.Shell.App.Xfdf
@@ -728,12 +742,27 @@ def daText (size : Nat) (c : Marks.Rgb) : String :=
 /-- One stroke as a `<gesture>` text: `x,y;x,y;…`. -/
 def gestureXml (st : List Pt) : String := ";".intercalate (st.map fun p => numsXml [p.x, p.y])
 
+/-- **The `rect` the export writes for mark `m`** (task 29.8b, 13.41 of the old branch). For a note
+at a point it is the note's stored box: the `noteSize` square whose upper-left corner is the point,
+also when it sticks out of the page. The icon is drawn and saved moved into the page (`Mark.pointIcon`), but
+`itemsOf` reads the point back from this corner, and a corner that was moved would make the note
+another one. For every other mark it is `Mark.rect`: the icon of a note on a selection is where the
+layout has it, as its anchor travels in `coords`. -/
+def exportRect (icons : Marks.Icons) (m : Mark) : Option Box :=
+  match m.kind with
+  | .note _ (.point p) => some ⟨p.x, p.y - Marks.noteSize, p.x + Marks.noteSize, p.y⟩
+  | _ => m.rect icons
+
+/-- The corner of the exported box of a point note is the note's point. -/
+theorem exportRect_point (icons : Marks.Icons) (id page : Nat) (c : Color) (t : String) (p : Pt) :
+    (exportRect icons ⟨id, page, c, .note t (.point p)⟩).map Marks.cornerOf = some p := rfl
+
 /-- The XFDF element of mark `m` using its computed icon layout, dated `date`; `none` for a
 highlight without quads. A highlight's `comment` (`Store.commentOf`) goes into its element as
 `<contents>` and a `<popup>` named `popupName` (task 9.11). -/
 def markXml (icons : Marks.Icons) (date : String) (m : Mark) (comment : Option Mark := none) :
     Option String :=
-  (m.rect icons).map fun r =>
+  (exportRect icons m).map fun r =>
     let common := [("page", toString m.page), ("rect", boxXml r), ("color", m.color.hex),
       ("name", m.nm), ("flags", "print")] ++ (if date.isEmpty then [] else [("date", date)])
     let coords := if m.quads.isEmpty then [] else [("coords", numsXml m.quadPoints)]
@@ -779,8 +808,30 @@ def exportEstimate (s : Store) : Nat :=
 /-- **Export**: the XFDF document of every mark of `s` (creation order; a highlight's comment
 inside the highlight's element, not on its own); `box` gives page boxes for note icons (US
 Letter when `none`), `date` the `date` attribute (omitted when empty), `href` the PDF's file
-name for `<f href=…/>`. -/
+name for `<f href=…/>`. When several highlights lie on the same quads and so have one comment, the
+first one gets it (as in `Store.commentColors`): written into each of them it came back as
+several notes (found by the fuzz target `xfdf`, task 29.8b). The comments are looked up through one index (`Store.commentIndex`, task
+29.8b); `toXfdf_eq_spec`: the text is that of `toXfdfSpec`. -/
 def toXfdf (s : Store) (box : Nat → Option Box) (date : String) (href : Option String := none) :
+    String :=
+  let head := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" ++
+    "<xfdf xmlns=\"http://ns.adobe.com/xfdf/\" xml:space=\"preserve\">\n" ++
+    (match href with
+     | some h => "<f" ++ attrsXml [("href", h)] ++ "/>\n"
+     | none => "")
+  let ms := s.marks.toList
+  let icons := s.allIcons fun p => (box p).getD letter
+  let ix := s.commentIndex
+  let comments : Std.TreeSet Nat := .ofList ((ms.filterMap ix.commentOf).map (·.id))
+  let first := Marks.firstOf (ms.filterMap fun h => (ix.commentOf h).map fun c => (c.id, h.id))
+  let annots := ms.filterMap fun m =>
+    if m.isNote && comments.contains m.id then none
+    else markXml icons date m ((ix.commentOf m).filter fun c => first.get? c.id == some m.id)
+  head ++ "<annots>\n" ++ annots.foldl (fun acc x => acc ++ x ++ "\n") "" ++ "</annots>\n</xfdf>\n"
+
+/-- `toXfdf` by a scan of the store for the comment of every highlight and of the comments for
+every note, and of the highlights for the first one with a comment. -/
+def toXfdfSpec (s : Store) (box : Nat → Option Box) (date : String) (href : Option String := none) :
     String :=
   let head := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" ++
     "<xfdf xmlns=\"http://ns.adobe.com/xfdf/\" xml:space=\"preserve\">\n" ++
@@ -792,8 +843,34 @@ def toXfdf (s : Store) (box : Nat → Option Box) (date : String) (href : Option
   let comments := ms.filterMap s.commentOf
   let annots := ms.filterMap fun m =>
     if m.isNote && comments.any (·.id == m.id) then none
-    else markXml icons date m (s.commentOf m)
+    else markXml icons date m ((s.commentOf m).filter fun c =>
+      (ms.find? fun h => (s.commentOf h).map (·.id) == some c.id).map (·.id) == some m.id)
   head ++ "<annots>\n" ++ annots.foldl (fun acc x => acc ++ x ++ "\n") "" ++ "</annots>\n</xfdf>\n"
+
+/-- **The export through the index is the export by scans.** -/
+theorem toXfdf_eq_spec (s : Store) (box : Nat → Option Box) (date : String)
+    (href : Option String) : toXfdf s box date href = toXfdfSpec s box date href := by
+  have h (l : List Mark) (id : Nat) :
+      (Std.TreeSet.ofList (l.map (·.id)) : Std.TreeSet Nat).contains id = l.any (·.id == id) := by
+    rw [Std.TreeSet.contains_ofList, Bool.eq_iff_iff]
+    simp
+  have hf (l : List Mark) (id : Nat) :
+      (Marks.firstOf (l.filterMap fun h => (s.commentOf h).map fun c => (c.id, h.id))).get? id =
+        (l.find? fun h => (s.commentOf h).map (·.id) == some id).map (·.id) := by
+    rw [Marks.firstOf_get?]
+    induction l with
+    | nil => rfl
+    | cons h l ih =>
+      rw [List.filterMap_cons, List.find?_cons]
+      cases s.commentOf h with
+      | none => simpa using ih
+      | some c =>
+        by_cases hc : c.id = id
+        · simp [hc]
+        · have h1 : (id == c.id) = false := by simpa using Ne.symm hc
+          have h2 : (c.id == id) = false := by simpa using hc
+          simp [List.lookup_cons, h1, h2, ih]
+  simp only [toXfdf, toXfdfSpec, Store.commentIndex_commentOf, h, hf]
 
 -- The bound holds for a highlight with a comment and a note full of characters to escape.
 #guard
@@ -1000,9 +1077,21 @@ def readTree (lim : Limits) (pages : Option Nat) (boxes : Nat → Option Box) (r
           else { r with ignored := r.ignored + 1 }) ({} : Report)
       .ok { r with items := r.items.reverse, skipped := r.skipped.reverse }
 
+/-- A text note's moved icon at the corner where it is drawn: inside the page box `pb`
+(`Mark.draggedIcon`, `Store.icons`). A file can have an icon box that sticks out of the page (another
+page size, another tool). The export writes the box that is drawn, so with the corner of the file
+the note would come back from its own export as another one (task 29.8b, found by the fuzz target
+`xfdf`). Nothing is drawn or saved elsewhere because of this. -/
+def iconOnPage (pb : Box) (m : Mark) : Kind :=
+  match m.kind with
+  | .note t (.quads qs (some p)) =>
+    .note t (.quads qs (((m.draggedIcon (Marks.tameBox pb)).map Marks.cornerOf).getD p))
+  | k => k
+
 /-- Text-note icons at their default place come back unmoved (`Marks.settleIcons`, task 16.2):
 the items are laid out in the order of their ids (our `name`s; an item without one, or with
-one that came before, after them in document order), as export placed them. -/
+one that came before, after them in document order), as export placed them. The others are where
+they are drawn (`iconOnPage`). -/
 def settleItems (boxes : Nat → Option Box) (items : List Item) : List Item :=
   let named (it : Item) : Option Nat := it.name.bind Marks.idOfNm
   let top := items.foldl (fun t it => max t ((named it).getD 0)) 0
@@ -1016,7 +1105,7 @@ def settleItems (boxes : Nat → Option Box) (items : List Item) : List Item :=
           | some r => rects.insert id r
           | none => rects), used.insert id, next)) ([], ∅, ∅, top + 1)
   ((Marks.settleIcons (fun p => (boxes p).getD letter) rects ms.reverse).zip items).map
-    fun (m, it) => { it with kind := m.kind }
+    fun (m, it) => { it with kind := iconOnPage ((boxes it.page).getD letter) m }
 
 /-- **Import**: the marks of the XFDF document `bytes` (pages checked against `pages` when
 given; `boxes` the page boxes that place note icons, US Letter when `none`, as `toXfdf`) and
@@ -1049,23 +1138,346 @@ def kindEq : Kind → Kind → Bool
 def sameContent (a b : Mark) : Bool :=
   a.page == b.page && a.color == b.color && kindEq a.kind b.kind
 
-/-- **Into the store** (see the module doc): the store, the ids of the added marks (in item
-order), and the number of items already present. The added marks follow the old ones in id
-order. -/
-def importItems (s : Store) (items : List Item) : Store × List Nat × Nat :=
-  let old := s.marks.size
-  let next0 := s.nextId
-  let (s, ids, dups) := items.foldl (fun (s, ids, dups) it =>
+/-- One item of `importItemsSpec`: the store, the added ids (newest first) and the number of items
+already present; `next0` is the store's `nextId` before the import. -/
+def importStepSpec (next0 : Nat) : Store × List Nat × Nat → Item → Store × List Nat × Nat
+  | (s, ids, dups), it =>
     let m : Mark := ⟨0, it.page, it.color, it.kind⟩
     if s.marks.any (sameContent m) then (s, ids, dups + 1)
     else match it.name.bind Marks.idOfNm with
       | some id =>
         if id ≥ next0 && !s.marks.any (·.id == id) then (s.restore { m with id }, id :: ids, dups)
         else let (s, id) := s.add it.page it.color it.kind; (s, id :: ids, dups)
-      | none => let (s, id) := s.add it.page it.color it.kind; (s, id :: ids, dups))
-    (s, ([] : List Nat), 0)
+      | none => let (s, id) := s.add it.page it.color it.kind; (s, id :: ids, dups)
+
+/-- `importItems` by scans of the store: every item is compared with every mark, and every id of
+an item is looked for among them. -/
+def importItemsSpec (s : Store) (items : List Item) : Store × List Nat × Nat :=
+  let old := s.marks.size
+  let (s, ids, dups) := items.foldl (importStepSpec s.nextId) (s, ([] : List Nat), 0)
   let added := (s.marks.extract old s.marks.size).toList.mergeSort (·.id ≤ ·.id)
   ({ s with marks := s.marks.extract 0 old ++ added.toArray }, ids.reverse, dups)
+
+/-! ### Finding a mark with the same content (task 29.8b)
+
+`sameContent` compares the place of a point note, or of a moved icon, within `Marks.placeTol`, so
+no key is equal exactly for the marks it takes for equal. The index files a mark under everything
+that must agree exactly (`contentKey`) and the cell of its place in a grid as fine as the
+tolerance. A mark near a place is in that place's cell or in one of the eight around it. What the
+index finds is compared with `sameContent` itself, so it gives the answer of the scan
+(`MarkIndex.has_eq`) whatever the keys are; the keys only keep the lists short. -/
+
+/-- The part of a mark that `sameContent` compares within a tolerance. -/
+def placeOf : Kind → Option Pt
+  | .note _ (.point p) => some p
+  | .note _ (.quads _ i) => i
+  | _ => none
+
+/-- A number as text, exactly. -/
+def numKey (q : Rat) : String := toString q.num ++ "/" ++ toString q.den ++ " "
+
+/-- The boxes of a mark as text. -/
+def boxesKey (qs : List Box) : String :=
+  qs.foldl (fun acc b => acc ++ numKey b.llx ++ numKey b.lly ++ numKey b.urx ++ numKey b.ury) ""
+
+/-- What must agree exactly between two marks of the same content, as text. Texts come last, so
+different marks have different keys. -/
+def contentKey (m : Mark) : String :=
+  let rgb (c : Marks.Rgb) : String := s!"{c.1} {c.2.1} {c.2.2} "
+  s!"{m.page} {m.color.name} " ++ match m.kind with
+    | .highlight qs => "h " ++ boxesKey qs
+    | .note t (.quads qs i) => (if i.isSome then "m " else "q ") ++ boxesKey qs ++ "|" ++ t
+    | .note t (.point _) => "p |" ++ t
+    | .freeText t p z c => s!"f {z} " ++ rgb c ++ numKey p.x ++ numKey p.y ++ "|" ++ t
+    | .ink ss w o c => s!"i {w} {o} " ++ rgb c ++ ss.foldl (fun acc st =>
+        st.foldl (fun acc p => acc ++ numKey p.x ++ numKey p.y) acc ++ ";") ""
+
+/-- The grid cell of a coordinate: cells are `Marks.placeTol` wide. -/
+def cellOf (v : Rat) : Int := (v * 500).floor
+
+/-- A grid cell as text. -/
+def cellKey (x y : Int) : String := s!"{x},{y} "
+
+/-- The key a mark is filed under: the cell of its place, if any, and `contentKey`. -/
+def markKey (m : Mark) : String :=
+  match placeOf m.kind with
+  | some p => cellKey (cellOf p.x) (cellOf p.y) ++ contentKey m
+  | none => contentKey m
+
+/-- The steps to a cell itself and the eight around it. -/
+def around : List (Int × Int) :=
+  [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)]
+
+/-- Marks by `markKey`. -/
+structure MarkIndex where
+  /-- The marks filed under a key. -/
+  byKey : Std.TreeMap String (List Mark) := ∅
+
+/-- The marks filed under `k`. -/
+def MarkIndex.under (ix : MarkIndex) (k : String) : List Mark := (ix.byKey.get? k).getD []
+
+/-- Files a mark. -/
+def MarkIndex.add (ix : MarkIndex) (m : Mark) : MarkIndex :=
+  let k := markKey m
+  ⟨ix.byKey.insert k (m :: ix.under k)⟩
+
+/-- Whether a filed mark has the content of `m`. -/
+def MarkIndex.has (ix : MarkIndex) (m : Mark) : Bool :=
+  let k := contentKey m
+  match placeOf m.kind with
+  | none => (ix.under k).any (sameContent m)
+  | some p =>
+    let x := cellOf p.x
+    let y := cellOf p.y
+    around.any fun d => (ix.under (cellKey (x + d.1) (y + d.2) ++ k)).any (sameContent m)
+
+/-- The marks `ms` filed. -/
+def MarkIndex.of (ms : Array Mark) : MarkIndex := ms.foldl MarkIndex.add {}
+
+/-- The index holds exactly the marks `ms`, each under its key. -/
+def MarkIndex.Holds (ix : MarkIndex) (ms : List Mark) : Prop :=
+  ∀ k m, m ∈ ix.under k ↔ m ∈ ms ∧ markKey m = k
+
+theorem MarkIndex.Holds.add {ix : MarkIndex} {ms : List Mark} (h : ix.Holds ms) (m : Mark) :
+    (ix.add m).Holds (ms ++ [m]) := by
+  intro k x
+  have hu : (ix.add m).under k = if markKey m = k then m :: ix.under k else ix.under k := by
+    simp only [MarkIndex.add, MarkIndex.under, Std.TreeMap.get?_eq_getElem?,
+      Std.TreeMap.getElem?_insert, Std.LawfulEqCmp.compare_eq_iff_eq]
+    split
+    · next he => simp [he]
+    · rfl
+  rw [hu]
+  split
+  · next he =>
+    simp only [List.mem_cons, h k x, List.mem_append, List.not_mem_nil, or_false]
+    constructor
+    · rintro (rfl | ⟨h1, h2⟩)
+      · exact ⟨.inr rfl, he⟩
+      · exact ⟨.inl h1, h2⟩
+    · rintro ⟨h1 | rfl, h2⟩
+      · exact .inr ⟨h1, h2⟩
+      · exact .inl rfl
+  · next he =>
+    simp only [h k x, List.mem_append, List.mem_singleton]
+    constructor
+    · rintro ⟨h1, h2⟩; exact ⟨.inl h1, h2⟩
+    · rintro ⟨h1 | rfl, h2⟩
+      · exact ⟨h1, h2⟩
+      · exact absurd h2 he
+
+theorem MarkIndex.holds_of (ms : Array Mark) : (MarkIndex.of ms).Holds ms.toList := by
+  have h (l : List Mark) : ∀ (ix : MarkIndex) (l0 : List Mark), ix.Holds l0 →
+      (l.foldl MarkIndex.add ix).Holds (l0 ++ l) := by
+    induction l with
+    | nil => intro ix l0 h; simpa using h
+    | cons m l ih =>
+      intro ix l0 h
+      have := ih _ _ (h.add m)
+      simpa using this
+  rw [MarkIndex.of, ← Array.foldl_toList]
+  have := h ms.toList {} [] (by intro k m; simp [MarkIndex.under])
+  simpa using this
+
+/-- Coordinates within the tolerance are in the same cell or in neighbours. -/
+theorem cellOf_near {a b : Rat} (h : Marks.nearRat a b = true) :
+    cellOf b = cellOf a - 1 ∨ cellOf b = cellOf a ∨ cellOf b = cellOf a + 1 := by
+  simp only [Marks.nearRat, Marks.placeTol, Bool.and_eq_true] at h
+  have h1 : b * 500 ≤ a * 500 + 1 := by grind
+  have h2 : a * 500 ≤ b * 500 + 1 := by grind
+  have h1 := Rat.floor_monotone h1
+  have h2 := Rat.floor_monotone h2
+  rw [Rat.floor_add_one] at h1 h2
+  simp only [cellOf]
+  omega
+
+/-- Marks of the same content agree in `contentKey`, and their places are near. -/
+theorem sameContent_key {a b : Mark} (h : sameContent a b = true) :
+    contentKey b = contentKey a ∧ iconEq (placeOf a.kind) (placeOf b.kind) = true := by
+  obtain ⟨i, p, c, k⟩ := a
+  obtain ⟨j, q, d, l⟩ := b
+  simp only [sameContent, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+  cases k with
+  | highlight qs =>
+    cases l <;> simp_all [kindEq, Marks.Kind.same, contentKey, placeOf, iconEq]
+  | freeText => cases l <;> simp_all [kindEq, Marks.Kind.same, contentKey, placeOf, iconEq]
+  | ink => cases l <;> simp_all [kindEq, Marks.Kind.same, contentKey, placeOf, iconEq]
+  | note t x =>
+    cases l with
+    | note u y =>
+      cases x with
+      | point p => cases y <;> simp_all [kindEq, anchorEq, contentKey, placeOf, iconEq]
+      | quads xs i =>
+        cases y with
+        | point p => simp_all [kindEq, anchorEq]
+        | quads ys j =>
+          simp only [kindEq, anchorEq, Bool.and_eq_true, beq_iff_eq] at h
+          obtain ⟨rfl, rfl, h⟩ := h
+          cases i <;> cases j <;> simp_all [contentKey, placeOf, iconEq]
+    | _ => simp_all [kindEq, Marks.Kind.same]
+
+/-- **The index answers as the scan of the marks.** -/
+theorem MarkIndex.has_eq {ix : MarkIndex} {ms : List Mark} (h : ix.Holds ms) (m : Mark) :
+    ix.has m = ms.any (sameContent m) := by
+  have sound (k : String) (hk : (ix.under k).any (sameContent m) = true) :
+      ms.any (sameContent m) = true := by
+    simp only [List.any_eq_true] at hk ⊢
+    obtain ⟨x, hx, hs⟩ := hk
+    exact ⟨x, ((h k x).1 hx).1, hs⟩
+  rw [Bool.eq_iff_iff]
+  constructor
+  · intro hh
+    unfold MarkIndex.has at hh
+    split at hh
+    · exact sound _ hh
+    · rw [List.any_eq_true] at hh
+      obtain ⟨d, -, hd⟩ := hh
+      exact sound _ hd
+  · intro hh
+    rw [List.any_eq_true] at hh
+    obtain ⟨x, hx, hs⟩ := hh
+    have hf := (h (markKey x) x).2 ⟨hx, rfl⟩
+    obtain ⟨hk, hn⟩ := sameContent_key hs
+    unfold MarkIndex.has
+    split
+    · next hp =>
+      have : placeOf x.kind = none := by
+        rw [hp] at hn; cases hq : placeOf x.kind <;> simp_all [iconEq]
+      rw [markKey, this, hk] at hf
+      exact List.any_eq_true.2 ⟨x, hf, hs⟩
+    · next p hp =>
+      obtain ⟨q, hq⟩ : ∃ q, placeOf x.kind = some q := by
+        rw [hp] at hn; cases hq : placeOf x.kind <;> simp_all [iconEq]
+      rw [hp, hq] at hn
+      simp only [iconEq, Marks.nearPt, Bool.and_eq_true] at hn
+      rw [markKey, hq, hk] at hf
+      have hx := cellOf_near hn.1
+      have hy := cellOf_near hn.2
+      rw [List.any_eq_true]
+      refine ⟨(cellOf q.x - cellOf p.x, cellOf q.y - cellOf p.y), ?_, ?_⟩
+      · rcases hx with hx | hx | hx <;> rcases hy with hy | hy | hy <;> rw [hx, hy] <;>
+          simp only [around, List.mem_cons, Prod.mk.injEq] <;> omega
+      · have e (a b : Int) : a + (b - a) = b := by omega
+        simp only [e]
+        exact List.any_eq_true.2 ⟨x, hf, hs⟩
+
+/-- An import under way (`importItems`). -/
+structure Importing where
+  /-- The store so far; the added marks are at the end. -/
+  store : Store
+  /-- The ids of the added marks, newest first. -/
+  ids : List Nat := []
+  /-- Items already present. -/
+  dups : Nat := 0
+  /-- The marks of `store` by content. -/
+  seen : MarkIndex
+  /-- The ids of the marks of `store`. -/
+  taken : Std.TreeSet Nat
+
+/-- Adds the mark `m`, whose id no mark of the store has. -/
+def Importing.push (a : Importing) (m : Mark) : Importing :=
+  let ⟨s, ids, dups, seen, taken⟩ := a
+  { store := { s with marks := s.marks.push m, nextId := max s.nextId (m.id + 1) },
+    ids := m.id :: ids, dups, seen := seen.add m, taken := taken.insert m.id }
+
+/-- Imports one item; `next0` is the store's `nextId` before the import. -/
+def Importing.step (next0 : Nat) (a : Importing) (it : Item) : Importing :=
+  let m : Mark := ⟨0, it.page, it.color, it.kind⟩
+  if a.seen.has m then { a with dups := a.dups + 1 }
+  else match it.name.bind Marks.idOfNm with
+    | some id => if id ≥ next0 && !a.taken.contains id then a.push { m with id }
+        else a.push { m with id := a.store.nextId }
+    | none => a.push { m with id := a.store.nextId }
+
+/-- **Into the store** (see the module doc): the store, the ids of the added marks (in item
+order), and the number of items already present. The added marks follow the old ones in id
+order. Marks are looked up by content (`MarkIndex`) and by id, so the time grows as `n log n` in the
+marks and items (task 29.8b); `importItems_eq_spec`: the result is that of the scans. -/
+def importItems (s : Store) (items : List Item) : Store × List Nat × Nat :=
+  let old := s.marks.size
+  let ⟨s, ids, dups, _, _⟩ := items.foldl (Importing.step s.nextId)
+    { store := s, seen := .of s.marks, taken := s.idSet }
+  let added := (s.marks.extract old s.marks.size).toList.mergeSort (·.id ≤ ·.id)
+  ({ s with marks := s.marks.extract 0 old ++ added.toArray }, ids.reverse, dups)
+
+/-- What holds of an import under way: its indexes are those of its store. -/
+def Importing.Ok (a : Importing) : Prop :=
+  a.seen.Holds a.store.marks.toList ∧
+    ∀ id, a.taken.contains id = a.store.marks.any (·.id == id)
+
+theorem Importing.Ok.push {a : Importing} (h : a.Ok) (m : Mark) : (a.push m).Ok := by
+  refine ⟨?_, fun id => ?_⟩
+  · simpa [Importing.push] using h.1.add m
+  · have := h.2 id
+    simp only [Importing.push, Std.TreeSet.contains_insert, Array.any_push, this]
+    rw [Bool.or_comm]
+    congr 1
+    rw [Bool.eq_iff_iff]
+    simp
+
+/-- What `importItemsSpec` knows of an import under way. -/
+def Importing.plain (a : Importing) : Store × List Nat × Nat := (a.store, a.ids, a.dups)
+
+/-- Each step does what the scanning step does, and the indexes stay right. -/
+theorem Importing.step_eq (next0 : Nat) {a : Importing} (h : a.Ok) (it : Item) :
+    (a.step next0 it).plain = importStepSpec next0 a.plain it ∧ (a.step next0 it).Ok := by
+  have hh := MarkIndex.has_eq h.1 ⟨0, it.page, it.color, it.kind⟩
+  rw [Array.any_toList] at hh
+  have hadd : (a.push ⟨a.store.nextId, it.page, it.color, it.kind⟩).plain =
+      ((a.store.add it.page it.color it.kind).1, a.store.nextId :: a.ids, a.dups) := by
+    simp only [Importing.plain, Importing.push, Store.add, Prod.mk.injEq, and_true]
+    congr 1
+    omega
+  have hres (id : Nat) (hc : a.store.marks.any (·.id == id) = false) :
+      (a.push ⟨id, it.page, it.color, it.kind⟩).plain =
+        (a.store.restore ⟨id, it.page, it.color, it.kind⟩, id :: a.ids, a.dups) := by
+    have hf : a.store.marks.filter (·.id != id) = a.store.marks := by
+      rw [Array.filter_eq_self]
+      intro x hx
+      rw [Array.any_eq_false'] at hc
+      simpa using hc x hx
+    simp only [Importing.plain, Importing.push, Store.restore, hf]
+  unfold Importing.step
+  simp only [hh, h.2]
+  split
+  · next hd => exact ⟨by simp only [importStepSpec, Importing.plain, hd, ite_true], h⟩
+  · next hd =>
+    split
+    · next id hn =>
+      split
+      · next hc =>
+        refine ⟨?_, h.push _⟩
+        rw [hres id (by simpa using (Bool.and_eq_true_iff.1 hc).2)]
+        simp only [importStepSpec, Importing.plain, hd, hn, hc, ite_true, Bool.false_eq_true,
+          ite_false]
+      · next hc =>
+        refine ⟨?_, h.push _⟩
+        rw [hadd]
+        simp only [importStepSpec, Importing.plain, hd, hn, hc, Bool.false_eq_true, ite_false,
+          Store.add]
+    · next hn =>
+      refine ⟨?_, h.push _⟩
+      rw [hadd]
+      simp only [importStepSpec, Importing.plain, hd, hn, Bool.false_eq_true, ite_false, Store.add]
+
+/-- **The import by indexes is the import by scans**: the same store, ids and count. -/
+theorem importItems_eq_spec (s : Store) (items : List Item) :
+    importItems s items = importItemsSpec s items := by
+  have key (next0 : Nat) (l : List Item) : ∀ a : Importing, a.Ok →
+      (l.foldl (Importing.step next0) a).plain = l.foldl (importStepSpec next0) a.plain := by
+    induction l with
+    | nil => intro a _; rfl
+    | cons it l ih =>
+      intro a h
+      obtain ⟨h1, h2⟩ := Importing.step_eq next0 h it
+      rw [List.foldl_cons, List.foldl_cons, ih _ h2, h1]
+  have h0 : Importing.Ok { store := s, seen := .of s.marks, taken := s.idSet } := by
+    refine ⟨MarkIndex.holds_of _, fun id => ?_⟩
+    rw [Store.idSet_contains, Store.find?, Bool.eq_iff_iff, Array.find?_isSome, Array.any_eq_true']
+  have := key s.nextId items _ h0
+  simp only [Importing.plain] at this
+  simp only [importItems, importItemsSpec, ← this]
 
 /-! ## Files -/
 
@@ -1284,6 +1696,39 @@ private def iconIn (s : Store) (id : Nat) : Option Box :=
     | .error _ => none
   read "594,694,608,708" "594,680,608,694" == some [false, false] &&
     read "394,694,408,708" "594,694,608,708" == some [true, false]
+-- F1 (task 29.8b): a point note clicked within 14 units of the right or the bottom edge keeps its
+-- point; the icon stays inside the page.
+#guard [(⟨598, 400⟩ : Pt), ⟨598.5, 400⟩, ⟨605, 10⟩, ⟨300, 13⟩, ⟨612, 0⟩, ⟨-3, 800⟩].all fun p =>
+  let s := (({} : Store).addNote 0 .yellow "edge" (.point p)).1
+  match readXfdf {} (toXfdf s (fun _ => some pb) "").toUTF8 (boxes := fun _ => some pb) with
+  | .ok r => sameMarks (importItems {} r.items).1 s && (importItems s r.items).2 == ([], 1) &&
+    (iconIn s 1).any fun b => 0 ≤ b.llx && 0 ≤ b.lly && b.urx ≤ 612 && b.ury ≤ 792
+  | .error _ => false
+-- Two highlights on the same text share a comment: it is written once and comes back once, still the
+-- comment of both.
+#guard
+  let s := ((({} : Store).add 0 .yellow (.highlight [q1])).1.add 0 .green (.highlight [q1])).1
+  let s := (s.addNote 0 .yellow "shared" (.quads [q1] none)).1
+  match roundTrip s, readXfdf {} (toXfdf s (fun _ => none) "").toUTF8 with
+  | some t, .ok r => sameMarks t s && (importItems s r.items).2 == ([], 3) &&
+    [1, 2].all fun i => ((t.find? i).bind t.commentOf).map (·.id) == some 3
+  | _, _ => false
+-- A moved icon whose box sticks out of the page is taken where it is drawn, so its own export is
+-- the same note; also a comment's, from its popup.
+#guard [("610,709,618,717", some ⟨604, 717⟩), ("300,-3,308,5", some ⟨300, 8⟩),
+    ("300,400,308,408", some (⟨300, 408⟩ : Pt))].all fun (rect, icon) =>
+  let co := "coords='100,710,108,710,100,700,108,700' "
+  [("<text page='0' rect='" ++ rect ++ "' " ++ co ++ "><contents>n</contents></text>", 1),
+    ("<highlight page='0' rect='100,700,108,710' " ++ co ++ "><contents>n</contents><popup rect='" ++
+      rect ++ "'/></highlight>", 2)].all fun (el, n) =>
+    match readXfdf {} ("<xfdf><annots>" ++ el ++ "</annots></xfdf>").toUTF8 with
+    | .ok r =>
+      let s := (importItems {} r.items).1
+      s.marks.back?.any (fun m => match m.kind with | .note _ (.quads _ i) => i == icon | _ => false) &&
+      (match readXfdf {} (toXfdf s (fun _ => none) "").toUTF8 with
+        | .ok r => (importItems s r.items).2 == ([], n)
+        | .error _ => false)
+    | .error _ => false
 -- Re-importing moved notes adds nothing (icon places compared within `placeTol`).
 #guard match readXfdf {} (toXfdf moved (fun _ => some pb) "").toUTF8 with
   | .ok r => (importItems moved r.items).2.1.isEmpty
@@ -1316,6 +1761,14 @@ private def iconIn (s : Store) (id : Nat) : Option Box :=
   | .ok r => let s := (importItems {} r.items).1
     s.marks.size == 2 && ((s.find? 1).bind s.commentOf).map (·.text) == some "old form"
   | .error _ => false
+-- The marks of an index are found from the neighbouring cells too, and not from further away.
+#guard
+  let at_ (x y : Rat) : Mark := ⟨0, 0, .yellow, .note "n" (.point ⟨x, y⟩)⟩
+  let ix := MarkIndex.of #[at_ 1 2]
+  [(0, 0), (1, 1), (-1, -1), (1, -1), (-1, 1), (0, 1), (-1, 0)].all (fun ((i, j) : Rat × Rat) =>
+      ix.has (at_ (1 + i / 500) (2 + j / 500))) &&
+    [(2, 0), (0, -2), (1001 / 1000, 0), (0, -1001 / 1000)].all (fun ((i, j) : Rat × Rat) =>
+      !ix.has (at_ (1 + i / 500) (2 + j / 500)))
 -- Re-importing into the same store adds nothing; into a store with used ids, fresh ids.
 #guard match readXfdf {} (toXfdf (sample.remove 5) (fun _ => some pb) "").toUTF8 with
   | .ok r => let (s, ids, dups) := importItems (sample.remove 5) r.items
