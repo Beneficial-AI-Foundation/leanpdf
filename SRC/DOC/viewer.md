@@ -1802,8 +1802,8 @@ Linux keeps its script libraries in `lib` beside `bin`: the shim finds them from
 path and sets `TCL_LIBRARY` and `TK_LIBRARY` to them itself, whatever they were (the launcher sets the
 same values). In the Windows zip the viewer sets both from its own path too: before the folders beside
 the program, Tk looks for a zip archive named as its DLL (`tcl9tk90.dll`) in the `lib` and `bin` folders
-Tcl was built for, which another user of the PC may be able to make. This was read in Tk's `auto.tcl` and
-not yet seen on Windows. A plain script there is not found, because Tk's Windows build records no script folder
+Tcl was built for, which another user of the PC may be able to make. CI plants
+both on Windows: Tk by itself runs the script in the archive, the viewer runs neither. A plain script there is not found, because Tk's Windows build records no script folder
 ([windows-verification.md](windows-verification.md)). A build from source uses the
 folder Tcl was built for. `~/.wishrc` and `~/.tclshrc` are not read, and the locale and time zone
 variables cannot name a file outside Tcl's own folders. This gains little: on Linux and macOS whoever

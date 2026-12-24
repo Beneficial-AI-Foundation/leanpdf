@@ -96,8 +96,8 @@ This record does not establish how the current viewer renders it.
 
 Written on 2026-12-24 on a Mac. First CI run of the new steps, on commit `d744e5f` (ledger, Log 2026-12-24):
 `no-worker` and `saving` passed, and so did the probe of the hardening flags. `prefix` and `windows-asserts` failed there
-and again on `27f66a1`. Both checks were corrected after that (`052f86a`) and have not run on Windows since. They are marked
-*not passed yet*: nothing on Windows confirms them so far.
+and again on `27f66a1`. Both checks were corrected after that (`052f86a`). `prefix` passed on `66ed4a6`. `windows-asserts` is marked
+*not passed yet*: nothing on Windows confirms it so far.
 
 | Claim | Checked on GitHub's Windows runner (x86_64) by |
 |---|---|
@@ -107,7 +107,7 @@ and again on `27f66a1`. Both checks were corrected after that (`052f86a`) and ha
 | A stalled open ends at its deadline and the next file opens | `windows-viewer`: `SMOKE_WORKER=1 viewer-smoke-windows.sh`, case 29.9 |
 | A stalled save ends at its deadline; the file and the marks stay | `windows-viewer`: `viewer-boundary-windows.sh BIN saving` |
 | Without a worker the released viewer opens nothing | `windows-viewer`: `viewer-boundary-windows.sh BIN no-worker` |
-| Scripts in the folder Tcl was built for do not run | `windows-viewer` (*not passed yet*): `viewer-boundary-windows.sh BIN prefix` |
+| Scripts in the folder Tcl was built for do not run | `windows-viewer`: `viewer-boundary-windows.sh BIN prefix` (its control, `wish90.exe` without the shim, runs the script in the planted archive) |
 
 Not covered on Windows: the sanitizers (`sanitizers.md`), a checking worker that reads nothing (the case
 `saving-deaf`; its worker is a shell script), and the abort of the confined worker (tested on Linux).
@@ -155,7 +155,8 @@ the SHA-256 of `veriapps-build.toml`).
   **the folder Tcl was built for**; and only then the places beside Tcl's library and the program. In a
   release that folder is `C:\spb\tcltk`. By default any user of a PC may make a folder in `C:\`, and a
   script in such an archive could have run in another user's viewer. A plain `tk.tcl` there is not found: Tk's
-  Windows build records no script folder (its DLL names none, seen in CI; an earlier version of this text said otherwise).
+  Windows build records no script folder (its DLL names none; an earlier version of this text said otherwise). CI on `66ed4a6` showed both on Windows:
+  of the planted files, `wish90.exe` ran the archive's script and not the plain one.
 
 The viewer removes both variables and sets them to the `lib` folder of its own archive before Tcl starts,
 so its own scripts come first. What is left: with `TK_LIBRARY` set Tk still opens a zip archive at the second
