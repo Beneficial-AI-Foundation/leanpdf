@@ -1,0 +1,258 @@
+name: Nightly
+
+# Task 29.24. What is too long, or too noisy, for every pull request, each night on main. A failure
+# opens no issue by itself: the next wave reads the last run. The other nightly run is fuzz.yml (ten minutes
+# for each fuzz target on the normal build, on all three platforms).
+#
+# Not here, because ci.yml and windows.yml run it for every pull request and after every merge to
+# main: all suites on Linux and Windows, the sanitizers on x86_64 Linux and on macOS.
+#
+# A schedule and a manual start need this file on main. To try a change before that, push the
+# commit to a branch `ci-scratch/nightly-...`.
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: The fuzzer's seed (empty for the date)
+        default: ""
+  push:
+    branches: ['ci-scratch/nightly-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash   # Git Bash on Windows
+
+jobs:
+  # The assertions build with everything on it: the suites, the fuzz smoke and the long profile with
+  # tonight's seed, the hostile files, the pinned corpus (SRC/TOOLS/asserts.sh). For a pull request it runs on
+  # Linux with fixed seeds, and on Windows without the long profile; on macOS only here.
+  asserts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+      SEED: ${{ inputs.seed }}
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        if: runner.os != 'Windows'
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
+
+      # As in windows.yml (unzip shim, cygpath for PATH and GITHUB_PATH).
+      - name: Install elan and the pinned toolchain (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          PATH="$shim:$PATH" sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
+
+      # msys2/setup-msys2 v2.34.0
+      - name: Set up MSYS2 (CLANG64) for the worker's C object
+        if: runner.os == 'Windows'
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: CLANG64
+          update: false
+          install: >-
+            mingw-w64-clang-x86_64-clang
+
+      - name: Locate the CLANG64 environment
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
+          echo "LEANPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          "$(cygpath -u "$env_w")/bin/clang.exe" --version
+
+      # The pinned subset (SRC/TOOLS/corpus/pinned.txt), as in ci.yml. actions/cache v4.2.0.
+      - name: Cache pinned corpus files
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
+
+      - name: Fetch and verify the pinned corpus subset
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} -I SRC/TOOLS/corpus/pinned.py --fetch
+
+      - name: Build with live assertions and run everything on it
+        run: |
+          seed="${SEED:-$(date -u +%Y%m%d)}"
+          case "$seed" in *[!0-9]*) echo "the seed must be a number" >&2; exit 2 ;; esac
+          SRC/TOOLS/asserts.sh --work "$RUNNER_TEMP/asserts-ws" --seed "$seed"
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: asserts-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/asserts-ws/summary.txt
+            ${{ runner.temp }}/asserts-ws/logs/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Every suite on macOS, `scaling` too, which ci.yml leaves out there. The runner is this job's alone, and
+  # the suites run one after the other, so the wall-clock figures are as good as they get.
+  macos-suites:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Build
+        run: lake build && lake build tests
+
+      - name: Every suite
+        env:
+          LEANPDF_TIME_SCALE: "2"
+        run: |
+          set -o pipefail
+          lake exe tests 2>&1 | tee "$RUNNER_TEMP/tests.log"
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: macos-suites
+          path: |
+            ${{ runner.temp }}/tests.log
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The sanitizers on arm64 Linux, where the worker has another system call list and which the release
+  # ships; ci.yml runs them on x86_64 Linux and on macOS (SRC/TOOLS/sanitize.sh, SRC/DOC/sanitizers.md).
+  sanitizers-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
+
+      # Tcl/Tk, Xvfb and fonts as in the `viewer` job; gcc brings libasan and libubsan.
+      - name: Install Tcl/Tk build dependencies, Xvfb and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config python3 curl \
+            libx11-dev libxft-dev zlib1g-dev xvfb xauth x11-xserver-utils fonts-urw-base35 qpdf mupdf-tools
+
+      - name: Read the pinned Tcl/Tk checksums
+        id: sources
+        run: |
+          python3 -I - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import tomllib
+          with open("veriapps-build.toml", "rb") as f:
+              pins = {s["name"]: s["sha256"] for s in tomllib.load(f)["source"]}
+          for name in ("tcl", "tk"):
+              print(f"{name}={pins[name]}")
+          PYTHON
+
+      - name: Cache Tcl/Tk 9.0
+        id: tcltk
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ${{ runner.temp }}/tcltk
+          key: tcltk-ubuntu24-${{ runner.arch }}-${{ steps.sources.outputs.tcl }}-${{ steps.sources.outputs.tk }}-${{ hashFiles('SRC/TOOLS/build-tcltk.sh') }}
+
+      - name: Build Tcl/Tk from pinned sources
+        if: steps.tcltk.outputs.cache-hit != 'true'
+        run: SRC/TOOLS/build-tcltk.sh "$RUNNER_TEMP/tcltk"
+
+      # ASan's shadow memory needs at most 28 random bits in mmap addresses with older runtimes.
+      - name: Use the pinned Tk; fewer random address bits
+        run: |
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/tcltk/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/tcltk/bin" >> "$GITHUB_PATH"
+          sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Build with sanitizers and run everything on it
+        run: env -u DISPLAY SRC/TOOLS/sanitize.sh --work "$RUNNER_TEMP/sanitize-ws"
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sanitizers-arm64
+          path: |
+            ${{ runner.temp }}/sanitize-ws/summary.txt
+            ${{ runner.temp }}/sanitize-ws/logs/
+          if-no-files-found: warn
+          retention-days: 30
