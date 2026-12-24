@@ -18,9 +18,9 @@ their only operations are `Op.sleep` and `Op.monoNanos` (capability `clock`), co
   the worker sleeps `N` ms (at most ten minutes), so the viewer's smoke test
   (`SRC/TOOLS/viewer-smoke.sh`, case 12.2c) can check that the GUI keeps handling events while a
   render runs and that a render past the deadline kills the worker. The flag
-  `--test-stall-on=NAMES` (tasks 13.14a, 29.7a; `Protocol.stallNames`, comma-separated: `openDoc`,
-  `docFacts`, `render`, `renderRegion`) moves the stall to exactly the named requests, so that a
-  stalled open can be tested; without it the two renders stall. A client asks for a stall only
+  `--test-stall-on=NAMES` (tasks 13.14a, 29.7a, 29.7b; `Protocol.stallNames`, comma-separated:
+  `openDoc`, `docFacts`, `saveBuild`, `strictCheck`, `preview`, `render`, `renderRegion`) moves the
+  stall to exactly the named requests, so that a stalled open or save can be tested; without it the two renders stall. A client asks for a stall only
   from test code (`Session.setStall`, `setStallOn`: the smoke modes of `viewer-test`;
   `Client.spawn`'s `env`: the suites and the C tests), so a released viewer never passes the
   flags. They are flags, not an environment
@@ -70,6 +70,9 @@ that cannot be named. -/
 def reqName : Protocol.Request → Option String
   | .openDoc .. | .openDocUser .. => some "openDoc"
   | .docFacts => some "docFacts"
+  | .saveBuild .. => some "saveBuild"
+  | .strictCheck .. => some "strictCheck"
+  | .preview .. => some "preview"
   | .render .. => some "render"
   | .renderRegion .. => some "renderRegion"
   | _ => none
@@ -85,12 +88,14 @@ def stalls (on : List String) (req : Protocol.Request) : Bool :=
   if on.isEmpty then isRender req else (reqName req).any on.contains
 
 #guard [Protocol.Request.openDoc .empty true, .openDocUser .empty .empty, .docFacts,
+  .saveBuild {} "" .empty, .strictCheck .empty {} {}, .preview {} "",
   .render 0 1 0 none, .renderRegion 0 1 0 none 0 0 1 1].all fun r =>
     (reqName r).any Protocol.stallNames.contains && stalls Protocol.stallNames r
 #guard stalls [] (.render 0 1 0 none) && stalls [] (.renderRegion 0 1 0 none 0 0 1 1) &&
   !stalls [] .docFacts && !stalls [] (.openDoc .empty true)
 #guard stalls ["openDoc"] (.openDoc .empty true) && !stalls ["openDoc"] (.render 0 1 0 none) &&
-  !stalls ["openDoc"] .docFacts && !stalls Protocol.stallNames .outline
+  !stalls ["openDoc"] .docFacts && !stalls [] (.saveBuild {} "" .empty) &&
+  !stalls ["saveBuild"] (.strictCheck .empty {} {}) && !stalls Protocol.stallNames .outline
 
 /-- **Before answering `req`**: sleep `stallMs` ms when the stall applies to it (`stalls` under
 `stallOn`; see the module doc), then, before a render, busy-loop `spinMs` ms (task 12.3,

@@ -144,6 +144,23 @@ def Client.request (c : Client) (req : Protocol.Request) (ms : Nat) :
     | .error e => return .error e
     | .ok () => c.awaitResponse ms
 
+/-- **The strict check of a save in a fresh worker** (task 29.7b; `Worker.strictCheckFresh` on the
+effect layer): the marks read back, or a sentence for the user (`Worker.checkReply`); the file may be
+written only on `.ok`. `stallMs`, `stallOn`: the test stall, as in `spawn`. -/
+def strictCheckFresh (limits : Limits) (start : Protocol.StartConfig) (bytes : ByteArray)
+    (store : Protocol.StoreFacts) (plan : Protocol.PlanFacts) (timeoutMs : Nat := 20000)
+    (stallMs : Nat := 0) (stallOn : List String := []) :
+    App (Except String (List App.Marks.Mark)) := do
+  let req := Protocol.Request.strictCheck bytes store plan
+  App.tryCatch (do
+      let c ← spawn limits { start with noSubst := true } stallMs stallOn
+      let r ← match ← c.request req timeoutMs with
+        | .ok r => pure (Except.ok r)
+        | .error e => Except.error <$> c.stopped e
+      discard c.kill
+      return Worker.checkReply limits req r)
+    fun e => return .error s!"cannot start the document worker: {e}"
+
 /-- How a session runs its workers (`Worker.SessionConfig` without the executable, which the
 interpreter fixes). -/
 structure Config where

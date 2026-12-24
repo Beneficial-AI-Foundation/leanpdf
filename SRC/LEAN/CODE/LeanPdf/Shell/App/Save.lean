@@ -150,6 +150,11 @@ checks and stores.
   ordered indexes built once, and results are collected in arrays. The scanning definitions they
   replace are kept as `marksOfSpec`, `verifySpec`, `normalizeSpec` and `editsSpec`, with the
   equalities proved (`edits_eq_spec`, …).
+* **A save in two halves** (task 29.7b): `build` is `buildPlan` (the update, from the open document)
+  followed by `checkOutput` (every check of the result, from the result, the store, the plan and the
+  original's page list), so that the document worker can do each half in its own process
+  (`Worker.Serve.saveBuildOf`, `strictCheckOf`; together they are `build`: `Serve.saveThrough_eq`).
+  `build_eq_spec`: the split changes no result and no message.
 -/
 
 namespace LeanPdf.Shell.App.Save
@@ -545,10 +550,13 @@ private def settledMarks (doc : Doc.Doc) (entries : List Entry) : List Mark :=
 settled (`settledMarks`). -/
 def readMarks (doc : Doc.Doc) (limits : Limits) : List Mark := settledMarks doc (scan doc limits)
 
-/-- Load marks with the icon positions actually painted by their stored appearances. -/
-def readStore (doc : Doc.Doc) (limits : Limits) : Store :=
-  let entries := scan doc limits
+/-- The store of the scanned `entries` of `doc`, with the icon positions actually painted by their
+stored appearances. -/
+def storeOf (doc : Doc.Doc) (entries : List Entry) : Store :=
   { Store.load (settledMarks doc entries) with savedRects := noteRects entries }
+
+/-- Load marks with the icon positions actually painted by their stored appearances. -/
+def readStore (doc : Doc.Doc) (limits : Limits) : Store := storeOf doc (scan doc limits)
 
 /-! ## Checks -/
 
@@ -658,15 +666,22 @@ theorem verify_eq_spec (pbOf : Nat → Box) (wantRects gotRects : Marks.Icons) (
   funext m
   cases got.filter (·.id == m.id) <;> rfl
 
+/-- The page list of a document as `pageCheck` compares it: the `(num, gen)` of each page object,
+in order. -/
+def pageRefs (d : Doc.Doc) : List (Nat × Nat) := d.pages.toList.map fun p => (p.num, p.gen)
+
+/-- `pageCheck` on the page lists `orig` and `got` (`pageRefs`): what the document worker, which
+does not have the original document, is given (task 29.7b). -/
+def pageListCheck (orig got : List (Nat × Nat)) : Option String :=
+  if got == orig then none
+  else some s!"the save would change the page list ({orig.length} page(s) before, \
+    {got.length} after); nothing was written"
+
 /-- **The page-list check after the strict reopen** (task 22.2, finding G6): `none` when the
 reopened document `got` has the page list of `orig` — the same `(num, gen)` in the same order —
 else the problem. An update supersedes only annotation objects, so a different page list means
 a superseded object had a second role in the page tree. -/
-def pageCheck (orig got : Doc.Doc) : Option String :=
-  let refs (d : Doc.Doc) : List (Nat × Nat) := d.pages.toList.map fun p => (p.num, p.gen)
-  if refs got == refs orig then none
-  else some s!"the save would change the page list ({(refs orig).length} page(s) before, \
-    {(refs got).length} after); nothing was written"
+def pageCheck (orig got : Doc.Doc) : Option String := pageListCheck (pageRefs orig) (pageRefs got)
 
 /-! ## Paths and the atomic write -/
 
@@ -983,9 +998,62 @@ structure Outcome where
   /-- What the user should know about the written file's protection (task 12.4, `notes`). -/
   notes : List String := []
 
-/-- Whether `pre` is a prefix of `bs`. -/
+/-- Whether the first `k` bytes of `a` and `b` agree, compared in place from the last one. -/
+def sameUpTo (a b : ByteArray) : (k : Nat) → k ≤ a.size → k ≤ b.size → Bool
+  | 0, _, _ => true
+  | k + 1, ha, hb => if a[k] == b[k] then sameUpTo a b k (by omega) (by omega) else false
+
+/-- `sameUpTo` compares every byte below `k`. -/
+theorem sameUpTo_iff (a b : ByteArray) : ∀ (k : Nat) (ha : k ≤ a.size) (hb : k ≤ b.size),
+    sameUpTo a b k ha hb = true ↔ ∀ (i : Nat) (h : i < k), a[i] = b[i]
+  | 0, _, _ => by simp [sameUpTo]
+  | k + 1, ha, hb => by
+    have ih := sameUpTo_iff a b k (by omega) (by omega)
+    simp only [sameUpTo, beq_iff_eq]
+    split
+    · rename_i h
+      rw [ih]
+      refine ⟨fun hh i hi => ?_, fun hh i hi => hh i (by omega)⟩
+      by_cases e : i = k
+      · subst e; exact h
+      · exact hh i (by omega)
+    · rename_i h
+      simp only [Bool.false_eq_true, false_iff]
+      exact fun hh => h (hh k (by omega))
+
+/-- Whether `pre` is a prefix of `bs`. The bytes are compared in place (task 29.7b):
+through arrays (`isPrefixSpec`) a save of a 100 MiB file took the document worker over its memory
+ceiling of 2,048 MiB. -/
 def isPrefix (pre bs : ByteArray) : Bool :=
+  if h : pre.size ≤ bs.size then sameUpTo pre bs pre.size (Nat.le_refl _) h else false
+
+/-- `isPrefix` through the arrays of the bytes, which take 8 bytes of memory per byte. -/
+def isPrefixSpec (pre bs : ByteArray) : Bool :=
   pre.size ≤ bs.size && (bs.extract 0 pre.size).data == pre.data
+
+/-- `isPrefix` is its definition with arrays. -/
+theorem isPrefix_eq_spec (pre bs : ByteArray) : isPrefix pre bs = isPrefixSpec pre bs := by
+  rw [Bool.eq_iff_iff]
+  unfold isPrefix isPrefixSpec
+  split
+  · rename_i h
+    rw [sameUpTo_iff]
+    simp only [h, decide_true, Bool.true_and, beq_iff_eq]
+    constructor
+    · intro hh
+      refine congrArg ByteArray.data (ByteArray.ext_getElem ?_ ?_)
+      · simp [ByteArray.size_extract]; omega
+      · intro i h1 h2
+        rw [ByteArray.getElem_extract]
+        simpa using (hh i h2).symm
+    · intro e i hi
+      have e' : bs.extract 0 pre.size = pre := ByteArray.ext e
+      have h1 : (bs.extract 0 pre.size)[i]? = pre[i]? := by rw [e']
+      have hs : i < (bs.extract 0 pre.size).size := by rw [e']; exact hi
+      rw [getElem?_pos _ i hs, getElem?_pos _ i hi, ByteArray.getElem_extract] at h1
+      simpa using (Option.some.inj h1).symm
+  · rename_i h
+    simp [h]
 
 /-- The store as Save writes it: a comment note takes its highlight's colour (the popup
 form has none of its own). -/
@@ -1495,11 +1563,76 @@ def outputEstimate (doc : Doc.Doc) (store : Store) : Nat :=
   let (s, _) := (s.addHighlight 0 .yellow [⟨100, 698, 166, 708⟩]).getD (s, 0)
   updateEstimate s == 65536 + 16384 + 96 * 4
 
+/-- **The first half of a save** (task 29.7b): the bytes Save would write for the store's changes
+(`bytes` unchanged when there are none) and the plan they were written from, **not yet checked**
+beyond the original bytes being their prefix. An error message when the marks cannot be written,
+the protection policy refuses (task 12.4) or a page would pass the annotation cap. `ivSeed` feeds
+the AES IVs (`seedFor`). -/
+def buildPlan (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String)
+    (ivSeed : ByteArray) : Except String (ByteArray × Plan) := do
+  let plan ← edits doc (scan doc limits) store date
+  let orig := doc.file.bytes
+  if !plan.isEmpty then
+    if let some why := refusal (protection doc limits) then throw why
+    -- Writer rule A16 (task 13.42): a page past the readers' annotation cap, in its own words.
+    if let some (p, n) := Write.Annots.editCapProblem limits doc plan.edits then
+      throw (Write.Annots.capText p n)
+  let out ← if plan.isEmpty then pure orig
+    else match Write.Annots.writeEdits limits doc plan.edits ivSeed with
+      | .ok b => pure b
+      | .error e => throw (renderError e)
+  if !isPrefix orig out then throw "internal: the original bytes are not a prefix of the result"
+  return (out, plan)
+
+/-- `checkOutput` on the reopened document `d`: the page list, then the marks read back. Not
+inlined, so that the call window is made once (as `Write.Annots.capProblem`). -/
+@[noinline] def checkDoc (limits : Limits) (pages : List (Nat × Nat)) (store : Store)
+    (rects : Marks.Icons) (written gone : List Nat) (d : Doc.Doc) : Except String (List Mark) := do
+  if let some why := pageListCheck pages (pageRefs d) then throw why
+  let entries := scan d limits
+  let pbOf := fun p => (pageBox d p).getD letterBox
+  let got := settledMarks d entries
+  match verify pbOf rects (noteRects entries) (normalize store) written got gone with
+  | some msg => throw msg
+  | none => return got
+
+/-- **The second half of a save** (task 29.7b): the checks of the output `out`, which need neither
+the original document nor the writer, so that a fresh document worker can make them
+(`Worker.Serve.strictCheckOf`). `out` must reopen strictly, have the original's page list `pages`
+(`pageRefs`), and hold the marks of `store` as the plan says (its `rects`, `written`, `gone`).
+Returns the marks read back.
+
+The marks are read through one object-stream call window, which changes no value
+(`checkOutput_eq`) and keeps a file with its annotations in large object streams from being decoded
+again for every annotation. -/
+def checkOutput (limits : Limits) (pages : List (Nat × Nat)) (out : ByteArray) (store : Store)
+    (rects : Marks.Icons) (written gone : List Nat) : Except String (List Mark) :=
+  match Api.openBytes out { limits, allowRepair := false } with
+  | .ok d => checkDoc limits pages store rects written gone d.doc.withWindow
+  | .error e => .error s!"the result does not reopen strictly: {e.message}"
+
+/-- The call window changes no verdict and no message. -/
+theorem checkOutput_eq (limits : Limits) (pages : List (Nat × Nat)) (out : ByteArray) (store : Store)
+    (rects : Marks.Icons) (written gone : List Nat) :
+    checkOutput limits pages out store rects written gone =
+      match Api.openBytes out { limits, allowRepair := false } with
+      | .ok d => checkDoc limits pages store rects written gone d.doc
+      | .error e => .error s!"the result does not reopen strictly: {e.message}" := by
+  simp only [checkOutput, Doc.Doc.withWindow_eq]
+
 /-- The bytes Save would write for the store's changes (`bytes` unchanged when there are
 none), checked as described in the module doc; an error message otherwise (also the
 protection policy's refusal, task 12.4). `ivSeed` feeds the AES IVs (`seedFor`). Also returns
-the marks read back and the number of marks written or deleted. -/
+the marks read back and the number of marks written or deleted. Since task 29.7b it is `buildPlan`
+followed by `checkOutput`; `build_eq_spec`: the same results and messages as in one piece. -/
 def build (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String)
+    (ivSeed : ByteArray) : Except String (ByteArray × List Mark × Nat) := do
+  let (out, plan) ← buildPlan limits doc store date ivSeed
+  let got ← checkOutput limits (pageRefs doc) out store plan.rects plan.written plan.gone
+  return (out, got, plan.written.length + plan.gone.length)
+
+/-- `build` in one piece, as it was before task 29.7b. -/
+def buildSpec (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String)
     (ivSeed : ByteArray) : Except String (ByteArray × List Mark × Nat) := do
   let plan ← edits doc (scan doc limits) store date
   let orig := doc.file.bytes
@@ -1523,6 +1656,52 @@ def build (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String)
   match verify pbOf plan.rects (noteRects entries) (normalize store) plan.written got plan.gone with
   | some msg => throw msg
   | none => return (out, got, plan.written.length + plan.gone.length)
+
+/-- **The split changes nothing**: `build` is its definition in one piece, errors included. -/
+theorem build_eq_spec (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String)
+    (ivSeed : ByteArray) :
+    build limits doc store date ivSeed = buildSpec limits doc store date ivSeed := by
+  simp only [build, buildPlan, buildSpec, checkOutput_eq, checkDoc, pageCheck, bind_assoc]
+  cases edits doc (scan doc limits) store date with
+  | error e => rfl
+  | ok plan =>
+    simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
+    repeat' (first | rfl | split)
+    all_goals simp_all
+    all_goals subst_vars
+    all_goals simp_all
+
+/-- A save's plan depends on the marks of the store alone (not on what it knows of the file). -/
+theorem edits_congr (doc : Doc.Doc) (file : List Entry) (s s' : Store) (date : String) (adds : Bool)
+    (h : s.marks = s'.marks) : edits doc file s date adds = edits doc file s' date adds := by
+  obtain ⟨m, n, sv, b, r⟩ := s
+  obtain ⟨m', n', sv', b', r'⟩ := s'
+  cases h
+  rfl
+
+/-- `normalize` depends on the marks of the store alone. -/
+theorem normalize_congr (s s' : Store) (h : s.marks = s'.marks) : normalize s = normalize s' := by
+  obtain ⟨m, n, sv, b, r⟩ := s
+  obtain ⟨m', n', sv', b', r'⟩ := s'
+  cases h
+  rfl
+
+/-- `verify` looks the wanted rectangles up by id, so two maps with the same entries give the same
+verdict. -/
+theorem verify_congr (pbOf : Nat → Box) (r r' gotRects : Marks.Icons) (want : List Mark)
+    (fresh : List Nat) (got : List Mark) (gone : List Nat) (h : ∀ id : Nat, r[id]? = r'[id]?) :
+    verify pbOf r gotRects want fresh got gone = verify pbOf r' gotRects want fresh got gone := by
+  have hs : sameMark pbOf r gotRects = sameMark pbOf r' gotRects := by
+    funext m g
+    simp only [sameMark, Std.TreeMap.get?_eq_getElem?, Std.TreeMap.contains_eq_isSome_getElem?, h]
+  simp only [verify, hs]
+
+/-- The checks depend on the marks of the store and the entries of the rectangles alone. -/
+theorem checkOutput_congr (limits : Limits) (pages : List (Nat × Nat)) (out : ByteArray)
+    (s s' : Store) (r r' : Marks.Icons) (written gone : List Nat) (hs : s.marks = s'.marks)
+    (hr : ∀ id : Nat, r[id]? = r'[id]?) :
+    checkOutput limits pages out s r written gone = checkOutput limits pages out s' r' written gone := by
+  simp only [checkOutput, checkDoc, normalize_congr s s' hs, verify_congr _ r r' _ _ _ _ _ hr]
 
 /-- **`build` now**: with the current date (`nowDate`) and a fresh IV seed (`seedFor`). -/
 def buildNow (limits : Limits) (doc : Doc.Doc) (store : Store) :
