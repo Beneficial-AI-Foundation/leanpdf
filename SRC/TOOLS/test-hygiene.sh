@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Planted-violation fixtures for the hygiene guard (task 18.5, issue #43; Plan.md section 6
-# "Phase 18"). Run from anywhere; needs `lake` and the pinned toolchain (not the project built).
+# "Phase 18"). Run from anywhere; needs `lake` and the pinned toolchain. The `reach*` cases also need
+# the modules they import, which this script builds first (`lake build`, Lean code only, no Tk).
 #   SRC/TOOLS/test-hygiene.sh [-q] [CASE...]
 #   -q  print a case's scan output only when its verdict is unexpected (used by check-hygiene.sh)
+# HYGIENE_JOBS=N runs N cases at a time (default 4).
 #
 # PlantedDep plays the decoder dependency reached by a strict module (22.6).
 # Each directory SRC/LEAN/TOOLS/hygiene-fixtures/<case>/ is a small Lean tree laid out like SRC/LEAN
@@ -17,6 +19,11 @@
 #   source  the source scan alone (hygiene.py scan --root TREE, which includes the import-direction
 #           check) must fail, printing every line
 #   pass    both scans must succeed, printing every line
+#   reach MODULE [ARGS]       the reach scan (envscan.lean --reach, task 29.13) of the program with the
+#           root module MODULE must fail, printing every line. MODULE is the case's own
+#           APPS/MODULE.lean, compiled against the project's modules, or a root of SRC/LEAN/APPS
+#           (viewer-dev and viewer-test must be flagged). ARGS go to the scan (`--allow MODULE`).
+#   reach-pass MODULE [ARGS]  the same scan must succeed, printing every line
 # The fixtures live in SRC/LEAN/TOOLS, outside the directories the guard scans (CODE, SPECS, PROOFS,
 # TEST, APPS), so they never enter a library, its strict-module set or the normal scan.
 set -uo pipefail
@@ -34,23 +41,31 @@ if [ ${#cases[@]} -eq 0 ]; then
   for d in "$fx"/*/; do cases+=("$(basename "$d")"); done
 fi
 
+# The modules that the reach cases import, or scan.
+if printf '%s\n' "${cases[@]}" | grep -q '^reach'; then
+  if ! (cd "$repo" && lake build LeanPdf LeanPdfFfi +LeanPdfViewerDev +LeanPdfViewerTest) >"$tmp/build.log" 2>&1; then
+    cat "$tmp/build.log"
+    echo "test-hygiene: building the modules of the reach cases failed" >&2
+    exit 1
+  fi
+fi
+
 lp="$(cd "$repo" && lake env printenv LEAN_PATH)"
-pass=0
-fail=0
 
 # Compile every module of tree `$1` into lib `$2`: planted dependencies, then CODE Shell modules, then
-# the rest of CODE, then SPECS, then PROOFS. Module names are relative to each source directory.
+# the rest of CODE, then SPECS, then PROOFS, then APPS. Module names are relative to each source
+# directory.
 compile_tree() {
   local root="$1" lib="$2" sd rel
   while IFS=' ' read -r sd rel; do
     mkdir -p "$lib/$(dirname "$rel")"
     LEAN_PATH="$lib:$lp" lean -R "$root/$sd" -o "$lib/${rel%.lean}.olean" "$root/$sd/$rel" \
-      >"$tmp/compile.log" 2>&1 || { cat "$tmp/compile.log"; return 1; }
+      >"$lib.log" 2>&1 || { cat "$lib.log"; return 1; }
   done < <(cd "$root" && {
       [ -d PlantedDep ] && find PlantedDep -name '*.lean' | sort | sed 's|^|. |'
       [ -d CODE ] && (cd CODE && find LeanPdf -path 'LeanPdf/Shell/*' -name '*.lean' | sort | sed 's|^|CODE |')
       [ -d CODE ] && (cd CODE && find LeanPdf -name '*.lean' -not -path 'LeanPdf/Shell/*' | sort | sed 's|^|CODE |')
-      for sd in SPECS PROOFS; do
+      for sd in SPECS PROOFS APPS; do
         [ -d "$sd" ] && (cd "$sd" && find . -name '*.lean' | sed 's|^\./||' | sort | sed "s|^|$sd |")
       done; true; })
 }
@@ -65,37 +80,72 @@ all_present() {
   printf '%s' "$missing"
 }
 
-for c in "${cases[@]}"; do
-  d="$fx/$c"
-  if [ ! -f "$d/EXPECT" ]; then echo "[FAIL] $c: no EXPECT file"; fail=$((fail + 1)); continue; fi
-  kind="$(sed -n 1p "$d/EXPECT")"
-  note=""
-  src_out="$(python3 -I "$here/hygiene.py" scan --root "$d" 2>&1)"; src_rc=$?
+# run_case CASE: its report on stdout; exit code 0 when the verdict is the expected one. Runs in a
+# background shell of its own, with its own folder for the compiled modules.
+run_case() {
+  local c="$1" d="$fx/$1" lib="$tmp/$1.lib" first kind rest note="" src_out src_rc out rc mods missing ok
+  if [ ! -f "$d/EXPECT" ]; then echo "[FAIL] $c: no EXPECT file"; return 1; fi
+  first="$(sed -n 1p "$d/EXPECT")"
+  kind="${first%% *}"
+  rest="${first#"$kind"}"
+  mkdir -p "$lib"
+  case "$kind" in
+    env|pass|reach|reach-pass)
+      if ! compile_tree "$d" "$lib"; then echo "[FAIL] $c: fixture does not compile"; return 1; fi ;;
+  esac
+  case "$kind" in
+    env|pass|source)
+      src_out="$(python3 -I "$here/hygiene.py" scan --root "$d" 2>&1)"; src_rc=$? ;;
+  esac
   case "$kind" in
     env|pass)
-      rm -rf "$tmp/lib"; mkdir -p "$tmp/lib"
-      if ! compile_tree "$d" "$tmp/lib"; then echo "[FAIL] $c: fixture does not compile"; fail=$((fail + 1)); continue; fi
       mods="$(python3 -I "$here/hygiene.py" modules --root "$d")"
       # shellcheck disable=SC2086  # one argument per module name
-      env_out="$(cd "$repo" && ENVSCAN_LIB="$tmp/lib" lake env lean --run SRC/LEAN/TOOLS/envscan.lean $mods 2>&1)"; rc=$?
-      out="$env_out"
-      if [ "$kind" = pass ]; then out="$env_out"$'\n'"$src_out"; [ $src_rc -ne 0 ] && rc=1; fi
+      out="$(cd "$repo" && ENVSCAN_LIB="$lib" lake env lean --run SRC/LEAN/TOOLS/envscan.lean $mods 2>&1)"; rc=$?
+      if [ "$kind" = pass ]; then out="$out"$'\n'"$src_out"; [ $src_rc -ne 0 ] && rc=1; fi
       if [ "$kind" = env ]; then
         if [ $src_rc -eq 0 ]; then note=" (source scan misses it)"; else note=" (source scan also catches it)"; fi
       fi
       ;;
     source) out="$src_out"; rc=$src_rc ;;
-    *) echo "[FAIL] $c: unknown kind '$kind'"; fail=$((fail + 1)); continue ;;
+    reach|reach-pass)
+      # shellcheck disable=SC2086  # the module, then the scan's arguments
+      set -- $rest
+      out="$(cd "$repo" && ENVSCAN_LIB="$lib" lake env lean --run SRC/LEAN/TOOLS/envscan.lean \
+        --reach --exe "$c=$1" "${@:2}" 2>&1)"; rc=$?
+      ;;
+    *) echo "[FAIL] $c: unknown kind '$kind'"; return 1 ;;
   esac
   missing="$(all_present "$out" "$d/EXPECT")"
-  if [ "$kind" = pass ]; then ok=$([ $rc -eq 0 ] && [ -z "$missing" ] && echo 1 || echo 0)
-  else ok=$([ $rc -ne 0 ] && [ -z "$missing" ] && echo 1 || echo 0); fi
+  # Exit code 1 is a violation; 2 (nothing scanned) or a crash is not what a fixture expects.
+  case "$kind" in
+    pass|reach-pass) ok=$([ $rc -eq 0 ] && [ -z "$missing" ] && echo 1 || echo 0) ;;
+    *) ok=$([ $rc -eq 1 ] && [ -z "$missing" ] && echo 1 || echo 0) ;;
+  esac
   if [ "$quiet" = 0 ] || [ "$ok" = 0 ]; then printf '%s\n' "$out" | sed 's/^/    /'; fi
-  if [ "$ok" = 1 ]; then
-    pass=$((pass + 1)); echo "[ok] $c: $kind, exit $rc as expected$note"
-  else
-    fail=$((fail + 1)); echo "[FAIL] $c: $kind, exit $rc; missing:${missing:- none}"
-  fi
+  if [ "$ok" = 1 ]; then echo "[ok] $c: $kind, exit $rc as expected$note"; return 0; fi
+  echo "[FAIL] $c: $kind, exit $rc; missing:${missing:- none}"
+  return 1
+}
+
+pass=0
+fail=0
+jobs="${HYGIENE_JOBS:-4}"
+i=0
+while [ $i -lt ${#cases[@]} ]; do
+  batch=("${cases[@]:$i:$jobs}")
+  pids=()
+  for c in "${batch[@]}"; do
+    run_case "$c" >"$tmp/$c.out" 2>&1 &
+    pids+=($!)
+  done
+  k=0
+  for c in "${batch[@]}"; do
+    if wait "${pids[$k]}"; then pass=$((pass + 1)); else fail=$((fail + 1)); fi
+    cat "$tmp/$c.out"
+    k=$((k + 1))
+  done
+  i=$((i + jobs))
 done
 
 echo "hygiene fixtures: $pass passed, $fail failed"

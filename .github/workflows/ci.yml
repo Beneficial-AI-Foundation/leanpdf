@@ -344,6 +344,12 @@ jobs:
       - name: Build the app and its test build (SRC/NATIVE/macos/build.sh)
         run: SRC/NATIVE/macos/build.sh
 
+      # Task 29.13: neither GUI reaches a PDF parser, interpreter, renderer, writer or image decoder
+      # (the `build` job runs this scan too), and here also the linked app: which of that code the
+      # linker kept in it, and that the test-only exports are gone.
+      - name: Reach scan with the shipped binary's symbols
+        run: SRC/TOOLS/check-hygiene.sh --reach-only --binary macos-ffi=SRC/NATIVE/macos/build/leanpdf-mac
+
       # Task 17.7: the app's main binary (Swift + C API + Lean), its bundled worker and the
       # plists/entitlements: no capture or network framework, symbol, call site or usage key.
       - name: Capability scan of LeanPdf.app and the worker
