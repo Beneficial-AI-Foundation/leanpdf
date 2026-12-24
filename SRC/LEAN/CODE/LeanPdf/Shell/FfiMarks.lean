@@ -65,7 +65,7 @@ action, in the same order.
   `Xfdf.readXfdf` + `Xfdf.importItems` (import, pages checked against the document, under
   `Xfdf.Limits` defaults — the same validation and limits as `Xfdf.readFile`; the document's
   page boxes place note icons, `Save.pageBox`; refused as a whole when one of its pages would be
-  too full, `Marks.Store.capCheck`).
+  too full, `Save.Room.check`).
 * **Notes** (task 16.5; Plan.md §6 Phase 16 "Notes UX"): moving a note by dragging its icon
   (`moveNote`, `Store.moveNote`; a press seals, the steps of one drag merge into one undo
   step), the note editor's mode machine (`noteEvent`: the handle keeps the editor's
@@ -96,8 +96,8 @@ structure Source where
   boxes : Array Box
   /-- The protection state (`Save.protection`). -/
   protection : Save.Protection := {}
-  /-- The annotations of other programs on each page (task 29.11). -/
-  others : Worker.Serve.Others := {}
+  /-- What is known of the pages' annotation lists (tasks 29.11, 29.11a). -/
+  room : Save.Room := {}
   /-- The open document, whose worker builds saves and previews; `none` in tests of the pure exports,
   where both are refused. -/
   doc : Option Ffi.V2.Handle := none
@@ -198,7 +198,7 @@ def ofFacts (bytes : ByteArray) (facts : Worker.Protocol.DocFacts)
   let store := facts.store.toStore
   { doc := { bytes, boxes := (facts.pages.map (·.crop)).toArray,
              protection := Worker.Serve.toProtection facts.protection,
-             others := .of facts, doc }
+             room := Worker.Serve.roomOf facts, doc }
     store, hist := History.start store.marks }
 
 /-- **Create** the store of the open document `d`, from its facts (task 29.12a). -/
@@ -222,12 +222,16 @@ abbrev EditResult := Except String (Handle × USize)
 def edit (h : Handle) (s : Store) (merge : Bool := false) (id : Nat := 0) : EditResult :=
   .ok ({ h with store := s, hist := h.hist.record s.marks merge }, satU id)
 
-/-- **An added mark** (task 29.11): the edit to the store `s`, which has the new mark `id`, or why
-its page has no room for it (`Marks.Store.capCheck`, as the Tk viewer's `Opened.capCheck`). -/
-def added (h : Handle) (s : Store) (id : Nat) : EditResult :=
-  match s.capCheck h.doc.others.on [id] with
-  | some why => .error s!"not added: {why}"
+/-- **An edit that may need room on a page** (tasks 29.11, 29.11a): the edit to the store `s` with the mark
+`id`, or why its page has no room for it (`Save.Room.check`, as the Tk viewer's
+`Opened.capCheck`); `what` says in the message what was not done. -/
+def checked (h : Handle) (s : Store) (id : Nat) (what : String) : EditResult :=
+  match h.doc.room.check h.store s with
+  | some why => .error s!"not {what}: {why}"
   | none => edit h s (id := id)
+
+/-- **An added mark** (task 29.11): the edit to the store `s`, which has the new mark `id`. -/
+def added (h : Handle) (s : Store) (id : Nat) : EditResult := checked h s id "added"
 
 /-- The mark `id`, or an error. -/
 def markOr (h : Handle) (id : USize) : Except String Mark :=
@@ -339,13 +343,13 @@ def addStroke (h : Handle) (id : USize) (pts : FloatArray) : EditResult := do
   edit h (h.store.addStroke m.id st) (id := m.id)
 
 /-- **Edit the text** of note or free text `id` (`Store.setText`; unchanged text: no step, as
-`Viewer.noteSave`). -/
+`Viewer.noteSave`). Refused when the page has no room for it (`checked`). -/
 @[export leanpdf_marks_lean_set_text]
 def setText (h : Handle) (id : USize) (text : String) : EditResult := do
   let m ← markOr h id
   if !(m.isNote || m.isFreeText) then throw s!"mark {id.toNat} has no text"
   if m.text == text then return (h, satU m.id)
-  edit h (h.store.setText m.id text) (id := m.id)
+  checked h (h.store.setText m.id text) m.id "changed"
 
 /-- **Recolour** highlight or note `id` with palette colour `color` (`Store.recolor`; free text
 and ink take an RGB colour, `setRgb`). -/
@@ -430,11 +434,12 @@ def endGroup (h : Handle) : Handle :=
   | some base => { h with hist := base.record h.store.marks, groupBase := none }
 
 /-- **Delete** mark `id` (`Store.removeWithComment`: a highlight's comment goes with it, unless
-another highlight lies on the same text). -/
+another highlight lies on the same text). Refused when the page has no room for it (`checked`): the
+other highlight may need a popup for the comment. -/
 @[export leanpdf_marks_lean_delete]
 def delete (h : Handle) (id : USize) : EditResult := do
   let m ← markOr h id
-  edit h (h.store.removeWithComment m.id) (id := m.id)
+  checked h (h.store.removeWithComment m.id) m.id "deleted"
 
 /-- **Undo** (`undo` ≠ 0) or **redo** the last edit (`Viewer.undoRedo`: the history is first
 brought in step with the store); an error when there is nothing to undo / redo. -/
@@ -779,7 +784,7 @@ count and its page boxes, `Save.pageBox`, which place note icons as export does 
 then `Xfdf.importItems`; one undo step): the new handle, the numbers `[added, already
 present, skipped, ignored]`, and per skipped annotation (the first `Xfdf.maxReport`) its element
 and reason, alternating. A refused file is an error and changes nothing; so is a file with too many
-marks for one of the pages (`Marks.Store.capCheck`, task 29.11). -/
+marks for one of the pages (`Save.Room.check`, task 29.11). -/
 @[export leanpdf_marks_lean_xfdf_import]
 def xfdfImport (h : Handle) (bytes : ByteArray) :
     Except String (Handle × FloatArray × Array String) :=
@@ -788,7 +793,7 @@ def xfdfImport (h : Handle) (bytes : ByteArray) :
   | .error e => .error e.message
   | .ok rep =>
     let (store, ids, dups) := Xfdf.importItems h.store rep.items
-    if let some why := store.capCheck h.doc.others.on ids then .error s!"nothing imported: {why}" else
+    if let some why := h.doc.room.check h.store store then .error s!"nothing imported: {why}" else
     let h' := if ids.isEmpty then h
       else { h with store, hist := h.hist.record store.marks }
     .ok (h', ⟨#[natF ids.length, natF dups, natF rep.skippedCount, natF rep.ignored]⟩,
@@ -1094,7 +1099,8 @@ mode): the event `code` (`Note.Event.ofCode`: 0 open, 1 double-click, 2 Edit, 3 
 changed elsewhere) with the note `id` (open only) and the widget's `text`. The new handle (its
 mode stepped; the store unchanged: the shell carries out the store effects through the edit
 calls), the numbers `[mode, mode's note id, then per effect its code and note id]` and the
-effects' texts (`Note.Effect.code`). An unknown event code is an error. -/
+effects' texts (`Note.Effect.code`). An unknown event code is an error; so is a step whose edit the page
+has no room for (`Save.Room.check`, task 29.11a): the editor then stays as it is, with what was typed. -/
 @[export leanpdf_marks_lean_note_event]
 def noteEvent (h : Handle) (code : UInt8) (id : USize) (text : String) :
     Except String (Handle × Array USize × Array String) :=
@@ -1102,6 +1108,7 @@ def noteEvent (h : Handle) (code : UInt8) (id : USize) (text : String) :
   | none => .error s!"unknown note event {code.toNat}"
   | some e =>
     let (mode, fx) := Note.step h.store h.noteMode e
+    if let some why := h.doc.room.noteRefused h.store fx then .error why else
     let nums := fx.foldl (fun acc x => (acc.push (satU x.code.1)).push (satU x.code.2.1))
       (modeNums mode)
     .ok ({ h with noteMode := mode }, nums, (fx.map (·.code.2.2)).toArray)

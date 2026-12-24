@@ -304,7 +304,8 @@ def gFacts (g : Rng) (n : Nat) : DocFacts × Rng :=
     let (m, g) := gMark g (n / 16); let (r, g) := gOpt gRef g; let (pp, g) := gOpt gRef g
     let (c, g) := gStr g; let (ci, g) := gOpt gWide g; let (d, g) := gStr g
     let (nr, g) := gOpt gBoxV g; let (ic, g) := gOpt gPtV g
-    ((⟨nr, m, r, pp, c, ci, ic, d⟩ : SavedMark), g)) g (n % 5)
+    let (li, g) := gNatV g; let (pl, g) := gNatV g; let (pr, g) := g.oneIn 2
+    ((⟨nr, m, r, pp, c, ci, ic, d, li, pl, pr⟩ : SavedMark), g)) g (n % 5)
   let (store, g) := gStore g (n / 4)
   ({ repaired, encrypted, pages, openSettings, layers,
      attachments := { entries, icons, warnings := warn, truncated := trunc }

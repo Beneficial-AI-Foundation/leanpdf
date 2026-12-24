@@ -3,6 +3,7 @@ import LeanPdf.Core.Write.Annots
 import Tests.RasterSubst
 import LeanPdf.Shell.App.Save
 import LeanPdf.Shell.App.Xfdf
+import LeanPdf.Shell.Worker.Serve
 -- task 13.42: the cap theorems (built here until `LeanPdf.lean` imports the module)
 import LeanPdfProof.Spec.WriteCap
 
@@ -97,8 +98,8 @@ written file (`Error.limitExceeded .objects`), as it refuses two highlights, or 
 with a comment (two dictionaries), on the host; `capProblem` names the page and the count;
 an edit set that removes the mark and adds another stays at the cap and is written
 (`writeEdits`), one that adds two is refused. `Shell.App.Save.build` accepts a store of one
-highlight on the host and refuses two with `capText` (the viewers' check when a mark is added,
-`Marks.Store.capCheck`, is compared with it in suite `worker`, `foreignCap`).
+highlight on the host and refuses two with `capText` (the viewers' check of an edit,
+`Save.Room.check`, is compared with it in `runOverCap` and in suite `worker`, `foreignCap`).
 
 Two highlights on one text with a comment (task 29.8d, `runShared`; finding W1): the save, which used
 to refuse its own file, writes the comment once, into the first highlight; reopened, the first is
@@ -107,6 +108,15 @@ highlight on a text saved with its comment, and files in which both highlights h
 
 Notes at the page edge (task 29.8d, `runEdge`): a note that is exported, saved, reopened and imported
 from that export comes back once, as does one from an export of an earlier build.
+
+A page that another program changed after our save (task 29.11a, `runOverCap`): it added annotations
+up to and over the cap, gave a highlight a popup without a comment, took a popup out of `/Annots`, made
+it a direct object, or replied to a note (`/IRT`). For each edit the viewers' check says exactly what the
+save does, with the same number; an edit that only moves a comment, types into an empty one or empties
+one is saved and the page gains no entry. Where the page must gain one, both refuse.
+
+Which of several notes on one text is the comment (task 29.11a, `runKept`): the same one after saves,
+after XFDF, and in files whose loose note is written after the highlight.
 
 Environment: `LEANPDF_WRITEANNOTS_CORPUS=FILE` also writes a highlight over the first text
 line of page 1 of `FILE` plus a note, and checks reopen, read-back and our render (and prints
@@ -1404,15 +1414,250 @@ def runShared : IO Nat := do
       | .ok (d2, s2) =>
         f := f + (← check s!"shared: {what}: both texts are still there"
           (["shared", text].all fun t => s2.marks.any (·.text == t)) (reprStr (seen s2)))
-        -- (Which of two comments the highlight has can change with a save: the other one is written
-        -- after it, and the last note on the text counts as the newest. Each can be saved again.)
-        f := f + (← check s!"shared: {what}: the first highlight has the comment"
-          ((owners s2).map (·.1) == [1] && !s2.dirty))
+        -- It is the one that the file has in the first highlight, before and after (task 29.11a).
+        f := f + (← check s!"shared: {what}: the first highlight has its own comment"
+          (owners s1 == [(1, 3)] && owners s2 == [(1, 3)] && !s2.dirty) (reprStr (owners s1, owners s2)))
         match save d2 (s2.recolor 2 .blue) with
         | .error e => f := f + (← check s!"shared: {what}: second save" false e)
         | .ok (_, s3) => f := f + (← check s!"shared: {what}: both texts after a second save"
-            (s3.marks.size == s2.marks.size &&
+            (s3.marks.size == s2.marks.size && owners s3 == [(1, 3)] &&
               (["shared", text].all fun t => s3.marks.any (·.text == t))))
+  return f
+
+/-! ### Pages that another program changed (task 29.11a) -/
+
+/-- The quads of the marks of `runOverCap` and `runKept`. -/
+def textQuads : List Raster.Geom.Box := [⟨38, 114, 210, 136⟩]
+
+/-- Saves `s` into `d` and reads the file back. -/
+def saveInto (d : Api.Document) (s : Shell.App.Marks.Store) :
+    Except String (Api.Document × Shell.App.Marks.Store) := do
+  let (out, _, _) ← Shell.App.Save.build Limits.default d.doc s date .empty
+  match Api.openBytes out { allowRepair := false } with
+  | .ok d' => return (d', Shell.App.Save.readStore d'.doc Limits.default)
+  | .error e => throw e.message
+
+/-- What another program does to `d`: annotations added to and removed from page 0, objects written
+anew. -/
+def otherProgram (d : Api.Document) (add : List Dict) (remove : List (Nat × Nat) := [])
+    (objects : List Write.Incremental.Supersede := []) : Except String Api.Document := do
+  let out ← (Write.Incremental.writeUpdate Limits.default d.doc
+    (if add.isEmpty && remove.isEmpty then [] else [⟨0, remove, add⟩]) objects).mapError
+      fun e => Api.Error.message (.pdf e)
+  (Api.openBytes out { allowRepair := false }).mapError (·.message)
+
+/-- An annotation dictionary of another program. -/
+def otherAnnot (subtype : String) (rest : Dict := []) : Dict :=
+  [(nm "Type", .name (nm "Annot")), (nm "Subtype", .name (nm subtype)),
+    (nm "Rect", .array [.int 300, .int 1, .int 400, .int 90])] ++ rest
+
+/-- Our entry with mark id `id` in the file. -/
+def entryIn (d : Api.Document) (id : Nat) : Except String Shell.App.Save.Entry :=
+  match (Shell.App.Save.scan d.doc Limits.default).find? (·.mark.id == id) with
+  | some e => .ok e
+  | none => .error s!"no mark {id} in the file"
+
+/-- A dictionary object of the file. -/
+def dictAt (d : Api.Document) (r : Nat × Nat) : Except String Dict :=
+  match d.doc.getObjectC Limits.default r.1 r.2 with
+  | .ok (.obj (.dict x)) => .ok x
+  | _ => .error s!"object {r.1} is no dictionary"
+
+/-- The highlights that have a comment, with its id. -/
+def commentOwners (s : Shell.App.Marks.Store) : List (Nat × Nat) :=
+  s.marks.toList.filterMap fun m => (s.commentOf m).map fun c => (m.id, c.id)
+
+/-- **Pages over the cap and popups of other programs** (task 29.11a; see the module doc). -/
+def runOverCap : IO Nat := do
+  let bytes ← IO.FS.readBinFile fixture
+  let .ok d := Api.openBytes bytes | check "over the cap: open" false
+  let mut f := 0
+  let q := textQuads
+  let cap := Annot.maxAnnots
+  let one := (({} : Shell.App.Marks.Store).add 0 .yellow (.highlight q)).1
+  let two := (one.add 0 .green (.highlight q)).1
+  let note (s : Shell.App.Marks.Store) (t : String) := (s.addNote 0 .yellow t (.quads q none)).1
+  let more (s : Shell.App.Marks.Store) (k : Nat) := (List.range k).foldl
+    (fun s (i : Nat) => (s.add 0 .red (.highlight [⟨10 + i, 10, 11 + i, 11⟩])).1) s
+  let squares (k : Nat) := List.replicate k (otherAnnot "Square")
+  -- Up to `n` annotations on page 0.
+  let fill (n : Nat) (d : Api.Document) : Except String Api.Document :=
+    otherProgram d (squares (n - (pageList Limits.default d.doc 0).elim 0 List.length))
+  let saved (s : Shell.App.Marks.Store) : Except String Api.Document := (saveInto d s).map (·.1)
+  -- A popup, listed, for the highlight 1, whose dictionary gets the reference.
+  let givePopup (d : Api.Document) : Except String Api.Document := do
+    let some r := (← entryIn d 1).ref | throw "no reference"
+    let p := Write.Incremental.firstNew d.doc
+    otherProgram d [otherAnnot "Popup" [(nm "Parent", .ref r.1 r.2)]] []
+      [(r.1, r.2, Write.Incremental.setKey (← dictAt d r) (nm "Popup") (.ref p 0))]
+  -- The popup of highlight 1 out of the page's list.
+  let unlist (d : Api.Document) : Except String Api.Document := do
+    let some p := (← entryIn d 1).popup | throw "no popup"
+    otherProgram d [] [p]
+  -- The popup of highlight 1 as a direct object, and out of the list.
+  let direct (d : Api.Document) : Except String Api.Document := do
+    let e ← entryIn d 1
+    let (some r, some p) := (e.ref, e.popup) | throw "no references"
+    otherProgram d [] [p]
+      [(r.1, r.2, Write.Incremental.setKey (← dictAt d r) (nm "Popup") (.dict (← dictAt d p)))]
+  -- A reply to note 2.
+  let reply (d : Api.Document) : Except String Api.Document := do
+    let some r := (← entryIn d 2).ref | throw "no reference"
+    otherProgram d [otherAnnot "Text" [(nm "IRT", .ref r.1 r.2), (nm "NM", .string "reply".toUTF8)]]
+  -- (name, the file, the edit, the page's number of annotations after the save, or its refusal, the
+  -- comments after it)
+  let cases : List (String × Except String Api.Document × (Shell.App.Marks.Store → Shell.App.Marks.Store) ×
+      Nat × Bool × List (Nat × Nat)) := [
+    ("the first of two highlights is deleted", saved (note two "c") >>= fill (cap + 9),
+      (·.removeWithComment 1), cap + 8, true, [(2, 3)]),
+    ("the second of two highlights is deleted", saved (note two "c") >>= fill (cap + 9),
+      (·.removeWithComment 2), cap + 8, true, [(1, 3)]),
+    ("a saved empty comment is typed into", saved (note one "") >>= fill (cap + 9),
+      (·.setText 2 "typed"), cap + 9, true, [(1, 2)]),
+    ("the same with a reply of another program", saved (note one "") >>= reply >>= fill (cap + 9),
+      (·.setText 2 "typed"), cap + 9, true, [(1, 2)]),
+    ("a comment is emptied", saved (note one "c") >>= fill (cap + 9), (·.setText 2 ""), cap + 9, true, []),
+    ("a comment is emptied beside an older note", saved (note (note one "older") "c") >>= fill (cap + 9),
+      (·.setText 3 ""), cap + 9, false, []),
+    ("a comment is deleted beside an older note", saved (note (note one "older") "c") >>= fill (cap + 9),
+      (·.removeWithComment 3), cap + 8, true, [(1, 2)]),
+    ("a mark is added", saved (note one "c") >>= fill (cap + 9), (more · 1), cap + 10, false, []),
+    ("a highlight and its comment are deleted, five marks added at the cap", saved (note one "c") >>=
+      fill cap, fun s => more (s.removeWithComment 1) 2, cap, true, []),
+    ("and three are too many", saved (note one "c") >>= fill cap,
+      fun s => more (s.removeWithComment 1) 3, cap + 1, false, []),
+    -- a popup of another program without a comment
+    ("a foreign popup is counted: one mark", saved one >>= givePopup >>= fill (cap - 1), (more · 1), cap,
+      true, []),
+    ("a foreign popup is counted: two marks", saved one >>= givePopup >>= fill (cap - 1), (more · 2),
+      cap + 1, false, []),
+    ("a comment takes the foreign popup", saved one >>= givePopup >>= fill cap, (note · "c"), cap, true,
+      [(1, 2)]),
+    ("a recoloured highlight drops the foreign popup", saved one >>= givePopup >>= fill cap,
+      fun s => more (s.recolor 1 .blue) 1, cap, true, []),
+    -- a popup that is not listed
+    ("an unlisted popup is not counted: one mark", saved (note one "c") >>= unlist >>= fill (cap - 1),
+      (more · 1), cap, true, [(1, 2)]),
+    ("an unlisted popup is not counted: two marks", saved (note one "c") >>= unlist >>= fill (cap - 1),
+      (more · 2), cap + 1, false, []),
+    ("a highlight with an unlisted popup is deleted", saved (note one "c") >>= unlist,
+      (·.removeWithComment 1), 0, true, []),
+    ("a comment with an unlisted popup is deleted", saved (note one "c") >>= unlist,
+      (·.removeWithComment 2), 1, true, []),
+    ("a comment with an unlisted popup is changed", saved (note one "c") >>= unlist >>= fill (cap + 9),
+      (·.setText 2 "new"), cap + 9, true, [(1, 2)]),
+    ("a comment with an unlisted popup is emptied", saved (note one "c") >>= unlist >>= fill (cap + 9),
+      (·.setText 2 ""), cap + 10, false, []),
+    ("the comment of a deleted highlight, with an unlisted popup", saved (note two "c") >>= unlist >>=
+      fill (cap + 9), (·.removeWithComment 1), cap + 8, true, [(2, 3)]),
+    -- no popup object to use
+    ("the comment of a deleted highlight, with a direct popup", saved (note two "c") >>= direct >>=
+      fill (cap + 9), (·.removeWithComment 1), cap + 9, false, [])]
+  for (name, file, edit, count, fits, comments) in cases do
+    let what := s!"over the cap: {name}"
+    let .ok d1 := file
+      | f := f + (← check what false (match file with | .error e => e | .ok _ => "")); continue
+    let facts := Shell.Worker.Serve.factsOf d1
+    let s0 := facts.store.toStore
+    let s := edit s0
+    -- The facts' count: with the marks of the file unchanged it is the page's own.
+    f := f + (← check s!"{what}: the facts' count of the others"
+      (facts.othersOn 0 + facts.oursOn 0 == ((facts.pages[0]?).elim 0 (·.annots)) &&
+        facts.oursOn 0 == ((Shell.App.Save.scan d1.doc Limits.default).map fun e =>
+          e.listed + if e.comment.isEmpty then 0 else e.popupListed).sum) s!"{facts.oursOn 0}")
+    let refusal := (Shell.Worker.Serve.roomOf facts).check s0 s
+    match saveInto d1 s with
+    | .error e =>
+      f := f + (← check s!"{what}: the save is refused with the count of the check" (!fits &&
+        e == capText 0 count && refusal == some s!"page 1 would hold {count} annotations, more than \
+          the 4096 a PDF reader here looks at") s!"{e}; {refusal}")
+    | .ok (d2, s2) =>
+      let n := (pageList Limits.default d2.doc 0).elim 0 List.length
+      f := f + (← check s!"{what}: it is saved, as the check said" (fits && refusal.isNone && n == count &&
+        s2.marks.size == s.marks.size && s.marks.all (fun m => s2.marks.any fun x =>
+          x.id == m.id && x.text == m.text) && commentOwners s2 == comments && !s2.dirty)
+        s!"{n} {refusal} {commentOwners s2} {repr (s2.marks.map (·.id))}")
+      -- Another program's annotations stay as they were.
+      if name == "the same with a reply of another program" then
+        f := f + (← check s!"{what}: the reply stays"
+          (rawByNm d2.doc Limits.default 0 "reply" == rawByNm d1.doc Limits.default 0 "reply" &&
+            (rawByNm d2.doc Limits.default 0 "reply").isSome))
+  return f
+
+/-- **Which note is the comment** (task 29.11a; see the module doc). -/
+def runKept : IO Nat := do
+  let bytes ← IO.FS.readBinFile fixture
+  let .ok d := Api.openBytes bytes | check "kept: open" false
+  let mut f := 0
+  let q := textQuads
+  let one := (({} : Shell.App.Marks.Store).add 0 .yellow (.highlight q)).1
+  let note (s : Shell.App.Marks.Store) (t : String) := (s.addNote 0 .yellow t (.quads q none)).1
+  let both := note (note one "older") "newer"
+  let three := note both "newest"
+  let texts (s : Shell.App.Marks.Store) := s.marks.toList.filterMap fun m =>
+    (s.commentOf m).map (·.text)
+  -- Through saves, each with a change of the highlight.
+  for (name, s, want) in [("two notes", both, "newer"), ("three notes", three, "newest")] do
+    let r : Except String Unit := do
+      let mut (d1, s1) ← saveInto d s
+      for c in [Shell.App.Marks.Color.red, .blue, .green] do
+        if texts s1 != [want] || s1.marks.size != s.marks.size then
+          throw s!"{repr (texts s1)} of {s1.marks.size}"
+        (d1, s1) ← saveInto d1 (s1.recolor 1 c)
+      -- The comment goes: the next newest is it, also after a save.
+      let some c := s1.commentOf (s1.marks[0]?.getD default) | throw "no comment"
+      let s2 := s1.removeWithComment c.id
+      let (_, s3) ← saveInto d1 s2
+      if texts s2 != texts s3 || (texts s3).length != 1 then
+        throw s!"after a deletion: {repr (texts s2)}, {repr (texts s3)}"
+    f := f + (← check s!"kept: {name} through saves" r.toOption.isSome
+      (match r with | .error e => e | .ok _ => ""))
+  -- A file whose comment has a lower or a higher id than the loose note written after it, as earlier
+  -- builds left them.
+  for (cid, nid) in [(2, 3), (3, 2)] do
+    let hl : Mark := { page := 0, kind := .highlight, quads := [Quad.ofBox 38 114 210 136],
+                       rect := ⟨0, 0, 0, 0⟩, color := (1, 1, 152 / 255), id := 1, date,
+                       contents := "inside", commentId := some cid }
+    let loose : Mark := { hl with
+      kind := .note, rect := ⟨220, 122, 234, 136⟩, contents := "loose", id := nid, commentId := none }
+    let r : Except String (List String) := do
+      let out ← (writeMarks Limits.default d.doc [hl, loose]).mapError fun e => Api.Error.message (.pdf e)
+      let d1 ← (Api.openBytes out).mapError (·.message)
+      let s1 := Shell.App.Save.readStore d1.doc Limits.default
+      let (_, s2) ← saveInto d1 (s1.recolor 1 .red)
+      return texts s1 ++ texts s2
+    f := f + (← check s!"kept: an earlier file, ids {cid} and {nid}"
+      (r.toOption == some ["inside", "inside"]) (match r with | .error e => e | .ok x => reprStr x))
+  -- Through XFDF: into an empty store, into one that has used the ids, and again into the same store.
+  let box := Shell.App.Save.pageBox d.doc
+  let imported (t s : Shell.App.Marks.Store) : Except String (Shell.App.Marks.Store × Nat) := do
+    let rep ← (Shell.App.Xfdf.readXfdf {} (Shell.App.Xfdf.toXfdf s box "").toUTF8 (boxes := box)).mapError
+      (·.message)
+    let (s', ids, _) := Shell.App.Xfdf.importItems t rep.items
+    return (s', ids.length)
+  let used := ((({} : Shell.App.Marks.Store).add 0 .yellow (.ink [[⟨1, 1⟩]] 1 100 (0, 0, 0))).1.add 0
+    .yellow (.ink [[⟨2, 1⟩]] 1 100 (0, 0, 0))).1
+  -- The order of the ids and the order of the notes differ.
+  let turned : Shell.App.Marks.Store := {
+    marks := #[⟨1, 0, .yellow, .highlight q⟩, ⟨3, 0, .yellow, .note "older" (.quads q none)⟩,
+      ⟨2, 0, .yellow, .note "newer" (.quads q none)⟩]
+    nextId := 4 }
+  for (name, s) in [("in the order of the ids", both), ("against the order of the ids", turned)] do
+    for (into, t) in [("an empty store", ({} : Shell.App.Marks.Store)), ("a store with marks", used)] do
+      let r := imported t s
+      f := f + (← check s!"kept: XFDF into {into}, notes {name}"
+        (match r with
+          | .ok (s', k) => k == 3 && texts s' == ["newer"] &&
+            (match imported s' s with | .ok (s'', k) => k == 0 && s''.marks == s'.marks | _ => false) &&
+            (match saveInto d s' with | .ok (_, s2) => texts s2 == ["newer"] | _ => false)
+          | .error _ => false)
+        (match r with | .ok (s', _) => reprStr (texts s') | .error e => e))
+    -- The older note deleted and imported again: the comment stays.
+    let old := (s.marks.find? (·.text == "older")).elim 0 (·.id)
+    f := f + (← check s!"kept: the older note imported again, notes {name}"
+      (match imported (s.remove old) s with
+        | .ok (s', k) => k == 1 && texts s' == ["newer"]
+        | .error _ => false))
   return f
 
 /-- **Notes at the page edge** (task 29.8d; see the module doc). -/
@@ -1528,6 +1773,8 @@ def run : IO Nat := do
   f := f + (← runCap)
   f := f + (← runShared)
   f := f + (← runEdge)
+  f := f + (← runOverCap)
+  f := f + (← runKept)
   match ← IO.getEnv "LEANPDF_WRITEANNOTS_CORPUS" with
   | some file => f := f + (← corpus file)
   | none => pure ()

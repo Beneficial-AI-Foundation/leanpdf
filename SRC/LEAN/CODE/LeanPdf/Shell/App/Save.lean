@@ -1,4 +1,5 @@
 import LeanPdf.Shell.App.Marks
+import LeanPdf.Shell.App.Note
 import LeanPdf.Shell.SameBytes
 import LeanPdf.Shell.Views.Common
 import LeanPdf.Core.Write.Annots
@@ -404,6 +405,13 @@ structure Entry where
   commentIcon : Option Pt := none
   /-- `/CreationDate`, kept when the annotation is superseded. -/
   created : String := ""
+  /-- How often the page's `/Annots` lists the annotation (all of the list, not only what readers
+  look at; task 29.11a). -/
+  listed : Nat := 1
+  /-- How often it lists the `popup`: 0 when another program took it out of the list. -/
+  popupListed : Nat := 0
+  /-- Whether the `popup` is listed among the elements that readers look at. -/
+  popupRead : Bool := false
   deriving Inhabited
 
 /-- The comment note of a highlight's entry `e`, with id `cid`: its text, anchored to the
@@ -486,6 +494,42 @@ def entryOf (doc : Doc.Doc) (limits : Limits) (page : Nat) (a : PdfObject) : Opt
   return { mark := m, ref, popup, comment := textOf (Doc.Nav.getL doc limits ad "Contents"),
            commentId := commentIdOf m.id popNm, commentIcon, created }
 
+/-- An object reference as a key of the ordered indexes. -/
+def refKey (r : Nat × Nat) : List Nat := [r.1, r.2]
+
+/-- The entries `es` of a page with the annotation list `xs`: how often the list has each of their
+objects (task 29.11a). An annotation that is listed twice is one entry, and a popup that two
+highlights name is the first one's. -/
+def withListed (xs : List PdfObject) (es : List Entry) : List Entry :=
+  if es.isEmpty then [] else
+  let ours : Std.TreeSet (List Nat) := .ofList
+    (es.flatMap fun e => (e.ref.toList ++ e.popup.toList).map refKey)
+  -- For each object of ours: how often it is listed, and where first.
+  let places : Std.TreeMap (List Nat) (Nat × Nat) := (xs.foldl (fun ((t, i) : Std.TreeMap (List Nat) (Nat × Nat) × Nat) x => (match x with
+    | .ref n g =>
+      if ours.contains [n, g] then t.alter [n, g] fun
+        | some (k, j) => some (k + 1, j)
+        | none => some (1, i)
+      else t
+    | _ => t, i + 1)) (∅, 0)).1
+  let (out, _) := es.foldl (fun ((out, seen) : Array Entry × Std.TreeSet (List Nat)) e =>
+    if e.ref.any (fun r => seen.contains (refKey r)) then (out, seen) else
+    let seen := match e.ref with
+      | some r => seen.insert (refKey r)
+      | none => seen
+    let e := match e.ref with
+      | some r => { e with listed := ((places.get? (refKey r)).getD (0, 0)).1 }
+      | none => e
+    match e.popup with
+    | none => (out.push e, seen)
+    | some p =>
+      if seen.contains (refKey p) then (out.push { e with popup := none }, seen)
+      else
+        let (k, j) := (places.get? (refKey p)).getD (0, 0)
+        (out.push { e with popupListed := k, popupRead := k > 0 && j < Annot.maxAnnots },
+          seen.insert (refKey p))) (#[], ∅)
+  out.toList
+
 /-- **Our annotations in `doc`**, page by page in `/Annots` order (see the module doc). -/
 def scan (doc : Doc.Doc) (limits : Limits) : List Entry :=
   (List.range doc.pages.size).flatMap fun i =>
@@ -496,43 +540,59 @@ def scan (doc : Doc.Doc) (limits : Limits) : List Entry :=
       | none => []
       | some pd =>
         match Doc.Nav.getL doc limits pd "Annots" with
-        | .array xs => (xs.take Annot.maxAnnots).filterMap (entryOf doc limits i)
+        | .array xs => withListed xs ((xs.take Annot.maxAnnots).filterMap (entryOf doc limits i))
         | _ => []
 
+/-- The comments that a file has inside its highlights, by the text they are on (`Marks.noteKey`):
+their ids. -/
+abbrev Won := Std.TreeMap (List Int) Nat
+
+/-- Notes the comment `c` read from a highlight. Of several highlights on one text the first one's
+counts (`Marks.Store.highlightOn`). -/
+def Won.note (won : Won) (c : Mark) : Won :=
+  match c.textKey? with
+  | some k => won.insertIfNew k c.id
+  | none => won
+
+/-- Whether `m` is one of them. -/
+def Won.has (won : Won) (m : Mark) : Bool := m.isNote && (m.textKey?.bind won.get?) == some m.id
+
 /-- The marks of scanned entries: each highlight followed by its comment note (rule A11;
-comments without an id get fresh ids after every other id, in order). -/
+comments without an id get fresh ids after every other id, in order), behind any other note on the
+same text, so that it is the comment again (`Marks.keepLast`, task 29.11a). -/
 def marksOf (es : List Entry) : List Mark :=
   let top := es.foldl (fun t e => max t (max e.mark.id (e.commentId.getD 0))) 0
-  let step (acc : Array Mark × Nat) (e : Entry) : Array Mark × Nat :=
-    let (ms, next) := acc
-    if e.mark.isNote || e.comment.isEmpty then (ms.push e.mark, next)
+  let step (acc : Array Mark × Nat × Won) (e : Entry) : Array Mark × Nat × Won :=
+    let (ms, next, won) := acc
+    if e.mark.isNote || e.comment.isEmpty then (ms.push e.mark, next, won)
     else
       let (cid, next) := match e.commentId with
         | some c => (c, next)
         | none => (next, next + 1)
-      ((ms.push e.mark).push (e.commentMark cid), next)
-  (es.foldl step (#[], top + 1)).1.toList
+      ((ms.push e.mark).push (e.commentMark cid), next, won.note (e.commentMark cid))
+  let (ms, _, won) := es.foldl step (#[], top + 1, ∅)
+  Marks.keepLast won.has ms.toList
 
 /-- `marksOf` with a list appended to for each entry. -/
 def marksOfSpec (es : List Entry) : List Mark :=
   let top := es.foldl (fun t e => max t (max e.mark.id (e.commentId.getD 0))) 0
-  let step (acc : List Mark × Nat) (e : Entry) : List Mark × Nat :=
-    let (ms, next) := acc
-    if e.mark.isNote || e.comment.isEmpty then (ms ++ [e.mark], next)
+  let step (acc : List Mark × Nat × Won) (e : Entry) : List Mark × Nat × Won :=
+    let (ms, next, won) := acc
+    if e.mark.isNote || e.comment.isEmpty then (ms ++ [e.mark], next, won)
     else
       let (cid, next) := match e.commentId with
         | some c => (c, next)
         | none => (next, next + 1)
-      (ms ++ [e.mark, e.commentMark cid],
-        next)
-  (es.foldl step ([], top + 1)).1
+      (ms ++ [e.mark, e.commentMark cid], next, won.note (e.commentMark cid))
+  let (ms, _, won) := es.foldl step ([], top + 1, ∅)
+  Marks.keepLast won.has ms
 
 /-- `marksOf` is its definition with lists. -/
 theorem marksOf_eq_spec (es : List Entry) : marksOf es = marksOfSpec es := by
   unfold marksOf marksOfSpec
   dsimp only
-  refine (congrArg Prod.fst (List.foldl_hom (fun a : Array Mark × Nat => (a.1.toList, a.2))
-    (init := (#[], _)) ?_)).symm
+  refine (congrArg (fun r : List Mark × Nat × Won => Marks.keepLast r.2.2.has r.1)
+    (List.foldl_hom (fun a : Array Mark × Nat × Won => (a.1.toList, a.2)) (init := (#[], _)) ?_)).symm
   intro a e
   dsimp only
   split
@@ -1128,22 +1188,92 @@ theorem kindKey_beq (m n : Mark) :
   simp only [kindKey, beq_iff_eq, Bool.and_eq_true]
   cases m.isNote <;> cases n.isNote <;> simp <;> omega
 
-/-- **The edits that bring the file `doc` (its entries `file`) to the store** (see the module
-doc); with `adds := false` only the changes of saved marks (the preview). -/
-def edits (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
-    (adds : Bool := true) : Except String Plan := do
+/-! ### The places of a page's annotations (task 29.11a)
+
+A page that gains an entry may pass the readers' cap (rule A16), and a page that another program has
+pushed over it takes no new entry at all. So an edit that only moves a comment, or turns a note into a
+comment, takes the object that goes as the place of the one that comes. -/
+
+/-- A popup of ours in the file, by page and object. -/
+def placeKey (page : Nat) (r : Nat × Nat) : List Nat := [page, r.1, r.2]
+
+/-- **The edit set `e` with the objects that go used for the annotations that come** (see above).
+
+* A highlight in the file that gains a comment, and has no popup, gets as its popup the note that
+  became this comment (its `/Text` annotation would go), else a popup of the page that would go: that
+  of the highlight on the same text that was deleted, for example.
+* A comment that is a note on its own again (its text was emptied) takes the place of its popup, when
+  the readers look at that place and no other note is on the same text (`lone`): the order of
+  the notes on one text says which is the comment.
+* A popup that would go, but is not in the page's list (another program took it out), is
+  left alone: the writer refuses to remove what is not there. -/
+def reusePlaces (file : List Entry) (lone : Nat → Bool) (e : Write.Annots.EditSet) :
+    Write.Annots.EditSet :=
+  if e.sups.isEmpty && e.removes.isEmpty then e else
+  let popups := firstOf (file.filterMap fun x => x.popup.map fun r => (placeKey x.mark.page r, x))
+  let notes := firstOf (file.filterMap fun x =>
+    if x.mark.isNote then x.ref.map fun r => (x.mark.id, (x.mark.page, r)) else none)
+  let comments := firstOf (file.filterMap fun x => x.commentId.map (·, x))
+  let removed : Std.TreeSet (List Nat) := .ofList (e.removes.map fun (p, r) => placeKey p r)
+  let going := e.sups.filterMap (fun s => s.dropPopup.map (s.mark.page, ·)) ++
+    e.removes.filter fun (p, r) => popups.contains (placeKey p r)
+  let goes : Std.TreeSet (List Nat) := .ofList (going.map fun (p, r) => placeKey p r)
+  -- Notes in the place of their popup.
+  let place (m : Write.Annots.Mark) : Option (Nat × Nat) :=
+    if m.kind != .note || !lone m.id then none else
+      (comments.get? m.id).bind fun x => x.popup.filter fun r =>
+        x.mark.page == m.page && x.popupRead && goes.contains (placeKey m.page r)
+  let back : List Write.Annots.SupMark := e.adds.filterMap fun m => (place m).map fun r => ⟨m, r, none⟩
+  let used : Std.TreeSet (List Nat) := .ofList (back.map fun s => placeKey s.mark.page s.ref)
+  -- Popups for the highlights that gain a comment.
+  let free : Std.TreeMap Nat (List (Nat × Nat)) := going.foldr (fun (p, r) t =>
+    if used.contains (placeKey p r) then t else t.insert p (r :: t.getD p [])) ∅
+  let (sups, used, _) := e.sups.foldl
+    (fun ((out, used, free) : Array Write.Annots.SupMark × Std.TreeSet (List Nat) ×
+        Std.TreeMap Nat (List (Nat × Nat))) s =>
+      if !s.freshPopup then (out.push s, used, free) else
+      let page := s.mark.page
+      let own := (s.mark.commentId.bind notes.get?).filter fun (p, r) =>
+        p == page && removed.contains (placeKey p r) && !used.contains (placeKey p r)
+      match own, free.getD page [] with
+      | some (_, r), _ => (out.push { s with popup := some r }, used.insert (placeKey page r), free)
+      | none, r :: rest =>
+        (out.push { s with popup := some r }, used.insert (placeKey page r), free.insert page rest)
+      | none, [] => (out.push s, used, free)) (#[], used, free)
+  let stays (p : Nat) (r : Nat × Nat) : Bool := used.contains (placeKey p r) ||
+    (popups.get? (placeKey p r)).any (·.popupListed == 0)
+  { adds := e.adds.filter fun m => (place m).isNone
+    sups := back ++ sups.toList.map fun s =>
+      if s.dropPopup.any (stays s.mark.page) then { s with popup := none } else s
+    removes := e.removes.filter fun (p, r) => !stays p r }
+
+/-- Whether note `id` is the only note on its text. -/
+def loneNote (ms : List Mark) : Nat → Bool :=
+  let count : Std.TreeMap (List Int) Nat := ms.foldl (fun t m => match m.textKey? with
+    | some k => t.insert k (t.getD k 0 + 1)
+    | none => t) ∅
+  let lone : Std.TreeSet Nat := .ofList (ms.filterMap fun m =>
+    if (m.textKey?.map (count.getD · 0)) == some 1 then some m.id else none)
+  lone.contains
+
+/-- A plan with the places used again (`reusePlaces`). -/
+def Plan.settled (file : List Entry) (ms : List Mark) (p : Plan) : Plan :=
+  { p with edits := reusePlaces file (loneNote ms) p.edits }
+
+/-- **The edits that bring a file with the entries `file` to the store** (see the module doc), given
+the page boxes `box` and the icon layout `icons`; `edits` is this for a document. It needs no document,
+so the viewers count with it what the next save does to a page (`Room`, task 29.11a). -/
+def editsAt (box : Nat → Option Box) (icons : Marks.Icons) (file : List Entry) (store : Store)
+    (date : String) (adds : Bool := true) : Except String Plan := do
   let ms := store.marks.toList
   let ix := store.commentIndex
   let comments := ms.filterMap fun m => if m.isNote then none else ix.commentOf m
   let foldedIds : Std.TreeSet Nat := .ofList (comments.map (·.id))
   let byKind := firstOf (file.map fun e => (kindKey e.mark, e))
-  -- A preview must keep old icons under the same click targets until save.
-  let icons := store.allIcons (fun p => (pageBox doc p).getD ⟨0, 0, 612, 792⟩)
-    (if adds then ∅ else noteRects file)
   let mut acc : PlanAcc := {}
   for m in ms do
     if m.isNote && foldedIds.contains m.id then continue
-    let some _ := pageBox doc m.page
+    let some _ := box m.page
       | throw s!"mark {m.id}: page {m.page + 1} is not in the document"
     let comment := if m.isNote then none else ix.commentOf m
     let some c := toCore icons date m comment
@@ -1158,7 +1288,7 @@ def edits (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
       let wantComment := comment.map fun n => (some n.id, n.text)
       -- A moved comment icon (task 16.2) is a change (a `/Text` note's icon, moved or not,
       -- is compared through its `/Rect` against the layout, D26).
-      let pb := (pageBox doc m.page).getD letterBox
+      let pb := (box m.page).getD letterBox
       let commentIconSame := match comment with
         | some n => close ((((e.commentMark n.id).draggedIcon pb).map boxNums).getD [])
             (((n.draggedIcon pb).map boxNums).getD [])
@@ -1188,9 +1318,18 @@ def edits (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
       acc := { acc with
         removes := acc.removes ++ Write.Annots.removeMark e.mark.page ref e.popup,
         gone := acc.gone ++ gone ++ goneC }
-  return acc.plan (comments.foldl (fun rs m => rs.erase m.id) icons)
+  return (acc.plan (comments.foldl (fun rs m => rs.erase m.id) icons)).settled file ms
 
-/-- `edits` by scans of the store and the file per mark, with lists appended to for each edit. -/
+/-- **The edits that bring the file `doc` (its entries `file`) to the store** (see the module
+doc); with `adds := false` only the changes of saved marks (the preview). -/
+def edits (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
+    (adds : Bool := true) : Except String Plan :=
+  -- A preview must keep old icons under the same click targets until save.
+  let icons := store.allIcons (fun p => (pageBox doc p).getD ⟨0, 0, 612, 792⟩)
+    (if adds then ∅ else noteRects file)
+  editsAt (pageBox doc) icons file store date adds
+
+/-- `editsAt` by scans of the store and the file per mark, with lists appended to for each edit. -/
 def editsSpec (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
     (adds : Bool := true) : Except String Plan := do
   let ms := store.marks.toList
@@ -1251,7 +1390,7 @@ def editsSpec (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String
         edits := { plan.edits with
           removes := plan.edits.removes ++ Write.Annots.removeMark e.mark.page ref e.popup },
         gone := plan.gone ++ gone ++ goneC }
-  return plan
+  return plan.settled file ms
 
 /-- A loop that keeps its state in another form, `φ` of which is the first loop's state. -/
 private theorem forIn_acc {ε α σ τ : Type} (φ : τ → σ) (f : α → σ → Except ε (ForInStep σ))
@@ -1269,8 +1408,9 @@ private theorem forIn_acc {ε α σ τ : Type} (φ : τ → σ) (f : α → σ �
     · rfl
     · exact ih t
 
-/-- Two loops in a row that keep their state in another form (`forIn_acc`). -/
-private theorem forIn_acc₂ {ε α β σ τ : Type} (φ : τ → σ) {f₁ : α → σ → Except ε (ForInStep σ)}
+/-- Two loops in a row that keep their state in another form (`forIn_acc`), and what `ψ` makes of the
+last state. -/
+private theorem forIn_acc₂ {ε α β σ τ ρ : Type} (φ : τ → σ) (ψ : σ → ρ) {f₁ : α → σ → Except ε (ForInStep σ)}
     {g₁ : α → τ → Except ε (ForInStep τ)} {f₂ : β → σ → Except ε (ForInStep σ)}
     {g₂ : β → τ → Except ε (ForInStep τ)} (l₁ : List α) (l₂ : List β) (t : τ)
     (h₁ : ∀ a t, f₁ a (φ t) = (g₁ a t).map fun
@@ -1279,14 +1419,14 @@ private theorem forIn_acc₂ {ε α β σ τ : Type} (φ : τ → σ) {f₁ : α
     (h₂ : ∀ a t, f₂ a (φ t) = (g₂ a t).map fun
       | .yield t => .yield (φ t)
       | .done t => .done (φ t)) :
-    (forIn l₁ t g₁ >>= fun a => forIn l₂ a g₂ >>= fun b => pure (φ b)) =
-      (forIn l₁ (φ t) f₁ >>= fun a => forIn l₂ a f₂ >>= fun b => pure b) := by
+    (forIn l₁ t g₁ >>= fun a => forIn l₂ a g₂ >>= fun b => pure (ψ (φ b))) =
+      (forIn l₁ (φ t) f₁ >>= fun a => forIn l₂ a f₂ >>= fun b => pure (ψ b)) := by
   rw [forIn_acc φ f₁ g₁ h₁]
   cases forIn l₁ t g₁ with
   | error => rfl
   | ok a =>
-    have h : (forIn l₂ a g₂ >>= fun b => pure (φ b)) =
-        (forIn l₂ (φ a) f₂ >>= fun b => pure b) := by
+    have h : (forIn l₂ a g₂ >>= fun b => pure (ψ (φ b))) =
+        (forIn l₂ (φ a) f₂ >>= fun b => pure (ψ b)) := by
       rw [forIn_acc φ f₂ g₂ h₂]
       cases forIn l₂ a g₂ <;> rfl
     exact h
@@ -1294,7 +1434,7 @@ private theorem forIn_acc₂ {ε α β σ τ : Type} (φ : τ → σ) {f₁ : α
 /-- **`edits` is its scanning definition**, errors included. -/
 theorem edits_eq_spec (doc : Doc.Doc) (file : List Entry) (store : Store) (date : String)
     (adds : Bool) : edits doc file store date adds = editsSpec doc file store date adds := by
-  unfold edits editsSpec
+  unfold edits editsAt editsSpec
   dsimp only
   rw [Store.commentIndex_commentOf]
   have hfold (ms : List Mark) (id : Nat) : (Std.TreeSet.ofList (ms.map (·.id))).contains id =
@@ -1319,7 +1459,8 @@ theorem edits_eq_spec (doc : Doc.Doc) (file : List Entry) (store : Store) (date 
     simp only [Function.comp, BEq.comm (a := kindKey e.mark), kindKey_beq]
     exact Bool.and_comm _ _
   simp only [hkept]
-  refine forIn_acc₂ (PlanAcc.plan (comments.foldl (fun rs m => rs.erase m.id) icons)) _ _ {} ?_ ?_
+  refine forIn_acc₂ (PlanAcc.plan (comments.foldl (fun rs m => rs.erase m.id) icons))
+    (Plan.settled file store.marks.toList) _ _ {} ?_ ?_
   · intro m t
     by_cases hm : (m.isNote && comments.any (·.id == m.id)) = true
     · simp only [hm, ↓reduceIte]; rfl
@@ -1353,6 +1494,89 @@ theorem edits_eq_spec (doc : Doc.Doc) (file : List Entry) (store : Store) (date 
 /-- Whether an edit set changes nothing. -/
 def Plan.isEmpty (p : Plan) : Bool :=
   p.edits.adds.isEmpty && p.edits.sups.isEmpty && p.edits.removes.isEmpty
+
+/-! ### The readers' annotation cap when marks are edited (tasks 13.42, 13.59, 29.11, 29.11a) -/
+
+/-- **What the viewers know of the pages' annotation lists**, from the document facts
+(`Worker.Serve.roomOf`): enough to tell, for any store, whether the next save would be refused by the
+writer's cap (rule A16). -/
+structure Room where
+  /-- The number of elements of each page's `/Annots`. -/
+  annots : Array Nat := #[]
+  /-- The page boxes. -/
+  boxes : Array Box := #[]
+  /-- Our annotations in the file (`scan`). -/
+  file : List Entry := []
+
+/-- How often each annotation object of ours is listed on its page, by `placeKey`. -/
+def listedPlaces (file : List Entry) : Std.TreeMap (List Nat) Nat :=
+  firstOf (file.flatMap fun e =>
+    (e.ref.toList.map fun r => (placeKey e.mark.page r, e.listed)) ++
+      e.popup.toList.map fun r => (placeKey e.mark.page r, e.popupListed))
+
+/-- **The pages that the next save of `s` would leave with more annotations than readers look at**,
+although it adds some, with their number: the plan of the save itself (`editsAt`, the function
+`Save.edits` runs), counted as the writer counts it (`Annots.EditSet.shapes`,
+`Annots.editCount_listed`, `Annots.fitsCap`). The writer refuses the save with the first of them. A page that only
+loses annotations is none of them, and there are none when the marks cannot be written for another
+reason, which Save tells. The icon boxes do not count, so any will do. -/
+def Room.problems (r : Room) (s : Store) : List (Nat × Nat) :=
+  let icons : Marks.Icons := s.marks.foldl (fun t m => if m.isNote then t.insert m.id letterBox else t) ∅
+  match editsAt (r.boxes[·]?) icons r.file s "" with
+  | .error _ => []
+  | .ok plan =>
+    let listed := listedPlaces r.file
+    plan.edits.shapes.filterMap fun (p, gone, added) =>
+      let left := r.annots.getD p 0 - (gone.map fun x => listed.getD (placeKey p x) 0).sum
+      if added == 0 || Write.Annots.fitsCap left added then none else some (p, left + added)
+
+/-- **The check of an edit**, the same for both viewers (tasks 29.11, 29.11a): why the marks `old`
+cannot become `new`, `none` when they can. The edit is refused when the next save would be refused for
+the cap on a page where it was not before, or not by as much; the caller then keeps the marks it
+had. Without it the reader learned only from Save that the marks cannot be written. -/
+def Room.check (r : Room) (old new : Store) : Option String :=
+  match r.problems new with
+  | [] => none
+  | ps =>
+    let before : Std.TreeMap Nat Nat := .ofList (r.problems old)
+    (ps.find? fun (p, n) => before.getD p 0 < n).map fun (p, n) =>
+      s!"page {p + 1} would hold {n} annotations, more than the {Annot.maxAnnots} a PDF reader \
+        here looks at"
+
+/-- Why the edits of a step of the note editor cannot be made (`Room.check`), if so. Both viewers ask
+this before they carry the step out, so that a refused one leaves the editor open with what was typed
+(task 29.11a). -/
+def Room.noteRefused (r : Room) (s : Store) (fx : List Note.Effect) : Option String :=
+  if fx.any (·.target?.isSome) then
+    (r.check s (Note.applyAll s fx)).map (s!"note not changed: {·}")
+  else none
+
+/-- A store of `n` highlights on page 0 (for the guards below). -/
+private def capStore (n : Nat) : Store :=
+  (List.range n).foldl (fun s (i : Nat) =>
+    (s.add 0 .yellow (.highlight [⟨(i : Rat), 0, (i : Rat) + 1, 1⟩])).1) {}
+
+/-- Two pages with `a` and `b` annotations, none of them ours. -/
+private def capRoom (a b : Nat) : Room := { annots := #[a, b], boxes := #[letterBox, letterBox] }
+
+-- A highlight with its comment takes two places, the comment none of its own, a free note one; an
+-- empty note on the quads is no comment and takes one. A second highlight on the quads has no popup.
+#guard
+  let q : List Box := [⟨0, 0, 1, 1⟩]
+  let s := (((capStore 1).addNote 0 .green "hi" (.quads q none)).1.addNote 0 .green
+    "free" (.point ⟨5, 50⟩)).1
+  let e := ((capStore 1).addNote 0 .green "" (.quads q none)).1
+  let two := (s.add 0 .red (.highlight q)).1
+  [s, e, two].map ((capRoom 4096 0).problems ·) == [[(0, 4099)], [(0, 4098)], [(0, 4100)]]
+-- With 4,090 others six marks fit and the seventh does not; a page without an added mark is not
+-- looked at.
+#guard (capRoom 4090 0).check (capStore 5) (capStore 6) == none &&
+  (capRoom 4090 0).check (capStore 6) (capStore 7) ==
+    some "page 1 would hold 4097 annotations, more than the 4096 a PDF reader here looks at" &&
+  (capRoom 5000 4095).check {} (({} : Store).add 1 .red (.highlight [⟨0, 0, 1, 1⟩])).1 == none
+-- A page that does not fit already (marks of a build without the check) refuses more marks, not fewer.
+#guard (capRoom 4090 0).check (capStore 9) (capStore 8) == none &&
+  ((capRoom 4090 0).check (capStore 8) (capStore 9)).isSome
 
 /-! ## Protection policy (task 12.4) -/
 

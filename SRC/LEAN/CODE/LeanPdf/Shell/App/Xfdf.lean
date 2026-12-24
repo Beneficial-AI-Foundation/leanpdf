@@ -129,9 +129,9 @@ kind, text, quads; points and icon places within `Marks.placeTol`) is not added 
 `leanpdf-mark-ID` keeps its id when `ID` is at least the store's `nextId` before the import
 (never used in this store, so the "ids are never reused" rule of `Marks.Store` holds and a
 saved id can never be taken over) and no earlier item of the import took it, otherwise it
-gets a fresh id. The added marks are appended in id order (so a comment exported
-inside its highlight comes back after an older note on the same quads, and `commentOf` finds
-the same note again). Imported marks are unsaved: the next Save writes them.
+gets a fresh id. The added marks are appended in id order; then, on each text that got a note, the
+comment that the file has inside a highlight goes behind the other notes on that text (`ordered`, task
+29.11a), so `commentOf` finds the same note again, whatever ids the notes have. Imported marks are unsaved: the next Save writes them.
 
 **Many marks** (task 29.8b): import and export look marks up through ordered indexes
 (`MarkIndex`, `Marks.Store.commentIndex`), so their time grows as `n log n`; the definitions by
@@ -880,6 +880,8 @@ structure Item where
   kind : Kind
   /-- The `rect` of a `<text>` (its icon box; `none` for everything else, also a comment). -/
   rect : Option Box := none
+  /-- The comment that the file has inside a highlight (task 29.11a). -/
+  comment : Bool := false
   deriving Repr, Inhabited
 
 /-- An annotation that was not imported. -/
@@ -988,7 +990,7 @@ def itemsOf (lim : Limits) (pages : Option Nat) (boxes : Nat → Option Box) (ln
     let icon := (popup.bind rectAttr).bind fun pr =>
       Marks.iconFromPopup quads pr (rectAttr as)
     pure (if t.isEmpty then [hl]
-      else [hl, { name := cname, page, color, kind := .note t (.quads quads icon) }])
+      else [hl, { name := cname, page, color, comment := true, kind := .note t (.quads quads icon) }])
   else if ln == "text" then
     if (attr as "inreplyto").isSome then throw "reply to another annotation (inreplyto)"
     let page ← pageOf as pages
@@ -1124,6 +1126,19 @@ def kindEq : Kind → Kind → Bool
 def sameContent (a b : Mark) : Bool :=
   a.page == b.page && a.color == b.color && kindEq a.kind b.kind
 
+/-- The store after an import: the marks `old` it had, then the `added` ones; on each text that got a
+note, the comment that the file has inside its highlight is behind the other notes, so that it is
+the comment here too (`Marks.keepLast`, task 29.11a). Of several highlights on one text the first one's
+counts. -/
+def ordered (items : List Item) (old : Array Mark) (added : List Mark) : Array Mark :=
+  let fresh : Std.TreeSet (List Int) := .ofList (added.filterMap Mark.textKey?)
+  let won : Std.TreeMap (List Int) Kind := items.foldl (fun t it =>
+    match (if it.comment then Mark.textKey? ⟨0, it.page, it.color, it.kind⟩ else none) with
+    | some k => if fresh.contains k then t.insertIfNew k it.kind else t
+    | none => t) ∅
+  if won.isEmpty then old ++ added.toArray else
+  (Marks.keepLast (fun m => (m.textKey?.bind won.get?).any (kindEq m.kind)) (old.toList ++ added)).toArray
+
 /-- One item of `importItemsSpec`: the store, the added ids (newest first) and the number of items
 already present; `next0` is the store's `nextId` before the import. -/
 def importStepSpec (next0 : Nat) : Store × List Nat × Nat → Item → Store × List Nat × Nat
@@ -1142,7 +1157,7 @@ def importItemsSpec (s : Store) (items : List Item) : Store × List Nat × Nat :
   let old := s.marks.size
   let (s, ids, dups) := items.foldl (importStepSpec s.nextId) (s, ([] : List Nat), 0)
   let added := (s.marks.extract old s.marks.size).toList.mergeSort (·.id ≤ ·.id)
-  ({ s with marks := s.marks.extract 0 old ++ added.toArray }, ids.reverse, dups)
+  ({ s with marks := ordered items (s.marks.extract 0 old) added }, ids.reverse, dups)
 
 /-! ### Finding a mark with the same content (task 29.8b)
 
@@ -1378,14 +1393,14 @@ def Importing.step (next0 : Nat) (a : Importing) (it : Item) : Importing :=
 
 /-- **Into the store** (see the module doc): the store, the ids of the added marks (in item
 order), and the number of items already present. The added marks follow the old ones in id
-order. Marks are looked up by content (`MarkIndex`) and by id, so the time grows as `n log n` in the
+order, the comments of highlights behind other notes on their text (`ordered`). Marks are looked up by content (`MarkIndex`) and by id, so the time grows as `n log n` in the
 marks and items (task 29.8b); `importItems_eq_spec`: the result is that of the scans. -/
 def importItems (s : Store) (items : List Item) : Store × List Nat × Nat :=
   let old := s.marks.size
   let ⟨s, ids, dups, _, _⟩ := items.foldl (Importing.step s.nextId)
     { store := s, seen := .of s.marks, taken := s.idSet }
   let added := (s.marks.extract old s.marks.size).toList.mergeSort (·.id ≤ ·.id)
-  ({ s with marks := s.marks.extract 0 old ++ added.toArray }, ids.reverse, dups)
+  ({ s with marks := ordered items (s.marks.extract 0 old) added }, ids.reverse, dups)
 
 /-- What holds of an import under way: its indexes are those of its store. -/
 def Importing.Ok (a : Importing) : Prop :=
