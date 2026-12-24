@@ -74,8 +74,8 @@ executable (`.lake/build/bin/worker`, a default build target) through
   (equal to the in-process `renderDocPagePartial` and `renderWindowR`, without what the page draws
   last) and `complete = false`; a small window of the same page, a normal page and its tiles, and
   the same page and window under a larger allowance are `complete = true`; a tiny allowance (passed
-  with `--limits`) stops `latin.pdf`; the prepared page is cached as before; the flag round-trips
-  through the framing, and a corrupted flag byte, a cut frame and an oversized frame are refused.
+  with `--limits`) stops a page of three fills that is complete under the default one; the
+  prepared page is cached as before; the flag round-trips through the framing, and a corrupted flag byte, a cut frame and an oversized frame are refused.
 * **Task 29.7a, document facts and attachments** (`factsAttachments`, `factsUser`, `stallNames`): on
   every golden and adversarial file and on fixtures with attachments, open settings, layers,
   labels, foreign annotations and saved marks, the worker's `docFacts` answer equals the shells'
@@ -1048,11 +1048,22 @@ def partialWorker (exe : System.FilePath) : IO Nat := do
   f := f + (← check s!"worker: a normal page is complete ({describe r})" (isImage true 612 792 r))
   let r ← c.request tile (some 60000)
   f := f + (← check s!"worker: a normal tile is complete ({describe r})" (isImage true 512 512 r))
+  -- Three fills, which need no font: on a machine without substitute fonts `latin.pdf` paints
+  -- no text and stops at no allowance.
+  let few := manyFills 3
+  discard <| c.request (.openDoc few false) (some 10000)
+  let r ← c.request (.render 0 1 0 none) (some 60000)
+  f := f + (← check s!"worker: a page of three fills is complete ({describe r})"
+    (isImage true 612 792 r))
+  let r ← c.request tile (some 60000)
+  f := f + (← check s!"worker: a tile of three fills is complete ({describe r})"
+    (isImage true 512 512 r))
   c.close
   let c ← spawn exe { limits with renderStepFactor := 0, renderStepFloor := 1 }
-  discard <| c.request (.openDoc latin true) (some 10000)
+  discard <| c.request (.openDoc few false) (some 10000)
   let r ← c.request (.render 0 1 0 none) (some 60000)
-  f := f + (← check s!"worker: a tiny allowance stops latin.pdf ({describe r})" (isImage false 612 792 r))
+  f := f + (← check s!"worker: a tiny allowance stops the page of three fills ({describe r})"
+    (isImage false 612 792 r))
   let r ← c.request tile (some 60000)
   f := f + (← check s!"worker: a tiny allowance stops its tile ({describe r})" (isImage false 512 512 r))
   c.close
