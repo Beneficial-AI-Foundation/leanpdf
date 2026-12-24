@@ -20,7 +20,7 @@ significant, but a token must not run across a boundary), tokenize with
 `Core.Content.Ops.tokenize` and run the content with the page's `/Resources` through
 `Core.Content.runPage` (task 5.2b: forms expanded, images, ExtGState and named colour spaces
 resolved) with the default `Core.Content.Config` (zero glyph advance: fonts are phase 6). The
-runner's `Source` is `Core.Text.docSource`: objects fetched with `OpenDoc.getObject`, form contents and
+runner's `Source` is `Core.Text.docSource`: objects fetched with `Doc.getObjectV`, form contents and
 `Indexed` lookup streams decoded with `decodeBodyB` from the **same** document budget.
 
 ## Coverage: definition
@@ -141,7 +141,7 @@ def interpConfig (limits : Limits) : LeanPdf.Core.Content.Config := { limits }
 open LeanPdf.Core.Filter (Budget)
 
 -- The runner's document access and the concatenation of content parts are shared with text
--- extraction (`Core.Text.docSource`: `OpenDoc.getObject`, stream decoding under the document
+-- extraction (`Core.Text.docSource`: `Doc.getObjectV`, stream decoding under the document
 -- budget with `decodeBodyB`, rules D1–D3; `Core.Text.joinParts`: one space byte between parts,
 -- §7.8.2).
 export LeanPdf.Core.Text (docSource joinParts)

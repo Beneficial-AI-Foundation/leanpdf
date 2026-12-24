@@ -229,9 +229,12 @@ and costs its page's preparation once, then at most the numbers in the last colu
 * `loadImages_work`, `loadInlineFrom_work`: the images of a page are charged at most `maxImageWork` in
   all. `pay_ok`: JPEG decoding and the conversion to pixels start only when their charge fits.
 * `CCITT.decode_le`, `JPX.decode_le`, `Jbig2Work.decode_le`: those three spend at most
-  what they are given, counted while they decode. That a unit is 10 ns is measured, not proved.
+  what they are given, counted while they decode. That a unit is 10 ns is measured, not proved, and so is
+  that the count covers the work; for JPEG the charge is computed before decoding and tied to the decoder
+  by no theorem.
 * `windowItems_steps_le`: a stopped window counted at most `windowAllowance` plus one inner unit, now for
-  paths **and images**. Shadings are still painted to their end; tiling patterns and Type 3 glyphs
+  paths **and images**. The theorem is about a drawing list that holds nothing but plain paths and images,
+  and the unit is a hypothesis: at least the largest single path, clip or image. Shadings are still painted to their end; tiling patterns and Type 3 glyphs
   stop inside the item since 29.21 (tested, not proved).
 
 `SRC/LEAN/PROOFS/LeanPdfProof/Spec/RegionWork.lean`:

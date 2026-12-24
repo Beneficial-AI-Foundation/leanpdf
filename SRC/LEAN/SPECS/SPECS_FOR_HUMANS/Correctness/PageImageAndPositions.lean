@@ -17,7 +17,7 @@ open LeanPdf LeanPdf.Core
 open LeanPdf.Core.Raster.Geom (Box Pt toPage toScreen screenSize)
 
 /--PRIMARY SPEC
-Turning a point on the page into a position on the page image and back gives the same point, at every zoom above zero, each of the four rotations and every page box, in exact arithmetic with fractions. The Linux viewer calls Core.Raster.Geom.toScreen and Geom.toPage to map clicks and page boxes. The macOS app calls Geom.toScreen through its foreign function interface and calculates the inverse in Swift with floating-point numbers, outside this theorem. Api.toScreen and Api.toPage also add the page's own rotation to the user's (Api.toPage_toScreen). The separate corner lemmas fix the direction of rotation. Pixel rounding and how viewers use these conversions to place notes and selections are outside this theorem.
+Turning a point on the page into a position on the page image and back gives the same point, at every zoom above zero, each of the four rotations and every page box, in exact arithmetic with fractions. The Linux and Windows viewer calls Core.Raster.Geom.toScreen and Geom.toPage to map clicks and page boxes. The macOS app calls Geom.toScreen through its foreign function interface and calculates the inverse in Swift with floating-point numbers, outside this theorem. Api.toScreen and Api.toPage also add the page's own rotation to the user's (Api.toPage_toScreen). The separate corner lemmas fix the direction of rotation. Pixel rounding and how viewers use these conversions to place notes and selections are outside this theorem.
 (primary-spec)
 -/
 def toPage_toScreen : Prop :=
@@ -59,10 +59,11 @@ def toScreen_eq : Prop :=
 A successfully rendered page image has exactly four bytes per pixel, or four times its width times
 its height in bytes. This relates the buffer returned by Api.renderPage to its own dimensions. It
 does not establish the expected dimensions, colours or interpretation of individual bytes. Even an
-empty image could satisfy this count. The viewers and rendering worker call
-Core.Raster.Glyph.renderDocPage directly. Glyph.renderPage_size proves the same size rule for the
-inner Glyph.renderPage. The code returns that image on success, but no theorem states this for
-renderDocPage.
+empty image could satisfy this count. A page that needs more than its work allowance is an error
+here, not an image. The viewers show what the document worker draws. It calls
+Core.Raster.Glyph.renderDocPagePartial, which returns such a page as far as it was painted, marked
+incomplete. Glyph.renderDocPagePartial_size proves the same size rule for it, complete or not, and
+Region.renderRegionPartial_ok proves it for the tiles shown at a deep zoom.
 (primary-spec)
 -/
 def renderPage_size : Prop :=

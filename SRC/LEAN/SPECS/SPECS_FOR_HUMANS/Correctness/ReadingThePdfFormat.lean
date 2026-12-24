@@ -98,7 +98,7 @@ def parseObj_ok_iff : Prop :=
         r = LeanPdf.Spec.ObjEquiv.endAfter pos pre
 
 /--PRIMARY SPEC
-At every position in every input, the fast PDF reader and a simple reference reader agree on the next token, where it ends, whether the input has ended or which error occurred and where. The viewer reads one token at a time with Core.Lex.next. The reference, Spec.Lex.next, is LeanPDF's own description of PDF tokens. In both, a number or keyword longer than 255 bytes, or a name longer than 255 bytes once its escapes are decoded, is an error. The result for reading a whole file from its first byte (lexAll_eq) follows from this theorem.
+At every position in every input, the fast PDF reader and a simple reference reader agree on the next token, where it ends, whether the input has ended or which error occurred and where. LeanPDF reads one token at a time with Core.Lex.next, which the compiled program runs as Core.Lex.nextU, proved equal by next_eq_nextU. The reference, Spec.Lex.next, is LeanPDF's own description of PDF tokens. In both, a number or keyword longer than 255 bytes, or a name longer than 255 bytes once its escapes are decoded, is an error. The result for reading a whole file from its first byte (lexAll_eq) follows from this theorem.
 (primary-spec)
 -/
 def next_eq : Prop :=

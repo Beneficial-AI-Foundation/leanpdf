@@ -93,7 +93,8 @@ only widgets and events.** The spike's six open questions, answered:
    marks model with undo/redo, `noteAnchor`, the save plan (C7), the key/menu/enablement
    tables, XFDF) crosses the FFI as **pure functions: state in → state out + display
    data**. The UI event loop, views and gesture recognisers are native. Nothing proven is
-   reimplemented, so the proofs keep applying to the shipped behaviour.
+   reimplemented, with one exception: Swift computes the inverse of `Geom.toScreen` itself, in floating
+   point. The proofs are about the Lean functions, not about the Swift code that calls them.
 2. **Structured data crosses as flat C structs** (glyph cells, link rects, outline rows,
    menu/toolbar tables), caller-owned, freed by one `leanpdf_free_*` per type — the
    simplest shape to import into Swift. No JSON, no opaque accessor forests.
@@ -104,10 +105,10 @@ only widgets and events.** The spike's six open questions, answered:
    the C API v2 wraps `Worker.Session` — the GUI reads the file through the capped read
    (12.1) and hands bytes to a **confined worker** (seatbelt sandbox) with priorities
    (current page, neighbours, thumbnails), cancellation, a deadline kill and respawn.
-   Completion callbacks land on a caller-supplied dispatch queue. The macOS app is
-   sandboxed and stall-free from day one — the spike's in-process render path and its
-   known limitations (single thread, no cancellation, document leak) are retired rather
-   than fixed.
+   Completion callbacks land on a caller-supplied dispatch queue. So page rendering is
+   sandboxed from the start and does not stall the window — the spike's in-process render path
+   and its known limitations (single thread, no cancellation, document leak) are retired rather
+   than fixed. The app's own process is not sandboxed (*Files Touched* below).
 5. **Packaging**: `leanpdf_core.h` + `libleanpdfffi.a` stay the `leanpdf-core` C
    deliverable under `SRC/NATIVE/macos/` for now; promoting them to `include/` + an SwiftPM wrapper is
    deferred until someone outside this repo consumes them. Distribution signing/notarisation
@@ -120,7 +121,9 @@ only widgets and events.** The spike's six open questions, answered:
    Tk `viewer` / `viewer-test`; `build.sh` fails if their names appear in the shipped binary.
 
 Save is asked for, written and confirmed in the GUI process; the update is built and checked in
-document workers (task 29.12a), native panels and file I/O write it.
+document workers (task 29.12a), native panels and file I/O write it. No PDF is parsed, rendered or built
+in the app's process; the reach scan checks the Lean side of the C API, and in CI the linked app
+([safety.md](safety.md) §2.4). XFDF files are parsed there.
 
 **Nothing waits for a worker on the main thread** (task 29.12b). The app has no call that does: the
 blocking `Document(url:)` and `MarksModel(bytes:)` are compiled into the test build only.
