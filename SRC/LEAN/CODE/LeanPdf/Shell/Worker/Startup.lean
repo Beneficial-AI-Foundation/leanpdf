@@ -105,7 +105,7 @@ def program (args : List String) : App Empty :=
       App.bind (stderrLine s!"LeanPDF document worker: confined ({p.mechanism.getD "none"}); \
           fences: {p.fences.getD "none"}") fun _ =>
         Serve.serve start.limits (min start.stallMs TestHooks.maxStallMs) start.spinMs
-          Serve.serveFuel { subst := p.subst }
+          Serve.serveFuel { subst := p.subst, stallOn := start.stallOn }
 
 /-- The startup operations: the environment check, the font read, the fences, confinement. -/
 def Op.startupOp : {β : Type} → Op β → Bool

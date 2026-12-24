@@ -3,6 +3,11 @@ import LeanPdf.Core.Object
 import LeanPdf.Core.Doc.Nav
 import LeanPdf.Core.Raster.Geom
 import LeanPdf.Core.Doc.OptionalContent
+import LeanPdf.Core.Doc.OpenSettings
+import LeanPdf.Core.Doc.Attachments
+import LeanPdf.Core.Crypt
+import LeanPdf.Core.Font.Std14
+import LeanPdf.Shell.App.Marks
 
 /-!
 # Document worker protocol (task 12.2a; Plan.md §6 Phase 12 "Restricted, stoppable document worker")
@@ -15,20 +20,21 @@ both directions.
 
 **Frames.** Every message is one frame: a 4-byte big-endian payload length, then the payload.
 The payload is the message: one tag byte, then its fields. Fields are encoded by small
-`Codec`s: LEB128 numbers (at most `maxNatBytes` = 20 bytes, so numbers below `2^140`),
-zigzag integers, rationals as numerator and denominator, length-prefixed byte strings and
-UTF-8 strings, Booleans as 0/1, options and tagged unions with a tag byte, lists with a count.
+`Codec`s: LEB128 numbers (at most `maxNatBytes` = 20 bytes, so numbers below `2^140`; numbers
+that come from the text of a PDF at most `maxWideBytes` = 256 bytes, below `2^1792`, more than any
+number token of 255 bytes), zigzag integers, rationals as numerator and denominator,
+length-prefixed byte strings and UTF-8 strings, Booleans as 0/1, options and tagged unions with a tag byte, lists with a count.
 
 **Caps** come from `Limits`: a request payload is at most `requestCap` (`maxInputBytes` + 64,
 including the fields of either open request), a response payload at most `responseCap` (a
 `maxPageSide`² RGBA image plus 1 MiB). A header above the cap is an error before any payload
 byte is read (`decodeFrame_tooLong`); a list count above the bytes left is rejected before any
-item is decoded; a number longer than 20 bytes is rejected. Every decoder is total and
+item is decoded; a number longer than its bound (20 or 256 bytes) is rejected. Every decoder is total and
 structurally bounded by the frame: malformed input gives a `DecodeError`, never a crash.
 
 **Theorems** (standard axioms only):
 * `Codec.rt` (every codec), `decodeBody_rt`, `request_roundtrip`, `response_roundtrip`:
-  `decode (encode m) = .ok m` for every valid message (numbers below `2^140`);
+  `decode (encode m) = .ok m` for every valid message (numbers in range);
 * `decodeFrame_at`, `decodeFrame_encodeFrame`, `request_frame_roundtrip`,
   `response_frame_roundtrip`: framed round trip (within the cap), at any position of a buffer;
 * `decodeStream_encodeFrames`, `request_stream`, `response_stream`: a stream of encoded
@@ -54,6 +60,29 @@ structurally bounded by the frame: malformed input gives a `DecodeError`, never 
   `image_frame_roundtrip`); `region_answer_size` counts the whole encoded answer to a region
   request, tag, numbers and flag included, against `responseCap`, and `region_answer_roundtrip`
   concludes that every such answer, complete or not, crosses the pipe as sent.
+* task 29.7a (from 13.13a, 13.59): the requests `docFacts` (tag 13) and `attachment i` (tag 14; tag
+  numbers: ledger D31 (4)), answered by `docFacts` (tag 11: `DocFacts`, what the shells read from
+  the document when they open it) and `attachment` (tag 12: the decoded bytes); and the pages' font
+  needs in `pageInfo`. Round trip, framing, cut frames: `docFacts_request_roundtrip`,
+  `attachment_request_roundtrip`, `facts_request_frame_roundtrip`, `facts_request_stream`,
+  `docFacts_roundtrip`, `docFacts_frame_roundtrip`, `docFacts_prefix`, `attachment_roundtrip`,
+  `attachment_frame_roundtrip`, `attachment_prefix`, `facts_stream`. Sizes: both requests always fit
+  `requestCap`; `attachment_fits` (bytes within `Limits.maxDecodedStreamBytes` make a valid answer
+  within `responseCap`; `default_attachments_fit`), `pageFacts_annots_size_le`,
+  `frameResponse_fits`, `frameRequest_fits` (a message within its cap is sent as it is). The wire
+  forms come back to the core values: `OpenFacts.toSettings_ofSettings`,
+  `LayersFacts.toConfig_ofConfig`, `StoreFacts.toStore_ofStore`.
+  **Facts have no size bound of their own.** They grow with the file: about 15 bytes a page, and
+  every saved mark three times (the scan's entry, the store's mark, its saved copy). The default cap
+  is 1 GiB + 1 MiB, so only a file with several hundred MiB of ink strokes or note texts of ours can
+  pass it. Such an answer, or one with a number above `2^1792`, is not cut: `frameResponse` sends the
+  error `responseTooLarge` with a sentence instead, and the client refuses the open with it.
+  **A compromised worker** chooses every byte of an answer. Two checks keep the client's own
+  arithmetic and recursion bounded: a decimal's scale is at most `maxDecimalScale` (the client
+  computes `10 ^ scale`), and a flattened `/Order` has at most `maxOrderItems` items (the client
+  rebuilds the tree by recursion).
+  **No protocol version:** the worker is built with the GUI from one tree and found next to it;
+  mixed builds are not supported.
 
 The proofs track one invariant, `At bs p e` (the bytes `e` occur in `bs` at `p`); every
 combinator (`pair`, `iso`, `sigma`, `list`, …) carries its round trip, so a message type's
@@ -160,7 +189,7 @@ structure Codec (α : Type) where
   enc : α → ByteArray
   /-- Decoder. -/
   dec : Dec α
-  /-- Encodable values (numbers below `2^140`). -/
+  /-- Encodable values (numbers in the codec's range). -/
   valid : α → Bool
   /-- **Round trip**: a valid value decodes from any occurrence of its encoding. -/
   rt : ∀ x bs p, valid x = true → At bs p (enc x) → dec bs p = .ok (x, p + (enc x).size)
@@ -212,6 +241,19 @@ def partialIso {α β : Type} (c : Codec β) (f : α → β) (g : β → Option 
     rw [c.rt _ _ _ hv h]
     simp [hg]
 
+/-- A codec restricted to the values satisfying `p` (task 13.59): a decoded value outside is
+`badValue`, and only values satisfying `p` are valid. -/
+def guarded {α : Type} (c : Codec α) (p : α → Bool) : Codec α where
+  enc := c.enc
+  dec bs q := match c.dec bs q with
+    | .error e => .error e
+    | .ok (a, r) => if p a then .ok (a, r) else .error (.badValue q)
+  valid a := c.valid a && p a
+  rt a bs q hv h := by
+    simp only [Bool.and_eq_true] at hv
+    rw [c.rt _ _ _ hv.1 h]
+    simp [hv.2]
+
 /-- A codec through `f` with a left inverse `g` (`g ∘ f = id`). -/
 def iso {α β : Type} (c : Codec β) (f : α → β) (g : β → α) (hg : ∀ a, g (f a) = a) : Codec α :=
   partialIso c f (fun b => some (g b)) (fun a => by simp [hg])
@@ -222,7 +264,8 @@ def encNat (n : Nat) : ByteArray :=
 termination_by n
 decreasing_by omega
 
-/-- At most this many LEB128 bytes per number (numbers below `2^140`), so decoding a number costs at most 20 steps. -/
+/-- At most this many LEB128 bytes per number of `nat` (numbers below `2^140`), so decoding one
+costs at most 20 steps; `wideNat` allows `maxWideBytes`. -/
 def maxNatBytes : Nat := 20
 
 /-- Decode LEB128 with at most `fuel` bytes. -/
@@ -283,6 +326,23 @@ def nat : Codec Nat where
     have : maxNatBytes - 1 + 1 = maxNatBytes := rfl
     rw [this]; simpa using hv) h
 
+/-- At most this many LEB128 bytes for a number that comes from the text of a PDF (task 29.7a):
+numbers below `2^1792`. A number token has at most 255 bytes (`Core.Lex.maxNumberLen`), so it is
+below `10^255 < 2^848`, and so is the denominator of a real; the rest is room for sums of two. -/
+def maxWideBytes : Nat := 256
+
+/-- A natural number below `2^1792`, LEB128 (task 29.7a). The bytes are those of `nat`; only the
+range differs, so that a document with a 50-digit coordinate opens through the worker as it does
+in process. -/
+def wideNat : Codec Nat where
+  enc := encNat
+  dec := decNatAux maxWideBytes
+  valid n := decide (n.log2 < 7 * maxWideBytes)
+  rt n bs p hv h := decNatAux_rt (maxWideBytes - 1) n bs p (by
+    have hn : n.log2 < 7 * (maxWideBytes - 1 + 1) := of_decide_eq_true hv
+    by_cases h0 : n = 0
+    · rw [h0]; exact Nat.two_pow_pos _
+    · exact (Nat.log2_lt h0).mp hn) h
 
 /-- A byte string: its length, then the bytes (copied out with `extract`). -/
 def bytes : Codec ByteArray where
@@ -348,9 +408,12 @@ theorem unzigzag_zigzag (i : Int) : unzigzag (zigzag i) = i := by
 /-- An integer, zigzag then LEB128. -/
 def int : Codec Int := iso nat zigzag unzigzag unzigzag_zigzag
 
-/-- A rational as numerator and denominator; a zero denominator is `badValue` (the result is normalised by `mkRat`). -/
+/-- An integer from the text of a PDF, zigzag then LEB128 (`wideNat`). -/
+def wideInt : Codec Int := iso wideNat zigzag unzigzag unzigzag_zigzag
+
+/-- A rational as numerator and denominator (`wideInt`, `wideNat`); a zero denominator is `badValue` (the result is normalised by `mkRat`). -/
 def rat : Codec Rat :=
-  partialIso (pair int nat) (fun q => (q.num, q.den))
+  partialIso (pair wideInt wideNat) (fun q => (q.num, q.den))
     (fun x => if x.2 = 0 then none else some (mkRat x.1 x.2))
     (fun q => by simp [q.den_nz, Rat.mkRat_self])
 
@@ -456,6 +519,9 @@ theorem nat_ne (n : Nat) : 0 < (nat.enc n).size := by
   simp only [nat]; rw [encNat]; split
   · simp
   · simp [ByteArray.size_append]; omega
+
+/-- Wide numbers encode non-empty (as `nat`). -/
+theorem wideNat_ne (n : Nat) : 0 < (wideNat.enc n).size := nat_ne n
 
 /-- Tagged values encode non-empty (the tag). -/
 theorem sigma_ne {β : Nat → Type} (cs : (t : Nat) → Codec (β t)) (x : (t : Nat) × β t) :
@@ -760,9 +826,19 @@ def box : Codec Raster.Geom.Box :=
   iso (pair rat (pair rat (pair rat rat))) (fun b => (b.llx, b.lly, b.urx, b.ury))
     (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2⟩) (fun _ => rfl)
 
-/-- `Decimal` as its mantissa and scale. -/
+/-- The largest `Decimal` scale (digits after the point) the protocol carries. The client computes
+`10 ^ scale` on decoded decimals (`Doc.numLe` in the `rect` decoder, `Decimal.toRat`), and the
+runtime aborts the process on a power with an exponent above `2^24` ("Nat.pow exponent is too
+big"), so an answer with a scale near `2^140` would stop the GUI (task 13.59, found by the `worker`
+fuzz target). The old bound of 65,536 still let an answer of a few MiB hold the client for hours,
+one large power per rectangle. A number token has at most 255 bytes, so a document's decimals have
+at most 254 digits after the point and none is refused. -/
+def maxDecimalScale : Nat := 255
+
+/-- `Decimal` as its mantissa and scale; a scale above `maxDecimalScale` is `badValue`. -/
 def decimal : Codec Decimal :=
-  iso (pair int nat) (fun d => (d.mantissa, d.scale)) (fun x => ⟨x.1, x.2⟩) (fun _ => rfl)
+  guarded (iso (pair wideInt nat) (fun d => (d.mantissa, d.scale)) (fun x => ⟨x.1, x.2⟩)
+    (fun _ => rfl)) (fun d => decide (d.scale ≤ maxDecimalScale))
 
 /-- An optional `Decimal` (a fit argument). -/
 abbrev ODec := Option Decimal
@@ -947,7 +1023,7 @@ theorem bytes_ne (b : ByteArray) : 0 < (bytes.enc b).size := by
 theorem string_ne (s : String) : 0 < (string.enc s).size := bytes_ne _
 
 theorem rat_ne (q : Rat) : 0 < (rat.enc q).size :=
-  partialIso_ne _ _ _ _ (pair_ne_left _ _ (iso_ne _ _ _ _ nat_ne)) q
+  partialIso_ne _ _ _ _ (pair_ne_left _ _ (iso_ne _ _ _ _ wideNat_ne)) q
 
 theorem glyph_ne (g : Glyph) : 0 < (glyph.enc g).size :=
   iso_ne _ _ _ _ (pair_ne_left _ _ string_ne) g
@@ -1062,10 +1138,10 @@ theorem viewLink_ne (l : ViewLink) : 0 < (viewLink.enc l).size :=
   iso_ne _ _ _ _ (pair_ne_left _ _ (iso_ne _ _ _ _ (pair_ne_left _ _ rat_ne))) l
 
 /-- An optional content group key (object number, generation). -/
-def ocKey : Codec (Nat × Nat) := pair nat nat
+def ocKey : Codec (Nat × Nat) := pair wideNat wideNat
 
 /-- Keys encode non-empty. -/
-theorem ocKey_ne (k : Nat × Nat) : 0 < (ocKey.enc k).size := pair_ne_left _ _ nat_ne k
+theorem ocKey_ne (k : Nat × Nat) : 0 < (ocKey.enc k).size := pair_ne_left _ _ wideNat_ne k
 
 /-- **A layers state** (`Core.Doc.OptionalContent.State`, task 12.2d): the known groups and the
 groups that are OFF. -/
@@ -1103,7 +1179,7 @@ configuration arrives as command-line flags, parsed before `Sandbox.prepare`:
 `--limits=HEX` (the `limitsC` encoding in lower-case hexadecimal), `--no-subst` (no
 substitute fonts), `--home=DIR` (search `DIR/Library/Fonts`, as the viewer does for `$HOME`),
 `--font-dir=DIR` (repeatable; the viewer's `$LEANPDF_FONT_DIR` entries, in order) and the
-test hook `--test-stall-ms=N`. Task 12.3 adds the worker's resource ceilings
+test hooks `--test-stall-ms=N` and `--test-stall-on=NAMES`. Task 12.3 adds the worker's resource ceilings
 `--mem-limit-mib=N` and `--cpu-limit-s=N` (applied before confinement, `Sandbox.fence`) and
 the test hook `--test-spin-ms=N`. -/
 
@@ -1181,7 +1257,14 @@ structure StartConfig where
   /-- Task 12.3, test hook: busy-loop this many ms before each render (capped by the worker),
   to exercise the CPU fence. -/
   spinMs : Nat := 0
+  /-- Test hook (tasks 13.14a, 29.7a): the requests the stall applies to, by name (`stallNames`);
+  empty: `render` and `renderRegion`. -/
+  stallOn : List String := []
   deriving Inhabited
+
+/-- The request names `--test-stall-on=` takes (`TestHooks.reqName`). `openDoc` stands for both
+opens. -/
+def stallNames : List String := ["openDoc", "docFacts", "render", "renderRegion"]
 
 /-- The command-line flags of a configuration. -/
 def StartConfig.toArgs (c : StartConfig) : Array String :=
@@ -1191,7 +1274,8 @@ def StartConfig.toArgs (c : StartConfig) : Array String :=
     (if c.stallMs > 0 then #[s!"--test-stall-ms={c.stallMs}"] else #[]) ++
     (if c.memLimitMiB > 0 then #[s!"--mem-limit-mib={c.memLimitMiB}"] else #[]) ++
     (if c.cpuLimitS > 0 then #[s!"--cpu-limit-s={c.cpuLimitS}"] else #[]) ++
-    (if c.spinMs > 0 then #[s!"--test-spin-ms={c.spinMs}"] else #[])
+    (if c.spinMs > 0 then #[s!"--test-spin-ms={c.spinMs}"] else #[]) ++
+    (if c.stallOn.isEmpty then #[] else #[s!"--test-stall-on={",".intercalate c.stallOn}"])
 
 /-- One flag applied to a configuration (`.error`: an argument the worker does not
 understand). -/
@@ -1220,6 +1304,10 @@ def StartConfig.applyArg (c : StartConfig) (a : String) : Except String StartCon
     match v.toString.toNat? with
     | some n => .ok { c with spinMs := n }
     | none => .error "bad --test-spin-ms value"
+  else if let some v := a.dropPrefix? "--test-stall-on=" then
+    let names := v.toString.splitOn ","
+    if names.all stallNames.contains then .ok { c with stallOn := names }
+    else .error "bad --test-stall-on value"
   else .error s!"unknown argument: {a}"
 
 /-- Parse the worker's flags (`.error`: the first argument it does not understand). -/
@@ -1233,6 +1321,898 @@ def StartConfig.ofArgs (args : List String) : Except String StartConfig :=
   | .ok c => c.memLimitMiB == 7 && c.cpuLimitS == 3 && c.spinMs == 0
   | .error _ => false
 #guard (StartConfig.ofArgs ["--mem-limit-mib=x"]).toOption.isNone
+#guard (StartConfig.ofArgs ({ stallOn := stallNames } : StartConfig).toArgs.toList).toOption.map
+  (·.stallOn) == some stallNames
+#guard ["", "render,", "opendoc", "text"].all fun s =>
+  (StartConfig.ofArgs ["--test-stall-on=" ++ s]).toOption.isNone
+
+/-! ## Task 29.7a: document facts and attachments (from 13.13a and 13.59)
+
+What the shells read from the document when they open it (`docFacts`). The list was made from
+the open paths of `App.Viewer.openFile`/`openWith`, `Ffi.V2.openBytes` and `FfiMarks.create`:
+whether the file was repaired and whether it is encrypted; per page the effective CropBox as the
+layout uses it (`Box.ofRect page.cropBox`), the effective `/Rotate`, the label
+(`App.Links.labels`) and the number of `/Annots` elements; the open settings
+(`Core.Doc.OpenSettings.read`); the layers configuration (`Core.Doc.OptionalContent.read`); the
+attachments list (`Core.Doc.Attachments.list`); the protection state Save checks
+(`App.Save.protection`); the saved-marks scan (`App.Save.scan`) and the marks store
+(`App.Save.readStore`). The outline has its own request, a file that does not open gets its
+sentence (`Api.Error.openMessage`) from the open request, and the fonts a page needs come with
+`pageInfo`, page by page.
+
+Where a core type has decidable equality its values travel as they are. The others need a wire
+form: `Settings n` and `Dest n` carry a `Fin n` page (`OpenFacts`, `DestFacts`: the page as a
+number; `OpenFacts.toSettings_ofSettings`); the layers `/Order` is a nested inductive
+(`OrderItem`: a preorder list with the number of children of each node, behind a root header;
+`unflatten_flatten`); `Group` has no decidable equality (`GroupFacts`;
+`LayersFacts.toConfig_ofConfig`); and a marks store keeps the `/Rect`s of the saved notes in a tree
+map (`StoreFacts`: the pairs in order; `StoreFacts.toStore_ofStore`). `Attachments.Listing` (with
+`Doc.Rect`) and `Marks.Mark` travel as they are; their decidable equality is derived here (the core
+and shell types declare none). -/
+
+/-! ### Shared codecs -/
+
+/-- Raw bytes kept as a list (PDF strings in the core). -/
+def rawBytes : Codec (List UInt8) :=
+  iso bytes (fun l => ⟨l.toArray⟩) (fun b => b.data.toList) (fun _ => by simp)
+
+/-- Lists encode non-empty (their count). -/
+theorem list_ne {α : Type} (c : Codec α) (h : ∀ x, 0 < (c.enc x).size) (xs : List α) :
+    0 < ((list c h).enc xs).size := by
+  have := nat_ne xs.length
+  simp only [nat] at this
+  simp only [list]
+  rw [foldl_encItems, ByteArray.size_append]
+  omega
+
+/-- Options encode non-empty (their tag). -/
+theorem option_ne {α : Type} (c : Codec α) (x : Option α) : 0 < ((option c).enc x).size :=
+  iso_ne _ _ _ _ (sigma_ne _) x
+
+/-- Points encode non-empty. -/
+theorem pt_ne (p : Raster.Geom.Pt) : 0 < (pt.enc p).size := iso_ne _ _ _ _ (pair_ne_left _ _ rat_ne) p
+
+/-- Boxes encode non-empty. -/
+theorem box_ne (b : Raster.Geom.Box) : 0 < (box.enc b).size :=
+  iso_ne _ _ _ _ (pair_ne_left _ _ rat_ne) b
+
+/-- An object reference: number and generation, as the file writes them. -/
+def natPair : Codec (Nat × Nat) := pair wideNat wideNat
+
+/-- An enumeration as its index: `toNat` and a partial inverse `ofNat?`. -/
+def enum {α : Type} (toNat : α → Nat) (ofNat? : Nat → Option α)
+    (h : ∀ a, ofNat? (toNat a) = some a) : Codec α :=
+  partialIso nat toNat ofNat? h
+
+/-- Enumerations encode non-empty. -/
+theorem enum_ne {α : Type} (toNat : α → Nat) (ofNat? : Nat → Option α) (h) (x : α) :
+    0 < ((enum toNat ofNat? h).enc x).size := partialIso_ne _ _ _ _ nat_ne x
+
+/-! ### Fonts a page needs -/
+
+/-- The index of a standard font. -/
+def std14ToNat : Font.Std14 → Nat
+  | .helvetica => 0 | .helveticaBold => 1 | .helveticaOblique => 2 | .helveticaBoldOblique => 3
+  | .timesRoman => 4 | .timesBold => 5 | .timesItalic => 6 | .timesBoldItalic => 7
+  | .courier => 8 | .courierBold => 9 | .courierOblique => 10 | .courierBoldOblique => 11
+  | .symbol => 12 | .zapfDingbats => 13
+
+/-- The standard font of an index. -/
+def std14OfNat? : Nat → Option Font.Std14
+  | 0 => some .helvetica | 1 => some .helveticaBold | 2 => some .helveticaOblique
+  | 3 => some .helveticaBoldOblique | 4 => some .timesRoman | 5 => some .timesBold
+  | 6 => some .timesItalic | 7 => some .timesBoldItalic | 8 => some .courier
+  | 9 => some .courierBold | 10 => some .courierOblique | 11 => some .courierBoldOblique
+  | 12 => some .symbol | 13 => some .zapfDingbats | _ => none
+
+/-- A standard font. -/
+def std14 : Codec Font.Std14 := enum std14ToNat std14OfNat? (fun k => by cases k <;> rfl)
+
+/-- **What a page's text needs from fonts outside the file** (`Shell.Fonts.Missing.Needs`, D25): the
+standard faces its fonts are substituted by, and whether a composite font has no program. The
+client drops the faces it has (`Needs.missing`) and words the warning. -/
+structure FontNeeds where
+  /-- The standard faces, without duplicates. -/
+  faces : List Font.Std14 := []
+  /-- A Type 0 font without its program. -/
+  type0 : Bool := false
+  deriving DecidableEq, Repr, Inhabited
+
+/-- `FontNeeds`. -/
+def fontNeeds : Codec FontNeeds :=
+  iso (pair (list std14 (enum_ne _ _ _)) bool) (fun f => (f.faces, f.type0)) (fun x => ⟨x.1, x.2⟩)
+    (fun _ => rfl)
+
+/-! ### Pages -/
+
+/-- **One page's facts**: the effective CropBox as the shells lay it out
+(`Raster.Geom.Box.ofRect page.cropBox`, origin included: what `Api.pageInfo`, the renderer, the
+Tk layout `Viewer.viewParamsAt` and the macOS `Ffi.V2.pageGeom` use), the effective `/Rotate` in
+quarter turns, the page label (`App.Links.labels`) and, since task 13.59, the number of elements
+of the page's `/Annots` list as the writer counts it (rule A16, `Serve.annotsCount`). -/
+structure PageFacts where
+  /-- The effective CropBox, page space. -/
+  crop : Raster.Geom.Box
+  /-- `/Rotate` in quarter turns (0–3). -/
+  rotation : Nat
+  /-- The page label as text (`App.Links.labels`). -/
+  label : String
+  /-- Task 13.59: the elements of the page's `/Annots` list, all of them (not only the first
+  `Annot.maxAnnots` the readers look at), as the writer's cap check counts the original list
+  (`Core.Write.Annots.editCount` of an edit that adds and removes nothing; 0 when the page or its
+  list cannot be read, where the writer refuses on its own). -/
+  annots : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+/-- `PageFacts` (task 13.59: the `/Annots` count is a fourth number after the label). -/
+def pageFacts : Codec PageFacts :=
+  iso (pair box (pair nat (pair string nat))) (fun p => (p.crop, p.rotation, p.label, p.annots))
+    (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2⟩) (fun _ => rfl)
+
+/-- Page facts encode non-empty. -/
+theorem pageFacts_ne (p : PageFacts) : 0 < (pageFacts.enc p).size :=
+  iso_ne _ _ _ _ (pair_ne_left _ _ box_ne) p
+
+/-- **Round trip of one page's facts** (task 13.59): page facts with numbers in range decode
+back, `/Annots` count included, from any occurrence of their encoding. -/
+theorem pageFacts_rt (p : PageFacts) (bs : ByteArray) (q : Nat) (hv : pageFacts.valid p = true)
+    (h : At bs q (pageFacts.enc p)) :
+    pageFacts.dec bs q = .ok (p, q + (pageFacts.enc p).size) :=
+  pageFacts.rt p bs q hv h
+
+/-- The encoding of one page's facts is its four fields one after the other (task 13.59: the
+`/Annots` count adds exactly its own LEB128 number). -/
+theorem pageFacts_size (p : PageFacts) :
+    (pageFacts.enc p).size = (box.enc p.crop).size + (nat.enc p.rotation).size +
+      (string.enc p.label).size + (nat.enc p.annots).size := by
+  have h : pageFacts.enc p =
+      box.enc p.crop ++ (nat.enc p.rotation ++ (string.enc p.label ++ nat.enc p.annots)) := rfl
+  rw [h]
+  simp only [ByteArray.size_append]
+  omega
+
+/-- Page facts are valid exactly when their box, rotation, label and `/Annots` count are (task
+13.59: the count is one more number below `2^140`). -/
+theorem pageFacts_valid (p : PageFacts) :
+    pageFacts.valid p = (box.valid p.crop && nat.valid p.rotation && string.valid p.label &&
+      nat.valid p.annots) := by
+  have h : pageFacts.valid p =
+      (box.valid p.crop && (nat.valid p.rotation && (string.valid p.label &&
+        nat.valid p.annots))) := rfl
+  rw [h]
+  simp only [Bool.and_assoc]
+
+/-! ### Open settings -/
+
+section OpenSettingsCodecs
+open Doc.OpenSettings (PageLayout PageMode Direction Prefs Issue Settings)
+
+/-- The index of a page layout. -/
+def layoutToNat : PageLayout → Nat
+  | .singlePage => 0 | .oneColumn => 1 | .twoColumnLeft => 2 | .twoColumnRight => 3
+  | .twoPageLeft => 4 | .twoPageRight => 5
+
+/-- The page layout of an index. -/
+def layoutOfNat? : Nat → Option PageLayout
+  | 0 => some .singlePage | 1 => some .oneColumn | 2 => some .twoColumnLeft
+  | 3 => some .twoColumnRight | 4 => some .twoPageLeft | 5 => some .twoPageRight | _ => none
+
+/-- `/PageLayout`. -/
+def pageLayout : Codec PageLayout := enum layoutToNat layoutOfNat? (fun k => by cases k <;> rfl)
+
+/-- The index of a page mode. -/
+def modeToNat : PageMode → Nat
+  | .useNone => 0 | .useOutlines => 1 | .useThumbs => 2 | .fullScreen => 3 | .useOC => 4
+  | .useAttachments => 5
+
+/-- The page mode of an index. -/
+def modeOfNat? : Nat → Option PageMode
+  | 0 => some .useNone | 1 => some .useOutlines | 2 => some .useThumbs | 3 => some .fullScreen
+  | 4 => some .useOC | 5 => some .useAttachments | _ => none
+
+/-- `/PageMode`. -/
+def pageMode : Codec PageMode := enum modeToNat modeOfNat? (fun k => by cases k <;> rfl)
+
+/-- `/Direction` (0: left to right, 1: right to left). -/
+def direction : Codec Direction :=
+  enum (fun | .l2r => 0 | .r2l => 1) (fun | 0 => some .l2r | 1 => some .r2l | _ => none)
+    (fun k => by cases k <;> rfl)
+
+/-- `/ViewerPreferences`. -/
+def prefs : Codec Prefs :=
+  iso (pair bool (pair bool (pair bool (pair bool (pair bool (pair bool (pair pageMode direction)))))))
+    (fun p => (p.hideToolbar, p.hideMenubar, p.hideWindowUI, p.fitWindow, p.centerWindow,
+      p.displayDocTitle, p.nonFullScreen, p.direction))
+    (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, x.2.2.2.2.2.1, x.2.2.2.2.2.2.1,
+      x.2.2.2.2.2.2.2⟩)
+    (fun _ => rfl)
+
+/-- The payload of each `Issue` tag. -/
+def IssueP : Nat → Type
+  | 0 => String
+  | 1 => List UInt8
+  | 2 => List UInt8
+  | 3 => Unit
+  | 4 => Unit
+  | _ => Empty
+
+/-- The payload codec of each `Issue` tag. -/
+def issueCs : (t : Nat) → Codec (IssueP t)
+  | 0 => string
+  | 1 => rawBytes
+  | 2 => rawBytes
+  | 3 => unit
+  | 4 => unit
+  | t + 5 => reject (t + 5)
+
+/-- `Issue` as a tagged payload. -/
+def Issue.toSig : Issue → (t : Nat) × IssueP t
+  | .badValue k => ⟨0, k⟩
+  | .actionIgnored k => ⟨1, k⟩
+  | .destUnresolved n => ⟨2, n⟩
+  | .destNotInDocument => ⟨3, ()⟩
+  | .titleTooLong => ⟨4, ()⟩
+
+/-- The inverse of `Issue.toSig`. -/
+def Issue.ofSig : (t : Nat) × IssueP t → Issue
+  | ⟨0, k⟩ => .badValue k
+  | ⟨1, k⟩ => .actionIgnored k
+  | ⟨2, n⟩ => .destUnresolved n
+  | ⟨3, _⟩ => .destNotInDocument
+  | ⟨4, _⟩ => .titleTooLong
+  | ⟨_ + 5, e⟩ => e.elim
+
+/-- An open-settings issue (what was not honoured). -/
+def issue : Codec Issue := iso (sigma issueCs) Issue.toSig Issue.ofSig (fun x => by cases x <;> rfl)
+
+/-- Issues encode non-empty. -/
+theorem issue_ne (i : Issue) : 0 < (issue.enc i).size := iso_ne _ _ _ _ (sigma_ne _) i
+
+end OpenSettingsCodecs
+
+/-- The payload of each `PageRef` tag. -/
+def PageRefP : Nat → Type
+  | 0 => Nat × Nat
+  | 1 => Int
+  | 2 => Unit
+  | _ => Empty
+
+/-- The payload codec of each `PageRef` tag. -/
+def pageRefCs : (t : Nat) → Codec (PageRefP t)
+  | 0 => natPair
+  | 1 => wideInt
+  | 2 => unit
+  | t + 3 => reject (t + 3)
+
+/-- A destination's page designator as written (`Core.Doc.Nav.PageRef`). -/
+def pageRef : Codec Doc.Nav.PageRef :=
+  iso (sigma pageRefCs)
+    (fun | .ref n g => ⟨0, (n, g)⟩ | .index i => ⟨1, i⟩ | .other => ⟨2, ()⟩)
+    (fun | ⟨0, (n, g)⟩ => .ref n g | ⟨1, i⟩ => .index i | ⟨2, _⟩ => .other | ⟨_ + 3, e⟩ => e.elim)
+    (fun x => by cases x <;> rfl)
+
+/-- **An open destination** on the wire (`Core.Doc.Nav.Dest n` with its page as a number). -/
+structure DestFacts where
+  /-- The named destination it was reached through. -/
+  name : Option (List UInt8)
+  /-- The page designator as written. -/
+  target : Doc.Nav.PageRef
+  /-- The resolved page index. -/
+  page : Option Nat
+  /-- The fit specification. -/
+  fitSpec : Doc.Nav.Fit
+  deriving DecidableEq, Repr
+
+/-- `DestFacts`. -/
+def destFacts : Codec DestFacts :=
+  iso (pair (option rawBytes) (pair pageRef (pair (option nat) fit)))
+    (fun d => (d.name, d.target, d.page, d.fitSpec)) (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2⟩)
+    (fun _ => rfl)
+
+/-- The wire form of a destination. -/
+def DestFacts.ofDest {n : Nat} (d : Doc.Nav.Dest n) : DestFacts :=
+  ⟨d.name, d.target, d.page.map (·.val), d.fit⟩
+
+/-- A page number as a page of an `n`-page document. -/
+def finOf? (n p : Nat) : Option (Fin n) := if h : p < n then some ⟨p, h⟩ else none
+
+/-- The destination of a wire form in an `n`-page document (a page outside it is `none`). -/
+def DestFacts.toDest (n : Nat) (d : DestFacts) : Doc.Nav.Dest n :=
+  ⟨d.name, d.target, d.page.bind (finOf? n), d.fitSpec⟩
+
+/-- A destination comes back from its wire form. -/
+theorem DestFacts.toDest_ofDest {n : Nat} (d : Doc.Nav.Dest n) : (ofDest d).toDest n = d := by
+  obtain ⟨nm, t, p, f⟩ := d
+  cases p with
+  | none => rfl
+  | some i => simp [ofDest, toDest, finOf?, i.isLt]
+
+/-- **The open settings** on the wire (`Core.Doc.OpenSettings.Settings n`, task 13.13a). -/
+structure OpenFacts where
+  /-- `/PageLayout`, if valid. -/
+  layout : Option Doc.OpenSettings.PageLayout := none
+  /-- `/PageMode`, if valid. -/
+  mode : Option Doc.OpenSettings.PageMode := none
+  /-- The open destination. -/
+  dest : Option DestFacts := none
+  /-- `/ViewerPreferences`. -/
+  prefs : Doc.OpenSettings.Prefs := {}
+  /-- `/Title` of `/Info`, raw bytes. -/
+  title : Option (List UInt8) := none
+  /-- What could not be honoured. -/
+  issues : List Doc.OpenSettings.Issue := []
+  deriving DecidableEq, Repr
+
+/-- `OpenFacts`. -/
+def openFacts : Codec OpenFacts :=
+  iso (pair (option pageLayout) (pair (option pageMode) (pair (option destFacts) (pair prefs
+      (pair (option rawBytes) (list issue issue_ne))))))
+    (fun o => (o.layout, o.mode, o.dest, o.prefs, o.title, o.issues))
+    (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, x.2.2.2.2.2⟩) (fun _ => rfl)
+
+/-- The wire form of open settings. -/
+def OpenFacts.ofSettings {n : Nat} (s : Doc.OpenSettings.Settings n) : OpenFacts :=
+  ⟨s.layout, s.mode, s.dest.map DestFacts.ofDest, s.prefs, s.title, s.issues⟩
+
+/-- The open settings of a wire form, for an `n`-page document. -/
+def OpenFacts.toSettings (n : Nat) (o : OpenFacts) : Doc.OpenSettings.Settings n :=
+  ⟨o.layout, o.mode, o.dest.map (·.toDest n), o.prefs, o.title, o.issues⟩
+
+/-- **Open settings come back from their wire form.** -/
+theorem OpenFacts.toSettings_ofSettings {n : Nat} (s : Doc.OpenSettings.Settings n) :
+    (ofSettings s).toSettings n = s := by
+  obtain ⟨l, m, d, p, t, i⟩ := s
+  cases d with
+  | none => rfl
+  | some d => simp [ofSettings, toSettings, DestFacts.toDest_ofDest]
+
+/-! ### Layers configuration -/
+
+/-- **One optional content group** on the wire (`Core.Doc.OptionalContent.Group`). -/
+structure GroupFacts where
+  /-- Its reference. -/
+  key : Nat × Nat
+  /-- Its `/Name`, raw bytes. -/
+  name : List UInt8
+  /-- It starts OFF by `/Usage /View /ViewState`. -/
+  viewOff : Bool
+  deriving DecidableEq, Repr, Inhabited
+
+/-- `GroupFacts`. -/
+def groupFacts : Codec GroupFacts :=
+  iso (pair natPair (pair rawBytes bool)) (fun g => (g.key, g.name, g.viewOff))
+    (fun x => ⟨x.1, x.2.1, x.2.2⟩) (fun _ => rfl)
+
+/-- Groups encode non-empty. -/
+theorem groupFacts_ne (g : GroupFacts) : 0 < (groupFacts.enc g).size :=
+  iso_ne _ _ _ _ (pair_ne_left _ _ (pair_ne_left _ _ wideNat_ne)) g
+
+/-- **One `/Order` entry, flattened** (preorder): a group, or a node with its label and the
+number of entries directly inside it (which follow it). -/
+inductive OrderItem where
+  /-- A group. -/
+  | group (k : Nat × Nat)
+  /-- A nested list with its label and its number of children. -/
+  | node (label : Option (List UInt8)) (kids : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The payload of each `OrderItem` tag. -/
+def OrderItemP : Nat → Type
+  | 0 => Nat × Nat
+  | 1 => Option (List UInt8) × Nat
+  | _ => Empty
+
+/-- The payload codec of each `OrderItem` tag. -/
+def orderItemCs : (t : Nat) → Codec (OrderItemP t)
+  | 0 => natPair
+  | 1 => pair (option rawBytes) nat
+  | t + 2 => reject (t + 2)
+
+/-- `OrderItem`. -/
+def orderItem : Codec OrderItem :=
+  iso (sigma orderItemCs)
+    (fun | .group k => ⟨0, k⟩ | .node l n => ⟨1, (l, n)⟩)
+    (fun | ⟨0, k⟩ => .group k | ⟨1, (l, n)⟩ => .node l n | ⟨_ + 2, e⟩ => e.elim)
+    (fun x => by cases x <;> rfl)
+
+/-- Order items encode non-empty. -/
+theorem orderItem_ne (o : OrderItem) : 0 < (orderItem.enc o).size :=
+  iso_ne _ _ _ _ (sigma_ne _) o
+
+section OrderFlat
+open Doc.OptionalContent (Order)
+
+mutual
+/-- The preorder items of one entry. -/
+def flatOne : Order → List OrderItem
+  | .group k => [.group k]
+  | .node l ks => .node l ks.length :: flatList ks
+/-- The preorder items of a list of entries. -/
+def flatList : List Order → List OrderItem
+  | [] => []
+  | o :: os => flatOne o ++ flatList os
+end
+
+end OrderFlat
+
+/-- Read `n` entries from preorder items (fuel `f`); returns the entries and the items left. -/
+def parseN : Nat → Nat → List OrderItem →
+    Option (List Doc.OptionalContent.Order × List OrderItem)
+  | 0, _, _ => none
+  | _ + 1, 0, xs => some ([], xs)
+  | _ + 1, _ + 1, [] => none
+  | f + 1, n + 1, .group k :: xs =>
+    match parseN f n xs with
+    | some (os, r) => some (.group k :: os, r)
+    | none => none
+  | f + 1, n + 1, .node l m :: xs =>
+    match parseN f m xs with
+    | none => none
+    | some (kids, r) =>
+      match parseN f n r with
+      | some (os, r') => some (.node l kids :: os, r')
+      | none => none
+
+section OrderParse
+open Doc.OptionalContent (Order)
+
+mutual
+/-- Parsing the items of an entry followed by those of a list gives them back. -/
+theorem parseN_flatOne : ∀ (o : Order) (os : List Order) (rest : List OrderItem) (f : Nat),
+    (flatOne o ++ flatList os).length < f →
+    parseN f (os.length + 1) (flatOne o ++ flatList os ++ rest) = some (o :: os, rest)
+  | .group k, os, rest, f + 1, h => by
+    simp only [flatOne, List.cons_append, List.nil_append, List.length_cons] at h ⊢
+    simp only [parseN, parseN_flatList os rest f (by omega)]
+  | .node l ks, os, rest, f + 1, h => by
+    simp only [flatOne, List.length_cons, List.cons_append, List.length_append] at h ⊢
+    simp only [List.append_assoc]
+    simp only [parseN, parseN_flatList ks (flatList os ++ rest) f (by omega),
+      parseN_flatList os rest f (by omega)]
+  | _, _, _, 0, h => by simp at h
+termination_by o os => sizeOf o + sizeOf os
+decreasing_by all_goals simp_wf <;> omega
+
+/-- Parsing the items of a list of entries gives them back. -/
+theorem parseN_flatList : ∀ (os : List Order) (rest : List OrderItem) (f : Nat),
+    (flatList os).length < f → parseN f os.length (flatList os ++ rest) = some (os, rest)
+  | [], rest, f + 1, _ => by simp [flatList, parseN]
+  | o :: os, rest, f, h => by
+    simp only [flatList] at h ⊢
+    exact parseN_flatOne o os rest f h
+  | [], _, 0, h => by simp at h
+termination_by os => sizeOf os
+decreasing_by all_goals simp_wf <;> omega
+end
+
+end OrderParse
+
+/-- `/Order` flattened, behind a root header carrying the number of top-level entries. -/
+def flatten (os : List Doc.OptionalContent.Order) : List OrderItem :=
+  .node none os.length :: flatList os
+
+/-- `/Order` of its flattened form (`[]` when malformed). -/
+def unflatten : List OrderItem → List Doc.OptionalContent.Order
+  | .node _ n :: rest =>
+    match parseN (rest.length + 1) n rest with
+    | some (os, []) => os
+    | _ => []
+  | _ => []
+
+/-- **`/Order` comes back from its flattened form.** -/
+theorem unflatten_flatten (os : List Doc.OptionalContent.Order) : unflatten (flatten os) = os := by
+  have h := parseN_flatList os [] ((flatList os).length + 1) (by omega)
+  simp only [List.append_nil] at h
+  simp only [flatten, unflatten, h]
+
+/-- **The layers configuration** on the wire (`Core.Doc.OptionalContent.Config`, task 13.13a):
+the fields in order, `/Order` flattened (`flatten`). -/
+structure LayersFacts where
+  /-- The groups (`/OCGs`). -/
+  groups : List GroupFacts
+  /-- `/D /Name`. -/
+  name : List UInt8
+  /-- `/D /BaseState`. -/
+  baseState : Doc.OptionalContent.BaseState
+  /-- `/D /ON`. -/
+  onList : List (Nat × Nat)
+  /-- `/D /OFF`. -/
+  offList : List (Nat × Nat)
+  /-- `/D /Order`, flattened. -/
+  order : List OrderItem
+  /-- `/D /RBGroups`. -/
+  rbGroups : List (List (Nat × Nat))
+  /-- `/D /Locked`. -/
+  locked : List (Nat × Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The most items a flattened `/Order` may have (task 29.7a). `Core.Doc.OptionalContent.read`
+visits at most `Limits.maxOCGroups` = 4,096 elements, so a document's list has at most 4,097 items
+under the default limits. `parseN` and the layers panel recurse over the items on the client's
+stack: without the check a compromised worker could end the GUI with a long list. -/
+def maxOrderItems : Nat := 8192
+
+/-- A flattened `/Order` of at most `maxOrderItems` items. -/
+def orderItems : Codec (List OrderItem) :=
+  guarded (list orderItem orderItem_ne) (fun xs => decide (xs.length ≤ maxOrderItems))
+
+/-- A `/BaseState`. -/
+def baseState : Codec Doc.OptionalContent.BaseState :=
+  enum (fun | .on => 0 | .off => 1 | .unchanged => 2)
+    (fun | 0 => some .on | 1 => some .off | 2 => some .unchanged | _ => none)
+    (fun k => by cases k <;> rfl)
+
+/-- A list of group keys. -/
+def keys : Codec (List (Nat × Nat)) := list ocKey ocKey_ne
+
+/-- `LayersFacts`. -/
+def layersFacts : Codec LayersFacts :=
+  iso (pair (list groupFacts groupFacts_ne) (pair rawBytes (pair baseState (pair keys (pair keys
+      (pair orderItems (pair (list keys (list_ne _ _)) keys)))))))
+    (fun c => (c.groups, c.name, c.baseState, c.onList, c.offList, c.order, c.rbGroups, c.locked))
+    (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, x.2.2.2.2.2.1, x.2.2.2.2.2.2.1,
+      x.2.2.2.2.2.2.2⟩)
+    (fun _ => rfl)
+
+/-- The wire form of a layers configuration. -/
+def LayersFacts.ofConfig (c : Doc.OptionalContent.Config) : LayersFacts :=
+  ⟨c.groups.map fun g => ⟨g.key, g.name, g.viewOff⟩, c.name, c.baseState, c.onList, c.offList,
+    flatten c.order, c.rbGroups, c.locked⟩
+
+/-- The layers configuration of a wire form. -/
+def LayersFacts.toConfig (l : LayersFacts) : Doc.OptionalContent.Config :=
+  ⟨l.groups.map fun g => ⟨g.key, g.name, g.viewOff⟩, l.name, l.baseState, l.onList, l.offList,
+    unflatten l.order, l.rbGroups, l.locked⟩
+
+/-- **A layers configuration comes back from its wire form.** -/
+theorem LayersFacts.toConfig_ofConfig (c : Doc.OptionalContent.Config) :
+    (ofConfig c).toConfig = c := by
+  obtain ⟨gs, nm, bs, on, off, ord, rb, lk⟩ := c
+  simp only [ofConfig, toConfig, List.map_map, unflatten_flatten]
+  congr 1
+  conv => rhs; rw [← List.map_id gs]
+  apply List.map_congr_left
+  intro g _
+  rfl
+
+/-! ### Attachments -/
+
+deriving instance DecidableEq for Doc.Rect
+deriving instance DecidableEq for Doc.Attachments.Attachment
+deriving instance DecidableEq for Doc.Attachments.Icon
+deriving instance DecidableEq for Doc.Attachments.Listing
+
+/-- An exact rectangle (`Doc.Rect`): four decimals; corners out of order are `badValue`. -/
+def rect : Codec Doc.Rect :=
+  partialIso (pair decimal (pair decimal (pair decimal decimal)))
+    (fun r => (r.llx, r.lly, r.urx, r.ury))
+    (fun x => if hx : Doc.numLe x.1 x.2.2.1 = true then
+        if hy : Doc.numLe x.2.1 x.2.2.2 = true then some ⟨x.1, x.2.1, x.2.2.1, x.2.2.2, hx, hy⟩
+        else none
+      else none)
+    (fun r => by simp [r.hx, r.hy])
+
+/-- Why an attachment has no stream. -/
+def problem : Codec Doc.Attachments.Problem :=
+  enum (fun | .notEmbedded => 0 | .badEF => 1 | .notAStream => 2)
+    (fun | 0 => some .notEmbedded | 1 => some .badEF | 2 => some .notAStream | _ => none)
+    (fun k => by cases k <;> rfl)
+
+/-- One listed attachment (`Core.Doc.Attachments.Attachment`, every field). -/
+def attachmentEntry : Codec Doc.Attachments.Attachment :=
+  iso (pair string (pair string (pair (option string) (pair (option wideNat) (pair (option wideNat)
+      (pair (option nat) (pair bool (pair (option string) (pair (option string)
+      (pair (option string) (pair (option nat) (pair bool (pair (option wideNat)
+      (pair (option natPair) (option problem)))))))))))))))
+    (fun a => (a.name, a.fileName, a.desc, a.size, a.dl, a.stored, a.filtered, a.mime, a.created,
+      a.modified, a.page, a.inTree, a.specNum, a.stream, a.problem))
+    (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, x.2.2.2.2.2.1, x.2.2.2.2.2.2.1,
+      x.2.2.2.2.2.2.2.1, x.2.2.2.2.2.2.2.2.1, x.2.2.2.2.2.2.2.2.2.1, x.2.2.2.2.2.2.2.2.2.2.1,
+      x.2.2.2.2.2.2.2.2.2.2.2.1, x.2.2.2.2.2.2.2.2.2.2.2.2.1, x.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      x.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩)
+    (fun _ => rfl)
+
+/-- Attachments encode non-empty. -/
+theorem attachmentEntry_ne (a : Doc.Attachments.Attachment) : 0 < (attachmentEntry.enc a).size :=
+  iso_ne _ _ _ _ (pair_ne_left _ _ string_ne) a
+
+/-- A file attachment annotation's icon. -/
+def icon : Codec Doc.Attachments.Icon :=
+  iso (pair nat (pair rect nat)) (fun i => (i.page, i.rect, i.entry))
+    (fun x => ⟨x.1, x.2.1, x.2.2⟩) (fun _ => rfl)
+
+/-- Icons encode non-empty. -/
+theorem icon_ne (i : Doc.Attachments.Icon) : 0 < (icon.enc i).size :=
+  iso_ne _ _ _ _ (pair_ne_left _ _ nat_ne) i
+
+/-- **The attachments list** (`Core.Doc.Attachments.Listing`, as it is). -/
+def listing : Codec Doc.Attachments.Listing :=
+  iso (pair (list attachmentEntry attachmentEntry_ne) (pair (list icon icon_ne) (pair nat bool)))
+    (fun l => (l.entries, l.icons, l.warnings, l.truncated))
+    (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2⟩) (fun _ => rfl)
+
+/-! ### Protection -/
+
+/-- The signature state Save checks (`App.Save.SigState`). -/
+inductive SigFacts where
+  /-- No signature. -/
+  | unsigned
+  /-- Signed, not certified. -/
+  | signed
+  /-- Certified with `/DocMDP` permission level `p`. -/
+  | certified (p : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The payload of each `SigFacts` tag. -/
+def SigP : Nat → Type
+  | 0 => Unit
+  | 1 => Unit
+  | 2 => Nat
+  | _ => Empty
+
+/-- The payload codec of each `SigFacts` tag. -/
+def sigCs : (t : Nat) → Codec (SigP t)
+  | 0 => unit
+  | 1 => unit
+  | 2 => nat
+  | t + 3 => reject (t + 3)
+
+/-- `SigFacts`. -/
+def sigFacts : Codec SigFacts :=
+  iso (sigma sigCs)
+    (fun | .unsigned => ⟨0, ()⟩ | .signed => ⟨1, ()⟩ | .certified p => ⟨2, p⟩)
+    (fun | ⟨0, _⟩ => .unsigned | ⟨1, _⟩ => .signed | ⟨2, p⟩ => .certified p | ⟨_ + 3, e⟩ => e.elim)
+    (fun x => by cases x <;> rfl)
+
+/-- An encryption method. -/
+def cryptMethod : Codec Crypt.Method :=
+  enum (fun | .identity => 0 | .rc4 => 1 | .aesv2 => 2 | .aesv3 => 3)
+    (fun | 0 => some .identity | 1 => some .rc4 | 2 => some .aesv2 | 3 => some .aesv3 | _ => none)
+    (fun k => by cases k <;> rfl)
+
+/-- **The protection state** Save checks (`App.Save.Protection`): the string and stream
+encryption methods when the document is encrypted, and the signature state. -/
+structure ProtectionFacts where
+  /-- `/StrF` and `/StmF` methods, when encrypted. -/
+  methods : Option (Crypt.Method × Crypt.Method) := none
+  /-- The signature state. -/
+  sig : SigFacts := .unsigned
+  deriving DecidableEq, Repr, Inhabited
+
+/-- `ProtectionFacts`. -/
+def protectionFacts : Codec ProtectionFacts :=
+  iso (pair (option (pair cryptMethod cryptMethod)) sigFacts) (fun p => (p.methods, p.sig))
+    (fun x => ⟨x.1, x.2⟩) (fun _ => rfl)
+
+/-! ### Saved marks -/
+
+deriving instance DecidableEq for App.Marks.Anchor
+deriving instance DecidableEq for App.Marks.Kind
+deriving instance DecidableEq for App.Marks.Mark
+
+/-- A highlight colour. -/
+def color : Codec App.Marks.Color :=
+  enum (fun | .yellow => 0 | .green => 1 | .blue => 2 | .pink => 3 | .red => 4)
+    (fun | 0 => some .yellow | 1 => some .green | 2 => some .blue | 3 => some .pink
+         | 4 => some .red | _ => none)
+    (fun k => by cases k <;> rfl)
+
+/-- The payload of each anchor tag. -/
+def AnchorP : Nat → Type
+  | 0 => List Raster.Geom.Box × Option Raster.Geom.Pt
+  | 1 => Raster.Geom.Pt
+  | _ => Empty
+
+/-- The payload codec of each anchor tag. -/
+def anchorCs : (t : Nat) → Codec (AnchorP t)
+  | 0 => pair (list box box_ne) (option pt)
+  | 1 => pt
+  | t + 2 => reject (t + 2)
+
+/-- A note's anchor; a text anchor with the place its icon was dragged to, if any. -/
+def anchor : Codec App.Marks.Anchor :=
+  iso (sigma anchorCs)
+    (fun | .quads qs ic => ⟨0, (qs, ic)⟩ | .point p => ⟨1, p⟩)
+    (fun | ⟨0, (qs, ic)⟩ => .quads qs ic | ⟨1, p⟩ => .point p | ⟨_ + 2, e⟩ => e.elim)
+    (fun x => by cases x <;> rfl)
+
+/-- An RGB colour as three numbers. -/
+def rgb : Codec App.Marks.Rgb := pair wideNat (pair wideNat wideNat)
+
+/-- The payload of each mark kind tag. -/
+def KindP : Nat → Type
+  | 0 => List Raster.Geom.Box
+  | 1 => String × App.Marks.Anchor
+  | 2 => String × Raster.Geom.Pt × Nat × App.Marks.Rgb
+  | 3 => List (List Raster.Geom.Pt) × Nat × Nat × App.Marks.Rgb
+  | _ => Empty
+
+/-- The payload codec of each mark kind tag. -/
+def kindCs : (t : Nat) → Codec (KindP t)
+  | 0 => list box box_ne
+  | 1 => pair string anchor
+  | 2 => pair string (pair pt (pair wideNat rgb))
+  | 3 => pair (list (list pt pt_ne) (list_ne _ _)) (pair wideNat (pair wideNat rgb))
+  | t + 4 => reject (t + 4)
+
+/-- A mark's kind. -/
+def kind : Codec App.Marks.Kind :=
+  iso (sigma kindCs)
+    (fun | .highlight qs => ⟨0, qs⟩ | .note t a => ⟨1, (t, a)⟩
+         | .freeText t p s c => ⟨2, (t, p, s, c)⟩ | .ink ss w o c => ⟨3, (ss, w, o, c)⟩)
+    (fun | ⟨0, qs⟩ => .highlight qs | ⟨1, (t, a)⟩ => .note t a
+         | ⟨2, (t, p, s, c)⟩ => .freeText t p s c | ⟨3, (ss, w, o, c)⟩ => .ink ss w o c
+         | ⟨_ + 4, e⟩ => e.elim)
+    (fun x => by cases x <;> rfl)
+
+/-- **A mark** (`App.Marks.Mark`, as it is). -/
+def mark : Codec App.Marks.Mark :=
+  iso (pair wideNat (pair nat (pair color kind))) (fun m => (m.id, m.page, m.color, m.kind))
+    (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2⟩) (fun _ => rfl)
+
+/-- Marks encode non-empty. -/
+theorem mark_ne (m : App.Marks.Mark) : 0 < (mark.enc m).size :=
+  iso_ne _ _ _ _ (pair_ne_left _ _ wideNat_ne) m
+
+/-- **One of our annotations in the file**, as the save's scan finds it (`App.Save.Entry`, every
+field; `Serve.entryOfSaved_savedOf`). -/
+structure SavedMark where
+  /-- The `/Rect` of a `/Text` annotation. -/
+  noteRect : Option Raster.Geom.Box
+  /-- The mark as read. -/
+  mark : App.Marks.Mark
+  /-- Its object, when `/Annots` refers to it indirectly. -/
+  ref : Option (Nat × Nat)
+  /-- A highlight's `/Popup` object. -/
+  popup : Option (Nat × Nat)
+  /-- A highlight's comment text (empty for none). -/
+  comment : String
+  /-- The comment note's id (rule A11). -/
+  commentId : Option Nat
+  /-- Where the reader moved the comment's icon. -/
+  commentIcon : Option Raster.Geom.Pt
+  /-- `/CreationDate`. -/
+  created : String
+  deriving DecidableEq, Repr, Inhabited
+
+/-- `SavedMark`. -/
+def savedMark : Codec SavedMark :=
+  iso (pair mark (pair (option box) (pair (option natPair) (pair (option natPair) (pair string
+      (pair (option wideNat) (pair (option pt) string)))))))
+    (fun e => (e.mark, e.noteRect, e.ref, e.popup, e.comment, e.commentId, e.commentIcon, e.created))
+    (fun x => ⟨x.2.1, x.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, x.2.2.2.2.2.1, x.2.2.2.2.2.2.1,
+      x.2.2.2.2.2.2.2⟩) (fun _ => rfl)
+
+/-- Saved marks encode non-empty. -/
+theorem savedMark_ne (e : SavedMark) : 0 < (savedMark.enc e).size :=
+  iso_ne _ _ _ _ (pair_ne_left _ _ mark_ne) e
+
+/-- **A marks store** on the wire (`App.Marks.Store`): its fields, the `/Rect`s of the saved notes
+as pairs in the order of the ids. -/
+structure StoreFacts where
+  /-- The marks, oldest first. -/
+  marks : List App.Marks.Mark := []
+  /-- The id the next mark gets. -/
+  nextId : Nat := 1
+  /-- Ids of the marks stored in the open file. -/
+  saved : List Nat := []
+  /-- The saved marks as they are in the file. -/
+  base : List App.Marks.Mark := []
+  /-- The `/Rect` of each saved `/Text` annotation, by mark id. -/
+  savedRects : List (Nat × Raster.Geom.Box) := []
+  deriving DecidableEq, Repr, Inhabited
+
+/-- `StoreFacts`. -/
+def storeFacts : Codec StoreFacts :=
+  iso (pair (list mark mark_ne) (pair wideNat (pair (list wideNat wideNat_ne)
+      (pair (list mark mark_ne)
+        (list (pair wideNat box) (pair_ne_left _ _ wideNat_ne))))))
+    (fun s => (s.marks, s.nextId, s.saved, s.base, s.savedRects))
+    (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2⟩) (fun _ => rfl)
+
+/-- The wire form of a store. -/
+def StoreFacts.ofStore (s : App.Marks.Store) : StoreFacts :=
+  ⟨s.marks.toList, s.nextId, s.saved, s.base, s.savedRects.toList⟩
+
+/-- The store of a wire form. -/
+def StoreFacts.toStore (s : StoreFacts) : App.Marks.Store :=
+  { marks := s.marks.toArray, nextId := s.nextId, saved := s.saved, base := s.base,
+    savedRects := Std.TreeMap.ofList s.savedRects }
+
+/-- **A store comes back from its wire form**: the marks, the next id, the saved ids and the saved
+marks are the same, and every id has the same saved `/Rect`. (The tree maps themselves may be
+balanced differently.) -/
+theorem StoreFacts.toStore_ofStore (s : App.Marks.Store) :
+    (ofStore s).toStore.marks = s.marks ∧ (ofStore s).toStore.nextId = s.nextId ∧
+      (ofStore s).toStore.saved = s.saved ∧ (ofStore s).toStore.base = s.base ∧
+      ∀ id : Nat, (ofStore s).toStore.savedRects[id]? = s.savedRects[id]? := by
+  refine ⟨by simp [ofStore, toStore], rfl, rfl, rfl, fun id => ?_⟩
+  show (Std.TreeMap.ofList s.savedRects.toList)[id]? = s.savedRects[id]?
+  cases h : s.savedRects[id]? with
+  | some v =>
+    exact Std.TreeMap.getElem?_ofList_of_mem (by simp) Std.TreeMap.distinct_keys_toList
+      (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr h)
+  | none =>
+    refine Std.TreeMap.getElem?_ofList_of_contains_eq_false ?_
+    rw [Bool.eq_false_iff]
+    intro hc
+    rw [List.contains_iff_mem, List.mem_map] at hc
+    obtain ⟨⟨k, v⟩, hm, rfl⟩ := hc
+    rw [Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp hm] at h
+    cases h
+
+/-! ### The answer -/
+
+/-- **The document facts**: everything the shells read from the open document when they open it,
+in one answer (see the section doc). The page count is `pages.length`. -/
+structure DocFacts where
+  /-- The file was opened by the repair path (`Api.Document.repaired`). -/
+  repaired : Bool
+  /-- The trailer has `/Encrypt` (`Api.Document.encrypted`). -/
+  encrypted : Bool
+  /-- Per page: CropBox, `/Rotate`, label, `/Annots` count. -/
+  pages : List PageFacts
+  /-- The open settings. -/
+  openSettings : OpenFacts
+  /-- The layers configuration (`none`: no optional content). -/
+  layers : Option LayersFacts
+  /-- The attachments list. -/
+  attachments : Doc.Attachments.Listing
+  /-- The protection state. -/
+  protection : ProtectionFacts
+  /-- The saved-marks scan (`App.Save.scan`). -/
+  saved : List SavedMark
+  /-- The marks store of the file (`App.Save.readStore`). -/
+  store : StoreFacts
+  deriving DecidableEq
+
+/-- `DocFacts`. -/
+def docFacts : Codec DocFacts :=
+  iso (pair bool (pair bool (pair (list pageFacts pageFacts_ne) (pair openFacts
+      (pair (option layersFacts) (pair listing (pair protectionFacts
+      (pair (list savedMark savedMark_ne) storeFacts))))))))
+    (fun f => (f.repaired, f.encrypted, f.pages, f.openSettings, f.layers, f.attachments,
+      f.protection, f.saved, f.store))
+    (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, x.2.2.2.2.2.1, x.2.2.2.2.2.2.1,
+      x.2.2.2.2.2.2.2.1, x.2.2.2.2.2.2.2.2⟩)
+    (fun _ => rfl)
+
+/-! ### Task 13.59: other programs' annotations per page
+
+The add-time cap check of both shells (row 29.11, rule A16) will add the store's
+annotation dictionaries on a page (every mark Save writes, saved or new) to
+the page's annotations that the store does not write. The facts give the latter as the page's
+`/Annots` count minus the scanned entries of ours on that page and their popups: an unchanged or
+superseded saved mark keeps its place in the list (`Save.edits`) and the store counts it in its
+slots, a deleted one is removed by the writer and is no longer in the store. -/
+
+/-- The `/Annots` elements of ours on page `p` that the saved-marks scan found (task 13.59):
+each scanned entry, plus its `/Popup` when it has one (rule A3 writes the popup into the same
+`/Annots`). -/
+def DocFacts.oursOn (f : DocFacts) (p : Nat) : Nat :=
+  f.saved.foldl (fun n e =>
+    if e.mark.page == p then n + 1 + (if e.popup.isSome then 1 else 0) else n) 0
+
+/-- **The annotations of page `p` that the store does not write** (task 13.59): the page's
+`/Annots` count (`PageFacts.annots`, as the writer counts its original list) minus ours
+(`oursOn`); 0 for a page the facts do not list. -/
+def DocFacts.othersOn (f : DocFacts) (p : Nat) : Nat :=
+  match f.pages[p]? with
+  | some pg => pg.annots - f.oursOn p
+  | none => 0
+
+/-- Without saved marks of ours, every annotation of a page is another program's. -/
+theorem DocFacts.othersOn_of_saved_nil (f : DocFacts) (h : f.saved = []) (p : Nat) :
+    f.othersOn p = (f.pages[p]?.map (·.annots)).getD 0 := by
+  unfold othersOn oursOn
+  rw [h]
+  cases f.pages[p]? <;> rfl
+
+/-- Other programs' annotations never exceed the page's `/Annots` count. -/
+theorem DocFacts.othersOn_le (f : DocFacts) (p : Nat) :
+    f.othersOn p ≤ (f.pages[p]?.map (·.annots)).getD 0 := by
+  unfold othersOn
+  cases f.pages[p]? <;> simp
 
 /-! ## Requests and responses -/
 
@@ -1277,9 +2257,17 @@ inductive Request where
   `error .pageFailed`. Answered by `image` (`w × h`). -/
   | renderRegion (page : Nat) (zoom : Rat) (rotation : Nat) (oc : Option Doc.OptionalContent.State)
       (x y w h : Nat)
+  /-- Task 29.7a: the facts of the open document that the shells read when they open it
+  (`DocFacts`), however it was opened: after `openDocUser` too. No request carries a password but
+  `openDocUser`. Answered by `docFacts`, or by `error .responseTooLarge`. -/
+  | docFacts
+  /-- Task 29.7a: the decoded bytes of entry `index` of the attachments list
+  (`Core.Doc.Attachments.decode`, at most `Limits.maxDecodedStreamBytes`). Answered by
+  `attachment` or `error .pageFailed`. -/
+  | attachment (index : Nat)
   deriving DecidableEq, Inhabited
 
-/-- The payload of each request tag (tag 0 and tags above 12 are invalid). -/
+/-- The payload of each request tag (tag 0 and tags above 14 are invalid). -/
 def RequestP : Nat → Type
   | 1 => ByteArray × Bool
   | 2 => Unit
@@ -1293,6 +2281,8 @@ def RequestP : Nat → Type
   | 10 => Nat
   | 11 => ByteArray × ByteArray
   | 12 => Nat × Rat × Nat × Option Doc.OptionalContent.State × Nat × Nat × Nat × Nat
+  | 13 => Unit
+  | 14 => Nat
   | _ => Empty
 
 /-- The payload codec of each request tag. -/
@@ -1311,7 +2301,9 @@ def requestCs : (t : Nat) → Codec (RequestP t)
   | 11 => pair bytes bytes
   | 12 =>
     pair nat (pair rat (pair nat (pair (option ocState) (pair nat (pair nat (pair nat nat))))))
-  | t + 13 => reject (t + 13)
+  | 13 => unit
+  | 14 => nat
+  | t + 15 => reject (t + 15)
 
 /-- `Request` as a tagged payload. -/
 def Request.toSig : Request → (t : Nat) × RequestP t
@@ -1327,6 +2319,8 @@ def Request.toSig : Request → (t : Nat) × RequestP t
   | .viewLinks i => ⟨10, i⟩
   | .openDocUser b p => ⟨11, (b, p)⟩
   | .renderRegion i z r oc x y w h => ⟨12, (i, z, r, oc, x, y, w, h)⟩
+  | .docFacts => ⟨13, ()⟩
+  | .attachment i => ⟨14, i⟩
 
 /-- The inverse of `Request.toSig`. -/
 def Request.ofSig : (t : Nat) × RequestP t → Request
@@ -1343,7 +2337,9 @@ def Request.ofSig : (t : Nat) × RequestP t → Request
   | ⟨10, i⟩ => .viewLinks i
   | ⟨11, (b, p)⟩ => .openDocUser b p
   | ⟨12, (i, z, r, oc, x, y, w, h)⟩ => .renderRegion i z r oc x y w h
-  | ⟨_ + 13, e⟩ => e.elim
+  | ⟨13, _⟩ => .docFacts
+  | ⟨14, i⟩ => .attachment i
+  | ⟨_ + 15, e⟩ => e.elim
 
 /-- **The request codec**: one tag byte, then the fields. -/
 def request : Codec Request :=
@@ -1383,7 +2379,8 @@ inductive ErrorKind where
   | noDocument
   /-- The document did not open (`LeanPdf.Api.Error`). -/
   | openFailed
-  /-- A per-page call failed (page out of range, bad zoom or rotation, core error). -/
+  /-- A per-page or per-item call failed (page out of range, bad zoom or rotation, no such
+  attachment, core error). -/
   | pageFailed
   /-- The response would exceed `responseCap` (or a field its codec's range). -/
   | responseTooLarge
@@ -1408,8 +2405,9 @@ inductive Response where
   /-- The open document: page count, opened by the repair path, encrypted. -/
   | docInfo (pages : Nat) (repaired encrypted : Bool)
   /-- A page's label and displayed size in points (CropBox, `/Rotate` applied) and its
-  `/Rotate` in quarter turns. -/
-  | pageInfo (label : String) (width height : Rat) (rotation : Nat)
+  `/Rotate` in quarter turns. Task 29.7a: and the fonts the page needs from outside the file
+  (`FontNeeds`), from which the Tk viewer makes the warning of D25 for the page it shows. -/
+  | pageInfo (label : String) (width height : Rat) (rotation : Nat) (fonts : FontNeeds)
   /-- A rendered page or window: `4 · width · height` RGBA bytes, rows from the top, and whether
   it is **complete** (tasks 13.4d, 29.6). `false`: its render work allowance
   (`Limits.renderStepFactor`, `renderStepFloor`; a window's own, `Region.windowAllowance`) was
@@ -1431,12 +2429,16 @@ inductive Response where
   | pageIndex (cells : List Cell) (lineDirs : List Nat) (hidden : List Bool)
   /-- Task 12.2d: a page's links as the viewer reads them. -/
   | viewLinks (links : List ViewLink)
+  /-- Task 29.7a: the document facts. -/
+  | docFacts (facts : DocFacts)
+  /-- Task 29.7a: an attachment's decoded bytes. -/
+  | attachment (bytes : ByteArray)
   deriving DecidableEq, Inhabited
 
-/-- The payload of each response tag (tag 0 and tags above 10 are invalid). -/
+/-- The payload of each response tag (tag 0 and tags above 12 are invalid). -/
 def ResponseP : Nat → Type
   | 1 => Nat × Bool × Bool
-  | 2 => String × Rat × Rat × Nat
+  | 2 => String × Rat × Rat × Nat × FontNeeds
   | 3 => Nat × Nat × ByteArray × Bool
   | 4 => String × List Glyph
   | 5 => List OutlineItem
@@ -1445,13 +2447,15 @@ def ResponseP : Nat → Type
   | 8 => Unit
   | 9 => List Cell × List Nat × List Bool
   | 10 => List ViewLink
+  | 11 => DocFacts
+  | 12 => ByteArray
   | _ => Empty
 
 /-- The payload codec of each response tag. -/
 def responseCs : (t : Nat) → Codec (ResponseP t)
   | 0 => reject 0
   | 1 => pair nat (pair bool bool)
-  | 2 => pair string (pair rat (pair rat nat))
+  | 2 => pair string (pair rat (pair rat (pair nat fontNeeds)))
   | 3 => pair nat (pair nat (pair bytes bool))
   | 4 => pair string (list glyph glyph_ne)
   | 5 => list outlineItem outlineItem_ne
@@ -1460,12 +2464,14 @@ def responseCs : (t : Nat) → Codec (ResponseP t)
   | 8 => unit
   | 9 => pair (list cell cell_ne) (pair (list nat nat_ne) (list bool bool_ne))
   | 10 => list viewLink viewLink_ne
-  | t + 11 => reject (t + 11)
+  | 11 => docFacts
+  | 12 => bytes
+  | t + 13 => reject (t + 13)
 
 /-- `Response` as a tagged payload. -/
 def Response.toSig : Response → (t : Nat) × ResponseP t
   | .docInfo n r e => ⟨1, (n, r, e)⟩
-  | .pageInfo l w h r => ⟨2, (l, w, h, r)⟩
+  | .pageInfo l w h r fs => ⟨2, (l, w, h, r, fs)⟩
   | .image w h d c => ⟨3, (w, h, d, c)⟩
   | .text s gs => ⟨4, (s, gs)⟩
   | .outline is => ⟨5, is⟩
@@ -1474,12 +2480,14 @@ def Response.toSig : Response → (t : Nat) × ResponseP t
   | .bye => ⟨8, ()⟩
   | .pageIndex cs ds hs => ⟨9, (cs, ds, hs)⟩
   | .viewLinks ls => ⟨10, ls⟩
+  | .docFacts f => ⟨11, f⟩
+  | .attachment b => ⟨12, b⟩
 
 /-- The inverse of `Response.toSig`. -/
 def Response.ofSig : (t : Nat) × ResponseP t → Response
   | ⟨0, e⟩ => e.elim
   | ⟨1, (n, r, e)⟩ => .docInfo n r e
-  | ⟨2, (l, w, h, r)⟩ => .pageInfo l w h r
+  | ⟨2, (l, w, h, r, fs)⟩ => .pageInfo l w h r fs
   | ⟨3, (w, h, d, c)⟩ => .image w h d c
   | ⟨4, (s, gs)⟩ => .text s gs
   | ⟨5, is⟩ => .outline is
@@ -1488,7 +2496,9 @@ def Response.ofSig : (t : Nat) × ResponseP t → Response
   | ⟨8, _⟩ => .bye
   | ⟨9, (cs, ds, hs)⟩ => .pageIndex cs ds hs
   | ⟨10, ls⟩ => .viewLinks ls
-  | ⟨_ + 11, e⟩ => e.elim
+  | ⟨11, f⟩ => .docFacts f
+  | ⟨12, b⟩ => .attachment b
+  | ⟨_ + 13, e⟩ => e.elim
 
 /-- **The response codec**: one tag byte, then the fields. -/
 def response : Codec Response :=
@@ -1648,13 +2658,202 @@ def frameResponse (l : Limits) (r : Response) : ByteArray :=
   let body := response.enc r
   if response.valid r && decide (body.size ≤ responseCap l) then header body.size ++ body
   else encodeFrame response (.error .responseTooLarge
-    s!"response of {body.size} bytes exceeds the cap of {responseCap l} bytes")
+    (if response.valid r then
+      s!"response of {body.size} bytes exceeds the cap of {responseCap l} bytes"
+    else "the answer holds a number too large for the worker protocol"))
 
 /-- The frame of a request; `none` when it is not valid or above `requestCap l`. -/
 def frameRequest (l : Limits) (r : Request) : Option ByteArray :=
   let body := request.enc r
   if request.valid r && decide (body.size ≤ requestCap l) then some (header body.size ++ body)
   else none
+
+/-! ### Task 29.7a: document facts and attachments -/
+
+/-- A valid number takes at most `maxNatBytes` = 20 bytes. -/
+theorem nat_size_le (n : Nat) (hv : nat.valid n = true) : (nat.enc n).size ≤ 20 := by
+  simp only [nat] at hv ⊢
+  exact encNat_size_le 19 n (of_decide_eq_true hv)
+
+/-- **Size cap of the `/Annots` count** (task 13.59): a valid page's count adds at most 20 bytes
+to its facts (`maxNatBytes`), so the 30,000-page tree's answer grows by at most 600,000 bytes,
+far below `responseCap`. -/
+theorem pageFacts_annots_size_le (p : PageFacts) (hv : pageFacts.valid p = true) :
+    (pageFacts.enc p).size ≤
+      (box.enc p.crop).size + (nat.enc p.rotation).size + (string.enc p.label).size + 20 := by
+  have hn : nat.valid p.annots = true := by
+    rw [pageFacts_valid] at hv
+    simp only [Bool.and_eq_true] at hv
+    exact hv.2
+  have := nat_size_le _ hn
+  rw [pageFacts_size]
+  omega
+
+/-- Every request cap leaves room for 64 bytes. -/
+theorem requestCap_ge (l : Limits) : 64 ≤ requestCap l := by
+  unfold requestCap frameMax; omega
+
+/-- The `docFacts` request is valid and one byte long. -/
+theorem docFacts_request_valid : request.valid .docFacts = true ∧ (request.enc .docFacts).size = 1 :=
+  ⟨rfl, rfl⟩
+
+/-- An `attachment i` request (`i < 2^140`) is valid and at most 21 bytes long. -/
+theorem attachment_request_valid (i : Nat) (hi : i < 2 ^ 140) :
+    request.valid (.attachment i) = true ∧ (request.enc (.attachment i)).size ≤ 21 := by
+  have hv : nat.valid i = true := by simp [nat, maxNatBytes, hi]
+  have hs := nat_size_le i hv
+  refine ⟨?_, ?_⟩
+  · simp only [request, iso, partialIso, sigma, Request.toSig, requestCs, Bool.and_eq_true,
+      decide_eq_true_eq]
+    exact ⟨by decide, hv⟩
+  · simp only [request, iso, partialIso, sigma, Request.toSig, requestCs, ByteArray.size_append,
+      size_single]
+    omega
+
+/-- **Round trip of the `docFacts` request**. -/
+theorem docFacts_request_roundtrip :
+    decodeBody request (request.enc .docFacts) = .ok .docFacts :=
+  request_roundtrip _ docFacts_request_valid.1
+
+/-- **Round trip of an `attachment` request**. -/
+theorem attachment_request_roundtrip (i : Nat) (hi : i < 2 ^ 140) :
+    decodeBody request (request.enc (.attachment i)) = .ok (.attachment i) :=
+  request_roundtrip _ (attachment_request_valid i hi).1
+
+/-- **Framed round trip of the facts requests**: both always fit `requestCap`. -/
+theorem facts_request_frame_roundtrip (l : Limits) (i : Nat) (hi : i < 2 ^ 140) :
+    decodeFrame request (requestCap l) (encodeFrame request .docFacts) 0 =
+      .ok .docFacts (encodeFrame request .docFacts).size ∧
+    decodeFrame request (requestCap l) (encodeFrame request (.attachment i)) 0 =
+      .ok (.attachment i) (encodeFrame request (.attachment i)).size := by
+  have h64 := requestCap_ge l
+  have ha := attachment_request_valid i hi
+  exact ⟨request_frame_roundtrip l _ docFacts_request_valid.1
+      (by rw [docFacts_request_valid.2]; omega),
+    request_frame_roundtrip l _ ha.1 (by omega)⟩
+
+/-- **Framing of the facts requests**: a stream of them decodes back to the list. -/
+theorem facts_request_stream (l : Limits) (i : Nat) (hi : i < 2 ^ 140) :
+    decodeStream request (requestCap l) (encodeFrames request [.docFacts, .attachment i]) =
+      .ok [.docFacts, .attachment i] := by
+  have h64 := requestCap_ge l
+  have ha := attachment_request_valid i hi
+  apply request_stream
+  intro m hm
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with rfl | rfl
+  · exact ⟨docFacts_request_valid.1, by rw [docFacts_request_valid.2]; omega⟩
+  · exact ⟨ha.1, by omega⟩
+
+/-- **Round trip of the document facts**: a valid answer (numbers in range)
+decodes to exactly the facts sent, every field. -/
+theorem docFacts_roundtrip (f : DocFacts) (hv : response.valid (.docFacts f) = true) :
+    decodeBody response (response.enc (.docFacts f)) = .ok (.docFacts f) :=
+  response_roundtrip _ hv
+
+/-- **Framed round trip of the document facts**, within the response cap. -/
+theorem docFacts_frame_roundtrip (l : Limits) (f : DocFacts)
+    (hv : response.valid (.docFacts f) = true)
+    (hs : (response.enc (.docFacts f)).size ≤ responseCap l) :
+    decodeFrame response (responseCap l) (encodeFrame response (.docFacts f)) 0 =
+      .ok (.docFacts f) (encodeFrame response (.docFacts f)).size :=
+  response_frame_roundtrip l _ hv hs
+
+/-- **No early facts**: a strict prefix of a `docFacts` frame is incomplete. -/
+theorem docFacts_prefix (l : Limits) (f : DocFacts)
+    (hs : (response.enc (.docFacts f)).size ≤ responseCap l) {k : Nat}
+    (hk : k < (encodeFrame response (.docFacts f)).size) :
+    decodeFrame response (responseCap l) ((encodeFrame response (.docFacts f)).extract 0 k) 0 =
+      .incomplete :=
+  response_prefix l _ hs hk
+
+/-- **The answer and nothing else**: what `frameResponse` sends for a valid
+response within the cap is its frame (facts above the cap become a `responseTooLarge` error,
+never a truncated answer). -/
+theorem frameResponse_fits (l : Limits) (r : Response) (hv : response.valid r = true)
+    (hs : (response.enc r).size ≤ responseCap l) :
+    frameResponse l r = encodeFrame response r := by
+  simp [frameResponse, hv, hs, encodeFrame]
+
+/-- The size of an `attachment` answer: the tag, the length, the bytes. -/
+theorem attachment_size (b : ByteArray) :
+    (response.enc (.attachment b)).size = 1 + (encNat b.size).size + b.size := by
+  simp only [response, iso, partialIso, sigma, Response.toSig, responseCs, bytes,
+    ByteArray.size_append, size_single]
+  omega
+
+/-- **Attachments fit**: bytes within the attachments cap
+(`Limits.maxDecodedStreamBytes`, which `Attachments.decode` never exceeds:
+`Attachments.decode_size_le`) make a valid answer within `responseCap`, whenever the cap leaves
+21 bytes beyond the attachments cap (`default_attachments_fit`). -/
+theorem attachment_fits (l : Limits) (b : ByteArray) (hb : b.size ≤ l.maxDecodedStreamBytes)
+    (hl : l.maxDecodedStreamBytes + 21 ≤ responseCap l) :
+    response.valid (.attachment b) = true ∧ (response.enc (.attachment b)).size ≤ responseCap l := by
+  have h32 := responseCap_lt l
+  have hv : nat.valid b.size = true := by
+    have h1 : b.size < 2 ^ 32 := by omega
+    show decide (b.size < 2 ^ (7 * maxNatBytes)) = true
+    exact decide_eq_true (Nat.lt_of_lt_of_le h1
+      (Nat.pow_le_pow_right (by decide) (by decide : 32 ≤ 7 * maxNatBytes)))
+  have hs := nat_size_le _ hv
+  simp only [nat] at hs
+  refine ⟨?_, ?_⟩
+  · simp only [response, iso, partialIso, sigma, Response.toSig, responseCs, bytes,
+      Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨by decide, hv⟩
+  · rw [attachment_size]; omega
+
+/-- The default limits leave room for the largest attachment in a response. -/
+theorem default_attachments_fit :
+    Limits.default.maxDecodedStreamBytes + 21 ≤ responseCap Limits.default := by
+  decide
+
+/-- **Round trip of an attachment's bytes**. -/
+theorem attachment_roundtrip (b : ByteArray) (hv : response.valid (.attachment b) = true) :
+    decodeBody response (response.enc (.attachment b)) = .ok (.attachment b) :=
+  response_roundtrip _ hv
+
+/-- **Framed round trip of an attachment within the attachments cap**: no
+premise on the encoding beyond `attachment_fits`'s. -/
+theorem attachment_frame_roundtrip (l : Limits) (b : ByteArray)
+    (hb : b.size ≤ l.maxDecodedStreamBytes) (hl : l.maxDecodedStreamBytes + 21 ≤ responseCap l) :
+    decodeFrame response (responseCap l) (encodeFrame response (.attachment b)) 0 =
+      .ok (.attachment b) (encodeFrame response (.attachment b)).size :=
+  have h := attachment_fits l b hb hl
+  response_frame_roundtrip l _ h.1 h.2
+
+/-- **No early attachment**: a strict prefix of an attachment frame within the
+attachments cap is incomplete. -/
+theorem attachment_prefix (l : Limits) (b : ByteArray) (hb : b.size ≤ l.maxDecodedStreamBytes)
+    (hl : l.maxDecodedStreamBytes + 21 ≤ responseCap l) {k : Nat}
+    (hk : k < (encodeFrame response (.attachment b)).size) :
+    decodeFrame response (responseCap l) ((encodeFrame response (.attachment b)).extract 0 k) 0 =
+      .incomplete :=
+  response_prefix l _ (attachment_fits l b hb hl).2 hk
+
+/-- **Framing (responses)**: a stream of the facts answer and attachments decodes back to the
+list (an instance of `response_stream`). -/
+theorem facts_stream (l : Limits) (f : DocFacts) (bs : List ByteArray)
+    (hv : response.valid (.docFacts f) = true)
+    (hs : (response.enc (.docFacts f)).size ≤ responseCap l)
+    (hb : ∀ b ∈ bs, b.size ≤ l.maxDecodedStreamBytes)
+    (hl : l.maxDecodedStreamBytes + 21 ≤ responseCap l) :
+    decodeStream response (responseCap l)
+      (encodeFrames response (.docFacts f :: bs.map .attachment)) =
+      .ok (.docFacts f :: bs.map .attachment) := by
+  apply response_stream
+  intro m hm
+  simp only [List.mem_cons, List.mem_map] at hm
+  rcases hm with rfl | ⟨b, hbm, rfl⟩
+  · exact ⟨hv, hs⟩
+  · exact attachment_fits l b (hb b hbm) hl
+
+/-- **A request within the cap is sent as it is** (task 29.7a): `frameRequest` of a valid
+request within `requestCap` is its frame (else `none`: the client sends nothing). -/
+theorem frameRequest_fits (l : Limits) (r : Request) (hv : request.valid r = true)
+    (hs : (request.enc r).size ≤ requestCap l) :
+    frameRequest l r = some (encodeFrame request r) := by
+  simp [frameRequest, hv, hs, encodeFrame]
 
 /-! ## Checks -/
 
@@ -1680,7 +2879,7 @@ private def sampleGlyph : Glyph :=
     visible := false, item := 3, seq := 70000 }
 
 private def sampleResponses : List Response :=
-  [.docInfo 12 true false, .pageInfo "iv" (612) (792/7) 3, .image 2 1 ⟨#[1, 2, 3, 4, 5, 6, 7, 8]⟩ true,
+  [.docInfo 12 true false, .pageInfo "iv" (612) (792/7) 3 ⟨[.helvetica, .zapfDingbats], true⟩, .image 2 1 ⟨#[1, 2, 3, 4, 5, 6, 7, 8]⟩ true,
    .image 1 1 ⟨#[9, 8, 7, 6]⟩ false,
    .text "Hello\nworld" [sampleGlyph, { sampleGlyph with text := "é", visible := true }],
    .outline [⟨"Intro", 0, .page 0 .fit, some (-3)⟩,
@@ -1701,7 +2900,8 @@ private def sampleRequests : List Request :=
    .outline, .links 300, .quit, .pageIndex 4 none, .pageIndex 0 (some { known := [(1, 2)] }),
    .viewLinks 7, .openDocUser ⟨#[37, 80, 68, 70]⟩ ⟨#[65]⟩,
    .renderRegion 0 8 0 none 512 1024 512 512,
-   .renderRegion 3 (15 / 2) 3 (some { known := [(5, 0), (6, 0)], off := [(6, 0)] }) 0 0 1 1048576]
+   .renderRegion 3 (15 / 2) 3 (some { known := [(5, 0), (6, 0)], off := [(6, 0)] }) 0 0 1 1048576,
+   .docFacts, .attachment 1023]
 
 #guard sampleRequests.all fun m => roundTrip request (requestCap {}) m == some m
 #guard sampleResponses.all fun m => roundTrip response (responseCap {}) m == some m
@@ -1729,13 +2929,11 @@ private def sampleRequests : List Request :=
       | _ => false
 #guard (request.enc (.openDoc ⟨#[37]⟩ true)).toList == [1, 1, 37, 1]
 #guard (request.enc (.openDocUser ⟨#[37]⟩ ⟨#[65]⟩)).toList == [11, 1, 37, 1, 65]
--- Malformed payloads are errors: tag 0, unknown tag 13 (12 is the region request since task
--- 16.11), truncated field, trailing byte, bad UTF-8, zero denominator, an over-long number, a
+-- Malformed payloads are errors: tag 0, unknown tag 15 (14 is `attachment` since task 29.7a), truncated field, trailing byte, bad UTF-8, zero denominator, an over-long number, a
 -- list count above the bytes left.
 #guard errOf (decodeBody request ⟨#[0]⟩) == some (.badTag 1 0)
-#guard errOf (decodeBody request ⟨#[13]⟩) == some (.badTag 1 13)
--- Tag 11 is reserved for the authenticated request.
-#guard errOf (decodeBody response ⟨#[11]⟩) == some (.badTag 1 11)
+#guard errOf (decodeBody request ⟨#[15]⟩) == some (.badTag 1 15)
+#guard errOf (decodeBody response ⟨#[13]⟩) == some (.badTag 1 13)
 #guard errOf (decodeBody request ⟨#[11, 1, 37, 2, 65]⟩) == some (.truncated 4)
 -- Task 16.11: a region request cut after its fields' start is truncated.
 #guard errOf (decodeBody request ⟨#[12, 0, 2, 1, 0]⟩) == some (.truncated 5)
@@ -1750,6 +2948,109 @@ private def sampleRequests : List Request :=
 -- An over-long frame header is an error, not a wait for more bytes.
 #guard match decodeFrame request 10 (header 11 ++ ⟨#[2]⟩) 0 with
   | .error (.tooLong 11 10) => true
+  | _ => false
+-- Task 29.7a: document facts and attachments.
+private def sampleOrder : List Doc.OptionalContent.Order :=
+  [.node (some [72]) [.group (5, 0), .node none [], .node none [.group (6, 0)]], .group (5, 0)]
+
+private def sampleStore : App.Marks.Store :=
+  { marks := #[⟨2, 0, .yellow, .note "n" (.point ⟨5, 6⟩)⟩,
+      ⟨5, 0, .pink, .note "q" (.quads [⟨0, 0, 1, 1⟩] none)⟩,
+      ⟨6, 0, .pink, .note "dragged" (.quads [⟨0, 0, 1, 1⟩] (some ⟨-1 / 3, 40⟩))⟩,
+      ⟨4, 0, .blue, .freeText "t" ⟨7, 8⟩ 12 (0, 0, 255)⟩]
+    nextId := 7, saved := [2, 5], base := [⟨2, 0, .green, .note "old" (.point ⟨5, 6⟩)⟩]
+    savedRects := (({} : App.Marks.Icons).insert 5 ⟨1, 2, 3, 4⟩).insert 2 ⟨5, 6, 19, 20⟩ }
+
+private def sampleFacts : DocFacts :=
+  { repaired := true, encrypted := false
+    pages := [⟨⟨0, 0, 612, 792⟩, 0, "i", 4090⟩, ⟨⟨-10, 5 / 2, 300, 400⟩, 3, "A-2 ü", 0⟩]
+    openSettings :=
+      { layout := some .twoPageRight, mode := some .useOC,
+        dest := some ⟨some [65], .ref 4 0, some 1, .xyz (some ⟨15, 1⟩) none none⟩,
+        prefs := { hideToolbar := true, direction := .r2l, nonFullScreen := .useThumbs },
+        title := some [0xFE, 0xFF, 0, 65],
+        issues := [.badValue "PageMode", .actionIgnored [74, 83], .destUnresolved [],
+          .destNotInDocument, .titleTooLong] }
+    layers := some ⟨[⟨(5, 0), [76], true⟩, ⟨(6, 0), [], false⟩], [68], .unchanged, [(5, 0)], [],
+      flatten sampleOrder, [[(5, 0), (6, 0)]], [(6, 0)]⟩
+    attachments :=
+      { entries := [{ name := "a.txt", fileName := "a.txt", size := some 3, stream := some (7, 0) },
+          { name := "x", fileName := "x", page := some 2, problem := some .notEmbedded }],
+        icons := [⟨0, Doc.Rect.ofCorners ⟨1, 0⟩ ⟨25, 1⟩ ⟨-3, 0⟩ ⟨4, 0⟩, 0⟩], warnings := 2,
+        truncated := true }
+    protection := { methods := some (.rc4, .aesv2), sig := .certified 2 }
+    saved := [⟨none, ⟨1, 0, .green, .highlight [⟨1, 2, 3, 4⟩]⟩, some (9, 0), some (10, 0), "c",
+        some 2, some ⟨7 / 2, 9⟩, "D:20261204"⟩,
+      ⟨some ⟨5, 6, 19, 20⟩, ⟨3, 1, .red, .ink [[⟨0, 0⟩, ⟨1 / 3, 2⟩], []] 2 50 (1, 2, 3)⟩, none,
+        none, "", none, none, ""⟩]
+    store := .ofStore sampleStore }
+
+#guard roundTrip response (responseCap {}) (.docFacts sampleFacts) == some (.docFacts sampleFacts)
+#guard roundTrip response (responseCap {}) (.docFacts { sampleFacts with layers := none }) ==
+  some (.docFacts { sampleFacts with layers := none })
+#guard roundTrip response (responseCap {}) (.attachment ⟨#[0, 1, 255]⟩) ==
+  some (.attachment ⟨#[0, 1, 255]⟩)
+-- A store comes back with its dragged icon and the saved notes' `/Rect`s.
+#guard (StoreFacts.ofStore sampleStore).toStore.savedRects.toList ==
+  [(2, ⟨5, 6, 19, 20⟩), (5, ⟨1, 2, 3, 4⟩)] &&
+  (StoreFacts.ofStore sampleStore).toStore.marks == sampleStore.marks
+-- Task 13.59: the `/Annots` count travels with each page (any count below 2^140); the others on
+-- a page are the count minus our scanned entries and their popups (page 0: one highlight with a
+-- popup), never below 0, and 0 off the document.
+#guard let f := { sampleFacts with pages := [⟨⟨0, 0, 1, 1⟩, 1, "", 2 ^ 100⟩] }
+  roundTrip response (responseCap {}) (.docFacts f) == some (.docFacts f)
+#guard sampleFacts.oursOn 0 == 2 && sampleFacts.oursOn 1 == 1 && sampleFacts.oursOn 2 == 0
+#guard sampleFacts.othersOn 0 == 4088 && sampleFacts.othersOn 1 == 0 && sampleFacts.othersOn 2 == 0
+-- A facts answer cut before the last page's count is refused.
+#guard let b := response.enc (.docFacts { sampleFacts with pages := [⟨⟨0, 0, 1, 1⟩, 1, "x", 3⟩] })
+  (decodeBody response (b.extract 0 (b.size - 1))).toOption.isNone
+-- `/Order` comes back from its flattened form (also checked by `unflatten_flatten`).
+#guard flatten (unflatten (flatten sampleOrder)) == flatten sampleOrder
+#guard flatten sampleOrder ==
+  [.node none 2, .node (some [72]) 3, .group (5, 0), .node none 0, .node none 1, .group (6, 0),
+   .group (5, 0)]
+-- A malformed flattened form gives no entries (a count above the items, items left over).
+#guard (unflatten [.node none 2, .group (1, 0)]).length == 0
+#guard (unflatten [.node none 0, .group (1, 0)]).length == 0
+#guard (unflatten [.group (1, 0)]).length == 0
+-- A list above `maxOrderItems` is refused before the client rebuilds the tree.
+#guard orderItems.valid (List.replicate maxOrderItems (.group (1, 0))) &&
+  !orderItems.valid (List.replicate (maxOrderItems + 1) (.group (1, 0))) &&
+  errOf (decodeBody orderItems ((list orderItem orderItem_ne).enc
+    (List.replicate (maxOrderItems + 1) (.group (1, 0))))) == some (.badValue 0)
+-- Numbers from the text of a PDF: 255 digits fit, a scale of 254 too.
+#guard rat.valid (1 / (10 ^ 254 : Nat)) && rat.valid (-(10 ^ 255 : Nat)) &&
+  decimal.valid ⟨-(10 ^ 255 : Nat), 254⟩ && !rat.valid ((1 <<< 1792 : Nat) : Rat)
+#guard let q : Rat := 1 / (10 ^ 254 : Nat)
+  (decodeBody rat (rat.enc q)).toOption == some q
+-- Task 13.59: a decimal scale above `maxDecimalScale` is refused before any power is computed
+-- (a rectangle's corner with scale 2^30 used to abort the process in `Doc.numLe`).
+#guard errOf (decodeBody rect ((pair (pair wideInt nat) (pair decimal (pair decimal decimal))).enc
+  ((1, 2 ^ 30), ⟨0, 0⟩, ⟨1, 0⟩, ⟨1, 0⟩))) == some (.badValue 0)
+#guard !decimal.valid ⟨1, maxDecimalScale + 1⟩ && decimal.valid ⟨1, maxDecimalScale⟩
+#guard (decodeBody decimal (decimal.enc ⟨-7, maxDecimalScale⟩)).toOption == some ⟨-7, maxDecimalScale⟩
+-- A rectangle with its corners out of order is refused; a tag beyond the last is refused.
+#guard errOf (decodeBody rect ((pair decimal (pair decimal (pair decimal decimal))).enc
+  (⟨2, 0⟩, ⟨0, 0⟩, ⟨1, 0⟩, ⟨1, 0⟩))) == some (.badValue 0)
+#guard errOf (decodeBody request ⟨#[14]⟩) == some (.truncated 1)
+#guard errOf (decodeBody request ⟨#[13, 0]⟩) == some (.trailing 1)
+-- Every strict prefix of a facts frame is incomplete; the facts stream decodes back.
+#guard let f := encodeFrame response (.docFacts sampleFacts)
+  (List.range f.size).all fun k => match decodeFrame response (responseCap {}) (f.extract 0 k) 0 with
+    | .incomplete => true
+    | _ => false
+#guard streamIs (decodeStream response (responseCap {})
+  (encodeFrames response [.docFacts sampleFacts, .attachment ⟨#[7]⟩, .attachment .empty]))
+  [.docFacts sampleFacts, .attachment ⟨#[7]⟩, .attachment .empty]
+-- A facts answer above the cap is replaced by a `responseTooLarge` error.
+#guard match decodeFrame response (responseCap {}) (frameResponse { maxPageSide := 0 }
+    (.docFacts { sampleFacts with pages := [⟨⟨0, 0, 612, 792⟩, 0, "".pushn 'p' (6 <<< 20), 7⟩] })) 0 with
+  | .ok (.error .responseTooLarge _) _ => true
+  | _ => false
+-- So is one with a number the protocol cannot carry, with a sentence that says so.
+#guard match decodeFrame response (responseCap {}) (frameResponse {}
+    (.docFacts { sampleFacts with pages := [⟨⟨0, 0, (1 <<< 1792 : Nat), 1⟩, 0, "", 0⟩] })) 0 with
+  | .ok (.error .responseTooLarge m) _ => m == "the answer holds a number too large for the worker protocol"
   | _ => false
 -- Startup arguments: the default limits and a changed one round-trip through `--limits=`;
 -- flags parse back; unknown flags and bad values are refused.

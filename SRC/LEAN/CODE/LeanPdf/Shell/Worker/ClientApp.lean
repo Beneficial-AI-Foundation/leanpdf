@@ -43,9 +43,11 @@ structure Client where
 
 /-- **Start a worker** with the startup configuration `start` (its `limits` replaced by
 `limits`; `stallMs`: the worker's test stall, `LEANPDF_WORKER_TEST_STALL_MS` of the test
-hooks). -/
-def spawn (limits : Limits) (start : Protocol.StartConfig) (stallMs : Nat) : App Client := do
-  let w ← App.perform (.workerSpawn { start with limits, stallMs }.toArgs)
+hooks; `stallOn`: the requests it applies to, `Protocol.stallNames`, task 29.7a; empty: the
+renders). -/
+def spawn (limits : Limits) (start : Protocol.StartConfig) (stallMs : Nat)
+    (stallOn : List String := []) : App Client := do
+  let w ← App.perform (.workerSpawn { start with limits, stallMs, stallOn }.toArgs)
   return { w, limits }
 
 /-- Whether the worker has exited (its status; reaps it). -/
@@ -169,6 +171,8 @@ structure Session where
   client : IO.Ref (Option (Client × Nat))
   /-- The test stall (ms) of the workers spawned next (test hooks only; 0 otherwise). -/
   stall : IO.Ref Nat
+  /-- The requests that stall applies to (test hooks only; empty: the renders). -/
+  stallOn : IO.Ref (List String)
   /-- The dispatcher task. -/
   task : IO.Ref (Option (Task (Except IO.Error Unit)))
 
@@ -218,8 +222,9 @@ def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
       | _ => pure ()
     s.dropClient
   let stall ← App.getRef s.stall
+  let stallOn ← App.getRef s.stallOn
   let r ← App.tryCatch (do
-      let c ← spawn s.cfg.limits s.cfg.start stall
+      let c ← spawn s.cfg.limits s.cfg.start stall stallOn
       pure (Except.ok c))
     fun e => pure (Except.error s!"cannot start the document worker: {e}")
   match r with
@@ -232,7 +237,7 @@ def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
       return .ok c
     | .ok (.error _ msg) =>
       discard c.kill
-      return .error (.exited s!"the document worker could not open the document: {msg}")
+      return .error (.exited (Worker.openRefused msg))
     | .ok _ =>
       discard c.kill
       return .error (.exited "the document worker answered the open with another message")
@@ -321,7 +326,7 @@ def Session.run (s : Session) : App Unit := do
 /-- **Starts a session** (no worker yet: the first request spawns it). -/
 def Session.start (cfg : Config) : App Session := do
   let s : Session := { cfg, state := ← App.mkRef {}, client := ← App.mkRef none,
-                       stall := ← App.mkRef 0, task := ← App.mkRef none }
+                       stall := ← App.mkRef 0, stallOn := ← App.mkRef [], task := ← App.mkRef none }
   let t ← App.asTask s.run (dedicated := true)
   App.setRef s.task (some t)
   return s
@@ -390,6 +395,10 @@ def Session.setDoc (s : Session) (doc : Option (Nat × ByteArray × Bool)) : App
 
 /-- Sets the test stall of the workers spawned from now on (test hooks). -/
 def Session.setStall (s : Session) (ms : Nat) : App Unit := App.setRef s.stall ms
+
+/-- Sets the requests the test stall applies to, for the workers spawned from now on (test hooks;
+`Protocol.stallNames`; empty: the renders). -/
+def Session.setStallOn (s : Session) (names : List String) : App Unit := App.setRef s.stallOn names
 
 /-- **Closes** the session (`Worker.Session.shutdown`): every request dropped, the worker
 killed, the dispatcher waited for at most `waitMs`. -/

@@ -4,9 +4,10 @@ import Tests.Fuzz.Content
 import Tests.Fuzz.Filters
 import Tests.Fuzz.Fonts
 import Tests.Fuzz.Repair
+import Tests.Fuzz.Worker
 
 /-!
-# Fuzz driver (Plan.md §6 Phase 0, §7 items 2–3; tasks 0.6, 13.6, 13.7, 29.4b)
+# Fuzz driver (Plan.md §6 Phase 0, §7 items 2–3; tasks 0.6, 13.6, 13.7, 29.4b, 29.7a)
 
 Runs the registered targets (`targets`) one after the other. Each target generates cases from
 its seeds and calls its entry points on every case:
@@ -18,9 +19,9 @@ its seeds and calls its entry points on every case:
 | `filters` | `SRC/LEAN/TEST/Tests/Fuzz/Filters.lean` | Flate, LZW, ASCIIHex, ASCII85, RunLength, predictors, chains, CCITT, DCT, JPX |
 | `fonts` | `SRC/LEAN/TEST/Tests/Fuzz/Fonts.lean` | TrueType (+ outlines), CFF, Type 1, CMap |
 | `repair` | `SRC/LEAN/TEST/Tests/Fuzz/Repair.lean` | `Repair.repair`, `Open.repairOpen`, `Api.openBytes` |
+| `worker` | `SRC/LEAN/TEST/Tests/Fuzz/Worker.lean` | the worker protocol's response decoder (body, frame, stream) and request decoder, with their round trip |
 
-The old branch's targets for shell code come with that code: `worker` (row 29.7), `writer` and
-`xfdf` (row 29.8). The findings notes `SRC/TEST/fuzz-findings/` named below come with row 29.16.
+The old branch's other targets for shell code come with that code: `writer` and `xfdf` (row 29.8). The findings notes `SRC/TEST/fuzz-findings/` named below come with row 29.16.
 
 Deterministic: all randomness comes from a SplitMix64 generator seeded by `--seed` (the same
 seed for every target), so a campaign, and any input it reports, is reproduced exactly by
@@ -37,7 +38,7 @@ new iteration starts after S seconds; `--time-limit-for NAME S` overrides it for
 
 Memory (task 13.c3): after each target a `memory` line gives the peak resident set (Linux,
 `/proc/self/status`; the kernel's `VmHWM`, reset when the target starts). A target with a cap
-(`Target.maxRssMiB`; none of the five sets one yet, `worker` will: 1024 MiB) is watched every 50 ms, and growing past the cap over
+(`Target.maxRssMiB`; only `worker`: 1024 MiB) is watched every 50 ms, and growing past the cap over
 the resident set at its start is a FAILURE that stops the campaign at once (exit code 3).
 
 Findings (`SRC/TEST/fuzz-findings/README.md`): a problem a target found is not fixed by the
@@ -70,7 +71,7 @@ namespace LeanPdf.Fuzz
 
 /-- The registered targets, in campaign order. -/
 def targets : Array Target :=
-  #[Parser.target, Content.target, Filters.target, Fonts.target, Repair.target]
+  #[Parser.target, Content.target, Filters.target, Fonts.target, Repair.target, Worker.target]
 
 /-! ## Command line -/
 

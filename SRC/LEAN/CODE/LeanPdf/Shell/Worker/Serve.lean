@@ -6,6 +6,8 @@ import LeanPdf.Core.Annot
 import LeanPdf.Shell.App.Select
 import LeanPdf.Shell.App.Links
 import LeanPdf.Shell.Views.Common
+import LeanPdf.Shell.App.Save
+import LeanPdf.Shell.Fonts.Missing
 import LeanPdf.Shell.Effect.AllOps
 
 /-!
@@ -18,7 +20,8 @@ so that the GUI can stop it (kill) at any time and, in task 12.2b, run it in a s
 * **Input is bytes, never a path.** The worker opens no document file: the client sends the
   document in a `Request.openDoc` frame (`LeanPdf.Api.openBytes`, strict mode available)
   or explicitly chooses strict user authentication with `Request.openDocUser`.
-  A failed open clears the previous document. The only files it reads are the substitute
+  A failed open clears the previous document and is answered with the sentence the shells show for
+  a file they cannot open (`Api.Error.openMessage`, i.e. `Api.pdfOpenMessage`). The only files it reads are the substitute
   fonts in the fixed system font directories
   (`Worker.workerFaces`), read once at startup **before** the worker confines itself (task
   12.2b, `LeanPdf.Shell.Worker.Sandbox`); the loop receives them as the initial `State` and
@@ -46,6 +49,20 @@ so that the GUI can stop it (kill) at any time and, in task 12.2b, run it in a s
   `Core.Annot.extractDocPageAnnots`: page and annotation text, glyphs outside the CropBox and
   clipped glyphs left out) holds, computed here with the same calls under the requested layers
   state; `viewLinks` answers with `App.Links.pageLinks`. Renders take a layers state too.
+* **Document facts and attachments** (task 29.7a, from 13.13a and 13.59). `docFacts` answers with
+  `factsOf`: what the shells read from their own parse when they open a file, computed here with
+  the same calls, in one answer; it cannot fail, and an answer above `responseCap` is sent as a
+  `responseTooLarge` error. `attachment i` answers with the decoded bytes of entry `i`
+  (`attachmentOf`; at most `maxDecodedStreamBytes`, `attachmentOf_size`) or a `pageFailed` error
+  with the shells' text. `pageInfo` also carries the page's font needs (`Fonts.Missing.pageNeeds`,
+  the source of the Tk viewer's warning, D25), page by page because the scan of a page's resources
+  is too much work to repeat for every page at open. The wire forms convert back
+  (`entryOfSaved_savedOf`, `toProtection_protectionOf`, `toNeeds_needsOf`, and the protocol's).
+* **User passwords** (issue #25). `docFacts` describes the open document, whichever request opened
+  it, so after `openDocUser` it gives the facts of the authenticated document (suite `worker`). No
+  other request carries the password. What is missing is a client: the sessions send only
+  `openDoc`, so neither viewer can ask for a password or pass one on. That part is left to issue
+  #25; until then an encrypted file that needs a password is refused, as in process.
 * **One decode budget per request** (task 12.3b). `answer` makes the request's
   `Filter.Budget` once (`requestBudget`, the full `Limits.maxDecodedTotalBytes`) and threads it
   through everything the request decodes (`answerDocB`: the render, the text, the selection
@@ -139,6 +156,9 @@ structure State where
   prepared : Option Prepared := none
   /-- Task 16.11, test hook: preparations made by region requests so far. -/
   prepares : Nat := 0
+  /-- Test hook (`--test-stall-on=NAMES`, tasks 13.14a, 29.7a): the requests the stall applies to
+  (`TestHooks.stalls`). Set at startup, never changed; it changes no answer. -/
+  stallOn : List String := []
 
 /-- The protocol's target of an API target. -/
 def target : Api.Target → Protocol.Target
@@ -285,15 +305,159 @@ def answerRegion (d : Api.Document) (subst : Raster.Subst.SubstFonts) (b : Filte
             | .ok pp => (some ⟨k, pp⟩, regionResponse pp x y w h, 1)
             | .error e => (none, pageError (.pdf e), 1)
 
+/-! ## Task 29.7a: document facts and attachments (from 13.13a and 13.59) -/
+
+/-- The wire form of one scanned annotation of ours (`App.Save.Entry`). -/
+def savedOf (e : App.Save.Entry) : Protocol.SavedMark :=
+  { noteRect := e.noteRect, mark := e.mark, ref := e.ref, popup := e.popup, comment := e.comment,
+    commentId := e.commentId, commentIcon := e.commentIcon, created := e.created }
+
+/-- The scan entry of its wire form. -/
+def entryOfSaved (s : Protocol.SavedMark) : App.Save.Entry :=
+  { noteRect := s.noteRect, mark := s.mark, ref := s.ref, popup := s.popup, comment := s.comment,
+    commentId := s.commentId, commentIcon := s.commentIcon, created := s.created }
+
+/-- A scan entry comes back from its wire form. -/
+theorem entryOfSaved_savedOf (e : App.Save.Entry) : entryOfSaved (savedOf e) = e := by
+  cases e; rfl
+
+/-- The wire form of a signature state. -/
+def sigOf : App.Save.SigState → Protocol.SigFacts
+  | .unsigned => .unsigned
+  | .signed => .signed
+  | .certified p => .certified p
+
+/-- The wire form of the protection state Save checks (`App.Save.Protection`). -/
+def protectionOf (p : App.Save.Protection) : Protocol.ProtectionFacts := ⟨p.methods, sigOf p.sig⟩
+
+/-- The protection state of its wire form. -/
+def toProtection (p : Protocol.ProtectionFacts) : App.Save.Protection :=
+  { methods := p.methods
+    sig := match p.sig with
+      | .unsigned => .unsigned
+      | .signed => .signed
+      | .certified n => .certified n }
+
+/-- The protection state comes back from its wire form. -/
+theorem toProtection_protectionOf (p : App.Save.Protection) : toProtection (protectionOf p) = p := by
+  obtain ⟨m, s⟩ := p
+  cases s <;> rfl
+
+/-- The wire form of a page's font needs. -/
+def needsOf (n : Fonts.Missing.Needs) : Protocol.FontNeeds := ⟨n.faces, n.type0⟩
+
+/-- The font needs of their wire form. -/
+def toNeeds (n : Protocol.FontNeeds) : Fonts.Missing.Needs := ⟨n.faces, n.type0⟩
+
+/-- Font needs come back from their wire form. -/
+theorem toNeeds_needsOf (n : Fonts.Missing.Needs) : toNeeds (needsOf n) = n := rfl
+
+/-- **The layers configuration as the shells read it** (`Viewer.loadLayers`, `Ffi.V2`): the
+optional content of the catalog through the document's object source, with a fresh budget. -/
+def layersOf (limits : Limits) (doc : Doc.Doc) : Option Doc.OptionalContent.Config :=
+  (Doc.OptionalContent.read (Content.Run.resolve (Text.docSource limits doc)) limits
+    (Filter.Budget.init limits) doc.catalog).1
+
+/-! ### Task 13.59: the `/Annots` count of a page as the writer counts it -/
+
+/-- **The `/Annots` count of page `i`** (task 13.59): the number of elements of the page's
+annotation list as the writer's cap check (rule A16) counts its original list —
+`Core.Write.Annots.editCount` of an edit of page `i` that adds and removes nothing (the whole
+list, not only the first `Annot.maxAnnots`); 0 when the page or its list cannot be read (the
+writer then refuses any edit of that page on its own). -/
+def annotsCount (limits : Limits) (doc : Doc.Doc) (i : Nat) : Nat :=
+  (Write.Annots.editCount limits doc { index := i }).getD 0
+
+/-- **The document facts** of the open document `d`, with exactly the calls the shells make in
+process: the repaired and encrypted flags; per page `Box.ofRect page.cropBox`, `/Rotate`,
+`App.Links.labels` and the `/Annots` count (`annotsCount`); `Core.Doc.OpenSettings.read`;
+`layersOf`; `Core.Doc.Attachments.list`; `App.Save.protection`; `App.Save.scan` and
+`App.Save.readStore` (which scans once more by itself). Each call makes its own budget, as in the
+shells; the request budget of `answerDocB` is not used (no page is decoded). Total: there is no
+failing case; an answer above `responseCap` becomes a `responseTooLarge` error in
+`frameResponse`.
+
+All calls run on the document with one object-stream call window (`Api.Document.withWindow`),
+which changes no value (`factsOf_eq`). Without it a file whose annotations lie in object streams
+over their share of the document's cache is decoded again for every annotation:
+`SRC/TEST/adversarial/objstm-redecode.pdf` (4,097 annotations in two streams of 40 MiB) got no
+answer within a minute. -/
+def factsOf (d : Api.Document) : Protocol.DocFacts := factsOn d.withWindow
+where
+  /-- The facts of the document it is given. Not inlined, so that the windowed document is made
+  once, before the call, and not again inside a closure (as `Write.Annots.capProblem`). -/
+  @[noinline] factsOn (d : Api.Document) : Protocol.DocFacts :=
+    let labels := App.Links.labels d.doc d.limits
+    { repaired := d.repaired
+      encrypted := d.encrypted
+      pages := d.doc.pages.toList.zipIdx.map fun (p, i) =>
+        ⟨Raster.Geom.Box.ofRect p.cropBox, rotationToNat p.rotate, labels[i]?.getD "",
+          annotsCount d.limits d.doc i⟩
+      openSettings := .ofSettings (Doc.OpenSettings.read d.doc d.limits)
+      layers := (layersOf d.limits d.doc).map .ofConfig
+      attachments := Doc.Attachments.list d.doc d.limits
+      protection := protectionOf (App.Save.protection d.doc d.limits)
+      saved := (App.Save.scan d.doc d.limits).map savedOf
+      store := .ofStore (App.Save.readStore d.doc d.limits) }
+
+/-- The call window changes no fact. -/
+theorem factsOf_eq (d : Api.Document) : factsOf d = factsOf.factsOn d := by
+  rw [factsOf, Api.Document.withWindow_eq]
+
+/-- The facts list one page per page of the document. -/
+theorem factsOf_pages_length (d : Api.Document) :
+    (factsOf d).pages.length = d.pageCount := by
+  simp [factsOf_eq, factsOf.factsOn, Api.Document.pageCount, Doc.Doc.pageCount]
+
+/-- **The facts' `/Annots` count of each page is the writer's** (task 13.59): page `i` of the
+facts carries `annotsCount d.limits d.doc i` (the call window changes nothing,
+`factsOf_eq`). -/
+theorem factsOf_annots (d : Api.Document) (i : Nat) (pf : Protocol.PageFacts)
+    (h : (factsOf d).pages[i]? = some pf) : pf.annots = annotsCount d.limits d.doc i := by
+  simp only [factsOf_eq, factsOf.factsOn, List.getElem?_map, List.getElem?_zipIdx] at h
+  cases hp : d.doc.pages.toList[i]? with
+  | none => simp [hp] at h
+  | some p =>
+    simp only [hp, Option.map_some, Option.some.injEq, Nat.zero_add] at h
+    subst h
+    rfl
+
+/-- **The answer to `attachment i`**: the decoded bytes of entry `i` of the
+attachments list (`Core.Doc.Attachments.decode`, as the shells' save and probe do), or a
+`pageFailed` error with the shells' text. -/
+def attachmentOf (limits : Limits) (doc : Doc.Doc) (i : Nat) : Response :=
+  let l := Doc.Attachments.list doc limits
+  match l.entries[i]? with
+  | none => .error .pageFailed s!"no attachment {i} (the document lists {l.entries.length})"
+  | some a =>
+    match Doc.Attachments.decode doc limits a with
+    | .ok b => .attachment b
+    | .error e => .error .pageFailed (Shell.renderError e)
+
+/-- **An attachment answer is within the attachments cap** (`Attachments.decode_size_le`), so it
+fits the response cap (`Protocol.attachment_fits`). -/
+theorem attachmentOf_size (limits : Limits) (doc : Doc.Doc) (i : Nat) (b : ByteArray)
+    (h : attachmentOf limits doc i = .attachment b) : b.size ≤ limits.maxDecodedStreamBytes := by
+  unfold attachmentOf at h
+  simp only at h
+  split at h
+  · cases h
+  · split at h
+    · rename_i b' hd
+      cases h
+      exact Doc.Attachments.decode_size_le doc limits _ _ hd
+    · cases h
+
 /-- **Answer one request on the open document `d`** with the request's decode budget `b`
 (pure; `subst` are the fonts): every decode of the request draws on `b`. -/
 def answerDocB (d : Api.Document) (subst : Raster.Subst.SubstFonts) (b : Filter.Budget) :
     Request → Response
   | .info => .docInfo d.pageCount d.repaired d.encrypted
   | .pageInfo i =>
-    match Api.pageInfo d i with
-    | .ok pi => .pageInfo pi.label pi.size.1 pi.size.2 (rotationToNat pi.rotation)
-    | .error e => pageError e
+    match Api.pageInfo d i, d.page i with
+    | .ok pi, .ok p => .pageInfo pi.label pi.size.1 pi.size.2 (rotationToNat pi.rotation)
+        (needsOf (Fonts.Missing.pageNeeds d.limits d.doc.withWindow p))
+    | .error e, _ | _, .error e => pageError e
   | .render i zoom rot oc =>
     match rotationOfNat? rot with
     | none => .error .pageFailed s!"rotation must be 0–3 quarter turns (got {rot})"
@@ -331,6 +495,8 @@ def answerDocB (d : Api.Document) (subst : Raster.Subst.SubstFonts) (b : Filter.
         { box := l.box, action := action l.action })
   | .renderRegion i zoom rot oc x y w h =>
     (answerRegion d subst b none ⟨i, zoom, rot, oc⟩ x y w h).2.1
+  | .docFacts => .docFacts (factsOf d)
+  | .attachment i => attachmentOf d.limits d.doc.withWindow i
   | .openDoc .. | .openDocUser .. | .quit => .error .malformed "unreachable"
 
 /-- Answer one request on the open document `d` (pure; `subst` are the fonts). Before task
@@ -338,9 +504,10 @@ def answerDocB (d : Api.Document) (subst : Raster.Subst.SubstFonts) (b : Filter.
 def answerDoc (d : Api.Document) (subst : Raster.Subst.SubstFonts) : Request → Response
   | .info => .docInfo d.pageCount d.repaired d.encrypted
   | .pageInfo i =>
-    match Api.pageInfo d i with
-    | .ok pi => .pageInfo pi.label pi.size.1 pi.size.2 (rotationToNat pi.rotation)
-    | .error e => pageError e
+    match Api.pageInfo d i, d.page i with
+    | .ok pi, .ok p => .pageInfo pi.label pi.size.1 pi.size.2 (rotationToNat pi.rotation)
+        (needsOf (Fonts.Missing.pageNeeds d.limits d.doc.withWindow p))
+    | .error e, _ | _, .error e => pageError e
   | .render i zoom rot oc =>
     match rotationOfNat? rot with
     | none => .error .pageFailed s!"rotation must be 0–3 quarter turns (got {rot})"
@@ -378,6 +545,8 @@ def answerDoc (d : Api.Document) (subst : Raster.Subst.SubstFonts) : Request →
         { box := l.box, action := action l.action })
   | .renderRegion i zoom rot oc x y w h =>
     (answerRegion d subst (Filter.Budget.init d.limits) none ⟨i, zoom, rot, oc⟩ x y w h).2.1
+  | .docFacts => .docFacts (factsOf d)
+  | .attachment i => attachmentOf d.limits d.doc.withWindow i
   | .openDoc .. | .openDocUser .. | .quit => .error .malformed "unreachable"
 
 /-- **Threading the request's budget changes no answer**: from `requestBudget` the worker
@@ -396,7 +565,7 @@ def answer (st : State) (req : Request) (limits : Limits := {}) : State × Respo
   match req with
   | .openDoc bytes allowRepair =>
     match Api.openBytes bytes { allowRepair, limits } with
-    | .error e => ({ st with doc := none, prepared := none }, .error .openFailed e.message)
+    | .error e => ({ st with doc := none, prepared := none }, .error .openFailed e.openMessage)
     | .ok d => ({ st with doc := some d, prepared := none },
         .docInfo d.pageCount d.repaired d.encrypted)
   | .openDocUser bytes password =>
@@ -612,7 +781,7 @@ def serveStep (limits : Limits) (stallMs spinMs : Nat) (st : State) : App Next :
         fun _ => pure (.cont st)
     | .ok req =>
       App.bind (App.op .selfArmCpu) fun _ =>
-      App.bind (TestHooks.beforeRequest stallMs req spinMs) fun _ =>
+      App.bind (TestHooks.beforeRequest stallMs req spinMs st.stallOn) fun _ =>
       App.bind (App.lazy fun _ => answer st req limits) fun r =>
       App.bind (stdoutWrite (Protocol.frameResponse limits r.2)) fun _ =>
         match req with
@@ -687,8 +856,9 @@ theorem stdinFrame_allOps (cap : Nat) : App.AllOps ServeOp (stdinFrame cap) := b
       · exact ⟨stdinExactGo_allOps _ _ _, fun body => by (try dsimp only); split <;> exact trivial⟩
 
 /-- The test hooks issue only serve-loop operations (`sleep`, `monoNanos`). -/
-theorem beforeRequest_allOps (stallMs : Nat) (req : Request) (spinMs : Nat) :
-    App.AllOps ServeOp (TestHooks.beforeRequest stallMs req spinMs) := by
+theorem beforeRequest_allOps (stallMs : Nat) (req : Request) (spinMs : Nat)
+    (stallOn : List String) :
+    App.AllOps ServeOp (TestHooks.beforeRequest stallMs req spinMs stallOn) := by
   have spinGo : ∀ d fuel, App.AllOps ServeOp (TestHooks.spinGo d fuel) := by
     intro d fuel
     induction fuel with
@@ -696,19 +866,14 @@ theorem beforeRequest_allOps (stallMs : Nat) (req : Request) (spinMs : Nat) :
     | succ fuel ih =>
       simp only [TestHooks.spinGo, App.AllOps]
       exact ⟨rfl, fun now => by (try dsimp only); split; exact ih; exact trivial⟩
-  -- The hooked requests (`render`, and `renderRegion` since task 16.11) share one body.
-  have body : App.AllOps ServeOp (App.bind
-      (if stallMs > 0 then App.op (.sleep stallMs.toUInt32) else pure ()) fun _ =>
-        if spinMs > 0 then TestHooks.spin (min spinMs TestHooks.maxStallMs) else pure ()) := by
-    refine ⟨?_, fun _ => ?_⟩
-    · split
-      · show Op.serveOp (Op.sleep _) = true; simp [Op.serveOp]
-      · exact trivial
-    · split
-      · exact ⟨rfl, fun _ => spinGo _ _⟩
-      · exact trivial
   unfold TestHooks.beforeRequest
-  split <;> first | exact body | exact trivial
+  refine ⟨?_, fun _ => ?_⟩
+  · split
+    · show Op.serveOp (Op.sleep _) = true; simp [Op.serveOp]
+    · exact trivial
+  · split
+    · exact ⟨rfl, fun _ => spinGo _ _⟩
+    · exact trivial
 
 /-- One round issues only serve-loop operations. -/
 theorem serveStep_allOps (limits : Limits) (stallMs spinMs : Nat) (st : State) :
@@ -722,7 +887,7 @@ theorem serveStep_allOps (limits : Limits) (stallMs spinMs : Nat) (st : State) :
     simp only
     split
     · exact ⟨rfl, fun _ => trivial⟩
-    · refine ⟨rfl, fun _ => ⟨beforeRequest_allOps _ _ _, fun _ =>
+    · refine ⟨rfl, fun _ => ⟨beforeRequest_allOps _ _ _ _, fun _ =>
         ⟨⟨trivial, fun _ => trivial⟩, fun _ => ⟨rfl, fun _ => ?_⟩⟩⟩⟩
       split <;> trivial
 
