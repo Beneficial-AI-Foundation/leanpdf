@@ -49,6 +49,14 @@ Added 2026-12-15 at the human's request (Decisions 2026-12-15 (W1)–(W7)). The 
 ## Current wave
 Wave 9: 29.24 with 29.25 and 29.13c, 29.27, 29.17 (merged), 29.26 (wt), 29.28 first part: the port tool's account (wt)
 
+**Handover 2026-12-24 (stopped by the human; the machine was turned off).** Nothing is running. 48 of 50 tasks done; 29.26 and 29.28 are open.
+* **Not pushed:** the local commits of `phase-29-hardening` after `27f66a1`: the merge of 29.17, the ledger, the fixes of the two Windows checks (`052f86a`) and this note.
+* **CI on 27f66a1:** `windows-asserts` and `windows-viewer` failed; causes and fixes are in `052f86a`, which has never run on Windows. `windows` (first build with the hardening flags on Windows) was still running when last seen; everything else passed.
+* **29.26, unfinished:** branch `worktree-agent-a5c72439350e09dfd`, one commit marked WIP, stopped in the middle; no report, not reviewed, not known to build. It also touches files beyond its brief (`release.md`, `windows-verification.md` and others) and Plan.md: compare Plan.md with what the human agreed to. `windows-verification.md` was changed here in `052f86a` too: expect a conflict.
+* **29.28 first part, unfinished:** branch `worktree-agent-a7be84b5ba167a726`, one commit marked WIP (`hardening-port.md`, `port13.py`); no report, outcomes not reviewed.
+* **After 29.26:** `viewer.md` says that Tk "would look in the folder it was built for first"; on Windows that is only true of a zip archive (see 29.13c). The PR body does not have the results of 29.17 yet; the edited text is in `.lake/handover/pr37.md`.
+* **Then:** the rest of 29.28 (evidence for M29, merge commit for the old branch, PR ready). Briefs and gate scripts: `.lake/handover/` (untracked; the scripts still name the old scratchpad).
+
 ## Branches and PRs
 | Phase | Branch | Base | PR | State |
 |---|---|---|---|---|
