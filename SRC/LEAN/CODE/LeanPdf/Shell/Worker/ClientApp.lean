@@ -221,12 +221,54 @@ def Session.abortCheck (s : Session) (q : Queued) (elapsed : Nat) : App (Option 
   if st.queue.any urgent then return some .preempt
   return none
 
+/-- Whether document `doc` is no longer the session's: another one is open, none is, or the session
+closed. -/
+def Session.gone (s : Session) (doc : Nat) : App Bool := do
+  let st ← App.getRef s.state
+  return st.closed || st.doc.map (·.1) != some doc
+
+/-- Why `Session.openIn` gave up for another document. Nobody sees it: `Session.serve` answers
+`cancelled`. -/
+def superseded : ClientError := .exited "another document was opened"
+
 /-- Drops the running worker (killed and reaped). -/
 def Session.dropClient (s : Session) : App Unit := do
   if let some (c, _) ← App.getRef s.client then discard c.kill
   App.setRef s.client none
 
-/-- The worker for document `d` (`Worker.Session.ensureClient`). -/
+/-- `Client.request` for the `openDoc` of document `d` in the fresh worker `c`, given up at once when
+the session closes or its document changes (task 29.9, from 13.14b): the worker is killed and the
+error is `superseded`. So a document that takes long to open does not hold up the next one. -/
+def Session.openIn (s : Session) (c : Client) (d : Nat × ByteArray × Bool) :
+    App (Except ClientError Protocol.Response) := do
+  match Protocol.frameRequest c.limits (.openDoc d.2.1 d.2.2) with
+  | none => return .error .notEncodable
+  | some f =>
+    match ← c.sendRaw f with
+    | .error e => return .error e
+    | .ok () =>
+      let task ← App.asTask c.readResponse (dedicated := true)
+      let deadline := (← App.monoMsNow) + s.cfg.deadlineMs
+      let mut stop : Option ClientError := none
+      repeat
+        if ← App.hasFinished task then break
+        if (← App.monoMsNow) ≥ deadline then
+          stop := some .timeout
+          break
+        if ← s.gone d.1 then
+          stop := some superseded
+          break
+        App.sleep 1
+      if let some e := stop then
+        discard c.kill
+        discard <| App.wait task
+        return .error e
+      match ← App.wait task with
+      | .ok r => return r
+      | .error e => return .error (.exited (toString e))
+
+/-- The worker for document `d` (`Worker.Session.ensureClient`; the wait for the open ends when the
+document changes, `Session.openIn`). -/
 def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
     App (Except ClientError Client) := do
   if let some (c, id) ← App.getRef s.client then
@@ -248,7 +290,7 @@ def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
   | .error m => return .error (.exited m)
   | .ok c =>
     App.modifyRef s.state fun st => { st with spawns := st.spawns + 1 }
-    match ← c.request (.openDoc d.2.1 d.2.2) s.cfg.deadlineMs with
+    match ← s.openIn c d with
     | .ok (.docInfo ..) =>
       App.setRef s.client (some (c, d.1))
       return .ok c
@@ -259,7 +301,8 @@ def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
       discard c.kill
       return .error (.exited "the document worker answered the open with another message")
     | .error e =>
-      let e ← c.stopped e
+      -- A worker stopped for another document has nothing to report.
+      let e ← if ← s.gone d.1 then pure e else c.stopped e
       discard c.kill
       if let .timeout := e then
         App.modifyRef s.state fun st => { st with timeouts := st.timeouts + 1 }
@@ -273,7 +316,9 @@ def Session.takeLastStop (s : Session) : App (Option String) :=
 /-- Answers `q` for document `d` (`Worker.Session.serve`). -/
 def Session.serve (s : Session) (q : Queued) (d : Nat × ByteArray × Bool) : App Unit := do
   match ← s.ensureClient d with
-  | .error e => App.resolve q.promise (.failed e)
+  | .error e =>
+    -- Task 29.9: an open given up for another document answers nothing, as `Session.next`.
+    App.resolve q.promise (if ← s.gone q.doc then .cancelled else .failed e)
   | .ok c =>
     match Protocol.frameRequest c.limits q.req with
     | none => App.resolve q.promise (.failed .notEncodable)

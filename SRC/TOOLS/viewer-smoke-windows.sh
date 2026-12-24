@@ -14,12 +14,15 @@
 # the ink, rotation must swap the sides. Then case 28.16: the checks of files dropped on the window
 # (LEANPDF_VIEWER_SMOKE_MODE=drop), and real WM_DROPFILES messages posted by another process
 # (SRC/TOOLS/wm-dropfiles.py), and case 28.18: the External link dialog, with a stand-in for the
-# browser (LEANPDF_VIEWER_SMOKE_MODE=links). The rest of viewer-smoke.sh needs X11 tools (xdotool, xwininfo, send)
+# browser (LEANPDF_VIEWER_SMOKE_MODE=links), and with SMOKE_WORKER=1 case 29.9 (below). The rest of viewer-smoke.sh needs X11 tools (xdotool, xwininfo, send)
 # and stays Linux/macOS only.
 #
-# Without SMOKE_WORKER, pages render in the viewer process (LEANPDF_VIEWER_WORKER=0). With
-# SMOKE_WORKER=1, the viewer uses the worker.exe next to it, and the run fails if a page was
-# rendered in the viewer's process or the document worker stopped (task 20.7b).
+# Without SMOKE_WORKER, documents open and render in the viewer process: LEANPDF_VIEWER_WORKER=0 and
+# LEANPDF_VIEWER_TEST_FALLBACK=1, which gives `viewer-test` the in-process operations of `viewer-dev`
+# (task 29.9; the released viewer opens nothing without a worker). With SMOKE_WORKER=1, the viewer
+# uses the worker.exe next to it, and the run fails if a page was rendered in the viewer's process
+# or the document worker stopped (task 20.7b). Then also case 29.9: a document that stalls while it
+# opens (LEANPDF_VIEWER_SMOKE_MODE=opening).
 # Exit 0 when every check passes.
 set -euo pipefail
 
@@ -37,7 +40,7 @@ wwork="$(cygpath -m "$work")"
 
 "$py" -I "$here/viewer-smoke-pdf.py" "$wwork/two.pdf"
 mkdir -p "$work/out"
-if [ "${SMOKE_WORKER:-0}" = 1 ]; then unset LEANPDF_VIEWER_WORKER; [ -x "$bin/worker.exe" ] || { echo "viewer-smoke-windows: $bin/worker.exe not found" >&2; exit 1; }; else export LEANPDF_VIEWER_WORKER=0; fi
+if [ "${SMOKE_WORKER:-0}" = 1 ]; then unset LEANPDF_VIEWER_WORKER; [ -x "$bin/worker.exe" ] || { echo "viewer-smoke-windows: $bin/worker.exe not found" >&2; exit 1; }; else export LEANPDF_VIEWER_WORKER=0 LEANPDF_VIEWER_TEST_FALLBACK=1; fi
 rc=0
 LEANPDF_VIEWER_VIEW=single LEANPDF_VIEWER_SMOKE="$wwork/out" \
   timeout "${SMOKE_TIMEOUT:-180}" "$viewer" "$wwork/two.pdf" > "$work/stdout.txt" 2> "$work/stderr.txt" || rc=$?
@@ -180,5 +183,53 @@ cat "$work/links.txt"
 if grep -vE '^(ok .*|done)$' "$work/links.txt" >&2; then echo "FAIL: external links" >&2; fail=1; fi
 [ "$(tail -n 1 "$work/links.txt")" = done ] || { echo "FAIL: the links run did not reach its end" >&2; fail=1; }
 
-if [ "$fail" = 0 ]; then echo "viewer-smoke-windows: cases 1, 1a, 28.16 and 28.18 passed"; else echo "viewer-smoke-windows: FAILED" >&2; fi
+# Case 29.9: opening through the document worker. A stalled open ends at the deadline (4 s) with a
+# message while the window goes on (a 10 ms heartbeat; 1 s is allowed here, 250 ms in
+# viewer-smoke.sh), and the next file opens, at once when the other one still stalls.
+cases="1, 1a, 28.16 and 28.18"
+if [ "${SMOKE_WORKER:-0}" = 1 ]; then
+  cases="1, 1a, 28.16, 28.18 and 29.9"
+  mkdir -p "$work/opening"
+  for f in stall next att a b; do cp "$work/two.pdf" "$work/opening/$f.pdf"; done
+  printf 'this is not a PDF\n' > "$work/opening/garbage.pdf"
+  cp "$here/../TEST/adversarial/wide-dict.pdf" "$work/opening/wide.pdf"
+  cp "$here/../TEST/adversarial/long-path.pdf" "$work/opening/long.pdf"
+  rc=0
+  LEANPDF_WORKER_DEADLINE_MS=4000 LEANPDF_VIEWER_VIEW=single LEANPDF_VIEWER_SMOKE="$wwork/opening" \
+    LEANPDF_VIEWER_SMOKE_MODE=opening timeout 240 "$viewer" "$wwork/two.pdf" \
+    > "$work/opening-stdout.txt" 2> "$work/opening-stderr.txt" || rc=$?
+  echo "=== opening run: viewer-test exit code: $rc"
+  cat "$work/opening-stdout.txt" "$work/opening-stderr.txt"
+  if [ "$rc" -ne 0 ]; then echo "FAIL: the opening run exited with $rc" >&2; fail=1; fi
+  if grep -h 'Tcl error' "$work/opening-stdout.txt" "$work/opening-stderr.txt"; then
+    echo "FAIL: the opening run printed Tcl errors" >&2; fail=1
+  fi
+  touch "$work/opening/opening.txt"
+  tr -d '\r' < "$work/opening/opening.txt" > "$work/opening.txt"
+  cat "$work/opening.txt"
+  "$py" -I -c '
+import re, sys
+v = dict(l.split(": ", 1) for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if ": " in l)
+errs = []
+def need(cond, msg):
+    if not cond: errs.append(msg)
+def num(k, rx):
+    m = re.search(rx, v.get(k, ""))
+    return int(m.group(1)) if m else -1
+if "error" in v: errs.append("smoke step failed: %s" % v["error"])
+for p in ["stall", "facts"]:
+    need(v.get(p, "").startswith("doc false ") and num(p, r"elapsed-ms (\d+)") >= 4000, "%s: %r" % (p, v.get(p)))
+    need("cannot open: the document took too long" in v.get(p + "-status", ""), "%s: %r" % (p, v.get(p + "-status")))
+for p in ["next", "b", "wide", "long"]:
+    need(re.match(r"doc true pages [1-9]\d* image ", v.get(p, "")), "%s: %r" % (p, v.get(p)))
+for p in ["stall", "facts", "next", "b", "wide", "long"]:
+    need(0 <= num(p, r"max-gap-ms (\d+)") < 1000 and "parsed false" in v.get(p, ""), "%s: %r" % (p, v.get(p)))
+need(num("b", r"timeouts (\d+)") == 2, "b waited for a: %r" % v.get("b"))
+for e in errs: print("FAIL: opening: " + e, file=sys.stderr)
+sys.exit(1 if errs else 0)
+' "$(cygpath -m "$work/opening.txt")" || fail=1
+  [ "$(tail -n 1 "$work/opening.txt")" = done ] || { echo "FAIL: the opening run did not reach its end" >&2; fail=1; }
+fi
+
+if [ "$fail" = 0 ]; then echo "viewer-smoke-windows: cases $cases passed"; else echo "viewer-smoke-windows: FAILED" >&2; fi
 exit "$fail"

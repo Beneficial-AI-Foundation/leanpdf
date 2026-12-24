@@ -201,10 +201,10 @@ jobs:
       # The smoke test's 1d case compares against the inspector's text. Task 17.4a: the smoke,
       # interleave and corpus scripts drive `viewer-test` (the viewer plus its test hooks, never
       # shipped); the smoke test checks the shipped `viewer` from outside.
-      - name: Build viewer, viewer-test and inspector
+      - name: Build viewer, viewer-dev, viewer-test and inspector
         run: |
           pkg-config --modversion tk
-          lake -R build viewer viewer-test inspect worker
+          lake -R build viewer viewer-dev viewer-test inspect worker
 
       # Task 17.7: no camera, microphone or network symbol referenced by our code in the
       # built viewer and worker (object and call-site level; the static Lean runtime's own

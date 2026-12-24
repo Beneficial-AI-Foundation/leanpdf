@@ -425,6 +425,15 @@ lean_exe viewer where
   moreLinkObjs := if Platform.isWindows then #[tkShim, viewerResources] else #[tkShim]
   moreLinkArgs := tkLinkArgs
 
+/-- The development build of the viewer (task 29.9): the `viewer` that may also work without the
+document worker, in its own process (`Fallback.InProcess.ops`; `LEANPDF_VIEWER_WORKER=0`, or no
+worker executable). Not a default target and never shipped (`SRC/DOC/viewer.md`). -/
+lean_exe «viewer-dev» where
+  srcDir := "SRC/LEAN/APPS"
+  root := `LeanPdfViewerDev
+  moreLinkObjs := #[tkShim]
+  moreLinkArgs := tkLinkArgs
+
 /-- The viewer's test executable (task 17.4a): the `viewer` plus its smoke drivers and the
 corpus driver's Tk `send` (`LeanPdf.Shell.App.Smoke.*`). Used by `SRC/TOOLS/viewer-smoke.sh` and
 `SRC/TOOLS/viewer-corpus.sh`; never shipped (`SRC/DOC/viewer.md`). -/

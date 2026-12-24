@@ -11,7 +11,7 @@ Plan.md §6 "Phase 17 — Capability theorems" (ledger Decisions 17.1 §8): `vie
 (`SRC/LEAN/APPS/LeanPdfViewerTest.lean`) is the viewer plus its test drivers and is never shipped. It
 reads the test-only environment (`LEANPDF_VIEWER_SMOKE`, `LEANPDF_VIEWER_SMOKE_MODE`,
 `LEANPDF_VIEWER_DRIVE`, `LEANPDF_VIEWER_PLATFORM`, `LEANPDF_WORKER_DEADLINE_MS`,
-`LEANPDF_SMOKE_OPENER`, and on macOS
+`LEANPDF_SMOKE_OPENER`, `LEANPDF_VIEWER_TEST_FALLBACK`, `LEANPDF_VIEWER_WORKER_EXE`, and on macOS
 `LEANPDF_SMOKE_FOREGROUND`, `LEANPDF_SMOKE_TRACE_ACTIVATION`) into a `Viewer.Hooks` record
 (`hooksOfEnv`) and the shim's test options (`shimOptionsOfEnv`, task 17.6) and runs
 `Viewer.main` with them. The shipped `viewer` runs
@@ -74,6 +74,14 @@ def smoke (st : IO.Ref State) : IO Unit := do
     try smokeWorker st dir
     catch e =>
       IO.FS.writeFile ((dir : System.FilePath) / "worker.txt") s!"error: {e}\n"
+      discard <| run ["destroy", "."]
+    return
+  if s.smokeMode == "opening" || s.smokeMode == "fallback" then
+    try
+      if s.smokeMode == "opening" then smokeOpening st dir else smokeFallback st dir
+    catch e =>
+      -- Appended, after the lines already written.
+      appendLine ((dir : System.FilePath) / s!"{s.smokeMode}.txt") s!"error: {e}"
       discard <| run ["destroy", "."]
     return
   if s.smokeMode == "nav" then smokeNav st dir; return
@@ -374,13 +382,18 @@ the viewer through it); without it other X clients cannot send Tcl to the viewer
 LEANPDF_VIEWER_SMOKE_MODE=opensettings: the document open settings steps (task 9.r8).
 LEANPDF_VIEWER_PLATFORM=aqua (smoke runs only): the aqua key mapping on X11.
 LEANPDF_WORKER_DEADLINE_MS=N (smoke runs only): the worker request deadline.
+LEANPDF_VIEWER_SMOKE_MODE=opening: opening files through the document worker (task 29.9);
+=fallback: what a file does without a worker.
+LEANPDF_VIEWER_WORKER_EXE=FILE (smoke runs only): the worker executable, e.g. a missing one.
+LEANPDF_VIEWER_TEST_FALLBACK=1 (smoke runs only): the in-process fallback of viewer-dev.
 macOS: a smoke run stays in the background (never activated, windows transparent and off
 screen) unless LEANPDF_SMOKE_FOREGROUND=1; LEANPDF_SMOKE_TRACE_ACTIVATION=1 logs each blocked
 activation call."
 
 /-- The test hooks from this process's environment: a smoke run under `LEANPDF_VIEWER_SMOKE=DIR`
 (mode `LEANPDF_VIEWER_SMOKE_MODE`, the aqua mapping under `LEANPDF_VIEWER_PLATFORM=aqua`, the
-worker deadline `LEANPDF_WORKER_DEADLINE_MS`). -/
+worker deadline `LEANPDF_WORKER_DEADLINE_MS`, the in-process fallback of `viewer-dev` under
+`LEANPDF_VIEWER_TEST_FALLBACK=1`). -/
 def hooksOfEnv : IO Hooks := do
   let smokeDir ← IO.getEnv "LEANPDF_VIEWER_SMOKE"
   let smokeMode := (← IO.getEnv "LEANPDF_VIEWER_SMOKE_MODE").getD ""
@@ -389,7 +402,10 @@ def hooksOfEnv : IO Hooks := do
   let deadline ← if smk.isSome then
       pure ((← IO.getEnv "LEANPDF_WORKER_DEADLINE_MS").bind String.toNat?)
     else pure none
-  return { smoke := smk, forceAqua, workerDeadlineMs := deadline, usage := testUsage }
+  -- Task 29.9: `viewer-test` stands in for `viewer-dev`, whose window a test cannot hide.
+  let dev := smk.isSome && (← IO.getEnv "LEANPDF_VIEWER_TEST_FALLBACK") == some "1"
+  return { smoke := smk, forceAqua, workerDeadlineMs := deadline, usage := testUsage,
+           fallback := if dev then some Fallback.InProcess.ops else none }
 
 /-- The shim's test options from this process's environment (task 17.6; before task 17.4a/17.6
 `SRC/NATIVE/c/tk_shim.c` read them itself, so the shipped viewer did): Tk's `send` kept under
@@ -407,10 +423,14 @@ def shimOptionsOfEnv : IO Unit := do
 the smoke step (`smoke`, raw `IO` in the test executable) on a `smoke` event and then hands
 every event to the viewer's handler (for `smoke` only its `syncMenus`). An exception of the
 step goes to the status line, as the viewer's `guarded` does. A confirmed web address goes to the
-stand-in opener (`standIn`) and never to a browser, in every mode. -/
-def backend (st : IO.Ref State) : Run.Backend :=
+stand-in opener (`standIn`) and never to a browser, in every mode. `workerExe`: another worker
+executable (`LEANPDF_VIEWER_WORKER_EXE`, task 29.9: the smoke test names a missing one). -/
+def backend (st : IO.Ref State) (workerExe : Option String := none) : Run.Backend :=
   let base := Run.Tk.backend
   { base with
+    workerExe := match workerExe with
+      | some e => pure (e : System.FilePath)
+      | none => base.workerExe
     openUri := Run.Tk.openWith standIn
     setEmitHandler := fun h => base.setEmitHandler fun args => do
       if args == #["smoke"] then
@@ -453,7 +473,8 @@ def main (args : List String) : IO UInt32 := do
   if hooks.smoke.isSome then opener.set (← IO.getEnv "LEANPDF_SMOKE_OPENER")
   let st ← IO.mkRef ({} : State)
   let record := (← IO.getEnv "LEANPDF_SMOKE_TRACE") == some "1"
-  let ctx ← Run.Ctx.new (backend st) { args } record
+  let workerExe ← if hooks.smoke.isSome then IO.getEnv "LEANPDF_VIEWER_WORKER_EXE" else pure none
+  let ctx ← Run.Ctx.new (backend st workerExe) { args } record
   liveCtx.set (some ctx)
   let code ← ctx.run (Viewer.program args { hooks with state := some st })
   if args.length ≤ 1 && args != ["--help"] && args != ["-h"] then refusalReport ctx args
