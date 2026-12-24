@@ -2,6 +2,7 @@ import LeanPdf
 import LeanPdf.Core.Write.Annots
 import LeanPdf.Shell.App.Save
 import LeanPdf.Shell.App.Select
+import LeanPdf.Shell.App.Xfdf
 import LeanPdf.Shell.Worker.Protocol
 import LeanPdf.Shell.Views.Objects
 import LeanPdf.Shell.FfiMarks
@@ -48,17 +49,14 @@ bound and returns `limitExceeded` at both sizes fails instead of passing on a fl
 The table has one row per probe: entry point, `n`, `t(n)`, `t(2n)`, the ratio and the status.
 Excluded from `SRC/TOOLS/compiled-vs-interpreted.sh` (wall-clock figures, like `adversarial`).
 
-## Probes of the old suite that are not here yet
+## Probes of the old suite
 
 Task 29.4b ported the suite (task numbers `13.x` are the old branch's, whose version is
-`6aa3399:Tests/Scaling.lean`). These two probes measure shell code whose fix is not ported;
-each comes back with the fix, not with a `known` tag:
-
-* `xfdf-export`, `xfdf-import`: row 29.8b.
-
-`save-marks`, `store-load` and `marks-page` came back with task 29.8a, which adds `marks-list`,
-`settle-icons`, `settle-icons-pages`, `save-edits-pages`, `build-edits-pages`, `save-edits-page`
-and `read-store`.
+`6aa3399:Tests/Scaling.lean`). The probes of shell code came back with their fixes: `save-marks`,
+`store-load` and `marks-page` with task 29.8a, which adds `marks-list`, `settle-icons`,
+`settle-icons-pages`, `save-edits-pages`, `build-edits-pages`, `save-edits-page` and `read-store`;
+`xfdf-export` and `xfdf-import` with task 29.8b, one probe per kind of mark, with
+`xfdf-duplicates` and `xfdf-read`.
 
 ## Found by task 29.4b, fixed by 29.4d
 
@@ -1515,12 +1513,118 @@ def probes298a : List Probe := [saveMarksP, storeLoadP, marksPageP, marksListP,
   settleP "settle-icons" id, settleP "settle-icons-pages" fun _ => 128, saveEditsPagesP,
   buildEditsP, saveEditsPageP, readStoreP]
 
+/-! ## Probes added by 29.8b
+
+**XFDF.** The import compared every item with every mark of the store, and the export looked every
+highlight's comment up by a scan of the store and every note up in the list of comments (13.28 of
+the old branch, fixed again for this model). -/
+
+open LeanPdf.Shell.App in
+/-- The shapes of the XFDF probes: mark `i` (id `i + 1`) of a store with 64 marks to a page. Notes
+are half at a point and half on a selection of their own; comments are highlights with a note on
+the same quads; `mixed` is `pageMarksOf` with every eighth mark an ink drawing. -/
+def xfdfMarks (shape : String) (n : Nat) : List Marks.Mark := (List.range n).map fun i =>
+  let k := i % 64
+  let x : Rat := ((k % 8 * 40 : Nat) : Rat)
+  let y : Rat := ((k / 8 * 20 + 20 : Nat) : Rat) + 1 / 8
+  let b (k : Nat) : Raster.Geom.Box :=
+    let x : Rat := ((k % 8 * 40 : Nat) : Rat)
+    let y : Rat := ((k / 8 * 20 + 20 : Nat) : Rat)
+    ⟨x, y, x + 30, y + 10⟩
+  let ink : Marks.Kind := .ink [[⟨x, y⟩, ⟨x + 5, y + 5⟩, ⟨x + 9, y⟩]] 2 60 (0, 0, 255)
+  let hl : Marks.Kind := .highlight [b k]
+  let kind : Marks.Kind := match shape with
+    | "highlights" => hl
+    | "notes" => if i % 2 == 0 then .note "a note" (.point ⟨x, y⟩)
+        else .note "on a selection" (.quads [b k] none)
+    | "comments" => if i % 2 == 0 then hl else .note s!"comment {i}" (.quads [b (k - 1)] none)
+    | "ink" => ink
+    | _ => match i % 8 with
+      | 0 | 4 => hl
+      | 1 | 5 => .note s!"comment {i}" (.quads [b (k - 1)] none)
+      | 2 | 6 => .note s!"note {i}" (.point ⟨x, y⟩)
+      | 3 => ink
+      | _ => .freeText s!"text {i}" ⟨x, y⟩ 10 (0, 0, 255)
+  ⟨i + 1, i / 64, .yellow, kind⟩
+
+/-- The page box of the XFDF probes. -/
+def xfdfBox (_ : Nat) : Option Raster.Geom.Box := some ⟨0, 0, 612, 792⟩
+
+open LeanPdf.Shell.App in
+/-- A store of `n` marks exported (`Xfdf.toXfdf`). A comment has no element of its own. The probe
+starts at 16,000 marks: below, writing the numbers hides the look-ups. -/
+def xfdfExportP (shape : String) : Probe where
+  name := s!"xfdf-export-{shape}"
+  entry := "Xfdf.toXfdf"
+  n0 := 16000
+  maxN := 131072
+  setup n := prep ({ marks := (xfdfMarks shape n).toArray, nextId := n + 1 } : Marks.Store) fun s =>
+    let xml := Xfdf.toXfdf s xfdfBox "D:20260101000000Z" (some "paper.pdf")
+    (100 * n < xml.utf8ByteSize && xml.utf8ByteSize ≤ Xfdf.exportEstimate s, xml.utf8ByteSize)
+
+open LeanPdf.Shell.App in
+/-- The items of `n` marks, as `readXfdf` gives them; without names when `fresh`. -/
+def xfdfItems (shape : String) (n : Nat) (fresh : Bool := false) : List Xfdf.Item :=
+  (xfdfMarks shape n).map fun m =>
+    { name := if fresh then none else some m.nm, page := m.page, color := m.color, kind := m.kind }
+
+open LeanPdf.Shell.App in
+/-- `n` items, all new, put into an empty store (`Xfdf.importItems`): with our names (ids kept), or
+without (`fresh`). -/
+def xfdfImportP (shape : String) (fresh : Bool := false) : Probe where
+  name := s!"xfdf-import-{shape}{if fresh then "-unnamed" else ""}"
+  entry := "Xfdf.importItems"
+  n0 := 500
+  maxN := 131072
+  setup n := prep (xfdfItems shape n fresh) fun items =>
+    let (s, ids, dups) := Xfdf.importItems {} items
+    (s.marks.size == n && ids.length == n && dups == 0 && s.nextId == n + 1, s.nextId)
+
+open LeanPdf.Shell.App in
+/-- `n` items the store has already, the points off by the rounding of an export. -/
+def xfdfDuplicatesP (shape : String) : Probe where
+  name := s!"xfdf-duplicates-{shape}"
+  entry := "Xfdf.importItems"
+  n0 := 500
+  maxN := 131072
+  setup n :=
+    let off (p : Raster.Geom.Pt) : Raster.Geom.Pt := ⟨p.x - 1 / 1000000, p.y + 1 / 1000000⟩
+    let items := (xfdfItems shape n).map fun it => match it.kind with
+      | .note t (.point p) => { it with kind := .note t (.point (off p)) }
+      | _ => it
+    let s : Marks.Store := { marks := (xfdfMarks shape n).toArray, nextId := n + 1 }
+    prep (s, items) fun (s, items) =>
+      let (s, ids, dups) := Xfdf.importItems s items
+      (s.marks.size == n && ids.isEmpty && dups == n, dups)
+
+open LeanPdf.Shell.App in
+/-- An exported file of `n` marks read (`Xfdf.readXfdf`: XML, items, settled icons), with the
+limits lifted. -/
+def xfdfReadP : Probe where
+  name := "xfdf-read-mixed"
+  entry := "Xfdf.readXfdf"
+  n0 := 500
+  maxN := 65536
+  setup n :=
+    let s : Marks.Store := { marks := (xfdfMarks "mixed" n).toArray, nextId := n + 1 }
+    let lim : Xfdf.Limits := { maxBytes := 2 ^ 40, maxNodes := 2 ^ 40, maxMarks := 2 ^ 40 }
+    prep (Xfdf.toXfdf s xfdfBox "").toUTF8 fun b =>
+      match Xfdf.readXfdf lim b (boxes := xfdfBox) with
+      | .ok r => (r.count == n && r.skippedCount == 0 && r.items.length == n, r.count)
+      | .error _ => (false, 0)
+
+/-- The probes of task 29.8b. -/
+def probes298b : List Probe :=
+  let shapes := ["highlights", "notes", "comments", "ink", "mixed"]
+  shapes.map xfdfExportP ++ shapes.map (xfdfImportP ·) ++ [xfdfImportP "mixed" true] ++
+    shapes.map xfdfDuplicatesP ++ [xfdfReadP]
+
 /-- Every probe. -/
 def probes : List Probe :=
   baseline ++ newProbes ++ probes1333 ++ [cmapEntriesP, unterminatedP, unclosedHexP,
     cmapDuplicatesP, cmapSectionsP, badRunsP, failedHeadersP] ++ probes1356 ++ [patternCellP,
     longNumberP] ++ probes1358 ++ [writeMarksObjStmP, longTokensP] ++ [saveMarksPagesP, longStringP,
-    saveLongTextP, shownStringP, actualTextCMapP, jpegScansP] ++ probes298a
+    saveLongTextP, shownStringP, actualTextCMapP, jpegScansP] ++ probes298a ++ probes298b
 
 /-- Runs the suite: the number of failing probes. -/
 def run : IO Nat := do

@@ -39,6 +39,7 @@ import LeanPdf.Shell.Worker.Startup
 import LeanPdf.Shell.App.Note
 import LeanPdf.Shell.Worker.ClientApp
 import LeanPdf.Shell.App.Save
+import LeanPdf.Shell.App.Xfdf
 
 -- Smoke check on a definition that exists today; replace/extend as theorems land.
 #print axioms LeanPdf.Limits.default
@@ -2257,3 +2258,15 @@ import LeanPdf.Shell.App.Save
 #print axioms LeanPdf.Shell.App.Save.normalize_eq_spec
 #print axioms LeanPdf.Shell.App.Save.kindKey_beq
 #print axioms LeanPdf.Shell.App.Save.edits_eq_spec
+
+-- Task 29.8b: XFDF import and export through indexes equal their definitions by scans
+#print axioms LeanPdf.Shell.App.Xfdf.exportRect_point
+#print axioms LeanPdf.Shell.App.Xfdf.toXfdf_eq_spec
+#print axioms LeanPdf.Shell.App.Xfdf.MarkIndex.Holds.add
+#print axioms LeanPdf.Shell.App.Xfdf.MarkIndex.holds_of
+#print axioms LeanPdf.Shell.App.Xfdf.cellOf_near
+#print axioms LeanPdf.Shell.App.Xfdf.sameContent_key
+#print axioms LeanPdf.Shell.App.Xfdf.MarkIndex.has_eq
+#print axioms LeanPdf.Shell.App.Xfdf.Importing.Ok.push
+#print axioms LeanPdf.Shell.App.Xfdf.Importing.step_eq
+#print axioms LeanPdf.Shell.App.Xfdf.importItems_eq_spec

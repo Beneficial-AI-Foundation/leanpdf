@@ -5,9 +5,11 @@ import Tests.Fuzz.Filters
 import Tests.Fuzz.Fonts
 import Tests.Fuzz.Repair
 import Tests.Fuzz.Worker
+import Tests.Fuzz.Writer
+import Tests.Fuzz.Xfdf
 
 /-!
-# Fuzz driver (Plan.md §6 Phase 0, §7 items 2–3; tasks 0.6, 13.6, 13.7, 29.4b, 29.7a)
+# Fuzz driver (Plan.md §6 Phase 0, §7 items 2–3; tasks 0.6, 13.6, 13.7, 29.4b, 29.7a, 29.8b)
 
 Runs the registered targets (`targets`) one after the other. Each target generates cases from
 its seeds and calls its entry points on every case:
@@ -20,8 +22,10 @@ its seeds and calls its entry points on every case:
 | `fonts` | `SRC/LEAN/TEST/Tests/Fuzz/Fonts.lean` | TrueType (+ outlines), CFF, Type 1, CMap |
 | `repair` | `SRC/LEAN/TEST/Tests/Fuzz/Repair.lean` | `Repair.repair`, `Open.repairOpen`, `Api.openBytes` |
 | `worker` | `SRC/LEAN/TEST/Tests/Fuzz/Worker.lean` | the worker protocol's response decoder (body, frame, stream) and request decoder, with their round trip |
+| `writer` | `SRC/LEAN/TEST/Tests/Fuzz/Writer.lean` | `Write.Annots.writeMarks` and Save (`Save.build`, twice, then unchanged) on random marks and host files, read back |
+| `xfdf` | `SRC/LEAN/TEST/Tests/Fuzz/Xfdf.lean` | XFDF: the XML reader, `readXfdf`, and import, export, import |
 
-The old branch's other targets for shell code come with that code: `writer` and `xfdf` (row 29.8). The findings notes `SRC/TEST/fuzz-findings/` named below come with row 29.16.
+The findings notes `SRC/TEST/fuzz-findings/` named below come with row 29.16.
 
 Deterministic: all randomness comes from a SplitMix64 generator seeded by `--seed` (the same
 seed for every target), so a campaign, and any input it reports, is reproduced exactly by
@@ -44,7 +48,10 @@ the resident set at its start is a FAILURE that stops the campaign at once (exit
 Findings (`SRC/TEST/fuzz-findings/README.md`): a problem a target found is not fixed by the
 fuzzing task; it is kept there and left out of the gating run by a narrow filter in its target,
 either by not generating its inputs or by counting it as `known` instead of a failure.
-`--findings` lifts the filters. No target here filters anything (F2, F3 and F6 are fixed).
+`--findings` lifts the filters. Two targets filter one finding each, both of task 29.8b and
+described in their module docs: `writer` (W1, a comment of two highlights on the same quads: Save
+refuses) and `xfdf` (I1, a dragged icon on a default place). F1 to F6 are fixed; F1, F4 and F5 are
+regression cases of `xfdf` and `writer`.
 
 Usage:
 ```
@@ -53,7 +60,7 @@ lake exe fuzz [--target NAME|all]... [--iters N] [--iters-for NAME N] [--seed S]
               [--time-limit S] [--time-limit-for NAME S] [--budget-base-ms M]
               [--budget-us-per-kib U] [--dump-failures DIR] [--findings] [--replay FILE]
 ```
-`--replay FILE` runs each selected target that takes plain bytes (`fonts`: the font kind is
+`--replay FILE` runs each selected target that takes plain bytes (`xfdf`; `fonts`: the font kind is
 sniffed) once on the file and prints each entry point's time and budget.
 Defaults: every target, 10000 iterations each, seed 1, max length 4096, slow threshold 100 ms,
 each target's own seed directories (missing directories are skipped), each target's budget
@@ -71,7 +78,8 @@ namespace LeanPdf.Fuzz
 
 /-- The registered targets, in campaign order. -/
 def targets : Array Target :=
-  #[Parser.target, Content.target, Filters.target, Fonts.target, Repair.target, Worker.target]
+  #[Parser.target, Content.target, Filters.target, Fonts.target, Repair.target, Worker.target,
+    Writer.target, Xfdf.target]
 
 /-! ## Command line -/
 
