@@ -1680,13 +1680,60 @@ def probes298b : List Probe :=
   shapes.map xfdfExportP ++ shapes.map (xfdfImportP ·) ++ [xfdfImportP "mixed" true] ++
     shapes.map xfdfDuplicatesP ++ [xfdfReadP]
 
+/-! ## Probes added by 29.8c
+
+**The writer's plan of an edit.** `supOk` walked all pages for each superseded object, and
+`planEditPage`, `PagePlan.kept` and the cap check compared the old annotations of a page with the
+removed ones pair by pair. The old annotations are not bounded by the readers' cap: another program
+may have written any number of them. -/
+
+/-- `n` pages with one annotation each: the objects `n + 3` to `2 n + 2`. -/
+def annotPagesDoc (n : Nat) : ByteArray :=
+  mkPdf (#[
+    "<< /Type /Catalog /Pages 2 0 R >>".toUTF8,
+    s!"<< /Type /Pages /Kids [{gen n fun i => s!"{i + 3} 0 R "}] /Count {n} >>".toUTF8] ++
+    ((Array.range n).map fun i =>
+      s!"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Annots [{n + 3 + i} 0 R] >>".toUTF8) ++
+    (Array.range n).map fun _ => "<< /Type /Annot /Subtype /Square /Rect [0 0 1 1] >>".toUTF8)
+
+/-- The plan of a save that recolours one annotation on each of `n` pages (no page changes). -/
+def supersedePagesP : Probe :=
+  onDoc "supersede-pages" "Incremental.planUpdate" 2048 65536 annotPagesDoc fun n d =>
+    match Write.Incremental.planUpdate d.limits d.doc []
+        ((List.range n).map fun i => (n + 3 + i, 0, [])) with
+    | .ok p => (p.sups.length == n, p.newSize)
+    | .error _ => (false, 0)
+
+/-- One page with `2 n` annotations. -/
+def annotsPageDoc (n : Nat) : ByteArray :=
+  mkPdf (#[
+    "<< /Type /Catalog /Pages 2 0 R >>".toUTF8,
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".toUTF8,
+    s!"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Annots [{gen (2 * n) fun i => s!"{i + 4} 0 R "}] >>".toUTF8] ++
+    (Array.range (2 * n)).map fun _ => "<< /Type /Annot /Subtype /Square /Rect [0 0 1 1] >>".toUTF8)
+
+/-- The plan of a save that removes every other one of the `2 n` annotations of a page, with the cap
+check of the same edit when it adds one (it is refused when `n + 1` is over the cap). -/
+def removeAnnotsP : Probe :=
+  onDoc "remove-annots-page" "Incremental.planUpdate" 1024 65536 annotsPageDoc fun n d =>
+    let gone := (List.range n).map fun i => (2 * i + 4, 0)
+    let cap := Write.Annots.capProblem d.limits d.doc [⟨0, gone, [[]]⟩]
+    match Write.Incremental.planUpdate d.limits d.doc [⟨0, gone, []⟩] [] with
+    | .ok p => (cap == (if n + 1 ≤ Annot.maxAnnots then none else some (0, n + 1)) &&
+        p.pages.all (·.kept.length == n), (p.pages.map (·.newDict.length)).sum)
+    | .error _ => (false, 0)
+
+/-- The probes of task 29.8c. -/
+def probes298c : List Probe := [supersedePagesP, removeAnnotsP]
+
 /-- Every probe. -/
 def probes : List Probe :=
   baseline ++ newProbes ++ probes1333 ++ [cmapEntriesP, unterminatedP, unclosedHexP,
     cmapDuplicatesP, cmapSectionsP, badRunsP, failedHeadersP] ++ probes1356 ++ [patternCellP,
     longNumberP] ++ probes1358 ++ [writeMarksObjStmP, longTokensP] ++ [saveMarksPagesP, longStringP,
     saveLongTextP, shownStringP, actualTextCMapP, jpegScansP,
-    jpegProgScansP, jpxTilesP, jbig2RegionsP] ++ probes298a ++ probes298b
+    jpegProgScansP, jpxTilesP, jbig2RegionsP] ++ probes298a ++ probes298b ++
+  probes298c
 
 /-- Runs the suite: the number of failing probes. -/
 def run : IO Nat := do

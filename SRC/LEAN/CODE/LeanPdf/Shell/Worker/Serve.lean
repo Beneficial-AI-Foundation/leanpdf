@@ -387,8 +387,7 @@ theorem editCount_add (limits : Limits) (doc : Doc.Doc) (i : Nat) (add : List Di
     Write.Annots.editCount limits doc { index := i, add := add } =
       (Write.Annots.editCount limits doc { index := i }).map (· + add.length) := by
   unfold Write.Annots.editCount
-  simp only [Write.Incremental.refObjs, List.map_nil, List.not_mem_nil, not_false_eq_true,
-    decide_true, List.length_nil, Nat.add_zero]
+  simp only [Write.Incremental.refObjs, List.map_nil, List.length_nil, Nat.add_zero]
   cases doc.pages[i]? with
   | none => rfl
   | some p =>

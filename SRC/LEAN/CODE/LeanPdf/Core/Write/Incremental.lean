@@ -619,6 +619,91 @@ def PageEdit.ofMarks (pm : Nat × List Dict) : PageEdit := ⟨pm.1, [], pm.2⟩
 /-- The reference objects of `(num, gen)` pairs. -/
 def refObjs (rs : List (Nat × Nat)) : List PdfObject := rs.map fun r => .ref r.1 r.2
 
+/-! ### Many references at once (task 29.8c)
+
+The planning asks whether each old annotation of a page is among the removed ones and whether each
+removed one is among the old ones. `without` and `allIn` say so by scans, pair by pair; the compiled
+code (the `@[csimp]` lemmas `without_eq_fast`, `allIn_eq_fast`) looks the references up in an ordered
+set, so the time grows as `n log n` in the length of the two lists. -/
+
+/-- The elements of `old` that are not in `gone`, in their order. -/
+@[reducible] def without (old gone : List PdfObject) : List PdfObject :=
+  old.filter fun o => decide (o ∉ gone)
+
+/-- Whether every element of `rs` is in `old`. -/
+@[reducible] def allIn (rs old : List PdfObject) : Bool := rs.all fun r => decide (r ∈ old)
+
+/-- A list of objects for look-ups: the references by number and generation, the other objects as a
+list. -/
+structure ObjSet where
+  /-- `[num, gen]` of each reference. -/
+  refs : Std.TreeSet (List Nat)
+  /-- The objects that are no references. -/
+  rest : List PdfObject
+
+/-- The number and generation of a reference. -/
+def refKey? : PdfObject → Option (List Nat)
+  | .ref n g => some [n, g]
+  | _ => none
+
+/-- The objects `l` for look-ups. -/
+def ObjSet.of (l : List PdfObject) : ObjSet :=
+  ⟨.ofList (l.filterMap refKey?), l.filter fun o => (refKey? o).isNone⟩
+
+/-- Whether an object is among them. -/
+def ObjSet.has (s : ObjSet) (o : PdfObject) : Bool :=
+  match refKey? o with
+  | some k => s.refs.contains k
+  | none => decide (o ∈ s.rest)
+
+/-- Two references with the same key are the same. -/
+theorem refKey?_inj {a b : PdfObject} {k : List Nat} (ha : refKey? a = some k)
+    (hb : refKey? b = some k) : a = b := by
+  unfold refKey? at ha hb
+  split at ha
+  · split at hb
+    · simp only [Option.some.injEq] at ha hb
+      subst ha
+      simp only [List.cons.injEq, and_true] at hb
+      rw [hb.1, hb.2]
+    · cases hb
+  · cases ha
+
+/-- **A look-up in the set is the search of the list.** -/
+theorem ObjSet.has_of (l : List PdfObject) (o : PdfObject) :
+    (ObjSet.of l).has o = decide (o ∈ l) := by
+  rw [Bool.eq_iff_iff, decide_eq_true_iff]
+  unfold ObjSet.has ObjSet.of
+  cases hk : refKey? o with
+  | none => simp [hk]
+  | some k =>
+    simp only [Std.TreeSet.contains_ofList, List.contains_iff_mem, List.mem_filterMap]
+    exact ⟨fun ⟨a, ha, h⟩ => refKey?_inj h hk ▸ ha, fun h => ⟨o, h, hk⟩⟩
+
+/-- The elements of `old` outside the set. Not inlined, so that the set is made once (13.28). -/
+@[noinline] def withoutSet (old : List PdfObject) (gone : ObjSet) : List PdfObject :=
+  old.filter fun o => !gone.has o
+
+/-- `without` as the compiled code runs it. -/
+def withoutFast (old gone : List PdfObject) : List PdfObject := withoutSet old (.of gone)
+
+/-- **`withoutFast` is `without`.** -/
+@[csimp] theorem without_eq_fast : @without = @withoutFast := by
+  funext old gone
+  simp only [without, withoutFast, withoutSet, ObjSet.has_of, decide_not]
+
+/-- Whether every element of `rs` is in the set. Not inlined, as `withoutSet`. -/
+@[noinline] def allInSet (rs : List PdfObject) (old : ObjSet) : Bool := rs.all old.has
+
+/-- `allIn` as the compiled code runs it. -/
+def allInFast (rs old : List PdfObject) : Bool := allInSet rs (.of old)
+
+/-- **`allInFast` is `allIn`.** -/
+@[csimp] theorem allIn_eq_fast : @allIn = @allInFast := by
+  funext rs old
+  have h : (ObjSet.of old).has = fun r => decide (r ∈ old) := funext (ObjSet.has_of old)
+  simp only [allIn, allInFast, allInSet, h]
+
 /-- What happens to one page. -/
 structure PagePlan where
   /-- The page index in `marks`. -/
@@ -642,7 +727,7 @@ def PagePlan.refs (pp : PagePlan) : List PdfObject := pp.annots.map fun a => .re
 /-- The old annotations that stay (rule W11): the old list without the removed references,
 in their order. -/
 def PagePlan.kept (pp : PagePlan) : List PdfObject :=
-  pp.old.filter fun o => decide (o ∉ pp.removed)
+  without pp.old pp.removed
 
 /-- The rewritten page dictionary (rules W4, W11). -/
 def PagePlan.newDict (pp : PagePlan) : Dict :=
@@ -673,7 +758,7 @@ def planEditPage (limits : Limits) (doc : Doc.Doc) (next : Nat) (pe : PageEdit) 
       | .ok (.obj (.dict pd)) =>
         match annotItemsC doc limits pd with
         | .ok old =>
-          if (refObjs pe.remove).all (fun r => decide (r ∈ old)) then
+          if allIn (refObjs pe.remove) old then
             .ok { index := pe.index, num := p.num, gen := p.gen, dict := pd, old,
                   annots := numberFrom next pe.add, removed := refObjs pe.remove }
           else .error (.malformed 0 s!"a removed annotation is not on page index {pe.index}")
@@ -725,6 +810,47 @@ def supOk (limits : Limits) (doc : Doc.Doc) (size : Nat) (s : Supersede) : Bool 
     match doc.getObjectC limits s.1 s.2.1 with
     | .ok (.obj (.dict _)) => true
     | _ => false
+
+/-- Whether every supersession is acceptable (`supOk`). The compiled code goes through the pages once
+(`supsOk_eq_fast`, task 29.8c). -/
+@[reducible] def supsOk (limits : Limits) (doc : Doc.Doc) (size : Nat) (sups : List Supersede) :
+    Bool := sups.all (supOk limits doc size)
+
+/-- `supOk` without the walk over the pages. -/
+def supOkRest (limits : Limits) (doc : Doc.Doc) (size : Nat) (s : Supersede) : Bool :=
+  decide (s.1 < size) &&
+    !trailerNames doc.file.trailer.dict s.1 && markOk limits s.2.2 &&
+    match doc.getObjectC limits s.1 s.2.1 with
+    | .ok (.obj (.dict _)) => true
+    | _ => false
+
+/-- Whether no page of `doc` has one of the numbers. Not inlined, so that the set is made once. -/
+@[noinline] def noPageIn (doc : Doc.Doc) (nums : Std.TreeSet Nat) : Bool :=
+  doc.pages.all fun p => !nums.contains p.num
+
+/-- `supsOk` as the compiled code runs it: the superseded numbers as an ordered set, then the pages
+once. -/
+def supsOkFast (limits : Limits) (doc : Doc.Doc) (size : Nat) (sups : List Supersede) : Bool :=
+  noPageIn doc (.ofList (sups.map (·.1))) && sups.all (supOkRest limits doc size)
+
+/-- **`supsOkFast` is `supsOk`.** -/
+@[csimp] theorem supsOk_eq_fast : @supsOk = @supsOkFast := by
+  funext limits doc size sups
+  have h (s : Supersede) : supOk limits doc size s =
+      (doc.pages.all (fun p => p.num != s.1) && supOkRest limits doc size s) := by
+    unfold supOk supOkRest
+    generalize doc.pages.all (fun p => p.num != s.1) = a
+    generalize (match doc.getObjectC limits s.1 s.2.1 with
+      | .ok (.obj (.dict _)) => true
+      | _ => false) = b
+    cases a <;> simp
+  rw [Bool.eq_iff_iff]
+  simp only [supsOk, supsOkFast, noPageIn, h, List.all_eq_true, Bool.and_eq_true,
+    Array.all_eq_true', Std.TreeSet.contains_ofList, List.contains_eq_mem, List.mem_map,
+    Bool.not_eq_true', decide_eq_false_iff_not, not_exists, not_and, bne_iff_ne, ne_eq]
+  constructor
+  · exact fun hs => ⟨fun p hp s hm he => (hs s hm).1 p hp he.symm, fun s hm => (hs s hm).2⟩
+  · exact fun hs s hm => ⟨fun p hp he => hs.1 p hp s hm he.symm, hs.2 s hm⟩
 
 /-- The whole update, before layout. -/
 structure Plan where
@@ -856,7 +982,7 @@ be rebuilt per fetch in compiled code, 13.28). -/
     .error (.malformed 0 "auxiliary stream dictionary is not canonical or nests too deep")
   else if !nodupNat (sups.map Prod.fst) then
     .error (.malformed 0 "an object is superseded twice")
-  else if !sups.all (supOk limits doc d.trailer.size) then
+  else if !supsOk limits doc d.trailer.size sups then
     .error (.malformed 0 "a superseded object is not an existing dictionary other than a page and the trailer's /Root, /Info and /Encrypt, or its new dictionary is not canonical")
   else
     match Xref.findStartxref d.bytes with

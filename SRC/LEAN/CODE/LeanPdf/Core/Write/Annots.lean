@@ -1017,7 +1017,7 @@ def editCount (limits : Limits) (doc : Doc.Doc) (pe : Incremental.PageEdit) : Op
     | .ok (.obj (.dict pd)) =>
       match Incremental.annotItemsC doc limits pd with
       | .ok old =>
-        some ((old.filter fun o => decide (o ∉ Incremental.refObjs pe.remove)).length +
+        some ((Incremental.without old (Incremental.refObjs pe.remove)).length +
           pe.add.length)
       | .error _ => none
     | _ => none
