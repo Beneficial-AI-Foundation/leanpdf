@@ -91,3 +91,77 @@ This record does not establish how the current viewer renders it.
   only under emulation and a startup warning (ledger Decisions 2026-12-15 (21.5b)).
 * 21.5c: a worker that died between requests was replaced without its stop reason; the reason is
   shown now.
+
+## Phase 29: what CI checks on Windows, what was only read, what a person must check
+
+Written on 2026-12-24 on a Mac. The steps marked *new* had not run on Windows when this was written.
+
+| Claim | Checked on GitHub's Windows runner (x86_64) by |
+|---|---|
+| The worker is confined | `windows`: suite `worker-confinement`, `SRC/TOOLS/worker-confinement-test.sh` |
+| No failed assertion asks on stdin | `windows`, `windows-viewer`: `SRC/TOOLS/assert-abort-test.sh` |
+| No assertion fails in the suites, the fuzz smoke, the hostile files and the pinned corpus | `windows-asserts` (*new*): `SRC/TOOLS/asserts.sh --smoke`; with the long fuzz profile each night (`nightly.yml`) |
+| A stalled open ends at its deadline and the next file opens | `windows-viewer`: `SMOKE_WORKER=1 viewer-smoke-windows.sh`, case 29.9 |
+| A stalled save ends at its deadline; the file and the marks stay | `windows-viewer` (*new*): `viewer-boundary-windows.sh BIN saving` |
+| Without a worker the released viewer opens nothing | `windows-viewer` (*new*): `viewer-boundary-windows.sh BIN no-worker` |
+| Scripts in the folder Tk was built for do not run | `windows-viewer` (*new*): `viewer-boundary-windows.sh BIN prefix` |
+
+Not covered on Windows: the sanitizers (`sanitizers.md`), a checking worker that reads nothing (the case
+`saving-deaf`; its worker is a shell script), and the abort of the confined worker (tested on Linux).
+
+**Time budgets.** The suites' wall-clock budgets were set on Linux. In the CI logs of 2026-12-24,
+the 73 calls of the adversarial suite that take 50 ms or more took 0.95 times as long on
+`windows-latest` as on `ubuntu-latest` in the median and 1.83 times at most, so `LEANPDF_TIME_SCALE` is 2
+there, and 3 on the assertions build, whose code is up to 22 % slower. The scaling suite compares a
+time with another one on the same machine and needs no factor.
+
+**Hardening flags of our C.** On Windows `hardenFlags` in `lakefile.lean` holds the two format warnings
+only. The last step of the job `windows`, `SRC/TOOLS/harden-probe-windows.sh` (*new*), builds a program and
+a copy of the worker with stack canaries and `_FORTIFY_SOURCE=2`, links them with Lean's libraries and tries them.
+When it prints `harden-probe: PASS`, the flags can be the same on every platform.
+
+### x64 emulation on an ARM64 PC (read in the source; run by hand in Phase 21)
+
+`worker_sandbox.c` leaves out the ban on dynamic code only when Windows reports an x64 process on an ARM64
+machine (`sp_x64_on_arm64`), and stage 2 accepts a missing ban only then. Everything else is required as on
+x86_64: AppContainer, no capabilities, the job object, no privileges. So the worker counts as confined and serves;
+its mechanism line says "dynamic code allowed (x64 emulation on an ARM64 machine)", and the viewer warns at the
+start and in the status line. If Windows does not report the emulation, stage 1 sees the variable
+that Windows adds and refuses (exit 3): the viewer opens nothing.
+
+### A build without the Windows SDK headers (read in the source)
+
+Without a CLANG64 environment the lakefile compiles the stub arm of `worker_sandbox.c`. Its
+`leanpdf_worker_confine` always fails, so the worker ends with exit 4 before it reads a request, and
+the viewer has no other way to open a file. Expected in the window: "cannot open: the document worker stopped: it could not
+confine itself (exit 4)", with the worker's last line, which names the reason ("compiled without
+the Windows SDK headers: build with MSYS2 CLANG64, LEANPDF_CLANG64"). On an ARM64 PC this stub does not know
+the emulation and ends with exit 3 and a text about an inherited environment instead: still a refusal, but a
+misleading reason. The viewer itself needs CLANG64 for its Tk shim, so only a worker built on another
+machine, or before CLANG64 was removed, can be in this state. A release never is: its build fails without a confined worker.
+
+### Where Tcl and Tk look for their script libraries (task 29.13c)
+
+Read in the sources of Tcl/Tk 9.0.4 (`tclWinInit.c`, `tclInterp.c`, `library/auto.tcl`; the archives with
+the SHA-256 of `veriapps-build.toml`).
+
+* `init.tcl`: the variable `TCL_LIBRARY`; a zip archive inside the program or the Tcl DLL; `lib\tcl9.0` beside
+  the folder of the DLL; then places relative to the program. The folder Tcl was built for is not among them on Windows.
+* `tk.tcl`: the variable `TK_LIBRARY`; a zip archive named as the Tk DLL in the `lib` and `bin` folders Tk was built
+  for; `lib\tk9.0` in **the folder Tk was built for**; and only then the places beside Tcl's
+  library and the program. In a release that folder is `C:\spb\tcltk`. By default any user
+  of a PC may make a folder in `C:\`, and a script there would have run in another user's viewer.
+
+The viewer removes both variables and sets them to the `lib` folder of its own archive before Tcl starts,
+so its own scripts come first. What is left: with `TK_LIBRARY` set Tk still opens a zip archive at the second
+place, if somebody planted one, but runs nothing from it.
+
+### For a person with a Windows PC
+
+1. Native x86_64 (Phase 21 ran under emulation): unpack the release zip, open a PDF, save a highlight, open the file again.
+2. Move `bin\worker.exe` away and open a PDF: "cannot open: no document worker at …" and no page. Put it back.
+3. ARM64: the start warning about x64 emulation appears, a PDF opens, and `SRC/TOOLS/worker-confinement-test.sh --no-build`
+   prints "dynamic code allowed (x64 emulation on an ARM64 machine)" and `PASS`.
+4. As a user without administrator rights: make `C:\spb\tcltk\lib\tk9.0\tk.tcl` with the line
+   `close [open {C:/Users/Public/planted.txt} w]; error planted`, start the viewer of the release zip as another user, and check that
+   `C:\Users\Public\planted.txt` does not appear. Remove `C:\spb` afterwards.
