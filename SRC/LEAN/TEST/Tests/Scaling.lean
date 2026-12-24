@@ -5,6 +5,7 @@ import LeanPdf.Shell.App.Select
 import LeanPdf.Shell.Worker.Protocol
 import LeanPdf.Shell.Views.Objects
 import Tests.Adversarial
+import Tests.DCT
 
 /-!
 # Scaling suite (tasks 13.3 and 29.4b; Plan.md §7)
@@ -1268,12 +1269,31 @@ def actualTextCMapP : Probe where
         codes.length + adv.raw.toNat % 1000)
 
 
+/-! ## Probe added by 29.18
+
+**Repeated JPEG scans.** A sequential frame of `m` MCUs whose first component is coded by `k` scans
+without data, with a restart interval: every scan walked all `m` MCUs, so ten bytes of data cost a
+pass over the image (0.13 s for 16384 × 16384 pixels). The probe grows both (`n` scans, `n` MCUs),
+so that work is `n²` and shows in the ratio; now each scan after the first is stepped over. -/
+
+/-- The probe of task 29.18: `n` scans without data of one component of a JPEG with `n` MCUs. -/
+def jpegScansP : Probe where
+  name := "jpeg-repeated-scans"
+  entry := "Quarantine.DCT.decode"
+  n0 := 1024
+  maxN := 262144
+  setup n :=
+    prep (DCT.emptyScans 512 (n / 64 * 8) n 1) fun b =>
+      match Quarantine.DCT.decode {} none b with
+      | .ok img => (img.w == 512 && img.h == n / 64 * 8 && img.nc == 3, img.data.size)
+      | .error _ => (false, 0)
+
 /-- Every probe. -/
 def probes : List Probe :=
   baseline ++ newProbes ++ probes1333 ++ [cmapEntriesP, unterminatedP, unclosedHexP,
     cmapDuplicatesP, cmapSectionsP, badRunsP, failedHeadersP] ++ probes1356 ++ [patternCellP,
     longNumberP] ++ probes1358 ++ [writeMarksObjStmP, longTokensP] ++ [saveMarksPagesP, longStringP,
-    saveLongTextP, shownStringP, actualTextCMapP]
+    saveLongTextP, shownStringP, actualTextCMapP, jpegScansP]
 
 /-- Runs the suite: the number of failing probes. -/
 def run : IO Nat := do

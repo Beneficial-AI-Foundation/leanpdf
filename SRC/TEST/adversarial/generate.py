@@ -1221,6 +1221,59 @@ def unclosed_brackets():
                    (6, zstream(6, "", HELLO + b"<< " * BRACKETS, (3,)))], packed)
 
 
+def jpeg_seg(marker, body):
+    return b"\xff%c%s%s" % (marker, struct.pack(">H", len(body) + 2), body)
+
+
+def jpeg_repeated(side, scans, data, interval=0):
+    """A baseline 4:4:4 JPEG of `side` x `side` pixels whose first component is coded by `scans`
+    scans of entropy-coded bytes `data`, the other two once each without data. One DC code `0`
+    (difference 0) and one AC code `0` (end of block): a block takes two zero bits."""
+    comps = b"".join(b"%c\x11\x00" % c for c in (1, 2, 3))
+    out = (b"\xff\xd8" + jpeg_seg(0xDB, b"\x00" + b"\x01" * 64)
+           + jpeg_seg(0xC0, b"\x08" + struct.pack(">HH", side, side) + b"\x03" + comps)
+           + jpeg_seg(0xC4, b"\x00\x01" + b"\x00" * 16) + jpeg_seg(0xC4, b"\x10\x01" + b"\x00" * 16))
+    if interval:
+        out += jpeg_seg(0xDD, struct.pack(">H", interval))
+    sos = lambda c: jpeg_seg(0xDA, b"\x01%c\x00\x00\x3f\x00" % c)
+    return out + (sos(1) + data) * scans + sos(2) + sos(3) + b"\xff\xd9"
+
+
+def jpeg_page(side, jpeg, period):
+    """One Letter page that draws `jpeg` (`side` x `side`, RGB) over the whole page. The image
+    is Flate over DCT; `period` is the length of its repeated part."""
+    packed = [(1, "<< /Type /Catalog /Pages 2 0 R >>"),
+              (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+              (3, "<< /Type /Page /Parent 2 0 R /MediaBox %s /Contents 4 0 R "
+                  "/Resources << /XObject << /Im 5 0 R >> >> >>" % LETTER)]
+    image = stream_obj(5, "/Type /XObject /Subtype /Image /Width %d /Height %d /BitsPerComponent 8 "
+                          "/ColorSpace /DeviceRGB /Filter [/FlateDecode /DCTDecode]" % (side, side),
+                       zdeflate(jpeg, (1, period)))
+    return xs_doc([(4, zstream(4, "", b"q 612 0 0 792 0 0 cm /Im Do Q\n")), (5, image)], packed)
+
+
+JPEG_SCAN_SIDE = 4096
+JPEG_SCANS = 256
+
+
+def jpeg_repeated_scans(scans=JPEG_SCANS):
+    # 256 complete scans of the first component, 64 KiB of zero bits each (262,144 blocks): a
+    # decoder that decodes each one makes 256 passes over the plane (29.18).
+    data = b"\x00" * (JPEG_SCAN_SIDE * JPEG_SCAN_SIDE // 256)
+    return jpeg_page(JPEG_SCAN_SIDE, jpeg_repeated(JPEG_SCAN_SIDE, scans, data), len(data) + 10)
+
+
+JPEG_EMPTY_SIDE = 16384
+JPEG_EMPTY_SCANS = 1000
+
+
+def jpeg_empty_scans(scans=JPEG_EMPTY_SCANS):
+    # An image of the largest declared size (2^28 pixels, `Limits.maxImagePixels`), a restart
+    # interval of one MCU, 1,000 scans of the first component of 10 bytes each and no data: a
+    # decoder that walks the MCUs after the data ends visits 4,194,304 of them per scan (29.18).
+    return jpeg_page(JPEG_EMPTY_SIDE, jpeg_repeated(JPEG_EMPTY_SIDE, scans, b"", 1), 10)
+
+
 # Files with no cross-reference data (repair path only): `--check` verifies that instead.
 REPAIR_ONLY = {"objstm-n-overflow.pdf", "objstm-dup-claim.pdf", "objstm-nested.pdf",
                "objstm-huge-n.pdf"}
@@ -1281,6 +1334,8 @@ LONG_FILES = {
     "long-number-box.pdf": long_number_box,
     "long-number-content.pdf": long_number_content,
     "long-number-huge.pdf": long_number_huge,
+    "jpeg-repeated-scans.pdf": jpeg_repeated_scans,
+    "jpeg-empty-scans.pdf": jpeg_empty_scans,
 }
 FILES.update(LONG_FILES)
 
@@ -1295,6 +1350,8 @@ f916fef48ad6f0bd7473d8f025d3774c915eb6eb4c74437009317add22cce8d1  142395  dests-
 266b24619ba01840c1606002dfbbce2d64c9f3bf1affd8837f916d3bc8b5f08d  440810  distinct-fonts.pdf
 ef5f4cace487b6400ff6dc27be6c3dc5d0407c2cab9345925543fe2012f892c6  426538  flat-outline.pdf
 e7c184941a0dd9325b50c3a7a6c306ed75ad916ce73df6ed28855dcbf68d08ec  1614  full-fills.pdf
+549e64246cc420f7c7000ea9a7a2b23d3e9d1e04ec28181da14cc58b873ac7e3  850  jpeg-empty-scans.pdf
+269e27d996f1206a57f419ceb7a6c2bdc0bf04a66aaa587e6bc17d885efc0217  18597  jpeg-repeated-scans.pdf
 7afdbcaaa51d3a803ef7cb7b6e1ed64bd67a2da001b7fc14cca2b1b191589320  550  length-mutual.pdf
 842b85a6b99e09eb976766fb1858841e1eb4eb2d89d1dc7488d00e09029a9465  590  length-self-ref.pdf
 bb6c2fccf3e0da67bb478bf3212d5c35ed812bc620789025e94b8c58491b3923  783  long-number-box.pdf
