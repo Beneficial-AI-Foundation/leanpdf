@@ -117,6 +117,11 @@ final class DocumentWindow: NSWindow, NSDraggingDestination {
         // This window's own drags (the title's file icon) are not for it.
         guard let owner, !owner.modalUp(), drag.draggingSource == nil,
               drag.draggingSourceOperationMask.contains(.copy) else { return [] }
+        if let what = owner.pages.saving { // task 29.12b: no document is replaced under its save
+            let why = PageViewController.waitText(what), pill = owner.pages.pill
+            if pill.message != why { pill.show(why) }
+            return []
+        }
         let id = drag.draggingSequenceNumber
         let choice: FileChoice
         if let s = seen, s.drag == id {

@@ -35,6 +35,18 @@ enum Commands {
         id(LEANPDF_CMD_EXPORT_XFDF),
     ]
 
+    /// The commands that only look at the document: they go on while a save, an import or an export
+    /// runs, every other one waits (task 29.12b; the Tk viewer's Viewer.busyEvents).
+    static let onlyLook: Set<Int> = [
+        id(LEANPDF_CMD_ABOUT), id(LEANPDF_CMD_OUTLINE), id(LEANPDF_CMD_PREV_PAGE),
+        id(LEANPDF_CMD_NEXT_PAGE), id(LEANPDF_CMD_FIRST_PAGE), id(LEANPDF_CMD_LAST_PAGE),
+        id(LEANPDF_CMD_ZOOM_IN), id(LEANPDF_CMD_ZOOM_OUT), id(LEANPDF_CMD_ACTUAL_SIZE),
+        id(LEANPDF_CMD_FIT_PAGE), id(LEANPDF_CMD_FIT_WIDTH), id(LEANPDF_CMD_ROTATE_CW),
+        id(LEANPDF_CMD_ROTATE_CCW), id(LEANPDF_CMD_SCROLL_PAGE), id(LEANPDF_CMD_SCROLL_VERTICAL),
+        id(LEANPDF_CMD_SPREAD_NONE), id(LEANPDF_CMD_SPREAD_ODD), id(LEANPDF_CMD_SPREAD_EVEN),
+        id(LEANPDF_CMD_GOTO_PAGE), id(LEANPDF_CMD_BACK), id(LEANPDF_CMD_FORWARD),
+    ]
+
     /// The task that implements a command not implemented yet (nil when implemented).
     static func pendingTask(_ cmd: Int) -> String? {
         if implemented.contains(cmd) { return nil }

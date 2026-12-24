@@ -80,10 +80,20 @@ import LeanPdfC
     /// (Viewer: confirmDiscard "quitting"); Cancel, or a failed save, keeps the app running. Text
     /// being typed becomes a mark first, so that it is asked about.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let c = controller, c.pages.refusesUse() { // a save, an export or an import runs (task 29.12b)
+            present(c)
+            return .terminateCancel
+        }
         controller?.settleEdits()
         let windows = [controller].compactMap { $0 }.filter { $0.window != nil && $0.pages.marks.dirty }
-        guard !windows.isEmpty else { return .terminateNow }
-        askInTurn(windows[...]) { [weak self] go in self?.replyToQuit(go) }
+        guard !windows.isEmpty else {
+            controller?.dropOpening()
+            return .terminateNow
+        }
+        askInTurn(windows[...]) { [weak self] go in
+            if go { self?.controller?.dropOpening() }
+            self?.replyToQuit(go)
+        }
         return .terminateLater
     }
 
@@ -109,6 +119,7 @@ import LeanPdfC
         case Commands.id(LEANPDF_CMD_OPEN_FILE):
             let wc = ensureWindow()
             present(wc)
+            if wc.pages.refusesUse() { return }
             // The unsaved-marks question comes before the panel (Viewer.openDialog).
             wc.settleEdits()
             wc.saver.confirmDiscard("opening another file") { [weak wc] go in

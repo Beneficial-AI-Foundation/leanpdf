@@ -114,6 +114,11 @@ import LeanPdfC
             return 1
         }
         say("worker: \(Core.workerPath() ?? "?")")
+        if ProcessInfo.processInfo.environment["LEANPDF_SELFTEST_ONLY"] == "waiting" {
+            waiting(dir: dir)
+            say("failures: \(failures) (only the block “waiting”)")
+            return failures == 0 ? 0 : 1
+        }
         do {
             _ = try Document(url: URL(fileURLWithPath: "/nonexistent/x.pdf"))
             check(false, "open of a missing file succeeded")
@@ -239,6 +244,7 @@ import LeanPdfC
         marksParity(doc, pv, dir: dir, path: path) // task 11.3e1 (SelfTestMarks.swift)
         saveParity(pv, dir: dir, path: path) // task 11.3e2 (SelfTestSave.swift)
         dropToOpen(dir: dir) // task 28.13 (SelfTestSave.swift)
+        waiting(dir: dir) // task 29.12b (SelfTestWait.swift)
         polishChecks(doc, pv, dir: dir) // task 11.6a (SelfTestCutPaste.swift)
 
         pv.show(nil)

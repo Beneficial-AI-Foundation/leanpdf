@@ -124,6 +124,7 @@ extension SelfTest {
         t.pasteboard = pb
         pv.canvas.scaleOverride = 1
         wc.openFiles([URL(fileURLWithPath: path)])
+        settle(wc)
         var got: TextOutcome<PageLinks>? = nil
         t.store.withLinks(0, priority: Int32(LEANPDF_PRIO_CURRENT)) { got = $0 }
         pump(limit: 60) { got != nil }
@@ -321,6 +322,7 @@ extension SelfTest {
         t.links.confirm(web)
         let up = t.links.dialog, said = pv.pill.history.count
         wc.openFiles([URL(fileURLWithPath: other)], dropped: false) // from Finder, which no dialog stops
+        settle(wc)
         let name = wc.pdf?.url.lastPathComponent ?? "none", gone = t.links.dialog == nil
         check(name == "links-other.pdf" && gone, "another document: \(name) is open, the dialog is gone: \(gone)")
         up?.button("Open in Browser")?.performClick(nil)

@@ -1444,11 +1444,146 @@ expect errors = 0
 link 1 1
 expect page = 4
 measure
+stall 8000 render 1000
+open $IN/latin.pdf
+expect errors > 0
+expect pills ~ cannot render: the document took too long (no answer within 1 s; its worker was stopped)
+stall off
+open $IN/two.pdf
+expect errors = 0
 EOF
 run_session cw "$work/cw.txt"
 if grep -q '^session: worker ' "$work/out-cw/stderr.log"; then echo "  $(grep '^session: worker ' "$work/out-cw/stderr.log")"
 else echo "FAIL: 12.2c: no worker" >&2; fail=1; fi
-skip_case "12.2c worker (stalled render)" "the Tk test hook for a stalled render has no native counterpart; the core's deadline is the C API's (SRC/NATIVE/macos/tests)"
+fi
+
+# 29.12b (Tk 29.9, 29.10): opening and saving run in the background. While the worker stalls the
+# window goes on, the open or save ends at the deadline with a message, and nothing is lost. `block` is
+# the longest time the main thread did not come back to its run loop; the stalls are far above its bound.
+if wanted "29.12b open"; then
+case_begin "29.12b opening"
+cat > "$work/c2912o.txt" <<'EOF'
+fixture text3 $OUT/a.pdf
+fixture text3 $OUT/b.pdf
+fixture text3 $OUT/c.pdf
+open $OUT/a.pdf
+stall 8000 docFacts 2000
+watch on
+open-start $OUT/b.pdf
+expect last_ms < 250
+sleep 400
+expect opening = b.pdf
+expect activity = opening b.pdf...
+expect doc = a.pdf
+async on
+cmd lastPage
+expect page = 3
+cmd addNote
+expect marks = 0
+expect pill = opening b.pdf: please wait until it has finished
+async off
+wait
+watch off
+expect block < 1000
+expect error = cannot open: the document took too long (no answer within 2 s; its worker was stopped)
+expect doc = a.pdf
+expect activity = none
+note kept
+expect marks = 1
+key cmd+z
+key cmd+z
+expect marks = 0
+stall 3000 openDoc 20000
+open-start $OUT/b.pdf
+sleep 300
+stall off
+open $OUT/c.pdf
+expect doc = c.pdf
+sleep 3500
+expect doc = c.pdf
+expect opening = none
+EOF
+run_session c2912o "$work/c2912o.txt"
+fi
+
+if wanted "29.12b sav"; then
+case_begin "29.12b saving"
+cat > "$work/c2912s.txt" <<'EOF'
+fixture text3 $OUT/s.pdf
+copy-file $OUT/s.pdf $OUT/orig.pdf
+stall 8000 saveBuild 2000
+open $OUT/s.pdf
+note first
+remember size0 size:$OUT/s.pdf
+watch on
+async on
+key cmd+s
+expect last_ms < 250
+expect busy ~ saving to
+cmd lastPage
+expect page = 3
+key cmd+s
+expect pill ~ s.pdf: please wait until it has finished
+cmd addNote
+expect marks = 1
+close
+expect closed = 0
+quit
+expect quit = 0
+async off
+wait
+watch off
+expect block < 1000
+expect pill = cannot save to s.pdf: the document took too long (no answer within 2 s; its worker was stopped)
+expect size:$OUT/s.pdf = @size0
+expect asked-count = 0
+expect dirty = 1
+expect marks = 1
+answer dontsave
+stall 8000 strictCheck 2000
+open $OUT/s.pdf
+note second
+watch on
+key cmd+s
+watch off
+expect block < 1000
+expect pill = cannot save to s.pdf: checking the saved file took too long
+expect size:$OUT/s.pdf = @size0
+expect dirty = 1
+answer dontsave
+stall 1500 saveBuild 20000
+open $OUT/s.pdf
+note one
+answer overwrite
+watch on
+async on
+key cmd+s
+sleep 300
+cmd nextPage
+async off
+wait
+watch off
+expect block < 1000
+expect saved = 1
+expect page = 2
+note two
+key cmd+s
+expect saved = 2
+expect dirty = 0
+prefix $OUT/orig.pdf $OUT/s.pdf
+answer save
+note three
+close
+expect closed = 1
+stall off
+open $OUT/s.pdf
+expect saved = 3
+EOF
+run_session c2912s "$work/c2912s.txt"
+[ -f "$work/out-c2912s/s.pdf" ] && qpdf_check "$work/out-c2912s/s.pdf"
+for f in "$work/out-c2912s"/.*.tmp; do
+  if [ -e "$f" ]; then echo "FAIL: 29.12b saving: a temporary file is left: $f" >&2; fail=1; fi
+done
 fi
 
 # Not applicable to the native app (SRC/DOC/macos-smoke.md says why).

@@ -74,6 +74,29 @@ enum Core {
         return leanpdf_rat(num: Int64(min(max(v, -limit), limit)), den: 64)
     }
 
+    /// Where documents and marks stores are released (task 29.12b): the last release of a document
+    /// waits for its worker's end (at most 2 s), so it never runs on the main thread. Concurrent: one
+    /// that waits holds up no other.
+    static let releases = DispatchQueue(label: "org.leanpdf.release", qos: .userInitiated, attributes: .concurrent)
+
+    /// Drops the caller's reference to a document, off the main thread.
+    static func releaseLater(document h: OpaquePointer) {
+        let bits = UInt(bitPattern: h)
+        releases.async {
+            leanpdf_thread_enter()
+            leanpdf_doc_release(OpaquePointer(bitPattern: bits))
+        }
+    }
+
+    /// Drops the caller's reference to a marks store (which holds its document), off the main thread.
+    static func releaseLater(marks h: OpaquePointer) {
+        let bits = UInt(bitPattern: h)
+        releases.async {
+            leanpdf_thread_enter()
+            leanpdf_marks_release(OpaquePointer(bitPattern: bits))
+        }
+    }
+
     /// Milliseconds since an arbitrary origin (monotonic).
     static func nowMs() -> Double {
         Double(DispatchTime.now().uptimeNanoseconds) / 1e6

@@ -702,11 +702,8 @@ leanpdf_request_id leanpdf_marks_save_build_async(leanpdf_marks *m, const uint8_
 }
 
 int leanpdf_marks_disk_state(leanpdf_marks *m, const uint8_t *disk, size_t len) {
-    lock(m);
-    uint8_t r = leanpdf_marks_lean_disk_state(h_arg(m), mk_bytes(disk, disk ? len : 0),
-                                              disk != NULL);
-    unlock(m);
-    return r;
+    leanpdf_thread_enter();
+    return leanpdf_marks_lean_disk_state(snapshot(m), mk_bytes(disk, disk ? len : 0), disk != NULL);
 }
 
 int leanpdf_marks_save_route(int dirty, int library, int in_memory, int confirmed) {
@@ -772,10 +769,9 @@ void leanpdf_free_marks_bytes(leanpdf_marks_bytes *b) {
 int leanpdf_marks_xfdf_export(leanpdf_marks *m, const char *href, const char *date,
                               size_t max_output, leanpdf_marks_bytes *out, char **error) {
     memset(out, 0, sizeof *out);
-    lock(m);
-    lean_object *io = leanpdf_marks_lean_xfdf_export(h_arg(m), mk_str(href), mk_str(date),
+    leanpdf_thread_enter();
+    lean_object *io = leanpdf_marks_lean_xfdf_export(snapshot(m), mk_str(href), mk_str(date),
                                                      max_output);
-    unlock(m);
     if (!lean_io_result_is_ok(io)) {
         set_error(error, io_error_of(io));
         lean_dec(io);
@@ -811,8 +807,23 @@ void leanpdf_free_xfdf_import(leanpdf_xfdf_import *r) {
 int leanpdf_marks_xfdf_import(leanpdf_marks *m, const uint8_t *bytes, size_t len,
                               leanpdf_xfdf_import *out, char **error) {
     memset(out, 0, sizeof *out);
+    leanpdf_thread_enter();
+    /* Read without the lock (task 29.12b), so that a GUI thread that asks for the marks meanwhile does
+       not wait. A store changed in the meantime is imported into again, now under the lock: no edit is
+       lost. `base` is held, so a new handle cannot have its address. */
+    lean_object *base = snapshot(m);
+    lean_object *data = mk_bytes(bytes, bytes ? len : 0);
+    lean_inc(base);
+    lean_inc(data);
+    lean_object *r = leanpdf_marks_lean_xfdf_import(base, data);
     lock(m);
-    lean_object *r = leanpdf_marks_lean_xfdf_import(h_arg(m), mk_bytes(bytes, bytes ? len : 0));
+    if (m->handle != base) {
+        lean_dec(r);
+        lean_inc(data);
+        r = leanpdf_marks_lean_xfdf_import(h_arg(m), data);
+    }
+    lean_dec(data);
+    lean_dec(base);
     if (lean_obj_tag(r) == 0) {
         unlock(m);
         set_error(error, dup_lean_string(lean_ctor_get(r, 0)));
@@ -821,6 +832,7 @@ int leanpdf_marks_xfdf_import(leanpdf_marks *m, const uint8_t *bytes, size_t len
     }
     lean_object *v = lean_ctor_get(r, 0);
     lean_object *h = lean_ctor_get(v, 0);
+    lean_mark_mt(r); /* `r` is read and dropped below, while another thread may use the store */
     lean_inc(h);
     lean_dec(m->handle);
     m->handle = h;

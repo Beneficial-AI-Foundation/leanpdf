@@ -136,7 +136,8 @@ struct ViewAnchor {
 final class PageViewController: NSViewController {
     let scrollView = PageScrollView()
     let canvas = PageCanvasView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
-    let emptyLabel = NSTextField(labelWithString: "Open a PDF with File > Open… (⌘O)")
+    static let emptyText = "Open a PDF with File > Open… (⌘O)"
+    let emptyLabel = NSTextField(labelWithString: PageViewController.emptyText)
     /// The scroll view's content view.
     let clipView = CenteringClipView()
     /// The page area's width and left inset (the sidebar over it) at the last layout.
@@ -170,6 +171,62 @@ final class PageViewController: NSViewController {
     let text = TextController()
     /// Marks: the tools, highlights and notes, free text and drawings, the bubble (task 11.3e1).
     let marks = MarksController()
+
+    // MARK: what has to wait (task 29.12b)
+
+    /// The save, export or import that runs, e.g. `saving to a.pdf` (SaveController.busy): the document
+    /// can be looked at, everything else waits (the Tk viewer's State.busy).
+    var saving: String? {
+        didSet { if saving != oldValue { activityChanged() } }
+    }
+    /// The open that runs, e.g. `opening b.pdf`: the document shown stays usable, but its marks cannot
+    /// be changed, since they would go with it.
+    var opening: String? {
+        didSet { if opening != oldValue { activityChanged() } }
+    }
+    /// How long a save or an open may take before the window says so, in seconds (Tk: 100 ms).
+    static let activityDelay: TimeInterval = 0.1
+    /// The save or open the window tells of now (nil: none, or not for `activityDelay` yet).
+    private(set) var activity: String?
+    private var activityTurn = 0
+
+    private func activityChanged() {
+        activityTurn += 1
+        let turn = activityTurn
+        guard let what = saving ?? opening else {
+            tell(nil)
+            marks.waitIsOver()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.activityDelay) { [weak self] in
+            guard let self, self.activityTurn == turn else { return }
+            self.tell("\(what)...")
+        }
+    }
+
+    private func tell(_ what: String?) {
+        guard activity != what else { return }
+        activity = what
+        pill.activity = what
+        emptyLabel.stringValue = what ?? Self.emptyText
+        onViewChange?()
+    }
+
+    /// Whether marks cannot be changed now, because of a save or an open; the pill then says why. The
+    /// store itself refuses too (MarksModel.held).
+    func refusesEdit() -> Bool { refuses(saving ?? opening) }
+
+    /// Whether only looking at the document is possible now, because of a save; the pill then says why.
+    func refusesUse() -> Bool { refuses(saving) }
+
+    private func refuses(_ what: String?) -> Bool {
+        guard let what else { return false }
+        pill.show(Self.waitText(what))
+        return true
+    }
+
+    /// What a command that has to wait for `what` is told (Viewer.busyText).
+    static func waitText(_ what: String) -> String { "\(what): please wait until it has finished" }
 
     init(frame: NSRect = NSRect(x: 0, y: 0, width: 800, height: 900)) {
         initialFrame = frame
