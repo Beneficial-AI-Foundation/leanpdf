@@ -179,8 +179,8 @@ viewer's selection), pixel accuracy of `renderPage` (compared with MuPDF in CI),
   counted steps for a page of `W × H` pixels (`renderStepFactor` 128, `renderStepFloor` 2²⁰). Decoding and
   converting the images of a page, all together, may take `maxImageWork` = 2³¹ units; a unit is about 10 ns on
   the Mac it was fitted on. When either is spent the page stops there: `renderPage` answers
-  `limitExceeded .renderWork`, `renderPagePartial` the part that was painted. The error's sentence speaks of
-  "128 steps for each pixel" in both cases; for images that number does not apply. Proved: a page returned as
+  `limitExceeded .renderWork`, `renderPagePartial` the part that was painted. The error's sentence is
+  the same in both cases. Proved: a page returned as
   complete counted at most its steps, and the images of a page are charged at most `maxImageWork`. Not
   proved: how much time that is. Inside both allowances a hostile page took up to about 24 s for its images
   on that Mac ([render-work-calibration.md](render-work-calibration.md)). A legitimate page that is

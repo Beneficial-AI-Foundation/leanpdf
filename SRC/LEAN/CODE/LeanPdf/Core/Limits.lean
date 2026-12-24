@@ -4,7 +4,7 @@ import LeanPdf.Core.Error
 # Resource limits (Plan.md §4 S3, §10)
 
 The explicit limits `L` that bound the core's work. Every layer takes a `Limits` value. The
-limits fall into two classes.
+limits fall into three classes.
 
 * **Exceeding one is an error.** Twelve limits are checked by a layer that then answers with
   `Error.limitExceeded`: `maxInputBytes` (`.inputBytes`), `maxDecodedStreamBytes`
@@ -12,10 +12,11 @@ limits fall into two classes.
   (`.imagePixels`), `maxObjectDepth` (`.objectDepth`), `maxObjects` (`.objects`),
   `maxRevisions` (`.revisions`), `maxFilters` (`.filters`), `maxFontGlyphs` and
   `maxCFFGlyphs` (both `.fontGlyphs`), `maxFontSubrs` (`.fontSubrs`) and `maxFontDicts`
-  (`.fontDicts`). The render work allowance (`renderStepFactor`, `renderStepFloor`) and the image
-  work allowance (`maxImageWork`) stop a page or a tile, which is kept and marked incomplete
-  (`.renderWork`). Whether the whole operation then fails is up to its caller: for example
+  (`.fontDicts`). Whether the whole operation then fails is up to its caller: for example
   the open tries repair after an error that is not final (`Error.isFinal`).
+* **Spending an allowance stops a page or a tile**, which is kept and marked incomplete
+  (`.renderWork`): the render work allowance (`renderStepFactor`, `renderStepFloor`) and the image
+  work allowance (`maxImageWork`).
 * **Exceeding one degrades, with no error.** A warning and a truncation or a skip
   (`maxOpsPerPage`, `maxXObjectDepth`, `maxFormsPerPage`, `maxGStateDepth`,
   `maxMarkedDepth`); a best-effort stop (`maxRepairFailures`); rejected glyphs (`glyphFuel`,
@@ -209,8 +210,9 @@ Also the most a call's object-stream window may hold (task 13.53,
   share is not kept, so the cache holds at most this many bytes (`Core.Doc.Doc.objs_held_le`);
   such a container is decoded again once per call into the call's window (task 13.53; in the
   viewer paths every container that decodes fits its window share, task 13.57; the writer's
-  plain fetch decodes one over that share again at every fetch). A pure memory knob: it never changes a result, so no
-  `LimitKind` corresponds to it. Default 64 MiB: every corpus container is kept; the most any
+  plain fetch decodes one over that share again at every fetch). For the cache it is a memory knob
+  that never changes a result, so no `LimitKind` corresponds to it. The repair pass also uses it as
+  its decode budget (`Repair.r6Budget`): there a smaller value can leave objects unrecovered. Default 64 MiB: every corpus container is kept; the most any
   corpus file needs under the equal share is 1,827,600 bytes (48 containers, the largest charged
   38,075 bytes; 280,198 decoded bytes, 837,766 charged, in all), a 36-fold margin. -/
   maxCachedObjStmBytes : Nat := 64 <<< 20
@@ -221,7 +223,7 @@ Also the most a call's object-stream window may hold (task 13.53,
   and JBIG2 count while they decode, and stop). An image that does not fit is **refused**: the
   page, or a tile that shows the image, stops there and is marked incomplete, as when the render
   work allowance is spent (`renderStepFactor`), and `limitExceeded .renderWork` is the error.
-  Default 2³¹, about 21 s of hostile data and less for ordinary images. The charges and the
+  Default 2³¹: the worst hostile page measured took about 24 s; ordinary images take less. The charges and the
   measurements are in `SRC/DOC/render-work-calibration.md`. -/
   maxImageWork : Nat := 1 <<< 31
   deriving Repr, Inhabited

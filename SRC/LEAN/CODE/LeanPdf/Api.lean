@@ -145,8 +145,7 @@ def limitFact (k : LimitKind) : String :=
   | .fontDicts =>
     s!"has an embedded font made of more parts than the limit of {groupDigits l.maxFontDicts}"
   | .renderWork =>
-    s!"needs more drawing work on one page than the limit of {groupDigits l.renderStepFactor} \
-      steps for each pixel"
+    "needs more work for the drawing or the images of one page than the limits allow"
 
 /-- The technical detail of an error at byte `off`: `at byte OFF: WHAT` (`at byte OFF` when
 `what` is empty). -/
@@ -228,7 +227,7 @@ def allLimitKinds (_ : Unit) : List LimitKind :=
 #guard pdfMessage (.limitExceeded .fontDicts) ==
   "The document has an embedded font made of more parts than the limit of 256."
 #guard pdfMessage (.limitExceeded .renderWork) ==
-  "The document needs more drawing work on one page than the limit of 128 steps for each pixel."
+  "The document needs more work for the drawing or the images of one page than the limits allow."
 #guard pdfMessage (.malformed 12 "expected obj") == "The document is damaged (at byte 12: expected obj)."
 #guard pdfMessage (.malformed 0 "") == "The document is damaged (at byte 0)."
 #guard pdfMessage (.unsupported "JBIG2") ==

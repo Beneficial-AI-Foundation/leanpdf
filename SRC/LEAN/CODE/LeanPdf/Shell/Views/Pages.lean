@@ -13,7 +13,7 @@ without parsing the file a second time, since the inspector's `LeanPdf.parseWith
 `Open.Session.open`), so the walk's object-stream and `/Length` decodes are charged to the
 same budget as the open; with enough budget left the document is `Core.Doc.ofOpen`'s
 (`Core.Doc.ofSession_eq`). Not charged: the navigation walks of `Core.Doc.Nav` (page labels,
-links, outline), which fetch with the unbudgeted `OpenDoc.getObject` (each fetch bounded by
+links, outline), which fetch with the unbudgeted `Doc.getObjectV` (each fetch bounded by
 `Open.getObject_work`).
 
 ## `pages`
