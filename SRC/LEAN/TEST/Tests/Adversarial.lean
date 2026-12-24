@@ -63,8 +63,9 @@ of the scaling suite (`SRC/LEAN/TEST/Tests/Scaling.lean`): page-tree kids, revis
 `/Dests` and `/Names /Dests` destinations, object-stream annotations, a flat outline, distinct
 fonts, and unclosed brackets in content streams (13.29), 4,097 annotations alternating between
 two over-share object streams (13.53), eight object streams over their window share (13.57,
-`objstm-overshare.pdf`), and number tokens longer than the
-255-byte cap (13.61; 302 bytes in the page dictionary and in a content stream, and 4,000,002
+`objstm-overshare.pdf`), two JPEG images whose first component is coded again and again (29.18: 256 complete scans;
+1,000 scans without data over 2^28 declared pixels with a restart interval of one MCU), and number
+tokens longer than the 255-byte cap (13.61; 302 bytes in the page dictionary and in a content stream, and 4,000,002
 bytes in a content stream). They skip the per-object entry points above and run, through the
 public API, the stages
 * `open`: `Api.openBytes` (summary: pages, repaired);
@@ -128,6 +129,12 @@ much faster than the suite's single one (old branch, `objstm-overshare.pdf` text
 | `long-number-box.pdf` | open <4/2000 |
 | `long-number-content.pdf` | open <4/2000 · interpret <4/2000 · text <4/2000 · render <4/2000 |
 | `long-number-huge.pdf` | open <4/2000 · interpret 7.1/2000 · text 3.8/2000 · render 5.3/2000 |
+| `jpeg-repeated-scans.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.2/2000 · render 277.2/2000 |
+| `jpeg-empty-scans.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.2/2000 · render 172.7/2000 |
+
+The two `jpeg-*.pdf` rows were measured by task 29.18 (2026-12-24, 18-core arm64 Mac, wall clock,
+load falling from 10 to 7, minimum of three processes). Before that task the inspector took 28 s
+and 72 s of processor time to render them (one run each).
 
 The sizes are those of the old branch's task 13.38: 30,000 lookups, names, fonts and pages, and
 4,096 links (the `Core.Annot.maxAnnots` a page is read for).
@@ -850,6 +857,16 @@ def longFiles : List (String × List StageRow) := [
     ("long-number-huge.pdf",
       [⟨"open", .okEq "pages=1 repaired=false", 2000⟩,
        ⟨"interpret", .okEq "pages=1 forms=0 ops=6 items=0 warnings=3 truncated=false", 2000⟩,
+       ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
+       ⟨"render", .okEq "pages=1", 2000⟩]),
+    ("jpeg-repeated-scans.pdf",
+      [⟨"open", .okEq "pages=1 repaired=false", 2000⟩,
+       ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
+       ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
+       ⟨"render", .okEq "pages=1", 2000⟩]),
+    ("jpeg-empty-scans.pdf",
+      [⟨"open", .okEq "pages=1 repaired=false", 2000⟩,
+       ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
        ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
        ⟨"render", .okEq "pages=1", 2000⟩])]
 

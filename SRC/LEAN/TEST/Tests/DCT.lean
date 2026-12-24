@@ -29,6 +29,12 @@ Plan.md §3 (quarantine zone, revalidation), §6 Phase 7. Checks `LeanPdf.Quaran
   before its frame, the `maxImagePixels` limit; a JPEG cut in the middle of its entropy
   data still decodes (zero bits, like libjpeg); 2000 single-byte corruptions and 300
   truncations of the fixtures each either fail or keep the size law;
+* **bounded scans** (task 29.18): 300 repeats of a decoded component's scan are stepped over
+  (the same image as without them, three scans counted); a scan that also holds a new component
+  is decoded; an image of 16384 × 16384 pixels with a restart interval of one MCU and 1000 scans
+  without data decodes three; a scan without data leaves the MCU walk after one row (timed, 30 ms);
+  after intervals without data (three whole MCU rows) the next `RSTn`
+  resumes decoding, and what follows the last interval stays grey;
 * **wiring**: `Image.decodeDCT` re-validates against the image dictionary (component
   mismatch → error; a missing `/ColorSpace` from the JPEG; `/Decode [1 0 …]` inverts), and
   a `/DCTDecode` XObject decodes through `loadImages` (a broken one is the placeholder);
@@ -239,6 +245,108 @@ def hugeCut (b : ByteArray) (w h : Nat) : ByteArray :=
   let sos := (findMarker b 0xDA).getD 0
   b.extract 0 (sos + 200)
 
+/-- A JPEG segment: marker `m` and its body. -/
+def seg (m : Nat) (body : List Nat) : List Nat :=
+  [0xFF, m, (body.length + 2) / 256, (body.length + 2) % 256] ++ body
+
+/-- The headers of a baseline JPEG of `w × h` pixels with `nc` unsubsampled components (ids 1 …):
+quantisation steps 8; DC codes `0` (difference 0) and `10` (three more bits), AC code `0` (end of
+block), so a grey block takes two zero bits; restart interval `ri` (`0`: none). -/
+def flatHead (w h nc ri : Nat) : List Nat :=
+  [0xFF, 0xD8] ++ seg 0xDB (0 :: List.replicate 64 8) ++
+  seg 0xC0 ([8, h / 256, h % 256, w / 256, w % 256, nc] ++
+    ((List.range nc).map fun i => [i + 1, 0x11, 0]).flatten) ++
+  seg 0xC4 ([0x00, 1, 1] ++ List.replicate 14 0 ++ [0, 3]) ++
+  seg 0xC4 ([0x10, 1] ++ List.replicate 15 0 ++ [0]) ++
+  (if ri = 0 then [] else seg 0xDD [ri / 256, ri % 256])
+
+/-- The header of a scan of the components `ids`. -/
+def flatSOS (ids : List Nat) : List Nat :=
+  seg 0xDA ([ids.length] ++ (ids.map fun i => [i, 0]).flatten ++ [0, 63, 0])
+
+/-- A list of byte values as bytes. -/
+def ofNats (l : List Nat) : ByteArray := ByteArray.mk (l.map UInt8.ofNat).toArray
+
+/-- A three-component JPEG of `w × h` pixels whose first component comes in `n` scans without
+data, the others in one each; restart interval `ri`. -/
+def emptyScans (w h n ri : Nat) : ByteArray :=
+  ofNats (flatHead w h 3 ri ++ (List.replicate n (flatSOS [1])).flatten ++ flatSOS [2] ++
+    flatSOS [3] ++ [0xFF, 0xD9])
+
+/-- A gray JPEG of 64 × 64 pixels, restart interval 4 (half a block row): interval `k < has.length`
+holds data exactly when `has[k]`, a difference of 7 and four equal blocks (level 135). -/
+def gappy (has : List Bool) : ByteArray :=
+  let rst := fun (k : Nat) => if k = 0 then [] else [0xFF, 0xD0 + (k - 1) % 8]
+  ofNats (flatHead 64 64 1 4 ++ flatSOS [1] ++
+    ((List.range has.length).map fun k =>
+      rst k ++ (if has.getD k false then [0xB8, 0x0F] else [])).flatten ++ [0xFF, 0xD9])
+
+/-- The expected samples of `gappy has`. -/
+def gappyRef (has : List Bool) : ByteArray :=
+  ByteArray.mk ((Array.range 4096).map fun i =>
+    if has.getD ((i / 64 / 8 * 8 + i % 64 / 8) / 4) false then 135 else 128)
+
+/-- Scans counted by the decoder (`none`: an error). -/
+def scansOf (b : ByteArray) (scale : Nat := 0) : Option Nat :=
+  match DCT.decodePlanes {} b scale with
+  | .ok st => some st.scans
+  | .error _ => none
+
+/-- Task 29.18: the bounds on sequential scans. Returns the number of failures. -/
+def runScans (dir : System.FilePath) : IO Nat := do
+  let mut failures := 0
+  let scans ← IO.FS.readBinFile (dir / "scans.jpg")
+  let at_ := (List.range (scans.size - 1)).filter fun i =>
+    scans.get! i == 0xFF && scans.get! (i + 1) == 0xDA
+  let s0 := at_.getD 0 0
+  -- The first scan ends at the next table segment.
+  let e0 := ((List.range scans.size).find? fun i =>
+    s0 + 10 < i && scans.get! i == 0xFF && scans.get! (i + 1) != 0).getD 0
+  let one := scans.extract s0 e0
+  let mut many := scans.extract 0 e0
+  for _ in [0:300] do many := many ++ one
+  many := many ++ scans.extract e0 scans.size
+  match DCT.decode {} none scans, DCT.decode {} none many with
+  | .ok a, .ok b =>
+    if (diff a.data b.data).1 != 0 then
+      failures := failures + 1; IO.println "  FAIL dct: repeated scans change the image"
+  | _, _ => failures := failures + 1; IO.println "  FAIL dct: repeated scans do not decode"
+  let mixed := ofNats (flatHead 64 64 3 0 ++ flatSOS [1] ++ [0] ++ flatSOS [1] ++ [0] ++
+    flatSOS [1, 2, 3] ++ [0, 0] ++ [0xFF, 0xD9])
+  for (what, got, want) in
+      [("repeated scans", scansOf many, 3), ("a scan with a new component", scansOf mixed, 2),
+       ("empty scans of a maximal image", scansOf (emptyScans 16384 16384 1000 1) 3, 3)] do
+    if got != some want then
+      failures := failures + 1
+      IO.println s!"  FAIL dct: {what}: {got} scans decoded, expected {want}"
+  -- The walk over the MCUs ends with the data: 2048 × 2048 of them, none coded. Walking them all
+  -- took about 0.2 s; now one row, under 0.1 ms.
+  let mut best := 0
+  let mut stopped := true
+  for i in [0:5] do
+    let input ← IO.mkRef (ofNats [0xFF, 0xD9])
+    let t0 ← IO.monoNanosNow
+    let (_, p) := DCT.decodeScan (← input.get) #[{ (default : DCT.SComp) with h := 1, v := 1 }] 2048 2048 1 0 ByteArray.empty
+    if p != 0 then stopped := false
+    let t := (← IO.monoNanosNow) - t0
+    best := if i = 0 then t else min best t
+  IO.println s!"  dct: scan of 2048 x 2048 MCUs without data left in {best / 1000} us"
+  if best > 30000000 || !stopped then
+    failures := failures + 1; IO.println "  FAIL dct: the MCUs after the end of the data are walked"
+  let no := List.replicate 6 false
+  for (what, has) in
+      [("every interval", List.replicate 16 true), ("no data", []),
+       ("data after three empty rows", no ++ [true, false, false, false, false, true]),
+       ("cut after an interval", [true, true, false, true]),
+       ("empty intervals to the end", [true] ++ List.replicate 15 false)] do
+    match DCT.decode {} none (gappy has) with
+    | .ok img =>
+      let (n, _) := diff img.data (gappyRef has)
+      if n != 0 then
+        failures := failures + 1; IO.println s!"  FAIL dct: restarts, {what}: {n} samples differ"
+    | .error e => failures := failures + 1; IO.println s!"  FAIL dct: restarts, {what}: {repr e}"
+  return failures
+
 /-- Run the suite. -/
 def run : IO Nat := do
   let mut failures := 0
@@ -329,6 +437,8 @@ def run : IO Nat := do
     if img.w != 4096 || img.h != 4096 || img.data.get! (img.data.size - 1) != 128 then
       failures := failures + 1; report "truncated huge JPEG: size or grey tail"
   | .error e => failures := failures + 1; report s!"truncated huge JPEG: {repr e}"
+  -- 2c. Bounds on sequential scans.
+  failures := failures + (← runScans dir)
   -- 3. Corruptions and truncations keep the size law.
   let mut seed := 12345
   let mut viol := 0

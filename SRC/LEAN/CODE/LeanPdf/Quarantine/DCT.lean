@@ -44,9 +44,12 @@ ITU-T T.81 (ISO/IEC 10918-1), sequential and progressive DCT with Huffman coding
   motion-JPEG rule; progressive frames do not). A marker or the end of the data inside a
   scan reads as zero bits (libjpeg: "premature end of data segment"); once such padding
   bits were consumed, the rest of the restart interval is not decoded — in a sequential
-  scan those MCUs stay grey (128, libjpeg leaves their coefficients zero), and without
-  restart intervals the scan ends at once, so a truncated file claiming huge dimensions
-  costs no per-block work. A table segment (`DHT`, `DQT`, `DRI`, `APPn`, `COM`) cut by the
+  scan those MCUs keep what the planes held (grey, 128, unless an earlier scan painted them;
+  libjpeg leaves their coefficients zero). The scan ends at the next MCU row when nothing can
+  follow: without restart intervals at once, with them as soon as a restart finds no `RSTn`
+  where the reader stopped (a later `RSTn` still in the segment resumes decoding), so a
+  truncated file claiming huge dimensions costs no per-block work
+  (`Spec.DctScan.decodeScan_eq_full`: the same planes and position as the walk over every MCU). A table segment (`DHT`, `DQT`, `DRI`, `APPn`, `COM`) cut by the
   end of the data is read as libjpeg reads it (fake `EOI` bytes `FF D9 …`): if libjpeg
   accepts it, decoding ends there with what was decoded.
 * **Dequantisation, zig-zag, IDCT**: libjpeg's exact integer "islow" IDCT (`jidctint.c`,
@@ -84,9 +87,15 @@ coefficients the scaled IDCT reads keep their 16-bit value, the others one nonze
 
 `/Width · /Height ≤ Limits.maxImagePixels` (else `Error.limitExceeded .imagePixels`); the
 component planes (padded to whole MCUs) and the output buffer each hold at most
-`Limits.maxDecodedStreamBytes` bytes (else `.decodedStreamBytes`); in a sequential frame at
-most one scan per component is decoded (a scan after every component has been decoded ends
-decoding, like a sequential libjpeg stream); a progressive frame's coefficient store
+`Limits.maxDecodedStreamBytes` bytes (else `.decodedStreamBytes`); in a sequential frame a
+scan is decoded only if it holds a component that no earlier scan held, so at most as many scans
+as components, four (`Spec.DctScan.decodePlanes_scans`), and decoding ends once every
+component has been decoded; a scan of decoded components only is checked and stepped over
+(task 29.18). T.81 codes each component of a sequential frame in one scan; libjpeg-turbo
+decodes repeated ones without a warning and without a limit (its `djpeg -maxscans` is the
+caller's), which costs a pass over the image for a few bytes. A scan repeated with the same data
+changes nothing in either; with other data the first one counts here. A progressive frame's
+coefficient store
 (`CLay.bb` bytes per block: 2 bytes per coefficient at full size, 10 bytes per block at 1/8)
 holds at most `maxDecodedStreamBytes` bytes (all three checked at the frame header, before
 any scan, so a caller can retry cheaply at a smaller scale), and at most
@@ -791,20 +800,25 @@ def restart (d : ByteArray) (br : BR) : BR :=
 
 /-- **Decode a scan** from byte `pos`: `mcusX × mcusY` MCUs (a non-interleaved scan: blocks),
 each the blocks of every scan component in order, written into the plane buffer through the
-IDCT; restart every `ri` MCUs. Returns the buffer and the position where the reader stopped. -/
+IDCT; restart every `ri` MCUs. Returns the buffer and the position where the reader stopped.
+Stops at the next MCU row once no later MCU can change either: the data ran short and there is
+no restart interval, or a restart after that found no `RSTn` (`dead`): every later restart
+starts from the same position and finds the same (`Spec.DctScan.decodeScan_eq_full`). -/
 def decodeScan (d : ByteArray) (cs : Array SComp) (mcusX mcusY ri pos : Nat) (buf : ByteArray) :
     ByteArray × Nat := Id.run do
   let mut br : BR := { pos }
   let mut preds : Array Int := Array.replicate cs.size 0
   let mut buf := buf
   let mut m := 0
+  let mut dead := false
   for my in [0:mcusY] do
-    -- Out of data with no restart interval: every remaining MCU stays grey (time bound).
-    if br.short ∧ ri = 0 then break
+    -- Out of data for good: every remaining MCU keeps its samples (time bound).
+    if br.short ∧ (ri = 0 ∨ dead) then break
     for mx in [0:mcusX] do
       if 0 < ri ∧ 0 < m ∧ m % ri = 0 then
         let ins := br.short
         br := restart d br
+        dead := br.stop && ins
         if br.stop then br := { br with insuf := ins }
         preds := Array.replicate cs.size 0
       m := m + 1
@@ -1361,7 +1375,9 @@ def parseSOSProg (d : ByteArray) (f : Frame) (a len e : Nat) (st : St) : Except 
   return ({ st with coef, qlat, done, cbits, pbits, lastGood, scans := st.scans + 1 }, pos)
 
 /-- Parse a scan header body at `a` (length `len`) and decode the scan that follows the
-segment (at `e`); returns the new state and the position where decoding stopped. -/
+segment (at `e`); returns the new state and the position where decoding stopped. A scan whose
+components have all been decoded by earlier scans is not decoded (see the module doc's
+bounds): the marker loop then steps over its data. -/
 def parseSOS (d : ByteArray) (a len e : Nat) (st : St) : Except Error (St × Nat) := do
   let some f := st.frame | throw (bad a "SOS before SOF")
   let st := st.withStdHuff
@@ -1390,6 +1406,7 @@ def parseSOS (d : ByteArray) (a len e : Nat) (st : St) : Except Error (St × Nat
     else (f.mcusX, f.mcusY)
   if 1 < ns ∧ 10 < cs.foldl (fun n c => n + c.h * c.v) 0 then
     throw (bad a "too many blocks in an MCU")
+  if !(cs.any fun c => !st.done.getD c.idx true) then return (st, e)
   let (buf, pos) := decodeScan d cs mx my st.ri e st.buf
   let done := cs.foldl (fun dn c => dn.setIfInBounds c.idx true) st.done
   return ({ st with buf, done, scans := st.scans + 1 }, pos)
@@ -1401,7 +1418,8 @@ def St.complete (st : St) : Bool :=
   | some f => !f.prog && st.done.all id
   | none => false
 
-/-- Decode the scan of an `SOS` segment: sequential or progressive (at most `maxScans`). -/
+/-- Decode the scan of an `SOS` segment: sequential (at most four, `parseSOS`) or
+progressive (at most `maxScans`). -/
 def parseScan (d : ByteArray) (a len e : Nat) (st : St) : Except Error (St × Nat) :=
   match st.frame with
   | some f =>
