@@ -320,8 +320,13 @@ final class AttachmentsPanel: NSView, NSTableViewDataSource, NSTableViewDelegate
         }
     }
 
-    /// Save attachment as…: decodes first, then asks where (a sheet on the window).
+    /// Whether nothing can be saved now, because the document is being saved (the window says so).
+    var refuses: () -> Bool = { false }
+
+    /// Save attachment as…: decodes first, then asks where (a sheet on the window). Refused during a
+    /// save of the document (task 29.12b): the reopen after it would drop the request.
     func saveInteractive(_ i: Int) {
+        if refuses() { return }
         decode(i) { [weak self] data, error in
             guard let self, let data, let doc = self.document, self.rows.indices.contains(i) else {
                 if let error { self?.onStatus?(error) }

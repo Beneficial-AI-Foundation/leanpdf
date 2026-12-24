@@ -24,12 +24,19 @@ import UniformTypeIdentifiers
     var answers: [String] = []
     var saveURLs: [URL?] = []
     var openURLs: [URL?] = []
+    /// Takes the answer of the next `choose` later, instead of answering at once (task 29.12b).
+    var held: ((@escaping (String) -> Void) -> Void)?
     /// What was asked: title, message and button keys.
     private(set) var asked: [(title: String, message: String, keys: [String])] = []
 
     func choose(_ title: String, _ message: String, buttons: [DialogButton], dflt: String,
                 done: @escaping @MainActor (String) -> Void) {
         asked.append((title, message, buttons.map(\.key)))
+        if let h = held {
+            held = nil
+            h { done($0) }
+            return
+        }
         done(answers.isEmpty ? "cancel" : answers.removeFirst())
     }
 
@@ -66,17 +73,41 @@ import UniformTypeIdentifiers
         return true
     }
 
-    func reopenAfterSave(_ url: URL, keep: KeptView?) -> Bool {
-        guard let d = try? Document(url: url) else { return false }
-        if keep != nil { d.layers = pdf?.layers }
-        pdf = d
-        pages.show(d, keep: keep)
-        reopens += 1
-        return true
+    func reopenAfterSave(_ url: URL, keep: KeptView?, done: @escaping @MainActor (Bool) -> Void) {
+        _ = Document.open(url) { [weak self] r in
+            guard let self, case .success(let d)? = r else { done(false); return }
+            if keep != nil { d.layers = self.pdf?.layers }
+            self.pdf = d
+            self.pages.show(d, keep: keep)
+            self.reopens += 1
+            done(true)
+        }
     }
+
+    func dropOpening() {}
+    func questionsOver() {}
 }
 
 extension SelfTest {
+    /// Waits for the save, export or import that runs, if any (task 29.12b: in the background).
+    static func settle(_ s: SaveController) {
+        pump(limit: 120) { s.busy == nil && !s.asking }
+        check(s.busy == nil && !s.asking, "a save or XFDF command, or what followed a question, did not end: \(s.busy ?? "")")
+    }
+
+    /// Waits for the save and the open that run in a window, if any.
+    static func settle(_ wc: DocumentWindowController) {
+        settle(wc.saver)
+        pump(limit: 60) { wc.opening == nil }
+        check(wc.opening == nil, "an open did not end: \(wc.opening?.lastPathComponent ?? "")")
+    }
+
+    /// Opens `path` in the window without a question.
+    static func reopen(_ wc: DocumentWindowController, _ path: String) {
+        wc.reopenAfterSave(URL(fileURLWithPath: path), keep: nil) { _ in }
+        settle(wc)
+    }
+
     /// The mean colour of a canvas rectangle in a 2x snapshot of the scroll view.
     private static func meanColor(_ pv: PageViewController, _ r: CGRect) -> (r: CGFloat, g: CGFloat, b: CGFloat)? {
         guard r.minX.isFinite, r.minY.isFinite, r.maxX.isFinite, r.maxY.isFinite, abs(r.minX) < 1e6, abs(r.maxX) < 1e6,
@@ -103,7 +134,7 @@ extension SelfTest {
         return d as Data
     }
 
-    private static func fileBytes(_ path: String) -> Data { FileManager.default.contents(atPath: path) ?? Data() }
+    static func fileBytes(_ path: String) -> Data { FileManager.default.contents(atPath: path) ?? Data() }
 
     /// Waits for the preview of the store's current state and for the renders it asked for.
     private static func waitPreview(_ pv: PageViewController) {
@@ -180,6 +211,7 @@ extension SelfTest {
         var result: Bool? = nil
         dialogs.answers = ["cancel"]
         saver.save { result = $0 }
+        settle(saver)
         check(result == false && fileBytes(copy) == original && pv.marks.dirty,
               "Cancel at the first overwrite writes nothing")
         check(dialogs.asked.last?.title == "Save" && dialogs.asked.last?.keys == ["saveas", "cancel", "overwrite"],
@@ -191,6 +223,7 @@ extension SelfTest {
         dialogs.answers = ["overwrite"]
         result = nil
         saver.save { result = $0 }
+        settle(saver)
         let first = fileBytes(copy)
         check(result == true, "Save into the opened file")
         check(first.count > original.count && first.prefix(original.count) == original,
@@ -234,6 +267,7 @@ extension SelfTest {
                        anchor: Int32(LEANPDF_ANCHOR_POINT), point: notePt.map { CGPoint(x: $0.x + 20, y: $0.y) }, quads: [])
         result = nil
         saver.save { result = $0 }
+        settle(saver)
         let second = fileBytes(copy)
         check(result == true && dialogs.asked.count == asked, "the second Save asks nothing")
         check(second.count > first.count && second.prefix(first.count) == first, "the second save appends")
@@ -299,6 +333,7 @@ extension SelfTest {
         waitPreview(pv)
         result = nil
         saver.save { result = $0 }
+        settle(saver)
         let st4 = saver.lastStatus
         check(result == true && st4.contains("; note: the 1 deleted mark(s) are still in the file's earlier revision"),
               "Save after deleting a saved mark notes the retention: \(st4)")
@@ -312,11 +347,13 @@ extension SelfTest {
             saver.randomBytes = { _ in nil }
             result = nil
             saver.save { result = $0 }
+            settle(saver)
             saver.randomBytes = SaveController.secureRandom
             check(result == false && fileBytes(copy) == before && saver.lastStatus.contains("no fresh random bytes"),
                   "an encrypted file is not saved without fresh random bytes")
             result = nil
             saver.save { result = $0 }
+            settle(saver)
             check(result == true, "and is saved with them")
         }
 
@@ -334,6 +371,7 @@ extension SelfTest {
             dialogs.answers = ["cancel"]
             result = nil
             saver.save { result = $0 }
+            settle(saver)
             check(result == false && fileBytes(copy) == modified && dialogs.asked.last?.title == "File changed on disk"
                   && dialogs.asked.last?.keys == ["cancel", "saveas"],
                   "a file changed on disk is not overwritten (Cancel)")
@@ -343,6 +381,7 @@ extension SelfTest {
             dialogs.saveURLs = [URL(fileURLWithPath: other)]
             result = nil
             saver.save { result = $0 }
+            settle(saver)
             let o = fileBytes(other)
             check(result == true && o.count > opened.count && o.prefix(opened.count) == opened,
                   "Save As… after the change writes the document as opened, with the marks, to another file")
@@ -359,6 +398,7 @@ extension SelfTest {
             var go: Bool? = nil
             dialogs.answers = ["cancel"]
             saver.confirmDiscard("closing") { go = $0 }
+            settle(saver)
             check(go == false && pv.marks.dirty && saver.lastStatus == "closing cancelled: there are unsaved marks",
                   "Cancel keeps the window open")
             check(dialogs.asked.last?.title == "Unsaved marks" && dialogs.asked.last?.keys == ["dontsave", "cancel", "save"]
@@ -367,11 +407,13 @@ extension SelfTest {
             go = nil
             dialogs.answers = ["dontsave"]
             saver.confirmDiscard("quitting") { go = $0 }
+            settle(saver)
             check(go == true && fileBytes(cur) == disk, "Don't Save goes on and writes nothing")
             chmod(cur, 0o444)
             go = nil
             dialogs.answers = ["save"]
             saver.confirmDiscard("closing") { go = $0 }
+            settle(saver)
             check(go == false && fileBytes(cur) == disk && saver.lastStatus.hasSuffix("; closing cancelled"),
                   "a failed Save aborts the close: \(saver.lastStatus)")
             chmod(cur, 0o644)
@@ -379,6 +421,7 @@ extension SelfTest {
             let asked7 = dialogs.asked.count
             dialogs.answers = ["save"]
             saver.confirmDiscard("closing") { go = $0 }
+            settle(saver)
             check(go == true && !pv.marks.dirty && dialogs.asked.count == asked7 + 1,
                   "Save in the question saves without a second question and goes on")
         }
@@ -388,12 +431,14 @@ extension SelfTest {
         let xfdf = "\(sdir)/marks.xfdf"
         let exported = pv.marks.model?.state.mark_count ?? 0
         saver.exportXfdf(to: URL(fileURLWithPath: xfdf))
+        settle(saver)
         let x = String(decoding: fileBytes(xfdf), as: UTF8.self)
         check(x.contains("<xfdf") && saver.lastStatus == "exported \(exported) mark(s) to marks.xfdf",
               "XFDF export: \(saver.lastStatus)")
         let folder = "\(sdir)/folder.xfdf"
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         saver.exportXfdf(to: URL(fileURLWithPath: folder))
+        settle(saver)
         check(saver.lastStatus == "cannot export: folder.xfdf is a folder; choose a file name",
               "the export is refused onto a folder: \(saver.lastStatus)")
         let fresh = "\(sdir)/fresh.pdf"
@@ -405,18 +450,21 @@ extension SelfTest {
         let s0 = mf.state
         dialogs.openURLs = [URL(fileURLWithPath: xfdf)]
         saver.importXfdf()
+        settle(saver)
         let s1 = mf.state
         let added = Int(s1.mark_count) - Int(s0.mark_count)
         check(added > 0 && s1.dirty != 0 && s1.undo_depth == s0.undo_depth + 1,
               "XFDF import adds the marks as one undo step (\(added) added)")
         check(saver.lastStatus.hasPrefix("marks.xfdf: \(added) imported, "), "the import status: \(saver.lastStatus)")
         saver.importXfdf(from: URL(fileURLWithPath: xfdf))
+        settle(saver)
         check(mf.state.mark_count == s1.mark_count && saver.lastStatus.contains("0 imported, \(added) already present"),
               "a second import adds nothing: \(saver.lastStatus)")
         let bad = "\(sdir)/bad.xfdf"
         try? Data("<notxfdf/>".utf8).write(to: URL(fileURLWithPath: bad))
         let sb = mf.state
         saver.importXfdf(from: URL(fileURLWithPath: bad))
+        settle(saver)
         let sa = mf.state
         check(saver.lastStatus.hasPrefix("cannot import bad.xfdf:") && sa.mark_count == sb.mark_count
               && sa.undo_depth == sb.undo_depth && sa.pending == sb.pending,
@@ -425,6 +473,7 @@ extension SelfTest {
         check(mf.state.mark_count == s0.mark_count, "one undo removes the imported marks")
         dialogs.openURLs = []
         saver.importXfdf()
+        settle(saver)
         check(saver.lastStatus == "import cancelled", "a cancelled import panel")
         // Task 17.8: the export and the import are in the Files Touched log too.
         check(FilesTouched.entries.contains { $0.kind == .exported && SaveController.samePath($0.path, xfdf) }
@@ -533,14 +582,17 @@ extension SelfTest {
         // 1. The rules, through the one function.
         let said = pv.pill.history.count
         wc.openFiles([])
+        settle(wc)
         check(wc.pdf == nil && pv.pill.history.count == said, "drop, no files: nothing happens")
         wc.openFiles(urls([one]))
+        settle(wc)
         check(name() == "one.pdf" && dialogs.asked.isEmpty, "drop, a PDF: \(name()) is open")
         let d1 = wc.pdf
         /// The files are refused with `why` and the open document stays.
         func refused(_ what: String, _ files: [URL], _ why: String) {
             let was = wc.pdf, asked = dialogs.asked.count
             wc.openFiles(files)
+            settle(wc)
             let got = status(), same = wc.pdf === was && dialogs.asked.count == asked
             check(got == why && same, "drop, \(what): the status “\(got)”, expected “\(why)”; document kept, no question: \(same)")
         }
@@ -560,8 +612,10 @@ extension SelfTest {
         check(long.count == FileDrop.maxName, "drop: a name is shown with \(long.count) characters")
         check(wc.pdf === d1, "drop: the refused files left the document")
         wc.openFiles(urls([two]))
+        settle(wc)
         check(name() == "TWO.PDF", "drop, X.PDF: \(name()) is open")
         wc.openFiles(urls([notes, folder, one, two, three]))
+        settle(wc)
         check(name() == "one.pdf" && status() == "opened one.pdf; 4 other files ignored", "drop, several: \(name()), “\(status())”")
         check(recent == ["one.pdf", "TWO.PDF", "one.pdf"], "drop: the files opened are noted as recent: \(recent)")
         say("drop: the rules checked; “\(status())”")
@@ -576,7 +630,7 @@ extension SelfTest {
             check(op == want.rawValue && taken == (want != []), "drag, \(what): operation \(op), expected \(want.rawValue); taken \(taken)")
             if want != [] { check(badge == 1, "drag, \(what): the badge says \(badge)") }
             check(wc.pdf === was && dialogs.asked.count == asked, "drag, \(what): nothing is asked or loaded before the drop has returned")
-            mainQueueDone()
+            mainQueueDone(wc)
         }
         drag("two PDFs", [two, three], .copy)
         check(name() == "TWO.PDF" && status() == "opened TWO.PDF; 1 other file ignored", "drag, two PDFs: \(name()), “\(status())”")
@@ -589,15 +643,16 @@ extension SelfTest {
         let quiet = pv.pill.history.count
         drag("a PDF while a sheet is up", [one], [])
         wc.openFiles(urls([one]))
+        settle(wc)
         let late = TestDrag(files: [one])
         check(!window.performDragOperation(late), "drag: the drop itself is refused while a sheet is up")
-        mainQueueDone()
+        mainQueueDone(wc)
         check(name() == "TWO.PDF" && pv.pill.history.count == quiet, "drop while a sheet is up: \(name()) stays, no status")
         sheet = false
         // A sheet that comes up between the drop and the opening.
         check(window.performDragOperation(late), "drag: taken without a sheet")
         sheet = true
-        mainQueueDone()
+        mainQueueDone(wc)
         check(name() == "TWO.PDF", "drop: a sheet that came up before the opening refuses it")
         sheet = false
         late.release()
@@ -686,12 +741,13 @@ extension SelfTest {
     }
 
     /// Waits until the main queue has run what was put on it before this call (a drop opens its file
-    /// from there): a fixed time is too short on a busy machine, as CI showed.
-    private static func mainQueueDone() {
+    /// from there), and for the open or save that started: a fixed time is too short on a busy machine, as CI showed.
+    private static func mainQueueDone(_ wc: DocumentWindowController) {
         var done = false
         DispatchQueue.main.async { done = true }
         let ms = pump(limit: 10) { done }
         check(done, "the main queue did not get to its work in \(Int(ms)) ms")
+        settle(wc)
     }
 
     /// Close, Quit, File > Open, Save and Save As… while text is being typed in a free-text box (task 28.c4): the
@@ -705,6 +761,7 @@ extension SelfTest {
         var replies: [Bool] = []
         app.replyToQuit = { replies.append($0) }
         app.finishLaunch(wc)
+        settle(wc)
         /// Opens a text box, or a new note, and types `text` into it.
         func type(_ text: String, note: Bool) {
             if note {
@@ -722,13 +779,13 @@ extension SelfTest {
             let open = note ? "an open note" : "an open text box"
             func typed(_ what: String, _ verb: String, _ act: () -> Bool) {
                 dialogs.answers = ["dontsave"]
-                _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+                reopen(wc, file)
                 let clean = !mc.dirty, had = mc.model?.listAll().count ?? -1
                 type("typed, \(what)", note: note)
                 let asked = dialogs.asked.count
                 dialogs.answers = ["cancel"]
                 let waits = act()
-                mainQueueDone()
+                mainQueueDone(wc)
                 let new = dialogs.asked.count - asked
                 let q = dialogs.asked.last?.message ?? ""
                 let texts = mc.model?.listAll().map(\.text) ?? []
@@ -746,7 +803,7 @@ extension SelfTest {
                 return true
             }
             dialogs.answers = ["dontsave"]
-            _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+            reopen(wc, file)
             // Save and Save As… reopen the file: the text must be in it. With another unsaved mark, as
             // a document without changes has nothing to save.
             let copy = file + ".save.pdf", other = file + ".saveas.pdf"
@@ -756,7 +813,7 @@ extension SelfTest {
                 return
             }
             for (what, cmd, out) in [("Save", LEANPDF_CMD_SAVE, copy), ("Save As", LEANPDF_CMD_SAVE_AS, other)] {
-                _ = wc.reopenAfterSave(URL(fileURLWithPath: copy), keep: nil)
+                reopen(wc, copy)
                 let had = mc.model?.listAll().count ?? -1
                 _ = mc.model?.addNote(page: 0, color: Int32(LEANPDF_COLOR_YELLOW), text: "a note, \(what)",
                                       anchor: Int32(LEANPDF_ANCHOR_POINT), point: CGPoint(x: 100, y: 500), quads: [])
@@ -765,30 +822,30 @@ extension SelfTest {
                 dialogs.answers = ["overwrite"]
                 dialogs.saveURLs = [URL(fileURLWithPath: other)]
                 let ran = wc.run(Commands.id(cmd))
-                mainQueueDone()
+                mainQueueDone(wc)
                 let saved = marks(in: out), texts = mc.model?.listAll().map(\.text) ?? []
                 check(ran && saved == had + 2 && texts.contains("typed, \(what)"),
                       "\(what) with \(open): ran \(ran), \(saved) marks in the file, expected \(had + 2); shown \(texts)")
             }
             // The export of annotations, then a cancelled Save, which leaves a note open for reading.
-            _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+            reopen(wc, file)
             let xfdf = file + ".typed.xfdf"
             try? FileManager.default.removeItem(atPath: xfdf)
             type("typed, Export", note: note)
             wc.updateChrome()
             dialogs.saveURLs = [URL(fileURLWithPath: xfdf)]
             let ran = wc.run(Commands.id(LEANPDF_CMD_EXPORT_XFDF))
-            mainQueueDone()
+            mainQueueDone(wc)
             let xml = (try? String(contentsOfFile: xfdf, encoding: .utf8)) ?? ""
             check(ran && xml.contains("typed, Export"), "Export with \(open): ran \(ran), the text is not in the file (\(xml.count) characters)")
             if note {
                 dialogs.answers = ["dontsave"]
-                _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+                reopen(wc, file)
                 type("typed, cancelled", note: true)
                 wc.updateChrome()
                 dialogs.answers = ["cancel"]
                 _ = wc.run(Commands.id(LEANPDF_CMD_SAVE))
-                mainQueueDone()
+                mainQueueDone(wc)
                 let texts = mc.model?.listAll().map(\.text) ?? []
                 check(mc.noteOpen != nil && !mc.noteEditing && texts.contains("typed, cancelled"),
                       "Save with an open note, Cancel: open \(mc.noteOpen != nil), editing \(mc.noteEditing), the marks are \(texts)")
@@ -796,7 +853,7 @@ extension SelfTest {
         }
         dialogs.answers = []
         dialogs.saveURLs = []
-        _ = wc.reopenAfterSave(URL(fileURLWithPath: file), keep: nil)
+        reopen(wc, file)
         say("close: Close, Quit, File > Open, Save, Save As and Export take the text of an open text box or note")
     }
 
@@ -817,30 +874,39 @@ extension SelfTest {
         var shown = 0
         app.present = { _ in shown += 1 }
         app.application(NSApp, open: urls([notes, two]))
+        settle(wc)
         check(name() == "one.pdf" && shown == 0, "Dock, before the launch has finished: \(name()) is open, nothing shown")
         app.finishLaunch(wc)
+        settle(wc)
         check(name() == "TWO.PDF" && status() == "opened TWO.PDF; 1 other file ignored", "Dock, at the end of the launch: \(name()), “\(status())”")
         let was = wc.pdf, asked = dialogs.asked.count
         app.application(NSApp, open: urls([two]))
+        settle(wc)
         check(wc.pdf === was && shown == 1, "Dock, the open file: not opened again, the window comes to the front (\(shown))")
         app.application(NSApp, open: urls([folder]))
+        settle(wc)
         check(wc.pdf === was && status() == "cannot open folder.pdf: it is a folder", "Dock, a folder: “\(status())”")
         app.application(NSApp, open: [])
+        settle(wc)
         check(wc.pdf === was && dialogs.asked.count == asked && shown == 2, "Dock, no files: nothing happens (\(shown))")
         let up = wc.modalUp
         wc.modalUp = { true }
         app.application(NSApp, open: urls([one, notes]))
+        settle(wc)
         wc.modalUp = up
         check(name() == "one.pdf" && status() == "opened one.pdf; 1 other file ignored", "Dock, several while the open panel is up: \(name()), “\(status())”")
         app.application(NSApp, open: urls([bare]))
+        settle(wc)
         check(name() == "bare", "Dock, a PDF without the name (open -a): \(name()) is open")
         _ = wc.pages.marks.model?.addNote(page: 0, color: Int32(LEANPDF_COLOR_YELLOW), text: "unsaved",
                                           anchor: Int32(LEANPDF_ANCHOR_POINT), point: CGPoint(x: 100, y: 500), quads: [])
         dialogs.answers = ["cancel"]
         app.application(NSApp, open: urls([one]))
+        settle(wc)
         check(name() == "bare" && dialogs.asked.count == asked + 1, "Dock, unsaved marks, Cancel: \(name()) stays")
         dialogs.answers = ["dontsave"]
         app.application(NSApp, open: urls([one]))
+        settle(wc)
         check(name() == "one.pdf", "Dock, unsaved marks, Don't Save: \(name()) is open")
         say("Dock: application(_:open:) checked before and after the launch; the window brought to the front \(shown) times")
     }

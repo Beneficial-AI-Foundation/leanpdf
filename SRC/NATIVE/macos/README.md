@@ -45,7 +45,9 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
 * Marks: a store is locked on every call, so it may be used from several threads. The header asks
   that each such thread be registered with `leanpdf_thread_enter`. `leanpdf_marks_preview` works on
   a snapshot taken under the lock (its objects marked thread-shared first), so it may run on a
-  background thread while the GUI edits.
+  background thread while the GUI edits. So do the XFDF export and import and the changed-on-disk
+  check (task 29.12b); an import into a store that was edited meanwhile is done again on the edited
+  store.
 * Select: a page handle is immutable; any thread may call and use handles concurrently.
 * Completion callbacks of core requests: see the next section.
 
@@ -393,7 +395,7 @@ none pending since 11.3e2).
 | `ChromeTables.swift` | Swift copies of the exported chrome tables (every C struct copied into Swift values and freed at once) |
 | `Commands.swift` | Which exported commands this shell implements (all since 11.3e2) |
 | `CoreBridge.swift` | Start-up of the C API and small conversions |
-| `Document.swift` | An open PDF over the C API v2 (a `leanpdf_document` reference, released with the object): exact page geometry, open settings, page labels |
+| `Document.swift` | An open PDF over the C API v2 (a `leanpdf_document` reference, released in the background with the object), opened in the background: exact page geometry, open settings, page labels |
 | `DocumentToolbar.swift` | The unified toolbar built from the exported toolbar table (SF Symbols, the Tk bar's order) |
 | `DocumentWindowController.swift` | The document window: toolbar, split view with sidebar and page area, command routing and enabled states, zoom and rotation commands, view modes, page field, back/forward, open settings, subtitle, titlebar flags, Copy / Find, the sidebar and full screen, Save / Save As / XFDF and the unsaved-marks question |
 | `FileDrop.swift` | Files dropped on the document window: which file opens, the refusals, the window as the drag's destination, the text view that takes no file as text |
@@ -405,12 +407,12 @@ none pending since 11.3e2).
 | `MainMenu.swift` | The menubar built from the exported menu table |
 | `MarksController.swift` | Marks on the page view: the tools, highlights and notes, free text and drawings, selecting, moving, recolouring and deleting marks, undo/redo, the selection bubble and Escape |
 | `MarksModel.swift` | The marks store of one document over `leanpdf_marks.h`, created from the document's bytes |
-| `MarksPreview.swift` | The preview of edited saved marks: a second document over its own worker |
+| `MarksPreview.swift` | The preview of edited saved marks: its bytes, built by the document's worker, as a second document over its own worker |
 | `MarksViews.swift` | The views of the marks: the bubble and colour picker, the note editor, the free-text box, the tools' pop-overs |
 | `PageCanvasView.swift` | The pages, laid out by `leanpdf_view_layout` and drawn from renders; the keys the menu cannot carry |
 | `PageViewController.swift` | The content item: an `NSScrollView` over the page canvas; zoom, pinch, rotation and the navigation rules |
 | `Rendering.swift` | Asynchronous page renders through `leanpdf_doc_render` (zero-copy into a `CGImage`) |
-| `SaveController.swift` | Save, Save As…, the unsaved-marks question and XFDF import / export |
+| `SaveController.swift` | Save, Save As…, the unsaved-marks question and XFDF import / export; built, checked, written and read off the main thread |
 | `Selection.swift` | Text selection on the page view, Copy and Select All, the pointer's cursor |
 | `SelfTest.swift` | The headless self-test (below). `SelfTest*.swift` and `SmokeSession.swift` are compiled into the test build only (task 18.7) |
 | `SelfTestNav.swift` | The self-test's checks of 11.3c2 (navigation, modes, page field, history, open settings, subtitle, pill, flags) |
@@ -419,6 +421,7 @@ none pending since 11.3e2).
 | `SelfTestMarks.swift` | The self-test's checks of 11.3e1 (marks on the page) |
 | `SelfTestSave.swift` | The self-test's checks of 11.3e2 and 11.3f (Save, XFDF, the preview and the thumbnails following it) |
 | `SelfTestCutPaste.swift` | The self-test's checks of 11.6a (page field width, ⌘X / ⌘V of marks, the highlighter cursor, sliding jumps) |
+| `SelfTestWait.swift` | The self-test's checks of 29.12b (opening and saving while the worker stalls, what waits, the longest main-thread block) |
 | `SelfTestLinks.swift` | The self-test's checks of the External link sheet; the recorder that stands in for the browser |
 | `Sheets.swift` | Open and save panels and alerts as document-modal sheets |
 | `SidebarViewController.swift` | The sidebar item with its four panels and the switcher; wires them to the page view |
@@ -652,7 +655,24 @@ not already present (one undo step; a refused file changes nothing); Export XFDF
 What is being typed is not lost. Save, Save As… and Export first take the text of an open text box
 and of a note being edited (`storeEdits`); a note that is only shown stays open. Open, a dropped
 file, closing the window and quitting commit the text box and close the note as a click away does
-(`settleEdits`), before the unsaved-marks question.
+(`settleEdits`), before the unsaved-marks question. A stroke or a move that is still going on ends
+there and counts.
+
+Opening and saving never hold the window (task 29.12b; the rules and reasons are in
+`SRC/DOC/macos-design.md` §3). An open runs in the background: the window keeps its document, says
+`opening NAME...` after 0.1 s, and a newer open replaces the older. A save is built and checked by the
+workers and written on its own queue. Meanwhile:
+
+| | while a file opens | while a save, export or import runs |
+|---|---|---|
+| scroll, page, zoom, rotate, view modes, sidebar | yes | yes |
+| search, select, copy | yes | wait |
+| edit marks, undo, Save, Save As…, XFDF | wait | wait |
+| Open, a dropped file | replaces the open | wait |
+| Close, Quit | give the open up | wait |
+
+What has to wait does nothing and the pill says `saving to FILE: please wait until it has finished`
+(`opening NAME: …`, `exporting to FILE: …`, `importing FILE: …`).
 
 ## Files dropped on the window
 
@@ -676,9 +696,9 @@ Real drops from Finder have not been tried yet.
 ## Files Touched (17.8)
 
 Window → Files Touched lists every file the app touched since it started, in order, with the time
-and what was done: **opened** (recorded in `Document.init(url:)`, which every way of opening goes
+and what was done: **opened** (recorded in `Document`'s initialiser, which every way of opening goes
 through: the open panel, a dropped file, Finder and the Dock icon, the command line, the reopen
-after a save), **saved** (`SaveController.writeAtomic`: Save, Save As…), **exported** (the same
+after a save), **saved** (`SaveController`, once the file is written: Save, Save As…), **exported** (the same
 write for Export Annotations…), **imported** (the read of an XFDF file) and **attachment saved**
 (Save attachment as…). It is a **Swift-side record, checked by tests, not proven** (ledger Decisions
 17.1 §9). The Tk viewer's Files touched… panel shows the Lean reference monitor's log, proven equal
@@ -703,7 +723,7 @@ from a snapshot of the store,
 and they are opened with `leanpdf_doc_open_bytes` as a **second document over its own confined
 worker**. The page canvas and (11.3f) the thumbnails send their renders there; layout, text and
 links stay with the opened document, as in Tk. A newer edit supersedes a preview still being
-built; an error leaves the pages as they are and the pill says why; undoing back to the file's
+built (one that has not started yet is not built, and its bytes are not opened); an error leaves the pages as they are and the pill says why; undoing back to the file's
 state renders from the document itself again. Preview documents are released on a background
 queue.
 
@@ -814,6 +834,13 @@ pages 1 to 10 at 2x, the real scroll view and page canvas at 1x and 2x backing, 
   appending, the preview after deleting a saved highlight — pixels — and, 11.3f, the thumbnails
   rendered from that preview and back from the file after the undo), encrypted files, the
   changed-on-disk check, the unsaved-marks question, XFDF export / import;
+* `SelfTestWait.swift` (29.12b): opening and saving while the worker stalls, on a window that is never
+  shown: the message at the deadline, another file while the first stalls, what goes on and what is
+  told to wait, close and quit during a save, a stroke being drawn when the save starts, a save, an
+  edit and a save, the unsaved-marks question while a file opens, letting go of a busy document, XFDF
+  on the save queue. It prints the longest time the main thread was busy at a stretch in each case
+  and fails above 1 s (the stalls are 1.5 s and more). `LEANPDF_SELFTEST_ONLY=waiting` runs this block
+  alone;
 * `SelfTestCutPaste.swift` (11.6a): the page field's width (narrower than the old 56 pt box, "of
   N" right after it, wider for roman labels and many pages), ⌘X / ⌘V of a highlight with its
   comment, a note, free text and a drawing (same page and page 2, one undo step each, undo /

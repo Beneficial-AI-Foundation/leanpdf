@@ -183,6 +183,11 @@ struct NoteStep {
     /// one byte more, task 11.3e2).
     let originalSize: Int
 
+    /// Why the marks cannot be changed now (nil: they can), task 29.12b: during a save an edit would
+    /// be missing from the file that replaces this document, during an open it would go with this
+    /// document. Asked before every edit, whatever part of the window makes it.
+    var held: (() -> String?)?
+
     /// Why the store could not be created.
     struct CreateError: Error { let message: String }
 
@@ -196,7 +201,8 @@ struct NoteStep {
         originalSize = leanpdf_doc_byte_count(doc.handle)
     }
 
-    /// A store of PDF bytes (the self-test's reopen of a saved file).
+    #if LEANPDF_TEST_MODES
+    /// A store of PDF bytes (the self-test's reopen of a saved file). Waits for a worker.
     init(bytes: Data) throws(CreateError) {
         var err: UnsafeMutablePointer<CChar>? = nil
         let m: OpaquePointer? = bytes.withUnsafeBytes { raw in
@@ -207,8 +213,9 @@ struct NoteStep {
         handle = m
         originalSize = bytes.count
     }
+    #endif
 
-    deinit { leanpdf_marks_release(handle) }
+    deinit { Core.releaseLater(marks: handle) }
 
     // MARK: queries
 
@@ -344,6 +351,7 @@ struct NoteStep {
     /// Runs an edit call; on success the lists are dropped and `onChange` runs.
     @discardableResult
     private func edit(_ call: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32) -> String? {
+        if let why = held?() { return why }
         var err: UnsafeMutablePointer<CChar>? = nil
         let rc = call(&err)
         if rc != 0 { return Core.take(err) ?? "the edit failed" }
@@ -462,7 +470,8 @@ struct NoteStep {
 
     /// Imports XFDF `bytes` (leanpdf_marks_xfdf_import; one undo step when marks were added).
     /// The report's status text (Xfdf.importStatus for `name`) and the number added, or the error.
-    func importXfdf(_ bytes: Data, name: String) -> Result<(status: String, added: Int), EditError> {
+    /// Runs off the main thread (task 29.12b), where `imported` follows.
+    nonisolated func importXfdf(_ bytes: Data, name: String) -> Result<(status: String, added: Int), EditError> {
         var r = leanpdf_xfdf_import()
         var err: UnsafeMutablePointer<CChar>? = nil
         let rc: Int32 = bytes.withUnsafeBytes { raw in
@@ -473,10 +482,11 @@ struct NoteStep {
         if let err { free(err) }
         defer { leanpdf_free_xfdf_import(&r) }
         let text = Core.take(leanpdf_marks_import_status(name, &r)) ?? ""
-        let added = r.added
-        if added > 0 { changed() }
-        return .success((text, added))
+        return .success((text, r.added))
     }
+
+    /// After `importXfdf` added marks.
+    func imported() { changed() }
 
     @discardableResult
     func undo() -> String? { edit { leanpdf_marks_undo(handle, $0) } }

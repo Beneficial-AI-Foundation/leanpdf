@@ -17,6 +17,19 @@ final class StatusPill: NSView {
     private(set) var message = ""
     /// Messages shown so far (the self-test reads them).
     private(set) var history: [String] = []
+    /// What is going on (`opening a.pdf...`, task 29.12b): shown until it is nil whenever no message
+    /// is. Setting it counts as one message.
+    var activity: String? {
+        didSet {
+            guard activity != oldValue else { return }
+            if let a = activity {
+                history.append(a)
+                if message.isEmpty || message == oldValue { display(a) }
+            } else if message == oldValue {
+                fadeOut()
+            }
+        }
+    }
     /// Whether the glass material (macOS 26) is used.
     private(set) var glass = false
 
@@ -90,19 +103,28 @@ final class StatusPill: NSView {
     /// Shows `text` (several notes joined by "; ") for `StatusPill.seconds`, then fades out.
     func show(_ text: String) {
         guard !text.isEmpty else { return }
-        message = text
         history.append(text)
+        display(text)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if let a = self.activity { self.display(a) } else { self.fadeOut() }
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.seconds, execute: work)
+    }
+
+    /// Shows `text` until something else is shown or it is hidden.
+    private func display(_ text: String) {
+        message = text
         label.stringValue = text
         setAccessibilityLabel(text)
         hideWork?.cancel()
+        hideWork = nil
         isHidden = false
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.15
             animator().alphaValue = 1
         }
-        let work = DispatchWorkItem { [weak self] in self?.fadeOut() }
-        hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.seconds, execute: work)
     }
 
     /// Hides the pill (a fade; at once when `animated` is false).

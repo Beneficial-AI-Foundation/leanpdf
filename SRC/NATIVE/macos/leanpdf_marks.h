@@ -14,8 +14,9 @@
  *   whose worker builds its saves and previews. Edits are recorded for undo/redo. It is
  *   reference counted (create = 1 reference; leanpdf_marks_retain / leanpdf_marks_release),
  *   and every call locks it, so it may be used from several threads (each registered with
- *   leanpdf_thread_enter, see leanpdf_core.h). A save and a preview take a snapshot of the store and
- *   hold no lock while they wait, so the GUI can go on editing.
+ *   leanpdf_thread_enter, see leanpdf_core.h). A save, a preview, the XFDF export and import and the
+ *   changed-on-disk check take a snapshot of the store and hold no lock while they work, so the GUI can
+ *   go on (an import into a store edited meanwhile is done again on the edited store).
  *
  * Save: built and checked by the workers, written by the GUI
  *   A save returns the whole file (the original bytes are a prefix, C7). The document's worker

@@ -74,7 +74,10 @@ check failed.
 | command | what it does |
 |---|---|
 | `open PATH`, `open-nowait PATH` | the window controller's open (the unsaved-marks question first), then waits for renders, sidebar, labels |
-| `open-error PATH` | the open path's `Document(url:)` must fail; `error` = its text |
+| `open-start PATH` | the same without waiting for anything (29.12b) |
+| `open-error PATH` | the window's open must fail; `error` = the text of its sheet |
+| `stall MS REQUESTS DEADLINE`, `stall off` | documents opened from now on have a worker that sleeps MS before the named requests (`openDoc`, `docFacts`, `saveBuild`, `strictCheck`, …) and DEADLINE ms per request (29.12b) |
+| `watch on\|off` | `off` stores `block`, the longest time the main thread did not come back to its run loop (ms, 29.12b) |
 | `cmd NAME`, `try NAME` | a Menu.Cmd by its exported name or label (`nextPage`, `zoom in`); `cmd` fails when disabled |
 | `key SPEC` | `cmd+shift+s`, `ctrl+cmd+h`, `opt+cmd+g`, `pagedown`, `f9`, `delete` (fn+⌫), `backspace` (⌫), `w` …: menubar key equivalent, else the page view's key |
 | `zoom LABEL`, `zoompct N`, `view LABEL`, `goto TEXT` | zoom drop-down preset, a percentage, view-mode drop-down, page field |
@@ -151,7 +154,8 @@ last_ms policy visible-windows cursor doc-title`, `enabled:CMD`, `radio:CMD`, `l
 | 10.10 tint | ported | as "dark mode": the selection tinted in light and dark |
 | 10.8 tools | ported | tool states (in 1h, 1j''') |
 | 12.5 honest | partly | hidden characters on copy (1d), the revision-retention note (1j'); the identity line in full screen is skipped (needs a window on screen) |
-| 12.2c worker | partly | pages, text and links through the confined worker; the stalled-render test hook has no native counterpart |
+| 29.9 opening, 29.10 saving | ported (`29.12b opening`, `29.12b saving`) | an open and a save whose worker stalls: the window goes on, the message at the deadline, the file unchanged, the marks kept; another file while the first stalls; close and quit during a save; a save, an edit, a save; every main-thread block below 1 s |
+| 12.2c worker | ported | pages, text and links through the confined worker; a stalled render ends at the deadline with its message (29.12b) |
 | (M11) dark mode | new | paper stays white, the canvas darkens, the selection keeps its accent tint |
 | (M11) Retina | new | backing scale 2 → 1 → 2: render key follows the pixels, zoom and page size in points stay |
 
