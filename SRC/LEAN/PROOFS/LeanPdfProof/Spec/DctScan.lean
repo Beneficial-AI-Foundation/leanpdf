@@ -1,16 +1,18 @@
 import LeanPdf.Quarantine.DCT
 
 /-!
-# Work of the sequential JPEG scans (task 29.18)
+# Work of the JPEG scans (tasks 29.18, 29.18a)
 
 Plan.md §3 (quarantine zone; design rule 2, bounded work), §5.1 (reference definition, efficient
-implementation, equivalence). Two facts about `LeanPdf.Quarantine.DCT`:
+implementation, equivalence). Three facts about `LeanPdf.Quarantine.DCT`:
 
 * `decodeScan_eq_full`: the scan decoder stops at the first MCU row after which the data can
   bring nothing more, and returns the same planes and the same position as `decodeScanFull`, the
   decoder before that change, which walks every MCU of the frame when a restart interval is set;
 * `decodePlanes_scans`: at most four scans of a sequential frame are decoded (one per component),
-  whatever the number of scans in the data.
+  whatever the number of scans in the data;
+* `decodePlanes_visits`: the scans of a progressive frame visit at most `maxVisits` blocks
+  (task 29.18a; what one scan does is in `Spec/DctProg.lean`).
 -/
 
 namespace LeanPdf.Spec.DctScan
@@ -265,26 +267,28 @@ theorem count_foldl (l : List SComp) (dn : Array Bool) :
         have hne : c.idx ≠ x.idx := fun h => hc (h ▸ hf)
         simpa [Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds_ne hne] using hf
 
-/-- Scans decoded so far and components still to decode: at most four in a sequential frame. -/
+/-- Scans decoded so far and components still to decode: at most four in a sequential frame; and
+the blocks visited by progressive scans: at most `maxVisits`. -/
 def Bounded (st : St) : Prop :=
-  match st.frame with
+  st.visits ≤ maxVisits ∧ match st.frame with
   | none => st.scans = 0
   | some f => f.prog = false → st.scans + st.done.count false ≤ 4
 
-/-- The bound reads only the frame, the scan count and the decoded components. -/
+/-- The bound reads only the frame, the two counts and the decoded components. -/
 theorem Bounded.congr {st st' : St} (h : Bounded st) (h1 : st'.frame = st.frame)
-    (h2 : st'.scans = st.scans) (h3 : st'.done = st.done) : Bounded st' := by
-  unfold Bounded at *; rw [h1, h2, h3]; exact h
+    (h2 : st'.scans = st.scans) (h3 : st'.done = st.done) (h4 : st'.visits = st.visits) :
+    Bounded st' := by
+  unfold Bounded at *; rw [h1, h2, h3, h4]; exact h
 
-/-- `Bounded` reads three fields only: states with the same ones. -/
+/-- `Bounded` reads four fields only: states with the same ones. -/
 def Same (st st' : St) : Prop :=
-  st'.frame = st.frame ∧ st'.scans = st.scans ∧ st'.done = st.done
+  st'.frame = st.frame ∧ st'.scans = st.scans ∧ st'.done = st.done ∧ st'.visits = st.visits
 
 /-- The standard Huffman tables leave the frame and the counts alone. -/
 theorem same_withStdHuff (st : St) : Same st st.withStdHuff := by
   unfold St.withStdHuff
   simp only [Std.Legacy.Range.forIn_eq_forIn_range']
-  refine forIn_inv (Same st) _ ?_ _ _ ⟨rfl, rfl, rfl⟩
+  refine forIn_inv (Same st) _ ?_ _ _ ⟨rfl, rfl, rfl, rfl⟩
   intro i b h
   by_cases h1 : (b.dc.getD i none).isNone = true <;> by_cases h2 : (b.ac.getD i none).isNone = true <;>
     simp only [h1, h2, ite_true] <;> exact ⟨_, rfl, h⟩
@@ -333,7 +337,7 @@ theorem same_parseDHT {d : ByteArray} {a e : Nat} {st st' : St}
   · cases h
   · rename_i v hv
     cases h
-    refine forIn_except_inv (fun s => Same st s.2) _ ?_ _ _ _ ⟨rfl, rfl, rfl⟩ hv
+    refine forIn_except_inv (fun s => Same st s.2) _ ?_ _ _ _ ⟨rfl, rfl, rfl, rfl⟩ hv
     intro i b s hb hf
     repeat' split at hf
     all_goals first | (cases hf; done) | (cases hf; exact hb)
@@ -348,7 +352,7 @@ theorem bounded_parseSOF {limits : Limits} {d : ByteArray} {a len : Nat} {st st'
   have hs : st.scans = 0 := by
     unfold Bounded at h0
     cases hfr : st.frame with
-    | none => rw [hfr] at h0; exact h0
+    | none => rw [hfr] at h0; exact h0.2
     | some f => simp [hfr] at hf
   obtain ⟨_, h⟩ := of_check h
   obtain ⟨_, h⟩ := of_check h
@@ -364,14 +368,14 @@ theorem bounded_parseSOF {limits : Limits} {d : ByteArray} {a len : Nat} {st st'
   obtain ⟨_, h⟩ := of_check h
   obtain ⟨_, h⟩ := of_check h
   cases h
-  intro _
+  refine ⟨h0.1, fun _ => ?_⟩
   simp only [hs, Array.count_replicate_self]
   omega
 
 /-- A sequential scan is counted only when it decodes a component for the first time. -/
 theorem bounded_parseSOS {d : ByteArray} {a len e q : Nat} {st st' : St} (h0 : Bounded st)
     (h : parseSOS d a len e st = .ok (st', q)) : Bounded st' := by
-  obtain ⟨s1, s2, s3⟩ := same_withStdHuff st
+  obtain ⟨s1, s2, s3, s4⟩ := same_withStdHuff st
   unfold parseSOS at h
   simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
   cases hf : st.frame with
@@ -386,13 +390,13 @@ theorem bounded_parseSOS {d : ByteArray} {a len e q : Nat} {st st' : St} (h0 : B
   split at h
   · cases h
   split at h
-  · cases h; exact h0.congr s1 s2 s3
+  · cases h; exact h0.congr s1 s2 s3 s4
   · rename_i hany
     cases h
     unfold Bounded at h0 ⊢
-    simp only [s1, s2, s3, hf] at h0 hany ⊢
-    intro hp
-    have h1 := h0 hp
+    simp only [s1, s2, s3, s4, hf] at h0 hany ⊢
+    refine ⟨h0.1, fun hp => ?_⟩
+    have h1 := h0.2 hp
     have h2 := (count_foldl v.toList st.done).2 (by
       simp only [Bool.not_eq_true, Bool.not_eq_false', Array.any_eq_true'] at hany
       obtain ⟨c, hc, hd⟩ := hany
@@ -400,19 +404,22 @@ theorem bounded_parseSOS {d : ByteArray} {a len e q : Nat} {st st' : St} (h0 : B
     rw [← Array.foldl_toList]
     omega
 
-/-- A progressive scan leaves the frame alone. -/
+/-- A progressive scan leaves the frame alone and keeps the visited blocks under the bound. -/
 theorem frame_parseSOSProg {d : ByteArray} {f : Frame} {a len e q : Nat} {st st' : St}
-    (h : parseSOSProg d f a len e st = .ok (st', q)) : st'.frame = st.frame := by
+    (h : parseSOSProg d f a len e st = .ok (st', q)) :
+    st'.frame = st.frame ∧ st'.visits ≤ maxVisits := by
   unfold parseSOSProg at h
   simp only [bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw, error_bind] at h
   obtain ⟨_, h⟩ := of_check h
   obtain ⟨_, h⟩ := of_check h
   obtain ⟨_, _, h⟩ := of_step h
   obtain ⟨_, h⟩ := of_check h
+  obtain ⟨hv, h⟩ := of_check h
   obtain ⟨_, _, h⟩ := of_step h
   obtain ⟨_, _, h⟩ := of_step h
   cases h
-  rfl
+  refine ⟨rfl, Nat.le_trans ?_ (Nat.le_of_not_lt hv)⟩
+  exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (Nat.min_le_left _ _)) _
 
 /-- A scan keeps the bound. -/
 theorem bounded_parseScan {d : ByteArray} {a len e q : Nat} {st st' : St} (h0 : Bounded st)
@@ -424,10 +431,11 @@ theorem bounded_parseScan {d : ByteArray} {a len e q : Nat} {st st' : St} (h0 : 
     · rename_i hp
       split at h
       · cases h
-      · have := frame_parseSOSProg h
+      · obtain ⟨h1, h2⟩ := frame_parseSOSProg h
         unfold Bounded
-        rw [this, hf]
-        intro hp'; rw [hp] at hp'; cases hp'
+        rw [h1, hf]
+        refine ⟨h2, fun hp' => ?_⟩
+        rw [hp] at hp'; cases hp'
     · exact bounded_parseSOS h0 h
   · cases h
 
@@ -475,19 +483,19 @@ theorem bounded_segLoop {limits : Limits} {d : ByteArray} {scale : Nat} (fuel : 
       split at h
       · rename_i hd
         have hs := same_parseDHT hd
-        exact ih (h0.congr hs.1 hs.2.1 hs.2.2) h
+        exact ih (h0.congr hs.1 hs.2.1 hs.2.2.1 hs.2.2.2) h
       · cases h
     rw [ite_eq_right h6] at h
     by_cases h7 : m = 0xDB
     · rw [ite_eq_left h7] at h
       split at h
-      · exact ih (by exact h0.congr rfl rfl rfl) h
+      · exact ih (by exact h0.congr rfl rfl rfl rfl) h
       · cases h
     rw [ite_eq_right h7] at h
     by_cases h8 : m = 0xDD
     · rw [ite_eq_left h8] at h
       have h := (of_check h).2
-      exact ih (by exact h0.congr rfl rfl rfl) h
+      exact ih (by exact h0.congr rfl rfl rfl rfl) h
     rw [ite_eq_right h8] at h
     by_cases h9 : m = 0xDA
     · rw [ite_eq_left h9] at h
@@ -499,23 +507,20 @@ theorem bounded_segLoop {limits : Limits} {d : ByteArray} {scale : Nat} (fuel : 
     obtain ⟨_, h⟩ := of_check h
     by_cases h10 : m = 0xE0
     · rw [ite_eq_left h10] at h
-      exact ih (by exact h0.congr rfl rfl rfl) h
+      exact ih (by exact h0.congr rfl rfl rfl rfl) h
     rw [ite_eq_right h10] at h
     by_cases h11 : m = 0xEE
     · rw [ite_eq_left h11] at h
       refine ih ?_ h
       split
-      · exact h0.congr rfl rfl rfl
+      · exact h0.congr rfl rfl rfl rfl
       · exact h0
     rw [ite_eq_right h11] at h
     exact ih h0 h
 
-/-- **At most four scans of a sequential JPEG are decoded**, whatever its data repeats: each
-decoded scan holds a component that no earlier one held, and a frame has at most four. (A
-progressive frame: at most `maxScans`.) -/
-theorem decodePlanes_scans {limits : Limits} {d : ByteArray} {scale : Nat} {st : St} {f : Frame}
-    (h : decodePlanes limits d scale = .ok st) (hf : st.frame = some f) (hp : f.prog = false) :
-    st.scans ≤ 4 := by
+/-- What the marker loop hands on keeps the bound through the output pass. -/
+theorem bounded_decodePlanes {limits : Limits} {d : ByteArray} {scale : Nat} {st : St}
+    (h : decodePlanes limits d scale = .ok st) : Bounded st := by
   unfold decodePlanes at h
   dsimp only at h
   split at h
@@ -524,16 +529,28 @@ theorem decodePlanes_scans {limits : Limits} {d : ByteArray} {scale : Nat} {st :
     | error e => rw [hs] at h; cases h
     | ok s =>
       rw [hs] at h
-      have hb : Bounded s := bounded_segLoop _ (by exact rfl) hs
+      have hb : Bounded s := bounded_segLoop _ ⟨Nat.zero_le _, rfl⟩ hs
       cases h
-      have hfl : s.flush.frame = s.frame ∧ s.flush.scans = s.scans := by
+      have hfl : Same s s.flush := by
         unfold St.flush; repeat' split
-        all_goals exact ⟨rfl, rfl⟩
-      rw [hfl.1] at hf
-      rw [hfl.2]
-      unfold Bounded at hb
-      rw [hf] at hb
-      have := hb hp
-      omega
+        all_goals exact ⟨rfl, rfl, rfl, rfl⟩
+      exact hb.congr hfl.1 hfl.2.1 hfl.2.2.1 hfl.2.2.2
+
+/-- **At most four scans of a sequential JPEG are decoded**, whatever its data repeats: each
+decoded scan holds a component that no earlier one held, and a frame has at most four. (A
+progressive frame: at most `maxScans`.) -/
+theorem decodePlanes_scans {limits : Limits} {d : ByteArray} {scale : Nat} {st : St} {f : Frame}
+    (h : decodePlanes limits d scale = .ok st) (hf : st.frame = some f) (hp : f.prog = false) :
+    st.scans ≤ 4 := by
+  have hb := (bounded_decodePlanes h).2
+  rw [hf] at hb
+  have := hb hp
+  omega
+
+/-- **The progressive scans of a decoded JPEG visit at most `maxVisits` blocks together**, whatever
+the number of scans and however few bytes an end-of-band run takes. -/
+theorem decodePlanes_visits {limits : Limits} {d : ByteArray} {scale : Nat} {st : St}
+    (h : decodePlanes limits d scale = .ok st) : st.visits ≤ maxVisits :=
+  (bounded_decodePlanes h).1
 
 end LeanPdf.Spec.DctScan

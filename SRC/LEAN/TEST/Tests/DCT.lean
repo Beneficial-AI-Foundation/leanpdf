@@ -37,7 +37,8 @@ Plan.md §3 (quarantine zone, revalidation), §6 Phase 7. Checks `LeanPdf.Quaran
   resumes decoding, and what follows the last interval stays grey;
 * **bounded tables and progressive scans** (task 29.18a): the restart cases above in a progressive
   scan; a correction bit read inside an end-of-band run (against a sequential twin, at every scale);
-  a bad table is refused with its message even if no scan uses it; timed: 5,000 `DHT` segments
+  a bad table is refused with its message even if no scan uses it; the bound `DCT.maxVisits` on the
+  blocks that progressive scans visit, at its edge; timed: 5,000 `DHT` segments
   (125 ms; 500 when each table was built), a progressive scan without data over 2048 × 2048 blocks
   (15 ms; 60 when all were walked), end-of-band runs over 1024 × 1024 zero blocks (250 ms; 500 when
   every coefficient was looked at);
@@ -455,6 +456,16 @@ def runProgScans : IO Nat := do
       if msg != s!"DCT: {want}" then
         failures := failures + 1; IO.println s!"  FAIL dct: unused table, {what}: {msg}"
     | _ => failures := failures + 1; IO.println s!"  FAIL dct: unused table, {what}: accepted"
+  -- The bound on visited blocks: a scan that could pass it is an error, a scan without data counts
+  -- one row (two scans of 64 blocks in rows of 8, starting just below the bound).
+  let two := emptyDCScans 64 64 2 0
+  for (left, want) in [(72, some (DCT.maxVisits - 56)), (71, none), (63, none)] do
+    let got := match DCT.segLoop {} two 0 two.size 2 { visits := DCT.maxVisits - left } with
+      | .ok st => some st.visits
+      | .error (.unsupported _) => none
+      | .error _ => some 0
+    if got != want then
+      failures := failures + 1; IO.println s!"  FAIL dct: visited blocks, {left} left: {got}"
   -- Work. 5,000 table segments: 500 ms when each built its lookup table, now 9.
   let dht := seg 0xC4 ([0x00, 1] ++ List.replicate 15 0 ++ [0])
   let many := ofNats (flatHead 8 8 1 0 ++ (List.replicate 5000 dht).flatten ++ flatSOS [1] ++ [0, 0xFF, 0xD9])

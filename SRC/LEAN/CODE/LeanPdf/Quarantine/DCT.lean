@@ -101,8 +101,8 @@ coefficient store
 (`CLay.bb` bytes per block: 2 bytes per coefficient at full size, 10 bytes per block at 1/8)
 holds at most `maxDecodedStreamBytes` bytes (all three checked at the frame header, before
 any scan, so a caller can retry cheaply at a smaller scale), and at most
-`maxScans` = 256 progressive scans are decoded (each one pass over its blocks; more is
-`Error.unsupported`); the marker loop runs at most once per input byte. The decoded
+`maxScans` = 256 progressive scans are decoded, which visit at most `maxVisits` = 2²⁷ blocks
+together (`Spec.DctScan.decodePlanes_visits`; more of either is `Error.unsupported`); the marker loop runs at most once per input byte. The decoded
 image carries its size law (`Image.size_eq`, `Image.nc_le`), and `decode_pixels` proves the
 pixel bound.
 
@@ -349,6 +349,8 @@ structure St where
   /-- Progressive frames: the last iMCU row the most recent scan started with data
   (`last_good_iMCU_row`). -/
   lastGood : Nat := 0
+  /-- Progressive frames: the blocks visited by the scans so far (at most `maxVisits`). -/
+  visits : Nat := 0
 
 /-- Malformed-JPEG error. -/
 def bad (off : Nat) (msg : String) : Error := .malformed off s!"DCT: {msg}"
@@ -1395,6 +1397,14 @@ Every scan visits each block of its components once, so this bounds the decoding
 for colour, 6 for gray). -/
 def maxScans : Nat := 256
 
+/-- At most this many blocks are visited by the progressive scans of an image (more:
+`Error.unsupported`). `maxScans` alone allows 256 passes over an image of the largest size, and a
+pass can be a few bytes of end-of-band runs: 0.3 to 0.5 s each, two minutes together (task 29.18a).
+2²⁷ blocks are 256 passes over any image of up to 2¹⁹ blocks (32 megapixels of gray), and at the
+largest size `Limits.maxImagePixels` 8 passes over four full components, 10 over three; encoders make
+about six over the luminance and four over each chrominance component. -/
+def maxVisits : Nat := 134217728
+
 /-- `n` bytes `v` appended to `b`. (Task 8.6: `ByteArray.mk (Array.replicate n v)` first builds
 an `Array UInt8` of boxed elements, 8 bytes per byte — a transient 8× peak for the plane and
 coefficient buffers.) -/
@@ -1485,7 +1495,8 @@ def parseSOF (limits : Limits) (d : ByteArray) (a len : Nat) (st : St) (prog : B
 `Se = 0`; an AC band has `Ss ≤ Se ≤ 63` and one component; a refinement has `Al = Ah − 1`;
 `Al ≤ 13`), latch the components' quantisation tables at their first scan, and decode the
 scan that follows the segment (at `e`) into the coefficient buffer. Inconsistent scan
-sequences (libjpeg warnings only) are decoded as they come. -/
+sequences (libjpeg warnings only) are decoded as they come. A scan that could take the image over
+`maxVisits` blocks is an error. -/
 def parseSOSProg (d : ByteArray) (f : Frame) (a len e : Nat) (st : St) : Except Error (St × Nat) := do
   let ns := rd d a
   if ns = 0 ∨ 4 < ns ∨ len < 1 + 2 * ns + 3 then throw (bad a "bad scan header")
@@ -1523,8 +1534,11 @@ def parseSOSProg (d : ByteArray) (f : Frame) (a len e : Nat) (st : St) : Except 
       let c := f.comps.getD ((cs.getD 0 default).idx) default
       ((f.dw c + 7) / 8, (f.dh c + 7) / 8)
     else (f.mcusX, f.mcusY)
-  if 1 < ns ∧ 10 < cs.foldl (fun n c => n + c.h * c.v) 0 then
+  let blocks := cs.foldl (fun n c => n + c.h * c.v) 0
+  if 1 < ns ∧ 10 < blocks then
     throw (bad a "too many blocks in an MCU")
+  if maxVisits < st.visits + my * (mx * blocks) then
+    throw (.unsupported s!"DCT: more than {maxVisits} blocks in progressive scans")
   -- Progression state (`start_pass_phuff_decoder`), first ten coefficients only.
   let mut cbits := st.cbits
   let mut pbits := st.pbits
@@ -1539,7 +1553,9 @@ def parseSOSProg (d : ByteArray) (f : Frame) (a len e : Nat) (st : St) : Except 
   let st := { st with coef := ByteArray.empty }
   let (coef, pos, lastGood) ← progScan d cs mode ss se al mx my st.ri e coef rowDiv
   let done := cs.foldl (fun dn c => dn.setIfInBounds c.idx true) st.done
-  return ({ st with coef, qlat, done, cbits, pbits, lastGood, scans := st.scans + 1 }, pos)
+  -- The rows up to the last one that started with data; a scan without data costs one.
+  let visits := st.visits + min my ((lastGood + 1) * rowDiv) * (mx * blocks)
+  return ({ st with coef, qlat, done, cbits, pbits, lastGood, visits, scans := st.scans + 1 }, pos)
 
 /-- Parse a scan header body at `a` (length `len`) and decode the scan that follows the
 segment (at `e`); returns the new state and the position where decoding stopped. A scan whose
