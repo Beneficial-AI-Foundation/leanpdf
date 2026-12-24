@@ -373,7 +373,8 @@ local macro "tile_loop" : tactic => `(tactic| (
 /-- **No pixel changes**: an image decoded under the work allowance is the one the pinned
 decoder returns without it. -/
 theorem native_eq {L : JPEG2000.Limits} {h : JPEG2000.Header.Header} {data : ByteArray}
-    {reduce : Nat} {img : JPEG2000.CodestreamImage} (hn : native L h data reduce = .ok img) :
+    {reduce : Nat} {w w' : Work} {img : JPEG2000.CodestreamImage}
+    (hn : native L h data reduce w = .ok (img, w')) :
     JPEG2000.Decode.nativeFromHeader L h data reduce = .ok img := by
   unfold native at hn
   obtain ⟨initial, h0, hn⟩ := bind_ok hn

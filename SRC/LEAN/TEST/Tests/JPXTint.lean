@@ -68,7 +68,7 @@ private def render (planes : List Bytes) (alternate : DeviceSpace) (program : St
     -- The form owns the resource, and the page image table has no binding for /Inks.
     let (d, s) := Run.annotInline src initial (Frame.mk' resources [] 99 0 Matrix.identity) img
     let image := ImageSource.inline d raw
-    let (table, s) := ({} : Raster.Image.ImageTable).loadInlineJPXFrom src s none #[item image, item image]
+    let (table, s) := ({} : Raster.Image.ImageTable).loadInlineFrom src s none #[item image, item image]
     (table.pixmap image, s)
   else
     let image := ImageSource.xobject (nm "Im") 1 0

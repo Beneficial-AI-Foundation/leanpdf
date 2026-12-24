@@ -512,6 +512,13 @@ def type3Items (t : SourceTable) : DisplayList :=
     | some f => acc ++ f.allItems
     | .none => acc) #[]
 
+/-- The items of every loaded Type 3 glyph that is painted item by item (for the loader of inline
+images, `Type3.T3Font.layerItems`). -/
+def type3LayerItems (t : SourceTable) : DisplayList :=
+  t.entries.foldl (fun acc e => match e.2.t3 with
+    | some f => acc ++ f.layerItems
+    | .none => acc) #[]
+
 /-! ## 2. Outline cache -/
 
 /-- Most outlines cached per page (local constant). -/
@@ -1446,11 +1453,11 @@ by `paintItem pb Tc w h`, `pb` the buffer's page box (task 16.9c, `Tiling.CellPa
 Returns the buffer and the counted work. -/
 def cellRender (cfg : Fill.Config)
     (paintItem : Option IRect → Aff → Nat → Nat → TState → DisplayItem → TState) :
-    Tiling.CellPainter := fun pb Tc w h b items =>
+    Tiling.CellPainter := fun room pb Tc w h b items =>
   let st := (liftSh Transparency.maxMaskDepth items).foldl
     (Transparency.renderTx (painterWith { cfg with page := pb } Tc w h (paintItem pb Tc w h)) w h
       Transparency.maxMaskDepth)
-    { rs := { buf := b } }
+    { rs := { buf := b, limit := room } }
   (st.rs.buf, st.rs.steps)
 
 /-- **The cell painter at tiling depth `d`** (task 7.3h2): at depth `k + 1`, the cell's items
@@ -1458,12 +1465,14 @@ are painted with the full item painter (`renderItemWith`: paths, text, images, s
 transparency), whose own tiling patterns are painted at depth `k`; at depth 0, paths only
 (`Tiling.pathPainter`: patterns there paint mid grey). Structural recursion on the depth. The
 cell's items are painted with the buffer's page box as `Fill.Config.page` (task 16.9c: a part of
-a larger layer, mode-B tiling cells and Type 3 glyph layers cut by a window). -/
+a larger layer, mode-B tiling cells and Type 3 glyph layers cut by a window). An item is not painted
+once the cell has counted more steps than it may (task 29.21). -/
 def cellPainterD (cfg : Fill.Config) (stroke : Clip.StrokeFn) (pf : PageFonts) :
     Nat → Tiling.CellPainter
   | 0 => Tiling.pathPainter cfg
-  | k + 1 => cellRender cfg fun pb Tc w h =>
-    renderItemWith { cfg with page := pb } Tc w h stroke pf (cellPainterD cfg stroke pf k)
+  | k + 1 => cellRender cfg fun pb Tc w h st it =>
+    if st.rs.limit < st.rs.steps then st else
+    renderItemWith { cfg with page := pb } Tc w h stroke pf (cellPainterD cfg stroke pf k) st it
 
 /-- Render one display item (`renderItemWith`, tiling cells painted at depth
 `Tiling.maxTileDepth`), unless the render work allowance is spent (task 13.4b: `rs.steps >
@@ -1507,22 +1516,29 @@ theorem painterG_lawful (cfg : Fill.Config) (m : Aff) (W H : Nat) (stroke : Clip
 /-- **A cell painter keeps the cell buffer's size** (task 7.3h2; `4 · w · h` in, `4 · w · h`
 out), at every depth. -/
 theorem cellPainterD_size (cfg : Fill.Config) (stroke : Clip.StrokeFn) (pf : PageFonts) (d : Nat)
-    (pb : Option IRect) (Tc : Aff) (w h : Nat) (b : ByteArray) (items : DisplayList)
+    (room : Nat) (pb : Option IRect) (Tc : Aff) (w h : Nat) (b : ByteArray) (items : DisplayList)
     (hb : b.size = 4 * w * h) :
-    (cellPainterD cfg stroke pf d pb Tc w h b items).1.size = 4 * w * h := by
+    (cellPainterD cfg stroke pf d room pb Tc w h b items).1.size = 4 * w * h := by
   cases d with
   | zero =>
     simp only [cellPainterD, Tiling.pathPainter]
-    rw [← Array.foldl_toList, Clip.foldl_renderItem_size]; exact hb
+    rw [← Array.foldl_toList, Clip.foldl_renderItemL_size]; exact hb
   | succ k =>
     simp only [cellPainterD, cellRender]
     exact Transparency.renderTx_items_size _
       ({ buf_setBuf := fun _ _ => rfl, tx_setBuf := fun _ _ => rfl, buf_setTx := fun _ _ => rfl,
          tx_setTx := fun _ _ => rfl,
-         paint_size := renderItemWith_size { cfg with page := pb } Tc w h stroke pf _,
-         paint_tx := renderItemWith_tx { cfg with page := pb } Tc w h stroke pf _ } :
-        (painterWith { cfg with page := pb } Tc w h
-          (renderItemWith { cfg with page := pb } Tc w h stroke pf (cellPainterD cfg stroke pf k))).Lawful)
+         paint_size := fun st it => by
+          simp only [painterWith]; split
+          · rfl
+          · exact renderItemWith_size { cfg with page := pb } Tc w h stroke pf _ st it,
+         paint_tx := fun st it => by
+          simp only [painterWith]; split
+          · rfl
+          · exact renderItemWith_tx { cfg with page := pb } Tc w h stroke pf _ st it } :
+        (painterWith { cfg with page := pb } Tc w h fun st it =>
+          if st.rs.limit < st.rs.steps then st else
+          renderItemWith { cfg with page := pb } Tc w h stroke pf (cellPainterD cfg stroke pf k) st it).Lawful)
       _ _ _ _ _ (by simp [painterWith]; exact hb) rfl
 
 /-- **The page loop** (task 13.4b): the items from index `i` on (at most `n` of them) through
@@ -1718,12 +1734,13 @@ is `renderDocPagePartial` on the document as given (the object-stream window it 
         let (t, b) := loadSources limits (Text.docSource limits doc) b res num subst
         ((fonts, ft.2 ++ t), b))
       (ap.fonts, srcs) b ()
-      { ops := limits.maxOpsPerPage - pt.ops - ap.ops, forms := limits.maxFormsPerPage - pt.forms - ap.forms }
+      { ops := limits.maxOpsPerPage - pt.ops - ap.ops, forms := limits.maxFormsPerPage - pt.forms - ap.forms,
+        imageWork := limits.maxImageWork }
       (page.resources.getD []) items
     -- Type 3 fonts (task 7.3j): the charprocs of every Type 3 font of the page, the
     -- annotations and the tiling cells run once into glyph space, under what the tiling
     -- cells left of the shared op/form budget.
-    let (srcs, b, _, _) := loadType3 (Text.textEnv limits (Text.docSource limits doc) ft.1 ocs) b ()
+    let (srcs, b, _, bud) := loadType3 (Text.textEnv limits (Text.docSource limits doc) ft.1 ocs) b ()
       tls.budget (page.resources.getD []) ft.2
     -- Images and shadings of the page, of every loaded cell (task 7.3h2) and of every Type 3
     -- glyph (task 7.3j).
@@ -1736,8 +1753,9 @@ is `renderDocPagePartial` on the document as given (the object-stream window it 
       (tls.cellItems ++ type3Items srcs)
     let imageSource := Text.docSource limits doc
     let (imgs, b) := Image.loadImages limits imageSource b (page.resources.getD []) all exts .document
-    let (imgs, b) := imgs.loadInlineJPXFrom imageSource b (some view) items
-    let (imgs, b) := imgs.loadInlineJPXFrom imageSource b none (tls.cellItems ++ type3Items srcs)
+      bud.imageWork
+    let (imgs, b) := imgs.loadInlineFrom imageSource b (some view) items
+    let (imgs, b) := imgs.loadInlineFrom imageSource b none (tls.cellItems ++ type3LayerItems srcs)
     let (shs, b) := Shading.loadShadings limits (Text.docSource limits doc) b (page.resources.getD []) all
     (.ok (renderPageR page zoom rot
       { fonts := tabulateWidths ft.1, sources := srcs, images := imgs, shadings := shs, tilings := tls

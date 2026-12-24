@@ -57,7 +57,9 @@ one, for path items, at most one inner unit more (`windowPaths_steps_le`).
 **The preparation is counted once.** `prepareDocPage` charges the decode budget and the page's
 operator limits when it runs; `renderRegion` charges neither, so the tiles of one prepared page
 do not pay for it again (`renderDocPageRegion`, one window, pays once). It spends no steps: the
-allowance is about painting.
+allowance is about painting. The images are decoded by the preparation, all of them, under
+`Limits.maxImageWork` (task 29.21): a window decodes none, and one that shows an image that was refused
+stops at it.
 
 A caller rendering many tiles of one view (the worker of task 16.11) keeps one
 `PreparedPage` and calls `renderRegion` per tile.
@@ -319,9 +321,10 @@ view, shadings), charging `budget` the same way, without painting. Total. This i
         let (t, b) := loadSources limits (Text.docSource limits doc) b res num subst
         ((fonts, ft.2 ++ t), b))
       (ap.fonts, srcs) b ()
-      { ops := limits.maxOpsPerPage - pt.ops - ap.ops, forms := limits.maxFormsPerPage - pt.forms - ap.forms }
+      { ops := limits.maxOpsPerPage - pt.ops - ap.ops, forms := limits.maxFormsPerPage - pt.forms - ap.forms,
+        imageWork := limits.maxImageWork }
       (page.resources.getD []) items
-    let (srcs, b, _, _) := loadType3 (Text.textEnv limits (Text.docSource limits doc) ft.1 ocs) b ()
+    let (srcs, b, _, bud) := loadType3 (Text.textEnv limits (Text.docSource limits doc) ft.1 ocs) b ()
       tls.budget (page.resources.getD []) ft.2
     let all := items ++ tls.cellItems ++ type3Items srcs
     let view := viewMatrix zoom (rotAdd page.rotate rot) (Box.ofRect page.cropBox)
@@ -329,8 +332,9 @@ view, shadings), charging `budget` the same way, without painting. Total. This i
       (tls.cellItems ++ type3Items srcs)
     let imageSource := Text.docSource limits doc
     let (imgs, b) := Image.loadImages limits imageSource b (page.resources.getD []) all exts .document
-    let (imgs, b) := imgs.loadInlineJPXFrom imageSource b (some view) items
-    let (imgs, b) := imgs.loadInlineJPXFrom imageSource b none (tls.cellItems ++ type3Items srcs)
+      bud.imageWork
+    let (imgs, b) := imgs.loadInlineFrom imageSource b (some view) items
+    let (imgs, b) := imgs.loadInlineFrom imageSource b none (tls.cellItems ++ type3LayerItems srcs)
     let (shs, b) := Shading.loadShadings limits (Text.docSource limits doc) b (page.resources.getD []) all
     let pf : PageFonts :=
       { fonts := tabulateWidths ft.1, sources := srcs, images := imgs, shadings := shs,

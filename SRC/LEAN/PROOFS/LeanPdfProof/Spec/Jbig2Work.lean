@@ -785,14 +785,47 @@ open _root_.JBIG2 (DecodeOptions Input Node Structure Page) in
 /-- **No pixel changes**: the pages decoded under the allowance are the pages of the pinned
 decoder's `JBIG2.decodeStructure`. -/
 theorem decodeStructure_eq {L : _root_.JBIG2.Limits} {opt : DecodeOptions} {inp : Input}
-    {s : Structure} {k : Nat} {ps : Array Page} (h : decodeStructure L opt inp s k = .ok ps) :
+    {s : Structure} {k k' : Nat} {ps : Array Page}
+    (h : decodeStructure L opt inp s k = .ok (ps, k')) :
     _root_.JBIG2.decodeStructure L opt inp s = .ok ps := by
   unfold decodeStructure at h
-  obtain ⟨⟨st, k⟩, h1, h⟩ := bind_ok h
+  obtain ⟨⟨st, k1⟩, h1, h⟩ := bind_ok h
+  obtain ⟨st2, h2, h⟩ := bind_ok h
+  cases h
+  replace h2 : _root_.JBIG2.Control.emitAll L st 0 _root_.JBIG2.Control.fast = .ok st2 := by
+    cases he : _root_.JBIG2.Control.emitAll L st 0 _root_.JBIG2.Control.fast with
+    | error e => rw [he] at h2; cases h2
+    | ok x => rw [he] at h2; cases h2; rfl
   unfold _root_.JBIG2.decodeStructure
-  have h2 := walk_eq h1
-  unfold _root_.JBIG2.Control.walk at h2
+  have h3 := walk_eq h1
+  unfold _root_.JBIG2.Control.walk at h3
+  rw [h3]
+  simp only [bind, Except.bind]
   rw [h2]
-  exact h
+  rfl
+
+open _root_.JBIG2 (DecodeOptions Input Node Structure Page) in
+/-- **What the image is charged covers its segments** (task 29.21): the units that `decodeStructure`
+took from `k` are at least what the headers of the decoded segments declare. -/
+theorem decodeStructure_cost {L : _root_.JBIG2.Limits} {opt : DecodeOptions} {inp : Input}
+    {s : Structure} {k k' : Nat} {ps : Array Page}
+    (h : decodeStructure L opt inp s k = .ok (ps, k')) :
+    k' + (costs L opt inp s.nodes.toList 0 {}).sum ≤ k := by
+  unfold decodeStructure at h
+  obtain ⟨⟨st, k1⟩, h1, h⟩ := bind_ok h
+  obtain ⟨st2, _, h⟩ := bind_ok h
+  cases h
+  exact walk_cost h1
+
+/-- **An image spends at most what it was given** (task 29.21). -/
+theorem decode_le (limits : LeanPdf.Limits) (w h : Nat) (globals : Option ByteArray)
+    (data : ByteArray) (left : Nat) : (decode limits w h globals data left).used ≤ left := by
+  unfold decode
+  dsimp only
+  split
+  · exact Nat.zero_le _
+  · split
+    · dsimp only; omega
+    · split <;> (dsimp only; omega)
 
 end LeanPdf.Spec.Jbig2Work

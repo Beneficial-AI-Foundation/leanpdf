@@ -4,6 +4,7 @@ import LeanPdf.Quarantine.DCT
 import LeanPdf.Quarantine.CCITT
 import LeanPdf.Quarantine.JPX
 import LeanPdf.Quarantine.JBIG2
+import Std.Data.HashMap
 
 /-!
 # Images: decoding sample data and placing it on the page (tasks 7.3b, 7.3e)
@@ -21,7 +22,7 @@ top-left corner). Rendering choices follow MuPDF 1.25.1 (`source/fitz/draw-devic
 
 1. **Data.** An image XObject is fetched through `Source σ` (5.2b) and decoded with the
    source's `decode` (the document budget is charged, `Doc.decodeBodyB`); an inline image's
-   still-encoded bytes are decoded here with `Filter.decodeStream` (bounded by
+   still-encoded bytes are decoded here with `Filter.decodeStreamB` (bounded by
    `Limits.maxDecodedStreamBytes`). Flate, LZW, RunLength, ASCIIHex, ASCII85 (with
    predictors) are the core's byte filters. A terminal image codec follows the byte filters.
    Supported codecs run through their quarantine adapters. Unsupported codec chains use a
@@ -92,7 +93,7 @@ top-left corner). Rendering choices follow MuPDF 1.25.1 (`source/fitz/draw-devic
    rather than grown by doubling.
    **`/CCITTFaxDecode`** (task 7.8) is decoded by `LeanPdf.Quarantine.CCITT` (MuPDF's
    `filter-fax.c` ported): a chain `pre ++ [/CCITTFaxDecode]` (`ccittSplit`) is decoded up to
-   the codec, then `decodeCCITT` decodes at most `/Height` rows with the parameters of its
+   the codec, then `ccittSrcIn` decodes at most `/Height` rows with the parameters of its
    `/DecodeParms` (`ccittParams`, MuPDF's defaults; references resolved through the source for
    XObjects) and the rows are read as ordinary sample data (`decodePixmap`: `/Decode`,
    stencil masks, short data padded with zeros as MuPDF pads). Errors yield the placeholder.
@@ -178,10 +179,30 @@ once (by object number, also inside soft-mask groups), with its masks, under the
 and resolves the page's named colour spaces; it returns an `ImageTable`. Decoded pixmaps on
 one page are capped at `maxPageImagePixels` pixels in total (256 MiB of RGBA; each XObject is
 decoded under what is left, reduced to fit; once it is spent, further XObjects get the
-placeholder). `renderImage cfg m W H tbl st src ctm fill clip : Clip.RState` paints one image
-item (clip mask through `Clip.clipMaskC` and its cache; inline images are decoded here,
-purely). It preserves the buffer size (`renderImage_size`) and adds at most
-`Clip.clipCost cfg W H clip + W · H + Limits.maxImagePixels` work (`renderImage_steps_le`).
+placeholder). `ImageTable.loadInlineFrom` does the same for the inline images, of the page and of its
+pattern cells and Type 3 glyphs, so painting decodes nothing (task 29.21; before, every use in every
+tile did). `renderImage cfg m W H tbl st src ctm fill clip : Clip.RState` paints one image
+item (clip mask through `Clip.clipMaskC` and its cache). It preserves the buffer size
+(`renderImage_size`) and adds at most `Clip.clipCost cfg W H clip + W · H + Limits.maxImagePixels`
+work, or stops the page (`renderImage_steps_le`).
+
+**The image work allowance** (task 29.21). Decoding is not counted in the page's render steps: it has an
+allowance of its own, `Limits.maxImageWork` units of about 10 ns for all images of a page together,
+held in the table's `Purse`. Each image, each mask at each use, and each inline image is charged:
+
+| filter | charge | when |
+|---|---|---|
+| none (Flate, LZW, …) | rows and columns of the conversion to pixels (`fuseWork`) | before |
+| `/DCTDecode` | blocks, data and Huffman tables of each scan (`DCT.work`), then `fuseWork` | before |
+| `/CCITTFaxDecode` | the rows before, then each code (`CCITT.decode`), then `fuseWork` | while decoding |
+| `/JPXDecode` | tiles, code-blocks, samples before, then the coding passes (`JPX.decode`), then `fuseWork` | while decoding |
+| `/JBIG2Decode` | each segment before it is decoded (`JBIG2.decode`), then `fuseWork` | while decoding |
+
+An image that does not fit is **refused** (`Slot.refused`): it is not decoded, or not to its end, and the
+page and every window that shows it stop there, incomplete, as when the render steps are spent. Images
+that come later and fit are still decoded, for the windows that show them and not the refused one. A
+JPEG 2000 image is tried at coarser resolutions first. Byte filters are bounded as before by the
+document's decode budget (`Limits.maxDecodedTotalBytes`), those of inline images by the purse.
 
 **Windows (task 16.9b).** A row's source position is exact at its first pixel, then stepped
 by a rounded increment, so where a row starts matters to the last bit. In a window of a page
@@ -1317,31 +1338,19 @@ def ccittParams (parms : Dict) : Quarantine.CCITT.Params :=
 
 /-- **Decode CCITT fax data and read it as the image's samples** (as a `Src`): at most
 `/Height` rows (`Quarantine.CCITT.decode`), then `srcOf` (dimensions, `/Decode`, stencil
-masks, limits). A negative `/Columns` (MuPDF: an error) is an error. -/
-def ccittSrc (limits : Limits) (p : ImgDict) (info : Option CSInfo) (parms : Dict)
-    (fax : ByteArray) : Except Error Src :=
+masks, limits). A negative `/Columns` (MuPDF: an error) is an error. Within `left` units of image
+work (task 29.21), with the units spent. -/
+def ccittSrcIn (limits : Limits) (left : Nat) (p : ImgDict) (info : Option CSInfo) (parms : Dict)
+    (fax : ByteArray) : Except Error Src × Nat :=
   match Dict.get? parms (Content.Run.nm "Columns") with
-  | some (.int i) => if i < 0 then .error (.malformed 0 "CCITTFax: negative /Columns") else go
+  | some (.int i) => if i < 0 then (.error (.malformed 0 "CCITTFax: negative /Columns"), 0) else go
   | _ => go
 where
   /-- The decoding proper. -/
-  go : Except Error Src :=
-    match Quarantine.CCITT.decode limits (ccittParams parms) p.h fax with
-    | .ok rows => srcOf limits p info rows
-    | .error e => .error e
-
-/-- **Decode CCITT fax data** to a pixmap (`ccittSrc`, then `Src.pixmap` at the drawn-size
-target `tgt`, task 8.6). -/
-def decodeCCITT (limits : Limits) (p : ImgDict) (info : Option CSInfo) (parms : Dict)
-    (fax : ByteArray) (tgt : Option (Nat × Nat) := none) : Except Error Pixmap :=
-  (ccittSrc limits p info parms fax).bind (·.pixmap limits tgt)
-
-/-- `decodeCCITT`, with every error drawn as the placeholder (S7). -/
-def decodeCCITTOr (limits : Limits) (p : ImgDict) (info : Option CSInfo) (parms : Dict)
-    (fax : ByteArray) (tgt : Option (Nat × Nat) := none) : Pixmap :=
-  match decodeCCITT limits p info parms fax tgt with
-  | .ok pm => pm
-  | .error _ => placeholder
+  go : Except Error Src × Nat :=
+    match Quarantine.CCITT.decode limits (ccittParams parms) p.h fax left with
+    | ⟨.ok rows, used⟩ => (srcOf limits p info rows, used)
+    | ⟨.error e, used⟩ => (.error e, used)
 
 /-- The colour space of an image: `Run.csInfo` (device names, arrays, references), else a
 resource name looked up in `named`. -/
@@ -1462,10 +1471,131 @@ structure CodecBudget (σ : Type) where
   remaining : σ → Nat → Nat := fun _ n => n
   /-- Charge a completed codec or pixmap output. -/
   spend : σ → Nat → σ := fun s _ => s
+  /-- Units of image work still allowed (task 29.21), at most the supplied allowance. -/
+  work : σ → Nat → Nat := fun _ n => n
+  /-- Charge units of image work. -/
+  spendWork : σ → Nat → σ := fun s _ => s
 
 /-- Use the document's live filter budget for codec and rendering output. -/
 def CodecBudget.document : CodecBudget Filter.Budget :=
-  ⟨fun b n => min b.remaining n, fun b n => ⟨b.remaining - n⟩⟩
+  { remaining := fun b n => min b.remaining n, spend := fun b n => ⟨b.remaining - n⟩ }
+
+/-- The error of an image that does not fit what is left of the image work allowance. -/
+def workErr : Error := .limitExceeded .renderWork
+
+/-- **Pay for work before it is done** (task 29.21): `n` units, or `workErr` with nothing spent. -/
+def CodecBudget.pay {σ : Type} (b : CodecBudget σ) (limits : Limits) (s : σ) (n : Nat) :
+    Except Error Unit × σ :=
+  if n ≤ b.work s limits.maxImageWork then (.ok (), b.spendWork s n) else (.error workErr, s)
+
+/-- **What a page has spent of its image work allowance** (task 29.21). `used ≤ total` holds by
+construction, whatever is charged. -/
+structure Purse where
+  /-- The allowance (`Limits.maxImageWork`), in units of about 10 ns. -/
+  total : Nat
+  /-- Units spent. -/
+  used : Nat := 0
+  /-- Never more than the allowance. -/
+  le : used ≤ total := by exact Nat.zero_le _
+
+/-- Units left. -/
+def Purse.left (p : Purse) : Nat := p.total - p.used
+
+/-- Spend `n` units, at most all that are left. -/
+def Purse.spend (p : Purse) (n : Nat) : Purse := ⟨p.total, min p.total (p.used + n), Nat.min_le_left _ _⟩
+
+/-- The purse of an allowance of which `left` units are left. -/
+def Purse.ofLeft (total left : Nat) : Purse := ⟨total, total - left, Nat.sub_le _ _⟩
+
+/-- What `after` spent more than this purse, spent from this one: the allowance stays its own. -/
+def Purse.upTo (p after : Purse) : Purse := p.spend (after.used - p.used)
+
+/-- Spending what fits spends exactly that. -/
+theorem Purse.spend_used {p : Purse} {n : Nat} (h : n ≤ p.left) : (p.spend n).used = p.used + n := by
+  have := p.le
+  unfold Purse.left at h
+  simp only [Purse.spend]; omega
+
+/-- A budget with the purse of the page's image work beside its state. -/
+def CodecBudget.withPurse {σ : Type} (b : CodecBudget σ) : CodecBudget (σ × Purse) where
+  remaining := fun s n => b.remaining s.1 n
+  spend := fun s n => (b.spend s.1 n, s.2)
+  work := fun s n => min s.2.left n
+  spendWork := fun s n => (s.1, s.2.spend n)
+
+/-- A source that carries the purse along untouched. -/
+def purseSource {σ : Type} (src : Source σ) : Source (σ × Purse) where
+  fetch := fun s n g => let (r, t) := src.fetch s.1 n g; (r, t, s.2)
+  decode := fun s n st => let (r, t) := src.decode s.1 n st; (r, t, s.2)
+
+/-! ### What the raster layer's own work on an image costs (task 29.21)
+
+Units of about 10 ns, as `DCT.work` and `CCITT.work`: upper bounds by measurement
+(`SRC/DOC/render-work-calibration.md`). -/
+
+/-- Units of evaluating a calculator program once: every operator is exact rational arithmetic,
+the transcendental ones series of it. `fuel` is the nesting that is read. -/
+def psWork : (fuel : Nat) → List Shading.PSOp → Nat
+  | 0, _ => 0
+  | fuel + 1, ops => ops.foldl (fun n op => n + match op with
+      | .num _ | .bool _ => 10
+      | .op name => if ["sin", "cos", "atan"].contains name then 4000
+          else if ["ln", "log", "exp", "sqrt"].contains name then 1000 else 90
+      | .ifp t => 20 + psWork fuel t
+      | .ifelse t e => 20 + psWork fuel t + psWork fuel e) 0
+
+/-- Units of evaluating a function once. -/
+def fnWork : (fuel : Nat) → Shading.Fn → Nat
+  | 0, _ => 0
+  | fuel + 1, f => match f with
+    | .sampled dom rng .. => 400 + 40 * (rng.length + 1) * (dom.length + 1) * 2 ^ dom.length
+    | .exp _ _ c0 _ n => 100 + 100 * c0.length + if n = 1 then 0 else 800
+    | .stitch _ rng fns bounds _ => 400 + 50 * bounds.length + 100 * (rng.elim 0 List.length) +
+        fns.foldl (fun n g => max n (fnWork fuel g)) 0
+    | .ps dom rng prog => 100 + 30 * (dom.length + rng.length) + psWork (Shading.maxPSNest + 1) prog
+    | .arr fns => fns.foldl (fun n g => n + fnWork fuel g) 0
+
+/-- Units of one colour of a tint space with `nc` inks. -/
+def tintWork (space : Shading.ShadeCS) (nc : Nat) : Nat :=
+  150 + 30 * nc + space.tint.elim 0 fun t => fnWork (Shading.maxFnDepth + 1) t.1
+
+/-- Units of converting one pixel of `nc` components to RGBA. A tint space of one ink has a table
+(`Src.tabulate`). -/
+def Conv.work (cv : Conv) (nc : Nat) : Nat :=
+  1 + nc + match cv with
+    | .tint space => if nc = 1 then 0 else tintWork space nc
+    | _ => 0
+
+/-- Units of the tables an image is converted with, computed once for it in exact arithmetic: the
+sample lookup tables of its components (`luts`) and its palette. Most of the cost of a tiny image. -/
+def Src.tableWork (s : Src) : Nat :=
+  130 * (s.nc * pow2 s.bits) + match s.cv with
+    | .pal .. => 40000
+    | .tint space => if s.nc = 1 then 256 * tintWork space 1 else 0
+    | _ => 0
+
+/-- A tint space of one ink as a palette of its 256 values: a pixel then costs a lookup instead of an
+evaluation of the tint function in exact arithmetic (task 29.21; 8 to 200 microseconds a pixel). The
+same colours: `pushPixel` evaluates the function at a byte over 255. -/
+def Src.tabulate (s : Src) : Src :=
+  match s.cv with
+  | .tint space =>
+    if s.nc = 1 then
+      { s with cv := .pal false ((List.range 256).foldl (fun acc (i : Nat) =>
+          let (r, g, b) := space.rgb [(i : Rat) / 255]
+          ((acc.push (u8 r)).push (u8 g)).push (u8 b)) (ByteArray.emptyWithCapacity 768)) }
+    else s
+  | _ => s
+
+/-- **Units of converting an image, with its mask, to its pixmap** (`fused`, `jbig2Pixmap`) at the
+drawn-size target `tgt`: a fixed part and its tables; each grid row converts a row of the image and one of the mask and
+resamples both to the grid; then the output pixels. -/
+def fuseWork (cap : Nat) (img : Src) (mk : Option (Src × Nat)) (tgt : Option (Nat × Nat)) : Nat :=
+  let mk := if img.stencil then none else mk
+  let g := gridOf cap img mk
+  let t := fitTarget (4 * cap) g.1 g.2 tgt
+  3000 + img.tableWork + mk.elim 0 (·.1.tableWork) + 2 * (t.1 * t.2) + g.2 * (6 + img.w * (img.cv.work img.nc + img.ks.length) +
+    mk.elim 0 fun m => m.1.w * m.1.cv.work m.1.nc + 3 * g.1)
 
 private def CodecBudget.limits {σ : Type} (b : CodecBudget σ) (s : σ) (l : Limits) : Limits :=
   { l with maxDecodedTotalBytes := b.remaining s l.maxDecodedTotalBytes }
@@ -1585,7 +1715,10 @@ private def jbSourceB {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (
   let total := (budget.limits s limits).maxDecodedTotalBytes
   if used > total then throw (.limitExceeded .decodedTotalBytes)
   let l := budget.limits (← get) { limits with maxDecodedTotalBytes := total - used }
-  let rows ← ofExcept (Quarantine.JBIG2.decode l p.w p.h globals data)
+  let ⟨r, used⟩ := Quarantine.JBIG2.decode l p.w p.h globals data
+    (budget.work (← get) limits.maxImageWork)
+  modify (fun s => budget.spendWork s used)
+  let rows ← ofExcept r
   modify (fun s => budget.spend s rows.size)
   return (Src.ofPlan p 1 1 cv norm rows, used + rows.size)
 
@@ -1702,8 +1835,9 @@ private def unblend (img : Src) (n : Norm) (mask : Src) (matte : List Fixed) : S
           data := Clip.setB data i (unmatteC (rd data i) (bg[c]?.getD 0) a)
   return { img with data }
 
-private def jpxSource (l : Limits) (p : ImgDict) (j : JPXDict) (info : Option CSInfo)
-    (bytes : ByteArray) (ext : Option Extent) (soft := false) : Except Error JPXSource := do
+-- What is asked of the decoder, and the PDF colour conversion.
+private def jpxOptions (p : ImgDict) (j : JPXDict) (info : Option CSInfo) (ext : Option Extent)
+    (soft : Bool) : Except Error (Quarantine.JPX.Options × Option (Nat × Conv × Norm)) := do
   let plan := info.bind fun cs =>
     if maxComps < Shading.csComps cs then none else
     match j.tint with
@@ -1724,10 +1858,12 @@ private def jpxSource (l : Limits) (p : ImgDict) (j : JPXDict) (info : Option CS
     | some (.deviceN ..) => .deviceN
     | some (.dev ..) => .device
     | _ => .other
-  let i ← Quarantine.JPX.decode l p.w p.h bytes
-    { colour, smaskInData := if p.mask || soft then 0 else j.mode, reduce, fit := true,
-      key := if j.mode == 0 then j.key else [],
-      renderSpace := some renderSpace }
+  return ({ colour, smaskInData := if p.mask || soft then 0 else j.mode, reduce, fit := true,
+            key := if j.mode == 0 then j.key else [], renderSpace := some renderSpace }, plan)
+
+-- The decoded samples as sources for the row compositor.
+private def jpxBuild (p : ImgDict) (j : JPXDict) (plan : Option (Nat × Conv × Norm))
+    (i : Quarantine.JPX.Image) : Except Error JPXSource := do
   let p := { p with w := i.w, h := i.h, key := none, decode := if p.mask then p.decode else none }
   let (nc, cv, n) ← if p.mask then pure (1, Conv.stencil, Norm.unit) else
     match plan <|> (embeddedSpace i).bind planOf with
@@ -1742,6 +1878,15 @@ private def jpxSource (l : Limits) (p : ImgDict) (j : JPXDict) (info : Option CS
     | _, _ => img
   return { img, mask, norm := n, charge := i.data.size + (coverage.map (·.size)).getD 0 +
     (i.iccProfile.map (·.size)).getD 0 }
+
+-- Decode within `left` units of work: the result and the units spent (task 29.21).
+private def jpxSource (l : Limits) (left : Nat) (p : ImgDict) (j : JPXDict) (info : Option CSInfo)
+    (bytes : ByteArray) (ext : Option Extent) (soft := false) : Except Error JPXSource × Nat :=
+  match jpxOptions p j info ext soft with
+  | .error e => (.error e, 0)
+  | .ok (opts, plan) =>
+    let ⟨r, used⟩ := Quarantine.JPX.decode l p.w p.h bytes opts left
+    (r.bind (jpxBuild p j plan), used)
 
 -- Resolve the filter list once for both codecs. The JBIG2 split preserves
 -- errors and bounded array resolution even on indirect chains.
@@ -1801,10 +1946,20 @@ private def loadMaskB {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (
   let (r, s) := src.decode s n { st with dict := d }
   let maskBytes := fun (n : Nat) => if jbParent then some (n + (r.toOption.map (·.size)).getD 0) else none
   if jpx.isSome then
-    match r.bind (fun bytes => jpxSource (budget.limits s limits) p {} (some grayInfo) bytes ext soft) with
+    let (r, used) := match r with
+      | .ok bytes => jpxSource (budget.limits s limits) (budget.work s limits.maxImageWork) p {}
+          (some grayInfo) bytes ext soft
+      | .error e => (.error e, 0)
+    let s := budget.spendWork s used
+    match r with
     | .ok i => return (.ok (some { img := i.img, matte, jbBytes := maskBytes i.charge }), budget.spend s i.charge)
     | .error (.limitExceeded k) => return (.error (.limitExceeded k), s)
     | .error _ => return (.ok none, s)
+  -- The JPEG's work is paid before it is decoded; a mask that does not fit refuses its image.
+  let (paid, s) := match dct, r with
+    | some _, .ok bytes => budget.pay limits s (Quarantine.DCT.work limits bytes)
+    | _, _ => (.ok (), s)
+  if let .error e := paid then return (.error e, s)
   let r := r.bind fun bytes => match dct with
     | some (_, parms) => dctSrc limits p (some grayInfo) parms bytes
     | none => srcOf limits p (some grayInfo) bytes
@@ -1826,19 +1981,17 @@ the reductions are monotone in it). Images also drawn in `fixed` (tiling cells, 
 whose matrices are not page matrices) are left out, i.e. decoded at full size. -/
 def imageExtents (depth : Nat) (view : Aff) (items fixed : DisplayList) :
     List ((Nat × Nat) × Extent) :=
-  let used := Content.DisplayList.foldDeep (fun (acc : List ((Nat × Nat) × Extent)) it =>
+  let used := Content.DisplayList.foldDeep (fun (acc : Std.HashMap (Nat × Nat) Extent) it =>
     match it with
     | .image (.xobject _ n g) ctm _ _ =>
       let e := Extent.ofDev (Aff.ofMatrix ctm * view)
-      match acc.find? (·.1 == (n, g)) with
-      | some (_, e0) => acc.map fun x => if x.1 == (n, g) then (x.1, e0.max e) else x
-      | none => ((n, g), e) :: acc
-    | _ => acc) depth [] items
-  let excl := Content.DisplayList.foldDeep (fun (acc : List (Nat × Nat)) it =>
+      acc.alter (n, g) fun e0 => some (e0.elim e (·.max e))
+    | _ => acc) depth {} items
+  let used := Content.DisplayList.foldDeep (fun (acc : Std.HashMap (Nat × Nat) Extent) it =>
     match it with
-    | .image (.xobject _ n g) _ _ _ => (n, g) :: acc
-    | _ => acc) depth [] fixed
-  used.filter fun e => !excl.contains e.1
+    | .image (.xobject _ n g) _ _ _ => acc.erase (n, g)
+    | _ => acc) depth used fixed
+  used.toList
 
 /-- **The pixmap of an image `Src` with its mask**: on the grid of both (`gridOf`, at most
 `maxDecodedStreamBytes / 4` pixels), box-filtered to the drawn-size target (`fitTarget`), the
@@ -2013,12 +2166,18 @@ private def renderJPX {σ : Type} (limits : Limits) (budget : CodecBudget σ) (s
     (p : ImgDict) (j : JPXDict) (info : Option CSInfo) (bytes : ByteArray)
     (mask : Option (Src × Nat)) (matte : Option (List Fixed)) (ext : Option Extent) :
     Except Error Pixmap × σ :=
-  match jpxSource (budget.limits s limits) p j info bytes ext with
+  let (r, used) := jpxSource (budget.limits s limits) (budget.work s limits.maxImageWork) p j info bytes ext
+  let s := budget.spendWork s used
+  match r with
   | .error e => (.error e, s)
   | .ok i =>
     let s := budget.spend s i.charge
+    match budget.pay limits s (fuseWork (limits.maxDecodedStreamBytes / 4) i.img
+        ((i.mask.map fun m => (m, 0)) <|> mask) (ext.map (·.t))) with
+    | (.error e, s) => (.error e, s)
+    | (.ok (), s) =>
     let l := budget.limits s { limits with maxDecodedTotalBytes := limits.maxDecodedTotalBytes - i.charge }
-    match jpxPixmap l i mask matte ext with
+    match jpxPixmap l { i with img := i.img.tabulate } mask matte ext with
     | .ok pm => (.ok pm, budget.spend s pm.data.size)
     | .error e => (.error e, s)
 
@@ -2088,6 +2247,9 @@ private def loadXObjectIn {σ : Type} (limits : Limits) (src : Source σ) (s : �
       match r with
       | .error e => (.error e, s)
       | .ok img =>
+        match budget.pay limits s (fuseWork (limits.maxDecodedStreamBytes / 4) img mask tgt) with
+        | (.error e, s) => (.error e, s)
+        | (.ok (), s) =>
         if jb.isNone && maskCost.isNone then (maskedPixmap limits img mask matte tgt, s) else
         let rem := budget.remaining s (limits.maxDecodedTotalBytes - charge)
         let capped := Filter.capped limits rem
@@ -2110,17 +2272,26 @@ private def loadXObjectIn {σ : Type} (limits : Limits) (src : Source σ) (s : �
       let hasMatte := (sm.bind (·.matte)).isSome
       let k := if hasMatte then 0 else scaleFor p.w p.h ext
       match src.decode s num { st with dict := d' } with
-      | (.ok bytes, s) => fin s bytes.size (.ok (orGrey (dctSrc limits p info parms bytes k)))
+      | (.ok bytes, s) =>
+        match budget.pay limits s (Quarantine.DCT.work limits bytes k) with
+        | (.error e, s) => (.error e, s)
+        | (.ok (), s) => fin s bytes.size (.ok (orGrey (dctSrc limits p info parms bytes k)))
       | (.error e, s) => (.error e, s)
     | none =>
     match ccittSplit limits st.dict with
     | some (d', parms) =>
       let (parms, s) := resolveDict src s parms
       match src.decode s num { st with dict := d' } with
-      | (.ok bytes, s) => fin s bytes.size (.ok (orGrey (ccittSrc limits p info parms bytes)))
+      | (.ok bytes, s) =>
+        let (r, used) := ccittSrcIn limits (budget.work s limits.maxImageWork) p info parms bytes
+        let s := budget.spendWork s used
+        if r matches .error (.limitExceeded .renderWork) then (.error workErr, s)
+        else fin s bytes.size (.ok (orGrey r))
       | (.error e, s) => (.error e, s)
     | none =>
     if hasCodec limits st.dict then fin s 0 (.ok Src.grey) else
+    -- Raw samples cost at least this; do not even inflate an image that will be refused.
+    if budget.work s limits.maxImageWork < 2 * (p.w * p.h) then (.error workErr, s) else
     match src.decode s num { st with dict := withDL st.dict (dataSize p info) } with
     | (.ok bytes, s) => fin s bytes.size (srcOf limits p info bytes)
     | (.error e, s) => (.error e, s)
@@ -2128,7 +2299,7 @@ private def loadXObjectIn {σ : Type} (limits : Limits) (src : Source σ) (s : �
   | (.error e, s) => (.error e, s)
 
 /-- **Decode an image XObject** `num gen` through the source (its filters, the session
-budget); `/DCTDecode` through `dctSrc`, `/CCITTFaxDecode` through `ccittSrc` (their errors,
+budget); `/DCTDecode` through `dctSrc`, `/CCITTFaxDecode` through `ccittSrcIn` (their errors,
 and unsupported image codecs, yield the grey placeholder), JPX through `renderJPX`, JBIG2 through `jbSourceB`, other data through `srcOf`. Its
 `/SMask` (else its `/Mask` stream) is loaded (`loadMask`) and applied (`maskedPixmap`); a soft
 mask disables colour-key masking (§8.9.6.4); `/Matte` un-premultiplies the colours (converted
@@ -2142,41 +2313,78 @@ def loadXObject {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (named 
     (num gen : Nat) (ext : Option Extent := none) (budget : CodecBudget σ := {}) : Except Error Pixmap × σ :=
   loadXObjectIn limits src s named [] num gen ext budget
 
-private def decodeInlineJPXB (src : Source Filter.Budget) (limits : Limits)
+-- An inline JPX image. The state holds the document's budget and the page's purse.
+private def decodeInlineJPXB {σ : Type} (src : Source σ) (docBudget : σ → Filter.Budget)
+    (setBudget : σ → Filter.Budget → σ) (budget : CodecBudget σ) (limits : Limits)
     (named : List (Name × CSInfo)) (params : Dict) (raw : ByteArray) (ext : Option Extent)
-    (b : Filter.Budget) : Except Error Pixmap × Filter.Budget :=
-  let (r, b) := Filter.decodeStreamB limits b params raw
+    (s : σ) : Except Error Pixmap × σ :=
+  let (r, b) := Filter.decodeStreamB limits (docBudget s) params raw
+  let s := setBudget s b
   match r with
   | .ok (.image .jpx _ bytes) =>
-    let (p, b) := imgDictOf src b params
-    let (info, b) := if p.mask then (none, b) else csOf src b named p.cs
-    let (j, b) := jpxDict src b params [] p.cs info
-    renderJPX limits .document b p (if p.mask then { j with key := [] } else j) info bytes none none ext
-  | .error e => (.error e, b)
-  | _ => (.error (.malformed 0 "JPX: expected terminal codec"), b)
+    let (p, s) := imgDictOf src s params
+    let (info, s) := if p.mask then (none, s) else csOf src s named p.cs
+    let (j, s) := jpxDict src s params [] p.cs info
+    renderJPX limits budget s p (if p.mask then { j with key := [] } else j) info bytes none none ext
+  | .error e => (.error e, s)
+  | _ => (.error (.malformed 0 "JPX: expected terminal codec"), s)
 
-/-- **Decode an inline image** (`BI … ID … EI`): parameters already abbreviation-expanded
-(5.2b), raw data decoded with `Filter.decodeStream` (bounded by
-`Limits.maxDecodedStreamBytes`); named colour spaces from `named`. This standalone decoder
-accepts self-contained parameters. The document loader resolves indirect JPX tint functions.
+/-- **Decode an inline image** (`BI … ID … EI`) and charge its work to the purse (task 29.21):
+parameters already abbreviation-expanded (5.2b), raw data decoded with `Filter.decodeStreamB`
+(bounded by `Limits.maxDecodedStreamBytes`; the filters' output is charged after the fact, a
+quarter of a unit per byte); named colour spaces from `named`. JPX data goes through the document's
+budget `b` and source; the other filters need neither. A codec that cannot be decoded gives the
+placeholder, an image that does not fit the purse is `workErr`.
 `ext` (task 8.6): how this use draws it (an inline image is drawn once,
 `inlineExt`): a JPEG at its `scaleFor` reduction, every image box-filtered to its placement
 target while decoding. -/
-def decodeInline (limits : Limits) (named : List (Name × CSInfo)) (params : Dict)
-    (raw : ByteArray) (ext : Option Extent := none) : Except Error Pixmap :=
+def decodeInlineIn (src : Source Filter.Budget) (limits : Limits) (named : List (Name × CSInfo))
+    (params : Dict) (raw : ByteArray) (ext : Option Extent) (b : Filter.Budget) (purse : Purse) :
+    Except Error Pixmap × Filter.Budget × Purse :=
   if (codecSplit .jpx limits params).isSome then
-    (decodeInlineJPXB .emptyState limits named params raw ext (.init limits)).1
+    decodeInlineJPXB (purseSource src) (·.1) (fun s b => (b, s.2)) CodecBudget.document.withPurse limits
+      named params raw ext (b, purse)
   else if hasCodec limits params ∧ (dctSplit limits params).isNone ∧ (ccittSplit limits params).isNone
-  then .ok placeholder else
+  then (.ok placeholder, b, purse) else
   let p := (imgDictOf Source.empty () params).1
   let info := (csOf Source.empty () named p.cs).1
   let tgt := ext.map (·.t)
-  match Filter.decodeStream limits params raw with
-  | .ok (.data b) => decodePixmap limits p info b tgt
-  | .ok (.image .dct parms b) => .ok (decodeDCTOr limits p info parms b (scaleFor p.w p.h ext) tgt)
-  | .ok (.image .ccitt parms b) => .ok (decodeCCITTOr limits p info parms b tgt)
-  | .ok (.image ..) => .ok placeholder
-  | .error e => .error e
+  let cap := limits.maxDecodedStreamBytes / 4
+  let full := Filter.Budget.init limits
+  let (r, rest) := Filter.decodeStreamB limits full params raw
+  let purse := purse.spend ((full.remaining - rest.remaining) / 4)
+  let pay : Nat → (Unit → Except Error Pixmap) → Except Error Pixmap × Filter.Budget × Purse :=
+    fun n f => if n ≤ purse.left then (f (), b, purse.spend n) else (.error workErr, b, purse)
+  -- Rows of the sources that the decoders return (`fuseWork` without a mask).
+  let conv := fun (w h : Nat) => match info.bind planOf with
+    | some (nc, cv, _) => fuseWork cap (Src.ofPlan { p with w, h } 8 nc cv .unit .empty) none tgt
+    | none => h * (6 + 4 * w)
+  match r with
+  | .ok (.data d) => pay (conv p.w p.h) fun _ => decodePixmap limits p info d tgt
+  | .ok (.image .dct parms d) =>
+    let k := scaleFor p.w p.h ext
+    let q := p.reduce k
+    pay (Quarantine.DCT.work limits d k + conv q.w q.h) fun _ =>
+      .ok (decodeDCTOr limits p info parms d k tgt)
+  | .ok (.image .ccitt parms d) =>
+    let (r, used) := ccittSrcIn limits purse.left p info parms d
+    let purse := purse.spend used
+    match r with
+    | .error (.limitExceeded .renderWork) => (.error workErr, b, purse)
+    | .error _ => (.ok placeholder, b, purse)
+    | .ok img =>
+      if fuseWork cap img none tgt ≤ purse.left then
+        (.ok ((img.pixmap limits tgt).toOption.getD placeholder), b, purse.spend (fuseWork cap img none tgt))
+      else (.error workErr, b, purse)
+  | .ok (.image ..) => (.ok placeholder, b, purse)
+  | .error e => (.error e, b, purse)
+
+/-- **Decode an inline image** by itself (`decodeInlineIn` with a budget and the image work
+allowance of its own). This standalone decoder accepts self-contained parameters; the document
+loader resolves indirect JPX tint functions. -/
+def decodeInline (limits : Limits) (named : List (Name × CSInfo)) (params : Dict)
+    (raw : ByteArray) (ext : Option Extent := none) : Except Error Pixmap :=
+  (decodeInlineIn .emptyState limits named params raw ext (.init limits) { total := limits.maxImageWork }).1
 
 /-! ## 7. Per-page image table -/
 
@@ -2186,19 +2394,52 @@ of it (`ImageTable.add`: reduced to fit when needed); once it is spent, further 
 drawn as the placeholder. A local cap (no `Limits` field yet). -/
 def maxPageImagePixels : Nat := 1 <<< 26
 
-/-- The images of a page, decoded before rendering. -/
+/-- What became of one image of a page. -/
+inductive Slot where
+  /-- Decoded, or the grey placeholder. -/
+  | drawn (pm : Pixmap)
+  /-- It could not be decoded and is drawn as nothing. -/
+  | failed
+  /-- It did not fit what was left of the page's image work allowance (task 29.21): the page stops
+  at it (`renderImage`). -/
+  | refused
+
+/-- The slot of a decode's result. -/
+def Slot.of : Except Error Pixmap → Slot
+  | .ok pm => .drawn pm
+  | .error (.limitExceeded .renderWork) => .refused
+  | .error _ => .failed
+
+/-- One decoded inline image: its parameters, its data and how it is drawn (`none`: in a pattern
+cell or a Type 3 glyph, whose final device matrix is unknown when it is loaded). -/
+structure InlineEntry where
+  /-- Parameters. -/
+  dict : Dict
+  /-- Still-encoded data. -/
+  raw : ByteArray
+  /-- How it is drawn. -/
+  ext : Option Extent
+  /-- Its pixels. -/
+  slot : Slot
+
+/-- Is this the image `dict`, `raw`? -/
+def InlineEntry.is (e : InlineEntry) (dict : Dict) (raw : ByteArray) : Bool :=
+  e.raw.size == raw.size && e.dict == dict && e.raw == raw
+
+/-- The images of a page, all decoded before rendering. -/
 structure ImageTable where
   /-- Limits for decoding inline images. -/
   limits : Limits := {}
   /-- The page's named colour spaces (`/ColorSpace` resources), for inline images. -/
   named : List (Name × CSInfo) := []
-  /-- Decoded image XObjects by `(num, gen)` (`none`: failed, drawn as nothing). -/
-  xobjs : List ((Nat × Nat) × Option Pixmap) := []
-  /-- Predecoded inline JPX placements in a document render. A missing extent denotes a
-  pattern or glyph placement whose final device matrix is unknown when it is loaded. -/
-  inlineJPX : List (Dict × ByteArray × Option Extent × Option Pixmap) := []
+  /-- Decoded image XObjects by `(num, gen)`. -/
+  xobjs : Std.HashMap (Nat × Nat) Slot := {}
+  /-- Decoded inline images by the hash of their data. -/
+  inlines : Std.HashMap UInt64 (List InlineEntry) := {}
   /-- Pixels held so far. -/
   pixels : Nat := 0
+  /-- The image work allowance and what the images so far spent of it (task 29.21). -/
+  purse : Purse := { total := Limits.default.maxImageWork }
 
 instance : Inhabited ImageTable := ⟨{}⟩
 
@@ -2214,83 +2455,120 @@ def namedSpaces {σ : Type} (src : Source σ) (s : σ) (res : Dict) : List (Name
       | (none, s) => (acc.1, s)) ([], s)
 
 private def addImageIn {σ : Type} (src : Source σ) (acc : ImageTable × σ) (resources : Dict)
-    (num gen : Nat) (exts : List ((Nat × Nat) × Extent)) (budget : CodecBudget σ) : ImageTable × σ :=
+    (num gen : Nat) (exts : Std.HashMap (Nat × Nat) Extent) (budget : CodecBudget σ) : ImageTable × σ :=
   let t := acc.1
-  if t.xobjs.any (·.1 == (num, gen)) then acc else
+  if t.xobjs.contains (num, gen) then acc else
   if maxPageImagePixels ≤ t.pixels then
-    ({ t with xobjs := ((num, gen), some placeholder) :: t.xobjs }, acc.2) else
+    ({ t with xobjs := t.xobjs.insert (num, gen) (.drawn placeholder) }, acc.2) else
   let lim := { t.limits with
     maxDecodedStreamBytes := min t.limits.maxDecodedStreamBytes (4 * (maxPageImagePixels - t.pixels)) }
-  let (r, s) := loadXObjectIn lim src acc.2 t.named resources num gen
-    ((exts.find? (·.1 == (num, gen))).map (·.2)) budget
-  match r with
-  | .ok pm =>
-    let n := pm.w * pm.h
-    if maxPageImagePixels < t.pixels + n then
-      ({ t with xobjs := ((num, gen), some placeholder) :: t.xobjs }, s)
-    else ({ t with xobjs := ((num, gen), some pm) :: t.xobjs, pixels := t.pixels + n }, s)
-  | .error _ => ({ t with xobjs := ((num, gen), none) :: t.xobjs }, s)
+  let (r, s, purse) := loadXObjectIn lim (purseSource src) (acc.2, t.purse) t.named resources num gen
+    exts[(num, gen)]? budget.withPurse
+  let slot := match r with
+    | .ok pm => if maxPageImagePixels < t.pixels + pm.w * pm.h then .drawn placeholder else .drawn pm
+    | .error e => Slot.of (.error e)
+  let n := match r with
+    | .ok pm => if maxPageImagePixels < t.pixels + pm.w * pm.h then 0 else pm.w * pm.h
+    | .error _ => 0
+  ({ t with xobjs := t.xobjs.insert (num, gen) slot, pixels := t.pixels + n,
+            purse := t.purse.upTo purse }, s)
 
 /-- Add image XObject `num gen` to the table (once); `exts` as in `loadImages`. The image is
 decoded with `maxDecodedStreamBytes` lowered to the RGBA bytes left of the page's
 `maxPageImagePixels` (task 8.6), so it is reduced to fit rather than replaced; with nothing
-left it is the placeholder. -/
+left it is the placeholder. Its work, its mask's included, comes out of the table's purse; an image
+that does not fit is refused (task 29.21). -/
 def ImageTable.add {σ : Type} (src : Source σ) (acc : ImageTable × σ) (num gen : Nat)
     (exts : List ((Nat × Nat) × Extent) := []) (budget : CodecBudget σ := {}) : ImageTable × σ :=
-  addImageIn src acc [] num gen exts budget
+  addImageIn src acc [] num gen (.ofList exts) budget
+
+/-- Adding an image never changes the image work allowance. -/
+theorem addImage_total {σ : Type} (src : Source σ) (acc : ImageTable × σ) (resources : Dict)
+    (num gen : Nat) (exts : Std.HashMap (Nat × Nat) Extent) (budget : CodecBudget σ) :
+    (addImageIn src acc resources num gen exts budget).1.purse.total = acc.1.purse.total := by
+  unfold addImageIn
+  dsimp only
+  split
+  · rfl
+  · split <;> rfl
 
 /-- **Load the images of a display list**: every distinct image XObject decoded once (in
 first-use order), including images inside soft-mask groups (`DisplayList.foldDeep`, task
 7.3f), the page's named colour spaces resolved (`res`: the page resources). `exts` (task
 7.10, `imageExtents`): device extents for reduced-size JPEG decoding; images not listed are
-decoded at full size. -/
+decoded at full size. `work` (task 29.21): the units of `Limits.maxImageWork` that are left. -/
 def loadImages {σ : Type} (limits : Limits) (src : Source σ) (s : σ) (res : Dict)
-    (items : DisplayList) (exts : List ((Nat × Nat) × Extent) := []) (budget : CodecBudget σ := {}) : ImageTable × σ :=
+    (items : DisplayList) (exts : List ((Nat × Nat) × Extent) := []) (budget : CodecBudget σ := {})
+    (work : Nat := limits.maxImageWork) : ImageTable × σ :=
   let (named, s) := namedSpaces src s res
+  let exts := Std.HashMap.ofList exts
   Content.DisplayList.foldDeep (fun acc it =>
     match it with
     | .image (.xobject _ n g) _ _ _ => addImageIn src acc res n g exts budget
-    | _ => acc) limits.maxXObjectDepth ({ limits, named }, s) items
+    | _ => acc) limits.maxXObjectDepth
+    ({ limits, named, purse := .ofLeft limits.maxImageWork work }, s) items
 
-/-- Decode inline JPX during document preparation under the document and page allowances.
-The source decodes tint functions retained from the page or form that emitted the image. -/
-def ImageTable.loadInlineJPXFrom (t : ImageTable) (src : Source Filter.Budget)
+/-- Add the inline image `d`, `raw` drawn with extent `ext` to the table, once. -/
+def ImageTable.addInline (src : Source Filter.Budget) (acc : ImageTable × Filter.Budget) (d : Dict)
+    (raw : ByteArray) (ext : Option Extent) : ImageTable × Filter.Budget :=
+  let (t, b) := acc
+  let key := hash raw
+  let same := t.inlines.getD key []
+  if same.any fun e => e.ext == ext && e.is d raw then acc else
+  let jpx := (codecSplit .jpx t.limits d).isSome
+  let cap := 4 * (maxPageImagePixels - t.pixels)
+  let limits := { t.limits with maxDecodedStreamBytes := min cap t.limits.maxDecodedStreamBytes }
+  -- With no pixels left, a JPX image is drawn as nothing and any other as the placeholder.
+  let (r, b, purse) := if cap = 0 && !jpx then (.ok placeholder, b, t.purse)
+    else decodeInlineIn src limits t.named d raw ext b t.purse
+  let n := if cap = 0 then 0 else r.toOption.elim 0 fun pm => pm.w * pm.h
+  ({ t with inlines := t.inlines.insert key (⟨d, raw, ext, .of r⟩ :: same), pixels := t.pixels + n,
+            purse := t.purse.upTo purse }, b)
+
+/-- Adding an inline image never changes the image work allowance. -/
+theorem addInline_total (src : Source Filter.Budget) (acc : ImageTable × Filter.Budget) (d : Dict)
+    (raw : ByteArray) (ext : Option Extent) :
+    (ImageTable.addInline src acc d raw ext).1.purse.total = acc.1.purse.total := by
+  unfold ImageTable.addInline
+  dsimp only
+  split <;> rfl
+
+/-- **Decode the inline images of a display list** during document preparation (task 29.21; JPX
+images since M10.2b), once for each distinct image and extent, under the document's budget, the
+page's pixels and its image work allowance, so painting decodes nothing. The source decodes tint
+functions retained from the page or form that emitted the image. `view` is the page → device
+matrix; `none` for items of pattern cells and Type 3 glyphs, which get their full-size target. -/
+def ImageTable.loadInlineFrom (t : ImageTable) (src : Source Filter.Budget)
     (b : Filter.Budget) (view : Option Aff) (items : DisplayList) : ImageTable × Filter.Budget :=
-  Content.DisplayList.foldDeep (fun (acc : ImageTable × Filter.Budget) it => Id.run do
-    let .image (.inline d raw) ctm _ _ := it | return acc
-    unless (codecSplit .jpx t.limits d).isSome do return acc
-    let ext := view.map fun v => Extent.ofDev (Aff.ofMatrix ctm * v)
-    let (tbl, b) := acc
-    if tbl.inlineJPX.any (fun (dict, data, target, _) => target == ext && dict == d && data == raw) then
-      return acc
-    let cap := 4 * (maxPageImagePixels - tbl.pixels)
-    let limits := { t.limits with maxDecodedStreamBytes := min cap t.limits.maxDecodedStreamBytes }
-    let (r, b) := decodeInlineJPXB src limits t.named d raw ext b
-    let pm := r.toOption
-    return ({ tbl with
-      inlineJPX := (d, raw, ext, pm) :: tbl.inlineJPX,
-      pixels := tbl.pixels + pm.elim 0 (fun i => i.w * i.h) }, b)) t.limits.maxXObjectDepth (t, b) items
+  Content.DisplayList.foldDeep (fun (acc : ImageTable × Filter.Budget) it =>
+    match it with
+    | .image (.inline d raw) ctm _ _ =>
+      ImageTable.addInline src acc d raw (view.map fun v => Extent.ofDev (Aff.ofMatrix ctm * v))
+    | _ => acc) t.limits.maxXObjectDepth (t, b) items
 
-/-- Decode inline JPX with self-contained parameters under the document and page allowances.
-Fixed pattern/glyph uses receive their full-size target. -/
-def ImageTable.loadInlineJPX (t : ImageTable) (b : Filter.Budget) (view : Option Aff)
+/-- `loadInlineFrom` for images with self-contained parameters. -/
+def ImageTable.loadInline (t : ImageTable) (b : Filter.Budget) (view : Option Aff)
     (items : DisplayList) : ImageTable × Filter.Budget :=
-  t.loadInlineJPXFrom .emptyState b view items
+  t.loadInlineFrom .emptyState b view items
 
-/-- The pixmap of an image source (`none`: nothing to draw). Inline images are decoded here,
-reduced for the squared device extents `ext` of this use (task 8.6). -/
+/-- What became of an image source drawn with extent `ext`. An inline image that was not loaded is
+decoded here, by itself (a display list painted without a document). -/
+def ImageTable.slot (t : ImageTable) (src : ImageSource) (ext : Option Extent := none) : Slot :=
+  match src with
+  | .xobject _ n g => t.xobjs.getD (n, g) .failed
+  | .inline params data =>
+    let same := (t.inlines.getD (hash data) []).filter (·.is params data)
+    let cached := same.find? (·.ext == ext) <|> same.find? (·.ext.isNone) <|> same.head?
+    match cached with
+    | some e => e.slot
+    | none => .of (decodeInline t.limits t.named params data ext)
+
+/-- The pixmap of an image source (`none`: nothing to draw). -/
 def ImageTable.pixmap (t : ImageTable) (src : ImageSource) (ext : Option Extent := none) :
     Option Pixmap :=
-  match src with
-  | .xobject _ n g => ((t.xobjs.find? (·.1 == (n, g))).map (·.2)).join
-  | .inline params data =>
-    let placements := t.inlineJPX.filter fun (dict, raw, _, _) => dict == params && raw == data
-    let cached := placements.find? (fun (_, _, target, _) => target == ext) <|>
-      placements.find? (fun (_, _, target, _) => target.isNone) <|> placements.head?
-    if let some (_, _, _, pm) := cached then pm else
-    match decodeInline t.limits t.named params data ext with
-    | .ok pm => some pm
-    | .error _ => none
+  match t.slot src ext with
+  | .drawn pm => some pm
+  | _ => none
 
 /-! ## 8. Placement -/
 
@@ -2718,13 +2996,16 @@ def inlineExt (src : ImageSource) (dev : Aff) : Option Extent :=
 the page → device matrix `m`: the clip mask from `Clip.clipMaskC` (cached), the pixmap from
 `tbl` (inline images decoded here), placed with `CTM × m` (`place`, smooth; downscale cap
 `Limits.maxImagePixels`); `fill` gives the stencil colour and the constant alpha `ca`.
-Nothing is drawn for an image that failed to decode. In a window of a page (`cfg.page`, task
+Nothing is drawn for an image that failed to decode. An image that was refused (task 29.21) paints
+nothing and counts one step more than the state has left, so the page or the window stops at it,
+as at a stroke whose outline does not fit. In a window of a page (`cfg.page`, task
 16.9b), the whole page's clip window (`Tiling.itemWindowIn`) anchors the rows (`place`). -/
 def renderImage (cfg : Config) (m : Aff) (W H : Nat) (tbl : ImageTable) (st : Clip.RState)
     (src : ImageSource) (ctm : Matrix) (fill : FillStyle) (clip : Clip) : Clip.RState :=
-  match tbl.pixmap src (inlineExt src (Aff.ofMatrix ctm * m)) with
-  | none => st
-  | some pm =>
+  match tbl.slot src (inlineExt src (Aff.ofMatrix ctm * m)) with
+  | .failed => st
+  | .refused => { st with steps := st.steps + st.room + 1 }
+  | .drawn pm =>
     let c := Clip.clipMaskC cfg m W H st.room st.cache clip
     let p := place tbl.limits.maxImagePixels W H pm (Aff.ofMatrix ctm * m) c.1
       (Clip.deviceRGB fill.color) (Clip.compByte fill.alpha) st.buf true
@@ -2737,20 +3018,43 @@ theorem renderImage_size (cfg : Config) (m : Aff) (W H : Nat) (tbl : ImageTable)
     (renderImage cfg m W H tbl st src ctm fill clip).buf.size = st.buf.size := by
   unfold renderImage; split
   · rfl
+  · rfl
   · exact place_size _ _ _ _ _ _ _ _ _ _ _
 
 /-- **S3 for an image item.** The counted work is at most the clip's cost plus `W · H`
-compositing steps plus `Limits.maxImagePixels` downscale reads (decoding work is bounded
-separately: `w · h · ncomp` sample steps and `w · h` pixel steps, with
-`w · h ≤ Limits.maxImagePixels`). -/
+compositing steps plus `Limits.maxImagePixels` downscale reads, or, for an image that was refused
+(task 29.21), one step more than the state has left. Decoding is not painting: it happens once per
+page, under `Limits.maxImageWork` (`Spec.ImageWork`). -/
 theorem renderImage_steps_le (cfg : Config) (m : Aff) (W H : Nat) (tbl : ImageTable)
     (st : Clip.RState) (src : ImageSource) (ctm : Matrix) (fill : FillStyle) (clip : Clip) :
     (renderImage cfg m W H tbl st src ctm fill clip).steps ≤
-      st.steps + Clip.clipCost cfg W H clip + W * H + tbl.limits.maxImagePixels := by
+      st.steps + max (Clip.clipCost cfg W H clip + W * H + tbl.limits.maxImagePixels) (st.room + 1) := by
   unfold renderImage; split
   · omega
+  · simp only; omega
   · rename_i pm _
     have h0 := Clip.clipMaskC_steps_le cfg m W H st.room st.cache clip
+    have h1 := place_steps_le tbl.limits.maxImagePixels W H pm (Aff.ofMatrix ctm * m)
+      (Clip.clipMaskC cfg m W H st.room st.cache clip).1
+      (Clip.deviceRGB fill.color) (Clip.compByte fill.alpha) st.buf true
+      (cfg.page.map fun P => Tiling.itemWindowIn cfg m P clip)
+    simp only
+    omega
+
+/-- **The allowance bound for one image item** (task 29.21): the work is at most the room plus `U`,
+when `U` covers a clip level and the reads of one downscale, and one compositing of the page with
+them. -/
+theorem renderImage_steps_le_room (cfg : Config) (m : Aff) (W H U : Nat) (tbl : ImageTable)
+    (st : Clip.RState) (src : ImageSource) (ctm : Matrix) (fill : FillStyle) (clip : Clip)
+    (hc : ∀ cp ∈ clip, Clip.pathCost cfg W H cp.path + (W * H + tbl.limits.maxImagePixels) ≤ U)
+    (hU : W * H + tbl.limits.maxImagePixels < U) :
+    (renderImage cfg m W H tbl st src ctm fill clip).steps ≤ st.steps + st.room + U := by
+  unfold renderImage; split
+  · omega
+  · simp only; omega
+  · rename_i pm _
+    have h0 := Clip.clipMaskC_steps_le_room cfg m W H st.room
+      (U - (W * H + tbl.limits.maxImagePixels)) st.cache clip fun cp h => by have := hc cp h; omega
     have h1 := place_steps_le tbl.limits.maxImagePixels W H pm (Aff.ofMatrix ctm * m)
       (Clip.clipMaskC cfg m W H st.room st.cache clip).1
       (Clip.deviceRGB fill.color) (Clip.compByte fill.alpha) st.buf true

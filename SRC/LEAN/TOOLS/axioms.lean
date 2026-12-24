@@ -927,6 +927,7 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Core.Raster.Image.place_steps_le
 #print axioms LeanPdf.Core.Raster.Image.renderImage_size
 #print axioms LeanPdf.Core.Raster.Image.renderImage_steps_le
+#print axioms LeanPdf.Core.Raster.Image.renderImage_steps_le_room
 
 -- Phase 7, task 7.2f: fast scanline filler (SRC/LEAN/CODE/LeanPdf/Core/Raster/Fill.lean)
 #print axioms LeanPdf.Core.Raster.Fill.fillEdgesSpec_size
@@ -2122,6 +2123,17 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Spec.RegionWork.renderRegion_steps
 #print axioms LeanPdf.Spec.RegionWork.windowPaths_steps_le
 #print axioms LeanPdf.Spec.RegionWork.renderPageR_steps
+-- Task 29.21: the image work of a page (SRC/LEAN/PROOFS/LeanPdfProof/Spec/ImageWork.lean)
+#print axioms LeanPdf.Spec.ImageWork.pay_ok
+#print axioms LeanPdf.Spec.ImageWork.loadImages_work
+#print axioms LeanPdf.Spec.ImageWork.loadInlineFrom_work
+#print axioms LeanPdf.Spec.ImageWork.ccitt_eq
+#print axioms LeanPdf.Spec.ImageWork.foldItems_steps_le
+#print axioms LeanPdf.Spec.ImageWork.windowItems_steps_le
+#print axioms LeanPdf.Spec.Jbig2Work.decodeStructure_cost
+#print axioms LeanPdf.Spec.Jbig2Work.decode_le
+#print axioms LeanPdf.Quarantine.JPX.decode_le
+#print axioms LeanPdf.Quarantine.CCITT.decode_le
 #print axioms LeanPdf.Shell.Worker.Protocol.region_le_responseCap
 #print axioms LeanPdf.Shell.Worker.Protocol.Request.region?_pixels
 #print axioms LeanPdf.Shell.Worker.Protocol.renderRegion_roundtrip

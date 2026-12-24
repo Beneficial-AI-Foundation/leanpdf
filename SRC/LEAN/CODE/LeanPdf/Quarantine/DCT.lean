@@ -1935,6 +1935,171 @@ def decode (limits : Limits) (ct : Option Int) (d : ByteArray) (scale : Nat := 0
     Except Error Image :=
   (decodePlanes limits d scale).bind (finalize limits ct)
 
+/-! ## 9. The work of one image, from its markers (task 29.21) -/
+
+/-- What the work of a scan depends on in one Huffman table. -/
+structure TabCost where
+  /-- The fewest bits a coefficient takes: its code and its value bits. -/
+  coefBits : Nat := 1
+  /-- The most zero coefficients one bit steps over, in 1/64 (a run of 15 zeros and a one-bit
+  code: 16 coefficients). -/
+  runs : Nat := 1024
+  /-- The most blocks one bit covers: an end-of-band run (progressive scans), else one. -/
+  span : Nat := 16384
+  deriving Repr, Inhabited
+
+/-- The costs of the table with these code-length counts whose symbols start at `p`. End-of-block
+symbols only count for `span`: a block, or a run of blocks, has one. -/
+def tabCost (d : ByteArray) (counts : Array Nat) (p : Nat) : TabCost := Id.run do
+  let mut p := p
+  let mut t : TabCost := { coefBits := 32, runs := 0, span := 1 }
+  for l in [1:17] do
+    for _ in [0:counts.getD (l - 1) 0] do
+      let sym := rd d p
+      if sym % 16 ≠ 0 ∨ sym = 0xF0 then
+        t := { t with
+          coefBits := min t.coefBits (l + sym % 16)
+          runs := max t.runs (64 * (sym / 16 + 1) / (l + sym % 16)) }
+      else t := { t with span := max t.span (2 ^ (sym / 16 + 1) / (l + sym / 16)) }
+      p := p + 1
+  return t
+
+/-- State of `workLoop`: the frame, the table costs and the units so far. -/
+structure WorkSt where
+  /-- Width and height in pixels, `0` before the frame header. -/
+  w : Nat := 0
+  h : Nat := 0
+  /-- A progressive frame. -/
+  prog : Bool := false
+  /-- Per component: identifier, sampling factors, decoded by an earlier scan. -/
+  comps : Array (Nat × Nat × Nat × Bool) := #[]
+  hmax : Nat := 1
+  vmax : Nat := 1
+  /-- The AC tables (the standard ones cost no more than these defaults). -/
+  ac : Array TabCost := Array.replicate 4 { coefBits := 3, runs := 128, span := 1 }
+  /-- Restart interval in MCUs. -/
+  ri : Nat := 0
+  /-- Units so far. -/
+  units : Nat := 0
+  deriving Repr, Inhabited
+
+/-- The end of the entropy-coded data at `i`: the next marker that is no restart. -/
+def scanEnd (d : ByteArray) : (fuel i : Nat) → Nat
+  | 0, _ => d.size
+  | fuel + 1, i =>
+    match nextMarker d d.size i with
+    | none => d.size
+    | some (c, p) => if 0xD0 ≤ c ∧ c ≤ 0xD7 then scanEnd d fuel p else p - 2
+
+/-- Units of a scan that visits `blocks` blocks, has `bytes` bytes of data and the AC table `t`:
+for each block, for each coefficient that the data can hold, and, in a refinement scan
+(`refine`), for each bit and each zero coefficient that the data can step over. A block has 64
+coefficients. -/
+def scanUnits (blocks bytes : Nat) (t : TabCost) (refine : Bool) : Nat :=
+  let bits := 8 * bytes
+  16 * blocks + if refine then min (512 * blocks) (3 * bits + bits * t.runs / 64)
+    else min (512 * blocks) (8 * bits / max 1 t.coefBits)
+
+/-- The frame header at `a` (`parseSOF` checks it). -/
+def workFrame (d : ByteArray) (a : Nat) (prog : Bool) (s : WorkSt) : WorkSt :=
+  let comps := (Array.range (min 4 (rd d (a + 5)))).map fun i =>
+    let hv := rd d (a + 7 + 3 * i)
+    (rd d (a + 6 + 3 * i), max 1 (hv / 16), max 1 (hv % 16), false)
+  { s with
+    w := rd16 d (a + 3), h := rd16 d (a + 1), prog, comps
+    hmax := comps.foldl (fun m c => max m c.2.1) 1, vmax := comps.foldl (fun m c => max m c.2.2.1) 1 }
+
+/-- The Huffman tables of a `DHT` segment `[p, e)` (at most `fuel`). -/
+def workTables (d : ByteArray) (e : Nat) : (fuel p : Nat) → WorkSt → WorkSt
+  | 0, _, s => s
+  | fuel + 1, p, s =>
+    if e < p + 17 then s else
+    let counts := (Array.range 16).map fun i => rd d (p + 1 + i)
+    let total := counts.foldl (· + ·) 0
+    let s := { s with units := s.units + 150 }
+    let s := if rd d p / 16 = 0 then s
+      else { s with ac := s.ac.setIfInBounds (rd d p % 16) (tabCost d counts (p + 17)) }
+    workTables d e fuel (p + 17 + total) s
+
+/-- The scan with the header at `a` and `bytes` bytes of data; each component may need two
+Huffman lookup tables built. A sequential scan of components that were all decoded is stepped over
+(`parseSOS`). -/
+def workScan (d : ByteArray) (a len bytes : Nat) (s : WorkSt) : WorkSt := Id.run do
+  let ns := min 4 (rd d a)
+  let mut blocks := 0
+  let mut fresh := s.prog
+  let mut comps := s.comps
+  let mut row := 0
+  let mut unit := 0
+  let mut t : TabCost := { coefBits := 32, runs := 0, span := 1 }
+  for i in [0:ns] do
+    let b := a + 1 + 2 * i
+    let ta := s.ac.getD (rd d (b + 1) % 16) {}
+    t := { coefBits := min t.coefBits ta.coefBits, runs := max t.runs ta.runs, span := max t.span ta.span }
+    if let some idx := comps.findIdx? (·.1 = rd d b) then
+      let (id, h, v, done) := comps.getD idx default
+      if !done then fresh := true
+      comps := comps.setIfInBounds idx (id, h, v, true)
+      let (across, down) := if ns = 1 then
+          (((s.w * h + s.hmax - 1) / s.hmax + 7) / 8, ((s.h * v + s.vmax - 1) / s.vmax + 7) / 8)
+        else ((s.w + 8 * s.hmax - 1) / (8 * s.hmax) * h, (s.h + 8 * s.vmax - 1) / (8 * s.vmax) * v)
+      blocks := blocks + across * down
+      row := row + across * v
+      unit := unit + if ns = 1 then 1 else h * v
+  if !fresh then return s
+  -- A progressive scan of DC coefficients has at least one bit for each block and no AC code.
+  if s.prog && rd d (a + len - 3) = 0 then t := { coefBits := 32, runs := 0, span := 1 }
+  -- The decoder stops at the end of the row in which the data ends; each restart marker, two bytes,
+  -- can hold the blocks of one interval.
+  let visited := min blocks (row + 8 * bytes * t.span + bytes / 2 * (s.ri * unit))
+  let refine := s.prog && rd d (a + len - 1) / 16 ≠ 0
+  return { s with comps, units := s.units + 30000 * ns + scanUnits visited bytes t refine }
+
+/-- The marker loop of `segLoop`, reading only what the work depends on. -/
+def workLoop (d : ByteArray) : (fuel pos : Nat) → WorkSt → WorkSt
+  | 0, _, s => s
+  | fuel + 1, pos, s =>
+    if !s.prog && !s.comps.isEmpty && s.comps.all (·.2.2.2) then s else
+    match nextMarker d d.size pos with
+    | none => s
+    | some (m, p) =>
+      if m = 0xD9 then s
+      else if (0xD0 ≤ m ∧ m ≤ 0xD8) ∨ m = 0x01 then workLoop d fuel p s
+      else
+        let e := p + max 2 (rd16 d p)
+        if d.size < e then s
+        else if m = 0xC0 ∨ m = 0xC1 ∨ m = 0xC2 then
+          workLoop d fuel e (workFrame d (p + 2) (m = 0xC2) s)
+        else if m = 0xC4 then workLoop d fuel e (workTables d e 32 (p + 2) s)
+        else if m = 0xDD then workLoop d fuel e { s with ri := rd16 d (p + 2) }
+        else if m = 0xDA then
+          let q := scanEnd d d.size e
+          workLoop d fuel q (workScan d (p + 2) (e - p - 2) (q - e) s)
+        else workLoop d fuel e s
+
+/-- The scale at which `decode` can succeed under `limits` (`dctSrc` retries at the next one):
+the output, and a progressive frame's coefficients, within `maxDecodedStreamBytes`. -/
+def workScale (limits : Limits) (s : WorkSt) : (fuel scale : Nat) → Nat
+  | 0, k => k
+  | fuel + 1, k =>
+    let f := 2 ^ k
+    let blocks := s.comps.foldl (fun n c => n + (s.w * c.2.1 / s.hmax / 8 + 1) * (s.h * c.2.2.1 / s.vmax / 8 + 1)) 0
+    if limits.maxDecodedStreamBytes < (s.w + f - 1) / f * ((s.h + f - 1) / f) * s.comps.size ∨
+        (s.prog ∧ limits.maxDecodedStreamBytes < blocks * (CLay.ofSize (8 / f)).bb) then
+      workScale limits s fuel (k + 1)
+    else k
+
+/-- **The work of decoding a JPEG** at `scale`, in units of about 10 ns, from its markers and the
+sizes of its scans, without decoding any (task 29.21): what the image layer charges before it calls
+`decode`. An upper bound by measurement (`SRC/DOC/render-work-calibration.md`), not by proof. -/
+def work (limits : Limits) (d : ByteArray) (scale : Nat := 0) : Nat :=
+  let s := workLoop d d.size (skipWs d d.size 0 + 2) {}
+  let f := 2 ^ workScale limits s 3 (min scale 3)
+  -- A progressive frame holds its coefficients and transforms every block at the end.
+  let blocks := if s.prog then s.comps.foldl (fun n c =>
+    n + ((s.w * c.2.1 / s.hmax + 7) / 8 + 3) * ((s.h * c.2.2.1 / s.vmax + 7) / 8 + 3)) 0 else 0
+  d.size / 4 + s.units + 24 * blocks + 4 * ((s.w + f - 1) / f * ((s.h + f - 1) / f) * s.comps.size)
+
 /-- `finalize` re-validates the pixel count. -/
 theorem finalize_pixels {limits : Limits} {ct : Option Int} {st : St} {img : Image}
     (h : finalize limits ct st = .ok img) : img.w * img.h ≤ limits.maxImagePixels := by

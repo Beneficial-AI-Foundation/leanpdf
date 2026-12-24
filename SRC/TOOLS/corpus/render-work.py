@@ -5,7 +5,8 @@ run as `python3 -I SRC/TOOLS/corpus/render-work.py`. Results: SRC/DOC/render-wor
 Compiles SRC/LEAN/TOOLS/corpus/RenderWork.lean (it needs a finished `lake build`, whose object
 files it links) into a scratch directory, runs the binary once per PDF and prints the maximum,
 p99, p95 and median of the counted steps, the steps per pixel, the heaviest pages or tiles, and
-how many of them would pass the allowance of `Limits`. Steps are deterministic; times are only
+how many of them would pass the allowance of `Limits`; then the same for the image work of the
+pages (`Limits.maxImageWork`, task 29.21). Steps and units are deterministic; times are only
 printed for --hostile, and depend on the load.
 
   --corpus DIR      directory of PDFs (default <repo>/SRC/TEST/corpus/files; a worktree passes
@@ -76,7 +77,7 @@ def limits():
     """The defaults of `Limits` the allowance is made of, read from the source."""
     text = open(LIMITS, encoding="utf-8").read()
     out = {}
-    for name in ("renderStepFactor", "renderStepFloor"):
+    for name in ("renderStepFactor", "renderStepFloor", "maxImageWork"):
         m = re.search(r"^  %s : Nat := (\d+)(?: <<< (\d+))?$" % name, text, re.M)
         if not m:
             raise SystemExit("render-work: no default of %s in Limits.lean" % name)
@@ -112,6 +113,7 @@ def run_file(exe, path, args):
         out = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
         notes.append("timeout after %d s" % args.file_timeout)
     rows, name = [], os.path.basename(path)
+    images = {}
     for line in out.splitlines():
         f = line.split("\t")
         if f[0] == "page":
@@ -126,8 +128,12 @@ def run_file(exe, path, args):
                 rows.append(dict(file=name, page=int(f[1]), pw=pw, ph=ph, items=int(f[4]),
                                  prep=int(f[5]), col=c0 + i % cols, row=r0 + i // cols, w=w, h=h, steps=steps,
                                  over=over == 1, ms=ms))
+        elif f[0] == "images":
+            images[int(f[1])] = dict(prepms=int(f[2]), units=int(f[3]), refused=int(f[4]))
         elif f[0] in ("error", "#open-error"):
             notes.append(line.replace("\t", " ")[:200])
+    for r in rows:
+        r.update(images.get(r["page"], dict(prepms=0, units=0, refused=0)))
     return rows, notes
 
 
@@ -259,6 +265,14 @@ def main():
     print("tightest: %d of %d steps, headroom %.2fx: %s" % (
         tight["steps"], tight["allow"], tight["allow"] / max(1, tight["steps"]), where(tight)))
     print("over the allowance: %d of %d" % (len(over), len(rows)))
+    # The image work of a page is spent once, by its preparation, whatever the tiles.
+    pages = sorted({(r["file"], r["page"], r["units"], r["prepms"]) for r in rows}, key=lambda p: -p[2])
+    big = [p for p in pages if p[2] > lim["maxImageWork"]]
+    show("image work of a page", [p[2] for p in pages])
+    print("pages with image work: %d of %d; headroom %.2fx; over the allowance: %d" % (
+        sum(p[2] > 0 for p in pages), len(pages), lim["maxImageWork"] / max(1, pages[0][2]), len(big)))
+    for p in pages[:args.top]:
+        print("  %12d units  preparation %6d ms  %s p%d" % (p[2], p[3], p[0], p[1]))
     if args.check:
         print("--check: image equal on %d of %d pages" % (sum(r["check"] == "1" for r in rows), len(rows)))
     print("heaviest %d:" % args.top)
@@ -268,7 +282,7 @@ def main():
     if args.json:
         with open(args.json, "w") as fh:
             json.dump(dict(dpi=args.dpi, tiles=args.tiles, limits=lim, rows=rows, notes=notes), fh)
-    return 1 if over or notes else 0
+    return 1 if over or big or notes else 0
 
 
 if __name__ == "__main__":

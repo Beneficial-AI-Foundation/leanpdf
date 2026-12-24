@@ -30,7 +30,7 @@ def fixture : System.FilePath := "SRC/TEST/fixtures-type3/ccitt.pdf"
 
 /-- Decode with default limits. -/
 def dec (p : Quarantine.CCITT.Params) (rows : Nat) (b : List UInt8) : Option (List UInt8) :=
-  match Quarantine.CCITT.decode {} p rows ⟨b.toArray⟩ with
+  match (Quarantine.CCITT.decode {} p rows ⟨b.toArray⟩).result with
   | .ok out => some out.toList
   | .error _ => none
 
@@ -54,8 +54,8 @@ def decoderCases : List (String × Option (List UInt8) × Option (List UInt8)) :
     -- an invalid 2-D code (`0000001000`, no mode) at the start of row 2: the partial row
     -- (nothing set: white) is emitted, then decoding stops (MuPDF `error:`)
     ("invalid-code", dec { k := -1, columns := 8 } 3 [0x30, 0xE0, 0x47], some [0xE1, 0xFF]),
-    ("columns-limit", (match Quarantine.CCITT.decode { maxImagePixels := 4 } { columns := 8 } 1
-        ⟨#[0x80]⟩ with | .ok o => some o.toList | .error _ => none), none) ]
+    ("columns-limit", (match (Quarantine.CCITT.decode { maxImagePixels := 4 } { columns := 8 } 1
+        ⟨#[0x80]⟩).result with | .ok o => some o.toList | .error _ => none), none) ]
 
 /-- Render page 1 at zoom 1. -/
 def render (bytes : ByteArray) : Option Clip.Image :=

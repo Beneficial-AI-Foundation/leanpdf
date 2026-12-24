@@ -1444,6 +1444,115 @@ def jbig2_regions(count=JBIG2_REGIONS):
                       "/ColorSpace /DeviceGray /BitsPerComponent 1")
 
 
+def images_page(images, extra=(), resources="", content=None):
+    """One Letter page: a blue square, then `images` ((dictionary, data, period) each), each drawn in
+    one square unit, then a red square. `extra`: further packed objects from 40 on."""
+    names = " ".join("/I%d %d 0 R" % (k, 10 + k) for k in range(len(images)))
+    if content is None:
+        content = (b"0 0 1 rg 10 700 50 50 re f\n"
+                   + b"".join(b"q 1 0 0 1 %d 100 cm /I%d Do Q\n" % (100 + 2 * k, k)
+                              for k in range(len(images)))
+                   + b"1 0 0 rg 10 10 50 50 re f\n")
+    packed = [(1, "<< /Type /Catalog /Pages 2 0 R >>"),
+              (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+              (3, "<< /Type /Page /Parent 2 0 R /MediaBox %s /Contents 4 0 R "
+                  "/Resources << /XObject << %s >> %s >> >>" % (LETTER, names, resources))]
+    streams = [(4, zstream(4, "", content))]
+    for k, (d, data, period) in enumerate(images):
+        streams.append((10 + k, stream_obj(10 + k, "/Type /XObject /Subtype /Image " + d,
+                                           zdeflate(data, (1, period)))))
+    return xs_doc(streams + [e for e in extra if isinstance(e[1], bytes)],
+                  packed + [e for e in extra if not isinstance(e[1], bytes)])
+
+
+IMAGE_SIDE = 16384
+
+
+def images_maximal():
+    # Five images of 2^28 pixels, one for each filter, each drawn in one pixel: 7 s to 80 s for a
+    # hostile one alone, and nothing counted them (29.21). The first three (JBIG2, raw bits, white fax
+    # rows) fit the page's image work; the page stops at the JPEG: 63 coefficients of two bits in
+    # each of its 4,194,304 blocks.
+    n = IMAGE_SIDE
+    size = "/Width %d /Height %d " % (n, n)
+    bits = size + "/ColorSpace /DeviceGray /BitsPerComponent 1 "
+    at = bytes([3, 0xFF, 0xFD, 0xFF, 2, 0xFE, 0xFE, 0xFE])
+    region = struct.pack(">IIIIBB", n, n, 0, 0, 0, 0) + at + b"\0\0"
+    ac = b"\x10\x01" + b"\0" * 15 + b"\x01"
+    block = int(("0" + "01" * 63) * 8, 2).to_bytes(127, "big")
+    jpeg = (b"\xff\xd8" + jpeg_seg(0xDB, b"\0" + b"\1" * 64)
+            + jpeg_seg(0xC0, b"\x08" + struct.pack(">HH", n, n) + b"\x01\x01\x11\x00")
+            + jpeg_seg(0xC4, b"\0\1" + b"\0" * 16) + jpeg_seg(0xC4, ac)
+            + jpeg_seg(0xDA, b"\x01\x01\x00\x00\x3f\x00") + block * (n * n // 512) + b"\xff\xd9")
+    return images_page([
+        (bits + "/Filter [/FlateDecode /JBIG2Decode]",
+         jb2_page(n, n) + jb2_segment(2, 38, region), 1),
+        (bits + "/Filter /FlateDecode", b"\0" * (n * n // 8), 1),
+        (bits + "/Filter [/FlateDecode /CCITTFaxDecode] /DecodeParms [null << /K -1 /Columns %d >>]" % n,
+         b"\xff" * (n // 8), 1),
+        (size + "/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter [/FlateDecode /DCTDecode]",
+         jpeg, 127),
+        ("/Width 512 /Height 512 /ColorSpace /DeviceGray /Filter [/FlateDecode /JPXDecode]",
+         j2k(512, 512, 512, [(1, 1)], 0, 1, 1, 8, b"\0"), 1)])
+
+
+def image_tiling():
+    # One fill with a tiling pattern whose cell is larger than the page and holds four images of
+    # 8192 x 8192 samples: 42 instances, each rendered twice, read 67 million samples an image, and the
+    # page could stop only after the item (29.21).
+    pattern = zstream(40, "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 "
+                          "/BBox [0 0 1100 1100] /XStep 500 /YStep 500 "
+                          "/Resources << /XObject << /I0 10 0 R >> >>",
+                      b"q 1100 0 0 1100 0 0 cm /I0 Do Q\n" * 4)
+    return images_page([("/Width 8192 /Height 8192 /ColorSpace /DeviceGray /BitsPerComponent 8 "
+                         "/Filter /FlateDecode", b"\0" * (1 << 26), 1)],
+                       extra=[(40, pattern)], resources="/Pattern << /P 40 0 R >>",
+                       content=b"/Pattern cs /P scn 0 0 612 792 re f\n")
+
+
+JPEG_ZERO_SCANS = 31
+
+
+def jpeg_zero_runs(scans=JPEG_ZERO_SCANS):
+    # Refinement scans of 16384 x 16384 pixels in which each block is four codes of one bit, runs of 16
+    # zeros: a decoder steps over 63 coefficients for half a byte, 2.7 s a scan (29.18a, 29.21).
+    ac = b"\x10\x01" + b"\0" * 15 + b"\xf0"
+    n = JPEG_EMPTY_SIDE
+    out = (b"\xff\xd8" + jpeg_seg(0xDB, b"\0" + b"\1" * 64)
+           + jpeg_seg(0xC2, b"\x08" + struct.pack(">HH", n, n) + b"\x01\x01\x11\x00")
+           + jpeg_seg(0xC4, b"\0\1" + b"\0" * 16) + jpeg_seg(0xC4, ac) + jpeg_scan(0, 0, 0))
+    scan = jpeg_scan(1, 63, 0x10) + b"\0" * (n * n // 128)
+    return jpeg_page(n, out + scan * scans + b"\xff\xd9", len(scan), "DeviceGray")
+
+
+def jpx_blocks():
+    # 2048 x 2048 samples in code-blocks of 4 x 4, 40 coding passes and one byte each: the decoder
+    # copies the list of a band's 65,536 code-blocks when it changes one, 34 s for this file and
+    # quadratic in their number (29.21).
+    n = 2048
+    seg = lambda m, b: b"\xff%c%s%s" % (m, struct.pack(">H", len(b) + 2), b)
+    grids = [[(256, 256)], [(256, 256)] * 3]
+    body = b"".join(j2k_packet(g, 40) for g in grids)
+    data = (b"\xff\x4f" + seg(0x51, struct.pack(">HIIIIIIIIH", 0, n, n, 0, 0, n, n, 0, 0, 1)
+                              + bytes([7, 1, 1]))
+            + seg(0x52, struct.pack(">BBHBBBBBB", 0, 0, 1, 0, 1, 0, 0, 0, 1))
+            + seg(0x5C, bytes([1 << 5]) + bytes([8 << 3]) * 4)
+            + seg(0x90, struct.pack(">HIBB", 0, 0, 0, 1)) + b"\xff\x93" + body + b"\xff\xd9")
+    return codec_page(n, n, "JPXDecode", data, 16, "/ColorSpace /DeviceGray")
+
+
+def jpx_tint():
+    # 512 x 512 samples of two inks whose tint function is twenty sines: 0.8 ms a pixel in exact
+    # arithmetic, 3 to 4 minutes (29.21).
+    fn = stream_obj(40, "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1 0 1 0 1]",
+                    b"{pop " + b"360 mul sin " * 20 + b"dup dup}")
+    return images_page([("/Width 512 /Height 512 /ColorSpace [/DeviceN [/A /B] /DeviceRGB 40 0 R] "
+                         "/Filter [/FlateDecode /JPXDecode]",
+                         j2k(512, 512, 512, [(1, 1)] * 2, 0, 1, 1, 8, b"\0\0"), 1)],
+                       extra=[(40, fn)],
+                       content=b"q 612 0 0 792 0 0 cm /I0 Do Q\n")
+
+
 # Files with no cross-reference data (repair path only): `--check` verifies that instead.
 REPAIR_ONLY = {"objstm-n-overflow.pdf", "objstm-dup-claim.pdf", "objstm-nested.pdf",
                "objstm-huge-n.pdf"}
@@ -1513,6 +1622,11 @@ LONG_FILES = {
     "jpx-passes.pdf": jpx_passes,
     "jpx-tiles.pdf": jpx_tiles,
     "jbig2-regions.pdf": jbig2_regions,
+    "images-maximal.pdf": images_maximal,
+    "image-tiling.pdf": image_tiling,
+    "jpeg-zero-runs.pdf": jpeg_zero_runs,
+    "jpx-blocks.pdf": jpx_blocks,
+    "jpx-tint.pdf": jpx_tint,
 }
 FILES.update(LONG_FILES)
 
@@ -1527,15 +1641,20 @@ f916fef48ad6f0bd7473d8f025d3774c915eb6eb4c74437009317add22cce8d1  142395  dests-
 266b24619ba01840c1606002dfbbce2d64c9f3bf1affd8837f916d3bc8b5f08d  440810  distinct-fonts.pdf
 ef5f4cace487b6400ff6dc27be6c3dc5d0407c2cab9345925543fe2012f892c6  426538  flat-outline.pdf
 e7c184941a0dd9325b50c3a7a6c306ed75ad916ce73df6ed28855dcbf68d08ec  1614  full-fills.pdf
+3cbeba8907df99518040e64d02c3075ec9272ac927bdc247947e97b01d2d897f  66088  image-tiling.pdf
+0c575a705d8c85ee661415eab5ddbbe78bd127f7522a701befb7366f5ac11c65  260217  images-maximal.pdf
 af40befad3383a1acbb1624d0d472fad89d41f61623c12fd3c7fc787b1d9d2b1  3368  jbig2-regions.pdf
 465c5db6acbec8cf8a5daae72afa636a7b677de1dd35f0a4bfc30781447abbd4  860  jpeg-empty-progressive.pdf
 549e64246cc420f7c7000ea9a7a2b23d3e9d1e04ec28181da14cc58b873ac7e3  850  jpeg-empty-scans.pdf
 bd86e1cd77de2eadfc15cadb1cecb183607d93eb00bb293a28dd09aeea5b2722  879  jpeg-eob-runs.pdf
 269e27d996f1206a57f419ceb7a6c2bdc0bf04a66aaa587e6bc17d885efc0217  18597  jpeg-repeated-scans.pdf
 e2495ab142d5ca242b70f6320470476a37d9cc2e9c65c5d5cf8857e6cb0bf450  6182  jpeg-tables.pdf
+c93509fd8d8255c9824b4567d8faab2a879b4b0cbbe6c9b4499a2e668d13e396  64056  jpeg-zero-runs.pdf
+d74c9ee3b2e93aecaefc03ac327c5fc3f6e112ea94f3771a3058d217d97a4908  17640  jpx-blocks.pdf
 839cf13a4e60a887c5f81937ae7e56ac5993af1612aec43199b6ea6af274f307  811  jpx-exact.pdf
 0b91faf9b17574f566110156e512d4ad0937fc80683cb0ea8bb319a080623424  4365  jpx-passes.pdf
 4013e15e727090b917b3f0d3216257ff1581e6e733b89e862faee0af266ee594  818  jpx-tiles.pdf
+ac2ae6aff1209062d593c81e8464ca32e00bedef6054c9a1e46f8ce562f26eb4  1203  jpx-tint.pdf
 7afdbcaaa51d3a803ef7cb7b6e1ed64bd67a2da001b7fc14cca2b1b191589320  550  length-mutual.pdf
 842b85a6b99e09eb976766fb1858841e1eb4eb2d89d1dc7488d00e09029a9465  590  length-self-ref.pdf
 bb6c2fccf3e0da67bb478bf3212d5c35ed812bc620789025e94b8c58491b3923  783  long-number-box.pdf

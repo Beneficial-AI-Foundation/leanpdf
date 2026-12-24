@@ -497,12 +497,55 @@ def runProgScans : IO Nat := do
     failures := failures + 1; IO.println "  FAIL dct: a run over zeros looks at every coefficient"
   return failures
 
+/-- **The work of a JPEG, read from its markers** (`DCT.work`, task 29.21): it sees the frame and the
+scans that the decoder decodes, on every fixture and on files cut in the middle, and charges the
+visited blocks, the output samples and hostile Huffman tables. Returns the number of failures. -/
+def runWork (dir : System.FilePath) : IO Nat := do
+  let mut failures := 0
+  let report := fun (msg : String) => IO.println s!"  FAIL dct work: {msg}"
+  let mut n := 0
+  for name in fixtures do
+    let whole ← IO.FS.readBinFile (dir / s!"{name}.jpg")
+    for cut in [whole.size, whole.size * 3 / 4, whole.size / 2] do
+      let b := whole.extract 0 cut
+      if let .ok st := DCT.decodePlanes {} b then
+        if let some f := st.frame then
+          n := n + 1
+          let w := DCT.workLoop b b.size (DCT.skipWs b b.size 0 + 2) {}
+          -- Every component that a scan decoded was seen, in a frame of the same size.
+          let seen := w.comps.map (·.2.2.2)
+          if w.w != f.w || w.h != f.h || w.prog != f.prog || seen != st.done then
+            failures := failures + 1
+            report s!"{name} cut at {cut}: {w.w}x{w.h} {seen}, decoder {f.w}x{f.h} {st.done}"
+          if w.units < 16 * st.visits then
+            failures := failures + 1; report s!"{name} cut at {cut}: {w.units} units for {st.visits} blocks"
+          let work := DCT.work {} b
+          if work < w.units + 4 * f.w * f.h * f.comps.size || work < DCT.work {} b 3 then
+            failures := failures + 1; report s!"{name} cut at {cut}: {work} units"
+  if n < 3 * fixtures.length / 2 then
+    failures := failures + 1; report s!"only {n} files decoded"
+  -- The same block with one coefficient for each two bits, or for each seventeen; the same refinement
+  -- data with runs of 16 zeros in one bit, or in eight.
+  let short : DCT.TabCost := { coefBits := 2, runs := 1024, span := 1 }
+  let long : DCT.TabCost := { coefBits := 17, runs := 128, span := 1 }
+  if DCT.scanUnits 1000 16000 short false < 6 * DCT.scanUnits 1000 16000 long false ||
+      DCT.scanUnits 1000 500 short true < 2 * DCT.scanUnits 1000 500 long true then
+    failures := failures + 1; report "the tables do not matter"
+  -- As many empty scans as are decoded, of the largest size, are within what a page may cost.
+  -- (Scans full of zero runs are not: `jpeg-zero-runs.pdf`, `Tests/Adversarial.lean`.)
+  let head := progHead 16384 16384 0
+  let big := DCT.work {} (ofNats (head ++ (List.replicate 256 (progSOS 0 0 0)).flatten ++ [0xFF, 0xD9])) 3
+  if ({} : Limits).maxImageWork < big then
+    failures := failures + 1; report s!"256 empty scans: {big} units"
+  return failures
+
 /-- Run the suite. -/
 def run : IO Nat := do
   let mut failures := 0
   let report := fun (msg : String) => IO.println s!"  FAIL dct: {msg}"
   let dir : System.FilePath := "SRC" / "TEST" / "images"
   let mut decoded : Array ByteArray := #[]
+  failures := failures + (← runWork dir)
   -- 1. Fixtures, bit-exact against libjpeg-turbo.
   for name in fixtures do
     let jpg ← IO.FS.readBinFile (dir / s!"{name}.jpg")

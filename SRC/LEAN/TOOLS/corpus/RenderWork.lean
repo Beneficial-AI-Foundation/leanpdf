@@ -15,6 +15,7 @@ numbers are in `SRC/DOC/render-work-calibration.md`.
 
     page  k  W  H  items  steps  over  check  ms
     tiles k  W  H  items  prepMs  paintMs  w,h,steps,over,ms;…
+    images k  prepMs  units  refused
 
 * `steps` is `RState.steps` of the final state of `Region.windowState`, the quantity the
   allowance is compared with: clip levels, fills, strokes, glyph masks, compositing, images,
@@ -25,6 +26,9 @@ numbers are in `SRC/DOC/render-work-calibration.md`.
   and cut into the viewers' grid (`App.View.tilesFor`: squares of SIDE pixels anchored at the
   page's corner, the last column and row clipped) over the uncropped page box, and there is no
   page line. `--tile COL ROW` measures that one tile of every page.
+* The images line (task 29.21) has the units of image work that the page's preparation spent
+  (`Image.Purse.used`), the quantity `Limits.maxImageWork` bounds, and how many images were refused.
+  Without `--limits` none is.
 * `--page K` measures page K only.
 * `--check` compares the page image with `Glyph.renderDocPage`'s (1 equal, 0 not, `-` not asked).
 * Times are wall-clock milliseconds, for the hostile inputs only: they depend on the load.
@@ -56,7 +60,7 @@ def main (args : List String) : IO UInt32 := do
     | _ :: k :: _ => k.toNat?.getD 0
     | _ => 0
   let check := rest.contains "--check"
-  let limits : Limits := Limits.default
+  let limits : Limits := if rest.contains "--limits" then {} else { maxImageWork := Clip.noLimit }
   let bytes ← IO.FS.readBinFile path
   let doc ← match parseWith limits bytes with
     | .error e => IO.println s!"#open-error\t{repr e}"; return 1
@@ -77,7 +81,14 @@ def main (args : List String) : IO UInt32 := do
     | .error e => IO.println s!"error\t{k + 1}\t{(toString (repr e)).replace "\n" " "}"
     | .ok pp =>
       let n := pp.items.size
+      let imgs := pp.fonts.images
+      let refused := fun (s : Image.Slot) => match s with | .refused => 1 | _ => 0
+      let nref := imgs.xobjs.fold (fun n _ s => n + refused s) 0 +
+        imgs.inlines.fold (fun n _ es => es.foldl (fun n e => n + refused e.slot) n) 0
+      let used := imgs.purse.used
+      if used + nref > Clip.noLimit then throw (IO.userError "image work")
       let t1 ← IO.monoMsNow
+      IO.println s!"images\t{k + 1}\t{t1 - t0}\t{used}\t{nref}"
       if side == 0 then
         let (W, H) := pp.pageSize
         let (steps, over, ms) ← runWindow pp 0 0 W H

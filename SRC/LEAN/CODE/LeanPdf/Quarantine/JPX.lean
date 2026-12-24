@@ -28,6 +28,11 @@ before they start; `geometryLimits` bounds the bookkeeping per tile, component a
 before the header is parsed. `native` runs the decoder's own stages under these charges: an
 image it returns is the one `JPEG2000.Decode.nativeFromHeader` returns
 (`Spec.JpxWork.native_eq`).
+
+**Work of a page's images** (task 29.21). `decode` stays within the units that the page has left
+(`Limits.maxImageWork`) and says how many it took: the tile grid, code-blocks and packets
+(`gridWork`, `blockWork`) and the samples before the first tile, then the passes as `Work` counts them.
+With too few units for a resolution, known before any work, `fit` goes on to a coarser one.
 -/
 
 namespace LeanPdf.Quarantine.JPX
@@ -298,12 +303,13 @@ def step (L : JPEG2000.Limits) (h : JPEG2000.Header.Header) (data : ByteArray) (
   let (src, w) ← tile L h data g coding t.2 reduce w
   return (← JPEG2000.NativeOutput.writeTile L h.siz reduce g coding dst src, w)
 
-/-- `JPEG2000.Decode.nativeFromHeader` under the work allowance of the file. -/
-def native (L : JPEG2000.Limits) (h : JPEG2000.Header.Header) (data : ByteArray) (reduce : Nat) :
-    Except JPEG2000.Error JPEG2000.CodestreamImage := do
+/-- `JPEG2000.Decode.nativeFromHeader` under the work allowance `w` (`Work.start` of the file's
+size, or what the page has left), with what is left of it. -/
+def native (L : JPEG2000.Limits) (h : JPEG2000.Header.Header) (data : ByteArray) (reduce : Nat)
+    (w : Work) : Except JPEG2000.Error (JPEG2000.CodestreamImage × Work) := do
   let initial ← JPEG2000.NativeOutput.allocOutput L h.siz reduce
-  JPEG2000.Decode.withTiles L h data (initial, Work.start data.size) (fun t tcb => .ok (t, tcb))
-    (fun _ => 0) (step L h data reduce) fun (ds, _) sat => ⟨h, reduce, ds.map .native, sat⟩
+  JPEG2000.Decode.withTiles L h data (initial, w) (fun t tcb => .ok (t, tcb))
+    (fun _ => 0) (step L h data reduce) fun (ds, w) sat => (⟨h, reduce, ds.map .native, sat⟩, w)
 
 /-- Bookkeeping allowed per image, in units of one resolution of one component of one tile
 (1 to 2 microseconds). An image of at most four components and 16,384 tiles stays below it, and
@@ -321,6 +327,20 @@ def geometryLimits (L : JPEG2000.Limits) (tiles comps : Nat) : Option JPEG2000.L
   if room < perTileComp tiles then none
   else some { L with maxDecompLevels := min L.maxDecompLevels (room - perTileComp tiles) }
 
+/-- The most bookkeeping the tile grid can cost (`geometryWork`), from the main header: every
+component of every tile with 33 resolutions. 0 when the main header does not parse, because the
+decoder stops at it, and at most `geometryWork`, because `parseHeader` refuses more. -/
+def gridWork (L : JPEG2000.Limits) (bytes : ByteArray) : Nat :=
+  match (do
+    let c ← JPEG2000.Box.parseFile L bytes
+    let r ← JPEG2000.TilePart.rangeReader bytes
+      { offset := c.codestream.start, length := c.codestream.len }
+    let (mh, _) ← JPEG2000.Marker.parseMainHeader L r
+    let tiles := JPEG2000.TilePart.numTiles mh.siz
+    return tiles * mh.siz.csiz * (perTileComp tiles + 33) : Except JPEG2000.Error Nat) with
+  | .ok n => min geometryWork n
+  | .error _ => 0
+
 /-- Parse the header with the limits that its tile grid leaves. The main header is read first,
 as `JPEG2000.Header.parse` does, so its errors are the same. -/
 def parseHeader (L : JPEG2000.Limits) (bytes : ByteArray) :
@@ -335,6 +355,109 @@ def parseHeader (L : JPEG2000.Limits) (bytes : ByteArray) :
   let some L := geometryLimits L tiles mh.siz.csiz
     | throw (.limitExceeded (.at .marker) .tiles tiles geometryWork)
   return (L, ← JPEG2000.Header.parse L bytes)
+
+/-! ### The units of a page's image work allowance (task 29.21)
+
+One unit is about 10 ns (`Limits.maxImageWork`). -/
+
+/-- Units of one sample in one coding pass. -/
+def unitsPerPass : Nat := 1
+
+/-- Units of one unit of exact work (`Work.exact`). -/
+def unitsPerExact : Nat := 10
+
+/-- Units of one resolution of one component of one tile (`geometryWork`). -/
+def unitsPerGeometry : Nat := 200
+
+/-- Units per byte of the file, for its boxes, markers and packet headers. -/
+def unitsPerByte : Nat := 2
+
+/-- Units of the packet headers and of the code-blocks' records, from the header: 500 for a
+code-block and 200 for a packet, and one more for every 20 pairs of code-blocks of one precinct,
+because the decoder copies a band's list of code-blocks when it changes one. (With 64 x 64
+code-blocks the pairs do not count: 2 million units for 2^26 samples in one tile and one component.
+With 4 x 4 a file of 6 KB took 34 s, task 29.21.) -/
+def blockWork (h : JPEG2000.Header.Header) : Nat :=
+  h.tiles.foldl (fun n t => (t.compRects.zip t.coding.comps).foldl (fun n (r, p) =>
+    let (blocks, precincts) := JPEG2000.Header.tileCompCounts r p
+    let together := min blocks (blocks * (p.levels + 1) / max 1 precincts)
+    n + 500 * blocks + blocks * together / 20 + 200 * t.coding.layers * precincts) n) 0
+
+/-- Units per sample of the inverse wavelet and colour transforms: the irreversible ones take
+longer. -/
+def transformWork (h : JPEG2000.Header.Header) : Nat :=
+  if h.tiles.any (·.coding.comps.any (·.transform == .irreversible97)) then 30 else 3
+
+/-- Do the output and every tile fit the decoder's allocation limit at reduction `reduce`? The decoder
+checks the output first and then tile by tile; checked here, a reduction that does not fit costs no
+decoding. -/
+def tilesFit (L : JPEG2000.Limits) (h : JPEG2000.Header.Header) (reduce : Nat) : Bool :=
+  let out := JPEG2000.NativeOutput.layout h.siz reduce
+  JPEG2000.NativeOutput.cells out ≤ L.maxWorkSamples &&
+    JPEG2000.NativeOutput.decodedBytes out ≤ L.maxDecodedBytes && h.tiles.all fun t => t.compRects.foldl (fun n r =>
+    n + (JPEG2000.Assemble.reduceRect r reduce).width * (JPEG2000.Assemble.reduceRect r reduce).height) 0
+      ≤ L.maxWorkSamples
+
+/-- The most coding passes a code-block can have (T.800 Table B.4). -/
+def maxPasses : Nat := 164
+
+/-- Units of the work `w`. -/
+def Work.units (w : Work) : Nat := w.passes * unitsPerPass + w.exact * unitsPerExact
+
+/-- The allowance of a file of `size` bytes, or what `left` units leave of it, for an image whose
+components have `samples` samples in the resolutions that are decoded. It is what a failed decode
+is charged, so it is no larger than any decode of the image can use: `maxPasses` passes over each
+sample, in both kernels. At most an eighth of what is left is kept for the exact kernels, which no
+encoder's image needs. -/
+def Work.within (size samples left : Nat) : Work :=
+  let w := Work.start size
+  let exact := min w.exact ((exactPerSample + 3 * exactPerColour + maxPasses) * samples)
+  let exact := min exact (left / 8 / unitsPerExact)
+  { passes := min (min w.passes (maxPasses * samples)) ((left - exact * unitsPerExact) / unitsPerPass)
+    exact }
+
+/-- `Work.within` never exceeds the units that are left. -/
+theorem Work.within_le (size samples left : Nat) : (Work.within size samples left).units ≤ left := by
+  unfold Work.within Work.units unitsPerPass unitsPerExact
+  dsimp only
+  omega
+
+/-- A decode that counts its units: the state is what the page has left, kept on errors too. -/
+private abbrev Counted := EStateM Error Nat
+
+private instance : MonadLift (Except Error) Counted where
+  monadLift x := fun left => match x with
+    | .ok a => .ok a left
+    | .error e => .error e left
+
+/-- Give back `n` of the units a bound took. -/
+private def refund (n : Nat) : Counted Unit := fun left => .ok () (left + n)
+
+/-- The result of `m`, with the units it took also when it failed. -/
+private def attempt {α : Type} (m : Counted α) : Counted (Except Error α) := fun left =>
+  match m left with
+  | .ok a left => .ok (.ok a) left
+  | .error e left => .ok (.error e) left
+
+/-- Take `n` units, or refuse the image. -/
+private def charge (n : Nat) : Counted Unit := fun left =>
+  if n ≤ left then .ok () (left - n) else .error (.limitExceeded .renderWork) left
+
+/-- `native` within the units that are left. A failed decode is charged all it might have used. One
+that the page's allowance ended, not the image's own, is `limitExceeded .renderWork`. -/
+private def nativeWithin (l : Limits) (L : JPEG2000.Limits) (h : JPEG2000.Header.Header)
+    (data : ByteArray) (reduce samples : Nat) : Counted JPEG2000.CodestreamImage := fun left =>
+  let w := Work.within data.size samples left
+  match native L h data reduce w with
+  | .ok (img, rest) => .ok img (left - (w.units - rest.units))
+  | .error e =>
+    let own := min (Work.start data.size).passes (maxPasses * samples)
+    let short := match e with
+      | .unsupported _ "more coding work than one image may have" => decide (w.passes < own)
+      | _ => false
+    -- The packets of a tile are read before its passes, so with one tile an error there cost none.
+    let spent := if h.tiles.size ≤ 1 && e.stage == .tier2 then 0 else w.units
+    .error (if short then .limitExceeded .renderWork else translate l e) (left - spent)
 
 private structure Selection where
   mapping : JPEG2000.Color.Mapping
@@ -416,7 +539,7 @@ private def channelSelection (l : Limits) (L : JPEG2000.Limits) (opts : Options)
   return s
 
 private def channelsFromHeader (l : Limits) (L : JPEG2000.Limits) (header : JPEG2000.Header.Header)
-    (bytes : ByteArray) (opts : Options) : Except Error Channels := do
+    (bytes : ByteArray) (opts : Options) : Counted Channels := do
   let err := translate l
   let orig := JPEG2000.Header.imageRect header.siz
   let rect := JPEG2000.Assemble.reduceRect orig opts.reduce
@@ -434,7 +557,17 @@ private def channelsFromHeader (l : Limits) (L : JPEG2000.Limits) (header : JPEG
     opts.key.length == selection.nc + selection.missingTints
   let packedChannels := selection.mapping.sources.size + selection.missingTints + (if keyPlane then 1 else 0)
   checkBytes l (area * packedChannels + (profile.map (·.len)).getD 0)
-  let decoded ← (native L header bytes opts.reduce).mapError err
+  -- The samples of every component, used or not, in the resolutions that are decoded.
+  let coded := header.siz.components.foldl (fun n c =>
+    n + (rect.width / max 1 c.dx.toNat + 2) * (rect.height / max 1 c.dy.toNat + 2)) 0
+  -- Then the selected channels are mapped, enlarged and interleaved, in `Int`s.
+  unless tilesFit L header opts.reduce do throw (.limitExceeded (byteLimit l))
+  let fixed := 16 * area * packedChannels + transformWork header * coded
+  -- Refused here, before any work, with room for the passes of an ordinary image: `decodeAt` is then
+  -- tried at a coarser resolution.
+  charge (fixed + 16 * coded)
+  refund (16 * coded)
+  let decoded ← nativeWithin l L header bytes opts.reduce coded
   let comps : Array JPEG2000.Color.Channel := decoded.comps.map fun c =>
     { plane := c.samples, format := { depth := c.depth, signed := c.signed, dx := c.dx, dy := c.dy } }
   let mapped ← (JPEG2000.Color.applyMapping L selection.mapping comps).mapError err
@@ -472,15 +605,23 @@ Work-plane groups are bounded in cells using four bytes for compact samples and 
 when any native component needs wide storage. These and the decoder's logical byte
 checks are per allocation group. The caller can pass the remaining document allowance
 in `maxDecodedTotalBytes`; page and pixmap allocations are accounted for by raster. -/
-def decodeChannels (l : Limits) (width height : Nat) (bytes : ByteArray) (opts : Options := {}) :
-    Except Error Channels := do
+private def channelsM (l : Limits) (width height : Nat) (bytes : ByteArray) (opts : Options) :
+    Counted Channels := do
   if width == 0 || height == 0 then throw (.malformed 0 "JPX: empty PDF image dimensions")
   if width * height > l.maxImagePixels then throw (.limitExceeded .imagePixels)
   if opts.smaskInData > 2 then throw (.malformed 0 "JPX: invalid /SMaskInData")
   let L := decoderLimits l
   let err := translate l
   (L.check JPEG2000.Decode.loc .decompLevels opts.reduce).mapError err
+  charge (1024 + unitsPerByte * bytes.size)
+  let grid := unitsPerGeometry * gridWork L bytes
+  charge grid
   let (L, header) ← (parseHeader L bytes).mapError err
+  -- The levels are known now.
+  let used := header.tiles.foldl (fun n t => t.coding.comps.foldl (fun n c =>
+    n + perTileComp header.tiles.size + c.levels) n) 0
+  refund (grid - unitsPerGeometry * used)
+  charge (blockWork header)
   let orig := JPEG2000.Header.imageRect header.siz
   if orig.width != width || orig.height != height then
     throw (.malformed 0 s!"JPX: SIZ {orig.width}×{orig.height} differs from PDF {width}×{height}")
@@ -500,13 +641,25 @@ def decodeChannels (l : Limits) (width height : Nat) (bytes : ByteArray) (opts :
   for j in [start:maxLevel + 1] do
     let r := JPEG2000.Assemble.reduceRect orig j
     if r.width == 0 || r.height == 0 then break
-    match decodeAt j with
+    let left ← get
+    match ← attempt (decodeAt j) with
     | .ok img => return img
     | .error (.limitExceeded k) =>
+      -- Too much work at this resolution, known before any was done (task 29.21).
+      if k == .renderWork && (← get) == left then
+        last := .limitExceeded k
+        continue
       unless k == .decodedStreamBytes || k == .decodedTotalBytes do throw (.limitExceeded k)
       last := .limitExceeded k
     | .error e => throw e
   throw last
+
+@[inherit_doc channelsM]
+def decodeChannels (l : Limits) (width height : Nat) (bytes : ByteArray) (opts : Options := {}) :
+    Except Error Channels :=
+  match channelsM l width height bytes opts l.maxImageWork with
+  | .ok c _ => .ok c
+  | .error e _ => .error e
 
 private def indexBytes (c : JPEG2000.Channel) (area : Nat) : Except Error ByteArray := do
   let mut out := ByteArray.emptyWithCapacity area
@@ -517,11 +670,9 @@ private def indexBytes (c : JPEG2000.Channel) (area : Nat) : Except Error ByteAr
     out := out.push (min 255 index.toNat).toUInt8
   return out
 
-/-- Decode raster-ready source and mask bytes. Whole-image opacity is omitted for mode 0
-and when the file has none. Mode 2 or an associated CDEF channel sets `premultiplied`. -/
-def decode (l : Limits) (width height : Nat) (bytes : ByteArray) (opts : Options := {}) :
-    Except Error Image := do
-  let c ← decodeChannels l width height bytes opts
+private def decodeM (l : Limits) (width height : Nat) (bytes : ByteArray) (opts : Options) :
+    Counted Image := do
+  let c ← channelsM l width height bytes opts
   let useKey := c.alpha.isNone && !opts.key.isEmpty && opts.key.length == c.colours.size
   let keyMask ← if useKey then do
       let pairs := c.colours.zip opts.key.toArray
@@ -541,5 +692,20 @@ def decode (l : Limits) (width height : Nat) (bytes : ByteArray) (opts : Options
     let data ← pack #[m.channel]
     pure ({ data, premultiplied := m.premultiplied } : Alpha)
   return { toGeometry := c.toGeometry, nc := c.colours.size, data, alpha, keyMask }
+
+/-- **Decode raster-ready source and mask bytes** with `left` units of work at most (task 29.21), and
+the units spent (`decode_le`). Whole-image opacity is omitted for mode 0 and when the file has none.
+Mode 2 or an associated CDEF channel sets `premultiplied`. An image that would need more units is
+`limitExceeded .renderWork`. -/
+def decode (l : Limits) (width height : Nat) (bytes : ByteArray) (opts : Options := {})
+    (left : Nat := l.maxImageWork) : Metered Image :=
+  match decodeM l width height bytes opts left with
+  | .ok i rest => ⟨.ok i, left - rest⟩
+  | .error e rest => ⟨.error e, left - rest⟩
+
+/-- `decode` spends at most what it was given. -/
+theorem decode_le (l : Limits) (width height : Nat) (bytes : ByteArray) (opts : Options) (left : Nat) :
+    (decode l width height bytes opts left).used ≤ left := by
+  unfold decode; split <;> exact Nat.sub_le _ _
 
 end LeanPdf.Quarantine.JPX

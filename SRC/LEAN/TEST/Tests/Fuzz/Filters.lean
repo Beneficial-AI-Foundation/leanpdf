@@ -399,9 +399,9 @@ def runEntry (inp : Input) (k : Nat) : Option Outcome :=
   | 7 => check inp.expect (match Filter.decodeStream flim inp.parms b inp.strict with
       | .ok d => .ok d.bytes
       | .error e => .error e)
-  | 8 => Outcome.of (Quarantine.CCITT.decode flim inp.ccitt inp.rows b)
+  | 8 => Outcome.of (Quarantine.CCITT.decode flim inp.ccitt inp.rows b).result
   | 9 => Outcome.of (Quarantine.DCT.decode flim none b inp.rows)
-  | _ => Outcome.of (Quarantine.JPX.decode flim inp.wh.1 inp.wh.2 b)
+  | _ => Outcome.of (Quarantine.JPX.decode flim inp.wh.1 inp.wh.2 b).result
 
 /-- One case. -/
 def genCase (cfg : Config) (pool : Pool) (g : Rng) : Case × Rng :=

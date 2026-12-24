@@ -1,3 +1,5 @@
+import LeanPdf.Core.Error
+
 /-!
 # Resource limits (Plan.md §4 S3, §10)
 
@@ -10,7 +12,9 @@ limits fall into two classes.
   (`.imagePixels`), `maxObjectDepth` (`.objectDepth`), `maxObjects` (`.objects`),
   `maxRevisions` (`.revisions`), `maxFilters` (`.filters`), `maxFontGlyphs` and
   `maxCFFGlyphs` (both `.fontGlyphs`), `maxFontSubrs` (`.fontSubrs`) and `maxFontDicts`
-  (`.fontDicts`). Whether the whole operation then fails is up to its caller: for example
+  (`.fontDicts`). The render work allowance (`renderStepFactor`, `renderStepFloor`) and the image
+  work allowance (`maxImageWork`) stop a page or a tile, which is kept and marked incomplete
+  (`.renderWork`). Whether the whole operation then fails is up to its caller: for example
   the open tries repair after an error that is not final (`Error.isFinal`).
 * **Exceeding one degrades, with no error.** A warning and a truncation or a skip
   (`maxOpsPerPage`, `maxXObjectDepth`, `maxFormsPerPage`, `maxGStateDepth`,
@@ -25,6 +29,17 @@ limits fall into two classes.
 -/
 
 namespace LeanPdf
+
+/-- What a decoder that counts its work returns (task 29.21): its result, and the units of
+`Limits.maxImageWork` it spent, also when it failed. -/
+structure Metered (α : Type) where
+  /-- The result. -/
+  result : Except Error α
+  /-- Units spent. -/
+  used : Nat
+
+/-- Did it succeed? -/
+def Metered.toBool {α : Type} (m : Metered α) : Bool := m.result.toBool
 
 /-- Explicit resource limits for the verified core. All sizes are in bytes. -/
 structure Limits where
@@ -199,6 +214,16 @@ Also the most a call's object-stream window may hold (task 13.53,
   corpus file needs under the equal share is 1,827,600 bytes (48 containers, the largest charged
   38,075 bytes; 280,198 decoded bytes, 837,766 charged, in all), a 36-fold margin. -/
   maxCachedObjStmBytes : Nat := 64 <<< 20
+  /-- **Image work allowance of one page** (task 29.21, `Core.Raster.Image.Purse`): the most work
+  that decoding the images of one page may cost, all of them together, in units of about 10 ns
+  on the Mac the decoders were measured on. Every image and mask, whatever its filter, is
+  charged before its samples are decoded, from its header and the size of its data (JPEG 2000
+  and JBIG2 count while they decode, and stop). An image that does not fit is **refused**: the
+  page, or a tile that shows the image, stops there and is marked incomplete, as when the render
+  work allowance is spent (`renderStepFactor`), and `limitExceeded .renderWork` is the error.
+  Default 2³¹, about 21 s of hostile data and less for ordinary images. The charges and the
+  measurements are in `SRC/DOC/render-work-calibration.md`. -/
+  maxImageWork : Nat := 1 <<< 31
   deriving Repr, Inhabited
 
 namespace Limits

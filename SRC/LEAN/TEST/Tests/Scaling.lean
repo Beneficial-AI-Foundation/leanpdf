@@ -1334,7 +1334,7 @@ def jpxTilesP : Probe where
   maxN := 512
   setup n :=
     prep (JPX.tileGrid n 1 n 32) fun b =>
-      match Quarantine.JPX.decode {} (8 * n) 8 b { renderSpace := some .device } with
+      match (Quarantine.JPX.decode {} (8 * n) 8 b { renderSpace := some .device }).result with
       | .error (.limitExceeded .decodedStreamBytes) => (true, b.size)
       | _ => (false, 0)
 
@@ -1346,10 +1346,40 @@ def jbig2RegionsP : Probe where
   maxN := 8
   setup n :=
     prep (JBIG2.whiteRegions n 16384 (256 * n)) fun b =>
-      match Quarantine.JBIG2.decode {} 64 64 none b with
+      match (Quarantine.JBIG2.decode {} 64 64 none b).result with
       | .ok rows => (n == 8, rows.size)
       | .error (.limitExceeded .decodedStreamBytes) => (n == 16, b.size)
       | .error _ => (false, 0)
+
+/-! ## Probe added by 29.21
+
+**Images of a page.** `n` image objects drawn once each: the table of a page's images was a list that
+was searched for every image object, every use and every extent, 10 ns a step: 40,000 images took
+29 s, about 13 s of it their colour tables. The probe uses stencil masks, whose tables have two
+entries, so that the search is what it measures. -/
+
+/-- The probe of task 29.21: `n` image objects loaded, then looked up. -/
+def imageTableP : Probe where
+  name := "page-images"
+  entry := "Raster.Image.imageExtents, loadImages, ImageTable.slot"
+  n0 := 8000
+  maxN := 32000
+  setup n :=
+    let nm := fun (t : String) => Name.ofString t
+    let d : Dict := [(nm "Subtype", .name (nm "Image")), (nm "Width", .int 1), (nm "Height", .int 1),
+      (nm "ImageMask", .bool true)]
+    let src : Content.Source Unit :=
+      ⟨fun s _ _ => (.ok (.stream ⟨d, ByteArray.mk #[0]⟩), s), fun s _ st => (.ok st.data, s)⟩
+    let fill : Content.FillStyle := { color := .gray Content.Comp.zero, alpha := Content.Comp.one }
+    let items : Content.DisplayList := (Array.range n).map fun k =>
+      .image (.xobject (nm "I") (k + 1) 0) Content.Matrix.identity fill []
+    prep items fun items =>
+      let exts := Raster.Image.imageExtents 4 Raster.Geom.Aff.id items #[]
+      let t := (Raster.Image.loadImages {} src () [] items exts).1
+      let drawn := items.foldl (fun k it => match it with
+        | .image s _ _ _ => if (t.pixmap s).isSome then k + 1 else k
+        | _ => k) 0
+      (exts.length == n && drawn == n, t.pixels)
 
 /-! ## Probes added by 29.8a
 
@@ -1748,7 +1778,7 @@ def probes : List Probe :=
     cmapDuplicatesP, cmapSectionsP, badRunsP, failedHeadersP] ++ probes1356 ++ [patternCellP,
     longNumberP] ++ probes1358 ++ [writeMarksObjStmP, longTokensP] ++ [saveMarksPagesP, longStringP,
     saveLongTextP, shownStringP, actualTextCMapP, jpegScansP,
-    jpegProgScansP, jpxTilesP, jbig2RegionsP] ++ probes298a ++ probes298b ++
+    jpegProgScansP, jpxTilesP, jbig2RegionsP, imageTableP] ++ probes298a ++ probes298b ++
   probes298c
 
 /-- Runs the suite: the number of failing probes. -/
