@@ -58,6 +58,18 @@ so that the GUI can stop it (kill) at any time and, in task 12.2b, run it in a s
   the source of the Tk viewer's warning, D25), page by page because the scan of a page's resources
   is too much work to repeat for every page at open. The wire forms convert back
   (`entryOfSaved_savedOf`, `toProtection_protectionOf`, `toNeeds_needsOf`, and the protocol's).
+* **Saving in two halves** (task 29.7b, from 13.13b). `saveBuild` answers with the update that saves
+  the marks into the open document and with the plan (`saveBuildOf`, `App.Save.buildPlan`); the
+  client appends the update to the bytes it holds, and a **fresh** worker makes every check of the
+  result (`strictCheck`, `strictCheckOf`, `App.Save.checkOutput`) before the client may write it.
+  `saveThrough_eq`: the two together are `App.Save.build`, with the same bytes, marks, verdicts and
+  messages. The client supplies the date and the IV seed; the worker reads no clock and no
+  randomness, and refuses to save an encrypted document with a seed shorter than
+  `App.Save.seedSize` (`seedRefusal`), where `App.Save.build` would fall back to fixed IVs.
+  `preview` answers with the update of `App.Save.preview` (`previewOf`): the client opens the
+  original bytes followed by it in a second session. All three carry the store on the wire form
+  `StoreFacts`, which loses nothing they read (`saveBuildOf_ofStore`, `strictCheckOf_ofStore`,
+  `previewOf_ofStore`).
 * **User passwords** (issue #25). `docFacts` describes the open document, whichever request opened
   it, so after `openDocUser` it gives the facts of the authenticated document (suite `worker`). No
   other request carries the password. What is missing is a client: the sessions send only
@@ -371,8 +383,8 @@ def annotsCount (limits : Limits) (doc : Doc.Doc) (i : Nat) : Nat :=
 /-- **The document facts** of the open document `d`, with exactly the calls the shells make in
 process: the repaired and encrypted flags; per page `Box.ofRect page.cropBox`, `/Rotate`,
 `App.Links.labels` and the `/Annots` count (`annotsCount`); `Core.Doc.OpenSettings.read`;
-`layersOf`; `Core.Doc.Attachments.list`; `App.Save.protection`; `App.Save.scan` and
-`App.Save.readStore` (which scans once more by itself). Each call makes its own budget, as in the
+`layersOf`; `Core.Doc.Attachments.list`; `App.Save.protection`; `App.Save.scan` and, from the same
+scan, the store of `App.Save.readStore` (`factsOf_store`). Each call makes its own budget, as in the
 shells; the request budget of `answerDocB` is not used (no page is decoded). Total: there is no
 failing case; an answer above `responseCap` becomes a `responseTooLarge` error in
 `frameResponse`.
@@ -388,6 +400,7 @@ where
   once, before the call, and not again inside a closure (as `Write.Annots.capProblem`). -/
   @[noinline] factsOn (d : Api.Document) : Protocol.DocFacts :=
     let labels := App.Links.labels d.doc d.limits
+    let entries := App.Save.scan d.doc d.limits
     { repaired := d.repaired
       encrypted := d.encrypted
       pages := d.doc.pages.toList.zipIdx.map fun (p, i) =>
@@ -397,12 +410,20 @@ where
       layers := (layersOf d.limits d.doc).map .ofConfig
       attachments := Doc.Attachments.list d.doc d.limits
       protection := protectionOf (App.Save.protection d.doc d.limits)
-      saved := (App.Save.scan d.doc d.limits).map savedOf
-      store := .ofStore (App.Save.readStore d.doc d.limits) }
+      saved := entries.map savedOf
+      store := .ofStore (App.Save.storeOf d.doc entries) }
 
 /-- The call window changes no fact. -/
 theorem factsOf_eq (d : Api.Document) : factsOf d = factsOf.factsOn d := by
   rw [factsOf, Api.Document.withWindow_eq]
+
+/-- The facts' scan and store are the shells' two calls, although the marks are scanned once (task
+29.7b). -/
+theorem factsOf_store (d : Api.Document) :
+    (factsOf d).saved = (App.Save.scan d.doc d.limits).map savedOf ∧
+      (factsOf d).store = .ofStore (App.Save.readStore d.doc d.limits) := by
+  rw [factsOf_eq]
+  exact ⟨rfl, rfl⟩
 
 /-- The facts list one page per page of the document. -/
 theorem factsOf_pages_length (d : Api.Document) :
@@ -447,6 +468,181 @@ theorem attachmentOf_size (limits : Limits) (doc : Doc.Doc) (i : Nat) (b : ByteA
       cases h
       exact Doc.Attachments.decode_size_le doc limits _ _ hd
     · cases h
+
+/-! ## Task 29.7b: save, strict check and preview (from 13.13b) -/
+
+/-- **The assembly of an output**: when `pre` is a prefix of `bs` (`App.Save.isPrefix`, checked by
+`App.Save.buildPlan`), `pre` followed by the rest of `bs` is `bs`. So the original bytes followed by
+the update are exactly the output the writer made. -/
+theorem append_extract_of_isPrefix {pre bs : ByteArray} (h : App.Save.isPrefix pre bs = true) :
+    pre ++ bs.extract pre.size bs.size = bs := by
+  simp only [App.Save.isPrefix_eq_spec, App.Save.isPrefixSpec, Bool.and_eq_true, decide_eq_true_eq,
+    beq_iff_eq] at h
+  obtain ⟨h1, h2⟩ := h
+  have he : bs.extract 0 pre.size = pre := ByteArray.ext h2
+  calc pre ++ bs.extract pre.size bs.size
+      = bs.extract 0 pre.size ++ bs.extract pre.size bs.size := by rw [he]
+    _ = bs := by
+      rw [ByteArray.extract_append_extract, Nat.zero_min, Nat.max_eq_right h1]
+      exact ByteArray.extract_zero_size
+
+/-- The wire form of a save's plan for the document `doc`. -/
+def planOf (doc : Doc.Doc) (p : App.Save.Plan) : Protocol.PlanFacts :=
+  { written := p.written, gone := p.gone, rects := p.rects.toList, pages := App.Save.pageRefs doc }
+
+/-- **Is the IV seed long enough?** An encrypted document needs `App.Save.seedSize` bytes, what one
+source of `App.Save.freshSeed` gives; nothing uses the seed of an unencrypted one. -/
+def seedOk (doc : Doc.Doc) (ivSeed : ByteArray) : Bool :=
+  doc.file.crypt.isNone || decide (App.Save.seedSize ≤ ivSeed.size)
+
+/-- The refusal of a seed that is too short for an encrypted document. -/
+def seedRefusal (ivSeed : ByteArray) : String :=
+  s!"cannot save an encrypted document without at least {App.Save.seedSize} fresh random bytes \
+    for its IVs (the request carries {ivSeed.size})"
+
+/-- **The answer to `saveBuild`**: the update that `App.Save.buildPlan` appends to the open document
+and the plan's wire form, or a `pageFailed` error with `App.Save.build`'s message. -/
+def saveBuildOf (limits : Limits) (doc : Doc.Doc) (store : Protocol.StoreFacts) (date : String)
+    (ivSeed : ByteArray) : Response :=
+  if !seedOk doc ivSeed then .error .pageFailed (seedRefusal ivSeed)
+  else match App.Save.buildPlan limits doc store.toStore date ivSeed with
+    | .ok (out, plan) =>
+      .saveUpdate (out.extract doc.file.bytes.size out.size) (planOf doc plan)
+    | .error e => .error .pageFailed e
+
+/-- **The answer to `strictCheck`**: `App.Save.checkOutput` of `bytes` against the store and the
+plan; the marks read back, or a `pageFailed` error with `App.Save.build`'s message. -/
+def strictCheckOf (limits : Limits) (bytes : ByteArray) (store : Protocol.StoreFacts)
+    (plan : Protocol.PlanFacts) : Response :=
+  match App.Save.checkOutput limits plan.pages bytes store.toStore (Std.TreeMap.ofList plan.rects)
+      plan.written plan.gone with
+  | .ok got => .checked got
+  | .error e => .error .pageFailed e
+
+/-- **The answer to `preview`**: the update of `App.Save.preview` (`none`: no saved mark is changed
+or deleted), or a `pageFailed` error with its message. -/
+def previewOf (limits : Limits) (doc : Doc.Doc) (store : Protocol.StoreFacts) (date : String) :
+    Response :=
+  match App.Save.preview limits doc store.toStore date with
+  | .ok none => .preview none
+  | .ok (some d) =>
+    if App.Save.isPrefix doc.file.bytes d.file.bytes then
+      .preview (some (d.file.bytes.extract doc.file.bytes.size d.file.bytes.size))
+    else .error .pageFailed "internal: the original bytes are not a prefix of the preview"
+  | .error e => .error .pageFailed e
+
+/-- The marks of a store survive the wire form. -/
+theorem toStore_marks (s : App.Marks.Store) : (Protocol.StoreFacts.ofStore s).toStore.marks = s.marks :=
+  (Protocol.StoreFacts.toStore_ofStore s).1
+
+/-- The update of a store sent on the wire is the update of that store. -/
+theorem saveBuildOf_ofStore (limits : Limits) (doc : Doc.Doc) (s : App.Marks.Store) (date : String)
+    (ivSeed : ByteArray) :
+    saveBuildOf limits doc (.ofStore s) date ivSeed =
+      if !seedOk doc ivSeed then .error .pageFailed (seedRefusal ivSeed)
+      else match App.Save.buildPlan limits doc s date ivSeed with
+        | .ok (out, plan) =>
+          .saveUpdate (out.extract doc.file.bytes.size out.size) (planOf doc plan)
+        | .error e => .error .pageFailed e := by
+  simp only [saveBuildOf, App.Save.buildPlan,
+    App.Save.edits_congr doc _ _ s date true (toStore_marks s)]
+
+/-- The check of a plan and a store sent on the wire is the check of that plan and that store. -/
+theorem strictCheckOf_ofStore (limits : Limits) (bytes : ByteArray) (s : App.Marks.Store)
+    (doc : Doc.Doc) (p : App.Save.Plan) :
+    strictCheckOf limits bytes (.ofStore s) (planOf doc p) =
+      match App.Save.checkOutput limits (App.Save.pageRefs doc) bytes s p.rects p.written p.gone with
+      | .ok got => .checked got
+      | .error e => .error .pageFailed e := by
+  simp only [strictCheckOf, planOf]
+  rw [App.Save.checkOutput_congr limits _ bytes _ s _ p.rects _ _ (toStore_marks s)
+    (Protocol.icons_ofList_toList p.rects)]
+
+/-- The preview of a store sent on the wire is the preview of that store. -/
+theorem previewOf_ofStore (limits : Limits) (doc : Doc.Doc) (s : App.Marks.Store) (date : String) :
+    previewOf limits doc (.ofStore s) date =
+      match App.Save.preview limits doc s date with
+      | .ok none => .preview none
+      | .ok (some d) =>
+        if App.Save.isPrefix doc.file.bytes d.file.bytes then
+          .preview (some (d.file.bytes.extract doc.file.bytes.size d.file.bytes.size))
+        else .error .pageFailed "internal: the original bytes are not a prefix of the preview"
+      | .error e => .error .pageFailed e := by
+  simp only [previewOf, App.Save.preview,
+    App.Save.edits_congr doc _ _ s date false (toStore_marks s)]
+
+/-- What `App.Save.buildPlan` returns starts with the original bytes. -/
+theorem buildPlan_isPrefix {limits : Limits} {doc : Doc.Doc} {s : App.Marks.Store} {date : String}
+    {ivSeed out : ByteArray} {plan : App.Save.Plan}
+    (h : App.Save.buildPlan limits doc s date ivSeed = .ok (out, plan)) :
+    App.Save.isPrefix doc.file.bytes out = true := by
+  simp only [App.Save.buildPlan, bind, Except.bind, pure, Except.pure, throw, throwThe,
+    MonadExceptOf.throw] at h
+  repeat' (split at h)
+  all_goals simp_all
+
+/-- **A save through the worker**, as a client makes it: the update from the document's worker, the
+original bytes followed by it to a fresh one, and what the client then holds: the output, the marks
+read back and the number of marks written or deleted, or the message for the user. -/
+def saveThrough (limits : Limits) (doc : Doc.Doc) (s : App.Marks.Store) (date : String)
+    (ivSeed : ByteArray) : Except String (ByteArray × List App.Marks.Mark × Nat) :=
+  match saveBuildOf limits doc (.ofStore s) date ivSeed with
+  | .saveUpdate u plan =>
+    match strictCheckOf limits (doc.file.bytes ++ u) (.ofStore s) plan with
+    | .checked got => .ok (doc.file.bytes ++ u, got, plan.count)
+    | .error _ m => .error m
+    | _ => .error "unexpected answer"
+  | .error _ m => .error m
+  | _ => .error "unexpected answer"
+
+/-- **A save through the worker is `App.Save.build`**: the same bytes, the same marks read back, the
+same count, and on a refusal the same message, for every document, store and date, whenever the IV
+seed is long enough (otherwise the answer is `seedRefusal`: `saveBuildOf_seed`). -/
+theorem saveThrough_eq (limits : Limits) (doc : Doc.Doc) (s : App.Marks.Store) (date : String)
+    (ivSeed : ByteArray) (hs : seedOk doc ivSeed = true) :
+    saveThrough limits doc s date ivSeed = App.Save.build limits doc s date ivSeed := by
+  unfold saveThrough
+  rw [saveBuildOf_ofStore]
+  simp only [hs, Bool.not_true, Bool.false_eq_true, ↓reduceIte, App.Save.build, bind, Except.bind]
+  cases hb : App.Save.buildPlan limits doc s date ivSeed with
+  | error e => rfl
+  | ok r =>
+    obtain ⟨out, plan⟩ := r
+    simp only [append_extract_of_isPrefix (buildPlan_isPrefix hb), strictCheckOf_ofStore]
+    cases App.Save.checkOutput limits (App.Save.pageRefs doc) out s plan.rects plan.written
+      plan.gone <;> rfl
+
+/-- **An encrypted document is never saved with a short seed**, whatever the marks. -/
+theorem saveBuildOf_seed (limits : Limits) (doc : Doc.Doc) (s : Protocol.StoreFacts) (date : String)
+    (ivSeed : ByteArray) (hs : seedOk doc ivSeed = false) :
+    saveBuildOf limits doc s date ivSeed = .error .pageFailed (seedRefusal ivSeed) := by
+  simp [saveBuildOf, hs]
+
+/-- **A preview through the worker is `App.Save.preview`**: when the answer is an update, the
+original bytes followed by it are the bytes of `App.Save.preview`'s document. -/
+theorem previewOf_update (limits : Limits) (doc : Doc.Doc) (s : App.Marks.Store) (date : String)
+    (u : ByteArray) (h : previewOf limits doc (.ofStore s) date = .preview (some u)) :
+    ∃ d, App.Save.preview limits doc s date = .ok (some d) ∧ doc.file.bytes ++ u = d.file.bytes := by
+  rw [previewOf_ofStore] at h
+  split at h
+  · cases h
+  · rename_i d hd
+    split at h
+    · rename_i hp
+      cases h
+      exact ⟨d, hd, append_extract_of_isPrefix hp⟩
+    · cases h
+  · cases h
+
+/-- **No preview** is answered exactly when `App.Save.preview` has nothing to show. -/
+theorem previewOf_none (limits : Limits) (doc : Doc.Doc) (s : App.Marks.Store) (date : String) :
+    previewOf limits doc (.ofStore s) date = .preview none ↔
+      App.Save.preview limits doc s date = .ok none := by
+  rw [previewOf_ofStore]
+  split
+  · simp_all
+  · split <;> simp_all
+  · simp_all
 
 /-- **Answer one request on the open document `d`** with the request's decode budget `b`
 (pure; `subst` are the fonts): every decode of the request draws on `b`. -/
@@ -497,6 +693,9 @@ def answerDocB (d : Api.Document) (subst : Raster.Subst.SubstFonts) (b : Filter.
     (answerRegion d subst b none ⟨i, zoom, rot, oc⟩ x y w h).2.1
   | .docFacts => .docFacts (factsOf d)
   | .attachment i => attachmentOf d.limits d.doc.withWindow i
+  | .saveBuild s date seed => saveBuildOf d.limits d.doc.withWindow s date seed
+  | .strictCheck b s p => strictCheckOf d.limits b s p
+  | .preview s date => previewOf d.limits d.doc.withWindow s date
   | .openDoc .. | .openDocUser .. | .quit => .error .malformed "unreachable"
 
 /-- Answer one request on the open document `d` (pure; `subst` are the fonts). Before task
@@ -547,6 +746,9 @@ def answerDoc (d : Api.Document) (subst : Raster.Subst.SubstFonts) : Request →
     (answerRegion d subst (Filter.Budget.init d.limits) none ⟨i, zoom, rot, oc⟩ x y w h).2.1
   | .docFacts => .docFacts (factsOf d)
   | .attachment i => attachmentOf d.limits d.doc.withWindow i
+  | .saveBuild s date seed => saveBuildOf d.limits d.doc.withWindow s date seed
+  | .strictCheck b s p => strictCheckOf d.limits b s p
+  | .preview s date => previewOf d.limits d.doc.withWindow s date
   | .openDoc .. | .openDocUser .. | .quit => .error .malformed "unreachable"
 
 /-- **Threading the request's budget changes no answer**: from `requestBudget` the worker
@@ -560,7 +762,8 @@ theorem answerDocB_init (d : Api.Document) (subst : Raster.Subst.SubstFonts) (re
 Documents open under `limits` (the startup configuration's). Task 12.3b: the request's one
 decode budget (`requestBudget`) is made here and threaded through it (`answerDocB`). Task
 16.11: a region request goes through the prepared-page cache (`answerRegion`, with the same
-request budget); `openDoc` drops the cache. -/
+request budget); `openDoc` drops the cache. Task 29.7b: `strictCheck` needs no open document and
+leaves the state alone. -/
 def answer (st : State) (req : Request) (limits : Limits := {}) : State × Response :=
   match req with
   | .openDoc bytes allowRepair =>
@@ -575,6 +778,7 @@ def answer (st : State) (req : Request) (limits : Limits := {}) : State × Respo
     | .ok d => ({ st with doc := some d, prepared := none },
         .docInfo d.pageCount d.repaired d.encrypted)
   | .quit => (st, .bye)
+  | .strictCheck b s p => (st, strictCheckOf limits b s p)
   | .renderRegion i zoom rot oc x y w h =>
     match st.doc with
     | none => (st, .error .noDocument "no document is open")
@@ -596,6 +800,20 @@ theorem openDocUser_error (st : State) (bytes password : ByteArray) (limits : Li
     result.2 = .error .openFailed "authenticated open failed" ∧
     (answer result.1 .info limits).2 = .error .noDocument "no document is open" := by
   simp [answer, h]
+
+/-- **`strictCheck` depends on nothing the worker did before**: the same answer in every state, and
+the state stays as it is. -/
+theorem answer_strictCheck (st : State) (b : ByteArray) (s : Protocol.StoreFacts)
+    (p : Protocol.PlanFacts) (limits : Limits) :
+    answer st (.strictCheck b s p) limits = (st, strictCheckOf limits b s p) := rfl
+
+/-- The answers to `saveBuild` and `preview` on the open document (the call window the worker opens
+changes no value). -/
+theorem answer_save (st : State) (d : Api.Document) (hd : st.doc = some d) (s : Protocol.StoreFacts)
+    (date : String) (seed : ByteArray) (limits : Limits) :
+    (answer st (.saveBuild s date seed) limits).2 = saveBuildOf d.limits d.doc s date seed ∧
+      (answer st (.preview s date) limits).2 = previewOf d.limits d.doc s date := by
+  simp only [answer, hd, answerDocB, Doc.Doc.withWindow_eq, and_self]
 
 /-! ## The prepared-page cache changes no answer (task 16.11) -/
 
@@ -716,6 +934,7 @@ theorem answer_cacheOk (st : State) (req : Request) (limits : Limits) (h : Cache
     simp only [answer]
     split <;> (intro c hc; cases hc)
   | quit => exact h
+  | strictCheck => exact h
   | renderRegion i zoom rot oc x y w h' =>
     simp only [answer]
     split

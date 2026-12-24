@@ -20,7 +20,8 @@ every message of the result). A decoded frame ends inside the buffer.
 
 Inputs: encodings of random messages (every response and request constructor, listed
 explicitly in `gResponse` and `gRequest`: since task 29.7a also the document facts with every kind
-of fact, a marks store among them, attachments and font needs; row 29.7b adds the save messages;
+of fact, a marks store among them, attachments and font needs, and since task 29.7b saves with their
+plans, strict checks and previews;
 strings with non-ASCII text, rationals, large natural numbers, nested lists,
 images), framed or not,
 concatenated frames, mutated, or random bytes. With `--long`, messages with `10^3 ..` list
@@ -226,6 +227,14 @@ def gStore (g : Rng) (n : Nat) : StoreFacts × Rng :=
     g (n / 3)
   ({ marks, nextId, saved, base, savedRects }, g)
 
+/-- A random plan of a save with lists of about `n` items. -/
+def gPlan (g : Rng) (n : Nat) : PlanFacts × Rng :=
+  let (written, g) := gIds g n
+  let (gone, g) := gIds g (n / 2)
+  let (rects, g) := gList (fun g => let (i, g) := gWide g; let (b, g) := gBoxV g; ((i, b), g)) g (n / 3)
+  let (pages, g) := gList gRef g n
+  ({ written, gone, rects, pages }, g)
+
 /-- A random rectangle (corners in order, as `Rect.ofCorners` makes them). -/
 def gRect (g : Rng) : Core.Doc.Rect × Rng :=
   let (a, g) := gDec g; let (b, g) := gDec g; let (c, g) := gDec g; let (d, g) := gDec g
@@ -304,7 +313,7 @@ def gFacts (g : Rng) (n : Nat) : DocFacts × Rng :=
 
 /-- A random response with lists of about `n` items. -/
 def gResponse (g : Rng) (n : Nat) : Response × Rng :=
-  let (k, g) := g.below 12
+  let (k, g) := g.below 15
   match k with
   | 0 => let (p, g) := gNat g; let (a, g) := g.oneIn 2; let (b, g) := g.oneIn 2; (.docInfo p a b, g)
   | 1 =>
@@ -345,6 +354,12 @@ def gResponse (g : Rng) (n : Nat) : Response × Rng :=
     (.pageIndex cs ds hs, g)
   | 10 => let (f, g) := gFacts g n; (.docFacts f, g)
   | 11 => let (b, g) := g.bytes (n * 8); (.attachment b, g)
+  | 12 => let (u, g) := g.bytes (n * 8); let (p, g) := gPlan g (n / 4); (.saveUpdate u p, g)
+  | 13 =>
+    let (few, g) := g.oneIn 2
+    let (ms, g) := gMarks g n (if few then n % 4 + 1 else n)
+    (.checked ms, g)
+  | 14 => let (u, g) := gOpt (fun g => g.bytes (n * 8)) g; (.preview u, g)
   | _ =>
     let (xs, g) := gList (fun g =>
       let (b, g) := gBox g
@@ -364,7 +379,7 @@ def gResponse (g : Rng) (n : Nat) : Response × Rng :=
 
 /-- A random request (a document of about `n` bytes to open). -/
 def gRequest (g : Rng) (n : Nat) : Request × Rng :=
-  let (k, g) := g.below 14
+  let (k, g) := g.below 17
   let (p, g) := gNat g
   let oc : Core.Doc.OptionalContent.State := { known := [(1, 0), (2, 0)], off := [(2, 0)] }
   match k with
@@ -385,6 +400,13 @@ def gRequest (g : Rng) (n : Nat) : Request × Rng :=
     let (z, g) := gRat g; let (r, g) := g.below 5; let (w, g) := g.below 2000
     let (h, g) := g.below 2000; let (o, g) := g.oneIn 2
     (.renderRegion p z r (if o then some oc else none) w h (h + 1) (w + 1), g)
+  | 13 =>
+    let (s, g) := gStore g (n / 40); let (d, g) := gStr g; let (v, g) := g.bytes (n % 80)
+    (.saveBuild s d v, g)
+  | 14 =>
+    let (b, g) := g.bytes n; let (s, g) := gStore g (n / 40); let (p, g) := gPlan g (n / 40)
+    (.strictCheck b s p, g)
+  | 15 => let (s, g) := gStore g (n / 40); let (d, g) := gStr g; (.preview s d, g)
   | _ => let (b, g) := g.bytes n; let (w, g) := g.bytes (n % 40); (.openDocUser b w, g)
 
 /-! ## Entry points -/

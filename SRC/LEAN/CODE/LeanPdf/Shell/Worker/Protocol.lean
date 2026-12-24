@@ -83,6 +83,24 @@ structurally bounded by the frame: malformed input gives a `DecodeError`, never 
   rebuilds the tree by recursion).
   **No protocol version:** the worker is built with the GUI from one tree and found next to it;
   mixed builds are not supported.
+* task 29.7b (from 13.13b): a save in the worker. The requests `saveBuild store date ivSeed` (tag
+  15), `strictCheck bytes store plan` (tag 16; for a fresh worker, it needs no open document) and
+  `preview store date` (tag 17), answered by `saveUpdate update plan` (tag 13: only the bytes after
+  the original ones), `checked marks` (tag 14) and `preview update?` (tag 15). `PlanFacts` is what
+  the check has to know of the plan and of the original document: the ids written and deleted, the
+  rectangles the notes' icons were planned at, and the original's page list. The client only passes
+  it on. Round trip, framing, cut frames: `saveBuild_request_roundtrip`,
+  `strictCheck_request_roundtrip`, `preview_request_roundtrip`, their `_frame_roundtrip`s and
+  `_prefix`es, `save_request_stream`, `saveUpdate_roundtrip`, `checked_roundtrip`,
+  `preview_roundtrip`, their `_frame_roundtrip`s and `_prefix`es, `save_stream`. Sizes:
+  `saveBuild_size`, `strictCheck_size`, `saveBuild_fits`, `strictCheck_fits`, `saveUpdate_fits`,
+  `preview_fits`.
+  **A save near the input cap.** `strictCheck` carries the output and the marks in one frame of at
+  most `requestCap` = `maxInputBytes + 64` bytes, so an output within the input cap can be too large
+  together with its marks. Such a request is not sent (`frameRequest_none_iff`) and the client has a
+  sentence for it (`Request.refusalText`). Neither viewer can reach this with the default limits:
+  both refuse a save whose expected output is above their 192 MiB work pool, and such an output
+  leaves 832 MiB for the marks and the plan (`Client.pool_strictCheck_fits`).
 
 The proofs track one invariant, `At bs p e` (the bytes `e` occur in `bs` at `p`); every
 combinator (`pair`, `iso`, `sigma`, `list`, …) carries its round trip, so a message type's
@@ -1264,7 +1282,8 @@ structure StartConfig where
 
 /-- The request names `--test-stall-on=` takes (`TestHooks.reqName`). `openDoc` stands for both
 opens. -/
-def stallNames : List String := ["openDoc", "docFacts", "render", "renderRegion"]
+def stallNames : List String :=
+  ["openDoc", "docFacts", "saveBuild", "strictCheck", "preview", "render", "renderRegion"]
 
 /-- The command-line flags of a configuration. -/
 def StartConfig.toArgs (c : StartConfig) : Array String :=
@@ -2119,16 +2138,10 @@ def StoreFacts.toStore (s : StoreFacts) : App.Marks.Store :=
   { marks := s.marks.toArray, nextId := s.nextId, saved := s.saved, base := s.base,
     savedRects := Std.TreeMap.ofList s.savedRects }
 
-/-- **A store comes back from its wire form**: the marks, the next id, the saved ids and the saved
-marks are the same, and every id has the same saved `/Rect`. (The tree maps themselves may be
-balanced differently.) -/
-theorem StoreFacts.toStore_ofStore (s : App.Marks.Store) :
-    (ofStore s).toStore.marks = s.marks ∧ (ofStore s).toStore.nextId = s.nextId ∧
-      (ofStore s).toStore.saved = s.saved ∧ (ofStore s).toStore.base = s.base ∧
-      ∀ id : Nat, (ofStore s).toStore.savedRects[id]? = s.savedRects[id]? := by
-  refine ⟨by simp [ofStore, toStore], rfl, rfl, rfl, fun id => ?_⟩
-  show (Std.TreeMap.ofList s.savedRects.toList)[id]? = s.savedRects[id]?
-  cases h : s.savedRects[id]? with
+/-- A map of rectangles has the same entries after a trip through its pairs. -/
+theorem icons_ofList_toList (r : App.Marks.Icons) (id : Nat) :
+    (Std.TreeMap.ofList r.toList : App.Marks.Icons)[id]? = r[id]? := by
+  cases h : r[id]? with
   | some v =>
     exact Std.TreeMap.getElem?_ofList_of_mem (by simp) Std.TreeMap.distinct_keys_toList
       (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr h)
@@ -2140,6 +2153,46 @@ theorem StoreFacts.toStore_ofStore (s : App.Marks.Store) :
     obtain ⟨⟨k, v⟩, hm, rfl⟩ := hc
     rw [Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp hm] at h
     cases h
+
+/-- **A store comes back from its wire form**: the marks, the next id, the saved ids and the saved
+marks are the same, and every id has the same saved `/Rect`. (The tree maps themselves may be
+balanced differently.) -/
+theorem StoreFacts.toStore_ofStore (s : App.Marks.Store) :
+    (ofStore s).toStore.marks = s.marks ∧ (ofStore s).toStore.nextId = s.nextId ∧
+      (ofStore s).toStore.saved = s.saved ∧ (ofStore s).toStore.base = s.base ∧
+      ∀ id : Nat, (ofStore s).toStore.savedRects[id]? = s.savedRects[id]? := by
+  exact ⟨by simp [ofStore, toStore], rfl, rfl, rfl, icons_ofList_toList s.savedRects⟩
+
+/-! ### Task 29.7b: what the strict check needs of a save's plan -/
+
+/-- A list of mark ids. -/
+def ids : Codec (List Nat) := list wideNat wideNat_ne
+
+/-- Rectangles by mark id. -/
+def rects : Codec (List (Nat × Raster.Geom.Box)) :=
+  list (pair wideNat box) (pair_ne_left _ _ wideNat_ne)
+
+/-- **What `strictCheck` needs of a save's plan and of the original document** (task 29.7b): the
+worker that built the update makes it, the client passes it on unread. -/
+structure PlanFacts where
+  /-- The ids written: added or changed marks and comments (`App.Save.Plan.written`). -/
+  written : List Nat := []
+  /-- The ids deleted (`App.Save.Plan.gone`). -/
+  gone : List Nat := []
+  /-- The `/Rect` each note's icon was planned at, by mark id (`App.Save.Plan.rects`). -/
+  rects : List (Nat × Raster.Geom.Box) := []
+  /-- The original document's page objects in order (`App.Save.pageRefs`). -/
+  pages : List (Nat × Nat) := []
+  deriving DecidableEq, Repr, Inhabited
+
+/-- `PlanFacts`. -/
+def planFacts : Codec PlanFacts :=
+  iso (pair ids (pair ids (pair rects keys)))
+    (fun p => (p.written, p.gone, p.rects, p.pages)) (fun x => ⟨x.1, x.2.1, x.2.2.1, x.2.2.2⟩)
+    (fun _ => rfl)
+
+/-- The number of marks the save wrote or deleted, as `App.Save.build` counts them. -/
+def PlanFacts.count (p : PlanFacts) : Nat := p.written.length + p.gone.length
 
 /-! ### The answer -/
 
@@ -2265,9 +2318,24 @@ inductive Request where
   (`Core.Doc.Attachments.decode`, at most `Limits.maxDecodedStreamBytes`). Answered by
   `attachment` or `error .pageFailed`. -/
   | attachment (index : Nat)
+  /-- Task 29.7b: the update that saves `store` into the open document (`App.Save.buildPlan`), dated
+  `date`. `ivSeed` feeds the AES IVs: the client takes it from the operating system
+  (`App.Save.freshSeed`), and for an encrypted document one shorter than `App.Save.seedSize` is
+  refused. Answered by `saveUpdate`, or by `error .pageFailed` with `App.Save.build`'s message. The
+  output is **not yet checked**: that is `strictCheck`'s work. -/
+  | saveBuild (store : StoreFacts) (date : String) (ivSeed : ByteArray)
+  /-- Task 29.7b: every check of a save's output `bytes` (the original bytes and the update) before
+  it may be written: it reopens strictly, its page list is the original's, and its marks read back as
+  `store` and `plan` say (`App.Save.checkOutput`). Needs no open document and changes none; meant for
+  a fresh worker, which the original document has not touched. Answered by `checked`, or by
+  `error .pageFailed` with `App.Save.build`'s message. -/
+  | strictCheck (bytes : ByteArray) (store : StoreFacts) (plan : PlanFacts)
+  /-- Task 29.7b: the open document with only the changes of saved marks in `store`
+  (`App.Save.preview`). Answered by `preview`, or by `error .pageFailed` with its message. -/
+  | preview (store : StoreFacts) (date : String)
   deriving DecidableEq, Inhabited
 
-/-- The payload of each request tag (tag 0 and tags above 14 are invalid). -/
+/-- The payload of each request tag (tag 0 and tags above 17 are invalid). -/
 def RequestP : Nat → Type
   | 1 => ByteArray × Bool
   | 2 => Unit
@@ -2283,6 +2351,9 @@ def RequestP : Nat → Type
   | 12 => Nat × Rat × Nat × Option Doc.OptionalContent.State × Nat × Nat × Nat × Nat
   | 13 => Unit
   | 14 => Nat
+  | 15 => StoreFacts × String × ByteArray
+  | 16 => ByteArray × StoreFacts × PlanFacts
+  | 17 => StoreFacts × String
   | _ => Empty
 
 /-- The payload codec of each request tag. -/
@@ -2303,7 +2374,10 @@ def requestCs : (t : Nat) → Codec (RequestP t)
     pair nat (pair rat (pair nat (pair (option ocState) (pair nat (pair nat (pair nat nat))))))
   | 13 => unit
   | 14 => nat
-  | t + 15 => reject (t + 15)
+  | 15 => pair storeFacts (pair string bytes)
+  | 16 => pair bytes (pair storeFacts planFacts)
+  | 17 => pair storeFacts string
+  | t + 18 => reject (t + 18)
 
 /-- `Request` as a tagged payload. -/
 def Request.toSig : Request → (t : Nat) × RequestP t
@@ -2321,6 +2395,9 @@ def Request.toSig : Request → (t : Nat) × RequestP t
   | .renderRegion i z r oc x y w h => ⟨12, (i, z, r, oc, x, y, w, h)⟩
   | .docFacts => ⟨13, ()⟩
   | .attachment i => ⟨14, i⟩
+  | .saveBuild s d v => ⟨15, (s, d, v)⟩
+  | .strictCheck b s p => ⟨16, (b, s, p)⟩
+  | .preview s d => ⟨17, (s, d)⟩
 
 /-- The inverse of `Request.toSig`. -/
 def Request.ofSig : (t : Nat) × RequestP t → Request
@@ -2339,7 +2416,10 @@ def Request.ofSig : (t : Nat) × RequestP t → Request
   | ⟨12, (i, z, r, oc, x, y, w, h)⟩ => .renderRegion i z r oc x y w h
   | ⟨13, _⟩ => .docFacts
   | ⟨14, i⟩ => .attachment i
-  | ⟨_ + 15, e⟩ => e.elim
+  | ⟨15, (s, d, v)⟩ => .saveBuild s d v
+  | ⟨16, (b, s, p)⟩ => .strictCheck b s p
+  | ⟨17, (s, d)⟩ => .preview s d
+  | ⟨_ + 18, e⟩ => e.elim
 
 /-- **The request codec**: one tag byte, then the fields. -/
 def request : Codec Request :=
@@ -2380,7 +2460,7 @@ inductive ErrorKind where
   /-- The document did not open (`LeanPdf.Api.Error`). -/
   | openFailed
   /-- A per-page or per-item call failed (page out of range, bad zoom or rotation, no such
-  attachment, core error). -/
+  attachment, core error), or a save, its check or a preview was refused (task 29.7b). -/
   | pageFailed
   /-- The response would exceed `responseCap` (or a field its codec's range). -/
   | responseTooLarge
@@ -2433,9 +2513,17 @@ inductive Response where
   | docFacts (facts : DocFacts)
   /-- Task 29.7a: an attachment's decoded bytes. -/
   | attachment (bytes : ByteArray)
+  /-- Task 29.7b: a save's update (the output is the original bytes followed by it; empty: nothing
+  to change) and what `strictCheck` needs to check that output. -/
+  | saveUpdate (update : ByteArray) (plan : PlanFacts)
+  /-- Task 29.7b: the output passed every check; the marks read back from it. -/
+  | checked (marks : List App.Marks.Mark)
+  /-- Task 29.7b: the preview's update (the preview document is the original bytes followed by it);
+  `none`: no saved mark is changed or deleted. -/
+  | preview (update : Option ByteArray)
   deriving DecidableEq, Inhabited
 
-/-- The payload of each response tag (tag 0 and tags above 12 are invalid). -/
+/-- The payload of each response tag (tag 0 and tags above 15 are invalid). -/
 def ResponseP : Nat → Type
   | 1 => Nat × Bool × Bool
   | 2 => String × Rat × Rat × Nat × FontNeeds
@@ -2449,6 +2537,9 @@ def ResponseP : Nat → Type
   | 10 => List ViewLink
   | 11 => DocFacts
   | 12 => ByteArray
+  | 13 => ByteArray × PlanFacts
+  | 14 => List App.Marks.Mark
+  | 15 => Option ByteArray
   | _ => Empty
 
 /-- The payload codec of each response tag. -/
@@ -2466,7 +2557,10 @@ def responseCs : (t : Nat) → Codec (ResponseP t)
   | 10 => list viewLink viewLink_ne
   | 11 => docFacts
   | 12 => bytes
-  | t + 13 => reject (t + 13)
+  | 13 => pair bytes planFacts
+  | 14 => list mark mark_ne
+  | 15 => option bytes
+  | t + 16 => reject (t + 16)
 
 /-- `Response` as a tagged payload. -/
 def Response.toSig : Response → (t : Nat) × ResponseP t
@@ -2482,6 +2576,9 @@ def Response.toSig : Response → (t : Nat) × ResponseP t
   | .viewLinks ls => ⟨10, ls⟩
   | .docFacts f => ⟨11, f⟩
   | .attachment b => ⟨12, b⟩
+  | .saveUpdate u p => ⟨13, (u, p)⟩
+  | .checked ms => ⟨14, ms⟩
+  | .preview u => ⟨15, u⟩
 
 /-- The inverse of `Response.toSig`. -/
 def Response.ofSig : (t : Nat) × ResponseP t → Response
@@ -2498,7 +2595,10 @@ def Response.ofSig : (t : Nat) × ResponseP t → Response
   | ⟨10, ls⟩ => .viewLinks ls
   | ⟨11, f⟩ => .docFacts f
   | ⟨12, b⟩ => .attachment b
-  | ⟨_ + 13, e⟩ => e.elim
+  | ⟨13, (u, p)⟩ => .saveUpdate u p
+  | ⟨14, ms⟩ => .checked ms
+  | ⟨15, u⟩ => .preview u
+  | ⟨_ + 16, e⟩ => e.elim
 
 /-- **The response codec**: one tag byte, then the fields. -/
 def response : Codec Response :=
@@ -2855,6 +2955,266 @@ theorem frameRequest_fits (l : Limits) (r : Request) (hv : request.valid r = tru
     frameRequest l r = some (encodeFrame request r) := by
   simp [frameRequest, hv, hs, encodeFrame]
 
+/-! ### Task 29.7b: save, strict check and preview -/
+
+/-- **When a request is not sent**: exactly when it holds a number out of range or is longer than
+`requestCap`. -/
+theorem frameRequest_none_iff (l : Limits) (r : Request) :
+    frameRequest l r = none ↔ request.valid r = false ∨ requestCap l < (request.enc r).size := by
+  simp only [frameRequest]
+  cases request.valid r <;> simp
+
+/-- **Why a request was not sent**, as a sentence for the user, for a request that `frameRequest`
+refuses (`ClientError.notEncodable`). It encodes the request again, so ask only after a refusal. -/
+def Request.refusalText (l : Limits) (r : Request) : String :=
+  if request.valid r then
+    s!"the document and its marks need {(request.enc r).size} bytes, more than the \
+      {requestCap l} the document worker accepts in one message"
+  else "a mark holds a number too large for the document worker"
+
+/-- **Round trip of a `saveBuild` request**: the store, the date and the IV seed come back. -/
+theorem saveBuild_request_roundtrip (s : StoreFacts) (d : String) (v : ByteArray)
+    (hv : request.valid (.saveBuild s d v) = true) :
+    decodeBody request (request.enc (.saveBuild s d v)) = .ok (.saveBuild s d v) :=
+  request_roundtrip _ hv
+
+/-- **Round trip of a `strictCheck` request**. -/
+theorem strictCheck_request_roundtrip (b : ByteArray) (s : StoreFacts) (p : PlanFacts)
+    (hv : request.valid (.strictCheck b s p) = true) :
+    decodeBody request (request.enc (.strictCheck b s p)) = .ok (.strictCheck b s p) :=
+  request_roundtrip _ hv
+
+/-- **Round trip of a `preview` request**. -/
+theorem preview_request_roundtrip (s : StoreFacts) (d : String)
+    (hv : request.valid (.preview s d) = true) :
+    decodeBody request (request.enc (.preview s d)) = .ok (.preview s d) :=
+  request_roundtrip _ hv
+
+/-- The size of a `saveBuild` request: the tag, the store, the date, the seed with its length. -/
+theorem saveBuild_size (s : StoreFacts) (d : String) (v : ByteArray) :
+    (request.enc (.saveBuild s d v)).size =
+      1 + (storeFacts.enc s).size + (string.enc d).size + (encNat v.size).size + v.size := by
+  simp only [request, iso, partialIso, sigma, Request.toSig, requestCs, pair, bytes,
+    ByteArray.size_append, size_single]
+  omega
+
+/-- The size of a `strictCheck` request: the tag, the output with its length, the store, the
+plan. -/
+theorem strictCheck_size (b : ByteArray) (s : StoreFacts) (p : PlanFacts) :
+    (request.enc (.strictCheck b s p)).size =
+      1 + (encNat b.size).size + b.size + (storeFacts.enc s).size + (planFacts.enc p).size := by
+  show ((⟨#[16]⟩ : ByteArray) ++ ((encNat b.size ++ b) ++ (storeFacts.enc s ++ planFacts.enc p))).size = _
+  simp only [ByteArray.size_append, size_single]
+  omega
+
+/-- A byte string shorter than `2^32` has a valid length, which takes at most 5 bytes. -/
+theorem bytes_len (b : ByteArray) (h : b.size < 2 ^ 32) :
+    nat.valid b.size = true ∧ (encNat b.size).size ≤ 5 := by
+  refine ⟨?_, encNat_size_le 4 b.size (Nat.lt_of_lt_of_le h (by decide))⟩
+  show decide (b.size < 2 ^ (7 * maxNatBytes)) = true
+  exact decide_eq_true (Nat.lt_of_lt_of_le h
+    (Nat.pow_le_pow_right (by decide) (by decide : 32 ≤ 7 * maxNatBytes)))
+
+/-- **When a save's marks fit one request**: a valid store with a date and a seed within
+`requestCap`, 6 bytes left for the tag and the seed's length, is sent as it is. -/
+theorem saveBuild_fits (l : Limits) (s : StoreFacts) (d : String) (v : ByteArray)
+    (hs : storeFacts.valid s = true) (hd : string.valid d = true)
+    (h : (storeFacts.enc s).size + (string.enc d).size + v.size + 6 ≤ requestCap l) :
+    frameRequest l (.saveBuild s d v) = some (encodeFrame request (.saveBuild s d v)) := by
+  have hv := bytes_len v (by have := requestCap_lt l; omega)
+  refine frameRequest_fits l _ ?_ (by rw [saveBuild_size]; omega)
+  show (decide (15 < 256) && (storeFacts.valid s && (string.valid d && nat.valid v.size))) = true
+  simp [hs, hd, hv.1]
+
+/-- **When the strict check fits one request**: an output, a valid store and a valid plan within
+`requestCap` together, 6 bytes left for the tag and the output's length, are sent as they are. -/
+theorem strictCheck_fits (l : Limits) (b : ByteArray) (s : StoreFacts) (p : PlanFacts)
+    (hs : storeFacts.valid s = true) (hp : planFacts.valid p = true)
+    (h : b.size + (storeFacts.enc s).size + (planFacts.enc p).size + 6 ≤ requestCap l) :
+    frameRequest l (.strictCheck b s p) = some (encodeFrame request (.strictCheck b s p)) := by
+  have hv := bytes_len b (by have := requestCap_lt l; omega)
+  refine frameRequest_fits l _ ?_ (by rw [strictCheck_size]; omega)
+  show (decide (16 < 256) && (nat.valid b.size && (storeFacts.valid s && planFacts.valid p))) = true
+  simp [hs, hp, hv.1]
+
+/-- **Framed round trip of a `saveBuild` request**, within `requestCap`. -/
+theorem saveBuild_request_frame_roundtrip (l : Limits) (s : StoreFacts) (d : String)
+    (v : ByteArray) (hv : request.valid (.saveBuild s d v) = true)
+    (hs : (request.enc (.saveBuild s d v)).size ≤ requestCap l) :
+    decodeFrame request (requestCap l) (encodeFrame request (.saveBuild s d v)) 0 =
+      .ok (.saveBuild s d v) (encodeFrame request (.saveBuild s d v)).size :=
+  request_frame_roundtrip l _ hv hs
+
+/-- **Framed round trip of a `strictCheck` request**, within `requestCap`. -/
+theorem strictCheck_request_frame_roundtrip (l : Limits) (b : ByteArray) (s : StoreFacts)
+    (p : PlanFacts) (hv : request.valid (.strictCheck b s p) = true)
+    (hs : (request.enc (.strictCheck b s p)).size ≤ requestCap l) :
+    decodeFrame request (requestCap l) (encodeFrame request (.strictCheck b s p)) 0 =
+      .ok (.strictCheck b s p) (encodeFrame request (.strictCheck b s p)).size :=
+  request_frame_roundtrip l _ hv hs
+
+/-- **Framed round trip of a `preview` request**, within `requestCap`. -/
+theorem preview_request_frame_roundtrip (l : Limits) (s : StoreFacts) (d : String)
+    (hv : request.valid (.preview s d) = true)
+    (hs : (request.enc (.preview s d)).size ≤ requestCap l) :
+    decodeFrame request (requestCap l) (encodeFrame request (.preview s d)) 0 =
+      .ok (.preview s d) (encodeFrame request (.preview s d)).size :=
+  request_frame_roundtrip l _ hv hs
+
+/-- **No early `saveBuild`**: a strict prefix of its frame is incomplete. -/
+theorem saveBuild_request_prefix (l : Limits) (s : StoreFacts) (d : String) (v : ByteArray)
+    (hs : (request.enc (.saveBuild s d v)).size ≤ requestCap l) {k : Nat}
+    (hk : k < (encodeFrame request (.saveBuild s d v)).size) :
+    decodeFrame request (requestCap l) ((encodeFrame request (.saveBuild s d v)).extract 0 k) 0 =
+      .incomplete :=
+  request_prefix l _ hs hk
+
+/-- **No early `strictCheck`**: a strict prefix of its frame is incomplete, so a cut output is
+never checked in place of the whole one. -/
+theorem strictCheck_request_prefix (l : Limits) (b : ByteArray) (s : StoreFacts) (p : PlanFacts)
+    (hs : (request.enc (.strictCheck b s p)).size ≤ requestCap l) {k : Nat}
+    (hk : k < (encodeFrame request (.strictCheck b s p)).size) :
+    decodeFrame request (requestCap l) ((encodeFrame request (.strictCheck b s p)).extract 0 k) 0 =
+      .incomplete :=
+  request_prefix l _ hs hk
+
+/-- **No early `preview` request**: a strict prefix of its frame is incomplete. -/
+theorem preview_request_prefix (l : Limits) (s : StoreFacts) (d : String)
+    (hs : (request.enc (.preview s d)).size ≤ requestCap l) {k : Nat}
+    (hk : k < (encodeFrame request (.preview s d)).size) :
+    decodeFrame request (requestCap l) ((encodeFrame request (.preview s d)).extract 0 k) 0 =
+      .incomplete :=
+  request_prefix l _ hs hk
+
+/-- **Framing of the save requests**: the three one after the other decode back to the list. -/
+theorem save_request_stream (l : Limits) (s : StoreFacts) (d : String) (v b : ByteArray)
+    (p : PlanFacts)
+    (hv : ∀ m ∈ [Request.saveBuild s d v, .strictCheck b s p, .preview s d],
+      request.valid m = true ∧ (request.enc m).size ≤ requestCap l) :
+    decodeStream request (requestCap l)
+      (encodeFrames request [.saveBuild s d v, .strictCheck b s p, .preview s d]) =
+      .ok [.saveBuild s d v, .strictCheck b s p, .preview s d] :=
+  request_stream l _ hv
+
+/-- **Round trip of a save's update** and its plan. -/
+theorem saveUpdate_roundtrip (u : ByteArray) (p : PlanFacts)
+    (hv : response.valid (.saveUpdate u p) = true) :
+    decodeBody response (response.enc (.saveUpdate u p)) = .ok (.saveUpdate u p) :=
+  response_roundtrip _ hv
+
+/-- **Round trip of the marks a check read back**. -/
+theorem checked_roundtrip (ms : List App.Marks.Mark) (hv : response.valid (.checked ms) = true) :
+    decodeBody response (response.enc (.checked ms)) = .ok (.checked ms) :=
+  response_roundtrip _ hv
+
+/-- **Round trip of a preview's update**, present or not. -/
+theorem preview_roundtrip (u : Option ByteArray) (hv : response.valid (.preview u) = true) :
+    decodeBody response (response.enc (.preview u)) = .ok (.preview u) :=
+  response_roundtrip _ hv
+
+/-- **Updates fit**: an update of at most `Limits.maxInputBytes` bytes with a valid plan makes a
+valid answer within `responseCap` whenever the plan fits what the cap leaves beyond them, 6 bytes
+kept for the tag and the length (`default_saveUpdate_room`: just under 1 MiB by default). A larger
+answer is not cut: `frameResponse` sends the error `responseTooLarge` with a sentence. -/
+theorem saveUpdate_fits (l : Limits) (u : ByteArray) (p : PlanFacts)
+    (hu : u.size ≤ l.maxInputBytes) (hp : planFacts.valid p = true)
+    (hl : l.maxInputBytes + (planFacts.enc p).size + 6 ≤ responseCap l) :
+    response.valid (.saveUpdate u p) = true ∧
+      (response.enc (.saveUpdate u p)).size ≤ responseCap l := by
+  have hv := bytes_len u (by have := responseCap_lt l; omega)
+  constructor
+  · show (decide (13 < 256) && (nat.valid u.size && planFacts.valid p)) = true
+    simp [hp, hv.1]
+  · show ((⟨#[13]⟩ : ByteArray) ++ ((encNat u.size ++ u) ++ planFacts.enc p)).size ≤ _
+    simp only [ByteArray.size_append, size_single]
+    omega
+
+/-- The default limits leave 1 MiB for the plan beside an update of the largest size. -/
+theorem default_saveUpdate_room :
+    Limits.default.maxInputBytes + ((1 <<< 20) - 6) + 6 ≤ responseCap Limits.default := by
+  decide
+
+/-- **Previews fit**: no update, or one of at most `Limits.maxInputBytes` bytes, makes a valid
+answer within `responseCap` whenever the cap leaves 7 bytes beyond them (true of the defaults,
+`default_saveUpdate_room`). -/
+theorem preview_fits (l : Limits) (u : Option ByteArray)
+    (hu : ∀ b ∈ u, b.size ≤ l.maxInputBytes) (hl : l.maxInputBytes + 7 ≤ responseCap l) :
+    response.valid (.preview u) = true ∧ (response.enc (.preview u)).size ≤ responseCap l := by
+  cases u with
+  | none =>
+    refine ⟨rfl, ?_⟩
+    have : (response.enc (.preview none)).size = 2 := rfl
+    omega
+  | some b =>
+    have hb := hu b rfl
+    have hv := bytes_len b (by have := responseCap_lt l; omega)
+    constructor
+    · show (decide (15 < 256) && (decide (1 < 256) && nat.valid b.size)) = true
+      simp [hv.1]
+    · show ((⟨#[15]⟩ : ByteArray) ++ (⟨#[1]⟩ ++ (encNat b.size ++ b))).size ≤ _
+      simp only [ByteArray.size_append, size_single]
+      omega
+
+/-- **Framed round trip of a save's update**, within `responseCap`. -/
+theorem saveUpdate_frame_roundtrip (l : Limits) (u : ByteArray) (p : PlanFacts)
+    (hv : response.valid (.saveUpdate u p) = true)
+    (hs : (response.enc (.saveUpdate u p)).size ≤ responseCap l) :
+    decodeFrame response (responseCap l) (encodeFrame response (.saveUpdate u p)) 0 =
+      .ok (.saveUpdate u p) (encodeFrame response (.saveUpdate u p)).size :=
+  response_frame_roundtrip l _ hv hs
+
+/-- **Framed round trip of the marks a check read back**, within `responseCap`. -/
+theorem checked_frame_roundtrip (l : Limits) (ms : List App.Marks.Mark)
+    (hv : response.valid (.checked ms) = true)
+    (hs : (response.enc (.checked ms)).size ≤ responseCap l) :
+    decodeFrame response (responseCap l) (encodeFrame response (.checked ms)) 0 =
+      .ok (.checked ms) (encodeFrame response (.checked ms)).size :=
+  response_frame_roundtrip l _ hv hs
+
+/-- **Framed round trip of a preview's update**, within `responseCap`. -/
+theorem preview_frame_roundtrip (l : Limits) (u : Option ByteArray)
+    (hv : response.valid (.preview u) = true)
+    (hs : (response.enc (.preview u)).size ≤ responseCap l) :
+    decodeFrame response (responseCap l) (encodeFrame response (.preview u)) 0 =
+      .ok (.preview u) (encodeFrame response (.preview u)).size :=
+  response_frame_roundtrip l _ hv hs
+
+/-- **No early update**: a strict prefix of a `saveUpdate` frame is incomplete, so a cut update is
+never written. -/
+theorem saveUpdate_prefix (l : Limits) (u : ByteArray) (p : PlanFacts)
+    (hs : (response.enc (.saveUpdate u p)).size ≤ responseCap l) {k : Nat}
+    (hk : k < (encodeFrame response (.saveUpdate u p)).size) :
+    decodeFrame response (responseCap l) ((encodeFrame response (.saveUpdate u p)).extract 0 k) 0 =
+      .incomplete :=
+  response_prefix l _ hs hk
+
+/-- **No early check result**: a strict prefix of a `checked` frame is incomplete. -/
+theorem checked_prefix (l : Limits) (ms : List App.Marks.Mark)
+    (hs : (response.enc (.checked ms)).size ≤ responseCap l) {k : Nat}
+    (hk : k < (encodeFrame response (.checked ms)).size) :
+    decodeFrame response (responseCap l) ((encodeFrame response (.checked ms)).extract 0 k) 0 =
+      .incomplete :=
+  response_prefix l _ hs hk
+
+/-- **No early preview**: a strict prefix of a `preview` frame is incomplete. -/
+theorem preview_prefix (l : Limits) (u : Option ByteArray)
+    (hs : (response.enc (.preview u)).size ≤ responseCap l) {k : Nat}
+    (hk : k < (encodeFrame response (.preview u)).size) :
+    decodeFrame response (responseCap l) ((encodeFrame response (.preview u)).extract 0 k) 0 =
+      .incomplete :=
+  response_prefix l _ hs hk
+
+/-- **Framing of the save answers**: an update, a check result and a preview one after the other
+decode back to the list. -/
+theorem save_stream (l : Limits) (u : ByteArray) (p : PlanFacts) (ms : List App.Marks.Mark)
+    (v : Option ByteArray)
+    (hv : ∀ m ∈ [Response.saveUpdate u p, .checked ms, .preview v],
+      response.valid m = true ∧ (response.enc m).size ≤ responseCap l) :
+    decodeStream response (responseCap l)
+      (encodeFrames response [.saveUpdate u p, .checked ms, .preview v]) =
+      .ok [.saveUpdate u p, .checked ms, .preview v] :=
+  response_stream l _ hv
+
 /-! ## Checks -/
 
 /-- The error of a decode result, if any. -/
@@ -2929,11 +3289,11 @@ private def sampleRequests : List Request :=
       | _ => false
 #guard (request.enc (.openDoc ⟨#[37]⟩ true)).toList == [1, 1, 37, 1]
 #guard (request.enc (.openDocUser ⟨#[37]⟩ ⟨#[65]⟩)).toList == [11, 1, 37, 1, 65]
--- Malformed payloads are errors: tag 0, unknown tag 15 (14 is `attachment` since task 29.7a), truncated field, trailing byte, bad UTF-8, zero denominator, an over-long number, a
+-- Malformed payloads are errors: tag 0, unknown tag 18 (17 is `preview` since task 29.7b), truncated field, trailing byte, bad UTF-8, zero denominator, an over-long number, a
 -- list count above the bytes left.
 #guard errOf (decodeBody request ⟨#[0]⟩) == some (.badTag 1 0)
-#guard errOf (decodeBody request ⟨#[15]⟩) == some (.badTag 1 15)
-#guard errOf (decodeBody response ⟨#[13]⟩) == some (.badTag 1 13)
+#guard errOf (decodeBody request ⟨#[18]⟩) == some (.badTag 1 18)
+#guard errOf (decodeBody response ⟨#[16]⟩) == some (.badTag 1 16)
 #guard errOf (decodeBody request ⟨#[11, 1, 37, 2, 65]⟩) == some (.truncated 4)
 -- Task 16.11: a region request cut after its fields' start is truncated.
 #guard errOf (decodeBody request ⟨#[12, 0, 2, 1, 0]⟩) == some (.truncated 5)
@@ -3052,6 +3412,52 @@ private def sampleFacts : DocFacts :=
     (.docFacts { sampleFacts with pages := [⟨⟨0, 0, (1 <<< 1792 : Nat), 1⟩, 0, "", 0⟩] })) 0 with
   | .ok (.error .responseTooLarge m) _ => m == "the answer holds a number too large for the worker protocol"
   | _ => false
+-- Task 29.7b: save, strict check and preview.
+private def samplePlan : PlanFacts :=
+  { written := [2, 5, 300000], gone := [9], rects := [(2, ⟨5, 6, 19, 20⟩), (5, ⟨-1 / 3, 2, 3, 4⟩)],
+    pages := [(3, 0), (70000, 2)] }
+
+private def sampleSaveRequests : List Request :=
+  [.saveBuild (.ofStore sampleStore) "D:20261224120000Z" ⟨#[0, 1, 255]⟩, .saveBuild {} "" .empty,
+   .strictCheck ⟨#[37, 80, 68, 70]⟩ (.ofStore sampleStore) samplePlan, .strictCheck .empty {} {},
+   .preview (.ofStore sampleStore) "D:20261224120000Z", .preview {} ""]
+
+private def sampleSaveResponses : List Response :=
+  [.saveUpdate ⟨#[10, 37, 37]⟩ samplePlan, .saveUpdate .empty {}, .checked sampleStore.marks.toList,
+   .checked [], .preview none, .preview (some ⟨#[1, 2, 3]⟩), .preview (some .empty)]
+
+#guard sampleSaveRequests.all fun m => roundTrip request (requestCap {}) m == some m
+#guard sampleSaveResponses.all fun m => roundTrip response (responseCap {}) m == some m
+#guard streamIs (decodeStream request (requestCap {}) (encodeFrames request sampleSaveRequests))
+  sampleSaveRequests
+#guard streamIs (decodeStream response (responseCap {}) (encodeFrames response sampleSaveResponses))
+  sampleSaveResponses
+-- Every strict prefix is incomplete.
+#guard sampleSaveRequests.all fun m =>
+  let f := encodeFrame request m
+  (List.range f.size).all fun k => match decodeFrame request (requestCap {}) (f.extract 0 k) 0 with
+    | .incomplete => true
+    | _ => false
+-- No preview is another message than an empty one; a plan's page list and rectangles travel.
+#guard roundTrip response (responseCap {}) (.preview none) != some (.preview (some .empty))
+#guard roundTrip response (responseCap {}) (.saveUpdate .empty samplePlan) !=
+  some (.saveUpdate .empty { samplePlan with pages := [(70000, 2), (3, 0)] })
+-- A mark count above the bytes left, a cut seed, a trailing byte, an option tag 2 are refused.
+#guard errOf (decodeBody request ⟨#[15, 100]⟩) == some (.badValue 1)
+#guard errOf (decodeBody request ((request.enc (.saveBuild {} "" ⟨#[1, 2]⟩)).extract 0 9)) ==
+  some (.truncated 8)
+#guard errOf (decodeBody request ((request.enc (.preview {} "")).push 0)) == some (.trailing 7)
+#guard errOf (decodeBody response ⟨#[15, 2]⟩) == some (.badTag 2 2)
+-- Near the input cap: an output of exactly the cap goes out with an empty store and plan; with marks
+-- beyond the 64 bytes it is not sent, and there is a sentence for the user.
+#guard let l : Limits := { maxInputBytes := 1000 }
+  let out := ByteArray.mk (Array.replicate 1000 65)
+  (frameRequest l (.strictCheck out {} {})).isSome &&
+    (frameRequest l (.strictCheck out (.ofStore sampleStore) samplePlan)).isNone &&
+    (Request.refusalText l (.strictCheck out (.ofStore sampleStore) samplePlan)).startsWith
+      "the document and its marks need 1"
+#guard Request.refusalText {} (.preview { nextId := 1 <<< 1792 } "") ==
+  "a mark holds a number too large for the document worker"
 -- Startup arguments: the default limits and a changed one round-trip through `--limits=`;
 -- flags parse back; unknown flags and bad values are refused.
 #guard (limitsOfHex? (limitsHex {})).map (·.maxPageSide) == some 16384

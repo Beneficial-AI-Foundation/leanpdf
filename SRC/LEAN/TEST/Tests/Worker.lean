@@ -6,6 +6,8 @@ import Tests.OptionalContent
 import Tests.Attachments
 import Tests.OpenSettings
 import LeanPdf.Shell.Views.Pages
+import LeanPdf.Shell.Worker.ClientApp
+import LeanPdf.Shell.Run
 
 /-!
 # Document worker, end to end (tasks 12.2a, 12.2d)
@@ -86,6 +88,19 @@ executable (`.lake/build/bin/worker`, a default build target) through
   `malformed` and the worker keeps serving; the client refuses a facts frame above the cap, a cut
   one and a corrupted one; an answer above the cap is `responseTooLarge`. `LEANPDF_FACTS_CORPUS=DIR` adds the PDFs of a folder. After `openDocUser` the
   facts are the authenticated document's. The stall hook stalls exactly the requests it names.
+* **Task 29.7b, save, strict check and preview** (`saveCases`, `saveTampered`, `saveEdges`): marks of
+  every kind saved into every golden, write, encrypted and adversarial file, and edits of saved
+  marks (recoloured, text changed, icons moved, deleted, a comment's icon moved), through two
+  workers: `saveBuild`'s update after the original bytes is `Save.build`'s output byte for byte, a
+  worker that never opened the document (`strictCheck`) reads back `Save.build`'s marks, a refusal
+  is `Save.build`'s message, and `preview` gives `Save.preview`'s bytes or none. Tampered outputs
+  (cut, without the update, a changed letter, a recoloured mark, a moved icon, a mark written twice,
+  a deleted mark still there, another page list) are refused with the message of `Save.checkOutput`,
+  each written out in the test, in the shared checker, in a fresh worker (`strictCheckFresh`) and on
+  the viewer's effect layer (`ClientApp.strictCheckFresh`). The seed rule; malformed, cut and
+  oversized frames; an output within the input cap whose marks do not fit the request is refused
+  with a sentence; a stalled or missing checker is an error, never a pass. A 128 MiB file is saved
+  under the viewers' own memory ceiling (`saveLarge`).
 -/
 
 namespace LeanPdf.Tests.Worker
@@ -1364,7 +1379,7 @@ def factsAttachments (exe : System.FilePath) : IO Nat := do
   let payloads : List (String × ByteArray) :=
     [("docFacts with a trailing byte", ⟨#[13, 0]⟩), ("attachment without its index", ⟨#[14]⟩),
      ("attachment with an over-long index", ⟨#[14] ++ (List.replicate 25 (0x80 : UInt8)).toArray⟩),
-     ("attachment index then a trailing byte", ⟨#[14, 1, 0]⟩), ("tag 15", ⟨#[15]⟩)]
+     ("attachment index then a trailing byte", ⟨#[14, 1, 0]⟩), ("tag 18", ⟨#[18]⟩)]
   for (what, p) in payloads do
     discard <| c.sendRaw (Protocol.header p.size ++ p)
     let r ← c.awaitResponse (some 5000)
@@ -1448,9 +1463,13 @@ def stallNames (exe : System.FilePath) : IO Nat := do
     | .error .timeout => true
     | _ => false
   let reqs : List (String × Request) := [("openDoc", .openDoc latin true), ("docFacts", .docFacts),
+    ("saveBuild", .saveBuild {} "" .empty), ("strictCheck", .strictCheck latin {} {}),
+    ("preview", .preview {} ""),
     ("render", .render 0 1 0 none), ("renderRegion", .renderRegion 0 1 0 none 0 0 64 64)]
   for (on, stalled) in [(none, ["render", "renderRegion"]), (some "openDoc", ["openDoc"]),
       (some "docFacts", ["docFacts"]), (some "render", ["render"]),
+      (some "saveBuild", ["saveBuild"]), (some "strictCheck", ["strictCheck"]),
+      (some "preview", ["preview"]),
       (some "docFacts,renderRegion", ["docFacts", "renderRegion"])] do
     let env := #[("LEANPDF_WORKER_TEST_STALL_MS", some "60000"),
       ("LEANPDF_WORKER_TEST_STALL_ON", on)]
@@ -1469,6 +1488,376 @@ def stallNames (exe : System.FilePath) : IO Nat := do
   let code ← c.waitExit
   f := f + (← check s!"an unknown stall name ends the worker with status 5 (got {code})"
     (code == some 5))
+  return f
+
+/-! ## Task 29.7b: save, strict check and preview -/
+
+open LeanPdf.Shell.App (Save.build Save.buildPlan Save.checkOutput Save.preview Save.readStore
+  Save.pageRefs)
+open LeanPdf.Shell.App.Marks (Store)
+
+/-- A fixed IV seed of 64 bytes, the size `Save.freshSeed` gives. -/
+def fixedSeed : ByteArray := ⟨((List.range 64).map fun i => (7 * i + 3).toUInt8).toArray⟩
+
+/-- The date of these saves. -/
+def saveDate : String := "D:20261224120000Z"
+
+/-- `s` with new marks of every kind on page 1: a highlight with a comment whose icon was moved, a
+highlight without one, a note on text, one with a dragged icon, a point note, free text, ink. -/
+def everyKind (s : Store := {}) (dy : Rat := 0) : Store :=
+  let q (y : Rat) : List Raster.Geom.Box := [⟨72, y - dy, 200, y + 12 - dy⟩]
+  let (s, _) := s.add 0 .green (.highlight (q 700))
+  let (s, _) := s.addNote 0 .yellow "a comment, grüße" (.quads (q 700) (some ⟨420, 600⟩))
+  let (s, _) := s.add 0 .blue (.highlight (q 660 ++ q 640))
+  let (s, _) := s.addNote 0 .red "on text" (.quads (q 620) none)
+  let (s, _) := s.addNote 0 .pink "dragged" (.quads (q 580) (some ⟨400, 650 - dy⟩))
+  let (s, _) := s.addNote 0 .blue "a point note" (.point ⟨300, 500 - dy⟩)
+  let (s, _) := s.add 0 .yellow (.freeText "free (text) \\ ü" ⟨100, 400 - dy⟩ 14 (255, 0, 0))
+  let (s, _) := s.add 0 .yellow (.ink [[⟨10, 10⟩, ⟨50, 80⟩, ⟨90 + 1 / 3, 20⟩], [⟨5, 5⟩]] 3 60 (0, 0, 255))
+  s
+
+/-- One save through two workers: `c` opens `bytes` and builds, `chk` (which opens nothing) checks.
+The result of each step is compared with the in-process one. Returns the failures and whether the
+save succeeded. -/
+def saveCase (c chk : Client) (name : String) (bytes : ByteArray) (store : Store) :
+    IO (Nat × Bool) := do
+  let limits := Limits.default
+  let .ok d := Api.openBytes bytes | return (← check s!"{name} opens in process" false, false)
+  -- without a call window the in-process save of `objstm-redecode.pdf` takes minutes
+  let doc := d.withWindow.doc
+  let r0 ← c.request (.openDoc bytes true) (some 60000)
+  unless isDoc d.pageCount r0 do return (← check s!"{name}: openDoc ({describe r0})" false, false)
+  let t0 ← nowMs
+  let r ← c.request (.saveBuild (.ofStore store) saveDate fixedSeed) (some 60000)
+  let t1 ← nowMs
+  let here := Save.build limits doc store saveDate fixedSeed
+  match r, here with
+  | .ok (.saveUpdate u plan), here =>
+    let out := bytes ++ u
+    let rc ← chk.request (.strictCheck out (.ofStore store) plan) (some 60000)
+    let t2 ← nowMs
+    if t2 - t0 ≥ 1500 then
+      IO.println s!"  worker save: {name}: build {t1 - t0} ms, check {t2 - t1} ms"
+    match rc, here with
+    | .ok (.checked ms), .ok (out', got, n) =>
+      let f ← check s!"{name}: bytes ++ update = Save.build's output ({out.size} bytes)" (out == out')
+      let g ← check s!"{name}: the marks read back are Save.build's ({ms.length})" (ms == got)
+      let h ← check s!"{name}: the count is Save.build's ({n})" (plan.count == n)
+      let i ← check s!"{name}: the page list is the document's" (plan.pages == Save.pageRefs doc)
+      return (f + g + h + i, true)
+    | .ok (.error .pageFailed m), .error e =>
+      return (← check s!"{name}: the check's refusal is Save.build's ({m} / {e})" (m == e), false)
+    | rc, .ok _ => return (← check s!"{name}: strictCheck passes ({describe rc})" false, false)
+    | rc, .error e =>
+      return (← check s!"{name}: strictCheck refuses with {e} ({describe rc})" false, false)
+  | .ok (.error .pageFailed m), .error e =>
+    return (← check s!"{name}: the refusal is Save.build's ({m} / {e})" (m == e), false)
+  | r, here =>
+    let e := match here with | .ok _ => "it saves" | .error e => e
+    return (← check s!"{name}: saveBuild ({describe r}), in process: {e}" false, false)
+
+/-- One preview: `Save.preview`'s bytes, or none, or its message. Returns the failures and the size
+of the update. -/
+def previewCase (c : Client) (name : String) (bytes : ByteArray) (store : Store) :
+    IO (Nat × Option Nat) := do
+  let .ok d := Api.openBytes bytes | return (← check s!"{name} opens in process" false, none)
+  discard <| c.request (.openDoc bytes true) (some 60000)
+  let r ← c.request (.preview (.ofStore store) saveDate) (some 60000)
+  match r, Save.preview Limits.default d.withWindow.doc store saveDate with
+  | .ok (.preview none), .ok none => return (0, none)
+  | .ok (.preview (some u)), .ok (some p) =>
+    return (← check s!"{name}: bytes ++ preview = Save.preview's ({u.size} bytes)"
+      (bytes ++ u == p.file.bytes), some u.size)
+  | .ok (.error .pageFailed m), .error e =>
+    return (← check s!"{name}: the preview's refusal is Save.preview's ({m})" (m == e), none)
+  | r, _ => return (← check s!"{name}: preview ({describe r})" false, none)
+
+/-- `everyKind` saved into `bytes`: the file and its store as a viewer reads it. -/
+def savedFile (bytes : ByteArray) : Option (ByteArray × Store) := do
+  let d ← (Api.openBytes bytes).toOption
+  let (out, _, _) ← (Save.build Limits.default d.doc everyKind saveDate fixedSeed).toOption
+  let d' ← (Api.openBytes out { allowRepair := false }).toOption
+  return (out, Save.readStore d'.doc Limits.default)
+
+/-- Edits of saved marks, one of each kind the plan knows. -/
+def savedEdits (s : Store) : List (String × Store) :=
+  let find (t : String) : Nat := ((s.marks.toList.find? (·.text == t)).map (·.id)).getD 0
+  let hl := ((s.marks.toList.find? (·.isHighlight)).map (·.id)).getD 0
+  let page : Raster.Geom.Box := ⟨0, 0, 612, 792⟩
+  let all := ((((s.recolor hl .red).setText (find "a comment, grüße") "changed").moveNote page
+    (find "on text") 100 (-50)).remove (find "a point note"))
+  [("recoloured", s.recolor hl .red),
+   ("comment changed", s.setText (find "a comment, grüße") "changed"),
+   ("comment deleted", s.remove (find "a comment, grüße")),
+   ("a comment's icon moved", s.moveNote page (find "a comment, grüße") 30 (-40)),
+   ("an icon moved", s.moveNote page (find "on text") 100 (-50)),
+   ("a dragged icon moved again", s.moveNote page (find "dragged") (-20) 15),
+   ("a highlight and its comment deleted", s.removeWithComment hl),
+   ("everything deleted", s.marks.foldl (fun s m => s.remove m.id) s),
+   ("several edits", all), ("several edits and new marks", everyKind all 250)]
+
+/-- Task 29.7b: saves and previews through the workers against the in-process ones. -/
+def saveCases (exe : System.FilePath) : IO Nat := do
+  let mut f := 0
+  let c ← spawn exe
+  let chk ← spawn exe {} #[] { noSubst := true }
+  f := f + (← check "saveBuild before open is noDocument"
+    (isErr .noDocument (← c.request (.saveBuild (.ofStore everyKind) saveDate fixedSeed))))
+  f := f + (← check "preview before open is noDocument"
+    (isErr .noDocument (← c.request (.preview (.ofStore everyKind) saveDate))))
+  let latin ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
+  let mut cases : List (String × ByteArray × Store) := [("latin.pdf, no marks", latin, {})]
+  -- Edits of saved marks, in a plain and in an encrypted file.
+  for file in ["SRC/TEST/golden/text/latin.pdf", "SRC/TEST/fixtures-write/encrypted/aes-256.pdf"] do
+    let some (saved, s) := savedFile (← IO.FS.readBinFile file)
+      | return f + (← check s!"{file}: Save.build writes every kind of mark" false)
+    f := f + (← check s!"{file}: every kind of mark is saved ({s.marks.size})"
+      (s.marks.size == everyKind.marks.size && s.marks.any (·.isEditor) && s.marks.any (·.iconMoved)))
+    cases := cases ++ [(s!"{file} saved, unchanged", saved, s)]
+    f := f + (← previewCase c s!"{file} saved, unchanged" saved s).1
+    for (what, s') in savedEdits s do
+      cases := cases ++ [(s!"{file} saved, {what}", saved, s')]
+      let (g, u) ← previewCase c s!"{file} saved, {what}" saved s'
+      f := f + g + (← check s!"{file} saved, {what}: there is a preview" u.isSome)
+  let (g, u) ← previewCase c "new marks only" latin everyKind
+  f := f + g + (← check "no preview for new marks alone" u.isNone)
+  let edited := cases.length
+  for file in (← pdfsBelow "SRC/TEST/golden" 4) ++ (← pdfsBelow "SRC/TEST/fixtures-write" 2) ++
+      (← pdfsBelow "SRC/TEST/adversarial" 3) do
+    let bytes ← IO.FS.readBinFile file
+    if (Api.openBytes bytes).toOption.isSome then
+      cases := cases ++ [(file.toString, bytes, everyKind)]
+  let mut built := 0
+  let mut i := 0
+  for (name, bytes, store) in cases do
+    let (g, ok) ← saveCase c chk name bytes store
+    f := f + g
+    if ok then built := built + 1
+    if i < edited then f := f + (← check s!"{name}: saves" ok)
+    i := i + 1
+  IO.println s!"  worker save: {cases.length} saves, {built} written, {cases.length - built} refused"
+  f := f + (← check s!"most saves are written ({built}), some are refused"
+    (built ≥ 60 && built < cases.length))
+  f := f + (← check "the checker opened no document and still has none"
+    (isErr .noDocument (← chk.request .info (some 5000))))
+  c.close
+  chk.close
+  return f
+
+/-- `bytes` with the last occurrence of `a` replaced by `b` (of the same length). -/
+def replaceLast (bytes : ByteArray) (a b : String) : ByteArray := Id.run do
+  let a := a.toUTF8
+  let b := b.toUTF8
+  for k in [0:bytes.size] do
+    let p := bytes.size - 1 - k
+    if (bytes.extract p (p + a.size)).data == a.data then
+      return bytes.extract 0 p ++ b ++ bytes.extract (p + a.size) bytes.size
+  return bytes
+
+/-- `ClientApp.strictCheckFresh` run by the interpreter with the worker `exe`. -/
+def appCheck (exe : System.FilePath) (out : ByteArray) (s : Protocol.StoreFacts)
+    (p : Protocol.PlanFacts) (stallMs : Nat := 0) (timeoutMs : Nat := 20000) :
+    IO (Except String (List Shell.App.Marks.Mark)) := do
+  let err ← IO.mkRef ({} : IO.FS.Stream.Buffer)
+  let ctx ← Shell.Run.Ctx.new
+    { workerExe := pure exe, stderr := pure (IO.FS.Stream.ofBuffer err), tclEval := fun _ => pure "" } {}
+  ctx.run (ClientApp.strictCheckFresh {} {} out s p timeoutMs stallMs ["strictCheck"])
+
+/-- Task 29.7b: outputs that are not what the save should have written are refused, with the message
+`Save.checkOutput` gives in process, in every kind of checker. -/
+def saveTampered (exe : System.FilePath) : IO Nat := do
+  let mut f := 0
+  let limits := Limits.default
+  let bytes ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
+  let some d := (Api.openBytes bytes).toOption | return (← check "latin.pdf opens" false)
+  let store := everyKind
+  let .ok (out, plan) := Save.buildPlan limits d.doc store saveDate fixedSeed
+    | return (← check "latin.pdf: buildPlan" false)
+  let pf := Serve.planOf d.doc plan
+  let page : Raster.Geom.Box := ⟨0, 0, 612, 792⟩
+  let some (saved, s) := savedFile bytes | return (← check "latin.pdf saves" false)
+  let some sd := (Api.openBytes saved).toOption | return (← check "the saved file opens" false)
+  let output (s' : Store) : ByteArray :=
+    ((Save.buildPlan limits sd.doc s' saveDate fixedSeed).toOption.map (·.1)).getD .empty
+  let twice := (Write.Annots.writeEdits limits d.doc
+    { plan.edits with adds := plan.edits.adds ++ plan.edits.adds.take 1 }).toOption.getD .empty
+  let tree ← IO.FS.readBinFile "SRC/TEST/golden/pages/tree.pdf"
+  let some td := (Api.openBytes tree).toOption | return (← check "tree.pdf opens" false)
+  let .ok (treeOut, _) := Save.buildPlan limits td.doc store saveDate fixedSeed
+    | return (← check "tree.pdf: buildPlan" false)
+  let cases : List (String × ByteArray × Protocol.PlanFacts × String) :=
+    [("the output cut short", out.extract 0 (out.size - 40), pf, "the result does not reopen strictly: "),
+     ("the original without the update", bytes, pf, "mark 1 is missing after the write"),
+     ("a changed letter (point → paint, in hexadecimal)", replaceLast out "706F696E74" "7061696E74", pf,
+       "mark 6 reads back differently"),
+     ("a recoloured mark", output (s.recolor 3 .red), pf, "mark 3 reads back differently"),
+     ("a moved icon", output (s.moveNote page 4 40 0), pf, "mark 4 reads back differently"),
+     ("a comment's moved icon", output (s.moveNote page 2 40 0), pf, "mark 2 reads back differently"),
+     ("a mark removed", output (s.remove 8), pf, "mark 8 is missing after the write"),
+     ("a mark written twice", twice, pf, "mark 1 is in the written file 2 times"),
+     ("a deleted mark still there", out, { pf with gone := [5] },
+       "deleted mark 5 is still in the written file"),
+     ("another planned icon place", out, { pf with rects := pf.rects.map fun (i, b) =>
+         if i == 4 then (i, ⟨b.llx + 1, b.lly, b.urx + 1, b.ury⟩) else (i, b) },
+       "mark 4 reads back differently"),
+     ("another page list", treeOut, pf, s!"the save would change the page list (1 page(s) before, \
+         {td.pageCount} after); nothing was written"),
+     ("not a PDF", "hello".toUTF8, pf, "the result does not reopen strictly: ")]
+  let chk ← spawn exe {} #[] { noSubst := true }
+  let facts := Protocol.StoreFacts.ofStore store
+  for (what, o, p, text) in cases do
+    let here := Save.checkOutput limits p.pages o store (Std.TreeMap.ofList p.rects) p.written p.gone
+    let .error e := here | f := f + (← check s!"{what}: refused in process" false); continue
+    f := f + (← check s!"{what}: in process: {e}" (if text.endsWith " " then e.startsWith text else e == text))
+    match ← chk.request (.strictCheck o facts p) (some 20000) with
+    | .ok (.error .pageFailed m) => f := f + (← check s!"{what}: the worker says {m}" (m == e))
+    | r => f := f + (← check s!"{what}: refused by the worker ({describe r})" false)
+    for (who, r) in [("a fresh worker", ← strictCheckFresh exe limits o facts p),
+        ("the effect layer", ← appCheck exe o facts p)] do
+      f := f + (← check s!"{what}: {who} passes the message on"
+        (match r with | .error m => m == e | .ok _ => false))
+  chk.close
+  -- The untampered output passes everywhere, with the marks of `Save.build`.
+  let .ok (_, got, _) := Save.build limits d.doc store saveDate fixedSeed
+    | return f + (← check "latin.pdf: Save.build" false)
+  for (who, r) in [("a fresh worker", ← strictCheckFresh exe limits out facts pf),
+      ("the effect layer", ← appCheck exe out facts pf)] do
+    f := f + (← check s!"the output itself passes in {who}"
+      (match r with | .ok ms => ms == got | .error _ => false))
+  -- No answer is never a pass.
+  let stall := #[("LEANPDF_WORKER_TEST_STALL_MS", some "60000"),
+    ("LEANPDF_WORKER_TEST_STALL_ON", some "strictCheck")]
+  let quiet : String → IO Unit := fun _ => pure ()
+  for (who, r) in [("a fresh worker", ← strictCheckFresh exe limits out facts pf {} 400 stall quiet),
+      ("the effect layer", ← appCheck exe out facts pf 60000 400)] do
+    f := f + (← check s!"a stalled check in {who} ends with a message"
+      (match r with | .error m => m == "checking the saved file took too long" | .ok _ => false))
+  for (who, r) in [("a fresh worker", ← strictCheckFresh "/nonexistent/worker" limits out facts pf {}
+        5000 #[] quiet), ("the effect layer", ← appCheck "/nonexistent/worker" out facts pf 0 5000)] do
+    f := f + (← check s!"a missing checker ({who}) is an error"
+      (match r with | .error m => !m.isEmpty | .ok _ => false))
+  return f
+
+/-- Task 29.7b: the seed rule, malformed and oversized frames, and a save near the input cap. -/
+def saveEdges (exe : System.FilePath) : IO Nat := do
+  let mut f := 0
+  let limits := Limits.default
+  let latin ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
+  let aes ← IO.FS.readBinFile "SRC/TEST/fixtures-write/encrypted/aes-128.pdf"
+  let facts := Protocol.StoreFacts.ofStore everyKind
+  let c ← spawn exe
+  -- The client chooses the IVs' seed; one too short for an encrypted document is refused.
+  discard <| c.request (.openDoc aes true) (some 20000)
+  let save (seed : ByteArray) := c.request (.saveBuild facts saveDate seed) (some 60000)
+  match ← save fixedSeed, ← save fixedSeed, ← save (ByteArray.mk (Array.replicate 64 0x5A)) with
+  | .ok (.saveUpdate u _), .ok (.saveUpdate u' _), .ok (.saveUpdate v _) =>
+    f := f + (← check "AES: the same seed gives the same update, another one another" (u == u' && u != v))
+  | r, _, _ => f := f + (← check s!"AES saves ({describe r})" false)
+  for n in [0, 1, Shell.App.Save.seedSize - 1] do
+    match ← save (fixedSeed.extract 0 n) with
+    | .ok (.error .pageFailed m) => f := f + (← check s!"AES: a seed of {n} bytes is refused: {m}"
+        (m == s!"cannot save an encrypted document without at least 32 fresh random bytes for its \
+          IVs (the request carries {n})"))
+    | r => f := f + (← check s!"AES: a seed of {n} bytes ({describe r})" false)
+  match ← save (fixedSeed.extract 0 Shell.App.Save.seedSize) with
+  | .ok (.saveUpdate ..) => pure ()
+  | r => f := f + (← check s!"AES: a seed of 32 bytes is enough ({describe r})" false)
+  discard <| c.request (.openDoc latin true) (some 20000)
+  match ← save .empty with
+  | .ok (.saveUpdate u _) => f := f + (← check "an unencrypted file needs no seed" (u.size > 0))
+  | r => f := f + (← check s!"an unencrypted file needs no seed ({describe r})" false)
+  -- Malformed frames: refused, and the worker goes on.
+  let enc := Protocol.request.enc
+  let sb := enc (.saveBuild facts saveDate fixedSeed)
+  let sc := enc (.strictCheck latin facts { written := [1], pages := [(3, 0)] })
+  let pv := enc (.preview facts saveDate)
+  let payloads : List (String × ByteArray) :=
+    [("saveBuild without fields", ⟨#[15]⟩), ("saveBuild with too many marks", ⟨#[15, 100]⟩),
+     ("saveBuild cut in its seed", sb.extract 0 (sb.size - 1)), ("saveBuild with a byte more", sb.push 0),
+     ("strictCheck without fields", ⟨#[16]⟩), ("strictCheck cut in its output", sc.extract 0 100),
+     ("strictCheck cut in its page list", sc.extract 0 (sc.size - 1)),
+     ("strictCheck with a byte more", sc.push 0), ("preview cut in its date", pv.extract 0 (pv.size - 1)),
+     ("preview with a byte more", pv.push 0), ("a mark of colour 9", ⟨#[17, 1, 1, 0, 9]⟩)]
+  for (what, p) in payloads do
+    discard <| c.sendRaw (Protocol.header p.size ++ p)
+    let r ← c.awaitResponse (some 5000)
+    f := f + (← check s!"{what} → malformed ({describe r})" (isErr .malformed r))
+  match ← save .empty with
+  | .ok (.saveUpdate ..) => pure ()
+  | r => f := f + (← check s!"still saving after malformed frames ({describe r})" false)
+  c.close
+  -- The client's side of an update: too long, cut, with a byte more.
+  let ans : Response := .saveUpdate (ByteArray.mk (Array.replicate 1000 7)) { written := [1, 2], gone := [3] }
+  let frame := Protocol.encodeFrame Protocol.response ans
+  let body := Protocol.response.enc ans
+  f := f + (← check "an update frame above the cap is refused"
+    (match Protocol.decodeFrame Protocol.response 64 frame 0 with | .error (.tooLong _ 64) => true | _ => false))
+  f := f + (← check "a cut update frame is incomplete"
+    (match Protocol.decodeFrame Protocol.response (Protocol.responseCap limits)
+        (frame.extract 0 (frame.size - 1)) 0 with | .incomplete => true | _ => false))
+  f := f + (← check "an update with a byte more, or one less, is refused"
+    ((Protocol.decodeBody Protocol.response (body.push 0)).toOption.isNone &&
+      (Protocol.decodeBody Protocol.response (body.extract 0 (body.size - 1))).toOption.isNone))
+  -- Near the input cap. The limit is exactly the output's size, so in process the save passes; the
+  -- output and its marks do not fit one request, and the user gets a sentence, not a silent failure.
+  let some d := (Api.openBytes latin).toOption | return f + (← check "latin.pdf opens" false)
+  let .ok (out, plan) := Save.buildPlan limits d.doc everyKind saveDate fixedSeed
+    | return f + (← check "latin.pdf: buildPlan" false)
+  let pf := Serve.planOf d.doc plan
+  let tight : Limits := { limits with maxInputBytes := out.size }
+  f := f + (← check "at the input cap the save passes in process"
+    (Save.build tight d.doc everyKind saveDate fixedSeed).toOption.isSome)
+  let need := (enc (.strictCheck out facts pf)).size
+  let c ← spawn exe tight
+  match ← c.request (.strictCheck out facts pf) (some 20000) with
+  | .error .notEncodable => pure ()
+  | r => f := f + (← check s!"at the input cap the check is not sent ({describe r})" false)
+  match ← strictCheckFresh exe tight out facts pf with
+  | .error m => f := f + (← check s!"at the input cap: {m}"
+      (m == s!"the document and its marks need {need} bytes, more than the {out.size + 64} the \
+        document worker accepts in one message"))
+  | .ok _ => f := f + (← check "at the input cap the check is refused" false)
+  -- One byte less than needed is refused, what is needed passes: the bound is exact.
+  for (cap, ok) in [(need - 65, false), (need - 64, true)] do
+    let r ← strictCheckFresh exe { limits with maxInputBytes := cap } out facts pf
+    f := f + (← check s!"a request of {need} bytes under a cap of {cap + 64}" (r.toOption.isSome == ok))
+  -- A header above the cap: `tooLong`, then the worker ends.
+  discard <| c.sendRaw (Protocol.header (Protocol.requestCap tight + 1))
+  let r ← c.awaitResponse (some 5000)
+  f := f + (← check s!"a header one above the cap → tooLong ({describe r})" (isErr .tooLong r))
+  let code ← c.waitExit
+  f := f + (← check s!"the worker exits 2 after it (got {code})" (code == some 2))
+  return f
+
+/-- A one-page PDF with an unused stream of `2 ^ k` bytes. -/
+def largePdf (k : Nat) : ByteArray :=
+  let data := (List.range k).foldl (fun b _ => b ++ b) ⟨#[65]⟩
+  Tests.Attachments.mkPdf
+    [Tests.Attachments.T "<< /Type /Catalog /Pages 2 0 R >>",
+     Tests.Attachments.T "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>",
+     Tests.Attachments.T "<< /Type /Page /Parent 2 0 R >>", Tests.Attachments.S "" data]
+
+/-- Task 29.7b: a file of 128 MiB, which the viewers' work pool admits, is saved, checked and
+previewed by workers with the viewers' own memory and processor ceilings. -/
+def saveLarge (exe : System.FilePath) : IO Nat := do
+  let start : Protocol.StartConfig :=
+    { noSubst := true, memLimitMiB := Shell.App.Budget.ceilings.workerMemMiB,
+      cpuLimitS := Shell.App.Budget.ceilings.workerCpuS }
+  let bytes := largePdf 27
+  let store := everyKind
+  let facts := Protocol.StoreFacts.ofStore store
+  let some d := (Api.openBytes bytes).toOption | return (← check "the 128 MiB file opens" false)
+  let mut f ← check "the work pool admits the save of the 128 MiB file"
+    (Shell.App.Save.outputEstimate d.doc store ≤ Shell.App.Budget.ceilings.poolBytes)
+  let c ← spawn exe {} #[] start
+  discard <| c.request (.openDoc bytes true) (some 20000)
+  match ← c.request (.saveBuild facts saveDate fixedSeed) (some 20000) with
+  | .ok (.saveUpdate u plan) =>
+    let r ← strictCheckFresh exe {} (bytes ++ u) facts plan start
+    f := f + (← check s!"the 128 MiB file passes the check ({match r with | .ok _ => "" | .error m => m})"
+      (match r with | .ok ms => ms.length == store.marks.size | .error _ => false))
+  | r => f := f + (← check s!"the 128 MiB file: saveBuild ({describe r})" false)
+  c.close
   return f
 
 /-- Run the suite. -/
@@ -1491,6 +1880,10 @@ def run : IO Nat := do
   f := f + (← factsAttachments exe)
   f := f + (← factsUser exe)
   f := f + (← stallNames exe)
+  f := f + (← saveCases exe)
+  f := f + (← saveTampered exe)
+  f := f + (← saveEdges exe)
+  f := f + (← saveLarge exe)
   return f
 
 end LeanPdf.Tests.Worker

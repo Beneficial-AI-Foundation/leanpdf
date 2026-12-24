@@ -266,6 +266,70 @@ def Client.close (c : Client) (timeoutMs : Nat := 5000) : IO Unit := do
   | .ok _ => discard (c.waitExit timeoutMs)
   | .error _ => discard c.kill
 
+/-! ## The strict check of a save, in a fresh worker (task 29.7b)
+
+A save through the worker has three steps (`Serve.saveThrough_eq`: together they are
+`App.Save.build`). The document's session answers `saveBuild` with an update and a plan; the client
+appends the update to the original bytes; `strictCheckFresh` has a new worker, which never saw the
+original document, make every check of the result. Only then may the client write it. -/
+
+/-- What the answer to the `strictCheck` request `req` means for the user: the marks read back, or
+why the file must not be written. A failed check's message is passed on **unchanged**
+(`checkReply_error`). -/
+def checkReply (l : Limits) (req : Protocol.Request) :
+    Except ClientError Protocol.Response → Except String (List App.Marks.Mark)
+  | .ok (.checked ms) => .ok ms
+  | .ok (.error _ m) => .error m
+  | .ok _ => .error "the document worker answered the check of the saved file with another message"
+  | .error .notEncodable => .error (req.refusalText l)
+  | .error .timeout => .error "checking the saved file took too long"
+  | .error e => .error e.text
+
+/-- The message of a failed check reaches the user as the worker wrote it. -/
+theorem checkReply_error (l : Limits) (req : Protocol.Request) (k : Protocol.ErrorKind)
+    (m : String) : checkReply l req (.ok (.error k m)) = .error m := rfl
+
+/-- **A file passes only when a worker said so**: marks come from a `checked` answer and from
+nothing else (no timeout, crash, unreadable or unexpected answer). -/
+theorem checkReply_ok {l : Limits} {req : Protocol.Request}
+    {r : Except ClientError Protocol.Response} {ms : List App.Marks.Mark}
+    (h : checkReply l req r = .ok ms) : r = .ok (.checked ms) := by
+  unfold checkReply at h
+  split at h <;> cases h
+  rfl
+
+/-- **A strict check from either viewer always fits its request**: an output within the viewers' work
+pool (both refuse a save whose expected output, `App.Save.outputEstimate`, is larger, before building
+it) leaves 832 MiB for the marks and the plan under the default limits. -/
+theorem pool_strictCheck_fits (b : ByteArray) (s : Protocol.StoreFacts) (p : Protocol.PlanFacts)
+    (hs : Protocol.storeFacts.valid s = true) (hp : Protocol.planFacts.valid p = true)
+    (hb : b.size ≤ App.Budget.ceilings.poolBytes)
+    (hm : (Protocol.storeFacts.enc s).size + (Protocol.planFacts.enc p).size ≤ 832 * 1048576) :
+    Protocol.frameRequest Limits.default (.strictCheck b s p) =
+      some (Protocol.encodeFrame Protocol.request (.strictCheck b s p)) := by
+  have h1 : App.Budget.ceilings.poolBytes = 201326592 := rfl
+  have h2 : Protocol.requestCap Limits.default = 1073741888 := by decide
+  exact Protocol.strictCheck_fits _ b s p hs hp (by omega)
+
+/-- **The strict check in a fresh worker** (task 29.7b): starts a worker (without substitute fonts:
+nothing is drawn), sends it the output `bytes` of a save with the store and the plan, and stops it
+after its answer or after `timeoutMs`. The marks read back, or a sentence for the user; the file may
+be written only on `.ok`. Never throws. -/
+def strictCheckFresh (exe : System.FilePath) (limits : Limits) (bytes : ByteArray)
+    (store : Protocol.StoreFacts) (plan : Protocol.PlanFacts)
+    (start : Protocol.StartConfig := {}) (timeoutMs : Nat := 20000)
+    (env : Array (String × Option String) := #[]) (report : String → IO Unit := reportStop) :
+    IO (Except String (List App.Marks.Mark)) := do
+  let req := Protocol.Request.strictCheck bytes store plan
+  try
+    let c ← spawn exe limits env { start with noSubst := true }
+    let r ← match ← c.request req (some timeoutMs) with
+      | .ok r => pure (Except.ok r)
+      | .error e => Except.error <$> c.stopped report e
+    discard c.kill
+    return checkReply limits req r
+  catch e => return .error s!"cannot start the document worker: {e}"
+
 /-! ## Sessions: one worker per open document, requests queued (task 12.2c)
 
 A `Session` serves the GUI's requests for the open document through one worker process at a
