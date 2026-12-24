@@ -348,6 +348,23 @@ struct NoteStep {
         return r
     }
 
+    /// Why no mark can be added to `page` (nil: one can): the message of the store
+    /// (Marks.Store.capCheck, task 29.11), asked by adding a text box and taking it back in one group,
+    /// which leaves the marks and the undo steps as they were.
+    func addProblem(page: Int) -> String? {
+        guard grouping == 0 else { return nil }
+        leanpdf_marks_begin_group(handle)
+        defer { leanpdf_marks_end_group(handle) }
+        var id: UInt64 = 0
+        var err: UnsafeMutablePointer<CChar>? = nil
+        if leanpdf_marks_add_free_text(handle, page, "", 0, 0, 10, 0, &id, &err) != 0 {
+            return Core.take(err) ?? "the edit failed"
+        }
+        _ = leanpdf_marks_delete(handle, id, &err)
+        if let err { free(err) }
+        return nil
+    }
+
     /// Runs an edit call; on success the lists are dropped and `onChange` runs.
     @discardableResult
     private func edit(_ call: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32) -> String? {

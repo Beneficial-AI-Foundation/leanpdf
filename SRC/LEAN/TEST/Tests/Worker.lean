@@ -88,6 +88,12 @@ executable (`.lake/build/bin/worker`, a default build target) through
   `malformed` and the worker keeps serving; the client refuses a facts frame above the cap, a cut
   one and a corrupted one; an answer above the cap is `responseTooLarge`. `LEANPDF_FACTS_CORPUS=DIR` adds the PDFs of a folder. After `openDocUser` the
   facts are the authenticated document's. The stall hook stalls exactly the requests it names.
+* **Task 29.11, the annotation cap when a mark is added** (`foreignCap`): on a page of 4,090
+  annotations of another program, and on one of 4,088 with a saved highlight and its comment of ours,
+  the viewers' check (`Marks.Store.capCheck` with `Serve.Others` of the worker's facts, what
+  `Viewer.Opened.capCheck` and `FfiMarks.added` call) takes six highlights and refuses the seventh;
+  `saveBuild` in the worker saves the six and refuses seven with the writer's message. A page over the
+  cap refuses every new mark, and a save that only deletes a mark there succeeds.
 * **Task 29.7b, save, strict check and preview** (`saveCases`, `saveTampered`, `saveEdges`): marks of
   every kind saved into every golden, write, encrypted and adversarial file, and edits of saved
   marks (recoloured, text changed, icons moved, deleted, a comment's icon moved), through two
@@ -1145,6 +1151,80 @@ def withSavedComment (bytes : ByteArray) : Option ByteArray := do
   let (out, _, _) ← (Shell.App.Save.build Limits.default d.doc s "D:20261205120000Z" .empty).toOption
   return out
 
+/-- The store `s` with up to `k` more highlights on page 0, one after the other as a viewer adds
+them, until its check refuses one (`Marks.Store.capCheck`): the store that is left, how many
+highlights were taken, and the refusal. -/
+def addUntilRefused (facts : Protocol.DocFacts) (s : Shell.App.Marks.Store) (k : Nat) :
+    Shell.App.Marks.Store × Nat × Option String := Id.run do
+  let others := Serve.Others.of facts
+  let mut s := s
+  for i in [0:k] do
+    let (s', id) := s.add 0 .yellow (.highlight [⟨20 + 45 * (i : Rat), 100, 60 + 45 * (i : Rat), 110⟩])
+    if let some why := s'.capCheck others.on [id] then return (s, i, some why)
+    s := s'
+  return (s, k, none)
+
+/-- One `foreignCap` case (see the module doc): `bytes` with 4,090 annotations on page 0, `others`
+of them of another program. -/
+def foreignCase (c : Client) (name : String) (bytes : ByteArray) (others : Nat) : IO Nat := do
+  let mut f := 0
+  discard <| c.request (.openDoc bytes true) (some 30000)
+  let .ok (.docFacts w) ← c.request .docFacts (some 30000) | check s!"{name}: docFacts" false
+  f := f + (← check s!"{name}: {others} others on page 1 (counted: {w.othersOn 0})"
+    (w.pages[0]?.map (·.annots) == some 4090 && w.othersOn 0 == others &&
+      (List.range 3).all fun p => (Serve.Others.of w).on p == w.othersOn p))
+  let base := w.store.toStore
+  let (six, n, why) := addUntilRefused w base 7
+  f := f + (← check s!"{name}: six marks are taken, the seventh is not ({n}, {why})"
+    (n == 6 && why == some "page 1 would hold 4097 annotations, more than the 4096 a PDF reader \
+      here looks at"))
+  let seven := (six.add 0 .yellow (.highlight [⟨20, 200, 60, 210⟩])).1
+  let r ← c.request (.saveBuild (.ofStore six) "D:20261224120000Z" .empty) (some 60000)
+  f := f + (← check s!"{name}: the six are saved ({describe r})"
+    (match r with | .ok (.saveUpdate u p) => u.size > 0 && p.written.length == 6 | _ => false))
+  let r ← c.request (.saveBuild (.ofStore seven) "D:20261224120000Z" .empty) (some 60000)
+  f := f + (← check s!"{name}: seven are refused ({describe r})"
+    (isErr .pageFailed r && describe r == s!"error {reprStr ErrorKind.pageFailed}: \
+      {Write.Annots.capText 0 4097}"))
+  return f
+
+/-- **Task 29.11** (see the module doc). -/
+def foreignCap (exe : System.FilePath) : IO Nat := do
+  let mut f := 0
+  let c ← spawn exe
+  f := f + (← foreignCase c "4,090 foreign annotations" (foreignHost 4090) 4090)
+  let some ours := withSavedComment (foreignHost 4088)
+    | return f + (← check "Save.build writes a commented highlight into the host" false)
+  f := f + (← foreignCase c "4,088 foreign annotations and ours" ours 4088)
+  -- Over the cap: a file whose page got more annotations from another program after our mark.
+  let over := foreignHost 4097
+  discard <| c.request (.openDoc over true) (some 30000)
+  let .ok (.docFacts w) ← c.request .docFacts (some 30000) | return f + (← check "over the cap: facts" false)
+  f := f + (← check "over the cap: no mark is taken" ((addUntilRefused w {} 1).2.1 == 0))
+  f := f + (← check "over the cap: another page takes marks"
+    (let (s, id) := ({} : Shell.App.Marks.Store).add 1 .red (.highlight [⟨20, 100, 60, 110⟩])
+     (s.capCheck (Serve.Others.of w).on [id]).isNone))
+  -- One of the 4,097 is ours (the first `/NM`), and only that is deleted.
+  let mine := replaceFirst over "/Subtype /Square /Rect [0 10 5 15] /NM (other-0)"
+    "/Subtype/Text/Rect[0 9 14 23]/NM(leanpdf-mark-1)"
+  discard <| c.request (.openDoc mine true) (some 30000)
+  let .ok (.docFacts w) ← c.request .docFacts (some 30000) | return f + (← check "over the cap: facts" false)
+  let s := w.store.toStore
+  f := f + (← check "over the cap: our mark is read" (s.marks.size == 1 && w.othersOn 0 == 4096))
+  let r ← c.request (.saveBuild (.ofStore (s.removeWithComment 1)) "D:20261224120000Z" .empty) (some 60000)
+  f := f + (← check s!"over the cap: a save that only deletes is not refused ({describe r})"
+    (match r with | .ok (.saveUpdate u _) => u.size > 0 | _ => false))
+  c.close
+  return f
+where
+  /-- `bytes` with the first occurrence of `a` replaced by `b`, of the same length. -/
+  replaceFirst (bytes : ByteArray) (a b : String) : ByteArray := Id.run do
+    let a := a.toUTF8
+    for p in [0:bytes.size] do
+      if (bytes.extract p (p + a.size)).data == a.data then
+        return bytes.extract 0 p ++ b.toUTF8 ++ bytes.extract (p + a.size) bytes.size
+    return bytes
+
 /-- The facts in process, with the shells' calls one by one (not through `Serve.factsOf`): what
 the worker's answer must equal field for field. `d` may be the document with a call window
 (`Api.Document.withWindow`, equal to the document by `withWindow_eq`). -/
@@ -1923,6 +2003,7 @@ def run : IO Nat := do
   f := f + (← factsAttachments exe)
   f := f + (← factsUser exe)
   f := f + (← stallNames exe)
+  f := f + (← foreignCap exe)
   f := f + (← saveCases exe)
   f := f + (← saveTampered exe)
   f := f + (← saveEdges exe)

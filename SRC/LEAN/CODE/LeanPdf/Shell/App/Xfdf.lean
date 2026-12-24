@@ -747,10 +747,9 @@ def daText (size : Nat) (c : Marks.Rgb) : String :=
 def gestureXml (st : List Pt) : String := ";".intercalate (st.map fun p => numsXml [p.x, p.y])
 
 /-- **The `rect` the export writes for mark `m`** (task 29.8b, 13.41 of the old branch). For a note
-at a point it is the note's stored box: the `noteSize` square whose upper-left corner is the point,
-also when it sticks out of the page. The icon is drawn and saved moved into the page (`Mark.pointIcon`), but
-`itemsOf` reads the point back from this corner, and a corner that was moved would make the note
-another one. For every other mark it is `Mark.rect`: the icon of a note on a selection is where the
+at a point it is the note's stored box: the `noteSize` square whose upper-left corner is the point.
+Since task 29.8d the viewers and both readers keep that point inside the page (`Marks.placedPoint`), so
+this is the box that is drawn and that Save writes; the export itself moves nothing. For every other mark it is `Mark.rect`: the icon of a note on a selection is where the
 layout has it, as its anchor travels in `coords`. -/
 def exportRect (icons : Marks.Icons) (m : Mark) : Option Box :=
   match m.kind with
@@ -812,10 +811,10 @@ def exportEstimate (s : Store) : Nat :=
 /-- **Export**: the XFDF document of every mark of `s` (creation order; a highlight's comment
 inside the highlight's element, not on its own); `box` gives page boxes for note icons (US
 Letter when `none`), `date` the `date` attribute (omitted when empty), `href` the PDF's file
-name for `<f href=…/>`. When several highlights lie on the same quads and so have one comment, the
-first one gets it (as in `Store.commentColors`): written into each of them it came back as
-several notes (found by the fuzz target `xfdf`, task 29.8b). The comments are looked up through one index (`Store.commentIndex`, task
-29.8b); `toXfdf_eq_spec`: the text is that of `toXfdfSpec`. -/
+name for `<f href=…/>`. Of several highlights on the same quads the first one has the comment
+(`Store.commentOf` since task 29.8d, `Store.commentOf_unique`; task 29.8b had this rule here in the export
+only). The comments are looked up through one index (`Store.commentIndex`, task 29.8b);
+`toXfdf_eq_spec`: the text is that of `toXfdfSpec`. -/
 def toXfdf (s : Store) (box : Nat → Option Box) (date : String) (href : Option String := none) :
     String :=
   let head := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" ++
@@ -827,14 +826,13 @@ def toXfdf (s : Store) (box : Nat → Option Box) (date : String) (href : Option
   let icons := s.allIcons fun p => (box p).getD letter
   let ix := s.commentIndex
   let comments : Std.TreeSet Nat := .ofList ((ms.filterMap ix.commentOf).map (·.id))
-  let first := Marks.firstOf (ms.filterMap fun h => (ix.commentOf h).map fun c => (c.id, h.id))
   let annots := ms.filterMap fun m =>
     if m.isNote && comments.contains m.id then none
-    else markXml icons date m ((ix.commentOf m).filter fun c => first.get? c.id == some m.id)
+    else markXml icons date m (ix.commentOf m)
   head ++ "<annots>\n" ++ annots.foldl (fun acc x => acc ++ x ++ "\n") "" ++ "</annots>\n</xfdf>\n"
 
 /-- `toXfdf` by a scan of the store for the comment of every highlight and of the comments for
-every note, and of the highlights for the first one with a comment. -/
+every note. -/
 def toXfdfSpec (s : Store) (box : Nat → Option Box) (date : String) (href : Option String := none) :
     String :=
   let head := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" ++
@@ -847,8 +845,7 @@ def toXfdfSpec (s : Store) (box : Nat → Option Box) (date : String) (href : Op
   let comments := ms.filterMap s.commentOf
   let annots := ms.filterMap fun m =>
     if m.isNote && comments.any (·.id == m.id) then none
-    else markXml icons date m ((s.commentOf m).filter fun c =>
-      (ms.find? fun h => (s.commentOf h).map (·.id) == some c.id).map (·.id) == some m.id)
+    else markXml icons date m (s.commentOf m)
   head ++ "<annots>\n" ++ annots.foldl (fun acc x => acc ++ x ++ "\n") "" ++ "</annots>\n</xfdf>\n"
 
 /-- **The export through the index is the export by scans.** -/
@@ -858,23 +855,7 @@ theorem toXfdf_eq_spec (s : Store) (box : Nat → Option Box) (date : String)
       (Std.TreeSet.ofList (l.map (·.id)) : Std.TreeSet Nat).contains id = l.any (·.id == id) := by
     rw [Std.TreeSet.contains_ofList, Bool.eq_iff_iff]
     simp
-  have hf (l : List Mark) (id : Nat) :
-      (Marks.firstOf (l.filterMap fun h => (s.commentOf h).map fun c => (c.id, h.id))).get? id =
-        (l.find? fun h => (s.commentOf h).map (·.id) == some id).map (·.id) := by
-    rw [Marks.firstOf_get?]
-    induction l with
-    | nil => rfl
-    | cons h l ih =>
-      rw [List.filterMap_cons, List.find?_cons]
-      cases s.commentOf h with
-      | none => simpa using ih
-      | some c =>
-        by_cases hc : c.id = id
-        · simp [hc]
-        · have h1 : (id == c.id) = false := by simpa using Ne.symm hc
-          have h2 : (c.id == id) = false := by simpa using hc
-          simp [List.lookup_cons, h1, h2, ih]
-  simp only [toXfdf, toXfdfSpec, Store.commentIndex_commentOf, h, hf]
+  simp only [toXfdf, toXfdfSpec, Store.commentIndex_commentOf, h]
 
 -- The bound holds for a highlight with a comment and a note full of characters to escape.
 #guard
@@ -1082,7 +1063,8 @@ def readTree (lim : Limits) (pages : Option Nat) (boxes : Nat → Option Box) (r
       .ok { r with items := r.items.reverse, skipped := r.skipped.reverse }
 
 /-- A text note's moved icon at the corner where it is drawn: inside the page box `pb`
-(`Mark.draggedIcon`, `Store.icons`). A file can have an icon box that sticks out of the page (another
+(`Mark.draggedIcon`, `Store.icons`); a note at a point likewise (`Mark.placed`, task 29.8d), as the
+viewers place a new one and as Save writes it. A file can have an icon box that sticks out of the page (another
 page size, another tool). The export writes the box that is drawn, so with the corner of the file
 the note would come back from its own export as another one (task 29.8b, found by the fuzz target
 `xfdf`). Nothing is drawn or saved elsewhere because of this. -/
@@ -1090,7 +1072,7 @@ def iconOnPage (pb : Box) (m : Mark) : Kind :=
   match m.kind with
   | .note t (.quads qs (some p)) =>
     .note t (.quads qs (((m.draggedIcon (Marks.tameBox pb)).map Marks.cornerOf).getD p))
-  | k => k
+  | _ => (m.placed pb).kind
 
 /-- Text-note icons at their default place come back unmoved (`Marks.settleIcons`, task 16.2):
 the items are laid out in the order of their ids (our `name`s; an item without one, or with
@@ -1700,22 +1682,32 @@ private def iconIn (s : Store) (id : Nat) : Option Box :=
     | .error _ => none
   read "594,694,608,708" "594,680,608,694" == some [false, false] &&
     read "394,694,408,708" "594,694,608,708" == some [true, false]
--- F1 (task 29.8b): a point note clicked within 14 units of the right or the bottom edge keeps its
--- point; the icon stays inside the page.
+-- F1 (tasks 29.8b, 29.8d): a point note clicked within 14 units of the right or the bottom edge
+-- (placed as the viewers do) keeps its point; the icon stays inside the page.
 #guard [(⟨598, 400⟩ : Pt), ⟨598.5, 400⟩, ⟨605, 10⟩, ⟨300, 13⟩, ⟨612, 0⟩, ⟨-3, 800⟩].all fun p =>
-  let s := (({} : Store).addNote 0 .yellow "edge" (.point p)).1
+  let s := (({} : Store).addNote 0 .yellow "edge" (.point (Marks.placedPoint pb p))).1
   match readXfdf {} (toXfdf s (fun _ => some pb) "").toUTF8 (boxes := fun _ => some pb) with
   | .ok r => sameMarks (importItems {} r.items).1 s && (importItems s r.items).2 == ([], 1) &&
     (iconIn s 1).any fun b => 0 ≤ b.llx && 0 ≤ b.lly && b.urx ≤ 612 && b.ury ≤ 792
   | .error _ => false
--- Two highlights on the same text share a comment: it is written once and comes back once, still the
--- comment of both.
+-- A note that a file (an export of a build before 29.8d, another tool) has at a point where its icon
+-- sticks out of the page comes in where the icon is drawn, and the file adds nothing to it.
+#guard [("605,-4,619,10", (598, 14)), ("598.5,386,612.5,400", (598, 400)), ("-9,780,5,794", (0, 792))].all
+  fun ((rect, (x, y)) : String × (Rat × Rat)) =>
+    match readXfdf {} ("<xfdf><annots><text page='0' rect='" ++ rect ++ "'/></annots></xfdf>").toUTF8 with
+    | .ok r =>
+      let s := (importItems {} r.items).1
+      s.marks.toList.map (exportRect ∅) == [some ⟨x, y - 14, x + 14, y⟩] &&
+        (importItems s r.items).2 == ([], 1)
+    | .error _ => false
+-- Two highlights on the same text and a comment: it is written once and comes back once, the comment
+-- of the first one (task 29.8d; until then of both).
 #guard
   let s := ((({} : Store).add 0 .yellow (.highlight [q1])).1.add 0 .green (.highlight [q1])).1
   let s := (s.addNote 0 .yellow "shared" (.quads [q1] none)).1
   match roundTrip s, readXfdf {} (toXfdf s (fun _ => none) "").toUTF8 with
   | some t, .ok r => sameMarks t s && (importItems s r.items).2 == ([], 3) &&
-    [1, 2].all fun i => ((t.find? i).bind t.commentOf).map (·.id) == some 3
+    ([1, 2].map fun i => ((t.find? i).bind t.commentOf).map (·.id)) == [some 3, none]
   | _, _ => false
 -- A moved icon whose box sticks out of the page is taken where it is drawn, so its own export is
 -- the same note; also a comment's, from its popup.

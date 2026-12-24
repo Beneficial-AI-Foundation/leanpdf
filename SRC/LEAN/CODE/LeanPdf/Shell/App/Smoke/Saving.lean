@@ -9,6 +9,9 @@ Plan.md §6 Phase 12 ("Restricted, stoppable document worker"). The mode `saving
 (`SRC/TOOLS/viewer-smoke.sh`, case 29.10): the viewer's process builds, checks and previews nothing
 itself; a worker that stalls or stops reading ends the save at its deadline with a message, the
 window goes on meanwhile, and the file on disk stays byte for byte as it was.
+
+The mode `full` (case 29.11): marks that Save would refuse cannot be made, and two highlights on one
+text with a comment are saved (task 29.8d).
 -/
 
 namespace LeanPdf.Shell.App.Viewer.Smoke
@@ -286,6 +289,125 @@ def smokeSaving (st : IO.Ref State) (dir : String) (deaf : Bool) : IO Unit := do
     check "encrypted: the marks in the file" ((← fileMarks (file "enc.pdf")) == "1 1")
       (← fileMarks (file "enc.pdf"))
     parsedNothing "encrypted"
+  appendLine out "done"
+  st.modify ({ · with marks := {} })
+  discard <| run ["destroy", "."]
+
+/-- Smoke steps of a full page and of a shared comment (`LEANPDF_VIEWER_SMOKE_MODE=full`, tasks 29.8d,
+29.11) on `full.pdf`: two text pages, `world` and `safe` on the first, which holds 4,090 annotations of
+another program. Every check writes `ok NAME` or `FAIL NAME: DETAIL` into `full.txt`:
+
+* `world` highlighted twice, in yellow and in green, and commented: the comment is the first
+  highlight's, its icon yellow; a note at the page's corner keeps the point of its icon; with a text box
+  and a drawing the page is full; each further mark is refused with a word and changes nothing (no text
+  box opens), also by an import (`more.xfdf`: a note for each page), of which nothing is taken, and the second page still takes marks;
+* the marks are saved and read back; the first highlight is deleted: the comment stays, its icon is
+  green, undo and redo, and so it is saved again. -/
+def smokeFull (st : IO.Ref State) (dir : String) : IO Unit := do
+  if (← st.get).smokeStep != 0 then return
+  st.modify ({ · with smokeStep := 1 })
+  let out : System.FilePath := (dir : System.FilePath) / "full.txt"
+  let file (name : String) : String := ((dir : System.FilePath) / name).toString
+  let check (name : String) (ok : Bool) (detail : String := "") : IO Unit :=
+    appendLine out (if ok then s!"ok {name}" else s!"FAIL {name}: {detail}")
+  let k := saveKit st
+  let path := file "full.pdf"
+  let emit (words : List String) : IO Unit := discard <| run ("::leanpdf::emit" :: words)
+  let marks : IO Marks.Store := return (← st.get).marks
+  let select (page : Nat) (w : String) : IO Unit := do
+    let .ok ix ← pageIndex st page | check s!"the text of page {page + 1}" false
+    let some (a, b) := (ix.hits (Select.normQuery w))[0]? | check s!"the word {w}" false
+    st.modify ({ · with sel := some (page, a, b), markSel := none })
+  -- The ids of the highlights that have a comment, and the fill colours of the items of mark `id`.
+  let owners : IO (List Nat) := do
+    let s ← marks
+    return (s.marks.toList.filter fun m => (s.commentOf m).isSome).map (·.id)
+  let iconHas (id : Nat) (c : Marks.Color) : IO Bool := do
+    let items := (← run [".c", "find", "withtag", s!"m{id}&&note"]).splitOn " "
+    items.anyM fun i => do
+      if i.isEmpty then return false
+      let fill ← try run [".c", "itemcget", i, "-fill"] catch _ => pure ""
+      return fill.toUpper == c.hex
+  let stroke (y : Rat) : IO Unit := do
+    st.modify ({ · with inkSession := none, inkStroke := some (0, #[⟨100, y⟩, ⟨200, y + 20⟩]) })
+    inViewer (inkEnd st)
+  -- 1. Two highlights and their comment.
+  select 0 "world"
+  emit ["highlight", "yellow"]
+  select 0 "world"
+  emit ["highlight", "green"]
+  emit ["note"]
+  discard <| run [".note.t", "insert", "end", "shared"]
+  discard <| run [".note.b.save", "invoke"]
+  discard <| run ["::leanpdf::noteEv", "escape"]
+  check "shared: the comment is the first highlight's" ((← owners) == [1] && (← marks).marks.size == 3)
+    s!"{← owners}, {(← marks).marks.size} marks"
+  check "shared: a yellow icon" ((← iconHas 3 .yellow) && !(← iconHas 3 .green))
+  -- 2. A note at the page's lower right corner, a text box, a drawing: the page is full.
+  smokeNoteAt st 608 4 "corner"
+  check "corner: the point of the icon" ((← marks).find? 4 |>.any (·.kind.same (.note "corner" (.point ⟨598, 14⟩))))
+    s!"{((← marks).find? 4).map (reprStr ·.kind)}"
+  inViewer (ftOpenAt st none 0 ⟨100, 600⟩ "" 12 (0, 0, 0))
+  discard <| run [".c.ft", "insert", "end", "typed"]
+  discard <| inViewer (commitFt st)
+  stroke 500
+  let full ← marks
+  check "full: six marks" (full.marks.size == 6 && full.dirty) s!"{full.marks.size}, {← k.status}"
+  -- 3. Everything that would add a seventh.
+  let why := "page 1 would hold 4097 annotations, more than the 4096 a PDF reader here looks at"
+  let refused (what words : String) (act : IO Unit) : IO Unit := do
+    let before ← marks
+    setStatus "?"
+    act
+    check s!"full: {what}: refused with a word" ((← k.status) == s!"{words}: {why}") (← k.status)
+    check s!"full: {what}: nothing is changed" ((← marks).marks == before.marks &&
+      (← st.get).ftEdit.isNone && (← run ["winfo", "exists", ".note"]) != "1")
+  let undo0 := (← st.get).markHist.past.length
+  let everyKind (when_ : String) : IO Unit := do
+    refused s!"{when_}, highlight" "highlight not added" do
+      select 0 "safe"
+      emit ["highlight", "pink"]
+    refused s!"{when_}, comment on a selection" "note not added" do
+      select 0 "safe"
+      emit ["note"]
+    st.modify ({ · with sel := none, markSel := none })
+    refused s!"{when_}, note" "note not added" (emit ["note", "60", "60"])
+    refused s!"{when_}, text box" "text not added"
+      (inViewer (ftOpenAt st none 0 ⟨100, 400⟩ "" 12 (0, 0, 0)))
+    refused s!"{when_}, drawing" "drawing not added" (stroke 300)
+  everyKind "before the save"
+  check "full: no undo step" ((← st.get).markHist.past.length == undo0)
+  refused "import" "more.xfdf: nothing imported" (importPath st (file "more.xfdf"))
+  select 1 "second"
+  emit ["highlight", "yellow"]
+  check "full: page 2 takes a mark" ((← marks).marks.size == 7) (← k.status)
+  emit ["undo"]
+  -- 4. The save, and the page is as full afterwards.
+  discard <| run ["set", "::leanpdf::autoAnswer", "overwrite"]
+  let orig ← IO.FS.readBinFile path
+  emit ["save"]
+  let s1 ← marks
+  check "save: six marks" ((← k.status).startsWith "saved 6 new, changed or deleted mark(s)" &&
+    s1.marks.size == 6 && !s1.dirty && (← fileMarks path) == "6 6") (← k.status)
+  check "save: the original is a prefix" (Save.isPrefix orig (← IO.FS.readBinFile path))
+  check "save: the comment is the first highlight's" ((← owners) == [1] && (← iconHas 3 .yellow))
+  refused "after the save, highlight" "highlight not added" do
+    select 0 "safe"
+    emit ["highlight", "pink"]
+  -- 5. The first highlight goes: the comment stays on the text.
+  st.modify ({ · with sel := none, markSel := some 1 })
+  emit ["markDelete"]
+  discard <| pumpUntil (return (← st.get).previewAsk.isNone)
+  let gone : IO Bool := return (← owners) == [2] && (← marks).marks.size == 5 &&
+    (← iconHas 3 .green) && !(← iconHas 3 .yellow)
+  check "delete: the comment stays, a green icon" (← gone) s!"{← owners}, {(← marks).marks.size} marks"
+  emit ["undo"]
+  check "undo: as in the file" ((← owners) == [1] && !(← marks).dirty && (← iconHas 3 .yellow))
+  emit ["redo"]
+  check "redo: the comment stays" (← gone)
+  emit ["save"]
+  check "save again: the comment is the second highlight's" (!(← marks).dirty && (← gone) &&
+    (← fileMarks path) == "5 5") (← k.status)
   appendLine out "done"
   st.modify ({ · with marks := {} })
   discard <| run ["destroy", "."]

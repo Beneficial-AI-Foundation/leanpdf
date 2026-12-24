@@ -17,7 +17,10 @@ import LeanPdf.Shell.App.Xfdf
 * the export of what was imported reads back, and importing it into the store it came from adds
   nothing and changes nothing. The store is taken as Save and the export write it
   (`Save.normalize`: a comment has its highlight's colour). Any addition is a violation, notes
-  outside the page and at its edge included (finding F1, fixed by task 29.8b);
+  outside the page and at its edge included (finding F1, fixed by task 29.8b; since 29.8d the import
+  puts them where their icons are drawn);
+* the point of every imported note is where its icon is drawn (`Marks.placedPoint`), so that it is
+  also the point a saved file gives;
 * the text is not longer than `exportEstimate`, which the viewers reserve for it;
 * on stores of at most `specMarks` marks, import and export give what their definitions by scans
   give (`importItemsSpec`, `toXfdfSpec`; the equalities are proved, this runs the compiled code).
@@ -225,7 +228,9 @@ def cycleProblem (items : List Item) : Option (String × Bool) :=
   let again := Xfdf.importItems s0 items
   let spec := Xfdf.importItemsSpec {} items
   let text (r : Store × List Nat × Nat) : String := s!"{reprStr r.1.marks} {r.1.nextId} {r.2}"
-  if !again.2.1.isEmpty || again.2.2 != items.length then
+  let unplaced := s0.marks.find? fun m => !(m.placed ((box m.page).getD Xfdf.letter)).same m
+  if let some m := unplaced then some (s!"a note is not where its icon is: {reprStr m}", false)
+  else if !again.2.1.isEmpty || again.2.2 != items.length then
     some (s!"importing the same items again adds {again.2.1.length}", false)
   else if small && text imported != text spec then some ("importItems differs from importItemsSpec", false)
   else

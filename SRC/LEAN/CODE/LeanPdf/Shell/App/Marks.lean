@@ -26,7 +26,9 @@ the PDF and restores them from it.
 * **Notes** are drawn as a square icon in page units (as a `/Text` annotation's icon; PDF.js
   scales it with the page), placed by `Store.icons`. At a point anchor it has `noteSize` = 14
   units (`Core.Write.Annots.noteSide`, Decisions 16.1) and its upper-left corner is the point,
-  clamped inside the page.
+  clamped inside the page. The point itself is clamped when the note is made, read from a file or
+  imported (`placedPoint`, task 29.8d), so that the store, the saved file and an XFDF export have
+  the same point.
 * **A text note's icon is at the end of its text** (D28 (4), D29): a square of side `iconSide`
   (4/5 of the height of the anchor's last box, between 8 and 14 units) on that box's upper-right
   corner, which it covers by 1 unit (`endIcon`), clamped into the page box. Where it would overlap another
@@ -53,8 +55,9 @@ the PDF and restores them from it.
   `Store.dirty` says whether there is any of it (task 9.5g: saved marks are editable).
   A highlight's **comment** is the newest note anchored to exactly its quads with a
   non-empty text (`Store.commentOf`, 9.8); Save writes it into the highlight as pdf.js does
-  (`/Contents` + `/Popup`, 9.5g); deleting a highlight deletes its comment
-  (`Store.removeWithComment`). Operations: add, remove, recolour, edit the
+  (`/Contents` + `/Popup`, 9.5g). Of several highlights on the same quads the first one has the
+  comment (task 29.8d, `Store.commentOf_unique`). Deleting a highlight deletes its comment, unless
+  another highlight on the same quads is left, which then has it (`Store.removeWithComment`). Operations: add, remove, recolour, edit the
   text, find, the marks of a page, hit-testing (`Store.hitAt`: the topmost mark whose icon
   or quads contain a page point; icons are above highlights).
 * **Many marks** (task 29.8a): what asks something of every mark (`load`, `restoreAll`,
@@ -354,6 +357,53 @@ def Mark.pointIcon (pb : Box) (m : Mark) : Option Box := do
 
 /-- The upper-left corner of a box. -/
 def cornerOf (b : Box) : Pt := ⟨b.llx, b.ury⟩
+
+/-- **The point of a note put at page point `p`** of a page with box `pb` (task 29.8d): the
+upper-left corner of its icon where it is drawn, inside the page. A note keeps this point, not `p`:
+Save writes the icon's box, so with `p` itself a note within 14 units of the right or bottom edge
+had one point in the store and in an XFDF export and another one in the saved file, and importing
+the export into that file added it a second time. The icon does not move (`placedPoint_icon`). -/
+def placedPoint (pb : Box) (p : Pt) : Pt := cornerOf (iconAt (tameBox pb) p.x p.y)
+
+/-- Clamping twice is clamping once. -/
+theorem clampInto_idem (lo hi s v : Rat) :
+    clampInto lo hi s (clampInto lo hi s v) = clampInto lo hi s v := by
+  unfold clampInto
+  simp only [Rat.max_def, Rat.min_def]
+  grind
+
+/-- **The icon of a placed note is the icon of the note at the point that was clicked**: placing
+moves the stored point, not the icon. The hypotheses hold for every page of a real size (`tame`
+changes no number of at most `tameMax` with up to 18 decimals). -/
+theorem placedPoint_icon (pb : Box) (p : Pt)
+    (hx : tame (placedPoint pb p).x = (placedPoint pb p).x)
+    (hy : tame (placedPoint pb p).y = (placedPoint pb p).y) :
+    iconAt (tameBox pb) (placedPoint pb p).x (placedPoint pb p).y =
+      iconAt (tameBox pb) p.x p.y := by
+  simp only [iconAt, iconAtSide, hx, hy]
+  simp only [placedPoint, cornerOf, iconAt, iconAtSide, Rat.add_sub_cancel, clampInto_idem]
+
+/-- Placing a placed note changes nothing (as `placedPoint_icon`). -/
+theorem placedPoint_idem (pb : Box) (p : Pt)
+    (hx : tame (placedPoint pb p).x = (placedPoint pb p).x)
+    (hy : tame (placedPoint pb p).y = (placedPoint pb p).y) :
+    placedPoint pb (placedPoint pb p) = placedPoint pb p := by
+  exact congrArg cornerOf (placedPoint_icon pb p hx hy)
+
+/-- A note at a point with its point placed (`placedPoint`); every other mark unchanged. For marks
+that come from a file: made by another program or for another page size, or exported as XFDF by a
+build that kept the point that was clicked. -/
+def Mark.placed (pb : Box) (m : Mark) : Mark :=
+  match m.kind with
+  | .note t (.point p) => { m with kind := .note t (.point (placedPoint pb p)) }
+  | _ => m
+
+-- In the page a point stays; near the right and bottom edge, and outside, it moves inside.
+#guard [((300, 400), (300, 400)), ((605, 400), (598, 400)), ((300, 3), (300, 14)),
+    ((612, 0), (598, 14)), ((-3, 800), (0, 792)), ((598, 14), (598, 14))].all
+  fun (((x, y), (x', y')) : (Rat × Rat) × (Rat × Rat)) =>
+    placedPoint ⟨0, 0, 612, 792⟩ ⟨x, y⟩ == ⟨x', y'⟩ &&
+      iconAt ⟨0, 0, 612, 792⟩ x' y' == iconAt ⟨0, 0, 612, 792⟩ x y
 
 /-- Tolerance of a read-back icon place (task 16.2): the writers round coordinates to 1/1000
 (`Save.tol` is the same). -/
@@ -856,11 +906,22 @@ def Store.noteOn (s : Store) (page : Nat) (qs : List Box) : Option Nat :=
 def Store.remove (s : Store) (id : Nat) : Store :=
   { s with marks := s.marks.filter (·.id != id) }
 
+/-- Whether `m` is a highlight on page `page` over exactly the quads `qs` (for `qs` not empty). -/
+def Mark.covers (page : Nat) (qs : List Box) (m : Mark) : Bool :=
+  !m.isNote && m.page == page && m.quads == qs
+
+/-- The first highlight of page `page` over exactly the quads `qs` in the order of the store, which
+is the order of creation and of the file: the one that has the comment on them (task 29.8d). -/
+def Store.highlightOn (s : Store) (page : Nat) (qs : List Box) : Option Nat :=
+  (s.marks.toList.find? (Mark.covers page qs)).map (·.id)
+
 /-- The comment of highlight `h` (task 9.5g): the newest note on its page anchored to exactly
 its quads (`noteOn`), when its text is not empty. Save writes it into the highlight
-(`/Contents` + `/Popup`, as pdf.js). -/
+(`/Contents` + `/Popup`, as pdf.js). A comment belongs to one highlight (`commentOf_unique`, task
+29.8d): of several on the same quads the first one (`highlightOn`) has it and the others have none.
+Before that each of them had it, and Save, which wrote it into each, refused its own file. -/
 def Store.commentOf (s : Store) (h : Mark) : Option Mark :=
-  if h.isNote || h.quads.isEmpty then none
+  if h.isNote || h.quads.isEmpty || s.highlightOn h.page h.quads != some h.id then none
   else
     match (s.noteOn h.page h.quads).bind s.find? with
     | some n => if n.text.isEmpty then none else some n
@@ -898,6 +959,8 @@ theorem noteKey_inj {p q : Nat} {xs ys : List Box} (h : noteKey p xs = noteKey q
 
 /-- `Store.commentOf` for many highlights: `Store.commentIndex` builds it in one pass. -/
 structure CommentIndex where
+  /-- By `noteKey`: the id of the first highlight over those quads (`Store.highlightOn`). -/
+  highlights : Std.TreeMap (List Int) Nat
   /-- By `noteKey`: the id of the newest note on those quads (`Store.noteOn`). -/
   notes : Std.TreeMap (List Int) Nat
   /-- By id: the first mark with it (`Store.find?`). -/
@@ -905,6 +968,8 @@ structure CommentIndex where
 
 /-- The `CommentIndex` of a store. -/
 def Store.commentIndex (s : Store) : CommentIndex where
+  highlights := firstOf (s.marks.toList.filterMap fun m =>
+    if m.isNote then none else some (noteKey m.page m.quads, m.id))
   notes := firstOf (s.marks.toList.reverse.filterMap fun m =>
     match m.kind with
     | .note _ (.quads qs _) => some (noteKey m.page qs, m.id)
@@ -913,7 +978,8 @@ def Store.commentIndex (s : Store) : CommentIndex where
 
 /-- `Store.commentOf` from the index (`Store.commentIndex_commentOf`). -/
 def CommentIndex.commentOf (ix : CommentIndex) (h : Mark) : Option Mark :=
-  if h.isNote || h.quads.isEmpty then none
+  if h.isNote || h.quads.isEmpty ||
+    ix.highlights.get? (noteKey h.page h.quads) != some h.id then none
   else
     match (ix.notes.get? (noteKey h.page h.quads)).bind ix.ids.get? with
     | some n => if n.text.isEmpty then none else some n
@@ -958,15 +1024,100 @@ theorem Store.commentIndex_noteOn (s : Store) (page : Nat) (qs : List Box) :
       simp only [ih]
       cases m.page == page <;> simp [ha]
 
+/-- The index by quads answers `highlightOn`. -/
+theorem Store.commentIndex_highlightOn (s : Store) (page : Nat) (qs : List Box) :
+    s.commentIndex.highlights.get? (noteKey page qs) = s.highlightOn page qs := by
+  simp only [Store.commentIndex, firstOf_get?, Store.highlightOn]
+  induction s.marks.toList with
+  | nil => rfl
+  | cons m l ih =>
+    rw [List.filterMap_cons, List.find?_cons]
+    cases hn : m.isNote
+    · simp only [Bool.false_eq_true, ↓reduceIte, List.lookup_cons]
+      by_cases he : m.page = page ∧ m.quads = qs
+      · obtain ⟨rfl, rfl⟩ := he; simp [Mark.covers, hn]
+      · have h1 : (noteKey page qs == noteKey m.page m.quads) = false := by
+          simpa using fun h => he ⟨(noteKey_inj h).1.symm, (noteKey_inj h).2.symm⟩
+        have h2 : m.covers page qs = false := by
+          simp only [Mark.covers, hn, Bool.not_false, Bool.true_and, Bool.and_eq_false_imp, beq_iff_eq,
+            beq_eq_false_iff_ne, ne_eq]
+          exact fun h1 h2 => he ⟨h1, h2⟩
+        rw [h1, h2, ih]
+    · have h2 : m.covers page qs = false := by simp [Mark.covers, hn]
+      simp [h2, ih]
+
 /-- **The index finds the same comments** as the scans of `Store.commentOf`. -/
 theorem Store.commentIndex_commentOf (s : Store) : s.commentIndex.commentOf = s.commentOf := by
   funext h
   have hi : s.commentIndex.ids.get? = s.find? := funext (s.commentIndex_find?)
   unfold CommentIndex.commentOf Store.commentOf
-  rw [commentIndex_noteOn, hi]
+  rw [commentIndex_noteOn, commentIndex_highlightOn, hi]
 
-/-- The comment notes of the store, by page and id, each with the colour of its highlight (the
-first one, when several have the same comment). -/
+/-- Two marks of a list without repeated ids that have the same id are the same. -/
+private theorem eq_of_id {l : List Mark} (hn : (l.map (·.id)).Nodup) {a b : Mark} (ha : a ∈ l)
+    (hb : b ∈ l) (h : a.id = b.id) : a = b := by
+  induction l with
+  | nil => cases ha
+  | cons m l ih =>
+    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hn
+    rcases List.mem_cons.1 ha with ha' | ha' <;> rcases List.mem_cons.1 hb with hb' | hb'
+    · rw [ha', hb']
+    · exact absurd (h.symm.trans (congrArg _ ha')) (hn.1 b hb')
+    · exact absurd (h.trans (congrArg _ hb')) (hn.1 a ha')
+    · exact ih hn.2 ha' hb'
+
+/-- The colour a new comment on the quads of highlight `h` is made in: that of the highlight that will
+have it (task 29.8d). -/
+def Store.commentColor (s : Store) (h : Mark) : Color :=
+  (((s.highlightOn h.page h.quads).bind s.find?).map (·.color)).getD h.color
+
+/-- What the comment of a highlight is: a mark of the store, on the highlight's page and quads, and
+the highlight is the first one there. -/
+theorem Store.commentOf_some {s : Store} (hn : (s.marks.toList.map (·.id)).Nodup) {h c : Mark}
+    (hc : s.commentOf h = some c) :
+    c ∈ s.marks.toList ∧ c.page = h.page ∧ c.anchoredTo h.quads = true ∧
+      s.highlightOn h.page h.quads = some h.id := by
+  unfold Store.commentOf at hc
+  split at hc
+  · cases hc
+  · next hcond =>
+    split at hc
+    · next n hb =>
+      split at hc
+      · cases hc
+      · cases hc
+        obtain ⟨i, hi, hf⟩ := Option.bind_eq_some_iff.1 hb
+        obtain ⟨m, hm, rfl⟩ := Option.map_eq_some_iff.1 hi
+        have h1 := List.mem_of_find?_eq_some hm
+        simp only [List.mem_reverse, Array.toList_filter, List.mem_filter, beq_iff_eq] at h1
+        have h2 := Array.mem_of_find?_eq_some hf
+        have h3 := Array.find?_some hf
+        have : c = m := eq_of_id hn (Array.mem_toList_iff.2 h2) h1.1 (by simpa using h3)
+        subst this
+        refine ⟨h1.1, h1.2, List.find?_some hm, ?_⟩
+        simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hcond
+        exact hcond.2
+    · cases hc
+
+/-- **A comment has one highlight** (task 29.8d): two marks with the same comment are the same mark.
+So Save writes each comment once, and its check "mark N is in the written file 2 times" cannot meet
+two highlights on one text. The ids of a store are distinct (`Store.add_next`, `Store.restore`). -/
+theorem Store.commentOf_unique {s : Store} (hn : (s.marks.toList.map (·.id)).Nodup)
+    {g h c d : Mark} (hg : s.commentOf g = some c) (hh : s.commentOf h = some d)
+    (he : c.id = d.id) : g.id = h.id := by
+  obtain ⟨hc, hc1, hc2, hc3⟩ := Store.commentOf_some hn hg
+  obtain ⟨hd, hd1, hd2, hd3⟩ := Store.commentOf_some hn hh
+  obtain rfl := eq_of_id hn hc hd he
+  have hq (qs qs' : List Box) (h1 : c.anchoredTo qs = true) (h2 : c.anchoredTo qs' = true) :
+      qs = qs' := by
+    unfold Mark.anchoredTo at h1 h2
+    split at h1
+    · next hk => simp only [hk, beq_iff_eq] at h1 h2; exact h1.symm.trans h2
+    · cases h1
+  rw [← hc1, hq _ _ hc2 hd2, hd1] at hc3
+  exact Option.some.inj (hc3.symm.trans hd3)
+
+/-- The comment notes of the store, by page and id, each with the colour of its highlight. -/
 def Store.commentColors (s : Store) : Std.TreeMap (List Nat) Color :=
   let ix := s.commentIndex
   firstOf (s.marks.toList.filterMap fun h =>
@@ -1041,17 +1192,47 @@ theorem Store.markFacts_isSaved (s : Store) (id : Nat) :
 theorem Store.markFacts_isComment (s : Store) (m : Mark) :
     s.markFacts.isComment m = s.isComment m := rfl
 
+/-- Changes the colour of mark `id`. -/
+def Store.recolor (s : Store) (id : Nat) (c : Color) : Store :=
+  { s with marks := s.marks.map fun m => if m.id == id then { m with color := c } else m }
+
 /-- Removes mark `id` and, for a highlight, its comment (`noteOn`; task 9.5g: deleting a
-highlight deletes its comment note / popup). -/
+highlight deletes its comment note / popup). While another highlight lies on the same quads the
+comment stays: it is a comment on that text, and the first highlight that is left has it
+(`commentOf`, task 29.8d); when it had been the comment of the removed one, it takes the colour of the
+new one, as Save writes it (`Save.normalize`). -/
 def Store.removeWithComment (s : Store) (id : Nat) : Store :=
   match s.find? id with
   | some m =>
     if m.isNote || m.quads.isEmpty then s.remove id
     else
-      match s.noteOn m.page m.quads with
-      | some n => (s.remove id).remove n
-      | none => s.remove id
+      let left := s.remove id
+      match left.marks.find? (Mark.covers m.page m.quads) with
+      | some h =>
+        match left.commentOf h with
+        | some c => if (s.commentOf m).isSome then left.recolor c.id h.color else left
+        | none => left
+      | none =>
+        match s.noteOn m.page m.quads with
+        | some n => left.remove n
+        | none => left
   | none => s
+
+-- Two highlights and a comment on one text (task 29.8d): the first has the comment, in its colour;
+-- when it is deleted the second one has it; the comment goes with the last one. Undo is the store
+-- before, so it gives the comment back to the first.
+#guard
+  let q : List Box := [⟨100, 700, 160, 710⟩]
+  let s := ((({} : Store).add 0 .yellow (.highlight q)).1.add 0 .green (.highlight q)).1
+  let s := (s.addNote 0 .yellow "c" (.quads q none)).1
+  let owner (s : Store) := (s.marks.toList.filter fun m => (s.commentOf m).isSome).map (·.id)
+  let ids (s : Store) := s.marks.toList.map (·.id)
+  let color (s : Store) := (s.find? 3).map (·.color)
+  let s1 := s.removeWithComment 1
+  let s2 := s.removeWithComment 2
+  owner s == [1] && color s == some .yellow && ids s1 == [2, 3] && owner s1 == [2] &&
+    color s1 == some .green && ids s2 == [1, 3] && owner s2 == [1] &&
+    ids (s1.removeWithComment 2) == [] && ids (s2.removeWithComment 1) == []
 
 /-- What closing a note's popup without its Save button does (task 9.r12). -/
 inductive Unsaved where
@@ -1080,10 +1261,6 @@ def Store.onUnsavedClose (s : Store) (id : Nat) (kind : CloseKind) (shown : Stri
     else if kind == .cancel || shown.trimAscii.isEmpty then .delete
     else .save shown
   | none => .keep
-
-/-- Changes the colour of mark `id`. -/
-def Store.recolor (s : Store) (id : Nat) (c : Color) : Store :=
-  { s with marks := s.marks.map fun m => if m.id == id then { m with color := c } else m }
 
 /-- Replaces the text of note or free text `id` (other marks are left alone). -/
 def Store.setText (s : Store) (id : Nat) (t : String) : Store :=
@@ -1298,6 +1475,70 @@ def Store.hitAt (s : Store) (pb : Box) (page : Nat) (pt : Pt) : Option Nat :=
   let quad := quad.map fun m =>
     if m.isNote then (ms.find? fun h => !h.isNote && h.quads == m.quads).getD m else m
   (icon <|> quad).map (·.id)
+
+/-! ## The readers' annotation cap when a mark is added (tasks 13.42, 13.59, 29.11) -/
+
+/-- **How many elements of the pages' annotation lists Save writes** for the marks of the store
+(`Save.edits`, `Core.Write.Annots.writeEdits`), by page: a highlight with a comment has 2 (itself and
+its popup, rule A3), its comment none of its own, every other mark 1. -/
+def Store.slotsByPage (s : Store) : Std.TreeMap Nat Nat :=
+  let ix := s.commentIndex
+  let comments := s.commentColors
+  s.marks.foldl (fun t m =>
+    let k := if m.isNote then (if comments.contains [m.page, m.id] then 0 else 1)
+      else if (ix.commentOf m).isSome then 2 else 1
+    t.insert m.page (t.getD m.page 0 + k)) ∅
+
+/-- The first of the `pages` that would hold more annotations than readers look at
+(`Core.Write.Annots.fitsCap`, the writer's own arithmetic, rule A16), with their number: those the
+store writes (`slotsByPage`) and the `others` of the file, which it does not. -/
+def Store.overCap (s : Store) (others : Nat → Nat) (pages : List Nat) : Option (Nat × Nat) :=
+  let t := s.slotsByPage
+  pages.findSome? fun p =>
+    let n := t.getD p 0
+    if Core.Write.Annots.fitsCap (others p) n then none else some (p, others p + n)
+
+/-- The pages of the marks with the ids `ids`, each once, in order. -/
+def Store.pagesOf (s : Store) (ids : List Nat) : List Nat :=
+  let ids : Std.TreeSet Nat := .ofList ids
+  (s.marks.foldl (fun (t : Std.TreeSet Nat) m =>
+    if ids.contains m.id then t.insert m.page else t) ∅).toList
+
+/-- **The check after adding marks**, the same for both viewers (task 29.11): `s` is the store with
+the added marks `ids`, `others` the annotations of the file on a page that the store does not write
+(from the document facts, `Worker.Serve.Others`). `none` when every page that got a mark stays under the
+readers' cap, else why the marks are not added; the caller then keeps the store it had. Without it
+the reader learned only from Save that the marks cannot be written. A page whose marks are only
+changed or deleted is not looked at. -/
+def Store.capCheck (s : Store) (others : Nat → Nat) (ids : List Nat) : Option String :=
+  (s.overCap others (s.pagesOf ids)).map fun (p, n) =>
+    s!"page {p + 1} would hold {n} annotations, more than the {Core.Annot.maxAnnots} a PDF reader \
+      here looks at"
+
+/-- A store of `n` highlights on page 0 (for the guards below). -/
+private def capStore (n : Nat) : Store :=
+  (List.range n).foldl (fun s (i : Nat) =>
+    (s.add 0 .yellow (.highlight [⟨(i : Rat), 0, (i : Rat) + 1, 1⟩])).1) {}
+
+-- A highlight with its comment takes two places, the comment none of its own, a free note one; an
+-- empty note on the quads is no comment and is written on its own.
+#guard
+  let s := (((capStore 1).addNote 0 .green "hi" (.quads [⟨0, 0, 1, 1⟩] none)).1.addNote 0 .green
+    "free" (.point ⟨5, 50⟩)).1
+  let e := ((capStore 1).addNote 0 .green "" (.quads [⟨0, 0, 1, 1⟩] none)).1
+  -- a second highlight on the same quads has no popup
+  let two := (s.add 0 .red (.highlight [⟨0, 0, 1, 1⟩])).1
+  s.slotsByPage.toList == [(0, 3)] && e.slotsByPage.toList == [(0, 2)] &&
+    two.slotsByPage.toList == [(0, 4)]
+-- With 4,090 others six marks fit and the seventh does not; a page without an added mark is not
+-- looked at.
+#guard (capStore 6).capCheck (fun _ => 4090) [6] == none &&
+  (capStore 7).capCheck (fun _ => 4090) [7] ==
+    some "page 1 would hold 4097 annotations, more than the 4096 a PDF reader here looks at" &&
+  (capStore 7).capCheck (fun p => if p == 0 then 5000 else 4095) [] == none &&
+  ((capStore 7).add 1 .red (.highlight [⟨0, 0, 1, 1⟩])).1.capCheck
+    (fun p => if p == 0 then 5000 else 4095) [8] == none
+#guard ((capStore 3).add 2 .yellow (.highlight [⟨0, 0, 1, 1⟩])).1.pagesOf [4, 1, 2, 9] == [0, 2]
 
 /-! ## Moving notes (task 16.2) -/
 

@@ -1,4 +1,5 @@
 import LeanPdf.Shell.FfiMarks
+import Tests.Worker
 
 /-!
 # The C API's notes (task 16.5)
@@ -18,6 +19,12 @@ text.pdf`, two 300 × 200 pages: not US Letter, so the page boxes matter):
   the document's page boxes (without them, US Letter, it would come back moved);
 * `noteEvent`: the editor's mode kept in the handle, `Note.step`'s effects in their codes, the
   mode kept across an edit and undo, an unknown event refused;
+* two highlights on one text with a comment (task 29.8d, `shared`): saved through the workers; the
+  comment is listed in the colour of the first highlight, and of the second one once the first is
+  deleted; a point note clicked near the page's corner is listed where its icon is (`edge`);
+* a full page (task 29.11, `full`): with 4,090 annotations of another program on it, six marks are
+  added and every kind of seventh mark is refused with the store unchanged, a file of XFDF marks that
+  do not all fit is refused as a whole, the save succeeds, and another page still takes marks;
 * `noteGlyph`: the paths have one segment per `Core.Write.Annots.noteGlyph` segment.
 -/
 
@@ -88,8 +95,93 @@ def run : IO Nat := do
   let bytes ← IO.FS.readBinFile fixture
   match ← storeOf bytes with
   | .error e => check "create (needs `lake build worker`)" false e
-  | .ok h0 => try checks h0 finally close h0
+  | .ok h0 =>
+    let f ← try pure ((← checks h0) + (← shared h0) + (← edge h0)) finally close h0
+    match ← storeOf (Worker.foreignHost 4090) with
+    | .error e => return f + (← check "create for the full page" false e)
+    | .ok h0 => try return f + (← full h0) finally close h0
 where
+ /-- Two highlights on one text with a comment. -/
+ shared (h0 : Handle) : IO Nat := do
+  let mut f := 0
+  let q : FloatArray := ⟨#[38, 114, 210, 136]⟩
+  let .ok (h, a) := addHighlight h0 0 0 q | check "shared: first highlight" false
+  let .ok (h, b) := addHighlight h 0 1 q | check "shared: second highlight" false
+  let .ok (h, c) := addComment h b "shared" | check "shared: comment" false
+  f := f + (← check "shared: the first highlight's comment is the same note"
+    (match addComment h a "again" with | .ok (h', i) => i == c && h'.store.marks.size == 3 | _ => false))
+  -- Of each listed mark: its palette colour and whether it is a comment.
+  let listed (h : Handle) (id : USize) : List Float := match markOf h id with
+    | some m => let ns := (markNums h ∅ [] m).toList; [ns[2]?.getD 9, ns[7]?.getD 9]
+    | none => []
+  f := f + (← check "shared: the comment has the first highlight's colour" (listed h c == [0, 1]))
+  match ← saveBuild h ByteArray.empty date 0 with
+  | .error (_, e) => f := f + (← check "shared: save" false e)
+  | .ok (out, nums, _) =>
+    f := f + (← check "shared: three marks written, three in the file"
+      (nums.toList.take 2 == [3, 3]) (reprStr nums.toList))
+    match ← storeOf out with
+    | .error e => f := f + (← check "shared: reopen" false e)
+    | .ok h2 =>
+      let .ok (h3, _) := delete h2 a | do close h2; return ← check "shared: delete the first" false
+      f := f + (← check "shared: the comment stays, in the second highlight's colour"
+        (listed h2 c == [0, 1] && listed h3 c == [1, 1] && (markOf h3 a).isNone))
+      match ← saveBuild h3 ByteArray.empty date 0 with
+      | .error (_, e) => f := f + (← check "shared: save without the first" false e)
+      | .ok (_, nums, _) => f := f + (← check "shared: two marks are left"
+          ((nums.toList.drop 1).take 1 == [2]) (reprStr nums.toList))
+      f := f + (← check "shared: undo" (match undoRedo h3 1 with
+        | .ok (h, _) => listed h c == [0, 1] && !h.store.dirty | _ => false))
+      close h2
+  return f
+ /-- A note clicked near the lower right corner of the 300 × 200 page. -/
+ edge (h0 : Handle) : IO Nat := do
+  let .ok (h, n) := addNote h0 0 0 "corner" 0 ⟨#[298, 3]⟩ | check "edge: add" false
+  check "edge: the point is where the icon is"
+    ((markOf h n).any (·.kind.same (.note "corner" (.point ⟨286, 14⟩))) &&
+      iconOf h n == some ⟨286, 0, 300, 14⟩)
+ /-- A page of 4,090 annotations of another program. -/
+ full (h0 : Handle) : IO Nat := do
+  let mut f := 0
+  let why := "page 1 would hold 4097 annotations, more than the 4096 a PDF reader here looks at"
+  let refused (what : String) (r : EditResult) : IO Nat := match r with
+    | .ok _ => check s!"full: {what} is refused" false
+    | .error e => check s!"full: {what} is refused in words" (e == s!"not added: {why}") e
+  let q (i : Nat) : FloatArray := ⟨#[72, Float.ofNat (100 + 20 * i), 200, Float.ofNat (110 + 20 * i)]⟩
+  -- Six: a highlight with its comment (2), a point note, a text box, a drawing, a highlight.
+  let six : EditResult := do
+    let (h, a) ← addHighlight h0 0 0 (q 0)
+    let (h, _) ← addComment h a "comment"
+    let (h, _) ← addNote h 0 1 "note" 0 ⟨#[300, 500]⟩
+    let (h, _) ← addFreeText h 0 "text" 100 400 12 0
+    let (h, _) ← addInk h 0 ⟨#[10, 10, 50, 50]⟩ 2 100 0
+    addHighlight h 0 2 (q 1)
+  let .ok (h, last) := six
+    | check "full: six are added" false (match six with | .error e => e | _ => "")
+  f := f + (← refused "a highlight" (addHighlight h 0 0 (q 2)))
+  f := f + (← refused "a note" (addNote h 0 0 "n" 0 ⟨#[300, 600]⟩))
+  f := f + (← refused "a comment" (addComment h last "c"))
+  f := f + (← refused "a text box" (addFreeText h 0 "t" 100 300 12 0))
+  f := f + (← refused "a drawing" (addInk h 0 ⟨#[10, 10]⟩ 2 100 0))
+  f := f + (← check "full: page 2 takes a mark" ((addHighlight h 1 0 (q 0)).toOption.isSome))
+  f := f + (← check "full: a deletion makes room" (match delete h last with
+    | .ok (h, _) => (addNote h 0 0 "n" 0 ⟨#[300, 600]⟩).toOption.isSome
+    | .error _ => false))
+  match ← saveBuild h ByteArray.empty date 0 with
+  | .error (_, e) => f := f + (← check "full: the save succeeds with six" false e)
+  | .ok (_, nums, _) => f := f + (← check "full: the save succeeds with six"
+      (nums.toList.take 2 == [6, 6]) (reprStr nums.toList))
+  -- XFDF: the six marks fit once; nothing of a file of seven is taken; the marks already there are.
+  let .ok xml ← xfdfExport h "" date 0 | check "full: export" false
+  let count (r : Except String (Handle × FloatArray × Array String)) : List Float := match r with
+    | .ok (_, ns, _) => ns.toList.take 2
+    | .error _ => []
+  f := f + (← check "full: importing six marks" (count (xfdfImport h0 xml) == [6, 0]))
+  f := f + (← check "full: importing them again" (count (xfdfImport h xml) == [0, 6]))
+  let .ok (h1, _) := addHighlight h0 0 3 (q 5) | check "full: one highlight" false
+  f := f + (← check "full: a file that does not fit is refused as a whole"
+    (match xfdfImport h1 xml with | .error e => e == s!"nothing imported: {why}" | .ok _ => false))
+  return f
  /-- The checks on the fixture's store. -/
  checks (h0 : Handle) : IO Nat := do
   let mut f := 0

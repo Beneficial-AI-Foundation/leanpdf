@@ -270,6 +270,13 @@ def smoke (st : IO.Ref State) : IO Unit := do
       appendLine ((dir : System.FilePath) / "saving.txt") s!"FAIL no error: {e}"
       discard <| run ["destroy", "."]
     return
+  if s.smokeMode == "full" then
+    try smokeFull st dir
+    catch e =>
+      -- Appended, after the checks already written.
+      appendLine ((dir : System.FilePath) / "full.txt") s!"FAIL no error: {e}"
+      discard <| run ["destroy", "."]
+    return
   if s.smokeMode == "editors" || s.smokeMode == "editors-shot" then
     try
       if s.smokeMode == "editors" then smokeEditors st dir else smokeEditorsShot st dir
@@ -394,6 +401,8 @@ LEANPDF_VIEWER_SMOKE_MODE=opening: opening files through the document worker (ta
 =fallback: what a file does without a worker.
 LEANPDF_VIEWER_SMOKE_MODE=saving: saves and previews through the document worker, stalled ones too
 (task 29.10); =saving-deaf: the same with a checking worker that reads nothing.
+LEANPDF_VIEWER_SMOKE_MODE=full: a page with no room for another mark (task 29.11) and two
+highlights on one text with a comment (task 29.8d).
 LEANPDF_VIEWER_WORKER_EXE=FILE (smoke runs only): the worker executable, e.g. a missing one.
 LEANPDF_VIEWER_TEST_FALLBACK=1 (smoke runs only): the in-process fallback of viewer-dev.
 macOS: a smoke run stays in the background (never activated, windows transparent and off

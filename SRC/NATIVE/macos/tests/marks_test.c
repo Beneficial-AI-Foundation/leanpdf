@@ -241,6 +241,157 @@ static size_t certified_pdf(char *b, size_t cap) {
                                 "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n%zu\n%%%%EOF\n", x);
 }
 
+/* ---- tasks 29.8d and 29.11: two highlights on one text, a full page ---- */
+
+/* A one-page document whose page has `n` annotations of another program; the caller frees it. */
+static uint8_t *foreign_pdf(int n, size_t *len) {
+    size_t cap = 1024 + (size_t)n * 128, k = 0;
+    char *b = malloc(cap);
+    size_t *at = calloc((size_t)n + 4, sizeof *at);
+    if (!b || !at) exit(2);
+#define PUT(...) (k += (size_t)snprintf(b + k, cap - k, __VA_ARGS__))
+    PUT("%%PDF-1.7\n");
+    at[1] = k; PUT("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    at[2] = k; PUT("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+    at[3] = k; PUT("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [");
+    for (int i = 0; i < n; i++) PUT("%d 0 R ", i + 4);
+    PUT("] >>\nendobj\n");
+    for (int i = 0; i < n; i++) {
+        at[i + 4] = k;
+        PUT("%d 0 obj\n<< /Type /Annot /Subtype /Square /Rect [%d 10 %d 15] >>\nendobj\n", i + 4,
+            i % 500, i % 500 + 5);
+    }
+    size_t x = k;
+    PUT("xref\n0 %d\n0000000000 65535 f \n", n + 4);
+    for (int i = 1; i < n + 4; i++) PUT("%010zu 00000 n \n", at[i]);
+    PUT("trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%zu\n%%%%EOF\n", n + 4, x);
+#undef PUT
+    if (k >= cap) exit(2);
+    free(at);
+    *len = k;
+    return (uint8_t *)b;
+}
+
+/* Saves `m` as the app does and opens a store of the result (NULL: a check failed). */
+static leanpdf_marks *saved_store(leanpdf_marks *m, size_t written, size_t total, const char *what) {
+    char *err = NULL;
+    leanpdf_save_result r = {0};
+    int code = leanpdf_marks_save_build(m, NULL, 0, fixed_date, 0, &r, &err);
+    CHECK(code == LEANPDF_SAVE_OK && r.marks_written == written && r.marks_total == total,
+          "%s: %d %s, %zu written, %zu in the file", what, code, nz(err), r.marks_written, r.marks_total);
+    leanpdf_marks *n = code == LEANPDF_SAVE_OK ? leanpdf_marks_create(r.bytes, r.size, &err) : NULL;
+    CHECK(n != NULL, "%s: reopen: %s", what, nz(err));
+    leanpdf_free_save_result(&r);
+    free(err);
+    return n;
+}
+
+/* Whether note `id` is listed as a comment in colour `color`. */
+static int comment_in(leanpdf_marks *m, uint64_t id, int color) {
+    leanpdf_mark_list l = {0};
+    if (leanpdf_marks_list(m, 0, &l, NULL) != 0) return 0;
+    const leanpdf_mark *c = find(&l, id);
+    int ok = c && c->is_comment && c->color == color;
+    leanpdf_free_mark_list(&l);
+    return ok;
+}
+
+static void shared_comment(const uint8_t *plain, size_t plen) {
+    char *err = NULL;
+    leanpdf_marks *m = leanpdf_marks_create(plain, plen, &err);
+    CHECK(m != NULL, "shared: %s", nz(err));
+    leanpdf_box q = {100, 698, 166, 708};
+    uint64_t a = 0, b = 0, c = 0, again = 0;
+    CHECK(leanpdf_marks_add_highlight(m, 0, LEANPDF_COLOR_YELLOW, &q, 1, &a, &err) == 0 &&
+              leanpdf_marks_add_highlight(m, 0, LEANPDF_COLOR_GREEN, &q, 1, &b, &err) == 0 &&
+              leanpdf_marks_add_comment(m, b, "shared", &c, &err) == 0 &&
+              leanpdf_marks_add_comment(m, a, "x", &again, &err) == 0 && again == c,
+          "two highlights and their comment: %s", nz(err));
+    CHECK(comment_in(m, c, LEANPDF_COLOR_YELLOW), "the comment is the first highlight's");
+    leanpdf_marks *n = saved_store(m, 3, 3, "a save of two highlights with one comment");
+    leanpdf_marks_release(m);
+    if (!n) return;
+    CHECK(count_all(n) == 3 && comment_in(n, c, LEANPDF_COLOR_YELLOW), "reopened as it was");
+    CHECK(leanpdf_marks_delete(n, a, &err) == 0 && count_all(n) == 2 &&
+              comment_in(n, c, LEANPDF_COLOR_GREEN),
+          "the comment stays with the second highlight, in its colour");
+    CHECK(leanpdf_marks_undo(n, &err) == 0 && comment_in(n, c, LEANPDF_COLOR_YELLOW) &&
+              leanpdf_marks_redo(n, &err) == 0 && comment_in(n, c, LEANPDF_COLOR_GREEN),
+          "undo and redo");
+    m = saved_store(n, 2 + 1, 2, "a save without the first highlight");
+    leanpdf_marks_release(n);
+    if (!m) return;
+    CHECK(count_all(m) == 2 && comment_in(m, c, LEANPDF_COLOR_GREEN), "reopened with the second one");
+    CHECK(leanpdf_marks_delete(m, b, &err) == 0 && count_all(m) == 0, "the comment goes with the last one");
+    leanpdf_marks_release(m);
+}
+
+static void full_page(void) {
+    size_t len;
+    uint8_t *pdf = foreign_pdf(4090, &len);
+    char *err = NULL;
+    leanpdf_marks *m = leanpdf_marks_create(pdf, len, &err);
+    CHECK(m != NULL, "full page: %s", nz(err));
+    free(pdf);
+    if (!m) return;
+    leanpdf_box q[8];
+    for (int i = 0; i < 8; i++) q[i] = (leanpdf_box){100, 100 + 20 * i, 166, 110 + 20 * i};
+    /* A note clicked near the corner is where its icon is (29.8d); then five highlights. */
+    leanpdf_point corner = {608, 4};
+    uint64_t note = 0, last = 0;
+    CHECK(leanpdf_marks_add_note(m, 0, LEANPDF_COLOR_BLUE, "corner", LEANPDF_ANCHOR_POINT, &corner,
+                                 NULL, 0, &note, &err) == 0, "a note at the corner: %s", nz(err));
+    leanpdf_mark_list l = {0};
+    CHECK(leanpdf_marks_list(m, 0, &l, &err) == 0, "list");
+    const leanpdf_mark *mn = find(&l, note);
+    leanpdf_box at = {598, 0, 612, 14};
+    CHECK(mn && mn->has_point && mn->point.x == 598 && mn->point.y == 14 && same_box(mn->rect, at),
+          "the note's point is its icon's corner");
+    leanpdf_free_mark_list(&l);
+    for (int i = 0; i < 5; i++)
+        CHECK(leanpdf_marks_add_highlight(m, 0, LEANPDF_COLOR_YELLOW, &q[i], 1, &last, &err) == 0,
+              "mark %d of six: %s", i + 2, nz(err));
+    const char *why = "not added: page 1 would hold 4097 annotations, more than the 4096 a PDF reader "
+                      "here looks at";
+    leanpdf_marks_state before, after;
+    leanpdf_marks_get_state(m, &before);
+    leanpdf_point p[2] = {{300, 300}, {320, 320}};
+    for (int k = 0; k < 5; k++) {
+        const char *kinds[] = {"highlight", "note", "comment", "text box", "drawing"};
+        int rc = k == 0 ? leanpdf_marks_add_highlight(m, 0, LEANPDF_COLOR_RED, &q[6], 1, NULL, &err)
+               : k == 1 ? leanpdf_marks_add_note(m, 0, LEANPDF_COLOR_RED, "n", LEANPDF_ANCHOR_POINT, p,
+                                                 NULL, 0, NULL, &err)
+               : k == 2 ? leanpdf_marks_add_comment(m, last, "c", NULL, &err)
+               : k == 3 ? leanpdf_marks_add_free_text(m, 0, "t", 300, 300, 12, 0, NULL, &err)
+                        : leanpdf_marks_add_ink(m, 0, p, 2, 2, 100, 0, NULL, &err);
+        CHECK(rc == -1 && err && strcmp(err, why) == 0, "the seventh, a %s: %d \"%s\"", kinds[k], rc,
+              nz(err));
+        free(err); err = NULL;
+    }
+    const char *xfdf = "<xfdf><annots><text page='0' rect='300,300,314,314'/></annots></xfdf>";
+    leanpdf_xfdf_import im = {0};
+    CHECK(leanpdf_marks_xfdf_import(m, (const uint8_t *)xfdf, strlen(xfdf), &im, &err) == -1 && err &&
+              strncmp(err, "nothing imported: page 1 would hold 4097", 40) == 0,
+          "the import: %s", nz(err));
+    free(err); err = NULL;
+    leanpdf_marks_get_state(m, &after);
+    CHECK(before.mark_count == 6 && after.mark_count == 6 && before.undo_depth == after.undo_depth,
+          "a refused mark changes nothing");
+    leanpdf_marks *n = saved_store(m, 6, 6, "a save of the six");
+    if (n) {
+        CHECK(leanpdf_marks_add_highlight(n, 0, LEANPDF_COLOR_RED, &q[6], 1, NULL, &err) == -1,
+              "the reopened page is as full");
+        free(err); err = NULL;
+        CHECK(leanpdf_marks_delete(n, last, &err) == 0 &&
+                  leanpdf_marks_add_highlight(n, 0, LEANPDF_COLOR_RED, &q[6], 1, NULL, &err) == 0,
+              "a deletion makes room: %s", nz(err));
+        leanpdf_marks_release(saved_store(n, 2, 6, "a save after it"));
+        leanpdf_marks_release(n);
+    }
+    leanpdf_marks_release(m);
+    free(err);
+}
+
 static void async_saves(const uint8_t *plain, size_t plen, const uint8_t *aes, size_t alen,
                         const char *dir, const char *worker) {
     char path[4096], link[4096], deaf[4096];
@@ -1070,6 +1221,8 @@ int main(int argc, char **argv) {
           "garbage refused: %s", nz(err));
     free(err);
 
+    shared_comment(plain, plen);
+    full_page();
     async_saves(plain, plen, aes, alen, argv[4], argv[5]);
 
     free(plain); free(aes); free(rc4);

@@ -2,6 +2,7 @@ import Std.Data.HashSet
 import Tests.Fuzz.Common
 import Std.Data.TreeSet
 import LeanPdf.Shell.App.Save
+import LeanPdf.Shell.Worker.Serve
 
 /-!
 # Fuzz target `writer`: random marks on random goldens (Plan.md §4 S8/C7, §6 Phase 9, §7; tasks 13.7, 29.8b)
@@ -34,6 +35,9 @@ encrypted fixtures, `SRC/TEST/adversarial`) that open **strictly** and have a pa
   `Marks.settleIcons` documents, and may then be laid out elsewhere). A save refused with one
   of `build`'s own check failures (prefix, strict reopen, page list, read-back) is a violation, except on the hosts
   of `SRC/TEST/adversarial/save`, whose planted objects must be refused; other refusals (a certified document, a page out of range, a page over the annotation cap) are fine.
+  A save is refused for the annotation cap only when the viewers' check when a mark is added
+  (`Marks.Store.overCap` with the document facts, task 29.11) says the same, and a store with new
+  marks that this check refuses is not written.
 
 The size a budget scales with is the host document plus the marks (64 bytes per mark, 16 per
 point, plus their texts; the Core marks for `writeMarks`, the shell marks for `save`): writing
@@ -48,10 +52,9 @@ the others may pass the readers' cap.
 annotations than the readers look at (`Annot.maxAnnots`): the mark did not read back. Such a write
 must be refused, and one that is not is a violation.
 
-**Known** (`--findings` lifts the filter): W1, a store with two highlights on the same quads and a
-comment. Both highlights have the comment (`Store.commentOf`), Save writes a popup with the
-comment's id for each, and its own check refuses the file: "mark N is in the written file 2 times".
-Found by task 29.8b.
+W1 (two highlights on the same quads and a comment: Save wrote the comment into both and its own check
+refused the file), found by task 29.8b and fixed by 29.8d, was a known finding with a filter; the
+generator still makes such stores (`gStore`), and no refusal by a check of Save is accepted.
 
 That the indexed definitions behind Save (`normalize`, `edits`, `marksOf`, `verify`, the store
 queries, `Store.load`) equal their definitions by scans is proved (task 29.8a), so the old target's
@@ -62,7 +65,7 @@ namespace LeanPdf.Fuzz.Writer
 
 open LeanPdf LeanPdf.Fuzz LeanPdf.Core
 open LeanPdf.Core.Raster.Geom (Pt Box)
-open LeanPdf.Shell.App
+open LeanPdf.Shell LeanPdf.Shell.App
 open LeanPdf.Shell.App.Marks (Mark Color Store Kind Anchor)
 
 /-- Limits of the writer target (the defaults). -/
@@ -76,6 +79,8 @@ structure Host where
   bytes : ByteArray
   /-- The document (opened strictly). -/
   doc : Doc.Doc
+  /-- The annotations its pages hold beside ours, as the viewers know them. -/
+  others : Thunk Worker.Serve.Others
   /-- A file of `SRC/TEST/adversarial/save`: an object of the page tree or the catalog is planted as
   one of our annotations, so a save that is refused by the check after it is right (22.2). -/
   planted : Bool
@@ -86,7 +91,7 @@ def hostsOf (files : Array (System.FilePath × ByteArray)) : Array Host :=
     if !looksPdf b then none else
     match Api.openBytes b { allowRepair := false } with
     | .ok d => if d.doc.pages.size > 0 then some
-        ⟨p.fileName.getD "?", b, d.doc, (p.parent.bind (·.fileName)) == some "save"⟩ else none
+        ⟨p.fileName.getD "?", b, d.doc, .mk fun _ => .of (Worker.Serve.factsOf d), (p.parent.bind (·.fileName)) == some "save"⟩ else none
     | .error _ => none
 
 /-! ## Random values -/
@@ -191,7 +196,7 @@ def gStore (g : Rng) (s : Store) (n pages pts txt : Nat) : Store × Rng :=
     let c := match k with | .freeText .. | .ink .. => .yellow | _ => c
     let page := if bad then pages else p
     let s := (s.add page c k).1
-    -- in one store of twenty or so a highlight is there twice (W1)
+    -- in one store of twenty or so a highlight is there twice (W1 of 29.8b)
     let (twice, g) := g.oneIn (20 * n)
     let s := if twice then match k with
         | .highlight _ => (s.add page .green k).1
@@ -314,12 +319,28 @@ def checkFailures : List String :=
   ["internal", "does not reopen strictly", "would change the page list", "is missing after the write",
    "reads back differently", "is in the written file", "is still in the written file"]
 
+/-- Whether the viewers' check when a mark is added and the outcome of a save of `s` disagree on the
+annotation cap (see the module doc). `refusal`: the message of the save, `none` when it wrote. -/
+def capDisagrees (others : Worker.Serve.Others) (s : Store) (refusal : Option String) :
+    Option String :=
+  match refusal with
+  | some msg =>
+    if (msg.splitOn "annotations, more than the").length > 1 &&
+        (s.overCap others.on (s.slotsByPage.toList.map (·.1))).isNone then
+      some s!"the save is refused, the marks were not: {msg}"
+    else none
+  | none => (s.capCheck others.on (s.unsaved.map (·.id))).map (s!"written, but not addable: {·}")
+
 /-- One save: the property, and the written document with its store. As in the document worker
 (`Serve.saveBuildOf`, `factsOf`) the calls run on the document with a call window; without it
 `Save.build` decodes the containers of `objstm-redecode.pdf` again for every annotation. -/
-def saveOnce (orig : ByteArray) (doc : Doc.Doc) (s : Store) (date : String) (seed : ByteArray) :
-    Except String (Option (ByteArray × Doc.Doc × Store)) :=
-  match Save.build lim doc.withWindow s date seed with
+def saveOnce (orig : ByteArray) (doc : Doc.Doc) (others : Worker.Serve.Others) (s : Store)
+    (date : String) (seed : ByteArray) : Except String (Option (ByteArray × Api.Document × Store)) :=
+  let built := Save.build lim doc.withWindow s date seed
+  match capDisagrees others s (match built with | .error e => some e | .ok _ => none) with
+  | some why => .error s!"the annotation cap: {why}"
+  | none =>
+  match built with
   | .error msg =>
     if checkFailures.any (fun f => (msg.splitOn f).length > 1) then .error s!"save refused by its check: {msg}"
     else .ok none
@@ -336,26 +357,17 @@ def saveOnce (orig : ByteArray) (doc : Doc.Doc) (s : Store) (date : String) (see
           if facts.isComment m then r.erase m.id else r) icons
         match Save.checkOutput lim (Save.pageRefs doc) out s noteOnly (s.marks.toList.map (·.id)) [] with
         | .error why => .error s!"read-back: {why} ({got.length} marks read)"
-        | .ok _ => .ok (some (out, d.doc, Save.readStore d.doc.withWindow lim))
-
-/-- Whether two highlights of the store have the same comment: they lie on the same quads
-(finding W1, see the module doc). -/
-def sharesComment (s : Store) : Bool :=
-  let ix := s.commentIndex
-  let ids := s.marks.toList.filterMap fun m => (ix.commentOf m).map (·.id)
-  (Std.TreeSet.ofList ids : Std.TreeSet Nat).size < ids.length
+        | .ok _ => .ok (some (out, d, Save.readStore d.doc.withWindow lim))
 
 /-- The `save` entry (see the module doc). -/
-def runSave (findings : Bool) (h : Host) (s : Store) (g : Rng) (date : String) (seed : ByteArray) :
-    Outcome :=
-  match saveOnce h.bytes h.doc s date seed with
+def runSave (h : Host) (s : Store) (g : Rng) (date : String) (seed : ByteArray) : Outcome :=
+  match saveOnce h.bytes h.doc h.others.get s date seed with
   | .error why =>
     if h.planted && (why.splitOn "save refused by its check").length > 1 then ⟨1, none, none⟩
-    else if !findings && sharesComment s && (why.splitOn "is in the written file").length > 1 then
-      ⟨0, none, some s!"two highlights with one comment: {why}"⟩
     else ⟨0, some why, none⟩
   | .ok none => ⟨1, none, none⟩
-  | .ok (some (out, doc2, s2)) =>
+  | .ok (some (out, d2, s2)) =>
+    let doc2 := d2.doc
     if s2.dirty then ⟨0, some "the store read back has unsaved changes", none⟩
     else match Save.build lim doc2.withWindow s2 date seed with
     | .error why => ⟨0, some s!"unchanged save: {why}", none⟩
@@ -363,11 +375,8 @@ def runSave (findings : Bool) (h : Host) (s : Store) (g : Rng) (date : String) (
       if (n != 0 || out2 != out) && !s.marks.any (·.iconMoved) then ⟨0, some s!"an unchanged save writes {n} marks", none⟩
       else
         let (s3, _) := gEdits g s2 doc2.pages.size
-        match saveOnce out doc2 s3 date seed with
-        | .error why =>
-          if !findings && sharesComment s3 && (why.splitOn "is in the written file").length > 1 then
-            ⟨0, none, some s!"two highlights with one comment: second save: {why}"⟩
-          else ⟨0, some s!"second save: {why}", none⟩
+        match saveOnce out doc2 (.of (Worker.Serve.factsOf d2)) s3 date seed with
+        | .error why => ⟨0, some s!"second save: {why}", none⟩
         | .ok _ => ⟨0, none, none⟩
 
 /-- Long-input shapes (`--recipe`). -/
@@ -453,7 +462,7 @@ def genCase (cfg : Config) (hosts : Array Host) (old : Array Job) (g : Rng) : Ca
     let coreMarksSize := (j.core.map coreSize).sum
     let summary := s!"{j.desc}store {j.store.marks.size} marks; core {j.core.length} marks"
     let run (k : Nat) : Option Outcome :=
-      let r := if k == 0 then runWriteMarks j.host j.core seed else runSave cfg.findings j.host j.store ⟨g2⟩ date seed
+      let r := if k == 0 then runWriteMarks j.host j.core seed else runSave j.host j.store ⟨g2⟩ date seed
       some (if j.refuse && r.cls == 0 && r.violation.isNone then
         { r with violation := some "written, but the page holds more annotations than readers look at" }
       else r)
