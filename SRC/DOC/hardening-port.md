@@ -65,9 +65,18 @@ conflict settled by hand), superseded, dropped, or open. With `--strict` it fail
   text.
 * **Entries** are the rows of the table below: the old path, the hunk ids (or `*` for the hunks of
   the file that are not found and have no entry of their own), the state, the task row that
-  decided, and a reason. Superseded and dropped need a reason. A path may be `directory/**` with
+  decided, and a reason. Superseded, dropped and open need a reason; an open entry only says why the
+  hunk is still undecided, and the hunk goes on counting as open. A path may be `directory/**` with
   `*`. An entry with ids wins over `*`, a file over a directory. An unknown id, path or state is
   an error. An entry does not count while its file has conflict markers.
+
+* **What the states mean here.** Taken: the text is there as it was. Resolved: what the hunk brought is
+  there in another form, by the row named; the reason says where. Superseded: other work does the job,
+  by the row named. Dropped: it is not there, on purpose.
+* **Who recorded what.** Rows 29.4a, 29.4b, 29.4d and 29.5 recorded their hunks when they landed. The
+  hunks of 29.3 and 29.6 to 29.27 were gone through afterwards, by row 29.28, against the tree of
+  `0817635`: an entry names the row that did the work, not the one that wrote the entry. A name of today in
+  backquotes in such a reason was searched in the tree.
 
 When a row lands, freeze what it took, because later edits to the same lines would make the hunks
 open again, and then record the rest:
@@ -79,6 +88,18 @@ open again, and then record the rest:
 <!-- port13:account:begin -->
 | Old path | Hunks | State | Row | Reason |
 |---|---|---|---|---|
+| `.github/workflows/ci.yml` | 3aceb69cb9 | resolved | 29.14 | Job `asserts` |
+| `.github/workflows/ci.yml` | e8095bca37 e106299a2d | resolved | 29.15 | Job `sanitizers`, on Linux and macOS |
+| `.github/workflows/ci.yml` | d20c8aaa39 74a2b5b29e | resolved | 29.16 | Steps `Fuzz smoke` and `Fuzz long inputs`; `nightly.yml` and `fuzz.yml` run longer |
+| `.github/workflows/ci.yml` | 7828e354e8 | resolved | 29.17 | Step `Generated C has no big literals in hot code` |
+| `.github/workflows/ci.yml` | 7586e8ff0d | resolved | 29.9 | `viewer-dev` is built |
+| `.github/workflows/ci.yml` | d951f965cf | superseded | 18.5 | `check-hygiene.sh` runs the self-test in its own step |
+| `.github/workflows/ci.yml` | dde3e9b080 | superseded | 29.12b | The block `waiting` of the self-test, which the job runs, opens and saves with stalled workers and bounds the longest block of the main thread; `macos-smoke.sh` itself runs in no workflow, as before this phase |
+| `Plan.md` | 2a1a40738e | dropped | 29.28 | The next steps of December; `progress.md` has those of today |
+| `Plan.md` | 5becb8b524 6e30db3601 95125fce0d e4708bf91a 80975f2f1c 9fdb6449a3 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
+| `Plan.md` | e7fced9296 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635`. It also holds the plan of Phase 14, which is out of scope (D31) and lives on its own branch |
+| `Plan.md` | ea3de64922 | open | 29.26 | Waits for 29.26 or a person: the design of printing (Phase 15, deferred by the human on 2026-11-28) and the later work on signatures stand in no document of today |
+| `README.md` | 333b2d1953 34ab7ace37 36f0d4a5e5 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
 | `SafePdf.lean` | f944f11f67 0ef1f72d25 | resolved | 29.4a | DictIndex imported in the CODE umbrella; the Spec imports are in LeanPdfProof.lean |
 | `SafePdf/Api.lean` | 163f4863ff f6e426e258 5dc863a34b | resolved | 29.4a | texts of both sides merged |
 | `SafePdf/Api.lean` | 27eddf5653 87ceba629a 3f0f47545e 20a25be8e4 c5157c07cb 989cdfaa56 ccdc1d1210 7133ce5dc2 654460cbbc 5ee095e831 5b4adbf4e4 5bf770c703 9ec4bf7c94 4cd058fa5b e7f644d60f c693569a05 dab7b7f1a6 0a0a28685c a4f50ce661 905a04266a dc9debd67a 731b3313fe d2abecc43d b52486c23a 6c6ef802cf 72107674c9 | taken | 29.4a |  |
@@ -99,7 +120,8 @@ open again, and then record the rest:
 | `SafePdf/Core/Error.lean` | 7f7cab475f | taken | 29.4a |  |
 | `SafePdf/Core/Filter/Flate.lean` | 4065375545 08a57cf06d 525897bfc6 f570f8519f b76426e72a | taken | 29.4a |  |
 | `SafePdf/Core/Font/CMap.lean` | 7c528d4a23 94ed862a96 233de711c9 268b4f128c ea74788f71 9308d1f531 5ea05a559c 1e2f5ff4c1 7759cfbe7b 4433a4c015 6edf1bf0a3 28462c241d 5fa16677f1 63056fa92d 4e371c1af3 76249bb0c0 6687edb049 43c3d98556 6450df2415 ef3b7849f1 36259dbb2c 4e868a4422 35fdcee9c1 98629d3eba 0c63008a2b 9109313a3b 0d60bfd73c | taken | 29.4a |  |
-| `SafePdf/Core/Lex.lean` | 22ea17b405 52548312a1 7a24c1b3e0 c6d732ed87 2af4f53758 73982bdf65 ce02606a82 d9333af548 7037454101 7b7dc193f8 db719052cb 5b5e86c977 02642a0436 4665b4c428 facb20da8c 94cf1579da cca2c15a33 d06aba6dfb 76f95e58fa | taken | 29.4a |  |
+| `SafePdf/Core/Lex.lean` | facb20da8c | resolved | 29.4a | Taken, then changed by the same row: a name is counted once decoded (`nameAtLeast`; Decisions, 29.4a) |
+| `SafePdf/Core/Lex.lean` | 22ea17b405 52548312a1 7a24c1b3e0 c6d732ed87 2af4f53758 73982bdf65 ce02606a82 d9333af548 7037454101 7b7dc193f8 db719052cb 5b5e86c977 02642a0436 4665b4c428 94cf1579da cca2c15a33 d06aba6dfb 76f95e58fa | taken | 29.4a |  |
 | `SafePdf/Core/Limits.lean` | 60f6de2ce7 | resolved | 29.4a | texts of both sides merged |
 | `SafePdf/Core/Limits.lean` | b46b07146d 7d8fa9ca0b | taken | 29.4a |  |
 | `SafePdf/Core/ObjParse.lean` | 22127baab9 1496b233cd 611ce7a398 40232183ab 56dddd3e2e 6b19ae7427 7dae2005d4 522cb557cc c660da65c1 40bf62df6a d256a04026 66d4e50ad4 c92ac9504a e7b11e9a4c 1740dac027 9e6b04f0da 868a208b7e ec5cb6e7a6 792d045ae7 1001779193 4e56ea8bd6 | taken | 29.4a |  |
@@ -130,24 +152,100 @@ open again, and then record the rest:
 | `SafePdf/Core/Xref/ObjStm.lean` | 954f37eae1 818f9ba65c aa215947c7 24db14cc75 d44f4f87a7 c0786c6b60 d486f82967 07dfc90217 88e11a760f 8dc4bd32c7 ae005a807d fca88d9086 3308ceb680 5ce417ed92 549cb406f4 cf39d03ef2 760743412d 3997349d70 a0e868c54c 95e3458d87 | taken | 29.4a |  |
 | `SafePdf/Core/Xref/ObjStmDecode.lean` | 8ffb5db1c1 034214eb94 | taken | 29.4a |  |
 | `SafePdf/Repair.lean` | 1298361f79 90b7f28ff5 95edf56b09 411736b70a 6e84200ed1 cada110077 ee45df9788 892efca2cd 6497352636 bfb1ca53d4 1facaa7a45 da9b613e91 835c18b74f 1181dc2432 c8a0460199 2d7edeb728 5368525607 42d72c2a01 3cd14f14bf 2297f926ff b9bbe44dcd cec5a26b06 | taken | 29.4a |  |
+| `SafePdf/Shell/App/Fallback.lean` | 94ae4a61d7 | resolved | 29.9 | The record `Fallback.Ops`, whose only value is `InProcess.ops`; also `region` and `fonts` |
+| `SafePdf/Shell/App/Links.lean` | 2c34f73b97 74a3146397 befc29183a e6c59cb811 | open | 29.28 | NOT IN THE TREE: `Links.pageLinks`, which the worker answers `viewLinks` with, still looks up every link by a walk of the whole name tree; `Api.pageLinks` has the cache (`Nav.targetOfC`). Measured 2026-12-24: 4,096 links 6.7 s, 8,192 links (1.1 MB) 27 s, `Api.pageLinks` 0.02 s |
+| `SafePdf/Shell/App/Links.lean` | 95ac66134f 67302cc74c | resolved | 29.23 | `Links.labels` by `Nav.pageLabels` in one sweep, proved equal (`labels_eq_spec`) |
+| `SafePdf/Shell/App/Marks.lean` | ebadc0d1e8 | resolved | 29.11 | The check when a mark is added is `Save.Room.check` (`Save.Room.problems` counts with the plan of the save itself); messages in `Save.lean` |
+| `SafePdf/Shell/App/Marks.lean` | f33d81de7c e4213d8bd6 7aec4c192e 194e494cf9 0ae80b979b f3b28fde12 59b616b336 66c108fb18 8e2f42e8af 29b4a566f4 ed45dfeae7 c8cc4cc153 778526f53d eb0b5ca3ef | resolved | 29.8a | Ordered sets and maps with the scans kept as `loadSpec`, `unsavedSpec`, `changedSavedSpec`, `deletedSavedSpec`, `dirtySpec`, `isCommentSpec`, each proved equal |
+| `SafePdf/Shell/App/Marks.lean` | f1850c2c22 | superseded | 29.8a | The guards that compared both definitions on made-up stores; the equality is proved now (`Store.unsaved_eq_spec`, `Store.changedSaved_eq_spec`, `Store.deletedSaved_eq_spec`, `Store.dirty_eq_spec`, `Store.isComment_eq_spec`, `Store.load_eq_spec`, `Store.restoreAll_eq`) |
+| `SafePdf/Shell/App/Save.lean` | da483a6cf3 a87e179410 | resolved | 29.10 | `Save.seedApp` takes whether the document is encrypted from the facts; `seedFor` stays for the tests |
+| `SafePdf/Shell/App/Save.lean` | 9810ad4f90 | resolved | 29.11 | The add is refused when the mark is made (`Room.check`), the writer refuses again with `Write.Annots.capText` |
+| `SafePdf/Shell/App/Save.lean` | 106dfb4af0 7c417d1a8c 133b3b9e56 | resolved | 29.7b | The window is made by the callers and passed as an argument: `Serve.factsOf` and the save requests use `withWindow`, `checkOutput` too |
+| `SafePdf/Shell/App/Save.lean` | 388a67e949 e5a0bb4ebb | resolved | 29.7b | `buildPlan` and `checkOutput`; `build_eq_spec`: together the old `build` |
+| `SafePdf/Shell/App/Save.lean` | 3970c196dc 03154a1b7c 558cf011a0 19422c4629 e9638bd2b9 530fffd29a 112c644b6d 7ab325c6d1 fc435b4682 f333ac99b7 cfacbbac4f a7d148b43c c91dcbb49c | resolved | 29.8a | `edits`, `normalize`, `marksOf` and `verify` look marks up in ordered indexes (`gotIndex`, `kindKey`, `Store.commentIndex`); the scans are kept as `editsSpec`, `normalizeSpec`, `marksOfSpec`, `verifySpec` |
+| `SafePdf/Shell/App/Save.lean` | a72345eff0 | superseded | 29.8a | The guards that compared both definitions; the equality is proved now (`normalize_eq_spec`, `edits_eq_spec`, `marksOf_eq_spec`, `verify_eq_spec`) |
 | `SafePdf/Shell/App/Save.lean` | e2e24e4d01 47593f5e43 09285cbd2d 35692984f9 e7d482012a 62067f880c | taken | 29.4a |  |
+| `SafePdf/Shell/App/Select.lean` | 48a4200c75 | resolved | 29.4d | `Select.normChars` no longer copies its array; probe `search-normalize` |
 | `SafePdf/Shell/App/Select.lean` | 27ab9b2193 | taken | 29.4a |  |
+| `SafePdf/Shell/App/Smoke/Editors.lean` | 74edf827e9 75809633d9 8de7a1db65 f4eeb8e60f | superseded | 29.15 | Diagnostics for 13.c5 and 13.c7; the step waits for all renders (`settle`), and the hooks of the sanitizer build log a worker that does not answer |
+| `SafePdf/Shell/App/Smoke/Main.lean` | e5d05c724a | resolved | 29.10 | `handleBusy` puts a smoke step off |
+| `SafePdf/Shell/App/Smoke/Main.lean` | dbe90f9ba5 4a426a1c19 ce2f823bba | resolved | 29.9 | Modes `opening`, `fallback` and `saving`; `LEANPDF_VIEWER_TEST_FALLBACK` |
+| `SafePdf/Shell/App/Smoke/Main.lean` | 1e3b13bb5b f80d2378ac 1509aac3e3 2eab425f60 | superseded | 29.15 | The stack of a worker that does not answer is logged by hooks in the sanitizer build (`sanitize-hooks.c`), not by a signal from the viewer; `LEANPDF_VIEWER_WORKER_EXE` is there (29.9) |
+| `SafePdf/Shell/App/Smoke/Modes.lean` | ddd9b6ed73 5a6f0aab1e e3772bbf11 4cd5732675 a142aa9ce0 57d9ce462f d5fac21283 | resolved | 29.9 | `smokeDoc` parses the document for the comparison |
+| `SafePdf/Shell/App/Smoke/Modes.lean` | dfd6a433a9 | resolved | 29.9 | `smokeOpening`, `smokeFallback`, and `smokeSaving` of 29.10; the page over the cap is `smokeFull` (29.11) |
+| `SafePdf/Shell/App/Smoke/Modes.lean` | e3b15551be f0e067c607 | superseded | 29.15 | The time limits are scaled in the script (`LEANPDF_TIME_SCALE` in `viewer-smoke.sh`), not in the driver |
+| `SafePdf/Shell/App/Smoke/Panels.lean` | 2d04567b70 | open | 29.28 | NOT IN THE TREE: the smoke step `saved-undo` still asks `s2.view.isNone`, which is always true since 29.10 moved the preview to `State.preview`; so nothing checks that undoing the change of a saved mark ends the preview. The branch asks `State.previewing` |
+| `SafePdf/Shell/App/Smoke/Panels.lean` | 9261eb4d1a | resolved | 29.10 | The step `hit-later` waits for the later redraw and reads the status again |
+| `SafePdf/Shell/App/Smoke/Save.lean` | eba8b1c369 | resolved | 29.9 | `smokeDoc` in `Basic.lean` |
+| `SafePdf/Shell/App/Viewer.lean` | 7358e4f0eb ea78712a54 | dropped | 29.10 | White space only |
+| `SafePdf/Shell/App/Viewer.lean` | 13aa8c5187 49e62f5524 9d4178d598 34befa64f9 16ec723bdf 1318f5aec4 a3f61fea8f de7d0410ca 42d0d80463 564860476f 5fde5bc385 e03564e59d b8247ad713 23c2732260 11e035e4eb 2398b81d73 22f03ad893 2417ae1461 f3efde63a8 bf849684a7 | resolved | 29.10 | Save through the workers: `buildSave`, `strictCheckFresh`, `awaitUi`, `outcomeOf`, `saveTo`, `overwriteInto`; `State.busy` with `busyEvents` and `handleBusy`; XFDF takes the page boxes from `Opened.pageBox` |
+| `SafePdf/Shell/App/Viewer.lean` | bc69d2c00b 8dd933b322 1ab5cd9d90 fdb09337f5 252b49e74a 44ce209923 54d935f262 c7eecad1c7 0a816ac729 b37b5a8cee a16e5aa938 | resolved | 29.10 | Previews in a second session: `previewSession`, `State.sessionOf`, `PreviewAsk`, `updatePreview`, `checkPreview`, `applyPreview` |
+| `SafePdf/Shell/App/Viewer.lean` | f19030cf5e b9f0d9685c 626f2ef6f8 aa11d3a6d1 180e9bba0a 617a1046ed ff79c1cff6 960a9c00ff fbf660b3be a730ebfbae | resolved | 29.10 | `State.findNote`, `findStatusText`, `setFindStatus` |
+| `SafePdf/Shell/App/Viewer.lean` | 2f19b25b55 21f7cd67c3 2da8f0eae1 51d411e05e 61642f99d4 318329e5f0 | resolved | 29.11 | `Opened.capCheck` before every kind of mark and an import, by `Save.Room.check` over the facts of the worker (29.11a: also changed texts and deletions) |
+| `SafePdf/Shell/App/Viewer.lean` | fed735590c | resolved | 29.11 | `drawnMarks` uses `Store.savedSet` (29.8a); the cap check is `Opened.capCheck` over `Serve.roomOf` |
+| `SafePdf/Shell/App/Viewer.lean` | d2abc33a62 0d86c89736 e3f7490cfb 2bd2fdfb91 524db0b58e b960f8cef8 717e0b5007 | resolved | 29.6 | For pages and tiles: `incompleteOfReply`, `State.notePartial`, `partialText`, `partialNote`, `partialStatus` |
+| `SafePdf/Shell/App/Viewer.lean` | 42de703be3 ce4460232f bfc6da9eee 1b98b7370d | resolved | 29.8a | `drawMarks` asks `Store.markFacts` once for a page; the lookup is proved (`Store.markFacts_isComment`) |
+| `SafePdf/Shell/App/Viewer.lean` | e04a700c81 b9ed8de4e7 fee7fc03d2 6fc4c2c01d e2539060ef 6d123ed214 5b66bdc522 581fc93916 65a7163f01 87ffbe9bbe 19d31ce964 d1e305e24a f22cd86cc5 b9524d511e 3fb761194f 4713c12d1e e4aace8f29 677566535d 73adfd575d 285c7d929d 6ee948ff83 8e9019f344 537d8c3ecd cebdcb2ca4 3c2992ee0d 5c9d098d7f 865053a450 3d94230ce0 6b0d79425a 6c68fdd5c3 c5e18cb168 6d30706feb 8cc1e306f6 17a6e1cba4 220346e764 0f5b05de49 d3bcb08650 2bf7b24bd0 0884479ba9 d77f33f3a7 | resolved | 29.9 | Written again on the viewer of main: `Opened`, `PendingOpen`, `openWith`, `checkOpen`, `finishOpen`, `applyOutline`, `openFailure`, `attAsk`, `State.here` (only `viewer-dev`), `startWorker` without a fallback in the release |
+| `SafePdf/Shell/App/Viewer.lean` | fe64fc2572 | superseded | 29.6 | `State.partialKeys` holds the keys still cached or shown instead of the newest 256, which could lose the message (Decisions, 29.6) |
+| `SafePdf/Shell/App/Viewer.lean` | ee2ac5f1fd | taken | 29.10 |  |
+| `SafePdf/Shell/App/Viewer.lean` | af5b524460 | taken | 29.9 |  |
+| `SafePdf/Shell/App/Xfdf.lean` | 3494443038 e80bc7e97c b9060855ee 63ba1a1952 | resolved | 29.8b | `Xfdf.exportRect`, with the icons of the layout; `exportRect_point` |
+| `SafePdf/Shell/App/Xfdf.lean` | 59dc17e13d | resolved | 29.8b | Suite `xfdf`, notes at the page edge; since 29.8d the point is placed in the page (`Marks.placedPoint`) |
+| `SafePdf/Shell/App/Xfdf.lean` | cc986a8c28 406c2d657b 5360de6142 3894c568a4 50032ad962 e4184ae0e5 | resolved | 29.8b | `contentKey`, `MarkIndex`, `Importing`, `Store.commentIndex`; the scans are kept as `importItemsSpec` and `toXfdfSpec` |
+| `SafePdf/Shell/App/Xfdf.lean` | b34f2eea0d | superseded | 29.8b | The guards that compared both definitions; the equality is proved now (`importItems_eq_spec`, `toXfdf_eq_spec`) |
+| `SafePdf/Shell/Effect.lean` | 4a19a0abff 77b0b24e6c 13f6d034eb 43ad1bb9b2 | superseded | 29.15 | No operation for a signal to a late worker: the hooks of the sanitizer build log its stack (`sanitize-hooks.c`; `sanitizers.md` says what was not carried over) |
+| `SafePdf/Shell/Ffi/Sidebar.lean` | 4c92129d64 7a8dce7d0b | resolved | 29.12a | The size of a thumbnail comes from the facts read at open |
+| `SafePdf/Shell/Ffi/V2.lean` | 03eaf3a92f d03d298830 fd198b5821 f44240d0e0 cb057b3112 fb023bae3a 2d6b400c9c 39b4cd7aec 16700f88e0 0d5ccdb731 cb9d2a2556 69cd373f85 5e42a0586f 192baf912c 4675d7fbbd e0e2b2f3fc 68296eec41 842f0d38c8 ea51b29afc ce51560d49 89ccb5956f 6ca0c3e309 aa4dffce53 fe120867dd e6a9f755e6 413c9346c4 b5a82f62b8 79cc3a71a3 9487cfd6a3 ea3e3bd700 61e9a1f87f e98b8d203b e3f12d286b f296eeb935 7932a140c5 1dfe7dff4c d2a22b76d1 101bfb7420 | resolved | 29.12a | `Ffi/Open.lean`: `openBytes`, `openFile`, `PageOut`, `replyText`, with an open that can be given up (`Opening`); `testRender` opens the bytes itself |
+| `SafePdf/Shell/Ffi/V2.lean` | 96c076b5a0 8169408429 3c6e7d2f4b f7fb113f41 62d882f3b6 c99f828900 | resolved | 29.12a | `stallOn` beside `stallMs` in `Ffi/Open.lean`; no setting for a zero allowance: `test_partial` uses a page of 1,400 fills |
+| `SafePdf/Shell/Ffi/V2.lean` | 407f84d86c 3b9cfbcf84 3490927c7b fc98663b28 511825236f | resolved | 29.6 | `partial` in `leanpdf_c_deliver` and `leanpdf_image`, for pages and windows |
+| `SafePdf/Shell/FfiMarks.lean` | 20e22259c6 92096a0fde 6bb7c318c0 75ab5515c9 d1f9c4d14d 4cc1ac0a20 77b7d5c5c0 c66b61ef07 2ce43ea812 | resolved | 29.11 | `checked` over `Save.Room.check`; an import with a page over the cap imports nothing |
+| `SafePdf/Shell/FfiMarks.lean` | a7a3ebd464 83f1306698 354268f996 a196b7353b ce9313ee77 7edc3e58ca 8cc0fcf821 0cb3fe58d1 7464f9ef9b d321f8419d 5ca669099f 6797f8f5b3 6e99c05e55 b9f780127d c14ec563de aa84991936 ba64ccdac5 90029df57b 0b4e069ced 1773deeeb0 aac458c784 de7c756eab b4181d84ad 9b8bdd38c5 | resolved | 29.12a | `Source` holds the bytes, the session and the facts; the save is `saveBuild` and then the check in a fresh worker, `preview` asks the worker |
+| `SafePdf/Shell/FfiMarks.lean` | b6c961bf96 a09e9b7ec6 8a1dbee9d9 95d5ba3c31 dc903a33b2 | resolved | 29.8a | `markNumsOf` over `Store.markFacts`, asked once for the list |
+| `SafePdf/Shell/Run.lean` | b33a268ae2 01fddd7807 d91656d933 | dropped | 29.15 | `WorkerProc` only moved up, for the operation that was not carried over; it is where main has it |
+| `SafePdf/Shell/Run.lean` | 902b801825 ec4fb03012 | superseded | 29.15 | No operation for a signal to a late worker: see `Effect.lean` |
+| `SafePdf/Shell/Run/Read.lean` | 95dc0946de | dropped | 29.13 | `capscan.lean` stays a file of its own (D31 (5)), so the comment stays right |
 | `SafePdf/Shell/Views/Common.lean` | e91f583ce1 | taken | 29.4a |  |
 | `SafePdf/Shell/Views/Objects.lean` | 4799dcb25e d3fc520e75 9179ea3253 f1e2286126 c308a2bd6d dae4122f95 04eb9d51a0 14ce8d7290 5d92097eeb 1bf001634f 9cdf86525e 3dd8277603 6166bddf35 4f7001c1e1 1e3b96cf3a b320e92812 42ac181455 | taken | 29.4a |  |
 | `SafePdf/Shell/Views/Svg.lean` | 80398ee78a | taken | 29.4a |  |
 | `SafePdf/Shell/Views/Xref.lean` | ea71afd3f8 ee78db002b 9f59361097 7493e8ae06 7c3adb6fa6 07e1727e1e a8c2255cbb 70f2034dc5 d496197ec6 a01382fa84 0903cff56b 83682aa392 dd983ff8ba | taken | 29.4a |  |
+| `SafePdf/Shell/Worker/Client.lean` | 1092b3d8e1 | open | 29.28 | Text only: the comment of `Client.kill` still says SIGTERM; the kill is SIGKILL, as the top of the file says |
+| `SafePdf/Shell/Worker/Client.lean` | 01da2f1242 | resolved | 29.10 | The comment at the top names SIGKILL |
+| `SafePdf/Shell/Worker/Client.lean` | 6b14cc68bc 9bccef9927 9bd10d5e6f 567ccabbc1 b0bcbd1c89 | resolved | 29.12a | `Session.openIn`, `Session.gone`, `superseded`: an open is given up when the document changes |
+| `SafePdf/Shell/Worker/Client.lean` | bbb1354157 cac4f36c21 | resolved | 29.7a | `LEANPDF_WORKER_TEST_STALL_ON` becomes `--test-stall-on` |
+| `SafePdf/Shell/Worker/Client.lean` | 0356c35b9a 5e2b6aa74c | resolved | 29.7b | `strictCheckFresh`, `checkReply`, `ClientError.text`; the shells send `saveBuild` themselves |
+| `SafePdf/Shell/Worker/Client.lean` | 9a9f64a4fb 6008c0c6b5 316d6c3efa 17dec33659 78fe95580a | superseded | 29.12a | `Client.within` with a reason to stop; the time also covers the writing of the request |
+| `SafePdf/Shell/Worker/Client.lean` | 9a2801383f | superseded | 29.15 | `describeRequest`, `/proc` and SIGABRT before the kill were diagnostics for 13.c7; the hooks of the sanitizer build log the stack instead, and `sanitizers.md` names what was left out |
+| `SafePdf/Shell/Worker/ClientApp.lean` | bb1e091f3c | resolved | 29.10 | `ClientApp.strictCheckFresh`; `Viewer.buildSave` sends `saveBuild` |
+| `SafePdf/Shell/Worker/ClientApp.lean` | 6ca348b8f5 2a90b43224 9e381bda00 09e4404db0 2337818e98 | resolved | 29.7a | `stallOn`, `Session.setStallOn` |
+| `SafePdf/Shell/Worker/ClientApp.lean` | 245004ddf8 9825756148 4a6d7dcf03 5289e83a26 da6b16704b 1cf901189f | resolved | 29.9 | `Session.openIn`, `Session.gone`, `superseded`: an open is given up when the document changes |
+| `SafePdf/Shell/Worker/ClientApp.lean` | d7dfd4eb8f 612a4edfa8 f2e07eebd9 d2c8261392 aff309666d be5ddcfe75 | superseded | 29.10 | `Client.watch` stops a late worker, the writing of the request included; the signal and the description of 13.c7 were not carried over (29.15) |
+| `SafePdf/Shell/Worker/Protocol.lean` | f01ad3f8f2 ff6e7da5e7 cf28666124 5a1d89ce61 | resolved | 29.6 | `image` with `complete`, `image_roundtrip`, `image_frame_roundtrip` |
+| `SafePdf/Shell/Worker/Protocol.lean` | eda0b72c26 d5ced00a4e | resolved | 29.7a | The same codecs with the fields of main (icons, `SavedMark`, `StoreFacts`, fonts); the marks are `storeFacts`, not a second list |
+| `SafePdf/Shell/Worker/Protocol.lean` | faae9d067a e0d57b8e1b | resolved | 29.7a | `maxDecimalScale` is 255 instead of 65,536 (Decisions, 29.7a) |
+| `SafePdf/Shell/Worker/Protocol.lean` | 02f55c90ab | resolved | 29.7b | Every theorem has its counterpart, by 29.7a and 29.7b; `saveUpdate_fits` speaks of `PlanFacts`, so the bounds for lists of ids fell away |
+| `SafePdf/Shell/Worker/Protocol.lean` | c848017ab7 42ecf47397 f8e10551cb 7cf3a0fee8 9ee52672d3 d1cf4820b0 716efe3b88 09ae5c0a71 8ae699bd48 4b9e12f872 54331fd58f bccec342ca a9d11d3d3d cf0c8acd3f | resolved | 29.7b | Request tags 13 to 17 (D31 (4)); 11 and 12 are those of main |
+| `SafePdf/Shell/Worker/Protocol.lean` | f492d47308 | resolved | 29.7b | The guards on samples of today (`sampleFacts`, `samplePlan`, `sampleSaveRequests`, `sampleSaveResponses`) |
 | `SafePdf/Shell/Worker/Protocol.lean` | e50c7254b7 63aecf5f57 9f4172a015 c0cdbece76 | taken | 29.4a |  |
+| `SafePdf/Shell/Worker/Serve.lean` | 7b321e54d8 | resolved | 29.6 | For pages and windows (`regionResponse`) |
+| `SafePdf/Shell/Worker/Serve.lean` | 92e8562ce6 80f789d24f | resolved | 29.7a | `State.stallOn` |
+| `SafePdf/Shell/Worker/Serve.lean` | deb2b3d576 | resolved | 29.7a | Facts and attachments; the saving part by 29.7b |
+| `SafePdf/Shell/Worker/Serve.lean` | 9f05dcc5fc d336f33fd6 8f07dd8f1c cbddf76e65 | resolved | 29.7b | `answerDocB`, `answerDoc`, `answer`; `answer_strictCheck`, `answer_save` |
+| `SafePdf/Shell/Worker/Serve.lean` | bb6303b34d | resolved | 29.7b | Facts by 29.7a (`factsOf`, `attachmentOf_size`, `editCount_add`, `capStep_add`), saving by 29.7b (`saveBuildOf`, `strictCheckOf`, `previewOf_update`, `previewOf_none`); `saveThrough_eq` says what `saveBuildOf_update`, `saveBuildOf_error` and `strictCheckOf_eq` said in three parts |
+| `SafePdf/Shell/Worker/Startup.lean` | f8d1463f87 e00ef56472 | resolved | 29.7a | The flag is a field of `StartConfig`, checked against `stallNames` |
+| `SafePdf/Shell/Worker/TestHooks.lean` | 94efcce65e 8fcb06fc9c | resolved | 29.7a | `stalls`, `reqName`; an unknown name ends the worker |
 | `SafePdf/Spec/Content.lean` | 3aa8a63441 07483b5053 ca25d53d19 47fbd55fc5 77286e18f8 | resolved | 29.4a | applied in MODELS/Content.lean, where 19.3a moved the block |
 | `SafePdf/Spec/ContentTokenize.lean` | 011127102c | taken | 29.4a |  |
 | `SafePdf/Spec/Doc.lean` | 9306f24b53 053c6b5d47 93bcfae7eb ca325a021b 22c056816e 7c319ca36e 1cadd80107 3bb6ab1fac 2dbab7b9a2 988b6aafa5 6e766964fd 15ca636f69 9d7b579b3e | taken | 29.4a |  |
 | `SafePdf/Spec/FixedFast.lean` | 8075f1af23 | taken | 29.4a |  |
 | `SafePdf/Spec/Lex.lean` | 37216fd1f6 a1b13357d5 edcd880ee9 4df2c2d9e8 0de7c99576 fa7b4ae156 d445b83eee 2fade1f6d2 0cdf2de25c 1260088c82 | resolved | 29.4a | applied in MODELS/Lex.lean, where 19.3a moved the block |
 | `SafePdf/Spec/Lex.lean` | c4c513296f 0a01e81d8f 000cb240a9 159775bdc5 5f96673dad | taken | 29.4a |  |
-| `SafePdf/Spec/LexEquiv.lean` | 6e5f6f905e cd9083043d 90d2709020 9984e64bfa b1815ebe68 b55e1fadd9 c5e7e092f3 65d1127429 | taken | 29.4a |  |
+| `SafePdf/Spec/LexEquiv.lean` | cd9083043d | resolved | 29.4a | As `Core/Lex.lean`: names counted once decoded (`nameAtLeast`) |
+| `SafePdf/Spec/LexEquiv.lean` | 6e5f6f905e 90d2709020 9984e64bfa b1815ebe68 b55e1fadd9 c5e7e092f3 65d1127429 | taken | 29.4a |  |
 | `SafePdf/Spec/ObjEquiv.lean` | ad9e6c4e00 6cc4f0f494 caa0e29f67 244e71f8d8 70d1999e4d b24f51b698 66c12b0549 ffd4ea90df ab545285cf de88e3f3e4 0e481509cd bb82a066e2 820466b074 3558eebcfe 57e1f71e10 84dd580450 bb6ec0d857 bc4d06a7c7 | taken | 29.4a |  |
 | `SafePdf/Spec/Object.lean` | 597ee91b0f 7083bd8899 | resolved | 29.4a | applied in MODELS/Object.lean, where 19.3a moved the block |
 | `SafePdf/Spec/Object.lean` | 3aaad1563c | taken | 29.4a |  |
-| `SafePdf/Spec/PrefixStable.lean` | 7d4607e0d3 4c11baff7a 335ca772dd 8acdbfdcfb 8bda98c9fa f9958cbd63 ba35e878a9 ccc9b1cf30 750029648d ef21ab8e30 94a23e9611 58ed1ef7d2 fe1b0bf5ec 2f97757b4a 9c818e4ab8 230deee2f1 | taken | 29.4a |  |
+| `SafePdf/Spec/PrefixStable.lean` | 7d4607e0d3 | resolved | 29.4a | As `Core/Lex.lean`: names counted once decoded (`nameAtLeast`) |
+| `SafePdf/Spec/PrefixStable.lean` | 4c11baff7a 335ca772dd 8acdbfdcfb 8bda98c9fa f9958cbd63 ba35e878a9 ccc9b1cf30 750029648d ef21ab8e30 94a23e9611 58ed1ef7d2 fe1b0bf5ec 2f97757b4a 9c818e4ab8 230deee2f1 | taken | 29.4a |  |
 | `SafePdf/Spec/RepairAgreeEncComp.lean` | 4835d2b407 | taken | 29.4a |  |
 | `SafePdf/Spec/RepairAgreeExt.lean` | a36d7092a3 3aa73003ed | taken | 29.4a |  |
 | `SafePdf/Spec/RoundTrip.lean` | 25d5ce5860 009a0b0c2f 690b998941 | resolved | 29.4a | applied; fitTok and NumbersFit are in MODELS/RoundTrip.lean |
@@ -161,6 +259,7 @@ open again, and then record the rest:
 | `Tests/Adversarial.lean` | 8d10e74271 0e914c0510 f8808a842a | resolved | 29.4b | budgets and inspector times measured again |
 | `Tests/Adversarial.lean` | 6314fea547 a4d54738c3 4ec363e342 4a2db72852 ba4cfaf325 681c12330c | taken | 29.4b |  |
 | `Tests/Annot.lean` | f4d7d4df48 9dde195368 6259cc8531 29c1b3b70b | taken | 29.4a |  |
+| `Tests/AssertRig.lean` | f2bf305d7c | resolved | 29.14 | With the writes and `FloatArray` of 29.14a |
 | `Tests/CFFText.lean` | 5365d396af | taken | 29.4a |  |
 | `Tests/Crypt.lean` | 3d86c8f64a 6be69ac701 | taken | 29.4a |  |
 | `Tests/DictKeys.lean` | 6bc9387f2a | taken | 29.4a |  |
@@ -168,22 +267,34 @@ open again, and then record the rest:
 | `Tests/Fuzz/Content.lean` | c704ecabf2 | taken | 29.4b |  |
 | `Tests/Fuzz/Filters.lean` | 0421d2bfcb | taken | 29.4b |  |
 | `Tests/Fuzz/Fonts.lean` | ef9cbb9851 | taken | 29.4b |  |
-| `Tests/Fuzz/Main.lean` | ce4f42178b ba7e5a8d5a 432c8b6a22 58cf35d71e | resolved | 29.4b | five core targets; worker comes with 29.7, writer and xfdf with 29.8 |
+| `Tests/Fuzz/Main.lean` | ce4f42178b ba7e5a8d5a 432c8b6a22 58cf35d71e | resolved | 29.4b | Five core targets; `worker` came with 29.7a, `writer` and `xfdf` with 29.8b |
 | `Tests/Fuzz/Main.lean` | 8b8d300e54 aaeb58e494 fa487217b9 50bf10c015 87ab8506f4 a8609d0a53 6df713364f 520e44a667 2cfc112e9a c2da55536b eee8f2387c 61bb61176b 61e392019f 4a591629a1 96e75dd40f 2d2a54f1f9 0708c3b65d 3ba38ac82e a023601dfd a681d329ab 1e18185246 1282e41a26 | taken | 29.4b |  |
 | `Tests/Fuzz/Parser.lean` | 2c8ca54dac | resolved | 29.4b | seed directory is SRC/TEST/corpus on main |
 | `Tests/Fuzz/Repair.lean` | 46a8fd7e65 | taken | 29.4b |  |
+| `Tests/Fuzz/Worker.lean` | 649f27b1e1 | resolved | 29.7a | Generators for the fields of main |
+| `Tests/Fuzz/Writer.lean` | 914efc221c | resolved | 29.8b | Three saves instead of two, no limit of the marks, F4 and F5 as `regressions`; the comparisons with the scans are proved (29.8a) |
+| `Tests/Fuzz/Xfdf.lean` | 976c852d1e | resolved | 29.8b | The cycle with the layout of icons; F1 as a regression case |
+| `Tests/Fuzz/findings/README.md` | 74fe8075b8 | resolved | 29.16 | The same reports with paths of today, and W1 and I1 |
 | `Tests/JPX.lean` | 21136bd05f | taken | 29.4a |  |
 | `Tests/JPXTint.lean` | 02fcd690ca | taken | 29.4a |  |
+| `Tests/Main.lean` | 0441b6913c | resolved | 29.4a | `dict-keys`, the last of the list |
+| `Tests/Main.lean` | fb240bbaf9 | taken | 29.4a |  |
+| `Tests/Main.lean` | 9f78aed50f 7ee956b850 | taken | 29.4b |  |
 | `Tests/ObjRender.lean` | f93bc5b88a a52060bfe5 | taken | 29.4a |  |
 | `Tests/RasterClip.lean` | ac21fda729 947ae3406c 1c67372245 d3b050dc1a | taken | 29.4a |  |
 | `Tests/RasterImage.lean` | a6157f3612 | taken | 29.4a |  |
 | `Tests/RasterTxFast.lean` | 1b8d73d963 54264dcfbc 755a801335 c892d6607d | taken | 29.4a |  |
-| `Tests/Scaling.lean` | e7dfe6596d | resolved | 29.4b | 59 of 65 probes; save-marks, store-load, marks-page, xfdf-export, xfdf-import wait for 29.8, search-normalize for the row that takes Select.lean |
+| `Tests/Scaling.lean` | e7dfe6596d | resolved | 29.4b | All 65 probes: 59 with 29.4b, `search-normalize` with 29.4d, `save-marks`, `store-load` and `marks-page` with 29.8a, `xfdf-export` and `xfdf-import` (one for each shape) with 29.8b |
 | `Tests/TextLayout.lean` | 14008563d3 | taken | 29.4a |  |
 | `Tests/TextUnicode.lean` | ba7c649a6d | taken | 29.4a |  |
-| `Tests/WriteAnnots.lean` | fbde798a0f d57f3192b5 | resolved | 29.4a | both sides kept; the add-time check of Marks.Store.overCap waits for the shell rows |
+| `Tests/Worker.lean` | 1fb61f962b b44a5cbefa 2383557640 33f5376c32 63a9876a86 8a01d028e2 | resolved | 29.6 | `image` with its fourth field |
+| `Tests/Worker.lean` | 50225e9ca1 | resolved | 29.7b | The description of the suite, by 29.6, 29.7a, 29.7b and 29.11 |
+| `Tests/Worker.lean` | b173287053 | resolved | 29.7b | The calls in `run` |
+| `Tests/Worker.lean` | c8137188a5 | resolved | 29.7b | `partialPure`, `partialWorker` (29.6), `factsAttachments`, `stallNames` (29.7a), `foreignCap` (29.11), `saveCases`, `saveTampered`, `saveEdges`, `saveLarge` (29.7b) |
+| `Tests/WriteAnnots.lean` | fbde798a0f d57f3192b5 | resolved | 29.4a | Both sides kept; the check when a mark is added is `Save.Room.check` since 29.11 |
 | `Tests/WriteAnnots.lean` | 31dd4b822f 40c1beb44c c958371a94 be308298f9 06a504ab05 31746e49cb b4b5a03389 d352f19d99 3168affb87 13ba53a0ef | taken | 29.4a |  |
 | `Tests/WriteIncremental.lean` | 5c159e32e3 0e3db59286 | taken | 29.4a |  |
+| `Tests/Xfdf.lean` | e5013db797 28c67318f1 | resolved | 29.8b | The cases of notes at the page edge (`earlier edge note`); the off-page note is a regression case of the fuzz target `xfdf`; no suite reads the file `xfdf-offpage-note.xfdf` itself |
 | `Tests/adversarial/README.md` | b87c9a10ae | resolved | 29.4b | budgets and inspector times measured again |
 | `Tests/adversarial/clip-stack.pdf` | 6817cf5006 | taken | 29.4b |  |
 | `Tests/adversarial/dests-name-tree.pdf` | 6949d3deb6 | taken | 29.4b |  |
@@ -218,15 +329,168 @@ open again, and then record the rest:
 | `Tests/adversarial/unclosed-brackets.pdf` | 9cccef141b | taken | 29.4b |  |
 | `Tests/adversarial/wide-dict.pdf` | 9bb3f10d3b | taken | 29.4b |  |
 | `Tests/adversarial/wide-inline-dict.pdf` | 1e4de8b46a | taken | 29.4b |  |
+| `apps/SafePdfViewerDev.lean` | 4ede947880 | resolved | 29.9 | The same program for the names of today |
+| `c/safepdf_assert.h` | 28664e4dc0 | resolved | 29.3 | The same header with a message of its own and a Windows arm |
+| `c/tk_shim.c` | 006ca50e8d | resolved | 29.3 | The include before `lean.h` |
+| `c/worker_sandbox.c` | 42378bbadc | dropped | 29.15 | Braces only |
+| `c/worker_sandbox.c` | 25308287ff | resolved | 29.3 | The include before `lean.h` |
+| `c/worker_sandbox.c` | 1fcc1844e0 875484f4a8 13c99038f4 b66fe0c1f1 | superseded | 29.15 | No hook in the shipped file: `sanitize.sh` compiles it with two functions renamed and `sanitize-hooks.c` logs the stack |
+| `docs/api.md` | 9349b96862 a8d8261543 2230ef1437 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
+| `docs/comparison.md` | 17ce58871a 20e264a8fe 4097a5da5c c59df1b308 b05fafc88f 90d72b971e aa15d8b13d 1dd9064871 32f834d05f ba5d48b317 82c2d88bd9 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
+| `docs/macos-design.md` | 24718eba51 | resolved | 29.12b | Section 3 of `macos-design.md` |
+| `docs/oss-fuzz.md` | 6473f9d8e9 | resolved | 29.16 | The table of targets and the recorded runs, measured again |
+| `docs/proof-patterns.md` | c8295e2e18 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
+| `docs/raster.md` | 726cef7aa9 | superseded | 29.17 | Section `Phase 29: page times against the phase start, and profiles`; the old figures are no evidence for this phase (D31 (7)), and what they explained is in the comments of `fits31`, `small31` and `rdiv36f` |
 | `docs/render-work-calibration.md` | * | superseded | 29.5 | rewritten with the numbers of today's main, pages and tiles |
+| `docs/safedocs-comparison.md` | ec011b0fad 02e599042d c2dcd393a3 ad412a3d89 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
+| `docs/safety-assessment.md` | 3357e3b4f3 | open | 29.28 | NOT IN THE TREE and no reason recorded: the independent assessment of 2026-11-23 at `1c7927a`, added to the branch in 3263d4e. No protection; its findings became Phase 12. A person decides whether it goes to the archive |
+| `docs/safety.md` | 5c321ca10a d40aa59ff7 614725c0e5 a69cf4dc60 95d53a52da 12ddf93027 8541a05e6b 7ba68fa5c7 9f2d15d975 04b9ea4024 b2026f5c74 6a65b8ae4b c20f2c2fdc 0c4fcf231d 62b19ce121 758e08b40d 96e27f6f9d 050073ddd5 2bdddf6cba 134234ba05 a35912d026 2a0b6c1a9e 90d5413e08 eba10d168a 64cb155715 202df760f1 eacf78fe8c f190802f5c 5bd630c205 bdb7c33aa6 021f882bc1 96774766f0 417671d2bd | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
+| `docs/sanitizers.md` | c24068b6f2 | superseded | 29.15 | Written again for the script of today |
 | `docs/string-payloads.md` | 3d8d83871a | taken | 29.4d |  |
+| `docs/viewer.md` | 345a2ce795 | dropped | 29.13 | `capscan.lean` stays a file of its own (D31 (5)) |
+| `docs/viewer.md` | 7427254bb1 bf892b06a0 | resolved | 29.10 | The search result in the status line |
+| `docs/viewer.md` | af963f1b21 ec6f87cd60 1e2a79e1cf 5fc285d4ef 74f88b6d38 fc8c3fc743 b0a0880ff5 2a89266aa0 93dd7c3493 961706f583 1eda230fce | resolved | 29.10 | The section on the document worker and the smoke cases, by 29.9 and 29.10 |
+| `docs/viewer.md` | e1007afe71 | resolved | 29.6 | The paragraph on pages and tiles drawn partly |
+| `docs/viewer.md` | c15112f371 | resolved | 29.7a | The test hook |
+| `lakefile.lean` | c905dca1db c28f53d914 7f14202145 | resolved | 29.14 | `assertsLeancArgs` with `leanpdf_assert_generated.h` (29.14a), `assert-rig` |
+| `lakefile.lean` | f1c9ede9ba 4f37086e4e 606dda44a1 fd305046f4 | resolved | 29.3 | `hardenFlags`, `ourCTrace`; on Windows by 29.25 |
+| `lakefile.lean` | 67ece6f57f | resolved | 29.9 | `viewer-dev` |
+| `macos/App/Commands.swift` | 80783e5e33 | resolved | 29.12b | `Commands` has the list of what goes on during a save; everything else waits |
+| `macos/App/Document.swift` | 4d200069b3 7454fa0fb0 6994734648 611fe26bba | resolved | 29.12b | `Document.open` over `leanpdf_doc_open_file_async`, which can be given up; the blocking open is in the test build only |
+| `macos/App/DocumentWindowController.swift` | d21d979c2a c83a4b4a7a 74a1a491ad 41f60092d8 0f419d7c3c 78140f45f2 8b5182df05 6236fa0a87 | resolved | 29.12b | `load`, `opening`, `dropOpening`; the marks are held while a file opens (`MarksModel.held`) |
+| `macos/App/MarksModel.swift` | 02f2068c9a d815cb6949 5a701827ef | resolved | 29.12a | The store is made from the open document |
+| `macos/App/MarksModel.swift` | 9c17ad457e | resolved | 29.12a | `error` is freed |
+| `macos/App/MarksPreview.swift` | a25efe0be8 | dropped | 29.12b | A comment; the one of main is still right |
+| `macos/App/PageCanvasView.swift` | 05448f2efe aa3b4472c5 c04d866b84 124348bdd8 7f3baac72e 585b7222f6 c7c4a48a52 | resolved | 29.6 | `partialPages`, `partialTiles`, `drawPartialNote`, for tiles too |
+| `macos/App/PageViewController.swift` | 951ab53d41 | resolved | 29.6 | `Rendering.partialText` in the pill |
+| `macos/App/Rendering.swift` | 56c76e5723 60badd4903 ac947d9719 | resolved | 29.6 | `partial` in the result |
+| `macos/App/SaveController.swift` | 838ad995b3 af01422a63 a77c6bc624 0c6dbf395a ee1dd94fd6 3a8af35fb1 c34e7b4f11 770dc08444 9357a78e4d 302d0b9ebf 8d7ea4b3ee 345ca8b52f 6a22db0244 eb887d3eb5 de15270425 e73f2a31ab 852b03923c 719b0eab5b 2b2eb9dd3d 248605d7d5 16568fd3c2 39ba134b93 9e6994e8f5 | resolved | 29.12b | `build` over `leanpdf_marks_save_build_async`, `busy`, file work on `queue`; edits wait during a save, and a store that changed all the same stops it |
+| `macos/App/SelfTestSave.swift` | 35b3254881 dd6b893349 edee5b5902 f84a02e1aa 490e5acf8a 805776d047 2ab1f924d9 980d429f56 2379257b38 5f6182df4d a82f5c9eb0 e6be2b5177 f57210e301 cac769d419 | resolved | 29.12b | The self-test waits for the end of each save |
+| `macos/App/SidebarAttachments.swift` | d1fc3d094e | open | 29.28 | Text only: the comment still says that the list comes from the in-process parse; since 29.12a it comes from the facts of the worker |
+| `macos/App/SidebarLayers.swift` | 2f761a0179 | open | 29.28 | Text only: the comment still says that the rows come from the in-process parse; since 29.12a they come from the facts of the worker |
+| `macos/App/SmokeSession.swift` | 9ebfd000a1 7170f574da a73ab87708 c1a0990a74 c16d8d7c0c 76c313466e 241c73a7a5 bb41382285 6c1591bfd8 af237f46d8 b29d839313 c4e06d6293 03fdffb4da a16c3284f0 8da6c168ce f4b10b1af3 14bd6bb1ca | resolved | 29.12b | Steps `watch`, `open-start`, `stall`; values `busy`, `opening`, `block`, `last_ms` |
+| `macos/README.md` | 465b9bdbf2 30bef6addf | dropped | 29.12a | The line of main is still right, and the numbers of checks were those of the branch |
+| `macos/README.md` | 03bb54559f 5884d6aeeb 252f8931c3 f4e7c6e1d8 a005e15062 cda7ecf968 7fd74db527 1ee97b4711 30008de5d3 ee8ea02616 f6c8c273df ad4cfd7a4b | resolved | 29.12a | Written for the API of today |
+| `macos/build.sh` | 7417198840 61470630f9 c0165ea0b8 | resolved | 29.3 | `harden` from `cflags.sh` |
+| `macos/build.sh` | 89bb94edac c5c213cd9f | superseded | 29.15 | `sanitize.sh` builds the C API with the sanitizers itself |
+| `macos/safepdf_core.c` | 0217d4288f a2d7992c1b e1573632e1 ff274dfb5d a2dc007a89 b26e2b34f0 4bd65d1b5c | resolved | 29.12a | `leanpdf_doc_open_file_async` with `leanpdf_open_cancel`, `test_stall_on`, `leanpdf_doc_byte_count` |
+| `macos/safepdf_core.c` | 1359b6a2cf 5dde6415a4 | resolved | 29.3 | The include before `lean.h` |
+| `macos/safepdf_core.c` | 283442dc3d 1c0873aadb b9adb7f45b | resolved | 29.6 | `copy_image` with `partial` |
+| `macos/safepdf_core.c` | b37e18c476 ad6ccd50fb 18220e7523 | superseded | 29.12b | No test setting from the environment: the step `stall` of the scripted session sets it, in the test build only |
+| `macos/safepdf_core.h` | 3ec1c378e6 427c245bb9 1561addfac aac36b3d25 f63e38fec6 d0733e0ba5 fb588d1f87 96e55cb678 02bc1fb806 a74ae51901 61279b8dd6 24ad931e10 4fefc16dab | resolved | 29.12a | The header says what the worker answers and what blocks |
+| `macos/safepdf_core.h` | 653b76aecb ee1e100008 | resolved | 29.12a | `test_stall_on`; the settings from the environment and the zero allowance are replaced (step `stall`, a page of 1,400 fills) |
+| `macos/safepdf_core.h` | 93025e24ff | resolved | 29.6 | `partial` in `leanpdf_image` |
+| `macos/safepdf_marks.c` | b66c732a63 ac91d59acb eb7bde0ef8 cb619d2cdb 4a0b23a389 295d1452ce 48e209c57a 7a67f44d2a | resolved | 29.12a | The store holds its document; long calls work on a `snapshot`, made with `lean_mark_mt` |
+| `macos/safepdf_marks.c` | 60fe58bf3c | resolved | 29.3 | The include before `lean.h` |
+| `macos/safepdf_marks.h` | 10f2f2be4b 7ed16c7cb1 f838483fea 6d1c8e69f1 77313c6908 7c2ea1bc2f | resolved | 29.12a | `leanpdf_marks_create_doc`, `leanpdf_marks_save_build_async` |
+| `macos/safepdf_select.c` | da769f1fef | resolved | 29.3 | The include before `lean.h` |
+| `macos/safepdf_view.c` | 64435bf08a | resolved | 29.3 | The include before `lean.h` |
+| `macos/tests/cflags.sh` | 90093e13fe | resolved | 29.3 | `harden`; the sanitizer flags are in `sanitize.sh` (29.15) |
+| `macos/tests/core_test.c` | 8d2662214f 839fca91d1 8ed55c07cb 958bfc72f1 | resolved | 29.12a | `test_stalled_open`, `test_async_open`; `test_partial` by 29.6 |
+| `macos/tests/linux/dispatch/dispatch.h` | 2220d40aa5 | resolved | 29.15 | With `dispatch_suspend` and `dispatch_resume` |
+| `macos/tests/linux/dispatch_shim.c` | 939b5b5b90 | resolved | 29.15 | With `dispatch_suspend` and `dispatch_resume` |
+| `macos/tests/marks_test.c` | d7e8a2d211 d5a1069904 83fdc64538 | resolved | 29.12a | Stores from open documents; saves stalled in both workers |
+| `macos/tests/marks_test.c` | f059f0ba4f | resolved | 29.15 | `bytes_contain` |
+| `macos/tests/marks_test.c` | dddd879b1f 7c08ff8b9f | taken | 29.12a |  |
+| `macos/tests/run.sh` | 38e319181b fc1610194b 125c5d8c4e | superseded | 29.15 | The step `glue` of `sanitize.sh` builds and runs the C programs with the sanitizers; these scripts have no such mode |
+| `macos/tests/run_all.sh` | 71a9315fd2 148b299517 91a053b522 951e498579 c27d6d5ec4 a4c51999b2 41a331116f d51c2c468b 1ec8d3aa58 5db621ea2b 935f821c51 1158ef1484 e027b15f49 | superseded | 29.15 | The step `glue` of `sanitize.sh` builds and runs the C programs with the sanitizers; these scripts have no such mode |
+| `macos/tests/run_marks.sh` | e0e1d388a5 | resolved | 29.12a | The script builds the worker too |
+| `macos/tests/run_marks.sh` | ecb8c66508 | resolved | 29.3 | `harden` |
+| `macos/tests/run_marks.sh` | dfbd554dae ef22e0e600 70cf9c419a | superseded | 29.15 | The step `glue` of `sanitize.sh` builds and runs the C programs with the sanitizers; these scripts have no such mode |
+| `macos/tests/run_select.sh` | 071dd3f44a | resolved | 29.3 | `harden` |
+| `macos/tests/run_select.sh` | 4671bee06d e8c09dcaa5 0ea4fa2ad7 | superseded | 29.15 | The step `glue` of `sanitize.sh` builds and runs the C programs with the sanitizers; these scripts have no such mode |
+| `macos/tests/run_view.sh` | 6081832d4e | resolved | 29.3 | `harden` |
+| `macos/tests/run_view.sh` | 36b3114106 b2146bcf9d 5e5cc912ba | superseded | 29.15 | The step `glue` of `sanitize.sh` builds and runs the C programs with the sanitizers; these scripts have no such mode |
+| `progress.md` | 6e0a8abd5e 741dfb276b | dropped | 29.27 | The old Log is not copied (row 29.27) |
+| `progress.md` | e6c4dc0291 e5d41d7f76 | dropped | 29.27 | The wave pointer and the branches of the old ledger |
+| `progress.md` | a05d5be6d9 06eb873350 | open | 29.28 | Waits for a person: the rows and decisions on Phases 14 and 15 (signatures, printing); Decisions says that they were left out and need entries of their own if they should not be lost |
+| `progress.md` | 0b0880f9c2 | resolved | 29.1 | Both questions are in Blocked |
+| `progress.md` | 21aa2c1e87 | resolved | 29.27 | All 88 rows are in `progress-archive.md`; the table of Phase 14 is out of scope (D31) and lives on its own branch |
+| `progress.md` | 7c762d7568 2cdfdeeb84 eccaa6db21 | resolved | 29.27 | The decisions and gotchas, shortened, with the names of today |
+| `scripts/assert-abort-probe.c` | 88ad086d45 | resolved | 29.3 | The same probe |
+| `scripts/assert-abort-test.sh` | d66990fd97 | resolved | 29.3 | Scan, glue, abort, control and worker; the control must continue, and every object of the build is scanned |
+| `scripts/assert-stdin-check.py` | c9a978a90f | resolved | 29.3 | The same helper |
+| `scripts/asserts.sh` | 77d9251408 | resolved | 29.14 | The same parts, with the decoders, `machineFactor` and Windows |
+| `scripts/axioms.lean` | 9598b63028 | resolved | 29.7b | Of 516 names 495 are listed and 6 exist without a line of their own (`axiom-audit.lean` checks every theorem); 7 of the lexer went with the change of 29.4a, 7 of the protocol with `StoreFacts` and `saveThrough_eq`, and `linkOfC_eq` is missing with the cache of `Links.pageLinks` (see `SafePdf/Shell/App/Links.lean`) |
 | `scripts/axioms.lean` | 50b178a6ce 3642ae1245 17b83cd0d9 d25ef040dc 07f82bdba0 e0746438a8 d35e6b971c 68d70e5595 d30fdeb351 | taken | 29.4a |  |
+| `scripts/capscan-fixtures/run.sh` | 99261209e2 4ad88ba476 | dropped | 29.13 | `capscan.lean` stays a file of its own (D31 (5)) |
+| `scripts/capscan.lean` | e9e81f3779 | dropped | 29.13 | The branch deleted it for `envscan.lean`; main keeps both (D31 (5)) |
+| `scripts/check-codegen.sh` | f42b28d6c3 | resolved | 29.17 | The same check with the paths of today |
+| `scripts/check-hygiene.sh` | ba4b869b92 | dropped | 29.13 | `capscan.lean` stays a file of its own (D31 (5)) |
+| `scripts/check-hygiene.sh` | cd4f8d397d 36711bc29a 3a5650bb8c eaaefd2300 3c05dd20d8 | resolved | 29.13 | The reach scan, with `--reach-only` and `--binary`; the fixtures run in it |
+| `scripts/check-hygiene.sh` | 45ae5d16ab 47fa5389b4 2510e69b2a 6c5b26223a fbc1be284c | superseded | 18.5 | The environment scan and the fixtures run by `test-hygiene.sh`, which this script calls |
 | `scripts/compiled-vs-interpreted.sh` | ece8817fa7 | resolved | 29.4b | merged with main's prev argument, xrefstm files and CI shards |
 | `scripts/compiled-vs-interpreted.sh` | 76d034f642 2c7cce1ff4 0b85020108 eeb3d79768 | taken | 29.4b |  |
 | `scripts/corpus/RenderWork.lean` | * | superseded | 29.5 | rewritten: windows of Region, no copied front half, steps only (the pixel replay of 13.4a had answered its question) |
 | `scripts/corpus/render-work.py` | * | superseded | 29.5 | rewritten: windows of Region, no copied front half, steps only (the pixel replay of 13.4a had answered its question) |
-| `scripts/fuzz.sh` | 157b0e7d66 dc9ce2d88d | resolved | 29.4b | five core targets; worker comes with 29.7, writer and xfdf with 29.8 |
+| `scripts/envscan.lean` | cd6803ae02 | resolved | 29.13 | The scan of the strict modules came with 18.5, the reach scan with 29.13; the capability scan stays in `capscan.lean` (D31 (5)) |
+| `scripts/fuzz.sh` | 157b0e7d66 dc9ce2d88d | resolved | 29.4b | Five core targets; `worker` came with 29.7a, `writer` and `xfdf` with 29.8b |
 | `scripts/fuzz.sh` | c3193432f5 | taken | 29.4b |  |
+| `scripts/hygiene-fixtures/clean/EXPECT` | 2a789d7977 | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/clean/SafePdf/Core/Planted.lean` | 31bc86e68b | resolved | 18.5 | Another clean file; `dep-clean` beside it |
+| `scripts/hygiene-fixtures/env-axiom/EXPECT` | 6ce9267ffc | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/env-axiom/SafePdf/Core/Planted.lean` | b21040db07 | superseded | 18.5 | Fixture `env-axiom` with other code |
+| `scripts/hygiene-fixtures/env-extern/EXPECT` | c7558a8b2f | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/env-extern/SafePdf/Core/Planted.lean` | 7718cf8db5 | superseded | 18.5 | Fixture `env-extern` with other code |
+| `scripts/hygiene-fixtures/env-implemented-by/EXPECT` | 7309a7e715 | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/env-implemented-by/SafePdf/Core/Planted.lean` | 2187badec2 | superseded | 18.5 | Fixture `env-implemented-by` with other code |
+| `scripts/hygiene-fixtures/env-io-body/EXPECT` | 334072bb17 | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/env-io-body/SafePdf/Core/Planted.lean` | 0e7224a704 | resolved | 18.5 | The same planted code; only the comment differs |
+| `scripts/hygiene-fixtures/env-io/EXPECT` | 75f027a336 | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/env-io/SafePdf/Core/Planted.lean` | 8ff874a66e | resolved | 18.5 | The same planted code; only the comment differs |
+| `scripts/hygiene-fixtures/env-native-decide/EXPECT` | 3d69039711 | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/env-native-decide/SafePdf/Core/Planted.lean` | f22483e315 | superseded | 18.5 | Fixture `env-native-decide` with other code |
+| `scripts/hygiene-fixtures/env-partial/EXPECT` | 8808686873 | superseded | 18.5 | Fixtures `env-macro-partial` and `evasion` plant a `partial` |
+| `scripts/hygiene-fixtures/env-partial/SafePdf/Spec/Planted.lean` | 6e1dd78271 | superseded | 18.5 | Fixtures `env-macro-partial` and `evasion` plant a `partial` |
+| `scripts/hygiene-fixtures/env-sorry-in-def/EXPECT` | 5f2875c75e | open | 29.28 | NOT IN THE TREE: no fixture has a `sorry` inside a definition (a bounds proof); those of today are theorems. The scan does report it (tried 2026-12-24 with this fixture: exit 1, `sorryAx`), but nothing would notice if it stopped looking at definitions |
+| `scripts/hygiene-fixtures/env-sorry-in-def/SafePdf/Repair.lean` | 84a59184d2 | open | 29.28 | NOT IN THE TREE: no fixture has a `sorry` inside a definition (a bounds proof); those of today are theorems. The scan does report it (tried 2026-12-24 with this fixture: exit 1, `sorryAx`), but nothing would notice if it stopped looking at definitions |
+| `scripts/hygiene-fixtures/env-sorry/EXPECT` | fe9f8b3488 | superseded | 18.5 | Fixtures `env-admit` and `evasion` plant `sorryAx` |
+| `scripts/hygiene-fixtures/env-sorry/SafePdf/Core/Planted.lean` | 53ac70798d | superseded | 18.5 | Fixtures `env-admit` and `evasion` plant `sorryAx` |
+| `scripts/hygiene-fixtures/env-unsafe/EXPECT` | 1f22bd660f | superseded | 18.5 | Fixtures `env-macro-unsafe` and `evasion` plant an `unsafe` |
+| `scripts/hygiene-fixtures/env-unsafe/SafePdf/Quarantine/Planted.lean` | 721f38d043 | superseded | 18.5 | Fixtures `env-macro-unsafe` and `evasion` plant an `unsafe` |
+| `scripts/hygiene-fixtures/reach-clean/EXPECT` | eab22e02e6 | resolved | 29.13 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/reach-clean/SafePdf/Shell/App/Planted.lean` | f2cdb1e222 | superseded | 29.13 | Fixture `reach-clean` (`ReachClean.lean`) |
+| `scripts/hygiene-fixtures/reach-openbytes/EXPECT` | e9043f162c | superseded | 29.13 | Fixture `reach-openbytes` (`ReachOpenBytes.lean`) |
+| `scripts/hygiene-fixtures/reach-openbytes/SafePdf/Shell/App/Planted.lean` | c40286a069 | superseded | 29.13 | Fixture `reach-openbytes` (`ReachOpenBytes.lean`) |
+| `scripts/hygiene-fixtures/src-axiom/EXPECT` | 833b75ff21 | superseded | 18.5 | Fixture `evasion-literal` plants it |
+| `scripts/hygiene-fixtures/src-axiom/SafePdf/Spec/Planted.lean` | 3c2726e3c8 | superseded | 18.5 | Fixture `evasion-literal` plants it |
+| `scripts/hygiene-fixtures/src-bang-index/EXPECT` | 982300a00f | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/src-bang-index/SafePdf/Api.lean` | 0bf1add3c6 | resolved | 18.5 | The same fixture with one line more |
+| `scripts/hygiene-fixtures/src-decide-native/EXPECT` | 55a59c9978 | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/src-decide-native/SafePdf/Core/Planted.lean` | aa5478cf3d | resolved | 18.5 | The same planted code; only the comment differs |
+| `scripts/hygiene-fixtures/src-extern/EXPECT` | 6fd4067ac1 | superseded | 18.5 | Fixture `evasion-literal` plants it |
+| `scripts/hygiene-fixtures/src-extern/SafePdf/Quarantine/Planted.lean` | 6f73769cbf | superseded | 18.5 | Fixture `evasion-literal` plants it |
+| `scripts/hygiene-fixtures/src-implemented-by/EXPECT` | 4700346322 | superseded | 18.5 | Fixture `evasion-literal` plants it |
+| `scripts/hygiene-fixtures/src-implemented-by/SafePdf/Core/Planted.lean` | a2a3dfb4a3 | superseded | 18.5 | Fixture `evasion-literal` plants it |
+| `scripts/hygiene-fixtures/src-native-decide/EXPECT` | 5e307f9512 | superseded | 18.5 | Fixture `evasion-literal` plants it |
+| `scripts/hygiene-fixtures/src-native-decide/SafePdf/Core/Planted.lean` | ea59ca5df6 | superseded | 18.5 | Fixture `evasion-literal` plants it |
+| `scripts/hygiene-fixtures/src-panic/EXPECT` | c582ed20d5 | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/src-panic/SafePdf/Repair.lean` | 64fa765a8d | resolved | 18.5 | The same planted code; only the comment differs |
+| `scripts/hygiene-fixtures/src-partial/EXPECT` | 197fe8c197 | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/src-partial/SafePdf/Core/Planted.lean` | 5e587a1ac1 | resolved | 18.5 | The same planted code; only the comment differs |
+| `scripts/hygiene-fixtures/src-protocol-partial/EXPECT` | fce8945d22 | resolved | 29.13 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/src-protocol-partial/SafePdf/Shell/Worker/Protocol.lean` | 9f7d9ede86 | resolved | 29.13 | The same planted code; only the comment differs |
+| `scripts/hygiene-fixtures/src-skip-kernel-shell/EXPECT` | feb28cd848 | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/src-skip-kernel-shell/SafePdf/Shell/Planted.lean` | c51422d384 | resolved | 18.5 | The same planted code; only the comment differs |
+| `scripts/hygiene-fixtures/src-skip-kernel/EXPECT` | ab30570be2 | superseded | 18.5 | Fixture `evasion-literal` plants it |
+| `scripts/hygiene-fixtures/src-skip-kernel/SafePdf/Core/Planted.lean` | 372c95b7c2 | superseded | 18.5 | Fixture `evasion-literal` plants it |
+| `scripts/hygiene-fixtures/src-sorry-tests/EXPECT` | 6838e33850 | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/src-sorry-tests/Tests/Planted.lean` | 9afefb425a | resolved | 18.5 | The same planted code; only the comment differs |
+| `scripts/hygiene-fixtures/src-unsafe/EXPECT` | e3779f1523 | resolved | 18.5 | The same kind and the same finding, named more closely |
+| `scripts/hygiene-fixtures/src-unsafe/SafePdf/Spec/Planted.lean` | 76c8abd247 | resolved | 18.5 | The same planted code; only the comment differs |
+| `scripts/hygiene.py` | 2aa9aeedd1 e8299f73ce ac57eda6b6 88f44effee 912a476e4b | superseded | 18.5 | The same rules and more; `Protocol.lean` is strict since 29.13 |
+| `scripts/macos-smoke.sh` | c7024c347c | resolved | 29.12b | Cases `29.12b opening`, `29.12b saving` and `29.6 stopped` |
+| `scripts/macos-smoke.sh` | 7f876d537f d5bcc28629 | superseded | 29.12b | The step `stall` of the scripted session instead of variables |
+| `scripts/profile.sh` | 3e83441a4c | resolved | 29.17 | With macOS |
+| `scripts/profile_agg.py` | a85ffa0364 | resolved | 29.17 | With macOS |
+| `scripts/sanitize-canary.c` | 19931d8cef | resolved | 29.15 | The same cases |
+| `scripts/sanitize.sh` | f35c7b4bac | resolved | 29.15 | The same steps on Linux and macOS, and the traps in generated C |
+| `scripts/test-hygiene.sh` | 14345402f7 | superseded | 18.5 | Written again for the layout of today; the kinds `reach` and `reach-pass` by 29.13 |
+| `scripts/viewer-smoke.sh` | f55ada22e1 b20fc7ff81 | resolved | 29.10 | `hit-later` in the case `10.10 tint` |
+| `scripts/viewer-smoke.sh` | 2c44bc306e 305f9130cc a6dca7b97c 19a58a59c8 41b4c7983d | resolved | 29.15 | `LEANPDF_TIME_SCALE` |
+| `scripts/viewer-smoke.sh` | 096639fa3b | resolved | 29.9 | The shipped viewer is searched for the names of the test settings |
+| `scripts/viewer-smoke.sh` | 899bbe6ffc 9c6fdca238 | resolved | 29.9 | Cases `29.9 opening`, `29.9 no worker`, `29.10 saving` and `29.11 full page` |
+| `scripts/viewer-smoke.sh` | 75a3f09e78 5b5daa2ff7 21a301ab99 | superseded | 29.15 | `LEANPDF_SMOKE_KEEP` keeps the outputs; the log of a sanitizer run is in its own folder |
 <!-- port13:account:end -->
 
 ## Both changed (108)
