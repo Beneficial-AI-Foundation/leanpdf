@@ -27,6 +27,10 @@ With `--long`, `recipes` grow one structure `10^3 .. 9·10^6` times.
 Budget: a page may spend `lim.maxImageWork` units (2²⁶, about 0.7 s) on its image whatever the file's
 size, which the fixed part covers; the rest is linear in the size of the file and of the image it
 declares (`Case.work`: the file, and a byte for each four declared pixels, at most `lim.maxImagePixels`).
+The fixed part gives the heaviest call found four times its time, as the budgets of `Tests.Adversarial`
+do: `jbig2-refine` with 700,000 bytes takes 2,960 ms in `decoder`, which decodes several times (M5 Max,
+alone). At 5 s that was 2.4 times, and CI went over it on `5fa954c`: 9,547 ms with four targets side by
+side, on a machine whose reference computation gave no more than 1.5 times (`Main.machineFactor`).
 A decoder that does work nobody charged leaves the budget; one that keeps what nobody counts passes the
 memory ceiling.
 -/
@@ -868,7 +872,7 @@ def target : Target where
   entries := #["page", "tile", "decoder"]
   maxRssMiB := 1100
   budgetUs := #[2000, 2000, 3000]
-  baseMs := 5000
+  baseMs := 10000
   recipeNames := recipes
   seedDirs := ["SRC/TEST/images", "SRC/TEST/adversarial", "SRC/TEST/golden", "SRC/TEST/fixtures-type3"]
   load cfg files := do

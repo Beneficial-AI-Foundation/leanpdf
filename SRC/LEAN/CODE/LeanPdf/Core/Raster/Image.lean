@@ -1589,12 +1589,14 @@ def Src.tabulate (s : Src) : Src :=
 
 /-- **Units of converting an image, with its mask, to its pixmap** (`fused`, `jbig2Pixmap`) at the
 drawn-size target `tgt`: a fixed part and its tables; each grid row converts a row of the image and one of the mask and
-resamples both to the grid; then the output pixels. -/
+resamples both to the grid; then the output pixels. The fixed part is what an image of one pixel costs with its
+object and its filter, 58 µs, and 44 µs more for a mask (task 29.22a; it was 3,000 units, so 650,000 such
+images took 38 s before they stopped the page). -/
 def fuseWork (cap : Nat) (img : Src) (mk : Option (Src × Nat)) (tgt : Option (Nat × Nat)) : Nat :=
   let mk := if img.stencil then none else mk
   let g := gridOf cap img mk
   let t := fitTarget (4 * cap) g.1 g.2 tgt
-  3000 + img.tableWork + mk.elim 0 (·.1.tableWork) + 2 * (t.1 * t.2) + g.2 * (6 + img.w * (img.cv.work img.nc + img.ks.length) +
+  6000 + img.tableWork + mk.elim 0 (4000 + ·.1.tableWork) + 2 * (t.1 * t.2) + g.2 * (6 + img.w * (img.cv.work img.nc + img.ks.length) +
     mk.elim 0 fun m => m.1.w * m.1.cv.work m.1.nc + 3 * g.1)
 
 private def CodecBudget.limits {σ : Type} (b : CodecBudget σ) (s : σ) (l : Limits) : Limits :=

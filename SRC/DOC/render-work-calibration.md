@@ -202,9 +202,14 @@ and costs its page's preparation once, then at most the numbers in the last colu
 
 ### What remains
 
-* **A page's images: about 20 s** on this Mac in the worst case found (fax 20.1 s; 60,000 images of one pixel
-  17.6 s, dense JPEG 16.5 s, JBIG2 with adaptive pixels 15.2 s), 21 s at 10 ns a unit. That is the viewers'
-  deadline of 20 s for one request: a page this hostile, or one on a slower machine, may still end at the
+* **A page's images: up to about 24 s** of processor time on this Mac in the worst case found, 21 s at 10 ns a
+  unit. Measured again by task 29.22a (M5 Max, three files side by side on a quiet machine), the worst page of
+  each kind: one-pixel images of CMYK samples 24.3 s, of RGB samples 19.5 s, as JPEG 2000 19.4 s, as JPEG
+  15.6 s, as JBIG2 3.0 s; one large fax image 22.0 s; JBIG2 dictionaries with aggregates 20.2 s, five JBIG2
+  images of 440,000 one-pixel regions each 19.4 s, adaptive pixels 17.4 s; raw samples 12.7 s. Before that
+  task the five images of tiny regions took 51.0 s and the dictionaries 29.8 s: what a JBIG2 region, row, long
+  code or reference costs before its first pixel was not charged. The viewers'
+  deadline is 20 s for one request: a page this hostile, or one on a slower machine, may still end at the
   deadline instead of being drawn in part. An allowance of 3 · 2^29 would leave 15 s, and would stop the 200
   photos and the progressive A3 scan at 800 % in the table above.
 * Besides: the byte filters of a page, at most `maxDecodedTotalBytes` (1 GiB, about 4 s), and painting, at

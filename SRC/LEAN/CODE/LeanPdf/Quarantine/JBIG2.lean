@@ -95,8 +95,66 @@ def take (k n offset : Nat) : Except _root_.JBIG2.Error Nat :=
 /-- Units for reading one coded integer or symbol number. -/
 def codeCost : Nat := 16
 
-/-- Units for a bitmap decoded pixel by pixel. -/
-def bitmapCost (w h : Nat) : Nat := 64 + w * h
+/-- Units for a bitmap decoded pixel by pixel: one for each pixel and four for each row, which costs
+16 to 41 ns also when it is empty (task 29.22a: 200 symbols of 0 x 65,536 pixels took 0.2 s and were
+charged 0.2 ms). -/
+def bitmapCost (w h : Nat) : Nat := 64 + w * h + 4 * h
+
+/-- Units for the fresh contexts of arithmetic generic coding with a template: 2^16, 2^13 or 2^10 of
+them (T.88 6.2.5.3), about 0.45 ns each. They are 30 µs of a region with template 0 before its first
+pixel (task 29.22a). -/
+def contextCost (template : Nat) : Nat :=
+  match template with
+  | 0 => 2048
+  | 1 => 256
+  | _ => 32
+
+/-- Units for `n` bytes of MMR data beside the pixels: 16 a byte. Each change of colour costs about
+24 ns and takes at least one bit. -/
+def mmrCost (n : Nat) : Nat := 16 * n
+
+/-- Units for reading the next value of `br` with the table `t` beyond a lookup: codes of more than
+12 bits are not in the decoder's lookup table. It then takes a window of 255 bits (37 µs) and compares
+it with one code after the other (47 ns each). Without this charge 2,000 symbol numbers among 65,536
+symbols took 6 s and counted as 1 ms (task 29.22a). -/
+def scanCost (t : _root_.JBIG2.Huffman.FastTable) (br : _root_.JBIG2.BitReader) : Nat :=
+  if t.width < _root_.JBIG2.Huffman.maxWidth then 0 else
+  match t.entries[br.peekBitsPad t.width]? with
+  | some (some _) => 0
+  | _ => 4096 + 5 * t.nums.length
+
+/-- What the next read of a back end costs beside `codeCost`: nothing for arithmetic coding,
+`scanCost` for Huffman coding. -/
+structure Scan (σ : Type) where
+  /-- An integer of this kind. -/
+  int : _root_.JBIG2.IntDecode.IAxKind → σ → Nat := fun _ _ => 0
+  /-- A symbol number. -/
+  id : σ → Nat := fun _ => 0
+  /-- The size field in front of a bitmap. -/
+  size : σ → Nat := fun _ => 0
+
+/-- `Scan` of a Huffman text region. -/
+def textScan (tb : _root_.JBIG2.Text.HuffTables) : Scan _root_.JBIG2.Text.HuffState where
+  int t s := match t with
+    | .iadt => scanCost tb.dt s.br
+    | .iafs => scanCost tb.fs s.br
+    | .iads => scanCost tb.ds s.br
+    | .iardw => scanCost tb.rdw s.br
+    | .iardh => scanCost tb.rdh s.br
+    | .iardx => scanCost tb.rdx s.br
+    | .iardy => scanCost tb.rdy s.br
+    | _ => 0
+  id s := scanCost tb.symCodes s.br
+  size s := scanCost tb.rsize s.br
+
+/-- `Scan` of a Huffman symbol dictionary. Its other tables are standard ones, with short codes. -/
+def dictScan (tb : _root_.JBIG2.SymbolDict.HuffTables) : Scan _root_.JBIG2.Text.HuffState where
+  int t s := match t with
+    | .iadh => scanCost tb.dh s.br
+    | .iadw => scanCost tb.dw s.br
+    | .iaai => scanCost tb.aggInst s.br
+    | _ => 0
+  size s := scanCost tb.bmSize s.br
 
 /-- Units per pixel of an arithmetic generic region: one with the nominal adaptive pixels of its
 template (T.88 6.2.5.3), twelve with others, which the decoder reads one by one (measured; it was
@@ -112,48 +170,64 @@ def genericFactor (template : Nat) (at_ : List _root_.JBIG2.ATPixel) : Nat :=
 def refineFactor (template : Nat) (at_ : List _root_.JBIG2.ATPixel) : Nat :=
   if template != 0 || at_.map (fun p => (p.x, p.y)) == [(-1, -1), (-1, -1)] then 1 else 12
 
+/-- Units for a refined bitmap; a row costs up to 60 ns, half as much again as in a generic region. -/
+def refineCost (template : Nat) (at_ : List _root_.JBIG2.ATPixel) (w h : Nat) : Nat :=
+  refineFactor template at_ * (bitmapCost w h + 2 * h)
+
 /-- Units for combining a bitmap into another: its bytes, and two for each row. -/
 def placeCost (w h : Nat) : Nat := (w / 8 + 2) * h
 
 /-- The text region back end `src` with every step charged to the allowance in the state. The
 symbol `id` is charged as placed when its number is read. -/
-def textSource {σ : Type} (p : _root_.JBIG2.Text.Params) (src : _root_.JBIG2.Text.Source σ) :
+def textSource {σ : Type} (scan : Scan σ) (p : _root_.JBIG2.Text.Params)
+    (src : _root_.JBIG2.Text.Source σ) :
     _root_.JBIG2.Text.Source (σ × Nat) where
   int t s :=
-    match take s.2 codeCost 0 with
+    match take s.2 (codeCost + scan.int t s.1) 0 with
     | .error e => .error e
     | .ok k => match src.int t s.1 with
       | .error e => .error e
       | .ok (v, s) => .ok (v, s, k)
   symbolId s :=
-    match src.symbolId s.1 with
+    match take s.2 (codeCost + scan.id s.1) 0 with
     | .error e => .error e
-    | .ok (id, s') =>
-      let place := (p.symbols[id]?).elim 0 fun b => placeCost b.width b.height
-      match take s.2 (codeCost + place) 0 with
+    | .ok k => match src.symbolId s.1 with
       | .error e => .error e
-      | .ok k => .ok (id, s', k)
+      | .ok (id, s') =>
+        match take k ((p.symbols[id]?).elim 0 fun b => placeCost b.width b.height) 0 with
+        | .error e => .error e
+        | .ok k => .ok (id, s', k)
   refine rp s :=
-    match take s.2 (refineFactor rp.grTemplate rp.atPixels * bitmapCost rp.width rp.height +
-        placeCost rp.width rp.height) 0 with
+    match take s.2 (refineCost rp.grTemplate rp.atPixels rp.width rp.height +
+        placeCost rp.width rp.height + scan.size s.1) 0 with
     | .error e => .error e
     | .ok k => match src.refine rp s.1 with
       | .error e => .error e
       | .ok (b, s) => .ok (b, s, k)
   offset s := src.offset s.1
 
+/-- Units for cutting the symbols of a dictionary out of the bitmaps of its height classes, beside
+their pixels: 2 ns for each row of each symbol, also of an empty one. `v` is read as `t`; when it
+raises the height, `cut` symbols may be that much higher. (2,000 symbols of 0 x 65,536 pixels, 300
+bytes, took 0.25 s and were charged 0.5 ms, task 29.22a.) -/
+def rowCost (cut : Nat) (t : _root_.JBIG2.IntDecode.IAxKind) (v : Option Int) : Nat :=
+  if t = .iadh then cut * (v.getD 0).toNat / 4 else 0
+
 /-- The symbol dictionary back end `src` with every step charged to the allowance in the state;
-`agg` is the back end of its aggregate symbols, itself charged by `textSource`, and `factor` the
-cost of a pixel of a directly coded symbol. -/
-def dictSource {σ τ : Type} (factor : Nat) (src : _root_.JBIG2.SymbolDict.Source σ)
+`agg` is the back end of its aggregate symbols, itself charged by `textSource`, `factor` the cost of
+a pixel of a directly coded symbol, and `cut` the number of symbols cut out of common bitmaps. -/
+def dictSource {σ τ : Type} (scan : Scan σ) (aggScan : Scan τ) (factor cut : Nat)
+    (src : _root_.JBIG2.SymbolDict.Source σ)
     (agg : _root_.JBIG2.Text.Params → _root_.JBIG2.Text.Source τ) (get : σ → τ)
     (set : σ → τ → σ) : _root_.JBIG2.SymbolDict.Source (σ × Nat) where
   int t s :=
-    match take s.2 codeCost 0 with
+    match take s.2 (codeCost + scan.int t s.1) 0 with
     | .error e => .error e
     | .ok k => match src.int t s.1 with
       | .error e => .error e
-      | .ok (v, s) => .ok (v, s, k)
+      | .ok (v, s) => match take k (rowCost cut t v) 0 with
+        | .error e => .error e
+        | .ok k => .ok (v, s, k)
   symbolId s :=
     match take s.2 codeCost 0 with
     | .error e => .error e
@@ -167,7 +241,7 @@ def dictSource {σ τ : Type} (factor : Nat) (src : _root_.JBIG2.SymbolDict.Sour
       | .error e => .error e
       | .ok (b, s) => .ok (b, s, k)
   refine rp s :=
-    match take s.2 (refineFactor rp.grTemplate rp.atPixels * bitmapCost rp.width rp.height) 0 with
+    match take s.2 (refineCost rp.grTemplate rp.atPixels rp.width rp.height) 0 with
     | .error e => .error e
     | .ok k => match src.refine rp s.1 with
       | .error e => .error e
@@ -175,17 +249,26 @@ def dictSource {σ τ : Type} (factor : Nat) (src : _root_.JBIG2.SymbolDict.Sour
   aggregate tp s :=
     match take s.2 (bitmapCost tp.width tp.height) 0 with
     | .error e => .error e
-    | .ok k => match _root_.JBIG2.Text.decodeWith tp (textSource tp (agg tp)) (get s.1, k) with
+    | .ok k => match _root_.JBIG2.Text.decodeWith tp (textSource aggScan tp (agg tp)) (get s.1, k) with
       | .error e => .error e
       | .ok (b, t, k) => .ok (b, set s.1 t, k)
   collective w h s :=
     -- Decoded once, then cut into its symbols.
-    match take s.2 (2 * bitmapCost w h) 0 with
+    match take s.2 (2 * bitmapCost w h + scan.size s.1) 0 with
     | .error e => .error e
     | .ok k => match src.collective w h s.1 with
       | .error e => .error e
       | .ok (b, s) => .ok (b, s, k)
   offset s := src.offset s.1
+
+open _root_.JBIG2 in
+/-- Units for reading the lengths of `n` symbol codes beside the codes: nothing, unless one of the 35
+codes that they are written in (T.88 7.4.3.1.7) has more than 12 bits. Then each length that takes
+more than a byte may cost what `scanCost` says. -/
+def runCost (n : Nat) (r : Reader) : Nat :=
+  match TextSegment.readRunLengths 35 [] (BitReader.ofReader r .text) with
+  | .ok (lens, _) => if lens.any (Huffman.maxWidth < ·) then 4096 * min n r.remaining else 0
+  | .error _ => 0
 
 open _root_.JBIG2 in
 /-- `JBIG2.decodeTextSegment` under the allowance `k`. -/
@@ -204,19 +287,21 @@ def textSegment (L : _root_.JBIG2.Limits) (data : Reader) (referred : List Refer
     Text.checkCodeLen L len r.pos
     let p := Text.Params.ofHeader hd symbols len (some L)
     let (b, _, k) ← Text.decodeWith p
-      (textSource p (Text.arithSource (Text.refineContextCount p) p.symCodeLen))
+      (textSource {} p (Text.arithSource (Text.refineContextCount p) p.symCodeLen))
       (MQ.Dec.ofReader r (Text.freshContexts p), k)
     return ((hd.region, b), k)
   | some hf =>
     Text.checkRegion L hd n r.pos
     let empty := Huffman.FastTable.ofCoded []
     let tb ← TextSegment.selectTables hf (Referred.tables referred) r.pos empty
-    let k ← take k (64 * n) data.pos
+    -- The codes of the symbols: 0.8 to 2.9 µs each.
+    let k ← take k (320 * n) data.pos
+    let k ← take k (runCost n r) data.pos
     let (symCodes, r) ← TextSegment.readSymbolCodes n r
     let tb := { tb with symCodes }
     Text.checkRegion L hd symbols.size r.pos
     let p := Text.Params.ofHeader hd symbols 0 (some L)
-    let (b, _, k) ← Text.decodeWith p (textSource p (Text.huffSource p tb))
+    let (b, _, k) ← Text.decodeWith p (textSource (textScan tb) p (Text.huffSource p tb))
       (⟨BitReader.ofReader r .text, MQ.freshContexts (Text.refineContextCount p)⟩, k)
     return ((hd.region, b), k)
 
@@ -237,7 +322,7 @@ def dictArith (L : _root_.JBIG2.Limits) (hd : SymbolDictHeader) (inputs : Array 
   let d := MQ.Dec.ofReader r cx
   if p.huff then throw (_root_.JBIG2.Error.unsupported .symbolDict d.pos 0 2)
   let (res, st, k) ← SymbolDict.decode p
-    (dictSource (genericFactor p.template p.atPixels) (SymbolDict.arithSource p)
+    (dictSource {} {} (genericFactor p.template p.atPixels) 0 (SymbolDict.arithSource p)
       (fun tp => Text.arithSource (Text.refineContextCount tp) tp.symCodeLen)
       (·.d) fun s d => { s with d }) (⟨d, gb⟩, k)
   return ((res, st.gb, st.d.cx.extract 0 R), k)
@@ -259,7 +344,8 @@ def dictHuffman (L : _root_.JBIG2.Limits) (hd : SymbolDictHeader) (inputs : Arra
   if !p.huff then throw (_root_.JBIG2.Error.unsupported .symbolDict (br.bpos / 8) 0 2)
   let agg := SymbolDict.aggTables p
   let (res, st, k) ← SymbolDict.decode p
-    (dictSource 1 (SymbolDict.huffSource p tb agg) (fun tp => Text.huffSource tp agg) id
+    (dictSource (dictScan tb) (textScan agg) 1 (if p.refAgg then 0 else p.numNewSyms)
+      (SymbolDict.huffSource p tb agg) (fun tp => Text.huffSource tp agg) id
       fun _ s => s) (⟨br, gr⟩, k)
   return ((res, st.gr), k)
 
@@ -277,7 +363,10 @@ def dictSegment (L : _root_.JBIG2.Limits) (data : Reader) (referred : List Refer
   -- Gathering and exporting the symbols, and the code table of aggregates. The dictionary keeps
   -- eight bytes for each symbol, also for one it only passes on, which the decoder's limit on
   -- retained bytes does not count: at eight units a symbol an image holds 512 MiB of them (29.22).
-  let k ← take k ((if fl.refAgg then 64 else 8) * (n + hd.numNewSyms)) data.pos
+  -- A code table is built for Huffman coded aggregates only (1.4 µs a symbol). The contexts of
+  -- arithmetic coding are those of the direct symbols, and with aggregates 5 µs of others.
+  let k ← take k ((if fl.refAgg then if fl.huff then 192 else 64 else 8) * (n + hd.numNewSyms) +
+    if fl.huff then 0 else contextCost fl.template + if fl.refAgg then 512 else 0) data.pos
   let inputs := Referred.symbols referred
   let start ← SymbolSegment.startContexts hd dicts data.pos
   if fl.huff then
@@ -313,24 +402,33 @@ def cost (inp : Input) (st : Control.State) (n : Node) : Nat :=
   | .pageInfo => 1024
   | .immediateGeneric | .immediateLosslessGeneric | .intermediateGeneric =>
     1024 + page / 1024 + ((data.bind fun r => (parseGenericRegionHeader r).toOption).elim 0
-      fun (h, _) => n.seg.dataLen + bitmapCost h.region.width h.region.height *
-        if h.flags.mmr then 1 else genericFactor h.flags.template h.atPixels)
+      fun (h, _) => if h.flags.mmr then
+          mmrCost n.seg.dataLen + bitmapCost h.region.width h.region.height
+        else n.seg.dataLen + contextCost h.flags.template +
+          genericFactor h.flags.template h.atPixels * bitmapCost h.region.width h.region.height)
   | .intermediateRefine | .immediateRefine | .immediateLosslessRefine =>
     1024 + page / 1024 + ((data.bind fun r => (parseRefineRegionHeader r).toOption).elim 0
-      fun (h, _) => refineFactor h.flags.template h.atPixels *
-        bitmapCost h.region.width h.region.height)
+      fun (h, _) => refineCost h.flags.template h.atPixels h.region.width h.region.height)
   | .patternDict => 1024 + ((data.bind fun r => (parsePatternDictHeader r).toOption).elim 0
-      -- The decoder uses an adaptive pixel one pattern to the left; then the patterns are cut out.
-      fun (h, _) => (h.grayMax + 1) * (4 * bitmapCost h.width h.height))
+      -- The decoder uses an adaptive pixel one pattern to the left, never a nominal one; then the
+      -- patterns are cut out.
+      fun (h, _) => (if h.mmr then mmrCost n.seg.dataLen else contextCost h.template) +
+        (h.grayMax + 1) * ((if h.mmr then 4 else 12) * bitmapCost h.width h.height))
   | .intermediateHalftone | .immediateHalftone | .immediateLosslessHalftone =>
     1024 + page / 1024 + ((data.bind fun r => (parseHalftoneHeader r).toOption).elim 0
       fun (h, _) => bitmapCost h.region.width h.region.height / 64 +
+        (if h.flags.mmr then mmrCost n.seg.dataLen else contextCost h.flags.template) +
         match Control.referredPatterns st n with
-        | .ok d => Halftone.work (Halftone.paramsOf h d.header.width d.header.height) d.patterns.size
+        | .ok d =>
+          -- Beside the decoder's own count: placing a pattern, its rows, and the rows of the bit planes.
+          Halftone.work (Halftone.paramsOf h d.header.width d.header.height) d.patterns.size +
+            h.gridWidth * h.gridHeight * (4 + d.header.height) +
+            4 * (Spec.GrayScale.ceilLog2 d.patterns.size + 1) * h.gridHeight
         | .error _ => 0)
   | .symbolDict => 1024
   | .intermediateText | .immediateText | .immediateLosslessText => 1024 + page / 1024
-  | .tables => tableCost + 128 * n.seg.dataLen
+  -- With one code of 255 bits, a line of nine bits costs 3.4 µs.
+  | .tables => tableCost + 320 * n.seg.dataLen
   | .endOfStripe | .endOfPage => page / 1024
   | _ => 0
 
@@ -423,9 +521,8 @@ private structure Checked where
   number : Nat
 
 -- Everything that is checked before the first region is decoded.
-private def checkPage (l : _root_.JBIG2.Limits) (w h : Nat) (inp : _root_.JBIG2.Input) :
-    Except _root_.JBIG2.Error Checked := do
-  let pf ← _root_.JBIG2.parseEmbedded l inp
+private def checkPage (l : _root_.JBIG2.Limits) (w h : Nat) (inp : _root_.JBIG2.Input)
+    (pf : _root_.JBIG2.ParsedFile) : Except _root_.JBIG2.Error Checked := do
   let (g, opt) ← validateGraph l pf.orderEmbedded
   let number ← _root_.JBIG2.embeddedPage opt g
   -- Neither mode selects the first of several pages. Exactly one page
@@ -451,8 +548,8 @@ private def decodePage (l : _root_.JBIG2.Limits) (w h : Nat) (inp : _root_.JBIG2
   (page.checkDims w h).mapError (·, k)
   return (page, k)
 
-private def checked (limits : Limits) (width height : Nat) (inp : _root_.JBIG2.Input) :
-    Except Error Checked := do
+private def parsed (limits : Limits) (width height : Nat) (inp : _root_.JBIG2.Input) :
+    Except Error _root_.JBIG2.ParsedFile := do
   if width == 0 || height == 0 then throw (.malformed 0 "Empty JBIG2 image dimensions")
   if width * height > limits.maxImagePixels then throw (.limitExceeded .imagePixels)
   let bytes := _root_.JBIG2.Bitmap.strideOf width * height
@@ -465,7 +562,7 @@ private def checked (limits : Limits) (width height : Nat) (inp : _root_.JBIG2.I
   if _root_.JBIG2.startsWithFileId (data.extract 0 8) ||
       _root_.JBIG2.startsWithFileId (shared.extract 0 8) then
     throw (.malformed 0 "JBIG2 file header in embedded stream")
-  (checkPage (decoderLimits limits) width height inp).mapError (translate limits)
+  (_root_.JBIG2.parseEmbedded (decoderLimits limits) inp).mapError (translate limits)
 
 -- The samples of a decoded page.
 private def samplesOf (width height : Nat) (page : _root_.JBIG2.Page) : Except Error ByteArray := do
@@ -474,8 +571,15 @@ private def samplesOf (width height : Nat) (page : _root_.JBIG2.Page) : Except E
     throw (.malformed 0 "Incorrect JBIG2 sample length")
   return rows
 
-/-- Units for reading and checking the segments of `n` bytes of data. -/
+/-- Units for reading and checking the segments of `n` bytes of data, without their references. -/
 def parseWork (n : Nat) : Nat := 1024 + 4 * n
+
+/-- Units for checking and releasing what the segments refer to. For the `i`-th reference of a
+segment the decoder walks a list to its retention bit, `i` steps, when it checks the segment (twice if
+the first check fails) and when it has decoded it: 0.9 ns times the square of their number. 200
+segments of 4,000 references took 2.9 s and were charged 0.12 s (task 29.22a). -/
+def refsWork (pf : _root_.JBIG2.ParsedFile) : Nat :=
+  pf.segments.foldl (fun a s => a + s.header.referred.length * s.header.referred.length / 8) 0
 
 /-- **Decode an embedded JBIG2 image** with optional decoded JBIG2Globals, with `left` units of work at
 most (task 29.21), and the units spent (`Spec.Jbig2Work.decode_le`). The samples are exactly
@@ -487,7 +591,13 @@ def decode (limits : Limits) (width height : Nat) (globals : Option ByteArray)
   let inp : _root_.JBIG2.Input := { main := data, globals := globals.getD ByteArray.empty }
   let parse := parseWork (data.size + inp.globals.size)
   if left < parse then ⟨.error (.limitExceeded .renderWork), 0⟩ else
-  match checked limits width height inp with
+  match parsed limits width height inp with
+  | .error e => ⟨.error e, parse⟩
+  | .ok pf =>
+  let refs := refsWork pf
+  if left < parse + refs then ⟨.error (.limitExceeded .renderWork), parse⟩ else
+  let parse := parse + refs
+  match (checkPage (decoderLimits limits) width height inp pf).mapError (translate limits) with
   | .error e => ⟨.error e, parse⟩
   | .ok c =>
     let k := min (left - parse) (imageWork width height)

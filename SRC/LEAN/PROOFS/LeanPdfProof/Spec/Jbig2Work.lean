@@ -50,8 +50,8 @@ structure TextSim {σ : Type} (src' : _root_.JBIG2.Text.Source (σ × Nat))
   offset : ∀ s, src'.offset s = src.offset s.1
 
 /-- Charging a text region back end keeps its answers. -/
-theorem textSource_sim {σ : Type} (p : _root_.JBIG2.Text.Params)
-    (src : _root_.JBIG2.Text.Source σ) : TextSim (textSource p src) src where
+theorem textSource_sim {σ : Type} (scan : Scan σ) (p : _root_.JBIG2.Text.Params)
+    (src : _root_.JBIG2.Text.Source σ) : TextSim (textSource scan p src) src where
   int h := by
     simp only [textSource] at h
     split at h
@@ -61,6 +61,8 @@ theorem textSource_sim {σ : Type} (p : _root_.JBIG2.Text.Params)
     · rename_i hs; cases h; exact hs
   symbolId h := by
     simp only [textSource] at h
+    split at h
+    · cases h
     split at h
     · cases h
     rename_i hs
@@ -233,17 +235,22 @@ structure DictSim {σ : Type} (src' : _root_.JBIG2.SymbolDict.Source (σ × Nat)
   offset : ∀ s, src'.offset s = src.offset s.1
 
 /-- Charging a symbol dictionary back end keeps its answers. -/
-theorem dictSource_sim {σ τ : Type} (factor : Nat) (src : _root_.JBIG2.SymbolDict.Source σ)
+theorem dictSource_sim {σ τ : Type} (scan : Scan σ) (aggScan : Scan τ) (factor cut : Nat)
+    (src : _root_.JBIG2.SymbolDict.Source σ)
     (agg : _root_.JBIG2.Text.Params → _root_.JBIG2.Text.Source τ) (get : σ → τ) (set : σ → τ → σ)
     (hagg : ∀ tp s b t, _root_.JBIG2.Text.decodeWith tp (agg tp) (get s) = .ok (b, t) →
-      src.aggregate tp s = .ok (b, set s t)) : DictSim (dictSource factor src agg get set) src where
+      src.aggregate tp s = .ok (b, set s t)) :
+      DictSim (dictSource scan aggScan factor cut src agg get set) src where
   int h := by
     simp only [dictSource] at h
     split at h
     · cases h
     split at h
     · cases h
-    · rename_i hs; cases h; exact hs
+    rename_i hs
+    split at h
+    · cases h
+    · cases h; exact hs
   symbolId h := by
     simp only [dictSource] at h
     split at h
@@ -271,7 +278,7 @@ theorem dictSource_sim {σ τ : Type} (factor : Nat) (src : _root_.JBIG2.SymbolD
     · cases h
     split at h
     · cases h
-    · rename_i hs; cases h; exact hagg _ _ _ _ (text_decodeWith (textSource_sim _ _) hs)
+    · rename_i hs; cases h; exact hagg _ _ _ _ (text_decodeWith (textSource_sim _ _ _) hs)
   collective h := by
     simp only [dictSource] at h
     split at h
@@ -490,7 +497,7 @@ theorem textSegment_eq {L : _root_.JBIG2.Limits} {data : Reader} {refs : List Re
     obtain ⟨_, h4, h⟩ := bind_ok h
     obtain ⟨_, h5, h⟩ := bind_ok h
     obtain ⟨⟨b, d, k2⟩, h6, h⟩ := bind_ok h
-    have h7 := text_decodeWith (textSource_sim _ _) h6
+    have h7 := text_decodeWith (textSource_sim _ _ _) h6
     cases h
     simp only [hh, Bool.false_eq_true, ↓reduceIte, h4, h5, ok_bind, _root_.JBIG2.Text.decodeE]
     simp only [h7, ok_bind]
@@ -500,10 +507,11 @@ theorem textSegment_eq {L : _root_.JBIG2.Limits} {data : Reader} {refs : List Re
     obtain ⟨_, h4, h⟩ := bind_ok h
     obtain ⟨tb, h5, h⟩ := bind_ok h
     obtain ⟨k2, h6, h⟩ := bind_ok h
+    obtain ⟨k2', h6', h⟩ := bind_ok h
     obtain ⟨⟨sc, rd2⟩, h7, h⟩ := bind_ok h
     obtain ⟨_, h8, h⟩ := bind_ok h
     obtain ⟨⟨b, d, k3⟩, h9, h⟩ := bind_ok h
-    have h10 := text_decodeWith (textSource_sim _ _) h9
+    have h10 := text_decodeWith (textSource_sim _ _ _) h9
     cases h
     simp only [h4, h5, h7, ok_bind]
     unfold _root_.JBIG2.Text.decodeRegionHuffman _root_.JBIG2.Text.decodeHuffman
@@ -529,7 +537,7 @@ local macro "arith_tail" : tactic => `(tactic| (
   · obtain ⟨_, h4, _⟩ := bind_ok h; cases h4
   rename_i hh
   obtain ⟨⟨res, st, k2⟩, h3, h⟩ := bind_ok h
-  have h4 := dict_decode (dictSource_sim _ _ _ _ _ (arith_agg _)) h3
+  have h4 := dict_decode (dictSource_sim _ _ _ _ _ _ _ _ (arith_agg _)) h3
   cases h
   rw [ite_eq_right hh, h4]
   rfl))
@@ -575,7 +583,7 @@ local macro "huff_tail" : tactic => `(tactic| (
   · obtain ⟨_, h4, _⟩ := bind_ok h; cases h4
   rename_i hh
   obtain ⟨⟨res, st, k2⟩, h3, h⟩ := bind_ok h
-  have h4 := dict_decode (dictSource_sim _ _ _ _ _ (huff_agg _ _ _)) h3
+  have h4 := dict_decode (dictSource_sim _ _ _ _ _ _ _ _ (huff_agg _ _ _)) h3
   cases h
   rw [ite_eq_left (by simpa using hh)]
   simp only at h4
@@ -828,6 +836,10 @@ theorem decode_le (limits : LeanPdf.Limits) (w h : Nat) (globals : Option ByteAr
   · exact Nat.zero_le _
   · split
     · dsimp only; omega
-    · split <;> (dsimp only; omega)
+    · split
+      · dsimp only; omega
+      · split
+        · dsimp only; omega
+        · split <;> (dsimp only; omega)
 
 end LeanPdf.Spec.Jbig2Work

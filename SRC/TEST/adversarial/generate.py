@@ -1652,6 +1652,38 @@ def jbig2_tables(count=JBIG2_TABLES):
                       "/ColorSpace /DeviceGray /BitsPerComponent 1")
 
 
+JBIG2_STARTS = 170000
+
+
+def jbig2_starts(count=JBIG2_STARTS):
+    # What JBIG2 segments and values cost before the first pixel (29.22a), three images:
+    # 170,000 arithmetic regions of one pixel, each with 65,536 fresh contexts (30 us); one Huffman
+    # dictionary of 40,000 symbols without width but 65,536 rows high (125 us each, from one bit); a text
+    # region over 131,072 symbols whose code lengths are written in a code of 15 bits, longer than the
+    # decoder's lookup table (37 us each).
+    size = "/Width 64 /Height 64 " + JB2_BITS
+    page = jb2_page(64, 64)
+    at = bytes([3, 0xFF, 0xFD, 0xFF, 2, 0xFE, 0xFE, 0xFE])
+    region = struct.pack(">IIIIBB", 1, 1, 0, 0, 0, 0) + at + b"\0\0"
+    n, rows = 40000, 65536
+    flat = (struct.pack(">HII", 1, n, n)
+            + bits_of("11111" + format(rows - 76, "032b") + "0" * n + "111111" + jb2_number(0))
+            + bits_of(jb2_number(0) + jb2_number(n)))
+    m = 1 << 17
+    # One class of `m` symbols of one pixel, in one MMR bitmap of a white row.
+    many = (struct.pack(">HII", 1, m, m)
+            + bits_of("0" + "10" + "0" * (m - 1) + "111111" + jb2_number(1)) + b"\x80"
+            + bits_of(jb2_number(0) + jb2_number(m)))
+    # Run codes 0 (one bit) and 17 (15 bits); every symbol has the length 17.
+    lengths = "".join({0: "0001", 17: "1111"}.get(k, "0000") for k in range(35)) + ("1" + "0" * 14) * m
+    text = (struct.pack(">IIIIBHHI", 1, 1, 0, 0, 0, 0x11, 0, 1) + bits_of(lengths)
+            + bits_of("0" * 28 + "01"))
+    return images_page([
+        (size, page + b"".join(jb2_segment(2 + k, 38, region) for k in range(count)), 39),
+        (size, page + jb2_referring(2, 0, flat), 1),
+        (size, page + jb2_referring(2, 0, many) + jb2_referring(3, 6, text, [2]), 15)])
+
+
 def jbig2_count_overflow():
     # The class of CVE-2021-30860: sizes that segments declare, added or multiplied in 32 bits, wrap to
     # a small number, and the buffer of that size is too small. Written from the public description of
@@ -1794,6 +1826,7 @@ LONG_FILES = {
     "jbig2-segments.pdf": jbig2_segments,
     "jbig2-tables.pdf": jbig2_tables,
     "jbig2-count-overflow.pdf": jbig2_count_overflow,
+    "jbig2-starts.pdf": jbig2_starts,
     "jpx-tile-parts.pdf": jpx_tile_parts,
     "images-truncated.pdf": images_truncated,
 }
@@ -1816,6 +1849,7 @@ e7c184941a0dd9325b50c3a7a6c306ed75ad916ce73df6ed28855dcbf68d08ec  1614  full-fil
 af198d2844732eb29194b72efbc438098f652656e66d347661f597a8d1b17787  2080  jbig2-count-overflow.pdf
 af40befad3383a1acbb1624d0d472fad89d41f61623c12fd3c7fc787b1d9d2b1  3368  jbig2-regions.pdf
 984d1d30ede0678c5f4b47dd0259cd72795e57375265c5268da9e6387afd126a  300897  jbig2-segments.pdf
+045bb7c8a3ed625b38584447c985caf5ce93c0b07835104af03f7e50511194dc  554868  jbig2-starts.pdf
 386a05e63efd3d3af2f2c439a636951bb65e184fe3d35658786e9e7d98b1e895  3232  jbig2-symbol-chain.pdf
 ca5db58ca512900723b44844e4e65bea6b38b0e93ddca88fe57df7df0bd8b2eb  1072  jbig2-symbol-cycle.pdf
 59b9884092c582daa6e07553b967afb2803f223db6a80415ad9e34430afed38e  330898  jbig2-tables.pdf
