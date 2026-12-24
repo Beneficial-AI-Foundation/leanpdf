@@ -317,17 +317,17 @@ def rig():
             aborted = rc == 0
             with open(log, "rb") as f:
                 said = f.read()
-        else:  # abort() of the Windows C runtime: status 3
+        else:  # abort() of the Windows C runtime: a fast-fail exception (UCRT), or status 3
             rc, text = run("rig-" + mode, cmd, 90, expect_fire=True)
-            aborted = rc == 3 and FIRED in text
+            aborted = rc is not None and rc & 0xFFFFFFFF in (3, 0xC0000409) and FIRED in text
             said = text
         if mode in WRITES and b"leanpdf_assert_generated.h" not in said:
             aborted = False
         print("rig %s: %s" % (mode, text.decode("utf-8", "replace").strip()), flush=True)
         if not aborted:
             good = False
-            fail("rig: the out-of-range access of mode `%s` did not abort at its assert: this build "
-                 "lacks live asserts, and the rest proves nothing" % mode)
+            fail("rig: the out-of-range access of mode `%s` did not abort at its assert (%s): this build "
+                 "lacks live asserts, and the rest proves nothing" % (mode, ending(rc)))
     summary.append("rig          : " + ("control passes; all %d kinds of out-of-range access abort" % len(READS + WRITES) if good
                                         else "FAILED"))
     rc, text = run("assert-abort-test", [bash, "SRC/TOOLS/assert-abort-test.sh", "--no-build"], 300,

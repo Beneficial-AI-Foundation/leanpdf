@@ -520,9 +520,9 @@ jobs:
         timeout-minutes: 10
         run: SRC/TOOLS/viewer-boundary-windows.sh "$STAGE/bin" saving
 
-      # The folder Tk was built for is on this machine, with the real scripts in it. It is moved aside, so
+      # The folder Tcl and Tk were built for is on this machine, with the real scripts in it. It is moved aside, so
       # that the test can plant its own in that place, and put back (the cache is saved after the job).
-      - name: Scripts planted in the folder Tk was built for do not run
+      - name: Scripts planted in the folder Tcl was built for do not run
         if: ${{ !cancelled() && env.STAGE != '' }}
         timeout-minutes: 10
         run: |

@@ -16,11 +16,12 @@
 #            window goes on. The viewer's own checks allow a gap of 250 ms between two beats of its
 #            heartbeat; here 1000 ms, as in case 29.9 of viewer-smoke-windows.sh. Not run: `saving-deaf`,
 #            whose worker is a shell script, which Windows cannot start as a program.
-# prefix     Tk was built for a folder of the build machine (C:/spb/tcltk in a release), whose name is in
-#            its DLL. Scripts planted there must not run in the viewer. The folder is made only if it does
+# prefix     Tcl was built for a folder of the build machine (C:/spb/tcltk in a release), whose name is in
+#            its DLL, and Tk opens an archive named tcl9tk90.dll in the `lib` and `bin` of that folder.
+#            Neither a script nor such an archive planted there may run in the viewer. The folder is made only if it does
 #            not exist, and is removed again; if it exists or cannot be made the case is NOT RUN, which
 #            is a failure only with REQUIRE_PREFIX=1. WISH_EXE (wish90.exe of the same build) is the
-#            control: without the shim's protection it runs the planted tk.tcl.
+#            control: without the shim's protection it runs a planted script.
 # Every check prints a line `ok ...` or `FAIL: ...`; the last line is `viewer-boundary-windows: CASE: passed`,
 # `... NOT RUN` or `... FAILED`. Exit 0 when nothing failed.
 set -euo pipefail
@@ -190,22 +191,15 @@ PY
 # ---------------------------------------------------------------------------------------------
 prefix)
   wish="${3:-}"
+  # Tcl's DLL names the folders Tcl was built for. Tk's names none on Windows: Tk asks Tcl.
   prefix="$("$py" -I -c '
 import re, sys
-found = set(re.findall(rb"([A-Za-z]:[\\/][\x20-\x7e]{0,240}?)[\\/]lib[\\/]tk9\.0\x00", open(sys.argv[1], "rb").read()))
+found = set(re.findall(rb"([A-Za-z]:[\\/][\x20-\x7e]{0,240}?)[\\/]lib[\\/]tcl9\.0\x00", open(sys.argv[1], "rb").read()))
 print(found.pop().decode().replace("\\", "/") if len(found) == 1 else "?%d" % len(found))
-' "$(cygpath -m "$bin/tcl9tk90.dll")" | tr -d '\r')"
+' "$(cygpath -m "$bin/tcl90.dll")" | tr -d '\r')"
   case "$prefix" in
-    '?'*) bad "prefix: ${prefix#?} names of a built-in folder in tcl9tk90.dll, expected 1"; prefix=""
-      echo "every text in it that names a script folder of Tk:"
-      "$py" -I -c '
-import re, sys
-b = open(sys.argv[1], "rb").read()
-for text in (b, b[::2], b[1::2]):  # bytes, and UTF-16 at both alignments
-    for m in re.finditer(rb"[\x20-\x7e]{0,240}tk9\.0[\x20-\x7e]{0,60}", text):
-        print("  %d: %r" % (m.start(), m.group().decode()))
-' "$(cygpath -m "$bin/tcl9tk90.dll")" | head -40 ;;
-    *) echo "Tk was built for $prefix" ;;
+    '?'*) bad "prefix: ${prefix#?} names of a built-in folder in tcl90.dll, expected 1"; prefix="" ;;
+    *) echo "Tcl was built for $prefix" ;;
   esac
   if [ -z "$prefix" ]; then :
   elif [ -e "$(cygpath -u "$prefix")" ]; then notrun="$prefix exists, nothing was planted"
@@ -221,6 +215,14 @@ for text in (b, b[::2], b[1::2]):  # bytes, and UTF-16 at both alignments
       for s in tk9.0/tk.tcl tcl9.0/init.tcl; do
         printf 'close [open {%s/ran-%s} a]; error planted\n' "$wwork" "$(basename "$s")" > "$dir/lib/$s"
       done
+      # The archive that Tk opens by itself: named as its DLL, in the `lib` and `bin` Tcl was built for.
+      mkdir -p "$dir/bin"
+      "$py" -I -c '
+import sys, zipfile
+for path in sys.argv[2:]:
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("tk_library/tk.tcl", "close [open {%s/ran-archive} a]; error planted\n" % sys.argv[1])
+' "$wwork" "$(cygpath -m "$dir/lib/tcl9tk90.dll")" "$(cygpath -m "$dir/bin/tcl9tk90.dll")"
       ran() { (cd "$work" && ls ran-* 2>/dev/null | tr '\n' ' ') || true; }
       if [ -n "$wish" ]; then
         mkdir -p "$work/wish/bin"
@@ -229,11 +231,8 @@ for text in (b, b[::2], b[1::2]):  # bytes, and UTF-16 at both alignments
         rc=0; timeout 60 "$work/wish/bin/wish.exe" "$wwork/exit.tcl" > "$work/out.txt" 2>&1 || rc=$?
         cat "$work/out.txt"
         echo "control: wish exit code $rc; planted scripts that ran: $(ran)"
-        if [ -e "$work/ran-tk.tcl" ]; then ok "prefix, control: Tk by itself runs the planted tk.tcl"
-        else bad "prefix, control: wish did not run the planted tk.tcl: this test proves nothing"; fi
-        if [ -e "$work/ran-init.tcl" ]; then
-          echo "note: Tcl by itself also ran the planted init.tcl; the comment in tk_shim.c says it does not look there"
-        fi
+        if [ -n "$(ran)" ]; then ok "prefix, control: Tk by itself runs a planted script"
+        else bad "prefix, control: wish ran no planted script: this test proves nothing"; fi
         rm -f "$work"/ran-*
       fi
       mkdir -p "$work/out"

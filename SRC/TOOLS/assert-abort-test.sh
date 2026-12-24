@@ -119,17 +119,24 @@ for v in fixed plain; do
   # The program and then wc read the same pipe: wc counts what the program left.
   printf '%064d' 0 | tr 0 C | {
     rc=0
-    (ulimit -c 0 2>/dev/null || true; exec "$out/alone-$v$exe") > "$out/alone-$v.out" 2> "$out/alone-$v.err" || rc=$?
+    if [ "$os" = Windows ]; then  # Git Bash keeps only 8 bits of a status; Python shows all 32
+      rc="$(python -I -c 'import subprocess, sys
+r = subprocess.run([sys.argv[1]], stdout=open(sys.argv[2], "wb"), stderr=open(sys.argv[3], "wb"))
+print("0x%X" % (r.returncode & 0xFFFFFFFF))' "$out/alone-$v$exe" "$out/alone-$v.out" "$out/alone-$v.err" | tr -d '\r')"
+    else
+      (ulimit -c 0 2>/dev/null || true; exec "$out/alone-$v$exe") > "$out/alone-$v.out" 2> "$out/alone-$v.err" || rc=$?
+    fi
     echo "$rc" > "$out/alone-$v.rc"
     wc -c | tr -d ' \r' > "$out/alone-$v.left"
   } 2>/dev/null
   rc="$(cat "$out/alone-$v.rc")"; left="$(cat "$out/alone-$v.left")"
   continued=no; ! grep -q CONTINUED "$out/alone-$v.err" || continued=yes
   line="exit $rc; $left/64 bytes left unread; continued: $continued"
-  # abort(): 128 + SIGABRT, or status 3 from the Windows C runtime.
-  want=134; [ "$os" != Windows ] || want=3
+  # abort(): 128 + SIGABRT; on Windows a fast-fail exception (UCRT) or status 3.
+  aborted=no
+  case "$os:$rc" in Windows:0x3|Windows:0xC0000409) aborted=yes ;; Windows:*) ;; *:134) aborted=yes ;; esac
   if [ "$v" = fixed ]; then
-    if [ "$rc" = "$want" ] && [ "$left" = 64 ] && [ "$continued" = no ] \
+    if [ "$aborted" = yes ] && [ "$left" = 64 ] && [ "$continued" = no ] \
         && grep -q 'LEAN ASSERTION VIOLATION' "$out/alone-$v.err"; then
       echo "   ok (abort): $line"
     else

@@ -95,8 +95,8 @@ This record does not establish how the current viewer renders it.
 ## Phase 29: what CI checks on Windows, what was only read, what a person must check
 
 Written on 2026-12-24 on a Mac. First CI run of the new steps, on commit `d744e5f` (ledger, Log 2026-12-24):
-`no-worker` and `saving` passed, and so did the probe of the hardening flags. `prefix` failed because it did not find
-Tk's built-in folder in the DLL, and `windows-asserts` stopped at a corpus download. Those two are marked
+`no-worker` and `saving` passed, and so did the probe of the hardening flags. `prefix` and `windows-asserts` failed there
+and again on `27f66a1`. Both checks were corrected after that (`052f86a`) and have not run on Windows since. They are marked
 *not passed yet*: nothing on Windows confirms them so far.
 
 | Claim | Checked on GitHub's Windows runner (x86_64) by |
@@ -107,7 +107,7 @@ Tk's built-in folder in the DLL, and `windows-asserts` stopped at a corpus downl
 | A stalled open ends at its deadline and the next file opens | `windows-viewer`: `SMOKE_WORKER=1 viewer-smoke-windows.sh`, case 29.9 |
 | A stalled save ends at its deadline; the file and the marks stay | `windows-viewer`: `viewer-boundary-windows.sh BIN saving` |
 | Without a worker the released viewer opens nothing | `windows-viewer`: `viewer-boundary-windows.sh BIN no-worker` |
-| Scripts in the folder Tk was built for do not run | `windows-viewer` (*not passed yet*): `viewer-boundary-windows.sh BIN prefix` |
+| Scripts in the folder Tcl was built for do not run | `windows-viewer` (*not passed yet*): `viewer-boundary-windows.sh BIN prefix` |
 
 Not covered on Windows: the sanitizers (`sanitizers.md`), a checking worker that reads nothing (the case
 `saving-deaf`; its worker is a shell script), and the abort of the confined worker (tested on Linux).
@@ -121,8 +121,8 @@ time with another one on the same machine and needs no factor.
 **Hardening flags of our C.** `hardenFlags` in `lakefile.lean` (stack canaries, `_FORTIFY_SOURCE=2`, two
 format warnings) is the same on every platform. The last step of the job `windows`,
 `SRC/TOOLS/harden-probe-windows.sh`, builds a program and a copy of the worker with these flags, links them
-with Lean's libraries and tries them; it passed on `d744e5f`, and the flags were switched on for Windows after that. A CI run with them
-switched on is not recorded yet.
+with Lean's libraries and tries them; it passed on `d744e5f`, and the flags were switched on for Windows after that. The job `windows`
+passed with them on `27f66a1`.
 
 ### x64 emulation on an ARM64 PC (read in the source; run by hand in Phase 21)
 
@@ -151,10 +151,11 @@ the SHA-256 of `veriapps-build.toml`).
 
 * `init.tcl`: the variable `TCL_LIBRARY`; a zip archive inside the program or the Tcl DLL; `lib\tcl9.0` beside
   the folder of the DLL; then places relative to the program. The folder Tcl was built for is not among them on Windows.
-* `tk.tcl`: the variable `TK_LIBRARY`; a zip archive named as the Tk DLL in the `lib` and `bin` folders Tk was built
-  for; `lib\tk9.0` in **the folder Tk was built for**; and only then the places beside Tcl's
-  library and the program. In a release that folder is `C:\spb\tcltk`. By default any user
-  of a PC may make a folder in `C:\`, and a script there would have run in another user's viewer.
+* `tk.tcl`: the variable `TK_LIBRARY`; a zip archive named as the Tk DLL (`tcl9tk90.dll`) in the `lib` and `bin` of
+  **the folder Tcl was built for**; and only then the places beside Tcl's library and the program. In a
+  release that folder is `C:\spb\tcltk`. By default any user of a PC may make a folder in `C:\`, and a
+  script in such an archive could have run in another user's viewer. A plain `tk.tcl` there is not found: Tk's
+  Windows build records no script folder (its DLL names none, seen in CI; an earlier version of this text said otherwise).
 
 The viewer removes both variables and sets them to the `lib` folder of its own archive before Tcl starts,
 so its own scripts come first. What is left: with `TK_LIBRARY` set Tk still opens a zip archive at the second
@@ -166,6 +167,6 @@ place, if somebody planted one, but runs nothing from it.
 2. Move `bin\worker.exe` away and open a PDF: "cannot open: no document worker at …" and no page. Put it back.
 3. ARM64: the start warning about x64 emulation appears, a PDF opens, and `SRC/TOOLS/worker-confinement-test.sh --no-build`
    prints "dynamic code allowed (x64 emulation on an ARM64 machine)" and `PASS`.
-4. As a user without administrator rights: make `C:\spb\tcltk\lib\tk9.0\tk.tcl` with the line
-   `close [open {C:/Users/Public/planted.txt} w]; error planted`, start the viewer of the release zip as another user, and check that
+4. As a user without administrator rights: make a zip archive that holds `tk_library\tk.tcl` with the line
+   `close [open {C:/Users/Public/planted.txt} w]; error planted`, put it at `C:\spb\tcltk\lib\tcl9tk90.dll`, start the viewer of the release zip as another user, and check that
    `C:\Users\Public\planted.txt` does not appear. Remove `C:\spb` afterwards.
