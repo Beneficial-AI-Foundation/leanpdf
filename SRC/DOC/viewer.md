@@ -1756,6 +1756,20 @@ find the screen scaling, before the belt; that is Tk's code, not ours.) The smok
 lockdown` checks that the three commands are gone, `open` and `file` are there, and that the
 scripted X11 file dialog still returns the document.
 
+**Tcl's own environment variables** (task 29.13b). Tcl and Tk run script files that environment
+variables choose: `init.tcl` in `TCL_LIBRARY`, `tk.tcl` in `TK_LIBRARY`, `tclIndex` in the folders of
+`TCLLIBPATH`, `msgcat-*.tm` in those of `TCL9_0_TM_PATH`. Each ran in the viewer's process when tried
+(macOS, Tcl 9.1), and `init.tcl` runs before the belt, so with `exec`. The shim therefore removes every variable whose
+name starts with `TCL` or `TK_` before Tcl reads the environment, in every build. The archive for
+Linux keeps its script libraries in `lib` beside `bin`: the shim finds them from the program's own
+path and sets `TCL_LIBRARY` and `TK_LIBRARY` to them itself, whatever they were (the launcher sets the
+same values). In the Windows zip Tcl finds `lib` without variables; a build from source uses the
+folder Tcl was built for. `~/.wishrc` and `~/.tclshrc` are not read, and the locale and time zone
+variables cannot name a file outside Tcl's own folders. This gains little: on Linux and macOS whoever
+sets the viewer's environment can also have a library of their own loaded into it (`LD_PRELOAD`,
+`DYLD_INSERT_LIBRARIES`), and choose `HOME`, `PATH` and the X display. It closes a way that
+needs no such library, and Windows has no variable that loads one. Smoke case `29.13b`.
+
 Reviewed and found safe (all data reaches Tcl as quoted words of `Tcl.cmd` via `Viewer.run`,
 or as variables inside constant procs, never as script): document and outline titles
 (`wm title`, `.ol.t insert` in `fillOutline`), link URIs (`::leanpdf::askUri` inserts them into
