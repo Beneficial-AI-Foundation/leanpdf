@@ -386,6 +386,59 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # Task 29.14: the same sources built with the asserts of Lean's generated C and of lean.h live
+  # (the normal build compiles them out), and the suites, the fuzzer, the adversarial files and the
+  # pinned corpus run on that build (SRC/TOOLS/asserts.sh, which says what it covers). Its own
+  # workspace; nothing of the normal build is cached or reused, so it runs beside the other jobs.
+  asserts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # The pinned subset (SRC/TOOLS/corpus/pinned.txt), as in the viewer job. actions/cache v4.2.0.
+      - name: Cache pinned corpus files
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
+
+      - name: Fetch and verify the pinned corpus subset
+        run: python3 -I SRC/TOOLS/corpus/pinned.py --fetch
+
+      - name: Build with live assertions and run everything on it
+        run: SRC/TOOLS/asserts.sh --work "$RUNNER_TEMP/asserts-ws"
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: asserts
+          path: |
+            ${{ runner.temp }}/asserts-ws/summary.txt
+            ${{ runner.temp }}/asserts-ws/logs/
+          if-no-files-found: warn
+          retention-days: 30
+
   # Task 12.6 (SRC/DOC/safety.md §5 item 6): the test suites run natively compiled
   # (`lake exe tests`) and in Lean's IR interpreter (SRC/LEAN/TOOLS/interp-suites.lean); their
   # outputs must agree suite by suite, wall-clock figures aside. Probes the Lean -> C code

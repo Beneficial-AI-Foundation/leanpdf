@@ -152,13 +152,31 @@ def appVersion : StdVer :=
   | .ok v => v
   | .error _ => v!"0.0.0"
 
+/-- Assertions build (task 29.14): with `-Kasserts=1` this package's generated C is compiled
+without `NDEBUG` (Lake's `-O3 -DNDEBUG` comes first, so `-UNDEBUG` wins) and with
+`SRC/NATIVE/c/leanpdf_assert.h` force-included. The asserts in the inline functions of `lean.h`
+are then live, among them `assert(i < size)` behind every proof-carrying read `a[i]'h`, and a
+failed one aborts without reading stdin. Without the option this is empty: the normal build's
+flags and traces do not change.
+
+**Never pass the option in the normal checkout.** Lake keeps the `-K` options of the last
+configuration and later calls without them reuse them, until the next `lake -R`. Only
+`SRC/TOOLS/asserts.sh` uses it, in a workspace of its own, where it also gives the flags to
+`jpeg2000` and `jbig2` (this file cannot set a dependency's flags). -/
+def assertsLeancArgs : Array String :=
+  if get_config? asserts == some "1" then
+    #["-UNDEBUG", "-include",
+      (__dir__ / "SRC" / "NATIVE" / "c" / "leanpdf_assert.h").toString]
+  else #[]
+
 package «leanpdf» where
   version := appVersion
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
   -- macOS: compile Lean's C output for the app's minimum, macOS 15 (decided 2026-11-24, task
   -- 11.6a), so `libleanpdfffi.a` links into `LeanPdf.app` without "built for newer macOS"
   -- warnings; no effect elsewhere.
-  moreLeancArgs := if System.Platform.isOSX then #["-mmacosx-version-min=15.0"] else #[]
+  moreLeancArgs :=
+    (if System.Platform.isOSX then #["-mmacosx-version-min=15.0"] else #[]) ++ assertsLeancArgs
 
 require jpeg2000 from git
   "https://github.com/Beneficial-AI-Foundation/jpeg2000-lean.git" @
@@ -362,6 +380,12 @@ lean_exe tests where
 lean_exe fuzz where
   srcDir := "SRC/LEAN/TEST"
   root := `Tests.Fuzz.Main
+
+/-- Self-test of the assertions build (task 29.14): an out-of-range read with a forged proof, which
+must abort under `-Kasserts=1` (`SRC/TOOLS/asserts.sh`). Not a default target, never shipped. -/
+lean_exe «assert-rig» where
+  srcDir := "SRC/LEAN/TEST"
+  root := `Tests.AssertRig
 
 /-! ## Native viewer (task 8.2a; not a default target) -/
 
