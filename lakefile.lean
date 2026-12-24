@@ -273,14 +273,13 @@ def nativeWeakArgs : FetchM (Array String) := do
 def nativePic : Array String := if Platform.isWindows then #[] else #["-fPIC"]
 
 /-- Hardening flags of our C (task 29.3): stack canaries, `_FORTIFY_SOURCE=2` (needs `-O1` or
-more; `-U` first because some compilers predefine it) and format-string warnings. Windows gets
-the warnings only: canaries need `__stack_chk_fail` and `__stack_chk_guard` (and the checked
-functions `__chk_fail`) from the C library that Lean's clang/lld links, and it is not known that
-Lean's Windows sysroot has them. `SRC/NATIVE/macos/tests/cflags.sh` holds the same list. -/
+more; `-U` first because some compilers predefine it) and format-string warnings. On Windows too
+since 29.25: `SRC/TOOLS/harden-probe-windows.sh` showed in CI (d744e5f) that what Lean's clang/lld
+links has `__stack_chk_fail` and the checked functions, and that both stop a program.
+`SRC/NATIVE/macos/tests/cflags.sh` holds the same list. -/
 def hardenFlags : Array String :=
-  (if Platform.isWindows then #[]
-   else #["-fstack-protector-strong", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2"]) ++
-  #["-Wformat", "-Wformat-security"]
+  #["-fstack-protector-strong", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2", "-Wformat",
+    "-Wformat-security"]
 
 /-- Extra trace of our C objects (task 29.3): Lean's trace plus `SRC/NATIVE/c/leanpdf_assert.h`,
 which every `SRC/NATIVE/c/*.c` includes before `lean.h`; `buildO` traces only the source file. -/
