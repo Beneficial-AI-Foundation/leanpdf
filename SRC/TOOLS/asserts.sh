@@ -185,7 +185,7 @@ TELLING = re.compile(rb"FAIL|replay with|CRASH|VIOLATION|PANIC|uncaught|[Ee]rror
 def excerpt(text, most=30):
     """The lines of a failed part's output that say why: the telling ones, or else the last ones."""
     lines = text.splitlines()
-    told = [x for x in lines if TELLING.search(x)]
+    told = list(dict.fromkeys(x for x in lines if TELLING.search(x)))
     if len(told) > most:
         told = told[:most] + [b"... and %d more such lines" % (len(told) - most)]
     return "".join("    | %s\n" % x[:600].decode("utf-8", "replace") for x in told or lines[-15:])

@@ -60,7 +60,32 @@ Recorded runs (task 29.16, 2026-12-24, MacBook M5 Max, 4 side by side, load 5 to
 failure. The time limit ends a target of the long profile, so its iterations and hashes depend on the
 speed of the machine; those of the smoke profile do not.
 
-RUNS
+| Profile | Target | Iterations | Seed | Time | Bytes | Input hash | Known |
+|---|---|---:|---|---:|---:|---|---:|
+| smoke | `parser` | 2,000 | 20260101 | 6.9 s | 78.3 MB | `e8ce5c1005c6d503` | 0 |
+| smoke | `content` | 500 | 20260101 | 2.4 s | 4.9 MB | `42c4d17651af12df` | 0 |
+| smoke | `filters` | 2,000 | 20260101 | 1.2 s | 4.8 MB | `6ea86513a4e66eb4` | 0 |
+| smoke | `fonts` | 2,000 | 20260101 | 0.2 s | 2.6 MB | `86154d773e64cef5` | 0 |
+| smoke | `repair` | 2,000 | 20260101 | 5.1 s | 44.2 MB | `f9bad3ff746aca01` | 0 |
+| smoke | `worker` | 2,000 | 20260101 | 0.2 s | 0.4 MB | `465feb86a4bac416` | 0 |
+| smoke | `writer` | 500 | 20260101 | 64.9 s | 20.0 MB | `dccbd319938ee0c1` | 0 |
+| smoke | `xfdf` | 2,000 | 20260101 | 0.2 s | 2.1 MB | `6bd66a1061a2b627` | 0 |
+| long | `parser` | 1,561 | 20260128 | 240.2 s | 2,069.5 MB | `de7e063b88d1d6f9` | 0 |
+| long | `content` | 57 | 20260128 | 46.8 s | 103.7 MB | `72f4610556d9581c` | 0 |
+| long | `filters` | 855 | 20260128 | 45.1 s | 660.5 MB | `5f6055f0c478098c` | 0 |
+| long | `fonts` | 455 | 20260128 | 45.3 s | 802.8 MB | `2138c4c973823cd2` | 0 |
+| long | `repair` | 214 | 20260128 | 45.2 s | 396.4 MB | `2ddba666ce05ae3f` | 0 |
+| long | `worker` | 205 | 20260128 | 45.3 s | 238.0 MB | `1c4f6d57cb941029` | 0 |
+| long | `writer` | 19 | 20260128 | 51.8 s | 1.0 MB | `e082b1617460832a` | 0 |
+| long | `xfdf` | 557 | 20260128 | 45.1 s | 964.6 MB | `5d8723e879b55b2f` | 0 |
+
+Smoke in all: 70 s; long in all: 240 s. A second long run on throttled cores (`taskpolicy -b`, the reference
+computation 3.6 times slower) had no failure either, with the same shares of the budgets.
+
+That the profile finds what it was made for: on the commit before phase 29 (`6e7d043`), with today's
+`parser` target, the seed above fails at iteration 4 (200,000 dictionary keys, 13.2), and the recipes
+`path-lines`, `path-curves` and `path-rects` (13.1) and `dict-keys`, `dict-keys-content`,
+`dict-keys-indirect` and `dict-keys-file` (13.2) each fail within their first three iterations.
 ## What to fuzz
 
 All targets take one byte buffer, so libFuzzer's `LLVMFuzzerTestOneInput(data, size)` maps

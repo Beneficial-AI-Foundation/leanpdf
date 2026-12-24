@@ -26,6 +26,7 @@ struct dispatch_queue_s {
   pthread_mutex_t mu;
   struct job *head, *tail;
   int draining;
+  int suspended;
 };
 
 struct dispatch_semaphore_s {
@@ -83,7 +84,7 @@ static void *drain(void *arg) {
   dispatch_queue_t q = arg;
   for (;;) {
     pthread_mutex_lock(&q->mu);
-    struct job *j = q->head;
+    struct job *j = q->suspended > 0 ? NULL : q->head;
     if (j == NULL) {
       q->draining = 0;
       pthread_mutex_unlock(&q->mu);
@@ -108,8 +109,28 @@ void dispatch_async_f(dispatch_queue_t q, void *context, dispatch_function_t wor
   pthread_mutex_lock(&q->mu);
   if (q->tail != NULL) q->tail->next = j; else q->head = j;
   q->tail = j;
-  int start = !q->draining;
-  q->draining = 1;
+  int start = !q->draining && q->suspended == 0;
+  if (start) q->draining = 1;
+  pthread_mutex_unlock(&q->mu);
+  if (start) start_detached(drain, q);
+}
+
+void dispatch_suspend(void *object) {
+  dispatch_queue_t q = object;
+  pthread_mutex_lock(&q->mu);
+  q->suspended++;
+  pthread_mutex_unlock(&q->mu);
+}
+
+void dispatch_resume(void *object) {
+  dispatch_queue_t q = object;
+  pthread_mutex_lock(&q->mu);
+  if (q->suspended == 0) {
+    fprintf(stderr, "dispatch_shim: resume without suspend\n");
+    abort();
+  }
+  int start = --q->suspended == 0 && q->head != NULL && !q->draining;
+  if (start) q->draining = 1;
   pthread_mutex_unlock(&q->mu);
   if (start) start_detached(drain, q);
 }

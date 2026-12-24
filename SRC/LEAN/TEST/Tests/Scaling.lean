@@ -30,8 +30,9 @@ bound and returns `limitExceeded` at both sizes fails instead of passing on a fl
   (`Adversarial.threadCpuNs`), elsewhere by that of the process (`getrusage`, in milliseconds; the
   suites run one after the other), so waiting for a processor is not counted (task 29.16; macOS used
   the wall clock before, and a probe failed once on a busy Mac). Every entry point under test runs on
-  the calling thread. On Linux the clock moves in steps of about 4 ms (the scheduler's tick), small against the 30 ms floor. With wall-clock times the suite failed on
-  linear probes on a machine with load 41 on 8 processors (task 29.4b).
+  the calling thread. On Linux the clock moves in steps of about 4 ms (the scheduler's tick), small
+  against the 30 ms floor. With wall-clock times the suite failed on linear probes
+  on a machine with load 41 on 8 processors (task 29.4b).
 * **Minimum of three.** A timing is the minimum of three runs of the entry point (the
   minimum, not the mean: load only ever adds time).
 * **Calibration.** The probe starts at its `n0` and doubles `n` (up to `maxN`) until one run

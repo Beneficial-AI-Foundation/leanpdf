@@ -8,7 +8,7 @@ the normal build does not change.
 
 | Where | Command | What runs |
 |---|---|---|
-| Linux, macOS | `SRC/TOOLS/sanitize.sh` | everything that the platform has |
+| Linux, macOS | `SRC/TOOLS/sanitize.sh` | everything the platform has |
 | CI | job `sanitizers` of `ci.yml`, one run on Linux and one on macOS | the same; on macOS without the viewer (no Tk there) |
 
 ## 1. What is instrumented
@@ -83,4 +83,21 @@ search ends.
 
 ## 5. Results
 
-RESULTS
+macOS arm64 (M5 Max, Apple clang 21, Tk 9.1), 2026-12-24, all steps, 710 s with 8 jobs (the first build of
+the workspace takes about 2 minutes more):
+
+| Step | Result |
+|---|---|
+| canary, objects, selftest | as in §2 and §3; traps in all 324 generated objects that read a constructor's field |
+| confinement, suites, fuzz smoke | passed: 63 suites, 8 targets |
+| viewer smoke (background mode) | passed; what the background mode always skips on macOS was skipped |
+| C API tests | `core_test` 312, `view_test` 363, `marks_test` 342, `select_test` 87 checks, 0 failures |
+| processes | 504 workers, 6 probes and 70 viewers; 0 reports |
+
+**Finding:** `marks_test.c` searched an XFDF export with `strstr`; an export has a length and no
+terminating zero, so the test read past the 613-byte block. Fixed in the test. The C API and the
+Swift app use the length. Nothing was reported in the code we ship.
+
+**Linux has not been run yet for this version of the script:** it was written on a Mac without a Linux
+machine. The CI job is its first run. The stand-in for libdispatch was tried on the Mac
+(`--stand-in`): the same three tests pass over it.
