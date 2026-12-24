@@ -444,7 +444,7 @@ static void over_full_page(void) {
     CHECK(leanpdf_marks_note_event(m, LEANPDF_NOTE_EV_EDIT_BUTTON, 0, "", &st, &err) == 0, "edit: %s", nz(err));
     leanpdf_free_note_step(&st);
     CHECK(leanpdf_marks_note_event(m, LEANPDF_NOTE_EV_SAVE_BUTTON, 0, "", &st, &err) == -1 && err &&
-              strncmp(err, "note not changed: page 1 would hold 4100", 40) == 0, "refused: %s", nz(err));
+              strncmp(err, "not changed: page 1 would hold 4100", 35) == 0, "refused: %s", nz(err));
     free(err); err = NULL;
     leanpdf_marks_get_state(m, &after);
     CHECK(before.mark_count == after.mark_count && before.undo_depth == after.undo_depth && !after.dirty,

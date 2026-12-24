@@ -1108,7 +1108,7 @@ def noteEvent (h : Handle) (code : UInt8) (id : USize) (text : String) :
   | none => .error s!"unknown note event {code.toNat}"
   | some e =>
     let (mode, fx) := Note.step h.store h.noteMode e
-    if let some why := h.doc.room.noteRefused h.store fx then .error why else
+    if let some why := h.doc.room.noteRefused h.store fx then .error s!"not changed: {why}" else
     let nums := fx.foldl (fun acc x => (acc.push (satU x.code.1)).push (satU x.code.2.1))
       (modeNums mode)
     .ok ({ h with noteMode := mode }, nums, (fx.map (·.code.2.2)).toArray)

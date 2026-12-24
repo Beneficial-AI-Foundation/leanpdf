@@ -7279,7 +7279,7 @@ def noteStepFx (st : IO.Ref State) (e : Note.Event) : App (List Note.Effect) := 
   -- Task 29.11a: an edit the page has no room for is refused before anything happens: the editor
   -- stays open with what was typed.
   if let some why := s.doc.bind (·.room.noteRefused s.marks fx) then
-    setStatus why
+    setStatus s!"note not changed: {why}"
     return []
   App.modifyRef st ({ · with noteMode := m' })
   for x in fx do noteApply st x

@@ -219,7 +219,7 @@ where
       noteEvent h 2 0 ""
     f := f + (← check "over: the editor stays open" (match edited with
       | .ok (h, _, _) => noteModeOf h == #[2, 3] &&
-        (match noteEvent h 4 0 "" with | .error e => e == s!"note not changed: {why}" | .ok _ => false) &&
+        (match noteEvent h 4 0 "" with | .error e => e == s!"not changed: {why}" | .ok _ => false) &&
         (noteEvent h 4 0 "new").toOption.isSome
       | .error _ => false))
   return f

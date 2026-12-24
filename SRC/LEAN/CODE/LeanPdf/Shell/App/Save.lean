@@ -1553,9 +1553,7 @@ def Room.check (r : Room) (old new : Store) : Option String :=
 this before they carry the step out, so that a refused one leaves the editor open with what was typed
 (task 29.11a). -/
 def Room.noteRefused (r : Room) (s : Store) (fx : List Note.Effect) : Option String :=
-  if fx.any (·.target?.isSome) then
-    (r.check s (Note.applyAll s fx)).map (s!"note not changed: {·}")
-  else none
+  if fx.any (·.target?.isSome) then r.check s (Note.applyAll s fx) else none
 
 /-- A store of `n` highlights on page 0 (for the guards below). -/
 private def capStore (n : Nat) : Store :=
