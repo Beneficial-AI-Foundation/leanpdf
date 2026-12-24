@@ -149,7 +149,7 @@ The figures below are the guard's own output on 2026-12-24 (commit `0817635`).
   `propext`, `Classical.choice` and `Quot.sound`, recomputing each declaration's axioms from its
   proof terms. The audited theorem count is compared with the environment's own; planted
   fixtures (`SRC/LEAN/TOOLS/fixtures/axiom-audit/`, run by `SRC/TOOLS/fixtures/axiom-audit/run.sh`: an `axiom`, `sorry`, `native_decide`, an axiom in a
-  dependency) must fail. `SRC/LEAN/TOOLS/axioms.lean` remains as pins for 2,054 named theorems. The audit cannot
+  dependency) must fail. `SRC/LEAN/TOOLS/axioms.lean` remains as pins for 2,063 named theorems. The audit cannot
   see code swapped in at run time (`@[implemented_by]`, `@[extern]`); the scans below do.
 * *Source scan* (`SRC/TOOLS/hygiene.py scan`): regexes over the text with comments and strings
   blanked — `partial`, `unsafe`, `panic`/`panic!`, `ident!` and `xs[i]!`, `sorry`, `admit`,
@@ -242,10 +242,10 @@ Lean compiler and runtime, which are trusted. Three things are worth knowing abo
   same with one call's window (`Doc.withWindow_held_le`), a stroke's outline
   (`strokeDPathC_held_le`).
 * *Measured.* A counted step can still copy an array or build a large number, so time and memory are
-  tested on the compiled code. The **scaling suite** (`SRC/LEAN/TEST/Tests/Scaling.lean`, 137 probes)
+  tested on the compiled code. The **scaling suite** (`SRC/LEAN/TEST/Tests/Scaling.lean`, 140 probes)
   times accumulating structures at `n` and `2n` and fails when the second takes over three times as
   long; it cannot see a constant factor, nor a structure without a probe. The long and hostile files of
-  `SRC/TEST/adversarial/` have time budgets per view. The **fuzzer** holds every call on inputs up to 4 MiB to a budget linear in the input
+  `SRC/TEST/adversarial/` have time budgets, per stage in the library and per view in the inspector (`SRC/TOOLS/inspect-budgets.py`, in CI on Linux). The **fuzzer** holds every call on inputs up to 4 MiB to a budget linear in the input
   ([oss-fuzz.md](oss-fuzz.md)). No page of the 2,450-page corpus reaches either allowance; the heaviest
   page has 2.13 times the room it needs at 72 dpi. The corpus holds papers and reports, no maps or CAD
   drawings, so a legitimate heavy page may be drawn partly
