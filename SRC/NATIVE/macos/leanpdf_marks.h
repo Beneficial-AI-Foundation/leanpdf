@@ -349,7 +349,9 @@ void leanpdf_free_note_glyph(leanpdf_note_glyph *g);
 
 /* ---- Edits (each one undo step; 0 on success, -1 with *error) ------------------------ */
 /* An add fails with "... not added: page N would hold ..." when the page, with the annotations of
-   other programs, would go over the 4096 that Save writes (task 29.11). */
+   other programs, would go over the 4096 that Save writes (task 29.11). For the same reason a note
+   event, leanpdf_marks_set_text and a deletion can be refused, only on a page already over that
+   number (task 29.11a); the store and an open note editor are then unchanged. */
 
 /** Highlight over `quads` in palette colour `color`; `*id` the new mark (may be NULL). */
 int leanpdf_marks_add_highlight(leanpdf_marks *m, size_t page, int color, const leanpdf_box *quads,

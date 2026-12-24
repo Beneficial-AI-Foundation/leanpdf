@@ -349,7 +349,7 @@ struct NoteStep {
     }
 
     /// Why no mark can be added to `page` (nil: one can): the message of the store
-    /// (Marks.Store.capCheck, task 29.11), asked by adding a text box and taking it back in one group,
+    /// (Save.Room.check, task 29.11), asked by adding a text box and taking it back in one group,
     /// which leaves the marks and the undo steps as they were.
     func addProblem(page: Int) -> String? {
         guard grouping == 0 else { return nil }
