@@ -1293,11 +1293,11 @@ def jpegScansP : Probe where
 /-! ## Probe added by 29.18a
 
 **Progressive JPEG scans without data.** The same for a progressive frame: each scan walked every
-MCU after its data had ended (15 ns each, 35 with a restart interval of one MCU as here). The
-probe grows both, `n / 1024` scans (256 = `maxScans` at `2n`) of `n` blocks; now a scan stops after one row. The other two inputs of that task cost
-the same at every size before and after it, only less now, so they have time budgets instead of a
-probe: `jpeg-tables.pdf` and `jpeg-eob-runs.pdf` (`Tests/Adversarial.lean`) and `runProgScans`
-(`Tests/DCT.lean`). -/
+MCU after its data had ended (15 ns each, 35 with a restart interval of one MCU as here). The probe
+grows both, `n / 1024` scans (256 = `maxScans` at `2n`) of `n` blocks; now a scan stops after one
+row. The other two inputs of that task were linear before it too, only slower, so they have time
+budgets instead of a probe: `jpeg-tables.pdf` and `jpeg-eob-runs.pdf`
+(`Tests/Adversarial.lean`) and `runProgScans` (`Tests/DCT.lean`). -/
 
 /-- The probe of task 29.18a: `n / 1024` progressive scans without data over `n` blocks. -/
 def jpegProgScansP : Probe where

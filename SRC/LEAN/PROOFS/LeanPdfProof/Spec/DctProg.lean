@@ -103,6 +103,10 @@ def progScanFull (d : ByteArray) (cs : Array SComp) (mode : PMode) (ss se al mcu
 theorem uget_eq {b : ByteArray} {i : USize} {n : Nat} (h : i.toNat < b.size) (hn : i.toNat = n)
     (h' : n < b.size) : b.uget i h = b.get n h' := by subst hn; rfl
 
+/-- A byte inside the array. -/
+theorem rdB_eq {b : ByteArray} {i : Nat} (h : i < b.size) : rdB b i = b.get i h := by
+  unfold rdB; exact dite_eq_left h
+
 /-- What `clearFrom` answers `true` to: the bits of `m` from `i` on are clear in `cb`. -/
 theorem clearFrom_sound (m cb : ByteArray) (o : USize) (hs : o.toNat + m.size < 4294967296) (i : USize) (h : clearFrom m cb o i = true) :
     ∀ j, i.toNat ≤ j → j < m.size → rdB cb (o.toNat + j) &&& rdB m j = 0 := by
@@ -126,7 +130,7 @@ theorem clearFrom_sound (m cb : ByteArray) (o : USize) (hs : o.toNat + m.size < 
     · subst hji
       have h4 := usize_lt h2
       rw [hoi] at h4
-      simp only [rdB, h4, hi, dite_true]
+      rw [rdB_eq h4, rdB_eq hi]
       rw [← uget_eq (usize_lt h2) hoi h4]; exact h3
     · exact ih h j (by omega) hjm
   | case2 i h1 h2 h3 => unfold clearFrom at h; rw [dite_eq_left h1, dite_eq_left h2, ite_eq_right h3] at h; cases h
@@ -152,13 +156,15 @@ theorem bandZero_sound {m cb : ByteArray} {base : Nat} (h : bandZero m cb base =
 
 /-- The two byte readers agree. -/
 theorem rd_eq_rdB (b : ByteArray) (i : Nat) : rd b i = (rdB b i).toNat := by
-  unfold rd rdB; split <;> rfl
+  by_cases h : i < b.size
+  · rw [rdB_eq h]; unfold rd; exact dite_eq_left h
+  · unfold rd rdB; rw [dite_eq_right h, dite_eq_right h]; rfl
 
 /-- A byte other than zero lies in the array. -/
 theorem rdB_pos {b : ByteArray} {i : Nat} (h : rdB b i ≠ 0) : i < b.size := by
-  unfold rdB at h; split at h
-  · assumption
-  · exact absurd rfl h
+  by_cases hi : i < b.size
+  · exact hi
+  · exact absurd (show rdB b i = 0 by unfold rdB; exact dite_eq_right hi) h
 
 /-- **A block that passes the test has only zeros in the band.** -/
 theorem band_cget {l : CLay} {ss se : Nat} {cb : ByteArray} {base k : Nat}
