@@ -86,6 +86,11 @@ jobs:
       - name: Build library and inspector
         run: lake build
 
+      # Task 29.17: no big literal is parsed on every call in the generated C of the raster and
+      # content code.
+      - name: Generated C has no big literals in hot code
+        run: SRC/TOOLS/check-codegen.sh
+
       - name: Build the C API's Lean modules (runs their #guards)
         # Non-default target (task 11.3a5): SRC/LEAN/CODE/LeanPdf/Shell/Ffi*.lean and Ffi/Flat.lean hold
         # #guards that only run when this builds. Lean code only (no macOS code).
