@@ -40,8 +40,9 @@ C outside a `ByteArray`, or to an object that was already freed, is **not** repo
 | `lean_array_set_core` out of range | `leanpdf_assert.h` aborts |
 
 ASan sees what goes through `malloc`: our own buffers and strings, Tcl/Tk's memory, and every copy between
-one of those and a Lean object. For the generated C, accesses are checked by the proofs and by the
-assertions build (`SRC/TOOLS/asserts.sh`).
+one of those and a Lean object. For the generated C, the proofs say that array accesses are in range, and the
+assertions build (`SRC/TOOLS/asserts.sh`) checks most of them at run time (not string reads at a proved
+position, nor accesses inside Lean's prebuilt libraries).
 
 ## 3. Reports from the confined worker
 
@@ -98,6 +99,6 @@ the workspace takes about 2 minutes more):
 terminating zero, so the test read past the 613-byte block. Fixed in the test. The C API and the
 Swift app use the length. Nothing was reported in the code we ship.
 
-**Linux has not been run yet for this version of the script:** it was written on a Mac without a Linux
-machine. The CI job is its first run. The stand-in for libdispatch was tried on the Mac
-(`--stand-in`): the same three tests pass over it.
+**Linux** runs only in CI: the job `sanitizers (ubuntu-24.04)` passed first on `fcb33ec`, and on `d744e5f`
+both jobs passed, Linux and macOS (ledger, Log 2026-12-24). The stand-in for libdispatch was also tried on
+the Mac (`--stand-in`): the same three tests pass over it.

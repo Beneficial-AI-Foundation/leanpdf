@@ -115,8 +115,9 @@ what fails on it. The target itself fails when a region is not charged, when the
 fax, or when a decoder returns a byte too many (tried); it did not notice a fax whose rows, but not its codes,
 were free.
 
-Still open: a JBIG2 region with arithmetic coding costs about 30 µs before its first pixel, and is charged
-11 µs, so a page of many regions of one pixel takes 48 s before its allowance ends it, not 21 s.
+It also showed that a JBIG2 region with arithmetic coding cost about 30 µs before its first pixel and was
+charged 11 µs. Task 29.22a charges it in full: a page of five images of 440,000 such regions stops after
+19.4 s, before 51.0 s.
 
 ## What to fuzz
 

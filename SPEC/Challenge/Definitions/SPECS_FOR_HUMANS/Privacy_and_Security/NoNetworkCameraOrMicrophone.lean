@@ -15,7 +15,7 @@ namespace LeanPdfSpec
 open LeanPdf.Shell.Effect
 
 /--PRIMARY SPEC
-The fixed list of operations used by the Linux viewer, rendering worker and inspector has no
+The fixed list of operations used by the Linux and Windows viewer, rendering worker and inspector has no
 operation labelled for network access. The theorem checks the labels in Op.cap. It does not verify
 the implementation of each operation. Handing a web address to the web browser has a label of its
 own, because the browser is another program and makes the connection itself; the topic OpeningLinks

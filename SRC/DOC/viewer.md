@@ -2,7 +2,8 @@
 
 Task 8.2a (Plan.md §6 Phase 8, §8 native app, §10 `SRC/LEAN/CODE/LeanPdf/Shell/`; toolkit decision in the
 ledger's Decisions, 8.1: Tcl/Tk through a small C shim). The shell is unverified and
-replaceable; everything it shows comes from the verified core.
+replaceable. The pages, texts and links it shows come from the verified core, which runs in the
+document worker.
 
 The bib-lean reader mode (`viewer --biblean`, Phase 10) was removed on 2026-12-10 (task 17.10:
 bib-lean is out of scope); the viewer opens no network connection.
@@ -98,7 +99,9 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   `Limits.maxPageSide` (16384) is cropped by the renderer ("cropped" in the status line).
 * **Pages and tiles drawn partly** (task 29.6): a page has a render work allowance
   (`Limits.renderStepFactor`, `renderStepFloor`) and so has every tile
-  (`Region.windowAllowance`). When it is spent, what was painted until then is shown, not an
+  (`Region.windowAllowance`). All images of a page together have an allowance of their own for
+  their decoding (`Limits.maxImageWork`, task 29.21), also when the page is drawn in tiles. When one of
+  them is spent, what was painted until then is shown, not an
   error: the status line says `page drawn partly: render work limit reached` while the current page
   shows such an image or, tiled, while such a tile is in view (`State.partialNow`), and the
   canvas says it in the upper left corner of the page or of every stopped tile, which also gets a
@@ -117,7 +120,7 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   facing view: the next spread) is rendered into the cache when it is at most
   `Viewer.prefetchPixels` (2²² px), on a worker thread (8.8). Each page on the canvas has its own Tk photo
   (`::leanpdf::pgN`), kept only while the page is in view or next to it (9.3).
-* Errors never crash the viewer: unreadable files, parse errors (e.g. a `/Kids` cycle), render
+* Errors do not end the viewer: unreadable files, parse errors (e.g. a `/Kids` cycle), render
   errors and Tcl errors go to the status line.
 
 ### Keys
@@ -689,6 +692,10 @@ mode, an animated spinner (the placeholder is a static "Rendering…").
 
 ## Rendering on worker threads (8.8)
 
+Since task 12.2c the document worker renders (next section). The rules below on slots, waiting and stale
+results still hold; the render thread itself exists only in `viewer-dev` without a worker, and there only
+can a render not be interrupted.
+
 * `Viewer.submit` starts a page render with `IO.asTask (prio := .dedicated)`: the task runs
   only the pure renderer (`renderDocPage` on the document, or the 9.5g preview, with the
   substitute fonts) and returns the image and its render time. **Tk stays on the main thread**:
@@ -780,8 +787,11 @@ process, and since task 29.9 it opens documents there too: the `worker` executab
   the status line says, `rendering stopped: the document took too long (no answer within 20 s;
   its worker was stopped)` (cached for that zoom, so it is not retried in a loop); the next
   request spawns a fresh worker and sends the bytes again, and another file opens normally.
-  20 s is far above the slowest corpus page (about 3 s) and the slowest decompression bomb
-  under the default limits (about 3.3 s). Since 29.10 the time runs from before the request is written,
+  20 s was chosen far above the slowest corpus page (about 3 s then) and the slowest decompression bomb
+  under the default limits (about 3.3 s). It is not above everything the limits allow: the images of one
+  hostile page can take up to about 24 s on a fast Mac
+  ([render-work-calibration.md](render-work-calibration.md)). Such a page may end with this message instead
+  of being drawn partly. Since 29.10 the time runs from before the request is written,
   and it is written by the task that reads the answer (`ClientApp.Client.watch`): a worker that stops
   reading is stopped at the deadline like one that does not answer.
 * **Images are checked** before Tk sees them: `4·w·h` bytes or the page shows an error
@@ -841,10 +851,13 @@ process, and since task 29.9 it opens documents there too: the `worker` executab
   100 ms; a later one is shown when it arrives. A newer edit cancels the request of an older one. A
   selection, a click or a search that needs the page's text or links stops a preview that has run
   250 ms, and it is made again afterwards.
-* **The viewer's process parses, renders and writes no PDF** (29.9, 29.10). What it reads itself is the
-  worker's answers and XFDF files (`Xfdf`; the page count and boxes for them come from `docFacts`).
-  Exception: `viewer-dev` without a worker. The macOS FFI shell (`SRC/LEAN/CODE/LeanPdf/Shell/Ffi`)
-  opens in process until row 29.12.
+* **The viewer's process parses, renders and builds no PDF** (29.9, 29.10). What it reads itself is the
+  worker's answers, XFDF files (`Xfdf`; the page count and boxes for them come from `docFacts`) and, only
+  with `LEANPDF_SUBST_FONTS=report`, the system's fonts. It appends the worker's update to the bytes it
+  read and writes the file. The macOS app is built the same way (29.12). The reach scan in
+  `SRC/TOOLS/check-hygiene.sh` enforces this for both release programs: no PDF code runs on a document
+  there. The programs still contain such code, which runs on fixed inputs when they start
+  ([safety.md](safety.md) §2.4). Exception: `viewer-dev` without a worker.
 * **Measurements** (macOS, the smoke case 12.2c, medians of 3): page 1 of the two-page fixture
   at 124 % (1014×1312 px) 8.2 ms in-process, 9.1 ms through the worker; page 1 of the
   Transformer paper at 82 % (670×867 px) 64.6 ms in-process, 58.1 ms through the worker. The
@@ -1787,8 +1800,11 @@ variables choose: `init.tcl` in `TCL_LIBRARY`, `tk.tcl` in `TK_LIBRARY`, `tclInd
 name starts with `TCL` or `TK_` before Tcl reads the environment, in every build. The archive for
 Linux keeps its script libraries in `lib` beside `bin`: the shim finds them from the program's own
 path and sets `TCL_LIBRARY` and `TK_LIBRARY` to them itself, whatever they were (the launcher sets the
-same values). In the Windows zip the viewer sets both from its own path too, because Tk
-would look in the folder it was built for first; a build from source uses the
+same values). In the Windows zip the viewer sets both from its own path too: before the folders beside
+the program, Tk looks for a zip archive named as its DLL (`tcl9tk90.dll`) in the `lib` and `bin` folders
+Tcl was built for, which another user of the PC may be able to make. This was read in Tk's `auto.tcl` and
+not yet seen on Windows. A plain script there is not found, because Tk's Windows build records no script folder
+([windows-verification.md](windows-verification.md)). A build from source uses the
 folder Tcl was built for. `~/.wishrc` and `~/.tclshrc` are not read, and the locale and time zone
 variables cannot name a file outside Tcl's own folders. This gains little: on Linux and macOS whoever
 sets the viewer's environment can also have a library of their own loaded into it (`LD_PRELOAD`,
@@ -2546,7 +2562,8 @@ appended to the 2,215,272-byte original).
   removes only the old definition of page 1 (`91 0 obj`, superseded by the update: the same
   dictionary plus `/Annots [5958 0 R 5959 0 R 5960 0 R 5961 0 R]`) and adds the new objects
   5958–5965; every other object's pretty-printed tree is identical. The general statement is
-  proved (`Spec.Write.save_appends_only`, `save_edits_appends_only`, value level `c7Value'`/`c7ValueAnnots'`) and tested on
+  proved for the core writer, not for `Save.build` ([safety.md](safety.md) §5, proof gap 12)
+  (`Spec.Write.save_appends_only`, `save_edits_appends_only`, value level `c7Value'`/`c7ValueAnnots'`) and tested on
   fixtures, encrypted fixtures and the corpus by `SRC/LEAN/TEST/Tests/WriteIncremental.lean` ("every original
   object … fetches identically", checks `original objects unchanged` / `objects not written
   unchanged`) and `SRC/LEAN/TEST/Tests/WriteAnnots.lean`.

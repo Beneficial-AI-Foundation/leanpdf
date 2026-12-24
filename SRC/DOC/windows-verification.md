@@ -94,17 +94,20 @@ This record does not establish how the current viewer renders it.
 
 ## Phase 29: what CI checks on Windows, what was only read, what a person must check
 
-Written on 2026-12-24 on a Mac. The steps marked *new* had not run on Windows when this was written.
+Written on 2026-12-24 on a Mac. First CI run of the new steps, on commit `d744e5f` (ledger, Log 2026-12-24):
+`no-worker` and `saving` passed, and so did the probe of the hardening flags. `prefix` and `windows-asserts` failed there
+and again on `27f66a1`. Both checks were corrected after that (`052f86a`) and have not run on Windows since. They are marked
+*not passed yet*: nothing on Windows confirms them so far.
 
 | Claim | Checked on GitHub's Windows runner (x86_64) by |
 |---|---|
 | The worker is confined | `windows`: suite `worker-confinement`, `SRC/TOOLS/worker-confinement-test.sh` |
 | No failed assertion asks on stdin | `windows`, `windows-viewer`: `SRC/TOOLS/assert-abort-test.sh` |
-| No assertion fails in the suites, the fuzz smoke, the hostile files and the pinned corpus | `windows-asserts` (*new*): `SRC/TOOLS/asserts.sh --smoke`; with the long fuzz profile each night (`nightly.yml`) |
+| No assertion fails in the suites, the fuzz smoke, the hostile files and the pinned corpus | `windows-asserts` (*not passed yet*): `SRC/TOOLS/asserts.sh --smoke`; with the long fuzz profile each night (`nightly.yml`) |
 | A stalled open ends at its deadline and the next file opens | `windows-viewer`: `SMOKE_WORKER=1 viewer-smoke-windows.sh`, case 29.9 |
-| A stalled save ends at its deadline; the file and the marks stay | `windows-viewer` (*new*): `viewer-boundary-windows.sh BIN saving` |
-| Without a worker the released viewer opens nothing | `windows-viewer` (*new*): `viewer-boundary-windows.sh BIN no-worker` |
-| Scripts in the folder Tcl was built for do not run | `windows-viewer` (*new*): `viewer-boundary-windows.sh BIN prefix` |
+| A stalled save ends at its deadline; the file and the marks stay | `windows-viewer`: `viewer-boundary-windows.sh BIN saving` |
+| Without a worker the released viewer opens nothing | `windows-viewer`: `viewer-boundary-windows.sh BIN no-worker` |
+| Scripts in the folder Tcl was built for do not run | `windows-viewer` (*not passed yet*): `viewer-boundary-windows.sh BIN prefix` |
 
 Not covered on Windows: the sanitizers (`sanitizers.md`), a checking worker that reads nothing (the case
 `saving-deaf`; its worker is a shell script), and the abort of the confined worker (tested on Linux).
@@ -115,10 +118,11 @@ the 73 calls of the adversarial suite that take 50 ms or more took 0.95 times as
 there, and 3 on the assertions build, whose code is up to 22 % slower. The scaling suite compares a
 time with another one on the same machine and needs no factor.
 
-**Hardening flags of our C.** On Windows `hardenFlags` in `lakefile.lean` holds the two format warnings
-only. The last step of the job `windows`, `SRC/TOOLS/harden-probe-windows.sh` (*new*), builds a program and
-a copy of the worker with stack canaries and `_FORTIFY_SOURCE=2`, links them with Lean's libraries and tries them.
-When it prints `harden-probe: PASS`, the flags can be the same on every platform.
+**Hardening flags of our C.** `hardenFlags` in `lakefile.lean` (stack canaries, `_FORTIFY_SOURCE=2`, two
+format warnings) is the same on every platform. The last step of the job `windows`,
+`SRC/TOOLS/harden-probe-windows.sh`, builds a program and a copy of the worker with these flags, links them
+with Lean's libraries and tries them; it passed on `d744e5f`, and the flags were switched on for Windows after that. The job `windows`
+passed with them on `27f66a1`.
 
 ### x64 emulation on an ARM64 PC (read in the source; run by hand in Phase 21)
 

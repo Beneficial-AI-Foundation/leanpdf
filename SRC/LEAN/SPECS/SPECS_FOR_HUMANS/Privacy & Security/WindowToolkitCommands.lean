@@ -14,7 +14,7 @@ namespace LeanPdfSpec
 open LeanPdf.Shell.Effect
 
 /--PRIMARY SPEC
-Every command the Linux viewer sends to its window toolkit (Tcl/Tk, a small scripting language
+Every command the Linux and Windows viewer sends to its window toolkit (Tcl/Tk, a small scripting language
 that draws the windows) passes a check on its words: none of the words the check examines is
 socket, open, exec, file or send (the Tcl commands for network connections, files, running
 programs and talking to other programs), and none contains a numeric backslash code that Tcl

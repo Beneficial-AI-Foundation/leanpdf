@@ -9,6 +9,7 @@ import MODELS.Object
 import MODELS.ObjectStream
 import MODELS.Content
 import MODELS.RepairAgree
+import MODELS.RoundTrip
 
 /-!
 # Primary specs: Correctness — reading the PDF format
@@ -70,12 +71,12 @@ def step_iff_exec : Prop :=
       (Core.Content.Interp.exec cfg m op).1 = m' ∧ (Core.Content.Interp.exec cfg m op).2.1 = is
 
 /--PRIMARY SPEC
-If LeanPDF writes out a PDF object (a number, string, name, list or dictionary) and the Lean engine's reader reads the written bytes back, it gets the same object, provided the object is in LeanPDF's standard form (decimal numbers without needless trailing zeros, no zero bytes in names, no key repeated within a dictionary), its references to other objects use valid numbers (object number at least 1, generation at most 65535), and its lists and dictionaries are nested no deeper than the configured limit. Objects not in this standard form can come back changed, and the statement does not say that the reader used up all of the written bytes.
+If LeanPDF writes out a PDF object (a number, string, name, list or dictionary) and the Lean engine's reader reads the written bytes back, it gets the same object, provided the object is in LeanPDF's standard form (decimal numbers without needless trailing zeros, no zero bytes in names, no key repeated within a dictionary), its references to other objects use valid numbers (object number at least 1, generation at most 65535), its lists and dictionaries are nested no deeper than the configured limit, every number in it is written in at most 255 bytes, and every name in it, dictionary keys included, has at most 255 bytes. The reader refuses longer numbers and names. Objects not in this standard form can come back changed, and the statement does not say that the reader used up all of the written bytes.
 (primary-spec)
 -/
 def parseObject_print : Prop :=
   ∀ (limits : Limits) (o : PdfObject), o.Canonical → Core.Print.RefsInRange o →
-    o.depth ≤ limits.maxObjectDepth →
+    o.depth ≤ limits.maxObjectDepth → LeanPdf.Spec.RoundTrip.NumbersFit o →
     ∃ r, Core.ObjParse.parseObject limits (Core.Print.print o) 0 = .ok (o, r)
 
 /--PRIMARY SPEC
@@ -97,7 +98,7 @@ def parseObj_ok_iff : Prop :=
         r = LeanPdf.Spec.ObjEquiv.endAfter pos pre
 
 /--PRIMARY SPEC
-At every position in every input, the fast PDF reader and a simple reference reader agree on the next token, where it ends, whether the input has ended or which error occurred and where. The viewer reads one token at a time with Core.Lex.next. The reference, Spec.Lex.next, is LeanPDF's own description of PDF tokens. The result for reading a whole file from its first byte (lexAll_eq) follows from this theorem.
+At every position in every input, the fast PDF reader and a simple reference reader agree on the next token, where it ends, whether the input has ended or which error occurred and where. LeanPDF reads one token at a time with Core.Lex.next, which the compiled program runs as Core.Lex.nextU, proved equal by next_eq_nextU. The reference, Spec.Lex.next, is LeanPDF's own description of PDF tokens. In both, a number or keyword longer than 255 bytes, or a name longer than 255 bytes once its escapes are decoded, is an error. The result for reading a whole file from its first byte (lexAll_eq) follows from this theorem.
 (primary-spec)
 -/
 def next_eq : Prop :=

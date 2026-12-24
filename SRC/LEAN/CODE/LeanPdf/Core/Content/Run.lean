@@ -341,7 +341,7 @@ in that frame (`resEntryF`) read the index and leave the state alone.
 **Accounting: the fetch is state-independent for the cached value.** `resEntryF_eq`: when the
 source's fetch does not depend on the state and does not change it (`Source.PureFetch`), a
 lookup through the cache is `resEntry`, result and state. This is the case for the
-document's source `Text.docSource` (`fetch b n g = (OpenDoc.getObject …, b)`: fetches are not
+document's source `Text.docSource` (`fetch b n g = (Doc.getObjectV …, b)`: fetches are not
 charged to the decode budget; `Api.docSource_pureFetch`) and for the per-page form cache's
 `FormCache.source` over it (`FormCache.source_pureFetch`). For a source whose fetch reads or
 charges its state, a cached category is the one fetched in the state the frame was created in
