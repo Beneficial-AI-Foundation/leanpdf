@@ -1119,6 +1119,13 @@ import LeanPdf.Shell.App.Xfdf
 -- Phase 29, task 29.18: the early stop changes nothing; at most four sequential scans
 #print axioms LeanPdf.Spec.DctScan.decodeScan_eq_full
 #print axioms LeanPdf.Spec.DctScan.decodePlanes_scans
+-- Phase 29, task 29.18a: tables built at first use, idle scans and blocks passed over, the bound on visits
+#print axioms LeanPdf.Spec.DctTables.buildHuff_eq
+#print axioms LeanPdf.Spec.DctTables.parseDHT_eq_full
+#print axioms LeanPdf.Spec.DctProg.progScan_eq_full
+#print axioms LeanPdf.Spec.DctOutput.idctAll_eq_full
+#print axioms LeanPdf.Spec.DctOutput.smoothComp_eq_full
+#print axioms LeanPdf.Spec.DctScan.decodePlanes_visits
 
 -- Phase 7, task 7.3k: MuPDF stencil scaler for Type 3 glyphs
 #print axioms LeanPdf.Core.Raster.Type3.drawImageWith_size
