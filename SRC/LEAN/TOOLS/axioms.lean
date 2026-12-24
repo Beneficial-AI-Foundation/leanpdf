@@ -1902,6 +1902,15 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Core.Write.Annots.foldl_buckets_getD
 #print axioms LeanPdf.Core.Write.Annots.buckets_getD
 #print axioms LeanPdf.Core.Write.Annots.grouped_eq_groupedFast
+-- Tasks 29.8c, 29.11a: the plan of an edit by look-ups, what an edit set does to a page's list
+#print axioms LeanPdf.Core.Write.Incremental.ObjSet.has_of
+#print axioms LeanPdf.Core.Write.Incremental.without_eq_fast
+#print axioms LeanPdf.Core.Write.Incremental.allIn_eq_fast
+#print axioms LeanPdf.Core.Write.Incremental.supsOk_eq_fast
+#print axioms LeanPdf.Core.Write.Annots.buildEditsAt_shapes
+#print axioms LeanPdf.Core.Write.Annots.editCount_pageList
+#print axioms LeanPdf.Core.Write.Annots.without_length
+#print axioms LeanPdf.Core.Write.Annots.editCount_listed
 #print axioms LeanPdf.Core.Write.Annots.capStep_congr
 #print axioms LeanPdf.Core.Write.Annots.capProblem_congr
 #print axioms LeanPdf.Core.Write.Annots.map_ofMarks_editShape
@@ -2230,7 +2239,8 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Shell.Worker.Serve.answer_save
 #print axioms LeanPdf.Shell.Worker.Serve.editCount_add
 #print axioms LeanPdf.Shell.Worker.Serve.capStep_add
-#print axioms LeanPdf.Shell.Worker.Serve.Others.of_on
+#print axioms LeanPdf.Shell.Worker.Serve.capStep_edit
+#print axioms LeanPdf.Shell.Worker.Serve.roomOf_file
 #print axioms LeanPdf.Shell.Worker.checkReply_error
 #print axioms LeanPdf.Shell.Worker.checkReply_ok
 #print axioms LeanPdf.Shell.Worker.pool_strictCheck_fits
@@ -2275,6 +2285,7 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Shell.App.Marks.Store.commentOf_some
 #print axioms LeanPdf.Shell.App.Marks.Store.commentOf_unique
 #print axioms LeanPdf.Shell.App.Marks.Store.commentColors_get?
+#print axioms LeanPdf.Shell.App.Marks.keepLast_perm
 #print axioms LeanPdf.Shell.App.Marks.Store.isComment_eq_spec
 #print axioms LeanPdf.Shell.App.Marks.Store.markFacts_isSaved
 #print axioms LeanPdf.Shell.App.Marks.Store.markFacts_isComment
