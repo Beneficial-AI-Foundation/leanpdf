@@ -1155,8 +1155,8 @@ conflict settled by hand), superseded, dropped, or open. With `--strict` it fail
   `*`. An entry with ids wins over `*`, a file over a directory. An unknown id, path or state is
   an error. An entry does not count while its file has conflict markers.
 
-* **What the states mean here.** Taken: the text is there as it was. Resolved: what the hunk brought is
-  there in another form, by the row named; the reason says where. Superseded: other work does the job,
+* **What the states mean here.** Taken: the text went in as it was; a
+  later row may have changed lines of it. Resolved: what the hunk brought is there in another form, by the row named; the reason says where. Superseded: other work does the job,
   by the row named. Dropped: it is not there, on purpose.
 * **Who recorded what.** Rows 29.4a, 29.4b, 29.4d and 29.5 recorded their hunks when they landed. The
   hunks of 29.3 and 29.6 to 29.27 were gone through afterwards, by row 29.28, against the tree of

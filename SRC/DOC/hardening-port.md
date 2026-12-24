@@ -70,8 +70,8 @@ conflict settled by hand), superseded, dropped, or open. With `--strict` it fail
   `*`. An entry with ids wins over `*`, a file over a directory. An unknown id, path or state is
   an error. An entry does not count while its file has conflict markers.
 
-* **What the states mean here.** Taken: the text is there as it was. Resolved: what the hunk brought is
-  there in another form, by the row named; the reason says where. Superseded: other work does the job,
+* **What the states mean here.** Taken: the text went in as it was; a
+  later row may have changed lines of it. Resolved: what the hunk brought is there in another form, by the row named; the reason says where. Superseded: other work does the job,
   by the row named. Dropped: it is not there, on purpose.
 * **Who recorded what.** Rows 29.4a, 29.4b, 29.4d and 29.5 recorded their hunks when they landed. The
   hunks of 29.3 and 29.6 to 29.27 were gone through afterwards, by row 29.28, against the tree of
@@ -120,12 +120,13 @@ open again, and then record the rest:
 | `SafePdf/Core/Error.lean` | 7f7cab475f | taken | 29.4a |  |
 | `SafePdf/Core/Filter/Flate.lean` | 4065375545 08a57cf06d 525897bfc6 f570f8519f b76426e72a | taken | 29.4a |  |
 | `SafePdf/Core/Font/CMap.lean` | 7c528d4a23 94ed862a96 233de711c9 268b4f128c ea74788f71 9308d1f531 5ea05a559c 1e2f5ff4c1 7759cfbe7b 4433a4c015 6edf1bf0a3 28462c241d 5fa16677f1 63056fa92d 4e371c1af3 76249bb0c0 6687edb049 43c3d98556 6450df2415 ef3b7849f1 36259dbb2c 4e868a4422 35fdcee9c1 98629d3eba 0c63008a2b 9109313a3b 0d60bfd73c | taken | 29.4a |  |
-| `SafePdf/Core/Lex.lean` | facb20da8c | resolved | 29.4a | Taken, then changed by the same row: a name is counted once decoded (`nameAtLeast`; Decisions, 29.4a) |
-| `SafePdf/Core/Lex.lean` | 22ea17b405 52548312a1 7a24c1b3e0 c6d732ed87 2af4f53758 73982bdf65 ce02606a82 d9333af548 7037454101 7b7dc193f8 db719052cb 5b5e86c977 02642a0436 4665b4c428 94cf1579da cca2c15a33 d06aba6dfb 76f95e58fa | taken | 29.4a |  |
+| `SafePdf/Core/Lex.lean` | facb20da8c 52548312a1 7037454101 5b5e86c977 76f95e58fa | resolved | 29.4a | Taken, then changed by the same row: a name is counted once decoded (`nameAtLeast`; Decisions, 29.4a) |
+| `SafePdf/Core/Lex.lean` | 22ea17b405 7a24c1b3e0 c6d732ed87 2af4f53758 73982bdf65 ce02606a82 d9333af548 7b7dc193f8 db719052cb 02642a0436 4665b4c428 94cf1579da cca2c15a33 d06aba6dfb | taken | 29.4a |  |
 | `SafePdf/Core/Limits.lean` | 60f6de2ce7 | resolved | 29.4a | texts of both sides merged |
 | `SafePdf/Core/Limits.lean` | b46b07146d 7d8fa9ca0b | taken | 29.4a |  |
 | `SafePdf/Core/ObjParse.lean` | 22127baab9 1496b233cd 611ce7a398 40232183ab 56dddd3e2e 6b19ae7427 7dae2005d4 522cb557cc c660da65c1 40bf62df6a d256a04026 66d4e50ad4 c92ac9504a e7b11e9a4c 1740dac027 9e6b04f0da 868a208b7e ec5cb6e7a6 792d045ae7 1001779193 4e56ea8bd6 | taken | 29.4a |  |
-| `SafePdf/Core/Object.lean` | 6e7ec5865e 16971168dd 0f54174e75 45a3f7620e a1ef0d3e0d d0c0d987cb 8a8a5ec2f5 | taken | 29.4a |  |
+| `SafePdf/Core/Object.lean` | 45a3f7620e | resolved | 29.4a | Taken, then changed by the same row: a name is counted once decoded (`nameAtLeast`; Decisions, 29.4a) |
+| `SafePdf/Core/Object.lean` | 6e7ec5865e 16971168dd 0f54174e75 a1ef0d3e0d d0c0d987cb 8a8a5ec2f5 | taken | 29.4a |  |
 | `SafePdf/Core/Open.lean` | 75524a7131 ddb6d441e4 88fea169f8 c5c5806c36 f8fad6e230 3336254c28 0630140906 e370d21d18 f1aece9ebb 75a24cf5be 0d65691986 7db6d5a2ea 84e72886f5 a866f5c96e 96f9e2b612 70a6a9c28d a1dab0f376 f59b40a2e6 6cc640d9a9 9bea7cb009 | taken | 29.4a |  |
 | `SafePdf/Core/Print.lean` | 3fe98eeb4a c2d9d7e485 a3e6afea2d 6cac77cb1b f5e5a510c2 | taken | 29.4a |  |
 | `SafePdf/Core/Raster/Clip.lean` | 0a5e021874 16d09001da 842292787f ef27d8049a 40be4ed938 0443f5ebc5 f9114b8fcd 110cbe78a1 c66af916e7 c4b08970b1 cb87de20ed 0aa4c79d3d 1a668fe954 7be4dd684a 8e174e6581 11d9756ad1 9b7d3f4c2d be4704b2fd b44e0c5078 6fdb68e641 1237a1de92 cdc2c13d71 4e47e7d8bc f04ef1cb20 3ffaa1b361 400cad726a ea4f169ce8 a931138c99 06ff169bfe 207018f0cb aa48d58263 317dc4377c 89720e6713 9b7673ed00 deb84b4f15 11935aed5e c7bdb4af75 c6fab3c9a6 8424838b8d 963045e167 d8ec883ecc 9dafc6a761 959af61fa7 661aae52c9 31c2d82171 4ab9e0a1e4 d107b03fa8 | taken | 29.4a |  |
@@ -180,6 +181,7 @@ open again, and then record the rest:
 | `SafePdf/Shell/App/Viewer.lean` | 7358e4f0eb ea78712a54 | dropped | 29.10 | White space only |
 | `SafePdf/Shell/App/Viewer.lean` | 13aa8c5187 49e62f5524 9d4178d598 34befa64f9 16ec723bdf 1318f5aec4 a3f61fea8f de7d0410ca 42d0d80463 564860476f 5fde5bc385 e03564e59d b8247ad713 23c2732260 11e035e4eb 2398b81d73 22f03ad893 2417ae1461 f3efde63a8 bf849684a7 | resolved | 29.10 | Save through the workers: `buildSave`, `strictCheckFresh`, `awaitUi`, `outcomeOf`, `saveTo`, `overwriteInto`; `State.busy` with `busyEvents` and `handleBusy`; XFDF takes the page boxes from `Opened.pageBox` |
 | `SafePdf/Shell/App/Viewer.lean` | bc69d2c00b 8dd933b322 1ab5cd9d90 fdb09337f5 252b49e74a 44ce209923 54d935f262 c7eecad1c7 0a816ac729 b37b5a8cee a16e5aa938 | resolved | 29.10 | Previews in a second session: `previewSession`, `State.sessionOf`, `PreviewAsk`, `updatePreview`, `checkPreview`, `applyPreview` |
+| `SafePdf/Shell/App/Viewer.lean` | ee2ac5f1fd | resolved | 29.10 | Here the lines after it use `refused`, which writes `baseName target` itself |
 | `SafePdf/Shell/App/Viewer.lean` | f19030cf5e b9f0d9685c 626f2ef6f8 aa11d3a6d1 180e9bba0a 617a1046ed ff79c1cff6 960a9c00ff fbf660b3be a730ebfbae | resolved | 29.10 | `State.findNote`, `findStatusText`, `setFindStatus` |
 | `SafePdf/Shell/App/Viewer.lean` | 2f19b25b55 21f7cd67c3 2da8f0eae1 51d411e05e 61642f99d4 318329e5f0 | resolved | 29.11 | `Opened.capCheck` before every kind of mark and an import, by `Save.Room.check` over the facts of the worker (29.11a: also changed texts and deletions) |
 | `SafePdf/Shell/App/Viewer.lean` | fed735590c | resolved | 29.11 | `drawnMarks` uses `Store.savedSet` (29.8a); the cap check is `Opened.capCheck` over `Serve.roomOf` |
@@ -187,7 +189,6 @@ open again, and then record the rest:
 | `SafePdf/Shell/App/Viewer.lean` | 42de703be3 ce4460232f bfc6da9eee 1b98b7370d | resolved | 29.8a | `drawMarks` asks `Store.markFacts` once for a page; the lookup is proved (`Store.markFacts_isComment`) |
 | `SafePdf/Shell/App/Viewer.lean` | e04a700c81 b9ed8de4e7 fee7fc03d2 6fc4c2c01d e2539060ef 6d123ed214 5b66bdc522 581fc93916 65a7163f01 87ffbe9bbe 19d31ce964 d1e305e24a f22cd86cc5 b9524d511e 3fb761194f 4713c12d1e e4aace8f29 677566535d 73adfd575d 285c7d929d 6ee948ff83 8e9019f344 537d8c3ecd cebdcb2ca4 3c2992ee0d 5c9d098d7f 865053a450 3d94230ce0 6b0d79425a 6c68fdd5c3 c5e18cb168 6d30706feb 8cc1e306f6 17a6e1cba4 220346e764 0f5b05de49 d3bcb08650 2bf7b24bd0 0884479ba9 d77f33f3a7 | resolved | 29.9 | Written again on the viewer of main: `Opened`, `PendingOpen`, `openWith`, `checkOpen`, `finishOpen`, `applyOutline`, `openFailure`, `attAsk`, `State.here` (only `viewer-dev`), `startWorker` without a fallback in the release |
 | `SafePdf/Shell/App/Viewer.lean` | fe64fc2572 | superseded | 29.6 | `State.partialKeys` holds the keys still cached or shown instead of the newest 256, which could lose the message (Decisions, 29.6) |
-| `SafePdf/Shell/App/Viewer.lean` | ee2ac5f1fd | taken | 29.10 |  |
 | `SafePdf/Shell/App/Viewer.lean` | af5b524460 | taken | 29.9 |  |
 | `SafePdf/Shell/App/Xfdf.lean` | 3494443038 e80bc7e97c b9060855ee 63ba1a1952 | resolved | 29.8b | `Xfdf.exportRect`, with the icons of the layout; `exportRect_point` |
 | `SafePdf/Shell/App/Xfdf.lean` | 59dc17e13d | resolved | 29.8b | Suite `xfdf`, notes at the page edge; since 29.8d the point is placed in the page (`Marks.placedPoint`) |
@@ -237,20 +238,26 @@ open again, and then record the rest:
 | `SafePdf/Spec/ContentTokenize.lean` | 011127102c | taken | 29.4a |  |
 | `SafePdf/Spec/Doc.lean` | 9306f24b53 053c6b5d47 93bcfae7eb ca325a021b 22c056816e 7c319ca36e 1cadd80107 3bb6ab1fac 2dbab7b9a2 988b6aafa5 6e766964fd 15ca636f69 9d7b579b3e | taken | 29.4a |  |
 | `SafePdf/Spec/FixedFast.lean` | 8075f1af23 | taken | 29.4a |  |
+| `SafePdf/Spec/Lex.lean` | 0a01e81d8f | resolved | 29.4a | Taken, then changed by the same row: a name is counted once decoded (`nameAtLeast`; Decisions, 29.4a) |
 | `SafePdf/Spec/Lex.lean` | 37216fd1f6 a1b13357d5 edcd880ee9 4df2c2d9e8 0de7c99576 fa7b4ae156 d445b83eee 2fade1f6d2 0cdf2de25c 1260088c82 | resolved | 29.4a | applied in MODELS/Lex.lean, where 19.3a moved the block |
-| `SafePdf/Spec/Lex.lean` | c4c513296f 0a01e81d8f 000cb240a9 159775bdc5 5f96673dad | taken | 29.4a |  |
+| `SafePdf/Spec/Lex.lean` | c4c513296f 000cb240a9 159775bdc5 5f96673dad | taken | 29.4a |  |
+| `SafePdf/Spec/LexEquiv.lean` | 6e5f6f905e 90d2709020 9984e64bfa | resolved | 29.4a | Taken, then changed by the same row: a name is counted once decoded (`nameAtLeast`; Decisions, 29.4a) |
 | `SafePdf/Spec/LexEquiv.lean` | cd9083043d | resolved | 29.4a | As `Core/Lex.lean`: names counted once decoded (`nameAtLeast`) |
-| `SafePdf/Spec/LexEquiv.lean` | 6e5f6f905e 90d2709020 9984e64bfa b1815ebe68 b55e1fadd9 c5e7e092f3 65d1127429 | taken | 29.4a |  |
+| `SafePdf/Spec/LexEquiv.lean` | b1815ebe68 b55e1fadd9 c5e7e092f3 65d1127429 | taken | 29.4a |  |
 | `SafePdf/Spec/ObjEquiv.lean` | ad9e6c4e00 6cc4f0f494 caa0e29f67 244e71f8d8 70d1999e4d b24f51b698 66c12b0549 ffd4ea90df ab545285cf de88e3f3e4 0e481509cd bb82a066e2 820466b074 3558eebcfe 57e1f71e10 84dd580450 bb6ec0d857 bc4d06a7c7 | taken | 29.4a |  |
 | `SafePdf/Spec/Object.lean` | 597ee91b0f 7083bd8899 | resolved | 29.4a | applied in MODELS/Object.lean, where 19.3a moved the block |
 | `SafePdf/Spec/Object.lean` | 3aaad1563c | taken | 29.4a |  |
+| `SafePdf/Spec/PrefixStable.lean` | 335ca772dd | resolved | 29.4a | Taken, then changed by the same row: a name is counted once decoded (`nameAtLeast`; Decisions, 29.4a) |
 | `SafePdf/Spec/PrefixStable.lean` | 7d4607e0d3 | resolved | 29.4a | As `Core/Lex.lean`: names counted once decoded (`nameAtLeast`) |
-| `SafePdf/Spec/PrefixStable.lean` | 4c11baff7a 335ca772dd 8acdbfdcfb 8bda98c9fa f9958cbd63 ba35e878a9 ccc9b1cf30 750029648d ef21ab8e30 94a23e9611 58ed1ef7d2 fe1b0bf5ec 2f97757b4a 9c818e4ab8 230deee2f1 | taken | 29.4a |  |
+| `SafePdf/Spec/PrefixStable.lean` | 4c11baff7a 8acdbfdcfb 8bda98c9fa f9958cbd63 ba35e878a9 ccc9b1cf30 750029648d ef21ab8e30 94a23e9611 58ed1ef7d2 fe1b0bf5ec 2f97757b4a 9c818e4ab8 230deee2f1 | taken | 29.4a |  |
 | `SafePdf/Spec/RepairAgreeEncComp.lean` | 4835d2b407 | taken | 29.4a |  |
 | `SafePdf/Spec/RepairAgreeExt.lean` | a36d7092a3 3aa73003ed | taken | 29.4a |  |
 | `SafePdf/Spec/RoundTrip.lean` | 25d5ce5860 009a0b0c2f 690b998941 | resolved | 29.4a | applied; fitTok and NumbersFit are in MODELS/RoundTrip.lean |
-| `SafePdf/Spec/RoundTrip.lean` | 724c22bc18 a1a7d2d60f c07b8595df 82961c01ea 7d54b005ac 5ae4d4c6d2 ba9e012914 d108ac53ef 85aeedfc21 8aabfeb246 606f9d4cce 75b362f1c2 9dcfc86a22 5f6e6c7d6f 469edaa6eb f25e3580e6 0cb3e89f81 c6ad5c248e a6f5b6b34b 110883b095 586b07bb1f 1a57c76bab 7b72ee1e8a 15761424d5 f9af5a66f2 4c52aaa721 179d0eea4b 8e90aac3b8 4327815690 601de887d3 d40d44e3ad fb60e14334 94e25d8714 548dc61b2f 1e498932f2 ed07f84b04 57af2bf0b8 | taken | 29.4a |  |
-| `SafePdf/Spec/RoundTripCore.lean` | 43533b3fdc 2027f91eb4 b28eff06ac 9249527cbd | taken | 29.4a |  |
+| `SafePdf/Spec/RoundTrip.lean` | 75b362f1c2 9dcfc86a22 5f6e6c7d6f 57af2bf0b8 | resolved | 29.4a | Taken, then changed by the same row: a name is counted once decoded (`nameAtLeast`; Decisions, 29.4a) |
+| `SafePdf/Spec/RoundTrip.lean` | 724c22bc18 a1a7d2d60f c07b8595df 82961c01ea 7d54b005ac 5ae4d4c6d2 ba9e012914 d108ac53ef 85aeedfc21 8aabfeb246 606f9d4cce 469edaa6eb f25e3580e6 0cb3e89f81 c6ad5c248e a6f5b6b34b 110883b095 586b07bb1f 1a57c76bab 7b72ee1e8a 15761424d5 f9af5a66f2 4c52aaa721 179d0eea4b 8e90aac3b8 4327815690 601de887d3 d40d44e3ad fb60e14334 94e25d8714 548dc61b2f 1e498932f2 ed07f84b04 | taken | 29.4a |  |
+| `SafePdf/Spec/RoundTripCore.lean` | 2027f91eb4 | resolved | 29.4a | A docstring; the one of today says that the position is not part of the statement |
+| `SafePdf/Spec/RoundTripCore.lean` | 43533b3fdc | resolved | 29.4a | Taken, then changed by the same row: a name is counted once decoded (`nameAtLeast`; Decisions, 29.4a) |
+| `SafePdf/Spec/RoundTripCore.lean` | b28eff06ac 9249527cbd | taken | 29.4a |  |
 | `SafePdf/Spec/Unambiguous.lean` | a668e5eb84 e9cee52021 220780a640 8f61c9b489 ac15b101cc d90135c6f6 21379beebf ee4ff88bf9 45f18d253b 24304420c3 1d42c3050d a1a2a0cb5b 85faf16606 afbef86398 8ce828d4f1 0870d484b2 08cecff2ac 3d9fea2995 c32e592709 18abed0353 3000a641fb 86b6661b64 ddffde0523 8cdf6f229a 2c31192d6a 3e7dc2cf0e 8ad5eafa22 747655272b 5422722228 | taken | 29.4a |  |
 | `SafePdf/Spec/Write.lean` | 7614f6abaa | resolved | 29.4a | item 9 added to main's renamed list |
 | `SafePdf/Spec/Write.lean` | fa5a2f7af2 aa8cdc9c5e 04bf618996 f88ca5debf c323f78dd9 7c71e59131 fbf61f5c3f 9b0823e7e5 8a44e846fe f1a9db414e 784fc9cc9e dc381aacab 5684217cf6 d5b3b20913 1943b903d9 27cc8eafc7 8003bcdb66 d1576f6e24 fa94112044 66558309cc 4b1c4d2e28 | taken | 29.4a |  |
@@ -411,7 +418,7 @@ open again, and then record the rest:
 | `scripts/assert-abort-test.sh` | d66990fd97 | resolved | 29.3 | Scan, glue, abort, control and worker; the control must continue, and every object of the build is scanned |
 | `scripts/assert-stdin-check.py` | c9a978a90f | resolved | 29.3 | The same helper |
 | `scripts/asserts.sh` | 77d9251408 | resolved | 29.14 | The same parts, with the decoders, `machineFactor` and Windows |
-| `scripts/axioms.lean` | 9598b63028 | resolved | 29.7b | Of 516 names 495 are listed and 6 exist without a line of their own (`axiom-audit.lean` checks every theorem); 7 of the lexer went with the change of 29.4a, 7 of the protocol with `StoreFacts` and `saveThrough_eq`, and `linkOfC_eq` is missing with the cache of `Links.pageLinks` (see `SafePdf/Shell/App/Links.lean`) |
+| `scripts/axioms.lean` | 9598b63028 | resolved | 29.7b | Of 516 names 495 are listed and 6 exist without a line of their own (`axiom-audit.lean` checks every theorem); 7 of the lexer went with the change of 29.4a, 7 of the protocol with `StoreFacts` and `saveThrough_eq`, and the shell's `Links.linkOfC_eq` is missing with the cache of `Links.pageLinks` (see `SafePdf/Shell/App/Links.lean`; the core has its own, `Nav.linkOfC_eq`) |
 | `scripts/axioms.lean` | 50b178a6ce 3642ae1245 17b83cd0d9 d25ef040dc 07f82bdba0 e0746438a8 d35e6b971c 68d70e5595 d30fdeb351 | taken | 29.4a |  |
 | `scripts/capscan-fixtures/run.sh` | 99261209e2 4ad88ba476 | dropped | 29.13 | `capscan.lean` stays a file of its own (D31 (5)) |
 | `scripts/capscan.lean` | e9e81f3779 | dropped | 29.13 | The branch deleted it for `envscan.lean`; main keeps both (D31 (5)) |
