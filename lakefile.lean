@@ -181,12 +181,12 @@ package «leanpdf» where
 
 require jpeg2000 from git
   "https://github.com/Beneficial-AI-Foundation/jpeg2000-lean.git" @
-  "9a8880a8604dbebf93b99253e7965d54673dc534"
+  "666bc41e3260dcef32dc6b936a65f91e14e9c16c"
   with NameMap.empty.insert `libraryOnly "true"
 
 require jbig2 from git
   "https://github.com/Beneficial-AI-Foundation/lean-jbig2.git" @
-  "4466c7ed6c5733e8acb8e3923ba396736793ca6c"
+  "39235238dc2881b75badc955aabc01d11b353d8d"
   with NameMap.empty.insert `libraryOnly "true"
 
 /-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the

@@ -49,7 +49,7 @@ for m in Idct Boot; do
   lean -R "$fxdir" -o "$tmp/CapscanDep/$m.olean" "$fxdir/CapscanDep/$m.lean"
 done
 for m in Run Clean BadFs BadNet BadInit FfiLib FfiUtil FfiPlanted CleanDep BadDep BadDepInit \
-    BadCsimp BadLocalCsimp BadImplementedBy FfiPair; do
+    BadCsimp BadLocalCsimp BadImplementedBy FfiPair BadModuleCsimp BadModuleInit; do
   lean -R "$fxdir" -o "$tmp/CapscanFixture/$m.olean" "$fxdir/CapscanFixture/$m.lean"
 done
 
@@ -81,6 +81,12 @@ want="CapscanFixture.BadCsimp.noisy → IO.getEnv" \
   expect "planted getEnv behind @[csimp] fails" 1 --exe bad-csimp=CapscanFixture.BadCsimp
 want="CapscanFixture.BadLocalCsimp.run → CapscanFixture.BadLocalCsimp.noisy (compiled code calls it" \
   expect "planted getEnv behind a local @[csimp] fails" 1 --exe bad-local-csimp=CapscanFixture.BadLocalCsimp
+# the same two in files that start with `module`, whose compiled code is in an .ir file
+want="CapscanFixture.BadModuleCsimp.run → _private.CapscanFixture.BadModuleCsimp.0.CapscanFixture.BadModuleCsimp.noisy (compiled code calls it" \
+  expect "planted getEnv behind a local @[csimp] in a module file fails" 1 \
+  --exe bad-module-csimp=CapscanFixture.BadModuleCsimp
+want="IO.getEnv" \
+  expect "planted initialize getEnv in a module file fails" 1 --exe bad-module-init=CapscanFixture.BadModuleInit
 want="CapscanFixture.BadImplementedBy.noisy → IO.getEnv" \
   expect "planted getEnv behind @[implemented_by] in a recursive pair fails" 1 \
   --exe bad-implemented-by=CapscanFixture.BadImplementedBy

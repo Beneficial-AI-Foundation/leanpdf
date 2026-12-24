@@ -613,11 +613,45 @@ partial def irCalls : IR.FnBody → Array Name
   | .dec _ _ _ _ b | .del _ b => irCalls b
   | _ => #[]
 
+/-- What a module in Lean's module format (`module` in its first line) keeps outside its `.olean`: its
+compiled code and its initialisers are in the files `.ir.sig` and `.ir` beside it. -/
+structure Separate where
+  /-- Module → its compiled declarations. -/
+  code : Std.HashMap Name (Array IR.Decl) := {}
+  /-- The functions its `initialize`s run, and those of `@[init]`. -/
+  inits : Array Name := #[]
+
+/-- The entries of one extension in a module file, as the type that extension writes. -/
+private unsafe def entriesAsImpl (α : Type) (es : Array EnvExtensionEntry) : Array α := unsafeCast es
+@[implemented_by entriesAsImpl]
+private opaque entriesAs (α : Type) (es : Array EnvExtensionEntry) : Array α := #[]
+
+/-- Reads the `.ir` files of the project's and the dependencies' modules. A module of that format
+without the file is left out, and `unseenCalls` then reports each of its functions in the graph. -/
+def separateOf (cfg : Config) (env : Environment) : IO Separate := do
+  let mut out : Separate := {}
+  for m in env.header.moduleNames do
+    unless cfg.isProject m || cfg.isDep m do continue
+    let some f ← try pure (some (← findOLean m)) catch _ => pure none | continue
+    let ir := f.withExtension "ir"
+    unless ← ir.pathExists do continue
+    -- `.ir` may point into `.ir.sig`: the two are read together
+    let sig := f.withExtension "ir.sig"
+    let parts ← readModuleDataParts ((if ← sig.pathExists then #[sig] else #[]) ++ #[ir])
+    for (ext, es) in parts.flatMap (·.1.entries) do
+      if ext == IR.declMapExt.name then
+        out := { out with code := out.code.insert m (out.code.getD m #[] ++ entriesAs IR.Decl es) }
+      else if ext == regularInitAttr.ext.name || ext == builtinInitAttr.ext.name then
+        for (n, f) in entriesAs (Name × Name) es do
+          out := { out with inits := (out.inits.push n) ++ (if f.isAnonymous then #[] else #[f]) }
+  return out
+
 /-- **The compiled code against the graph** (module doc). `g` is the graph below `roots`. A
 function the compiler made (`f._lam_0`, `f._at_.g.spec_0`, `f._closed_0`) is no constant: its
 calls count for the constant that calls it. One of the toolchain's stands for the constant it is
 named after. -/
-def unseenCalls (cfg : Config) (env : Environment) (l : Links) (roots : Array Name) (g : Graph) :
+def unseenCalls (cfg : Config) (env : Environment) (l : Links) (sep : Separate) (roots : Array Name)
+    (g : Graph) :
     Array Violation := Id.run do
   let ours (m : Name) : Bool := cfg.isProject m || cfg.isDep m
   let mut code : Std.HashMap Name (Array Name) := {}
@@ -625,13 +659,14 @@ def unseenCalls (cfg : Config) (env : Environment) (l : Links) (roots : Array Na
   for h : i in [0:env.header.moduleNames.size] do
     let m := env.header.moduleNames[i]
     unless ours m do continue
-    for d in IR.declMapExt.getModuleEntries env i do
+    for d in sep.code[m]?.getD (IR.declMapExt.getModuleEntries env i) do
       match d with
       | .fdecl f _ _ b _ => code := code.insert f (irCalls b)
       | .extern f .. =>
-        -- a Lean `module` file keeps no code in its `.olean`: the check would see nothing
+        -- a Lean `module` file keeps its code in an `.ir` file (`separateOf`); without that file the
+        -- check would see nothing
         if g.contains f && !isExtern env f then
-          out := out.push { const := f, module := m, target := f, why := "its compiled code is not in the .olean" }
+          out := out.push { const := f, module := m, target := f, why := "its compiled code is neither in the .olean nor in an .ir file" }
   let mut callsOf : Array (Name × Node × Array Name) := #[]
   for (n, nd) in g do
     unless ours nd.module && code.contains n do continue
@@ -939,11 +974,12 @@ def scanExe (cfg : Config) (e : Exe) : IO Result := do
   let env ← importModules #[{ module := e.root }] {} (loadExts := false)
   let cfg := { cfg with deps := ← depModules cfg env }
   -- `@[export]`s are entry points too: C code (e.g. the Tk shim's dispatch) calls them
-  let roots := #[`main] ++ startupRoots cfg env ++ (exportsOf cfg env).map (·.2)
+  let sep ← separateOf cfg env
+  let roots := #[`main] ++ startupRoots cfg env ++ sep.inits ++ (exportsOf cfg env).map (·.2)
   let l := linksOf env
   let g := graphOf cfg env l roots
   let r := check cfg g roots
-  return { r with violations := r.violations ++ unseenCalls cfg env l roots g }
+  return { r with violations := r.violations ++ unseenCalls cfg env l sep roots g }
 
 /-- Print one executable's result. -/
 def report (cfg : Config) (verbose : Bool) (e : Exe) (r : Result) : IO Unit := do
@@ -987,13 +1023,14 @@ def scanFfi (cfg : Config) (name : String) (mods : List Name) :
   let env ← importModules (mods.toArray.map ({ module := · })) {} (loadExts := false)
   let cfg := { cfg with deps := ← depModules cfg env }
   let exps := exportsOf cfg env
-  let inits := startupRoots cfg env
+  let sep ← separateOf cfg env
+  let inits := startupRoots cfg env ++ sep.inits
   let l := linksOf env
   let roots := exps.map (·.2) ++ inits
   let g := graphOf cfg env l roots
   let uses := exps.map fun (s, n) => { sym := s, const := n, caps := capsOf cfg g #[n] }
   return (uses.push { sym := s!"[init:{name}]", const := .anonymous, caps := capsOf cfg g inits },
-    unseenCalls cfg env l roots g)
+    unseenCalls cfg env l sep roots g)
 
 /-- The policy line an export needs now (`--emit-policy`). -/
 def policyLine (u : ExportUse) : String :=
