@@ -38,6 +38,7 @@ import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.Worker.Startup
 import LeanPdf.Shell.App.Note
 import LeanPdf.Shell.Worker.ClientApp
+import LeanPdf.Shell.App.Save
 
 -- Smoke check on a definition that exists today; replace/extend as theorems land.
 #print axioms LeanPdf.Limits.default
@@ -2137,3 +2138,29 @@ import LeanPdf.Shell.Worker.ClientApp
 #print axioms LeanPdf.Core.Raster.Region.renderDocPagePartial_eq_prepare
 #print axioms LeanPdf.Core.Raster.Region.renderWindowR_origin
 #print axioms LeanPdf.Core.Raster.Region.renderRegion_complete
+-- Task 29.8a: marks and saving through indexes equal their scanning definitions
+#print axioms LeanPdf.Shell.App.Marks.firstOf_get?
+#print axioms LeanPdf.Shell.App.Marks.lookup_byKey
+#print axioms LeanPdf.Shell.App.Marks.Store.restoreAll_eq
+#print axioms LeanPdf.Shell.App.Marks.Store.savedSet_contains
+#print axioms LeanPdf.Shell.App.Marks.Store.unsaved_eq_spec
+#print axioms LeanPdf.Shell.App.Marks.Store.changedSaved_eq_spec
+#print axioms LeanPdf.Shell.App.Marks.Store.idSet_contains
+#print axioms LeanPdf.Shell.App.Marks.Store.deletedSaved_eq_spec
+#print axioms LeanPdf.Shell.App.Marks.Store.dirty_eq_spec
+#print axioms LeanPdf.Shell.App.Marks.Store.load_eq_spec
+#print axioms LeanPdf.Shell.App.Marks.noteKey_inj
+#print axioms LeanPdf.Shell.App.Marks.Store.commentIndex_find?
+#print axioms LeanPdf.Shell.App.Marks.Store.commentIndex_noteOn
+#print axioms LeanPdf.Shell.App.Marks.Store.commentIndex_commentOf
+#print axioms LeanPdf.Shell.App.Marks.Store.commentColors_get?
+#print axioms LeanPdf.Shell.App.Marks.Store.isComment_eq_spec
+#print axioms LeanPdf.Shell.App.Marks.Store.markFacts_isSaved
+#print axioms LeanPdf.Shell.App.Marks.Store.markFacts_isComment
+#print axioms LeanPdf.Shell.App.Marks.Store.allIcons_eq_spec
+#print axioms LeanPdf.Shell.App.Save.marksOf_eq_spec
+#print axioms LeanPdf.Shell.App.Save.gotIndex_get?
+#print axioms LeanPdf.Shell.App.Save.verify_eq_spec
+#print axioms LeanPdf.Shell.App.Save.normalize_eq_spec
+#print axioms LeanPdf.Shell.App.Save.kindKey_beq
+#print axioms LeanPdf.Shell.App.Save.edits_eq_spec

@@ -4,6 +4,7 @@ import LeanPdf.Shell.App.Save
 import LeanPdf.Shell.App.Select
 import LeanPdf.Shell.Worker.Protocol
 import LeanPdf.Shell.Views.Objects
+import LeanPdf.Shell.FfiMarks
 import Tests.Adversarial
 import Tests.DCT
 
@@ -50,11 +51,14 @@ Excluded from `SRC/TOOLS/compiled-vs-interpreted.sh` (wall-clock figures, like `
 ## Probes of the old suite that are not here yet
 
 Task 29.4b ported the suite (task numbers `13.x` are the old branch's, whose version is
-`6aa3399:Tests/Scaling.lean`). These five probes measure shell code whose fix is not ported;
+`6aa3399:Tests/Scaling.lean`). These two probes measure shell code whose fix is not ported;
 each comes back with the fix, not with a `known` tag:
 
-* `save-marks` (`Save.build`), `store-load` (`Store.load`, `restoreAll`), `marks-page`
-  (`Store.markFacts`), `xfdf-export`, `xfdf-import`: row 29.8.
+* `xfdf-export`, `xfdf-import`: row 29.8b.
+
+`save-marks`, `store-load` and `marks-page` came back with task 29.8a, which adds `marks-list`,
+`settle-icons`, `settle-icons-pages`, `save-edits-pages`, `build-edits-pages`, `save-edits-page`
+and `read-store`.
 
 ## Found by task 29.4b, fixed by 29.4d
 
@@ -1288,12 +1292,235 @@ def jpegScansP : Probe where
       | .ok img => (img.w == 512 && img.h == n / 64 * 8 && img.nc == 3, img.data.size)
       | .error _ => (false, 0)
 
+/-! ## Probes added by 29.8a
+
+**Marks.** Opening, drawing and saving a file with many marks looked each mark up by a scan of the
+store, some of them inside a scan of the highlights (13.40, 13.45, 13.55 of the old branch, fixed
+again for this store with its icon layout). `Viewer.drawMarks` cannot be imported by a test, so
+`marks-page` times what it asks of every mark (`Marks.Store.markFacts`).
+
+Before, at 1,000 and 2,000 marks: `save-marks` 2.3 s and 23 s, `marks-page` 0.7 s and 6.6 s; now
+0.15 s and 0.29 s, 6 ms and 8 ms. -/
+
+open LeanPdf.Shell.App in
+/-- `n` marks, `per` to a page, with the ids `i + 1` and distinct boxes on each page: in groups of
+four a highlight, its comment (a note on the same quads), a note at a point and free text. -/
+def pageMarksOf (per n : Nat) : List Marks.Mark := (List.range n).map fun i =>
+  let k := i % per
+  let x : Rat := ((k / 4 % 50 * 12 : Nat) : Rat)
+  let y : Rat := ((k / 200 * 12 : Nat) : Rat)
+  let b : Raster.Geom.Box := ⟨x, y, x + 10, y + 10⟩
+  let page := i / per
+  match i % 4 with
+  | 0 => ⟨i + 1, page, .yellow, .highlight [b]⟩
+  | 1 => ⟨i + 1, page, .yellow, .note s!"comment {i}" (.quads [b] none)⟩
+  | 2 => ⟨i + 1, page, .blue, .note s!"note {i}" (.point ⟨x, y⟩)⟩
+  | _ => ⟨i + 1, page, .yellow, .freeText s!"text {i}" ⟨x, y⟩ 10 (0, 0, 255)⟩
+
+open LeanPdf.Shell.App in
+/-- `Save.build` of `n` new marks on one page (13.40: the edit plan, the writer, the strict
+reopen, the read-back and its check). A group of four marks is four annotations, one of them the
+popup, so `2n` stays within `Annot.maxAnnots`. -/
+def saveMarksP : Probe :=
+  onDoc "save-marks" "Save.build" 32 2048 (fun _ => page1 "[0 0 612 792]" "") fun n d =>
+    let s : Marks.Store := { marks := (pageMarksOf n n).toArray, nextId := n + 1 }
+    match Save.build d.limits d.doc s "D:20260101000000Z" ByteArray.empty with
+    | .ok (out, got, k) => (got.length == n && k == n && out.size > d.doc.file.bytes.size, out.size)
+    | .error _ => (false, 0)
+
+open LeanPdf.Shell.App in
+/-- `n` saved marks loaded (13.45: `Store.load`), all of them recoloured as one undoable edit, the
+bookkeeping the viewer reads after it (`pending`, `dirty`), and the undo back to the file's
+state. -/
+def storeLoadP : Probe where
+  name := "store-load"
+  entry := "Store.load, pending, dirty, History.undo"
+  n0 := 500
+  maxN := 262144
+  setup n :=
+    let ms := pageMarksOf 64 n
+    let red := (ms.map fun m => { m with color := Marks.Color.red }).toArray
+    prep (ms, red) fun (ms, red) =>
+      let s0 := Marks.Store.load ms
+      let s1 := { s0 with marks := red }
+      let h := (Marks.History.start s0.marks).record s1.marks
+      match h.undo s1 with
+      | some (_, s2) =>
+        (s0.marks.size == n && s0.nextId == n + 1 && s1.pending == n && s1.dirty && !s2.dirty &&
+          s2.pending == 0, s1.pending + s1.nextId)
+      | none => (false, 0)
+
+open LeanPdf.Shell.App in
+/-- A store of `n` marks on page 0: the first half saved, every third of those recoloured. -/
+def halfSaved (n : Nat) : Marks.Store :=
+  let ms := pageMarksOf n n
+  { Marks.Store.load (ms.take (n / 2)) with
+    nextId := n + 1
+    marks := (ms.map fun (m : Marks.Mark) =>
+      if m.id ≤ n / 2 && m.id % 3 == 0 then { m with color := Marks.Color.red } else m).toArray }
+
+open LeanPdf.Shell.App in
+/-- A page of `n` marks drawn (13.55), as `Viewer.drawMarks` asks it: the icon layout and, for
+every mark of the page, whether it is saved and whether it is a comment. -/
+def marksPageP : Probe where
+  name := "marks-page"
+  entry := "Store.screenIcons, Store.markFacts (Viewer.drawMarks)"
+  n0 := 500
+  maxN := 262144
+  setup n := prep (halfSaved n) fun s =>
+    let icons := s.screenIcons ⟨0, 0, 612, 792⟩ 0
+    let f := s.markFacts
+    let (sv, cm, ic) := (s.onPage 0).foldl (fun (a, b, c) m =>
+      (a + (if f.isSaved m.id then 1 else 0), b + (if f.isComment m then 1 else 0),
+        c + (if icons.contains m.id then 1 else 0))) (0, 0, 0)
+    (sv == n / 2 && cm == n / 4 && ic == n / 2, sv + cm + ic)
+
+/-- The same page listed for the macOS app (`FfiMarks.list`): the seventh number of a mark is its
+state (0 new, 1 saved, 2 changed), the eighth whether it is a comment. -/
+def marksListP : Probe :=
+  onDoc "marks-list" "FfiMarks.list" 500 131072 (fun _ => page1 "[0 0 612 792]" "") fun n d =>
+    let s := halfSaved n
+    let h : Shell.FfiMarks.Handle := { doc := d, store := s, hist := .start s.marks }
+    let (ids, nums, texts) := Shell.FfiMarks.list h 0 0
+    (ids.size == n && texts.size == n && nums.size > 20 * n && nums.toList[7]? == some 0 &&
+      nums.toList[6]? == some 1, nums.size)
+
+open LeanPdf.Shell.App in
+/-- `n` unmoved text notes, `per n` to a page, read back from a file and settled
+(`Marks.settleIcons`). At most `roomNotes` notes of a page make room for each other, so the
+probe starts above that. -/
+def settleP (name : String) (per : Nat → Nat) : Probe where
+  name := name
+  entry := "Marks.settleIcons"
+  n0 := 1024
+  maxN := 262144
+  setup n :=
+    let pb : Raster.Geom.Box := ⟨0, 0, 612, 792⟩
+    let ms : List Marks.Mark := (List.range n).map fun i =>
+      let k := i % per n
+      let x : Rat := ((k % 25 * 20 : Nat) : Rat)
+      let y : Rat := ((k / 25 % 60 * 12 : Nat) : Rat)
+      ⟨i + 1, i / per n, .yellow, .note "n" (.quads [⟨x, y, x + 10, y + 10⟩] none)⟩
+    let icons := ({ marks := ms.toArray } : Marks.Store).allIcons fun _ => pb
+    let read := ms.map fun m => match m.kind with
+      | .note t (.quads qs _) => { m with kind := .note t (.quads qs
+          ((icons.get? m.id).map Marks.cornerOf)) }
+      | _ => m
+    prep (icons, read) fun (icons, read) =>
+      let got := Marks.settleIcons (fun _ => pb) icons read
+      (got.length == n && got.all (!·.iconMoved) && read.all (·.iconMoved), got.length)
+
+open LeanPdf.Shell.App in
+/-- `n` pages with six marks each in the file, of which one save changes two, deletes two and keeps
+two, and adds one more to every page. -/
+def saveEditsPagesP : Probe where
+  name := "save-edits-pages"
+  entry := "Save.build"
+  n0 := 64
+  maxN := 16384
+  setup n := do
+    let hl (id page : Nat) (c : Marks.Color) (k : Nat) : Marks.Mark :=
+      ⟨id, page, c, .highlight [⟨10, 20 * k, 90, 20 * k + 10⟩]⟩
+    let old := (List.range (6 * n)).map fun i => hl (i + 1) (i / 6) .yellow (i % 6)
+    let r := do
+      let d ← (Api.openBytes (kidsDoc n)).toOption
+      let s : Marks.Store := { marks := old.toArray, nextId := 6 * n + 1 }
+      let (out, _, _) ← (Save.build d.limits d.doc s "D:20260101000000Z" ByteArray.empty).toOption
+      let d ← (Api.openBytes out).toOption
+      let s := Save.readStore d.doc d.limits
+      let kept := s.marks.toList.filterMap fun (m : Marks.Mark) => match m.id % 6 with
+        | 0 | 1 => none
+        | 2 | 3 => some { m with color := Marks.Color.red }
+        | _ => some m
+      let new := (List.range n).map fun p => hl (6 * n + 1 + p) p .green 7
+      some (d, { s with marks := (kept ++ new).toArray, nextId := 7 * n + 1 })
+    match r with
+    | none => pure (pure (false, 0))
+    | some r => prep r fun (d, s) =>
+      match Save.build d.limits d.doc s "D:20260102000000Z" ByteArray.empty with
+      | .ok (out, got, k) => (got.length == 5 * n && k == 5 * n, out.size)
+      | .error _ => (false, 0)
+
+/-- The writer's edit build alone, on `n` pages with two added marks, one superseded highlight that
+gains a popup and one removal each (13.66: `editPages` and `buildEditsAt` filtered the added marks,
+the superseded ones and the removals once per changed page; in `Save.build` opening the result
+hides that). -/
+def buildEditsP : Probe :=
+  onDoc "build-edits-pages" "Annots.buildEdits" 4096 65536 kidsDoc fun n d =>
+    let hl (p id : Nat) (contents : String) : Write.Annots.Mark :=
+      { page := p, kind := .highlight, quads := [Write.Annots.Quad.ofBox 1 1 9 4],
+        rect := ⟨0, 0, 0, 0⟩, color := (1, 1, 0), id, date := "D:20260101000000Z", contents }
+    let ps := List.range n
+    let e : Write.Annots.EditSet := {
+      adds := ps.flatMap fun p => [hl p (3 * p + 1) "", hl p (3 * p + 2) ""]
+      sups := ps.map fun p => { mark := hl p (3 * p + 3) "c", ref := (n + 3 + p, 0) }
+      removes := ps.map fun p => (p, 2 * n + 3 + p, 0) }
+    match Write.Annots.buildEdits d.doc e with
+    | .ok (pes, sups, aux) =>
+      (pes.length == n && sups.length == n && aux.length == 3 * n, pes.length + aux.length)
+    | .error _ => (false, 0)
+
+open LeanPdf.Shell.App in
+/-- One page with `n` saved marks, a save that deletes half of them and recolours the others. The
+page's old `/Annots` hold the removed references. -/
+def saveEditsPageP : Probe where
+  name := "save-edits-page"
+  entry := "Save.build"
+  n0 := 256
+  maxN := 2048
+  setup n := do
+    let hl (i : Nat) : Marks.Mark :=
+      ⟨i + 1, 0, .yellow, .highlight [⟨10, i, 90, i + 1⟩]⟩
+    let r := do
+      let d ← (Api.openBytes (page1 "[0 0 612 792]" "")).toOption
+      let s : Marks.Store := { marks := (Array.range n).map hl, nextId := n + 1 }
+      let (out, _, _) ← (Save.build d.limits d.doc s "D:20260101000000Z" ByteArray.empty).toOption
+      let d ← (Api.openBytes out).toOption
+      let s := Save.readStore d.doc d.limits
+      let even := s.marks.filter fun (m : Marks.Mark) => m.id % 2 == 0
+      some (d, { s with marks := even.map fun (m : Marks.Mark) =>
+        { m with color := Marks.Color.red } })
+    match r with
+    | none => pure (pure (false, 0))
+    | some r => prep r fun (d, s) =>
+      match Save.build d.limits d.doc s "D:20260102000000Z" ByteArray.empty with
+      | .ok (out, got, k) => (got.length == n / 2 && k == n, out.size)
+      | .error _ => (false, 0)
+
+/-- `n` commented highlights of ours, 64 to a page, every annotation, popup and page dictionary in
+one object stream. -/
+def objStmMarksDoc (n : Nat) : ByteArray :=
+  let pages := (n + 63) / 64
+  let hl (i : Nat) : Nat := 4 + pages + 2 * i
+  let quad (i : Nat) : String := let y := 10 * (i % 64); s!"10 {y + 8} 90 {y + 8} 10 {y} 90 {y}"
+  let rect (i : Nat) : String := let y := 10 * (i % 64); s!"10 {y} 90 {y + 8}"
+  mkPdfXS #["<< /Type /Catalog /Pages 3 0 R >>".toUTF8]
+    (#[s!"<< /Type /Pages /MediaBox [0 0 612 792] /Count {pages} /Kids [{gen pages fun p => s!"{p + 4} 0 R "}] >>".toUTF8] ++
+      ((Array.range pages).map fun p =>
+        s!"<< /Type /Page /Parent 3 0 R /Annots [{gen (min 64 (n - 64 * p)) fun k => s!"{hl (64 * p + k)} 0 R "}] >>".toUTF8) ++
+      (Array.range n).flatMap fun i => #[
+        s!"<< /Type /Annot /Subtype /Highlight /Rect [{rect i}] /QuadPoints [{quad i}] /C [1 1 0.6] /NM (leanpdf-mark-{2 * i + 1}) /Contents (c{i}) /Popup {hl i + 1} 0 R >>".toUTF8,
+        s!"<< /Type /Annot /Subtype /Popup /Rect [{rect i}] /Parent {hl i} 0 R /NM (leanpdf-mark-{2 * i + 1}-popup-{2 * i + 2}) >>".toUTF8])
+
+open LeanPdf.Shell.App in
+/-- Opening a file with `n` commented highlights (`Save.readStore`: the scan of the pages'
+annotations, the marks, the settled icons and the store). -/
+def readStoreP : Probe :=
+  onDoc "read-store" "Save.readStore" 8192 65536 objStmMarksDoc fun n d =>
+    let s := Save.readStore d.doc d.limits
+    (s.marks.size == 2 * n && s.nextId == 2 * n + 1 && !s.dirty, s.marks.size)
+
+/-- The probes of task 29.8a. -/
+def probes298a : List Probe := [saveMarksP, storeLoadP, marksPageP, marksListP,
+  settleP "settle-icons" id, settleP "settle-icons-pages" fun _ => 128, saveEditsPagesP,
+  buildEditsP, saveEditsPageP, readStoreP]
+
 /-- Every probe. -/
 def probes : List Probe :=
   baseline ++ newProbes ++ probes1333 ++ [cmapEntriesP, unterminatedP, unclosedHexP,
     cmapDuplicatesP, cmapSectionsP, badRunsP, failedHeadersP] ++ probes1356 ++ [patternCellP,
     longNumberP] ++ probes1358 ++ [writeMarksObjStmP, longTokensP] ++ [saveMarksPagesP, longStringP,
-    saveLongTextP, shownStringP, actualTextCMapP, jpegScansP]
+    saveLongTextP, shownStringP, actualTextCMapP, jpegScansP] ++ probes298a
 
 /-- Runs the suite: the number of failing probes. -/
 def run : IO Nat := do

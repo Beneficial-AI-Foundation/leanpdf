@@ -510,12 +510,13 @@ def leaderNote (icon : Option Pt) (_ : Unit) : Mark :=
 index, display R, G, B, state (0 new, 1 saved, 2 saved and changed), is a comment, size,
 opacity, has point, x, y, has rect, rect (4), quad count, quads (4 each), stroke count, stroke
 lengths, stroke points (2 each); then (task 16.5) icon moved (`Mark.iconMoved`), has a leader
-line, its two ends x y x y (`leaderOf`, zeros when none). -/
-def markNums (h : Handle) (icons : Marks.Icons) (changed : List Nat) (m : Mark) : Array Float :=
-  let s := h.store
+line, its two ends x y x y (`leaderOf`, zeros when none). `facts` and the ids `changed` of the
+changed saved marks are computed once for all marks (task 29.8a). -/
+def markNumsOf (icons : Marks.Icons) (facts : Marks.MarkFacts) (changed : Std.TreeSet Nat)
+    (m : Mark) : Array Float :=
   let b (x : Bool) : Float := if x then 1 else 0
   let (r, g, bl) := displayRgb m
-  let st : Nat := if !s.isSaved m.id then 0 else if changed.contains m.id then 2 else 1
+  let st : Nat := if !facts.isSaved m.id then 0 else if changed.contains m.id then 2 else 1
   let (size, op, strokes) : Nat × Nat × List (List Pt) := match m.kind with
     | .freeText _ _ z _ => (z, 100, [])
     | .ink ss w o _ => (w, o, ss)
@@ -533,7 +534,7 @@ def markNums (h : Handle) (icons : Marks.Icons) (changed : List Nat) (m : Mark) 
     | some (a, c) => [1, toF a.x, toF a.y, toF c.x, toF c.y]
     | none => [0, 0, 0, 0, 0]
   (#[natF (kindCode m.kind), natF m.page, natF (colorIdx m.color), natF r, natF g, natF bl,
-     natF st, b (s.isComment m), natF size, natF op, b pt.isSome,
+     natF st, b (facts.isComment m), natF size, natF op, b pt.isSome,
      (pt.map (toF ·.x)).getD 0, (pt.map (toF ·.y)).getD 0, b rect.isSome] ++
    rectNums.toArray ++ #[natF qs.length] ++
    (qs.flatMap fun q => [toF q.llx, toF q.lly, toF q.urx, toF q.ury]).toArray ++
@@ -541,15 +542,20 @@ def markNums (h : Handle) (icons : Marks.Icons) (changed : List Nat) (m : Mark) 
    (strokes.flatMap (·.flatMap fun p => [toF p.x, toF p.y])).toArray ++
    #[b m.iconMoved] ++ leader.toArray)
 
+/-- `markNumsOf` for one mark of the handle's store, `changed` the ids of its changed saved marks. -/
+def markNums (h : Handle) (icons : Marks.Icons) (changed : List Nat) (m : Mark) : Array Float :=
+  markNumsOf icons h.store.markFacts (.ofList changed) m
+
 /-- **The marks of page `page`** (every page when `all` ≠ 0), oldest first: their ids, their
-numbers (`markNums`, concatenated) and their texts. -/
+numbers (`markNumsOf`, concatenated) and their texts. -/
 @[export leanpdf_marks_lean_list]
 def list (h : Handle) (page : USize) (all : UInt8) : Array USize × FloatArray × Array String :=
   let ms := if all != 0 then h.store.marks.toList else h.store.onPage page.toNat
-  let changed := h.store.changedSaved.map (·.id)
+  let facts := h.store.markFacts
+  let changed : Std.TreeSet Nat := .ofList (h.store.changedSaved.map (·.id))
   let icons := if all != 0 then h.store.allIcons (boxOf h) h.store.savedRects
     else h.store.screenIcons (boxOf h page.toNat) page.toNat
-  (ms.toArray.map (satU ·.id), ⟨ms.foldl (fun acc m => acc ++ markNums h icons changed m) #[]⟩,
+  (ms.toArray.map (satU ·.id), ⟨ms.foldl (fun acc m => acc ++ markNumsOf icons facts changed m) #[]⟩,
     ms.toArray.map (·.text))
 
 /-! ## Save -/
@@ -725,7 +731,7 @@ B each), the font size, thickness and opacity sliders (`Bubble.EdPop.fontSize`, 
 `opacity`: lo, hi, step, the default of `Bubble.Ui`), the default text and line colours
 (`Bubble.Ui`), `Core.Write.Annots.ftPad`, `lineFactor` and `Marks.noteSize`: the side of the
 icon of a note at a point, 14 (a text note's icon has a side of its own, 8 to 14: the listed
-`/Rect`, `markNums`). `_u` is ignored. -/
+`/Rect`, `markNumsOf`). `_u` is ignored. -/
 @[export leanpdf_marks_lean_tool_params]
 def toolParams (_u : UInt8) : FloatArray :=
   let u : Bubble.Ui := {}
