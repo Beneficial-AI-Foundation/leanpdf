@@ -41,7 +41,7 @@ def decodeScanFull (d : ByteArray) (cs : Array SComp) (mcusX mcusY ri pos : Nat)
         let c := cs.getD ci default
         for by_ in [0:c.v] do
           for bx in [0:c.h] do
-            let r := decodeBlock d c.dc c.ac c.q br (preds.getD ci 0)
+            let r := decodeBlock d c.dc.get c.ac.get c.q br (preds.getD ci 0)
             br := r.1
             preds := preds.setIfInBounds ci r.2.1
             buf := idctScaled c.ss r.2.2 buf
@@ -286,9 +286,8 @@ theorem same_withStdHuff (st : St) : Same st st.withStdHuff := by
   simp only [Std.Legacy.Range.forIn_eq_forIn_range']
   refine forIn_inv (Same st) _ ?_ _ _ ⟨rfl, rfl, rfl⟩
   intro i b h
-  by_cases h1 : (b.dc.getD i #[]).size = 65536 <;> by_cases h2 : (b.ac.getD i #[]).size = 65536 <;>
-    simp only [h1, h2, ne_eq, not_true_eq_false, not_false_eq_true, ite_true, ite_false] <;>
-    exact ⟨_, rfl, h⟩
+  by_cases h1 : (b.dc.getD i none).isNone = true <;> by_cases h2 : (b.ac.getD i none).isNone = true <;>
+    simp only [h1, h2, ite_true] <;> exact ⟨_, rfl, h⟩
 
 /-- An `Except` loop whose body keeps `P` in every state it hands on keeps `P`. -/
 theorem forIn_except_inv {α β ε : Type} (P : β → Prop) (f : α → β → Except ε (ForInStep β))

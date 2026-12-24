@@ -35,6 +35,12 @@ Plan.md §3 (quarantine zone, revalidation), §6 Phase 7. Checks `LeanPdf.Quaran
   without data decodes three; a scan without data leaves the MCU walk after one row (timed, 30 ms);
   after intervals without data (three whole MCU rows) the next `RSTn`
   resumes decoding, and what follows the last interval stays grey;
+* **bounded tables and progressive scans** (task 29.18a): the restart cases above in a progressive
+  scan; a correction bit read inside an end-of-band run (against a sequential twin, at every scale);
+  a bad table is refused with its message even if no scan uses it; timed: 5,000 `DHT` segments
+  (125 ms; 500 when each table was built), a progressive scan without data over 2048 × 2048 blocks
+  (15 ms; 60 when all were walked), end-of-band runs over 1024 × 1024 zero blocks (250 ms; 500 when
+  every coefficient was looked at);
 * **wiring**: `Image.decodeDCT` re-validates against the image dictionary (component
   mismatch → error; a missing `/ColorSpace` from the JPEG; `/Decode [1 0 …]` inverts), and
   a `/DCTDecode` XObject decodes through `loadImages` (a broken one is the placeholder);
@@ -286,6 +292,61 @@ def gappyRef (has : List Bool) : ByteArray :=
   ByteArray.mk ((Array.range 4096).map fun i =>
     if has.getD ((i / 64 / 8 * 8 + i % 64 / 8) / 4) false then 135 else 128)
 
+/-- The headers of a gray progressive JPEG of `w × h` pixels: quantisation steps 8, the DC codes of
+`flatHead`, AC codes of five bits (`EOB0`, `0x01`, `EOB1` … `EOB14`, `ZRL`); restart interval `ri`. -/
+def progHead (w h ri : Nat) : List Nat :=
+  [0xFF, 0xD8] ++ seg 0xDB (0 :: List.replicate 64 8) ++
+  seg 0xC2 [8, h / 256, h % 256, w / 256, w % 256, 1, 1, 0x11, 0] ++
+  seg 0xC4 ([0x00, 1, 1] ++ List.replicate 14 0 ++ [0, 3]) ++
+  seg 0xC4 ([0x10, 0, 0, 0, 0, 17] ++ List.replicate 11 0 ++ [0, 1] ++
+    (List.range 15).map fun r => (r + 1) * 16) ++
+  (if ri = 0 then [] else seg 0xDD [ri / 256, ri % 256])
+
+/-- The header of a progressive scan of the only component: band `ss … se`, `Ah`/`Al`. -/
+def progSOS (ss se ahal : Nat) : List Nat := seg 0xDA [1, 1, 0, ss, se, ahal]
+
+/-- A gray progressive JPEG of `w × h` pixels with `n` DC scans without data. -/
+def emptyDCScans (w h n ri : Nat) : ByteArray :=
+  ofNats (progHead w h ri ++ (List.replicate n (progSOS 0 0 0)).flatten ++ [0xFF, 0xD9])
+
+/-- The same with `n` scans of the AC band (no DC scan, so no smoothing in the output pass). -/
+def emptyProgScans (w h n ri : Nat) : ByteArray :=
+  ofNats (progHead w h ri ++ (List.replicate n (progSOS 1 63 0)).flatten ++ [0xFF, 0xD9])
+
+/-- The progressive twin of `gappy`: the DC scan has the gaps; an AC scan without data makes every
+coefficient known, so nothing is smoothed. -/
+def gappyProg (has : List Bool) : ByteArray :=
+  let rst := fun (k : Nat) => if k = 0 then [] else [0xFF, 0xD0 + (k - 1) % 8]
+  ofNats (progHead 64 64 4 ++ progSOS 0 0 0 ++
+    ((List.range has.length).map fun k =>
+      rst k ++ (if has.getD k false then [0xB8] else [])).flatten ++
+    progSOS 1 63 0 ++ [0xFF, 0xD9])
+
+/-- The bytes of an end-of-band run of `n ≥ 1` blocks (AC codes of `progHead`) appended to `w`. -/
+def eobRun (w : BW) (n : Nat) : BW :=
+  let r := Nat.log2 n
+  let w := w.put (if r = 0 then 0 else r + 1) 5
+  if r = 0 then w else w.put (n - 2 ^ r) r
+
+/-- 64 blocks, all zero but block 5, whose first AC coefficient is 3: 2 from the first scan of the
+band, 1 from a refinement that is one end-of-band run over all blocks with one correction bit. -/
+def oneRefined : ByteArray :=
+  let first := eobRun (((eobRun {} 5).put 1 5).put 1 1) 59
+  let refine := (eobRun {} 64).put 1 1
+  ofNats (progHead 64 64 0 ++ progSOS 0 0 0) ++ ByteArray.mk (Array.replicate 8 0) ++
+    ofNats (progSOS 1 63 1) ++ first.flush.out ++ ofNats (progSOS 1 63 0x10) ++ refine.flush.out ++
+    ofNats [0xFF, 0xD9]
+
+/-- The sequential twin of `oneRefined` (AC codes: `EOB` and `0x02`, two bits). -/
+def oneRefinedSeq : ByteArray := Id.run do
+  let mut w : BW := {}
+  for b in [0:64] do
+    w := w.put 0 1
+    if b = 5 then w := (w.put 1 2).put 3 2
+    w := w.put 0 2
+  return ofNats (flatHead 64 64 1 0 ++ seg 0xC4 ([0x10, 0, 2] ++ List.replicate 14 0 ++ [0, 2]) ++
+    flatSOS [1]) ++ w.flush.out ++ ofNats [0xFF, 0xD9]
+
 /-- Scans counted by the decoder (`none`: an error). -/
 def scansOf (b : ByteArray) (scale : Nat := 0) : Option Nat :=
   match DCT.decodePlanes {} b scale with
@@ -345,6 +406,84 @@ def runScans (dir : System.FilePath) : IO Nat := do
       if n != 0 then
         failures := failures + 1; IO.println s!"  FAIL dct: restarts, {what}: {n} samples differ"
     | .error e => failures := failures + 1; IO.println s!"  FAIL dct: restarts, {what}: {repr e}"
+  return failures
+
+/-- The least wall-clock time of `n` runs of `f`, in nanoseconds, and its last result. -/
+def best {α : Type} [Inhabited α] (n : Nat) (f : ByteArray → α) (b : ByteArray) : IO (Nat × α) := do
+  let input ← IO.mkRef b
+  let out ← IO.mkRef (default : α)
+  let mut t := 0
+  for i in [0:n] do
+    let t0 ← IO.monoNanosNow
+    out.set (f (← input.get))
+    let t1 ← IO.monoNanosNow
+    t := if i = 0 then t1 - t0 else min t (t1 - t0)
+  return (t, ← out.get)
+
+/-- Task 29.18a: table segments and progressive scans. Returns the number of failures. -/
+def runProgScans : IO Nat := do
+  let mut failures := 0
+  -- Same samples: gaps in a scan with restarts, a refinement inside an end-of-band run.
+  let no := List.replicate 6 false
+  for (what, has) in
+      [("every interval", List.replicate 16 true), ("no data", []),
+       ("data after three empty rows", no ++ [true, false, false, false, false, true]),
+       ("cut after an interval", [true, true, false, true]),
+       ("empty intervals to the end", [true] ++ List.replicate 15 false)] do
+    match DCT.decode {} none (gappyProg has) with
+    | .ok img =>
+      let (n, _) := diff img.data (gappyRef has)
+      if n != 0 then
+        failures := failures + 1
+        IO.println s!"  FAIL dct: progressive restarts, {what}: {n} samples differ"
+    | .error e =>
+      failures := failures + 1; IO.println s!"  FAIL dct: progressive restarts, {what}: {repr e}"
+  for k in [0, 1, 2, 3] do
+    match DCT.decode {} none oneRefined k, DCT.decode {} none oneRefinedSeq k with
+    | .ok a, .ok b =>
+      if (diff a.data b.data).1 != 0 || (k = 0 && a.data.toList.all (· == 128)) then
+        failures := failures + 1; IO.println s!"  FAIL dct: refinement in a run, scale {k}"
+    | _, _ => failures := failures + 1; IO.println s!"  FAIL dct: refinement in a run, scale {k}: error"
+  -- A table is checked where it is defined, used or not (slot 3 here), with the same message.
+  let table := fun (l : List Nat) => ofNats (flatHead 8 8 1 0 ++ seg 0xC4 l ++ flatSOS [1] ++ [0, 0xFF, 0xD9])
+  for (what, l, want) in
+      [("over-full", [0x13, 2, 1] ++ List.replicate 14 0 ++ [0, 1, 2], "bad Huffman table (code overflow)"),
+       ("DC symbol 16", [0x03, 1] ++ List.replicate 15 0 ++ [16], "DC Huffman symbol above 15"),
+       ("class 2", [0x20, 1] ++ List.replicate 15 0 ++ [0], "bad DHT table class or index")] do
+    match DCT.decode {} none (table l) with
+    | .error (.malformed _ msg) =>
+      if msg != s!"DCT: {want}" then
+        failures := failures + 1; IO.println s!"  FAIL dct: unused table, {what}: {msg}"
+    | _ => failures := failures + 1; IO.println s!"  FAIL dct: unused table, {what}: accepted"
+  -- Work. 5,000 table segments: 500 ms when each built its lookup table, now 9.
+  let dht := seg 0xC4 ([0x00, 1] ++ List.replicate 15 0 ++ [0])
+  let many := ofNats (flatHead 8 8 1 0 ++ (List.replicate 5000 dht).flatten ++ flatSOS [1] ++ [0, 0xFF, 0xD9])
+  let (t, ok) ← best 3 (fun b => !isErr (DCT.decode {} none b)) many
+  IO.println s!"  dct: 5000 table segments in {t / 1000} us"
+  if t > 125000000 || !ok then
+    failures := failures + 1; IO.println "  FAIL dct: a table that no scan uses is built"
+  -- A progressive scan of 2048 × 2048 blocks without data: 60 ms when all were walked.
+  let c : DCT.SComp := { (default : DCT.SComp) with h := 1, v := 1, lay := DCT.CLay.ofSize 1, stride := 1024 }
+  let (t, ok) ← best 5 (fun b => match DCT.progScan b #[c] .dcFirst 0 0 0 2048 2048 1 0 ByteArray.empty with
+    | .ok (_, p, lg) => p == 0 && lg == 0
+    | .error _ => false) (ofNats [0xFF, 0xD9])
+  IO.println s!"  dct: progressive scan of 2048 x 2048 blocks without data in {t / 1000} us"
+  if t > 15000000 || !ok then
+    failures := failures + 1; IO.println "  FAIL dct: the blocks after the end of the data are walked"
+  -- A refinement scan of end-of-band runs over 1024 × 1024 blocks of zeros: 500 ms when every
+  -- coefficient was looked at, now about 80.
+  let mut w : BW := {}
+  for _ in [0:64] do w := eobRun w 16384
+  let runs := w.flush.out ++ ofNats [0xFF, 0xD9]
+  let store := ByteArray.mk (Array.replicate (1024 * 1024 * c.lay.bb) 0)
+  let lut := DCT.huffLut #[0, 0, 0, 0, 17] (#[0, 1] ++ (Array.range 15).map fun r => (r + 1) * 16)
+  let c := { c with ac := Thunk.mk fun _ => lut }
+  let (t, ok) ← best 3 (fun b => match DCT.progScan b #[c] .acRefine 1 63 0 1024 1024 0 0 store with
+    | .ok (_, p, lg) => p == b.size - 2 && lg == 1023
+    | .error _ => false) runs
+  IO.println s!"  dct: end-of-band runs over 1024 x 1024 blocks in {t / 1000} us"
+  if t > 250000000 || !ok then
+    failures := failures + 1; IO.println "  FAIL dct: a run over zeros looks at every coefficient"
   return failures
 
 /-- Run the suite. -/
@@ -439,6 +578,7 @@ def run : IO Nat := do
   | .error e => failures := failures + 1; report s!"truncated huge JPEG: {repr e}"
   -- 2c. Bounds on sequential scans.
   failures := failures + (← runScans dir)
+  failures := failures + (← runProgScans)
   -- 3. Corruptions and truncations keep the size law.
   let mut seed := 12345
   let mut viol := 0

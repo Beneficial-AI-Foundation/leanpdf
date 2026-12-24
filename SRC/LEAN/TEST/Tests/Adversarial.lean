@@ -64,7 +64,9 @@ of the scaling suite (`SRC/LEAN/TEST/Tests/Scaling.lean`): page-tree kids, revis
 fonts, and unclosed brackets in content streams (13.29), 4,097 annotations alternating between
 two over-share object streams (13.53), eight object streams over their window share (13.57,
 `objstm-overshare.pdf`), two JPEG images whose first component is coded again and again (29.18: 256 complete scans;
-1,000 scans without data over 2^28 declared pixels with a restart interval of one MCU), and number
+1,000 scans without data over 2^28 declared pixels with a restart interval of one MCU), three more
+JPEG images (29.18a: 100,000 Huffman table segments; 256 progressive scans without data over 2^28
+declared pixels; 48 refinement scans that are end-of-band runs over zeros), and number
 tokens longer than the 255-byte cap (13.61; 302 bytes in the page dictionary and in a content stream, and 4,000,002
 bytes in a content stream). They skip the per-object entry points above and run, through the
 public API, the stages
@@ -690,6 +692,15 @@ def shortR : Except Error String → String
   | .ok _ => "ok"
   | .error e => errS e
 
+/-- The images of task 29.18a, one page each. -/
+def jpegFiles : List (String × List StageRow) :=
+  [("jpeg-tables.pdf", 2000), ("jpeg-empty-progressive.pdf", 9000), ("jpeg-eob-runs.pdf", 6000)].map
+    fun (name, render) => (name,
+      [⟨"open", .okEq "pages=1 repaired=false", 2000⟩,
+       ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
+       ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
+       ⟨"render", .okEq "pages=1", render⟩])
+
 /-- **The long-structure table** (task 13.5): per file, one row per stage. Every file has
 `open`, `interpret`, `text` and `render` rows; `partial`, `links` and `outline` where the file
 is about them. Budgets are set from local measurements (see the module doc). -/
@@ -869,6 +880,7 @@ def longFiles : List (String × List StageRow) := [
        ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
        ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
        ⟨"render", .okEq "pages=1", 2000⟩])]
+    ++ jpegFiles
 
 /-- The stages of a file run in this order (`open` first: the others need the document). -/
 def stageOrder : List String :=
