@@ -19,6 +19,15 @@ input. The caller owns PDF Decode, external masks, matte removal and compositing
 particular the adapter reports associated colours unchanged so matte removal happens once.
 `decodeChannels` also exposes exact signed samples and precisions for consumers that
 need native sample units (e.g. colour keys or ICC conversion).
+
+**Work of one image** (task 29.19). The decoder's limits bound what is allocated, not the time.
+Its fast kernels work in 32 bits; a component that does not fit is decoded again in unbounded
+integers, about 10 to 20 times slower, and a file of 120 bytes can ask for that on 2^26
+samples. `Work` charges the coding passes before the fast kernels run and the exact kernels
+before they start; `geometryLimits` bounds the bookkeeping per tile, component and resolution
+before the header is parsed. `native` runs the decoder's own stages under these charges: an
+image it returns is the one `JPEG2000.Decode.nativeFromHeader` returns
+(`Spec.JpxWork.native_eq`).
 -/
 
 namespace LeanPdf.Quarantine.JPX
@@ -119,6 +128,214 @@ private def translate (l : Limits) (e : JPEG2000.Error) : Error :=
     -- No separate PDF limit kind exists for the decoder's packet and table quotas.
     | _ => .decodedStreamBytes)
 
+/-! ## Work limits (task 29.19) -/
+
+/-- Work still allowed for one image. One unit is one sample visited by one coding pass. -/
+structure Work where
+  /-- For the coding passes. -/
+  passes : Nat
+  /-- For the kernels in unbounded integers. -/
+  exact : Nat
+  deriving Repr, Inhabited, DecidableEq
+
+/-- Pass work allowed whatever the file size: 32 passes over each of the 2^26 samples that an
+image has at most under the default limits. -/
+def passBase : Nat := 1 <<< 31
+
+/-- Further pass work per byte of the file. Samples with more than 32 passes have more than
+eight bits; an encoder spends far more than 1/256 byte on each of their passes. -/
+def passPerByte : Nat := 256
+
+/-- Work allowed in unbounded integers. The fast kernels fail when a value leaves 32 bits, far
+outside the range of 8-bit and 16-bit samples, so an encoder's image does not come here. -/
+def exactWork : Nat := 1 <<< 26
+
+/-- Exact work per sample of a component besides its coding passes. -/
+def exactPerSample : Nat := 32
+
+/-- Exact work per sample of the irreversible colour transform. -/
+def exactPerColour : Nat := 8
+
+/-- Allowance of a file of `size` bytes. -/
+def Work.start (size : Nat) : Work :=
+  { passes := passBase + size * passPerByte, exact := exactWork }
+
+/-- Charge coding passes. -/
+def Work.takePasses (w : Work) (n : Nat) : Except JPEG2000.Error Work :=
+  if n ≤ w.passes then .ok { w with passes := w.passes - n }
+  else .error (.unsupported (.at .tier1) "more coding work than one image may have")
+
+/-- Charge work in unbounded integers. -/
+def Work.takeExact (w : Work) (n : Nat) : Except JPEG2000.Error Work :=
+  if n ≤ w.exact then .ok { w with exact := w.exact - n }
+  else .error (.unsupported (.at .dwt) "too many samples outside 32 bits")
+
+/-- Pass work of the resolutions `0 … nl` of a component: over its code-blocks, area times
+passes. -/
+def passWork (nl : Nat) (precs : Array (Array JPEG2000.Tier2.Packet.PrecinctOut)) : Nat :=
+  (precs.extract 0 (nl + 1)).foldl (fun n res => res.foldl (fun n prec => prec.bands.foldl
+    (fun n b => b.blocks.foldl
+      (fun n cb => n + JPEG2000.Tier2.Geometry.rectArea cb.geom.rect * cb.numPasses) n) n) n) 0
+
+/-- The packets of component `c` in a tile; none in a tile without tile-parts. -/
+def packets (store : Option JPEG2000.Tier2.Packet.TileCodeBlocks) (c : Nat) :
+    Array (Array JPEG2000.Tier2.Packet.PrecinctOut) :=
+  (store.map (·.comps.getD c #[])).getD #[]
+
+/-- The fast irreversible attempt, under the preconditions that
+`JPEG2000.IrreversibleDispatch.component` checks first. -/
+def fast97? (L : JPEG2000.Limits) (data : ByteArray) (tc : JPEG2000.Tier2.Geometry.TileCompGeom)
+    (depth F reduce : Nat) (precs : Array (Array JPEG2000.Tier2.Packet.PrecinctOut)) :
+    Option JPEG2000.IrreversibleDispatch.Spatial :=
+  let r := JPEG2000.Assemble.reduceRect tc.rect reduce
+  if reduce ≤ tc.params.levels ∧ tc.params.levels ≤ L.maxDecompLevels ∧
+      ¬ (r.x1 < r.x0 ∨ r.y1 < r.y0) then
+    match JPEG2000.IrreversibleDispatch.tryCompact L data tc depth F reduce precs with
+    | .ok q => q
+    | .error _ => none
+  else none
+
+/-- Exact work of component `c` of a tile. -/
+def exactCost (tc : JPEG2000.Tier2.Geometry.TileCompGeom) (reduce passes : Nat) : Nat :=
+  exactPerSample * JPEG2000.Tier2.Geometry.rectArea (JPEG2000.Assemble.reduceRect tc.rect reduce)
+    + passes
+
+/-- `JPEG2000.TileDispatch.component` under a work allowance. The passes are charged first; the
+exact kernels are charged when the fast ones have failed, before they start. -/
+def component (L : JPEG2000.Limits) (h : JPEG2000.Header.Header) (data : ByteArray)
+    (g : JPEG2000.Progression.Layout) (coding : JPEG2000.Header.Coding)
+    (store : Option JPEG2000.Tier2.Packet.TileCodeBlocks) (reduce : Nat) (c : Fin g.numComps)
+    (w : Work) : Except JPEG2000.Error (JPEG2000.TileDispatch.Spatial × Work) :=
+  let tc := g.comp c
+  let depth := (h.siz.components.getD c default).depth.toNat
+  let F := JPEG2000.Assemble.fracBitsOf h.siz (coding.mctApplies h.siz) c
+  let precs := packets store c
+  let passes := passWork (tc.params.levels - reduce) precs
+  match w.takePasses passes with
+  | .error e => .error e
+  | .ok w =>
+    match tc.params.transform with
+    | .reversible53 =>
+      match JPEG2000.ReversibleDispatch.compactPlane? L data tc depth F reduce precs with
+      | some p => .ok (.rev (.plane p), w)
+      | none =>
+        match w.takeExact (exactCost tc reduce passes) with
+        | .error e => .error e
+        | .ok w =>
+          match JPEG2000.WideAssembly.tileComp L data tc depth F reduce precs with
+          | .error e => .error e
+          | .ok p =>
+            match JPEG2000.ReversibleDispatch.wideSource L p (tc.params.levels - reduce) with
+            | .error e => .error e
+            | .ok s => .ok (.rev s, w)
+    | .irreversible97 =>
+      match fast97? L data tc depth F reduce precs with
+      | some q => .ok (.irrev q, w)
+      | none =>
+        match w.takeExact (exactCost tc reduce passes) with
+        | .error e => .error e
+        | .ok w =>
+          match JPEG2000.IrreversibleDispatch.component L data tc depth F reduce precs false with
+          | .error e => .error e
+          | .ok q => .ok (.irrev q, w)
+
+/-- `JPEG2000.IrreversibleDispatch.ict` with its exact matrix charged before it starts. -/
+def ict (L : JPEG2000.Limits) (y cb cr : JPEG2000.IrreversibleDispatch.Spatial) (w : Work) :
+    Except JPEG2000.Error ((JPEG2000.IrreversibleDispatch.Spatial ×
+      JPEG2000.IrreversibleDispatch.Spatial × JPEG2000.IrreversibleDispatch.Spatial) × Work) := do
+  let area := JPEG2000.Tier2.Geometry.rectArea y.rect + JPEG2000.Tier2.Geometry.rectArea cb.rect +
+    JPEG2000.Tier2.Geometry.rectArea cr.rect
+  L.check (.at .mct) .workSamples area
+  if JPEG2000.WideReversible.SameShape y.rect cb.rect cr.rect ∧ JPEG2000.WideICT.Ordered y.rect ∧
+      JPEG2000.WideICT.Ordered cb.rect ∧ JPEG2000.WideICT.Ordered cr.rect ∧ cb.bits = y.bits ∧
+      cr.bits = y.bits then
+    match JPEG2000.IrreversibleDispatch.compactICT y cb cr with
+    | some out => return (out, w)
+    | none =>
+      let w ← w.takeExact (exactPerColour * area)
+      let (r, g, b) ← JPEG2000.WideICT.ictInverse L y.toWide cb.toWide cr.toWide
+      return ((.wide r, .wide g, .wide b), w)
+  else throw (.malformed (.at .mct) "incompatible ICT component grids or fractional bits")
+
+/-- `JPEG2000.TileDispatch.sources` with the exact irreversible colour transform charged. -/
+def sources (L : JPEG2000.Limits) (mct : Bool) (ps : Array JPEG2000.TileDispatch.Spatial)
+    (w : Work) : Except JPEG2000.Error (Array JPEG2000.NativeOutput.Source × Work) := do
+  match mct, ps[0]?, ps[1]?, ps[2]? with
+  | true, some (JPEG2000.TileDispatch.Spatial.irrev y), some (JPEG2000.TileDispatch.Spatial.irrev cb),
+      some (JPEG2000.TileDispatch.Spatial.irrev cr) =>
+    let ((r, g, b), w) ← ict L y cb cr w
+    return ((((ps.map (·.source)).setIfInBounds 0 r.source).setIfInBounds 1
+      g.source).setIfInBounds 2 b.source, w)
+  | _, _, _, _ => return (← JPEG2000.TileDispatch.sources L mct ps, w)
+
+/-- The components `i, i + 1, …` (`n` of them) of a tile, appended to `out`. -/
+def components {α : Type} {m : Nat} (f : Fin m → Work → Except JPEG2000.Error (α × Work)) :
+    (n i : Nat) → i + n = m → Array α → Work → Except JPEG2000.Error (Array α × Work)
+  | 0, _, _, out, w => .ok (out, w)
+  | n + 1, i, h, out, w =>
+    match f ⟨i, by omega⟩ w with
+    | .error e => .error e
+    | .ok (x, w) => components f n (i + 1) (by omega) (out.push x) w
+
+/-- `JPEG2000.TileDispatch.tile` under a work allowance. -/
+def tile (L : JPEG2000.Limits) (h : JPEG2000.Header.Header) (data : ByteArray)
+    (g : JPEG2000.Progression.Layout) (coding : JPEG2000.Header.Coding)
+    (store : Option JPEG2000.Tier2.Packet.TileCodeBlocks) (reduce : Nat) (w : Work) :
+    Except JPEG2000.Error (Array JPEG2000.NativeOutput.Source × Work) := do
+  L.check JPEG2000.Assemble.loc .workSamples (g.comps.foldl (fun n tc =>
+    n + JPEG2000.Tier2.Geometry.rectArea (JPEG2000.Assemble.reduceRect tc.rect reduce)) 0)
+  let (ps, w) ← components (component L h data g coding store reduce) g.numComps 0 (by omega)
+    (Array.emptyWithCapacity g.numComps) w
+  sources L (coding.mctApplies h.siz) ps w
+
+/-- Reconstruct one tile and write it to the output. -/
+def step (L : JPEG2000.Limits) (h : JPEG2000.Header.Header) (data : ByteArray) (reduce : Nat)
+    (st : Array JPEG2000.NativeOutput.OutputComponent × Work)
+    (t : Nat × Option JPEG2000.Tier2.Packet.TileCodeBlocks) :
+    Except JPEG2000.Error (Array JPEG2000.NativeOutput.OutputComponent × Work) := do
+  let (dst, w) := st
+  let (g, coding) ← JPEG2000.Progression.Layout.ofHeader h t.1
+  let (src, w) ← tile L h data g coding t.2 reduce w
+  return (← JPEG2000.NativeOutput.writeTile L h.siz reduce g coding dst src, w)
+
+/-- `JPEG2000.Decode.nativeFromHeader` under the work allowance of the file. -/
+def native (L : JPEG2000.Limits) (h : JPEG2000.Header.Header) (data : ByteArray) (reduce : Nat) :
+    Except JPEG2000.Error JPEG2000.CodestreamImage := do
+  let initial ← JPEG2000.NativeOutput.allocOutput L h.siz reduce
+  JPEG2000.Decode.withTiles L h data (initial, Work.start data.size) (fun t tcb => .ok (t, tcb))
+    (fun _ => 0) (step L h data reduce) fun (ds, _) sat => ⟨h, reduce, ds.map .native, sat⟩
+
+/-- Bookkeeping allowed per image, in units of one resolution of one component of one tile
+(1 to 2 microseconds). An image of at most four components and 16,384 tiles stays below it, and
+so does one of a single component in any tiling (`Spec.JpxWork.geometryLimits_ordinary`). -/
+def geometryWork : Nat := 1 <<< 23
+
+/-- Bookkeeping per component of a tile besides its resolutions, among `tiles` tiles: each
+component looks its tile up in a list. -/
+def perTileComp (tiles : Nat) : Nat := 5 + tiles / 1024
+
+/-- Limits for an image of `tiles` tiles and `comps` components: as many decomposition levels as
+`geometryWork` leaves room for, and `none` if it leaves none. -/
+def geometryLimits (L : JPEG2000.Limits) (tiles comps : Nat) : Option JPEG2000.Limits :=
+  let room := geometryWork / max 1 (tiles * comps)
+  if room < perTileComp tiles then none
+  else some { L with maxDecompLevels := min L.maxDecompLevels (room - perTileComp tiles) }
+
+/-- Parse the header with the limits that its tile grid leaves. The main header is read first,
+as `JPEG2000.Header.parse` does, so its errors are the same. -/
+def parseHeader (L : JPEG2000.Limits) (bytes : ByteArray) :
+    Except JPEG2000.Error (JPEG2000.Limits × JPEG2000.Header.Header) := do
+  let c ← JPEG2000.Box.parseFile L bytes
+  let r ← JPEG2000.TilePart.rangeReader bytes
+    { offset := c.codestream.start, length := c.codestream.len }
+  let (mh, _) ← JPEG2000.Marker.parseMainHeader L r
+  -- The decoder's own refusals of a grid come first.
+  JPEG2000.Header.checkGeometry L mh
+  let tiles := JPEG2000.TilePart.numTiles mh.siz
+  let some L := geometryLimits L tiles mh.siz.csiz
+    | throw (.limitExceeded (.at .marker) .tiles tiles geometryWork)
+  return (L, ← JPEG2000.Header.parse L bytes)
+
 private structure Selection where
   mapping : JPEG2000.Color.Mapping
   nc : Nat
@@ -217,7 +434,7 @@ private def channelsFromHeader (l : Limits) (L : JPEG2000.Limits) (header : JPEG
     opts.key.length == selection.nc + selection.missingTints
   let packedChannels := selection.mapping.sources.size + selection.missingTints + (if keyPlane then 1 else 0)
   checkBytes l (area * packedChannels + (profile.map (·.len)).getD 0)
-  let decoded ← (JPEG2000.Decode.nativeFromHeader L header bytes opts.reduce).mapError err
+  let decoded ← (native L header bytes opts.reduce).mapError err
   let comps : Array JPEG2000.Color.Channel := decoded.comps.map fun c =>
     { plane := c.samples, format := { depth := c.depth, signed := c.signed, dx := c.dx, dy := c.dy } }
   let mapped ← (JPEG2000.Color.applyMapping L selection.mapping comps).mapError err
@@ -263,7 +480,7 @@ def decodeChannels (l : Limits) (width height : Nat) (bytes : ByteArray) (opts :
   let L := decoderLimits l
   let err := translate l
   (L.check JPEG2000.Decode.loc .decompLevels opts.reduce).mapError err
-  let header ← (JPEG2000.Header.parse L bytes).mapError err
+  let (L, header) ← (parseHeader L bytes).mapError err
   let orig := JPEG2000.Header.imageRect header.siz
   if orig.width != width || orig.height != height then
     throw (.malformed 0 s!"JPX: SIZ {orig.width}×{orig.height} differs from PDF {width}×{height}")

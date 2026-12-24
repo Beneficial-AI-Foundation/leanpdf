@@ -66,7 +66,9 @@ two over-share object streams (13.53), eight object streams over their window sh
 `objstm-overshare.pdf`), two JPEG images whose first component is coded again and again (29.18: 256 complete scans;
 1,000 scans without data over 2^28 declared pixels with a restart interval of one MCU), three more
 JPEG images (29.18a: 100,000 Huffman table segments; 256 progressive scans without data over 2^28
-declared pixels; 48 refinement scans that are end-of-band runs over zeros), and number
+declared pixels; 48 refinement scans that are end-of-band runs over zeros), three JPEG 2000 images
+(29.19: 2^26 samples outside 32 bits; 82 coding passes over each of 2^26 samples; 4,096 tiles of 256
+components with 33 resolutions), a JBIG2 image of 1,000 regions of 2^28 pixels (29.20), and number
 tokens longer than the 255-byte cap (13.61; 302 bytes in the page dictionary and in a content stream, and 4,000,002
 bytes in a content stream). They skip the per-object entry points above and run, through the
 public API, the stages
@@ -136,8 +138,16 @@ much faster than the suite's single one (old branch, `objstm-overshare.pdf` text
 | `jpeg-tables.pdf` | open 0.3/2000 · interpret 0.1/2000 · text 0.2/2000 · render 190.0/2000 |
 | `jpeg-empty-progressive.pdf` | open 0.3/2000 · interpret 0.1/2000 · text 0.2/2000 · render 2600.2/11000 |
 | `jpeg-eob-runs.pdf` | open 0.3/2000 · interpret 0.1/2000 · text 0.2/2000 · render 1848.6/8000 |
+| `jpx-exact.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.1/2000 · render 548.1/3000 |
+| `jpx-passes.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.1/2000 · render 360.6/2000 |
+| `jpx-tiles.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.1/2000 · render 0.3/2000 |
+| `jbig2-regions.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.1/2000 · render 3094.3/13000 |
 
-The last three rows were measured by task 29.18a (2026-12-24, 18-core arm64 Mac, wall clock, load 24
+The last four rows were measured by tasks 29.19 and 29.20 (2026-12-24, 18-core arm64 Mac, wall clock,
+load 4 to 7, minimum of three processes). Before them the inspector took 177 s, 272 s and 40 s of
+processor time for the JPEG 2000 files, and was stopped after 560 s on the JBIG2 file.
+
+The three rows before those were measured by task 29.18a (2026-12-24, 18-core arm64 Mac, wall clock, load 24
 to 28, minimum of three processes). Before that task the inspector took 9.3 s, 43 s and 6.8 s of
 processor time to render them: the last is within its budget, so the check that the run's blocks are
 passed over is the timed one of `runProgScans` (`Tests/DCT.lean`).
@@ -709,6 +719,17 @@ def jpegFiles : List (String × List StageRow) :=
        ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
        ⟨"render", .okEq "pages=1", render⟩])
 
+/-- The images of tasks 29.19 and 29.20, one page each. Each is refused by a work limit of its
+adapter, so the page is drawn with a placeholder. -/
+def codecFiles : List (String × List StageRow) :=
+  [("jpx-exact.pdf", 3000), ("jpx-passes.pdf", 2000), ("jpx-tiles.pdf", 2000),
+   ("jbig2-regions.pdf", 13000)].map
+    fun (name, render) => (name,
+      [⟨"open", .okEq "pages=1 repaired=false", 2000⟩,
+       ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
+       ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
+       ⟨"render", .okEq "pages=1", render⟩])
+
 /-- **The long-structure table** (task 13.5): per file, one row per stage. Every file has
 `open`, `interpret`, `text` and `render` rows; `partial`, `links` and `outline` where the file
 is about them. Budgets are set from local measurements (see the module doc). -/
@@ -888,7 +909,7 @@ def longFiles : List (String × List StageRow) := [
        ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
        ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
        ⟨"render", .okEq "pages=1", 2000⟩])]
-    ++ jpegFiles
+    ++ jpegFiles ++ codecFiles
 
 /-- The stages of a file run in this order (`open` first: the others need the document). -/
 def stageOrder : List String :=

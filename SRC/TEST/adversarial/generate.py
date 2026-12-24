@@ -1326,6 +1326,124 @@ def jpeg_eob_runs(scans=JPEG_EOB_SCANS):
                      len(scan), "DeviceGray")
 
 
+def codec_page(w, h, codec, data, period, extra):
+    """One Letter page that draws an image of `w` x `h` pixels over the whole page. The image is
+    Flate over `codec`; `period` is the length of its repeated part."""
+    packed = [(1, "<< /Type /Catalog /Pages 2 0 R >>"),
+              (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+              (3, "<< /Type /Page /Parent 2 0 R /MediaBox %s /Contents 4 0 R "
+                  "/Resources << /XObject << /Im 5 0 R >> >> >>" % LETTER)]
+    image = stream_obj(5, "/Type /XObject /Subtype /Image /Width %d /Height %d %s "
+                          "/Filter [/FlateDecode /%s]" % (w, h, extra, codec),
+                       zdeflate(data, (1, period)))
+    return xs_doc([(4, zstream(4, "", b"q 612 0 0 792 0 0 cm /Im Do Q\n")), (5, image)], packed)
+
+
+def j2k(w, h, tile, comps, levels, wavelet, guard, exponent, body):
+    """A JPEG 2000 codestream with one tile-part, for tile 0. `comps`: (dx, dy) of each eight-bit
+    component; `wavelet` 0 is 9/7, 1 is 5/3; every sub-band has the same `exponent`."""
+    seg = lambda m, b: b"\xff%c%s%s" % (m, struct.pack(">H", len(b) + 2), b)
+    steps = b"".join(struct.pack(">H", exponent << 11 | 2047) if wavelet == 0
+                     else bytes([exponent << 3]) for _ in range(3 * levels + 1))
+    return (b"\xff\x4f"
+            + seg(0x51, struct.pack(">HIIIIIIIIH", 0, w, h, 0, 0, tile, tile, 0, 0, len(comps))
+                  + b"".join(bytes([7, dx, dy]) for dx, dy in comps))
+            + seg(0x52, struct.pack(">BBHBBBBBB", 0, 0, 1, 0, levels, 4, 4, 0, wavelet))
+            + seg(0x5C, bytes([guard << 5 | (2 if wavelet == 0 else 0)]) + steps)
+            + seg(0x90, struct.pack(">HIBB", 0, len(body) + 14, 0, 1)) + b"\xff\x93" + body
+            + b"\xff\xd9")
+
+
+def j2k_packet(bands, passes):
+    """A packet in which each 64 x 64 code-block of the `bands` (their sizes in code-blocks) has
+    `passes` coding passes (37 to 126) and one byte of data."""
+    bits, blocks = [], 0
+    bits.append("1")
+    for bw, bh in bands:
+        depth = 0
+        while (bw - 1) >> depth or (bh - 1) >> depth:
+            depth += 1
+        seen = set()
+        for y in range(bh):
+            for x in range(bw):
+                blocks += 1
+                # Both tag trees hold only zeros: a one for each node met for the first time.
+                fresh = 0
+                for k in range(depth, -1, -1):
+                    if (k, x >> k, y >> k) not in seen:
+                        seen.add((k, x >> k, y >> k))
+                        fresh += 1
+                bits.append("1" * (2 * fresh) + "1" * 9 + format(passes - 37, "07b") + "0"
+                            + format(1, "0%db" % (3 + passes.bit_length() - 1)))
+    out, acc, n, room = bytearray(), 0, 0, 8
+    for b in "".join(bits):
+        acc, n = acc * 2 + int(b), n + 1
+        if n == room:
+            out.append(acc)
+            acc, n, room = 0, 0, 7 if acc == 255 else 8
+    if n:
+        out.append(acc << (room - n))
+    if out[-1] == 255:
+        out.append(0)
+    return bytes(out) + b"\x01" * blocks
+
+
+JPX_SIDE = 8192
+
+
+def jpx_exact():
+    # 2^26 samples, the most that `maxDecodedStreamBytes` allows, 9/7 wavelet. One code-block of
+    # 64 x 64 samples has one coding pass whose value (seven guard bits) leaves 32 bits, so the
+    # whole component is decoded again in unbounded integers: about 3.5 us a sample (29.19). The
+    # colour key keeps the image at full resolution.
+    body = bytes([0b11100010, 0x12, 0x34]) + b"\0" * 7
+    return codec_page(JPX_SIDE, JPX_SIDE, "JPXDecode",
+                      j2k(JPX_SIDE, JPX_SIDE, JPX_SIDE, [(1, 1)], 7, 0, 7, 0, body), 1,
+                      "/ColorSpace /DeviceGray /Mask [0 0]")
+
+
+def jpx_passes():
+    # The same size, 5/3 wavelet, 82 coding passes in each of the 16,384 code-blocks: 5.5 * 10^9
+    # sample visits from 76 KB (29.19). An eight-bit image needs fewer than 32 passes a sample.
+    grids = [[(1, 1)]] + [[(1 << k, 1 << k)] * 3 for k in range(7)]
+    body = b"".join(j2k_packet(g, 82) for g in grids)
+    return codec_page(JPX_SIDE, JPX_SIDE, "JPXDecode",
+                      j2k(JPX_SIDE, JPX_SIDE, JPX_SIDE, [(1, 1)], 7, 1, 1, 28, body), 16,
+                      "/ColorSpace /DeviceGray /Mask [0 0]")
+
+
+def jpx_tiles():
+    # 4,096 tiles of 256 components with 33 resolutions each, all but one tile without data: the
+    # header alone took a microsecond for each of the 34.6 million (29.19).
+    comps = [(1, 1)] + [(255, 255)] * 255
+    return codec_page(512, 512, "JPXDecode",
+                      j2k(512, 512, 8, comps, 32, 1, 1, 8, b"\0" * (256 * 33)), 3,
+                      "/ColorSpace /DeviceGray")
+
+
+def jb2_segment(number, kind, payload):
+    return (struct.pack(">IBBB", number, kind, 0, 1) + struct.pack(">I", len(payload)) + payload)
+
+
+def jb2_page(w, h):
+    return jb2_segment(1, 48, struct.pack(">IIIIBH", w, h, 0, 0, 0, 0))
+
+
+JBIG2_REGIONS = 1000
+
+
+def jbig2_regions(count=JBIG2_REGIONS):
+    # An image of 64 x 64 pixels, 1,000 generic regions of 2^28 pixels each, 39 bytes a segment:
+    # the decoder bounds a region by the page limit, not by the page, and does not add them up
+    # (29.20). 2.6 s each.
+    at = bytes([3, 0xFF, 0xFD, 0xFF, 2, 0xFE, 0xFE, 0xFE])
+    region = struct.pack(">IIIIBB", 16384, 16384, 0, 0, 0, 0) + at + b"\0\0"
+    return codec_page(64, 64, "JBIG2Decode",
+                      jb2_page(64, 64) + b"".join(jb2_segment(2 + k, 38, region)
+                                                  for k in range(count)), 39,
+                      "/ColorSpace /DeviceGray /BitsPerComponent 1")
+
+
 # Files with no cross-reference data (repair path only): `--check` verifies that instead.
 REPAIR_ONLY = {"objstm-n-overflow.pdf", "objstm-dup-claim.pdf", "objstm-nested.pdf",
                "objstm-huge-n.pdf"}
@@ -1391,6 +1509,10 @@ LONG_FILES = {
     "jpeg-tables.pdf": jpeg_tables,
     "jpeg-empty-progressive.pdf": jpeg_empty_progressive,
     "jpeg-eob-runs.pdf": jpeg_eob_runs,
+    "jpx-exact.pdf": jpx_exact,
+    "jpx-passes.pdf": jpx_passes,
+    "jpx-tiles.pdf": jpx_tiles,
+    "jbig2-regions.pdf": jbig2_regions,
 }
 FILES.update(LONG_FILES)
 
@@ -1405,11 +1527,15 @@ f916fef48ad6f0bd7473d8f025d3774c915eb6eb4c74437009317add22cce8d1  142395  dests-
 266b24619ba01840c1606002dfbbce2d64c9f3bf1affd8837f916d3bc8b5f08d  440810  distinct-fonts.pdf
 ef5f4cace487b6400ff6dc27be6c3dc5d0407c2cab9345925543fe2012f892c6  426538  flat-outline.pdf
 e7c184941a0dd9325b50c3a7a6c306ed75ad916ce73df6ed28855dcbf68d08ec  1614  full-fills.pdf
+af40befad3383a1acbb1624d0d472fad89d41f61623c12fd3c7fc787b1d9d2b1  3368  jbig2-regions.pdf
 465c5db6acbec8cf8a5daae72afa636a7b677de1dd35f0a4bfc30781447abbd4  860  jpeg-empty-progressive.pdf
 549e64246cc420f7c7000ea9a7a2b23d3e9d1e04ec28181da14cc58b873ac7e3  850  jpeg-empty-scans.pdf
 bd86e1cd77de2eadfc15cadb1cecb183607d93eb00bb293a28dd09aeea5b2722  879  jpeg-eob-runs.pdf
 269e27d996f1206a57f419ceb7a6c2bdc0bf04a66aaa587e6bc17d885efc0217  18597  jpeg-repeated-scans.pdf
 e2495ab142d5ca242b70f6320470476a37d9cc2e9c65c5d5cf8857e6cb0bf450  6182  jpeg-tables.pdf
+839cf13a4e60a887c5f81937ae7e56ac5993af1612aec43199b6ea6af274f307  811  jpx-exact.pdf
+0b91faf9b17574f566110156e512d4ad0937fc80683cb0ea8bb319a080623424  4365  jpx-passes.pdf
+4013e15e727090b917b3f0d3216257ff1581e6e733b89e862faee0af266ee594  818  jpx-tiles.pdf
 7afdbcaaa51d3a803ef7cb7b6e1ed64bd67a2da001b7fc14cca2b1b191589320  550  length-mutual.pdf
 842b85a6b99e09eb976766fb1858841e1eb4eb2d89d1dc7488d00e09029a9465  590  length-self-ref.pdf
 bb6c2fccf3e0da67bb478bf3212d5c35ed812bc620789025e94b8c58491b3923  783  long-number-box.pdf

@@ -21,6 +21,8 @@ import LeanPdfProof.Spec.DctOutput
 import LeanPdfProof.Spec.DctProg
 import LeanPdfProof.Spec.DctScan
 import LeanPdfProof.Spec.DctTables
+import LeanPdfProof.Spec.Jbig2Work
+import LeanPdfProof.Spec.JpxWork
 import LeanPdfProof.Spec.Write
 import LeanPdfProof.Spec.WritePrefix
 import LeanPdfProof.Spec.RepairAgree

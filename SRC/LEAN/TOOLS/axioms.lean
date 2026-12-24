@@ -1126,6 +1126,15 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Spec.DctOutput.idctAll_eq_full
 #print axioms LeanPdf.Spec.DctOutput.smoothComp_eq_full
 #print axioms LeanPdf.Spec.DctScan.decodePlanes_visits
+-- Phase 29, task 29.19: JPEG 2000 under its work limits is the pinned decoder's; what is charged
+#print axioms LeanPdf.Spec.JpxWork.native_eq
+#print axioms LeanPdf.Spec.JpxWork.component_spends
+#print axioms LeanPdf.Spec.JpxWork.geometryLimits_work
+#print axioms LeanPdf.Spec.JpxWork.geometryLimits_ordinary
+-- Phase 29, task 29.20: JBIG2 under one allowance is the pinned decoder's; what is charged
+#print axioms LeanPdf.Spec.Jbig2Work.decodeStructure_eq
+#print axioms LeanPdf.Spec.Jbig2Work.walk_cost
+#print axioms LeanPdf.Spec.Jbig2Work.cost_ge
 
 -- Phase 7, task 7.3k: MuPDF stencil scaler for Type 3 glyphs
 #print axioms LeanPdf.Core.Raster.Type3.drawImageWith_size
