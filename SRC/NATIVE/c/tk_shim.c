@@ -212,9 +212,10 @@ static void keep_descriptors(void) {
  *
  * On Windows the same (task 29.13c; read in the sources of Tcl/Tk 9.0.4). Tcl looks for `init.tcl` in
  * TCL_LIBRARY, then in `lib` beside the folder of its DLL (`tclDefaultLibrary`, tclWinInit.c), and not
- * in the folder it was built for. Tk looks for `tk.tcl` in TK_LIBRARY, then in the folder it was
- * built for (`::tk::pkgconfig get scriptdir,runtime`, auto.tcl), and only then beside the program. For
- * the packaged viewer that is C:/spb/tcltk/lib/tk9.0, a folder that any user of the PC may be able to
+ * in the folder it was built for. Tk looks for `tk.tcl` in TK_LIBRARY, then in a zip archive named as
+ * its DLL in the `lib` and `bin` folders Tcl was built for (auto.tcl), and only then beside the program.
+ * (Its Windows build does not define `scriptdir,runtime`, so a plain script there is not found.) For the
+ * packaged viewer these are C:/spb/tcltk/lib and bin, folders that any user of the PC may be able to
  * make. */
 #ifdef _WIN32
 static void set_library(const wchar_t *variable, const wchar_t *root, const wchar_t *folder,
