@@ -1,3 +1,4 @@
+import Std.Internal.UV.System
 import LeanPdf
 import LeanPdf.Core.Write.Annots
 import LeanPdf.Shell.App.Save
@@ -26,9 +27,10 @@ bound and returns `limitExceeded` at both sizes fails instead of passing on a fl
 ## Noise handling (machine load varies, other builds run in parallel)
 
 * **Processor time.** On Linux a run is timed by the processor time of the thread that runs it
-  (`Adversarial.threadCpuNs`), so waiting for a processor is not counted; elsewhere by the wall
-  clock. Every entry point under test runs on the calling thread. The clock moves in steps of about 4 ms
-  (the scheduler's tick), small against the 30 ms floor. With wall-clock times the suite failed on
+  (`Adversarial.threadCpuNs`), elsewhere by that of the process (`getrusage`, in milliseconds; the
+  suites run one after the other), so waiting for a processor is not counted (task 29.16; macOS used
+  the wall clock before, and a probe failed once on a busy Mac). Every entry point under test runs on
+  the calling thread. On Linux the clock moves in steps of about 4 ms (the scheduler's tick), small against the 30 ms floor. With wall-clock times the suite failed on
   linear probes on a machine with load 41 on 8 processors (task 29.4b).
 * **Minimum of three.** A timing is the minimum of three runs of the entry point (the
   minimum, not the mean: load only ever adds time).
@@ -49,7 +51,7 @@ bound and returns `limitExceeded` at both sizes fails instead of passing on a fl
   large constant per item (`save-long-text`), multiplied by `LEANPDF_TIME_SCALE`.
 
 The table has one row per probe: entry point, `n`, `t(n)`, `t(2n)`, the ratio and the status.
-Excluded from `SRC/TOOLS/compiled-vs-interpreted.sh` (wall-clock figures, like `adversarial`).
+Excluded from `SRC/TOOLS/compiled-vs-interpreted.sh` (its figures are timings, like those of `adversarial`).
 
 ## Probes of the old suite
 
@@ -69,7 +71,7 @@ string, looked for a `>` up to the end of the input, for each one again.
 namespace LeanPdf.Tests.Scaling
 
 open LeanPdf LeanPdf.Core
-open LeanPdf.Tests.Adversarial (threadCpuNs clockNs)
+open LeanPdf.Tests.Adversarial (threadCpuNs)
 
 /-! ## Timing harness -/
 
@@ -108,6 +110,14 @@ def prep {α : Type} (input : α) (run : α → Bool × Nat) : IO (IO (Bool × N
 
 /-- Most rounds of three runs a probe gets before it fails. -/
 def maxRounds : Nat := 4
+
+/-- The clock of the suite in nanoseconds: processor time (see the module doc). -/
+def clockNs : IO Nat := do
+  match ← threadCpuNs with
+  | some t => return t
+  | none =>
+    let u ← Std.Internal.UV.System.getrusage
+    return (u.userTime + u.systemTime).toNat * 1000000
 
 /-- Nanoseconds (`clockNs`) of one run; the result is demanded before the clock is read again. -/
 def timeOnce (act : IO (Bool × Nat)) : IO (Nat × Bool) := do
@@ -1754,7 +1764,7 @@ def probes : List Probe :=
 /-- Runs the suite: the number of failing probes. -/
 def run : IO Nat := do
   let mut f := 0
-  let clock := if (← threadCpuNs).isSome then "processor time" else "wall clock"
+  let clock := s!"processor time of the {if (← threadCpuNs).isSome then "thread" else "process"}"
   IO.println s!"  scaling: t(2n) <= {ratioMax} x t(n), min of 3 runs ({clock}), n calibrated to t(n) >= {floorMs} ms"
   for p in probes do
     f := f + (← runProbe p)

@@ -29,8 +29,10 @@
 # apply to their time budgets; no budget is edited. Live asserts cost 6 % more processor time in
 # the median and 22 % at most (measured 2026-12-24, 28 runs of `inspect`), so 2 is the next whole
 # number above the cost.
-# The scaling suite's ratio t(2n) <= 3 t(n) and the fuzzer's budgets have no factor: they must
-# hold as they are.
+# The scaling suite's ratio t(2n) <= 3 t(n) has no factor. The fuzzer measures processor time and how
+# fast the machine and this build are, and adjusts its budgets itself (`machineFactor` in
+# SRC/LEAN/TEST/Tests/Fuzz/Main.lean, task 29.16).
+# A part that fails prints the lines of its log that say why, so that a CI log explains itself.
 # FUZZ_LONG_SECONDS, FUZZ_LONG_TARGET_SECONDS: see SRC/TOOLS/fuzz.sh.
 # ASSERTS_FILE_TIMEOUT (default 600), ASSERTS_PART_TIMEOUT (default 2400): seconds until a run of
 # `inspect`, or any other part, is stopped and counted as failed.
@@ -177,6 +179,18 @@ def ending(rc):
     return "exit %d" % rc
 
 
+TELLING = re.compile(rb"FAIL|replay with|CRASH|VIOLATION|PANIC|uncaught|[Ee]rror:|Sanitizer")
+
+
+def excerpt(text, most=30):
+    """The lines of a failed part's output that say why: the telling ones, or else the last ones."""
+    lines = text.splitlines()
+    told = [x for x in lines if TELLING.search(x)]
+    if len(told) > most:
+        told = told[:most] + [b"... and %d more such lines" % (len(told) - most)]
+    return "".join("    | %s\n" % x[:600].decode("utf-8", "replace") for x in told or lines[-15:])
+
+
 def run(name, cmd, timeout=PART_TIMEOUT, env=None, ok=(0,), expect_fire=False):
     """Runs cmd in the workspace with its output in logs/NAME.log; returns (exit code, output)."""
     log = os.path.join(LOGS, re.sub(r"[^\w.+-]", "_", name) + ".log")
@@ -204,6 +218,8 @@ def run(name, cmd, timeout=PART_TIMEOUT, env=None, ok=(0,), expect_fire=False):
                 name, " | ".join(text[at:at + 300].decode("utf-8", "replace").splitlines()[:4])))
         if rc not in ok:
             fail("%s: %s (%s)" % (name, ending(rc), log))
+            with lock:
+                print(excerpt(text), end="", flush=True)
     return rc, text
 
 
@@ -323,16 +339,16 @@ def fuzz_targets():
 
 
 def fuzz(profile, target):
-    # fuzz.sh holds the profiles; its `lake build` and `lake exe` go to a stand-in, because several
-    # Lake processes cannot build in one workspace.
+    # fuzz.sh holds the profiles; its `lake build` goes to a stand-in that does nothing, because
+    # several Lake processes cannot build in one workspace.
     env = {"PATH": os.path.join(work, "shim") + os.pathsep + os.environ["PATH"]}
-    _, text = run("fuzz-%s-%s" % (profile, target),
+    rc, text = run("fuzz-%s-%s" % (profile, target),
                   ["bash", "SRC/TOOLS/fuzz.sh", profile, "--target", target], env=env)
     m = re.search(rb"^fuzz: summary: targets=1 iters=(\d+) failures=0 ", text, re.M)
     if m:
         with lock:
             iters[profile] += int(m.group(1))
-    else:
+    elif rc == 0:
         fail("fuzz %s %s: no summary line without failures" % (profile, target))
 
 
@@ -351,7 +367,7 @@ def inspect(kind, path, view):
 
 os.makedirs("shim", exist_ok=True)
 with open("shim/lake", "w", newline="\n") as f:
-    f.write('#!/bin/sh\n[ "$1" = exe ] || exit 0\nshift 2\nexec .lake/build/bin/fuzz%s "$@"\n' % exe)
+    f.write("#!/bin/sh\nexit 0\n")
 os.chmod("shim/lake", 0o755)
 
 t0 = time.time()

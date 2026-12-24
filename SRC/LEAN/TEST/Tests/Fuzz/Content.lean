@@ -319,6 +319,7 @@ def budgetUs : Array Nat := #[1500, 1500, 1500, 6000]
 def target : Target where
   name := "content"
   entries := #["interpBytes", "runBytes", "runBytes@host", "extractPage@host"]
+  maxRssMiB := 2048
   budgetUs := budgetUs
   baseMs := 4000
   recipeNames := recipes.map (·.name)

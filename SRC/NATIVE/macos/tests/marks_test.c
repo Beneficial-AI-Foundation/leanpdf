@@ -517,7 +517,9 @@ static void async_saves(const uint8_t *plain, size_t plen, const uint8_t *aes, s
         CHECK(s.status == LEANPDF_STATUS_ERROR && s.code == LEANPDF_SAVE_ERR_BUILD &&
                   strcmp(s.error, texts[k]) == 0,
               "save stalled in %s: %d \"%s\"", kinds[k], s.code, s.error);
-        CHECK(dt >= 1000 && dt < 6000, "the save stalled in %s ended at the deadline (%.0f ms)", kinds[k], dt);
+        /* The deadline is counted on a clock of whole milliseconds, so it can pass up to 1 ms early on
+           this one, which has nanoseconds (failed once at just under 1000). */
+        CHECK(dt > 1000 - 1 && dt < 6000, "the save stalled in %s ended at the deadline (%.0f ms)", kinds[k], dt);
         printf("stalled save (%s): %.0f ms: \"%s\"\n", kinds[k], dt, s.error);
         write_if_saved(path, &s, plain, plen, kinds[k]);
         leanpdf_marks_state st;

@@ -746,7 +746,9 @@ static void test_stalled_open(void) {
         double dt = now_ms() - t0;
         CHECK(d == NULL && err && strcmp(err, too_long) == 0, "open stalled in %s -> \"%s\"", kinds[k],
               err ? err : "(none)");
-        CHECK(dt >= 1000 && dt < 5000, "the open stalled in %s ended at the deadline (%.0f ms)", kinds[k], dt);
+        /* The deadline is counted on a clock of whole milliseconds, so it can pass up to 1 ms early on
+           this one, which has nanoseconds (failed once at just under 1000). */
+        CHECK(dt > 1000 - 1 && dt < 5000, "the open stalled in %s ended at the deadline (%.0f ms)", kinds[k], dt);
         printf("stalled open (%s): %.0f ms: \"%s\"\n", kinds[k], dt, err ? err : "");
         leanpdf_doc_release(d);
         free(err);

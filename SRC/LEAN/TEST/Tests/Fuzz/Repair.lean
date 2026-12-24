@@ -145,6 +145,7 @@ def budgetUs : Array Nat := #[3000, 3000, 3000]
 def target : Target where
   name := "repair"
   entries := #["repair", "repairOpen", "openBytes"]
+  maxRssMiB := 1024
   budgetUs := budgetUs
   recipeNames := recipes.map (·.name)
   seedDirs := ["SRC/TEST/golden", "SRC/TEST/adversarial", "SRC/TEST/fixtures-write"]

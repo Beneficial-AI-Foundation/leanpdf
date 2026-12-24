@@ -422,6 +422,7 @@ def budgetUs : Array Nat := #[3000, 3000, 3000, 3000, 3000, 3000, 3000, 6000, 60
 def target : Target where
   name := "filters"
   entries := entries
+  maxRssMiB := 3072
   budgetUs := budgetUs
   baseMs := 4000
   recipeNames := #[]
