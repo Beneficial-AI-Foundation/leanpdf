@@ -80,14 +80,17 @@ instance : ToString ClientError := ⟨ClientError.text⟩
 environment (the worker refuses anything else, task 12.2b). Its configuration goes on the
 command line (task 12.2d, `Protocol.StartConfig.toArgs`): `limits` and the font search of
 `start` (its own `limits` field is replaced by `limits`). `env` carries test settings only:
-`LEANPDF_WORKER_TEST_STALL_MS=N` becomes the worker's `--test-stall-ms=N` flag
+`LEANPDF_WORKER_TEST_STALL_MS=N` becomes the worker's `--test-stall-ms=N` flag and
+`LEANPDF_WORKER_TEST_STALL_ON=NAMES` (task 29.7a) its `--test-stall-on=NAMES` flag
 (`LeanPdf.Shell.Worker.TestHooks`); other entries are ignored. -/
 def spawn (exe : System.FilePath) (limits : Limits := {})
     (env : Array (String × Option String) := #[]) (start : Protocol.StartConfig := {}) :
     IO Client := do
   let stall := (env.findSome? fun (k, v) =>
     if k == "LEANPDF_WORKER_TEST_STALL_MS" then v.bind String.toNat? else none).getD 0
-  let args := { start with limits, stallMs := stall }.toArgs
+  let on := (env.findSome? fun (k, v) =>
+    if k == "LEANPDF_WORKER_TEST_STALL_ON" then v else none).map (·.splitOn ",")
+  let args := { start with limits, stallMs := stall, stallOn := on.getD start.stallOn }.toArgs
   let child ← IO.Process.spawn
     { toStdioConfig := workerStdio, cmd := exe.toString, args, cwd := some "/", env := #[],
       inheritEnv := false }
@@ -305,6 +308,25 @@ inductive Reply where
 
 instance : Nonempty Reply := ⟨.cancelled⟩
 
+/-- What the text of a refused open begins with (`openRefused`). -/
+def openRefusedPrefix : String := "the document worker could not open the document: "
+
+/-- The text of a `ClientError.exited` for a document the worker refused to open with the message
+`msg`. -/
+def openRefused (msg : String) : String := openRefusedPrefix ++ msg
+
+/-- **Why the document did not open** (task 29.7a): the worker's own sentence
+(`Api.Error.openMessage`, what the shells show when their parse fails) when that is why a request
+got no answer; `none` for every other reply. For the shells that open through the worker (rows
+29.9, 29.12). -/
+def Reply.openRefusal? : Reply → Option String
+  | .failed (.exited t) => (t.dropPrefix? openRefusedPrefix).map (·.toString)
+  | _ => none
+
+#guard (Reply.failed (.exited (openRefused "This file is damaged."))).openRefusal? ==
+  some "This file is damaged."
+#guard (Reply.failed (.exited "killed")).openRefusal?.isNone && Reply.cancelled.openRefusal?.isNone
+
 /-- A request waiting in a session's queue (or being answered). -/
 structure Queued where
   /-- Session-wide request number (`Session.cancel`). -/
@@ -454,7 +476,7 @@ def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
       return .ok c
     | .ok (.error _ msg) =>
       discard c.kill
-      return .error (.exited s!"the document worker could not open the document: {msg}")
+      return .error (.exited (openRefused msg))
     | .ok _ =>
       discard c.kill
       return .error (.exited "the document worker answered the open with another message")
