@@ -8,6 +8,7 @@ import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.App.Xfdf
 import LeanPdf.Shell.Worker.Protocol
 import LeanPdf.Shell.Views.Objects
+import LeanPdf.Shell.Views.Pages
 import LeanPdf.Shell.Ffi.Sidebar
 import LeanPdf.Shell.FfiMarks
 import LeanPdf.Shell.FfiView
@@ -2348,6 +2349,63 @@ def probes2923 : List Probe :=
   dragNoteP, editMarksP, readNotesP, saveFramesP, saveAnswersP, previewP, saveInkP, renderMarksP,
   pagesLayoutP, dropP, sessionP, folderWritesP]
 
+/-! ## Probes added by 29.30: the inspector's `pages` view
+
+The view shows the number of links of each page. It looked up where every link leads, with a new
+name-tree cache for each page: with one link per page, 8,192 pages took 53 s for a tree of one leaf
+and 16 s for leaves of 64 names. Two probes, because a cache shared by all pages would be enough for
+the first tree, not for the second (every lookup passes over the leaves before its own). The third is
+the call window: an object stream that the document's cache does not hold is decoded once for the
+document, not once for each page. -/
+
+/-- `n` pages (objects `4 …`) with one link each (objects `n + 4 …`), the link of page `i` naming
+string destination `N` + `i` in seven digits of a `/Names /Dests` tree (root object 3) with leaves of
+`leaf` names (objects `2 n + 4 …`); the root is the only leaf when `leaf` is 0. -/
+def namedPagesDoc (leaf n : Nat) : ByteArray :=
+  let nm := fun i => "N" ++ pad 7 i
+  let names := fun lo hi => gen (hi - lo) fun k => s!"({nm (lo + k)}) [{lo + k + 4} 0 R /Fit] "
+  let leaves := if leaf == 0 then 0 else (n + leaf - 1) / leaf
+  let root := if leaf == 0 then s!"<< /Names [{names 0 n}] >>"
+    else s!"<< /Kids [{gen leaves fun j => s!"{2 * n + 4 + j} 0 R "}] >>"
+  mkPdf (#[
+    "<< /Type /Catalog /Pages 2 0 R /Names << /Dests 3 0 R >> >>".toUTF8,
+    s!"<< /Type /Pages /MediaBox {smallBox} /Kids [{gen n fun i => s!"{i + 4} 0 R "}] /Count {n} >>".toUTF8,
+    root.toUTF8] ++
+    ((Array.range n).map fun i =>
+      s!"<< /Type /Page /Parent 2 0 R /Annots [{n + 4 + i} 0 R] >>".toUTF8) ++
+    ((Array.range n).map fun i =>
+      s!"<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /Dest ({nm i}) >>".toUTF8) ++
+    (Array.range leaves).map fun j =>
+      let hi := min n ((j + 1) * leaf)
+      s!"<< /Limits [({nm (j * leaf)}) ({nm (hi - 1)})] /Names [{names (j * leaf) hi}] >>".toUTF8)
+
+/-- `n` pages (objects `3 …`) with one link each, the links in one object stream (object `n + 3`). -/
+def objStmLinkPagesDoc (n : Nat) : ByteArray :=
+  mkPdfXS (#[
+    "<< /Type /Catalog /Pages 2 0 R >>".toUTF8,
+    s!"<< /Type /Pages /MediaBox {smallBox} /Kids [{gen n fun i => s!"{i + 3} 0 R "}] /Count {n} >>".toUTF8] ++
+    (Array.range n).map fun i =>
+      s!"<< /Type /Page /Parent 2 0 R /Annots [{n + 4 + i} 0 R] >>".toUTF8)
+    ((Array.range n).map fun _ =>
+      "<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /Dest [3 0 R /Fit] >>".toUTF8)
+
+/-- The inspector's `pages` view (its text form) of a document of `n` pages with one link each. -/
+def pagesViewP (name : String) (n0 maxN : Nat) (mk : Nat → ByteArray) (lim : Limits := {}) : Probe where
+  name := name
+  entry := "Views.Pages.pagesText"
+  n0 := n0
+  maxN := maxN
+  setup n := prep (LeanPdf.parseWith lim (mk n)) fun r =>
+    let ls := Shell.Views.Pages.pagesText "" lim r
+    let rows := ls.filter (·.endsWith "  links 1")
+    (rows.length == n, ls.length)
+
+/-- The probes of task 29.30. -/
+def probes2930 : List Probe := [
+  pagesViewP "view-pages-named" 1024 65536 (namedPagesDoc 0),
+  pagesViewP "view-pages-leaves" 1024 65536 (namedPagesDoc 64),
+  pagesViewP "view-pages-objstm" 256 65536 objStmLinkPagesDoc { maxCachedObjStmBytes := 0 }]
+
 /-- Every probe. -/
 def probes : List Probe :=
   baseline ++ newProbes ++ probes1333 ++ [cmapEntriesP, unterminatedP, unclosedHexP,
@@ -2355,7 +2413,7 @@ def probes : List Probe :=
     longNumberP] ++ probes1358 ++ [writeMarksObjStmP, longTokensP] ++ [saveMarksPagesP, longStringP,
     saveLongTextP, shownStringP, actualTextCMapP, jpegScansP,
     jpegProgScansP, jpxTilesP, jbig2RegionsP, imageTableP] ++ probes298a ++ probes298b ++
-  probes298c ++ probes2923
+  probes298c ++ probes2923 ++ probes2930
 
 /-- Runs the suite: the number of failing probes. -/
 def run : IO Nat := do

@@ -25,6 +25,7 @@ import LeanPdf.Shell.App.Links
 import LeanPdf.Shell.App.Toolbar
 import LeanPdf.Shell.Ffi.Sidebar
 import LeanPdf.Shell.Views.Objects
+import LeanPdf.Shell.Views.Pages
 import LeanPdf.Shell.App.Budget
 import LeanPdf.Shell.Worker.Serve
 import LeanPdf.Shell.Worker.Protocol
@@ -1542,6 +1543,10 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Core.Doc.Nav.treeLookupC_eq
 #print axioms LeanPdf.Core.Doc.Nav.targetOfC_eq
 #print axioms LeanPdf.Core.Doc.Nav.pageLinks_eq
+-- Task 29.30: the inspector's `pages` view counts links without resolving their destinations.
+#print axioms LeanPdf.Core.Doc.Nav.isLinkAnnot_eq
+#print axioms LeanPdf.Core.Doc.Nav.pageLinkCount_eq
+#print axioms LeanPdf.Shell.Views.Pages.rows_eq_spec
 -- Task 13.29: content tokenizer resumes after the depth limit.
 #print axioms LeanPdf.Core.Content.Ops.runK_ops_le
 #print axioms LeanPdf.Core.Content.Ops.runK_ops_le_max

@@ -99,6 +99,8 @@ both walks use a `VSet` (`O(log n)`). `pageIndex` is linear in the page count.
 * `treeLookupC_eq` (the cached lookup is `treeLookup`, for every cache; via `lookupLoop_eq`,
   `nodeStep_kids`, `nodeStep_first`, `entIdx_get`), `namedValueC_eq`, `resolveDestC_eq`,
   `resolveActionC_eq`, `targetOfC_eq`, `linkOfC_eq`, `pageLinks_eq` (task 13.31);
+  `isLinkAnnot_eq`, `pageLinkCount_eq` (the number of a page's links without their targets, task
+  29.30);
   `outlineLoopC_eq` (the outline walk with the cache is `outlineLoop`), `outline_target`
   (every outline item carries `targetOf` of its dictionary), `filterMapSt_eq` (task 13.33).
 * `rangeFor_zero`, `rangeFor_succ` (the range of page `i + 1` is the last range starting at
@@ -1458,6 +1460,52 @@ theorem pageLinks_eq (doc : Doc) (limits : Limits) (i : Fin doc.pages.size) :
     simp only []
     cases getL doc limits pd "Annots" with
     | array xs => exact (linksAux_eq doc limits xs NameCache.empty []).trans (by simp)
+    | _ => rfl
+
+/-- Whether an `/Annots` element is a link of `pageLinks`: a `/Link` with a valid rectangle. Its
+target is not resolved (`isLinkAnnot_eq`). -/
+def isLinkAnnot (doc : Doc) (limits : Limits) (a : PdfObject) : Bool :=
+  match res doc limits a with
+  | .dict ad => isLink doc limits ad && (rectOf (getL doc limits ad "Rect")).isSome
+  | _ => false
+
+/-- **`isLinkAnnot` says whether `linkOf` finds a link.** -/
+theorem isLinkAnnot_eq (doc : Doc) (limits : Limits) (a : PdfObject) :
+    isLinkAnnot doc limits a = (linkOf doc limits a).isSome := by
+  unfold isLinkAnnot linkOf
+  cases res doc limits a with
+  | dict ad => cases h : isLink doc limits ad <;> simp [h]
+  | _ => rfl
+
+/-- The number of links of page `i`, without looking up where they lead (task 29.30: the inspector's
+`pages` view shows only the number, and one lookup per link in the destinations of the document made
+it quadratic). Equal to the length of `pageLinks` (`pageLinkCount_eq`). It opens no call window: a
+caller that counts the links of many pages passes a document with one window for all of them
+(`Doc.withWindow`). -/
+def pageLinkCount (doc : Doc) (limits : Limits) (i : Fin doc.pages.size) : Nat :=
+  let p := doc.pages[i]
+  match fetchDict doc limits p.num p.gen with
+  | none => 0
+  | some pd =>
+    match getL doc limits pd "Annots" with
+    | .array xs => xs.countP (isLinkAnnot doc limits)
+    | _ => 0
+
+/-- **`pageLinkCount` counts the links of `pageLinks`**, for every document, limits and page. -/
+theorem pageLinkCount_eq (doc : Doc) (limits : Limits) (i : Fin doc.pages.size) :
+    pageLinkCount doc limits i = (pageLinks doc limits i).length := by
+  rw [pageLinks_eq]
+  unfold pageLinkCount
+  simp only []
+  cases fetchDict doc limits doc.pages[i].num doc.pages[i].gen with
+  | none => rfl
+  | some pd =>
+    simp only []
+    cases getL doc limits pd "Annots" with
+    | array xs =>
+      simp only []
+      rw [List.length_filterMap_eq_countP]
+      exact List.countP_congr fun a _ => by rw [isLinkAnnot_eq]
     | _ => rfl
 
 /-- `filterMap` through a stateful step `f` (a name-tree cache threaded from element to
