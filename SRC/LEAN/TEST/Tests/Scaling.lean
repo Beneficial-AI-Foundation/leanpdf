@@ -2314,6 +2314,17 @@ def probes2923 : List Probe :=
   answerP "view-links" 256 2048 uriLinksDoc (.viewLinks 0) fun n r => match r with
     | .viewLinks l => l.length == n
     | _ => false,
+  -- 29.29: links to names of a flat name tree (one walk of the tree per link took 28 s at 8,192), and
+  -- links in an object stream that the document's cache does not hold (decoded once per link)
+  answerP "view-links-named" 1024 8192 nameTreeLinksDoc (.viewLinks 0) fun n r => match r with
+    | .viewLinks l => l.length == n && l.all fun x => match x.action with
+      | .goto .. => true
+      | _ => false
+    | _ => false,
+  onDoc "view-links-objstm" "Serve.answer" 256 8192 objStmLinksDoc
+    (lim := { maxCachedObjStmBytes := 0 }) fun n d => match ask d (.viewLinks 0) with
+      | .viewLinks l => (l.length == n, l.length)
+      | _ => (false, 0),
   clientP "view-links-client" "Flat.links" 256 2048 uriLinksDoc (.viewLinks 0) fun n r => match r with
     | .viewLinks l => (l.length == n, (Shell.Ffi.Flat.links l).size)
     | _ => (false, 0),

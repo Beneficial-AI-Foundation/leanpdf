@@ -2342,6 +2342,8 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Core.Annot.ocHidden_eq
 #print axioms LeanPdf.Shell.App.Links.clampDepths_eq_spec
 #print axioms LeanPdf.Shell.App.Links.labels_eq_spec
+#print axioms LeanPdf.Shell.App.Links.linkOfC_eq
+#print axioms LeanPdf.Shell.App.Links.pageLinks_eq_spec
 #print axioms LeanPdf.Shell.App.Select.selBands_eq_spec
 #print axioms LeanPdf.Shell.App.Sidebar.layerNameIn_eq
 #print axioms LeanPdf.Shell.App.Sidebar.layerRows_eq_spec

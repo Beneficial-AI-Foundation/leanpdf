@@ -1,8 +1,8 @@
 // SidebarAttachments.swift — the attachments panel (task 11.3d2; the Tk viewer's 9.r10 panel).
 // Plan.md §6 Phase 11 and §1 (embedded files are never executed); SRC/DOC/viewer.md "Attachments
-// panel". The list comes from the in-process parse (leanpdf_doc_attachments: listing decodes
-// nothing): name, the size known without decoding (Attach.sizeColumn) and a tooltip with the
-// description, type, dates, page and problem (Attach.tooltip). Save attachment as… (double-click,
+// panel". The list comes from the facts the document worker read at open (leanpdf_doc_attachments:
+// listing decodes nothing): name, the size known without decoding (Attach.sizeColumn) and a tooltip
+// with the description, type, dates, page and problem (Attach.tooltip). Save attachment as… (double-click,
 // Return, or the context menu) decodes the file first (leanpdf_doc_attachment_bytes; an error is
 // reported and no panel opens), then asks with an NSSavePanel starting in the opened file's folder
 // with the sanitized name (Attachments.fileNameOf), refuses what Attach.targetProblem refuses (a

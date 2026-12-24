@@ -9,7 +9,8 @@ import LeanPdf.Core.Raster.Geom
 The pure, Tk-free part of the viewer's navigation (unverified shell code, but total and checked
 by `#guard`s and a few small theorems). Everything comes from the verified navigation layer
 `Core.Doc.Nav` (task 4.2): the outline (`Nav.outline`, a flat preorder list with depths and
-cycle cuts), link annotations (`Nav.targetOf` on each `/Link`), named destinations (resolved by
+cycle cuts), link annotations (`Nav.targetOfC` on each `/Link`, one name-tree node cache for the
+page, equal to `Nav.targetOf`: `pageLinks_eq_spec`), named destinations (resolved by
 `Nav.resolveDest`) and page labels (`Nav.labelTable`).
 
 * **Text strings** (`textString`, §7.9.2.2): UTF-16BE with a `FE FF` mark (`CMap.utf16`), UTF-8
@@ -292,9 +293,43 @@ def linkOf (doc : Doc) (limits : Limits) (a : PdfObject) : Option Link :=
     else Option.none
   | _ => Option.none
 
-/-- **The links of page `i`** (rule N7: the page's own `/Annots`, each resolved one level), in
-`/Annots` order; empty for an index out of range. -/
-def pageLinks (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
+/-- `linkOf` through the name-tree node cache `c` (`Nav.targetOfC`; `linkOfC_eq`). -/
+def linkOfC (doc : Doc) (limits : Limits) (c : Doc.Nav.DestsCache doc limits) (a : PdfObject) :
+    Option Link × Doc.Nav.DestsCache doc limits :=
+  match Doc.Nav.res doc limits a with
+  | .dict ad =>
+    if Doc.Nav.isLink doc limits ad then
+      match Doc.rectOf (Doc.Nav.getL doc limits ad "Rect") with
+      | some r =>
+        match Doc.Nav.targetOfC doc limits c ad with
+        | (t, c) => (some ⟨Box.ofRect r, actionOf t⟩, c)
+      | Option.none => (Option.none, c)
+    else (Option.none, c)
+  | _ => (Option.none, c)
+
+/-- **`linkOfC` is `linkOf`**, for every cache. -/
+theorem linkOfC_eq (doc : Doc) (limits : Limits) (c : Doc.Nav.DestsCache doc limits)
+    (a : PdfObject) : (linkOfC doc limits c a).1 = linkOf doc limits a := by
+  unfold linkOfC linkOf
+  cases Doc.Nav.res doc limits a with
+  | dict ad =>
+    simp only []
+    split
+    · cases Doc.rectOf (Doc.Nav.getL doc limits ad "Rect") with
+      | some r =>
+        have h := Doc.Nav.targetOfC_eq doc limits c ad
+        rcases hc : Doc.Nav.targetOfC doc limits c ad with ⟨t, c'⟩
+        rw [hc] at h
+        simp only [] at h
+        simp only [Option.map_some, h]
+      | none => rfl
+    · rfl
+  | _ => rfl
+
+/-- What `pageLinks` returns, by definition: `linkOf` on each element of the page's own `/Annots`
+(rule N7, each resolved one level), in order; empty for an index out of range. Every link looks its
+destination up by a walk of its own (`pageLinks_eq_spec`). -/
+def pageLinksSpec (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
   match doc.pages[i]? with
   | Option.none => #[]
   | some p =>
@@ -304,6 +339,36 @@ def pageLinks (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
       match Doc.Nav.getL doc limits pd "Annots" with
       | .array xs => (xs.filterMap (linkOf doc limits)).toArray
       | _ => #[]
+
+/-- `pageLinks` on a document as given (without a fresh call window). -/
+def pageLinksW (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
+  match doc.pages[i]? with
+  | Option.none => #[]
+  | some p =>
+    match Doc.Nav.fetchDict doc limits p.num p.gen with
+    | Option.none => #[]
+    | some pd =>
+      match Doc.Nav.getL doc limits pd "Annots" with
+      | .array xs =>
+        (Doc.Nav.filterMapSt (linkOfC doc limits) xs Doc.Nav.NameCache.empty []).toArray
+      | _ => #[]
+
+/-- **The links of page `i`** (rule N7: the page's own `/Annots`, each resolved one level), in
+`/Annots` order; empty for an index out of range. Task 29.29: the links of the page share one
+name-tree node cache (8,192 links to names of a flat tree took 28 s), and the call runs on the
+document with an object-stream call window (`Doc.withWindow`), both as in `Nav.pageLinks`. Equal to
+`pageLinksSpec` (`pageLinks_eq_spec`). -/
+def pageLinks (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
+  pageLinksW doc.withWindow limits i
+
+/-- **The cache and the call window change nothing**: `pageLinks` is `pageLinksSpec`, for every
+document, limits and page index. -/
+theorem pageLinks_eq_spec (doc : Doc) (limits : Limits) (i : Nat) :
+    pageLinks doc limits i = pageLinksSpec doc limits i := by
+  unfold pageLinks
+  rw [Doc.Doc.withWindow_eq]
+  unfold pageLinksW pageLinksSpec
+  simp only [Doc.Nav.filterMapSt_eq _ _ (linkOfC_eq doc limits), List.reverse_nil, List.nil_append]
 
 /-- Whether page point `p` lies in box `b` (edges included). -/
 def Box.contains (b : Box) (p : Pt) : Bool :=

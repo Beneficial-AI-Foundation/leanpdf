@@ -597,7 +597,8 @@ Ctrl+Shift+Z redoes it. A note at a blank point gets the text `first`, then `sec
 gives back `first`, then the empty new note, then no note; Ctrl+Shift+Z twice gives `first`
 again. Ctrl+S (answered Overwrite) saves the highlight and the note and reopens the file (the
 history is cleared). The saved highlight is selected and deleted with Delete (dirty, white);
-Ctrl+Z restores it (clean again, the saved mark shown from the file: tinted, Save disabled);
+Ctrl+Z restores it (clean again, the saved mark shown from the file and no longer from a preview:
+tinted, Save disabled);
 it is recoloured green and Ctrl+S writes that: the reopened file holds both marks, the
 highlight green with its id. With the highlight selected, Backspace and Delete typed into the
 find entry and into the note's popup edit their text (marks, selection and page unchanged).
@@ -739,7 +740,7 @@ def smokeUndo (st : IO.Ref State) (dir : String) : IO Unit := do
   undoKey
   syncMenus st
   let s2 ← st.get
-  out := out.push s!"saved-undo: {← count} {s2.marks.dirty} {← k.star} {← shade} {← k.menuState .save} {(sid.bind s2.marks.find?).isSome} {s2.view.isNone}"
+  out := out.push s!"saved-undo: {← count} {s2.marks.dirty} {← k.star} {← shade} {← k.menuState .save} {(sid.bind s2.marks.find?).isSome} {!s2.previewing}"
   -- 7. Recoloured green and saved: the file holds both marks, the highlight green.
   clicks 1
   discard <| run [".menubar.edit.hl", "invoke", Marks.Color.green.label]

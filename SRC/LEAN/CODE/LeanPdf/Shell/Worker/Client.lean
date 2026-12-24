@@ -103,9 +103,9 @@ def Client.exited? (c : Client) : IO (Option UInt32) := do
   | some s => c.status.set (some s); return some s
   | none => return none
 
-/-- **Kill** the worker (`SIGTERM`) and reap it, unless it has already exited (then it is
-only reaped, so a reused process id is never signalled). Returns the exit status (`none` if
-it could not be reaped). Never throws. -/
+/-- **Kill** the worker (`SIGKILL`; `TerminateProcess` on Windows) and reap it, unless it has
+already exited (then it is only reaped, so a reused process id is never signalled). Returns the exit
+status (`none` if it could not be reaped). Never throws. -/
 def Client.kill (c : Client) : IO (Option UInt32) := do
   if let some s ← c.exited? then return some s
   try c.child.kill catch _ => pure ()
