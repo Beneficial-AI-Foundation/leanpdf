@@ -120,8 +120,14 @@ jobs:
           python3 -I -B SRC/TEST/differential/jbig2/test_pages.py
           python3 -I SRC/TEST/differential/jbig2/verify_report.py
 
+      # Task 29.16: both profiles of all eight targets, with fixed seeds. Here the long one is on the
+      # normal build; the job `asserts` runs it on the assertions build. fuzz.yml uses a new seed each night.
       - name: Fuzz smoke
-        run: SRC/TOOLS/fuzz.sh
+        run: SRC/TOOLS/fuzz.sh smoke --jobs 4
+
+      - name: Fuzz long inputs (about 4 minutes)
+        timeout-minutes: 12
+        run: SRC/TOOLS/fuzz.sh long --jobs 4
 
   # Task 8.2a: the native viewer (Tcl/Tk shim, `lake build viewer`) builds and
   # passes its headless smoke test (SRC/TOOLS/viewer-smoke.sh under xvfb-run).
@@ -436,6 +442,94 @@ jobs:
           path: |
             ${{ runner.temp }}/asserts-ws/summary.txt
             ${{ runner.temp }}/asserts-ws/logs/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Task 29.15 (SRC/DOC/sanitizers.md): our C (the worker's sandbox, the Tk shim, the macOS C API) with
+  # AddressSanitizer and UBSan, and the generated C with UBSan's traps: canary, a report from inside
+  # the confined worker, the confinement test, every suite, the fuzz smoke, the viewer smoke (Linux)
+  # and the C API's tests. One report fails the job. Its own workspace, as `asserts`.
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # Tcl/Tk, Xvfb and fonts as in the `viewer` job; gcc brings libasan and libubsan.
+      - name: Install Tcl/Tk build dependencies, Xvfb and fonts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config python3 curl \
+            libx11-dev libxft-dev zlib1g-dev xvfb xauth x11-xserver-utils fonts-urw-base35 qpdf mupdf-tools
+
+      - name: Read the pinned Tcl/Tk checksums
+        if: runner.os == 'Linux'
+        id: sources
+        run: |
+          python3 -I - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import tomllib
+          with open("veriapps-build.toml", "rb") as f:
+              pins = {s["name"]: s["sha256"] for s in tomllib.load(f)["source"]}
+          for name in ("tcl", "tk"):
+              print(f"{name}={pins[name]}")
+          PYTHON
+
+      - name: Cache Tcl/Tk 9.0
+        if: runner.os == 'Linux'
+        id: tcltk
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ${{ runner.temp }}/tcltk
+          key: tcltk-ubuntu24-${{ runner.arch }}-${{ steps.sources.outputs.tcl }}-${{ steps.sources.outputs.tk }}-${{ hashFiles('SRC/TOOLS/build-tcltk.sh') }}
+
+      - name: Build Tcl/Tk from pinned sources
+        if: runner.os == 'Linux' && steps.tcltk.outputs.cache-hit != 'true'
+        run: SRC/TOOLS/build-tcltk.sh "$RUNNER_TEMP/tcltk"
+
+      # ASan's shadow memory needs at most 28 random bits in mmap addresses with older runtimes.
+      - name: Use the pinned Tk; fewer random address bits
+        if: runner.os == 'Linux'
+        run: |
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/tcltk/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/tcltk/bin" >> "$GITHUB_PATH"
+          sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Build with sanitizers and run everything on it
+        run: env -u DISPLAY SRC/TOOLS/sanitize.sh --work "$RUNNER_TEMP/sanitize-ws"
+
+      # The workers' logs are here too: stacks of requests that took long (13.c7).
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sanitizers-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/sanitize-ws/summary.txt
+            ${{ runner.temp }}/sanitize-ws/logs/
           if-no-files-found: warn
           retention-days: 30
 
