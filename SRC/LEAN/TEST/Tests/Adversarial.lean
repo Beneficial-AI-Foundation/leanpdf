@@ -64,7 +64,9 @@ of the scaling suite (`SRC/LEAN/TEST/Tests/Scaling.lean`): page-tree kids, revis
 fonts, and unclosed brackets in content streams (13.29), 4,097 annotations alternating between
 two over-share object streams (13.53), eight object streams over their window share (13.57,
 `objstm-overshare.pdf`), two JPEG images whose first component is coded again and again (29.18: 256 complete scans;
-1,000 scans without data over 2^28 declared pixels with a restart interval of one MCU), and number
+1,000 scans without data over 2^28 declared pixels with a restart interval of one MCU), three more
+JPEG images (29.18a: 100,000 Huffman table segments; 256 progressive scans without data over 2^28
+declared pixels; 48 refinement scans that are end-of-band runs over zeros), and number
 tokens longer than the 255-byte cap (13.61; 302 bytes in the page dictionary and in a content stream, and 4,000,002
 bytes in a content stream). They skip the per-object entry points above and run, through the
 public API, the stages
@@ -131,8 +133,16 @@ much faster than the suite's single one (old branch, `objstm-overshare.pdf` text
 | `long-number-huge.pdf` | open <4/2000 · interpret 7.1/2000 · text 3.8/2000 · render 5.3/2000 |
 | `jpeg-repeated-scans.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.2/2000 · render 277.2/2000 |
 | `jpeg-empty-scans.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.2/2000 · render 172.7/2000 |
+| `jpeg-tables.pdf` | open 0.3/2000 · interpret 0.1/2000 · text 0.2/2000 · render 190.0/2000 |
+| `jpeg-empty-progressive.pdf` | open 0.3/2000 · interpret 0.1/2000 · text 0.2/2000 · render 2600.2/11000 |
+| `jpeg-eob-runs.pdf` | open 0.3/2000 · interpret 0.1/2000 · text 0.2/2000 · render 1848.6/8000 |
 
-The two `jpeg-*.pdf` rows were measured by task 29.18 (2026-12-24, 18-core arm64 Mac, wall clock,
+The last three rows were measured by task 29.18a (2026-12-24, 18-core arm64 Mac, wall clock, load 24
+to 28, minimum of three processes). Before that task the inspector took 9.3 s, 43 s and 6.8 s of
+processor time to render them: the last is within its budget, so the check that the run's blocks are
+passed over is the timed one of `runProgScans` (`Tests/DCT.lean`).
+
+The first two `jpeg-*.pdf` rows were measured by task 29.18 (2026-12-24, 18-core arm64 Mac, wall clock,
 load falling from 10 to 7, minimum of three processes). Before that task the inspector took 28 s
 and 72 s of processor time to render them (one run each).
 
@@ -690,6 +700,15 @@ def shortR : Except Error String → String
   | .ok _ => "ok"
   | .error e => errS e
 
+/-- The images of task 29.18a, one page each. -/
+def jpegFiles : List (String × List StageRow) :=
+  [("jpeg-tables.pdf", 2000), ("jpeg-empty-progressive.pdf", 11000), ("jpeg-eob-runs.pdf", 8000)].map
+    fun (name, render) => (name,
+      [⟨"open", .okEq "pages=1 repaired=false", 2000⟩,
+       ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
+       ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
+       ⟨"render", .okEq "pages=1", render⟩])
+
 /-- **The long-structure table** (task 13.5): per file, one row per stage. Every file has
 `open`, `interpret`, `text` and `render` rows; `partial`, `links` and `outline` where the file
 is about them. Budgets are set from local measurements (see the module doc). -/
@@ -869,6 +888,7 @@ def longFiles : List (String × List StageRow) := [
        ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
        ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
        ⟨"render", .okEq "pages=1", 2000⟩])]
+    ++ jpegFiles
 
 /-- The stages of a file run in this order (`open` first: the others need the document). -/
 def stageOrder : List String :=

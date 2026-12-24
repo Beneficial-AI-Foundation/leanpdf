@@ -1239,15 +1239,15 @@ def jpeg_repeated(side, scans, data, interval=0):
     return out + (sos(1) + data) * scans + sos(2) + sos(3) + b"\xff\xd9"
 
 
-def jpeg_page(side, jpeg, period):
-    """One Letter page that draws `jpeg` (`side` x `side`, RGB) over the whole page. The image
+def jpeg_page(side, jpeg, period, space="DeviceRGB"):
+    """One Letter page that draws `jpeg` (`side` x `side`) over the whole page. The image
     is Flate over DCT; `period` is the length of its repeated part."""
     packed = [(1, "<< /Type /Catalog /Pages 2 0 R >>"),
               (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
               (3, "<< /Type /Page /Parent 2 0 R /MediaBox %s /Contents 4 0 R "
                   "/Resources << /XObject << /Im 5 0 R >> >> >>" % LETTER)]
     image = stream_obj(5, "/Type /XObject /Subtype /Image /Width %d /Height %d /BitsPerComponent 8 "
-                          "/ColorSpace /DeviceRGB /Filter [/FlateDecode /DCTDecode]" % (side, side),
+                          "/ColorSpace /%s /Filter [/FlateDecode /DCTDecode]" % (side, side, space),
                        zdeflate(jpeg, (1, period)))
     return xs_doc([(4, zstream(4, "", b"q 612 0 0 792 0 0 cm /Im Do Q\n")), (5, image)], packed)
 
@@ -1272,6 +1272,58 @@ def jpeg_empty_scans(scans=JPEG_EMPTY_SCANS):
     # interval of one MCU, 1,000 scans of the first component of 10 bytes each and no data: a
     # decoder that walks the MCUs after the data ends visits 4,194,304 of them per scan (29.18).
     return jpeg_page(JPEG_EMPTY_SIDE, jpeg_repeated(JPEG_EMPTY_SIDE, scans, b"", 1), 10)
+
+
+def jpeg_gray(side, progressive, body):
+    """A gray JPEG of `side` x `side` pixels: quantisation steps 1, one DC code `0` (difference
+    0), AC codes of five bits (EOB0, 0x01, EOB1 ... EOB14, ZRL in this order), then `body`."""
+    ac = b"\x10" + b"\0\0\0\0\x11" + b"\0" * 11 + bytes([0, 1] + [r * 16 for r in range(1, 16)])
+    return (b"\xff\xd8" + jpeg_seg(0xDB, b"\x00" + b"\x01" * 64)
+            + jpeg_seg(0xC2 if progressive else 0xC0,
+                       b"\x08" + struct.pack(">HH", side, side) + b"\x01\x01\x11\x00")
+            + jpeg_seg(0xC4, b"\x00\x01" + b"\x00" * 16) + jpeg_seg(0xC4, ac) + body + b"\xff\xd9")
+
+
+def jpeg_scan(ss, se, ahal):
+    return jpeg_seg(0xDA, bytes([1, 1, 0, ss, se, ahal]))
+
+
+JPEG_TABLES = 100000
+
+
+def jpeg_tables(count=JPEG_TABLES):
+    # 100,000 `DHT` segments of 21 bytes: a decoder that builds the 65,536-entry lookup table of
+    # each spends 0.1 ms on every one (29.18a).
+    dht = jpeg_seg(0xC4, b"\x00\x01" + b"\x00" * 16)
+    return jpeg_page(8, jpeg_gray(8, False, dht * count + jpeg_scan(0, 63, 0) + b"\0"), len(dht),
+                     "DeviceGray")
+
+
+JPEG_PROGRESSIVE_SCANS = 256
+
+
+def jpeg_empty_progressive(scans=JPEG_PROGRESSIVE_SCANS):
+    # The largest declared size, a restart interval of one MCU and as many scans as are decoded
+    # (`maxScans`), all without data: a decoder that walks the MCUs after the data ends visits
+    # 4,194,304 of them per scan (29.18a).
+    body = jpeg_seg(0xDD, b"\x00\x01") + jpeg_scan(0, 0, 0) * scans
+    return jpeg_page(JPEG_EMPTY_SIDE, jpeg_gray(JPEG_EMPTY_SIDE, True, body), 10, "DeviceGray")
+
+
+JPEG_EOB_SIDE = 4096
+JPEG_EOB_SCANS = 48
+
+
+def jpeg_eob_runs(scans=JPEG_EOB_SCANS):
+    # Refinement scans of 4096 x 4096 pixels whose data is end-of-band runs: 16 of 16,384 blocks
+    # each (code 15 = EOB14, 14 more bits), 38 bytes a scan. Every coefficient is zero, so there is
+    # no correction bit to read; a decoder that looks at the 63 coefficients of each of the
+    # 262,144 blocks spends 0.5 us on a block (29.18a).
+    bits = ("01111" + "0" * 14) * (JPEG_EOB_SIDE * JPEG_EOB_SIDE // 64 // 16384)
+    data = int(bits, 2).to_bytes(len(bits) // 8, "big")
+    scan = jpeg_scan(1, 63, 0x10) + data
+    return jpeg_page(JPEG_EOB_SIDE, jpeg_gray(JPEG_EOB_SIDE, True, jpeg_scan(0, 0, 0) + scan * scans),
+                     len(scan), "DeviceGray")
 
 
 # Files with no cross-reference data (repair path only): `--check` verifies that instead.
@@ -1336,6 +1388,9 @@ LONG_FILES = {
     "long-number-huge.pdf": long_number_huge,
     "jpeg-repeated-scans.pdf": jpeg_repeated_scans,
     "jpeg-empty-scans.pdf": jpeg_empty_scans,
+    "jpeg-tables.pdf": jpeg_tables,
+    "jpeg-empty-progressive.pdf": jpeg_empty_progressive,
+    "jpeg-eob-runs.pdf": jpeg_eob_runs,
 }
 FILES.update(LONG_FILES)
 
@@ -1350,8 +1405,11 @@ f916fef48ad6f0bd7473d8f025d3774c915eb6eb4c74437009317add22cce8d1  142395  dests-
 266b24619ba01840c1606002dfbbce2d64c9f3bf1affd8837f916d3bc8b5f08d  440810  distinct-fonts.pdf
 ef5f4cace487b6400ff6dc27be6c3dc5d0407c2cab9345925543fe2012f892c6  426538  flat-outline.pdf
 e7c184941a0dd9325b50c3a7a6c306ed75ad916ce73df6ed28855dcbf68d08ec  1614  full-fills.pdf
+465c5db6acbec8cf8a5daae72afa636a7b677de1dd35f0a4bfc30781447abbd4  860  jpeg-empty-progressive.pdf
 549e64246cc420f7c7000ea9a7a2b23d3e9d1e04ec28181da14cc58b873ac7e3  850  jpeg-empty-scans.pdf
+bd86e1cd77de2eadfc15cadb1cecb183607d93eb00bb293a28dd09aeea5b2722  879  jpeg-eob-runs.pdf
 269e27d996f1206a57f419ceb7a6c2bdc0bf04a66aaa587e6bc17d885efc0217  18597  jpeg-repeated-scans.pdf
+e2495ab142d5ca242b70f6320470476a37d9cc2e9c65c5d5cf8857e6cb0bf450  6182  jpeg-tables.pdf
 7afdbcaaa51d3a803ef7cb7b6e1ed64bd67a2da001b7fc14cca2b1b191589320  550  length-mutual.pdf
 842b85a6b99e09eb976766fb1858841e1eb4eb2d89d1dc7488d00e09029a9465  590  length-self-ref.pdf
 bb6c2fccf3e0da67bb478bf3212d5c35ed812bc620789025e94b8c58491b3923  783  long-number-box.pdf

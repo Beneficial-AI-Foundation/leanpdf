@@ -1290,6 +1290,27 @@ def jpegScansP : Probe where
       | .ok img => (img.w == 512 && img.h == n / 64 * 8 && img.nc == 3, img.data.size)
       | .error _ => (false, 0)
 
+/-! ## Probe added by 29.18a
+
+**Progressive JPEG scans without data.** The same for a progressive frame: each scan walked every
+MCU after its data had ended (15 ns each, 35 with a restart interval of one MCU as here). The probe
+grows both, `n / 1024` scans (256 = `maxScans` at `2n`) of `n` blocks; now a scan stops after one
+row. The other two inputs of that task were linear before it too, only slower, so they have time
+budgets instead of a probe: `jpeg-tables.pdf` and `jpeg-eob-runs.pdf`
+(`Tests/Adversarial.lean`) and `runProgScans` (`Tests/DCT.lean`). -/
+
+/-- The probe of task 29.18a: `n / 1024` progressive scans without data over `n` blocks. -/
+def jpegProgScansP : Probe where
+  name := "jpeg-empty-progressive-scans"
+  entry := "Quarantine.DCT.decode"
+  n0 := 131072
+  maxN := 131072
+  setup n :=
+    prep (DCT.emptyProgScans 2048 (n / 256 * 8) (n / 1024) 1) fun b =>
+      match Quarantine.DCT.decode {} none b 3 with
+      | .ok img => (img.w == 256 && img.h == n / 256 && img.nc == 1, img.data.size)
+      | .error _ => (false, 0)
+
 /-! ## Probes added by 29.8a
 
 **Marks.** Opening, drawing and saving a file with many marks looked each mark up by a scan of the
@@ -1624,7 +1645,8 @@ def probes : List Probe :=
   baseline ++ newProbes ++ probes1333 ++ [cmapEntriesP, unterminatedP, unclosedHexP,
     cmapDuplicatesP, cmapSectionsP, badRunsP, failedHeadersP] ++ probes1356 ++ [patternCellP,
     longNumberP] ++ probes1358 ++ [writeMarksObjStmP, longTokensP] ++ [saveMarksPagesP, longStringP,
-    saveLongTextP, shownStringP, actualTextCMapP, jpegScansP] ++ probes298a ++ probes298b
+    saveLongTextP, shownStringP, actualTextCMapP, jpegScansP,
+    jpegProgScansP] ++ probes298a ++ probes298b
 
 /-- Runs the suite: the number of failing probes. -/
 def run : IO Nat := do
