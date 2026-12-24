@@ -14,9 +14,9 @@ start the `worker` executable (`LeanPdf.Shell.Worker.Main`), exchange frames wit
   **empty environment** (`inheritEnv := false`) and `/` as working directory, so the worker
   sees neither the user's environment (12.2b adds the sandbox) nor a meaningful relative path.
 * **Request** (`request`): frame the request (`Protocol.frameRequest`: valid and within
-  `Protocol.requestCap`, else `notEncodable` without sending), write it, then read one
+  `Protocol.requestCap`, else `notEncodable` without sending), write it and read one
   response frame (cap `Protocol.responseCap`: a longer header is refused before its payload
-  is read) on a dedicated task. With a timeout, the caller polls the task every millisecond;
+  is read), both on a dedicated task. With a timeout, the caller polls the task every millisecond;
   when the deadline passes the worker is **killed** (which closes its stdout, so the reading
   task ends) and `timeout` is returned. A killed or crashed worker gives `exited`; the client
   must spawn a new one.
@@ -229,13 +229,15 @@ def Client.sendRaw (c : Client) (bytes : ByteArray) : IO (Except ClientError Uni
     return .ok ()
   catch e => return .error (.exited (toString e))
 
-/-- Wait for a response, killing the worker after `timeoutMs` milliseconds (`none`: wait). -/
-def Client.awaitResponse (c : Client) (timeoutMs : Option Nat) :
+/-- Waits for `act`, which talks to the worker over its pipes, killing the worker after `timeoutMs`
+milliseconds (`none`: wait); the kill ends `act`. -/
+def Client.within (c : Client) (timeoutMs : Option Nat)
+    (act : IO (Except ClientError Protocol.Response)) :
     IO (Except ClientError Protocol.Response) := do
   match timeoutMs with
-  | none => c.readResponse
+  | none => act
   | some ms =>
-    let task ← IO.asTask c.readResponse .dedicated
+    let task ← IO.asTask act .dedicated
     let deadline := (← IO.monoMsNow) + ms
     repeat
       if ← IO.hasFinished task then break
@@ -248,16 +250,24 @@ def Client.awaitResponse (c : Client) (timeoutMs : Option Nat) :
     | .ok r => return r
     | .error e => return .error (.exited (toString e))
 
+/-- Wait for a response, killing the worker after `timeoutMs` milliseconds (`none`: wait). -/
+def Client.awaitResponse (c : Client) (timeoutMs : Option Nat) :
+    IO (Except ClientError Protocol.Response) := c.within timeoutMs c.readResponse
+
+/-- Sends the framed request `f` and reads the answer (blocks on both pipes). -/
+def Client.ask (c : Client) (f : ByteArray) : IO (Except ClientError Protocol.Response) := do
+  match ← c.sendRaw f with
+  | .error e => return .error e
+  | .ok () => c.readResponse
+
 /-- **Send a request and read its response**, with an optional timeout in milliseconds after
-which the worker is killed. -/
+which the worker is killed. The time runs from before the request is written (task 29.10), so a
+worker that stops reading is stopped too. -/
 def Client.request (c : Client) (req : Protocol.Request) (timeoutMs : Option Nat := none) :
     IO (Except ClientError Protocol.Response) := do
   match Protocol.frameRequest c.limits req with
   | none => return .error .notEncodable
-  | some f =>
-    match ← c.sendRaw f with
-    | .error e => return .error e
-    | .ok () => c.awaitResponse timeoutMs
+  | some f => c.within timeoutMs (c.ask f)
 
 /-- Ask the worker to quit and reap it (killing it if it does not answer within
 `timeoutMs`). -/
@@ -353,7 +363,8 @@ for the render threads of task 8.8 and never waits on the worker's pipes. A **di
   is killed at once; after `preemptMs`, one the GUI cancelled is killed (`cancelled`), and so is
   one that blocks a more urgent request — a lower `prio`, or a newer `prio` 0 one submitted at
   least `newerMs` later (the user moved on) — which then goes back into the queue with `prio`
-  at least 1 (answered later, from scratch).
+  at least 1 (answered later, from scratch). A save's `saveBuild` is never put back for a more
+  urgent request (`Queued.keeps`, task 29.10).
 * **Idle.** With nothing queued it waits on a promise that `submit`, `setDoc` and `shutdown`
   resolve; a worker whose document is no longer open is killed then.
 
@@ -405,6 +416,11 @@ structure Queued where
   submitted : Nat
   /-- Resolved with the reply. -/
   promise : IO.Promise Reply
+
+/-- **A request that is not interrupted for a more urgent one** (task 29.10): the `saveBuild` of a
+save. Pages asked for while a save runs would otherwise stop it and start it again, as often as the
+user scrolls. The deadline still ends it. -/
+def Queued.keeps (q : Queued) : Bool := q.req matches .saveBuild ..
 
 /-- The state a session's GUI side and dispatcher share. -/
 structure SessionState where
@@ -507,6 +523,7 @@ def Session.abortCheck (s : Session) (q : Queued) (elapsed : Nat) : IO (Option A
   if st.closed || cur != some q.doc then return some .stop
   if elapsed < s.cfg.preemptMs then return none
   if st.cancelled.contains q.id then return some .cancel
+  if q.keeps then return none
   let urgent (o : Queued) : Bool :=
     !st.cancelled.contains o.id && cur == some o.doc &&
       (o.prio < q.prio || (o.prio == 0 && q.prio == 0 && o.submitted ≥ q.submitted + s.cfg.newerMs))
@@ -559,49 +576,43 @@ def Session.serve (s : Session) (q : Queued) (d : Nat × ByteArray × Bool) : IO
     | none => q.promise.resolve (.failed .notEncodable)
     | some f =>
       let t0 ← IO.monoNanosNow
-      match ← c.sendRaw f with
-      | .error e =>
-        let e ← c.stopped s.cfg.report e
+      let task ← IO.asTask (c.ask f) .dedicated
+      let start ← IO.monoMsNow
+      let mut abort : Option Abort := none
+      let mut timedOut := false
+      repeat
+        if ← IO.hasFinished task then break
+        let el := (← IO.monoMsNow) - start
+        if el ≥ s.cfg.deadlineMs then
+          timedOut := true
+          break
+        if let some a ← s.abortCheck q el then
+          abort := some a
+          break
+        IO.sleep 1
+      if timedOut || abort.isSome then
         s.dropClient
-        q.promise.resolve (.failed e)
-      | .ok () =>
-        let task ← IO.asTask c.readResponse .dedicated
-        let start ← IO.monoMsNow
-        let mut abort : Option Abort := none
-        let mut timedOut := false
-        repeat
-          if ← IO.hasFinished task then break
-          let el := (← IO.monoMsNow) - start
-          if el ≥ s.cfg.deadlineMs then
-            timedOut := true
-            break
-          if let some a ← s.abortCheck q el then
-            abort := some a
-            break
-          IO.sleep 1
-        if timedOut || abort.isSome then
-          s.dropClient
-          discard <| IO.wait task
-          if timedOut then
-            s.state.modify fun st => { st with timeouts := st.timeouts + 1 }
-            q.promise.resolve (.failed .timeout)
-          else
-            s.state.modify fun st => { st with kills := st.kills + 1 }
-            match abort with
-            | some .preempt =>
-              s.state.modify fun st => { st with queue := st.queue.push { q with prio := max 1 q.prio } }
-            | _ => q.promise.resolve .cancelled
+        discard <| IO.wait task
+        if timedOut then
+          s.state.modify fun st => { st with timeouts := st.timeouts + 1 }
+          q.promise.resolve (.failed .timeout)
         else
-          let ns := (← IO.monoNanosNow) - t0
-          match ← IO.wait task with
-          | .ok (.ok r) => q.promise.resolve (.response r ns)
-          | .ok (.error e) =>
-            let e ← c.stopped s.cfg.report e
-            s.dropClient
-            q.promise.resolve (.failed e)
-          | .error e =>
-            s.dropClient
-            q.promise.resolve (.failed (.exited (toString e)))
+          s.state.modify fun st => { st with kills := st.kills + 1 }
+          match abort with
+          | some .preempt =>
+            s.state.modify fun st => { st with queue := st.queue.push { q with prio := max 1 q.prio } }
+          | _ => q.promise.resolve .cancelled
+      else
+        let ns := (← IO.monoNanosNow) - t0
+        match ← IO.wait task with
+        | .ok (.ok r) => q.promise.resolve (.response r ns)
+        | .ok (.error e) =>
+          let e ← c.stopped s.cfg.report e
+          s.dropClient
+          q.promise.resolve (.failed e)
+        | .error e =>
+          s.dropClient
+          q.promise.resolve (.failed (.exited (toString e)))
 
 /-- The dispatcher loop (a dedicated task per session, started by `Session.start`). -/
 def Session.run (s : Session) : IO Unit := do

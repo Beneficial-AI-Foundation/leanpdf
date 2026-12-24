@@ -548,7 +548,7 @@ def smokeEdit (st : IO.Ref State) (dir : String) : IO Unit := do
   k.clickAt wpos
   let selAll := (← st.get).markSel
   sendKey "Delete"
-  out := out.push s!"del-all: {(← st.get).marks.marks.size} {(← st.get).marks.dirty} {← k.star} {(← st.get).view.isSome} {(selAll.bind (← st.get).marks.find?).isNone}"
+  out := out.push s!"del-all: {(← st.get).marks.marks.size} {(← st.get).marks.dirty} {← k.star} {(← st.get).previewing} {(selAll.bind (← st.get).marks.find?).isNone}"
   -- 2. The world highlight: recoloured green, then a comment.
   discard <| run ["after", "600"]
   k.clickAt wpos
@@ -566,7 +566,7 @@ def smokeEdit (st : IO.Ref State) (dir : String) : IO Unit := do
   let ixv ← pageIndex st 0
   discard <| linksOf st 0
   let sv' ← st.get
-  out := out.push s!"preview-text: {sv.view.isSome} \
+  out := out.push s!"preview-text: {sv.previewing} \
     {match ixv with | .ok i => decide (i.cells.size == ix.cells.size) | .error _ => false} \
     {sv'.workerTexts - sv.workerTexts} {sv'.workerLinks - sv.workerLinks} \
     {decide ((← spawns sv'.worker) == mainBefore)} {decide ((← spawns sv'.previewWorker) > 0)}"
@@ -594,7 +594,7 @@ def smokeEdit (st : IO.Ref State) (dir : String) : IO Unit := do
   sendEvent ".c" "<Control-Key-s>"
   let s2 ← st.get
   let m2 := s2.marks.marks.toList
-  out := out.push s!"saved: {s2.path == some path} {m2.length} {s2.marks.dirty} {← k.star} {s2.view.isNone}"
+  out := out.push s!"saved: {s2.path == some path} {m2.length} {s2.marks.dirty} {← k.star} {!s2.previewing}"
   out := out.push s!"after-world: {((s2.marks.find? wid).map (·.color.name))} {← k.px (ctr world)}"
   out := out.push s!"after-safe: {(sid.bind s2.marks.find?).isNone} {decide ((← tinted safe) = 0)}"
   out := out.push s!"after-comment: {(cid.bind s2.marks.find?).map (·.text) == some "Comment ✓ [x]"} {((s2.marks.find? wid).bind s2.marks.commentOf).map (·.id) == cid} {decide ((← tagCount "note") > 0)}"

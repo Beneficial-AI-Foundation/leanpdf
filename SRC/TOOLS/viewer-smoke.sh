@@ -142,6 +142,8 @@
 #      is opened while the other one stalls); hostile files; what arrives after the document
 #      (outline, font warning, attachments); then (=fallback) no worker: the release viewer opens
 #      nothing, the development build works in its own process.
+#   29.10. saving and previewing through the worker (LEANPDF_VIEWER_SMOKE_MODE=saving, =saving-deaf):
+#      stalled saves and previews end at the deadline, the window goes on, the file stays as it was.
 #   16.12. deep zoom (LEANPDF_VIEWER_SMOKE_MODE=deepzoom) on the two-page PDF and the corpus
 #      paper: at 800 % (and 600 %) the page is tiled, the visible tiles are at full resolution
 #      (each equal to the core's region render, the highlight composited per tile), scrolling
@@ -3170,6 +3172,11 @@ gap = re.search(r"sel=image\((\d+) (\d+) (\d+) (\d+)\)", v.get("sel3-gap", ""))
 if not gap or int(gap.group(4)) == 0: errs.append("paper between selected lines not tinted: %r" % v.get("sel3-gap"))
 if int(hit.get("items", 0)) != 561: errs.append("search: %r hit items, want 561" % hit.get("items"))
 if "hit 1/561 on page 1" not in v.get("hit", ""): errs.append("search status: %r" % v.get("hit"))
+# 29.10 (13.68): the find bar takes room from the page area, which is drawn again 100 ms later.
+print("tint hit-later: %s" % v.get("hit-later"))
+later = re.match(r"canvas \((\d+), (\d+)\) -> \((\d+), (\d+)\) calm=true status=", v.get("hit-later", ""))
+if not later or later.group(2) == later.group(4): errs.append("opening the find bar did not resize the page area: %r" % v.get("hit-later"))
+if "hit 1/561 on page 1" not in v.get("hit-later", ""): errs.append("the later redraw replaced the search result: %r" % v.get("hit-later"))
 if closed != {"items": "0", "photos": "0"}: errs.append("after closing: %r" % v.get("closed"))
 if aqua and int(hit.get("photos", 99)) > 12:
     errs.append("561 hits made %r photos (one per colour and size expected)" % hit.get("photos"))
@@ -3551,6 +3558,66 @@ else
   echo "no worker: viewer-dev with LEANPDF_VIEWER_WORKER=0: exit $rc"
   [ "$rc" = 124 ] || { echo "FAIL: no worker: viewer-dev did not keep running (exit $rc)" >&2; fail=1; }
 fi
+
+case_begin "29.10 saving"
+# 29.10. Saves and previews through the document worker (LEANPDF_VIEWER_SMOKE_MODE=saving,
+#     `Viewer.Smoke.smokeSaving`, deadline LEANPDF_WORKER_DEADLINE_MS=3000): a save and its reopen;
+#     a preview of a changed saved mark, one that stalls while text and links are still answered;
+#     `saveBuild` and `strictCheck` stalled: every command that could lose a mark waits with a word,
+#     the page still turns, and at the deadline the save ends with a message, the file and the marks
+#     as they were; a refused save; Save As… with a stroke being drawn; an encrypted file; the
+#     viewer has parsed nothing in any of it. Then (=saving-deaf) a checking worker that never reads
+#     what it is sent, with a file larger than a pipe holds: the same ending at the deadline. Each
+#     check writes `ok NAME` or `FAIL NAME: DETAIL`. The files that must stay are compared here too.
+S="$work/out-saving"; D="$work/out-deaf"; mkdir -p "$S" "$D"
+python3 -I -c '
+import sys
+def pdf(path, pad=0, extra=None):
+    font = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    objs = [b"<< /Type /Catalog /Pages 2 0 R%s >>" % (b" /Perms << /DocMDP 9 0 R >>" if extra else b""),
+            b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>"]
+    for i, t in enumerate([b"Hello safe world", b"The second page"]):
+        c = b"BT /F1 18 Tf 72 700 Td (%s) Tj ET\n" % t
+        objs += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+                 b"/Resources << /Font << /F1 7 0 R >> >> >>" % (4 + 2 * i),
+                 b"<< /Length %d >>\nstream\n" % len(c) + c + b"endstream"]
+    objs += [font, b"<< /Length %d >>\nstream\n" % pad + b"x" * pad + b"\nendstream"]
+    if extra: objs.append(extra)
+    out, offs = bytearray(b"%PDF-1.7\n"), []
+    for i, body in enumerate(objs, start=1):
+        offs.append(len(out)); out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+    open(path, "wb").write(out)
+s, d = sys.argv[1:]
+pdf(s + "/doc.pdf"); pdf(s + "/other.pdf")
+pdf(s + "/cert.pdf", extra=b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached "
+    b"/Reference [<< /Type /SigRef /TransformMethod /DocMDP "
+    b"/TransformParams << /Type /TransformParams /P 1 /V /1.2 >> >>] >>")
+pdf(d + "/doc.pdf", pad=8 << 20)
+' "$S" "$D"
+cp SRC/TEST/adversarial/encrypted/rc4-128.pdf "$S/enc.pdf"
+cp "$S/cert.pdf" "$work/saving-cert.pdf"; cp "$S/other.pdf" "$work/saving-other.pdf"
+cp "$D/doc.pdf" "$work/saving-deaf.pdf"
+# The checking worker is the one started without substitute fonts.
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = --no-subst ] && exec /bin/sleep 60; done\nexec /usr/bin/env -i "%s" "$@"\n' \
+  "$repo/.lake/build/bin/worker" > "$work/deaf-worker"
+chmod +x "$work/deaf-worker"
+LEANPDF_VIEWER_SMOKE_MODE=saving LEANPDF_WORKER_DEADLINE_MS=3000 viewer_timeout=120 \
+  run_viewer "$S" "$S/doc.pdf" || { echo "FAIL: saving run failed" >&2; fail=1; }
+LEANPDF_VIEWER_SMOKE_MODE=saving-deaf LEANPDF_WORKER_DEADLINE_MS=3000 \
+  LEANPDF_VIEWER_WORKER_EXE="$work/deaf-worker" run_viewer "$D" "$D/doc.pdf" \
+  || { echo "FAIL: saving-deaf run failed" >&2; fail=1; }
+for r in "$S" "$D"; do
+  touch "$r/saving.txt"
+  echo "$(basename "$r"): $(grep -c '^ok ' "$r/saving.txt" || true) checks passed"
+  if grep -vE '^(ok .*|done)$' "$r/saving.txt" >&2; then echo "FAIL: 29.10 saving" >&2; fail=1; fi
+  [ "$(tail -n 1 "$r/saving.txt")" = done ] || { echo "FAIL: $r: the run did not reach its end" >&2; fail=1; }
+done
+cmp "$S/cert.pdf" "$work/saving-cert.pdf" && cmp "$S/other.pdf" "$work/saving-other.pdf" \
+  && cmp "$D/doc.pdf" "$work/saving-deaf.pdf" || { echo "FAIL: 29.10: a refused save changed a file" >&2; fail=1; }
 
 case_begin "16.12 deepzoom"
 # 16.12. Deep zoom with tiles (issue #38; LEANPDF_VIEWER_SMOKE_MODE=deepzoom,

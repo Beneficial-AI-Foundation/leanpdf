@@ -173,7 +173,7 @@ def smokeEditors (st : IO.Ref State) (dir : String) : IO Unit := do
       let w := (toString (r.x0 + (x0 + x1) / 2 - vx).floor, toString ((r.y0 + r.y1) / 2 - vy).floor)
       press w; release w
       discard <| run ["update"]
-  out := out.push s!"deleted: {(← st.get).marks.marks.size} {(← st.get).marks.dirty} {(← st.get).view.isSome}"
+  out := out.push s!"deleted: {(← st.get).marks.marks.size} {(← st.get).marks.dirty} {(← st.get).previewing}"
   sendEvent ".c" "<Control-Key-s>"
   out := out.push s!"deleted-saved: {(← st.get).marks.marks.size} {(← st.get).marks.dirty} {← fileMarks path}"
   out := out.push s!"after-delete-pixels: {← inked tb2} {← k.px mid}"
@@ -1399,7 +1399,7 @@ def smokeNoteMove (st : IO.Ref State) (dir : String) : IO Unit := do
   let some ib1 ← iconBoxOf nid2 | throw (IO.userError "no saved icon")
   let z ← zoom
   let s ← st.get
-  out := out.push s!"saved-moved: {near (ib0.lly - ib1.lly) (50 / z)} {s.marks.dirty} {s.view.isSome} {yellowish (← fillPx ib1)} {whiteish (← fillPx ib0)} {← tagCount s!"m{nid2}"}"
+  out := out.push s!"saved-moved: {near (ib0.lly - ib1.lly) (50 / z)} {s.marks.dirty} {s.previewing} {yellowish (← fillPx ib1)} {whiteish (← fillPx ib0)} {← tagCount s!"m{nid2}"}"
   let pt2 ← pointOf nid2
   sendEvent ".c" "<Control-Key-s>"
   upd

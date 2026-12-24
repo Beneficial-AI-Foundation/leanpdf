@@ -2164,6 +2164,11 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Shell.App.Save.normalize_congr
 #print axioms LeanPdf.Shell.App.Save.verify_congr
 #print axioms LeanPdf.Shell.App.Save.checkOutput_congr
+-- Task 29.10: the bytes of a save and of the file on disk are compared in place
+#print axioms LeanPdf.Shell.App.Save.sameBytes_iff
+#print axioms LeanPdf.Shell.App.Save.sameBytes_eq_data
+#print axioms LeanPdf.Shell.App.Save.diskState_eq_spec
+#print axioms LeanPdf.Shell.App.Save.diskState_same_iff
 #print axioms LeanPdf.Shell.Worker.Protocol.icons_ofList_toList
 #print axioms LeanPdf.Shell.Worker.Protocol.frameRequest_none_iff
 #print axioms LeanPdf.Shell.Worker.Protocol.bytes_len

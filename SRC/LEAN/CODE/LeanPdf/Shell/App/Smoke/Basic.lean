@@ -104,6 +104,21 @@ def clipGet : IO String := do
 def tagCount (tag : String) : IO Nat := do
   return ((← run [".c", "find", "withtag", tag]).splitOn " ").filter (!·.isEmpty) |>.length
 
+/-- Waits, with the window running, until nothing the last change of the window started is still to
+come: no delayed resize (`::leanpdf::resizeId`), render, tile or scheduled event. At most `ms`
+milliseconds; returns whether that was enough. -/
+def calm (st : IO.Ref State) (ms : Nat := 10000) : IO Bool := do
+  let deadline := (← IO.monoMsNow) + ms
+  repeat
+    discard <| run ["update"]
+    let resize := (← Run.Tk.eval "catch {after info $::leanpdf::resizeId}") == "0"
+    let s ← st.get
+    if !resize && s.jobs.isEmpty && s.tileJobs.isEmpty && !s.renderQueued && !s.pollQueued then
+      return true
+    if (← IO.monoMsNow) ≥ deadline then break
+    IO.sleep 5
+  return false
+
 /-- Smoke steps of the selection/copy/search test (`LEANPDF_VIEWER_SMOKE_MODE=text`, task
 8.2c), on a document whose page 1 contains the words `safe` and `world` and page 2 the
 phrase `zebra crossing`:

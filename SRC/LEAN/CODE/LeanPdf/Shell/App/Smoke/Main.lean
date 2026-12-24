@@ -2,6 +2,7 @@ import LeanPdf.Shell.App.Smoke.Panels
 import LeanPdf.Shell.App.Smoke.DeepZoom
 import LeanPdf.Shell.App.Smoke.Drop
 import LeanPdf.Shell.App.Smoke.Links
+import LeanPdf.Shell.App.Smoke.Saving
 import LeanPdf.Shell.Run.Tk
 
 /-!
@@ -262,6 +263,13 @@ def smoke (st : IO.Ref State) : IO Unit := do
       appendLine ((dir : System.FilePath) / "links.txt") s!"FAIL no error: {e}"
       discard <| run ["destroy", "."]
     return
+  if s.smokeMode == "saving" || s.smokeMode == "saving-deaf" then
+    try smokeSaving st dir (s.smokeMode == "saving-deaf")
+    catch e =>
+      -- Appended, after the checks already written.
+      appendLine ((dir : System.FilePath) / "saving.txt") s!"FAIL no error: {e}"
+      discard <| run ["destroy", "."]
+    return
   if s.smokeMode == "editors" || s.smokeMode == "editors-shot" then
     try
       if s.smokeMode == "editors" then smokeEditors st dir else smokeEditorsShot st dir
@@ -384,6 +392,8 @@ LEANPDF_VIEWER_PLATFORM=aqua (smoke runs only): the aqua key mapping on X11.
 LEANPDF_WORKER_DEADLINE_MS=N (smoke runs only): the worker request deadline.
 LEANPDF_VIEWER_SMOKE_MODE=opening: opening files through the document worker (task 29.9);
 =fallback: what a file does without a worker.
+LEANPDF_VIEWER_SMOKE_MODE=saving: saves and previews through the document worker, stalled ones too
+(task 29.10); =saving-deaf: the same with a checking worker that reads nothing.
 LEANPDF_VIEWER_WORKER_EXE=FILE (smoke runs only): the worker executable, e.g. a missing one.
 LEANPDF_VIEWER_TEST_FALLBACK=1 (smoke runs only): the in-process fallback of viewer-dev.
 macOS: a smoke run stays in the background (never activated, windows transparent and off
@@ -434,6 +444,13 @@ def backend (st : IO.Ref State) (workerExe : Option String := none) : Run.Backen
     openUri := Run.Tk.openWith standIn
     setEmitHandler := fun h => base.setEmitHandler fun args => do
       if args == #["smoke"] then
+        -- In the middle of a save (task 29.10): what the step wanted done there, else the event comes
+        -- again later.
+        if (← st.get).busy.isSome then
+          match ← busyAct.modifyGet fun a => (a, none) with
+          | some act => act
+          | none => discard <| run ["after", "100", "::leanpdf::emit smoke"]
+          return
         try smoke st
         catch e =>
           try inViewer (setStatus s!"error: {e}") catch _ => IO.eprintln s!"viewer: {e}"
