@@ -13,7 +13,7 @@ a header is silent the text says so. When this text and a header differ, the hea
 
 | Header | Implementation | Role | Test program |
 |---|---|---|---|
-| `leanpdf_core.h` | `leanpdf_core.c` | Document layer over the confined worker: open, reference counting, page geometry, open settings, asynchronous requests (render, page index, links, outline, labels, attachments, attachment bytes, layers), cancel; the sidebar's rules (11.3d2); the test-only in-process render | `tests/core_test.c` (144 checks) |
+| `leanpdf_core.h` | `leanpdf_core.c` | Document layer over the confined worker: open, reference counting, page geometry, open settings, asynchronous requests (render, page index, links, outline, labels, attachments, attachment bytes, layers), cancel; the sidebar's rules (11.3d2). Opening is done by the worker, blocking or asynchronously (29.12a) | `tests/core_test.c` (312 checks) |
 | `leanpdf_view.h` | `leanpdf_view.c` | View and chrome logic: zoom, rotation, re-anchoring, spreads and layout, zoom and view-mode drop-downs, page field, commands, menus, key table, toolbar, enabled states, cursor; wheel step, page text, history, page → screen (11.3c2) | `tests/view_test.c` (314) |
 | `leanpdf_marks.h` | `leanpdf_marks.c` | Marks store (highlight, note, free text, ink) with undo/redo, Save (incremental update bytes), XFDF import and export, dialog texts; tool, bubble and pop-over rules (11.3e1); the preview, status texts and dialog helpers (11.3e2); note moves, the note editor's mode machine and the note icon's geometry (16.5) | `tests/marks_test.c` (171 before 16.5; more since) |
 | `leanpdf_select.h` | `leanpdf_select.c` | Text selection, copy and search over a page's index; pointer, links and the search allowance (11.3d1) | `tests/select_test.c` (70) |
@@ -52,13 +52,18 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
 ### Requests, callbacks and dispatch queues (core)
 
 * A document (`leanpdf_document`) comes from `leanpdf_doc_open_file` (capped read, at most
-  `Limits.maxInputBytes + 1` bytes) or `leanpdf_doc_open_bytes` (the buffer is copied). Both parse
-  in this process, so page count, sizes, geometry, open settings, the repaired and encrypted flags
-  and `leanpdf_doc_bytes` are synchronous. Each document gets its own confined `worker` process,
-  spawned on the first request and sent the bytes, never the path.
+  `Limits.maxInputBytes + 1` bytes) or `leanpdf_doc_open_bytes` (the buffer is copied). Neither
+  parses in this process (task 29.12a): each document gets its own confined `worker` process, which
+  is sent the bytes, never the path, and the call blocks until it has opened the document and
+  answered with its facts, each within the deadline. Page count, sizes, geometry, open settings, the
+  repaired and encrypted flags and the saved marks come from those facts, so they are synchronous.
+* `leanpdf_doc_open_file_async` does the same in the background and calls back once with the document,
+  an error or CANCELLED; `leanpdf_open_cancel` gives it up. An open that stalls delays no other.
+* An open that fails gives the worker's sentence ("This file is damaged ...") or "cannot open: the
+  document took too long (no answer within 20 s; its worker was stopped)".
 * `leanpdf_open_options` (NULL means all defaults): `worker_path`, `deadline_ms` (0 means 20000),
-  `strict` (the repair path never runs), `test_stall_ms` (tests only: the worker sleeps before
-  each render).
+  `strict` (the repair path never runs), `test_stall_ms` and `test_stall_on` (tests only: the worker
+  sleeps before the named requests, else before each render).
 * Every `leanpdf_doc_<request>` call returns a request id greater than 0 and later calls its
   callback exactly once, on the dispatch queue the caller passed (`dispatch_async_f`). A call with
   a NULL document, queue or callback returns 0 and never calls back.
@@ -69,11 +74,10 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
   A callback never receives the document, so it can run after the document is gone.
 * Callbacks run outside Lean, on the caller's queue, and may call the API again (for example to
   submit the next request).
-* Worker requests are render, page index, links and outline: they have priorities
+* Worker requests are render, page index, links, outline and attachment bytes: they have priorities
   (`LEANPDF_PRIO_CURRENT` 0, `LEANPDF_PRIO_VISIBLE` 1, `LEANPDF_PRIO_THUMBNAIL` 2; oldest first among
-  equals), cancel and a deadline. Page labels, attachments, attachment bytes and layers are
-  computed in this process on a Lean task, because the worker protocol has no request for them;
-  they take no priority. `leanpdf_doc_raise` makes a queued worker request more urgent.
+  equals), cancel and a deadline. Page labels, the attachments list and layers come from the facts
+  read at open, on a Lean task; they take no priority. `leanpdf_doc_raise` makes a queued worker request more urgent.
 * `leanpdf_layers_toggle` is synchronous (0, or -1 with `*error`).
 * The view, marks, select and sidebar functions are synchronous; they take no queue and call no
   callback.
@@ -89,13 +93,15 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
   stopped)". A crashed worker gives "the document worker stopped: ...". The next request spawns a
   fresh worker and sends the bytes again.
 * `leanpdf_doc_release` drops one reference. The last one closes the document: queued requests are
-  cancelled, a request in flight is stopped, in-process requests that have not started are
+  cancelled, a request in flight is stopped, requests for the facts that have not started are
   cancelled, and the call blocks until every outstanding request's callback has been enqueued (not
   run), so it may be called from a callback's own queue. Then the handle is freed.
-* **Known gap** (ledger, task 11.3a1; the header does not mention it): release can block for up to
-  the deadline while the worker is still starting or opening the document. A caller that must not
-  block (for example the main thread) should release from a background queue (the app releases
-  preview documents on a background queue).
+* A document whose worker is still opening it is closed at once too (task 29.12a): the worker is
+  killed.
+* `leanpdf_open_cancel(id)` gives up an open started with `leanpdf_doc_open_file_async`; it never
+  waits.
+* A save's build and a preview are not stopped for a more urgent request, only at their deadline or
+  when the document closes: renders asked for meanwhile wait.
 
 ### Worker path and environment
 
@@ -107,7 +113,7 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
   ledger (12.2a, 12.2b): the worker is spawned with an empty environment and `/` as working
   directory, and refuses to run with a non-empty environment (exit code 3). The host's environment
   therefore never reaches it, and test settings reach it as command-line flags only (the tests use
-  `test_stall_ms` for that). Build it with `lake build worker`; `lake build macosFfi` does not.
+  `test_stall_ms` and `test_stall_on` for that; the app sets neither). Build it with `lake build worker`; `lake build macosFfi` does not.
 
 ### Ownership and the `leanpdf_free_*` functions
 
@@ -141,7 +147,7 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
 
 ### Error strings
 
-* Core: `char **error` out-parameters (open, `leanpdf_layers_toggle`, `leanpdf_test_render_sync`)
+* Core: `char **error` out-parameters (open, `leanpdf_layers_toggle`)
   are set on failure to a malloc'd English string; release it with `free()`. In callbacks, `error`
   is borrowed (above).
 * Marks: `*error` is set only when the call fails and only when `error` is not NULL; malloc'd.
@@ -177,24 +183,26 @@ a line says otherwise.
 | `leanpdf_init` | Initialise the Lean runtime and the core's modules; 0 on success; idempotent |
 | `leanpdf_thread_enter` / `leanpdf_thread_exit` | Register / unregister a non-main thread (optional: threads register on their first call) |
 | `leanpdf_set_worker_path` | Default worker executable for later opens (copied; NULL clears); 0 on success |
-| `leanpdf_doc_open_file` | Open a PDF path through the capped read; NULL with `*error` on failure |
-| `leanpdf_doc_open_bytes` | Open a PDF from a buffer (copied); NULL with `*error` on failure |
+| `leanpdf_doc_open_file` | Open a PDF path through the capped read; blocks for the worker; NULL with `*error` on failure |
+| `leanpdf_doc_open_file_async` / `leanpdf_open_cancel` | The same in the background, the outcome on the caller's queue / give it up (never waits) |
+| `leanpdf_doc_open_bytes` | Open a PDF from a buffer (copied); blocks for the worker; NULL with `*error` on failure |
 | `leanpdf_doc_retain` / `leanpdf_doc_release` | Add / drop a reference; the last release closes the document (cancels, drains, blocks until callbacks are enqueued) |
 | `leanpdf_doc_page_count` | Number of pages (synchronous) |
 | `leanpdf_doc_page_size` | Displayed size in points (CropBox with `/Rotate`); -1 out of range |
 | `leanpdf_doc_page_geom` | The effective CropBox as exact rationals and `/Rotate` in degrees (for `leanpdf_view_layout`); -1 on a bad page or a coordinate beyond 64 bits |
 | `leanpdf_doc_is_repaired` / `leanpdf_doc_is_encrypted` | Nonzero when the file opened only through repair / is encrypted (empty user password) |
 | `leanpdf_doc_open_settings` / `leanpdf_free_open_settings` | The open settings (`Core.Doc.OpenSettings.read`, `View.modesOf`, `Links.jumpOf`, `Toolbar.zoomChoiceOf`): `/PageLayout` as view modes, `/Direction /R2L`, `/PageMode`, `/NonFullScreenPageMode`, the open destination and its zoom, the viewer preferences, the window title (`/DisplayDocTitle`), and the notes of what was not honoured; 0 / -1 |
-| `leanpdf_doc_bytes` | A copy of the bytes the document was opened from (the marks store is created from them); free with `leanpdf_free_bytes` |
+| `leanpdf_doc_bytes` | A copy of the bytes the document was opened from; free with `leanpdf_free_bytes` |
+| `leanpdf_doc_byte_count` | How many bytes that is, without the copy |
 | `leanpdf_doc_render` | Render a page at `zoom_num/zoom_den` px/pt with an extra clockwise rotation (quarter turns) under a layers state (NULL: default). Worker |
 | `leanpdf_doc_render_region` | Render the window (x, y, w, h) of a page's image at that zoom and rotation (task 16.11; a window inside the uncropped page, at most 2²⁰ px), byte-equal to the same crop of `leanpdf_doc_render`; the worker keeps the last prepared page, so the tiles of one view prepare once. Same callback, priorities, cancel and deadline. Worker |
 | `leanpdf_doc_page_index` | The selection and search index of a page under a layers state. Worker |
 | `leanpdf_doc_links` | The links of a page. Worker |
 | `leanpdf_doc_outline` | The outline. Worker |
-| `leanpdf_doc_page_labels` | The page labels. In process |
-| `leanpdf_doc_attachments` | The attachments, listed (nothing decoded), with their annotations' icons. In process |
-| `leanpdf_doc_attachment_bytes` | The decoded bytes of attachment `index` (under the viewer's limits). In process |
-| `leanpdf_doc_layers` | The layers panel rows and the default layers state. In process |
+| `leanpdf_doc_page_labels` | The page labels. From the facts read at open |
+| `leanpdf_doc_attachments` | The attachments, listed (nothing decoded), with their annotations' icons. From the facts read at open |
+| `leanpdf_doc_attachment_bytes` | The decoded bytes of attachment `index` (under the viewer's limits). Worker |
+| `leanpdf_doc_layers` | The layers panel rows and the default layers state. From the facts read at open |
 | `leanpdf_doc_cancel` | Cancel a request (queued: dropped; in flight over 250 ms: its worker killed) |
 | `leanpdf_doc_raise` | Make a queued worker request more urgent |
 | `leanpdf_layers_toggle` | Toggle a layers-panel row in a state (radio groups, locked groups, inert headings); the new state into caller storage; synchronous |
@@ -212,7 +220,6 @@ a line says otherwise.
 | `leanpdf_attachment_size_after` | The size column after a decode (`Attach.sizeColumn`: the decoded size, or "error"; the listed size first) |
 | `leanpdf_action_describe` | An outline action in words with labels and the page count (`Links.describe`) |
 | `leanpdf_identity_line` | The trusted full-screen identity line (`Viewer.identityLine`; controls and bidi overrides blanked; never `/Title`) |
-| `leanpdf_test_render_sync` | TESTS ONLY: renders in this process on the calling thread, as the worker would, for byte comparisons |
 | `leanpdf_free_image`, `_page_index`, `_links`, `_outline`, `_labels`, `_attachments`, `_bytes`, `_layers`, `_layers_state` | Free a delivered result (NULL allowed) |
 
 The `leanpdf_attachment` struct carries, besides name, file name, description, listed size, MIME
@@ -266,7 +273,8 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | Function | Contract |
 |---|---|
 | `leanpdf_marks_init` | Initialise the marks module (calls `leanpdf_init`); 0; idempotent |
-| `leanpdf_marks_create` | The store of a PDF's bytes, its saved marks listed as saved; NULL with `*error`. The bytes are opened with repair allowed (`Api.openBytes` with default options) and there is no strict option; the core writer refuses a repaired document (rule W1), so the changes made in a store of a repaired file cannot be saved (`leanpdf_marks_save_build` returns a `LEANPDF_SAVE_ERR_*` code) |
+| `leanpdf_marks_create_doc` | The store of an open document, its saved marks listed as saved (from the facts read at open; does not wait). It keeps a reference to the document. The core writer refuses a document opened by repair (rule W1), so the changes made in its store cannot be saved (`leanpdf_marks_save_build` returns a `LEANPDF_SAVE_ERR_*` code) |
+| `leanpdf_marks_create` | For tests: `leanpdf_doc_open_bytes` with the default options (blocks), then `leanpdf_marks_create_doc` |
 | `leanpdf_marks_retain` / `leanpdf_marks_release` | Add / drop a reference |
 | `leanpdf_marks_get_state` | Counts, dirty flag, undo / redo availability |
 | `leanpdf_marks_list` / `leanpdf_marks_list_all` / `leanpdf_free_mark_list` | The marks of a page / of every page (16.5: a note on text says whether its icon was moved, `icon_moved`, and gives its leader line's ends) |
@@ -285,7 +293,8 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_marks_delete` | Delete a mark (a highlight's comment goes with it) |
 | `leanpdf_marks_undo` / `leanpdf_marks_redo` | One step; -1 "nothing to undo" / "nothing to redo" |
 | `leanpdf_marks_output_estimate` | Upper bound of the saved file's size |
-| `leanpdf_marks_save_build` / `leanpdf_free_save_result` | Build the incremental update Save writes (64 fresh bytes needed for an encrypted file); `LEANPDF_SAVE_OK` or an error code |
+| `leanpdf_marks_save_build` / `leanpdf_free_save_result` | Build the incremental update Save writes (64 fresh bytes needed for an encrypted file), checked by a fresh worker before any byte is returned; `LEANPDF_SAVE_OK` or an error code. Blocks for both workers |
+| `leanpdf_marks_save_build_async` | The same in the background, of the store as it is at the call; the outcome on the caller's queue |
 | `leanpdf_marks_disk_state` | Whether the file on disk still holds the bytes the store came from |
 | `leanpdf_marks_save_route` | Save's route (`Save.route`) |
 | `leanpdf_marks_overwrite_question` / `_changed_question` / `_unsaved_question` | The dialogs' texts |
@@ -353,9 +362,9 @@ Lean's runtime libraries, and print `NAME: N checks, 0 failures`.
 
 | Command | What it does |
 |---|---|
-| `SRC/NATIVE/macos/tests/run.sh` | `SRC/NATIVE/macos/build.sh`, `lake build worker`, then `core_test WORKER SRC/TEST/golden`: open, open settings on generated three-page files, page geometry (`tree.pdf` CropBoxes and `/Rotate` against `tree.pdf.expected`), async worker render byte-equal to the in-process render (`leanpdf_test_render_sync`, rotations 0–3), cancel (queued and in flight), release with pending requests, the 700 ms deadline against a 3 s stall and respawn, strict mode, the sidebar rules, error paths |
+| `SRC/NATIVE/macos/tests/run.sh` | `SRC/NATIVE/macos/build.sh`, `lake build worker`, then `core_test WORKER SRC/TEST/golden`: open, open settings on generated three-page files, page geometry (`tree.pdf` CropBoxes and `/Rotate` against `tree.pdf.expected`), async worker render byte-equal to the in-process render (rotations 0–3), an attachment's bytes, opens that stall, are given up or meet a worker that never reads, B opening while A stalls, cancel (queued and in flight), release with pending requests, the 700 ms deadline against a 3 s stall and respawn, strict mode, the sidebar rules, error paths |
 | `SRC/NATIVE/macos/tests/run_view.sh` | builds `leanpdf_view.c` with the core shim, runs `view_test` (zoom, layout, drop-downs, commands, menus, keys, toolbar, cursors, the not-initialised failures, wheel steps, page text, history, page → screen) |
-| `SRC/NATIVE/macos/tests/run_marks.sh` | runs `marks_test` on three goldens (plain, AES-128, RC4-128), writes `saved.pdf` and `export.xfdf` under `SRC/NATIVE/macos/build/marks-test/`, then `lake build inspect`, runs `inspect` on `saved.pdf`, and runs `qpdf --check` on it when `qpdf` is installed (skipped with a message otherwise) |
+| `SRC/NATIVE/macos/tests/run_marks.sh` | runs `marks_test` on three goldens (plain, AES-128, RC4-128) through the worker, compares its saves with the in-process ones, checks that stalled and refused saves leave the file as it was, writes `saved.pdf` and `export.xfdf` under `SRC/NATIVE/macos/build/marks-test/`, then `lake build inspect`, runs `inspect` on `saved.pdf`, and runs `qpdf --check` on it when `qpdf` is installed (skipped with a message otherwise) |
 | `SRC/NATIVE/macos/tests/run_select.sh` | runs `select_test WORKER SRC/TEST/golden` (selection, copy, search, Find Next/Previous steps, pointer and links, the allowance) |
 | `SRC/NATIVE/macos/tests/run_all.sh` | compiles `tests/all_headers.c` (all four headers, `-Wall -Wextra -Werror`), runs the four scripts above in turn, then lists the global symbols the four `leanpdf_*.o` objects define (`nm -g -U`) and fails on a duplicate. Prints one summary line; exit status is non-zero on any failure |
 
@@ -689,7 +698,8 @@ recording them) are not in the shipped app: they exist only in the test build
 ## Preview of edited saved marks (11.3e2, 11.3f)
 
 While saved marks are changed or deleted, the pages show the document as the next save will write
-it: `leanpdf_marks_preview` builds the bytes on a background queue from a snapshot of the store,
+it: `leanpdf_marks_preview`, called on a background queue, has the document's worker build the bytes
+from a snapshot of the store,
 and they are opened with `leanpdf_doc_open_bytes` as a **second document over its own confined
 worker**. The page canvas and (11.3f) the thumbnails send their renders there; layout, text and
 links stay with the opened document, as in Tk. A newer edit supersedes a preview still being

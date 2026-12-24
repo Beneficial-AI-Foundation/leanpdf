@@ -4,9 +4,9 @@
 // Lean code (LeanPdf/Shell/App/Marks.lean, Bubble.lean, Toolbar.lean through FfiMarks); this
 // file only moves values between Swift and the C API. Unverified shell code (Plan.md §8).
 //
-// The store is created from the bytes the document was opened from (leanpdf_doc_bytes: the
-// capped read's bytes, kept by the core), so the marks already saved in the file are listed as
-// saved, exactly as the Tk viewer restores them on open.
+// The store is created from the open document (leanpdf_marks_create_doc, task 29.12a): from what the
+// document worker read at open, so the marks already saved in the file are listed as saved, exactly as
+// the Tk viewer restores them on open.
 
 import AppKit
 import LeanPdfC
@@ -186,19 +186,14 @@ struct NoteStep {
     /// Why the store could not be created.
     struct CreateError: Error { let message: String }
 
-    /// The store of `doc`, from the bytes it was opened from.
+    /// The store of `doc` (it keeps the document open).
     init(document doc: Document) throws(CreateError) {
-        guard let bytes = leanpdf_doc_bytes(doc.handle) else {
-            throw CreateError(message: "the document's bytes are not available")
-        }
-        defer { leanpdf_free_bytes(bytes) }
         var err: UnsafeMutablePointer<CChar>? = nil
-        guard let data = bytes.pointee.data,
-              let m = leanpdf_marks_create(data, bytes.pointee.len, &err) else {
+        guard let m = leanpdf_marks_create_doc(doc.handle, &err) else {
             throw CreateError(message: Core.take(err) ?? "the marks could not be read")
         }
         handle = m
-        originalSize = bytes.pointee.len
+        originalSize = leanpdf_doc_byte_count(doc.handle)
     }
 
     /// A store of PDF bytes (the self-test's reopen of a saved file).

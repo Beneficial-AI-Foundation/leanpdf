@@ -5,22 +5,24 @@ import LeanPdf.Shell.App.Xfdf
 import LeanPdf.Shell.App.Toolbar
 import LeanPdf.Shell.App.Budget
 import LeanPdf.Shell.App.Note
+import LeanPdf.Shell.Ffi.Open
 
 /-!
-# C API v2: marks, save and XFDF (task 11.3a3; Plan.md §6 Phases 9–11, §4 C7, §8)
+# C API v2: marks, save and XFDF (tasks 11.3a3, 29.12a; Plan.md §6 Phases 9–11, §4 C7, §8)
 
 The marks model of the Tk viewer exported to C for the native macOS shell
 (`SRC/DOC/macos-design.md` §3, decision 1: everything with a theorem or `#guard` stays in Lean;
-decision 2: flat C structs). This Shell module (unverified; no `IO` except the clock) exports
+decision 2: flat C structs). This Shell module (unverified; its only `IO` is the clock and, since
+task 29.12a, the document workers that build and check a save) exports
 `@[export leanpdf_marks_lean_…]` functions; `SRC/NATIVE/macos/leanpdf_marks.c` wraps them into the plain C
 API of `SRC/NATIVE/macos/leanpdf_marks.h` and hides every `lean_object`. Nothing here reimplements a rule:
 each export calls the function the Tk viewer (`Shell.App.Viewer`) calls on the same user
 action, in the same order.
 
-* **The store handle** (`Handle`): the document opened from the bytes the GUI read
-  (`Api.openBytes` under `Limits.default`, as the viewer), its marks
-  (`Save.readStore`: the marks already saved in the file are listed as saved) and the undo
-  history (`Marks.History.start`). Handles are immutable Lean values: every edit returns a new
+* **The store handle** (`Handle`): what the store needs of its document (`Source`: the bytes the
+  GUI read and the facts the document's worker gave at open; this module parses no document, task
+  29.12a), its marks (the facts' `Save.readStore`: the marks already saved in the file are listed as
+  saved) and the undo history (`Marks.History.start`). Handles are immutable Lean values: every edit returns a new
   handle, which the C side swaps in.
 * **Edits** (`edit`): every change of the store is recorded in the history
   (`Marks.History.record`, `merge` for the steps of one slider drag, `seal` to close it) —
@@ -38,9 +40,14 @@ action, in the same order.
   new / saved / saved-and-changed (`Store.isSaved`, `Store.changedSaved`), whether a note is a
   highlight's comment (`Store.isComment`), the `/Rect` (`Mark.rect` in the page's CropBox),
   quads, point, strokes.
-* **Save** (`saveBuild`): `Save.build` (C7: the original bytes a prefix of the result, strict
-  reopen, read-back of every mark) with the caller's date (empty: now, `Save.nowDate`) and the
-  caller's IV seed. As `Save.seedFor` in the viewer, an **encrypted** document is not saved
+* **Save** (`saveBuild`): `Save.build` in two workers (`Worker.Serve.saveThrough_eq`: the same
+  bytes and the same messages; C7: the original bytes a prefix of the result, strict reopen, read-back
+  of every mark). The document's own worker builds the update, this process appends it to the bytes it
+  read, and a fresh worker, which never saw the original, checks the result
+  (`Worker.strictCheckFresh`). No bytes are returned before that check has passed. The caller waits
+  for both, each at most the deadline, so it must not be the GUI's main thread
+  (`leanpdf_marks_save_build_async`). The caller gives the date (empty: now, `Save.nowDate`) and the
+  IV seed. As `Save.seedFor` in the viewer, an **encrypted** document is not saved
   without fresh randomness: the GUI passes `2 * Save.seedSize` = 64 random bytes, fewer is
   refused. The protection notes (`Save.notesFor`: RC4, signed) and the revision-retention
   text (`Save.retentionText`, task 12.5) come back as notes with flags; the `/DocMDP`
@@ -77,13 +84,28 @@ open LeanPdf.Core.Raster.Geom (Pt Box)
 open LeanPdf.Shell.App
 open LeanPdf.Shell.App.Marks (Mark Color Store History Kind Anchor)
 
-/-- The limits of the store's document (the viewer's, `Viewer.limits`). -/
-def limits : Limits := Limits.default
+/-- **What a store needs of its document**: nothing here is parsed in this process. -/
+structure Source where
+  /-- The bytes the document was opened from. -/
+  bytes : ByteArray := .empty
+  /-- Per page: the effective CropBox (`Save.pageBox`). -/
+  boxes : Array Box
+  /-- The protection state (`Save.protection`). -/
+  protection : Save.Protection := {}
+  /-- The open document, whose worker builds saves and previews; `none` in tests of the pure exports,
+  where both are refused. -/
+  doc : Option Ffi.V2.Handle := none
+
+/-- The page box of page `i` (`Save.pageBox` of the document). -/
+def Source.pageBox (d : Source) (i : Nat) : Option Box := d.boxes[i]?
+
+/-- Whether the document is encrypted (`Save.protection` gives the methods exactly then). -/
+def Source.encrypted (d : Source) : Bool := d.protection.methods.isSome
 
 /-- The marks store of one document, as the C side sees it: an opaque `lean_object *`. -/
 structure Handle where
-  /-- The opened document (`Api.openBytes`). -/
-  doc : Api.Document
+  /-- The document. -/
+  doc : Source
   /-- The marks (saved and new). -/
   store : Store
   /-- The undo/redo history of `store.marks`. -/
@@ -163,25 +185,27 @@ def rgbOf (v : UInt32) : Marks.Rgb :=
 
 /-! ## The store -/
 
-/-- **Create** the store of the document `bytes` (the bytes the GUI read through the capped
-read): opened as the viewer opens a file, its saved marks restored (`Save.readStore`), an empty
-history. An error message when the bytes do not open. -/
+/-- The store of the document with bytes `bytes` and facts `facts`: the marks saved in the file
+(`Save.readStore`, read by the worker), an empty history. -/
+def ofFacts (bytes : ByteArray) (facts : Worker.Protocol.DocFacts)
+    (doc : Option Ffi.V2.Handle := none) : Handle :=
+  let store := facts.store.toStore
+  { doc := { bytes, boxes := (facts.pages.map (·.crop)).toArray,
+             protection := Worker.Serve.toProtection facts.protection, doc }
+    store, hist := History.start store.marks }
+
+/-- **Create** the store of the open document `d`, from its facts (task 29.12a). -/
 @[export leanpdf_marks_lean_create]
-def create (bytes : ByteArray) : Except String Handle :=
-  match Api.openBytes bytes { limits } with
-  | .error e => .error e.message
-  | .ok d =>
-    let store := Save.readStore d.doc limits
-    .ok { doc := d, store, hist := History.start store.marks }
+def create (d : Ffi.V2.Handle) : Handle := ofFacts d.bytes d.facts (some d)
 
 /-- Number of pages of the store's document. -/
 @[export leanpdf_marks_lean_page_count]
-def pageCount (h : Handle) : USize := satU h.doc.doc.pages.size
+def pageCount (h : Handle) : USize := satU h.doc.boxes.size
 
 /-- The page box note icons are placed in (the CropBox, `Save.pageBox`; US Letter when the page
 is missing, as `Save.verify`). -/
 def boxOf (h : Handle) (page : Nat) : Box :=
-  (Save.pageBox h.doc.doc page).getD ⟨0, 0, 612, 792⟩
+  (h.doc.pageBox page).getD ⟨0, 0, 612, 792⟩
 
 /-- The result of an edit: the new handle and an id (0 when none). -/
 abbrev EditResult := Except String (Handle × USize)
@@ -199,7 +223,7 @@ def markOr (h : Handle) (id : USize) : Except String Mark :=
 
 /-- A page index checked against the document. -/
 def pageOr (h : Handle) (page : USize) : Except String Nat :=
-  if page.toNat < h.doc.doc.pages.size then .ok page.toNat
+  if page.toNat < h.doc.boxes.size then .ok page.toNat
   else .error s!"page {page.toNat + 1} is not in the document"
 
 /-- A palette colour index, or an error. -/
@@ -415,7 +439,7 @@ def state (h : Handle) : FloatArray :=
   let b (x : Bool) : Float := if x then 1 else 0
   ⟨#[b h.hist.canUndo, b h.hist.canRedo, b s.dirty, natF s.pending, natF s.unsaved.length,
      natF s.changedSaved.length, natF s.deletedSaved.length, natF h.hist.past.length,
-     natF h.hist.future.length, b h.doc.doc.file.crypt.isSome, natF h.doc.doc.pages.size,
+     natF h.hist.future.length, b h.doc.encrypted, natF h.doc.boxes.size,
      natF s.marks.size]⟩
 
 /-- **Hit test**: the topmost mark of `page` under the page point `(x, y)` (`Store.hitAt`, note
@@ -578,48 +602,90 @@ def noteRetention : Nat := 4
 /-- Save note flag: nothing changed, the bytes are the original's (a plain copy). -/
 def noteCopy : Nat := 8
 
+/-- `Save.outputEstimate` of the store's document. -/
+def estimateOf (h : Handle) : Nat := h.doc.bytes.size + Save.updateEstimate h.store
+
 /-- The expected size of a Save's output (`Save.outputEstimate`; the GUI's budget). -/
 @[export leanpdf_marks_lean_output_estimate]
-def outputEstimate (h : Handle) : USize := satU (Save.outputEstimate h.doc.doc h.store)
+def outputEstimate (h : Handle) : USize := satU (estimateOf h)
+
+/-- The error of a save or a preview of a store that was made without an open document. -/
+def noDocument : String := "the document is not open"
+
+/-- The answer of the document's worker to `req`; a request that does not fit the protocol is told
+in words (`Request.refusalText`). -/
+def ask (d : Ffi.V2.Handle) (req : Worker.Protocol.Request) :
+    IO (Except String Worker.Protocol.Response) := do
+  match ← d.ask req with
+  | .response r _ => return .ok r
+  | .failed .notEncodable => return .error (req.refusalText d.session.cfg.limits)
+  | r => return .error (Ffi.V2.replyText d.deadlineMs r)
+
+/-- **`Save.build` of the store through two workers** (`Worker.Serve.saveThrough`): the output, how
+many marks it holds and how many were written or deleted, or the message for the user. The output is
+returned only after a fresh worker's strict check has passed it (`Worker.checkReply_ok`). -/
+def buildThrough (d : Ffi.V2.Handle) (store : Store) (date : String) (seed : ByteArray) :
+    IO (Except String (ByteArray × Nat × Nat)) := do
+  let s := Worker.Protocol.StoreFacts.ofStore store
+  match ← ask d (.saveBuild s date seed) with
+  | .error e | .ok (.error _ e) => return .error e
+  | .ok (.saveUpdate update plan) =>
+    let out := d.bytes ++ update
+    let cfg := d.session.cfg
+    match ← Worker.strictCheckFresh cfg.exe cfg.limits out s plan cfg.start cfg.deadlineMs
+        (← d.session.env.get) cfg.report with
+    | .error e => return .error e
+    | .ok got => return .ok (out, got.length, plan.count)
+  | .ok _ => return .error "the document worker answered with another message"
 
 /-- **The save** (see the module doc): the bytes, then the numbers `[marks written or deleted,
 marks in the written file, bytes appended, note flags, deleted saved marks]` and the notes'
-texts; or an error code with its message. `date` empty: now (UTC); `maxOut` 0: no ceiling. -/
+texts; or an error code with its message. `date` empty: now (UTC); `maxOut` 0: no ceiling. Blocks
+for the workers (see the module doc). -/
 @[export leanpdf_marks_lean_save_build]
 def saveBuild (h : Handle) (seed : ByteArray) (date : String) (maxOut : USize) :
     IO (Except (Nat × String) (ByteArray × FloatArray × Array String)) := do
-  let doc := h.doc.doc
   let s := h.store
-  let est := Save.outputEstimate doc s
+  let est := estimateOf h
   if maxOut != 0 && est > maxOut.toNat then
     return .error (errOutput, s!"the saved file would need up to {est} bytes, more than the \
       {maxOut.toNat} allowed")
-  if doc.file.crypt.isSome && seed.size < 2 * Save.seedSize then
+  if h.doc.encrypted && seed.size < 2 * Save.seedSize then
     return .error (errSeed, s!"cannot save an encrypted document without {2 * Save.seedSize} \
       fresh random bytes for its IVs")
+  let some doc := h.doc.doc | return .error (errBuild, noDocument)
   let date ← if date.isEmpty then Save.nowDate else pure date
-  match Save.build limits doc s date seed with
+  match ← buildThrough doc s date seed with
   | .error e =>
-    let code := if Save.refusal (Save.protection doc limits) == some e then errCertified
+    let code := if Save.refusal h.doc.protection == some e then errCertified
       else errBuild
     return .error (code, e)
-  | .ok (bytes, got, n) =>
-    let prot := Save.notesFor limits doc n
+  | .ok (bytes, total, n) =>
+    let prot := if n == 0 then [] else Save.notes h.doc.protection
     let isRc4 := prot.contains Save.rc4Note
     let isSigned := prot.contains Save.signedNote
     let del := s.deletedSaved.length
     let flags := (if isRc4 then noteRc4 else 0) + (if isSigned then noteSigned else 0) +
       (if del > 0 then noteRetention else 0) + (if n == 0 then noteCopy else 0)
     let notes := prot ++ (if del > 0 then [Save.retentionText del] else [])
-    return .ok (bytes, ⟨#[natF n, natF got.length, natF (bytes.size - doc.file.bytes.size),
+    return .ok (bytes, ⟨#[natF n, natF total, natF (bytes.size - h.doc.bytes.size),
       natF flags, natF del]⟩, notes.toArray)
+
+/-- **TESTS ONLY** (`SRC/NATIVE/macos/tests/marks_test.c` calls it itself, no code of the app does):
+the bytes of `Save.build` in this process, which parses the document for it, to compare with
+`saveBuild`'s; an error with the message. -/
+@[export leanpdf_marks_lean_test_save]
+def testSave (h : Handle) (seed : ByteArray) (date : String) : Except String ByteArray :=
+  match Api.openBytes h.doc.bytes { limits := Ffi.V2.limits } with
+  | .error e => .error e.openMessage
+  | .ok d => (Save.build Ffi.V2.limits d.doc h.store date seed).map (·.1)
 
 /-- **Is the opened file on disk unchanged?** (`Save.diskState`): `disk` the bytes the GUI
 read back (capped at the opened size + 1), `readable` 0 when it could not read them. 0 same,
 1 changed, 2 missing. -/
 @[export leanpdf_marks_lean_disk_state]
 def diskState (h : Handle) (disk : ByteArray) (readable : UInt8) : UInt8 :=
-  match Save.diskState h.doc.doc.file.bytes (if readable != 0 then some disk else none) with
+  match Save.diskState h.doc.bytes (if readable != 0 then some disk else none) with
   | .same => 0
   | .changed => 1
   | .missing => 2
@@ -688,7 +754,7 @@ def xfdfExport (h : Handle) (href date : String) (maxOut : USize) : IO (Except S
   if maxOut != 0 && est > maxOut.toNat then
     return .error s!"the export would need up to {est} bytes, more than the {maxOut.toNat} allowed"
   let date ← if date.isEmpty then Save.nowDate else pure date
-  let xml := Xfdf.toXfdf h.store (Save.pageBox h.doc.doc) date
+  let xml := Xfdf.toXfdf h.store h.doc.pageBox date
     (if href.isEmpty then none else some href)
   return .ok xml.toUTF8
 
@@ -700,8 +766,8 @@ and reason, alternating. A refused file is an error and changes nothing. -/
 @[export leanpdf_marks_lean_xfdf_import]
 def xfdfImport (h : Handle) (bytes : ByteArray) :
     Except String (Handle × FloatArray × Array String) :=
-  match Xfdf.readXfdf {} bytes (pages := some h.doc.doc.pages.size)
-      (boxes := Save.pageBox h.doc.doc) with
+  match Xfdf.readXfdf {} bytes (pages := some h.doc.boxes.size)
+      (boxes := h.doc.pageBox) with
   | .error e => .error e.message
   | .ok rep =>
     let (store, ids, dups) := Xfdf.importItems h.store rep.items
@@ -710,7 +776,7 @@ def xfdfImport (h : Handle) (bytes : ByteArray) :
     .ok (h', ⟨#[natF ids.length, natF dups, natF rep.skippedCount, natF rep.ignored]⟩,
       (rep.skipped.flatMap fun k => [k.element, k.reason]).toArray)
 
-/-- The message of an `IO` error (the only `IO` here is the clock). -/
+/-- The message of an `IO` error (the clock, or a worker that could not be reached). -/
 @[export leanpdf_marks_lean_error_text]
 def errorText (e : IO.Error) : String := toString e
 
@@ -895,19 +961,21 @@ viewer's work pool, `Viewer.withOutput`), and the pure texts and decisions of th
 (`Save.unsavedButtons`, `onUnsavedAnswer`, `closeGoesOn`, `savedStatus`, `dialogDir`, …). -/
 
 /-- **The preview** (`Save.preview`, as `Viewer.updatePreview`): the bytes of the document with
-only the changes of saved marks applied (an in-memory incremental update, reopened strictly),
-dated `date` (empty: now); empty bytes when no saved mark is changed or deleted. The GUI opens
-these bytes as the document its pages are rendered from (the Tk viewer sends them to its
-document worker). -/
+only the changes of saved marks applied (an in-memory incremental update, which the document's worker
+builds and reopens strictly; `Worker.Serve.previewOf_update`), dated `date` (empty: now); empty bytes
+when no saved mark is changed or deleted. Blocks for the worker, at most the deadline. The GUI opens
+these bytes as the document its pages are rendered from, in a second session. -/
 @[export leanpdf_marks_lean_preview]
 def preview (h : Handle) (date : String) : IO (Except String ByteArray) := do
   let s := h.store
   if s.changedSaved.isEmpty && s.deletedSaved.isEmpty then return .ok ByteArray.empty
   let date ← if date.isEmpty then Save.nowDate else pure date
-  match Save.preview limits h.doc.doc s date with
-  | .error e => return .error e
-  | .ok none => return .ok ByteArray.empty
-  | .ok (some d) => return .ok d.file.bytes
+  let some doc := h.doc.doc | return .error noDocument
+  match ← ask doc (.preview (.ofStore s) date) with
+  | .error e | .ok (.error _ e) => return .error e
+  | .ok (.preview none) => return .ok ByteArray.empty
+  | .ok (.preview (some update)) => return .ok (h.doc.bytes ++ update)
+  | .ok _ => return .error "the document worker answered with another message"
 
 /-- **The output ceiling** of a Save or an XFDF export: the Tk viewer reserves the output in its
 work pool first (`Viewer.withOutput`, task 12.3b), whose ceiling is

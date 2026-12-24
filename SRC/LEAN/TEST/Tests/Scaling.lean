@@ -1378,7 +1378,7 @@ state (0 new, 1 saved, 2 changed), the eighth whether it is a comment. -/
 def marksListP : Probe :=
   onDoc "marks-list" "FfiMarks.list" 500 131072 (fun _ => page1 "[0 0 612 792]" "") fun n d =>
     let s := halfSaved n
-    let h : Shell.FfiMarks.Handle := { doc := d, store := s, hist := .start s.marks }
+    let h : Shell.FfiMarks.Handle := { doc := { boxes := (Shell.App.Save.pageBox d.doc 0).toArray }, store := s, hist := .start s.marks }
     let (ids, nums, texts) := Shell.FfiMarks.list h 0 0
     (ids.size == n && texts.size == n && nums.size > 20 * n && nums.toList[7]? == some 0 &&
       nums.toList[6]? == some 1, nums.size)

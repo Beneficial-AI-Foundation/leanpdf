@@ -12,7 +12,7 @@ repo="$(cd "$macos/../../.." && pwd)"   # SRC/NATIVE/macos -> the repository roo
 out="$macos/build/marks-test"
 mkdir -p "$out"
 
-(cd "$repo" && lake build macosFfi)
+(cd "$repo" && lake build macosFfi worker)
 ffi="$repo/.lake/build/lib/libleanpdfffi.a"
 prefix="$(cd "$repo" && lean --print-prefix)"
 
@@ -29,7 +29,8 @@ clang -o "$out/marks_test" "$out/marks_test.o" "$out/leanpdf_marks.o" "$out/lean
   -Wl,-dead_strip
 
 golden="$repo/SRC/TEST/golden/text"
-"$out/marks_test" "$golden/latin.pdf" "$golden/enc-aes-128.pdf" "$golden/enc-rc4-128.pdf" "$out"
+"$out/marks_test" "$golden/latin.pdf" "$golden/enc-aes-128.pdf" "$golden/enc-rc4-128.pdf" "$out" \
+  "$repo/.lake/build/bin/worker"
 
 # The saved file opens in the project's own inspector (strict and lenient paths, exit 0).
 (cd "$repo" && lake build inspect >/dev/null)

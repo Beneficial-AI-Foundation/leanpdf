@@ -2,16 +2,31 @@
  * marks_test.c — tests of the C API v2 for marks, Save and XFDF (task 11.3a3,
  * SRC/NATIVE/macos/leanpdf_marks.h). Built and run by SRC/NATIVE/macos/tests/run_marks.sh:
  *
- *   marks_test PLAIN.pdf AES.pdf RC4.pdf OUTDIR
+ *   marks_test PLAIN.pdf AES.pdf RC4.pdf OUTDIR WORKER
  *
  * Writes OUTDIR/saved.pdf (the first save, for an external `qpdf --check`) and
  * OUTDIR/export.xfdf. Exit status 0 when every check passes. Never opens a window.
+ *
+ * Every document is opened, saved, checked and previewed by the confined WORKER (task 29.12a). The
+ * saved bytes are compared with the save made in this process (same_as_in_process); async_saves
+ * writes a file as the app does, only after a save that succeeded, and checks that a stalled or
+ * refused save leaves it as it was, byte for byte.
  */
+#include "../../c/leanpdf_assert.h" /* before lean.h */
 #include "../leanpdf_marks.h"
+
+#include <lean/lean.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+/* The in-process save (LeanPdf/Shell/FfiMarks.lean, testSave): only this test refers to it. */
+extern lean_object *leanpdf_marks_lean_test_save(lean_object *h, lean_object *seed, lean_object *date);
+extern lean_object *leanpdf_internal_marks_snapshot(leanpdf_marks *m); /* leanpdf_marks.c */
 
 static int failures = 0;
 static int checks = 0;
@@ -67,6 +82,29 @@ static const char *fixed_date = "D:20261124120000Z";
 
 static int near(double a, double b) { return a - b <= 1.0 / 500 && b - a <= 1.0 / 500; }
 
+static double now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+}
+
+/* The save of `m` through the workers holds the bytes of the save made in this process (Save.build,
+   which parses the document here), with the same date and seed. */
+static void same_as_in_process(leanpdf_marks *m, const uint8_t *seed, size_t seed_len,
+                               const leanpdf_save_result *r, const char *what) {
+    lean_object *sd = lean_alloc_sarray(1, seed_len, seed_len);
+    if (seed_len) memcpy(lean_sarray_cptr(sd), seed, seed_len);
+    lean_object *e = leanpdf_marks_lean_test_save(leanpdf_internal_marks_snapshot(m), sd,
+                                                  lean_mk_string(fixed_date));
+    lean_object *v = lean_ctor_get(e, 0);
+    int ok = lean_obj_tag(e) == 1;
+    CHECK(ok, "%s: the save in this process: %s", what, ok ? "" : lean_string_cstr(v));
+    CHECK(ok && lean_sarray_size(v) == r->size && memcmp(lean_sarray_cptr(v), r->bytes, r->size) == 0,
+          "%s: the workers' save has the in-process save's bytes (%zu)", what, r->size);
+    if (ok) printf("%s: %zu bytes, workers == in-process\n", what, r->size);
+    lean_dec(e);
+}
+
 /* D28 (4) and D29, computed from the end box `e` of a note's text alone: the icon is a square of 4/5
    of the box's height, from 8 to 14 units, whose lower-left corner is 1 unit inside the box's upper-right corner. */
 static leanpdf_box icon_at_end(leanpdf_box e) {
@@ -118,12 +156,227 @@ static void end_of_text_notes(const uint8_t *plain, size_t plen) {
     free(err);
 }
 
+/* ---- task 29.12a: asynchronous, stalled and refused saves ---- */
+typedef struct {
+    dispatch_semaphore_t done;
+    leanpdf_request_id id;
+    leanpdf_status status;
+    int code, calls;
+    char error[512];
+    leanpdf_save_result r;
+} saved;
+
+static void on_save(void *c, leanpdf_request_id id, leanpdf_status st, int code, const char *err,
+                    leanpdf_save_result *r) {
+    saved *s = c;
+    s->id = id;
+    s->status = st;
+    s->code = code;
+    s->calls++;
+    if (err) snprintf(s->error, sizeof s->error, "%s", err);
+    if (r) s->r = *r;
+    dispatch_semaphore_signal(s->done);
+}
+
+static dispatch_queue_t sq;
+
+/* Submits a save and waits for its callback; the milliseconds from the submission. */
+static double save_async(leanpdf_marks *m, const uint8_t *seed, size_t seed_len, saved *s) {
+    memset(s, 0, sizeof *s);
+    s->done = dispatch_semaphore_create(0);
+    double t0 = now_ms();
+    leanpdf_request_id id = leanpdf_marks_save_build_async(m, seed, seed_len, fixed_date, 0, sq, on_save, s);
+    double dt = now_ms() - t0;
+    CHECK(id > 0 && dt < 200, "the asynchronous save returned at once (%.0f ms)", dt);
+    CHECK(dispatch_semaphore_wait(s->done, dispatch_time(DISPATCH_TIME_NOW, 60000000000L)) == 0 &&
+              s->calls == 1 && s->id == id,
+          "the save called back once");
+    return now_ms() - t0;
+}
+
+/* The app's order: only a save that succeeded is written to `path`. Checks that the file then holds
+   the result, or after a failure still `orig`. */
+static void write_if_saved(const char *path, saved *s, const uint8_t *orig, size_t n, const char *what) {
+    if (s->status == LEANPDF_STATUS_OK) write_all(path, s->r.bytes, s->r.size);
+    size_t k = 0;
+    uint8_t *now = read_all(path, &k);
+    if (s->status == LEANPDF_STATUS_OK)
+        CHECK(k == s->r.size && memcmp(now, s->r.bytes, k) == 0, "%s: the file holds the save", what);
+    else
+        CHECK(k == n && memcmp(now, orig, n) == 0 && !s->r.bytes, "%s: the file is unchanged", what);
+    free(now);
+}
+
+/* A store with one new highlight on the document at `path`, opened with `o`. */
+static leanpdf_marks *marked(const char *path, const leanpdf_open_options *o) {
+    char *err = NULL;
+    leanpdf_document *d = leanpdf_doc_open_file(path, o, &err);
+    CHECK(d != NULL, "open %s: %s", path, nz(err));
+    leanpdf_marks *m = d ? leanpdf_marks_create_doc(d, &err) : NULL;
+    leanpdf_doc_release(d); /* the store keeps the document open */
+    leanpdf_box b = {100, 698, 166, 708};
+    CHECK(m && leanpdf_marks_add_highlight(m, 0, LEANPDF_COLOR_YELLOW, &b, 1, NULL, &err) == 0,
+          "a new highlight: %s", nz(err));
+    free(err);
+    return m;
+}
+
+/* A one-page document certified with /DocMDP /P 1: Save must refuse it. */
+static size_t certified_pdf(char *b, size_t cap) {
+    static const char *objs[] = {
+        ("<< /Type /Catalog /Pages 2 0 R /AcroForm << /SigFlags 3 /Fields [] >> /Perms << /DocMDP << "
+        "/Type /Sig /Reference [<< /TransformMethod /DocMDP /TransformParams << /P 1 >> >>] >> >> >>"),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+    };
+    size_t n = (size_t)snprintf(b, cap, "%%PDF-1.7\n"), at[4] = {0};
+    for (int i = 1; i <= 3; i++) {
+        at[i] = n;
+        n += (size_t)snprintf(b + n, cap - n, "%d 0 obj\n%s\nendobj\n", i, objs[i - 1]);
+    }
+    size_t x = n;
+    n += (size_t)snprintf(b + n, cap - n, "xref\n0 4\n0000000000 65535 f \n");
+    for (int i = 1; i <= 3; i++) n += (size_t)snprintf(b + n, cap - n, "%010zu 00000 n \n", at[i]);
+    return n + (size_t)snprintf(b + n, cap - n,
+                                "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n%zu\n%%%%EOF\n", x);
+}
+
+static void async_saves(const uint8_t *plain, size_t plen, const uint8_t *aes, size_t alen,
+                        const char *dir, const char *worker) {
+    char path[4096], link[4096], deaf[4096];
+    snprintf(path, sizeof path, "%s/opened.pdf", dir);
+    sq = dispatch_queue_create("org.leanpdf.marks-test", DISPATCH_QUEUE_SERIAL);
+    saved s;
+
+    /* A save that succeeds; it saves the store as it was when it was asked for. */
+    write_all(path, plain, plen);
+    leanpdf_marks *m = marked(path, NULL);
+    memset(&s, 0, sizeof s);
+    s.done = dispatch_semaphore_create(0);
+    leanpdf_request_id id = leanpdf_marks_save_build_async(m, NULL, 0, fixed_date, 0, sq, on_save, &s);
+    leanpdf_box b2 = {170, 698, 202, 708};
+    CHECK(id > 0 && leanpdf_marks_add_highlight(m, 0, LEANPDF_COLOR_RED, &b2, 1, NULL, NULL) == 0,
+          "an edit while the save is built");
+    leanpdf_marks_release(m); /* the save keeps the store */
+    CHECK(dispatch_semaphore_wait(s.done, dispatch_time(DISPATCH_TIME_NOW, 60000000000L)) == 0 &&
+              s.status == LEANPDF_STATUS_OK && s.code == LEANPDF_SAVE_OK && s.calls == 1 && s.id == id &&
+              s.r.marks_written == 1 && s.r.marks_total == 1,
+          "async save: %d %s, %zu marks", s.code, s.error, s.r.marks_total);
+    write_if_saved(path, &s, plain, plen, "async save");
+    leanpdf_free_save_result(&s.r);
+    CHECK(leanpdf_marks_save_build_async(NULL, NULL, 0, NULL, 0, sq, on_save, &s) == 0, "NULL store -> 0");
+
+    /* Encrypted: with a seed the in-process bytes, without one refused. */
+    uint8_t seed[64];
+    for (int i = 0; i < 64; i++) seed[i] = (uint8_t)(i * 7 + 3);
+    write_all(path, aes, alen);
+    m = marked(path, NULL);
+    save_async(m, NULL, 0, &s);
+    CHECK(s.status == LEANPDF_STATUS_ERROR && s.code == LEANPDF_SAVE_ERR_NEED_SEED,
+          "async encrypted save without a seed: %d %s", s.code, s.error);
+    write_if_saved(path, &s, aes, alen, "encrypted, no seed");
+    save_async(m, seed, sizeof seed, &s);
+    CHECK(s.status == LEANPDF_STATUS_OK, "async encrypted save: %d %s", s.code, s.error);
+    same_as_in_process(m, seed, sizeof seed, &s.r, "async AES save");
+    write_if_saved(path, &s, aes, alen, "async encrypted save");
+    leanpdf_free_save_result(&s.r);
+    leanpdf_marks_release(m);
+
+    /* Stalled in the build or in the check: an error at the deadline, the file and the store as they
+       were. The same store then saves nothing half-done: it is still dirty. */
+    const char *kinds[] = {"saveBuild", "strictCheck"};
+    const char *texts[] = {"the document took too long (no answer within 1 s; its worker was stopped)",
+                           "checking the saved file took too long"};
+    write_all(path, plain, plen);
+    for (int k = 0; k < 2; k++) {
+        leanpdf_open_options o = {.deadline_ms = 1000, .test_stall_ms = 8000, .test_stall_on = kinds[k]};
+        m = marked(path, &o);
+        double dt = save_async(m, NULL, 0, &s);
+        CHECK(s.status == LEANPDF_STATUS_ERROR && s.code == LEANPDF_SAVE_ERR_BUILD &&
+                  strcmp(s.error, texts[k]) == 0,
+              "save stalled in %s: %d \"%s\"", kinds[k], s.code, s.error);
+        CHECK(dt >= 1000 && dt < 6000, "the save stalled in %s ended at the deadline (%.0f ms)", kinds[k], dt);
+        printf("stalled save (%s): %.0f ms: \"%s\"\n", kinds[k], dt, s.error);
+        write_if_saved(path, &s, plain, plen, kinds[k]);
+        leanpdf_marks_state st;
+        leanpdf_marks_get_state(m, &st);
+        CHECK(st.dirty && st.mark_count == 1, "the store is unchanged after the stalled save");
+        leanpdf_marks_release(m);
+    }
+
+    /* The checker never reads the file it is sent: the write is under the deadline too. The worker
+       path is a link that changes after the document's own worker has started. */
+    snprintf(link, sizeof link, "%s/worker-link", dir);
+    snprintf(deaf, sizeof deaf, "%s/worker-deaf", dir);
+    write_all(deaf, (const uint8_t *)"#!/bin/sh\nexec sleep 30\n", 24);
+    unlink(link);
+    CHECK(chmod(deaf, 0700) == 0 && symlink(worker, link) == 0, "the worker link");
+    leanpdf_open_options via = {.worker_path = link, .deadline_ms = 1000};
+    m = marked(path, &via);
+    size_t big = 1 << 20; /* more than a pipe holds */
+    char *text = malloc(big + 1);
+    memset(text, 'x', big);
+    text[big] = 0;
+    leanpdf_point at = {300, 400};
+    CHECK(leanpdf_marks_add_note(m, 0, LEANPDF_COLOR_BLUE, text, LEANPDF_ANCHOR_POINT, &at, NULL, 0, NULL,
+                                 NULL) == 0, "a long note");
+    free(text);
+    unlink(link);
+    CHECK(symlink(deaf, link) == 0, "the link to the worker that does not read");
+    double dt = save_async(m, NULL, 0, &s);
+    CHECK(s.status == LEANPDF_STATUS_ERROR && strcmp(s.error, texts[1]) == 0 && dt < 8000,
+          "a checker that does not read: %.0f ms \"%s\"", dt, s.error);
+    printf("checker that does not read: %.0f ms: \"%s\"\n", dt, s.error);
+    write_if_saved(path, &s, plain, plen, "checker that does not read");
+    leanpdf_marks_release(m);
+    unlink(link);
+    unlink(deaf);
+
+    /* Refused: a certified document. */
+    char cert[4096];
+    size_t clen = certified_pdf(cert, sizeof cert);
+    write_all(path, (const uint8_t *)cert, clen);
+    m = marked(path, NULL);
+    save_async(m, NULL, 0, &s);
+    CHECK(s.status == LEANPDF_STATUS_ERROR && s.code == LEANPDF_SAVE_ERR_CERTIFIED &&
+              strstr(s.error, "certified") && strstr(s.error, "XFDF"),
+          "a certified document is refused: %d %s", s.code, s.error);
+    printf("refused save: \"%s\"\n", s.error);
+    write_if_saved(path, &s, (const uint8_t *)cert, clen, "refused save");
+    leanpdf_marks_release(m);
+    unlink(path);
+
+    /* A stalled preview is an error at the deadline. */
+    char *err = NULL;
+    leanpdf_marks *n = leanpdf_marks_create(plain, plen, &err);
+    leanpdf_box b = {100, 698, 166, 708};
+    leanpdf_save_result r = {0};
+    CHECK(n && leanpdf_marks_add_highlight(n, 0, LEANPDF_COLOR_YELLOW, &b, 1, NULL, &err) == 0 &&
+              leanpdf_marks_save_build(n, NULL, 0, fixed_date, 0, &r, &err) == LEANPDF_SAVE_OK,
+          "a file with a saved mark: %s", nz(err));
+    leanpdf_marks_release(n);
+    leanpdf_open_options o = {.deadline_ms = 1000, .test_stall_ms = 8000, .test_stall_on = "preview"};
+    leanpdf_document *d = leanpdf_doc_open_bytes(r.bytes, r.size, &o, &err);
+    n = d ? leanpdf_marks_create_doc(d, &err) : NULL;
+    leanpdf_doc_release(d);
+    CHECK(n && leanpdf_marks_recolor(n, 1, LEANPDF_COLOR_RED, &err) == 0, "recolour: %s", nz(err));
+    leanpdf_marks_bytes pv;
+    CHECK(n && leanpdf_marks_preview(n, NULL, &pv, &err) == -1 && err && strcmp(err, texts[0]) == 0 &&
+              pv.size == 0,
+          "a stalled preview: \"%s\"", nz(err));
+    free(err);
+    leanpdf_marks_release(n);
+    leanpdf_free_save_result(&r);
+    CHECK(leanpdf_marks_create_doc(NULL, NULL) == NULL, "a store without a document");
+}
+
 int main(int argc, char **argv) {
-    if (argc != 5) {
-        fprintf(stderr, "usage: %s PLAIN.pdf AES.pdf RC4.pdf OUTDIR\n", argv[0]);
+    if (argc != 6) {
+        fprintf(stderr, "usage: %s PLAIN.pdf AES.pdf RC4.pdf OUTDIR WORKER\n", argv[0]);
         return 2;
     }
     char path[4096];
+    CHECK(leanpdf_set_worker_path(argv[5]) == 0, "worker path");
     CHECK(leanpdf_marks_init() == 0, "init");
     CHECK(leanpdf_marks_init() == 0, "init is idempotent");
 
@@ -314,6 +567,7 @@ int main(int argc, char **argv) {
     CHECK(sr.marks_written == 3 && sr.marks_total == 3 && sr.flags == 0 && sr.note_count == 0,
           "save counts: written %zu total %zu flags %u", sr.marks_written, sr.marks_total,
           sr.flags);
+    same_as_in_process(m, NULL, 0, &sr, "save of new marks");
     snprintf(path, sizeof path, "%s/saved.pdf", argv[4]);
     write_all(path, sr.bytes, sr.size);
 
@@ -387,8 +641,9 @@ int main(int argc, char **argv) {
         leanpdf_marks_release(mp);
         leanpdf_free_marks_bytes(&pv);
         leanpdf_save_result sr2;
-        rc = leanpdf_marks_save_build(m2, NULL, 0, NULL, 0, &sr2, &err);
+        rc = leanpdf_marks_save_build(m2, NULL, 0, fixed_date, 0, &sr2, &err);
         CHECK(rc == LEANPDF_SAVE_OK, "save after delete: %d %s", rc, nz(err));
+        same_as_in_process(m2, NULL, 0, &sr2, "save of deleted marks");
         CHECK((sr2.flags & LEANPDF_SAVE_NOTE_RETENTION) && sr2.deleted_saved == 2 &&
                   sr2.note_count == 1 && strstr(sr2.notes[0], "earlier revision"),
               "retention note: flags %u deleted %zu", sr2.flags, sr2.deleted_saved);
@@ -482,6 +737,7 @@ int main(int argc, char **argv) {
         rc = leanpdf_marks_save_build(me, seed, 64, fixed_date, 0, &sr, &err);
         CHECK(rc == LEANPDF_SAVE_OK && memcmp(sr.bytes, aes, alen) == 0, "AES save: %d %s", rc, nz(err));
         CHECK(sr.flags == 0, "AES: no note (flags %u)", sr.flags);
+        same_as_in_process(me, seed, 64, &sr, "AES save");
         leanpdf_marks *me2 = rc == 0 ? leanpdf_marks_create(sr.bytes, sr.size, &err) : NULL;
         CHECK(me2 && count_all(me2) == 1, "AES saved mark reads back");
         leanpdf_marks_release(me2);
@@ -499,6 +755,7 @@ int main(int argc, char **argv) {
         CHECK(rc == LEANPDF_SAVE_OK && (sr.flags & LEANPDF_SAVE_NOTE_RC4) && sr.note_count == 1 &&
                   strstr(sr.notes[0], "RC4"),
               "RC4 written with a note: %d flags %u %s", rc, sr.flags, nz(err));
+        same_as_in_process(mr, seed, 64, &sr, "RC4 save");
         leanpdf_free_save_result(&sr);
         leanpdf_marks_release(mr);
     }
@@ -807,9 +1064,13 @@ int main(int argc, char **argv) {
     leanpdf_marks_release(m);
     leanpdf_marks_release(NULL);
 
-    CHECK(leanpdf_marks_create((const uint8_t *)"not a pdf", 9, &err) == NULL && err,
-          "garbage refused");
+    /* The sentence the viewers show (Api.Error.openMessage), not the core's error text. */
+    CHECK(leanpdf_marks_create((const uint8_t *)"not a pdf", 9, &err) == NULL && err &&
+              strncmp(err, "This file ", 10) == 0,
+          "garbage refused: %s", nz(err));
     free(err);
+
+    async_saves(plain, plen, aes, alen, argv[4], argv[5]);
 
     free(plain); free(aes); free(rc4);
     printf("marks_test: %d checks, %d failures\n", checks, failures);

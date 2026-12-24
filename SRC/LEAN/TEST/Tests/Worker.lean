@@ -1860,6 +1860,49 @@ def saveLarge (exe : System.FilePath) : IO Nat := do
   c.close
   return f
 
+/-- The `IO` client's session (task 29.12a, the macOS app's; `ClientApp` does the same for Tk): a
+document whose open stalls does not hold up the next one, and a save's build is not killed for a
+render that comes after it. -/
+def sessionWaits (exe : System.FilePath) : IO Nat := do
+  let mut f := 0
+  let latin ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
+  let ses ← Session.start { exe }
+  let stall (on : String) : Array (String × Option String) :=
+    #[("LEANPDF_WORKER_TEST_STALL_MS", some "8000"), ("LEANPDF_WORKER_TEST_STALL_ON", some on)]
+  ses.setEnv (stall "openDoc")
+  ses.setDoc (some (1, latin, true))
+  let (_, a) ← ses.submit 1 .docFacts 0
+  -- The first worker is started and has the stalled open.
+  let started ← IO.monoMsNow
+  while (← ses.state.get).spawns == 0 && (← IO.monoMsNow) < started + 5000 do IO.sleep 5
+  IO.sleep 300
+  ses.setEnv #[]
+  let t0 ← IO.monoMsNow
+  ses.setDoc (some (2, latin, true))
+  let (_, b) ← ses.submit 2 .docFacts 0
+  let rb ← IO.wait b
+  let ms := (← IO.monoMsNow) - t0
+  f := f + (← check "session: the next document opens"
+    (match rb with | .response (.docFacts d) _ => d.pages.length == 1 | _ => false))
+  f := f + (← check s!"session: it does not wait for the stalled one ({ms} ms)" (ms < 4000))
+  f := f + (← check "session: the superseded open is cancelled"
+    (match ← IO.wait a with | .cancelled => true | _ => false))
+  -- A save's build (stalled for 1 s) with a more urgent render behind it.
+  ses.setEnv #[("LEANPDF_WORKER_TEST_STALL_MS", some "1000"),
+    ("LEANPDF_WORKER_TEST_STALL_ON", some "saveBuild")]
+  ses.setDoc (some (3, latin, true))
+  let kills := (← ses.state.get).kills
+  let (_, sv) ← ses.submit 3 (.saveBuild {} "D:20261224120000Z" .empty) 0
+  IO.sleep 200
+  let (_, rd) ← ses.submit 3 (.render 0 1 0 none) 0
+  f := f + (← check "session: the save's build is answered"
+    (match ← IO.wait sv with | .response (.saveUpdate ..) _ => true | _ => false))
+  f := f + (← check "session: then the render"
+    (match ← IO.wait rd with | .response (.image ..) _ => true | _ => false))
+  f := f + (← check "session: nothing was killed for it" ((← ses.state.get).kills == kills))
+  ses.shutdown
+  return f
+
 /-- Run the suite. -/
 def run : IO Nat := do
   let some exe ← workerExe
@@ -1884,6 +1927,7 @@ def run : IO Nat := do
   f := f + (← saveTampered exe)
   f := f + (← saveEdges exe)
   f := f + (← saveLarge exe)
+  f := f + (← sessionWaits exe)
   return f
 
 end LeanPdf.Tests.Worker
