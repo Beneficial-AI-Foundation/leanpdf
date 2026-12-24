@@ -98,9 +98,9 @@ entry is a bug in the comparator.
   object streams that are **classic** objects (`N 0 obj`, found by the byte scan), whose
   header passes the strict check (exactly `/N` pairs, distinct numbers, increasing
   offsets), within the failure and decode budgets; a number with a classic object keeps it;
-  when several object streams list a number, the newest (last in the file) wins. Not
-  recovered: members of object streams of **encrypted** files (their data is encrypted and
-  the decryption state is built after repair), and a catalog that lives in an object stream
+  when several object streams list a number, the newest (last in the file) wins. For
+  **encrypted** files this runs after the decryption state is built (`OpenDoc.withObjStmEnc`,
+  task 12.7h). Not recovered: a catalog that lives in an object stream
   when the file has no `trailer` keyword (the repair trailer takes `/Root` from `trailer`
   dictionaries or classic `/Type /Catalog` objects only), so such a file fails to open
   where a reference tool may open it.

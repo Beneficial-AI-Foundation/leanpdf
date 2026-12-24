@@ -343,7 +343,7 @@ def rig():
 # ---- the suites
 # These measure time or run against a deadline: after everything else, one at a time.
 TIMED = ("adversarial", "scaling", "raster-clip", "worker", "worker-confinement", "worker-stop",
-         "uri-shown", "prev-cycle-budget")
+         "uri-shown", "prev-cycle-budget", "dct")
 with open("SRC/LEAN/TEST/Tests/Main.lean", encoding="utf-8") as f:
     SUITES = re.findall(r'\{ name := "([^"]+)", run :=', f.read())
 verdicts = {}

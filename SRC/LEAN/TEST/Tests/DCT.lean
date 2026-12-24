@@ -58,6 +58,12 @@ namespace LeanPdf.Tests.DCT
 open LeanPdf
 open LeanPdf.Quarantine
 
+/-- Multiplier for the wall-clock limits: `LEANPDF_TIME_SCALE` (a whole number, default 1). -/
+def timeScale : IO Nat := do
+  match (← IO.getEnv "LEANPDF_TIME_SCALE") with
+  | some s => pure ((s.toNat?.getD 1).max 1)
+  | none => pure 1
+
 /-- Fixture names (files `SRC/TEST/images/NAME.jpg` / `.ref`). -/
 def fixtures : List String :=
   ["gray", "s444", "s422", "s420", "s440", "s411", "narrow", "rst", "rgb", "q100", "scans",
@@ -393,8 +399,8 @@ def runScans (dir : System.FilePath) : IO Nat := do
     let t := (← IO.monoNanosNow) - t0
     best := if i = 0 then t else min best t
   IO.println s!"  dct: scan of 2048 x 2048 MCUs without data left in {best / 1000} us"
-  if best > 30000000 || !stopped then
-    failures := failures + 1; IO.println "  FAIL dct: the MCUs after the end of the data are walked"
+  if best > 30000000 * (← timeScale) || !stopped then
+    failures := failures + 1; IO.println s!"  FAIL dct: the MCUs after the end of the data are walked ({best / 1000} us)"
   let no := List.replicate 6 false
   for (what, has) in
       [("every interval", List.replicate 16 true), ("no data", []),
@@ -466,21 +472,23 @@ def runProgScans : IO Nat := do
       | .error _ => some 0
     if got != want then
       failures := failures + 1; IO.println s!"  FAIL dct: visited blocks, {left} left: {got}"
-  -- Work. 5,000 table segments: 500 ms when each built its lookup table, now 9.
+  -- Work. 5,000 table segments: 500 ms when each built its lookup table, now 9. The time limits
+  -- grow with `LEANPDF_TIME_SCALE` (slower builds: assertions, sanitizers).
+  let scale ← timeScale
   let dht := seg 0xC4 ([0x00, 1] ++ List.replicate 15 0 ++ [0])
   let many := ofNats (flatHead 8 8 1 0 ++ (List.replicate 5000 dht).flatten ++ flatSOS [1] ++ [0, 0xFF, 0xD9])
   let (t, ok) ← best 3 (fun b => !isErr (DCT.decode {} none b)) many
   IO.println s!"  dct: 5000 table segments in {t / 1000} us"
-  if t > 125000000 || !ok then
-    failures := failures + 1; IO.println "  FAIL dct: a table that no scan uses is built"
+  if t > 125000000 * scale || !ok then
+    failures := failures + 1; IO.println s!"  FAIL dct: a table that no scan uses is built ({t / 1000} us)"
   -- A progressive scan of 2048 × 2048 blocks without data: 60 ms when all were walked.
   let c : DCT.SComp := { (default : DCT.SComp) with h := 1, v := 1, lay := DCT.CLay.ofSize 1, stride := 1024 }
   let (t, ok) ← best 5 (fun b => match DCT.progScan b #[c] .dcFirst 0 0 0 2048 2048 1 0 ByteArray.empty with
     | .ok (_, p, lg) => p == 0 && lg == 0
     | .error _ => false) (ofNats [0xFF, 0xD9])
   IO.println s!"  dct: progressive scan of 2048 x 2048 blocks without data in {t / 1000} us"
-  if t > 15000000 || !ok then
-    failures := failures + 1; IO.println "  FAIL dct: the blocks after the end of the data are walked"
+  if t > 15000000 * scale || !ok then
+    failures := failures + 1; IO.println s!"  FAIL dct: the blocks after the end of the data are walked ({t / 1000} us)"
   -- A refinement scan of end-of-band runs over 1024 × 1024 blocks of zeros: 500 ms when every
   -- coefficient was looked at, now about 80.
   let mut w : BW := {}
@@ -493,8 +501,8 @@ def runProgScans : IO Nat := do
     | .ok (_, p, lg) => p == b.size - 2 && lg == 1023
     | .error _ => false) runs
   IO.println s!"  dct: end-of-band runs over 1024 x 1024 blocks in {t / 1000} us"
-  if t > 250000000 || !ok then
-    failures := failures + 1; IO.println "  FAIL dct: a run over zeros looks at every coefficient"
+  if t > 250000000 * scale || !ok then
+    failures := failures + 1; IO.println s!"  FAIL dct: a run over zeros looks at every coefficient ({t / 1000} us)"
   return failures
 
 /-- **The work of a JPEG, read from its markers** (`DCT.work`, task 29.21): it sees the frame and the

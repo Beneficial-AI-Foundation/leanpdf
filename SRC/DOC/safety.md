@@ -114,7 +114,9 @@ The other limits never produce an error; they degrade:
 Four more fields (`clipCacheSize`, `maxFormCacheEntries`, `maxFormCacheBytes` and
 `maxCachedObjStmBytes`, 64 MiB) size caches and are meant never to change a result. One use of the
 last does: it is also the decode budget of the repair scan's object streams (`Repair.r6Budget`), so a
-file that needs more is repaired without the members of the rest. `LimitKind` also has `xobjectDepth`
+file that needs more is repaired without the members of the rest. An object stream too large for its
+share of both the document's cache and a call's window is decoded twice by the first fetch from it
+(`Doc.containerDec`). `LimitKind` also has `xobjectDepth`
 and `opsPerPage`, which no function returns.
 
 **Bounds that are not `Limits` fields.** They are constants of the format or of a decoder, so a caller
@@ -506,7 +508,7 @@ system adds `TEMP`/`TMP`) and deletes every variable before it serves.
 
 ### 2.5 Evidence beyond the proofs
 
-Proofs show we meet *our* spec; testing ties the spec to the world (§7): differential
+Proofs show we meet *our* spec; testing ties the spec to the world (Plan.md §7): differential
 testing against qpdf (71,854/71,854 objects, 2,450/2,450 pages agree), MuPDF and pdftotext
 (text similarity 0.9949; 5.7 M glyph positions within tolerance), pixel diffs, continuous
 fuzzing of nine targets (parser, content, filters, fonts, images, repair, XFDF, worker protocol,
@@ -761,7 +763,10 @@ or says that none is on file.
    Among other conditions the file must be unencrypted, the scan must find the same root
    and the file must have no compressed entries. The two opens then agree on the bytes,
    section, root and every `getObject` result. Without those conditions the object maps can
-   differ, as shown by `SRC/TEST/golden/xref/repair-diff.pdf`. These results concern parsing.
+   differ, as shown by `SRC/TEST/golden/xref/repair-diff.pdf`. Further theorems of the same kind, each
+   with its own hypotheses on the file, cover encrypted files (`c4_enc`), files with compressed
+   entries (`c4_comp_eq`) and both together (`c4_enc_comp`); `c4_bytes` states the conditions on the
+   object headers found in the bytes instead of on the scan's hits. These results concern parsing.
    The public open `Api.openBytes` also walks the page tree and can still reject the result.
    A weaker sufficient set of hypotheses would cover more files.
 2. **Error bounds for the rasterizer's numeric surfaces** vs the ℚ model (Plan §4 "if

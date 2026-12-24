@@ -96,12 +96,12 @@ open again, and then record the rest:
 | `.github/workflows/ci.yml` | d951f965cf | superseded | 18.5 | `check-hygiene.sh` runs the self-test in its own step |
 | `.github/workflows/ci.yml` | dde3e9b080 | superseded | 29.12b | The block `waiting` of the self-test, which the job runs, opens and saves with stalled workers and bounds the longest block of the main thread; `macos-smoke.sh` itself runs in no workflow, as before this phase |
 | `Plan.md` | 2a1a40738e | dropped | 29.28 | The next steps of December; `progress.md` has those of today |
-| `Plan.md` | ea3de64922 | open | 29.26 | Waits for 29.26 or a person: the design of printing (Phase 15, deferred by the human on 2026-11-28) and the later work on signatures stand in no document of today |
 | `Plan.md` | 5becb8b524 | resolved | 29.26 | §4, "What each word means" |
 | `Plan.md` | 6e30db3601 95125fce0d | resolved | 29.26 | §4, S1 and S3; S3 also names the image work and the three classes of limit, and says "bounds on returned bytes, model steps and budget debits" where the old text said that every operation is bounded |
 | `Plan.md` | 80975f2f1c 9fdb6449a3 | resolved | 29.26 | §7, items 2, 5, 6 and 7 |
 | `Plan.md` | e4708bf91a | resolved | 29.26 | §4, S5; it also says that XFDF files are still parsed in the GUI process |
 | `Plan.md` | e7fced9296 | superseded | 29.28 | The text of Phase 13: the section "Phase 29" of Plan.md, which holds it shortened and M29 in place of M13. The plan of Phase 14 (signatures) is out of scope (D31); the same text stands in Plan.md of the branch `phase-14-signature-verification` (PR #31), compared on 2026-12-24 |
+| `Plan.md` | ea3de64922 | superseded | 29.28 | The decision on printing and its rule (print pixels, never the input file) are in the Decisions of the ledger; Plan.md is not changed without the human; later signature work belongs to the branch of Phase 14 |
 | `README.md` | 36f0d4a5e5 | resolved | 29.26 | The item "Hardening II (Phase 29, in progress)", written for what this phase does |
 | `README.md` | 34ab7ace37 | superseded | 29.26 | The status of December; the roadmap list of today marks Phase 29 as in progress |
 | `README.md` | 333b2d1953 | superseded | J.1 | The item "Security by construction": an argument, no theorem; the guard enforces its rules |
@@ -347,8 +347,8 @@ open again, and then record the rest:
 | `c/worker_sandbox.c` | 42378bbadc | dropped | 29.15 | Braces only |
 | `c/worker_sandbox.c` | 25308287ff | resolved | 29.3 | The include before `lean.h` |
 | `c/worker_sandbox.c` | 1fcc1844e0 875484f4a8 13c99038f4 b66fe0c1f1 | superseded | 29.15 | No hook in the shipped file: `sanitize.sh` compiles it with two functions renamed and `sanitize-hooks.c` logs the stack |
-| `docs/api.md` | 9349b96862 | open | 29.28 | Judged against `412bcc6`: true, and in no document: `Core.Doc.Nav.pageLabel` builds the whole label table at every call, so many pages should be labelled through `pageInfo`, which keeps an index |
 | `docs/api.md` | a8d8261543 2230ef1437 | resolved | 29.26 | The sentence before the table ("except where the row says otherwise") and the row S2/S3; time and the missing deadline are in it and in "Limits and costs". The argument for S1 is in `safety.md` §2.2 alone |
+| `docs/api.md` | 9349b96862 | resolved | 29.28 | The row on `pageInfo` says it |
 | `docs/comparison.md` | 4097a5da5c | resolved | 29.26 | The legend has "enforced" and "measured" |
 | `docs/comparison.md` | 82c2d88bd9 | resolved | 29.26 | "Honest gaps": the same five points, and the pages drawn partly |
 | `docs/comparison.md` | aa15d8b13d | resolved | 29.26 | The row on the trusted base names the runtime, our C and the OS sandbox; the second check by lean4lean is in `safety.md` §5 |
@@ -365,11 +365,9 @@ open again, and then record the rest:
 | `docs/safedocs-comparison.md` | ad412a3d89 | resolved | 29.26 | The row says 0.9949 (M6, target 0.98) |
 | `docs/safedocs-comparison.md` | c2dcd393a3 | resolved | 29.26 | The row on resource bounds: counted work, two work allowances, time measured and not proven |
 | `docs/safedocs-comparison.md` | ec011b0fad | superseded | 29.26 | Status lines of December; the header of today points to `safety.md` for the phases |
-| `docs/safety-assessment.md` | 3357e3b4f3 | open | 29.28 | NOT IN THE TREE and no reason recorded: the independent assessment of 2026-11-23 at `1c7927a`, added to the branch in 3263d4e. No protection; its findings became Phase 12. A person decides whether it goes to the archive |
+| `docs/safety-assessment.md` | 3357e3b4f3 | resolved | 29.28 | Kept as a historical record in `SRC/DOC/safety-assessment.md` with a note at its head |
+| `docs/safety-assessment.md` | * | resolved | 29.28 | Kept as a historical record in `SRC/DOC/safety-assessment.md` with a note at its head |
 | `docs/safety.md` | 04b9ea4024 | dropped | 29.13 | `capscan.lean` stays a file of its own (D31 (5)), so the row names it |
-| `docs/safety.md` | 758e08b40d | open | 29.28 | Judged against `412bcc6`: one sentence is in no document: a document's first call may decode its object streams twice, once for the table the document keeps and once for the window of the call, so up to twice the budget. The rest is in "Known limits" and §2.2, in the ledger (13.57, 13.58, 13.66, 13.c6) and in `string-payloads.md`; its times are of the old branch |
-| `docs/safety.md` | 7ba68fa5c7 | open | 29.28 | Judged against `412bcc6`: §2.5 still says "(§7)", a section that `safety.md` does not have; it is Plan.md §7 |
-| `docs/safety.md` | a35912d026 | open | 29.28 | Judged against `412bcc6`: §5, gap 1 names only the theorem for unencrypted files without compressed entries; `c4_enc`, `c4_comp_eq`, `c4_enc_comp` (encrypted files, compressed entries, both) and `c4_bytes` (hypotheses on the bytes) are proved, and no document says so |
 | `docs/safety.md` | 021f882bc1 | resolved | 29.26 | §5, item 11: generated files added, none a real sample |
 | `docs/safety.md` | 050073ddd5 | resolved | 29.26 | §5, item 0b |
 | `docs/safety.md` | 2bdddf6cba | resolved | 29.26 | §5, item 0c, "Status (Phase 29)"; the budgets of object streams and of the repair scan are in §2.2 |
@@ -387,6 +385,9 @@ open again, and then record the rest:
 | `docs/safety.md` | d40aa59ff7 | resolved | 29.26 | "Words used below", and the revision note of 2026-12-24 |
 | `docs/safety.md` | eacf78fe8c | resolved | 29.26 | §5, item 7 says what a sandbox of the GUI would contain; that it is not there, §2.4 and "Known limits" |
 | `docs/safety.md` | f190802f5c | resolved | 29.26 | Sanitizers and hardening flags in §2.2, "Our C"; no audit yet in §4, "Process" |
+| `docs/safety.md` | 758e08b40d | resolved | 29.28 | Section 2.2 says which object stream is decoded twice (`Doc.containerDec`) |
+| `docs/safety.md` | 7ba68fa5c7 | resolved | 29.28 | Section 2.5 names Plan.md |
+| `docs/safety.md` | a35912d026 | resolved | 29.28 | Section 5, gap 1 names `c4_enc`, `c4_comp_eq`, `c4_enc_comp` and `c4_bytes` |
 | `docs/safety.md` | 96e27f6f9d | superseded | 12.1 | §5, item 0a has the status of 12.1 |
 | `docs/safety.md` | 0c4fcf231d | superseded | 12.4 | §4 says that each save gets a fresh seed from the OS and what a library caller without a seed gets; the refusal of a short seed is in `viewer.md`, RC4 in `crypto-review.md` |
 | `docs/safety.md` | 134234ba05 | superseded | 12.4 | §5, item 0d; the seed is in §4, `/DocMDP` and RC4 in `crypto-review.md` |
@@ -455,10 +456,10 @@ open again, and then record the rest:
 | `macos/tests/run_view.sh` | 36b3114106 b2146bcf9d 5e5cc912ba | superseded | 29.15 | The step `glue` of `sanitize.sh` builds and runs the C programs with the sanitizers; these scripts have no such mode |
 | `progress.md` | 6e0a8abd5e 741dfb276b | dropped | 29.27 | The old Log is not copied (row 29.27) |
 | `progress.md` | e6c4dc0291 e5d41d7f76 | dropped | 29.27 | The wave pointer and the branches of the old ledger |
-| `progress.md` | a05d5be6d9 06eb873350 | open | 29.28 | Waits for a person: the rows and decisions on Phases 14 and 15 (signatures, printing); Decisions says that they were left out and need entries of their own if they should not be lost |
 | `progress.md` | 0b0880f9c2 | resolved | 29.1 | Both questions are in Blocked |
 | `progress.md` | 21aa2c1e87 | resolved | 29.27 | All 88 rows are in `progress-archive.md`; the table of Phase 14 is out of scope (D31) and lives on its own branch |
 | `progress.md` | 7c762d7568 2cdfdeeb84 eccaa6db21 | resolved | 29.27 | The decisions and gotchas, shortened, with the names of today |
+| `progress.md` | a05d5be6d9 06eb873350 | superseded | 29.28 | The two decisions are in the Decisions of the ledger; the rows of Phase 14 are on its own branch, those of printing were deferred by the human and stay in the history of the old branch |
 | `scripts/assert-abort-probe.c` | 88ad086d45 | resolved | 29.3 | The same probe |
 | `scripts/assert-abort-test.sh` | d66990fd97 | resolved | 29.3 | Scan, glue, abort, control and worker; the control must continue, and every object of the build is scanned |
 | `scripts/assert-stdin-check.py` | c9a978a90f | resolved | 29.3 | The same helper |
