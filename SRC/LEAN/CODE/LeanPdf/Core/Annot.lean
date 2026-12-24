@@ -354,6 +354,8 @@ structure OCDesc where
   catalog's `/AcroForm /DA` (empty when absent or not a string), the default appearance of a
   FreeText without an inheritable `/DA` (`pdf_annot_default_appearance`). -/
   acroDA : List UInt8 := []
+  /-- The indexes of `state`, built when an annotation first asks (task 29.23). -/
+  index : Thunk state.Index := Thunk.mk fun _ => .of state
 
 /-- The object number and generation of a reference. -/
 def refKey : PdfObject → Option (Nat × Nat)
@@ -382,8 +384,19 @@ def readOC {σ : Type} (src : Source σ) (s : σ) (cat : Dict) (limits : Limits 
 def ocHidden {σ : Type} (src : Source σ) (desc : OCDesc) (fuel : Nat) (o : PdfObject) (s : σ) :
     Bool × σ :=
   if desc.state.known.isEmpty then (false, s) else
-  let r := Doc.OptionalContent.visible (Run.resolve src) desc.state fuel false s o
+  let r := Doc.OptionalContent.visible (Run.resolve src) desc.index.get.known.has desc.index.get.isOn
+    fuel false s o
   (!r.1, r.2)
+
+/-- **`ocHidden` asks the state itself**: the indexes change no answer. -/
+theorem ocHidden_eq {σ : Type} (src : Source σ) (desc : OCDesc) (fuel : Nat) (o : PdfObject) (s : σ) :
+    ocHidden src desc fuel o s =
+      if desc.state.known.isEmpty then (false, s) else
+      let r := Doc.OptionalContent.visible (Run.resolve src) desc.state.known.contains
+        desc.state.isOn fuel false s o
+      (!r.1, r.2) := by
+  simp only [ocHidden, Doc.OptionalContent.KeySet.has_eq_fun,
+    Doc.OptionalContent.State.Index.isOn_eq]
 
 /-- A normalised rectangle from four numbers. -/
 def rectOf (o : PdfObject) : Option RBox :=
@@ -2589,7 +2602,7 @@ def docAnnots (limits : Limits) (doc : Doc.Doc) (page : Doc.Page) (pageFonts : T
   let (pd, b) := Run.dictOf src budget (.ref page.num page.gen)
   let (oc, b) := readOC src b doc.catalog limits
   let oc := match ocs with
-    | some st => { oc with state := st }
+    | some st => { state := st, acroDA := oc.acroDA }
     | none => oc
   pageAnnots limits src b pd (page.resources.getD []) pageFonts bud oc page.rotate
 

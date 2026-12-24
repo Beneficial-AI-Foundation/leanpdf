@@ -349,13 +349,38 @@ structure Entry where
   /-- What clicking it does. -/
   action : Action
 
-/-- Clamp each depth to one more than the previous entry's (the first entry to 0), so that
-every entry of depth `d > 0` has a parent at depth `d - 1` right before it in the tree. -/
+/-- Deepest nesting the outline panel shows (task 29.23, as `Sidebar.layerFuel` for the layers);
+entries below are shown at this depth. The Tk viewer tags each line with all its ancestors, so an
+outline in which every item is the child of the one before took quadratic time and memory. -/
+def maxOutlineDepth : Nat := 64
+
+/-- Clamp each depth to one more than the previous entry's (the first entry to 0) and to
+`maxOutlineDepth`, so that every entry of depth `d > 0` has a parent at depth `d - 1` right before
+it in the tree. -/
 def clampDepths : Nat → List Entry → List Entry
   | _, [] => []
   | lim, e :: es =>
     let d := min e.depth lim
-    { e with depth := d } :: clampDepths (d + 1) es
+    { e with depth := d } :: clampDepths (min (d + 1) maxOutlineDepth) es
+
+/-- `clampDepths` without the bound `maxOutlineDepth`. -/
+def clampDepthsSpec : Nat → List Entry → List Entry
+  | _, [] => []
+  | lim, e :: es =>
+    let d := min e.depth lim
+    { e with depth := d } :: clampDepthsSpec (d + 1) es
+
+/-- **The bound changes nothing for an outline that is not nested deeper.** -/
+theorem clampDepths_eq_spec (lim : Nat) (es : List Entry)
+    (h : ∀ e ∈ es, e.depth ≤ maxOutlineDepth) :
+    clampDepths (min lim maxOutlineDepth) es = clampDepthsSpec lim es := by
+  induction es generalizing lim with
+  | nil => rfl
+  | cons e es ih =>
+    have he := h e (by simp)
+    have hm : min e.depth (min lim maxOutlineDepth) = min e.depth lim := by omega
+    simp only [clampDepths, clampDepthsSpec, hm]
+    rw [ih _ fun x hx => h x (by simp [hx])]
 
 /-- **The outline entries** of a document (`Nav.outline`, preorder), with `/URI` addresses of
 items whose action is a URI. -/
@@ -376,14 +401,25 @@ def parents (es : List Entry) : List (Option Nat) :=
 
 #guard parents ([0, 1, 2, 1, 0, 1].map fun d => ⟨"", d, false, .none⟩) ==
   [none, some 0, some 1, some 0, none, some 4]
+#guard ((clampDepths 0 ((List.range 100).map fun d => ⟨"", d, false, .none⟩)).map (·.depth)) ==
+  List.range 65 ++ List.replicate 35 64
 #guard (clampDepths 0 ([3, 5, 1].map fun d => ⟨"", d, false, .none⟩)).map (·.depth) == [0, 1, 1]
 
 /-! ## Page labels -/
 
-/-- The labels of all pages as display text (`Nav.labelTable`, one tree walk). -/
-def labels (doc : Doc) (limits : Limits) : Array String :=
+/-- The labels of all pages, with a search of all label ranges per page (`labels_eq_spec`). -/
+def labelsSpec (doc : Doc) (limits : Limits) : Array String :=
   let t := Doc.Nav.labelTable doc limits
   (Array.range doc.pages.size).map fun i => textString (t.label i)
+
+/-- The labels of all pages as display text (`Nav.pageLabels`: one tree walk, one sweep). -/
+def labels (doc : Doc) (limits : Limits) : Array String :=
+  ((Doc.Nav.pageLabels doc limits).map textString).toArray
+
+/-- **`labels` are the labels the table gives each page.** -/
+theorem labels_eq_spec (doc : Doc) (limits : Limits) : labels doc limits = labelsSpec doc limits := by
+  apply Array.ext'
+  simp [labels, labelsSpec, Doc.Nav.pageLabels_eq, Function.comp_def]
 
 /-- The page as shown in the title and status line: `page L (k/n)`, or `page k/n` when the
 label is the page number `k`; `no pages` for a document without pages (not `page 1/0`). -/
