@@ -24,15 +24,15 @@ parser, the content interpreter, the decoders, the font parsers, the repair path
 worker protocol and the writer deterministically in CI; OSS-Fuzz adds coverage guidance, scale
 (continuous, many cores), sanitizers on the C side, and triage.
 
-## In-tree targets (tasks 0.6, 13.6, 13.7, 29.16)
+## In-tree targets (tasks 0.6, 13.6, 13.7, 29.16, 29.22)
 
 `SRC/TOOLS/fuzz.sh` runs every target registered in `SRC/LEAN/TEST/Tests/Fuzz/Main.lean`, each in a process of
-its own, in two profiles: **smoke** (short inputs, 2,000 iterations per target, 500 for `content` and
-`writer`, seed 20260101) and **long** (each target's long inputs, about 4 MiB, seed 20260128, 240 s for
+its own, in two profiles: **smoke** (short inputs, 2,000 iterations per target, 1,000 for `images`, 500 for
+`content` and `writer`, seed 20260101) and **long** (each target's long inputs, about 4 MiB, seed 20260128, 240 s for
 `parser` and 45 s for every other target). `--jobs N` runs N targets side by side. Seeds come from
 `SRC/TEST/golden` and `SRC/TEST/adversarial` and the directories named below.
 
-Every call has a **linear budget**: a fixed part (1,000 ms; `content` and `filters` 4,000 ms) plus a rate
+Every call has a **linear budget**: a fixed part (1,000 ms; `content` and `filters` 4,000 ms; `images` 5,000 ms) plus a rate
 per KiB of the case's size. The clock is processor time, and a machine slower than 1.5 times the one
 the shares below were measured on gets proportionally more, by a reference computation (module doc of
 `Main.lean`). A call over its budget, one abandoned after twice its budget, a property violation, or
@@ -45,14 +45,16 @@ one case (`--iteration`). Findings are in [`SRC/TEST/fuzz-findings/`](../TEST/fu
 | `content` | `interpBytes`; `runBytes` (no document); `runBytes` and `Text.extractPage` on a host page | — | 1,500 ×3 / 6,000 | 18 % | 469 / 2,048 |
 | `filters` | Flate (strict, lenient), LZW, ASCIIHex, ASCII85, RunLength, predictors, chains; CCITT, DCT, JPX | an unmutated encoding decodes to the encoded data | 3,000 ×7 / 6,000 ×4 | 15 % | 684 / 3,072 |
 | `fonts` | TrueType with every outline; CFF; Type 1; CMap | — | 1,000 / 2,000 / 2,000 / 3,000 | 6 % | 819 / 3,072 |
+| `images` | a page with one JPEG, fax, JPEG 2000 or JBIG2 image: `renderPagePartial` twice; the prepared page and its tiles; the decoder alone, with its whole work allowance and with less | two renders are equal; a complete page equals its tiles; a refused image stops the page; the page is charged what the decoder took, and a decoder never reports more units than it was given; the samples have the image's size and do not depend on the allowance | 2,000 ×2 / 3,000 | 55 % | 549 / 1,100 |
 | `repair` | `Repair.repair`; `Open.repairOpen`; `Api.openBytes` | a repaired entry points at its own object header | 3,000 ×3 | 3 % | 256 / 1,024 |
 | `worker` | `decodeBody`, `decodeFrame`, `decodeStream` of responses; `decodeBody` of requests | a decoded message is valid, and its encoding decodes to it | 1,000 ×4 | 36 % | 188 / 1,024 |
 | `writer` | `writeMarks`; `Save.build`, three times | the output extends the original, reopens strictly, and every mark reads back | 20,000 / 40,000 | 28 % | 671 / 2,048 |
 | `xfdf` | the XML reader; `readXfdf`; import, export, import | importing an export adds nothing | 1,000 / 3,000 / 6,000 | 21 % | 232 / 1,024 |
 
-The size of a case is that of its input, except `filters` (input plus encoded data) and `writer` (host
+The size of a case is that of its input, except `filters` (input plus encoded data), `images` (the
+file, and a byte for each four declared pixels) and `writer` (host
 document plus 64 bytes per mark, 16 per point, and the texts). Extra seed directories: `filters`
-`SRC/TEST/fixtures-type3`, `SRC/TEST/images`; `fonts` `SRC/TEST/fonts`, `SRC/TEST/fixtures-subst`; `repair` and
+`SRC/TEST/fixtures-type3`, `SRC/TEST/images`; `images` the same two; `fonts` `SRC/TEST/fonts`, `SRC/TEST/fixtures-subst`; `repair` and
 `writer` `SRC/TEST/fixtures-write`; `xfdf` `SRC/TEST/xfdf`; `parser` `SRC/TEST/corpus` when present; `worker`
 none.
 
@@ -86,6 +88,36 @@ That the profile finds what it was made for: on the commit before phase 29 (`6e7
 `parser` target, the seed above fails at iteration 4 (200,000 dictionary keys, 13.2), and the recipes
 `path-lines`, `path-curves` and `path-rects` (13.1) and `dict-keys`, `dict-keys-content`,
 `dict-keys-indirect` and `dict-keys-file` (13.2) each fail within their first three iterations.
+
+### The image target (task 29.22)
+
+`images` runs with small limits (2^22 pixels and 2^26 units of image work, about 0.7 s), so that a
+hostile image spends its whole allowance quickly; the fixed part of the budget covers that. Recorded
+runs (2026-12-24, the same machine, load 3 to 6), no failure on the tip:
+
+| Profile | Iterations | Seed | Time | Bytes | Input hash |
+|---|---:|---|---:|---:|---|
+| smoke | 1,000 | 20260101 | 15.9 s | 5.1 MB | `35ca376fc35441dc` |
+| long | 103 | 20260128 | 45.5 s | 65.6 MB | `a647706fddb56db4` |
+
+Longer runs: 36,623 short cases with the seeds 101 to 103 and 1,122 long ones with 201 and 202, 300 s each,
+no failure (while the budgets were still 4,000 ms and 6,000 µs/KiB; the memory figure of the table is from
+these). The seven new hostile files change the inputs of the targets that draw from
+`SRC/TEST/adversarial`, so their hashes in the table above hold for the commit of 29.16; all nine targets
+passed both profiles with the new files.
+
+What writing the target and its hostile files found, all in the bounds of our JBIG2 adapter and fixed with
+them (`SRC/TEST/adversarial/README.md`, the `jbig2-*` files of 29.22): time quadratic in the number of kept segments (42 s for a file of 600 KB), and
+code tables and passed-on symbols that were kept and not counted (4.7 GB from 331 KB, 2.1 GB from 4 KB).
+The shapes are its recipes `jbig2-segments`, `jbig2-tables` and `jbig2-doubling`; at the small limits of
+the target the old code stays within budget and ceiling, so the adversarial suite, at the default limits, is
+what fails on it. The target itself fails when a region is not charged, when the page is not charged for a
+fax, or when a decoder returns a byte too many (tried); it did not notice a fax whose rows, but not its codes,
+were free.
+
+Still open: a JBIG2 region with arithmetic coding costs about 30 µs before its first pixel, and is charged
+11 µs, so a page of many regions of one pixel takes 48 s before its allowance ends it, not 21 s.
+
 ## What to fuzz
 
 All targets take one byte buffer, so libFuzzer's `LLVMFuzzerTestOneInput(data, size)` maps
@@ -97,7 +129,9 @@ onto them directly. In order of value:
 | `fuzz_render` | `openBytes` + `Api.renderPage` on page 0 at zoom 1/4 | content streams, fonts, images, shading; the slowest, largest surface |
 | `fuzz_text` | `openBytes` + `Api.pageText` on the first pages | text layout, ToUnicode / CMap chains |
 | `fuzz_lex` | `Core.Lex.lexAll`, `parseObjectAt` | cheap, high exec/s; finds runtime issues fast |
-| `fuzz_filters` | the `SRC/LEAN/CODE/LeanPdf/Core/Filter/` decoders (Flate, LZW, ASCII hex/85, RunLength, predictors) and the `Quarantine/` image decoders (CCITT, DCT) on raw bytes, with a 1-byte selector prefix | structure-free, very high exec/s |
+| `fuzz_filters` | the `SRC/LEAN/CODE/LeanPdf/Core/Filter/` decoders (Flate, LZW, ASCII hex/85, RunLength, predictors) and the `Quarantine/` image decoders (CCITT, DCT, JPX, JBIG2) on raw bytes, with a 1-byte selector prefix | structure-free, very high exec/s |
+| `fuzz_jpx` | `Quarantine.JPX.decode` with small `Limits`; width and height from the `SIZ` marker of the input, so that the size check passes | the pinned `jpeg2000` package: marker segments, tile-parts, packet headers, both wavelets. Seeds: the streams of `SRC/TEST/golden/jpx` and of the generated `jpx-*.pdf` |
+| `fuzz_jbig2` | `Quarantine.JBIG2.decode` with small `Limits`; a 2-byte length prefix splits the input into globals and page data, width and height from the page information segment | the pinned `jbig2` package: the segment graph, symbol dictionaries, text, halftone and refinement regions; the class of CVE-2021-30860. Seeds: the generated `jbig2-*.pdf` |
 | `fuzz_xfdf` | the XFDF parser (`LeanPdf.Shell.App.Xfdf.parse`) | the only non-PDF input format |
 | `fuzz_capi` | `leanpdf_open_bytes` + `leanpdf_render` through `SRC/NATIVE/macos/leanpdf_core.h` | exercises the hand-written C marshalling under ASan/UBSan |
 
@@ -150,7 +184,7 @@ lake build fuzzEntry                      # -> .lake/build/lib/libleanpdffuzz.a
 prefix="$(lean --print-prefix)"
 
 # The harnesses with OSS-Fuzz's compiler and flags (sanitizers, coverage).
-for t in open render text lex filters xfdf; do
+for t in open render text lex filters jpx jbig2 xfdf; do
   $CC $CFLAGS -I "$prefix/include" -c "fuzz/fuzz_$t.c" -o "$WORK/fuzz_$t.o"
   $CXX $CXXFLAGS "$WORK/fuzz_$t.o" .lake/build/lib/libleanpdffuzz.a \
     -L "$prefix/lib/lean" -lInit -lStd -lleanrt -lleancpp -lgmp -luv -lpthread -ldl \

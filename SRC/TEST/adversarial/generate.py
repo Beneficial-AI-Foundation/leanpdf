@@ -1553,6 +1553,168 @@ def jpx_tint():
                        content=b"q 612 0 0 792 0 0 cm /I0 Do Q\n")
 
 
+# The images of task 29.22: what the decoders' files above leave out. Every JBIG2 image is 64 x 64.
+
+JB2_BITS = "/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter [/FlateDecode /JBIG2Decode]"
+
+
+def jb2_referring(number, kind, payload, refs=()):
+    """A JBIG2 segment of page 1 that refers to `refs` and keeps everything (T.88 7.2.4, 7.2.5)."""
+    n = len(refs)
+    head = (bytes([n << 5 | 31]) if n <= 4
+            else struct.pack(">I", 7 << 29 | n) + b"\xff" * ((n + 8) // 8))
+    width = 1 if number <= 256 else 2 if number <= 65536 else 4
+    return (struct.pack(">IB", number, kind) + head
+            + b"".join(r.to_bytes(width, "big") for r in refs) + b"\x01"
+            + struct.pack(">I", len(payload)) + payload)
+
+
+def bits_of(s):
+    s += "0" * (-len(s) % 8)
+    return int(s, 2).to_bytes(len(s) // 8, "big")
+
+
+def jb2_number(v):
+    """`v` in the standard Huffman table B.1."""
+    if v < 16:
+        return "0" + format(v, "04b")
+    if v < 272:
+        return "10" + format(v - 16, "08b")
+    if v < 65808:
+        return "110" + format(v - 272, "016b")
+    return "111" + format(v - 65808, "032b")
+
+
+def jb2_symbol(number):
+    """A Huffman symbol dictionary with one white symbol of one pixel."""
+    return jb2_referring(number, 0, struct.pack(">HII", 1, 1, 1)
+                         + bits_of("0" + "10" + "111111" + jb2_number(1)) + b"\xff"
+                         + bits_of(jb2_number(0) + jb2_number(1)))
+
+
+def jb2_pass_on(number, refs, count):
+    """A dictionary without symbols of its own that exports the `count` symbols of `refs`."""
+    return jb2_referring(number, 0, struct.pack(">HII", 1, count, 0)
+                         + bits_of(jb2_number(0) + jb2_number(count)), refs)
+
+
+def jb2_doubling(times):
+    """A page, a symbol (segment 2), and `times` dictionaries that each name the one before twice:
+    segment `2 + times` exports `2 ** times` symbols."""
+    return (jb2_page(64, 64) + jb2_symbol(2)
+            + b"".join(jb2_pass_on(3 + k, [2 + k] * 2, 2 << k) for k in range(times)))
+
+
+JBIG2_DOUBLINGS = 18
+JBIG2_PASSED_ON = 900
+
+
+def jbig2_symbol_chain(count=JBIG2_PASSED_ON):
+    # 18 dictionaries double one symbol to 2^18, the most a dictionary may export; 900 more pass them
+    # all on. Each keeps 2 MiB of references, which the decoder's limit on retained bytes counts as a
+    # byte a symbol: 2.1 GB from 4 KB with 1,100 of them (29.22).
+    top = 2 + JBIG2_DOUBLINGS
+    data = jb2_doubling(JBIG2_DOUBLINGS) + b"".join(
+        jb2_pass_on(top + 1 + k, [top], 1 << JBIG2_DOUBLINGS) for k in range(count))
+    return codec_page(64, 64, "JBIG2Decode", data, 28, "/ColorSpace /DeviceGray /BitsPerComponent 1")
+
+
+def jbig2_symbol_cycle():
+    # A dictionary that refers to itself, and two that refer to each other: a segment may only refer
+    # to earlier ones (T.88 7.2.5), so a decoder that follows references needs no visited set.
+    size = "/Width 64 /Height 64 " + JB2_BITS
+    page = jb2_page(64, 64)
+    return images_page([(size, page + jb2_pass_on(2, [2], 1), 1),
+                        (size, page + jb2_pass_on(2, [3], 1) + jb2_pass_on(3, [2], 1), 1)])
+
+
+JBIG2_SEGMENTS = 100000
+
+
+def jbig2_segments(count=JBIG2_SEGMENTS):
+    # 100,000 empty dictionaries that are all kept. Our adapter held the decoder's state across a step,
+    # so the table of kept results was copied for each of them: 10 s, and 42 s for twice as many (29.22).
+    empty = struct.pack(">HII", 1, 0, 0) + bits_of(jb2_number(0))
+    return codec_page(64, 64, "JBIG2Decode", jb2_page(64, 64) + b"".join(
+        jb2_referring(2 + k, 0, empty) for k in range(count)), 22,
+                      "/ColorSpace /DeviceGray /BitsPerComponent 1")
+
+
+JBIG2_TABLES = 110000
+
+
+def jbig2_tables(count=JBIG2_TABLES):
+    # 110,000 code tables of one line whose code has 12 bits: 23 bytes a segment, and a lookup table
+    # of 4,096 entries that is kept and that no limit of the decoder counts: 4.7 GB (29.22).
+    table = b"\x36" + struct.pack(">II", 0, 1) + b"\xc0\x12\x00"
+    return codec_page(64, 64, "JBIG2Decode", jb2_page(64, 64) + b"".join(
+        jb2_referring(2 + k, 53, table) for k in range(count)), 23,
+                      "/ColorSpace /DeviceGray /BitsPerComponent 1")
+
+
+def jbig2_count_overflow():
+    # The class of CVE-2021-30860: sizes that segments declare, added or multiplied in 32 bits, wrap to
+    # a small number, and the buffer of that size is too small. Written from the public description of
+    # the class; there is nothing here but the declared numbers. Four images: a text region whose
+    # referred dictionaries hold 16,385 * 2^18 = 2^32 + 2^18 symbols; the same with 4,096 references,
+    # the most our decoder reads (2^30 symbols), so that it comes to the sum; a dictionary with
+    # one symbol passed on and 2^32 - 1 new ones; a region of 65536 x 65536 pixels.
+    size = "/Width 64 /Height 64 " + JB2_BITS
+    top = 2 + JBIG2_DOUBLINGS
+    region = struct.pack(">IIIIB", 64, 64, 0, 0, 0)
+    text = region + struct.pack(">HHI", 0x11, 0, 1) + b"\0" * 32
+    at = bytes([3, 0xFF, 0xFD, 0xFF, 2, 0xFE, 0xFE, 0xFE])
+    many = jb2_doubling(JBIG2_DOUBLINGS)
+    return images_page([
+        (size, many + jb2_referring(top + 1, 6, text, [top] * 16385), 1),
+        (size, many + jb2_referring(top + 1, 6, text, [top] * 4096), 1),
+        (size, jb2_page(64, 64) + jb2_symbol(2)
+         + jb2_referring(3, 0, struct.pack(">HII", 1, 0xFFFFFFFF, 0xFFFFFFFF) + b"\0" * 32, [2]), 1),
+        (size, jb2_page(64, 64) + jb2_segment(
+            2, 38, struct.pack(">IIIIBB", 65536, 65536, 0, 0, 0, 0) + at + b"\0\0"), 1)])
+
+
+JPX_TILE_PARTS = 255
+
+
+def jpx_tile_parts(parts=JPX_TILE_PARTS):
+    # 256 tiles in 255 tile-parts each, the most there can be, in turns: the first parts of all
+    # tiles, then the second ones. Only the last part of a tile has a packet.
+    seg = lambda m, b: b"\xff%c%s%s" % (m, struct.pack(">H", len(b) + 2), b)
+    head = (b"\xff\x4f" + seg(0x51, struct.pack(">HIIIIIIIIH", 0, 256, 256, 0, 0, 16, 16, 0, 0, 1)
+                              + bytes([7, 1, 1]))
+            + seg(0x52, struct.pack(">BBHBBBBBB", 0, 0, 1, 0, 0, 4, 4, 0, 1))
+            + seg(0x5C, bytes([1 << 5, 8 << 3])))
+    body = b"".join(seg(0x90, struct.pack(">HIBB", t, 14 + len(b), p, parts)) + b"\xff\x93" + b
+                    for p in range(parts) for b in [b"\0" if p == parts - 1 else b""]
+                    for t in range(256))
+    return codec_page(256, 256, "JPXDecode", head + body + b"\xff\xd9", 14, "/ColorSpace /DeviceGray")
+
+
+def images_truncated():
+    # One image for each decoder, its data cut in the middle: inside the scan of a JPEG, a row of a
+    # fax, a packet of a JPEG 2000 and a region of a JBIG2 image.
+    n = 4096
+    jpeg = jpeg_gray(n, False, jpeg_scan(0, 63, 0) + b"\0" * (n * n // 256))
+    fax = b"\xaa" * (1 << 16)
+    grids = [[(1, 1)]] + [[(1 << k, 1 << k)] * 3 for k in range(3)]
+    jpx = j2k(512, 512, 512, [(1, 1)], 3, 1, 1, 28, b"".join(j2k_packet(g, 40) for g in grids))
+    at = bytes([3, 0xFF, 0xFD, 0xFF, 2, 0xFE, 0xFE, 0xFE])
+    jbig2 = jb2_page(n, n) + jb2_segment(
+        2, 38, struct.pack(">IIIIBB", n, n, 0, 0, 0, 0) + at + b"\x55" * 4096)
+    size = "/Width %d /Height %d /ColorSpace /DeviceGray " % (n, n)
+    half = lambda data: data[:len(data) // 2]
+    return images_page([
+        (size + "/BitsPerComponent 8 /Filter [/FlateDecode /DCTDecode]", half(jpeg), 1),
+        (size + "/BitsPerComponent 1 /Filter [/FlateDecode /CCITTFaxDecode] "
+                "/DecodeParms [null << /K -1 /Columns %d >>]" % n, half(fax), 1),
+        ("/Width 512 /Height 512 /ColorSpace /DeviceGray /Filter [/FlateDecode /JPXDecode]",
+         half(jpx), 1),
+        (size + "/BitsPerComponent 1 /Filter [/FlateDecode /JBIG2Decode]", half(jbig2), 1)],
+                       content=b"".join(b"q 100 0 0 100 %d 100 cm /I%d Do Q\n" % (10 + 120 * k, k)
+                                        for k in range(4)))
+
+
 # Files with no cross-reference data (repair path only): `--check` verifies that instead.
 REPAIR_ONLY = {"objstm-n-overflow.pdf", "objstm-dup-claim.pdf", "objstm-nested.pdf",
                "objstm-huge-n.pdf"}
@@ -1627,6 +1789,13 @@ LONG_FILES = {
     "jpeg-zero-runs.pdf": jpeg_zero_runs,
     "jpx-blocks.pdf": jpx_blocks,
     "jpx-tint.pdf": jpx_tint,
+    "jbig2-symbol-chain.pdf": jbig2_symbol_chain,
+    "jbig2-symbol-cycle.pdf": jbig2_symbol_cycle,
+    "jbig2-segments.pdf": jbig2_segments,
+    "jbig2-tables.pdf": jbig2_tables,
+    "jbig2-count-overflow.pdf": jbig2_count_overflow,
+    "jpx-tile-parts.pdf": jpx_tile_parts,
+    "images-truncated.pdf": images_truncated,
 }
 FILES.update(LONG_FILES)
 
@@ -1643,7 +1812,13 @@ ef5f4cace487b6400ff6dc27be6c3dc5d0407c2cab9345925543fe2012f892c6  426538  flat-o
 e7c184941a0dd9325b50c3a7a6c306ed75ad916ce73df6ed28855dcbf68d08ec  1614  full-fills.pdf
 3cbeba8907df99518040e64d02c3075ec9272ac927bdc247947e97b01d2d897f  66088  image-tiling.pdf
 0c575a705d8c85ee661415eab5ddbbe78bd127f7522a701befb7366f5ac11c65  260217  images-maximal.pdf
+58ed0d9188c6d6a9755627e5ca24739f9314e85888c1b9b76339e9ae009d2aaf  1770  images-truncated.pdf
+af198d2844732eb29194b72efbc438098f652656e66d347661f597a8d1b17787  2080  jbig2-count-overflow.pdf
 af40befad3383a1acbb1624d0d472fad89d41f61623c12fd3c7fc787b1d9d2b1  3368  jbig2-regions.pdf
+984d1d30ede0678c5f4b47dd0259cd72795e57375265c5268da9e6387afd126a  300897  jbig2-segments.pdf
+386a05e63efd3d3af2f2c439a636951bb65e184fe3d35658786e9e7d98b1e895  3232  jbig2-symbol-chain.pdf
+ca5db58ca512900723b44844e4e65bea6b38b0e93ddca88fe57df7df0bd8b2eb  1072  jbig2-symbol-cycle.pdf
+59b9884092c582daa6e07553b967afb2803f223db6a80415ad9e34430afed38e  330898  jbig2-tables.pdf
 465c5db6acbec8cf8a5daae72afa636a7b677de1dd35f0a4bfc30781447abbd4  860  jpeg-empty-progressive.pdf
 549e64246cc420f7c7000ea9a7a2b23d3e9d1e04ec28181da14cc58b873ac7e3  850  jpeg-empty-scans.pdf
 bd86e1cd77de2eadfc15cadb1cecb183607d93eb00bb293a28dd09aeea5b2722  879  jpeg-eob-runs.pdf
@@ -1653,6 +1828,7 @@ c93509fd8d8255c9824b4567d8faab2a879b4b0cbbe6c9b4499a2e668d13e396  64056  jpeg-ze
 d74c9ee3b2e93aecaefc03ac327c5fc3f6e112ea94f3771a3058d217d97a4908  17640  jpx-blocks.pdf
 839cf13a4e60a887c5f81937ae7e56ac5993af1612aec43199b6ea6af274f307  811  jpx-exact.pdf
 0b91faf9b17574f566110156e512d4ad0937fc80683cb0ea8bb319a080623424  4365  jpx-passes.pdf
+288595416c34964d5df30211364317e2d1dcfc148ba6decdb96e7ef2ce2ad54e  148699  jpx-tile-parts.pdf
 4013e15e727090b917b3f0d3216257ff1581e6e733b89e862faee0af266ee594  818  jpx-tiles.pdf
 ac2ae6aff1209062d593c81e8464ca32e00bedef6054c9a1e46f8ce562f26eb4  1203  jpx-tint.pdf
 7afdbcaaa51d3a803ef7cb7b6e1ed64bd67a2da001b7fc14cca2b1b191589320  550  length-mutual.pdf
