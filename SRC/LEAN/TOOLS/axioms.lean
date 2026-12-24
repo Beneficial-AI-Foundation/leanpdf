@@ -1114,6 +1114,9 @@ import LeanPdf.Shell.Worker.ClientApp
 -- Phase 7, task 7.6a: baseline JPEG (SRC/LEAN/CODE/LeanPdf/Quarantine/DCT.lean)
 #print axioms LeanPdf.Quarantine.DCT.decode_pixels
 #print axioms LeanPdf.Quarantine.DCT.finalize_pixels
+-- Phase 29, task 29.18: the early stop changes nothing; at most four sequential scans
+#print axioms LeanPdf.Spec.DctScan.decodeScan_eq_full
+#print axioms LeanPdf.Spec.DctScan.decodePlanes_scans
 
 -- Phase 7, task 7.3k: MuPDF stencil scaler for Type 3 glyphs
 #print axioms LeanPdf.Core.Raster.Type3.drawImageWith_size
