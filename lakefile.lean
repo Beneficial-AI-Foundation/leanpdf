@@ -154,9 +154,10 @@ def appVersion : StdVer :=
 
 /-- Assertions build (task 29.14): with `-Kasserts=1` this package's generated C is compiled
 without `NDEBUG` (Lake's `-O3 -DNDEBUG` comes first, so `-UNDEBUG` wins) and with
-`SRC/NATIVE/c/leanpdf_assert.h` force-included. The asserts in the inline functions of `lean.h`
-are then live, among them `assert(i < size)` behind every proof-carrying read `a[i]'h`, and a
-failed one aborts without reading stdin. Without the option this is empty: the normal build's
+`SRC/NATIVE/c/leanpdf_assert_generated.h` force-included. The asserts in the inline functions of
+`lean.h` are then live, among them `assert(i < size)` behind every proof-carrying read `a[i]'h`; the
+header adds them to the proof-carrying writes and to `FloatArray` (task 29.14a); and a failed one
+aborts without reading stdin. Without the option this is empty: the normal build's
 flags and traces do not change.
 
 **Never pass the option in the normal checkout.** Lake keeps the `-K` options of the last
@@ -165,8 +166,8 @@ configuration and later calls without them reuse them, until the next `lake -R`.
 `jpeg2000` and `jbig2` (this file cannot set a dependency's flags). -/
 def assertsLeancArgs : Array String :=
   if get_config? asserts == some "1" then
-    #["-UNDEBUG", "-include",
-      (__dir__ / "SRC" / "NATIVE" / "c" / "leanpdf_assert.h").toString]
+    #["-UNDEBUG", "-DLEANPDF_GENERATED_C", "-include",
+      (__dir__ / "SRC" / "NATIVE" / "c" / "leanpdf_assert_generated.h").toString]
   else #[]
 
 package «leanpdf» where
@@ -381,8 +382,8 @@ lean_exe fuzz where
   srcDir := "SRC/LEAN/TEST"
   root := `Tests.Fuzz.Main
 
-/-- Self-test of the assertions build (task 29.14): an out-of-range read with a forged proof, which
-must abort under `-Kasserts=1` (`SRC/TOOLS/asserts.sh`). Not a default target, never shipped. -/
+/-- Self-test of the assertions build (tasks 29.14, 29.14a): an out-of-range access with a forged
+proof, which must abort under `-Kasserts=1` (`SRC/TOOLS/asserts.sh`). Not a default target, never shipped. -/
 lean_exe «assert-rig» where
   srcDir := "SRC/LEAN/TEST"
   root := `Tests.AssertRig

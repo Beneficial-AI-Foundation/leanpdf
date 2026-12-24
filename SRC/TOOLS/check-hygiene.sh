@@ -23,6 +23,7 @@
 # --binary GROUP=FILE  the reach scan also checks a linked program (GROUP: viewer or macos-ffi) by its
 #               symbol table, e.g. macos-ffi=SRC/NATIVE/macos/build/leanpdf-mac after build.sh.
 # Capscan includes dependency code, treating pure @[extern]s as primitives and initialisers as roots.
+# It follows @[csimp] and @[implemented_by] and compares the compiled code with its walk (task 29.13a).
 # --no-capscan  skip the capability scan (task 17.3b, SRC/LEAN/TOOLS/capscan.lean): it builds the
 #               .oleans of the shipped executables' root modules (LeanPdfViewer, LeanPdfWorker,
 #               LeanPdfInspect; no Tk needed, only linking `viewer` needs Tk) and the macOS C

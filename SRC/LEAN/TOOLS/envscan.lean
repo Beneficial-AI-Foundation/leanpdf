@@ -33,7 +33,8 @@ the source scan, which reads text, but its output is in the environment.  Checks
 its `.olean` lies outside `<sysroot>/lib/lean`, as for `jpeg2000` and `jbig2`)
 that is reachable from the strict modules' constants along `SRC/LEAN/TOOLS/capscan.lean`'s code
 edges: the constants a definition's or opaque constant's value mentions, its `@[implemented_by]`
-target, and `f._unsafe_rec` (the compiled body of a `partial def`). Such violations are printed
+target, the `@[csimp]` replacement (task 29.13a), and `f._unsafe_rec` (the compiled body of a
+`partial def`). Such violations are printed
 with a `[dependency]` tag. Exceptions are named one by one in `depAllowed` with their reason and
 printed on every run. The exception list is currently empty.
 
@@ -43,7 +44,9 @@ a non-strict project function that panics, or a toolchain library function that 
 internally, passes; axioms, by contrast, are followed transitively); in dependencies, only the
 constants reached along code edges are judged (a dependency constant mentioned only in a type or
 a proof, which never runs, is not; nor are dependency constants the strict modules do not reach);
-toolchain (`Init`/`Std`/`Lean`) code is trusted, not scanned; code that runs at **elaboration time** and leaves
+toolchain (`Init`/`Std`/`Lean`) code is trusted, not scanned; a `local` `@[csimp]`, which leaves no
+entry in the `.olean` (`capscan.lean` finds one in the compiled code of the shipped programs, if what
+it puts in is project or dependency code or a capability); code that runs at **elaboration time** and leaves
 no constant (`#eval`, `run_cmd`, a custom elaborator or macro defined in a non-strict module);
 options that change checking without leaving a trace (`set_option debug.skipKernelTC`, which
 the source scan rejects literally but a macro can emit; SRC/TOOLS/lean4lean-check.sh re-checks the
@@ -147,10 +150,28 @@ def depModules (env : Environment) : IO NameSet := do
     | none => out := out.insert m
   return out
 
+/-- `f` → the `g` of each `@[csimp] theorem : @f = @g`, of every module: the compiler puts `g` in
+the place of `f`. Read from the modules' entries: the extension's own state is empty unless the
+environment is loaded with its extensions. A `local` one leaves no entry; `capscan.lean` finds it in
+the compiled code. -/
+def csimpOf (env : Environment) : Std.HashMap Name (Array Name) := Id.run do
+  let mut out : Std.HashMap Name (Array Name) := {}
+  for i in [0:env.header.moduleNames.size] do
+    for e in Compiler.CSimp.ext.ext.getModuleEntries env i do
+      let e := match e with
+        | .global e => e
+        | .scoped _ e => e
+      out := out.insert e.fromDeclName ((out.getD e.fromDeclName #[]).push e.toDeclName)
+  return out
+
 /-- The code edges of `SRC/LEAN/TOOLS/capscan.lean`'s graph (`nodeOf`): the constants a definition's or
 opaque constant's **value** mentions, its `@[implemented_by]` target, and `n._unsafe_rec` when it
-exists (the compiled body of a `partial def`, linked by name only). -/
-def codeEdges (env : Environment) (n : Name) (ci : ConstantInfo) : Array Name :=
+exists (the compiled body of a `partial def`, linked by name only) and back from it; and (task
+29.13a) the `@[csimp]` replacements of `n` and of each of these. Those of a toolchain constant are
+found where it is mentioned, since the walk does not enter the toolchain. The Lean function behind
+an `@[extern]` is not followed: the `@[extern]` itself is a violation. -/
+def codeEdges (env : Environment) (csimp : Std.HashMap Name (Array Name)) (n : Name)
+    (ci : ConstantInfo) : Array Name := Id.run do
   let vals : Array Name := match ci with
     | .defnInfo d => d.value.getUsedConstants
     | .opaqueInfo d => d.value.getUsedConstants
@@ -159,12 +180,24 @@ def codeEdges (env : Environment) (n : Name) (ci : ConstantInfo) : Array Name :=
     | some impl => vals.push impl
     | none => vals
   let ur := Name.str n "_unsafe_rec"
-  if env.contains ur then vals.push ur else vals
+  let vals := if env.contains ur then vals.push ur else vals
+  let mut out := match n with
+    | .str base "_unsafe_rec" => vals.push base
+    | _ => vals
+  out := out ++ csimp.getD n #[]
+  -- a replacement can have one itself: the loop also visits what it adds
+  let mut i := 0
+  while h : i < out.size do
+    for t in csimp.getD out[i] #[] do
+      unless out.contains t do out := out.push t
+    i := i + 1
+  return out
 
 /-- The dependency constants reached from `roots` along `codeEdges`. The walk follows project
 and dependency constants only: a toolchain constant (`Init`, `Std`, `Lean`) cannot refer back to
-a package that imports it. -/
-def depClosure (env : Environment) (deps : NameSet) (roots : Array Name) : Array Name := Id.run do
+a package that imports it, except by a package's `@[csimp]`, which `codeEdges` adds. -/
+def depClosure (env : Environment) (csimp : Std.HashMap Name (Array Name)) (deps : NameSet)
+    (roots : Array Name) : Array Name := Id.run do
   let modOf (n : Name) : Option Name :=
     (env.getModuleIdxFor? n).bind fun i => env.header.moduleNames[i.toNat]?
   let follow (n : Name) : Bool := match modOf n with
@@ -181,7 +214,7 @@ def depClosure (env : Environment) (deps : NameSet) (roots : Array Name) : Array
     let some ci := env.find? n | continue
     if let some m := modOf n then
       if deps.contains m then out := out.push n
-    for r in codeEdges env n ci do
+    for r in codeEdges env csimp n ci do
       unless seen.contains r do
         seen := seen.insert r
         if follow r then todo := todo.push r
@@ -210,8 +243,8 @@ structure Counts where
 
 /-- Apply the rules of the module doc to one constant `nm`. Returns the violations (each
 prefixed by `at_`) and the updated counters and axiom memo. `partialOk` says the constant is
-on `partialAllowed` (a `partial` there is counted, not reported). -/
-def checkConst (env : Environment) (memo : Std.HashMap Name NameSet) (c : Counts)
+on `partialAllowed` (a `partial` there is counted, not reported). `csimp`: see `csimpOf`. -/
+def checkConst (env : Environment) (csimp : Std.HashMap Name (Array Name)) (memo : Std.HashMap Name NameSet) (c : Counts)
     (nm : Name) (ci : ConstantInfo) (at_ : String) (partialOk : Bool) :
     Array String × Counts × Std.HashMap Name NameSet := Id.run do
   let mut bad : Array String := #[]
@@ -265,6 +298,11 @@ def checkConst (env : Environment) (memo : Std.HashMap Name NameSet) (c : Counts
     seenRefs := seenRefs.insert r
     if let some why := forbiddenRef r then
       bad := bad.push s!"{at_}: {why}"
+    -- a theorem does not run, so nothing is put in the place of what it mentions
+    if let .thmInfo _ := ci then continue
+    for t in csimp.getD r #[] do
+      if let some why := forbiddenRef t then
+        bad := bad.push s!"{at_}: {why}, which @[csimp] puts in the place of {r}"
   unless ioAllowed.contains nm do
     let inBody := match ci with
       | .defnInfo v => mentionsIO v.value
@@ -292,13 +330,15 @@ def strictMain (mods : List String) : IO UInt32 := do
   let mut memo : Std.HashMap Name NameSet := {}
   let mut allowedSeen : NameSet := {}
   let mut roots : Array Name := #[]
+  let csimp := csimpOf env
+  if csimp.isEmpty then bad := bad.push "no @[csimp] replacement found at all: the scan cannot follow them"
   for (nm, ci) in env.constants.map₁.toList do
     let some mi := env.getModuleIdxFor? nm | continue
     let mn := env.header.moduleNames[mi.toNat]!
     unless strict.contains mn do continue
     roots := roots.push nm
     let ok := (partialAllowed.find? (·.1 == nm)).isSome
-    let (b, cs', memo') := checkConst env memo cs nm ci s!"{nm} ({mn})" ok
+    let (b, cs', memo') := checkConst env csimp memo cs nm ci s!"{nm} ({mn})" ok
     bad := bad ++ b
     if ok && cs'.partials > cs.partials then allowedSeen := allowedSeen.insert nm
     cs := cs'
@@ -313,7 +353,7 @@ def strictMain (mods : List String) : IO UInt32 := do
         bad := bad.push s!"{n} ({m}): stale partialAllowed entry (no longer partial; remove it)"
   -- task 22.6: the same rules on every dependency constant the strict modules reach
   let deps ← depModules env
-  let closure := depClosure env deps roots
+  let closure := depClosure env csimp deps roots
   let mut dc : Counts := {}
   let mut depMods : NameSet := {}
   let mut depExcused : Array String := #[]
@@ -323,7 +363,7 @@ def strictMain (mods : List String) : IO UInt32 := do
     let some mi := env.getModuleIdxFor? nm | continue
     let mn := env.header.moduleNames[mi.toNat]!
     depMods := depMods.insert mn
-    let (b, dc', memo') := checkConst env memo dc nm ci s!"[dependency] {nm} ({mn})" false
+    let (b, dc', memo') := checkConst env csimp memo dc nm ci s!"[dependency] {nm} ({mn})" false
     dc := dc'
     memo := memo'
     match depAllowed.find? (·.1 == nm) with
@@ -390,7 +430,8 @@ nothing refers to, C and Swift code included. Every target whose code is still i
 must be explained by the constants computed at start, and the test-only exports must be gone. A
 binary in which hardly any reachable constant is found (stripped) fails.
 
-**What it does not see.** C, Swift and Tcl code: which exports they call (all of them are roots), and
+**What it does not see.** A `local` `@[csimp]`, which leaves no entry (`capscan.lean` compares the
+compiled code of the same programs with these edges and fails on one). C, Swift and Tcl code: which exports they call (all of them are roots), and
 what they do with a function pointer Lean gave them (the function was mentioned in Lean code, so it
 is in the walk if that code is). C code that calls a Lean function by its symbol without
 `@[export]`, code loaded at run time, and the Lean runtime and toolchain libraries as binaries. Other
@@ -768,13 +809,7 @@ def run (args : List String) : IO UInt32 := do
     byMod := byMod.insert m ns
     for n in ns do
       if let some s := getExportNameFor? env n then exported := exported.insert s.toString n
-  let mut csimp : Std.HashMap Name (Array Name) := {}
-  for i in [0:env.header.moduleNames.size] do
-    for e in Compiler.CSimp.ext.ext.getModuleEntries env i do
-      let e := match e with
-        | .global e => e
-        | .scoped _ e => e
-      csimp := csimp.insert e.fromDeclName ((csimp.getD e.fromDeclName #[]).push e.toDeclName)
+  let csimp := csimpOf env
   if csimp.isEmpty then bad := bad.push "no @[csimp] replacement found at all: the scan cannot follow them"
   let c : Ctx := { env, deps, exported, csimp }
   let c := { c with graph := c.graphOf (byMod.fold (fun acc _ ns => acc ++ ns) #[]) }

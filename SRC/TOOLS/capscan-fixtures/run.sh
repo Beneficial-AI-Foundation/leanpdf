@@ -14,6 +14,10 @@
 #   clean-dep main calls clean code of the fixture dependency CapscanDep     -> pass
 #   bad-dep   main calls CapscanDep.idct, a pure-typed @[extern] (task 22.6) -> fail
 #   bad-dep-init  CapscanDep.Boot's `initialize` reads IO.getEnv (task 22.6) -> fail
+#   bad-csimp   main calls a harmless function that a @[csimp] lemma replaces by one that
+#               reads the environment (task 29.13a)                      -> fail
+#   bad-local-csimp  the same by a `local` one, seen in the compiled code -> fail
+#   bad-implemented-by  @[implemented_by] on the second function of a recursive pair -> fail
 #   bad-fs with its module allowlisted                                     -> pass
 #   clean with a stale allowlist entry                                     -> fail
 # and the C-API policy check (task 18.4) on a fixture library (FfiLib: fx_zoom pure, fx_open
@@ -22,6 +26,8 @@
 #   ffi-planted  FfiPlanted's fx_view_toolbar (policy: none) reaches IO.getEnv
 #                through the FFI-reachable helper module FfiUtil            -> fail
 #   ffi-nopolicy an export with no policy line                             -> fail
+#   ffi-pair     FfiPair's fx_count calls the C symbol fx_open, which is a Lean function that
+#                reads a file; its line names the @[extern] only (task 29.13a) -> fail
 #   ffi-stale    a policy class no longer reached / a line for a gone export -> fail
 # Exit 0 when every case gives the expected verdict.
 set -euo pipefail
@@ -42,17 +48,19 @@ mkdir -p "$tmp/CapscanFixture" "$tmp/CapscanDep"
 for m in Idct Boot; do
   lean -R "$fxdir" -o "$tmp/CapscanDep/$m.olean" "$fxdir/CapscanDep/$m.lean"
 done
-for m in Run Clean BadFs BadNet BadInit FfiLib FfiUtil FfiPlanted CleanDep BadDep BadDepInit; do
+for m in Run Clean BadFs BadNet BadInit FfiLib FfiUtil FfiPlanted CleanDep BadDep BadDepInit \
+    BadCsimp BadLocalCsimp BadImplementedBy FfiPair; do
   lean -R "$fxdir" -o "$tmp/CapscanFixture/$m.olean" "$fxdir/CapscanFixture/$m.lean"
 done
 
 common=(--project CapscanFixture --run CapscanFixture.Run --olean-dir "$tmp")
 status=0
-# expect NAME EXPECTED-EXIT ARGS...
+# expect NAME EXPECTED-EXIT ARGS...   (with want=TEXT before it, the output must contain TEXT)
 expect() {
-  local name="$1" want="$2"; shift 2
+  local text="${want:-}" name="$1" want="$2"; shift 2
   local got=0
   out="$(lean --run SRC/LEAN/TOOLS/capscan.lean "${common[@]}" "$@" 2>&1)" || got=$?
+  if ! grep -qF -- "$text" <<<"$out"; then got="$got without [$text]"; fi
   if [ "$quiet" = 0 ] || [ "$got" != "$want" ]; then printf '%s\n' "$out" | sed 's/^/    /'; fi
   if [ "$got" = "$want" ]; then
     echo "[ok] $name: exit $got as expected"
@@ -69,6 +77,13 @@ expect "planted initialize getEnv fails"  1 --exe bad-init=CapscanFixture.BadIni
 expect "clean dependency use passes"      0 --exe clean-dep=CapscanFixture.CleanDep
 expect "planted dependency pure @[extern] fails" 1 --exe bad-dep=CapscanFixture.BadDep
 expect "planted dependency initialize getEnv fails" 1 --exe bad-dep-init=CapscanFixture.BadDepInit
+want="CapscanFixture.BadCsimp.noisy → IO.getEnv" \
+  expect "planted getEnv behind @[csimp] fails" 1 --exe bad-csimp=CapscanFixture.BadCsimp
+want="CapscanFixture.BadLocalCsimp.run → CapscanFixture.BadLocalCsimp.noisy (compiled code calls it" \
+  expect "planted getEnv behind a local @[csimp] fails" 1 --exe bad-local-csimp=CapscanFixture.BadLocalCsimp
+want="CapscanFixture.BadImplementedBy.noisy → IO.getEnv" \
+  expect "planted getEnv behind @[implemented_by] in a recursive pair fails" 1 \
+  --exe bad-implemented-by=CapscanFixture.BadImplementedBy
 expect "allowlisted planted module passes" 0 --exe bad-fs=CapscanFixture.BadFs \
   --allow CapscanFixture.BadFs
 expect "stale allowlist entry fails"      1 --exe clean=CapscanFixture.Clean \
@@ -83,6 +98,10 @@ lib=(--ffi fx=CapscanFixture.FfiLib)
 expect "ffi-clean: exports within policy pass"      0 "${lib[@]}" --policy "$tmp/pol-lib"
 expect "ffi-planted: getEnv in FFI-reachable module fails" 1 --ffi fx=CapscanFixture.FfiPlanted \
   --policy "$tmp/pol-planted"
+cp "$tmp/pol-lib" "$tmp/pol-pair"; echo 'fx_count extern:CapscanFixture.FfiPair.openC' >> "$tmp/pol-pair"
+want="fx_count: reaches fs (via" \
+  expect "ffi-pair: file read behind an @[extern]/@[export] pair fails" 1 --ffi fx=CapscanFixture.FfiPair \
+  --policy "$tmp/pol-pair"
 expect "ffi-nopolicy: export without a line fails"  1 "${lib[@]}" --policy "$tmp/pol-nozoom"
 expect "ffi-stale: class no longer reached fails"   1 "${lib[@]}" --policy "$tmp/pol-staleclass"
 expect "ffi-stale: line for a gone export fails"    1 "${lib[@]}" --policy "$tmp/pol-gone"

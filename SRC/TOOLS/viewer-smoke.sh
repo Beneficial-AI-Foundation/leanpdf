@@ -64,6 +64,8 @@
 #      the display fails and hostile X resources reach no widget; with LEANPDF_VIEWER_DRIVE=1
 #      send works (8.7); the belt: socket, exec and send are gone from the interpreter, open
 #      and file stay, and Tk's own file dialog still picks a file on X11 (17.6);
+#   29.13b. Tcl's own environment variables: TCL_LIBRARY, TK_LIBRARY, TCLLIBPATH and TCL9_0_TM_PATH
+#      point at folders with scripts that would leave a file behind; none runs, the viewer works;
 #   1m. non-blocking rendering (LEANPDF_VIEWER_SMOKE_MODE=async) on a PDF with a slow page 1
 #      (viewer-smoke-pdf.py --slow): placeholder, a timer runs and zoom/End/Home return at once
 #      while it renders, End shows page 2 meanwhile, the old zoom's render is discarded (8.8);
@@ -1448,6 +1450,29 @@ except (KeyError, ValueError) as e:
 for e in errs: print("FAIL: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$work/out-modes/modes.txt" || fail=1
+
+case_begin "29.13b Tcl environment variables"
+# 29.13b. Tcl runs script files that these variables choose, the first ones before the shim has
+#     deleted `exec`. Each folder holds what Tcl would look for there; each script creates a file. One
+#     run for each variable, because the first script that runs could keep the next from being read.
+tclenv="$work/tclenv"
+mkdir -p "$tclenv/tcl" "$tclenv/tk" "$tclenv/path" "$tclenv/tm"
+mark() { echo "close [open {$tclenv/ran-$1} w]"; }
+mark TCL_LIBRARY > "$tclenv/tcl/init.tcl"
+mark TK_LIBRARY > "$tclenv/tk/tk.tcl"
+{ echo "# Tcl autoload index file, version 2.0"; mark TCLLIBPATH; } > "$tclenv/path/tclIndex"
+mark TCLLIBPATH > "$tclenv/path/pkgIndex.tcl"
+mark TCL9_0_TM_PATH > "$tclenv/tm/msgcat-1.99.tm"
+for setting in "TCL_LIBRARY=$tclenv/tcl" "TK_LIBRARY=$tclenv/tk" "TCLLIBPATH=$tclenv/path" \
+    "TCL9_0_TM_PATH=$tclenv/tm"; do
+  name="${setting%%=*}"
+  if ! (export "$setting"; run_viewer "$work/out-tclenv-$name" "$work/two.pdf") > "$tclenv/log" 2>&1; then
+    cat "$tclenv/log" >&2
+    echo "FAIL: the viewer does not work with $name set" >&2; fail=1
+  fi
+  if [ -e "$tclenv/ran-$name" ]; then echo "FAIL: $name chose a script that ran in the viewer" >&2; fail=1; fi
+done
+echo "Tcl environment variables: $(find "$tclenv" -name 'ran-*' | wc -l | tr -d ' ') of 4 chosen scripts ran"
 
 case_begin "1l lockdown"
 # 1l. Tcl lockdown (task 8.7; LEANPDF_VIEWER_SMOKE_MODE=lockdown): HOME holds a hostile

@@ -4,11 +4,14 @@
 #
 # Lake compiles the C that Lean generates with -DNDEBUG, which removes every assert of lean.h,
 # among them `assert(i < size)` behind each proof-carrying read a[i]'h. A compiler or runtime
-# mistake that breaks a proof's assumption then goes unseen. This script builds `tests`, `fuzz`,
+# mistake that breaks a proof's assumption then goes unseen. lean.h has no such assert behind the
+# writes a.set i v h, nor behind any FloatArray access; SRC/NATIVE/c/leanpdf_assert_generated.h adds
+# them for this build (task 29.14a). This script builds `tests`, `fuzz`,
 # `inspect`, `worker` (and `worker-probe`, `worker-fake`, `assert-rig`) from the same sources with
 # those asserts live, and runs on that build:
-#   rig      assert-rig (SRC/LEAN/TEST/Tests/AssertRig.lean) reads out of range with a forged proof and
-#            must abort, with 64 `C` bytes on its stdin left unread; its control must not. Then
+#   rig      assert-rig (SRC/LEAN/TEST/Tests/AssertRig.lean) reads or writes out of range with a forged
+#            proof, once for each kind of access, and must abort, with 64 `C` bytes on its stdin
+#            left unread; its control must not. Then
 #            SRC/TOOLS/assert-abort-test.sh --no-build: no object can ask on stdin.
 #   suites   every suite of `tests`, the ones that measure time last and with nothing beside them.
 #   fuzz     every target of SRC/TOOLS/fuzz.sh, smoke and long profile.
@@ -35,14 +38,17 @@
 # COVERED: the C generated for this package, jpeg2000 and jbig2, with the inline functions of
 # lean.h compiled into it, and our own C (its asserts are live in every build).
 # NOT COVERED: Lean's prebuilt runtime and libraries (Init, Std, GMP, libuv, the C library) stay
-# release builds. lean.h itself has no assert behind a proof-carrying write (lean_array_fset,
-# lean_array_uset, lean_array_fswap, lean_byte_array_fset) nor any FloatArray access, so an
-# out-of-range write is not caught. The viewers and the macOS app are not built.
+# release builds, and with them an access made there or through a closure (`arr.set` passed as a
+# function). Reads of a String at a proved position (lean_string_get_byte_fast,
+# lean_string_utf8_get_fast, lean_string_utf8_next_fast) have no assert. The viewers and the macOS
+# app are not built.
 #
 # HOW. The workspace is a copy of the sources with a .lake of its own: Lake remembers -K options, so
 # -Kasserts=1 must never run in the normal checkout, and the suites start .lake/build/bin/worker.
 # lakefile.lean's option reaches this package only. The two decoder packages get the same flags
-# through CCC_OVERRIDE_OPTIONS, which every clang reads, Lean's own on all platforms included.
+# through CCC_OVERRIDE_OPTIONS, which every clang reads, Lean's own on all platforms included. There
+# -DLEANPDF_GENERATED_C takes the place of -DNDEBUG, which only generated C has: our own C must not
+# get lean.h before its first line.
 # Lake's traces do not see that variable, so the workspace's objects are removed when the flags
 # or the header change, and the objects are checked after the build.
 set -euo pipefail
@@ -57,7 +63,7 @@ while [ $# -gt 0 ]; do
     --jobs) jobs="${2:?--jobs needs a number}"; shift ;;
     --corpus) corpus="${2:?--corpus needs a directory}"; shift ;;
     --no-build) build=0 ;;
-    -h|--help) sed -n '2,47p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,53p' "$0"; exit 0 ;;
     *) usage ;;
   esac
   shift
@@ -110,10 +116,10 @@ if [ "$build" = 1 ]; then
     mkdir -p "$work/.lake/packages/$p"
     (cd "$repo/.lake/packages/$p" && tar --exclude ./.lake -cf - .) | tar -xf - -C "$work/.lake/packages/$p"
   done
-  header="$native/SRC/NATIVE/c/leanpdf_assert.h"
+  header="$native/SRC/NATIVE/c/leanpdf_assert_generated.h"
   # `#` keeps clang from printing each edit.
-  flags="# s/^-DNDEBUG\$/-UNDEBUG/ +-include +$header"
-  key="$flags $(git hash-object "$work/SRC/NATIVE/c/leanpdf_assert.h")"
+  flags="# s/^-DNDEBUG\$/-DLEANPDF_GENERATED_C/ +-include +$header"
+  key="$flags $(cat "$work/SRC/NATIVE/c/leanpdf_assert.h" "$header" | git hash-object --stdin)"
   if [ "$(cat "$work/.asserts-flags" 2>/dev/null || true)" != "$key" ]; then
     find "$work/.lake" -type f \( -name '*.c.o' -o -name '*.c.o.*' \) -exec rm -f {} + 2>/dev/null || true
     printf '%s\n' "$key" > "$work/.asserts-flags"
@@ -205,40 +211,58 @@ def run(name, cmd, timeout=PART_TIMEOUT, env=None, ok=(0,), expect_fire=False):
 def objects():
     # Accessors with an assert in lean.h; a module that calls one must have the failure path.
     uses = re.compile(rb"\blean_(ctor_get|array_[fu]get(_borrowed)?|byte_array_[fu]get)\(")
+    # Those with an assert in leanpdf_assert_generated.h, whose name is then in the object.
+    writes = re.compile(rb"\blean_(array_[fu](set|swap)|byte_array_[fu]set|float_array_[fu][gs]et)\(")
     counts = []
+    wcounts = []
     pkgs = [("leanpdf", ".lake/build/ir")] + [
         (p, ".lake/packages/%s/.lake/build/ir" % p) for p in ("jpeg2000", "jbig2")]
     for pkg, d in pkgs:
-        need = live = 0
+        need = live = wneed = wlive = 0
         for root, _, files in os.walk(os.path.join(work, d)):
             for f in files:
                 if not re.search(r"\.c\.o(\.export|\.noexport)?$", f):
                     continue
                 with open(os.path.join(root, f[:f.rindex(".c.o") + 2]), "rb") as h:
-                    if not uses.search(h.read()):
-                        continue
-                need += 1
+                    source = h.read()
                 with open(os.path.join(root, f), "rb") as h:
-                    if b"leanpdf_assert_fail" in h.read():
-                        live += 1
+                    code = h.read()
+                if writes.search(source):
+                    wneed += 1
+                    if b"leanpdf_assert_generated.h" in code:
+                        wlive += 1
                     else:
-                        fail("objects: %s has no live assert" % os.path.join(d, f))
+                        fail("objects: %s has no live assert for its writes" % os.path.join(d, f))
+                if not uses.search(source):
+                    continue
+                need += 1
+                if b"leanpdf_assert_fail" in code:
+                    live += 1
+                else:
+                    fail("objects: %s has no live assert" % os.path.join(d, f))
                 if pkg == "leanpdf":
                     with open(os.path.join(root, f + ".trace"), "rb") as h:
                         if b"-UNDEBUG" not in h.read():
                             fail("objects: %s was not built with -Kasserts=1" % f)
-        if not need:
+        if not need or not wneed:
             fail("objects: none found for " + pkg)
         counts.append("%s %d of %d" % (pkg, live, need))
+        wcounts.append("%s %d of %d" % (pkg, wlive, wneed))
     summary.append("objects      : with live asserts, of those that call an asserting accessor: "
                    + ", ".join(counts))
+    summary.append("               of those that write by a proof or use a FloatArray: " + ", ".join(wcounts))
 
 
-# ---- the rig: an out-of-range read must abort
+# ---- the rig: an out-of-range access must abort
+READS = ("array", "bytes")  # asserted by lean.h; the others by leanpdf_assert_generated.h
+WRITES = ("array-set", "array-uset", "array-swap", "array-uswap", "bytes-set", "bytes-uset",
+          "floats-get", "floats-uget", "floats-set", "floats-uset")
+
+
 def rig():
     rc, text = run("rig-control", [program("assert-rig"), "control"], 60)
     good = rc == 0 and b"control ok" in text
-    for mode in ("array", "bytes"):
+    for mode in READS + WRITES:
         cmd = [program("assert-rig"), mode]
         if posix:
             log = os.path.join(LOGS, "rig-%s-stderr.log" % mode)
@@ -246,15 +270,20 @@ def rig():
                    "--log", log, "--"] + cmd
             rc, text = run("rig-" + mode, cmd, 90, expect_fire=True)
             aborted = rc == 0
+            with open(log, "rb") as f:
+                said = f.read()
         else:  # abort() of the Windows C runtime: status 3
             rc, text = run("rig-" + mode, cmd, 90, expect_fire=True)
             aborted = rc == 3 and FIRED in text
+            said = text
+        if mode in WRITES and b"leanpdf_assert_generated.h" not in said:
+            aborted = False
         print("rig %s: %s" % (mode, text.decode("utf-8", "replace").strip()), flush=True)
         if not aborted:
             good = False
-            fail("rig: the out-of-range read of mode `%s` did not abort: this build has no live "
-                 "asserts, and the rest proves nothing" % mode)
-    summary.append("rig          : " + ("control passes; both out-of-range reads abort" if good
+            fail("rig: the out-of-range access of mode `%s` did not abort at its assert: this build "
+                 "lacks live asserts, and the rest proves nothing" % mode)
+    summary.append("rig          : " + ("control passes; all %d kinds of out-of-range access abort" % len(READS + WRITES) if good
                                         else "FAILED"))
     rc, text = run("assert-abort-test", ["bash", "SRC/TOOLS/assert-abort-test.sh", "--no-build"], 300,
                    expect_fire=True)
@@ -377,7 +406,7 @@ for kind, files in (("adversarial", adversarial), ("corpus", corpus_files)):
         summary.append("%-13s: skipped, no PDF in %s" % (kind, corpus))
 
 lines = ["Assertions build (SRC/TOOLS/asserts.sh)", "commit       : " + commit] + summary + [
-    "not covered  : Lean's prebuilt runtime and libraries; writes (lean.h has no assert there)",
+    "not covered  : Lean's prebuilt runtime and libraries; String reads at a proved position",
     "time         : build %s s, side by side %d s, timed suites %d s (%d jobs)" % (
         t_build, t1 - t0, t2 - t1, jobs),
     "assertions   : %d parts with a failed assertion%s" % (
