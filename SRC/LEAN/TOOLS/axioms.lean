@@ -35,6 +35,7 @@ import LeanPdfProof.Spec.ContentTokenize
 -- Task 13.42 (until `LeanPdf.lean` imports it; harmless afterwards)
 import LeanPdfProof.Spec.WriteCap
 import LeanPdf.Shell.Effect
+import LeanPdf.Shell.Effect.Live
 import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.Worker.Startup
 import LeanPdf.Shell.App.Note
@@ -2043,6 +2044,10 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Shell.Effect.filesTouched_eq_fsOps
 #print axioms LeanPdf.Shell.Effect.refusals_eq
 #print axioms LeanPdf.Shell.Effect.passive_transparent
+#print axioms LeanPdf.Shell.Effect.Live.mon_init
+#print axioms LeanPdf.Shell.Effect.Live.mon_after
+#print axioms LeanPdf.Shell.Effect.Live.check_eq
+#print axioms LeanPdf.Shell.Effect.Live.mon_foldl
 #print axioms LeanPdf.Shell.Effect.reach_inv
 #print axioms LeanPdf.Shell.Effect.simulate_reach
 #print axioms LeanPdf.Shell.Effect.App.reach_allOps

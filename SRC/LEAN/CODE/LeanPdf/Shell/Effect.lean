@@ -39,6 +39,9 @@ program**, whatever its event order or nesting:
   `Op.filesTouched` reads it for the viewer's panel without changing it
   (`filesTouched_log_unchanged`, task 17.8).
 
+The lists of `Monitor` are for the proofs. The interpreter holds the same state as an `Effect.Live`
+(`Shell/Effect/Live.lean`, task 29.23a), proved equal, so that a long session stays fast.
+
 This module follows the Core rules: pure, no `partial`, no `!`, no `sorry`.
 -/
 

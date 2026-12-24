@@ -356,6 +356,8 @@ icon file is copied** — the icons are drawn with Tk canvas lines and polygons
   or expands the subtree (`Sidebar.toggle`: the rows of a closed entry's subtree are elided
   through one tag per ancestor), clicking a title jumps to its destination and marks the row;
   rows highlight under the pointer. The scroll bar appears only when the tree does not fit.
+  The tree shows at most 64 levels below the top one (`Links.maxOutlineDepth`, 29.23): entries nested
+  deeper are listed at the 64th.
 * **Thumbnails panel** (9.r9, after PDF.js's `pdf_thumbnail_viewer.js` / `.thumbnail`; drawn
   with a Tk canvas `.ol.th`, nothing copied): one image per page, 98 px wide
   (`Sidebar.thumbW`, PDF.js's `THUMBNAIL_WIDTH`), the height from the page's crop box with
