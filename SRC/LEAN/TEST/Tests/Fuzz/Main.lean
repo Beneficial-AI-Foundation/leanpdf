@@ -4,6 +4,7 @@ import Tests.Fuzz.Parser
 import Tests.Fuzz.Content
 import Tests.Fuzz.Filters
 import Tests.Fuzz.Fonts
+import Tests.Fuzz.Images
 import Tests.Fuzz.Repair
 import Tests.Fuzz.Worker
 import Tests.Fuzz.Writer
@@ -21,6 +22,7 @@ its seeds and calls its entry points on every case:
 | `content` | `SRC/LEAN/TEST/Tests/Fuzz/Content.lean` | `interpBytes`, `runBytes`, `runBytes` and `Text.extractPage` on a host page |
 | `filters` | `SRC/LEAN/TEST/Tests/Fuzz/Filters.lean` | Flate, LZW, ASCIIHex, ASCII85, RunLength, predictors, chains, CCITT, DCT, JPX |
 | `fonts` | `SRC/LEAN/TEST/Tests/Fuzz/Fonts.lean` | TrueType (+ outlines), CFF, Type 1, CMap |
+| `images` | `SRC/LEAN/TEST/Tests/Fuzz/Images.lean` | a page with one JPEG, fax, JPEG 2000 or JBIG2 image: whole, in tiles, and the decoder alone |
 | `repair` | `SRC/LEAN/TEST/Tests/Fuzz/Repair.lean` | `Repair.repair`, `Open.repairOpen`, `Api.openBytes` |
 | `worker` | `SRC/LEAN/TEST/Tests/Fuzz/Worker.lean` | the worker protocol's response decoder (body, frame, stream) and request decoder, with their round trip |
 | `writer` | `SRC/LEAN/TEST/Tests/Fuzz/Writer.lean` | `Write.Annots.writeMarks` and Save (`Save.build`, twice, then unchanged) on random marks and host files, read back |
@@ -71,7 +73,7 @@ lake exe fuzz [--target NAME|all]... [--iters N] [--iters-for NAME N] [--seed S]
               [--budget-us-per-kib U] [--dump-failures DIR] [--findings] [--replay FILE] [--iteration N]
 ```
 `--replay FILE` runs each selected target that takes plain bytes (`xfdf`; `fonts`: the font kind is
-sniffed) once on the file and prints each entry point's time and budget.
+sniffed; `images`: a PDF file, its first page) once on the file and prints each entry point's time and budget.
 Defaults: every target, 10000 iterations each, seed 1, max length 4096, slow threshold 100 ms,
 each target's own seed directories (missing directories are skipped), each target's budget
 (fixed part plus per-entry-point rate), no time limit, no repetition.
@@ -88,8 +90,8 @@ namespace LeanPdf.Fuzz
 
 /-- The registered targets, in campaign order. -/
 def targets : Array Target :=
-  #[Parser.target, Content.target, Filters.target, Fonts.target, Repair.target, Worker.target,
-    Writer.target, Xfdf.target]
+  #[Parser.target, Content.target, Filters.target, Fonts.target, Images.target, Repair.target,
+    Worker.target, Writer.target, Xfdf.target]
 
 /-! ## Command line -/
 

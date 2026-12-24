@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Fuzz campaigns (Plan.md §6 Phase 0; tasks 0.6, 13.6, 13.7, 29.4b, 29.7a, 29.8b, 29.16): build the
+# Fuzz campaigns (Plan.md §6 Phase 0; tasks 0.6, 13.6, 13.7, 29.4b, 29.7a, 29.8b, 29.16, 29.22): build the
 # `fuzz` executable and run a deterministic campaign over every registered target (table in
 # SRC/LEAN/TEST/Tests/Fuzz/Main.lean): `parser` (parse, parseObjectAt, parseIndirectAt, lexAll, runBytes),
 # `content` (interpreter and runner on generated operator streams), `filters` (stream decoders),
-# `fonts` (TrueType, CFF, Type 1, CMap), `repair`, `worker` (the worker protocol's decoders),
+# `fonts` (TrueType, CFF, Type 1, CMap), `images` (a page with one JPEG, fax, JPEG 2000 or JBIG2
+# image, whole and in tiles, and its decoder alone), `repair`, `worker` (the worker protocol's decoders),
 # `writer` (random marks written into the seed PDFs and saved, read back) and `xfdf` (XFDF import,
 # export and import again).
 #
 # Usage: SRC/TOOLS/fuzz.sh [smoke|long] [--jobs N] [--logs DIR] [fuzzer arguments...]
 #   smoke  (default) short inputs (max 4096 bytes, seed files whole): 2,000 iterations per
-#          target, 500 for `content` and `writer` (the slow ones): the CI smoke step.
+#          target, 1,000 for `images`, 500 for `content` and `writer` (the slow ones): the CI smoke step.
 #   long   tasks 13.6/13.7: the repetition mutator and each target's long inputs (a unit
 #          repeated or a structure grown 10^3 .. 9*10^6 times, inputs up to 4 MiB), every call
 #          held to its linear budget, bounded run time per target: 240 s for `parser`
@@ -58,7 +59,7 @@ if [ "${#targets[@]}" = 0 ] || [ "${targets[*]}" = all ]; then
   [ "${#targets[@]}" -gt 0 ] || { echo "fuzz.sh: the fuzzer names no targets" >&2; exit 1; }
 fi
 case "$profile" in
-  smoke) args=(--iters 2000 --iters-for content 500 --iters-for writer 500 --seed 20260101
+  smoke) args=(--iters 2000 --iters-for content 500 --iters-for images 1000 --iters-for writer 500 --seed 20260101
                --max-len 4096) ;;
   long)  args=(--long --iters 100000 --seed 20260128 --max-len 4096
                --time-limit "${FUZZ_LONG_TARGET_SECONDS:-45}"

@@ -664,7 +664,7 @@ def apiErr : Api.Error → Error
 /-- One stage of a long-structure file: the expected outcome and the time budget in
 milliseconds (multiplied by `LEANPDF_TIME_SCALE`). -/
 structure StageRow where
-  /-- `open`, `interpret`, `text`, `render`, `partial`, `tile`, `links` or `outline`. -/
+  /-- `open`, `interpret`, `text`, `render`, `partial`, `tile`, `images`, `links` or `outline`. -/
   stage : String
   /-- Expected outcome (a summary as `runStage` prints it, or an error). -/
   expect : Expect
@@ -681,12 +681,25 @@ def overPages {α β : Type} (d : Api.Document) (init : β) (f : Nat → Except 
     | .error e => return .error (apiErr e)
   return .ok acc
 
+/-- What became of each image XObject of the first page, in the order of their object numbers:
+`drawn`, `grey` (the placeholder), `failed` (drawn as nothing) or `refused` (the page stops). -/
+def imageSlots (d : Api.Document) : Except Error String := do
+  let some page := d.doc.pages[0]? | throw (.unsupported "no page")
+  let pp ← (Core.Raster.Region.prepareDocPage d.limits d.doc page 1 .r0
+    (Core.Filter.Budget.init d.limits)).1
+  let slots := pp.fonts.images.xobjs.toList.mergeSort fun a b => a.1.1 ≤ b.1.1
+  return " ".intercalate <| slots.map fun (_, s) => match s with
+    | .drawn pm => if pm.data == Core.Raster.Image.placeholder.data then "grey" else "drawn"
+    | .failed => "failed"
+    | .refused => "refused"
+
 /-- The work of one stage on an opened document, as a summary:
 * `interpret`: `interpretDoc` (every page's content through `Core.Content.runBytes`);
 * `text`: `Api.pageText` of every page (total glyphs);
 * `render`: `Api.renderPage` of every page at zoom 1 (72 dpi);
 * `partial`: `Api.renderPagePartial` of every page at zoom 1 (pages rendered completely);
 * `tile`: the first page prepared at 800 % and its tile (1, 10) (`Region.renderRegionPartial`);
+* `images`: `imageSlots`, how each image of the first page ended (task 29.22);
 * `links`: `Api.pageLinks` of every page (links, and links whose target is a page);
 * `outline`: `Api.outline` (items). -/
 def runStage (d : Api.Document) : String → Except Error String
@@ -705,6 +718,7 @@ def runStage (d : Api.Document) : String → Except Error String
         (Core.Filter.Budget.init d.limits)).1
       let r ← Core.Raster.Region.renderRegionPartial pp 512 5120 512 512
       return s!"tile complete={!r.exceeded}"
+  | "images" => imageSlots d
   | "links" => (overPages d (0, 0) (fun i => Api.pageLinks d i) fun (n, k) ls =>
       (n + ls.length, k + (ls.filter fun l => match l.target with
         | .page _ _ => true
@@ -740,6 +754,23 @@ def codecFiles : List (String × List StageRow) :=
        ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
        ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
        ⟨"render", .okEq "pages=1", render⟩])
+
+/-- The images of task 29.22: file, items, operators, how each image ends, budget of a render. A
+JBIG2 image that is refused or malformed is drawn as nothing; the fax and the JPEG keep the rows that
+were read. `jbig2-symbol-chain.pdf` and `jbig2-tables.pdf` must fail: they are refused only because what
+they keep in memory is charged (with the charges of 29.20 both are drawn; the tables then take 4.7 GB). -/
+def imageShapeFiles : List (String × List StageRow) :=
+  [("jbig2-symbol-chain.pdf", 1, 4, "failed", 2500), ("jbig2-segments.pdf", 1, 4, "drawn", 2000),
+   ("jbig2-tables.pdf", 1, 4, "failed", 2000), ("jbig2-symbol-cycle.pdf", 4, 14, "failed failed", 2000),
+   ("jbig2-count-overflow.pdf", 6, 22, "failed failed failed failed", 2000),
+   ("jpx-tile-parts.pdf", 1, 4, "drawn", 2000), ("images-truncated.pdf", 4, 16, "drawn drawn failed failed", 2000)].map
+    fun (name, items, ops, images, render) => (name,
+      [⟨"open", .okEq "pages=1 repaired=false", 2000⟩,
+       ⟨"interpret", .okEq s!"pages=1 forms=0 ops={ops} items={items} warnings=0 truncated=false", 2000⟩,
+       ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
+       ⟨"render", .okEq "pages=1", render⟩,
+       ⟨"tile", .okEq "tile complete=true", render⟩,
+       ⟨"images", .okEq images, render⟩])
 
 /-- The images of task 29.21, and `jpx-passes.pdf` of 29.19, whose coding passes alone are more than a
 page's image work allowance (`Limits.maxImageWork`): file, items, operators, budget of a render.
@@ -936,11 +967,11 @@ def longFiles : List (String × List StageRow) := [
        ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
        ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
        ⟨"render", .okEq "pages=1", 2000⟩])]
-    ++ jpegFiles ++ codecFiles ++ imageWorkFiles
+    ++ jpegFiles ++ codecFiles ++ imageWorkFiles ++ imageShapeFiles
 
 /-- The stages of a file run in this order (`open` first: the others need the document). -/
 def stageOrder : List String :=
-  ["interpret", "text", "render", "partial", "tile", "links", "outline"]
+  ["interpret", "text", "render", "partial", "tile", "images", "links", "outline"]
 
 /-- Number of timed runs per stage (`LEANPDF_ADV_LONG_REPEAT`, default 1); the minimum is
 reported and checked. -/
