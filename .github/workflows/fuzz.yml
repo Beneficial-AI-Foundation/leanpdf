@@ -2,7 +2,7 @@ name: Fuzz (nightly)
 
 # Task 29.16. The CI of a pull request runs the smoke and the long profile with fixed seeds, so that a
 # failure there comes from the change. This run looks for new inputs: a new seed each night, and ten
-# minutes for each of the eight targets (SRC/TOOLS/fuzz.sh). A failure prints the arguments that
+# minutes for each of the nine targets (SRC/TOOLS/fuzz.sh). A failure prints the arguments that
 # repeat its one case on the same commit.
 on:
   schedule:
@@ -26,7 +26,7 @@ concurrency:
 jobs:
   fuzz:
     runs-on: ubuntu-24.04
-    # Eight targets, four side by side: 20 minutes at 600 s each, and the build.
+    # Nine targets, four side by side: 30 minutes at 600 s each, and the build.
     timeout-minutes: 75
     env:
       # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).

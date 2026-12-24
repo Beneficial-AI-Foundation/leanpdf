@@ -216,7 +216,7 @@ def smokeSaving (st : IO.Ref State) (dir : String) (deaf : Bool) : IO Unit := do
     check "stalled preview: text and links answered" (found == some world && s3.workerTexts > texts0 &&
       s3.workerLinks > links0 && (← nowMs) - t1 < deadline) s!"{(← nowMs) - t1} ms"
     beat
-    let ended ← pumpUntil (return (← st.get).previewAsk.isNone)
+    let ended ← pumpUntil (return (← st.get).previewAsk.isNone) (2 * deadline + 5000)
     let s4 ← st.get
     check "stalled preview: message" (ended && (← k.status) == previewRefusal
       s!"the document took too long (no answer within {limit}; its worker was stopped)") (← k.status)
@@ -226,7 +226,7 @@ def smokeSaving (st : IO.Ref State) (dir : String) (deaf : Bool) : IO Unit := do
     fresh
     -- 2c. A preview that arrives after its edit.
     recolour .blue
-    let came ← pumpUntil (return (← st.get).previewAsk.isNone)
+    let came ← pumpUntil (return (← st.get).previewAsk.isNone) (2 * deadline + 5000)
     check "late preview: shown" (came && colourIn (← st.get).preview == some .blue)
       s!"there {came}, colour {repr (colourIn (← st.get).preview)}, status {← k.status}"
     st.modify ({ · with openWaitMs := none })

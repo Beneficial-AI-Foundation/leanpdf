@@ -40,9 +40,9 @@ def runDialogAct : IO Bool := do
     discard <| run ["after", "50", "::leanpdf::emit smoke"]
   return true
 
-/-- Runs the event loop until `cond` holds; false after 10 s. -/
-def pumpUntil (cond : IO Bool) : IO Bool := do
-  for _ in [0:400] do
+/-- Runs the event loop until `cond` holds; false after about `ms` milliseconds. -/
+def pumpUntil (cond : IO Bool) (ms : Nat := 10000) : IO Bool := do
+  for _ in [0:ms / 25] do
     discard <| run ["update"]
     if ← cond then return true
     IO.sleep 25

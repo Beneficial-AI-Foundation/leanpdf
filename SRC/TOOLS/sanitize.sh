@@ -271,7 +271,7 @@ canary() {
   # The generated C's flags, through the same compiler and variable as Lake's build.
   printf '#include <lean/lean.h>\nint main(int c, char **v) { (void)v; volatile int s = 39; return 1 << (s + c); }\n' > "$obj/trap.c"
   CCC_OVERRIDE_OPTIONS="$flags" leanc -O3 -DNDEBUG -c "$obj/trap.c" -o "$obj/trap.o" || bad=1
-  LEAN_CC="$cc" leanc -o "$out/trap" "$obj/trap.o" || bad=1
+  LEAN_CC="$cc" leanc -o "$out/trap" "$obj/trap.o" -L "$prefix/lib" || bad=1
   rc=0; ("$out/trap") > /dev/null 2>&1 || rc=$?
   echo "canary generated-shift: exit $rc (133 SIGTRAP or 132 SIGILL expected)"
   case "$rc" in 132|133) ;; *) echo "FAIL: canary generated-shift"; bad=1 ;; esac

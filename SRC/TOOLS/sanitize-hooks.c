@@ -156,11 +156,11 @@ __attribute__((noinline)) void leanpdf_selftest_fault(void);
 __attribute__((noinline)) void leanpdf_selftest_fault(void) {
   /* A one-byte store one past the end, through a pointer that UBSan's object-size check cannot
    * follow (it would report first); not an overlong memset, which a fortified gcc build reports as
-   * "unknown-crash" (13.c2). */
+   * "unknown-crash" (13.c2). The store is volatile: gcc removes a plain one right before `free`. */
   static volatile size_t n = 16;
   char *volatile p = malloc(n);
   memset(p, 0, n);
-  p[n] = 1;
+  ((volatile char *)p)[n] = 1;
   free(p);
 }
 #elif LEANPDF_SAN_SELFTEST == 2

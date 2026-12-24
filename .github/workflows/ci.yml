@@ -120,7 +120,7 @@ jobs:
           python3 -I -B SRC/TEST/differential/jbig2/test_pages.py
           python3 -I SRC/TEST/differential/jbig2/verify_report.py
 
-      # Task 29.16: both profiles of all eight targets, with fixed seeds. Here the long one is on the
+      # Task 29.16: both profiles of all nine targets, with fixed seeds. Here the long one is on the
       # normal build; the job `asserts` runs it on the assertions build. fuzz.yml uses a new seed each night.
       - name: Fuzz smoke
         run: SRC/TOOLS/fuzz.sh smoke --jobs 4
