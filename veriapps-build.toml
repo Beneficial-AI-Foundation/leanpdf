@@ -20,8 +20,8 @@ steps = [
   "tar -xzf /deps/tcl/tcl9.0.4-src.tar.gz -C /build/tcl --strip-components=1",
   "tar -xzf /deps/tk/tk9.0.4-src.tar.gz -C /build/tk --strip-components=1",
   "mkdir -p /build/jpeg2000 /build/jbig2",
-  "tar -xzf /deps/jpeg2000/jpeg2000-lean-9a8880a8604dbebf93b99253e7965d54673dc534.tar.gz -C /build/jpeg2000 --strip-components=1",
-  "tar -xzf /deps/jbig2/lean-jbig2-4466c7ed6c5733e8acb8e3923ba396736793ca6c.tar.gz -C /build/jbig2 --strip-components=1",
+  "tar -xzf /deps/jpeg2000/jpeg2000-lean-666bc41e3260dcef32dc6b936a65f91e14e9c16c.tar.gz -C /build/jpeg2000 --strip-components=1",
+  "tar -xzf /deps/jbig2/lean-jbig2-39235238dc2881b75badc955aabc01d11b353d8d.tar.gz -C /build/jbig2 --strip-components=1",
   "rm -rf /build/tcl/pkgs/*",
   "cd /build/tcl/unix && ./configure --prefix=/build/tcltk --disable-zipfs --without-system-libtommath && make && make install",
   "cd /build/tk/unix && ./configure --prefix=/build/tcltk --with-tcl=/build/tcltk/lib --disable-zipfs --enable-xft && make && make install",
@@ -42,15 +42,15 @@ exe_root = "LeanPdfViewer"   # SRC/LEAN/APPS/LeanPdfViewer.lean
 # Both Lake sources are GitHub archives of the commits in lake-manifest.json.
 # Update version, filename, hash and extraction step together with each manifest pin.
 name = "jpeg2000"
-version = "9a8880a8604dbebf93b99253e7965d54673dc534"
-file = "jpeg2000-lean-9a8880a8604dbebf93b99253e7965d54673dc534.tar.gz"
-sha256 = "42464be1c8224289e3bfa21cf2b37f5ee99554b91572b6869f21b1d04fad57c8"
+version = "666bc41e3260dcef32dc6b936a65f91e14e9c16c"
+file = "jpeg2000-lean-666bc41e3260dcef32dc6b936a65f91e14e9c16c.tar.gz"
+sha256 = "1f063f45b2c8d6342b75c5fe8da7e6ba6ce4f9b91fbe872325f777440dcb111b"
 
 [[source]]
 name = "jbig2"
-version = "4466c7ed6c5733e8acb8e3923ba396736793ca6c"
-file = "lean-jbig2-4466c7ed6c5733e8acb8e3923ba396736793ca6c.tar.gz"
-sha256 = "ca5aff190ec7a396e813fc166d0305e5feb2876b73078c62ec41b93b34c36223"
+version = "39235238dc2881b75badc955aabc01d11b353d8d"
+file = "lean-jbig2-39235238dc2881b75badc955aabc01d11b353d8d.tar.gz"
+sha256 = "66aacb8d03db077e35cbd067331f7196cbfd20ae21186c2f2c15c6c0bc636618"
 
 [[source]]
 name = "tcl"
