@@ -154,8 +154,8 @@ open again, and then record the rest:
 | `SafePdf/Core/Xref/ObjStmDecode.lean` | 8ffb5db1c1 034214eb94 | taken | 29.4a |  |
 | `SafePdf/Repair.lean` | 1298361f79 90b7f28ff5 95edf56b09 411736b70a 6e84200ed1 cada110077 ee45df9788 892efca2cd 6497352636 bfb1ca53d4 1facaa7a45 da9b613e91 835c18b74f 1181dc2432 c8a0460199 2d7edeb728 5368525607 42d72c2a01 3cd14f14bf 2297f926ff b9bbe44dcd cec5a26b06 | taken | 29.4a |  |
 | `SafePdf/Shell/App/Fallback.lean` | 94ae4a61d7 | resolved | 29.9 | The record `Fallback.Ops`, whose only value is `InProcess.ops`; also `region` and `fonts` |
-| `SafePdf/Shell/App/Links.lean` | 2c34f73b97 74a3146397 befc29183a e6c59cb811 | open | 29.28 | NOT IN THE TREE: `Links.pageLinks`, which the worker answers `viewLinks` with, still looks up every link by a walk of the whole name tree; `Api.pageLinks` has the cache (`Nav.targetOfC`). Measured 2026-12-24: 4,096 links 6.7 s, 8,192 links (1.1 MB) 27 s, `Api.pageLinks` 0.02 s |
 | `SafePdf/Shell/App/Links.lean` | 95ac66134f 67302cc74c | resolved | 29.23 | `Links.labels` by `Nav.pageLabels` in one sweep, proved equal (`labels_eq_spec`) |
+| `SafePdf/Shell/App/Links.lean` | 2c34f73b97 74a3146397 befc29183a e6c59cb811 | resolved | 29.29 | `linkOfC` with `linkOfC_eq`, one cache for the page; `pageLinks` proved equal to the uncached `pageLinksSpec` (`pageLinks_eq_spec`, pinned), and run with an object-stream call window, which the branch lacked here; probes `view-links-named` and `view-links-objstm` |
 | `SafePdf/Shell/App/Marks.lean` | ebadc0d1e8 | resolved | 29.11 | The check when a mark is added is `Save.Room.check` (`Save.Room.problems` counts with the plan of the save itself); messages in `Save.lean` |
 | `SafePdf/Shell/App/Marks.lean` | f33d81de7c e4213d8bd6 7aec4c192e 194e494cf9 0ae80b979b f3b28fde12 59b616b336 66c108fb18 8e2f42e8af 29b4a566f4 ed45dfeae7 c8cc4cc153 778526f53d eb0b5ca3ef | resolved | 29.8a | Ordered sets and maps with the scans kept as `loadSpec`, `unsavedSpec`, `changedSavedSpec`, `deletedSavedSpec`, `dirtySpec`, `isCommentSpec`, each proved equal |
 | `SafePdf/Shell/App/Marks.lean` | f1850c2c22 | superseded | 29.8a | The guards that compared both definitions on made-up stores; the equality is proved now (`Store.unsaved_eq_spec`, `Store.changedSaved_eq_spec`, `Store.deletedSaved_eq_spec`, `Store.dirty_eq_spec`, `Store.isComment_eq_spec`, `Store.load_eq_spec`, `Store.restoreAll_eq`) |
@@ -175,8 +175,8 @@ open again, and then record the rest:
 | `SafePdf/Shell/App/Smoke/Modes.lean` | ddd9b6ed73 5a6f0aab1e e3772bbf11 4cd5732675 a142aa9ce0 57d9ce462f d5fac21283 | resolved | 29.9 | `smokeDoc` parses the document for the comparison |
 | `SafePdf/Shell/App/Smoke/Modes.lean` | dfd6a433a9 | resolved | 29.9 | `smokeOpening`, `smokeFallback`, and `smokeSaving` of 29.10; the page over the cap is `smokeFull` (29.11) |
 | `SafePdf/Shell/App/Smoke/Modes.lean` | e3b15551be f0e067c607 | superseded | 29.15 | The time limits are scaled in the script (`LEANPDF_TIME_SCALE` in `viewer-smoke.sh`), not in the driver |
-| `SafePdf/Shell/App/Smoke/Panels.lean` | 2d04567b70 | open | 29.28 | NOT IN THE TREE: the smoke step `saved-undo` still asks `s2.view.isNone`, which is always true since 29.10 moved the preview to `State.preview`; so nothing checks that undoing the change of a saved mark ends the preview. The branch asks `State.previewing` |
 | `SafePdf/Shell/App/Smoke/Panels.lean` | 9261eb4d1a | resolved | 29.10 | The step `hit-later` waits for the later redraw and reads the status again |
+| `SafePdf/Shell/App/Smoke/Panels.lean` | 2d04567b70 | resolved | 29.29 | The step `saved-undo` of today prints `!s2.previewing`: with an undo that leaves a preview on, the case fails |
 | `SafePdf/Shell/App/Smoke/Save.lean` | eba8b1c369 | resolved | 29.9 | `smokeDoc` in `Basic.lean` |
 | `SafePdf/Shell/App/Viewer.lean` | 7358e4f0eb ea78712a54 | dropped | 29.10 | White space only |
 | `SafePdf/Shell/App/Viewer.lean` | 13aa8c5187 49e62f5524 9d4178d598 34befa64f9 16ec723bdf 1318f5aec4 a3f61fea8f de7d0410ca 42d0d80463 564860476f 5fde5bc385 e03564e59d b8247ad713 23c2732260 11e035e4eb 2398b81d73 22f03ad893 2417ae1461 f3efde63a8 bf849684a7 | resolved | 29.10 | Save through the workers: `buildSave`, `strictCheckFresh`, `awaitUi`, `outcomeOf`, `saveTo`, `overwriteInto`; `State.busy` with `busyEvents` and `handleBusy`; XFDF takes the page boxes from `Opened.pageBox` |
@@ -209,9 +209,9 @@ open again, and then record the rest:
 | `SafePdf/Shell/Views/Objects.lean` | 4799dcb25e d3fc520e75 9179ea3253 f1e2286126 c308a2bd6d dae4122f95 04eb9d51a0 14ce8d7290 5d92097eeb 1bf001634f 9cdf86525e 3dd8277603 6166bddf35 4f7001c1e1 1e3b96cf3a b320e92812 42ac181455 | taken | 29.4a |  |
 | `SafePdf/Shell/Views/Svg.lean` | 80398ee78a | taken | 29.4a |  |
 | `SafePdf/Shell/Views/Xref.lean` | ea71afd3f8 ee78db002b 9f59361097 7493e8ae06 7c3adb6fa6 07e1727e1e a8c2255cbb 70f2034dc5 d496197ec6 a01382fa84 0903cff56b 83682aa392 dd983ff8ba | taken | 29.4a |  |
-| `SafePdf/Shell/Worker/Client.lean` | 1092b3d8e1 | open | 29.28 | Text only: the comment of `Client.kill` still says SIGTERM; the kill is SIGKILL, as the top of the file says |
 | `SafePdf/Shell/Worker/Client.lean` | 01da2f1242 | resolved | 29.10 | The comment at the top names SIGKILL |
 | `SafePdf/Shell/Worker/Client.lean` | 6b14cc68bc 9bccef9927 9bd10d5e6f 567ccabbc1 b0bcbd1c89 | resolved | 29.12a | `Session.openIn`, `Session.gone`, `superseded`: an open is given up when the document changes |
+| `SafePdf/Shell/Worker/Client.lean` | 1092b3d8e1 | resolved | 29.29 | The comment of `Client.kill` names SIGKILL, and `TerminateProcess` on Windows |
 | `SafePdf/Shell/Worker/Client.lean` | bbb1354157 cac4f36c21 | resolved | 29.7a | `LEANPDF_WORKER_TEST_STALL_ON` becomes `--test-stall-on` |
 | `SafePdf/Shell/Worker/Client.lean` | 0356c35b9a 5e2b6aa74c | resolved | 29.7b | `strictCheckFresh`, `checkReply`, `ClientError.text`; the shells send `saveBuild` themselves |
 | `SafePdf/Shell/Worker/Client.lean` | 9a9f64a4fb 6008c0c6b5 316d6c3efa 17dec33659 78fe95580a | superseded | 29.12a | `Client.within` with a reason to stop; the time also covers the writing of the request |
@@ -373,8 +373,8 @@ open again, and then record the rest:
 | `macos/App/Rendering.swift` | 56c76e5723 60badd4903 ac947d9719 | resolved | 29.6 | `partial` in the result |
 | `macos/App/SaveController.swift` | 838ad995b3 af01422a63 a77c6bc624 0c6dbf395a ee1dd94fd6 3a8af35fb1 c34e7b4f11 770dc08444 9357a78e4d 302d0b9ebf 8d7ea4b3ee 345ca8b52f 6a22db0244 eb887d3eb5 de15270425 e73f2a31ab 852b03923c 719b0eab5b 2b2eb9dd3d 248605d7d5 16568fd3c2 39ba134b93 9e6994e8f5 | resolved | 29.12b | `build` over `leanpdf_marks_save_build_async`, `busy`, file work on `queue`; edits wait during a save, and a store that changed all the same stops it |
 | `macos/App/SelfTestSave.swift` | 35b3254881 dd6b893349 edee5b5902 f84a02e1aa 490e5acf8a 805776d047 2ab1f924d9 980d429f56 2379257b38 5f6182df4d a82f5c9eb0 e6be2b5177 f57210e301 cac769d419 | resolved | 29.12b | The self-test waits for the end of each save |
-| `macos/App/SidebarAttachments.swift` | d1fc3d094e | open | 29.28 | Text only: the comment still says that the list comes from the in-process parse; since 29.12a it comes from the facts of the worker |
-| `macos/App/SidebarLayers.swift` | 2f761a0179 | open | 29.28 | Text only: the comment still says that the rows come from the in-process parse; since 29.12a they come from the facts of the worker |
+| `macos/App/SidebarAttachments.swift` | d1fc3d094e | resolved | 29.29 | The comment says that the list comes from the facts the document worker read at open |
+| `macos/App/SidebarLayers.swift` | 2f761a0179 | resolved | 29.29 | The comment says that the rows come from the facts the document worker read at open |
 | `macos/App/SmokeSession.swift` | 9ebfd000a1 7170f574da a73ab87708 c1a0990a74 c16d8d7c0c 76c313466e 241c73a7a5 bb41382285 6c1591bfd8 af237f46d8 b29d839313 c4e06d6293 03fdffb4da a16c3284f0 8da6c168ce f4b10b1af3 14bd6bb1ca | resolved | 29.12b | Steps `watch`, `open-start`, `stall`; values `busy`, `opening`, `block`, `last_ms` |
 | `macos/README.md` | 465b9bdbf2 30bef6addf | dropped | 29.12a | The line of main is still right, and the numbers of checks were those of the branch |
 | `macos/README.md` | 03bb54559f 5884d6aeeb 252f8931c3 f4e7c6e1d8 a005e15062 cda7ecf968 7fd74db527 1ee97b4711 30008de5d3 ee8ea02616 f6c8c273df ad4cfd7a4b | resolved | 29.12a | Written for the API of today |
@@ -449,8 +449,8 @@ open again, and then record the rest:
 | `scripts/hygiene-fixtures/env-native-decide/SafePdf/Core/Planted.lean` | f22483e315 | superseded | 18.5 | Fixture `env-native-decide` with other code |
 | `scripts/hygiene-fixtures/env-partial/EXPECT` | 8808686873 | superseded | 18.5 | Fixtures `env-macro-partial` and `evasion` plant a `partial` |
 | `scripts/hygiene-fixtures/env-partial/SafePdf/Spec/Planted.lean` | 6e1dd78271 | superseded | 18.5 | Fixtures `env-macro-partial` and `evasion` plant a `partial` |
-| `scripts/hygiene-fixtures/env-sorry-in-def/EXPECT` | 5f2875c75e | open | 29.28 | NOT IN THE TREE: no fixture has a `sorry` inside a definition (a bounds proof); those of today are theorems. The scan does report it (tried 2026-12-24 with this fixture: exit 1, `sorryAx`), but nothing would notice if it stopped looking at definitions |
-| `scripts/hygiene-fixtures/env-sorry-in-def/SafePdf/Repair.lean` | 84a59184d2 | open | 29.28 | NOT IN THE TREE: no fixture has a `sorry` inside a definition (a bounds proof); those of today are theorems. The scan does report it (tried 2026-12-24 with this fixture: exit 1, `sorryAx`), but nothing would notice if it stopped looking at definitions |
+| `scripts/hygiene-fixtures/env-sorry-in-def/EXPECT` | 5f2875c75e | resolved | 29.29 | The fixture is there; the expected line also names the definition `d` |
+| `scripts/hygiene-fixtures/env-sorry-in-def/SafePdf/Repair.lean` | 84a59184d2 | resolved | 29.29 | The same definition, with a comment that says why no theorem finds it |
 | `scripts/hygiene-fixtures/env-sorry/EXPECT` | fe9f8b3488 | superseded | 18.5 | Fixtures `env-admit` and `evasion` plant `sorryAx` |
 | `scripts/hygiene-fixtures/env-sorry/SafePdf/Core/Planted.lean` | 53ac70798d | superseded | 18.5 | Fixtures `env-admit` and `evasion` plant `sorryAx` |
 | `scripts/hygiene-fixtures/env-unsafe/EXPECT` | 1f22bd660f | superseded | 18.5 | Fixtures `env-macro-unsafe` and `evasion` plant an `unsafe` |
