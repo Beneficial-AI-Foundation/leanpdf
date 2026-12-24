@@ -141,11 +141,113 @@ private def bounds : Except Error Unit := do
   require "combined input cap" (limited .inputBytes (shared { maxInputBytes := bytes - 1 }))
   require "live dictionary and open page" (limited .decodedTotalBytes (shared { maxDecodedTotalBytes := 1 }))
 
+/-! ## The work allowance (task 29.20) -/
+
+open _root_.JBIG2 (DecodeOptions Input) in
+/-- Units left of `k` after all segments of an embedded stream, and whether its pages are those
+of the pinned decoder. -/
+private def left (globals data : ByteArray) (k : Nat) : Except _root_.JBIG2.Error (Nat × Bool) := do
+  let L := _root_.JBIG2.Limits.default
+  let inp : Input := { main := data, globals }
+  let g ← _root_.JBIG2.validate L (← _root_.JBIG2.parseEmbedded L inp).orderEmbedded
+    DecodeOptions.strict.graph
+  let (_, k') ← walk L .strict inp g.nodes.toList 0 {} k
+  let ours ← decodeStructure L .strict inp g k
+  let theirs ← _root_.JBIG2.decodeStructure L .strict inp g
+  return (k', ours.map (·.toPdfSamples false) == theirs.map (·.toPdfSamples false))
+
+private def u16 (n : Nat) : Bytes := [(n >>> 8).toUInt8, n.toUInt8]
+
+private def box (w h : Nat) (op : UInt8 := 0) : Bytes := u32 w ++ u32 h ++ u32 0 ++ u32 0 ++ [op]
+
+/-- An arithmetic generic region with template 0; `at_` are its adaptive pixels. -/
+private def generic (id w h : Nat) (at_ : Bytes := [3, 255, 253, 255, 2, 254, 254, 254]) : ByteArray :=
+  segment id 38 1 (box w h ++ [0] ++ at_ ++ [0, 0])
+
+/-- A Huffman dictionary of one white symbol, `w` by `h`, coded by MMR. -/
+private def symbols (w h : Nat) : ByteArray :=
+  -- Height by table B.4, width by B.2 (escapes of six bits), end of class, size by B.1.
+  let bits (n v : Nat) : List Bool := (List.range n).reverse.map fun i => v.testBit i
+  let head := [true, true, true, true, false] ++ bits 6 (h - 12) ++ [true, true, true, true, false] ++
+    bits 6 (w - 11) ++ List.replicate 6 true ++ [false] ++ bits 4 ((h + 7) / 8)
+  let pack (bs : List Bool) : Bytes := (List.range ((bs.length + 7) / 8)).map fun i =>
+    ((List.range 8).foldl (fun a j => 2 * a + (bs.getD (8 * i + j) false).toNat) 0).toUInt8
+  -- One vertical mode code (a single one bit) for each white row, then the export flags 0, 1.
+  segment 0 0 0 (u16 1 ++ u32 1 ++ u32 1 ++ pack head ++ List.replicate ((h + 7) / 8) 255 ++
+    pack (bits 5 0 ++ bits 5 1)) [] true
+
+/-- A Huffman text region that places the symbol of `symbols` `n` times. -/
+private def text (w h n : Nat) : ByteArray :=
+  -- The symbol number has the one-bit code 0; every other value has a code of zeros too.
+  let table : Bytes := [1] ++ List.replicate 16 0
+  let zeros := 3 + 9 + 4 * (n - 1)
+  let last := (List.range ((zeros + 2 + 7) / 8)).map fun i =>
+    if i == (zeros + 1) / 8 then (128 >>> ((zeros + 1) % 8)).toUInt8 else 0
+  segment 2 6 1 (box w h ++ u16 0x11 ++ u16 0 ++ u32 n ++ table ++ [0] ++ last) [0]
+
+/-- A page of 64 x 64 pixels with `count` MMR regions of `w` by `h` white pixels. -/
+def whiteRegions (count w h : Nat) : ByteArray :=
+  (List.range count).foldl (fun b k => b ++ segment (2 + k) 38 1
+    (box w h ++ [1] ++ List.replicate ((h + 7) / 8) 255)) (info 64 64)
+
+private def allowance : Except Error Unit := do
+  let plenty := 1 <<< 24
+  let used := fun (label : String) (globals data : ByteArray) => do
+    match left globals data plenty with
+    | .ok (k, same) =>
+      require s!"{label}: the decoder's pixels" same
+      let n := plenty - k
+      -- The allowance is exact: what an image used is enough, and one unit less is not.
+      require s!"{label}: enough" ((left globals data n).toOption.map (·.1) == some 0)
+      require s!"{label}: one unit short" (match left globals data (n - 1) with
+        | .error e => e.kind == .limitExceeded .work | _ => false)
+      pure n
+    | .error _ => throw (.malformed 0 s!"{label}: fixture")
+  let none' := ByteArray.empty
+  let page := info 64 64
+  let empty ← used "page" none' page
+  let one ← used "generic region" none' (page ++ generic 2 64 64)
+  require "a region costs its pixels" (empty + 4096 ≤ one && one ≤ empty + 6000)
+  let two ← used "two regions" none' (page ++ generic 2 64 64 ++ generic 3 64 64)
+  require "regions add up" (two - one == one - empty)
+  let large ← used "region larger than its page" none' (page ++ generic 2 256 256)
+  require "a region is charged at its own size" (empty + 65536 ≤ large)
+  let slow ← used "other adaptive pixels" none' (page ++ generic 2 64 64 [128, 128, 253, 255, 2, 254, 254, 254])
+  require "other adaptive pixels cost three times as much" (empty + 3 * 4096 ≤ slow)
+  let refine := segment 2 42 1 (box 64 64 4 ++ [0, 255, 255, 255, 255, 0, 0])
+  let refined ← used "refinement region" none' (page ++ refine)
+  require "a refinement costs its pixels" (empty + 4096 ≤ refined)
+  let halftone ← used "halftone" (patterns true) (image 0)
+  let plain ← used "halftone without its region" none' (info 2 1)
+  require "patterns and halftone are charged" (plain + 2 * 1024 ≤ halftone)
+  let shared := symbols 40 40
+  let dict ← used "symbols" shared page
+  require "a dictionary costs its symbols" (empty + 1600 ≤ dict)
+  let ten ← used "text" shared (page ++ text 64 64 10)
+  let twenty ← used "more text" shared (page ++ text 64 64 20)
+  -- Two codes and one symbol of 40 rows of 7 units each.
+  require "each placed symbol is charged" (twenty - ten == 10 * (2 * codeCost + placeCost 40 40))
+  let table := segment 2 53 1 ([0x36] ++ u32 0 ++ u32 1 ++ [0x20, 0x22, 0])
+  let tabled ← used "code table" none' (page ++ table)
+  require "a code table costs its bytes" (empty + 128 * 12 ≤ tabled)
+  -- A stripe on a page of unknown height copies the page.
+  let tall := segment 1 48 1 (u32 4096 ++ u32 0xffffffff ++ List.replicate 9 0 ++ [0x8f, 0xff])
+  let s1 := tall ++ segment 2 50 1 (u32 1023)
+  let a ← used "first stripe" none' s1
+  let b ← used "second stripe" none' (s1 ++ segment 3 50 1 (u32 2047))
+  require "the page is charged when it is copied" (4096 ≤ b - a)
+  -- Through the adapter, a 64 x 64 image: two regions of 2^28 pixels fit in 2^29 units almost,
+  -- and with adaptive pixels of its own the first is refused before it is decoded.
+  require "allowance of an image" (imageWork 64 64 == 2 ^ 29 + 8192 && imageWork 16384 16384 == 2 ^ 30)
+  require "refused before decoding" (limited .decodedStreamBytes (decode {} 64 64 none
+    (page ++ generic 2 16384 16384 [128, 128, 253, 255, 2, 254, 254, 254])))
+
 /-- Run the deterministic JBIG2 adapter tests and return the number of failed groups. -/
 def run : IO Nat := do
   let mut failures := 0
   for (label, result) in [("samples", samples), ("raster", raster), ("recovery", recovery),
-      ("framing", framing), ("dimensions", dimensions), ("bounds", bounds)] do
+      ("framing", framing), ("dimensions", dimensions), ("bounds", bounds),
+      ("allowance", allowance)] do
     if let .error err := result then
       IO.eprintln s!"  FAIL JBIG2 {label}: {repr err}"
       failures := failures + 1

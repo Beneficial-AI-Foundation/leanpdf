@@ -8,6 +8,8 @@ import LeanPdf.Shell.Views.Objects
 import LeanPdf.Shell.FfiMarks
 import Tests.Adversarial
 import Tests.DCT
+import Tests.JBIG2
+import Tests.JPX
 
 /-!
 # Scaling suite (tasks 13.3 and 29.4b; Plan.md §7)
@@ -1311,6 +1313,44 @@ def jpegProgScansP : Probe where
       | .ok img => (img.w == 256 && img.h == n / 256 && img.nc == 1, img.data.size)
       | .error _ => (false, 0)
 
+/-! ## Probes added by 29.19 and 29.20
+
+**JPEG 2000 bookkeeping.** `n` tiles of `n` components with 33 resolutions: parsing the header took
+about a microsecond for each resolution of each component of each tile, 14 s for 512 tiles of 512
+components in a file of 17 KB. Now such a grid is refused after the main header
+(`Quarantine.JPX.geometryLimits`), so the probe is below the floor.
+
+**JBIG2 regions.** `n` regions of `n · 2^22` pixels on a page of 64 x 64: nothing added the
+regions up. Now the image has one allowance (`Quarantine.JBIG2.imageWork`), which holds the regions
+at `n = 8` and stops half way at `2n`. White MMR rows are the cheapest pixels (under a
+nanosecond), so that the probe stays short. The other inputs of the two tasks were linear before,
+only slower, so they have time budgets (`jpx-*.pdf`, `jbig2-regions.pdf`: `Tests/Adversarial.lean`). -/
+
+/-- The probe of task 29.19: `n` tiles of `n` components with 32 decomposition levels. -/
+def jpxTilesP : Probe where
+  name := "jpx-tiles"
+  entry := "Quarantine.JPX.decode"
+  n0 := 512
+  maxN := 512
+  setup n :=
+    prep (JPX.tileGrid n 1 n 32) fun b =>
+      match Quarantine.JPX.decode {} (8 * n) 8 b { renderSpace := some .device } with
+      | .error (.limitExceeded .decodedStreamBytes) => (true, b.size)
+      | _ => (false, 0)
+
+/-- The probe of task 29.20: `n` regions of `n · 2^22` pixels. -/
+def jbig2RegionsP : Probe where
+  name := "jbig2-regions"
+  entry := "Quarantine.JBIG2.decode"
+  n0 := 8
+  maxN := 8
+  setup n :=
+    prep (JBIG2.whiteRegions n 16384 (256 * n)) fun b =>
+      match Quarantine.JBIG2.decode {} 64 64 none b with
+      | .ok rows => (n == 8, rows.size)
+      | .error (.limitExceeded .decodedStreamBytes) => (n == 16, b.size)
+      | .error _ => (false, 0)
+
 /-! ## Probes added by 29.8a
 
 **Marks.** Opening, drawing and saving a file with many marks looked each mark up by a scan of the
@@ -1646,7 +1686,7 @@ def probes : List Probe :=
     cmapDuplicatesP, cmapSectionsP, badRunsP, failedHeadersP] ++ probes1356 ++ [patternCellP,
     longNumberP] ++ probes1358 ++ [writeMarksObjStmP, longTokensP] ++ [saveMarksPagesP, longStringP,
     saveLongTextP, shownStringP, actualTextCMapP, jpegScansP,
-    jpegProgScansP] ++ probes298a ++ probes298b
+    jpegProgScansP, jpxTilesP, jbig2RegionsP] ++ probes298a ++ probes298b
 
 /-- Runs the suite: the number of failing probes. -/
 def run : IO Nat := do
