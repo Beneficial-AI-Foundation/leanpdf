@@ -75,7 +75,7 @@ conflict settled by hand), superseded, dropped, or open. With `--strict` it fail
   by the row named. Dropped: it is not there, on purpose.
 * **Who recorded what.** Rows 29.4a, 29.4b, 29.4d and 29.5 recorded their hunks when they landed. The
   hunks of 29.3 and 29.6 to 29.27 were gone through afterwards, by row 29.28, against the tree of
-  `0817635`: an entry names the row that did the work, not the one that wrote the entry. A name of today in
+  `0817635`, those of the documents that 29.26 wrote again against `412bcc6`: an entry names the row that did the work, not the one that wrote the entry. A name of today in
   backquotes in such a reason was searched in the tree.
 
 When a row lands, freeze what it took, because later edits to the same lines would make the hunks
@@ -96,10 +96,15 @@ open again, and then record the rest:
 | `.github/workflows/ci.yml` | d951f965cf | superseded | 18.5 | `check-hygiene.sh` runs the self-test in its own step |
 | `.github/workflows/ci.yml` | dde3e9b080 | superseded | 29.12b | The block `waiting` of the self-test, which the job runs, opens and saves with stalled workers and bounds the longest block of the main thread; `macos-smoke.sh` itself runs in no workflow, as before this phase |
 | `Plan.md` | 2a1a40738e | dropped | 29.28 | The next steps of December; `progress.md` has those of today |
-| `Plan.md` | 5becb8b524 6e30db3601 95125fce0d e4708bf91a 80975f2f1c 9fdb6449a3 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
-| `Plan.md` | e7fced9296 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635`. It also holds the plan of Phase 14, which is out of scope (D31) and lives on its own branch |
 | `Plan.md` | ea3de64922 | open | 29.26 | Waits for 29.26 or a person: the design of printing (Phase 15, deferred by the human on 2026-11-28) and the later work on signatures stand in no document of today |
-| `README.md` | 333b2d1953 34ab7ace37 36f0d4a5e5 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
+| `Plan.md` | 5becb8b524 | resolved | 29.26 | §4, "What each word means" |
+| `Plan.md` | 6e30db3601 95125fce0d | resolved | 29.26 | §4, S1 and S3; S3 also names the image work and the three classes of limit, and says "bounds on returned bytes, model steps and budget debits" where the old text said that every operation is bounded |
+| `Plan.md` | 80975f2f1c 9fdb6449a3 | resolved | 29.26 | §7, items 2, 5, 6 and 7 |
+| `Plan.md` | e4708bf91a | resolved | 29.26 | §4, S5; it also says that XFDF files are still parsed in the GUI process |
+| `Plan.md` | e7fced9296 | superseded | 29.28 | The text of Phase 13: the section "Phase 29" of Plan.md, which holds it shortened and M29 in place of M13. The plan of Phase 14 (signatures) is out of scope (D31); the same text stands in Plan.md of the branch `phase-14-signature-verification` (PR #31), compared on 2026-12-24 |
+| `README.md` | 36f0d4a5e5 | resolved | 29.26 | The item "Hardening II (Phase 29, in progress)", written for what this phase does |
+| `README.md` | 34ab7ace37 | superseded | 29.26 | The status of December; the roadmap list of today marks Phase 29 as in progress |
+| `README.md` | 333b2d1953 | superseded | J.1 | The item "Security by construction": an argument, no theorem; the guard enforces its rules |
 | `SafePdf.lean` | f944f11f67 0ef1f72d25 | resolved | 29.4a | DictIndex imported in the CODE umbrella; the Spec imports are in LeanPdfProof.lean |
 | `SafePdf/Api.lean` | 163f4863ff f6e426e258 5dc863a34b | resolved | 29.4a | texts of both sides merged |
 | `SafePdf/Api.lean` | 27eddf5653 87ceba629a 3f0f47545e 20a25be8e4 c5157c07cb 989cdfaa56 ccdc1d1210 7133ce5dc2 654460cbbc 5ee095e831 5b4adbf4e4 5bf770c703 9ec4bf7c94 4cd058fa5b e7f644d60f c693569a05 dab7b7f1a6 0a0a28685c a4f50ce661 905a04266a dc9debd67a 731b3313fe d2abecc43d b52486c23a 6c6ef802cf 72107674c9 | taken | 29.4a |  |
@@ -342,16 +347,56 @@ open again, and then record the rest:
 | `c/worker_sandbox.c` | 42378bbadc | dropped | 29.15 | Braces only |
 | `c/worker_sandbox.c` | 25308287ff | resolved | 29.3 | The include before `lean.h` |
 | `c/worker_sandbox.c` | 1fcc1844e0 875484f4a8 13c99038f4 b66fe0c1f1 | superseded | 29.15 | No hook in the shipped file: `sanitize.sh` compiles it with two functions renamed and `sanitize-hooks.c` logs the stack |
-| `docs/api.md` | 9349b96862 a8d8261543 2230ef1437 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
-| `docs/comparison.md` | 17ce58871a 20e264a8fe 4097a5da5c c59df1b308 b05fafc88f 90d72b971e aa15d8b13d 1dd9064871 32f834d05f ba5d48b317 82c2d88bd9 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
+| `docs/api.md` | 9349b96862 | open | 29.28 | Judged against `412bcc6`: true, and in no document: `Core.Doc.Nav.pageLabel` builds the whole label table at every call, so many pages should be labelled through `pageInfo`, which keeps an index |
+| `docs/api.md` | a8d8261543 2230ef1437 | resolved | 29.26 | The sentence before the table ("except where the row says otherwise") and the row S2/S3; time and the missing deadline are in it and in "Limits and costs". The argument for S1 is in `safety.md` §2.2 alone |
+| `docs/comparison.md` | 4097a5da5c | resolved | 29.26 | The legend has "enforced" and "measured" |
+| `docs/comparison.md` | 82c2d88bd9 | resolved | 29.26 | "Honest gaps": the same five points, and the pages drawn partly |
+| `docs/comparison.md` | aa15d8b13d | resolved | 29.26 | The row on the trusted base names the runtime, our C and the OS sandbox; the second check by lean4lean is in `safety.md` §5 |
+| `docs/comparison.md` | b05fafc88f 32f834d05f | resolved | 29.26 | The rows on resource bounds and on containment: what is proven, tested, measured and contained, the scan of the GUI code, Windows too |
+| `docs/comparison.md` | c59df1b308 1dd9064871 | resolved | 29.26 | Both rows on memory safety: by construction, premises enforced in CI, compiler and runtime trusted and exercised |
+| `docs/comparison.md` | 90d72b971e ba5d48b317 | superseded | 12.7 | The agreement under hypotheses is in `safety.md` §5, gap 1, and in the repair row of `safedocs-comparison.md`; `comparison.md` says only that full C4 is open, which is true |
+| `docs/comparison.md` | 17ce58871a 20e264a8fe | superseded | 29.26 | Status lines of December; the header of today has the date and the revisions of Phases 22 and 29 |
 | `docs/macos-design.md` | 24718eba51 | resolved | 29.12b | Section 3 of `macos-design.md` |
 | `docs/oss-fuzz.md` | 6473f9d8e9 | resolved | 29.16 | The table of targets and the recorded runs, measured again |
-| `docs/proof-patterns.md` | c8295e2e18 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
+| `docs/proof-patterns.md` | c8295e2e18 | resolved | 29.26 | §4.12, with the scaling suite as the check and two later relatives |
 | `docs/raster.md` | 726cef7aa9 | superseded | 29.17 | Section `Phase 29: page times against the phase start, and profiles`; the old figures are no evidence for this phase (D31 (7)), and what they explained is in the comments of `fits31`, `small31` and `rdiv36f` |
 | `docs/render-work-calibration.md` | * | superseded | 29.5 | rewritten with the numbers of today's main, pages and tiles |
-| `docs/safedocs-comparison.md` | ec011b0fad 02e599042d c2dcd393a3 ad412a3d89 | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
+| `docs/safedocs-comparison.md` | 02e599042d | resolved | 29.26 | "Argued from Lean's type system" with the rules that CI checks; the planted violations, the assertions build and the sanitizers are in `safety.md` §2.2 |
+| `docs/safedocs-comparison.md` | ad412a3d89 | resolved | 29.26 | The row says 0.9949 (M6, target 0.98) |
+| `docs/safedocs-comparison.md` | c2dcd393a3 | resolved | 29.26 | The row on resource bounds: counted work, two work allowances, time measured and not proven |
+| `docs/safedocs-comparison.md` | ec011b0fad | superseded | 29.26 | Status lines of December; the header of today points to `safety.md` for the phases |
 | `docs/safety-assessment.md` | 3357e3b4f3 | open | 29.28 | NOT IN THE TREE and no reason recorded: the independent assessment of 2026-11-23 at `1c7927a`, added to the branch in 3263d4e. No protection; its findings became Phase 12. A person decides whether it goes to the archive |
-| `docs/safety.md` | 5c321ca10a d40aa59ff7 614725c0e5 a69cf4dc60 95d53a52da 12ddf93027 8541a05e6b 7ba68fa5c7 9f2d15d975 04b9ea4024 b2026f5c74 6a65b8ae4b c20f2c2fdc 0c4fcf231d 62b19ce121 758e08b40d 96e27f6f9d 050073ddd5 2bdddf6cba 134234ba05 a35912d026 2a0b6c1a9e 90d5413e08 eba10d168a 64cb155715 202df760f1 eacf78fe8c f190802f5c 5bd630c205 bdb7c33aa6 021f882bc1 96774766f0 417671d2bd | open | 29.26 | Waits for 29.26, which writes this document again; judged against `0817635` |
+| `docs/safety.md` | 04b9ea4024 | dropped | 29.13 | `capscan.lean` stays a file of its own (D31 (5)), so the row names it |
+| `docs/safety.md` | 758e08b40d | open | 29.28 | Judged against `412bcc6`: one sentence is in no document: a document's first call may decode its object streams twice, once for the table the document keeps and once for the window of the call, so up to twice the budget. The rest is in "Known limits" and §2.2, in the ledger (13.57, 13.58, 13.66, 13.c6) and in `string-payloads.md`; its times are of the old branch |
+| `docs/safety.md` | 7ba68fa5c7 | open | 29.28 | Judged against `412bcc6`: §2.5 still says "(§7)", a section that `safety.md` does not have; it is Plan.md §7 |
+| `docs/safety.md` | a35912d026 | open | 29.28 | Judged against `412bcc6`: §5, gap 1 names only the theorem for unencrypted files without compressed entries; `c4_enc`, `c4_comp_eq`, `c4_enc_comp` (encrypted files, compressed entries, both) and `c4_bytes` (hypotheses on the bytes) are proved, and no document says so |
+| `docs/safety.md` | 021f882bc1 | resolved | 29.26 | §5, item 11: generated files added, none a real sample |
+| `docs/safety.md` | 050073ddd5 | resolved | 29.26 | §5, item 0b |
+| `docs/safety.md` | 2bdddf6cba | resolved | 29.26 | §5, item 0c, "Status (Phase 29)"; the budgets of object streams and of the repair scan are in §2.2 |
+| `docs/safety.md` | 614725c0e5 | resolved | 29.26 | The sentence before the table of §2.2 limits each theorem to the function it names; the table says what is proven, enforced, measured or argued |
+| `docs/safety.md` | 62b19ce121 | resolved | 29.26 | §4, "Limits configuration" has both budgets; the corpus without maps is in §2.2, "Measured" |
+| `docs/safety.md` | 64cb155715 202df760f1 | resolved | 29.26 | §5, "What exists now": the CI jobs `lean4lean` and `compiled-vs-interpreted`; the assertions build in §2.2 |
+| `docs/safety.md` | 6a65b8ae4b | resolved | 29.26 | §2.2, "Our C"; what is not instrumented is in the table of `sanitizers.md` |
+| `docs/safety.md` | 8541a05e6b | resolved | 29.26 | §2.4, "What the GUI processes do with a document" and the reach scan with its exceptions of today; the seed is in `viewer.md`. The inventory of what the GUI processes still did in December is history |
+| `docs/safety.md` | 95d53a52da | resolved | 29.26 | §2.2, "How the core's rules are checked", "What stands behind S1" and "S3: what is proven, measured and contained", §2.4 for S5; every figure is of this phase. Elsewhere: the compiler-generated exceptions of the scan in Plan.md §4 (S1), the cost of large strings in `string-payloads.md` |
+| `docs/safety.md` | 9f2d15d975 | resolved | 29.26 | §2.5, first paragraph: nine fuzz targets, the scaling suite, inputs generated by us; no external review and no real samples under "Known limits" |
+| `docs/safety.md` | a69cf4dc60 | resolved | 29.26 | The rows S1 to S5 of the table in §2.2; `loadChain_reads_bounded` has replaced `loadChain_terminates` (19.m2) |
+| `docs/safety.md` | b2026f5c74 | resolved | 29.26 | §4, the first two items (compiler and runtime; `withPtrEq`); what the assertions build does not cover is in §2.2 |
+| `docs/safety.md` | bdb7c33aa6 | resolved | 29.26 | §5, item 10, and `oss-fuzz.md` with the table of targets; the findings are in `SRC/TEST/fuzz-findings/README.md` |
+| `docs/safety.md` | c20f2c2fdc | resolved | 29.26 | §4, "The OS sandboxes" and XFDF, and the list in §2.4; the smoke comparisons are only in `viewer-test`, so the exception for the release viewer is gone |
+| `docs/safety.md` | d40aa59ff7 | resolved | 29.26 | "Words used below", and the revision note of 2026-12-24 |
+| `docs/safety.md` | eacf78fe8c | resolved | 29.26 | §5, item 7 says what a sandbox of the GUI would contain; that it is not there, §2.4 and "Known limits" |
+| `docs/safety.md` | f190802f5c | resolved | 29.26 | Sanitizers and hardening flags in §2.2, "Our C"; no audit yet in §4, "Process" |
+| `docs/safety.md` | 96e27f6f9d | superseded | 12.1 | §5, item 0a has the status of 12.1 |
+| `docs/safety.md` | 0c4fcf231d | superseded | 12.4 | §4 says that each save gets a fresh seed from the OS and what a library caller without a seed gets; the refusal of a short seed is in `viewer.md`, RC4 in `crypto-review.md` |
+| `docs/safety.md` | 134234ba05 | superseded | 12.4 | §5, item 0d; the seed is in §4, `/DocMDP` and RC4 in `crypto-review.md` |
+| `docs/safety.md` | 2a0b6c1a9e | superseded | 12.8b | The bounds and what is open are in `raster.md` ("More error bounds" and the section before it); §5, gap 2 does not name them |
+| `docs/safety.md` | 5bd630c205 | superseded | 12.9 | No external review: "Known limits"; that the human deferred it is in the ledger (12.9) |
+| `docs/safety.md` | 12ddf93027 | superseded | 12.c1 | §2.4 says that the filter runs on Linux CI (`worker-confinement`) |
+| `docs/safety.md` | 90d5413e08 eba10d168a | superseded | 22.10 | Both stand in §5 under "Close the stated proof gaps", so their being open needs no status |
+| `docs/safety.md` | 417671d2bd | superseded | 22.6 | §5, item 13, for both decoders; signing is in `release.md`, `Std.TreeSet` in the ledger (13.2) |
+| `docs/safety.md` | 96774766f0 | superseded | 29.16 | `oss-fuzz.md` has the targets that exist |
+| `docs/safety.md` | 5c321ca10a | superseded | 29.26 | The status of December; the header of today names the phases that are ticked |
 | `docs/sanitizers.md` | c24068b6f2 | superseded | 29.15 | Written again for the script of today |
 | `docs/string-payloads.md` | 3d8d83871a | taken | 29.4d |  |
 | `docs/viewer.md` | 345a2ce795 | dropped | 29.13 | `capscan.lean` stays a file of its own (D31 (5)) |

@@ -628,6 +628,87 @@ semantic changes.
   old-name references; a release dry run green with `LeanPDF-*` artifacts; original repository
   archived; one new certificate (ledger Phase 23).
 
+### Phase 29 — Hardening II, brought to main (supersedes Phase 13)
+
+(Planned 2026-12-22 at the human's request: carry over what still makes sense of the hardening
+branch `phase-13-hardening-ii`, PR #29, drop the rest, finish what it left open and harden what
+main has gained since. Decision D31 of the ledger holds the design; where the human gave no
+answer to its P0, the defaults apply and can still be vetoed.)
+
+**What it replaces: Phase 13, "the binary matches the claims"** (2026-11-25, done on its own branch
+by 2026-12-05, never merged; text shortened). A check of the S1 and S3 arguments against the
+compiled binary had found that the proofs hold and the binary does more than they say. The figures
+are from November 2026, on another machine:
+
+- a path of `n` segments cost `n²` (100,000 `l` operators: 7.1 s from a 1.4 KB file), and so did a
+  dictionary of `n` keys (40,000 keys: 15 s);
+- one operator is one unit of `maxOpsPerPage` whatever it costs, so a page inside the default limits
+  could take hours; the worker's deadline stops a render, but nothing stopped the library, the
+  inspector, or the parse that both GUI processes ran themselves on open and on save;
+- the hygiene guard read source text and a hand-kept list of theorems, not the built environment;
+- fuzzing stopped at inputs of 4,096 bytes and at the parser, and release builds compile out the
+  runtime's bounds assertions.
+
+Its rule stays (§4): a property is *proven* for what a theorem states and *enforced* for what CI
+checks on every build; what the binary does beyond the model is measured or contained, and the
+documents say which. Its work, in short: linear path building and key checks, a work allowance for
+each page render, a scaling suite, hostile files with time budgets and long-input fuzzing; a guard
+that scans the built environment; an assertions build, and sanitizers on our C; opening and saving
+through the confined worker, with a scan that shows it; cheap speed-ups that change no theorem; the
+statements brought in line.
+
+**Why not a merge.** Main had moved every file (Phase 19), renamed the project (Phase 23) and gained
+Windows, JBIG2, deep zoom and the notes work. So the phase starts from main, and
+`SRC/TOOLS/port13.py` merges the old changes three ways with paths and names mapped, and keeps an
+account of every hunk ([hardening-port.md](hardening-port.md)). Where both sides meet, main's
+behaviour wins and the hardening is layered on it.
+
+**Scope** (ledger rows 29.1–29.29):
+
+- **The port.** The core with its proofs and tests; the worker protocol's requests for document
+  facts, attachments, save, strict check and preview; both viewers opening and saving through the
+  worker, without an in-process fallback in release builds; the reach scan; the assertions build,
+  the sanitizers and the profiling scripts.
+- **What the old branch left open**, among it marks that were lost when they were added while
+  another document opened, image work, which its allowance did not count, and Windows, for which it
+  claimed nothing.
+- **What main needs since.** Bounds on the work of the JPEG, JPEG 2000 and JBIG2 decoders and on all
+  images of a page; an allowance for tiles; fuzzing and hostile files for the image decoders;
+  scaling probes for newer code; the claims checked in CI on Linux, macOS and Windows.
+- **The statements**: §4 (S1, S3, S5) and §7 here, [safety.md](safety.md), the comparison tables,
+  `api.md`, the README and the primary specs that changed.
+- **Not in it**: a sandbox for the GUI processes, the external review, OSS-Fuzz, code signing and
+  reproducible builds, functional correctness of the crypto, pixel correctness of the pinned
+  decoders, a sanitizer run on Windows, a proof about wall-clock time, and Phase 14 (signature
+  verification, on its own branch, PR #31).
+
+The exit criterion as the ledger states it (Phase 29, which also records what of it has been
+checked; `6aa3399` is the old branch's tip, and paths are shortened as there):
+
+- **M29**: (1) time — the scaling suite passes on every probe (time at 2n ≤ 3 × time at n), with the
+  probes of 29.23 for code main added after the branch point; every adversarial file (the old 46 and
+  those of 29.18–29.22) finishes or ends in `limitExceeded` within its recorded budget in the
+  library and in the inspector; the long fuzz profile reports no case over its linear budget on any
+  target; (2) premises — main's environment and capability scans pass as today,
+  `Shell/Worker/Protocol.lean` is in the strict set, and every fixture fails the guard on its
+  planted violation; (3) toolchain — tests, fuzz, adversarial files and the pinned corpus pass on
+  the assertions build (Linux, Windows); the sanitizer runs pass (Linux; the macOS step); no object
+  of ours on any of the three platforms references `lean_notify_assert`, and a confined worker with
+  a failing assert dies with its input unread; (4) boundary — the reach scan shows that the release
+  GUI roots of both shells reach no parser, interpreter, rasterizer, writer or image decoder beyond
+  the exceptions recorded in Decisions; a stalled open and a stalled save end at the deadline with a
+  message, the window stays responsive and the next file opens, on Tk (Linux, Windows) and in the
+  macOS app; (5) speed — corpus page time median and p95 at 72 dpi no worse than main at the phase's
+  start, both built and run alternately on one machine; `check-codegen.sh` passes; (6) decoders —
+  each of the four image decoders and the page as a whole have a stated bound on image work, and the
+  named inputs of 29.18–29.21 end within their budgets; (7) nothing lost — every suite, smoke case,
+  self-test and CI job that passes on main at the phase's start still passes; the corpus `pages`,
+  `text` and `raster` outputs equal main's except where a Decision of this phase says otherwise,
+  each difference listed; (8) statements — `SRC/DOC/safety.md`, the comparison tables, `api.md`,
+  Plan.md §4 and §7, the README and every changed primary spec say what (1)–(6) establish, per
+  platform, and `specs.csv` is regenerated; (9) account — the port tool's report shows every hunk of
+  `6aa3399` as taken, resolved, superseded or dropped, each of the last two with its reason.
+
 ### Tier 2 / later
 CCITT fax + JBIG2 (in Lean), JPEG 2000, Type 3 fonts, Separation/DeviceN, blend modes,
 optional content groups, tagged-PDF reading order, accessibility export.

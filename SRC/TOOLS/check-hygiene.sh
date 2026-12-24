@@ -140,4 +140,14 @@ else
   echo "specs.csv is stale: run python3 -I SRC/TOOLS/specs_csv.py --output specs.csv" >&2
   status=1
 fi
+
+# SPEC/ repeats the primary specs for VeriLib's comparison with the proofs (task 29.28; it had gone
+# out of step unseen in 29.4a): the check's fixtures (SRC/TEST/challenge), then no drift.
+python3 -I SRC/TOOLS/challenge.py --selftest >/dev/null || { echo "SPEC/Challenge: selftest of the check failed" >&2; status=1; }
+if python3 -I SRC/TOOLS/challenge.py --check; then
+  echo "hygiene: SPEC/Challenge matches the specs (SRC/LEAN/SPECS/SPECS_FOR_HUMANS)"
+else
+  echo "SPEC/Challenge is stale: run python3 -I SRC/TOOLS/challenge.py --write" >&2
+  status=1
+fi
 exit $status
