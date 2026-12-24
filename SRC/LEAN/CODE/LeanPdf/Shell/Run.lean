@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Effect
+import LeanPdf.Shell.SameBytes
 import LeanPdf.Shell.Run.Read
 import LeanPdf.Shell.Run.Fonts
 import LeanPdf.Shell.App.Tcl
@@ -182,7 +183,7 @@ def writeAtomic (path : String) (bytes : ByteArray) (prepare : System.FilePath �
     let back ← match ← Shell.Read.readFile tmp bytes.size .inputBytes with
       | .ok b => pure b
       | .error _ => pure ByteArray.empty
-    if back.size != bytes.size || back.data != bytes.data then
+    if !App.Save.sameBytes back bytes then
       throw (IO.userError s!"the temporary file {tmp} does not read back as written")
     prepare tmp
     IO.FS.rename tmp fp
