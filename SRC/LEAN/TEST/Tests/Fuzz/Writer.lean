@@ -538,6 +538,7 @@ def budgetUs : Array Nat := #[20000, 40000]
 def target : Target where
   name := "writer"
   entries := #["writeMarks", "save"]
+  maxRssMiB := 2048
   budgetUs := budgetUs
   recipeNames := shapes
   seedDirs := ["SRC/TEST/golden", "SRC/TEST/fixtures-write", "SRC/TEST/adversarial"]

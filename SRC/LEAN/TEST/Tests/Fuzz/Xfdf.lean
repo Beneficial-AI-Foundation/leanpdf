@@ -312,6 +312,7 @@ def budgetUs : Array Nat := #[1000, 3000, 6000]
 def target : Target where
   name := "xfdf"
   entries := #["parse", "readXfdf", "import-export"]
+  maxRssMiB := 1024
   budgetUs := budgetUs
   recipeNames := recipes.map (·.name)
   seedDirs := ["SRC/TEST/xfdf"]

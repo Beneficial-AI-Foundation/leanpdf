@@ -378,6 +378,7 @@ def budgetUs : Array Nat := #[1000, 2000, 2000, 3000]
 def target : Target where
   name := "fonts"
   entries := kinds
+  maxRssMiB := 3072
   budgetUs := budgetUs
   recipeNames := recipes.map (·.name)
   seedDirs := ["SRC/TEST/fonts", "SRC/TEST/fixtures-subst", "SRC/TEST/golden", "SRC/TEST/adversarial"]

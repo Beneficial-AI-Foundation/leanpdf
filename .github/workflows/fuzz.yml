@@ -1,0 +1,70 @@
+name: Fuzz (nightly)
+
+# Task 29.16. The CI of a pull request runs the smoke and the long profile with fixed seeds, so that a
+# failure there comes from the change. This run looks for new inputs: a new seed each night, and ten
+# minutes for each of the eight targets (SRC/TOOLS/fuzz.sh). A failure prints the arguments that
+# repeat its one case on the same commit.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: The seed (empty for the date)
+        default: ""
+      seconds:
+        description: Seconds for each target
+        default: "600"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-nightly
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    # Eight targets, four side by side: 20 minutes at 600 s each, and the build.
+    timeout-minutes: 75
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+      SEED: ${{ inputs.seed }}
+      SECONDS_EACH: ${{ inputs.seconds || '600' }}
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      - name: Fuzz every target with tonight's seed
+        run: |
+          seed="${SEED:-$(date -u +%Y%m%d)}"
+          case "$seed$SECONDS_EACH" in *[!0-9]*) echo "seed and seconds must be numbers" >&2; exit 2 ;; esac
+          FUZZ_LONG_SECONDS="$SECONDS_EACH" FUZZ_LONG_TARGET_SECONDS="$SECONDS_EACH" \
+            SRC/TOOLS/fuzz.sh long --jobs 4 --logs "$RUNNER_TEMP/fuzz" --seed "$seed" \
+            --dump-failures "$RUNNER_TEMP/fuzz/inputs"
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs and the failing inputs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fuzz
+          path: ${{ runner.temp }}/fuzz/
+          if-no-files-found: warn
+          retention-days: 30

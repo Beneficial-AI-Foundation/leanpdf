@@ -33,7 +33,7 @@ grew past 13 GB while generating it).
 
 **Memory**: `maxRssMiB := 1024` — the fuzzer fails the run (exit 3) when the process grows more
 than 1 GiB while this target runs (`SRC/LEAN/TEST/Tests/Fuzz/Main.lean`,
-`watchMemory`; Linux only, elsewhere the driver prints "not measured"). The decoders never allocate by a decoded length before checking it:
+`watchMemory`). The decoders never allocate by a decoded length before checking it:
 a frame header is checked against the cap before its payload is read (`Wire.readFrame`, in chunks
 of at most 1 MiB), and `Codec.bytes`/`Codec.list` check a count against the bytes left first.
 -/
@@ -240,6 +240,11 @@ def gRect (g : Rng) : Core.Doc.Rect × Rng :=
   let (a, g) := gDec g; let (b, g) := gDec g; let (c, g) := gDec g; let (d, g) := gDec g
   (Core.Doc.Rect.ofCorners (a.getD ⟨0, 0⟩) (b.getD ⟨1, 0⟩) (c.getD ⟨-3, 2⟩) (d.getD ⟨7, 1⟩), g)
 
+/-- List length for a message whose items are marks, facts or plans: with their wide numbers they take
+about 200 bytes each, not the 40 that `genCase` counts per item. Without this a long message grew to
+23 MB with `--long-bytes` 4 MiB (task 29.16). Short messages keep their length. -/
+def heavy (n : Nat) : Nat := if n < 1000 then n else n / 6
+
 /-- Random document facts with lists of about `n` items. -/
 def gFacts (g : Rng) (n : Nat) : DocFacts × Rng :=
   let (repaired, g) := g.oneIn 2
@@ -353,11 +358,12 @@ def gResponse (g : Rng) (n : Nat) : Response × Rng :=
     let (ds, g) := gList (fun g => g.below 4) g (n / 8 + 1)
     let (hs, g) := gList (fun g => g.oneIn 2) g n
     (.pageIndex cs ds hs, g)
-  | 10 => let (f, g) := gFacts g n; (.docFacts f, g)
+  | 10 => let (f, g) := gFacts g (heavy n); (.docFacts f, g)
   | 11 => let (b, g) := g.bytes (n * 8); (.attachment b, g)
-  | 12 => let (u, g) := g.bytes (n * 8); let (p, g) := gPlan g (n / 4); (.saveUpdate u p, g)
+  | 12 => let (u, g) := g.bytes (n * 8); let (p, g) := gPlan g (heavy (n / 4)); (.saveUpdate u p, g)
   | 13 =>
     let (few, g) := g.oneIn 2
+    let n := heavy n
     let (ms, g) := gMarks g n (if few then n % 4 + 1 else n)
     (.checked ms, g)
   | 14 => let (u, g) := gOpt (fun g => g.bytes (n * 8)) g; (.preview u, g)
@@ -402,12 +408,12 @@ def gRequest (g : Rng) (n : Nat) : Request × Rng :=
     let (h, g) := g.below 2000; let (o, g) := g.oneIn 2
     (.renderRegion p z r (if o then some oc else none) w h (h + 1) (w + 1), g)
   | 13 =>
-    let (s, g) := gStore g (n / 40); let (d, g) := gStr g; let (v, g) := g.bytes (n % 80)
+    let (s, g) := gStore g (heavy (n / 40)); let (d, g) := gStr g; let (v, g) := g.bytes (n % 80)
     (.saveBuild s d v, g)
   | 14 =>
-    let (b, g) := g.bytes n; let (s, g) := gStore g (n / 40); let (p, g) := gPlan g (n / 40)
+    let (b, g) := g.bytes n; let (s, g) := gStore g (heavy (n / 40)); let (p, g) := gPlan g (heavy (n / 40))
     (.strictCheck b s p, g)
-  | 15 => let (s, g) := gStore g (n / 40); let (d, g) := gStr g; (.preview s d, g)
+  | 15 => let (s, g) := gStore g (heavy (n / 40)); let (d, g) := gStr g; (.preview s d, g)
   | _ => let (b, g) := g.bytes n; let (w, g) := g.bytes (n % 40); (.openDocUser b w, g)
 
 /-! ## Entry points -/

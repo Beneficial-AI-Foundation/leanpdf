@@ -145,6 +145,7 @@ def budgetUs : Array Nat := #[1500, 1000, 1000, 1000, 1000, 1000, 1500]
 def target : Target where
   name := "parser"
   entries := entryNames
+  maxRssMiB := 1024
   budgetUs := budgetUs
   recipeNames := recipes.map (·.name)
   seedDirs := ["SRC/TEST/adversarial", "SRC/TEST/corpus"]

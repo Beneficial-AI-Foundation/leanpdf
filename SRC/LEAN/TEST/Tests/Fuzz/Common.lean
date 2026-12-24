@@ -159,6 +159,8 @@ structure Config where
   findings : Bool := false
   /-- Run the selected targets once on this file instead of a campaign. -/
   replayFile : Option String := none
+  /-- Generate the campaign's cases up to this one and run only it (`--iteration`). -/
+  iteration : Option Nat := none
   /-- Write the input of every failing call into this directory. -/
   dumpDir : Option String := none
 
@@ -448,9 +450,9 @@ structure Target where
   load : Config → Array (System.FilePath × ByteArray) → IO (Rng → Case × Rng)
   /-- The case of a given input (`--replay FILE`), for targets fed with plain bytes. -/
   replay : Config → ByteArray → Option Case := fun _ _ => none
-  /-- Memory cap in MiB (task 13.c3; `0`: none): the growth of the process's resident set over
-  its size when the target starts may not exceed it (checked every 50 ms while the target runs,
-  on Linux; a failure stops the campaign with exit code 3). -/
+  /-- Memory cap in MiB (tasks 13.c3, 29.16; `0`: none): the growth of the process's resident set over
+  its size when the target starts may not exceed it (checked every 50 ms while the target runs;
+  a failure stops the campaign with exit code 3). About twice the peak of a long run. -/
   maxRssMiB : Nat := 0
 
 end LeanPdf.Fuzz

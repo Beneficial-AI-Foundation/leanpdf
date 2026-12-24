@@ -181,6 +181,15 @@ static void on_save(void *c, leanpdf_request_id id, leanpdf_status st, int code,
 static dispatch_queue_t sq;
 
 /* Submits a save and waits for its callback; the milliseconds from the submission. */
+/* Whether the `n` bytes at `p` contain `sub`. An export has a length and no terminating zero, so
+   strstr would read past its end (found by AddressSanitizer, 13.11 and 29.15). */
+static int bytes_contain(const uint8_t *p, size_t n, const char *sub) {
+    size_t k = strlen(sub);
+    for (size_t i = 0; p && k <= n && i <= n - k; i++)
+        if (memcmp(p + i, sub, k) == 0) return 1;
+    return 0;
+}
+
 static double save_async(leanpdf_marks *m, const uint8_t *seed, size_t seed_len, saved *s) {
     memset(s, 0, sizeof *s);
     s->done = dispatch_semaphore_create(0);
@@ -517,7 +526,9 @@ static void async_saves(const uint8_t *plain, size_t plen, const uint8_t *aes, s
         CHECK(s.status == LEANPDF_STATUS_ERROR && s.code == LEANPDF_SAVE_ERR_BUILD &&
                   strcmp(s.error, texts[k]) == 0,
               "save stalled in %s: %d \"%s\"", kinds[k], s.code, s.error);
-        CHECK(dt >= 1000 && dt < 6000, "the save stalled in %s ended at the deadline (%.0f ms)", kinds[k], dt);
+        /* The deadline is counted on a clock of whole milliseconds, so it can pass up to 1 ms early on
+           this one, which has nanoseconds (failed once at just under 1000). */
+        CHECK(dt > 1000 - 1 && dt < 6000, "the save stalled in %s ended at the deadline (%.0f ms)", kinds[k], dt);
         printf("stalled save (%s): %.0f ms: \"%s\"\n", kinds[k], dt, s.error);
         write_if_saved(path, &s, plain, plen, kinds[k]);
         leanpdf_marks_state st;
@@ -892,7 +903,7 @@ int main(int argc, char **argv) {
     free(err); err = NULL;
     CHECK(leanpdf_marks_xfdf_export(m, "paper.pdf", fixed_date, 0, &x, &err) == 0,
           "export: %s", nz(err));
-    CHECK(x.size > 0 && strstr((const char *)x.data, "<highlight") != NULL, "export has a highlight");
+    CHECK(x.size > 0 && bytes_contain(x.data, x.size, "<highlight"), "export has a highlight");
     snprintf(path, sizeof path, "%s/export.xfdf", argv[4]);
     write_all(path, x.data, x.size);
     leanpdf_marks *mx = leanpdf_marks_create(plain, plen, &err);
