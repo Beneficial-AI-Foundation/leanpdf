@@ -695,10 +695,12 @@ struct MarkClip {
             if model != nil { status("no mark selected (click a highlight, note, text box or drawing)") }
             return
         }
-        let cm = comment(of: mk)
+        var cm = comment(of: mk)
         let text = mk.isHighlight ? (self.text?.text(under: mk.quads, page: mk.page) ?? "") : mk.text
         deleteMark(mk.id)
         guard m.find(mk.id) == nil else { return }
+        // Another highlight on the same text keeps the comment (Store.removeWithComment, 29.8d).
+        if let c = cm, m.find(c.id, page: c.page) != nil { cm = nil }
         Self.clipboard = MarkClip(mark: mk, comment: cm)
         if !text.isEmpty, let pb = self.text?.pasteboard {
             pb.clearContents()
@@ -847,6 +849,11 @@ struct MarkClip {
     /// Opens the free-text box on page `page` with its upper-left corner at `pos` (page space).
     func ftOpen(id: UInt64?, page: Int, pos: CGPoint, text initial: String, size: UInt32, rgb: UInt32) {
         if refusesEdit() { return }
+        // Refused before anything is typed: the page has no room for another mark (29.11).
+        if id == nil, let why = model?.addProblem(page: page) {
+            status("text: \(why)")
+            return
+        }
         ftEdit = FreeTextEdit(id: id, page: page, pos: pos, size: size, rgb: rgb)
         text?.setSelection(nil)
         freeText.string = initial

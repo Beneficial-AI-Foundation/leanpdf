@@ -144,6 +144,9 @@
 #      nothing, the development build works in its own process.
 #   29.10. saving and previewing through the worker (LEANPDF_VIEWER_SMOKE_MODE=saving, =saving-deaf):
 #      stalled saves and previews end at the deadline, the window goes on, the file stays as it was.
+#   29.11. a full page (LEANPDF_VIEWER_SMOKE_MODE=full): a mark that would leave a page with more
+#      annotations than readers look at is refused when it is made, and Save takes what was made; two
+#      highlights on one text with a comment (29.8d).
 #   16.12. deep zoom (LEANPDF_VIEWER_SMOKE_MODE=deepzoom) on the two-page PDF and the corpus
 #      paper: at 800 % (and 600 %) the page is tiled, the visible tiles are at full resolution
 #      (each equal to the core's region render, the highlight composited per tile), scrolling
@@ -3618,6 +3621,50 @@ for r in "$S" "$D"; do
 done
 cmp "$S/cert.pdf" "$work/saving-cert.pdf" && cmp "$S/other.pdf" "$work/saving-other.pdf" \
   && cmp "$D/doc.pdf" "$work/saving-deaf.pdf" || { echo "FAIL: 29.10: a refused save changed a file" >&2; fail=1; }
+
+case_begin "29.11 full page"
+# 29.11. A page with 4,090 annotations of another program (LEANPDF_VIEWER_SMOKE_MODE=full,
+#     `Viewer.Smoke.smokeFull`): six marks are made, among them two highlights on one word with a
+#     comment (29.8d) and a note at the page's corner; every kind of seventh mark and an import are
+#     refused with a word; the save works; the first of the two highlights is deleted and the comment
+#     stays. Each check writes `ok NAME` or `FAIL NAME: DETAIL`.
+F="$work/out-full"; mkdir -p "$F"
+python3 -I -c '
+import sys
+n = 4090
+objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>"]
+for i, t in enumerate([b"Hello safe world", b"The second page"]):
+    c = b"BT /F1 18 Tf 72 700 Td (%s) Tj ET\n" % t
+    a = b"" if i else b" /Annots [%s]" % b" ".join(b"%d 0 R" % (8 + k) for k in range(n))
+    objs += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+             b"/Resources << /Font << /F1 7 0 R >> >>%s >>" % (4 + 2 * i, a),
+             b"<< /Length %d >>\nstream\n" % len(c) + c + b"endstream"]
+objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+objs += [b"<< /Type /Annot /Subtype /Square /Rect [%d 20 %d 25] /NM (other-%d) >>"
+         % (k % 500, k % 500 + 5, k) for k in range(n)]
+out, offs = bytearray(b"%PDF-1.7\n"), []
+for i, body in enumerate(objs, start=1):
+    offs.append(len(out)); out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+x = len(out)
+out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+open(sys.argv[1] + "/full.pdf", "wb").write(out)
+open(sys.argv[1] + "/more.xfdf", "w").write(
+    "<xfdf><annots><text page=\"1\" rect=\"300,300,314,314\"><contents>fits</contents></text>"
+    "<text page=\"0\" rect=\"300,300,314,314\"><contents>does not</contents></text></annots></xfdf>")
+' "$F"
+cp "$F/full.pdf" "$work/full-orig.pdf"
+LEANPDF_VIEWER_SMOKE_MODE=full viewer_timeout=120 run_viewer "$F" "$F/full.pdf" \
+  || { echo "FAIL: full page run failed" >&2; fail=1; }
+touch "$F/full.txt"
+echo "full page: $(grep -c '^ok ' "$F/full.txt" || true) checks passed"
+if grep -vE '^(ok .*|done)$' "$F/full.txt" >&2; then echo "FAIL: 29.11 full page" >&2; fail=1; fi
+[ "$(tail -n 1 "$F/full.txt")" = done ] || { echo "FAIL: full page: the run did not reach its end" >&2; fail=1; }
+cmp_prefix "$work/full-orig.pdf" "$F/full.pdf" || { echo "FAIL: 29.11: the original is not a prefix" >&2; fail=1; }
+if command -v qpdf >/dev/null 2>&1; then
+  qpdf --check "$F/full.pdf" >/dev/null || { echo "FAIL: 29.11: qpdf --check" >&2; fail=1; }
+fi
 
 case_begin "16.12 deepzoom"
 # 16.12. Deep zoom with tiles (issue #38; LEANPDF_VIEWER_SMOKE_MODE=deepzoom,

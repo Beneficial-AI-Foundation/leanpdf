@@ -2,6 +2,7 @@ import LeanPdf
 import LeanPdf.Core.Write.Annots
 import Tests.RasterSubst
 import LeanPdf.Shell.App.Save
+import LeanPdf.Shell.App.Xfdf
 -- task 13.42: the cap theorems (built here until `LeanPdf.lean` imports the module)
 import LeanPdfProof.Spec.WriteCap
 
@@ -96,8 +97,16 @@ written file (`Error.limitExceeded .objects`), as it refuses two highlights, or 
 with a comment (two dictionaries), on the host; `capProblem` names the page and the count;
 an edit set that removes the mark and adds another stays at the cap and is written
 (`writeEdits`), one that adds two is refused. `Shell.App.Save.build` accepts a store of one
-highlight on the host and refuses two with `capText` (the viewers' add-time check,
-`Marks.Store.overCap`, comes with the shell rows of Phase 29).
+highlight on the host and refuses two with `capText` (the viewers' check when a mark is added,
+`Marks.Store.capCheck`, is compared with it in suite `worker`, `foreignCap`).
+
+Two highlights on one text with a comment (task 29.8d, `runShared`; finding W1): the save, which used
+to refuse its own file, writes the comment once, into the first highlight; reopened, the first is
+deleted, the comment stays and the next save writes it into the second, in its colour; undo, a second
+highlight on a text saved with its comment, and files in which both highlights have a comment.
+
+Notes at the page edge (task 29.8d, `runEdge`): a note that is exported, saved, reopened and imported
+from that export comes back once, as does one from an export of an earlier build.
 
 Environment: `LEANPDF_WRITEANNOTS_CORPUS=FILE` also writes a highlight over the first text
 line of page 1 of `FILE` plus a note, and checks reopen, read-back and our render (and prints
@@ -1306,6 +1315,143 @@ def runCap : IO Nat := do
         (e == capText 0 (cap + 1)) e)
     return f
 
+/-- **Two highlights on one text, and a comment** (task 29.8d; see the module doc). -/
+def runShared : IO Nat := do
+  let lim := Limits.default
+  let bytes ← IO.FS.readBinFile fixture
+  let .ok d := Api.openBytes bytes | check "shared: open" false
+  let mut f := 0
+  let q : List Raster.Geom.Box := [⟨38, 114, 210, 136⟩]
+  let save (d : Api.Document) (s : Shell.App.Marks.Store) :
+      Except String (Api.Document × Shell.App.Marks.Store) := do
+    let (out, _, _) ← Shell.App.Save.build lim d.doc s date .empty
+    match Api.openBytes out { allowRepair := false } with
+    | .ok d' => return (d', Shell.App.Save.readStore d'.doc lim)
+    | .error e => throw e.message
+  -- The marks: id, colour, text, and the ids of the highlights that have a comment.
+  let seen (s : Shell.App.Marks.Store) : List (Nat × String × String) :=
+    s.marks.toList.map fun m => (m.id, m.color.name, m.text)
+  let owners (s : Shell.App.Marks.Store) : List (Nat × Nat) := s.marks.toList.filterMap fun m =>
+    (s.commentOf m).map fun c => (m.id, c.id)
+  let popups (d : Api.Document) : List String := [1, 2, 4].flatMap fun h =>
+    [3, 5].map (s!"leanpdf-mark-{h}-popup-{·}") |>.filter fun n => (rawByNm d.doc lim 0 n).isSome
+  let clean (d : Api.Document) (s : Shell.App.Marks.Store) : Bool := !s.dirty &&
+    (match Shell.App.Save.edits d.doc (Shell.App.Save.scan d.doc lim) s date2 with
+      | .ok p => p.isEmpty
+      | .error _ => false)
+  let one := (({} : Shell.App.Marks.Store).add 0 .yellow (.highlight q)).1
+  let both := (one.add 0 .green (.highlight q)).1
+  let s := (both.addNote 0 .yellow "shared" (.quads q none)).1
+  let all := [(1, "yellow", ""), (2, "green", ""), (3, "yellow", "shared")]
+  f := f + (← check "shared: the first highlight has the comment" (owners s == [(1, 3)] && seen s == all))
+  match save d s with
+  | .error e => f := f + (← check "shared: save" false e)
+  | .ok (d1, s1) =>
+    let ms := s1.marks.toList
+    f := f + (← check "shared: reads back once, the first one's comment"
+      (ms.length == 3 && all.all (seen s1).contains && owners s1 == [(1, 3)] &&
+        popups d1 == ["leanpdf-mark-1-popup-3"] && clean d1 s1) (reprStr (seen s1)))
+    -- The first highlight goes: the comment is the second one's, also in the preview and the file.
+    let s2 := s1.removeWithComment 1
+    let left := [(2, "green", ""), (3, "green", "shared")]
+    f := f + (← check "shared: the comment stays with the second highlight"
+      (owners s2 == [(2, 3)] && left.all (seen s2).contains && s2.marks.size == 2 &&
+        s2.deletedSaved == [1]))
+    match Shell.App.Save.preview lim d1.doc s2 date2 with
+    | .ok (some p) => f := f + (← check "shared: the preview has the comment in the second highlight"
+        ((rawByNm p lim 0 "leanpdf-mark-2-popup-3").isSome && (rawByNm p lim 0 "leanpdf-mark-1").isNone))
+    | .ok none => f := f + (← check "shared: there is a preview" false)
+    | .error e => f := f + (← check "shared: preview" false e)
+    match save d1 s2 with
+    | .error e => f := f + (← check "shared: save without the first highlight" false e)
+    | .ok (d2, s3) =>
+      f := f + (← check "shared: the comment reads back in the second highlight"
+        (seen s3 == left && owners s3 == [(2, 3)] && popups d2 == ["leanpdf-mark-2-popup-3"] &&
+          clean d2 s3) (reprStr (seen s3)))
+      f := f + (← check "shared: the comment goes with the last highlight"
+        ((s3.removeWithComment 2).marks.isEmpty))
+    -- Undo of the deletion: as in the file.
+    let h := (Shell.App.Marks.History.start s1.marks).record s2.marks
+    f := f + (← check "shared: undo gives the comment back to the first"
+      (match h.undo s2 with | some (_, u) => owners u == [(1, 3)] && clean d1 u | none => false))
+    -- The second highlight goes: the comment stays where it is.
+    match save d1 (s1.removeWithComment 2) with
+    | .error e => f := f + (← check "shared: save without the second highlight" false e)
+    | .ok (d2, s3) => f := f + (← check "shared: without the second highlight"
+        (seen s3 == [(1, "yellow", ""), (3, "yellow", "shared")] && clean d2 s3) (reprStr (seen s3)))
+  -- A file saved with one highlight and its comment, as earlier builds write it; then a second
+  -- highlight on the same text.
+  match save d (one.addNote 0 .yellow "shared" (.quads q none)).1 with
+  | .error e => f := f + (← check "shared: earlier file" false e)
+  | .ok (d1, s1) =>
+    match save d1 (s1.add 0 .green (.highlight q)).1 with
+    | .error e => f := f + (← check "shared: a second highlight on a saved one" false e)
+    | .ok (d2, s2) => f := f + (← check "shared: the saved highlight keeps its comment"
+        (owners s2 == [(1, 2)] && s2.marks.size == 3 && clean d2 s2) (reprStr (seen s2)))
+  -- Files in which both highlights have a comment, their own (`some 5`) or the same one: no text is
+  -- lost, and an edit can be saved.
+  for (what, cid, text) in [("two comments", 5, "other"), ("one comment twice", 3, "shared")] do
+    let hl (id cid : Nat) (text : String) : Mark :=
+      { page := 0, kind := .highlight, quads := [Quad.ofBox 38 114 210 136], rect := ⟨0, 0, 0, 0⟩,
+        color := (1, 1, 152 / 255), id, date, contents := text, commentId := some cid }
+    match writeMarks lim d.doc [hl 1 3 "shared", hl 2 cid text] with
+    | .error e => f := f + (← check s!"shared: {what}: write" false (Api.Error.message (.pdf e)))
+    | .ok out =>
+      let .ok d1 := Api.openBytes out | f := f + (← check s!"shared: {what}: open" false); continue
+      let s1 := Shell.App.Save.readStore d1.doc lim
+      match save d1 (s1.recolor 2 .red) with
+      | .error e => f := f + (← check s!"shared: {what}: save" false e)
+      | .ok (d2, s2) =>
+        f := f + (← check s!"shared: {what}: both texts are still there"
+          (["shared", text].all fun t => s2.marks.any (·.text == t)) (reprStr (seen s2)))
+        -- (Which of two comments the highlight has can change with a save: the other one is written
+        -- after it, and the last note on the text counts as the newest. Each can be saved again.)
+        f := f + (← check s!"shared: {what}: the first highlight has the comment"
+          ((owners s2).map (·.1) == [1] && !s2.dirty))
+        match save d2 (s2.recolor 2 .blue) with
+        | .error e => f := f + (← check s!"shared: {what}: second save" false e)
+        | .ok (_, s3) => f := f + (← check s!"shared: {what}: both texts after a second save"
+            (s3.marks.size == s2.marks.size &&
+              (["shared", text].all fun t => s3.marks.any (·.text == t))))
+  return f
+
+/-- **Notes at the page edge** (task 29.8d; see the module doc). -/
+def runEdge : IO Nat := do
+  let lim := Limits.default
+  let bytes ← IO.FS.readBinFile fixture
+  let .ok d := Api.openBytes bytes | check "edge: open" false
+  let mut f := 0
+  let box := Shell.App.Save.pageBox d.doc
+  let some pb := box 0 | check "edge: page box" false
+  let clicks : List Raster.Geom.Pt := [⟨298, 100⟩, ⟨150, 5⟩, ⟨300, 0⟩, ⟨280.123, 13.9⟩, ⟨50, 150⟩]
+  -- `placed`: the store as the viewers make it; else with the points that were clicked, as the export
+  -- of a build before 29.8d has them.
+  for placed in [true, false] do
+    let what := if placed then "a new note" else "an earlier export"
+    let s : Shell.App.Marks.Store := clicks.foldl (fun s p => (s.addNote 0 .blue "edge"
+      (.point (if placed then Shell.App.Marks.placedPoint pb p else p))).1) {}
+    let xml := (Shell.App.Xfdf.toXfdf s box "").toUTF8
+    let .ok rep := Shell.App.Xfdf.readXfdf {} xml (boxes := box)
+      | f := f + (← check s!"edge: {what}: import" false); continue
+    let imported := (Shell.App.Xfdf.importItems {} rep.items).1
+    for (how, st) in [("made", s), ("imported", imported)] do
+      -- The icon is where the clicked point puts it.
+      f := f + (← check s!"edge: {what}, {how}: the icons are where they were"
+        (clicks.zipIdx.all fun (p, i) => ((st.screenIcons pb 0).get? (i + 1)) ==
+          some (Shell.App.Marks.iconAt pb p.x p.y)))
+      match Shell.App.Save.build lim d.doc st date .empty with
+      | .error e => f := f + (← check s!"edge: {what}, {how}: save" false e)
+      | .ok (out, _, _) =>
+        let .ok d1 := Api.openBytes out | f := f + (← check s!"edge: {what}: reopen" false); continue
+        let s1 := Shell.App.Save.readStore d1.doc lim
+        let (_, ids, dups) := Shell.App.Xfdf.importItems s1 rep.items
+        f := f + (← check s!"edge: {what}, {how}: importing the export into the saved file adds nothing"
+          (ids.isEmpty && dups == clicks.length) s!"added {ids}")
+        if placed || how == "imported" then
+          f := f + (← check s!"edge: {what}, {how}: store, file and export have the same points"
+            ((Shell.App.Xfdf.toXfdf s1 box "") == Shell.App.Xfdf.toXfdf st box ""))
+  return f
+
 /-- **Suite entry point.** -/
 def run : IO Nat := do
   let lim := Limits.default
@@ -1380,6 +1526,8 @@ def run : IO Nat := do
     f := f + (← runEncrypted name)
   f := f + (← runFresh)
   f := f + (← runCap)
+  f := f + (← runShared)
+  f := f + (← runEdge)
   match ← IO.getEnv "LEANPDF_WRITEANNOTS_CORPUS" with
   | some file => f := f + (← corpus file)
   | none => pure ()

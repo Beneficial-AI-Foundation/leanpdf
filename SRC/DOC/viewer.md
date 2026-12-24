@@ -1039,7 +1039,9 @@ back from a file with its own id).
   rounded sticky note that scales with the zoom, as in PDF.js. A point note's icon is 14 × 14
   page units with its upper-left corner at the point. A note on text gets a dashed outline
   around its quads and its icon at the end of the text (*Place of the icon* below) unless the
-  icon was dragged elsewhere. The icon is kept inside the page. The text enters Tk by variable
+  icon was dragged elsewhere. The icon is kept inside the page, and a point note keeps the point
+  where its icon is, not the one that was clicked (29.8d, `Marks.placedPoint`), so that the open
+  document, the saved file and an XFDF export have the same point. The text enters Tk by variable
   substitution and comes back as one event word, never parsed as script.
 * **Place of the icon of a note on text** (`Marks.endIcon`, `iconSide`; how it is
   saved and read back: D-006 in `SRC/DOC/deviations-from-spec.md`): on the upper-right corner of the last
@@ -1105,6 +1107,14 @@ back from a file with its own id).
   16.4 a click away from a note in edit mode saves its edits too (decision 16.3, *Note editor
   modes* above).
   Deleting a note or its highlight also closes its popup.
+* **Full pages** (29.11; `Opened.capCheck`, `Marks.Store.capCheck`): readers here look at the first
+  4,096 annotations of a page (`Annot.maxAnnots`), and Save refuses a page that would get more. So
+  a highlight, note, comment, text box or drawing for which the page has no room is refused when it is
+  made, with the reason in the status line (`highlight not added: page 1 would hold 4097 annotations,
+  more than the 4096 a PDF reader here looks at`); a text box before anything is typed. The count is that
+  of the writer: the page's annotations from the document facts without ours, plus one for each mark
+  and one for a comment's popup. Marks can always be changed, moved and deleted. The macOS app asks
+  the same function through its C API.
 * **Text being typed when the document is saved or goes away.** Save, Save As… and Export
   annotations… first take the text of a note in edit mode, as its Save button does, and of an
   open text box (`Viewer.storeEdits`); a note that is only shown stays open. Open…, a dropped
@@ -1220,7 +1230,9 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   at one of the default places of earlier builds is not taken for a dragged icon
   (deviation D-006 in `SRC/DOC/deviations-from-spec.md`). Files saved by 9.5c builds, with the
   comment as a separate `/Text`, are still read; that `/Text` is removed and the comment moved
-  into the highlight on the next save that touches the highlight or the note.
+  into the highlight on the next save that touches the highlight or the note. Of several
+  highlights on exactly the same text the first one made has the comment (29.8d,
+  `Store.commentOf_unique`; before, Save wrote it into each and then refused its own file).
 * **Checked before anything is written** (by a fresh worker, `strictCheck`): the result must start with the original bytes, must
   reopen through the **strict** parser (`Api.openBytes`, repair refused), and reading our
   marks back must give every mark of the store (page, kind, colour, text, geometry within
@@ -1258,7 +1270,8 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   too. No check short of a scan of every reference in the document sees the second role; the
   original revision stays intact at the start of the file (C7), so nothing is lost from it.
 * **Saved marks are editable** (9.5g): recolour (Highlight menu, pop-over swatch, edit
-  bubble), Delete (deleting a highlight also deletes its comment) and note text edits work
+  bubble), Delete (deleting a highlight also deletes its comment, unless another highlight lies on
+  the same text: that one then has the comment, in its colour, 29.8d) and note text edits work
   on them as on new marks and make the document dirty (`Store.changedSaved`,
   `Store.deletedSaved`, compared with `Store.base`, the marks as in the file). Since saved
   marks are drawn by the renderer, the pages are then rendered from a **preview**
@@ -1386,7 +1399,9 @@ and writer are `SRC/LEAN/CODE/LeanPdf/Shell/App/Xfdf.lean` (9.5d; `#guard`s and 
   present, S skipped` (plus the first skipped element and why: other annotation types,
   replies, pages not in the document). A refused or unreadable file — billion laughs, XXE, an
   unknown entity, a non-XFDF root, a missing file — shows `cannot import FILE: <reason>` and
-  changes nothing.
+  changes nothing. When one of the pages has no room for its new marks (*Full pages* above), nothing
+  of the file is imported: `FILE: nothing imported: page N would hold …`. A note whose icon would
+  stick out of its page is put where the icon is drawn (29.8d).
 
 ## Selection bubble and Highlight pop-over (9.8)
 
@@ -1446,7 +1461,7 @@ swatches have jagged edges; the bubble buttons have no hover background (tooltip
 pop-over is a rectangle window, so its rounded corners show the canvas colour behind them
 (`#f0f0f4`); the toolbar's toggled Highlight button is grey, not PDF.js's lavender; fonts are
 Tk's default; a comment is a separate note mark anchored to the highlight's quads (PDF.js
-keeps the comment in the highlight annotation), so deleting the highlight leaves its note.
+keeps the comment in the highlight annotation), and is deleted with the last highlight on its text.
 
 | Key / mouse | Action |
 |---|---|
@@ -2355,6 +2370,13 @@ refused with a word, a page turn works and a 10 ms heartbeat never misses more t
 deadline the message is there, and the file and the marks are as before. In the mode `saving-deaf` the
 checking worker never reads what it is sent, an 8 MB file. After each part the viewer's process must not
 have parsed anything.
+
+**A full page** (29.11; `LEANPDF_VIEWER_SMOKE_MODE=full`, `Viewer.Smoke.smokeFull`, script case
+`29.11 full page`): a page with 4,090 annotations of another program takes six marks, among them two
+highlights on one word with a comment and a note at the page's corner; every kind of seventh mark and
+an import are refused with a word and change nothing; the save works and the reopened page is as full;
+the first highlight is deleted and the comment stays with the second one, also through undo, redo and
+another save. The macOS app has the case of the same name in `SRC/TOOLS/macos-smoke.sh`.
 
 **Without a worker** (29.9; mode `fallback`). As released: `LEANPDF_VIEWER_WORKER=0` adds a note and
 changes nothing else; with a missing worker executable, or one that ends as a worker does that cannot

@@ -230,6 +230,11 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   unsaved changes; Close, Quit (menu, Ctrl+Q, `::leanpdf::quit`, `::tk::mac::Quit` on aqua),
   the window's close button and Open… ask Save / Don't Save / Cancel (`confirmDiscard`; a
   failed save or Cancel keeps the document). Writer errors go to the status line.
+* **Full pages** (task 29.11): a mark that would leave its page with more annotations than readers
+  look at (`Core.Annot.maxAnnots`, 4,096; Save refuses such a page) is not added: `capCheck` counts
+  the marks of the store and, from the document facts, the annotations of other programs, and
+  the status line says why. A text box is refused before anything is typed. An import is refused
+  as a whole when one of its pages would be too full, so that no part of a file is left out unseen.
 * **XFDF** (task 9.11, Tk-free reader/writer in `Xfdf`): File → Import annotations… /
   Export annotations… (also in the `»` menu) with Tk file dialogs filtered to `.xfdf`. Import
   reads the file bounded and total (`Xfdf.readFile`, pages checked against the document),
@@ -508,6 +513,12 @@ def Opened.ofFacts (bytes : ByteArray) (facts : Worker.Protocol.DocFacts) : Open
 
 /-- The CropBox of page `i` (as `Save.pageBox` of the parsed document). -/
 def Opened.pageBox (o : Opened) (i : Nat) : Option Box := o.pages[i]?.map (·.box)
+
+/-- **The check after adding marks** (task 29.11): why the marks `ids` that `marks` has beside
+the marks of before cannot stay (`Marks.Store.capCheck` with the annotations of other programs from
+the document facts), `none` when they can. The macOS app's `FfiMarks.added` asks the same. -/
+def Opened.capCheck (o : Opened) (marks : Marks.Store) (ids : List Nat) : Option String :=
+  marks.capCheck (Worker.Serve.Others.of o.facts).on ids
 
 /-- What follows a successful open (task 29.9), which may end after the event that started it: the
 page to go to and the status line (the reopen after a save), a note for the status line of this
@@ -6330,7 +6341,8 @@ kind `xfdf`: `::leanpdf::askXfdfOpen`), reads it through the dialog's grant
 (`Xfdf.readGrant`) with the document's page count as bound and its page boxes
 (from the document facts, task 16.4), adds its marks to the store as
 unsaved marks (`Xfdf.importItems`: marks already present are not added again) and redraws. A
-refused or unreadable file only shows its error in the status line. -/
+refused or unreadable file only shows its error in the status line; so does one with too many marks
+for one of the pages (`Opened.capCheck`), of which nothing is imported. -/
 def importXfdf (st : IO.Ref State) : App Unit := do
   let s ← App.getRef st
   let (some pdf, some doc) := (s.path, s.doc) | return
@@ -6346,6 +6358,9 @@ def importXfdf (st : IO.Ref State) : App Unit := do
   | .ok rep =>
     let s ← App.getRef st
     let (marks, ids, dups) := Xfdf.importItems s.marks rep.items
+    if let some why := doc.capCheck marks ids then
+      setStatus s!"{baseName path}: nothing imported: {why}"
+      return
     App.modifyRef st ({ · with marks })
     if !ids.isEmpty then
       marksChanged st
@@ -7107,7 +7122,7 @@ text selection; else, with a selected mark and a colour, recolours that mark; el
 makes `COLOR` the current colour. Hook for the selection bubble (task 9.8). -/
 def highlight (st : IO.Ref State) (color : Option String) : App Unit := do
   let s ← App.getRef st
-  if s.doc.isNone then return
+  let some doc := s.doc | return
   let chosen := color.bind Marks.Color.ofName
   let c := chosen.getD s.hlColor
   setColor st c
@@ -7116,6 +7131,9 @@ def highlight (st : IO.Ref State) (color : Option String) : App Unit := do
     let .ok ix ← pageIndex st p | return
     match s.marks.addHighlight p c (Select.rangeBoxes ix.cells a b) with
     | some (marks, id) =>
+      if let some why := doc.capCheck marks [id] then
+        setStatus s!"highlight not added: {why}"
+        return
       App.modifyRef st ({ · with marks, markSel := some id, sel := none })
       marksChanged st
       repaint st
@@ -7183,8 +7201,8 @@ def noteSave (st : IO.Ref State) (idS text : String) : App Unit := do
   if !(← updatePreview st) then drawOverlay st
   setStatus s!"note saved ({text.length} characters)"
 
-/-- Removes mark `id` and, for a highlight, its comment (`Marks.Store.removeWithComment`);
-the note editor is not told (`deleteMark` tells it). -/
+/-- Removes mark `id` and, for a highlight, its comment, which stays when another highlight lies on
+the same text (`Marks.Store.removeWithComment`); the note editor is not told (`deleteMark` tells it). -/
 def deleteMarkCore (st : IO.Ref State) (id : Nat) : App Unit := do
   let s ← App.getRef st
   let some m := s.marks.find? id | return
@@ -7305,10 +7323,12 @@ shown page (a comment on that text); else, with a highlight selected, opens that
 comment (the note anchored to its quads, `Marks.Store.noteOn`) or adds one in its colour (task
 9.8); else a note at the window centre. With a position (right-click → Add note…, task 10.17):
 a note at the page point under it, unless the click is inside the selection's highlight boxes
-(`Marks.noteAnchor`), which makes it a comment on the selection. Selects it, opens its popup. -/
+(`Marks.noteAnchor`), which makes it a comment on the selection. A note at a point keeps the point
+where its icon is drawn (`Marks.placedPoint`, task 29.8d). Selects it, opens its popup. -/
 def addNote (st : IO.Ref State) (pos : Option (Int × Int)) : App Unit := do
   let s ← App.getRef st
-  if s.doc.isNone || (shownBox s).isNone then return
+  let some doc := s.doc | return
+  if (shownBox s).isNone then return
   let mut anchor : Option Marks.Anchor := none
   let mut page := s.page
   -- The point under the click, and the selection's boxes on that page (empty: not there).
@@ -7341,14 +7361,20 @@ def addNote (st : IO.Ref State) (pos : Option (Int × Int)) : App Unit := do
           return
         anchor := some (.quads m.quads none)
         page := m.page
-        color := m.color
+        color := s.marks.commentColor m
   if anchor.isNone then
     let (wx, wy) := (((s.canvasW / 2 : Nat) : Int), ((s.canvasH / 2 : Nat) : Int))
     if let some (pg, p) ← pagePointAt st wx wy then
       anchor := some (.point p)
       page := pg
   let some anc := anchor | return
+  let anc := match anc with
+    | .point p => .point (Marks.placedPoint ((doc.pageBox page).getD Save.letterBox) p)
+    | a => a
   let (marks, id) := s.marks.addNote page color "" anc
+  if let some why := doc.capCheck marks [id] then
+    setStatus s!"note not added: {why}"
+    return
   App.modifyRef st ({ · with marks, markSel := some id, sel := none })
   marksChanged st
   repaint st
@@ -7597,11 +7623,17 @@ def bubbleClick (st : IO.Ref State) (wx wy : Int) : App Bool := do
 
 /-- Opens the free-text editor on page `pg` with its box's upper-left corner at `pos` (page
 space), holding `text`, at font size `size` in colour `rgb`; `id` is the mark it edits
-(`none`: a new one). -/
+(`none`: a new one, refused here when the page has no room for it, so that nothing is typed in
+vain; `Opened.capCheck`). -/
 def ftOpenAt (st : IO.Ref State) (id : Option Nat) (pg : Nat) (pos : Pt) (text : String)
     (size : Nat) (rgb : Marks.Rgb) : App Unit := do
   let s ← App.getRef st
   let some sl := slotOf s pg | return
+  if id.isNone then
+    let (marks, new) := s.marks.add pg .yellow (.freeText "" pos size rgb)
+    if let some why := s.doc.bind (·.capCheck marks [new]) then
+      setStatus s!"text not added: {why}"
+      return
   let pad := LeanPdf.Core.Write.Annots.ftPad
   let (x, y, _, _) := sl.rect ⟨pos.x + pad, pos.y - pad, pos.x + pad, pos.y - pad⟩
   discard <| run ["::leanpdf::ftOpen", num x, num y, text,
@@ -7630,6 +7662,10 @@ def commitFt (st : IO.Ref State) : App Bool := do
       setStatus "empty text box discarded"
     else
       let (marks, id) := s.marks.add fe.page .yellow (.freeText t fe.pos fe.size fe.rgb)
+      if let some why := s.doc.bind (·.capCheck marks [id]) then
+        drawOverlay st
+        setStatus s!"text not added: {why}"
+        return true
       App.modifyRef st ({ · with marks, markSel := some id })
       marksChanged st
       drawOverlay st
@@ -7673,6 +7709,10 @@ def inkEnd (st : IO.Ref State) : App Unit := do
       let (ms, id) := s.marks.add pg .yellow
         (.ink [stroke] s.ui.inkThick s.ui.inkOpacity s.ui.inkColor)
       (ms, id, 1)
+  if joins.isNone then
+    if let some why := s.doc.bind (·.capCheck marks [id]) then
+      setStatus s!"drawing not added: {why}"
+      return
   App.modifyRef st ({ · with marks, inkSession := some id, markSel := some id })
   marksChanged st
   drawOverlay st

@@ -30,9 +30,12 @@ action, in the same order.
   `Marks.noteAnchor`), the comment of a highlight (`Store.noteOn`, else a note on its exact
   quads in its colour — `Viewer.addNote`), free text and ink (`Store.add`, `addStroke`;
   whether a stroke joins the session's drawing or starts a new one: `inkJoins`,
-  `Store.inkJoins`, D28 (1)).
+  `Store.inkJoins`, D28 (1)). A mark for which its page has no room is refused (`added`, task
+  29.11), and a note at a point keeps the point where its icon is drawn (`Marks.placedPoint`, task
+  29.8d).
   Changing: `setText`, `recolor`, `setRgb`, `setSize`, `setOpacity`, `translate`. Deleting:
-  `removeWithComment` (a highlight's comment goes with it). Undo/redo: `History.undo`/`redo`.
+  `removeWithComment` (a highlight's comment goes with it, unless another highlight lies on the same
+  text). Undo/redo: `History.undo`/`redo`.
   Groups (`beginGroup` / `endGroup`, task 11.6a): the edits between them are one undo step
   (`History.record` of the group's result on the history before it).
 * **Listing** (`list`): the marks of a page (or all) as numbers and texts, decoded by the C
@@ -61,7 +64,8 @@ action, in the same order.
 * **XFDF**: `Xfdf.toXfdf` (export; `Xfdf.exportEstimate` against the caller's ceiling) and
   `Xfdf.readXfdf` + `Xfdf.importItems` (import, pages checked against the document, under
   `Xfdf.Limits` defaults — the same validation and limits as `Xfdf.readFile`; the document's
-  page boxes place note icons, `Save.pageBox`).
+  page boxes place note icons, `Save.pageBox`; refused as a whole when one of its pages would be
+  too full, `Marks.Store.capCheck`).
 * **Notes** (task 16.5; Plan.md §6 Phase 16 "Notes UX"): moving a note by dragging its icon
   (`moveNote`, `Store.moveNote`; a press seals, the steps of one drag merge into one undo
   step), the note editor's mode machine (`noteEvent`: the handle keeps the editor's
@@ -92,6 +96,8 @@ structure Source where
   boxes : Array Box
   /-- The protection state (`Save.protection`). -/
   protection : Save.Protection := {}
+  /-- The annotations of other programs on each page (task 29.11). -/
+  others : Worker.Serve.Others := {}
   /-- The open document, whose worker builds saves and previews; `none` in tests of the pure exports,
   where both are refused. -/
   doc : Option Ffi.V2.Handle := none
@@ -191,7 +197,8 @@ def ofFacts (bytes : ByteArray) (facts : Worker.Protocol.DocFacts)
     (doc : Option Ffi.V2.Handle := none) : Handle :=
   let store := facts.store.toStore
   { doc := { bytes, boxes := (facts.pages.map (·.crop)).toArray,
-             protection := Worker.Serve.toProtection facts.protection, doc }
+             protection := Worker.Serve.toProtection facts.protection,
+             others := .of facts, doc }
     store, hist := History.start store.marks }
 
 /-- **Create** the store of the open document `d`, from its facts (task 29.12a). -/
@@ -214,6 +221,13 @@ abbrev EditResult := Except String (Handle × USize)
 (`merge`: a further step of the current slider drag). -/
 def edit (h : Handle) (s : Store) (merge : Bool := false) (id : Nat := 0) : EditResult :=
   .ok ({ h with store := s, hist := h.hist.record s.marks merge }, satU id)
+
+/-- **An added mark** (task 29.11): the edit to the store `s`, which has the new mark `id`, or why
+its page has no room for it (`Marks.Store.capCheck`, as the Tk viewer's `Opened.capCheck`). -/
+def added (h : Handle) (s : Store) (id : Nat) : EditResult :=
+  match s.capCheck h.doc.others.on [id] with
+  | some why => .error s!"not added: {why}"
+  | none => edit h s (id := id)
 
 /-- The mark `id`, or an error. -/
 def markOr (h : Handle) (id : USize) : Except String Mark :=
@@ -240,10 +254,11 @@ def addHighlight (h : Handle) (page : USize) (color : UInt8) (quads : FloatArray
   let c ← colorOr color
   let some qs := boxesOf quads | throw "bad quad coordinates"
   match h.store.addHighlight p c qs with
-  | some (s, id) => edit h s (id := id)
+  | some (s, id) => added h s id
   | none => throw "nothing to highlight (no quads)"
 
-/-- **Add a note** with `text` in palette colour `color`: `anchor` 0 at the point `nums = x y`,
+/-- **Add a note** with `text` in palette colour `color`: `anchor` 0 at the point `nums = x y`
+(moved so that the icon is inside the page, `Marks.placedPoint`),
 1 on the quads `nums` (`Store.addNote`; the anchor comes from `Marks.noteAnchor`, exported as
 `noteAnchor`). -/
 @[export leanpdf_marks_lean_add_note]
@@ -253,14 +268,14 @@ def addNote (h : Handle) (page : USize) (color : UInt8) (text : String) (anchor 
   let c ← colorOr color
   let anc ← match anchor.toNat with
     | 0 => match ptsOf nums with
-      | some [pt] => pure (Anchor.point pt)
+      | some [pt] => pure (Anchor.point (Marks.placedPoint (boxOf h p) pt))
       | _ => throw "a point anchor needs exactly two coordinates"
     | 1 => match boxesOf nums with
       | some (q :: qs) => pure (Anchor.quads (q :: qs) none)
       | _ => throw "a quad anchor needs at least one quad"
     | _ => throw "unknown anchor kind"
   let (s, id) := h.store.addNote p c text anc
-  edit h s (id := id)
+  added h s id
 
 /-- **The comment of highlight `id`** (`Viewer.addNote` with a highlight selected, task 9.8):
 its existing comment note (`Store.noteOn`, returned unchanged, the store as it is), else a new
@@ -272,8 +287,8 @@ def addComment (h : Handle) (id : USize) (text : String) : EditResult := do
   match h.store.noteOn m.page m.quads with
   | some nid => return (h, satU nid)
   | none =>
-    let (s, nid) := h.store.addNote m.page m.color text (.quads m.quads none)
-    edit h s (id := nid)
+    let (s, nid) := h.store.addNote m.page (h.store.commentColor m) text (.quads m.quads none)
+    added h s nid
 
 /-- Font size bounds of free text (task 9.9, PDF.js's 5–100). -/
 def sizeOk (n : Nat) : Bool := 5 ≤ n && n ≤ 100
@@ -290,7 +305,7 @@ def addFreeText (h : Handle) (page : USize) (text : String) (x y : Float) (size 
   let (some x, some y) := (ratOfFloat x, ratOfFloat y) | throw "bad coordinates"
   if !sizeOk size.toNat then throw "font size must be 5 to 100"
   let (s, id) := h.store.add p .yellow (.freeText text ⟨x, y⟩ size.toNat (rgbOf rgb))
-  edit h s (id := id)
+  added h s id
 
 /-- **Add ink**: one stroke `pts` (`x y` pairs, at least one point), thickness `width` (1–20),
 `opacity` percent (0–100), colour `rgb`. Further strokes of the same drawing session:
@@ -304,7 +319,7 @@ def addInk (h : Handle) (page : USize) (pts : FloatArray) (width opacity rgb : U
   if !widthOk width.toNat then throw "thickness must be 1 to 20"
   if opacity.toNat > 100 then throw "opacity must be 0 to 100"
   let (s, id) := h.store.add p .yellow (.ink [st] width.toNat opacity.toNat (rgbOf rgb))
-  edit h s (id := id)
+  added h s id
 
 /-- **Whether a new stroke joins mark `id`** (`Store.inkJoins`, task 28.2): 1 when `id` is an
 unsaved ink mark of `page` with the pen's thickness `width`, `opacity` percent and colour `rgb`
@@ -414,7 +429,8 @@ def endGroup (h : Handle) : Handle :=
   | none => h
   | some base => { h with hist := base.record h.store.marks, groupBase := none }
 
-/-- **Delete** mark `id` (`Store.removeWithComment`: a highlight's comment goes with it). -/
+/-- **Delete** mark `id` (`Store.removeWithComment`: a highlight's comment goes with it, unless
+another highlight lies on the same text). -/
 @[export leanpdf_marks_lean_delete]
 def delete (h : Handle) (id : USize) : EditResult := do
   let m ← markOr h id
@@ -762,7 +778,8 @@ def xfdfExport (h : Handle) (href date : String) (maxOut : USize) : IO (Except S
 count and its page boxes, `Save.pageBox`, which place note icons as export does — task 16.5;
 then `Xfdf.importItems`; one undo step): the new handle, the numbers `[added, already
 present, skipped, ignored]`, and per skipped annotation (the first `Xfdf.maxReport`) its element
-and reason, alternating. A refused file is an error and changes nothing. -/
+and reason, alternating. A refused file is an error and changes nothing; so is a file with too many
+marks for one of the pages (`Marks.Store.capCheck`, task 29.11). -/
 @[export leanpdf_marks_lean_xfdf_import]
 def xfdfImport (h : Handle) (bytes : ByteArray) :
     Except String (Handle × FloatArray × Array String) :=
@@ -771,6 +788,7 @@ def xfdfImport (h : Handle) (bytes : ByteArray) :
   | .error e => .error e.message
   | .ok rep =>
     let (store, ids, dups) := Xfdf.importItems h.store rep.items
+    if let some why := store.capCheck h.doc.others.on ids then .error s!"nothing imported: {why}" else
     let h' := if ids.isEmpty then h
       else { h with store, hist := h.hist.record store.marks }
     .ok (h', ⟨#[natF ids.length, natF dups, natF rep.skippedCount, natF rep.ignored]⟩,

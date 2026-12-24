@@ -25,7 +25,10 @@ checks and stores.
   `leanpdf-mark-ID-popup-CID` carries the comment note's id (rule A11, task 9.5g). Other
   notes are `/Text` annotations with `/QuadPoints` for their anchor (rule A2). Files saved by
   older builds (9.5c: the comment as a separate `/Text`) are still read; their comment note is
-  moved into the highlight on the next save (its `/Text` reference removed).
+  moved into the highlight on the next save (its `/Text` reference removed). Of several
+  highlights on the same quads the first one gets the comment and the others none (task 29.8d,
+  `Marks.Store.commentOf_unique`; until then each got it and the check of the written file
+  failed). When the first one is deleted, the next save writes the comment into the one after it.
 * **Moved notes** (task 16.2, Decisions 16.1(a); places by D28 (4)): a `/Text` note's
   `/Rect` is its icon box from the page layout (`Store.icons`: at the end of its text, or
   where the reader dragged it); a highlight's comment has no icon of its own in the file, so a
@@ -144,7 +147,8 @@ checks and stores.
   fresh id after every other id of the file, in scan order) and its icon place from the
   popup's `/Rect` (task 16.2); `/Subtype /Text` → a note with `/Contents`, anchored to its
   `/QuadPoints` when it has any (rule A2 of 9.5b; the icon place from `/Rect`, task 16.2),
-  else to the upper-left corner of its `/Rect`; the colour is the palette colour nearest to
+  else to the upper-left corner of its `/Rect`, moved into the page when the icon would stick
+  out of it (`Marks.placedPoint`, task 29.8d); the colour is the palette colour nearest to
   `/C` (`nearestColor`).
 * **Many marks** (task 29.8a): `marksOf`, `verify`, `normalize` and `edits` take time `n log n` in
   the marks and annotations: comments, the file's entries and the marks read back are looked up in
@@ -542,10 +546,11 @@ private def noteRects (entries : List Entry) : Marks.Icons :=
     | none => rs) ∅
 
 /-- The marks of scanned entries (`marksOf`) with the text-note icons that were not dragged on
-their default place (`Marks.settleIcons`, task 16.2). -/
+their default place (`Marks.settleIcons`, task 16.2) and the notes at a point inside the page, where
+their icons are (`Marks.Mark.placed`, task 29.8d). -/
 private def settledMarks (doc : Doc.Doc) (entries : List Entry) : List Mark :=
-  Marks.settleIcons (fun p => (pageBox doc p).getD letterBox) (noteRects entries)
-    (marksOf entries)
+  let box := fun p => (pageBox doc p).getD letterBox
+  (Marks.settleIcons box (noteRects entries) (marksOf entries)).map fun m => m.placed (box m.page)
 
 /-- **Our marks in `doc`**, page by page in `/Annots` order (see the module doc), icon places
 settled (`settledMarks`). -/

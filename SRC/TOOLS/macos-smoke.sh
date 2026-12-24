@@ -1586,6 +1586,109 @@ for f in "$work/out-c2912s"/.*.tmp; do
 done
 fi
 
+# 29.11 (Tk 29.11): a page with 4,090 annotations of another program takes six marks; every kind of
+# seventh mark and an import are refused with a word, and the save works. 29.8d: two highlights on one
+# word with a comment are saved; the comment stays when one of them is cut or deleted, and goes with
+# the last one.
+if wanted "29.11 full"; then
+case_begin "29.11 full page"
+mkdir -p "$work/out-c2911"
+python3 -I -c '
+import sys
+n = 4090
+objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"]
+c = b"BT /F1 18 Tf 72 700 Td (Hello safe world) Tj ET\n"
+a = b" ".join(b"%d 0 R" % (6 + k) for k in range(n))
+objs += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+         b"/Resources << /Font << /F1 5 0 R >> >> /Annots [%s] >>" % a,
+         b"<< /Length %d >>\nstream\n" % len(c) + c + b"endstream",
+         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
+objs += [b"<< /Type /Annot /Subtype /Square /Rect [%d 20 %d 25] /NM (other-%d) >>"
+         % (k % 500, k % 500 + 5, k) for k in range(n)]
+out, offs = bytearray(b"%PDF-1.7\n"), []
+for i, body in enumerate(objs, start=1):
+    offs.append(len(out)); out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+x = len(out)
+out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+open(sys.argv[1] + "/full.pdf", "wb").write(out)
+open(sys.argv[1] + "/more.xfdf", "w").write("<xfdf><annots><text page=\"0\" rect=\"300,300,314,314\"/></annots></xfdf>")
+' "$work/out-c2911"
+cat > "$work/c2911.txt" <<'EOF'
+copy-file $OUT/full.pdf $OUT/orig.pdf
+open $OUT/full.pdf
+dblclick 1 0
+color yellow
+dblclick 1 0
+color green
+expect marks = 2
+note shared
+expect kinds = HHN
+escape
+note-at 1 608 4
+note-close away corner
+freetext 1 100 500 typed
+ink 1 100 400
+expect marks = 6
+remember depth undo-depth
+dblclick 1 6
+color pink
+expect pill = highlight: not added: page 1 would hold 4097 annotations, more than the 4096 a PDF reader here looks at
+escape
+note-at 1 300 300
+expect note-open = 0
+expect pill ^ note: not added: page 1 would hold 4097
+freetext 1 100 300 lost
+expect pills ~ text: not added: page 1 would hold 4097
+ink 1 100 200
+expect pills ~ drawing: not added: page 1 would hold 4097
+openurl $OUT/more.xfdf
+cmd importXfdf
+expect pill ^ cannot import more.xfdf: nothing imported: page 1 would hold 4097
+expect marks = 6
+expect undo-depth = @depth
+answer overwrite
+key cmd+s
+expect saved = 6
+expect dirty = 0
+prefix $OUT/orig.pdf $OUT/full.pdf
+expect errors = 0
+fixture text3 $OUT/two.pdf
+open $OUT/two.pdf
+dblclick 1 0
+color yellow
+dblclick 1 0
+color green
+note shared
+escape
+answer overwrite
+key cmd+s
+expect saved = 3
+click-glyph 1 0
+key cmd+x
+expect pill ^ green highlight cut (
+expect kinds = HN
+key cmd+v
+expect marks = 3
+key delete
+expect kinds = HN
+click-glyph 1 0
+key cmd+x
+expect pill ^ yellow highlight cut with its comment
+expect marks = 0
+key cmd+v
+expect kinds = HN
+key cmd+s
+expect saved = 2
+expect dirty = 0
+EOF
+run_session c2911 "$work/c2911.txt"
+for f in full two; do
+  [ -f "$work/out-c2911/$f.pdf" ] && qpdf_check "$work/out-c2911/$f.pdf"
+done
+fi
+
 # Not applicable to the native app (SRC/DOC/macos-smoke.md says why).
 if [ "${#only[@]}" = 0 ]; then
   skip_case "1l lockdown" "Tk send / X resources: the native app has no Tcl interpreter"

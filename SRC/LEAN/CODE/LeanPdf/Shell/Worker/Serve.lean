@@ -380,6 +380,90 @@ writer then refuses any edit of that page on its own). -/
 def annotsCount (limits : Limits) (doc : Doc.Doc) (i : Nat) : Nat :=
   (Write.Annots.editCount limits doc { index := i }).getD 0
 
+/-- **The writer's count of a page that only gains dictionaries** is the facts' count plus the
+added dictionaries (rule A16): `editCount` of an edit adding `add` to page `i` and removing
+nothing is the count of the empty edit plus `add.length`. -/
+theorem editCount_add (limits : Limits) (doc : Doc.Doc) (i : Nat) (add : List Dict) :
+    Write.Annots.editCount limits doc { index := i, add := add } =
+      (Write.Annots.editCount limits doc { index := i }).map (· + add.length) := by
+  unfold Write.Annots.editCount
+  simp only [Write.Incremental.refObjs, List.map_nil, List.not_mem_nil, not_false_eq_true,
+    decide_true, List.length_nil, Nat.add_zero]
+  cases doc.pages[i]? with
+  | none => rfl
+  | some p =>
+    simp only
+    generalize doc.getObjectC limits p.num p.gen = r
+    rcases r with e | b
+    · rfl
+    · cases b <;> try rfl
+      rename_i o
+      cases o <;> try rfl
+      rename_i pd
+      simp only
+      generalize Write.Incremental.annotItemsC doc limits pd = q
+      cases q <;> simp
+
+/-- **The writer refuses exactly what the facts' arithmetic refuses** (tasks 13.59, 29.11, rule
+A16): on a page whose list the writer can read (`editCount` of the empty edit is `some n`, and then
+`annotsCount` is `n`), an edit that adds the non-empty `add` and removes nothing is refused by
+the writer's cap step (`capStep`) exactly when `Write.Annots.fitsCap n add.length` fails, with
+the page index and `n + add.length` — the same function and arguments as the viewers' check when a
+mark is added (`App.Marks.Store.overCap`) with the page's `/Annots` count from the facts. -/
+theorem capStep_add (limits : Limits) (doc : Doc.Doc) (i n : Nat) (add : List Dict)
+    (h : Write.Annots.editCount limits doc { index := i } = some n) (ha : add ≠ []) :
+    annotsCount limits doc i = n ∧
+      Write.Annots.capStep limits doc { index := i, add := add } =
+        if Write.Annots.fitsCap n add.length then none else some (i, n + add.length) := by
+  refine ⟨by simp [annotsCount, h], ?_⟩
+  have he : add.isEmpty = false := by
+    cases add with
+    | nil => exact absurd rfl ha
+    | cons _ _ => rfl
+  unfold Write.Annots.capStep
+  simp only [he, Bool.false_eq_true, ↓reduceIte]
+  rw [editCount_add, h]
+  simp only [Option.map_some, Write.Annots.fitsCap, decide_eq_true_eq]
+
+/-- `Protocol.DocFacts.othersOn` for many pages: the facts' saved entries are gone through once
+(task 29.11; an XFDF import may add marks on thousands of pages). -/
+structure Others where
+  /-- The `/Annots` count of each page. -/
+  annots : Array Nat := #[]
+  /-- `Protocol.DocFacts.oursOn` by page. -/
+  ours : Std.TreeMap Nat Nat := ∅
+
+/-- The counts of the facts `f`. -/
+def Others.of (f : Protocol.DocFacts) : Others where
+  annots := (f.pages.map (·.annots)).toArray
+  ours := f.saved.foldl (fun t e => t.insert e.mark.page
+    (t.getD e.mark.page 0 + 1 + (if e.popup.isSome then 1 else 0))) ∅
+
+/-- The annotations of page `p` that the store does not write. -/
+def Others.on (o : Others) (p : Nat) : Nat := (o.annots[p]?.getD 0) - o.ours.getD p 0
+
+/-- The counts are those of the facts. -/
+theorem Others.of_on (f : Protocol.DocFacts) (p : Nat) : (Others.of f).on p = f.othersOn p := by
+  have h (l : List Protocol.SavedMark) : ∀ (t : Std.TreeMap Nat Nat) (n : Nat), t.getD p 0 = n →
+      (l.foldl (fun t e => t.insert e.mark.page
+        (t.getD e.mark.page 0 + 1 + (if e.popup.isSome then 1 else 0))) t).getD p 0 =
+      l.foldl (fun n e => if e.mark.page == p then n + 1 + (if e.popup.isSome then 1 else 0) else n)
+        n := by
+    induction l with
+    | nil => intro t n h; exact h
+    | cons e l ih =>
+      intro t n h
+      rw [List.foldl_cons, List.foldl_cons]
+      apply ih
+      rw [Std.TreeMap.getD_insert]
+      by_cases he : e.mark.page = p
+      · subst he; simp [h]
+      · simp [he, h]
+  unfold Others.on Others.of Protocol.DocFacts.othersOn Protocol.DocFacts.oursOn
+  dsimp only
+  rw [h f.saved ∅ 0 (by simp)]
+  cases hp : f.pages[p]? <;> simp [hp]
+
 /-- **The document facts** of the open document `d`, with exactly the calls the shells make in
 process: the repaired and encrypted flags; per page `Box.ofRect page.cropBox`, `/Rotate`,
 `App.Links.labels` and the `/Annots` count (`annotsCount`); `Core.Doc.OpenSettings.read`;
