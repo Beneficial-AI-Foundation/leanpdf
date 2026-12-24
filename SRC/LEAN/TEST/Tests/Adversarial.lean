@@ -142,14 +142,17 @@ much faster than the suite's single one (old branch, `objstm-overshare.pdf` text
 | `jpeg-tables.pdf` | open 0.3/2000 · interpret 0.1/2000 · text 0.2/2000 · render 190.0/2000 |
 | `jpeg-empty-progressive.pdf` | open 0.3/2000 · interpret 0.1/2000 · text 0.2/2000 · render 2600.2/11000 |
 | `jpeg-eob-runs.pdf` | open 0.3/2000 · interpret 0.1/2000 · text 0.2/2000 · render 1848.6/8000 |
-| `jpx-exact.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.1/2000 · render 548.1/3000 |
-| `jpx-passes.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.1/2000 · render 360.6/2000 |
-| `jpx-tiles.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.1/2000 · render 0.3/2000 |
-| `jbig2-regions.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.1/2000 · render 3094.3/13000 |
+| `jpx-exact.pdf` | open 0.1/2000 · interpret 0.1/2000 · text 0.1/2000 · render 3.7/3000 |
+| `jpx-passes.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.1/2000 · render 17.4/2000 |
+| `jpx-tiles.pdf` | open 0.1/2000 · interpret 0.1/2000 · text 0.1/2000 · render 0.2/2000 |
+| `jbig2-regions.pdf` | open 0.2/2000 · interpret 0.1/2000 · text 0.1/2000 · render 826.9/13000 |
 
-The last four rows were measured by tasks 29.19 and 29.20 (2026-12-24, 18-core arm64 Mac, wall clock,
-load 4 to 7, minimum of three processes). Before them the inspector took 177 s, 272 s and 40 s of
-processor time for the JPEG 2000 files, and was stopped after 560 s on the JBIG2 file.
+The last four rows were measured by task 29.28 with the updated decoder packages (2026-12-24 on
+412bcc6, 18-core arm64 Mac, wall clock, load 2 to 6, minimum of three processes). `jpx-passes.pdf` ends
+its render in `limitExceeded .renderWork` since task 29.21. The budgets are still those of tasks 29.19
+and 29.20, set by the rule from the 548.1, 360.6, 0.3 and 3,094.3 ms that the renders took then. Before those tasks the
+inspector took 177 s, 272 s and 40 s of processor time for the JPEG 2000 files, and was stopped after
+560 s on the JBIG2 file.
 
 The three rows before those were measured by task 29.18a (2026-12-24, 18-core arm64 Mac, wall clock, load 24
 to 28, minimum of three processes). Before that task the inspector took 9.3 s, 43 s and 6.8 s of
@@ -163,12 +166,13 @@ and 72 s of processor time to render them (one run each).
 The sizes are those of the old branch's task 13.38: 30,000 lookups, names, fonts and pages, and
 4,096 links (the `Core.Annot.maxAnnots` a page is read for).
 
-The inspector (`inspect --view V file`, processor time of the whole process, one run each, same
-day and machine) over every file here and the views `summary`, `objects`, `pages`, `outline`, `ops`,
-`text` and `raster`: at most 4.4 s. The slowest: `page-tree-kids.pdf` raster 4.35 s (30,000 pages),
-`long-stroke-dashed.pdf` raster 2.58 s, `distinct-fonts.pdf` raster 2.57 s,
-`long-stroke-dashed-solid.pdf` raster 1.67 s, `lookups-font-indirect.pdf` raster 1.47 s. Exit code 1
-only where the file, its page tree or a content stream is refused, or a render ends in
+**The inspector** has budgets of its own by the same rule, for every PDF below
+`SRC/TEST/adversarial` in every view: `SRC/TOOLS/inspect-budgets.txt`, checked by
+`SRC/TOOLS/inspect-budgets.py` (task 29.30). Measured by task 29.28 (the date and machine of the four
+rows above; processor time of the whole process, one run each), the slowest files of this folder were
+`images-maximal.pdf` raster 11.4 s, `jbig2-starts.pdf` raster 5.5 s, `distinct-fonts.pdf` raster 4.8 s,
+`lookups-font-indirect.pdf` and `lookups-font.pdf` raster 3.6 s (these three with substitute fonts,
+which this suite does not use) and `page-tree-kids.pdf` raster 2.2 s (30,000 pages). Exit code 1 only where the file, its page tree or a content stream is refused, or a render ends in
 `limitExceeded .renderWork`.
 
 **Findings** (of 13.5 and later tasks; times in this list are the old branch's, on its machine and
