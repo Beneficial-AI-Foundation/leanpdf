@@ -254,6 +254,11 @@ final class PageViewController: NSViewController {
             let text = PageText.of(labels: doc.labels, page: page, pages: doc.pageCount)
             self.pill.show("\(text): cannot render: \(error)")
         }
+        canvas.onPartial = { [weak self] page in
+            guard let self, let doc = self.canvas.document else { return }
+            let text = PageText.of(labels: doc.labels, page: page, pages: doc.pageCount)
+            self.pill.show("\(text): \(Rendering.partialText)")
+        }
     }
 
     /// The page area's visible size in points (below the toolbar's inset and, where the sidebar

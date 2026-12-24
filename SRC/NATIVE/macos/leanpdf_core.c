@@ -390,7 +390,7 @@ int leanpdf_doc_open_settings(const leanpdf_document *doc, leanpdf_open_settings
 
 /* ================================================================ tests only */
 
-static void *copy_image(const uint8_t *p, size_t n, size_t w, size_t h);
+static void *copy_image(const uint8_t *p, size_t n, size_t w, size_t h, bool partial);
 
 leanpdf_image *leanpdf_test_render_sync(leanpdf_document *doc, size_t page, uint32_t zoom_num,
                                         uint32_t zoom_den, unsigned rotation, char **error) {
@@ -409,9 +409,9 @@ leanpdf_image *leanpdf_test_render_sync(leanpdf_document *doc, size_t page, uint
     size_t n = lean_sarray_size(a);
     const uint8_t *b = lean_sarray_cptr(a);
     leanpdf_image *img = NULL;
-    if (n >= 16) {
+    if (n >= 24) {
         uint64_t w = rd64le(b), h = rd64le(b + 8);
-        img = copy_image(b + 16, n - 16, (size_t)w, (size_t)h);
+        img = copy_image(b + 24, n - 24, (size_t)w, (size_t)h, rd64le(b + 16) != 0);
     }
     lean_dec(r);
     if (!img) set_error(error, strdup("malformed or oversized image"));
@@ -685,7 +685,7 @@ static void *copy_bytes(const uint8_t *p, size_t n) {
     return x;
 }
 
-static void *copy_image(const uint8_t *p, size_t n, size_t w, size_t h) {
+static void *copy_image(const uint8_t *p, size_t n, size_t w, size_t h, bool partial) {
     if (w && h > SIZE_MAX / 4 / w) return NULL;
     if (n != 4 * w * h) return NULL;
     leanpdf_image *x = calloc(1, sizeof *x);
@@ -696,6 +696,7 @@ static void *copy_image(const uint8_t *p, size_t n, size_t w, size_t h) {
     x->width = w;
     x->height = h;
     x->stride = 4 * w;
+    x->partial = partial;
     return x;
 }
 
@@ -774,10 +775,10 @@ static void finish(request *r) {
 }
 
 /* The result struct of a request of kind `k` from its blob (NULL: malformed). */
-static void *build(int k, const uint8_t *p, size_t n, size_t w, size_t h) {
+static void *build(int k, const uint8_t *p, size_t n, size_t w, size_t h, bool partial) {
     switch (k) {
     case K_RENDER:
-    case K_REGION: return copy_image(p, n, w, h);
+    case K_REGION: return copy_image(p, n, w, h, partial);
     case K_PAGE_INDEX: return build_page_index(p, n);
     case K_LINKS: return build_links(p, n);
     case K_OUTLINE: return build_outline(p, n);
@@ -789,12 +790,15 @@ static void *build(int k, const uint8_t *p, size_t n, size_t w, size_t h) {
     return NULL;
 }
 
-/* The @[extern] callback of LeanPdf.Shell.Ffi.V2.deliver; runs on a Lean task thread. */
+/* The @[extern] callback of LeanPdf.Shell.Ffi.V2.deliver; runs on a Lean task thread. `part` is 1
+   for an image drawn partly (leanpdf_image.partial, task 29.6), else 0. */
 LEAN_EXPORT lean_object *leanpdf_c_deliver(size_t token, uint8_t status, b_lean_obj_arg msg,
-                                           b_lean_obj_arg blob, size_t w, size_t h) {
+                                           b_lean_obj_arg blob, size_t w, size_t h,
+                                           uint8_t part) {
     request *r = (request *)token;
     if (status == 0) {
-        r->result = build(r->kind, lean_sarray_cptr(blob), lean_sarray_size(blob), w, h);
+        r->result = build(r->kind, lean_sarray_cptr(blob), lean_sarray_size(blob), w, h,
+                          part != 0);
         if (r->result) {
             r->status = LEANPDF_STATUS_OK;
         } else {

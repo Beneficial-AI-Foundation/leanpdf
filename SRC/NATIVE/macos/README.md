@@ -471,6 +471,11 @@ Swift sees the C API through `module.modulemap`: one Clang module, `LeanPdfC`, m
   (page labels as in Tk); the transient status pill (bottom centre, 4 s, then fades) shows notes
   and errors (open-settings notes, render errors); a titlebar accessory
   flags repaired and encrypted files.
+* **Pages and tiles drawn partly** (task 29.6, `leanpdf_image.partial`): when the render work limit
+  of a page or tile is reached, what was painted until then is shown inside a dashed frame with the
+  text `page drawn partly: render work limit reached` in its upper left corner, and the pill says it
+  when such a page or tile comes into view. It is kept like any other image and not asked for
+  again. A thumbnail says "drawn partly".
 
 ## Text (11.3d1)
 

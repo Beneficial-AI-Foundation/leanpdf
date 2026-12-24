@@ -1213,6 +1213,14 @@ import UniformTypeIdentifiers
         case "subtitle": return wc.window?.subtitle ?? ""
         case "pill": return pages.pill.history.last ?? ""
         case "pills": return pages.pill.history.joined(separator: " | ")
+        case "partial":
+            return canvas.partialPages.isEmpty ? "none" : canvas.partialPages.sorted().map { String($0 + 1) }.joined(separator: ",")
+        case "partial-tiles": return String(canvas.partialTiles(in: canvas.visibleRect).count)
+        case "partial-notes": return String(canvas.drawnPartialNotes)
+        case "partial-thumbs": return String(wc.sidebar.thumbnails.partial.count)
+        case "tiles-drawn": return String(canvas.drawnTiles)
+        case "partial-results": return String(canvas.partialResults)
+        case "requests": return String(canvas.requestCount)
         case "edited": return wc.window?.isDocumentEdited == true ? "1" : "0"
         case "dirty": return pages.marks.dirty ? "1" : "0"
         case "marks": return String(m?.state.mark_count ?? 0)

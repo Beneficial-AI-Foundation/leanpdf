@@ -180,6 +180,12 @@ def smoke (st : IO.Ref State) : IO Unit := do
       IO.FS.writeFile ((dir : System.FilePath) / "deepzoom.txt") s!"error: {e}\n"
       discard <| run ["destroy", "."]
     return
+  if s.smokeMode == "stopped" then
+    try smokeStopped st dir
+    catch e =>
+      IO.FS.writeFile ((dir : System.FilePath) / "stopped.txt") s!"error: {e}\n"
+      discard <| run ["destroy", "."]
+    return
   if s.smokeMode == "attach" then
     try smokeAttach st dir
     catch e =>

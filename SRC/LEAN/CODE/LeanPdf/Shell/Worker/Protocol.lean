@@ -48,6 +48,12 @@ structurally bounded by the frame: malformed input gives a `DecodeError`, never 
   `maxRegionPixels` window whatever `Limits.maxPageSide` is (`region_le_responseCap`), and
   `Request.region?` refuses an empty window or one above `maxRegionPixels` before sending
   (`Request.region?_pixels`); the worker refuses the same, and windows past the page.
+* tasks 13.4d, 29.6: the `image` response carries a `complete` flag (`false`: the render work
+  allowance was spent and the bytes are a page or tile drawn partly). It is one more `bool`
+  field of the same codec, so every theorem above covers it (`image_roundtrip`,
+  `image_frame_roundtrip`); `region_answer_size` counts the whole encoded answer to a region
+  request, tag, numbers and flag included, against `responseCap`, and `region_answer_roundtrip`
+  concludes that every such answer, complete or not, crosses the pipe as sent.
 
 The proofs track one invariant, `At bs p e` (the bytes `e` occur in `bs` at `p`); every
 combinator (`pair`, `iso`, `sigma`, `list`, …) carries its round trip, so a message type's
@@ -729,8 +735,10 @@ theorem requestCap_lt (l : Limits) : requestCap l < 2 ^ 32 := by
 theorem responseCap_lt (l : Limits) : responseCap l < 2 ^ 32 := by
   unfold responseCap frameMax; omega
 
-/-- **A region answer always fits** (task 16.11): for every `Limits`, the response cap holds the
-RGBA bytes of a `maxRegionPixels` window with 1 MiB to spare for the tag and the numbers. -/
+/-- **The pixels of a region answer always fit** (task 16.11): for every `Limits`, the response cap
+holds the RGBA bytes of a `maxRegionPixels` window with 1 MiB to spare for the other fields (the
+tag, the numbers and the completeness flag). That those need less, so that the whole encoded
+answer fits, is `region_answer_size`. -/
 theorem region_le_responseCap (l : Limits) {w h : Nat} (hp : w * h ≤ maxRegionPixels) :
     4 * (w * h) + (1 <<< 20) ≤ responseCap l := by
   have hm : maxRegionPixels ≤ max (l.maxPageSide * l.maxPageSide) maxRegionPixels :=
@@ -1402,8 +1410,12 @@ inductive Response where
   /-- A page's label and displayed size in points (CropBox, `/Rotate` applied) and its
   `/Rotate` in quarter turns. -/
   | pageInfo (label : String) (width height : Rat) (rotation : Nat)
-  /-- A rendered page: `4 · width · height` RGBA bytes, rows from the top. -/
-  | image (width height : Nat) (rgba : ByteArray)
+  /-- A rendered page or window: `4 · width · height` RGBA bytes, rows from the top, and whether
+  it is **complete** (tasks 13.4d, 29.6). `false`: its render work allowance
+  (`Limits.renderStepFactor`, `renderStepFloor`; a window's own, `Region.windowAllowance`) was
+  spent, and the bytes are what was painted until then. That is an answer, not an error: the
+  client shows the image with a message saying so and does not ask for it again. -/
+  | image (width height : Nat) (rgba : ByteArray) (complete : Bool)
   /-- A page's text in reading order and its glyphs in content order. -/
   | text (text : String) (glyphs : List Glyph)
   /-- The outline in preorder. -/
@@ -1425,7 +1437,7 @@ inductive Response where
 def ResponseP : Nat → Type
   | 1 => Nat × Bool × Bool
   | 2 => String × Rat × Rat × Nat
-  | 3 => Nat × Nat × ByteArray
+  | 3 => Nat × Nat × ByteArray × Bool
   | 4 => String × List Glyph
   | 5 => List OutlineItem
   | 6 => List Link
@@ -1440,7 +1452,7 @@ def responseCs : (t : Nat) → Codec (ResponseP t)
   | 0 => reject 0
   | 1 => pair nat (pair bool bool)
   | 2 => pair string (pair rat (pair rat nat))
-  | 3 => pair nat (pair nat bytes)
+  | 3 => pair nat (pair nat (pair bytes bool))
   | 4 => pair string (list glyph glyph_ne)
   | 5 => list outlineItem outlineItem_ne
   | 6 => list link link_ne
@@ -1454,7 +1466,7 @@ def responseCs : (t : Nat) → Codec (ResponseP t)
 def Response.toSig : Response → (t : Nat) × ResponseP t
   | .docInfo n r e => ⟨1, (n, r, e)⟩
   | .pageInfo l w h r => ⟨2, (l, w, h, r)⟩
-  | .image w h d => ⟨3, (w, h, d)⟩
+  | .image w h d c => ⟨3, (w, h, d, c)⟩
   | .text s gs => ⟨4, (s, gs)⟩
   | .outline is => ⟨5, is⟩
   | .links ls => ⟨6, ls⟩
@@ -1468,7 +1480,7 @@ def Response.ofSig : (t : Nat) × ResponseP t → Response
   | ⟨0, e⟩ => e.elim
   | ⟨1, (n, r, e)⟩ => .docInfo n r e
   | ⟨2, (l, w, h, r)⟩ => .pageInfo l w h r
-  | ⟨3, (w, h, d)⟩ => .image w h d
+  | ⟨3, (w, h, d, c)⟩ => .image w h d c
   | ⟨4, (s, gs)⟩ => .text s gs
   | ⟨5, is⟩ => .outline is
   | ⟨6, ls⟩ => .links ls
@@ -1491,7 +1503,8 @@ theorem request_roundtrip (m : Request) (hv : request.valid m = true) :
   decodeBody_rt request m hv
 
 /-- **Round trip of the region request** (task 16.11, tag 12): a `renderRegion` request whose
-numbers are in range decodes from its encoding (`request_roundtrip` at the new tag). -/
+numbers are in range decodes from its encoding (`request_roundtrip` at the new tag). The request
+says nothing about completeness; its answer does: `region_answer_roundtrip`. -/
 theorem renderRegion_roundtrip (page : Nat) (zoom : Rat) (rotation : Nat)
     (oc : Option Doc.OptionalContent.State) (x y w h : Nat)
     (hv : request.valid (.renderRegion page zoom rotation oc x y w h) = true) :
@@ -1518,6 +1531,84 @@ theorem response_frame_roundtrip (l : Limits) (m : Response) (hv : response.vali
     decodeFrame response (responseCap l) (encodeFrame response m) 0 =
       .ok m (encodeFrame response m).size :=
   decodeFrame_encodeFrame response hv hs (responseCap_lt l)
+
+/-- **Round trip of an image with its completeness flag** (tasks 13.4d, 29.6): the flag, the size
+and the pixels come back as sent, whether the page or tile is complete or drawn partly. -/
+theorem image_roundtrip (w h : Nat) (d : ByteArray) (c : Bool)
+    (hv : response.valid (.image w h d c) = true) :
+    decodeBody response (response.enc (.image w h d c)) = .ok (.image w h d c) :=
+  response_roundtrip _ hv
+
+/-- **Framed round trip of an image with its flag** (task 13.4d), within the response cap. -/
+theorem image_frame_roundtrip (l : Limits) (w h : Nat) (d : ByteArray) (c : Bool)
+    (hv : response.valid (.image w h d c) = true)
+    (hs : (response.enc (.image w h d c)).size ≤ responseCap l) :
+    decodeFrame response (responseCap l) (encodeFrame response (.image w h d c)) 0 =
+      .ok (.image w h d c) (encodeFrame response (.image w h d c)).size :=
+  response_frame_roundtrip l _ hv hs
+
+/-- A number below `2^(7k)` takes at most `k` LEB128 bytes (`k > 0`). -/
+theorem encNat_size_le : ∀ (k n : Nat), n < 2 ^ (7 * (k + 1)) → (encNat n).size ≤ k + 1
+  | 0, n, hn => by
+    rw [encNat, ite_eq_left (by simpa using hn)]
+    exact Nat.le_refl 1
+  | k + 1, n, hn => by
+    rw [encNat]
+    split
+    · show 1 ≤ k + 1 + 1
+      omega
+    · have hn' : n / 128 < 2 ^ (7 * (k + 1)) := by
+        rw [show 7 * (k + 1 + 1) = 7 * (k + 1) + 7 by omega, Nat.pow_add] at hn
+        exact (Nat.div_lt_iff_lt_mul (by decide)).mpr hn
+      have ih := encNat_size_le k (n / 128) hn'
+      have h1 : (⟨#[(n % 128 + 128).toUInt8]⟩ : ByteArray).size = 1 := rfl
+      rw [ByteArray.size_append, h1]
+      omega
+
+/-- The sides of a window of 1 to `maxRegionPixels` pixels are at most `maxRegionPixels`. -/
+private theorem region_sides {w h : Nat} (hw : 0 < w) (hh : 0 < h)
+    (hp : w * h ≤ maxRegionPixels) : w ≤ maxRegionPixels ∧ h ≤ maxRegionPixels :=
+  ⟨Nat.le_trans (Nat.le_mul_of_pos_right w hh) hp, Nat.le_trans (Nat.le_mul_of_pos_left h hw) hp⟩
+
+/-- **The whole answer to a region request fits the response cap** (task 29.6): tag, size, pixels
+and completeness flag of an image of 1 to `maxRegionPixels` pixels, for every `Limits`. The fields
+beside the pixels take at most 14 bytes of the 1 MiB `region_le_responseCap` leaves. -/
+theorem region_answer_size (l : Limits) {w h : Nat} {d : ByteArray} (c : Bool) (hw : 0 < w)
+    (hh : 0 < h) (hp : w * h ≤ maxRegionPixels) (hd : d.size = 4 * (w * h)) :
+    (response.enc (.image w h d c)).size ≤ 4 * (w * h) + 14 ∧
+      (response.enc (.image w h d c)).size ≤ responseCap l := by
+  obtain ⟨h1, h2⟩ := region_sides hw hh hp
+  have hcap := region_le_responseCap l hp
+  simp only [maxRegionPixels] at hp h1 h2
+  have e1 := encNat_size_le 3 w (by omega)
+  have e2 := encNat_size_le 3 h (by omega)
+  have e3 := encNat_size_le 3 d.size (by omega)
+  have e : (response.enc (.image w h d c)).size =
+      1 + ((encNat w).size + ((encNat h).size + (((encNat d.size).size + d.size) + 1))) := by
+    show (_ ++ (_ ++ (_ ++ ((_ ++ d) ++ _))) : ByteArray).size = _
+    simp only [ByteArray.size_append]
+    rfl
+  have : 1 <<< 20 = 1048576 := rfl
+  omega
+
+/-- **Every answer to a region request crosses the pipe as sent** (task 29.6): an image of 1 to
+`maxRegionPixels` pixels with its `4 · w · h` bytes, complete or stopped by its render work
+allowance, needs no other premise (its numbers are in range, its frame within `responseCap`). -/
+theorem region_answer_roundtrip (l : Limits) {w h : Nat} {d : ByteArray} (c : Bool) (hw : 0 < w)
+    (hh : 0 < h) (hp : w * h ≤ maxRegionPixels) (hd : d.size = 4 * (w * h)) :
+    decodeFrame response (responseCap l) (encodeFrame response (.image w h d c)) 0 =
+      .ok (.image w h d c) (encodeFrame response (.image w h d c)).size := by
+  refine image_frame_roundtrip l w h d c ?_ (region_answer_size l c hw hh hp hd).2
+  obtain ⟨h1, h2⟩ := region_sides hw hh hp
+  simp only [maxRegionPixels] at hp h1 h2
+  have hb : (2 : Nat) ^ (7 * maxNatBytes) = 1393796574908163946345982392040522594123776 := by decide
+  show (decide (3 < 256) && (decide (w < _) && (decide (h < _) && (decide (d.size < _) && true)))) = true
+  rw [hb]
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  refine ⟨by decide, ?_, ?_, ?_, trivial⟩
+  · omega
+  · omega
+  · rw [hd]; omega
 
 /-- **Framing (requests)**: a stream of encoded requests decodes back to the list. -/
 theorem request_stream (l : Limits) (ms : List Request)
@@ -1589,7 +1680,8 @@ private def sampleGlyph : Glyph :=
     visible := false, item := 3, seq := 70000 }
 
 private def sampleResponses : List Response :=
-  [.docInfo 12 true false, .pageInfo "iv" (612) (792/7) 3, .image 2 1 ⟨#[1, 2, 3, 4, 5, 6, 7, 8]⟩,
+  [.docInfo 12 true false, .pageInfo "iv" (612) (792/7) 3, .image 2 1 ⟨#[1, 2, 3, 4, 5, 6, 7, 8]⟩ true,
+   .image 1 1 ⟨#[9, 8, 7, 6]⟩ false,
    .text "Hello\nworld" [sampleGlyph, { sampleGlyph with text := "é", visible := true }],
    .outline [⟨"Intro", 0, .page 0 .fit, some (-3)⟩,
      ⟨"Sec", 1, .page 4 (.xyz (some ⟨-125, 1⟩) none (some ⟨15, 1⟩)), none⟩,
@@ -1616,8 +1708,13 @@ private def sampleRequests : List Request :=
 -- A stream of frames decodes back to the list.
 #guard streamIs (decodeStream request (requestCap {}) (encodeFrames request sampleRequests)) sampleRequests
 #guard streamIs (decodeStream response (responseCap {}) (encodeFrames response sampleResponses)) sampleResponses
+-- Tasks 13.4d, 29.6: the completeness flag survives a round trip and is part of the message.
+#guard roundTrip response (responseCap {}) (.image 1 1 ⟨#[9, 8, 7, 6]⟩ false) ==
+  some (.image 1 1 ⟨#[9, 8, 7, 6]⟩ false)
+#guard roundTrip response (responseCap {}) (.image 1 1 ⟨#[9, 8, 7, 6]⟩ false) !=
+  some (.image 1 1 ⟨#[9, 8, 7, 6]⟩ true)
 -- Every strict prefix of a frame is incomplete.
-#guard let f := encodeFrame response (sampleResponses[3]?.getD .bye)
+#guard let f := encodeFrame response (sampleResponses[4]?.getD .bye)
   (List.range f.size).all fun k => match decodeFrame response (responseCap {}) (f.extract 0 k) 0 with
     | .incomplete => true
     | _ => false
@@ -1681,7 +1778,7 @@ private def sampleStart : StartConfig :=
 #guard (Request.region? 0 8 0 none 0 0 512 512).isSome &&
   (Request.region? 0 8 0 none 0 0 1024 1024).isSome &&
   (Request.region? 0 8 0 none 0 0 1025 1024).isNone && (Request.region? 0 8 0 none 0 0 0 5).isNone
-#guard (response.enc (.image 1024 1024 (ByteArray.mk (Array.replicate (4 * 1048576) 255)))).size ≤
+#guard (response.enc (.image 1024 1024 (ByteArray.mk (Array.replicate (4 * 1048576) 255)) false)).size ≤
   responseCap { maxPageSide := 100 }
 
 end LeanPdf.Shell.Worker.Protocol

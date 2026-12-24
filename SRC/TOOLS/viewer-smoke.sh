@@ -142,6 +142,8 @@
 #      (each equal to the core's region render, the highlight composited per tile), scrolling
 #      brings new tiles, two tiled pages in one view stay within the photo pool, 100 % leaves
 #      no tile behind (issue #38).
+#   29.6. pages and tiles drawn partly (LEANPDF_VIEWER_SMOKE_MODE=stopped): the status text and the
+#      note on the canvas when the render work allowance is spent, at 100 % and 800 %.
 #   28.18. external links (LEANPDF_VIEWER_SMOKE_MODE=links): the dialog, and what is opened, with a
 #      stand-in for the browser (LEANPDF_SMOKE_OPENER); no run opens a real address.
 # Uses $DISPLAY when an X server answers there, else `xvfb-run -a`; on macOS the viewer runs
@@ -3483,6 +3485,55 @@ if [ -n "$dzpaper" ] && [ -f "$dzpaper" ]; then
 else
   echo "viewer-smoke: deepzoom: no corpus paper ($dzpaper); the fixture only"
 fi
+
+case_begin "29.6 stopped"
+# 29.6. A page or tile whose render work allowance is spent (LEANPDF_VIEWER_SMOKE_MODE=stopped,
+#     `Viewer.Smoke.smokeStopped`, on `viewer-smoke-pdf.py --stopped`; no test hook: the file
+#     itself needs more work than allowed): the status line says "page drawn partly: render work
+#     limit reached" and a note says it on the page; at 800 % the note is on every stopped tile
+#     beside complete ones without it, the status follows the view, and going back renders
+#     nothing again.
+python3 -I "$here/viewer-smoke-pdf.py" --stopped "$work/stopped.pdf"
+mkdir -p "$work/out-stopped"
+LEANPDF_VIEWER_VIEW= LEANPDF_VIEWER_SMOKE_MODE=stopped run_viewer "$work/out-stopped" "$work/stopped.pdf" \
+  || { echo "FAIL: stopped: run failed" >&2; fail=1; }
+python3 -I -c '
+import sys
+try: lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+except OSError: print("FAIL: stopped: no stopped.txt", file=sys.stderr); sys.exit(1)
+v = dict(l.split(": ", 1) for l in lines if ": " in l)
+errs = []
+def need(c, m):
+    if not c: errs.append(m)
+def n(k):
+    try: return int(v.get(k, "-1"))
+    except ValueError: return -1
+text = "page drawn partly: render work limit reached"
+if "error" in v: errs.append("smoke step failed: %s" % v["error"])
+need("done" in lines, "the run did not finish")
+def says(tag, yes):
+    s = v.get(tag + "-status", "")
+    need(s != "" and (text in s) == yes, "%s: status %r" % (tag, s))
+    need("cannot render" not in s, "%s: an error in the status %r" % (tag, s))
+for tag in ("p1", "back"):
+    says(tag, True)
+    need(v.get(tag + "-tiled") == "false" and v.get(tag + "-page-note") == text, "%s: note on the page: %r" % (tag, v.get(tag + "-page-note")))
+says("p2", False)
+need(v.get("p2-page-note", "") == "", "p2: a note on a complete page: %r" % v.get("p2-page-note"))
+need(n("p2-renders") == n("p1-renders") == n("back-renders") > 0, "page 1 was rendered again: %s, %s, %s" % (v.get("p1-renders"), v.get("p2-renders"), v.get("back-renders")))
+for tag in ("top", "again"):
+    says(tag, True)
+    need(v.get(tag + "-tiled") == "true" and n(tag + "-tiles-err") == 0, "%s: tiled %s, errors %s" % (tag, v.get(tag + "-tiled"), v.get(tag + "-tiles-err")))
+    need(0 < n(tag + "-partial") < n(tag + "-tiles"), "%s: %s of %s tiles drawn partly" % (tag, v.get(tag + "-partial"), v.get(tag + "-tiles")))
+    need(n(tag + "-noted") == n(tag + "-partial"), "%s: %s of %s stopped tiles carry the note" % (tag, v.get(tag + "-noted"), v.get(tag + "-partial")))
+says("away", False)
+need(v.get("away-tiled") == "true" and n("away-tiles") > 0 and n("away-partial") == 0, "away: %s tiles, %s partly" % (v.get("away-tiles"), v.get("away-partial")))
+need(n("again-renders") == n("top-renders"), "a stopped tile was rendered again: %s then %s" % (v.get("top-renders"), v.get("again-renders")))
+print("stopped: page 1: %s" % v.get("p1-status"))
+print("stopped: 800 %%: %s; %s of %s tiles in view drawn partly" % (v.get("top-status"), v.get("top-partial"), v.get("top-tiles")))
+for e in errs: print("FAIL: stopped: %s" % e, file=sys.stderr)
+sys.exit(1 if errs else 0)
+' "$work/out-stopped/stopped.txt" || fail=1
 
 case_begin "17.4a shipped viewer"
 # 17.4a. The test hooks are only in `viewer-test`: the shipped `viewer` binary contains none of

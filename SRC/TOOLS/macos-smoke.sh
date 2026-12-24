@@ -1359,6 +1359,62 @@ EOF
 run_session cret "$work/cret.txt"
 fi
 
+# 29.6: a page or tile whose render work limit is reached is shown with a note and a message, and
+# not asked for again (no test hook: the file itself needs more work than allowed).
+if wanted "29.6 stopped"; then
+case_begin "29.6 stopped"
+python3 -I "$here/viewer-smoke-pdf.py" --stopped "$work/stopped.pdf"
+cat > "$work/c296.txt" <<'EOF'
+open $IN/stopped.pdf
+zoompct 100
+wait
+expect errors = 0
+expect partial = 1
+expect pill ~ page drawn partly: render work limit reached
+snapshot stopped-page
+expect partial-notes = 1
+goto 2
+wait
+goto 1
+wait
+remember r1 requests
+goto 2
+wait
+goto 1
+wait
+expect requests = @r1
+expect partial = 1
+scale 1
+zoompct 800
+goto 2
+wait
+expect partial ~ 2
+expect partial-tiles > 0
+expect pill ~ page drawn partly: render work limit reached
+expect errors = 0
+snapshot stopped-tile
+remember notes partial-notes
+expect partial-notes > 0
+expect tiles-drawn > @notes
+wheel -300 10
+wait
+expect partial = none
+expect partial-tiles = 0
+wheel 300 10
+wait
+expect partial ~ 2
+remember r2 partial-results
+wheel -300 10
+wait
+expect partial = none
+wheel 300 10
+wait
+expect partial ~ 2
+expect partial-results = @r2
+EOF
+run_session c296 "$work/c296.txt"
+fi
+
 # 2 (Tk 2): a malformed and a non-PDF file: an error text, the app goes on.
 if wanted "2 bad"; then
 case_begin "2 bad inputs"

@@ -65,6 +65,14 @@ executable (`.lake/build/bin/worker`, a default build target) through
   bad page, zoom or rotation are `pageFailed` and prepare nothing; after `openDoc` of another
   document the cache is gone and a region is the new document's crop; `Request.region?`
   refuses an empty or too-large window; a full region answer fits `responseCap`.
+* **Tasks 13.4d, 29.6, pages and tiles drawn partly** (`partialPure` on `Serve.answer`,
+  `partialWorker` through the process): a page of 1400 full-page fills spends the render work
+  allowance of the page and of a 512 × 512 window; both are answered with the pixels painted so far
+  (equal to the in-process `renderDocPagePartial` and `renderWindowR`, without what the page draws
+  last) and `complete = false`; a small window of the same page, a normal page and its tiles, and
+  the same page and window under a larger allowance are `complete = true`; a tiny allowance (passed
+  with `--limits`) stops `latin.pdf`; the prepared page is cached as before; the flag round-trips
+  through the framing, and a corrupted flag byte, a cut frame and an oversized frame are refused.
 -/
 
 namespace LeanPdf.Tests.Worker
@@ -89,7 +97,7 @@ def describe : Except ClientError Response → String
   | .error e => s!"client error {e}"
   | .ok (.error k m) => s!"error {reprStr k}: {m}"
   | .ok (.docInfo n r e) => s!"docInfo {n} {r} {e}"
-  | .ok (.image w h d) => s!"image {w}x{h} ({d.size} bytes)"
+  | .ok (.image w h d c) => s!"image {w}x{h} ({d.size} bytes, complete {c})"
   | .ok (.text s gs) => s!"text {s.length} chars, {gs.length} glyphs"
   | .ok _ => "other response"
 
@@ -116,7 +124,7 @@ private def checkImageBands (c : Client) (fixture : String) (bands : Array ByteA
   let opened ← c.request (.openDoc bytes false)
   unless isDoc 1 opened do return ← check s!"{fixture} open ({describe opened})" false
   let rendered ← c.request (.render 0 1 0 none)
-  let .ok (.image width 8 pixels) := rendered
+  let .ok (.image width 8 pixels true) := rendered
     | return ← check s!"{fixture} render ({describe rendered})" false
   let mut row := ByteArray.empty
   for colour in bands do
@@ -151,7 +159,7 @@ private def authenticatedOpens (c : Client) (plain : ByteArray) : IO Nat := do
       (text.contains "Hello, encrypted world" && !glyphs.isEmpty))
   | _ => f := f + (← check "authenticated text request" false)
   match control, ← c.request (.render 0 1 0 none) with
-  | .ok (.image 612 792 expected), .ok (.image 612 792 pixels) =>
+  | .ok (.image 612 792 expected true), .ok (.image 612 792 pixels true) =>
     f := f + (← check "authenticated render equals empty-password control"
       (pixels.size == 4 * 612 * 792 && pixels == expected))
   | _, _ => f := f + (← check "authenticated render and control dimensions" false)
@@ -239,7 +247,7 @@ def endToEnd (exe : System.FilePath) : IO Nat := do
   let local_ := (Raster.Glyph.renderDocPage limits d.doc page (3 / 2) .r0
     (Filter.Budget.init limits) (subst := subst)).1
   match ← c.request (.render 0 (3 / 2) 0 none), local_ with
-  | .ok (.image w h data), .ok img =>
+  | .ok (.image w h data true), .ok img =>
     f := f + (← check s!"render size {w}x{h} vs {img.w}x{img.h}" (w == img.w && h == img.h))
     f := f + (← check "render bytes equal the in-process render" (data == img.data))
     -- Without substitute fonts (e.g. CI without fonts-urw-base35 in the worker's font
@@ -253,7 +261,7 @@ def endToEnd (exe : System.FilePath) : IO Nat := do
   let localR := (Raster.Glyph.renderDocPage limits d.doc page 1 .r90
     (Filter.Budget.init limits) (subst := subst)).1
   match ← c.request (.render 0 1 1 none), localR with
-  | .ok (.image w h data), .ok img =>
+  | .ok (.image w h data true), .ok img =>
     f := f + (← check "rotated render equals the in-process render"
       (w == img.w && h == img.h && data == img.data))
   | r, _ => f := f + (← check s!"rotated render ({describe r})" false)
@@ -370,7 +378,7 @@ def killAndRestart (exe : System.FilePath) : IO Nat := do
   | .ok (.docInfo n _ _) =>
     f := f + (← check "a fresh worker opens the next file" (n > 0))
     match ← c2.request (.render 0 1 0 none) (some 10000) with
-    | .ok (.image w h d) => f := f + (← check "a fresh worker renders" (d.size == 4 * w * h && w > 0))
+    | .ok (.image w h d true) => f := f + (← check "a fresh worker renders" (d.size == 4 * w * h && w > 0))
     | r => f := f + (← check s!"fresh render ({describe r})" false)
   | r => f := f + (← check s!"fresh open ({describe r})" false)
   c2.close
@@ -399,7 +407,7 @@ def overhead (exe : System.FilePath) : IO Nat := do
   let mut wsz := 0
   for _ in [0:n] do
     match ← c.request (.render 0 1 0 none) with
-    | .ok (.image _ _ data) => wsz := wsz + data.size
+    | .ok (.image _ _ data _) => wsz := wsz + data.size
     | _ => pure ()
   let t2 ← IO.monoNanosNow
   c.close
@@ -501,7 +509,7 @@ def textLinksLayers (exe : System.FilePath) : IO Nat := do
     let here := (Raster.Glyph.renderDocPage limits od.doc page 1 .r0 (Filter.Budget.init limits)
       (subst := subst) (oc := oc)).1
     match ← c.request (.render 0 1 0 oc), here with
-    | .ok (.image w h data), .ok img =>
+    | .ok (.image w h data true), .ok img =>
       f := f + (← check s!"layered render {reprStr oc} equals the in-process render"
         (w == img.w && h == img.h && data == img.data))
       imgs := imgs ++ [data]
@@ -569,7 +577,7 @@ def startupFlags (exe : System.FilePath) : IO Nat := do
     let c ← spawn exe limits #[] start
     discard <| c.request (.openDoc bytes true) (some 10000)
     match ← c.request (.render 0 1 0 none) (some 20000), renderWith sf with
-    | .ok (.image w h data), .ok img =>
+    | .ok (.image w h data true), .ok img =>
       f := f + (← check s!"worker started with {what} renders as in process"
         (w == img.w && h == img.h && data == img.data))
       if what == "--no-subst" && !subst.faces.isEmpty then
@@ -585,7 +593,7 @@ def startupFlags (exe : System.FilePath) : IO Nat := do
   discard <| c.request (.openDoc bytes true) (some 10000)
   let r ← c.request (.render 0 1 0 none) (some 20000)
   f := f + (← check s!"--limits reaches the worker ({describe r})"
-    (match r with | .ok (.image w h _) => w ≤ 10 && h ≤ 10 | .ok (.error ..) => true | _ => false))
+    (match r with | .ok (.image w h _ _) => w ≤ 10 && h ≤ 10 | .ok (.error ..) => true | _ => false))
   c.close
   -- An unknown flag.
   let child ← IO.Process.spawn
@@ -662,7 +670,7 @@ def fences (exe : System.FilePath) : IO Nat := do
   discard <| c.request (.openDoc bytes true) (some 10000)
   let r ← c.request (.render 0 8 0 none) (some 60000)
   let k ← check s!"a 2048 MiB worker renders the same page ({describe r})"
-    (match r with | .ok (.image w h _) => w == 4896 && h == 6336 | _ => false)
+    (match r with | .ok (.image w h _ _) => w == 4896 && h == 6336 | _ => false)
   c.close
   if k > 0 then diagnose exe big [.openDoc bytes true, .render 0 8 0 none, .quit] 60000
   f := f + k
@@ -712,10 +720,10 @@ def crop (W : Nat) (data : ByteArray) (x y w h : Nat) : ByteArray := Id.run do
     out := out ++ data.extract a (a + 4 * w)
   return out
 
-/-- Whether `r` is the `w × h` image equal to the window `(x, y, w, h)` of the whole render
+/-- Whether `r` is the complete `w × h` image equal to the window `(x, y, w, h)` of the whole render
 `(W, data)`. -/
 def isCrop (W : Nat) (data : ByteArray) (x y w h : Nat) : Response → Bool
-  | .image w' h' d => w' == w && h' == h && d == crop W data x y w h
+  | .image w' h' d true => w' == w && h' == h && d == crop W data x y w h
   | _ => false
 
 /-- A short description of a response (pure). -/
@@ -741,7 +749,7 @@ def regionsPure : IO Nat := do
   let (st, _) := Serve.answer st (.openDoc latin true) limits
   -- The whole page at zoom 2 (1224 × 1584 for Letter).
   let (st, whole) := Serve.answer st (.render 0 2 0 none) limits
-  let .image W H full := whole | return f + (← check s!"latin whole render ({describeR whole})" false)
+  let .image W H full true := whole | return f + (← check s!"latin whole render ({describeR whole})" false)
   f := f + (← check s!"whole render is {W}x{H}" (W ≥ 1000 && H ≥ 1000))
   -- Two tiles of the view: equal to the crop, one preparation.
   let (st, t1) := Serve.answer st (.renderRegion 0 2 0 none 512 512 512 512) limits
@@ -752,7 +760,7 @@ def regionsPure : IO Nat := do
   f := f + (← check s!"the clipped corner tile equals the crop ({describeR t3})"
     (isCrop W full 1024 1536 (W - 1024) (H - 1536) t3))
   let ink : Response → Bool
-    | .image _ _ d => d.toList.any (· < 128)
+    | .image _ _ d true => d.toList.any (· < 128)
     | _ => false
   if !subst.faces.isEmpty then
     f := f + (← check "some tile is not blank" (ink t1 || ink t2 || ink t3))
@@ -782,7 +790,7 @@ def regionsPure : IO Nat := do
     (match r with | .error .pageFailed _ => true | _ => false))
   -- Another key (rotation): prepares again, equals the crop of the rotated render.
   let (st, wholeR) := Serve.answer st (.render 0 2 1 none) limits
-  let .image WR _ fullR := wholeR | return f + (← check "rotated whole render" false)
+  let .image WR _ fullR true := wholeR | return f + (← check "rotated whole render" false)
   let (st, r) := Serve.answer st (.renderRegion 0 2 1 none 600 300 512 400) limits
   f := f + (← check s!"a rotated tile equals the crop ({describeR r})" (isCrop WR fullR 600 300 512 400 r))
   f := f + (← check s!"another key prepares again ({st.prepares})" (st.prepares == 2))
@@ -793,13 +801,13 @@ def regionsPure : IO Nat := do
   let (st, _) := Serve.answer st (.openDoc ob true) limits
   f := f + (← check "openDoc drops the prepared page" st.prepared.isNone)
   let (st, wholeO) := Serve.answer st (.render 0 2 1 none) limits
-  let .image WO _ fullO := wholeO | return f + (← check "shapes.pdf whole render" false)
+  let .image WO _ fullO true := wholeO | return f + (← check "shapes.pdf whole render" false)
   let (st, r) := Serve.answer st (.renderRegion 0 2 1 none 0 0 1024 1024) limits
   f := f + (← check s!"after openDoc the tile is the new document's crop ({describeR r})"
     (isCrop WO fullO 0 0 1024 1024 r))
   f := f + (← check "… and not the previous document's" (!isCrop WR fullR 0 0 1024 1024 r))
   f := f + (← check "… and it has ink (so it cannot match a blank page)"
-    (match r with | .image _ _ d => d.toList.any (· < 128) | _ => false))
+    (match r with | .image _ _ d true => d.toList.any (· < 128) | _ => false))
   f := f + (← check s!"after openDoc the page is prepared again ({st.prepares})" (st.prepares == 3))
   -- A layers state reaches the preparation: each state's tile is its own render's crop.
   let ocBytes := OptionalContent.fixture
@@ -810,12 +818,12 @@ def regionsPure : IO Nat := do
   let mut tiles : List ByteArray := []
   for oc in [none, some allOn] do
     let (st1, wholeL) := Serve.answer st (.render 0 1 0 oc) limits
-    let .image WL HL fullL := wholeL | return f + (← check "layered whole render" false)
+    let .image WL HL fullL true := wholeL | return f + (← check "layered whole render" false)
     let (st2, r) := Serve.answer st1 (.renderRegion 0 1 0 oc 0 0 WL HL) limits
     st := st2
     f := f + (← check s!"the layered window {reprStr oc} equals its render ({describeR r})"
       (isCrop WL fullL 0 0 WL HL r))
-    if let .image _ _ d := r then tiles := tiles ++ [d]
+    if let .image _ _ d true := r then tiles := tiles ++ [d]
   f := f + (← check "the layers states give different windows"
     (match tiles with | [a, b] => a != b | _ => false))
   -- The cache invariant holds along the way (a sanity check of the theorem's premise).
@@ -833,7 +841,7 @@ def regionsWorker (exe : System.FilePath) : IO Nat := do
   let latin ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
   discard <| c.request (.openDoc latin true)
   let whole ← c.request (.render 0 2 0 none)
-  let .ok (.image W H full) := whole
+  let .ok (.image W H full true) := whole
     | c.close; return f + (← check s!"worker whole render ({describe whole})" false)
   for (x, y, w, h) in [(512, 512, 512, 512), (0, 0, 512, 512), (1024, 1536, W - 1024, H - 1536),
       (0, 0, 1024, 1024)] do
@@ -853,7 +861,7 @@ def regionsWorker (exe : System.FilePath) : IO Nat := do
   let ob ← IO.FS.readBinFile "SRC/TEST/golden/svg/shapes.pdf"
   discard <| c.request (.openDoc ob true)
   let wholeO ← c.request (.render 0 2 0 none)
-  let .ok (.image WO HO fullO) := wholeO
+  let .ok (.image WO HO fullO true) := wholeO
     | c.close; return f + (← check s!"worker shapes.pdf render ({describe wholeO})" false)
   -- The bottom-left 1024² window: shapes.pdf draws near the bottom of its page.
   let y0 := HO - 1024
@@ -863,7 +871,7 @@ def regionsWorker (exe : System.FilePath) : IO Nat := do
      | .ok r => isCrop WO fullO 0 y0 1024 1024 r && !isCrop W full 0 y0 1024 1024 r
      | .error _ => false))
   f := f + (← check "worker: that region has ink (so it cannot match a blank page)"
-    (match r with | .ok (.image _ _ d) => d.toList.any (· < 128) | _ => false))
+    (match r with | .ok (.image _ _ d true) => d.toList.any (· < 128) | _ => false))
   -- The clients refuse what the protocol bounds.
   f := f + (← check "Request.region? refuses 2048 × 2048 and an empty window"
     ((Request.region? 0 2 0 none 0 0 2048 2048).isNone && (Request.region? 0 2 0 none 0 0 0 9).isNone))
@@ -894,8 +902,146 @@ def regionsWorker (exe : System.FilePath) : IO Nat := do
   ses.shutdown
   -- A full region answer fits the response cap.
   f := f + (← check "a 2²⁰-pixel region answer frames within the response cap"
-    ((Protocol.response.enc (.image 1024 1024 (ByteArray.mk (Array.replicate (4 * 1048576) 0)))).size ≤
+    ((Protocol.response.enc (.image 1024 1024 (ByteArray.mk (Array.replicate (4 * 1048576) 0)) false)).size ≤
       Protocol.responseCap Limits.default))
+  c.close
+  return f
+
+/-! ## Tasks 13.4d and 29.6: pages and tiles drawn partly -/
+
+/-- A one-page Letter PDF whose content paints `n` full-page red rectangles and then a blue one,
+60 points a side, in the lower left corner. A full-page fill costs about one counted step a pixel:
+128 of them spend a page's default render work allowance, 1024 that of a 512 × 512 window. -/
+def manyFills (n : Nat) : ByteArray :=
+  let content := String.join (List.replicate n "1 0 0 rg 0 0 612 792 re f\n") ++
+    "0 0 1 rg 20 20 60 60 re f\n"
+  let objs : List String :=
+    ["<< /Type /Catalog /Pages 2 0 R >>",
+     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+     s!"<< /Length {content.utf8ByteSize} >>\nstream\n{content}endstream"]
+  let (body, offs) := objs.zipIdx.foldl (fun (acc : String × List Nat) (o, i) =>
+    (acc.1 ++ s!"{i + 1} 0 obj\n{o}\nendobj\n", acc.2 ++ [acc.1.utf8ByteSize])) ("%PDF-1.4\n", [])
+  let xref := String.join (offs.map fun o =>
+    let t := toString o
+    "".pushn '0' (10 - t.length) ++ t ++ " 00000 n \n")
+  (body ++ s!"xref\n0 {objs.length + 1}\n0000000000 65535 f \n{xref}" ++
+    s!"trailer\n<< /Size {objs.length + 1} /Root 1 0 R >>\nstartxref\n{body.utf8ByteSize}\n%%EOF\n").toUTF8
+
+/-- The colour of pixel `(x, y)` of a `w`-pixel-wide RGBA image. -/
+def rgbAt (w : Nat) (d : ByteArray) (x y : Nat) : List UInt8 :=
+  (d.extract (4 * (y * w + x)) (4 * (y * w + x) + 3)).toList
+
+/-- Checks that `r` is the `pr.image` stopped by its allowance: the same pixels, `complete = false`,
+red at `(x, y)`, where the finished drawing is blue. -/
+def checkStopped (what : String) (pr : Raster.Glyph.PageRender) (x y : Nat) (r : Response) :
+    IO Nat := do
+  let mut f ← check s!"{what}: stopped in process" pr.exceeded
+  match r with
+  | .image w h data complete =>
+    f := f + (← check s!"{what}: complete = false" (!complete))
+    f := f + (← check s!"{what}: the pixels equal the in-process partial render"
+      (w == pr.image.w && h == pr.image.h && data == pr.image.data && data.size == 4 * w * h))
+    f := f + (← check s!"{what}: the first fills are painted, the last is not"
+      (rgbAt w data x y == [255, 0, 0]))
+  | _ => f := f + (← check s!"{what}: an image ({describeR r})" false)
+  return f
+
+/-- Whether `r` is a complete image, blue at `(x, y)`. -/
+def isFinished (x y : Nat) : Response → Bool
+  | .image w _ d true => rgbAt w d x y == [0, 0, 255]
+  | _ => false
+
+/-- **Stopped and complete pages and tiles answered by `Serve.answer`** (tasks 13.4d, 29.6). -/
+def partialPure : IO Nat := do
+  let mut f := 0
+  let limits := Limits.default
+  let subst ← workerFonts limits
+  let fills := manyFills 1400
+  let some d := (Api.openBytes fills).toOption | return (← check "many-fill page opens" false)
+  let some page := d.doc.pages[0]? | return (← check "many-fill page exists" false)
+  let budget := Filter.Budget.init limits
+  let some pr := (Raster.Glyph.renderDocPagePartial limits d.doc page 1 .r0 budget
+    (subst := subst)).1.toOption | return (← check "many-fill page renders" false)
+  let some pp := (Raster.Region.prepareDocPage limits d.doc page 1 .r0 budget
+    (subst := subst)).1.toOption | return (← check "many-fill page is prepared" false)
+  -- The lower left tile's window; the blue square covers page pixels 20-80 × 712-772.
+  let win := Raster.Region.renderWindowR pp 0 280 512 512
+  let (st, _) := Serve.answer { subst } (.openDoc fills false) limits
+  let (st, r) := Serve.answer st (.render 0 1 0 none) limits
+  f := f + (← checkStopped "stopped page" pr 50 742 r)
+  let (st, r) := Serve.answer st (.renderRegion 0 1 0 none 0 280 512 512) limits
+  f := f + (← checkStopped "stopped tile" win 50 462 r)
+  let (st, r') := Serve.answer st (.renderRegion 0 1 0 none 0 280 512 512) limits
+  f := f + (← check "stopped tile: asked again it is the same, from the same preparation"
+    (r' == r && st.prepares == 1))
+  let (st, r) := Serve.answer st (.renderRegion 0 1 0 none 0 720 72 72) limits
+  f := f + (← check "a small window of the stopped page is complete"
+    (isFinished 50 22 r && st.prepares == 1))
+  -- A refused window stays an error.
+  f := f + (← check "a window past the stopped page is an error"
+    (isErr .pageFailed (.ok (Serve.answer st (.renderRegion 0 1 0 none 200 280 512 512) limits).2)))
+  -- A larger allowance finishes both.
+  let more := { limits with renderStepFactor := 4000 }
+  let (st, _) := Serve.answer { subst } (.openDoc fills false) more
+  f := f + (← check "a larger allowance completes the page"
+    (isFinished 50 742 (Serve.answer st (.render 0 1 0 none) more).2))
+  f := f + (← check "a larger allowance completes the tile"
+    (isFinished 50 462 (Serve.answer st (.renderRegion 0 1 0 none 0 280 512 512) more).2))
+  -- Framing: the flag survives; a corrupted flag byte, a cut frame and a frame above the cap are
+  -- refused.
+  let cap := Protocol.responseCap limits
+  for complete in [true, false] do
+    let m : Response := .image 1 1 ⟨#[1, 2, 3, 4]⟩ complete
+    f := f + (← check s!"image frame round trip (complete = {complete})"
+      (match Protocol.decodeFrame Protocol.response cap (Protocol.encodeFrame Protocol.response m) 0 with
+       | .ok m' _ => m' == m
+       | _ => false))
+  let enc := Protocol.response.enc (.image 1 1 ⟨#[1, 2, 3, 4]⟩ false)
+  f := f + (← check "a corrupted completeness byte is refused"
+    (match Protocol.decodeBody Protocol.response ((enc.extract 0 (enc.size - 1)).push 2) with
+     | .error _ => true | .ok _ => false))
+  let frame := Protocol.encodeFrame Protocol.response (.image 1 1 ⟨#[1, 2, 3, 4]⟩ false)
+  f := f + (← check "a frame cut before the flag byte is incomplete"
+    (match Protocol.decodeFrame Protocol.response cap (frame.extract 0 (frame.size - 1)) 0 with
+     | .incomplete => true | _ => false))
+  f := f + (← check "an image frame above the cap is refused"
+    (match Protocol.decodeFrame Protocol.response 4 frame 0 with | .error _ => true | _ => false))
+  return f
+
+/-- **Stopped and complete pages and tiles through the worker process** (tasks 13.4d, 29.6): the
+flag crosses the pipe, a stopped drawing is no error (the worker serves on), and the allowance is
+the `Limits`' that `--limits` hands over. -/
+def partialWorker (exe : System.FilePath) : IO Nat := do
+  let mut f := 0
+  let limits := Limits.default
+  let tile : Request := .renderRegion 0 1 0 none 0 280 512 512
+  let isImage (complete : Bool) (w h : Nat) : Except ClientError Response → Bool
+    | .ok (.image w' h' d c) => w' == w && h' == h && d.size == 4 * w * h && c == complete
+    | _ => false
+  let c ← spawn exe limits
+  let r ← c.request (.openDoc (manyFills 1400) false) (some 10000)
+  f := f + (← check s!"many-fill page opens in the worker ({describe r})" (isDoc 1 r))
+  let r ← c.request (.render 0 1 0 none) (some 60000)
+  f := f + (← check s!"worker: a stopped page ({describe r})" (isImage false 612 792 r))
+  let r ← c.request tile (some 60000)
+  f := f + (← check s!"worker: a stopped tile ({describe r})" (isImage false 512 512 r))
+  let r ← c.request (.renderRegion 0 1 0 none 0 720 72 72) (some 60000)
+  f := f + (← check s!"worker: a complete tile of the same page ({describe r})" (isImage true 72 72 r))
+  f := f + (← check "the worker serves after stopped drawings" (isDoc 1 (← c.request .info (some 5000))))
+  let latin ← IO.FS.readBinFile "SRC/TEST/golden/text/latin.pdf"
+  discard <| c.request (.openDoc latin true) (some 10000)
+  let r ← c.request (.render 0 1 0 none) (some 60000)
+  f := f + (← check s!"worker: a normal page is complete ({describe r})" (isImage true 612 792 r))
+  let r ← c.request tile (some 60000)
+  f := f + (← check s!"worker: a normal tile is complete ({describe r})" (isImage true 512 512 r))
+  c.close
+  let c ← spawn exe { limits with renderStepFactor := 0, renderStepFloor := 1 }
+  discard <| c.request (.openDoc latin true) (some 10000)
+  let r ← c.request (.render 0 1 0 none) (some 60000)
+  f := f + (← check s!"worker: a tiny allowance stops latin.pdf ({describe r})" (isImage false 612 792 r))
+  let r ← c.request tile (some 60000)
+  f := f + (← check s!"worker: a tiny allowance stops its tile ({describe r})" (isImage false 512 512 r))
   c.close
   return f
 
@@ -914,6 +1060,8 @@ def run : IO Nat := do
   f := f + (← fences exe)
   f := f + (← regionsPure)
   f := f + (← regionsWorker exe)
+  f := f + (← partialPure)
+  f := f + (← partialWorker exe)
   return f
 
 end LeanPdf.Tests.Worker

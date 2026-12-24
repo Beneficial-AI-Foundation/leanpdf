@@ -97,11 +97,11 @@ structure Handle where
 def docId : Nat := 1
 
 /-- **The C callback** (`SRC/NATIVE/macos/leanpdf_core.c`): delivers the outcome of the request whose C
-record is `token` — `status` 0 OK (`blob`, and `w`·`h` for an image), 1 error (`msg`),
-2 cancelled. It copies what it needs before it returns and never calls back into Lean. -/
+record is `token` — `status` 0 OK (`blob`, and for an image `w`·`h` and `part`: 1 when it was drawn
+partly because its render work allowance was spent, task 29.6), 1 error (`msg`), 2 cancelled. It copies what it needs before it returns and never calls back into Lean. -/
 @[extern "leanpdf_c_deliver"]
 opaque deliver (token : USize) (status : UInt8) (msg : @& String) (blob : @& ByteArray)
-  (w h : USize) : IO Unit
+  (w h : USize) (part : UInt8) : IO Unit
 
 /-- The kinds of request (`leanpdf_core.c` passes the number). -/
 inductive Kind where
@@ -132,6 +132,8 @@ structure Out where
   w : Nat := 0
   /-- Image height (renders). -/
   h : Nat := 0
+  /-- The image is a page or tile drawn partly: the render work allowance was spent (task 29.6). -/
+  incomplete : Bool := false
 
 /-- An error outcome. -/
 def Out.err (m : String) : Out := { status := 1, msg := m }
@@ -164,8 +166,8 @@ def outOfReply (k : Kind) (deadlineMs : Nat) : Reply → Out
   | .response (.error _ msg) _ => .err msg
   | .response r _ =>
     match k, r with
-    | .render, .image w h data | .region, .image w h data =>
-      if data.size == 4 * w * h then { status := 0, blob := data, w, h }
+    | .render, .image w h data complete | .region, .image w h data complete =>
+      if data.size == 4 * w * h then { status := 0, blob := data, w, h, incomplete := !complete }
       else .err s!"the document worker sent a malformed image ({w}x{h}, {data.size} bytes)"
     | .pageIndex, .pageIndex cs ds hs => .ok (Flat.pageIndex cs ds hs)
     | .links, .viewLinks ls => .ok (Flat.links ls)
@@ -175,9 +177,13 @@ def outOfReply (k : Kind) (deadlineMs : Nat) : Reply → Out
 #guard (outOfReply .render 20000 .cancelled).status == 2
 #guard (outOfReply .render 20000 (.failed .timeout)).msg ==
   "the document took too long (no answer within 20 s; its worker was stopped)"
-#guard (outOfReply .render 500 (.response (.image 1 1 (ByteArray.mk #[1, 2, 3, 4])) 0)).status == 0
-#guard (outOfReply .render 500 (.response (.image 2 1 (ByteArray.mk #[1, 2, 3, 4])) 0)).status == 1
-#guard (outOfReply .region 500 (.response (.image 1 1 (ByteArray.mk #[1, 2, 3, 4])) 0)).status == 0
+#guard (outOfReply .render 500 (.response (.image 1 1 (ByteArray.mk #[1, 2, 3, 4]) true) 0)).status == 0
+#guard (outOfReply .render 500 (.response (.image 2 1 (ByteArray.mk #[1, 2, 3, 4]) true) 0)).status == 1
+#guard (outOfReply .region 500 (.response (.image 1 1 (ByteArray.mk #[1, 2, 3, 4]) true) 0)).status == 0
+-- Task 29.6: a page or tile drawn partly is delivered as an image, marked.
+#guard [Kind.render, .region].all fun k => [true, false].all fun complete =>
+  let o := outOfReply k 500 (.response (.image 1 1 (ByteArray.mk #[1, 2, 3, 4]) complete) 0)
+  o.status == 0 && o.incomplete == !complete
 #guard (outOfReply .region 500 (.response (.error .pageFailed "region outside the page") 0)).msg ==
   "region outside the page"
 #guard (outOfReply .links 500 (.response (.outline []) 0)).msg ==
@@ -202,7 +208,8 @@ def answerHere (d : Handle) (k : Kind) (index : Nat) : Out :=
 /-- Calls the C callback with `o`; never throws (a failure of the call itself is ignored: the
 C side has nothing else to deliver). -/
 def deliverOut (token : USize) (o : Out) : IO Unit :=
-  try deliver token o.status o.msg o.blob o.w.toUSize o.h.toUSize catch _ => pure ()
+  try deliver token o.status o.msg o.blob o.w.toUSize o.h.toUSize (if o.incomplete then 1 else 0)
+  catch _ => pure ()
 
 /-- Forgets request `cid` (delivered). -/
 def Handle.forget (d : Handle) (cid : UInt64) : IO Unit :=
@@ -526,9 +533,10 @@ def rotOfQuarters : Nat → Option Doc.Rotation
 
 /-- **TESTS ONLY** (`leanpdf_test_render_sync`, `SRC/NATIVE/macos/tests/core_test.c`): renders page `i` in
 this process, on the calling thread, with the call the worker answers a render with
-(`Raster.Glyph.renderDocPage` at `num / den` with `rot` extra quarter turns, a fresh decode
+(`Raster.Glyph.renderDocPagePartial` at `num / den` with `rot` extra quarter turns, a fresh decode
 budget, the substitute fonts found on this system, the default layers state). Returns the
-width and height (eight bytes each, `Flat.putU64`) followed by the RGBA bytes; throws an
+width, the height and 1 for a page drawn partly, else 0 (eight bytes each, `Flat.putU64`), followed
+by the RGBA bytes; throws an
 `IO.userError` for a bad page, zoom or rotation, or a core error. The C test compares it with
 the worker's answer to `leanpdf_doc_render` byte for byte. -/
 @[export leanpdf_lean_doc_test_render]
@@ -543,10 +551,12 @@ def testRender (d : Handle) (i : USize) (num den : USize) (rot : UInt8) : IO Byt
     let a := d.api
     let subst ← Fonts.loadSubstFonts a.limits
     let res ← IO.lazyPure fun _ =>
-      (Raster.Glyph.renderDocPage a.limits a.doc p zoom r (Filter.Budget.init a.limits)
+      (Raster.Glyph.renderDocPagePartial a.limits a.doc p zoom r (Filter.Budget.init a.limits)
         (subst := subst)).1
     match res with
-    | .ok img => return Flat.putU64 (Flat.putU64 .empty img.w) img.h ++ img.data
+    | .ok r =>
+      let size := Flat.putU64 (Flat.putU64 .empty r.image.w) r.image.h
+      return Flat.putU64 size (if r.exceeded then 1 else 0) ++ r.image.data
     | .error e => throw (IO.userError (Api.Error.pdf e).message)
 
 end LeanPdf.Shell.Ffi.V2
