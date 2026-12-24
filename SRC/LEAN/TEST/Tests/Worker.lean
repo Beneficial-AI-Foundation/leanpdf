@@ -90,8 +90,8 @@ executable (`.lake/build/bin/worker`, a default build target) through
   facts are the authenticated document's. The stall hook stalls exactly the requests it names.
 * **Task 29.11, the annotation cap when a mark is added** (`foreignCap`): on a page of 4,090
   annotations of another program, and on one of 4,088 with a saved highlight and its comment of ours,
-  the viewers' check (`Marks.Store.capCheck` with `Serve.Others` of the worker's facts, what
-  `Viewer.Opened.capCheck` and `FfiMarks.added` call) takes six highlights and refuses the seventh;
+  the viewers' check (`Save.Room.check` with `Serve.roomOf` of the worker's facts, what
+  `Viewer.Opened.capCheck` and `FfiMarks.checked` call) takes six highlights and refuses the seventh;
   `saveBuild` in the worker saves the six and refuses seven with the writer's message. A page over the
   cap refuses every new mark, and a save that only deletes a mark there succeeds.
 * **Task 29.7b, save, strict check and preview** (`saveCases`, `saveTampered`, `saveEdges`): marks of
@@ -1152,15 +1152,15 @@ def withSavedComment (bytes : ByteArray) : Option ByteArray := do
   return out
 
 /-- The store `s` with up to `k` more highlights on page 0, one after the other as a viewer adds
-them, until its check refuses one (`Marks.Store.capCheck`): the store that is left, how many
+them, until its check refuses one (`Save.Room.check`): the store that is left, how many
 highlights were taken, and the refusal. -/
 def addUntilRefused (facts : Protocol.DocFacts) (s : Shell.App.Marks.Store) (k : Nat) :
     Shell.App.Marks.Store × Nat × Option String := Id.run do
-  let others := Serve.Others.of facts
+  let room := Serve.roomOf facts
   let mut s := s
   for i in [0:k] do
-    let (s', id) := s.add 0 .yellow (.highlight [⟨20 + 45 * (i : Rat), 100, 60 + 45 * (i : Rat), 110⟩])
-    if let some why := s'.capCheck others.on [id] then return (s, i, some why)
+    let (s', _) := s.add 0 .yellow (.highlight [⟨20 + 45 * (i : Rat), 100, 60 + 45 * (i : Rat), 110⟩])
+    if let some why := room.check s s' then return (s, i, some why)
     s := s'
   return (s, k, none)
 
@@ -1171,8 +1171,7 @@ def foreignCase (c : Client) (name : String) (bytes : ByteArray) (others : Nat) 
   discard <| c.request (.openDoc bytes true) (some 30000)
   let .ok (.docFacts w) ← c.request .docFacts (some 30000) | check s!"{name}: docFacts" false
   f := f + (← check s!"{name}: {others} others on page 1 (counted: {w.othersOn 0})"
-    (w.pages[0]?.map (·.annots) == some 4090 && w.othersOn 0 == others &&
-      (List.range 3).all fun p => (Serve.Others.of w).on p == w.othersOn p))
+    (w.pages[0]?.map (·.annots) == some 4090 && w.othersOn 0 == others))
   let base := w.store.toStore
   let (six, n, why) := addUntilRefused w base 7
   f := f + (← check s!"{name}: six marks are taken, the seventh is not ({n}, {why})"
@@ -1202,8 +1201,8 @@ def foreignCap (exe : System.FilePath) : IO Nat := do
   let .ok (.docFacts w) ← c.request .docFacts (some 30000) | return f + (← check "over the cap: facts" false)
   f := f + (← check "over the cap: no mark is taken" ((addUntilRefused w {} 1).2.1 == 0))
   f := f + (← check "over the cap: another page takes marks"
-    (let (s, id) := ({} : Shell.App.Marks.Store).add 1 .red (.highlight [⟨20, 100, 60, 110⟩])
-     (s.capCheck (Serve.Others.of w).on [id]).isNone))
+    (let (s, _) := ({} : Shell.App.Marks.Store).add 1 .red (.highlight [⟨20, 100, 60, 110⟩])
+     ((Serve.roomOf w).check {} s).isNone))
   -- One of the 4,097 is ours (the first `/NM`), and only that is deleted.
   let mine := replaceFirst over "/Subtype /Square /Rect [0 10 5 15] /NM (other-0)"
     "/Subtype/Text/Rect[0 9 14 23]/NM(leanpdf-mark-1)"
@@ -1212,6 +1211,8 @@ def foreignCap (exe : System.FilePath) : IO Nat := do
   let s := w.store.toStore
   f := f + (← check "over the cap: our mark is read" (s.marks.size == 1 && w.othersOn 0 == 4096))
   let r ← c.request (.saveBuild (.ofStore (s.removeWithComment 1)) "D:20261224120000Z" .empty) (some 60000)
+  f := f + (← check "over the cap: nor is the deletion"
+    ((Serve.roomOf w).check s (s.removeWithComment 1)).isNone)
   f := f + (← check s!"over the cap: a save that only deletes is not refused ({describe r})"
     (match r with | .ok (.saveUpdate u _) => u.size > 0 | _ => false))
   c.close

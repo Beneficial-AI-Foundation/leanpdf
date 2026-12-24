@@ -322,12 +322,14 @@ def answerRegion (d : Api.Document) (subst : Raster.Subst.SubstFonts) (b : Filte
 /-- The wire form of one scanned annotation of ours (`App.Save.Entry`). -/
 def savedOf (e : App.Save.Entry) : Protocol.SavedMark :=
   { noteRect := e.noteRect, mark := e.mark, ref := e.ref, popup := e.popup, comment := e.comment,
-    commentId := e.commentId, commentIcon := e.commentIcon, created := e.created }
+    commentId := e.commentId, commentIcon := e.commentIcon, created := e.created,
+    listed := e.listed, popupListed := e.popupListed, popupRead := e.popupRead }
 
 /-- The scan entry of its wire form. -/
 def entryOfSaved (s : Protocol.SavedMark) : App.Save.Entry :=
   { noteRect := s.noteRect, mark := s.mark, ref := s.ref, popup := s.popup, comment := s.comment,
-    commentId := s.commentId, commentIcon := s.commentIcon, created := s.created }
+    commentId := s.commentId, commentIcon := s.commentIcon, created := s.created,
+    listed := s.listed, popupListed := s.popupListed, popupRead := s.popupRead }
 
 /-- A scan entry comes back from its wire form. -/
 theorem entryOfSaved_savedOf (e : App.Save.Entry) : entryOfSaved (savedOf e) = e := by
@@ -387,8 +389,7 @@ theorem editCount_add (limits : Limits) (doc : Doc.Doc) (i : Nat) (add : List Di
     Write.Annots.editCount limits doc { index := i, add := add } =
       (Write.Annots.editCount limits doc { index := i }).map (· + add.length) := by
   unfold Write.Annots.editCount
-  simp only [Write.Incremental.refObjs, List.map_nil, List.not_mem_nil, not_false_eq_true,
-    decide_true, List.length_nil, Nat.add_zero]
+  simp only [Write.Incremental.refObjs, List.map_nil, List.length_nil, Nat.add_zero]
   cases doc.pages[i]? with
   | none => rfl
   | some p =>
@@ -408,8 +409,7 @@ theorem editCount_add (limits : Limits) (doc : Doc.Doc) (i : Nat) (add : List Di
 A16): on a page whose list the writer can read (`editCount` of the empty edit is `some n`, and then
 `annotsCount` is `n`), an edit that adds the non-empty `add` and removes nothing is refused by
 the writer's cap step (`capStep`) exactly when `Write.Annots.fitsCap n add.length` fails, with
-the page index and `n + add.length` — the same function and arguments as the viewers' check when a
-mark is added (`App.Marks.Store.overCap`) with the page's `/Annots` count from the facts. -/
+the page index and `n + add.length`. For an edit that also removes annotations: `capStep_edit`. -/
 theorem capStep_add (limits : Limits) (doc : Doc.Doc) (i n : Nat) (add : List Dict)
     (h : Write.Annots.editCount limits doc { index := i } = some n) (ha : add ≠ []) :
     annotsCount limits doc i = n ∧
@@ -425,44 +425,40 @@ theorem capStep_add (limits : Limits) (doc : Doc.Doc) (i n : Nat) (add : List Di
   rw [editCount_add, h]
   simp only [Option.map_some, Write.Annots.fitsCap, decide_eq_true_eq]
 
-/-- `Protocol.DocFacts.othersOn` for many pages: the facts' saved entries are gone through once
-(task 29.11; an XFDF import may add marks on thousands of pages). -/
-structure Others where
-  /-- The `/Annots` count of each page. -/
-  annots : Array Nat := #[]
-  /-- `Protocol.DocFacts.oursOn` by page. -/
-  ours : Std.TreeMap Nat Nat := ∅
+/-- **The writer's count of any page edit, from the facts' numbers** (rule A16, task 29.11a): the facts'
+count, less how often each reference that goes is listed, plus the new annotations. With
+`Write.Annots.buildEditsAt_shapes` (what goes and comes on each page) it is what
+`App.Save.Room.problems` computes. -/
+theorem capStep_edit (limits : Limits) (doc : Doc.Doc) (pe : Write.Incremental.PageEdit)
+    (old : List PdfObject) (h : Write.Annots.pageList limits doc pe.index = some old)
+    (hn : pe.remove.Nodup) (ha : pe.add ≠ []) :
+    annotsCount limits doc pe.index = old.length ∧
+      Write.Annots.capStep limits doc pe =
+        let left := old.length - (pe.remove.map (Write.Annots.listed old)).sum
+        if Write.Annots.fitsCap left pe.add.length then none
+        else some (pe.index, left + pe.add.length) := by
+  constructor
+  · rw [annotsCount, Write.Annots.editCount_listed _ _ _ List.nodup_nil]
+    simp [h]
+  · have he : pe.add.isEmpty = false := by
+      cases hp : pe.add with
+      | nil => exact absurd hp ha
+      | cons _ _ => rfl
+    unfold Write.Annots.capStep
+    rw [Write.Annots.editCount_listed _ _ _ hn, h]
+    simp only [he, Bool.false_eq_true, ↓reduceIte, Option.map_some, Write.Annots.fitsCap,
+      decide_eq_true_eq]
 
-/-- The counts of the facts `f`. -/
-def Others.of (f : Protocol.DocFacts) : Others where
+/-- **What the viewers know of the pages' annotation lists** (`App.Save.Room`), from the facts. -/
+def roomOf (f : Protocol.DocFacts) : App.Save.Room where
   annots := (f.pages.map (·.annots)).toArray
-  ours := f.saved.foldl (fun t e => t.insert e.mark.page
-    (t.getD e.mark.page 0 + 1 + (if e.popup.isSome then 1 else 0))) ∅
+  boxes := (f.pages.map (·.crop)).toArray
+  file := f.saved.map entryOfSaved
 
-/-- The annotations of page `p` that the store does not write. -/
-def Others.on (o : Others) (p : Nat) : Nat := (o.annots[p]?.getD 0) - o.ours.getD p 0
-
-/-- The counts are those of the facts. -/
-theorem Others.of_on (f : Protocol.DocFacts) (p : Nat) : (Others.of f).on p = f.othersOn p := by
-  have h (l : List Protocol.SavedMark) : ∀ (t : Std.TreeMap Nat Nat) (n : Nat), t.getD p 0 = n →
-      (l.foldl (fun t e => t.insert e.mark.page
-        (t.getD e.mark.page 0 + 1 + (if e.popup.isSome then 1 else 0))) t).getD p 0 =
-      l.foldl (fun n e => if e.mark.page == p then n + 1 + (if e.popup.isSome then 1 else 0) else n)
-        n := by
-    induction l with
-    | nil => intro t n h; exact h
-    | cons e l ih =>
-      intro t n h
-      rw [List.foldl_cons, List.foldl_cons]
-      apply ih
-      rw [Std.TreeMap.getD_insert]
-      by_cases he : e.mark.page = p
-      · subst he; simp [h]
-      · simp [he, h]
-  unfold Others.on Others.of Protocol.DocFacts.othersOn Protocol.DocFacts.oursOn
-  dsimp only
-  rw [h f.saved ∅ 0 (by simp)]
-  cases hp : f.pages[p]? <;> simp [hp]
+/-- The entries are those of the scan. -/
+theorem roomOf_file (f : Protocol.DocFacts) (es : List App.Save.Entry)
+    (h : f.saved = es.map savedOf) : (roomOf f).file = es := by
+  simp [roomOf, h, Function.comp_def, entryOfSaved_savedOf]
 
 /-- **The document facts** of the open document `d`, with exactly the calls the shells make in
 process: the repaired and encrypted flags; per page `Box.ofRect page.cropBox`, `/Rotate`,

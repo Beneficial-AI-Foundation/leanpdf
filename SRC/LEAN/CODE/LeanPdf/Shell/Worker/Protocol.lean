@@ -2092,15 +2092,23 @@ structure SavedMark where
   commentIcon : Option Raster.Geom.Pt
   /-- `/CreationDate`. -/
   created : String
+  /-- How often the page's `/Annots` lists the annotation (task 29.11a). -/
+  listed : Nat
+  /-- How often it lists the popup. -/
+  popupListed : Nat
+  /-- Whether the popup is listed among the elements that readers look at. -/
+  popupRead : Bool
   deriving DecidableEq, Repr, Inhabited
 
 /-- `SavedMark`. -/
 def savedMark : Codec SavedMark :=
   iso (pair mark (pair (option box) (pair (option natPair) (pair (option natPair) (pair string
-      (pair (option wideNat) (pair (option pt) string)))))))
-    (fun e => (e.mark, e.noteRect, e.ref, e.popup, e.comment, e.commentId, e.commentIcon, e.created))
+      (pair (option wideNat) (pair (option pt) (pair string (pair nat (pair nat bool))))))))))
+    (fun e => (e.mark, e.noteRect, e.ref, e.popup, e.comment, e.commentId, e.commentIcon, e.created,
+      e.listed, e.popupListed, e.popupRead))
     (fun x => ⟨x.2.1, x.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, x.2.2.2.2.2.1, x.2.2.2.2.2.2.1,
-      x.2.2.2.2.2.2.2⟩) (fun _ => rfl)
+      x.2.2.2.2.2.2.2.1, x.2.2.2.2.2.2.2.2.1, x.2.2.2.2.2.2.2.2.2.1, x.2.2.2.2.2.2.2.2.2.2⟩)
+    (fun _ => rfl)
 
 /-- Saved marks encode non-empty. -/
 theorem savedMark_ne (e : SavedMark) : 0 < (savedMark.enc e).size :=
@@ -2232,19 +2240,19 @@ def docFacts : Codec DocFacts :=
 
 /-! ### Task 13.59: other programs' annotations per page
 
-The add-time cap check of both shells (row 29.11, rule A16) will add the store's
-annotation dictionaries on a page (every mark Save writes, saved or new) to
-the page's annotations that the store does not write. The facts give the latter as the page's
-`/Annots` count minus the scanned entries of ours on that page and their popups: an unchanged or
-superseded saved mark keeps its place in the list (`Save.edits`) and the store counts it in its
-slots, a deleted one is removed by the writer and is no longer in the store. -/
+The facts count, for each page, the elements of its `/Annots` and those of ours that the marks of the
+file account for; the rest is `othersOn`. What a save does to a page's list depends on the edits too:
+the viewers count that with the save's own plan (`App.Save.Room`, made of the same facts by
+`Serve.roomOf`, task 29.11a). -/
 
-/-- The `/Annots` elements of ours on page `p` that the saved-marks scan found (task 13.59):
-each scanned entry, plus its `/Popup` when it has one (rule A3 writes the popup into the same
-`/Annots`). -/
+/-- The `/Annots` elements of page `p` that the marks of the file account for (tasks 13.59, 29.11a): each
+scanned entry, as often as it is listed, and the popup of a highlight **with a comment** (rule A3), as
+often as it is listed. A popup that another program gave a highlight without a comment is not written by
+Save, and one that is not in the list takes no place there. -/
 def DocFacts.oursOn (f : DocFacts) (p : Nat) : Nat :=
   f.saved.foldl (fun n e =>
-    if e.mark.page == p then n + 1 + (if e.popup.isSome then 1 else 0) else n) 0
+    if e.mark.page == p then n + e.listed + (if e.comment.isEmpty then 0 else e.popupListed)
+    else n) 0
 
 /-- **The annotations of page `p` that the store does not write** (task 13.59): the page's
 `/Annots` count (`PageFacts.annots`, as the writer counts its original list) minus ours
@@ -3340,9 +3348,9 @@ private def sampleFacts : DocFacts :=
         truncated := true }
     protection := { methods := some (.rc4, .aesv2), sig := .certified 2 }
     saved := [⟨none, ⟨1, 0, .green, .highlight [⟨1, 2, 3, 4⟩]⟩, some (9, 0), some (10, 0), "c",
-        some 2, some ⟨7 / 2, 9⟩, "D:20261204"⟩,
+        some 2, some ⟨7 / 2, 9⟩, "D:20261204", 1, 1, true⟩,
       ⟨some ⟨5, 6, 19, 20⟩, ⟨3, 1, .red, .ink [[⟨0, 0⟩, ⟨1 / 3, 2⟩], []] 2 50 (1, 2, 3)⟩, none,
-        none, "", none, none, ""⟩]
+        none, "", none, none, "", 1, 0, false⟩]
     store := .ofStore sampleStore }
 
 #guard roundTrip response (responseCap {}) (.docFacts sampleFacts) == some (.docFacts sampleFacts)
@@ -3361,6 +3369,12 @@ private def sampleFacts : DocFacts :=
   roundTrip response (responseCap {}) (.docFacts f) == some (.docFacts f)
 #guard sampleFacts.oursOn 0 == 2 && sampleFacts.oursOn 1 == 1 && sampleFacts.oursOn 2 == 0
 #guard sampleFacts.othersOn 0 == 4088 && sampleFacts.othersOn 1 == 0 && sampleFacts.othersOn 2 == 0
+-- Task 29.11a: a popup counts as ours when its highlight has a comment, and as often as it is listed.
+#guard
+  let f (comment : String) (popupListed : Nat) : DocFacts :=
+    let saved := sampleFacts.saved.map fun e => { e with comment, popupListed }
+    { sampleFacts with saved }
+  (f "c" 0).othersOn 0 == 4089 && (f "" 1).othersOn 0 == 4089 && (f "c" 2).othersOn 0 == 4087
 -- A facts answer cut before the last page's count is refused.
 #guard let b := response.enc (.docFacts { sampleFacts with pages := [⟨⟨0, 0, 1, 1⟩, 1, "x", 3⟩] })
   (decodeBody response (b.extract 0 (b.size - 1))).toOption.isNone

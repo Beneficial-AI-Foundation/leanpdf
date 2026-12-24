@@ -992,7 +992,7 @@ def build (doc : Doc.Doc) (marks : List Mark) : Except Error (Marks × List AuxS
 
 /-- **Whether a page holding `existing` annotation-list elements has room for `added` more**
 under the readers' cap `Annot.maxAnnots` (rule A16). Pure arithmetic: the shells' add-time
-check (`Shell.App.Marks.Store.overCap`, the Tk viewer, the macOS C API) and the writer's
+check (`Shell.App.Save.Room.problems`, the Tk viewer, the macOS C API) and the writer's
 (`capProblem`) both use it. -/
 def fitsCap (existing added : Nat) : Bool := decide (existing + added ≤ Annot.maxAnnots)
 
@@ -1017,7 +1017,7 @@ def editCount (limits : Limits) (doc : Doc.Doc) (pe : Incremental.PageEdit) : Op
     | .ok (.obj (.dict pd)) =>
       match Incremental.annotItemsC doc limits pd with
       | .ok old =>
-        some ((old.filter fun o => decide (o ∉ Incremental.refObjs pe.remove)).length +
+        some ((Incremental.without old (Incremental.refObjs pe.remove)).length +
           pe.add.length)
       | .error _ => none
     | _ => none
@@ -1899,6 +1899,153 @@ theorem editPages_shape (doc : Doc.Doc) (e : EditSet) :
       intro ih
       cases x₁ <;> cases x₂ <;>
         simp_all [Except.map, editShape, pageDicts_length, numbered_length]
+
+/-- The shape (`editShape`) of the page edits of the pages `ps`, from the edit set grouped by page
+(`bucketsBy`): the references that go and the number of new annotations. Not inlined, so that the maps are
+built once (13.28). -/
+@[noinline] def shapesB (ia : Std.TreeMap Nat (List Mark) compare)
+    (is : Std.TreeMap Nat (List SupMark) compare)
+    (ir : Std.TreeMap Nat (List (Nat × Nat × Nat)) compare) (ps : List Nat) :
+    List (Nat × List (Nat × Nat) × Nat) :=
+  ps.map fun p =>
+    let sp := (is.getD p []).reverse
+    (p, ((ir.getD p []).reverse).map (fun x => (x.2.1, x.2.2)) ++ sp.filterMap SupMark.dropPopup,
+      slotCount (ia.getD p []).reverse + (sp.filter (·.freshPopup)).length)
+
+/-- **What an edit set does to the pages' annotation lists**, without a document (task 29.11a): for
+each changed page, in the writer's order, the references that go and the number of new annotations
+(`buildEditsAt_shapes`). The viewers count with it whether the next save fits the cap (rule A16). -/
+def EditSet.shapes (e : EditSet) : List (Nat × List (Nat × Nat) × Nat) :=
+  shapesB (bucketsBy (·.page) e.adds) (bucketsBy (·.mark.page) e.sups) (bucketsBy (·.1) e.removes)
+    e.pages
+
+/-- The page edits have the shapes that `shapesB` tells. -/
+theorem editPages_shapes (doc : Doc.Doc) (e : EditSet) :
+    ∀ (ps : List Nat) (n a : Nat) {r}, editPages doc e n a ps = .ok r →
+      r.1.map editShape = shapesB (bucketsBy (·.page) e.adds) (bucketsBy (·.mark.page) e.sups)
+        (bucketsBy (·.1) e.removes) ps
+  | [], _, _, r, h => by cases h; rfl
+  | p :: rest, n, a, r, h => by
+    simp only [editPages] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · next pes fresh hr =>
+        cases h
+        have ih := editPages_shapes doc e rest _ _ hr
+        simp only [shapesB, List.map_cons, bucketsBy_getD, ← filter_page_freshPopup] at ih ⊢
+        rw [ih]
+        simp [editShape, pageDicts_length, numbered_length]
+
+/-- **The writer's page edits have the shapes of the edit set** (task 29.11a), whatever number they
+are numbered from. -/
+theorem buildEditsAt_shapes {doc : Doc.Doc} {base : Nat} {e : EditSet} {r}
+    (h : buildEditsAt doc base e = .ok r) : r.1.map editShape = e.shapes := by
+  unfold buildEditsAt at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · next hp =>
+      split at h
+      · cases h
+      · cases h
+        exact editPages_shapes doc e _ _ _ hp
+
+/-! ### Counting a page's annotations from numbers (task 29.11a) -/
+
+/-- The annotation list of page `i` as the cap check reads it (`editCount`). -/
+def pageList (limits : Limits) (doc : Doc.Doc) (i : Nat) : Option (List PdfObject) :=
+  match doc.pages[i]? with
+  | none => none
+  | some p =>
+    match doc.getObjectC limits p.num p.gen with
+    | .ok (.obj (.dict pd)) => (Incremental.annotItemsC doc limits pd).toOption
+    | _ => none
+
+/-- How many elements of the annotation list `old` are the reference `r`. -/
+def listed (old : List PdfObject) (r : Nat × Nat) : Nat :=
+  old.countP fun o => decide (o = .ref r.1 r.2)
+
+/-- `editCount` in terms of the list. -/
+theorem editCount_pageList (limits : Limits) (doc : Doc.Doc) (pe : Incremental.PageEdit) :
+    editCount limits doc pe = (pageList limits doc pe.index).map fun old =>
+      (Incremental.without old (Incremental.refObjs pe.remove)).length + pe.add.length := by
+  unfold editCount pageList
+  cases doc.pages[pe.index]? with
+  | none => rfl
+  | some p =>
+    dsimp only
+    generalize doc.getObjectC limits p.num p.gen = r
+    rcases r with e | b
+    · rfl
+    · cases b <;> try rfl
+      rename_i o
+      cases o <;> try rfl
+      rename_i pd
+      dsimp only
+      cases Incremental.annotItemsC doc limits pd <;> rfl
+
+/-- What stays of a list and what goes are the whole list. -/
+theorem without_length (old : List PdfObject) (gone : List (Nat × Nat)) (hn : gone.Nodup) :
+    (Incremental.without old (Incremental.refObjs gone)).length + (gone.map (listed old)).sum =
+      old.length := by
+  induction old with
+  | nil =>
+    have (g : List (Nat × Nat)) : (g.map (listed [])).sum = 0 := by
+      induction g with
+      | nil => rfl
+      | cons r g ih => rw [List.map_cons, List.sum_cons, ih]; rfl
+    rw [this]
+    rfl
+  | cons o old ih =>
+    have hs (g : List (Nat × Nat)) : (g.map (listed (o :: old))).sum =
+        (g.map (listed old)).sum + g.countP fun r => decide (o = .ref r.1 r.2) := by
+      induction g with
+      | nil => rfl
+      | cons r g ihg =>
+        simp only [List.map_cons, List.sum_cons, ihg, List.countP_cons, listed]
+        omega
+    have hc : (gone.countP fun r => decide (o = .ref r.1 r.2)) =
+        if o ∈ Incremental.refObjs gone then 1 else 0 := by
+      clear ih hs
+      induction gone with
+      | nil => rfl
+      | cons r g ihg =>
+        obtain ⟨hr, hg⟩ := List.nodup_cons.1 hn
+        rw [List.countP_cons, ihg hg]
+        simp only [Incremental.refObjs, List.map_cons, List.mem_cons, decide_eq_true_eq]
+        by_cases he : o = .ref r.1 r.2
+        · have : o ∉ g.map fun r => PdfObject.ref r.1 r.2 := by
+            intro hm
+            obtain ⟨x, hx, hxe⟩ := List.mem_map.1 hm
+            rw [he] at hxe
+            simp only [PdfObject.ref.injEq] at hxe
+            exact hr ((Prod.ext hxe.1 hxe.2 : x = r) ▸ hx)
+          simp [he] at this ⊢
+          exact this
+        · simp only [he, ↓reduceIte, Nat.add_zero, false_or]
+          rfl
+    rw [hs, hc]
+    simp only [Incremental.without, List.filter_cons, List.length_cons] at ih ⊢
+    by_cases hm : o ∈ Incremental.refObjs gone
+    · simp only [hm, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]; omega
+    · simp only [hm, not_false_eq_true, decide_true, ↓reduceIte, List.length_cons]; omega
+
+/-- **The count after an edit, from numbers** (rule A16, task 29.11a): the length of the page's list,
+less how often each reference that goes is listed, plus the new annotations. The viewers count this
+way from the document facts (`Shell.App.Save.Room`). -/
+theorem editCount_listed (limits : Limits) (doc : Doc.Doc) (pe : Incremental.PageEdit)
+    (hn : pe.remove.Nodup) :
+    editCount limits doc pe = (pageList limits doc pe.index).map fun old =>
+      old.length - (pe.remove.map (listed old)).sum + pe.add.length := by
+  rw [editCount_pageList]
+  congr 1
+  funext old
+  have := without_length old pe.remove hn
+  omega
 
 /-- **The numbering does not change `buildEditsAt`'s outcome or edit shapes.** -/
 theorem buildEditsAt_shape (doc : Doc.Doc) (b₁ b₂ : Nat) (e : EditSet) :

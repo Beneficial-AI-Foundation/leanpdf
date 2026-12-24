@@ -1107,14 +1107,21 @@ back from a file with its own id).
   16.4 a click away from a note in edit mode saves its edits too (decision 16.3, *Note editor
   modes* above).
   Deleting a note or its highlight also closes its popup.
-* **Full pages** (29.11; `Opened.capCheck`, `Marks.Store.capCheck`): readers here look at the first
+* **Full pages** (29.11, 29.11a; `Opened.capCheck`, `Save.Room.check`): readers here look at the first
   4,096 annotations of a page (`Annot.maxAnnots`), and Save refuses a page that would get more. So
   a highlight, note, comment, text box or drawing for which the page has no room is refused when it is
   made, with the reason in the status line (`highlight not added: page 1 would hold 4097 annotations,
   more than the 4096 a PDF reader here looks at`); a text box before anything is typed. The count is that
-  of the writer: the page's annotations from the document facts without ours, plus one for each mark
-  and one for a comment's popup. Marks can always be changed, moved and deleted. The macOS app asks
-  the same function through its C API.
+  of the writer: the page's annotations from the document facts, without what the next save takes out
+  and with what it adds, from the plan of that save itself (`Save.editsAt`), whatever popups another
+  program gave our highlights or took out of the list. Another program may have filled a page after
+  our marks were saved. Marks there can still be recoloured, moved, deleted and given another text: such
+  an edit adds no annotation (*What is written* below). In three rare cases it would have to, and
+  is refused like an added mark: emptying a comment whose popup is not among the
+  annotations that readers look at, emptying one beside another note on the same text, and deleting one of
+  several highlights on a text when its popup is not an object of its own
+  (`note not changed: page 1 would hold …`, `mark not deleted: …`). The note editor then stays open
+  with what was typed (`Save.Room.noteRefused`). The macOS app asks the same functions through its C API.
 * **Text being typed when the document is saved or goes away.** Save, Save As… and Export
   annotations… first take the text of a note in edit mode, as its Save button does, and of an
   open text box (`Viewer.storeEdits`); a note that is only shown stays open. Open…, a dropped
@@ -1233,6 +1240,13 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   into the highlight on the next save that touches the highlight or the note. Of several
   highlights on exactly the same text the first one made has the comment (29.8d,
   `Store.commentOf_unique`; before, Save wrote it into each and then refused its own file).
+  An object that would go is **used again** for an annotation that comes (29.11a,
+  `Save.reusePlaces`), so that the page's list does not grow: when the first of several highlights on a
+  text is deleted, its popup becomes the next one's; an empty note on a highlighted text that gets a text
+  becomes the highlight's popup; a comment that is emptied takes the place of its popup. A reply of
+  another program (`/IRT`) to such a note stays in the file, as before, but no longer refers to a
+  note. A popup that another program took out of `/Annots` is not removed a second time (before, Save
+  failed with "a removed annotation is not on page index 0").
 * **Checked before anything is written** (by a fresh worker, `strictCheck`): the result must start with the original bytes, must
   reopen through the **strict** parser (`Api.openBytes`, repair refused), and reading our
   marks back must give every mark of the store (page, kind, colour, text, geometry within
@@ -1250,7 +1264,9 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   popup without one, a fresh id after all others), `/Text` → note with
   `/Contents` anchored to its `/QuadPoints` or its `/Rect`'s upper-left corner, colour =
   nearest palette colour to `/C`; they are restored with their ids (`Store.load`) and count as
-  saved. Saved marks are **drawn by the renderer** from their appearance streams (so they are
+  saved. Of several notes on one highlighted text the last one is its comment; the file has the comment in
+  the highlight and the others after it, so the comment is read as the last one (29.11a,
+  `Marks.keepLast`): it stays the comment through saves, and in files of earlier builds. Saved marks are **drawn by the renderer** from their appearance streams (so they are
   not multiplied in again and their note icons are not canvas items); they can be selected and
   a note's popup shows its text. Other annotations are only rendered.
 * **Only notes are superseded** (22.2, finding G6 of `SRC/DOC/review-2-response.md`): a crafted
@@ -1395,7 +1411,8 @@ and writer are `SRC/LEAN/CODE/LeanPdf/Shell/App/Xfdf.lean` (9.5d; `#guard`s and 
   the same quads), and text notes (9.5d's separate comment `<text coords>` included) become
   **unsaved** marks (`Xfdf.importItems`: a mark equal to one already present is not added
   again; our ids are kept when never used in this document; the added marks follow in id
-  order), drawn at once; the title gets its `* `. Status: `FILE: N imported, D already
+  order, except that a comment inside a highlight follows the other notes on its text, so that it is
+  the comment here too, 29.11a), drawn at once; the title gets its `* `. Status: `FILE: N imported, D already
   present, S skipped` (plus the first skipped element and why: other annotation types,
   replies, pages not in the document). A refused or unreadable file — billion laughs, XXE, an
   unknown entity, a non-XFDF root, a missing file — shows `cannot import FILE: <reason>` and

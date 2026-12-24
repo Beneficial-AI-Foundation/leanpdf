@@ -1,5 +1,6 @@
 import LeanPdf.Shell.FfiMarks
 import Tests.Worker
+import Tests.WriteAnnots
 
 /-!
 # The C API's notes (task 16.5)
@@ -25,6 +26,9 @@ text.pdf`, two 300 × 200 pages: not US Letter, so the page boxes matter):
 * a full page (task 29.11, `full`): with 4,090 annotations of another program on it, six marks are
   added and every kind of seventh mark is refused with the store unchanged, a file of XFDF marks that
   do not all fit is refused as a whole, the save succeeds, and another page still takes marks;
+* a page over the cap (task 29.11a, `overFull`): the first of two highlights goes and the second one has
+  the comment, without a new annotation; a comment that cannot be emptied is refused by `setText` and by
+  `noteEvent`, whose editor stays in edit mode;
 * `noteGlyph`: the paths have one segment per `Core.Write.Annots.noteGlyph` segment.
 -/
 
@@ -97,6 +101,7 @@ def run : IO Nat := do
   | .error e => check "create (needs `lake build worker`)" false e
   | .ok h0 =>
     let f ← try pure ((← checks h0) + (← shared h0) + (← edge h0)) finally close h0
+    let f := f + (← overFull)
     match ← storeOf (Worker.foreignHost 4090) with
     | .error e => return f + (← check "create for the full page" false e)
     | .ok h0 => try return f + (← full h0) finally close h0
@@ -181,6 +186,42 @@ where
   let .ok (h1, _) := addHighlight h0 0 3 (q 5) | check "full: one highlight" false
   f := f + (← check "full: a file that does not fit is refused as a whole"
     (match xfdfImport h1 xml with | .error e => e == s!"nothing imported: {why}" | .ok _ => false))
+  return f
+ /-- A page over the cap (task 29.11a; see the module doc). The files are the store's own saves, to which
+ another program adds annotations. -/
+ overFull : IO Nat := do
+  let mut f := 0
+  let bytes ← IO.FS.readBinFile fixture
+  let .ok d := Api.openBytes bytes | check "over: open" false
+  let q := Tests.WriteAnnots.textQuads
+  let one := (({} : Shell.App.Marks.Store).add 0 .yellow (.highlight q)).1
+  let note (s : Shell.App.Marks.Store) (t : String) := (s.addNote 0 .yellow t (.quads q none)).1
+  let filled (s : Shell.App.Marks.Store) : Except String Handle := do
+    let (d1, _) ← Tests.WriteAnnots.saveInto d s
+    let d2 ← Tests.WriteAnnots.otherProgram d1
+      (List.replicate Annot.maxAnnots (Tests.WriteAnnots.otherAnnot "Square"))
+    return ofFacts d2.doc.file.bytes (Shell.Worker.Serve.factsOf d2)
+  match filled (note (one.add 0 .green (.highlight q)).1 "c") with
+  | .error e => f := f + (← check "over: two highlights" false e)
+  | .ok h => f := f + (← check "over: the first highlight is deleted" (match delete h 1 with
+      | .ok (h', _) => (h.doc.room.problems h'.store).isEmpty && !(h.store.marks == h'.store.marks)
+      | .error _ => false))
+  match filled (note (note one "older") "c") with
+  | .error e => f := f + (← check "over: two notes" false e)
+  | .ok h =>
+    let why := s!"page 1 would hold {Annot.maxAnnots + 3} annotations, more than the 4096 a PDF reader here \
+      looks at"
+    f := f + (← check "over: the comment is not emptied"
+      (match setText h 3 "" with | .error e => e == s!"not changed: {why}" | .ok _ => false))
+    f := f + (← check "over: its text changes" (setText h 3 "new").toOption.isSome)
+    let edited := do
+      let (h, _, _) ← noteEvent h 0 3 ""
+      noteEvent h 2 0 ""
+    f := f + (← check "over: the editor stays open" (match edited with
+      | .ok (h, _, _) => noteModeOf h == #[2, 3] &&
+        (match noteEvent h 4 0 "" with | .error e => e == s!"not changed: {why}" | .ok _ => false) &&
+        (noteEvent h 4 0 "new").toOption.isSome
+      | .error _ => false))
   return f
  /-- The checks on the fixture's store. -/
  checks (h0 : Handle) : IO Nat := do

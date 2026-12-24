@@ -232,8 +232,9 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   failed save or Cancel keeps the document). Writer errors go to the status line.
 * **Full pages** (task 29.11): a mark that would leave its page with more annotations than readers
   look at (`Core.Annot.maxAnnots`, 4,096; Save refuses such a page) is not added: `capCheck` counts
-  the marks of the store and, from the document facts, the annotations of other programs, and
-  the status line says why. A text box is refused before anything is typed. An import is refused
+  with the plan of the next save and the document facts what that save would leave on each page, and
+  the status line says why. So it is for the few changes of a note and deletions that need a new
+  annotation (task 29.11a); a note editor then stays open with what was typed. A text box is refused before anything is typed. An import is refused
   as a whole when one of its pages would be too full, so that no part of a file is left out unseen.
 * **XFDF** (task 9.11, Tk-free reader/writer in `Xfdf`): File → Import annotations… /
   Export annotations… (also in the `»` menu) with Tk file dialogs filtered to `.xfdf`. Import
@@ -503,6 +504,8 @@ structure Opened where
   pages : Array PageGeom
   /-- Everything the worker said about the document at open. -/
   facts : Worker.Protocol.DocFacts
+  /-- What the facts say of the pages' annotation lists (`Worker.Serve.roomOf`). -/
+  room : Save.Room := Worker.Serve.roomOf facts
 
 /-- The `Opened` of `bytes` and the worker's `facts` (a page rotation outside 0 to 3 counts as 0;
 an honest worker sends none). -/
@@ -514,11 +517,10 @@ def Opened.ofFacts (bytes : ByteArray) (facts : Worker.Protocol.DocFacts) : Open
 /-- The CropBox of page `i` (as `Save.pageBox` of the parsed document). -/
 def Opened.pageBox (o : Opened) (i : Nat) : Option Box := o.pages[i]?.map (·.box)
 
-/-- **The check after adding marks** (task 29.11): why the marks `ids` that `marks` has beside
-the marks of before cannot stay (`Marks.Store.capCheck` with the annotations of other programs from
-the document facts), `none` when they can. The macOS app's `FfiMarks.added` asks the same. -/
-def Opened.capCheck (o : Opened) (marks : Marks.Store) (ids : List Nat) : Option String :=
-  marks.capCheck (Worker.Serve.Others.of o.facts).on ids
+/-- **The check of an edit** (tasks 29.11, 29.11a): why the marks `old` cannot become `new`
+(`Save.Room.check`: a page would get more annotations than readers look at, so Save would refuse
+it), `none` when they can. The macOS app's `FfiMarks.checked` asks the same. -/
+def Opened.capCheck (o : Opened) (old new : Marks.Store) : Option String := o.room.check old new
 
 /-- What follows a successful open (task 29.9), which may end after the event that started it: the
 page to go to and the status line (the reopen after a save), a note for the status line of this
@@ -6358,7 +6360,7 @@ def importXfdf (st : IO.Ref State) : App Unit := do
   | .ok rep =>
     let s ← App.getRef st
     let (marks, ids, dups) := Xfdf.importItems s.marks rep.items
-    if let some why := doc.capCheck marks ids then
+    if let some why := doc.capCheck s.marks marks then
       setStatus s!"{baseName path}: nothing imported: {why}"
       return
     App.modifyRef st ({ · with marks })
@@ -7131,7 +7133,7 @@ def highlight (st : IO.Ref State) (color : Option String) : App Unit := do
     let .ok ix ← pageIndex st p | return
     match s.marks.addHighlight p c (Select.rangeBoxes ix.cells a b) with
     | some (marks, id) =>
-      if let some why := doc.capCheck marks [id] then
+      if let some why := doc.capCheck s.marks marks then
         setStatus s!"highlight not added: {why}"
         return
       App.modifyRef st ({ · with marks, markSel := some id, sel := none })
@@ -7267,12 +7269,18 @@ def noteStepStatus (m m' : Note.Mode) (e : Note.Event) (fx : List Note.Effect) :
 
 /-- **One step of the note editor** (task 16.4): `Note.step` on the store as it is now and the
 current mode, then its effects in order (`noteApply`), then the status line
-(`noteStepStatus`). Every way the editor changes goes through here: the editor's own keys and
+(`noteStepStatus`). No effects when the page has no room for the edit. Every way the editor changes goes through here: the editor's own keys and
 buttons (`noteEvent`), opening a note (`openNote`), the click-away and Escape dismissals
 (`dismiss`), and a store changed elsewhere (`changed`, from `deleteMark` and `undoRedo`). -/
 def noteStepFx (st : IO.Ref State) (e : Note.Event) : App (List Note.Effect) := do
   let m ← noteModeNow st
-  let (m', fx) := Note.step (← App.getRef st).marks m e
+  let s ← App.getRef st
+  let (m', fx) := Note.step s.marks m e
+  -- Task 29.11a: an edit the page has no room for is refused before anything happens: the editor
+  -- stays open with what was typed.
+  if let some why := s.doc.bind (·.room.noteRefused s.marks fx) then
+    setStatus s!"note not changed: {why}"
+    return []
   App.modifyRef st ({ · with noteMode := m' })
   for x in fx do noteApply st x
   if let some msg := noteStepStatus m m' e fx then setStatus (← keyText msg)
@@ -7312,8 +7320,13 @@ def noteDeleteKey (st : IO.Ref State) : App Bool := do
 
 /-- Removes mark `id` (Delete, Edit → Delete mark, a highlight's bubble Delete); the note
 editor is told (`changed`: it closes when its note went, the note or a deleted highlight's
-comment). -/
+comment). Refused when the page has no room for it: another highlight on the same text may need a popup
+for the comment (`Opened.capCheck`, task 29.11a). -/
 def deleteMark (st : IO.Ref State) (id : Nat) : App Unit := do
+  let s ← App.getRef st
+  if let some why := s.doc.bind (·.capCheck s.marks (s.marks.removeWithComment id)) then
+    setStatus s!"mark not deleted: {why}"
+    return
   deleteMarkCore st id
   noteStep st .changed
 
@@ -7372,7 +7385,7 @@ def addNote (st : IO.Ref State) (pos : Option (Int × Int)) : App Unit := do
     | .point p => .point (Marks.placedPoint ((doc.pageBox page).getD Save.letterBox) p)
     | a => a
   let (marks, id) := s.marks.addNote page color "" anc
-  if let some why := doc.capCheck marks [id] then
+  if let some why := doc.capCheck s.marks marks then
     setStatus s!"note not added: {why}"
     return
   App.modifyRef st ({ · with marks, markSel := some id, sel := none })
@@ -7381,7 +7394,8 @@ def addNote (st : IO.Ref State) (pos : Option (Int × Int)) : App Unit := do
   let fx ← noteStepFx st (.openNote id (← noteShown))
   -- Opening the new note closed another one with a draft (D24 Away): it was saved, and the
   -- status says so (`noteSave`'s "note saved", as before the mode machine).
-  if !fx.any (fun | .save .. => true | _ => false) then
+  -- (No effects: that note could not be saved, which the status says; its editor stays.)
+  if !fx.isEmpty && !fx.any (fun | .save .. => true | _ => false) then
     setStatus (← keyText s!"page {page + 1}: note added (type its text; Return saves, \
       Ctrl+Return starts a new line, Escape cancels)")
 
@@ -7630,8 +7644,8 @@ def ftOpenAt (st : IO.Ref State) (id : Option Nat) (pg : Nat) (pos : Pt) (text :
   let s ← App.getRef st
   let some sl := slotOf s pg | return
   if id.isNone then
-    let (marks, new) := s.marks.add pg .yellow (.freeText "" pos size rgb)
-    if let some why := s.doc.bind (·.capCheck marks [new]) then
+    let (marks, _) := s.marks.add pg .yellow (.freeText "" pos size rgb)
+    if let some why := s.doc.bind (·.capCheck s.marks marks) then
       setStatus s!"text not added: {why}"
       return
   let pad := LeanPdf.Core.Write.Annots.ftPad
@@ -7662,7 +7676,7 @@ def commitFt (st : IO.Ref State) : App Bool := do
       setStatus "empty text box discarded"
     else
       let (marks, id) := s.marks.add fe.page .yellow (.freeText t fe.pos fe.size fe.rgb)
-      if let some why := s.doc.bind (·.capCheck marks [id]) then
+      if let some why := s.doc.bind (·.capCheck s.marks marks) then
         drawOverlay st
         setStatus s!"text not added: {why}"
         return true
@@ -7710,7 +7724,7 @@ def inkEnd (st : IO.Ref State) : App Unit := do
         (.ink [stroke] s.ui.inkThick s.ui.inkOpacity s.ui.inkColor)
       (ms, id, 1)
   if joins.isNone then
-    if let some why := s.doc.bind (·.capCheck marks [id]) then
+    if let some why := s.doc.bind (·.capCheck s.marks marks) then
       setStatus s!"drawing not added: {why}"
       return
   App.modifyRef st ({ · with marks, inkSession := some id, markSel := some id })

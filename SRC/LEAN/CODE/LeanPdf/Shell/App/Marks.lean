@@ -57,7 +57,9 @@ the PDF and restores them from it.
   non-empty text (`Store.commentOf`, 9.8); Save writes it into the highlight as pdf.js does
   (`/Contents` + `/Popup`, 9.5g). Of several highlights on the same quads the first one has the
   comment (task 29.8d, `Store.commentOf_unique`). Deleting a highlight deletes its comment, unless
-  another highlight on the same quads is left, which then has it (`Store.removeWithComment`). Operations: add, remove, recolour, edit the
+  another highlight on the same quads is left, which then has it (`Store.removeWithComment`). Of
+  several notes on one text the marks read from a file have the one last that the file has as the
+  comment (`keepLast`, task 29.11a), so it is the comment again. Operations: add, remove, recolour, edit the
   text, find, the marks of a page, hit-testing (`Store.hitAt`: the topmost mark whose icon
   or quads contain a page point; icons are above highlights).
 * **Many marks** (task 29.8a): what asks something of every mark (`load`, `restoreAll`,
@@ -1066,6 +1068,38 @@ private theorem eq_of_id {l : List Mark} (hn : (l.map (·.id)).Nodup) {a b : Mar
     · exact absurd (h.trans (congrArg _ hb')) (hn.1 a ha')
     · exact ih hn.2 ha' hb'
 
+/-! #### Which of several notes on one text is the comment, in a file (task 29.11a) -/
+
+/-- The key (`noteKey`) of the text a note is anchored to; `none` for a note at a point and every
+other mark. -/
+def Mark.textKey? (m : Mark) : Option (List Int) :=
+  match m.kind with
+  | .note _ (.quads qs _) => some (noteKey m.page qs)
+  | _ => none
+
+/-- `ms` with each note for which `won` holds moved behind the last note on the same text, the rest
+in its order. The last note on a text is the one that counts as the comment of its highlight
+(`Store.noteOn`), but a file has the comment inside its highlight and the other notes on that text
+after it. So the marks read from a file go through this, with `won` telling the comments that the file
+has inside a highlight, and what was the comment when the file was written is the comment again. -/
+def keepLast (won : Mark → Bool) (ms : List Mark) : List Mark :=
+  let ks := ms.zipIdx
+  let last : Std.TreeMap (List Int) Nat := ks.foldl (fun t (m, i) => match m.textKey? with
+    | some k => t.insert k i
+    | none => t) ∅
+  -- A note stays at its place `i` (`2 i`) or goes behind the mark at `j` (`2 j + 1`).
+  let ranked := ks.map fun (m, i) =>
+    (match if won m then m.textKey?.bind last.get? else none with
+      | some j => if i < j then 2 * j + 1 else 2 * i
+      | none => 2 * i, m)
+  (ranked.mergeSort fun a b => a.1 ≤ b.1).map (·.2)
+
+/-- No mark is lost or changed by the reordering. -/
+theorem keepLast_perm (won : Mark → Bool) (ms : List Mark) : (keepLast won ms).Perm ms := by
+  unfold keepLast
+  refine ((List.mergeSort_perm _ _).map _).trans ?_
+  simp [List.map_map, Function.comp_def]
+
 /-- The colour a new comment on the quads of highlight `h` is made in: that of the highlight that will
 have it (task 29.8d). -/
 def Store.commentColor (s : Store) (h : Mark) : Color :=
@@ -1475,70 +1509,6 @@ def Store.hitAt (s : Store) (pb : Box) (page : Nat) (pt : Pt) : Option Nat :=
   let quad := quad.map fun m =>
     if m.isNote then (ms.find? fun h => !h.isNote && h.quads == m.quads).getD m else m
   (icon <|> quad).map (·.id)
-
-/-! ## The readers' annotation cap when a mark is added (tasks 13.42, 13.59, 29.11) -/
-
-/-- **How many elements of the pages' annotation lists Save writes** for the marks of the store
-(`Save.edits`, `Core.Write.Annots.writeEdits`), by page: a highlight with a comment has 2 (itself and
-its popup, rule A3), its comment none of its own, every other mark 1. -/
-def Store.slotsByPage (s : Store) : Std.TreeMap Nat Nat :=
-  let ix := s.commentIndex
-  let comments := s.commentColors
-  s.marks.foldl (fun t m =>
-    let k := if m.isNote then (if comments.contains [m.page, m.id] then 0 else 1)
-      else if (ix.commentOf m).isSome then 2 else 1
-    t.insert m.page (t.getD m.page 0 + k)) ∅
-
-/-- The first of the `pages` that would hold more annotations than readers look at
-(`Core.Write.Annots.fitsCap`, the writer's own arithmetic, rule A16), with their number: those the
-store writes (`slotsByPage`) and the `others` of the file, which it does not. -/
-def Store.overCap (s : Store) (others : Nat → Nat) (pages : List Nat) : Option (Nat × Nat) :=
-  let t := s.slotsByPage
-  pages.findSome? fun p =>
-    let n := t.getD p 0
-    if Core.Write.Annots.fitsCap (others p) n then none else some (p, others p + n)
-
-/-- The pages of the marks with the ids `ids`, each once, in order. -/
-def Store.pagesOf (s : Store) (ids : List Nat) : List Nat :=
-  let ids : Std.TreeSet Nat := .ofList ids
-  (s.marks.foldl (fun (t : Std.TreeSet Nat) m =>
-    if ids.contains m.id then t.insert m.page else t) ∅).toList
-
-/-- **The check after adding marks**, the same for both viewers (task 29.11): `s` is the store with
-the added marks `ids`, `others` the annotations of the file on a page that the store does not write
-(from the document facts, `Worker.Serve.Others`). `none` when every page that got a mark stays under the
-readers' cap, else why the marks are not added; the caller then keeps the store it had. Without it
-the reader learned only from Save that the marks cannot be written. A page whose marks are only
-changed or deleted is not looked at. -/
-def Store.capCheck (s : Store) (others : Nat → Nat) (ids : List Nat) : Option String :=
-  (s.overCap others (s.pagesOf ids)).map fun (p, n) =>
-    s!"page {p + 1} would hold {n} annotations, more than the {Core.Annot.maxAnnots} a PDF reader \
-      here looks at"
-
-/-- A store of `n` highlights on page 0 (for the guards below). -/
-private def capStore (n : Nat) : Store :=
-  (List.range n).foldl (fun s (i : Nat) =>
-    (s.add 0 .yellow (.highlight [⟨(i : Rat), 0, (i : Rat) + 1, 1⟩])).1) {}
-
--- A highlight with its comment takes two places, the comment none of its own, a free note one; an
--- empty note on the quads is no comment and is written on its own.
-#guard
-  let s := (((capStore 1).addNote 0 .green "hi" (.quads [⟨0, 0, 1, 1⟩] none)).1.addNote 0 .green
-    "free" (.point ⟨5, 50⟩)).1
-  let e := ((capStore 1).addNote 0 .green "" (.quads [⟨0, 0, 1, 1⟩] none)).1
-  -- a second highlight on the same quads has no popup
-  let two := (s.add 0 .red (.highlight [⟨0, 0, 1, 1⟩])).1
-  s.slotsByPage.toList == [(0, 3)] && e.slotsByPage.toList == [(0, 2)] &&
-    two.slotsByPage.toList == [(0, 4)]
--- With 4,090 others six marks fit and the seventh does not; a page without an added mark is not
--- looked at.
-#guard (capStore 6).capCheck (fun _ => 4090) [6] == none &&
-  (capStore 7).capCheck (fun _ => 4090) [7] ==
-    some "page 1 would hold 4097 annotations, more than the 4096 a PDF reader here looks at" &&
-  (capStore 7).capCheck (fun p => if p == 0 then 5000 else 4095) [] == none &&
-  ((capStore 7).add 1 .red (.highlight [⟨0, 0, 1, 1⟩])).1.capCheck
-    (fun p => if p == 0 then 5000 else 4095) [8] == none
-#guard ((capStore 3).add 2 .yellow (.highlight [⟨0, 0, 1, 1⟩])).1.pagesOf [4, 1, 2, 9] == [0, 2]
 
 /-! ## Moving notes (task 16.2) -/
 

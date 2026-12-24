@@ -27,7 +27,7 @@ encrypted fixtures, `SRC/TEST/adversarial`) that open **strictly** and have a pa
   each other so that their icons make room; free text; ink), then two more saves of the written
   file: one of the store read back, unchanged, and one after random edits of it (recolour, new
   text, moves, removals, new strokes, new marks), so that supersessions and removals (`writeEdits`)
-  run too. **Property**: each save that writes satisfies (1) and (2), and `Save.checkOutput`
+  run too; some texts have two notes. **Property**: each save that writes satisfies (1) and (2), and `Save.checkOutput`
   accepts the file once more: the same page list, every mark of the store as it was, and each note
   icon at the `/Rect` of the layout (`Store.allIcons`: the icon rules D26, D28, D29); the store read
   back (`Save.readStore`) has no unsaved change, and saving it writes nothing (checked for stores
@@ -35,9 +35,13 @@ encrypted fixtures, `SRC/TEST/adversarial`) that open **strictly** and have a pa
   `Marks.settleIcons` documents, and may then be laid out elsewhere). A save refused with one
   of `build`'s own check failures (prefix, strict reopen, page list, read-back) is a violation, except on the hosts
   of `SRC/TEST/adversarial/save`, whose planted objects must be refused; other refusals (a certified document, a page out of range, a page over the annotation cap) are fine.
-  A save is refused for the annotation cap only when the viewers' check when a mark is added
-  (`Marks.Store.overCap` with the document facts, task 29.11) says the same, and a store with new
-  marks that this check refuses is not written.
+  A save is refused for the annotation cap exactly when the viewers' check of an edit
+  (`Save.Room.problems` with the document facts, tasks 29.11, 29.11a) says so, with the same page and
+  number. The highlight that has a comment and that comment are the same in the store read back
+  (task 29.11a).
+* Between two saves another program may change the file (`gOther`, one case in two; task 29.11a): it adds
+  annotations to a page, up to the readers' cap or a little over it, takes popups of ours out of the
+  page's list, or gives highlights a popup without a comment.
 
 The size a budget scales with is the host document plus the marks (64 bytes per mark, 16 per
 point, plus their texts; the Core marks for `writeMarks`, the shell marks for `save`): writing
@@ -79,8 +83,8 @@ structure Host where
   bytes : ByteArray
   /-- The document (opened strictly). -/
   doc : Doc.Doc
-  /-- The annotations its pages hold beside ours, as the viewers know them. -/
-  others : Thunk Worker.Serve.Others
+  /-- What the viewers know of the annotation lists of its pages. -/
+  room : Thunk Save.Room
   /-- A file of `SRC/TEST/adversarial/save`: an object of the page tree or the catalog is planted as
   one of our annotations, so a save that is refused by the check after it is right (22.2). -/
   planted : Bool
@@ -91,7 +95,7 @@ def hostsOf (files : Array (System.FilePath × ByteArray)) : Array Host :=
     if !looksPdf b then none else
     match Api.openBytes b { allowRepair := false } with
     | .ok d => if d.doc.pages.size > 0 then some
-        ⟨p.fileName.getD "?", b, d.doc, .mk fun _ => .of (Worker.Serve.factsOf d), (p.parent.bind (·.fileName)) == some "save"⟩ else none
+        ⟨p.fileName.getD "?", b, d.doc, .mk fun _ => Worker.Serve.roomOf (Worker.Serve.factsOf d), (p.parent.bind (·.fileName)) == some "save"⟩ else none
     | .error _ => none
 
 /-! ## Random values -/
@@ -214,7 +218,12 @@ def gStore (g : Rng) (s : Store) (n pages pts txt : Nat) : Store × Rng :=
         let icon := qs.getLast?.bind fun b =>
           if dragged then some (Marks.cornerOf (Marks.iconAtSide Save.letterBox 8 (b.urx + dx) (b.ury + 7)))
           else none
-        ((s.addNote page c t (.quads qs icon)).1, g)
+        -- one text in three has another note, made before the comment or after it (29.11a)
+        let (other, g) := g.below 6
+        let note (s : Store) := (s.addNote page c s!"other {n}" (.quads qs none)).1
+        let s := if other == 0 then note s else s
+        let s := (s.addNote page c t (.quads qs icon)).1
+        (if other == 1 then note s else s, g)
     | _ => (s, g)
 
 /-- Random edits of a read-back store (supersessions and removals, task 9.5g), of at most 128 marks:
@@ -314,30 +323,74 @@ def runWriteMarks (h : Host) (marks : List Write.Annots.Mark) (seed : ByteArray)
           !seen.contains (m.page, Write.Annots.nmOf m.id, subtypeOf m.kind)).map fun m =>
         s!"mark {m.id} ({subtypeOf m.kind}, page {m.page}) does not read back", none⟩
 
-/-- Messages of `Save.build`'s own checks (a refusal with one of these is a violation). -/
+/-- Messages of `Save.build`'s own checks, and of the writer about a plan it cannot carry out (a refusal
+with one of these is a violation). -/
 def checkFailures : List String :=
   ["internal", "does not reopen strictly", "would change the page list", "is missing after the write",
-   "reads back differently", "is in the written file", "is still in the written file"]
+   "reads back differently", "is in the written file", "is still in the written file",
+   -- the writer's refusals of a plan that Save should not make (task 29.11a)
+   "a removed annotation is not on page", "an object is superseded twice"]
 
-/-- Whether the viewers' check when a mark is added and the outcome of a save of `s` disagree on the
-annotation cap (see the module doc). `refusal`: the message of the save, `none` when it wrote. -/
-def capDisagrees (others : Worker.Serve.Others) (s : Store) (refusal : Option String) :
-    Option String :=
-  match refusal with
-  | some msg =>
-    if (msg.splitOn "annotations, more than the").length > 1 &&
-        (s.overCap others.on (s.slotsByPage.toList.map (·.1))).isNone then
-      some s!"the save is refused, the marks were not: {msg}"
-    else none
-  | none => (s.capCheck others.on (s.unsaved.map (·.id))).map (s!"written, but not addable: {·}")
+/-- Whether the viewers' check and the outcome of a save of `s` disagree on the annotation cap (see the
+module doc). `refusal`: the message of the save, `none` when it wrote. -/
+def capDisagrees (room : Save.Room) (s : Store) (refusal : Option String) : Option String :=
+  let problem := (room.problems s).head?.map fun (p, n) => Write.Annots.capText p n
+  match refusal, problem with
+  | some msg, some why => if (msg.splitOn "annotations, more than the").length > 1 && msg != why then
+      some s!"the save says: {msg}; the check: {why}" else none
+  | some msg, none => if (msg.splitOn "annotations, more than the").length > 1 then
+      some s!"the save is refused, the marks were not: {msg}" else none
+  | none, some why => some s!"written, but the check refuses it: {why}"
+  | none, none => none
+
+/-- The highlights that have a comment, each with its comment's id. -/
+def owners (s : Store) : List (Nat × Nat) :=
+  let ix := s.commentIndex
+  (s.marks.toList.filterMap fun m => (ix.commentOf m).map fun c => (m.id, c.id)).mergeSort
+    fun a b => a.1 ≤ b.1
+
+/-- What another program does to a file with marks of ours, on one page that has some (task 29.11a;
+see the module doc). `none` when there is nothing to do it to, or the writer refuses. -/
+def gOther (g : Rng) (d : Api.Document) : Option (ByteArray × Api.Document) × Rng :=
+  let es := Save.scan d.doc.withWindow lim
+  let (i, g) := g.below (max 1 es.length)
+  let (kind, g) := g.below 4
+  let (extra, g) := g.below 4
+  match es[i]? with
+  | none => (none, g)
+  | some e =>
+    let p := e.mark.page
+    let name (s : String) : Name := Name.ofString s
+    let annot (sub : String) (rest : Dict) : Dict := [(name "Type", .name (name "Annot")),
+      (name "Subtype", .name (name sub)), (name "Rect", .array [.int 9, .int 9, .int 99, .int 90])] ++ rest
+    let have_ := (Write.Annots.pageList lim d.doc p).elim 0 List.length
+    let full := List.replicate (Annot.maxAnnots + extra - 1 - have_) (annot "Square" [])
+    let mine := (es.filter (·.mark.page == p)).take 64
+    let edit : Write.Incremental.PageEdit × List Write.Incremental.Supersede := match kind with
+      | 0 => (⟨p, [], full⟩, [])
+      | 1 => (⟨p, (mine.filter (·.popupListed > 0)).filterMap (·.popup), []⟩, [])
+      | 2 => (⟨p, (mine.filter (·.popupListed > 0)).filterMap (·.popup), full⟩, [])
+      | _ =>
+        let base := Write.Incremental.firstNew d.doc
+        let bare := (mine.filter fun e => e.mark.isHighlight && e.popup.isNone && e.comment.isEmpty).filterMap
+          fun e => e.ref.bind fun r => match d.doc.getObjectC lim r.1 r.2 with
+            | .ok (.obj (.dict x)) => some (r, x)
+            | _ => none
+        (⟨p, [], bare.map (fun (r, _) => annot "Popup" [(name "Parent", .ref r.1 r.2)]) ++ full⟩,
+          bare.zipIdx.map fun ((r, x), k) =>
+            (r.1, r.2, Write.Incremental.setKey x (name "Popup") (.ref (base + k) 0)))
+    if edit.1.add.isEmpty && edit.1.remove.isEmpty then (none, g) else
+    match Write.Incremental.writeUpdate lim d.doc [edit.1] edit.2 with
+    | .error _ => (none, g)
+    | .ok out => ((Api.openBytes out { allowRepair := false }).toOption.map fun d => (out, d), g)
 
 /-- One save: the property, and the written document with its store. As in the document worker
 (`Serve.saveBuildOf`, `factsOf`) the calls run on the document with a call window; without it
 `Save.build` decodes the containers of `objstm-redecode.pdf` again for every annotation. -/
-def saveOnce (orig : ByteArray) (doc : Doc.Doc) (others : Worker.Serve.Others) (s : Store)
+def saveOnce (orig : ByteArray) (doc : Doc.Doc) (room : Save.Room) (s : Store)
     (date : String) (seed : ByteArray) : Except String (Option (ByteArray × Api.Document × Store)) :=
   let built := Save.build lim doc.withWindow s date seed
-  match capDisagrees others s (match built with | .error e => some e | .ok _ => none) with
+  match capDisagrees room s (match built with | .error e => some e | .ok _ => none) with
   | some why => .error s!"the annotation cap: {why}"
   | none =>
   match built with
@@ -357,11 +410,14 @@ def saveOnce (orig : ByteArray) (doc : Doc.Doc) (others : Worker.Serve.Others) (
           if facts.isComment m then r.erase m.id else r) icons
         match Save.checkOutput lim (Save.pageRefs doc) out s noteOnly (s.marks.toList.map (·.id)) [] with
         | .error why => .error s!"read-back: {why} ({got.length} marks read)"
-        | .ok _ => .ok (some (out, d, Save.readStore d.doc.withWindow lim))
+        | .ok _ =>
+          let back := Save.readStore d.doc.withWindow lim
+          if owners back != owners s then .error "a highlight has another comment after the save"
+          else .ok (some (out, d, back))
 
 /-- The `save` entry (see the module doc). -/
 def runSave (h : Host) (s : Store) (g : Rng) (date : String) (seed : ByteArray) : Outcome :=
-  match saveOnce h.bytes h.doc h.others.get s date seed with
+  match saveOnce h.bytes h.doc h.room.get s date seed with
   | .error why =>
     if h.planted && (why.splitOn "save refused by its check").length > 1 then ⟨1, none, none⟩
     else ⟨0, some why, none⟩
@@ -374,9 +430,13 @@ def runSave (h : Host) (s : Store) (g : Rng) (date : String) (seed : ByteArray) 
     | .ok (out2, _, n) =>
       if (n != 0 || out2 != out) && !s.marks.any (·.iconMoved) then ⟨0, some s!"an unchanged save writes {n} marks", none⟩
       else
-        let (s3, _) := gEdits g s2 doc2.pages.size
-        match saveOnce out doc2 (.of (Worker.Serve.factsOf d2)) s3 date seed with
-        | .error why => ⟨0, some s!"second save: {why}", none⟩
+        let (other, g) := g.oneIn 2
+        let (changed, g) := if other then gOther g d2 else (none, g)
+        let (out, d2) := changed.getD (out, d2)
+        let facts := Worker.Serve.factsOf d2
+        let (s3, _) := gEdits g facts.store.toStore d2.doc.pages.size
+        match saveOnce out d2.doc (Worker.Serve.roomOf facts) s3 date seed with
+        | .error why => ⟨0, some s!"second save{if changed.isSome then " (changed by another program)" else ""}: {why}", none⟩
         | .ok _ => ⟨0, none, none⟩
 
 /-- Long-input shapes (`--recipe`). -/

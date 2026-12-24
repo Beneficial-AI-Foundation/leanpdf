@@ -21,6 +21,8 @@ import LeanPdf.Shell.App.Xfdf
   puts them where their icons are drawn);
 * the point of every imported note is where its icon is drawn (`Marks.placedPoint`), so that it is
   also the point a saved file gives;
+* the comment of every highlight is the same note after export and import, also into a store in which the
+  notes get other ids (task 29.11a);
 * the text is not longer than `exportEstimate`, which the viewers reserve for it;
 * on stores of at most `specMarks` marks, import and export give what their definitions by scans
   give (`importItemsSpec`, `toXfdfSpec`; the equalities are proved, this runs the compiled code).
@@ -218,6 +220,12 @@ def iconUnclear (s : Store) (a : Marks.Mark) : Bool :=
     s.marks.any fun m => m.page == a.page && m.color == a.color && m.text == a.text &&
       m.quads == a.quads && (icon m).isSome && (icon a).isSome && icon m != icon a
 
+/-- The text of the comment on each text that has one. -/
+def comments (s : Store) : List (List Int × String) :=
+  let ix := s.commentIndex
+  (Std.TreeMap.ofList (s.marks.toList.filterMap fun m => (ix.commentOf m).bind fun c =>
+    c.textKey?.map (·, c.text))).toList
+
 /-- The first property that does not hold for the items `items` of a file (see the module doc), and
 whether it is the known I1. -/
 def cycleProblem (items : List Item) : Option (String × Bool) :=
@@ -244,7 +252,11 @@ def cycleProblem (items : List Item) : Option (String × Bool) :=
       | .ok rep2 =>
         let (s2, ids2, _) := Xfdf.importItems s rep2.items
         let added := s2.marks.toList.filter fun m => ids2.contains m.id
-        if ids2.isEmpty && s2.marks.size == s.marks.size then none
+        -- Into a store that has used the ids of the file (task 29.11a).
+        let (s3, _, _) := Xfdf.importItems { nextId := s.nextId + 1 } rep2.items
+        if comments s3 != comments s || comments s2 != comments s then
+          some ("a highlight has another comment after the export and import", false)
+        else if ids2.isEmpty && s2.marks.size == s.marks.size then none
         else some (s!"re-importing the export of {s.marks.size} marks adds {ids2.length}: \
           {reprStr (added.take 2)}", ids2.length ≤ specMarks && added.all (iconUnclear s))
 
