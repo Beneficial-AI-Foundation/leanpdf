@@ -318,10 +318,13 @@ def runWriteMarks (h : Host) (marks : List Write.Annots.Mark) (seed : ByteArray)
           !seen.contains (m.page, Write.Annots.nmOf m.id, subtypeOf m.kind)).map fun m =>
         s!"mark {m.id} ({subtypeOf m.kind}, page {m.page}) does not read back", none⟩
 
-/-- Messages of `Save.build`'s own checks (a refusal with one of these is a violation). -/
+/-- Messages of `Save.build`'s own checks, and of the writer about a plan it cannot carry out (a refusal
+with one of these is a violation). -/
 def checkFailures : List String :=
   ["internal", "does not reopen strictly", "would change the page list", "is missing after the write",
-   "reads back differently", "is in the written file", "is still in the written file"]
+   "reads back differently", "is in the written file", "is still in the written file",
+   -- the writer's refusals of a plan that Save should not make (task 29.11a)
+   "a removed annotation is not on page", "an object is superseded twice"]
 
 /-- Whether the viewers' check and the outcome of a save of `s` disagree on the annotation cap (see the
 module doc). `refusal`: the message of the save, `none` when it wrote. -/

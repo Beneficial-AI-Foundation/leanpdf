@@ -1723,8 +1723,24 @@ def removeAnnotsP : Probe :=
         p.pages.all (·.kept.length == n), (p.pages.map (·.newDict.length)).sum)
     | .error _ => (false, 0)
 
-/-- The probes of task 29.8c. -/
-def probes298c : List Probe := [supersedePagesP, removeAnnotsP]
+open LeanPdf.Shell.App in
+/-- The viewers' check of an edit (task 29.11a, `Save.Room.check`): a file with `n` commented highlights,
+64 to a page, of which every second one is deleted and which gets one more on each page. -/
+def capCheckP : Probe :=
+  onDoc "cap-check" "Save.Room.check" 2048 65536 objStmMarksDoc fun n d =>
+    let file := Save.scan d.doc d.limits
+    let pages := d.doc.pages.size
+    let room : Save.Room := { annots := Array.replicate pages 128, boxes := Array.replicate pages ⟨0, 0, 612, 792⟩, file }
+    let old := Marks.Store.load (Save.marksOf file)
+    let left := old.marks.filter fun m => m.id % 4 == 1 || m.id % 4 == 2
+    let new := (List.range pages).foldl (fun s p => (s.add p .red (.highlight [⟨1, 1, 2, 2⟩])).1)
+      { old with marks := left }
+    ((room.check old new).isNone && (room.problems new).isEmpty &&
+      ({ room with annots := Array.replicate pages 5000 }.problems new).length == pages,
+      left.size + n)
+
+/-- The probes of task 29.8c, and the one of 29.11a. -/
+def probes298c : List Probe := [supersedePagesP, removeAnnotsP, capCheckP]
 
 /-- Every probe. -/
 def probes : List Probe :=
