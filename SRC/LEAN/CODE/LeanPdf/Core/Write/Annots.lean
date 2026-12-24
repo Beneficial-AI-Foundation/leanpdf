@@ -992,7 +992,7 @@ def build (doc : Doc.Doc) (marks : List Mark) : Except Error (Marks × List AuxS
 
 /-- **Whether a page holding `existing` annotation-list elements has room for `added` more**
 under the readers' cap `Annot.maxAnnots` (rule A16). Pure arithmetic: the shells' add-time
-check (`Shell.App.Marks.Store.overCap`, the Tk viewer, the macOS C API) and the writer's
+check (`Shell.App.Save.Room.problems`, the Tk viewer, the macOS C API) and the writer's
 (`capProblem`) both use it. -/
 def fitsCap (existing added : Nat) : Bool := decide (existing + added ≤ Annot.maxAnnots)
 
