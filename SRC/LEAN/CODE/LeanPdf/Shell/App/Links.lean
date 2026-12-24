@@ -350,7 +350,7 @@ def pageLinksW (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
     | some pd =>
       match Doc.Nav.getL doc limits pd "Annots" with
       | .array xs =>
-        (Doc.Nav.filterMapSt (linkOfC doc limits) xs Doc.Nav.NameCache.empty []).toArray
+        (Doc.Nav.filterMapSt (linkOfC doc limits) xs Doc.Nav.DestsCache.empty []).toArray
       | _ => #[]
 
 /-- **The links of page `i`** (rule N7: the page's own `/Annots`, each resolved one level), in

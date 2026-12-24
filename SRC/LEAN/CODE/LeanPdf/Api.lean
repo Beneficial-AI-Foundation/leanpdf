@@ -1186,7 +1186,7 @@ def pageAnnotationsW (d : Document) (i : Nat) : Except Error (List Annotation) :
   | none => return []
   | some pd =>
     match Doc.Nav.getL d.doc d.limits pd "Annots" with
-    | .array xs => return Doc.Nav.filterMapSt (annotOfC d) (xs.take maxAnnots) Doc.Nav.NameCache.empty []
+    | .array xs => return Doc.Nav.filterMapSt (annotOfC d) (xs.take maxAnnots) Doc.Nav.DestsCache.empty []
     | _ => return []
 
 /-- **The annotations of page `i`** in `/Annots` order (at most `maxAnnots`): subtype,
