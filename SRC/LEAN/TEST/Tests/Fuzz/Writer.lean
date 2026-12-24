@@ -27,7 +27,7 @@ encrypted fixtures, `SRC/TEST/adversarial`) that open **strictly** and have a pa
   each other so that their icons make room; free text; ink), then two more saves of the written
   file: one of the store read back, unchanged, and one after random edits of it (recolour, new
   text, moves, removals, new strokes, new marks), so that supersessions and removals (`writeEdits`)
-  run too. **Property**: each save that writes satisfies (1) and (2), and `Save.checkOutput`
+  run too; some texts have two notes. **Property**: each save that writes satisfies (1) and (2), and `Save.checkOutput`
   accepts the file once more: the same page list, every mark of the store as it was, and each note
   icon at the `/Rect` of the layout (`Store.allIcons`: the icon rules D26, D28, D29); the store read
   back (`Save.readStore`) has no unsaved change, and saving it writes nothing (checked for stores
@@ -218,7 +218,12 @@ def gStore (g : Rng) (s : Store) (n pages pts txt : Nat) : Store × Rng :=
         let icon := qs.getLast?.bind fun b =>
           if dragged then some (Marks.cornerOf (Marks.iconAtSide Save.letterBox 8 (b.urx + dx) (b.ury + 7)))
           else none
-        ((s.addNote page c t (.quads qs icon)).1, g)
+        -- one text in three has another note, made before the comment or after it (29.11a)
+        let (other, g) := g.below 6
+        let note (s : Store) := (s.addNote page c s!"other {n}" (.quads qs none)).1
+        let s := if other == 0 then note s else s
+        let s := (s.addNote page c t (.quads qs icon)).1
+        (if other == 1 then note s else s, g)
     | _ => (s, g)
 
 /-- Random edits of a read-back store (supersessions and removals, task 9.5g), of at most 128 marks:

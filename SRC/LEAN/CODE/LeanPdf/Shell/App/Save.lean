@@ -68,7 +68,13 @@ checks and stores.
   is gone (deleted, or a comment now written into its highlight) is **removed** from its
   page's `/Annots` together with its popup. Unchanged marks are not written again. Marks
   stored as direct dictionaries in `/Annots` (not written by us) cannot be changed: Save
-  refuses with a message.
+  refuses with a message. An object that would go is used for an annotation that comes
+  (`reusePlaces`, task 29.11a), so that an edit of saved marks adds none to a page that another
+  program has filled up to the readers' cap; `Room.check` tells the viewers, from the same plan, which
+  edits Save would refuse all the same.
+* **The same comment** (task 29.11a): of several notes on one text the last one is the comment
+  (`Marks.Store.noteOn`), and the file has it in the highlight, before the others. `marksOf` puts it behind
+  them (`Marks.keepLast`).
 * **Preview** (`preview`): while saved marks are edited, the viewer renders the document as
   the next save would write it with only those edits (no additions — new marks are drawn
   by the viewer itself), built in memory by the same writer and reopened strictly, so a

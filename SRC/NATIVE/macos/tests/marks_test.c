@@ -243,9 +243,10 @@ static size_t certified_pdf(char *b, size_t cap) {
 
 /* ---- tasks 29.8d and 29.11: two highlights on one text, a full page ---- */
 
-/* A one-page document whose page has `n` annotations of another program; the caller frees it. */
-static uint8_t *foreign_pdf(int n, size_t *len) {
-    size_t cap = 1024 + (size_t)n * 128, k = 0;
+/* A one-page document whose page has `n` annotations; the first ones are `first` (up to a NULL; NULL:
+   none), as the objects 4, 5, ..., the others of another program. The caller frees it. */
+static uint8_t *annots_pdf(int n, const char *const *first, size_t *len) {
+    size_t cap = 4096 + (size_t)n * 128, k = 0;
     char *b = malloc(cap);
     size_t *at = calloc((size_t)n + 4, sizeof *at);
     if (!b || !at) exit(2);
@@ -258,6 +259,10 @@ static uint8_t *foreign_pdf(int n, size_t *len) {
     PUT("] >>\nendobj\n");
     for (int i = 0; i < n; i++) {
         at[i + 4] = k;
+        if (first && *first) {
+            PUT("%d 0 obj\n<< /Type /Annot %s >>\nendobj\n", i + 4, *first++);
+            continue;
+        }
         PUT("%d 0 obj\n<< /Type /Annot /Subtype /Square /Rect [%d 10 %d 15] >>\nendobj\n", i + 4,
             i % 500, i % 500 + 5);
     }
@@ -271,6 +276,9 @@ static uint8_t *foreign_pdf(int n, size_t *len) {
     *len = k;
     return (uint8_t *)b;
 }
+
+/* A one-page document whose page has `n` annotations of another program; the caller frees it. */
+static uint8_t *foreign_pdf(int n, size_t *len) { return annots_pdf(n, NULL, len); }
 
 /* Saves `m` as the app does and opens a store of the result (NULL: a check failed). */
 static leanpdf_marks *saved_store(leanpdf_marks *m, size_t written, size_t total, const char *what) {
@@ -391,6 +399,69 @@ static void full_page(void) {
     leanpdf_marks_release(m);
     free(err);
 }
+
+/* Task 29.11a: a page that another program has filled over the cap after our save. An edit that needs no
+   new annotation is made and saved; one that needs one is refused, and the note editor keeps the text. */
+#define QUAD "/Rect [100 698 166 708] /QuadPoints [100 708 166 708 100 698 166 698] /C [1 1 0.596]"
+static void over_full_page(void) {
+    size_t len;
+    char *err = NULL;
+    const char *two[] = {"/Subtype /Highlight " QUAD " /NM (leanpdf-mark-1) /Contents (c) /Popup 6 0 R",
+                         "/Subtype /Highlight " QUAD " /NM (leanpdf-mark-2)",
+                         "/Subtype /Popup /Rect [100 698 166 708] /Parent 4 0 R "
+                         "/NM (leanpdf-mark-1-popup-3)", NULL};
+    uint8_t *pdf = annots_pdf(4100, two, &len);
+    leanpdf_marks *m = leanpdf_marks_create(pdf, len, &err);
+    free(pdf);
+    CHECK(m != NULL && count_all(m) == 3 && comment_in(m, 3, LEANPDF_COLOR_YELLOW),
+          "over the cap: two highlights and a comment: %s", nz(err));
+    if (!m) return;
+    CHECK(leanpdf_marks_delete(m, 1, &err) == 0, "the first highlight goes: %s", nz(err));
+    leanpdf_marks *n = saved_store(m, 2 + 1, 2, "over the cap: the comment moves to the second highlight");
+    CHECK(n && comment_in(n, 3, LEANPDF_COLOR_YELLOW), "over the cap: reopened with the comment");
+    leanpdf_marks_release(n);
+    leanpdf_marks_release(m);
+
+    const char *older[] = {"/Subtype /Highlight " QUAD " /NM (leanpdf-mark-1) /Contents (c) /Popup 5 0 R",
+                           "/Subtype /Popup /Rect [100 698 166 708] /Parent 4 0 R "
+                           "/NM (leanpdf-mark-1-popup-3)",
+                           "/Subtype /Text " QUAD " /NM (leanpdf-mark-2) /Contents (older)", NULL};
+    pdf = annots_pdf(4100, older, &len);
+    m = leanpdf_marks_create(pdf, len, &err);
+    free(pdf);
+    CHECK(m != NULL && comment_in(m, 3, LEANPDF_COLOR_YELLOW) && !comment_in(m, 2, LEANPDF_COLOR_YELLOW),
+          "over the cap: the comment of the file, not the note after it: %s", nz(err));
+    if (!m) return;
+    leanpdf_marks_state before, after;
+    leanpdf_marks_get_state(m, &before);
+    CHECK(leanpdf_marks_set_text(m, 3, "", &err) == -1 && err &&
+              strcmp(err, "not changed: page 1 would hold 4100 annotations, more than the 4096 a PDF "
+                          "reader here looks at") == 0, "emptying the comment: %s", nz(err));
+    free(err); err = NULL;
+    leanpdf_note_step st = {0};
+    CHECK(leanpdf_marks_note_event(m, LEANPDF_NOTE_EV_OPEN, 3, "", &st, &err) == 0, "open: %s", nz(err));
+    leanpdf_free_note_step(&st);
+    CHECK(leanpdf_marks_note_event(m, LEANPDF_NOTE_EV_EDIT_BUTTON, 0, "", &st, &err) == 0, "edit: %s", nz(err));
+    leanpdf_free_note_step(&st);
+    CHECK(leanpdf_marks_note_event(m, LEANPDF_NOTE_EV_SAVE_BUTTON, 0, "", &st, &err) == -1 && err &&
+              strncmp(err, "note not changed: page 1 would hold 4100", 40) == 0, "refused: %s", nz(err));
+    free(err); err = NULL;
+    leanpdf_marks_get_state(m, &after);
+    CHECK(before.mark_count == after.mark_count && before.undo_depth == after.undo_depth && !after.dirty,
+          "a refused change changes nothing");
+    /* The editor is still in edit mode: another text is saved. */
+    CHECK(leanpdf_marks_note_event(m, LEANPDF_NOTE_EV_SAVE_BUTTON, 0, "new", &st, &err) == 0 &&
+              st.count == 2 && st.effects[0].effect == LEANPDF_NOTE_FX_SAVE &&
+              st.mode == LEANPDF_NOTE_MODE_VIEW, "still editing: %s", nz(err));
+    leanpdf_free_note_step(&st);
+    CHECK(leanpdf_marks_set_text(m, 3, "new", &err) == 0, "the comment's text changes: %s", nz(err));
+    /* The highlight, its comment, and the older note, whose box is not that of an icon. */
+    n = saved_store(m, 2 + 1, 3, "over the cap: a changed comment");
+    CHECK(n && comment_in(n, 3, LEANPDF_COLOR_YELLOW), "over the cap: it is still the comment");
+    leanpdf_marks_release(n);
+    leanpdf_marks_release(m);
+}
+#undef QUAD
 
 static void async_saves(const uint8_t *plain, size_t plen, const uint8_t *aes, size_t alen,
                         const char *dir, const char *worker) {
@@ -1223,6 +1294,7 @@ int main(int argc, char **argv) {
 
     shared_comment(plain, plen);
     full_page();
+    over_full_page();
     async_saves(plain, plen, aes, alen, argv[4], argv[5]);
 
     free(plain); free(aes); free(rc4);
