@@ -4,8 +4,8 @@
  * v2 (task 11.3a1, the document layer over the worker; page geometry, task 11.3c1). The v1
  * calls of the 11.1 spike (leanpdf_open, the synchronous leanpdf_render, leanpdf_image_free)
  * were retired in task 11.3c1. Plain C: no Lean types leak through. Implemented in
- * leanpdf_core.c over the Lean exports of LeanPdf/Shell/Ffi.lean, LeanPdf/Shell/Ffi/V2.lean
- * and LeanPdf/Shell/Ffi/Flat.lean; link
+ * leanpdf_core.c over the Lean exports of LeanPdf/Shell/Ffi.lean and LeanPdf/Shell/Ffi/ (Open, V2,
+ * Flat, Sidebar); link
  * with libleanpdfffi.a (`lake build macosFfi`) and Lean's runtime libraries (SRC/NATIVE/macos/build.sh).
  * Design: SRC/DOC/macos-design.md §3 (decisions 2 and 4).
  *
@@ -14,10 +14,18 @@
  * Documents
  *   leanpdf_doc_open_file reads the file through the capped read (task 12.1: at most
  *   Limits.maxInputBytes + 1 bytes through a handle); leanpdf_doc_open_bytes takes a caller
- *   buffer (copied; the caller keeps its buffer). Both parse the document in this process (page
- *   count and sizes are answered synchronously from that parse) and start the document's
- *   worker session: one confined `worker` process per document, spawned on the first request,
- *   sent the bytes (never the path).
+ *   buffer (copied; the caller keeps its buffer). Neither parses the document in this process
+ *   (task 29.12a): both start the document's worker session, one confined `worker` process per
+ *   document, sent the bytes (never the path), and BLOCK until the worker has opened the document
+ *   and answered with its facts (pages, sizes, labels, open settings, layers, attachments,
+ *   protection, saved marks). Each of the two steps may take the deadline, so do not call them on a
+ *   GUI's main thread. Every synchronous call below is answered from those facts.
+ *   leanpdf_doc_open_file_async does the same open in the background and calls back like a request;
+ *   leanpdf_open_cancel gives it up. Every document has its own worker, so an open that stalls
+ *   delays no other.
+ *   Errors of an open: the worker's sentence for a document it cannot open ("This file …"), or
+ *   "cannot open: the document took too long (no answer within 20 s; its worker was stopped)" and
+ *   "cannot open: the document worker stopped: …".
  *   leanpdf_doc_page_geom gives each page's CropBox as exact rationals and its /Rotate, in the
  *   leanpdf_page_geom of leanpdf_view.h (included here), ready for leanpdf_view_layout.
  *
@@ -29,7 +37,7 @@
  * Reference counting
  *   An open returns a document with one reference. leanpdf_doc_retain adds one,
  *   leanpdf_doc_release drops one. The LAST release closes the document: queued requests are
- *   cancelled, a request in flight is stopped (its worker is killed), in-process requests that
+ *   cancelled, a request in flight is stopped (its worker is killed), requests for the facts that
  *   have not started are cancelled — and release BLOCKS until every outstanding request's
  *   callback has been enqueued on its queue (it does not wait for the callbacks to run, so it
  *   may be called from a callback's own queue). Then the handle is freed. A callback never
@@ -46,11 +54,9 @@
  *   passed through untouched. A call with a NULL document, queue or callback returns 0 and
  *   never calls back.
  *
- *   Where they run: render, region render, page index, links and outline go to the worker
- *   (priorities, cancel, deadline). The worker protocol has no request for page labels,
- *   attachments or the layers configuration, so those (and an attachment's bytes) are
- *   computed from the in-process parse on a Lean task, as the Tk viewer does; their priority
- *   is ignored.
+ *   Where they run: render, region render, page index, links, outline and an attachment's bytes
+ *   go to the worker (priorities, cancel, deadline). Page labels, the attachments list and the
+ *   layers panel come from the facts read at open, on a Lean task; their priority is ignored.
  *
  * Priorities (worker requests): 0 most urgent (the current page or spread, the outline),
  *   1 other visible pages and the prefetch, 2 thumbnails; oldest first among equals.
@@ -60,7 +66,8 @@
  *   for more than 250 ms is stopped by killing its worker (CANCELLED; the next request starts
  *   a fresh worker). An id already delivered changes nothing.
  *
- * Worker crash or deadline: a request without an answer within the deadline
+ * Worker crash or deadline: a request without an answer within the deadline, counted from before it
+ *   is written to the worker
  *   (leanpdf_open_options.deadline_ms, default 20000) kills the worker and is delivered as
  *   LEANPDF_STATUS_ERROR "the document took too long (no answer within 20 s; its worker was
  *   stopped)"; a crashed worker gives "the document worker stopped: …". The next request
@@ -88,8 +95,9 @@
  *   and may call the API again (e.g. submit the next request).
  *
  * Tests only
- *   leanpdf_open_options.test_stall_ms and leanpdf_test_render_sync exist for
- *   SRC/NATIVE/macos/tests/core_test.c; an application never calls them.
+ *   leanpdf_open_options.test_stall_ms and .test_stall_on exist for SRC/NATIVE/macos/tests; an
+ *   application never sets them. The in-process render and save the tests compare with are Lean
+ *   exports the tests call themselves; nothing in leanpdf_*.c refers to them.
  */
 #ifndef LEANPDF_CORE_H
 #define LEANPDF_CORE_H
@@ -159,20 +167,44 @@ typedef struct {
     uint32_t deadline_ms;
     /** Nonzero: strict mode, the repair path never runs (task 12.1). */
     int strict;
-    /** TESTS ONLY: the worker sleeps this many ms before each render (0: off). */
+    /** TESTS ONLY: the worker sleeps this many ms before each request `test_stall_on` names
+        (0: off). */
     uint32_t test_stall_ms;
+    /** TESTS ONLY: the requests the stall applies to, comma-separated: "openDoc", "docFacts",
+        "saveBuild", "strictCheck", "preview", "render", "renderRegion". NULL or "": the renders. */
+    const char *test_stall_on;
 } leanpdf_open_options;
 
 /** Set the default worker executable for later opens (copied; NULL clears). 0 on success. */
 int leanpdf_set_worker_path(const char *path);
 
-/** Open the PDF at `path` (UTF-8) through the capped read. NULL on failure, `*error` set. */
+/** Open the PDF at `path` (UTF-8) through the capped read. NULL on failure, `*error` set. Blocks (see
+    the header comment). */
 leanpdf_document *leanpdf_doc_open_file(const char *path, const leanpdf_open_options *opts,
                                         char **error);
 
-/** Open a PDF from `len` bytes at `bytes` (copied). NULL on failure, `*error` set. */
+/** Open a PDF from `len` bytes at `bytes` (copied). NULL on failure, `*error` set. Blocks (see the
+    header comment). */
 leanpdf_document *leanpdf_doc_open_bytes(const uint8_t *bytes, size_t len,
                                          const leanpdf_open_options *opts, char **error);
+
+/** How leanpdf_doc_open_file_async ends: OK with `doc` (one reference, owned by the callback), ERROR
+    with `error` (borrowed), or CANCELLED. */
+typedef void (*leanpdf_open_fn)(void *context, leanpdf_request_id id, leanpdf_status status,
+                                const char *error, leanpdf_document *doc);
+
+/** leanpdf_doc_open_file in the background (task 29.12a): returns at once with a request id and calls
+    `fn` exactly once on `queue`. `path`, `opts` and its strings are copied. 0, and no callback, for a
+    NULL path, queue or callback or when out of memory. */
+leanpdf_request_id leanpdf_doc_open_file_async(const char *path, const leanpdf_open_options *opts,
+                                               dispatch_queue_t queue, leanpdf_open_fn fn,
+                                               void *context);
+
+/** Give up the open `id`, for example because the user opened another file. Never waits: its worker
+    is killed and its callback gets CANCELLED. Called on the (serial) queue of the callback before the
+    callback has run, it guarantees that the callback gets CANCELLED and no document. Nothing happens
+    after the callback, or for another id. */
+void leanpdf_open_cancel(leanpdf_request_id id);
 
 /** Add a reference; returns `doc`. NULL is allowed. */
 leanpdf_document *leanpdf_doc_retain(leanpdf_document *doc);
@@ -239,8 +271,7 @@ typedef struct {
     size_t note_count;
 } leanpdf_open_settings;
 
-/** The open settings of `doc` (synchronous, from the in-process parse; a few dictionary
-    lookups). 0 on success (free with leanpdf_free_open_settings), -1 on failure (`*out`
+/** The open settings of `doc` (synchronous, from the facts read at open). 0 on success (free with leanpdf_free_open_settings), -1 on failure (`*out`
     zeroed). */
 int leanpdf_doc_open_settings(const leanpdf_document *doc, leanpdf_open_settings *out);
 void leanpdf_free_open_settings(leanpdf_open_settings *s);
@@ -379,9 +410,13 @@ typedef struct {
 } leanpdf_bytes;
 
 /** A copy of the bytes the document was opened from (the capped read's, or the buffer given to
-    leanpdf_doc_open_bytes; task 11.3e1: the GUI creates the marks store from them, see
-    leanpdf_marks.h). NULL when `doc` is NULL or out of memory; free with leanpdf_free_bytes. */
+    leanpdf_doc_open_bytes). NULL when `doc` is NULL or out of memory; free with
+    leanpdf_free_bytes. */
 leanpdf_bytes *leanpdf_doc_bytes(const leanpdf_document *doc);
+
+/** How many bytes that is (0 for NULL), without the copy: the changed-on-disk check
+    (leanpdf_marks_disk_state) reads at most one byte more. */
+size_t leanpdf_doc_byte_count(const leanpdf_document *doc);
 
 /** A row of the layers panel (the Tk viewer's `Sidebar.layerRows`). */
 typedef struct {
@@ -476,21 +511,21 @@ leanpdf_request_id leanpdf_doc_outline(leanpdf_document *doc, int priority,
                                        dispatch_queue_t queue, leanpdf_outline_fn fn,
                                        void *context);
 
-/** The page labels. In process. */
+/** The page labels. From the facts read at open. */
 leanpdf_request_id leanpdf_doc_page_labels(leanpdf_document *doc, dispatch_queue_t queue,
                                            leanpdf_labels_fn fn, void *context);
 
-/** The attachments (listed, none decoded). In process. */
+/** The attachments (listed, none decoded). From the facts read at open. */
 leanpdf_request_id leanpdf_doc_attachments(leanpdf_document *doc, dispatch_queue_t queue,
                                            leanpdf_attachments_fn fn, void *context);
 
-/** The decoded bytes of attachment `index` (of leanpdf_doc_attachments' list). In process
-    (the worker protocol has no such request). */
+/** The decoded bytes of attachment `index` (of leanpdf_doc_attachments' list). Worker. */
 leanpdf_request_id leanpdf_doc_attachment_bytes(leanpdf_document *doc, size_t index,
                                                 dispatch_queue_t queue, leanpdf_bytes_fn fn,
                                                 void *context);
 
-/** The layers panel (optional content groups) and the default layers state. In process. */
+/** The layers panel (optional content groups) and the default layers state. From
+    the facts read at open. */
 leanpdf_request_id leanpdf_doc_layers(leanpdf_document *doc, dispatch_queue_t queue,
                                       leanpdf_layers_fn fn, void *context);
 
@@ -609,15 +644,6 @@ char *leanpdf_action_describe(const leanpdf_action *a, const char *const *labels
     - this line is drawn by LeanPDF, never by the document", with controls and bidi overrides
     blanked; `path` NULL: no document. Never the document's /Title. malloc'd. */
 char *leanpdf_identity_line(const char *path, bool in_memory);
-
-/* ----------------------------------------------------------------- tests only */
-
-/** TESTS ONLY (SRC/NATIVE/macos/tests/core_test.c): renders `page` IN THIS PROCESS, on the calling thread
-    (blocks), with the call the worker answers leanpdf_doc_render with (same zoom, extra
-    rotation, default layers state, substitute fonts), so a test can compare the two byte for
-    byte. Returns an image to free with leanpdf_free_image, or NULL with `*error` set. */
-leanpdf_image *leanpdf_test_render_sync(leanpdf_document *doc, size_t page, uint32_t zoom_num,
-                                        uint32_t zoom_den, unsigned rotation, char **error);
 
 /* ----------------------------------------------------------------- v2: frees */
 

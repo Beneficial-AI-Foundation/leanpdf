@@ -11,7 +11,8 @@ text.pdf`, two 300 × 200 pages: not US Letter, so the page boxes matter):
 * `moveNote`: a drag sealed on the press and merged is one undo step; a point note moves its
   point, a quad note only its icon (`Mark.iconMoved`, the listed leader line); a highlight is
   not moved as a note; undo puts the icon back;
-* the moved notes survive `saveBuild` and a new store of the saved bytes (the C7 read-back);
+* the moved notes survive `saveBuild` (through the document workers, task 29.12a) and a new store of
+  the saved bytes (the C7 read-back), and the bytes are `testSave`'s, the in-process result;
 * XFDF export and `xfdfImport` round-trip a moved note, and an unmoved quad note near the
   page's right edge, whose icon is clamped there, imports unmoved — the import places icons in
   the document's page boxes (without them, US Letter, it would come back moved);
@@ -68,12 +69,31 @@ def step (h : Handle) (code : UInt8) (id : USize := 0) (text : String := "") :
   let ps := pairs (ns.drop 2)
   return (h', ns.take 2, (ps.zip texts.toList).map fun ((c, i), t) => (c, i, t))
 
+/-- The store of the document `bytes`, opened in a document worker as the C side opens it
+(`Ffi.V2.openBytes`). -/
+def storeOf (bytes : ByteArray) : IO (Except String Handle) := do
+  let exe := (← IO.currentDir) / ".lake" / "build" / "bin" / Shell.Worker.workerFileName
+  try
+    match ← Shell.Ffi.V2.openBytes (← Shell.Ffi.V2.openingNew 0) bytes exe.toString 0 0 0 "" with
+    | some d => return .ok (create d)
+    | none => return .error "the open was given up"
+  catch e => return .error (toString e)
+
+/-- Closes the worker of a store's document. -/
+def close (h : Handle) : IO Unit := do
+  if let some d := h.doc.doc then d.session.shutdown
+
 /-- The suite (see the module doc). -/
 def run : IO Nat := do
   let bytes ← IO.FS.readBinFile fixture
-  let .ok h0 := create bytes | check "create" false
+  match ← storeOf bytes with
+  | .error e => check "create (needs `lake build worker`)" false e
+  | .ok h0 => try checks h0 finally close h0
+where
+ /-- The checks on the fixture's store. -/
+ checks (h0 : Handle) : IO Nat := do
   let mut f := 0
-  let some pb0 := Shell.App.Save.pageBox h0.doc.doc 0 | check "page box" false
+  let some pb0 := h0.doc.pageBox 0 | check "page box" false
   f := f + (← check "the fixture's page is not US Letter" (pb0 == ⟨0, 0, 300, 200⟩))
   -- a point note, a highlight with its comment, and a note on quads near the right edge
   let pt : FloatArray := ⟨#[50, 150]⟩
@@ -127,9 +147,12 @@ def run : IO Nat := do
   match ← saveBuild h ByteArray.empty date 0 with
   | .error (_, e) => f := f + (← check "save" false e)
   | .ok (out, _, _) =>
-    match create out with
+    f := f + (← check "save: the bytes of the in-process save"
+      (match testSave h ByteArray.empty date with | .ok b => b == out | .error _ => false))
+    match ← storeOf out with
     | .error e => f := f + (← check "reopen" false e)
     | .ok h2 =>
+      close h2
       let ns := notesOf h2
       let pnote := ns.find? (·.text == "point")
       let cnote := ns.find? (·.text == "comment")

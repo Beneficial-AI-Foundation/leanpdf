@@ -22,26 +22,33 @@
 # handle (the worker session's reader and kill tasks) is attributed to the export that builds it
 # (open_bytes / open_file), not to the later export that runs it (raise, shutdown, submit).
 
-# Document layer (SRC/LEAN/CODE/LeanPdf/Shell/Ffi/V2.lean). open_bytes: reads HOME, LEANPDF_SUBST_FONTS and
+# Document layer (SRC/LEAN/CODE/LeanPdf/Shell/Ffi/Open.lean and V2.lean). open_bytes: reads HOME, LEANPDF_SUBST_FONTS and
 # the font directories (env, fs, fs.query) for the worker's start config, resolves `worker` next
 # to the executable or against the current directory (self-path, fs.query), and starts the
 # worker session: spawn, pipes, kill and wait (spawn), the stop report on our stderr
 # (stdio, Worker.reportStop), deadlines (clock).
 # open_file adds the capped read of the C-passed path (fs) and then calls open_bytes.
+# opening_new, opening_cancel (task 29.12a): giving an open up shuts its session down (clock, as shutdown).
 leanpdf_lean_doc_open_bytes clock env fs fs.query self-path spawn stdio
 leanpdf_lean_doc_open_file clock env fs fs.query self-path spawn stdio
+leanpdf_lean_opening_cancel clock
+leanpdf_lean_opening_new -
 # Request scheduling against the session's deadline clock; submit delivers through the C callback.
 leanpdf_lean_doc_raise clock
 leanpdf_lean_doc_shutdown clock
 leanpdf_lean_doc_submit clock extern:LeanPdf.Shell.Ffi.V2.deliver
 # submit_region (task 16.11): a region request through the same queue, deadline and delivery as submit.
 leanpdf_lean_doc_submit_region clock extern:LeanPdf.Shell.Ffi.V2.deliver
-# TESTS ONLY (SRC/NATIVE/macos/tests/core_test.c): in-process render with the substitute fonts found on this
+# TESTS ONLY (SRC/NATIVE/macos/tests/core_test.c; no code of the app refers to it): in-process render with the substitute fonts found on this
 # system (env, fs, fs.query); stdio: Fonts.loadSubstFonts's warnings on stderr.
 leanpdf_lean_doc_test_render env fs fs.query stdio
 # Marks (SRC/LEAN/CODE/LeanPdf/Shell/FfiMarks.lean): the annotation /M date and the XFDF date (wall clock).
+# save_build (task 29.12a) also starts the fresh worker that checks the output: spawn, its pipes (fs),
+# kill and wait (spawn), the deadline (clock) and, when it stops by itself, the tail of its stderr
+# (fs.query: Stream.ofHandle's isTty) and the stop report on our stderr (stdio). It writes no file: the
+# bytes go back to C.
 leanpdf_marks_lean_preview clock
-leanpdf_marks_lean_save_build clock
+leanpdf_marks_lean_save_build clock fs fs.query spawn stdio
 leanpdf_marks_lean_xfdf_export clock
 
 # Every other export is pure computation over its arguments (view geometry, zoom, toolbar, marks,
@@ -49,6 +56,7 @@ leanpdf_marks_lean_xfdf_export clock
 leanpdf_lean_action_describe -
 leanpdf_lean_attachment_size_after -
 leanpdf_lean_attachment_target_problem -
+leanpdf_lean_doc_byte_count -
 leanpdf_lean_doc_bytes -
 leanpdf_lean_doc_cancel -
 leanpdf_lean_doc_flags -
@@ -160,6 +168,8 @@ leanpdf_marks_lean_set_size -
 leanpdf_marks_lean_set_text -
 leanpdf_marks_lean_state -
 leanpdf_marks_lean_target_problem -
+# TESTS ONLY (SRC/NATIVE/macos/tests/marks_test.c; no code of the app refers to it): Save.build in process.
+leanpdf_marks_lean_test_save -
 leanpdf_marks_lean_tmp_name -
 leanpdf_marks_lean_tool_params -
 leanpdf_marks_lean_translate -

@@ -123,9 +123,9 @@ height, zoom numerator, zoom denominator (eight bytes each); empty when `i` is o
 `q` above 3. -/
 @[export leanpdf_lean_doc_thumb]
 def docThumb (d : V2.Handle) (i : USize) (q : UInt8) : ByteArray :=
-  match d.api.page i.toNat, V2.rotOfQuarters q.toNat with
-  | .ok p, some r =>
-    let (pw, ph) := View.boxSize (Raster.Geom.rotAdd p.rotate r) (Raster.Geom.Box.ofRect p.cropBox)
+  match d.pages[i.toNat]?, V2.rotOfQuarters q.toNat with
+  | some p, some r =>
+    let (pw, ph) := View.boxSize (Raster.Geom.rotAdd p.rotate r) p.crop
     let (w, h) := Sidebar.thumbSize pw ph
     let z : Rat := if pw ≤ 0 then 1 else (Sidebar.thumbW : Rat) / pw
     [w, h, z.num.toNat, z.den].foldl Flat.putU64 .empty
