@@ -1160,7 +1160,7 @@ conflict settled by hand), superseded, dropped, or open. With `--strict` it fail
   by the row named. Dropped: it is not there, on purpose.
 * **Who recorded what.** Rows 29.4a, 29.4b, 29.4d and 29.5 recorded their hunks when they landed. The
   hunks of 29.3 and 29.6 to 29.27 were gone through afterwards, by row 29.28, against the tree of
-  `0817635`: an entry names the row that did the work, not the one that wrote the entry. A name of today in
+  `0817635`, those of the documents that 29.26 wrote again against `412bcc6`: an entry names the row that did the work, not the one that wrote the entry. A name of today in
   backquotes in such a reason was searched in the tree.
 
 When a row lands, freeze what it took, because later edits to the same lines would make the hunks
