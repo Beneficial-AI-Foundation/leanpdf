@@ -25,7 +25,9 @@ renamed), ours = the file in the working tree.  Main at the start of the phase i
     python3 -I SRC/TOOLS/port13.py account --record --row 29.4 [PATH...]
         Write the hunks detected as taken now into the table, so later edits cannot reopen them.
     python3 -I SRC/TOOLS/port13.py account --set STATE --row 29.4 [--reason TEXT] PATH[#ID,ID]...
-        Record a decision: taken, resolved, superseded, dropped, or open (removes the entry).
+        Record a decision: taken, resolved, superseded, dropped, or open.  `open` with a reason
+        says why a hunk is still undecided; it goes on counting as open.  Without a reason, `open`
+        removes the entry.
 
 --root DIR works on another checkout.  The rules are explained in SRC/DOC/hardening-port.md.
 Standard library only; needs git, and the three commits in the repository.
@@ -609,11 +611,11 @@ def read_entries(root, changes):
         path, ids, state, row, reason = cells[1:6]
         path = path.strip("`")
         ids = tuple(ids.split())
-        if state not in STATES:
-            bad(f"state {state!r} is not one of {', '.join(STATES)}")
+        if state not in STATES + ("open",):
+            bad(f"state {state!r} is not one of {', '.join(STATES)}, open")
         if not row:
             bad("the row that decided is missing")
-        if state in ("superseded", "dropped") and not reason:
+        if state in ("superseded", "dropped", "open") and not reason:
             bad(f"{state} needs a reason")
         if path.endswith("/**"):
             if ids != ("*",):
@@ -795,7 +797,8 @@ def account(root, changes, entries):
             # A * leaves the hunks the tree shows as taken alone; an id always decides.
             if e and (h.id in e.ids or found != "taken"):
                 state = e.state
-                note = f"recorded by {e.row}" + (f": {e.reason}" if e.reason else "")
+                how = "left open" if state == "open" else "recorded"
+                note = f"{how} by {e.row}" + (f": {e.reason}" if e.reason else "")
                 if conflicts:
                     state, note = "open", f"{note}; but the file still has conflict markers"
                 elif e.state == "dropped" and found == "taken":
@@ -867,6 +870,7 @@ def cmd_account(root, args):
             print(f"  {h.id} {state:<10} {where(h)}{tail}")
     total = Counter(state for _, _, state, _ in rows)
     unsure = sum(s == "open" and n.startswith("unsure") for _, _, s, n in rows)
+    said = sum(s == "open" and n.startswith("left open") for _, _, s, n in rows)
     early = sum(f"already on main at {MAIN}" in n for _, _, _, n in rows)
     print(f"{len(rows)} hunks in {len({c.path for c, *_ in rows})} files")
     for state in STATES + ("open",):
@@ -875,8 +879,10 @@ def cmd_account(root, args):
             seen = sum(s == state and n.startswith("found") for _, _, s, n in rows)
             extra = (f" ({seen} found in the tree, of which {early} already on main at {MAIN}; "
                      f"{total[state] - seen} recorded)")
-        elif state == "open" and unsure:
-            extra = f" ({unsure} unsure: part of the evidence is there, look and record)"
+        elif state == "open" and (unsure or said):
+            extra = "; ".join([f"{said} with a recorded reason"] * bool(said) + [
+                f"{unsure} unsure: part of the evidence is there, look and record"] * bool(unsure))
+            extra = f" ({extra})"
         print(f"  {state:<10} {total[state]:>5}{extra}")
     return 1 if args.strict and total["open"] else 0
 
@@ -927,7 +933,7 @@ def record_state(root, changes, entries, args):
             path, ids = name + "/**", ("*",)
             if not any(c.path.startswith(name + "/") for c in changes):
                 raise PortError(f"{arg}: no old path, new path or old directory of that name")
-        if args.set == "open":
+        if args.set == "open" and not args.reason.strip():
             drop_ids(entries, path, ids)
         else:
             add_ids(entries, path, ids, args.set, args.row, args.reason.strip())
@@ -1144,9 +1150,18 @@ conflict settled by hand), superseded, dropped, or open. With `--strict` it fail
   text.
 * **Entries** are the rows of the table below: the old path, the hunk ids (or `*` for the hunks of
   the file that are not found and have no entry of their own), the state, the task row that
-  decided, and a reason. Superseded and dropped need a reason. A path may be `directory/**` with
+  decided, and a reason. Superseded, dropped and open need a reason; an open entry only says why the
+  hunk is still undecided, and the hunk goes on counting as open. A path may be `directory/**` with
   `*`. An entry with ids wins over `*`, a file over a directory. An unknown id, path or state is
   an error. An entry does not count while its file has conflict markers.
+
+* **What the states mean here.** Taken: the text went in as it was; a
+  later row may have changed lines of it. Resolved: what the hunk brought is there in another form, by the row named; the reason says where. Superseded: other work does the job,
+  by the row named. Dropped: it is not there, on purpose.
+* **Who recorded what.** Rows 29.4a, 29.4b, 29.4d and 29.5 recorded their hunks when they landed. The
+  hunks of 29.3 and 29.6 to 29.27 were gone through afterwards, by row 29.28, against the tree of
+  `0817635`: an entry names the row that did the work, not the one that wrote the entry. A name of today in
+  backquotes in such a reason was searched in the tree.
 
 When a row lands, freeze what it took, because later edits to the same lines would make the hunks
 open again, and then record the rest:
