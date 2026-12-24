@@ -1620,7 +1620,8 @@ outline and name-tree cycles, every walk is bounded by the object count).
   the window's top-left corner (a missing coordinate is the page's left or top edge). The
   viewer keeps its own zoom: the `/XYZ` zoom and the `/Fit*` zoom modes are not applied.
 * **Links** (`Links.pageLinks`: the page's `/Annots` `/Link` annotations as `Nav.pageLinks`
-  reads them, plus the `/URI` string of a URI action, which `Nav` does not keep). Moving the
+  reads them, plus the `/URI` string of a URI action, which `Nav` does not keep). The links of a page share one
+  name-tree cache, proved to give what one lookup per link gives (`Links.pageLinks_eq_spec`). Moving the
   pointer over a link turns the cursor into a hand and shows the target in the status line:
   `go to page N` (with the label: `go to page iii (3/120)`), the full address of a URI, an
   unknown named destination, or another action type (`/Launch`, `/GoToR`, `/JavaScript`, …:
