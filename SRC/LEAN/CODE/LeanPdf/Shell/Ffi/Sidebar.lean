@@ -1,5 +1,7 @@
-import LeanPdf.Shell.Ffi.V2
+import LeanPdf.Shell.Ffi.Open
+import LeanPdf.Shell.Ffi.Flat
 import LeanPdf.Shell.App.Sidebar
+import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.App.Attach
 import LeanPdf.Shell.App.Budget
 import LeanPdf.Shell.App.View

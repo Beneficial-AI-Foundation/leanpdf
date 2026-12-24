@@ -357,11 +357,6 @@ def pageGeom (d : Handle) (i : USize) : ByteArray :=
 
 /-! ## Open settings (task 11.3c2) -/
 
-/-- Index of a page mode (the C enum `leanpdf_page_mode`). -/
-def pageModeIdx : Core.Doc.OpenSettings.PageMode → Nat
-  | .useNone => 0 | .useOutlines => 1 | .useThumbs => 2 | .fullScreen => 3 | .useOC => 4
-  | .useAttachments => 5
-
 /-- An optional rational on the wire: flag, numerator, denominator (absent, or not fitting 64
 bits: `0, 0, 1`). -/
 def optRatInts (q : Option Rat) : List Int :=
@@ -422,10 +417,6 @@ document's facts. -/
 @[export leanpdf_lean_doc_open_settings]
 def openSettings (d : Handle) : OpenOut :=
   openSettingsOf (d.facts.openSettings.toSettings d.pages.size)
-
-/-- The rotation of `q` quarter turns clockwise (`none` above 3). -/
-def rotOfQuarters : Nat → Option Doc.Rotation
-  | 0 => some .r0 | 1 => some .r90 | 2 => some .r180 | 3 => some .r270 | _ => none
 
 /-- **TESTS ONLY** (`SRC/NATIVE/macos/tests/core_test.c` calls it itself, no code of the app does): parses
 the document's bytes and renders page `i` in this process, on the calling thread, with the call the worker answers a render with

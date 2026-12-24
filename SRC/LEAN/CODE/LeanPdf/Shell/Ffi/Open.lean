@@ -218,4 +218,15 @@ def openFile (o : Opening) (path : String) (worker : String) (deadlineMs : USize
     | .error e => throw (IO.userError (Api.Error.pdf e).openMessage)
   openBytes o bytes worker deadlineMs strict stallMs stallOn
 
+/-! ## Numbers of the C enums (here so that `Sidebar`, which `Tests` imports, needs no C symbol) -/
+
+/-- Index of a page mode (the C enum `leanpdf_page_mode`). -/
+def pageModeIdx : Core.Doc.OpenSettings.PageMode → Nat
+  | .useNone => 0 | .useOutlines => 1 | .useThumbs => 2 | .fullScreen => 3 | .useOC => 4
+  | .useAttachments => 5
+
+/-- The rotation of `q` quarter turns clockwise (`none` above 3). -/
+def rotOfQuarters : Nat → Option Doc.Rotation
+  | 0 => some .r0 | 1 => some .r90 | 2 => some .r180 | 3 => some .r270 | _ => none
+
 end LeanPdf.Shell.Ffi.V2
