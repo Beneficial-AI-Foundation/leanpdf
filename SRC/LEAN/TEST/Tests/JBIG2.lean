@@ -51,6 +51,11 @@ private def limited (k : LimitKind) (r : Except Error ByteArray) : Bool :=
   | .error (.limitExceeded actual) => decide (actual = k)
   | _ => false
 
+/-- The result alone. -/
+private def decode (l : Limits) (w h : Nat) (globals : Option ByteArray) (b : ByteArray) :
+    Except Error ByteArray :=
+  (Quarantine.JBIG2.decode l w h globals b).result
+
 private def samples : Except Error Unit := do
   let white ← decode {} 9 2 none (info 9 2)
   require "white rows and zero padding" (white.toList == [255, 128, 255, 128])
@@ -151,8 +156,8 @@ private def left (globals data : ByteArray) (k : Nat) : Except _root_.JBIG2.Erro
   let inp : Input := { main := data, globals }
   let g ← _root_.JBIG2.validate L (← _root_.JBIG2.parseEmbedded L inp).orderEmbedded
     DecodeOptions.strict.graph
-  let (_, k') ← walk L .strict inp g.nodes.toList 0 {} k
-  let ours ← decodeStructure L .strict inp g k
+  let (_, k') ← (walk L .strict inp g.nodes.toList 0 {} k).mapError (·.1)
+  let (ours, _) ← (decodeStructure L .strict inp g k).mapError (·.1)
   let theirs ← _root_.JBIG2.decodeStructure L .strict inp g
   return (k', ours.map (·.toPdfSamples false) == theirs.map (·.toPdfSamples false))
 
@@ -238,7 +243,8 @@ private def allowance : Except Error Unit := do
   require "the page is charged when it is copied" (4096 ≤ b - a)
   -- Through the adapter, a 64 x 64 image: two regions of 2^28 pixels fit in 2^29 units almost,
   -- and with adaptive pixels of its own the first is refused before it is decoded.
-  require "allowance of an image" (imageWork 64 64 == 2 ^ 29 + 8192 && imageWork 16384 16384 == 2 ^ 30)
+  require "allowance of an image" (imageWork 64 64 == 2 ^ 29 + 49152 &&
+    imageWork 16384 16384 == 2 ^ 29 + 3 * 2 ^ 30)
   require "refused before decoding" (limited .decodedStreamBytes (decode {} 64 64 none
     (page ++ generic 2 16384 16384 [128, 128, 253, 255, 2, 254, 254, 254])))
 

@@ -10,7 +10,8 @@ with `SRC/TOOLS/corpus/render-work.py`. This replaces the numbers of the old har
   fills, glyph masks, compositing, images, shadings, tiling cells, Type 3 glyphs. The count is
   deterministic. **Not counted**: the preparation of a page (its decoding has the decode budget and
   the operator limits), the item bounds, the stroke geometry tables, sorting of crossings, and the
-  compositing of transparency layers.
+  compositing of transparency layers. Images are decoded by the preparation, under an allowance of
+  their own since task 29.21: see "Image work".
 * **Corpus**: `SRC/TEST/corpus/files`, 81 files (74 arXiv papers, 6 NTSB reports, 1 USCIS form),
   2,450 pages, 0 render errors. Papers and reports, no maps, CAD drawings or posters.
 * The measuring runs have no limit, so the numbers are what a page or tile needs, not where it
@@ -117,15 +118,123 @@ peak memory of the whole process, preparation included (load 18):
 
 Suite `raster-clip` runs four smaller ones as a page and as a tile, with an eighth of the allowance.
 
+## Image work (task 29.21)
+
+Decoding images has an allowance of its own, `Limits.maxImageWork` = 2^31 units for all images of one
+page: image objects, their masks, inline images, the images in forms, pattern cells, soft masks and
+Type 3 glyphs. Measured on 2026-12-24 on an 18-core arm64 Mac at load 3 to 7, processor time.
+
+**Unit.** About 10 ns on that Mac. Each decoder's charge was fitted so that no input we could build costs
+much more than 10 ns a unit; ordinary images cost 6 to 9.
+
+| what is charged | units |
+|---|---|
+| one image | 3,000, and 130 for each entry of its sample tables (33,280 for an 8-bit gray image) |
+| conversion of a pixel of `n` components | 1 + `n`; a mask 2 for each of its samples, 3 for each grid pixel |
+| output pixel | 2 |
+| JPEG: a block in a scan | 16; a coefficient the data can hold 8; in refinement scans 3 a bit and 1 a zero stepped over |
+| JPEG: output sample at the decoded scale | 4 |
+| fax: a code | 20; a row 16 and 2 a byte |
+| JPEG 2000: a sample in a pass | 1; a sample 16 to 46; a code-block 500; a packet 200; pairs of code-blocks in a precinct 1/20 |
+| JBIG2: a pixel of a region | 1, or 12 with adaptive pixels of its own; codes and symbols as in `Quarantine/JBIG2.lean` |
+
+**Why not the decode budget or the render steps.** Decoded bytes do not follow the time: an image of 2^28
+pixels takes 3.4 s raw (256 MB), 3.5 to 34 s as JBIG2 and 4 to 77 s as fax (32 MB each), 0.6 to 18 s as
+JPEG (256 MB). The steps of a page at 72 dpi (62 million) are less than one ordinary 600 dpi scan needs to be
+decoded, and would refuse a scan at a small zoom that draws at a large one.
+
+### Corpus
+
+| dpi | pages with images | max | p99 | p95 | headroom | over |
+|---|---:|---:|---:|---:|---:|---:|
+| 72 | 597 of 2,450 | 175,067,832 | 64,513,529 | 10,665,601 | **12.27x** | 0 |
+| 144 | 597 | 308,489,190 | 93,769,596 | 12,265,040 | 6.96x | 0 |
+| 288 (400 %) | 597 | 452,266,283 | 108,403,305 | 14,436,406 | 4.75x | 0 |
+| 576 (800 %) | 597 | 464,973,873 | 113,745,937 | 15,763,563 | 4.62x | 0 |
+
+The heaviest pages: arxiv-2005.14165 p7 at 72 dpi, arxiv-2112.10752 p32 at 144, arxiv-2501.12948 p16 at 288
+and 576. The render steps are those of the tables above, with the same maxima: 0 pages and 0 of the 85,750
+and 324,250 tiles are over.
+
+The tiles of a page share its preparation, so their image work is the page's at that zoom.
+
+### Ordinary images the corpus does not have
+
+Synthetic pictures through `cjpeg`, `opj_compress` and `tiffcp`; one image on a Letter page. Share of the
+allowance, and preparation time.
+
+| image | 72 dpi | 576 dpi (800 %) |
+|---|---|---|
+| A3 colour at 600 dpi (9920 x 7016), JPEG quality 75, 10 MB | 15 %, 2.0 s | 66 %, 9.0 s |
+| the same, quality 92, 18 MB | 23 %, 3.2 s | 75 %, 10.5 s |
+| the same, progressive | 33 %, 6.3 s | 85 %, 14.0 s |
+| the same, JPEG 2000 5/3, 17 MB | 25 %, 3.2 s | 76 %, 10.1 s |
+| the same, JPEG 2000 9/7, 9 MB | 39 %, 7.8 s | drawn one resolution coarser: 39 %, 7.8 s (before: 29 s) |
+| US Letter text at 600 dpi, Group 4 fax | 4 %, 0.7 s | 7 % |
+| 200 photos of 2 megapixels, JPEG | 95 %, 13.9 s | |
+| 20 photos of 12 megapixels, JPEG | 66 %, 9.8 s | |
+| 200 photos of 12 megapixels, JPEG | **stops after 30** (15.6 s; all of them take about 100 s) | |
+
+The strips of a scan add up to the scan. Two such A3 scans on one page at 800 % would stop, and so
+would a photo page of more than about 210 small pictures of 2 megapixels: all of them already took
+longer than the viewers' 20 s before.
+
+### Hostile images
+
+Before and after, page at 72 dpi. "Stops" is `limitExceeded .renderWork`; the tile is (1, 10) at 800 %
+and costs its page's preparation once, then at most the numbers in the last column.
+
+| input | before | after | tile, without preparation |
+|---|---:|---:|---:|
+| five images of 2^28 pixels, one for each filter (`images-maximal.pdf`) | 33.3 s | stops, 11.0 s | 0 ms |
+| 20 inline images of 2^28 pixels | 72.9 s, and again for each tile | stops, 11.2 s | 1 ms |
+| one fax image of 2^28 alternating pixels | 75.1 s | stops, 17.5 s | |
+| the same picture coded by reference to the row above | 54.0 s | stops, 20.1 s | |
+| tiling pattern, cell with four images (`image-tiling.pdf`) | 49.4 s | stops, 1.2 s | 0.3 s |
+| pattern cell with four inline images of 2^28 pixels | over 100 s | stops, 6.1 s | 1.3 s |
+| Type 3 font, 20 glyphs with images of 2^28 pixels | | stops, 11.8 s | 0.5 s |
+| 20 forms, 20 soft masks with such an image | | stops, 10.8 s and 11.1 s | 20 ms |
+| 40,000 image objects of one pixel | 28.0 s, quadratic | 12.7 s, linear | |
+| JPEG refinement scans of zero runs, 31 scans (`jpeg-zero-runs.pdf`) | 59.1 s | stops, 0.14 s | |
+| JPEG 2000 in code-blocks of 4 x 4 (`jpx-blocks.pdf`) | 40.8 s, quadratic | stops, 3 ms | |
+| JPEG 2000, two inks, tint function of 20 sines (`jpx-tint.pdf`) | 212.9 s | stops, 16 ms | |
+| JPEG 2000, one ink, any tint function, 2^18 pixels | 1.3 to 50 s | 12 to 210 ms, same pixels | |
+
+### What remains
+
+* **A page's images: about 20 s** on this Mac in the worst case found (fax 20.1 s; 60,000 images of one pixel
+  17.6 s, dense JPEG 16.5 s, JBIG2 with adaptive pixels 15.2 s), 21 s at 10 ns a unit. That is the viewers'
+  deadline of 20 s for one request: a page this hostile, or one on a slower machine, may still end at the
+  deadline instead of being drawn in part. An allowance of 3 · 2^29 would leave 15 s, and would stop the 200
+  photos and the progressive A3 scan at 800 % in the table above.
+* Besides: the byte filters of a page, at most `maxDecodedTotalBytes` (1 GiB, about 4 s), and painting, at
+  most the render steps (1.4 s a page, about 10 s a tile in the table above).
+* **A tile** decodes nothing. After the page's preparation it costs its render steps only.
+* A refused image costs its byte filters and the reading of its markers.
+* A corrupt JBIG2 image that fails inside a dictionary or a text region is charged all it was given
+  (2^29 + 12 units a pixel at most), and a corrupt JPEG 2000 image of several tiles 164 passes a sample:
+  a few large ones on one page can use up the allowance for the images after them.
+* JPEG 2000 images of two or more inks evaluate the tint function for each pixel (3 to 120 microseconds):
+  ordinary ones stop above 1 to 10 megapixels.
+
 ## What is proved
+
+`SRC/LEAN/PROOFS/LeanPdfProof/Spec/ImageWork.lean` (task 29.21):
+
+* `loadImages_work`, `loadInlineFrom_work`: the images of a page are charged at most `maxImageWork` in
+  all. `pay_ok`: JPEG decoding and the conversion to pixels start only when their charge fits.
+* `CCITT.decode_le`, `JPX.decode_le`, `Jbig2Work.decode_le`: those three spend at most
+  what they are given, counted while they decode. That a unit is 10 ns is measured, not proved.
+* `windowItems_steps_le`: a stopped window counted at most `windowAllowance` plus one inner unit, now for
+  paths **and images**. Shadings are still painted to their end; tiling patterns and Type 3 glyphs
+  stop inside the item since 29.21 (tested, not proved).
 
 `SRC/LEAN/PROOFS/LeanPdfProof/Spec/RegionWork.lean`:
 
 * `renderRegion_steps`: a window that `renderRegion` returns counted at most `windowAllowance`
   steps, for every item kind; `renderPageR_steps`: the same for a complete page.
 * `windowPaths_steps_le`: a stopped window counted at most `windowAllowance` plus one inner unit,
-  for path items only. Images, shadings, patterns and Type 3 glyphs are covered by the stop between
-  items, as on a page (task 29.21 looks at images).
+  for path items only (images: above).
 
 ## Not measured
 
@@ -147,6 +256,6 @@ run
     python3 -I SRC/TOOLS/corpus/render-work.py --hostile DIR --dpi 72
     python3 -I SRC/TOOLS/corpus/render-work.py --hostile DIR --dpi 576 --tiles 512 --tile 4,6
 
-The corpus runs exit with 1 when a page or tile is over its allowance. The four took about 50
+The corpus runs exit with 1 when a page or tile is over its allowance, or a page over its image work. The four took about 50
 minutes together at the load above. The tool compiles `SRC/LEAN/TOOLS/corpus/RenderWork.lean`
 against the built objects; no lakefile target is needed.

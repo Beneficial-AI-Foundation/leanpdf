@@ -22,7 +22,8 @@ about one decoded pixel. What a segment's header declares is charged before the 
 decoded (`cost`); in symbol dictionaries and text regions, whose work the coded data decides,
 each value, symbol and bitmap is charged as it is read (`textSource`, `dictSource`). An image
 that stays within the allowance is decoded exactly as without it
-(`Spec.Jbig2Work.decodeStructure_eq`).
+(`Spec.Jbig2Work.decodeStructure_eq`). `decode` also stays (task 29.21) within what the page has
+left for its images (`Limits.maxImageWork`) and says what it took.
 -/
 
 namespace LeanPdf.Quarantine.JBIG2
@@ -79,11 +80,12 @@ private def stripedHeight (inp : _root_.JBIG2.Input) (g : _root_.JBIG2.Structure
 
 /-! ## The work allowance (task 29.20) -/
 
-/-- Work allowed for one image of `w` by `h` pixels. One unit is one pixel decided by a region
-decoder, about 10 ns. At the largest size (`Limits.maxImagePixels`) that is four pixels for each
-one of the image, on an A4 page at 600 dpi seventeen: a real page is decoded about once, and the
-fixed part leaves room for a dictionary shared by the pages of a book. -/
-def imageWork (w h : Nat) : Nat := (1 <<< 29) + 2 * (w * h)
+/-- Work allowed for one image of `w` by `h` pixels, whatever the page has left. One unit is one
+pixel decided by a region decoder, about 10 ns. A real page is decoded about once, at most twelve
+units a pixel (`genericFactor`), and the fixed part leaves room for a dictionary shared by the pages
+of a book. The page's image work allowance (`Limits.maxImageWork`, task 29.21) is lower for an image
+of more than about 134 megapixels. -/
+def imageWork (w h : Nat) : Nat := (1 <<< 29) + 12 * (w * h)
 
 /-- Take `n` units from the `k` that are left. -/
 def take (k n offset : Nat) : Except _root_.JBIG2.Error Nat :=
@@ -97,18 +99,18 @@ def codeCost : Nat := 16
 def bitmapCost (w h : Nat) : Nat := 64 + w * h
 
 /-- Units per pixel of an arithmetic generic region: one with the nominal adaptive pixels of its
-template (T.88 6.2.5.3), three with others, which the decoder reads one by one. (That takes twelve
-times as long. Three keeps the largest image within the allowance in either case.) -/
+template (T.88 6.2.5.3), twelve with others, which the decoder reads one by one (measured; it was
+three until task 29.21, which adds the units of a page's images up). -/
 def genericFactor (template : Nat) (at_ : List _root_.JBIG2.ATPixel) : Nat :=
   let nominal : List (Int × Int) := match template with
     | 0 => [(3, -1), (-3, -1), (2, -2), (-2, -2)]
     | 1 => [(3, -1)]
     | _ => [(2, -1)]
-  if at_.map (fun p => (p.x, p.y)) == nominal then 1 else 3
+  if at_.map (fun p => (p.x, p.y)) == nominal then 1 else 12
 
 /-- The same for a refinement region (T.88 6.3.5.3); template 1 has no adaptive pixels. -/
 def refineFactor (template : Nat) (at_ : List _root_.JBIG2.ATPixel) : Nat :=
-  if template != 0 || at_.map (fun p => (p.x, p.y)) == [(-1, -1), (-1, -1)] then 1 else 3
+  if template != 0 || at_.map (fun p => (p.x, p.y)) == [(-1, -1), (-1, -1)] then 1 else 12
 
 /-- Units for combining a bitmap into another: its bytes, and two for each row. -/
 def placeCost (w h : Nat) : Nat := (w / 8 + 2) * h
@@ -351,32 +353,49 @@ def step (L : _root_.JBIG2.Limits) (opt : DecodeOptions) (inp : Input) (st : Con
       | .ok x => .ok (x, k)
 
 open _root_.JBIG2 in
-/-- `JBIG2.Control.walk` under the allowance `k`. -/
+/-- What is left of `k` when node `n` failed. All of it when its cost did not fit, because nothing was
+decoded then. Else its cost was charged first and covers what a region decoder does; but a dictionary
+or a text region is charged while it is decoded, so nothing is left. -/
+def leftAfter (inp : Input) (st : Control.State) (n : Node) (k : Nat) : Nat :=
+  if k < cost inp st n then k else
+  match n.type with
+  | .symbolDict | .intermediateText | .immediateText | .immediateLosslessText => 0
+  | _ => k - cost inp st n
+
+open _root_.JBIG2 in
+/-- `JBIG2.Control.walk` under the allowance `k`. An error comes with what is left of it. -/
 def walk (L : _root_.JBIG2.Limits) (opt : DecodeOptions) (inp : Input) :
-    List Node → Nat → Control.State → Nat → Except _root_.JBIG2.Error (Control.State × Nat)
+    List Node → Nat → Control.State → Nat → Except (_root_.JBIG2.Error × Nat) (Control.State × Nat)
   | [], _, st, k => .ok (st, k)
   | n :: rest, i, st, k =>
     if opt.pages.decodes (Control.pageOf n) then
       match step L opt inp st i n k with
-      | .error e => .error e
+      | .error e => .error (e, leftAfter inp st n k)
       | .ok (.stop st', k) => .ok (st', k)
       | .ok (.cont st', k) =>
         let next := Control.releaseReferred opt st' n
         match L.check .retainedBytes (next.retained + next.buffered) .page n.seg.dataStart with
-        | .error e => .error e
+        | .error e => .error (e, k)
         | .ok _ => walk L opt inp rest (i + 1) next k
     else walk L opt inp rest (i + 1) (Control.releaseReferred opt st n) k
 
 open _root_.JBIG2 in
-/-- `JBIG2.decodeStructure` under the allowance `k`. -/
+/-- `JBIG2.decodeStructure` under the allowance `k`, with what is left of it. -/
 def decodeStructure (L : _root_.JBIG2.Limits) (opt : DecodeOptions) (inp : Input)
-    (s : Structure) (k : Nat) : Except _root_.JBIG2.Error (Array Page) := do
-  let (st, _) ← walk L opt inp s.nodes.toList 0 {} k
-  let st ← Control.emitAll L st 0 Control.fast
-  return orderPages (pageNumbers s) st.pages
+    (s : Structure) (k : Nat) : Except (_root_.JBIG2.Error × Nat) (Array Page × Nat) := do
+  let (st, k) ← walk L opt inp s.nodes.toList 0 {} k
+  let st ← (Control.emitAll L st 0 Control.fast).mapError (·, k)
+  return (orderPages (pageNumbers s) st.pages, k)
 
-private def decodePage (l : _root_.JBIG2.Limits) (w h : Nat) (inp : _root_.JBIG2.Input) :
-    Except _root_.JBIG2.Error _root_.JBIG2.Page := do
+/-- What `decodePage` decodes: the segments that were checked, the options and the page number. -/
+private structure Checked where
+  opt : _root_.JBIG2.DecodeOptions
+  graph : _root_.JBIG2.Structure
+  number : Nat
+
+-- Everything that is checked before the first region is decoded.
+private def checkPage (l : _root_.JBIG2.Limits) (w h : Nat) (inp : _root_.JBIG2.Input) :
+    Except _root_.JBIG2.Error Checked := do
   let pf ← _root_.JBIG2.parseEmbedded l inp
   let (g, opt) ← validateGraph l pf.orderEmbedded
   let number ← _root_.JBIG2.embeddedPage opt g
@@ -393,31 +412,63 @@ private def decodePage (l : _root_.JBIG2.Limits) (w h : Nat) (inp : _root_.JBIG2
     | some height => pure height
     | none => stripedHeight inp g number
   if height != h then throw (.malformed .decode r.pos height 5)
-  let pages ← decodeStructure l { opt with pages := .only number } inp g (imageWork w h)
-  let some page := pages[0]? | throw (.malformed .decode 0 0 1)
-  page.checkDims w h
-  return page
+  return ⟨{ opt with pages := .only number }, g, number⟩
 
-/-- Decode an embedded JBIG2 image with optional decoded JBIG2Globals.
-Returns exactly `height * ceil(width / 8)` bytes, MSB first, with zero
-padding and sample zero for black. Apply PDF Decode once downstream. -/
-def decode (limits : Limits) (width height : Nat) (globals : Option ByteArray)
-    (data : ByteArray) : Except Error ByteArray := do
+-- The decoding proper, under the allowance `k`, with what is left of it.
+private def decodePage (l : _root_.JBIG2.Limits) (w h : Nat) (inp : _root_.JBIG2.Input)
+    (c : Checked) (k : Nat) : Except (_root_.JBIG2.Error × Nat) (_root_.JBIG2.Page × Nat) := do
+  let (pages, k) ← decodeStructure l c.opt inp c.graph k
+  let some page := pages[0]? | throw (.malformed .decode 0 0 1, k)
+  (page.checkDims w h).mapError (·, k)
+  return (page, k)
+
+private def checked (limits : Limits) (width height : Nat) (inp : _root_.JBIG2.Input) :
+    Except Error Checked := do
   if width == 0 || height == 0 then throw (.malformed 0 "Empty JBIG2 image dimensions")
   if width * height > limits.maxImagePixels then throw (.limitExceeded .imagePixels)
   let bytes := _root_.JBIG2.Bitmap.strideOf width * height
   if bytes > min limits.maxDecodedStreamBytes limits.maxDecodedTotalBytes then
     throw (.limitExceeded (byteLimit limits))
-  let shared := globals.getD ByteArray.empty
+  let data := inp.main
+  let shared := inp.globals
   if data.size + shared.size > limits.maxInputBytes then throw (.limitExceeded .inputBytes)
   -- startsWithFileId converts its argument to a list. Give it only the ID prefix.
   if _root_.JBIG2.startsWithFileId (data.extract 0 8) ||
       _root_.JBIG2.startsWithFileId (shared.extract 0 8) then
     throw (.malformed 0 "JBIG2 file header in embedded stream")
-  let page ← (decodePage (decoderLimits limits) width height
-    { main := data, globals := shared }).mapError (translate limits)
+  (checkPage (decoderLimits limits) width height inp).mapError (translate limits)
+
+-- The samples of a decoded page.
+private def samplesOf (width height : Nat) (page : _root_.JBIG2.Page) : Except Error ByteArray := do
   let rows := page.toPdfSamples false
-  if rows.size != bytes then throw (.malformed 0 "Incorrect JBIG2 sample length")
+  if rows.size != _root_.JBIG2.Bitmap.strideOf width * height then
+    throw (.malformed 0 "Incorrect JBIG2 sample length")
   return rows
+
+/-- Units for reading and checking the segments of `n` bytes of data. -/
+def parseWork (n : Nat) : Nat := 1024 + 4 * n
+
+/-- **Decode an embedded JBIG2 image** with optional decoded JBIG2Globals, with `left` units of work at
+most (task 29.21), and the units spent (`Spec.Jbig2Work.decode_le`). The samples are exactly
+`height * ceil(width / 8)` bytes, MSB first, with zero padding and sample zero for black. Apply PDF
+Decode once downstream. An image that would need more units is `limitExceeded .renderWork`. One that
+fails is charged what it spent, or all it was given when a dictionary or a text region failed. -/
+def decode (limits : Limits) (width height : Nat) (globals : Option ByteArray)
+    (data : ByteArray) (left : Nat := limits.maxImageWork) : Metered ByteArray :=
+  let inp : _root_.JBIG2.Input := { main := data, globals := globals.getD ByteArray.empty }
+  let parse := parseWork (data.size + inp.globals.size)
+  if left < parse then ⟨.error (.limitExceeded .renderWork), 0⟩ else
+  match checked limits width height inp with
+  | .error e => ⟨.error e, parse⟩
+  | .ok c =>
+    let k := min (left - parse) (imageWork width height)
+    match decodePage (decoderLimits limits) width height inp c k with
+    | .ok (page, rest) => ⟨samplesOf width height page, parse + (k - rest)⟩
+    | .error (e, rest) =>
+      -- The page's allowance ended the decoding, not the image's own.
+      let short := match e.kind with
+        | .limitExceeded .work => decide (k < imageWork width height)
+        | _ => false
+      ⟨.error (if short then .limitExceeded .renderWork else translate limits e), parse + (k - rest)⟩
 
 end LeanPdf.Quarantine.JBIG2

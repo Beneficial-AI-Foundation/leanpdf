@@ -61,6 +61,10 @@ private def palette : ByteArray :=
   let cmap := box "cmap" ((List.range 4).flatMap fun i => [0, 0, 1, i.toUInt8])
   jp2 [indices] (colr 16 ++ pclr ++ cmap ++ cdef [(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 1, 0)])
 
+/-- The result alone. -/
+private def decode (l : Limits) (w h : Nat) (b : ByteArray) (opts : Options := {}) : Except Error Image :=
+  (Quarantine.JPX.decode l w h b opts).result
+
 private def read (b : ByteArray) (colour : Colour) (mode := 0) (l : Limits := {}) :=
   decode l 4 1 b { colour, smaskInData := mode }
 
@@ -343,12 +347,12 @@ private def rasterPlacement : Except Error Unit := do
   let item := Core.Content.DisplayItem.image isrc Core.Content.Matrix.identity
     { color := .gray Core.Content.Comp.zero, alpha := Core.Content.Comp.one } []
   let table : Core.Raster.Image.ImageTable := {}
-  let (tab, b) := table.loadInlineJPX ⟨100000⟩ (some Core.Raster.Geom.Aff.id) #[item,item]
+  let (tab, b) := table.loadInline ⟨100000⟩ (some Core.Raster.Geom.Aff.id) #[item,item]
   let some cached := tab.pixmap isrc (some ext) | throw (.malformed 0 "missing inline JPX")
   require "inline JPX prefix, page charge and reuse" (cached.data == pm.data && tab.pixels == 1 &&
-    tab.inlineJPX.length == 1 && b.remaining == 100000 - raw.size - 4096 - 4)
+    (tab.inlines.fold (fun n _ es => n + es.length) 0) == 1 && b.remaining == 100000 - raw.size - 4096 - 4)
   let tight := { table with pixels := Core.Raster.Image.maxPageImagePixels - 1 }
-  let (tight, _) := tight.loadInlineJPX ⟨100000⟩ (some Core.Raster.Geom.Aff.id) #[item]
+  let (tight, _) := tight.loadInline ⟨100000⟩ (some Core.Raster.Geom.Aff.id) #[item]
   require "inline page quota survives cache lookup" ((tight.pixmap isrc (some ext)).isNone &&
     tight.pixels == Core.Raster.Image.maxPageImagePixels - 1)
 

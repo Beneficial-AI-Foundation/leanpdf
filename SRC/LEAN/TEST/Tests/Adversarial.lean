@@ -68,14 +68,18 @@ two over-share object streams (13.53), eight object streams over their window sh
 JPEG images (29.18a: 100,000 Huffman table segments; 256 progressive scans without data over 2^28
 declared pixels; 48 refinement scans that are end-of-band runs over zeros), three JPEG 2000 images
 (29.19: 2^26 samples outside 32 bits; 82 coding passes over each of 2^26 samples; 4,096 tiles of 256
-components with 33 resolutions), a JBIG2 image of 1,000 regions of 2^28 pixels (29.20), and number
+components with 33 resolutions), a JBIG2 image of 1,000 regions of 2^28 pixels (29.20), five files
+about the image work of a page (29.21: five images of 2^28 pixels, one for each filter, each drawn in one
+pixel; a tiling pattern whose cell holds four images; JPEG refinement scans of one-bit runs of zeros;
+JPEG 2000 code-blocks of 4 x 4; a tint function of twenty sines), and number
 tokens longer than the 255-byte cap (13.61; 302 bytes in the page dictionary and in a content stream, and 4,000,002
 bytes in a content stream). They skip the per-object entry points above and run, through the
 public API, the stages
 * `open`: `Api.openBytes` (summary: pages, repaired);
 * `interpret`: every page's content through `Core.Content.runBytes` (`interpretDoc`);
 * `text`: `Api.pageText` of every page; `render`: `Api.renderPage` of every page at 72 dpi;
-* where the file is about them: `partial` (`Api.renderPagePartial`), `links` (`Api.pageLinks`),
+* where the file is about them: `partial` (`Api.renderPagePartial`), `tile` (a 512-pixel window at
+  800 %, `Region.renderRegionPartial`), `links` (`Api.pageLinks`),
   `outline` (`Api.outline`).
 Each stage has an expected outcome and a **time budget** (one call, all pages), multiplied by
 `LEANPDF_TIME_SCALE`. `clip-stack.pdf`, `full-fills.pdf`, `long-path.pdf`, the six
@@ -660,7 +664,7 @@ def apiErr : Api.Error → Error
 /-- One stage of a long-structure file: the expected outcome and the time budget in
 milliseconds (multiplied by `LEANPDF_TIME_SCALE`). -/
 structure StageRow where
-  /-- `open`, `interpret`, `text`, `render`, `partial`, `links` or `outline`. -/
+  /-- `open`, `interpret`, `text`, `render`, `partial`, `tile`, `links` or `outline`. -/
   stage : String
   /-- Expected outcome (a summary as `runStage` prints it, or an error). -/
   expect : Expect
@@ -682,6 +686,7 @@ def overPages {α β : Type} (d : Api.Document) (init : β) (f : Nat → Except 
 * `text`: `Api.pageText` of every page (total glyphs);
 * `render`: `Api.renderPage` of every page at zoom 1 (72 dpi);
 * `partial`: `Api.renderPagePartial` of every page at zoom 1 (pages rendered completely);
+* `tile`: the first page prepared at 800 % and its tile (1, 10) (`Region.renderRegionPartial`);
 * `links`: `Api.pageLinks` of every page (links, and links whose target is a page);
 * `outline`: `Api.outline` (items). -/
 def runStage (d : Api.Document) : String → Except Error String
@@ -693,6 +698,13 @@ def runStage (d : Api.Document) : String → Except Error String
   | "partial" => (overPages d (0, 0) (fun i => Api.renderPagePartial d i 1)
       fun (n, c) r => (n + 1, if r.complete then c + 1 else c)).map
       fun (n, c) => s!"pages={n} complete={c}"
+  | "tile" => match d.doc.pages[0]? with
+    | none => .error (.unsupported "no page")
+    | some page => do
+      let pp ← (Core.Raster.Region.prepareDocPage d.limits d.doc page 8 .r0
+        (Core.Filter.Budget.init d.limits)).1
+      let r ← Core.Raster.Region.renderRegionPartial pp 512 5120 512 512
+      return s!"tile complete={!r.exceeded}"
   | "links" => (overPages d (0, 0) (fun i => Api.pageLinks d i) fun (n, k) ls =>
       (n + ls.length, k + (ls.filter fun l => match l.target with
         | .page _ _ => true
@@ -722,13 +734,28 @@ def jpegFiles : List (String × List StageRow) :=
 /-- The images of tasks 29.19 and 29.20, one page each. Each is refused by a work limit of its
 adapter, so the page is drawn with a placeholder. -/
 def codecFiles : List (String × List StageRow) :=
-  [("jpx-exact.pdf", 3000), ("jpx-passes.pdf", 2000), ("jpx-tiles.pdf", 2000),
-   ("jbig2-regions.pdf", 13000)].map
+  [("jpx-exact.pdf", 3000), ("jpx-tiles.pdf", 2000), ("jbig2-regions.pdf", 13000)].map
     fun (name, render) => (name,
       [⟨"open", .okEq "pages=1 repaired=false", 2000⟩,
        ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
        ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
        ⟨"render", .okEq "pages=1", render⟩])
+
+/-- The images of task 29.21, and `jpx-passes.pdf` of 29.19, whose coding passes alone are more than a
+page's image work allowance (`Limits.maxImageWork`): file, items, operators, budget of a render.
+The page and the tile that shows the image stop, and keep what was drawn before. -/
+def imageWorkFiles : List (String × List StageRow) :=
+  [("images-maximal.pdf", 7, 26, 50000), ("image-tiling.pdf", 1, 4, 6000),
+   ("jpeg-zero-runs.pdf", 1, 4, 2000), ("jpx-blocks.pdf", 1, 4, 2000), ("jpx-tint.pdf", 1, 4, 2000),
+   ("jpx-passes.pdf", 1, 4, 2000)].map
+    fun (name, items, ops, render) => (name,
+      [⟨"open", .okEq "pages=1 repaired=false", 2000⟩,
+       ⟨"interpret", .okEq s!"pages=1 forms=0 ops={ops} items={items} warnings=0 truncated=false", 2000⟩,
+       ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
+       ⟨"render", .errLimit .renderWork, render⟩,
+       ⟨"partial", .okEq "pages=1 complete=0", render⟩,
+       -- The pattern's cell is cut by the tile, so the tile needs less than its allowance.
+       ⟨"tile", .okEq s!"tile complete={name == "image-tiling.pdf"}", render⟩])
 
 /-- **The long-structure table** (task 13.5): per file, one row per stage. Every file has
 `open`, `interpret`, `text` and `render` rows; `partial`, `links` and `outline` where the file
@@ -909,11 +936,11 @@ def longFiles : List (String × List StageRow) := [
        ⟨"interpret", .okEq "pages=1 forms=0 ops=4 items=1 warnings=0 truncated=false", 2000⟩,
        ⟨"text", .okEq "pages=1 glyphs=0", 2000⟩,
        ⟨"render", .okEq "pages=1", 2000⟩])]
-    ++ jpegFiles ++ codecFiles
+    ++ jpegFiles ++ codecFiles ++ imageWorkFiles
 
 /-- The stages of a file run in this order (`open` first: the others need the document). -/
 def stageOrder : List String :=
-  ["interpret", "text", "render", "partial", "links", "outline"]
+  ["interpret", "text", "render", "partial", "tile", "links", "outline"]
 
 /-- Number of timed runs per stage (`LEANPDF_ADV_LONG_REPEAT`, default 1); the minimum is
 reported and checked. -/
