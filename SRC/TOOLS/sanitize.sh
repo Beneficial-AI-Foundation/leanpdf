@@ -326,12 +326,13 @@ suites() {
   [ "$jobs" -ge "$shards" ] || shards="$jobs"
   part() { # part LOG SUITE...
     local l="$1"; shift
-    skip="$(for s in $all; do case " $* " in *" $s "*) ;; *) echo "$s" ;; esac; done | paste -sd, -)"
+    # In `$(...)` bash 3.2 (macOS) needs the opening parenthesis of a `case` pattern.
+    skip="$(for s in $all; do case " $* " in (*" $s "*) ;; (*) echo "$s" ;; esac; done | paste -sd, -)"
     LEANPDF_TEST_SKIP="$skip" "$bin/tests" > "$l" 2>&1 || echo "FAIL: exit $? of tests, suites: $*" >> "$l"
   }
   i=0
   while [ $i -lt "$shards" ]; do
-    names="$(for s in $all; do case "$timed" in *" $s "*) ;; *) echo "$s" ;; esac; done | awk "NR % $shards == $i" | tr '\n' ' ')"
+    names="$(for s in $all; do case "$timed" in (*" $s "*) ;; (*) echo "$s" ;; esac; done | awk "NR % $shards == $i" | tr '\n' ' ')"
     # shellcheck disable=SC2086
     part "$logs/suites-$i.txt" $names &
     i=$((i + 1))

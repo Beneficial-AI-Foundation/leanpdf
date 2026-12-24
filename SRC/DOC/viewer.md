@@ -740,6 +740,11 @@ process, and since task 29.9 it opens documents there too: the `worker` executab
     20 s; its worker was stopped)`; one whose worker stops, for example because it cannot confine
     itself, with `cannot open: the document worker stopped: …` and the reason. The next file opens
     in a fresh worker.
+    A new worker first answers a question that needs no document; one that is killed before that is
+    replaced, twice at most, without a message. On macOS this can happen, very rarely: Tcl uses
+    CoreFoundation in the forked child, and the system then kills it (it may print "The process has forked
+    and you cannot use this CoreFoundation functionality safely", which is harmless). A worker that refuses
+    to run is not started again.
   * Opening another file or closing while an open is still running does not wait for it: its worker
     is killed at once (`ClientApp.Session.openIn`).
   * A file above `maxInputBytes` is refused with a message and never handled in the viewer's process.

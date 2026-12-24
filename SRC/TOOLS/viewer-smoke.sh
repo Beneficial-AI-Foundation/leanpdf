@@ -146,6 +146,8 @@
 #      nothing, the development build works in its own process.
 #   29.10. saving and previewing through the worker (LEANPDF_VIEWER_SMOKE_MODE=saving, =saving-deaf):
 #      stalled saves and previews end at the deadline, the window goes on, the file stays as it was.
+#   29.12c. worker starts (LEANPDF_VIEWER_SMOKE_MODE=starts): a worker killed before its first answer is
+#      replaced; one that refuses to run is not.
 #   29.11. a full page (LEANPDF_VIEWER_SMOKE_MODE=full): a mark that would leave a page with more
 #      annotations than readers look at is refused when it is made, and Save takes what was made; two
 #      highlights on one text with a comment (29.8d).
@@ -3662,6 +3664,32 @@ for r in "$S" "$D"; do
 done
 cmp "$S/cert.pdf" "$work/saving-cert.pdf" && cmp "$S/other.pdf" "$work/saving-other.pdf" \
   && cmp "$D/doc.pdf" "$work/saving-deaf.pdf" || { echo "FAIL: 29.10: a refused save changed a file" >&2; fail=1; }
+
+case_begin "29.12c worker starts"
+# 29.12c. A worker that is killed before its first answer is replaced, twice at most, before it is sent
+#     any document (LEANPDF_VIEWER_SMOKE_MODE=starts, `Viewer.Smoke.smokeStarts`: 30 workers tried
+#     once each, then 30 started as the viewer does). On macOS Tcl's fork handler rarely gets a worker
+#     killed; here stand-ins do it: one that kills itself in two of three starts, and one that exits
+#     with 4, as a worker that cannot confine itself, which must not be tried again. By hand:
+#     =starts-long, 2,000 each.
+D="$work/out-starts"; mkdir -p "$D"
+printf '#!/bin/sh\necho x >> "%s"\nn=$(/usr/bin/wc -l < "%s")\n[ $((n %% 3)) = 0 ] || kill -9 $$\nexec /usr/bin/env -i "%s" "$@"\n' \
+  "$D/count" "$D/count" "$repo/.lake/build/bin/worker" > "$D/dying-worker"
+printf '#!/bin/sh\necho x >> "%s"\nexit 4\n' "$D/count4" > "$D/refusing-worker"
+chmod +x "$D/dying-worker" "$D/refusing-worker"
+starts_run() { # starts_run NAME WORKER ONE-TRY-LOST VIEWER-LOST
+  mkdir -p "$D/$1"
+  LEANPDF_VIEWER_SMOKE_MODE=starts LEANPDF_VIEWER_WORKER_EXE="$2" run_viewer "$D/$1" "$work/two.pdf" \
+    || { echo "FAIL: 29.12c: the run $1 failed" >&2; fail=1; }
+  sed "s/^/starts $1: /" "$D/$1/starts.txt"
+  grep -q "^one try: 30 started, $3 without an answer" "$D/$1/starts.txt" \
+    && grep -q "^as the viewer: 30 started, $4 without an answer" "$D/$1/starts.txt" \
+    || { echo "FAIL: 29.12c $1: expected $3 and $4 workers without an answer" >&2; fail=1; }
+}
+starts_run dying "$D/dying-worker" 20 0
+starts_run refusing "$D/refusing-worker" 30 30
+[ "$(wc -l < "$D/count4" | tr -d ' ')" -le 62 ] \
+  || { echo "FAIL: 29.12c: a worker that refuses to run was started again" >&2; fail=1; }
 
 case_begin "29.11 full page"
 # 29.11. A page with 4,090 annotations of another program (LEANPDF_VIEWER_SMOKE_MODE=full,

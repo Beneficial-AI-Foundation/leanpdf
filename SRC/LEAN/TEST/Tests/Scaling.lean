@@ -33,12 +33,14 @@ bound and returns `limitExceeded` at both sizes fails instead of passing on a fl
 ## Noise handling (machine load varies, other builds run in parallel)
 
 * **Processor time.** On Linux a run is timed by the processor time of the thread that runs it
-  (`Adversarial.threadCpuNs`), elsewhere by that of the process (`getrusage`, in milliseconds; the
+  (`Adversarial.threadCpuNs`), on macOS by that of the process (`getrusage`, in milliseconds; the
   suites run one after the other), so waiting for a processor is not counted (task 29.16; macOS used
   the wall clock before, and a probe failed once on a busy Mac). Every entry point under test runs on
   the calling thread. On Linux the clock moves in steps of about 4 ms (the scheduler's tick), small
   against the 30 ms floor. With wall-clock times the suite failed on linear probes
   on a machine with load 41 on 8 processors (task 29.4b).
+  On Windows `getrusage` moves in steps of 15.6 ms, too coarse for the floor (a linear probe gave 31 and
+  94 ms, ratio 3.03, in CI on a51270f), so there the monotonic clock is read.
 * **Minimum of three.** A timing is the minimum of three runs of the entry point (the
   minimum, not the mean: load only ever adds time).
 * **Calibration.** The probe starts at its `n0` and doubles `n` (up to `maxN`) until one run
@@ -118,8 +120,10 @@ def prep {α : Type} (input : α) (run : α → Bool × Nat) : IO (IO (Bool × N
 /-- Most rounds of three runs a probe gets before it fails. -/
 def maxRounds : Nat := 4
 
-/-- The clock of the suite in nanoseconds: processor time (see the module doc). -/
+/-- The clock of the suite in nanoseconds: processor time, on Windows the monotonic clock (see the
+module doc). -/
 def clockNs : IO Nat := do
+  if System.Platform.isWindows then return ← IO.monoNanosNow
   match ← threadCpuNs with
   | some t => return t
   | none =>
@@ -2345,7 +2349,9 @@ def probes : List Probe :=
 /-- Runs the suite: the number of failing probes. -/
 def run : IO Nat := do
   let mut f := 0
-  let clock := s!"processor time of the {if (← threadCpuNs).isSome then "thread" else "process"}"
+  let ofThread := (← threadCpuNs).isSome
+  let clock := if System.Platform.isWindows then "monotonic clock"
+    else s!"processor time of the {if ofThread then "thread" else "process"}"
   IO.println s!"  scaling: t(2n) <= {ratioMax} x t(n), min of 3 runs ({clock}), n calibrated to t(n) >= {floorMs} ms"
   for p in probes do
     f := f + (← runProbe p)

@@ -270,6 +270,12 @@ def smoke (st : IO.Ref State) : IO Unit := do
       appendLine ((dir : System.FilePath) / "saving.txt") s!"FAIL no error: {e}"
       discard <| run ["destroy", "."]
     return
+  if s.smokeMode == "starts" || s.smokeMode == "starts-long" then
+    try smokeStarts st dir (if s.smokeMode == "starts" then 30 else 2000)
+    catch e =>
+      appendLine ((dir : System.FilePath) / "starts.txt") s!"FAIL no error: {e}"
+      discard <| run ["destroy", "."]
+    return
   if s.smokeMode == "full" then
     try smokeFull st dir
     catch e =>

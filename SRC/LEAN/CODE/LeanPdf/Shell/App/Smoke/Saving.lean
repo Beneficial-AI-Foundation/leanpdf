@@ -412,4 +412,35 @@ def smokeFull (st : IO.Ref State) (dir : String) : IO Unit := do
   st.modify ({ · with marks := {} })
   discard <| run ["destroy", "."]
 
+/-- The mode `starts` (task 29.12c): `count` workers started one after the other, each asked for `info`
+and stopped, from a task as the session does it, with the event loop running. `retry`: as the viewer
+starts them (`ClientApp.startReady`); otherwise a single try each. Writes to `starts.txt` how many gave
+no answer, and why the first did not. -/
+def smokeStarts (st : IO.Ref State) (dir : String) (count : Nat) : IO Unit := do
+  if (← st.get).smokeStep != 0 then return
+  st.modify ({ · with smokeStep := 1 })
+  let out : System.FilePath := (dir : System.FilePath) / "starts.txt"
+  for retry in [false, true] do
+    let task ← inViewer <| Effect.App.asTask (dedicated := true) (show Effect.App (Nat × String) from do
+      let mut lost := 0
+      let mut why := ""
+      for _ in [0:count] do
+        let (c, dead) ← Worker.ClientApp.startReady limits {} 0 [] 20000 (pure none)
+          (if retry then Worker.ClientApp.maxStarts - 1 else 0)
+        if let some e := dead then
+          lost := lost + 1
+          if why.isEmpty then why := s!"{e}, status {← c.exited?}"
+        discard c.kill
+      return (lost, why))
+    repeat
+      if ← IO.hasFinished task then break
+      discard <| run ["update"]
+      IO.sleep 1
+    match ← IO.wait task with
+    | .ok (lost, why) =>
+      appendLine out s!"{if retry then "as the viewer" else "one try"}: {count} started, {lost} without an answer {why}"
+    | .error e => appendLine out s!"FAIL {e}"
+  appendLine out "done"
+  discard <| run ["destroy", "."]
+
 end LeanPdf.Shell.App.Viewer.Smoke

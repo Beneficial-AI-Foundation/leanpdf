@@ -31,6 +31,8 @@ refused: `region_fits_pool`) before submitting, as it does for a page.
 Task 29.10: the time of a request runs from before it is written (`Client.watch`), and writing happens
 in the task that reads the answer, so a worker that stops reading ends at the deadline like one that
 does not answer. A save's `saveBuild` is never interrupted for another request (`Queued.keeps`).
+A new worker answers `info` before it is sent a document; one that is killed before that is replaced
+(`startReady`, task 29.12c).
 -/
 
 namespace LeanPdf.Shell.Worker.ClientApp
@@ -158,6 +160,47 @@ def Client.request (c : Client) (req : Protocol.Request) (ms : Nat)
   | none => return .error .notEncodable
   | some f => c.watch (← App.asTask (c.ask f) (dedicated := true)) ms giveUp
 
+/-- How many workers `startReady` starts at most when each is killed before its first answer. -/
+def maxStarts : Nat := 3
+
+/-- Whether the worker, which gave `e` for a request, was ended by a signal (`Stop`: a status above 128;
+Windows has none). Waits at most `Stop.exitWaitMs` for its status. -/
+def Client.killedBySignal (c : Client) : ClientError → App Bool
+  | .exited _ => do
+    let deadline := (← App.monoMsNow) + Stop.exitWaitMs
+    let mut st ← c.exited?
+    repeat
+      if st.isSome || (← App.monoMsNow) ≥ deadline then break
+      App.sleep 1
+      st ← c.exited?
+    return !System.Platform.isWindows && st.any (128 < ·)
+  | _ => return false
+
+/-- **A worker that has answered** (task 29.12c): starts one and asks it for `info`, before it is sent
+any document. A worker that is killed by a signal before that answer is replaced, `again` times at
+most. On macOS this happens: Tcl restarts its notifier thread in the forked child (`AtForkChild` in
+`tclMacOSXNotify.c`), and the system kills a child that uses CoreFoundation before it has called
+`exec`. Nothing else is tried again: not a worker that refuses to run (it could not confine itself:
+an exit status), one that does not answer in `ms` milliseconds, or one stopped for `giveUp`; and what
+kills a worker later, with a document, is not hidden. The last worker, and why it gave no answer. -/
+def startReady (limits : Limits) (start : Protocol.StartConfig) (stallMs : Nat) (stallOn : List String)
+    (ms : Nat) (giveUp : App (Option ClientError) := pure none) :
+    (again : Nat := maxStarts - 1) → App (Client × Option ClientError)
+  | 0 => do
+    let c ← spawn limits start stallMs stallOn
+    match ← c.request .info ms giveUp with
+    | .ok _ => return (c, none)
+    | .error e => return (c, some e)
+  | again + 1 => do
+    let c ← spawn limits start stallMs stallOn
+    match ← c.request .info ms giveUp with
+    | .ok _ => return (c, none)
+    | .error e =>
+      if (← giveUp).isNone && (← c.killedBySignal e) then
+        discard c.kill
+        startReady limits start stallMs stallOn ms giveUp again
+      else return (c, some e)
+
 /-- **The strict check of a save in a fresh worker** (task 29.7b; `Worker.strictCheckFresh` on the
 effect layer): the marks read back, or a sentence for the user (`Worker.checkReply`); the file may be
 written only on `.ok`. `stallMs`, `stallOn`: the test stall, as in `spawn`. -/
@@ -167,8 +210,10 @@ def strictCheckFresh (limits : Limits) (start : Protocol.StartConfig) (bytes : B
     App (Except String (List App.Marks.Mark)) := do
   let req := Protocol.Request.strictCheck bytes store plan
   App.tryCatch (do
-      let c ← spawn limits { start with noSubst := true } stallMs stallOn
-      let r ← match ← c.request req timeoutMs with
+      let (c, dead) ← startReady limits { start with noSubst := true } stallMs stallOn timeoutMs
+      let r ← match ← (match dead with
+          | some e => pure (Except.error e)
+          | none => c.request req timeoutMs) with
         | .ok r => pure (Except.ok r)
         | .error e => Except.error <$> c.stopped e
       discard c.kill
@@ -275,14 +320,17 @@ def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
   let stall ← App.getRef s.stall
   let stallOn ← App.getRef s.stallOn
   let r ← App.tryCatch (do
-      let c ← spawn s.cfg.limits s.cfg.start stall stallOn
-      pure (Except.ok c))
+      let r ← startReady s.cfg.limits s.cfg.start stall stallOn s.cfg.deadlineMs
+        (return if ← s.gone d.1 then some superseded else none)
+      pure (Except.ok r))
     fun e => pure (Except.error s!"cannot start the document worker: {e}")
   match r with
   | .error m => return .error (.exited m)
-  | .ok c =>
+  | .ok (c, dead) =>
     App.modifyRef s.state fun st => { st with spawns := st.spawns + 1 }
-    match ← s.openIn c d with
+    match ← (match dead with
+        | some e => pure (Except.error e)
+        | none => s.openIn c d) with
     | .ok (.docInfo ..) =>
       App.setRef s.client (some (c, d.1))
       return .ok c
