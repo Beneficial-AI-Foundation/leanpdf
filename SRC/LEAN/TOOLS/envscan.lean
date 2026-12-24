@@ -427,7 +427,8 @@ depend on a file.
 
 **The shipped binary** (`--binary GROUP=FILE`, repeatable; needs `nm`). The linker drops code that
 nothing refers to, C and Swift code included. Every target whose code is still in the symbol table
-must be explained by the constants computed at start, and the test-only exports must be gone. A
+must be explained by the constants computed at start, and the test-only exports must be gone. Lambdas
+alone of a target are printed, not refused: the functions of a module share equal closures. A
 binary in which hardly any reachable constant is found (stripped) fails.
 
 **What it does not see.** A `local` `@[csimp]`, which leaves no entry (`capscan.lean` compares the
@@ -929,6 +930,9 @@ def run (args : List String) : IO UInt32 := do
       let mut live : NameSet := {}
       let mut odd : NameSet := {}
       let mut startCode : NameSet := {}
+      -- of these functions the program has more than lambdas; `lambdas`: targets of which it has none
+      let mut whole : NameSet := {}
+      let mut lambdas : NameSet := {}
       for l in nm.stdout.splitOn "\n" do
         let [_, kind, sym] := l.splitOn " " | continue
         for (_, e, _) in testOnlyExports do
@@ -938,9 +942,21 @@ def run (args : List String) : IO UInt32 := do
         -- a constant subexpression, which the functions of a module share: no code of this function
         if ["___closed__", "___boxed__const__"].any fun t => (sym.splitOn t).length > 1 then continue
         let some n := c.constOf prefixes sym | continue
+        let isLambda := (sym.splitOn "___lam__").length > 1
+        unless isLambda do whole := whole.insert n
         if parent.contains n then live := live.insert n
         else if (c.target? n).isSome && !isAllowed g.name n then
-          if start.contains n then startCode := startCode.insert n else odd := odd.insert n
+          if start.contains n then startCode := startCode.insert n
+          else if isLambda then lambdas := lambdas.insert n
+          else odd := odd.insert n
+      -- Functions of a module share equal closures (`fun e => e.page`) through one constant, so a
+      -- lambda can be linked for another function, under the name of one that is not in the program.
+      -- What such a lambda calls is a function with a symbol of its own, and is judged by that.
+      for n in lambdas do if whole.contains n then odd := odd.insert n
+      let shared := lambdas.toArray.filter (!whole.contains ·)
+      unless shared.isEmpty do
+        IO.println s!"reach: {g.name}: {file}: only lambdas, shared with other functions, of \
+          {few shared 12}"
       if live.toList.length < 100 then
         bad := bad.push s!"{g.name}: {file} shows only {live.toList.length} reachable functions \
           (stripped?): the check sees nothing"
