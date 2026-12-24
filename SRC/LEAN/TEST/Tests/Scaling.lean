@@ -3,7 +3,8 @@ import LeanPdf
 import LeanPdf.Core.Write.Annots
 import LeanPdf.Shell.App.Save
 import LeanPdf.Shell.App.Select
-import LeanPdf.Shell.Effect
+import LeanPdf.Shell.Run
+import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.App.Xfdf
 import LeanPdf.Shell.Worker.Protocol
 import LeanPdf.Shell.Views.Objects
@@ -1803,8 +1804,8 @@ Found and fixed with them, each with the old definition kept as `…Spec` and pr
 `Links.labels` (32,000 pages with a label range each: 5 s, now 40 ms), `Select.selBands`, the layers
 (`OptionalContent`, `Sidebar.layerRows`), and the wire of the macOS sidebar (`numsA`). An outline nested
 deeper than `Links.maxOutlineDepth` is shown at that depth. Some passed the ratio at the sizes a probe
-reaches from a small start: the quadratic part must dominate, so they start at 8,000. Found and left,
-tagged: `drop-files` (row 29.23a). `text-render` draws no outlines, since the library's render has no
+reaches from a small start: the quadratic part must dominate, so they start at 8,000. Fixed by task
+29.23a: `drop-files`, with `session-lookups` and `folder-writes` added there. `text-render` draws no outlines, since the library's render has no
 substitute fonts. -/
 
 open LeanPdf.Shell.Worker (Protocol.Response Protocol.Request)
@@ -2211,20 +2212,88 @@ def pagesLayoutP : Probe where
       (ps.size == n && places.size == 8 * (5 + Shell.FfiView.placeInts * n) && !seen.isEmpty && tops.size == 8 * (n + 2) && want.size > 8 &&
         Links.gotoPage labels s!"P{n - 1}" == some (n - 1), h + seen.length)
 
-/-- `n` files dropped on the window at once, as the capability monitor sees them (`Run.lean` applies
-`Monitor.after` to each event): a grant and two paths each, appended to lists. A drop has at most
-`Drop.maxEntries` = 10,000 files. -/
-def dropP : Probe where
-  name := "drop-files"
-  entry := "Effect.Monitor.after"
+/-! ### The capability monitor in a long session (task 29.23a)
+
+Each probe runs an `App` program through the interpreter (`Run.lean`), so that the monitor is timed as
+the viewer uses it; no file is touched. -/
+
+open LeanPdf.Shell.Effect (App Grant MonitorConfig)
+
+/-- The time of a program in a fresh interpreter: `prog` gives whether its answers were right and a
+checksum; `refusals` is how many operations the monitor must have refused. -/
+def monitorP (name entry : String) (cfg : MonitorConfig) (refusals : Nat → Nat)
+    (backend : Nat → IO Shell.Run.Backend) (prog : Nat → App (Bool × Nat)) : Probe where
+  name := name
+  entry := entry
   n0 := 2500
-  maxN := 2500
-  known := some "29.23a"
-  setup n := prep ((List.range n).map fun i => s!"/home/user/papers/file{i}.pdf") fun files =>
-    let m := files.foldl (fun (m : Shell.Effect.Monitor) p =>
-      (m.after (.issue .takeDrop)).after (.ret .takeDrop (some ⟨p, .drop⟩)))
-      (Shell.Effect.Monitor.init {})
-    (m.grants.length == n && m.metaPaths.length == 2 * n, m.metaPaths.length)
+  maxN := 160000
+  setup n := return do
+    let ctx ← Shell.Run.Ctx.new (← backend n) cfg
+    let (ok, v) ← ctx.run (prog n)
+    return (ok && (← ctx.state.get).mon.refusals == refusals n, v)
+
+/-- The name of file `i`. -/
+def sessionFile (i : Nat) : String := s!"/home/user/papers/file{i}.pdf"
+
+/-- A backend whose drops and open dialogs answer with `sessionFile 0`, `sessionFile 1`, … up to `n`
+files; every path is writable and every choice dialog is answered "no". -/
+def sessionBackend (n : Nat) : IO Shell.Run.Backend := do
+  let next ← IO.mkRef 0
+  let take : IO String := do
+    let i ← next.modifyGet fun i => (i, i + 1)
+    return if i < n then sessionFile i else ""
+  return { takeDrop := take, askOpen := fun _ => take, askChoice := fun _ => pure "no"
+           writable := fun _ => pure true }
+
+/-- Whether the monitor refused `p`. -/
+def refused {α : Type} (p : App α) : App Bool :=
+  App.tryCatch (do discard <| p; pure false) fun _ => pure true
+
+/-- `n` files dropped on the window at once: all are taken, then the last is looked up. (The shim
+takes at most `Drop.maxEntries` = 10,000 a drop; a session may have many drops.) -/
+def dropP : Probe :=
+  monitorP "drop-files" "Run.run takeDrop" {} (fun _ => 0) sessionBackend fun n => do
+    let mut files : Array Grant := #[]
+    for _ in [0:n + 1] do
+      let some g ← App.perform .takeDrop | break
+      files := files.push g
+    let ok ← App.perform (.query .writable (sessionFile (n - 1)))
+    return (ok && files.size == n, files.size)
+
+/-- A session that opens `n` files one after the other. For each the grant is looked up (`askChoice`),
+its path and its folder (`query`), and the monitor refuses to write to it, to read it through a grant
+it did not mint, and to query a path it does not know. At the end the files-touched panel is made. -/
+def sessionP : Probe :=
+  monitorP "session-lookups" "Run.run askOpen, query, askChoice" {} (fun n => 3 * n) sessionBackend
+    fun n => do
+      let mut good := 0
+      for i in [0:n] do
+        let some g ← App.perform (.askOpen { title := "Open" }) | break
+        let q ← App.perform (.query .writable g.path)
+        let d ← App.perform (.query .writable (Shell.Effect.parentOf g.path))
+        let a ← App.perform (.askChoice
+          { title := "Save", msg := "", dflt := "no", buttons := [], grantKey := "yes" } (some g))
+        let w ← refused (App.perform (.writeFile g ByteArray.empty))
+        let r ← refused (App.perform (.readFile { g with source := .drop } 1 .inputBytes))
+        let o ← refused (App.perform (.query .writable s!"/other/{i}"))
+        if q && d && a == "no" && w && r && o then good := good + 1
+      let rows := Shell.App.Menu.panelRows (← App.perform .filesTouched)
+      return (good == n && rows.length == 2 * n, rows.length)
+
+/-- `n` writes of the inspector directly inside its output folder. The folder does not exist, so each
+passes the monitor and then fails; one outside it is refused. -/
+def folderWritesP : Probe :=
+  let dir := "/nonexistent-leanpdf/out"
+  monitorP "folder-writes" "Run.run writeFile" { args := [dir], cliOutputs := true } (fun _ => 1)
+    (fun _ => pure Shell.Run.Backend.default) fun n => do
+      let g ← App.perform (.cliGrant dir true)
+      let mut failed := 0
+      for i in [0:n] do
+        if ← refused (App.perform (.writeFile { g with path := s!"{dir}/page-{i}.svg" } ByteArray.empty)) then
+          failed := failed + 1
+      let out ← refused (App.perform (.writeFile { g with path := s!"{dir}/a/b.svg" } ByteArray.empty))
+      let log ← App.perform .filesTouched
+      return (failed == n && out && log.length == n, log.length)
 
 /-- The probes of task 29.23. -/
 def probes2923 : List Probe :=
@@ -2262,7 +2331,7 @@ def probes2923 : List Probe :=
   imagesP "images-jpx" "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /JPXDecode"
     (JPX.tileGrid 1 1 1 0),
   dragNoteP, editMarksP, readNotesP, saveFramesP, saveAnswersP, previewP, saveInkP, renderMarksP,
-  pagesLayoutP, dropP]
+  pagesLayoutP, dropP, sessionP, folderWritesP]
 
 /-- Every probe. -/
 def probes : List Probe :=
