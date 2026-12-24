@@ -227,7 +227,8 @@ def run(name, cmd, timeout=PART_TIMEOUT, env=None, ok=(0,), expect_fire=False):
 def objects():
     # Accessors with an assert in lean.h; a module that calls one must have the failure path.
     uses = re.compile(rb"\blean_(ctor_get|array_[fu]get(_borrowed)?|byte_array_[fu]get)\(")
-    # Those with an assert in leanpdf_assert_generated.h, whose name is then in the object.
+    # Those with an assert in leanpdf_assert_generated.h. Its mark is in every object compiled with it;
+    # the asserts themselves need not be: the compiler drops one that a comparison just before it proves.
     writes = re.compile(rb"\blean_(array_[fu](set|swap)|byte_array_[fu]set|float_array_[fu][gs]et)\(")
     counts = []
     wcounts = []
@@ -245,10 +246,10 @@ def objects():
                     code = h.read()
                 if writes.search(source):
                     wneed += 1
-                    if b"leanpdf_assert_generated.h" in code:
+                    if b"leanpdf_assert_generated: writes are asserted" in code:
                         wlive += 1
                     else:
-                        fail("objects: %s has no live assert for its writes" % os.path.join(d, f))
+                        fail("objects: %s was not compiled with the asserts for its writes" % os.path.join(d, f))
                 if not uses.search(source):
                     continue
                 need += 1

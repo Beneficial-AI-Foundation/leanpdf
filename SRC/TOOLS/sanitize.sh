@@ -242,7 +242,8 @@ step() { # step NAME CMD...: CMD with its output in logs/NAME.log; a failure sho
     summary+=("$(printf '%-12s: FAILED, exit %d (%d s)' "$name" "$rc" $((SECONDS - t)))")
     failed+=("$name")
     ! grep -qaE 'Sanitizer|runtime error:' "$logs/$name.log" \
-      || python3 -I SRC/TOOLS/sanitize-helper.py symbolize "$logs/$name.log"
+      || python3 -I SRC/TOOLS/sanitize-helper.py symbolize "$logs/$name.log" \
+      || echo "   (the names in the report could not be looked up)"
     echo "   $logs/$name.log:"
     { grep -aE 'FAIL|Sanitizer|runtime error|uncaught|VIOLATION|error:' "$logs/$name.log" | head -n 30 || true
       echo "..."; tail -n 12 "$logs/$name.log"; } | cut -c1-400 | sed 's/^/   | /'

@@ -36,6 +36,12 @@
 #ifdef NDEBUG
 #error "leanpdf_assert_generated.h: NDEBUG is defined, so no assert is live"
 #endif
+
+/* In every object that was compiled with this file, whatever the optimiser did: where the code itself
+ * compares the index with the size just before a write (JPEG2000/MQKernel), the compiler proves the
+ * assert below and drops it. SRC/TOOLS/asserts.sh looks for this text. */
+__attribute__((used)) static const char leanpdf_assert_generated_mark[] =
+    "leanpdf_assert_generated: writes are asserted";
 #include <lean/lean.h>
 
 static inline lean_object *leanpdf_array_uset(lean_obj_arg a, size_t i, lean_obj_arg v) {
