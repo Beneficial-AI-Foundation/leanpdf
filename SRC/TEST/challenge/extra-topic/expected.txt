@@ -1,0 +1,3 @@
+SPEC/Challenge.lean: differs from the specs
+SPEC/Challenge/Correctness/Products.lean: missing
+SPEC/Challenge/Definitions/SPECS_FOR_HUMANS/Correctness/Products.lean: missing
