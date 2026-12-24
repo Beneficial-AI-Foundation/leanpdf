@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The assertions build (Plan.md §4 S1, §7; tasks 13.10 and 29.14). Run from anywhere:
-#   SRC/TOOLS/asserts.sh [--work DIR] [--jobs N] [--corpus DIR] [--no-build]
+#   SRC/TOOLS/asserts.sh [--work DIR] [--jobs N] [--corpus DIR] [--no-build] [--smoke] [--seed N]
 #
 # Lake compiles the C that Lean generates with -DNDEBUG, which removes every assert of lean.h,
 # among them `assert(i < size)` behind each proof-carrying read a[i]'h. A compiler or runtime
@@ -25,10 +25,14 @@
 #                 at most one per 3 GiB of memory)
 #   --corpus DIR  the corpus folder (default SRC/TEST/corpus/files); skipped when it has no PDF
 #   --no-build    use the workspace's last build; the sources are not copied again
-# Environment: LEANPDF_TIME_SCALE (default here 2): the whole factor that the suites themselves
+#   --smoke       leave out the fuzzer's long profile (the summary says so)
+#   --seed N      the fuzzer's seed, instead of the fixed ones of SRC/TOOLS/fuzz.sh
+# Environment: LEANPDF_TIME_SCALE (default here 2, on Windows 3): the whole factor that the suites themselves
 # apply to their time budgets; no budget is edited. Live asserts cost 6 % more processor time in
 # the median and 22 % at most (measured 2026-12-24, 28 runs of `inspect`), so 2 is the next whole
-# number above the cost.
+# number above the cost. GitHub's Windows runner took up to 1.83 times as long as its Linux runner on
+# one file of the adversarial suite (0.95 in the median; CI logs of 2026-12-24, 73 calls of 50 ms and
+# more); with the 22 % that is 2.2, so 3.
 # The scaling suite's ratio t(2n) <= 3 t(n) has no factor. The fuzzer measures processor time and how
 # fast the machine and this build are, and adjusts its budgets itself (`machineFactor` in
 # SRC/LEAN/TEST/Tests/Fuzz/Main.lean, task 29.16).
@@ -58,20 +62,23 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"   # SRC/TOOLS -> the repository root
 work="$repo/.lake/asserts-ws" jobs="" corpus="$repo/SRC/TEST/corpus/files" build=1
-usage() { echo "usage: $0 [--work DIR] [--jobs N] [--corpus DIR] [--no-build]" >&2; exit 2; }
+profiles="long smoke" seed=""
+usage() { echo "usage: $0 [--work DIR] [--jobs N] [--corpus DIR] [--no-build] [--smoke] [--seed N]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --work) work="${2:?--work needs a directory}"; shift ;;
     --jobs) jobs="${2:?--jobs needs a number}"; shift ;;
     --corpus) corpus="${2:?--corpus needs a directory}"; shift ;;
     --no-build) build=0 ;;
-    -h|--help) sed -n '2,53p' "$0"; exit 0 ;;
+    --smoke) profiles=smoke ;;
+    --seed) seed="${2:?--seed needs a number}"; shift ;;
+    -h|--help) sed -n '2,59p' "$0"; exit 0 ;;
     *) usage ;;
   esac
   shift
 done
 case "$jobs" in *[!0-9]*|0) usage ;; esac
-export LEANPDF_TIME_SCALE="${LEANPDF_TIME_SCALE:-2}"
+case "$seed" in *[!0-9]*) usage ;; esac
 t0=$SECONDS
 
 # ------------------------------------------------------------------------------- workspace
@@ -83,10 +90,19 @@ mkdir -p "$work"
 work="$(cd "$work" && pwd)"
 : > "$work/$marker"
 if [ -d "$corpus" ]; then corpus="$(cd "$corpus" && pwd)"; fi
-exe="" native="$work"
+exe="" native="$work" py=python3 bash=bash scale=2
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) exe=.exe; native="$(cygpath -m "$work")"; corpus="$(cygpath -m "$corpus")" ;;
+  MINGW*|MSYS*|CYGWIN*)
+    exe=.exe; native="$(cygpath -m "$work")"; corpus="$(cygpath -m "$corpus")"; scale=3
+    # A Windows program that starts `bash` gets the one of System32 (WSL's), not this one.
+    bash="$(cygpath -m "$(command -v bash)")"; case "$bash" in *.exe) ;; *) bash="$bash.exe" ;; esac
+    # `python3` may be missing, or the stand-in that opens the Microsoft Store.
+    python3 -I -c '' > /dev/null 2>&1 || py=python
+    # Git Bash rewrites variables that look like lists of paths when it starts a Windows program.
+    export MSYS2_ENV_CONV_EXCL="CCC_OVERRIDE_OPTIONS${MSYS2_ENV_CONV_EXCL:+;$MSYS2_ENV_CONV_EXCL}"
+    ;;
 esac
+export LEANPDF_TIME_SCALE="${LEANPDF_TIME_SCALE:-$scale}"
 case "$native" in *" "*) echo "asserts: the workspace path must have no spaces: $native" >&2; exit 2 ;; esac
 logs="$work/logs"
 rm -rf "$logs"
@@ -96,7 +112,7 @@ commit="$(git -C "$repo" rev-parse HEAD)"
 
 if [ -z "$jobs" ]; then
   # Windows has no sysconf: assume the 12 GiB that allow 4 jobs.
-  jobs="$(python3 -I -c 'import os
+  jobs="$("$py" -I -c 'import os
 mem = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") if hasattr(os, "sysconf") else 12 << 30
 print(max(1, min(os.cpu_count() or 1, mem // (3 << 30))))')"
   jobs="${jobs%$'\r'}"
@@ -126,6 +142,14 @@ if [ "$build" = 1 ]; then
     find "$work/.lake" -type f \( -name '*.c.o' -o -name '*.c.o.*' \) -exec rm -f {} + 2>/dev/null || true
     printf '%s\n' "$key" > "$work/.asserts-flags"
   fi
+  if [ -n "$exe" ]; then
+    seen="$(CCC_OVERRIDE_OPTIONS="$flags" "$py" -I -c 'import os; print(os.environ["CCC_OVERRIDE_OPTIONS"])' | tr -d '\r')"
+    if [ "$seen" != "$flags" ]; then
+      echo "asserts: the compiler flags do not reach a Windows program as they are, so no assert would be live" >&2
+      printf '  sent: %s\n  seen: %s\n' "$flags" "$seen" >&2
+      exit 2
+    fi
+  fi
   echo "== asserts: building ${targets[*]} ($jobs jobs; log $logs/build.log)"
   if ! (cd "$work" && CCC_OVERRIDE_OPTIONS="$flags" LAKE_ARTIFACT_CACHE=false LEAN_NUM_THREADS="$jobs" \
         lake -R -Kasserts=1 build "${targets[@]}") > "$logs/build.log" 2>&1; then
@@ -143,10 +167,12 @@ done
 # bash 3.2 has no `wait -n` and macOS no `timeout`, so the parts are run from Python.
 cd "$work"
 status=0
-python3 -I - "$native" "$corpus" "$jobs" "$exe" "$commit" "$t_build" <<'PY' || status=$?
+# -X utf8: on Windows a pipe has the ANSI code page, which cannot hold every line of a log.
+"$py" -I -X utf8 - "$native" "$corpus" "$jobs" "$exe" "$commit" "$t_build" "$bash" "$profiles" "$seed" <<'PY' || status=$?
 import concurrent.futures, glob, os, re, signal, subprocess, sys, threading, time
 
-work, corpus, jobs, exe, commit, t_build = sys.argv[1:7]
+work, corpus, jobs, exe, commit, t_build, bash, profiles, seed = sys.argv[1:10]
+profiles = profiles.split()
 jobs = int(jobs)
 BIN = os.path.join(work, ".lake", "build", "bin")
 LOGS = os.path.join(work, "logs")
@@ -176,7 +202,7 @@ def ending(rc):
             return "signal " + signal.Signals(-rc).name
         except ValueError:
             return "signal %d" % -rc
-    return "exit %d" % rc
+    return "exit %d" % rc if rc < 1 << 16 else "exit 0x%08X" % rc  # Windows: NTSTATUS
 
 
 TELLING = re.compile(rb"FAIL|replay with|CRASH|VIOLATION|PANIC|uncaught|[Ee]rror:|Sanitizer")
@@ -203,7 +229,9 @@ def run(name, cmd, timeout=PART_TIMEOUT, env=None, ok=(0,), expect_fire=False):
         except subprocess.TimeoutExpired:
             if posix:
                 os.killpg(p.pid, signal.SIGKILL)
-            else:
+            else:  # and what it started
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 p.kill()
             p.wait()
             rc = None
@@ -302,10 +330,11 @@ def rig():
                  "lacks live asserts, and the rest proves nothing" % mode)
     summary.append("rig          : " + ("control passes; all %d kinds of out-of-range access abort" % len(READS + WRITES) if good
                                         else "FAILED"))
-    rc, text = run("assert-abort-test", ["bash", "SRC/TOOLS/assert-abort-test.sh", "--no-build"], 300,
+    rc, text = run("assert-abort-test", [bash, "SRC/TOOLS/assert-abort-test.sh", "--no-build"], 300,
                    expect_fire=True)
     if rc != 0:
         fail("assert-abort-test.sh: " + ending(rc))
+        print(excerpt(text), end="", flush=True)
     line = re.search(rb"\d+ objects, \d+ referencing lean_notify_assert", text)
     summary.append("no prompt    : %s; assert-abort-test.sh %s" % (
         line.group().decode() if line else "?", "PASS" if rc == 0 else "FAIL"))
@@ -344,7 +373,8 @@ def fuzz(profile, target):
     # several Lake processes cannot build in one workspace.
     env = {"PATH": os.path.join(work, "shim") + os.pathsep + os.environ["PATH"]}
     rc, text = run("fuzz-%s-%s" % (profile, target),
-                  ["bash", "SRC/TOOLS/fuzz.sh", profile, "--target", target], env=env)
+                  [bash, "SRC/TOOLS/fuzz.sh", profile, "--target", target]
+                  + (["--seed", seed] if seed else []), env=env)
     m = re.search(rb"^fuzz: summary: targets=1 iters=(\d+) failures=0 ", text, re.M)
     if m:
         with lock:
@@ -387,7 +417,7 @@ corpus_files = sorted(glob.glob(os.path.join(glob.escape(corpus), "*.pdf")))
 if not adversarial:
     fail("no adversarial files found")
 # The long parts first.
-parts = [(fuzz, "long", t) for t in targets]
+parts = [(fuzz, "long", t) for t in targets if "long" in profiles]
 parts += [(suites, "suites-%d" % (i + 1), free[i::shards]) for i in range(shards)]
 parts += [(inspect, "corpus", f, "raster") for f in corpus_files]
 parts += [(inspect, "adversarial", f, v) for f in adversarial for v in ("raster", "text")]
@@ -410,7 +440,9 @@ summary.append("suites       : %d of %d passed (LEANPDF_TIME_SCALE=%s)%s" % (
     sum(v == "PASS" for v in verdicts.values()), len(SUITES), os.environ["LEANPDF_TIME_SCALE"],
     "; failed: " + ", ".join(bad) if bad else ""))
 for p in ("smoke", "long"):
-    summary.append("fuzz %-8s: %d targets, %d iterations" % (p, len(targets), iters[p]))
+    summary.append("fuzz %-8s: %d targets, %d iterations%s" % (
+        p, len(targets), iters[p], ", seed " + seed if seed else "") if p in profiles
+        else "fuzz %-8s: left out (--smoke)" % p)
 for kind, files in (("adversarial", adversarial), ("corpus", corpus_files)):
     if files:
         r = results.get(kind, {})
