@@ -19,10 +19,48 @@ find a crash *in the proofs' model*. What it can find lies outside that model:
 * **Spec misreadings are out of scope** for a fuzzer: it checks robustness, not that we
   parse what Acrobat parses (that is the differential suites' job).
 
-The in-tree campaign (`SRC/LEAN/TEST/Tests/Fuzz/Main.lean`, `SRC/TOOLS/fuzz.sh`) already drives the parser
-entry points deterministically in CI; OSS-Fuzz adds coverage guidance, scale (continuous,
-many cores), sanitizers on the C side, and triage.
+The in-tree campaign (`SRC/LEAN/TEST/Tests/Fuzz/`, `SRC/TOOLS/fuzz.sh`; table below) already drives the
+parser, the content interpreter, the decoders, the font parsers, the repair path, XFDF import, the
+worker protocol and the writer deterministically in CI; OSS-Fuzz adds coverage guidance, scale
+(continuous, many cores), sanitizers on the C side, and triage.
 
+## In-tree targets (tasks 0.6, 13.6, 13.7, 29.16)
+
+`SRC/TOOLS/fuzz.sh` runs every target registered in `SRC/LEAN/TEST/Tests/Fuzz/Main.lean`, each in a process of
+its own, in two profiles: **smoke** (short inputs, 2,000 iterations per target, 500 for `content` and
+`writer`, seed 20260101) and **long** (each target's long inputs, about 4 MiB, seed 20260128, 240 s for
+`parser` and 45 s for every other target). `--jobs N` runs N targets side by side. Seeds come from
+`SRC/TEST/golden` and `SRC/TEST/adversarial` and the directories named below.
+
+Every call has a **linear budget**: a fixed part (1,000 ms; `content` and `filters` 4,000 ms) plus a rate
+per KiB of the case's size. The clock is processor time, and a machine slower than 1.5 times the one
+the shares below were measured on gets proportionally more, by a reference computation (module doc of
+`Main.lean`). A call over its budget, one abandoned after twice its budget, a property violation, or
+growth past the memory ceiling is a failure (exit code 3). A failure prints the arguments that repeat its
+one case (`--iteration`). Findings are in [`SRC/TEST/fuzz-findings/`](../TEST/fuzz-findings/README.md).
+
+| Target | Entry points | Property (besides the budget) | Budget (µs/KiB) | Largest share of a budget | Memory: growth / ceiling (MiB) |
+|---|---|---|---|---:|---:|
+| `parser` | `parse`; `parseObjectAt` at 0, at a random offset, with depth 8; `parseIndirectAt`; `lexAll`; `Content.runBytes` | — | 1,500 / 1,000 ×5 / 1,500 | 16 % | 330 / 1,024 |
+| `content` | `interpBytes`; `runBytes` (no document); `runBytes` and `Text.extractPage` on a host page | — | 1,500 ×3 / 6,000 | 18 % | 469 / 2,048 |
+| `filters` | Flate (strict, lenient), LZW, ASCIIHex, ASCII85, RunLength, predictors, chains; CCITT, DCT, JPX | an unmutated encoding decodes to the encoded data | 3,000 ×7 / 6,000 ×4 | 15 % | 684 / 3,072 |
+| `fonts` | TrueType with every outline; CFF; Type 1; CMap | — | 1,000 / 2,000 / 2,000 / 3,000 | 6 % | 819 / 3,072 |
+| `repair` | `Repair.repair`; `Open.repairOpen`; `Api.openBytes` | a repaired entry points at its own object header | 3,000 ×3 | 3 % | 256 / 1,024 |
+| `worker` | `decodeBody`, `decodeFrame`, `decodeStream` of responses; `decodeBody` of requests | a decoded message is valid, and its encoding decodes to it | 1,000 ×4 | 36 % | 188 / 1,024 |
+| `writer` | `writeMarks`; `Save.build`, three times | the output extends the original, reopens strictly, and every mark reads back | 20,000 / 40,000 | 28 % | 671 / 2,048 |
+| `xfdf` | the XML reader; `readXfdf`; import, export, import | importing an export adds nothing | 1,000 / 3,000 / 6,000 | 21 % | 232 / 1,024 |
+
+The size of a case is that of its input, except `filters` (input plus encoded data) and `writer` (host
+document plus 64 bytes per mark, 16 per point, and the texts). Extra seed directories: `filters`
+`SRC/TEST/fixtures-type3`, `SRC/TEST/images`; `fonts` `SRC/TEST/fonts`, `SRC/TEST/fixtures-subst`; `repair` and
+`writer` `SRC/TEST/fixtures-write`; `xfdf` `SRC/TEST/xfdf`; `parser` `SRC/TEST/corpus` when present; `worker`
+none.
+
+Recorded runs (task 29.16, 2026-12-24, MacBook M5 Max, 4 side by side, load 5 to 9 from other work), no
+failure. The time limit ends a target of the long profile, so its iterations and hashes depend on the
+speed of the machine; those of the smoke profile do not.
+
+RUNS
 ## What to fuzz
 
 All targets take one byte buffer, so libFuzzer's `LLVMFuzzerTestOneInput(data, size)` maps

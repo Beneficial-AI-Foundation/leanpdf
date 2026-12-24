@@ -272,6 +272,19 @@ if [ "$platform" = aqua ] && [ "${LEANPDF_SMOKE_FOREGROUND:-}" != 1 ]; then
 fi
 export LEANPDF_SMOKE_BG
 
+# Time scale (tasks 13.c5, 29.15): LEANPDF_TIME_SCALE, a whole number, 1 unless set. It multiplies the
+# worker's deadlines, the run timeouts and the bounds on elapsed time, for a slower build of the same
+# program (SRC/TOOLS/sanitize.sh). The bounds on how long the window may stand still are not scaled.
+tscale="${LEANPDF_TIME_SCALE:-1}"
+case "$tscale" in
+  ''|*[!0-9]*|0) echo "viewer-smoke: LEANPDF_TIME_SCALE must be a whole number above 0, not '$tscale'" >&2; exit 2 ;;
+esac
+export LEANPDF_TIME_SCALE="$tscale"   # the python checks below read it
+if [ "$tscale" != 1 ]; then
+  export LEANPDF_WORKER_DEADLINE_MS=$((20000 * tscale))   # `Viewer.workerDeadlineMs`
+  echo "viewer-smoke: time scale $tscale"
+fi
+
 work="$(mktemp -d)"
 tcl_log="$work/tcl-errors.log"
 # Task 17.4b: every `viewer-test` run appends its capability monitor's refusal count and a
@@ -283,7 +296,8 @@ else
   trap 'rm -rf "$work"' EXIT
 fi
 
-# run_viewer DIR FILE: smoke-mode run with a 60 s timeout (`viewer_timeout=S` before the call: S s). Files open in vertical scrolling
+# run_viewer DIR FILE: smoke-mode run with a 60 s timeout (`viewer_timeout=S` before the call: S s; times
+# LEANPDF_TIME_SCALE). Files open in vertical scrolling
 # since 9.r1; the cases written for the single-page view keep it through LEANPDF_VIEWER_VIEW
 # (set it empty for the real default, as case 1o does).
 run_viewer() {
@@ -291,7 +305,7 @@ run_viewer() {
   local o e rc=0
   o="$(mktemp)"; e="$(mktemp)"
   LEANPDF_VIEWER_VIEW="${LEANPDF_VIEWER_VIEW-single}" LEANPDF_VIEWER_SMOKE="$1" \
-    timeout "${viewer_timeout:-60}" "${wrap[@]}" "$viewer" "$2" >"$o" 2>"$e" || rc=$?
+    timeout "$((${viewer_timeout:-60} * tscale))" "${wrap[@]}" "$viewer" "$2" >"$o" 2>"$e" || rc=$?
   cat "$o"; cat "$e" >&2
   grep -h 'Tcl error' "$o" "$e" >> "$tcl_log" || true
   rm -f "$o" "$e"
@@ -1649,7 +1663,7 @@ XD
     # gets its host list printed (xhost.txt) and cleared of other entries first; the
     # lockdown run's expectations do not depend on it (its viewer has no send at all).
     env HOME="$d/home" LEANPDF_VIEWER_SMOKE="$d" LEANPDF_VIEWER_SMOKE_MODE=lockdown "$@" \
-      timeout 60 "${wrap[@]}" bash -c '
+      timeout "$((60 * tscale))" "${wrap[@]}" bash -c '
         if [ "$6" != aqua ] && command -v xhost >/dev/null 2>&1; then
           { echo "before:"; xhost; } > "$5/xhost.txt" 2>&1
           xhost - >/dev/null 2>&1
@@ -3394,11 +3408,11 @@ else cp "$work/nav.pdf" "$work/out-worker/next.pdf"; fi
 if [ ! -x "$repo/.lake/build/bin/worker" ]; then
   echo "FAIL: worker: no worker executable" >&2; fail=1
 else
-  LEANPDF_VIEWER_SMOKE_MODE=worker LEANPDF_WORKER_DEADLINE_MS=4000 \
+  LEANPDF_VIEWER_SMOKE_MODE=worker LEANPDF_WORKER_DEADLINE_MS=$((4000 * tscale)) \
     run_viewer "$work/out-worker" "$work/two.pdf" || { echo "FAIL: worker run failed" >&2; fail=1; }
   cat "$work/out-worker/worker.txt" 2>/dev/null || true
   python3 -I -c '
-import re, sys
+import os, re, sys
 try: lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
 except OSError: print("FAIL: worker: no worker.txt", file=sys.stderr); sys.exit(1)
 v = dict(l.split(": ", 1) for l in lines if ": " in l)
@@ -3425,7 +3439,8 @@ need(0 <= num("noblock", r"max-gap-ms (\d+)") < 250, "no-block: the heartbeat st
 need(0 <= num("b-event-ms", r"(\d+)") < 250, "the zoom event blocked (b): %r" % v.get("b-event-ms"))
 need("error: rendering stopped: the document took too long" in v.get("stalled", ""), "stalled page: %r" % v.get("stalled"))
 need(num("stalled", r"timeouts (\d+)") >= 1, "no timeout counted: %r" % v.get("stalled"))
-need(4000 <= num("stalled", r"elapsed-ms (\d+)") < 30000, "stalled: elapsed: %r" % v.get("stalled"))
+S = int(os.environ["LEANPDF_TIME_SCALE"])
+need(4000 * S <= num("stalled", r"elapsed-ms (\d+)") < 30000 * S, "stalled: elapsed: %r" % v.get("stalled"))
 need(0 <= num("stalled", r"max-gap-ms (\d+)") < 250, "stalled: the heartbeat stalled: %r" % v.get("stalled"))
 need("cannot render: rendering stopped: the document took too long" in v.get("stalled-status", ""), "status: %r" % v.get("stalled-status"))
 need(v.get("respawn", "").startswith("image ") and num("respawn", r"spawns (\d+)") > num("stalled", r"spawns (\d+)"),
@@ -3460,11 +3475,12 @@ cp "$work/att/att.pdf" "$O/att.pdf"
 printf 'this is not a PDF\n' > "$O/garbage.pdf"
 cp SRC/TEST/adversarial/wide-dict.pdf "$O/wide.pdf"
 cp SRC/TEST/adversarial/long-path.pdf "$O/long.pdf"
-LEANPDF_SUBST_FONTS=0 LEANPDF_VIEWER_SMOKE_MODE=opening LEANPDF_WORKER_DEADLINE_MS=4000 \
+LEANPDF_SUBST_FONTS=0 LEANPDF_VIEWER_SMOKE_MODE=opening LEANPDF_WORKER_DEADLINE_MS=$((4000 * tscale)) \
   viewer_timeout=120 run_viewer "$O" "$work/text.pdf" || { echo "FAIL: opening run failed" >&2; fail=1; }
 cat "$O/opening.txt" 2>/dev/null || true
 python3 -I -c '
-import re, sys
+import os, re, sys
+S = int(os.environ["LEANPDF_TIME_SCALE"])
 try: lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
 except OSError: print("FAIL: opening: no opening.txt", file=sys.stderr); sys.exit(1)
 v = dict(l.split(": ", 1) for l in lines if ": " in l)
@@ -3489,8 +3505,8 @@ for p in ["stall", "facts", "a"]:
          "%s: meanwhile: %r" % (p, v.get(p + "-meanwhile")))
 for p in ["stall", "facts"]:
     need(v.get(p, "").startswith("doc false pages 0 "), "%s: a document opened: %r" % (p, v.get(p)))
-    need(4000 <= num(p, r"elapsed-ms (\d+)") < 30000, "%s: elapsed: %r" % (p, v.get(p)))
-    need("stall.pdf: cannot open: the document took too long (no answer within 4 s" in v.get(p + "-status", ""),
+    need(4000 * S <= num(p, r"elapsed-ms (\d+)") < 30000 * S, "%s: elapsed: %r" % (p, v.get(p)))
+    need("stall.pdf: cannot open: the document took too long (no answer within %d s" % (4 * S) in v.get(p + "-status", ""),
          "%s: status: %r" % (p, v.get(p + "-status")))
     need(v.get(p + "-area", "").startswith("stall.pdf could not be opened. |  | The document took too long"),
          "%s: page area: %r" % (p, v.get(p + "-area")))
@@ -3509,7 +3525,7 @@ need(v.get("again-view") == "page 2 panel outline", "again: view: %r" % v.get("a
 need(re.match(r"[12] ", v.get("att-asked", "")), "att: nothing asked: %r" % v.get("att-asked"))
 need(re.match(r"10 KB \| saved attachment data.bin \(10240 bytes\) to saved.bin", v.get("att-got", "")), "att: %r" % v.get("att-got"))
 need(v.get("a", "").startswith("opening true doc false "), "a: not stalled: %r" % v.get("a"))
-need(num("b", r"elapsed-ms (\d+)") < 2000, "b waited for a: %r" % v.get("b"))
+need(num("b", r"elapsed-ms (\d+)") < 2000 * S, "b waited for a: %r" % v.get("b"))
 need(num("b", r"timeouts (\d+)") == 2, "b: a ran into its deadline: %r" % v.get("b"))
 need(v.get("closed", "").startswith("doc false pages 0 ") and v.get("closed-status", "").startswith("No file.")
      and v.get("closed-area") == "", "closed: %r %r" % (v.get("closed"), v.get("closed-status")))
@@ -3633,9 +3649,9 @@ cp "$D/doc.pdf" "$work/saving-deaf.pdf"
 printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = --no-subst ] && exec /bin/sleep 60; done\nexec /usr/bin/env -i "%s" "$@"\n' \
   "$repo/.lake/build/bin/worker" > "$work/deaf-worker"
 chmod +x "$work/deaf-worker"
-LEANPDF_VIEWER_SMOKE_MODE=saving LEANPDF_WORKER_DEADLINE_MS=3000 viewer_timeout=120 \
+LEANPDF_VIEWER_SMOKE_MODE=saving LEANPDF_WORKER_DEADLINE_MS=$((3000 * tscale)) viewer_timeout=120 \
   run_viewer "$S" "$S/doc.pdf" || { echo "FAIL: saving run failed" >&2; fail=1; }
-LEANPDF_VIEWER_SMOKE_MODE=saving-deaf LEANPDF_WORKER_DEADLINE_MS=3000 \
+LEANPDF_VIEWER_SMOKE_MODE=saving-deaf LEANPDF_WORKER_DEADLINE_MS=$((3000 * tscale)) \
   LEANPDF_VIEWER_WORKER_EXE="$work/deaf-worker" run_viewer "$D" "$D/doc.pdf" \
   || { echo "FAIL: saving-deaf run failed" >&2; fail=1; }
 for r in "$S" "$D"; do
@@ -3954,7 +3970,7 @@ else
   # The viewer writes one line COUNT|FILE|STATUS every 100 ms into `seen`. `expect WHAT PATTERN`
   # waits (at most 20 s) until that line matches the extended regular expression.
   LEANPDF_VIEWER_VIEW=single LEANPDF_VIEWER_SMOKE="$drop_out" LEANPDF_VIEWER_SMOKE_MODE=drop \
-    timeout 240 "${wrap[@]}" bash -c '
+    timeout "$((240 * tscale))" "${wrap[@]}" bash -c '
       "$1" "$2/doc.pdf" & v=$!
       for _ in $(seq 1200); do [ -e "$2/up" ] && break; kill -0 $v 2>/dev/null || break; sleep 0.1; done
       src="$3/xdnd-source.py"

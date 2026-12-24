@@ -384,6 +384,7 @@ def runTarget (cfg : Config) (t : Target) (abandoned0 : Nat) : IO Totals := do
     hash := fnv hash c.input
     let mut slowHere := false
     for k in [0:t.entries.size] do
+      if abandoned > 0 then break
       let name := s!"{t.name}.{t.entries[k]?.getD "?"}"
       let work := c.workFor k
       let budget := cfg.budgetMs t k work

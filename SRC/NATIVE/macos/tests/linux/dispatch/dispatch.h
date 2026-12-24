@@ -1,9 +1,9 @@
 /*
- * dispatch.h — Linux stand-in for the few libdispatch names the C API glue
- * (SRC/NATIVE/macos/leanpdf_*.c) uses (Phase 29, task 29.3; from the old branch's task 13.11).
- * Test-only, declarations only: it lets SRC/TOOLS/assert-abort-test.sh compile the glue on
- * Linux and look at the objects; nothing is linked or run against it. macOS uses the real
- * libdispatch.
+ * dispatch.h — Linux stand-in for the few libdispatch names that the C API glue
+ * (SRC/NATIVE/macos/leanpdf_*.c) and its C tests use (tasks 13.11, 29.3, 29.15). Test-only:
+ * SRC/TOOLS/assert-abort-test.sh compiles the glue with it and looks at the objects;
+ * SRC/TOOLS/sanitize.sh runs core_test, view_test and marks_test over ../dispatch_shim.c.
+ * macOS uses the real libdispatch. No blocks (`^`), so select_test is not built against it.
  */
 #ifndef LEANPDF_LINUX_DISPATCH_H
 #define LEANPDF_LINUX_DISPATCH_H
