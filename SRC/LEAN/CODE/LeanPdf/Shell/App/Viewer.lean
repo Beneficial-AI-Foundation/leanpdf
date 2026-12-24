@@ -223,8 +223,8 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   `STEM-annotated.pdf`. On open our marks (`/NM leanpdf-mark-ID`) are restored as saved marks, drawn by the
   renderer. Saved marks can be recoloured, deleted and their text edited (task 9.5g): Save
   writes one update with additions, supersessions and removals (writer rule W11); until then
-  the pages are rendered from a **preview** (`State.view`, `updatePreview`: the same writer's
-  output with only the edits of saved marks, built in memory and reopened strictly), so an
+  the pages are rendered from a **preview** (`State.preview`, `updatePreview`: the same writer's
+  output with only the edits of saved marks, made by the document worker), so an
   edit shows at once. A highlight's comment is written into it (`/Contents` + `/Popup`, as
   pdf.js); its icon is drawn by the viewer. The title starts with `* ` while there are
   unsaved changes; Close, Quit (menu, Ctrl+Q, `::leanpdf::quit`, `::tk::mac::Quit` on aqua),
@@ -275,9 +275,13 @@ Ledger Decisions 8.1 chose Tcl/Tk through the C shim `SRC/NATIVE/c/tk_shim.c`.
   `$HOME`, `$LEANPDF_FONT_DIR`); the selection/search text index (`pageIndex`) and the links
   (`linksOf`) come from the document's own session (`workerForText`), asked for when a page is
   rendered so that pointer motion never waits (`wait := false`), also while edited saved marks are
-  previewed: the preview's pages are rendered by a second session (`previewSession`). What this
-  process still parses, until row 29.10: Save, Save As… and the preview of edited saved marks
-  (`localDoc`, on first use; `SRC/DOC/viewer.md`).
+  previewed: the preview's pages are rendered by a second session (`previewSession`).
+  Task 29.10: **a save** is the worker's `saveBuild` (the update alone; this process gives the IV
+  seed and the date), appended to the bytes this process read, checked by `strictCheck` in a fresh
+  worker, then one atomic write (`buildSave`). The window goes on meanwhile (`awaitUi`,
+  `State.busy`, `busyEvents`). The preview of edited saved marks is the worker's `preview`
+  (`updatePreview`, `checkPreview`). So this process parses, renders and writes no PDF, except in the
+  development build without a worker.
 * **Test hooks** (task 17.4a, ledger Decisions 17.1 §8): the smoke drivers of
   `SRC/TOOLS/viewer-smoke.sh`, the corpus driver's Tk `send` and their environment variables
   live in the test executable `viewer-test` (`LeanPdf.Shell.App.Smoke.*`), which runs this
@@ -559,6 +563,15 @@ structure AttJob where
   /-- Save attachment as… (else the tooltip's size). -/
   save : Bool
 
+/-- A preview of edited saved marks asked of the document worker (task 29.10). -/
+structure PreviewAsk where
+  /-- `State.srcSerial` of its document. -/
+  serial : Nat
+  /-- The request's id in the document's session. -/
+  id : Nat
+  /-- The reply. -/
+  task : Task Worker.Reply
+
 /-- The viewer's state, kept in one `IO.Ref`. -/
 structure State where
   /-- Path of the open file, if any. -/
@@ -570,13 +583,21 @@ structure State where
   /-- The opened document (`none`: no file, it failed to open or is still opening): the bytes read
   and the document worker's facts. -/
   doc : Option Opened := none
-  /-- **This process's parse of the open document** (task 29.9). An open does not make it, except in
-  the in-process fallback (`inproc`); Save and the preview of edited saved marks make it on first
-  use until row 29.10 (`localDoc`). -/
+  /-- **This process's parse of the open document** (task 29.9): only in the in-process fallback
+  (`inproc`), where the open makes it. -/
   parsed : Option Doc := none
   /-- The document the pages are rendered from while saved marks are edited (task 9.5g:
-  `doc` with those edits applied in memory, `Save.preview`); `none`: `doc` itself. -/
+  `doc` with those edits applied in memory), in the in-process fallback only; `none`: `doc` itself. -/
   view : Option Doc := none
+  /-- **The bytes the pages are rendered from while saved marks are edited** (task 29.10): the
+  document's followed by the update the document worker answered (`preview`); `none`: the document
+  itself. -/
+  preview : Option ByteArray := none
+  /-- The preview awaited from the document worker (task 29.10). -/
+  previewAsk : Option PreviewAsk := none
+  /-- **What the window waits for** while a save runs in the workers (task 29.10, `awaitUi`), e.g.
+  `saving to a.pdf`: meanwhile only `busyEvents` are handled. -/
+  busy : Option String := none
   /-- Document generation, bumped on every open (part of the cache key). -/
   gen : Nat := 0
   /-- Current page, 0-based. -/
@@ -634,6 +655,10 @@ structure State where
   query : Array Char := #[]
   /-- The current search hit: page and index among that page's hits. -/
   hit : Option (Nat × Nat) := none
+  /-- The result of the last search as the status line says it, with the render key of the page it
+  belongs to (task 29.10, from 13.68): a later redraw of that page does not replace it
+  (`findStatusText`). -/
+  findNote : Option (View.Key × String) := none
   /-- The current query's hit count per page indexed so far (task 19.8, LIN-7; `hitCounts`),
   valid for `countsKey`. -/
   counts : Array (Option Nat) := #[]
@@ -876,10 +901,10 @@ structure State where
   /-- **The in-process operations** (task 29.9, `Fallback`): only in the development build
   `viewer-dev` (`Hooks.fallback`) and only without a worker session. -/
   inproc : Option Fallback.Ops := none
-  /-- The worker session that renders the preview of edited saved marks (`view`; task 29.9), started
+  /-- The worker session that renders the preview of edited saved marks (`preview`; task 29.9), started
   on first use. The document's own session goes on answering for its text and links. -/
   previewWorker : Option Worker.ClientApp.Session := none
-  /-- The document id of `view` in `previewWorker`, bumped with every new preview. -/
+  /-- The document id of `preview` in `previewWorker`, bumped with every new preview. -/
   previewSerial : Nat := 0
   /-- The `previewSerial` whose bytes `previewWorker` has. -/
   previewSrc : Option Nat := none
@@ -2706,20 +2731,24 @@ def previewSession (st : IO.Ref State) : App (Option Worker.ClientApp.Session) :
 /-- The worker session and document id to **render** the pages with (task 12.2c; the worker renders
 under the layers state of the request and with the viewer's own font search, `workerStart`): the
 document's (`workerForText`), or the preview's while edited saved marks are previewed
-(`State.view`; its bytes are sent when they changed, `previewSerial`). -/
+(`State.preview`; its bytes are sent when they changed, `previewSerial`). -/
 def workerFor (st : IO.Ref State) (doc : Opened) :
     App (Option (Worker.ClientApp.Session × Nat)) := do
-  let some v := (← App.getRef st).view | workerForText st doc
+  let some bytes := (← App.getRef st).preview | workerForText st doc
   let some ps ← previewSession st | return none
   let s ← App.getRef st
   if s.previewSrc != some s.previewSerial then
-    ps.setDoc (some (s.previewSerial, v.file.bytes, true))
+    ps.setDoc (some (s.previewSerial, bytes, true))
     App.modifyRef st ({ · with previewSrc := some s.previewSerial })
   return some (ps, s.previewSerial)
 
 /-- The session a render was queued in (`Job.preview`, `TileJob.preview`). -/
 def State.sessionOf (s : State) (preview : Bool) : Option Worker.ClientApp.Session :=
   if preview then s.previewWorker else s.worker
+
+/-- Whether the pages are rendered from a preview of edited saved marks (`State.preview`; in the
+in-process fallback `State.view`). -/
+def State.previewing (s : State) : Bool := s.view.isSome || s.preview.isSome
 
 /-- What the pages are rendered from in the in-process fallback: its operations and the parse
 (`State.view`, else the open document's). `none` otherwise. -/
@@ -2729,20 +2758,6 @@ def State.here (s : State) : Option (Fallback.Ops × Doc) := do
 /-- The text shown for work that needs a document worker when there is none. A document opens only
 through a worker or in the fallback, so this is not expected to be seen. -/
 def noWorkerText : String := "there is no document worker"
-
-/-- **This process's parse of the open document** (task 29.9), made on first use and kept until the
-document changes. Only for what still works in this process until row 29.10: Save, Save As… and the
-preview of edited saved marks. An open, reading, searching, the notes on new marks, attachments and
-XFDF do not use it. -/
-def localDoc (st : IO.Ref State) : App (Except String Doc) := do
-  let s ← App.getRef st
-  if let some d := s.parsed then return .ok d
-  let some o := s.doc | return .error "no document"
-  match ← App.lazy fun _ => Api.openBytes o.bytes { limits } with
-  | .error e => return .error e.openMessage
-  | .ok d =>
-    App.modifyRef st ({ · with parsed := some d.doc })
-    return .ok d.doc
 
 /-- Waits for `t` at most `ms` milliseconds (`none`: until it is done). -/
 def waitTask {α : Type} (t : Task α) (ms : Option Nat) : App Unit := do
@@ -2754,12 +2769,12 @@ def waitTask {α : Type} (t : Task α) (ms : Option Nat) : App Unit := do
       if (← App.hasFinished t) || (← App.monoMsNow) ≥ deadline then break
       App.sleep 1
 
-/-- Schedules an `openPoll` event (`checkOpen`) while an open, an outline, a page's font needs or an
-attachment is awaited (task 29.9). -/
+/-- Schedules an `openPoll` event (`checkOpen`) while an open, an outline, a page's font needs, an
+attachment (task 29.9) or a preview (task 29.10) is awaited. -/
 def ensureOpenPoll (st : IO.Ref State) : App Unit := do
   let s ← App.getRef st
-  if (s.opening.isSome || s.outlineAsk.isSome || !s.fontJobs.isEmpty || !s.attJobs.isEmpty) &&
-      !s.openPollQueued then
+  if (s.opening.isSome || s.outlineAsk.isSome || !s.fontJobs.isEmpty || !s.attJobs.isEmpty ||
+      s.previewAsk.isSome) && !s.openPollQueued then
     App.modifyRef st ({ · with openPollQueued := true })
     discard <| run ["after", toString pollMs, "::leanpdf::emit openPoll"]
 
@@ -3012,7 +3027,7 @@ def visibleMarks (s : State) (p : Nat) : List Marks.Mark :=
 
 /-- The visible marks of page `p` the viewer draws itself: not the saved ones, which are in the
 file and drawn by the renderer from their appearance streams (task 9.5c; after an edit, from
-the preview `State.view`, task 9.5g). A comment's icon is a canvas item (`drawMarks`): the
+the preview `State.preview`, task 9.5g). A comment's icon is a canvas item (`drawMarks`): the
 popup form written for it has no appearance of its own. -/
 def drawnMarks (s : State) (p : Nat) : List Marks.Mark :=
   let saved := s.marks.savedSet
@@ -3535,7 +3550,7 @@ def submit (st : IO.Ref State) (doc : Opened) (key : View.Key) (prio : Nat := 1)
   let start ← App.monoNanosNow
   let (task, incomplete, id) ← renderTask st doc key prio
   App.modifyRef st fun s => { s with jobs := s.jobs.push { key, start, task, id, ticket := some ticket,
-                                                           incomplete, preview := s.view.isSome } }
+                                                           incomplete, preview := s.previewing } }
   -- Task 12.2d: with the worker, a page in view also gets its links asked for (after the
   -- renders of its priority), so that pointer motion finds them without waiting; the current
   -- page (priority 0) its text index too. Task 29.9: and the fonts it needs from outside the file.
@@ -3852,12 +3867,33 @@ def setMirror (st : IO.Ref State) (sl : Slot) : App Unit :=
     { s with shown := some k, imgX := sl.place.x, imgY := sl.place.y, shownZoom := sl.vp.zoom,
              shownRot := sl.vp.rot }
 
+/-- **The status line `full` of the page with render key `key` beside the last search's result**
+(task 29.10, from 13.68; `note` is `State.findNote`, which `showStatus` drops when it belongs to
+another page or document or the search is closed). When the same page was only drawn again (the same
+key, `quiet`: nothing new to say) the search result stays alone, as the search left it; otherwise it
+follows the page's own words. So a render that finishes late, or the redraw after the find bar has
+taken its room, never hides the result. -/
+def findStatusText (note : Option (View.Key × String)) (key : View.Key) (quiet : Bool)
+    (full : String) : String :=
+  match note with
+  | some (k, t) => if quiet && k == key then t else s!"{full}; {t}"
+  | none => full
+
+#guard findStatusText (some (default, "\"q\": hit 1/2 on page 1")) default true "F, from cache" ==
+  "\"q\": hit 1/2 on page 1"
+#guard findStatusText (some ({ (default : View.Key) with zoom := 2 }, "\"q\": not found")) default
+  true "F, 200%" == "F, 200%; \"q\": not found"
+#guard findStatusText (some (default, "\"q\": not found")) default false "F; cropped" ==
+  "F; cropped; \"q\": not found"
+#guard findStatusText none default true "F" == "F"
+
 /-- The status line for the current page: file, page, zoom, rotation, image size, `how` it
 was obtained (render time, "from cache", "rendering…"; for a tiled page what its tiles are
 doing, task 16.12), `partialText` when something shown of the page was drawn partly (tasks 13.4d,
 29.6; `State.partialNow`), the crop note, the view mode (task 9.3), the open file's flags (task 22.4,
 `State.flagNote`) and the open notes; or the page's render error. Task 16.12 (Decisions 16.8
-(g)): the zoom shown is the real one — the "zoom limited" note is gone. -/
+(g)): the zoom shown is the real one — the "zoom limited" note is gone. Task 29.10: the result of an
+open search stays (`findStatusText`); while a save runs the line says so (`State.busy`). -/
 def showStatus (st : IO.Ref State) (how : String) : App Unit := do
   -- Task 21.5c: a worker found dead and replaced between requests: its stop reason stays in
   -- the status line (`State.workerStopNote`) until the next one or another document.
@@ -3872,8 +3908,17 @@ def showStatus (st : IO.Ref State) (how : String) : App Unit := do
   let r : Option (Except String Clip.Image) := (s.photos.find? (·.1 == s.page)).map (·.2)
   let part := s.partialNow
   App.modifyRef st ({ · with partialSaid := part })
+  if let some what := s.busy then
+    setStatus s!"{what}..."
+    return
+  let key := keyOf s sl
+  if let some (k, _) := s.findNote then
+    if s.query.isEmpty || k.gen != s.gen || k.page != s.page then
+      App.modifyRef st ({ · with findNote := none })
+  let found := (← App.getRef st).findNote
   match r with
-  | some (.error e) => setStatus s!"{path}: {page}: cannot render: {e}"
+  | some (.error e) =>
+    setStatus (findStatusText found key false s!"{path}: {page}: cannot render: {e}")
   | r =>
     let (w, h) := match r with
       | some (.ok img) => (img.w, img.h)
@@ -3884,8 +3929,9 @@ def showStatus (st : IO.Ref State) (how : String) : App Unit := do
       | _ => View.zoomPct vp.zoom s.scaling
     let notes := (if part then s!"; {partialText}" else "") ++
       (if vp.cropped then s!"; cropped to {limits.maxPageSide} px per side" else "")
-    setStatus s!"{path}: {page}, {pct}% ({modeName s.zoomSel}), \
-      rotation {View.rotDeg s.rot}, {w}x{h} px, {how}{notes}{modeNote s}{s.flagNote}{s.openNote}{s.workerStopNote}"
+    setStatus <| findStatusText found key (notes.isEmpty && s.workerStopNote.isEmpty) s!"{path}: \
+      {page}, {pct}% ({modeName s.zoomSel}), rotation {View.rotDeg s.rot}, {w}x{h} px, \
+      {how}{notes}{modeNote s}{s.flagNote}{s.openNote}{s.workerStopNote}"
 
 /-- Shows the current page in the toolbar's page field (`Toolbar.entryText`: the number, or
 the label when the document has labels) and the "of N" label next to it (task 9.7). -/
@@ -4026,7 +4072,7 @@ def submitTile (st : IO.Ref State) (doc : Opened) (k : TileKey) (t : View.Tile) 
   let (task, incomplete, id) ← tileTask st doc k t prio
   App.modifyRef st fun s => { s with tileJobs := s.tileJobs.push { key := k, tile := t, start, task, id,
                                                                    ticket := some ticket, incomplete,
-                                                                   preview := s.view.isSome } }
+                                                                   preview := s.previewing } }
   return true
 
 /-- Takes the finished tile job `j` out of `tileJobs` (releasing its work reservation) and
@@ -4496,7 +4542,7 @@ def thumbSubmit (st : IO.Ref State) (doc : Opened) (key : View.Key)
   let start ← App.monoNanosNow
   let (task, incomplete, id) ← renderTask st doc key 2
   App.modifyRef st fun s => { s with thJobs := s.thJobs.push { key, start, task, id, ticket, incomplete,
-                                                               preview := s.view.isSome } }
+                                                               preview := s.previewing } }
 
 /-- **Lazy thumbnail rendering** (task 9.r9): for the visible band of the panel
 (`thumbBand`), the visible thumbnails and `Sidebar.thumbMargin` more on each side
@@ -5268,8 +5314,10 @@ def entryOfItem (it : Worker.Protocol.OutlineItem) : Links.Entry :=
 /-- The preview's worker is stopped and its document forgotten (task 29.9): no edited saved mark any
 more, or another document. -/
 def previewStop (st : IO.Ref State) : App Unit := do
-  App.modifyRef st fun s => { s with view := none, previewSrc := none,
-                                     previewSerial := s.previewSerial + 1 }
+  let s ← App.getRef st
+  if let (some a, some ses) := (s.previewAsk, s.worker) then ses.cancel a.id
+  App.modifyRef st fun s => { s with view := none, preview := none, previewAsk := none,
+                                     previewSrc := none, previewSerial := s.previewSerial + 1 }
   if let some p := (← App.getRef st).previewWorker then p.setDoc none
 
 /-- No document any more (a failed open, Close): the workers are stopped, and whatever was still
@@ -5332,24 +5380,32 @@ def showOpenError (st : IO.Ref State) (path msg : String) : App Unit := do
     openErrorText path msg, "-width", toString (max 40 (w - 40)), "-fill", "#5b5b66",
     "-justify", "center", "-font", "::leanpdf::fBar", "-tags", "openerr"]
 
-/-- **Why an open failed** (task 29.9): the sentence for the page area and the status line of `path`.
-A document the worker could not open gives the worker's own sentence, as when this process parsed
-(`Api.Error.openMessage`). Past the deadline (`deadlineMs`; the worker was killed and the next open
-starts a fresh one), or when the worker stopped, the status line says `cannot open: …`. -/
-def openFailure (path : String) (deadlineMs : Nat) (r : Worker.Reply) : String × String :=
-  let short (m : String) : String × String :=
-    (s!"{m.capitalize}.", s!"{path}: cannot open: {m}")
+/-- **Why the document worker did not do what it was asked** (tasks 29.9, 29.10), as words that can
+follow "cannot open: " or "cannot save to a.pdf: ": its own message, the deadline (`deadlineMs`; the
+worker was killed and the next request starts a fresh one), or how it stopped. -/
+def replyFailure (deadlineMs : Nat) (r : Worker.Reply) : String :=
   match r.openRefusal?, r with
-  | some m, _ => (m, openErrorStatus path m)
+  | some m, _ => m
   | none, .failed .timeout =>
     let t := if deadlineMs % 1000 == 0 then s!"{deadlineMs / 1000} s" else s!"{deadlineMs} ms"
-    short s!"the document took too long (no answer within {t}; its worker was stopped)"
+    s!"the document took too long (no answer within {t}; its worker was stopped)"
   | none, .failed (.exited d) =>
-    short (if d.startsWith "cannot start" then d else s!"the document worker stopped: {d}")
-  | none, .failed e => short s!"the document worker stopped: {failText e}"
-  | none, .response (.error _ m) _ => short m
-  | none, .response _ _ => short "the document worker answered with another message"
-  | none, .cancelled => short "cancelled"
+    if d.startsWith "cannot start" then d else s!"the document worker stopped: {d}"
+  | none, .failed e => s!"the document worker stopped: {failText e}"
+  | none, .response (.error _ m) _ => m
+  | none, .response _ _ => "the document worker answered with another message"
+  | none, .cancelled => "cancelled"
+
+/-- **Why an open failed** (task 29.9): the sentence for the page area and the status line of `path`.
+A document the worker could not open gives the worker's own sentence, as when this process parsed
+(`Api.Error.openMessage`). Otherwise (`replyFailure`: past the deadline, the worker stopped) the
+status line says `cannot open: …`. -/
+def openFailure (path : String) (deadlineMs : Nat) (r : Worker.Reply) : String × String :=
+  match r.openRefusal? with
+  | some m => (m, openErrorStatus path m)
+  | none =>
+    let m := replyFailure deadlineMs r
+    (s!"{m.capitalize}.", s!"{path}: cannot open: {m}")
 
 #guard openFailure "/a.pdf" 4000 (.failed .timeout) ==
   ("The document took too long (no answer within 4 s; its worker was stopped).",
@@ -5803,38 +5859,90 @@ def setViewMode (st : IO.Ref State) (what key : String) : App Unit := do
 
 /-! ## Saving (task 9.5c) -/
 
-/-- After an edit of the marks (task 9.5g): when saved marks changed, renders the pages again
-from the preview (`Save.preview`: the document as the next save writes those edits, built and
-reopened in this process until row 29.10, `localDoc`), drawn by its own worker session
-(`previewSession`); else from the document itself. On a preview error the pages stay as they are and the status line
-says why (Save would report the same error). Returns whether the preview changed. -/
-def updatePreview (st : IO.Ref State) : App Bool := do
-  let s ← App.getRef st
-  if s.doc.isNone then return false
-  let had := s.view.isSome
-  let edited := !s.marks.changedSaved.isEmpty || !s.marks.deletedSaved.isEmpty
-  if !edited && !had then return false
-  let date ← nowDate
-  let mut v : Option Doc := none
-  if edited then
-    let refused (e : String) : App Bool := do
-      setStatus s!"cannot show the change of a saved mark: {e}"
-      return false
-    let doc ← match ← localDoc st with
-      | .ok d => pure d
-      | .error e => return ← refused e
-    match ← App.lazy fun _ => Save.preview limits doc s.marks date with
-    | .ok v' => v := v'
-    | .error e => return ← refused e
-    -- The worker takes no larger document, so a larger preview is refused, not drawn here.
-    if v.any (·.file.bytes.size > limits.maxInputBytes) then
-      return ← refused (Api.pdfOpenMessage (.limitExceeded .inputBytes))
-  if v.isNone then previewStop st
-  App.modifyRef st fun s => { s with view := v, gen := s.gen + 1, cache := ({ budget := Budget.ceilings.cacheBytes } : View.RenderCache),
+/-- **Shows the pages from `bytes`**, a preview of edited saved marks, or from the document itself
+again (`none`; the preview's worker is stopped): a new generation, so every page is drawn again.
+`view` is the preview of the in-process fallback. -/
+def applyPreview (st : IO.Ref State) (bytes : Option ByteArray) (view : Option Doc := none) :
+    App Unit := do
+  if bytes.isNone then previewStop st
+  App.modifyRef st fun s => { s with preview := bytes, view, gen := s.gen + 1, cache := ({ budget := Budget.ceilings.cacheBytes } : View.RenderCache),
                                      shown := none, previewSerial := s.previewSerial + 1 }
   for (p, _) in (← App.getRef st).photos do dropPhoto st p
   refresh st
-  return true
+
+/-- What the status line says when an edited saved mark cannot be shown (Save would say the same). -/
+def previewRefusal (why : String) : String := s!"cannot show the change of a saved mark: {why}"
+
+/-- **Takes the preview asked of the document worker** when it is there (task 29.10; `updatePreview`
+and the `openPoll` event). The preview is the document's bytes followed by the update of the answer;
+the worker has reopened it strictly. On an error the pages stay as they are and the status line says
+why. An answer for a document that is no longer open is dropped. Returns whether the preview
+changed. -/
+def checkPreview (st : IO.Ref State) : App Bool := do
+  let s ← App.getRef st
+  let some ask := s.previewAsk | return false
+  if !(← App.hasFinished ask.task) then
+    ensureOpenPoll st
+    return false
+  App.modifyRef st ({ · with previewAsk := none })
+  let some o := s.doc | return false
+  if ask.serial != s.srcSerial then return false
+  match ← App.wait ask.task with
+  | .response (.preview none) _ =>
+    applyPreview st none
+    return true
+  | .response (.preview (some u)) _ =>
+    let bytes := o.bytes ++ u
+    -- The worker takes no larger document, so a larger preview is refused.
+    if bytes.size > limits.maxInputBytes then
+      setStatus (previewRefusal (Api.pdfOpenMessage (.limitExceeded .inputBytes)))
+      return false
+    applyPreview st (some bytes)
+    return true
+  | .cancelled => return false
+  | r =>
+    setStatus (previewRefusal
+      (replyFailure ((s.worker.map (·.cfg.deadlineMs)).getD workerDeadlineMs) r))
+    return false
+
+/-- After an edit of the marks (task 9.5g): when saved marks changed, renders the pages again
+from the preview, the document as the next save writes those edits; else from the document itself.
+Task 29.10: the document's worker makes the preview (`preview`; a newer edit cancels the request of
+an older one) and a second session draws it (`previewSession`), so text and links go on coming from
+the first. The event waits for it at most `State.openWaitMs`; a later one is shown when it arrives
+(`checkPreview`, the `openPoll` event). On a preview error the pages stay as they are and the status
+line says why (Save would report the same error). Returns whether the preview changed. -/
+def updatePreview (st : IO.Ref State) : App Bool := do
+  let s ← App.getRef st
+  let some o := s.doc | return false
+  let edited := !s.marks.changedSaved.isEmpty || !s.marks.deletedSaved.isEmpty
+  if !edited && !s.previewing && s.previewAsk.isNone then return false
+  if let some ops := s.inproc then
+    -- The in-process fallback: made and drawn from this process's parse.
+    let some doc := s.parsed | return false
+    let mut v : Option Doc := none
+    if edited then
+      let date ← nowDate
+      match ← App.lazy fun _ => ops.preview limits doc s.marks date with
+      | .ok v' => v := v'
+      | .error e =>
+        setStatus (previewRefusal e)
+        return false
+    applyPreview st none v
+    return true
+  if let (some a, some ses) := (s.previewAsk, s.worker) then ses.cancel a.id
+  App.modifyRef st ({ · with previewAsk := none })
+  if !edited then
+    if !s.previewing then return false
+    applyPreview st none
+    return true
+  let some (ses, src) ← workerForText st o
+    | setStatus (previewRefusal noWorkerText); return false
+  let req := Worker.Protocol.Request.preview (.ofStore s.marks) (← nowDate)
+  let (id, task) ← ses.submit src req 0
+  App.modifyRef st ({ · with previewAsk := some { serial := src, id, task } })
+  waitTask task s.openWaitMs
+  checkPreview st
 
 /-- Asks `msg` in a Tk message box of `type` (`yesno`, `yesnocancel`) titled `title`
 (`::leanpdf::ask`; smoke mode answers with `::leanpdf::autoAnswer`). Returns `yes`, `no` or
@@ -5897,31 +6005,115 @@ def afterWrite (st : IO.Ref State) (page : Nat) (g : Grant) (o : Save.Outcome) :
     { page := some page
       status := some (Save.savedStatus o.path o.marks o.appended o.total o.notes deleted) })
 
+/-! ### Save through the document worker (task 29.10, from 13.14b) -/
+
+/-- **Waits for the task `t` of a save while the window goes on**: Tk's events are handled until it is
+done, so pages are drawn, the view scrolls, and a worker that stalls ends at its deadline without the
+window ever standing still. `State.busy` holds `what` meanwhile (e.g. `saving to a.pdf`); `safeHandle`
+then handles only `busyEvents`. -/
+def awaitUi {α : Type} (st : IO.Ref State) (what : String) (t : Task α) : App α := do
+  if !(← App.hasFinished t) then
+    App.modifyRef st ({ · with busy := some what })
+    try
+      repeat
+        if ← App.hasFinished t then break
+        discard <| run ["update"]
+        App.sleep 2
+    finally App.modifyRef st ({ · with busy := none })
+  App.wait t
+
+/-- The checked output of a save. -/
+structure Built where
+  /-- The bytes to write: those the viewer read, followed by the update. -/
+  bytes : ByteArray
+  /-- How many marks were written or deleted. -/
+  marks : Nat
+  /-- How many marks the output holds (read back from it). -/
+  total : Nat
+
+/-- **Builds and checks a save** of the marks `store` into the open document `o`, all in the document
+workers (task 29.10); nothing is written. The document's worker answers `saveBuild` with the update
+(this process gives the date and the IV seed, `Save.seedApp`); this process appends it to the bytes it
+read, so these stay a prefix whatever the worker says; a **fresh** worker, which never saw the
+original, makes every check of the result (`strictCheckFresh`: strict reopen, the same pages, every
+mark read back). Together that is `Save.build` (`Worker.Serve.saveThrough_eq`), with its messages.
+Both workers have the session's deadline, and both are talked to outside the window's thread
+(`awaitUi`). Only the in-process fallback builds here (`Fallback.Ops.build`). -/
+def buildSave (st : IO.Ref State) (o : Opened) (store : Marks.Store) (what : String) :
+    App (Except String Built) := do
+  let seed ← match ← Save.seedApp o.facts.protection.methods.isSome with
+    | .error e => return .error e
+    | .ok b => pure b
+  let date ← nowDate
+  let s ← App.getRef st
+  if let some ops := s.inproc then
+    let some doc := s.parsed | return .error "no document"
+    match ← App.lazy fun _ => ops.build limits doc store date seed with
+    | .error e => return .error e
+    | .ok (bytes, got, n) => return .ok { bytes, marks := n, total := got.length }
+  let some (ses, src) ← workerForText st o | return .error noWorkerText
+  let facts := Worker.Protocol.StoreFacts.ofStore store
+  let req := Worker.Protocol.Request.saveBuild facts date seed
+  let (_, t) ← ses.submit src req 0
+  match ← awaitUi st what t with
+  | .response (.saveUpdate update plan) _ =>
+    let bytes := o.bytes ++ update
+    let (stall, on) := (← App.getRef ses.stall, ← App.getRef ses.stallOn)
+    let check ← App.asTask (dedicated := true)
+      (Worker.ClientApp.strictCheckFresh ses.cfg.limits ses.cfg.start bytes facts plan
+        ses.cfg.deadlineMs stall on)
+    match ← awaitUi st what check with
+    | .ok (.ok got) => return .ok { bytes, marks := plan.count, total := got.length }
+    | .ok (.error m) => return .error m
+    | .error e => return .error s!"the check of the saved file failed: {Save.oneLine (toString e)}"
+  | .failed .notEncodable => return .error (req.refusalText ses.cfg.limits)
+  | r => return .error (replyFailure ses.cfg.deadlineMs r)
+
+/-- Whether the open document still has the marks `store` a save was built from. No event that is
+handled during a save changes them (`busyEvents`), and the dialogs hold the window; if one ever did,
+the save stops here instead of losing the change when the written file is opened again. -/
+def sameMarks (st : IO.Ref State) (serial : Nat) (store : Marks.Store) : App Bool := do
+  let s ← App.getRef st
+  return s.srcSerial == serial && s.marks.marks == store.marks
+
+/-- Why `sameMarks` stops a save. -/
+def marksChangedText : String := "the marks changed while it was being saved; save again"
+
+/-- What a save of `b` from the document `o` into `path` did, with the notes on the document's
+protection (`Save.notes` of the worker's facts, as `Save.notesFor`: none when nothing was written). -/
+def outcomeOf (o : Opened) (b : Built) (path : String) : Save.Outcome :=
+  { path, marks := b.marks, appended := b.bytes.size - o.bytes.size, size := b.bytes.size,
+    total := b.total,
+    notes := if b.marks == 0 then [] else
+      Save.notes (Worker.Serve.toProtection o.facts.protection) }
+
 /-- Writes the document with its unsaved marks to another file, the save dialog's grant `g`
-(Save As…; `Save.writeApp`: the incremental update, checked by a strict reopen before anything
+(Save As…; `buildSave`: the incremental update, checked by a strict reopen before anything
 is written, then an atomic rename keeping the permissions of a file it replaces) and opens the
 written file on the same page. Errors (an encrypted or repaired document, a failed check, a
 write error) go to the status line; returns whether the file was written. -/
 def saveTo (st : IO.Ref State) (g : Grant) : App Bool := do
   let s ← App.getRef st
   let target := g.path
-  let doc ← match ← localDoc st with
-    | .ok d => pure d
-    | .error e => setStatus s!"cannot save to {baseName target}: {e}"; return false
-  -- Task 12.3b: the output (original bytes plus the update) is reserved in the work pool.
-  withOutput st (Save.outputEstimate doc s.marks)
-    (fun m => do setStatus s!"cannot save to {baseName target}: {m}"; return false) do
-  setStatus s!"saving to {target}..."
-  match ← Save.writeApp limits doc s.marks g (← nowDate) with
-  | .error e =>
-    setStatus s!"cannot save to {baseName target}: {e}"
+  let some o := s.doc | return false
+  let refused (m : String) : App Bool := do
+    setStatus s!"cannot save to {baseName target}: {m}"
     return false
-  | .ok o =>
-    afterWrite st s.page g o
+  -- Task 12.3b: the output (original bytes plus the update) is reserved in the work pool.
+  withOutput st (Save.outputEstimateOf o.bytes.size s.marks) refused do
+  setStatus s!"saving to {target}..."
+  match ← buildSave st o s.marks s!"saving to {target}" with
+  | .error e => refused e
+  | .ok b =>
+    if !(← sameMarks st s.srcSerial s.marks) then return ← refused marksChangedText
+    let w ← App.tryCatch (do Save.writeAtomicApp g b.bytes; pure none) fun e => pure (some e)
+    if let some e := w then
+      return ← refused s!"cannot write {target}: {Save.oneLine (toString e)}"
+    afterWrite st (← App.getRef st).page g (outcomeOf o b target)
     return true
 
 /-- **Save into the opened file** (task 9.r2, Decision 2026-11-23): builds and checks the
-bytes first (`Save.buildApp`: original bytes a prefix, strict reopen, read-back — an encrypted
+bytes first (`buildSave`: original bytes a prefix, strict reopen, read-back — a certified
 or repaired document is refused here, before any question); refuses a read-only file or folder
 (`Save.writeProblem`); refuses when the file on disk no longer holds the bytes the document
 was opened from (`Save.diskStateApp`, checked before the question and again just before
@@ -5931,20 +6123,18 @@ atomically (`Op.writeFileAtomic` resolving the path, so a symbolic link stays on
 kept) and reopens in place. Returns `some saved`, or `none` when the user chose Save As…. -/
 def overwriteInto (st : IO.Ref State) (wg? : Option Grant) : App (Option Bool) := do
   let s ← App.getRef st
-  let some og := s.grant | return some false
+  let (some o, some og) := (s.doc, s.grant) | return some false
   let path := og.path
   let name := baseName path
-  let doc ← match ← localDoc st with
-    | .ok d => pure d
-    | .error e => setStatus s!"cannot save to {name}: {e}"; return some false
-  -- Task 12.3b: the output (original bytes plus the update) is reserved in the work pool.
-  withOutput st (Save.outputEstimate doc s.marks)
-    (fun m => do setStatus s!"cannot save to {name}: {m}"; return some false) do
-  match ← Save.buildApp limits doc s.marks (← nowDate) with
-  | .error e =>
-    setStatus s!"cannot save to {name}: {e}"
+  let refused (m : String) : App (Option Bool) := do
+    setStatus s!"cannot save to {name}: {m}"
     return some false
-  | .ok (bytes, got, n) =>
+  -- Task 12.3b: the output (original bytes plus the update) is reserved in the work pool.
+  withOutput st (Save.outputEstimateOf o.bytes.size s.marks) refused do
+  setStatus s!"saving to {path}..."
+  match ← buildSave st o s.marks s!"saving to {path}" with
+  | .error e => refused e
+  | .ok b =>
     let real ← App.tryCatch (App.perform (.query .realPath path)) fun _ => pure path
     let dir := Effect.parentOf real
     let exists_ : Bool ← App.perform (.query .pathExists real)
@@ -5954,7 +6144,7 @@ def overwriteInto (st : IO.Ref State) (wg? : Option Grant) : App (Option Bool) :
       if let some p := Save.writeProblem name fw dw then
         setStatus s!"cannot save: {p}"
         return some false
-    let disk : App Save.DiskState := Save.diskStateApp doc.file.bytes og
+    let disk : App Save.DiskState := Save.diskStateApp o.bytes og
     let changed (ds : Save.DiskState) : App (Option Bool) := do
       let a ← choose "File changed on disk" (Save.changedQuestion name ds) "saveas"
         (Save.changedButtons (← isAqua))
@@ -5977,15 +6167,12 @@ def overwriteInto (st : IO.Ref State) (wg? : Option Grant) : App (Option Bool) :
       wg := ⟨path, .confirmed⟩
     let d1 ← disk
     if d1 != .same then return ← changed d1
+    if !(← sameMarks st s.srcSerial s.marks) then return ← refused marksChangedText
     setStatus s!"saving to {path}..."
-    let w ← App.tryCatch (do Save.writeAtomicApp wg bytes (resolve := true); pure none)
+    let w ← App.tryCatch (do Save.writeAtomicApp wg b.bytes (resolve := true); pure none)
       fun e => pure (some e)
-    if let some e := w then
-      setStatus s!"cannot save to {name}: {Save.oneLine (toString e)}"
-      return some false
-    afterWrite st s.page wg { path, marks := n, appended := bytes.size - doc.file.bytes.size,
-                              size := bytes.size, total := got.length,
-                              notes := Save.notesFor limits doc n }
+    if let some e := w then return ← refused (Save.oneLine (toString e))
+    afterWrite st (← App.getRef st).page wg (outcomeOf o b path)
     return some true
 
 /-- The directory of `path` for a file dialog (`.` when it has none). -/
@@ -6248,7 +6435,8 @@ def takeAttachments (st : IO.Ref State) : App Unit := do
     -- A dialog runs events, so the list is read again every time.
     let s ← App.getRef st
     if s.attJobs.isEmpty then return
-    let up ← dialogUp
+    -- Nor while a save runs: no dialog comes up in the middle of it.
+    let up := (← dialogUp) || s.busy.isSome
     let mut ready : Option AttJob := none
     for j in s.attJobs do
       if ready.isNone && !(j.save && up) then
@@ -7466,10 +7654,45 @@ def commitFt (st : IO.Ref State) : App Bool := do
 
 /-! ## Opening another file: File > Open and a drop on the window -/
 
+/-- Ends the stroke being drawn: it joins the session's drawing when that is still unsaved, on
+the same page and has the pen's colour, thickness and opacity (`Marks.Store.inkJoins`, D28
+(1)), else it starts a new drawing with the pen's settings. -/
+def inkEnd (st : IO.Ref State) : App Unit := do
+  let s ← App.getRef st
+  let some (pg, pts) := s.inkStroke | return
+  App.modifyRef st ({ · with inkStroke := none })
+  discard <| run [".c", "delete", "inkcur"]
+  let stroke := pts.toList
+  let joins := (s.inkSession.filter fun id =>
+    s.marks.inkJoins id pg s.ui.inkThick s.ui.inkOpacity s.ui.inkColor).bind s.marks.find?
+  let (marks, id, n) := match joins with
+    | some m => (s.marks.addStroke m.id stroke, m.id, match m.kind with
+        | .ink ss .. => ss.length + 1
+        | _ => 1)
+    | none =>
+      let (ms, id) := s.marks.add pg .yellow
+        (.ink [stroke] s.ui.inkThick s.ui.inkOpacity s.ui.inkColor)
+      (ms, id, 1)
+  App.modifyRef st ({ · with marks, inkSession := some id, markSel := some id })
+  marksChanged st
+  drawOverlay st
+  setStatus s!"page {pg + 1}: drawing with {n} stroke(s) (Escape ends it; Delete removes it)"
+
+/-- Ends what the mouse button is doing on the page (task 29.10): a stroke being drawn becomes a
+drawing, a mark being dragged goes back to its place. The motion and the release that follow may come
+while a save runs, when they are not handled. -/
+def endGesture (st : IO.Ref State) : App Unit := do
+  inkEnd st
+  if (← App.getRef st).moveFrom.isSome then
+    App.modifyRef st ({ · with moveFrom := none })
+    drawOverlay st
+  App.modifyRef st ({ · with pressPt := none })
+
 /-- Before the document goes (another file, Close, Quit): the open text box is committed and the
 open note is closed as by a click away, so that what was typed is a mark and the unsaved-marks
 question counts it. -/
 def settleEdits (st : IO.Ref State) : App Unit := do
+  endGesture st
   discard <| commitFt st
   if (← noteModeNow st).isOpen then dismiss st .note .away
 
@@ -7477,6 +7700,7 @@ def settleEdits (st : IO.Ref State) : App Unit := do
 committed and a note being edited is saved as by its Save button, so that what was typed is written.
 A note that is only shown stays as it is. -/
 def storeEdits (st : IO.Ref State) : App Unit := do
+  endGesture st
   discard <| commitFt st
   if let .edit _ ← noteModeNow st then noteStep st (.saveButton (← noteShown))
 
@@ -7629,30 +7853,6 @@ def inkBegin (st : IO.Ref State) (pg : Nat) (p : Pt) : App Unit := do
   discard <| run [".c", "delete", "bub"]
   discard <| run ["::leanpdf::inkStart", num x, num y,
     num (max 1 ((s.ui.inkThick : Rat) * sl.vp.zoom)), Marks.rgbHex s.ui.inkColor]
-
-/-- Ends the stroke being drawn: it joins the session's drawing when that is still unsaved, on
-the same page and has the pen's colour, thickness and opacity (`Marks.Store.inkJoins`, D28
-(1)), else it starts a new drawing with the pen's settings. -/
-def inkEnd (st : IO.Ref State) : App Unit := do
-  let s ← App.getRef st
-  let some (pg, pts) := s.inkStroke | return
-  App.modifyRef st ({ · with inkStroke := none })
-  discard <| run [".c", "delete", "inkcur"]
-  let stroke := pts.toList
-  let joins := (s.inkSession.filter fun id =>
-    s.marks.inkJoins id pg s.ui.inkThick s.ui.inkOpacity s.ui.inkColor).bind s.marks.find?
-  let (marks, id, n) := match joins with
-    | some m => (s.marks.addStroke m.id stroke, m.id, match m.kind with
-        | .ink ss .. => ss.length + 1
-        | _ => 1)
-    | none =>
-      let (ms, id) := s.marks.add pg .yellow
-        (.ink [stroke] s.ui.inkThick s.ui.inkOpacity s.ui.inkColor)
-      (ms, id, 1)
-  App.modifyRef st ({ · with marks, inkSession := some id, markSel := some id })
-  marksChanged st
-  drawOverlay st
-  setStatus s!"page {pg + 1}: drawing with {n} stroke(s) (Escape ends it; Delete removes it)"
 
 /-- A drag to window `(wx, wy)` while a stroke is drawn: adds the point when it is at least a
 pixel away from the last one; on release the stroke ends (`inkEnd`). -/
@@ -8081,17 +8281,25 @@ def hitCounts (st : IO.Ref State) : App (Array (Option Nat)) := do
     else s'
   return cs
 
+/-- Shows a search's result in the status line and keeps it for later redraws of the current page
+(task 29.10, `State.findNote`). -/
+def setFindStatus (st : IO.Ref State) (msg : String) : App Unit := do
+  App.modifyRef st fun s =>
+    { s with findNote := (slotOf s s.page).map fun sl => (keyOf s sl, msg) }
+  setStatus msg
+
 /-- Handles `find next|prev QUERY` and `find close`. -/
 def find (st : IO.Ref State) (args : List String) : App Unit := do
   match args with
   | ["close"] =>
-    App.modifyRef st ({ · with query := #[], hit := none })
+    App.modifyRef st ({ · with query := #[], hit := none, findNote := none })
     drawOverlay st
   | [dir, query] =>
     let s ← App.getRef st
     if s.doc.isNone then return
     let q := Select.normQuery query
     let qs := String.ofList q.toList
+    App.modifyRef st ({ · with findNote := none })
     if q.isEmpty then
       App.modifyRef st ({ · with query := #[], hit := none })
       drawOverlay st
@@ -8102,17 +8310,17 @@ def find (st : IO.Ref State) (args : List String) : App Unit := do
     | .none =>
       App.modifyRef st ({ · with hit := none })
       drawOverlay st
-      setStatus s!"\"{qs}\": not found"
+      setFindStatus st s!"\"{qs}\": not found"
     | .stopped n =>
       drawOverlay st
-      setStatus s!"\"{qs}\": not found in the {n} pages searched so far (this search's work \
+      setFindStatus st s!"\"{qs}\": not found in the {n} pages searched so far (this search's work \
         allowance is used up); search again to go on"
     | .hit p k c wrapped =>
       App.modifyRef st ({ · with hit := some (p, k) })
       if p != s.page then goTo st p
       drawOverlay st
       scrollToHit st
-      setStatus (Select.hitStatus qs (← hitCounts st) p k c wrapped)
+      setFindStatus st (Select.hitStatus qs (← hitCounts st) p k c wrapped)
   | _ => setStatus s!"internal: bad find {args}"
 
 /-! ## Test hooks (task 17.4a) -/
@@ -8188,6 +8396,9 @@ def handle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit 
   | ["openPoll"] =>
     App.modifyRef st ({ · with openPollQueued := false })
     checkOpen st
+    -- A preview that came later than its edit leaves the words of the edit in the status line.
+    let said ← run [".status", "cget", "-text"]
+    if ← checkPreview st then setStatus said
     takeAttachments st
     ensureOpenPoll st
   | ["viewMode", what, key] => setViewMode st what key
@@ -8286,14 +8497,51 @@ def guarded (act : App Unit) : App Unit :=
   App.tryCatch act fun e =>
     App.tryCatch (setStatus s!"error: {e}") fun _ => App.eprintln s!"viewer: {e}"
 
+/-- **The events handled while a save runs** (task 29.10, `State.busy`): what only looks at the
+document (scrolling, turning pages, zoom, rotation, view mode, layers, the sidebar) and the window's
+own events (sizes, renders and answers that arrive). None of them changes a mark, opens, closes or
+writes a document, shows a dialog, or waits for the document worker, which is busy with the save. -/
+def busyEvents : List String :=
+  ["poll", "openPoll", "renderMore", "prefetch", "viewChanged", "resize", "hover", "wheel",
+   "next", "prev", "prevEnd", "first", "last", "back", "forward", "goto", "pageEntry", "pageRevert",
+   "zoom", "rotate", "viewMode", "outlineToggle", "panel", "olToggle", "layer", "lyToggle",
+   "thView", "thClick", "thKey", "thBlur"]
+
+/-- The events dropped without a word while a save runs: they follow a press that was refused, or
+only tidy up. -/
+def busySilent : List String := ["drag", "release", "clickAway", "popDrag", "edDrag", "smoke"]
+
+/-- What the status line says to a command that has to wait for the save `what`. -/
+def busyText (what : String) : String := s!"{what}: please wait until it has finished"
+
+/-- An event while a save runs (task 29.10): handled when it is one of `busyEvents`; every other
+command (an edit, another save, Open, Close, Quit, search, copy) is refused with a word in the status
+line, so that no mark is made that the written file would lack and no document goes away under the
+save. Files dropped meanwhile are taken and let go, else the next drop would open them. -/
+def handleBusy (hooks : Hooks) (st : IO.Ref State) (what : String) (args : Array String) :
+    App Unit := do
+  let k := args[0]?.getD ""
+  if busyEvents.contains k then handle hooks st args
+  else if !busySilent.contains k then
+    if k == "drop" then discard takeDropped
+    -- A menu entry has already changed its own check mark: back to what holds.
+    let s ← App.getRef st
+    let b (v : Bool) : String := if v then "1" else "0"
+    discard <| run ["set", Menu.hlToolVar, b s.ui.tool]
+    discard <| run ["set", Menu.showAllVar, b s.ui.showAll]
+    discard <| run ["set", Menu.colorVar, s.hlColor.name]
+    setStatus (busyText what)
+
 /-- `handle`, with every exception shown in the status line instead of escaping into Tk;
-then the menubar and toolbar enabled states are brought up to date (`syncMenus`). Does nothing once
-the main window is gone. -/
+then the menubar and toolbar enabled states are brought up to date (`syncMenus`). While a save runs
+only `handleBusy`. Does nothing once the main window is gone. -/
 def safeHandle (hooks : Hooks) (st : IO.Ref State) (args : Array String) : App Unit := do
   -- Tk deletes the widget commands with the main window, but events queued before that may still
   -- come (on Windows Tcl runs several in one go): there is nothing left to handle them on.
   if (← run ["info", "commands", ".c"]) == "" then return
-  guarded (handle hooks st args)
+  guarded (match (← App.getRef st).busy with
+    | some what => handleBusy hooks st what args
+    | none => handle hooks st args)
   guarded (syncMenus st)
 
 /-- The worker's font search, from this process's environment (task 12.2d): the worker reads

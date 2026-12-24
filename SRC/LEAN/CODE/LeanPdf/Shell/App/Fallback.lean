@@ -12,8 +12,9 @@ have no in-process fallback: without a worker the viewer refuses the open and sa
 macOS app does.
 
 * `Ops`: what the viewer can do in its own process when it is allowed to: open (with the facts of
-  the document), outline, page render, window render, page text, links, the fonts a page needs and
-  an attachment's bytes. The viewer calls these only through the record it is given, never by name.
+  the document), outline, page render, window render, page text, links, the fonts a page needs, an
+  attachment's bytes, the bytes of a save and the preview of edited saved marks (task 29.10). The
+  viewer calls these only through the record it is given, never by name.
 * `InProcess.ops`: the only record of them.
 
 The record reaches the viewer in its hooks (`Viewer.Hooks.fallback`). Only the development
@@ -22,9 +23,6 @@ its smoke test asks for the same (`LEANPDF_VIEWER_TEST_FALLBACK=1`). The release
 empty hooks, so no variable or argument can switch it to in-process work, and its `main` does not
 refer to `InProcess`. Allowing the fallback in releases would be one argument in
 `SRC/LEAN/APPS/LeanPdfViewer.lean`.
-
-Save and the preview of edited saved marks still parse in the viewer's process, in every build,
-until row 29.10 (`Viewer.localDoc`); they are not part of this record.
 -/
 
 namespace LeanPdf.Shell.App.Fallback
@@ -57,6 +55,12 @@ structure Ops where
   fonts : Limits → Core.Doc.Doc → Nat → Fonts.Missing.Needs
   /-- The decoded bytes of an attachment (`Core.Doc.Attachments.decode`), or the error text. -/
   attachment : Limits → Core.Doc.Doc → Core.Doc.Attachments.Attachment → Except String ByteArray
+  /-- A save's checked output, the marks read back and the number written or deleted (`Save.build`),
+  with the date and the IV seed. -/
+  build : Limits → Core.Doc.Doc → Marks.Store → String → ByteArray →
+    Except String (ByteArray × List Marks.Mark × Nat)
+  /-- The document with the changes of saved marks (`Save.preview`; `none`: there are none). -/
+  preview : Limits → Core.Doc.Doc → Marks.Store → String → Except String (Option Core.Doc.Doc)
 
 namespace InProcess
 
@@ -116,6 +120,8 @@ def ops : Ops where
   links := fun limits doc p => Links.pageLinks doc limits p
   fonts := fonts
   attachment := fun limits doc a => (Core.Doc.Attachments.decode doc limits a).mapError renderError
+  build := Save.build
+  preview := Save.preview
 
 end InProcess
 

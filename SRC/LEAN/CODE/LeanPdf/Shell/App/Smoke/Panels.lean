@@ -989,12 +989,18 @@ def smokeTint (st : IO.Ref State) (dir : String) : IO Unit := do
       out := out.push s!"sel3-text: {(Select.rangeText ix.cells a b).length}"
   -- 2. Search `safe`: the first hit (current, orange) lies over the marker.
   st.modify ({ · with sel := none })
+  let canvas0 := ((← st.get).canvasW, (← st.get).canvasH)
   sendEvent ".c" "<Control-Key-f>"
   discard <| run ["update", "idletasks"]
   discard <| run ["set", "::leanpdf::query", "safe"]
   sendEvent ".find.e" "<Key-Return>"
   discard <| run ["update"]
   out := out.push s!"hit: kind={← kindOf "hit"} items={← tagCount "hit"} photos={← tintImages} status={← run [".status", "cget", "-text"]}"
+  -- Task 29.10 (13.68): opening the find bar made the page area smaller. The viewer takes the new
+  -- size 100 ms later and draws the page again; the search result stays in the status line.
+  let waited ← calm st
+  out := out.push s!"hit-later: canvas {canvas0} -> {((← st.get).canvasW, (← st.get).canvasH)} \
+    calm={waited} status={← run [".status", "cget", "-text"]}"
   out := out.push s!"hit-ink: {← probe inkPt}"
   out := out.push s!"hit-paper: {← probe (centre other)}"
   out := out.push s!"ms-hits: {← timeMs 5 redraw}"

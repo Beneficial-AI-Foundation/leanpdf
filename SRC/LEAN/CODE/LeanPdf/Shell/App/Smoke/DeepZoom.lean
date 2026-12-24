@@ -118,7 +118,9 @@ def tileReport (st : IO.Ref State) (tag : String) (check : Nat := 12) : IO (Arra
   out := out.push s!"{tag}-fullres-bad: {fullBad}"
   -- Sharp: the tile is the region render of its window; the photo is that image with the
   -- page's highlights multiplied in at the tile's offset.
-  let d := s.view.getD doc
+  let d := match s.preview.map (LeanPdf.Api.openBytes · { limits }) with
+    | some (.ok d) => d.doc
+    | _ => doc
   let mine := (okTiles.filter fun ts => ts.visible && ts.key.key.page == s.page).toList.take check
   let mut regionBad := 0
   let mut photoBad := 0

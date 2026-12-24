@@ -683,6 +683,54 @@ else the problem. An update supersedes only annotation objects, so a different p
 a superseded object had a second role in the page tree. -/
 def pageCheck (orig got : Doc.Doc) : Option String := pageListCheck (pageRefs orig) (pageRefs got)
 
+/-! ## Comparing bytes in place -/
+
+/-- Whether the first `k` bytes of `a` and `b` agree, compared in place from the last one. -/
+def sameUpTo (a b : ByteArray) : (k : Nat) → k ≤ a.size → k ≤ b.size → Bool
+  | 0, _, _ => true
+  | k + 1, ha, hb => if a[k] == b[k] then sameUpTo a b k (by omega) (by omega) else false
+
+/-- `sameUpTo` compares every byte below `k`. -/
+theorem sameUpTo_iff (a b : ByteArray) : ∀ (k : Nat) (ha : k ≤ a.size) (hb : k ≤ b.size),
+    sameUpTo a b k ha hb = true ↔ ∀ (i : Nat) (h : i < k), a[i] = b[i]
+  | 0, _, _ => by simp [sameUpTo]
+  | k + 1, ha, hb => by
+    have ih := sameUpTo_iff a b k (by omega) (by omega)
+    simp only [sameUpTo, beq_iff_eq]
+    split
+    · rename_i h
+      rw [ih]
+      refine ⟨fun hh i hi => ?_, fun hh i hi => hh i (by omega)⟩
+      by_cases e : i = k
+      · subst e; exact h
+      · exact hh i (by omega)
+    · rename_i h
+      simp only [Bool.false_eq_true, false_iff]
+      exact fun hh => h (hh k (by omega))
+
+/-- **Whether two byte strings are the same**, compared in place (task 29.10): their arrays
+(`ByteArray.data`) take 8 bytes of memory per byte and side. -/
+def sameBytes (a b : ByteArray) : Bool :=
+  if h : a.size = b.size then sameUpTo a b a.size (Nat.le_refl _) (Nat.le_of_eq h) else false
+
+/-- `sameBytes` is equality. -/
+theorem sameBytes_iff (a b : ByteArray) : sameBytes a b = true ↔ a = b := by
+  unfold sameBytes
+  split
+  · rename_i h
+    rw [sameUpTo_iff]
+    exact ⟨fun hh => ByteArray.ext_getElem h fun i h1 _ => hh i h1, fun e i hi => by subst e; rfl⟩
+  · rename_i h
+    simp only [Bool.false_eq_true, false_iff]
+    exact fun e => h (congrArg ByteArray.size e)
+
+/-- `sameBytes` is the comparison of the sizes and of the arrays that it replaces. -/
+theorem sameBytes_eq_data (a b : ByteArray) :
+    sameBytes a b = (a.size == b.size && a.data == b.data) := by
+  rw [Bool.eq_iff_iff, sameBytes_iff]
+  simp only [Bool.and_eq_true, beq_iff_eq]
+  exact ⟨fun e => by subst e; exact ⟨rfl, rfl⟩, fun ⟨_, h⟩ => ByteArray.ext h⟩
+
 /-! ## Paths and the atomic write -/
 
 /-- The file Save As… proposes (see the module doc). -/
@@ -741,7 +789,7 @@ def writeAtomic (path : String) (bytes : ByteArray)
     let back ← match ← Shell.Read.readFile tmp bytes.size .inputBytes with
       | .ok b => pure b
       | .error _ => pure ByteArray.empty
-    if back.size != bytes.size || back.data != bytes.data then
+    if !sameBytes back bytes then
       throw (IO.userError s!"the temporary file {tmp} does not read back as written")
     prepare tmp
     IO.FS.rename tmp fp
@@ -791,11 +839,35 @@ inductive DiskState where
   deriving BEq, Repr
 
 /-- **Whether the file on disk still holds the bytes we opened** (`onDisk`: its content, `none`
-when it cannot be read): sizes first, then a full comparison. -/
+when it cannot be read): sizes first, then a full comparison, in place (`sameBytes`). -/
 def diskState (opened : ByteArray) (onDisk : Option ByteArray) : DiskState :=
   match onDisk with
   | none => .missing
+  | some d => if sameBytes d opened then .same else .changed
+
+/-- `diskState` with the comparison of the arrays, as it was before task 29.10. -/
+def diskStateSpec (opened : ByteArray) (onDisk : Option ByteArray) : DiskState :=
+  match onDisk with
+  | none => .missing
   | some d => if d.size == opened.size && d.data == opened.data then .same else .changed
+
+/-- Comparing in place changes no answer. -/
+theorem diskState_eq_spec (opened : ByteArray) (onDisk : Option ByteArray) :
+    diskState opened onDisk = diskStateSpec opened onDisk := by
+  cases onDisk with
+  | none => rfl
+  | some d => simp only [diskState, diskStateSpec, sameBytes_eq_data]
+
+/-- **`same` means the same bytes**: Save goes on exactly when the file still holds what was
+opened. -/
+theorem diskState_same_iff (opened : ByteArray) (onDisk : Option ByteArray) :
+    diskState opened onDisk = .same ↔ onDisk = some opened := by
+  cases onDisk with
+  | none => simp [diskState]
+  | some d =>
+    simp only [diskState, Option.some.injEq]
+    rw [← sameBytes_iff]
+    cases sameBytes d opened <;> simp
 
 /-- **The overwrite comparison on disk** (task 12.1): `diskState` of the file `path` against
 the `opened` bytes, read through the shared capped read (`Shell.Read.readFile`) with the cap
@@ -997,29 +1069,6 @@ structure Outcome where
   total : Nat
   /-- What the user should know about the written file's protection (task 12.4, `notes`). -/
   notes : List String := []
-
-/-- Whether the first `k` bytes of `a` and `b` agree, compared in place from the last one. -/
-def sameUpTo (a b : ByteArray) : (k : Nat) → k ≤ a.size → k ≤ b.size → Bool
-  | 0, _, _ => true
-  | k + 1, ha, hb => if a[k] == b[k] then sameUpTo a b k (by omega) (by omega) else false
-
-/-- `sameUpTo` compares every byte below `k`. -/
-theorem sameUpTo_iff (a b : ByteArray) : ∀ (k : Nat) (ha : k ≤ a.size) (hb : k ≤ b.size),
-    sameUpTo a b k ha hb = true ↔ ∀ (i : Nat) (h : i < k), a[i] = b[i]
-  | 0, _, _ => by simp [sameUpTo]
-  | k + 1, ha, hb => by
-    have ih := sameUpTo_iff a b k (by omega) (by omega)
-    simp only [sameUpTo, beq_iff_eq]
-    split
-    · rename_i h
-      rw [ih]
-      refine ⟨fun hh i hi => ?_, fun hh i hi => hh i (by omega)⟩
-      by_cases e : i = k
-      · subst e; exact h
-      · exact hh i (by omega)
-    · rename_i h
-      simp only [Bool.false_eq_true, false_iff]
-      exact fun hh => h (hh k (by omega))
 
 /-- Whether `pre` is a prefix of `bs`. The bytes are compared in place (task 29.7b):
 through arrays (`isPrefixSpec`) a save of a 100 MiB file took the document worker over its memory
@@ -1553,9 +1602,13 @@ def updateEstimate (store : Store) : Nat :=
     n + 16384 + 8 * t + 96 * p) 0 + 16384 * store.deletedSaved.length
 
 /-- **The expected output of a Save** (task 12.3b; the viewer reserves it in its work pool
-before building, `Budget.Op.output`): the original bytes plus the update (`updateEstimate`). -/
+before building, `Budget.Op.output`): the original `size` bytes plus the update
+(`updateEstimate`). -/
+def outputEstimateOf (size : Nat) (store : Store) : Nat := size + updateEstimate store
+
+/-- `outputEstimateOf` for the parsed document `doc`. -/
 def outputEstimate (doc : Doc.Doc) (store : Store) : Nat :=
-  doc.file.bytes.size + updateEstimate store
+  outputEstimateOf doc.file.bytes.size store
 
 #guard updateEstimate {} == 65536
 #guard
@@ -1743,28 +1796,34 @@ def write (limits : Limits) (doc : Doc.Doc) (store : Store) (target : String)
                    notes := notesFor limits doc n }
     catch e => return .error s!"cannot write {target}: {oneLine (toString e)}"
 
-/-! ## Save on the effect layer (task 17.4b)
+/-! ## Save on the effect layer (tasks 17.4b, 29.10)
 
-Plan.md §6 "Phase 17 — Capability theorems". The Tk viewer saves through these `App` forms:
-the file is named by a **grant** (a save dialog's answer, or the overwrite confirmation of the
-opened file, `Op.askChoice`), the randomness is `Op.randomBytes`, the comparison with the disk
-is `Op.readFile` of the opened file's grant and the write is `Op.writeFileAtomic` (temporary
-sibling, read-back, permissions kept, rename: one primitive). The `IO` forms above stay for the
-macOS FFI (`FfiMarks`) and the tests (`SRC/LEAN/TEST/Tests/CappedRead`); the viewer reaches none of them. -/
+Plan.md §6 "Phase 17 — Capability theorems". The Tk viewer saves through the document worker
+(`Viewer.buildSave`: `saveBuild` in the document's worker, `strictCheck` in a fresh one). What it does
+itself is here: the file is named by a **grant** (a save dialog's answer, or the overwrite
+confirmation of the opened file, `Op.askChoice`), the randomness is `Op.randomBytes`, the comparison
+with the disk is `Op.readFile` of the opened file's grant and the write is `Op.writeFileAtomic`
+(temporary sibling, read-back, permissions kept, rename: one primitive). The `IO` forms above stay for
+the macOS FFI (`FfiMarks`) and the tests (`SRC/LEAN/TEST/Tests/CappedRead`); the viewer reaches none of
+them. -/
+
+/-- **The seed of an encrypted document's save**: the random bytes `b`, refused when they are fewer
+than `seedSize` (the document worker refuses them too, `Worker.Serve.saveBuildOf_seed`). -/
+def checkSeed (b : ByteArray) : Except String ByteArray :=
+  if b.size < seedSize then
+    .error s!"cannot save an encrypted document: the operating system gave {b.size} random bytes, \
+      {seedSize} are needed"
+  else .ok b
+
+#guard (checkSeed (ByteArray.mk (Array.replicate 31 0))).toOption.isNone
+#guard (checkSeed (ByteArray.mk (Array.replicate 32 0))).toOption.isSome
 
 /-- `seedFor` on the effect layer: fresh randomness (`Op.randomBytes`, `seedSize` bytes of
-each source) for an encrypted document, else empty. -/
-def seedApp (doc : Doc.Doc) : App (Except String ByteArray) := do
-  if doc.file.crypt.isNone then return .ok ByteArray.empty
-  App.tryCatch (do return .ok (← App.perform (.randomBytes seedSize)))
+each source) for an `encrypted` document, else empty. -/
+def seedApp (encrypted : Bool) : App (Except String ByteArray) := do
+  if !encrypted then return .ok ByteArray.empty
+  App.tryCatch (do return checkSeed (← App.perform (.randomBytes seedSize)))
     fun e => return .error s!"cannot save an encrypted document: {oneLine (toString e)}"
-
-/-- `buildNow` on the effect layer, dated `date` (the caller's clock). -/
-def buildApp (limits : Limits) (doc : Doc.Doc) (store : Store) (date : String) :
-    App (Except String (ByteArray × List Mark × Nat)) := do
-  match ← seedApp doc with
-  | .error e => return .error e
-  | .ok seed => App.lazy fun _ => build limits doc store date seed
 
 /-- `diskStateAt` on the effect layer: the file of the grant `g` (the opened file) compared
 with the `opened` bytes, read with the cap `opened.size` (`Op.readFile`); `.missing` when it
@@ -1780,20 +1839,6 @@ def diskStateApp (opened : ByteArray) (g : Grant) : App DiskState :=
 file's permissions kept; `resolve`: a symbolic link in the path is followed, so it stays one). -/
 def writeAtomicApp (g : Grant) (bytes : ByteArray) (resolve : Bool := false) : App Unit :=
   App.perform (.writeFileAtomic g bytes true resolve)
-
-/-- `write` on the effect layer: builds and checks the bytes (`buildApp`), then writes them
-into the grant's file atomically. -/
-def writeApp (limits : Limits) (doc : Doc.Doc) (store : Store) (g : Grant) (date : String) :
-    App (Except String Outcome) := do
-  match ← buildApp limits doc store date with
-  | .error e => return .error e
-  | .ok (bytes, got, n) =>
-    App.tryCatch (do
-        writeAtomicApp g bytes
-        return .ok { path := g.path, marks := n,
-                     appended := bytes.size - doc.file.bytes.size, size := bytes.size,
-                     total := got.length, notes := notesFor limits doc n })
-      fun e => return .error s!"cannot write {g.path}: {oneLine (toString e)}"
 
 /-! ## Status texts shared by the shells (task 11.3e2)
 
