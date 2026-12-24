@@ -48,8 +48,10 @@ the resident set at its start is a FAILURE that stops the campaign at once (exit
 Findings (`SRC/TEST/fuzz-findings/README.md`): a problem a target found is not fixed by the
 fuzzing task; it is kept there and left out of the gating run by a narrow filter in its target,
 either by not generating its inputs or by counting it as `known` instead of a failure.
-`--findings` lifts the filters. No target here filters anything (F1 to F6 are fixed; F1, F4 and F5 are regression cases of
-`xfdf` and `writer`).
+`--findings` lifts the filters. Two targets filter one finding each, both of task 29.8b and
+described in their module docs: `writer` (W1, a comment of two highlights on the same quads: Save
+refuses) and `xfdf` (I1, a dragged icon on a default place). F1 to F6 are fixed; F1, F4 and F5 are
+regression cases of `xfdf` and `writer`.
 
 Usage:
 ```

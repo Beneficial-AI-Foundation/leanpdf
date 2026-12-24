@@ -45,15 +45,19 @@ shrinking index), checked by `#guard`s and the suite `SRC/LEAN/TEST/Tests/Xfdf.l
   note, so that importing a file into the store it came from added a duplicate. Files exported
   by earlier versions have the moved box: they import as they always did, with the note at that
   box's corner, where its icon was drawn; only into a store that still holds the note at its
-  clicked point does it come as a second one. For a note on a selection `rect` is its icon box
-  inside the page box (`Mark.rect`, as Save writes the `/Rect`). A note anchored to a selection keeps its quads in a `coords` attribute on the
+  clicked point does it come as a second one. The PDF still gets the moved box, so a note at
+  the edge that is saved and read back is at that corner, and a file exported before the save has
+  it elsewhere: imported after reopening, it adds a second note. For a note on a selection `rect` is
+  its icon box inside the page box (`Mark.rect`, as Save writes the `/Rect`). A note anchored to a
+  selection keeps its quads in a `coords` attribute on the
   `<text>` element — not part of the `text` element in ISO 19444-1, ignored by other readers,
   read back by us — exactly as 9.5b keeps them in a non-standard `/QuadPoints` on the `/Text`
   annotation. A **moved** note (task 16.2, Decisions 16.1(a)) is exported the same way: its
   `rect` is the icon box at the place the reader dragged it to.
 * **A highlight's comment** (`Marks.Store.commentOf`: the newest note anchored to exactly its
   quads, with a text; task 9.8) is exported in the standard form (task 9.11): `<contents>` of
-  the `<highlight>` (of the first one, when several lie on the same quads), followed by a `<popup>` whose `name` is `leanpdf-mark-ID-popup-CID` — the
+  the `<highlight>` (of the first one, when several lie on the same quads), followed by a
+  `<popup>` whose `name` is `leanpdf-mark-ID-popup-CID` — the
   form Save writes into the PDF since 9.5g (`/Contents` + `/Popup`, rule A11: the popup's
   `/NM` carries the comment note's id), and the form Acrobat, Foxit and Okular write. As in
   the PDF, the comment has no colour of its own: it is the highlight's (`Save.normalize`).

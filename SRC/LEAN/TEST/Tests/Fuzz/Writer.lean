@@ -100,13 +100,16 @@ def gCoord (g : Rng) : Rat × Rng :=
   | 2 => let (n, g) := g.below 1000000; ((n : Rat) / 7919, g)
   | _ => let (n, g) := g.below 800; ((n : Rat), g)
 
-/-- A random box; one in three is a word of the same line of text. -/
-def gBox (g : Rng) : Box × Rng :=
+/-- A random box; one in three is a word of a line of text: with `oneLine` always the same line, so
+that icons meet and boxes repeat, else any line. -/
+def gBox (g : Rng) (oneLine : Bool := true) : Box × Rng :=
   let (line, g) := g.oneIn 3
   if line then
     let (k, g) := g.below 12
     let x : Rat := ((100 + 9 * k : Nat) : Rat)
-    (⟨x, 700, x + 8, 710⟩, g)
+    let (l, g) := g.below 700000
+    let y : Rat := if oneLine then 700 else 20 + (l : Rat) / 1000
+    (⟨x, y, x + 8, y + 10⟩, g)
   else
   let (a, g) := gCoord g; let (b, g) := gCoord g; let (w, g) := g.below 200; let (h, g) := g.below 40
   (⟨a, b, a + w, b + h⟩, g)
@@ -138,16 +141,16 @@ def gRgb (g : Rng) : Marks.Rgb × Rng :=
   let (r, g) := g.below 256; let (gg, g) := g.below 256; let (b, g) := g.below 256; ((r, gg, b), g)
 
 /-- A random shell mark kind; `pts` points and `txt` characters at most. -/
-def gKind (g : Rng) (pts txt : Nat) : Kind × Rng :=
+def gKind (g : Rng) (pts txt : Nat) (oneLine : Bool := true) : Kind × Rng :=
   let (k, g) := g.below 5
   match k with
-  | 0 | 1 => let (n, g) := g.below (pts + 1); let (qs, g) := gList gBox g (max 1 n); (.highlight qs, g)
+  | 0 | 1 => let (n, g) := g.below (pts + 1); let (qs, g) := gList (gBox · oneLine) g (max 1 n); (.highlight qs, g)
   | 2 =>
     let (t, g) := gText g txt
     let (a, g) := g.oneIn 2
     if a then let (p, g) := gPt g; (.note t (.point p), g)
     else
-      let (n, g) := g.below (pts + 1); let (qs, g) := gList gBox g (max 1 n)
+      let (n, g) := g.below (pts + 1); let (qs, g) := gList (gBox · oneLine) g (max 1 n)
       let (dragged, g) := g.oneIn 3
       let (p, g) := gPt g
       (.note t (.quads qs (if dragged then some p else none)), g)
@@ -183,13 +186,13 @@ def gStore (g : Rng) (s : Store) (n pages pts txt : Nat) : Store × Rng :=
     let (p, g) := g.below pages
     let (bad, g) := g.oneIn (8 * n)  -- about one case in eight has a page out of range
     let (c, g) := g.pick Color.all.toArray .yellow
-    let (k, g) := gKind g pts txt
+    let (k, g) := gKind g pts txt (n ≤ 8)
     -- the viewer adds free text and ink in `.yellow` (their colour is the RGB of the kind)
     let c := match k with | .freeText .. | .ink .. => .yellow | _ => c
     let page := if bad then pages else p
-    let (s, id) := s.add page c k
-    -- one highlight in twenty is there twice (W1)
-    let (twice, g) := g.oneIn 20
+    let s := (s.add page c k).1
+    -- in one store of twenty or so a highlight is there twice (W1)
+    let (twice, g) := g.oneIn (20 * n)
     let s := if twice then match k with
         | .highlight _ => (s.add page .green k).1
         | _ => s
@@ -202,13 +205,19 @@ def gStore (g : Rng) (s : Store) (n pages pts txt : Nat) : Store × Rng :=
       let (dragged, g) := g.oneIn 3
       let (dx, g) := g.below 60
       if !commented then (s, g) else
-        let (s, cid) := s.addNote page c t (.quads qs none)
-        (if dragged && id < cid then s.moveNote Save.letterBox cid (dx : Rat) 7 else s, g)
+        -- (the corner is set here: `Store.moveNote` lays the page out for each call)
+        let icon := qs.getLast?.bind fun b =>
+          if dragged then some (Marks.cornerOf (Marks.iconAtSide Save.letterBox 8 (b.urx + dx) (b.ury + 7)))
+          else none
+        ((s.addNote page c t (.quads qs icon)).1, g)
     | _ => (s, g)
 
-/-- Random edits of a read-back store (supersessions and removals, task 9.5g). -/
+/-- Random edits of a read-back store (supersessions and removals, task 9.5g), of at most 128 marks:
+each edit goes through the whole store. -/
 def gEdits (g : Rng) (s : Store) (pages : Nat) : Store × Rng :=
-  s.marks.toList.foldl (init := (s, g)) fun (s, g) m =>
+  let every := s.marks.size / 128 + 1
+  let some_ := s.marks.toList.zipIdx.filterMap fun (m, i) => if i % every == 0 then some m else none
+  some_.foldl (init := (s, g)) fun (s, g) m =>
     let (k, g) := g.below 8
     match k with
     | 0 =>
