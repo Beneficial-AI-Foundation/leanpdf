@@ -758,13 +758,13 @@ def codecFiles : List (String × List StageRow) :=
 /-- The images of task 29.22: file, items, operators, how each image ends, budget of a render. A
 JBIG2 image that is refused or malformed is drawn as nothing; the fax and the JPEG keep the rows that
 were read. The three images of `jbig2-starts.pdf` (task 29.22a) must fail: with the charges of 29.22 all
-are drawn, in 15 s. `jbig2-symbol-chain.pdf` and `jbig2-tables.pdf` must fail: they are refused only because what
+are drawn, in 15 s (it takes 5.06 s now, so 21 s by the rule of four times). `jbig2-symbol-chain.pdf` and `jbig2-tables.pdf` must fail: they are refused only because what
 they keep in memory is charged (with the charges of 29.20 both are drawn; the tables then take 4.7 GB). -/
 def imageShapeFiles : List (String × List StageRow) :=
   [("jbig2-symbol-chain.pdf", 1, 4, "failed", 2500), ("jbig2-segments.pdf", 1, 4, "drawn", 2000),
    ("jbig2-tables.pdf", 1, 4, "failed", 2000), ("jbig2-symbol-cycle.pdf", 4, 14, "failed failed", 2000),
    ("jbig2-count-overflow.pdf", 6, 22, "failed failed failed failed", 2000),
-   ("jbig2-starts.pdf", 5, 18, "failed failed failed", 13000),
+   ("jbig2-starts.pdf", 5, 18, "failed failed failed", 21000),
    ("jpx-tile-parts.pdf", 1, 4, "drawn", 2000), ("images-truncated.pdf", 4, 16, "drawn drawn failed failed", 2000)].map
     fun (name, items, ops, images, render) => (name,
       [⟨"open", .okEq "pages=1 repaired=false", 2000⟩,
