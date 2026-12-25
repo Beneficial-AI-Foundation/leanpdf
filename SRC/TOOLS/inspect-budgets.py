@@ -258,7 +258,7 @@ def self_test(inspect, jobs):
             o.write(FAKE)
         os.chmod(stand_in, 0o755)
 
-        def case(name, expect, binary, root, columns, rows, special=None, extra="", again=0):
+        def case(name, expect, binary, root, columns, rows, special=None, extra="", again=0, slack=1):
             nonlocal failed
             with open(table, "w") as o:
                 o.write(extra + "file " + " ".join(columns) + "\n")
@@ -267,7 +267,7 @@ def self_test(inspect, jobs):
                                         for v in columns) + "\n")
             said = []
             try:
-                bad = check(binary, root, table, jobs, 1, slack=1, say=said.append)
+                bad = check(binary, root, table, jobs, 1, slack=slack, say=said.append)
             except Setup as e:
                 bad = [str(e)]
             ok = (len(bad) == len(expect) and all(e in b for e, b in zip(expect, bad))
@@ -278,7 +278,8 @@ def self_test(inspect, jobs):
         both = [small, slow]
         case("a sound table", [], inspect, real, views, both)
         case("a budget that is too small", [slow + " text: over its budget alone"], inspect, real,
-             views, both, {(slow, "text"): "0.00/0"}, again=1)
+             views, both, {(slow, "text"): "0.00/0"}, again=1,
+             slack=30)  # a slow machine must reach the comparison, not the wall-clock limit
         case("a file without a budget", [slow + ": this file has no budget"], inspect, real, views,
              [small])
         case("a budget without its file", ["gone.pdf: a budget for a file"], inspect, real, views,
