@@ -251,7 +251,7 @@ The original roadmap through milestone M12 is complete and merged. The
     the page;
   * CI re-checks the proofs with a second implementation of Lean's kernel (lean4lean, which is
     derived from the first) and runs a native macOS job.
-* **Hardening II (Phase 29, in progress):**
+* **Hardening II (Phase 29):**
   * both viewers open, draw, search and save PDFs in the worker only. Without a worker, or with one
     that cannot confine itself, they open nothing. A stalled open or save ends at a deadline. XFDF files
     are still parsed in the GUI process, which is not sandboxed;
