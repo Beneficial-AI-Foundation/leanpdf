@@ -101,7 +101,11 @@ def smokeSaving (st : IO.Ref State) (dir : String) (deaf : Bool) : IO Unit := do
   let gap : IO Nat := return ((← run ["set", "::leanpdf::hbMax"]).toNat?).getD 99999
   let path := file "doc.pdf"
   let some world ← word | do
-    check "the word" false
+    let why := match ← pageIndex st 0 with
+      | .ok ix => s!"asked again, the page has {ix.cells.size} characters"
+      | .error e => s!"asked again: {e}"
+    let s ← ses.state.get
+    check "the word" false s!"{why}; {s.spawns} workers started, {s.timeouts} timeouts, last stop {s.lastStop}; {← k.status}"
     discard <| run ["destroy", "."]
   -- A save that must end at the deadline with `want`: what is tried meanwhile, and what stays.
   let stalledSave (name : String) (cmd : List String) (want : String) : IO Unit := do

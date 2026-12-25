@@ -96,14 +96,14 @@ This record does not establish how the current viewer renders it.
 
 Written on 2026-12-24 on a Mac. First CI run of the new steps, on commit `d744e5f` (ledger, Log 2026-12-24):
 `no-worker` and `saving` passed, and so did the probe of the hardening flags. `prefix` and `windows-asserts` failed there
-and again on `27f66a1`. Both checks were corrected after that (`052f86a`). `prefix` passed on `66ed4a6`. `windows-asserts` is marked
-*not passed yet*: nothing on Windows confirms it so far.
+and again on `27f66a1`. Both checks were corrected after that (`052f86a`). `prefix` passed on `66ed4a6`, `windows-asserts` on
+`f488e5e` and again on `d1d16a0`.
 
 | Claim | Checked on GitHub's Windows runner (x86_64) by |
 |---|---|
 | The worker is confined | `windows`: suite `worker-confinement`, `SRC/TOOLS/worker-confinement-test.sh` |
 | No failed assertion asks on stdin | `windows`, `windows-viewer`: `SRC/TOOLS/assert-abort-test.sh` |
-| No assertion fails in the suites, the fuzz smoke, the hostile files and the pinned corpus | `windows-asserts` (*not passed yet*): `SRC/TOOLS/asserts.sh --smoke`; with the long fuzz profile each night (`nightly.yml`) |
+| No assertion fails in the suites, the fuzz smoke, the hostile files and the pinned corpus | `windows-asserts`: `SRC/TOOLS/asserts.sh --smoke`; with the long fuzz profile each night (`nightly.yml`) |
 | A stalled open ends at its deadline and the next file opens | `windows-viewer`: `SMOKE_WORKER=1 viewer-smoke-windows.sh`, case 29.9 |
 | A stalled save ends at its deadline; the file and the marks stay | `windows-viewer`: `viewer-boundary-windows.sh BIN saving` |
 | Without a worker the released viewer opens nothing | `windows-viewer`: `viewer-boundary-windows.sh BIN no-worker` |

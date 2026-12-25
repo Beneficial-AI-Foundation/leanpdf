@@ -3651,6 +3651,10 @@ cp "$D/doc.pdf" "$work/saving-deaf.pdf"
 printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = --no-subst ] && exec /bin/sleep 60; done\nexec /usr/bin/env -i "%s" "$@"\n' \
   "$repo/.lake/build/bin/worker" > "$work/deaf-worker"
 chmod +x "$work/deaf-worker"
+# Once before the clock runs: macOS asks Apple about a new script at its first launch, usually in 0.2 s;
+# when no answer comes it waits 3 s, the deadline below (twice on 2026-12-24). With empty input the
+# worker ends at once.
+timeout 60 "$work/deaf-worker" < /dev/null > /dev/null 2>&1 || true
 LEANPDF_VIEWER_SMOKE_MODE=saving LEANPDF_WORKER_DEADLINE_MS=$((3000 * tscale)) viewer_timeout=120 \
   run_viewer "$S" "$S/doc.pdf" || { echo "FAIL: saving run failed" >&2; fail=1; }
 LEANPDF_VIEWER_SMOKE_MODE=saving-deaf LEANPDF_WORKER_DEADLINE_MS=$((3000 * tscale)) \
