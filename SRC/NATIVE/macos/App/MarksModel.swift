@@ -4,9 +4,9 @@
 // Lean code (LeanPdf/Shell/App/Marks.lean, Bubble.lean, Toolbar.lean through FfiMarks); this
 // file only moves values between Swift and the C API. Unverified shell code (Plan.md §8).
 //
-// The store is created from the bytes the document was opened from (leanpdf_doc_bytes: the
-// capped read's bytes, kept by the core), so the marks already saved in the file are listed as
-// saved, exactly as the Tk viewer restores them on open.
+// The store is created from the open document (leanpdf_marks_create_doc, task 29.12a): from what the
+// document worker read at open, so the marks already saved in the file are listed as saved, exactly as
+// the Tk viewer restores them on open.
 
 import AppKit
 import LeanPdfC
@@ -183,25 +183,26 @@ struct NoteStep {
     /// one byte more, task 11.3e2).
     let originalSize: Int
 
+    /// Why the marks cannot be changed now (nil: they can), task 29.12b: during a save an edit would
+    /// be missing from the file that replaces this document, during an open it would go with this
+    /// document. Asked before every edit, whatever part of the window makes it.
+    var held: (() -> String?)?
+
     /// Why the store could not be created.
     struct CreateError: Error { let message: String }
 
-    /// The store of `doc`, from the bytes it was opened from.
+    /// The store of `doc` (it keeps the document open).
     init(document doc: Document) throws(CreateError) {
-        guard let bytes = leanpdf_doc_bytes(doc.handle) else {
-            throw CreateError(message: "the document's bytes are not available")
-        }
-        defer { leanpdf_free_bytes(bytes) }
         var err: UnsafeMutablePointer<CChar>? = nil
-        guard let data = bytes.pointee.data,
-              let m = leanpdf_marks_create(data, bytes.pointee.len, &err) else {
+        guard let m = leanpdf_marks_create_doc(doc.handle, &err) else {
             throw CreateError(message: Core.take(err) ?? "the marks could not be read")
         }
         handle = m
-        originalSize = bytes.pointee.len
+        originalSize = leanpdf_doc_byte_count(doc.handle)
     }
 
-    /// A store of PDF bytes (the self-test's reopen of a saved file).
+    #if LEANPDF_TEST_MODES
+    /// A store of PDF bytes (the self-test's reopen of a saved file). Waits for a worker.
     init(bytes: Data) throws(CreateError) {
         var err: UnsafeMutablePointer<CChar>? = nil
         let m: OpaquePointer? = bytes.withUnsafeBytes { raw in
@@ -212,8 +213,9 @@ struct NoteStep {
         handle = m
         originalSize = bytes.count
     }
+    #endif
 
-    deinit { leanpdf_marks_release(handle) }
+    deinit { Core.releaseLater(marks: handle) }
 
     // MARK: queries
 
@@ -346,9 +348,27 @@ struct NoteStep {
         return r
     }
 
+    /// Why no mark can be added to `page` (nil: one can): the message of the store
+    /// (Save.Room.check, task 29.11), asked by adding a text box and taking it back in one group,
+    /// which leaves the marks and the undo steps as they were.
+    func addProblem(page: Int) -> String? {
+        guard grouping == 0 else { return nil }
+        leanpdf_marks_begin_group(handle)
+        defer { leanpdf_marks_end_group(handle) }
+        var id: UInt64 = 0
+        var err: UnsafeMutablePointer<CChar>? = nil
+        if leanpdf_marks_add_free_text(handle, page, "", 0, 0, 10, 0, &id, &err) != 0 {
+            return Core.take(err) ?? "the edit failed"
+        }
+        _ = leanpdf_marks_delete(handle, id, &err)
+        if let err { free(err) }
+        return nil
+    }
+
     /// Runs an edit call; on success the lists are dropped and `onChange` runs.
     @discardableResult
     private func edit(_ call: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32) -> String? {
+        if let why = held?() { return why }
         var err: UnsafeMutablePointer<CChar>? = nil
         let rc = call(&err)
         if rc != 0 { return Core.take(err) ?? "the edit failed" }
@@ -467,7 +487,8 @@ struct NoteStep {
 
     /// Imports XFDF `bytes` (leanpdf_marks_xfdf_import; one undo step when marks were added).
     /// The report's status text (Xfdf.importStatus for `name`) and the number added, or the error.
-    func importXfdf(_ bytes: Data, name: String) -> Result<(status: String, added: Int), EditError> {
+    /// Runs off the main thread (task 29.12b), where `imported` follows.
+    nonisolated func importXfdf(_ bytes: Data, name: String) -> Result<(status: String, added: Int), EditError> {
         var r = leanpdf_xfdf_import()
         var err: UnsafeMutablePointer<CChar>? = nil
         let rc: Int32 = bytes.withUnsafeBytes { raw in
@@ -478,10 +499,11 @@ struct NoteStep {
         if let err { free(err) }
         defer { leanpdf_free_xfdf_import(&r) }
         let text = Core.take(leanpdf_marks_import_status(name, &r)) ?? ""
-        let added = r.added
-        if added > 0 { changed() }
-        return .success((text, added))
+        return .success((text, r.added))
     }
+
+    /// After `importXfdf` added marks.
+    func imported() { changed() }
 
     @discardableResult
     func undo() -> String? { edit { leanpdf_marks_undo(handle, $0) } }

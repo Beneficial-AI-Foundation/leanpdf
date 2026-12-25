@@ -37,6 +37,14 @@ def inViewer {α : Type} (p : App α) : IO α := do
 
 instance : MonadLift App IO := ⟨inViewer⟩
 
+/-- The open document parsed here, by the test: what the smoke steps compare the worker's answers
+with. The viewer itself does not parse on an open (task 29.9), and `State.parsed` stays as it is. -/
+def smokeDoc (st : IO.Ref State) : IO (Option LeanPdf.Core.Doc.Doc) := do
+  let some o := (← st.get).doc | return none
+  match LeanPdf.Api.openBytes o.bytes { limits } with
+  | .ok d => return some d.doc
+  | .error e => throw (IO.userError s!"the test cannot parse the open document: {e.message}")
+
 /-- The monitor's refusal count of the running viewer so far. -/
 def refusals : IO Nat := do
   match ← liveCtx.get with
@@ -95,6 +103,21 @@ def clipGet : IO String := do
 /-- Number of canvas items with tag `tag`. -/
 def tagCount (tag : String) : IO Nat := do
   return ((← run [".c", "find", "withtag", tag]).splitOn " ").filter (!·.isEmpty) |>.length
+
+/-- Waits, with the window running, until nothing the last change of the window started is still to
+come: no delayed resize (`::leanpdf::resizeId`), render, tile or scheduled event. At most `ms`
+milliseconds; returns whether that was enough. -/
+def calm (st : IO.Ref State) (ms : Nat := 10000) : IO Bool := do
+  let deadline := (← IO.monoMsNow) + ms
+  repeat
+    discard <| run ["update"]
+    let resize := (← Run.Tk.eval "catch {after info $::leanpdf::resizeId}") == "0"
+    let s ← st.get
+    if !resize && s.jobs.isEmpty && s.tileJobs.isEmpty && !s.renderQueued && !s.pollQueued then
+      return true
+    if (← IO.monoMsNow) ≥ deadline then break
+    IO.sleep 5
+  return false
 
 /-- Smoke steps of the selection/copy/search test (`LEANPDF_VIEWER_SMOKE_MODE=text`, task
 8.2c), on a document whose page 1 contains the words `safe` and `world` and page 2 the

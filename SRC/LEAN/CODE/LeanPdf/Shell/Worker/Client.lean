@@ -14,9 +14,9 @@ start the `worker` executable (`LeanPdf.Shell.Worker.Main`), exchange frames wit
   **empty environment** (`inheritEnv := false`) and `/` as working directory, so the worker
   sees neither the user's environment (12.2b adds the sandbox) nor a meaningful relative path.
 * **Request** (`request`): frame the request (`Protocol.frameRequest`: valid and within
-  `Protocol.requestCap`, else `notEncodable` without sending), write it, then read one
+  `Protocol.requestCap`, else `notEncodable` without sending), write it and read one
   response frame (cap `Protocol.responseCap`: a longer header is refused before its payload
-  is read) on a dedicated task. With a timeout, the caller polls the task every millisecond;
+  is read), both on a dedicated task. With a timeout, the caller polls the task every millisecond;
   when the deadline passes the worker is **killed** (which closes its stdout, so the reading
   task ends) and `timeout` is returned. A killed or crashed worker gives `exited`; the client
   must spawn a new one.
@@ -80,14 +80,17 @@ instance : ToString ClientError := ⟨ClientError.text⟩
 environment (the worker refuses anything else, task 12.2b). Its configuration goes on the
 command line (task 12.2d, `Protocol.StartConfig.toArgs`): `limits` and the font search of
 `start` (its own `limits` field is replaced by `limits`). `env` carries test settings only:
-`LEANPDF_WORKER_TEST_STALL_MS=N` becomes the worker's `--test-stall-ms=N` flag
+`LEANPDF_WORKER_TEST_STALL_MS=N` becomes the worker's `--test-stall-ms=N` flag and
+`LEANPDF_WORKER_TEST_STALL_ON=NAMES` (task 29.7a) its `--test-stall-on=NAMES` flag
 (`LeanPdf.Shell.Worker.TestHooks`); other entries are ignored. -/
 def spawn (exe : System.FilePath) (limits : Limits := {})
     (env : Array (String × Option String) := #[]) (start : Protocol.StartConfig := {}) :
     IO Client := do
   let stall := (env.findSome? fun (k, v) =>
     if k == "LEANPDF_WORKER_TEST_STALL_MS" then v.bind String.toNat? else none).getD 0
-  let args := { start with limits, stallMs := stall }.toArgs
+  let on := (env.findSome? fun (k, v) =>
+    if k == "LEANPDF_WORKER_TEST_STALL_ON" then v else none).map (·.splitOn ",")
+  let args := { start with limits, stallMs := stall, stallOn := on.getD start.stallOn }.toArgs
   let child ← IO.Process.spawn
     { toStdioConfig := workerStdio, cmd := exe.toString, args, cwd := some "/", env := #[],
       inheritEnv := false }
@@ -100,9 +103,9 @@ def Client.exited? (c : Client) : IO (Option UInt32) := do
   | some s => c.status.set (some s); return some s
   | none => return none
 
-/-- **Kill** the worker (`SIGTERM`) and reap it, unless it has already exited (then it is
-only reaped, so a reused process id is never signalled). Returns the exit status (`none` if
-it could not be reaped). Never throws. -/
+/-- **Kill** the worker (`SIGKILL`; `TerminateProcess` on Windows) and reap it, unless it has
+already exited (then it is only reaped, so a reused process id is never signalled). Returns the exit
+status (`none` if it could not be reaped). Never throws. -/
 def Client.kill (c : Client) : IO (Option UInt32) := do
   if let some s ← c.exited? then return some s
   try c.child.kill catch _ => pure ()
@@ -226,35 +229,50 @@ def Client.sendRaw (c : Client) (bytes : ByteArray) : IO (Except ClientError Uni
     return .ok ()
   catch e => return .error (.exited (toString e))
 
+/-- Sends the frame `f`, then reads one response (blocks for both). -/
+def Client.exchange (c : Client) (f : ByteArray) : IO (Except ClientError Protocol.Response) := do
+  match ← c.sendRaw f with
+  | .error e => return .error e
+  | .ok () => c.readResponse
+
+/-- **Runs `act` for at most `ms` milliseconds**, on a task of its own, so that the deadline also
+covers the writing of a large request to a worker that does not read it (task 29.12a). The worker is
+killed, which ends `act`, when the time is up (`timeout`) or when `stop` gives a reason. -/
+def Client.within (c : Client) (ms : Nat) (act : IO (Except ClientError Protocol.Response))
+    (stop : IO (Option ClientError) := pure none) : IO (Except ClientError Protocol.Response) := do
+  let deadline := (← IO.monoMsNow) + ms
+  let task ← IO.asTask act .dedicated
+  let mut why : Option ClientError := none
+  repeat
+    if ← IO.hasFinished task then break
+    why ← if (← IO.monoMsNow) ≥ deadline then pure (some .timeout) else stop
+    if why.isSome then break
+    IO.sleep 1
+  if let some e := why then
+    discard c.kill
+    discard <| IO.wait task
+    return .error e
+  match ← IO.wait task with
+  | .ok r => return r
+  | .error e => return .error (.exited (toString e))
+
 /-- Wait for a response, killing the worker after `timeoutMs` milliseconds (`none`: wait). -/
 def Client.awaitResponse (c : Client) (timeoutMs : Option Nat) :
-    IO (Except ClientError Protocol.Response) := do
+    IO (Except ClientError Protocol.Response) :=
   match timeoutMs with
   | none => c.readResponse
-  | some ms =>
-    let task ← IO.asTask c.readResponse .dedicated
-    let deadline := (← IO.monoMsNow) + ms
-    repeat
-      if ← IO.hasFinished task then break
-      if (← IO.monoMsNow) ≥ deadline then
-        discard c.kill
-        discard <| IO.wait task
-        return .error .timeout
-      IO.sleep 1
-    match ← IO.wait task with
-    | .ok r => return r
-    | .error e => return .error (.exited (toString e))
+  | some ms => c.within ms c.readResponse
 
-/-- **Send a request and read its response**, with an optional timeout in milliseconds after
-which the worker is killed. -/
+/-- **Send a request and read its response**, with an optional timeout in milliseconds, counted from
+before the request is written, after which the worker is killed. -/
 def Client.request (c : Client) (req : Protocol.Request) (timeoutMs : Option Nat := none) :
     IO (Except ClientError Protocol.Response) := do
   match Protocol.frameRequest c.limits req with
   | none => return .error .notEncodable
   | some f =>
-    match ← c.sendRaw f with
-    | .error e => return .error e
-    | .ok () => c.awaitResponse timeoutMs
+    match timeoutMs with
+    | none => c.exchange f
+    | some ms => c.within ms (c.exchange f)
 
 /-- Ask the worker to quit and reap it (killing it if it does not answer within
 `timeoutMs`). -/
@@ -262,6 +280,70 @@ def Client.close (c : Client) (timeoutMs : Nat := 5000) : IO Unit := do
   match ← c.request .quit (some timeoutMs) with
   | .ok _ => discard (c.waitExit timeoutMs)
   | .error _ => discard c.kill
+
+/-! ## The strict check of a save, in a fresh worker (task 29.7b)
+
+A save through the worker has three steps (`Serve.saveThrough_eq`: together they are
+`App.Save.build`). The document's session answers `saveBuild` with an update and a plan; the client
+appends the update to the original bytes; `strictCheckFresh` has a new worker, which never saw the
+original document, make every check of the result. Only then may the client write it. -/
+
+/-- What the answer to the `strictCheck` request `req` means for the user: the marks read back, or
+why the file must not be written. A failed check's message is passed on **unchanged**
+(`checkReply_error`). -/
+def checkReply (l : Limits) (req : Protocol.Request) :
+    Except ClientError Protocol.Response → Except String (List App.Marks.Mark)
+  | .ok (.checked ms) => .ok ms
+  | .ok (.error _ m) => .error m
+  | .ok _ => .error "the document worker answered the check of the saved file with another message"
+  | .error .notEncodable => .error (req.refusalText l)
+  | .error .timeout => .error "checking the saved file took too long"
+  | .error e => .error e.text
+
+/-- The message of a failed check reaches the user as the worker wrote it. -/
+theorem checkReply_error (l : Limits) (req : Protocol.Request) (k : Protocol.ErrorKind)
+    (m : String) : checkReply l req (.ok (.error k m)) = .error m := rfl
+
+/-- **A file passes only when a worker said so**: marks come from a `checked` answer and from
+nothing else (no timeout, crash, unreadable or unexpected answer). -/
+theorem checkReply_ok {l : Limits} {req : Protocol.Request}
+    {r : Except ClientError Protocol.Response} {ms : List App.Marks.Mark}
+    (h : checkReply l req r = .ok ms) : r = .ok (.checked ms) := by
+  unfold checkReply at h
+  split at h <;> cases h
+  rfl
+
+/-- **A strict check from either viewer always fits its request**: an output within the viewers' work
+pool (both refuse a save whose expected output, `App.Save.outputEstimate`, is larger, before building
+it) leaves 832 MiB for the marks and the plan under the default limits. -/
+theorem pool_strictCheck_fits (b : ByteArray) (s : Protocol.StoreFacts) (p : Protocol.PlanFacts)
+    (hs : Protocol.storeFacts.valid s = true) (hp : Protocol.planFacts.valid p = true)
+    (hb : b.size ≤ App.Budget.ceilings.poolBytes)
+    (hm : (Protocol.storeFacts.enc s).size + (Protocol.planFacts.enc p).size ≤ 832 * 1048576) :
+    Protocol.frameRequest Limits.default (.strictCheck b s p) =
+      some (Protocol.encodeFrame Protocol.request (.strictCheck b s p)) := by
+  have h1 : App.Budget.ceilings.poolBytes = 201326592 := rfl
+  have h2 : Protocol.requestCap Limits.default = 1073741888 := by decide
+  exact Protocol.strictCheck_fits _ b s p hs hp (by omega)
+
+/-- **The strict check in a fresh worker** (task 29.7b): starts a worker (without substitute fonts:
+nothing is drawn), sends it the output `bytes` of a save with the store and the plan, and stops it
+after its answer or after `timeoutMs`. The marks read back, or a sentence for the user; the file may
+be written only on `.ok`. Never throws. -/
+def strictCheckFresh (exe : System.FilePath) (limits : Limits) (bytes : ByteArray)
+    (store : Protocol.StoreFacts) (plan : Protocol.PlanFacts)
+    (start : Protocol.StartConfig := {}) (timeoutMs : Nat := 20000)
+    (env : Array (String × Option String) := #[]) (report : String → IO Unit := reportStop) :
+    IO (Except String (List App.Marks.Mark)) := do
+  let req := Protocol.Request.strictCheck bytes store plan
+  try
+    let c ← spawn exe limits env { start with noSubst := true }
+    let r ← match ← c.request req (some timeoutMs) with
+      | .ok r => pure (Except.ok r)
+      | .error e => Except.error <$> c.stopped report e
+    discard c.kill
+    return checkReply limits req r
+  catch e => return .error s!"cannot start the document worker: {e}"
 
 /-! ## Sessions: one worker per open document, requests queued (task 12.2c)
 
@@ -286,7 +368,9 @@ for the render threads of task 8.8 and never waits on the worker's pipes. A **di
   is killed at once; after `preemptMs`, one the GUI cancelled is killed (`cancelled`), and so is
   one that blocks a more urgent request — a lower `prio`, or a newer `prio` 0 one submitted at
   least `newerMs` later (the user moved on) — which then goes back into the queue with `prio`
-  at least 1 (answered later, from scratch).
+  at least 1 (answered later, from scratch). A `saveBuild` or a `preview` is not killed for a more
+  urgent request (`preemptible`): the user would otherwise put a save off by scrolling, again and
+  again, and its deadline would start anew each time.
 * **Idle.** With nothing queued it waits on a promise that `submit`, `setDoc` and `shutdown`
   resolve; a worker whose document is no longer open is killed then.
 
@@ -305,6 +389,25 @@ inductive Reply where
 
 instance : Nonempty Reply := ⟨.cancelled⟩
 
+/-- What the text of a refused open begins with (`openRefused`). -/
+def openRefusedPrefix : String := "the document worker could not open the document: "
+
+/-- The text of a `ClientError.exited` for a document the worker refused to open with the message
+`msg`. -/
+def openRefused (msg : String) : String := openRefusedPrefix ++ msg
+
+/-- **Why the document did not open** (task 29.7a): the worker's own sentence
+(`Api.Error.openMessage`, what the shells show when their parse fails) when that is why a request
+got no answer; `none` for every other reply. For the shells that open through the worker (rows
+29.9, 29.12). -/
+def Reply.openRefusal? : Reply → Option String
+  | .failed (.exited t) => (t.dropPrefix? openRefusedPrefix).map (·.toString)
+  | _ => none
+
+#guard (Reply.failed (.exited (openRefused "This file is damaged."))).openRefusal? ==
+  some "This file is damaged."
+#guard (Reply.failed (.exited "killed")).openRefusal?.isNone && Reply.cancelled.openRefusal?.isNone
+
 /-- A request waiting in a session's queue (or being answered). -/
 structure Queued where
   /-- Session-wide request number (`Session.cancel`). -/
@@ -319,6 +422,13 @@ structure Queued where
   submitted : Nat
   /-- Resolved with the reply. -/
   promise : IO.Promise Reply
+
+/-- **A request that is not interrupted for a more urgent one** (task 29.10): the `saveBuild` of a
+save. Pages asked for while a save runs would otherwise stop it and start it again, as often as the
+user scrolls. The deadline still ends it. This is the rule of the Tk viewer's session
+(`ClientApp.Session.abortCheck`), where a page's text may interrupt a stalled `preview`; the `IO`
+session here keeps a `preview` too (`preemptible`). -/
+def Queued.keeps (q : Queued) : Bool := q.req matches .saveBuild ..
 
 /-- The state a session's GUI side and dispatcher share. -/
 structure SessionState where
@@ -414,6 +524,12 @@ inductive Abort where
   /-- A more urgent request waits. -/
   | preempt
 
+/-- Whether a request in flight may be killed for a more urgent one: not a save's build or a preview
+(task 29.12a), which end at their own deadline. -/
+def preemptible : Protocol.Request → Bool
+  | .saveBuild .. | .preview .. => false
+  | _ => true
+
 /-- Whether the request `q`, in flight for `elapsed` ms, must be stopped. -/
 def Session.abortCheck (s : Session) (q : Queued) (elapsed : Nat) : IO (Option Abort) := do
   let st ← s.state.get
@@ -424,16 +540,38 @@ def Session.abortCheck (s : Session) (q : Queued) (elapsed : Nat) : IO (Option A
   let urgent (o : Queued) : Bool :=
     !st.cancelled.contains o.id && cur == some o.doc &&
       (o.prio < q.prio || (o.prio == 0 && q.prio == 0 && o.submitted ≥ q.submitted + s.cfg.newerMs))
-  if st.queue.any urgent then return some .preempt
+  if preemptible q.req && st.queue.any urgent then return some .preempt
   return none
+
+/-- Whether document `doc` is no longer the session's: another one is open, none is, or the session
+closed (`ClientApp.Session.gone`). -/
+def Session.gone (s : Session) (doc : Nat) : IO Bool := do
+  let st ← s.state.get
+  return st.closed || st.doc.map (·.1) != some doc
+
+/-- Why `Session.openIn` gave up for another document. Nobody sees it: `Session.serve` answers
+`cancelled`. -/
+def superseded : ClientError := .exited "another document was opened"
 
 /-- Drops the running worker (killed and reaped). -/
 def Session.dropClient (s : Session) : IO Unit := do
   if let some (c, _) ← s.client.get then discard c.kill
   s.client.set none
 
+/-- `Client.request` for the `openDoc` of document `d` in the fresh worker `c`, given up at once when
+the session closes or its document changes (task 29.12a, as `ClientApp.Session.openIn`): the worker is
+killed and the error is `superseded`. So a document that takes long to open does not hold up the next
+one. -/
+def Session.openIn (s : Session) (c : Client) (d : Nat × ByteArray × Bool) :
+    IO (Except ClientError Protocol.Response) := do
+  match Protocol.frameRequest c.limits (.openDoc d.2.1 d.2.2) with
+  | none => return .error .notEncodable
+  | some f =>
+    c.within s.cfg.deadlineMs (c.exchange f) do
+      return if ← s.gone d.1 then some superseded else none
+
 /-- The worker for document `d`: the running one when it serves `d` and is alive, else a new
-one (spawned with `env`, opened with `d`'s bytes within the deadline). -/
+one (spawned with `env`, opened with `d`'s bytes within the deadline; `Session.openIn`). -/
 def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
     IO (Except ClientError Client) := do
   if let some (c, id) ← s.client.get then
@@ -448,18 +586,19 @@ def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
   | .error m => return .error (.exited m)
   | .ok c =>
     s.state.modify fun st => { st with spawns := st.spawns + 1 }
-    match ← c.request (.openDoc d.2.1 d.2.2) (some s.cfg.deadlineMs) with
+    match ← s.openIn c d with
     | .ok (.docInfo ..) =>
       s.client.set (some (c, d.1))
       return .ok c
     | .ok (.error _ msg) =>
       discard c.kill
-      return .error (.exited s!"the document worker could not open the document: {msg}")
+      return .error (.exited (openRefused msg))
     | .ok _ =>
       discard c.kill
       return .error (.exited "the document worker answered the open with another message")
     | .error e =>
-      let e ← c.stopped s.cfg.report e
+      -- A worker stopped for another document has nothing to report.
+      let e ← if ← s.gone d.1 then pure e else c.stopped s.cfg.report e
       discard c.kill
       if let .timeout := e then s.state.modify fun st => { st with timeouts := st.timeouts + 1 }
       return .error e
@@ -467,55 +606,52 @@ def Session.ensureClient (s : Session) (d : Nat × ByteArray × Bool) :
 /-- Answers `q` for document `d` (see the section doc: deadline, cancellation, preemption). -/
 def Session.serve (s : Session) (q : Queued) (d : Nat × ByteArray × Bool) : IO Unit := do
   match ← s.ensureClient d with
-  | .error e => q.promise.resolve (.failed e)
+  | .error e =>
+    -- An open given up for another document answers nothing, as `Session.next` (task 29.12a).
+    q.promise.resolve (if ← s.gone q.doc then .cancelled else .failed e)
   | .ok c =>
     match Protocol.frameRequest c.limits q.req with
     | none => q.promise.resolve (.failed .notEncodable)
     | some f =>
       let t0 ← IO.monoNanosNow
-      match ← c.sendRaw f with
-      | .error e =>
-        let e ← c.stopped s.cfg.report e
+      -- The request is written on the task too: the deadline and a cancellation cover the write.
+      let task ← IO.asTask (c.exchange f) .dedicated
+      let start ← IO.monoMsNow
+      let mut abort : Option Abort := none
+      let mut timedOut := false
+      repeat
+        if ← IO.hasFinished task then break
+        let el := (← IO.monoMsNow) - start
+        if el ≥ s.cfg.deadlineMs then
+          timedOut := true
+          break
+        if let some a ← s.abortCheck q el then
+          abort := some a
+          break
+        IO.sleep 1
+      if timedOut || abort.isSome then
         s.dropClient
-        q.promise.resolve (.failed e)
-      | .ok () =>
-        let task ← IO.asTask c.readResponse .dedicated
-        let start ← IO.monoMsNow
-        let mut abort : Option Abort := none
-        let mut timedOut := false
-        repeat
-          if ← IO.hasFinished task then break
-          let el := (← IO.monoMsNow) - start
-          if el ≥ s.cfg.deadlineMs then
-            timedOut := true
-            break
-          if let some a ← s.abortCheck q el then
-            abort := some a
-            break
-          IO.sleep 1
-        if timedOut || abort.isSome then
-          s.dropClient
-          discard <| IO.wait task
-          if timedOut then
-            s.state.modify fun st => { st with timeouts := st.timeouts + 1 }
-            q.promise.resolve (.failed .timeout)
-          else
-            s.state.modify fun st => { st with kills := st.kills + 1 }
-            match abort with
-            | some .preempt =>
-              s.state.modify fun st => { st with queue := st.queue.push { q with prio := max 1 q.prio } }
-            | _ => q.promise.resolve .cancelled
+        discard <| IO.wait task
+        if timedOut then
+          s.state.modify fun st => { st with timeouts := st.timeouts + 1 }
+          q.promise.resolve (.failed .timeout)
         else
-          let ns := (← IO.monoNanosNow) - t0
-          match ← IO.wait task with
-          | .ok (.ok r) => q.promise.resolve (.response r ns)
-          | .ok (.error e) =>
-            let e ← c.stopped s.cfg.report e
-            s.dropClient
-            q.promise.resolve (.failed e)
-          | .error e =>
-            s.dropClient
-            q.promise.resolve (.failed (.exited (toString e)))
+          s.state.modify fun st => { st with kills := st.kills + 1 }
+          match abort with
+          | some .preempt =>
+            s.state.modify fun st => { st with queue := st.queue.push { q with prio := max 1 q.prio } }
+          | _ => q.promise.resolve .cancelled
+      else
+        let ns := (← IO.monoNanosNow) - t0
+        match ← IO.wait task with
+        | .ok (.ok r) => q.promise.resolve (.response r ns)
+        | .ok (.error e) =>
+          let e ← c.stopped s.cfg.report e
+          s.dropClient
+          q.promise.resolve (.failed e)
+        | .error e =>
+          s.dropClient
+          q.promise.resolve (.failed (.exited (toString e)))
 
 /-- The dispatcher loop (a dedicated task per session, started by `Session.start`). -/
 def Session.run (s : Session) : IO Unit := do

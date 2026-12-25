@@ -13,7 +13,12 @@
  * tables of 64-bit little-endian cells and a NUL-terminated string pool). The shim copies the
  * blob into the public structs, enqueues the caller's callback with dispatch_async_f and
  * decrements the document's outstanding count; the callback itself runs outside Lean.
+ *
+ * Opening (task 29.12a): no document is parsed in this process. The Lean side starts the document's
+ * worker and waits for the facts it reads at open; the synchronous accessors are copied from them
+ * here, once. leanpdf_doc_open_file_async runs the same open on a global dispatch queue.
  */
+#include "../c/leanpdf_assert.h" /* before lean.h: a failed assert aborts, never reads stdin */
 #include "leanpdf_core.h"
 
 #include <lean/lean.h>
@@ -31,20 +36,26 @@ extern lean_object *initialize_leanpdf_LeanPdf_Shell_Ffi(uint8_t builtin);
 /* Lean exports (LeanPdf/Shell/Ffi.lean). */
 extern lean_object *leanpdf_lean_error_text(lean_object *e);
 
+/* Lean exports (LeanPdf/Shell/Ffi/Open.lean, task 29.12a). An open gives `Option Handle`: none when
+   it was given up with leanpdf_lean_opening_cancel. */
+extern lean_object *leanpdf_lean_opening_new(uint8_t u);
+extern lean_object *leanpdf_lean_opening_cancel(lean_object *o);
+extern lean_object *leanpdf_lean_doc_open_bytes(lean_object *opening, lean_object *bytes,
+                                                lean_object *worker, size_t deadline_ms,
+                                                uint8_t strict, size_t stall_ms,
+                                                lean_object *stall_on);
+extern lean_object *leanpdf_lean_doc_open_file(lean_object *opening, lean_object *path,
+                                               lean_object *worker, size_t deadline_ms,
+                                               uint8_t strict, size_t stall_ms,
+                                               lean_object *stall_on);
+
 /* Lean exports (LeanPdf/Shell/Ffi/V2.lean, v2). */
-extern lean_object *leanpdf_lean_doc_open_bytes(lean_object *bytes, lean_object *worker,
-                                                size_t deadline_ms, uint8_t strict,
-                                                size_t stall_ms);
-extern lean_object *leanpdf_lean_doc_open_file(lean_object *path, lean_object *worker,
-                                               size_t deadline_ms, uint8_t strict,
-                                               size_t stall_ms);
 extern size_t leanpdf_lean_doc_page_count(lean_object *d);
 extern lean_object *leanpdf_lean_doc_page_size(lean_object *d, size_t i);
 extern lean_object *leanpdf_lean_doc_page_geom(lean_object *d, size_t i);
-extern lean_object *leanpdf_lean_doc_test_render(lean_object *d, size_t i, size_t num, size_t den,
-                                                 uint8_t rot);
 extern uint8_t leanpdf_lean_doc_flags(lean_object *d);
 extern lean_object *leanpdf_lean_doc_bytes(lean_object *d);
+extern size_t leanpdf_lean_doc_byte_count(lean_object *d);
 extern lean_object *leanpdf_lean_doc_submit(lean_object *d, size_t token, uint64_t cid,
                                             uint8_t kind, size_t page, size_t num, size_t den,
                                             uint8_t rot, lean_object *layers, uint8_t prio);
@@ -147,6 +158,7 @@ struct leanpdf_document {
     double *sizes;         /* 2 * pages: width, height in points (-1 when unknown) */
     leanpdf_page_geom *geoms; /* per page: CropBox and /Rotate (den 0 when unknown) */
     uint8_t flags;         /* bit 0 repaired, bit 1 encrypted */
+    size_t byte_count;     /* the bytes it was opened from */
     pthread_mutex_t mu;
     pthread_cond_t drained;
     size_t outstanding;    /* requests submitted and not yet delivered (under mu) */
@@ -166,6 +178,11 @@ int leanpdf_set_worker_path(const char *path) {
     return 0;
 }
 
+/* INTERNAL (leanpdf_marks.c, the C tests; in no public header): the next request id. */
+leanpdf_request_id leanpdf_internal_next_request_id(void) {
+    return atomic_fetch_add(&next_request_id, 1);
+}
+
 /* The worker path of an open as a Lean string ("" : next to the host executable). */
 static lean_object *worker_arg(const leanpdf_open_options *opts) {
     if (opts && opts->worker_path) return lean_mk_string(opts->worker_path);
@@ -182,14 +199,17 @@ static uint64_t rd64le(const uint8_t *p) {
     return v;
 }
 
-/* Wraps the Lean handle in the IO result `r` (consumed) into a document. */
+/* Wraps the Lean handle in the IO result `r` (consumed) into a document. NULL with `*error` set, or
+   without it for an open that was given up. */
 static leanpdf_document *doc_of_result(lean_object *r, char **error) {
     if (!lean_io_result_is_ok(r)) {
         set_error(error, error_of(r));
         lean_dec(r);
         return NULL;
     }
-    lean_object *h = lean_io_result_get_value(r);
+    lean_object *opt = lean_io_result_get_value(r);
+    if (lean_is_scalar(opt)) { lean_dec(r); return NULL; }
+    lean_object *h = lean_ctor_get(opt, 0);
     lean_inc(h);
     lean_dec(r);
     /* Shared with the session's tasks and any caller thread: atomic reference counts. */
@@ -210,6 +230,8 @@ static leanpdf_document *doc_of_result(lean_object *r, char **error) {
     doc->pages = leanpdf_lean_doc_page_count(h);
     lean_inc(h);
     doc->flags = leanpdf_lean_doc_flags(h);
+    lean_inc(h);
+    doc->byte_count = leanpdf_lean_doc_byte_count(h);
     doc->sizes = malloc(sizeof(double) * 2 * (doc->pages ? doc->pages : 1));
     for (size_t i = 0; i < doc->pages; i++) {
         lean_inc(h);
@@ -242,26 +264,168 @@ static leanpdf_document *doc_of_result(lean_object *r, char **error) {
     return doc;
 }
 
+/* A new Lean `Opening` (one reference owned), thread-shared; NULL on failure. */
+static lean_object *opening_new(void) {
+    lean_object *r = leanpdf_lean_opening_new(0);
+    lean_object *o = NULL;
+    if (lean_io_result_is_ok(r)) {
+        o = lean_io_result_get_value(r);
+        lean_inc(o);
+        lean_mark_mt(o);
+    }
+    lean_dec(r);
+    return o;
+}
+
+/* The requests the test stall applies to, as a Lean string ("": the renders). */
+static lean_object *stall_on_arg(const leanpdf_open_options *opts) {
+    return lean_mk_string(opts && opts->test_stall_on ? opts->test_stall_on : "");
+}
+
+/* Opens `path` with the Lean opening `o` (borrowed); blocks. NULL as doc_of_result. */
+static leanpdf_document *open_file_with(lean_object *o, const char *path,
+                                        const leanpdf_open_options *opts, char **error) {
+    lean_inc(o);
+    lean_object *r = leanpdf_lean_doc_open_file(
+        o, lean_mk_string(path), worker_arg(opts), opts ? opts->deadline_ms : 0,
+        (uint8_t)(opts && opts->strict), opts ? opts->test_stall_ms : 0, stall_on_arg(opts));
+    return doc_of_result(r, error);
+}
+
 leanpdf_document *leanpdf_doc_open_file(const char *path, const leanpdf_open_options *opts,
                                         char **error) {
     if (!path) { set_error(error, strdup("no path")); return NULL; }
     ensure_thread();
-    lean_object *r = leanpdf_lean_doc_open_file(
-        lean_mk_string(path), worker_arg(opts), opts ? opts->deadline_ms : 0,
-        (uint8_t)(opts && opts->strict), opts ? opts->test_stall_ms : 0);
-    return doc_of_result(r, error);
+    lean_object *o = opening_new();
+    if (!o) { set_error(error, strdup("the open could not be started")); return NULL; }
+    leanpdf_document *doc = open_file_with(o, path, opts, error);
+    lean_dec(o);
+    return doc;
 }
 
 leanpdf_document *leanpdf_doc_open_bytes(const uint8_t *bytes, size_t len,
                                          const leanpdf_open_options *opts, char **error) {
     if (!bytes && len) { set_error(error, strdup("no bytes")); return NULL; }
     ensure_thread();
+    lean_object *o = opening_new();
+    if (!o) { set_error(error, strdup("the open could not be started")); return NULL; }
     lean_object *ba = lean_alloc_sarray(1, len, len);
     if (len) memcpy(lean_sarray_cptr(ba), bytes, len);
     lean_object *r = leanpdf_lean_doc_open_bytes(
-        ba, worker_arg(opts), opts ? opts->deadline_ms : 0, (uint8_t)(opts && opts->strict),
-        opts ? opts->test_stall_ms : 0);
+        o, ba, worker_arg(opts), opts ? opts->deadline_ms : 0, (uint8_t)(opts && opts->strict),
+        opts ? opts->test_stall_ms : 0, stall_on_arg(opts));
     return doc_of_result(r, error);
+}
+
+/* An asynchronous open, from leanpdf_doc_open_file_async until its callback runs. */
+typedef struct open_job {
+    leanpdf_request_id id;
+    char *path;
+    leanpdf_open_options opts;  /* its strings are copies owned by the job */
+    char *worker_path, *stall_on;
+    lean_object *opening;       /* one reference owned, thread-shared */
+    dispatch_queue_t queue;     /* retained */
+    leanpdf_open_fn fn;
+    void *context;
+    leanpdf_document *doc;
+    char *error;                /* malloc'd; freed after the callback */
+    int cancelled;              /* under open_mu */
+    struct open_job *next;      /* open_jobs, under open_mu */
+} open_job;
+
+static pthread_mutex_t open_mu = PTHREAD_MUTEX_INITIALIZER;
+static open_job *open_jobs = NULL; /* the opens whose callback has not started */
+
+static void open_job_free(open_job *j) {
+    free(j->path);
+    free(j->worker_path);
+    free(j->stall_on);
+    free(j->error);
+    if (j->queue) dispatch_release(j->queue);
+    free(j);
+}
+
+static void release_doc(void *doc) { leanpdf_doc_release(doc); }
+
+/* Runs on the caller's queue. A cancellation counts until here, also when the document is there
+   already: then it is released on a global queue, since the last release waits. */
+static void open_job_deliver(void *p) {
+    open_job *j = p;
+    pthread_mutex_lock(&open_mu);
+    for (open_job **q = &open_jobs; *q; q = &(*q)->next)
+        if (*q == j) { *q = j->next; break; }
+    int cancelled = j->cancelled;
+    pthread_mutex_unlock(&open_mu);
+    if (cancelled) {
+        if (j->doc)
+            dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), j->doc, release_doc);
+        j->fn(j->context, j->id, LEANPDF_STATUS_CANCELLED, NULL, NULL);
+    } else if (j->doc) {
+        j->fn(j->context, j->id, LEANPDF_STATUS_OK, NULL, j->doc);
+    } else {
+        j->fn(j->context, j->id, LEANPDF_STATUS_ERROR,
+              j->error ? j->error : "the file could not be opened", NULL);
+    }
+    open_job_free(j);
+}
+
+/* Runs on a global queue: the blocking open, then the callback on the caller's queue. */
+static void open_job_run(void *p) {
+    open_job *j = p;
+    ensure_thread();
+    j->doc = open_file_with(j->opening, j->path, &j->opts, &j->error);
+    pthread_mutex_lock(&open_mu);
+    lean_object *o = j->opening;
+    j->opening = NULL;
+    pthread_mutex_unlock(&open_mu);
+    lean_dec(o);
+    dispatch_async_f(j->queue, j, open_job_deliver);
+}
+
+leanpdf_request_id leanpdf_doc_open_file_async(const char *path, const leanpdf_open_options *opts,
+                                               dispatch_queue_t queue, leanpdf_open_fn fn,
+                                               void *context) {
+    if (!path || !queue || !fn) return 0;
+    ensure_thread();
+    open_job *j = calloc(1, sizeof *j);
+    if (!j) return 0;
+    if (opts) j->opts = *opts;
+    j->path = strdup(path);
+    if (opts && opts->worker_path) j->worker_path = strdup(opts->worker_path);
+    if (opts && opts->test_stall_on) j->stall_on = strdup(opts->test_stall_on);
+    if (!j->path || (opts && opts->worker_path && !j->worker_path) ||
+        (opts && opts->test_stall_on && !j->stall_on) || !(j->opening = opening_new())) {
+        open_job_free(j);
+        return 0;
+    }
+    j->opts.worker_path = j->worker_path;
+    j->opts.test_stall_on = j->stall_on;
+    j->queue = queue;
+    dispatch_retain(queue);
+    j->fn = fn;
+    j->context = context;
+    leanpdf_request_id id = j->id = leanpdf_internal_next_request_id();
+    pthread_mutex_lock(&open_mu);
+    j->next = open_jobs;
+    open_jobs = j;
+    pthread_mutex_unlock(&open_mu);
+    dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), j, open_job_run);
+    return id;
+}
+
+void leanpdf_open_cancel(leanpdf_request_id id) {
+    if (!id) return;
+    ensure_thread();
+    lean_object *o = NULL;
+    pthread_mutex_lock(&open_mu);
+    for (open_job *j = open_jobs; j; j = j->next)
+        if (j->id == id) {
+            j->cancelled = 1;
+            if ((o = j->opening)) lean_inc(o);
+            break;
+        }
+    pthread_mutex_unlock(&open_mu);
+    if (o) lean_dec(leanpdf_lean_opening_cancel(o));
 }
 
 leanpdf_document *leanpdf_doc_retain(leanpdf_document *doc) {
@@ -309,6 +473,12 @@ int leanpdf_doc_page_geom(const leanpdf_document *doc, size_t page, leanpdf_page
 
 int leanpdf_doc_is_repaired(const leanpdf_document *doc) { return doc && (doc->flags & 1); }
 int leanpdf_doc_is_encrypted(const leanpdf_document *doc) { return doc && (doc->flags & 2); }
+
+size_t leanpdf_doc_byte_count(const leanpdf_document *doc) { return doc ? doc->byte_count : 0; }
+
+/* INTERNAL (leanpdf_marks.c, the C tests; in no public header): the document's Lean handle,
+   borrowed. */
+lean_object *leanpdf_internal_doc_handle(const leanpdf_document *doc) { return doc->handle; }
 
 leanpdf_bytes *leanpdf_doc_bytes(const leanpdf_document *doc) {
     if (!doc) return NULL;
@@ -385,36 +555,6 @@ int leanpdf_doc_open_settings(const leanpdf_document *doc, leanpdf_open_settings
     lean_dec(r);
     if (!ok) { leanpdf_free_open_settings(out); return -1; }
     return 0;
-}
-
-/* ================================================================ tests only */
-
-static void *copy_image(const uint8_t *p, size_t n, size_t w, size_t h);
-
-leanpdf_image *leanpdf_test_render_sync(leanpdf_document *doc, size_t page, uint32_t zoom_num,
-                                        uint32_t zoom_den, unsigned rotation, char **error) {
-    if (!doc) { set_error(error, strdup("no document")); return NULL; }
-    if (rotation > 3) { set_error(error, strdup("rotation must be 0-3 quarter turns")); return NULL; }
-    ensure_thread();
-    lean_inc(doc->handle);
-    lean_object *r = leanpdf_lean_doc_test_render(doc->handle, page, zoom_num, zoom_den,
-                                                  (uint8_t)rotation);
-    if (!lean_io_result_is_ok(r)) {
-        set_error(error, error_of(r));
-        lean_dec(r);
-        return NULL;
-    }
-    lean_object *a = lean_io_result_get_value(r);
-    size_t n = lean_sarray_size(a);
-    const uint8_t *b = lean_sarray_cptr(a);
-    leanpdf_image *img = NULL;
-    if (n >= 16) {
-        uint64_t w = rd64le(b), h = rd64le(b + 8);
-        img = copy_image(b + 16, n - 16, (size_t)w, (size_t)h);
-    }
-    lean_dec(r);
-    if (!img) set_error(error, strdup("malformed or oversized image"));
-    return img;
 }
 
 /* ================================================================ v2: flat blobs */
@@ -684,7 +824,7 @@ static void *copy_bytes(const uint8_t *p, size_t n) {
     return x;
 }
 
-static void *copy_image(const uint8_t *p, size_t n, size_t w, size_t h) {
+static void *copy_image(const uint8_t *p, size_t n, size_t w, size_t h, bool partial) {
     if (w && h > SIZE_MAX / 4 / w) return NULL;
     if (n != 4 * w * h) return NULL;
     leanpdf_image *x = calloc(1, sizeof *x);
@@ -695,6 +835,7 @@ static void *copy_image(const uint8_t *p, size_t n, size_t w, size_t h) {
     x->width = w;
     x->height = h;
     x->stride = 4 * w;
+    x->partial = partial;
     return x;
 }
 
@@ -773,10 +914,10 @@ static void finish(request *r) {
 }
 
 /* The result struct of a request of kind `k` from its blob (NULL: malformed). */
-static void *build(int k, const uint8_t *p, size_t n, size_t w, size_t h) {
+static void *build(int k, const uint8_t *p, size_t n, size_t w, size_t h, bool partial) {
     switch (k) {
     case K_RENDER:
-    case K_REGION: return copy_image(p, n, w, h);
+    case K_REGION: return copy_image(p, n, w, h, partial);
     case K_PAGE_INDEX: return build_page_index(p, n);
     case K_LINKS: return build_links(p, n);
     case K_OUTLINE: return build_outline(p, n);
@@ -788,12 +929,15 @@ static void *build(int k, const uint8_t *p, size_t n, size_t w, size_t h) {
     return NULL;
 }
 
-/* The @[extern] callback of LeanPdf.Shell.Ffi.V2.deliver; runs on a Lean task thread. */
+/* The @[extern] callback of LeanPdf.Shell.Ffi.V2.deliver; runs on a Lean task thread. `part` is 1
+   for an image drawn partly (leanpdf_image.partial, task 29.6), else 0. */
 LEAN_EXPORT lean_object *leanpdf_c_deliver(size_t token, uint8_t status, b_lean_obj_arg msg,
-                                           b_lean_obj_arg blob, size_t w, size_t h) {
+                                           b_lean_obj_arg blob, size_t w, size_t h,
+                                           uint8_t part) {
     request *r = (request *)token;
     if (status == 0) {
-        r->result = build(r->kind, lean_sarray_cptr(blob), lean_sarray_size(blob), w, h);
+        r->result = build(r->kind, lean_sarray_cptr(blob), lean_sarray_size(blob), w, h,
+                          part != 0);
         if (r->result) {
             r->status = LEANPDF_STATUS_OK;
         } else {
@@ -825,7 +969,7 @@ static leanpdf_request_id submit_win(leanpdf_document *doc, int kind, size_t pag
     request *r = calloc(1, sizeof *r);
     if (!r) return 0;
     ensure_thread();
-    leanpdf_request_id id = atomic_fetch_add(&next_request_id, 1);
+    leanpdf_request_id id = leanpdf_internal_next_request_id();
     r->doc = doc;
     r->id = id;
     r->kind = kind;

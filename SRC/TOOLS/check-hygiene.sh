@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Proof-hygiene guard (Plan.md section 3 rule 3, task 0.3). Run from the repo root.
 #   SRC/TOOLS/check-hygiene.sh [--root DIR] [--no-axioms] [--no-envscan] [--no-capscan]
+#   SRC/TOOLS/check-hygiene.sh --reach-only [--binary GROUP=FILE]...
 # --root DIR    source-scan the Lean tree DIR instead of SRC/LEAN (for testing the guard itself).
 #               The source scan includes the import-direction guard (task 19.2a, the Guide's
 #               Appendix C.1 / G2): no file under SRC/LEAN/CODE imports a LeanPdfSpec or LeanPdfProof
@@ -15,7 +16,14 @@
 # --no-envscan  skip the environment scan of the strict modules (task 18.5, SRC/LEAN/TOOLS/envscan.lean:
 #               elaborated constants, so macro output is seen; it needs built .oleans) and its
 #               planted fixtures (SRC/TOOLS/test-hygiene.sh). It always runs on the repository.
+#               Includes the reach scan (task 29.13, `envscan.lean --reach`): the release Tk viewer and
+#               the macOS C API reach no PDF parser, interpreter, renderer, writer or image decoder. It
+#               builds the .oleans of LeanPdfViewer and LeanPdfFfi (Lean code only: no Tk, no macOS).
+# --reach-only  the reach scan and nothing else.
+# --binary GROUP=FILE  the reach scan also checks a linked program (GROUP: viewer or macos-ffi) by its
+#               symbol table, e.g. macos-ffi=SRC/NATIVE/macos/build/leanpdf-mac after build.sh.
 # Capscan includes dependency code, treating pure @[extern]s as primitives and initialisers as roots.
+# It follows @[csimp] and @[implemented_by] and compares the compiled code with its walk (task 29.13a).
 # --no-capscan  skip the capability scan (task 17.3b, SRC/LEAN/TOOLS/capscan.lean): it builds the
 #               .oleans of the shipped executables' root modules (LeanPdfViewer, LeanPdfWorker,
 #               LeanPdfInspect; no Tk needed, only linking `viewer` needs Tk) and the macOS C
@@ -31,15 +39,36 @@ root="SRC/LEAN"
 axioms=1
 envscan=1
 capscan=1
+reachonly=0
+binaries=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) root="${2:?--root needs a directory}"; shift 2 ;;
     --no-axioms) axioms=0; shift ;;
     --no-envscan) envscan=0; shift ;;
     --no-capscan) capscan=0; shift ;;
-    *) echo "usage: $0 [--root DIR] [--no-axioms] [--no-envscan] [--no-capscan]" >&2; exit 2 ;;
+    --reach-only) reachonly=1; shift ;;
+    --binary) binaries+=(--binary "${2:?--binary needs GROUP=FILE}"); shift 2 ;;
+    *) echo "usage: $0 [--root DIR] [--no-axioms] [--no-envscan] [--no-capscan] | --reach-only [--binary GROUP=FILE]..." >&2; exit 2 ;;
   esac
 done
+
+# The reach scan (task 29.13). The viewer's root module and the C API library are not default
+# targets, and a stale .olean would be scanned silently: build them first.
+reach_scan() {
+  local out
+  if ! out="$(lake build +LeanPdfViewer LeanPdfFfi 2>&1)"; then
+    printf '%s\n' "$out" >&2
+    echo "reach: building LeanPdfViewer or LeanPdfFfi failed" >&2
+    return 1
+  fi
+  lake env lean --run SRC/LEAN/TOOLS/envscan.lean --reach ${binaries[@]+"${binaries[@]}"}
+}
+if [ "$reachonly" = 1 ]; then
+  cd "$repo"
+  reach_scan
+  exit
+fi
 
 status=0
 python3 -I "$here/hygiene.py" scan --root "$root" || status=1
@@ -80,6 +109,7 @@ if [ "$envscan" = 1 ]; then
     strictmods=()
     while IFS= read -r m; do strictmods+=("$m"); done < <(python3 -I "$here/hygiene.py" modules)
     lake env lean --run SRC/LEAN/TOOLS/envscan.lean "${strictmods[@]}" || exit 1
+    reach_scan || exit 1
     SRC/TOOLS/test-hygiene.sh -q || exit 1
   ) || status=1
 fi
@@ -108,6 +138,16 @@ if python3 -I SRC/TOOLS/specs_csv.py --check; then
   echo "hygiene: specs.csv matches the specs (SRC/LEAN/SPECS/SPECS_FOR_HUMANS)"
 else
   echo "specs.csv is stale: run python3 -I SRC/TOOLS/specs_csv.py --output specs.csv" >&2
+  status=1
+fi
+
+# SPEC/ repeats the primary specs for VeriLib's comparison with the proofs (task 29.28; it had gone
+# out of step unseen in 29.4a): the check's fixtures (SRC/TEST/challenge), then no drift.
+python3 -I SRC/TOOLS/challenge.py --selftest >/dev/null || { echo "SPEC/Challenge: selftest of the check failed" >&2; status=1; }
+if python3 -I SRC/TOOLS/challenge.py --check; then
+  echo "hygiene: SPEC/Challenge matches the specs (SRC/LEAN/SPECS/SPECS_FOR_HUMANS)"
+else
+  echo "SPEC/Challenge is stale: run python3 -I SRC/TOOLS/challenge.py --write" >&2
   status=1
 fi
 exit $status

@@ -61,6 +61,10 @@ private def palette : ByteArray :=
   let cmap := box "cmap" ((List.range 4).flatMap fun i => [0, 0, 1, i.toUInt8])
   jp2 [indices] (colr 16 ++ pclr ++ cmap ++ cdef [(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 1, 0)])
 
+/-- The result alone. -/
+private def decode (l : Limits) (w h : Nat) (b : ByteArray) (opts : Options := {}) : Except Error Image :=
+  (Quarantine.JPX.decode l w h b opts).result
+
 private def read (b : ByteArray) (colour : Colour) (mode := 0) (l : Limits := {}) :=
   decode l 4 1 b { colour, smaskInData := mode }
 
@@ -230,7 +234,7 @@ private def rasterColours : Except Error Unit := do
   require "ordinary JPX ignores BPC and Decode" (ordinary.interpolate &&
     component ordinary 0 == [0,17,34,51] && ordinary.solid)
   let idx : PdfObject := .array [.name (nm "Indexed"), .name (nm "DeviceRGB"), .int 3,
-    .string [1,2,3,4,5,6,7,8,9,10,11,12]]
+    .string [1,2,3,4,5,6,7,8,9,10,11,12].toByteArray]
   let pdf ← decodeInline {} [] (params [(nm "ColorSpace", idx)]) palette
   require "PDF Indexed overrides the JP2 palette" (component pdf 0 == [1,4,7,10])
   let embedded ← decodeInline {} [] (params [(nm "SMaskInData", .int 1)]) palette
@@ -343,14 +347,110 @@ private def rasterPlacement : Except Error Unit := do
   let item := Core.Content.DisplayItem.image isrc Core.Content.Matrix.identity
     { color := .gray Core.Content.Comp.zero, alpha := Core.Content.Comp.one } []
   let table : Core.Raster.Image.ImageTable := {}
-  let (tab, b) := table.loadInlineJPX ⟨100000⟩ (some Core.Raster.Geom.Aff.id) #[item,item]
+  let (tab, b) := table.loadInline ⟨100000⟩ (some Core.Raster.Geom.Aff.id) #[item,item]
   let some cached := tab.pixmap isrc (some ext) | throw (.malformed 0 "missing inline JPX")
   require "inline JPX prefix, page charge and reuse" (cached.data == pm.data && tab.pixels == 1 &&
-    tab.inlineJPX.length == 1 && b.remaining == 100000 - raw.size - 4096 - 4)
+    (tab.inlines.fold (fun n _ es => n + es.length) 0) == 1 && b.remaining == 100000 - raw.size - 4096 - 4)
   let tight := { table with pixels := Core.Raster.Image.maxPageImagePixels - 1 }
-  let (tight, _) := tight.loadInlineJPX ⟨100000⟩ (some Core.Raster.Geom.Aff.id) #[item]
+  let (tight, _) := tight.loadInline ⟨100000⟩ (some Core.Raster.Geom.Aff.id) #[item]
   require "inline page quota survives cache lookup" ((tight.pixmap isrc (some ext)).isNone &&
     tight.pixels == Core.Raster.Image.maxPageImagePixels - 1)
+
+/-! ## Work limits (task 29.19) -/
+
+/-- A square codestream of one component, one tile and `levels` decomposition levels, with one
+code-block of one coding pass in the coarsest resolution. The pass sets the top bit-plane, so
+with the seven guard bits of `outside` the values leave 32 bits; with one they do not. -/
+private def onePass (side levels : Nat) (irreversible outside : Bool) : ByteArray :=
+  let guard := if outside then 7 else 1
+  let steps := (List.range (3 * levels + 1)).flatMap fun _ =>
+    if irreversible then [0x47, 0xff] else [if outside then 0xf8 else 0x40]
+  let siz := segment 0x51 ([0, 0] ++ ([side, side, 0, 0, side, side, 0, 0] : List Nat).flatMap (be 4) ++
+    [0, 1, 7, 1, 1])
+  let cod := segment 0x52 [0, 0, 0, 1, 0, levels.toUInt8, 4, 4, 0, if irreversible then 0 else 1]
+  let qcd := segment 0x5c ([(guard * 32 + if irreversible then 2 else 0 : Nat).toUInt8] ++ steps)
+  let body := [0xe2, 0x12, 0x34] ++ List.replicate levels 0
+  let sot := segment 0x90 ([0, 0] ++ be 4 (14 + body.length) ++ [0, 1])
+  ByteArray.mk ([255, 0x4f] ++ siz ++ cod ++ qcd ++ sot ++ [255, 0x93] ++ body ++ [255, 0xd9]).toArray
+
+/-- What is left of the allowance `w` after the only tile of `bytes`. -/
+private def left (bytes : ByteArray) (w : Work) : Except JPEG2000.Error Work := do
+  let L : JPEG2000.Limits := {}
+  let h ← JPEG2000.Header.parse L bytes
+  let out ← JPEG2000.NativeOutput.allocOutput L h.siz 0
+  JPEG2000.Decode.withTiles L h bytes (out, w) (fun t x => .ok (t, x)) (fun _ => 0)
+    (step L h bytes 0) fun (_, w) _ => w
+
+private def refused {α : Type} (r : Except JPEG2000.Error α) : Bool :=
+  match r with
+  | .error (.unsupported ..) => true
+  | _ => false
+
+/-- The adapter's samples are the pinned decoder's. -/
+private def asDecoder (side : Nat) (bytes : ByteArray) : Bool :=
+  let L : JPEG2000.Limits := {}
+  let theirs := (JPEG2000.Header.parse L bytes).bind fun h =>
+    JPEG2000.Decode.nativeFromHeader L h bytes 0
+  match theirs, decodeChannels {} side side bytes with
+  | .ok a, .ok b => (List.range (side * side)).all fun i =>
+      ((a.comps[0]?).bind (·.get? i)) == ((b.colours[0]?).bind (·.get? i))
+  | _, _ => false
+
+private def workLimits : Except Error Unit := do
+  let plenty : Work := ⟨100000, 1000000⟩
+  for irreversible in [true, false] do
+    -- 64 x 64 samples, one pass over them, 32 units a sample for the exact kernels.
+    let inside := onePass 64 0 irreversible false
+    let outside := onePass 64 0 irreversible true
+    let some w := (left inside plenty).toOption | throw (.malformed 0 "fast kernels")
+    require "fast kernels take the passes only" (w == ⟨100000 - 4096, 1000000⟩)
+    let some w := (left outside plenty).toOption | throw (.malformed 0 "exact kernels")
+    require "exact kernels are charged" (w == ⟨100000 - 4096, 1000000 - 33 * 4096⟩)
+    require "exact fit" ((left outside ⟨4096, 33 * 4096⟩).toOption == some ⟨0, 0⟩)
+    require "one unit short for the passes" (refused (left inside ⟨4095, 1000000⟩))
+    require "one unit short for the exact kernels" (refused (left outside ⟨4096, 33 * 4096 - 1⟩))
+    require "without exact work the fast kernels still decode"
+      ((left inside ⟨4096, 0⟩).toOption == some ⟨0, 0⟩)
+    -- The same pixels as the pinned decoder, on both paths and through the wavelet.
+    for (side, levels) in [(64, 0), (256, 2)] do
+      require "same samples, fast" (asDecoder side (onePass side levels irreversible false))
+      require "same samples, exact" (asDecoder side (onePass side levels irreversible true))
+    -- Through the adapter: 2048 x 2048 samples outside 32 bits are too many, inside they are not.
+    let big := onePass 2048 5 irreversible true
+    require "large image outside 32 bits" (match decode {} 2048 2048 big with
+      | .error (.unsupported _) => true | _ => false)
+    require "refused also where a coarser resolution could be tried" (match
+        decode {} 2048 2048 big { fit := true } with
+      | .error (.unsupported _) => true | _ => false)
+    require "large ordinary image" (decode {} 2048 2048 (onePass 2048 5 irreversible false)).toBool
+  require "allowance of a file" (Work.start 1000 == ⟨2 ^ 31 + 256000, 2 ^ 26⟩)
+
+/-- `across` by `down` tiles of 8 x 8 samples, of which only the first has data; the components
+after the first are subsampled. -/
+def tileGrid (across down comps levels : Nat) : ByteArray :=
+  let siz := segment 0x51 ([0, 0] ++
+    ([8 * across, 8 * down, 0, 0, 8, 8, 0, 0] : List Nat).flatMap (be 4) ++
+    be 2 comps ++ [7, 1, 1] ++ (List.replicate (comps - 1) [7, 255, 255]).flatten)
+  let cod := segment 0x52 [0, 0, 0, 1, 0, levels.toUInt8, 4, 4, 0, 1]
+  let qcd := segment 0x5c ([0x20] ++ List.replicate (3 * levels + 1) 0x40)
+  let body := List.replicate (comps * (levels + 1)) 0
+  let sot := segment 0x90 ([0, 0] ++ be 4 (14 + body.length) ++ [0, 1])
+  ByteArray.mk ([255, 0x4f] ++ siz ++ cod ++ qcd ++ sot ++ [255, 0x93] ++ body ++ [255, 0xd9]).toArray
+
+private def geometryLimit : Except Error Unit := do
+  let L : JPEG2000.Limits := {}
+  require "ordinary grids keep the decoder's limits" ([(1, 1), (16384, 4), (65535, 1)].all
+    fun (t, c) => geometryLimits L t c == some L)
+  -- 2^23 / (4096 * 256) = 8 units for each component of a tile, 9 of them taken before any level.
+  require "no room" (geometryLimits L 4096 256 == none)
+  require "room for some levels" ((geometryLimits L 1024 256).map (·.maxDecompLevels) == some 26)
+  let limited := fun (r : Except Error Image) => match r with
+    | .error (.limitExceeded .decodedStreamBytes) => true | _ => false
+  let gray := { colour := .embedded, renderSpace := some .device : Options }
+  require "too many levels for the grid" (limited (decode {} 256 256 (tileGrid 32 32 256 32) gray))
+  require "too many tiles and components" (limited (decode {} 512 512 (tileGrid 64 64 256 0) gray))
+  let img ← decode {} 64 64 (tileGrid 8 8 1 2)
+  require "small grid" (img.data.size == 4096 && img.data.toList.all (· == 128))
 
 /-- Run the deterministic JPX adapter tests and return the number of failed groups. -/
 def run : IO Nat := do
@@ -358,7 +458,8 @@ def run : IO Nat := do
   for (label, result) in [("native and colour", nativeAndSpaces), ("Indexed", indexed),
       ("opacity", opacity), ("geometry and errors", geometryAndErrors), ("bare channel recovery", bareChannelRecovery),
       ("raster colour", rasterColours), ("raster masks", rasterMasks), ("raster bounds", rasterBounds),
-      ("raster placement", rasterPlacement)] do
+      ("raster placement", rasterPlacement), ("work limits", workLimits),
+      ("geometry limit", geometryLimit)] do
     if let .error err := result then
       IO.eprintln s!"  FAIL JPX {label}: {repr err}"
       failures := failures + 1

@@ -21,7 +21,9 @@ fi
 ffi="$repo/.lake/build/lib/libleanpdfffi.a"
 prefix="$(cd "$repo" && lean --print-prefix)"
 
-cflags=(-O2 -Wall -Wextra -Werror -I "$prefix/include" -I "$mac")
+# shellcheck source=cflags.sh
+. "$here/cflags.sh"   # harden (task 29.3)
+cflags=(-O2 -Wall -Wextra -Werror "${harden[@]}" -I "$prefix/include" -I "$mac")
 clang "${cflags[@]}" -c "$mac/leanpdf_core.c" -o "$out/leanpdf_core.o"
 clang "${cflags[@]}" -c "$mac/leanpdf_select.c" -o "$out/leanpdf_select.o"
 clang "${cflags[@]}" -c "$here/select_test.c" -o "$out/select_test.o"

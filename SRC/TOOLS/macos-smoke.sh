@@ -1359,6 +1359,62 @@ EOF
 run_session cret "$work/cret.txt"
 fi
 
+# 29.6: a page or tile whose render work limit is reached is shown with a note and a message, and
+# not asked for again (no test hook: the file itself needs more work than allowed).
+if wanted "29.6 stopped"; then
+case_begin "29.6 stopped"
+python3 -I "$here/viewer-smoke-pdf.py" --stopped "$work/stopped.pdf"
+cat > "$work/c296.txt" <<'EOF'
+open $IN/stopped.pdf
+zoompct 100
+wait
+expect errors = 0
+expect partial = 1
+expect pill ~ page drawn partly: render work limit reached
+snapshot stopped-page
+expect partial-notes = 1
+goto 2
+wait
+goto 1
+wait
+remember r1 requests
+goto 2
+wait
+goto 1
+wait
+expect requests = @r1
+expect partial = 1
+scale 1
+zoompct 800
+goto 2
+wait
+expect partial ~ 2
+expect partial-tiles > 0
+expect pill ~ page drawn partly: render work limit reached
+expect errors = 0
+snapshot stopped-tile
+remember notes partial-notes
+expect partial-notes > 0
+expect tiles-drawn > @notes
+wheel -300 10
+wait
+expect partial = none
+expect partial-tiles = 0
+wheel 300 10
+wait
+expect partial ~ 2
+remember r2 partial-results
+wheel -300 10
+wait
+expect partial = none
+wheel 300 10
+wait
+expect partial ~ 2
+expect partial-results = @r2
+EOF
+run_session c296 "$work/c296.txt"
+fi
+
 # 2 (Tk 2): a malformed and a non-PDF file: an error text, the app goes on.
 if wanted "2 bad"; then
 case_begin "2 bad inputs"
@@ -1388,11 +1444,249 @@ expect errors = 0
 link 1 1
 expect page = 4
 measure
+stall 8000 render 1000
+open $IN/latin.pdf
+expect errors > 0
+expect pills ~ cannot render: the document took too long (no answer within 1 s; its worker was stopped)
+stall off
+open $IN/two.pdf
+expect errors = 0
 EOF
 run_session cw "$work/cw.txt"
 if grep -q '^session: worker ' "$work/out-cw/stderr.log"; then echo "  $(grep '^session: worker ' "$work/out-cw/stderr.log")"
 else echo "FAIL: 12.2c: no worker" >&2; fail=1; fi
-skip_case "12.2c worker (stalled render)" "the Tk test hook for a stalled render has no native counterpart; the core's deadline is the C API's (SRC/NATIVE/macos/tests)"
+fi
+
+# 29.12b (Tk 29.9, 29.10): opening and saving run in the background. While the worker stalls the
+# window goes on, the open or save ends at the deadline with a message, and nothing is lost. `block` is
+# the longest time the main thread did not come back to its run loop; the stalls are far above its bound.
+if wanted "29.12b open"; then
+case_begin "29.12b opening"
+cat > "$work/c2912o.txt" <<'EOF'
+fixture text3 $OUT/a.pdf
+fixture text3 $OUT/b.pdf
+fixture text3 $OUT/c.pdf
+open $OUT/a.pdf
+stall 8000 docFacts 2000
+watch on
+open-start $OUT/b.pdf
+expect last_ms < 250
+sleep 400
+expect opening = b.pdf
+expect activity = opening b.pdf...
+expect doc = a.pdf
+async on
+cmd lastPage
+expect page = 3
+cmd addNote
+expect marks = 0
+expect pill = opening b.pdf: please wait until it has finished
+async off
+wait
+watch off
+expect block < 1000
+expect error = cannot open: the document took too long (no answer within 2 s; its worker was stopped)
+expect doc = a.pdf
+expect activity = none
+note kept
+expect marks = 1
+key cmd+z
+key cmd+z
+expect marks = 0
+stall 3000 openDoc 20000
+open-start $OUT/b.pdf
+sleep 300
+stall off
+open $OUT/c.pdf
+expect doc = c.pdf
+sleep 3500
+expect doc = c.pdf
+expect opening = none
+EOF
+run_session c2912o "$work/c2912o.txt"
+fi
+
+if wanted "29.12b sav"; then
+case_begin "29.12b saving"
+cat > "$work/c2912s.txt" <<'EOF'
+fixture text3 $OUT/s.pdf
+copy-file $OUT/s.pdf $OUT/orig.pdf
+stall 8000 saveBuild 2000
+open $OUT/s.pdf
+note first
+remember size0 size:$OUT/s.pdf
+watch on
+async on
+key cmd+s
+expect last_ms < 250
+expect busy ~ saving to
+cmd lastPage
+expect page = 3
+key cmd+s
+expect pill ~ s.pdf: please wait until it has finished
+cmd addNote
+expect marks = 1
+close
+expect closed = 0
+quit
+expect quit = 0
+async off
+wait
+watch off
+expect block < 1000
+expect pill = cannot save to s.pdf: the document took too long (no answer within 2 s; its worker was stopped)
+expect size:$OUT/s.pdf = @size0
+expect asked-count = 0
+expect dirty = 1
+expect marks = 1
+answer dontsave
+stall 8000 strictCheck 2000
+open $OUT/s.pdf
+note second
+watch on
+key cmd+s
+watch off
+expect block < 1000
+expect pill = cannot save to s.pdf: checking the saved file took too long
+expect size:$OUT/s.pdf = @size0
+expect dirty = 1
+answer dontsave
+stall 1500 saveBuild 20000
+open $OUT/s.pdf
+note one
+answer overwrite
+watch on
+async on
+key cmd+s
+sleep 300
+cmd nextPage
+async off
+wait
+watch off
+expect block < 1000
+expect saved = 1
+expect page = 2
+note two
+key cmd+s
+expect saved = 2
+expect dirty = 0
+prefix $OUT/orig.pdf $OUT/s.pdf
+answer save
+note three
+close
+expect closed = 1
+stall off
+open $OUT/s.pdf
+expect saved = 3
+EOF
+run_session c2912s "$work/c2912s.txt"
+[ -f "$work/out-c2912s/s.pdf" ] && qpdf_check "$work/out-c2912s/s.pdf"
+for f in "$work/out-c2912s"/.*.tmp; do
+  if [ -e "$f" ]; then echo "FAIL: 29.12b saving: a temporary file is left: $f" >&2; fail=1; fi
+done
+fi
+
+# 29.11 (Tk 29.11): a page with 4,090 annotations of another program takes six marks; every kind of
+# seventh mark and an import are refused with a word, and the save works. 29.8d: two highlights on one
+# word with a comment are saved; the comment stays when one of them is cut or deleted, and goes with
+# the last one.
+if wanted "29.11 full"; then
+case_begin "29.11 full page"
+mkdir -p "$work/out-c2911"
+python3 -I -c '
+import sys
+n = 4090
+objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"]
+c = b"BT /F1 18 Tf 72 700 Td (Hello safe world) Tj ET\n"
+a = b" ".join(b"%d 0 R" % (6 + k) for k in range(n))
+objs += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+         b"/Resources << /Font << /F1 5 0 R >> >> /Annots [%s] >>" % a,
+         b"<< /Length %d >>\nstream\n" % len(c) + c + b"endstream",
+         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
+objs += [b"<< /Type /Annot /Subtype /Square /Rect [%d 20 %d 25] /NM (other-%d) >>"
+         % (k % 500, k % 500 + 5, k) for k in range(n)]
+out, offs = bytearray(b"%PDF-1.7\n"), []
+for i, body in enumerate(objs, start=1):
+    offs.append(len(out)); out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+x = len(out)
+out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+open(sys.argv[1] + "/full.pdf", "wb").write(out)
+open(sys.argv[1] + "/more.xfdf", "w").write("<xfdf><annots><text page=\"0\" rect=\"300,300,314,314\"/></annots></xfdf>")
+' "$work/out-c2911"
+cat > "$work/c2911.txt" <<'EOF'
+copy-file $OUT/full.pdf $OUT/orig.pdf
+open $OUT/full.pdf
+dblclick 1 0
+color yellow
+dblclick 1 0
+color green
+expect marks = 2
+note shared
+expect kinds = HHN
+escape
+note-at 1 608 4
+note-close away corner
+freetext 1 100 500 typed
+ink 1 100 400
+expect marks = 6
+remember depth undo-depth
+dblclick 1 6
+color pink
+expect pill = highlight: not added: page 1 would hold 4097 annotations, more than the 4096 a PDF reader here looks at
+escape
+note-at 1 300 300
+expect note-open = 0
+expect pill ^ note: not added: page 1 would hold 4097
+freetext 1 100 300 lost
+expect pills ~ text: not added: page 1 would hold 4097
+ink 1 100 200
+expect pills ~ drawing: not added: page 1 would hold 4097
+openurl $OUT/more.xfdf
+cmd importXfdf
+expect pill ^ cannot import more.xfdf: nothing imported: page 1 would hold 4097
+expect marks = 6
+expect undo-depth = @depth
+answer overwrite
+key cmd+s
+expect saved = 6
+expect dirty = 0
+prefix $OUT/orig.pdf $OUT/full.pdf
+expect errors = 0
+fixture text3 $OUT/two.pdf
+open $OUT/two.pdf
+dblclick 1 0
+color yellow
+dblclick 1 0
+color green
+note shared
+escape
+answer overwrite
+key cmd+s
+expect saved = 3
+click-glyph 1 0
+key cmd+x
+expect pill ^ green highlight cut (
+expect kinds = HN
+key cmd+v
+expect marks = 3
+key delete
+expect kinds = HN
+click-glyph 1 0
+key cmd+x
+expect pill ^ yellow highlight cut with its comment
+expect marks = 0
+key cmd+v
+expect kinds = HN
+key cmd+s
+expect saved = 2
+expect dirty = 0
+EOF
+run_session c2911 "$work/c2911.txt"
+for f in full two; do
+  [ -f "$work/out-c2911/$f.pdf" ] && qpdf_check "$work/out-c2911/$f.pdf"
+done
 fi
 
 # Not applicable to the native app (SRC/DOC/macos-smoke.md says why).

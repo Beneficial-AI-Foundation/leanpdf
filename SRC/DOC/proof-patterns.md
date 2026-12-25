@@ -429,6 +429,19 @@ mutual `theorem` block by structural recursion on the derivation
 (`(∀ k ∈ Dict.keys es, k ∉ seen)`) for the accumulator-like parameter, exactly as
 `readRun_eq` does for `acc`.
 
+### 4.12 Performance: a value read after a call keeps it shared (task 13.1)
+
+`Array` updates are in place only when the array is uniquely referenced. A projection of a structure read
+**after** a call that consumes the structure keeps the structure alive across the call, so the callee sees a
+shared value and every push copies. Instance: `Run.stepR` read `m.oc` after `localStep env fr m s op`;
+`addSegs` then copied the whole path array per segment (quadratic: 100,000 `l` operators took 7 s on the
+machine of November 2026). Fix: `let moc := m.oc` before the call and use `moc` afterwards. The result is
+equal by `rfl`, so no proof changes. Check: a probe in `SRC/LEAN/TEST/Tests/Scaling.lean` that times `n` and
+`2n`, or the IR (`set_option trace.compiler.ir.result true`): no `inc` of the structure before the call.
+Two relatives met later: a value that an error branch still needs stays alive across the call, so compute it
+first and pass it to a `@[noinline]` function (29.22); and a `Thunk` marks its value as shared between
+threads when it is evaluated, which costs time for each element of a large array (29.17).
+
 ## 5. Lean v4.36 pitfalls
 
 Collected from `progress.md` Gotchas; one line each. When you hit a new one, append it there.

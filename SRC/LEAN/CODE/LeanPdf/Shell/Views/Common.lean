@@ -81,6 +81,7 @@ def renderLimitKind : LimitKind → String
   | .fontGlyphs => "glyphs per font program"
   | .fontSubrs => "subroutine index per font program"
   | .fontDicts => "Font DICTs per CFF font program"
+  | .renderWork => "render work per page"
 
 /-- **A core `Error` for people** (task 19.7): the shared message table's sentence
 (`Api.pdfMessage`), e.g. "The document uses a stream whose data is larger than the 256 MiB

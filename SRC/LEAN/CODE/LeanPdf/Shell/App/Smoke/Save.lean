@@ -452,7 +452,7 @@ private def earlyIcons (st : IO.Ref State) (clock : IO.Ref Nat) (file : String �
   openPath st (file "icons.pdf")
   let .ok ix ← pageIndex st 0 | return #["icon-early: no text index"]
   let s ← st.get
-  let (some doc, some pb) := (s.doc, shownBox s) | return #["icon-early: no page"]
+  let (some doc, some pb) := (← smokeDoc st, shownBox s) | return #["icon-early: no page"]
   let some q := (textBoxes ix "print" "print").head? | return #["icon-early: no text"]
   let id := 100
   let mut out := #[]
@@ -548,13 +548,28 @@ def smokeEdit (st : IO.Ref State) (dir : String) : IO Unit := do
   k.clickAt wpos
   let selAll := (← st.get).markSel
   sendKey "Delete"
-  out := out.push s!"del-all: {(← st.get).marks.marks.size} {(← st.get).marks.dirty} {← k.star} {(← st.get).view.isSome} {(selAll.bind (← st.get).marks.find?).isNone}"
+  out := out.push s!"del-all: {(← st.get).marks.marks.size} {(← st.get).marks.dirty} {← k.star} {(← st.get).previewing} {(selAll.bind (← st.get).marks.find?).isNone}"
   -- 2. The world highlight: recoloured green, then a comment.
   discard <| run ["after", "600"]
   k.clickAt wpos
   let wid := (← st.get).markSel.getD 0
   discard <| run [".menubar.edit.hl", "invoke", Marks.Color.green.label]
   out := out.push s!"recolour: {((← st.get).marks.find? wid).map (·.color.name)} {← k.px (ctr world)}"
+  -- Task 29.9: while the preview is shown (by its own worker) the document's worker, the same one,
+  -- answers for text and links.
+  let spawns (ses : Option Worker.ClientApp.Session) : IO Nat := do
+    let some ses := ses | return 0
+    return (← ses.state.get).spawns
+  let sv ← st.get
+  let mainBefore ← spawns sv.worker
+  st.modify fun s => { s with texts := s.texts.map fun _ => none, links := s.links.map fun _ => none }
+  let ixv ← pageIndex st 0
+  discard <| linksOf st 0
+  let sv' ← st.get
+  out := out.push s!"preview-text: {sv.previewing} \
+    {match ixv with | .ok i => decide (i.cells.size == ix.cells.size) | .error _ => false} \
+    {sv'.workerTexts - sv.workerTexts} {sv'.workerLinks - sv.workerLinks} \
+    {decide ((← spawns sv'.worker) == mainBefore)} {decide ((← spawns sv'.previewWorker) > 0)}"
   addNote st none
   discard <| run ["update", "idletasks"]
   discard <| run [".note.t", "insert", "end", "Comment ✓ [x]"]
@@ -579,7 +594,7 @@ def smokeEdit (st : IO.Ref State) (dir : String) : IO Unit := do
   sendEvent ".c" "<Control-Key-s>"
   let s2 ← st.get
   let m2 := s2.marks.marks.toList
-  out := out.push s!"saved: {s2.path == some path} {m2.length} {s2.marks.dirty} {← k.star} {s2.view.isNone}"
+  out := out.push s!"saved: {s2.path == some path} {m2.length} {s2.marks.dirty} {← k.star} {!s2.previewing}"
   out := out.push s!"after-world: {((s2.marks.find? wid).map (·.color.name))} {← k.px (ctr world)}"
   out := out.push s!"after-safe: {(sid.bind s2.marks.find?).isNone} {decide ((← tinted safe) = 0)}"
   out := out.push s!"after-comment: {(cid.bind s2.marks.find?).map (·.text) == some "Comment ✓ [x]"} {((s2.marks.find? wid).bind s2.marks.commentOf).map (·.id) == cid} {decide ((← tagCount "note") > 0)}"

@@ -182,7 +182,8 @@ v {
   proc ::m85::busy {} {
     foreach id [after info] {
       set script [lindex [after info $id] 0]
-      if {[string match *renderMore* $script] || [string match {*emit poll*} $script]} { return 1 }
+      if {[string match *renderMore* $script] || [string match {*emit poll*} $script] ||
+          [string match {*emit openPoll*} $script]} { return 1 }
     }
     return 0
   }
@@ -240,12 +241,20 @@ v {
     return $n
   }
 }
-# open PATH: File > Open with the dialog answered; returns the event time in microseconds.
+# Waits until the viewer shows the file it is opening, or says why it cannot (task 29.9: the
+# document worker opens it, and the event waits for it at most 100 ms); at most 60 s.
+proc waitOpen {} {
+  set t [now]
+  while {[string match "opening *" [status]] && [now] - $t < 60000000} { after 2 }
+}
+# open PATH: File > Open with the dialog answered; returns the time until the document is shown in
+# microseconds.
 proc vopen {path} {
   v [list set ::m85::path $path]
   v {set ::m85::log {}}
   set t [now]
   v {.menubar.file invoke {Open...}}
+  waitOpen
   return [expr {[now] - $t}]
 }
 # Waits until page index P is on screen (photo or error text) and no deferred render is
@@ -627,7 +636,9 @@ set target [file rootname $file]-annotated.pdf
 v [list set ::leanpdf::autoPath $target]
 v {set ::leanpdf::lastAsk {}; set ::leanpdf::autoAnswer saveas}
 set t [now]
-set sst [v {focus -force .c; update; event generate .c <Control-Key-s>; .status cget -text}]
+v {focus -force .c; update; event generate .c <Control-Key-s>}
+waitOpen
+set sst [status]
 set saved [string match "saved *" $sst]
 rec save_ms [ms [expr {[now] - $t}]]
 check save $saved "$sst; asked \"[v {set ::leanpdf::lastAsk}]\""

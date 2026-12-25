@@ -2,7 +2,8 @@
 
 Task 8.2a (Plan.md §6 Phase 8, §8 native app, §10 `SRC/LEAN/CODE/LeanPdf/Shell/`; toolkit decision in the
 ledger's Decisions, 8.1: Tcl/Tk through a small C shim). The shell is unverified and
-replaceable; everything it shows comes from the verified core.
+replaceable. The pages, texts and links it shows come from the verified core, which runs in the
+document worker.
 
 The bib-lean reader mode (`viewer --biblean`, Phase 10) was removed on 2026-12-10 (task 17.10:
 bib-lean is out of scope); the viewer opens no network connection.
@@ -23,6 +24,10 @@ installation. On macOS use `brew install pkg-config tcl-tk`. Lake searches the
 Homebrew keg directories automatically. After installing or moving Tk, run
 `lake -R build viewer worker` once to refresh the link flags. Keep any required
 `PKG_CONFIG_PATH` set when using `lake exe viewer`.
+
+The viewer opens documents only through the `worker` executable next to it (see *The document
+worker*). `lake build viewer-dev` builds a development variant that can also work without one, in
+its own process, and says so in the status line; it is never shipped.
 
 `viewer` is **not** a default target: `lake build`, `lake build tests fuzz` and `lake exe tests`
 never compile the shim or link Tk (the shim is a custom `target` attached only to the
@@ -66,7 +71,7 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   `; repaired (the file is damaged: it was opened by the repair path and may not show as its
   author intended)`, `; encrypted (opened with the empty user password)` — also after "the
   document has no pages" for a file without pages. The flags come from the viewer's own open
-  (the GUI process parses the file itself; the document worker is not asked), are cleared by
+  (they come with the document worker's facts about the file), are cleared by
   the next open and by Close, and are absent from the title of a file that failed to open.
   The smoke tests check each flag separately (22.4) and open a repaired file, an
   unreadable file and a plain file in the same window (19.m5). The failed open shows
@@ -92,6 +97,16 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   byte-equal to the same crop of the whole render (suite `region-render`). Until 16.12 such a
   zoom was lowered ("zoom limited to 10 Mpx per page", 12.3b). An untiled page whose side is above
   `Limits.maxPageSide` (16384) is cropped by the renderer ("cropped" in the status line).
+* **Pages and tiles drawn partly** (task 29.6): a page has a render work allowance
+  (`Limits.renderStepFactor`, `renderStepFloor`) and so has every tile
+  (`Region.windowAllowance`). All images of a page together have an allowance of their own for
+  their decoding (`Limits.maxImageWork`, task 29.21), also when the page is drawn in tiles. When one of
+  them is spent, what was painted until then is shown, not an
+  error: the status line says `page drawn partly: render work limit reached` while the current page
+  shows such an image or, tiled, while such a tile is in view (`State.partialNow`), and the
+  canvas says it in the upper left corner of the page or of every stopped tile, which also gets a
+  dashed frame. A thumbnail says "drawn partly". The image is cached like any other and
+  not requested again while it is cached.
 * **Rotation**: view rotation in 90° steps, combined with each page's `/Rotate`; the window
   centre's page point stays at the centre.
 * **Scrolling** in the single-page view (and the facing view; not the default since 9.r1) is page-at-a-time: the canvas
@@ -105,7 +120,7 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
   facing view: the next spread) is rendered into the cache when it is at most
   `Viewer.prefetchPixels` (2²² px), on a worker thread (8.8). Each page on the canvas has its own Tk photo
   (`::leanpdf::pgN`), kept only while the page is in view or next to it (9.3).
-* Errors never crash the viewer: unreadable files, parse errors (e.g. a `/Kids` cycle), render
+* Errors do not end the viewer: unreadable files, parse errors (e.g. a `/Kids` cycle), render
   errors and Tcl errors go to the status line.
 
 ### Keys
@@ -344,6 +359,8 @@ icon file is copied** — the icons are drawn with Tk canvas lines and polygons
   or expands the subtree (`Sidebar.toggle`: the rows of a closed entry's subtree are elided
   through one tag per ancestor), clicking a title jumps to its destination and marks the row;
   rows highlight under the pointer. The scroll bar appears only when the tree does not fit.
+  The tree shows at most 64 levels below the top one (`Links.maxOutlineDepth`, 29.23): entries nested
+  deeper are listed at the 64th.
 * **Thumbnails panel** (9.r9, after PDF.js's `pdf_thumbnail_viewer.js` / `.thumbnail`; drawn
   with a Tk canvas `.ol.th`, nothing copied): one image per page, 98 px wide
   (`Sidebar.thumbW`, PDF.js's `THUMBNAIL_WIDTH`), the height from the page's crop box with
@@ -461,17 +478,22 @@ in its module doc), the panel's Tk-free model is `SRC/LEAN/CODE/LeanPdf/Shell/Ap
   `/Params /Size`, else the stream's `/DL`, else the stored length of an unfiltered stream);
   `?` for a compressed file of unknown size until it is decoded, `—` for an external file
   reference (no `/EF`), `error` once decoding failed. **Listing decodes nothing**, so a large
-  attachment never stalls the window. A file is decoded only on demand: when it is saved
-  (the filter chain under the viewer's limits: a decompression bomb is a limit error in the
-  status line and its row), and when its **tooltip** opens (600 ms over a row; a probe under
-  the viewer's limits with the per-stream cap lowered to 16 MB, `Attach.probeLimit`: a larger
-  file shows `> 16 MB` and is decoded only when saved). The tooltip shows the description
+  attachment never stalls the window. A file is decoded only on demand, by the document worker
+  (29.9, the request `attachment`): when it is saved (the filter chain under the viewer's limits: a
+  decompression bomb is a limit error in the status line and its row), and when its **tooltip**
+  opens (600 ms over a row) and the file does not say its size. Nothing waits for that: the first
+  tooltip shows what is known without decoding (`Stored: … (compressed)`), then the size appears in
+  the row and in the next tooltip. More than 16 MB (`Attach.probeLimit`) shows as `> 16 MB`. The
+  protocol has no request for the size alone, so the decoded bytes come to the viewer and are
+  dropped; an attachment stored in more than 16 MB is therefore not asked for, and its size stays
+  `?` until it is saved. The tooltip shows the description
   (`/Desc`), the MIME type (`/Subtype`), creation and modification dates (`/Params`), the page
   of its annotation, the stored size of a compressed file not decoded yet, and any problem or
   decoding error. Selecting a row describes it in the status line.
 * **Save attachment as…**: double-click a row, press Return, or right-click (on aqua also
-  Control-click / Button-2) → *Save attachment as…*. The bytes are decoded first (an error is
-  reported, no dialog), then `tk_getSaveFile` (title *Save attachment as*, no `-filetypes`:
+  Control-click / Button-2) → *Save attachment as…*. The worker decodes the bytes first (an
+  error is reported, no dialog; after 100 ms the status line says `reading attachment NAME...` and the
+  window goes on), then `tk_getSaveFile` (title *Save attachment as*, no `-filetypes`:
   any type; on aqua the Format pop-up would overflow, 9.r6) starts in the opened file's
   folder with the **sanitized** name proposed (`Attachments.fileNameOf`: the last path
   component only, `:*?"<>|` → `_`, no leading dots, ≤ 200 bytes; `../../etc/evil:name.txt` →
@@ -670,6 +692,10 @@ mode, an animated spinner (the placeholder is a static "Rendering…").
 
 ## Rendering on worker threads (8.8)
 
+Since task 12.2c the document worker renders (next section). The rules below on slots, waiting and stale
+results still hold; the render thread itself exists only in `viewer-dev` without a worker, and there only
+can a render not be interrupted.
+
 * `Viewer.submit` starts a page render with `IO.asTask (prio := .dedicated)`: the task runs
   only the pure renderer (`renderDocPage` on the document, or the 9.5g preview, with the
   substitute fonts) and returns the image and its render time. **Tk stays on the main thread**:
@@ -697,20 +723,49 @@ mode, an animated spinner (the placeholder is a static "Rendering…").
 * Smoke mode waits for every render (`syncWaitMs = none`, `settle` waits for all running
   renders), so its steps see the pages at once; the `async` case runs with no wait at all.
 
-## The document worker (12.2c, 12.2d)
+## The document worker (12.2c, 12.2d, 29.9, 29.10)
 
 Since task 12.2c the viewer renders pages and thumbnails, and reads the outline, in a separate
-process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12.2a; OS confinement task
+process, and since task 29.9 it opens documents there too: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12.2a; OS confinement task
 12.2b), found next to the viewer (`.lake/build/bin/worker`; `lake build` builds it,
-`SRC/TOOLS/viewer-smoke.sh` builds `viewer viewer-test worker`). The client side is
-`Worker.Session` (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/Client.lean`).
+`SRC/TOOLS/viewer-smoke.sh` builds `viewer viewer-dev viewer-test worker`). The client side is
+`Worker.ClientApp.Session` (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/ClientApp.lean`).
 
-* **One process per open document.** The viewer still reads the file itself (capped at
-  `maxInputBytes`, task 12.1) and parses it for the page layout, labels, open settings,
-  attachments, layers and Save; the worker gets **the same bytes** in an `openDoc` request, never
-  a path. A new file, Close, or a preview of edited saved marks (9.5g, the preview's bytes)
-  gives the session a new document id (`State.srcSerial`): the old worker is killed and the next
-  request spawns a new one. Save keeps using the bytes the viewer read.
+* **Opening** (29.9; `Viewer.openWith`, `checkOpen`, `finishOpen`). The viewer reads the file
+  through its grant (capped at `maxInputBytes`, task 12.1) and does **not** parse it. The worker gets
+  the same bytes in an `openDoc` request, never a path, and answers `docFacts`: page boxes, rotations
+  and labels, open settings, layers, the attachments list, the repaired and encrypted flags, the
+  saved marks. From these the window is filled. The event that opens a file waits at most 100 ms
+  (`State.openWaitMs`); after that the window goes on, empty, titled `NAME - LeanPDF`, with
+  `opening NAME...` in the status line, and an `openPoll` event fills it when the answer is there.
+  * The outline and the fonts of the first page are asked for once the document is open. If they come
+    later than the first page, the sidebar or the warning strip opens then. An outline that fails
+    gives the note `outline unavailable: …`; it is never read in the viewer's process.
+  * A file the worker cannot open shows the worker's own sentence in the page area and the status
+    line, the same one as before. An open without an answer within the deadline (20 s, for `openDoc`
+    and for `docFacts` each) ends with `cannot open: the document took too long (no answer within
+    20 s; its worker was stopped)`; one whose worker stops, for example because it cannot confine
+    itself, with `cannot open: the document worker stopped: …` and the reason. The next file opens
+    in a fresh worker.
+    A new worker first answers a question that needs no document; one that is killed before that is
+    replaced, twice at most, without a message. On macOS this can happen, very rarely: Tcl uses
+    CoreFoundation in the forked child, and the system then kills it (it may print "The process has forked
+    and you cannot use this CoreFoundation functionality safely", which is harmless). A worker that refuses
+    to run is not started again.
+  * Opening another file or closing while an open is still running does not wait for it: its worker
+    is killed at once (`ClientApp.Session.openIn`).
+  * A file above `maxInputBytes` is refused with a message and never handled in the viewer's process.
+* **No worker, no document** (29.9; ledger, Phase 29, P0 (a)). Without a worker executable the viewer
+  refuses to open anything: `cannot open: no document worker at …`. `LEANPDF_VIEWER_WORKER=0` is
+  ignored, with a note in the status line. Only the development build `viewer-dev`
+  (`SRC/LEAN/APPS/LeanPdfViewerDev.lean`) works in its own process in both cases
+  (`Fallback.InProcess.ops`, `SRC/LEAN/CODE/LeanPdf/Shell/App/Fallback.lean`), and its status line
+  always says so.
+* **One process per open document.** A new file or Close gives the session a new document id
+  (`State.srcSerial`): the old worker is killed and the next request spawns a new one. While edited
+  saved marks are previewed (9.5g), a **second session** (`State.previewWorker`) renders the preview's
+  bytes; the document's own worker goes on answering for its text, links and attachments. So two
+  workers can run at once, each with the limits below, and a third while a save is checked (29.10).
 * **Asynchronous, queued.** `Viewer.renderTask` queues a `render` request and returns a task (a
   promise the session resolves), so `poll`, `showNow` and `settle` work exactly as with the
   8.8 render threads and no event waits on the worker's pipes. The worker answers one request
@@ -724,21 +779,27 @@ process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12
   queued; a running one is killed (and the worker restarted for the next request) once it ran
   `preemptMs` = 250 ms. A render that blocks a more urgent one (lower priority, or a current
   page asked for at least 100 ms later) is preempted the same way and queued again. Unlike the
-  8.8 threads, a superseded render no longer keeps a CPU busy until it ends.
+  8.8 threads, a superseded render no longer keeps a CPU busy until it ends. A save's `saveBuild` is
+  never interrupted for another request (29.10, `Queued.keeps`), else a user who scrolls would start
+  it again and again.
 * **Deadline.** A request (or a spawned worker's `openDoc`) without an answer within
   `Viewer.workerDeadlineMs` = 20 s kills the worker. The page shows, and for the current page
   the status line says, `rendering stopped: the document took too long (no answer within 20 s;
   its worker was stopped)` (cached for that zoom, so it is not retried in a loop); the next
   request spawns a fresh worker and sends the bytes again, and another file opens normally.
-  20 s is far above the slowest corpus page (about 3 s) and the slowest decompression bomb
-  under the default limits (about 3.3 s).
+  20 s was chosen far above the slowest corpus page (about 3 s then) and the slowest decompression bomb
+  under the default limits (about 3.3 s). It is not above everything the limits allow: the images of one
+  hostile page can take up to about 24 s on a fast Mac
+  ([render-work-calibration.md](render-work-calibration.md)). Such a page may end with this message instead
+  of being drawn partly. Since 29.10 the time runs from before the request is written,
+  and it is written by the task that reads the answer (`ClientApp.Client.watch`): a worker that stops
+  reading is stopped at the deadline like one that does not answer.
 * **Images are checked** before Tk sees them: `4·w·h` bytes or the page shows an error
   (`Viewer.outOfReply`). Worker errors show their own text (`Viewer.workerErr`, `pageErr`).
-* **Outline**: asked for right after the `openDoc` and waited for during the open (after
-  labels, attachments and layers are read here); items become `Links.Entry`s with the same
-  display rules (`safeText`: controls and bidi overrides as spaces, 500 characters; URIs
-  percent-encoded by `Links.uriText`). A worker without an outline answer falls back to the
-  in-process outline with a status note.
+* **Texts from the worker are checked again**: outline items become `Links.Entry`s with the viewer's
+  own display rules (`safeText`: controls and bidi overrides as spaces, 500 characters; URIs
+  percent-encoded by `Links.uriText`); page labels go through `safeText` and attachment names through
+  the core's own cleaning (`Viewer.cleanAttachment`).
 * **Text, links, layers, fonts and limits (12.2d).** The protocol gained `pageIndex PAGE OC`
   (answered with the viewer's selection/search index: `Select.PageIndex.ofText` of
   `Annot.extractDocPageAnnots` — cells in reading order with text, separator, page-space box
@@ -757,31 +818,59 @@ process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12
   before confinement and the worker reads no environment; `Protocol.StartConfig`,
   `Viewer.workerStart`): `--limits=HEX` (the viewer's `Limits`, `limitsC` in hex,
   `limitsOfHex_limitsHex`), `--no-subst` (`LEANPDF_SUBST_FONTS=0`), `--home=DIR` (`$HOME`, for
-  `~/Library/Fonts`), `--font-dir=DIR` per `$LEANPDF_FONT_DIR` entry, `--test-stall-ms=N`,
+  `~/Library/Fonts`), `--font-dir=DIR` per `$LEANPDF_FONT_DIR` entry, `--test-stall-ms=N`
+  and `--test-stall-on=NAMES` (tests only, below),
   and since 12.3 `--mem-limit-mib=N` / `--cpu-limit-s=N` (the resource fences, "Budgets and
   ceilings" below) and `--test-spin-ms=N`; an unknown argument ends the worker with status 5. So the worker searches exactly the fonts the
   viewer would, and no render stays in-process for its layers state or font configuration.
-* **Still in this process:**
-  * the parse the GUI keeps for layout, page sizes and labels, open settings, attachments, the
-    layers panel, the 9.5c marks read from the file and Save;
-  * the text index and links while edited saved marks are previewed (`State.view`: the worker
-    then holds the preview's bytes, while text and links are read from the opened document);
-  * everything, when the worker executable is missing (a build of only `viewer`; the status
-    line says `no document worker at …: pages render in this process`) or with
-    `LEANPDF_VIEWER_WORKER=0` (for comparisons). This fallback keeps development builds
-    usable; a release should ship the worker and could refuse instead.
-  * The macOS FFI shell (`SRC/LEAN/CODE/LeanPdf/Shell/Ffi`, task 11.x) keeps rendering in-process until 11.2
-    decides.
+* **Saving** (29.10; `Viewer.buildSave`). (1) The document's worker answers `saveBuild` with the bytes
+  to append and a plan of what it wrote; the viewer gives it the date and, for an encrypted document,
+  the IV seed (`Op.randomBytes`; fewer than 32 bytes are refused, here and in the worker). (2) The
+  viewer appends them to the bytes it read, so the original stays a prefix whatever the worker says.
+  (3) A **fresh** worker, which never saw the original, makes every check of the result
+  (`strictCheck`: strict reopen, the same pages, every mark read back). Only then does the viewer
+  write, once and atomically. The three steps are `Save.build`, with the same bytes and messages
+  (`Serve.saveThrough_eq`). After the write the file is opened again from the worker's `docFacts`.
+* **While a save runs the window goes on** (`Viewer.awaitUi`, `State.busy`): pages are drawn, and
+  scrolling, turning pages, zoom, rotation, view mode, layers and the sidebar work
+  (`Viewer.busyEvents`). Everything else waits: editing a mark, undo, selecting, copying and searching,
+  another Save or Save As…, import and export, Open…, Close, Quit, the window's close button. The status
+  line answers `saving to FILE: please wait until it has finished`; a file dropped on the window is let
+  go with the same words. So no mark is made that the written file would lack, and no document goes away
+  under its save. A stroke still being drawn when the save starts is ended and saved with the rest.
+  Every step has 20 s (the update, the check, and before them opening the document again when its
+  worker had been stopped). A save that runs out of time ends with
+  `cannot save to FILE: the document took too long (no answer within 20 s; its worker was stopped)` or
+  `cannot save to FILE: checking the saved file took too long`. Then nothing on disk has changed,
+  every mark is still there and unsaved, and Save can be tried again. A mark or a document too large for
+  one message to the worker is refused in words (`Protocol.Request.refusalText`).
+* **The preview of edited saved marks** (29.10; `Viewer.updatePreview`, `checkPreview`): recolouring,
+  moving, editing or deleting a mark that is already in the file, or adding a comment to such a
+  highlight. The document's worker answers `preview` with the bytes to append, which it has reopened
+  strictly; the second session draws the document followed by them. The edit waits for it at most
+  100 ms; a later one is shown when it arrives. A newer edit cancels the request of an older one. A
+  selection, a click or a search that needs the page's text or links stops a preview that has run
+  250 ms, and it is made again afterwards.
+* **The viewer's process parses, renders and builds no PDF** (29.9, 29.10). What it reads itself is the
+  worker's answers, XFDF files (`Xfdf`; the page count and boxes for them come from `docFacts`) and, only
+  with `LEANPDF_SUBST_FONTS=report`, the system's fonts. It appends the worker's update to the bytes it
+  read and writes the file. The macOS app is built the same way (29.12). The reach scan in
+  `SRC/TOOLS/check-hygiene.sh` enforces this for both release programs: no PDF code runs on a document
+  there. The programs still contain such code, which runs on fixed inputs when they start
+  ([safety.md](safety.md) §2.4). Exception: `viewer-dev` without a worker.
 * **Measurements** (macOS, the smoke case 12.2c, medians of 3): page 1 of the two-page fixture
   at 124 % (1014×1312 px) 8.2 ms in-process, 9.1 ms through the worker; page 1 of the
   Transformer paper at 82 % (670×867 px) 64.6 ms in-process, 58.1 ms through the worker. The
   1m `async` case's slow page at 150 % finished after 4.1 s through the worker, 4.3 s on the
   8.8 threads. While a render runs the Tk event loop keeps going: the smoke's 10 ms heartbeat
   never missed more than 16 ms.
-* **Test hook** (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/TestHooks.lean`): `LEANPDF_WORKER_TEST_STALL_MS=N` in a
-  session's test environment (`Worker.Session.setEnv`, only the smoke step) becomes the
-  worker's `--test-stall-ms=N` flag: it sleeps `N` ms before every render. The worker's own
-  environment stays empty (Lean 4.36's `IO.Process.spawn` crashes the child when
+* **Test hook** (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/TestHooks.lean`): the worker's flag
+  `--test-stall-ms=N` makes it sleep `N` ms before every render, and `--test-stall-on=NAMES` (29.7a)
+  before the named requests instead: a comma-separated list of `openDoc`, `docFacts`, `saveBuild`,
+  `strictCheck`, `preview`, `render`, `renderRegion`. Only tests set them: the smoke steps with `ClientApp.Session.setStall` and
+  `setStallOn`, the suites and the C tests with `LEANPDF_WORKER_TEST_STALL_MS=N` and
+  `LEANPDF_WORKER_TEST_STALL_ON=NAMES` in a session's test environment (`Worker.Session.setEnv`),
+  which become these flags. The worker's own environment stays empty (Lean 4.36's `IO.Process.spawn` crashes the child when
   `inheritEnv := false` comes with a non-empty `env`, and the confined worker refuses one).
 
 ## Budgets and ceilings (12.3, 12.3b)
@@ -808,7 +897,7 @@ process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12
 
 * **Reservation before dispatch.** `Viewer.submit` (pages), `thumbView` (thumbnails) and
   `sideJob` (text index, links) ask `Viewer.admit` → `Budget.Pool.admit` before a request
-  goes to the worker (or to an in-process render thread). The answer is *reserved* (the
+  goes to the worker (or, in `viewer-dev` without a worker, to a render thread). The answer is *reserved* (the
   ticket is kept in the `Job`/`SideJob`), *wait* (a page: `State.budgetWait`, `poll` runs
   `renderMore` again; a thumbnail: later, from `thumbView`; a prefetch text/links request:
   skipped; a text request the user waits for: the GUI waits for the text requests in flight,
@@ -886,7 +975,7 @@ process: the `worker` executable (`SRC/LEAN/CODE/LeanPdf/Shell/Worker/`, task 12
   the in-process render or index, which start fresh), and the protocol would have to carry the
   remainder. Work across the requests of one user operation is bounded by the search's shared
   allowance (pages, time), the work pool (memory) and the worker's fences.
-* **Not in a pool:** the open document's bytes and parse (bounded by `maxInputBytes`), the
+* **Not in a pool:** the open document's bytes and those of a preview (bounded by `maxInputBytes`), an attachment on its way from the worker (bounded by `maxDecodedStreamBytes`), the
   text indexes and links (small, per page), tint photos and icons; the allocator's retention
   (macOS keeps freed blocks: the RSS after the 75–200 % rounds stays near 550 MiB with
   ~250 MiB live), which is why the scenario, not the plan alone, is the check.
@@ -970,7 +1059,9 @@ back from a file with its own id).
   rounded sticky note that scales with the zoom, as in PDF.js. A point note's icon is 14 × 14
   page units with its upper-left corner at the point. A note on text gets a dashed outline
   around its quads and its icon at the end of the text (*Place of the icon* below) unless the
-  icon was dragged elsewhere. The icon is kept inside the page. The text enters Tk by variable
+  icon was dragged elsewhere. The icon is kept inside the page, and a point note keeps the point
+  where its icon is, not the one that was clicked (29.8d, `Marks.placedPoint`), so that the open
+  document, the saved file and an XFDF export have the same point. The text enters Tk by variable
   substitution and comes back as one event word, never parsed as script.
 * **Place of the icon of a note on text** (`Marks.endIcon`, `iconSide`; how it is
   saved and read back: D-006 in `SRC/DOC/deviations-from-spec.md`): on the upper-right corner of the last
@@ -1036,6 +1127,21 @@ back from a file with its own id).
   16.4 a click away from a note in edit mode saves its edits too (decision 16.3, *Note editor
   modes* above).
   Deleting a note or its highlight also closes its popup.
+* **Full pages** (29.11, 29.11a; `Opened.capCheck`, `Save.Room.check`): readers here look at the first
+  4,096 annotations of a page (`Annot.maxAnnots`), and Save refuses a page that would get more. So
+  a highlight, note, comment, text box or drawing for which the page has no room is refused when it is
+  made, with the reason in the status line (`highlight not added: page 1 would hold 4097 annotations,
+  more than the 4096 a PDF reader here looks at`); a text box before anything is typed. The count is that
+  of the writer: the page's annotations from the document facts, without what the next save takes out
+  and with what it adds, from the plan of that save itself (`Save.editsAt`), whatever popups another
+  program gave our highlights or took out of the list. Another program may have filled a page after
+  our marks were saved. Marks there can still be recoloured, moved, deleted and given another text: such
+  an edit adds no annotation (*What is written* below). In three rare cases it would have to, and
+  is refused like an added mark: emptying a comment whose popup is not among the
+  annotations that readers look at, emptying one beside another note on the same text, and deleting one of
+  several highlights on a text when its popup is not an object of its own
+  (`note not changed: page 1 would hold …`, `mark not deleted: …`). The note editor then stays open
+  with what was typed (`Save.Room.noteRefused`). The macOS app asks the same functions through its C API.
 * **Text being typed when the document is saved or goes away.** Save, Save As… and Export
   annotations… first take the text of a note in edit mode, as its Save button does, and of an
   open text box (`Viewer.storeEdits`); a note that is only shown stays open. Open…, a dropped
@@ -1081,13 +1187,13 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   is enabled only while there are unsaved changes (new marks, saved marks changed or
   deleted); with none, Ctrl+S says "nothing to save".
 * **Overwriting, step by step** (`Viewer.overwriteInto`): (1) the bytes are built and checked
-  (`Save.build`, below) — an encrypted or repaired document is refused here, before any
-  question; (2) a read-only file or a folder we cannot write into is refused with a status
+  in the document workers (`Viewer.buildSave`; "Saving" under "The document worker") — a certified or
+  repaired document is refused here, before any question; (2) a read-only file or a folder we cannot write into is refused with a status
   message (`Save.writeProblem`; the rename would otherwise replace a read-only file); (3) the
   file on disk must still hold exactly the bytes the document was opened from (`Save.diskState`:
-  size, then a full comparison) — if another program changed, moved or deleted it, nothing is
+  size, then a full comparison in place, `diskState_same_iff`) — if another program changed, moved or deleted it, nothing is
   written and the dialog **File changed on disk** offers Save As… / Cancel; (4) the
-  first-overwrite question; (5) the disk check once more, then `Save.writeAtomic` on the
+  first-overwrite question; (5) the disk check once more, then one `Op.writeFileAtomic` on the
   resolved path (a symbolic link stays a link to the updated file): a fresh temporary file
   `.NAME.leanpdf-N.tmp` next to it, read back and compared, given the original's permissions
   (Tcl `file attributes -permissions`; owner and group are those of the writing user), renamed
@@ -1151,8 +1257,17 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   at one of the default places of earlier builds is not taken for a dragged icon
   (deviation D-006 in `SRC/DOC/deviations-from-spec.md`). Files saved by 9.5c builds, with the
   comment as a separate `/Text`, are still read; that `/Text` is removed and the comment moved
-  into the highlight on the next save that touches the highlight or the note.
-* **Checked before anything is written**: the result must start with the original bytes, must
+  into the highlight on the next save that touches the highlight or the note. Of several
+  highlights on exactly the same text the first one made has the comment (29.8d,
+  `Store.commentOf_unique`; before, Save wrote it into each and then refused its own file).
+  An object that would go is **used again** for an annotation that comes (29.11a,
+  `Save.reusePlaces`), so that the page's list does not grow: when the first of several highlights on a
+  text is deleted, its popup becomes the next one's; an empty note on a highlighted text that gets a text
+  becomes the highlight's popup; a comment that is emptied takes the place of its popup. A reply of
+  another program (`/IRT`) to such a note stays in the file, as before, but no longer refers to a
+  note. A popup that another program took out of `/Annots` is not removed a second time (before, Save
+  failed with "a removed annotation is not on page index 0").
+* **Checked before anything is written** (by a fresh worker, `strictCheck`): the result must start with the original bytes, must
   reopen through the **strict** parser (`Api.openBytes`, repair refused), and reading our
   marks back must give every mark of the store (page, kind, colour, text, geometry within
   1/500; a comment takes its highlight's colour), each written one exactly once, and no
@@ -1169,7 +1284,9 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   popup without one, a fresh id after all others), `/Text` → note with
   `/Contents` anchored to its `/QuadPoints` or its `/Rect`'s upper-left corner, colour =
   nearest palette colour to `/C`; they are restored with their ids (`Store.load`) and count as
-  saved. Saved marks are **drawn by the renderer** from their appearance streams (so they are
+  saved. Of several notes on one highlighted text the last one is its comment; the file has the comment in
+  the highlight and the others after it, so the comment is read as the last one (29.11a,
+  `Marks.keepLast`): it stays the comment through saves, and in files of earlier builds. Saved marks are **drawn by the renderer** from their appearance streams (so they are
   not multiplied in again and their note icons are not canvas items); they can be selected and
   a note's popup shows its text. Other annotations are only rendered.
 * **Only notes are superseded** (22.2, finding G6 of `SRC/DOC/review-2-response.md`): a crafted
@@ -1189,13 +1306,14 @@ file as an **incremental update**; the original bytes stay unchanged at the star
   too. No check short of a scan of every reference in the document sees the second role; the
   original revision stays intact at the start of the file (C7), so nothing is lost from it.
 * **Saved marks are editable** (9.5g): recolour (Highlight menu, pop-over swatch, edit
-  bubble), Delete (deleting a highlight also deletes its comment) and note text edits work
+  bubble), Delete (deleting a highlight also deletes its comment, unless another highlight lies on
+  the same text: that one then has the comment, in its colour, 29.8d) and note text edits work
   on them as on new marks and make the document dirty (`Store.changedSaved`,
   `Store.deletedSaved`, compared with `Store.base`, the marks as in the file). Since saved
   marks are drawn by the renderer, the pages are then rendered from a **preview**
-  (`State.view`, `Viewer.updatePreview`, `Save.preview`): the opened document with only the
-  edits of saved marks applied by the same writer in memory and reopened strictly; the next
-  Save writes from the opened document, not from the preview. A comment written into its
+  (`State.preview`, `Viewer.updatePreview`, `Save.preview`): the opened document with only the
+  edits of saved marks applied by the same writer and reopened strictly, in the document worker; the
+  next Save writes from the opened document, not from the preview. A comment written into its
   highlight has no appearance of its own, so its icon is a canvas item. "Show all" off hides
   only unsaved highlights.
 * **Unsaved changes** (9.r2): the title starts with `* `; every way a document goes away asks
@@ -1313,11 +1431,14 @@ and writer are `SRC/LEAN/CODE/LeanPdf/Shell/App/Xfdf.lean` (9.5d; `#guard`s and 
   the same quads), and text notes (9.5d's separate comment `<text coords>` included) become
   **unsaved** marks (`Xfdf.importItems`: a mark equal to one already present is not added
   again; our ids are kept when never used in this document; the added marks follow in id
-  order), drawn at once; the title gets its `* `. Status: `FILE: N imported, D already
+  order, except that a comment inside a highlight follows the other notes on its text, so that it is
+  the comment here too, 29.11a), drawn at once; the title gets its `* `. Status: `FILE: N imported, D already
   present, S skipped` (plus the first skipped element and why: other annotation types,
   replies, pages not in the document). A refused or unreadable file — billion laughs, XXE, an
   unknown entity, a non-XFDF root, a missing file — shows `cannot import FILE: <reason>` and
-  changes nothing.
+  changes nothing. When one of the pages has no room for its new marks (*Full pages* above), nothing
+  of the file is imported: `FILE: nothing imported: page N would hold …`. A note whose icon would
+  stick out of its page is put where the icon is drawn (29.8d).
 
 ## Selection bubble and Highlight pop-over (9.8)
 
@@ -1377,7 +1498,7 @@ swatches have jagged edges; the bubble buttons have no hover background (tooltip
 pop-over is a rectangle window, so its rounded corners show the canvas colour behind them
 (`#f0f0f4`); the toolbar's toggled Highlight button is grey, not PDF.js's lavender; fonts are
 Tk's default; a comment is a separate note mark anchored to the highlight's quads (PDF.js
-keeps the comment in the highlight annotation), so deleting the highlight leaves its note.
+keeps the comment in the highlight annotation), and is deleted with the last highlight on its text.
 
 | Key / mouse | Action |
 |---|---|
@@ -1455,6 +1576,9 @@ the extracted glyphs ([safety.md](safety.md) §5, proof gap 13).
   All hits of the shown page are highlighted in yellow, the current one in orange, and the
   current hit is scrolled into view. The status line says `"q": hit k/n on page p` (k of the
   n hits on that page, `(wrapped)` after wrapping around) or `"q": not found`.
+  The result stays in the status line when the page is drawn again (29.10, `Viewer.findStatusText`):
+  opening the find bar makes the page area smaller, and 100 ms later the page is laid out anew. It
+  goes when another page becomes the current one, at a new search and when the find bar closes.
 * **Document-wide count** (task 19.8, LIN-7): after the page position the status adds the hit's
   place in the document, counted over the pages whose text is already indexed
   (`Select.hitStatus` / `docCountText`, `Viewer.hitCounts`; the macOS find bar the same over its
@@ -1496,7 +1620,8 @@ outline and name-tree cycles, every walk is bounded by the object count).
   the window's top-left corner (a missing coordinate is the page's left or top edge). The
   viewer keeps its own zoom: the `/XYZ` zoom and the `/Fit*` zoom modes are not applied.
 * **Links** (`Links.pageLinks`: the page's `/Annots` `/Link` annotations as `Nav.pageLinks`
-  reads them, plus the `/URI` string of a URI action, which `Nav` does not keep). Moving the
+  reads them, plus the `/URI` string of a URI action, which `Nav` does not keep). The links of a page share one
+  name-tree cache, proved to give what one lookup per link gives (`Links.pageLinks_eq_spec`). Moving the
   pointer over a link turns the cursor into a hand and shows the target in the status line:
   `go to page N` (with the label: `go to page iii (3/120)`), the full address of a URI, an
   unknown named destination, or another action type (`/Launch`, `/GoToR`, `/JavaScript`, …:
@@ -1613,6 +1738,7 @@ follow the same rules there; this has been tried only by calling that command.
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Attach.lean` | Tk-free attachments-panel model with `#guard` checks: size column, tooltip, status text, refused save targets, the icon under a click (task 9.r10). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Sidebar.lean` | Tk-free sidebar model with `#guard` checks: the panel list and switcher buttons per content, the panel opened by page mode and by the toggle (9.r8, 9.r9), thumbnail sizes, layout, lazy band, eviction and keyboard steps (9.r9), the layers tree from `/Order`, checkbox states, locked rows and toggling (9.r11b), tree rows (parents, ancestors, children), open/closed state, visible rows, triangles, indentation (task 9.7). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Viewer.lean` | State, menubar, toolbar and sidebar (built from the models), page layout on the canvas (9.3: slots, per-page photos, deferred rendering), scrolling/zoom/rotation/view-mode handlers, prefetch, selection/copy/search handlers and highlights, outline panel, link hover/activation, history, go-to bar; the test-hook seam `Viewer.Hooks` (task 17.4a), empty in the shipped viewer. Since task 17.4b an `App` program (`Viewer.program`). |
+| `SRC/LEAN/CODE/LeanPdf/Shell/App/Fallback.lean` | What the viewer can do without a worker, in its own process, as one record of pure functions (`Ops`), and the only such record (`InProcess.ops`). Passed by `SRC/LEAN/APPS/LeanPdfViewerDev.lean` (`viewer-dev`), never by the released `viewer` (task 29.9). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Main.lean` | The `viewer` executable's program; `SRC/LEAN/APPS/LeanPdfViewer.lean`'s `main` runs it with `Run.run Run.Tk.backend {args}` (task 17.4b). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/Worker/ClientApp.lean` | The document-worker session as an `App` program over `Op.workerSpawn/Send/Recv/Poll/Kill` (task 17.4b; the `IO` client `Worker/Client.lean` stays for the macOS FFI, `worker-probe` and the worker tests). |
 | `SRC/LEAN/CODE/LeanPdf/Shell/App/Smoke/*.lean` | The smoke drivers (`Viewer.Smoke.smoke*`, task 17.4a: moved out of `Viewer.lean`) and `Smoke/Main.lean`: the test hooks read from the environment (`hooksOfEnv`) and `main` of the test executable `viewer-test` (`SRC/LEAN/APPS/LeanPdfViewerTest.lean`). Never part of the shipped `viewer`. |
@@ -1667,6 +1793,24 @@ lists folders with `file` and `glob`. (Tk 9's own start-up on X11 runs `exec ps`
 find the screen scaling, before the belt; that is Tk's code, not ours.) The smoke case `1l
 lockdown` checks that the three commands are gone, `open` and `file` are there, and that the
 scripted X11 file dialog still returns the document.
+
+**Tcl's own environment variables** (task 29.13b). Tcl and Tk run script files that environment
+variables choose: `init.tcl` in `TCL_LIBRARY`, `tk.tcl` in `TK_LIBRARY`, `tclIndex` in the folders of
+`TCLLIBPATH`, `msgcat-*.tm` in those of `TCL9_0_TM_PATH`. Each ran in the viewer's process when tried
+(macOS, Tcl 9.1), and `init.tcl` runs before the belt, so with `exec`. The shim therefore removes every variable whose
+name starts with `TCL` or `TK_` before Tcl reads the environment, in every build. The archive for
+Linux keeps its script libraries in `lib` beside `bin`: the shim finds them from the program's own
+path and sets `TCL_LIBRARY` and `TK_LIBRARY` to them itself, whatever they were (the launcher sets the
+same values). In the Windows zip the viewer sets both from its own path too: before the folders beside
+the program, Tk looks for a zip archive named as its DLL (`tcl9tk90.dll`) in the `lib` and `bin` folders
+Tcl was built for, which another user of the PC may be able to make. CI plants
+both on Windows: Tk by itself runs the script in the archive, the viewer runs neither. A plain script there is not found, because Tk's Windows build records no script folder
+([windows-verification.md](windows-verification.md)). A build from source uses the
+folder Tcl was built for. `~/.wishrc` and `~/.tclshrc` are not read, and the locale and time zone
+variables cannot name a file outside Tcl's own folders. This gains little: on Linux and macOS whoever
+sets the viewer's environment can also have a library of their own loaded into it (`LD_PRELOAD`,
+`DYLD_INSERT_LIBRARIES`), and choose `HOME`, `PATH` and the X display. It closes a way that
+needs no such library, and Windows has no variable that loads one. Smoke case `29.13b`.
 
 Reviewed and found safe (all data reaches Tcl as quoted words of `Tcl.cmd` via `Viewer.run`,
 or as variables inside constant procs, never as script): document and outline titles
@@ -1761,9 +1905,11 @@ screenshot (`import`) and memory (`ps`) helpers are not in the shipped `viewer`:
 (`SRC/LEAN/APPS/LeanPdfViewerTest.lean`, the same Tk link flags and shim object as `viewer`), which is
 the viewer plus the drivers and is never shipped. The seam is `Viewer.Hooks`: `Viewer.main`
 takes a hooks record (the smoke directory and mode, the aqua mapping, the worker deadline, the
-step driver, extra usage lines); the shipped `viewer` passes the empty record, `viewer-test`
+in-process operations of `viewer-dev`, the step driver, extra usage lines); the shipped `viewer` passes the empty record, `viewer-test`
 fills it from `LEANPDF_VIEWER_SMOKE`, `LEANPDF_VIEWER_SMOKE_MODE`, `LEANPDF_VIEWER_PLATFORM`
-and `LEANPDF_WORKER_DEADLINE_MS` (`Smoke.hooksOfEnv`). The C shim's test options (keep `send`
+and `LEANPDF_WORKER_DEADLINE_MS` (`Smoke.hooksOfEnv`). For smoke runs without a worker (29.9)
+`LEANPDF_VIEWER_TEST_FALLBACK=1` passes the operations of `viewer-dev` and
+`LEANPDF_VIEWER_WORKER_EXE=FILE` names another worker executable. The C shim's test options (keep `send`
 under `LEANPDF_VIEWER_DRIVE=1`; on macOS the background mode, `LEANPDF_VIEWER_SMOKE` without
 `LEANPDF_SMOKE_FOREGROUND=1`, and `LEANPDF_SMOKE_TRACE_ACTIVATION`) are read by `viewer-test`
 too and handed to the shim before Tk starts (`Smoke.shimOptionsOfEnv`,
@@ -1776,7 +1922,8 @@ environment read. `lake build viewer-test` builds it; `SRC/TOOLS/viewer-smoke.sh
 window through the smoke steps), and smoke case `17.4a shipped viewer` checks the shipped `viewer`
 from outside: none of those variable names in its binary (task 17.6: on macOS too, and neither the
 background-mode variables), none in its usage text, and under `LEANPDF_VIEWER_SMOKE` it
-runs no step and keeps running.
+runs no step and keeps running (that last run is skipped in background mode on macOS, where the
+shipped viewer would show its window).
 
 **Smoke steps and the monitor** (task 17.4b). `viewer-test` runs the same `Viewer.program`
 in an interpreter context it keeps (`Smoke.liveCtx`, with a backend whose event handler runs
@@ -1791,7 +1938,7 @@ records the run and prints the refused operations). Smoke case `17.4b zero refus
 every run to report `refusals 0 forged refused`; `SRC/TOOLS/viewer-corpus.sh` has the same
 threshold (`zero_refusals`).
 
-Builds `viewer`, `viewer-test` and `worker`, then runs `viewer-test` with `LEANPDF_VIEWER_SMOKE=DIR` (on Linux: uses `$DISPLAY` when
+Builds `viewer`, `viewer-dev`, `viewer-test` and `worker`, then runs `viewer-test` with `LEANPDF_VIEWER_SMOKE=DIR` (on Linux: uses `$DISPLAY` when
 an X server answers, else `xvfb-run -a`; on macOS see below). It ends with a summary: cases
 passed, skipped (with the reason) and failed on this platform (`case_begin NAME` starts a case;
 a new case appended to the script starts with it too). `LEANPDF_SMOKE_KEEP=1` keeps the work
@@ -2039,7 +2186,8 @@ e.g. `Xvfb :97 -screen 0 1900x940x24 &`, then
 `DISPLAY=:97 import -window root shot.png` (ImageMagick).
 
 The `async` case (8.8, `Viewer.Smoke.smokeAsync`) opens `viewer-smoke-pdf.py --slow 3000` (page 1:
-3000 stroked curves, about 2 s per render at 125–150 %; page 2 light) with `syncWaitMs = 0`:
+300 stroked curves and 891,000 unpainted ones, about 2 s per render and inside the render-work
+allowance; page 2 light) with `syncWaitMs = 0`:
 page 1 shows the placeholder while it renders; a Tcl timer every 20 ms keeps firing; `+`,
 `End` and `Home` return within 250 ms (measured ~0–3 ms); after the zoom change two renders
 run (old and new zoom); `End` shows page 2 (page field 2) while page 1 still renders; at the
@@ -2182,7 +2330,7 @@ as one undo step that undo and redo step over; the `world` highlight's comment d
 stays its comment (`Store.commentOf`) and gets a leader line (tag `leader`). Save (Overwrite)
 and a reopen from disk (`openFile`) keep the note's point and the comment's moved icon (still
 the comment); the now saved note — drawn by the renderer, no canvas items — dragged 50 px down
-gets a canvas icon while dragged, then the page is rendered from the preview (`State.view`)
+gets a canvas icon while dragged, then the page is rendered from the preview (`State.preview`)
 with the note's fill at the new place and paper at the old one; saved and reopened again it
 stays there.
 
@@ -2256,6 +2404,44 @@ address of 5,000 characters, and an opener that fails, is missing or keeps runni
 a real browser**: `viewer-test` starts only the stand-in that `LEANPDF_SMOKE_OPENER` names. So
 `/usr/bin/open`, `xdg-open` and `ShellExecuteW` are not started by any test, and the look of the
 dialog has not been checked by a person yet.
+
+**Opening through the worker** (29.9; `LEANPDF_VIEWER_SMOKE_MODE=opening`,
+`Viewer.Smoke.smokeOpening`, worker deadline 4 s). After a reading session (text, links, a search, a
+highlight, the thumbnails) the viewer's process must not have parsed the document. Then files open
+without the event waiting, and a 10 ms heartbeat must never miss more than 250 ms: workers that
+sleep before `openDoc`, then before `docFacts`: at the deadline there is no document and the window
+says `the document took too long`; the next file opens and its outline comes after it; a reopen as
+after a save keeps its page, outline panel and message; the size and the bytes of an attachment;
+`b.pdf`, opened while `a.pdf` stalls, is there within 2 s; a stalled open that is closed leaves
+nothing behind; a file that is no PDF; `wide-dict.pdf` and `long-path.pdf`. In `1j' edit` the text
+and links of a page are asked for while edited saved marks are previewed: the document's own worker
+answers, and it is the same one as before.
+
+**Saving through the worker** (29.10; `LEANPDF_VIEWER_SMOKE_MODE=saving`, `Viewer.Smoke.smokeSaving`,
+worker deadline 3 s). A save and its reopen, a preview of a recoloured saved mark, a refused save (a
+certified document), Save As… with a stroke being drawn, an encrypted file. With workers that sleep: a
+`preview` that stalls while the text and links of the page are still answered; `saveBuild`, then
+`strictCheck`, then Close answered Save. During each of these saves 24 commands and a dropped file are
+refused with a word, a page turn works and a 10 ms heartbeat never misses more than 250 ms; at the
+deadline the message is there, and the file and the marks are as before. In the mode `saving-deaf` the
+checking worker never reads what it is sent, an 8 MB file. After each part the viewer's process must not
+have parsed anything.
+
+**A full page** (29.11; `LEANPDF_VIEWER_SMOKE_MODE=full`, `Viewer.Smoke.smokeFull`, script case
+`29.11 full page`): a page with 4,090 annotations of another program takes six marks, among them two
+highlights on one word with a comment and a note at the page's corner; every kind of seventh mark and
+an import are refused with a word and change nothing; the save works and the reopened page is as full;
+the first highlight is deleted and the comment stays with the second one, also through undo, redo and
+another save. The macOS app has the case of the same name in `SRC/TOOLS/macos-smoke.sh`.
+
+**Without a worker** (29.9; mode `fallback`). As released: `LEANPDF_VIEWER_WORKER=0` adds a note and
+changes nothing else; with a missing worker executable, or one that ends as a worker does that cannot
+confine itself, nothing opens and the window says why. With the operations of `viewer-dev` the pages,
+text, links and outline come from the viewer's process, and the status line says so. `viewer-dev`
+itself is started once where that shows no window to a user (Linux, or a foreground run).
+
+On Windows `SRC/TOOLS/viewer-smoke-windows.sh` runs a shorter check of the same steps with
+`SMOKE_WORKER=1`.
 
 ### Smoke test on macOS (10.11)
 
@@ -2377,7 +2563,8 @@ appended to the 2,215,272-byte original).
   removes only the old definition of page 1 (`91 0 obj`, superseded by the update: the same
   dictionary plus `/Annots [5958 0 R 5959 0 R 5960 0 R 5961 0 R]`) and adds the new objects
   5958–5965; every other object's pretty-printed tree is identical. The general statement is
-  proved (`Spec.Write.save_appends_only`, `save_edits_appends_only`, value level `c7Value'`/`c7ValueAnnots'`) and tested on
+  proved for the core writer, not for `Save.build` ([safety.md](safety.md) §5, proof gap 12)
+  (`Spec.Write.save_appends_only`, `save_edits_appends_only`, value level `c7Value'`/`c7ValueAnnots'`) and tested on
   fixtures, encrypted fixtures and the corpus by `SRC/LEAN/TEST/Tests/WriteIncremental.lean` ("every original
   object … fetches identically", checks `original objects unchanged` / `objects not written
   unchanged`) and `SRC/LEAN/TEST/Tests/WriteAnnots.lean`.

@@ -14,10 +14,11 @@ to use `LEANPDF_*` environment variables. The previous prefix is no longer read.
 
 Formally verified work on PDF has so far covered parsers only, usually for restricted subsets.
 LeanPDF goes further: parsing, cross-reference resolution, decompression, image decoding, the
-content-stream interpreter, fonts, text extraction and rasterization form a **pure, total,
-resource-bounded core** with machine-checked properties, and so does the annotation writer
-that saves highlights and notes into the PDF. A thin, unverified shell (window, scrolling,
-clipboard) drives it.
+content-stream interpreter, fonts, text extraction and rasterization form a **pure, total
+core with explicit limits** and machine-checked properties, and so does the annotation writer
+that saves highlights and notes into the PDF. Not every part has a correctness theorem: the image
+decoders and the rasterizer are tested ([below](#what-verified-means-here)). A thin, unverified shell
+(window, scrolling, clipboard) drives it.
 
 ```
 bytes → Except Error Document            -- parse (untrusted input)
@@ -26,10 +27,10 @@ DisplayList → Bitmap                     -- rasterize
 Document → PageIndex → PositionedText    -- text extraction with glyph positions
 ```
 
-The core's types contain no `IO`, so it cannot touch the network, the file system or other
-processes. The hygiene guard applies the same rules to the code the core reaches in both
-pinned pure Lean decoders, `jpeg2000` and `jbig2`. See [the design](SRC/DOC/Plan.md)
-and [progress, decisions and known gaps](progress.md).
+The core's types contain no `IO`, so its code has no way to touch the network, the file system or
+other processes (the Lean compiler and runtime are trusted). The hygiene guard applies the same rules
+to the code the core reaches in both pinned pure Lean decoders, `jpeg2000` and `jbig2`. See
+[the design](SRC/DOC/Plan.md) and [progress, decisions and known gaps](progress.md).
 
 ## What is verified, at a glance
 
@@ -42,7 +43,7 @@ flowchart TB
   subgraph OUT["Outside Lean: not covered"]
     direction LR
     USER["User"]
-    UI["Window toolkit<br/>Tk/Tcl on Linux,<br/>Swift app on macOS"]
+    UI["Window toolkit<br/>Tk/Tcl on Linux and Windows,<br/>Swift app on macOS"]
     OS["Operating system,<br/>kernel, disk, hardware"]
   end
 
@@ -56,10 +57,10 @@ flowchart TB
     GRANT["File reads and writes need a grant,<br/>no delete operation (proved in the model)"]
   end
 
-  subgraph WORKER["Rendering worker: separate process"]
+  subgraph WORKER["Document worker: separate process"]
     direction LR
     WLOOP["Main loop issues only stdio,<br/>clock, sleep, own CPU limit, exit"]
-    CONF["Kernel confinement<br/>(seccomp, seatbelt): tested"]
+    CONF["Kernel confinement<br/>(seccomp, seatbelt, AppContainer): tested"]
   end
 
   subgraph CORE["Verified core: pure Lean, no IO"]
@@ -75,15 +76,15 @@ flowchart TB
   UI -->|"requests"| RUN
   RUN -->|"operations"| OS
   RUN -.->|"runs"| SHELL
-  SHELL -->|"page and save requests"| WORKER
-  SHELL -->|"calls"| CORE
+  SHELL -->|"open, page, text and save requests"| WORKER
+  SHELL -->|"page geometry"| CORE
   WORKER -->|"calls"| CORE
-  CORE -->|"documents, text, display lists, bitmaps, saved bytes"| SHELL
-  WORKER -->|"pixels, text index, links"| SHELL
+  CORE -->|"documents, text, display lists, bitmaps, updates"| WORKER
+  WORKER -->|"document facts, pixels, text index, links, updates"| SHELL
   SHELL -->|"replies"| RUN
   RUN -->|"pixels, text"| UI
   UI -->|"page on screen"| USER
-  UI -.->|"macOS app: C API"| CORE
+  UI -.->|"macOS app: C API"| SHELL
 
   classDef proved fill:#d4f4dd,stroke:#2e7d32,color:#000;
   classDef construction fill:#d6e6fb,stroke:#1565c0,color:#000;
@@ -126,18 +127,19 @@ In short:
   **bounded resources**, per operation — twelve explicit limits (input size, decoded bytes per
   stream and per operation, image pixels, object nesting, object count, revisions, filters per
   stream, and four font-program limits) answer an excess with `Error.limitExceeded`, and the
-  others degrade instead (a warning, a skipped operator, a clamp or a crop); the proved bounds
-  are on returned bytes, model steps and budget debits, not on a whole operation's memory or
+  others degrade instead (a warning, a skipped operator, a clamp or a crop); two work allowances
+  stop a page that needs too much drawing or image decoding, and the viewers show it as drawn partly; the
+  proved bounds are on returned bytes, model steps and budget debits, not on a whole operation's memory or
   time, and that an excess gives the error rather than a truncated result is tested (the
-  decompression-bomb suite), not proved ([SRC/DOC/safety.md §2.2](SRC/DOC/safety.md));
+  decompression-bomb suite), not proved; time is measured, and bounded in the viewers by a 20-second
+  deadline ([SRC/DOC/safety.md §2.2](SRC/DOC/safety.md));
   unambiguous interpretation across incremental updates, for a strict open (one winning entry
   per object number, proved for the reader without the decode budget).
 * **Security by construction.** The argument for memory safety rests on Lean's type
   system and the core's source rules (no `unsafe`, no FFI, no `partial`, no panics or `!`
   indexing). There is no end-to-end memory safety theorem. The hygiene guard also
-  checks the code the core reaches in both pinned decoders. The compiler checks
-  that the core's types contain no `IO`. Errors are values and the viewers flag repaired
-  files. A fault found while a page is interpreted or rendered (a
+  checks the code the core reaches in both pinned decoders and finds no `IO` in the core's types.
+  Errors are values and the viewers flag repaired files. A fault found while a page is interpreted or rendered (a
   malformed content stream, say) fails that page only, but opening is strict: a malformed
   object that the open or the page-tree walk reads (a page-tree node, a page dictionary, its
   `/Resources`) fails the whole file, by design.
@@ -180,7 +182,7 @@ In short:
 Every theorem in the three project libraries depends only on `propext`, `Classical.choice` and
 `Quot.sound`. The hygiene guard (`SRC/TOOLS/check-hygiene.sh`, every commit) checks this with the
 axiom audit (`SRC/LEAN/TOOLS/axiom-audit.lean`), which recomputes the axioms of every declaration of
-every project module from its proof terms (12,789 theorems at the Phase 19 integration), so a
+every project module from its proof terms (18,131 theorems on 2026-12-24), so a
 new theorem is covered without any edit; it cannot see code swapped in at run time
 (`@[implemented_by]`, `@[extern]`), which the scans below look for. The guard checks the core's
 coding rules with two scans: a source scan (regexes over text, comments and strings
@@ -193,6 +195,8 @@ on each run. The capability scan treats both packages like project code outside 
 interpreter. Any `@[extern]` counts as a capability and initialisers count as entry
 points. Planted fixtures check both scans. The checks follow code references and
 do not establish decoder correctness.
+A third scan, the reach scan, checks that the release GUI programs run no PDF code on a document
+([SRC/DOC/safety.md §2.4](SRC/DOC/safety.md)).
 The scans do not see code run at elaboration time, options such as `debug.skipKernelTC` emitted by a
 macro, or panics inside project or toolchain functions outside the strict modules that the core
 calls. See [the safety account, §2.2](SRC/DOC/safety.md) for the limits.
@@ -239,18 +243,27 @@ The original roadmap through milestone M12 is complete and merged. The
 * **Hardening (Phase 12),** from an independent security review:
   * every file read is capped, and a strict mode makes no repair attempts;
   * pages are rendered in a separate worker process, confined by the OS (seatbelt on macOS,
-    seccomp on Linux), which also serves each page's text index and links and the outline;
-    the GUI can kill and restart it, and when it stops the viewer shows why (its mapped exit
-    reason). The GUI process still reads and parses the file itself (page tree, page labels,
-    open settings, attachments, layers, Save), and it is not sandboxed (the macOS app is
-    signed ad hoc, with no entitlements). Without the worker executable, or with
-    `LEANPDF_VIEWER_WORKER=0`, the Tk viewer renders in its own process;
+    seccomp on Linux, an AppContainer on Windows); the GUI can kill and restart it, and when it stops
+    the viewer shows why;
   * memory is budgeted per user operation;
   * every encrypted save gets fresh random IVs;
   * the viewer shows when a file was repaired or encrypted, and flags text that is hidden on
     the page;
-  * CI re-checks every proof with an independent kernel (lean4lean) and runs a native macOS job.
-* **Measured on the 81-file corpus:** every page of every file displays, 0 render errors.
+  * CI re-checks the proofs with a second implementation of Lean's kernel (lean4lean, which is
+    derived from the first) and runs a native macOS job.
+* **Hardening II (Phase 29):**
+  * both viewers open, draw, search and save PDFs in the worker only. Without a worker, or with one
+    that cannot confine itself, they open nothing. A stalled open or save ends at a deadline. XFDF files
+    are still parsed in the GUI process, which is not sandboxed;
+  * a page and a tile have a work allowance for drawing, and a page's images one for decoding; the image
+    decoders have limits of their own;
+  * the compiled code is tested for running time (a scaling suite, hostile files with time budgets, nine
+    fuzz targets with long inputs), on a build with the runtime's bounds assertions on, and our C under
+    sanitizers. These are tests, not proofs, and they do not cover everything
+    ([SRC/DOC/safety.md](SRC/DOC/safety.md), "Known limits").
+* **Measured on the 81-file corpus** (November 2026, before the speed-ups of Phase 29): every page of
+  every file displays, 0 render errors. Drawing alone, at 72 dpi on one Mac, now takes about half as long in
+  the median as at the start of Phase 29 ([SRC/DOC/raster.md](SRC/DOC/raster.md)).
   * Tk viewer: median 73 ms per page.
   * macOS app: median 103 ms, 95th percentile 401 ms; peak memory 308 MiB.
 
@@ -258,6 +271,8 @@ Known gaps:
 
 * `Separation`, `DeviceN` and `Lab` colours are approximated.
 * VoiceOver can't read the page content in the macOS app (only its controls).
+* A legitimate page that is very heavy (a detailed map, hundreds of large photos) may be drawn only partly;
+  the viewer says so. The corpus has no maps or CAD drawings.
 * A macOS app you build yourself is ad-hoc signed, not notarised.
 * The external security review is deferred.
 
@@ -272,8 +287,8 @@ The Linux release (x86_64) is built and signed by VeriLib ([SRC/DOC/release.md](
 The same recipe builds the native macOS app (Apple silicon, macOS 15 or later); no release has
 included it yet.
 On arm64 Linux (e.g. a Linux VM on Apple silicon), until the `linux-aarch64` archive ships, the
-x86_64 download runs under Rosetta: there the inspector is fully functional, but the viewer will
-not render pages, because the document worker refuses to run without its sandbox (Rosetta
+x86_64 download runs under Rosetta: there the inspector is fully functional, but the viewer opens
+no document, because the document worker refuses to run without its sandbox (Rosetta
 rejects its seccomp filter) — the safe choice.
 
 Windows (x86_64): `LeanPDF-windows-x86_64.zip` (the viewer, the confined document worker, the

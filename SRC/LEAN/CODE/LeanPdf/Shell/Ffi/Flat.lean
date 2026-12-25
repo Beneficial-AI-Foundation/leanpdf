@@ -253,11 +253,12 @@ def layers (c : Option Doc.OptionalContent.Config) : ByteArray :=
   | none => encode ({ cols := 8, rows := #[] } :: stateTables {})
   | some c =>
     let st := c.initial
+    let flags := Sidebar.LayerFlags.of c st
     let rows := (Sidebar.layerRows c).toArray.map fun r =>
       let k := r.group.getD (0, 0)
       #[.u r.depth, .s r.label, .u (if r.group.isSome then 1 else 0), .u k.1, .u k.2,
-        .u (if r.italic then 1 else 0), .u (if Sidebar.layerLocked c r then 1 else 0),
-        .u (if r.group.any st.isOn then 1 else 0)]
+        .u (if r.italic then 1 else 0), .u (if flags.locked r then 1 else 0),
+        .u (if flags.checked r == some true then 1 else 0)]
     encode ({ cols := 8, rows } :: stateTables st)
 
 /-! ## The layers state the C side passes in -/

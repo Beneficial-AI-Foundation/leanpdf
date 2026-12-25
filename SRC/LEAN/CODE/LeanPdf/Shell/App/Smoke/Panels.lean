@@ -597,7 +597,8 @@ Ctrl+Shift+Z redoes it. A note at a blank point gets the text `first`, then `sec
 gives back `first`, then the empty new note, then no note; Ctrl+Shift+Z twice gives `first`
 again. Ctrl+S (answered Overwrite) saves the highlight and the note and reopens the file (the
 history is cleared). The saved highlight is selected and deleted with Delete (dirty, white);
-Ctrl+Z restores it (clean again, the saved mark shown from the file: tinted, Save disabled);
+Ctrl+Z restores it (clean again, the saved mark shown from the file and no longer from a preview:
+tinted, Save disabled);
 it is recoloured green and Ctrl+S writes that: the reopened file holds both marks, the
 highlight green with its id. With the highlight selected, Backspace and Delete typed into the
 find entry and into the note's popup edit their text (marks, selection and page unchanged).
@@ -739,7 +740,7 @@ def smokeUndo (st : IO.Ref State) (dir : String) : IO Unit := do
   undoKey
   syncMenus st
   let s2 ← st.get
-  out := out.push s!"saved-undo: {← count} {s2.marks.dirty} {← k.star} {← shade} {← k.menuState .save} {(sid.bind s2.marks.find?).isSome} {s2.view.isNone}"
+  out := out.push s!"saved-undo: {← count} {s2.marks.dirty} {← k.star} {← shade} {← k.menuState .save} {(sid.bind s2.marks.find?).isSome} {!s2.previewing}"
   -- 7. Recoloured green and saved: the file holds both marks, the highlight green.
   clicks 1
   discard <| run [".menubar.edit.hl", "invoke", Marks.Color.green.label]
@@ -989,12 +990,18 @@ def smokeTint (st : IO.Ref State) (dir : String) : IO Unit := do
       out := out.push s!"sel3-text: {(Select.rangeText ix.cells a b).length}"
   -- 2. Search `safe`: the first hit (current, orange) lies over the marker.
   st.modify ({ · with sel := none })
+  let canvas0 := ((← st.get).canvasW, (← st.get).canvasH)
   sendEvent ".c" "<Control-Key-f>"
   discard <| run ["update", "idletasks"]
   discard <| run ["set", "::leanpdf::query", "safe"]
   sendEvent ".find.e" "<Key-Return>"
   discard <| run ["update"]
   out := out.push s!"hit: kind={← kindOf "hit"} items={← tagCount "hit"} photos={← tintImages} status={← run [".status", "cget", "-text"]}"
+  -- Task 29.10 (13.68): opening the find bar made the page area smaller. The viewer takes the new
+  -- size 100 ms later and draws the page again; the search result stays in the status line.
+  let waited ← calm st
+  out := out.push s!"hit-later: canvas {canvas0} -> {((← st.get).canvasW, (← st.get).canvasH)} \
+    calm={waited} status={← run [".status", "cget", "-text"]}"
   out := out.push s!"hit-ink: {← probe inkPt}"
   out := out.push s!"hit-paper: {← probe (centre other)}"
   out := out.push s!"ms-hits: {← timeMs 5 redraw}"

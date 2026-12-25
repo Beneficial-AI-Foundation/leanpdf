@@ -152,22 +152,41 @@ def appVersion : StdVer :=
   | .ok v => v
   | .error _ => v!"0.0.0"
 
+/-- Assertions build (task 29.14): with `-Kasserts=1` this package's generated C is compiled
+without `NDEBUG` (Lake's `-O3 -DNDEBUG` comes first, so `-UNDEBUG` wins) and with
+`SRC/NATIVE/c/leanpdf_assert_generated.h` force-included. The asserts in the inline functions of
+`lean.h` are then live, among them `assert(i < size)` behind every proof-carrying read `a[i]'h`; the
+header adds them to the proof-carrying writes and to `FloatArray` (task 29.14a); and a failed one
+aborts without reading stdin. Without the option this is empty: the normal build's
+flags and traces do not change.
+
+**Never pass the option in the normal checkout.** Lake keeps the `-K` options of the last
+configuration and later calls without them reuse them, until the next `lake -R`. Only
+`SRC/TOOLS/asserts.sh` uses it, in a workspace of its own, where it also gives the flags to
+`jpeg2000` and `jbig2` (this file cannot set a dependency's flags). -/
+def assertsLeancArgs : Array String :=
+  if get_config? asserts == some "1" then
+    #["-UNDEBUG", "-DLEANPDF_GENERATED_C", "-include",
+      (__dir__ / "SRC" / "NATIVE" / "c" / "leanpdf_assert_generated.h").toString]
+  else #[]
+
 package «leanpdf» where
   version := appVersion
   leanOptions := #[⟨`autoImplicit, false⟩, ⟨`relaxedAutoImplicit, false⟩]
   -- macOS: compile Lean's C output for the app's minimum, macOS 15 (decided 2026-11-24, task
   -- 11.6a), so `libleanpdfffi.a` links into `LeanPdf.app` without "built for newer macOS"
   -- warnings; no effect elsewhere.
-  moreLeancArgs := if System.Platform.isOSX then #["-mmacosx-version-min=15.0"] else #[]
+  moreLeancArgs :=
+    (if System.Platform.isOSX then #["-mmacosx-version-min=15.0"] else #[]) ++ assertsLeancArgs
 
 require jpeg2000 from git
   "https://github.com/Beneficial-AI-Foundation/jpeg2000-lean.git" @
-  "9a8880a8604dbebf93b99253e7965d54673dc534"
+  "666bc41e3260dcef32dc6b936a65f91e14e9c16c"
   with NameMap.empty.insert `libraryOnly "true"
 
 require jbig2 from git
   "https://github.com/Beneficial-AI-Foundation/lean-jbig2.git" @
-  "4466c7ed6c5733e8acb8e3923ba396736793ca6c"
+  "39235238dc2881b75badc955aabc01d11b353d8d"
   with NameMap.empty.insert `libraryOnly "true"
 
 /-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the
@@ -253,6 +272,21 @@ def nativeWeakArgs : FetchM (Array String) := do
 /-- `-fPIC` off Windows, nothing on Windows. -/
 def nativePic : Array String := if Platform.isWindows then #[] else #["-fPIC"]
 
+/-- Hardening flags of our C (task 29.3): stack canaries, `_FORTIFY_SOURCE=2` (needs `-O1` or
+more; `-U` first because some compilers predefine it) and format-string warnings. On Windows too
+since 29.25: `SRC/TOOLS/harden-probe-windows.sh` showed in CI (d744e5f) that what Lean's clang/lld
+links has `__stack_chk_fail` and the checked functions, and that both stop a program.
+`SRC/NATIVE/macos/tests/cflags.sh` holds the same list. -/
+def hardenFlags : Array String :=
+  #["-fstack-protector-strong", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2", "-Wformat",
+    "-Wformat-security"]
+
+/-- Extra trace of our C objects (task 29.3): Lean's trace plus `SRC/NATIVE/c/leanpdf_assert.h`,
+which every `SRC/NATIVE/c/*.c` includes before `lean.h`; `buildO` traces only the source file. -/
+def ourCTrace (pkg : Package) : JobM BuildTrace := do
+  let header := pkg.dir / "SRC" / "NATIVE" / "c" / "leanpdf_assert.h"
+  return (← getLeanTrace).mix (← computeTrace (TextFilePath.mk header))
+
 /-- The worker's confinement object `oFile` from `SRC/NATIVE/c/worker_sandbox.c`, with the extra
 traced flags `defs`. Linux and macOS: the system `cc` with `-fPIC`, unchanged.
 
@@ -270,10 +304,10 @@ def buildWorkerSandbox (pkg : Package) (oFile : FilePath) (defs : Array String) 
   if Platform.isWindows then
     if let some env ← winClang64 then
       let weak := #["--target=x86_64-w64-windows-gnu", "-I", (← getLeanIncludeDir).toString]
-      return ← buildO oFile src weak (#["-O2", "-Wall", "-Wextra", "-DLEANPDF_WIN_SDK"] ++ defs)
-        (env / "bin" / "clang.exe") getLeanTrace
+      return ← buildO oFile src weak (#["-O2", "-Wall", "-Wextra", "-DLEANPDF_WIN_SDK"] ++ hardenFlags ++ defs)
+        (env / "bin" / "clang.exe") (ourCTrace pkg)
   buildO oFile src (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
-    (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ defs) (← nativeCc) getLeanTrace
+    (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ hardenFlags ++ defs) (← nativeCc) (ourCTrace pkg)
 
 /-- `SRC/NATIVE/c/worker_sandbox.c` (task 12.2b): the worker's confinement (macOS seatbelt, Linux
 seccomp, Windows AppContainer + job object). Plain C with Lean's include directory; no
@@ -347,6 +381,12 @@ lean_exe fuzz where
   srcDir := "SRC/LEAN/TEST"
   root := `Tests.Fuzz.Main
 
+/-- Self-test of the assertions build (tasks 29.14, 29.14a): an out-of-range access with a forged
+proof, which must abort under `-Kasserts=1` (`SRC/TOOLS/asserts.sh`). Not a default target, never shipped. -/
+lean_exe «assert-rig» where
+  srcDir := "SRC/LEAN/TEST"
+  root := `Tests.AssertRig
+
 /-! ## Native viewer (task 8.2a; not a default target) -/
 
 /-- `SRC/NATIVE/c/tk_shim.c` compiled with the system C compiler, Lean's include directory and
@@ -376,10 +416,12 @@ target tkShim pkg : FilePath := do
       | error "tk_shim: no MSYS2 CLANG64 environment (set LEANPDF_CLANG64, e.g. C:/msys64/clang64)"
     let weak := #["--target=x86_64-w64-windows-gnu", "-I", (← getLeanIncludeDir).toString] ++
       cflags
-    buildO oFile src weak #["-O2", "-Wall", "-Wextra"] (env / "bin" / "clang.exe") getLeanTrace
+    buildO oFile src weak (#["-O2", "-Wall", "-Wextra"] ++ hardenFlags)
+      (env / "bin" / "clang.exe") (ourCTrace pkg)
   else
     let weak := #["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs) ++ cflags
-    buildO oFile src weak (nativePic ++ #["-O2", "-Wall", "-Wextra"]) (← nativeCc) getLeanTrace
+    buildO oFile src weak (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ hardenFlags)
+      (← nativeCc) (ourCTrace pkg)
 
 /-- Windows only: the icon and name of `viewer.exe` (`SRC/NATIVE/windows/viewer.rc`, with
 `SRC/DOC/branding/leanpdf.ico`) as a COFF object, compiled by the MSYS2 CLANG64 environment's
@@ -405,6 +447,15 @@ lean_exe viewer where
   srcDir := "SRC/LEAN/APPS"
   root := `LeanPdfViewer
   moreLinkObjs := if Platform.isWindows then #[tkShim, viewerResources] else #[tkShim]
+  moreLinkArgs := tkLinkArgs
+
+/-- The development build of the viewer (task 29.9): the `viewer` that may also work without the
+document worker, in its own process (`Fallback.InProcess.ops`; `LEANPDF_VIEWER_WORKER=0`, or no
+worker executable). Not a default target and never shipped (`SRC/DOC/viewer.md`). -/
+lean_exe «viewer-dev» where
+  srcDir := "SRC/LEAN/APPS"
+  root := `LeanPdfViewerDev
+  moreLinkObjs := #[tkShim]
   moreLinkArgs := tkLinkArgs
 
 /-- The viewer's test executable (task 17.4a): the `viewer` plus its smoke drivers and the

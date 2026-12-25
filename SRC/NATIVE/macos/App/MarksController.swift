@@ -157,6 +157,10 @@ struct MarkClip {
             do {
                 let m = try MarksModel(document: doc)
                 m.onChange = { [weak self] in self?.marksChanged() }
+                m.held = { [weak self] in
+                    guard let pv = self?.pages else { return nil }
+                    return (pv.saving ?? pv.opening).map(PageViewController.waitText)
+                }
                 model = m
             } catch {
                 status("marks: \(error.message)")
@@ -167,6 +171,30 @@ struct MarkClip {
     }
 
     private func status(_ s: String) { pages?.pill.show(s) }
+
+    // MARK: a save or an open that runs (task 29.12b)
+
+    /// Whether marks cannot be changed now; the pill then says why.
+    private func refusesEdit() -> Bool { pages?.refusesEdit() == true }
+
+    /// The save or open is over: the popover of a note still being edited (an import leaves it open)
+    /// is shown again when a click away closed it meanwhile.
+    func waitIsOver() {
+        if let id = noteOpen, noteEditing, !noteEditor.isShown { openNoteEditor(id) }
+    }
+
+    /// Ends the drag going on as if the button were released where the pointer is now, before a save
+    /// or the question about unsaved marks: a stroke being drawn becomes a drawing, a mark or note
+    /// being moved stays where it was dragged. The rest of the drag does nothing.
+    func endGesture() {
+        switch route {
+        case .ink: inkEnd()
+        case .move: moveEnd()
+        case .note: if noteDrag?.moved == true { noteEnd() } else { noteDrag = nil }
+        default: return
+        }
+        route = .consumed
+    }
 
     private func redrawAll() { canvas?.needsDisplay = true }
 
@@ -360,7 +388,7 @@ struct MarkClip {
     /// (Select.rangeBoxes) in COLOR or the current colour and selects the new mark; else with a
     /// selected mark and a colour, recolours it; else only makes COLOR the current colour.
     func highlight(_ color: Int32?) {
-        guard let m = model, let t = text else { return }
+        guard let m = model, let t = text, !refusesEdit() else { return }
         let c = color ?? hlColor
         setColor(c)
         if let s = t.selection {
@@ -405,7 +433,7 @@ struct MarkClip {
     /// with a view point (the context menu, 10.17) a note there, unless the point is inside the
     /// selection's highlight boxes (Marks.noteAnchor), which comments on the selection.
     func addNote(at v: CGPoint?) {
-        guard let m = model, let t = text, let c = canvas else { return }
+        guard let m = model, let t = text, let c = canvas, !refusesEdit() else { return }
         var anchor = Int32(LEANPDF_ANCHOR_NONE)
         var page = c.currentPage
         var point: CGPoint? = nil
@@ -498,6 +526,11 @@ struct MarkClip {
     /// in the editor (reload, newline, close, open, raise, view, edit).
     func noteEvent(_ event: Int32, id: UInt64 = 0, text: String? = nil) {
         guard let m = model else { return }
+        // While marks cannot be changed a note can be read and closed, not edited, and one being edited
+        // stays as it is, with its text (task 29.12b).
+        let edits = noteEditing || (event == Int32(LEANPDF_NOTE_EV_OPEN) && m.find(id)?.text.isEmpty == true)
+            || [LEANPDF_NOTE_EV_DOUBLE_CLICK, LEANPDF_NOTE_EV_EDIT_BUTTON, LEANPDF_NOTE_EV_DELETE_BUTTON].contains { Int32($0) == event }
+        if edits && refusesEdit() { return }
         let step: NoteStep
         switch m.noteEvent(event, id: id, text: text ?? noteEditor.text) {
         case .success(let s): step = s
@@ -585,7 +618,7 @@ struct MarkClip {
 
     /// Removes mark `id` (a highlight's comment goes with it; Viewer.deleteMark).
     func deleteMark(_ id: UInt64) {
-        guard let m = model, let mk = m.find(id) else { return }
+        guard let m = model, let mk = m.find(id), !refusesEdit() else { return }
         if markSel == id { markSel = nil }
         if inkSession == id { inkSession = nil }
         if let e = m.delete(id) {
@@ -656,15 +689,18 @@ struct MarkClip {
     /// clipboard; its text — a note's or free text's, or the highlighted text — goes on the
     /// pasteboard as plain text.
     func cutSelected() {
+        if refusesEdit() { return }
         _ = commitFreeText()
         guard let m = model, let mk = selectedMark else {
             if model != nil { status("no mark selected (click a highlight, note, text box or drawing)") }
             return
         }
-        let cm = comment(of: mk)
+        var cm = comment(of: mk)
         let text = mk.isHighlight ? (self.text?.text(under: mk.quads, page: mk.page) ?? "") : mk.text
         deleteMark(mk.id)
         guard m.find(mk.id) == nil else { return }
+        // Another highlight on the same text keeps the comment (Store.removeWithComment, 29.8d).
+        if let c = cm, m.find(c.id, page: c.page) != nil { cm = nil }
         Self.clipboard = MarkClip(mark: mk, comment: cm)
         if !text.isEmpty, let pb = self.text?.pasteboard {
             pb.clearContents()
@@ -679,7 +715,7 @@ struct MarkClip {
     /// CropBox (`pasteOffset`). It becomes the selected mark.
     func paste() {
         guard let m = model, let c = canvas, let doc = c.document, doc.pageCount > 0,
-              let clip = Self.clipboard else { return }
+              let clip = Self.clipboard, !refusesEdit() else { return }
         _ = commitFreeText()
         let page = min(max(0, c.currentPage), doc.pageCount - 1)
         let d = page == clip.mark.page ? CGVector(dx: 0, dy: 0)
@@ -789,7 +825,7 @@ struct MarkClip {
     /// editor learns of the change (Shell.App.Note `changed`: its note gone, it closes; read-only,
     /// it shows the stored text; in edit, the edits stay).
     func undoRedo(undo: Bool) {
-        guard let m = model else { return }
+        guard let m = model, !refusesEdit() else { return }
         _ = commitFreeText()
         inkSession = nil
         moveFrom = nil
@@ -812,6 +848,12 @@ struct MarkClip {
 
     /// Opens the free-text box on page `page` with its upper-left corner at `pos` (page space).
     func ftOpen(id: UInt64?, page: Int, pos: CGPoint, text initial: String, size: UInt32, rgb: UInt32) {
+        if refusesEdit() { return }
+        // Refused before anything is typed: the page has no room for another mark (29.11).
+        if id == nil, let why = model?.addProblem(page: page) {
+            status("text: \(why)")
+            return
+        }
         ftEdit = FreeTextEdit(id: id, page: page, pos: pos, size: size, rgb: rgb)
         text?.setSelection(nil)
         freeText.string = initial
@@ -847,6 +889,7 @@ struct MarkClip {
     @discardableResult
     func commitFreeText() -> Bool {
         guard let fe = ftEdit else { return false }
+        if refusesEdit() { return true } // the box stays open with its text
         let raw = freeText.string
         ftEdit = nil
         freeText.close()
@@ -933,9 +976,18 @@ struct MarkClip {
     /// the distance dragged (Store.translate) when that is at least 2 pixels (Viewer.moveDrag).
     private func moveDrag(_ v: CGPoint, final: Bool) {
         guard let mf = moveFrom, let p = pagePoint(on: mf.page, v) else { return }
-        moveFrom = final ? nil : (mf.id, mf.page, mf.p0, p)
+        moveFrom = (mf.id, mf.page, mf.p0, p)
         redrawAll()
-        guard final, let m = model else { return }
+        if final { moveEnd() }
+    }
+
+    /// The end of `moveDrag`, where the mark is now.
+    private func moveEnd() {
+        guard let mf = moveFrom else { return }
+        moveFrom = nil
+        redrawAll()
+        guard let m = model else { return }
+        let p = mf.last
         let dx = Double(p.x - mf.p0.x), dy = Double(p.y - mf.p0.y)
         if Double(pixelsPerUnit(mf.page)) * (abs(dx) + abs(dy)) >= 2 {
             if let e = m.translate(mf.id, dx: dx, dy: dy) { status("move: \(e)") } else {
@@ -979,10 +1031,17 @@ struct MarkClip {
         guard let nd = noteDrag else { return }
         let moved = nd.moved || hypot(v.x - nd.v0.x, v.y - nd.v0.y) > TextController.clickSlop
         let p = pagePoint(on: nd.page, v) ?? nd.last
-        noteDrag = final ? nil : (nd.id, nd.page, nd.p0, nd.v0, p, moved)
+        noteDrag = (nd.id, nd.page, nd.p0, nd.v0, p, moved)
         if moved { redrawAll() }
-        guard final else { return }
-        guard moved, let m = model else {
+        if final { noteEnd() }
+    }
+
+    /// The end of `noteMove`, where the icon is now.
+    private func noteEnd() {
+        guard let nd = noteDrag else { return }
+        noteDrag = nil
+        let p = nd.last
+        guard nd.moved, let m = model else {
             selectMark(page: nd.page, at: nd.p0, openIt: true)
             return
         }
@@ -1019,7 +1078,7 @@ struct MarkClip {
             ui.ft_rgb = rgb
             ftEdit?.rgb = rgb
             placeFreeText()
-            if let mk = selectedMark, mk.isFreeText { _ = model?.setRgb(mk.id, rgb) }
+            if let mk = selectedMark, mk.isFreeText, !refusesEdit() { _ = model?.setRgb(mk.id, rgb) }
         }
         status(String(format: "colour #%06X", rgb))
         onChange?()
@@ -1049,7 +1108,7 @@ struct MarkClip {
         ui.ft_size = value
         ftEdit?.size = value
         placeFreeText()
-        if let mk = selectedMark, mk.isFreeText, mk.size != value { _ = m.setSize(mk.id, value, merge: true) }
+        if let mk = selectedMark, mk.isFreeText, mk.size != value, !refusesEdit() { _ = m.setSize(mk.id, value, merge: true) }
         status("font size \(value)")
         if ended {
             m.seal()
@@ -1099,6 +1158,12 @@ struct MarkClip {
     // MARK: pointer (CanvasPointer): the marks' share of a press, the rest to the text
 
     func pointerDown(at v: CGPoint, clicks: Int, shift: Bool) {
+        // During a save a press does nothing (as in the Tk viewer): what it selects would go with the
+        // reopen, and what it opens or draws would be missing from the file.
+        if pages?.refusesUse() == true || (mode == LEANPDF_MODE_DRAW.rawValue && refusesEdit()) {
+            route = .consumed
+            return
+        }
         guard model != nil, let t = text else {
             text?.pointerDown(at: v, clicks: clicks, shift: shift)
             return
@@ -1240,7 +1305,7 @@ struct MarkClip {
     private var contextPoint: CGPoint?
 
     private func contextMenu(at v: CGPoint) -> NSMenu? {
-        guard model != nil else { return nil }
+        guard model != nil, pages?.refusesUse() != true else { return nil }
         contextPoint = v
         if let (pg, p) = pagePoint(v), !selectMark(page: pg, at: p, openIt: false), markSel != nil {
             markSel = nil

@@ -69,6 +69,8 @@ import UniformTypeIdentifiers
     private var peakChild: UInt64 = 0
     private var lastSample = 0.0
     private var skips: [String] = []
+    /// `watch on` (task 29.12b): the longest time the main thread did not come back to its run loop.
+    private var watch: MainThreadWatch?
     /// `async on`: commands return without waiting for their renders (the non-blocking checks).
     private var noWait = false
 
@@ -98,6 +100,10 @@ import UniformTypeIdentifiers
         canvas.scaleOverride = 2
         wc.saver.dialogs = dialogs
         wc.noteRecent = { _ in } // the session's files are not the user's recent documents
+        wc.showOpenError = { [weak self] _, why in // never a sheet
+            self?.vars["error"] = why
+            self?.say("  open error: \(why)")
+        }
         pages.text.pasteboard = pb
         browser.install()
         canvas.onRender = { [weak self] res in self?.rendered(res) }
@@ -155,9 +161,32 @@ import UniformTypeIdentifiers
     /// Everything the last step started has finished: renders, the sidebar's panels, text
     /// indexes, a search, the marks preview.
     private var idle: Bool {
-        canvas.pendingCount == 0 && wc.sidebar.pending == 0 && !pages.text.find.searching
+        !working && canvas.pendingCount == 0 && wc.sidebar.pending == 0 && !pages.text.find.searching
             && pages.text.store.pendingCount == 0
             && (pages.marks.model.map { pages.marks.preview.isCurrent($0) && !pages.marks.preview.busy } ?? true)
+    }
+
+    /// Whether an open, a save, an export or an import runs (task 29.12b).
+    private var working: Bool { wc.opening != nil || wc.saver.busy != nil || wc.saver.asking }
+
+    /// `watch on|off`: `off` stores `block`, the longest main-thread block since `on` (ms).
+    private func watchCommand(_ on: Bool) {
+        let ms = watch?.stop()
+        watch = on ? MainThreadWatch() : nil
+        guard !on, let ms else { return }
+        vars["block"] = String(format: "%.0f", ms)
+        say(String(format: "  longest main-thread block %.0f ms", ms))
+    }
+
+    /// `stall MS REQUESTS DEADLINE` or `stall off` (task 29.12b): the documents opened from now on have a
+    /// worker that sleeps before the named requests (Document.testStall).
+    private func stall(_ a: [String]) {
+        guard a.count == 3, let ms = UInt32(a[0]), let deadline = UInt32(a[2]) else {
+            check(a == ["off"], "stall MS REQUESTS DEADLINE | stall off")
+            Document.testStall = nil
+            return
+        }
+        Document.testStall = .init(ms: ms, on: a[1], deadlineMs: deadline)
     }
 
     private func waitIdle(_ limit: Double = 60) {
@@ -287,6 +316,11 @@ import UniformTypeIdentifiers
         case "try": command(rest(line, after: 1), mustRun: false)
         case "key": key(a.first ?? "")
         case "wait": waitIdle()
+        case "watch": watchCommand(a.first == "on")
+        case "stall": stall(a)
+        case "open-start": // task 29.12b: does not wait, not even for the document
+            vars["error"] = ""
+            timed("open") { wc.open(URL(fileURLWithPath: rest(line, after: 1))) }
         case "sleep": pump((Double(a.first ?? "0") ?? 0) / 1000) { false }
         case "zoom": zoomPreset(rest(line, after: 1))
         case "zoompct": timed("zoom \(a.first ?? "")") { pages.setZoom(ZoomModel.percent(UInt32(a.first ?? "100") ?? 100)) }
@@ -403,7 +437,10 @@ import UniformTypeIdentifiers
         openToFirst = nil
         openStarted = Core.nowMs()
         let before = wc.pdf
+        vars["error"] = ""
         timed("open") { wc.open(URL(fileURLWithPath: path)) }
+        // The document is opened in the background; the next step needs it, also with `async on`.
+        pump(60) { !working }
         waitIdle()
         // The page labels arrive after the open (Document.loadLabels).
         pump(0.2) { false }
@@ -443,16 +480,10 @@ import UniformTypeIdentifiers
     }
 
     private func openError(_ path: String) {
-        // The open path of DocumentWindowController.load: Document(url:) and its error text (the
-        // window shows it as a sheet; never shown headless).
-        do {
-            _ = try Document(url: URL(fileURLWithPath: path))
-            vars["error"] = ""
-            check(false, "\(path) opened, an error was expected")
-        } catch {
-            vars["error"] = error.message
-            say("  open error: \(error.message)")
-        }
+        // The window's own open; the error it would show as a sheet is stored (`showOpenError`).
+        let before = wc.pdf
+        open(path)
+        check(wc.pdf === before && vars["error"] != "", "\(path) opened, an error was expected")
     }
 
     /// The close button (windowShouldClose, then close()).
@@ -477,6 +508,8 @@ import UniformTypeIdentifiers
     /// was answered without "cancelled" — and no willClose was posted, the session posts it, so
     /// the controller's windowWillClose runs as in the app. Sets `closed`.
     private func settleClose(_ mark: (closes: Int, pills: Int, asked: Int), should: Bool?) {
+        // A save that the question asked for, and the reopen after it (task 29.12b).
+        if !noWait { pump(60) { !working } }
         pump(0.05) { false }
         var emulated = false
         if wc.pdf != nil, willCloses == mark.closes, let w = wc.window {
@@ -496,7 +529,7 @@ import UniformTypeIdentifiers
     private func quit() {
         var go: Bool? = nil
         timed("quit") { wc.confirmQuit { go = $0 } }
-        pump(5) { go != nil }
+        pump(60) { go != nil } // after the save it may have asked for
         vars["quit"] = go == true ? "1" : "0"
         say("  quit goes on: \(go.map(String.init) ?? "no answer")")
     }
@@ -1213,6 +1246,14 @@ import UniformTypeIdentifiers
         case "subtitle": return wc.window?.subtitle ?? ""
         case "pill": return pages.pill.history.last ?? ""
         case "pills": return pages.pill.history.joined(separator: " | ")
+        case "partial":
+            return canvas.partialPages.isEmpty ? "none" : canvas.partialPages.sorted().map { String($0 + 1) }.joined(separator: ",")
+        case "partial-tiles": return String(canvas.partialTiles(in: canvas.visibleRect).count)
+        case "partial-notes": return String(canvas.drawnPartialNotes)
+        case "partial-thumbs": return String(wc.sidebar.thumbnails.partial.count)
+        case "tiles-drawn": return String(canvas.drawnTiles)
+        case "partial-results": return String(canvas.partialResults)
+        case "requests": return String(canvas.requestCount)
         case "edited": return wc.window?.isDocumentEdited == true ? "1" : "0"
         case "dirty": return pages.marks.dirty ? "1" : "0"
         case "marks": return String(m?.state.mark_count ?? 0)
@@ -1280,6 +1321,9 @@ import UniformTypeIdentifiers
         case "visible-pages": return canvas.visiblePages().map { String($0 + 1) }.joined(separator: ",")
         case "asked": return dialogs.asked.last.map { "\($0.title) [\($0.keys.joined(separator: " "))] \($0.message)" } ?? ""
         case "asked-count": return String(dialogs.asked.count)
+        case "busy": return wc.saver.busy ?? "none"
+        case "opening": return wc.opening?.lastPathComponent ?? "none"
+        case "activity": return pages.pill.activity ?? "none"
         case "maxblock": return String(format: "%.0f", maxBlockMs)
         case "policy": return NSApp.activationPolicy() == .prohibited ? "prohibited" : "other"
         case "visible-windows": return String(NSApp.windows.filter(\.isVisible).count)

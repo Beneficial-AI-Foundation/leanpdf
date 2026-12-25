@@ -1,5 +1,5 @@
-import Std.Data.TreeMap.Basic
-import Std.Data.TreeSet.Basic
+import Std.Data.TreeMap
+import Std.Data.TreeSet
 import LeanPdf.Core.Raster.Geom
 import LeanPdf.Core.Write.Annots
 
@@ -26,7 +26,9 @@ the PDF and restores them from it.
 * **Notes** are drawn as a square icon in page units (as a `/Text` annotation's icon; PDF.js
   scales it with the page), placed by `Store.icons`. At a point anchor it has `noteSize` = 14
   units (`Core.Write.Annots.noteSide`, Decisions 16.1) and its upper-left corner is the point,
-  clamped inside the page.
+  clamped inside the page. The point itself is clamped when the note is made, read from a file or
+  imported (`placedPoint`, task 29.8d), so that the store, the saved file and an XFDF export have
+  the same point.
 * **A text note's icon is at the end of its text** (D28 (4), D29): a square of side `iconSide`
   (4/5 of the height of the anchor's last box, between 8 and 14 units) on that box's upper-right
   corner, which it covers by 1 unit (`endIcon`), clamped into the page box. Where it would overlap another
@@ -53,10 +55,19 @@ the PDF and restores them from it.
   `Store.dirty` says whether there is any of it (task 9.5g: saved marks are editable).
   A highlight's **comment** is the newest note anchored to exactly its quads with a
   non-empty text (`Store.commentOf`, 9.8); Save writes it into the highlight as pdf.js does
-  (`/Contents` + `/Popup`, 9.5g); deleting a highlight deletes its comment
-  (`Store.removeWithComment`). Operations: add, remove, recolour, edit the
+  (`/Contents` + `/Popup`, 9.5g). Of several highlights on the same quads the first one has the
+  comment (task 29.8d, `Store.commentOf_unique`). Deleting a highlight deletes its comment, unless
+  another highlight on the same quads is left, which then has it (`Store.removeWithComment`). Of
+  several notes on one text the marks read from a file have the one last that the file has as the
+  comment (`keepLast`, task 29.11a), so it is the comment again. Operations: add, remove, recolour, edit the
   text, find, the marks of a page, hit-testing (`Store.hitAt`: the topmost mark whose icon
   or quads contain a page point; icons are above highlights).
+* **Many marks** (task 29.8a): what asks something of every mark (`load`, `restoreAll`,
+  `unsaved`, `changedSaved`, `deletedSaved`, `dirty`, `isComment`, `allIcons`) builds an ordered
+  index once (`firstOf`; no hash map, whose keys a file could choose to collide) instead of
+  scanning the store per mark, so its time grows as `n log n`. The scanning definition of each is
+  kept as `…Spec`, with the equality proved (`Store.load_eq_spec`, …). Code that asks `isSaved` or
+  `isComment` of many marks takes `Store.markFacts` once.
 * **Free text and ink** (task 9.9, PDF.js's "Add text" and "Draw" editors): a free-text mark
   holds its text, the page point of its box's upper-left corner, the font size (5–100, PDF.js
   default 10) and a text colour of its own (any RGB, `Rgb`); its box is
@@ -349,6 +360,53 @@ def Mark.pointIcon (pb : Box) (m : Mark) : Option Box := do
 /-- The upper-left corner of a box. -/
 def cornerOf (b : Box) : Pt := ⟨b.llx, b.ury⟩
 
+/-- **The point of a note put at page point `p`** of a page with box `pb` (task 29.8d): the
+upper-left corner of its icon where it is drawn, inside the page. A note keeps this point, not `p`:
+Save writes the icon's box, so with `p` itself a note within 14 units of the right or bottom edge
+had one point in the store and in an XFDF export and another one in the saved file, and importing
+the export into that file added it a second time. The icon does not move (`placedPoint_icon`). -/
+def placedPoint (pb : Box) (p : Pt) : Pt := cornerOf (iconAt (tameBox pb) p.x p.y)
+
+/-- Clamping twice is clamping once. -/
+theorem clampInto_idem (lo hi s v : Rat) :
+    clampInto lo hi s (clampInto lo hi s v) = clampInto lo hi s v := by
+  unfold clampInto
+  simp only [Rat.max_def, Rat.min_def]
+  grind
+
+/-- **The icon of a placed note is the icon of the note at the point that was clicked**: placing
+moves the stored point, not the icon. The hypotheses hold for every page of a real size (`tame`
+changes no number of at most `tameMax` with up to 18 decimals). -/
+theorem placedPoint_icon (pb : Box) (p : Pt)
+    (hx : tame (placedPoint pb p).x = (placedPoint pb p).x)
+    (hy : tame (placedPoint pb p).y = (placedPoint pb p).y) :
+    iconAt (tameBox pb) (placedPoint pb p).x (placedPoint pb p).y =
+      iconAt (tameBox pb) p.x p.y := by
+  simp only [iconAt, iconAtSide, hx, hy]
+  simp only [placedPoint, cornerOf, iconAt, iconAtSide, Rat.add_sub_cancel, clampInto_idem]
+
+/-- Placing a placed note changes nothing (as `placedPoint_icon`). -/
+theorem placedPoint_idem (pb : Box) (p : Pt)
+    (hx : tame (placedPoint pb p).x = (placedPoint pb p).x)
+    (hy : tame (placedPoint pb p).y = (placedPoint pb p).y) :
+    placedPoint pb (placedPoint pb p) = placedPoint pb p := by
+  exact congrArg cornerOf (placedPoint_icon pb p hx hy)
+
+/-- A note at a point with its point placed (`placedPoint`); every other mark unchanged. For marks
+that come from a file: made by another program or for another page size, or exported as XFDF by a
+build that kept the point that was clicked. -/
+def Mark.placed (pb : Box) (m : Mark) : Mark :=
+  match m.kind with
+  | .note t (.point p) => { m with kind := .note t (.point (placedPoint pb p)) }
+  | _ => m
+
+-- In the page a point stays; near the right and bottom edge, and outside, it moves inside.
+#guard [((300, 400), (300, 400)), ((605, 400), (598, 400)), ((300, 3), (300, 14)),
+    ((612, 0), (598, 14)), ((-3, 800), (0, 792)), ((598, 14), (598, 14))].all
+  fun (((x, y), (x', y')) : (Rat × Rat) × (Rat × Rat)) =>
+    placedPoint ⟨0, 0, 612, 792⟩ ⟨x, y⟩ == ⟨x', y'⟩ &&
+      iconAt ⟨0, 0, 612, 792⟩ x' y' == iconAt ⟨0, 0, 612, 792⟩ x y
+
 /-- Tolerance of a read-back icon place (task 16.2): the writers round coordinates to 1/1000
 (`Save.tol` is the same). -/
 def placeTol : Rat := 1 / 500
@@ -630,18 +688,110 @@ private def isPoint : Option Anchor → Bool
 #guard isPoint (noteAnchor [⟨0, 0, 10, 10⟩, ⟨0, 20, 10, 30⟩] (some ⟨5, 15⟩))
 #guard isPoint (noteAnchor [] (some ⟨5, 5⟩))
 
+/-! ### Indexes (task 29.8a) -/
+
+/-- An ordered index of a list of keys and values; the first entry of a key wins
+(`firstOf_get?`). -/
+def firstOf {κ β : Type} [Ord κ] (l : List (κ × β)) : Std.TreeMap κ β :=
+  l.foldr (fun e t => t.insert e.1 e.2) ∅
+
+/-- A look-up in the index is the look-up in the list. -/
+theorem firstOf_get? {κ β : Type} [Ord κ] [BEq κ] [LawfulBEq κ] [Std.TransOrd κ]
+    [Std.LawfulEqOrd κ] (l : List (κ × β)) (k : κ) : (firstOf l).get? k = l.lookup k := by
+  induction l with
+  | nil => simp [firstOf]
+  | cons e l ih =>
+    have h : firstOf (e :: l) = (firstOf l).insert e.1 e.2 := rfl
+    rw [h, List.lookup_cons, ← ih]
+    simp only [Std.TreeMap.get?_eq_getElem?, Std.TreeMap.getElem?_insert,
+      Std.LawfulEqCmp.compare_eq_iff_eq]
+    by_cases he : e.1 = k
+    · simp [he]
+    · have : (k == e.1) = false := by simpa using fun h => he h.symm
+      simp [he, this]
+
+/-- Looking up an element by its key finds the first element with that key. -/
+theorem lookup_byKey {κ α : Type} [BEq κ] [LawfulBEq κ] (key : α → κ) (l : List α) (k : κ) :
+    (l.map fun a => (key a, a)).lookup k = l.find? (key · == k) := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    simp only [List.map_cons, List.lookup_cons, List.find?_cons, ih]
+    rw [BEq.comm]
+
 /-- Puts back a mark read from a file with its own id (task 9.5c): replaces a mark with the
 same id, and keeps `nextId` above every id. -/
 def Store.restore (s : Store) (m : Mark) : Store :=
   { s with marks := (s.marks.filter (·.id != m.id)).push m,
            nextId := max s.nextId (m.id + 1) }
 
-/-- Whether mark `id` is stored in the open file (task 9.5c). -/
+/-- Of the marks `ms` those with no later mark of the same id, in order, and the ids of `ms`. -/
+def lastById (ms : List Mark) : Std.TreeSet Nat × List Mark :=
+  ms.foldr (fun m acc =>
+    if acc.1.contains m.id then acc else (acc.1.insert m.id, m :: acc.2)) (∅, [])
+
+/-- Restores the marks `ms` in one pass: the same store as `restore` for each of them in turn
+(`Store.restoreAll_eq`), which filters the store per mark (task 29.8a). -/
+def Store.restoreAll (s : Store) (ms : List Mark) : Store :=
+  let (seen, kept) := lastById ms
+  { s with marks := s.marks.filter (!seen.contains ·.id) ++ kept.toArray,
+           nextId := ms.foldl (fun n m => max n (m.id + 1)) s.nextId }
+
+/-- **Restoring all marks at once is restoring them one by one.** -/
+theorem Store.restoreAll_eq (s : Store) (ms : List Mark) :
+    s.restoreAll ms = ms.foldl Store.restore s := by
+  induction ms generalizing s with
+  | nil => cases s; simp [Store.restoreAll, lastById]
+  | cons m ms ih =>
+    rw [List.foldl_cons, ← ih]
+    have h : lastById (m :: ms) = if (lastById ms).1.contains m.id then lastById ms
+      else ((lastById ms).1.insert m.id, m :: (lastById ms).2) := rfl
+    simp only [Store.restoreAll, h, Store.restore, List.foldl_cons]
+    congr 1
+    cases hc : (lastById ms).1.contains m.id
+    · simp only [Bool.false_eq_true, ↓reduceIte, Array.filter_push, hc, Bool.not_false,
+        Array.filter_filter]
+      apply Array.ext'
+      simp only [Std.TreeSet.contains_insert, Array.toList_append, Array.toList_filter,
+        Array.toList_push, List.append_assoc, List.singleton_append]
+      congr 1
+      apply List.filter_congr; intro x _
+      by_cases hx : m.id = x.id
+      · simp [hx]
+      · have h1 : (compare m.id x.id == Ordering.eq) = false := by
+          rw [beq_eq_false_iff_ne, ne_eq, Nat.compare_eq_eq]; exact hx
+        have h2 : (x.id != m.id) = true := by simpa using Ne.symm hx
+        rw [h1, h2, Bool.false_or, Bool.and_true]
+    · simp only [↓reduceIte, Array.filter_push, hc, Bool.not_true, Bool.false_eq_true,
+        Array.filter_filter]
+      congr 2
+      funext x
+      by_cases hx : x.id = m.id
+      · simp [hx, hc]
+      · simp [hx]
+
+/-- Whether mark `id` is stored in the open file (task 9.5c). For many marks: `savedSet`. -/
 def Store.isSaved (s : Store) (id : Nat) : Bool := s.saved.contains id
+
+/-- The saved ids as an ordered set, for asking `isSaved` of many marks (task 29.8a). -/
+def Store.savedSet (s : Store) : Std.TreeSet Nat := .ofList s.saved
+
+/-- The set answers `isSaved`. -/
+theorem Store.savedSet_contains (s : Store) (id : Nat) :
+    s.savedSet.contains id = s.isSaved id := Std.TreeSet.contains_ofList
 
 /-- The marks not yet stored in the file, oldest first (what Save writes, task 9.5c). -/
 def Store.unsaved (s : Store) : List Mark :=
+  let sv := s.savedSet
+  (s.marks.filter (!sv.contains ·.id)).toList
+
+/-- `Store.unsaved` by a scan of the saved ids per mark. -/
+def Store.unsavedSpec (s : Store) : List Mark :=
   (s.marks.filter (!s.isSaved ·.id)).toList
+
+/-- `unsaved` is its scanning definition. -/
+theorem Store.unsaved_eq_spec (s : Store) : s.unsaved = s.unsavedSpec := by
+  simp only [unsaved, unsavedSpec, savedSet_contains]
 
 /-- The mark with id `id`. -/
 def Store.find? (s : Store) (id : Nat) : Option Mark :=
@@ -668,29 +818,79 @@ def Mark.same (a b : Mark) : Bool :=
 
 /-- Saved marks that differ from their state in the file (recoloured, text edited; 9.5g). -/
 def Store.changedSaved (s : Store) : List Mark :=
+  let sv := s.savedSet
+  let base := firstOf (s.base.map fun b => (b.id, b))
+  (s.marks.filter fun m => sv.contains m.id &&
+    match base.get? m.id with
+    | some b => !m.same b
+    | none => false).toList
+
+/-- `Store.changedSaved` by scans of the saved ids and of the file's marks per mark. -/
+def Store.changedSavedSpec (s : Store) : List Mark :=
   (s.marks.filter fun m => s.isSaved m.id &&
     match s.base.find? (·.id == m.id) with
     | some b => !m.same b
     | none => false).toList
 
+/-- `changedSaved` is its scanning definition. -/
+theorem Store.changedSaved_eq_spec (s : Store) : s.changedSaved = s.changedSavedSpec := by
+  simp only [changedSaved, changedSavedSpec, savedSet_contains, firstOf_get?, lookup_byKey]
+
+/-- The ids of the store's marks as an ordered set (task 29.8a). -/
+def Store.idSet (s : Store) : Std.TreeSet Nat := .ofList (s.marks.toList.map (·.id))
+
+/-- The set tells whether `find?` finds a mark. -/
+theorem Store.idSet_contains (s : Store) (id : Nat) :
+    s.idSet.contains id = (s.find? id).isSome := by
+  rw [Store.idSet, Std.TreeSet.contains_ofList, Store.find?, Bool.eq_iff_iff]
+  simp [Array.find?_isSome]
+
 /-- Ids of saved marks that were deleted (9.5g). -/
 def Store.deletedSaved (s : Store) : List Nat :=
+  let ids := s.idSet
+  s.saved.filter (!ids.contains ·)
+
+/-- `Store.deletedSaved` by a scan of the store per saved id. -/
+def Store.deletedSavedSpec (s : Store) : List Nat :=
   s.saved.filter fun id => (s.find? id).isNone
+
+/-- `deletedSaved` is its scanning definition. -/
+theorem Store.deletedSaved_eq_spec (s : Store) : s.deletedSaved = s.deletedSavedSpec := by
+  simp only [deletedSaved, deletedSavedSpec, idSet_contains]
+  congr 1; funext id; cases s.find? id <;> rfl
 
 /-- Whether there are unsaved changes: new marks, or saved marks changed or deleted (the
 title's `*`, the prompt on close/quit/open). -/
 def Store.dirty (s : Store) : Bool :=
-  s.marks.any (!s.isSaved ·.id) || !s.changedSaved.isEmpty || !s.deletedSaved.isEmpty
+  let sv := s.savedSet
+  s.marks.any (!sv.contains ·.id) || !s.changedSaved.isEmpty || !s.deletedSaved.isEmpty
+
+/-- `Store.dirty` from the scanning definitions. -/
+def Store.dirtySpec (s : Store) : Bool :=
+  s.marks.any (!s.isSaved ·.id) || !s.changedSavedSpec.isEmpty || !s.deletedSavedSpec.isEmpty
+
+/-- `dirty` is its scanning definition. -/
+theorem Store.dirty_eq_spec (s : Store) : s.dirty = s.dirtySpec := by
+  simp only [dirty, dirtySpec, savedSet_contains, changedSaved_eq_spec, deletedSaved_eq_spec]
 
 /-- The number of unsaved changes (new, changed and deleted marks). -/
 def Store.pending (s : Store) : Nat :=
   s.unsaved.length + s.changedSaved.length + s.deletedSaved.length
 
 /-- The store of the marks read back from a file (task 9.5c): each restored with its own id
-(`restore`, later duplicates of an id replace earlier ones), all of them saved. -/
+(`restoreAll`, later duplicates of an id replace earlier ones), all of them saved. -/
 def Store.load (ms : List Mark) : Store :=
+  let s := ({} : Store).restoreAll ms
+  { s with saved := (s.marks.map (·.id)).toList, base := s.marks.toList }
+
+/-- `Store.load` by one `restore` per mark. -/
+def Store.loadSpec (ms : List Mark) : Store :=
   let s := ms.foldl Store.restore {}
   { s with saved := (s.marks.map (·.id)).toList, base := s.marks.toList }
+
+/-- `load` is its definition by `restore`. -/
+theorem Store.load_eq_spec (ms : List Mark) : Store.load ms = Store.loadSpec ms := by
+  simp only [load, loadSpec, restoreAll_eq]
 
 /-- Whether `m` is a note anchored to exactly the quads `qs`, wherever its icon is (task
 16.2: a moved comment keeps its tie). -/
@@ -708,32 +908,365 @@ def Store.noteOn (s : Store) (page : Nat) (qs : List Box) : Option Nat :=
 def Store.remove (s : Store) (id : Nat) : Store :=
   { s with marks := s.marks.filter (·.id != id) }
 
+/-- Whether `m` is a highlight on page `page` over exactly the quads `qs` (for `qs` not empty). -/
+def Mark.covers (page : Nat) (qs : List Box) (m : Mark) : Bool :=
+  !m.isNote && m.page == page && m.quads == qs
+
+/-- The first highlight of page `page` over exactly the quads `qs` in the order of the store, which
+is the order of creation and of the file: the one that has the comment on them (task 29.8d). -/
+def Store.highlightOn (s : Store) (page : Nat) (qs : List Box) : Option Nat :=
+  (s.marks.toList.find? (Mark.covers page qs)).map (·.id)
+
 /-- The comment of highlight `h` (task 9.5g): the newest note on its page anchored to exactly
 its quads (`noteOn`), when its text is not empty. Save writes it into the highlight
-(`/Contents` + `/Popup`, as pdf.js). -/
+(`/Contents` + `/Popup`, as pdf.js). A comment belongs to one highlight (`commentOf_unique`, task
+29.8d): of several on the same quads the first one (`highlightOn`) has it and the others have none.
+Before that each of them had it, and Save, which wrote it into each, refused its own file. -/
 def Store.commentOf (s : Store) (h : Mark) : Option Mark :=
-  if h.isNote || h.quads.isEmpty then none
+  if h.isNote || h.quads.isEmpty || s.highlightOn h.page h.quads != some h.id then none
   else
     match (s.noteOn h.page h.quads).bind s.find? with
     | some n => if n.text.isEmpty then none else some n
     | none => none
 
-/-- Whether note `m` is the comment of a highlight of the store (`commentOf`). -/
+/-! #### The comments of all highlights at once (task 29.8a) -/
+
+/-- The coordinates of a box as whole numbers: a key for the ordered indexes. -/
+def boxKey (b : Box) : List Int :=
+  [b.llx.num, b.llx.den, b.lly.num, b.lly.den, b.urx.num, b.urx.den, b.ury.num, b.ury.den]
+
+/-- The key of the notes of page `page` anchored to exactly the quads `qs`. -/
+def noteKey (page : Nat) (qs : List Box) : List Int := page :: qs.flatMap boxKey
+
+/-- Different pages or quads have different keys. -/
+theorem noteKey_inj {p q : Nat} {xs ys : List Box} (h : noteKey p xs = noteKey q ys) :
+    p = q ∧ xs = ys := by
+  simp only [noteKey, List.cons.injEq, Int.natCast_inj] at h
+  refine ⟨h.1, ?_⟩
+  obtain ⟨-, h⟩ := h
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp_all [boxKey]
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp [boxKey] at h
+    | cons y ys =>
+      simp only [List.flatMap_cons, boxKey, List.cons_append, List.nil_append, List.cons.injEq,
+        Int.natCast_inj] at h
+      obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h⟩ := h
+      rw [ih h]
+      congr 1
+      cases x; cases y
+      simp only [Box.mk.injEq]
+      exact ⟨Rat.ext h1 h2, Rat.ext h3 h4, Rat.ext h5 h6, Rat.ext h7 h8⟩
+
+/-- `Store.commentOf` for many highlights: `Store.commentIndex` builds it in one pass. -/
+structure CommentIndex where
+  /-- By `noteKey`: the id of the first highlight over those quads (`Store.highlightOn`). -/
+  highlights : Std.TreeMap (List Int) Nat
+  /-- By `noteKey`: the id of the newest note on those quads (`Store.noteOn`). -/
+  notes : Std.TreeMap (List Int) Nat
+  /-- By id: the first mark with it (`Store.find?`). -/
+  ids : Std.TreeMap Nat Mark
+
+/-- The `CommentIndex` of a store. -/
+def Store.commentIndex (s : Store) : CommentIndex where
+  highlights := firstOf (s.marks.toList.filterMap fun m =>
+    if m.isNote then none else some (noteKey m.page m.quads, m.id))
+  notes := firstOf (s.marks.toList.reverse.filterMap fun m =>
+    match m.kind with
+    | .note _ (.quads qs _) => some (noteKey m.page qs, m.id)
+    | _ => none)
+  ids := firstOf (s.marks.toList.map fun m => (m.id, m))
+
+/-- `Store.commentOf` from the index (`Store.commentIndex_commentOf`). -/
+def CommentIndex.commentOf (ix : CommentIndex) (h : Mark) : Option Mark :=
+  if h.isNote || h.quads.isEmpty ||
+    ix.highlights.get? (noteKey h.page h.quads) != some h.id then none
+  else
+    match (ix.notes.get? (noteKey h.page h.quads)).bind ix.ids.get? with
+    | some n => if n.text.isEmpty then none else some n
+    | none => none
+
+/-- The index by id answers `find?`. -/
+theorem Store.commentIndex_find? (s : Store) (id : Nat) :
+    (firstOf (s.marks.toList.map fun m => (m.id, m))).get? id = s.find? id := by
+  rw [firstOf_get?, lookup_byKey, Store.find?, Array.find?_toList]
+
+/-- The index by quads answers `noteOn`. -/
+theorem Store.commentIndex_noteOn (s : Store) (page : Nat) (qs : List Box) :
+    s.commentIndex.notes.get? (noteKey page qs) = s.noteOn page qs := by
+  simp only [Store.commentIndex, firstOf_get?, Store.noteOn, Array.toList_filter,
+    ← List.filter_reverse]
+  induction s.marks.toList.reverse with
+  | nil => rfl
+  | cons m l ih =>
+    rw [List.filterMap_cons, List.filter_cons]
+    cases hk : m.kind with
+    | note t a =>
+      cases a with
+      | quads qs' i =>
+        simp only [List.lookup_cons]
+        by_cases hp : m.page = page
+        · by_cases hq : qs' = qs
+          · subst hp hq; simp [Mark.anchoredTo, hk]
+          · have : (noteKey page qs == noteKey m.page qs') = false := by
+              simpa using fun h => hq (noteKey_inj h).2.symm
+            rw [this, ih]
+            simp [hp, Mark.anchoredTo, hk, hq]
+        · have : (noteKey page qs == noteKey m.page qs') = false := by
+              simpa using fun h => hp (noteKey_inj h).1.symm
+          rw [this, ih]
+          simp [hp]
+      | point p =>
+        have ha : m.anchoredTo qs = false := by simp [Mark.anchoredTo, hk]
+        simp only [ih]
+        cases m.page == page <;> simp [ha]
+    | _ =>
+      have ha : m.anchoredTo qs = false := by simp [Mark.anchoredTo, hk]
+      simp only [ih]
+      cases m.page == page <;> simp [ha]
+
+/-- The index by quads answers `highlightOn`. -/
+theorem Store.commentIndex_highlightOn (s : Store) (page : Nat) (qs : List Box) :
+    s.commentIndex.highlights.get? (noteKey page qs) = s.highlightOn page qs := by
+  simp only [Store.commentIndex, firstOf_get?, Store.highlightOn]
+  induction s.marks.toList with
+  | nil => rfl
+  | cons m l ih =>
+    rw [List.filterMap_cons, List.find?_cons]
+    cases hn : m.isNote
+    · simp only [Bool.false_eq_true, ↓reduceIte, List.lookup_cons]
+      by_cases he : m.page = page ∧ m.quads = qs
+      · obtain ⟨rfl, rfl⟩ := he; simp [Mark.covers, hn]
+      · have h1 : (noteKey page qs == noteKey m.page m.quads) = false := by
+          simpa using fun h => he ⟨(noteKey_inj h).1.symm, (noteKey_inj h).2.symm⟩
+        have h2 : m.covers page qs = false := by
+          simp only [Mark.covers, hn, Bool.not_false, Bool.true_and, Bool.and_eq_false_imp, beq_iff_eq,
+            beq_eq_false_iff_ne, ne_eq]
+          exact fun h1 h2 => he ⟨h1, h2⟩
+        rw [h1, h2, ih]
+    · have h2 : m.covers page qs = false := by simp [Mark.covers, hn]
+      simp [h2, ih]
+
+/-- **The index finds the same comments** as the scans of `Store.commentOf`. -/
+theorem Store.commentIndex_commentOf (s : Store) : s.commentIndex.commentOf = s.commentOf := by
+  funext h
+  have hi : s.commentIndex.ids.get? = s.find? := funext (s.commentIndex_find?)
+  unfold CommentIndex.commentOf Store.commentOf
+  rw [commentIndex_noteOn, commentIndex_highlightOn, hi]
+
+/-- Two marks of a list without repeated ids that have the same id are the same. -/
+private theorem eq_of_id {l : List Mark} (hn : (l.map (·.id)).Nodup) {a b : Mark} (ha : a ∈ l)
+    (hb : b ∈ l) (h : a.id = b.id) : a = b := by
+  induction l with
+  | nil => cases ha
+  | cons m l ih =>
+    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hn
+    rcases List.mem_cons.1 ha with ha' | ha' <;> rcases List.mem_cons.1 hb with hb' | hb'
+    · rw [ha', hb']
+    · exact absurd (h.symm.trans (congrArg _ ha')) (hn.1 b hb')
+    · exact absurd (h.trans (congrArg _ hb')) (hn.1 a ha')
+    · exact ih hn.2 ha' hb'
+
+/-! #### Which of several notes on one text is the comment, in a file (task 29.11a) -/
+
+/-- The key (`noteKey`) of the text a note is anchored to; `none` for a note at a point and every
+other mark. -/
+def Mark.textKey? (m : Mark) : Option (List Int) :=
+  match m.kind with
+  | .note _ (.quads qs _) => some (noteKey m.page qs)
+  | _ => none
+
+/-- `ms` with each note for which `won` holds moved behind the last note on the same text, the rest
+in its order. The last note on a text is the one that counts as the comment of its highlight
+(`Store.noteOn`), but a file has the comment inside its highlight and the other notes on that text
+after it. So the marks read from a file go through this, with `won` telling the comments that the file
+has inside a highlight, and what was the comment when the file was written is the comment again. -/
+def keepLast (won : Mark → Bool) (ms : List Mark) : List Mark :=
+  let ks := ms.zipIdx
+  let last : Std.TreeMap (List Int) Nat := ks.foldl (fun t (m, i) => match m.textKey? with
+    | some k => t.insert k i
+    | none => t) ∅
+  -- A note stays at its place `i` (`2 i`) or goes behind the mark at `j` (`2 j + 1`).
+  let ranked := ks.map fun (m, i) =>
+    (match if won m then m.textKey?.bind last.get? else none with
+      | some j => if i < j then 2 * j + 1 else 2 * i
+      | none => 2 * i, m)
+  (ranked.mergeSort fun a b => a.1 ≤ b.1).map (·.2)
+
+/-- No mark is lost or changed by the reordering. -/
+theorem keepLast_perm (won : Mark → Bool) (ms : List Mark) : (keepLast won ms).Perm ms := by
+  unfold keepLast
+  refine ((List.mergeSort_perm _ _).map _).trans ?_
+  simp [List.map_map, Function.comp_def]
+
+/-- The colour a new comment on the quads of highlight `h` is made in: that of the highlight that will
+have it (task 29.8d). -/
+def Store.commentColor (s : Store) (h : Mark) : Color :=
+  (((s.highlightOn h.page h.quads).bind s.find?).map (·.color)).getD h.color
+
+/-- What the comment of a highlight is: a mark of the store, on the highlight's page and quads, and
+the highlight is the first one there. -/
+theorem Store.commentOf_some {s : Store} (hn : (s.marks.toList.map (·.id)).Nodup) {h c : Mark}
+    (hc : s.commentOf h = some c) :
+    c ∈ s.marks.toList ∧ c.page = h.page ∧ c.anchoredTo h.quads = true ∧
+      s.highlightOn h.page h.quads = some h.id := by
+  unfold Store.commentOf at hc
+  split at hc
+  · cases hc
+  · next hcond =>
+    split at hc
+    · next n hb =>
+      split at hc
+      · cases hc
+      · cases hc
+        obtain ⟨i, hi, hf⟩ := Option.bind_eq_some_iff.1 hb
+        obtain ⟨m, hm, rfl⟩ := Option.map_eq_some_iff.1 hi
+        have h1 := List.mem_of_find?_eq_some hm
+        simp only [List.mem_reverse, Array.toList_filter, List.mem_filter, beq_iff_eq] at h1
+        have h2 := Array.mem_of_find?_eq_some hf
+        have h3 := Array.find?_some hf
+        have : c = m := eq_of_id hn (Array.mem_toList_iff.2 h2) h1.1 (by simpa using h3)
+        subst this
+        refine ⟨h1.1, h1.2, List.find?_some hm, ?_⟩
+        simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hcond
+        exact hcond.2
+    · cases hc
+
+/-- **A comment has one highlight** (task 29.8d): two marks with the same comment are the same mark.
+So Save writes each comment once, and its check "mark N is in the written file 2 times" cannot meet
+two highlights on one text. The ids of a store are distinct (`Store.add_next`, `Store.restore`). -/
+theorem Store.commentOf_unique {s : Store} (hn : (s.marks.toList.map (·.id)).Nodup)
+    {g h c d : Mark} (hg : s.commentOf g = some c) (hh : s.commentOf h = some d)
+    (he : c.id = d.id) : g.id = h.id := by
+  obtain ⟨hc, hc1, hc2, hc3⟩ := Store.commentOf_some hn hg
+  obtain ⟨hd, hd1, hd2, hd3⟩ := Store.commentOf_some hn hh
+  obtain rfl := eq_of_id hn hc hd he
+  have hq (qs qs' : List Box) (h1 : c.anchoredTo qs = true) (h2 : c.anchoredTo qs' = true) :
+      qs = qs' := by
+    unfold Mark.anchoredTo at h1 h2
+    split at h1
+    · next hk => simp only [hk, beq_iff_eq] at h1 h2; exact h1.symm.trans h2
+    · cases h1
+  rw [← hc1, hq _ _ hc2 hd2, hd1] at hc3
+  exact Option.some.inj (hc3.symm.trans hd3)
+
+/-- The comment notes of the store, by page and id, each with the colour of its highlight. -/
+def Store.commentColors (s : Store) : Std.TreeMap (List Nat) Color :=
+  let ix := s.commentIndex
+  firstOf (s.marks.toList.filterMap fun h =>
+    if h.isNote then none else (ix.commentOf h).map fun c => ([h.page, c.id], h.color))
+
+/-- What the index of comments holds, in terms of `commentOf`. -/
+theorem Store.commentColors_get? (s : Store) (page id : Nat) :
+    s.commentColors.get? [page, id] = ((s.marks.toList.filter (!·.isNote)).find? fun h =>
+      h.page == page && ((s.commentOf h).map (·.id)) == some id).map (·.color) := by
+  simp only [Store.commentColors, firstOf_get?, commentIndex_commentOf]
+  induction s.marks.toList with
+  | nil => rfl
+  | cons h l ih =>
+    rw [List.filterMap_cons, List.filter_cons]
+    cases hn : h.isNote
+    · cases hc : s.commentOf h with
+      | none => simp [hc, ih]
+      | some c =>
+        by_cases he : h.page = page ∧ c.id = id
+        · obtain ⟨rfl, rfl⟩ := he; simp [hc]
+        · have : ([page, id] == [h.page, c.id]) = false := by
+            simp only [beq_eq_false_iff_ne, ne_eq, List.cons.injEq, and_true]
+            exact fun h => he ⟨h.1.symm, h.2.symm⟩
+          have h2 : (h.page == page && some c.id == some id) = false := by
+            simpa using he
+          simp only [Bool.false_eq_true, ↓reduceIte, Option.map_some, List.lookup_cons, this,
+            Bool.not_false, List.find?_cons, hc, h2, ih]
+    · simp [ih]
+
+/-- Whether note `m` is the comment of a highlight of the store (`commentOf`). For many marks:
+`Store.markFacts`. -/
 def Store.isComment (s : Store) (m : Mark) : Bool :=
+  m.isNote && s.commentColors.contains [m.page, m.id]
+
+/-- `Store.isComment` by a scan of the highlights, each with a scan for its comment. -/
+def Store.isCommentSpec (s : Store) (m : Mark) : Bool :=
   m.isNote && s.marks.any fun h => !h.isNote && h.page == m.page &&
     ((s.commentOf h).map (·.id)) == some m.id
 
+/-- `isComment` is its scanning definition. -/
+theorem Store.isComment_eq_spec (s : Store) (m : Mark) :
+    s.isComment m = s.isCommentSpec m := by
+  simp only [Store.isComment, Store.isCommentSpec,
+    Std.TreeMap.contains_eq_isSome_getElem?, ← Std.TreeMap.get?_eq_getElem?,
+    Store.commentColors_get?]
+  congr 1
+  rw [Option.isSome_map, Bool.eq_iff_iff, ← Array.any_toList]
+  simp only [List.find?_isSome, List.any_eq_true, List.mem_filter, Bool.and_eq_true, and_assoc]
+
+/-- What drawing or listing marks asks of each of them, computed once for all (task 29.8a). -/
+structure MarkFacts where
+  /-- `Store.savedSet`. -/
+  saved : Std.TreeSet Nat
+  /-- `Store.commentColors`. -/
+  comments : Std.TreeMap (List Nat) Color
+
+/-- The facts of the marks of a store. -/
+def Store.markFacts (s : Store) : MarkFacts := ⟨s.savedSet, s.commentColors⟩
+
+/-- `Store.isSaved` from the facts. -/
+def MarkFacts.isSaved (f : MarkFacts) (id : Nat) : Bool := f.saved.contains id
+
+/-- `Store.isComment` from the facts. -/
+def MarkFacts.isComment (f : MarkFacts) (m : Mark) : Bool :=
+  m.isNote && f.comments.contains [m.page, m.id]
+
+/-- The facts tell which marks are saved. -/
+theorem Store.markFacts_isSaved (s : Store) (id : Nat) :
+    s.markFacts.isSaved id = s.isSaved id := s.savedSet_contains id
+
+/-- The facts tell which notes are comments. -/
+theorem Store.markFacts_isComment (s : Store) (m : Mark) :
+    s.markFacts.isComment m = s.isComment m := rfl
+
+/-- Changes the colour of mark `id`. -/
+def Store.recolor (s : Store) (id : Nat) (c : Color) : Store :=
+  { s with marks := s.marks.map fun m => if m.id == id then { m with color := c } else m }
+
 /-- Removes mark `id` and, for a highlight, its comment (`noteOn`; task 9.5g: deleting a
-highlight deletes its comment note / popup). -/
+highlight deletes its comment note / popup). While another highlight lies on the same quads the
+comment stays: it is a comment on that text, and the first highlight that is left has it
+(`commentOf`, task 29.8d); when it had been the comment of the removed one, it takes the colour of the
+new one, as Save writes it (`Save.normalize`). -/
 def Store.removeWithComment (s : Store) (id : Nat) : Store :=
   match s.find? id with
   | some m =>
     if m.isNote || m.quads.isEmpty then s.remove id
     else
-      match s.noteOn m.page m.quads with
-      | some n => (s.remove id).remove n
-      | none => s.remove id
+      let left := s.remove id
+      match left.marks.find? (Mark.covers m.page m.quads) with
+      | some h =>
+        match left.commentOf h with
+        | some c => if (s.commentOf m).isSome then left.recolor c.id h.color else left
+        | none => left
+      | none =>
+        match s.noteOn m.page m.quads with
+        | some n => left.remove n
+        | none => left
   | none => s
+
+-- Two highlights and a comment on one text (task 29.8d): the first has the comment, in its colour;
+-- when it is deleted the second one has it; the comment goes with the last one. Undo is the store
+-- before, so it gives the comment back to the first.
+#guard
+  let q : List Box := [⟨100, 700, 160, 710⟩]
+  let s := ((({} : Store).add 0 .yellow (.highlight q)).1.add 0 .green (.highlight q)).1
+  let s := (s.addNote 0 .yellow "c" (.quads q none)).1
+  let owner (s : Store) := (s.marks.toList.filter fun m => (s.commentOf m).isSome).map (·.id)
+  let ids (s : Store) := s.marks.toList.map (·.id)
+  let color (s : Store) := (s.find? 3).map (·.color)
+  let s1 := s.removeWithComment 1
+  let s2 := s.removeWithComment 2
+  owner s == [1] && color s == some .yellow && ids s1 == [2, 3] && owner s1 == [2] &&
+    color s1 == some .green && ids s2 == [1, 3] && owner s2 == [1] &&
+    ids (s1.removeWithComment 2) == [] && ids (s2.removeWithComment 1) == []
 
 /-- What closing a note's popup without its Save button does (task 9.r12). -/
 inductive Unsaved where
@@ -762,10 +1295,6 @@ def Store.onUnsavedClose (s : Store) (id : Nat) (kind : CloseKind) (shown : Stri
     else if kind == .cancel || shown.trimAscii.isEmpty then .delete
     else .save shown
   | none => .keep
-
-/-- Changes the colour of mark `id`. -/
-def Store.recolor (s : Store) (id : Nat) (c : Color) : Store :=
-  { s with marks := s.marks.map fun m => if m.id == id then { m with color := c } else m }
 
 /-- Replaces the text of note or free text `id` (other marks are left alone). -/
 def Store.setText (s : Store) (id : Nat) (t : String) : Store :=
@@ -878,6 +1407,17 @@ def Store.screenIcons (s : Store) (pb : Box) (page : Nat) : Icons :=
 and previews, supply the saved rectangles. Sort by stable id since reopening inserts each
 comment immediately after its parent highlight, regardless of creation order. -/
 def Store.allIcons (s : Store) (box : Nat → Box) (fixed : Icons := ∅) : Icons := Id.run do
+  let pages := Core.Write.Annots.bucketsBy (·.page) (s.marks.toList.filter (·.isNote))
+  let mut result : Icons := ∅
+  for (page, notes) in pages do
+    let sub : Store := { marks := notes.reverse.toArray }
+    for (id, rect) in sub.icons (box page) page (fun m => fixed.get? m.id) do
+      result := result.insert id rect
+  return result
+
+/-- `Store.allIcons` with the notes of a page collected in an array, which is copied for each of
+them. -/
+def Store.allIconsSpec (s : Store) (box : Nat → Box) (fixed : Icons := ∅) : Icons := Id.run do
   let mut pages : Std.TreeMap Nat (Array Mark) := ∅
   for m in s.marks do
     if m.isNote then pages := pages.insert m.page ((pages.getD m.page #[]).push m)
@@ -887,6 +1427,68 @@ def Store.allIcons (s : Store) (box : Nat → Box) (fixed : Icons := ∅) : Icon
     for (id, rect) in sub.icons (box page) page (fun m => fixed.get? m.id) do
       result := result.insert id rect
   return result
+
+/-- The notes of each page, collected as `Store.allIconsSpec` does. -/
+private def notePages (l : List Mark) : Std.TreeMap Nat (Array Mark) :=
+  l.foldl (fun pages m =>
+    if m.isNote then pages.insert m.page ((pages.getD m.page #[]).push m) else pages) ∅
+
+/-- The pages with their notes are the same either way. -/
+private theorem notePages_equiv (l : List Mark) :
+    (notePages l).toList = ((Core.Write.Annots.bucketsBy (·.page) (l.filter (·.isNote))).map
+      fun _ ns => ns.reverse.toArray).toList := by
+  apply Std.TreeMap.Equiv.toList_eq
+  apply Std.TreeMap.Equiv.of_forall_constGet?_eq
+  intro p
+  suffices h : ∀ (a : Std.TreeMap Nat (Array Mark)) (b : Std.TreeMap Nat (List Mark)),
+      (∀ p : Nat, a[p]? = b[p]?.map fun ns => ns.reverse.toArray) →
+      ∀ p : Nat, (l.foldl (fun pages m => if m.isNote then
+          pages.insert m.page ((pages.getD m.page #[]).push m) else pages) a)[p]? =
+        ((l.filter (·.isNote)).foldl (fun b a => b.insert a.page (a :: b.getD a.page [])) b)[p]?.map
+          fun ns => ns.reverse.toArray by
+    rw [Std.TreeMap.getElem?_map]
+    exact h ∅ ∅ (by simp) p
+  clear p
+  induction l with
+  | nil => intro a b h; exact h
+  | cons m l ih =>
+    intro a b h
+    rw [List.foldl_cons, List.filter_cons]
+    split
+    · rw [List.foldl_cons]
+      apply ih
+      intro q
+      simp only [Std.TreeMap.getElem?_insert, Std.TreeMap.getD_eq_getD_getElem?, h]
+      split
+      · cases b[m.page]? <;> simp
+      · rfl
+    · exact ih a b h
+
+/-- `allIcons` is its definition with arrays. -/
+theorem Store.allIcons_eq_spec (s : Store) (box : Nat → Box) (fixed : Icons) :
+    s.allIcons box fixed = s.allIconsSpec box fixed := by
+  have h1 : s.allIconsSpec box fixed = Id.run (do
+      let mut result : Icons := ∅
+      for (page, notes) in notePages s.marks.toList do
+        let sub : Store := { marks := notes }
+        for (id, rect) in sub.icons (box page) page (fun m => fixed.get? m.id) do
+          result := result.insert id rect
+      return result) := by
+    have h (l : List Mark) (a : Std.TreeMap Nat (Array Mark)) :
+        forIn (m := Id) l a (fun m r => if m.isNote = true then
+            pure (ForInStep.yield (r.insert m.page ((r.getD m.page #[]).push m)))
+          else pure (ForInStep.yield r)) =
+        pure (l.foldl (fun pages m => if m.isNote then
+          pages.insert m.page ((pages.getD m.page #[]).push m) else pages) a) := by
+      induction l generalizing a with
+      | nil => rfl
+      | cons m l ih => rw [List.forIn_cons, List.foldl_cons]; split <;> simp [ih]
+    unfold allIconsSpec notePages
+    simp only [← Array.forIn_toList, h, pure_bind]
+  rw [h1]
+  unfold allIcons
+  simp only [Std.TreeMap.forIn_eq_forIn_toList, notePages_equiv, Std.TreeMap.toList_map,
+    List.forIn_map]
 
 /-- Whether box `b` contains the point `p` (borders included). -/
 def Box.contains (b : Box) (p : Pt) : Bool :=

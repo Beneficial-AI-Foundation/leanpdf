@@ -1,5 +1,6 @@
 import LeanPdf.Core.Text
 import LeanPdf.Core.Raster.Geom
+import LeanPdf.Shell.App.Marks
 
 /-!
 # Viewer text selection and search (task 8.2c; Plan.md §4 C3, §6 Phase 8, §10 `SRC/LEAN/CODE/LeanPdf/Shell/`)
@@ -347,6 +348,29 @@ def selBands (cs : Array Cell) (dirs : Array Nat) (a b : Nat) : List Box :=
   let lo := min a b
   let hi := min (max a b) (cs.size - 1)
   let sel := (lineRuns cs lo hi).toArray
+  let full := Marks.firstOf ((lineRuns cs (lineStart cs lo lo) (lineEnd cs cs.size hi)).map
+    fun r => (r.1, r))
+  let n := sel.size
+  let horiz (l : Nat) : Bool := dirs[l]?.getD 0 == 0
+  let fullOf (l : Nat) : Option (Nat × Nat × Box) := full.get? l
+  let shaped : Array Box := sel.mapIdx fun k r =>
+    match horiz r.1, fullOf r.1 with
+    | true, some (_, _, f) => shape (k == 0) (k + 1 == n) f r.2.2
+    | _, _ => r.2.2
+  let ok (k : Nat) : Bool :=
+    match sel[k]?, sel[k + 1]? with
+    | some (l0, _, _), some (l1, _, _) =>
+      horiz l0 && horiz l1 &&
+        ((fullOf l1).bind fun (_, i, _) => cs[i]?.map (·.sep == "\n")).getD false
+    | _, _ => false
+  (List.range n).filterMap (bandAt shaped ok)
+
+/-- `selBands` with a search of the lines per line (`selBands_eq_spec`). -/
+def selBandsSpec (cs : Array Cell) (dirs : Array Nat) (a b : Nat) : List Box :=
+  if cs.size == 0 then [] else
+  let lo := min a b
+  let hi := min (max a b) (cs.size - 1)
+  let sel := (lineRuns cs lo hi).toArray
   let full := lineRuns cs (lineStart cs lo lo) (lineEnd cs cs.size hi)
   let n := sel.size
   let horiz (l : Nat) : Bool := dirs[l]?.getD 0 == 0
@@ -362,6 +386,11 @@ def selBands (cs : Array Cell) (dirs : Array Nat) (a b : Nat) : List Box :=
         ((fullOf l1).bind fun (_, i, _) => cs[i]?.map (·.sep == "\n")).getD false
     | _, _ => false
   (List.range n).filterMap (bandAt shaped ok)
+
+/-- **The index of the lines changes no band** (task 29.23). -/
+theorem selBands_eq_spec (cs : Array Cell) (dirs : Array Nat) (a b : Nat) :
+    selBands cs dirs a b = selBandsSpec cs dirs a b := by
+  simp only [selBands, selBandsSpec, Marks.firstOf_get?, Marks.lookup_byKey (fun r : Nat × Nat × Box => r.1)]
 
 /-- Every selected glyph box lies inside one of the selection bands (checked by `#guard`s;
 the parts are `shape_covers` and `bandAt_covers`). -/
@@ -394,9 +423,11 @@ def pushNorm (out : Array (Char × Nat)) (i : Nat) (c : Char) : Array (Char × N
 
 /-- The page text normalised for search, each character tagged with its cell. -/
 def normChars (cs : Array Cell) : Array (Char × Nat) :=
-  let (out, _) := cs.foldl (fun (acc : Array (Char × Nat) × Nat) c =>
-    let o := (c.sep.toList ++ c.text.toList).foldl (fun o ch => pushNorm o acc.2 ch) acc.1
-    (o, acc.2 + 1)) (#[], 0)
+  -- Destructure the accumulator pair (do not project `acc.1` while `acc.2` is still used): the
+  -- array must stay unshared across the pushes, or each push copies it (tasks 13.27 and 29.4d).
+  let (out, _) := cs.foldl (fun (out, i) c =>
+    let o := (c.sep.toList ++ c.text.toList).foldl (fun o ch => pushNorm o i ch) out
+    (o, i + 1)) ((#[] : Array (Char × Nat)), 0)
   out
 
 /-- A query normalised as `normChars` (lower case, whitespace runs to one space) and trimmed. -/
@@ -619,7 +650,7 @@ private def sampleCells : Array Cell := cellsOf {} (Text.layout {} sample).1
 
 /-- The extraction result of `sample`. -/
 private def samplePT : Text.PageText :=
-  { fonts := [], items := #[], glyphs := sample, shown := sample,
+  { fonts := {}, items := #[], glyphs := sample, shown := sample,
     lines := (Text.layout {} sample).1, text := "",
     warnings := 0 }
 

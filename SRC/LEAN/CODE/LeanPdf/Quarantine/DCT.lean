@@ -38,15 +38,20 @@ ITU-T T.81 (ISO/IEC 10918-1), sequential and progressive DCT with Huffman coding
   `last_good_iMCU_row`) and edge rules.
 * **Entropy decoding** (F.2.2): canonical Huffman tables validated as libjpeg does
   (`jpeg_make_d_derived_tbl`: at most 256 symbols, no code overflow — the all-ones code is
-  rejected — DC symbols ≤ 15), decoded through a 16-bit lookup table; byte stuffing
+  rejected — DC symbols ≤ 15) when they are defined, decoded through a 16-bit lookup table that is
+  built when a decoded scan first uses it (`Spec.DctTables.parseDHT_eq_full`); byte stuffing
   `FF 00`, fill bytes `FF FF`; DC prediction reset at each restart. Sequential frames
   without a `DHT` for slots 0/1 get the standard tables of Annex K.3 (libjpeg-turbo's
   motion-JPEG rule; progressive frames do not). A marker or the end of the data inside a
   scan reads as zero bits (libjpeg: "premature end of data segment"); once such padding
   bits were consumed, the rest of the restart interval is not decoded — in a sequential
-  scan those MCUs stay grey (128, libjpeg leaves their coefficients zero), and without
-  restart intervals the scan ends at once, so a truncated file claiming huge dimensions
-  costs no per-block work. A table segment (`DHT`, `DQT`, `DRI`, `APPn`, `COM`) cut by the
+  scan those MCUs keep what the planes held (grey, 128, unless an earlier scan painted them;
+  libjpeg leaves their coefficients zero). The scan ends at the next MCU row when nothing can
+  follow: without restart intervals at once, with them as soon as a restart finds no `RSTn`
+  where the reader stopped (a later `RSTn` still in the segment resumes decoding), so a
+  truncated file claiming huge dimensions costs no per-block work
+  (`Spec.DctScan.decodeScan_eq_full`, `Spec.DctProg.progScan_eq_full`: the same planes,
+  coefficients and position as the walk over every MCU). A table segment (`DHT`, `DQT`, `DRI`, `APPn`, `COM`) cut by the
   end of the data is read as libjpeg reads it (fake `EOI` bytes `FF D9 …`): if libjpeg
   accepts it, decoding ends there with what was decoded.
 * **Dequantisation, zig-zag, IDCT**: libjpeg's exact integer "islow" IDCT (`jidctint.c`,
@@ -84,14 +89,20 @@ coefficients the scaled IDCT reads keep their 16-bit value, the others one nonze
 
 `/Width · /Height ≤ Limits.maxImagePixels` (else `Error.limitExceeded .imagePixels`); the
 component planes (padded to whole MCUs) and the output buffer each hold at most
-`Limits.maxDecodedStreamBytes` bytes (else `.decodedStreamBytes`); in a sequential frame at
-most one scan per component is decoded (a scan after every component has been decoded ends
-decoding, like a sequential libjpeg stream); a progressive frame's coefficient store
+`Limits.maxDecodedStreamBytes` bytes (else `.decodedStreamBytes`); in a sequential frame a
+scan is decoded only if it holds a component that no earlier scan held, so at most as many scans
+as components, four (`Spec.DctScan.decodePlanes_scans`), and decoding ends once every
+component has been decoded; a scan of decoded components only is checked and stepped over
+(task 29.18). T.81 codes each component of a sequential frame in one scan; libjpeg-turbo
+decodes repeated ones without a warning and without a limit (its `djpeg -maxscans` is the
+caller's), which costs a pass over the image for a few bytes. A scan repeated with the same data
+changes nothing in either; with other data the first one counts here. A progressive frame's
+coefficient store
 (`CLay.bb` bytes per block: 2 bytes per coefficient at full size, 10 bytes per block at 1/8)
 holds at most `maxDecodedStreamBytes` bytes (all three checked at the frame header, before
 any scan, so a caller can retry cheaply at a smaller scale), and at most
-`maxScans` = 256 progressive scans are decoded (each one pass over its blocks; more is
-`Error.unsupported`); the marker loop runs at most once per input byte. The decoded
+`maxScans` = 256 progressive scans are decoded, which visit at most `maxVisits` = 2²⁷ blocks
+together (`Spec.DctScan.decodePlanes_visits`; more of either is `Error.unsupported`); the marker loop runs at most once per input byte. The decoded
 image carries its size law (`Image.size_eq`, `Image.nc_le`), and `decode_pixels` proves the
 pixel bound.
 
@@ -294,14 +305,19 @@ def Frame.dw (f : Frame) (c : Comp) : Nat := (f.w * c.h + f.hmax - 1) / f.hmax
 /-- Downsampled height `⌈Y · Vᵢ / Vmax⌉`. -/
 def Frame.dh (f : Frame) (c : Comp) : Nat := (f.h * c.v + f.vmax - 1) / f.vmax
 
+/-- A defined Huffman table: its lookup table (`huffLut`), built at the first use and then kept. A
+`DHT` segment of 21 bytes defines a table of 65,536 entries, so building them all when they are
+read cost 0.1 ms a segment (task 29.18a). -/
+abbrev HuffTab := Thunk (Array UInt32)
+
 /-- Decoder state between segments. -/
 structure St where
   /-- Quantisation tables in natural order (`#[]`: undefined). -/
   qt : Array (Array Int) := Array.replicate 4 #[]
-  /-- DC Huffman lookup tables (`#[]`: undefined). -/
-  dc : Array (Array UInt32) := Array.replicate 4 #[]
+  /-- DC Huffman lookup tables (`none`: undefined), each built when a decoded scan first uses it. -/
+  dc : Array (Option HuffTab) := Array.replicate 4 none
   /-- AC Huffman lookup tables. -/
-  ac : Array (Array UInt32) := Array.replicate 4 #[]
+  ac : Array (Option HuffTab) := Array.replicate 4 none
   /-- The frame, once `SOF` was read. -/
   frame : Option Frame := none
   /-- Restart interval in MCUs (`0`: none). -/
@@ -333,6 +349,8 @@ structure St where
   /-- Progressive frames: the last iMCU row the most recent scan started with data
   (`last_good_iMCU_row`). -/
   lastGood : Nat := 0
+  /-- Progressive frames: the blocks visited by the scans so far (at most `maxVisits`). -/
+  visits : Nat := 0
 
 /-- Malformed-JPEG error. -/
 def bad (off : Nat) (msg : String) : Error := .malformed off s!"DCT: {msg}"
@@ -344,13 +362,23 @@ def fillLut (e : UInt32) : (n i : Nat) → Array UInt32 → Array UInt32
   | 0, _, t => t
   | n + 1, i, t => fillLut e n (i + 1) (t.setIfInBounds i e)
 
-/-- Build the 16-bit lookup table of a Huffman table from its 16 code-length counts and its
-symbols (entry `len · 256 + symbol` for every 16-bit prefix starting with the code; `0` for
-prefixes of no code), validating it like libjpeg (`jpeg_make_d_derived_tbl`): at most 256
-symbols, canonical codes fit their lengths with the all-ones code excluded, DC symbols ≤ 15. -/
-def buildHuff (counts : Array Nat) (syms : Array Nat) (isDC : Bool) : Except Error (Array UInt32) := do
+/-- Validate a Huffman table (its 16 code-length counts and its symbols) like libjpeg
+(`jpeg_make_d_derived_tbl`): at most 256 symbols, canonical codes fit their lengths with the
+all-ones code excluded, DC symbols ≤ 15. -/
+def checkHuff (counts : Array Nat) (syms : Array Nat) (isDC : Bool) : Except Error Unit := do
   if 256 < syms.size then throw (bad 0 "Huffman table with more than 256 symbols")
   if isDC && syms.any (15 < ·) then throw (bad 0 "DC Huffman symbol above 15")
+  let mut code := 0
+  for l in [1:17] do
+    code := code + counts.getD (l - 1) 0
+    if 2 ^ l ≤ code then throw (bad 0 "bad Huffman table (code overflow)")
+    code := code * 2
+
+/-- The 16-bit lookup table of a Huffman table that `checkHuff` accepts (entry
+`len · 256 + symbol` for every 16-bit prefix starting with the code; `0` for prefixes of no
+code). Checking first and building later is the same as building at once
+(`Spec.DctTables.buildHuff_eq`). -/
+def huffLut (counts : Array Nat) (syms : Array Nat) : Array UInt32 := Id.run do
   let mut lut : Array UInt32 := Array.replicate 65536 0
   let mut code := 0
   let mut k := 0
@@ -362,7 +390,6 @@ def buildHuff (counts : Array Nat) (syms : Array Nat) (isDC : Bool) : Except Err
       lut := fillLut (UInt32.ofNat (l * 256 + sym)) span (code * span) lut
       code := code + 1
       k := k + 1
-    if 2 ^ l ≤ code then throw (bad 0 "bad Huffman table (code overflow)")
     code := code * 2
   return lut
 
@@ -397,13 +424,10 @@ def stdTables : Array (Array Nat × Array Nat) :=
        0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7,
        0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa])]
 
-/-- The lookup table of standard table `i` (`stdTables`; they are valid, so the error branch
-is never taken). -/
-def stdLut (i : Nat) : Array UInt32 :=
-  let (counts, syms) := stdTables.getD i (#[], #[])
-  match buildHuff counts syms (i < 2) with
-  | .ok t => t
-  | .error _ => #[]
+/-- Standard table `i` (`stdTables`; they are valid, so they are not checked again). -/
+def stdTab (i : Nat) : HuffTab :=
+  let t := stdTables.getD i (#[], #[])
+  Thunk.mk fun _ => huffLut t.1 t.2
 
 /-- libjpeg-turbo's motion-JPEG rule (`jinit_huff_decoder` → `std_huff_tables`, sequential
 frames only): DC and AC table slots 0 and 1 still undefined when the Huffman decoder starts
@@ -411,8 +435,10 @@ frames only): DC and AC table slots 0 and 1 still undefined when the Huffman dec
 def St.withStdHuff (st : St) : St := Id.run do
   let mut st := st
   for i in [0:2] do
-    if (st.dc.getD i #[]).size ≠ 65536 then st := { st with dc := st.dc.setIfInBounds i (stdLut i) }
-    if (st.ac.getD i #[]).size ≠ 65536 then st := { st with ac := st.ac.setIfInBounds i (stdLut (i + 2)) }
+    if (st.dc.getD i none).isNone then
+      st := { st with dc := st.dc.setIfInBounds i (some (stdTab i)) }
+    if (st.ac.getD i none).isNone then
+      st := { st with ac := st.ac.setIfInBounds i (some (stdTab (i + 2))) }
   return st
 
 /-! ## 3. Entropy-coded data -/
@@ -755,9 +781,9 @@ structure SComp where
   /-- Vertical blocks per MCU. -/
   v : Nat
   /-- DC lookup table. -/
-  dc : Array UInt32
+  dc : HuffTab
   /-- AC lookup table. -/
-  ac : Array UInt32
+  ac : HuffTab
   /-- Quantisation table (natural order). -/
   q : Array Int
   /-- Scaled block size in the plane (`Comp.ss`; sequential scans only). -/
@@ -791,20 +817,25 @@ def restart (d : ByteArray) (br : BR) : BR :=
 
 /-- **Decode a scan** from byte `pos`: `mcusX × mcusY` MCUs (a non-interleaved scan: blocks),
 each the blocks of every scan component in order, written into the plane buffer through the
-IDCT; restart every `ri` MCUs. Returns the buffer and the position where the reader stopped. -/
+IDCT; restart every `ri` MCUs. Returns the buffer and the position where the reader stopped.
+Stops at the next MCU row once no later MCU can change either: the data ran short and there is
+no restart interval, or a restart after that found no `RSTn` (`dead`): every later restart
+starts from the same position and finds the same (`Spec.DctScan.decodeScan_eq_full`). -/
 def decodeScan (d : ByteArray) (cs : Array SComp) (mcusX mcusY ri pos : Nat) (buf : ByteArray) :
     ByteArray × Nat := Id.run do
   let mut br : BR := { pos }
   let mut preds : Array Int := Array.replicate cs.size 0
   let mut buf := buf
   let mut m := 0
+  let mut dead := false
   for my in [0:mcusY] do
-    -- Out of data with no restart interval: every remaining MCU stays grey (time bound).
-    if br.short ∧ ri = 0 then break
+    -- Out of data for good: every remaining MCU keeps its samples (time bound).
+    if br.short ∧ (ri = 0 ∨ dead) then break
     for mx in [0:mcusX] do
       if 0 < ri ∧ 0 < m ∧ m % ri = 0 then
         let ins := br.short
         br := restart d br
+        dead := br.stop && ins
         if br.stop then br := { br with insuf := ins }
         preds := Array.replicate cs.size 0
       m := m + 1
@@ -813,7 +844,7 @@ def decodeScan (d : ByteArray) (cs : Array SComp) (mcusX mcusY ri pos : Nat) (bu
         let c := cs.getD ci default
         for by_ in [0:c.v] do
           for bx in [0:c.h] do
-            let r := decodeBlock d c.dc c.ac c.q br (preds.getD ci 0)
+            let r := decodeBlock d c.dc.get c.ac.get c.q br (preds.getD ci 0)
             br := r.1
             preds := preds.setIfInBounds ci r.2.1
             buf := idctScaled c.ss r.2.2 buf
@@ -943,13 +974,73 @@ def refTail (d : ByteArray) (se al : Nat) (l : CLay) (base : Nat) :
         (if b = 1 then cset l coef base pos (correct x b al) else coef)
     else refTail d se al l base fuel (k + 1) br coef
 
+/-- An index below the machine size of a byte array is below its size. -/
+theorem usize_lt {b : ByteArray} {i : USize} (h : i < b.usize) : i.toNat < b.size := by
+  have h1 := USize.lt_iff_toNat_lt.1 h
+  have h2 : b.usize.toNat = b.size % USize.size := by simp [ByteArray.usize]
+  exact Nat.lt_of_lt_of_le h1 (h2 ▸ Nat.mod_le _ _)
+
+/-- Byte `i` of `b` (`0` out of range), as a byte. -/
+@[inline] def rdB (b : ByteArray) (i : Nat) : UInt8 := if h : i < b.size then b.get i h else 0
+
+/-- Which bytes of a block of layout `l` hold the coefficients of the band `ss … se` (zig-zag):
+all bits of a stored coefficient's two bytes, the nonzero bits of the others. -/
+def bandBits (l : CLay) (ss se : Nat) : ByteArray :=
+  (List.range 64).foldl (fun m k =>
+    if ss ≤ k ∧ k ≤ se then
+      let p := natural.getD k 63
+      let s := l.slot.getD p 64
+      if s < 64 then setB (setB m (2 * s) 255) (2 * s + 1) 255
+      else setB m (2 * l.nk + p / 8) (rdB m (2 * l.nk + p / 8) ||| (1 : UInt8) <<< (p % 8).toUInt8)
+    else m) (ByteArray.mk (Array.replicate l.bb 0))
+
+/-- Does the mask `m` contain every bit of the band `ss … se`? -/
+def bandCovers (l : CLay) (m : ByteArray) (ss se : Nat) : Bool :=
+  decide (se < 64) && (List.range 64).all fun k => !decide (ss ≤ k ∧ k ≤ se) ||
+    (let p := natural.getD k 63
+     let s := l.slot.getD p 64
+     if s < 64 then rdB m (2 * s) == 255 && rdB m (2 * s + 1) == 255
+     else rd m (2 * l.nk + p / 8) >>> (p % 8) % 2 == 1)
+
+/-- The mask of a band (`bandBits`), checked; empty (never used) should it miss a bit. -/
+def bandMask (l : CLay) (ss se : Nat) : ByteArray :=
+  let m := bandBits l ss se
+  if bandCovers l m ss se then m else ByteArray.empty
+
+/-- Are the bits of `m` from byte `i` on clear in the bytes of `cb` from `o + i` on? (`false` when
+they run past the end of `cb`.) Machine arithmetic: this reads every byte of a coefficient block. -/
+def clearFrom (m cb : ByteArray) (o i : USize) : Bool :=
+  if h1 : i < m.usize then
+    if h2 : o + i < cb.usize then
+      if cb.uget (o + i) (usize_lt h2) &&& m.uget i (usize_lt h1) = 0 then clearFrom m cb o (i + 1)
+      else false
+    else false
+  else true
+termination_by m.size - i.toNat
+decreasing_by
+  have := usize_lt h1
+  have h3 := USize.lt_iff_toNat_lt.1 h1
+  have h4 := m.usize.toNat_lt_size
+  have h5 : (i + 1).toNat = i.toNat + 1 := by
+    rw [USize.toNat_add, USize.toNat_one]; exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h3 h4)
+  omega
+
+/-- Is every coefficient of the mask's band zero in the block at `base`? (`false` for an empty
+mask, and for positions that need more than 32 bits.) -/
+@[inline] def bandZero (m cb : ByteArray) (base : Nat) : Bool :=
+  if 0 < m.size ∧ base + m.size < 4294967296 then clearFrom m cb base.toUSize 0 else false
+
 /-- AC refinement scan, one block (`decode_mcu_AC_refine`) with the pending end-of-band run
-`eob`: returns the reader, the new run and the coefficients. -/
-def acRefine (d : ByteArray) (lut : Array UInt32) (ss se al eob : Nat) (l : CLay) (base : Nat)
-    (br : BR) (coef : ByteArray) : BR × Nat × ByteArray :=
+`eob`: returns the reader, the new run and the coefficients. `m` is the mask of the band
+(`bandMask`): a block that an end-of-band run covers and whose band is zero has nothing to
+refine, which a run states in two bytes for 32,767 blocks, so it is recognised without reading
+its coefficients one by one (`Spec.DctProg.acRefine_eq`). -/
+def acRefine (d : ByteArray) (lut : Array UInt32) (ss se al eob : Nat) (l : CLay) (m : ByteArray)
+    (base : Nat) (br : BR) (coef : ByteArray) : BR × Nat × ByteArray :=
   let (br, k, eob, coef) := if eob = 0 then refLoop d lut se al l base 64 ss br coef
     else (br, ss, eob, coef)
   if 0 < eob then
+    if k == ss && bandZero m coef base then (br, eob - 1, coef) else
     let (br, coef) := refTail d se al l base 64 k br coef
     (br, eob - 1, coef)
   else (br, 0, coef)
@@ -966,12 +1057,62 @@ inductive PMode where
   | acRefine
   deriving Inhabited, DecidableEq
 
+/-- One MCU of a progressive scan: row `my`, column `mx`; the blocks of every scan component in
+order. Reader, DC predictions, end-of-band run and coefficients in and out. `masks` holds the
+band's mask for each component (`mask0`: for a component that is not there). -/
+def progMCU (d : ByteArray) (cs : Array SComp) (masks : Array ByteArray) (mask0 : ByteArray)
+    (mode : PMode) (ss se al my mx : Nat) (br : BR) (preds : Array Int) (eob : Nat)
+    (coef : ByteArray) : Except Error (BR × Array Int × Nat × ByteArray) := do
+  let mut br := br
+  let mut preds := preds
+  let mut eob := eob
+  let mut coef := coef
+  for ci in [0:cs.size] do
+    let c := cs.getD ci default
+    for by_ in [0:c.v] do
+      for bx in [0:c.h] do
+        let base := c.off + ((my * c.v + by_) * c.stride + (mx * c.h + bx)) * c.lay.bb
+        match mode with
+        | .dcFirst =>
+          let r := dcFirst d c.dc.get al br (preds.getD ci 0) c.lay coef base
+          if r.2.1 < -2147483648 ∨ 2147483647 < r.2.1 then
+            throw (bad r.1.pos "DC coefficient out of range")
+          br := r.1
+          preds := preds.setIfInBounds ci r.2.1
+          coef := r.2.2
+        | .dcRefine =>
+          let r := dcRefine d al br c.lay coef base
+          br := r.1
+          coef := r.2
+        | .acFirst =>
+          if 0 < eob then eob := eob - 1
+          else
+            let r := acFirstLoop d c.ac.get se al c.lay base 64 ss br coef
+            br := r.1
+            eob := r.2.1
+            coef := r.2.2
+        | .acRefine =>
+          let r := acRefine d c.ac.get ss se al eob c.lay
+            (masks.getD ci mask0) base br coef
+          br := r.1
+          eob := r.2.1
+          coef := r.2.2
+  return (br, preds, eob, coef)
+
+/-- Does a restart from the reader's position find no `RSTn` and stay there? (Then so does every
+later one.) A reader that ran short stands at a marker or at the end, so this reads two bytes. -/
+def settled (d : ByteArray) (br : BR) : Bool :=
+  let r := restart d br
+  r.stop && r.pos == br.pos
+
 /-- **Decode a progressive scan** from byte `pos` into the coefficient buffer: `mcusX × mcusY`
 MCUs (AC scans and one-component DC scans: blocks), restart every `ri` MCUs (resetting the
 DC predictions and the end-of-band run). As in libjpeg, once a read needed bits past the end
 of the segment, the following MCUs of the restart interval are left unchanged. A DC value
-leaving the 32-bit range is an error (`JERR_BAD_DCT_COEF`). Returns the coefficients and the
-position where the reader stopped. -/
+leaving the 32-bit range is an error (`JERR_BAD_DCT_COEF`). Returns the coefficients, the
+position where the reader stopped and the last iMCU row that started with data. Stops at the
+next row once no later MCU can change any of them, as `decodeScan` does
+(`Spec.DctProg.progScan_eq_full`); blocks inside an end-of-band run are not "after the end". -/
 def progScan (d : ByteArray) (cs : Array SComp) (mode : PMode) (ss se al mcusX mcusY ri pos : Nat)
     (coef : ByteArray) (rowDiv : Nat := 1) : Except Error (ByteArray × Nat × Nat) := do
   let mut br : BR := { pos }
@@ -980,7 +1121,16 @@ def progScan (d : ByteArray) (cs : Array SComp) (mode : PMode) (ss se al mcusX m
   let mut coef := coef
   let mut m := 0
   let mut lastGood := 0
+  let mask := fun (c : SComp) => bandMask c.lay ss se
+  let masks := cs.map mask
+  let mask0 := mask default
+  -- The component of an AC scan, whose MCUs are single blocks (`parseSOSProg`).
+  let c0 := cs.getD 0 default
+  let single := decide (cs.size = 1 ∧ c0.h = 1 ∧ c0.v = 1)
+  let maskC := mask c0
   for my in [0:mcusY] do
+    -- Out of data for good: every remaining MCU keeps its coefficients (time bound).
+    if br.short && (ri == 0 || settled d br) then break
     for mx in [0:mcusX] do
       if !br.short then lastGood := my / rowDiv
       if 0 < ri ∧ 0 < m ∧ m % ri = 0 then
@@ -990,37 +1140,46 @@ def progScan (d : ByteArray) (cs : Array SComp) (mode : PMode) (ss se al mcusX m
         preds := Array.replicate cs.size 0
         eob := 0
       m := m + 1
-      if !br.short then
-        for ci in [0:cs.size] do
-          let c := cs.getD ci default
-          for by_ in [0:c.v] do
-            for bx in [0:c.h] do
-              let base := c.off + ((my * c.v + by_) * c.stride + (mx * c.h + bx)) * c.lay.bb
-              match mode with
-              | .dcFirst =>
-                let r := dcFirst d c.dc al br (preds.getD ci 0) c.lay coef base
-                if r.2.1 < -2147483648 ∨ 2147483647 < r.2.1 then
-                  throw (bad r.1.pos "DC coefficient out of range")
-                br := r.1
-                preds := preds.setIfInBounds ci r.2.1
-                coef := r.2.2
-              | .dcRefine =>
-                let r := dcRefine d al br c.lay coef base
-                br := r.1
-                coef := r.2
-              | .acFirst =>
-                if 0 < eob then eob := eob - 1
-                else
-                  let r := acFirstLoop d c.ac se al c.lay base 64 ss br coef
-                  br := r.1
-                  eob := r.2.1
-                  coef := r.2.2
-              | .acRefine =>
-                let r := acRefine d c.ac ss se al eob c.lay base br coef
-                br := r.1
-                eob := r.2.1
-                coef := r.2.2
+      -- A block inside an end-of-band run with nothing to decode or refine.
+      if decide (0 < eob) && !br.short && single && (mode == .acFirst ||
+          (mode == .acRefine && bandZero maskC coef (c0.off + (my * c0.stride + mx) * c0.lay.bb))) then
+        eob := eob - 1
+      else if !br.short then
+        let r ← progMCU d cs masks mask0 mode ss se al my mx br preds eob coef
+        br := r.1
+        preds := r.2.1
+        eob := r.2.2.1
+        coef := r.2.2.2
   return (coef, br.pos, lastGood)
+
+/-- The transform of a block of zeros: `ss × ss` samples of level 128 at byte `o` of `buf`, rows
+`stride` bytes apart (`ss` ∈ {8, 4, 2}). -/
+def greyBlock (ss : Nat) (buf : ByteArray) (o stride : Nat) : ByteArray := Id.run do
+  let mut buf := buf
+  if ss = 8 then
+    for row in [0:8] do
+      let o := o + row * stride
+      buf := setB (setB (setB (setB (setB (setB (setB (setB buf o 128) (o + 1) 128) (o + 2) 128)
+        (o + 3) 128) (o + 4) 128) (o + 5) 128) (o + 6) 128) (o + 7) 128
+  else if ss = 4 then
+    for row in [0:4] do
+      let o := o + row * stride
+      buf := setB (setB (setB (setB buf o 128) (o + 1) 128) (o + 2) 128) (o + 3) 128
+  else
+    for row in [0:2] do
+      let o := o + row * stride
+      buf := setB (setB buf o 128) (o + 1) 128
+  return buf
+
+/-- Dequantise and inverse-transform the block at byte `base` of the coefficient store. `m` is the
+mask of all its coefficients (`bandMask l 0 63`): a block of zeros is written at once, and a 1 × 1
+block needs its DC only, which bounds the output pass of an image that is large by its header
+alone (`Spec.DctOutput.idctBlock_eq`). -/
+@[inline] def idctBlock (ss : Nat) (l : CLay) (m coef : ByteArray) (base : Nat) (q : Array Int)
+    (buf : ByteArray) (o stride : Nat) : ByteArray :=
+  if ss = 1 then setB buf o (rangeLimit (descale (cval l coef base 0 * g q 0) 3))
+  else if (ss == 8 || ss == 4 || ss == 2) && bandZero m coef base then greyBlock ss buf o stride
+  else idctScaled ss ((Array.range 64).map fun i => cval l coef base i * g q i) buf o stride
 
 /-- Dequantise and inverse-transform every block of a progressive frame into the planes
 (blocks of `Comp.ss` samples). -/
@@ -1035,11 +1194,11 @@ def idctAll (f : Frame) (coef : ByteArray) (qlat : Array (Array Int)) (buf : Byt
     let poff := f.poffs.getD ci 0
     let pst := f.pstride c
     let q := qlat.getD ci #[]
+    let m := bandMask l 0 63
     for by_ in [0:f.mcusY * c.v] do
       for bx in [0:f.mcusX * c.h] do
-        let base := off + (by_ * st + bx) * l.bb
-        let blk := (Array.range 64).map fun i => cval l coef base i * g q i
-        buf := idctScaled c.ss blk buf (poff + by_ * c.ss * pst + bx * c.ss) pst
+        buf := idctBlock c.ss l m coef (off + (by_ * st + bx) * l.bb) q buf
+          (poff + by_ * c.ss * pst + bx * c.ss) pst
   return buf
 
 /-! ## 5c. Block smoothing (libjpeg-turbo 2.1 `jdcoefct.c`, `decompress_smooth_data`)
@@ -1063,6 +1222,13 @@ def smoothPred (q0 qk al e : Int) : Int :=
   let clampP := fun (p : Int) => if 0 < al ∧ (2 : Int) ^ al.toNat ≤ p then (2 : Int) ^ al.toNat - 1 else p
   if 0 ≤ num then wrap16 (clampP ((qk * 128 + num) / den))
   else wrap16 (-(clampP ((qk * 128 - num) / den)))
+
+/-- The DC of a block re-estimated from its 5 × 5 window of DC values (times 256). -/
+@[inline] def smoothDC (D : Nat → Int) : Int :=
+  -2 * D 1 - 6 * D 2 - 8 * D 3 - 6 * D 4 - 2 * D 5 - 6 * D 6 + 6 * D 7 + 42 * D 8 +
+      6 * D 9 - 6 * D 10 - 8 * D 11 + 42 * D 12 + 152 * D 13 + 42 * D 14 - 8 * D 15 -
+      6 * D 16 + 6 * D 17 + 42 * D 18 + 6 * D 19 - 6 * D 20 - 2 * D 21 - 6 * D 22 -
+      8 * D 23 - 6 * D 24 - 2 * D 25
 
 /-- The smoothed coefficients of one block: `ws` its coefficients (natural order), `dc i` the
 DC value `DCi` of libjpeg's 5 × 5 window (`i = 1 … 25`, row-major, the block itself is
@@ -1102,12 +1268,28 @@ def smoothBlock (ws : Array Int) (dc : Nat → Int) (q : Array Int) (bits : Arra
     if al ≠ 0 ∧ g ws pos == 0 then
       ws := ws.setIfInBounds pos (smoothPred q0 (g q pos) al (if chg then eChg else eNo))
   if chg then
-    let e := -2 * D 1 - 6 * D 2 - 8 * D 3 - 6 * D 4 - 2 * D 5 - 6 * D 6 + 6 * D 7 + 42 * D 8 +
-      6 * D 9 - 6 * D 10 - 8 * D 11 + 42 * D 12 + 152 * D 13 + 42 * D 14 - 8 * D 15 -
-      6 * D 16 + 6 * D 17 + 42 * D 18 + 6 * D 19 - 6 * D 20 - 2 * D 21 - 6 * D 22 -
-      8 * D 23 - 6 * D 24 - 2 * D 25
-    ws := ws.setIfInBounds 0 (smoothPred q0 q0 0 e)
+    ws := ws.setIfInBounds 0 (smoothPred q0 q0 0 (smoothDC D))
   return ws
+
+/-- Are the DC values `1 … n` of a window all zero? -/
+def zeroWindow (dc : Nat → Int) : (n : Nat) → Bool
+  | 0 => true
+  | n + 1 => if dc (n + 1) = 0 then zeroWindow dc n else false
+
+/-- Smooth, dequantise and inverse-transform the block at byte `base` of the store (its window of DC
+values `dc`; `m` as in `idctBlock`; `pos` that no quantisation step is
+negative). A 1 × 1 block needs its DC only, and a block of zeros between zeros stays one
+(`Spec.DctOutput.smoothIdct_eq`). -/
+@[inline] def smoothIdct (ss : Nat) (l : CLay) (m coef : ByteArray) (base : Nat) (dc : Nat → Int)
+    (q bits : Array Int) (chg pos : Bool) (buf : ByteArray) (o stride : Nat) : ByteArray :=
+  if ss = 1 then
+    let x := if chg then smoothPred (g q 0) (g q 0) 0 (smoothDC dc) else cval l coef base 0
+    setB buf o (rangeLimit (descale (x * g q 0) 3))
+  else if (ss == 8 || ss == 4 || ss == 2) && pos && bandZero m coef base && zeroWindow dc 25 then
+    greyBlock ss buf o stride
+  else
+    let ws := smoothBlock ((Array.range 64).map fun i => cval l coef base i) dc q bits chg
+    idctScaled ss ((Array.range 64).map fun i => g ws i * g q i) buf o stride
 
 /-- Smooth and inverse-transform the visible blocks of component `ci` into the planes
 (`decompress_smooth_data` for one component): `cb` / `pb` its latched progression state
@@ -1126,6 +1308,8 @@ def smoothComp (f : Frame) (coef : ByteArray) (q : Array Int) (cb pb : Array Int
   let wb := (f.dw c + 7) / 8
   let lastI := f.mcusY - 1
   let lastCol := wb - 1
+  let m := bandMask l 0 63
+  let pos := q.all (0 ≤ ·)
   let mut buf := buf
   for iy in [0:f.mcusY] do
     let blockRows := if iy < lastI then c.v else (if hb % c.v = 0 then c.v else hb % c.v)
@@ -1146,11 +1330,8 @@ def smoothComp (f : Frame) (coef : ByteArray) (q : Array Int) (cb pb : Array Int
         let dc := fun (i : Nat) =>
           let i := i - 1
           cget l coef (off + (rows.getD (i / 5) 0 * st + cs.getD (i % 5) 0) * l.bb) 0
-        let base := off + (r * st + b) * l.bb
-        let ws := (Array.range 64).map fun i => cval l coef base i
-        let ws := smoothBlock ws dc q bits chg
-        let blk := (Array.range 64).map fun i => g ws i * g q i
-        buf := idctScaled c.ss blk buf (poff + r * c.ss * pst + b * c.ss) pst
+        buf := smoothIdct c.ss l m coef (off + (r * st + b) * l.bb) dc q bits chg pos buf
+          (poff + r * c.ss * pst + b * c.ss) pst
         cols := #[cs.getD 1 0, cs.getD 2 0, cs.getD 3 0, cs.getD 4 0, cs.getD 4 0]
   return buf
 
@@ -1188,7 +1369,8 @@ def parseDQT (d : ByteArray) (a e : Nat) (qt : Array (Array Int)) : Except Error
     p := p + 1 + n
   return qt
 
-/-- Parse a `DHT` segment body `[a, e)` (several tables). -/
+/-- Parse a `DHT` segment body `[a, e)` (several tables): each is checked now and built when a
+decoded scan uses it (`Spec.DctTables.parseDHT_eq_full`). -/
 def parseDHT (d : ByteArray) (a e : Nat) (st : St) : Except Error St := do
   let mut p := a
   let mut st := st
@@ -1202,9 +1384,10 @@ def parseDHT (d : ByteArray) (a e : Nat) (st : St) : Except Error St := do
     let total := counts.foldl (· + ·) 0
     if e < p + 17 + total then throw (bad p "DHT segment too short")
     let syms := (Array.range total).map fun i => rd d (p + 17 + i)
-    let lut ← buildHuff counts syms (tc = 0)
-    st := if tc = 0 then { st with dc := st.dc.setIfInBounds th lut }
-      else { st with ac := st.ac.setIfInBounds th lut }
+    checkHuff counts syms (tc = 0)
+    let tab : HuffTab := Thunk.mk fun _ => huffLut counts syms
+    st := if tc = 0 then { st with dc := st.dc.setIfInBounds th (some tab) }
+      else { st with ac := st.ac.setIfInBounds th (some tab) }
     p := p + 17 + total
   return st
 
@@ -1213,6 +1396,14 @@ Every scan visits each block of its components once, so this bounds the decoding
 `maxScans` passes over the coefficients; encoders write about 10 (`cjpeg -progressive`: 10
 for colour, 6 for gray). -/
 def maxScans : Nat := 256
+
+/-- At most this many blocks are visited by the progressive scans of an image (more:
+`Error.unsupported`). `maxScans` alone allows 256 passes over an image of the largest size, and a
+pass can be a few bytes of end-of-band runs: 0.3 to 0.5 s each, two minutes together (task 29.18a).
+2²⁷ blocks are 256 passes over any image of up to 2¹⁹ blocks (32 megapixels of gray), and at the
+largest size `Limits.maxImagePixels` 8 passes over four full components, 10 over three; encoders make
+about six over the luminance and four over each chrominance component. -/
+def maxVisits : Nat := 134217728
 
 /-- `n` bytes `v` appended to `b`. (Task 8.6: `ByteArray.mk (Array.replicate n v)` first builds
 an `Array UInt8` of boxed elements, 8 bytes per byte — a transient 8× peak for the plane and
@@ -1304,7 +1495,8 @@ def parseSOF (limits : Limits) (d : ByteArray) (a len : Nat) (st : St) (prog : B
 `Se = 0`; an AC band has `Ss ≤ Se ≤ 63` and one component; a refinement has `Al = Ah − 1`;
 `Al ≤ 13`), latch the components' quantisation tables at their first scan, and decode the
 scan that follows the segment (at `e`) into the coefficient buffer. Inconsistent scan
-sequences (libjpeg warnings only) are decoded as they come. -/
+sequences (libjpeg warnings only) are decoded as they come. A scan that could take the image over
+`maxVisits` blocks is an error. -/
 def parseSOSProg (d : ByteArray) (f : Frame) (a len e : Nat) (st : St) : Except Error (St × Nat) := do
   let ns := rd d a
   if ns = 0 ∨ 4 < ns ∨ len < 1 + 2 * ns + 3 then throw (bad a "bad scan header")
@@ -1326,24 +1518,27 @@ def parseSOSProg (d : ByteArray) (f : Frame) (a len e : Nat) (st : St) : Except 
     let some idx := f.comps.findIdx? (·.id = cid) | throw (bad b "scan component not in frame")
     if cs.any (·.idx = idx) then throw (bad b "component twice in a scan")
     let c := f.comps.getD idx default
-    let dcT := st.dc.getD (rd d (b + 1) / 16) #[]
-    let acT := st.ac.getD (rd d (b + 1) % 16) #[]
-    if mode = .dcFirst ∧ dcT.size ≠ 65536 then throw (bad b "Huffman table not defined")
-    if !dcBand ∧ acT.size ≠ 65536 then throw (bad b "Huffman table not defined")
+    let dcT := st.dc.getD (rd d (b + 1) / 16) none
+    let acT := st.ac.getD (rd d (b + 1) % 16) none
+    if mode = .dcFirst ∧ dcT.isNone then throw (bad b "Huffman table not defined")
+    if !dcBand ∧ acT.isNone then throw (bad b "Huffman table not defined")
     if (qlat.getD idx #[]).size ≠ 64 then
       let q := st.qt.getD c.tq #[]
       if q.size ≠ 64 then throw (bad b "quantisation table not defined")
       qlat := qlat.setIfInBounds idx q
     cs := cs.push { idx, off := f.offs.getD idx 0, stride := f.bstride c, lay := f.lays.getD idx {},
                     h := if ns = 1 then 1 else c.h, v := if ns = 1 then 1 else c.v,
-                    dc := dcT, ac := acT, q := #[] }
+                    dc := dcT.getD default, ac := acT.getD default, q := #[] }
   let (mx, my) : Nat × Nat :=
     if ns = 1 then
       let c := f.comps.getD ((cs.getD 0 default).idx) default
       ((f.dw c + 7) / 8, (f.dh c + 7) / 8)
     else (f.mcusX, f.mcusY)
-  if 1 < ns ∧ 10 < cs.foldl (fun n c => n + c.h * c.v) 0 then
+  let blocks := cs.foldl (fun n c => n + c.h * c.v) 0
+  if 1 < ns ∧ 10 < blocks then
     throw (bad a "too many blocks in an MCU")
+  if maxVisits < st.visits + my * (mx * blocks) then
+    throw (.unsupported s!"DCT: more than {maxVisits} blocks in progressive scans")
   -- Progression state (`start_pass_phuff_decoder`), first ten coefficients only.
   let mut cbits := st.cbits
   let mut pbits := st.pbits
@@ -1358,10 +1553,14 @@ def parseSOSProg (d : ByteArray) (f : Frame) (a len e : Nat) (st : St) : Except 
   let st := { st with coef := ByteArray.empty }
   let (coef, pos, lastGood) ← progScan d cs mode ss se al mx my st.ri e coef rowDiv
   let done := cs.foldl (fun dn c => dn.setIfInBounds c.idx true) st.done
-  return ({ st with coef, qlat, done, cbits, pbits, lastGood, scans := st.scans + 1 }, pos)
+  -- The rows up to the last one that started with data; a scan without data costs one.
+  let visits := st.visits + min my ((lastGood + 1) * rowDiv) * (mx * blocks)
+  return ({ st with coef, qlat, done, cbits, pbits, lastGood, visits, scans := st.scans + 1 }, pos)
 
 /-- Parse a scan header body at `a` (length `len`) and decode the scan that follows the
-segment (at `e`); returns the new state and the position where decoding stopped. -/
+segment (at `e`); returns the new state and the position where decoding stopped. A scan whose
+components have all been decoded by earlier scans is not decoded (see the module doc's
+bounds): the marker loop then steps over its data. -/
 def parseSOS (d : ByteArray) (a len e : Nat) (st : St) : Except Error (St × Nat) := do
   let some f := st.frame | throw (bad a "SOS before SOF")
   let st := st.withStdHuff
@@ -1375,14 +1574,14 @@ def parseSOS (d : ByteArray) (a len e : Nat) (st : St) : Except Error (St × Nat
     let c := f.comps.getD idx default
     let td := rd d (b + 1) / 16
     let ta := rd d (b + 1) % 16
-    let dcT := st.dc.getD td #[]
-    let acT := st.ac.getD ta #[]
-    if dcT.size ≠ 65536 ∨ acT.size ≠ 65536 then throw (bad b "Huffman table not defined")
+    let dcT := st.dc.getD td none
+    let acT := st.ac.getD ta none
+    if dcT.isNone ∨ acT.isNone then throw (bad b "Huffman table not defined")
     let q := st.qt.getD c.tq #[]
     if q.size ≠ 64 then throw (bad b "quantisation table not defined")
     cs := cs.push { idx, off := f.poffs.getD idx 0, stride := f.pstride c,
                     h := if ns = 1 then 1 else c.h, v := if ns = 1 then 1 else c.v,
-                    dc := dcT, ac := acT, q, ss := c.ss }
+                    dc := dcT.getD default, ac := acT.getD default, q, ss := c.ss }
   let (mx, my) : Nat × Nat :=
     if ns = 1 then
       let c := f.comps.getD ((cs.getD 0 default).idx) default
@@ -1390,6 +1589,7 @@ def parseSOS (d : ByteArray) (a len e : Nat) (st : St) : Except Error (St × Nat
     else (f.mcusX, f.mcusY)
   if 1 < ns ∧ 10 < cs.foldl (fun n c => n + c.h * c.v) 0 then
     throw (bad a "too many blocks in an MCU")
+  if !(cs.any fun c => !st.done.getD c.idx true) then return (st, e)
   let (buf, pos) := decodeScan d cs mx my st.ri e st.buf
   let done := cs.foldl (fun dn c => dn.setIfInBounds c.idx true) st.done
   return ({ st with buf, done, scans := st.scans + 1 }, pos)
@@ -1401,7 +1601,8 @@ def St.complete (st : St) : Bool :=
   | some f => !f.prog && st.done.all id
   | none => false
 
-/-- Decode the scan of an `SOS` segment: sequential or progressive (at most `maxScans`). -/
+/-- Decode the scan of an `SOS` segment: sequential (at most four, `parseSOS`) or
+progressive (at most `maxScans`). -/
 def parseScan (d : ByteArray) (a len e : Nat) (st : St) : Except Error (St × Nat) :=
   match st.frame with
   | some f =>
@@ -1733,6 +1934,171 @@ as MuPDF requests it for images drawn much smaller than their size (task 7.10). 
 def decode (limits : Limits) (ct : Option Int) (d : ByteArray) (scale : Nat := 0) :
     Except Error Image :=
   (decodePlanes limits d scale).bind (finalize limits ct)
+
+/-! ## 9. The work of one image, from its markers (task 29.21) -/
+
+/-- What the work of a scan depends on in one Huffman table. -/
+structure TabCost where
+  /-- The fewest bits a coefficient takes: its code and its value bits. -/
+  coefBits : Nat := 1
+  /-- The most zero coefficients one bit steps over, in 1/64 (a run of 15 zeros and a one-bit
+  code: 16 coefficients). -/
+  runs : Nat := 1024
+  /-- The most blocks one bit covers: an end-of-band run (progressive scans), else one. -/
+  span : Nat := 16384
+  deriving Repr, Inhabited
+
+/-- The costs of the table with these code-length counts whose symbols start at `p`. End-of-block
+symbols only count for `span`: a block, or a run of blocks, has one. -/
+def tabCost (d : ByteArray) (counts : Array Nat) (p : Nat) : TabCost := Id.run do
+  let mut p := p
+  let mut t : TabCost := { coefBits := 32, runs := 0, span := 1 }
+  for l in [1:17] do
+    for _ in [0:counts.getD (l - 1) 0] do
+      let sym := rd d p
+      if sym % 16 ≠ 0 ∨ sym = 0xF0 then
+        t := { t with
+          coefBits := min t.coefBits (l + sym % 16)
+          runs := max t.runs (64 * (sym / 16 + 1) / (l + sym % 16)) }
+      else t := { t with span := max t.span (2 ^ (sym / 16 + 1) / (l + sym / 16)) }
+      p := p + 1
+  return t
+
+/-- State of `workLoop`: the frame, the table costs and the units so far. -/
+structure WorkSt where
+  /-- Width and height in pixels, `0` before the frame header. -/
+  w : Nat := 0
+  h : Nat := 0
+  /-- A progressive frame. -/
+  prog : Bool := false
+  /-- Per component: identifier, sampling factors, decoded by an earlier scan. -/
+  comps : Array (Nat × Nat × Nat × Bool) := #[]
+  hmax : Nat := 1
+  vmax : Nat := 1
+  /-- The AC tables (the standard ones cost no more than these defaults). -/
+  ac : Array TabCost := Array.replicate 4 { coefBits := 3, runs := 128, span := 1 }
+  /-- Restart interval in MCUs. -/
+  ri : Nat := 0
+  /-- Units so far. -/
+  units : Nat := 0
+  deriving Repr, Inhabited
+
+/-- The end of the entropy-coded data at `i`: the next marker that is no restart. -/
+def scanEnd (d : ByteArray) : (fuel i : Nat) → Nat
+  | 0, _ => d.size
+  | fuel + 1, i =>
+    match nextMarker d d.size i with
+    | none => d.size
+    | some (c, p) => if 0xD0 ≤ c ∧ c ≤ 0xD7 then scanEnd d fuel p else p - 2
+
+/-- Units of a scan that visits `blocks` blocks, has `bytes` bytes of data and the AC table `t`:
+for each block, for each coefficient that the data can hold, and, in a refinement scan
+(`refine`), for each bit and each zero coefficient that the data can step over. A block has 64
+coefficients. -/
+def scanUnits (blocks bytes : Nat) (t : TabCost) (refine : Bool) : Nat :=
+  let bits := 8 * bytes
+  16 * blocks + if refine then min (512 * blocks) (3 * bits + bits * t.runs / 64)
+    else min (512 * blocks) (8 * bits / max 1 t.coefBits)
+
+/-- The frame header at `a` (`parseSOF` checks it). -/
+def workFrame (d : ByteArray) (a : Nat) (prog : Bool) (s : WorkSt) : WorkSt :=
+  let comps := (Array.range (min 4 (rd d (a + 5)))).map fun i =>
+    let hv := rd d (a + 7 + 3 * i)
+    (rd d (a + 6 + 3 * i), max 1 (hv / 16), max 1 (hv % 16), false)
+  { s with
+    w := rd16 d (a + 3), h := rd16 d (a + 1), prog, comps
+    hmax := comps.foldl (fun m c => max m c.2.1) 1, vmax := comps.foldl (fun m c => max m c.2.2.1) 1 }
+
+/-- The Huffman tables of a `DHT` segment `[p, e)` (at most `fuel`). -/
+def workTables (d : ByteArray) (e : Nat) : (fuel p : Nat) → WorkSt → WorkSt
+  | 0, _, s => s
+  | fuel + 1, p, s =>
+    if e < p + 17 then s else
+    let counts := (Array.range 16).map fun i => rd d (p + 1 + i)
+    let total := counts.foldl (· + ·) 0
+    let s := { s with units := s.units + 150 }
+    let s := if rd d p / 16 = 0 then s
+      else { s with ac := s.ac.setIfInBounds (rd d p % 16) (tabCost d counts (p + 17)) }
+    workTables d e fuel (p + 17 + total) s
+
+/-- The scan with the header at `a` and `bytes` bytes of data; each component may need two
+Huffman lookup tables built. A sequential scan of components that were all decoded is stepped over
+(`parseSOS`). -/
+def workScan (d : ByteArray) (a len bytes : Nat) (s : WorkSt) : WorkSt := Id.run do
+  let ns := min 4 (rd d a)
+  let mut blocks := 0
+  let mut fresh := s.prog
+  let mut comps := s.comps
+  let mut row := 0
+  let mut unit := 0
+  let mut t : TabCost := { coefBits := 32, runs := 0, span := 1 }
+  for i in [0:ns] do
+    let b := a + 1 + 2 * i
+    let ta := s.ac.getD (rd d (b + 1) % 16) {}
+    t := { coefBits := min t.coefBits ta.coefBits, runs := max t.runs ta.runs, span := max t.span ta.span }
+    if let some idx := comps.findIdx? (·.1 = rd d b) then
+      let (id, h, v, done) := comps.getD idx default
+      if !done then fresh := true
+      comps := comps.setIfInBounds idx (id, h, v, true)
+      let (across, down) := if ns = 1 then
+          (((s.w * h + s.hmax - 1) / s.hmax + 7) / 8, ((s.h * v + s.vmax - 1) / s.vmax + 7) / 8)
+        else ((s.w + 8 * s.hmax - 1) / (8 * s.hmax) * h, (s.h + 8 * s.vmax - 1) / (8 * s.vmax) * v)
+      blocks := blocks + across * down
+      row := row + across * v
+      unit := unit + if ns = 1 then 1 else h * v
+  if !fresh then return s
+  -- A progressive scan of DC coefficients has at least one bit for each block and no AC code.
+  if s.prog && rd d (a + len - 3) = 0 then t := { coefBits := 32, runs := 0, span := 1 }
+  -- The decoder stops at the end of the row in which the data ends; each restart marker, two bytes,
+  -- can hold the blocks of one interval.
+  let visited := min blocks (row + 8 * bytes * t.span + bytes / 2 * (s.ri * unit))
+  let refine := s.prog && rd d (a + len - 1) / 16 ≠ 0
+  return { s with comps, units := s.units + 30000 * ns + scanUnits visited bytes t refine }
+
+/-- The marker loop of `segLoop`, reading only what the work depends on. -/
+def workLoop (d : ByteArray) : (fuel pos : Nat) → WorkSt → WorkSt
+  | 0, _, s => s
+  | fuel + 1, pos, s =>
+    if !s.prog && !s.comps.isEmpty && s.comps.all (·.2.2.2) then s else
+    match nextMarker d d.size pos with
+    | none => s
+    | some (m, p) =>
+      if m = 0xD9 then s
+      else if (0xD0 ≤ m ∧ m ≤ 0xD8) ∨ m = 0x01 then workLoop d fuel p s
+      else
+        let e := p + max 2 (rd16 d p)
+        if d.size < e then s
+        else if m = 0xC0 ∨ m = 0xC1 ∨ m = 0xC2 then
+          workLoop d fuel e (workFrame d (p + 2) (m = 0xC2) s)
+        else if m = 0xC4 then workLoop d fuel e (workTables d e 32 (p + 2) s)
+        else if m = 0xDD then workLoop d fuel e { s with ri := rd16 d (p + 2) }
+        else if m = 0xDA then
+          let q := scanEnd d d.size e
+          workLoop d fuel q (workScan d (p + 2) (e - p - 2) (q - e) s)
+        else workLoop d fuel e s
+
+/-- The scale at which `decode` can succeed under `limits` (`dctSrc` retries at the next one):
+the output, and a progressive frame's coefficients, within `maxDecodedStreamBytes`. -/
+def workScale (limits : Limits) (s : WorkSt) : (fuel scale : Nat) → Nat
+  | 0, k => k
+  | fuel + 1, k =>
+    let f := 2 ^ k
+    let blocks := s.comps.foldl (fun n c => n + (s.w * c.2.1 / s.hmax / 8 + 1) * (s.h * c.2.2.1 / s.vmax / 8 + 1)) 0
+    if limits.maxDecodedStreamBytes < (s.w + f - 1) / f * ((s.h + f - 1) / f) * s.comps.size ∨
+        (s.prog ∧ limits.maxDecodedStreamBytes < blocks * (CLay.ofSize (8 / f)).bb) then
+      workScale limits s fuel (k + 1)
+    else k
+
+/-- **The work of decoding a JPEG** at `scale`, in units of about 10 ns, from its markers and the
+sizes of its scans, without decoding any (task 29.21): what the image layer charges before it calls
+`decode`. An upper bound by measurement (`SRC/DOC/render-work-calibration.md`), not by proof. -/
+def work (limits : Limits) (d : ByteArray) (scale : Nat := 0) : Nat :=
+  let s := workLoop d d.size (skipWs d d.size 0 + 2) {}
+  let f := 2 ^ workScale limits s 3 (min scale 3)
+  -- A progressive frame holds its coefficients and transforms every block at the end.
+  let blocks := if s.prog then s.comps.foldl (fun n c =>
+    n + ((s.w * c.2.1 / s.hmax + 7) / 8 + 3) * ((s.h * c.2.2.1 / s.vmax + 7) / 8 + 3)) 0 else 0
+  d.size / 4 + s.units + 24 * blocks + 4 * ((s.w + f - 1) / f * ((s.h + f - 1) / f) * s.comps.size)
 
 /-- `finalize` re-validates the pixel count. -/
 theorem finalize_pixels {limits : Limits} {ct : Option Int} {st : St} {img : Image}

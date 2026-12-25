@@ -64,6 +64,8 @@
 #      the display fails and hostile X resources reach no widget; with LEANPDF_VIEWER_DRIVE=1
 #      send works (8.7); the belt: socket, exec and send are gone from the interpreter, open
 #      and file stay, and Tk's own file dialog still picks a file on X11 (17.6);
+#   29.13b. Tcl's own environment variables: TCL_LIBRARY, TK_LIBRARY, TCLLIBPATH and TCL9_0_TM_PATH
+#      point at folders with scripts that would leave a file behind; none runs, the viewer works;
 #   1m. non-blocking rendering (LEANPDF_VIEWER_SMOKE_MODE=async) on a PDF with a slow page 1
 #      (viewer-smoke-pdf.py --slow): placeholder, a timer runs and zoom/End/Home return at once
 #      while it renders, End shows page 2 meanwhile, the old zoom's render is discarded (8.8);
@@ -137,11 +139,25 @@
 #      after the deadline with the status saying so, a fresh worker for the same document and
 #      for the next file, render times in-process vs through the worker; (12.2d) the page text
 #      index and links read by the worker equal the in-process ones;
+#   29.9. opening through the worker (LEANPDF_VIEWER_SMOKE_MODE=opening): a stalled open ends at the
+#      deadline with a message, the window goes on meanwhile, the next file opens (at once when it
+#      is opened while the other one stalls); hostile files; what arrives after the document
+#      (outline, font warning, attachments); then (=fallback) no worker: the release viewer opens
+#      nothing, the development build works in its own process.
+#   29.10. saving and previewing through the worker (LEANPDF_VIEWER_SMOKE_MODE=saving, =saving-deaf):
+#      stalled saves and previews end at the deadline, the window goes on, the file stays as it was.
+#   29.12c. worker starts (LEANPDF_VIEWER_SMOKE_MODE=starts): a worker killed before its first answer is
+#      replaced; one that refuses to run is not.
+#   29.11. a full page (LEANPDF_VIEWER_SMOKE_MODE=full): a mark that would leave a page with more
+#      annotations than readers look at is refused when it is made, and Save takes what was made; two
+#      highlights on one text with a comment (29.8d).
 #   16.12. deep zoom (LEANPDF_VIEWER_SMOKE_MODE=deepzoom) on the two-page PDF and the corpus
 #      paper: at 800 % (and 600 %) the page is tiled, the visible tiles are at full resolution
 #      (each equal to the core's region render, the highlight composited per tile), scrolling
 #      brings new tiles, two tiled pages in one view stay within the photo pool, 100 % leaves
 #      no tile behind (issue #38).
+#   29.6. pages and tiles drawn partly (LEANPDF_VIEWER_SMOKE_MODE=stopped): the status text and the
+#      note on the canvas when the render work allowance is spent, at 100 % and 800 %.
 #   28.18. external links (LEANPDF_VIEWER_SMOKE_MODE=links): the dialog, and what is opened, with a
 #      stand-in for the browser (LEANPDF_SMOKE_OPENER); no run opens a real address.
 # Uses $DISPLAY when an X server answers there, else `xvfb-run -a`; on macOS the viewer runs
@@ -157,13 +173,13 @@ if [ "${1:-}" != "--no-build" ]; then
   # Task 12.2c: the viewer renders through the `worker` executable next to it. Task 17.4a: the
   # smoke steps and the drive hook live in `viewer-test`; the shipped `viewer` is checked from
   # outside (case 17.4a).
-  lake build viewer viewer-test worker
+  lake build viewer viewer-dev viewer-test worker
 fi
 # Every case drives the window through the smoke steps: `viewer-test`. `$shipped` is the
 # shipped `viewer` (case 17.4a: no test hook in it).
 viewer="$repo/.lake/build/bin/viewer-test"
 shipped="$repo/.lake/build/bin/viewer"
-[ -x "$repo/.lake/build/bin/worker" ] || echo "viewer-smoke: WARNING: no worker executable; pages render in the viewer process" >&2
+[ -x "$repo/.lake/build/bin/worker" ] || { echo "viewer-smoke: no worker executable: the viewer opens nothing without it (task 29.9)" >&2; exit 1; }
 [ -x "$viewer" ] || { echo "viewer-smoke: $viewer not built" >&2; exit 1; }
 [ -x "$shipped" ] || { echo "viewer-smoke: $shipped not built" >&2; exit 1; }
 
@@ -258,6 +274,19 @@ if [ "$platform" = aqua ] && [ "${LEANPDF_SMOKE_FOREGROUND:-}" != 1 ]; then
 fi
 export LEANPDF_SMOKE_BG
 
+# Time scale (tasks 13.c5, 29.15): LEANPDF_TIME_SCALE, a whole number, 1 unless set. It multiplies the
+# worker's deadlines, the run timeouts and the bounds on elapsed time, for a slower build of the same
+# program (SRC/TOOLS/sanitize.sh). The bounds on how long the window may stand still are not scaled.
+tscale="${LEANPDF_TIME_SCALE:-1}"
+case "$tscale" in
+  ''|*[!0-9]*|0) echo "viewer-smoke: LEANPDF_TIME_SCALE must be a whole number above 0, not '$tscale'" >&2; exit 2 ;;
+esac
+export LEANPDF_TIME_SCALE="$tscale"   # the python checks below read it
+if [ "$tscale" != 1 ]; then
+  export LEANPDF_WORKER_DEADLINE_MS=$((20000 * tscale))   # `Viewer.workerDeadlineMs`
+  echo "viewer-smoke: time scale $tscale"
+fi
+
 work="$(mktemp -d)"
 tcl_log="$work/tcl-errors.log"
 # Task 17.4b: every `viewer-test` run appends its capability monitor's refusal count and a
@@ -269,7 +298,8 @@ else
   trap 'rm -rf "$work"' EXIT
 fi
 
-# run_viewer DIR FILE: smoke-mode run with a 60 s timeout (`viewer_timeout=S` before the call: S s). Files open in vertical scrolling
+# run_viewer DIR FILE: smoke-mode run with a 60 s timeout (`viewer_timeout=S` before the call: S s; times
+# LEANPDF_TIME_SCALE). Files open in vertical scrolling
 # since 9.r1; the cases written for the single-page view keep it through LEANPDF_VIEWER_VIEW
 # (set it empty for the real default, as case 1o does).
 run_viewer() {
@@ -277,7 +307,7 @@ run_viewer() {
   local o e rc=0
   o="$(mktemp)"; e="$(mktemp)"
   LEANPDF_VIEWER_VIEW="${LEANPDF_VIEWER_VIEW-single}" LEANPDF_VIEWER_SMOKE="$1" \
-    timeout "${viewer_timeout:-60}" "${wrap[@]}" "$viewer" "$2" >"$o" 2>"$e" || rc=$?
+    timeout "$((${viewer_timeout:-60} * tscale))" "${wrap[@]}" "$viewer" "$2" >"$o" 2>"$e" || rc=$?
   cat "$o"; cat "$e" >&2
   grep -h 'Tcl error' "$o" "$e" >> "$tcl_log" || true
   rm -f "$o" "$e"
@@ -1111,6 +1141,7 @@ want = {
     "restored": "5 false false",
     "del-all": "4 true true true true",
     "recolour": "(some green) " + green,
+    "preview-text": "true true 1 1 true true",
     "comment": "true 4",
     "del-safe": "true true",
     "pending": "5 true true",
@@ -1436,6 +1467,29 @@ for e in errs: print("FAIL: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$work/out-modes/modes.txt" || fail=1
 
+case_begin "29.13b Tcl environment variables"
+# 29.13b. Tcl runs script files that these variables choose, the first ones before the shim has
+#     deleted `exec`. Each folder holds what Tcl would look for there; each script creates a file. One
+#     run for each variable, because the first script that runs could keep the next from being read.
+tclenv="$work/tclenv"
+mkdir -p "$tclenv/tcl" "$tclenv/tk" "$tclenv/path" "$tclenv/tm"
+mark() { echo "close [open {$tclenv/ran-$1} w]"; }
+mark TCL_LIBRARY > "$tclenv/tcl/init.tcl"
+mark TK_LIBRARY > "$tclenv/tk/tk.tcl"
+{ echo "# Tcl autoload index file, version 2.0"; mark TCLLIBPATH; } > "$tclenv/path/tclIndex"
+mark TCLLIBPATH > "$tclenv/path/pkgIndex.tcl"
+mark TCL9_0_TM_PATH > "$tclenv/tm/msgcat-1.99.tm"
+for setting in "TCL_LIBRARY=$tclenv/tcl" "TK_LIBRARY=$tclenv/tk" "TCLLIBPATH=$tclenv/path" \
+    "TCL9_0_TM_PATH=$tclenv/tm"; do
+  name="${setting%%=*}"
+  if ! (export "$setting"; run_viewer "$work/out-tclenv-$name" "$work/two.pdf") > "$tclenv/log" 2>&1; then
+    cat "$tclenv/log" >&2
+    echo "FAIL: the viewer does not work with $name set" >&2; fail=1
+  fi
+  if [ -e "$tclenv/ran-$name" ]; then echo "FAIL: $name chose a script that ran in the viewer" >&2; fail=1; fi
+done
+echo "Tcl environment variables: $(find "$tclenv" -name 'ran-*' | wc -l | tr -d ' ') of 4 chosen scripts ran"
+
 case_begin "1l lockdown"
 # 1l. Tcl lockdown (task 8.7; LEANPDF_VIEWER_SMOKE_MODE=lockdown): HOME holds a hostile
 #     ~/.Xdefaults (script-valued resources that would create the file `pwned`), and a second
@@ -1611,7 +1665,7 @@ XD
     # gets its host list printed (xhost.txt) and cleared of other entries first; the
     # lockdown run's expectations do not depend on it (its viewer has no send at all).
     env HOME="$d/home" LEANPDF_VIEWER_SMOKE="$d" LEANPDF_VIEWER_SMOKE_MODE=lockdown "$@" \
-      timeout 60 "${wrap[@]}" bash -c '
+      timeout "$((60 * tscale))" "${wrap[@]}" bash -c '
         if [ "$6" != aqua ] && command -v xhost >/dev/null 2>&1; then
           { echo "before:"; xhost; } > "$5/xhost.txt" 2>&1
           xhost - >/dev/null 2>&1
@@ -3162,6 +3216,11 @@ gap = re.search(r"sel=image\((\d+) (\d+) (\d+) (\d+)\)", v.get("sel3-gap", ""))
 if not gap or int(gap.group(4)) == 0: errs.append("paper between selected lines not tinted: %r" % v.get("sel3-gap"))
 if int(hit.get("items", 0)) != 561: errs.append("search: %r hit items, want 561" % hit.get("items"))
 if "hit 1/561 on page 1" not in v.get("hit", ""): errs.append("search status: %r" % v.get("hit"))
+# 29.10 (13.68): the find bar takes room from the page area, which is drawn again 100 ms later.
+print("tint hit-later: %s" % v.get("hit-later"))
+later = re.match(r"canvas \((\d+), (\d+)\) -> \((\d+), (\d+)\) calm=true status=", v.get("hit-later", ""))
+if not later or later.group(2) == later.group(4): errs.append("opening the find bar did not resize the page area: %r" % v.get("hit-later"))
+if "hit 1/561 on page 1" not in v.get("hit-later", ""): errs.append("the later redraw replaced the search result: %r" % v.get("hit-later"))
 if closed != {"items": "0", "photos": "0"}: errs.append("after closing: %r" % v.get("closed"))
 if aqua and int(hit.get("photos", 99)) > 12:
     errs.append("561 hits made %r photos (one per colour and size expected)" % hit.get("photos"))
@@ -3351,11 +3410,11 @@ else cp "$work/nav.pdf" "$work/out-worker/next.pdf"; fi
 if [ ! -x "$repo/.lake/build/bin/worker" ]; then
   echo "FAIL: worker: no worker executable" >&2; fail=1
 else
-  LEANPDF_VIEWER_SMOKE_MODE=worker LEANPDF_WORKER_DEADLINE_MS=4000 \
+  LEANPDF_VIEWER_SMOKE_MODE=worker LEANPDF_WORKER_DEADLINE_MS=$((4000 * tscale)) \
     run_viewer "$work/out-worker" "$work/two.pdf" || { echo "FAIL: worker run failed" >&2; fail=1; }
   cat "$work/out-worker/worker.txt" 2>/dev/null || true
   python3 -I -c '
-import re, sys
+import os, re, sys
 try: lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
 except OSError: print("FAIL: worker: no worker.txt", file=sys.stderr); sys.exit(1)
 v = dict(l.split(": ", 1) for l in lines if ": " in l)
@@ -3382,7 +3441,8 @@ need(0 <= num("noblock", r"max-gap-ms (\d+)") < 250, "no-block: the heartbeat st
 need(0 <= num("b-event-ms", r"(\d+)") < 250, "the zoom event blocked (b): %r" % v.get("b-event-ms"))
 need("error: rendering stopped: the document took too long" in v.get("stalled", ""), "stalled page: %r" % v.get("stalled"))
 need(num("stalled", r"timeouts (\d+)") >= 1, "no timeout counted: %r" % v.get("stalled"))
-need(4000 <= num("stalled", r"elapsed-ms (\d+)") < 30000, "stalled: elapsed: %r" % v.get("stalled"))
+S = int(os.environ["LEANPDF_TIME_SCALE"])
+need(4000 * S <= num("stalled", r"elapsed-ms (\d+)") < 30000 * S, "stalled: elapsed: %r" % v.get("stalled"))
 need(0 <= num("stalled", r"max-gap-ms (\d+)") < 250, "stalled: the heartbeat stalled: %r" % v.get("stalled"))
 need("cannot render: rendering stopped: the document took too long" in v.get("stalled-status", ""), "status: %r" % v.get("stalled-status"))
 need(v.get("respawn", "").startswith("image ") and num("respawn", r"spawns (\d+)") > num("stalled", r"spawns (\d+)"),
@@ -3395,6 +3455,288 @@ for k in ["measure-a", "measure-b"]: print("worker: %s: %s" % (k, v.get(k)))
 for e in errs: print("FAIL: worker: " + e, file=sys.stderr)
 sys.exit(1 if errs else 0)
 ' "$work/out-worker/worker.txt" || fail=1
+fi
+
+case_begin "29.9 opening"
+# 29.9. Opening through the document worker (LEANPDF_VIEWER_SMOKE_MODE=opening,
+#     `Viewer.Smoke.smokeOpening`, deadline LEANPDF_WORKER_DEADLINE_MS=4000, substitute fonts off).
+#     The viewer reads the file, the worker parses it. A reading session (text, links, search, a
+#     mark, thumbnails) leaves this process without a parse (`parsed false`). Then every open
+#     returns at once while a 10 ms Tcl heartbeat runs, whose largest gap stays under 250 ms:
+#     (stall, facts) workers that sleep ten minutes before `openDoc` or `docFacts`: at the deadline
+#     there is no document and the window says "the document took too long"; (next) the next file
+#     opens, its outline after it; (again) the reopen of a save keeps page,
+#     outline panel and message; (att) the size and the bytes of an attachment; (b) b.pdf, opened
+#     while a.pdf stalls, is there long before the deadline of a.pdf, its font warning after it; (closed) a stalled open that is
+#     closed leaves nothing behind; (bad) a file that is no PDF; (wide, long) hostile files.
+O="$work/out-opening"; mkdir -p "$O"
+for f in stall a; do cp "$work/two.pdf" "$O/$f.pdf"; done
+cp "$work/text.pdf" "$O/b.pdf"   # Helvetica, not embedded: a font warning
+cp "$work/nav.pdf" "$O/next.pdf"
+cp "$work/att/att.pdf" "$O/att.pdf"
+printf 'this is not a PDF\n' > "$O/garbage.pdf"
+cp SRC/TEST/adversarial/wide-dict.pdf "$O/wide.pdf"
+cp SRC/TEST/adversarial/long-path.pdf "$O/long.pdf"
+LEANPDF_SUBST_FONTS=0 LEANPDF_VIEWER_SMOKE_MODE=opening LEANPDF_WORKER_DEADLINE_MS=$((4000 * tscale)) \
+  viewer_timeout=120 run_viewer "$O" "$work/text.pdf" || { echo "FAIL: opening run failed" >&2; fail=1; }
+cat "$O/opening.txt" 2>/dev/null || true
+python3 -I -c '
+import os, re, sys
+S = int(os.environ["LEANPDF_TIME_SCALE"])
+try: lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+except OSError: print("FAIL: opening: no opening.txt", file=sys.stderr); sys.exit(1)
+v = dict(l.split(": ", 1) for l in lines if ": " in l)
+errs = []
+def need(cond, msg):
+    if not cond: errs.append(msg)
+def num(k, rx):
+    m = re.search(rx, v.get(k, ""))
+    return int(m.group(1)) if m else -1
+if "error" in v: errs.append("smoke step failed: %s" % v["error"])
+need(re.match(r"doc true pages 2 image \d+x\d+ parsed false worker-renders [1-9]\d* text [1-9]\d* links 0 worker-links [1-9]\d* marks 1 ",
+              v.get("open", "")), "reading session: %r" % v.get("open"))
+need("hit 1/" in v.get("open-found", ""), "search: %r" % v.get("open-found"))
+opened = ["next", "b", "wide", "long", "att"]
+for p in ["stall", "facts", "closed", "bad"] + opened:
+    need(0 <= num(p + "-event-ms", r"(\d+)") < 250, "%s: the event blocked: %r" % (p, v.get(p + "-event-ms")))
+    need(0 <= num(p, r"max-gap-ms (\d+)") < 250, "%s: the heartbeat stalled: %r" % (p, v.get(p)))
+    need("parsed false" in v.get(p, ""), "%s: parsed in this process: %r" % (p, v.get(p)))
+for p in ["stall", "facts", "a"]:
+    f = "a.pdf" if p == "a" else "stall.pdf"
+    need(v.get(p + "-meanwhile") == "opening true title %s - LeanPDF status opening %s..." % (f, f),
+         "%s: meanwhile: %r" % (p, v.get(p + "-meanwhile")))
+for p in ["stall", "facts"]:
+    need(v.get(p, "").startswith("doc false pages 0 "), "%s: a document opened: %r" % (p, v.get(p)))
+    need(4000 * S <= num(p, r"elapsed-ms (\d+)") < 30000 * S, "%s: elapsed: %r" % (p, v.get(p)))
+    need("stall.pdf: cannot open: the document took too long (no answer within %d s" % (4 * S) in v.get(p + "-status", ""),
+         "%s: status: %r" % (p, v.get(p + "-status")))
+    need(v.get(p + "-area", "").startswith("stall.pdf could not be opened. |  | The document took too long"),
+         "%s: page area: %r" % (p, v.get(p + "-area")))
+    need(v.get(p + "-title") == "LeanPDF", "%s: title: %r" % (p, v.get(p + "-title")))
+need(num("stall", r"timeouts (\d+)") == 1 and num("facts", r"timeouts (\d+)") == 2, "timeouts: %r %r" % (v.get("stall"), v.get("facts")))
+for p in opened:
+    need(re.match(r"doc true pages [1-9]\d* image \d+x\d+ ", v.get(p, "")), "%s: %r" % (p, v.get(p)))
+    need("rendered in" in v.get(p + "-status", "") and v.get(p + "-area", "") == "",
+         "%s: status: %r" % (p, v.get(p + "-status")))
+need(re.search(r" outline [1-9]\d* sidebar true .* font-warning false ", v.get("next", "")), "next: outline: %r" % v.get("next"))
+need(" font-warning true " in v.get("b", ""), "b: no font warning: %r" % v.get("b"))
+need(num("next", r"spawns (\d+)") > num("facts", r"spawns (\d+)"), "next: no fresh worker: %r" % v.get("next"))
+need(re.search(r"^doc true .* outline [1-9]\d* sidebar true ", v.get("again", "")), "again: %r" % v.get("again"))
+need(v.get("again-status") == "the save\x27s words; and a note", "again: status: %r" % v.get("again-status"))
+need(v.get("again-view") == "page 2 panel outline", "again: view: %r" % v.get("again-view"))
+need(re.match(r"[12] ", v.get("att-asked", "")), "att: nothing asked: %r" % v.get("att-asked"))
+need(re.match(r"10 KB \| saved attachment data.bin \(10240 bytes\) to saved.bin", v.get("att-got", "")), "att: %r" % v.get("att-got"))
+need(v.get("a", "").startswith("opening true doc false "), "a: not stalled: %r" % v.get("a"))
+need(num("b", r"elapsed-ms (\d+)") < 2000 * S, "b waited for a: %r" % v.get("b"))
+need(num("b", r"timeouts (\d+)") == 2, "b: a ran into its deadline: %r" % v.get("b"))
+need(v.get("closed", "").startswith("doc false pages 0 ") and v.get("closed-status", "").startswith("No file.")
+     and v.get("closed-area") == "", "closed: %r %r" % (v.get("closed"), v.get("closed-status")))
+need("garbage.pdf could not be opened. This file is damaged or is not a PDF file" in v.get("bad-status", ""),
+     "bad: %r" % v.get("bad-status"))
+need("done" in lines, "the run did not finish")
+for e in errs: print("FAIL: opening: " + e, file=sys.stderr)
+sys.exit(1 if errs else 0)
+' "$O/opening.txt" || fail=1
+
+case_begin "29.9 no worker"
+# 29.9. Without a worker (LEANPDF_VIEWER_SMOKE_MODE=fallback, `Viewer.Smoke.smokeFallback`; ledger,
+#     Phase 29, P0 (a)). As released: LEANPDF_VIEWER_WORKER=0 changes nothing but a note in the
+#     status line, and without a worker executable (LEANPDF_VIEWER_WORKER_EXE names a missing one)
+#     nothing opens and the window says why; so with a worker that cannot confine itself (a
+#     stand-in that ends with that exit code). With the operations `viewer-dev` passes
+#     (LEANPDF_VIEWER_TEST_FALLBACK=1): the pages, the text and the outline come from this process
+#     both times, and the status line says so.
+printf '#!/bin/sh\nexit 4\n' > "$work/unconfined"; chmod +x "$work/unconfined"
+for variant in release-off release-missing release-unconfined dev-off dev-missing; do
+  d="$work/out-fallback-$variant"; rm -rf "$d"
+  ( case "$variant" in dev-*) export LEANPDF_VIEWER_TEST_FALLBACK=1;; esac
+    case "$variant" in
+      *-off) export LEANPDF_VIEWER_WORKER=0;;
+      *-missing) export LEANPDF_VIEWER_WORKER_EXE="$work/no-such-worker";;
+      *-unconfined) export LEANPDF_VIEWER_WORKER_EXE="$work/unconfined";;
+    esac
+    LEANPDF_VIEWER_SMOKE_MODE=fallback run_viewer "$d" "$work/nav.pdf" ) \
+    || { echo "FAIL: no worker: the $variant run failed" >&2; fail=1; }
+done
+python3 -I -c '
+import re, sys
+errs = []
+def get(variant):
+    try: ls = open("%s/out-fallback-%s/fallback.txt" % (sys.argv[1], variant), encoding="utf-8").read().splitlines()
+    except OSError: errs.append("%s: no fallback.txt" % variant); return {}
+    return dict(l.split(": ", 1) for l in ls if ": " in l)
+missing = "no document worker at %s/no-such-worker" % sys.argv[1]
+drawn = r"doc true worker false parsed true pages 3 image \d+x\d+ worker-renders 0$"
+want = {  # state, read, status (text in it), page area (start)
+  "release-off": (r"doc true worker true parsed false pages 3 image \d+x\d+ worker-renders [1-9]", True,
+                  "; LEANPDF_VIEWER_WORKER=0 ignored (it works only in viewer-dev)", ""),
+  "release-missing": (r"doc false worker false parsed false pages 0 none worker-renders 0$", False,
+                      "nav.pdf: cannot open: " + missing,
+                      "nav.pdf could not be opened. |  | LeanPDF opens documents only in its document worker, and there is " + missing),
+  "release-unconfined": (r"doc false worker true parsed false pages 0 none worker-renders 0$", False,
+                         "nav.pdf: cannot open: the document worker stopped: it could not confine itself (exit 4)",
+                         "nav.pdf could not be opened. |  | The document worker stopped: it could not confine itself (exit 4)"),
+  "dev-off": (drawn, True, "; development build: pages render in this process (LEANPDF_VIEWER_WORKER=0)", ""),
+  "dev-missing": (drawn, True, "; " + missing + " (development build: pages render in this process)", ""),
+}
+for k, (state, read, status, area) in want.items():
+    v = get(k)
+    print("no worker: %s: %s | %s | %s" % (k, v.get("state"), v.get("read"), v.get("status")))
+    if not re.match(state, v.get("state", "")): errs.append("%s: state %r" % (k, v.get("state")))
+    if bool(re.match(r"text ok links [1-9]\d* outline [1-9]", v.get("read", ""))) != read:
+        errs.append("%s: read %r" % (k, v.get("read")))
+    if status not in v.get("status", ""): errs.append("%s: status %r" % (k, v.get("status")))
+    if not v.get("area", "").startswith(area) or (area == "" and v.get("area", "") != ""):
+        errs.append("%s: page area %r" % (k, v.get("area")))
+for e in errs: print("FAIL: no worker: " + e, file=sys.stderr)
+sys.exit(1 if errs else 0)
+' "$work" || fail=1
+# The real `viewer-dev` starts without a worker and keeps running, as the shipped viewer does in case
+# 17.4a. It has no background mode, so on macOS only a foreground run does this.
+viewer_dev="$repo/.lake/build/bin/viewer-dev"
+if [ ! -x "$viewer_dev" ]; then
+  skip_case "29.9 viewer-dev" "viewer-dev not built (lake build viewer-dev)"
+elif [ "$LEANPDF_SMOKE_BG" = 1 ]; then
+  skip_case "29.9 viewer-dev" "background mode: viewer-dev would show its window; LEANPDF_SMOKE_FOREGROUND=1 runs it"
+else
+  rc=0
+  "${wrap[@]}" timeout 6 env LEANPDF_VIEWER_WORKER=0 "$viewer_dev" "$work/two.pdf" >/dev/null 2>&1 || rc=$?
+  echo "no worker: viewer-dev with LEANPDF_VIEWER_WORKER=0: exit $rc"
+  [ "$rc" = 124 ] || { echo "FAIL: no worker: viewer-dev did not keep running (exit $rc)" >&2; fail=1; }
+fi
+
+case_begin "29.10 saving"
+# 29.10. Saves and previews through the document worker (LEANPDF_VIEWER_SMOKE_MODE=saving,
+#     `Viewer.Smoke.smokeSaving`, deadline LEANPDF_WORKER_DEADLINE_MS=3000): a save and its reopen;
+#     a preview of a changed saved mark, one that stalls while text and links are still answered;
+#     `saveBuild` and `strictCheck` stalled: every command that could lose a mark waits with a word,
+#     the page still turns, and at the deadline the save ends with a message, the file and the marks
+#     as they were; a refused save; Save As… with a stroke being drawn; an encrypted file; the
+#     viewer has parsed nothing in any of it. Then (=saving-deaf) a checking worker that never reads
+#     what it is sent, with a file larger than a pipe holds: the same ending at the deadline. Each
+#     check writes `ok NAME` or `FAIL NAME: DETAIL`. The files that must stay are compared here too.
+S="$work/out-saving"; D="$work/out-deaf"; mkdir -p "$S" "$D"
+python3 -I -c '
+import sys
+def pdf(path, pad=0, extra=None):
+    font = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    objs = [b"<< /Type /Catalog /Pages 2 0 R%s >>" % (b" /Perms << /DocMDP 9 0 R >>" if extra else b""),
+            b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>"]
+    for i, t in enumerate([b"Hello safe world", b"The second page"]):
+        c = b"BT /F1 18 Tf 72 700 Td (%s) Tj ET\n" % t
+        objs += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+                 b"/Resources << /Font << /F1 7 0 R >> >> >>" % (4 + 2 * i),
+                 b"<< /Length %d >>\nstream\n" % len(c) + c + b"endstream"]
+    objs += [font, b"<< /Length %d >>\nstream\n" % pad + b"x" * pad + b"\nendstream"]
+    if extra: objs.append(extra)
+    out, offs = bytearray(b"%PDF-1.7\n"), []
+    for i, body in enumerate(objs, start=1):
+        offs.append(len(out)); out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+    open(path, "wb").write(out)
+s, d = sys.argv[1:]
+pdf(s + "/doc.pdf"); pdf(s + "/other.pdf")
+pdf(s + "/cert.pdf", extra=b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached "
+    b"/Reference [<< /Type /SigRef /TransformMethod /DocMDP "
+    b"/TransformParams << /Type /TransformParams /P 1 /V /1.2 >> >>] >>")
+pdf(d + "/doc.pdf", pad=8 << 20)
+' "$S" "$D"
+cp SRC/TEST/adversarial/encrypted/rc4-128.pdf "$S/enc.pdf"
+cp "$S/cert.pdf" "$work/saving-cert.pdf"; cp "$S/other.pdf" "$work/saving-other.pdf"
+cp "$D/doc.pdf" "$work/saving-deaf.pdf"
+# The checking worker is the one started without substitute fonts.
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = --no-subst ] && exec /bin/sleep 60; done\nexec /usr/bin/env -i "%s" "$@"\n' \
+  "$repo/.lake/build/bin/worker" > "$work/deaf-worker"
+chmod +x "$work/deaf-worker"
+# Once before the clock runs: macOS asks Apple about a new script at its first launch, usually in 0.2 s;
+# when no answer comes it waits 3 s, the deadline below (twice on 2026-12-24). With empty input the
+# worker ends at once.
+timeout 60 "$work/deaf-worker" < /dev/null > /dev/null 2>&1 || true
+LEANPDF_VIEWER_SMOKE_MODE=saving LEANPDF_WORKER_DEADLINE_MS=$((3000 * tscale)) viewer_timeout=120 \
+  run_viewer "$S" "$S/doc.pdf" || { echo "FAIL: saving run failed" >&2; fail=1; }
+LEANPDF_VIEWER_SMOKE_MODE=saving-deaf LEANPDF_WORKER_DEADLINE_MS=$((3000 * tscale)) \
+  LEANPDF_VIEWER_WORKER_EXE="$work/deaf-worker" run_viewer "$D" "$D/doc.pdf" \
+  || { echo "FAIL: saving-deaf run failed" >&2; fail=1; }
+for r in "$S" "$D"; do
+  touch "$r/saving.txt"
+  echo "$(basename "$r"): $(grep -c '^ok ' "$r/saving.txt" || true) checks passed"
+  if grep -vE '^(ok .*|done)$' "$r/saving.txt" >&2; then echo "FAIL: 29.10 saving" >&2; fail=1; fi
+  [ "$(tail -n 1 "$r/saving.txt")" = done ] || { echo "FAIL: $r: the run did not reach its end" >&2; fail=1; }
+done
+cmp "$S/cert.pdf" "$work/saving-cert.pdf" && cmp "$S/other.pdf" "$work/saving-other.pdf" \
+  && cmp "$D/doc.pdf" "$work/saving-deaf.pdf" || { echo "FAIL: 29.10: a refused save changed a file" >&2; fail=1; }
+
+case_begin "29.12c worker starts"
+# 29.12c. A worker that is killed before its first answer is replaced, twice at most, before it is sent
+#     any document (LEANPDF_VIEWER_SMOKE_MODE=starts, `Viewer.Smoke.smokeStarts`: 30 workers tried
+#     once each, then 30 started as the viewer does). On macOS Tcl's fork handler rarely gets a worker
+#     killed; here stand-ins do it: one that kills itself in two of three starts, and one that exits
+#     with 4, as a worker that cannot confine itself, which must not be tried again. By hand:
+#     =starts-long, 2,000 each.
+D="$work/out-starts"; mkdir -p "$D"
+printf '#!/bin/sh\necho x >> "%s"\nn=$(/usr/bin/wc -l < "%s")\n[ $((n %% 3)) = 0 ] || kill -9 $$\nexec /usr/bin/env -i "%s" "$@"\n' \
+  "$D/count" "$D/count" "$repo/.lake/build/bin/worker" > "$D/dying-worker"
+printf '#!/bin/sh\necho x >> "%s"\nexit 4\n' "$D/count4" > "$D/refusing-worker"
+chmod +x "$D/dying-worker" "$D/refusing-worker"
+starts_run() { # starts_run NAME WORKER ONE-TRY-LOST VIEWER-LOST
+  mkdir -p "$D/$1"
+  LEANPDF_VIEWER_SMOKE_MODE=starts LEANPDF_VIEWER_WORKER_EXE="$2" run_viewer "$D/$1" "$work/two.pdf" \
+    || { echo "FAIL: 29.12c: the run $1 failed" >&2; fail=1; }
+  sed "s/^/starts $1: /" "$D/$1/starts.txt"
+  grep -q "^one try: 30 started, $3 without an answer" "$D/$1/starts.txt" \
+    && grep -q "^as the viewer: 30 started, $4 without an answer" "$D/$1/starts.txt" \
+    || { echo "FAIL: 29.12c $1: expected $3 and $4 workers without an answer" >&2; fail=1; }
+}
+starts_run dying "$D/dying-worker" 20 0
+starts_run refusing "$D/refusing-worker" 30 30
+[ "$(wc -l < "$D/count4" | tr -d ' ')" -le 62 ] \
+  || { echo "FAIL: 29.12c: a worker that refuses to run was started again" >&2; fail=1; }
+
+case_begin "29.11 full page"
+# 29.11. A page with 4,090 annotations of another program (LEANPDF_VIEWER_SMOKE_MODE=full,
+#     `Viewer.Smoke.smokeFull`): six marks are made, among them two highlights on one word with a
+#     comment (29.8d) and a note at the page's corner; every kind of seventh mark and an import are
+#     refused with a word; the save works; the first of the two highlights is deleted and the comment
+#     stays. Each check writes `ok NAME` or `FAIL NAME: DETAIL`.
+F="$work/out-full"; mkdir -p "$F"
+python3 -I -c '
+import sys
+n = 4090
+objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>"]
+for i, t in enumerate([b"Hello safe world", b"The second page"]):
+    c = b"BT /F1 18 Tf 72 700 Td (%s) Tj ET\n" % t
+    a = b"" if i else b" /Annots [%s]" % b" ".join(b"%d 0 R" % (8 + k) for k in range(n))
+    objs += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+             b"/Resources << /Font << /F1 7 0 R >> >>%s >>" % (4 + 2 * i, a),
+             b"<< /Length %d >>\nstream\n" % len(c) + c + b"endstream"]
+objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+objs += [b"<< /Type /Annot /Subtype /Square /Rect [%d 20 %d 25] /NM (other-%d) >>"
+         % (k % 500, k % 500 + 5, k) for k in range(n)]
+out, offs = bytearray(b"%PDF-1.7\n"), []
+for i, body in enumerate(objs, start=1):
+    offs.append(len(out)); out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+x = len(out)
+out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+open(sys.argv[1] + "/full.pdf", "wb").write(out)
+open(sys.argv[1] + "/more.xfdf", "w").write(
+    "<xfdf><annots><text page=\"1\" rect=\"300,300,314,314\"><contents>fits</contents></text>"
+    "<text page=\"0\" rect=\"300,300,314,314\"><contents>does not</contents></text></annots></xfdf>")
+' "$F"
+cp "$F/full.pdf" "$work/full-orig.pdf"
+LEANPDF_VIEWER_SMOKE_MODE=full viewer_timeout=120 run_viewer "$F" "$F/full.pdf" \
+  || { echo "FAIL: full page run failed" >&2; fail=1; }
+touch "$F/full.txt"
+echo "full page: $(grep -c '^ok ' "$F/full.txt" || true) checks passed"
+if grep -vE '^(ok .*|done)$' "$F/full.txt" >&2; then echo "FAIL: 29.11 full page" >&2; fail=1; fi
+[ "$(tail -n 1 "$F/full.txt")" = done ] || { echo "FAIL: full page: the run did not reach its end" >&2; fail=1; }
+cmp_prefix "$work/full-orig.pdf" "$F/full.pdf" || { echo "FAIL: 29.11: the original is not a prefix" >&2; fail=1; }
+if command -v qpdf >/dev/null 2>&1; then
+  qpdf --check "$F/full.pdf" >/dev/null || { echo "FAIL: 29.11: qpdf --check" >&2; fail=1; }
 fi
 
 case_begin "16.12 deepzoom"
@@ -3484,6 +3826,55 @@ else
   echo "viewer-smoke: deepzoom: no corpus paper ($dzpaper); the fixture only"
 fi
 
+case_begin "29.6 stopped"
+# 29.6. A page or tile whose render work allowance is spent (LEANPDF_VIEWER_SMOKE_MODE=stopped,
+#     `Viewer.Smoke.smokeStopped`, on `viewer-smoke-pdf.py --stopped`; no test hook: the file
+#     itself needs more work than allowed): the status line says "page drawn partly: render work
+#     limit reached" and a note says it on the page; at 800 % the note is on every stopped tile
+#     beside complete ones without it, the status follows the view, and going back renders
+#     nothing again.
+python3 -I "$here/viewer-smoke-pdf.py" --stopped "$work/stopped.pdf"
+mkdir -p "$work/out-stopped"
+LEANPDF_VIEWER_VIEW= LEANPDF_VIEWER_SMOKE_MODE=stopped run_viewer "$work/out-stopped" "$work/stopped.pdf" \
+  || { echo "FAIL: stopped: run failed" >&2; fail=1; }
+python3 -I -c '
+import sys
+try: lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+except OSError: print("FAIL: stopped: no stopped.txt", file=sys.stderr); sys.exit(1)
+v = dict(l.split(": ", 1) for l in lines if ": " in l)
+errs = []
+def need(c, m):
+    if not c: errs.append(m)
+def n(k):
+    try: return int(v.get(k, "-1"))
+    except ValueError: return -1
+text = "page drawn partly: render work limit reached"
+if "error" in v: errs.append("smoke step failed: %s" % v["error"])
+need("done" in lines, "the run did not finish")
+def says(tag, yes):
+    s = v.get(tag + "-status", "")
+    need(s != "" and (text in s) == yes, "%s: status %r" % (tag, s))
+    need("cannot render" not in s, "%s: an error in the status %r" % (tag, s))
+for tag in ("p1", "back"):
+    says(tag, True)
+    need(v.get(tag + "-tiled") == "false" and v.get(tag + "-page-note") == text, "%s: note on the page: %r" % (tag, v.get(tag + "-page-note")))
+says("p2", False)
+need(v.get("p2-page-note", "") == "", "p2: a note on a complete page: %r" % v.get("p2-page-note"))
+need(n("p2-renders") == n("p1-renders") == n("back-renders") > 0, "page 1 was rendered again: %s, %s, %s" % (v.get("p1-renders"), v.get("p2-renders"), v.get("back-renders")))
+for tag in ("top", "again"):
+    says(tag, True)
+    need(v.get(tag + "-tiled") == "true" and n(tag + "-tiles-err") == 0, "%s: tiled %s, errors %s" % (tag, v.get(tag + "-tiled"), v.get(tag + "-tiles-err")))
+    need(0 < n(tag + "-partial") < n(tag + "-tiles"), "%s: %s of %s tiles drawn partly" % (tag, v.get(tag + "-partial"), v.get(tag + "-tiles")))
+    need(n(tag + "-noted") == n(tag + "-partial"), "%s: %s of %s stopped tiles carry the note" % (tag, v.get(tag + "-noted"), v.get(tag + "-partial")))
+says("away", False)
+need(v.get("away-tiled") == "true" and n("away-tiles") > 0 and n("away-partial") == 0, "away: %s tiles, %s partly" % (v.get("away-tiles"), v.get("away-partial")))
+need(n("again-renders") == n("top-renders"), "a stopped tile was rendered again: %s then %s" % (v.get("top-renders"), v.get("again-renders")))
+print("stopped: page 1: %s" % v.get("p1-status"))
+print("stopped: 800 %%: %s; %s of %s tiles in view drawn partly" % (v.get("top-status"), v.get("top-partial"), v.get("top-tiles")))
+for e in errs: print("FAIL: stopped: %s" % e, file=sys.stderr)
+sys.exit(1 if errs else 0)
+' "$work/out-stopped/stopped.txt" || fail=1
+
 case_begin "17.4a shipped viewer"
 # 17.4a. The test hooks are only in `viewer-test`: the shipped `viewer` binary contains none of
 #     the test-only variable names (control: `viewer-test` contains the first), its usage text
@@ -3493,7 +3884,7 @@ case_begin "17.4a shipped viewer"
 #     shim's options through `leanpdf_tk_test_options`; the shim reads no environment).
 for v in LEANPDF_VIEWER_SMOKE LEANPDF_VIEWER_DRIVE LEANPDF_VIEWER_SHOT LEANPDF_VIEWER_PLATFORM \
     LEANPDF_WORKER_DEADLINE_MS LEANPDF_SMOKE_FOREGROUND LEANPDF_SMOKE_TRACE_ACTIVATION \
-    LEANPDF_SMOKE_OPENER opener-fails; do
+    LEANPDF_SMOKE_OPENER LEANPDF_VIEWER_TEST_FALLBACK LEANPDF_VIEWER_WORKER_EXE opener-fails; do
   n="$(LC_ALL=C grep -a -c "$v" "$shipped" || true)"
   echo "shipped viewer: $v: $n"
   [ "$n" = 0 ] || { echo "FAIL: the shipped viewer contains $v" >&2; fail=1; }
@@ -3505,14 +3896,19 @@ if "$shipped" --help | grep -q LEANPDF_VIEWER_SMOKE; then
 fi
 "$viewer" --help | grep -q LEANPDF_VIEWER_SMOKE \
   || { echo "FAIL: viewer-test's usage does not name LEANPDF_VIEWER_SMOKE" >&2; fail=1; }
-mkdir -p "$work/out-shipped"
-rc=0
-"${wrap[@]}" timeout 6 env LEANPDF_VIEWER_SMOKE="$work/out-shipped" LEANPDF_VIEWER_SMOKE_MODE=text \
-  LEANPDF_VIEWER_DRIVE=1 LEANPDF_VIEWER_PLATFORM=aqua "$shipped" "$work/two.pdf" \
-  >/dev/null 2>&1 || rc=$?
-echo "shipped viewer under LEANPDF_VIEWER_SMOKE: exit $rc, files: $(ls -A "$work/out-shipped" | wc -l | tr -d ' ')"
-[ "$rc" = 124 ] || { echo "FAIL: the shipped viewer did not keep running under LEANPDF_VIEWER_SMOKE (exit $rc)" >&2; fail=1; }
-[ -z "$(ls -A "$work/out-shipped")" ] || { echo "FAIL: the shipped viewer wrote smoke files" >&2; fail=1; }
+# The shipped viewer has no background mode: on macOS its window would come up on the user's screen.
+if [ "$LEANPDF_SMOKE_BG" = 1 ]; then
+  skip_case "17.4a shipped viewer, the run" "background mode: the shipped viewer would show its window; LEANPDF_SMOKE_FOREGROUND=1 runs it"
+else
+  mkdir -p "$work/out-shipped"
+  rc=0
+  "${wrap[@]}" timeout 6 env LEANPDF_VIEWER_SMOKE="$work/out-shipped" LEANPDF_VIEWER_SMOKE_MODE=text \
+    LEANPDF_VIEWER_DRIVE=1 LEANPDF_VIEWER_PLATFORM=aqua "$shipped" "$work/two.pdf" \
+    >/dev/null 2>&1 || rc=$?
+  echo "shipped viewer under LEANPDF_VIEWER_SMOKE: exit $rc, files: $(ls -A "$work/out-shipped" | wc -l | tr -d ' ')"
+  [ "$rc" = 124 ] || { echo "FAIL: the shipped viewer did not keep running under LEANPDF_VIEWER_SMOKE (exit $rc)" >&2; fail=1; }
+  [ -z "$(ls -A "$work/out-shipped")" ] || { echo "FAIL: the shipped viewer wrote smoke files" >&2; fail=1; }
+fi
 
 case_begin "17.8 files touched"
 # 17.8. The files-touched panel (LEANPDF_VIEWER_SMOKE_MODE=files, `Viewer.Smoke.smokeFiles`;
@@ -3606,7 +4002,7 @@ else
   # The viewer writes one line COUNT|FILE|STATUS every 100 ms into `seen`. `expect WHAT PATTERN`
   # waits (at most 20 s) until that line matches the extended regular expression.
   LEANPDF_VIEWER_VIEW=single LEANPDF_VIEWER_SMOKE="$drop_out" LEANPDF_VIEWER_SMOKE_MODE=drop \
-    timeout 240 "${wrap[@]}" bash -c '
+    timeout "$((240 * tscale))" "${wrap[@]}" bash -c '
       "$1" "$2/doc.pdf" & v=$!
       for _ in $(seq 1200); do [ -e "$2/up" ] && break; kill -0 $v 2>/dev/null || break; sleep 0.1; done
       src="$3/xdnd-source.py"

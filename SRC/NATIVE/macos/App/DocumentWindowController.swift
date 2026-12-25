@@ -7,7 +7,8 @@
 // sidebar's panels, the page mode's panel, native full screen with the identity line (task
 // 11.3d2, SidebarViewController, FullScreen.swift); Save, Save As…, XFDF import / export, the
 // unsaved-marks question on close and on opening another file, the reopen after Save keeping
-// the view (task 11.3e2, SaveController); files dropped on the window (task 28.13, FileDrop.swift).
+// the view (task 11.3e2, SaveController); files dropped on the window (task 28.13, FileDrop.swift);
+// opening in the background, and what waits for a save or an open (task 29.12b).
 // Plan.md §6 Phase 11; SRC/DOC/macos-design.md §2 (window with full-size content view, unified
 // toolbar, title = document name with proxy icon; NSSplitViewController sidebar) and §3
 // decision 1 (enabled rules from the exported Menu.Ctx table).
@@ -46,6 +47,34 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// Notes an opened file as recent (the self-test and the smoke session replace it: their files
     /// are not the user's).
     var noteRecent: (URL) -> Void = { NSDocumentController.shared.noteNewRecentDocumentURL($0) }
+    /// Shows why a file could not be opened: its title and the reason (the tests, which show no
+    /// sheet, replace it).
+    lazy var showOpenError: (String, String) -> Void = { [weak self] title, detail in
+        Sheets.error(title, detail: detail, on: self?.window)
+    }
+
+    /// An open that runs (task 29.12b), until its document is shown, it fails or it is given up.
+    private final class PendingOpen {
+        let url: URL
+        /// The view to keep: the reopen after a save.
+        let keep: KeptView?
+        let started = Core.nowMs()
+        /// Runs once with whether the document is shown.
+        let done: @MainActor (Bool) -> Void
+        var id: leanpdf_request_id = 0
+        /// The outcome, when it came while a question about the shown document was up.
+        var arrived: Result<Document, Document.OpenError>?
+
+        init(_ url: URL, keep: KeptView?, done: @escaping @MainActor (Bool) -> Void) {
+            self.url = url
+            self.keep = keep
+            self.done = done
+        }
+    }
+    private var pending: PendingOpen?
+    /// The file being opened (nil: none).
+    var opening: URL? { pending?.url }
+
     /// The editor of the window's text fields: a file dropped on one opens, no path is typed.
     private lazy var fieldText: FileDropTextView = {
         let t = FileDropTextView(frame: .zero)
@@ -117,14 +146,14 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     /// Opens `url` in this window after the unsaved-marks question (Viewer.openDialog:
     /// confirmDiscard "opening another file"); errors from the C API appear as a sheet. `loaded`
-    /// runs once the file is open (not when the user cancelled or it could not be opened).
+    /// runs once the file is open (not when the user cancelled or it could not be opened). Refused
+    /// while a save runs.
     func open(_ url: URL, loaded: (@MainActor () -> Void)? = nil) {
+        if pages.refusesUse() { return }
         settleEdits()
         saver.confirmDiscard("opening another file") { [weak self] go in
             guard go, let self else { return }
-            let before = self.pdf
-            self.load(url)
-            if self.pdf !== before { loaded?() }
+            self.load(url) { if $0 { loaded?() } }
         }
     }
 
@@ -132,6 +161,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// closed as by a click away, so that what was typed is a mark and the unsaved-marks question
     /// counts it.
     func settleEdits() {
+        pages.marks.endGesture()
         pages.marks.commitFreeText()
         pages.marks.noteCloseWithoutSave(.away, shown: pages.marks.noteEditor.text)
     }
@@ -140,6 +170,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// committed and a note being edited is saved as by its Save button, so that what was typed is
     /// written. A note that is only shown stays as it is.
     func storeEdits() {
+        pages.marks.endGesture()
         pages.marks.commitFreeText()
         if pages.marks.noteEditing { pages.marks.noteEvent(Int32(LEANPDF_NOTE_EV_SAVE_BUTTON)) }
     }
@@ -173,27 +204,70 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? { fieldText }
 
     /// Opens `url` once the unsaved-marks question was answered already (File → Open…).
-    func openConfirmed(_ url: URL) { load(url) }
+    func openConfirmed(_ url: URL) { if !pages.refusesUse() { load(url) } }
 
     /// The reopen after Save (task 11.3e2; Viewer.afterWrite): the written file, keeping the
-    /// view mode, zoom, rotation, page, sidebar and layers (9.r8).
-    func reopenAfterSave(_ url: URL, keep: KeptView?) -> Bool {
-        load(url, keep: keep)
-        return pdf?.url.standardizedFileURL == url.standardizedFileURL
+    /// view mode, zoom, rotation, page, sidebar and layers (9.r8) as they are when it is there.
+    func reopenAfterSave(_ url: URL, keep: KeptView?, done: @escaping @MainActor (Bool) -> Void) {
+        load(url, keep: keep, done: done)
     }
 
-    /// Loads `url` into this window (no question); `keep`: the reopen after Save.
-    private func load(_ url: URL, keep: KeptView? = nil) {
-        let t0 = Core.nowMs()
-        let doc: Document
-        do {
-            doc = try Document(url: url)
-        } catch {
-            Sheets.error("“\(url.lastPathComponent)” could not be opened.", detail: error.message, on: window)
+    /// Gives up the open that runs, if any: its worker is stopped and its document, should it be there
+    /// already, is dropped. Never waits.
+    func dropOpening() {
+        guard let p = pending else { return }
+        pending = nil
+        pages.opening = nil
+        leanpdf_open_cancel(p.id)
+        updateChrome()
+        p.done(false)
+    }
+
+    /// The questions about the shown document are over: a document that arrived meanwhile is shown.
+    func questionsOver() {
+        if let p = pending, let r = p.arrived { arrived(p, r) }
+    }
+
+    /// Loads `url` into this window (no question); `keep`: the reopen after Save. In the background
+    /// (task 29.12b): until the document is there the window goes on with the one it shows, whose marks
+    /// cannot be changed any more (PageViewController.opening), and after 0.1 s it says `opening
+    /// NAME...`. An open that still runs is given up for this one. `done` gets whether `url` is shown.
+    private func load(_ url: URL, keep: KeptView? = nil, done: @escaping @MainActor (Bool) -> Void = { _ in }) {
+        dropOpening()
+        let p = PendingOpen(url, keep: keep, done: done)
+        pending = p
+        if pages.saving == nil { pages.opening = "opening \(FileDrop.shown(url))" }
+        p.id = Document.open(url) { [weak self] result in
+            if let self, let result { self.arrived(p, result) }
+        }
+    }
+
+    /// The outcome of the open `p`. While a question about the shown document is up it waits: the
+    /// answer (Save) is about that document. Nothing when `p` was given up.
+    private func arrived(_ p: PendingOpen, _ result: Result<Document, Document.OpenError>) {
+        guard pending === p else { return }
+        if saver.asking, pages.saving == nil { // (else it is the reopen after the save that was asked for)
+            p.arrived = result
             return
         }
-        NSLog("LeanPDF: opened %@ (%d pages) in %.1f ms", url.lastPathComponent, doc.pageCount,
-              Core.nowMs() - t0)
+        pending = nil
+        pages.opening = nil
+        switch result {
+        case .success(let doc):
+            NSLog("LeanPDF: opened %@ (%d pages) in %.1f ms", p.url.lastPathComponent, doc.pageCount,
+                  Core.nowMs() - p.started)
+            show(doc, keep: p.keep.map { pages.keptView ?? $0 })
+            p.done(true)
+        case .failure(let e):
+            updateChrome()
+            showOpenError("“\(p.url.lastPathComponent)” could not be opened.", e.message)
+            p.done(false)
+        }
+    }
+
+    /// Shows the opened document `doc` in this window; `keep`: the reopen after Save.
+    private func show(_ doc: Document, keep: KeptView?) {
+        let url = doc.url
         // The reopen after a save keeps the layers' state (Tk 9.r11b).
         if keep != nil { doc.layers = pdf?.layers }
         pdf = doc
@@ -219,7 +293,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// the external-link sheet attaches to this window.
     private func wireText() {
         chromeToolbar?.onSearch = { [weak self] text, forward in
-            guard let self, self.pdf != nil else { return }
+            guard let self, self.pdf != nil, !self.pages.refusesUse() else { return }
             self.pages.text.find.step(raw: text, forward: forward)
         }
         chromeToolbar?.onSearchCancel = { [weak self] in
@@ -265,15 +339,15 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     /// An entry of the highlight-colour submenu: `highlight COLOR` (Viewer.highlight).
     @objc func chooseHighlightColor(_ sender: Any?) {
-        guard pdf != nil, let tag = (sender as? NSMenuItem)?.tag, (0..<5).contains(tag) else { return }
+        guard pdf != nil, let tag = (sender as? NSMenuItem)?.tag, (0..<5).contains(tag), !pages.refusesUse() else { return }
         pages.marks.highlight(Int32(tag))
         updateChrome()
     }
 
     /// A tool button of the toolbar (Viewer.tool).
     @objc func performLeanPdfTool(_ sender: Any?) {
-        guard pdf != nil, let tag = (sender as? NSToolbarItem)?.tag ?? (sender as? NSMenuItem)?.tag, tag >= 0
-        else { return }
+        guard pdf != nil, let tag = (sender as? NSToolbarItem)?.tag ?? (sender as? NSMenuItem)?.tag, tag >= 0,
+              !pages.refusesUse() else { return }
         pages.marks.tool(Int32(tag))
         updateChrome()
     }
@@ -385,7 +459,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         } else {
             chromeToolbar?.setPage(entry: "", of: "", force: true)
         }
-        window?.subtitle = Self.subtitle(pdf: pdf, pages: pages)
+        window?.subtitle = pages.saving == nil && pages.opening != nil ? pages.activity ?? Self.subtitle(pdf: pdf, pages: pages)
+            : Self.subtitle(pdf: pdf, pages: pages)
         chromeToolbar?.setZoom(pages.canvas.zoomChoice)
         chromeToolbar?.setViewChoice(pages.canvas.modes.choice)
         sidebar.isShown = !(sidebarItem?.isCollapsed ?? true)
@@ -445,6 +520,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
             if cmd == Commands.id(LEANPDF_CMD_REDO) { ed.undoManager?.redo(); return true }
         }
         guard isEnabled(cmd) else { return false }
+        // During a save only looking at the document goes on (task 29.12b, Viewer.handleBusy).
+        if !Commands.onlyLook.contains(cmd), pages.refusesUse() { return true }
         guard pdf != nil else {
             AppDelegate.shared?.perform(cmd)
             return true
@@ -459,17 +536,10 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
                 chromeToolbar?.focusPageField(in: window)
             case Commands.id(LEANPDF_CMD_FIND):
                 chromeToolbar?.focusSearch(in: window)
-            case Commands.id(LEANPDF_CMD_SAVE):
-                storeEdits() // the reopen after it would drop the text (28.c4)
-                saver.save()
-            case Commands.id(LEANPDF_CMD_SAVE_AS):
-                storeEdits()
-                saver.saveAs()
-            case Commands.id(LEANPDF_CMD_EXPORT_XFDF):
-                storeEdits()
-                saver.exportXfdf()
-            case Commands.id(LEANPDF_CMD_IMPORT_XFDF):
-                saver.importXfdf()
+            case Commands.id(LEANPDF_CMD_SAVE), Commands.id(LEANPDF_CMD_SAVE_AS), Commands.id(LEANPDF_CMD_EXPORT_XFDF),
+                 Commands.id(LEANPDF_CMD_IMPORT_XFDF):
+                if pages.refusesEdit() { break } // an open runs
+                saverCommand(cmd)
             default:
                 AppDelegate.shared?.perform(cmd)
             }
@@ -478,6 +548,23 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         }
         updateChrome()
         return true
+    }
+
+    /// Save, Save As… and XFDF.
+    private func saverCommand(_ cmd: Int) {
+        switch cmd {
+        case Commands.id(LEANPDF_CMD_SAVE):
+            storeEdits() // the reopen after it would drop the text (28.c4)
+            saver.save()
+        case Commands.id(LEANPDF_CMD_SAVE_AS):
+            storeEdits()
+            saver.saveAs()
+        case Commands.id(LEANPDF_CMD_EXPORT_XFDF):
+            storeEdits()
+            saver.exportXfdf()
+        default:
+            saver.importXfdf()
+        }
     }
 
     /// The page view's commands (navigation, view modes, zoom, rotation), shared with the
@@ -572,7 +659,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// Find next / Find previous (⌘G / ⇧⌘G, Menu.Action): the search field's text, as the Tk
     /// key bindings use the find bar's.
     @objc func performLeanPdfAction(_ sender: Any?) {
-        guard pdf != nil, let tag = (sender as? NSMenuItem)?.tag else { return }
+        guard pdf != nil, let tag = (sender as? NSMenuItem)?.tag, !pages.refusesUse() else { return }
         let forward = tag == Int(LEANPDF_ACTION_FIND_NEXT.rawValue)
         guard forward || tag == Int(LEANPDF_ACTION_FIND_PREV.rawValue) else { return }
         pages.text.find.step(raw: chromeToolbar?.searchText ?? "", forward: forward)
@@ -581,14 +668,14 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// Cut (⌘X) with the page view (no text field) taking the keys: the selected mark goes to
     /// the mark clipboard (task 11.6a; a field editor gets `cut:` first and cuts its text).
     @objc func cut(_ sender: Any?) {
-        guard pdf != nil else { return }
+        guard pdf != nil, !pages.refusesUse() else { return }
         pages.marks.cutSelected()
         updateChrome()
     }
 
     /// Paste (⌘V): the cut mark as a new mark on the current page (task 11.6a).
     @objc func paste(_ sender: Any?) {
-        guard pdf != nil else { return }
+        guard pdf != nil, !pages.refusesUse() else { return }
         pages.marks.paste()
         updateChrome()
     }
@@ -653,8 +740,10 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     }
 
     /// ⌘W, the close button, File → Close: with unsaved marks the close waits for Save / Don't
-    /// Save / Cancel (Viewer: confirmDiscard "closing"). Text being typed becomes a mark first.
+    /// Save / Cancel (Viewer: confirmDiscard "closing"). Text being typed becomes a mark first. Refused
+    /// while a save runs.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if pages.refusesUse() { return false }
         if !closeConfirmed { settleEdits() }
         if closeConfirmed || pdf == nil || !pages.marks.dirty { return true }
         saver.confirmDiscard("closing") { [weak self] go in
@@ -672,6 +761,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     func windowWillClose(_ notification: Notification) {
         closeConfirmed = false
+        dropOpening()
         identity?.sync(show: false, url: nil)
         pages.show(nil)
         sidebar.show(nil, pages: pages)
@@ -692,6 +782,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         sidebar.onStatus = { [weak self] s in self?.pages.pill.show(s) }
         sidebar.onChange = { [weak self] in self?.updateChrome() }
         sidebar.onExternalLink = { [weak self] uri in self?.pages.text.links.confirm(uri) }
+        sidebar.attachments.refuses = { [weak self] in self?.pages.refusesUse() ?? false }
         sidebar.onReveal = { [weak self] in self?.setSidebar(shown: true) }
     }
 

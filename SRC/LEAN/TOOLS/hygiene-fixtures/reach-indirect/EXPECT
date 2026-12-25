@@ -1,0 +1,8 @@
+reach ReachIndirect
+: main → ops → LeanPdf.Api.openBytes
+: main → lazy → LeanPdf.Quarantine.DCT.decode
+→ LeanPdf.Quarantine.CCITT.decode
+→ LeanPdf.Quarantine.JBIG2.decode
+→ LeanPdf.Quarantine.JPX.decode
+: fromC → LeanPdf.parseObjectAt
+: atStartImpl → LeanPdf.Api.openBytesUser

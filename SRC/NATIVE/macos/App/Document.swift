@@ -1,5 +1,5 @@
 // Document.swift — an open PDF over the C API v2 (task 11.3b; exact page geometry, 11.3c1;
-// open settings and page labels, 11.3c2).
+// open settings and page labels, 11.3c2; opened off the main thread, 29.12b).
 // Plan.md §6 Phase 11; SRC/DOC/macos-design.md §3 decision 4 (rendering through the confined
 // document worker; the GUI only reads the file through the capped read and holds the handle).
 
@@ -38,14 +38,81 @@ import LeanPdfC
         let message: String
     }
 
-    /// Opens `url` through `leanpdf_doc_open_file` (the capped read; worker path set earlier by
-    /// `Core.configureWorker`).
-    init(url: URL) throws(OpenError) {
+    #if LEANPDF_TEST_MODES
+    /// Opens `url` and waits for its worker. Test build only (task 29.12b): the app opens through
+    /// `open`, so nothing in it can wait for a worker on the main thread.
+    convenience init(url: URL) throws(OpenError) {
         var err: UnsafeMutablePointer<CChar>? = nil
-        guard let h = leanpdf_doc_open_file(url.path, nil, &err) else {
+        guard let h = Self.withOptions({ leanpdf_doc_open_file(url.path, $0, &err) }) else {
             throw OpenError(message: Core.take(err) ?? "the file could not be opened")
         }
         if let err { free(err) }
+        self.init(handle: h, url: url)
+    }
+
+    /// The stall of the documents opened from now on: the worker sleeps `ms` before each request that
+    /// `on` names (leanpdf_open_options.test_stall_on), and a request may take `deadlineMs`.
+    struct TestStall {
+        var ms: UInt32
+        var on: String
+        var deadlineMs: UInt32
+    }
+    static var testStall: TestStall?
+    #endif
+
+    /// Runs `body` with the options of an open: none (all defaults), but for the tests' stall.
+    private static func withOptions<T>(_ body: (UnsafePointer<leanpdf_open_options>?) -> T) -> T {
+        #if LEANPDF_TEST_MODES
+        if let s = testStall {
+            return s.on.withCString { on in
+                var o = leanpdf_open_options()
+                o.deadline_ms = s.deadlineMs
+                o.test_stall_ms = s.ms
+                o.test_stall_on = on
+                return body(&o)
+            }
+        }
+        #endif
+        return body(nil)
+    }
+
+    /// **Opens `url` in the background** (task 29.12b, `leanpdf_doc_open_file_async`: the capped read;
+    /// worker path set earlier by `Core.configureWorker`). `done` runs once, later, on the main thread,
+    /// with the document, the error, or nil when the open was given up. Returns the id to give it up
+    /// with (`leanpdf_open_cancel`, which never waits).
+    static func open(_ url: URL, done: @escaping @MainActor (Result<Document, OpenError>?) -> Void) -> leanpdf_request_id {
+        let ticket = OpenTicket(url: url, deliver: done)
+        let ctx = Unmanaged.passRetained(ticket).toOpaque()
+        let id = withOptions { leanpdf_doc_open_file_async(url.path, $0, DispatchQueue.main, Document.openCallback, ctx) }
+        if id == 0 {
+            Unmanaged<OpenTicket>.fromOpaque(ctx).release()
+            DispatchQueue.main.async { done(.failure(OpenError(message: "the file could not be opened"))) }
+        }
+        return id
+    }
+
+    /// The C callback of `open`: runs on the main queue (the queue passed above). It owns `doc`.
+    private static let openCallback: leanpdf_open_fn = { context, _, status, error, doc in
+        let message = error.map { String(cString: $0) }
+        let failed = status == LEANPDF_STATUS_ERROR
+        guard let context else { return }
+        let bits = UInt(bitPattern: context), docBits = UInt(bitPattern: doc)
+        MainActor.assumeIsolated {
+            guard let ctx = UnsafeMutableRawPointer(bitPattern: bits) else { return }
+            let ticket = Unmanaged<OpenTicket>.fromOpaque(ctx).takeRetainedValue()
+            if let h = OpaquePointer(bitPattern: docBits) {
+                ticket.deliver(.success(Document(handle: h, url: ticket.url)))
+            } else if failed {
+                ticket.deliver(.failure(OpenError(message: message ?? "the file could not be opened")))
+            } else {
+                ticket.deliver(nil)
+            }
+        }
+    }
+
+    /// The document of the opened handle `h`, whose reference it takes over. Everything read here comes
+    /// from the facts the worker gave at open: it does not wait.
+    private init(handle h: OpaquePointer, url: URL) {
         // Task 17.8: the Files Touched log (every way of opening a file comes through here).
         FilesTouched.record(.opened, url.path)
         handle = h
@@ -115,7 +182,18 @@ import LeanPdfC
     }
 
     deinit {
-        leanpdf_doc_release(handle)
+        Core.releaseLater(document: handle)
+    }
+}
+
+/// Who gets an opened document (retained across the C call, released once by the callback).
+@MainActor final class OpenTicket {
+    let url: URL
+    let deliver: @MainActor (Result<Document, Document.OpenError>?) -> Void
+
+    init(url: URL, deliver: @escaping @MainActor (Result<Document, Document.OpenError>?) -> Void) {
+        self.url = url
+        self.deliver = deliver
     }
 }
 

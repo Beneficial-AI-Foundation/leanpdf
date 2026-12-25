@@ -93,7 +93,8 @@ only widgets and events.** The spike's six open questions, answered:
    marks model with undo/redo, `noteAnchor`, the save plan (C7), the key/menu/enablement
    tables, XFDF) crosses the FFI as **pure functions: state in → state out + display
    data**. The UI event loop, views and gesture recognisers are native. Nothing proven is
-   reimplemented, so the proofs keep applying to the shipped behaviour.
+   reimplemented, with one exception: Swift computes the inverse of `Geom.toScreen` itself, in floating
+   point. The proofs are about the Lean functions, not about the Swift code that calls them.
 2. **Structured data crosses as flat C structs** (glyph cells, link rects, outline rows,
    menu/toolbar tables), caller-owned, freed by one `leanpdf_free_*` per type — the
    simplest shape to import into Swift. No JSON, no opaque accessor forests.
@@ -104,10 +105,10 @@ only widgets and events.** The spike's six open questions, answered:
    the C API v2 wraps `Worker.Session` — the GUI reads the file through the capped read
    (12.1) and hands bytes to a **confined worker** (seatbelt sandbox) with priorities
    (current page, neighbours, thumbnails), cancellation, a deadline kill and respawn.
-   Completion callbacks land on a caller-supplied dispatch queue. The macOS app is
-   sandboxed and stall-free from day one — the spike's in-process render path and its
-   known limitations (single thread, no cancellation, document leak) are retired rather
-   than fixed.
+   Completion callbacks land on a caller-supplied dispatch queue. So page rendering is
+   sandboxed from the start and does not stall the window — the spike's in-process render path
+   and its known limitations (single thread, no cancellation, document leak) are retired rather
+   than fixed. The app's own process is not sandboxed (*Files Touched* below).
 5. **Packaging**: `leanpdf_core.h` + `libleanpdfffi.a` stay the `leanpdf-core` C
    deliverable under `SRC/NATIVE/macos/` for now; promoting them to `include/` + an SwiftPM wrapper is
    deferred until someone outside this repo consumes them. Distribution signing/notarisation
@@ -119,8 +120,46 @@ only widgets and events.** The spike's six open questions, answered:
    test build (`SRC/NATIVE/macos/build/test/`, `-D LEANPDF_TEST_MODES`) that alone carries them, as the
    Tk `viewer` / `viewer-test`; `build.sh` fails if their names appear in the shipped binary.
 
-Save stays in the GUI process (as in Tk since 12.2c): the GUI holds the document bytes, the
-exported `Save` logic plans the incremental update, native panels and file I/O write it.
+Save is asked for, written and confirmed in the GUI process; the update is built and checked in
+document workers (task 29.12a), native panels and file I/O write it. No PDF is parsed, rendered or built
+in the app's process; the reach scan checks the Lean side of the C API, and in CI the linked app
+([safety.md](safety.md) §2.4). XFDF files are parsed there.
+
+**Nothing waits for a worker on the main thread** (task 29.12b). The app has no call that does: the
+blocking `Document(url:)` and `MarksModel(bytes:)` are compiled into the test build only.
+
+* **Opening.** `DocumentWindowController.load` starts `Document.open`
+  (`leanpdf_doc_open_file_async`) and returns. The window keeps the document it shows; after 0.1 s the
+  pill, the subtitle and, in an empty window, the page area say `opening NAME...`. A newer open, a close
+  or a quit gives the open up (`leanpdf_open_cancel`). An open that fails shows the same sheet as
+  before; a stalled one ends with `cannot open: the document took too long (…)`.
+* **Marks during an open.** The question about unsaved marks comes before the open, so a mark made after
+  it would go with the old document unasked. The marks are therefore held: every edit, Save and XFDF
+  answer `opening NAME: please wait until it has finished`. Paging, zoom, search, selecting and copying
+  go on. The store itself refuses (`MarksModel.held`), so no path of the window can be forgotten. When
+  the open fails, the old document and its marks can be edited again.
+* **A question during an open.** While the unsaved-marks question is up (a close, a quit, a third file),
+  a document that arrives waits for the answer, since the answer is about the document shown. Save gives
+  the open up.
+* **Saving.** The workers build and check the update (`leanpdf_marks_save_build_async`); the look at the
+  disk, the write and its read-back run on a serial queue (`SaveController.queue`); the written file
+  is opened in the background and takes over the view as the user has it then. The questions, their order
+  and the texts did not change.
+* **While a save runs** (`SaveController.busy`, from the start of the build until the written file is
+  shown, the Overwrite question included) scrolling, paging, zoom, rotation, view modes and the sidebar
+  go on, as in the Tk viewer (29.10). Edits, undo, selecting, copying, search, another save, XFDF,
+  Open, Close and Quit answer `saving to FILE: please wait until it has finished`. The one difference
+  from Tk: a file dragged over the window gets that answer at once and shows no copy badge, where Tk
+  takes the drop and lets the file go; AppKit asks the window before the drop, Tk does not. A stroke or a
+  move still going on when the save starts ends there and is saved.
+* **XFDF** export and import run on the same queue, with `exporting to FILE` and `importing FILE` as the
+  reason to wait. The C API reads and writes XFDF from a snapshot of the store, so drawing does not wait
+  for the store's lock.
+* **The preview** of edited saved marks still needs a second worker, since a worker serves one sequence
+  of bytes; it is given the preview's bytes only, in the background, and not at all when a newer edit has
+  superseded it.
+* **Letting go of a document** may wait up to 2 s for its worker's end; it happens on its own queue
+  (`Core.releases`).
 
 **Files Touched** (task 17.8, Plan.md §6 "Phase 17 — Capability theorems"; ledger Decisions
 17.1 §9). Since the Swift shell does the file I/O, the list of files the app touched is kept by

@@ -48,7 +48,9 @@ charges a formula for building Huffman tables and excludes any later predictor p
 abstract steps in flateDecodeW. The theorem flateDecodeW_fst equates its result with
 Filter.Flate.flateDecode, and flateDecode_cap shows that the viewer's buffer reservation does not
 affect the result. Equal results do not establish that the count captures all work in the real
-decoder. It measures neither machine instructions nor memory allocations nor time.
+decoder. The compiled decoder also runs faster versions of two steps, proved equal in their results
+only (copyBack_eq_fast, adler32_eq_fast). The count measures neither machine instructions nor memory
+allocations nor time.
 (primary-spec)
 -/
 def flateDecodeW_steps_le : Prop :=
@@ -68,9 +70,8 @@ def decode_pixels : Prop :=
 /--PRIMARY SPEC
 The returned table of contents has at most as many items as the file's object index has entries,
 including free entries. This bounds the result of Api.outline, which the rendering worker calls
-for the viewers. When a worker reply is unavailable, the Linux viewer can call
-Core.Doc.Nav.outline directly. Its item list has the same bound by Nav.outline_items_le. Neither
-bound limits the work of building the list or rules out repeated items.
+for the viewers. If the worker gives no answer, the viewers show no outline. The bound does not
+limit the work of building the list and does not rule out repeated items.
 (primary-spec)
 -/
 def outline_bounded : Prop :=

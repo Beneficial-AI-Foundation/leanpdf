@@ -29,7 +29,8 @@
  * system's protocol, keeps the names in a bounded queue and tells the program only that a drop
  * arrived (`::leanpdf::emit drop`). The interpreter takes the names (`leanpdf_tk_take_drop`).
  *
- * The shim reads no environment variable: the test-only options (keep `send`, the macOS
+ * Tcl's and Tk's own environment variables choose script files that they run; the shim removes them
+ * first (task 29.13b, `drop_tcl_variables`). It reads no other environment variable: the test-only options (keep `send`, the macOS
  * background smoke mode) are set by `viewer-test` through `leanpdf_tk_test_options`, which the
  * shipped viewer never calls (task 17.4a/17.6).
  *
@@ -42,6 +43,7 @@
  *
  * Requires Tcl/Tk 9.0.
  */
+#include "leanpdf_assert.h" /* before lean.h: a failed assert aborts, never reads stdin */
 #include <lean/lean.h>
 #include <tcl.h>
 #include <tk.h>
@@ -51,6 +53,14 @@
 #include <time.h>
 #ifndef _WIN32
 #include <fcntl.h>
+#include <unistd.h>
+#else
+#include <io.h>
+#include <wchar.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #endif
 
 #if TK_MAJOR_VERSION < 9
@@ -187,6 +197,111 @@ static void keep_descriptors(void) {
 #endif
 }
 
+/* Tcl and Tk run script files that environment variables choose (task 29.13b; tried with Tcl 9.1, the
+ * code of 9.0.4 is the same): `init.tcl` in TCL_LIBRARY, `tk.tcl` in TK_LIBRARY, `tclIndex` and
+ * `pkgIndex.tcl` in the folders of TCLLIBPATH, `msgcat-*.tm` in those of TCL9_0_TM_PATH, TCL9.0_TM_PATH
+ * and the like. The first ones run before the belt below, with `exec`. No setting of the viewer
+ * needs such a variable, so every one whose name starts with TCL or TK_ is removed before Tcl reads
+ * the environment, in this process and so for the programs it starts.
+ *
+ * The Linux archive has its script libraries in `lib` beside `bin`, and its launcher names them in
+ * TCL_LIBRARY and TK_LIBRARY. The shim finds that folder from the program's own path and sets the
+ * two itself, to the launcher's values: Tcl would find `lib` by itself, but only after the folder
+ * it was built for, and `Run.Tk.openerEnv` recognises the archive by them. Without such a folder (a
+ * build from source) Tcl uses the one it was built for.
+ *
+ * On Windows the same (task 29.13c; read in the sources of Tcl/Tk 9.0.4). Tcl looks for `init.tcl` in
+ * TCL_LIBRARY, then in `lib` beside the folder of its DLL (`tclDefaultLibrary`, tclWinInit.c), and not
+ * in the folder it was built for. Tk looks for `tk.tcl` in TK_LIBRARY, then in a zip archive named as
+ * its DLL in the `lib` and `bin` folders Tcl was built for (auto.tcl), and only then beside the program.
+ * (Its Windows build does not define `scriptdir,runtime`, so a plain script there is not found.) For the
+ * packaged viewer these are C:/spb/tcltk/lib and bin, folders that any user of the PC may be able to
+ * make. */
+#ifdef _WIN32
+static void set_library(const wchar_t *variable, const wchar_t *root, const wchar_t *folder,
+                        const wchar_t *script) {
+  wchar_t dir[4096], file[4200];
+  size_t n = wcslen(root), f = wcslen(folder), k = wcslen(script);
+  if (n + f >= 4096 || n + f + k >= 4200) return;
+  wmemcpy(dir, root, n);
+  wmemcpy(dir + n, folder, f + 1);
+  wmemcpy(file, dir, n + f);
+  wmemcpy(file + n + f, script, k + 1);
+  if (_waccess(file, 4) != 0) return; /* 4: may be read */
+  for (wchar_t *p = dir; *p != 0; p++)
+    if (*p == L'\\') *p = L'/'; /* as Tcl writes paths */
+  (void)_wputenv_s(variable, dir);
+}
+
+static void drop_tcl_variables(const char *exe) {
+  (void)exe; /* asked from Windows below, in UTF-16 */
+  if (_wenviron == NULL) (void)_wgetenv(L"PATH"); /* fills _wenviron in a program with `main` */
+  for (int i = 0; _wenviron != NULL && _wenviron[i] != NULL;) {
+    const wchar_t *entry = _wenviron[i];
+    const wchar_t *eq = wcschr(entry, L'=');
+    wchar_t name[257];
+    size_t n = eq == NULL ? 0 : (size_t)(eq - entry);
+    if (n > 0 && n < 256 && (_wcsnicmp(entry, L"TCL", 3) == 0 || _wcsnicmp(entry, L"TK_", 3) == 0)) {
+      wmemcpy(name, entry, n + 1); /* `NAME=` removes NAME; the later entries move */
+      name[n + 1] = 0;
+      int removed = _wputenv(name) == 0;
+      name[n] = 0;
+      if (removed && _wgetenv(name) == NULL) {
+        i = 0;
+        continue;
+      }
+    }
+    i++;
+  }
+  /* ROOT\bin\viewer.exe: the folder ROOT */
+  wchar_t root[4096];
+  DWORD len = GetModuleFileNameW(NULL, root, 4096);
+  if (len == 0 || len >= 4096) return;
+  for (int up = 0; up < 2; up++) {
+    wchar_t *slash = wcsrchr(root, L'\\');
+    if (slash == NULL) return;
+    *slash = 0;
+  }
+  set_library(L"TCL_LIBRARY", root, L"\\lib\\tcl" TCL_VERSION, L"\\init.tcl");
+  set_library(L"TK_LIBRARY", root, L"\\lib\\tk" TK_VERSION, L"\\tk.tcl");
+}
+#else
+extern char **environ;
+
+static void set_library(const char *variable, const char *root, size_t rootLen, const char *folder,
+                        const char *script) {
+  char dir[4096], file[4200];
+  int n = snprintf(dir, sizeof dir, "%.*s/lib/%s", (int)rootLen, root, folder);
+  if (n < 0 || (size_t)n >= sizeof dir) return;
+  snprintf(file, sizeof file, "%s/%s", dir, script);
+  if (access(file, R_OK) == 0) setenv(variable, dir, 1);
+}
+
+static void drop_tcl_variables(const char *exe) {
+  for (int i = 0; environ != NULL && environ[i] != NULL;) {
+    const char *entry = environ[i];
+    const char *eq = strchr(entry, '=');
+    if (eq != NULL && (strncmp(entry, "TCL", 3) == 0 || strncmp(entry, "TK_", 3) == 0)) {
+      char *name = strndup(entry, (size_t)(eq - entry));
+      int removed = name != NULL && unsetenv(name) == 0 && getenv(name) == NULL;
+      free(name);
+      if (removed) { /* the later entries have moved */
+        i = 0;
+        continue;
+      }
+    }
+    i++;
+  }
+  /* ROOT/bin/viewer: the folder ROOT */
+  const char *slash = strrchr(exe, '/');
+  if (slash == NULL || exe[0] != '/') return;
+  do { slash--; } while (slash > exe && *slash != '/');
+  if (slash <= exe) return;
+  set_library("TCL_LIBRARY", exe, (size_t)(slash - exe), "tcl" TCL_VERSION, "init.tcl");
+  set_library("TK_LIBRARY", exe, (size_t)(slash - exe), "tk" TK_VERSION, "tk.tcl");
+}
+#endif
+
 static lean_obj_res io_ok_unit(void) { return lean_io_result_mk_ok(lean_box(0)); }
 
 /* Test-only options (task 17.6), set by `leanpdf_tk_test_options` before `leanpdf_tk_init`:
@@ -254,6 +369,7 @@ static lean_obj_res interp_result(void) {
  * window "."), then deletes `exec`, `socket` and (unless kept for a test) `send`. Idempotent. */
 LEAN_EXPORT lean_obj_res leanpdf_tk_init(b_lean_obj_arg argv0) {
   if (interp != NULL) return io_ok_unit();
+  drop_tcl_variables(lean_string_cstr(argv0)); /* before Tcl's first look at the environment */
   Tcl_FindExecutable(lean_string_cstr(argv0));
   interp = Tcl_CreateInterp();
   if (interp == NULL) return io_error("Tcl_CreateInterp failed");
@@ -400,10 +516,6 @@ LEAN_EXPORT lean_obj_res leanpdf_tk_quit(void) {
  * emulated x64, so the process's machine comes from `GetProcessInformation
  * (ProcessMachineTypeInfo)`. False off Windows and when Windows cannot tell. */
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
 LEAN_EXPORT lean_obj_res leanpdf_tk_x64_on_arm64(void) {
   USHORT pm = 0, nm = 0;
   int on = 0;

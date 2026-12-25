@@ -20,6 +20,13 @@ what needs files or large inputs:
   `<ink>` with `<inklist><gesture>` — export → file → import is the identity (text with
   markup characters and a non-WinAnsi character, position, size, colour; strokes in order,
   thickness, opacity, colour), and re-import adds nothing;
+* notes near the page edge (tasks 29.8b, 29.8d; findings F1 of the old branch): a note clicked within
+  14 units of the right or bottom edge, placed as the viewers do (`Marks.placedPoint`), comes back at
+  its point, and importing its own export adds nothing; a file of an earlier version, whose `rect` was
+  moved into the page, is the same note, and one whose `rect` was not gives it too;
+* the import against its definition by scans (`importItemsSpec`; the equality is proved, this
+  checks the compiled code) on stores with used ids, repeated and reversed items and places at the
+  edge of the tolerance;
 * the samples under `SRC/TEST/xfdf/` in the styles of Acrobat, Foxit, an Okular-style and a
   PDF.js-style variant (each file's header comment says where its conventions come from and
   what it must import): marks, colours, pages, quads, comments, skipped and ignored counts;
@@ -186,6 +193,64 @@ def run : IO Nat := do
       ((xmlM.splitOn "<popup page=\"3\" rect=\"120,212,128,220\"").length == 2) xmlM)
     let (_, ids2, _) := importItems s rep.items
     failures := failures + (← check "moved notes re-import adds nothing" ids2.isEmpty)
+  -- 1n. Notes at the page edge (task 29.8b, F1).
+  let edge : List Pt := [⟨581, 14⟩, ⟨581.5, 300⟩, ⟨594, 300⟩, ⟨300, 13.5⟩, ⟨595, 0⟩, ⟨590.123456, 3⟩]
+  -- (Different texts: three of them are placed on the same point.)
+  let clickedEdge : Store := edge.zipIdx.foldl (fun s (p, i) =>
+    (s.addNote 0 .blue s!"edge {i}" (.point p)).1) {}
+  let atEdge : Store := { clickedEdge with
+    marks := clickedEdge.marks.map (·.placed ⟨0, 0, 595, 842⟩) }
+  let xmlN := toXfdf atEdge box "" none
+  match readXfdf {} xmlN.toUTF8 (pages := some 1) (boxes := box) with
+  | .error e => failures := failures + (← check "edge notes read back" false e.message)
+  | .ok rep =>
+    let (s, _, _) := importItems {} rep.items
+    failures := failures + (← check "edge notes round trip" (sameMarks s atEdge) xmlN)
+    let (_, ids, dups) := importItems atEdge rep.items
+    failures := failures + (← check "edge notes re-import adds nothing" (ids.isEmpty && dups == 6)
+      s!"added {ids}")
+    -- The icon is still drawn inside the page.
+    failures := failures + (← check "edge icons inside the page"
+      ((s.screenIcons ⟨0, 0, 595, 842⟩ 0).toList.all fun (_, b) =>
+        0 ≤ b.llx && 0 ≤ b.lly && b.urx ≤ 595 && b.ury ≤ 842))
+  -- The export of 29.8b, with the points as clicked, gives the same notes.
+  match readXfdf {} (toXfdf clickedEdge box "" none).toUTF8 (pages := some 1) (boxes := box) with
+  | .error e => failures := failures + (← check "edge notes as clicked read back" false e.message)
+  | .ok rep => failures := failures + (← check "edge notes as clicked are the placed ones"
+      (sameMarks (importItems {} rep.items).1 atEdge && (importItems atEdge rep.items).2 == ([], 6)))
+  -- The same note as an earlier version exported it: at the moved box, where its icon was.
+  let before := "<xfdf><annots><text page='0' rect='581,293,595,307' color='#80EBFF' " ++
+    "name='leanpdf-mark-3'><contents>edge</contents></text></annots></xfdf>"
+  let clicked := (({} : Store).addNote 0 .blue "edge"
+    (.point (LeanPdf.Shell.App.Marks.placedPoint ⟨0, 0, 595, 842⟩ ⟨594, 307⟩))).1
+  match readXfdf {} before.toUTF8 (boxes := box) with
+  | .error e => failures := failures + (← check "earlier edge note" false e.message)
+  | .ok rep =>
+    let (s, ids, _) := importItems {} rep.items
+    failures := failures + (← check "earlier edge note" (ids == [3] &&
+      (s.screenIcons ⟨0, 0, 595, 842⟩ 0).toList == [(3, ⟨581, 293, 595, 307⟩)] &&
+      (clicked.screenIcons ⟨0, 0, 595, 842⟩ 0).toList == [(1, ⟨581, 293, 595, 307⟩)] &&
+      (importItems s rep.items).2 == ([], 1) && (importItems clicked rep.items).2 == ([], 1)))
+  -- 1s. The import against its definition by scans.
+  let shifted (k : Rat) (it : Item) : Item := match it.kind with
+    | .note t (.point p) => { it with kind := .note t (.point ⟨p.x + k, p.y - k⟩) }
+    | .note t (.quads qs (some p)) => { it with kind := .note t (.quads qs (some ⟨p.x - k, p.y⟩)) }
+    | _ => it
+  let itemsOfStore (s : Store) : List Item := s.marks.toList.map fun m =>
+    { name := some m.nm, page := m.page, color := m.color, kind := m.kind }
+  let same (a b : Store × List Nat × Nat) : Bool :=
+    reprStr a.1.marks == reprStr b.1.marks && a.1.nextId == b.1.nextId && a.2 == b.2
+  let gap : Store := { sampleEd with nextId := 3 }  -- marks with ids from `nextId` on
+  for (name, st) in [("empty", {}), ("sample", sample), ("editors", sampleEd), ("moved", moved),
+      ("edge", atEdge), ("gap", gap), ("removed", moved.remove 2)] do
+    for src in [sample, sampleEd, moved, atEdge] do
+      let its := itemsOfStore src
+      for l in [its, its.reverse, its ++ its, its.map ({ · with name := none }),
+          [0, 1 / 1000, 1 / 500, 1 / 499, 1 / 250].flatMap fun k => its.map (shifted k)] do
+        failures := failures + (← check s!"import into {name} equals the scans"
+          (same (importItems st l) (importItemsSpec st l)))
+    failures := failures + (← check s!"export of {name} equals the scans"
+      (toXfdf st box "D:1" none == toXfdfSpec st box "D:1" none))
   -- 1a. Free text and ink (task 9.9).
   let xmlEd := toXfdf sampleEd (fun _ => some ⟨0, 0, 612, 792⟩) "D:20261120120000Z" none
   let (h, pathEd) ← IO.FS.createTempFile

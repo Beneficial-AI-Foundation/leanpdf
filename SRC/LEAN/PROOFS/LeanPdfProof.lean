@@ -17,6 +17,12 @@ import LeanPdfProof.Spec.Unambiguous
 import LeanPdfProof.Spec.PrefixStable
 import LeanPdfProof.Spec.Doc
 import LeanPdfProof.Spec.Content
+import LeanPdfProof.Spec.DctOutput
+import LeanPdfProof.Spec.DctProg
+import LeanPdfProof.Spec.DctScan
+import LeanPdfProof.Spec.DctTables
+import LeanPdfProof.Spec.Jbig2Work
+import LeanPdfProof.Spec.JpxWork
 import LeanPdfProof.Spec.Write
 import LeanPdfProof.Spec.WritePrefix
 import LeanPdfProof.Spec.RepairAgree
@@ -28,6 +34,11 @@ import LeanPdfProof.Spec.RepairAgreeExt
 import LeanPdfProof.Spec.RepairAgreeComp
 import LeanPdfProof.Spec.RepairAgreeEncComp
 import LeanPdfProof.Spec.Budget
+import LeanPdfProof.Spec.FixedFast
+import LeanPdfProof.Spec.ContentTokenize
+import LeanPdfProof.Spec.WriteCap
+import LeanPdfProof.Spec.RegionWork
+import LeanPdfProof.Spec.ImageWork
 import LeanPdfProof.ForHumans.PrivacySecurity.MaliciousOrDamagedFiles
 import LeanPdfProof.ForHumans.PrivacySecurity.NoNetworkCameraOrMicrophone
 import LeanPdfProof.ForHumans.PrivacySecurity.OneEntryPerObject

@@ -1,0 +1,4 @@
+reach-pass ReachClean --allow LeanPdf.Shell.App.Xfdf
+exception module LeanPdf.Shell.App.Xfdf:
+0 other targets behind them
+hygiene: reach scan OK

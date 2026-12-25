@@ -40,9 +40,9 @@ def runDialogAct : IO Bool := do
     discard <| run ["after", "50", "::leanpdf::emit smoke"]
   return true
 
-/-- Runs the event loop until `cond` holds; false after 10 s. -/
-def pumpUntil (cond : IO Bool) : IO Bool := do
-  for _ in [0:400] do
+/-- Runs the event loop until `cond` holds; false after about `ms` milliseconds. -/
+def pumpUntil (cond : IO Bool) (ms : Nat := 10000) : IO Bool := do
+  for _ in [0:ms / 25] do
     discard <| run ["update"]
     if ← cond then return true
     IO.sleep 25
@@ -387,7 +387,7 @@ def smokeDrop (st : IO.Ref State) (dir : String) : IO Unit := do
     discard <| run ["destroy", "."]
     -- On Windows Tcl may still run events that were queued before the window went; here some come
     -- for certain. The viewer must not touch its widgets then (the scripts fail on a `Tcl error`).
-    for e in [["viewChanged"], ["renderMore"], ["poll"], ["hover", "", ""], ["resize", "300", "300"],
+    for e in [["viewChanged"], ["renderMore"], ["poll"], ["openPoll"], ["hover", "", ""], ["resize", "300", "300"],
         ["next"]] do
       discard <| run ("::leanpdf::emit" :: e)
   if s.smokeStep == 0 then

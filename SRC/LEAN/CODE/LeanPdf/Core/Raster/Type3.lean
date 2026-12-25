@@ -194,7 +194,8 @@ structure T3Glyph where
   bbox : GBox
   /-- **Image glyphs** (bitmap fonts): when every item is an unclipped inline image (stencil
   masks, or any image in a coloured glyph), the decoded images with their CTMs (glyph space),
-  drawn directly (`drawImages`); empty otherwise. The third component: the stencil's source for
+  drawn directly (`drawImages`); empty otherwise, also when their work does not fit the page's image
+work allowance (task 29.21: the page's image table then refuses them). The third component: the stencil's source for
   MuPDF's scaler (`StencilSrc`), when its `/Decode` is standard. -/
   images : Array (Image.Pixmap × Matrix × Option StencilSrc) := #[]
 
@@ -233,22 +234,28 @@ def stencilDecode (params : Dict) : Option Bool :=
     | _ => none
 
 /-- The decoded images of an image glyph (`T3Glyph.images`): every item an inline image
-without clip, decodable, a stencil mask unless the glyph is coloured; else `#[]`. -/
-def imageGlyph (limits : Limits) (colored : Bool) (items : DisplayList) :
-    Array (Image.Pixmap × Matrix × Option StencilSrc) :=
-  let r := items.foldl (fun (acc : Option (Array (Image.Pixmap × Matrix × Option StencilSrc))) it =>
+without clip, decodable, a stencil mask unless the glyph is coloured; else `#[]`. With the units of
+image work left of `work`; a stencil is charged its pixels once more for its subsampled copies. -/
+def imageGlyph (limits : Limits) (colored : Bool) (work : Nat) (items : DisplayList) :
+    Array (Image.Pixmap × Matrix × Option StencilSrc) × Nat :=
+  -- Look at every item before decoding the first.
+  if !items.all fun it => match it with | .image (.inline ..) _ _ [] => true | _ => false then
+    (#[], work) else
+  let r := items.foldl (fun (acc : Option (Array (Image.Pixmap × Matrix × Option StencilSrc)) × Image.Purse) it =>
     match acc, it with
-    | some a, .image (.inline params data) ctm _ [] =>
-      match Image.decodeInline limits [] params data with
+    | (some a, purse), .image (.inline params data) ctm _ [] =>
+      let (r, _, purse) := Image.decodeInlineIn .emptyState limits [] params data none (.init limits) purse
+      match r with
       | .ok pm =>
+        let purse := purse.spend (4 * (pm.w * pm.h))
         if pm.stencil || colored then
-          some (a.push (pm, ctm, (stencilDecode params).map (StencilSrc.ofPixmap pm)))
-        else none
-      | .error _ => none
-    | _, _ => none) (some #[])
-  match r with
-  | some a => a
-  | none => #[]
+          (some (a.push (pm, ctm, (stencilDecode params).map (StencilSrc.ofPixmap pm))), purse)
+        else (none, purse)
+      | .error _ => (none, purse)
+    | (_, purse), _ => (none, purse)) (some #[], .ofLeft limits.maxImageWork work)
+  match r.1 with
+  | some a => (a, r.2.left)
+  | none => (#[], r.2.left)
 
 /-! ## 3. Loading -/
 
@@ -310,6 +317,17 @@ def kindOf (resolve : PdfObject → PdfObject) (ops : Array Content.Op) : Bool �
     else (false, boxOf (ratsOf resolve (some (.array (o.operands.drop 2)))))
   | none => (false, .empty)
 
+/-- The frame a charproc (object `n`, font resources `res`, owner `owner`) runs in: the
+charproc on the nesting path, identity base, with the category cache of `res` over `src`
+resolved in state `s` (task 13.35). -/
+def glyphFrame {σ : Type} (src : Source σ) (s : σ) (res : Dict) (owner n : Nat) : Frame :=
+  Content.Frame.mkC src s res [n] owner 0 Matrix.identity
+
+/-- A charproc frame's category cache is valid (`Frame.mkC_valid`). -/
+theorem glyphFrame_valid {σ : Type} (src : Source σ) (s : σ) (res : Dict) (owner n : Nat) :
+    (glyphFrame src s res owner n).cats.Valid src res :=
+  Content.Frame.mkC_valid src s res [n] owner 0 Matrix.identity
+
 /-- **Run one charproc** (object `n g`) under the budget: `ops` capped at
 `min bud.ops maxGlyphOps`, forms at `bud.forms`; the budget is charged what ran. -/
 def runGlyph {σ ω : Type} (env : Env σ ω) (s : σ) (obs : ω) (bud : Tiling.Budget)
@@ -327,11 +345,11 @@ def runGlyph {σ ω : Type} (env : Env σ ω) (s : σ) (obs : ω) (bud : Tiling.
                    maxForms := bud.forms }
       let t := Content.Ops.tokenize { lim with maxOpsPerPage := cap } bytes
       let (colored, d1) := kindOf (fun o => (Content.Run.resolve src s o).1) t.ops
-      let r := Content.Run.runOps env' lim.maxXObjectDepth ⟨res, [n], owner, 0, Matrix.identity⟩
+      let r := Content.Run.runOps env' lim.maxXObjectDepth (glyphFrame src s res owner n)
         (St.init s obs) t.ops
-      (some { items := r.items, colored, bbox := glyphBox r.items d1 fbb,
-              images := imageGlyph lim colored r.items }, r.s, r.obs,
-        { ops := bud.ops - r.ops, forms := bud.forms - r.forms })
+      let (images, imageWork) := imageGlyph lim colored bud.imageWork r.items
+      (some { items := r.items, colored, bbox := glyphBox r.items d1 fbb, images }, r.s, r.obs,
+        { ops := bud.ops - r.ops, forms := bud.forms - r.forms, imageWork })
     | (.error _, s) => (none, s, obs, bud)
   | (_, s) => (none, s, obs, bud)
 
@@ -391,6 +409,13 @@ def loadFont {σ ω : Type} (env : Env σ ω) (s : σ) (obs : ω) (bud : Tiling.
 def T3Font.allItems (f : T3Font) : DisplayList :=
   f.glyphs.foldl (fun acc g => match g with
     | some g => acc ++ g.items
+    | none => acc) #[]
+
+/-- The items of the glyphs that are painted item by item: all but the image glyphs
+(`T3Glyph.images`), whose images are decoded already (for the inline image loader). -/
+def T3Font.layerItems (f : T3Font) : DisplayList :=
+  f.glyphs.foldl (fun acc g => match g with
+    | some g => if g.images.isEmpty then acc ++ g.items else acc
     | none => acc) #[]
 
 /-! ## 4. Rendering -/
@@ -779,8 +804,9 @@ work. `winP` (task 16.9c): in a window of a page, the whole page's clip window (
 window's coordinates; `none` for a whole page or a buffer of its own). The layer is then the
 window's part of the whole page's layer (`Tiling.cellLayer`'s `rp`: images and shadings in the
 glyph step as on the whole page), the layer cap is checked on the whole page's layer, and
-images of image glyphs anchor their rows at the whole page's (`placeNoFit`). -/
-def drawGlyph (paint : Tiling.CellPainter) (cap W H : Nat) (win : IRect) (cm : Option Mask)
+images of image glyphs anchor their rows at the whole page's (`placeNoFit`). `room` (task 29.21): the
+steps the layer may count. -/
+def drawGlyph (paint : Tiling.CellPainter) (room cap W H : Nat) (win : IRect) (cm : Option Mask)
     (al : Nat) (uc : Nat × Nat × Nat) (T : Aff) (g : T3Glyph) (winP : Option IRect)
     (b : ByteArray) : ByteArray × Nat :=
   if T.det = 0 ∨ g.items.size = 0 then (b, 0) else
@@ -796,7 +822,7 @@ def drawGlyph (paint : Tiling.CellPainter) (cap W H : Nat) (win : IRect) (cm : O
     if r.width = 0 ∨ r.height = 0 ∨ maxGlyphLayerPixels < rc.width * rc.height then (b, 0) else
     let pat : Tiling.Tiling := ⟨0, 1, (Fixed.zero, Fixed.zero, Fixed.zero, Fixed.zero), 1, 1,
       Matrix.identity, [], g.items⟩
-    let (L, s) := Tiling.cellLayer paint T pat (if g.colored then none else some uc) r rp
+    let (L, s) := Tiling.cellLayer paint room T pat (if g.colored then none else some uc) r rp
     let mk := match cm with
       | some m => m
       | none => fullMask r
@@ -804,10 +830,10 @@ def drawGlyph (paint : Tiling.CellPainter) (cap W H : Nat) (win : IRect) (cm : O
     (q.1, s + q.2)
 
 /-- `drawGlyph` preserves the buffer size. -/
-theorem drawGlyph_size (paint : Tiling.CellPainter) (cap W H : Nat) (win : IRect)
+theorem drawGlyph_size (paint : Tiling.CellPainter) (room cap W H : Nat) (win : IRect)
     (cm : Option Mask) (al : Nat) (uc : Nat × Nat × Nat) (T : Aff) (g : T3Glyph)
     (winP : Option IRect) (b : ByteArray) :
-    (drawGlyph paint cap W H win cm al uc T g winP b).1.size = b.size := by
+    (drawGlyph paint room cap W H win cm al uc T g winP b).1.size = b.size := by
   unfold drawGlyph
   split
   · rfl
@@ -989,11 +1015,13 @@ theorem drawCached_size (cap W H : Nat) (cm : Option Mask) (al : Nat) (uc : Nat 
 /-- One laid-out code of a run: its glyph (if any) drawn at its offset (the text rendering
 matrix quantised as MuPDF's, `subpixelAdjust`); image glyphs through the run's glyph cache
 (`drawCached`, the page's cache), others by `drawGlyph`. The accumulator: buffer, work, cache.
-`winP`: in a window of a page, the whole page's clip window (task 16.9c, `drawGlyph`). -/
-def glyphStep (paint : Tiling.CellPainter) (W H : Nat) (win : IRect) (winP : Option IRect)
+`winP`: in a window of a page, the whole page's clip window (task 16.9c, `drawGlyph`). `room` (task
+29.21): the steps the run may count; the glyphs after them are not drawn. -/
+def glyphStep (paint : Tiling.CellPainter) (room W H : Nat) (win : IRect) (winP : Option IRect)
     (cm : Option Mask) (al : Nat) (uc : Nat × Nat × Nat) (f : T3Font) (r : GlyphRun) (rm : Aff)
     (acc : ByteArray × Nat × GlyphCache) (e : List UInt8 × Fixed × Fixed) :
     ByteArray × Nat × GlyphCache :=
+  if room < acc.2.1 then acc else
   match e.1 with
   | [c] =>
     match f.glyphs[c.toNat]? with
@@ -1003,16 +1031,16 @@ def glyphStep (paint : Tiling.CellPainter) (W H : Nat) (win : IRect) (winP : Opt
         let q := drawCached f.imageCap W H cm al uc T f.uid c.toNat g acc.2.2 winP acc.1
         (q.1, acc.2.1 + q.2.1, q.2.2)
       else
-        let q := drawGlyph paint f.imageCap W H win cm al uc T g winP acc.1
+        let q := drawGlyph paint (room - acc.2.1) f.imageCap W H win cm al uc T g winP acc.1
         (q.1, acc.2.1 + q.2, acc.2.2)
     | _ => acc
   | _ => acc
 
-private theorem foldl_glyphStep_size (paint : Tiling.CellPainter) (W H : Nat) (win : IRect)
+private theorem foldl_glyphStep_size (paint : Tiling.CellPainter) (room W H : Nat) (win : IRect)
     (winP : Option IRect) (cm : Option Mask) (al : Nat) (uc : Nat × Nat × Nat) (f : T3Font)
     (r : GlyphRun) (rm : Aff) (l : List (List UInt8 × Fixed × Fixed)) :
     ∀ (acc : ByteArray × Nat × GlyphCache),
-      (l.foldl (glyphStep paint W H win winP cm al uc f r rm) acc).1.size = acc.1.size := by
+      (l.foldl (glyphStep paint room W H win winP cm al uc f r rm) acc).1.size = acc.1.size := by
   induction l with
   | nil => intro acc; rfl
   | cons e rest ih =>
@@ -1021,11 +1049,13 @@ private theorem foldl_glyphStep_size (paint : Tiling.CellPainter) (W H : Nat) (w
     rw [ih]
     unfold glyphStep
     split
+    · rfl
+    split
     · split
       · dsimp only
         split
         · exact drawCached_size _ _ _ _ _ _ _ _ _ _ _ _ _
-        · exact drawGlyph_size _ _ _ _ _ _ _ _ _ _ _ _
+        · exact drawGlyph_size _ _ _ _ _ _ _ _ _ _ _ _ _
       · rfl
     · rfl
 
@@ -1060,23 +1090,23 @@ def renderRun (cfg : Fill.Config) (paint : Tiling.CellPainter) (m : Aff) (W H : 
     (fi : FontInfo) (f : T3Font) (st : Clip.RState) (gc : GlyphCache) (r : GlyphRun)
     (clip : Content.Clip) : Clip.RState × GlyphCache :=
   if !r.renderMode.paints then (st, gc) else
-  let c := Clip.clipMaskC cfg m W H st.cache clip
+  let c := Clip.clipMaskC cfg m W H st.room st.cache clip
   let win := Clip.itemWindow W H c.1
   let winP := cfg.page.map fun P => Tiling.itemWindowIn cfg m P clip
   let fi' : FontInfo := { fi with width := fun code => truncWidth (fi.width code) }
   let entries := Text.layoutParts fi' (Text.runTextState r) r.font.size Fixed.zero r.parts
   let rm := Aff.ofMatrix r.tm * Aff.ofMatrix r.ctm * m
   let q := (passes r).foldl (fun (acc : ByteArray × Nat × GlyphCache) (pc : Color × Comp) =>
-    entries.foldl (glyphStep paint W H win winP c.1 (Clip.compByte pc.2) (Clip.deviceRGB pc.1) f r rm)
+    entries.foldl (glyphStep paint (st.room - c.2.2) W H win winP c.1 (Clip.compByte pc.2) (Clip.deviceRGB pc.1) f r rm)
       acc) (st.buf, 0, gc)
-  ({ buf := q.1, cache := c.2.1, steps := st.steps + c.2.2 + q.2.1 }, q.2.2)
+  ({ st with buf := q.1, cache := c.2.1, steps := st.steps + c.2.2 + q.2.1, smemo := none }, q.2.2)
 
-private theorem foldl_passes_size (paint : Tiling.CellPainter) (W H : Nat) (win : IRect)
+private theorem foldl_passes_size (paint : Tiling.CellPainter) (room W H : Nat) (win : IRect)
     (winP : Option IRect) (cm : Option Mask) (f : T3Font) (r : GlyphRun) (rm : Aff)
     (entries : List (List UInt8 × Fixed × Fixed)) (ps : List (Color × Comp)) :
     ∀ (acc : ByteArray × Nat × GlyphCache),
       (ps.foldl (fun (acc : ByteArray × Nat × GlyphCache) (pc : Color × Comp) =>
-        entries.foldl (glyphStep paint W H win winP cm (Clip.compByte pc.2) (Clip.deviceRGB pc.1) f r rm)
+        entries.foldl (glyphStep paint room W H win winP cm (Clip.compByte pc.2) (Clip.deviceRGB pc.1) f r rm)
           acc) acc).1.size = acc.1.size := by
   induction ps with
   | nil => intro acc; rfl
@@ -1084,7 +1114,7 @@ private theorem foldl_passes_size (paint : Tiling.CellPainter) (W H : Nat) (win 
     intro acc
     simp only [List.foldl_cons]
     rw [ih]
-    exact foldl_glyphStep_size _ _ _ _ _ _ _ _ _ _ _ _ _
+    exact foldl_glyphStep_size _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 /-- **Rendering a Type 3 run preserves the buffer size.** -/
 theorem renderRun_size (cfg : Fill.Config) (paint : Tiling.CellPainter) (m : Aff) (W H : Nat)
@@ -1094,7 +1124,7 @@ theorem renderRun_size (cfg : Fill.Config) (paint : Tiling.CellPainter) (m : Aff
   unfold renderRun
   split
   · rfl
-  · exact foldl_passes_size _ _ _ _ _ _ _ _ _ _ _ _
+  · exact foldl_passes_size _ _ _ _ _ _ _ _ _ _ _ _ _
 
 /-! ## 5. Checks -/
 

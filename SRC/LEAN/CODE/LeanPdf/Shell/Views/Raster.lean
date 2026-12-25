@@ -17,8 +17,10 @@ list with real font advances, glyph outlines, images, shadings, transparency) at
 `zoom = DPI / 72` pixels per page unit. The page's own `/Rotate` is applied (user rotation
 `.r0`) and the CropBox is the visible area, as `mutool draw` does. Every page gets a **fresh
 decoded-bytes budget** (`Filter.Budget.init`): pages are rendered independently, as a viewer
-renders them on demand, so a large early page cannot starve a later one and the time of a page
-does not depend on the pages before it.
+renders them on demand, so a large early page cannot starve a later one. The pages share one
+object-stream call window (`Doc.withWindow`, task 29.31): a container over its share of the document's
+cache is decoded in the time of the first page that needs it; otherwise the time of a page does not
+depend on the pages before it.
 
 Environment:
 * substitute fonts for non-embedded fonts (task 7.7) are found by `Shell.Fonts`
@@ -219,6 +221,68 @@ def envNat (k : Effect.EnvKey) (dflt : Nat) : Effect.App (Option Nat) := do
       Cli.eprintln s!"inspect: {name}='{s}' is not a number"
       return none
 
+/-- Render the wanted pages of `doc`, the document of input `i`, and print the view's output. -/
+def renderDoc (cfg : Config) (i : Input) (doc : Doc) : Effect.App Bool := do
+  let some dpi ← envNat .dpi 72 | return false
+  if dpi == 0 || dpi > 2400 then
+    Cli.eprintln s!"inspect: LEANPDF_DPI must be in 1..2400"
+    return false
+  let zoom : Rat := (dpi : Rat) / 72
+  let fmt : Format := if (← Cli.env .rasterFormat) == some "png" then .png else .ppm
+  let dir ← Cli.env .rasterDir
+  let dirGrant ← match dir with
+    | some d => do
+      let g ← Cli.outputGrant d
+      Cli.createDirAll g
+      pure (some g)
+    | none => pure none
+  let (indices, ok) ← match ← Cli.env .page with
+    | none => pure (List.range doc.pages.size, true)
+    | some s =>
+      match s.trimAscii.toString.toNat? with
+      | some n =>
+        if n == 0 || n > doc.pages.size then
+          Cli.eprintln s!"inspect: {i.path}: page {n} out of range (1..{doc.pages.size})"
+          pure ([], false)
+        else pure ([n - 1], true)
+      | none =>
+        Cli.eprintln s!"inspect: LEANPDF_PAGE='{s}' is not a page number; rendering all pages"
+        pure (List.range doc.pages.size, true)
+  if !cfg.json then
+    Cli.println s!"file:       {i.path}\nopen:       {Summary.openMode i.result}\npages:      {doc.pages.size}\ndpi:        {dpi}"
+  let subst := cfg.subst
+  let mut outs : Array PageOut := #[]
+  for k in indices do
+    let (p, img?) ← renderTimed cfg.limits doc k zoom subst
+    let mut p := p
+    if let (some g, some img) := (dirGrant, img?) then
+      let out := Cli.childGrant g s!"page-{k + 1}.{fmt.ext}"
+      Cli.writeFile out (fmt.encode img)
+      p := { p with file := some out.path }
+    if cfg.json then Cli.println (pageJson dpi p) else Cli.println (pageText p)
+    outs := outs.push p
+  let times := outs.toList.map (·.nanos)
+  let errs := (outs.filter (·.error.isSome)).size
+  let med := median times
+  let mx := times.foldl max 0
+  let tot := times.foldl (· + ·) 0
+  if cfg.json then
+    Cli.println (jsonObject [ ("summary", jsonObject
+      [ ("path", jsonString i.path), ("open", jsonString (Summary.openMode i.result)),
+        ("pages", toString doc.pages.size), ("rendered", toString (outs.size - errs)),
+        ("errors", toString errs), ("dpi", toString dpi),
+        ("parseMs", msJson i.parseNanos), ("medianMs", msJson med), ("maxMs", msJson mx),
+        ("totalMs", msJson tot) ]) ])
+  else
+    Cli.println s!"total:      {outs.size - errs} page(s) rendered, {errs} failed, median {formatMs med} ms, max {formatMs mx} ms, sum {formatMs tot} ms"
+  pure (ok && errs == 0)
+
+/-- **A window shared by the pages changes nothing**: the view is the same program on the document
+with an object-stream call window (`Doc.withWindow`). -/
+theorem renderDoc_withWindow (cfg : Config) (i : Input) (doc : Doc) :
+    renderDoc cfg i doc.withWindow = renderDoc cfg i doc := by
+  rw [Doc.withWindow_eq]
+
 /-- The `raster` view. -/
 def view : View where
   name := "raster"
@@ -234,59 +298,8 @@ def view : View where
       else
         Cli.println s!"file:       {i.path}\nopen:       {Summary.openMode i.result}\nerror:      {renderError e}"
       pure false
-    | .ok doc =>
-      let some dpi ← envNat .dpi 72 | return false
-      if dpi == 0 || dpi > 2400 then
-        Cli.eprintln s!"inspect: LEANPDF_DPI must be in 1..2400"
-        return false
-      let zoom : Rat := (dpi : Rat) / 72
-      let fmt : Format := if (← Cli.env .rasterFormat) == some "png" then .png else .ppm
-      let dir ← Cli.env .rasterDir
-      let dirGrant ← match dir with
-        | some d => do
-          let g ← Cli.outputGrant d
-          Cli.createDirAll g
-          pure (some g)
-        | none => pure none
-      let (indices, ok) ← match ← Cli.env .page with
-        | none => pure (List.range doc.pages.size, true)
-        | some s =>
-          match s.trimAscii.toString.toNat? with
-          | some n =>
-            if n == 0 || n > doc.pages.size then
-              Cli.eprintln s!"inspect: {i.path}: page {n} out of range (1..{doc.pages.size})"
-              pure ([], false)
-            else pure ([n - 1], true)
-          | none =>
-            Cli.eprintln s!"inspect: LEANPDF_PAGE='{s}' is not a page number; rendering all pages"
-            pure (List.range doc.pages.size, true)
-      if !cfg.json then
-        Cli.println s!"file:       {i.path}\nopen:       {Summary.openMode i.result}\npages:      {doc.pages.size}\ndpi:        {dpi}"
-      let subst := cfg.subst
-      let mut outs : Array PageOut := #[]
-      for k in indices do
-        let (p, img?) ← renderTimed cfg.limits doc k zoom subst
-        let mut p := p
-        if let (some g, some img) := (dirGrant, img?) then
-          let out := Cli.childGrant g s!"page-{k + 1}.{fmt.ext}"
-          Cli.writeFile out (fmt.encode img)
-          p := { p with file := some out.path }
-        if cfg.json then Cli.println (pageJson dpi p) else Cli.println (pageText p)
-        outs := outs.push p
-      let times := outs.toList.map (·.nanos)
-      let errs := (outs.filter (·.error.isSome)).size
-      let med := median times
-      let mx := times.foldl max 0
-      let tot := times.foldl (· + ·) 0
-      if cfg.json then
-        Cli.println (jsonObject [ ("summary", jsonObject
-          [ ("path", jsonString i.path), ("open", jsonString (Summary.openMode i.result)),
-            ("pages", toString doc.pages.size), ("rendered", toString (outs.size - errs)),
-            ("errors", toString errs), ("dpi", toString dpi),
-            ("parseMs", msJson i.parseNanos), ("medianMs", msJson med), ("maxMs", msJson mx),
-            ("totalMs", msJson tot) ]) ])
-      else
-        Cli.println s!"total:      {outs.size - errs} page(s) rendered, {errs} failed, median {formatMs med} ms, max {formatMs mx} ms, sum {formatMs tot} ms"
-      pure (ok && errs == 0)
+    -- Task 29.31: one window for all pages, so that an object stream over its share of the document's
+    -- cache is decoded once, not once for each page (`renderDoc_withWindow`).
+    | .ok doc => renderDoc cfg i doc.withWindow
 
 end LeanPdf.Shell.Views.Raster

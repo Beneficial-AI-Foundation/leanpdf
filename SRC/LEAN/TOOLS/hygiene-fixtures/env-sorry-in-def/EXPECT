@@ -1,0 +1,2 @@
+env
+d (LeanPdf.Repair): depends on disallowed axiom(s): sorryAx

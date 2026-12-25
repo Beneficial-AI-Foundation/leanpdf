@@ -12,6 +12,7 @@ import SPECS_FOR_HUMANS.«Privacy & Security».WhichFilesTheAppTouches
 import SPECS_FOR_HUMANS.«Privacy & Security».WindowToolkitCommands
 import MODELS.Lex
 import MODELS.Object
+import MODELS.RoundTrip
 import MODELS.ObjectStream
 import MODELS.Content
 import MODELS.RepairAgree

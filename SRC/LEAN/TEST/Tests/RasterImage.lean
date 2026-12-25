@@ -1,5 +1,10 @@
 import LeanPdf.Core.Raster.Image
 import LeanPdf.Core.Content.Interp
+import LeanPdf.Core.Raster.Region
+import Tests.CFFText
+import Tests.DCT
+import Tests.JBIG2
+import Tests.JPX
 
 /-!
 # Image rendering suite (tasks 7.3b, 7.3e)
@@ -23,6 +28,10 @@ pages with exact expected pixels:
   edge anti-aliasing of a rotated square, sub-pixel-thin images (skewed: partial coverage;
   axis-aligned: grid-fitted to a full pixel), grid fitting of fractional edges; the exact
   reference comparison runs `place … (smooth := false)` (plain nearest sampling);
+* 29.21 (`runWork`): the image work allowance. For each filter and each way to place an image, five
+  images under an allowance for two and a half: the first two are drawn, the page and the tile that
+  shows the others stop with `limitExceeded .renderWork`, what was drawn before stays, a tile
+  elsewhere is complete. A tiling pattern stops inside its item. One-ink tint tables;
 * timing of a full-page 600 × 800 RGB image (decode + placement; printed).
 
 Set `LEANPDF_PPM_DIR=<dir>` to also write the rendered test pages as PPM files there.
@@ -128,9 +137,176 @@ def writePpm (path : System.FilePath) (img : Clip.Image) : IO Unit := do
     rgb := rgb.push (UInt8.ofNat (Clip.getB img.data (4 * i + 2)))
   IO.FS.writeBinFile path (s!"P6\n{img.w} {img.h}\n255\n".toUTF8 ++ rgb)
 
+/-! ## The image work allowance (task 29.21) -/
+
+/-- A stream object with binary data. -/
+def hexStream (dict : String) (data : ByteArray) (filters : String := "") : String :=
+  Tests.CFFText.strmObj (dict ++ " /Filter [/ASCIIHexDecode " ++ filters ++ "]") (Tests.CFFText.hex data)
+
+/-- A one-page Letter file with the page resources `res`, the content `c` and objects from 5 on. -/
+def workDoc (res c : String) (objs : List String) : ByteArray := Tests.CFFText.mkPdf ([
+  "<< /Type /Catalog /Pages 2 0 R >>",
+  "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>",
+  "<< /Type /Page /Parent 2 0 R /Resources << " ++ res ++ " >> /Contents 4 0 R >>",
+  Tests.CFFText.strmObj "" c] ++ objs)
+
+/-- An image object of `w × h` samples through `filter`. -/
+def imageObj (w h : Nat) (filter extra : String) (data : ByteArray) : String :=
+  hexStream s!"/Type /XObject /Subtype /Image /Width {w} /Height {h} {extra}" data filter
+
+private def gray8 := "/ColorSpace /DeviceGray /BitsPerComponent 8"
+private def gray1 := "/ColorSpace /DeviceGray /BitsPerComponent 1"
+private def zeros (n : Nat) : ByteArray := ByteArray.mk (Array.replicate n 0)
+
+/-- One raw image of 64 × 64 samples. -/
+private def rawObj (extra : String := "") : String := imageObj 64 64 "" (gray8 ++ extra) (zeros 4096)
+
+/-- `f 0 … f (n − 1)`, joined. -/
+private def each (n : Nat) (f : Nat → String) : String := String.join ((List.range n).map f)
+
+/-- A blue square, `mid`, then a red square. -/
+private def between (mid : String) : String :=
+  "0 0 1 rg 10 700 50 50 re f\n" ++ mid ++ "\n1 0 0 rg 10 10 50 50 re f"
+
+private def atSlot (k : Nat) : String := s!"10 0 0 10 {100 + 12 * k} 100 cm"
+
+/-- `n` image objects drawn beside each other. -/
+def direct (obj : String) (n : Nat) : ByteArray :=
+  workDoc s!"/XObject << {each n fun k => s!"/I{k} {5 + k} 0 R "}>>"
+    (between (each n fun k => s!"q {atSlot k} /I{k} Do Q\n")) (List.replicate n obj)
+
+/-- The ways to place `n` images whose work is counted. -/
+def placements : List (String × (Nat → ByteArray)) :=
+  let form := fun (k : Nat) (extra body : String) =>
+    Tests.CFFText.strmObj s!"/Type /XObject /Subtype /Form /BBox [0 0 612 792] {extra} /Resources << /XObject << /I {5 + 2 * k} 0 R >> >>" body
+  let pairs := fun (n : Nat) (second : Nat → String) =>
+    (List.range n).flatMap fun k => [rawObj, second k]
+  let glyphs := fun (ops : String) (n : Nat) =>
+    workDoc "/Font << /F 5 0 R >>"
+      (between ("BT /F 12 Tf 100 100 Td (" ++ String.ofList ((List.range n).map fun k => Char.ofNat (65 + k)) ++ ") Tj ET"))
+      (s!"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] /FirstChar 65 /LastChar {64 + n} /Widths [{each n fun _ => "1000 "}] /Encoding << /Type /Encoding /Differences [65 {each n fun k => s!"/g{k} "}] >> /CharProcs << {each n fun k => s!"/g{k} {6 + k} 0 R "}>> /Resources << >> >>" ::
+        (List.range n).map fun k => Tests.CFFText.strmObj "" (s!"1000 0 d0\nq {900 - k} 0 0 900 0 0 cm BI /W 64 /H 64 /CS /G /BPC 1 /D [0 {1 + k}] /F /AHx ID " ++
+          Tests.CFFText.hex (zeros 512) ++ "\nEI Q " ++ ops))
+  [("raw", direct rawObj),
+   ("CCITT", direct (imageObj 64 64 "/CCITTFaxDecode"
+      (gray1 ++ " /DecodeParms [null << /K -1 /Columns 64 >>]") (ByteArray.mk (Array.replicate 8 255)))),
+   ("JPEG", direct (imageObj 64 64 "/DCTDecode" "/ColorSpace /DeviceRGB /BitsPerComponent 8"
+      (Tests.DCT.synth420 4 4))),
+   ("JPX", direct (imageObj 8 8 "/JPXDecode" "/ColorSpace /DeviceGray" (Tests.JPX.tileGrid 1 1 1 2))),
+   ("JBIG2", direct (imageObj 64 64 "/JBIG2Decode" gray1 (Tests.JBIG2.whiteRegions 1 64 64))),
+   ("masks", fun n => workDoc s!"/XObject << {each n fun k => s!"/I{k} {6 + k} 0 R "}>>"
+      (between (each n fun k => s!"q {atSlot k} /I{k} Do Q\n"))
+      (rawObj :: List.replicate n (imageObj 1 1 "" (gray8 ++ " /SMask 5 0 R") (zeros 1)))),
+   ("forms", fun n => workDoc s!"/XObject << {each n fun k => s!"/F{k} {6 + 2 * k} 0 R "}>>"
+      (between (each n fun k => s!"/F{k} Do\n")) (pairs n fun k => form k "" s!"q {atSlot k} /I Do Q")),
+   ("soft masks", fun n =>
+      workDoc s!"/ExtGState << {each n fun k => s!"/G{k} << /SMask << /S /Luminosity /G {6 + 2 * k} 0 R >> >> "}>>"
+      (between (each n fun k => s!"q /G{k} gs {100 + 12 * k} 100 10 10 re f Q\n"))
+      (pairs n fun k => form k "/Group << /S /Transparency /CS /DeviceGray >>" s!"q {atSlot k} /I Do Q")),
+   ("patterns", fun n => workDoc s!"/Pattern << {each n fun k => s!"/P{k} {6 + 2 * k} 0 R "}>>"
+      (between ("/Pattern cs " ++ each n fun k => s!"/P{k} scn {100 + 12 * k} 100 10 10 re f\n"))
+      (pairs n fun k => Tests.CFFText.strmObj s!"/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 5 5] /XStep 5 /YStep 5 /Resources << /XObject << /I {5 + 2 * k} 0 R >> >>" "q 5 0 0 5 0 0 cm /I Do Q")),
+   ("inline", fun n => workDoc "" (between (each n fun k => s!"q {atSlot k} BI /W 64 /H 64 /CS /G /BPC 1 /D [0 {1 + k}] /F /AHx ID " ++
+      Tests.CFFText.hex (zeros 512) ++ "\nEI Q\n")) []),
+   ("Type 3 images", glyphs ""),
+   ("Type 3 layers", glyphs "0 0 10 10 re f")]
+
+/-- A prepared page of `b` under `limits`. -/
+def prepared (limits : Limits) (b : ByteArray) (zoom : Rat) : Option Region.PreparedPage := do
+  let d ← (Doc.openDoc limits b).toOption
+  let p ← d.pages[0]?
+  (Region.prepareDocPage limits d p zoom .r0 (Filter.Budget.init limits)).1.toOption
+
+/-- Images of a page that were refused. -/
+def refusedCount (t : ImageTable) : Nat :=
+  let n := fun (s : Slot) => match s with | .refused => 1 | _ => 0
+  t.xobjs.fold (fun a _ s => a + n s) 0 +
+    t.inlines.fold (fun a _ es => es.foldl (fun a e => a + n e.slot) a) 0
+
+/-- **The image work allowance** (task 29.21); returns the number of failures. -/
+def runWork : IO Nat := do
+  let mut failures := 0
+  let report := fun (msg : String) => IO.println s!"  FAIL raster-image: {msg}"
+  let px := fun (r : Glyph.PageRender) (x y : Nat) =>
+    let j := 4 * (y * r.image.w + x)
+    (Clip.getB r.image.data j, Clip.getB r.image.data (j + 1), Clip.getB r.image.data (j + 2))
+  let blue := (0, 0, 255)
+  let red := (255, 0, 0)
+  let white := (255, 255, 255)
+  for (name, mk) in placements do
+    let some one := prepared {} (mk 1) 1 | failures := failures + 1; report s!"{name}: does not render"
+    let some all := prepared {} (mk 5) 1 | failures := failures + 1; report s!"{name}: does not render"
+    let unit := one.fonts.images.purse.used
+    let used := all.fonts.images.purse.used
+    -- Every image is charged, and images of the same size alike.
+    if unit = 0 || used < 5 * unit - unit / 4 || 5 * unit + unit / 4 < used then
+      failures := failures + 1; report s!"{name}: one image {unit} units, five {used}"
+    if refusedCount all.fonts.images != 0 || all.renderFullR.exceeded ||
+        px all.renderFullR 30 760 != red then
+      failures := failures + 1; report s!"{name}: not complete under the default allowance"
+    let small : Limits := { maxImageWork := 5 * unit / 2 }
+    match prepared small (mk 5) 1, prepared small (mk 5) 8 with
+    | some pp, some big =>
+      let r := pp.renderFullR
+      let spent := pp.fonts.images.purse
+      if refusedCount pp.fonts.images != 3 || spent.used < 3 * unit / 2 ||
+          small.maxImageWork < spent.used then
+        failures := failures + 1
+        report s!"{name}: {refusedCount pp.fonts.images} of 5 refused, {spent.used} of {small.maxImageWork} units"
+      -- What was drawn before stays, nothing after the refused image is drawn.
+      if !r.exceeded || px r 30 60 != blue || px r 30 760 != white then
+        failures := failures + 1; report s!"{name}: stopped page {r.exceeded} {px r 30 60} {px r 30 760}"
+      -- A soft mask is painted for every window, so there no tile is complete.
+      match Region.renderRegion big 800 5400 512 512, Region.renderRegion big 0 300 512 512 with
+      | .error (.limitExceeded .renderWork), .ok _ => pure ()
+      | .error (.limitExceeded .renderWork), _ =>
+        if name != "soft masks" then failures := failures + 1; report s!"{name}: a tile elsewhere stopped"
+      | _, _ => failures := failures + 1; report s!"{name}: tiles"
+    | _, _ => failures := failures + 1; report s!"{name}: does not render under a small allowance"
+  -- One object drawn a hundred times is decoded and charged once.
+  let once := workDoc "/XObject << /I 5 0 R >>" (each 100 fun k => s!"q 10 0 0 10 {k} 100 cm /I Do Q\n") [rawObj]
+  let a := (prepared {} once 1).map (·.fonts.images.purse.used)
+  let b := (prepared {} (direct rawObj 1) 1).map (·.fonts.images.purse.used)
+  if a != b || a.isNone then failures := failures + 1; report s!"repeated image: {a} units, once {b}"
+  -- A tiling pattern stops inside its item: 48 instances of a cell of four images of 2^18 samples
+  -- each, drawn twice, read 10^8 samples; the page may count 2^20 steps.
+  let few : Limits := { renderStepFactor := 1, renderStepFloor := 1 <<< 20 }
+  let cells := workDoc "/Pattern << /P 6 0 R >>" "/Pattern cs /P scn 0 0 612 792 re f"
+    [imageObj 512 512 "" gray8 (zeros 262144),
+      Tests.CFFText.strmObj "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 1100 1100] /XStep 500 /YStep 500 /Resources << /XObject << /I 5 0 R >> >>"
+        (each 4 fun _ => "q 300 0 0 300 0 0 cm /I Do Q\n")]
+  match prepared few cells 1 with
+  | some pp =>
+    let s := Region.windowState pp 0 0 612 792
+    IO.println s!"  raster-image: tiling pattern of images stopped at {s.rs.steps} steps"
+    if !s.exceeded || 4 * (1 <<< 20) < s.rs.steps then
+      failures := failures + 1; report s!"tiling pattern: {s.rs.steps} steps, stopped {s.exceeded}"
+  | none => failures := failures + 1; report "tiling pattern: does not render"
+  -- Fax data within what it costs, and 20 units (one code) short of it.
+  let fax := ByteArray.mk (Array.replicate 8 255)
+  let p : Quarantine.CCITT.Params := { k := -1, columns := 64 }
+  match Quarantine.CCITT.decode {} p 64 fax with
+  | ⟨.ok rows, n⟩ =>
+    let again := Quarantine.CCITT.decode {} p 64 fax (n + 20)
+    let less := Quarantine.CCITT.decode {} p 64 fax (n - 20)
+    if again.result.toOption != some rows || again.used != n || rows.size != 512 ||
+        n != Quarantine.CCITT.rowWork p 64 8 + 20 * 64 ||
+        !(match less.result with | .error (.limitExceeded .renderWork) => true | _ => false) then
+      failures := failures + 1; report s!"fax work: {n} units, {again.used}, {less.used}"
+  | _ => failures := failures + 1; report "fax work: not decoded"
+  -- A one-ink tint space becomes a table with the same colours.
+  let f : Shading.Fn := .ps [(0, 1)] [(0, 1), (0, 1), (0, 1)]
+    [.op "dup", .num (1 / 3), .op "mul", .op "exch", .op "dup", .op "dup", .op "mul"]
+  let src : Src := Src.ofPlan { w := 256, h := 1, bpc := none, mask := false, decode := none, interp := false, cs := none } 8 1
+    (.tint { info := .separation .gray none, n := 1, tint := some (f, .rgb) }) .unit
+    (bytes (List.range 256))
+  if (src.tabulate.row 256 0) != (src.row 256 0) || (src.row 256 0).size != 1024 then
+    failures := failures + 1; report "tint table"
+  return failures
+
 /-- Run the suite; returns the number of failures. -/
 def run : IO Nat := do
-  let mut failures := 0
+  let mut failures ← runWork
   let report := fun (msg : String) => IO.println s!"  FAIL raster-image: {msg}"
   let mut dumps : Array (String × Clip.Image) := #[]
   let G := PdfObject.name (nm "DeviceGray")
@@ -161,7 +337,7 @@ def run : IO Nat := do
   if grays i4 != [[128, 255, 0]] then
     failures := failures + 1; report s!"16-bit: {grays i4}"
   -- 5. Indexed (1-bit, lookup string red / green); index 1 then 0.
-  let idx := PdfObject.array [.name (nm "Indexed"), RGB, .int 1, .string [255, 0, 0, 0, 255, 0]]
+  let idx := PdfObject.array [.name (nm "Indexed"), RGB, .int 1, .string [255, 0, 0, 0, 255, 0].toByteArray]
   let i5 := renderImgs 2 1 {} [inlineItem (imgParams 2 1 1 idx) (bytes [0b10000000]) (mat 2 0 0 1 0 0)]
   if px i5 0 0 != (0, 255, 0) || px i5 1 0 != (255, 0, 0) then
     failures := failures + 1; report s!"indexed: {px i5 0 0} {px i5 1 0}"
@@ -199,7 +375,7 @@ def run : IO Nat := do
     let n := refMismatches 48 48 pm9 c
     if n != 0 then
       failures := failures + 1; report s!"placement vs reference: {n} pixels differ"
-  dumps := dumps.push ("skew", renderImgs 48 48 { xobjs := [((1, 0), some pm9)] }
+  dumps := dumps.push ("skew", renderImgs 48 48 { xobjs := .ofList [((1, 0), .drawn pm9)] }
     [.image (.xobject (nm "Im") 1 0) (ctms.headD Matrix.identity) blackFill []])
   -- 10. Clipped: only the left half [0, 2] of a 4×4 black image.
   let clipL : Clip := [⟨⟨#[.moveTo ⟨Fixed.zero, Fixed.zero⟩, .lineTo ⟨Fixed.ofInt 2, Fixed.zero⟩,
@@ -224,9 +400,9 @@ def run : IO Nat := do
   let (tbl, _) := loadImages {} src () [] items12
   let i12 := renderImgs 4 4 tbl items12.toList
   dumps := dumps.push ("xobjects", i12)
-  if tbl.xobjs.length != 2 ||
+  if tbl.xobjs.size != 2 ||
       grays i12 != [[128, 128, 0, 255], [128, 128, 0, 255], [128, 128, 255, 255], [128, 128, 255, 255]] then
-    failures := failures + 1; report s!"xobjects / DCT placeholder: {tbl.xobjs.length} {grays i12}"
+    failures := failures + 1; report s!"xobjects / DCT placeholder: {tbl.xobjs.size} {grays i12}"
   -- 13. Inline image through the interpreter (/ASCIIHexDecode, abbreviated keys).
   let content := "q 2 0 0 1 0 0 cm BI /W 2 /H 1 /CS /G /BPC 8 /F /AHx ID 00FF> EI Q"
   let r := Content.interpBytes {} content.toUTF8

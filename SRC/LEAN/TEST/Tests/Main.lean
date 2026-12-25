@@ -1,6 +1,7 @@
 import LeanPdf
 import Tests.Golden
 import Tests.Adversarial
+import Tests.Scaling
 import Tests.XrefViews
 import Tests.FlateRoundTrip
 import Tests.StreamsView
@@ -59,6 +60,7 @@ import Tests.UriShown
 import Tests.NoteModes
 import Tests.FfiMarksNotes
 import Tests.RegionRender
+import Tests.DictKeys
 
 /-!
 # Test runner
@@ -80,6 +82,7 @@ def suites : List Suite :=
         return if l.maxXObjectDepth == 32 then 0 else 1 },
     { name := "golden", run := LeanPdf.Tests.Golden.run },
     { name := "adversarial", run := LeanPdf.Tests.Adversarial.run },
+    { name := "scaling", run := LeanPdf.Tests.Scaling.run },
     { name := "xref-views", run := LeanPdf.Tests.XrefViews.run },
     { name := "flate-roundtrip", run := LeanPdf.Tests.FlateRoundTrip.run },
     { name := "streams-view", run := LeanPdf.Tests.StreamsView.run },
@@ -137,7 +140,8 @@ def suites : List Suite :=
     { name := "uri-shown", run := LeanPdf.Tests.UriShown.run },
     { name := "note-modes", run := LeanPdf.Tests.NoteModes.run },
     { name := "ffi-marks-notes", run := LeanPdf.Tests.FfiMarksNotes.run },
-    { name := "region-render", run := LeanPdf.Tests.RegionRender.run } ]
+    { name := "region-render", run := LeanPdf.Tests.RegionRender.run },
+    { name := "dict-keys", run := LeanPdf.Tests.DictKeys.run } ]
 
 end LeanPdf.Tests
 

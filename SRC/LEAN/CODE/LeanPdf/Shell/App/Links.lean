@@ -9,7 +9,8 @@ import LeanPdf.Core.Raster.Geom
 The pure, Tk-free part of the viewer's navigation (unverified shell code, but total and checked
 by `#guard`s and a few small theorems). Everything comes from the verified navigation layer
 `Core.Doc.Nav` (task 4.2): the outline (`Nav.outline`, a flat preorder list with depths and
-cycle cuts), link annotations (`Nav.targetOf` on each `/Link`), named destinations (resolved by
+cycle cuts), link annotations (`Nav.targetOfC` on each `/Link`, one name-tree node cache for the
+page, equal to `Nav.targetOf`: `pageLinks_eq_spec`), named destinations (resolved by
 `Nav.resolveDest`) and page labels (`Nav.labelTable`).
 
 * **Text strings** (`textString`, §7.9.2.2): UTF-16BE with a `FE FF` mark (`CMap.utf16`), UTF-8
@@ -292,9 +293,43 @@ def linkOf (doc : Doc) (limits : Limits) (a : PdfObject) : Option Link :=
     else Option.none
   | _ => Option.none
 
-/-- **The links of page `i`** (rule N7: the page's own `/Annots`, each resolved one level), in
-`/Annots` order; empty for an index out of range. -/
-def pageLinks (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
+/-- `linkOf` through the name-tree node cache `c` (`Nav.targetOfC`; `linkOfC_eq`). -/
+def linkOfC (doc : Doc) (limits : Limits) (c : Doc.Nav.DestsCache doc limits) (a : PdfObject) :
+    Option Link × Doc.Nav.DestsCache doc limits :=
+  match Doc.Nav.res doc limits a with
+  | .dict ad =>
+    if Doc.Nav.isLink doc limits ad then
+      match Doc.rectOf (Doc.Nav.getL doc limits ad "Rect") with
+      | some r =>
+        match Doc.Nav.targetOfC doc limits c ad with
+        | (t, c) => (some ⟨Box.ofRect r, actionOf t⟩, c)
+      | Option.none => (Option.none, c)
+    else (Option.none, c)
+  | _ => (Option.none, c)
+
+/-- **`linkOfC` is `linkOf`**, for every cache. -/
+theorem linkOfC_eq (doc : Doc) (limits : Limits) (c : Doc.Nav.DestsCache doc limits)
+    (a : PdfObject) : (linkOfC doc limits c a).1 = linkOf doc limits a := by
+  unfold linkOfC linkOf
+  cases Doc.Nav.res doc limits a with
+  | dict ad =>
+    simp only []
+    split
+    · cases Doc.rectOf (Doc.Nav.getL doc limits ad "Rect") with
+      | some r =>
+        have h := Doc.Nav.targetOfC_eq doc limits c ad
+        rcases hc : Doc.Nav.targetOfC doc limits c ad with ⟨t, c'⟩
+        rw [hc] at h
+        simp only [] at h
+        simp only [Option.map_some, h]
+      | none => rfl
+    · rfl
+  | _ => rfl
+
+/-- What `pageLinks` returns, by definition: `linkOf` on each element of the page's own `/Annots`
+(rule N7, each resolved one level), in order; empty for an index out of range. Every link looks its
+destination up by a walk of its own (`pageLinks_eq_spec`). -/
+def pageLinksSpec (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
   match doc.pages[i]? with
   | Option.none => #[]
   | some p =>
@@ -304,6 +339,36 @@ def pageLinks (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
       match Doc.Nav.getL doc limits pd "Annots" with
       | .array xs => (xs.filterMap (linkOf doc limits)).toArray
       | _ => #[]
+
+/-- `pageLinks` on a document as given (without a fresh call window). -/
+def pageLinksW (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
+  match doc.pages[i]? with
+  | Option.none => #[]
+  | some p =>
+    match Doc.Nav.fetchDict doc limits p.num p.gen with
+    | Option.none => #[]
+    | some pd =>
+      match Doc.Nav.getL doc limits pd "Annots" with
+      | .array xs =>
+        (Doc.Nav.filterMapSt (linkOfC doc limits) xs Doc.Nav.DestsCache.empty []).toArray
+      | _ => #[]
+
+/-- **The links of page `i`** (rule N7: the page's own `/Annots`, each resolved one level), in
+`/Annots` order; empty for an index out of range. Task 29.29: the links of the page share one
+name-tree node cache (8,192 links to names of a flat tree took 28 s), and the call runs on the
+document with an object-stream call window (`Doc.withWindow`), both as in `Nav.pageLinks`. Equal to
+`pageLinksSpec` (`pageLinks_eq_spec`). -/
+def pageLinks (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
+  pageLinksW doc.withWindow limits i
+
+/-- **The cache and the call window change nothing**: `pageLinks` is `pageLinksSpec`, for every
+document, limits and page index. -/
+theorem pageLinks_eq_spec (doc : Doc) (limits : Limits) (i : Nat) :
+    pageLinks doc limits i = pageLinksSpec doc limits i := by
+  unfold pageLinks
+  rw [Doc.Doc.withWindow_eq]
+  unfold pageLinksW pageLinksSpec
+  simp only [Doc.Nav.filterMapSt_eq _ _ (linkOfC_eq doc limits), List.reverse_nil, List.nil_append]
 
 /-- Whether page point `p` lies in box `b` (edges included). -/
 def Box.contains (b : Box) (p : Pt) : Bool :=
@@ -349,13 +414,38 @@ structure Entry where
   /-- What clicking it does. -/
   action : Action
 
-/-- Clamp each depth to one more than the previous entry's (the first entry to 0), so that
-every entry of depth `d > 0` has a parent at depth `d - 1` right before it in the tree. -/
+/-- Deepest nesting the outline panel shows (task 29.23, as `Sidebar.layerFuel` for the layers);
+entries below are shown at this depth. The Tk viewer tags each line with all its ancestors, so an
+outline in which every item is the child of the one before took quadratic time and memory. -/
+def maxOutlineDepth : Nat := 64
+
+/-- Clamp each depth to one more than the previous entry's (the first entry to 0) and to
+`maxOutlineDepth`, so that every entry of depth `d > 0` has a parent at depth `d - 1` right before
+it in the tree. -/
 def clampDepths : Nat → List Entry → List Entry
   | _, [] => []
   | lim, e :: es =>
     let d := min e.depth lim
-    { e with depth := d } :: clampDepths (d + 1) es
+    { e with depth := d } :: clampDepths (min (d + 1) maxOutlineDepth) es
+
+/-- `clampDepths` without the bound `maxOutlineDepth`. -/
+def clampDepthsSpec : Nat → List Entry → List Entry
+  | _, [] => []
+  | lim, e :: es =>
+    let d := min e.depth lim
+    { e with depth := d } :: clampDepthsSpec (d + 1) es
+
+/-- **The bound changes nothing for an outline that is not nested deeper.** -/
+theorem clampDepths_eq_spec (lim : Nat) (es : List Entry)
+    (h : ∀ e ∈ es, e.depth ≤ maxOutlineDepth) :
+    clampDepths (min lim maxOutlineDepth) es = clampDepthsSpec lim es := by
+  induction es generalizing lim with
+  | nil => rfl
+  | cons e es ih =>
+    have he := h e (by simp)
+    have hm : min e.depth (min lim maxOutlineDepth) = min e.depth lim := by omega
+    simp only [clampDepths, clampDepthsSpec, hm]
+    rw [ih _ fun x hx => h x (by simp [hx])]
 
 /-- **The outline entries** of a document (`Nav.outline`, preorder), with `/URI` addresses of
 items whose action is a URI. -/
@@ -376,14 +466,25 @@ def parents (es : List Entry) : List (Option Nat) :=
 
 #guard parents ([0, 1, 2, 1, 0, 1].map fun d => ⟨"", d, false, .none⟩) ==
   [none, some 0, some 1, some 0, none, some 4]
+#guard ((clampDepths 0 ((List.range 100).map fun d => ⟨"", d, false, .none⟩)).map (·.depth)) ==
+  List.range 65 ++ List.replicate 35 64
 #guard (clampDepths 0 ([3, 5, 1].map fun d => ⟨"", d, false, .none⟩)).map (·.depth) == [0, 1, 1]
 
 /-! ## Page labels -/
 
-/-- The labels of all pages as display text (`Nav.labelTable`, one tree walk). -/
-def labels (doc : Doc) (limits : Limits) : Array String :=
+/-- The labels of all pages, with a search of all label ranges per page (`labels_eq_spec`). -/
+def labelsSpec (doc : Doc) (limits : Limits) : Array String :=
   let t := Doc.Nav.labelTable doc limits
   (Array.range doc.pages.size).map fun i => textString (t.label i)
+
+/-- The labels of all pages as display text (`Nav.pageLabels`: one tree walk, one sweep). -/
+def labels (doc : Doc) (limits : Limits) : Array String :=
+  ((Doc.Nav.pageLabels doc limits).map textString).toArray
+
+/-- **`labels` are the labels the table gives each page.** -/
+theorem labels_eq_spec (doc : Doc) (limits : Limits) : labels doc limits = labelsSpec doc limits := by
+  apply Array.ext'
+  simp [labels, labelsSpec, Doc.Nav.pageLabels_eq, Function.comp_def]
 
 /-- The page as shown in the title and status line: `page L (k/n)`, or `page k/n` when the
 label is the page number `k`; `no pages` for a document without pages (not `page 1/0`). -/

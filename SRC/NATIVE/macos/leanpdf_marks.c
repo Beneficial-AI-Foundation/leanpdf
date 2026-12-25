@@ -11,7 +11,12 @@
  * Result shapes (Lean's object layout): `Except ε α` is constructor 0 `error e` / 1 `ok a`
  * with one field; `α × β` is constructor 0 with two fields; scalars inside them (USize, small
  * Nat) are boxed; FloatArray / ByteArray are scalar arrays.
+ *
+ * A store belongs to an open document (task 29.12a): it is made from the facts the document's worker
+ * gave at open and keeps a reference to the document, whose worker builds its saves and previews.
+ * Those long calls work on a snapshot of the store and hold no lock while they wait.
  */
+#include "../c/leanpdf_assert.h" /* before lean.h: a failed assert aborts, never reads stdin */
 #include "leanpdf_marks.h"
 #include "leanpdf_core.h"
 
@@ -24,7 +29,10 @@
 extern lean_object *initialize_leanpdf_LeanPdf_Shell_FfiMarks(uint8_t builtin);
 
 /* Lean exports (LeanPdf/Shell/FfiMarks.lean). */
-extern lean_object *leanpdf_marks_lean_create(lean_object *bytes);
+extern lean_object *leanpdf_marks_lean_create(lean_object *doc);
+/* INTERNAL (leanpdf_core.c). */
+extern lean_object *leanpdf_internal_doc_handle(const leanpdf_document *doc);
+extern leanpdf_request_id leanpdf_internal_next_request_id(void);
 extern size_t leanpdf_marks_lean_page_count(lean_object *h);
 extern lean_object *leanpdf_marks_lean_list(lean_object *h, size_t page, uint8_t all);
 extern lean_object *leanpdf_marks_lean_add_highlight(lean_object *h, size_t page, uint8_t color,
@@ -116,6 +124,7 @@ struct leanpdf_marks {
     atomic_size_t refs;
     pthread_mutex_t lock;
     lean_object *handle; /* LeanPdf.Shell.FfiMarks.Handle, one reference owned */
+    leanpdf_document *doc; /* its document, one reference owned */
 };
 
 /* ---- Helpers --------------------------------------------------------------------------- */
@@ -202,6 +211,21 @@ static void unlock(leanpdf_marks *m) { pthread_mutex_unlock(&m->lock); }
 /* The handle with one more reference, for a call that consumes it (lock held). */
 static lean_object *h_arg(leanpdf_marks *m) { lean_inc(m->handle); return m->handle; }
 
+/* The store as it is now, for a long call that runs without the lock (one reference, for the call to
+   consume). Handles are immutable; their objects are shared with the thread that edits the store
+   meanwhile, so they get atomic reference counts first (lean_mark_mt, as leanpdf_core.c's documents),
+   under the lock that serialises every other use. */
+static lean_object *snapshot(leanpdf_marks *m) {
+    lock(m);
+    lean_mark_mt(m->handle);
+    lean_object *h = h_arg(m);
+    unlock(m);
+    return h;
+}
+
+/* INTERNAL (the C tests; in no public header). */
+lean_object *leanpdf_internal_marks_snapshot(leanpdf_marks *m) { return snapshot(m); }
+
 /* Apply an `Except String (Handle × USize)` result (owned) to the store (lock held). */
 static int apply_edit(leanpdf_marks *m, lean_object *r, uint64_t *id, char **error) {
     if (lean_obj_tag(r) == 0) {
@@ -222,21 +246,25 @@ static int apply_edit(leanpdf_marks *m, lean_object *r, uint64_t *id, char **err
 
 /* ---- Lifetime -------------------------------------------------------------------------- */
 
-leanpdf_marks *leanpdf_marks_create(const uint8_t *bytes, size_t len, char **error) {
-    lean_object *r = leanpdf_marks_lean_create(mk_bytes(bytes, len));
-    if (lean_obj_tag(r) == 0) {
-        set_error(error, dup_lean_string(lean_ctor_get(r, 0)));
-        lean_dec(r);
-        return NULL;
-    }
-    lean_object *h = lean_ctor_get(r, 0);
-    lean_inc(h);
-    lean_dec(r);
+leanpdf_marks *leanpdf_marks_create_doc(leanpdf_document *doc, char **error) {
+    if (!doc) { set_error(error, strdup("no document")); return NULL; }
     leanpdf_marks *m = calloc(1, sizeof *m);
-    if (!m) { lean_dec(h); set_error(error, strdup("out of memory")); return NULL; }
+    if (!m) { set_error(error, strdup("out of memory")); return NULL; }
+    leanpdf_thread_enter();
+    lean_object *d = leanpdf_internal_doc_handle(doc);
+    lean_inc(d);
     atomic_init(&m->refs, 1);
     pthread_mutex_init(&m->lock, NULL);
-    m->handle = h;
+    m->handle = leanpdf_marks_lean_create(d);
+    m->doc = leanpdf_doc_retain(doc);
+    return m;
+}
+
+leanpdf_marks *leanpdf_marks_create(const uint8_t *bytes, size_t len, char **error) {
+    leanpdf_document *doc = leanpdf_doc_open_bytes(bytes, len, NULL, error);
+    if (!doc) return NULL;
+    leanpdf_marks *m = leanpdf_marks_create_doc(doc, error);
+    leanpdf_doc_release(doc); /* the store has its own reference */
     return m;
 }
 
@@ -250,6 +278,7 @@ void leanpdf_marks_release(leanpdf_marks *m) {
     if (atomic_fetch_sub(&m->refs, 1) != 1) return;
     lean_dec(m->handle);
     pthread_mutex_destroy(&m->lock);
+    leanpdf_doc_release(m->doc);
     free(m);
 }
 
@@ -533,14 +562,12 @@ void leanpdf_free_save_result(leanpdf_save_result *r) {
     memset(r, 0, sizeof *r);
 }
 
-int leanpdf_marks_save_build(leanpdf_marks *m, const uint8_t *iv_seed, size_t seed_len,
-                             const char *date, size_t max_output, leanpdf_save_result *out,
-                             char **error) {
+/* The save of the snapshot `h` (consumed); blocks for the workers. */
+static int save_build(lean_object *h, const uint8_t *iv_seed, size_t seed_len, const char *date,
+                      size_t max_output, leanpdf_save_result *out, char **error) {
     memset(out, 0, sizeof *out);
-    lock(m);
-    lean_object *io = leanpdf_marks_lean_save_build(h_arg(m), mk_bytes(iv_seed, iv_seed ? seed_len : 0),
+    lean_object *io = leanpdf_marks_lean_save_build(h, mk_bytes(iv_seed, iv_seed ? seed_len : 0),
                                                     mk_str(date), max_output);
-    unlock(m);
     if (!lean_io_result_is_ok(io)) {
         set_error(error, io_error_of(io));
         lean_dec(io);
@@ -587,12 +614,96 @@ oom:
     return LEANPDF_SAVE_ERR_NO_MEMORY;
 }
 
+int leanpdf_marks_save_build(leanpdf_marks *m, const uint8_t *iv_seed, size_t seed_len,
+                             const char *date, size_t max_output, leanpdf_save_result *out,
+                             char **error) {
+    leanpdf_thread_enter();
+    return save_build(snapshot(m), iv_seed, seed_len, date, max_output, out, error);
+}
+
+/* An asynchronous save, from leanpdf_marks_save_build_async until its callback has run. */
+typedef struct {
+    leanpdf_request_id id;
+    leanpdf_marks *marks;   /* retained: its document must stay open */
+    lean_object *handle;    /* the snapshot (consumed by the build) */
+    uint8_t *seed;          /* zeroed as soon as the build has it */
+    size_t seed_len;
+    char *date;
+    size_t max_output;
+    dispatch_queue_t queue; /* retained */
+    leanpdf_save_fn fn;
+    void *context;
+    int code;
+    char *error;            /* malloc'd; freed after the callback */
+    leanpdf_save_result result;
+} save_job;
+
+static void wipe(uint8_t *p, size_t n) {
+    volatile uint8_t *v = p;
+    while (n--) *v++ = 0;
+}
+
+/* Runs on the caller's queue. */
+static void save_job_deliver(void *p) {
+    save_job *j = p;
+    int ok = j->code == LEANPDF_SAVE_OK;
+    j->fn(j->context, j->id, ok ? LEANPDF_STATUS_OK : LEANPDF_STATUS_ERROR, j->code,
+          ok ? NULL : j->error ? j->error : "the save failed", ok ? &j->result : NULL);
+    free(j->error);
+    dispatch_release(j->queue);
+    free(j);
+}
+
+/* Runs on a global queue: the blocking build, then the callback on the caller's queue. */
+static void save_job_run(void *p) {
+    save_job *j = p;
+    leanpdf_thread_enter();
+    j->code = save_build(j->handle, j->seed, j->seed_len, j->date, j->max_output, &j->result,
+                         &j->error);
+    if (j->seed) wipe(j->seed, j->seed_len);
+    free(j->seed);
+    free(j->date);
+    leanpdf_marks *m = j->marks;
+    dispatch_async_f(j->queue, j, save_job_deliver);
+    leanpdf_marks_release(m); /* here, since the last release of a document waits */
+}
+
+leanpdf_request_id leanpdf_marks_save_build_async(leanpdf_marks *m, const uint8_t *iv_seed,
+                                                  size_t seed_len, const char *date,
+                                                  size_t max_output, dispatch_queue_t queue,
+                                                  leanpdf_save_fn fn, void *context) {
+    if (!m || !queue || !fn) return 0;
+    save_job *j = calloc(1, sizeof *j);
+    if (!j) return 0;
+    if (iv_seed && seed_len) {
+        j->seed = malloc(seed_len);
+        if (!j->seed) { free(j); return 0; }
+        memcpy(j->seed, iv_seed, seed_len);
+        j->seed_len = seed_len;
+    }
+    j->date = strdup(date ? date : "");
+    if (!j->date) {
+        if (j->seed) wipe(j->seed, j->seed_len);
+        free(j->seed);
+        free(j);
+        return 0;
+    }
+    leanpdf_thread_enter();
+    leanpdf_request_id id = j->id = leanpdf_internal_next_request_id();
+    j->marks = leanpdf_marks_retain(m);
+    j->handle = snapshot(m);
+    j->max_output = max_output;
+    j->queue = queue;
+    dispatch_retain(queue);
+    j->fn = fn;
+    j->context = context;
+    dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), j, save_job_run);
+    return id;
+}
+
 int leanpdf_marks_disk_state(leanpdf_marks *m, const uint8_t *disk, size_t len) {
-    lock(m);
-    uint8_t r = leanpdf_marks_lean_disk_state(h_arg(m), mk_bytes(disk, disk ? len : 0),
-                                              disk != NULL);
-    unlock(m);
-    return r;
+    leanpdf_thread_enter();
+    return leanpdf_marks_lean_disk_state(snapshot(m), mk_bytes(disk, disk ? len : 0), disk != NULL);
 }
 
 int leanpdf_marks_save_route(int dirty, int library, int in_memory, int confirmed) {
@@ -658,10 +769,9 @@ void leanpdf_free_marks_bytes(leanpdf_marks_bytes *b) {
 int leanpdf_marks_xfdf_export(leanpdf_marks *m, const char *href, const char *date,
                               size_t max_output, leanpdf_marks_bytes *out, char **error) {
     memset(out, 0, sizeof *out);
-    lock(m);
-    lean_object *io = leanpdf_marks_lean_xfdf_export(h_arg(m), mk_str(href), mk_str(date),
+    leanpdf_thread_enter();
+    lean_object *io = leanpdf_marks_lean_xfdf_export(snapshot(m), mk_str(href), mk_str(date),
                                                      max_output);
-    unlock(m);
     if (!lean_io_result_is_ok(io)) {
         set_error(error, io_error_of(io));
         lean_dec(io);
@@ -697,8 +807,23 @@ void leanpdf_free_xfdf_import(leanpdf_xfdf_import *r) {
 int leanpdf_marks_xfdf_import(leanpdf_marks *m, const uint8_t *bytes, size_t len,
                               leanpdf_xfdf_import *out, char **error) {
     memset(out, 0, sizeof *out);
+    leanpdf_thread_enter();
+    /* Read without the lock (task 29.12b), so that a GUI thread that asks for the marks meanwhile does
+       not wait. A store changed in the meantime is imported into again, now under the lock: no edit is
+       lost. `base` is held, so a new handle cannot have its address. */
+    lean_object *base = snapshot(m);
+    lean_object *data = mk_bytes(bytes, bytes ? len : 0);
+    lean_inc(base);
+    lean_inc(data);
+    lean_object *r = leanpdf_marks_lean_xfdf_import(base, data);
     lock(m);
-    lean_object *r = leanpdf_marks_lean_xfdf_import(h_arg(m), mk_bytes(bytes, bytes ? len : 0));
+    if (m->handle != base) {
+        lean_dec(r);
+        lean_inc(data);
+        r = leanpdf_marks_lean_xfdf_import(h_arg(m), data);
+    }
+    lean_dec(data);
+    lean_dec(base);
     if (lean_obj_tag(r) == 0) {
         unlock(m);
         set_error(error, dup_lean_string(lean_ctor_get(r, 0)));
@@ -707,6 +832,7 @@ int leanpdf_marks_xfdf_import(leanpdf_marks *m, const uint8_t *bytes, size_t len
     }
     lean_object *v = lean_ctor_get(r, 0);
     lean_object *h = lean_ctor_get(v, 0);
+    lean_mark_mt(r); /* `r` is read and dropped below, while another thread may use the store */
     lean_inc(h);
     lean_dec(m->handle);
     m->handle = h;
@@ -873,15 +999,8 @@ uint32_t leanpdf_marks_escape_closes(uint32_t opened) {
 int leanpdf_marks_preview(leanpdf_marks *m, const char *date, leanpdf_marks_bytes *out,
                           char **error) {
     memset(out, 0, sizeof *out);
-    /* A snapshot: handles are immutable, so the (long) build runs without the lock. Its objects
-       are shared with the thread that edits the store meanwhile (which reads and increments the
-       same document and marks), so they get atomic reference counts first (lean_mark_mt, as
-       leanpdf_core.c's documents), under the lock that serialises every other use. */
-    lock(m);
-    lean_mark_mt(m->handle);
-    lean_object *h = h_arg(m);
-    unlock(m);
-    lean_object *io = leanpdf_marks_lean_preview(h, mk_str(date));
+    leanpdf_thread_enter();
+    lean_object *io = leanpdf_marks_lean_preview(snapshot(m), mk_str(date));
     if (!lean_io_result_is_ok(io)) {
         set_error(error, io_error_of(io));
         lean_dec(io);
