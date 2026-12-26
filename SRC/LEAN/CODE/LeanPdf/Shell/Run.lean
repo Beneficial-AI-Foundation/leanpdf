@@ -21,7 +21,7 @@ with the check, `Monitor.after (.ret o r)` when the primitive returns — so the
 file log is the model's (`filesTouched_eq_fsOps`). It is held as an `Effect.Live` (task
 29.23a), which adds and looks up without walking the history; `Live.check_eq` and
 `Live.mon_after` prove it equal to `Policy.check` and `Monitor.after` on the model state
-`Live.mon`. Passive operations (`Op.passive`: refs, tasks, clock, stdio, worker IPC, photos)
+`Live.mon`. Passive operations (`Op.passive`: refs, tasks, clock, stdio, worker IPC)
 skip the monitor unless the run records its trace (`passive_transparent` shows the skip changes
 nothing).
 
@@ -30,7 +30,7 @@ model's), so loops of any length run in constant native stack; it is a `partial 
 code may be.
 
 Toolkit and worker primitives that exist only in one executable (the Tk shim's externs, the
-worker's sandbox externs) come in through `Backend`, which each executable's `main` fills in
+lean-gtk viewer's display connection and window calls, the worker's sandbox externs) come in through `Backend`, which each executable's `main` fills in
 (in a module named `LeanPdf.Shell.Run.*`); `Backend.default` raises for them.
 -/
 
@@ -106,6 +106,30 @@ structure Backend where
   confine : IO String := throw (unavailable "the worker sandbox")
   /-- `Sandbox.armCpu`. -/
   armCpu : IO Unit := throw (unavailable "the worker sandbox")
+  /-- Connect to the local display server number `n` (`Op.displayConnect`). It must never connect to
+  another machine. -/
+  displayConnect : Nat → IO DisplayId := fun _ => throw (unavailable "a display connection")
+  /-- `Op.displayRead`. -/
+  displayRead : DisplayId → Nat → IO (Option ByteArray) := fun _ _ =>
+    throw (unavailable "a display connection")
+  /-- `Op.displayWrite`: the bytes from the offset on; how many were taken. -/
+  displayWrite : DisplayId → ByteArray → Nat → IO Nat := fun _ _ _ =>
+    throw (unavailable "a display connection")
+  /-- `Op.displayWait`. -/
+  displayWait : DisplayId → Bool → Option Nat → IO DisplayReady := fun _ _ _ =>
+    throw (unavailable "a display connection")
+  /-- `Op.displayClose`. -/
+  displayClose : DisplayId → IO Unit := fun _ => throw (unavailable "a display connection")
+  /-- `Op.displayReserve`. -/
+  displayReserve : Nat → IO ShmId := fun _ => throw (unavailable "memory shared with a display")
+  /-- `Op.displayFill`. -/
+  displayFill : ShmId → Nat → ByteArray → IO Unit := fun _ _ _ =>
+    throw (unavailable "memory shared with a display")
+  /-- `Op.displayAttach`. -/
+  displayAttach : DisplayId → ShmId → ByteArray → IO Nat := fun _ _ _ =>
+    throw (unavailable "memory shared with a display")
+  /-- A call of the macOS or Windows window shim (`Op.window`). -/
+  window : (c : WindowCall) → IO c.Result := fun _ => throw (unavailable "a native window")
   /-- Standard input. -/
   stdin : IO IO.FS.Stream := IO.getStdin
   /-- Standard output. -/
@@ -406,6 +430,18 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .cancel t => IO.cancel t
   | @Op.newPromise _ _ => IO.Promise.new
   | .resolve p a => p.resolve a
+  -- The chooser is drawn by the program: only the monitor takes note.
+  | .chooserBegin .. => pure ()
+  | .chooserEnd => pure ()
+  | .displayConnect n => c.backend.displayConnect n
+  | .displayRead d most => c.backend.displayRead d most
+  | .displayWrite d bytes offset => c.backend.displayWrite d bytes offset
+  | .displayWait d writable ns => c.backend.displayWait d writable ns
+  | .displayClose d => c.backend.displayClose d
+  | .displayReserve size => c.backend.displayReserve size
+  | .displayFill m offset bytes => c.backend.displayFill m offset bytes
+  | .displayAttach d m packet => c.backend.displayAttach d m packet
+  | .window call => c.backend.window call
 end
 
 /-- A fresh interpreter context. -/

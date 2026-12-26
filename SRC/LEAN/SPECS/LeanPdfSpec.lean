@@ -1,6 +1,7 @@
 import MODELS.XrefTerm
 import MODELS.Doc
 import MODELS.Unambiguous
+import SPECS_FOR_HUMANS.«Privacy & Security».LocalDisplay
 import SPECS_FOR_HUMANS.«Privacy & Security».MaliciousOrDamagedFiles
 import SPECS_FOR_HUMANS.«Privacy & Security».NoNetworkCameraOrMicrophone
 import SPECS_FOR_HUMANS.«Privacy & Security».OneEntryPerObject

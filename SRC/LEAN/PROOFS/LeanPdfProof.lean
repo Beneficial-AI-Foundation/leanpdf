@@ -39,6 +39,7 @@ import LeanPdfProof.Spec.ContentTokenize
 import LeanPdfProof.Spec.WriteCap
 import LeanPdfProof.Spec.RegionWork
 import LeanPdfProof.Spec.ImageWork
+import LeanPdfProof.ForHumans.PrivacySecurity.LocalDisplay
 import LeanPdfProof.ForHumans.PrivacySecurity.MaliciousOrDamagedFiles
 import LeanPdfProof.ForHumans.PrivacySecurity.NoNetworkCameraOrMicrophone
 import LeanPdfProof.ForHumans.PrivacySecurity.OneEntryPerObject
