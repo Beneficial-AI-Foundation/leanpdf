@@ -11,7 +11,8 @@ Phase 13's `SRC/LEAN/TOOLS/envscan.lean` (PR #25, not on main); whichever lands 
 
 Run from the repository root after the executables' root modules are built:
 
-    lake env lean --run SRC/LEAN/TOOLS/capscan.lean              # viewer, worker, inspect, LeanPdfFfi
+    lake env lean --run SRC/LEAN/TOOLS/capscan.lean              # viewer, worker, inspect, LeanPdfFfi,
+                                                                 # and viewer-gtk when it is built
     lake env lean --run SRC/LEAN/TOOLS/capscan.lean --selftest   # synthetic-graph unit cases
     lake env lean --run SRC/LEAN/TOOLS/capscan.lean --emit-policy  # the C-API policy lines needed now
 
@@ -92,6 +93,26 @@ modules are `LeanPdf.*` and the executables' root modules (`SRC/LEAN/APPS/*.lean
 in `SRC/LEAN/APPS/*.lean`'s `main` counts as outside `Run`). The `@[extern]` declarations themselves
 (`Shim`, `Sandbox`) are primitives, not violations; their callers outside `Run` are.
 
+## The lean-gtk viewer (task 30.8; ledger Decision D30 (2), (5), (6))
+
+`viewer-gtk` (root `LeanPdfViewerGtk`) is a fourth root, scanned when it is built. It exists only
+with the build option `gtk`; without it one line says that it was not scanned, and the three other
+executables are judged as before (`--require viewer-gtk` turns the line into a failure).
+
+* **lean-gtk is a dependency like any other** (D30 (2)): a reachable constant of a `LeanGtk` module
+  that references a primitive, an `@[extern]` of lean-gtk included, is a violation, also when only
+  `LeanPdf.Shell.Run*` calls it. So the interpreter declares its own `@[extern]`s on lean-gtk's C
+  symbols, and the scan compares their types, borrow marks included, with lean-gtk's own
+  declarations of the same symbols (`externPeers`): a wrong type would be undefined behaviour in C.
+* **Local replacements in lean-gtk are followed** (`scanGraph`). lean-gtk uses `attribute [local csimp]`
+  for speed. Its calls that only the compiled code shows are added to the graph and judged; the rule
+  "compiled code calls it" stays as it is for every other module and executable.
+* **Modules, not only constants** (`moduleFaults`): what an executable imports is linked and
+  initialised even if `main` does not reach it. No `LeanGtk` module at all may be imported by an
+  executable that is not the lean-gtk viewer (D30 (5)), which also means that none of its constants
+  is reachable there. The lean-gtk viewer may import neither the umbrella `LeanGtk` nor a sound
+  module (D30 (6)): one with `Audio`, `Pulse` or `Sound` in a component of its name.
+
 ## The allowlist
 
 `allowlist` names the modules still waiting to be ported to the effect layer, each with the
@@ -125,6 +146,10 @@ import only `Init`/`Std`) and runs the real environment extraction on them throu
 `--exe`/`--project`/`--run`/`--allow`/`--search` options below.
 
     --exe NAME=MODULE   scan this executable instead of the built-in three (repeatable)
+    --gtk-exe NAME=MODULE  the same for an executable that is a lean-gtk viewer
+    --require NAME      a target that is not built is a failure (for `viewer-gtk`)
+    --extern-peers M=P1,P2  compare the @[extern]s of module M with those of P1, P2 (repeatable;
+                        with --exe, --gtk-exe or --ffi the built-in comparison is dropped)
     --project PREFIX    project module prefix (repeatable; replaces `LeanPdf` + the roots)
     --run PREFIX        interpreter module prefix (repeatable; replaces `LeanPdf.Shell.Run`)
     --allow MODULE      allowlist entry (repeatable; replaces the built-in allowlist, which
@@ -152,11 +177,26 @@ structure Exe where
   name : String
   /-- The root module, whose `main` is the entry point. -/
   root : Name
+  /-- Is it a lean-gtk viewer (task 30.8)? Only such an executable may import lean-gtk. -/
+  gtk : Bool := false
   deriving Inhabited
 
 /-- The shipped executables (Decisions 17.1 §6). Test-only executables are not listed. -/
 def shippedExes : List Exe :=
-  [⟨"viewer", `LeanPdfViewer⟩, ⟨"worker", `LeanPdfWorker⟩, ⟨"inspect", `LeanPdfInspect⟩]
+  [{ name := "viewer", root := `LeanPdfViewer }, { name := "worker", root := `LeanPdfWorker },
+   { name := "inspect", root := `LeanPdfInspect }]
+
+/-- The lean-gtk viewer (task 30.8), built only with the option `gtk`. -/
+def gtkViewer : Exe := { name := "viewer-gtk", root := `LeanPdfViewerGtk, gtk := true }
+
+/-- The root of lean-gtk's modules; as a module, its umbrella. -/
+def toolkitRoot : Name := `LeanGtk
+
+/-- Interpreter modules whose `@[extern]`s stand on lean-gtk's C symbols, with the lean-gtk modules
+that declare the same symbols (D30 (2)). -/
+def externPeers : List (Name × List Name) :=
+  [(`LeanPdf.Shell.Run.Display,
+    [`LeanGtk.Driver.Posix, `LeanGtk.Driver.Shm, `LeanGtk.Driver.Assets])]
 
 /-- The interpreter modules: `LeanPdf.Shell.Run` and its submodules (Decisions 17.1 §1). -/
 def runPrefixes : List Name := [`LeanPdf.Shell.Run]
@@ -275,6 +315,10 @@ structure Result where
   depModsReached : Nat := 0
   /-- Dependency modules in the environment. -/
   depMods : Nat := 0
+  /-- Imported modules that may not be there, with the reason (`moduleFaults`). -/
+  faults : Array (Name × String) := #[]
+  /-- Edges found only in lean-gtk's compiled code (`scanGraph`). -/
+  followed : Nat := 0
   deriving Inhabited
 
 /-- Breadth-first closure of `roots` over `refs` (with a visited set; terminates because the
@@ -358,6 +402,22 @@ def check (cfg : Config) (g : Graph) (roots : Array Name) : Result := Id.run do
   return { reached := seen.size, violations := sorted, depReached,
            depModsReached := depMs.size, depMods := cfg.deps.size }
 
+/-- Is `m` one of lean-gtk's sound modules (D30 (6): `Audio`, `Backend.Audio`, `Backend.Pulse`,
+`Driver.*Audio`, and what else has sound in its name)? -/
+def isSound (m : Name) : Bool :=
+  under [toolkitRoot] m && m.components.any fun c =>
+    ["Audio", "Pulse", "Sound"].any fun w => (c.toString.splitOn w).length > 1
+
+/-- **The rules on imported modules** (module doc, "The lean-gtk viewer"): the modules `mods` of an
+executable that may not be there, each with the reason. `gtk`: it is a lean-gtk viewer. -/
+def moduleFaults (gtk : Bool) (mods : Array Name) : Array (Name × String) :=
+  mods.filterMap fun m =>
+    if !under [toolkitRoot] m then none
+    else if !gtk then some (m, "a lean-gtk module in an executable that is not the lean-gtk viewer")
+    else if m == toolkitRoot then some (m, "the umbrella of lean-gtk")
+    else if isSound m then some (m, "a sound module of lean-gtk")
+    else none
+
 /-- The verdict over all scanned executables. -/
 structure Verdict where
   /-- Violations in modules not on the allowlist (fail). -/
@@ -366,10 +426,12 @@ structure Verdict where
   listed : Array (Name × Nat)
   /-- Allowlisted modules that no longer violate anywhere (fail). -/
   stale : Array Name
+  /-- Imported modules that may not be there, all executables together (fail). -/
+  faults : Nat := 0
   deriving Inhabited
 
 /-- Did the scan pass? -/
-def Verdict.ok (v : Verdict) : Bool := v.unlisted.isEmpty && v.stale.isEmpty
+def Verdict.ok (v : Verdict) : Bool := v.unlisted.isEmpty && v.stale.isEmpty && v.faults == 0
 
 /-- Judge the per-executable results against the allowlist. `complete` is false when an
 executable was skipped; staleness is then not judged (a skipped executable may hold the
@@ -390,7 +452,7 @@ def judge (cfg : Config) (rs : Array (String × Result)) (complete : Bool) : Ver
         if v.module == m then pairs := pairs.insert (v.const, v.target)
     listed := listed.push (m, pairs.size)
     if pairs.size == 0 && complete then stale := stale.push m
-  return { unlisted, listed, stale }
+  return { unlisted, listed, stale, faults := rs.foldl (fun n (_, r) => n + r.faults.size) 0 }
 
 /-! ## The C API: exports under a recorded effect policy (task 18.4) -/
 
@@ -540,6 +602,8 @@ structure Links where
   csimp : Std.HashMap Name (Array Name) := {}
   /-- C symbol → the Lean function exported under it. -/
   exported : Std.HashMap String Name := {}
+  /-- Function of lean-gtk → what only its compiled code calls (`scanGraph`). -/
+  compiled : Std.HashMap Name (Array Name) := {}
 
 /-- The links of `env`. -/
 def linksOf (env : Environment) : Links := Id.run do
@@ -571,7 +635,7 @@ def nodeOf (cfg : Config) (env : Environment) (l : Links) (n : Name) (ci : Const
   let refs := match n with
     | .str base "_unsafe_rec" => refs.push base
     | _ => refs
-  let refs := refs ++ l.csimp.getD n #[]
+  let refs := refs ++ l.csimp.getD n #[] ++ l.compiled.getD n #[]
   let refs := if isExtern env n then
       match (getExternNameFor env `c n).bind (l.exported[·]?) with
       | some f => refs.push f
@@ -850,6 +914,19 @@ def cases : List Case := [
     roots := [`main, `D.initFn]
     expectViol := [`D.initFn] }]
 
+/-- The synthetic cases of `moduleFaults`: name, lean-gtk viewer or not, modules, the refused ones. -/
+def moduleCases : List (String × Bool × List Name × List Name) := [
+  ("no lean-gtk module in the Tk viewer", false, [`Init, `P.App, `LeanGtkish.Audio], []),
+  ("planted: a lean-gtk module in the Tk viewer", false, [`P.App, `LeanGtk.View.Text],
+    [`LeanGtk.View.Text]),
+  ("lean-gtk without sound in its viewer", true, [`P.App, `P.Audio, `LeanGtk.Backend.X11.Host], []),
+  ("planted: the umbrella", true, [`LeanGtk, `LeanGtk.View.Text], [`LeanGtk]),
+  ("planted: sound modules", true, [`LeanGtk.Audio.Mix, `LeanGtk.Backend.Audio.Null,
+      `LeanGtk.Backend.Pulse.Address, `LeanGtk.Driver.MacAudio, `LeanGtk.App.SoundBoard,
+      `LeanGtk.Driver.Shm],
+    [`LeanGtk.Audio.Mix, `LeanGtk.Backend.Audio.Null, `LeanGtk.Backend.Pulse.Address,
+      `LeanGtk.Driver.MacAudio, `LeanGtk.App.SoundBoard])]
+
 /-- One synthetic C-API case: export rows `(symbol, root constant)`, the policy, and the expected
 `(unlisted, excess, stale)` symbols. -/
 structure FfiCase where
@@ -912,7 +989,12 @@ def selftest : IO Nat := do
     unless ok do fails := fails + 1
     let verdict := if v.ok then "scan passes" else "scan fails"
     IO.println s!"[{if ok then "ok" else "FAIL"}] {c.name}: {verdict}; violations {gotViol}, stale {gotStale}"
-  let total := cases.length + ffiCases.length
+  for (name, gtk, mods, expect) in moduleCases do
+    let got := (moduleFaults gtk mods.toArray).toList.map (·.1)
+    let ok := got == expect
+    unless ok do fails := fails + 1
+    IO.println s!"[{if ok then "ok" else "FAIL"}] modules: {name}: refused {got}"
+  let total := cases.length + ffiCases.length + moduleCases.length
   IO.println s!"capscan selftest: {total - fails}/{total} cases as expected"
   return fails
 
@@ -940,6 +1022,10 @@ structure Opts where
   ffi : List (String × List Name) := []
   /-- The C-API policy file (`none`: the built-in `SRC/TOOLS/capscan-ffi-policy.txt`). -/
   policy : Option System.FilePath := none
+  /-- Targets that must be built (`--require`). -/
+  require : List String := []
+  /-- The comparisons of `@[extern]`s given with `--extern-peers`. -/
+  peers : List (Name × List Name) := []
   /-- Print the policy the C-API exports currently need, instead of judging. -/
   emitPolicy : Bool := false
 
@@ -950,8 +1036,18 @@ def parseArgs : List String → Opts → Except String Opts
   | "--verbose" :: r, o => parseArgs r { o with verbose := true }
   | "--exe" :: a :: r, o =>
     match a.splitOn "=" with
-    | [n, m] => parseArgs r { o with exes := o.exes ++ [⟨n, m.toName⟩] }
+    | [n, m] => parseArgs r { o with exes := o.exes ++ [{ name := n, root := m.toName }] }
     | _ => .error s!"--exe expects NAME=MODULE, got {a}"
+  | "--gtk-exe" :: a :: r, o =>
+    match a.splitOn "=" with
+    | [n, m] => parseArgs r { o with exes := o.exes ++ [{ name := n, root := m.toName, gtk := true }] }
+    | _ => .error s!"--gtk-exe expects NAME=MODULE, got {a}"
+  | "--require" :: a :: r, o => parseArgs r { o with require := o.require ++ [a] }
+  | "--extern-peers" :: a :: r, o =>
+    match a.splitOn "=" with
+    | [m, ps] =>
+      parseArgs r { o with peers := o.peers ++ [(m.toName, (ps.splitOn ",").map String.toName)] }
+    | _ => .error s!"--extern-peers expects MODULE=PEER,PEER…, got {a}"
   | "--project" :: a :: r, o => parseArgs r { o with project := o.project ++ [a.toName] }
   | "--run" :: a :: r, o => parseArgs r { o with run := o.run ++ [a.toName] }
   | "--allow" :: a :: r, o => parseArgs r { o with allow := some ((o.allow.getD []) ++ [a.toName]) }
@@ -969,6 +1065,32 @@ def parseArgs : List String → Opts → Except String Opts
 def oleanPath (dir : System.FilePath) (m : Name) : System.FilePath :=
   (m.components.foldl (fun p c => p / c.toString) dir).addExtension "olean"
 
+/-- The graph below `roots`, its check, and the comparison with the compiled code (`unseenCalls`).
+
+In a lean-gtk viewer (`gtk`) a call that only the compiled code of a lean-gtk function shows becomes an
+edge, and the graph is built again until there is no new one. lean-gtk replaces slow definitions by
+fast ones with `attribute [local csimp]`, which leaves no other trace. So the replacement is walked and
+judged like any other code of lean-gtk, instead of being refused unseen. In every other module, and in
+every other executable, such a call stays a violation. -/
+def scanGraph (gtk : Bool) (cfg : Config) (env : Environment) (sep : Separate) (roots : Array Name) :
+    Result := Id.run do
+  let mut l := linksOf env
+  let mut followed := 0
+  let mut g := graphOf cfg env l roots
+  let mut hidden := unseenCalls cfg env l sep roots g
+  -- a bound for safety: what is left after it is reported
+  for _ in [0:100] do
+    let new := hidden.filter fun v =>
+      gtk && under [toolkitRoot] v.module && v.target != v.const && env.contains v.target
+    if new.isEmpty then break
+    for v in new do
+      l := { l with compiled := l.compiled.insert v.const ((l.compiled.getD v.const #[]).push v.target) }
+    followed := followed + new.size
+    g := graphOf cfg env l roots
+    hidden := unseenCalls cfg env l sep roots g
+  let r := check cfg g roots
+  return { r with violations := r.violations ++ hidden, followed }
+
 /-- Scan one executable: import its root, build the graph, check. -/
 def scanExe (cfg : Config) (e : Exe) : IO Result := do
   let env ← importModules #[{ module := e.root }] {} (loadExts := false)
@@ -976,10 +1098,54 @@ def scanExe (cfg : Config) (e : Exe) : IO Result := do
   -- `@[export]`s are entry points too: C code (e.g. the Tk shim's dispatch) calls them
   let sep ← separateOf cfg env
   let roots := #[`main] ++ startupRoots cfg env ++ sep.inits ++ (exportsOf cfg env).map (·.2)
-  let l := linksOf env
-  let g := graphOf cfg env l roots
-  let r := check cfg g roots
-  return { r with violations := r.violations ++ unseenCalls cfg env l sep roots g }
+  return { scanGraph e.gtk cfg env sep roots with
+           faults := moduleFaults e.gtk env.header.moduleNames }
+
+/-- The type of an `@[extern]` for the comparison: a constant of the project or a dependency (an
+opaque type of the C side) counts by the last part of its name, everything else as it is. The
+borrow marks (`@&`) are part of the type; the names of the arguments are not. -/
+def peerType (cfg : Config) (env : Environment) (ty : Expr) : Expr :=
+  ty.replace fun
+    | .const n us =>
+      let m := moduleOf env n
+      match n with
+      | .str _ last => if cfg.isProject m || cfg.isDep m then some (.const (.str .anonymous last) us) else none
+      | _ => none
+    | _ => none
+
+/-- **The interpreter's `@[extern]`s against lean-gtk's** (module doc): each one that module `m`
+declares must have the C name and the type of one declared in `peers`. The number compared and what is
+wrong. -/
+def scanPeers (cfg : Config) (m : Name) (peers : List Name) : IO (Nat × Array String) := do
+  let env ← importModules ((m :: peers).toArray.map ({ module := · })) {} (loadExts := false)
+  let cfg := { cfg with deps := ← depModules cfg env }
+  let externs (ms : List Name) : Array (Name × String × Expr) := Id.run do
+    let mut out := #[]
+    for h : i in [0:env.header.moduleNames.size] do
+      unless ms.contains env.header.moduleNames[i] do continue
+      let some md := env.header.moduleData[i]? | continue
+      for n in md.constNames do
+        if isExtern env n then
+          if let (some sym, some ci) := (getExternNameFor env `c n, env.find? n) then
+            out := out.push (n, sym, peerType cfg env ci.type)
+    return out
+  let theirs := externs peers
+  let mut bad := #[]
+  let ours := externs [m]
+  for (n, sym, ty) in ours do
+    let n := (privateToUserName? n).getD n
+    match theirs.filter (·.2.1 == sym) with
+    | #[] => bad := bad.push s!"{n}: no @[extern] for {sym} in {peers}"
+    | ts =>
+      for (t, _, ty') in ts do
+        unless ty == ty' do
+          bad := bad.push s!"{n}: the type for {sym} is not that of {(privateToUserName? t).getD t}: {ty} / {ty'}"
+  if ours.isEmpty then bad := bad.push s!"{m}: no @[extern] to compare"
+  return (ours.size, bad)
+
+/-- Is lean-gtk among the packages of this build (the option `gtk` is on)? -/
+def toolkitAvailable : IO Bool := do
+  (← searchPathRef.get).anyM fun dir => (dir / toolkitRoot.toString).isDir
 
 /-- Print one executable's result. -/
 def report (cfg : Config) (verbose : Bool) (e : Exe) (r : Result) : IO Unit := do
@@ -993,6 +1159,12 @@ def report (cfg : Config) (verbose : Bool) (e : Exe) (r : Result) : IO Unit := d
     {listedMods.size} allowlisted modules still violating; dependency code: {r.depReached} \
     reachable constants in {r.depModsReached} of {r.depMods} dependency modules, judged like \
     project code outside Run (pure @[extern]s are primitives, initialisers are roots)"
+  if r.followed > 0 then
+    IO.println s!"  {r.followed} calls seen only in the compiled code of lean-gtk (local @[csimp]) were \
+      followed and judged too"
+  for (m, why) in r.faults.toList.take (if verbose then r.faults.size else 20) do
+    IO.println s!"  [MODULE] {e.name} imports {m}: {why}"
+  if !verbose && r.faults.size > 20 then IO.println s!"      … {r.faults.size - 20} more (--verbose)"
   for m in mods do
     let vs := r.violations.filter (·.module == m)
     let tag := if allowed.contains m then "allowlisted" else "VIOLATION"
@@ -1045,14 +1217,15 @@ def run (args : List String) : IO UInt32 := do
   if o.selftest then
     return if (← selftest) == 0 then 0 else 1
   -- `--exe`/`--ffi` replace the built-in targets (and the built-in allowlist and policy)
-  let custom := !o.exes.isEmpty || !o.ffi.isEmpty
+  let custom := !o.exes.isEmpty || !o.ffi.isEmpty || !o.peers.isEmpty
   let exes := if custom then o.exes else shippedExes
   let ffis ← if custom then pure o.ffi else
     match ← lakefileFfiModules with
     | .ok ms => pure [("LeanPdfFfi", ms)]
     | .error e => do IO.eprintln s!"capscan: {e}"; return 2
   let cfg : Config := {
-    project := if o.project.isEmpty then `LeanPdf :: shippedExes.map (·.root) else o.project
+    project := if o.project.isEmpty then
+      `LeanPdf :: (shippedExes ++ [gtkViewer] ++ o.exes).map (·.root) else o.project
     run := if o.run.isEmpty then runPrefixes else o.run
     allow := match o.allow with
       | some l => l.map (·, "--allow")
@@ -1070,6 +1243,37 @@ def run (args : List String) : IO UInt32 := do
     let r ← scanExe cfg e
     report cfg o.verbose e r
     rs := rs.push (e.name, r)
+  -- the lean-gtk viewer: a root like the others when it is built (task 30.8)
+  let mut absent := false
+  unless custom do
+    let e := gtkViewer
+    let why ← do
+      if !(← toolkitAvailable) then pure (some "the option gtk is off")
+      else if !(← (oleanPath o.oleanDir e.root).pathExists) then pure (some s!"{e.root} is not built")
+      else pure none
+    match why with
+    | none =>
+      let r ← scanExe cfg e
+      report cfg o.verbose e r
+      rs := rs.push (e.name, r)
+    | some why =>
+      absent := o.require.contains e.name
+      IO.println s!"capscan {e.name}: {if absent then "MISSING" else "not scanned"}, {why}"
+  -- its interpreter's foreign functions against lean-gtk's declarations
+  let mut badPeers := 0
+  for (m, ps) in (if custom then o.peers else externPeers) do
+    let there ← if custom then pure true
+      else if !(← toolkitAvailable) then pure false
+      else (m :: ps).allM fun n => do
+        try (← findOLean n).pathExists catch _ => pure false
+    if there then
+      let (n, bad) ← scanPeers cfg m ps
+      IO.println s!"capscan {m}: {n} @[extern]s compared with {ps}, {bad.size} faults"
+      for b in bad do IO.println s!"  [EXTERN] {b}"
+      badPeers := badPeers + bad.size
+    else
+      absent := absent || o.require.contains gtkViewer.name
+      IO.println s!"capscan {m}: @[extern]s not compared, lean-gtk's {ps} are not built (the option gtk)"
   -- the C-API libraries: every export against its policy line
   let mut uses : Array ExportUse := #[]
   let mut ffiComplete := true
@@ -1122,13 +1326,14 @@ def run (args : List String) : IO UInt32 := do
   let allDone := complete && ffiComplete
   if !allDone then
     IO.println "capscan: incomplete (a target was skipped); stale entries not judged"
-  if v.ok && pv.ok && unseen.isEmpty then
+  if v.ok && pv.ok && unseen.isEmpty && !absent && badPeers == 0 then
     IO.println s!"capscan: OK ({rs.size} executables, {v.listed.size} allowlisted modules; \
       {ffis.length} C-API libraries, {uses.size} exports+initialisers within {polPath}; {ms} ms)"
     return (if allDone then 0 else 2)
   else
     IO.println s!"capscan: FAILED: {v.unlisted.size} violations outside the allowlist, \
-      {v.stale.size} stale allowlist entries; C API: {pv.unlisted.size} exports without a \
+      {v.stale.size} stale allowlist entries, {v.faults} modules that may not be imported, \
+      {badPeers} faults in @[extern]s{if absent then ", a required target is missing" else ""}; C API: {pv.unlisted.size} exports without a \
       policy line, {pv.excess.size} capabilities beyond the policy, {pv.stale.size} stale \
       policy entries, {unseen.size} calls only in compiled code ({ms} ms)"
     return 1

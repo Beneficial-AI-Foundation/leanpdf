@@ -31,6 +31,10 @@
 #               SRC/TOOLS/capscan-ffi-policy.txt, task 18.4), runs the scan's
 #               synthetic self-test, the scan, and the planted fixtures
 #               (SRC/TOOLS/capscan-fixtures/run.sh). It always runs on the repository, not --root.
+#               The lean-gtk viewer (task 30.8) is a fourth root in a build configured with
+#               -Kgtk=true: then its root module (once it exists) and the interpreter's display module
+#               are built and must be there. Without the option capscan says in a line that they were
+#               not scanned; the rule that the other executables import no LeanGtk module always holds.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -124,8 +128,23 @@ if [ "$capscan" = 1 ]; then
     echo "capscan: building the executables' root modules or LeanPdfFfi failed" >&2
     status=1
   else
+    gtkargs=()
+    case ":$(lake env printenv LEAN_PATH)" in
+      */lean-gtk/*)
+        # with the option: a stale .olean of the new viewer would be scanned silently, too
+        gtkmods=(LeanPdfGtk +LeanGtk.Driver.Posix +LeanGtk.Driver.Shm +LeanGtk.Driver.Assets)
+        if [ -e SRC/LEAN/APPS/LeanPdfViewerGtk.lean ]; then
+          gtkmods+=(+LeanPdfViewerGtk)
+          gtkargs=(--require viewer-gtk)
+        fi
+        if ! out="$(lake build "${gtkmods[@]}" 2>&1)"; then
+          printf '%s\n' "$out" >&2
+          echo "capscan: building the lean-gtk viewer's modules failed" >&2
+          status=1
+        fi ;;
+    esac
     lake env lean --run SRC/LEAN/TOOLS/capscan.lean --selftest || status=1
-    lake env lean --run SRC/LEAN/TOOLS/capscan.lean || status=1
+    lake env lean --run SRC/LEAN/TOOLS/capscan.lean ${gtkargs[@]+"${gtkargs[@]}"} || status=1
     SRC/TOOLS/capscan-fixtures/run.sh -q || status=1
   fi
 fi

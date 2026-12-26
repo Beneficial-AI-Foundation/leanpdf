@@ -14,11 +14,13 @@ Usage (from anywhere; Python standard library only):
     python3 -I SRC/TOOLS/capability-scan.py                 # scan what is built, plists always
     python3 -I SRC/TOOLS/capability-scan.py --require viewer --require worker   # CI, Linux
     python3 -I SRC/TOOLS/capability-scan.py --require worker --require app      # CI, macOS
+    python3 -I SRC/TOOLS/capability-scan.py --require viewer-gtk   # built with -Kgtk=true
     python3 -I SRC/TOOLS/capability-scan.py --self-test     # planted violations must be caught
 
 What is scanned
 ---------------
 * Linux: `.lake/build/bin/viewer` (Tk shell) and `.lake/build/bin/worker` (ELF), when built.
+* Linux, when built (option `gtk`): `.lake/build/bin/viewer-gtk`, the lean-gtk viewer; see below.
 * macOS: `.lake/build/bin/worker`, and `SRC/NATIVE/macos/build/LeanPdf.app` (every Mach-O file under
   `Contents/MacOS`, `Contents/Helpers`, `Contents/Frameworks`), when built.
 * Always: every `*.plist` and `*.entitlements` under `SRC/NATIVE/macos/` (not `SRC/NATIVE/macos/build/`), plus the
@@ -78,6 +80,21 @@ On top of that, for every scanned binary:
 5. Raw strings: the same distinctive class/selector/function names as bytes in the file,
    which catches dynamic lookups (`NSClassFromString("AVCaptureDevice")`, ObjC selector
    tables, `dlsym`) that leave no symbol.
+
+The lean-gtk viewer (task 30.8, ledger Decision D30 (2))
+--------------------------------------------------------
+`viewer-gtk` speaks the X11 protocol itself, so one of our objects has to open a socket: lean-gtk's
+transport `lgtk_posix.o`. `GTK_SITES` lists the functions of lean-gtk's C objects that may call the
+socket API, each with the calls it may make; everything else is judged as in the other binaries:
+
+* `lgtk_connect` (`socket`, `connect`) and `lgtk_pair` (`socketpair`) in `lgtk_posix.o`. The first knows
+  no address family but `AF_UNIX`, and `Run/Display.lean` gives it the path of a local display.
+* `lgtk_shm_send` (`sendmsg`) in `lgtk_shm.o`: it hands the descriptor of a block of shared memory to
+  the display server over the socket that is already open. It opens nothing. D30 (2) speaks of one
+  transport object; this one call is the exception.
+* Lake links every C object of lean-gtk, its Wayland transport included (`lgtk_wl*.o`: `socket`,
+  `connect`, `sendmsg`, `recvmsg`). The linker drops what nothing refers to. Such an object passes only
+  when none of its functions is in the binary.
 
 The plist check fails on the usage descriptions `NSCameraUsageDescription`,
 `NSMicrophoneUsageDescription`, `NSLocalNetworkUsageDescription`, `NSBonjourServices`, and
@@ -157,6 +174,10 @@ MACOS_LIBS = re.compile(
     r"/(AVFoundation|AVFAudio|AVKit|AVRouting|CoreMedia|CoreMediaIO|CoreAudio|CoreAudioKit"
     r"|AudioToolbox|AudioUnit|ScreenCaptureKit|Speech|Network|CFNetwork|NetworkExtension"
     r"|MultipeerConnectivity|WebKit)\.framework/|/libcurl[.\d]*\.dylib|/libresolv[.\d]*\.dylib")
+
+# The lean-gtk viewer only: C object of lean-gtk -> function -> the socket calls it may make.
+GTK_SITES = {"lgtk_posix.o": {"lgtk_connect": {"socket", "connect"}, "lgtk_pair": {"socketpair"}},
+             "lgtk_shm.o": {"lgtk_shm_send": {"sendmsg"}}}
 
 PLIST_KEYS = {"NSCameraUsageDescription": "camera", "NSMicrophoneUsageDescription": "microphone",
               "NSLocalNetworkUsageDescription": "network", "NSBonjourServices": "network"}
@@ -342,19 +363,39 @@ def object_findings(nm_undef: list[tuple[str, str, str]], macho: bool) -> list[t
     return out
 
 
+def is_gtk_object(path: Path) -> bool:
+    """A C object that lean-gtk's own package built."""
+    return path.parts[-5:-1] == ("lean-gtk", ".lake", "build", "c")
+
+
+def gtk_object_findings(name: str, defined: set[str], found: list[tuple[str, str, str]],
+                        in_binary: set[str]) -> list[tuple[str, str, str]]:
+    """What is left of the findings of lean-gtk's C object `name` in the lean-gtk viewer: a listed
+    object may refer to its listed calls, another one to nothing unless the linker dropped it
+    (`defined`: its global functions, `in_binary`: the symbols of the binary)."""
+    if name in GTK_SITES:
+        may = set().union(*GTK_SITES[name].values())
+        return [f for f in found if f[1] not in may]
+    dropped = bool(in_binary) and bool(defined) and not (defined & in_binary)
+    return [] if dropped else found
+
+
 def callsite_findings(refs: dict[str, set[str]], imports: set[str], toolchain: set[str],
-                      ours: set[str], tc_undef: set[str] | None = None) -> list[str]:
+                      ours: set[str], tc_undef: set[str] | None = None,
+                      sites: dict[str, set[str]] | None = None) -> list[str]:
     """Messages for network references from functions that are not the toolchain's, and
     for forbidden imports with no attributable direct reference that the toolchain's
     libraries do not reference either (`tc_undef`: their undefined symbols). libuv takes
     `getpeername`/`getsockname` by address (a GOT entry, no call instruction), so such an
     import is explained by the runtime; our objects' own address-taking is caught by the
-    object-level check, and a Swift call is a direct `bl` to the stub, attributed above."""
+    object-level check, and a Swift call is a direct `bl` to the stub, attributed above.
+    `sites`: functions of our objects that may make the calls listed for them (`GTK_SITES`)."""
     msgs = []
     for target, callers in sorted(refs.items()):
         if not (BSD.match(target) or LEANNET.search(target)):
             continue
-        bad = sorted(c for c in callers if c in ours or c not in toolchain)
+        bad = sorted(c for c in callers if (c in ours or c not in toolchain)
+                     and target not in (sites or {}).get(c, ()))
         if bad:
             shown = ", ".join(bad[:4]) + (f" (+{len(bad) - 4} more)" if len(bad) > 4 else "")
             msgs.append(f"{target} is referenced by our code: {shown}")
@@ -414,9 +455,14 @@ def nm_text(path: Path, *flags: str) -> str:
     return run(["nm", *flags, str(path)])
 
 
-def check_objects(rep: Report, label: str, objs: list[Path], macho: bool) -> set[str]:
-    """Object-level check; returns the symbols our objects define (for attribution)."""
+def check_objects(rep: Report, label: str, objs: list[Path], macho: bool,
+                  in_binary: set[str] | None = None,
+                  sites: dict[str, set[str]] | None = None) -> set[str]:
+    """Object-level check; returns the symbols our objects define (for attribution).
+    For the lean-gtk viewer only: `in_binary`, the symbols of the binary, turns on the rules for
+    lean-gtk's C objects, and `sites` receives the functions that may make socket calls."""
     defined: set[str] = set()
+    owners: dict[str, int] = {}
     missing = [o for o in objs if not o.exists()]
     if missing:
         rep.fail(f"{label}: {len(missing)} link input(s) missing, e.g. {missing[0]} (stale build?)")
@@ -426,19 +472,35 @@ def check_objects(rep: Report, label: str, objs: list[Path], macho: bool) -> set
             continue
         try:
             undef = parse_nm(nm_text(o, "-u"))
-            for _m, typ, name in parse_nm(nm_text(o, "--defined-only")):
-                if typ:
-                    defined.add(norm(name, macho))
+            table = [(typ, norm(name, macho))
+                     for _m, typ, name in parse_nm(nm_text(o, "--defined-only")) if typ]
+            defined |= {n for _t, n in table}
         except ToolError as e:
             rep.fail(f"{label}: nm failed on {o}: {e}")
             continue
-        for member, sym, cap in object_findings(undef, macho):
+        bad = object_findings(undef, macho)
+        if in_binary is not None:
+            for _t, n in table:
+                owners[n] = owners.get(n, 0) + 1
+            if is_gtk_object(o):
+                # Global names only: several objects have a static `failure`. What a static function
+                # in the binary calls is seen at the call site.
+                bad = gtk_object_findings(o.name, {n for t, n in table if t.isupper()}, bad, in_binary)
+                if sites is not None:
+                    sites.update(GTK_SITES.get(o.name, {}))
+        for member, sym, cap in bad:
             found += 1
             where = f"{o}" + (f" [{member}]" if member and member != str(o) else "")
             rep.fail(f"{label}: object {where} references {sym} ({cap})")
+    # a second function of the same name in another object must not pass for the listed one
+    for n in [n for n in (sites or {}) if owners.get(n) != 1]:
+        found += 1
+        rep.fail(f"{label}: {n} is defined in {owners.get(n, 0)} objects")
+        del sites[n]
     if not found:
         rep.ok(f"{label}: {len(objs)} object(s)/archive(s) of our code reference no "
-               "capture or network symbol")
+               "capture or network symbol" + ("" if in_binary is None else
+               ", but for the local transport of lean-gtk (" + ", ".join(sorted(sites or {})) + ")"))
     return defined
 
 
@@ -470,7 +532,8 @@ def disassemble(path: Path, macho: bool) -> str:
 
 
 def check_binary(rep: Report, label: str, path: Path, objs: list[Path] | None,
-                 toolchain: tuple[set[str], set[str]] | None, extra_ours: set[str] | None = None) -> None:
+                 toolchain: tuple[set[str], set[str]] | None, extra_ours: set[str] | None = None,
+                 gtk: bool = False) -> None:
     kind = file_kind(path)
     if kind not in ("elf", "macho"):
         rep.fail(f"{label}: {path} is not an ELF or Mach-O executable")
@@ -488,10 +551,23 @@ def check_binary(rep: Report, label: str, path: Path, objs: list[Path] | None,
     if absent:
         rep.skip(f"{label}: tool(s) {', '.join(absent)} not found")
         return
-    print(f"--    {label}: {path}")
+    if not rep.quiet:
+        print(f"--    {label}: {path}")
     ours = set(extra_ours or ())
+    sites: dict[str, set[str]] = {}
     # 1. object level
-    if objs is None:
+    if gtk:
+        # The link command is how lean-gtk's transport is known: without it there is no exception.
+        try:
+            in_binary = {norm(n, macho) for _m, t, n in parse_nm(nm_text(path)) if t not in ("", "U")}
+        except ToolError as e:
+            rep.fail(f"{label}: {e}")
+            return
+        if objs is None:
+            rep.fail(f"{label}: no Lake link command (.rsp), lean-gtk's transport cannot be told apart")
+        else:
+            ours |= check_objects(rep, label, objs, macho, in_binary, sites)
+    elif objs is None:
         rep.skip(f"{label}: no Lake link command (.rsp) for the object-level check")
     else:
         ours |= check_objects(rep, label, objs, macho)
@@ -529,13 +605,14 @@ def check_binary(rep: Report, label: str, path: Path, objs: list[Path] | None,
         imports = {norm(n, macho) for _m, t, n in parse_nm(nm_text(path, "-u") if macho
                    else nm_text(path, "-D", "-u"))}
         refs = parse_disasm(disassemble(path, macho), macho)
-        msgs = callsite_findings(refs, imports, toolchain[0], ours, toolchain[1])
+        msgs = callsite_findings(refs, imports, toolchain[0], ours, toolchain[1], sites)
         for m in msgs:
             rep.fail(f"{label}: {m}")
         if not msgs:
             n = sum(len(v) for k, v in refs.items() if BSD.match(k) or LEANNET.search(k))
             rep.ok(f"{label}: all {n} network call sites in the binary are in the Lean "
-                   "toolchain's runtime, none in our code")
+                   "toolchain's runtime" + (f" or lean-gtk's {', '.join(sorted(sites))}" if gtk
+                   else ", none in our code"))
     except ToolError as e:
         rep.fail(f"{label}: {e}")
     except OSError as e:
@@ -625,6 +702,31 @@ SELFTEST_C = {
     "main_ok.c": "int rt_open(void);\nint main(void) { return rt_open() < 0; }\n",
     "main_bad.c": "#include <sys/socket.h>\nint rt_open(void);\n"
                   "int main(void) { return rt_open() + socket(AF_INET, SOCK_DGRAM, 0) < 0; }\n",
+    "lgtk_posix.c": "#include <sys/socket.h>\n"
+                    "int lgtk_connect(void) { return socket(AF_UNIX, SOCK_STREAM, 0) + connect(0, 0, 0); }\n"
+                    "int lgtk_pair(void) { return socketpair(0, 0, 0, 0); }\n",
+    "lgtk_shm.c": "#include <sys/socket.h>\n"
+                  "int lgtk_shm_send(void) { return (int)sendmsg(0, 0, 0); }\n",
+    "lgtk_wl.c": "#include <sys/socket.h>\n"
+                 "int lgtk_wl_open(void) { return socket(AF_UNIX, SOCK_STREAM, 0); }\n",
+    "gtk_ok.c": "int lgtk_connect(void), lgtk_shm_send(void);\n"
+                "int main(void) { return lgtk_connect() + lgtk_shm_send(); }\n",
+    "gtk_own.c": "#include <sys/socket.h>\nint lgtk_connect(void), lgtk_shm_send(void);\n"
+                 "int main(void) { return lgtk_connect() + lgtk_shm_send() + connect(0, 0, 0); }\n",
+    "gtk_dup.c": "#include <sys/socket.h>\nint lgtk_connect(void);\n"
+                 "static __attribute__((noinline)) int lgtk_shm_send(void) { return (int)sendmsg(0, 0, 0); }\n"
+                 "int main(void) { return lgtk_connect() + lgtk_shm_send(); }\n",
+    "gtk_wl.c": "int lgtk_connect(void), lgtk_wl_open(void);\n"
+                "int main(void) { return lgtk_connect() + lgtk_wl_open(); }\n",
+    "extra/lgtk_posix.c": "#include <sys/socket.h>\n"
+                 "int lgtk_connect(void) { return socket(AF_UNIX, SOCK_STREAM, 0); }\n"
+                 "int lgtk_pair(void) { return socketpair(0, 0, 0, 0); }\n"
+                 "int lgtk_listen(void) { return bind(0, 0, 0); }\n",
+    "site/lgtk_shm.c": "#include <sys/socket.h>\n"
+                 "int lgtk_shm_send(void) { return 0; }\n"
+                 "int lgtk_other(void) { return (int)sendmsg(0, 0, 0); }\n",
+    "gtk_site.c": "int lgtk_connect(void), lgtk_shm_send(void), lgtk_other(void);\n"
+                  "int main(void) { return lgtk_connect() + lgtk_shm_send() + lgtk_other(); }\n",
     "str.c": "const char *sel = \"requestAccessForMediaType:\";\n"
              "int main(void) { return sel[0] == 0; }\n",
 }
@@ -666,6 +768,38 @@ _lean_uv_tcp_connect_boxed:
 0000000100002000\tbl\t0x100009020 ; symbol stub for: _objc_msgSend
 {EXTRA}
 """
+
+
+def self_test_gtk(d: Path, cc: str, runtime: set[str], expect) -> None:
+    """The rules for the lean-gtk viewer on small programs (compiled in `d`): the whole check of a
+    binary, with the objects where Lake puts lean-gtk's. `runtime`: the symbols of a 'toolchain'."""
+    def scan(main: str, posix: str = "", shm: str = "", gtk: bool = True, rsp: bool = True) -> Report:
+        c = d / f"{main}-{posix or 'plain'}-{shm or 'plain'}" / "lean-gtk" / ".lake" / "build" / "c"
+        c.mkdir(parents=True, exist_ok=True)
+        objs = [d / f"{main}.o"]
+        for src in (d / posix / "lgtk_posix.o", d / shm / "lgtk_shm.o", d / "lgtk_wl.o"):
+            shutil.copy(src, c / src.name)
+            objs.append(c / src.name)
+        path = d / f"{main}.bin"
+        run([cc, "-Wl,--gc-sections", "-o", str(path), *map(str, objs)])
+        # The program's start code calls nothing that is looked for.
+        rep = Report(quiet=True)
+        check_binary(rep, main, path, objs if rsp else None, (runtime, set()), gtk=gtk)
+        return rep
+
+    expect("gtk: socket calls in lean-gtk's transport pass, an unused Wayland object too",
+           scan("gtk_ok").failed == 0)
+    expect("gtk: the same program is refused as any other binary", scan("gtk_ok", gtk=False).failed > 0)
+    expect("gtk: no exception without the link command", scan("gtk_ok", rsp=False).failed > 0)
+    expect("gtk: connect in another object caught (object and call site)",
+           scan("gtk_own").failed == 2)
+    expect("gtk: a second function under a listed name caught (object, name and call site)",
+           scan("gtk_dup").failed == 3)
+    expect("gtk: a Wayland transport that is in the binary caught (object and call site)",
+           scan("gtk_wl").failed == 2)
+    expect("gtk: bind in the transport object caught", scan("gtk_ok", posix="extra").failed == 2)
+    expect("gtk: sendmsg in an unlisted function of a listed object caught",
+           scan("gtk_site", shm="site").failed == 1)
 
 
 def self_test(root: Path) -> int:
@@ -754,6 +888,7 @@ def self_test(root: Path) -> int:
             print("SKIP  compiled cases: no C compiler or nm")
         else:
             for name, src in SELFTEST_C.items():
+                (d / name).parent.mkdir(exist_ok=True)
                 (d / name).write_text(src)
             try:
                 for name in SELFTEST_C:
@@ -791,6 +926,10 @@ def self_test(root: Path) -> int:
                                any(m.startswith("socket") and "main" in m for m in msgs), str(msgs))
                 expect("binary: selector string in a linked executable caught",
                        raw_findings((d / "str").read_bytes()) == ["requestAccessForMediaType"])
+                if not macho and have("objdump") and have("readelf"):
+                    self_test_gtk(d, cc, tcs, expect)
+                else:
+                    print("SKIP  lean-gtk viewer cases: ELF only")
             except ToolError as e:
                 print(f"SKIP  compiled cases: {e}")
     print(f"self-test: {passed} passed, {len(failures)} missed")
@@ -805,10 +944,13 @@ def main() -> int:
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[2]),
                     help="repository root (default: this script's parent directory)")
     ap.add_argument("--viewer", help="Tk viewer binary (default .lake/build/bin/viewer)")
+    ap.add_argument("--viewer-gtk", help="lean-gtk viewer binary, Lake's .rsp file beside it "
+                    "(default .lake/build/bin/viewer-gtk)")
     ap.add_argument("--worker", help="worker binary (default .lake/build/bin/worker)")
     ap.add_argument("--app", help="LeanPdf.app bundle (default SRC/NATIVE/macos/build/LeanPdf.app)")
     ap.add_argument("--lean-prefix", help="Lean toolchain prefix (default: lean --print-prefix)")
-    ap.add_argument("--require", action="append", default=[], choices=["viewer", "worker", "app"],
+    ap.add_argument("--require", action="append", default=[],
+                    choices=["viewer", "worker", "app", "viewer-gtk"],
                     help="fail instead of skipping when this target is missing (repeatable)")
     ap.add_argument("--self-test", action="store_true",
                     help="show that planted violations are caught and clean inputs pass")
@@ -837,6 +979,16 @@ def main() -> int:
             (rep.fail if exe in args.require else rep.skip)(f"{exe}: {path} not built")
             continue
         check_binary(rep, exe, path, rsp_objs(exe), toolchain(file_kind(path) == "macho"))
+
+    # The lean-gtk viewer exists only in a build with the option `gtk` (task 30.8).
+    path = Path(args.viewer_gtk) if args.viewer_gtk else bindir / "viewer-gtk"
+    if not path.exists():
+        (rep.fail if "viewer-gtk" in args.require else rep.skip)(
+            f"viewer-gtk: {path} not built (option gtk)")
+    else:
+        rsp = path.with_name(path.name + ".rsp")
+        check_binary(rep, "viewer-gtk", path, parse_rsp(rsp.read_text(), root) if rsp.exists() else None,
+                     toolchain(file_kind(path) == "macho"), gtk=True)
 
     app = Path(args.app) if args.app else root / "SRC" / "NATIVE" / "macos" / "build" / "LeanPdf.app"
     if not app.is_dir():
