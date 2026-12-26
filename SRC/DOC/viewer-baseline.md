@@ -71,7 +71,7 @@ The two platforms are measured by different methods, so their numbers must not b
 
 * **macOS**: `SRC/TOOLS/macos-corpus.sh`, with the definitions of [macos-smoke.md](macos-smoke.md). The app's test build
   measures itself in headless sessions, 1600 × 1000, continuous view. Time to display runs from a page's request to its delivery, without
-  the drawing on a screen. The job fails when a threshold of M8 fails.
+  the drawing on a screen. The job fails when a threshold of M8 fails, except the one for p95.
 * **Windows**: `SRC/TOOLS/viewer-timing.py`, the script of the Linux table above, on the released `viewer.exe`. It reads the
   pixels inside the program's window on the runner's desktop and sends real key and wheel input. The job fails when a file could
   not be measured; it has no threshold for the times.
@@ -90,17 +90,20 @@ What to know when reading the Windows numbers:
 
 ### macOS: the app on the pinned corpus
 
-**Not measured yet.** To be filled from the first run of the workflow, with its date, commit, run number and machine.
+Measured 2026-12-26 at commit `3d32b14f`, run 52020307349, on a hosted `macos-26` runner: Apple M1 (virtual), 3 cores,
+7 GB, macOS 26.7.3. The load average was 8 to 19, so these times are far above those of a Mac used by one person.
 
 | | Measured | Threshold |
 |---|---|---|
-| Files opened, pages displayed | not measured yet | all |
-| Time to display a page: median / p95 / longest | not measured yet | p95 ≤ 500 ms |
-| Wait after Next page: median / p95 / longest | not measured yet | |
-| Open: median / longest | not measured yet | |
-| Longest block of the main thread | not measured yet | ≤ 5 s |
-| Peak footprint: app, worker | not measured yet | ≤ 1 GiB |
-| Sessions on three papers | not measured yet | all |
+| Files opened, pages displayed | 16 of 16, 326 of 326 | all |
+| Time to display a page: median / p95 / longest | 184 / 611 / 1,796 ms | p95 ≤ 500 ms: **missed on this runner** |
+| Wait after Next page: median / p95 / longest | 157 / 462 / 1,799 ms | |
+| Open: median / longest | 420 / 838 ms | |
+| Longest block of the main thread | 283 ms | ≤ 5 s |
+| Peak footprint: app, worker | 169, 108 MiB | ≤ 1 GiB |
+| Sessions on three papers | 3 of 3 | all |
+
+The missed threshold is reported as a warning there and does not fail the job; every other threshold does.
 
 ### Windows: the Tk viewer, seen from outside
 
@@ -132,11 +135,10 @@ top folder `LeanPDF/`.
 bin/tcl9tk90.dll bin/viewer.exe bin/worker.exe bin/zlib1.dll`, and the Tcl/Tk 9.0.4 library: 828 files under
 `lib/tcl9.0`, 5 under `lib/tcl9`, 186 under `lib/tk9.0`.
 
-**Linux**, `LeanPDF-linux-aarch64.tar.gz`, from the dry run of 2026-12-18 at `db11432e` (run 50353135389), 436 files:
-`LICENSE LICENSE-tcl.txt LICENSE-tk.txt README.txt bin/inspect bin/viewer bin/worker install-desktop.sh leanpdf
-leanpdf.desktop leanpdf.png lib/libtcl9.0.so lib/libtcl9tk9.0.so`, 232 files under `lib/tcl9.0`, 5 under `lib/tcl9`,
-186 under `lib/tk9.0`. Since then `build-release.sh` also copies `LICENSE-jbig2.txt`. The job of 2026-12-26 failed when it
-downloaded elan and is repeated; its list replaces this one. x86_64 is built by the same script at VeriLib.
+**Linux**, `LeanPDF-linux-aarch64.tar.gz`, from the same run, 437 files: `LICENSE LICENSE-jbig2.txt LICENSE-tcl.txt
+LICENSE-tk.txt README.txt bin/inspect bin/viewer bin/worker install-desktop.sh leanpdf leanpdf.desktop leanpdf.png
+lib/libtcl9.0.so lib/libtcl9tk9.0.so`, 232 files under `lib/tcl9.0`, 5 under `lib/tcl9`, 186 under `lib/tk9.0`. x86_64 is
+built by the same script at VeriLib.
 
 **macOS arm64**, `LeanPdf.app`, read from `SRC/NATIVE/macos/build.sh` (no release job packs it): `Contents/Info.plist`,
 `Contents/PkgInfo`, `Contents/MacOS/LeanPdf`, `Contents/Helpers/worker`, `Contents/Resources/LeanPdf.icns`, and the

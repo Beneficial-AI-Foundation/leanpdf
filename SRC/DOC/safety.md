@@ -558,9 +558,9 @@ therefore for ours. Each claim is labelled with the level at which it holds.
 | The macOS app's Files Touched window lists what the Swift shell opened, saved, exported, imported and saved as an attachment. The log is a record the Swift code writes at those call sites; nothing forces a new call site to write it | **Checked by tests, not proven**: the app self-test checks the log after an open, a save, an XFDF export and an XFDF import (not attachment saves); the binary scan does not look at file access | `SRC/NATIVE/macos/App/FilesTouched.swift`, `SRC/NATIVE/macos/App/SelfTestSave.swift` |
 
 **What stays trusted, said plainly.**
-* The interpreter. `Run.lean` (≈420 lines) and its backends `Run/Tk.lean`,
+* The interpreter. `Run.lean` (≈460 lines) and its backends `Run/Tk.lean`,
   `Run/Worker.lean`, `Run/Read.lean` and `Run/Fonts.lean` (≈470 lines together) are the
-  audited residue. One `match` arm per `Op` performs the primitive it names, after the
+  audited residue. `Run/Display.lean` (≈260 lines) joins them for the lean-gtk viewer, which is not released yet. One `match` arm per `Op` performs the primitive it names, after the
   monitor allows it.
 * Tcl/Tk. Tk's file dialog uses Tcl's own `file`/`glob`/`open` internally, which is why
   only `exec`, `socket` and `send` are deleted. Tk 9's start-up on X11 runs `exec ps`/`xrdb`
