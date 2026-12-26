@@ -12,6 +12,7 @@
  * exact doubles (below 2^53). Result shapes: `Except ε α` is constructor 0 `error e` / 1
  * `ok a`; `α × β` is constructor 0 with two fields; `Option α` is box(0) / constructor 1.
  */
+#include "../c/leanpdf_assert.h" /* before lean.h: a failed assert aborts, never reads stdin */
 #include "leanpdf_select.h"
 
 #include <lean/lean.h>
@@ -43,6 +44,7 @@ extern uint8_t leanpdf_select_lean_over_text(lean_object *h, double x, double y)
 extern size_t leanpdf_select_lean_link_at(lean_object *boxes, double x, double y);
 extern lean_object *leanpdf_select_lean_link_describe(size_t kind, size_t page, lean_object *text,
                                                       lean_object *labels, size_t n);
+extern uint8_t leanpdf_select_lean_link_openable(lean_object *text);
 extern lean_object *leanpdf_select_lean_allowance_start(uint64_t now);
 extern lean_object *leanpdf_select_lean_allowance_spend(uint64_t pages, uint64_t ends_at,
                                                         uint64_t now);
@@ -420,6 +422,12 @@ char *leanpdf_select_link_describe(const leanpdf_action *a, const char *const *l
     char *out = dup_lean_string(s);
     lean_dec(s);
     return out;
+}
+
+int leanpdf_select_link_openable(const char *address) {
+    if (!select_initialised || !address) return 0;
+    leanpdf_thread_enter();
+    return leanpdf_select_lean_link_openable(lean_mk_string(address)) != 0;
 }
 
 void leanpdf_select_allowance_start(uint64_t now_ms, leanpdf_select_allowance *out) {

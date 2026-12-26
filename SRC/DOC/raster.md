@@ -355,6 +355,116 @@ inside `renderDocPage` (`Text.extractDocPage`, 26–39%).
   0.7–1.4 s): JPEG (`Quarantine/DCT`, MuPDF decodes at reduced size, task 7.6d), Flate
   (Adler-32, `Filter`), and per-sample `ByteArray.push` in `Image.samplesLoop`/`blockRow`.
 
+## Phase 29: page times against the phase start, and profiles (task 29.17)
+
+Milestone M29 (5): the corpus' median and p95 at 72 dpi are no worse than at the phase start. **They
+are about half.** Both `inspect` binaries were built from source on one machine, each with the decoder
+packages its own manifest pins, and run alternately, one process at a time:
+
+    python3 -I SRC/TOOLS/corpus/timing.py --corpus <files> --inspector <binary> --dpi 72 --json OUT
+
+2026-12-24, `Mac17,6` (Apple M5 Max, 18 cores, 64 GB), macOS 27.2.1, Lean 4.36.0. Not an
+idle machine: a virtual machine kept one to three cores busy all the time (load average 2.7 to 5.5).
+Old is `6e7d043` (jpeg2000 9a8880a, jbig2 4466c7e), new is `d744e5f` (jpeg2000 666bc41, jbig2 3923523).
+Order: old new new old old new new old.
+
+| 81 files, 2,450 pages, 72 dpi | median | p95 | p99 | max | total | pages > 500 ms |
+|---|---|---|---|---|---|---|
+| old, runs 1 to 4 | 89.0 / 88.5 / 88.8 / 89.0 ms | 345.2 / 343.4 / 341.0 / 345.7 ms | 576 / 573 / 572 / 575 ms | 3,751 / 3,826 / 3,762 / 3,809 ms | 303 to 307 s | 33 / 34 / 34 / 36 |
+| new, runs 1 to 4 | 42.0 / 41.4 / 40.5 / 41.2 ms | 185.1 / 183.1 / 181.7 / 183.5 ms | 466 / 469 / 465 / 466 ms | 1,609 / 1,553 / 1,513 / 1,521 ms | 163 to 167 s | 19 / 18 / 18 / 18 |
+
+0 errors and 0 timeouts in every run. The noise, as the spread between runs of the same binary, is at
+most 4 % for the median, 2 % for p95 and 7 % for the maximum; for a single page it is 4 % in the middle
+and 11 % at p95. The middle page takes 0.48 of its old time. No file is slower as a whole (0.37 to 0.91
+of the old time). The gain came with the verified core of the old hardening branch (task 29.4a): the
+build of its merge, `b9c9f2b`, already has median 41.3, p95 182.9 and maximum 1,544 ms (one run), so
+the later bounds of the phase cost nothing that shows in these figures. That branch had measured 60 to 35 ms (median) and 219 to 139 ms (p95) on a Linux machine,
+against its own start: figures of then, not comparable with these.
+
+**Two pages are slower beyond the noise** (three more take 0.2 ms). Medians of five runs of builds along
+the phase name the change:
+
+| page | 6e7d043 | b9c9f2b (29.4a) | before 04ac3b9 | 04ac3b9 (29.18a) | tip |
+|---|---|---|---|---|---|
+| arxiv-2010.11929 p21 | 633 ms | 616 ms | 618 ms | **711 ms** | 716 ms |
+| arxiv-astro-ph_9812133 p27 | 164 ms | **192 ms** | 191 ms | 187 ms | 190 ms |
+
+* p21 has many JPEG images. 29.18a builds a Huffman table at its first use and holds it in a
+  `Thunk`. When Lean evaluates a thunk it marks the value as shared between threads, one entry after the
+  other, 65,536 entries for each table: `lean_mark_mt` under `lean_thunk_get_core` is 14 % of the
+  page's samples, about the time that was added.
+* p27 has dashed curves. 29.4a strokes them point by point in constant memory and walks each
+  subpath twice, first for its length (`Stroke.LenS`), so each chord is computed twice. It shows where
+  the chords need the exact path (`Stroke.mkSegExact`).
+
+### Tiles at 400 %
+
+The first five pages of every file (397 pages), prepared once with `Region.prepareDocPage` and cut
+into 512-pixel tiles with `Region.renderWindow`, which both commits have; a small program outside the
+repository, run old new new old:
+
+| 13,895 tiles | median | p95 | p99 | max | all tiles | preparing a page: median / p95 / max |
+|---|---|---|---|---|---|---|
+| old, runs 1 / 2 | 3.30 / 3.31 ms | 11.92 / 11.92 ms | 94.2 / 93.9 ms | 411 / 408 ms | 76.1 / 75.9 s | 90 / 203 to 205 / 928 ms |
+| new, runs 1 / 2 | 2.77 / 2.74 ms | 10.35 / 10.37 ms | 71.8 / 72.0 ms | 306 / 305 ms | 63.0 / 62.8 s | 36 / 128 to 130 / 889 ms |
+
+57 tiles are slower by more than 5 % and 1 ms, at most 15 ms. The worst are on arxiv-1706.00001 p3
+(38.5 to 53.8 ms), whose profile shows the dashed strokes again.
+
+### JPEG 2000 and JBIG2
+
+The repository has no such image files outside PDFs, and the corpus has none at all. Measured on made
+images: 2,048 x 2,048 synthetic pictures from `opj_compress` (`rgb` or `gray`; 53 is lossless, 97 is
+`-I -r 15`; `t` has 512-pixel tiles) and a text page of 1,700 x 2,200 pixels, encoded by the jbig2
+package's own encoder as one generic region. Medians in ms over three alternate rounds. "Ours" is
+`Quarantine.JPX.decode` or `Quarantine.JBIG2.decode`, "package" the decoder's own entry point
+(`decodeCodestream`, without the conversion to 8 bits that ours includes, or `decodeEmbedded`). The
+output bytes of ours are the same in old and new.
+
+| image | ours, old | ours, new | package, new |
+|---|---|---|---|
+| rgb53 | 2,426 | 264 | 122 |
+| rgb53t | 2,389 | 210 | 100 |
+| rgb97 | 6,158 | 198 | 118 |
+| rgb97t | 6,252 | 167 | 56 |
+| gray53 | 985 | 92 | 89 |
+| gray97 | 636 | 74 | 72 |
+| JBIG2, template 0 | 28.4 | 12.7 | 12.0 |
+| JBIG2, template 3 with typical prediction | 22.7 | 10.6 | 9.8 |
+| JBIG2, MMR | 14.0 | 3.6 | 3.0 |
+
+**Colour JPEG 2000 images miss the package's parallel paths** and take 1.7 to 3 times as long as they
+could; the processor time is about the same. `JPX.native` hands `withTiles` a job that does nothing and
+reconstructs each tile in the serial `write` step, because the work allowance is passed from tile to
+tile; and `JPX.components` replaces `TileDispatch.tile`, for which the package compiles
+`tilePar`. The kernels themselves and the parallel Tier-1 decoding inside a component are used.
+Symbol dictionaries, text regions and halftones of JBIG2 were not timed.
+
+### Profiles
+
+    LEANPDF_DPI=125 LEANPDF_PAGE=25 SRC/TOOLS/profile.sh -n 1000 -r -o OUT -- \
+        .lake/build/bin/inspect --view raster --json <files>/arxiv-2307.09288.pdf
+    python3 -I SRC/TOOLS/profile_agg.py OUT [--top N]
+
+`profile.sh` uses `gdb` on Linux. On macOS it puts a small sampling library into the program, which
+needs no permission. The macOS part made these profiles; the Linux part was only run with stand-ins for
+`gdb` and `uname`, so its first real run is still to come. Shares of 1,000 samples each:
+
+| page | | bignum on the stack | allocator on the stack | allocator innermost |
+|---|---|---|---|---|
+| arxiv-2307.09288 p25, 125 dpi | old | 58.7 % | 55.8 % | 49.1 % |
+| | new | **8.3 %** | 29.1 % | 22.3 % |
+| arxiv-0704.0001, 37 pages, 72 dpi | old | 65.7 % | 56.1 % | 52.4 % |
+| | new | **42.6 %** | 46.7 % | 43.0 % |
+
+What is left on arxiv-0704.0001 is led by `CCITT.peek` (9.5 %), `Geom.Aff.ofMatrix` (5.6 %) and
+`Type3.quantAxis` (4.6 %). `CCITT.peek` computes `2 ^ n` with `lean_nat_pow` on every call.
+
+`SRC/TOOLS/check-codegen.sh` (after `lake build`; a CI step) fails when the generated C of
+`Core/Raster` or `Core/Content` parses a big literal (`lean_cstr_to_nat`) outside a constant that is
+computed once. It passes on `d744e5f` and names seven functions on `6e7d043`. It looks neither at
+`lean_nat_pow` nor at other folders.
+
 ## Reduced-size JPEG decoding (task 7.10)
 
 `arxiv-2501.12948` p16 differed 26.2% from MuPDF (the only corpus page above 1.81%): its

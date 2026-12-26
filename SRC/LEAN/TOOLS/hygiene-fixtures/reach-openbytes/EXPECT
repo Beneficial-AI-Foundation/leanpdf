@@ -1,0 +1,4 @@
+reach ReachOpenBytes
+reaches LeanPdf.Api.openBytes (the library's open; 1 such): main → pageCount → LeanPdf.Api.openBytes
+reaches LeanPdf.Core.ObjParse.parseObject
+reaches LeanPdf.Core.Doc.Doc.mk (building a parsed document

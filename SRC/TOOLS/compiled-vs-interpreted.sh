@@ -24,6 +24,11 @@
 # --shard K/2 compare only shard K (1 or 2) of DEFAULT_SUITES: SHARD_1 / SHARD_2 below, which
 #            must together be exactly DEFAULT_SUITES (checked). CI runs the two shards as
 #            parallel jobs; the shards are balanced by the interpreted costs measured below.
+#            The `scaling` suite (task 13.3: wall-clock ratios t(2n)/t(n) of every public
+#            entry point) is never run interpreted (SKIPPED_SUITES): its sizes are calibrated
+#            to the compiled speed, so neither its numbers nor its verdict mean anything in
+#            the interpreter, and it is left out of the comparison like a missing suite
+#            (`--suites scaling` is refused). The compiled runner still runs it.
 # --no-build skip `lake build tests` (CI runs it in an earlier step).
 # The compiled and the interpreted runs execute at the same time (every suite writes only to
 # its own temporary directory, so the two runs share no files).
@@ -45,6 +50,7 @@ TIMED_SUITES=adversarial
 # and write-confidentiality 68 s; every other suite under 20 s).
 SHARD_1=write-annots,smoke,golden,xref-views,streams-view,pages-view,crypt,svg-view,text-view,font-identity
 SHARD_2=write-incremental,write-confidentiality,cff-text,text-layout,text-unicode,annot,open-settings,optional-content,attachments,raster-geom,raster-subst
+SKIPPED_SUITES=scaling
 
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -64,7 +70,7 @@ while [ $# -gt 0 ]; do
       esac
       shift ;;
     --out) outdir="${2:?--out needs a directory}"; shift ;;
-    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,44p' "$0"; exit 0 ;;
     *) echo "usage: $0 [--no-build] [--suites a,b,c | --shard K/2] [--out DIR]" >&2; exit 2 ;;
   esac
   shift
@@ -77,6 +83,19 @@ if [ "$(printf '%s,%s' "$SHARD_1" "$SHARD_2" | sorted)" != "$(printf '%s' "$DEFA
 fi
 case "$suites" in *" "*) echo "compiled-vs-interpreted: --suites takes no spaces" >&2; exit 2 ;; esac
 [ "$suites" = all ] && suites=""
+for sk in ${SKIPPED_SUITES//,/ }; do
+  case ",$suites," in
+    *",$sk,"*) echo "compiled-vs-interpreted: suite '$sk' is excluded (wall-clock; see SKIPPED_SUITES)" >&2; exit 2 ;;
+  esac
+done
+# The interpreted runner's selection: the chosen suites, or (for `all`) every registered
+# suite except SKIPPED_SUITES.
+interp_suites="$suites"
+if [ -z "$interp_suites" ]; then
+  interp_suites=$(grep -o '{ name := "[^"]*"' SRC/LEAN/TEST/Tests/Main.lean | cut -d'"' -f2 \
+    | grep -vxF -e "${SKIPPED_SUITES//,/$'\n'}" | paste -sd, -) || true
+  [ -n "$interp_suites" ] || { echo "compiled-vs-interpreted: no suites found in SRC/LEAN/TEST/Tests/Main.lean" >&2; exit 2; }
+fi
 
 if [ -z "$outdir" ]; then
   outdir="$(mktemp -d)"
@@ -97,7 +116,7 @@ t0=$(date +%s)
 cpid=$!
 
 set +e
-LEANPDF_INTERP_OUT="$outdir/interpreted.out" LEANPDF_SUITES="$suites" \
+LEANPDF_INTERP_OUT="$outdir/interpreted.out" LEANPDF_SUITES="$interp_suites" \
   lake env lean SRC/LEAN/TOOLS/interp-suites.lean >"$outdir/interpreted.err" 2>&1
 irc=$?
 set -e

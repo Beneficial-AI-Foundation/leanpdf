@@ -1,0 +1,4 @@
+env
+[dependency] PlantedDep.spin (PlantedDep.Fast): partial
+[dependency] PlantedDep.predFast (PlantedDep.Fast): @[extern]
+width (LeanPdf.Quarantine.Jpx): references PlantedDep.first! (a `!` operation), which @[csimp] puts in the place of PlantedDep.first

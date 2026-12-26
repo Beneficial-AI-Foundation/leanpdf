@@ -2,6 +2,7 @@ import LeanPdf.Shell.App.Links
 import LeanPdf.Core.Doc.OpenSettings
 import LeanPdf.Core.Doc.OptionalContent
 import LeanPdf.Core.Doc.Attachments
+import LeanPdf.Shell.App.Marks
 
 /-!
 # Outline sidebar model after PDF.js (task 9.7; Plan.md §6 Phase 9 "Look and feel: imitate PDF.js" — *Sidebar*, §10 `SRC/LEAN/CODE/LeanPdf/Shell/`)
@@ -246,7 +247,7 @@ def thumbStep (n cur : Nat) (down : Bool) : Nat :=
 
 section Layers
 
-open LeanPdf.Core.Doc.OptionalContent (Config Key State)
+open LeanPdf.Core.Doc.OptionalContent (Config Key State KeySet)
 
 /-- Most characters of a layer name or heading shown. -/
 def layerNameMax : Nat := 200
@@ -279,17 +280,39 @@ def layerName (c : Config) (k : Key) : String :=
   let t := layerText (((c.groups.find? (·.key == k)).map (·.name)).getD [])
   if t.isEmpty then "(no name)" else t
 
+/-- The names of `c`'s groups by key. -/
+def layerNames (c : Config) : Std.TreeMap (List Nat) LeanPdf.Core.Doc.OptionalContent.Group :=
+  Marks.firstOf (c.groups.map fun g => ([g.key.1, g.key.2], g))
+
+/-- `layerName` from the names by key (`layerNameIn_eq`). -/
+def layerNameIn (names : Std.TreeMap (List Nat) LeanPdf.Core.Doc.OptionalContent.Group) (k : Key) :
+    String :=
+  let t := layerText (((names.get? [k.1, k.2]).map (·.name)).getD [])
+  if t.isEmpty then "(no name)" else t
+
+/-- **The names by key are the names.** -/
+theorem layerNameIn_eq (c : Config) : layerNameIn (layerNames c) = layerName c := by
+  funext k
+  have h : (fun g : LeanPdf.Core.Doc.OptionalContent.Group => [g.key.1, g.key.2] == [k.1, k.2]) =
+      (·.key == k) := by
+    funext g
+    rw [Bool.eq_iff_iff]
+    simp only [beq_iff_eq, List.cons.injEq, and_true]
+    exact ⟨fun h => Prod.ext h.1 h.2, fun h => by simp [h]⟩
+  simp only [layerNameIn, layerNames, layerName, Marks.firstOf_get?,
+    Marks.lookup_byKey (fun g : LeanPdf.Core.Doc.OptionalContent.Group => [g.key.1, g.key.2]), h]
+
 /-- The rows of `/Order` items `xs` at depth `d` (see the module doc), `fuel` nesting levels
-deep at most. -/
-def orderRows (c : Config) : Nat → Nat → List LeanPdf.Core.Doc.OptionalContent.Order →
+deep at most; `name` gives a group's shown name. -/
+def orderRows (name : Key → String) : Nat → Nat → List LeanPdf.Core.Doc.OptionalContent.Order →
     List LayerRow
   | 0, _, _ => []
   | f + 1, d, xs => xs.flatMap fun
-    | .group k => [{ depth := d, label := layerName c k, group := some k }]
+    | .group k => [{ depth := d, label := name k, group := some k }]
     | .node (some l) kids =>
-      let ks := orderRows c f (d + 1) kids
+      let ks := orderRows name f (d + 1) kids
       if ks.isEmpty then [] else { depth := d, label := layerText l } :: ks
-    | .node none kids => orderRows c f (d + 1) kids
+    | .node none kids => orderRows name f (d + 1) kids
 
 /-- Clamps each row's depth to one more than the previous row's (the first to 0), so that
 every nested row has its parent right before it (an unlabelled array at the start of
@@ -300,17 +323,33 @@ def clampRows : Nat → List LayerRow → List LayerRow
     let d := min r.depth lim
     { r with depth := d } :: clampRows (d + 1) rs
 
-/-- **The rows of the layers panel** for configuration `c`: `/Order` as a tree, or every group
-by name when `/Order` lists nothing. -/
-def layerRows (c : Config) : List LayerRow :=
+/-- `layerRows` with a search of the groups per row (`layerRows_eq_spec`). -/
+def layerRowsSpec (c : Config) : List LayerRow :=
   if c.order.isEmpty then c.groups.map fun g => { depth := 0, label := layerName c g.key, group := some g.key }
   else
-    let rs := clampRows 0 (orderRows c layerFuel 0 c.order)
+    let rs := clampRows 0 (orderRows (layerName c) layerFuel 0 c.order)
     let shown := rs.filterMap (·.group)
     let rest := c.groups.filter (!shown.contains ·.key)
     if rest.isEmpty then rs
     else rs ++ { depth := 0, label := additionalLabel, italic := true } ::
       rest.map fun g => { depth := 1, label := layerName c g.key, group := some g.key }
+
+/-- **The rows of the layers panel** for configuration `c`: `/Order` as a tree, or every group
+by name when `/Order` lists nothing. -/
+def layerRows (c : Config) : List LayerRow :=
+  let name := layerNameIn (layerNames c)
+  if c.order.isEmpty then c.groups.map fun g => { depth := 0, label := name g.key, group := some g.key }
+  else
+    let rs := clampRows 0 (orderRows name layerFuel 0 c.order)
+    let shown := KeySet.of (rs.filterMap (·.group))
+    let rest := c.groups.filter (!shown.has ·.key)
+    if rest.isEmpty then rs
+    else rs ++ { depth := 0, label := additionalLabel, italic := true } ::
+      rest.map fun g => { depth := 1, label := name g.key, group := some g.key }
+
+/-- **The indexes change no row** (task 29.23). -/
+theorem layerRows_eq_spec (c : Config) : layerRows c = layerRowsSpec c := by
+  simp only [layerRows, layerRowsSpec, layerNameIn_eq, KeySet.has_eq]
 
 /-- The rows as outline entries (for `rows`, `visibleRows`, `toggle`): every heading starts
 open except "Additional Layers" (PDF.js). -/
@@ -325,6 +364,34 @@ def layerLocked (c : Config) (r : LayerRow) : Bool :=
   match r.group with
   | some k => c.locked.contains k
   | none => false
+
+/-- What the checkboxes of all rows show: the groups that are OFF in `st`, the locked ones of `c`. -/
+structure LayerFlags (c : Config) (st : State) where
+  /-- The groups that are OFF. -/
+  off : KeySet st.off
+  /-- The groups that are locked. -/
+  lock : KeySet c.locked
+
+/-- The flags of configuration `c` in state `st`. -/
+def LayerFlags.of (c : Config) (st : State) : LayerFlags c st := ⟨.of _, .of _⟩
+
+/-- `layerChecked` from the flags. -/
+def LayerFlags.checked {c : Config} {st : State} (f : LayerFlags c st) (r : LayerRow) : Option Bool :=
+  r.group.map (!f.off.has ·)
+
+/-- `layerLocked` from the flags. -/
+def LayerFlags.locked {c : Config} {st : State} (f : LayerFlags c st) (r : LayerRow) : Bool :=
+  r.group.any f.lock.has
+
+/-- The flags tell what `layerChecked` does. -/
+theorem LayerFlags.checked_eq {c : Config} {st : State} (f : LayerFlags c st) (r : LayerRow) :
+    f.checked r = layerChecked st r := by
+  simp only [checked, layerChecked, KeySet.has_eq]; rfl
+
+/-- The flags tell what `layerLocked` does. -/
+theorem LayerFlags.locked_eq {c : Config} {st : State} (f : LayerFlags c st) (r : LayerRow) :
+    f.locked r = layerLocked c r := by
+  simp only [locked, layerLocked, KeySet.has_eq_fun]; cases r.group <;> rfl
 
 /-- **Toggling row `i`** (a click on its checkbox): its group turned to the other state with
 `Config.setGroup` (radio-button groups, locked groups unchanged); a heading or a row out of

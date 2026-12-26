@@ -83,11 +83,12 @@ All coordinates are exact rationals (`Rat`) in PDF page space (points, origin bo
 |---|---|
 | `openBytes (bytes) (o : OpenOptions := {})` | `Except Error Document`. `OpenOptions`: `limits` (default `Limits.default`), `allowRepair` (default `true`; `false` = strict mode). |
 | `openBytesUser bytes password limits` | `Except Error Document`. Strict open with a supplied user password of 1–32 printable ASCII bytes. Requires Standard V4/R4 with a 128-bit key and AESV2 defaults for streams and strings. Rejects unencrypted files and owner-only credentials. Never repairs or retries. |
-| `openFile (path) (o := {})` | `IO (Except Error Document)`: rejects a file larger than `limits.maxInputBytes` before reading it. The only `IO` in the API. |
+| `openFile (path) (o := {})` | `IO (Except Error Document)`: rejects a file larger than `limits.maxInputBytes`, before reading it when its size says so, else after at most one byte more. The only `IO` in the API. |
 | `Document.pageCount`, `.repaired`, `.encrypted`, `.version` | document facts |
-| `pageInfo d i` | `PageInfo`: `label` (`/PageLabels`, else the page number), `mediaBox`, `cropBox`, `rotation` (`/Rotate`), displayed `size` in points |
+| `pageInfo d i` | `PageInfo`: `label` (`/PageLabels`, else the page number), `mediaBox`, `cropBox`, `rotation` (`/Rotate`), displayed `size` in points. The labels come from an index of the document; the core's `Core.Doc.Nav.pageLabel` builds the whole label table at every call, so do not label many pages with it |
 | `pageText d i (o := {})` | `PageText`: `text` (reading order), `lines` (`TextLine`: text, box, glyphs left to right), `glyphs` (content order: Unicode `text`, baseline `origin`, `box`, `fontSize`, `dir`, `visible`, provenance `item`/`seq`), `core` (the core result). `TextOptions`: `withAnnots` (default `true`: include annotation appearance text, as the viewer), `layout` (reading-order parameters), `oc` (optional content state, default `none` = the document's default configuration). |
-| `renderPage d i zoom (rot := .r0) (oc := none)` | `Image` = `{ w, h, data }`, `4·w·h` RGBA bytes, row-major from the top, white background. `zoom` = pixels per point (1 = 72 dpi); `rot` is added to `/Rotate`. Content hidden by optional content is not painted (`oc`: see `ocState`). |
+| `renderPage d i zoom (rot := .r0) (oc := none)` | `Image` = `{ w, h, data }`, `4·w·h` RGBA bytes, row-major from the top, white background. `zoom` = pixels per point (1 = 72 dpi); `rot` is added to `/Rotate`. Content hidden by optional content is not painted (`oc`: see `ocState`). A page over a work allowance is the error `limitExceeded .renderWork` (see "Limits and costs"). |
+| `renderPagePartial d i zoom (rot := .r0) (oc := none)` | `PartialRender` = `{ image, complete }`. As `renderPage`, but a page over a work allowance is an answer, not an error: `image` holds what was painted until then, the rest is white, and `complete` is `false`. The viewers draw pages this way and say "page drawn partly". |
 | `optionalContent d`, `ocState d` | optional content (ISO 32000-2 §8.11): `Option Config` (groups with names, the `/D` configuration: `/Order`, `/RBGroups`, `/Locked`, …; `none` without `/OCProperties`) and the default visibility `State` (the set of groups that are OFF). Change a state with `State.set` or `Config.setGroup` (radio buttons, locked groups) and pass it as `oc` to `renderPage` and `pageText` to show or hide layers. Without `/OCProperties` nothing is hidden. |
 | `toScreen info zoom rot p`, `toPage info zoom rot q` | page point ↔ image pixel coordinates (origin top-left, `y` down) for an image rendered with the same `zoom` and `rot` |
 | `outline d` | `List OutlineItem`: `title`, `depth`, `target`, `count`, preorder |
@@ -137,11 +138,11 @@ extracted ([safety.md](safety.md) §5, proof gap 13).
 ## Guarantees
 
 Each is a theorem checked by Lean (axioms: `propext`, `Classical.choice`, `Quot.sound` only),
-stated over the API's own types or re-exported from the core:
+stated over the API's own types or re-exported from the core, except where the row says otherwise:
 
 | Property (Plan.md §4) | Theorem |
 |---|---|
-| S1/S3: every function is total; the core's counted work is bounded by `Limits` | by construction: no `partial`, no `IO` but `openFile`; the core's proved bounds on returned bytes, model steps and budget debits (not on a whole call's memory or time; see "Limits and costs") |
+| S2/S3: every function is total; the core's counted work is bounded by `Limits` | no single theorem. Totality: Lean's termination checker, and a CI scan that finds no `partial` and no `IO` but in `openFile`. S3: the core's proved bounds on returned bytes, model steps and budget debits. They do not bound a whole call's memory or time, and a library caller has no deadline (see "Limits and costs") |
 | S7: a document opened in strict mode carries a repaired flag of false (that its result is the strict path's is stated one level below, `Core.Open.openFileBLogged_false`) | `LeanPdf.Api.openBytes_strict` |
 | A successful `openBytesUser` retains the encrypted input and the supplied limits, with no repair and at most the initial opening budget remaining | `LeanPdf.Api.openBytesUser_ok` |
 | C2: `toPage ∘ toScreen = id`, `toScreen ∘ toPage = id` (zoom > 0, every rotation) | `LeanPdf.Api.toPage_toScreen`, `LeanPdf.Api.toScreen_toPage` |
@@ -150,7 +151,7 @@ stated over the API's own types or re-exported from the core:
 | C3: glyph ↔ display-list provenance | `LeanPdf.Api.glyph_provenance` (`Core.Text.extract_from_items`) |
 | C3: code bytes neither dropped nor invented | `LeanPdf.Api.glyph_codes` (`Core.Text.runGlyphs_codes`) |
 | API glyphs are the core glyphs, one to one | `LeanPdf.Api.pageText_glyphs_ofCore` |
-| Rendered buffer shape `4·w·h` (the width and height themselves are not pinned by a theorem; the viewers call `Glyph.renderDocPage`, which by its code ends in the same core renderer) | `LeanPdf.Api.renderPage_size` (`Core.Raster.Glyph.renderPage_size`) |
+| Rendered buffer shape `4·w·h`, for a complete and for a stopped page (the width and height themselves are not pinned by a theorem) | `LeanPdf.Api.renderPage_size`, `LeanPdf.Api.renderPagePartial_size` |
 | Outline walk bounded: at most `objectCount` items (does not by itself say that no entry is repeated; the walk's visited check, which cuts repeats, is code) | `LeanPdf.Api.outline_bounded` (`Core.Doc.Nav.outline_items_le`) |
 
 **Not proved** (tested): the reading order and line grouping of `pageText` (a heuristic
@@ -160,13 +161,13 @@ viewer's selection), pixel accuracy of `renderPage` (compared with MuPDF in CI),
 
 ## Limits and costs
 
-* `Limits` has two classes of limit ([safety.md §2.2](safety.md), "The two classes of limit").
+* `Limits` has three classes of limit ([safety.md §2.2](safety.md), "The classes of limit").
   Twelve answer an excess with `Error.pdf (.limitExceeded kind)` from the function that checks
   them: `maxInputBytes`, `maxDecodedStreamBytes`, `maxDecodedTotalBytes`, `maxImagePixels`,
   `maxObjectDepth`, `maxObjects`, `maxRevisions`, `maxFilters`, `maxFontGlyphs`,
   `maxCFFGlyphs`, `maxFontSubrs`, `maxFontDicts`. Where the caller can go on without the
   result, it does: an image over a limit becomes a placeholder or is skipped, and a font
-  program over a font limit is ignored. The others never fail a call; they degrade:
+  program over a font limit is ignored. The work allowances stop a page (next item). The others never fail a call; they degrade:
   `maxOpsPerPage` cuts the page's operators with a warning, `maxXObjectDepth`,
   `maxFormsPerPage` and `maxGStateDepth` skip with a warning, the glyph and font fuels reject
   glyphs, the segment caps flatten more coarsely, `coordLimit` clamps, `maxDashSteps` strokes
@@ -174,14 +175,30 @@ viewer's selection), pixel accuracy of `renderPage` (compared with MuPDF in CI),
   following deeper structure. The proved bounds are on returned bytes, model steps and budget
   debits, not on a call's memory or time; that an excess gives the error and never a truncated
   result is tested (the bomb suite), not proved.
+* **Work allowances of a page.** Drawing may take `max renderStepFloor (renderStepFactor · W · H)`
+  counted steps for a page of `W × H` pixels (`renderStepFactor` 128, `renderStepFloor` 2²⁰). Decoding and
+  converting the images of a page, all together, may take `maxImageWork` = 2³¹ units; a unit is about 10 ns on
+  the Mac it was fitted on. When either is spent the page stops there: `renderPage` answers
+  `limitExceeded .renderWork`, `renderPagePartial` the part that was painted. The error's sentence is
+  the same in both cases. Proved: a page returned as
+  complete counted at most its steps, and the images of a page are charged at most `maxImageWork`. Not
+  proved: how much time that is. Inside both allowances a hostile page took up to about 24 s for its images
+  on that Mac ([render-work-calibration.md](render-work-calibration.md)). A legitimate page that is
+  very heavy (a map, a drawing, hundreds of large photos) can be stopped too; raise the fields for it.
+* `maxCachedObjStmBytes` (64 MiB) caps the decoded object streams a `Document` keeps. A file with `N` object
+  streams gives each `maxDecodedTotalBytes / N`; an object in one that needs more cannot be read by the
+  page functions.
+* Numbers and keywords in the file are at most 255 bytes, names 255 bytes once their escapes are decoded.
+  These are constants, not `Limits` fields; a longer one is a `malformed` error.
 * A cyclic xref `/Prev` chain is rejected by `openBytes` with `cycle` or, when the decode
   budget runs out first, with `limitExceeded .decodedTotalBytes`, which is final (no repair).
   This is proved only for the open without the decode budget (`Core.Open.openFile_cycle`) and
-  tested for `openBytes`. Lowering `maxRevisions` or `maxDecodedStreamBytes` far enough can
+  tested for `openBytes`; for the budgeted open it is proved only that a reported cycle ends the open.
+  Lowering `maxRevisions` or `maxDecodedStreamBytes` far enough can
   still send a cyclic file to the repair path.
 * Every per-page call (`pageText`, `renderPage`, …) starts from a **fresh** decoded-bytes
-  budget (`Limits.maxDecodedTotalBytes`), so calls are independent; nothing is cached —
-  cache results yourself if you call twice.
+  budget (`Limits.maxDecodedTotalBytes`), so calls are independent. Page results are not cached —
+  cache them yourself if you call twice; the `Document` caches only page labels and decoded object streams.
 * `renderPage` crops an image side above `Limits.maxPageSide` (16384) pixels; at that size an
   image is up to 1 GiB. Choose the zoom from `PageInfo.size`.
 * `renderPage` decodes JPEG, CCITT fax and JPEG 2000 image streams. The JPEG 2000 path
@@ -194,7 +211,8 @@ viewer's selection), pixel accuracy of `renderPage` (compared with MuPDF in CI),
   Each embedded image must have one bit per sample and one component. The decoder
   rejects standalone JBIG2 file headers and requires a single page matching the PDF
   width and height. For unknown-height pages the last stripe determines the height.
-  The adapter checks these dimensions before decoding the page bitmap. It retries
+  The adapter checks these dimensions before decoding the page bitmap, and gives each image a work
+  allowance of its own (2²⁹ + 12 units a pixel). It retries
   segment validation only for a reference to an expired segment. During that retry,
   a region operator may override a fixed page default. An operator mismatch alone
   cannot trigger this retry. See the [compatibility policy](deviations-from-spec.md#d-004-jbig2-segment-references).

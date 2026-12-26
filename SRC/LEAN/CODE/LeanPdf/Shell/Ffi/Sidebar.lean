@@ -1,5 +1,7 @@
-import LeanPdf.Shell.Ffi.V2
+import LeanPdf.Shell.Ffi.Open
+import LeanPdf.Shell.Ffi.Flat
 import LeanPdf.Shell.App.Sidebar
+import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.App.Attach
 import LeanPdf.Shell.App.Budget
 import LeanPdf.Shell.App.View
@@ -123,9 +125,9 @@ height, zoom numerator, zoom denominator (eight bytes each); empty when `i` is o
 `q` above 3. -/
 @[export leanpdf_lean_doc_thumb]
 def docThumb (d : V2.Handle) (i : USize) (q : UInt8) : ByteArray :=
-  match d.api.page i.toNat, V2.rotOfQuarters q.toNat with
-  | .ok p, some r =>
-    let (pw, ph) := View.boxSize (Raster.Geom.rotAdd p.rotate r) (Raster.Geom.Box.ofRect p.cropBox)
+  match d.pages[i.toNat]?, V2.rotOfQuarters q.toNat with
+  | some p, some r =>
+    let (pw, ph) := View.boxSize (Raster.Geom.rotAdd p.rotate r) p.crop
     let (w, h) := Sidebar.thumbSize pw ph
     let z : Rat := if pw ≤ 0 then 1 else (Sidebar.thumbW : Rat) / pw
     [w, h, z.num.toNat, z.den].foldl Flat.putU64 .empty
@@ -135,6 +137,14 @@ def docThumb (d : V2.Handle) (i : USize) (q : UInt8) : ByteArray :=
 def nums (b : ByteArray) (i n : Nat) : List Nat :=
   (List.range n).map fun k => Flat.getU64 b (8 * (i + k))
 
+/-- `nums` as an array, to be read by index. -/
+def numsA (b : ByteArray) (i n : Nat) : Array Nat :=
+  (nums b i n).toArray
+
+/-- The same numbers at the same places. -/
+theorem numsA_getD (b : ByteArray) (i n k d : Nat) : (numsA b i n).getD k d = (nums b i n).getD k d := by
+  simp [numsA, Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD]
+
 /-- A list as its length and numbers. -/
 def listW (xs : List Nat) : ByteArray := xs.foldl Flat.putU64 (Flat.putU64 .empty xs.length)
 
@@ -143,7 +153,7 @@ pairs. Out: `listW` of each image's top y, then the total height. -/
 @[export leanpdf_lean_sidebar_thumb_layout]
 def thumbLayoutW (a : ByteArray) : ByteArray :=
   let n := min (Flat.getU64 a 0) (a.size / 16)
-  let xs := nums a 1 (2 * n)
+  let xs := numsA a 1 (2 * n)
   let (ts, h) := Sidebar.thumbLayout ((List.range n).map fun k =>
     (xs.getD (2 * k) 0, xs.getD (2 * k + 1) 0))
   Flat.putU64 (listW (ts.toList.map (·.y))) h
@@ -158,7 +168,7 @@ band's middle first. Counts are capped by the input's size. -/
 @[export leanpdf_lean_sidebar_thumbs_wanted]
 def thumbsWanted (a : ByteArray) : ByteArray :=
   let n := min (Flat.getU64 a 0) (a.size / 16)
-  let xs := nums a 1 (2 * n)
+  let xs := numsA a 1 (2 * n)
   let sizes := (List.range n).map fun k => (xs.getD (2 * k) 0, xs.getD (2 * k + 1) 0)
   let (ts, _) := Sidebar.thumbLayout sizes
   listW (Sidebar.thumbsWanted ts (Flat.getU64 a (8 * (1 + 2 * n)))
@@ -192,7 +202,7 @@ italic "Additional Layers" heading, `Sidebar.layerEntries`). Out: per row its pa
 @[export leanpdf_lean_sidebar_tree]
 def tree (a : ByteArray) : ByteArray :=
   let n := min (Flat.getU64 a 0) (a.size / 16)
-  let xs := nums a 1 (2 * n)
+  let xs := numsA a 1 (2 * n)
   let es : List Links.Entry := (List.range n).map fun k =>
     ⟨"", xs.getD (2 * k) 0, xs.getD (2 * k + 1) 0 != 0, .none⟩
   let opens := Sidebar.initialOpen es

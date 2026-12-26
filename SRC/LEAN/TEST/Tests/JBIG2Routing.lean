@@ -123,7 +123,7 @@ private def indirect : Except Error Unit := do
   pixels "right" c whiteBlack
   let charge := inputCharge + (packet (mainData 0)).size + 1 + 8
   check s!"cache, stage and page charges {b.remaining}"
-    (table.pixels == 4 && table.xobjs.length == 2 && b.remaining == 4096 - 2 * charge)
+    (table.pixels == 4 && table.xobjs.size == 2 && b.remaining == 4096 - 2 * charge)
   let (tooMany, b) := loadXObject { maxFilters := 2 } (source {} objs) ⟨4096⟩ [] 1 0 none .document
   check "indirect filter count" (limit .filters tooMany && b.remaining == 4096)
 

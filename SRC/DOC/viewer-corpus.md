@@ -98,8 +98,8 @@ takes about 5 minutes on the sandbox (8 cores, one file at a time).
   saved file, checks that the original is a byte-for-byte prefix of it (`cmp -n`) and, with
   `--pdfjs`, that pdf.js (`SRC/TOOLS/pdfjs-annots.mjs`) lists the two notes as `/Text` with
   their texts and appearances at the moved icons' places (centres within 3 units) and the
-  highlight with the comment as `/Contents` and a `/Popup` whose `/Rect` is the moved 14 × 14
-  icon box (post line `pdfjs`).
+  highlight with the comment as `/Contents` and a `/Popup` whose `/Rect` is the moved icon box:
+  its centre, and a side of 4/5 of the text's height, between 8 and 14 (post line `pdfjs`).
 
 ### Limits of the method
 
@@ -241,7 +241,7 @@ fill is `255 255 152` in all three and the old place of the point note is paper
 (`255 255 255`). `mutool show` of the saved objects: both notes `/Subtype /Text /Name /Comment`
 with `/AP`, the note on text keeps its `/QuadPoints` (on the word) while its `/Rect` lies about
 50 units below them; the highlight carries `/Contents` and `/Popup`, whose `/Rect` is the 14 × 14 moved icon
-box.
+box (icons on text had that size then; now their side is 8 to 14).
 
 **Sample for the human's check** (M16 (2), Acrobat / Okular): `SRC/TEST/fixtures-write/annots/
 moved-notes.pdf`, the same session on `SRC/TEST/golden/text/latin.pdf` (search `paragraph`; the

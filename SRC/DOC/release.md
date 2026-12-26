@@ -16,7 +16,7 @@ Linux x86_64 and [Windows x86_64](#the-windows-archive) (the Tk viewer) and
 
 **Linux on arm64 (aarch64), including Linux VMs on Apple silicon.** Until a `linux-aarch64`
 archive ships, such a machine can only run the x86_64 archive under Rosetta. There the
-inspector is fully functional, but the viewer will not render pages: Rosetta refuses the
+inspector is fully functional, but the viewer opens no document: Rosetta refuses the
 document worker's seccomp filter, and the worker refuses to run without its sandbox (exit 4)
 rather than read documents unconfined — the safe choice. Current viewers say why ("the
 document worker stopped: it could not confine itself (exit 4)"). The GitHub workflow
@@ -305,7 +305,7 @@ the shell. The other two roots bring in the shell modules used by the guarantees
 imports the corresponding `LeanPdfProof.ForHumans` modules. Each proof refers to the
 existing theorem in the code or proof library.
 
-In particular, these 13 of the 42 primary specs in [specs.csv](../../specs.csv)
+In particular, these 14 of the 43 primary specs in [specs.csv](../../specs.csv)
 depend on shell theorems.
 
 | Module under `LeanPdf.Shell` | Names in the specification library |
@@ -313,7 +313,7 @@ depend on shell theorems.
 | `App.Links` | `uriText_ascii` |
 | `App.Select` | `findAll_sound` |
 | `App.Marks` | `undo_redo`, `redo_undo` |
-| `Effect` | `no_network`, `no_camera`, `no_microphone`, `fs_ops_user_justified`, `cliGrant_named`, `fs_ops_covered`, `filesTouched_eq_fsOps`, `tclStream_safe` |
+| `Effect` | `no_network`, `no_camera`, `no_microphone`, `fs_ops_user_justified`, `cliGrant_named`, `fs_ops_covered`, `filesTouched_eq_fsOps`, `tclStream_safe`, `web_address_confirmed` |
 | `Worker.Serve` | `worker_ops_stdio_only` |
 
 The same import path reaches `App.Budget.Pool.used_le_ceiling` through the secondary

@@ -40,7 +40,26 @@ through the page → device matrix `viewMatrix`).
   `maxRegionPixels` pixels (2²⁰, four 512 × 512 tiles). Otherwise it returns an error value
   (`Error.limitExceeded .imagePixels` for a too-large window, `Error.unsupported` for a window
   past the page). It never panics and never clips silently.
+* `renderRegionPartial` (task 29.6) keeps a window stopped by its render work allowance: the pixels
+  painted until then, marked (`PageRender.exceeded`); the document worker answers with it.
 * `renderDocPageRegion` = `prepareDocPage` then `renderRegion`, for a single window.
+
+**Render work allowance** (tasks 13.4b, 29.5). Every window has the same allowance,
+`windowAllowance` (2²⁸ steps by default), whatever its size, the page and the zoom; the
+whole-page window has the page's own. A window that spends it is `limitExceeded .renderWork`, as
+a page is (`Glyph.renderDocPage`). The numbers behind the choice (dense drawings need up to 401
+steps per pixel in one tile, so an allowance per pixel of the tile refuses pages that draw today,
+and the page's allowance grows with the zoom to billions of steps) are in
+`SRC/DOC/render-work-calibration.md`. Proved in `LeanPdfProof.Spec.RegionWork`: a returned window
+counted at most `windowAllowance` steps, for every item kind (`renderRegion_steps`); a stopped
+one, for path items, at most one inner unit more (`windowPaths_steps_le`).
+
+**The preparation is counted once.** `prepareDocPage` charges the decode budget and the page's
+operator limits when it runs; `renderRegion` charges neither, so the tiles of one prepared page
+do not pay for it again (`renderDocPageRegion`, one window, pays once). It spends no steps: the
+allowance is about painting. The images are decoded by the preparation, all of them, under
+`Limits.maxImageWork` (task 29.21): a window decodes none, and one that shows an image that was refused
+stops at it.
 
 A caller rendering many tiles of one view (the worker of task 16.11) keeps one
 `PreparedPage` and calls `renderRegion` per tile.
@@ -51,10 +70,11 @@ A caller rendering many tiles of one view (the worker of task 16.11) keeps one
   asked.
 * `renderRegion_pixels`: a rendered window has at most `maxRegionPixels` pixels;
   `renderRegion_inside`: it lies inside the uncropped page box; `renderRegion_ok`: every
-  window that passes the check renders.
+  window that passes the check and stays within the render work allowance renders.
 * `regionMatrix_zero`, `renderWindow_origin`: the window `(0, 0, W, H)` with the page's
   (cropped) size is `Glyph.renderPage` of the page — `renderDocPage_eq_prepare` then states
-  that `Glyph.renderDocPage` is unchanged: prepare, then the full window.
+  that `Glyph.renderDocPage` is prepare, then the full window, an error when its render work
+  allowance was spent.
 * `pageSize_eq_min`, `pageSize_le_full`: `Clip.pageSize` is `fullPageSize` cropped to the
   side cap, so the whole-page window lies inside the uncropped box.
 
@@ -180,10 +200,15 @@ def PreparedPage.fullSize (pp : PreparedPage) : Nat × Nat :=
 def PreparedPage.pageSize (pp : PreparedPage) : Nat × Nat :=
   Clip.pageSize pp.cfg.maxPageSide pp.zoom pp.rotation (Box.ofRect pp.page.cropBox)
 
-/-- The whole page, painted as `Glyph.renderDocPage` paints it. -/
-def PreparedPage.renderFull (pp : PreparedPage) : Clip.Image :=
-  renderPage pp.page pp.zoom pp.rot pp.fonts pp.items pp.cfg
+/-- The whole page, painted as `Glyph.renderDocPagePartial` paints it, with the stop reason
+(`exceeded`: the render work allowance was spent, the image is incomplete). -/
+def PreparedPage.renderFullR (pp : PreparedPage) : PageRender :=
+  renderPageR pp.page pp.zoom pp.rot pp.fonts pp.items pp.cfg
     (Clip.tableStroke (pageGeoTable pp.cfg pp.view pp.items))
+
+/-- The image of `renderFullR`: the whole page, incomplete when its render work allowance was
+spent. -/
+def PreparedPage.renderFull (pp : PreparedPage) : Clip.Image := pp.renderFullR.image
 
 /-! ## 3. Item bounds (culling) -/
 
@@ -271,12 +296,13 @@ def PreparedPage.windowItems (pp : PreparedPage) (x y w h : Nat) : DisplayList :
 /-- **Prepare a page of an opened document** for rendering: exactly the loading steps of
 `Glyph.renderDocPage` (content with the fonts' advances, annotation appearances, glyph
 programs, tiling cells, Type 3 charprocs, images at their drawn extents in the whole-page
-view, shadings), charging `budget` the same way, without painting. Total. -/
-def prepareDocPage (limits : Limits) (doc : Doc.Doc) (page : Doc.Page) (zoom : Rat)
+view, shadings), charging `budget` the same way, without painting. Total. This is
+`prepareDocPage` on the document as given (the object-stream window it holds). -/
+@[noinline] def prepareDocPageW (limits : Limits) (doc : Doc.Doc) (page : Doc.Page) (zoom : Rat)
     (rot : Doc.Rotation) (budget : Filter.Budget) (cfg : Fill.Config := Fill.Config.ofLimits limits)
     (subst : Subst.SubstFonts := {}) (oc : Option Doc.OptionalContent.State := none) :
     (Except Error PreparedPage) × Filter.Budget :=
-  -- The body is `Glyph.renderDocPage`'s up to its final `renderPage` call
+  -- The body is `Glyph.renderDocPagePartialW`'s up to its final `renderPageR` call
   -- (`renderDocPage_eq_prepare` keeps the two in step).
   let (ocs, budget) := Text.ocStateFor limits doc budget oc
   match Text.extractDocPage limits doc page budget {} (some ocs) with
@@ -295,9 +321,10 @@ def prepareDocPage (limits : Limits) (doc : Doc.Doc) (page : Doc.Page) (zoom : R
         let (t, b) := loadSources limits (Text.docSource limits doc) b res num subst
         ((fonts, ft.2 ++ t), b))
       (ap.fonts, srcs) b ()
-      { ops := limits.maxOpsPerPage - pt.ops - ap.ops, forms := limits.maxFormsPerPage - pt.forms - ap.forms }
+      { ops := limits.maxOpsPerPage - pt.ops - ap.ops, forms := limits.maxFormsPerPage - pt.forms - ap.forms,
+        imageWork := limits.maxImageWork }
       (page.resources.getD []) items
-    let (srcs, b, _, _) := loadType3 (Text.textEnv limits (Text.docSource limits doc) ft.1 ocs) b ()
+    let (srcs, b, _, bud) := loadType3 (Text.textEnv limits (Text.docSource limits doc) ft.1 ocs) b ()
       tls.budget (page.resources.getD []) ft.2
     let all := items ++ tls.cellItems ++ type3Items srcs
     let view := viewMatrix zoom (rotAdd page.rotate rot) (Box.ofRect page.cropBox)
@@ -305,8 +332,9 @@ def prepareDocPage (limits : Limits) (doc : Doc.Doc) (page : Doc.Page) (zoom : R
       (tls.cellItems ++ type3Items srcs)
     let imageSource := Text.docSource limits doc
     let (imgs, b) := Image.loadImages limits imageSource b (page.resources.getD []) all exts .document
-    let (imgs, b) := imgs.loadInlineJPXFrom imageSource b (some view) items
-    let (imgs, b) := imgs.loadInlineJPXFrom imageSource b none (tls.cellItems ++ type3Items srcs)
+      bud.imageWork
+    let (imgs, b) := imgs.loadInlineFrom imageSource b (some view) items
+    let (imgs, b) := imgs.loadInlineFrom imageSource b none (tls.cellItems ++ type3LayerItems srcs)
     let (shs, b) := Shading.loadShadings limits (Text.docSource limits doc) b (page.resources.getD []) all
     let pf : PageFonts :=
       { fonts := tabulateWidths ft.1, sources := srcs, images := imgs, shadings := shs,
@@ -315,16 +343,27 @@ def prepareDocPage (limits : Limits) (doc : Doc.Doc) (page : Doc.Page) (zoom : R
     (.ok { page, zoom, rot, cfg, items, fonts := pf,
            bounds := itemBounds cfg view full.1 full.2 pf items }, b)
 
-/-- **`Glyph.renderDocPage` is unchanged**: it is `prepareDocPage` followed by the whole-page
-paint (`renderWindow_origin`: the window `(0, 0, W, H)`), with the same budget. -/
-theorem renderDocPage_eq_prepare (limits : Limits) (doc : Doc.Doc) (page : Doc.Page) (zoom : Rat)
-    (rot : Doc.Rotation) (budget : Filter.Budget) (cfg : Fill.Config) (subst : Subst.SubstFonts)
-    (oc : Option Doc.OptionalContent.State) :
-    renderDocPage limits doc page zoom rot budget cfg subst oc =
+/-- **Prepare a page of an opened document** (`prepareDocPageW`) on the document with an
+object-stream call window (`Doc.Doc.withWindow`, task 13.57), as `Glyph.renderDocPagePartial`
+opens one: an object-stream container is decoded at most once per preparation. -/
+def prepareDocPage (limits : Limits) (doc : Doc.Doc) (page : Doc.Page) (zoom : Rat)
+    (rot : Doc.Rotation) (budget : Filter.Budget) (cfg : Fill.Config := Fill.Config.ofLimits limits)
+    (subst : Subst.SubstFonts := {}) (oc : Option Doc.OptionalContent.State := none) :
+    (Except Error PreparedPage) × Filter.Budget :=
+  prepareDocPageW limits doc.withWindow page zoom rot budget cfg subst oc
+
+/-- **`Glyph.renderDocPagePartial` is `prepareDocPage` followed by the whole-page paint**, with
+the same budget. -/
+theorem renderDocPagePartial_eq_prepare (limits : Limits) (doc : Doc.Doc) (page : Doc.Page)
+    (zoom : Rat) (rot : Doc.Rotation) (budget : Filter.Budget) (cfg : Fill.Config)
+    (subst : Subst.SubstFonts) (oc : Option Doc.OptionalContent.State) :
+    renderDocPagePartial limits doc page zoom rot budget cfg subst oc =
       match prepareDocPage limits doc page zoom rot budget cfg subst oc with
-      | (.ok pp, b) => (.ok pp.renderFull, b)
+      | (.ok pp, b) => (.ok pp.renderFullR, b)
       | (.error e, b) => (.error e, b) := by
-  unfold renderDocPage prepareDocPage
+  unfold renderDocPagePartial prepareDocPage
+  generalize doc.withWindow = doc
+  unfold renderDocPagePartialW prepareDocPageW
   generalize Text.ocStateFor limits doc budget oc = q
   obtain ⟨ocs, b0⟩ := q
   dsimp only
@@ -333,54 +372,97 @@ theorem renderDocPage_eq_prepare (limits : Limits) (doc : Doc.Doc) (page : Doc.P
   | error e => rfl
   | ok pt => rfl
 
+/-- **`Glyph.renderDocPage` is `prepareDocPage` followed by the whole-page paint**
+(`renderWindow_origin`: the window `(0, 0, W, H)`), with the same budget; a page whose render
+work allowance was spent is `limitExceeded .renderWork` (task 13.4b). -/
+theorem renderDocPage_eq_prepare (limits : Limits) (doc : Doc.Doc) (page : Doc.Page) (zoom : Rat)
+    (rot : Doc.Rotation) (budget : Filter.Budget) (cfg : Fill.Config) (subst : Subst.SubstFonts)
+    (oc : Option Doc.OptionalContent.State) :
+    renderDocPage limits doc page zoom rot budget cfg subst oc =
+      match prepareDocPage limits doc page zoom rot budget cfg subst oc with
+      | (.ok pp, b) => if pp.renderFullR.exceeded then (.error (.limitExceeded .renderWork), b)
+          else (.ok pp.renderFull, b)
+      | (.error e, b) => (.error e, b) := by
+  unfold renderDocPage
+  rw [renderDocPagePartial_eq_prepare]
+  generalize prepareDocPage limits doc page zoom rot budget cfg subst oc = q
+  obtain ⟨r, b⟩ := q
+  cases r <;> rfl
+
 /-! ## 4. Windows -/
 
 /-- Is `(x, y, w, h)` the whole-page window (origin, at least the page buffer's size)? -/
 def PreparedPage.isWhole (pp : PreparedPage) (x y w h : Nat) : Bool :=
   x == 0 && y == 0 && pp.pageSize.1 ≤ w && pp.pageSize.2 ≤ h
 
+/-- Most pixels of one window: 2²⁰ (four 512 × 512 tiles, `tileSide` of task 16.8; 4 MiB of
+RGBA). -/
+def maxRegionPixels : Nat := 1048576
+
+/-- **The render work allowance of one window** in counted steps (task 29.5): twice what a page of
+`maxRegionPixels` pixels gets (`Fill.Config.renderAllowance`), 2²⁸ with the default `Limits`. One
+number for every window, whatever its size, the page and the zoom: a tile of a page at a high zoom
+costs what the drawing under it costs, which neither the tile's pixels nor the page's foretell
+(`SRC/DOC/render-work-calibration.md` has the numbers). -/
+def windowAllowance (cfg : Fill.Config) : Nat :=
+  max cfg.renderStepFloor (2 * (cfg.renderStepFactor * maxRegionPixels))
+
 /-- The raster configuration of a window (task 16.9b): the page's own for the whole-page
 window; otherwise with `Fill.Config.page` set to the page's uncropped pixel box in the window's
 coordinates, `⟨−x, −y, W − x, H − y⟩`, so the painters that step from their rectangle's corner
-(images, axial and radial shadings, tiling instance origins) start where the whole page does. -/
+(images, axial and radial shadings, tiling instance origins) start where the whole page does,
+and with `windowAllowance` as the floor of the render work allowance, which is then the
+allowance itself for a window of at most `maxRegionPixels` pixels (task 29.5). -/
 def PreparedPage.windowCfg (pp : PreparedPage) (x y w h : Nat) : Fill.Config :=
   if pp.isWhole x y w h then pp.cfg
-  else { pp.cfg with page := some ⟨-(x : Int), -(y : Int), (pp.fullSize.1 : Int) - x,
-    (pp.fullSize.2 : Int) - y⟩ }
+  else
+    { pp.cfg with
+      page := some ⟨-(x : Int), -(y : Int), (pp.fullSize.1 : Int) - x, (pp.fullSize.2 : Int) - y⟩
+      renderStepFloor := windowAllowance pp.cfg }
 
-/-- **Paint a window** of a prepared page: the display list once through
+/-- The painter's final state for a window of a prepared page: the display list once through
 `regionMatrix pp.view x y` onto a white `w × h` buffer, with the window's configuration
-(`PreparedPage.windowCfg`; no checks: `renderRegion` checks the window). -/
-def renderWindow (pp : PreparedPage) (x y w h : Nat) : Clip.Image :=
+(`PreparedPage.windowCfg`). `rs.steps` is the window's counted work, `rs.limit` its render work
+allowance (no checks: `renderRegion` checks the window). -/
+def windowState (pp : PreparedPage) (x y w h : Nat) : TState :=
   let m := regionMatrix pp.view x y
   let items := pp.windowItems x y w h
   let cfg := pp.windowCfg x y w h
-  ⟨w, h, (renderItems cfg m w h pp.fonts items
-    (Clip.tableStroke (pageGeoTable cfg m items))).rs.buf⟩
+  renderItems cfg m w h pp.fonts items (Clip.tableStroke (pageGeoTable cfg m items))
+
+/-- **Paint a window** of a prepared page (`windowState`), with the stop reason (`exceeded`: the
+render work allowance was spent, the image is incomplete). -/
+def renderWindowR (pp : PreparedPage) (x y w h : Nat) : PageRender :=
+  let s := windowState pp x y w h
+  ⟨⟨w, h, s.rs.buf⟩, s.exceeded⟩
+
+/-- The image of `renderWindowR`: a painted window, incomplete when its render work allowance
+was spent (`renderRegion` turns that into an error). -/
+def renderWindow (pp : PreparedPage) (x y w h : Nat) : Clip.Image := (renderWindowR pp x y w h).image
 
 /-- **Buffer shape** of a window: `w × h` pixels, `4 · w · h` bytes. -/
 theorem renderWindow_size (pp : PreparedPage) (x y w h : Nat) :
     (renderWindow pp x y w h).w = w ∧ (renderWindow pp x y w h).h = h ∧
       (renderWindow pp x y w h).data.size = 4 * w * h := by
   refine ⟨rfl, rfl, ?_⟩
-  simp only [renderWindow, renderItems]
-  exact Transparency.renderTx_items_size _ (painterG_lawful ..) _ _ _
-    (liftSh Transparency.maxMaskDepth _) _ (Clip.whiteBuf_size _ _) rfl
+  simp only [renderWindow, renderWindowR, windowState]
+  exact renderItems_size ..
 
 /-- **The full page is the window `(0, 0, W, H)`**: with the whole-page buffer size, the
-window at the origin is the whole-page render `Glyph.renderDocPage` returns. -/
-theorem renderWindow_origin (pp : PreparedPage) :
-    renderWindow pp 0 0 pp.pageSize.1 pp.pageSize.2 = pp.renderFull := by
+window at the origin is the whole-page render, with the same stop reason. -/
+theorem renderWindowR_origin (pp : PreparedPage) :
+    renderWindowR pp 0 0 pp.pageSize.1 pp.pageSize.2 = pp.renderFullR := by
   have hi : pp.windowItems 0 0 pp.pageSize.1 pp.pageSize.2 = pp.items := by
     simp [PreparedPage.windowItems]
   have hc : pp.windowCfg 0 0 pp.pageSize.1 pp.pageSize.2 = pp.cfg := by
     simp [PreparedPage.windowCfg, PreparedPage.isWhole]
-  simp only [renderWindow, hi, hc, regionMatrix_zero]
+  simp only [renderWindowR, windowState, hi, hc, regionMatrix_zero]
   rfl
 
-/-- Most pixels of one window: 2²⁰ (four 512 × 512 tiles, `tileSide` of task 16.8; 4 MiB of
-RGBA). -/
-def maxRegionPixels : Nat := 1048576
+/-- The window `(0, 0, W, H)` is the whole-page render `Glyph.renderDocPage` returns. -/
+theorem renderWindow_origin (pp : PreparedPage) :
+    renderWindow pp 0 0 pp.pageSize.1 pp.pageSize.2 = pp.renderFull := by
+  rw [renderWindow, renderWindowR_origin]; rfl
 
 /-- A window `(x, y, w, h)` is acceptable: inside the page's uncropped pixel box, at most
 `maxRegionPixels` pixels. -/
@@ -389,13 +471,54 @@ def PreparedPage.windowOk (pp : PreparedPage) (x y w h : Nat) : Bool :=
 
 /-- **Render a window** of a prepared page: `renderWindow` when the window lies inside the
 page's uncropped pixel box and has at most `maxRegionPixels` pixels; otherwise an error value
-(`.limitExceeded .imagePixels` for a too-large window, `.unsupported` for one past the page).
+(`.limitExceeded .imagePixels` for a too-large window, `.unsupported` for one past the page,
+`.limitExceeded .renderWork` for a window whose render work allowance was spent, task 13.4b).
 An empty window (`w = 0` or `h = 0`) inside the page is an empty image. -/
 def renderRegion (pp : PreparedPage) (x y w h : Nat) : Except Error Clip.Image :=
   if w * h ≤ maxRegionPixels then
-    if x + w ≤ pp.fullSize.1 && y + h ≤ pp.fullSize.2 then .ok (renderWindow pp x y w h)
+    if x + w ≤ pp.fullSize.1 && y + h ≤ pp.fullSize.2 then
+      let r := renderWindowR pp x y w h
+      if r.exceeded then .error (.limitExceeded .renderWork) else .ok r.image
     else .error (.unsupported "region outside the page")
   else .error (.limitExceeded .imagePixels)
+
+/-- **Render a window, keeping a stopped one** (task 29.6): as `renderRegion`, with the same refusals,
+but a window whose render work allowance was spent is returned with the pixels painted until then
+and `exceeded = true` instead of the error `limitExceeded .renderWork` (`renderRegion_eq_partial`).
+The document worker and the viewers answer with it. -/
+def renderRegionPartial (pp : PreparedPage) (x y w h : Nat) : Except Error PageRender :=
+  if w * h ≤ maxRegionPixels then
+    if x + w ≤ pp.fullSize.1 && y + h ≤ pp.fullSize.2 then .ok (renderWindowR pp x y w h)
+    else .error (.unsupported "region outside the page")
+  else .error (.limitExceeded .imagePixels)
+
+/-- `renderRegion` is `renderRegionPartial` with a stopped window turned into an error. -/
+theorem renderRegion_eq_partial (pp : PreparedPage) (x y w h : Nat) :
+    renderRegion pp x y w h = match renderRegionPartial pp x y w h with
+      | .ok r => if r.exceeded then .error (.limitExceeded .renderWork) else .ok r.image
+      | .error e => .error e := by
+  unfold renderRegion renderRegionPartial
+  split
+  · split <;> rfl
+  · rfl
+
+/-- **Shape of a kept window**: `renderRegionPartial` returns exactly `renderWindowR` of an
+acceptable window, `w × h` with `4 · w · h` bytes, stopped or not. -/
+theorem renderRegionPartial_ok {pp : PreparedPage} {x y w h : Nat} {r : PageRender}
+    (hr : renderRegionPartial pp x y w h = .ok r) :
+    pp.windowOk x y w h = true ∧ r = renderWindowR pp x y w h ∧ r.image.w = w ∧ r.image.h = h ∧
+      r.image.data.size = 4 * w * h := by
+  unfold renderRegionPartial at hr
+  split at hr
+  · split at hr
+    · rename_i h1 h2
+      cases hr
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h2
+      refine ⟨?_, rfl, renderWindow_size pp x y w h⟩
+      simp only [PreparedPage.windowOk, Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨⟨h1, h2.1⟩, h2.2⟩
+    · cases hr
+  · cases hr
 
 /-- A rendered window is `renderWindow` of an acceptable window. -/
 theorem renderRegion_eq {pp : PreparedPage} {x y w h : Nat} {img : Clip.Image}
@@ -405,17 +528,33 @@ theorem renderRegion_eq {pp : PreparedPage} {x y w h : Nat} {img : Clip.Image}
   split at hr
   · split at hr
     · rename_i h1 h2
-      cases hr
-      simp only [PreparedPage.windowOk, Bool.and_eq_true, decide_eq_true_eq] at h2 ⊢
-      exact ⟨⟨⟨h1, h2.1⟩, h2.2⟩, trivial⟩
+      split at hr
+      · cases hr
+      · cases hr
+        simp only [PreparedPage.windowOk, Bool.and_eq_true, decide_eq_true_eq] at h2 ⊢
+        exact ⟨⟨⟨h1, h2.1⟩, h2.2⟩, rfl⟩
     · cases hr
   · cases hr
 
-/-- Every acceptable window renders. -/
-theorem renderRegion_ok (pp : PreparedPage) (x y w h : Nat) (hw : pp.windowOk x y w h = true) :
+/-- A window `renderRegion` returns is complete: its render work allowance was not spent. -/
+theorem renderRegion_complete {pp : PreparedPage} {x y w h : Nat} {img : Clip.Image}
+    (hr : renderRegion pp x y w h = .ok img) : (renderWindowR pp x y w h).exceeded = false := by
+  simp only [renderRegion] at hr
+  split at hr
+  · split at hr
+    · split at hr
+      · cases hr
+      · rename_i h; simpa using h
+    · cases hr
+  · cases hr
+
+/-- Every acceptable window that stays within the render work allowance renders. -/
+theorem renderRegion_ok (pp : PreparedPage) (x y w h : Nat) (hw : pp.windowOk x y w h = true)
+    (hx : (renderWindowR pp x y w h).exceeded = false) :
     renderRegion pp x y w h = .ok (renderWindow pp x y w h) := by
   simp only [PreparedPage.windowOk, Bool.and_eq_true, decide_eq_true_eq] at hw
-  simp only [renderRegion, hw.1.1, ↓reduceIte, hw.1.2, hw.2, decide_true, Bool.and_self]
+  simp only [renderRegion, hw.1.1, ↓reduceIte, hw.1.2, hw.2, decide_true, Bool.and_self, hx,
+    Bool.false_eq_true, renderWindow]
 
 /-- **Buffer shape** of a rendered window: `w × h` as asked, `4 · w · h` bytes. -/
 theorem renderRegion_size {pp : PreparedPage} {x y w h : Nat} {img : Clip.Image}
@@ -462,6 +601,8 @@ def renderDocPageRegion (limits : Limits) (doc : Doc.Doc) (page : Doc.Page) (zoo
   fullPageSize 30 .r0 ⟨0, 0, 612, 792⟩ == (18360, 23760)
 -- A 512² tile fits the window bound with room for four.
 #guard 512 * 512 * 4 == maxRegionPixels
+-- The default allowance of a window: 2²⁸ steps, 1024 per pixel of a 512² tile.
+#guard windowAllowance {} == 1 <<< 28 && windowAllowance {} == 1024 * (512 * 512)
 -- Window pixel (i, j) is page pixel (x + i, y + j).
 #guard (regionMatrix (viewMatrix 2 .r0 ⟨0, 0, 100, 100⟩) 30 50).apply ⟨10, 90⟩ == ⟨-10, -30⟩
 

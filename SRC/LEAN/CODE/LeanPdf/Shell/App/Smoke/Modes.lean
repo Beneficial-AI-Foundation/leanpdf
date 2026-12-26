@@ -245,14 +245,15 @@ gesture or a fast wheel; between events only Tk's event loop runs, as for a user
 of renders) until the current spread reaches the spread of page `target + 1`, or `maxEv`
 events. Task 10.c2: the burst also stops after `stallCap` consecutive events that move nothing
 (an event type the platform drops) or once it has run `budgetMs` (a slow display), and says
-why (`stopped=`). Appends `label event ms page top` lines to `trace` and returns a summary
+why (`stopped=`). The longest burst needs about 345 events: 20 s allow 50 ms for each, which a
+display that is slow to redraw takes (task 28.c9); `per-event` gives the time taken. Appends `label event ms page top` lines to `trace` and returns a summary
 line: `reached`, `events`, the longest run of events that moved nothing (`max-stall`), moves
 backwards (`back`), the largest move between two events on one page or, in the vertical
 modes, in the document (`max-step`, pixels), and the largest top of a page just turned to in
 the page modes (`turn-top`). -/
 def flowBurst (st : IO.Ref State) (trace : IO.Ref (Array String)) (label : String)
     (ev : Nat → IO Unit) (target maxEv : Nat) (stallCap : Nat := 300)
-    (budgetMs : Nat := 8000) : IO String := do
+    (budgetMs : Nat := 20000) : IO String := do
   sendKey "Home"
   settle st
   let s0 ← st.get
@@ -297,16 +298,60 @@ def flowBurst (st : IO.Ref State) (trace : IO.Ref (Array String)) (label : Strin
     p0 := p1
     y0 := y1
   let s ← st.get
+  let ms := (← IO.monoMsNow) - t0
   return s!"flow-{label}: reached={decide (View.spreadOf sp s.page ≥ goal)} page={s.page + 1} \
     events={events} max-stall={maxStall} back={back} max-step={maxStep} turn-top={turnTop} \
-    view={s.canvasH} ms={(← IO.monoMsNow) - t0} stopped={stopped}"
+    view={s.canvasH} ms={ms} per-event={ms / max events 1} stopped={stopped}"
+
+/-- The page beside the sidebar at 400 % (task 28.22, exit criterion M28 (5) and (6)), for the
+current scroll mode `label`: opens the sidebar and gives, in pixels, how far the canvas starts
+right of the sidebar (`beside`), how much canvas is visible left of the page with the view at the
+left end (`left`) and right of it at the right end (`right`), and how far one `<TouchpadScroll>` event
+with the deltas (-30, -20) moves the view along both axes (`dx`, `dy`). -/
+def areaLine (st : IO.Ref State) (label : String) : IO String := do
+  let shown : IO Bool := return (← run ["winfo", "ismapped", ".ol"]) == "1"
+  if !(← shown) then discard <| run ["::leanpdf::emit", "outlineToggle"]
+  for _ in [0:80] do
+    discard <| run ["update"]
+    if ← shown then break
+    IO.sleep 25
+  setMode st (.pct 400) none
+  settle st
+  let int (args : List String) : IO Int := do
+    let r ← run args
+    let some q := View.parseDecimal r | throw <| IO.userError s!"not a number: {r}"
+    return (q + 1 / 2).floor
+  let origin : IO (Int × Int) := return (← int [".c", "canvasx", "0"], ← int [".c", "canvasy", "0"])
+  let view (x y : String) : IO Unit := do
+    discard <| run [".c", "xview", "moveto", x]
+    discard <| run [".c", "yview", "moveto", y]
+    discard <| run ["update"]
+  let mapped ← run ["winfo", "ismapped", ".ol"]
+  let beside := (← int ["winfo", "rootx", ".c"]) -
+    ((← int ["winfo", "rootx", ".ol"]) + (← int ["winfo", "width", ".ol"]))
+  let width ← int ["winfo", "width", ".c"]
+  let some slot := (← st.get).slots[0]? | throw <| IO.userError "no page is laid out"
+  let (pageL, pageW) : Int × Int := (slot.place.x, slot.place.w)
+  view "0" "0.02"
+  let left := pageL - (← origin).1
+  view "1" "0.02"
+  let right := (← origin).1 + width - (pageL + pageW)
+  view "0.2" "0.02"
+  let (x0, y0) ← origin
+  sendEvent ".c" "<TouchpadScroll>"
+    ["-delta", toString (touchpadDelta (-30) (-20)), "-x", "300", "-y", "300"]
+  discard <| run ["update"]
+  let (x1, y1) ← origin
+  return s!"area-{label}: sidebar={mapped} beside={beside} view={width} page={pageW} left={left} \
+    right={right} dx={x1 - x0} dy={y1 - y0}"
 
 /-- Wheel flow across page boundaries (`LEANPDF_VIEWER_SMOKE_MODE=wheelflow`, task 9.r1): first
 the view mode a freshly opened file is in (`default:`, the state and the View menu's radio
 variables); then, in each of the four view modes at Page Width and in the single-page mode at
 Page Fit, a trackpad-like burst of small `<TouchpadScroll>` deltas (12 px down, with ±1 px
 of sideways jitter, as Tk 9 on macOS delivers them) and a burst of third-notch `<MouseWheel>`
-deltas (high-resolution wheels) from page 1 to page 5 (`flowBurst`). Task 10.c2: every line
+deltas (high-resolution wheels) from page 1 to page 5 (`flowBurst`); last, in the page and the
+vertical scroll mode, the page beside the sidebar at 400 % (`areaLine`). Task 10.c2: every line
 of `wheelflow.txt` and each burst's part of the per-event trace `wheelflow-trace.txt` are
 written as soon as they are known, progress goes to stdout (`wheelflow-progress:`), and past
 `totalMs` the run stops with an `error:` line instead of running into the smoke script's
@@ -359,6 +404,13 @@ def smokeWheelFlow (st : IO.Ref State) (dir : String) (totalMs : Nat := 140000) 
     settle st
     burst s!"{label}-pad" pad
     burst s!"{label}-fine" fine
+  setViewMode st "spread" "none"
+  for (label, sc) in [("single", "page"), ("continuous", "vertical")] do
+    setViewMode st "scroll" sc
+    goTo st 0
+    let l ← areaLine st label
+    out l
+    progress l
   progress "done"
   discard <| run ["destroy", "."]
 
@@ -431,28 +483,30 @@ def median (xs : List Nat) : Nat :=
   ys.getD (ys.length / 2) 0
 
 /-- Times the render of page `p` at its current zoom and rotation three times in this process
-(`renderPage`) and three times through the document worker (request to answer, the image
+(`Fallback.InProcess.render`) and three times through the document worker (request to answer, the image
 sent over the pipe and decoded), and returns the medians (task 12.2c's measurement; blocks the
 event loop: smoke mode only). -/
 def measureRender (st : IO.Ref State) (p : Nat) : IO String := do
   let s ← st.get
   let some doc := s.doc | return "no document"
+  let some here ← smokeDoc st | return "no document"
   let some sl := slotOf s p | return "no slot"
   let key := keyOf s sl
-  let mut here : List Nat := []
+  let mut local' : List Nat := []
   for _ in [0:3] do
     let t0 ← IO.monoNanosNow
-    let r ← renderPage doc p key.zoom key.rot s.subst s.oc
+    let r ← inViewer (Effect.App.lazy fun _ =>
+      Fallback.InProcess.render limits here p key.zoom key.rot s.subst s.oc)
     let ok := match r with | .ok _ => true | .error _ => false
     let t1 ← IO.monoNanosNow
-    if ok then here := (t1 - t0) :: here
+    if ok then local' := (t1 - t0) :: local'
   let some (ses, src) ← workerFor st doc | return "no worker"
   let mut viaWorker : List Nat := []
   for _ in [0:3] do
     let (_, t) ← ses.submit src (.render p key.zoom (Worker.rotationToNat key.rot) (← st.get).oc) 0
     if let .response (.image ..) ns ← IO.wait t then viaWorker := ns :: viaWorker
-  return s!"page {p + 1} {sl.place.w}x{sl.place.h} px: in-process {formatMs (median here)} ms, \
-    worker {formatMs (median viaWorker)} ms (medians of {here.length} and {viaWorker.length})"
+  return s!"page {p + 1} {sl.place.w}x{sl.place.h} px: in-process {formatMs (median local')} ms, \
+    worker {formatMs (median viaWorker)} ms (medians of {local'.length} and {viaWorker.length})"
 
 /-- What page `p` shows: `image WxH`, `error: …` or `none`. -/
 def photoKind (s : State) (p : Nat) : String :=
@@ -514,7 +568,8 @@ def smokeWorker (st : IO.Ref State) (dir : String) : IO Unit := do
     let ls ← linksOf st s.page
     let t1 ← IO.monoNanosNow
     let s1 ← st.get
-    let here := match s1.doc with
+    let doc? ← smokeDoc st
+    let here := match doc? with
       | some d => match d.pages[s.page]? with
         | some pg => match (LeanPdf.Core.Annot.extractDocPageAnnots limits d pg
             (LeanPdf.Core.Filter.Budget.init limits) (oc := s1.oc)).1 with
@@ -523,7 +578,7 @@ def smokeWorker (st : IO.Ref State) (dir : String) : IO Unit := do
         | none => none
       | none => none
     let wtext := match ix with | .ok i => some (Select.fullText i.cells) | .error _ => none
-    let hereLinks := (s1.doc.map fun d => (Links.pageLinks d limits s.page).size).getD 0
+    let hereLinks := (doc?.map fun d => (Links.pageLinks d limits s.page).size).getD 0
     append s!"text: worker-texts {s1.workerTexts} worker-links {s1.workerLinks} \
       same-text {decide (wtext.isSome && wtext == here)} chars {(wtext.map (·.length)).getD 0} \
       links {ls.size} same-links {decide (ls.size == hereLinks)} \
@@ -590,6 +645,203 @@ def smokeWorker (st : IO.Ref State) (dir : String) : IO Unit := do
     append s!"measure-b: {← measureRender st s.page}"
     append s!"cancelled: {s.cancelledRenders} stale {s.staleDropped}"
     finish
+
+/-- Smoke steps of opening through the document worker (`LEANPDF_VIEWER_SMOKE_MODE=opening`, task
+29.9; run with `LEANPDF_WORKER_DEADLINE_MS`, e.g. 4000, and `stall.pdf`, `next.pdf`, `a.pdf`,
+`b.pdf`, `garbage.pdf`, `att.pdf`, `wide.pdf`, `long.pdf` in the output directory). First a reading session on
+the opened document: text, links, a search, a highlight, the thumbnails; this process must not have
+parsed the document (`State.parsed`). Then no open waits any more (`openWaitMs := some 0`), and a
+10 ms Tcl heartbeat records its largest gap during each of them: (stall) workers that sleep ten
+minutes before `openDoc` and `docFacts` (`Worker.TestHooks`): what the window says meanwhile, and at
+the deadline; (facts) the same with `docFacts` alone; (next) the next file in a fresh worker, its
+outline and font warning arriving after the document; (again) the reopen of a save; (att) an
+attachment's size and bytes; (a, b) `a.pdf` stalled, `b.pdf` opened half a second later: B
+does not wait for A; (closed) an open that is closed while it stalls; (bad) a file that is no PDF;
+(wide, long) the hostile files with a wide dictionary and a long path. Writes `opening.txt`. -/
+def smokeOpening (st : IO.Ref State) (dir : String) : IO Unit := do
+  let file : System.FilePath := (dir : System.FilePath) / "opening.txt"
+  let append (l : String) : IO Unit := appendLine file l
+  let s ← st.get
+  st.modify ({ · with smokeStep := s.smokeStep + 1 })
+  let next (ms : Nat) : IO Unit := discard <| run ["after", toString ms, "::leanpdf::emit smoke"]
+  let finish : IO Unit := do
+    append "done"
+    discard <| run ["destroy", "."]
+  let some ses := s.worker | do
+    append "error: no worker session"
+    finish
+  let stats : IO String := do
+    let w ← ses.state.get
+    return s!"spawns {w.spawns} timeouts {w.timeouts}"
+  let nowMs : IO Nat := return (← IO.monoNanosNow) / 1000000
+  let status : IO String := run [".status", "cget", "-text"]
+  let area : IO String := do
+    if (← run [".c", "find", "withtag", "openerr"]).isEmpty then return ""
+    return (← run [".c", "itemcget", "openerr", "-text"]).replace "\n" " | "
+  let phase ← Run.Tk.eval "expr {[info exists ::leanpdf::opPhase] ? $::leanpdf::opPhase : {}}"
+  -- An open, its outline, its font needs or its first renders still running: look again later.
+  let busy : Bool := (s.opening.isSome || s.outlineAsk.isSome || !s.fontJobs.isEmpty ||
+    !s.jobs.isEmpty) && s.smokeStep < 600
+  -- Opens `name` as phase `p` without waiting, the heartbeat reset.
+  let startOpen (name p : String) : IO Unit := do
+    discard <| run ["set", "::leanpdf::hbMax", "0"]
+    discard <| Run.Tk.eval "set ::leanpdf::hbLast [clock milliseconds]"
+    let t0 ← nowMs
+    discard <| run ["set", "::leanpdf::opT0", toString t0]
+    openPath st ((dir : System.FilePath) / name).toString
+    append s!"{p}-event-ms: {(← nowMs) - t0}"
+    append s!"{p}-meanwhile: opening {(← st.get).opening.isSome} title {← run ["wm", "title", "."]} \
+      status {← status}"
+    discard <| run ["set", "::leanpdf::opPhase", p]
+    next 100
+  let report (p : String) : IO Unit := do
+    let s ← st.get
+    let t0 := ((← run ["set", "::leanpdf::opT0"]).toNat?).getD 0
+    append s!"{p}: doc {s.doc.isSome} pages {s.pageCount} {photoKind s s.page} \
+      outline {s.outline.size} sidebar {s.outlineShown} parsed {s.parsed.isSome} \
+      font-warning {(← run [".fontWarning", "cget", "-text"]) != ""} elapsed-ms {(← nowMs) - t0} max-gap-ms {← run ["set", "::leanpdf::hbMax"]} {← stats}"
+    append s!"{p}-title: {← run ["wm", "title", "."]}"
+    append s!"{p}-status: {← status}"
+    append s!"{p}-area: {← area}"
+  let stall (names : List String) : IO Unit := do
+    ses.setStall (if names.isEmpty then 0 else 600000)
+    ses.setStallOn names
+  match phase with
+  | "" =>
+    -- A reading session: nothing of it is parsed in this process.
+    let ix ← pageIndex st s.page
+    let ls ← linksOf st s.page
+    find st ["next", "world"]
+    let found ← status
+    if let .ok i := ix then
+      if let some b := (Select.rangeBoxes i.cells 0 3).head? then
+        if let some (marks, _) := (← st.get).marks.addHighlight 0 .yellow [b] then
+          st.modify ({ · with marks })
+          marksChanged st
+    showSidebar st (some .thumbnails)
+    discard <| run ["update"]
+    settle st
+    let s1 ← st.get
+    append s!"open: doc {s1.doc.isSome} pages {s1.pageCount} {photoKind s1 s1.page} \
+      parsed {s1.parsed.isSome} worker-renders {s1.workerRenders} text \
+      {match ix with | .ok i => i.cells.size | .error _ => 0} links {ls.size} \
+      worker-links {s1.workerLinks} marks {s1.marks.marks.size} {← stats}"
+    append s!"open-found: {found}"
+    st.modify ({ · with marks := {}, openWaitMs := some 0, syncWaitMs := some 0 })
+    discard <| Run.Tk.eval "proc ::leanpdf::hb {} {
+  set n [clock milliseconds]
+  set d [expr {$n - $::leanpdf::hbLast}]
+  if {$d > $::leanpdf::hbMax} { set ::leanpdf::hbMax $d }
+  set ::leanpdf::hbLast $n
+  after 10 ::leanpdf::hb
+}
+set ::leanpdf::hbMax 0
+set ::leanpdf::hbLast [clock milliseconds]"
+    discard <| run ["::leanpdf::hb"]
+    stall ["openDoc", "docFacts"]
+    startOpen "stall.pdf" "stall"
+  | "stall" =>
+    if busy then next 100; return
+    report "stall"
+    stall ["docFacts"]
+    startOpen "stall.pdf" "facts"
+  | "facts" =>
+    if busy then next 100; return
+    report "facts"
+    stall []
+    startOpen "next.pdf" "next"
+  | "next" =>
+    if busy then next 100; return
+    report "next"
+    -- (again) as after a save: the outline panel up, page 2, what the save says.
+    showSidebar st (some .outline)
+    let some g := s.grant | do append "error: no grant"; finish
+    -- As in the viewer, the page may be waited for (else its render time replaces the words).
+    st.modify ({ · with syncWaitMs := some 2000 })
+    discard <| run ["set", "::leanpdf::opT0", toString (← nowMs)]
+    openFile st g (keepView := true)
+      (after := { page := some 1, status := some "the save's words", note := "; and a note" })
+    discard <| run ["set", "::leanpdf::opPhase", "again"]
+    next 100
+  | "again" =>
+    if busy then next 100; return
+    report "again"
+    append s!"again-view: page {s.page + 1} panel {s.panel.info.key}"
+    st.modify ({ · with syncWaitMs := some 0 })
+    startOpen "att.pdf" "att"
+  | "att" =>
+    if busy then next 100; return
+    report "att"
+    -- The size of a compressed attachment, then its bytes, without waiting for either.
+    discard <| run ["::leanpdf::emit", "attProbe", "0"]
+    discard <| run ["set", "::leanpdf::autoPath", ((dir : System.FilePath) / "saved.bin").toString]
+    discard <| run ["::leanpdf::emit", "attSave", "0"]
+    append s!"att-asked: {(← st.get).attJobs.size} {← status}"
+    discard <| run ["set", "::leanpdf::opPhase", "att2"]
+    next 100
+  | "att2" =>
+    if !s.attJobs.isEmpty && s.smokeStep < 600 then next 100; return
+    -- (The Windows smoke has no file with an attachment here.)
+    if !s.attList.isEmpty then
+      append s!"att-got: {← run [".ol.at", "set", "a0", "size"]} | {← status}"
+    stall ["openDoc"]
+    startOpen "a.pdf" "a"
+    discard <| run ["set", "::leanpdf::opPhase", "a"]
+  | "a" =>
+    -- The first look after 100 ms, the second half a second later: A is still stalled.
+    discard <| run ["set", "::leanpdf::opPhase", "a2"]
+    next 500
+  | "a2" =>
+    append s!"a: opening {s.opening.isSome} doc {s.doc.isSome} {← stats}"
+    stall []
+    startOpen "b.pdf" "b"
+  | "b" =>
+    if busy then next 20; return
+    report "b"
+    stall ["openDoc"]
+    startOpen "a.pdf" "closed"
+    closeFile st
+  | "closed" =>
+    -- Past the deadline of the open that was closed: nothing of it shows.
+    discard <| run ["set", "::leanpdf::opPhase", "closed2"]
+    next (ses.cfg.deadlineMs + 500)
+  | "closed2" =>
+    report "closed"
+    stall []
+    startOpen "garbage.pdf" "bad"
+  | "bad" =>
+    if busy then next 100; return
+    report "bad"
+    startOpen "wide.pdf" "wide"
+  | "wide" =>
+    if busy then next 100; return
+    report "wide"
+    startOpen "long.pdf" "long"
+  | _ =>
+    if busy then next 100; return
+    report "long"
+    finish
+
+/-- Smoke step of the in-process fallback (`LEANPDF_VIEWER_SMOKE_MODE=fallback`, task 29.9): what
+happened with the file named on the command line, where its pages were drawn, and what the window
+says. When a document is open its text, links and first attachment are read too. Writes
+`fallback.txt`. -/
+def smokeFallback (st : IO.Ref State) (dir : String) : IO Unit := do
+  settle st
+  let ix ← pageIndex st 0
+  let ls ← linksOf st 0
+  let s ← st.get
+  let area ← if (← run [".c", "find", "withtag", "openerr"]).isEmpty then pure "" else
+    run [".c", "itemcget", "openerr", "-text"]
+  IO.FS.writeFile ((dir : System.FilePath) / "fallback.txt")
+    s!"state: doc {s.doc.isSome} worker {s.worker.isSome} parsed {s.parsed.isSome} \
+      pages {s.pageCount} {photoKind s s.page} worker-renders {s.workerRenders}\n\
+      read: text {match ix with | .ok _ => "ok" | .error e => e} links {ls.size} \
+      outline {s.outline.size}\n\
+      title: {← run ["wm", "title", "."]}\n\
+      status: {← run [".status", "cget", "-text"]}\n\
+      area: {area.replace "\n" " | "}\ndone\n"
+  discard <| run ["destroy", "."]
 
 /-- Tcl probes of the outline-toggle check of `smokeR4` (task 9.r4): `r4sample WHY` appends
 `{WHY canvas-width x y screen-x}` to `::leanpdf::r4log`, where x and y are the canvas-window

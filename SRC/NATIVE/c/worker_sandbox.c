@@ -42,6 +42,7 @@
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
 #endif
+#include "leanpdf_assert.h" /* before lean.h: a failed assert aborts, never reads stdin */
 #include <lean/lean.h>
 
 /* ------------------------------------------------------------------------------------ */
@@ -552,11 +553,20 @@ static lean_obj_res sp_stage1(void) {
    * with only the derived SID and no profile, CreateProcessW fails with error 2 ("The system
    * cannot find the file specified"), so the profile is created; it is per user and persists
    * (an AppContainer mapping under HKCU and a folder %LOCALAPPDATA%\Packages\leanpdf.worker),
-   * and a later start finds it (ERROR_ALREADY_EXISTS) and derives the same SID. */
+   * and a later start finds it (ERROR_ALREADY_EXISTS) and derives the same SID.
+   * The call failed once with E_UNEXPECTED (0x8000FFFF; CI run 51550680863) while another worker
+   * was starting, as a save's checking worker may in the viewer, so any other failure is tried
+   * again, 6 times within about 1.3 s. If the last try fails too, stage 1 fails as before: no worker
+   * runs unconfined, and stage 2 checks the container it runs in. */
   PSID sid = NULL;
-  HRESULT hr = CreateAppContainerProfile(LEANPDF_APPCONTAINER, L"LeanPDF document worker",
-                                         L"LeanPDF document worker (no capabilities)", NULL, 0,
-                                         &sid);
+  HRESULT hr = E_FAIL;
+  for (int attempt = 0; attempt < 6; attempt++) {
+    if (attempt > 0) Sleep((DWORD)20 << attempt); /* 40, 80, 160, 320, 640 ms */
+    sid = NULL;
+    hr = CreateAppContainerProfile(LEANPDF_APPCONTAINER, L"LeanPDF document worker",
+                                   L"LeanPDF document worker (no capabilities)", NULL, 0, &sid);
+    if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS) || (SUCCEEDED(hr) && sid != NULL)) break;
+  }
   if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)) {
     sid = NULL;
     hr = DeriveAppContainerSidFromAppContainerName(LEANPDF_APPCONTAINER, &sid);

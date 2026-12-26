@@ -1,8 +1,10 @@
+import LeanPdf.Core.Error
+
 /-!
 # Resource limits (Plan.md §4 S3, §10)
 
 The explicit limits `L` that bound the core's work. Every layer takes a `Limits` value. The
-limits fall into two classes.
+limits fall into three classes.
 
 * **Exceeding one is an error.** Twelve limits are checked by a layer that then answers with
   `Error.limitExceeded`: `maxInputBytes` (`.inputBytes`), `maxDecodedStreamBytes`
@@ -12,6 +14,9 @@ limits fall into two classes.
   `maxCFFGlyphs` (both `.fontGlyphs`), `maxFontSubrs` (`.fontSubrs`) and `maxFontDicts`
   (`.fontDicts`). Whether the whole operation then fails is up to its caller: for example
   the open tries repair after an error that is not final (`Error.isFinal`).
+* **Spending an allowance stops a page or a tile**, which is kept and marked incomplete
+  (`.renderWork`): the render work allowance (`renderStepFactor`, `renderStepFloor`) and the image
+  work allowance (`maxImageWork`).
 * **Exceeding one degrades, with no error.** A warning and a truncation or a skip
   (`maxOpsPerPage`, `maxXObjectDepth`, `maxFormsPerPage`, `maxGStateDepth`,
   `maxMarkedDepth`); a best-effort stop (`maxRepairFailures`); rejected glyphs (`glyphFuel`,
@@ -26,6 +31,17 @@ limits fall into two classes.
 
 namespace LeanPdf
 
+/-- What a decoder that counts its work returns (task 29.21): its result, and the units of
+`Limits.maxImageWork` it spent, also when it failed. -/
+structure Metered (α : Type) where
+  /-- The result. -/
+  result : Except Error α
+  /-- Units spent. -/
+  used : Nat
+
+/-- Did it succeed? -/
+def Metered.toBool {α : Type} (m : Metered α) : Bool := m.result.toBool
+
 /-- Explicit resource limits for the verified core. All sizes are in bytes. -/
 structure Limits where
   /-- Maximum input file size. -/
@@ -33,7 +49,14 @@ structure Limits where
   /-- Maximum decompressed bytes per stream. -/
   maxDecodedStreamBytes : Nat := 256 <<< 20
   /-- Maximum total decompressed bytes per budgeted operation (opening a file, drawing a page,
-extracting a page's text, reading an attachment: each starts a fresh `Filter.Budget.init`). -/
+extracting a page's text, reading an attachment: each starts a fresh `Filter.Budget.init`).
+Also the most a call's object-stream window may hold (task 13.53,
+  `Core.Doc.ObjStmWin`): each of the `N` containers of a document gets `1/N` of it for the
+  duration of one call (`Core.Doc.Doc.withWindow`). Since task 13.57 the viewer paths
+  (navigation, text, rendering, annotations: `Core.Doc.Doc.getObjectV`) decode a container under
+  that share (`Core.Doc.shareLimits`: output cap three quarters of it, member count a 512th),
+  so the containers a call decodes output at most this many bytes in all; a container that needs
+  more is `limitExceeded` in those paths (the writer still reads it). -/
   maxDecodedTotalBytes : Nat := 1 <<< 30
   /-- Maximum image area in pixels. -/
   maxImagePixels : Nat := 1 <<< 28
@@ -162,12 +185,58 @@ extracting a page's text, reading an attachment: each starts a fresh `Filter.Bud
   the nesting depth of visibility expressions (`/VE`, §8.11.2.2) and references followed, and
   of nested `/Order` arrays. Exhausted fuel means visible. Never an error, no `LimitKind`. -/
   maxOCDepth : Nat := 32
+  /-- **Render work allowance, per page pixel** (task 13.4b, `Core.Raster.Clip.RState.limit`):
+  the counted steps (`RState.steps`, the quantity `Clip.renderItemsCounted_steps_le` and
+  `Fill.fillEdgesCounted_steps_le` bound) one page render may spend are
+  `max renderStepFloor (renderStepFactor · W · H)` for a page of `W × H` pixels at the
+  requested zoom (`Limits.renderAllowance`). Default 128: Letter at 72 dpi gets 62,042,112,
+  2.13 times the heaviest corpus page (measured again in task 29.5;
+  `SRC/DOC/render-work-calibration.md`); the allowance is per
+  pixel because a page's work grows with its area. A window of a page (a deep-zoom tile) gets
+  `2 · renderStepFactor · 2²⁰` steps whatever its size and the zoom
+  (`Core.Raster.Region.windowAllowance`, 2²⁸ by default). Once the allowance is spent the render
+  stops after the current inner unit (one clip-mask level or one fill, `Clip.clipMaskC`): the
+  pixels so far are returned marked incomplete (`Glyph.renderDocPagePartial`), and
+  `Api.renderPage` answers `limitExceeded .renderWork`. -/
+  renderStepFactor : Nat := 128
+  /-- **Floor of the render work allowance** in counted steps (task 13.4b; default 2²⁰, one
+  Letter full-page fill), so that tiny pages stay workable. See `renderStepFactor`. -/
+  renderStepFloor : Nat := 1 <<< 20
+  /-- **Object-stream cache cap** in bytes (task 13.43, `Core.Doc.ObjStmIdx`): the most memory
+  the document-lifetime cache of decoded object-stream containers may hold (`Doc.getObjectC`,
+  used by navigation, text and rendering). A container is charged its decoded bytes plus 128
+  bytes per header entry for its constant-time index (`Core.Doc.objStmCost`). Each of the `N`
+  containers of a document gets an equal share of `maxCachedObjStmBytes / N`; a decode over its
+  share is not kept, so the cache holds at most this many bytes (`Core.Doc.Doc.objs_held_le`);
+  such a container is decoded again once per call into the call's window (task 13.53; in the
+  viewer paths every container that decodes fits its window share, task 13.57; the writer's
+  plain fetch decodes one over that share again at every fetch). For the cache it is a memory knob
+  that never changes a result, so no `LimitKind` corresponds to it. The repair pass also uses it as
+  its decode budget (`Repair.r6Budget`): there a smaller value can leave objects unrecovered. Default 64 MiB: every corpus container is kept; the most any
+  corpus file needs under the equal share is 1,827,600 bytes (48 containers, the largest charged
+  38,075 bytes; 280,198 decoded bytes, 837,766 charged, in all), a 36-fold margin. -/
+  maxCachedObjStmBytes : Nat := 64 <<< 20
+  /-- **Image work allowance of one page** (task 29.21, `Core.Raster.Image.Purse`): the most work
+  that decoding the images of one page may cost, all of them together, in units of about 10 ns
+  on the Mac the decoders were measured on. Every image and mask, whatever its filter, is
+  charged before its samples are decoded, from its header and the size of its data (JPEG 2000
+  and JBIG2 count while they decode, and stop). An image that does not fit is **refused**: the
+  page, or a tile that shows the image, stops there and is marked incomplete, as when the render
+  work allowance is spent (`renderStepFactor`), and `limitExceeded .renderWork` is the error.
+  Default 2³¹: the worst hostile page measured took about 24 s; ordinary images take less. The charges and the
+  measurements are in `SRC/DOC/render-work-calibration.md`. -/
+  maxImageWork : Nat := 1 <<< 31
   deriving Repr, Inhabited
 
 namespace Limits
 
 /-- The default limits. -/
 def default : Limits := {}
+
+/-- The render work allowance in counted steps of a `W × H` pixel page (task 13.4b):
+`max renderStepFloor (renderStepFactor · W · H)`. -/
+def renderAllowance (l : Limits) (W H : Nat) : Nat :=
+  max l.renderStepFloor (l.renderStepFactor * (W * H))
 
 end Limits
 

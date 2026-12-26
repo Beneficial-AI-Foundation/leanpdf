@@ -71,6 +71,24 @@ mitigation. False off Windows and when Windows cannot tell. -/
 @[extern "leanpdf_tk_x64_on_arm64"]
 opaque x64OnArm64 : IO Bool
 
+/-- Raw binding (task 28.15): takes the next entry of the last drop on the window: its kind (0: none
+left, 1: a path, 2: a line of a `text/uri-list`) and its bytes. `Drop.entryPath?` reads them. The
+shim reports a drop with `::leanpdf::emit drop`, which names no file. -/
+@[extern "leanpdf_tk_take_drop"]
+opaque takeDropRaw : IO (UInt32 × ByteArray)
+
+/-- Raw binding (test executable only, task 28.15): queues `text` as a drop would, one path or
+(`uriList`) a whole `text/uri-list`, and reports it. Tcl's `event generate` cannot make the window
+system's messages. The shipped `viewer` never calls it. -/
+@[extern "leanpdf_tk_test_drop"]
+opaque testDrop (text : @& String) (uriList : Bool) : IO Unit
+
+/-- Raw binding (Windows only, task 28.18): hands `address` to the program registered for it, with
+`ShellExecuteW` and the verb `open`; a result above 32 is success. It checks nothing: only
+`Run.Tk.systemOpener` calls it, after `Links.openable`. Elsewhere it fails. -/
+@[extern "leanpdf_tk_shell_open"]
+opaque shellOpen (address : @& String) : IO UInt32
+
 /-- The handler `guiDispatch` forwards every `::leanpdf::emit` call to. -/
 initialize emitHandler : IO.Ref (Array String → IO Unit) ← IO.mkRef fun _ => pure ()
 

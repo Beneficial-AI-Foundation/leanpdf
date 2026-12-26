@@ -4,7 +4,8 @@
 // attachments (listed without decoding, bytes saved to a file, refused targets), the layers
 // (a toggle changes the layers state and re-renders the pages and thumbnails; radio groups and
 // locked groups), the page mode's panel, and the identity line of a full-screen state (the strip,
-// without entering real full screen). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §1–§3. Headless
+// without entering real full screen), and the page area beside the sidebar (task 28.10: the clip
+// view with an inset, and the document window's real split view). Plan.md §6 Phase 11; SRC/DOC/macos-design.md §1–§3. Headless
 // like SelfTest.swift; the attachment and optional-content fixtures are generated into the
 // output directory as the Tk smoke cases 1v and 1w generate theirs (no golden has either).
 
@@ -284,7 +285,7 @@ extension SelfTest {
                     check(sb.isShown && sb.panel == LEANPDF_PANEL_ATTACHMENTS && at.table.selectedRow == i,
                           "icon click: sidebar \(sb.isShown), panel \(sb.panel.rawValue), row \(at.table.selectedRow) (want \(i))")
                     check(pv.pill.message != before && pv.pill.message.hasPrefix("attachment icon.txt (") &&
-                          pv.text.links.pendingAlert == nil, "icon click status: \(pv.pill.message)")
+                          pv.text.links.dialog == nil, "icon click status: \(pv.pill.message)")
                     say("attachments: icon click on page 2 -> \(pv.pill.message)")
                 } else {
                     check(false, "att.pdf: page 2 not laid out")
@@ -408,6 +409,278 @@ extension SelfTest {
         check(!idl.shown && idl.strip.superview == nil && pv.scrollView.frame == scrollBefore, "identity line removed")
         say("identity line: \(want)")
         pv.canvas.scaleOverride = 2
+        clipViewInsets()
+        pageAreaBesideSidebar(doc, dir: sdir)
+    }
+
+    // MARK: the page area beside the sidebar (task 28.10)
+
+    /// The clip view alone, with a left inset set by hand (as macOS 26 sets the floating
+    /// sidebar's): a page narrower than the area right of it is centred there, a wider one
+    /// scrolls from its left edge to its right edge there; without an inset as before.
+    private static func clipViewInsets() {
+        let sv = PageScrollView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
+        let clip = CenteringClipView(frame: sv.bounds)
+        sv.contentView = clip
+        sv.automaticallyAdjustsContentInsets = false
+        sv.allowsMagnification = true
+        sv.minMagnification = 0.25
+        let doc = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        sv.documentView = doc
+        var log: [String] = []
+        // (left inset, right inset, document width, magnification, least x, greatest x)
+        let cases: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (0, 0, 500, 1, -200, -200), (0, 0, 2000, 1, 0, 1100),
+            (220, 0, 500, 1, -310, -310), // 90 points on both sides of the page in the area's 680
+            (220, 0, 680, 1, -220, -220), (220, 0, 800, 1, -220, -100), // between area and window
+            (220, 0, 2000, 1, -220, 1100), (220, 0, 5000, 1, -220, 4100),
+            (220, 30, 500, 1, -295, -295), (220, 30, 2000, 1, -220, 1130),
+            (220, 0, 500, 0.5, -870, -870), // the area is 1360 of the magnified view's 1800
+        ]
+        for (left, right, width, mag, low, high) in cases {
+            sv.magnification = 1
+            sv.contentInsets = NSEdgeInsets(top: 0, left: left, bottom: 0, right: right)
+            doc.setFrameSize(NSSize(width: width, height: 3000))
+            sv.tile()
+            sv.magnification = mag
+            let ends = clip.scrollEnds
+            let a = ends.low.x, b = ends.high.x
+            check(abs(a - low) <= 1 && abs(b - high) <= 1,
+                  "clip view, insets \(left) and \(right), document \(width) at \(mag): x \(a) to \(b), expected \(low) to \(high)")
+            log.append("\(Int(left))/\(Int(right)) \(Int(width)): \(Int(a))...\(Int(b))")
+        }
+        say("clip view, insets left/right and document width: x \(log.joined(separator: "; "))")
+    }
+
+    /// Whether the pages can be seen whole beside the sidebar: scrolled to the left end, the
+    /// widest page's left edge (with its margin) lies at the area's left end; to the right end,
+    /// its right edge at the area's; pages narrower than the area are centred in it at both. The
+    /// area is measured from the sidebar's own frame, not from the scroll view's insets. `root`
+    /// holds both. The problems (none: all well) and the numbers, as positions in `root`.
+    static func pageEdges(_ pv: PageViewController, sidebar: NSView?, in root: NSView) -> (problems: [String], text: String) {
+        let clip = pv.scrollView.contentView
+        let all = pv.canvas.places.compactMap { pv.canvas.rect(ofPage: $0.page) }
+        guard let first = all.first else { return (["no page is laid out"], "") }
+        let pages = all.dropFirst().reduce(first) { $0.union($1) }
+        let view = pv.view.convert(pv.view.bounds, to: root)
+        let low = max(view.minX, sidebar.map { $0.convert($0.bounds, to: root).maxX } ?? view.minX)
+        let bar = pv.scrollView.scrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        let high = view.maxX - bar
+        let old = clip.bounds.origin
+        func at(_ x: CGFloat) -> NSRect {
+            clip.scroll(to: clip.constrainBoundsRect(NSRect(x: x, y: old.y, width: clip.bounds.width, height: clip.bounds.height)).origin)
+            pv.scrollView.reflectScrolledClipView(clip)
+            return pv.canvas.convert(pages, to: root)
+        }
+        let l = at(-1e6), r = at(1e6)
+        clip.scroll(to: old)
+        pv.scrollView.reflectScrolledClipView(clip)
+        var problems: [String] = []
+        let margin: CGFloat = 12
+        if pages.width + 2 <= high - low {
+            // The margin of a page as wide as the area; the scroller counted although not shown.
+            if l.minX < low - 0.5 || r.maxX > high + bar + 0.5 { problems.append("the pages are not wholly in the area") }
+            if abs(l.midX - (low + high) / 2) > bar / 2 + 1.5 || abs(l.minX - r.minX) > 1 { problems.append("the pages are not centred in the area") }
+        } else {
+            if l.minX < low - 0.5 || l.minX > low + margin { problems.append("the left edge is not at the area's left end") }
+            if r.maxX > high + 0.5 || r.maxX < high - margin { problems.append("the right edge is not at the area's right end") }
+        }
+        let text = String(format: "area %.0f...%.0f, pages %.0f wide: left edge at %.1f, right edge at %.1f",
+                          low, high, pages.width, l.minX, r.maxX)
+        return (problems.map { "\($0) (\(text))" }, text)
+    }
+
+    /// The document window's own split view (the window is never shown): the sidebar shown,
+    /// resized and hidden lays the pages out again for the area right of it and recomputes a fit
+    /// zoom; at every zoom both edges of the page can be reached there. In both arrangements: the
+    /// page view under the floating sidebar (macOS 26) and beside it (before).
+    private static func pageAreaBesideSidebar(_ doc: Document, dir: String) {
+        let wc = DocumentWindowController()
+        guard let window = wc.window, let split = window.contentViewController as? NSSplitViewController,
+              split.splitViewItems.count == 2, let root = window.contentView else {
+            check(false, "the document window has no split view")
+            return
+        }
+        window.setFrameAutosaveName("") // no frame is saved into the defaults
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 980, height: 700))
+        // Five pages, for the keys that turn a page at the area's ends.
+        let path = "\(dir)/five.pdf"
+        guard (try? settingsPDF("", title: "Five").write(to: URL(fileURLWithPath: path))) != nil,
+              let five = try? Document(url: URL(fileURLWithPath: path)) else {
+            check(false, "the five-page fixture does not open")
+            return
+        }
+        let pv = wc.pages
+        pv.canvas.scaleOverride = 2
+        window.layoutIfNeeded()
+        var tried: Set<Bool> = []
+        for under in [true, false] {
+            #if compiler(>=6.2) // the macOS 26 SDK
+            if #available(macOS 26, *) { split.splitViewItems[1].automaticallyAdjustsSafeAreaInsets = under }
+            #endif
+            wc.setSidebar(shown: false)
+            pv.show(doc)
+            areaChecks(wc, split.splitView, root, &tried)
+            turnAtEnds(wc, doc, five)
+        }
+        say("page area beside the sidebar: page view under the sidebar \(tried.contains(true) ? "checked" : "not on this macOS"), beside it \(tried.contains(false) ? "checked" : "not checked")")
+        pv.show(nil)
+    }
+
+    /// With the sidebar open, in the page scroll mode: an arrow key at the area's right or left
+    /// end turns the page, both for a page centred in the area and for a wider one.
+    private static func turnAtEnds(_ wc: DocumentWindowController, _ doc: Document, _ five: Document) {
+        let pv = wc.pages
+        wc.setSidebar(shown: true)
+        pv.show(five)
+        pump(limit: 0.4) { false }
+        pv.setModes(ViewModes(scroll: LEANPDF_SCROLL_PAGE.rawValue, spread: LEANPDF_SPREAD_NONE.rawValue))
+        let clip = pv.clipView
+        guard let right = key(function(NSRightArrowFunctionKey), .function),
+              let left = key(function(NSLeftArrowFunctionKey), .function) else { return }
+        let inset = pv.scrollView.contentInsets.left
+        for pct: UInt32 in [50, 400] {
+            pv.setZoom(ZoomModel.percent(pct))
+            clip.scroll(to: NSPoint(x: clip.scrollEnds.high.x, y: clip.bounds.origin.y))
+            pv.canvas.keyDown(with: right)
+            let next = pv.canvas.currentPage + 1
+            clip.scroll(to: NSPoint(x: clip.scrollEnds.low.x, y: clip.bounds.origin.y))
+            pv.canvas.keyDown(with: left)
+            let back = pv.canvas.currentPage + 1
+            check(next == 2 && back == 1, "left inset \(inset), \(pct) %: the right arrow at the right end shows page \(next), the left arrow at the left end then page \(back)")
+        }
+        pv.show(doc)
+        wc.setSidebar(shown: false)
+        pump(limit: 0.4) { false }
+    }
+
+    private static func areaChecks(_ wc: DocumentWindowController, _ split: NSSplitView, _ root: NSView, _ tried: inout Set<Bool>) {
+        let pv = wc.pages
+        // The layout after a change of the sidebar is coalesced: wait for it, never ask for it.
+        func settle() {
+            root.window?.layoutIfNeeded()
+            pump(limit: 0.4) { false }
+        }
+        func edges(_ what: String) {
+            let shown = wc.sidebar.isShown
+            let res = pageEdges(pv, sidebar: shown ? wc.sidebar.view : nil, in: root)
+            check(res.problems.isEmpty, "\(what): \(res.problems.joined(separator: "; "))")
+            say("  \(what): \(res.text)")
+        }
+        func choice(_ k: leanpdf_zoom_kind) -> leanpdf_zoom_choice { leanpdf_zoom_choice(kind: k.rawValue, pct: 0) }
+        func pageWidth() -> CGFloat { pv.canvas.rect(ofPage: 0)?.width ?? 0 }
+        pv.setZoom(choice(LEANPDF_ZOOM_PAGE_WIDTH))
+        settle()
+        let closed = pageWidth()
+        edges("sidebar closed, Page Width")
+
+        // Shown, resized and hidden: Page Width follows the area.
+        wc.setSidebar(shown: true)
+        split.setPosition(220, ofDividerAt: 0)
+        settle()
+        let left = pv.scrollView.contentInsets.left
+        tried.insert(left > 0)
+        let how = left > 0 ? "page view under the sidebar" : "page view beside the sidebar"
+        let side = wc.sidebar.view.frame.width
+        let open = pageWidth()
+        check(abs((closed - open) - side) <= 12, "\(how): Page Width \(closed) -> \(open) with a sidebar of \(side)")
+        edges("\(how), Page Width")
+        let area = wc.sidebar.view.convert(wc.sidebar.view.bounds, to: root).maxX
+        for (name, v) in [("pill", pv.pill as NSView), ("label", pv.emptyLabel as NSView)] {
+            let mid = v.convert(v.bounds, to: root).midX
+            let want = (area + root.bounds.maxX) / 2
+            check(abs(mid - want) <= 1, "\(how): the \(name)'s centre is at \(mid), the area's at \(want)")
+        }
+        split.setPosition(300, ofDividerAt: 0)
+        settle()
+        let wider = wc.sidebar.view.frame.width, narrower = pageWidth()
+        check(wider > side + 40, "the sidebar did not get wider: \(side) -> \(wider)")
+        check(abs((open - narrower) - (wider - side)) <= 12, "\(how), wider sidebar: Page Width \(open) -> \(narrower) for \(side) -> \(wider)")
+        edges("\(how), sidebar \(Int(wider)), Page Width")
+        // A drag of its edge (or its animation) changes the area on every frame: the pages are
+        // laid out again when it rests, not on each of them.
+        var layouts = 0
+        let changed = pv.onViewChange
+        pv.onViewChange = {
+            layouts += 1
+            changed?()
+        }
+        for k in 1...20 {
+            split.setPosition(300 - CGFloat(4 * k), ofDividerAt: 0)
+            root.window?.layoutIfNeeded()
+            pump(limit: 0.01) { false }
+        }
+        settle()
+        let dragged = layouts, dragWidth = pageWidth()
+        pv.onViewChange = changed
+        check(dragged >= 1 && dragged <= 5 && abs(dragWidth - open) <= 12,
+              "\(how): 20 steps of the sidebar's edge gave \(dragged) layouts, Page Width \(dragWidth), expected about \(open)")
+        say("  \(how): \(dragged) layout(s) after 20 steps of the sidebar's edge")
+        split.setPosition(300, ofDividerAt: 0)
+        settle()
+
+        for pct: UInt32 in [50, 100, 125, 400, 800] {
+            pv.setZoom(ZoomModel.percent(pct))
+            settle()
+            edges("\(how), sidebar \(Int(wider)), \(pct) %")
+        }
+
+        // Always-shown scrollers (a mouse) take their width from the right end.
+        let style = pv.scrollView.scrollerStyle
+        for st in [NSScroller.Style.legacy, .overlay] {
+            pv.scrollView.scrollerStyle = st
+            let name = st == .legacy ? "always-shown scrollers" : "overlay scrollers"
+            for pct: UInt32 in [50, 400] {
+                pv.setZoom(ZoomModel.percent(pct))
+                settle()
+                edges("\(how), \(name), \(pct) %")
+            }
+            pv.setZoom(choice(LEANPDF_ZOOM_PAGE_WIDTH))
+            settle()
+            edges("\(how), \(name), Page Width")
+        }
+        pv.scrollView.scrollerStyle = style
+
+        // At 400 %: what is at the area's left end stays there when the sidebar goes and comes.
+        pv.setZoom(ZoomModel.percent(400))
+        settle()
+        let clip = pv.scrollView.contentView
+        func atLeft() -> CGFloat { clip.bounds.origin.x + pv.scrollView.contentInsets.left }
+        for x: CGFloat in [0, 700] {
+            clip.scroll(to: NSPoint(x: x - pv.scrollView.contentInsets.left, y: clip.bounds.origin.y))
+            wc.setSidebar(shown: false)
+            settle()
+            let without = atLeft()
+            wc.setSidebar(shown: true)
+            settle()
+            let with = atLeft()
+            check(abs(without - x) <= 1 && abs(with - x) <= 1, "\(how), 400 %: x \(x) at the left end became \(without) without and \(with) with the sidebar")
+        }
+        // The arrow keys reach both ends of the page and no farther (a press at an end turns the page).
+        func press(_ code: Int, over d: CGFloat) {
+            guard let e = key(function(code), .function) else { return }
+            for _ in 0..<max(0, Int((d / 40).rounded(.up))) { pv.canvas.keyDown(with: e) }
+        }
+        pv.setModes(ViewModes(scroll: LEANPDF_SCROLL_PAGE.rawValue, spread: LEANPDF_SPREAD_NONE.rawValue))
+        pv.show(page: 0, .dest(left: nil, top: nil))
+        settle()
+        let ends = pv.clipView.scrollEnds
+        let lowX = ends.low.x, highX = ends.high.x
+        press(NSRightArrowFunctionKey, over: highX - clip.bounds.origin.x)
+        let right = clip.bounds.origin.x, page = pv.canvas.currentPage
+        check(abs(right - highX) <= 0.5 && page == 0, "\(how): the right arrow stops at \(right) on page \(page + 1), the end is \(highX)")
+        press(NSLeftArrowFunctionKey, over: highX - lowX)
+        let leftmost = clip.bounds.origin.x
+        check(abs(leftmost - lowX) <= 0.5, "\(how): the left arrow stops at \(leftmost), the end is \(lowX)")
+        pv.setModes(.start)
+        pv.setZoom(choice(LEANPDF_ZOOM_PAGE_WIDTH))
+
+        wc.setSidebar(shown: false)
+        settle()
+        let again = pageWidth()
+        check(abs(again - closed) <= 1, "\(how): Page Width without the sidebar again \(again), before \(closed)")
+        edges("sidebar closed again, Page Width")
     }
 
     /// Page 1 of `doc` rendered at 1x under its current layers state (the bytes).

@@ -21,14 +21,31 @@ import AppKit
 import QuartzCore
 import LeanPdfC
 
-/// Centres the document view when it is narrower than the clip view.
+/// Centres the document view when it is narrower than the page area: the clip view less its
+/// content insets (task 28.10). On macOS 26 the clip view also extends under the floating
+/// sidebar, which is its left inset; bars and legacy scrollers can inset the other sides. A
+/// wider document scrolls from its left edge at the area's left end to its right edge at the
+/// area's right end (NSClipView's own rule, which counts the insets).
 final class CenteringClipView: NSClipView {
     override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
         var r = super.constrainBoundsRect(proposedBounds)
-        if let doc = documentView, r.width > doc.frame.width {
-            r.origin.x = -((r.width - doc.frame.width) / 2).rounded(.down)
+        guard let doc = documentView else { return r }
+        // The scroll view gives its clip view the insets in the bounds' (magnified) units.
+        let left = contentInsets.left
+        let area = r.width - left - contentInsets.right
+        if area > doc.frame.width {
+            r.origin.x = -left - ((area - doc.frame.width) / 2).rounded(.down)
         }
         return r
+    }
+
+    /// The least and greatest bounds origins the document can be scrolled to.
+    var scrollEnds: (low: CGPoint, high: CGPoint) {
+        let size = bounds.size
+        let doc = documentView?.frame.size ?? .zero
+        let far = CGPoint(x: doc.width + size.width, y: doc.height + size.height)
+        return (constrainBoundsRect(NSRect(origin: CGPoint(x: -far.x, y: -far.y), size: size)).origin,
+                constrainBoundsRect(NSRect(origin: far, size: size)).origin)
     }
 }
 
@@ -43,6 +60,10 @@ final class PageScrollView: NSScrollView {
     /// Takes a wheel event without Command first (the page scroll mode's page-at-a-time rules);
     /// returns whether it handled it.
     var onWheel: ((NSEvent) -> Bool)?
+    /// The scroll view placed its parts again: its size or its content insets may have changed
+    /// (AppKit reports a changed inset, e.g. the sidebar's, in no other way: the page view keeps
+    /// its frame, so `viewDidLayout` need not run).
+    var onTile: (() -> Void)?
     private var commandScrollAcc: CGFloat = 0
 
     override func magnify(with event: NSEvent) {
@@ -51,6 +72,11 @@ final class PageScrollView: NSScrollView {
     }
 
     override func smartMagnify(with event: NSEvent) {}
+
+    override func tile() {
+        super.tile()
+        onTile?()
+    }
 
     override func scrollWheel(with event: NSEvent) {
         guard event.modifierFlags.contains(.command), let zoom = onCommandScroll else {
@@ -110,8 +136,13 @@ struct ViewAnchor {
 final class PageViewController: NSViewController {
     let scrollView = PageScrollView()
     let canvas = PageCanvasView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
-    private let emptyLabel = NSTextField(labelWithString: "Open a PDF with File > Open… (⌘O)")
+    static let emptyText = "Open a PDF with File > Open… (⌘O)"
+    let emptyLabel = NSTextField(labelWithString: PageViewController.emptyText)
+    /// The scroll view's content view.
+    let clipView = CenteringClipView()
+    /// The page area's width and left inset (the sidebar over it) at the last layout.
     private var laidOutWidth: CGFloat = -1
+    private var laidOutLeft: CGFloat = 0
     private var initialFrame: NSRect
     private var liveScrolling = false
     /// Called after the zoom, rotation or layout changed (the window updates its chrome).
@@ -141,6 +172,62 @@ final class PageViewController: NSViewController {
     /// Marks: the tools, highlights and notes, free text and drawings, the bubble (task 11.3e1).
     let marks = MarksController()
 
+    // MARK: what has to wait (task 29.12b)
+
+    /// The save, export or import that runs, e.g. `saving to a.pdf` (SaveController.busy): the document
+    /// can be looked at, everything else waits (the Tk viewer's State.busy).
+    var saving: String? {
+        didSet { if saving != oldValue { activityChanged() } }
+    }
+    /// The open that runs, e.g. `opening b.pdf`: the document shown stays usable, but its marks cannot
+    /// be changed, since they would go with it.
+    var opening: String? {
+        didSet { if opening != oldValue { activityChanged() } }
+    }
+    /// How long a save or an open may take before the window says so, in seconds (Tk: 100 ms).
+    static let activityDelay: TimeInterval = 0.1
+    /// The save or open the window tells of now (nil: none, or not for `activityDelay` yet).
+    private(set) var activity: String?
+    private var activityTurn = 0
+
+    private func activityChanged() {
+        activityTurn += 1
+        let turn = activityTurn
+        guard let what = saving ?? opening else {
+            tell(nil)
+            marks.waitIsOver()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.activityDelay) { [weak self] in
+            guard let self, self.activityTurn == turn else { return }
+            self.tell("\(what)...")
+        }
+    }
+
+    private func tell(_ what: String?) {
+        guard activity != what else { return }
+        activity = what
+        pill.activity = what
+        emptyLabel.stringValue = what ?? Self.emptyText
+        onViewChange?()
+    }
+
+    /// Whether marks cannot be changed now, because of a save or an open; the pill then says why. The
+    /// store itself refuses too (MarksModel.held).
+    func refusesEdit() -> Bool { refuses(saving ?? opening) }
+
+    /// Whether only looking at the document is possible now, because of a save; the pill then says why.
+    func refusesUse() -> Bool { refuses(saving) }
+
+    private func refuses(_ what: String?) -> Bool {
+        guard let what else { return false }
+        pill.show(Self.waitText(what))
+        return true
+    }
+
+    /// What a command that has to wait for `what` is told (Viewer.busyText).
+    static func waitText(_ what: String) -> String { "\(what): please wait until it has finished" }
+
     init(frame: NSRect = NSRect(x: 0, y: 0, width: 800, height: 900)) {
         initialFrame = frame
         super.init(nibName: nil, bundle: nil)
@@ -153,11 +240,16 @@ final class PageViewController: NSViewController {
         let container = NSView(frame: initialFrame)
         scrollView.frame = container.bounds
         scrollView.autoresizingMask = [.width, .height]
-        scrollView.contentView = CenteringClipView(frame: container.bounds)
+        clipView.frame = container.bounds
+        scrollView.contentView = clipView
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
+        // A trackpad gesture moves both axes at once (D28 (6)); AppKit's default locks it to its
+        // main axis. A page that fits the width stays centred (CenteringClipView), and AppKit's
+        // automatic elasticity does not bounce it sideways.
+        scrollView.usesPredominantAxisScrolling = false
         // Semantic: light grey in light mode, dark in dark mode; the pages stay white.
         scrollView.backgroundColor = .underPageBackgroundColor
         scrollView.drawsBackground = true
@@ -171,10 +263,13 @@ final class PageViewController: NSViewController {
         scrollView.wantsLayer = true
         container.addSubview(scrollView)
         container.addSubview(pill)
+        // The pill and the empty window's label are centred in the page area: the safe area
+        // leaves out the sidebar where it floats over this view (macOS 26).
+        let area = container.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            pill.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            pill.centerXAnchor.constraint(equalTo: area.centerXAnchor),
             pill.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -18),
-            pill.widthAnchor.constraint(lessThanOrEqualTo: container.widthAnchor, constant: -48),
+            pill.widthAnchor.constraint(lessThanOrEqualTo: area.widthAnchor, constant: -48),
         ])
 
         emptyLabel.textColor = .secondaryLabelColor
@@ -182,7 +277,7 @@ final class PageViewController: NSViewController {
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(emptyLabel)
         NSLayoutConstraint.activate([
-            emptyLabel.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            emptyLabel.centerXAnchor.constraint(equalTo: area.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor),
         ])
         view = container
@@ -210,18 +305,25 @@ final class PageViewController: NSViewController {
             self?.stopSlide()
             return self?.pageModeWheel(event) ?? false
         }
+        scrollView.onTile = { [weak self] in self?.areaMayHaveChanged() }
         canvas.onRenderError = { [weak self] page, error in
             guard let self, let doc = self.canvas.document else { return }
             let text = PageText.of(labels: doc.labels, page: page, pages: doc.pageCount)
             self.pill.show("\(text): cannot render: \(error)")
         }
+        canvas.onPartial = { [weak self] page in
+            guard let self, let doc = self.canvas.document else { return }
+            let text = PageText.of(labels: doc.labels, page: page, pages: doc.pageCount)
+            self.pill.show("\(text): \(Rendering.partialText)")
+        }
     }
 
-    /// The page area's visible size in points (below the toolbar's inset), as the layout's
-    /// canvas: the scroll view's frame less the insets and, with legacy (always shown) scrollers,
-    /// the vertical scroller (a continuous layout scrolls vertically). It does not depend on
-    /// whether scrollers are shown at the moment, so a fit zoom does not make the scroller it
-    /// did not count appear (and the page overflow by its width).
+    /// The page area's visible size in points (below the toolbar's inset and, where the sidebar
+    /// floats over the scroll view, right of the sidebar's), as the layout's canvas: the scroll
+    /// view's frame less the insets and, with legacy (always shown) scrollers, the vertical
+    /// scroller (a continuous layout scrolls vertically). It does not depend on whether scrollers
+    /// are shown at the moment, so a fit zoom does not make the scroller it did not count appear
+    /// (and the page overflow by its width).
     var canvasSize: CGSize {
         let frame = scrollView.frame.size
         let insets = scrollView.contentInsets
@@ -274,7 +376,7 @@ final class PageViewController: NSViewController {
             canvas.relayout(canvas: canvasSize)
             notes = s.notes + s.shellNotes
         }
-        laidOutWidth = canvasSize.width
+        noteArea()
         updateMagnificationRange()
         apply(target)
         onViewChange?()
@@ -283,7 +385,9 @@ final class PageViewController: NSViewController {
 
     /// Re-lays the pages out for the current size (a window resize or a sidebar change): the
     /// vertical modes keep the view's place in the current page (Viewer.refresh), the page
-    /// scroll mode keeps the scroll position as far as it can.
+    /// scroll mode keeps the scroll position as far as it can. Sideways what was at the page
+    /// area's left end stays there, also when the sidebar moved that end (AppKit scrolls by the
+    /// change of the inset; the self-test checks it).
     func relayout() {
         stopSlide()
         holdCurrent += 1
@@ -294,7 +398,7 @@ final class PageViewController: NSViewController {
             target = .within((visibleTop - r.minY) / r.height)
         }
         canvas.relayout(canvas: canvasSize)
-        laidOutWidth = canvasSize.width
+        noteArea()
         updateMagnificationRange()
         apply(target)
         onViewChange?()
@@ -348,7 +452,7 @@ final class PageViewController: NSViewController {
             // A new spread (page scroll mode): there is nothing to slide through.
             slide = false
             canvas.relayout(canvas: canvasSize)
-            laidOutWidth = canvasSize.width
+            noteArea()
             updateMagnificationRange()
         }
         apply(target, animated: slide)
@@ -419,7 +523,7 @@ final class PageViewController: NSViewController {
         wheelX = WheelAxis()
         wheelY = WheelAxis()
         canvas.relayout(canvas: canvasSize)
-        laidOutWidth = canvasSize.width
+        noteArea()
         updateMagnificationRange()
         apply(.top)
         onViewChange?()
@@ -708,7 +812,7 @@ final class PageViewController: NSViewController {
         change()
         if scrollView.magnification != 1 { scrollView.magnification = 1 }
         canvas.relayout(canvas: canvasSize)
-        laidOutWidth = canvasSize.width
+        noteArea()
         updateMagnificationRange()
         let target = before.flatMap { canvas.point(of: $0) } ?? anchor.doc
         scrollClip(to: CGPoint(x: target.x - anchor.offset.x, y: target.y - anchor.offset.y), own: true)
@@ -806,11 +910,10 @@ final class PageViewController: NSViewController {
         let clip = scrollView.contentView
         if let doc = canvas.document, let info = spreadInfo {
             let o = clip.bounds.origin
-            let ins = scrollView.contentInsets
-            let maxY = canvas.frame.height - clip.bounds.height
-            let maxX = canvas.frame.width - clip.bounds.width + ins.left
-            let atEnd = dy > 0 ? o.y >= maxY - 0.5 : (dx > 0 ? o.x >= maxX - 0.5 : false)
-            let atStart = dy < 0 ? o.y <= -ins.top + 0.5 : (dx < 0 ? o.x <= -ins.left + 0.5 : false)
+            // A page centred in the area is at both of its ends.
+            let (low, high) = clipView.scrollEnds
+            let atEnd = dy > 0 ? o.y >= high.y - 0.5 : (dx > 0 ? o.x >= high.x - 0.5 : false)
+            let atStart = dy < 0 ? o.y <= low.y + 0.5 : (dx < 0 ? o.x <= low.x + 0.5 : false)
             if atEnd && doc.pageCount > 0 {
                 goTo(info.next_page, .top)
                 return
@@ -845,15 +948,32 @@ final class PageViewController: NSViewController {
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        if !view.inLiveResize, abs(canvasSize.width - laidOutWidth) >= 1, canvas.document != nil {
-            // Coalesced: a sidebar animation changes the width on every frame.
-            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(relayoutLater), object: nil)
-            perform(#selector(relayoutLater), with: nil, afterDelay: 0.15)
-        }
+        areaMayHaveChanged()
+    }
+
+    /// Whether the page area's width or left end differs from the last layout's.
+    private var areaChanged: Bool {
+        abs(canvasSize.width - laidOutWidth) >= 1 || abs(scrollView.contentInsets.left - laidOutLeft) >= 1
+    }
+
+    /// Remembers the page area the pages are now laid out for.
+    private func noteArea() {
+        laidOutWidth = canvasSize.width
+        laidOutLeft = scrollView.contentInsets.left
+    }
+
+    /// The view or the scroll view was laid out: when the page area changed (the sidebar shown,
+    /// hidden or resized, over this view or beside it), the pages follow. Coalesced: a sidebar
+    /// animation or a drag of its edge changes the area on every frame. A live window resize
+    /// ends with `liveResizeEnded`.
+    private func areaMayHaveChanged() {
+        guard canvas.document != nil, areaChanged, view.window?.inLiveResize != true else { return }
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(relayoutLater), object: nil)
+        perform(#selector(relayoutLater), with: nil, afterDelay: 0.15)
     }
 
     @objc private func relayoutLater() {
-        if canvas.document != nil, abs(canvasSize.width - laidOutWidth) >= 1 { relayout() }
+        if canvas.document != nil, areaChanged { relayout() }
     }
 
     /// The end of a live window resize (the window controller calls this).

@@ -96,6 +96,8 @@ final class ThumbCollectionView: NSCollectionView {
 /// A thumbnail's view: highlight, white frame with a 1 pt border, the image, the label.
 final class ThumbItemView: NSView {
     var image: CGImage? { didSet { needsDisplay = true } }
+    /// The image was drawn partly (task 29.6): the thumbnail says so.
+    var partial = false { didSet { needsDisplay = true } }
     var label = "" { didSet { needsDisplay = true } }
     var current = false { didSet { needsDisplay = true } }
     var focused = false { didSet { needsDisplay = true } }
@@ -126,6 +128,14 @@ final class ThumbItemView: NSView {
             ctx.scaleBy(x: 1, y: -1)
             ctx.draw(cg, in: CGRect(origin: .zero, size: img.size))
             ctx.restoreGState()
+            if partial {
+                let note = NSAttributedString(string: "drawn partly", attributes: [
+                    .font: NSFont.systemFont(ofSize: 9),
+                    .foregroundColor: NSColor(srgbRed: 0.60, green: 0.20, blue: 0.07, alpha: 1),
+                    .backgroundColor: NSColor(srgbRed: 1, green: 0.97, blue: 0.93, alpha: 1),
+                ])
+                note.draw(at: NSPoint(x: img.minX + 3, y: img.minY + 3))
+            }
         }
         NSColor.separatorColor.setStroke()
         let frame = NSBezierPath(rect: img.insetBy(dx: -0.5, dy: -0.5))
@@ -165,6 +175,8 @@ final class ThumbnailsPanel: NSView, NSCollectionViewDataSource, NSCollectionVie
     private(set) var quarters: UInt32 = 0
     /// Rendered images by page (at most thumbBudget).
     private(set) var images: [Int: CGImage] = [:]
+    /// The pages whose image was drawn partly (task 29.6); read only with an image in `images`.
+    private(set) var partial: Set<Int> = []
     /// Thumbnail renders in flight: page -> request id.
     private(set) var inflight: [Int: leanpdf_request_id] = [:]
     /// The current page (highlighted).
@@ -380,9 +392,11 @@ final class ThumbnailsPanel: NSView, NSCollectionViewDataSource, NSCollectionVie
         guard gen == generation else { return }
         if let img = res.image {
             images[res.page] = img
+            if res.partial { partial.insert(res.page) } else { partial.remove(res.page) }
             renderedCount += 1
             if let item = collection.item(at: IndexPath(item: res.page, section: 0)) as? ThumbItem {
                 item.thumbView?.image = img
+                item.thumbView?.partial = res.partial
             }
         }
         updateRenders()
@@ -440,6 +454,7 @@ final class ThumbnailsPanel: NSView, NSCollectionViewDataSource, NSCollectionVie
             v.imageSize = CGSize(width: s.w, height: s.h)
             v.label = labelText(indexPath.item)
             v.current = indexPath.item == current
+            v.partial = partial.contains(indexPath.item)
             v.image = images[indexPath.item]
             v.focused = t.isSelected
             v.setAccessibilityElement(true)

@@ -7,9 +7,10 @@ import LeanPdf.Core.Raster.Geom
 # Viewer navigation: outline, links, page labels, history (task 8.2d; Plan.md §6 Phase 8, §10 `SRC/LEAN/CODE/LeanPdf/Shell/`)
 
 The pure, Tk-free part of the viewer's navigation (unverified shell code, but total and checked
-by `#guard`s and two small theorems). Everything comes from the verified navigation layer
+by `#guard`s and a few small theorems). Everything comes from the verified navigation layer
 `Core.Doc.Nav` (task 4.2): the outline (`Nav.outline`, a flat preorder list with depths and
-cycle cuts), link annotations (`Nav.targetOf` on each `/Link`), named destinations (resolved by
+cycle cuts), link annotations (`Nav.targetOfC` on each `/Link`, one name-tree node cache for the
+page, equal to `Nav.targetOf`: `pageLinks_eq_spec`), named destinations (resolved by
 `Nav.resolveDest`) and page labels (`Nav.labelTable`).
 
 * **Text strings** (`textString`, §7.9.2.2): UTF-16BE with a `FE FF` mark (`CMap.utf16`), UTF-8
@@ -28,6 +29,10 @@ cycle cuts), link annotations (`Nav.targetOf` on each `/Link`), named destinatio
   (space, controls, non-ASCII) percent-encoded, so the string shown is exactly the address
   (§12.6.4.8: a URI is 7-bit ASCII) and nothing in it can be invisible or reorder the text.
   `uriText_ascii` proves the result is printable ASCII.
+* **Web addresses** (`openable`, task 28.17): the shown texts that a viewer may offer to open in
+  the web browser: `http://` or `https://` in any case, printable ASCII, no `"` and no `\`.
+  `openable_web` proves the scheme and the characters. The Tk viewer's capability monitor
+  (`LeanPdf.Shell.Effect`) refuses to open any other text.
 * **Page labels**: `pageText label i n` is `page L (i+1/n)`, or `page i+1/n` when the label
   is the plain page number. `gotoPage labels input` (Ctrl+G) accepts an exact label first,
   then a page number `1..n`, then a label ignoring ASCII case.
@@ -152,6 +157,73 @@ theorem uriText_ascii (bs : List UInt8) :
   obtain ⟨b, _, hb⟩ := hc
   exact uriByte_ascii b c hb
 
+/-! ## Web addresses that may be opened -/
+
+/-- A character allowed in an address that is handed to the system: printable ASCII (`!`…`~`),
+except `"` and `\`. Neither of the two may stand in a URI (RFC 3986, Appendix A), and both can
+change how a command line is split: Windows starts a browser with a command line such as
+`browser.exe "ADDRESS"`, where a `"` ends the argument and a `\` before the closing `"` escapes
+it. Browsers also read `\` as `/`, so an address with one may lead to another host than it seems. -/
+def openableChar (c : Char) : Bool :=
+  decide (0x21 ≤ c.toNat) && decide (c.toNat ≤ 0x7E) && c != '"' && c != '\\'
+
+/-- **Whether a shown address may be opened in the web browser.** `text` is the address as the
+user sees it (`uriText`): it must start with `http://` or `https://` (in any case), have something
+after that, and hold only the characters of `openableChar`. Every other kind of address (`file:`,
+`javascript:`, `mailto:`, a relative one, an empty one) is only shown and copied.
+
+What a program that opens addresses could misread, and what excludes it:
+* a leading `-` (taken as an option) or `/` (taken as a file): the text starts with `http`;
+* spaces, line breaks and other control characters, invisible or non-ASCII characters: not
+  printable ASCII, so refused; `uriText` writes them as `%XX`, which is allowed;
+* `"` and `\`: refused, see `openableChar`;
+* `'`, `&`, `;`, `$`, `(`, `%`, `*`: legal in a web address and allowed, so whoever opens the
+  address must pass it as **one argument and never through a shell** or a Tcl script.
+
+`uriText` never shortens an address, so its result is the whole address. A text shortened with
+`…` is refused, since `…` is not ASCII; one shortened in another way cannot be recognised here, so
+a viewer must ask about the text of `uriText` itself. Being openable does not make an address
+trustworthy: `https://bank.example@other.example/` is openable and leads to `other.example`; the
+user sees all of it before confirming. -/
+def openable (text : String) : Bool :=
+  text.toList.all openableChar &&
+    ["http://", "https://"].any fun scheme =>
+      scheme.toList.isPrefixOf (text.toList.map Char.toLower) &&
+        decide (scheme.length < text.length)
+
+#guard openable "http://x" && openable "https://example.org/a?b=c&d=[e]#f"
+#guard openable "HTTPS://EXAMPLE.ORG/" && openable "hTtP://x"
+#guard openable (uriText (bytes "https://example.org/a b\n\u202E"))  -- shown as %XX
+#guard openable "https://user:secret@example.org/"  -- user info: shown whole, so the user decides
+#guard !openable "" && !openable "http://" && !openable "https://" && !openable "http:"
+#guard !openable "file:///etc/passwd" && !openable "javascript:alert(1)" &&
+  !openable "mailto:a@example.org" && !openable "ftp://x" && !openable "data:text/html,x"
+#guard !openable "httpx://x" && !openable "http:/x" && !openable "https:x" && !openable "//x" &&
+  !openable "www.example.org" && !openable "/etc/passwd"
+#guard !openable "-http://x" && !openable "--new-window=http://x" && !openable " http://x" &&
+  !openable "file:http://x"
+#guard !openable "http://x y" && !openable "http://x\n" && !openable "http://x\u0000" &&
+  !openable "http://x\u007F" && !openable "http://\u0430.org"
+#guard !openable "http://x/\"-new-window" && !openable "http://good.example\\@bad.example"
+#guard !openable "https://example.org/long…"  -- a shortened text
+-- `uriText` does not shorten: a long address is shown, and openable, whole.
+#guard (uriText (bytes ("http://x/" ++ String.ofList (List.replicate 5000 'a')))).length == 5009
+
+/-- **An openable address is a printable web address**: every character lies in `!`…`~` (no
+space, control or non-ASCII character), and the text, in lower case, starts with `http://` or
+`https://`. -/
+theorem openable_web {text : String} (h : openable text = true) :
+    (∀ c ∈ text.toList, 0x21 ≤ c.toNat ∧ c.toNat ≤ 0x7E) ∧
+    ("http://".toList <+: text.toList.map Char.toLower ∨
+      "https://".toList <+: text.toList.map Char.toLower) := by
+  simp only [openable, Bool.and_eq_true, List.all_eq_true, List.any_cons, List.any_nil,
+    Bool.or_false, Bool.or_eq_true, List.isPrefixOf_iff_prefix] at h
+  obtain ⟨hc, hs⟩ := h
+  refine ⟨fun c hm => ?_, hs.imp And.left And.left⟩
+  have := hc c hm
+  simp only [openableChar, Bool.and_eq_true, decide_eq_true_eq] at this
+  exact this.1.1
+
 /-! ## Destinations and links -/
 
 /-- Where a jump leads: a page index and an optional page-space position. -/
@@ -221,9 +293,43 @@ def linkOf (doc : Doc) (limits : Limits) (a : PdfObject) : Option Link :=
     else Option.none
   | _ => Option.none
 
-/-- **The links of page `i`** (rule N7: the page's own `/Annots`, each resolved one level), in
-`/Annots` order; empty for an index out of range. -/
-def pageLinks (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
+/-- `linkOf` through the name-tree node cache `c` (`Nav.targetOfC`; `linkOfC_eq`). -/
+def linkOfC (doc : Doc) (limits : Limits) (c : Doc.Nav.DestsCache doc limits) (a : PdfObject) :
+    Option Link × Doc.Nav.DestsCache doc limits :=
+  match Doc.Nav.res doc limits a with
+  | .dict ad =>
+    if Doc.Nav.isLink doc limits ad then
+      match Doc.rectOf (Doc.Nav.getL doc limits ad "Rect") with
+      | some r =>
+        match Doc.Nav.targetOfC doc limits c ad with
+        | (t, c) => (some ⟨Box.ofRect r, actionOf t⟩, c)
+      | Option.none => (Option.none, c)
+    else (Option.none, c)
+  | _ => (Option.none, c)
+
+/-- **`linkOfC` is `linkOf`**, for every cache. -/
+theorem linkOfC_eq (doc : Doc) (limits : Limits) (c : Doc.Nav.DestsCache doc limits)
+    (a : PdfObject) : (linkOfC doc limits c a).1 = linkOf doc limits a := by
+  unfold linkOfC linkOf
+  cases Doc.Nav.res doc limits a with
+  | dict ad =>
+    simp only []
+    split
+    · cases Doc.rectOf (Doc.Nav.getL doc limits ad "Rect") with
+      | some r =>
+        have h := Doc.Nav.targetOfC_eq doc limits c ad
+        rcases hc : Doc.Nav.targetOfC doc limits c ad with ⟨t, c'⟩
+        rw [hc] at h
+        simp only [] at h
+        simp only [Option.map_some, h]
+      | none => rfl
+    · rfl
+  | _ => rfl
+
+/-- What `pageLinks` returns, by definition: `linkOf` on each element of the page's own `/Annots`
+(rule N7, each resolved one level), in order; empty for an index out of range. Every link looks its
+destination up by a walk of its own (`pageLinks_eq_spec`). -/
+def pageLinksSpec (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
   match doc.pages[i]? with
   | Option.none => #[]
   | some p =>
@@ -233,6 +339,36 @@ def pageLinks (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
       match Doc.Nav.getL doc limits pd "Annots" with
       | .array xs => (xs.filterMap (linkOf doc limits)).toArray
       | _ => #[]
+
+/-- `pageLinks` on a document as given (without a fresh call window). -/
+def pageLinksW (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
+  match doc.pages[i]? with
+  | Option.none => #[]
+  | some p =>
+    match Doc.Nav.fetchDict doc limits p.num p.gen with
+    | Option.none => #[]
+    | some pd =>
+      match Doc.Nav.getL doc limits pd "Annots" with
+      | .array xs =>
+        (Doc.Nav.filterMapSt (linkOfC doc limits) xs Doc.Nav.DestsCache.empty []).toArray
+      | _ => #[]
+
+/-- **The links of page `i`** (rule N7: the page's own `/Annots`, each resolved one level), in
+`/Annots` order; empty for an index out of range. Task 29.29: the links of the page share one
+name-tree node cache (8,192 links to names of a flat tree took 28 s), and the call runs on the
+document with an object-stream call window (`Doc.withWindow`), both as in `Nav.pageLinks`. Equal to
+`pageLinksSpec` (`pageLinks_eq_spec`). -/
+def pageLinks (doc : Doc) (limits : Limits) (i : Nat) : Array Link :=
+  pageLinksW doc.withWindow limits i
+
+/-- **The cache and the call window change nothing**: `pageLinks` is `pageLinksSpec`, for every
+document, limits and page index. -/
+theorem pageLinks_eq_spec (doc : Doc) (limits : Limits) (i : Nat) :
+    pageLinks doc limits i = pageLinksSpec doc limits i := by
+  unfold pageLinks
+  rw [Doc.Doc.withWindow_eq]
+  unfold pageLinksW pageLinksSpec
+  simp only [Doc.Nav.filterMapSt_eq _ _ (linkOfC_eq doc limits), List.reverse_nil, List.nil_append]
 
 /-- Whether page point `p` lies in box `b` (edges included). -/
 def Box.contains (b : Box) (p : Pt) : Bool :=
@@ -256,7 +392,7 @@ def describe (labels : Array String) (n : Nat) : Action → String
     let l := labels.getD j.page (toString (j.page + 1))
     if l == toString (j.page + 1) then s!"go to page {j.page + 1}"
     else s!"go to page {l} ({j.page + 1}/{n})"
-  | .uri s => s!"external link (click to copy the address): {s}"
+  | .uri s => s!"external link (click to see the address): {s}"
   | .badPage => "link to a page that is not in this document"
   | .unresolved nm => s!"link to an unknown destination \"{nm}\""
   | .other k => s!"link action /{k} (not followed)"
@@ -278,13 +414,38 @@ structure Entry where
   /-- What clicking it does. -/
   action : Action
 
-/-- Clamp each depth to one more than the previous entry's (the first entry to 0), so that
-every entry of depth `d > 0` has a parent at depth `d - 1` right before it in the tree. -/
+/-- Deepest nesting the outline panel shows (task 29.23, as `Sidebar.layerFuel` for the layers);
+entries below are shown at this depth. The Tk viewer tags each line with all its ancestors, so an
+outline in which every item is the child of the one before took quadratic time and memory. -/
+def maxOutlineDepth : Nat := 64
+
+/-- Clamp each depth to one more than the previous entry's (the first entry to 0) and to
+`maxOutlineDepth`, so that every entry of depth `d > 0` has a parent at depth `d - 1` right before
+it in the tree. -/
 def clampDepths : Nat → List Entry → List Entry
   | _, [] => []
   | lim, e :: es =>
     let d := min e.depth lim
-    { e with depth := d } :: clampDepths (d + 1) es
+    { e with depth := d } :: clampDepths (min (d + 1) maxOutlineDepth) es
+
+/-- `clampDepths` without the bound `maxOutlineDepth`. -/
+def clampDepthsSpec : Nat → List Entry → List Entry
+  | _, [] => []
+  | lim, e :: es =>
+    let d := min e.depth lim
+    { e with depth := d } :: clampDepthsSpec (d + 1) es
+
+/-- **The bound changes nothing for an outline that is not nested deeper.** -/
+theorem clampDepths_eq_spec (lim : Nat) (es : List Entry)
+    (h : ∀ e ∈ es, e.depth ≤ maxOutlineDepth) :
+    clampDepths (min lim maxOutlineDepth) es = clampDepthsSpec lim es := by
+  induction es generalizing lim with
+  | nil => rfl
+  | cons e es ih =>
+    have he := h e (by simp)
+    have hm : min e.depth (min lim maxOutlineDepth) = min e.depth lim := by omega
+    simp only [clampDepths, clampDepthsSpec, hm]
+    rw [ih _ fun x hx => h x (by simp [hx])]
 
 /-- **The outline entries** of a document (`Nav.outline`, preorder), with `/URI` addresses of
 items whose action is a URI. -/
@@ -305,14 +466,25 @@ def parents (es : List Entry) : List (Option Nat) :=
 
 #guard parents ([0, 1, 2, 1, 0, 1].map fun d => ⟨"", d, false, .none⟩) ==
   [none, some 0, some 1, some 0, none, some 4]
+#guard ((clampDepths 0 ((List.range 100).map fun d => ⟨"", d, false, .none⟩)).map (·.depth)) ==
+  List.range 65 ++ List.replicate 35 64
 #guard (clampDepths 0 ([3, 5, 1].map fun d => ⟨"", d, false, .none⟩)).map (·.depth) == [0, 1, 1]
 
 /-! ## Page labels -/
 
-/-- The labels of all pages as display text (`Nav.labelTable`, one tree walk). -/
-def labels (doc : Doc) (limits : Limits) : Array String :=
+/-- The labels of all pages, with a search of all label ranges per page (`labels_eq_spec`). -/
+def labelsSpec (doc : Doc) (limits : Limits) : Array String :=
   let t := Doc.Nav.labelTable doc limits
   (Array.range doc.pages.size).map fun i => textString (t.label i)
+
+/-- The labels of all pages as display text (`Nav.pageLabels`: one tree walk, one sweep). -/
+def labels (doc : Doc) (limits : Limits) : Array String :=
+  ((Doc.Nav.pageLabels doc limits).map textString).toArray
+
+/-- **`labels` are the labels the table gives each page.** -/
+theorem labels_eq_spec (doc : Doc) (limits : Limits) : labels doc limits = labelsSpec doc limits := by
+  apply Array.ext'
+  simp [labels, labelsSpec, Doc.Nav.pageLabels_eq, Function.comp_def]
 
 /-- The page as shown in the title and status line: `page L (k/n)`, or `page k/n` when the
 label is the page number `k`; `no pages` for a document without pages (not `page 1/0`). -/

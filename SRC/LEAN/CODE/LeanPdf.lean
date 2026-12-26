@@ -11,6 +11,7 @@ import LeanPdf.Core.Token
 import LeanPdf.Core.Lex
 import LeanPdf.Core.ObjParse
 import LeanPdf.Core.Print
+import LeanPdf.Core.DictIndex
 import LeanPdf.Core.Xref
 import LeanPdf.Core.Xref.Chain
 import LeanPdf.Core.Xref.Length

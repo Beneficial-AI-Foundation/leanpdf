@@ -86,6 +86,11 @@ jobs:
       - name: Build library and inspector
         run: lake build
 
+      # Task 29.17: no big literal is parsed on every call in the generated C of the raster and
+      # content code.
+      - name: Generated C has no big literals in hot code
+        run: SRC/TOOLS/check-codegen.sh
+
       - name: Build the C API's Lean modules (runs their #guards)
         # Non-default target (task 11.3a5): SRC/LEAN/CODE/LeanPdf/Shell/Ffi*.lean and Ffi/Flat.lean hold
         # #guards that only run when this builds. Lean code only (no macOS code).
@@ -115,13 +120,30 @@ jobs:
       - name: Check encrypted PDF fixtures
         run: python3 -I SRC/TEST/adversarial/encrypted/generate.py --check
 
+      # Task 29.30, M29 (1): every adversarial PDF in every view of the inspector ends with exit 0 or 1
+      # within its recorded budget, and every file and view has one. The budgets are 4 times the
+      # processor time on an Apple M5 Max; the runners are slower, hence the factor 2.
+      - name: Adversarial files in the inspector within their time budgets
+        timeout-minutes: 15
+        env:
+          LEANPDF_TIME_SCALE: "2"
+        run: |
+          python3 -I SRC/TOOLS/inspect-budgets.py --self-test
+          python3 -I SRC/TOOLS/inspect-budgets.py
+
       - name: Test the JBIG2 comparator and verify the recorded report offline
         run: |
           python3 -I -B SRC/TEST/differential/jbig2/test_pages.py
           python3 -I SRC/TEST/differential/jbig2/verify_report.py
 
+      # Task 29.16: both profiles of all nine targets, with fixed seeds. Here the long one is on the
+      # normal build; the job `asserts` runs it on the assertions build. fuzz.yml uses a new seed each night.
       - name: Fuzz smoke
-        run: SRC/TOOLS/fuzz.sh
+        run: SRC/TOOLS/fuzz.sh smoke --jobs 4
+
+      - name: Fuzz long inputs (about 4 minutes)
+        timeout-minutes: 12
+        run: SRC/TOOLS/fuzz.sh long --jobs 4
 
   # Task 8.2a: the native viewer (Tcl/Tk shim, `lake build viewer`) builds and
   # passes its headless smoke test (SRC/TOOLS/viewer-smoke.sh under xvfb-run).
@@ -201,16 +223,21 @@ jobs:
       # The smoke test's 1d case compares against the inspector's text. Task 17.4a: the smoke,
       # interleave and corpus scripts drive `viewer-test` (the viewer plus its test hooks, never
       # shipped); the smoke test checks the shipped `viewer` from outside.
-      - name: Build viewer, viewer-test and inspector
+      - name: Build viewer, viewer-dev, viewer-test and inspector
         run: |
           pkg-config --modversion tk
-          lake -R build viewer viewer-test inspect worker
+          lake -R build viewer viewer-dev viewer-test inspect worker
 
       # Task 17.7: no camera, microphone or network symbol referenced by our code in the
       # built viewer and worker (object and call-site level; the static Lean runtime's own
       # libuv/TCP code is attributed to the toolchain), no capture/network library linked.
       - name: Capability scan of the viewer and worker binaries
         run: python3 -I SRC/TOOLS/capability-scan.py --require viewer --require worker
+
+      # Task 29.3: no object of ours references the runtime's lean_notify_assert, which reads
+      # its answer from stdin; a confined worker with a failing assert dies with its input unread.
+      - name: A failed C assertion aborts without reading stdin
+        run: SRC/TOOLS/assert-abort-test.sh --no-build --require tk_shim.o
 
       # Task 12.6: the viewer runs on the pinned corpus subset (SRC/TOOLS/corpus/pinned.txt,
       # each file pinned by SHA-256 in SRC/TEST/corpus/manifest.json). actions/cache v4.2.0.
@@ -283,7 +310,7 @@ jobs:
   # Tk is not installed here: the Linux `viewer` job covers the Tk shell.
   macos:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
       ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
@@ -339,6 +366,12 @@ jobs:
       - name: Build the app and its test build (SRC/NATIVE/macos/build.sh)
         run: SRC/NATIVE/macos/build.sh
 
+      # Task 29.13: neither GUI reaches a PDF parser, interpreter, renderer, writer or image decoder
+      # (the `build` job runs this scan too), and here also the linked app: which of that code the
+      # linker kept in it, and that the test-only exports are gone.
+      - name: Reach scan with the shipped binary's symbols
+        run: SRC/TOOLS/check-hygiene.sh --reach-only --binary macos-ffi=SRC/NATIVE/macos/build/leanpdf-mac
+
       # Task 17.7: the app's main binary (Swift + C API + Lean), its bundled worker and the
       # plists/entitlements: no capture or network framework, symbol, call site or usage key.
       - name: Capability scan of LeanPdf.app and the worker
@@ -347,6 +380,13 @@ jobs:
       - name: C API suites (headless)
         run: SRC/NATIVE/macos/tests/run_all.sh --no-build
 
+      # Task 29.3: the object scan (Lake's objects and the C API glue) and the abort; the
+      # confined-worker part is Linux only.
+      - name: A failed C assertion aborts without reading stdin
+        run: >-
+          SRC/TOOLS/assert-abort-test.sh --no-build --require leanpdf_core.o
+          --require leanpdf_view.o --require leanpdf_marks.o --require leanpdf_select.o
+
       - name: Headless self-test of the app (the test build)
         run: SRC/NATIVE/macos/selftest.sh SRC/TEST/golden/text/latin.pdf "$RUNNER_TEMP/selftest"
 
@@ -354,6 +394,33 @@ jobs:
         run: |
           codesign -v --strict --verbose=2 SRC/NATIVE/macos/build/LeanPdf.app
           codesign -v --verbose=2 SRC/NATIVE/macos/build/LeanPdf.app/Contents/Helpers/worker
+
+      # Task 29.24: the claims made for macOS, tested here and not only by the release script: the
+      # worker's seatbelt denials, the hostile files, the fuzz smoke, and the Lean suites. `scaling`
+      # is left to nightly.yml: it takes half as long as all the others together, and on macOS it measures
+      # wall clock, so a busy runner can fail one probe. LEANPDF_TIME_SCALE=2 as on the Windows
+      # runner. Last in the job, so that a failure here hides nothing above.
+      - name: Build test and fuzz executables
+        if: ${{ !cancelled() }}
+        run: lake build worker worker-probe tests fuzz
+
+      - name: Worker confinement probes
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: SRC/TOOLS/worker-confinement-test.sh --no-build
+
+      - name: Tests (every suite but scaling)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        env:
+          LEANPDF_TIME_SCALE: "2"
+          LEANPDF_TEST_SKIP: scaling
+        run: lake exe tests
+
+      - name: Fuzz smoke
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: SRC/TOOLS/fuzz.sh smoke --jobs 3
 
       # actions/upload-artifact v4.6.2
       - name: Upload the link log and self-test output
@@ -365,6 +432,147 @@ jobs:
             SRC/NATIVE/macos/build/swift-link.log
             SRC/NATIVE/macos/build/test/swift-link.log
             ${{ runner.temp }}/selftest/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Task 29.14: the same sources built with the asserts of Lean's generated C and of lean.h live
+  # (the normal build compiles them out), and the suites, the fuzzer, the adversarial files and the
+  # pinned corpus run on that build (SRC/TOOLS/asserts.sh, which says what it covers). Its own
+  # workspace; nothing of the normal build is cached or reused, so it runs beside the other jobs.
+  asserts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # The pinned subset (SRC/TOOLS/corpus/pinned.txt), as in the viewer job. actions/cache v4.2.0.
+      - name: Cache pinned corpus files
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
+
+      - name: Fetch and verify the pinned corpus subset
+        run: python3 -I SRC/TOOLS/corpus/pinned.py --fetch
+
+      - name: Build with live assertions and run everything on it
+        run: SRC/TOOLS/asserts.sh --work "$RUNNER_TEMP/asserts-ws"
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: asserts
+          path: |
+            ${{ runner.temp }}/asserts-ws/summary.txt
+            ${{ runner.temp }}/asserts-ws/logs/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Task 29.15 (SRC/DOC/sanitizers.md): our C (the worker's sandbox, the Tk shim, the macOS C API) with
+  # AddressSanitizer and UBSan, and the generated C with UBSan's traps: canary, a report from inside
+  # the confined worker, the confinement test, every suite, the fuzz smoke, the viewer smoke (Linux)
+  # and the C API's tests. One report fails the job. Its own workspace, as `asserts`.
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # Tcl/Tk, Xvfb and fonts as in the `viewer` job; gcc brings libasan and libubsan.
+      - name: Install Tcl/Tk build dependencies, Xvfb and fonts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config python3 curl \
+            libx11-dev libxft-dev zlib1g-dev xvfb xauth x11-xserver-utils fonts-urw-base35 qpdf mupdf-tools
+
+      - name: Read the pinned Tcl/Tk checksums
+        if: runner.os == 'Linux'
+        id: sources
+        run: |
+          python3 -I - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import tomllib
+          with open("veriapps-build.toml", "rb") as f:
+              pins = {s["name"]: s["sha256"] for s in tomllib.load(f)["source"]}
+          for name in ("tcl", "tk"):
+              print(f"{name}={pins[name]}")
+          PYTHON
+
+      - name: Cache Tcl/Tk 9.0
+        if: runner.os == 'Linux'
+        id: tcltk
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ${{ runner.temp }}/tcltk
+          key: tcltk-ubuntu24-${{ runner.arch }}-${{ steps.sources.outputs.tcl }}-${{ steps.sources.outputs.tk }}-${{ hashFiles('SRC/TOOLS/build-tcltk.sh') }}
+
+      - name: Build Tcl/Tk from pinned sources
+        if: runner.os == 'Linux' && steps.tcltk.outputs.cache-hit != 'true'
+        run: SRC/TOOLS/build-tcltk.sh "$RUNNER_TEMP/tcltk"
+
+      # ASan's shadow memory needs at most 28 random bits in mmap addresses with older runtimes.
+      - name: Use the pinned Tk; fewer random address bits
+        if: runner.os == 'Linux'
+        run: |
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/tcltk/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/tcltk/bin" >> "$GITHUB_PATH"
+          sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Build with sanitizers and run everything on it
+        run: env -u DISPLAY SRC/TOOLS/sanitize.sh --work "$RUNNER_TEMP/sanitize-ws"
+
+      # The workers' logs are here too: stacks of requests that took long (13.c7).
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sanitizers-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/sanitize-ws/summary.txt
+            ${{ runner.temp }}/sanitize-ws/logs/
           if-no-files-found: warn
           retention-days: 30
 

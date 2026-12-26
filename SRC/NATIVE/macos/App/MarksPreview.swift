@@ -8,7 +8,8 @@
 // (new marks are drawn by the viewer itself). It sends those bytes to its document worker.
 // Here the same bytes come from `leanpdf_marks_preview` (the exported `Save.preview`), built on
 // a background queue from a snapshot of the store, and are opened with `leanpdf_doc_open_bytes`
-// as a second document over its own confined worker: the page canvas sends its renders there
+// as a second document over its own confined worker (only these bytes; the original is never opened
+// again, and a preview superseded while it was built is not opened at all): the page canvas sends its renders there
 // (`PageCanvasView.setRenderSource`); layout, text and links stay with the opened document, as
 // in Tk. A newer edit supersedes a preview still being built; an error leaves the pages as they
 // are and the pill says why (Save would report the same error).
@@ -24,17 +25,12 @@ final class PreviewSource: @unchecked Sendable {
 
     init(handle: OpaquePointer) { self.handle = handle }
 
-    deinit {
-        let bits = UInt(bitPattern: handle)
-        MarksPreview.queue.async {
-            if let h = OpaquePointer(bitPattern: bits) { leanpdf_doc_release(h) }
-        }
-    }
+    deinit { Core.releaseLater(document: handle) }
 }
 
 /// Builds the preview after every change of the marks and hands it to the page canvas.
 @MainActor final class MarksPreview {
-    /// The serial queue previews are built on (and preview documents released on).
+    /// The serial queue previews are built on.
     nonisolated static let queue = DispatchQueue(label: "org.leanpdf.marks-preview", qos: .userInitiated)
 
     /// The preview the pages are rendered from now (nil: the document itself).
@@ -46,8 +42,18 @@ final class PreviewSource: @unchecked Sendable {
     private(set) var built = 0
     /// The last preview error (nil: none).
     private(set) var lastError: String?
-    private var generation = 0
+    private var generation = 0 { didSet { latest.set(generation) } }
+    /// `generation`, for the queue.
+    private let latest = Latest()
     private var running = 0
+
+    /// A number the main thread sets and the queue reads.
+    private final class Latest: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        func set(_ v: Int) { lock.withLock { value = v } }
+        func isNow(_ v: Int) -> Bool { lock.withLock { value == v } }
+    }
 
     /// The new rendering source (nil: the document itself).
     var onSource: ((PreviewSource?) -> Void)?
@@ -88,6 +94,7 @@ final class PreviewSource: @unchecked Sendable {
         shownVersion = nil
         running += 1
         let store = UInt(bitPattern: leanpdf_marks_retain(model.handle))
+        let latest = self.latest
         Self.queue.async {
             leanpdf_thread_enter()
             var docBits: UInt = 0
@@ -95,9 +102,11 @@ final class PreviewSource: @unchecked Sendable {
             if let m = OpaquePointer(bitPattern: store) {
                 var bytes = leanpdf_marks_bytes()
                 var err: UnsafeMutablePointer<CChar>? = nil
-                if leanpdf_marks_preview(m, nil, &bytes, &err) != 0 {
+                if !latest.isNow(gen) {
+                    // Superseded while it waited for its turn: nothing to build.
+                } else if leanpdf_marks_preview(m, nil, &bytes, &err) != 0 {
                     message = Core.take(err) ?? "the preview failed"
-                } else if let data = bytes.data, bytes.size > 0 {
+                } else if let data = bytes.data, bytes.size > 0, latest.isNow(gen) {
                     var oerr: UnsafeMutablePointer<CChar>? = nil
                     if let d = leanpdf_doc_open_bytes(data, bytes.size, nil, &oerr) {
                         docBits = UInt(bitPattern: d)
@@ -107,13 +116,12 @@ final class PreviewSource: @unchecked Sendable {
                     }
                 }
                 leanpdf_free_marks_bytes(&bytes)
+                leanpdf_marks_release(m) // here: the last release of a document waits
             }
             let msg = message
             let bits = docBits
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    // The store's reference is dropped where the store lives (the main thread).
-                    leanpdf_marks_release(OpaquePointer(bitPattern: store))
                     let doc = OpaquePointer(bitPattern: bits).map { PreviewSource(handle: $0) }
                     MarksPreview.deliver(self, gen: gen, version: version, source: doc, error: msg)
                 }

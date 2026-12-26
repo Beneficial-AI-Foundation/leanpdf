@@ -9,8 +9,8 @@
 DIR is the Lean tree (default `SRC/LEAN`, task 19.2a): the libraries' source directories CODE/
 (`LeanPdf.*`), SPECS/ (`LeanPdfSpec.*`), PROOFS/ (`LeanPdfProof.*`), and TEST/, APPS/.
 Strict files (CODE/LeanPdf/Core/, CODE/LeanPdf/Quarantine/, CODE/LeanPdf/Repair.lean,
-CODE/LeanPdf/Api.lean, all of SPECS/ and PROOFS/) forbid: partial, unsafe, panic!,
-any `ident!` call (get!, head!, back!, getElem!, ...), `xs[i]!` indexing, and sorry.
+CODE/LeanPdf/Api.lean, CODE/LeanPdf/Shell/Worker/Protocol.lean (pure: the GUI decodes the worker's
+untrusted answers with it; task 29.13), all of SPECS/ and PROOFS/) forbid: partial, unsafe, panic!, any `ident!` call (get!, head!, back!, getElem!, ...), `xs[i]!` indexing, and sorry.
 Everything under CODE/, SPECS/, PROOFS/, TEST/ and APPS/ forbids sorry.
 Task 18.5 (issue #43) adds source rules for strict files: `extern`, `implemented_by`, `axiom`
 declarations, `native_decide`, `decide +native`, `ofReduceBool`, `admit`, a bare `panic`,
@@ -64,6 +64,7 @@ DEFAULT_ROOT = os.path.join("SRC", "LEAN")
 # module name is the path inside the source directory (shared with envscan.lean via `modules`).
 STRICT_TARGETS = (("CODE", "LeanPdf/Core"), ("CODE", "LeanPdf/Repair.lean"),
                   ("CODE", "LeanPdf/Api.lean"), ("CODE", "LeanPdf/Quarantine"),
+                  ("CODE", "LeanPdf/Shell/Worker/Protocol.lean"),
                   ("SPECS", ""), ("PROOFS", ""))
 
 # Source directories where everything forbids sorry / skipKernelTC.

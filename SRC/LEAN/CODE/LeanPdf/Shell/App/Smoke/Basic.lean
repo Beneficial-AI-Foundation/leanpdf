@@ -37,6 +37,14 @@ def inViewer {α : Type} (p : App α) : IO α := do
 
 instance : MonadLift App IO := ⟨inViewer⟩
 
+/-- The open document parsed here, by the test: what the smoke steps compare the worker's answers
+with. The viewer itself does not parse on an open (task 29.9), and `State.parsed` stays as it is. -/
+def smokeDoc (st : IO.Ref State) : IO (Option LeanPdf.Core.Doc.Doc) := do
+  let some o := (← st.get).doc | return none
+  match LeanPdf.Api.openBytes o.bytes { limits } with
+  | .ok d => return some d.doc
+  | .error e => throw (IO.userError s!"the test cannot parse the open document: {e.message}")
+
 /-- The monitor's refusal count of the running viewer so far. -/
 def refusals : IO Nat := do
   match ← liveCtx.get with
@@ -95,6 +103,21 @@ def clipGet : IO String := do
 /-- Number of canvas items with tag `tag`. -/
 def tagCount (tag : String) : IO Nat := do
   return ((← run [".c", "find", "withtag", tag]).splitOn " ").filter (!·.isEmpty) |>.length
+
+/-- Waits, with the window running, until nothing the last change of the window started is still to
+come: no delayed resize (`::leanpdf::resizeId`), render, tile or scheduled event. At most `ms`
+milliseconds; returns whether that was enough. -/
+def calm (st : IO.Ref State) (ms : Nat := 10000) : IO Bool := do
+  let deadline := (← IO.monoMsNow) + ms
+  repeat
+    discard <| run ["update"]
+    let resize := (← Run.Tk.eval "catch {after info $::leanpdf::resizeId}") == "0"
+    let s ← st.get
+    if !resize && s.jobs.isEmpty && s.tileJobs.isEmpty && !s.renderQueued && !s.pollQueued then
+      return true
+    if (← IO.monoMsNow) ≥ deadline then break
+    IO.sleep 5
+  return false
 
 /-- Smoke steps of the selection/copy/search test (`LEANPDF_VIEWER_SMOKE_MODE=text`, task
 8.2c), on a document whose page 1 contains the words `safe` and `world` and page 2 the
@@ -177,6 +200,30 @@ def boxWindowPos (st : IO.Ref State) (b : Box) : IO (Option (String × String)) 
   let (some vx, some vy) := (View.parseDecimal (← run [".c", "canvasx", "0"]),
     View.parseDecimal (← run [".c", "canvasy", "0"])) | return none
   return some (toString ((x0 + x1) / 2 - vx).floor, toString ((y0 + y1) / 2 - vy).floor)
+
+/-- Scrolls the canvas until the box `b` of the shown page lies inside the window, and waits for
+it (at most 40 slices of 25 ms), as a click on a point outside the window hits nothing on X11.
+Returns whether it does. -/
+def showPageBox (st : IO.Ref State) (b : Box) : IO Bool := do
+  for _ in [0:40] do
+    let s ← st.get
+    let some bx := shownBox s | return false
+    let (x0, y0, x1, y1) := canvasRect s bx b
+    let (some vx, some vy) := (View.parseDecimal (← run [".c", "canvasx", "0"]),
+      View.parseDecimal (← run [".c", "canvasy", "0"])) | return false
+    let (some w, some h) := ((← run ["winfo", "width", ".c"]).toNat?,
+      (← run ["winfo", "height", ".c"]).toNat?) | return false
+    let inX := decide (vx ≤ x0) && decide (x1 ≤ vx + w)
+    let inY := decide (vy ≤ y0) && decide (y1 ≤ vy + h)
+    if inX && inY then return true
+    let start (a c : Rat) (len region : Nat) : String :=
+      fmtFracFine (((a + c) / 2 - (len : Rat) / 2) / ((max region 1 : Nat) : Rat))
+    if !inX then discard <| run [".c", "xview", "moveto", start x0 x1 w s.regionW]
+    if !inY then discard <| run [".c", "yview", "moveto", start y0 y1 h s.regionH]
+    viewChanged st
+    discard <| run ["after", "25"]
+    discard <| run ["update"]
+  return false
 
 /-- Window position (in `.ol.t`) of the first character of outline row `id` (`oK`); `none`
 when the row is hidden (elided under a closed parent) or scrolled away. -/

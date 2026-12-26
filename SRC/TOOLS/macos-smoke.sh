@@ -319,12 +319,12 @@ drag 1 0 8
 expect selection ^ p1:0-
 expect pill ^ page 1: selected
 find needle
-expect find = "needle": hit 1/1 on page 1
+expect find ^ "needle": hit 1/1 on page 1,
 find-next
-expect find = "needle": hit 1/2 on page 3
+expect find = "needle": hit 1/2 on page 3, 2 of 3 in the document
 expect page = 3
 find-next
-expect find = "needle": hit 2/2 on page 3
+expect find = "needle": hit 2/2 on page 3, 3 of 3 in the document
 find-next
 expect find ~ (wrapped)
 expect hit = 1:0
@@ -343,8 +343,8 @@ run_session c1d "$work/c1d.txt"
 fi
 
 # 1e (Tk 1e): navigation: page labels in the page field and subtitle, an internal link with
-# Back / Forward, the external link asked first (Cancel, then Copy Address: never opened), the
-# outline (a jump, an external item copied, never opened), the sidebar toggle by its key.
+# Back / Forward, the external link asked first (Cancel, then Copy Address: nothing opened), the
+# outline (a jump, an external item copied, nothing opened), the sidebar toggle by its key.
 if wanted "1e nav"; then
 case_begin "1e nav"
 cat > "$work/c1e.txt" <<'EOF'
@@ -388,6 +388,7 @@ expect pill ^ external link not followed
 outline 3
 outline-answer copy
 expect clipboard ^ http
+expect opened-count = 0
 key ctrl+cmd+s
 expect sidebar = hidden
 key f9
@@ -463,7 +464,8 @@ fi
 
 # 1h / 1x / 10.8 (Tk 1h, 1x, 10.8): highlight (yellow pixels), recolour from the Highlight
 # menu, delete, undo / redo (Cmd keys), a note (since 16.5 its editor stays open read-only after
-# the save; Escape closes it), marks kept across zoom, rotation and pages; the tool states.
+# the save; Escape closes it), the real ⌫ (`key backspace`, U+007F) on the selected mark and on an
+# open read-only note, marks kept across zoom, rotation and pages; the tool states.
 if wanted "1h marks"; then
 case_begin "1h marks/undo/tools"
 cat > "$work/c1h.txt" <<'EOF'
@@ -488,11 +490,24 @@ expect marks = 1
 key cmd+shift+z
 expect marks = 0
 key cmd+z
+select-mark last
+key backspace
+expect via = page view
+expect marks = 0
+key cmd+z
+expect marks = 1
 note a note
 expect note-open = 1
 escape
 expect note-open = 0
 expect marks = 2
+expect kinds = HN
+open-mark last
+expect note-open = 1
+key backspace
+expect note-open = 0
+expect kinds = H
+key cmd+z
 expect kinds = HN
 zoompct 150
 key cmd+r
@@ -513,20 +528,24 @@ expect radio:showAll = 1
 EOF
 run_session c1h "$work/c1h.txt"
 
-# Issue #11: comment on “needle” and “in” in the same line, then exercise both
-# on-screen icon rectangles and both editors before and after Save As.
-case_begin "1h margin comments"
+# Issue #11, D28 (4) and D29: comment on “in” and “needle” in the same 12 pt line (both are highlighted
+# first, because the icon of “needle” touches “in”), then check both icon rectangles at the end
+# of their text and open both editors by a click, before and after Save As.
+case_begin "1h end-of-text comments"
 cat > "$work/c1hm.txt" <<'EOF'
-fixture text3 $OUT/line.pdf
+fixture icons $OUT/line.pdf
 open $OUT/line.pdf
 zoompct 100
 dblclick 1 0
 cmd highlight
-note first
 dblclick 1 7
 cmd highlight
+note first
+note-close cancel
+click-glyph 1 0
 note second
-margin-comments
+note-close cancel
+end-of-text-comments
 saveurl $OUT/comments.pdf
 cmd saveAs
 expect doc = comments.pdf
@@ -534,9 +553,9 @@ close
 open $OUT/comments.pdf
 expect saved = 4
 zoompct 100
-margin-comments
+end-of-text-comments
 zoompct 125
-margin-comments
+end-of-text-comments
 EOF
 run_session c1hm "$work/c1hm.txt"
 fi
@@ -1076,6 +1095,183 @@ run_session c1u "$work/c1u.txt"
 skip_case "1u thumbperf (reported only)" "the corpus timings are SRC/TOOLS/macos-corpus.sh's"
 fi
 
+# 28.10 (no Tk case): the page area is the part of the window right of the sidebar. The content is
+# in its window (never shown), where macOS 26 floats the sidebar over the page view; at Page Width
+# the page lies wholly beside the sidebar, at 400 % and 800 % both its edges can be scrolled into
+# view there; showing and hiding the sidebar lays the pages out again (after a short pause).
+if wanted "28.10 sidebar"; then
+case_begin "28.10 sidebar area"
+cat > "$work/c2810.txt" <<'EOF'
+open $IN/two.pdf
+window on
+size 900 700
+zoom Page Width
+page-edges
+remember w0 page-w
+remember a0 area-w
+panel thumbnails
+sleep 400
+expect sidebar = shown
+expect page-w < @w0
+page-edges
+expect area-w < @a0
+expect choice = Page Width
+zoompct 400
+page-edges
+zoompct 800
+page-edges
+size 700 600
+page-edges
+zoompct 50
+page-edges
+zoom Page Width
+page-edges
+size 900 700
+key ctrl+cmd+s
+sleep 400
+expect sidebar = hidden
+expect page-w near @w0 1
+page-edges
+expect errors = 0
+window off
+EOF
+run_session c2810 "$work/c2810.txt"
+fi
+
+# 28.13: files dropped on the window (issue #21): the window's own dragging methods with a stand-in
+# for the drag; names, folders, several files, the open file, unsaved marks, an open note.
+if wanted "28.13 drop"; then
+case_begin "28.13 drop to open"
+mkdir -p "$work/drop/folder.pdf"
+cp "$work/two.pdf" "$work/drop/one.pdf"
+cp "$work/latin.pdf" "$work/drop/odd [ü] {x} \$y.PDF"
+echo text > "$work/drop/notes.txt"
+cat > "$work/c2813.txt" <<'EOF'
+drop $IN/drop/notes.txt
+expect drop-op = none
+expect doc =
+expect pill = cannot open notes.txt: not a PDF file
+drop $IN/drop/one.pdf
+expect drop-op = copy
+expect drop-early = 0
+expect doc = one.pdf
+expect pages = 2
+drop $IN/drop/one.pdf
+expect drop-op = none
+expect pill = one.pdf is already open
+drop $IN/drop/folder.pdf
+expect drop-op = none
+expect pill = cannot open folder.pdf: it is a folder
+note a note
+expect dirty = 1
+drop $IN/drop/notes.txt
+expect drop-op = none
+expect asked =
+expect dirty = 1
+answer cancel
+drop $IN/drop/odd [ü] {x} $y.PDF
+expect drop-op = copy
+expect drop-early = 0
+expect asked ~ Unsaved marks
+expect doc = one.pdf
+expect marks = 1
+expect pill = opening another file cancelled: there are unsaved marks
+answer save
+drop $IN/drop/notes.txt | $IN/drop/odd [ü] {x} $y.PDF | $IN/drop/one.pdf
+expect drop-op = copy
+expect doc = odd [ü] {x} $y.PDF
+expect pill ~ opened odd [ü] {x} $y.PDF; 2 other files ignored
+expect dirty = 0
+drop $IN/drop/one.pdf
+expect doc = one.pdf
+expect saved = 1
+note-at 1 100 300
+expect note-open = 1
+answer dontsave
+drop $IN/two.pdf
+expect doc = two.pdf
+expect errors = 0
+EOF
+run_session c2813 "$work/c2813.txt"
+qpdf_check "$work/drop/one.pdf"
+fi
+
+# 28.19 (Tk 28.18): the External link dialog on a file made by the self-test: links to a web address, a
+# file:, an http address with a quotation mark, a very long one, one macOS would change, and an outline
+# item. A recorder stands in for the browser; the test build cannot open an address at all.
+if wanted "28.19 external"; then
+case_begin "28.19 external links"
+cat > "$work/c2819.txt" <<'EOF'
+fixture links $OUT/links.pdf
+open $OUT/links.pdf
+link 1 1
+expect uri = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+expect uri-buttons = Cancel|Copy Address|Open in Browser
+drop $IN/two.pdf
+expect drop-op = none
+expect doc = links.pdf
+link-answer cancel
+expect pill = external link not followed: https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+link 1 1
+link-answer return
+expect pill ^ external link not followed
+link 1 1
+link-answer enter
+expect pill ^ external link not followed
+link 1 1
+link-answer escape
+expect pill ^ external link not followed
+link 1 1
+link-answer cmd-period
+expect pill ^ external link not followed
+link 1 1
+link-answer close
+expect pill ^ external link not followed
+expect clipboard =
+link 1 1
+link-answer copy
+expect clipboard = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+link 1 2
+expect uri = file:///etc/passwd
+expect uri-buttons = Cancel|Copy Address
+link-answer return
+link 1 3
+expect uri = http://example.org/"-new-window
+expect uri-buttons = Cancel|Copy Address
+link-answer escape
+expect opened-count = 0
+link 1 1
+link-answer open
+expect opened-count = 1
+expect opened-last = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+expect pill = opened in the browser: https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+link 1 1
+expect uri-buttons = Cancel|Copy Address|Open in Browser
+link-answer cancel
+expect opened-count = 1
+link 1 4
+link-answer open
+expect opened-count = 2
+expect opened-last ~ lll/end
+link 1 5
+link-answer open
+expect pill ^ cannot open the address: macOS would change its text
+expect opened-count = 2
+outline 0
+expect uri-pending = https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd*
+outline-answer return
+expect opened-count = 2
+outline 0
+outline-answer open
+expect opened-count = 3
+browser-fails no program opens it
+link 1 1
+link-answer open
+expect pill = cannot open the address: no program opens it
+EOF
+run_session c2819 "$work/c2819.txt"
+fi
+
 # 1v (Tk 1v): the attachments panel: listed without decoding, saved exactly.
 if wanted "1v attach"; then
 case_begin "1v attach"
@@ -1163,6 +1359,62 @@ EOF
 run_session cret "$work/cret.txt"
 fi
 
+# 29.6: a page or tile whose render work limit is reached is shown with a note and a message, and
+# not asked for again (no test hook: the file itself needs more work than allowed).
+if wanted "29.6 stopped"; then
+case_begin "29.6 stopped"
+python3 -I "$here/viewer-smoke-pdf.py" --stopped "$work/stopped.pdf"
+cat > "$work/c296.txt" <<'EOF'
+open $IN/stopped.pdf
+zoompct 100
+wait
+expect errors = 0
+expect partial = 1
+expect pill ~ page drawn partly: render work limit reached
+snapshot stopped-page
+expect partial-notes = 1
+goto 2
+wait
+goto 1
+wait
+remember r1 requests
+goto 2
+wait
+goto 1
+wait
+expect requests = @r1
+expect partial = 1
+scale 1
+zoompct 800
+goto 2
+wait
+expect partial ~ 2
+expect partial-tiles > 0
+expect pill ~ page drawn partly: render work limit reached
+expect errors = 0
+snapshot stopped-tile
+remember notes partial-notes
+expect partial-notes > 0
+expect tiles-drawn > @notes
+wheel -300 10
+wait
+expect partial = none
+expect partial-tiles = 0
+wheel 300 10
+wait
+expect partial ~ 2
+remember r2 partial-results
+wheel -300 10
+wait
+expect partial = none
+wheel 300 10
+wait
+expect partial ~ 2
+expect partial-results = @r2
+EOF
+run_session c296 "$work/c296.txt"
+fi
+
 # 2 (Tk 2): a malformed and a non-PDF file: an error text, the app goes on.
 if wanted "2 bad"; then
 case_begin "2 bad inputs"
@@ -1192,11 +1444,249 @@ expect errors = 0
 link 1 1
 expect page = 4
 measure
+stall 8000 render 1000
+open $IN/latin.pdf
+expect errors > 0
+expect pills ~ cannot render: the document took too long (no answer within 1 s; its worker was stopped)
+stall off
+open $IN/two.pdf
+expect errors = 0
 EOF
 run_session cw "$work/cw.txt"
 if grep -q '^session: worker ' "$work/out-cw/stderr.log"; then echo "  $(grep '^session: worker ' "$work/out-cw/stderr.log")"
 else echo "FAIL: 12.2c: no worker" >&2; fail=1; fi
-skip_case "12.2c worker (stalled render)" "the Tk test hook for a stalled render has no native counterpart; the core's deadline is the C API's (SRC/NATIVE/macos/tests)"
+fi
+
+# 29.12b (Tk 29.9, 29.10): opening and saving run in the background. While the worker stalls the
+# window goes on, the open or save ends at the deadline with a message, and nothing is lost. `block` is
+# the longest time the main thread did not come back to its run loop; the stalls are far above its bound.
+if wanted "29.12b open"; then
+case_begin "29.12b opening"
+cat > "$work/c2912o.txt" <<'EOF'
+fixture text3 $OUT/a.pdf
+fixture text3 $OUT/b.pdf
+fixture text3 $OUT/c.pdf
+open $OUT/a.pdf
+stall 8000 docFacts 2000
+watch on
+open-start $OUT/b.pdf
+expect last_ms < 250
+sleep 400
+expect opening = b.pdf
+expect activity = opening b.pdf...
+expect doc = a.pdf
+async on
+cmd lastPage
+expect page = 3
+cmd addNote
+expect marks = 0
+expect pill = opening b.pdf: please wait until it has finished
+async off
+wait
+watch off
+expect block < 1000
+expect error = cannot open: the document took too long (no answer within 2 s; its worker was stopped)
+expect doc = a.pdf
+expect activity = none
+note kept
+expect marks = 1
+key cmd+z
+key cmd+z
+expect marks = 0
+stall 3000 openDoc 20000
+open-start $OUT/b.pdf
+sleep 300
+stall off
+open $OUT/c.pdf
+expect doc = c.pdf
+sleep 3500
+expect doc = c.pdf
+expect opening = none
+EOF
+run_session c2912o "$work/c2912o.txt"
+fi
+
+if wanted "29.12b sav"; then
+case_begin "29.12b saving"
+cat > "$work/c2912s.txt" <<'EOF'
+fixture text3 $OUT/s.pdf
+copy-file $OUT/s.pdf $OUT/orig.pdf
+stall 8000 saveBuild 2000
+open $OUT/s.pdf
+note first
+remember size0 size:$OUT/s.pdf
+watch on
+async on
+key cmd+s
+expect last_ms < 250
+expect busy ~ saving to
+cmd lastPage
+expect page = 3
+key cmd+s
+expect pill ~ s.pdf: please wait until it has finished
+cmd addNote
+expect marks = 1
+close
+expect closed = 0
+quit
+expect quit = 0
+async off
+wait
+watch off
+expect block < 1000
+expect pill = cannot save to s.pdf: the document took too long (no answer within 2 s; its worker was stopped)
+expect size:$OUT/s.pdf = @size0
+expect asked-count = 0
+expect dirty = 1
+expect marks = 1
+answer dontsave
+stall 8000 strictCheck 2000
+open $OUT/s.pdf
+note second
+watch on
+key cmd+s
+watch off
+expect block < 1000
+expect pill = cannot save to s.pdf: checking the saved file took too long
+expect size:$OUT/s.pdf = @size0
+expect dirty = 1
+answer dontsave
+stall 1500 saveBuild 20000
+open $OUT/s.pdf
+note one
+answer overwrite
+watch on
+async on
+key cmd+s
+sleep 300
+cmd nextPage
+async off
+wait
+watch off
+expect block < 1000
+expect saved = 1
+expect page = 2
+note two
+key cmd+s
+expect saved = 2
+expect dirty = 0
+prefix $OUT/orig.pdf $OUT/s.pdf
+answer save
+note three
+close
+expect closed = 1
+stall off
+open $OUT/s.pdf
+expect saved = 3
+EOF
+run_session c2912s "$work/c2912s.txt"
+[ -f "$work/out-c2912s/s.pdf" ] && qpdf_check "$work/out-c2912s/s.pdf"
+for f in "$work/out-c2912s"/.*.tmp; do
+  if [ -e "$f" ]; then echo "FAIL: 29.12b saving: a temporary file is left: $f" >&2; fail=1; fi
+done
+fi
+
+# 29.11 (Tk 29.11): a page with 4,090 annotations of another program takes six marks; every kind of
+# seventh mark and an import are refused with a word, and the save works. 29.8d: two highlights on one
+# word with a comment are saved; the comment stays when one of them is cut or deleted, and goes with
+# the last one.
+if wanted "29.11 full"; then
+case_begin "29.11 full page"
+mkdir -p "$work/out-c2911"
+python3 -I -c '
+import sys
+n = 4090
+objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"]
+c = b"BT /F1 18 Tf 72 700 Td (Hello safe world) Tj ET\n"
+a = b" ".join(b"%d 0 R" % (6 + k) for k in range(n))
+objs += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+         b"/Resources << /Font << /F1 5 0 R >> >> /Annots [%s] >>" % a,
+         b"<< /Length %d >>\nstream\n" % len(c) + c + b"endstream",
+         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
+objs += [b"<< /Type /Annot /Subtype /Square /Rect [%d 20 %d 25] /NM (other-%d) >>"
+         % (k % 500, k % 500 + 5, k) for k in range(n)]
+out, offs = bytearray(b"%PDF-1.7\n"), []
+for i, body in enumerate(objs, start=1):
+    offs.append(len(out)); out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+x = len(out)
+out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+open(sys.argv[1] + "/full.pdf", "wb").write(out)
+open(sys.argv[1] + "/more.xfdf", "w").write("<xfdf><annots><text page=\"0\" rect=\"300,300,314,314\"/></annots></xfdf>")
+' "$work/out-c2911"
+cat > "$work/c2911.txt" <<'EOF'
+copy-file $OUT/full.pdf $OUT/orig.pdf
+open $OUT/full.pdf
+dblclick 1 0
+color yellow
+dblclick 1 0
+color green
+expect marks = 2
+note shared
+expect kinds = HHN
+escape
+note-at 1 608 4
+note-close away corner
+freetext 1 100 500 typed
+ink 1 100 400
+expect marks = 6
+remember depth undo-depth
+dblclick 1 6
+color pink
+expect pill = highlight: not added: page 1 would hold 4097 annotations, more than the 4096 a PDF reader here looks at
+escape
+note-at 1 300 300
+expect note-open = 0
+expect pill ^ note: not added: page 1 would hold 4097
+freetext 1 100 300 lost
+expect pills ~ text: not added: page 1 would hold 4097
+ink 1 100 200
+expect pills ~ drawing: not added: page 1 would hold 4097
+openurl $OUT/more.xfdf
+cmd importXfdf
+expect pill ^ cannot import more.xfdf: nothing imported: page 1 would hold 4097
+expect marks = 6
+expect undo-depth = @depth
+answer overwrite
+key cmd+s
+expect saved = 6
+expect dirty = 0
+prefix $OUT/orig.pdf $OUT/full.pdf
+expect errors = 0
+fixture text3 $OUT/two.pdf
+open $OUT/two.pdf
+dblclick 1 0
+color yellow
+dblclick 1 0
+color green
+note shared
+escape
+answer overwrite
+key cmd+s
+expect saved = 3
+click-glyph 1 0
+key cmd+x
+expect pill ^ green highlight cut (
+expect kinds = HN
+key cmd+v
+expect marks = 3
+key delete
+expect kinds = HN
+click-glyph 1 0
+key cmd+x
+expect pill ^ yellow highlight cut with its comment
+expect marks = 0
+key cmd+v
+expect kinds = HN
+key cmd+s
+expect saved = 2
+expect dirty = 0
+EOF
+run_session c2911 "$work/c2911.txt"
+for f in full two; do
+  [ -f "$work/out-c2911/$f.pdf" ] && qpdf_check "$work/out-c2911/$f.pdf"
+done
 fi
 
 # Not applicable to the native app (SRC/DOC/macos-smoke.md says why).

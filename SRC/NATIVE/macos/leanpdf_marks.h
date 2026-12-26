@@ -8,19 +8,27 @@
  * libleanpdfffi.a (`lake build macosFfi`) and Lean's runtime (see SRC/NATIVE/macos/build.sh).
  *
  * The store
- *   A leanpdf_marks is the marks store of one document: created from the document's bytes
- *   (the bytes the GUI read through its capped read; Lean does no file I/O here), it lists the
- *   marks already saved in the file as saved. Edits are recorded for undo/redo. It is
+ *   A leanpdf_marks is the marks store of one open document (leanpdf_marks_create_doc): made from
+ *   the facts the document's worker gave at open (nothing is parsed in this process, task 29.12a), it
+ *   lists the marks already saved in the file as saved, and it keeps a reference to the document,
+ *   whose worker builds its saves and previews. Edits are recorded for undo/redo. It is
  *   reference counted (create = 1 reference; leanpdf_marks_retain / leanpdf_marks_release),
  *   and every call locks it, so it may be used from several threads (each registered with
- *   leanpdf_thread_enter, see leanpdf_core.h).
+ *   leanpdf_thread_enter, see leanpdf_core.h). A save, a preview, the XFDF export and import and the
+ *   changed-on-disk check take a snapshot of the store and hold no lock while they work, so the GUI can
+ *   go on (an import into a store edited meanwhile is done again on the edited store).
  *
- * Save stays in the GUI process
- *   leanpdf_marks_save_build returns the bytes of the incremental update (the original bytes
- *   are a prefix, C7; checked by a strict reopen and read-back of every mark). The GUI writes
- *   them (atomically), then creates a new store from the written bytes (the Tk viewer reopens
- *   the written file the same way; undo history starts afresh). The GUI owns the output
+ * Save: built and checked by the workers, written by the GUI
+ *   A save returns the whole file (the original bytes are a prefix, C7). The document's worker
+ *   builds the update, and a fresh worker, which never saw the original, checks the result (strict
+ *   reopen, page list, read-back of every mark). The bytes are handed out only after that check has
+ *   passed: a save that stalls, crashes or is refused gives an error and nothing to write. No call
+ *   here writes a file. The GUI writes the bytes (atomically), then opens the written file and makes
+ *   a new store from it (as the Tk viewer; undo history starts afresh). The GUI owns the output
  *   budget: pass a ceiling (`max_output`), compare with leanpdf_marks_output_estimate first.
+ *   Each of the two steps may take the document's deadline, and a worker that has died is started and
+ *   opens the document again first. leanpdf_marks_save_build BLOCKS its caller for all of it: a GUI
+ *   uses leanpdf_marks_save_build_async.
  *
  * Ownership
  *   - Every struct a call fills is owned by the caller and released with its leanpdf_free_*
@@ -251,7 +259,8 @@ typedef struct {
     `C x1 y1 x2 y2 x y` (cubic Bezier), `Z` (close); numbers are decimals ("-"? digits
     ("." digits)?). */
 typedef struct {
-    double side;          /* the icon's side in page units (Marks.noteSize, 14) */
+    double side;          /* the side of the glyph's own box (Marks.noteSize, 14); an icon is
+                             drawn scaled to the note's rect (8 to 14 units for a text note) */
     double outline_width; /* the body's and the fold's outline (page units) */
     double line_width;    /* the text lines' width */
     double ink_r, ink_g, ink_b; /* outline and line colour, 0..1 (#3b3b44) */
@@ -267,8 +276,14 @@ typedef struct {
     main thread. 0 on success. Idempotent. */
 int leanpdf_marks_init(void);
 
-/** Create the store of the PDF `bytes` (its saved marks listed as saved). NULL on failure
-    with `*error` set (the core's message). */
+/** Create the store of the open document `doc` (its saved marks listed as saved); does not wait. The
+    store keeps a reference to `doc`. NULL with `*error` set for a NULL document or when out of
+    memory. */
+leanpdf_marks *leanpdf_marks_create_doc(leanpdf_document *doc, char **error);
+
+/** Create the store of the PDF `bytes`: leanpdf_doc_open_bytes with the default options (blocks),
+    then leanpdf_marks_create_doc. NULL on failure with `*error` set (the open's message). For tests:
+    an application has opened the document already. */
 leanpdf_marks *leanpdf_marks_create(const uint8_t *bytes, size_t len, char **error);
 
 /** Add a reference; returns `m`. */
@@ -293,6 +308,13 @@ void leanpdf_free_mark_list(leanpdf_mark_list *list);
 
 /** The topmost mark of `page` under page point (x, y) (note icons first); 0 when none. */
 uint64_t leanpdf_marks_hit_at(leanpdf_marks *m, size_t page, double x, double y);
+
+/** Whether a new stroke on `page` joins the drawing `id` (Store.inkJoins, task 28.2): 1 when
+    `id` is an ink mark of `page`, not saved in the file, whose thickness, opacity (%) and colour
+    (0xRRGGBB) equal the pen's: append it with leanpdf_marks_add_stroke. Else 0, also for id 0
+    and an unknown or deleted id: start a new mark with leanpdf_marks_add_ink. */
+int leanpdf_marks_ink_joins(leanpdf_marks *m, uint64_t id, size_t page, uint32_t width,
+                            uint32_t opacity, uint32_t rgb);
 
 /** Where a new note anchors (Marks.noteAnchor): `sel` the boxes of the current selection on
     the page in question (may be empty), `click` the clicked page point or NULL (menu / bubble).
@@ -326,6 +348,10 @@ int leanpdf_marks_note_glyph(leanpdf_note_glyph *out);
 void leanpdf_free_note_glyph(leanpdf_note_glyph *g);
 
 /* ---- Edits (each one undo step; 0 on success, -1 with *error) ------------------------ */
+/* An add fails with "... not added: page N would hold ..." when the page, with the annotations of
+   other programs, would go over the 4096 that Save writes (task 29.11). For the same reason a note
+   event, leanpdf_marks_set_text and a deletion can be refused, only on a page already over that
+   number (task 29.11a); the store and an open note editor are then unchanged. */
 
 /** Highlight over `quads` in palette colour `color`; `*id` the new mark (may be NULL). */
 int leanpdf_marks_add_highlight(leanpdf_marks *m, size_t page, int color, const leanpdf_box *quads,
@@ -350,7 +376,7 @@ int leanpdf_marks_add_free_text(leanpdf_marks *m, size_t page, const char *text,
 int leanpdf_marks_add_ink(leanpdf_marks *m, size_t page, const leanpdf_point *points, size_t count,
                           uint32_t width, uint32_t opacity, uint32_t rgb, uint64_t *id, char **error);
 
-/** Append a stroke to ink `id` (one drawing session = one mark). */
+/** Append a stroke to ink `id` (which strokes belong to it: leanpdf_marks_ink_joins). */
 int leanpdf_marks_add_stroke(leanpdf_marks *m, uint64_t id, const leanpdf_point *points,
                              size_t count, char **error);
 
@@ -400,7 +426,8 @@ int leanpdf_marks_redo(leanpdf_marks *m, char **error);
 /** Upper bound of the saved file's size (the GUI's budget reservation). */
 size_t leanpdf_marks_output_estimate(leanpdf_marks *m);
 
-/** Build the file Save writes for the store's changes. `iv_seed`: fresh random bytes for the
+/** Build the file Save writes for the store's changes. Blocks for the workers (see the header
+    comment). `iv_seed`: fresh random bytes for the
     AES IVs, at least 64 for an encrypted document (else LEANPDF_SAVE_ERR_NEED_SEED), ignored
     otherwise. `date`: a PDF date "D:YYYYMMDDHHmmSSZ", or NULL / "" for now. `max_output`: 0
     for no ceiling. Returns LEANPDF_SAVE_OK with `*out` filled, else a LEANPDF_SAVE_ERR_*
@@ -408,6 +435,23 @@ size_t leanpdf_marks_output_estimate(leanpdf_marks *m);
 int leanpdf_marks_save_build(leanpdf_marks *m, const uint8_t *iv_seed, size_t seed_len,
                              const char *date, size_t max_output, leanpdf_save_result *out,
                              char **error);
+
+/** How leanpdf_marks_save_build_async ends: LEANPDF_STATUS_OK with `code` LEANPDF_SAVE_OK and
+    `result`, or LEANPDF_STATUS_ERROR with a LEANPDF_SAVE_ERR_* code and `error` (borrowed). The struct
+    `*result` is borrowed, its contents belong to the callback: release them with
+    leanpdf_free_save_result(result), or copy the struct and release the copy later. */
+typedef void (*leanpdf_save_fn)(void *context, leanpdf_request_id id, leanpdf_status status,
+                                int code, const char *error, leanpdf_save_result *result);
+
+/** leanpdf_marks_save_build in the background (task 29.12a): saves the store as it is now, returns at
+    once with a request id and calls `fn` exactly once on `queue`. Later edits are not in the result.
+    The seed and the date are copied (the copy of the seed is zeroed after use); the store is retained
+    until the save has ended. 0, and no callback, for a NULL store, queue or callback or when out of
+    memory. */
+leanpdf_request_id leanpdf_marks_save_build_async(leanpdf_marks *m, const uint8_t *iv_seed,
+                                                  size_t seed_len, const char *date,
+                                                  size_t max_output, dispatch_queue_t queue,
+                                                  leanpdf_save_fn fn, void *context);
 
 /** Release a save result's contents and zero it. NULL is allowed. */
 void leanpdf_free_save_result(leanpdf_save_result *r);
@@ -451,7 +495,8 @@ void leanpdf_free_marks_bytes(leanpdf_marks_bytes *b);
 
 /** Import XFDF `bytes` (bounded reader: no DTDs or entities, limits on size, depth, nodes,
     marks; pages checked against the document). Marks already present are not added again.
-    0 on success, -1 with *error when the file is refused (the store is unchanged). */
+    0 on success, -1 with *error when the file is refused, also when one page has no room for its
+    marks ("nothing imported: page N would hold ..."); the store is then unchanged. */
 int leanpdf_marks_xfdf_import(leanpdf_marks *m, const uint8_t *bytes, size_t len,
                               leanpdf_xfdf_import *out, char **error);
 
@@ -461,7 +506,8 @@ void leanpdf_free_xfdf_import(leanpdf_xfdf_import *r);
 /* ---- Tools, bubble and pop-over parameters (task 11.3e1) ------------------------------- */
 
 /** The tools' parameters (Marks.Color.all, Bubble.EdPop, Bubble.Ui's defaults,
-    Core.Write.Annots.ftPad / lineFactor, Marks.noteSize). */
+    Core.Write.Annots.ftPad / lineFactor, Marks.noteSize: the icon's side of a note at a
+    point). */
 typedef struct {
     uint8_t highlight_rgb[5][3];    /* LEANPDF_COLOR_* order */
     uint8_t editor_rgb[8][3];       /* the Add text / Draw palette (black first) */
@@ -472,7 +518,8 @@ typedef struct {
     uint32_t text_rgb_default, ink_rgb_default;                    /* 0xRRGGBB */
     double ft_pad;       /* free text: padding around the lines (page units) */
     double line_factor;  /* free text: line height / font size */
-    double note_size;    /* a note icon's side (page units) */
+    double note_size;    /* the icon's side of a note at a point (page units); the icon of a
+                            note on text has the side of the mark's rect */
 } leanpdf_tool_params;
 
 /** Fill `out`. 0 on success, -1 on failure. Needs no store. */
@@ -561,13 +608,13 @@ uint32_t leanpdf_marks_escape_closes(uint32_t opened);
 /* ---- Preview, save texts and dialogs (task 11.3e2) ------------------------------------- */
 
 /** The preview (Save.preview, task 9.5g): while saved marks are changed or deleted, the bytes of
-    the document with only those changes applied (an in-memory incremental update, reopened
-    strictly; never written), which the GUI opens (leanpdf_doc_open_bytes) and renders its pages
+    the document with only those changes applied (an in-memory incremental update, built and reopened
+    strictly by the document's worker; never written), which the GUI opens (leanpdf_doc_open_bytes) and renders its pages
     from, as the Tk viewer does. `date` as for save (NULL: now). 0 with `*out` filled — empty
     (`size` 0) when no saved mark is changed or deleted (render the document itself); -1 with
-    `*error` (the pages stay as they are; Save would report the same error). Works on a
-    snapshot of the store taken under its lock (its objects are marked thread-shared first), so
-    it may run on a background thread while the GUI edits. Release `*out` with leanpdf_free_marks_bytes. */
+    `*error` (the pages stay as they are; Save would report the same error). Blocks for the worker,
+    at most the deadline. Works on a snapshot of the store, so it may run on a background thread
+    while the GUI edits. Release `*out` with leanpdf_free_marks_bytes. */
 int leanpdf_marks_preview(leanpdf_marks *m, const char *date, leanpdf_marks_bytes *out,
                           char **error);
 

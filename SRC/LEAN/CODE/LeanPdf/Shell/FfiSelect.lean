@@ -271,6 +271,13 @@ it), with the page labels `labels` of an `n`-page document. -/
 def describeW (kind page : USize) (text : String) (labels : Array String) (n : USize) : String :=
   App.Links.describe labels n.toNat (actionOfC kind page text)
 
+/-- **Whether an external address may be opened in the web browser** (`Links.openable`: `http` or
+`https`, printable, without `"` and `\`), for the text as the user sees it. The macOS app offers its
+button Open in Browser by this answer alone, as the Tk viewer does. -/
+@[export leanpdf_select_lean_link_openable]
+def linkOpenable (text : String) : Bool :=
+  App.Links.openable text
+
 /-- **The search's work allowance at time `now`** (ms; `Budget.Allowance.start` of
 `Budget.ceilings`). Out: pages, end time (ms). -/
 @[export leanpdf_select_lean_allowance_start]
@@ -292,8 +299,10 @@ def allowanceSpend (pages endsAt now : UInt64) : FloatArray :=
 #guard linkAtW ⟨#[0, 0, 10, 10, 5, 5, 20, 20]⟩ 6 6 == 2 &&
   linkAtW ⟨#[0, 0, 10, 10, 5, 5, 20, 20]⟩ 1 1 == 1 && linkAtW ⟨#[0, 0, 10, 10]⟩ 11 1 == 0
 #guard describeW 0 2 "" #["i", "ii", "1"] 3 == "go to page 1 (3/3)" &&
-  describeW 1 0 "http://x" #[] 1 == "external link (click to copy the address): http://x" &&
+  describeW 1 0 "http://x" #[] 1 == "external link (click to see the address): http://x" &&
   describeW 4 0 "Launch" #[] 1 == "link action /Launch (not followed)"
+#guard linkOpenable "HTTPS://example.org/a%20b" && !linkOpenable "file:///etc/passwd" &&
+  !linkOpenable "http://x/\"" && !linkOpenable ""
 #guard (allowanceStart 5).data == #[natF App.Budget.ceilings.searchPages,
   natF (5 + App.Budget.ceilings.searchMs)]
 #guard (allowanceSpend 2 100 50).data == #[1, 1, 100] && (allowanceSpend 0 100 50).data == #[0, 0, 100] &&

@@ -4,6 +4,7 @@ import MODELS.Unambiguous
 import SPECS_FOR_HUMANS.«Privacy & Security».MaliciousOrDamagedFiles
 import SPECS_FOR_HUMANS.«Privacy & Security».NoNetworkCameraOrMicrophone
 import SPECS_FOR_HUMANS.«Privacy & Security».OneEntryPerObject
+import SPECS_FOR_HUMANS.«Privacy & Security».OpeningLinks
 import SPECS_FOR_HUMANS.«Privacy & Security».RenderingWorker
 import SPECS_FOR_HUMANS.«Privacy & Security».RepairSwitchedOff
 import SPECS_FOR_HUMANS.«Privacy & Security».ShownLinkAddresses
@@ -11,6 +12,7 @@ import SPECS_FOR_HUMANS.«Privacy & Security».WhichFilesTheAppTouches
 import SPECS_FOR_HUMANS.«Privacy & Security».WindowToolkitCommands
 import MODELS.Lex
 import MODELS.Object
+import MODELS.RoundTrip
 import MODELS.ObjectStream
 import MODELS.Content
 import MODELS.RepairAgree

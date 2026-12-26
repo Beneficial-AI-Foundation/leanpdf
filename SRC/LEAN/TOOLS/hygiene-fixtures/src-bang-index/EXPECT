@@ -1,0 +1,3 @@
+source
+Api.lean:2: forbidden `[i]!` indexing
+Api.lean:3: forbidden `!` call

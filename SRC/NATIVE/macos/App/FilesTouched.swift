@@ -6,9 +6,9 @@
 // panel shows the Lean reference monitor's file log, proven equal to the trace's file operations
 // (Effect.filesTouched_eq_fsOps); AppKit's file I/O is not Lean code, so here the shell records
 // each access itself at the few places it touches files:
-//   * opened   — Document.init(url:) (open panel, drag and drop, Open Recent, the command line,
+//   * opened   — Document.init(handle:url:) (open panel, drag and drop, Open Recent, the command line,
 //                the reopen after a save: every way in goes through it);
-//   * saved    — SaveController.writeAtomic (Save into the opened file, Save As…);
+//   * saved    — SaveController, once writeAtomic has written the file (Save into the opened file, Save As…);
 //   * exported — the same write for Export Annotations… (XFDF);
 //   * imported — SaveController.importXfdf's read of the chosen XFDF file;
 //   * attachment saved — AttachmentsPanel.write (Save attachment as…).

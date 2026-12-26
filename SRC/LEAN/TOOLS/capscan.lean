@@ -49,13 +49,22 @@ own (its `.olean` lies outside `<sysroot>/lib/lean`). This includes modules load
 dependency modules.
 
 Edges are the constants a definition's **value** mentions (types are erased at run time and
-proofs never run), plus the `@[implemented_by]` target, plus `f._unsafe_rec` for an `f` that has
-one. The latter matters: a `partial def f` is an `opaque` whose value is a dummy inhabitant; the
+proofs never run), plus what the compiler puts in their place (task 29.13a): the
+`@[implemented_by]` target, the `@[csimp]` replacement, the Lean function with `@[export sym]` for
+an `@[extern "sym"]`, and `f._unsafe_rec` for an `f` that has one, and back from it to `f` (its
+calls name the twins of the functions it calls). The twin matters: a `partial def f` is an `opaque` whose value is a dummy inhabitant; the
 compiler takes its code from the unsafe definition `f._unsafe_rec`, linked by name only (no
 attribute), so a scan that followed values alone would miss every partial def.
 Compiler-generated auxiliary constants (`_private.*`, `match_*`, `_unsafe_rec`, `_spec*`,
 `_cstage*`, `proof_*`, instances, `_lambda*`) are ordinary constants of the module that
 declares them, so they are attributed to that module (`Environment.getModuleIdxFor?`).
+
+**The compiled code is checked against these edges** (task 29.13a). An `attribute [local csimp]`
+changes the code of the rest of its section and leaves no entry in the `.olean`, so no list of
+attributes is complete. But the `.olean` holds the compiled code (Lean's IR). For every reachable
+project or dependency constant, each project or dependency constant and each capability that its
+compiled code calls must be reachable from it along the edges; one that is not is a violation
+("compiled code calls it"), in any module and for the C API as well.
 
 ## Capability primitives (Decisions §7)
 
@@ -523,8 +532,32 @@ def primitive? (cfg : Config) (env : Environment) (n : Name) (ci : ConstantInfo)
     else if under capabilityPrefixes n && eff then some "§7 name"
     else none
 
-/-- The graph node of a constant: module, value references (+ `implemented_by`), primitive. -/
-def nodeOf (cfg : Config) (env : Environment) (n : Name) (ci : ConstantInfo) : Node :=
+/-- What the compiler puts in the place of a constant and only an attribute elsewhere says
+(task 29.13a). -/
+structure Links where
+  /-- `f` → the `g` of each `@[csimp] theorem : @f = @g`, of every module. Read from the modules'
+  entries: `importModules` without `loadExts` leaves the extension's own state empty. -/
+  csimp : Std.HashMap Name (Array Name) := {}
+  /-- C symbol → the Lean function exported under it. -/
+  exported : Std.HashMap String Name := {}
+
+/-- The links of `env`. -/
+def linksOf (env : Environment) : Links := Id.run do
+  let mut csimp : Std.HashMap Name (Array Name) := {}
+  let mut exported : Std.HashMap String Name := {}
+  for i in [0:env.header.moduleNames.size] do
+    for e in Compiler.CSimp.ext.ext.getModuleEntries env i do
+      let e := match e with
+        | .global e => e
+        | .scoped _ e => e
+      csimp := csimp.insert e.fromDeclName ((csimp.getD e.fromDeclName #[]).push e.toDeclName)
+    for (n, sym) in exportAttr.ext.getModuleEntries env i do
+      exported := exported.insert sym.toString n
+  return { csimp, exported }
+
+/-- The graph node of a constant: module, value references and what the compiler puts in their
+place (module doc, "What is scanned"), primitive. -/
+def nodeOf (cfg : Config) (env : Environment) (l : Links) (n : Name) (ci : ConstantInfo) : Node :=
   let vals : Array Name := match ci with
     | .defnInfo d => d.value.getUsedConstants
     | .opaqueInfo d => d.value.getUsedConstants
@@ -535,7 +568,144 @@ def nodeOf (cfg : Config) (env : Environment) (n : Name) (ci : ConstantInfo) : N
   -- a `partial def f` is an `opaque f` compiled from `f._unsafe_rec` (by name, no attribute)
   let unsafeRec := Name.str n "_unsafe_rec"
   let refs := if env.contains unsafeRec then refs.push unsafeRec else refs
+  let refs := match n with
+    | .str base "_unsafe_rec" => refs.push base
+    | _ => refs
+  let refs := refs ++ l.csimp.getD n #[]
+  let refs := if isExtern env n then
+      match (getExternNameFor env `c n).bind (l.exported[·]?) with
+      | some f => refs.push f
+      | none => refs
+    else refs
   { module := moduleOf env n, refs, prim? := primitive? cfg env n ci }
+
+/-- The graph of everything reachable from `roots` in `env` (only the reachable part is
+materialised). -/
+def graphOf (cfg : Config) (env : Environment) (l : Links) (roots : Array Name) : Graph := Id.run do
+  let mut g : Graph := {}
+  let mut todo := roots
+  let mut i := 0
+  let mut seen : Std.HashSet Name := Std.HashSet.ofArray roots
+  -- each iteration consumes one queued name; each name is queued once
+  while h : i < todo.size do
+    let n := todo[i]
+    i := i + 1
+    let some ci := env.find? n | continue
+    let nd := nodeOf cfg env l n ci
+    g := g.insert n nd
+    for r in nd.refs do
+      unless seen.contains r do
+        seen := seen.insert r
+        todo := todo.push r
+  return g
+
+/-- The functions a compiled function body calls or puts into a closure. -/
+partial def irCalls : IR.FnBody → Array Name
+  | .vdecl _ _ e b =>
+    let here := match e with
+      | .fap f _ => #[f]
+      | .pap f _ => #[f]
+      | _ => #[]
+    here ++ irCalls b
+  | .jdecl _ _ v b => irCalls v ++ irCalls b
+  | .case _ _ _ cs => cs.foldl (fun acc c => acc ++ irCalls c.body) #[]
+  | .set _ _ _ b | .setTag _ _ b | .uset _ _ _ b | .sset _ _ _ _ _ b | .inc _ _ _ _ b
+  | .dec _ _ _ _ b | .del _ b => irCalls b
+  | _ => #[]
+
+/-- What a module in Lean's module format (`module` in its first line) keeps outside its `.olean`: its
+compiled code and its initialisers are in the files `.ir.sig` and `.ir` beside it. -/
+structure Separate where
+  /-- Module → its compiled declarations. -/
+  code : Std.HashMap Name (Array IR.Decl) := {}
+  /-- The functions its `initialize`s run, and those of `@[init]`. -/
+  inits : Array Name := #[]
+
+/-- The entries of one extension in a module file, as the type that extension writes. -/
+private unsafe def entriesAsImpl (α : Type) (es : Array EnvExtensionEntry) : Array α := unsafeCast es
+@[implemented_by entriesAsImpl]
+private opaque entriesAs (α : Type) (es : Array EnvExtensionEntry) : Array α := #[]
+
+/-- Reads the `.ir` files of the project's and the dependencies' modules. A module of that format
+without the file is left out, and `unseenCalls` then reports each of its functions in the graph. -/
+def separateOf (cfg : Config) (env : Environment) : IO Separate := do
+  let mut out : Separate := {}
+  for m in env.header.moduleNames do
+    unless cfg.isProject m || cfg.isDep m do continue
+    let some f ← try pure (some (← findOLean m)) catch _ => pure none | continue
+    let ir := f.withExtension "ir"
+    unless ← ir.pathExists do continue
+    -- `.ir` may point into `.ir.sig`: the two are read together
+    let sig := f.withExtension "ir.sig"
+    let parts ← readModuleDataParts ((if ← sig.pathExists then #[sig] else #[]) ++ #[ir])
+    for (ext, es) in parts.flatMap (·.1.entries) do
+      if ext == IR.declMapExt.name then
+        out := { out with code := out.code.insert m (out.code.getD m #[] ++ entriesAs IR.Decl es) }
+      else if ext == regularInitAttr.ext.name || ext == builtinInitAttr.ext.name then
+        for (n, f) in entriesAs (Name × Name) es do
+          out := { out with inits := (out.inits.push n) ++ (if f.isAnonymous then #[] else #[f]) }
+  return out
+
+/-- **The compiled code against the graph** (module doc). `g` is the graph below `roots`. A
+function the compiler made (`f._lam_0`, `f._at_.g.spec_0`, `f._closed_0`) is no constant: its
+calls count for the constant that calls it. One of the toolchain's stands for the constant it is
+named after. -/
+def unseenCalls (cfg : Config) (env : Environment) (l : Links) (sep : Separate) (roots : Array Name)
+    (g : Graph) :
+    Array Violation := Id.run do
+  let ours (m : Name) : Bool := cfg.isProject m || cfg.isDep m
+  let mut code : Std.HashMap Name (Array Name) := {}
+  let mut out : Array Violation := #[]
+  for h : i in [0:env.header.moduleNames.size] do
+    let m := env.header.moduleNames[i]
+    unless ours m do continue
+    for d in sep.code[m]?.getD (IR.declMapExt.getModuleEntries env i) do
+      match d with
+      | .fdecl f _ _ b _ => code := code.insert f (irCalls b)
+      | .extern f .. =>
+        -- a Lean `module` file keeps its code in an `.ir` file (`separateOf`); without that file the
+        -- check would see nothing
+        if g.contains f && !isExtern env f then
+          out := out.push { const := f, module := m, target := f, why := "its compiled code is neither in the .olean nor in an .ir file" }
+  let mut callsOf : Array (Name × Node × Array Name) := #[]
+  for (n, nd) in g do
+    unless ours nd.module && code.contains n do continue
+    let mut seen : Std.HashSet Name := {n}
+    let mut todo : Array Name := #[n]
+    let mut calls : Array Name := #[]
+    let mut i := 0
+    -- each round takes one queued name; each name is queued once
+    while h : i < todo.size do
+      let f := todo[i]
+      i := i + 1
+      for c in code.getD f #[] do
+        if seen.contains c then continue
+        seen := seen.insert c
+        if env.contains c then calls := calls.push c
+        else
+          -- `f._redArg` and `f._boxed` are `f` itself
+          let base := match c with
+            | .str b "_redArg" | .str b "_boxed" => if b != n && env.contains b then some b else none
+            | _ => none
+          if let some b := base then calls := calls.push b
+          else if code.contains c then todo := todo.push c
+          else
+            let mut b := c
+            while !b.isAnonymous && !env.contains b do b := b.getPrefix
+            calls := calls.push (if b.isAnonymous then c else b)
+    callsOf := callsOf.push (n, nd, calls.filter fun c => c != n && !nd.refs.contains c)
+  -- the same graph, with what only the compiled code calls: which of that is a capability?
+  let all := graphOf cfg env l (callsOf.foldl (fun acc (_, _, cs) => acc ++ cs) roots)
+  let bad := taint cfg all (Std.HashSet.ofArray (all.toArray.map (·.1)))
+  for (n, nd, calls) in callsOf do
+    let calls := calls.filter fun c => ours (moduleOf env c) || bad.contains c || !env.contains c
+    if calls.isEmpty then continue
+    let below := reach all #[n]
+    for c in calls do
+      unless below.contains c do
+        out := out.push { const := n, module := nd.module, target := c
+                          why := "compiled code calls it, the definition does not: a local @[csimp]?" }
+  return out
 
 /-- The extra roots of an environment: `[init]` functions declared in project or dependency
 modules (task 22.6: a dependency's initialisers run at startup too), and constants of those
@@ -582,26 +752,6 @@ def depModules (cfg : Config) (env : Environment) : IO (Std.HashSet Name) := do
     | some f => unless (toString f).startsWith tool do out := out.insert m
     | none => out := out.insert m
   return out
-
-/-- The graph of everything reachable from `roots` in `env` (only the reachable part is
-materialised). -/
-def graphOf (cfg : Config) (env : Environment) (roots : Array Name) : Graph := Id.run do
-  let mut g : Graph := {}
-  let mut todo := roots
-  let mut i := 0
-  let mut seen : Std.HashSet Name := Std.HashSet.ofArray roots
-  -- each iteration consumes one queued name; each name is queued once
-  while h : i < todo.size do
-    let n := todo[i]
-    i := i + 1
-    let some ci := env.find? n | continue
-    let nd := nodeOf cfg env n ci
-    g := g.insert n nd
-    for r in nd.refs do
-      unless seen.contains r do
-        seen := seen.insert r
-        todo := todo.push r
-  return g
 
 /-! ## Synthetic self-test (the pure core on hand-made graphs) -/
 
@@ -824,9 +974,12 @@ def scanExe (cfg : Config) (e : Exe) : IO Result := do
   let env ← importModules #[{ module := e.root }] {} (loadExts := false)
   let cfg := { cfg with deps := ← depModules cfg env }
   -- `@[export]`s are entry points too: C code (e.g. the Tk shim's dispatch) calls them
-  let roots := #[`main] ++ startupRoots cfg env ++ (exportsOf cfg env).map (·.2)
-  let r := check cfg (graphOf cfg env roots) roots
-  return r
+  let sep ← separateOf cfg env
+  let roots := #[`main] ++ startupRoots cfg env ++ sep.inits ++ (exportsOf cfg env).map (·.2)
+  let l := linksOf env
+  let g := graphOf cfg env l roots
+  let r := check cfg g roots
+  return { r with violations := r.violations ++ unseenCalls cfg env l sep roots g }
 
 /-- Print one executable's result. -/
 def report (cfg : Config) (verbose : Bool) (e : Exe) (r : Result) : IO Unit := do
@@ -863,15 +1016,21 @@ def lakefileFfiModules : IO (Except String (List Name)) := do
   return if ms.isEmpty then .error "lakefile.lean: `ffiModules` lists no module" else .ok ms
 
 /-- Scan one C-API library: import its roots into one environment, find its `@[export]`s, and
-compute the capability classes each reaches (plus `[init:NAME]` for the initialisers). -/
-def scanFfi (cfg : Config) (name : String) (mods : List Name) : IO (Array ExportUse) := do
+compute the capability classes each reaches (plus `[init:NAME]` for the initialisers). Second: the
+calls of its compiled code that the graph does not have (`unseenCalls`). -/
+def scanFfi (cfg : Config) (name : String) (mods : List Name) :
+    IO (Array ExportUse × Array Violation) := do
   let env ← importModules (mods.toArray.map ({ module := · })) {} (loadExts := false)
   let cfg := { cfg with deps := ← depModules cfg env }
   let exps := exportsOf cfg env
-  let inits := startupRoots cfg env
-  let g := graphOf cfg env (exps.map (·.2) ++ inits)
+  let sep ← separateOf cfg env
+  let inits := startupRoots cfg env ++ sep.inits
+  let l := linksOf env
+  let roots := exps.map (·.2) ++ inits
+  let g := graphOf cfg env l roots
   let uses := exps.map fun (s, n) => { sym := s, const := n, caps := capsOf cfg g #[n] }
-  return uses.push { sym := s!"[init:{name}]", const := .anonymous, caps := capsOf cfg g inits }
+  return (uses.push { sym := s!"[init:{name}]", const := .anonymous, caps := capsOf cfg g inits },
+    unseenCalls cfg env l sep roots g)
 
 /-- The policy line an export needs now (`--emit-policy`). -/
 def policyLine (u : ExportUse) : String :=
@@ -914,13 +1073,15 @@ def run (args : List String) : IO UInt32 := do
   -- the C-API libraries: every export against its policy line
   let mut uses : Array ExportUse := #[]
   let mut ffiComplete := true
+  let mut unseen : Array Violation := #[]
   for (name, mods) in ffis do
     let missing ← mods.filterM fun m => do return !(← (oleanPath o.oleanDir m).pathExists)
     unless missing.isEmpty do
       IO.println s!"capscan {name}: SKIPPED, {missing} not built (lake build {name})"
       ffiComplete := false
       continue
-    let us ← scanFfi cfg name mods
+    let (us, hidden) ← scanFfi cfg name mods
+    unseen := unseen ++ hidden
     let nCaps := (us.filter (!·.caps.isEmpty)).size
     IO.println s!"capscan {name} ({mods}): {us.size - 1} @[export]s + initialisers, \
       {nCaps} reaching a capability"
@@ -951,6 +1112,8 @@ def run (args : List String) : IO UInt32 := do
       IO.println s!"  [POLICY] {s}: STALE policy line, no such export (remove it)"
     else
       IO.println s!"  [POLICY] {s}: STALE policy class {c}, no longer reached (remove it)"
+  for x in unseen do
+    IO.println s!"  [VIOLATION] {x.module}: {(privateToUserName? x.const).getD x.const} → {x.target} ({x.why})"
   let v := judge cfg rs complete
   for (m, k) in v.listed do
     let task := (cfg.allow.find? (·.1 == m)).map (·.2) |>.getD ""
@@ -959,7 +1122,7 @@ def run (args : List String) : IO UInt32 := do
   let allDone := complete && ffiComplete
   if !allDone then
     IO.println "capscan: incomplete (a target was skipped); stale entries not judged"
-  if v.ok && pv.ok then
+  if v.ok && pv.ok && unseen.isEmpty then
     IO.println s!"capscan: OK ({rs.size} executables, {v.listed.size} allowlisted modules; \
       {ffis.length} C-API libraries, {uses.size} exports+initialisers within {polPath}; {ms} ms)"
     return (if allDone then 0 else 2)
@@ -967,7 +1130,7 @@ def run (args : List String) : IO UInt32 := do
     IO.println s!"capscan: FAILED: {v.unlisted.size} violations outside the allowlist, \
       {v.stale.size} stale allowlist entries; C API: {pv.unlisted.size} exports without a \
       policy line, {pv.excess.size} capabilities beyond the policy, {pv.stale.size} stale \
-      policy entries ({ms} ms)"
+      policy entries, {unseen.size} calls only in compiled code ({ms} ms)"
     return 1
 
 end Capscan

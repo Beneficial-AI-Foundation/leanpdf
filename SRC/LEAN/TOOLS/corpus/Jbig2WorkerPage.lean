@@ -47,7 +47,8 @@ def main (args : List String) : IO Unit := do
       | _ => throw <| IO.userError "unexpected openDoc response"
     if page > pages then throw <| IO.userError s!"page {page} exceeds worker page count {pages}"
     match ← client.request (.render (page - 1) (1 / (denom : Rat)) 0 none) (some 120000) with
-    | .ok (.image w h rgba) =>
+    | .ok (.image w h rgba complete) =>
+      unless complete do throw <| IO.userError "page drawn partly: render work limit reached"
       unless w > 0 && h > 0 && rgba.size == w * h * 4 do
         throw <| IO.userError "invalid worker image dimensions or buffer"
       IO.FS.writeBinFile output rgba

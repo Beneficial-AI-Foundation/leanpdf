@@ -59,18 +59,19 @@ simply looks pre-glass there.
 | Zoom drop-down, view-mode drop-down | `NSMenuToolbarItem`s backed by the same pure models (`ZoomChoice.presets`, `ViewChoice`) |
 | Page field | toolbar `NSTextField`, same label/`(k of N)` rules, Enter/Escape/revert semantics from `Toolbar.pageEntry` |
 | Find bar | `NSSearchToolbarItem` (collapses to an icon), match count + previous/next beside it; same search semantics and highlight-all |
-| Sidebar (Tk frame, 9.r9 panels) | `NSSplitViewController` with a sidebar item — glass/vibrancy material automatic; a segmented control (SF Symbols) switches thumbnails / outline / attachments / layers; `NSCollectionView` thumbnails, `NSOutlineView` outline; ⌃⌘S and the toolbar toggle animate it |
-| Canvas + scroll bars, Tcl-emulated momentum | `NSScrollView`: native momentum, rubber-banding, responsive scrolling, overlay scrollers; **live magnification** during pinch (bitmap scales in the gesture, sharp re-render at gesture end); the content scrolls edge-to-edge under the toolbar with the 26 **scroll-edge effect** |
+| Sidebar (Tk frame, 9.r9 panels) | `NSSplitViewController` with a sidebar item — glass/vibrancy material automatic; a segmented control (SF Symbols) switches thumbnails / outline / attachments / layers; `NSCollectionView` thumbnails, `NSOutlineView` outline; ⌃⌘S and the toolbar toggle animate it. It floats over the page view (macOS 26), and the pages are laid out and scrolled in the area right of it |
+| Canvas + scroll bars, Tcl-emulated momentum | `NSScrollView`: native momentum, rubber-banding, responsive scrolling, overlay scrollers; **live magnification** during pinch (bitmap scales in the gesture, sharp re-render at gesture end); a trackpad gesture scrolls both axes, so also diagonally; the content scrolls edge-to-edge under the toolbar with the 26 **scroll-edge effect** |
 | Blurry-then-sharp swap after zoom | the sharp image **cross-fades** over the scaled one (short `CALayer` transition) — the swap stops being visible |
 | Status line (bottom strip) | no status bar (modern apps have none): page/zoom live in the subtitle; render notes, open-settings notes, errors appear (the "zoom limited to 10 Mpx" note is gone since 16.13: deep zoom is tiled) as a **transient glass pill** overlay (bottom centre, fades out); persistent flags (`repaired`, encryption) as a small titlebar accessory; the full-screen identity line stays as its own overlay (12.5 requires it) |
 | Selection fill `#3874f2` at 35 % | the user's **accent colour** at 35 % over the same `Select.selBands` geometry (falls back to the Tk blue for the default accent); I-beam/hand/crosshair via `NSCursor` from `Toolbar.cursorFor` |
-| Selection bubble (Tk window) | a floating glass bar (`NSGlassEffectView`, `NSVisualEffectView` before 26) with SF Symbol buttons; same contents and rules |
+| Selection bubble (Tk window) | a floating glass bar (`NSGlassEffectView`, `NSVisualEffectView` before 26) with SF Symbol buttons; same rules; after a selection it shows the five highlight colours where Tk has one Highlight button |
 | Highlight pop-over, note popup | `NSPopover` anchored to the button / the mark; the note editor's modes as Tk since Phase 16 (read-only first, Return saves, ⌘Return newline, Escape / ⌘. discard or close; below) |
 | Right-click menu | `NSMenu` context menu, same items |
 | Menubar built from `Menu.lean` | real `NSMenu` menubar **built from the same exported table** (labels, key equivalents, enabled rules); a proper application menu (About LeanPDF, Hide, Quit); File/Edit/View/Go plus the standard Window and Help menus |
 | Dialogs (Tk message boxes, file dialogs) | `NSOpenPanel`/`NSSavePanel` (UTType `pdf`), `NSAlert` as **document-modal sheets** (Save / Don't Save / Cancel, external link, first overwrite) |
 | Dark mode (none in Tk) | full dark-mode support: semantic colours everywhere, dark canvas around the paper-white pages (as Preview), template-rendered symbols |
 | Unbundled binary, generic Dock icon | **`LeanPdf.app` bundle**: Info.plist (name *LeanPDF*, viewer role for `com.adobe.pdf`), `.icns` from `SRC/DOC/branding/`, ad-hoc code signing. The bundle fixes the application-menu name (viewer.md's "task 11.x") and gives Finder/Dock open-with and Dock-drop for free (part of issue #14) |
+| Files dropped on the window (Tk since issue #21) | the window itself is the dragging destination, so the page area, the sidebar, the toolbar and the text boxes all take a PDF; same rules and words as Tk (`FileDrop.swift`). A drag that would open nothing is refused while it is over the window, with the reason in the pill |
 
 Design rules, following Apple's own restraint guidance: glass only on floating controls
 (toolbar, selection bubble, status pill) — never behind content; standard controls
@@ -80,8 +81,7 @@ re-render cross-fade, find-match pulse); first page visible fast (the spike's nu
 
 Explicitly *not* in scope for M11 (natural unlocks later): printing via `NSPrintOperation`
 (the toolbar keeps the disabled placeholder, as Tk), window tabs for multiple PDFs
-(issue #13 — `NSWindow` tabbing makes this cheap later), in-window drag-and-drop
-(issue #14), the inspector views.
+(issue #13 — `NSWindow` tabbing makes this cheap later), the inspector views.
 
 ## 3. Architecture (closes task 11.2)
 
@@ -93,7 +93,8 @@ only widgets and events.** The spike's six open questions, answered:
    marks model with undo/redo, `noteAnchor`, the save plan (C7), the key/menu/enablement
    tables, XFDF) crosses the FFI as **pure functions: state in → state out + display
    data**. The UI event loop, views and gesture recognisers are native. Nothing proven is
-   reimplemented, so the proofs keep applying to the shipped behaviour.
+   reimplemented, with one exception: Swift computes the inverse of `Geom.toScreen` itself, in floating
+   point. The proofs are about the Lean functions, not about the Swift code that calls them.
 2. **Structured data crosses as flat C structs** (glyph cells, link rects, outline rows,
    menu/toolbar tables), caller-owned, freed by one `leanpdf_free_*` per type — the
    simplest shape to import into Swift. No JSON, no opaque accessor forests.
@@ -104,10 +105,10 @@ only widgets and events.** The spike's six open questions, answered:
    the C API v2 wraps `Worker.Session` — the GUI reads the file through the capped read
    (12.1) and hands bytes to a **confined worker** (seatbelt sandbox) with priorities
    (current page, neighbours, thumbnails), cancellation, a deadline kill and respawn.
-   Completion callbacks land on a caller-supplied dispatch queue. The macOS app is
-   sandboxed and stall-free from day one — the spike's in-process render path and its
-   known limitations (single thread, no cancellation, document leak) are retired rather
-   than fixed.
+   Completion callbacks land on a caller-supplied dispatch queue. So page rendering is
+   sandboxed from the start and does not stall the window — the spike's in-process render path
+   and its known limitations (single thread, no cancellation, document leak) are retired rather
+   than fixed. The app's own process is not sandboxed (*Files Touched* below).
 5. **Packaging**: `leanpdf_core.h` + `libleanpdfffi.a` stay the `leanpdf-core` C
    deliverable under `SRC/NATIVE/macos/` for now; promoting them to `include/` + an SwiftPM wrapper is
    deferred until someone outside this repo consumes them. Distribution signing/notarisation
@@ -119,8 +120,46 @@ only widgets and events.** The spike's six open questions, answered:
    test build (`SRC/NATIVE/macos/build/test/`, `-D LEANPDF_TEST_MODES`) that alone carries them, as the
    Tk `viewer` / `viewer-test`; `build.sh` fails if their names appear in the shipped binary.
 
-Save stays in the GUI process (as in Tk since 12.2c): the GUI holds the document bytes, the
-exported `Save` logic plans the incremental update, native panels and file I/O write it.
+Save is asked for, written and confirmed in the GUI process; the update is built and checked in
+document workers (task 29.12a), native panels and file I/O write it. No PDF is parsed, rendered or built
+in the app's process; the reach scan checks the Lean side of the C API, and in CI the linked app
+([safety.md](safety.md) §2.4). XFDF files are parsed there.
+
+**Nothing waits for a worker on the main thread** (task 29.12b). The app has no call that does: the
+blocking `Document(url:)` and `MarksModel(bytes:)` are compiled into the test build only.
+
+* **Opening.** `DocumentWindowController.load` starts `Document.open`
+  (`leanpdf_doc_open_file_async`) and returns. The window keeps the document it shows; after 0.1 s the
+  pill, the subtitle and, in an empty window, the page area say `opening NAME...`. A newer open, a close
+  or a quit gives the open up (`leanpdf_open_cancel`). An open that fails shows the same sheet as
+  before; a stalled one ends with `cannot open: the document took too long (…)`.
+* **Marks during an open.** The question about unsaved marks comes before the open, so a mark made after
+  it would go with the old document unasked. The marks are therefore held: every edit, Save and XFDF
+  answer `opening NAME: please wait until it has finished`. Paging, zoom, search, selecting and copying
+  go on. The store itself refuses (`MarksModel.held`), so no path of the window can be forgotten. When
+  the open fails, the old document and its marks can be edited again.
+* **A question during an open.** While the unsaved-marks question is up (a close, a quit, a third file),
+  a document that arrives waits for the answer, since the answer is about the document shown. Save gives
+  the open up.
+* **Saving.** The workers build and check the update (`leanpdf_marks_save_build_async`); the look at the
+  disk, the write and its read-back run on a serial queue (`SaveController.queue`); the written file
+  is opened in the background and takes over the view as the user has it then. The questions, their order
+  and the texts did not change.
+* **While a save runs** (`SaveController.busy`, from the start of the build until the written file is
+  shown, the Overwrite question included) scrolling, paging, zoom, rotation, view modes and the sidebar
+  go on, as in the Tk viewer (29.10). Edits, undo, selecting, copying, search, another save, XFDF,
+  Open, Close and Quit answer `saving to FILE: please wait until it has finished`. The one difference
+  from Tk: a file dragged over the window gets that answer at once and shows no copy badge, where Tk
+  takes the drop and lets the file go; AppKit asks the window before the drop, Tk does not. A stroke or a
+  move still going on when the save starts ends there and is saved.
+* **XFDF** export and import run on the same queue, with `exporting to FILE` and `importing FILE` as the
+  reason to wait. The C API reads and writes XFDF from a snapshot of the store, so drawing does not wait
+  for the store's lock.
+* **The preview** of edited saved marks still needs a second worker, since a worker serves one sequence
+  of bytes; it is given the preview's bytes only, in the background, and not at all when a newer edit has
+  superseded it.
+* **Letting go of a document** may wait up to 2 s for its worker's end; it happens on its own queue
+  (`Core.releases`).
 
 **Files Touched** (task 17.8, Plan.md §6 "Phase 17 — Capability theorems"; ledger Decisions
 17.1 §9). Since the Swift shell does the file I/O, the list of files the app touched is kept by
@@ -170,7 +209,9 @@ Status of 11.3 (2026-11-24; details in [SRC/NATIVE/macos/README.md](../NATIVE/ma
 
 Deviations already decided (each as the Tk viewer does, unless noted):
 
-* External links are never opened: the sheet offers Copy Address / Cancel (as Tk).
+* External links open in the browser only after a confirmation: the sheet shows the exact address
+  and offers Open in Browser (`http` and `https` only) / Copy Address / Cancel, with Cancel the
+  default (as Tk). An address whose text macOS would change is not opened (Tk opens it).
 * A drag selects on the page where it started (as Tk).
 * Find reports counts per page ("hit k/c on page p", as Tk).
 * The attachment size probe decodes under the viewer's limits, not Tk's 16 MB probe cap
@@ -184,7 +225,7 @@ The human's decisions after the manual check (task 11.6a):
 * The Lean tests do not run on the `macos` CI job (the Linux job runs them; the macOS job builds
   the native app and runs its C, self-test and smoke checks).
 * The attachment size probe gap (above) is accepted.
-* External links offer Copy Address only (never opened), as above.
+* External links offered Copy Address only at the time; now they can also be opened, as above.
 * ⌘X / ⌘V work on marks: Cut removes the selected mark (highlight, note, free text, drawing; a
   highlight's comment with it) in one undo step and keeps it on an app-internal mark clipboard,
   its text (or the highlighted text) going on the pasteboard as plain text; Paste re-creates it
@@ -210,8 +251,10 @@ distance; immediate with "Reduce motion").
 Phase 16 (notes UX, issue #32; task 16.5, Decisions 16.1 and 16.4/16.5), the same behaviour as
 the Tk viewer through the C API:
 
-* **The icon**: the rounded sticky note of 16.1(b), 14 × 14 page units (a rounded square in the
-  note's colour, the upper-right corner folded, outlined `#3b3b44`, two text lines). `NoteIcon`
+* **The icon**: the rounded sticky note of 16.1(b), a rounded square in the note's colour, the
+  upper-right corner folded, outlined `#3b3b44`, with two text lines. It is 14 × 14 page units for
+  a point note; for a note on text it sits at the end of the text, with a side of 8 to 14 units
+  (D-006 in `SRC/DOC/deviations-from-spec.md`). `NoteIcon`
   draws it from the path texts of `leanpdf_marks_note_glyph` (`Core.Write.Annots.noteGlyph`, the
   one geometry of the saved appearance and the Tk icon), scaled with the zoom.
 * **The drag**: a press on a note's icon box seals the history; past

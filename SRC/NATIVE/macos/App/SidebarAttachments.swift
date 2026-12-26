@@ -1,8 +1,8 @@
 // SidebarAttachments.swift — the attachments panel (task 11.3d2; the Tk viewer's 9.r10 panel).
 // Plan.md §6 Phase 11 and §1 (embedded files are never executed); SRC/DOC/viewer.md "Attachments
-// panel". The list comes from the in-process parse (leanpdf_doc_attachments: listing decodes
-// nothing): name, the size known without decoding (Attach.sizeColumn) and a tooltip with the
-// description, type, dates, page and problem (Attach.tooltip). Save attachment as… (double-click,
+// panel". The list comes from the facts the document worker read at open (leanpdf_doc_attachments:
+// listing decodes nothing): name, the size known without decoding (Attach.sizeColumn) and a tooltip
+// with the description, type, dates, page and problem (Attach.tooltip). Save attachment as… (double-click,
 // Return, or the context menu) decodes the file first (leanpdf_doc_attachment_bytes; an error is
 // reported and no panel opens), then asks with an NSSavePanel starting in the opened file's folder
 // with the sanitized name (Attachments.fileNameOf), refuses what Attach.targetProblem refuses (a
@@ -320,8 +320,13 @@ final class AttachmentsPanel: NSView, NSTableViewDataSource, NSTableViewDelegate
         }
     }
 
-    /// Save attachment as…: decodes first, then asks where (a sheet on the window).
+    /// Whether nothing can be saved now, because the document is being saved (the window says so).
+    var refuses: () -> Bool = { false }
+
+    /// Save attachment as…: decodes first, then asks where (a sheet on the window). Refused during a
+    /// save of the document (task 29.12b): the reopen after it would drop the request.
     func saveInteractive(_ i: Int) {
+        if refuses() { return }
         decode(i) { [weak self] data, error in
             guard let self, let data, let doc = self.document, self.rows.indices.contains(i) else {
                 if let error { self?.onStatus?(error) }

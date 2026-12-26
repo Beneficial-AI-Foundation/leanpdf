@@ -16,11 +16,42 @@ extension SelfTest {
                          charactersIgnoringModifiers: chars, isARepeat: false, keyCode: 0)
     }
 
-    /// A precise (pixel) scroll-wheel event of `dy` points (negative: down).
-    private static func wheelEvent(dy: Int32) -> NSEvent? {
-        guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                               wheel1: dy, wheel2: 0, wheel3: 0) else { return nil }
+    /// A precise (pixel) scroll-wheel event of `dy` points (negative: down) and `dx` points
+    /// (negative: right).
+    private static func wheelEvent(dy: Int32, dx: Int32 = 0) -> NSEvent? {
+        guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                               wheel1: dy, wheel2: dx, wheel3: 0) else { return nil }
         return NSEvent(cgEvent: cg)
+    }
+
+    /// Diagonal scrolling (D28 (6), task 28.11). In the page scroll mode one wheel event with
+    /// both deltas moves both axes of a page larger than the area; sideways it leaves a page that
+    /// fits the width where it is, centred. The continuous modes scroll through NSScrollView,
+    /// which needs a window on screen: here only that it does not lock the axis.
+    private static func diagonalWheel(_ pv: PageViewController) {
+        let locked = pv.scrollView.usesPredominantAxisScrolling
+        check(!locked, "the scroll view locks a gesture to its main axis")
+        let clip = pv.clipView
+        pv.setModes(ViewModes(scroll: LEANPDF_SCROLL_PAGE.rawValue, spread: LEANPDF_SPREAD_NONE.rawValue))
+        for (pct, wide) in [(UInt32(400), true), (UInt32(50), false)] {
+            pv.setZoom(ZoomModel.percent(pct))
+            pv.show(page: 0, .top)
+            clip.scroll(to: clip.scrollEnds.low)
+            let from = clip.bounds.origin
+            guard let e = wheelEvent(dy: wide ? -30 : 0, dx: -20) else {
+                say("page mode: no CGEvent scroll events here; diagonal wheel check skipped")
+                break
+            }
+            pv.scrollView.scrollWheel(with: e)
+            let dx = clip.bounds.origin.x - from.x, dy = clip.bounds.origin.y - from.y
+            let page = pv.canvas.currentPage + 1
+            let want = wide ? CGPoint(x: 20, y: 30) : .zero
+            check(abs(dx - want.x) <= 1 && abs(dy - want.y) <= 1 && page == 1,
+                  "page mode, \(pct) %: a wheel event moved the page by \(dx), \(dy), expected \(want.x), \(want.y), page \(page)")
+            say("page mode, \(pct) %: one wheel event moved the page by \(dx) x \(dy) pt")
+        }
+        pv.setModes(.start)
+        pv.show(page: 0, .top)
     }
 
     /// A five-page PDF (612 x 792 pt) whose catalog adds `cat` (the Tk smoke case 1s's
@@ -191,6 +222,8 @@ extension SelfTest {
                 check(pv.canvas.currentPage == before || pv.canvas.modes.continuous, "continuous wheel")
             }
         }
+
+        diagonalWheel(pv)
 
         // 4. Page field (Toolbar.pageEntry) and 5. history (Links.History).
         pv.setZoom(ZoomModel.auto)

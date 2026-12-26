@@ -8,16 +8,29 @@
  * Headless: no window, no AppKit. Every callback runs on a private serial dispatch queue and
  * signals a semaphore the main thread waits on (with a timeout, so a lost callback fails the
  * test instead of hanging it). Exit status 0 iff every check passed.
+ *
+ * Opening through the worker (task 29.12a): test_stalled_open (a worker that stalls in the open or in
+ * the facts, and one that never reads), test_async_open (the asynchronous open, B while A stalls, an
+ * open given up), test_attachment (its bytes from the worker).
  */
+#include "../../c/leanpdf_assert.h" /* before lean.h */
 #include "../leanpdf_core.h"
 
 #include <dispatch/dispatch.h>
+#include <lean/lean.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+/* The in-process render (LeanPdf/Shell/Ffi/V2.lean, testRender): only this test refers to it. */
+extern lean_object *leanpdf_lean_doc_test_render(lean_object *d, size_t i, size_t num, size_t den,
+                                                 uint8_t rot);
+extern lean_object *leanpdf_lean_error_text(lean_object *e);
+extern lean_object *leanpdf_internal_doc_handle(const leanpdf_document *doc); /* leanpdf_core.c */
 
 static int checks = 0, failures = 0;
 
@@ -107,7 +120,44 @@ static leanpdf_document *open_golden(const char *rel, const leanpdf_open_options
     return d;
 }
 
-/* Renders `page` of `d` through the worker and in process (leanpdf_test_render_sync, the same
+/* Renders `page` IN THIS PROCESS (it parses the document for that), with the call the worker answers
+   leanpdf_doc_render with (same zoom, extra rotation, default layers state, substitute fonts).
+   An image to free with leanpdf_free_image, or NULL with `*error` set. */
+static leanpdf_image *test_render_sync(leanpdf_document *d, size_t page, uint32_t num, uint32_t den,
+                                       unsigned rot, char **error) {
+    lean_object *h = leanpdf_internal_doc_handle(d);
+    lean_inc(h);
+    lean_object *r = leanpdf_lean_doc_test_render(h, page, num, den, (uint8_t)rot);
+    if (!lean_io_result_is_ok(r)) {
+        lean_object *e = lean_io_result_get_error(r);
+        lean_inc(e);
+        lean_object *s = leanpdf_lean_error_text(e);
+        *error = strdup(lean_string_cstr(s));
+        lean_dec(s);
+        lean_dec(r);
+        return NULL;
+    }
+    lean_object *a = lean_io_result_get_value(r);
+    uint64_t v[3] = {0}; /* width, height, drawn partly; little-endian, as this machine */
+    size_t n = lean_sarray_size(a);
+    leanpdf_image *img = NULL;
+    if (n >= sizeof v) {
+        memcpy(v, lean_sarray_cptr(a), sizeof v);
+        n -= sizeof v;
+        if (n == 4 * v[0] * v[1] && (img = calloc(1, sizeof *img)) && (img->rgba = malloc(n ? n : 1))) {
+            memcpy(img->rgba, lean_sarray_cptr(a) + sizeof v, n);
+            img->width = v[0];
+            img->height = v[1];
+            img->stride = 4 * v[0];
+            img->partial = v[2] != 0;
+        }
+    }
+    lean_dec(r);
+    if (!img) *error = strdup("malformed image");
+    return img;
+}
+
+/* Renders `page` of `d` through the worker and in process (test_render_sync, the same
    renderer call) and checks the two images are equal byte for byte. */
 static void check_render_equal(leanpdf_document *d, const char *name, size_t page, uint32_t num,
                                uint32_t den, unsigned rot) {
@@ -120,12 +170,14 @@ static void check_render_equal(leanpdf_document *d, const char *name, size_t pag
     CHECK(r.status == LEANPDF_STATUS_OK && r.id == id, "%s p%zu render status %d (%s)", name, page,
           r.status, r.error);
     char *err = NULL;
-    leanpdf_image *b = leanpdf_test_render_sync(d, page, num, den, rot, &err);
+    leanpdf_image *b = test_render_sync(d, page, num, den, rot, &err);
     CHECK(b != NULL, "%s p%zu in-process render: %s", name, page, err ? err : "");
     leanpdf_image *a = r.result;
     if (a && b) {
         CHECK(a->width == b->width && a->height == b->height && a->stride == b->stride,
               "%s p%zu sizes %zux%zu vs %zux%zu", name, page, a->width, a->height, b->width, b->height);
+        CHECK(a->partial == b->partial, "%s p%zu drawn partly: %d vs %d", name, page, a->partial,
+              b->partial);
         CHECK(a->width == b->width && a->height == b->height &&
                   memcmp(a->rgba, b->rgba, 4 * a->width * a->height) == 0,
               "%s p%zu rot %u: worker render equals the in-process render byte for byte", name, page, rot);
@@ -153,7 +205,7 @@ static void test_render_equal(void) {
 
     /* The test render's own error path. */
     char *err = NULL;
-    CHECK(leanpdf_test_render_sync(d, 9999, 1, 1, 0, &err) == NULL && err != NULL,
+    CHECK(test_render_sync(d, 9999, 1, 1, 0, &err) == NULL && err != NULL,
           "in-process render of a bad page -> error");
     free(err);
 
@@ -299,6 +351,82 @@ static void test_region(void) {
 static int rat_is(leanpdf_rat q, int64_t num, int64_t den) { return q.num == num && q.den == den; }
 
 static double rat_d(leanpdf_rat q) { return (double)q.num / (double)q.den; }
+
+/* A PDF of two 612 x 792 pages: page 0 fills the page `fills` times and then draws a red square in
+   the lower left corner, page 1 draws the square alone. */
+static uint8_t *many_fills(int fills, size_t *len) {
+    static const char fill[] = "0 0 612 792 re f\n";
+    static const char square[] = "1 0 0 rg 20 20 60 60 re f\n";
+    size_t c0 = (size_t)fills * (sizeof fill - 1) + sizeof square - 1, c1 = sizeof square - 1;
+    size_t cap = c0 + c1 + 4096, n = 0, at[7] = {0};
+    char *b = malloc(cap);
+    if (!b) return NULL;
+#define PUT(...) n += (size_t)snprintf(b + n, cap - n, __VA_ARGS__)
+    PUT("%%PDF-1.4\n");
+    at[1] = n; PUT("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    at[2] = n; PUT("2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n");
+    for (int i = 0; i < 2; i++) {
+        at[3 + i] = n;
+        PUT("%d 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> "
+            "/Contents %d 0 R >>\nendobj\n", 3 + i, 5 + i);
+    }
+    at[5] = n; PUT("5 0 obj\n<< /Length %zu >>\nstream\n0.8 0.9 1 rg\n", c0 + 13);
+    for (int i = 0; i < fills; i++) { memcpy(b + n, fill, sizeof fill - 1); n += sizeof fill - 1; }
+    PUT("%sendstream\nendobj\n", square);
+    at[6] = n; PUT("6 0 obj\n<< /Length %zu >>\nstream\n%sendstream\nendobj\n", c1, square);
+    size_t xref = n;
+    PUT("xref\n0 7\n0000000000 65535 f \n");
+    for (int i = 1; i < 7; i++) PUT("%010zu 00000 n \n", at[i]);
+    PUT("trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n%zu\n%%%%EOF\n", xref);
+#undef PUT
+    *len = n;
+    return (uint8_t *)b;
+}
+
+/* Whether pixel (x, y) of `t` is pure red. */
+static int is_red(const leanpdf_image *t, size_t x, size_t y) {
+    const uint8_t *p = t->rgba + y * t->stride + 4 * x;
+    return p[0] == 255 && p[1] == 0 && p[2] == 0;
+}
+
+/* ---- task 29.6: a page or window whose render work limit is reached is delivered as an image
+   marked `partial`; a complete one is not marked ---- */
+static void test_partial(void) {
+    size_t len = 0;
+    uint8_t *b = many_fills(1400, &len);
+    char *err = NULL;
+    leanpdf_document *d = b ? leanpdf_doc_open_bytes(b, len, NULL, &err) : NULL;
+    CHECK(d != NULL, "open the many-fills PDF: %s", err ? err : "");
+    free(err);
+    free(b);
+    if (!d) return;
+    leanpdf_image *page = render_whole(d, 0, 1, 1, 0), *light = render_whole(d, 1, 1, 1, 0);
+    CHECK(page != NULL && page->partial && page->width == 612 && page->height == 792,
+          "a stopped page is an image marked partial");
+    CHECK(page != NULL && !is_red(page, 50, 742), "the stopped page lacks what came last");
+    CHECK(light != NULL && !light->partial && is_red(light, 50, 742), "a complete page is not marked");
+    /* The windows with the lower left corner: the red square is drawn last on both pages. */
+    reply r;
+    leanpdf_image *t = region(d, 0, 1, 1, 0, 0, 280, 512, 512, LEANPDF_PRIO_CURRENT, &r);
+    CHECK(t != NULL && t->partial && t->width == 512 && t->height == 512,
+          "a stopped window is an image marked partial (status %d, %s)", r.status, r.error);
+    CHECK(t != NULL && !is_red(t, 50, 462), "the stopped window lacks what came last");
+    leanpdf_image *small = region(d, 0, 1, 1, 0, 0, 720, 72, 72, LEANPDF_PRIO_CURRENT, &r);
+    CHECK(small != NULL && !small->partial && is_red(small, 50, 22),
+          "a small window of the same page is complete (status %d, %s)", r.status, r.error);
+    leanpdf_image *lt = region(d, 1, 1, 1, 0, 0, 280, 512, 512, LEANPDF_PRIO_CURRENT, &r);
+    CHECK(lt != NULL && !lt->partial && is_red(lt, 50, 462),
+          "a complete window is not marked (status %d, %s)", r.status, r.error);
+    check_render_equal(d, "many fills", 0, 1, 1, 0);
+    printf("partial: page %d, window %d, small window %d, light page %d\n", page ? page->partial : -1,
+           t ? t->partial : -1, small ? small->partial : -1, light ? light->partial : -1);
+    leanpdf_free_image(page);
+    leanpdf_free_image(light);
+    leanpdf_free_image(t);
+    leanpdf_free_image(small);
+    leanpdf_free_image(lt);
+    leanpdf_doc_release(d);
+}
 
 static void test_geom(void) {
     leanpdf_document *d = open_golden("pages/tree.pdf", NULL);
@@ -564,6 +692,165 @@ static void test_open_settings(void) {
               "bad /PageLayout noted (%s)", os.note_count ? os.notes[0] : "-");
         leanpdf_free_open_settings(&os);
     }
+}
+
+/* ---- task 29.12a: an attachment's bytes come from the worker ---- */
+static void test_attachment(void) {
+    size_t len = 0;
+    uint8_t *b = settings_pdf("/Names << /EmbeddedFiles << /Names [(a) << /Type /Filespec /F (a.txt) "
+                              "/EF << /F 7 0 R >> >>] >> >>", "unused", &len);
+    char *err = NULL;
+    leanpdf_document *d = b ? leanpdf_doc_open_bytes(b, len, NULL, &err) : NULL;
+    CHECK(d != NULL, "open the attachment fixture: %s", err ? err : "");
+    CHECK(leanpdf_doc_byte_count(d) == len && leanpdf_doc_byte_count(NULL) == 0, "byte count");
+    leanpdf_bytes *same = leanpdf_doc_bytes(d);
+    CHECK(same && same->len == len && memcmp(same->data, b, len) == 0, "the document's bytes");
+    leanpdf_free_bytes(same);
+    free(err);
+    free(b);
+    if (!d) return;
+    reply r;
+    reply_init(&r);
+    leanpdf_doc_attachments(d, q, on_atts, &r);
+    CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_OK, "attachments (%s)", r.error);
+    leanpdf_attachment_list *al = r.result;
+    CHECK(al && al->count == 1 && strcmp(al->items[0].file_name, "a.txt") == 0, "one attachment, a.txt");
+    leanpdf_free_attachments(al);
+    reply_init(&r);
+    leanpdf_doc_attachment_bytes(d, 0, q, on_bytes, &r);
+    CHECK(wait_for(&r, 30000) == 0 && r.status == LEANPDF_STATUS_OK, "attachment bytes (%s)", r.error);
+    leanpdf_bytes *x = r.result;
+    static const char want[] = "0.3 g 72 72 160 200 re f"; /* object 7 of settings_pdf */
+    CHECK(x && x->len == sizeof want - 1 && memcmp(x->data, want, x->len) == 0,
+          "the attachment's bytes: %.*s", x ? (int)x->len : 0, x ? (const char *)x->data : "");
+    leanpdf_free_bytes(x);
+    leanpdf_doc_release(d);
+}
+
+/* ---- task 29.12a: opening through the worker ---- */
+static void on_open(void *c, leanpdf_request_id i, leanpdf_status s, const char *e, leanpdf_document *x) { got(c, i, s, e, x); }
+
+static const char too_long[] =
+    "cannot open: the document took too long (no answer within 1 s; its worker was stopped)";
+
+/* A worker that stalls in the open or in the facts fails the open at the deadline; so does one that
+   never reads what it is sent (the bytes are more than a pipe holds). */
+static void test_stalled_open(void) {
+    char *p = path_of("text/latin.pdf");
+    const char *kinds[] = { "openDoc", "docFacts" };
+    for (size_t k = 0; k < 2; k++) {
+        leanpdf_open_options o = { .deadline_ms = 1000, .test_stall_ms = 8000, .test_stall_on = kinds[k] };
+        char *err = NULL;
+        double t0 = now_ms();
+        leanpdf_document *d = leanpdf_doc_open_file(p, &o, &err);
+        double dt = now_ms() - t0;
+        CHECK(d == NULL && err && strcmp(err, too_long) == 0, "open stalled in %s -> \"%s\"", kinds[k],
+              err ? err : "(none)");
+        /* The deadline is counted on a clock of whole milliseconds, so it can pass up to 1 ms early on
+           this one, which has nanoseconds (failed once at just under 1000). */
+        CHECK(dt > 1000 - 1 && dt < 5000, "the open stalled in %s ended at the deadline (%.0f ms)", kinds[k], dt);
+        printf("stalled open (%s): %.0f ms: \"%s\"\n", kinds[k], dt, err ? err : "");
+        leanpdf_doc_release(d);
+        free(err);
+    }
+    free(p);
+
+    char dir[] = "/tmp/leanpdf-core-test.XXXXXX", deaf[64];
+    if (!mkdtemp(dir)) { CHECK(0, "mkdtemp"); return; }
+    snprintf(deaf, sizeof deaf, "%s/worker", dir);
+    FILE *f = fopen(deaf, "w");
+    if (f) { fputs("#!/bin/sh\nexec sleep 30\n", f); fclose(f); }
+    CHECK(f && chmod(deaf, 0700) == 0, "write the worker that does not read");
+    leanpdf_open_options o = { .worker_path = deaf, .deadline_ms = 1000 };
+    size_t len = 4 << 20;
+    uint8_t *b = calloc(1, len);
+    char *err = NULL;
+    double t0 = now_ms();
+    leanpdf_document *d = b ? leanpdf_doc_open_bytes(b, len, &o, &err) : NULL;
+    double dt = now_ms() - t0;
+    CHECK(d == NULL && err && strcmp(err, too_long) == 0, "a worker that does not read -> \"%s\"",
+          err ? err : "(none)");
+    CHECK(dt < 5000, "a worker that does not read is stopped at the deadline (%.0f ms)", dt);
+    printf("worker that does not read: %.0f ms\n", dt);
+    leanpdf_doc_release(d);
+    free(err);
+    free(b);
+    unlink(deaf);
+    rmdir(dir);
+}
+
+static void test_async_open(void) {
+    char *p = path_of("text/latin.pdf"), *p2 = path_of("pages/tree.pdf");
+    reply a, b;
+    reply_init(&a);
+    /* A good file. */
+    leanpdf_request_id id = leanpdf_doc_open_file_async(p, NULL, q, on_open, &a);
+    CHECK(id > 0 && wait_for(&a, 30000) == 0 && a.id == id && a.status == LEANPDF_STATUS_OK && a.result &&
+              leanpdf_doc_page_count(a.result) == 1,
+          "async open of latin.pdf (%s)", a.error);
+    leanpdf_open_cancel(id); /* after the callback: nothing happens */
+    check_render_equal(a.result, "latin.pdf opened asynchronously", 0, 1, 1, 0);
+    leanpdf_doc_release(a.result);
+    /* Files that do not open. */
+    reply_init(&a);
+    leanpdf_doc_open_file_async("/nonexistent/x.pdf", NULL, q, on_open, &a);
+    CHECK(wait_for(&a, 30000) == 0 && a.status == LEANPDF_STATUS_ERROR && a.error[0] && !a.result,
+          "async open of a missing file (%s)", a.error);
+    CHECK(leanpdf_doc_open_file_async(NULL, NULL, q, on_open, &a) == 0 &&
+              leanpdf_doc_open_file_async(p, NULL, q, NULL, &a) == 0,
+          "async open without a path or a callback -> 0");
+
+    /* A stalled open ends at the deadline; the call itself returns at once. */
+    leanpdf_open_options stall = { .deadline_ms = 1000, .test_stall_ms = 8000, .test_stall_on = "docFacts" };
+    reply_init(&a);
+    double t0 = now_ms();
+    leanpdf_doc_open_file_async(p, &stall, q, on_open, &a);
+    double dt = now_ms() - t0;
+    CHECK(dt < 200, "the asynchronous open returned at once (%.0f ms)", dt);
+    CHECK(wait_for(&a, 30000) == 0 && a.status == LEANPDF_STATUS_ERROR && strcmp(a.error, too_long) == 0,
+          "async stalled open -> \"%s\"", a.error);
+
+    /* B opens while A stalls (A has the default deadline); then A is given up. */
+    const char *kinds[] = { "openDoc", "docFacts" };
+    for (size_t k = 0; k < 2; k++) {
+        leanpdf_open_options slow = { .test_stall_ms = 15000, .test_stall_on = kinds[k] };
+        reply_init(&a);
+        reply_init(&b);
+        leanpdf_request_id ia = leanpdf_doc_open_file_async(p, &slow, q, on_open, &a);
+        usleep(700 * 1000);
+        t0 = now_ms();
+        leanpdf_doc_open_file_async(p2, NULL, q, on_open, &b);
+        CHECK(wait_for(&b, 30000) == 0 && b.status == LEANPDF_STATUS_OK && b.result &&
+                  leanpdf_doc_page_count(b.result) == 4,
+              "B opens while A stalls in %s (%s)", kinds[k], b.error);
+        double tb = now_ms() - t0;
+        CHECK(tb < 5000, "B did not wait for A (%.0f ms)", tb);
+        CHECK(dispatch_semaphore_wait(a.done, DISPATCH_TIME_NOW) != 0, "A still stalls in %s", kinds[k]);
+        t0 = now_ms();
+        leanpdf_open_cancel(ia);
+        double tc = now_ms() - t0;
+        CHECK(tc < 200, "giving A up does not wait (%.0f ms)", tc);
+        CHECK(wait_for(&a, 5000) == 0 && a.status == LEANPDF_STATUS_CANCELLED && !a.result && a.calls == 1,
+              "A given up in %s -> CANCELLED (%d %s)", kinds[k], a.status, a.error);
+        printf("B while A stalls in %s: %.0f ms; A dropped after %.0f ms\n", kinds[k], tb, now_ms() - t0);
+        leanpdf_doc_release(b.result);
+    }
+
+    /* Given up when the document is there but its callback has not run: no document comes. */
+    dispatch_queue_t held = dispatch_queue_create("org.leanpdf.core-test.held", DISPATCH_QUEUE_SERIAL);
+    dispatch_suspend(held);
+    reply_init(&a);
+    id = leanpdf_doc_open_file_async(p, NULL, held, on_open, &a);
+    usleep(1500 * 1000);
+    leanpdf_open_cancel(id);
+    dispatch_resume(held);
+    CHECK(wait_for(&a, 30000) == 0 && a.status == LEANPDF_STATUS_CANCELLED && !a.result,
+          "an open given up before its callback -> CANCELLED (%d)", a.status);
+    leanpdf_open_cancel(0);
+    leanpdf_open_cancel(999999);
+    dispatch_release(held);
+    free(p);
+    free(p2);
 }
 
 /* ---- cancel a queued request and one in flight ---- */
@@ -884,10 +1171,14 @@ int main(int argc, char **argv) {
     double t0 = now_ms();
     test_render_equal();
     test_region();
+    test_partial();
     test_geom();
     test_text();
     test_nav();
     test_open_settings();
+    test_attachment();
+    test_stalled_open();
+    test_async_open();
     test_cancel();
     test_release_pending();
     test_deadline();

@@ -34,7 +34,9 @@ enum KeyEquivalents {
         return String(Character(scalar))
     }
 
-    /// The character AppKit matches for a keysym.
+    /// The character AppKit matches for a keysym as a menu item's key equivalent. The ⌫ key is
+    /// U+0008 there (NSBackspaceCharacter, as NSMenuItem.keyEquivalent asks for), but its key
+    /// events carry another character: `typed`.
     static func character(for keysym: String) -> String? {
         switch keysym {
         case "": return nil
@@ -68,6 +70,19 @@ enum KeyEquivalents {
             // Letters and digits: AppKit wants the unshifted character; Shift is in the mask.
             if keysym.count == 1 { return keysym.lowercased() }
             return nil
+        }
+    }
+
+    /// The characters of the key events (`charactersIgnoringModifiers`) that a keysym stands for
+    /// in the page view. "Delete" is both delete keys of a Mac (Decision D28 (2)): ⌫, key code 51,
+    /// sends U+007F (NSDeleteCharacter); forward delete (fn+⌫, ⌦), key code 117, sends U+F728
+    /// (NSDeleteFunctionKey). Never used for a menu key equivalent: text fields keep both keys.
+    static func typed(for keysym: String) -> [String] {
+        let backspace = "\u{7f}"
+        switch keysym {
+        case "Delete": return [backspace, function(NSDeleteFunctionKey)]
+        case "BackSpace": return [backspace]
+        default: return character(for: keysym).map { [$0] } ?? []
         }
     }
 }

@@ -13,7 +13,7 @@ without parsing the file a second time, since the inspector's `LeanPdf.parseWith
 `Open.Session.open`), so the walk's object-stream and `/Length` decodes are charged to the
 same budget as the open; with enough budget left the document is `Core.Doc.ofOpen`'s
 (`Core.Doc.ofSession_eq`). Not charged: the navigation walks of `Core.Doc.Nav` (page labels,
-links, outline), which fetch with the unbudgeted `OpenDoc.getObject` (each fetch bounded by
+links, outline), which fetch with the unbudgeted `Doc.getObjectV` (each fetch bounded by
 `Open.getObject_work`).
 
 ## `pages`
@@ -22,7 +22,8 @@ A header (page count, root `/Count` and whether it disagrees, dangling `/Kids` s
 page-label warnings), then one line per page: index, object reference, MediaBox, CropBox
 (after clipping to the MediaBox: `Core.Doc.cropOf`), whether the MediaBox was defaulted to US
 Letter, rotation, page label (`Core.Doc.Nav.pageLabels`, one number-tree walk for all pages)
-and the number of link annotations (`Core.Doc.Nav.pageLinks`).
+and the number of link annotations (`Core.Doc.Nav.pageLinkCount`, which is the length of
+`Core.Doc.Nav.pageLinks`: `rows_eq_spec`).
 
 `--json`: one object per page
 `{"index","num","gen","mediaBox":[llx,lly,urx,ury],"cropBox":[...],"mediaBoxDefaulted",
@@ -102,14 +103,39 @@ structure PageRow where
   /-- Number of link annotations. -/
   links : Nat
 
-/-- The page rows of a document. -/
-def rows (doc : Doc) (limits : Limits) : List PageRow :=
+/-- The page rows of a document, by definition: a page's number of links is the length of
+`pageLinks`, which also resolves where each link leads (`rows_eq_spec`). -/
+def rowsSpec (doc : Doc) (limits : Limits) : List PageRow :=
   let labels := (pageLabels doc limits).toArray
   (List.range doc.pages.size).filterMap fun i =>
     if h : i < doc.pages.size then
       some { index := i, page := doc.pages[i], label := labels[i]?.getD [],
              links := (pageLinks doc limits ⟨i, h⟩).length }
     else none
+
+/-- `rows` on a document as given (without a call window). -/
+def rowsW (doc : Doc) (limits : Limits) : List PageRow :=
+  let labels := (pageLabels doc limits).toArray
+  (List.range doc.pages.size).filterMap fun i =>
+    if h : i < doc.pages.size then
+      some { index := i, page := doc.pages[i], label := labels[i]?.getD [],
+             links := pageLinkCount doc limits ⟨i, h⟩ }
+    else none
+
+/-- The page rows of a document. Task 29.30: the links are counted without looking their
+destinations up (8,192 pages with one link each to a name of a flat name tree took 53 s), and all
+pages share one object-stream call window (`Doc.withWindow`). Equal to `rowsSpec`
+(`rows_eq_spec`). -/
+def rows (doc : Doc) (limits : Limits) : List PageRow :=
+  rowsW doc.withWindow limits
+
+/-- **Counting without the targets, and the shared window, change nothing**: `rows` is `rowsSpec`,
+for every document and limits. -/
+theorem rows_eq_spec (doc : Doc) (limits : Limits) : rows doc limits = rowsSpec doc limits := by
+  unfold rows
+  rw [Doc.withWindow_eq]
+  unfold rowsW rowsSpec
+  simp only [pageLinkCount_eq]
 
 /-- One text line per page. -/
 def rowText (r : PageRow) : String :=

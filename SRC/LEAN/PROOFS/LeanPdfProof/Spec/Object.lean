@@ -489,8 +489,8 @@ private def err? (F : Nat) (ts : List Token) : Option Err :=
 #guard ok? 0 [.int (-5), kw "R"] == some (.int (-5), [kw "R"])
 -- G2: scalars
 #guard ok? 0 [.real ⟨15, 1⟩] == some (.real ⟨15, 1⟩, [])
-#guard ok? 0 [.litString [65], .hexString [66]] == some (.string [65], [.hexString [66]])
-#guard ok? 0 [.hexString [66]] == some (.string [66], [])
+#guard ok? 0 [.litString [65].toByteArray, .hexString [66].toByteArray] == some (.string [65].toByteArray, [.hexString [66].toByteArray])
+#guard ok? 0 [.hexString [66].toByteArray] == some (.string [66].toByteArray, [])
 #guard ok? 0 [.name (nm "Type"), .arrayClose] == some (.name (nm "Type"), [.arrayClose])
 -- G3: keywords and stray tokens
 #guard ok? 0 [kw "true"] == some (.bool true, [])

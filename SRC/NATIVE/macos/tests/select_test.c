@@ -391,13 +391,28 @@ static void test_links(void) {
     CHECK(d && strcmp(d, "go to page 3") == 0, "describe goto without labels: %s", d ? d : "NULL");
     free(d);
     d = leanpdf_select_link_describe(&l[1].action, NULL, 0, 3);
-    CHECK(d && strcmp(d, "external link (click to copy the address): http://x") == 0,
+    CHECK(d && strcmp(d, "external link (click to see the address): http://x") == 0,
           "describe uri: %s", d ? d : "NULL");
     free(d);
     leanpdf_action other = { LEANPDF_ACTION_OTHER, 0, 0, 0, 0, 0, "Launch" };
     d = leanpdf_select_link_describe(&other, NULL, 0, 1);
     CHECK(d && strcmp(d, "link action /Launch (not followed)") == 0, "describe other: %s", d ? d : "NULL");
     free(d);
+}
+
+/* The addresses that may be opened (Links.openable has the full list of cases as #guards). */
+static void test_link_openable(void) {
+    const char *yes[] = { "http://x", "HTTPS://EXAMPLE.ORG/", "https://user:secret@example.org/",
+                          "https://example.org/a%20b?x=1&y=2;z=$HOME(c)%41'd[exit_7]*|<>" };
+    const char *no[] = { "", "http://", "file:///etc/passwd", "javascript:alert(1)",
+                         "mailto:a@example.org", " http://x", "http://x y", "http://x\n",
+                         "http://example.org/\"-new-window", "http://good.example\\@bad.example/",
+                         "https://example.org/long\xE2\x80\xA6", "http://\xD0\xB0.org" };
+    for (size_t i = 0; i < sizeof yes / sizeof *yes; i++)
+        CHECK(leanpdf_select_link_openable(yes[i]) == 1, "openable: %s", yes[i]);
+    for (size_t i = 0; i < sizeof no / sizeof *no; i++)
+        CHECK(leanpdf_select_link_openable(no[i]) == 0, "not openable: %s", no[i]);
+    CHECK(leanpdf_select_link_openable(NULL) == 0, "not openable: NULL");
 }
 
 static void test_allowance(void) {
@@ -446,6 +461,7 @@ int main(int argc, char **argv) {
     leanpdf_free_page_index(x);
     test_edges();
     test_links();
+    test_link_openable();
     test_allowance();
     printf("select_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

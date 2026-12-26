@@ -23,12 +23,16 @@ recurses on the rest of the input and terminates because `next` consumes at leas
    `unexpectedDelimiter` errors.
 3. Any other maximal run of regular bytes (`regularRun`) is a number if it starts with
    `+ - .` or a digit (`lexNumber`, §7.3.3; malformed → `badNumber`), else a keyword.
+   A number run longer than `maxNumberLen` (255) bytes is a `badNumber` too (task 13.61), and so
+   is a keyword run longer than `maxKeywordLen` (255) bytes (task 13.64).
 4. Literal strings (§7.3.4.2): `litBody`, with balanced parentheses, escapes, octal escapes
    (mod 256), line continuations, and CR LF / CR read as LF.
 5. Hex strings (§7.3.4.3): `hexBody` collects nibbles skipping whitespace; `packNibbles`
    pads an odd final nibble with 0.
 6. Names (§7.3.5): `decodeName` decodes `#xx` in the regular run after `/`; a bad escape is
-   `badNameEscape`, a decoded 0 byte is `nulInName`.
+   `badNameEscape`, a decoded 0 byte is `nulInName`. A name of more than `maxNameLen` (255)
+   decoded bytes is a `badNumber` (`nameAtLeast`; tasks 13.64 and 29.4a), unless one of those
+   errors comes first.
 7. Every error offset is the offset of the first byte of the offending token, relative to
    the start of the list passed to `next`.
 
@@ -130,22 +134,31 @@ private def all (s : String) : Option (List Token) :=
 #guard err "." == some ⟨0, .badNumber⟩
 #guard err "1.2.3" == some ⟨0, .badNumber⟩
 #guard err "12abc" == some ⟨0, .badNumber⟩
+#guard tok (String.ofList (List.replicate 255 '7')) ==
+  some (some (.int (7 * (10 ^ 255 - 1) / 9 : Nat), []))
+#guard err (String.ofList (List.replicate 256 '7')) == some ⟨0, .badNumber⟩
+#guard (match lexAll (bs ("x -0." ++ String.ofList (List.replicate 252 '0') ++ "1")) with
+  | .error e => e == ⟨2, .badNumber⟩
+  | .ok _ => false)
+#guard (match next (bs ("-0." ++ String.ofList (List.replicate 251 '0') ++ "1")) with
+  | .ok (some (.real d, [])) => d == ⟨-1, 252⟩
+  | _ => false)
 #guard all "1 0 R obj T* '" == some [.int 1, .int 0, .keyword (bs "R"), .keyword (bs "obj"), .keyword (bs "T*"), .keyword (bs "'")]
 #guard tok "true/x" == some (some (.keyword (bs "true"), bs "/x"))
 -- 4. literal strings
-#guard tok "(a(b)c)d" == some (some (.litString (bs "a(b)c"), bs "d"))
-#guard tok "(\\n\\r\\t\\b\\f\\(\\)\\\\)" == some (some (.litString [10, 13, 9, 8, 12, 40, 41, 92], []))
-#guard tok "(\\101\\60\\7\\0538\\400)" == some (some (.litString [65, 48, 7, 43, 56, 0], []))
-#guard tok "(a\\\r\nb\\\rc\\\nd\\q)" == some (some (.litString (bs "abcdq"), []))
-#guard tok "(a\r\nb\rc\nd)" == some (some (.litString (bs "a\nb\nc\nd"), []))
-#guard tok "(\\))" == some (some (.litString (bs ")"), []))
+#guard tok "(a(b)c)d" == some (some (.litString (bs "a(b)c").toByteArray, bs "d"))
+#guard tok "(\\n\\r\\t\\b\\f\\(\\)\\\\)" == some (some (.litString [10, 13, 9, 8, 12, 40, 41, 92].toByteArray, []))
+#guard tok "(\\101\\60\\7\\0538\\400)" == some (some (.litString [65, 48, 7, 43, 56, 0].toByteArray, []))
+#guard tok "(a\\\r\nb\\\rc\\\nd\\q)" == some (some (.litString (bs "abcdq").toByteArray, []))
+#guard tok "(a\r\nb\rc\nd)" == some (some (.litString (bs "a\nb\nc\nd").toByteArray, []))
+#guard tok "(\\))" == some (some (.litString (bs ")").toByteArray, []))
 #guard err " (abc" == some ⟨1, .unterminatedString⟩
 #guard err "(a(b)" == some ⟨0, .unterminatedString⟩
 #guard err "(abc\\" == some ⟨0, .unterminatedString⟩
 -- 5. hex strings
-#guard tok "<48 65 6C6c6F>x" == some (some (.hexString (bs "Hello"), bs "x"))
-#guard tok "<901FA>" == some (some (.hexString [0x90, 0x1F, 0xA0], []))
-#guard tok "<>" == some (some (.hexString [], []))
+#guard tok "<48 65 6C6c6F>x" == some (some (.hexString (bs "Hello").toByteArray, bs "x"))
+#guard tok "<901FA>" == some (some (.hexString [0x90, 0x1F, 0xA0].toByteArray, []))
+#guard tok "<>" == some (some (.hexString [].toByteArray, []))
 #guard err "  <12G4>" == some ⟨2, .badHexDigit⟩
 #guard err "<12 3" == some ⟨0, .unterminatedHexString⟩
 #guard err "<" == some ⟨0, .unterminatedHexString⟩

@@ -1,0 +1,2 @@
+reach ReachStale --allow LeanPdf.Shell.App.Xfdf
+exception module LeanPdf.Shell.App.Xfdf is stale: not reached (remove it)

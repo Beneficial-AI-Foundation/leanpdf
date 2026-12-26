@@ -109,13 +109,18 @@ Design rules:
 
 ### Security properties — proven
 
+What each word means (rule of the hardening phase, agreed 2026-11-25): a property is **proven** for what a
+theorem states and **enforced** for what CI checks on every build. What the binary does beyond the
+model (wall-clock time, the Lean→C toolchain, the process the code runs in) is **measured** or
+**contained** by the OS. [safety.md](safety.md) §2.2 says which, with the figures.
+
 | # | Property | Statement sketch |
 |---|---|---|
-| S1 | Memory safety | Free from Lean's type system; the residual obligations are: no `unsafe`, no FFI in the core, no panicking partial functions. The code of the one dependency the core reaches, the pinned pure Lean JPEG 2000 decoder, is held to the same rules by the hygiene guard's environment and capability scans (amended 2026-12-14, Phase 22, task 22.6) |
+| S1 | Memory safety | An argument from Lean's safe fragment, not a theorem: an indexed access in the strict modules carries a proof that its index is in range, and the proof replaces the run-time check. The premises are **enforced** on the built environment of the strict modules: axioms only `propext`, `Classical.choice`, `Quot.sound`; no `unsafe`, `partial`, `@[extern]` or `@[implemented_by]` beyond compiler-generated ones; no FFI in the core. The code the core reaches in its two pinned pure Lean decoders, JPEG 2000 and JBIG2, is held to the same rules (task 22.6). The Lean→C compiler and runtime are trusted, and **exercised** by an assertions build (runtime array asserts on) and a compiled-vs-interpreted comparison; the hand-written C runs under sanitizers on Linux and macOS (amended 2026-12-24, Phase 29) |
 | S2 | Totality / termination | Every core function is `def` (not `partial`), accepted by the termination checker, on **every** byte string — including xref cycles, self-referencing `/Length`, cyclic page trees, recursive XObjects. The code of the one dependency the core reaches, the pinned pure Lean JPEG 2000 decoder, is held to the same rules by the hygiene guard's environment and capability scans (amended 2026-12-14, Phase 22, task 22.6) |
-| S3 | Bounded resources | For explicit limits L (decompressed bytes, image area, stack depths, object count, ops/page): memory and time are O(f(L, input size)), never unbounded slowdown. There are two classes of limit (amended 2026-12-14, Phase 22; table in `SRC/DOC/safety.md` §2.2): twelve limits make the function that checks them return a structured `Error.limitExceeded` (what follows depends on the caller: the open or the page fails, an image becomes a placeholder, a font program is ignored); the others degrade by design with a warning, a skip, a clamp or a crop. The proved bounds are on returned bytes, model steps and budget debits; that excess is an error and never a truncation is tested, not proved |
+| S3 | Bounded resources | For explicit limits L (decompressed bytes, image area, stack depths, object count, ops/page, drawing and image work per page): **proven** are bounds on returned bytes, model steps and budget debits, each for the function its theorem names. Wall-clock time and memory of the compiled code are outside the model: **measured** by a scaling suite (time at 2n at most 3× the time at n for every accumulating structure probed), adversarial files with time budgets and long-input fuzzing under linear budgets, and **contained** in the viewers by the worker's deadline and memory/CPU fences. There are three classes of limit (amended 2026-12-14, Phase 22, and 2026-12-24, Phase 29; tables in `SRC/DOC/safety.md` §2.2): twelve limits make the function that checks them return a structured `Error.limitExceeded` (what follows depends on the caller: the open or the page fails, an image becomes a placeholder, a font program is ignored); the work allowances stop a page, which is kept and marked incomplete; the others degrade by design with a warning, a skip, a clamp or a crop. That excess is an error and never a truncation is tested, not proved |
 | S4 | No ambient authority | The core's type contains no `IO`. Checked by the compiler, enforced by code review on the boundary module. The code of the one dependency the core reaches, the pinned pure Lean JPEG 2000 decoder, is held to the same rules by the hygiene guard's environment and capability scans (amended 2026-12-14, Phase 22, task 22.6) |
-| S5 | Isolation of unverified code | Any FFI decoder runs sandboxed; its outputs are revalidated. (Process-level sandbox is a shell concern; the *revalidation* is proven) |
+| S5 | Isolation of unverified code | There is no FFI decoder: every decoder is pure Lean. The viewers' document work (open, render, text, links, save, previews) runs in a separate worker process, confined by the OS sandbox (no file contents, network or new processes; empty environment) and killed at a deadline. A scan of the built environment (**enforced**) shows that the release GUI programs of both shells run no PDF parser, interpreter, rasterizer or writer on a document, beyond recorded exceptions; they still parse XFDF files. The GUI process itself is not sandboxed. The confinement is tested, not proven; the worker protocol's codec has proven round trips and frame bounds (amended 2026-12-24, Phase 29) |
 | S6 | Unambiguous interpretation | Each (file, object id) resolves to at most one object, even across incremental updates; parse is deterministic: `parse bytes = parse bytes` trivially, but also *version-stable* via the executable spec |
 | S7 | Local, visible failure | A malformed object/page yields `Error`, never an exception; a fault found while page n is interpreted or rendered does not affect page m, but a strict parse failure in an object the open or the page-tree walk reads (a page dictionary, its `/Resources`) fails the whole file; repaired files are flagged `.repaired := true` |
 | S8 | Integrity & privacy | The core never modifies a file in place (S4); on an explicit save the annotation writer emits `bytes ++ update`, the original bytes a prefix (C7), to a new file or over the opened file after the user confirms (temporary file + atomic rename; amended 2026-11-23 by the human; bib-lean's `PUT` route was removed with bib-lean in task 17.10, amended 2026-12-14); permission flags treated as advisory; no network in the core, and since task 17.10 none in the shell either |
@@ -623,6 +628,87 @@ semantic changes.
   old-name references; a release dry run green with `LeanPDF-*` artifacts; original repository
   archived; one new certificate (ledger Phase 23).
 
+### Phase 29 — Hardening II, brought to main (supersedes Phase 13)
+
+(Planned 2026-12-22 at the human's request: carry over what still makes sense of the hardening
+branch `phase-13-hardening-ii`, PR #29, drop the rest, finish what it left open and harden what
+main has gained since. Decision D31 of the ledger holds the design; where the human gave no
+answer to its P0, the defaults apply and can still be vetoed.)
+
+**What it replaces: Phase 13, "the binary matches the claims"** (2026-11-25, done on its own branch
+by 2026-12-05, never merged; text shortened). A check of the S1 and S3 arguments against the
+compiled binary had found that the proofs hold and the binary does more than they say. The figures
+are from November 2026, on another machine:
+
+- a path of `n` segments cost `n²` (100,000 `l` operators: 7.1 s from a 1.4 KB file), and so did a
+  dictionary of `n` keys (40,000 keys: 15 s);
+- one operator is one unit of `maxOpsPerPage` whatever it costs, so a page inside the default limits
+  could take hours; the worker's deadline stops a render, but nothing stopped the library, the
+  inspector, or the parse that both GUI processes ran themselves on open and on save;
+- the hygiene guard read source text and a hand-kept list of theorems, not the built environment;
+- fuzzing stopped at inputs of 4,096 bytes and at the parser, and release builds compile out the
+  runtime's bounds assertions.
+
+Its rule stays (§4): a property is *proven* for what a theorem states and *enforced* for what CI
+checks on every build; what the binary does beyond the model is measured or contained, and the
+documents say which. Its work, in short: linear path building and key checks, a work allowance for
+each page render, a scaling suite, hostile files with time budgets and long-input fuzzing; a guard
+that scans the built environment; an assertions build, and sanitizers on our C; opening and saving
+through the confined worker, with a scan that shows it; cheap speed-ups that change no theorem; the
+statements brought in line.
+
+**Why not a merge.** Main had moved every file (Phase 19), renamed the project (Phase 23) and gained
+Windows, JBIG2, deep zoom and the notes work. So the phase starts from main, and
+`SRC/TOOLS/port13.py` merges the old changes three ways with paths and names mapped, and keeps an
+account of every hunk ([hardening-port.md](hardening-port.md)). Where both sides meet, main's
+behaviour wins and the hardening is layered on it.
+
+**Scope** (ledger rows 29.1–29.29):
+
+- **The port.** The core with its proofs and tests; the worker protocol's requests for document
+  facts, attachments, save, strict check and preview; both viewers opening and saving through the
+  worker, without an in-process fallback in release builds; the reach scan; the assertions build,
+  the sanitizers and the profiling scripts.
+- **What the old branch left open**, among it marks that were lost when they were added while
+  another document opened, image work, which its allowance did not count, and Windows, for which it
+  claimed nothing.
+- **What main needs since.** Bounds on the work of the JPEG, JPEG 2000 and JBIG2 decoders and on all
+  images of a page; an allowance for tiles; fuzzing and hostile files for the image decoders;
+  scaling probes for newer code; the claims checked in CI on Linux, macOS and Windows.
+- **The statements**: §4 (S1, S3, S5) and §7 here, [safety.md](safety.md), the comparison tables,
+  `api.md`, the README and the primary specs that changed.
+- **Not in it**: a sandbox for the GUI processes, the external review, OSS-Fuzz, code signing and
+  reproducible builds, functional correctness of the crypto, pixel correctness of the pinned
+  decoders, a sanitizer run on Windows, a proof about wall-clock time, and Phase 14 (signature
+  verification, on its own branch, PR #31).
+
+The exit criterion as the ledger states it (Phase 29, which also records what of it has been
+checked; `6aa3399` is the old branch's tip, and paths are shortened as there):
+
+- **M29**: (1) time — the scaling suite passes on every probe (time at 2n ≤ 3 × time at n), with the
+  probes of 29.23 for code main added after the branch point; every adversarial file (the old 46 and
+  those of 29.18–29.22) finishes or ends in `limitExceeded` within its recorded budget in the
+  library and in the inspector; the long fuzz profile reports no case over its linear budget on any
+  target; (2) premises — main's environment and capability scans pass as today,
+  `Shell/Worker/Protocol.lean` is in the strict set, and every fixture fails the guard on its
+  planted violation; (3) toolchain — tests, fuzz, adversarial files and the pinned corpus pass on
+  the assertions build (Linux, Windows); the sanitizer runs pass (Linux; the macOS step); no object
+  of ours on any of the three platforms references `lean_notify_assert`, and a confined worker with
+  a failing assert dies with its input unread; (4) boundary — the reach scan shows that the release
+  GUI roots of both shells reach no parser, interpreter, rasterizer, writer or image decoder beyond
+  the exceptions recorded in Decisions; a stalled open and a stalled save end at the deadline with a
+  message, the window stays responsive and the next file opens, on Tk (Linux, Windows) and in the
+  macOS app; (5) speed — corpus page time median and p95 at 72 dpi no worse than main at the phase's
+  start, both built and run alternately on one machine; `check-codegen.sh` passes; (6) decoders —
+  each of the four image decoders and the page as a whole have a stated bound on image work, and the
+  named inputs of 29.18–29.21 end within their budgets; (7) nothing lost — every suite, smoke case,
+  self-test and CI job that passes on main at the phase's start still passes; the corpus `pages`,
+  `text` and `raster` outputs equal main's except where a Decision of this phase says otherwise,
+  each difference listed; (8) statements — `SRC/DOC/safety.md`, the comparison tables, `api.md`,
+  Plan.md §4 and §7, the README and every changed primary spec say what (1)–(6) establish, per
+  platform, and `specs.csv` is regenerated; (9) account — the port tool's report shows every hunk of
+  `6aa3399` as taken, resolved, superseded or dropped, each of the last two with its reason.
+
 ### Tier 2 / later
 CCITT fax + JBIG2 (in Lean), JPEG 2000, Type 3 fonts, Separation/DeviceN, blend modes,
 optional content groups, tagged-PDF reading order, accessibility export.
@@ -636,15 +722,29 @@ Proofs show we meet *our* spec; testing shows our spec matches the *world*.
 1. **Differential testing** — every phase gains a comparator: objects vs `qpdf --json`,
    pages/boxes vs `mutool info`, text vs `pdftotext`/pdfium, pixels vs MuPDF. Disagreements
    triaged: our bug / their bug / spec ambiguity (document each).
-2. **Fuzzing** — continuous AFL-style fuzzing of `parse` and per-layer entry points. The
-   totality proofs say panics are *impossible*; the fuzzer checks the unproven glue and the
-   proof assumptions (and finds resource-limit miscalibrations).
+2. **Fuzzing** — fuzzing of `parse` and per-layer entry points (interpreter, filters, fonts, images,
+   repair, XFDF, the worker protocol, the writer). The core's rules leave no place for a panic in its
+   own code; the fuzzer checks the unproven glue and the proof assumptions (and finds
+   resource-limit miscalibrations). It includes **long inputs** (up to 4 MiB) under a time budget linear
+   in the input size: a call over it is a failure, so super-linear behaviour that the proofs do not
+   see can be found.
 3. **Adversarial suite** — Bogk DoS file + mutations, decompression bombs, shadow-attack
    samples, polyglots, xref cycles, deep nesting. All must fail *fast and cleanly*.
 4. **Corpus tracking** — dashboard per milestone: % opens, % text-accurate, % pixel-accurate,
    median parse/render time. Regressions block merge.
 5. **Proof hygiene** — CI: zero `sorry`, `#print axioms` on top-level theorems shows only
-   `propext/Classical.choice/Quot.sound`, no `partial`/`unsafe`/`panic!` in `Core/`.
+   `propext/Classical.choice/Quot.sound`, no `partial`/`unsafe`/`panic!` in `Core/`; a scan
+   of the *built* environment of the strict modules checks the same on every definition
+   (derived ones included), and the guard is tested against planted violations.
+6. **Scaling suite** — accumulating structures (objects, page-tree kids, revisions, operators, path
+   segments, dictionary keys, resource lookups, marks, …) are timed at `n` and `2n`; more than three
+   times as long at `2n` fails the build. Wall-clock time is not in the S3 theorems, so this is
+   where it is checked, for the structures that have a probe.
+7. **Assertions build and sanitizers** — tests, fuzzing, the adversarial files and a pinned
+   corpus also run on a build with the runtime's bounds assertions on (the release build
+   compiles them out), and the C around the core (Tk shim, worker sandbox, macOS C API) is
+   built and tested under AddressSanitizer and UndefinedBehaviorSanitizer on Linux and macOS: they
+   exercise the compiler and runtime that the proofs trust.
 
 ---
 

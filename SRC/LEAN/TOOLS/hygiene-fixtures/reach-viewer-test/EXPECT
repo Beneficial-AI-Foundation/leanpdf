@@ -1,0 +1,9 @@
+reach LeanPdfViewerTest
+→ LeanPdf.Shell.App.Fallback.InProcess.ops → LeanPdf.Shell.App.Fallback.InProcess.openDoc → LeanPdf.Api.openBytes
+→ LeanPdf.Quarantine.DCT.decode
+→ LeanPdf.Quarantine.CCITT.decode
+→ LeanPdf.Quarantine.JPX.decode
+→ LeanPdf.Quarantine.JBIG2.decode
+→ LeanPdf.Core.Raster.Region.prepareDocPage
+reaches LeanPdf.Shell.App.Save.build
+(test code of viewer-test;

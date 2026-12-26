@@ -182,7 +182,8 @@ v {
   proc ::m85::busy {} {
     foreach id [after info] {
       set script [lindex [after info $id] 0]
-      if {[string match *renderMore* $script] || [string match {*emit poll*} $script]} { return 1 }
+      if {[string match *renderMore* $script] || [string match {*emit poll*} $script] ||
+          [string match {*emit openPoll*} $script]} { return 1 }
     }
     return 0
   }
@@ -240,12 +241,20 @@ v {
     return $n
   }
 }
-# open PATH: File > Open with the dialog answered; returns the event time in microseconds.
+# Waits until the viewer shows the file it is opening, or says why it cannot (task 29.9: the
+# document worker opens it, and the event waits for it at most 100 ms); at most 60 s.
+proc waitOpen {} {
+  set t [now]
+  while {[string match "opening *" [status]] && [now] - $t < 60000000} { after 2 }
+}
+# open PATH: File > Open with the dialog answered; returns the time until the document is shown in
+# microseconds.
 proc vopen {path} {
   v [list set ::m85::path $path]
   v {set ::m85::log {}}
   set t [now]
   v {.menubar.file invoke {Open...}}
+  waitOpen
   return [expr {[now] - $t}]
 }
 # Waits until page index P is on screen (photo or error text) and no deferred render is
@@ -627,7 +636,9 @@ set target [file rootname $file]-annotated.pdf
 v [list set ::leanpdf::autoPath $target]
 v {set ::leanpdf::lastAsk {}; set ::leanpdf::autoAnswer saveas}
 set t [now]
-set sst [v {focus -force .c; update; event generate .c <Control-Key-s>; .status cget -text}]
+v {focus -force .c; update; event generate .c <Control-Key-s>}
+waitOpen
+set sst [status]
 set saved [string match "saved *" $sst]
 rec save_ms [ms [expr {[now] - $t}]]
 check save $saved "$sst; asked \"[v {set ::leanpdf::lastAsk}]\""
@@ -691,7 +702,8 @@ TCL
 # photo, y down, and `notetext KIND TEXT`) against what SRC/TOOLS/pdfjs-annots.mjs printed. The
 # two notes must be /Text annotations with their texts and appearances whose /Rect has the
 # moved icon's centre (within 3 units); the highlight must carry the comment as /Contents and a
-# /Popup whose /Rect is the moved icon box (14 x 14, same centre). Prints "ok (...)" or
+# /Popup whose /Rect is the moved icon box: the same centre and the side of D28 (4), 4/5 of the
+# height of the text (the highlight's /Rect, one line), between 8 and 14. Prints "ok (...)" or
 # "FAIL ...".
 cat > "$work/pdfjs-check.py" <<'PY'
 import json, re, sys
@@ -757,8 +769,10 @@ elif hs[0]["popup"] not in pops:
     errs.append("comment: the highlight's /Popup %s is not listed" % hs[0]["popup"])
 else:
     r = pops[hs[0]["popup"]]["rect"]
-    if not (near(r, c) and abs(r[2] - r[0] - 14) <= 0.5 and abs(r[3] - r[1] - 14) <= 0.5):
-        errs.append("comment: /Popup /Rect %s, moved icon centre (%.1f, %.1f)" % (fmt(r), *c))
+    h = hs[0]["rect"]
+    side = min(14, max(8, 0.8 * (h[3] - h[1]))) if len(h) == 4 else 0
+    if not (near(r, c) and abs(r[2] - r[0] - side) <= 0.3 and abs(r[3] - r[1] - side) <= 0.3):
+        errs.append("comment: /Popup /Rect %s, moved icon centre (%.1f, %.1f), side %.1f" % (fmt(r), *c, side))
     else:
         got.append("Highlight /Contents + Popup %s" % fmt(r))
 print(("FAIL " + "; ".join(errs)) if errs else "ok (" + "; ".join(got) + ")")

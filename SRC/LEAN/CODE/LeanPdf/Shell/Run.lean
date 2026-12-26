@@ -1,4 +1,6 @@
 import LeanPdf.Shell.Effect
+import LeanPdf.Shell.Effect.Live
+import LeanPdf.Shell.SameBytes
 import LeanPdf.Shell.Run.Read
 import LeanPdf.Shell.Run.Fonts
 import LeanPdf.Shell.App.Tcl
@@ -10,15 +12,18 @@ import LeanPdf.Shell.Worker.ExeName
 
 Plan.md §6 "Phase 17 — Capability theorems"; ledger Decisions "2026-12-10 (17.1)" §1, §3, §4.
 
-This is the **trusted residue** of the capability theorems: one `match` over `Op`
-(`runPrim`), each case one `IO` primitive, and `Policy.check` (`LeanPdf.Shell.Effect`)
-applied before every case by `perform`. A refused operation never reaches `runPrim`: it raises
+This is the **trusted residue** of the capability theorems: one `match` over `Op` (`runPrim`),
+each case one `IO` primitive, and `Policy.check` (`LeanPdf.Shell.Effect`) applied before every
+case by `perform` (as `Live.check`). A refused operation never reaches `runPrim`: it raises
 `Policy.refusalError` and is counted in the monitor (`Monitor.refusals`). The monitor state is
 updated exactly as the model `App.Reach` updates it — `Monitor.after (.issue o)` atomically
 with the check, `Monitor.after (.ret o r)` when the primitive returns — so the interpreter's
-file log is the model's (`filesTouched_eq_fsOps`). Passive operations (`Op.passive`: refs,
-tasks, clock, stdio, worker IPC, photos) skip the monitor unless the run records its trace
-(`passive_transparent` shows the skip changes nothing).
+file log is the model's (`filesTouched_eq_fsOps`). It is held as an `Effect.Live` (task
+29.23a), which adds and looks up without walking the history; `Live.check_eq` and
+`Live.mon_after` prove it equal to `Policy.check` and `Monitor.after` on the model state
+`Live.mon`. Passive operations (`Op.passive`: refs, tasks, clock, stdio, worker IPC, photos)
+skip the monitor unless the run records its trace (`passive_transparent` shows the skip changes
+nothing).
 
 The machine (`go`) runs a program with an explicit continuation stack (`Effect.Stack`, the
 model's), so loops of any length run in constant native stack; it is a `partial def`, as Shell
@@ -67,8 +72,22 @@ structure Backend where
   askOpen : DialogSpec → IO String := fun _ => throw (unavailable "a file dialog")
   /-- Run a save dialog; the chosen path, empty when cancelled. -/
   askSave : DialogSpec → IO String := fun _ => throw (unavailable "a file dialog")
+  /-- Take the next file dropped on the window; its path, empty when none is waiting (always, in
+  an executable without a window). -/
+  takeDrop : IO String := pure ""
   /-- Run a choice dialog; the chosen key. -/
   askChoice : ChoiceSpec → IO String := fun _ => throw (unavailable "a dialog")
+  /-- Run the external-link dialog (`Op.askUri`). It must show exactly the address it is given,
+  whole, and return `openInBrowser` only when the user chose that. The flag says whether the
+  address may be opened (`Links.openable`): when it is `false` the dialog must not offer
+  opening. -/
+  askUri : String → Bool → IO UriAnswer := fun _ _ => throw (unavailable "a dialog")
+  /-- Hand a confirmed web address (`Op.openUri`) to the system's web browser: as one argument,
+  exactly as given, never through a shell or a Tcl script. `.error` gives the reason why it was not
+  opened (e.g. no opener is installed), as words that can follow "cannot open the address: ". The
+  default opens nothing. -/
+  openUri : String → IO (Except String Unit) := fun _ =>
+    return .error "this program does not open web addresses"
   /-- Whether a path is writable. -/
   writable : String → IO Bool := defaultWritable
   /-- Copy the permissions of the first path onto the second (a temporary file) before an
@@ -113,10 +132,13 @@ structure WorkerProc where
 
 /-- The interpreter's state: the monitor and, when recording, the trace (`Event.label`s). -/
 structure RunState where
-  /-- The monitor. -/
-  mon : Monitor
+  /-- The monitor, in the form that is fast in a long session. -/
+  live : Live
   /-- The trace (only when recording). -/
   trace : Array String := #[]
+
+/-- The monitor state of the model (`Live.mon`; it copies the lists: for tests). -/
+def RunState.mon (s : RunState) : Monitor := s.live.mon
 
 /-- What a run carries. -/
 structure Ctx where
@@ -132,7 +154,7 @@ structure Ctx where
 /-- Records `e` and applies it to the monitor. -/
 def Ctx.commit (c : Ctx) (e : Event) : IO Unit :=
   c.state.modify fun s =>
-    { mon := s.mon.after e, trace := if c.record then s.trace.push e.label else s.trace }
+    { live := s.live.after e, trace := if c.record then s.trace.push e.label else s.trace }
 
 /-- The worker `w`. -/
 def Ctx.worker (c : Ctx) (w : WorkerId) : IO WorkerProc := do
@@ -168,7 +190,7 @@ def writeAtomic (path : String) (bytes : ByteArray) (prepare : System.FilePath �
     let back ← match ← Shell.Read.readFile tmp bytes.size .inputBytes with
       | .ok b => pure b
       | .error _ => pure ByteArray.empty
-    if back.size != bytes.size || back.data != bytes.data then
+    if !App.Save.sameBytes back bytes then
       throw (IO.userError s!"the temporary file {tmp} does not read back as written")
     prepare tmp
     IO.FS.rename tmp fp
@@ -268,13 +290,13 @@ running the primitive, else run it and record `ret`/`fail`. -/
 partial def perform {α : Type} (c : Ctx) (o : Op α) : IO α := do
   if o.passive && !c.record then return ← runPrim c o
   let ok? ← c.state.modifyGet fun s =>
-    match Policy.check s.mon o with
+    match s.live.check o with
     | .allow =>
       let e := Event.issue o
-      (none, { mon := s.mon.after e, trace := if c.record then s.trace.push e.label else s.trace })
+      (none, { live := s.live.after e, trace := if c.record then s.trace.push e.label else s.trace })
     | .refuse why =>
       let e := Event.refuse o why
-      (some why, { mon := s.mon.after e, trace := if c.record then s.trace.push e.label else s.trace })
+      (some why, { live := s.live.after e, trace := if c.record then s.trace.push e.label else s.trace })
   if let some why := ok? then throw (Policy.refusalError why)
   try
     let r ← runPrim c o
@@ -313,7 +335,12 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .askSave spec => do
     let p ← c.backend.askSave spec
     return if p.isEmpty then none else some ⟨p, .saveDialog⟩
+  | .takeDrop => do
+    let p ← c.backend.takeDrop
+    return if p.isEmpty then none else some ⟨p, .drop⟩
   | .askChoice spec _ => c.backend.askChoice spec
+  | .askUri address => c.backend.askUri address (App.Links.openable address)
+  | .openUri address => c.backend.openUri address
   | .uiInit => c.backend.uiInit
   | .tcl ws => c.backend.tclEval (App.Tcl.Script.render ⟨[App.Tcl.cmd ws]⟩)
   | .tclScript s => c.backend.tclEval s
@@ -362,7 +389,7 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
     try (← c.backend.stderr).flush catch _ => pure ()
     IO.Process.exit code
   | .endStartup => pure ()
-  | .filesTouched => return (← c.state.get).mon.log
+  | .filesTouched => return (← c.state.get).live.log
   | .selfEnvCount => c.backend.envCount
   | .selfFence m s => c.backend.fence m s
   | .selfConfine => c.backend.confine
@@ -383,7 +410,7 @@ end
 
 /-- A fresh interpreter context. -/
 def Ctx.new (backend : Backend) (cfg : MonitorConfig) (record : Bool := false) : IO Ctx := do
-  return { backend, record, state := ← IO.mkRef { mon := Monitor.init cfg },
+  return { backend, record, state := ← IO.mkRef { live := Live.init cfg },
            workers := ← IO.mkRef #[] }
 
 /-- Runs `p` in the context `c`. -/

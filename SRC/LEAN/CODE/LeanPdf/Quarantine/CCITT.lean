@@ -345,6 +345,49 @@ def run (p : Params) (maxRows : Nat) (b : ByteArray) : (fuel : Nat) → St → B
     | .done out => out
     | .cont st => run p maxRows b fuel st
 
+/-- `run`, with the iterations that were not used. -/
+def runLeft (p : Params) (maxRows : Nat) (b : ByteArray) : (fuel : Nat) → St → ByteArray × Nat
+  | 0, st => (st.out, 0)
+  | fuel + 1, st =>
+    match step p maxRows b st with
+    | .done out => (out, fuel)
+    | .cont st => runLeft p maxRows b fuel st
+
+/-- `runLeft` returns what `run` returns. -/
+theorem runLeft_eq (p : Params) (maxRows : Nat) (b : ByteArray) :
+    ∀ (fuel : Nat) (st : St), (runLeft p maxRows b fuel st).1 = run p maxRows b fuel st
+  | 0, _ => rfl
+  | fuel + 1, st => by
+    unfold runLeft run
+    split
+    · rfl
+    · exact runLeft_eq p maxRows b fuel _
+
+/-- `runLeft` never has more iterations left than it was given. -/
+theorem runLeft_le (p : Params) (maxRows : Nat) (b : ByteArray) :
+    ∀ (fuel : Nat) (st : St), (runLeft p maxRows b fuel st).2 ≤ fuel
+  | 0, _ => Nat.le_refl _
+  | fuel + 1, st => by
+    unfold runLeft
+    split
+    · exact Nat.le_succ _
+    · exact Nat.le_succ_of_le (runLeft_le p maxRows b fuel _)
+
+/-- Iterations that are left over were not needed: with some left, more change nothing. -/
+theorem runLeft_mono (p : Params) (maxRows : Nat) (b : ByteArray) :
+    ∀ (fuel more : Nat) (st : St), 0 < (runLeft p maxRows b fuel st).2 →
+      run p maxRows b (fuel + more) st = run p maxRows b fuel st
+  | 0, _, _, h => absurd h (Nat.lt_irrefl 0)
+  | fuel + 1, more, st, h => by
+    rw [show fuel + 1 + more = (fuel + more) + 1 by omega]
+    unfold runLeft at h
+    unfold run
+    split
+    · rfl
+    · rename_i hs
+      rw [hs] at h
+      exact runLeft_mono p maxRows b fuel more _ h
+
 /-- The initial `EOL` search (`/EndOfLine`): skip bits while at least 13 remain and the next
 12 are not `EOL`; `none` when no `EOL` is found. -/
 def seekEol (b : ByteArray) : (fuel pos : Nat) → Option Nat
@@ -354,24 +397,66 @@ def seekEol (b : ByteArray) : (fuel pos : Nat) → Option Nat
     else if b.size * 8 < pos + 13 then none
     else seekEol b fuel (pos + 1)
 
-/-- **Decode CCITT fax data**: at most `maxRows` rows of `⌈Columns / 8⌉` bytes. -/
-def decode (limits : Limits) (p : Params) (maxRows : Nat) (b : ByteArray) :
-    Except Error ByteArray :=
-  if limits.maxImagePixels < p.columns then .error (.limitExceeded .imagePixels)
+/-! ## 4. Decoding within a work allowance (task 29.21)
+
+One unit is about 10 ns (`Limits.maxImageWork`; measured, `SRC/DOC/render-work-calibration.md`). -/
+
+/-- Units of one iteration of the decoder: one code, or one skipped bit. -/
+def unitsPerCode : Nat := 20
+
+/-- Units of the rows, from the header and the size of the data: a row takes at least one bit, and
+costs a fixed part and its bytes. -/
+def rowWork (p : Params) (maxRows size : Nat) : Nat :=
+  min maxRows (8 * size + 1) * (16 + (p.columns + 7) / 8 * 2)
+
+/-- Units per bit of the search for the first `EOL`. -/
+def unitsPerSeek : Nat := 3
+
+/-- The start of the data and the units the search took; it is only made with `/EndOfLine`. -/
+def startOf (p : Params) (b : ByteArray) : Option Nat × Nat :=
+  if p.endOfLine then
+    let r := seekEol b (b.size * 8 + 1) 0
+    (r, unitsPerSeek * r.getD (b.size * 8))
+  else (some 0, 0)
+
+/-- **Decode CCITT fax data**: at most `maxRows` rows of `⌈Columns / 8⌉` bytes, with `left` units of
+work at most (task 29.21), and the units spent. The rows are paid for before the first one, each code
+as it is read; data that would need more is `limitExceeded .renderWork`. -/
+def decode (limits : Limits) (p : Params) (maxRows : Nat) (b : ByteArray)
+    (left : Nat := limits.maxImageWork) : Metered ByteArray :=
+  if limits.maxImagePixels < p.columns then ⟨.error (.limitExceeded .imagePixels), 0⟩
   else
   let stride := (p.columns + 7) / 8
   if limits.maxDecodedStreamBytes < stride * maxRows then
-    .error (.limitExceeded .decodedStreamBytes)
-  else if p.columns = 0 ∨ maxRows = 0 then .ok ByteArray.empty
+    ⟨.error (.limitExceeded .decodedStreamBytes), 0⟩
+  else if p.columns = 0 ∨ maxRows = 0 then ⟨.ok ByteArray.empty, 0⟩
   else
-    let start : Option Nat :=
-      if p.endOfLine then seekEol b (b.size * 8 + 1) 0 else some 0
+    let rows := rowWork p maxRows b.size
+    -- The search reads each bit once: paid for as if it read them all, before it starts.
+    if left < rows + if p.endOfLine then unitsPerSeek * (8 * b.size) else 0 then
+      ⟨.error (.limitExceeded .renderWork), 0⟩
+    else
+    let (start, seek) := startOf p b
     match start with
-    | none => .error (.malformed 0 "CCITTFax: initial EOL not found")
+    | none => ⟨.error (.malformed 0 "CCITTFax: initial EOL not found"), min left seek⟩
     | some pos =>
       let zero : ByteArray := ⟨Array.replicate stride 0⟩
-      .ok (run p maxRows b (b.size * 8 + 3)
+      let full := b.size * 8 + 3
+      let fuel := min full ((left - rows - seek) / unitsPerCode)
+      let (out, rest) := runLeft p maxRows b fuel
         { pos, a := -1, c := false, stage := .normal, dim := if p.k < 0 then 2 else 1,
-          eolc := 0, ridx := 0, ref := zero, dst := zero, out := ByteArray.empty })
+          eolc := 0, ridx := 0, ref := zero, dst := zero, out := ByteArray.empty }
+      let used := min left (rows + seek + unitsPerCode * (fuel - rest))
+      if fuel < full ∧ rest = 0 then ⟨.error (.limitExceeded .renderWork), used⟩ else ⟨.ok out, used⟩
+
+/-- `decode` spends at most what it was given. -/
+theorem decode_le (limits : Limits) (p : Params) (maxRows : Nat) (b : ByteArray) (left : Nat) :
+    (decode limits p maxRows b left).used ≤ left := by
+  unfold decode
+  repeat' first
+    | exact Nat.zero_le _
+    | exact Nat.min_le_left _ _
+    | split
+    | dsimp only
 
 end LeanPdf.Quarantine.CCITT

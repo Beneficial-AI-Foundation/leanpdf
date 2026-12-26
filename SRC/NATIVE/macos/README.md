@@ -13,7 +13,7 @@ a header is silent the text says so. When this text and a header differ, the hea
 
 | Header | Implementation | Role | Test program |
 |---|---|---|---|
-| `leanpdf_core.h` | `leanpdf_core.c` | Document layer over the confined worker: open, reference counting, page geometry, open settings, asynchronous requests (render, page index, links, outline, labels, attachments, attachment bytes, layers), cancel; the sidebar's rules (11.3d2); the test-only in-process render | `tests/core_test.c` (144 checks) |
+| `leanpdf_core.h` | `leanpdf_core.c` | Document layer over the confined worker: open, reference counting, page geometry, open settings, asynchronous requests (render, page index, links, outline, labels, attachments, attachment bytes, layers), cancel; the sidebar's rules (11.3d2). Opening is done by the worker, blocking or asynchronously (29.12a) | `tests/core_test.c` (312 checks) |
 | `leanpdf_view.h` | `leanpdf_view.c` | View and chrome logic: zoom, rotation, re-anchoring, spreads and layout, zoom and view-mode drop-downs, page field, commands, menus, key table, toolbar, enabled states, cursor; wheel step, page text, history, page → screen (11.3c2) | `tests/view_test.c` (314) |
 | `leanpdf_marks.h` | `leanpdf_marks.c` | Marks store (highlight, note, free text, ink) with undo/redo, Save (incremental update bytes), XFDF import and export, dialog texts; tool, bubble and pop-over rules (11.3e1); the preview, status texts and dialog helpers (11.3e2); note moves, the note editor's mode machine and the note icon's geometry (16.5) | `tests/marks_test.c` (171 before 16.5; more since) |
 | `leanpdf_select.h` | `leanpdf_select.c` | Text selection, copy and search over a page's index; pointer, links and the search allowance (11.3d1) | `tests/select_test.c` (70) |
@@ -45,20 +45,27 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
 * Marks: a store is locked on every call, so it may be used from several threads. The header asks
   that each such thread be registered with `leanpdf_thread_enter`. `leanpdf_marks_preview` works on
   a snapshot taken under the lock (its objects marked thread-shared first), so it may run on a
-  background thread while the GUI edits.
+  background thread while the GUI edits. So do the XFDF export and import and the changed-on-disk
+  check (task 29.12b); an import into a store that was edited meanwhile is done again on the edited
+  store.
 * Select: a page handle is immutable; any thread may call and use handles concurrently.
 * Completion callbacks of core requests: see the next section.
 
 ### Requests, callbacks and dispatch queues (core)
 
 * A document (`leanpdf_document`) comes from `leanpdf_doc_open_file` (capped read, at most
-  `Limits.maxInputBytes + 1` bytes) or `leanpdf_doc_open_bytes` (the buffer is copied). Both parse
-  in this process, so page count, sizes, geometry, open settings, the repaired and encrypted flags
-  and `leanpdf_doc_bytes` are synchronous. Each document gets its own confined `worker` process,
-  spawned on the first request and sent the bytes, never the path.
+  `Limits.maxInputBytes + 1` bytes) or `leanpdf_doc_open_bytes` (the buffer is copied). Neither
+  parses in this process (task 29.12a): each document gets its own confined `worker` process, which
+  is sent the bytes, never the path, and the call blocks until it has opened the document and
+  answered with its facts, each within the deadline. Page count, sizes, geometry, open settings, the
+  repaired and encrypted flags and the saved marks come from those facts, so they are synchronous.
+* `leanpdf_doc_open_file_async` does the same in the background and calls back once with the document,
+  an error or CANCELLED; `leanpdf_open_cancel` gives it up. An open that stalls delays no other.
+* An open that fails gives the worker's sentence ("This file is damaged ...") or "cannot open: the
+  document took too long (no answer within 20 s; its worker was stopped)".
 * `leanpdf_open_options` (NULL means all defaults): `worker_path`, `deadline_ms` (0 means 20000),
-  `strict` (the repair path never runs), `test_stall_ms` (tests only: the worker sleeps before
-  each render).
+  `strict` (the repair path never runs), `test_stall_ms` and `test_stall_on` (tests only: the worker
+  sleeps before the named requests, else before each render).
 * Every `leanpdf_doc_<request>` call returns a request id greater than 0 and later calls its
   callback exactly once, on the dispatch queue the caller passed (`dispatch_async_f`). A call with
   a NULL document, queue or callback returns 0 and never calls back.
@@ -69,11 +76,10 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
   A callback never receives the document, so it can run after the document is gone.
 * Callbacks run outside Lean, on the caller's queue, and may call the API again (for example to
   submit the next request).
-* Worker requests are render, page index, links and outline: they have priorities
+* Worker requests are render, page index, links, outline and attachment bytes: they have priorities
   (`LEANPDF_PRIO_CURRENT` 0, `LEANPDF_PRIO_VISIBLE` 1, `LEANPDF_PRIO_THUMBNAIL` 2; oldest first among
-  equals), cancel and a deadline. Page labels, attachments, attachment bytes and layers are
-  computed in this process on a Lean task, because the worker protocol has no request for them;
-  they take no priority. `leanpdf_doc_raise` makes a queued worker request more urgent.
+  equals), cancel and a deadline. Page labels, the attachments list and layers come from the facts
+  read at open, on a Lean task; they take no priority. `leanpdf_doc_raise` makes a queued worker request more urgent.
 * `leanpdf_layers_toggle` is synchronous (0, or -1 with `*error`).
 * The view, marks, select and sidebar functions are synchronous; they take no queue and call no
   callback.
@@ -89,13 +95,15 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
   stopped)". A crashed worker gives "the document worker stopped: ...". The next request spawns a
   fresh worker and sends the bytes again.
 * `leanpdf_doc_release` drops one reference. The last one closes the document: queued requests are
-  cancelled, a request in flight is stopped, in-process requests that have not started are
+  cancelled, a request in flight is stopped, requests for the facts that have not started are
   cancelled, and the call blocks until every outstanding request's callback has been enqueued (not
   run), so it may be called from a callback's own queue. Then the handle is freed.
-* **Known gap** (ledger, task 11.3a1; the header does not mention it): release can block for up to
-  the deadline while the worker is still starting or opening the document. A caller that must not
-  block (for example the main thread) should release from a background queue (the app releases
-  preview documents on a background queue).
+* A document whose worker is still opening it is closed at once too (task 29.12a): the worker is
+  killed.
+* `leanpdf_open_cancel(id)` gives up an open started with `leanpdf_doc_open_file_async`; it never
+  waits.
+* A save's build and a preview are not stopped for a more urgent request, only at their deadline or
+  when the document closes: renders asked for meanwhile wait.
 
 ### Worker path and environment
 
@@ -107,7 +115,7 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
   ledger (12.2a, 12.2b): the worker is spawned with an empty environment and `/` as working
   directory, and refuses to run with a non-empty environment (exit code 3). The host's environment
   therefore never reaches it, and test settings reach it as command-line flags only (the tests use
-  `test_stall_ms` for that). Build it with `lake build worker`; `lake build macosFfi` does not.
+  `test_stall_ms` and `test_stall_on` for that; the app sets neither). Build it with `lake build worker`; `lake build macosFfi` does not.
 
 ### Ownership and the `leanpdf_free_*` functions
 
@@ -141,7 +149,7 @@ out of Lean objects; nothing with a theorem or `#guard` is reimplemented in C.
 
 ### Error strings
 
-* Core: `char **error` out-parameters (open, `leanpdf_layers_toggle`, `leanpdf_test_render_sync`)
+* Core: `char **error` out-parameters (open, `leanpdf_layers_toggle`)
   are set on failure to a malloc'd English string; release it with `free()`. In callbacks, `error`
   is borrowed (above).
 * Marks: `*error` is set only when the call fails and only when `error` is not NULL; malloc'd.
@@ -177,24 +185,26 @@ a line says otherwise.
 | `leanpdf_init` | Initialise the Lean runtime and the core's modules; 0 on success; idempotent |
 | `leanpdf_thread_enter` / `leanpdf_thread_exit` | Register / unregister a non-main thread (optional: threads register on their first call) |
 | `leanpdf_set_worker_path` | Default worker executable for later opens (copied; NULL clears); 0 on success |
-| `leanpdf_doc_open_file` | Open a PDF path through the capped read; NULL with `*error` on failure |
-| `leanpdf_doc_open_bytes` | Open a PDF from a buffer (copied); NULL with `*error` on failure |
+| `leanpdf_doc_open_file` | Open a PDF path through the capped read; blocks for the worker; NULL with `*error` on failure |
+| `leanpdf_doc_open_file_async` / `leanpdf_open_cancel` | The same in the background, the outcome on the caller's queue / give it up (never waits) |
+| `leanpdf_doc_open_bytes` | Open a PDF from a buffer (copied); blocks for the worker; NULL with `*error` on failure |
 | `leanpdf_doc_retain` / `leanpdf_doc_release` | Add / drop a reference; the last release closes the document (cancels, drains, blocks until callbacks are enqueued) |
 | `leanpdf_doc_page_count` | Number of pages (synchronous) |
 | `leanpdf_doc_page_size` | Displayed size in points (CropBox with `/Rotate`); -1 out of range |
 | `leanpdf_doc_page_geom` | The effective CropBox as exact rationals and `/Rotate` in degrees (for `leanpdf_view_layout`); -1 on a bad page or a coordinate beyond 64 bits |
 | `leanpdf_doc_is_repaired` / `leanpdf_doc_is_encrypted` | Nonzero when the file opened only through repair / is encrypted (empty user password) |
 | `leanpdf_doc_open_settings` / `leanpdf_free_open_settings` | The open settings (`Core.Doc.OpenSettings.read`, `View.modesOf`, `Links.jumpOf`, `Toolbar.zoomChoiceOf`): `/PageLayout` as view modes, `/Direction /R2L`, `/PageMode`, `/NonFullScreenPageMode`, the open destination and its zoom, the viewer preferences, the window title (`/DisplayDocTitle`), and the notes of what was not honoured; 0 / -1 |
-| `leanpdf_doc_bytes` | A copy of the bytes the document was opened from (the marks store is created from them); free with `leanpdf_free_bytes` |
+| `leanpdf_doc_bytes` | A copy of the bytes the document was opened from; free with `leanpdf_free_bytes` |
+| `leanpdf_doc_byte_count` | How many bytes that is, without the copy |
 | `leanpdf_doc_render` | Render a page at `zoom_num/zoom_den` px/pt with an extra clockwise rotation (quarter turns) under a layers state (NULL: default). Worker |
 | `leanpdf_doc_render_region` | Render the window (x, y, w, h) of a page's image at that zoom and rotation (task 16.11; a window inside the uncropped page, at most 2²⁰ px), byte-equal to the same crop of `leanpdf_doc_render`; the worker keeps the last prepared page, so the tiles of one view prepare once. Same callback, priorities, cancel and deadline. Worker |
 | `leanpdf_doc_page_index` | The selection and search index of a page under a layers state. Worker |
 | `leanpdf_doc_links` | The links of a page. Worker |
 | `leanpdf_doc_outline` | The outline. Worker |
-| `leanpdf_doc_page_labels` | The page labels. In process |
-| `leanpdf_doc_attachments` | The attachments, listed (nothing decoded), with their annotations' icons. In process |
-| `leanpdf_doc_attachment_bytes` | The decoded bytes of attachment `index` (under the viewer's limits). In process |
-| `leanpdf_doc_layers` | The layers panel rows and the default layers state. In process |
+| `leanpdf_doc_page_labels` | The page labels. From the facts read at open |
+| `leanpdf_doc_attachments` | The attachments, listed (nothing decoded), with their annotations' icons. From the facts read at open |
+| `leanpdf_doc_attachment_bytes` | The decoded bytes of attachment `index` (under the viewer's limits). Worker |
+| `leanpdf_doc_layers` | The layers panel rows and the default layers state. From the facts read at open |
 | `leanpdf_doc_cancel` | Cancel a request (queued: dropped; in flight over 250 ms: its worker killed) |
 | `leanpdf_doc_raise` | Make a queued worker request more urgent |
 | `leanpdf_layers_toggle` | Toggle a layers-panel row in a state (radio groups, locked groups, inert headings); the new state into caller storage; synchronous |
@@ -212,7 +222,6 @@ a line says otherwise.
 | `leanpdf_attachment_size_after` | The size column after a decode (`Attach.sizeColumn`: the decoded size, or "error"; the listed size first) |
 | `leanpdf_action_describe` | An outline action in words with labels and the page count (`Links.describe`) |
 | `leanpdf_identity_line` | The trusted full-screen identity line (`Viewer.identityLine`; controls and bidi overrides blanked; never `/Title`) |
-| `leanpdf_test_render_sync` | TESTS ONLY: renders in this process on the calling thread, as the worker would, for byte comparisons |
 | `leanpdf_free_image`, `_page_index`, `_links`, `_outline`, `_labels`, `_attachments`, `_bytes`, `_layers`, `_layers_state` | Free a delivered result (NULL allowed) |
 
 The `leanpdf_attachment` struct carries, besides name, file name, description, listed size, MIME
@@ -266,7 +275,8 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | Function | Contract |
 |---|---|
 | `leanpdf_marks_init` | Initialise the marks module (calls `leanpdf_init`); 0; idempotent |
-| `leanpdf_marks_create` | The store of a PDF's bytes, its saved marks listed as saved; NULL with `*error`. The bytes are opened with repair allowed (`Api.openBytes` with default options) and there is no strict option; the core writer refuses a repaired document (rule W1), so the changes made in a store of a repaired file cannot be saved (`leanpdf_marks_save_build` returns a `LEANPDF_SAVE_ERR_*` code) |
+| `leanpdf_marks_create_doc` | The store of an open document, its saved marks listed as saved (from the facts read at open; does not wait). It keeps a reference to the document. The core writer refuses a document opened by repair (rule W1), so the changes made in its store cannot be saved (`leanpdf_marks_save_build` returns a `LEANPDF_SAVE_ERR_*` code) |
+| `leanpdf_marks_create` | For tests: `leanpdf_doc_open_bytes` with the default options (blocks), then `leanpdf_marks_create_doc` |
 | `leanpdf_marks_retain` / `leanpdf_marks_release` | Add / drop a reference |
 | `leanpdf_marks_get_state` | Counts, dirty flag, undo / redo availability |
 | `leanpdf_marks_list` / `leanpdf_marks_list_all` / `leanpdf_free_mark_list` | The marks of a page / of every page (16.5: a note on text says whether its icon was moved, `icon_moved`, and gives its leader line's ends) |
@@ -275,7 +285,8 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_marks_note_close` | Pass `LEANPDF_NOTE_CANCEL` to discard a new draft or `LEANPDF_NOTE_AWAY` to keep nonblank draft text. Both preserve stored text. |
 | `leanpdf_marks_note_event` / `leanpdf_free_note_step` | One step of the note editor (`Note.step`, 16.5): an event (`LEANPDF_NOTE_EV_*`: open, double click, Edit, Return, Save, ⌘Return, Escape, Cancel, click away, close, Delete, changed) with the editor's text in; the new mode and the effects (save, delete, reload, newline, close, open, raise, view, edit) out, which the caller carries out in order. The store keeps the mode; its marks are not changed |
 | `leanpdf_marks_note_mode` | The note editor's mode (closed, view, edit) and the note it shows |
-| `leanpdf_marks_note_glyph` / `leanpdf_free_note_glyph` | The note icon's geometry (`Core.Write.Annots.noteGlyph`, 16.5): its side (14), outline and line widths, ink colour, fold shade, and the body, fold and text lines as path texts (`M`, `L`, `C`, `Z`, y up) |
+| `leanpdf_marks_note_glyph` / `leanpdf_free_note_glyph` | The note icon's geometry (`Core.Write.Annots.noteGlyph`, 16.5): the side of the glyph's own box (14; an icon is drawn scaled to its note's rectangle), outline and line widths, ink colour, fold shade, and the body, fold and text lines as path texts (`M`, `L`, `C`, `Z`, y up) |
+| `leanpdf_marks_ink_joins` | Whether a new stroke joins a drawing (`Store.inkJoins`): an ink mark of the same page, not saved in the file, with the pen's thickness, opacity and colour |
 | `leanpdf_marks_add_highlight` / `_add_note` / `_add_comment` / `_add_free_text` / `_add_ink` / `_add_stroke` | Add a mark (each one undo step; a comment reuses a highlight's existing note; a stroke joins a drawing) |
 | `leanpdf_marks_set_text` / `_recolor` / `_set_rgb` / `_set_size` / `_set_opacity` / `_translate` | Edit a mark; `merge` joins the current slider drag's undo step |
 | `leanpdf_marks_move_note` | Move a note by the distance its icon was dragged (`Store.moveNote`, 16.5): a point note its point, a note on text only its icon (its quads and its highlight stay); dropped back on the default place it is unmoved again; `merge` after a `seal` on the press makes the drag one undo step |
@@ -284,7 +295,8 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_marks_delete` | Delete a mark (a highlight's comment goes with it) |
 | `leanpdf_marks_undo` / `leanpdf_marks_redo` | One step; -1 "nothing to undo" / "nothing to redo" |
 | `leanpdf_marks_output_estimate` | Upper bound of the saved file's size |
-| `leanpdf_marks_save_build` / `leanpdf_free_save_result` | Build the incremental update Save writes (64 fresh bytes needed for an encrypted file); `LEANPDF_SAVE_OK` or an error code |
+| `leanpdf_marks_save_build` / `leanpdf_free_save_result` | Build the incremental update Save writes (64 fresh bytes needed for an encrypted file), checked by a fresh worker before any byte is returned; `LEANPDF_SAVE_OK` or an error code. Blocks for both workers |
+| `leanpdf_marks_save_build_async` | The same in the background, of the store as it is at the call; the outcome on the caller's queue |
 | `leanpdf_marks_disk_state` | Whether the file on disk still holds the bytes the store came from |
 | `leanpdf_marks_save_route` | Save's route (`Save.route`) |
 | `leanpdf_marks_overwrite_question` / `_changed_question` / `_unsaved_question` | The dialogs' texts |
@@ -330,6 +342,7 @@ and `has_stream`. The list also carries `icons` (`leanpdf_attachment_icon`: page
 | `leanpdf_select_over_text` | Whether a point lies in a glyph box (the cursor's text test) |
 | `leanpdf_select_link_at` | The topmost link containing a point (`Links.linkAt`); -1 none |
 | `leanpdf_select_link_describe` | A link's status text (`Links.describe`) |
+| `leanpdf_select_link_openable` | Whether an external address may be opened in the web browser (`Links.openable`: `http` or `https`, printable ASCII, no quotation mark or backslash) |
 | `leanpdf_select_allowance_start` / `leanpdf_select_allowance_spend` | A search's work allowance (`Budget.Allowance`: 400 pages, 60 s); spend one page, -1 when used up |
 | `leanpdf_select_free_box_list` / `_copy_result` / `_hit_list` | Free a result (NULL allowed) |
 
@@ -351,9 +364,9 @@ Lean's runtime libraries, and print `NAME: N checks, 0 failures`.
 
 | Command | What it does |
 |---|---|
-| `SRC/NATIVE/macos/tests/run.sh` | `SRC/NATIVE/macos/build.sh`, `lake build worker`, then `core_test WORKER SRC/TEST/golden`: open, open settings on generated three-page files, page geometry (`tree.pdf` CropBoxes and `/Rotate` against `tree.pdf.expected`), async worker render byte-equal to the in-process render (`leanpdf_test_render_sync`, rotations 0–3), cancel (queued and in flight), release with pending requests, the 700 ms deadline against a 3 s stall and respawn, strict mode, the sidebar rules, error paths |
+| `SRC/NATIVE/macos/tests/run.sh` | `SRC/NATIVE/macos/build.sh`, `lake build worker`, then `core_test WORKER SRC/TEST/golden`: open, open settings on generated three-page files, page geometry (`tree.pdf` CropBoxes and `/Rotate` against `tree.pdf.expected`), async worker render byte-equal to the in-process render (rotations 0–3), an attachment's bytes, opens that stall, are given up or meet a worker that never reads, B opening while A stalls, cancel (queued and in flight), release with pending requests, the 700 ms deadline against a 3 s stall and respawn, strict mode, the sidebar rules, error paths |
 | `SRC/NATIVE/macos/tests/run_view.sh` | builds `leanpdf_view.c` with the core shim, runs `view_test` (zoom, layout, drop-downs, commands, menus, keys, toolbar, cursors, the not-initialised failures, wheel steps, page text, history, page → screen) |
-| `SRC/NATIVE/macos/tests/run_marks.sh` | runs `marks_test` on three goldens (plain, AES-128, RC4-128), writes `saved.pdf` and `export.xfdf` under `SRC/NATIVE/macos/build/marks-test/`, then `lake build inspect`, runs `inspect` on `saved.pdf`, and runs `qpdf --check` on it when `qpdf` is installed (skipped with a message otherwise) |
+| `SRC/NATIVE/macos/tests/run_marks.sh` | runs `marks_test` on three goldens (plain, AES-128, RC4-128) through the worker, compares its saves with the in-process ones, checks that stalled and refused saves leave the file as it was, writes `saved.pdf` and `export.xfdf` under `SRC/NATIVE/macos/build/marks-test/`, then `lake build inspect`, runs `inspect` on `saved.pdf`, and runs `qpdf --check` on it when `qpdf` is installed (skipped with a message otherwise) |
 | `SRC/NATIVE/macos/tests/run_select.sh` | runs `select_test WORKER SRC/TEST/golden` (selection, copy, search, Find Next/Previous steps, pointer and links, the allowance) |
 | `SRC/NATIVE/macos/tests/run_all.sh` | compiles `tests/all_headers.c` (all four headers, `-Wall -Wextra -Werror`), runs the four scripts above in turn, then lists the global symbols the four `leanpdf_*.o` objects define (`nm -g -U`) and fails on a duplicate. Prints one summary line; exit status is non-zero on any failure |
 
@@ -378,27 +391,28 @@ none pending since 11.3e2).
 | File | Role (from its header comment) |
 |---|---|
 | `main.swift` | Entry point: `LeanPdf [--] [FILE.pdf]` (an argument that begins with `-` is a file when that file exists, and every argument after `--` is a file; other `-Name value` pairs are AppKit's); in the test build only (`-D LEANPDF_TEST_MODES`, see Build), also the headless self-test when `LEANPDF_MACOS_SELFTEST=DIR` is set and the scripted session when `LEANPDF_MACOS_SESSION=SCRIPT` is set |
-| `AppDelegate.swift` | Application life cycle: menubar, the document window, files from Finder and `open -a`, About and Quit; the unsaved-marks question before quitting and before opening another file |
+| `AppDelegate.swift` | Application life cycle: menubar, the document window, files from Finder, the Dock icon and `open -a`, About and Quit; the unsaved-marks question before quitting and before opening another file |
 | `ChromeTables.swift` | Swift copies of the exported chrome tables (every C struct copied into Swift values and freed at once) |
 | `Commands.swift` | Which exported commands this shell implements (all since 11.3e2) |
 | `CoreBridge.swift` | Start-up of the C API and small conversions |
-| `Document.swift` | An open PDF over the C API v2 (a `leanpdf_document` reference, released with the object): exact page geometry, open settings, page labels |
+| `Document.swift` | An open PDF over the C API v2 (a `leanpdf_document` reference, released in the background with the object), opened in the background: exact page geometry, open settings, page labels |
 | `DocumentToolbar.swift` | The unified toolbar built from the exported toolbar table (SF Symbols, the Tk bar's order) |
 | `DocumentWindowController.swift` | The document window: toolbar, split view with sidebar and page area, command routing and enabled states, zoom and rotation commands, view modes, page field, back/forward, open settings, subtitle, titlebar flags, Copy / Find, the sidebar and full screen, Save / Save As / XFDF and the unsaved-marks question |
+| `FileDrop.swift` | Files dropped on the document window: which file opens, the refusals, the window as the drag's destination, the text view that takes no file as text |
 | `FilesTouched.swift` | The Files Touched window (Window → Files Touched, task 17.8): the Swift-side log of every file the app opened, saved, exported or imported |
 | `FindController.swift` | Find, Find Next / Previous and highlight-all on the page view |
 | `FullScreen.swift` | Native full screen with the trusted file-identity line |
 | `KeyEquivalents.swift` | Neutral keys (Menu.lean's key table) to AppKit key equivalents |
-| `LinkController.swift` | Following links on the page view; the external-link sheet (Copy Address / Cancel) |
+| `LinkController.swift` | Following links on the page view; the External link sheet (Open in Browser / Copy Address / Cancel); `WebOpener.open`, the app's only call that opens an address |
 | `MainMenu.swift` | The menubar built from the exported menu table |
 | `MarksController.swift` | Marks on the page view: the tools, highlights and notes, free text and drawings, selecting, moving, recolouring and deleting marks, undo/redo, the selection bubble and Escape |
 | `MarksModel.swift` | The marks store of one document over `leanpdf_marks.h`, created from the document's bytes |
-| `MarksPreview.swift` | The preview of edited saved marks: a second document over its own worker |
+| `MarksPreview.swift` | The preview of edited saved marks: its bytes, built by the document's worker, as a second document over its own worker |
 | `MarksViews.swift` | The views of the marks: the bubble and colour picker, the note editor, the free-text box, the tools' pop-overs |
 | `PageCanvasView.swift` | The pages, laid out by `leanpdf_view_layout` and drawn from renders; the keys the menu cannot carry |
 | `PageViewController.swift` | The content item: an `NSScrollView` over the page canvas; zoom, pinch, rotation and the navigation rules |
 | `Rendering.swift` | Asynchronous page renders through `leanpdf_doc_render` (zero-copy into a `CGImage`) |
-| `SaveController.swift` | Save, Save As…, the unsaved-marks question and XFDF import / export |
+| `SaveController.swift` | Save, Save As…, the unsaved-marks question and XFDF import / export; built, checked, written and read off the main thread |
 | `Selection.swift` | Text selection on the page view, Copy and Select All, the pointer's cursor |
 | `SelfTest.swift` | The headless self-test (below). `SelfTest*.swift` and `SmokeSession.swift` are compiled into the test build only (task 18.7) |
 | `SelfTestNav.swift` | The self-test's checks of 11.3c2 (navigation, modes, page field, history, open settings, subtitle, pill, flags) |
@@ -407,6 +421,8 @@ none pending since 11.3e2).
 | `SelfTestMarks.swift` | The self-test's checks of 11.3e1 (marks on the page) |
 | `SelfTestSave.swift` | The self-test's checks of 11.3e2 and 11.3f (Save, XFDF, the preview and the thumbnails following it) |
 | `SelfTestCutPaste.swift` | The self-test's checks of 11.6a (page field width, ⌘X / ⌘V of marks, the highlighter cursor, sliding jumps) |
+| `SelfTestWait.swift` | The self-test's checks of 29.12b (opening and saving while the worker stalls, what waits, the longest main-thread block) |
+| `SelfTestLinks.swift` | The self-test's checks of the External link sheet; the recorder that stands in for the browser |
 | `Sheets.swift` | Open and save panels and alerts as document-modal sheets |
 | `SidebarViewController.swift` | The sidebar item with its four panels and the switcher; wires them to the page view |
 | `SidebarModel.swift` | The sidebar's rules through the C API |
@@ -425,6 +441,12 @@ Swift sees the C API through `module.modulemap`: one Clang module, `LeanPdfC`, m
 
 ## Viewing (11.3c1, 11.3c2)
 
+* **Page area**: the part of the window beside the sidebar. On macOS 26 the sidebar floats over the
+  page view, so its glass shows the page behind it, but the pages are laid out, centred, fitted and
+  scrolled in the area right of it: at every zoom both edges of a page can be scrolled into view
+  there. Showing, hiding or resizing the sidebar lays the pages out once, shortly after the change.
+* **Scrolling**: a trackpad gesture moves both axes, so also diagonally. A page that fits the
+  width of the area stays centred.
 * **Zoom**: Zoom In / Out step through `View.stepInZ` / `stepOutZ` on the effective, quantised
   zoom; the toolbar's zoom drop-down offers the `ZoomChoice` presets (Automatic Zoom, Actual
   Size, Page Fit, Page Width, percentages). Every zoom or rotation change notes the page point
@@ -461,6 +483,11 @@ Swift sees the C API through `module.modulemap`: one Clang module, `LeanPdfC`, m
   (page labels as in Tk); the transient status pill (bottom centre, 4 s, then fades) shows notes
   and errors (open-settings notes, render errors); a titlebar accessory
   flags repaired and encrypted files.
+* **Pages and tiles drawn partly** (task 29.6, `leanpdf_image.partial`): when the render work limit
+  of a page or tile is reached, what was painted until then is shown inside a dashed frame with the
+  text `page drawn partly: render work limit reached` in its upper left corner, and the pill says it
+  when such a page or tile comes into view. It is kept like any other image and not asked for
+  again. A thumbnail says "drawn partly".
 
 ## Text (11.3d1)
 
@@ -476,10 +503,22 @@ Swift sees the C API through `module.modulemap`: one Clang module, `LeanPdfC`, m
   60 s); highlight-all draws every hit on the visible pages in yellow and the current one in
   orange.
 * **Links**: a click in place follows the link under it (`Links.linkAt`): a destination in the
-  document is a jump recorded in the history; **an external URI is never opened** — a
-  document-modal sheet shows the exact address with **Copy Address** and **Cancel** (Copy Address
-  only puts it on the clipboard); any other action (Launch, GoToR, JavaScript, an unknown
-  destination) is described in the pill and not followed. The app makes no `NSWorkspace` call.
+  document is a jump recorded in the history. **An external address is opened only after a
+  confirmation**: a document-modal sheet, *External link*, shows the exact address with **Open in
+  Browser**, **Copy Address** and **Cancel**, with the same words and status texts as the Tk viewer
+  (`SRC/DOC/viewer.md`, "Outline, links, history, page labels"). Cancel is the default; Return,
+  keypad Enter, Escape and ⌘. cancel. Open in Browser is there only when the core calls the address
+  openable (`leanpdf_select_link_openable`: `http` or `https`, visible ASCII, no quotation mark or
+  backslash). Any other action (Launch, GoToR, JavaScript, an unknown destination) is described in
+  the pill and not followed.
+  * macOS would rewrite some addresses, for example one with `[`, `|`, `^` or a `%` without two
+    hexadecimal digits. The browser would then get another text than the one confirmed, so the app
+    does not open them: `cannot open the address: macOS would change its text (…)`. The Tk viewer
+    opens such an address as it is.
+  * The primary spec `web_address_confirmed` is about the Tk viewer's model and does not cover
+    this app. Here `build.sh` checks that the sources hold one opening call (`WebOpener.open`; see
+    Build), and the self-test and the smoke session check that only the button leads to it. No test
+    opens a real browser: the test build is compiled without the call.
 * **Cursor**: `Toolbar.cursorFor` over what lies under the pointer (text, link, mark). With the
   Highlight tool (11.6a) the page shows a highlighter cursor (the SF Symbol `highlighter`, black
   with a white outline, hot spot at the tip) where the rule gives the I-beam or the arrow; links
@@ -517,7 +556,7 @@ FullScreen keep it closed); the toggle reopens the last panel chosen while the d
   the pages (11.3f, as Tk's `State.view`); marks not yet saved are drawn only on the page view
   (as in Tk).
 * **Outline**: an `NSOutlineView` tree (`Sidebar.rows`, `initialOpen`); a click activates the
-  destination (a jump in the history; an external address goes to the same Copy Address sheet).
+  destination (a jump in the history; an external address goes to the same External link sheet).
 * **Attachments**: listed without decoding (name, the size known without decoding, a tooltip with
   description, type, dates, page, problem). Save Attachment As… (double-click, Return, the context
   menu) decodes, then asks with an `NSSavePanel` and refuses `Attach.targetProblem`'s targets.
@@ -545,22 +584,28 @@ it. A document's `/PageMode /FullScreen` enters full screen on open with the not
   colour, font size, thickness and opacity; Escape closes the topmost transient and keeps the tool
   (`leanpdf_marks_escape_closes`).
 * **Bubble**: after a selection a floating bar (glass on macOS 26, a material before) offers the
-  five highlight colours and Comment (plus Copy, a native addition); on a selected highlight the
+  five highlight colours and Comment; on a selected highlight the
   edit bubble offers its colour (the picker), Comment and Delete. Placement is `Bubble.place`.
+  Copy is ⌘C, Edit → Copy and the first entry of the page's context menu (enabled with a selection).
 * **Notes**: Add comment anchors by `Marks.noteAnchor` (the clicked point, or the selection's
   quads). The C API supplies the rectangle used for drawing, clicks and editor placement.
-  Point notes stay at their point. Selection notes and highlight comments sit 4 page units
-  inside the right edge, moving down to avoid other icons or up if space runs out below (D26,
-  issue #11); a note on text whose icon the reader dragged (16.5) keeps the place it was
-  dropped at. Older saved selection notes keep their stored rectangle until resaved.
-  **The icon** (16.5) is the rounded sticky note of Decisions 16.1(b): 14 × 14 page
-  units, a rounded square in the note's colour with its upper-right corner folded (the fold in
-  the colour times the fold shade), outlined `#3b3b44`, two dark text lines. `NoteIcon` parses
-  the paths of `leanpdf_marks_note_glyph` into `NSBezierPath`s (no second copy of the
+  Point notes stay at their point. The icon of a note on text, a highlight's comment included, sits
+  at the end of the text: on the upper-right corner of its last box, which it covers by 1 page unit
+  in each direction (Decision D29), with a side of 4/5 of that box's height, at least 8 and at most 14 units (deviation D-006 in
+  `SRC/DOC/deviations-from-spec.md`). Icons that would overlap move to the next free place of
+  the row, for at most 300 notes of a page. A note whose icon the reader dragged (16.5) keeps the
+  place it was dropped at. The saved icon of an earlier build keeps its stored rectangle until the
+  note is saved again.
+  **The icon** (16.5) is the rounded sticky note of Decisions 16.1(b), 14 × 14 page
+  units for a point note: a rounded square in the note's colour with its upper-right corner folded
+  (the fold in the colour times the fold shade), outlined `#3b3b44`, two dark text lines. `NoteIcon`
+  parses the paths of `leanpdf_marks_note_glyph` into `NSBezierPath`s (no second copy of the
   geometry in Swift), so it matches the Tk icon and the saved appearance the renderer paints
   for saved notes; a comment's icon is always drawn by the view, in the rectangle the C API
-  gives. A note on text shows its quads dashed and, once its icon was moved, a dashed leader
-  line from the first quad to the icon.
+  gives. The glyph is scaled to that rectangle, and all dashed lines are drawn before the icons. An
+  unsaved highlight made after a note is still multiplied over that note's icon and dashed lines
+  until it is saved. A note on text shows its quads dashed and, once its icon was moved, a dashed
+  leader line from the first quad to the icon.
   **Moving** (16.5): a press on a note's icon (`noteIconAt`: the icon box only; a press on its
   quads still selects text) seals the history; past `TextController.clickSlop` the icon (with
   its leader line) follows the pointer, and on release `leanpdf_marks_move_note` moves the note
@@ -583,9 +628,13 @@ it. A document's `/PageMode /FullScreen` enters full screen on open with the not
   note's own icon is no click away (16.c2, `keepsNote`); a double click on a note's icon opens
   it in edit.
 * **Edit**: a click on a mark selects it; free text and drawings move by dragging; a double click
-  edits a text box in place (Escape or a click elsewhere commits); a drawing session's strokes are
-  one mark; a slider drag is one undo step. Delete removes the selected mark (a highlight's comment
-  goes with it). Undo / Redo (⌘Z / ⇧⌘Z) step the store's history.
+  edits a text box in place (Escape or a click elsewhere commits). The strokes of a drawing session
+  on one page with the same colour, thickness and opacity are one mark. The Draw pop-over sets the
+  pen for the next strokes only and changes no existing drawing (deviation D-007); the Add text
+  pop-over applies to the selected or open text box, and a drag of its size slider is one undo step.
+  Both delete keys, ⌫ and fn+⌫, remove the selected mark (a highlight's comment goes with it); with
+  a note open read-only they remove that note, and in a text they edit it. A held key deletes one
+  mark only. Undo / Redo (⌘Z / ⇧⌘Z) step the store's history.
 * Saved marks are painted by the renderer; new ones are drawn by the page view over it.
 
 ## Save, Save As, XFDF (11.3e2)
@@ -603,17 +652,58 @@ marks asks Save / Don't Save / Cancel (a failed save aborts the close). Import X
 not already present (one undo step; a refused file changes nothing); Export XFDF writes
 `STEM.xfdf`. Output is capped at `leanpdf_marks_output_ceiling` (half of it for an export).
 
+What is being typed is not lost. Save, Save As… and Export first take the text of an open text box
+and of a note being edited (`storeEdits`); a note that is only shown stays open. Open, a dropped
+file, closing the window and quitting commit the text box and close the note as a click away does
+(`settleEdits`), before the unsaved-marks question. A stroke or a move that is still going on ends
+there and counts.
+
+Opening and saving never hold the window (task 29.12b; the rules and reasons are in
+`SRC/DOC/macos-design.md` §3). An open runs in the background: the window keeps its document, says
+`opening NAME...` after 0.1 s, and a newer open replaces the older. A save is built and checked by the
+workers and written on its own queue. Meanwhile:
+
+| | while a file opens | while a save, export or import runs |
+|---|---|---|
+| scroll, page, zoom, rotate, view modes, sidebar | yes | yes |
+| search, select, copy | yes | wait |
+| edit marks, undo, Save, Save As…, XFDF | wait | wait |
+| Open, a dropped file | replaces the open | wait |
+| Close, Quit | give the open up | wait |
+
+What has to wait does nothing and the pill says `saving to FILE: please wait until it has finished`
+(`opening NAME: …`, `exporting to FILE: …`, `importing FILE: …`).
+
+## Files dropped on the window
+
+A PDF dropped anywhere on the document window opens there: on the page area, the sidebar, the
+toolbar or a text field. The rules and words are the Tk viewer's (`SRC/DOC/viewer.md`, "Files
+dropped on the window"): the first file named `.pdf` (any case) that is no folder opens, after the
+unsaved-marks question, and the pill names it and counts the files that were ignored. The rules are
+Swift code here (`FileDrop.choose`). What differs:
+
+* A drag that would open nothing is refused while it is over the window, and the pill says why
+  (`cannot open NAME: not a PDF file`), because AppKit sends no drop for a refused drag. Over 10,000
+  files: `cannot open N files at once`.
+* While a sheet or dialog is up, a drag is refused without a message. A file dropped on the
+  note's pop-over is refused too.
+* Files from Finder, the Dock icon and `open -a` follow the same rules, except that a file without a
+  `.pdf` name opens when there is no other, and an open sheet does not refuse them.
+
+The self-test and the smoke session call the window's dragging methods with a stand-in for the drag.
+Real drops from Finder have not been tried yet.
+
 ## Files Touched (17.8)
 
 Window → Files Touched lists every file the app touched since it started, in order, with the time
-and what was done: **opened** (recorded in `Document.init(url:)`, which every way of opening goes
-through: the open panel, drag and drop, Open Recent, the command line, the reopen after a save),
-**saved** (`SaveController.writeAtomic`: Save, Save As…), **exported** (the same write for Export
-Annotations…), **imported** (the read of an XFDF file) and **attachment saved** (Save attachment
-as…). It is a **Swift-side record, checked by tests, not proven** (ledger Decisions 17.1 §9).
-The Tk viewer's Files touched… panel shows the Lean reference monitor's log, proven equal to the
-trace's file operations (`Effect.filesTouched_eq_fsOps`); AppKit's file I/O is not Lean code, so
-here the log is whatever the Swift code records at those call sites. The self-test
+and what was done: **opened** (recorded in `Document`'s initialiser, which every way of opening goes
+through: the open panel, a dropped file, Finder and the Dock icon, the command line, the reopen
+after a save), **saved** (`SaveController`, once the file is written: Save, Save As…), **exported** (the same
+write for Export Annotations…), **imported** (the read of an XFDF file) and **attachment saved**
+(Save attachment as…). It is a **Swift-side record, checked by tests, not proven** (ledger Decisions
+17.1 §9). The Tk viewer's Files touched… panel shows the Lean reference monitor's log, proven equal
+to the trace's file operations (`Effect.filesTouched_eq_fsOps`); AppKit's file I/O is not Lean code,
+so here the log is whatever the Swift code records at those call sites. The self-test
 (`SelfTestSave.swift`, run in CI by `SRC/NATIVE/macos/selftest.sh`) checks that an open, a save, an XFDF
 export and an XFDF import appear in it; an attachment save is recorded but not checked. Nothing
 checks that the log is complete: a file access added elsewhere in the Swift code would not be
@@ -628,11 +718,12 @@ recording them) are not in the shipped app: they exist only in the test build
 ## Preview of edited saved marks (11.3e2, 11.3f)
 
 While saved marks are changed or deleted, the pages show the document as the next save will write
-it: `leanpdf_marks_preview` builds the bytes on a background queue from a snapshot of the store,
+it: `leanpdf_marks_preview`, called on a background queue, has the document's worker build the bytes
+from a snapshot of the store,
 and they are opened with `leanpdf_doc_open_bytes` as a **second document over its own confined
 worker**. The page canvas and (11.3f) the thumbnails send their renders there; layout, text and
 links stay with the opened document, as in Tk. A newer edit supersedes a preview still being
-built; an error leaves the pages as they are and the pill says why; undoing back to the file's
+built (one that has not started yet is not built, and its bytes are not opened); an error leaves the pages as they are and the pill says why; undoing back to the file's
 state renders from the document itself again. Preview documents are released on a background
 queue.
 
@@ -678,7 +769,14 @@ After linking, `build.sh` scans the shipped binary (`leanpdf-mac` and
 name (`SelfTest…`, `SmokeSession`, `ScriptedDialogs`) or test-mode variable name
 (`LEANPDF_MACOS_SELFTEST`, `LEANPDF_MACOS_SESSION…`, `LEANPDF_SESSION_IN`) appears. The same scan
 must find them in `test/leanpdf-mac`, so a scan that cannot see such names fails instead of
-passing. The Swift sources are compiled twice (about as long again as one app build).
+passing.
+
+`build.sh` also checks that the app can open an address in one place only. It fails when the Swift
+sources use `NSWorkspace` or Launch Services anywhere but in the one call of `WebOpener.open`
+(`LinkController.swift`), apart from two uses that open nothing (the Reduce motion setting and the
+call's empty configuration), and it tests itself with planted uses. The opening call's selector must
+be in the shipped binary and must not be in the test binary. This is a check of the source text, not
+a proof. The Swift sources are compiled twice (about as long again as one app build).
 
 Scripts never launch the app.
 
@@ -736,13 +834,27 @@ pages 1 to 10 at 2x, the real scroll view and page canvas at 1x and 2x backing, 
   appending, the preview after deleting a saved highlight — pixels — and, 11.3f, the thumbnails
   rendered from that preview and back from the file after the undo), encrypted files, the
   changed-on-disk check, the unsaved-marks question, XFDF export / import;
+* `SelfTestWait.swift` (29.12b): opening and saving while the worker stalls, on a window that is never
+  shown: the message at the deadline, another file while the first stalls, what goes on and what is
+  told to wait, close and quit during a save, a stroke being drawn when the save starts, a save, an
+  edit and a save, the unsaved-marks question while a file opens, letting go of a busy document, XFDF
+  on the save queue. It prints the longest time the main thread was busy at a stretch in each case
+  and fails above 1 s (the stalls are 1.5 s and more). `LEANPDF_SELFTEST_ONLY=waiting` runs this block
+  alone;
 * `SelfTestCutPaste.swift` (11.6a): the page field's width (narrower than the old 56 pt box, "of
   N" right after it, wider for roman labels and many pages), ⌘X / ⌘V of a highlight with its
   comment, a note, free text and a drawing (same page and page 2, one undo step each, undo /
   redo, a second paste, the text on a private pasteboard, the Edit items), the highlighter
   cursor, and sliding jumps (a page jump and an outline click on a generated five-page file pass
   through intermediate positions and end exactly where the immediate jump lands; the Reduce
-  motion rule).
+  motion rule);
+* `SelfTestLinks.swift`: the External link sheet on a generated file (its text, buttons and
+  default, every way out of it, long addresses, addresses that may not be opened or that macOS would
+  change, an outline item, a failure), with a recorder in place of the browser.
+
+The same files also check the page area beside the sidebar at several zooms, diagonal wheel events,
+files dropped on the window, text being typed when the document is saved or closed, the pen, the
+delete keys, Copy in the page's context menu, and the place, size and drawing of note icons.
 
 It writes PNGs and `timings.txt` to DIR, prints `failures: N` and exits 0 when `N` is 0.
 
