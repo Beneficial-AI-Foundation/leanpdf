@@ -64,4 +64,20 @@ across jobs.
 
 ## Files in today's bundles
 
-BUNDLES
+For M30 (1): the bundles of the existing viewers must keep their files when the new one is added. Paths are inside the
+top folder `LeanPDF/`.
+
+**Windows x86_64**, `LeanPDF-windows-x86_64.zip`, from a release dry run at `b616ef42` (run 52014462657), 1,031 files:
+`LICENSE LICENSE-jbig2.txt LICENSE-tcl.txt LICENSE-tk.txt README.txt bin/inspect.exe bin/libtommath.dll bin/tcl90.dll
+bin/tcl9tk90.dll bin/viewer.exe bin/worker.exe bin/zlib1.dll`, and the Tcl/Tk 9.0.4 library: 828 files under
+`lib/tcl9.0`, 5 under `lib/tcl9`, 186 under `lib/tk9.0`.
+
+**Linux**, `LeanPDF-linux-aarch64.tar.gz`, from the dry run of 2026-12-18 at `db11432e` (run 50353135389), 436 files:
+`LICENSE LICENSE-tcl.txt LICENSE-tk.txt README.txt bin/inspect bin/viewer bin/worker install-desktop.sh leanpdf
+leanpdf.desktop leanpdf.png lib/libtcl9.0.so lib/libtcl9tk9.0.so`, 232 files under `lib/tcl9.0`, 5 under `lib/tcl9`,
+186 under `lib/tk9.0`. Since then `build-release.sh` also copies `LICENSE-jbig2.txt`. The job of 2026-12-26 failed when it
+downloaded elan and is repeated; its list replaces this one. x86_64 is built by the same script at VeriLib.
+
+**macOS arm64**, `LeanPdf.app`, read from `SRC/NATIVE/macos/build.sh` (no release job packs it): `Contents/Info.plist`,
+`Contents/PkgInfo`, `Contents/MacOS/LeanPdf`, `Contents/Helpers/worker`, `Contents/Resources/LeanPdf.icns`, and the
+files `codesign` adds.

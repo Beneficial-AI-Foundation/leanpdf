@@ -34,7 +34,7 @@ to the code the core reaches in both pinned pure Lean decoders, `jpeg2000` and `
 
 ## What is verified, at a glance
 
-The **43 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (18), Stability (5) and
+The **44 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (19), Stability (5) and
 Correctness (20). Each row names the Lean statement and explains where the guarantee
 applies. The diagram groups related results by the component they describe.
 

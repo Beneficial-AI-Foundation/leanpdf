@@ -305,7 +305,7 @@ the shell. The other two roots bring in the shell modules used by the guarantees
 imports the corresponding `LeanPdfProof.ForHumans` modules. Each proof refers to the
 existing theorem in the code or proof library.
 
-In particular, these 14 of the 43 primary specs in [specs.csv](../../specs.csv)
+In particular, these 14 of the 44 primary specs in [specs.csv](../../specs.csv)
 depend on shell theorems.
 
 | Module under `LeanPdf.Shell` | Names in the specification library |
