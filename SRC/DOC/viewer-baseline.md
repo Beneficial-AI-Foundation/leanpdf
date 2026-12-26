@@ -55,12 +55,72 @@ frames to compare with.
 
 The Tk viewer was not measured at scale 2. The gate of D30 (9) at that scale is for the new viewer alone.
 
-## macOS and Windows: not measured yet
+## macOS and Windows: how they are measured
 
-This machine runs neither. No CI job takes these numbers today: the `macos` job runs the app's self-tests and not
-`macos-corpus.sh`, and the Windows job runs the smoke without timings. Row 30.5a adds them to CI, so that both
-viewers of a platform can be measured in the same job in 30.21; hosted machines differ too much from run to run to compare
-across jobs.
+The workflow [viewer-timing.yml](../../.github/workflows/viewer-timing.yml) (row 30.5a) builds and measures both on hosted
+runners. It is started by hand (Actions, "Viewer timings", Run workflow) once it is on `main`; before that, a push that
+changes the workflow, `viewer-timing.py` or `macos-corpus.sh` starts it. Each job shows a table in its
+summary and keeps every number as JSON in the artifact `viewer-timing-macos` or `viewer-timing-windows` for 90 days.
+Hosted machines differ from run to run: compare only numbers of the same job. So 30.21 adds `viewer-gtk` to
+these jobs.
+
+The corpus here is the pinned subset, 16 files ([pinned.txt](../TOOLS/corpus/pinned.txt)). When a site refuses the
+runner, fewer files are measured and the job gives a warning.
+
+The two platforms are measured by different methods, so their numbers must not be set beside each other:
+
+* **macOS**: `SRC/TOOLS/macos-corpus.sh`, with the definitions of [macos-smoke.md](macos-smoke.md). The app's test build
+  measures itself in headless sessions, 1600 × 1000, continuous view. Time to display runs from a page's request to its delivery, without
+  the drawing on a screen. The job fails when a threshold of M8 fails.
+* **Windows**: `SRC/TOOLS/viewer-timing.py`, the script of the Linux table above, on the released `viewer.exe`. It reads the
+  pixels inside the program's window on the runner's desktop and sends real key and wheel input. The job fails when a file could
+  not be measured; it has no threshold for the times.
+
+What to know when reading the Windows numbers:
+
+* The job asks for a screen of 1920 × 1080. The window is cut to what fits beside the taskbar, title and menu, and its size is in the table.
+* A reading of the screen may wait for the compositor, which draws about 60 times a second. Times of a few
+  milliseconds cannot be told apart then; the table gives the length of one reading.
+* The continuous view has no key that goes to exactly the next page: Page Down moves nine tenths of the window. So "time to
+  display" is the time from that key until the last change of the page area. It is not the time to display of the corpus
+  tables, which is measured inside the program for each page.
+* A press follows one second of rest, so the viewer has often drawn the next pages already. The number says what a
+  reader waits for, not how long a page takes to render.
+* Memory is the peak working set (Linux: peak resident set; macOS: peak physical footprint).
+
+### macOS: the app on the pinned corpus
+
+**Not measured yet.** To be filled from the first run of the workflow, with its date, commit, run number and machine.
+
+| | Measured | Threshold |
+|---|---|---|
+| Files opened, pages displayed | not measured yet | all |
+| Time to display a page: median / p95 / longest | not measured yet | p95 ≤ 500 ms |
+| Wait after Next page: median / p95 / longest | not measured yet | |
+| Open: median / longest | not measured yet | |
+| Longest block of the main thread | not measured yet | ≤ 5 s |
+| Peak footprint: app, worker | not measured yet | ≤ 1 GiB |
+| Sessions on three papers | not measured yet | all |
+
+### Windows: the Tk viewer, seen from outside
+
+**Not measured yet.** To be filled from the same run.
+
+| 5 starts, 60 notches each | `arxiv-1706.03762` (15 pages) | `arxiv-2303.08774` (100 pages) |
+|---|---|---|
+| Window; one reading of the page area | not measured yet | not measured yet |
+| Start of the process to the finished first screen: median (min to max) | not measured yet | not measured yet |
+| Wheel notch to the first changed pixel: median / p95 / longest | not measured yet | not measured yet |
+| Wheel notch to the last change: median / p95 / longest | not measured yet | not measured yet |
+| Peak memory: viewer, its worker | not measured yet | not measured yet |
+
+| The pinned corpus, one start and up to 30 presses of Page Down per file | |
+|---|---|
+| Files measured | not measured yet |
+| Start of the process to the finished first screen: median / longest | not measured yet |
+| Page Down to the first changed pixel: median / p95 / longest | not measured yet |
+| Page Down to the last change: median / p95 / longest | not measured yet |
+| Peak memory, largest file: viewer, its worker | not measured yet |
 
 ## Files in today's bundles
 
