@@ -39,6 +39,13 @@ program**, whatever its event order or nesting:
   `Op.filesTouched` reads it for the viewer's panel without changing it
   (`filesTouched_log_unchanged`, task 17.8).
 
+**Two window toolkits** (task 30.7a, `SRC/DOC/gtk-shell-design.md` §5). `MonitorConfig.toolkit` says
+which one an executable has, and `Policy.check` first asks whether the operation belongs to it
+(`Op.fits`). The Tk viewer, the inspector and the worker have `tk`, the default: every operation of
+the lean-gtk viewer's window is refused for them (`other_toolkit_never_issued`,
+`tk_no_display_op`). The lean-gtk viewer has `leanGtk`, for which every Tk operation is refused and
+the window is a connection to the local display (`display_ops_local`).
+
 The lists of `Monitor` are for the proofs. The interpreter holds the same state as an `Effect.Live`
 (`Shell/Effect/Live.lean`, task 29.23a), proved equal, so that a long session stays fast.
 
@@ -77,6 +84,9 @@ inductive Capability where
   /-- Hand a web address to the system's web browser, another program (`Op.openUri` only,
   `browser_ops_covered`). It is not `network`: the browser connects, this program does not. -/
   | browser
+  /-- The window of the lean-gtk viewer: the connection to the local display server, or the calls of
+  the macOS and Windows window shims. -/
+  | display
   /-- A camera. No operation has it (`no_camera`). -/
   | camera
   /-- A microphone. No operation has it (`no_microphone`). -/
@@ -199,6 +209,8 @@ inductive EnvKey where
   | viewerView
   /-- `LEANPDF_VIEWER_WORKER`. -/
   | viewerWorker
+  /-- `DISPLAY` (the lean-gtk viewer on Linux only, `Op.fits`). -/
+  | display
   deriving DecidableEq, Repr
 
 /-- The variable's name. -/
@@ -218,6 +230,7 @@ def EnvKey.name : EnvKey → String
   | .viewerGeometry => "LEANPDF_VIEWER_GEOMETRY"
   | .viewerView => "LEANPDF_VIEWER_VIEW"
   | .viewerWorker => "LEANPDF_VIEWER_WORKER"
+  | .display => "DISPLAY"
 
 /-- Whether the variable names an inspector output path (its value may become a writable
 command-line grant, `Op.cliGrant`). -/
@@ -323,6 +336,125 @@ structure FileEntry where
   /-- The path. -/
   path : String
   deriving DecidableEq, Repr
+
+/-! ## The window of the lean-gtk viewer (task 30.7a) -/
+
+/-- Which window toolkit an executable has. `tk` is also the value of the programs without a
+window (the worker, the inspector). -/
+inductive Toolkit where
+  /-- Tcl/Tk, or no window. -/
+  | tk
+  /-- lean-gtk. -/
+  | leanGtk
+  deriving DecidableEq, Repr
+
+/-- An open connection to the local display server (an index into the interpreter's table). -/
+structure DisplayId where
+  /-- The index. -/
+  id : Nat
+  deriving DecidableEq, Repr
+
+/-- A block of memory shared with the display server (an index into the interpreter's table). -/
+structure ShmId where
+  /-- The index. -/
+  id : Nat
+  deriving DecidableEq, Repr
+
+/-- What a wait on a display connection found. All false: the time is over. -/
+structure DisplayReady where
+  /-- Bytes can be read. -/
+  readable : Bool
+  /-- Bytes can be written. -/
+  writable : Bool
+  /-- The server closed the connection. -/
+  hangup : Bool
+  /-- The connection is broken. -/
+  error : Bool
+  /-- A signal ended the wait. -/
+  interrupted : Bool
+  deriving DecidableEq, Repr
+
+/-- The file chooser that the lean-gtk viewer draws in its own window, as far as the monitor knows
+it. -/
+structure Chooser where
+  /-- A save dialog. -/
+  save : Bool
+  /-- The folders it knows: the first one. -/
+  folders : List String
+  deriving DecidableEq, Repr
+
+/-- The calls of lean-gtk's macOS and Windows window shims, one constructor per function. Three are
+missing because their answers can carry a file that the user chose or dropped, which would have to
+give a grant (task 30.7b): the transfer call of macOS (which also carries the clipboard), and on
+Windows the answer of a file dialog and the names of dropped files. -/
+inductive WindowCall where
+  /-- macOS: monotonic time. -/
+  | macNow
+  /-- macOS: open the window. -/
+  | macOpen (w h : UInt32) (title : String)
+  /-- macOS: the title and the size limits. -/
+  | macConfigure (title : String) (minW minH maxW maxH : UInt32)
+  /-- macOS: close the window. -/
+  | macClose
+  /-- macOS: the next event, waiting at most `ms` milliseconds. -/
+  | macNext (ms : UInt32)
+  /-- macOS: show these pixels. -/
+  | macPresent (w h : UInt32) (pixels : ByteArray)
+  /-- macOS: the pixels that the window shows. -/
+  | macReadback (w h budget : UInt32)
+  /-- macOS: how many shared surfaces the window server uses. -/
+  | macSurfacesInUse
+  /-- macOS: make a shared surface. -/
+  | macSurfaceCreate (slot w h : UInt32)
+  /-- macOS: write rows into a surface. -/
+  | macSurfaceWrite (slot row : UInt32) (rows : ByteArray)
+  /-- macOS: show a surface. -/
+  | macSurfaceShow (slot : UInt32)
+  /-- macOS: drop all surfaces. -/
+  | macSurfacesClear
+  /-- macOS: the menu bar. -/
+  | macService (revision : UInt64) (rows : Array (String × Array (String × UInt32 × Bool)))
+  /-- macOS: the accessibility tree. -/
+  | macAccessibility (revision : UInt64) (rows : Array (ByteArray × String × String))
+  /-- Windows: monotonic time. -/
+  | winNow
+  /-- Windows: open the window. -/
+  | winOpen (w h : UInt32) (title : String)
+  /-- Windows: the title, the size limits and full screen. -/
+  | winConfigure (title : String) (minW minH maxW maxH : UInt32) (full : Bool)
+  /-- Windows: close the window. -/
+  | winClose
+  /-- Windows: the next event, waiting at most `ns` nanoseconds. -/
+  | winNext (ns : UInt64)
+  /-- Windows: show these rows of pixels. -/
+  | winPresent (w h row : UInt32) (rows : ByteArray)
+  /-- Windows: the pixels that the window shows. -/
+  | winReadback (w h : UInt32)
+  /-- Windows: put text on the clipboard. -/
+  | winCopy (units : ByteArray) (deadline : UInt64)
+  /-- Windows: the clipboard's text, at most `most` units. -/
+  | winPaste (most : Nat)
+  /-- Windows: show a file dialog. Its answer comes by another call, which is not here yet. -/
+  | winDialog (serial mode : UInt32) (title : String) (deadline : UInt64)
+  /-- Windows: the system's colours and text size. -/
+  | winAppearance
+  /-- Windows: where the input method shows its window. -/
+  | winIme (serial x0 y0 x1 y1 : UInt32)
+  /-- Windows: the accessibility tree. -/
+  | winPublish (revision : UInt64) (rows : Array (ByteArray × String × String))
+  /-- Windows: the next request of an accessibility client. -/
+  | winRequest
+
+/-- The answer type of a window call. -/
+def WindowCall.Result : WindowCall → Type
+  | .macNow | .winNow => Nat
+  | .macOpen .. | .macConfigure .. | .macClose | .macPresent .. | .macSurfacesClear
+  | .macService .. | .macAccessibility .. | .winOpen .. | .winConfigure .. | .winClose
+  | .winPresent .. | .winDialog .. | .winIme .. | .winPublish .. => Unit
+  | .macNext _ | .winNext _ | .winPaste _ | .winRequest => Option ByteArray
+  | .macReadback .. | .winReadback .. | .winAppearance => ByteArray
+  | .macSurfacesInUse | .macSurfaceCreate .. | .macSurfaceWrite .. | .macSurfaceShow _ => UInt32
+  | .winCopy .. => Bool
 
 /-! ## Operations and programs -/
 
@@ -458,6 +590,31 @@ inductive Op : Type → Type 1 where
   | newPromise {α : Type} [Nonempty α] : Op (IO.Promise α)
   /-- Resolve a promise. -/
   | resolve {α : Type} (p : IO.Promise α) (a : α) : Op Unit
+  /-- The lean-gtk viewer shows a file chooser in its own window, starting at the folder `start`: the
+  home folder, or a name that an allowed operation returned. -/
+  | chooserBegin (save : Bool) (start : String) : Op Unit
+  /-- The chooser is gone. -/
+  | chooserEnd : Op Unit
+  /-- Connect to the local display server number `n`; ends the startup phase. No operation can name a
+  host. -/
+  | displayConnect (n : Nat) : Op DisplayId
+  /-- Read at most `most` bytes; `none`: try again, empty: the server is gone. -/
+  | displayRead (d : DisplayId) (most : Nat) : Op (Option ByteArray)
+  /-- Write from `offset` on; the number of bytes taken. -/
+  | displayWrite (d : DisplayId) (bytes : ByteArray) (offset : Nat) : Op Nat
+  /-- Wait at most `ns` nanoseconds (`none`: no limit) until bytes can be read, or written too when
+  `writable`. -/
+  | displayWait (d : DisplayId) (writable : Bool) (ns : Option Nat) : Op DisplayReady
+  /-- Close the connection. -/
+  | displayClose (d : DisplayId) : Op Unit
+  /-- A new block of shared memory of `size` bytes. -/
+  | displayReserve (size : Nat) : Op ShmId
+  /-- Copy bytes into a block. -/
+  | displayFill (m : ShmId) (offset : Nat) (bytes : ByteArray) : Op Unit
+  /-- Send a packet together with the block's descriptor; the number of bytes taken. -/
+  | displayAttach (d : DisplayId) (m : ShmId) (packet : ByteArray) : Op Nat
+  /-- A call of the macOS or Windows window shim. Opening the window ends the startup phase. -/
+  | window (c : WindowCall) : Op c.Result
 
 /-- **A program**: a deep embedding, so a `bind` never re-traverses its left side. -/
 inductive App : Type → Type 1 where
@@ -517,6 +674,9 @@ def Op.cap {α : Type} : Op α → Capability
   | .monoNanos | .sleep _ => .clock
   | .randomBytes _ => .random
   | .getEnv _ | .cliGrant .. => .env
+  | .chooserBegin .. | .chooserEnd => .ui
+  | .displayConnect _ | .displayRead .. | .displayWrite .. | .displayWait .. | .displayClose _
+  | .displayReserve _ | .displayFill .. | .displayAttach .. | .window _ => .display
   | .openUri _ => .browser
   | .exit _ | .endStartup | .filesTouched | .selfEnvCount | .selfFence .. | .selfConfine
   | .selfArmCpu
@@ -724,7 +884,8 @@ def Event.files : Event → List FileEntry
 
 /-- Whether an issued operation ends the startup phase. -/
 def Op.endsStartup {α : Type} : Op α → Bool
-  | .uiSetHandler _ | .selfConfine | .endStartup => true
+  | .uiSetHandler _ | .selfConfine | .endStartup | .displayConnect _
+  | .window (.macOpen ..) | .window (.winOpen ..) => true
   | _ => false
 
 /-- Whether an event ends the startup phase. -/
@@ -799,6 +960,17 @@ def Op.label {α : Type} : Op α → String
   | .cancel _ => "cancel"
   | @Op.newPromise _ _ => "newPromise"
   | .resolve .. => "resolve"
+  | .chooserBegin sv p => s!"chooserBegin {sv} {p}"
+  | .chooserEnd => "chooserEnd"
+  | .displayConnect n => s!"displayConnect {n}"
+  | .displayRead d n => s!"displayRead {d.id} {n}"
+  | .displayWrite d b off => s!"displayWrite {d.id} {b.size} {off}"
+  | .displayWait d w _ => s!"displayWait {d.id} {w}"
+  | .displayClose d => s!"displayClose {d.id}"
+  | .displayReserve n => s!"displayReserve {n}"
+  | .displayFill m off b => s!"displayFill {m.id} {off} {b.size}"
+  | .displayAttach d m b => s!"displayAttach {d.id} {m.id} {b.size}"
+  | .window _ => "window"
 
 /-- A printable form of a result (`_` where it is not data worth comparing). -/
 def Op.retLabel : {α : Type} → Op α → α → String
@@ -847,6 +1019,8 @@ structure MonitorConfig where
   args : List String := []
   /-- Whether command-line paths may be writable (the inspector's outputs). -/
   cliOutputs : Bool := false
+  /-- The window toolkit of this executable; only the lean-gtk viewer sets `leanGtk`. -/
+  toolkit : Toolkit := .tk
 
 /-- **The monitor state.** -/
 structure Monitor where
@@ -867,6 +1041,12 @@ structure Monitor where
   /-- The web addresses the user confirmed and that were not opened yet, one entry per
   confirmation. -/
   uris : List String := []
+  /-- The home folders read from the environment (`EnvKey.home`). -/
+  homes : List String := []
+  /-- The display connections opened. -/
+  displays : List DisplayId := []
+  /-- The file chooser that is open in the lean-gtk viewer's window. -/
+  chooser : Option Chooser := none
 
 /-- The initial monitor. -/
 def Monitor.init (cfg : MonitorConfig) : Monitor := { cfg }
@@ -881,6 +1061,37 @@ def Event.urisAfter (uris : List String) (e : Event) : List String :=
     | some address => uris.erase address
     | none => uris) ++ e.confirmedUri.toList
 
+/-- The home folder a returned operation read from the environment. -/
+def Op.retHome : {α : Type} → Op α → α → List String
+  | _, .getEnv k => fun r => if k == .home then r.toList else []
+  | _, _ => fun _ => []
+
+/-- The home folder an event reads from the environment. -/
+def Event.homes : Event → List String
+  | .ret o r => o.retHome r
+  | _ => []
+
+/-- The display connection a returned operation opened. -/
+def Op.retDisplay : {α : Type} → Op α → α → List DisplayId
+  | _, .displayConnect _ => fun d => [d]
+  | _, _ => fun _ => []
+
+/-- The display connection an event opens. -/
+def Event.displays : Event → List DisplayId
+  | .ret o r => o.retDisplay r
+  | _ => []
+
+/-- What an issued operation does to the chooser. -/
+def Op.chooserIssue {α : Type} (c : Option Chooser) : Op α → Option Chooser
+  | .chooserBegin save start => some { save, folders := [start] }
+  | .chooserEnd => none
+  | _ => c
+
+/-- The chooser after an event. -/
+def Event.chooserAfter (c : Option Chooser) : Event → Option Chooser
+  | .issue o => o.chooserIssue c
+  | _ => c
+
 /-- **The monitor after an event.** -/
 def Monitor.after (s : Monitor) (e : Event) : Monitor :=
   { s with grants := s.grants ++ e.mints
@@ -889,7 +1100,10 @@ def Monitor.after (s : Monitor) (e : Event) : Monitor :=
            startup := s.startup && !e.endsStartup
            log := s.log ++ e.files
            refusals := s.refusals + e.refusals
-           uris := e.urisAfter s.uris }
+           uris := e.urisAfter s.uris
+           homes := s.homes ++ e.homes
+           displays := s.displays ++ e.displays
+           chooser := e.chooserAfter s.chooser }
 
 /-- The monitor's verdict. -/
 inductive Decision where
@@ -927,8 +1141,29 @@ def Monitor.cliNamed (s : Monitor) (p : String) : Bool :=
 def Monitor.canOpenUri (s : Monitor) (address : String) : Bool :=
   App.Links.openable address && s.uris.contains address
 
-/-- **The reference monitor.** -/
-def Policy.check (s : Monitor) : {α : Type} → Op α → Decision
+/-- The toolkit an operation belongs to; `none`: any program may ask for it. -/
+def Op.toolkit? {α : Type} : Op α → Option Toolkit
+  | .uiInit | .tcl _ | .tclScript _ | .photoPut .. | .uiSetHandler _ | .uiMainLoop | .uiQuit
+  | .askOpen _ | .askSave _ | .takeDrop | .askChoice .. | .askUri _ => some .tk
+  | .getEnv k => if k == .display then some .leanGtk else none
+  | .chooserBegin .. | .chooserEnd | .displayConnect _ | .displayRead .. | .displayWrite ..
+  | .displayWait .. | .displayClose _ | .displayReserve _ | .displayFill .. | .displayAttach ..
+  | .window _ => some .leanGtk
+  | _ => none
+
+/-- Whether a program with toolkit `t` may ask for `o` at all. -/
+def Op.fits {α : Type} (o : Op α) (t : Toolkit) : Bool :=
+  match o.toolkit? with
+  | some k => k == t
+  | none => true
+
+/-- Whether a file chooser may start at `start`: a path that metadata queries may name, or the home
+folder. -/
+def Monitor.mayStartChooser (s : Monitor) (start : String) : Bool :=
+  s.metaPaths.contains start || s.homes.contains start
+
+/-- The rules of the operations, once the toolkit fits. -/
+def Policy.rule (s : Monitor) : {α : Type} → Op α → Decision
   | _, .readFile g .. => .need (s.canRead g) s!"read of {g.path}: no grant"
   | _, .writeFile g _ | _, .writeFileAtomic g .. | _, .createDirAll g =>
     .need (s.canWrite g) s!"write of {g.path}: no writable grant"
@@ -945,16 +1180,37 @@ def Policy.check (s : Monitor) : {α : Type} → Op α → Decision
   | _, .tclScript sc =>
     .need (!(Op.tclScript sc).tclTokens.any (Tcl.forbidden.contains ·) &&
       !(Op.tclScript sc).tclNumericEscape) "a forbidden Tcl word"
+  | _, .chooserBegin _ start =>
+    .need (s.mayStartChooser start) s!"chooser at {start}: not a known folder"
+  | _, .displayRead d _ | _, .displayWrite d .. | _, .displayWait d .. | _, .displayClose d
+  | _, .displayAttach d .. => .need (s.displays.contains d) "not a display connection"
   | _, _ => .allow
+
+/-- The words of a refusal by the toolkit. -/
+def Policy.wrongToolkit : String := "not an operation of this program's window toolkit"
+
+/-- **The reference monitor**: the operation belongs to this executable's window toolkit
+(`Op.fits`), and its rule allows it. -/
+def Policy.check (s : Monitor) {α : Type} (o : Op α) : Decision :=
+  if o.fits s.cfg.toolkit then Policy.rule s o else .refuse Policy.wrongToolkit
+
+/-- An allowed operation fits the toolkit, and its rule allowed it. -/
+theorem Policy.check_allow {s : Monitor} {α : Type} {o : Op α} (h : Policy.check s o = .allow) :
+    o.fits s.cfg.toolkit = true ∧ Policy.rule s o = .allow := by
+  unfold Policy.check at h
+  split at h
+  · exact ⟨‹_›, h⟩
+  · cases h
 
 /-- The error a refused operation raises (the interpreter and the model alike). -/
 def Policy.refusalError (why : String) : IO.Error :=
   .userError s!"capability monitor refused: {why}"
 
 /-- Operations the monitor always allows and that leave its state alone: the interpreter may
-skip the monitor for them when it does not record (`passive_transparent`). -/
+skip the monitor for them when it does not record (`passive_transparent`). The operations of a window
+toolkit are not among them: the other toolkit's programs may not ask for them. -/
 def Op.passive {α : Type} : Op α → Bool
-  | .uiInit | .photoPut .. | .uiMainLoop | .uiQuit | .workerSpawn _ | .workerSend ..
+  | .workerSpawn _ | .workerSend ..
   | .workerRecv .. | .workerPoll _ | .workerKill _ | .workerStderr _ | .workerFound | .x64Emulated
   | .readStdin _
   | .writeStdout ..
@@ -967,7 +1223,9 @@ def Op.passive {α : Type} : Op α → Bool
 /-- A passive operation is allowed in every state and changes nothing. -/
 theorem passive_transparent {α : Type} (o : Op α) (h : o.passive = true) (s : Monitor) :
     Policy.check s o = .allow ∧ s.after (.issue o) = s ∧ ∀ r, s.after (.ret o r) = s := by
-  cases o <;> simp_all [Op.passive, Policy.check, Monitor.after, Event.mints, Event.metaNames,
+  cases o <;> simp_all [Op.passive, Policy.check, Policy.rule, Op.fits, Op.toolkit?, Event.homes,
+    Event.displays, Event.chooserAfter, Op.retHome, Op.retDisplay, Op.chooserIssue, Monitor.after,
+    Event.mints, Event.metaNames,
     Event.envOutputs, Event.endsStartup, Event.files, Event.refusals, Op.issueMints,
     Op.retMints, Op.retResolved, Op.retEnv, Op.issueFiles, Op.retFiles, Op.endsStartup,
     Event.urisAfter, Event.openedUri, Event.confirmedUri, Op.opensUri, Op.retConfirmsUri]
@@ -1356,7 +1614,7 @@ theorem fs_ops_user_justified {α : Type} (mc : MonitorConfig) (p : App α) (c :
     | issue o =>
       cases o <;> simp [Event.readTarget] at hg'
       subst hg'
-      exact minted _ (List.contains_iff_mem.1 (Decision.need_allow (reach_issue_checked hr he)))
+      exact minted _ (List.contains_iff_mem.1 (Decision.need_allow (Policy.check_allow (reach_issue_checked hr he)).2))
     | _ => simp [Event.readTarget] at hg'
   · intro g hg'
     have go : (pre.foldl Monitor.after (Monitor.init mc)).canWrite g = true →
@@ -1374,14 +1632,14 @@ theorem fs_ops_user_justified {α : Type} (mc : MonitorConfig) (p : App α) (c :
     cases e with
     | issue o =>
       cases o <;> simp [Event.writeTarget] at hg' <;> subst hg' <;>
-        exact go (Decision.need_allow (reach_issue_checked hr he))
+        exact go (Decision.need_allow (Policy.check_allow (reach_issue_checked hr he)).2)
     | _ => simp [Event.writeTarget] at hg'
   · intro path hp
     cases e with
     | issue o =>
       cases o <;> simp [Event.metaTarget] at hp
       subst hp
-      have hc := List.contains_iff_mem.1 (Decision.need_allow (reach_issue_checked hr he))
+      have hc := List.contains_iff_mem.1 (Decision.need_allow (Policy.check_allow (reach_issue_checked hr he)).2)
       rw [hmeta, init.2.1, List.nil_append, List.mem_flatMap] at hc
       exact hc
     | _ => simp [Event.metaTarget] at hp
@@ -1389,7 +1647,7 @@ theorem fs_ops_user_justified {α : Type} (mc : MonitorConfig) (p : App α) (c :
     cases e with
     | issue o =>
       cases o <;> simp [Event.isFontRead] at hf
-      have hc := Decision.need_allow (reach_issue_checked hr he)
+      have hc := Decision.need_allow (Policy.check_allow (reach_issue_checked hr he)).2
       rw [hst, init.2.2, Bool.true_and, List.all_eq_true] at hc
       intro e' he'
       simpa using hc e' he'
@@ -1401,7 +1659,7 @@ theorem fs_ops_user_justified {α : Type} (mc : MonitorConfig) (p : App α) (c :
       rename_i spec t'
       cases t' <;> simp at ht
       subst ht
-      exact minted _ (List.contains_iff_mem.1 (Decision.need_allow (reach_issue_checked hr he)))
+      exact minted _ (List.contains_iff_mem.1 (Decision.need_allow (Policy.check_allow (reach_issue_checked hr he)).2))
     | _ => simp [Event.confirmTarget] at ht
 
 /-- An event that confirms `address` is the answer `openInBrowser` to the dialog that showed
@@ -1436,7 +1694,7 @@ theorem uris_count (address : String) (s : Monitor) (l : List Event) (h : Checke
           | issue o =>
             cases o <;> simp [Event.openedUri, Op.opensUri] at ho
             subst ho
-            have hc := Decision.need_allow (show Decision.need _ _ = .allow from he)
+            have hc := Decision.need_allow (Policy.check_allow he).2
             simp only [Monitor.canOpenUri, Bool.and_eq_true] at hc
             exact List.contains_iff_mem.1 hc.2
           | _ => simp [Event.openedUri] at ho
@@ -1468,7 +1726,7 @@ theorem openUri_confirmed {α : Type} (mc : MonitorConfig) (p : App α) (c : Con
       (pre.filterMap Event.confirmedUri).count address := by
   have hk := (reach_inv hr).2
   rw [he, checked_append] at hk
-  have hc := Decision.need_allow (reach_issue_checked hr he)
+  have hc := Decision.need_allow (Policy.check_allow (reach_issue_checked hr he)).2
   simp only [Monitor.canOpenUri, Bool.and_eq_true] at hc
   have hpos := List.count_pos_iff.2 (List.contains_iff_mem.1 hc.2)
   have hcount := uris_count address _ pre hk.1
@@ -1538,7 +1796,7 @@ theorem cliGrant_named {α : Type} (mc : MonitorConfig) (p : App α) (c : Config
     ((∃ a ∈ mc.args, a = path ∨ a.endsWith ("=" ++ path) = true) ∨
       ∃ e' ∈ pre, ∃ k, k.isOutput = true ∧ e' = .ret (.getEnv k) (some path)) ∧
     (out = true → mc.cliOutputs = true) := by
-  have hc := Decision.need_allow (reach_issue_checked hr he)
+  have hc := Decision.need_allow (Policy.check_allow (reach_issue_checked hr he)).2
   obtain ⟨hcfg, -, -, henv, -, -⟩ := foldl_after (Monitor.init mc) pre
   simp only [Monitor.cliNamed, hcfg, henv, Bool.and_eq_true, Bool.or_eq_true,
     List.any_eq_true, beq_iff_eq] at hc
@@ -1567,11 +1825,11 @@ theorem tclStream_safe {α : Type} (mc : MonitorConfig) (p : App α) (c : Config
     have hk := reach_issue_checked hr hsplit
     cases o
     case tcl ws =>
-      have hc := Decision.need_allow hk
+      have hc := Decision.need_allow (Policy.check_allow hk).2
       simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false] at hc
       exact ⟨fun w hw hf => hc.1 w hw (List.contains_iff_mem.2 hf), hc.2⟩
     case tclScript sc =>
-      have hc := Decision.need_allow hk
+      have hc := Decision.need_allow (Policy.check_allow hk).2
       simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false] at hc
       exact ⟨fun w hw hf => hc.1 w hw (List.contains_iff_mem.2 hf), hc.2⟩
     all_goals simp [Event.tclTokens, Event.tclNumericEscape, Op.tclTokens, Op.tclNumericEscape]
@@ -1627,5 +1885,79 @@ theorem no_microphone_trace (e : Event) : e.cap ≠ .microphone := by
 /-- No event of any trace uses the network. -/
 theorem no_network_trace (e : Event) : e.cap ≠ .network := by
   cases e <;> simp [Event.cap, no_network]
+
+/-! ## The two window toolkits (task 30.7a) -/
+
+/-- **An operation of the other window toolkit is never issued**, by any program. -/
+theorem other_toolkit_never_issued {α β : Type} {mc : MonitorConfig} {p : App α} {c : Config}
+    (hr : App.Reach mc p c) (o : Op β) (h : o.fits mc.toolkit = false) :
+    Event.issue o ∉ c.trace := by
+  intro hm
+  obtain ⟨pre, post, he⟩ := List.append_of_mem hm
+  have hf := (Policy.check_allow (reach_issue_checked hr he)).1
+  rw [(foldl_after _ _).1] at hf
+  simp [Monitor.init, h] at hf
+
+/-- **The operations of the lean-gtk viewer's window**: the connection to the local display server,
+its shared memory, the calls of the macOS and Windows window shims, and the notices that a file
+chooser in the window opened or closed. -/
+def Op.isDisplayOp {α : Type} : Op α → Bool
+  | .displayConnect _ | .displayRead .. | .displayWrite .. | .displayWait .. | .displayClose _
+  | .displayReserve _ | .displayFill .. | .displayAttach .. | .window _
+  | .chooserBegin .. | .chooserEnd => true
+  | _ => false
+
+/-- The display connection an operation uses, if any. -/
+def Op.usesDisplay {α : Type} : Op α → Option DisplayId
+  | .displayRead d _ | .displayWrite d .. | .displayWait d .. | .displayClose d
+  | .displayAttach d .. => some d
+  | _ => none
+
+/-- **For the programs that exist without lean-gtk nothing is added**: under the configuration of the
+Tk viewer, the inspector and the worker (`tk`, the default) no reachable trace issues an operation of
+the lean-gtk viewer's window, one with the capability `display`, or a read of `DISPLAY`. -/
+theorem tk_no_display_op {α β : Type} {mc : MonitorConfig} {p : App α} {c : Config}
+    (ht : mc.toolkit = .tk) (hr : App.Reach mc p c) (o : Op β) (hm : Event.issue o ∈ c.trace) :
+    o.isDisplayOp = false ∧ o.cap ≠ .display ∧ o.toolkit? ≠ some .leanGtk := by
+  have hf : o.fits .tk = true := by
+    cases h : o.fits .tk
+    · exact absurd hm (other_toolkit_never_issued hr o (ht ▸ h))
+    · rfl
+  refine ⟨?_, ?_, fun h => by simp [Op.fits, h] at hf⟩ <;>
+    cases o <;> simp_all [Op.fits, Op.toolkit?, Op.isDisplayOp, Op.cap]
+
+/-- The display connections after a trace. -/
+theorem foldl_displays (s : Monitor) (l : List Event) :
+    (l.foldl Monitor.after s).displays = s.displays ++ l.flatMap Event.displays := by
+  induction l generalizing s with
+  | nil => simp
+  | cons e l ih => rw [List.foldl_cons, ih]; simp [Monitor.after]
+
+/-- **The lean-gtk viewer's window is the local display and nothing else.** In every reachable trace
+of every program under the lean-gtk configuration, an issued operation with the capability `ui` or
+`display` is one of `Op.isDisplayOp` (so none is a Tk operation), and an operation on a display
+connection uses one that an earlier `displayConnect n` returned, with `n` the number of a local
+display. -/
+theorem display_ops_local {α β : Type} (mc : MonitorConfig) (p : App α) (c : Config)
+    (hk : mc.toolkit = .leanGtk) (hr : App.Reach mc p c) (pre post : List Event) (o : Op β)
+    (he : c.trace = pre ++ Event.issue o :: post) :
+    (o.cap = .ui ∨ o.cap = .display → o.isDisplayOp = true) ∧
+    ∀ d, o.usesDisplay = some d → ∃ n : Nat, Event.ret (Op.displayConnect n) d ∈ pre := by
+  obtain ⟨hfit, hrule⟩ := Policy.check_allow (reach_issue_checked hr he)
+  rw [(foldl_after _ _).1] at hfit
+  refine ⟨fun hc => ?_, fun d hd => ?_⟩
+  · have : o.fits .leanGtk = true := by simpa [Monitor.init, hk] using hfit
+    cases o <;> simp_all [Op.cap, Op.fits, Op.toolkit?, Op.isDisplayOp]
+  · have hmem : d ∈ (pre.foldl Monitor.after (Monitor.init mc)).displays := by
+      cases o <;> simp only [Op.usesDisplay, Option.some.injEq, reduceCtorEq] at hd <;>
+        subst hd <;> exact List.contains_iff_mem.1 (Decision.need_allow hrule)
+    rw [foldl_displays] at hmem
+    simp only [Monitor.init, List.nil_append, List.mem_flatMap] at hmem
+    obtain ⟨e, hm, hin⟩ := hmem
+    cases e with
+    | ret o r =>
+      cases o <;> simp [Event.displays, Op.retDisplay] at hin
+      subst hin; exact ⟨_, hm⟩
+    | _ => simp [Event.displays] at hin
 
 end LeanPdf.Shell.Effect

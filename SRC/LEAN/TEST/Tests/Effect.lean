@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Effect
+import LeanPdf.Shell.Effect.AllOps
 import LeanPdf.Shell.Run
 import LeanPdf.Shell.App.Menu
 import LeanPdf.Shell.Views.Common
@@ -40,6 +41,11 @@ monitor must allow and refuse what the policy says:
 * **files touched** (task 17.8): `Op.filesTouched` returns the interpreter's monitor log as it
   is at that point (recording or not), leaves it unchanged, and the viewer panel's rows
   (`Menu.panelRows`) have one row per entry.
+* **the two window toolkits** (task 30.7a): the configuration of the Tk viewer, the worker and the
+  inspector refuses every operation of the lean-gtk viewer's window and the read of `DISPLAY`; the
+  lean-gtk configuration refuses every Tk operation. Under the latter a connection must have been
+  opened in this run, a chooser may start at the home folder or a granted file's folder only,
+  connecting ends the startup phase, and a chooser gives no permission to read a file.
 -/
 
 namespace LeanPdf.Tests.Effect
@@ -461,12 +467,217 @@ def filesTouchedChecks (dir : System.FilePath) : IO Nat := do
     && m.log == tr.flatMap Event.files && m.refusals == 0))
   return f
 
+/-! ## The two window toolkits (task 30.7a) -/
+
+/-- The configuration of the lean-gtk viewer. -/
+def gtkConfig : MonitorConfig := { toolkit := .leanGtk }
+
+/-- Every operation of Tcl/Tk, each tried once. -/
+def tkOps : App (List String) := do
+  let mut out : List String := []
+  out := out ++ (← attempt "uiInit" (perf .uiInit))
+  out := out ++ (← attempt "tcl" (discard <| perf (.tcl ["set", "x", "1"])))
+  out := out ++ (← attempt "tclScript" (discard <| perf (.tclScript "set x 1")))
+  out := out ++ (← attempt "photoPut" (perf (.photoPut "i" 1 1 ⟨#[0, 0, 0, 0]⟩)))
+  out := out ++ (← attempt "uiSetHandler" (perf (.uiSetHandler fun _ => pure ())))
+  out := out ++ (← attempt "uiMainLoop" (perf .uiMainLoop))
+  out := out ++ (← attempt "uiQuit" (perf .uiQuit))
+  out := out ++ (← attempt "askOpen" (discard <| perf (.askOpen { title := "Open" })))
+  out := out ++ (← attempt "askSave" (discard <| perf (.askSave { title := "Save" })))
+  out := out ++ (← attempt "takeDrop" (discard <| perf .takeDrop))
+  out := out ++ (← attempt "askChoice" (discard <| perf (.askChoice overwriteSpec none)))
+  out := out ++ (← attempt "askUri" (discard <| perf (.askUri "https://example.org/")))
+  return out
+
+/-- Every operation of the lean-gtk viewer's window, each tried once (`window` with one call of each
+platform and those that open a window); `d` stands for the connection when none was opened. -/
+def displayOps (home : String) (d : DisplayId) : App (List String) := do
+  let mut out : List String := []
+  out := out ++ (← attempt "getEnv DISPLAY" (discard <| perf (.getEnv .display)))
+  discard <| perf (.getEnv .home)
+  out := out ++ (← attempt "chooserBegin" (perf (.chooserBegin false home)))
+  out := out ++ (← attempt "chooserEnd" (perf .chooserEnd))
+  out := out ++ (← attempt "connect" (discard <| perf (.displayConnect 0)))
+  out := out ++ (← attempt "read" (discard <| perf (.displayRead d 10)))
+  out := out ++ (← attempt "write" (discard <| perf (.displayWrite d "x".toUTF8 0)))
+  out := out ++ (← attempt "wait" (discard <| perf (.displayWait d false (some 1))))
+  out := out ++ (← attempt "reserve" (discard <| perf (.displayReserve 4)))
+  out := out ++ (← attempt "fill" (perf (.displayFill ⟨0⟩ 0 "x".toUTF8)))
+  out := out ++ (← attempt "attach" (discard <| perf (.displayAttach d ⟨0⟩ "x".toUTF8)))
+  out := out ++ (← attempt "close" (perf (.displayClose d)))
+  out := out ++ (← attempt "macOpen" (perf (.window (.macOpen 1 1 "t"))))
+  out := out ++ (← attempt "macConfigure" (perf (.window (.macConfigure "t" 1 1 2 2))))
+  out := out ++ (← attempt "winOpen" (perf (.window (.winOpen 1 1 "t"))))
+  out := out ++ (← attempt "winDialog" (perf (.window (.winDialog 1 0 "t" 0))))
+  return out
+
+/-- The names of `tkOps`, in order. -/
+def tkNames : List String :=
+  ["uiInit", "tcl", "tclScript", "photoPut", "uiSetHandler", "uiMainLoop", "uiQuit", "askOpen",
+   "askSave", "takeDrop", "askChoice", "askUri"]
+
+/-- The names of `displayOps`, in order. -/
+def displayNames : List String :=
+  ["getEnv DISPLAY", "chooserBegin", "chooserEnd", "connect", "read", "write", "wait", "reserve",
+   "fill", "attach", "close", "macOpen", "macConfigure", "winOpen", "winDialog"]
+
+/-- The connection that the test display opens. -/
+def testDisplay : DisplayId := ⟨7⟩
+
+/-- **The rules within the lean-gtk configuration**: connections, the chooser's first folder, the end
+of the startup phase, and no file through any of it. -/
+def gtkRulesProg (home : String) : App (List String) := do
+  let mut out : List String := []
+  let fonts : App Unit := discard <| perf (.startupFonts { noSubst := true })
+  let start (path : String) : App Unit := perf (.chooserBegin true path)
+  out := out ++ (← attempt "read before connect" (discard <| perf (.displayRead testDisplay 10)))
+  out := out ++ (← attempt "chooser before HOME" (start home))
+  discard <| perf (.getEnv .home)
+  out := out ++ (← attempt "chooser at HOME" (start home))
+  out := out ++ (← attempt "chooser elsewhere" (start "/etc"))
+  out := out ++ (← attempt "chooser below HOME" (start (home ++ "/x")))
+  let g ← perf (.cliGrant "/d/a.pdf" false)
+  out := out ++ (← attempt "chooser at a granted file's folder" (start (parentOf g.path)))
+  out := out ++ (← attempt "fonts before connect" fonts)
+  let d ← perf (.displayConnect 0)
+  out := out ++ (← attempt "fonts after connect" fonts)
+  out := out ++ (← attempt "read" (discard <| perf (.displayRead d 10)))
+  out := out ++ (← attempt "other connection" (discard <| perf (.displayRead ⟨d.id + 1⟩ 10)))
+  out := out ++ (← attempt "other connection's write"
+    (discard <| perf (.displayWrite ⟨d.id + 1⟩ "x".toUTF8 0)))
+  out := out ++ (← attempt "file of the chooser's folder"
+    (discard <| perf (.readFile ⟨home ++ "/a.pdf", .openDialog⟩ 10 .inputBytes)))
+  out := out ++ (← attempt "HOME itself" (discard <| perf (.query .isDir home)))
+  return out
+
+/-- What `gtkRulesProg` must answer. -/
+def gtkRulesExpected : List String :=
+  ["read before connect refused", "chooser before HOME refused", "chooser at HOME ok",
+   "chooser elsewhere refused", "chooser below HOME refused",
+   "chooser at a granted file's folder ok", "fonts before connect ok", "fonts after connect refused",
+   "read ok", "other connection refused", "other connection's write refused",
+   "file of the chooser's folder refused", "HOME itself refused"]
+
+/-- A backend with a display that takes everything, and native windows that do nothing. -/
+def displayBackend (buf : IO.Ref IO.FS.Stream.Buffer) : Run.Backend :=
+  { backend "/d/open.pdf" "/d/save.pdf" buf with
+    uiInit := pure (), photoPut := fun _ _ _ _ => pure (), mainLoop := pure (), quit := pure ()
+    askUri := fun _ _ => pure .cancel
+    displayConnect := fun _ => pure testDisplay
+    displayRead := fun _ _ => pure none
+    displayWrite := fun _ bytes _ => pure bytes.size
+    displayWait := fun _ _ _ => pure ⟨false, false, false, false, false⟩
+    displayClose := fun _ => pure ()
+    displayReserve := fun _ => pure ⟨0⟩
+    displayFill := fun _ _ _ => pure ()
+    displayAttach := fun _ _ packet => pure packet.size
+    window := fun
+      | .macOpen .. | .macConfigure .. | .winOpen .. | .winDialog .. => pure ()
+      | _ => throw (IO.userError "test window: no answer") }
+
+/-- The model's oracle for `displayBackend`; `env` answers `getEnv`. -/
+def displayOracle (env : EnvKey → Option String) : Oracle where
+  answer := fun {β} (o : Op β) => match o with
+    | .getEnv k => .ok (env k)
+    | .displayConnect _ => .ok testDisplay
+    | .displayRead .. => .ok none
+    | .displayWrite _ bytes _ => .ok bytes.size
+    | .displayWait .. => .ok ⟨false, false, false, false, false⟩
+    | .displayReserve _ => .ok ⟨0⟩
+    | .displayAttach _ _ packet => .ok packet.size
+    | .displayClose _ | .displayFill .. | .chooserBegin .. | .chooserEnd => .ok ()
+    | .window (.macOpen ..) | .window (.macConfigure ..) | .window (.winOpen ..)
+    | .window (.winDialog ..) => .ok ()
+    | .uiInit | .photoPut .. | .uiMainLoop | .uiQuit => .ok ()
+    | o => (oracle "/d/open.pdf" "/d/save.pdf" "").answer o
+
+/-- The checks of the two toolkits: each configuration refuses the other's operations, the rules of
+the lean-gtk one, and a backend without a display. Run and model compared. -/
+def toolkitChecks : IO Nat := do
+  let buf ← IO.mkRef {}
+  let b := displayBackend buf
+  let some home ← IO.getEnv "HOME" | check "toolkit: HOME is set" false
+  let display ← IO.getEnv "DISPLAY"
+  let o := displayOracle fun
+    | .home => some home
+    | .display => display
+    | _ => none
+  let all (names : List String) (answer : String) := names.map (s!"{·} {answer}")
+  let mut f := 0
+  -- The Tk viewer's, the worker's and the inspector's configurations.
+  for (name, cfg) in [("tk", ({} : MonitorConfig)), ("inspector", { cliOutputs := true })] do
+    f := f + (← compare s!"{name}: display operations" cfg b o (displayOps home testDisplay)
+      (all displayNames "refused"))
+  f := f + (← compare "tk: Tk operations" {} b o tkOps (all tkNames "ok"))
+  -- The lean-gtk viewer's.
+  f := f + (← compare "gtk: display operations" gtkConfig b o (displayOps home testDisplay)
+    (all displayNames "ok"))
+  f := f + (← compare "gtk: Tk operations" gtkConfig b o tkOps (all tkNames "refused"))
+  f := f + (← compare "gtk: rules" { gtkConfig with args := ["/d/a.pdf"] } b o (gtkRulesProg home)
+    gtkRulesExpected)
+  -- What the monitor remembers, without recording.
+  let ctx ← Run.Ctx.new b gtkConfig
+  discard <| ctx.run (do
+    discard <| perf (.getEnv .home)
+    perf (.chooserBegin true home)
+    discard <| perf (.displayConnect 0))
+  let mon := (← ctx.state.get).mon
+  f := f + (← check "gtk: monitor state" (mon.homes == [home] && mon.displays == [testDisplay] &&
+    mon.chooser == some { save := true, folders := [home] } && !mon.startup))
+  f := f + (← check "gtk: no grant and no file" (mon.grants.isEmpty && mon.log.isEmpty))
+  discard <| ctx.run (perf .chooserEnd)
+  f := f + (← check "gtk: chooser closed" ((← ctx.state.get).mon.chooser == none))
+  -- An executable without a display: allowed by the monitor, but there is nothing to call.
+  let ctx ← Run.Ctx.new Run.Backend.default gtkConfig
+  let says (p : App Unit) : App String :=
+    App.tryCatch (do p; pure "ok") fun e => pure (toString e)
+  let r ← ctx.run (do
+    return [← says (discard <| perf (.displayConnect 0)), ← says (perf (.window .macClose))])
+  f := f + (← check s!"default backend has no display {r}"
+    (r == ["a display connection is not available in this executable",
+      "a native window is not available in this executable"] &&
+      (← ctx.state.get).mon.refusals == 0))
+  return f
+
+-- The gate on its own: the words of the refusal come from the toolkit, whatever the state.
+#guard Policy.check (Monitor.init {}) (.displayConnect 0) == .refuse Policy.wrongToolkit &&
+  Policy.check (Monitor.init {}) (.getEnv .display) == .refuse Policy.wrongToolkit &&
+  Policy.check (Monitor.init {}) (.window .macNow) == .refuse Policy.wrongToolkit &&
+  Policy.check { Monitor.init {} with displays := [testDisplay] } (.displayRead testDisplay 1) ==
+    .refuse Policy.wrongToolkit
+#guard Policy.check (Monitor.init gtkConfig) (.displayConnect 0) == .allow &&
+  Policy.check (Monitor.init gtkConfig) (.getEnv .display) == .allow &&
+  Policy.check (Monitor.init gtkConfig) (.tcl ["set", "x", "1"]) == .refuse Policy.wrongToolkit &&
+  Policy.check (Monitor.init gtkConfig) .uiInit == .refuse Policy.wrongToolkit
+
+/-- An example for `App.reach_allOps` with tasks: the clock, and tasks that only read the clock. -/
+def ClockTasks : OpPred := fun _ o => match o with
+  | .monoNanos => True
+  | .fork p _ => p.AllOps fun _ o => match o with
+    | .monoNanos => True
+    | _ => False
+  | _ => False
+
+/-- `ClockTasks` is closed although it admits `fork`. -/
+theorem clockTasks_closed : ClockTasks.Closed := by
+  intro β o h
+  cases o <;> simp_all [ClockTasks, Op.spawned, Op.handlers, Thread.AllOps, Stack.AllOps]
+  refine App.AllOps.mono (fun γ o ho => ?_) _ h
+  cases o <;> simp_all [ClockTasks]
+
+/-- Every event of a program that starts such a task, the task's own included, is one of them. -/
+example (mc : MonitorConfig) (c : Effect.Config)
+    (hr : App.Reach mc (App.op (.fork (App.op .monoNanos) true)) c) :
+    ∀ e ∈ c.trace, e.OpSat ClockTasks :=
+  (App.reach_allOps clockTasks_closed (by simp [App.AllOps, ClockTasks]) hr).2.2
+
 /-- The suite. -/
 def run : IO Nat := do
   let dir ← IO.FS.createTempDir
   try
     return (← viewerChecks dir) + (← inspectorChecks dir) + (← runChecks) +
-      (← filesTouchedChecks dir) + (← dropChecks dir) + (← uriChecks)
+      (← filesTouchedChecks dir) + (← dropChecks dir) + (← uriChecks) +
+      (← toolkitChecks)
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 

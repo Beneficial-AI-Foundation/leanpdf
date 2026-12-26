@@ -2070,6 +2070,13 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Shell.Effect.simulate_reach
 #print axioms LeanPdf.Shell.Effect.App.reach_allOps
 #print axioms LeanPdf.Shell.Effect.App.reach_caps
+#print axioms LeanPdf.Shell.Effect.App.AllOps.mono
+#print axioms LeanPdf.Shell.Effect.Policy.check_allow
+#print axioms LeanPdf.Shell.Effect.other_toolkit_never_issued
+#print axioms LeanPdf.Shell.Effect.tk_no_display_op
+#print axioms LeanPdf.Shell.Effect.foldl_displays
+#print axioms LeanPdf.Shell.Effect.display_ops_local
+#print axioms LeanPdf.Shell.Effect.Live.rule_eq
 #print axioms LeanPdf.Shell.Worker.Serve.serveLoop_allOps
 #print axioms LeanPdf.Shell.Worker.Serve.worker_ops_stdio_only
 #print axioms LeanPdf.Shell.Worker.Startup.worker_program_ops

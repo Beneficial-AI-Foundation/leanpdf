@@ -1,3 +1,4 @@
+import Challenge.Privacy_and_Security.LocalDisplay
 import Challenge.Privacy_and_Security.MaliciousOrDamagedFiles
 import Challenge.Privacy_and_Security.NoNetworkCameraOrMicrophone
 import Challenge.Privacy_and_Security.OneEntryPerObject

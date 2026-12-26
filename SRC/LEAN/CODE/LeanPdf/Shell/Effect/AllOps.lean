@@ -11,10 +11,11 @@ result an operation may return (a `bind`'s continuation is quantified over all v
 handler over all errors). It is a statement about the program **as a value**, so it holds for
 a loop of any length that is written as a finite-depth recursion over a fuel argument.
 
-`App.reach_allOps` carries it to the model semantics: when `P` admits no operation that starts
-a thread (`fork`) or installs a Tk handler (`uiSetHandler`), every event of every reachable
-trace of `p` (`App.Reach`, under any monitor configuration and for every oracle, i.e. every
-input) is an operation satisfying `P`; there are no callbacks.
+`App.reach_allOps` carries it to the model semantics: when `P` admits a task (`fork`) only if every
+operation of the task's program satisfies `P` too, and no operation that installs a Tk handler
+(`uiSetHandler`), every event of every reachable trace of `p` (`App.Reach`, under any monitor
+configuration and for every oracle, i.e. every input) is an operation satisfying `P`, those of the
+tasks included; there are no callbacks.
 
 This module follows the Core rules: pure, no `partial`, no `!`, no `sorry`.
 -/
@@ -47,6 +48,15 @@ def App.AllOps (P : OpPred) : {α : Type} → App α → Prop
   simp only [App.exit, App.AllOps]
   exact ⟨fun h => h.1, fun h => ⟨h, fun x => nomatch x⟩⟩
 
+/-- A weaker predicate holds of the same program (for the `P` of a forked task's program). -/
+theorem App.AllOps.mono {P Q : OpPred} (h : ∀ (β : Type) (o : Op β), P β o → Q β o) :
+    {α : Type} → (p : App α) → App.AllOps P p → App.AllOps Q p
+  | _, .pure _, _ => trivial
+  | _, .bind m f, hp => ⟨App.AllOps.mono h m hp.1, fun x => App.AllOps.mono h (f x) (hp.2 x)⟩
+  | _, .op o, hp => h _ o hp
+  | _, .throw _, _ => trivial
+  | _, .tryCatch m k, hp => ⟨App.AllOps.mono h m hp.1, fun e => App.AllOps.mono h (k e) (hp.2 e)⟩
+
 /-- Every continuation of a stack satisfies `App.AllOps P`. -/
 def Stack.AllOps (P : OpPred) : {α β : Type} → Stack α β → Prop
   | _, _, .done => True
@@ -64,9 +74,10 @@ def Event.OpSat (P : OpPred) : Event → Prop
   | .issue o | .ret o _ | .fail o _ | .refuse o _ => P _ o
   | .callback _ => False
 
-/-- `P` admits no operation that starts a thread or installs a handler. -/
+/-- Every task that an operation of `P` starts satisfies `P` again (task 30.7a; before, no task was
+allowed), and no operation of `P` installs a handler. -/
 def OpPred.Closed (P : OpPred) : Prop :=
-  ∀ (β : Type) (o : Op β), P β o → o.spawned = [] ∧ o.handlers = []
+  ∀ (β : Type) (o : Op β), P β o → (∀ t ∈ o.spawned, t.AllOps P) ∧ o.handlers = []
 
 /-- Silent steps keep `Thread.AllOps`. -/
 theorem Thread.Silent.allOps {P : OpPred} {t t' : Thread} (hs : Thread.Silent t t')
@@ -103,11 +114,12 @@ theorem App.reach_allOps {α : Type} {P : OpPred} (hP : P.Closed) {mc : MonitorC
       obtain ⟨hsp, hhd⟩ := hP _ o hto.1
       refine ⟨?_, by simpa [hhd] using hh, ?_⟩
       · intro u hu
-        simp only [hsp, List.append_nil, List.mem_append, List.mem_cons] at hu
-        rcases hu with hu | rfl | hu
+        simp only [List.mem_append, List.mem_cons] at hu
+        rcases hu with (hu | rfl | hu) | hu
         · exact ht u (by simp [hu])
         · exact ⟨hto.1, hto.2⟩
         · exact ht u (by simp [hu])
+        · exact hsp u hu
       · intro e hmem
         simp only [List.mem_append, List.mem_singleton] at hmem
         rcases hmem with hmem | rfl
