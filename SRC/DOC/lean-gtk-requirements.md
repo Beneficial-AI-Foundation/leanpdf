@@ -10,7 +10,10 @@ LeanPDF; an unmet requirement is lean-gtk's work or a listed difference.
 
 **How to read it**
 
-* The pin is lean-gtk `55d37cb` (2026-12-24, its `main`). Paths such as `LeanGtk/…`, `c/…`, `docs/…` and
+* **Update, 2026-12-26 (30.6):** the pin is now `28c5ac5`, with pull requests #27–#30 and #34–#37 merged. So G4a and G4b
+  are met, the second half of G4h too (an open menu stays open, a sent shortcut no longer ends the program), and N8.
+  The rest of this document describes the commit it was read at.
+* It was read at lean-gtk `55d37cb` (2026-12-24, its `main`). Paths such as `LeanGtk/…`, `c/…`, `docs/…` and
   `scripts/…` are in lean-gtk at that commit. Paths that start with `SRC/` are in this repository.
 * **Everything was established by reading.** Nothing was built or run for this document. "Met" means met
   by the source. Our own run of the acceptance test decides.
@@ -31,8 +34,8 @@ LeanPDF; an unmet requirement is lean-gtk's work or a listed difference.
 | G1c | Windows files on network paths | not met | none | none | 30.17 |
 | G2 | Speed of a frame | reported met, not measured by us | none | none: it is a gate | 30.9, 30.21 |
 | G3 | Late answer to an application effect | not met | [#40](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/40) | timer or task route | 30.9, 30.14, then 30.28 |
-| G4a | macOS: start from an app bundle | not met | [PR #35](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/35) | none | 30.16 |
-| G4b | macOS: title and size bounds follow the view | not met | [PR #27](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/27) | none for the title | 30.16 |
+| G4a | macOS: start from an app bundle | met since `28c5ac5` | [PR #35](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/35) | none | 30.16 |
+| G4b | macOS: title and size bounds follow the view | met since `28c5ac5` | [PR #27](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/27) | none for the title | 30.16 |
 | G4c | macOS: full screen | not met | [#41](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/41) | none | 30.30 |
 | G4d | macOS: files dropped on the window | not met | [#42](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/42) | Open command | 30.31 |
 | G4e | macOS: files opened from Finder and the Dock | not met | [#24](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/24) | command line, Open command | 30.34 |
@@ -55,7 +58,7 @@ LeanPDF; an unmet requirement is lean-gtk's work or a listed difference.
 | G9c | Transport primitives usable by another host | not met | none | full: our own `@[extern]`s | 30.8, 30.16, 30.17 |
 | G10 | Packaging | Windows partly, macOS and Linux not met | none | full: our own scripts | 30.16, 30.22 |
 
-What blocks what: G2 can stop the phase (30.9). G4a holds back 30.16. No other unmet requirement stops a
+What blocks what: G2 can stop the phase (30.9). No other unmet requirement stops a
 row other than the one that picks it up.
 
 Needs that G1–G10 do not cover are in [the last section](#not-in-g1g10). The first of them, the wheel
@@ -595,3 +598,7 @@ Checked, and no requirement:
 Read this document again against the new commit: the state column, the line numbers, and the fields of the three `Ops`
 records. Run the acceptance test of every requirement that the new commit claims to meet, and write the result and the
 commit here before the ledger row is set to `todo`.
+
+**N10: a tap without details** (found by 30.4). `onTap` of a view takes one message (`LeanGtk/View/Modifiers.lean:89`): no
+position, button, click count or modifier keys. Selecting a word or a line, the context menu, placing a note and
+Shift+click need them. Way round, not tried: `Sub.activated` or our own `next` (30.12). No issue.

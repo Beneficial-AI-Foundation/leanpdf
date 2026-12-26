@@ -189,6 +189,24 @@ require jbig2 from git
   "39235238dc2881b75badc955aabc01d11b353d8d"
   with NameMap.empty.insert `libraryOnly "true"
 
+/-! ## lean-gtk, only with `-Kgtk=true` (task 30.6; ledger Decision D30 (11))
+
+The GUI toolkit of the second viewer. Its `lean_lib Tests` claims every `Tests.*` module, ours
+included, and it has no `libraryOnly` option yet (lean-gtk issue 39), so a plain `require` breaks
+`lake build tests`. Without the option this build does not know lean-gtk at all.
+
+* Build with it: `lake -R -Kgtk=true build …`. Back to normal: `lake -R build`. Lake keeps the
+  options of the last `-R`, so switch back before the ordinary gate.
+* `lake-manifest.json` lists lean-gtk either way; `lake update` must be run with the option,
+  otherwise it drops the entry.
+* Everything that imports `LeanGtk.*` is declared under the same option. No default target,
+  `tests` or `fuzz` may reach it. Task 30.27 removes the option. -/
+
+meta if get_config? gtk == some "true" then
+require «lean-gtk» from git
+  "https://github.com/Beneficial-AI-Foundation/lean-gtk.git" @
+  "28c5ac56f0aa9728da3c15cddeea75f4d0959626"
+
 /-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the
 unverified shell modules it umbrella-imports (`SRC/LEAN/CODE/LeanPdf.lean`). It imports neither
 `LeanPdfSpec` nor `LeanPdfProof` (checked by `SRC/TOOLS/check-hygiene.sh`). `LeanPdfApp`,

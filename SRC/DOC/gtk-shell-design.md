@@ -3,7 +3,9 @@
 Ledger task 30.2, Phase 30 of [progress.md](../../progress.md), Decision D30. Written 2026-12-26.
 
 This note fixes how `viewer-gtk` is built around [lean-gtk](https://github.com/Beneficial-AI-Foundation/lean-gtk).
-It is for the agents of rows 30.6–30.20. lean-gtk is read at commit `55d37cb`; paths starting with
+It is for the agents of rows 30.6–30.20. lean-gtk was read at commit `55d37cb` and
+the code of Appendices A to C elaborated again at the pin of 30.6, `28c5ac5`, which adds one field to the
+macOS record (`configure`); line numbers are those of `55d37cb`. Paths starting with
 `LeanGtk/` or `c/macos/` are in that repository. What the viewer needs from lean-gtk (G1–G10) is in
 [lean-gtk-requirements.md](lean-gtk-requirements.md).
 
@@ -158,7 +160,7 @@ the call named here.
 
 | Field | `WindowCall` |
 |---|---|
-| `now`, `openWindow`, `closeWindow`, `next`, `present`, `readback` | `macNow`, `macOpen`, `macClose`, `macNext`, `macPresent`, `macReadback` |
+| `now`, `openWindow`, `configure`, `closeWindow`, `next`, `present`, `readback` | `macNow`, `macOpen`, `macConfigure`, `macClose`, `macNext`, `macPresent`, `macReadback` |
 | `jobs` | §4.4 |
 | `Mac.Surfaces.Ops`: `inUse`, `create`, `write`, `assign`, `clear` | `macSurfacesInUse`, `macSurfaceCreate`, `macSurfaceWrite`, `macSurfaceShow`, `macSurfacesClear` |
 | service argument of `perform` | `Mac.Service.send` over `macService` (menu bar, appearance) |
@@ -667,6 +669,7 @@ def x11 {μ : Type} (fonts : LayoutFonts .default) :
 def mac {μ : Type} : LeanGtk.Mac.Loop.Ops (Host ε ρ S) μ ε ρ (Unit → μ) where
   now := ask (.window .macNow)
   openWindow w h t := ask (.window (.macOpen w h t))
+  configure s := ask (.window (.macConfigure s.title s.least.1 s.least.2 s.most.1 s.most.2))
   closeWindow := ask (.window .macClose)
   next ms := ask (.window (.macNext ms))
   present w h p := ask (.window (.macPresent w h p))
@@ -849,6 +852,7 @@ def WindowAnswer.label : WindowAnswer → String
 inductive WindowCall where
   | macNow
   | macOpen (w h : UInt32) (title : String)
+  | macConfigure (title : String) (minW minH maxW maxH : UInt32)
   | macClose
   | macNext (ms : UInt32)
   | macPresent (w h : UInt32) (pixels : ByteArray)
@@ -881,7 +885,7 @@ inductive WindowCall where
 /-- The answer type of a window call. -/
 def WindowCall.Result : WindowCall → Type
   | .macNow | .winNow => Nat
-  | .macOpen .. | .macClose | .macPresent .. | .macSurfacesClear | .macService .. | .macAccessibility ..
+  | .macOpen .. | .macConfigure .. | .macClose | .macPresent .. | .macSurfacesClear | .macService .. | .macAccessibility ..
   | .winOpen .. | .winConfigure .. | .winClose | .winPresent .. | .winDialog .. | .winIme ..
   | .winPublish .. => Unit
   | .macNext _ | .winNext _ | .winPaste _ | .winRequest => Option ByteArray

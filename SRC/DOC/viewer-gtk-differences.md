@@ -1,0 +1,559 @@
+# What `viewer-gtk` has, has differently, or lacks
+
+Ledger task 30.4, Phase 30 of [progress.md](../../progress.md), Decision D30 (7). Written 2026-12-26.
+
+This account compares the planned viewer `viewer-gtk` with the two viewers that ship: the Tk viewer (Linux,
+Windows; [viewer.md](viewer.md)) and the Swift app (macOS; [macos-design.md](macos-design.md)). Both keep
+shipping. Nothing here is taken away from anyone.
+
+**`viewer-gtk` does not exist yet. Its column is a plan, not a fact.** It was written by reading the ledger, the
+[design note](gtk-shell-design.md), the [requirements](lean-gtk-requirements.md) and the sources. Nothing was
+run for it. Row 30.15 turns the test cases into facts, 30.18 the text and input rows, and 30.25 makes the whole
+document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows they change.
+
+**How to read it**
+
+* **New viewer**: *planned* (it will do the same), *planned, differently* (it will do it another way; the cell says
+  how) or *will lack*. A cell without a platform is about all three.
+* **Row or need**: `30.x` is the ledger row that builds it. `G…` and `N…` are in the requirements document. `P0` is the
+  ledger's list of the human's choices. **gap n** means that neither a row nor a requirement covers it (§1.14).
+* *Met since 2026-12-26*: on lean-gtk's main since its PR #38. The pin `55d37cb` is older and has to move first.
+* **New test case**: names are defined in Part 2. "—" means none.
+* Every row that opens, saves, imports or exports a file, or opens a link, also needs 30.7b, which waits for the
+  human's yes.
+* "Mac" keys are those of the Swift app. The Tk keys are those of Linux and Windows.
+
+## Part 1: features
+
+### 1.1 Opening and files
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| Open a file, `Cmd.openFile` | Ctrl+O, menu, `»` menu; Tk or Windows dialog | ⌘O, menu; system panel | planned, differently: Linux has a chooser drawn in the window; macOS shows it too when Open comes from the menu, the system panel from the key or toolbar; Windows the system dialog | 30.14, 30.37, G4i | `gui.chooser.grant` |
+| Only PDF files offered in the dialog | yes, with "All files" | yes | Linux planned; macOS and Windows will lack until G4i | 30.14, 30.37, G4i | `gui.chooser.grant` |
+| Dialog starts in a sensible folder | Save and Import: that of the opened file | Save: that of the opened file; else the system's choice | Linux planned; macOS and Windows will lack | 30.14, N4 | `gui.chooser.grant` |
+| The app asks for a file when started without one | yes | yes | planned, differently: the in-window chooser may start before any file is open only if `HOME` is set | 30.14 | `gui.start.cli` |
+| Drop a file on the window: rules, refusals, "N other files ignored" | yes | yes | Linux and Windows planned; macOS will lack until G4d | 30.14, 30.31, G4d | `gui.open.drop` |
+| A drag that would open nothing is refused while over the window | no | yes | will lack; the status line says why after the drop | N9 | `gui.open.drop` |
+| Files on a Windows network path | yes (no rule against it in the toolkit; not tested) | not applicable | will lack in dialog and drop, unless the share has a drive letter | 30.17, G1c | `gui.open.drop` |
+| Open from the file manager | Linux: desktop file; Windows: Open With starts the program with the path | Finder, Dock icon, `open -a`, also while running | Linux and Windows planned; macOS will lack until G4e | 30.22, 30.34, G4e | `gui.os.open-document` |
+| Recent documents | no | system list (Dock menu) | will lack | **gap 7** | — |
+| Close the document, `Cmd.close` | Ctrl+W; the window stays, empty | ⌘W closes the window | planned; on macOS as in Tk, since the window is the only one | 30.14 | `gui.window.close` |
+| Quit, `Cmd.quit` | Ctrl+Q, close button | ⌘Q, Dock, application menu | planned; macOS: in our own menu until G4g, ⌘Q works | 30.14, 30.35, G4g | `gui.window.close` |
+| Repaired and encrypted (empty password) files open | yes | yes | planned | 30.14 | `gui.warn.flags` |
+| Opening never stalls the window; 20 s limit; a newer open replaces an older one | yes; the window is empty meanwhile | yes; the old document stays meanwhile | planned, as Tk | 30.14 | `gui.open.stall` |
+| Without the worker program nothing opens, with a message | yes | yes | planned | 30.14 | `gui.work.none` |
+| Several documents or tabs | no | no | no | not planned (issue #13) | — |
+| Printing | no | no | no | out of scope | — |
+
+### 1.2 Pages, zoom, scrolling
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| Next page, `Cmd.nextPage` | toolbar ∨, Go menu | same | planned | 30.13 | `gui.view.pages` |
+| Previous page, `Cmd.prevPage` | toolbar ∧, Go menu | same | planned | 30.13 | `gui.view.pages` |
+| First page, `Cmd.firstPage` | Home | ⌘↑, Home | planned | 30.13 | `gui.view.pages` |
+| Last page, `Cmd.lastPage` | End | ⌘↓, End | planned | 30.13 | `gui.view.pages` |
+| Page keys: Page Up and Down, Space, arrows; next page at the edge | yes | yes | planned | 30.11 | `gui.view.anchor` |
+| Zoom in, `Cmd.zoomIn` | `+`, `=`, also with Ctrl | ⌘+ | planned | 30.11 | `gui.view.zoom-rotate` |
+| Zoom out, `Cmd.zoomOut` | `-`, also with Ctrl | ⌘− | planned | 30.11 | `gui.view.zoom-rotate` |
+| Actual size, `Cmd.actualSize` | `0`, Ctrl+0 | ⌘0 | planned | 30.11 | `gui.view.zoom-rotate` |
+| Fit page, `Cmd.fitPage` | `f` | ⌘9 | planned | 30.11 | `gui.view.zoom-rotate` |
+| Fit width, `Cmd.fitWidth` | `w` | `w` | planned | 30.11 | `gui.view.zoom-rotate` |
+| Automatic Zoom and the preset list (50–400 %) | yes | yes | planned | 30.11, 30.13 | `gui.toolbar.fields` |
+| Zoom keeps the point in the window's centre | yes | yes | planned | 30.11 | `gui.view.anchor` |
+| Zoom about the pointer with the wheel | Ctrl+wheel | ⌘+wheel | planned, differently: about the window's centre; the pointer route exists for macOS and Windows only and is not tried | 30.11, N1 | `gui.view.wheel` |
+| Pinch zoom, live | no | yes | will lack until G5a | 30.33, G5a | `gui.zoom.pinch` |
+| Rotate right, `Cmd.rotateCw` | `r` | ⌘R | planned | 30.11 | `gui.view.zoom-rotate` |
+| Rotate left, `Cmd.rotateCcw` | `R` | ⌘L | planned | 30.11 | `gui.view.zoom-rotate` |
+| Page Scrolling, `Cmd.scrollPage` | View, `»` and drop-down | View, drop-down | planned | 30.11, 30.13 | `gui.view.modes` |
+| Vertical Scrolling, `Cmd.scrollVertical` | same; the default | same; the default | planned | 30.11, 30.13 | `gui.view.modes` |
+| No Spreads, `Cmd.spreadNone` | same | same | planned | 30.11, 30.13 | `gui.view.modes` |
+| Odd Spreads, `Cmd.spreadOdd` | same | same | planned | 30.11, 30.13 | `gui.view.modes` |
+| Even Spreads, `Cmd.spreadEven` | same | same | planned | 30.11, 30.13 | `gui.view.modes` |
+| Wheel turns the page after a push past the edge and flows on | yes | yes | planned | 30.11 | `gui.view.wheel` |
+| Trackpad scrolls by fine distances | yes | yes | macOS and Windows planned; Linux differently: steps of 48 units, animated | 30.11, G5b | `gui.view.wheel` |
+| Diagonal scrolling | yes | yes | macOS and Windows planned; Linux differently: alternating steps | 30.11, G5b | `gui.view.wheel` |
+| Shift+wheel scrolls sideways | yes | yes (system) | planned; the wheel reaches a view without its modifiers, so Shift needs the same route as N1 | 30.11, N1 | `gui.view.wheel` |
+| Momentum, rubber band, overlay scroll bars | no | yes | will lack rubber band and overlay bars; momentum not checked | P0 (d) | — |
+| Scroll bars on both axes | yes | yes | planned, composed here | 30.11, G6c | `gui.view.anchor` |
+| Deep zoom to 800 % in sharp tiles | yes | yes | planned | 30.11 | `gui.view.deep` |
+| New picture fades in over the scaled old one | no | yes | will lack | **gap 8** | — |
+| Jumps slide to their target; off with Reduce motion | no | yes | will lack; the page jumps, as in Tk | **gap 8** | — |
+| Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | planned, differently until G6a: Linux has a fixed scale, macOS and Windows take it from our own route | 30.11, 30.29, G6a | `gui.view.scale` |
+| "Rendering…" on a page not ready yet; the window goes on | yes | yes | planned; an answer comes up to 15 ms later until G3 | 30.11, 30.14, 30.28, G3 | `gui.work.async` |
+| A page or tile drawn partly says so, with a dashed frame | yes | yes | will lack | **gap 5** | `gui.view.stopped` |
+| A page that hits a limit shows a plain sentence | yes | error text in the page | will lack | **gap 5** | `gui.open.limit` |
+
+### 1.3 Selection and copy
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| Select text by dragging, within a page | yes | yes | planned | 30.12 | `gui.select.copy` |
+| Double click selects a word | yes | yes | planned; the click count is ours to make (§1.15) | 30.12 | `gui.select.copy` |
+| Triple click selects a line | no | yes | planned | 30.12 | `gui.select.copy` |
+| Shift+click extends the selection | no | yes | will lack | **gap 9** | — |
+| Copy, `Cmd.copy` | Ctrl+C, Edit, context menu | ⌘C, Edit, context menu | planned | 30.12 | `gui.select.copy` |
+| Select All on Page, `Cmd.selectAll` | Ctrl+A | ⌘A | planned | 30.12 | `gui.select.copy` |
+| Selection as one band per line, in blue | `#3874f2` at 35 % | the system's accent colour | planned, as Tk; the accent colour will lack on macOS | 30.12, **gap 10** | `gui.look.fills` |
+| Copy says how many characters are not visible | yes | yes | planned | 30.13 | `gui.warn.honest` |
+
+### 1.4 Find
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| Find, `Cmd.find` | Ctrl+F; a bar under the toolbar | ⌘F; a field in the toolbar | planned, as a bar | 30.12, 30.13 | `gui.find.wrap` |
+| Find next, `Action.findNext` | F3; Return in the bar | ⌘G, F3; Return | planned; Return needs our own key route | 30.12, N5 | `gui.find.wrap` |
+| Find previous, `Action.findPrev` | Shift+F3; Shift+Return in the bar | ⇧⌘G, Shift+F3 | planned; same | 30.12, N5 | `gui.find.wrap` |
+| All hits marked, the current one in orange; counts per page and document | yes | yes | planned | 30.12 | `gui.find.wrap` |
+| One search stops at 400 pages or 60 s and can go on | yes | yes | planned | 30.12, 30.14 | `gui.find.wrap` |
+
+### 1.5 Links and jumps
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| Click on an internal link jumps | yes | yes | planned | 30.12 | `gui.nav.jump` |
+| External link: exact address shown; Open in Browser, Copy Address, Cancel (default) | Tk dialog | system sheet | planned, differently: a sheet drawn in our window on all three; opening through our own `Op.openUri` | 30.12, 30.7b, G1b | `gui.link.confirm` |
+| An address that macOS would rewrite is not opened | not applicable | yes | planned, differently: opened through `/usr/bin/open`; whether that rewrites it was not checked | 30.16 | `gui.link.confirm` |
+| Target of a link in the status line under the pointer | yes | no; the cursor only | planned, differently: a small view over each link | 30.12, N2 | `gui.nav.jump` |
+| Go to page, `Cmd.gotoPage` | Ctrl+G; a bar | ⌥⌘G; the page field | planned | 30.13, N5 | `gui.nav.jump` |
+| Back, `Cmd.back` | Alt+Left | ⌘[ | planned | 30.13 | `gui.nav.jump` |
+| Forward, `Cmd.forward` | Alt+Right | ⌘] | planned | 30.13 | `gui.nav.jump` |
+
+### 1.6 Marks and notes
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| Highlight the selection, `Cmd.highlight` | `h`, toolbar, bubble | ⌃⌘H, toolbar, bubble | planned | 30.12 | `gui.marks.highlight-note` |
+| Five colours; recolour a highlight | cascade menus, pop-over, bubble | same | planned; the menu differently: five flat entries until G6d | 30.12, G6d | `gui.marks.highlight-note` |
+| Highlight tool, `Cmd.hlTool`, with its pop-over | yes | yes | planned; the check mark as text | 30.12, G6d | `gui.marks.bubble` |
+| Show all highlights, `Cmd.showAll` | yes | yes | planned; the check mark as text | 30.12, G6d | `gui.marks.bubble` |
+| Bubble after a selection | Highlight, Add comment | five colours, Comment | planned; as Tk, over `Bubble` unchanged | 30.12 | `gui.marks.bubble` |
+| Bubble on a selected highlight: colour, comment, delete | yes | yes | planned | 30.12 | `gui.marks.bubble` |
+| Add note, `Cmd.addNote`: at a point, on a selection, on a highlight | yes | yes | planned | 30.12 | `gui.marks.highlight-note` |
+| Note editor opens read-only; a new note opens for typing | yes | yes | planned | 30.12 | `gui.note.move` |
+| Return saves the note, Ctrl+Return makes a new line | yes | ⌘Return | planned, differently or with work here: Return always makes a line in lean-gtk's editor | 30.12, N5 | `gui.note.move` |
+| Cancel and Escape discard a draft; a click elsewhere keeps it (Phase 24) | yes | yes | planned | 30.12 | `gui.note.close` |
+| Move a note by its icon, with a leader line | yes | yes | planned | 30.12 | `gui.note.move` |
+| Icon at the end of the text, no overlaps (Phases 26, 28) | yes | yes | planned | 30.12 | `gui.marks.icon-place` |
+| Delete the selected mark, `Cmd.deleteMark` | Delete, BackSpace | ⌫, fn+⌫ | planned | 30.12 | `gui.marks.undo` |
+| Undo, `Cmd.undo` | Ctrl+Z | ⌘Z | planned | 30.12 | `gui.marks.undo` |
+| Redo, `Cmd.redo` | Ctrl+Shift+Z | ⇧⌘Z | planned | 30.12 | `gui.marks.undo` |
+| Add text: place, edit by double click, move, colour, size | yes | yes | planned | 30.12 | `gui.marks.text-draw` |
+| Draw: colour, thickness, opacity for the next strokes (Phase 28) | yes | yes | planned | 30.12 | `gui.marks.text-draw` |
+| Cut and paste a mark | no | ⌘X, ⌘V | will lack | **gap 4** | — |
+| A page that is full refuses a new mark with a reason | yes | yes | planned | 30.12, D30 (12) | `gui.marks.full` |
+
+### 1.7 Sidebar
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| Show or hide the sidebar, `Cmd.outline` | F9, toolbar | ⌃⌘S, F9, toolbar | planned | 30.13 | `gui.toolbar.fields` |
+| Drag its edge to resize it | yes | yes | planned, composed here | 30.13, G6c | `gui.side.divider` |
+| Pages laid out and fitted in the area beside it (Phase 28) | yes | yes; it floats over the page | planned, as Tk | 30.11 | `gui.view.side-area` |
+| Thumbnails, rendered when needed; click or Up, Down, Return | yes | yes | planned; the rows of a lazy list have one height | 30.13 | `gui.side.thumbs` |
+| Outline as a tree with open and close | yes | yes | planned; titles in some scripts as boxes (§1.12) | 30.13, G7a | `gui.nav.jump` |
+| Attachments: list, tooltip, size on demand | yes; size probe stops at 16 MB | yes; no 16 MB stop | planned, as Tk | 30.13, 30.14 | `gui.side.attach` |
+| Save attachment as, with a cleaned name proposed | yes | yes | planned; the name is proposed only by the in-window chooser | 30.14, N4 | `gui.side.attach` |
+| Click on an attachment's icon on the page selects its row | yes | yes | planned; no row names it | 30.13 | `gui.side.attach` |
+| Layers with check boxes, radio groups and locks | yes | yes | planned | 30.13 | `gui.side.layers` |
+
+### 1.8 Menus, toolbar, shortcuts
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| Menu bar from the command table, entries enabled by rule | in the window | system menu bar | planned; Linux and Windows drawn by lean-gtk, macOS native | 30.13, 30.16 | `gui.menu.commands` |
+| Shortcut shown beside each entry | yes | yes (⌘O) | Linux and Windows planned; macOS will lack: the keys work, the menu does not show them | 30.13, 30.16, G4h | `gui.keys.table` |
+| An open menu stays open while pages arrive | yes | yes | planned; macOS met since 2026-12-26 | 30.16, G4h | `gui.menu.commands` |
+| Menus by keyboard (Alt+letter, F10) | yes | system | will lack on Linux and Windows | **gap 6** | — |
+| Check marks, radio groups, submenus | yes | yes | planned, differently: ✓ as text, flat menus | 30.13, G6d | `gui.menu.marks` |
+| Context menu on the page | yes | yes | planned | 30.13 | `gui.menu.context` |
+| Toolbar: groups, pressed tool, disabled buttons, tooltips | yes, after PDF.js | system toolbar, SF Symbols | planned, drawn by lean-gtk | 30.13 | `gui.toolbar.fields` |
+| `»` menu with further commands | always there | the system's, when space is short | planned | 30.13 | `gui.toolbar.fields` |
+| Page field with labels, `of N`; reverts on a wrong entry | yes | yes | planned; Return and leaving the field need our own route | 30.13, N5 | `gui.toolbar.fields` |
+| View-mode drop-down that follows the menus | yes | yes | planned | 30.13 | `gui.view.mode-menu` |
+| Select text, Highlight, Add comment, Add text, Draw: one active tool | yes | yes | planned | 30.12, 30.13 | `gui.tool.cursors` |
+| Pointer shape: I-beam, hand, crosshair | yes | yes, and a highlighter | will lack until G6b | 30.36, G6b | `gui.tool.cursors` |
+| Escape and a click elsewhere close what is open | yes | yes | planned | 30.13 | `gui.input.dismiss` |
+| About, `Cmd.about` | Help menu | application menu | planned; macOS: in our Help menu until G4g | 30.13, 30.35, G4g | `gui.menu.about` |
+| Hide, Hide Others, Show All | not applicable | yes | will lack until G4g | 30.35, G4g | `gui.os.appmenu` |
+| Services menu; Window menu (Minimize, Zoom, Bring All to Front) | not applicable | yes | will lack | **gap 7** | — |
+| Files touched list | Help menu; proved equal to the monitor's log | Window menu; kept by the Swift code, not proved | planned, from the monitor's log on all three | 30.13 | `gui.files.panel` |
+
+### 1.9 Window and full screen
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| Title: `*` when unsaved, name, flags, page and label | yes | name; page and zoom as subtitle; edited dot; flags beside it | planned, as Tk; macOS met since 2026-12-26 | 30.13, 30.16, G4b | `gui.window.title` |
+| Icon in the title bar that can be dragged as the file | no | yes | will lack | **gap 7** | — |
+| Full screen by a command | no | View → Enter Full Screen, green button | Linux and Windows planned (new there); macOS will lack until G4c | 30.13, 30.30, G4c | `gui.window.fullscreen` |
+| Full screen asked for by the document; Escape leaves | yes | yes | Linux and Windows planned; macOS will lack until G4c | 30.13, 30.30, G4c | `gui.window.fullscreen` |
+| Identity line in full screen: name and path of the file | yes | yes | planned, differently: our own line under lean-gtk's strip, which names only the program | 30.13, N7 | `gui.warn.honest` |
+| Icon and class of the window; icon of the program | yes | app bundle | planned; X11 met since 2026-12-26 | 30.16, 30.17, 30.22, N8 | `gui.window.title` |
+| Status line with page, zoom, notes, errors | bottom strip | subtitle, and a pill that fades | planned, as the strip | 30.13 | `gui.window.title` |
+
+### 1.10 Warnings and notices
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| "Some text on this page may not be drawn" (Phase 25) | yes, a line of its own | no | planned | 30.13 | `gui.warn.fonts` |
+| Repaired, encrypted: what it means | title and status line | title bar flags | planned | 30.13 | `gui.warn.flags` |
+| Deleted saved marks can be recovered from the file | after a save | after a save | planned | 30.14 | `gui.warn.honest` |
+| Windows on ARM: weaker protection under x64 emulation | warning at start, status line | not applicable | planned | 30.17 | `gui.warn.emulation` |
+
+### 1.11 Password, save, XFDF
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| Ask for a password | no; only the empty one is tried | no; same | planned (new everywhere) | 30.14 | `gui.open.password` |
+| Save into the opened file, `Cmd.save`: appended, checked by a second worker, written at once | Ctrl+S | ⌘S | planned | 30.14 | `gui.save.reopen` |
+| Save As, `Cmd.saveAs` | Ctrl+Shift+S | ⇧⌘S | planned, differently: Linux in-window; macOS and Windows the system's dialog | 30.14, 30.37, G4i | `gui.save.targets` |
+| `NAME-annotated.pdf` and the folder proposed | yes | yes | Linux planned; macOS and Windows will lack: an empty name | 30.14, N4 | `gui.save.targets` |
+| Missing `.pdf` added; folder, read-only file refused | yes | yes | planned | 30.14 | `gui.save.targets` |
+| Questions: first overwrite, changed on disk, unsaved marks | Tk dialogs | system sheets | planned, differently: sheets drawn in our window on all three | 30.14 | `gui.save.question` |
+| Text being typed is kept on save, close, quit and open | yes | yes | planned; no row names it | 30.14 | `gui.save.question` |
+| Scroll and turn pages while a save runs; edits wait with a message | yes | yes | planned; no row names it | 30.14 | `gui.save.stall` |
+| Change, recolour, delete marks saved earlier | yes | yes | planned | 30.12, 30.14 | `gui.save.edit` |
+| Save into an encrypted file | yes | yes | planned | 30.14 | `gui.save.encrypted` |
+| Import annotations, `Cmd.importXfdf` | yes | yes | planned | 30.14 | `gui.xfdf.roundtrip` |
+| Export annotations, `Cmd.exportXfdf` | yes | yes | planned; name proposed on Linux only | 30.14, N4 | `gui.xfdf.roundtrip` |
+
+### 1.12 Document open settings
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| `/PageLayout`: page or continuous, one or two pages | yes | yes | will lack | **gap 1** | `gui.open.settings` |
+| `/PageMode`: which sidebar panel is open | yes | yes | will lack | **gap 1** | `gui.open.settings` |
+| `/OpenAction`: page, place, zoom; other actions never run | yes | yes | will lack; other actions are never run either | **gap 1** | `gui.open.settings` |
+| `/DisplayDocTitle`: the document's title in the title bar | yes | yes | will lack | **gap 1** | `gui.open.settings` |
+| `/HideToolbar`, `/HideMenubar`, `/HideWindowUI`; Escape shows all | yes | note only | will lack | **gap 1** | `gui.open.settings` |
+| `/Direction /R2L`: spreads mirrored | yes | yes | layout planned; reading the setting is in no row | 30.11, **gap 1** | `gui.open.settings` |
+| `/FitWindow`, `/CenterWindow` | yes | not honoured | will lack: a program cannot resize its window | N6 | `gui.open.settings` |
+| Notes about settings that were not honoured | yes | yes | will lack | **gap 1** | `gui.open.settings` |
+
+### 1.13 Text and input, accessibility, look, command line
+
+30.18 fills in the first four rows with a test set in seven kinds of script.
+
+| Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
+|---|---|---|---|---|---|
+| Titles, file names, notes in Greek, Cyrillic, Hebrew | system fonts | system fonts | planned where the six built-in faces or a `.ttf` font have the letters; to be measured | 30.18, G7a | `gui.text.scripts` |
+| The same in Chinese, Japanese, Korean | system fonts | system fonts | will lack in part: `.ttc` and CFF fonts are refused, missing letters are boxes | 30.18, G7a | `gui.text.scripts` |
+| Arabic joined, Devanagari in order | left to the system | system | will lack | 30.18, G7b | `gui.text.scripts` |
+| Input methods in fields and notes | left to Tk; not tested here | yes | Windows planned, not tried with Chinese or Japanese; macOS will lack until G4f; Linux will lack | 30.18, 30.32, G4f, G7c, N3, **gap 3** | `gui.text.ime` |
+| Screen readers | no labels of ours | VoiceOver labels on fields, panels, bubble, notes | macOS and Windows: the host carries lean-gtk's tree, but no row writes or tests names; Linux will lack | N3, **gap 2** | `gui.a11y.tree` |
+| Dark mode | no | yes; pages stay white | macOS planned; elsewhere no row | 30.16 | `gui.look.dark` |
+| System look | after PDF.js | Liquid Glass, SF Symbols, native fields | planned, differently: lean-gtk's own look on all three | 30.13, P0 (d) | — |
+| File as argument | `viewer FILE` | yes | planned | 30.14 | `gui.start.cli` |
+| `--help`, usage error 2, no display 3 | yes | no | will lack | **gap 11** | `gui.start.cli` |
+| `LEANPDF_VIEWER_GEOMETRY`, `LEANPDF_VIEWER_VIEW` | yes | no | will lack | **gap 11** | `gui.start.cli` |
+| `LEANPDF_FONT_DIR`, `LEANPDF_SUBST_FONTS` for page fonts | yes | yes, through the worker | planned: the worker's start is shared | 30.14 | `gui.warn.fonts` |
+
+### 1.14 Gaps: no row and no requirement
+
+Found by comparing the tables above with the text of rows 30.10–30.18 and 30.27–30.37 and with G1–G10 and N1–N9.
+
+| Gap | What is missing | Who has it today | Where it could go |
+|---|---|---|---|
+| gap 1 | Document open settings. Only full screen (30.13, 30.30) and the window's size (N6) are named | both | 30.13, with 30.14 for the data. The worker's `docFacts` has them already |
+| gap 2 | Names for screen readers and a test of them. On Linux the one desktop connection is unused by design | macOS | 30.13 and 30.16; Linux: a requirement beside N3 |
+| gap 3 | Input methods on Linux. G7c's acceptance test needs IBus; the design note (§4.1) opens no second connection, which rules IBus out | Tk's own support | the design note, before 30.18 |
+| gap 4 | Cut and paste of marks | macOS | 30.12 |
+| gap 5 | "Drawn partly" and the plain sentences for a page that hits a limit | both | 30.11 |
+| gap 6 | Menus by keyboard on Linux and Windows. lean-gtk: Alt and F10 do not open a menu bar | Tk | a requirement |
+| gap 7 | Recent documents, the file icon in the title bar, Services, the Window menu | macOS | 30.16 lists them as missing, or a requirement |
+| gap 8 | Fade after a zoom, sliding jumps, Reduce motion | macOS | 30.11, or a listed difference |
+| gap 9 | Shift+click | macOS | 30.12 |
+| gap 10 | The accent colour. lean-gtk reports dark, contrast, motion and text size, not the accent | macOS | a listed difference |
+| gap 11 | Command line help, exit codes, the two `LEANPDF_VIEWER_*` variables | Tk | 30.14 |
+
+### 1.15 One need for lean-gtk that N1–N9 do not name
+
+By reading at `55d37cb`: a view hears a tap (`onTap`) without its place, count, button or modifier keys, and views have no
+double-tap gesture (`LeanGtk/Tree/Node.lean`, `Handlers`; `docs/safety.md`, "Missing from the API"). Word
+and line selection, the context menu at a point, placing a note and Shift+click need them. The way round is
+`Sub.activated` (`LeanGtk/App/Sub.lean`), which passes on every button press and release; we count the clicks and find
+the view ourselves. Not tried. It concerns 30.12 and 30.13.
+
+### 1.16 What a user would miss most, in order
+
+With the plan as it stands and none of the open requirements met:
+
+1. **macOS: opening a PDF from Finder or the Dock** (G4e), and dropping one on the window (G4d).
+2. **macOS: pinch zoom** (G5a); everywhere, zoom about the pointer with the wheel (N1).
+3. **Typing and reading Chinese, Japanese, Korean, Arabic or Indic scripts** in notes, titles and file names (G4f, G7, gap 3).
+   For the people concerned this comes first.
+4. **Documents opening the way they ask to** (gap 1).
+5. **The system's file dialog** on Linux, and from the menu on macOS (G4i); the proposed file name in Save As (N4).
+6. **macOS: full screen** (G4c).
+7. **macOS: VoiceOver** (gap 2). For the people concerned this comes first.
+8. **The pointer's shape** over text and links (G6b).
+9. **Linux: smooth trackpad scrolling** (G5b).
+10. **macOS: shortcuts in the menus** (G4h), Hide and the other system entries (G4g, gap 7), cut and paste of marks (gap 4).
+
+## Part 2: test cases
+
+Enumerated from the scripts at commit `9a800465`.
+
+| Source | Cases | Ledger said |
+|---|---|---|
+| `SRC/TOOLS/viewer-smoke.sh` (Tk, Linux) | **54** | 45 |
+| `SRC/TOOLS/macos-smoke.sh` (Swift; not run by CI) | **37**, and 6 declared skips | 30 |
+| `SRC/TOOLS/viewer-smoke-windows.sh` | **5** | 2 |
+| `SRC/TOOLS/viewer-boundary-windows.sh` | **3** | not named |
+| `SRC/TOOLS/viewer-corpus.sh` | corpus pass, **14** session checks on each of 3 papers, **8** thresholds | "corpus sessions" |
+| `SRC/TOOLS/macos-corpus.sh` | corpus pass and the same 3 papers | not named |
+| `SRC/TOOLS/interleave.sh` | **1** scenario | not named |
+| Swift self-tests, `SRC/NATIVE/macos/App/SelfTest*.swift` | **63** functions with checks, in 9 files | not counted |
+
+**Where a new case runs**
+
+* **H**: headless, the pure program on lean-gtk's headless backend; answers of the worker and of files are scripted.
+* **W**: no display, but the real worker and real files. Row 30.15 has to say how the test driver joins our
+  interpreter to the headless backend; if it cannot, these become D.
+* **D**: a real display (`gui-smoke.sh` under Xvfb; the desktop of the CI runner on macOS and Windows).
+* **—**: no new case, with the reason.
+
+Several old cases may lead to one new case, and one old case to two. A new case for something marked *will lack*
+is written when its row or gap is closed.
+
+### 2.1 `viewer-smoke.sh`
+
+| Case | Checks | New case | Runs |
+|---|---|---|---|
+| `1 two-page PDF` | opens, pages drawn, Page Down, title | `gui.open.basic`, `gui.view.pages` | W, and D once per platform |
+| `1a zoom/rotation` | zoom steps, fits, both rotations, page size and pixels | `gui.view.zoom-rotate` | H |
+| `1b scrolling/anchoring` | scroll bars, keys, point kept on zoom | `gui.view.anchor` | H |
+| `1c odd file name` | brackets, spaces, quotes in the name | `gui.open.odd-name` | W |
+| `25.3 persistent page font warning` | the font warning stays while its page shows | `gui.warn.fonts` | H |
+| `1d text/select/search` | select, copy, find, hits, wrap | `gui.select.copy`, `gui.find.wrap` | H; the clipboard D |
+| `1e nav` | links, outline, back, forward, labels, go to page | `gui.nav.jump` | H |
+| `1f menubar` | entries, keys, enabled state against the table | `gui.menu.commands` | H; native macOS menu D |
+| `1g toolbar` | buttons, page field, tooltips, `»` menu | `gui.toolbar.fields` | H |
+| `1h marks` | highlight, note, undo, pixels | `gui.marks.highlight-note` | H |
+| `1i bubble` | selection bubble, edit bubble, Highlight pop-over | `gui.marks.bubble` | H |
+| `1j save/reopen` | save, byte prefix, reopen, marks as saved | `gui.save.reopen` | W |
+| `1j' edit` | saved marks edited and deleted, preview, new revision | `gui.save.edit` | W |
+| `1j encrypted` | save into an encrypted file | `gui.save.encrypted` | W |
+| `1j'' xfdf` | export, import, malformed file | `gui.xfdf.roundtrip` | W |
+| `1j''' editors` | Add text and Draw, saved and read back | `gui.marks.text-draw` | H; reopen W |
+| `1k view modes` | every scroll and spread mode, layout | `gui.view.modes` | H |
+| `29.13b Tcl environment variables` | Tcl's start-up variables have no effect | — no Tcl; the environment is read only by the host | |
+| `1l lockdown` | `send`, `exec`, `socket` removed from Tcl | — no interpreter; replaced by the import guard of 30.8 | |
+| `19.m5 open transitions` | nothing of the old document stays after an open | `gui.open.transitions` | H |
+| `1m async` | late pages, stale answers dropped, no waiting | `gui.work.async` | H, W |
+| `1n m9` | session over the milestone's papers: modes, zoom, back | `gui.session.m9` | W |
+| `1o wheelflow` | wheel across page edges in every mode | `gui.view.wheel` | H |
+| `1p keys` | shortcuts per platform; window icon | `gui.keys.table`; the icon in `gui.window.title` | H; icon D |
+| `1q r4` | mode drop-down follows the menus; bubble comment; no flicker on toggling the sidebar | `gui.view.mode-menu` | H; flicker D |
+| `1r savedlg` | proposed name, extension, refused targets, questions | `gui.save.targets`, `gui.save.question` | H, W |
+| `1s opensettings` | what the document asks for on opening | `gui.open.settings` | H, W |
+| `1t noteclose` | drafts kept or dropped on each way of closing | `gui.note.close` | H |
+| `16.4 notemove` | note modes, Return, dragging an icon | `gui.note.move` | H |
+| `1u thumbs` | lazy thumbnails, current page, keys | `gui.side.thumbs` | H |
+| `1u thumbperf (reported only)` | time to fill the panel; no limit | `gui.perf.thumbs`, reported by 30.21 | D |
+| `1v attach` | list, exact bytes, hostile names, size probe | `gui.side.attach` | H, W |
+| `1w layers` | toggles, radio groups, locks, pixels | `gui.side.layers` | H, W |
+| `2 bad inputs` | malformed, not a PDF, missing: message, no crash | `gui.open.bad` | W |
+| `19.7 limit message` | a page over a limit says so in plain words | `gui.open.limit` | W |
+| `22.4 repaired/encrypted flags` | title and status line | `gui.warn.flags` | H |
+| `1x undo` | delete, undo, redo, also of saved marks | `gui.marks.undo` | H, W |
+| `10.6 dismiss` | Escape and click-away for each open thing | `gui.input.dismiss` | H |
+| `10.10 tint` | colours of selection and hits over ink and paper | `gui.look.fills` | H |
+| `10.8 tools` | one active tool; pointer shapes | `gui.tool.cursors` | H; shapes D |
+| `12.5 honest` | hidden text, identity line, retention notice | `gui.warn.honest` | H |
+| `12.2c worker` | pages from the worker; killed and hung workers replaced | `gui.work.restart` | W |
+| `29.9 opening` | stalled opens end at the deadline, window alive | `gui.open.stall` | W; heartbeat D |
+| `29.9 no worker` | without a worker nothing opens | `gui.work.none` | W |
+| `29.10 saving` | stalled saves and previews; nothing lost | `gui.save.stall` | W; heartbeat D |
+| `29.12c worker starts` | a worker that dies at once is replaced at most twice | `gui.work.starts` | W |
+| `29.11 full page` | a full page refuses a mark; the save works | `gui.marks.full` | H, W |
+| `16.12 deepzoom` | sharp tiles up to 800 %, bounded memory | `gui.view.deep` | H; pixels D |
+| `29.6 stopped` | partly drawn page or tile is marked, not asked again | `gui.view.stopped` | W |
+| `17.4a shipped viewer` | no test hook in the shipped program | `gui.ship.no-hooks` | W; the start D |
+| `17.8 files touched` | the list equals the monitor's log | `gui.files.panel` | H |
+| `28.15/28.16 dropped files` | which file opens, refusals, unsaved marks | `gui.open.drop` | H; a real drag D |
+| `28.18 external links` | exact address, default Cancel, opener failures | `gui.link.confirm` | H; a stand-in opener W |
+| `17.4b zero refusals` | the monitor refused nothing in any run; a forged grant is refused | `gui.policy.zero` | every H, W and D run |
+
+Two cases have no new case, both about Tcl. The other 52 have one.
+
+### 2.2 `macos-smoke.sh`
+
+| Case | What differs from the Tk case | New case | Runs |
+|---|---|---|---|
+| `1 two-page PDF` | — | `gui.open.basic` | W, D |
+| `1a zoom/rotation` | — | `gui.view.zoom-rotate` | H |
+| `1b scrolling/anchoring` | — | `gui.view.anchor` | H |
+| `1c odd file name` | — | `gui.open.odd-name` | W |
+| `1d text/select/search` | triple click, Shift+click | `gui.select.copy`, `gui.find.wrap` | H |
+| `1e nav` | — | `gui.nav.jump` | H |
+| `1f menubar` | native menu, application menu | `gui.menu.commands`, `gui.os.appmenu` | H, D |
+| `1g toolbar` | system toolbar | `gui.toolbar.fields` | H |
+| `1h marks/undo/tools` | — | `gui.marks.highlight-note`, `gui.marks.undo` | H |
+| `1h end-of-text comments` | icon at the end of the text | `gui.marks.icon-place` | H |
+| `1hx cut/paste marks` | ⌘X, ⌘V on a mark | — gap 4; `gui.marks.cut-paste` if it is built | H |
+| `1t noteclose` | — | `gui.note.close` | H |
+| `1j save/reopen/edit` | — | `gui.save.reopen`, `gui.save.edit` | W |
+| `1j encrypted` | — | `gui.save.encrypted` | W |
+| `1j'' xfdf` | — | `gui.xfdf.roundtrip` | W |
+| `1j''' editors` | — | `gui.marks.text-draw` | H, W |
+| `1k view modes` | — | `gui.view.modes` | H |
+| `1m async` | — | `gui.work.async` | H, W |
+| `1o wheelflow` | — | `gui.view.wheel` | H |
+| `1p keys` | Mac keys | `gui.keys.table` | H |
+| `1q r4` | — | `gui.view.mode-menu` | H |
+| `1r savedlg` | system panels | `gui.save.targets`, `gui.save.question` | H, W |
+| `1s opensettings` | notes for what is not honoured | `gui.open.settings` | H, W |
+| `1u thumbs` | — | `gui.side.thumbs` | H |
+| `28.10 sidebar area` | pages laid out beside the sidebar | `gui.view.side-area` | H |
+| `28.13 drop to open` | the window as target; Finder and Dock | `gui.open.drop`, `gui.os.open-document` | H, D |
+| `28.19 external links` | rewritten addresses refused | `gui.link.confirm` | H, W |
+| `1v attach` | no 16 MB stop | `gui.side.attach` | H, W |
+| `1w layers` | — | `gui.side.layers` | H, W |
+| `10.10 dark mode` | paper white, surroundings dark | `gui.look.dark` | H; the system's switch D |
+| `M11 retina 1x/2x` | scale changes while running | `gui.view.scale` | H; two screens by hand |
+| `29.6 stopped` | — | `gui.view.stopped` | W |
+| `2 bad inputs` | — | `gui.open.bad` | W |
+| `12.2c worker` | — | `gui.work.restart` | W |
+| `29.12b opening` | the old document stays | `gui.open.stall` | W, D |
+| `29.12b saving` | — | `gui.save.stall` | W, D |
+| `29.11 full page` | — | `gui.marks.full` | H, W |
+
+The six declared skips of the script: `1p keys (icon sizes)`, `1u thumbperf (reported only)`, `1l lockdown` (no Tcl),
+`1n m9`, `1i bubble buttons` and `12.5 identity line in full screen`. The new build is to run the last three on macOS
+as `gui.session.m9`, `gui.marks.bubble` and `gui.warn.honest`; the real full screen there waits for G4c.
+
+### 2.3 Windows
+
+`windows.yml` runs `viewer-smoke-windows.sh` twice, without and with the worker; `release.yml` once, with it.
+
+| Script: case | Checks | New case | Runs |
+|---|---|---|---|
+| smoke: `1` | opens, draws, title | `gui.open.basic` | D |
+| smoke: `1a` | zoom and rotation | `gui.view.zoom-rotate` | H |
+| smoke: `28.16` | dropped files, with a real `WM_DROPFILES` | `gui.open.drop` | H, D |
+| smoke: `28.18` | external links with a stand-in browser | `gui.link.confirm` | H, W |
+| smoke: `29.9` | opening through the worker; only with `SMOKE_WORKER=1` | `gui.open.stall` | W |
+| boundary: `no-worker` | the shipped program opens nothing without its worker | `gui.work.none` | W, D |
+| boundary: `saving` | stalled saves | `gui.save.stall` | W |
+| boundary: `prefix` | a planted Tcl folder is not run | — no Tcl. The DLL search of the new program needs its own look in 30.17 | |
+
+All H and W cases of 2.1 are to run on Windows too, which is far more than the five of today.
+
+### 2.4 Corpus sessions
+
+`gui-corpus.sh` (30.15) takes the place of both corpus scripts. It needs a display for the times and memory.
+
+| Item of `viewer-corpus.sh` | Checks | New case |
+|---|---|---|
+| corpus pass | all 81 files, 2,450 pages, one by one with Next page | `gui.corpus.pages` |
+| session: `open` | the paper opens | `gui.corpus.session` |
+| session: `outline-jump` | a click in the outline | same |
+| session: `search` | hits found and shown | same |
+| session: `select-copy` | copied text | same |
+| session: `quad-note` | a note on a selection | same |
+| session: `highlight` | a highlight | same |
+| session: `note` | a note at a point | same |
+| session: `note-modes` | read-only and edit | same |
+| session: `comment` | a comment on a highlight | same |
+| session: `unsaved-mark` | the unsaved sign | same |
+| session: `save` | Save As | same |
+| session: `close` | closing | same |
+| session: `reopen-marks` | marks read back | same |
+| session: `reopen-moved` | the moved note is where it was put | same |
+| threshold: `all_open` | every file opens | `gui.corpus.pages` |
+| threshold: `all_displayed` | every page shows | same |
+| threshold: `no_crash` | no crash | same |
+| threshold: `no_hang` | nothing longer than 5 s | same |
+| threshold: `p95_le_500ms` | 95 % of the page turns within 500 ms | same |
+| threshold: `rss_le_1gib` | memory of the viewer | same |
+| threshold: `session` | the three sessions pass | `gui.corpus.session` |
+| threshold: `zero_refusals` | the monitor refused nothing | `gui.policy.zero` |
+
+The papers are `arxiv-2201.11903`, `www.ntsb.gov-AIR2201` and `arxiv-2303.08774`. The saved files are also checked with
+`qpdf`, for the byte prefix and, where it is installed, with pdf.js; that carries over. `macos-corpus.sh` does the same
+passes in the Swift app (one new counterpart: `gui-corpus.sh` on macOS, which no row names).
+
+`interleave.sh` overlaps zoom, search, thumbnails, page changes and deep zoom, and checks the memory of the viewer
+and its workers and that every reservation is returned: `gui.budget.interleave`, D. No row names it; it fits 30.15 or
+30.21.
+
+### 2.5 Swift self-tests
+
+CI runs them through `selftest.sh`. They call the app's classes, so none carries over as code. The table says
+which new case checks the same behaviour. Helper functions with checks of their own are listed too.
+
+| File | Functions | New case |
+|---|---|---|
+| `SelfTest` | `run` (start, menus, toolbar, rendering, dark mode) | `gui.menu.commands`, `gui.toolbar.fields`, `gui.look.dark` |
+| | `deleteKeyBasics` | `gui.keys.table` |
+| | `zoomAndRotation` | `gui.view.zoom-rotate` |
+| `SelfTestNav` | `viewingParity` | `gui.view.modes`, `gui.nav.jump` |
+| | `diagonalWheel` | `gui.view.wheel` |
+| | `deepZoom`, `checkTiles`, `checkTileDrawn` | `gui.view.deep` |
+| | `openSettings` | `gui.open.settings` |
+| `SelfTestText` | `textParity`, `selection` | `gui.select.copy` |
+| | `find`, `findAcrossPages` | `gui.find.wrap` |
+| | `links` | `gui.nav.jump` |
+| `SelfTestLinks` | `externalLinks` | `gui.link.confirm` |
+| `SelfTestSidebar` | `openInSidebar`, `sidebarChecks` | `gui.side.thumbs`, `gui.side.attach`, `gui.side.layers` |
+| | `clipViewInsets` | — AppKit only |
+| | `pageAreaBesideSidebar`, `turnAtEnds`, `areaChecks` | `gui.view.side-area` |
+| `SelfTestMarks` | `marksParity`, `highlightChecks`, `noteChecks` | `gui.marks.highlight-note` |
+| | `contextCopyChecks` | `gui.menu.context` |
+| | `endOfTextPixels`, `endOfTextChecks`, `noteIconDrawChecks`, `noteGlyphChecks` | `gui.marks.icon-place` |
+| | `noteModeChecks`, `noteMoveChecks` | `gui.note.move` |
+| | `freeTextChecks`, `inkChecks`, `penChange`, `penStroke`, `penSelect`, `penChecks` | `gui.marks.text-draw` |
+| | `undoChecks`, `deleteKeyChecks`, `editKeys` | `gui.marks.undo` |
+| | `savedCopy`, `savedChecks` | `gui.save.edit` |
+| `SelfTestSave` | `settle`, `saveParity` | `gui.save.reopen`, `gui.save.question`, `gui.xfdf.roundtrip` |
+| | `dropToOpen`, `mainQueueDone`, `dropTextViews`, `fileDrop` | `gui.open.drop` |
+| | `closeWithOpenText` | `gui.save.question` |
+| | `dockOpen` | `gui.os.open-document` |
+| `SelfTestWait` | `waiting`, `stalledOpens`, `questionDuringOpen`, `releases` | `gui.open.stall` |
+| | `stalledSaves`, `saveThenEdit`, `xfdfInBackground` | `gui.save.stall` |
+| `SelfTestCutPaste` | `outlineSlide`, `slidingJumps` | — gap 8; the target of the jump is in `gui.nav.jump` |
+| | `pageFieldWidth` | `gui.toolbar.fields` |
+| | `cutAndPaste`, `cutPaste` | — gap 4 |
+| | `highlightCursor` | — the shape waits for G6b |
+
+### 2.6 New cases without an old one
+
+| New case | Checks | Runs | Row |
+|---|---|---|---|
+| `gui.chooser.grant` | the in-window chooser opens exactly the file it showed; the system dialog on macOS and Windows | H; system dialogs D | 30.14, 30.37 |
+| `gui.open.password` | right, wrong, cancelled; the password is never logged | H, W | 30.14 |
+| `gui.start.cli` | file argument, help, usage error, no display | W, D | 30.14 |
+| `gui.window.close` | close and quit ask about unsaved marks | H, D | 30.14 |
+| `gui.window.title` | title follows document and page; icon and class | H, D | 30.13, 30.16, 30.17 |
+| `gui.window.fullscreen` | in, out by Escape, asked for by a document | H, D | 30.13, 30.30 |
+| `gui.menu.marks` | ✓ and flat entries agree with the state | H | 30.13 |
+| `gui.menu.about` | text and version | H | 30.13 |
+| `gui.side.divider` | dragging the edge; pages laid out again | H | 30.13 |
+| `gui.warn.emulation` | the warning on x64 emulation | H | 30.17 |
+| `gui.text.scripts` | what is drawn in seven kinds of script | H | 30.18 |
+| `gui.text.ime` | what can be typed with an input method | by hand | 30.18, 30.32 |
+| `gui.a11y.tree` | every button and field has a name | H; a screen reader by hand | gap 2 |
+| `gui.zoom.pinch` | zoom about the fingers | by hand on macOS | 30.33 |
+
+## Part 3: only in the new viewer
+
+All of it is planned.
+
+| What | Today | Row |
+|---|---|---|
+| One program for three systems: the same model, update and views, so a feature comes to all at once | two programs | 30.10–30.14 |
+| The file operations of the window on macOS and Windows go through the same monitor as on Linux, inside the statement `fs_ops_user_justified` | macOS: Swift code, outside the statement | 30.7b, 30.16, 30.17 |
+| The files-touched list proved equal to the monitor's log, also on macOS (`panel_scene_eq_log`) | proved for the Tk viewer only | 30.13, 30.19 |
+| No Tcl in the process, hence nothing to lock down | Tk viewer: Tcl with commands removed | 30.8, 30.9 |
+| Statements about the window: `display_ops_local`, `viewer_effects_monitored`, `privileged_after_gesture`, `link_after_confirmation`, `chooser_grant_is_selection` | none | 30.7a, 30.7b, 30.19, 30.20 |
+| `viewer_never_refused`: the monitor never refuses the viewer | checked by test runs | 30.20 |
+| A password prompt | nobody asks | 30.14 |
+| The warning about missing fonts on macOS | Tk only | 30.13 |
+| Full screen by a command on Linux and Windows | only when the document asks | 30.13 |
+| The same headless test sessions on Linux, macOS and Windows, without a window | 54, 37 and 5 different cases | 30.15–30.17 |
+| A Linux bundle without Tcl, Tk and their X libraries | bundled | 30.22 |
+
+What the statements do not cover: lean-gtk's own native code and the systems' libraries stay trusted, as Tk and
+AppKit are today.
