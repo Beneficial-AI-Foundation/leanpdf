@@ -32,7 +32,7 @@ LeanPDF; an unmet requirement is lean-gtk's work or a listed difference.
 | G1a | Windows backend | met, not run by us | [PR #25](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/25) (merged) | none needed | 30.17 |
 | G1b | Links on Windows and macOS (`openURI`) | not met | none | full: our `Op.openUri` | 30.12, 30.16, 30.17 |
 | G1c | Windows files on network paths | not met | none | none | 30.17 |
-| G2 | Speed of a frame | reported met, not measured by us | none | none: it is a gate | 30.9, 30.21 |
+| G2 | Speed of a frame | met on X11, measured in 30.9 | none | none: it is a gate | 30.9, 30.21 |
 | G3 | Late answer to an application effect | not met | [#40](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/40) | timer or task route | 30.9, 30.14, then 30.28 |
 | G4a | macOS: start from an app bundle | met since `28c5ac5` | [PR #35](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/35) | none | 30.16 |
 | G4b | macOS: title and size bounds follow the view | met since `28c5ac5` | [PR #27](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/27) | none for the title | 30.16 |
@@ -133,7 +133,8 @@ system version and what was seen.
 
 ## G2 Speed
 
-* **State:** reported met by lean-gtk. Not measured by us.
+* **State:** met on X11: measured on 2026-12-27 in 30.9 (`viewer-baseline.md`, "The walking skeleton (30.9)"). At scale 2 only with
+  shared memory. macOS and Windows are measured in 30.21.
 * **Evidence:** scene S4, "scroll four pages at 150 % on 1920×1080" (`docs/perf/protocol.md:66`), has a p95 of
   0.71 ms on a Mac and 0.83 ms on Linux, and 1.3 ms and 1.4 ms in the pixel order of an X11 window; the target is
   8 ms (`docs/perf/final.md`, "Against the targets"). **These times are the preparation of a frame on the processor. They contain no
@@ -151,7 +152,7 @@ system version and what was seen.
   segments is not zero). Then `SRC/TOOLS/gui-corpus.sh` over the 81 files. On macOS and Windows the same
   session in 30.21, from `next` to the end of `present`.
 * **Fallback:** none. If 30.9 misses the gate, the phase stops there with the numbers.
-* **Issue:** none at this time. A miss becomes one, with the measured scene.
+* **Issue:** none; N11 is a wish that came out of the measurement.
 * **Rows:** 30.9 (gate), 30.21.
 
 ## G3 A late answer to an application effect
@@ -602,3 +603,7 @@ commit here before the ledger row is set to `todo`.
 **N10: a tap without details** (found by 30.4). `onTap` of a view takes one message (`LeanGtk/View/Modifiers.lean:89`): no
 position, button, click count or modifier keys. Selecting a word or a line, the context menu, placing a note and
 Shift+click need them. Way round, not tried: `Sub.activated` or our own `next` (30.12). No issue.
+
+**N11: a frame when both shared blocks are busy** (found by 30.9). lean-gtk then sends the whole frame through the socket
+(`Backend/X11/Shm.lean`, `Share.plan`), 32 MiB at scale 2, which is slower still, so a server that is behind falls further behind. Waiting for
+a block, or merging the frames, would avoid it. Way round, in use: at most one scroll step per 8 ms (`Gui.stepNs`). No issue.
