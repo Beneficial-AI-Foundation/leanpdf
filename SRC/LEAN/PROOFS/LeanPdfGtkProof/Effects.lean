@@ -1,0 +1,361 @@
+import GTK_SPECS_FOR_HUMANS.«Privacy & Security».ViewerEffects
+
+/-!
+# The operations of the whole lean-gtk viewer (task 30.19)
+
+Phase 30, Decision D30 (4); `SRC/DOC/gtk-shell-design.md` §9.2. `App.AllOps` for `Gui.main`: the window's loop, the
+handlers of the program's effects, the worker session and every task that any of them starts.
+-/
+
+namespace LeanPdf.Shell.Gui.Proof
+
+open LeanPdfSpec (ToolkitOp OwnOp)
+open LeanPdf.Shell.Effect LeanPdf.Shell.Worker.ClientApp
+
+/-- Those of `ToolkitOp` and `OwnOp` that state only answers of `allow`, and start only tasks of such operations;
+tasks are nested at most `n` deep. -/
+def Within (allow : WindowAnswer → Prop) : Nat → OpPred
+  | 0, _, o => match o with
+    | .fork .. => False
+    | .windowAnswer a => allow a
+    | o => ToolkitOp _ o ∨ OwnOp _ o
+  | n + 1, _, o => match o with
+    | .fork p _ => p.AllOps (Within allow n)
+    | .windowAnswer a => allow a
+    | o => ToolkitOp _ o ∨ OwnOp _ o
+
+variable {allow : WindowAnswer → Prop}
+
+theorem Within.succ (n : Nat) : ∀ β (o : Op β), Within allow n β o → Within allow (n + 1) β o := by
+  induction n with
+  | zero => intro β o h; cases o <;> simp_all [Within]
+  | succ n ih =>
+    intro β o h
+    cases o <;> first
+      | exact h
+      | exact App.AllOps.mono ih _ h
+
+theorem Within.closed (n : Nat) : (Within allow n).Closed := by
+  intro β o h
+  cases o <;> first
+    | exact ⟨fun _ ht => (List.not_mem_nil ht).elim, rfl⟩
+    | (cases n <;> first
+        | exact h.elim
+        | exact (h.elim id id).elim
+        | (refine ⟨fun t ht => ?_, rfl⟩
+           cases List.mem_singleton.1 ht
+           exact ⟨App.AllOps.mono (Within.succ _) _ h, trivial⟩))
+
+/-- What the monitor sees is one of the viewer's operations. -/
+theorem Within.own (n : Nat) {β : Type} {o : Op β} (h : Within allow n β o) : ToolkitOp β o ∨ OwnOp β o := by
+  cases n <;> cases o <;> simp_all [Within, ToolkitOp, OwnOp]
+
+/-! ### Loops -/
+
+theorem allOps_forIn {P : OpPred} {α β : Type} (l : List α) (b : β) (f : α → β → App (ForInStep β))
+    (h : ∀ a b, (f a b).AllOps P) : (forIn l b f : App β).AllOps P := by
+  induction l generalizing b with
+  | nil => trivial
+  | cons a l ih =>
+    rw [List.forIn_cons]
+    refine ⟨h a b, fun x => ?_⟩
+    cases x with
+    | done => trivial
+    | yield b => exact ih b
+
+theorem allOps_forIn_array {P : OpPred} {α β : Type} (l : Array α) (b : β) (f : α → β → App (ForInStep β))
+    (h : ∀ a b, (f a b).AllOps P) : (forIn l b f : App β).AllOps P := by
+  rw [← Array.forIn_toList]; exact allOps_forIn _ _ _ h
+
+theorem allOps_forIn_range {P : OpPred} {β : Type} (r : Std.Legacy.Range) (b : β) (f : Nat → β → App (ForInStep β))
+    (h : ∀ a b, (f a b).AllOps P) : (forIn r b f : App β).AllOps P := by
+  rw [Std.Legacy.Range.forIn_eq_forIn_range']; exact allOps_forIn _ _ _ h
+
+theorem allOps_mapM {P : OpPred} {α β : Type} (l : List α) (f : α → App β) (h : ∀ a, (f a).AllOps P) :
+    (l.mapM f).AllOps P := by
+  have loop (l : List α) (done : List β) : (List.mapM.loop f l done).AllOps P := by
+    induction l generalizing done with
+    | nil => trivial
+    | cons a l ih => exact ⟨h a, fun b => ih _⟩
+  exact loop l []
+
+/-! ### Going through a program -/
+
+/-- An operation that neither starts a task nor states an answer. -/
+def plainOp {β : Type} : Op β → Bool
+  | .cliGrant _ output => !output
+  | .fork .. | .windowAnswer _ | .writeFile .. | .createDirAll _ | .askOpen _ | .askSave _ | .takeDrop | .askChoice ..
+  | .askUri _ | .uiInit | .tcl _ | .tclScript _ | .photoPut .. | .uiSetHandler _ | .uiMainLoop | .uiQuit
+  | .readStdin _ | .endStartup | .selfEnvCount | .selfFence .. | .selfConfine | .selfArmCpu | .x64Emulated
+  | .awaitAny .. | .cancel _ => false
+  | _ => true
+
+variable {n : Nat}
+
+theorem ops_op {β : Type} {o : Op β} (h : plainOp o = true) : (App.op o).AllOps (Within allow n) := by
+  change Within allow n β o
+  cases n <;> cases o <;> simp_all [Within, ToolkitOp, OwnOp, plainOp]
+
+theorem ops_fork {β : Type} {p : App β} {d : Bool} (h : p.AllOps (Within allow n)) :
+    (App.op (.fork p d)).AllOps (Within allow (n + 1)) := h
+
+theorem ops_answer {a : WindowAnswer} (h : allow a) : (App.op (.windowAnswer a)).AllOps (Within allow n) := by
+  cases n <;> exact h
+
+theorem ops_try {P : OpPred} {α : Type} {m : App α} {h : IO.Error → App α} (hm : m.AllOps P)
+    (hh : ∀ e, (h e).AllOps P) : (App.tryCatch m h).AllOps P := ⟨hm, hh⟩
+
+theorem ops_bind {P : OpPred} {α β : Type} {m : App β} {f : β → App α} (hm : m.AllOps P)
+    (hf : ∀ x, (f x).AllOps P) : (m >>= f).AllOps P := ⟨hm, hf⟩
+
+theorem ops_map {P : OpPred} {α β : Type} {m : App β} {f : β → α} (hm : m.AllOps P) :
+    (f <$> m).AllOps P := ⟨hm, fun _ => trivial⟩
+
+theorem ops_discard {P : OpPred} {α : Type} {m : App α} (hm : m.AllOps P) : (discard m).AllOps P :=
+  ⟨hm, fun _ => trivial⟩
+
+theorem ops_up {α : Type} {p : App α} (h : p.AllOps (Within allow n)) : p.AllOps (Within allow (n + 1)) :=
+  App.AllOps.mono (Within.succ n) p h
+
+/-- Goes through a program; the facts about its parts are in the context or are given. -/
+syntax "all_ops" ("[" term,* "]")? : tactic
+macro_rules
+  | `(tactic| all_ops) => `(tactic| all_ops [])
+  | `(tactic| all_ops [$ts,*]) => `(tactic|
+    repeat' first
+      | with_reducible_and_instances exact App.allOps_pure _
+      $[| with_reducible apply $ts]*
+      | with_reducible assumption
+      | with_reducible refine ops_bind ?_ fun _ => ?_
+      | with_reducible refine ops_try ?_ fun _ => ?_
+      | with_reducible refine ops_map ?_
+      | with_reducible refine ops_discard ?_
+      | with_reducible refine allOps_forIn _ _ _ fun _ _ => ?_
+      | with_reducible refine allOps_forIn_array _ _ _ fun _ _ => ?_
+      | with_reducible refine allOps_forIn_range _ _ _ fun _ _ => ?_
+      | with_reducible refine allOps_mapM _ _ fun _ => ?_
+      | exact ops_op rfl
+      | exact App.allOps_pure _
+      | refine ops_fork ?_
+      | split
+      | dsimp only
+      | intro _)
+
+/-! ### The client of the worker -/
+
+theorem ms_ops : App.monoMsNow.AllOps (Within allow n) := by unfold App.monoMsNow; all_ops
+
+theorem stopped_ops (c : Client) (e) : (c.stopped e).AllOps (Within allow n) := by
+  unfold Client.stopped; all_ops [ms_ops]
+
+theorem readFrame_ops (c : Client) (cap : Nat) : (c.readFrame cap).AllOps (Within allow n) := by
+  unfold Client.readFrame; all_ops
+
+theorem ask_ops (c : Client) (f) : (c.ask f).AllOps (Within allow n) := by
+  unfold Client.ask Client.sendRaw Client.readResponse; all_ops [readFrame_ops]
+
+theorem watch_ops (c : Client) (t ms) {g : App (Option Worker.ClientError)} (h : g.AllOps (Within allow n)) :
+    (c.watch t ms g).AllOps (Within allow n) := by
+  unfold Client.watch; all_ops [ms_ops]
+
+theorem request_ops (c : Client) (r ms) {g : App (Option Worker.ClientError)} (h : g.AllOps (Within allow (n + 1))) :
+    (c.request r ms g).AllOps (Within allow (n + 1)) := by
+  unfold Client.request; all_ops [ask_ops, watch_ops]
+
+theorem killed_ops (c : Client) (e) : (c.killedBySignal e).AllOps (Within allow n) := by
+  unfold Client.killedBySignal; all_ops [ms_ops]
+
+theorem spawn_ops (l s t o) : (spawn l s t o).AllOps (Within allow n) := by unfold spawn; all_ops
+
+theorem ready_ops (l s t o ms) {g : App (Option Worker.ClientError)} (h : g.AllOps (Within allow (n + 1))) (again) :
+    (startReady l s t o ms g again).AllOps (Within allow (n + 1)) := by
+  induction again with
+  | zero => unfold startReady; all_ops [spawn_ops, request_ops]
+  | succ k ih => unfold startReady; all_ops [spawn_ops, request_ops, killed_ops]
+
+theorem strictCheck_ops (l s b st pl ms t o) : (strictCheckFresh l s b st pl ms t o).AllOps (Within allow (n + 1)) := by
+  unfold strictCheckFresh; all_ops [ready_ops, request_ops, stopped_ops]
+
+/-! ### The worker session -/
+
+abbrev WSession := Worker.ClientApp.Session
+
+theorem next_ops (s : WSession) (w) : (s.next w).AllOps (Within allow n) := by
+  unfold Session.next; all_ops
+theorem gone_ops (s : WSession) (d) : (s.gone d).AllOps (Within allow n) := by unfold Session.gone; all_ops
+theorem abort_ops (s : WSession) (q e) : (s.abortCheck q e).AllOps (Within allow n) := by
+  unfold Session.abortCheck; all_ops
+theorem dropClient_ops (s : WSession) : s.dropClient.AllOps (Within allow n) := by
+  unfold Session.dropClient; all_ops
+theorem openIn_ops (s : WSession) (c d) : (s.openIn c d).AllOps (Within allow (n + 1)) := by
+  unfold Session.openIn; all_ops [request_ops, gone_ops]
+theorem ensure_ops (s : WSession) (d) : (s.ensureClient d).AllOps (Within allow (n + 1)) := by
+  unfold Session.ensureClient; all_ops [ready_ops, gone_ops, openIn_ops, stopped_ops, dropClient_ops]
+theorem serve_ops (s : WSession) (q d) : (s.serve q d).AllOps (Within allow (n + 1)) := by
+  unfold Session.serve; all_ops [ensure_ops, gone_ops, ms_ops, ask_ops, abort_ops, stopped_ops, dropClient_ops]
+theorem run_ops (s : WSession) : s.run.AllOps (Within allow (n + 1)) := by
+  unfold Session.run; all_ops [next_ops, serve_ops, dropClient_ops]
+theorem start_ops (c) : (Session.start c).AllOps (Within allow (n + 2)) := by
+  unfold Session.start; all_ops [run_ops]
+theorem wake_ops (w) : (Session.wakeUp w).AllOps (Within allow n) := by unfold Session.wakeUp; all_ops
+theorem wsubmit_ops (s : WSession) (d r p) : (s.submit d r p).AllOps (Within allow n) := by
+  unfold Worker.ClientApp.Session.submit; all_ops [ms_ops, wake_ops]
+theorem setDoc_ops (s : WSession) (d) : (s.setDoc d).AllOps (Within allow n) := by
+  unfold Session.setDoc; all_ops [wake_ops]
+theorem raise_ops (s : WSession) (i p) : (s.raise i p).AllOps (Within allow n) := by
+  unfold Session.raise; all_ops [ms_ops]
+theorem cancel_ops (s : WSession) (i) : (s.cancel i).AllOps (Within allow n) := by
+  unfold Session.cancel; all_ops
+theorem wshutdown_ops (s : WSession) (ms) : (s.shutdown ms).AllOps (Within allow n) := by
+  unfold Worker.ClientApp.Session.shutdown; all_ops [wake_ops, ms_ops]
+theorem lastStop_ops (s : WSession) : s.takeLastStop.AllOps (Within allow n) := by
+  unfold Session.takeLastStop; all_ops
+
+/-! ### The handlers of the program's effects -/
+
+open LeanPdf.Shell.Gui LeanPdf.Shell.App
+
+theorem collect_ops (s : Gui.Session) (w) : (s.collect w).AllOps (Within allow n) := by
+  unfold Gui.Session.collect; all_ops
+theorem of_ops (s : Gui.Session) (w) : (s.of w).AllOps (Within allow n) := by unfold Gui.Session.of; all_ops
+theorem submit_ops (s : Gui.Session) (i r p w) : (s.submit i r p w).AllOps (Within allow n) := by
+  unfold Gui.Session.submit; all_ops [of_ops, wsubmit_ops]
+theorem setDocument_ops (s : Gui.Session) (d) : (s.setDocument d).AllOps (Within allow n) := by
+  unfold Gui.Session.setDocument; all_ops [setDoc_ops]
+theorem setPreview_ops (s : Gui.Session) (d) : (s.setPreview d).AllOps (Within allow (n + 2)) := by
+  unfold Gui.Session.setPreview; all_ops [setDoc_ops, start_ops]
+theorem withOpen_ops (s : Gui.Session) (i) {f : WSession → Nat → App Unit}
+    (h : ∀ w i, (f w i).AllOps (Within allow n)) : (s.withOpen i f).AllOps (Within allow n) := by
+  unfold Gui.Session.withOpen; all_ops [of_ops, h]
+theorem glastStop_ops (s : Gui.Session) : s.lastStop.AllOps (Within allow n) := by
+  unfold Gui.Session.lastStop; all_ops [lastStop_ops]
+theorem work_ops (s : Gui.Session) (f) : (s.work f).AllOps (Within allow (n + 2)) := by
+  unfold Gui.Session.work
+  all_ops [submit_ops, withOpen_ops, glastStop_ops, collect_ops, setDocument_ops, setPreview_ops, cancel_ops, raise_ops]
+theorem gshutdown_ops (s : Gui.Session) : s.shutdown.AllOps (Within allow n) := by
+  unfold Gui.Session.shutdown; all_ops [wshutdown_ops]
+theorem check_ops (s : Gui.Session) (m) : (s.check m).AllOps (Within allow n) := by
+  unfold Gui.Session.check; all_ops [collect_ops]
+
+theorem run_ops' (d : Exec.Desk) {p : App FileReply} (h : p.AllOps (Within allow n)) :
+    (d.run p).AllOps (Within allow (n + 1)) := by unfold Exec.Desk.run; all_ops
+theorem inTurn_ops (d : Exec.Desk) {p : App ChooserReply} (h : p.AllOps (Within allow n)) :
+    (d.inTurn p).AllOps (Within allow (n + 1)) := by unfold Exec.Desk.inTurn; all_ops
+theorem dcollect_ops (d : Exec.Desk) : d.collect.AllOps (Within allow n) := by unfold Exec.Desk.collect; all_ops
+theorem read_ops (g c) : (Exec.read g c).AllOps (Within allow n) := by unfold Exec.read; all_ops
+theorem look_ops (p) : (Exec.look p).AllOps (Within allow n) := by unfold Exec.look; all_ops
+theorem disk_ops (o g) : (Save.diskStateApp o g).AllOps (Within allow n) := by unfold Save.diskStateApp; all_ops
+theorem seed_ops (e) : (Save.seedApp e).AllOps (Within allow n) := by unfold Save.seedApp; all_ops
+theorem write_ops (g b f) : (Exec.write g b f).AllOps (Within allow n) := by
+  unfold Exec.write Save.writeAtomicApp; all_ops [disk_ops]
+theorem file_ops (d f) : (Exec.file d f).AllOps (Within allow (n + 2)) := by
+  unfold Exec.file
+  all_ops [dcollect_ops, run_ops', read_ops, look_ops, disk_ops, seed_ops, write_ops, strictCheck_ops]
+theorem folder_ops (s d) : (Exec.startFolder s d).AllOps (Within allow n) := by
+  unfold Exec.startFolder; cases d <;> dsimp only [Option.elim] <;> all_ops
+theorem list_ops (p) : (Exec.list p).AllOps (Within allow n) := by unfold Exec.list; all_ops
+theorem begin_ops (s d) : (Exec.begin s d).AllOps (Within allow n) := by
+  unfold Exec.begin; all_ops [folder_ops, list_ops]
+theorem tell_ops {a} (h : allow a) : (Exec.tell a).AllOps (Within allow n) := by
+  exact ⟨ops_answer h, fun _ => trivial⟩
+theorem log_ops (f) : (Exec.log f).AllOps (Within allow n) := by unfold Exec.log; all_ops
+
+/-- The answer to the monitor that an effect stands for. -/
+def tells : Fx → Option WindowAnswer
+  | .chooser (.answer a) => some a
+  | .link (.openUri u) => some (.link u)
+  | _ => none
+
+theorem chooser_ops (d f) (h : ∀ a, f = .answer a → allow a) : (Exec.chooser d f).AllOps (Within allow (n + 1)) := by
+  unfold Exec.chooser
+  all_ops [inTurn_ops, begin_ops, list_ops]
+  exact tell_ops (h _ rfl)
+theorem link_ops (d f) (h : ∀ u, f = .openUri u → allow (.link u)) : (Exec.link d f).AllOps (Within allow (n + 1)) := by
+  unfold Exec.link
+  all_ops
+  exact tell_ops (h _ rfl)
+
+/-- **The handler of an effect states only the answer that the effect stands for.** -/
+theorem effect_ops (s : Gui.Session) (f : Fx) (h : ∀ a, tells f = some a → allow a) :
+    (s.effect f).AllOps (Within allow (n + 2)) := by
+  cases f with
+  | work f => exact work_ops s f
+  | file f => exact file_ops _ f
+  | chooser f => exact chooser_ops _ f fun a ha => h a (by subst ha; rfl)
+  | link f => exact link_ops _ f fun u hu => h _ (by subst hu; rfl)
+  | log f => exact log_ops f
+
+/-! ### The window and the whole program -/
+
+section
+variable {μ ε ρ : Type}
+
+theorem perform_ops {h : Host.Handlers μ ε ρ} (he : ∀ e, (h.effect e).AllOps (Within allow n))
+    (hc : ∀ m, (h.check m).AllOps (Within allow n)) (r : Host.Req μ ε) : (r.perform h).AllOps (Within allow n) := by
+  cases r <;> first
+    | exact he _
+    | exact hc _
+    | exact ops_op rfl
+
+theorem tree_ops {h : Host.Handlers μ ε ρ} (he : ∀ e, (h.effect e).AllOps (Within allow n))
+    (hc : ∀ m, (h.check m).AllOps (Within allow n)) {α : Type} (t : Host.Tree μ ε ρ α) :
+    (t.toApp h).AllOps (Within allow n) := by
+  induction t with
+  | pure a => trivial
+  | ask r k ih => exact ⟨⟨⟨perform_ops he hc r, fun _ => trivial⟩, fun _ => trivial⟩, ih⟩
+
+theorem host_ops {h : Host.Handlers μ ε ρ} (he : ∀ e, (h.effect e).AllOps (Within allow n))
+    (hc : ∀ m, (h.check m).AllOps (Within allow n)) {S α : Type} (s : S) (x : Host.Host μ ε ρ S α) :
+    (Host.Host.toApp h s x).AllOps (Within allow n) := by
+  refine ⟨tree_ops he hc _, fun r => ?_⟩
+  dsimp only
+  split <;> trivial
+end
+
+/-- A window that adds nothing to what the handlers do but the operations of `Within`. -/
+def Plain (host : WindowHost) : Prop :=
+  ∀ (allow : WindowAnswer → Prop) (n : Nat) fonts (h : Host.Handlers Msg Fx Reply) prog config,
+    (∀ e, (h.effect e).AllOps (Within allow n)) → (∀ m, (h.check m).AllOps (Within allow n)) →
+    (host fonts h prog config).AllOps (Within allow n)
+
+theorem x11_plain : Plain x11Host := fun _ _ _ _ _ _ he hc => ⟨host_ops he hc _ _, fun _ => trivial⟩
+
+theorem mac_plain : Plain macHost := fun _ _ _ _ _ _ he hc => by
+  refine ⟨?_, fun _ => trivial⟩
+  unfold Host.runMac
+  split
+  · trivial
+  · exact host_ops he hc _ _
+
+theorem workerStart_ops : startWorker.AllOps (Within allow (n + 2)) := by
+  unfold startWorker; all_ops [start_ops]
+theorem gread_ops (f) : (readFile f).AllOps (Within allow n) := by unfold readFile; all_ops
+theorem fonts_ops (l) : (Chrome.readFonts l).AllOps (Within allow n) := by unfold Chrome.readFonts; all_ops
+theorem size_ops : startSize.AllOps (Within allow n) := by unfold startSize; all_ops
+theorem desk_ops (w a b) : (Exec.Desk.new w a b).AllOps (Within allow n) := by unfold Exec.Desk.new; all_ops
+theorem gstart_ops (args setup) : (Gui.start args setup).AllOps (Within allow (n + 2)) := by
+  unfold Gui.start
+  all_ops [workerStart_ops, gread_ops, fonts_ops, size_ops, desk_ops, setDocument_ops, submit_ops]
+theorem exit_ops {α : Type} (c) : (App.exit c : App α).AllOps (Within allow n) :=
+  (App.allOps_exit c).2 (ops_op (o := Op.exit c) rfl)
+
+/-- **Every operation of the viewer**, those of its tasks included. -/
+theorem main_ops (fonts args setup) {host : WindowHost} (hh : Plain host) :
+    (Gui.main fonts args setup host).AllOps (Within (fun _ => True) (n + 2)) := by
+  have he (s : Gui.Session) (e) : (s.effect e).AllOps (Within (fun _ => True) (n + 2)) :=
+    effect_ops s e fun _ _ => trivial
+  unfold Gui.main Ready.show
+  all_ops [gstart_ops, gshutdown_ops, exit_ops]
+  exact hh _ _ _ _ _ _ (he _) (check_ops _)
+
+/-- What the monitor sees of the viewer. -/
+theorem main_trace (fonts args setup) {host : WindowHost} (hh : Plain host) {mc : MonitorConfig}
+    {c : Effect.Config} (hr : App.Reach mc (Gui.main fonts args setup host) c) :
+    ∀ e ∈ c.trace, e.OpSat fun β o => ToolkitOp β o ∨ OwnOp β o := by
+  intro e he
+  have h := (App.reach_allOps (Within.closed 2) (main_ops (n := 0) fonts args setup hh) hr).2.2 e he
+  cases e <;> first
+    | exact Within.own _ h
+    | exact h
+
+end LeanPdf.Shell.Gui.Proof

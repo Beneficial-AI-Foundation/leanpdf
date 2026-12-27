@@ -328,6 +328,18 @@ meta if get_config? gtk == some "true" then do
     roots := #[`LeanPdf.Shell.Run.Display, `LeanPdf.Shell.Gui.Main,
       `LeanPdf.Shell.Run.DisplayMac, `LeanPdf.Shell.Gui.HostMac]
 
+  /-- The published statements about the lean-gtk viewer (task 30.19; `SRC/DOC/gtk-shell-design.md` §2.4): a folder of
+  its own, because `LeanPdfSpec` builds all of `SPECS_FOR_HUMANS` and must not reach lean-gtk. -/
+  lean_lib LeanPdfGtkSpec where
+    srcDir := "SRC/LEAN/SPECS"
+    roots := #[`LeanPdfGtkSpec]
+    globs := #[.one `LeanPdfGtkSpec, .submodules `GTK_SPECS_FOR_HUMANS]
+
+  /-- Their proofs. -/
+  lean_lib LeanPdfGtkProof where
+    srcDir := "SRC/LEAN/PROOFS"
+    globs := #[.andSubmodules `LeanPdfGtkProof]
+
   /-- The root module of the lean-gtk viewer for macOS (task 30.16a), without an executable: AppKit owns the
   process's `main`, so `SRC/NATIVE/macos/gtk/build.sh` links it (`macosGtkApp`). -/
   lean_lib LeanPdfGtkMac where
