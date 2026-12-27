@@ -85,7 +85,7 @@ def widthsCase : Test Unit := do
   same "widths that are not the font's" wrong 0
 
 /-- **Every script can be typed** into the three fields, and comes back unchanged. -/
-def typingCase : Test Unit := do
+def typingTextCase : Test Unit := do
   let set ← scriptSet
   onPages 5 fun d => do
     for r in set do
@@ -140,7 +140,7 @@ def tabCase : Test Unit := onPages 5 fun d => do
 def textCases : List Case := [
   { name := "gui.text.scripts", what := "titles and labels in eleven scripts and mixtures are drawn", run := scriptsCase },
   { name := "gui.text.widths", what := "the widths of characters are those of the font", run := widthsCase },
-  { name := "gui.text.typing", what := "every script can be typed into the three fields", run := typingCase },
+  { name := "gui.text.typing", what := "every script can be typed into the three fields", run := typingTextCase },
   { name := "gui.keys.tab", what := "Tab goes round the bars, visibly", run := tabCase }]
 
 end LeanPdf.Shell.Gui.Test
