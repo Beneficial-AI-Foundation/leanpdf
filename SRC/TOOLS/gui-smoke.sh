@@ -3,7 +3,7 @@
 # SRC/DOC/viewer-gtk-differences.md, "D"). Everything else is tested without a display by viewer-gtk-test.
 # Run from anywhere; needs a build with the option gtk:
 #
-#   lake -R -Kgtk=true build && lake build viewer-gtk viewer-gtk-times worker
+#   lake -R -Kgtk=true build && lake build viewer-gtk viewer-gtk-times worker inspect
 #   SRC/TOOLS/gui-smoke.sh [--list] [--jobs N] [--part I/N] [--out DIR] [CASE...]
 #
 # CASE: a name of --list, or the beginning of one that ends with a dot. --part I/N runs every N-th case;
@@ -28,8 +28,12 @@ all_cases=(
   "gui.work.none|viewer-gtk without its worker beside it opens no window"
   "gui.open.stall|viewer-gtk with a worker that never answers: the window is alive and quits"
   "gui.window.title|title and class as the window system has them"
-  "gui.window.close|unsaved marks: the window manager, Ctrl+W and Ctrl+Q ask; Return is Cancel; Don't Save ends"
-  "gui.open.drop|no window takes dropped files yet; a mark that is not saved stays"
+  "gui.window.close|unsaved marks: the window manager, Ctrl+W and Ctrl+Q ask; Return is Cancel; Don't Save and Save end"
+  "gui.open.drop|files of another program: a text is not taken, a list of files opens one after the question"
+  "gui.chooser.grant|started without a file: the chooser opens a file, by keyboard; Escape; no HOME"
+  "gui.save.reopen|save, Save As over a file, inspect and a new viewer read the marks; rights stay; read-only folder"
+  "gui.link.confirm|Open in Browser hands the address once to a browser of the test; one that fails"
+  "gui.start.cookie|viewer-gtk on a server that asks for a cookie: with it, and without it no window"
   "gui.window.fullscreen|a document asks for full screen: the strip of the toolkit, the page, Escape"
   "gui.view.wheel|the wheel scrolls, Control and the wheel zoom"
   "gui.view.deep|800 %: tiles, a sharp edge, scrolling there"
@@ -78,7 +82,7 @@ done
 [ ${#chosen[@]} -gt 0 ] || { echo "gui-smoke: no such case (--list shows them)" >&2; exit 2; }
 
 bin="$repo/.lake/build/bin"
-for p in viewer-gtk viewer-gtk-times worker; do
+for p in viewer-gtk viewer-gtk-times worker inspect; do
   [ -x "$bin/$p" ] || { echo "gui-smoke: $p is not built (lake -R -Kgtk=true build; lake build $p)" >&2; exit 2; }
 done
 for p in Xvfb xdotool xwd xprop python3 wish; do
@@ -334,9 +338,10 @@ case_gui_start_cli() {
   done
   "$shipped" "$dir/small.pdf" "$dir/-odd.pdf" > "$dir/cli.out" 2>&1; code=$?
   expect "two files" "$code" 2; grep -q "^usage: " "$dir/cli.out" || fail "no usage text"
-  # A window opens without a file, and for a file that is not there: the reason is in it, as in the Tk viewer.
+  # A window opens without a file, and asks for one; Ctrl+Q belongs to the chooser, so Escape comes first. For a file
+  # that is not there the reason is in the window, as in the Tk viewer.
   session 700 500 "$shipped" || return
-  until_title "LeanPDF"; quit shipped; server_off
+  until_title "LeanPDF"; settle; keys Escape; quit shipped; server_off
   session 700 500 "$shipped" "$dir/missing.pdf" || return
   until_title "LeanPDF"; quit shipped; server_off
   # A name may start with a dash.
@@ -421,11 +426,11 @@ case_gui_window_title() {
   quit
 }
 
-# unsaved: words.pdf is open with one highlight; the picture `lit` has it.
+# unsaved [PROGRAM]: words.pdf is open with one highlight; the picture `lit` has it.
 unsaved() {
   local x0 y0 x1 y1 my w
   py words "$dir/words.pdf" 2 "first line to mark" "second line"
-  session 1200 900 "$shipped" "$dir/words.pdf" || return 1
+  session 1200 900 "${1:-$shipped}" "$dir/words.pdf" || return 1
   until_title "words.pdf - page 1/2 - LeanPDF"; settle; picture plain; bar plain || { quit shipped; return 1; }
   w=$(((x1 - x0 + 1) / 18))
   xdotool mousemove $((x0 + 8 * w)) "$my"; sleep 0.05; xdotool click --repeat 2 --delay 60 1; settle 0.2
@@ -445,24 +450,165 @@ case_gui_window_close() {
     until_title "\* words.pdf - page 1/2 - LeanPDF"
     [ "$(py differ "$dir/lit.xwd" "$dir/back-$way.xwd" 0 70 1200 860)" -lt 40 ] || fail "$way: the page is not as before"
   done
-  # Save lacks its operation until task 30.14b: the mark stays.
-  keys ctrl+q; settle 0.2; keys Tab Return; settle; picture save
-  until_title "\* words.pdf - page 1/2 - LeanPDF"
-  # Shift+Tab goes from Cancel to Don't Save.
+  # Shift+Tab goes from Cancel to Don't Save: the file stays as it was.
+  cp -f "$dir/words.pdf" "$dir/before.pdf"
   keys ctrl+q; settle 0.2; keys shift+Tab; settle 0.2; picture ring; keys Return; ended 0
+  cmp -s "$dir/before.pdf" "$dir/words.pdf" || fail "Don't Save has written the file"
+  server_off
+  # Tab goes to Save, which writes and then ends.
+  unsaved || return
+  keys ctrl+q; settle 0.2; keys Tab Return; ended 0
+  saved_marks "$dir/words.pdf" 1; grown "$dir/before.pdf" "$dir/words.pdf"
+}
+
+# saved_marks FILE N: our inspector finds N marks in the file.
+saved_marks() {
+  local n
+  "$bin/inspect" "$1" > "$dir/inspect.txt" 2>&1 || fail "inspect refuses $(basename "$1")"
+  n="$("$bin/inspect" "$1" objects 2>&1 | grep -o '/Subtype */Highlight' | wc -l)"
+  expect "marks in $(basename "$1")" "$n" "$2"
+}
+# grown OLD NEW: NEW is OLD with something behind it.
+grown() {
+  local size; size="$(stat -c %s "$1")"
+  if [ "$(stat -c %s "$2")" -le "$size" ] || ! cmp -s -n "$size" "$1" "$2"; then
+    fail "$(basename "$2") is not $(basename "$1") with an update behind it"
+  fi
 }
 
 case_gui_open_drop() {
   local source="$repo/SRC/TOOLS/xdnd-source.py" said
-  unsaved || return
-  printf 'file://%s\r\n' "$dir/words.pdf" > "$dir/list"
-  # Until 30.14b no window says that it takes files (`Options.takesDrops`), so no source sends it anything.
-  # 30.14b brings back the cases text, uris and gone; gone ended the viewer (gap 13, lean-gtk).
-  said="$(timeout 10 python3 -I "$source" uris "$dir/list" 1000 2>&1 | tr '\n' ' ')"; settle
-  [ "$said" = "0 windows with XdndAware " ] || fail "a window takes files: $said"
-  kill -0 "$viewer" 2> /dev/null || { fail "the viewer has ended"; return; }
-  until_title "\* words.pdf - page 1/2 - LeanPDF"
-  keys ctrl+z; until_title "words.pdf - page 1/2 - LeanPDF"; quit shipped
+  py words "$dir/other.pdf" 3 "another file"
+  unsaved "$times" || return
+  printf 'file://%s\r\n' "$dir/other.pdf" "$dir/run.out" > "$dir/list"
+  drag() { said="$(timeout 20 python3 -I "$source" "$@" 2>&1 | tr '\n' ' ')"; settle; }
+  drag text "$dir/list" 1000
+  case "$said" in *"status 0 "*) ;; *) fail "a dragged text: $said" ;; esac
+  # The files ask about the mark first; Cancel keeps it, Don't Save opens the PDF file among them.
+  drag uris "$dir/list" 1000
+  case "$said" in *"status 1 "*"asked text/uri-list"*"finished 1"*) ;; *) fail "dropped files: $said" ;; esac
+  picture asked; until_title "\* words.pdf - page 1/2 - LeanPDF"
+  keys Escape; settle; picture back
+  [ "$(py differ "$dir/lit.xwd" "$dir/back.xwd" 0 70 1200 860)" -lt 40 ] || fail "the page is not as before"
+  drag uris "$dir/list" 1000
+  keys shift+Tab Return; until_title "other.pdf - page 1/3 - LeanPDF"
+  # The case gone of the source (it closes its display right after its drop) is not run: it ends the viewer, and marks
+  # that are not saved are lost. A defect of lean-gtk (issue 47); row 30.41 brings the case back.
+  quit
+}
+
+case_gui_chooser_grant() {
+  mkdir -p "$dir/home/papers"
+  py words "$dir/home/papers/one.pdf" 2 "a line"; py words "$dir/home/two.pdf" 3 "a line"
+  local home="$HOME"
+  export HOME="$dir/home"
+  session 1200 900 "$times" || { export HOME="$home"; return; }
+  # The chooser is there at once: its first row is the folder.
+  until_title "LeanPDF"; settle; picture chooser
+  keys Down Return; settle; keys Down Return
+  until_title "one.pdf - page 1/2 - LeanPDF"
+  # By its name, from the folder of the opened file; one that is not there is refused, Escape ends it.
+  keys ctrl+o; settle; xdotool type --delay 30 "none.pdf"; keys Return; settle; picture refused; keys Escape; settle
+  until_title "one.pdf - page 1/2 - LeanPDF"
+  quit; server_off
+  unset HOME
+  session 1200 900 "$times"
+  until_title "LeanPDF"; settle; picture homeless; keys Return; settle; keys Escape; settle; quit
+  export HOME="$home"
+}
+
+case_gui_save_reopen() {
+  unsaved "$times" || return
+  cp -f "$dir/words.pdf" "$dir/before.pdf"; chmod 600 "$dir/words.pdf"
+  if [ -e "$dir/shut" ]; then chmod 755 "$dir/shut"; fi
+  mkdir -p "$dir/shut"; printf x > "$dir/taken.pdf"; chmod 640 "$dir/taken.pdf"
+  keys ctrl+s; settle; picture ask
+  cmp -s "$dir/before.pdf" "$dir/words.pdf" || fail "written before the answer"
+  keys Tab Return; until_title "words.pdf - page 1/2 - LeanPDF"; settle; picture saved
+  grown "$dir/before.pdf" "$dir/words.pdf"; saved_marks "$dir/words.pdf" 1
+  expect "rights after Save" "$(stat -c %a "$dir/words.pdf")" 600
+  # Over another file: the name is chosen in the field, Return takes it, Tab goes to Replace.
+  keys ctrl+shift+s; settle; keys ctrl+a; xdotool type --delay 30 "taken"; keys Return; settle; picture replace
+  expect "before the answer" "$(cat "$dir/taken.pdf")" x
+  keys Tab Return; until_title "taken.pdf - page 1/2 - LeanPDF"
+  cmp -s "$dir/words.pdf" "$dir/taken.pdf" || fail "Save As wrote another document"
+  expect "rights after Save As" "$(stat -c %a "$dir/taken.pdf")" 640
+  # A folder that cannot be written is refused before anything is written.
+  if [ "$(id -u)" != 0 ]; then
+    chmod 555 "$dir/shut"
+    keys ctrl+shift+s; settle; keys Down Return; settle; keys Return; settle; picture shut
+    expect "the read-only folder" "$(ls -A "$dir/shut")" ""
+    chmod 755 "$dir/shut"
+  fi
+  quit; server_off
+  session 1200 900 "$times" "$dir/taken.pdf" || return
+  until_title "taken.pdf - page 1/2 - LeanPDF"; settle; picture again
+  [ "$(py count "$dir/again.xwd" 204 238 152)" -gt 500 ] || fail "a new viewer does not show the highlight"
+  quit
+}
+
+case_gui_link_confirm() {
+  local x0 y0 x1 y1 my old="$PATH" web='https://example.org/a%20b?x=1&y=2;z=$HOME'
+  mkdir -p "$dir/bin" "$dir/none"
+  # The browser of the test: it notes its arguments. Nothing of this reaches a network.
+  printf '#!/bin/sh\necho "$#:$1" >> "%s"\n[ ! -e "%s" ]\n' "$dir/asked.txt" "$dir/fails" > "$dir/bin/xdg-open"
+  chmod +x "$dir/bin/xdg-open"; : > "$dir/asked.txt"
+  if [ -e "$dir/fails" ]; then mv "$dir/fails" "$dir/fails.old"; fi
+  py words "$dir/words.pdf" 2 "a line that is a link"
+  python3 -I - "$dir/words.pdf" "$dir/link.pdf" "$web" <<'PY'
+import re, sys
+d = open(sys.argv[1], "rb").read()
+o = re.search(rb"4 0 obj\n<<(.*?)>>\nendobj", d, re.S)
+start = len(d)
+link = b"<< /Type /Annot /Subtype /Link /Rect [72 694 324 716] /Border [0 0 0] /A << /S /URI /URI (%s) >> >>" % sys.argv[3].encode()
+d += b"4 0 obj\n<<%s/Annots [%s] >>\nendobj\n" % (o.group(1), link)
+size, prev = re.search(rb"/Size (\d+)", d).group(1), re.search(rb"startxref\n(\d+)", d).group(1)
+at = len(d)
+d += b"xref\n4 1\n%010d 00000 n \ntrailer << /Size %s /Root 1 0 R /Prev %s >>\nstartxref\n%d\n%%%%EOF\n" % (start, size, prev, at)
+open(sys.argv[2], "wb").write(d)
+PY
+  export PATH="$dir/bin:$PATH"
+  session 1200 900 "$times" "$dir/link.pdf" || { export PATH="$old"; return; }
+  until_title "link.pdf - page 1/2 - LeanPDF"; settle 0.8; picture plain
+  bar plain || { quit; export PATH="$old"; return; }
+  # Return is Cancel: nothing is opened.
+  click $((x0 + 60)) "$my"; settle 0.8; picture ask
+  [ "$(py differ "$dir/plain.xwd" "$dir/ask.xwd")" -gt 5000 ] || fail "no question about the link"
+  keys Return; settle
+  expect "after Cancel" "$(cat "$dir/asked.txt")" ""
+  click $((x0 + 60)) "$my"; settle 0.8; click 634 529; settle 1.5; picture opened
+  expect "the browser of the test" "$(cat "$dir/asked.txt")" "1:$web"
+  # The second opening needs a second yes; the browser fails, and the window says so.
+  : > "$dir/fails"
+  click $((x0 + 60)) "$my"; settle 0.8; click 634 529; settle 1.5; picture failed
+  expect "asked twice" "$(grep -c . "$dir/asked.txt")" 2
+  [ "$(py differ "$dir/opened.xwd" "$dir/failed.xwd" 0 860 1200 900)" -gt 20 ] || fail "the failure is not told"
+  quit; export PATH="$old"
+}
+
+case_gui_start_cookie() {
+  local code cookie
+  cookie="$(python3 -I -c 'import os; print(os.urandom(16).hex())')"
+  py pdf "$dir/three.pdf" 3 612 792
+  # An authority file with one entry: family 256 (local), the name of this host, the display.
+  python3 -I - "$dir/auth" "$(uname -n)" "${DISPLAY#:}" "$cookie" <<'PY'
+import sys
+def part(b): return len(b).to_bytes(2, "big") + b
+open(sys.argv[1], "wb").write(b"\x01\x00" + part(sys.argv[2].encode()) + part(sys.argv[3].encode()) +
+    part(b"MIT-MAGIC-COOKIE-1") + part(bytes.fromhex(sys.argv[4])))
+PY
+  Xvfb "$DISPLAY" -screen 0 1200x900x24 -nolisten tcp -auth "$dir/auth" > /dev/null 2>&1 &
+  xvfb=$!
+  for _ in $(seq 100); do [ -S "/tmp/.X11-unix/X${DISPLAY#:}" ] && break; sleep 0.05; done
+  : > "$dir/no-auth"
+  XAUTHORITY="$dir/no-auth" timeout 20 "$shipped" "$dir/three.pdf" > "$dir/cli.out" 2>&1; code=$?
+  expect "without the cookie" "$code" 3; [ -s "$dir/cli.out" ] || fail "no reason without the cookie"
+  export XAUTHORITY="$dir/auth" LEANPDF_VIEWER_GEOMETRY=1200x900
+  start "$shipped" "$dir/three.pdf" || { unset XAUTHORITY; return; }
+  until_title "three.pdf - page 1/3 - LeanPDF"; settle; picture first
+  has first 0 || fail "the page is not drawn"
+  if grep -aq "$cookie" "$dir/run.out"; then fail "the cookie is in the output"; fi
+  quit shipped; unset XAUTHORITY
 }
 
 case_gui_window_fullscreen() {
