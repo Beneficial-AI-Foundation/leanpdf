@@ -1,6 +1,6 @@
 name: Release
 
-# Two kinds of archive, attached to the GitHub Release of a version tag (e.g. `v0.1.0`):
+# The archives attached to the GitHub Release of a version tag (e.g. `v0.1.0`):
 #
 # * `build`: the command-line inspector (`inspect`) alone, for each supported platform
 #   (`LeanPDF-inspect-<version>-<target>.tar.gz`). The GUI viewers are not in it: the Tcl/Tk
@@ -23,9 +23,14 @@ name: Release
 #   the confined worker on the staged layout, and packs the zip deterministically
 #   (`SRC/TOOLS/packaging/pack_zip.py`). Not signed.
 #
+# * `gtk-linux`, `gtk-macos`, `gtk-windows`: the preview bundles with the lean-gtk viewer (task 30.23),
+#   `LeanPDF-gtk-linux-<arch>.tar.gz`, `LeanPDF-gtk-macos-arm64.zip` and `LeanPDF-gtk-windows-x86_64.zip`, packed by
+#   `SRC/TOOLS/packaging/{linux,macos,windows}/build-gtk.sh`. The job `release` does not wait for them.
+#   `release-preview` runs after it and adds to the published release those that passed their checks.
+#
 # A manual run (workflow_dispatch) on a branch builds and checks everything and keeps the
-# archives as workflow artifacts; only a tag push publishes a GitHub Release (the `release`
-# job is gated on `refs/tags/`).
+# archives as workflow artifacts; only a tag push publishes a GitHub Release (the jobs `release`
+# and `release-preview` are gated on `refs/tags/`).
 on:
   push:
     tags: ["v*"]
@@ -444,3 +449,270 @@ jobs:
             dist/LeanPDF-windows-*.zip
             dist/LeanPDF-windows-*.zip.sha256
           generate_release_notes: true
+
+  # Task 30.23: the preview bundles with the lean-gtk viewer. Each job builds from nothing, as the jobs above, checks
+  # the bundle, uses it as a user would, and uploads it only if all of that passed. The test suites and guards are not
+  # repeated: the jobs `viewer-gtk`, `macos-gtk` and `windows-gtk` of ci.yml and windows.yml run them on every push.
+  # The job `release` downloads every artifact that is there, so no two files in them may have one name: the pictures
+  # lie in a folder per platform. It attaches by name, and `LeanPDF-gtk-…` matches none of its patterns.
+  gtk-linux:
+    name: preview LeanPDF-gtk-${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x86_64
+          - os: ubuntu-24.04-arm
+            target: linux-aarch64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+      ARCHIVE: LeanPDF-gtk-${{ matrix.target }}.tar.gz
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # For the build: cc, python3, readelf. The others are for the use of the bundle; the fonts are those that the
+      # README recommends.
+      - name: Install the packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential python3 xvfb xdotool x11-apps imagemagick \
+            desktop-file-utils libglib2.0-bin fonts-urw-base35
+
+      - name: The check of the bundles finds planted faults
+        run: python3 -I SRC/TOOLS/packaging/gtk_bundle.py self-test
+
+      - name: Build, check and pack (SRC/TOOLS/packaging/linux/build-gtk.sh)
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          SRC/TOOLS/packaging/linux/build-gtk.sh "$RUNNER_TEMP/bundle"
+          tar -tzvf "$RUNNER_TEMP/bundle/$ARCHIVE"
+
+      - name: Use the unpacked bundle (Xvfb)
+        timeout-minutes: 5
+        run: SRC/TOOLS/packaging/linux/try-gtk.sh "$RUNNER_TEMP/bundle/$ARCHIVE" "$RUNNER_TEMP/used/${{ matrix.target }}"
+
+      # The packing only: the programs are not compiled again.
+      - name: Packed again, the archive is the same
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          SRC/TOOLS/packaging/linux/build-gtk.sh --no-build "$RUNNER_TEMP/again"
+          python3 -I SRC/TOOLS/packaging/gtk_bundle.py check "$RUNNER_TEMP/bundle/$ARCHIVE" --same "$RUNNER_TEMP/again/$ARCHIVE"
+
+      # actions/upload-artifact v4.6.2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-${{ matrix.target }}-preview
+          path: ${{ runner.temp }}/bundle/LeanPDF-gtk-*
+          if-no-files-found: error
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-${{ matrix.target }}-pictures
+          path: ${{ runner.temp }}/used/**/*.png
+          if-no-files-found: warn
+
+  # The runner of ci.yml's `macos-gtk`. LeanPdf.app beside this one is tried there, not here.
+  gtk-macos:
+    name: preview LeanPDF-gtk-macos-arm64
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # The script unpacks the zip again: `codesign --verify --deep --strict`, the same CDHash as before packing, and the
+      # packed worker confines itself and refuses an environment.
+      - name: Build, sign ad hoc, check and pack (SRC/TOOLS/packaging/macos/build-gtk.sh)
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          SRC/TOOLS/packaging/macos/build-gtk.sh "$RUNNER_TEMP/bundle"
+          unzip -l "$RUNNER_TEMP/bundle/LeanPDF-gtk-macos-arm64.zip"
+
+      - name: The bundle's libraries, oldest system and signature
+        run: SRC/NATIVE/macos/gtk/native.sh links
+
+      - name: Use the unpacked bundle
+        timeout-minutes: 5
+        run: SRC/TOOLS/packaging/macos/try-gtk.sh "$RUNNER_TEMP/bundle/LeanPDF-gtk-macos-arm64.zip" "$RUNNER_TEMP/used/macos-arm64"
+
+      # actions/upload-artifact v4.6.2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-macos-arm64-preview
+          path: ${{ runner.temp }}/bundle/LeanPDF-gtk-*
+          if-no-files-found: error
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-macos-arm64-pictures
+          path: ${{ runner.temp }}/used/**/*.png
+          if-no-files-found: warn
+
+  # The set-up of windows.yml's `windows-gtk`, without its caches.
+  gtk-windows:
+    name: preview LeanPDF-gtk-windows-x86_64
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # As in windows.yml (unzip shim, cygpath for PATH and GITHUB_PATH).
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          PATH="$shim:$PATH" sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # The worker's C object, the icon and lean-gtk's Win32 shim need the Windows headers (Lean has none).
+      # msys2/setup-msys2 v2.34.0
+      - name: Set up MSYS2 (CLANG64)
+        id: msys2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: CLANG64
+          update: false
+          install: >-
+            mingw-w64-clang-x86_64-clang
+
+      # LEANPDF_CLANG64 is read by our lakefile and by capability-scan.py, LGTK_CLANG64 by lean-gtk's:
+      # without it lean-gtk compiles a window that refuses to open.
+      - name: Locate the CLANG64 environment
+        run: |
+          set -euo pipefail
+          env_w="$(cygpath -m '${{ steps.msys2.outputs.msys2-location }}')/clang64"
+          echo "LEANPDF_CLANG64=$env_w" >> "$GITHUB_ENV"
+          echo "LGTK_CLANG64=$env_w" >> "$GITHUB_ENV"
+          ls "$(cygpath -u "$env_w")/bin" | grep -E '^(clang|llvm-nm|llvm-objdump|windres)\.exe$'
+          "$(cygpath -u "$env_w")/bin/clang.exe" --version
+
+      # lean-gtk's lakefile starts `python3`, and the runner's Python is only called python.exe.
+      - name: Provide python3
+        run: |
+          set -euo pipefail
+          dir="$(dirname "$(command -v python)")"
+          [ -e "$dir/python3.exe" ] || cp "$dir/python.exe" "$dir/python3.exe"
+          cygpath -w "$dir" >> "$GITHUB_PATH"
+          "$dir/python3.exe" --version
+
+      - name: Build, check and pack (SRC/TOOLS/packaging/windows/build-gtk.sh)
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          SRC/TOOLS/packaging/windows/build-gtk.sh "$(cygpath -u "$RUNNER_TEMP")/bundle"
+          python -I -m zipfile -l "$(cygpath -m "$RUNNER_TEMP")/bundle/LeanPDF-gtk-windows-x86_64.zip"
+
+      - name: Use the unpacked bundle
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -m "$RUNNER_TEMP")"
+          there="$temp/used é 100%"
+          python -I -m zipfile -e "$temp/bundle/LeanPDF-gtk-windows-x86_64.zip" "$there"
+          python -I SRC/NATIVE/windows/gtk/window.py "$there/LeanPDF-gtk/LeanPDF-gtk.exe" \
+            SRC/TEST/golden/text/latin.pdf "$temp/used/windows-x86_64"
+
+      # actions/upload-artifact v4.6.2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-windows-x86_64-preview
+          path: ${{ runner.temp }}/bundle/LeanPDF-gtk-*
+          if-no-files-found: error
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-windows-x86_64-pictures
+          path: ${{ runner.temp }}/used/**/*.png
+          if-no-files-found: warn
+
+  # Adds the preview bundles to the release that the job `release` has published, and a paragraph to its text. A
+  # preview job that failed uploaded nothing, so its bundle is left out and the others are added. The run is then red,
+  # and the release stands as it is.
+  release-preview:
+    name: add the preview bundles to the release
+    needs: [release, gtk-linux, gtk-macos, gtk-windows]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # actions/download-artifact v4.3.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: LeanPDF-gtk-*-preview
+          path: preview
+          merge-multiple: true
+      - name: Add the bundles and the paragraph
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          cd preview
+          shopt -s nullglob
+          files=(LeanPDF-gtk-*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::warning::no preview bundle passed its checks; the release has none"
+            exit 0
+          fi
+          sha256sum -c -- *.sha256
+          gh release upload "$TAG" "${files[@]}" --clobber
+          text="$RUNNER_TEMP/text.md"
+          gh release view "$TAG" --json body --jq .body > "$text"
+          if grep -qF 'Preview: a second viewer' "$text"; then exit 0; fi
+          cat >> "$text" <<EOF
+
+          ### Preview: a second viewer
+
+          The files \`LeanPDF-gtk-…\` are a **preview** of a second viewer. It stands beside LeanPDF and does not replace it: the core and the document worker are the same, and the window is drawn by [lean-gtk](https://github.com/Beneficial-AI-Foundation/lean-gtk). For work, use LeanPDF itself.
+
+          [What differs](https://github.com/$GH_REPO/blob/$TAG/SRC/DOC/viewer-gtk-differences.md). The README in each archive says how to start it. The preview is built once by this repository's workflow. VeriLib does not build or certify it, and it has no signature that Windows or macOS knows, so both warn at the first start. A platform without a file here did not pass its checks.
+          EOF
+          gh release edit "$TAG" --notes-file "$text"

@@ -388,6 +388,28 @@ jobs:
           mapfile -t pinned < <(python3 -I SRC/TOOLS/corpus/pinned.py --paths)
           env -u DISPLAY SRC/TOOLS/gui-corpus.sh --jobs 2 --json gui-corpus.json "${pinned[@]}" 2>&1 | tee gui-corpus.log
 
+      # Task 30.23: the preview bundle of a release (release.yml), packed from what is built above, so that a pull
+      # request shows it. `--no-build` starts no build of its own; the option gtk is still on.
+      - name: Pack the preview bundle and use it
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends imagemagick desktop-file-utils libglib2.0-bin
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python3 -I SRC/TOOLS/packaging/gtk_bundle.py self-test
+          SRC/TOOLS/packaging/linux/build-gtk.sh --no-build "$RUNNER_TEMP/bundle"
+          SRC/TOOLS/packaging/linux/try-gtk.sh "$RUNNER_TEMP/bundle/LeanPDF-gtk-linux-x86_64.tar.gz" \
+            .lake/build/gui-test/bundle
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the preview bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-linux-x86_64-preview
+          path: ${{ runner.temp }}/bundle/LeanPDF-gtk-*
+          if-no-files-found: error
+          retention-days: 7
+
       # actions/upload-artifact v4.6.2
       - name: Upload the pictures of failed cases and the corpus results
         if: always()
@@ -651,6 +673,42 @@ jobs:
         if: ${{ !cancelled() && steps.headless.outcome == 'success' }}
         timeout-minutes: 15
         run: env -u DISPLAY .lake/build/bin/viewer-gtk-test --jobs=3
+
+      # Task 30.23: the preview bundle of a release (release.yml), packed from the app built above. The script unpacks
+      # it again: the signature and its CDHash are the same, and the packed worker confines itself.
+      - name: Pack the preview bundle
+        id: pack
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          lake build worker-probe
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          SRC/TOOLS/packaging/macos/build-gtk.sh --no-build "$RUNNER_TEMP/bundle"
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the preview bundle
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-macos-arm64-preview
+          path: ${{ runner.temp }}/bundle/LeanPDF-gtk-*
+          if-no-files-found: error
+          retention-days: 7
+
+      # The app of the job `macos`, built here again (about 4 minutes), so that that job stays as it is.
+      - name: Build LeanPdf.app to stand beside it
+        id: other
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        timeout-minutes: 20
+        run: SRC/NATIVE/macos/build.sh
+
+      - name: "Real windows: both apps in one folder show the same file"
+        if: ${{ !cancelled() && steps.other.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          SRC/TOOLS/packaging/macos/try-gtk.sh "$RUNNER_TEMP/bundle/LeanPDF-gtk-macos-arm64.zip" \
+            "$RUNNER_TEMP/macos-gtk" SRC/NATIVE/macos/build/LeanPdf.app
 
       # actions/upload-artifact v4.6.2
       - name: Upload the logs and pictures

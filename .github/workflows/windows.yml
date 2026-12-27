@@ -725,6 +725,40 @@ jobs:
         timeout-minutes: 20
         run: .lake/build/bin/viewer-gtk-test.exe --jobs=3
 
+      # Task 30.23: the preview bundle of a release (release.yml), packed from what is built above, so that a pull
+      # request shows it. `--no-build` starts no build of its own; the option gtk is still on.
+      - name: Pack the preview bundle
+        id: pack
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          lake build worker-probe
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          SRC/TOOLS/packaging/windows/build-gtk.sh --no-build "$(cygpath -u "$RUNNER_TEMP")/bundle"
+
+      - name: "Real window: the unpacked bundle"
+        id: used
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -m "$RUNNER_TEMP")"
+          there="$temp/used é 100%"
+          python -I -m zipfile -e "$temp/bundle/LeanPDF-gtk-windows-x86_64.zip" "$there"
+          python -I SRC/NATIVE/windows/gtk/window.py "$there/LeanPDF-gtk/LeanPDF-gtk.exe" \
+            SRC/TEST/golden/text/latin.pdf "$temp/windows-gtk-bundle"
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the preview bundle
+        if: ${{ !cancelled() && steps.used.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: LeanPDF-gtk-windows-x86_64-preview
+          path: ${{ runner.temp }}/bundle/LeanPDF-gtk-*
+          if-no-files-found: error
+          retention-days: 7
+
       # actions/upload-artifact v4.6.2
       - name: Upload the logs and pictures
         if: always()
@@ -738,6 +772,8 @@ jobs:
             ${{ runner.temp }}/windows-gtk-dialogs/*.log
             ${{ runner.temp }}/windows-gtk-keys/*.png
             ${{ runner.temp }}/windows-gtk-keys/*.log
+            ${{ runner.temp }}/windows-gtk-bundle/*.png
+            ${{ runner.temp }}/windows-gtk-bundle/*.log
             .lake/build/bin/viewer-gtk-win.exe.rsp
             .lake/build/gui-test/**/*.png
           include-hidden-files: true

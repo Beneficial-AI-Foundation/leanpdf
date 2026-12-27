@@ -16,7 +16,7 @@ There are two programs:
 | A | The app that exists today | **yes** |
 | B | The new viewer shows a file | **yes**, since 2026-12-27: it runs in real windows on the CI's macOS 26 (display of scale 1 only) |
 | C | The new viewer with files, menus, input methods, trackpad | **yes**, but C6 to C8 (30.34); run on Linux with a stand-in for AppKit, not on a Mac |
-| D | Speed and the finished bundles | no: waits for 30.21–30.23 |
+| D | Speed and the finished bundles | D2 to D4 **yes**, as soon as the job `macos-gtk` or the release dry run has uploaded the zip; D1 waits for 30.21 |
 
 A part is run only when this table says yes. The loop that builds the viewer changes the table and adds the exact commands of a part when it
 becomes ready.
@@ -146,6 +146,7 @@ bring the chooser in the window in place of the panel, and a drop on a text may 
 | D1 | The measurements of [viewer-baseline.md](viewer-baseline.md) on this Mac, for both apps, alone on the machine | the gates of ledger decision D30 (9) | Agent |
 | D2 | The zip of the release dry run, downloaded with a browser and started from Downloads | what Gatekeeper says, word for word; the app starts | Person |
 | D3 | The bundle of the app that exists today: its file list beside that of the last release | the same | Agent |
+| D4 | Artifact `LeanPDF-gtk-macos-arm64-preview` unpacked once, then `SRC/TOOLS/packaging/macos/try-gtk.sh LeanPDF-gtk-macos-arm64.zip OUT SRC/NATIVE/macos/build/LeanPdf.app` (the app from Part A) | exit code 0; `OUT/bundle-LeanPdf.png` and `OUT/bundle-LeanPdfGtk.png` show the same document | Agent |
 
 ## Results
 
