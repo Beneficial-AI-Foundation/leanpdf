@@ -34,6 +34,8 @@ structure Setup where
   route : Route := .timer
   /-- Hand the pixels to the server in shared memory. -/
   sharedMemory : Bool := true
+  /-- Whose keys and button order hold. -/
+  platform : Menu.Platform := .other
 
 /-- The limits of the worker, as in the Tk viewer. -/
 def limits : Limits := {}
@@ -154,7 +156,8 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
     size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := setup.scale, background := Canvas.background,
     applicationName := "LeanPDF", windowClass := "LeanPDF", sharedMemory := setup.sharedMemory }
   return .ok { session, config, more := Chrome.usable faces, first
-               opts := { scale := setup.scale.getD .one, size, route := setup.route, mode, subst, takesDrops := false } }
+               opts := { scale := setup.scale.getD .one, size, route := setup.route, mode, subst, takesDrops := false
+                         platform := setup.platform } }
 
 /-- What the loop asks of a session. -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=
@@ -164,28 +167,37 @@ def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=
 def Ready.fonts (r : Ready) (own : LeanGtk.LayoutFonts .default) : LeanGtk.LayoutFonts .default :=
   Chrome.withFonts own r.more
 
+/-- What runs the program in a window until it ends, and its exit code. The root of each system chooses it, so
+that no viewer has the window of another system in it. -/
+abbrev WindowHost := LeanGtk.LayoutFonts .default → Host.Handlers Msg Fx Reply →
+  LeanGtk.Program State Msg Fx Reply → LeanGtk.Driver.Config → App UInt32
+
+/-- The window on an X11 display. -/
+def x11Host : WindowHost := fun fonts handlers prog config =>
+  return (← Host.runX11 fonts handlers prog config).code
+
 /-- Opens the window, returns when it is closed, and stops the worker. `fonts` are those of `Ready.fonts`. The
 measuring program gives its own handlers and scene. -/
 def Ready.show (r : Ready) (fonts : LeanGtk.LayoutFonts .default)
     (handlers : Host.Handlers Msg Fx Reply := r.session.handlers)
-    (prog : LeanGtk.Program State Msg Fx Reply := program { r.opts with fonts := some fonts } r.first) : App UInt32 := do
-  let result : Except IO.Error LeanGtk.Driver.Stats ← App.tryCatch
-    (Except.ok <$> Host.runX11 fonts handlers prog r.config)
+    (prog : LeanGtk.Program State Msg Fx Reply := program { r.opts with fonts := some fonts } r.first)
+    (host : WindowHost := x11Host) : App UInt32 := do
+  let result : Except IO.Error UInt32 ← App.tryCatch (Except.ok <$> host fonts handlers prog r.config)
     fun e => return .error e
   r.session.shutdown
   match result with
-  | .ok stats => return stats.code
+  | .ok code => return code
   | .error e => App.eprintln s!"viewer-gtk: {e}"; return 3
 
 /-- **The viewer.** `fonts` are the toolkit's own fonts, linked into the executable. It ends the process
 as soon as the window is closed, as the Tk viewer does: the runtime would wait for a request that is
 still running. -/
 def main (fonts : LeanGtk.Result (LeanGtk.LayoutFonts .default)) (args : List String)
-    (setup : Setup := {}) : App UInt32 := do
+    (setup : Setup := {}) (host : WindowHost := x11Host) : App UInt32 := do
   let code ← match fonts with
     | .error e => App.eprintln s!"viewer-gtk: the linked fonts: {e}"; pure 3
     | .ok fonts => match ← start args setup with
-      | .ok r => r.show (r.fonts fonts)
+      | .ok r => r.show (r.fonts fonts) (host := host)
       | .error code => pure code
   App.exit (if code > 255 then 1 else code.toUInt8)
 
