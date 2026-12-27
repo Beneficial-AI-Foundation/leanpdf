@@ -253,23 +253,24 @@ The missed threshold is reported as a warning there and does not fail the job; e
 
 ### Windows: the Tk viewer, seen from outside
 
-**Not measured yet.** To be filled from the same run.
+Measured in the same run (52020307349, commit `3d32b14f`), on a hosted `windows-latest` runner: Windows Server 2025, x86_64,
+4 processors. Screen changes come in steps of about 16 ms there, so differences below that mean nothing.
 
 | 5 starts, 60 notches each | `arxiv-1706.03762` (15 pages) | `arxiv-2303.08774` (100 pages) |
 |---|---|---|
-| Window; one reading of the page area | not measured yet | not measured yet |
-| Start of the process to the finished first screen: median (min to max) | not measured yet | not measured yet |
-| Wheel notch to the first changed pixel: median / p95 / longest | not measured yet | not measured yet |
-| Wheel notch to the last change: median / p95 / longest | not measured yet | not measured yet |
-| Peak memory: viewer, its worker | not measured yet | not measured yet |
+| Window; one reading of the page area | 1900 × 942; 28.5 ms | 1900 × 942; 15.8 ms |
+| Start of the process to the finished first screen: median (min to max) | 653 ms (628 to 1,302) | 658 ms (639 to 682) |
+| Wheel notch to the first changed pixel: median / p95 / longest | 31 / 48 / 78 ms | 31 / 61 / 77 ms |
+| Wheel notch to the last change: median / p95 / longest | 61 / 78 / 109 ms | 61 / 79 / 123 ms |
+| Peak memory: viewer, its worker | 111, 64 MiB | 112, 57 MiB |
 
 | The pinned corpus, one start and up to 30 presses of Page Down per file | |
 |---|---|
-| Files measured | not measured yet |
-| Start of the process to the finished first screen: median / longest | not measured yet |
-| Page Down to the first changed pixel: median / p95 / longest | not measured yet |
-| Page Down to the last change: median / p95 / longest | not measured yet |
-| Peak memory, largest file: viewer, its worker | not measured yet |
+| Files measured | 15 of 16 (`www.uscis.gov-g-1145` could not be downloaded there), 275 presses |
+| Start of the process to the finished first screen: median / longest | 709 / 902 ms |
+| Page Down to the first changed pixel: median / p95 / longest | 33 / 62 / 77 ms |
+| Page Down to the last change: median / p95 / longest | 77 / 107 / 124 ms |
+| Peak memory, largest file: viewer, its worker | 211, 76 MiB |
 
 ## Files in today's bundles
 
