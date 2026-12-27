@@ -7,7 +7,7 @@
 #   SRC/TOOLS/gui-smoke.sh [--list] [--jobs N] [--part I/N] [--out DIR] [CASE...]
 #
 # CASE: a name of --list, or the beginning of one that ends with a dot. --part I/N runs every N-th case;
-# --jobs N runs N cases at the same time (default 3); the case that measures always runs alone, at the end.
+# --jobs N runs N cases at the same time (default 3); the cases that measure always run alone, at the end.
 # Each run has an X server of its own (Xvfb, no window manager) and input from xdotool. The program is
 # `viewer-gtk-times`: the viewer, unchanged, with an interpreter that also counts the frames and the
 # operations that the monitor refused. The cases that start `viewer-gtk` itself say so. Every run must end
@@ -35,6 +35,10 @@ all_cases=(
   "gui.view.scale|two device pixels for each logical one"
   "gui.view.no-shm|without memory shared with the server"
   "gui.menu.mouse|a menu opened and used with the pointer"
+  "gui.select.copy|text selected with a drag beside the open side bar; another program reads the clipboard"
+  "gui.marks.highlight-note|a word highlighted, a note typed with the keyboard, saved, read again, undone"
+  "gui.marks.text-draw|a stroke of the pen in another colour, undone; a text typed on the page"
+  "gui.select.scroll|scrolling with all of the text selected; frame times"
   "gui.view.speed|scrolling after a click on the page keeps its fast path; frame times"
 )
 
@@ -75,7 +79,7 @@ bin="$repo/.lake/build/bin"
 for p in viewer-gtk viewer-gtk-times worker; do
   [ -x "$bin/$p" ] || { echo "gui-smoke: $p is not built (lake -R -Kgtk=true build; lake build $p)" >&2; exit 2; }
 done
-for p in Xvfb xdotool xwd xprop python3; do
+for p in Xvfb xdotool xwd xprop python3 wish; do
   command -v "$p" > /dev/null || { echo "gui-smoke: $p is missing" >&2; exit 2; }
 done
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
@@ -94,6 +98,26 @@ def pdf(path, pages, w, h, extra=""):
         r, g, b = (c / 255 for c in COLOURS[i % len(COLOURS)])
         s = f"{r:.3f} {g:.3f} {b:.3f} rg 20 20 {w - 40} {h - 40} re f\n"
         objects += [f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Contents {4 + 2 * i} 0 R >>",
+                    f"<< /Length {len(s)} >>\nstream\n{s}\nendstream"]
+    for i, o in enumerate(objects):
+        at.append(len(out)); out += f"{i + 1} 0 obj\n{o}\nendobj\n".encode()
+    start = len(out)
+    out += f"xref\n0 {len(at) + 1}\n0000000000 65535 f \n".encode() + b"".join(b"%010d 00000 n \n" % a for a in at)
+    out += f"trailer << /Size {len(at) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
+    open(path, "wb").write(out)
+
+BAR = (204, 238, 255)
+
+def words(path, pages, lines):
+    """Pages with lines of Courier 20 pt, 12 points a letter; the first line lies on a pale bar as wide as it is."""
+    out, at = b"%PDF-1.7\n", []
+    kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(pages))
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", f"<< /Type /Pages /Count {pages} /Kids [{kids}] >>",
+               "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>"]
+    for i in range(pages):
+        s = f"0.8 {238 / 255:.4f} 1 rg 72 694 {12 * len(lines[0])} 22 re f 0 g /F1 20 Tf\n"
+        s += "\n".join(f"BT 72 {700 - 24 * k} Td ({l}) Tj ET" for k, l in enumerate(lines))
+        objects += [f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {5 + 2 * i} 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
                     f"<< /Length {len(s)} >>\nstream\n{s}\nendstream"]
     for i, o in enumerate(objects):
         at.append(len(out)); out += f"{i + 1} 0 obj\n{o}\nendobj\n".encode()
@@ -124,6 +148,25 @@ elif sys.argv[1] == "colours":  # XWD: how many pixels of the picture have the c
             c = at(x, y)
             if c in COLOURS: seen[COLOURS.index(c)] += 16
     print(*seen)
+elif sys.argv[1] == "words":  # OUT PAGES LINE...
+    words(sys.argv[2], int(sys.argv[3]), sys.argv[4:])
+elif sys.argv[1] == "bar":    # XWD: the largest box of the pale bar's colour (a thumbnail has a small one), x0 y0 x1 y1
+    w, h, at = picture(sys.argv[2])
+    best = (0, 0, 0, 0)
+    for y in range(h):
+        x = 0
+        while x < w:
+            start = x
+            while x < w and at(x, y) == BAR: x += 1
+            if x - start > best[2] - best[0] + 1: best = (start, y, x - 1, y)
+            x += 1
+    x0, y0, x1, y1 = best
+    while y1 + 1 < h and at(x0, y1 + 1) == BAR: y1 += 1
+    print(x0, y0, x1, y1)
+elif sys.argv[1] == "count":  # XWD R G B: how many pixels have this colour
+    w, h, at = picture(sys.argv[2])
+    c = tuple(int(v) for v in sys.argv[3:6])
+    print(sum(at(x, y) == c for y in range(h) for x in range(w)))
 elif sys.argv[1] == "edge":   # XWD Y: the widest run of pixels that are neither white nor a page's, between both
     w, h, at = picture(sys.argv[2])
     y, runs, state, n = int(sys.argv[3]), [], None, 0
@@ -135,9 +178,14 @@ elif sys.argv[1] == "edge":   # XWD Y: the widest run of pixels that are neither
             if state and kind != state: runs.append(n)
             state, n = kind, 0
     print(max(runs) if runs else -1)
-elif sys.argv[1] == "differ":  # XWD XWD: how many pixels differ
+elif sys.argv[1] == "icon":   # XWD XWD: the middle of the yellow that only the second has
     (w, h, a), (_, _, b) = picture(sys.argv[2]), picture(sys.argv[3])
-    print(sum(a(x, y) != b(x, y) for y in range(0, h, 2) for x in range(0, w, 2)))
+    seen = [(x, y) for y in range(70, h - 30) for x in range(w) if b(x, y) == (255, 255, 152) != a(x, y)] or [(0, 0)]
+    print(sum(p[0] for p in seen) // len(seen), sum(p[1] for p in seen) // len(seen))
+elif sys.argv[1] == "differ":  # XWD XWD [X0 Y0 X1 Y1]: how many pixels differ, every second one looked at
+    (w, h, a), (_, _, b) = picture(sys.argv[2]), picture(sys.argv[3])
+    x0, y0, x1, y1 = map(int, sys.argv[4:8] or (0, 0, w, h))
+    print(sum(a(x, y) != b(x, y) for y in range(y0, y1, 2) for x in range(x0, x1, 2)))
 elif sys.argv[1] == "frames":  # RAW NS: median time of a frame in microseconds before and after NS, and their numbers
     # A frame: from the end of the last wait that blocked to the end of the write after a filled block.
     wake, filled, before, after = None, False, [], []
@@ -225,6 +273,24 @@ session() { # session W H PROGRAM...: server and viewer
 has() { # has WHAT INDEX: the colour of page INDEX (from 0) is in the last picture
   local seen; read -ra seen <<< "$(py colours "$dir/$1.xwd")"
   [ "${seen[$2]:-0}" -gt 5000 ]
+}
+
+# bar PICTURE: where the first line of a file of `words` is: x0 y0 x1 y1 and the middle my.
+bar() {
+  read -r x0 y0 x1 y1 <<< "$(py bar "$dir/$1.xwd")"; my=$(((y0 + y1) / 2))
+  [ $((x1 - x0)) -gt 100 ] || { fail "the line is not on the screen: $x0 $y0 $x1 $y1"; return 1; }
+}
+# sweep X Y X Y: a drag with the first button.
+sweep() {
+  xdotool mousemove "$1" "$2"; sleep 0.05; xdotool mousedown 1; sleep 0.05
+  xdotool mousemove $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 0.05
+  xdotool mousemove "$3" "$4"; sleep 0.05; xdotool mouseup 1; sleep 0.1
+}
+# clipboard: what another program gets from it.
+clipboard() {
+  printf '%s\n' 'wm withdraw .' 'if {[catch {clipboard get -type UTF8_STRING} t]} {set t "none: $t"}' \
+    'puts -nonewline $t' 'exit' > "$dir/clip.tcl"
+  timeout 5 wish "$dir/clip.tcl"
 }
 
 # ---- The cases.
@@ -425,6 +491,100 @@ case_gui_menu_mouse() {
   quit
 }
 
+case_gui_select_copy() {
+  local x0 y0 x1 y1 my
+  py words "$dir/words.pdf" 2 "first line to copy" "second line"
+  session 1200 900 "$times" "$dir/words.pdf" || return
+  until_title "words.pdf - page 1/2 - LeanPDF"
+  keys F9; settle; picture open; bar open || { quit; return; }
+  sweep $((x0 + 3)) "$my" $((x1 - 3)) "$my"; settle; picture selected
+  [ "$(py differ "$dir/open.xwd" "$dir/selected.xwd")" -gt 1000 ] || fail "nothing looks selected"
+  keys ctrl+c; settle 0.2
+  expect "the clipboard" "$(clipboard)" "first line to copy"
+  # Part of the line, from right to left; then a word with two clicks.
+  local w=$(((x1 - x0 + 1) / 18))
+  keys Escape; settle 0.6
+  sweep $((x0 + 10 * w - 2)) "$my" $((x0 + 6 * w + 2)) "$my"; keys ctrl+c; settle 0.2
+  expect "a part of it" "$(clipboard)" "line"
+  keys Escape; settle 0.6
+  xdotool mousemove $((x0 + 16 * w)) "$my"; sleep 0.05; xdotool click --repeat 2 --delay 60 1; settle 0.2
+  keys ctrl+c; settle 0.2
+  expect "a word" "$(clipboard)" "copy"
+  quit
+}
+
+case_gui_marks_highlight_note() {
+  local x0 y0 x1 y1 my w text=()
+  py words "$dir/words.pdf" 2 "first line to mark" "second line"
+  session 1200 900 "$times" "$dir/words.pdf" || return
+  until_title "words.pdf - page 1/2 - LeanPDF"; settle; picture plain; bar plain || { quit; return; }
+  w=$(((x1 - x0 + 1) / 18))
+  xdotool mousemove $((x0 + 8 * w)) "$my"; sleep 0.05; xdotool click --repeat 2 --delay 60 1; settle 0.2
+  keys h; until_title "\* words.pdf - page 1/2 - LeanPDF"
+  keys Escape; settle; picture lit
+  # The pale bar under yellow, about four letters wide.
+  [ "$(py count "$dir/lit.xwd" 204 238 152)" -gt 500 ] || fail "no highlight is seen"
+  click 1000 48; settle                       # Add comment, in the middle of the view
+  picture empty
+  xdotool type --delay 30 "a note, typed"; settle 0.2; picture typed
+  keys Return; settle 0.2
+  # Saved in the marks: closed, and opened again with a double click on the icon, it has the same text. (What is
+  # selected in lean-gtk's editors cannot be copied yet, so the text is compared as it is drawn.)
+  keys Escape; settle 0.6; picture closed
+  read -r x0 y0 <<< "$(py icon "$dir/lit.xwd" "$dir/closed.xwd")"
+  text=($((x0 + 30)) $((y0 + 20)) $((x0 + 300)) $((y0 + 60)))
+  xdotool mousemove "$x0" "$y0"; sleep 0.05; xdotool click --repeat 2 --delay 60 1; settle; picture again
+  [ "$(py differ "$dir/empty.xwd" "$dir/typed.xwd" "${text[@]}")" -gt 60 ] || fail "no text is seen in the note"
+  [ "$(py differ "$dir/typed.xwd" "$dir/again.xwd" "${text[@]}")" -lt 40 ] || fail "the note opens again with another text"
+  keys Escape Escape; settle 0.2
+  keys ctrl+z ctrl+z ctrl+z; until_title "words.pdf - page 1/2 - LeanPDF"
+  settle; picture undone
+  expect "highlight after Undo" "$(py count "$dir/undone.xwd" 204 238 152)" 0
+  quit
+}
+
+case_gui_marks_text_draw() {
+  py words "$dir/words.pdf" 2 "a line" "second line"
+  session 1200 900 "$times" "$dir/words.pdf" || return
+  until_title "words.pdf - page 1/2 - LeanPDF"; settle
+  click 1064 48; settle 0.2; click 916 121; settle 0.2; picture pen     # Draw; the second colour
+  sweep 300 500 700 700; until_title "\* words.pdf - page 1/2 - LeanPDF"; settle; picture drawn
+  # A line 450 pixels long, one point thick. Its edges are blended, so all that changed is counted.
+  [ "$(py differ "$dir/pen.xwd" "$dir/drawn.xwd")" -gt 200 ] || fail "no stroke is seen"
+  keys ctrl+z; until_title "words.pdf - page 1/2 - LeanPDF"
+  click 1032 48; settle 0.2; click 400 600; settle 0.2                  # Add text
+  xdotool type --delay 30 "typed"; settle 0.2; keys Escape
+  until_title "\* words.pdf - page 1/2 - LeanPDF"
+  keys ctrl+z; until_title "words.pdf - page 1/2 - LeanPDF"
+  quit
+}
+
+case_gui_select_scroll() {
+  local start before after n m lines=()
+  for n in $(seq 25); do lines+=("line $n with words to select"); done
+  py words "$dir/words.pdf" 6 "${lines[@]}"
+  export geometry=1920x1080
+  session 1920 1080 "$times" "--raw=$dir/raw.txt" "$dir/words.pdf" || return
+  unset geometry
+  until_title "words.pdf - page 1/6 - LeanPDF"; settle 1
+  notches() {
+    for _ in $(seq 6); do
+      xdotool click --repeat 15 --delay 34 5; xdotool click --repeat 15 --delay 34 4
+    done
+  }
+  click 1700 1000; notches; settle; picture plain
+  start="$(python3 -I -c 'import time; print(time.monotonic_ns())')"
+  keys ctrl+a; settle 1; picture selected
+  [ "$(py differ "$dir/plain.xwd" "$dir/selected.xwd")" -gt 10000 ] || fail "nothing looks selected"
+  notches
+  quit
+  read -r before after n m <<< "$(py frames "$dir/raw.txt" "$start")"
+  note "median of a frame: $before us without a selection ($n frames), $after us with all of the text selected ($m)"
+  if [ "$n" -lt 60 ] || [ "$m" -lt 60 ]; then fail "too few frames"; fi
+  if [ "$after" -gt 16700 ]; then fail "scrolling with a selection is over the gate of 16.7 ms"; fi
+  note "p95 of all: $(sed -n 's/^frames, pages there: .* p95 \([0-9.]*\) .*/\1/p' "$dir/run.out") ms (the gate on a quiet machine: 16.7 ms; reported only)"
+}
+
 case_gui_view_speed() {
   local start before after n m
   py pdf "$dir/six.pdf" 6 612 792
@@ -466,7 +626,7 @@ run_case() { # run_case NAME DISPLAY
 quiet=() last=()
 for n in "${chosen[@]}"; do
   : > "$out/$n.txt"
-  if [ "$n" = gui.view.speed ]; then last+=("$n"); else quiet+=("$n"); fi
+  if [ "$n" = gui.view.speed ] || [ "$n" = gui.select.scroll ]; then last+=("$n"); else quiet+=("$n"); fi
 done
 pids=()
 for k in $(seq 0 $((jobs - 1))); do

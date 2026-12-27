@@ -97,6 +97,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Select All on Page, `Cmd.selectAll` | Ctrl+A | ⌘A | yes | 30.12 | `gui.select.copy` |
 | Selection as one band per line, in blue | `#3874f2` at 35 % | the system's accent colour | yes, as Tk; the accent colour will lack on macOS | 30.12, **gap 10** | `gui.look.fills` |
 | Copy says how many characters are not visible | yes | yes | yes | 30.12 | `gui.warn.honest` |
+| Cut, copy and paste in a field, a note that is typed, an added text | Ctrl+X, Ctrl+C, Ctrl+V | ⌘X, ⌘C, ⌘V | will lack: lean-gtk's live editors have no clipboard keys (`LeanGtk/Event/EditorInput.lean:118`) and do not tell the program what is selected | **gap 12** | — |
 
 ### 1.4 Find
 
@@ -142,7 +143,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Add text: place, edit by double click, move, colour, size | yes | yes | built on Linux; while it is typed the text has the window's font, not Helvetica; the page shows Helvetica once the text is saved | 30.12 | `gui.marks.text-draw` |
 | Draw: colour, thickness, opacity for the next strokes (Phase 28) | yes | yes | built on Linux | 30.12 | `gui.marks.text-draw` |
 | Cut and paste a mark | no | ⌘X, ⌘V | will lack | **gap 4** | — |
-| A page that is full refuses a new mark with a reason | yes | yes | built on Linux as in Tk (`Doc.capCheck`); not tried with a full page | 30.12, D30 (12) | `gui.marks.full` |
+| A page that is full refuses a new mark with a reason | yes | yes | built on Linux as in Tk (`Doc.capCheck`) | 30.12, D30 (12) | `gui.marks.full` |
 
 ### 1.7 Sidebar
 
@@ -266,6 +267,7 @@ Found by comparing the tables above with the text of rows 30.10–30.18 and 30.2
 | gap 9 | Shift+click | macOS | 30.12 |
 | gap 10 | The accent colour. lean-gtk reports dark, contrast, motion and text size, not the accent | macOS | a listed difference |
 | gap 11 | Command line help, exit codes, the two `LEANPDF_VIEWER_*` variables | Tk | 30.14 |
+| gap 12 | The clipboard in text fields: the find bar, the page field, notes, added texts (found by 30.15a) | both | a requirement: `TextField.copy`, `cut` and `paste` work on a `TextInput`, but a live `editable` keeps its own |
 
 ### 1.15 One need for lean-gtk that N1–N9 do not name
 
