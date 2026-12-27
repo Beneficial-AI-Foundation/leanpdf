@@ -106,7 +106,7 @@ theorem f_noPanel (f) : Ok (noPanel f) := by unfold noPanel; step_ok
 /-- `openedOutside`: what follows states no answer. -/
 theorem f_openedOutside (f p) : Ok (openedOutside f p) := by unfold openedOutside; step_ok
 /-- `handedOver`: what follows states no answer. -/
-theorem f_handedOver (s n) : Ok (handedOver s n) := by unfold handedOver; step_ok [f_closing]
+theorem f_handedOver (s n) : Ok (handedOver s n) := by unfold handedOver; step_ok
 /-- Every message to the files but an answer to a question, what is done in the chooser, and a drop. -/
 theorem f_update (m) {s} (hs : Asking s) (h : quiet (.files m) = true) : Ok (Files.update m s) := by
   unfold Files.update

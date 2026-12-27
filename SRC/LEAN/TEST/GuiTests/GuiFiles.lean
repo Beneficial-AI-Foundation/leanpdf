@@ -830,8 +830,7 @@ theorem good_handedOver (hf : e.Part s.files) (n : Nat) : e.Good (Files.handedOv
       · exact good_say hf _
       · split
         · exact good_say hf _
-        · refine good_of (part_wait hf (job_new rfl rfl) _ _ (by simp) (by simp)) ?_ ?_ <;>
-            (unfold Files.closing; dsimp only; split <;> rfl)
+        · exact good_of (part_wait hf (job_new rfl rfl) _ _ (by simp) (by simp)) rfl rfl
 
 include hf in
 theorem good_drop (p : List String) (granted windows : Bool) : e.Good (Files.drop f p granted windows) := by

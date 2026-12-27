@@ -521,7 +521,7 @@ theorem p_handedOver {s : State} (h : Held K s.files) (n) : Fine K (handedOver s
       · split
         · exact fine_say g _
         · refine ⟨g.wait ⟨nofun, nofun, nofun, nofun, fun ps b e => ⟨fun c => ?_, fun _ p hp => ?_⟩, nofun⟩,
-            all_append (p_closing _) (all_one fun p hp => ?_), all_nil⟩
+            all_one fun p hp => ?_, all_nil⟩
           · cases e
             cases c
           · cases e

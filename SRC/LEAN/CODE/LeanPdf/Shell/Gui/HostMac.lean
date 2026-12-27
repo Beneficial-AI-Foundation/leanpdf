@@ -18,8 +18,8 @@ loop asks for the late answer after every wait.
 the shapes of the pointer, input methods, and from the system: the menus (`Chrome/System.lean`), the application menu
 with our About, the Open and Save panels (`Files/Panel.lean`), files dropped on the window, and the names for
 VoiceOver (`plainNames`), and whether it is dark (`appearance`: once after the first frame, then with each change; the
-window is light until then). Files that are opened from the Finder or the Dock are told to the program, which says that this
-is not built yet (row 30.34).
+window is light until then). Files that are opened with the viewer in the Finder or the Dock are told to the
+program, one message for each, after the first frame at the earliest (`Files/Panel.lean`, `openedOutside`).
 -/
 
 namespace LeanPdf.Shell.Gui.Host

@@ -375,6 +375,12 @@ def dropAt (d : Drive) (paths : List String) (x y : Int) : Test Bool := do
   d.elapse 40
   return true
 
+/-- **Files are opened with the viewer in the Finder or the Dock**: as lean-gtk's loop for macOS tells it, one message for each
+(`Mac.Service.Config.opened`). -/
+def openOutside (d : Drive) (paths : List String) : Test Unit := do
+  let (owner, _) ← need "the window" (← d.machine.get).window
+  for p in paths do d.send (.service owner (.files (.openedOutside p)))
+
 /-- Changes the size of the window, logical pixels. -/
 def resize (d : Drive) (w h : Nat) : Test Unit := d.native (.window (.resized ⟨.ofPx w, .ofPx h⟩))
 

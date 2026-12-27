@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- LeanPdfGtk.app's Info.plist (task 30.16a), the lean-gtk viewer beside LeanPdf.app with an identifier of its
      own (ledger Decision D30 (1)). Copied by SRC/NATIVE/macos/gtk/build.sh, which sets the two version keys as
-     SRC/NATIVE/macos/build.sh does. It names no document types yet: the viewer says of files that the
-     system hands to it (Finder, Dock, Open With) that opening them is not built (row 30.34). -->
+     SRC/NATIVE/macos/build.sh does. The document types are those of LeanPdf.app (30.34): the rank
+     Alternate puts the app into the menu Open With and does not make it the app that opens PDFs by itself. -->
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
@@ -22,5 +22,21 @@
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHumanReadableCopyright</key><string>leanpdf contributors</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>PDF document</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.adobe.pdf</string>
+      </array>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>pdf</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>

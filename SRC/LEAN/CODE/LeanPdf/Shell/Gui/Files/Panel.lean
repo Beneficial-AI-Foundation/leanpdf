@@ -27,8 +27,7 @@ or by `open -a`. The interpreter gives their grants in the same way, when it rea
 * Which one opens is decided as in `LeanPdf.app` (`FileDrop.choose` with `anyName`): the first whose name ends in `.pdf`
   and that is no folder; if there is none, the first that is no folder, because the user has named this app for it.
 * A question, a panel and any other job that is under way go first, as for a drop: the user is told, and nothing opens.
-  The chooser for a document gives way, since the user has now said which one: without a file on the command line it is
-  open when the files of the start arrive.
+  At the start without a file nothing is under way on a Mac: a panel needs an action of the user first (`Gui.begin`).
 -/
 
 namespace LeanPdf.Shell.Gui.Files
@@ -76,10 +75,6 @@ def openedOutside (f : Part) (path : String) : Step Part :=
   let handed := f.handed ++ [path]
   { part := { f with handed }, cmds := [.after handedPause (.files (.handedOver handed.length))] }
 
-/-- The chooser for a document that is to be opened is all that is under way. -/
-def Part.choosesDocument (f : Part) : Bool :=
-  f.question.isNone && f.chooser.isSome && f.job.any fun j => j.purpose == .openDocument && j.stage == .choosing
-
 /-- Why a file from outside is not opened now. -/
 def handedWaitText (path : String) : String := s!"cannot open {called path} while a dialog is open"
 
@@ -96,10 +91,10 @@ def handedOver (s : State) (count : Nat) : Step Part :=
       match f.busy with
       | some what => .say f (busyText what)
       | none =>
-        if (f.modal || f.job.isSome || s.overlay.asked.isSome) && !f.choosesDocument then .say f (handedWaitText first)
+        if f.modal || f.job.isSome || s.overlay.asked.isSome then .say f (handedWaitText first)
         else
           { part := f.wait { purpose := .openDocument, stage := .looking paths true } (.looking paths true)
-            cmds := closing f ++ [.app (.file (.probe (first :: rest ++ f.grant.toList.map (·.path))))] }
+            cmds := [.app (.file (.probe (first :: rest ++ f.grant.toList.map (·.path))))] }
 
 /-- **Which of the files from outside opens**, by what is known of them (module doc). As for a drop, the open text box and
 note are stored only when one does. -/

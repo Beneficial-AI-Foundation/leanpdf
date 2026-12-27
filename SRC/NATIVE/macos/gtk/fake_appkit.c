@@ -10,7 +10,8 @@
 
    FAKE_PLAY is what a user does, steps with '|' between them, one every FAKE_STEP_MS milliseconds (700):
      key C          Command and a letter            menu TITLE   the row whose title begins so, with the mouse
-     drop PATH      a file is dropped               opened PATH  a file is opened from the Finder
+     drop PATH      a file is dropped               opened PATH  a file is opened from the Finder; several with ';'
+     start PATH     the same, as the first step only: the app was started with it, and it is told before the first frame
      panel PATH     the user will choose this in the next panel; without a path he cancels it
      green          the green button: full screen on or off
      about          About in the application menu   pinch N      a pinch with a magnification of N/65536
@@ -50,6 +51,8 @@ static struct { char title[128]; uint32_t tag; int enabled; } fake_items[512];
 static size_t fake_row_count;
 static uint64_t fake_revision;
 
+static void fake_name(const char *path, uint32_t kind);
+
 static void fake_tell(lgtk_mac_event e) {
     if (fake_waiting < 64) fake_queue[(fake_first + fake_waiting++) % 64] = e;
 }
@@ -77,6 +80,13 @@ int lgtk_mac_open(uint32_t w, uint32_t h, const uint8_t *title, size_t size, int
     fake_step = *fake_script ? fake_script : NULL;
     fake_step_at = 0;
     fake_waiting = 0;
+    if (fake_step && !strncmp(fake_step, "start ", 6)) {
+        char *paths = fake_step + 6, *end = strchr(paths, '|');
+        if (end) *end = 0;
+        fake_step = end ? end + 1 : NULL;
+        fprintf(stderr, "fake window: started with %s\n", paths);
+        fake_name(paths, 2);
+    }
     fake_full = 0;
     fake_panel = 0;
     fprintf(stderr, "fake window: open %u x %u%s\n", w, h, about ? ", About is told" : "");
@@ -114,11 +124,14 @@ static uint64_t fake_step_time(void) {
     return (ms ? strtoull(ms, NULL, 10) : 700) * 1000000u;
 }
 
-/* The files get a new number, and their names wait as URLs. */
+/* The files get a new number, and their names wait as URLs, one in each line, with %XX for what a URL does not have as
+   it is: AppKit does so with spaces, percent signs and letters that are not ASCII. */
 static void fake_name(const char *path, uint32_t kind) {
     char *out = fake_files + snprintf(fake_files, sizeof fake_files, "file://");
-    for (; *path && out < fake_files + sizeof fake_files - 8; ++path)
-        out += *path == ' ' ? sprintf(out, "%%20") : sprintf(out, "%c", *path);
+    for (; *path && out < fake_files + sizeof fake_files - 12; ++path)
+        out += *path == ';' ? sprintf(out, "\nfile://")
+             : *path <= ' ' || *path == '%' || *path > '~' ? sprintf(out, "%%%02X", (unsigned char)*path)
+             : sprintf(out, "%c", *path);
     sprintf(out, "\n");
     fake_tell((lgtk_mac_event){.tag = LGTK_MAC_FILES, .code = ++fake_files_serial, .repeat = kind,
         .x = kind == 1 ? (int32_t)(fake_w * 32) : 0, .y = kind == 1 ? (int32_t)(fake_h * 32) : 0});

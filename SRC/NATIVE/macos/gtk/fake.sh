@@ -7,7 +7,7 @@
 #
 # It links LeanPdfGtk (the program of the bundle) and LeanPdfGtkSmoke (GuiTests/MacSmoke.lean) in the layout of
 # the bundle under .lake/build/gtk-mac-fake/, runs the smoke on the file, then the program itself with what a user
-# does (FAKE_PLAY in fake_appkit.c): a panel, a drop, a file from the Finder, menus, full screen, a pinch. Each must bring
+# does (FAKE_PLAY in fake_appkit.c): a panel, a drop, files from the Finder, menus, full screen, a pinch. Each must bring
 # the title or the call that belongs to it. Exit status 0 if all end with 0 and nothing is missing.
 set -euo pipefail
 
@@ -81,7 +81,21 @@ n="$out/new-$$.pdf"
 try save "panel $n|menu Save As" "$a" 'panel to save' "$title$(basename "$n")"
 [ -s "$n" ] && echo "ok      $(basename "$n") was written" || { echo "FAILED  nothing was written"; status=1; }
 try drop "drop $b" "$a" "$title$an" "the place takes files" "$title$bn"
-FAKE_WATCH="not built yet" try opened "opened $b" "$a" "$title$an" "plays opened" 'name "not built yet: opening' "!$title$bn"
+# Files opened with the app: while it runs, and as what it is started with, without an argument.
+u="$out/ünïcode 100% (2).pdf"
+cp "$a" "$u"
+un="$(basename "$u")"
+: >"$out/notes.txt"
+try opened "opened $b" "$a" "$title$an" "plays opened" "$title$bn"
+try opened-start "start $b" "" "started with" "$title$bn" "closed after"
+try opened-name "start $u|opened $b|opened $u" "" "started with" "$title$un" "plays opened" "$title$bn" "plays opened" "$title$un"
+FAKE_WATCH="ignored" try opened-two "opened $out/notes.txt;$out;$u" "$a" "$title$an" "$title$un" "; 2 other files ignored"
+FAKE_WATCH="folder" try opened-folder "opened $out" "$a" "$title$an" 'it is a folder' "closed after"
+FAKE_WATCH="could not be read" try opened-missing "opened $out/gone.pdf" "$a" "$title$an" 'gone.pdf could not be read' "!${title}gone"
+FAKE_WATCH="dialog is open" try opened-panel "panel|key o|opened $b" "$a" "$title$an" "panel to open" \
+  'name "cannot open “a second file.pdf” while a dialog is open' "!$title$bn"
+FAKE_WATCH="Unsaved marks" try opened-marks "key a|menu Highlight|opened $b" "$a" "$title* $an" "plays opened" \
+  'name "Unsaved marks' "!$title$bn"
 try full "menu Enter Full Screen|green|green|menu Exit Full Screen" "$a" "full screen on" "plays green" "plays green" "full screen off"
 FAKE_WATCH="%" try zoom "pinch 32768|menu Zoom in" "$a" "plays pinch" 'name "187%"' "plays menu" 'name "200%"'
 FAKE_LOOK=dark try dark "wait" "$a" "the appearance is asked for" "$title$an" "the lowest row is 2b2a33" "closed after"

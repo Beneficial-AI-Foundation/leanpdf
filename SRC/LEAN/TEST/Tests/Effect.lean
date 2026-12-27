@@ -597,10 +597,11 @@ from the calls that only open something. -/
 def testWindow (folder : String) : (c : WindowCall) → Except IO.Error c.Result
   | .macOpen .. | .macConfigure .. | .winOpen .. | .winDialog .. => .ok ()
   | .macTransfer _ serial .. => .ok ⟨"r".toUTF8, some (folder ++ "/mac.pdf"), serial == 2⟩
-  | .macFiles serial _ => .ok ⟨"r".toUTF8, if serial == 1 then [folder ++ "/d1.pdf"] else []⟩
+  | .macFiles serial _ => .ok ⟨"r".toUTF8, if serial == 1 then [folder ++ "/d1.pdf"] else [],
+      if serial == 2 then [folder ++ "/d2.pdf", folder ++ "/c.pdf"] else []⟩
   | .winChosen => .ok (some ⟨"r".toUTF8, some (folder ++ "/win.pdf"), true⟩)
   | .winFiles serial =>
-    .ok (if serial == 1 then some ⟨"r".toUTF8, [folder ++ "/d1.pdf", folder ++ "/d2.pdf"]⟩ else none)
+    .ok (if serial == 1 then some ⟨"r".toUTF8, [folder ++ "/d1.pdf", folder ++ "/d2.pdf"], []⟩ else none)
   | _ => .error (IO.userError "test window: no answer")
 
 /-- The X credentials of the tests. -/
@@ -798,6 +799,12 @@ def gtkFilesProg (top : String) : App (List String) := do
   discard <| perf (.window (.macFiles 1 1000))
   out := out ++ (← attempt "macOS, dropped" (read (t ++ "/d1.pdf") .drop))
   out := out ++ (← attempt "macOS, dropped and written" (write (t ++ "/d1.pdf") .drop))
+  out := out ++ (← attempt "macOS, not handed to the viewer" (read (t ++ "/d2.pdf") .handed))
+  discard <| perf (.window (.macFiles 2 1000))
+  out := out ++ (← attempt "macOS, handed" (read (t ++ "/d2.pdf") .handed))
+  out := out ++ (← attempt "macOS, handed beside it" (read (t ++ "/c.pdf") .handed))
+  out := out ++ (← attempt "macOS, handed, not dropped" (read (t ++ "/d2.pdf") .drop))
+  out := out ++ (← attempt "macOS, handed and written" (write (t ++ "/d2.pdf") .handed))
   out := out ++ (← attempt "Windows, before the answer" (write (t ++ "/win.pdf") .saveDialog))
   discard <| perf (.window .winChosen)
   out := out ++ (← attempt "Windows, saved" (write (t ++ "/win.pdf") .saveDialog))
@@ -825,7 +832,9 @@ def gtkFilesExpected : List String :=
    "link, not an address refused", "link ok", "another address refused", "confirmed opened",
    "second time refused", "macOS, panel shown refused", "macOS, opened ok",
    "macOS, opened and written refused", "macOS, saved ok", "macOS, files that were not dropped refused",
-   "macOS, dropped ok", "macOS, dropped and written refused", "Windows, before the answer refused",
+   "macOS, dropped ok", "macOS, dropped and written refused", "macOS, not handed to the viewer refused",
+   "macOS, handed ok", "macOS, handed beside it ok", "macOS, handed, not dropped refused",
+   "macOS, handed and written refused", "Windows, before the answer refused",
    "Windows, saved ok", "Windows, no drop refused", "Windows, dropped ok",
    "Windows, dropped and written refused"]
 
@@ -883,6 +892,15 @@ def gtkFilesChecks (dir : System.FilePath) : IO Nat := do
     (mon.log == [⟨.authority, "/h/.Xauthority"⟩, ⟨.list, t⟩]))
   f := f + (← check "gtk: the grants, and the chooser is closed"
     (mon.grants == [⟨t ++ "/a.pdf", .cli⟩, ⟨t ++ "/c.pdf", .openDialog⟩] && mon.chooser == none))
+  -- What macOS hands to the viewer: a grant for each file of the event, and no other.
+  let ctx ← Run.Ctx.new b cfg
+  discard <| ctx.run (do
+    discard <| perf (.window (.macFiles 1 1000))
+    discard <| perf (.window (.macFiles 2 1000))
+    discard <| perf (.window (.macFiles 9 1000)))
+  let mon := (← ctx.state.get).mon
+  f := f + (← check "gtk: the grants of files handed to the viewer" (mon.log.isEmpty && mon.grants ==
+    [⟨t ++ "/d1.pdf", .drop⟩, ⟨t ++ "/d2.pdf", .handed⟩, ⟨t ++ "/c.pdf", .handed⟩]))
   -- An executable without a display has no X authority file either.
   let ctx ← Run.Ctx.new Run.Backend.default gtkConfig
   let r ← ctx.run (App.tryCatch (do discard <| perf (.startupAuthority 0); pure "ok")

@@ -108,11 +108,9 @@ def wait : String := "cannot open “b.pdf” while a dialog is open"
 #guard (outside opening ["/tmp/b.pdf"]).says == wait && panel (outside opening ["/tmp/b.pdf"]) == panel opening
 #guard (outside { mac clean with s := { (mac clean).s with files := { (mac clean).s.files with busy := some "saving to a.pdf" } } }
   ["/tmp/b.pdf"]).s.chrome.status == busyText "saving to a.pdf"
--- The chooser for a document gives way, as at the start without a file; the one for a name to save does not.
-def choosing : World := (mac clean).play [cmd .openFile]
-#guard choosing.s.files.chooser.isSome && shown (outside choosing ["/tmp/b.pdf"]) == some ⟨"/tmp/b.pdf", .handed⟩ &&
-  (outside choosing ["/tmp/b.pdf"]).s.files.chooser.isNone
-#guard (outside ((mac marked).play [cmd .saveAs]) ["/tmp/b.pdf"]).says == wait
+-- So does the chooser in the window, which is there when the system has no panel.
+#guard (outside ((mac clean).play [cmd .openFile]) ["/tmp/b.pdf"]).says == wait &&
+  (outside ((mac clean).play [cmd .openFile]) ["/tmp/b.pdf"]).s.files.chooser.isSome
 
 /-! ## Menus -/
 
