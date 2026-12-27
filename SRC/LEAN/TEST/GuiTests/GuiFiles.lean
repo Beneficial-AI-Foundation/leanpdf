@@ -812,6 +812,27 @@ theorem good_dropped (p : List String) (l : List (String × Target)) : e.Good (F
   · exact good_of (part_rest hf) rfl rfl
 
 include hf in
+theorem good_pickHanded (p : List String) (l : List (String × Target)) : e.Good (Files.pickHanded f p l) := by
+  unfold Files.pickHanded; dsimp only; split
+  · repeat' split
+    all_goals first
+      | exact good_say (part_rest hf) _
+      | exact good_of (part_rest hf) rfl rfl
+  · exact good_say (part_rest hf) _
+
+theorem good_handedOver (hf : e.Part s.files) (n : Nat) : e.Good (Files.handedOver s n) := by
+  unfold Files.handedOver; dsimp only; split
+  · exact good_same hf
+  · split
+    · exact good_same hf
+    · have hf : e.Part { s.files with handed := [] } := part_same hf rfl rfl
+      split
+      · exact good_say hf _
+      · split
+        · exact good_say hf _
+        · exact good_of (part_wait hf (job_new rfl rfl) _ _ (by simp) (by simp)) rfl rfl
+
+include hf in
 theorem good_drop (p : List String) (granted windows : Bool) : e.Good (Files.drop f p granted windows) := by
   unfold Files.drop; split
   · exact good_say hf _
@@ -831,7 +852,7 @@ theorem good_go (d : Bool) (n : Files.Then) (h : e.go) (hd : d = true → e.lose
   | quit => exact ⟨fun _ => h, part_rest hf, by intro w h; cases h⟩
   | openDocument =>
     exact good_choose (j := { purpose := .openDocument, stage := .choosing, discard := d }) s hf ⟨hd, by simp⟩ _ _
-  | dropped p i => exact good_readFile hf (by exact hd) _
+  | dropped p i | handed p i => exact good_readFile hf (by exact hd) _
 
 theorem good_panelDone (hf : e.Part s.files) (n : Nat) (a : Files.PanelAnswer) : e.Good (Files.panelDone s n a) := by
   unfold Files.panelDone; dsimp only; split
@@ -973,6 +994,7 @@ theorem good_fileDone (hf : e.Part s.files) (r : FileReply)
     refine good_withJob hf _ _ fun j hj _ => ?_
     split
     · exact good_dropped hf _ _
+    · exact good_pickHanded hf _ _
     · exact good_probed s hf (hf.job j hj) l fun g t h1 h2 h3 => hnew l j g t rfl hj h1 h2 h3
   case prepared =>
     refine good_withJob hf _ _ fun j hj _ => ?_
@@ -1088,7 +1110,8 @@ theorem good_react {e : Env} (i : Input) (s : State) (hf : e.Part s.files)
     case panel n a => exact good_panelDone s hf n a
     case noPanel => exact good_noPanel hf
     case panelLate n => exact good_panelOld hf n
-    case openedOutside p => exact good_say hf _
+    case openedOutside p => exact good_of (part_same hf rfl rfl) rfl rfl
+    case handedOver n => exact good_handedOver s hf n
     case tick => exact good_tick hf
     case saveAs => split <;> first | exact good_same hf | exact good_choose s hf (job_new rfl rfl) _ _
     case importXfdf => split <;> first | exact good_same hf | exact good_choose s hf (job_new rfl rfl) _ _

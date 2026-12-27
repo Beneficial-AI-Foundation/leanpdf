@@ -62,7 +62,7 @@ each request that is carried out was allowed by the capability monitor at that m
 program, from its start to its end, with every background task it starts.
 The toolkit's list has nothing about other programs or web addresses, and it reads and writes no document. On macOS and
 Windows it has the system's panels to open and to save a file, and the names of files that are dropped on the window; on macOS
-also of files that are opened with the viewer in the Finder. By the answer of a panel, or by a drop, the system tells the
+also of files that are opened with the viewer in the Finder. By the answer of a panel, by a drop, or by a file opened in this way, the system tells the
 monitor which file the user has chosen (`chooser_grant_is_selection`).
 The viewer's list has no writing of a file except in one step through a permission, no creation of folders, no output
 file named on the command line, no reading from the terminal, and nothing of the Tcl/Tk viewer; it has no network

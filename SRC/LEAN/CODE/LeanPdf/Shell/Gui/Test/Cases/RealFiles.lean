@@ -235,6 +235,36 @@ def realOpenCase : Test Unit := do
     d.nameFile "saved-1"
     same "its bytes" (← onDiskNow "saved-1").toList (List.replicate 100 'x'.toUInt8)
 
+/-- **Files opened with the viewer from outside, on the real disk, through the monitor.** The shim's part is made up: the window
+gives the names for one number. Of two files both get a grant, exactly these, and one is read. -/
+def realOutsideCase : Test Unit := do
+  discard <| pale.paper.save "a.pdf"
+  copies "a.pdf" "ünïcode 100%.pdf"
+  puts "notes.txt" "x"
+  let dir ← IO.FS.realPath (← read).dir
+  let paths := ["notes.txt", "ünïcode 100%.pdf"].map fun (n : String) => (dir / n).toString
+  let base ← shipped
+  let window : (c : Effect.WindowCall) → IO c.Result
+    | .macFiles 7 _ => return { reply := .empty, paths := [], opened := paths }
+    | c => base.window c
+  onFile (dir / "a.pdf") (backend := { base with window }) fun d => do
+    let grants : Test (List (String × Bool)) :=
+      return (← d.ctx.state.get).mon.grants.map fun g => (g.path, g.source == .handed)
+    let old ← grants
+    -- Without the event there is no grant: the monitor refuses, and the file stays closed.
+    d.openOutside paths; d.elapse 100; d.calm
+    check s!"no event, no file: {← d.status}" (((← d.status).splitOn "not a granted path").length == 2)
+    let (refused, _) ← d.monitor
+    check "the monitor refused" (refused > 0)
+    d.refuses.set refused
+    same "no grant" (← grants) old
+    discard <| d.ctx.run (Effect.App.perform (.window (.macFiles 7 1000)))
+    same "exactly the files of the event" ((← grants).filter (!old.contains ·)) (paths.map (·, true))
+    d.openOutside paths; d.elapse 100; d.calm
+    same "it is open" ((← d.state).files.grant.map (·.path)) paths[1]?
+    d.tells "opened ünïcode 100%.pdf; 1 other file ignored"
+    check "the other one was not read" !((← d.ctx.state.get).mon.log.any fun e => e.kind == .read && e.path == paths.headD "")
+
 /-- A folder with 20 000 files: the window goes on, and says what it does. -/
 def realFolderCase : Test Unit := do
   discard <| pale.paper.save "a.pdf"
@@ -500,6 +530,7 @@ def realFilesCases : List Case := [
   { name := "gui.chooser.grant/disk", needs := .worker, what := "open, export, import, attachment on the real disk", run := realOpenCase },
   { name := "gui.chooser.grant/large", needs := .worker, what := "a folder with 20 000 files", run := realFolderCase },
   { name := "gui.chooser.grant/names", needs := .worker, what := "a file named with // or ..: the folder above", run := realNameCase },
+  { name := "gui.os.open-document/disk", needs := .worker, what := "files from outside through the monitor, on the real disk", run := realOutsideCase },
   { name := "gui.chooser.grant/late", needs := .worker, what := "the list of a closed chooser comes while another is open", run := realLateListCase },
   { name := "gui.policy.refused", needs := .worker, what := "the monitor refuses answers: the viewer goes on, and the mark is saved later", run := realRefusedCase }]
 

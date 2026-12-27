@@ -353,6 +353,76 @@ def dropCase : Test Unit := withMark fun d _ => do
   d.tells "opened b.pdf; 1 other file ignored"
   same "it is open" ((← d.state).files.grant.map (·.path)) (some "/tmp/b.pdf")
 
+/-- The settings of a Mac: its keys and its order of buttons, and the panels of the system. The menus stay in the window, where
+the driver reaches them. -/
+def onMac : Options := { platform := .aqua, systemFiles := true }
+
+/-- Files opened with the viewer from outside, while it runs. -/
+def outsideCase : Test Unit := do
+  let opened (d : Drive) : Test (Option String) := return (← d.state).files.grant.map (·.path)
+  let reads (d : Drive) : Test (List String) := return (← d.theDisk).log.filter (·.startsWith "read")
+  let start (act : Drive → Script → Test Unit) : Test Unit := board.onScript (opts := onMac) fun d w => do
+    d.whole; d.onDisk; act d w
+  -- One file, and nothing else happens to the disk.
+  start fun d _ => do
+    d.openOutside ["/tmp/b.pdf"]; d.elapse 100; d.calm
+    same "exactly this file is read" (← d.theDisk).log ["read /tmp/b.pdf"]
+    same "through the grant of the event" ((← d.state).files.grant.map (·.source == .handed)) (some true)
+    same "the title" (← d.title) "b.pdf - page 1/2 - LeanPDF"
+  -- Several files, and what does not open.
+  start fun d _ => do
+    d.openOutside ["/tmp/papers"]; d.elapse 100; d.calm
+    d.tells "cannot open papers: it is a folder"
+    d.openOutside ["/tmp/a.pdf"]; d.elapse 100; d.calm
+    d.tells "a.pdf is already open"
+    d.openOutside ["/tmp/gone.pdf"]; d.elapse 100; d.calm
+    d.begins "/tmp/gone.pdf could not be read"
+    same "the document stays" ((← opened d), (← d.state).pages.size) (some "/tmp/a.pdf", 2)
+    d.openOutside ["/tmp/notes.txt", "/tmp/papers", "/tmp/b.pdf"]; d.elapse 100; d.calm
+    d.tells "opened b.pdf; 2 other files ignored"
+    same "the PDF opens" (← opened d) (some "/tmp/b.pdf")
+    d.openOutside ["/tmp/notes.txt"]; d.elapse 100; d.calm
+    same "a file with another name, alone" (← opened d) (some "/tmp/notes.txt")
+  -- Marks that are not saved, each answer; and a file that comes while the question is there.
+  let marked (act : Drive → Script → Test Unit) : Test Unit := start fun d w => do
+    discard <| d.light 0 hues "green"
+    d.openOutside ["/tmp/b.pdf"]; d.elapse 100; d.calm
+    d.reads "Unsaved marks"
+    same "nothing is read before the answer" (← reads d) []
+    act d w
+  marked fun d _ => do
+    d.openOutside ["/tmp/notes.txt"]; d.elapse 100; d.calm
+    check "the question stays" (← d.asked)
+    d.tells "cannot open “notes.txt” while a dialog is open"
+    d.press "Cancel"; d.calm
+    same "Cancel" ((← opened d), (← d.marks).length, (← d.theDisk).log) (some "/tmp/a.pdf", 1, [])
+  marked fun d _ => do
+    d.press "Don't Save"; d.calm
+    same "Don't Save" ((← opened d), (← d.theDisk).log) (some "/tmp/b.pdf", ["read /tmp/b.pdf"])
+  marked fun d w => do
+    w.saves
+    d.press "Save"; d.calm
+    same "Save" ((← opened d), (← d.written)) (some "/tmp/b.pdf", ["write /tmp/a.pdf"])
+  -- A panel of the system is up.
+  start fun d _ => do
+    d.key (.character 'o') { «meta» := true }; d.elapse 100
+    check "a panel is asked for" ((← d.state).files.job.any fun j => j.stage matches .panel ..)
+    d.openOutside ["/tmp/b.pdf"]; d.elapse 100
+    d.tells "cannot open “b.pdf” while a dialog is open"
+    check "the panel stays" ((← d.state).files.job.any fun j => j.stage matches .panel ..)
+    same "nothing is read" (← reads d) []
+
+/-- The viewer is started by opening a file with it: there is no argument, and the file is told after the first frame. -/
+def outsideStartCase : Test Unit :=
+  scripted board.answer (opts := onMac) (first := .none) fun d _ => do
+    d.disk.modify (·.map (·.put "/tmp/b.pdf" "B".toUTF8))
+    d.elapse 100
+    same "until then the window is empty" ((← d.state).files.grant.map (·.path), (← d.state).files.chooser.isSome) (none, false)
+    d.openOutside ["/tmp/b.pdf"]; d.elapse 100; d.calm
+    same "the file is open" ((← d.state).files.grant.map (·.path)) (some "/tmp/b.pdf")
+    same "and nothing else was read" (← d.theDisk).log ["read /tmp/b.pdf"]
+    same "the title" (← d.title) "b.pdf - page 1/2 - LeanPDF"
+
 /-- Closing and quitting. -/
 def leaveCase : Test Unit := do
   let ways : List (String × (Drive → Test Unit)) :=
@@ -418,6 +488,8 @@ def filesCases : List Case := [
   { name := "gui.side.attach/save", needs := .worker, what := "the bytes of an attachment under a safe name", run := attachSaveCase },
   { name := "gui.chooser.grant", what := "the chooser opens exactly the file that it showed", run := chooserCase },
   { name := "gui.open.drop", what := "which dropped file opens, refusals, unsaved marks", run := dropCase },
+  { name := "gui.os.open-document", what := "files opened with the viewer from outside: which one, refusals, unsaved marks, a panel", run := outsideCase },
+  { name := "gui.os.open-document/start", what := "the viewer is started by opening a file with it", run := outsideStartCase },
   { name := "gui.window.close/unsaved", what := "Close, Quit and the window's button with unsaved marks", run := leaveCase }]
 
 end LeanPdf.Shell.Gui.Test

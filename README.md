@@ -145,7 +145,8 @@ In short:
   `/Resources`) fails the whole file, by design.
 * **Capabilities (proven):** the viewer, worker and inspector are written over an effect
   type checked by a reference monitor, so files are read and written only under a grant
-  (open/save dialog, a file dropped on the window, a confirmation, command line, or the inspector's
+  (open/save dialog, a file dropped on the window, a file that macOS hands to the lean-gtk preview because
+  the user opened it with the app, a confirmation, command line, or the inspector's
   output variables), there is no delete operation, and the Files touched panel lists every file
   operation issued. The Tk viewer hands a web address to the browser only after the dialog that
   shows exactly that address was answered *Open in Browser* (`http` and `https` only); the macOS app

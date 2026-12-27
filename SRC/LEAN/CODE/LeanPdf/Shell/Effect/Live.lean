@@ -42,6 +42,7 @@ def Source.tag : Source → Nat
   | .cli => 3
   | .cliOutput => 4
   | .drop => 5
+  | .handed => 6
 
 /-- Different sources have different numbers. -/
 theorem Source.tag_inj {a b : Source} (h : a.tag = b.tag) : a = b := by

@@ -5,13 +5,16 @@
    surfaces in ordinary memory (lean-gtk's own scripts/macos-fixtures/SurfaceFake.h, which also counts the calls
    that Mac.Surfaces promises not to make), a clipboard of one text, menus, panels and files that nobody sees
    either. It tells the size of the window, that it is there and that it has the focus, and after FAKE_CLOSE_MS
-   milliseconds that the user wants to close it. It writes to the error output what the program asks for: titles,
-   panels, full screen, shapes of the pointer that are not the arrow.
+   milliseconds that the user wants to close it; 20 seconds later it ends the program with 9. It
+   writes to the error output what the program asks for: titles, panels, full screen, shapes of the pointer that are not the arrow.
 
    FAKE_PLAY is what a user does, steps with '|' between them, one every FAKE_STEP_MS milliseconds (700):
+     escape         the key
      key C          Command and a letter            menu TITLE   the row whose title begins so, with the mouse
-     drop PATH      a file is dropped               opened PATH  a file is opened from the Finder
+     drop PATH      a file is dropped               opened PATH  a file is opened from the Finder; several with ';'
+     start PATH     the same, as the first step only: the app was started with it, and it is told before the first frame
      panel PATH     the user will choose this in the next panel; without a path he cancels it
+     think          from now on he leaves a panel open, until the next step `panel`
      green          the green button: full screen on or off
      about          About in the application menu   pinch N      a pinch with a magnification of N/65536
      dark, light    the system gets this appearance
@@ -24,12 +27,13 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <time.h>
+#include <unistd.h>
 
 int lgtk_appkit_client_main(int argc, char **argv);
 
 static uint32_t fake_w, fake_h;
 static int fake_told;
-static uint64_t fake_close_at;
+static uint64_t fake_close_at, fake_end_at;
 static uint8_t *fake_text;
 static size_t fake_length;
 
@@ -44,11 +48,13 @@ static char fake_files[2048], fake_choice[1024];
 static uint32_t fake_files_serial;
 static uint64_t fake_panel;
 static uint32_t fake_panel_op;
-static int fake_panel_polls;
+static int fake_panel_polls, fake_thinks;
 /* The rows of the menus. */
 static struct { char title[128]; uint32_t tag; int enabled; } fake_items[512];
 static size_t fake_row_count;
 static uint64_t fake_revision;
+
+static void fake_name(const char *path, uint32_t kind);
 
 static void fake_tell(lgtk_mac_event e) {
     if (fake_waiting < 64) fake_queue[(fake_first + fake_waiting++) % 64] = e;
@@ -77,6 +83,13 @@ int lgtk_mac_open(uint32_t w, uint32_t h, const uint8_t *title, size_t size, int
     fake_step = *fake_script ? fake_script : NULL;
     fake_step_at = 0;
     fake_waiting = 0;
+    if (fake_step && !strncmp(fake_step, "start ", 6)) {
+        char *paths = fake_step + 6, *end = strchr(paths, '|');
+        if (end) *end = 0;
+        fake_step = end ? end + 1 : NULL;
+        fprintf(stderr, "fake window: started with %s\n", paths);
+        fake_name(paths, 2);
+    }
     fake_full = 0;
     fake_panel = 0;
     fprintf(stderr, "fake window: open %u x %u%s\n", w, h, about ? ", About is told" : "");
@@ -114,11 +127,14 @@ static uint64_t fake_step_time(void) {
     return (ms ? strtoull(ms, NULL, 10) : 700) * 1000000u;
 }
 
-/* The files get a new number, and their names wait as URLs. */
+/* The files get a new number, and their names wait as URLs, one in each line, with %XX for what a URL does not have as
+   it is: AppKit does so with spaces, percent signs and letters that are not ASCII. */
 static void fake_name(const char *path, uint32_t kind) {
     char *out = fake_files + snprintf(fake_files, sizeof fake_files, "file://");
-    for (; *path && out < fake_files + sizeof fake_files - 8; ++path)
-        out += *path == ' ' ? sprintf(out, "%%20") : sprintf(out, "%c", *path);
+    for (; *path && out < fake_files + sizeof fake_files - 12; ++path)
+        out += *path == ';' ? sprintf(out, "\nfile://")
+             : *path <= ' ' || *path == '%' || *path > '~' ? sprintf(out, "%%%02X", (unsigned char)*path)
+             : sprintf(out, "%c", *path);
     sprintf(out, "\n");
     fake_tell((lgtk_mac_event){.tag = LGTK_MAC_FILES, .code = ++fake_files_serial, .repeat = kind,
         .x = kind == 1 ? (int32_t)(fake_w * 32) : 0, .y = kind == 1 ? (int32_t)(fake_h * 32) : 0});
@@ -140,6 +156,9 @@ static void fake_do(char *step) {
                             .modifiers = 0x100000, .text_size = 1};
         e.text[0] = (uint8_t)*more;
         fake_tell(e);
+    } else if (!strcmp(step, "escape")) {
+        fake_tell((lgtk_mac_event){.tag = LGTK_MAC_KEY_DOWN, .code = 53, .text_size = 1, .text = {0x1b}});
+        fake_tell((lgtk_mac_event){.tag = LGTK_MAC_KEY_UP, .code = 53});
     } else if (!strcmp(step, "menu")) {
         size_t i = 0;
         while (i < fake_row_count && strncmp(fake_items[i].title, more, strlen(more))) ++i;
@@ -153,7 +172,10 @@ static void fake_do(char *step) {
         fake_tell((lgtk_mac_event){.tag = LGTK_MAC_DRAG, .code = 1, .x = x, .y = y});
         fake_name(more, 1);
     } else if (!strcmp(step, "opened")) fake_name(more, 2);
-    else if (!strcmp(step, "panel")) snprintf(fake_choice, sizeof fake_choice, "%s", more);
+    else if (!strcmp(step, "panel")) {
+        fake_thinks = 0;
+        snprintf(fake_choice, sizeof fake_choice, "%s", more);
+    } else if (!strcmp(step, "think")) fake_thinks = 1;
     else if (!strcmp(step, "green")) {
         fake_full = !fake_full;
         fake_tell((lgtk_mac_event){.tag = LGTK_MAC_FULLSCREEN, .code = (uint32_t)fake_full});
@@ -198,8 +220,13 @@ int lgtk_mac_next(lgtk_mac_event *event, uint32_t ms) {
             --fake_waiting;
             return 0;
         }
+        if (fake_end_at && now >= fake_end_at) {
+            fprintf(stderr, "fake window: the program does not close it\n");
+            _exit(9);
+        }
         if (fake_close_at && now >= fake_close_at) {
             fake_close_at = 0;
+            fake_end_at = now + 20000000000u;
             *event = (lgtk_mac_event){.tag = LGTK_MAC_CLOSE_REQUEST};
             return 0;
         }
@@ -248,7 +275,7 @@ int lgtk_mac_transfer(uint32_t op, uint64_t serial, uint64_t expiry, const uint8
         reply.operation = fake_panel_op;
         if (serial == fake_panel) {
             /* The user thinks for a while. */
-            if (++fake_panel_polls < 5) return 0;
+            if (fake_thinks || ++fake_panel_polls < 5) return 0;
             fake_panel = 0;
             text = fake_choice;
             reply.length = (uint32_t)strlen(fake_choice);

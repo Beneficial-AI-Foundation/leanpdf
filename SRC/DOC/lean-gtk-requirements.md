@@ -38,7 +38,7 @@ LeanPDF; an unmet requirement is lean-gtk's work or a listed difference.
 | G4b | macOS: title and size bounds follow the view | met since `28c5ac5` | [PR #27](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/27) | none for the title | 30.16 |
 | G4c | macOS: full screen | not met | [#41](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/41) | none | 30.30 |
 | G4d | macOS: files dropped on the window | not met | [#42](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/42) | Open command | 30.31 |
-| G4e | macOS: files opened from Finder and the Dock | not met | [#24](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/24) | command line, Open command | 30.34 |
+| G4e | macOS: files opened from Finder and the Dock | **met** at our pin (built in 30.34), but a refused name is not told | [#24](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/24) | command line, Open command | 30.34 |
 | G4f | macOS: input methods | not met | [#43](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/43) | paste | 30.32 |
 | G4g | macOS: application menu | not met | [#33](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/33) | About and Quit in our own menus | 30.35 |
 | G4h | macOS: menu shortcuts as key equivalents, a menu that stays open | not met | key equivalents: none; [PR #36](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/36), [PR #37](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/37) | shortcuts work through the key route | 30.16 |
@@ -258,15 +258,16 @@ our side without a shim of our own, which D30 (2) does not plan.
 
 ### G4e Files opened from Finder and the Dock
 
-* **State:** not met.
-* **Evidence:** neither `application:openURLs:` nor `application:openFiles:` is in `c/macos/lgtk_appkit.m`; no
-  event tag (`c/macos/lgtk_appkit.h:23–29`).
+* **State:** met at our pin: `Mac.Service.Config.opened`, one message for each file after the first frame. Built in 30.34.
+* **Still missing:** if one name of an action is refused (no `file:` URL; `//`, `.` or `..` in it, a line break, a control or
+  bidirectional character), all files of the action are, and only `Stats` counts it: the program cannot tell the user
+  (`LeanGtk/Backend/Mac/Loop.lean:415`, `Backend/Mac/Files.lean:317, 426`). Nor does a message say how many files belong to the
+  action, so the viewer waits 50 ms for the next one.
 * **Need:** double click, Open With and a drop on the Dock icon open the document.
 * **Acceptance test:** on macOS, install `LeanPdfGtk.app`. Run `open -a LeanPdfGtk FILE` with the app closed, and
   again with a second file while it runs. Seen: each document is shown, with a grant from the system in
   the log; with unsaved marks in the first, the save question comes before the second opens.
-* **Fallback:** a path on the command line, and the Open command. Until it is met, `Info.plist` should not claim
-  the PDF type, because Finder would start the app without the file.
+* **Fallback:** a path on the command line, and the Open command.
 * **Issue:** [#24](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/24).
 * **Row:** 30.34.
 

@@ -145,8 +145,8 @@ structure Backend where
   displayAttach : DisplayId → ShmId → ByteArray → IO Nat := fun _ _ _ =>
     throw (unavailable "memory shared with a display")
   /-- A call of the macOS or Windows window shim (`Op.window`). For `macTransfer`, `macFiles`,
-  `winChosen` and `winFiles` the paths in the result must be those that the system's panel or a drop on
-  the window gave: the monitor makes grants of them. -/
+  `winChosen` and `winFiles` the paths in the result must be those that the system's panel, a drop on
+  the window or, for `macFiles`, files opened with the app gave: the monitor makes grants of them. -/
   window : (c : WindowCall) → IO c.Result := fun _ => throw (unavailable "a native window")
   /-- Standard input. -/
   stdin : IO IO.FS.Stream := IO.getStdin

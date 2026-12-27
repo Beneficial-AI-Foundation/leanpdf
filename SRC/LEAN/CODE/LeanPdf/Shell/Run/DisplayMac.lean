@@ -21,17 +21,17 @@ compiled by `SRC/NATIVE/macos/gtk/build.sh`, not by Lake. The sound shim is not 
 * **One window.** The shim has one, and says so by an error when a second one is asked for.
 * **Bounds.** The bridge checks the sizes of the window, the frames, the title and the replies again. This
   module refuses before that what would be cut or read wrongly on the way to C.
-* **Files that the system names.** Two answers name files that the monitor makes grants of
+* **Files that the system names.** Three answers name files that the monitor makes grants of
   (`WindowCall.mints`), and each is read out of the shim's reply at one place here:
-  `chosen` reads what a file panel of macOS gives when it is polled, and `given` the files of a drop on the
-  window. What is trusted: that AppKit and the shim report as chosen only what the user confirmed in the panel,
-  and as dropped only what the user dropped. The program has no say in either: it asks with a number, and the
-  names come from the shim.
-* **Files opened from the Finder or the Dock get no grant.** The shim tells them by the same kind of record as a drop,
-  with another mark. This module notes the number of the last record of a drop (`State.dropped`), and
-  `macFiles` gives paths for that number only, once. For another number the reply goes to lean-gtk, which needs it
-  to tell the user, and no path goes to the monitor (row 30.34 waits for a decision on the published
-  statement `fs_ops_user_justified`).
+  `chosen` reads what a file panel of macOS gives when it is polled, `given` the files of a drop on the
+  window, and `handed` the files that the user opened with the app. What is trusted: that AppKit and the shim report
+  as chosen only what the user confirmed in the panel, as dropped only what the user dropped, and as opened only what
+  the user, or a program of the user, asked macOS to open with this app. The program has no say in any of them: it
+  asks with a number, and the names come from the shim.
+* **Dropped or opened.** The shim tells files from the Finder or the Dock by the same kind of record as a drop, with
+  another mark. This module notes the number of the last record of each kind (`State.dropped`, `State.opened`), and
+  `macFiles` gives paths for these numbers only, once, and says which kind they are. For another number the reply
+  goes to lean-gtk, and no path goes to the monitor.
 * **The clock** is the shim's (`macNow`), because the shim compares the deadlines of clipboard writes with
   it.
 * **The worker** stands beside the program, or in `Contents/Helpers` when the program is in an app bundle.
@@ -114,16 +114,24 @@ structure State where
   /-- The number of the last drop on the window whose files were not asked for; 0: there is none. The shim keeps the
   files of one drop only, so one number is enough. -/
   dropped : IO.Ref UInt32
+  /-- The same for files that were opened with the app: the shim tells of the next ones when the names of these were
+  fetched. -/
+  opened : IO.Ref UInt32
 
 /-- The 32-bit number at `i`, the low byte first; 0 beyond the end. -/
 def word (b : ByteArray) (i : Nat) : Nat :=
   let byte (k : Nat) : Nat := ((b[i + k]?).getD 0).toNat
   byte 0 + 256 * (byte 1 + 256 * (byte 2 + 256 * byte 3))
 
-/-- The number of a drop, if the record tells one: tag 20 (`LGTK_MAC_FILES`) with the mark 1. The mark 2 is that of
-files opened from the Finder or the Dock. -/
-def dropOf (record : ByteArray) : Option UInt32 :=
-  if record.size == 128 && word record 0 == 20 && word record 12 == 1 then some (word record 4).toUInt32 else none
+/-- The number of the files that a record tells of: tag 20 (`LGTK_MAC_FILES`) with this mark. -/
+def filesOf (mark : Nat) (record : ByteArray) : Option UInt32 :=
+  if record.size == 128 && word record 0 == 20 && word record 12 == mark then some (word record 4).toUInt32 else none
+
+/-- The number of a drop, if the record tells one: the mark 1. -/
+def dropOf : ByteArray → Option UInt32 := filesOf 1
+
+/-- The number of files that were opened with the app, in the Finder or the Dock: the mark 2. -/
+def openedOf : ByteArray → Option UInt32 := filesOf 2
 
 /-- The text of a reply of the shim (`lgtk_mac_reply`: 32 bytes, then the text) with this magic number and the
 status 2, "here it is". -/
@@ -150,6 +158,15 @@ def given (reply : ByteArray) : List String :=
   | none => []
   | some text => (text.splitOn "\n").filterMap fun line => App.Drop.uriPath? line.toUTF8
 
+/-- **The files that the user opened with the app**, read from the same kind of reply. lean-gtk refuses them all if one of
+them is no file of this computer, and tells the program of none, so none becomes a grant then. (It also refuses a few names
+that are read here, such as one with a line break. Their grants serve nobody: the program never learns the names.) -/
+def handed (reply : ByteArray) : List String :=
+  match replyText 0x3146504c reply with
+  | none => []
+  | some text =>
+    (((text.splitOn "\n").filter (!·.isEmpty)).mapM fun line => App.Drop.uriPath? line.toUTF8).getD []
+
 /-- A reply for the checks below. -/
 private def sample (magic operation status : Nat) (text : String) : ByteArray :=
   let low (n : Nat) : List UInt8 := [n.toUInt8, (n / 256).toUInt8, (n / 65536).toUInt8, (n / 16777216).toUInt8]
@@ -161,6 +178,9 @@ private def sample (magic operation status : Nat) (text : String) : ByteArray :=
   sample 0x3146504c 1 2 "/a", (sample 0x314e504c 1 2 "/a").push 0, .empty].all (chosen · == none)
 #guard given (sample 0x3146504c 1 2 "file:///a%20b.pdf\nfile:///c.pdf\n") == ["/a b.pdf", "/c.pdf"] &&
   given (sample 0x3146504c 1 4 "") == [] && given (sample 0x314e504c 1 2 "file:///c.pdf\n") == []
+#guard handed (sample 0x3146504c 1 2 "file:///Pr%C3%BCfung%20%E8%A9%A6%E9%A8%93.pdf\nfile:///100%25.pdf\n") ==
+    ["/Prüfung 試験.pdf", "/100%.pdf"] &&
+  handed (sample 0x3146504c 1 2 "file:///a.pdf\nhttp://b/c.pdf\n") == [] && handed (sample 0x3146504c 1 4 "") == []
 
 /-- `WindowCall.macTransfer`: the clipboard and the panels. Only a poll (6) can name a file. -/
 def transferred (op : UInt32) (serial expiry : UInt64) (data : ByteArray) (cap : UInt32) :
@@ -172,13 +192,16 @@ def transferred (op : UInt32) (serial expiry : UInt64) (data : ByteArray) (cap :
   let file := if op == 6 then chosen reply else none
   return { reply, path := file.map (·.1), save := file.any (·.2) }
 
-/-- `WindowCall.macFiles`: the shim's reply, and the paths if it is about the drop that was told last. -/
+/-- `WindowCall.macFiles`: the shim's reply, and the paths if it is about the drop, or the files opened with the app, that
+were told last. -/
 def State.files (s : State) (serial cap : UInt32) : IO NativeDrop := do
   if cap.toNat > maxReply then throw (refused s!"a list of files of more than {maxReply} bytes")
   let dropped := serial != 0 && (← s.dropped.get) == serial
   if dropped then s.dropped.set 0
+  let opened := serial != 0 && !dropped && (← s.opened.get) == serial
+  if opened then s.opened.set 0
   let reply ← transfer 8 serial.toUInt64 0 .empty cap
-  return { reply, paths := if dropped then given reply else [] }
+  return { reply, paths := if dropped then given reply else [], opened := if opened then handed reply else [] }
 
 /-- **The calls of the window** (`Op.window`): those of macOS on the shim. This program has none of
 Windows. -/
@@ -195,6 +218,7 @@ def State.window (s : State) : (c : WindowCall) → IO c.Result
   | .macNext ms => do
     let record ← next ms
     if let some serial := record.bind dropOf then s.dropped.set serial
+    if let some serial := record.bind openedOf then s.opened.set serial
     return record
   | .macPresent w h pixels => do
     checkFrame w h pixels.size
@@ -246,7 +270,7 @@ def workerIn (dir : System.FilePath) : System.FilePath :=
 /-- **The macOS backend**: `base` with the window's calls, the place of the worker, and what `Run/Display.lean`
 has for files and links (task 30.14b): `Run/FileMode.lean` and `Run/Opener.lean`. -/
 def backend (base : Backend := .default) : IO Backend := do
-  let s : State := { dropped := ← IO.mkRef 0 }
+  let s : State := { dropped := ← IO.mkRef 0, opened := ← IO.mkRef 0 }
   return { base with
     window := s.window, ring := wakeWindow, workerExe := return workerIn (← IO.appDir)
     openUri := Opener.openWith Opener.systemOpener

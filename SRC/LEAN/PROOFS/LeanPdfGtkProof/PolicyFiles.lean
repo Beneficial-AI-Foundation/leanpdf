@@ -16,9 +16,10 @@ open LeanPdf.Shell.Gui Files
 
 variable {K : Grant → Prop}
 
-/-- A dropped file that the user still wants to open has its grant. -/
+/-- A file that was dropped, or handed over by macOS, and that the user still wants to open, has its grant. -/
 def ThenOk (K : Grant → Prop) : Then → Prop
   | .dropped path _ => K ⟨path, .drop⟩
+  | .handed path _ => K ⟨path, .handed⟩
   | _ => True
 
 /-- The message names only grants of `K`. -/
@@ -27,6 +28,7 @@ def Honest (K : Grant → Prop) : Gui.Msg → Prop
   | .files (.done (.read g _)) | .reply (.file (.read g _)) => K g
   | .files (.chooserDone (.granted a g)) | .reply (.chooser (.granted a g)) => K g ∧ g ∈ a.mints
   | .files (.panel _ (.chosen path save)) => K (systemGrant path save)
+  | .files (.openedOutside path) => K ⟨path, .handed⟩
   | .files (.dropped _) => False
   | _ => True
 
@@ -57,8 +59,9 @@ structure JobOk (K : Grant → Prop) (j : Job) : Prop where
   probing : j.stage = .probing → j.purpose ≠ .save → ∀ g, j.target = some g → g.writable = true
   /-- While it is written, it is writable. -/
   writing : j.stage = .writing → ∀ g, j.target = some g → g.writable = true
-  /-- The dropped files that are looked at. -/
-  looking : ∀ paths, j.stage = .looking paths → ∀ p ∈ candidates paths, K ⟨p, .drop⟩
+  /-- The files that are looked at: dropped, or handed over by macOS. -/
+  looking : ∀ paths h, j.stage = .looking paths h →
+    (h = false → ∀ p ∈ candidates paths, K ⟨p, .drop⟩) ∧ (h = true → ∀ p ∈ paths, K ⟨p, .handed⟩)
   /-- What follows. -/
   next : ∀ n, j.next = some n → ThenOk K n
 
@@ -79,6 +82,8 @@ structure Held (K : Grant → Prop) (f : Part) : Prop where
   job : ∀ j, f.job = some j → JobOk K j
   /-- The question on screen. -/
   question : ∀ q, f.question = some q → QuestionOk K q
+  /-- The files that macOS handed over and that wait. -/
+  handed : ∀ p ∈ f.handed, K ⟨p, .handed⟩
 
 /-- A step of the area keeps the invariant, and what follows from it names only grants of `K`. -/
 structure Fine (K : Grant → Prop) (r : Step Part) : Prop where
@@ -98,14 +103,15 @@ theorem ThenOk.mono (h : ∀ g, K g → L g) {n : Then} (k : ThenOk K n) : ThenO
   cases n <;> first | exact h _ k | trivial
 /-- With more grants the job's stay. -/
 theorem JobOk.mono (h : ∀ g, K g → L g) {j : Job} (k : JobOk K j) : JobOk L j :=
-  ⟨fun g e => h g (k.target g e), k.allowed, k.probing, k.writing, fun ps e p m => h _ (k.looking ps e p m),
+  ⟨fun g e => h g (k.target g e), k.allowed, k.probing, k.writing, fun ps b e =>
+    ⟨fun c p m => h _ ((k.looking ps b e).1 c p m), fun c p m => h _ ((k.looking ps b e).2 c p m)⟩,
     fun n e => (k.next n e).mono h⟩
 /-- **With more grants the invariant stays.** -/
 theorem Held.mono (h : ∀ g, K g → L g) {f : Part} (k : Held K f) : Held L f :=
   ⟨fun g e => h g (k.grant g e), fun o e => ⟨h _ (k.opening o e).1, fun n m => ((k.opening o e).2 n m).mono h⟩,
     fun g m => ⟨h g (k.own g m).1, (k.own g m).2⟩, fun j e => (k.job j e).mono h, fun q e => by
       have := k.question q e
-      cases q <;> first | exact h _ this | exact ThenOk.mono h this⟩
+      cases q <;> first | exact h _ this | exact ThenOk.mono h this, fun p m => h _ (k.handed p m)⟩
 
 /-! ### Quiet things name nothing -/
 
@@ -116,7 +122,7 @@ theorem honest_quiet {m : Gui.Msg} (h : quiet m = true) : Honest K m := by
   cases m with
   | files m => cases m with
     | goOn n => cases n <;> first | trivial | cases h
-    | done | chooserDone | panel | dropped => cases h
+    | done | chooserDone | panel | dropped | openedOutside => cases h
     | _ => trivial
   | reply => cases h
   | _ => trivial
@@ -133,25 +139,25 @@ theorem may_ok {c : Gui.Cmd} (h : cmdOk c) : May K c := by
 
 /-- Without a job and a question. -/
 theorem Held.rest {f : Part} (h : Held K f) : Held K f.rest :=
-  ⟨h.grant, h.opening, h.own, (fun _ e => nomatch e), (fun _ e => nomatch e)⟩
+  ⟨h.grant, h.opening, h.own, (fun _ e => nomatch e), (fun _ e => nomatch e), h.handed⟩
 /-- The job waits. -/
 theorem Held.wait {f : Part} (h : Held K f) {j : Job} {st b} (k : JobOk K { j with stage := st }) :
     Held K (f.wait j st b) :=
-  ⟨h.grant, h.opening, h.own, fun _ e => Option.some.inj e ▸ k, (fun _ e => nomatch e)⟩
+  ⟨h.grant, h.opening, h.own, fun _ e => Option.some.inj e ▸ k, (fun _ e => nomatch e), h.handed⟩
 /-- A part that differs only in what holds no grant. -/
 theorem Held.same {f f' : Part} (h : Held K f) (g : f'.grant = f.grant) (o : f'.opening = f.opening) (w : f'.own = f.own)
-    (j : f'.job = f.job) (q : f'.question = f.question) : Held K f' :=
-  ⟨g ▸ h.grant, o ▸ h.opening, w ▸ h.own, j ▸ h.job, q ▸ h.question⟩
+    (j : f'.job = f.job) (q : f'.question = f.question) (n : f'.handed = f.handed := by rfl) : Held K f' :=
+  ⟨g ▸ h.grant, o ▸ h.opening, w ▸ h.own, j ▸ h.job, q ▸ h.question, n ▸ h.handed⟩
 /-- Another stage that looks at nothing. -/
 theorem JobOk.at {j j' : Job} (h : JobOk K j) (t : j'.target = j.target) (a : j'.allowed = true → j.allowed = true)
     (n : j'.next = j.next) (p : j'.stage ≠ .probing) (w : j'.stage ≠ .writing)
-    (l : ∀ ps, j'.stage ≠ .looking ps) : JobOk K j' :=
-  ⟨t ▸ h.target, fun x => t ▸ h.allowed (a x), fun e => (p e).elim, fun e => (w e).elim, fun ps e => (l ps e).elim, n ▸ h.next⟩
+    (l : ∀ ps b, j'.stage ≠ .looking ps b) : JobOk K j' :=
+  ⟨t ▸ h.target, fun x => t ▸ h.allowed (a x), fun e => (p e).elim, fun e => (w e).elim, fun ps b e => (l ps b e).elim, n ▸ h.next⟩
 /-- A job without a target. -/
 theorem jobOk_none {j : Job} (t : j.target = none) (n : ∀ m, j.next = some m → ThenOk K m)
-    (l : ∀ ps, j.stage ≠ .looking ps) : JobOk K j :=
+    (l : ∀ ps b, j.stage ≠ .looking ps b) : JobOk K j :=
   ⟨fun g e => by simp [t] at e, fun _ g e => by simp [t] at e, fun _ _ g e => by simp [t] at e,
-    fun _ g e => by simp [t] at e, fun ps e => (l ps e).elim, n⟩
+    fun _ g e => by simp [t] at e, fun ps b e => (l ps b e).elim, n⟩
 
 /-- A list with one element. -/
 theorem all_one {α : Type} {P : α → Prop} {a : α} (h : P a) : ∀ x ∈ [a], P x := fun _ e => List.mem_singleton.1 e ▸ h
@@ -184,10 +190,10 @@ theorem p_cancelled {f : Part} (h : Held K f) : Fine K (cancelled f) := by
   unfold cancelled; split
   · exact fine_same h.rest
   · exact p_fail h _
-/-- `leave` keeps only the files that were written. -/
+/-- `leave` keeps only the files that were written, and those from outside that wait. -/
 theorem p_leave {f : Part} (h : Held K f) : Fine K (leave f) := by
   unfold leave
-  exact ⟨⟨none_all, none_all, h.own, none_all, none_all⟩, all_nil, all_cons trivial (all_one trivial)⟩
+  exact ⟨⟨none_all, none_all, h.own, none_all, none_all, h.handed⟩, all_nil, all_cons trivial (all_one trivial)⟩
 /-- `Files.start` takes over the grant of the new document. -/
 theorem p_start {f : Part} (h : Held K f) {o : Opening} (g : K o.grant) (n : ∀ n, o.after.next = some n → ThenOk K n) :
     Fine K (Files.start f o) := by
@@ -195,11 +201,11 @@ theorem p_start {f : Part} (h : Held K f) {o : Opening} (g : K o.grant) (n : ∀
   by_cases v : o.after.keepView = true
   · simp only [v, ite_true]
     have k := h.rest
-    exact ⟨⟨k.grant, fun _ e => Option.some.inj e ▸ ⟨g, n⟩, k.own, k.job, k.question⟩, all_nil,
+    exact ⟨⟨k.grant, fun _ e => Option.some.inj e ▸ ⟨g, n⟩, k.own, k.job, k.question, k.handed⟩, all_nil,
       all_append (all_one trivial) (all_cons trivial (all_one trivial))⟩
   · simp only [v]
     have l := p_leave h
-    exact ⟨⟨l.part.grant, fun _ e => Option.some.inj e ▸ ⟨g, n⟩, l.part.own, l.part.job, l.part.question⟩, all_nil,
+    exact ⟨⟨l.part.grant, fun _ e => Option.some.inj e ▸ ⟨g, n⟩, l.part.own, l.part.job, l.part.question, l.part.handed⟩, all_nil,
       all_append l.send (all_cons trivial (all_one trivial))⟩
 /-- `chooseHere` starts in the folder of a file that the viewer has, or at home. -/
 theorem p_chooseHere (s) {f : Part} (h : Held K f) {j : Job} (k : JobOk K j) (c) {dir : Option String}
@@ -232,11 +238,11 @@ theorem p_readFile {f : Part} (h : Held K f) {j : Job} (k : JobOk K j) {g} (kg :
 /-- `Files.ask` holds what the question names. -/
 theorem p_ask {f : Part} (h : Held K f) {j : Job} (k : JobOk K j) {q} (kq : QuestionOk K q) : Fine K (Files.ask f j q) := by
   have w := h.wait (j := j) (st := .asking) (b := none) (k.at rfl id rfl (by nofun) (by nofun) (by nofun))
-  exact ⟨⟨w.grant, w.opening, w.own, w.job, fun _ e => Option.some.inj e ▸ kq⟩, all_nil, all_one trivial⟩
+  exact ⟨⟨w.grant, w.opening, w.own, w.job, fun _ e => Option.some.inj e ▸ kq, w.handed⟩, all_nil, all_one trivial⟩
 /-- `grant` states an answer that `MayFx` allows. -/
 theorem p_grant {f : Part} (h : Held K f) {j : Job} (k : JobOk K j) {a} (ka : MayFx K (.chooser (.answer a))) :
     Fine K (Files.grant f j a) := ⟨h.wait (k.at rfl id rfl (by nofun) (by nofun) (by nofun)), all_one ka, all_nil⟩
-/-- `Files.go` opens a dropped file through its grant. -/
+/-- `Files.go` opens a dropped file, or one from outside, through its grant. -/
 theorem p_go (s) {f : Part} (h : Held K f) (d) {n : Then} (kn : ThenOk K n) : Fine K (Files.go s f d n) := by
   cases n with
   | close =>
@@ -250,7 +256,7 @@ theorem p_go (s) {f : Part} (h : Held K f) (d) {n : Then} (kn : ThenOk K n) : Fi
   | openDocument =>
     show Fine K (choose s f { purpose := .openDocument, stage := .choosing, discard := d })
     refine p_choose s h ?_ _ none_all; exact jobOk_none rfl none_all (by nofun)
-  | dropped p i => refine p_readFile h ?_ kn; exact jobOk_none rfl none_all (by nofun)
+  | dropped p i | handed p i => refine p_readFile h ?_ kn; exact jobOk_none rfl none_all (by nofun)
 /-- `goOn` asks first or goes. -/
 theorem p_goOn {s : State} (h : Held K s.files) {n : Then} (kn : ThenOk K n) : Fine K (goOn s n) := by
   have r : Fine K (if s.edit.marks.dirty then Files.ask s.files { purpose := .save, stage := .asking, next := some n } (.unsaved n)
@@ -412,9 +418,9 @@ theorem p_wrote (s) {f : Part} (h : Held K f) {j : Job} (k : JobOk K j) (w : j.s
   · rename_i g hg
     have own : ∀ x ∈ g :: f.own.filter (·.path != g.path), K x ∧ x.writable = true :=
       all_cons ⟨k.target g hg, k.writing w g hg⟩ fun x hx => h.own x (List.mem_filter.1 hx).1
-    have h' : Held K { f with own := g :: f.own.filter (·.path != g.path) } := ⟨h.grant, h.opening, own, h.job, h.question⟩
+    have h' : Held K { f with own := g :: f.own.filter (·.path != g.path) } := ⟨h.grant, h.opening, own, h.job, h.question, h.handed⟩
     have r' : Held K { f.rest with own := g :: f.own.filter (·.path != g.path) } :=
-      ⟨h.grant, h.opening, own, none_all, none_all⟩
+      ⟨h.grant, h.opening, own, none_all, none_all, h.handed⟩
     dsimp only
     split
     · exact p_start h' (k.target g hg) k.next
@@ -484,6 +490,47 @@ theorem p_dropped {f : Part} (h : Held K f) {paths} (k : ∀ p ∈ candidates pa
   · rename_i p i e
     exact ⟨h.rest, all_nil, all_cons trivial (all_one (k p (choose_mem e)))⟩
 
+/-- `pickHanded` goes on with a file that has its grant. -/
+theorem p_pickHanded {f : Part} (h : Held K f) {paths} (k : ∀ p ∈ paths, K ⟨p, .handed⟩) (found) :
+    Fine K (pickHanded f paths found) := by
+  unfold pickHanded
+  dsimp only
+  split
+  · rename_i p e
+    have m : p ∈ paths := by
+      rcases Option.or_eq_some_iff.1 e with e | ⟨-, e⟩ <;> exact List.mem_of_mem_take (List.mem_of_find?_eq_some e)
+    repeat' split
+    all_goals first
+      | exact fine_say h.rest _
+      | exact ⟨h.rest, all_nil, all_cons trivial (all_one (k p m))⟩
+  · exact fine_say h.rest _
+
+/-- All files of one action are there: they have their grants. -/
+theorem p_handedOver {s : State} (h : Held K s.files) (n) : Fine K (handedOver s n) := by
+  unfold handedOver
+  dsimp only
+  split
+  · exact fine_same h
+  · split
+    · exact fine_same h
+    · rename_i first rest e
+      have k : ∀ p ∈ first :: rest, K ⟨p, .handed⟩ := fun p hp => h.handed p (List.mem_of_mem_take (e ▸ hp))
+      have g : Held K { s.files with handed := [] } := ⟨h.grant, h.opening, h.own, h.job, h.question, all_nil⟩
+      split
+      · exact fine_say g _
+      · split
+        · exact fine_say g _
+        · refine ⟨g.wait ⟨nofun, nofun, nofun, nofun, fun ps b e => ⟨fun c => ?_, fun _ p hp => ?_⟩, nofun⟩,
+            all_one fun p hp => ?_, all_nil⟩
+          · cases e
+            cases c
+          · cases e
+            exact h.handed p hp
+          · rcases List.mem_append.1 hp with hp | hp
+            · exact ⟨_, k p hp, rfl⟩
+            · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hp
+              exact ⟨x, h.grant x (Option.mem_toList.1 hx), rfl⟩
+
 /-- The files of a drop that are looked at. -/
 def dropped' (windows : Bool) (paths : List String) : List String :=
   match paths.filter (Paths.isAbsolute windows) with
@@ -502,9 +549,11 @@ theorem p_drop {f : Part} (h : Held K f) (paths granted windows) (k : ∀ p ∈ 
     · rename_i first rest e
       rw [e] at k
       dsimp only at k ⊢
-      refine ⟨h.wait ⟨nofun, nofun, nofun, nofun, fun ps e p hp => ?_, nofun⟩, all_append ?_ (all_one fun p hp => ?_), all_nil⟩
+      refine ⟨h.wait ⟨nofun, nofun, nofun, nofun, fun ps b e => ⟨fun _ p hp => ?_, fun c => ?_⟩, nofun⟩, all_append ?_ (all_one fun p hp => ?_), all_nil⟩
       · cases e
         exact k p (List.mem_eraseDups.2 (List.mem_cons_of_mem _ hp))
+      · cases e
+        cases c
       · intro c hc
         obtain ⟨p, -, rfl⟩ := List.mem_map.1 hc
         trivial
@@ -559,7 +608,8 @@ theorem p_fileDone {s : State} (h : Held K s.files) {r} (hr : Honest K (.files (
     dsimp only
     refine p_withJob h fun j w k => ?_
     split
-    · exact p_dropped h (k.looking _ ‹_›) _
+    · exact p_dropped h ((k.looking _ _ ‹_›).1 rfl) _
+    · exact p_pickHanded h ((k.looking _ _ ‹_›).2 rfl) _
     · refine p_probed s h k ?_ _
       split at w <;> simp_all
   | prepared r =>
@@ -759,10 +809,12 @@ theorem p_step (m) {s : State} (h : Held K s.files) (hm : Honest K (.files m)) :
     · split
       · rename_i j hj _
         exact fine_same ⟨h.grant, h.opening, h.own,
-          fun _ e => Option.some.inj e ▸ (h.job j hj).at rfl id rfl (by nofun) (by nofun) (by nofun), h.question⟩
+          fun _ e => Option.some.inj e ▸ (h.job j hj).at rfl id rfl (by nofun) (by nofun) (by nofun), h.question, h.handed⟩
       · exact fine_same h
     · exact fine_same h
-  | openedOutside p => exact ⟨h, all_nil, all_one trivial⟩
+  | openedOutside p =>
+    exact ⟨⟨h.grant, h.opening, h.own, h.job, h.question, all_append h.handed (all_one hm)⟩, all_one trivial, all_nil⟩
+  | handedOver n => exact p_handedOver h n
   | tick => exact p_tick h
 /-- **A message to the files area** keeps the invariant. -/
 theorem p_update (m) {s : State} (h : Held K s.files) (hm : Honest K (.files m)) : Fine K (Files.update m s) :=
@@ -785,7 +837,7 @@ theorem p_opened {f : Part} (h : Held K f) (n a) : Fine K (Files.opened f n a) :
     split
     · exact fine_same h
     · split
-      · refine ⟨⟨fun _ e => Option.some.inj e ▸ k.1, nofun, h.own, h.job, h.question⟩, all_nil,
+      · refine ⟨⟨fun _ e => Option.some.inj e ▸ k.1, nofun, h.own, h.job, h.question, h.handed⟩, all_nil,
           all_append (all_cons trivial fun m hm => ?_) fun m hm => ?_⟩
         · obtain ⟨t, -, rfl⟩ := List.mem_map.1 hm
           trivial
@@ -823,7 +875,8 @@ theorem p_key (k a) {s : State} (h : Held K s.files) : ∀ r, Files.key k a s = 
   clear hr
   refine p_watched ?_
   have part {f : Part} (g : f.grant = s.files.grant) (o : f.opening = s.files.opening) (w : f.own = s.files.own)
-    (j : f.job = s.files.job) (q : f.question = s.files.question) : Held K f := h.same g o w j q
+    (j : f.job = s.files.job) (q : f.question = s.files.question) (n : f.handed = s.files.handed) : Held K f :=
+    h.same g o w j q n
   unfold Files.pressed at hp
   split at hp
   · cases hp
@@ -837,7 +890,7 @@ theorem p_key (k a) {s : State} (h : Held K s.files) : ∀ r, Files.key k a s = 
     · split
       · exact fine_same h
       · exact p_answered h _
-    all_goals exact fine_same (part rfl rfl rfl rfl rfl)
+    all_goals exact fine_same (part rfl rfl rfl rfl rfl rfl)
   · cases hp
     have j := h.job _ ‹_›
     unfold chooserKeys
@@ -852,7 +905,7 @@ theorem p_key (k a) {s : State} (h : Held K s.files) : ∀ r, Files.key k a s = 
       | exact fine_same h
       | skip
     all_goals
-      refine ⟨part rfl rfl rfl rfl rfl, ?_, all_nil⟩
+      refine ⟨part rfl rfl rfl rfl rfl rfl, ?_, all_nil⟩
       dsimp only
       exact may_focus _ _
   · cases hp

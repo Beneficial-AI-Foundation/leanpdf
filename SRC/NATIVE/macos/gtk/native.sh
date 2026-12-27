@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The lean-gtk viewer for macOS in a real window (tasks 30.16a, 30.16b). Needs SRC/NATIVE/macos/gtk/build.sh, and a
+# The lean-gtk viewer for macOS in a real window (tasks 30.16a, 30.16b, 30.34). Needs SRC/NATIVE/macos/gtk/build.sh, and a
 # session with a window server: it opens windows and takes the focus. From anywhere:
 #
 #   SRC/NATIVE/macos/gtk/native.sh links             the bundle: libraries, oldest system, signature
@@ -9,8 +9,8 @@
 #                                                    events from outside, quit, exit code 0
 #   SRC/NATIVE/macos/gtk/native.sh open FILE [OUT]   the bundle through Launch Services, as the Finder starts it;
 #                                                    then a second file by `open -a` while it runs, and the bundle
-#                                                    started with the file: opening from outside is not built (row
-#                                                    30.34), so the program must go on and say so
+#                                                    started by `open -a` with the file. Each must open, and the app
+#                                                    that opens PDFs by double click must be the one from before
 #
 # OUT gets logs and pictures (default SRC/NATIVE/macos/gtk/build/native). Exit status 0 if the case passed.
 # Lines with "note:" are reported and decide nothing: macOS may refuse pictures of the screen and events.
@@ -115,72 +115,97 @@ app)
   ;;
 open)
   tool
-  before=" $(pgrep -x LeanPdfGtk | tr '\n' ' ')"
-  open -n "$app" --args "$file" || { echo "FAILED  Launch Services refuses the bundle" >&2; exit 1; }
-  pid=""
-  for _ in $(seq 1 100); do
-    for p in $(pgrep -x LeanPdfGtk); do
-      case "$before" in *" $p "*) ;; *) pid="$p" ;; esac
-    done
-    [ -z "$pid" ] || break
-    sleep 0.1
-  done
-  [ -n "$pid" ] || { echo "FAILED  no process within 10 s" >&2; exit 1; }
   status=0
+  # shows TEXT WHAT: the title of the window of $pid begins with TEXT within 20 s. If macOS tells no title, a picture has to do.
+  shows() {
+    local title="" told=""
+    for _ in $(seq 1 100); do
+      if title="$(window title "$pid" 2>/dev/null)"; then
+        told=1
+        case "$title" in "$1"*) echo "ok      $2: title \"$title\""; return ;; esac
+      fi
+      sleep 0.2
+    done
+    if [ -n "$told" ]; then echo "FAILED  $2: the title is \"$title\", not \"$1\"" >&2; status=1
+    else echo "note: $2: macOS does not tell the title; see the picture"; fi
+  }
+  # started BEFORE: sets pid to the process that is not in BEFORE; empty if there is none within 10 s.
+  started() {
+    local p
+    pid=""
+    for _ in $(seq 1 100); do
+      for p in $(pgrep -x LeanPdfGtk); do
+        case "$1" in *" $p "*) ;; *) pid="$p" ;; esac
+      done
+      [ -z "$pid" ] || return 0
+      sleep 0.1
+    done
+    return 1
+  }
+  running() { echo " $(pgrep -x LeanPdfGtk | tr '\n' ' ')"; }
+  ended() {
+    window quit "$pid" || status=1
+    if alive "$pid" 20; then echo "ok      ended"; else
+      echo "FAILED  still running 20 s after it was asked to quit" >&2
+      kill "$pid"
+      status=1
+    fi
+  }
+  first="$(basename "$file")"
+  second="$out/a second file.pdf"
+  cp "$file" "$second"
+  # The app that opens PDFs by double click must be the same before and after.
+  opener() {
+    swift -e 'import AppKit; import UniformTypeIdentifiers
+      print(NSWorkspace.shared.urlForApplication(toOpen: UTType.pdf)?.path ?? "none")' 2>/dev/null || echo unknown
+  }
+  usual="$(opener)"
+
+  before="$(running)"
+  open -n "$app" --args "$file" || { echo "FAILED  Launch Services refuses the bundle" >&2; exit 1; }
+  started "$before" || { echo "FAILED  no process within 10 s" >&2; exit 1; }
   if seen="$(window wait "$pid" 40)"; then
     echo "ok      window $seen"
-    sleep 2
+    shows "$first" "started with an argument"
     picture open "${seen%% *}"
-    second="$out/a second file.pdf"
-    cp "$file" "$second"
-    # Without document types in Info.plist Launch Services may refuse this, which decides nothing.
+    # A second file while it runs: it goes to this process, and opens in its window.
+    now="$(running)"
     if open -a "$app" "$second"; then
-      sleep 3
-      if kill -0 "$pid" 2>/dev/null; then echo "ok      still there after a second file from outside"
-      else echo "FAILED  ended by a second file from outside" >&2; status=1; fi
+      shows "a second file.pdf" "a second file by open -a while it runs"
+      kill -0 "$pid" 2>/dev/null || { echo "FAILED  ended by a second file from outside" >&2; status=1; }
+      [ "$(running)" = "$now" ] || echo "note: open -a has started another process"
       picture open-second "${seen%% *}"
-      # The first file stays. The status line says why; see open-second.png.
-      if title="$(window title "$pid")"; then
-        echo "note: title: $title"
-        case "$title" in *"a second file"*) echo "FAILED  it opened a file without a grant" >&2; status=1 ;; esac
-      fi
     else
-      echo "note: Launch Services does not give the second file to the bundle"
+      echo "FAILED  Launch Services does not give the second file to the bundle" >&2
+      status=1
     fi
   else
     echo "FAILED  no window within 40 s" >&2
     status=1
   fi
-  window quit "$pid" || status=1
-  if alive "$pid" 20; then echo "ok      ended"; else
-    echo "FAILED  still running 20 s after it was asked to quit" >&2
-    kill "$pid"
-    status=1
-  fi
-  # Started with a file from outside: an empty window that says so.
-  before=" $(pgrep -x LeanPdfGtk | tr '\n' ' ')"
-  if open -n -a "$app" "$file"; then
-    pid=""
-    for _ in $(seq 1 100); do
-      for p in $(pgrep -x LeanPdfGtk); do
-        case "$before" in *" $p "*) ;; *) pid="$p" ;; esac
-      done
-      [ -z "$pid" ] || break
-      sleep 0.1
-    done
-    if [ -n "$pid" ] && seen="$(window wait "$pid" 40)"; then
+  ended
+  # Started with a file from outside, without an argument.
+  before="$(running)"
+  if open -a "$app" "$file"; then
+    if started "$before" && seen="$(window wait "$pid" 40)"; then
       echo "ok      window $seen, started with a file from outside"
-      sleep 2
+      shows "$first" "started by open -a with a file"
       picture open-start "${seen%% *}"
-      window quit "$pid" || status=1
-      alive "$pid" 20 && echo "ok      ended" || { echo "FAILED  still running" >&2; kill "$pid"; status=1; }
+      ended
     else
       echo "FAILED  no window when started with a file from outside" >&2
       status=1
     fi
   else
-    echo "note: Launch Services does not start the bundle with a file"
+    echo "FAILED  Launch Services does not start the bundle with a file" >&2
+    status=1
   fi
+  after="$(opener)"
+  echo "note: PDFs are opened by $after"
+  case "$usual" in
+    *LeanPdfGtk.app*) echo "note: it was this app before the test already" ;;
+    *) case "$after" in *LeanPdfGtk.app*) echo "FAILED  the app has become the one that opens PDFs" >&2; status=1 ;; esac ;;
+  esac
   exit "$status"
   ;;
 *)

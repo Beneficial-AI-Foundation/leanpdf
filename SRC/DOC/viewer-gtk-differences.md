@@ -40,7 +40,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Drop a file on the window: rules, refusals, "N other files ignored" | yes | yes | built on Linux; the refusals have the words of `App/Drop.lean`. Differently: a drag with time stamp 0 is refused by lean-gtk; "N other files ignored" is said once, not beside every later status; built for macOS (30.16b) and Windows (30.17b) | 30.14b, 30.31, G4d | `gui.open.drop` |
 | A drag that would open nothing is refused while over the window | no | yes | will lack; the status line says why after the drop | N9 | `gui.open.drop` |
 | Files on a Windows network path | yes (no rule against it in the toolkit; not tested) | not applicable | lacks in dialog and drop, unless the share has a drive letter. The dialog's choice of such a file opens the chooser in the window, which shows shares; after such a drop nothing is said. On the command line it works as a path with a drive (30.17b, checked with made-up paths) | 30.17, G1c | `gui.open.drop` |
-| Open from the file manager | Linux: desktop file; Windows: Open With starts the program with the path | Finder, Dock icon, `open -a`, also while running | Linux: built (30.22), the bundle's installer adds a menu entry of its own; it names no file type, so the preview is not proposed for PDFs. Windows: by the program's icon only (§1.18). macOS: not built, the program says so and nothing is read (§1.17) | 30.22, 30.34, G4e | `gui.os.open-document` |
+| Open from the file manager | Linux: desktop file; Windows: Open With starts the program with the path | Finder, Dock icon, `open -a`, also while running | Linux: built (30.22), the bundle's installer adds a menu entry of its own; it names no file type, so the preview is not proposed for PDFs. Windows: by the program's icon only (§1.18). macOS: built (30.34, §1.17), also while running; in the menu Open With and not the default app | 30.22, 30.34, G4e | `gui.os.open-document` |
 | Recent documents | no | system list (Dock menu) | will lack | **gap 7** | — |
 | Close the document, `Cmd.close` | Ctrl+W; the window stays, empty | ⌘W closes the window | built on Linux: asks about unsaved marks; on macOS as in Tk, since the window is the only one | 30.14a | `gui.window.close` |
 | Quit, `Cmd.quit` | Ctrl+Q, close button | ⌘Q, Dock, application menu | built on Linux: asks about unsaved marks; also while a file is read that never ends (a pipe, a network folder), where the Tk window stands still; built for macOS (30.16b): in the application menu, with the same question | 30.14a, 30.35, 30.42, G4g | `gui.window.close` |
@@ -313,7 +313,7 @@ held since a press on it, also outside of it. For the time between clicks we sta
 
 With the plan as it stands and none of the open requirements met:
 
-1. **macOS: opening a PDF from Finder or the Dock** (G4e). Dropping one on the window is built since 30.16b.
+1. macOS: opening a PDF from Finder or the Dock (G4e) is built since 30.34, dropping one on the window since 30.16b.
 2. Pinch zoom on macOS is built since 30.16b. Everywhere, zoom about the pointer with the wheel (N1).
 3. **Typing and reading Chinese, Japanese, Korean, Arabic or Indic scripts** in notes, titles and file names (G4f, G7, gap 3).
    For the people concerned this comes first.
@@ -343,7 +343,7 @@ With the plan as it stands and none of the open requirements met:
 | Saving an attachment | with the chooser in the window, because the panel cannot be given its name | N4 |
 | Started without a file | an empty window that says how to open one: a panel needs an action of the user | — |
 | Files dropped on the window | built, with the rules and texts of Linux. The names and the grants come from the shim's record of the drop | — |
-| Files opened from the Finder, the Dock or by `open -a` | not built: the status line says so and nothing is read. `Info.plist` names no document types. A published statement does not name this way of choosing a file, and its wording is to be decided first | 30.34 |
+| Files opened from the Finder, the Dock or by `open -a` | built, at the start and while the viewer runs; the grant comes from the event of the system and is for reading only. As `LeanPdf.app`: of several files the first PDF opens, or else the first that is no folder; unsaved marks are asked about first; `LSHandlerRank` Alternate. Differently: a file that comes while a question, a panel or a chooser is open or a file is being read is refused in the status line, as a drop is, where `LeanPdf.app` opens it after its sheet; a window in the Dock is not brought back by us. lean-gtk takes no address that is not a `file:` URL, and no name with a line break, a control or a bidirectional character; it then refuses all files of that action, and the user is told nothing | 30.34 |
 | Full screen | built: View, ⌃⌘F, the green button, Escape, `/PageMode /FullScreen` | — |
 | Shapes of the pointer | built, as on Linux | — |
 | Pinch to zoom | built: about the pointer, 25 % to 800 %, in steps of 1 % | — |

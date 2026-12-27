@@ -45,6 +45,7 @@ private theorem honest {granted sys m} (h : HonestAnswer granted sys m) (d : ∀
   · exact ⟨h.1 _ List.mem_cons_self, h.2 _ _ (.inr rfl)⟩
   · exact ⟨h.1 _ List.mem_cons_self, h.2 _ _ (.inl rfl)⟩
   · exact h.1 _ List.mem_cons_self
+  · exact h.1 _ List.mem_cons_self
   · exact (d _ rfl).elim
   · trivial
 
@@ -65,8 +66,9 @@ private theorem of_honest {granted m} (h : Honest (In granted) m) (sys) : Honest
     rcases e with e | e <;> cases e
     exact h.2
   · exact ⟨fun g hg => List.mem_singleton.1 hg ▸ h, fun _ _ e => e.elim nofun nofun⟩
+  · exact ⟨fun g hg => List.mem_singleton.1 hg ▸ h, fun _ _ e => e.elim nofun nofun⟩
   · exact h.elim
-  · rename_i h1 h2 h3 h4 h5 h6 h7
+  · rename_i h1 h2 h3 h4 h5 h6 h7 h8
     refine ⟨fun g hg => ?_, fun a g e => ?_⟩
     · unfold permissionsIn at hg
       split at hg <;> first
@@ -78,6 +80,7 @@ private theorem of_honest {granted m} (h : Honest (In granted) m) (sys) : Honest
         | exact (h5 _ _ rfl).elim
         | exact (h6 _ _ _ rfl).elim
         | exact (h7 _ rfl).elim
+        | exact (h8 _ rfl).elim
     · rcases e with rfl | rfl
       · exact (h5 _ _ rfl).elim
       · exact (h4 _ _ rfl).elim

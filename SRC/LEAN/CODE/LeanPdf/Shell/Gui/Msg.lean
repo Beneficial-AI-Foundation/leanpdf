@@ -134,7 +134,7 @@ def Msg.whileBusy : Msg → WhileBusy
   | .overlay (.searchOver _) | .overlay .linkTick => .handle
   | .overlay _ | .edit _ => .refuse
   | .files (.done _) | .files (.chooserDone _) | .files .tick | .files (.panel ..) | .files .noPanel
-  | .files (.panelLate _) => .handle
+  | .files (.panelLate _) | .files (.openedOutside _) | .files (.handedOver _) => .handle
   | .files _ => .refuse
   | .pointer p _ => match p.action with
     | .down _ => .refuse

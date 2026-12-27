@@ -24,6 +24,7 @@ theorem Honest.mono {L : Grant → Prop} (h : ∀ g, K g → L g) {m : Gui.Msg} 
   · exact ⟨h _ k.1, k.2⟩
   · exact ⟨h _ k.1, k.2⟩
   · exact h _ k
+  · exact h _ k
   · exact k.elim
   · unfold Honest
     split <;> first | trivial | simp_all
@@ -459,8 +460,8 @@ theorem dropped_mem {w paths p} (h : p ∈ dropped' w paths) : p ∈ paths := by
 
 /-- Without anything of a file. -/
 theorem held_empty {f : Files.Part} (a : f.grant = none) (b : f.opening = none) (c : f.own = []) (d : f.job = none)
-    (e : f.question = none) : Held K f :=
-  ⟨a ▸ none_all, b ▸ none_all, c ▸ all_nil, d ▸ none_all, e ▸ none_all⟩
+    (e : f.question = none) (h : f.handed = []) : Held K f :=
+  ⟨a ▸ none_all, b ▸ none_all, c ▸ all_nil, d ▸ none_all, e ▸ none_all, h ▸ all_nil⟩
 
 /-- **The start of the program.** -/
 theorem t_begin (opts) (first : Files.First) (h : ∀ o, first = .file o → K o.grant ∧ ∀ n, o.after.next = some n → ThenOk K n) :
@@ -471,19 +472,19 @@ theorem t_begin (opts) (first : Files.First) (h : ∀ o, first = .file o → K o
     refine ⟨?_, fun c hc => may_ok ((w_watch _ (r := ⟨_, Work.await _ _, []⟩) ⟨await_ok _ _, .nil⟩).cmds c hc)⟩
     dsimp only
     rw [drawStills_part]
-    exact ⟨none_all, fun _ e => Option.some.inj e ▸ h o rfl, all_nil, none_all, none_all⟩
+    exact ⟨none_all, fun _ e => Option.some.inj e ▸ h o rfl, all_nil, none_all, none_all, all_nil⟩
   | failed why =>
     refine ⟨?_, all_nil⟩
     dsimp only
     rw [drawStills_part]
-    exact held_empty rfl rfl rfl rfl rfl
+    exact held_empty rfl rfl rfl rfl rfl rfl
   | none =>
     dsimp only
     split
     · refine ⟨?_, all_nil⟩
       dsimp only
       rw [drawStills_part]
-      exact held_empty rfl rfl rfl rfl rfl
-    · exact t_update _ (held_empty rfl rfl rfl rfl rfl) trivial
+      exact held_empty rfl rfl rfl rfl rfl rfl
+    · exact t_update _ (held_empty rfl rfl rfl rfl rfl rfl) trivial
 
 end LeanPdf.Shell.Gui.Proof.Policy

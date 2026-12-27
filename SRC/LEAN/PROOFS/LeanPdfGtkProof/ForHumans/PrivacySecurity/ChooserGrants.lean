@@ -241,8 +241,11 @@ private theorem gives {e : LeanPdf.Shell.Effect.Event} {g : Grant}
           exact ⟨‹_›, Option.mem_toList.1 hp, rfl⟩
         · exact (List.not_mem_nil hg).elim
       case macFiles =>
-        obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hg
-        exact ⟨hp, rfl⟩
+        rcases List.mem_append.1 hg with hg | hg
+        · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hg
+          exact .inl ⟨hp, rfl⟩
+        · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hg
+          exact .inr ⟨hp, rfl⟩
       case winChosen =>
         cases r with
         | none => exact (List.not_mem_nil hg).elim
