@@ -49,9 +49,11 @@ def State.layers (s : State) : Canvas.Layer := fun p frame =>
 def State.canvasView (s : State) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩) : LeanGtk.View Msg :=
   Canvas.view s.canvas s.layers minimum
 
-/-- The canvas of the whole window: files can be dropped on it. A drop names files; nothing is read yet. -/
+/-- The canvas of the whole window: files can be dropped on it (`Options.takesDrops`). A drop names files; nothing is read yet. -/
 def State.pagesView (s : State) (size : Size) : LeanGtk.View Msg :=
-  (s.canvasView size).onDropFiles fun files => .files (.dropped (files.toList.map (·.file)))
+  if s.opts.takesDrops then
+    (s.canvasView size).onDropFiles fun files => .files (.dropped (files.toList.map (·.file)))
+  else s.canvasView size
 
 /-- **The content of the window.** With its bars the window always has the same frame, a stack of depth over
 a stack of rows, so that a dialog that opens gives no node another identity (`Look.fieldId` counts on it).

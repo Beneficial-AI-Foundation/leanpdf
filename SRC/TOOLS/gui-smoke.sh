@@ -29,7 +29,7 @@ all_cases=(
   "gui.open.stall|viewer-gtk with a worker that never answers: the window is alive and quits"
   "gui.window.title|title and class as the window system has them"
   "gui.window.close|unsaved marks: the window manager, Ctrl+W and Ctrl+Q ask; Return is Cancel; Don't Save ends"
-  "gui.open.drop|another program drags files over the window: what is taken, and that nothing is lost"
+  "gui.open.drop|no window takes dropped files yet; a mark that is not saved stays"
   "gui.window.fullscreen|a document asks for full screen: the strip of the toolkit, the page, Escape"
   "gui.view.wheel|the wheel scrolls, Control and the wheel zoom"
   "gui.view.deep|800 %: tiles, a sharp edge, scrolling there"
@@ -456,16 +456,11 @@ case_gui_open_drop() {
   local source="$repo/SRC/TOOLS/xdnd-source.py" said
   unsaved || return
   printf 'file://%s\r\n' "$dir/words.pdf" > "$dir/list"
-  : > "$dir/none"
-  said="$(python3 -I "$source" text "$dir/none" 1000 2>&1 | tr '\n' ' ')"
-  case "$said" in *"status 0"*) ;; *) fail "text is taken: $said" ;; esac
-  said="$(python3 -I "$source" uris "$dir/list" 1000 2>&1 | tr '\n' ' ')"; settle; picture dropped
-  case "$said" in *"status 1"*"finished 1"*) ;; *) fail "a list of files is not taken: $said" ;; esac
-  python3 -I "$source" gone "$dir/list" 1000 > /dev/null 2>&1; settle
-  kill -0 "$viewer" 2> /dev/null || { fail "a source that is gone ends the viewer"; return; }
-  # The status line says what became of it; the document and its mark stay.
-  [ "$(py differ "$dir/lit.xwd" "$dir/dropped.xwd" 0 874 1200 900)" -gt 40 ] || fail "nothing is said about the drop"
-  [ "$(py differ "$dir/lit.xwd" "$dir/dropped.xwd" 0 70 1200 860)" -lt 40 ] || fail "the page is not as before"
+  # Until 30.14b no window says that it takes files (`Options.takesDrops`), so no source sends it anything.
+  # 30.14b brings back the cases text, uris and gone; gone ended the viewer (gap 13, lean-gtk).
+  said="$(timeout 10 python3 -I "$source" uris "$dir/list" 1000 2>&1 | tr '\n' ' ')"; settle
+  [ "$said" = "0 windows with XdndAware " ] || fail "a window takes files: $said"
+  kill -0 "$viewer" 2> /dev/null || { fail "the viewer has ended"; return; }
   until_title "\* words.pdf - page 1/2 - LeanPDF"
   keys ctrl+z; until_title "words.pdf - page 1/2 - LeanPDF"; quit shipped
 }

@@ -73,6 +73,9 @@ structure Options where
   /-- The window has its bars, menus and panels. Without them the canvas is its only content, for tests
   and measurements of the canvas alone. -/
   bars : Bool := true
+  /-- Files can be dropped on the window. The program that ships says no until 30.14b: a drop can open nothing
+  yet, and under X11 a source that goes away before the answer ends the viewer (gap 13). -/
+  takesDrops : Bool := true
   /-- The toolkit's fonts, to draw the texts of the bars once and for all (`Chrome/Still.lean`). Without
   them, as in tests, these texts are in the window but nothing is drawn. -/
   fonts : Option (LeanGtk.LayoutFonts .default) := none

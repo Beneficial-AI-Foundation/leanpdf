@@ -33,7 +33,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Only PDF files offered in the dialog | yes, with "All files" | yes | Linux: the program is ready, the operation waits for 30.7b; also "All files"; macOS and Windows will lack until G4i | 30.14b, 30.37, G4i | `gui.chooser.grant` |
 | Dialog starts in a sensible folder | Save and Import: that of the opened file | Save: that of the opened file; else the system's choice | Linux: the program is ready, the operation waits for 30.7b; that of the opened file, else home; macOS and Windows will lack | 30.14b, N4 | `gui.chooser.grant` |
 | The app asks for a file when started without one | yes | yes | the program is ready, the operation waits for 30.7b; until then the window opens empty and says so. The in-window chooser may start before any file is open only if `HOME` is set | 30.14b | `gui.start.cli` |
-| Drop a file on the window: rules, refusals, "N other files ignored" | yes | yes | Linux and Windows: the program is ready, the operation waits for 30.7b; refusals by name are built on Linux (a file that is no PDF), with the words of `App/Drop.lean`. Differently: a drag with time stamp 0 is refused by lean-gtk; "N other files ignored" is said once, not beside every later status; macOS will lack until G4d | 30.14b, 30.31, G4d | `gui.open.drop` |
+| Drop a file on the window: rules, refusals, "N other files ignored" | yes | yes | Linux and Windows: the program is ready, the operation waits for 30.7b; the refusals have the words of `App/Drop.lean`. **The window takes no drop until 30.14b** (`Options.takesDrops`), because a source that goes away ends the viewer (gap 13). Differently: a drag with time stamp 0 is refused by lean-gtk; "N other files ignored" is said once, not beside every later status; macOS will lack until G4d | 30.14b, 30.31, G4d | `gui.open.drop` |
 | A drag that would open nothing is refused while over the window | no | yes | will lack; the status line says why after the drop | N9 | `gui.open.drop` |
 | Files on a Windows network path | yes (no rule against it in the toolkit; not tested) | not applicable | will lack in dialog and drop, unless the share has a drive letter | 30.17, G1c | `gui.open.drop` |
 | Open from the file manager | Linux: desktop file; Windows: Open With starts the program with the path | Finder, Dock icon, `open -a`, also while running | Linux and Windows planned; macOS will lack until G4e | 30.22, 30.34, G4e | `gui.os.open-document` |
@@ -223,8 +223,8 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 **How far the file cases go (30.14a).** `gui.save.*`, `gui.xfdf.roundtrip`, `gui.chooser.grant`, `gui.open.drop` and
 `gui.side.attach/save` run the program, some with the real worker, against files that the test makes up
 (`Gui/Test/Disk.lean`). They show what the window does with the answers of the host, not that a file is written:
-`Exec/Files.lean` refuses every operation until 30.14b. On a display `gui.window.close` and `gui.open.drop` show the
-program as it is.
+`Exec/Files.lean` refuses every operation until 30.14b. On a display `gui.window.close` shows the
+program as it is, and `gui.open.drop` that no window takes a file.
 
 ### 1.12 Document open settings
 
@@ -291,6 +291,7 @@ Found by comparing the tables above with the text of rows 30.10–30.18 and 30.2
 | gap 10 | The accent colour. lean-gtk reports dark, contrast, motion and text size, not the accent | macOS | a listed difference |
 | gap 11 | Closed by 30.14a: command line help, exit codes, the two `LEANPDF_VIEWER_*` variables | Tk | — |
 | gap 12 | The clipboard in text fields: the find bar, the page field, notes, added texts (found by 30.15a) | both | a requirement: `TextField.copy`, `cut` and `paste` work on a `TextInput`, but a live `editable` keeps its own |
+| gap 13 | **Another program that goes away ends the viewer** (X11): it asks for the copied text, or drops a file, and closes its display before the answer. lean-gtk closes the client on every X error, `BadWindow` too (`Backend/X11/SelectionWire.lean`, module text). Marks that are not saved are lost | Linux | a requirement (N15); drops are off until 30.14b, the clipboard has no way round |
 
 ### 1.15 One need for lean-gtk that N1–N9 do not name
 
