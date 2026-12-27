@@ -2,6 +2,7 @@ import LeanPdf.Shell.Gui.Base
 import LeanPdf.Shell.Gui.Overlay.State
 import LeanPdf.Shell.App.Note
 import LeanPdf.Shell.App.Bubble
+import Std.Data.TreeMap
 
 /-!
 # Marks: their part of the state and their messages (tasks 30.10b, 30.12)
@@ -108,13 +109,19 @@ structure Sprite where
   /-- Without an image: what is drawn. -/
   live : Int → Int → LeanGtk.DisplayList := fun _ _ => .container []
 
+/-- **A stroke on the screen while it is drawn**, in square tiles on the page's picture: with each point only the
+tiles that it touches are painted, so a long stroke costs no more than a short one. -/
+structure Trail where
+  /-- The tiles by column and row. -/
+  tiles : Std.TreeMap (Int × Int) LeanGtk.Image (fun a b => compareLex (compareOn Prod.fst) (compareOn Prod.snd) a b) := {}
+
 /-- What a drag that began on the pages or on a pop-over does. -/
 inductive Drag where
-  /-- It draws a stroke. -/
-  | stroke (page : Nat) (points : Array Raster.Geom.Pt)
+  /-- It draws a stroke. `trail`: what is seen of it. -/
+  | stroke (page : Nat) (points : Array Raster.Geom.Pt) (trail : Trail)
   /-- It moves a mark: the point of the press and the last point. `far`: the pointer has left the place of
   the press, so it is no click any more. `look`: what follows the pointer. -/
-  | move (id : Nat) (start last : Raster.Geom.Pt) (far : Bool) (look : Thunk (Option Sprite))
+  | move (id : Nat) (start last : Raster.Geom.Pt) (far : Bool) (look : Thunk (List Sprite))
   /-- It moves the thickness slider of the Highlight tool. -/
   | thickness
   /-- It moves a slider of the Add text or Draw pop-over. -/
@@ -136,6 +143,18 @@ structure Tint where
   /-- The pieces, device pixels from its corner. Computed when they are first drawn. -/
   pieces : Thunk (Array (LeanGtk.IRect × LeanGtk.Image))
 
+/-- A stroke of a drawing with its pen. -/
+structure Stroke where
+  /-- Its points. -/
+  points : List Raster.Geom.Pt
+  /-- The width, points of the page. -/
+  width : Nat
+  /-- The opacity in percent. -/
+  opacity : Nat
+  /-- The colour. -/
+  rgb : Marks.Rgb
+  deriving DecidableEq
+
 /-- **What the viewer draws of the marks of a page**, kept from frame to frame (`Edit/Sheet.lean`). -/
 structure Sheet where
   /-- The page. -/
@@ -144,12 +163,18 @@ structure Sheet where
   stand : Rat × Doc.Rotation
   /-- The marks of the page. -/
   marks : List Marks.Mark
+  /-- Those of them that are in the file. -/
+  saved : List Nat
+  /-- The mark that is not drawn, because it is dragged or its text is typed. -/
+  aside : Option Nat
   /-- The boxes of the icons of its notes. -/
   icons : Thunk Marks.Icons
   /-- The rectangles of the highlights that are not in the file. -/
   bands : Thunk (Array (Overlay.Quad × Marks.Rgb))
   /-- Everything else that the viewer draws: icons, texts, drawings, dashed lines. -/
   sprites : Thunk (Array Sprite)
+  /-- The strokes of the drawings with their images: the next sheet of the page takes them over. -/
+  strokes : Thunk (List (Stroke × Sprite))
   /-- The highlights on the pictures that are there. -/
   tints : List Tint := []
 

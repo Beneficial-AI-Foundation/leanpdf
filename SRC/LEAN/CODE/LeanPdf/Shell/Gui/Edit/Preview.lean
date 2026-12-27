@@ -1,5 +1,5 @@
 import LeanPdf.Shell.Gui.Edit.Words
-import LeanPdf.Shell.Gui.Model
+import LeanPdf.Shell.Gui.Chrome.Words
 import LeanPdf.Api
 
 /-!
@@ -24,6 +24,12 @@ def previewWants (s : State) : List Want := s.work.pending.filterMap fun p => ma
   | .preview .. => some p.want
   | _ => none
 
+/-- The pages are drawn from something else now. The generation changes with it, and the status line would drop
+what it says (`Chrome.stand`), such as "note deleted"; so it is said again. -/
+def drawnAnew (s : State) : List Gui.Msg :=
+  let c := s.chrome
+  .notice .preview :: if c.statusFor == Chrome.stand s && !c.status.isEmpty then [.chrome (.status c.status)] else []
+
 /-- **Asks for the preview that the marks need**, unless it is shown or asked for already; a request for an older
 one is dropped. Without edited saved marks the pages are drawn from the document again. -/
 def seekPreview (s : State) (e : Part) : Step Part :=
@@ -32,7 +38,7 @@ def seekPreview (s : State) (e : Part) : Step Part :=
   if need.none then
     let e' := { e with asked := none, shown := {}, preview := none }
     if e.preview.isNone then { part := e', send := drops }
-    else { part := e', send := drops ++ [.work (.document .preview none), .notice .preview] }
+    else { part := e', send := drops ++ .work (.document .preview none) :: drawnAnew s }
   else if e.asked.any (·.same need) || e.asked.isNone && e.preview.isSome && e.shown.same need then .same e
   else
     { part := { e with asked := some need }
@@ -52,7 +58,7 @@ def takePreview (s : State) (e : Part) (gen : Nat) (a : Answer) : Step Part :=
       | .ok none =>
         if e.preview.isNone then .same e
         else { part := { e with preview := none, shown := {} }
-               send := [.work (.document .preview none), .notice .preview] }
+               send := .work (.document .preview none) :: drawnAnew s }
       | .ok (some update) =>
         -- The worker takes no larger document.
         if doc.bytes.size + update.size > ({} : Limits).maxInputBytes then
@@ -61,7 +67,7 @@ def takePreview (s : State) (e : Part) (gen : Nat) (a : Answer) : Step Part :=
           let bytes := doc.bytes ++ update
           let serial := e.previews + 1
           { part := { e with previews := serial, preview := some { serial, bytes }, shown := need }
-            send := [.work (.document .preview (some (serial, bytes))), .notice .preview] }
+            send := .work (.document .preview (some (serial, bytes))) :: drawnAnew s }
   | _, _ => .same e
 
 end LeanPdf.Shell.Gui.Edit

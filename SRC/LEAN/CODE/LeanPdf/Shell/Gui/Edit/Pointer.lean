@@ -15,26 +15,18 @@ namespace LeanPdf.Shell.Gui.Edit
 open LeanPdf LeanPdf.Core LeanPdf.Shell.App
 open Raster.Geom (Pt)
 
-/-- The sheet of page `p` anew: its marks are the same, but one of them is dragged or not dragged any more. -/
-def renew (s : State) (e : Part) (p : Nat) : Part :=
-  match e.sheets.find? (·.page == p) with
-  | none => e
-  | some old =>
-    let t := { sheetOf s e e.marks.markFacts p old.marks with icons := old.icons, bands := old.bands, tints := old.tints }
-    { e with sheets := e.sheets.map fun u => if u.page == p then t else u }
-
 /-- What follows the pointer when mark `m` is dragged. -/
-def lookOf (s : State) (e : Part) (m : Marks.Mark) : Thunk (Option Sprite) :=
+def lookOf (s : State) (e : Part) (m : Marks.Mark) : Thunk (List Sprite) :=
   let g := groundOf s m.page
   let icon := if m.isNote then (iconsOn s e m.page).get? m.id else none
   let fonts := s.opts.fonts
   let k := hairline s
   .mk fun _ =>
-    if m.isNote then icon.map fun b =>
+    if m.isNote then icon.toList.map fun b =>
       let r := g.rect b
       let side := max 1 ((b.urx - b.llx) * g.zoom + 1 / 2).floor.toNat
       { rect := ⟨r.x0 - 1, r.y0 - 1, r.x0 + side + 1, r.y0 + side + 1⟩, image := some (noteIcon g.turn k side m.color) }
-    else bodyOf g fonts k m
+    else bodyOf g fonts k [] m
 
 /-- The mark at a point: an icon, text or drawing before a highlight, the last one made first. Hidden highlights
 are not hit. -/
@@ -52,6 +44,10 @@ def dragSlop (m : Marks.Mark) : Rat := if m.isNote then 4 else 2
 /-- How far `a` is from `b` on the screen: device pixels along x and y together. -/
 def apart (z : Rat) (a b : Pt) : Rat := z * ((if a.x ≤ b.x then b.x - a.x else a.x - b.x) + (if a.y ≤ b.y then b.y - a.y else a.y - b.y))
 
+/-- The trail of a stroke with a line of the pen from `a` to `b`. -/
+def drawn (s : State) (e : Part) (p : Nat) (t : Trail) (a b : Pt) : Trail :=
+  t.line (groundOf s p) (hairline s) e.ui.inkThick e.ui.inkOpacity e.ui.inkColor a b
+
 /-- **A press on the pages.** `none`: it is one for the text. -/
 def press (s : State) (e : Part) (p : Pointer) : Option (Step Part) :=
   match Overlay.pointAt s p.onCanvas with
@@ -61,7 +57,8 @@ def press (s : State) (e : Part) (p : Pointer) : Option (Step Part) :=
     -- With a box open the press only ends the typing.
     if e.box.isSome then some (commitBox s { e with ui, drag := some .done })
     else if e.ui.editor == .draw then
-      some { part := { e with ui, selected := none, drag := some (.stroke at'.page #[at'.pt]) }, send := unselect }
+      some { part := { e with ui, selected := none, drag := some (.stroke at'.page #[at'.pt] (drawn s e at'.page {} at'.pt at'.pt)) }
+             send := unselect }
     else
       match markAt s e at' with
       | none => none
@@ -75,7 +72,7 @@ def press (s : State) (e : Part) (p : Pointer) : Option (Step Part) :=
               match m.kind with
               | .freeText text pos size rgb =>
                 let e := { e with drag := some .done, box := some { id := some m.id, corner := ⟨m.page, pos⟩, size, rgb, text } }
-                { part := renew s e m.page, cmds := [.focus boxFieldId] }
+                { part := e, cmds := [.focus boxFieldId] }
               | _ => .same e
             else if icon && 2 ≤ p.clicks then
               andThen (openNote s { e with drag := some .done } m.id) (noteStep s · .doubleClick)
@@ -85,11 +82,11 @@ def press (s : State) (e : Part) (p : Pointer) : Option (Step Part) :=
 /-- The pointer moved while something is dragged on the pages. -/
 def move (s : State) (e : Part) (p : Pointer) : Step Part :=
   match e.drag with
-  | some (.stroke page points) =>
+  | some (.stroke page points trail) =>
     match pointOn s page p.onCanvas, points.back? with
     | some pt, some last =>
       if apart (zoomOf s page) last pt < 1 then .same e
-      else .same { e with drag := some (.stroke page (points.push pt)) }
+      else .same { e with drag := some (.stroke page (points.push pt) (drawn s e page trail last pt)) }
     | _, _ => .same e
   | some (.move id start last far look) =>
     match e.marks.find? id with
@@ -100,7 +97,7 @@ def move (s : State) (e : Part) (p : Pointer) : Step Part :=
         if far then .same { e with drag := some (.move id start pt true look) }
         else if apart (zoomOf s m.page) start pt < dragSlop m then .same { e with drag := some (.move id start last false look) }
         else
-          let e := renew s { e with drag := some (.move id start pt true look) } m.page
+          let e := { e with drag := some (.move id start pt true look) }
           if m.isNote then .say e "moving the note (release to drop it)" else .same e
   | _ => .same e
 
@@ -131,10 +128,9 @@ def endMove (s : State) (e : Part) (id : Nat) (start last : Pt) (far : Bool) (cl
       let (dx, dy) := (last.x - start.x, last.y - start.y)
       let marks := if m.isNote then e.marks.moveNote (pageBox s m.page) id dx dy else e.marks.translate id dx dy
       match refused s e marks with
-      | some why => .say (renew s e m.page) s!"mark not moved: {why}"
+      | some why => .say e s!"mark not moved: {why}"
       | none =>
-        -- Even if it ends where it began, the sheet must show it again.
-        let r := put (renew s e m.page) marks
+        let r := put e marks
         telling r (match marks.find? id with
           | some after => if m.isNote then noteMovedText marks m after else s!"{markName m} moved"
           | none => "")
@@ -170,15 +166,15 @@ def pick (s : State) (e : Part) (p : Pointer) : Step Part :=
   | none => .same { e with selected := none }
 
 /-- **The pointer.** `none`: the overlay's. -/
-def pointer' (p : Pointer) (s : State) : Option (Step Part) :=
+def pointed (p : Pointer) (s : State) : Option (Step Part) :=
   let e := s.edit
   match p.action, e.drag with
   | .down 1, _ => if s.canvas.held == some .pages then press s e p else none
   | .down 3, _ => if s.pages.isEmpty then none else some (pick s e p)
   | .move, some (.stroke ..) | .move, some (.move ..) => some (move s e p)
   | .move, some _ => some (.same e)
-  | .up 1, some (.stroke page points) => some (endStroke s (move s e p).part page
-      (match (move s e p).part.drag with | some (.stroke _ q) => q | _ => points))
+  | .up 1, some (.stroke page points _) => some (endStroke s (move s e p).part page
+      (match (move s e p).part.drag with | some (.stroke _ q _) => q | _ => points))
   | .up 1, some (.move id ..) =>
     let e := (move s e p).part
     match e.drag with

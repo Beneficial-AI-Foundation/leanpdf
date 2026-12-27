@@ -150,12 +150,50 @@ def strokePath (g : Ground) (x y : Int) (points : List Pt) : Path :=
 def pen (g : Ground) (k : Rat) (width : Nat) : LeanGtk.StrokeStyle :=
   { width := max k (width * g.zoom), cap := .round, join := .round }
 
-/-- A drawing: its strokes. -/
-def ink (g : Ground) (k : Rat) (strokes : List (List Pt)) (width opacity : Nat) (rgb : Marks.Rgb) : Option Sprite :=
-  let box := (Write.Annots.inkBox (strokes.map (·.map Marks.ptPair)) width).map Marks.boxOfRect
+/-- What is drawn of a stroke. -/
+def Stroke.sprite (g : Ground) (k : Rat) (t : Stroke) : Option Sprite :=
+  let box := (Write.Annots.inkBox [t.points.map Marks.ptPair] t.width).map Marks.boxOfRect
   box.map fun b => spriteOf (grown (2 + k.ceil) (g.rect b)) fun x y =>
-    .container (strokes.map fun points =>
-      .stroke (strokePath g x y points) (pen g k width) (.solid (colourOf rgb opacity)))
+    .stroke (strokePath g x y t.points) (pen g k t.width) (.solid (colourOf t.rgb t.opacity))
+
+/-- The strokes of a drawing. -/
+def strokesOf (m : Marks.Mark) : List Stroke :=
+  match m.kind with
+  | .ink strokes width opacity rgb => strokes.map ({ points := ·, width, opacity, rgb })
+  | _ => []
+
+/-- The side of a tile of a trail, device pixels. -/
+def trailSide : Nat := 64
+
+/-- Two images of tiles in one colour as one: where both have the colour the stronger one counts, so that a
+stroke that crosses itself, or whose parts overlap, is as strong there as elsewhere. -/
+def joined (a b : Image) : Image :=
+  let rec go (n i : Nat) (out : ByteArray) : ByteArray :=
+    match n with
+    | 0 => out
+    | n + 1 => go n (i + 1) (out.push (max ((a.bytes[i]?).getD 0) ((b.bytes[i]?).getD 0)))
+  let bytes := go (4 * a.w * a.h) 0 (ByteArray.emptyWithCapacity (4 * a.w * a.h))
+  if ok : bytes.size = 4 * a.w * a.h then ⟨a.w, a.h, bytes, ok⟩ else a
+
+/-- The trail with the line from `a` to `b`. -/
+def Trail.line (t : Trail) (g : Ground) (k : Rat) (width opacity : Nat) (rgb : Marks.Rgb) (a b : Pt) : Trail :=
+  let style := pen g k width
+  let (p, q) := (g.at' a, g.at' b)
+  let far := style.width / 2 + 2
+  let tile (v : Rat) : Int := (v / trailSide).floor
+  let (c0, c1) := (tile (min p.x q.x - far), tile (max p.x q.x + far))
+  let (r0, r1) := (tile (min p.y q.y - far), tile (max p.y q.y + far))
+  let ink : LeanGtk.Paint := .solid (colourOf rgb opacity)
+  let cells := (List.range (r1 - r0 + 1).toNat).flatMap fun (j : Nat) =>
+    (List.range (c1 - c0 + 1).toNat).map fun (i : Nat) => (c0 + i, r0 + j)
+  { tiles := cells.foldl (init := t.tiles) fun ts (c, r) =>
+      let new := Chrome.paint trailSide trailSide (.stroke (strokePath g (-(c * trailSide)) (-(r * trailSide)) [a, b]) style ink)
+      ts.insert (c, r) (match ts.get? (c, r) with | some old => joined old new | none => new) }
+
+/-- The tiles of a trail with their places on the page's picture. -/
+def Trail.pieces (t : Trail) : List (IRect × Image) :=
+  t.tiles.toList.map fun ((c, r), i) =>
+    (⟨c * trailSide, r * trailSide, (c + 1) * trailSide, (r + 1) * trailSide⟩, i)
 
 /-- The font size at which a line of an added text is set before it is placed. -/
 def setSize : Nat := 16
@@ -198,21 +236,26 @@ def drawsIcon (f : Marks.MarkFacts) (m : Marks.Mark) : Bool := m.isNote && (!f.i
 def drawsBody (hasFont : Bool) (f : Marks.MarkFacts) (m : Marks.Mark) : Bool :=
   !f.isSaved m.id || m.isFreeText && !hasFont
 
-/-- The body of a text or drawing as it is drawn. -/
-def bodyOf (g : Ground) (fonts : Option (LeanGtk.LayoutFonts .default)) (k : Nat) (m : Marks.Mark) : Option Sprite :=
+/-- The body of a text or drawing as it is drawn. `known`: images of strokes that are there already. -/
+def bodyOf (g : Ground) (fonts : Option (LeanGtk.LayoutFonts .default)) (k : Nat) (known : List (Stroke × Sprite))
+    (m : Marks.Mark) : List Sprite :=
   match m.kind with
-  | .freeText t p size rgb => freeText g fonts m t p size rgb
-  | .ink strokes w o rgb => ink g k strokes w o rgb
-  | _ => none
+  | .freeText t p size rgb => (freeText g fonts m t p size rgb).toList
+  | .ink .. => (strokesOf m).filterMap fun t =>
+    match known.find? (·.1 == t) with
+    | some (_, i) => some i
+    | none => t.sprite g k
+  | _ => []
 
 /-- The images of the marks of a page: first the dashed lines of all notes, so that none crosses an icon,
-then the icons, texts and drawings in their order. Without the marks `except`, which something else shows. -/
+then the icons, texts and drawings in their order. Something else shows the icons and bodies of the marks
+`aside`. -/
 def spritesOf (g : Ground) (fonts : Option (LeanGtk.LayoutFonts .default)) (hasFont : Bool) (k : Nat) (f : Marks.MarkFacts)
-    (icons : Marks.Icons) (marks : List Marks.Mark) : Array Sprite :=
+    (strokes : List (Stroke × Sprite)) (icons : Marks.Icons) (aside : Nat → Bool) (marks : List Marks.Mark) : Array Sprite :=
   let lines := marks.flatMap fun m =>
     if !m.isNote then [] else
     m.quads.flatMap (fun q => dashed k (g.rect q)) ++
-      (if m.iconMoved then match m.quads.head?, icons.get? m.id with
+      (if m.iconMoved && !aside m.id then match m.quads.head?, icons.get? m.id with
         | some q, some b => [leader g k q b]
         | _, _ => [] else [])
   -- Notes of one size and colour share their image.
@@ -228,9 +271,9 @@ def spritesOf (g : Ground) (fonts : Option (LeanGtk.LayoutFonts .default)) (hasF
           | some (_, i) => (i, made)
           | none => let i := noteIcon g.turn k side m.color; (i, ((side, m.color), i) :: made)
         (made, { rect := ⟨r.x0 - 1, r.y0 - 1, r.x0 + side + 1, r.y0 + side + 1⟩, image := some image } :: out)
-    else if m.isEditor && drawsBody hasFont f m then (made, (bodyOf g fonts k m).toList ++ out)
+    else if m.isEditor && drawsBody hasFont f m then (made, (bodyOf g fonts k strokes m).reverse ++ out)
     else acc
-  (lines ++ (marks.foldl step ([], [])).2.reverse).toArray
+  (lines ++ ((marks.filter (!aside ·.id)).foldl step ([], [])).2.reverse).toArray
 
 /-- Most highlights on a page for which overlapping ones are multiplied with each other; beyond, each is
 multiplied with the page alone. -/
@@ -258,21 +301,40 @@ def groundOf (s : State) (p : Nat) : Ground :=
 /-- Device pixels of a line that is one logical pixel thick. -/
 def hairline (s : State) : Nat := max 1 (s.opts.scale.factor + 1 / 2).floor.toNat
 
-/-- The marks that something else shows: the one that is dragged, and the text in the open box. -/
-def aside (e : Part) (id : Nat) : Bool :=
-  (match e.drag with | some (.move i _ _ true _) => i == id | _ => false) || e.box.any (·.id == some id)
+/-- The mark that something else shows: the one that is dragged, or whose text is in the open box. -/
+def aside (e : Part) : Option Nat :=
+  match e.drag, e.box with
+  | some (.move i _ _ true _), _ => some i
+  | _, some t => t.id
+  | _, _ => none
 
-/-- The sheet of page `p` with these marks. -/
-def sheetOf (s : State) (e : Part) (facts : Marks.MarkFacts) (p : Nat) (marks : List Marks.Mark) : Sheet :=
+/-- `aside` for a page with these marks. -/
+def asideOf (e : Part) (marks : List Marks.Mark) : Option Nat :=
+  (aside e).filter fun id => marks.any (·.id == id)
+
+/-- The sheet of page `p` with these marks; `old`: the one before. -/
+def sheetOf (s : State) (e : Part) (facts : Marks.MarkFacts) (p : Nat) (marks : List Marks.Mark)
+    (old : Option Sheet := none) : Sheet :=
   let g := groundOf s p
+  let k := hairline s
   let store := e.marks
+  let drawn := (marks.filter fun m => !facts.isSaved m.id).flatMap strokesOf
+  -- Images of the same stand are taken over.
+  let known : Thunk (List (Stroke × Sprite)) := match old with
+    | some o => if o.stand == standOf s p then o.strokes else .pure []
+    | none => .pure []
+  let strokes : Thunk (List (Stroke × Sprite)) := if drawn.isEmpty then .pure [] else .mk fun _ =>
+    drawn.filterMap fun t => match known.get.find? (·.1 == t) with
+      | some there => some there
+      | none => (t.sprite g k).map (t, ·)
+  let away := asideOf e marks
   let icons : Thunk Marks.Icons := .mk fun _ => store.screenIcons g.box p
   let hasFont := (s.opts.subst.get? .helvetica).isSome
-  let shown := marks.filter (!aside e ·.id)
-  { page := p, stand := standOf s p, marks, icons
+  { page := p, stand := standOf s p, marks, icons, strokes, aside := away
+    saved := (marks.filter (facts.isSaved ·.id)).map (·.id)
     bands := .mk fun _ => (marks.filter fun m => m.isHighlight && !facts.isSaved m.id).toArray.flatMap fun m =>
       (m.quads.map fun q => (quadOf q, m.color.rgb)).toArray
-    sprites := .mk fun _ => spritesOf g s.opts.fonts hasFont (hairline s) facts icons.get shown }
+    sprites := .mk fun _ => spritesOf g s.opts.fonts hasFont k facts strokes.get icons.get (away == some ·) marks }
 
 /-- The highlights of a sheet on the pictures that the canvas has now. A piece for a picture that is still the
 same is kept. -/
@@ -300,18 +362,36 @@ def Sheet.tint (s : State) (t : Sheet) : Sheet :=
         | some p => if p.zoom == 0 && !t.tints.isEmpty then t.tints
           else [(old s.gen none p.zoom).getD (make s.gen none p.zoom p.image)] }
 
-/-- **Makes the sheets that are missing or out of date.** `anew`: all of them, because the marks have changed. -/
+/-- The sheet still shows these marks. -/
+def Sheet.shows (t : Sheet) (e : Part) (facts : Marks.MarkFacts) (marks : List Marks.Mark) : Bool :=
+  t.aside == asideOf e marks && t.saved == (marks.filter (facts.isSaved ·.id)).map (·.id) &&
+    Marks.sameMarks t.marks.toArray marks.toArray
+
+/-- **Makes the sheets that are missing or out of date.** `anew`: the marks may have changed. A page whose marks
+are the same keeps its sheet. -/
 def fresh (s : State) (e : Part) (anew : Bool) : Part :=
   if e.marks.marks.isEmpty then { e with sheets := [] }
   else if anew then
     let facts := e.marks.markFacts
     let pages := e.marks.marks.foldl (init := (∅ : Std.TreeMap Nat (List Marks.Mark))) fun t m =>
       t.insert m.page (m :: t.getD m.page [])
-    { e with sheets := pages.toList.map fun (p, marks) => (sheetOf s e facts p marks.reverse).tint s }
+    { e with sheets := pages.toList.map fun (p, marks) =>
+        let marks := marks.reverse
+        let old := e.sheets.find? (·.page == p)
+        match old.filter fun t => t.stand == standOf s p && t.shows e facts marks with
+        | some t => t
+        | none => (sheetOf s e facts p marks old).tint s }
   else
     let facts : Thunk Marks.MarkFacts := .mk fun _ => e.marks.markFacts
     { e with sheets := e.sheets.map fun t =>
         (if t.stand == standOf s t.page then t else sheetOf s e facts.get t.page t.marks).tint s }
+
+/-- The sheet of a page on which a mark is dragged now, or not any more, or whose text is typed. -/
+def turned (s : State) (e : Part) : Part :=
+  if e.sheets.all fun t => t.aside == asideOf e t.marks then e
+  else { e with sheets := e.sheets.map fun t =>
+    if t.aside == asideOf e t.marks then t
+    else { sheetOf s e e.marks.markFacts t.page t.marks t with icons := t.icons, bands := t.bands, tints := t.tints } }
 
 /-- The boxes of the icons on page `p`. -/
 def iconsOn (s : State) (e : Part) (p : Nat) : Marks.Icons :=

@@ -79,7 +79,7 @@ def boxKey : String := "text box"
 
 /-- The path to the text of the open text box, for the keyboard. -/
 def boxFieldId : LeanGtk.NodeId :=
-  { path := LeanGtk.IdPath.root.child 0 |>.child 0 (some (LeanGtk.Storable.encode boxKey))
+  { path := LeanGtk.IdPath.root.child 0 |>.child 1 |>.child 0 |>.child 0 (some (LeanGtk.Storable.encode boxKey))
     kind := .custom "EditableTextEditor" }
 
 /-- Carries out an effect of the note editor. -/

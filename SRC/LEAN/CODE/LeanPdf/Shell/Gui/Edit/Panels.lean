@@ -83,6 +83,10 @@ def body (s : State) (b at' : Box) (name : String) (draw : Pen → List DisplayL
       | .point p _ => point.map fun f => f p.x.toRat.floor p.y.toRat.floor
       | _ => none } }
 
+/-- What scrolls with the pages, cut to the canvas without its scrollbars, `c`. -/
+def overCanvas (c : Box) (content : ViewM Gui.Msg PUnit) : LeanGtk.View Gui.Msg :=
+  place ⟨0, 0, c.w, c.h⟩ c (area c content)
+
 /-! ### The note editor -/
 
 /-- The note editor: read-only with Edit and Delete, or for typing with Save and Cancel. -/
@@ -116,7 +120,8 @@ def noteView (s : State) (b : Box) : LeanGtk.View Gui.Msg :=
     -- Over the text: a double click edits it, the wheel scrolls it.
     place whole t <| .emit {
       kind := .custom "Note text", key := some (Storable.encode ("note text", s.canvas.clicks))
-      props := { minimum := ⟨len t.w, len t.h⟩ }
+      -- Without `draw` lean-gtk gives a node no size (`Tree/ToLayout.lean`, `.custom _, []`).
+      props := { minimum := ⟨len t.w, len t.h⟩, draw := some fun _ _ _ => .container [] }
       handlers := { onTap := some (.edit .noteTap), onAdjust := some fun
         | .wheel d => some (.edit (.noteScroll (d.y.units / 64)))
         | _ => none } }
@@ -134,7 +139,7 @@ def boxView (s : State) (t : TextBox) : LeanGtk.View Gui.Msg :=
   | some (x, y, size, w, h) =>
     match textLayout s t.text none w h size (size * Core.Write.Annots.lineFactor) with
     | none => Group (pure ())
-    | some l => area c do
+    | some l => overCanvas c do
       body s c ⟨x - 3, y - 2, w + 6, h + 4⟩ "Text box" fun p =>
         p.box 0 0 (w + 6) (h + 4) 0 Look.paper (.ofRgb 0x00 0x60 0xdf)
       place c ⟨x, y, w, h⟩ <| ((TextEditor.editable "Text" l (fun t => .edit (.boxText t)) (bidi := some .auto)).foreground
@@ -151,7 +156,7 @@ def bubbleView (s : State) (kind : Bubble.Kind) (r : Bubble.Rect) : LeanGtk.View
   let b := windowBox s r
   let (w, h) := (kind.width, Bubble.height)
   let colour := (selectedMark s.edit).map (·.color) |>.getD s.edit.colour
-  area c do
+  overCanvas c do
     body s c ⟨b.x, b.y, b.w, b.h + 2⟩ "Bubble" fun p =>
       p.box 0 2 w (h + 2) (h / 2) (.ofRgb 0xe4 0xe4 0xe9) (.ofRgb 0xe4 0xe4 0xe9) ++
       p.box 0 0 w h (h / 2) paper (.ofRgb 0xd0 0xcf 0xd5) ++
@@ -177,7 +182,7 @@ def pickerView (s : State) (r : Bubble.Rect) : LeanGtk.View Gui.Msg :=
   let c := canvasBox s
   let b := windowBox s r
   let colour := (selectedMark s.edit).map (·.color) |>.getD s.edit.colour
-  area c do
+  overCanvas c do
     body s c b "Picker" fun p => p.box 0 0 b.w b.h 6 paper (.ofRgb 0xd0 0xcf 0xd5)
     for (col, x, y) in Bubble.pickerSwatches r do
       let step := (Bubble.swatch + Bubble.pickerGap).floor

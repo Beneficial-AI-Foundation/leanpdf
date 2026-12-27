@@ -38,8 +38,11 @@ def noteTyped (s : State) (e : Part) (text : String) : Part :=
              noteClicks := s.clicks.serial }
   | _ => e
 
-/-- A message of the area. -/
-def update (m : Msg) (s : State) : Step Part :=
+/-- After a step a mark may be dragged, or its text typed, or not any more: its sheet follows. -/
+def settle (s : State) (r : Step Part) : Step Part := { r with part := turned s r.part }
+
+/-- What a message does. -/
+def act (m : Msg) (s : State) : Step Part :=
   let e := s.edit
   match m with
   | .tool t => tool s e t
@@ -68,6 +71,9 @@ def update (m : Msg) (s : State) : Step Part :=
   | .commitBox => commitBox s e
   | .dismiss .note => if e.note.isOpen then clickAway s e else .same e
   | .dismiss t => .same { e with ui := t.closeUi e.ui }
+
+/-- A message of the area. -/
+def update (m : Msg) (s : State) : Step Part := settle s (act m s)
 
 /-- News: marks belong to their document; colour, tools and their settings stay. -/
 def notice (n : Notice) (s : State) : Step Part :=
@@ -122,8 +128,8 @@ def noteKeyDown (s : State) (e : Part) (k : LeanGtk.KeyEvent) : Option (Step Par
       some (noteStep s { e' with noteText := text, noteBefore := text } (.enter text))
   | _ => if writes k then some (.same e') else none
 
-/-- The keys of the note editor and of the text box; Backspace deletes the selected mark. -/
-def key (k : LeanGtk.KeyEvent) (_ : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) :=
+/-- What a key does. -/
+def keyDown (k : LeanGtk.KeyEvent) (s : State) : Option (Step Part) :=
   let e := s.edit
   if e.box.isSome then
     if k.logical == .escape then some (commitBox s e) else if writes k then some (.same e) else none
@@ -134,8 +140,13 @@ def key (k : LeanGtk.KeyEvent) (_ : Option LeanGtk.UserActivation) (s : State) :
     | _, .backspace => if e.selected.isSome && !k.modifiers.alt then some (deleteMark s e) else none
     | _, _ => none
 
+/-- The keys of the note editor and of the text box; Backspace deletes the selected mark. -/
+def key (k : LeanGtk.KeyEvent) (_ : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) :=
+  (keyDown k s).map (settle s)
+
 /-- The pointer over the pages: asked before the overlay. -/
-def pointer (p : Pointer) (_ : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) := pointer' p s
+def pointer (p : Pointer) (_ : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) :=
+  (pointed p s).map (settle s)
 
 /-- The transients that are open. -/
 def opened (e : Part) : List Toolbar.Transient :=

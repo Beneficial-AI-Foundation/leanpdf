@@ -89,10 +89,9 @@ def dragging (s : State) (p : Nat) (g : Ground) (frame seen : IRect) : List Disp
   let e := s.edit
   let k := hairline s
   match e.drag with
-  | some (.stroke q points) =>
+  | some (.stroke q _ trail) =>
     if q != p then [] else
-    [.clip (.rect seen) (.stroke (strokePath g frame.x0 frame.y0 points.toList) (pen g k e.ui.inkThick)
-      (.solid (colourOf e.ui.inkColor e.ui.inkOpacity)))]
+      trail.pieces.filterMap fun (r, i) => Canvas.stretched seen i (moved frame.x0 frame.y0 r)
   | some (.move id start last true look) =>
     match e.marks.find? id with
     | none => []
@@ -105,7 +104,7 @@ def dragging (s : State) (p : Nat) (g : Ground) (frame seen : IRect) : List Disp
           let far : Raster.Geom.Box := ⟨b.llx + last.x - start.x, b.lly + last.y - start.y, b.urx + last.x - start.x, b.ury + last.y - start.y⟩
           ((leader g k q far).draw seen frame.x0 frame.y0).toList
         | _, _ => []
-      line ++ ((look.get.bind (·.draw seen (frame.x0 + dx) (frame.y0 + dy))).toList) ++
+      line ++ look.get.filterMap (·.draw seen (frame.x0 + dx) (frame.y0 + dy)) ++
         boxes.flatMap fun b => framed seen selectionColour (2 * k) (moved (frame.x0 + dx) (frame.y0 + dy) (grown (3 * k) (g.rect b)))
   | _ => []
 
@@ -121,7 +120,7 @@ def paint (s : State) (p : Nat) (frame : IRect) : List DisplayList :=
       let sprites := if t.stand.2 != s.canvas.rot || ratio == 0 then [] else
         t.sprites.get.toList.filterMap (·.draw seen frame.x0 frame.y0 ratio)
       let selected := match selectedMark e with
-        | some m => if m.page != p || aside e m.id then [] else
+        | some m => if m.page != p || aside e == some m.id then [] else
           let k := hairline s
           (outlined s m).flatMap fun b =>
             framed seen selectionColour (2 * k) (moved frame.x0 frame.y0 (grown (3 * k) (g.rect b)))
