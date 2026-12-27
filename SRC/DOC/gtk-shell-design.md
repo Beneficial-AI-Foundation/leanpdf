@@ -79,6 +79,7 @@ D30 (11): without the option nothing may import `LeanGtk.*`.
 | Declared | Contains |
 |---|---|
 | always | `Shell/Effect.lean`, `Effect/Live.lean`, `Effect/AllOps.lean`, `Shell/Run.lean` (all free of `LeanGtk`); the neutral `App/Menu/Commands.lean`, `App/Toolbar/Model.lean`, `App/Sidebar/Model.lean`; the spec and proof of `display_ops_local` |
+| `gtk`: libs `LeanPdfGtkMac`, `LeanPdfGtkWin` | the roots of the programs for macOS and Windows, which differ from `viewer-gtk`'s |
 | `gtk`: lib `LeanPdfGtk` (`srcDir := "SRC/LEAN/CODE"`) | roots `LeanPdf.Shell.Gui.Main` and the `Shell/Run/Display*` module of the platform |
 | `gtk`: executables `viewer-gtk`, `viewer-gtk-test` | roots `LeanPdfViewerGtk`, `LeanPdfViewerGtkTest` in `SRC/LEAN/APPS` |
 | `gtk`: lib `GuiTests` | `SRC/LEAN/TEST/GuiTests/`; the lib `Tests` takes every `Tests.*` module, so not there |
@@ -186,6 +187,14 @@ record has no field for a file drop.
 The interpreter decodes with `Win.Dialog.selection` and `Win.Drop.files` (both public), so the path in the
 grant is the path lean-gtk gives the program, with `/` as separator.
 
+As built (30.17a, `Gui/HostWin.lean`), four things differ from the table and are left to 30.17b:
+
+* `files` asks nothing and answers `none`: the shim takes every drop, and there is no switch to turn it off.
+* `dialog`: lean-gtk's request also has a pattern and an extension, for which `winDialog` has no fields.
+  `winDialog`, `winChosen` and `winFiles` throw "not built yet" in `Run/DisplayWin.lean`.
+* `pointer` (the shape of the pointer) is a field of `Ops` that this table lacked. `WindowCall` has no case for it.
+* `appearance` is not asked, as on macOS.
+
 ### 4.4 `Jobs.Ops`, the same everywhere
 
 | Field | Filled with |
@@ -290,7 +299,11 @@ compiled with `-Dmain=lgtk_appkit_client_main`. Shim calls refuse to run on the 
   Only the CI job `macos-gtk` shows whether AppKit accepts that.
 
 **Linux.** One thread runs the host. **Windows.** The shim gives the window its own thread; Lean's main
-thread is the client. **Everywhere** the worker session runs in tasks started with `Op.fork`, as today.
+thread is the client. So `main` is an ordinary one, and the program ends by `App.exit` as elsewhere (30.17a;
+run on Linux with a stand-in for the shim, `SRC/NATIVE/windows/gtk/fake.sh`). The program has a name and a
+target of its own, `viewer-gtk-win.exe` and `windowsGtkApp`: Lake hands every C object of lean-gtk, sound
+included, to the linker of a `lean_exe`, and only linking from an archive leaves the sound shim out.
+**Everywhere** the worker session runs in tasks started with `Op.fork`, as today.
 
 ## 7. The route of a worker answer (G3)
 
