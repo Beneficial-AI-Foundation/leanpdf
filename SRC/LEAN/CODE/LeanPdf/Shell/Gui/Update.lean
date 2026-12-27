@@ -21,7 +21,8 @@ send messages to others (`Step.send`), and these are handled before anything els
 * An answer of the worker goes to the area that wants it (`answer`).
 * While a save runs, what would change the document is refused (`Msg.whileBusy`).
 * At the end the canvas learns its size, if the others leave it another one (`State.room`), and the chrome
-  and the side bar learn that another page is shown (`turned`); the new texts and icons of the window are
+  and the side bar learn that another page is shown (`turned`); a message about a view that is gone is
+  forgotten (`Chrome.forget`); the new texts and icons of the window are
   drawn (`State.drawStills`).
 
 A row that fills in the hooks of its area does not edit this file. The checks are in
@@ -183,7 +184,7 @@ def update (m : Msg) (s : State) : State × List Cmd :=
   let (t, cmds) :=
     if !t.opts.bars || t.gen == s.gen && t.canvas.page == s.canvas.page then (t, cmds)
     else run mostSteps [.chrome .turned, .side .turned] t cmds
-  (t.drawStills, cmds.reverse)
+  ({ t with chrome := Chrome.forget t }.drawStills, cmds.reverse)
 
 /-! ### What the types promise
 
