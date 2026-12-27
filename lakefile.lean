@@ -191,9 +191,10 @@ require jbig2 from git
 
 /-! ## lean-gtk, only with `-Kgtk=true` (task 30.6; ledger Decision D30 (11))
 
-The GUI toolkit of the second viewer. Its `lean_lib Tests` claims every `Tests.*` module, ours
-included, and it has no `libraryOnly` option yet (lean-gtk issue 39), so a plain `require` breaks
-`lake build tests`. Without the option this build does not know lean-gtk at all.
+The GUI toolkit of the second viewer. The pin is the head of lean-gtk's pull request 46, which is not
+merged yet, so it stays out of the ordinary build and of the release recipe until it is (ledger
+Decision 2026-12-27; then task 30.27 removes the option). `libraryOnly` keeps lean-gtk's own `Tests.*`
+modules out, so `tests` and `fuzz` build with the option on too.
 
 * Build with it: `lake -R -Kgtk=true build …`. Back to normal: `lake -R build`. Lake keeps the
   options of the last `-R`, so switch back before the ordinary gate.
@@ -205,7 +206,8 @@ included, and it has no `libraryOnly` option yet (lean-gtk issue 39), so a plain
 meta if get_config? gtk == some "true" then
 require «lean-gtk» from git
   "https://github.com/Beneficial-AI-Foundation/lean-gtk.git" @
-  "28c5ac56f0aa9728da3c15cddeea75f4d0959626"
+  "9ee1949399bfa495c0470954b97cce8b8485478d"
+  with NameMap.empty.insert `libraryOnly "true"
 
 -- The indentation counts: `do` takes every following command at the same column.
 meta if get_config? gtk == some "true" then do
