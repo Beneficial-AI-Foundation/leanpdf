@@ -88,11 +88,22 @@ def macConfig (fonts : LayoutFonts .default) (cfg : LeanGtk.Driver.Config) (chec
   { backend := { fonts, background := cfg.background, applicationName := cfg.applicationName }
     size := cfg.size, stopAfter := cfg.stopAfter, checkFrames }
 
+/-- The most characters of a window's title. A document can bring 500 for its title and 500 for a page label
+(`Links.maxTitle`), and with the rest of the line these can just pass lean-gtk's limit. -/
+def macTitleMax : Nat := 1000
+
+/-- The program with titles that the window takes: lean-gtk ends the run for one of more than 4096 bytes
+(`Mac.Loop.Settings.of`), and a character has at most four. The program sends none with a zero character. -/
+def shortTitles (p : Program σ μ ε ρ) : Program σ μ ε ρ :=
+  { p with scene := fun s =>
+      let scene := p.scene s
+      { scene with title := (scene.title.take macTitleMax).toString } }
+
 /-- **The macOS host of the program `p`** as one program of the effect layer: it opens the window and returns
 when the program ends. `checkFrames` reads every frame back and compares it, for tests. -/
 def runMac (fonts : LayoutFonts .default) (h : Handlers μ ε ρ) (p : Program σ μ ε ρ)
     (cfg : LeanGtk.Driver.Config) (checkFrames : Bool := false) : App LeanGtk.Mac.Loop.Stats :=
-  match LeanGtk.Mac.Loop.start (τ := μ) p (macConfig fonts cfg checkFrames) .ordinary macServices with
+  match LeanGtk.Mac.Loop.start (τ := μ) (shortTitles p) (macConfig fonts cfg checkFrames) .ordinary macServices with
   | .error e => .throw (.userError (toString e))
   | .ok s => Host.toApp h s do
     tryFinally (drive macTurn turns ()) do
