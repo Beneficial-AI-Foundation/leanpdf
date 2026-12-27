@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Gui.Chrome.Panels
+import LeanPdf.Shell.Gui.Edit.Layout
 import LeanPdf.Shell.Fonts.Missing
 
 /-!
@@ -93,8 +94,9 @@ def placeAt (s : State) (p : LeanGtk.Point) : Place :=
       | .tool t => if r.has x y then some t else none
       | _ => none
     | _ => none
-  match tool with
-  | some t => .tool t
+  -- The panels of the marks lie over the bars.
+  match (Edit.placeAt s x y).orElse fun _ => tool.map .tool with
+  | some place => place
   | none =>
     if (bandBox s .goto).any (·.has x y) then .goto
     else if (bandBox s .find).any (·.has x y) then .find

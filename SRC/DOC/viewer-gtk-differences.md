@@ -124,25 +124,25 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Highlight the selection, `Cmd.highlight` | `h`, toolbar, bubble | ⌃⌘H, toolbar, bubble | planned | 30.12 | `gui.marks.highlight-note` |
-| Five colours; recolour a highlight | cascade menus, pop-over, bubble | same | planned; the menu differently: five flat entries until G6d | 30.12, G6d | `gui.marks.highlight-note` |
-| Highlight tool, `Cmd.hlTool`, with its pop-over | yes | yes | planned; the check mark as text | 30.12, G6d | `gui.marks.bubble` |
-| Show all highlights, `Cmd.showAll` | yes | yes | planned; the check mark as text | 30.12, G6d | `gui.marks.bubble` |
-| Bubble after a selection | Highlight, Add comment | five colours, Comment | planned; as Tk, over `Bubble` unchanged | 30.12 | `gui.marks.bubble` |
-| Bubble on a selected highlight: colour, comment, delete | yes | yes | planned | 30.12 | `gui.marks.bubble` |
-| Add note, `Cmd.addNote`: at a point, on a selection, on a highlight | yes | yes | planned | 30.12 | `gui.marks.highlight-note` |
-| Note editor opens read-only; a new note opens for typing | yes | yes | planned | 30.12 | `gui.note.move` |
-| Return saves the note, Ctrl+Return makes a new line | yes | ⌘Return | planned, differently or with work here: Return always makes a line in lean-gtk's editor | 30.12, N5 | `gui.note.move` |
-| Cancel and Escape discard a draft; a click elsewhere keeps it (Phase 24) | yes | yes | planned | 30.12 | `gui.note.close` |
-| Move a note by its icon, with a leader line | yes | yes | planned | 30.12 | `gui.note.move` |
-| Icon at the end of the text, no overlaps (Phases 26, 28) | yes | yes | planned | 30.12 | `gui.marks.icon-place` |
-| Delete the selected mark, `Cmd.deleteMark` | Delete, BackSpace | ⌫, fn+⌫ | planned | 30.12 | `gui.marks.undo` |
-| Undo, `Cmd.undo` | Ctrl+Z | ⌘Z | planned | 30.12 | `gui.marks.undo` |
-| Redo, `Cmd.redo` | Ctrl+Shift+Z | ⇧⌘Z | planned | 30.12 | `gui.marks.undo` |
-| Add text: place, edit by double click, move, colour, size | yes | yes | planned | 30.12 | `gui.marks.text-draw` |
-| Draw: colour, thickness, opacity for the next strokes (Phase 28) | yes | yes | planned | 30.12 | `gui.marks.text-draw` |
+| Highlight the selection, `Cmd.highlight` | `h`, toolbar, bubble | ⌃⌘H, toolbar, bubble | built on Linux | 30.12 | `gui.marks.highlight-note` |
+| Five colours; recolour a highlight | cascade menus, pop-over, bubble | same | built on Linux; the menu differently: five flat entries until G6d | 30.12, G6d | `gui.marks.highlight-note` |
+| Highlight tool, `Cmd.hlTool`, with its pop-over | yes | yes | built on Linux; the check mark as text | 30.12, G6d | `gui.marks.bubble` |
+| Show all highlights, `Cmd.showAll` | yes | yes | built on Linux; the check mark as text | 30.12, G6d | `gui.marks.bubble` |
+| Bubble after a selection | Highlight, Add comment | five colours, Comment | built on Linux; as Tk, over `Bubble` unchanged | 30.12 | `gui.marks.bubble` |
+| Bubble on a selected highlight: colour, comment, delete | yes | yes | built on Linux | 30.12 | `gui.marks.bubble` |
+| Add note, `Cmd.addNote`: at a point, on a selection, on a highlight | yes | yes | built on Linux | 30.12 | `gui.marks.highlight-note` |
+| Note editor opens read-only; a new note opens for typing | yes | yes | built on Linux, differently: no text can be selected in a note that is only shown; the font is the window's, not Helvetica | 30.12 | `gui.note.move` |
+| Return saves the note, Ctrl+Return makes a new line | yes | ⌘Return | built on Linux: the program takes the new line of lean-gtk's editor back out. Ctrl+Return makes one where the caret is known: after typing. After an arrow key or a click in the text it says to press Shift+Return, which always works | 30.12, N5 | `gui.note.move` |
+| Cancel and Escape discard a draft; a click elsewhere keeps it (Phase 24) | yes | yes | built on Linux | 30.12 | `gui.note.close` |
+| Move a note by its icon, with a leader line | yes | yes | built on Linux | 30.12 | `gui.note.move` |
+| Icon at the end of the text, no overlaps (Phases 26, 28) | yes | yes | built on Linux | 30.12 | `gui.marks.icon-place` |
+| Delete the selected mark, `Cmd.deleteMark` | Delete, BackSpace | ⌫, fn+⌫ | built on Linux | 30.12 | `gui.marks.undo` |
+| Undo, `Cmd.undo` | Ctrl+Z | ⌘Z | built on Linux | 30.12 | `gui.marks.undo` |
+| Redo, `Cmd.redo` | Ctrl+Shift+Z | ⇧⌘Z | built on Linux | 30.12 | `gui.marks.undo` |
+| Add text: place, edit by double click, move, colour, size | yes | yes | built on Linux; while it is typed the text has the window's font, not Helvetica; the page shows Helvetica once the text is saved | 30.12 | `gui.marks.text-draw` |
+| Draw: colour, thickness, opacity for the next strokes (Phase 28) | yes | yes | built on Linux | 30.12 | `gui.marks.text-draw` |
 | Cut and paste a mark | no | ⌘X, ⌘V | will lack | **gap 4** | — |
-| A page that is full refuses a new mark with a reason | yes | yes | planned | 30.12, D30 (12) | `gui.marks.full` |
+| A page that is full refuses a new mark with a reason | yes | yes | built on Linux as in Tk (`Doc.capCheck`); not tried with a full page | 30.12, D30 (12) | `gui.marks.full` |
 
 ### 1.7 Sidebar
 
@@ -172,7 +172,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | `»` menu with further commands | always there | the system's, when space is short | built on Linux | 30.13 | `gui.toolbar.fields` |
 | Page field with labels, `of N`; reverts on a wrong entry | yes | yes | built on Linux; Return and leaving the field need our own route | 30.13, N5 | `gui.toolbar.fields` |
 | View-mode drop-down that follows the menus | yes | yes | built on Linux | 30.13 | `gui.view.mode-menu` |
-| Select text, Highlight, Add comment, Add text, Draw: one active tool | yes | yes | planned | 30.12, 30.13 | `gui.tool.cursors` |
+| Select text, Highlight, Add comment, Add text, Draw: one active tool | yes | yes | built on Linux | 30.12, 30.13 | `gui.tool.cursors` |
 | Pointer shape: I-beam, hand, crosshair | yes | yes, and a highlighter | will lack until G6b | 30.36, G6b | `gui.tool.cursors` |
 | Escape and a click elsewhere close what is open | yes | yes | built on Linux | 30.13 | `gui.input.dismiss` |
 | About, `Cmd.about` | Help menu | application menu | planned; macOS: in our Help menu until G4g | 30.13, 30.35, G4g | `gui.menu.about` |
@@ -213,7 +213,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Questions: first overwrite, changed on disk, unsaved marks | Tk dialogs | system sheets | planned, differently: sheets drawn in our window on all three | 30.14 | `gui.save.question` |
 | Text being typed is kept on save, close, quit and open | yes | yes | planned; no row names it | 30.14 | `gui.save.question` |
 | Scroll and turn pages while a save runs; edits wait with a message | yes | yes | planned; no row names it | 30.14 | `gui.save.stall` |
-| Change, recolour, delete marks saved earlier | yes | yes | planned | 30.12, 30.14 | `gui.save.edit` |
+| Change, recolour, delete marks saved earlier | yes | yes | built on Linux: the worker draws the page with the changes; saving them is 30.14 | 30.12, 30.14 | `gui.save.edit` |
 | Save into an encrypted file | yes | yes | planned | 30.14 | `gui.save.encrypted` |
 | Import annotations, `Cmd.importXfdf` | yes | yes | planned | 30.14 | `gui.xfdf.roundtrip` |
 | Export annotations, `Cmd.exportXfdf` | yes | yes | planned; name proposed on Linux only | 30.14, N4 | `gui.xfdf.roundtrip` |

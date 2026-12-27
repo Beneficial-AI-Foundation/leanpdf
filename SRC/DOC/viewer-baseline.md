@@ -274,6 +274,37 @@ about 2); the bands as images were not measured there. The real bands cost less 
 millisecond at scale 2 and nothing at scale 1, and need a second image of every page, so they were not built. The boxes of bands and hits are
 computed once (`Thunk`s in `Overlay.Part`), and each frame only places them, in whole numbers.
 
+## Marks over the pages (30.12b)
+
+Measured 2026-12-27 as in the section before, with `viewer-gtk-times --marks`: 100 highlights and 30 notes on each of the
+first ten pages, over almost all of the text. Times in ms, a / b / c are separate runs. No monitor refusals.
+
+| Run | Frame time, pages there: median | p95 |
+|---|---|---|
+| Scale 1: no marks, one run | 5.1 | 8.6 |
+| Scale 1: marks | 7.6 / 7.5 / 7.7 | 10.9 / 10.7 / 10.9 |
+| Scale 2: no marks, two runs | 12.2 / 12.1 | 20.4 / 20.3 |
+| Scale 2: marks | 17.0 / 17.0 / 17.0 | 24.8 / 24.9 / 25.3 |
+| Scale 2: marks and an open note | 21.2 / 21.6 / 21.6 | 31.8 / 32.9 / 32.4 |
+| Scale 1, 800 %, tiles, one run: marks | 10.1 | 18.3 |
+| Scale 2, 800 %, tiles, one run: marks | 54.5 | 64.2 |
+
+The gates (16.7, 33) hold at the usual zoom; with a note open at scale 2 just so. **At 800 % they do not hold** with these marks,
+because highlights then cover nearly the whole window, and each of their pixels is painted twice: the page, and the coloured copy over it.
+
+**One long stroke** of 3000 points, a point every 8 ms, over the same marks: the frames had a p95 of 3.6 at scale 1 and 7.6 at
+scale 2, and the end of the stroke is no slower than its begin. One frame when the button is released, in which the whole
+stroke is painted anew, took 115 and 263. A stroke of 500 points: p95 4.3 at scale 1.
+
+**How they are drawn** (`Gui/Edit/Sheet.lean`). lean-gtk cannot multiply, so the page's pixels under a highlight are multiplied once and drawn as
+opaque images. Icons, texts, strokes and dashed lines are images too. A frame only places them. A stroke under way is kept in tiles of
+64 pixels: each new point paints the tiles it touches. Before that every point painted the whole stroke, and with 3000 points the program
+did not keep up with the pointer.
+
+Where the time goes at scale 2 (`perf`): 36 % `LeanGtk.Surface.clampTo`, 14 % `LeanGtk.SolidRow.loop`, 10 %
+`PixelFormat.Fast.loop`, 10 % `memcpy`, as without marks. An open note costs about 5 ms more a frame: its text is set
+anew for each.
+
 ## macOS and Windows: how they are measured
 
 The workflow [viewer-timing.yml](../../.github/workflows/viewer-timing.yml) (row 30.5a) builds and measures both on hosted

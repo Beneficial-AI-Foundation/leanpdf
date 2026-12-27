@@ -12,7 +12,7 @@ walking skeleton (30.9)". Test-only, never shipped:
 
     lake -R -Kgtk=true build viewer-gtk-times worker
     viewer-gtk-times [--scale=2] [--route=task] [--no-shm] [--blocks=N] [--bar]
-        [--raw=OUT] [--trips=OUT] FILE.pdf
+        [--marks] [--raw=OUT] [--trips=OUT] FILE.pdf
 
 It runs the program of `viewer-gtk`, unchanged, with an interpreter whose display operations write down
 when they began and ended. Someone else moves the wheel (`xdotool`). When the window is closed
@@ -33,6 +33,7 @@ when they began and ended. Someone else moves the wheel (`xdotool`). When the wi
 
 `--blocks=N` lets the interpreter refuse every block after the N-th.
 `--raw` writes every display operation to a file, `--trips` appends a line for every render.
+`--marks` puts 100 highlights and 30 notes on each of the first ten pages (`someMarks`).
 `--bar` puts a line of text above the canvas, as a toolbar will: lean-gtk then has no fast path for the
 scroll (`Graphics/Fast/PageShift.lean`) and draws the whole canvas for every frame.
 -/
@@ -225,6 +226,30 @@ def withBar (p : LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Reply) :
           (LeanGtk.Text s!"{s.canvas.top} of {s.canvas.region.2}").frame (height := some 40)
           s.canvasView ⟨size s.canvas.view.1, size s.canvas.view.2 - 40⟩ } }
 
+/-- The marks of a page for measurements (`--marks`): 100 highlights, some over each other, and 30 notes, ten
+of them at a point. -/
+def someMarks (page : Nat) (store : Marks.Store) : Marks.Store :=
+  let colours := Marks.Color.all
+  let colour (i : Nat) : Marks.Color := colours.getD (i % colours.length) .yellow
+  let lines := (List.range 100).foldl (init := store) fun s i =>
+    let (x, y) : Rat × Rat := (72 + 230 * (i % 2 : Nat), 740 - 13 * (i / 2 : Nat))
+    (s.add page (colour i) (.highlight [⟨x, y, x + 240, y + 12⟩])).1
+  (List.range 30).foldl (init := lines) fun s (i : Nat) =>
+    let y : Rat := 740 - 23 * (i : Rat)
+    (s.addNote page (colour i) s!"note {i}" (if i % 3 == 0 then .point ⟨40, y⟩ else .quads [⟨100, y, 300, y + 12⟩] none)).1
+
+/-- The program with these marks on its first ten pages, as soon as the document is open. The command to quit
+ends it although they are not saved. -/
+def withMarks (p : LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Reply) : LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Reply :=
+  { p with update := fun m s =>
+      let (t, cmds) := p.update m s
+      if t.edit.marks.dirty && s.chrome.status != t.chrome.status && t.chrome.status.startsWith "not built yet: the question" then
+        (t, .quit :: cmds)
+      else if t.pages.isEmpty || !t.edit.marks.marks.isEmpty then (t, cmds)
+      else
+        let marks := (List.range (min 10 t.pages.size)).foldl (fun s p => someMarks p s) t.edit.marks
+        ({ t with edit := Gui.Edit.fresh t { t.edit with marks } true }, cmds) }
+
 /-- The value of an option `--name=value`. -/
 def option (args : List String) (name : String) : Option String :=
   args.findSome? fun a => (a.dropPrefix? s!"--{name}=").map (·.toString)
@@ -282,6 +307,7 @@ def run (args : List String) : IO UInt32 := do
     | .error code => return code
     | .ok r => 
       let p := Gui.program { r.opts with fonts := some fonts } r.first
+      let p := if args.contains "--marks" then withMarks p else p
       r.show fonts (watched r.session trips) (if args.contains "--bar" then withBar p else p)
   let log ← log.get
   if let some out := option args "raw" then

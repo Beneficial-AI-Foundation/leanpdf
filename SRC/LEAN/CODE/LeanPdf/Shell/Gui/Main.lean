@@ -102,9 +102,9 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
   let worker ← match ← startWorker with
     | .ok w => pure w
     | .error e => App.eprintln s!"viewer-gtk: {e}"; return .error 1
-  let session : Session := { worker, requests := ← App.mkRef [], document := ← App.mkRef 0 }
+  let session : Session := { worker, requests := ← App.mkRef [], document := ← App.mkRef 0, preview := ← App.mkRef none }
   session.setDocument (some (firstDocument, bytes))
-  session.submit factsSerial .docFacts 0
+  discard <| session.submit factsSerial .docFacts 0
   -- While the worker reads the document. The monitor allows and logs it only at the start.
   let subst ← Fonts.substFontsApp limits
   let size ← startSize
@@ -127,7 +127,7 @@ def Ready.show (r : Ready) (fonts : LeanGtk.LayoutFonts .default)
   let result : Except IO.Error LeanGtk.Driver.Stats ← App.tryCatch
     (Except.ok <$> Host.runX11 fonts handlers prog r.config)
     fun e => return .error e
-  r.session.worker.shutdown
+  r.session.shutdown
   match result with
   | .ok stats => return stats.code
   | .error e => App.eprintln s!"viewer-gtk: {e}"; return 3
