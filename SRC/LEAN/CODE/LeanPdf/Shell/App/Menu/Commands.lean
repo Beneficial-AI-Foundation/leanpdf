@@ -710,6 +710,8 @@ def kindName : Effect.FileKind → String
   | .mkdir => "created folder"
   | .query => "query"
   | .font => "font (startup)"
+  | .list => "list"
+  | .authority => "X authority"
 
 /-- Row `i` (0-based) of the panel: `N  KIND  PATH`, `N = i + 1`. -/
 def panelRow (i : Nat) (e : Effect.FileEntry) : String :=
@@ -722,11 +724,15 @@ def panelRow (i : Nat) (e : Effect.FileEntry) : String :=
 def panelRows (log : List Effect.FileEntry) : List String :=
   log.mapIdx panelRow
 
-/-- The panel's summary line: how many entries of each kind (the startup fonts as one count). -/
+/-- The panel's summary line: how many entries of each kind (the startup fonts as one count). Listed
+folders and the X authority file, which only the lean-gtk viewer can have, are named when there are
+any. -/
 def panelSummary (log : List Effect.FileEntry) : String :=
   let n (k : Effect.FileKind) := (log.filter (·.kind == k)).length
   s!"{log.length} entries: {n .font} font files read at startup, {n .read} reads, " ++
-    s!"{n .write} writes, {n .mkdir} folders created, {n .query} queries"
+    s!"{n .write} writes, {n .mkdir} folders created, {n .query} queries" ++
+    (if n .list == 0 then "" else s!", {n .list} folders listed") ++
+    (if n .authority == 0 then "" else ", the X authority file read at startup")
 
 /-- The panel has exactly one row per log entry. -/
 theorem panelRows_length (log : List Effect.FileEntry) : (panelRows log).length = log.length := by
@@ -751,5 +757,10 @@ theorem panel_eq_fsOps {α : Type} (mc : Effect.MonitorConfig) (p : Effect.App �
    "   3  write           /d/c.pdf"]
 #guard panelSummary [⟨.font, "a"⟩, ⟨.font, "b"⟩, ⟨.read, "c"⟩] ==
   "3 entries: 2 font files read at startup, 1 reads, 0 writes, 0 folders created, 0 queries"
+#guard panelSummary [⟨.authority, "a"⟩, ⟨.list, "b"⟩, ⟨.list, "c"⟩] ==
+  "3 entries: 0 font files read at startup, 0 reads, 0 writes, 0 folders created, 0 queries, " ++
+    "2 folders listed, the X authority file read at startup"
+#guard panelRows [⟨.authority, "/h/.Xauthority"⟩, ⟨.list, "/h"⟩] ==
+  ["   1  X authority     /h/.Xauthority", "   2  list            /h"]
 
 end LeanPdf.Shell.App.Menu

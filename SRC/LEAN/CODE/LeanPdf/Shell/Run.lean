@@ -106,6 +106,9 @@ structure Backend where
   confine : IO String := throw (unavailable "the worker sandbox")
   /-- `Sandbox.armCpu`. -/
   armCpu : IO Unit := throw (unavailable "the worker sandbox")
+  /-- `Op.startupAuthority`: the X credentials for the local display `n`. The result must name the file
+  whenever its contents were read, because the files-touched log takes it from there. -/
+  startupAuthority : Nat → IO Authority := fun _ => throw (unavailable "an X authority file")
   /-- Connect to the local display server number `n` (`Op.displayConnect`). It must never connect to
   another machine. -/
   displayConnect : Nat → IO DisplayId := fun _ => throw (unavailable "a display connection")
@@ -128,7 +131,9 @@ structure Backend where
   /-- `Op.displayAttach`. -/
   displayAttach : DisplayId → ShmId → ByteArray → IO Nat := fun _ _ _ =>
     throw (unavailable "memory shared with a display")
-  /-- A call of the macOS or Windows window shim (`Op.window`). -/
+  /-- A call of the macOS or Windows window shim (`Op.window`). For `macTransfer`, `winChosen` and
+  `winFiles` the paths in the result must be those that the system's panel or drop gave: the monitor
+  makes grants of them. No executable has these calls yet (tasks 30.16, 30.17). -/
   window : (c : WindowCall) → IO c.Result := fun _ => throw (unavailable "a native window")
   /-- Standard input. -/
   stdin : IO IO.FS.Stream := IO.getStdin
@@ -242,6 +247,13 @@ def freshBytes (n : Nat) : IO ByteArray := do
   if parts.isEmpty then
     throw (IO.userError "no randomness from the operating system")
   return parts.foldl (· ++ ·) ByteArray.empty
+
+/-- `Op.listDir`: the entries of a folder, without `.` and `..`; `none` when it cannot be read. A
+symbolic link to a folder counts as a folder. -/
+def listFolder (path : String) : IO (Option (List DirEntry)) := do
+  let some entries ← (try some <$> System.FilePath.readDir path catch _ => pure none)
+    | return none
+  return some (← entries.toList.mapM fun e => return { name := e.fileName, isDir := ← e.path.isDir })
 
 /-- Whether the worker has exited (its status; reaps it). Never throws. -/
 def WorkerProc.exited? (w : WorkerProc) : IO (Option UInt32) := do
@@ -433,9 +445,12 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .cancel t => IO.cancel t
   | @Op.newPromise _ _ => IO.Promise.new
   | .resolve p a => p.resolve a
-  -- The chooser is drawn by the program: only the monitor takes note.
+  | .listDir p => listFolder p
+  | .startupAuthority n => c.backend.startupAuthority n
+  -- The chooser and the questions are drawn by the program: only the monitor takes note.
   | .chooserBegin .. => pure ()
   | .chooserEnd => pure ()
+  | .windowAnswer _ => pure ()
   | .displayConnect n => c.backend.displayConnect n
   | .displayRead d most => c.backend.displayRead d most
   | .displayWrite d bytes offset => c.backend.displayWrite d bytes offset
