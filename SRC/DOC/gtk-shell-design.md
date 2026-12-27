@@ -288,6 +288,7 @@ Windows the file panels stay native; the two questions do not, because the shims
 | What the monitor knows | nothing more | `p` was listed while a chooser was open |
 | What proves that the user chose it | nothing (trusted) | `chooser_grant_is_selection`, for this program |
 | A dropped file on Linux | the interpreter | the program, from display bytes; the monitor cannot check it |
+| A file opened with the app on macOS (30.34) | not on macOS | the interpreter, from the shim's record of the event (`NativeDrop.opened`, source `handed`, only to be read) |
 
 **Rejected: keep `askOpen` and let the interpreter take the answer back from the program.** No statement
 would change, but its meaning would, silently. **Rejected: dialogs owned by the interpreter.** The shims
