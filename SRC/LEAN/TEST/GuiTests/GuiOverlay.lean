@@ -182,6 +182,15 @@ def across : State :=
   let u := after s [replies [(serial, said (.error .pageFailed "broken"))]]
   t.overlay.sel == none && t.chrome.status == "page 1: no text" && u.chrome.status == "page 1: no text: broken"
 
+-- Text that the page does not paint is selected and copied, and the user is told how much of it.
+#guard
+  let s := after seven [.work (.ask (.text seven.gen 0) 1)]
+  let cells := cellsOf [("seen", 72, 700), ("ghost", 72, 680)]
+  let t := after s [replies [((s.work.pending.getLast?.map (·.serial)).getD 0,
+    said (.pageIndex cells [0, 0] ((List.range 9).map (4 ≤ ·))))], .command .selectAll]
+  let (u, cmds) := update ctrlC t
+  copied cmds == ["seen\nghost"] && u.chrome.status == Select.copyStatus 10 5
+
 /-- Two columns: the reading order goes down the first one, whatever the order from left to right. -/
 def columns : List (String × Int × Int) :=
   [("one", 72, 700), ("two", 72, 680), ("three", 320, 700), ("four", 320, 680)]
@@ -338,6 +347,10 @@ def hitOf (s : State) : Option (Nat × Nat) × String := (s.overlay.hit, s.overl
   let s := after (seeking "cat") [.overlay (.find .stop)]
   s.overlay.query.isEmpty && s.overlay.hit == none && !s.overlay.findOpen && s.overlay.findText == "cat" &&
     (Overlay.layer s 0 ⟨0, 0, 800, 1000⟩).isEmpty
+-- F3 without the bar: Escape takes the marks away.
+#guard
+  let s := answered (n := 9) (s := after (seeking "cat") [.overlay (.find .stop), press (.function 3)])
+  s.overlay.hit == some (0, 0) && (after s [press .escape]).overlay.query.isEmpty
 #guard (after seven [.overlay (.find .next)]).chrome.status == "search: empty query"
 
 /-! ## Links -/
@@ -388,6 +401,12 @@ def follow (y : Int) : State := answered someLinks 9 (clicks seven 1 (at' seven 
 #guard
   let s := answered someLinks 9 (drag seven (at' seven 0 120 510) (at' seven 0 190 510))
   s.canvas.page == 0 && s.overlay.asked == none
+-- The press closes the find bar, so that the canvas moves up under the pointer: still a click.
+#guard
+  let s := after (State.initial {} first) [replies [(factsSerial, said (.docFacts (facts 7)))], .command .find]
+  let p := s.onWindow (at' s 0 150 510)
+  let t := answered someLinks 9 (after s [.canvas (.point (s.onCanvas p)), button (.down 1) p, button (.up 1) p])
+  s.overlay.findOpen && !t.overlay.findOpen && t.corner != s.corner && t.canvas.page == 4 && t.overlay.sel == none
 -- A click beside all links does nothing.
 #guard (follow 300).chrome.status == "" && (follow 300).canvas.page == 0
 -- A long address is scrolled, within its lines.

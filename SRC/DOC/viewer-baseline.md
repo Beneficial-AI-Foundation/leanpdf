@@ -237,6 +237,43 @@ Where the time goes at scale 2 and 800 % (`perf`): 47 % `LeanGtk.Surface.clampTo
 `PixelFormat.Fast.loop`, 11 % `memcpy`. `clampTo` is a call for each colour of each pixel, also of opaque ones
 (`Graphics/Fast/SolidRow.lean:78`, `Graphics/Surface.lean:355`, without `@[inline]`).
 
+## Selection and hits over the pages (30.12a)
+
+Measured 2026-12-27 as in the section before, but with the window's bars (30.13) and its side bar with the outline: a whole
+page selected (Ctrl+A), and "the" found with every hit marked. Times in ms, a / b / c are separate runs. No monitor refusals.
+
+| Run | Frame time, pages there: median | p95 |
+|---|---|---|
+| Scale 1: nothing marked | 5.1 / 5.1 / 5.1 | 8.8 / 8.9 / 8.8 |
+| Scale 1: page selected | 5.5 / 5.5 / 5.5 | 9.5 / 9.3 / 9.7 |
+| Scale 1: hits marked | 5.3 / 5.4 / 5.3 | 9.9 / 9.7 / 9.6 |
+| Scale 2: nothing marked | 11.7 / 11.9 / 11.9 | 20.0 / 19.9 / 19.8 |
+| Scale 2: page selected | 13.2 / 13.3 / 13.3 | 22.3 / 21.9 / 22.3 |
+| Scale 2: hits marked | 11.9 / 11.9 / 11.9 | 21.2 / 21.8 / 21.3 |
+| Scale 1, 800 %, tiles, one run: nothing, selected, hits | 6.7, 6.8, 6.9 | 7.9, 9.0, 8.0 |
+| Scale 2, 800 %, tiles, one run: nothing, selected, hits | 21.3, 21.4, 24.9 | 26.0, 34.2, 28.0 |
+
+The gates (16.7, 33) hold at the usual zoom. At 800 % and scale 2 a page that is all selected is just over 33, at 34.2.
+The slowest frame with a page selected took 49 (scale 1) and 74 (scale 2). While a selection is dragged over
+two pages (`arxiv-1706.03762`, `arxiv-1512.03385`), the frames had a p95 of 15 at scale 1, and of 30 and 33 at scale 2, with single frames of up to 114, one run each.
+
+**How they are drawn.** The candidates, measured first on the bare canvas with made-up rectangles, 60 bands or 400 hits on every
+page, one short run each, p95:
+
+| | Scale 1 | Scale 2 |
+|---|---|---|
+| Nothing | 5.7 | 13.8 |
+| 60 bands, each a filled rectangle (`.fill`; chosen for the selection) | 7.1 | 21.1 |
+| 60 bands, each a translucent image of one pixel, stretched | 6.6 | 23.8 |
+| 60 bands, each cut out of an opaque image of the page (the least that bands coloured in advance could cost) | 7.3 | 20.1 |
+| 400 hits, each a translucent image of one pixel, stretched (chosen for the hits) | 8.6 | 21.8 |
+| 400 hits, each a filled rectangle | 10.2 | 27.3 |
+
+At 800 % the made-up bands as filled rectangles had 12.4 and 55.8, against 8.3 and 29.9 with nothing (other work was running, load
+about 2); the bands as images were not measured there. The real bands cost less (34 in the table above). Images coloured in advance would gain about a
+millisecond at scale 2 and nothing at scale 1, and need a second image of every page, so they were not built. The boxes of bands and hits are
+computed once (`Thunk`s in `Overlay.Part`), and each frame only places them, in whole numbers.
+
 ## macOS and Windows: how they are measured
 
 The workflow [viewer-timing.yml](../../.github/workflows/viewer-timing.yml) (row 30.5a) builds and measures both on hosted

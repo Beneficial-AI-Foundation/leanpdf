@@ -93,7 +93,8 @@ structure Drag where
   start : PagePoint
   /-- Where the pointer is on the pages, the nearest point of them. -/
   stop : PagePoint
-  /-- Where it was pressed, logical pixels of the canvas. -/
+  /-- Where it was pressed, logical pixels of the window: a press closes the find bar, and the canvas moves
+  under a pointer that stands still. -/
   origin : LeanGtk.Point
   /-- Where the pointer is, logical pixels of the canvas, also outside of it. -/
   pointer : LeanGtk.Point

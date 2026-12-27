@@ -75,7 +75,10 @@ def notice (n : Notice) (s : State) : Step Part :=
   | .layers => settle s <| resume s { o with
       texts := Array.replicate s.pages.size none, counts := #[], hit := none, sel := none, bands := []
       press := none, all := none, search := o.search.map ({ · with cur := none }) }
-  | .escaped => .same { o with sel := none, bands := [], press := none, all := none, click := none }
+  | .escaped =>
+    let o := { o with sel := none, bands := [], press := none, all := none, click := none }
+    -- F3 marks hits without the bar; Escape is then the way to be rid of them. With the bar it closes that.
+    .same (if o.findOpen then o else o.unsought)
   | .delivered => settle s <| resume s o
   -- The requests under way are void; the texts are those of the document, not of the preview.
   | .preview => settle s <| .same o
@@ -122,9 +125,9 @@ def pointer (p : Pointer) (act : Option LeanGtk.UserActivation) (s : State) : Op
   match o.answered, p.action with
   | some address, .up _ => some (finished o address act)
   | _, .down 1 => if s.canvas.held == some .pages then some (settle s (press s o p)) else none
-  | _, .move => if o.press.isSome then some (settle s (move s o p.onCanvas)) else none
+  | _, .move => if o.press.isSome then some (settle s (move s o p)) else none
   | _, .up 1 => if o.press.any (·.held) then
-      some (settle s (andThen (release s o p.onCanvas) (clicked s))) else none
+      some (settle s (andThen (release s o p) (clicked s))) else none
   | _, _ => none
 
 /-- The transients that are open. -/

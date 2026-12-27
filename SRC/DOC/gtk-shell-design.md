@@ -332,7 +332,7 @@ So the four rows edit disjoint files.
 | `Exec/Links.lean`, `Exec/Log.lean` | carrying out `Fx.link`, `Fx.log` | 30.12, 30.13 |
 
 **`Msg`** has one constructor for each area (`canvas`, `overlay`, `edit`, `chrome`, `side`, `files`, `work`)
-and the shared ones: `gesture`, `held`, `key`, `pointer`, `window`, `command`, `pressed`, `opening`, `escape`, `notice` (news to all
+and the shared ones: `gesture`, `held`, `key`, `pointer`, `dragged`, `pauseOver`, `window`, `command`, `pressed`, `opening`, `escape`, `notice` (news to all
 areas), `answer` (of the worker, to the area that wants it) and `reply` (to an effect).
 
 **Requests to the worker.** An area says what it wants and how urgently (`Work.Msg.ask`, `Work.Msg.drop`; the type `Want`).
@@ -340,14 +340,20 @@ Only Work knows serial numbers. An answer with a number that is not open is drop
 (`late_answer_dropped`), and a request of an older `State.gen` is cancelled.
 
 **Keys and buttons** come from `Sub.activated`, so a command from a key carries the activation that the clipboard
-needs; `Sub.rawKeys` adds the repeats of a held key. Presses arrive for the whole window, without a count of clicks;
-moves of the pointer do not arrive (N2, N10: 30.12).
+needs; `Sub.rawKeys` adds the repeats of a held key. Presses arrive for the whole window, without a count of clicks: the
+dispatcher counts them, with a timer of 500 ms (`Clicks.next`). Moves arrive only while the primary button is held since a press
+on the canvas (`onAdjust .point`, N2, N10); they become `dragged`, then `pointer`. lean-gtk sends the message of a view before
+that of `Sub.activated` for the same event. So when `pointer` comes, `canvas.held` says whether the press was on the
+pages, and a tap that needs an activation waits for the event that follows it (`overlay.answered`).
+
+**A selection may cover pages**: `Overlay.Part.ranges` gives the cells on each page, and bands, copied text and
+later the marks (30.12b) are made of it alone.
 
 **A click must not leave the focus on the canvas.** lean-gtk focuses a clicked node that takes the wheel and draws
 a ring over it; then its fast path for scrolling (`PageShift`) is off, and at scale 2 the p95 of the frame time was
 48 ms instead of 7 (30.9 has this too; its measurements never clicked). A program can neither refuse nor drop the
 focus, so `canvas .released` gives the node a new key (`Canvas.Part.clicks`). While the button is down the ring is
-there, and after Tab as well. Anything drawn over the pages has the same price: selection, marks, hits (30.12).
+there, and after Tab as well. What selection and hits cost: `viewer-baseline.md`, 30.12a.
 
 **`Fx`**: `work` (ask, cancel, raise, collect, setDoc), `file` (read, compare, write, probe, seed, date; with a `Grant`
 or a path; **no `Op` gives the date yet**, the Tk viewer asks Tcl), `chooser` (start, list, stop, answer; types only until 30.7b), `link` (openUri), `log` (filesTouched).
@@ -475,7 +481,7 @@ named here is declared. It cannot judge the reasons. `opts` is `Gui.Options`, `d
 | `regionW` `regionH` | `canvas.region` |
 | `texts` | `overlay.texts` |
 | `sel` | `overlay.sel` |
-| `pressPt` `pressPage` | `overlay.press` |
+| `pressPt` `pressPage` | `overlay.press`, `overlay.click` |
 | `query` | `overlay.query` |
 | `hit` | `overlay.hit` |
 | `findNote` | `overlay.findNote` |

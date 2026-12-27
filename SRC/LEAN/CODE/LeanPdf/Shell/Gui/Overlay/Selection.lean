@@ -91,7 +91,7 @@ def resolve (s : State) (o : Part) : Step Part :=
 all unless it is within `margin` of the edge, faster the further it is. The margin is needed in a window
 that fills the screen, where the pointer cannot leave it. -/
 def pull (margin length : Nat) (at' : Int) : Int :=
-  let step (past : Int) : Int := min (max 1 (length / 8 : Nat)) (1 + past / 3)
+  let step (past : Int) : Int := min (max 1 (length / 8 : Nat)) (2 + past)
   if at' < margin then -step (margin - at')
   else if (length : Int) - margin ≤ at' then step (at' - (length - margin))
   else 0
@@ -121,26 +121,26 @@ def press (s : State) (o : Part) (p : Pointer) : Step Part :=
   | none => .same o
   | some start =>
     let grain : Grain := if p.clicks == 2 then .word else if p.clicks == 3 then .line else .glyph
-    let d : Drag := { grain, start, stop := start, origin := p.onCanvas, pointer := p.onCanvas
+    let d : Drag := { grain, start, stop := start, origin := p.position, pointer := p.onCanvas
                       selects := grain != .glyph }
     resolve s { o with press := some d }
 
 /-- The pointer moved while the button is held. -/
-def move (s : State) (o : Part) (p : LeanGtk.Point) : Step Part :=
+def move (s : State) (o : Part) (p : Pointer) : Step Part :=
   match o.press with
   | none => .same o
   | some d =>
-    let d := { d with pointer := p, selects := d.selects || !near slop p d.origin }
+    let d := { d with pointer := p.onCanvas, selects := d.selects || !near slop p.position d.origin }
     let o := { o with press := some d, moved := true }
     if o.following then .same o else follow s o
 
 /-- The button is released: a press that has not moved was a click, which may be on a link. -/
-def release (s : State) (o : Part) (p : LeanGtk.Point) : Step Part :=
+def release (s : State) (o : Part) (p : Pointer) : Step Part :=
   match o.press with
   | none => .same o
   | some d =>
-    if d.selects || !near slop p d.origin then
-      let d := { d with pointer := p, stop := (pointAt s p).getD d.stop, selects := true, held := false }
+    if d.selects || !near slop p.position d.origin then
+      let d := { d with pointer := p.onCanvas, stop := (pointAt s p.onCanvas).getD d.stop, selects := true, held := false }
       resolve s { o with press := some d }
     else .same { o with press := none, click := some d.start }
 
