@@ -82,6 +82,9 @@ structure Options where
   systemFiles : Bool := false
   /-- Paths and names of files are those of Windows (`App/Paths.lean`). -/
   windows : Bool := System.Platform.isWindows
+  /-- The program runs in an emulator for another processor, so the worker lacks one protection (`Setup.asksEmulation`): the
+  window says so at the start, and the status line always. -/
+  emulated : Bool := false
   /-- The menus are in the menu bar of the system (macOS, `Chrome/System.lean`), not in the window. -/
   systemMenu : Bool := false
   /-- The toolkit's fonts, to draw the texts of the bars once and for all (`Chrome/Still.lean`). Without

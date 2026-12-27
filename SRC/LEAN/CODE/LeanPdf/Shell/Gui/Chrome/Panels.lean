@@ -1,7 +1,7 @@
 import LeanPdf.Shell.Gui.Chrome.Bars
 
 /-!
-# About and the files touched (task 30.13)
+# About, a warning, and the files touched (tasks 30.13, 30.17c)
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8; Plan.md §6 Phase 17 (the files panel). Pure.
 
@@ -51,6 +51,23 @@ def aboutView (s : State) : LeanGtk.View Gui.Msg :=
       label s whole ⟨b.x + 24, b.y + 52 + 20 * i, b.w - 48, 20⟩ t Look.text
     textButton s whole ⟨b.x + b.w - 84, b.y + b.h - 42, 64, 28⟩ "about close" "Close"
       (some (.chrome (.about false)))
+
+/-! ### The warning about x64 emulation -/
+
+/-- The warning at the start of an x64 program on an ARM64 machine, in the words of the Tk viewer. What does not fit into a
+small window is cut, and the status line has the short form of it. -/
+def warningView (s : State) : LeanGtk.View Gui.Msg :=
+  let w := min ((inner s).1 - 20) 620
+  let lines := wrap (w - 56) Viewer.emulationWarning
+  card s w (112 + 20 * lines.length) fun b => Group do
+    let whole : Box := ⟨0, 0, (inner s).1, (inner s).2⟩
+    label s whole ⟨b.x + 24, b.y + 18, b.w - 48, 28⟩ Viewer.emulationTitle Look.text .leading .heading
+    let fits := ((b.h - 108) / 20).toNat
+    let shown := if lines.length ≤ fits then lines else lines.take (fits - 1) ++ ["…"]
+    for (t, i) in shown.zipIdx do
+      label s whole ⟨b.x + 24, b.y + 52 + 20 * i, b.w - 48, 20⟩ t Look.text
+    textButton s whole ⟨b.x + b.w - 114, b.y + b.h - 42, 94, 28⟩ "warning close" "Continue"
+      (some (.chrome .dismissPanel))
 
 /-! ### The files touched -/
 

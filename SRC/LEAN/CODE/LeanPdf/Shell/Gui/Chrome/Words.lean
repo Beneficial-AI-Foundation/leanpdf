@@ -49,7 +49,8 @@ cut at its end. -/
 def notes (s : State) : String :=
   let c := s.chrome
   (if c.hidden == {} then "" else s!"; {Viewer.hiddenNote}") ++
-    (if c.fullScreen then s!"; {Viewer.fullScreenNote}" else "") ++ c.openNote
+    (if c.fullScreen then s!"; {Viewer.fullScreenNote}" else "") ++ c.openNote ++
+    if s.opts.emulated then s!"; {Viewer.emulationNote}" else ""
 
 /-- **The description of the current page**, as in the Tk viewer: path, page, zoom, rotation, size, what
 is wrong with it, view mode, flags of the file, notes about the open. Under the identity line, which has the

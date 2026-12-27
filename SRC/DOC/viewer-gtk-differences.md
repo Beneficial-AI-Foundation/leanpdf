@@ -84,7 +84,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Deep zoom to 800 % in sharp tiles | yes | yes | built on Linux | 30.11 | `gui.view.deep` |
 | New picture fades in over the scaled old one | no | yes | will lack | **gap 8** | — |
 | Jumps slide to their target; off with Reduce motion | no | yes | will lack; the page jumps, as in Tk | **gap 8** | — |
-| Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | built on Linux: lean-gtk says the scale with the first view and after every change, and what was in view stays. Right after a change the old pictures are shown stretched, thumbnails as blank sheets, until the new ones come. macOS: planned, by the same message; Windows: built, not seen (§1.18) | 30.11, 30.17a, 30.29 | `gui.view.scale` |
+| Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | built on Linux: lean-gtk says the scale with the first view and after every change, and what was in view stays. Right after a change the old pictures are shown stretched, thumbnails as blank sheets, until the new ones come. macOS: planned, by the same message; Windows: built; the smoke run in CI plays a move to a display with twice the scale and back (§1.18) | 30.11, 30.17a, 30.29 | `gui.view.scale` |
 | "Rendering…" on a page not ready yet; the window goes on | yes | yes | planned; an answer comes up to 15 ms later until G3 | 30.11, 30.14, 30.28, G3 | `gui.work.async` |
 | A page or tile drawn partly says so, with a dashed frame | yes | yes | will lack | **gap 5** | `gui.view.stopped` |
 | A page that hits a limit shows a plain sentence | yes | error text in the page | will lack | **gap 5** | `gui.open.limit` |
@@ -179,7 +179,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Page field with labels, `of N`; reverts on a wrong entry | yes | yes | built on Linux; Return and leaving the field need our own route | 30.13, N5 | `gui.toolbar.fields` |
 | View-mode drop-down that follows the menus | yes | yes | built on Linux | 30.13 | `gui.view.mode-menu` |
 | Select text, Highlight, Add comment, Add text, Draw: one active tool | yes | yes | built on Linux | 30.12, 30.13 | `gui.tool.cursors` |
-| Pointer shape: I-beam, hand, crosshair | yes | yes, and a highlighter | built on Linux, as Tk, also under a pointer at rest. Text and links are known 150 ms after the pages rest; until then the arrow. Built for macOS (30.16b) by the same rule; Windows: planned, until then the arrow | 30.16b, 30.17b, 30.36 | `gui.tool.cursors` |
+| Pointer shape: I-beam, hand, crosshair | yes | yes, and a highlighter | built on Linux, as Tk, also under a pointer at rest. Text and links are known 150 ms after the pages rest; until then the arrow. Built for macOS (30.16b) and Windows (30.17c) by the same rule | 30.16b, 30.17c, 30.36 | `gui.tool.cursors` |
 | Escape and a click elsewhere close what is open | yes | yes | built on Linux | 30.13 | `gui.input.dismiss` |
 | About, `Cmd.about` | Help menu | application menu | built on Linux; built for macOS (30.16b): in the application menu, and shows ours | 30.13, 30.35, G4g | `gui.menu.about` |
 | Hide, Hide Others, Show All | not applicable | yes | the shim of lean-gtk brings them | 30.35, G4g | `gui.os.appmenu` |
@@ -205,7 +205,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | "Some text on this page may not be drawn" (Phase 25) | yes, a line of its own | no | built on Linux | 30.13 | `gui.warn.fonts` |
 | Repaired, encrypted: what it means | title and status line | title bar flags | built on Linux | 30.13 | `gui.warn.flags` |
 | Deleted saved marks can be recovered from the file | after a save | after a save | built on Linux (it is an update, the old bytes stay) | 30.14b | `gui.warn.honest` |
-| Windows on ARM: weaker protection under x64 emulation | warning at start, status line | not applicable | planned | 30.17b | `gui.warn.emulation` |
+| Windows on ARM: weaker protection under x64 emulation | warning at start, status line | not applicable | built (§1.18): the text of Tk in a window of the viewer, with the button Continue, once at each start; the note in the status line stays | 30.17c | `gui.warn.emulation` |
 
 ### 1.11 Password, save, XFDF
 
@@ -350,7 +350,7 @@ With the plan as it stands and none of the open requirements met:
 | VoiceOver | built: names, roles and actions. A zero character in a name becomes a space, because lean-gtk ends the run for one. Not tried with VoiceOver | gap 2 |
 | Dark mode | off, see §1.13. It needs a second set of the colours in `Chrome/Look.lean`, which are constants now, and the switch in the state | — |
 
-### 1.18 What `viewer-gtk-win.exe` has after 30.17b
+### 1.18 What `viewer-gtk-win.exe` has after 30.17c
 
 "Built" is the reading of the sources, a program linked for Windows on Linux, and the run on Linux with the stand-in for
 Win32; not Windows. The CI job `windows-gtk` runs it there; what it checks is in
@@ -363,7 +363,7 @@ Win32; not Windows. The CI job `windows-gtk` runs it there; what it checks is in
 | Title of the window, at most 1000 characters; icon | built; the title as in Tk | — |
 | Input methods in fields | built: lean-gtk hands them over | — |
 | Screen readers (UI Automation) | built: lean-gtk's tree is handed over; when that fails, the viewer goes on without it | — |
-| Warning when an x64 program runs on an ARM machine | not built | 30.17c |
+| Warning when an x64 program runs on an ARM machine | built; only such a machine shows that Windows answers the question as expected | — |
 | Ctrl with `+` and `-` | **probably does not work**: lean-gtk names only letters and digits while Ctrl is held (read in `Backend/Win/Keymap.lean`). The menu, the toolbar and Ctrl with the wheel do the same | lean-gtk |
 | Open, save, import and export with the dialog of the system | built: one filter, no "All files", no name and no folder proposed, no file on a share without a drive letter. After a failure of the dialog the chooser in the window opens | G4i, N4, G1c |
 | Saving an attachment | with the chooser in the window, as on macOS, because the dialog cannot be given its name | N4 |
@@ -373,9 +373,11 @@ Win32; not Windows. The CI job `windows-gtk` runs it there; what it checks is in
 | A file that is there, whose full name Windows does not say | Save As, export and attachment do not replace it, because it could be the opened document; the user is asked for another name | — |
 | Links to the web | built: after the question, by `ShellExecuteExW` with the address alone. The rules are those of the other systems | — |
 | Files dropped on the window | built, on the pages and the bars. If one of several files is on a share, lean-gtk refuses all and does not tell the program | G1c |
-| Shapes of the pointer | not built: always the arrow; our operations have no call for it | 30.17c |
+| Shapes of the pointer | built, by the rule of the other systems | — |
+| Usage text, a missing worker, a window that does not open | built. The program has no console window, unlike `viewer.exe`. Into a pipe or a file as ever; at a start from a command line on that console, after the prompt, because a shell does not wait for a program with a window; otherwise in a message box | — |
+| Size of the window at the start | 1200 by 960 in units of 1/96 inch, as in Tk. At a scale of 150 % it is higher than a display of 1080 lines; the program does not ask for the room | W1 |
 | Dark mode | off, as on macOS (§1.13) | 30.44 |
-| Installed program, "Open with" | not built. It is a console program, like today's `viewer.exe` | 30.22 |
+| Installed program, "Open with" | not built | 30.22 |
 
 ## Part 2: test cases
 
@@ -620,7 +622,7 @@ which new case checks the same behaviour. Helper functions with checks of their 
 | `gui.menu.marks` | ✓ and flat entries agree with the state | H | 30.13 |
 | `gui.menu.about` | text and version | H | 30.13 |
 | `gui.side.divider` | dragging the edge; pages laid out again | H | 30.13 |
-| `gui.warn.emulation` | the warning on x64 emulation | H | 30.17 |
+| `gui.warn.emulation` | the warning on x64 emulation | H | 30.17c |
 | `gui.text.scripts`, `gui.text.widths` | titles and labels in eleven samples are drawn, right to left in order; the widths are the font's | H | 30.18 |
 | `gui.text.typing` | every script typed into the three fields | H; layouts by hand | 30.18 |
 | `gui.keys.tab` | Tab goes round the bars, and Enter presses only what is marked | H | 30.18 |

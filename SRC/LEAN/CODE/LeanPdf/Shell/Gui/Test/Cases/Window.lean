@@ -124,6 +124,36 @@ def aboutCase : Test Unit := onPages 2 fun d => do
   d.menu 4 "About LeanPDF"; d.key .escape
   check "Escape" !(← d.state).chrome.about
 
+/-- The warning of an x64 program on an ARM64 machine, and the note in the status line. -/
+def emulationCase : Test Unit := do
+  let worker := plain (facts 3) []
+  let opts : Options := { emulated := true }
+  scripted worker (opts := opts) fun d _ => do
+    d.calm
+    check "it is open when the document has come" (← d.state).chrome.warning
+    d.reads Viewer.emulationTitle
+    d.reads "For documents you do not trust, prefer"
+    let top := (← d.state).canvas.top
+    d.key .pageDown
+    same "the pages do not move under it" (← d.state).canvas.top top
+    d.press "Continue"
+    check "Continue closes it" !(← d.state).chrome.warning
+    check "it is gone from the window" !(← d.says Viewer.emulationTitle)
+    check s!"the status line says it: {← d.status}" ((← d.status).endsWith s!"; {Viewer.emulationNote}")
+    d.key .pageDown; d.calm
+    check "still on the next page" ((← d.status).endsWith s!"; {Viewer.emulationNote}")
+  scripted worker (opts := opts) fun d _ => do
+    d.key .escape
+    check "Escape closes it" !(← d.state).chrome.warning
+  -- In a small window what does not fit is cut, and the button is there.
+  scripted worker (opts := { opts with size := (420, 300) }) fun d _ => do
+    d.reads "…"
+    d.press "Continue"
+    check "Continue in a small window" !(← d.state).chrome.warning
+  scripted worker fun d _ => do
+    d.calm
+    check "elsewhere there is none" (!(← d.state).chrome.warning && !(← d.status).contains Viewer.emulationNote)
+
 /-- What a command can change, as text. -/
 def digest (s : State) (ended : Option UInt32) : String :=
   s!"page {s.canvas.page} zoom {s.canvas.choice.key} rotation {View.rotDeg s.canvas.rot} \
@@ -477,6 +507,7 @@ def windowCases : List Case := [
   { name := "gui.warn.fonts", what := "the warning about fonts stays while its page is shown", run := fontsCase },
   { name := "gui.warn.flags", what := "repaired and encrypted in title and status line", run := flagsCase },
   { name := "gui.warn.flags/worker", needs := .worker, what := "the same with files", run := flagsFileCase },
+  { name := "gui.warn.emulation", what := "the warning of an x64 program on an ARM64 machine", run := emulationCase },
   { name := "gui.warn.honest", what := "the identity line of a document that hides the bars", run := honestCase },
   { name := "gui.files.panel", needs := .worker, what := "the files touched are the monitor's log, whole", run := filesCase },
   { name := "gui.a11y.tree", what := "every control has a name and a role", run := treeCase }]

@@ -192,6 +192,8 @@ theorem shows_files (s : State) (log) {line}
 
 /-- `Chrome.aboutView` keeps the nodes that are there. -/
 theorem grows_about (s) : Grows (Chrome.aboutView s) := grows_area _ _
+/-- `Chrome.warningView` keeps the nodes that are there. -/
+theorem grows_warning (s) : Grows (Chrome.warningView s) := grows_area _ _
 /-- The open menu keeps the nodes. -/
 theorem grows_menu {s p v} (h : Chrome.menuView s p = some v) : Grows v := by
   unfold Chrome.menuView at h
@@ -230,14 +232,18 @@ theorem shows_dialog (s : State) (log) (hb : s.opts.bars = true) (hl : s.chrome.
   dsimp only [Bool.not_true, Bool.false_eq_true, ite_false]
   rw [ite_eq_right (by simp), hl]
   have g : ∀ v ∈ ((some log).map (Chrome.filesView s)).toList ++ (if s.chrome.about then [Chrome.aboutView s] else []) ++
+      (if s.chrome.warning then [Chrome.warningView s] else []) ++
       (s.chrome.popup.bind (Chrome.menuView s)).toList ++ (Chrome.tipView s).toList, Grows v := by
     intro v hv
     simp only [List.mem_append, Option.mem_toList, Option.map_some, Option.some.injEq,
       Option.bind_eq_some_iff] at hv
-    rcases hv with ((rfl | hv) | ⟨p, -, hv⟩) | hv
+    rcases hv with (((rfl | hv) | hv) | ⟨p, -, hv⟩) | hv
     · exact grows_area _ _
     · split at hv
       · exact List.mem_singleton.1 hv ▸ grows_about s
+      · exact (List.not_mem_nil hv).elim
+    · split at hv
+      · exact List.mem_singleton.1 hv ▸ grows_warning s
       · exact (List.not_mem_nil hv).elim
     · exact grows_menu hv
     · exact grows_tip hv

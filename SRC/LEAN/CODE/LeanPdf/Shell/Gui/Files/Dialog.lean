@@ -67,29 +67,6 @@ def focused (f : Part) (buttons : List Button) : Nat := (safe buttons + f.focus)
 /-- What Return means. -/
 def Part.pressed (f : Part) (buttons : List Button) : Choice := ((buttons[focused f buttons]?).map (·.choice)).getD .cancel
 
-/-! ### Lines -/
-
-/-- One step of `wrap`: a word goes into the last line if it fits there, else into a new one; a word that is wider
-than a line is cut into pieces. The last line is the first of the list. -/
-def addWord (room : Int) (lines : List String) (w : String) : List String :=
-  let l := lines.headD ""
-  let ls := lines.tail
-  let joined := if l.isEmpty then w else l ++ " " ++ w
-  if Look.width joined ≤ room then joined :: ls
-  else
-    let start := if l.isEmpty then ls else l :: ls
-    let (piece, done) := w.toList.foldl (init := ("", start)) fun (piece, done) c =>
-      if Look.width (piece.push c) ≤ room || piece.isEmpty then (piece.push c, done) else (String.singleton c, piece :: done)
-    piece :: done
-
-/-- A text in lines of at most `room` pixels. -/
-def wrap (room : Int) (text : String) : List String :=
-  (text.splitOn "\n").flatMap fun line => ((line.splitOn " ").foldl (addWord room) [""]).reverse
-
-#guard wrap 100 "one two three four five six\n\nseven" == ["one two three", "four five six", "", "seven"] ||
-  (wrap 100 "one two three four five six\n\nseven").all (Look.width · ≤ 100)
-#guard String.join (wrap 60 ("".pushn 'a' 100)) == "".pushn 'a' 100
-
 /-! ### Drawing -/
 
 /-- The state for the controls of the dialog: the ring is on `key`. Each turn of Tab makes all controls new nodes
@@ -101,7 +78,7 @@ def questionView (s : State) (q : Question) : LeanGtk.View Gui.Msg :=
   let (title, text, buttons) := questionWords s q
   let (width, height) := Chrome.inner s
   let w := min 560 width
-  let lines := wrap (w - 56) text
+  let lines := Look.wrap (w - 56) text
   let ring := ((buttons[focused s.files buttons]?).map (·.key)).getD ""
   let s := ringed s ring
   Chrome.card s w (118 + 20 * lines.length) fun b => Group do

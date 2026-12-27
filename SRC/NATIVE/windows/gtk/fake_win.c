@@ -1,4 +1,4 @@
-/* Test only (tasks 30.17a, 30.17b): a stand-in for lean-gtk's Win32 shim (c/win/lgtk_win.c) and for our file_win.c, so that the viewer for
+/* Test only (tasks 30.17a to 30.17c): a stand-in for lean-gtk's Win32 shim (c/win/lgtk_win.c) and for our file_win.c, so that the viewer for
    Windows can be linked and run on a system without Win32. SRC/NATIVE/windows/gtk/fake.sh builds it.
 
    It has the functions of c/win/lgtk_win.h with their checks of the arguments: a window that nobody sees, whose
@@ -7,7 +7,8 @@
    that a screen reader asks for the tree (FAKE_READER=1); one second later that files were dropped on the bar at the top (FAKE_DROP, their
    names in the form of Windows with `|` between them); and after FAKE_CLOSE_MS milliseconds that the user wants to
    close it. Each dialog that is asked for ends at once: with the next name of FAKE_DIALOG (a list like FAKE_DROP), or
-   without a choice when there is none. At the end it writes the picture to FAKE_PICTURE (PPM). What this program must
+   without a choice when there is none. With FAKE_ARM64=1 the program is x64 code on an ARM64 machine, and with FAKE_SILENT=1
+   it was started without an output. At the end it writes the picture to FAKE_PICTURE (PPM). What this program must
    not call, and names that nobody chose or dropped, count as faults, and faults make the close fail. It says nothing
    about Win32. */
 #include "lgtk_win.h"
@@ -304,6 +305,13 @@ lean_obj_res leanpdf_win_copy_rights(b_lean_obj_arg target, b_lean_obj_arg tmp) 
 lean_obj_res leanpdf_win_shell_open(b_lean_obj_arg address) {
     fprintf(stderr, "fake window: the browser gets %s\n", lean_string_cstr(address));
     return code(33);
+}
+
+lean_obj_res leanpdf_win_x64_on_arm64(void) { return lean_io_result_mk_ok(lean_box(wants("FAKE_ARM64"))); }
+lean_obj_res leanpdf_win_silent(uint8_t error) { return lean_io_result_mk_ok(lean_box(wants("FAKE_SILENT"))); }
+lean_obj_res leanpdf_win_say(b_lean_obj_arg text, uint8_t error) {
+    fprintf(stderr, "fake window: a box%s: %s", error ? " with a warning" : "", lean_string_cstr(text));
+    return lean_io_result_mk_ok(lean_box(0));
 }
 
 int lgtk_win_appearance(lgtk_win_event *event) {

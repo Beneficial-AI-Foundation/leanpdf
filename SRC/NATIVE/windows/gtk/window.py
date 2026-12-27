@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Starts the lean-gtk viewer for Windows as a user does and looks at its window from outside (tasks 30.17a,
-30.17b; Windows only, standard library only).
+"""Starts the lean-gtk viewer for Windows as a user does and looks at its window from outside (tasks 30.17a
+to 30.17c; Windows only, standard library only).
 
   python -I SRC/NATIVE/windows/gtk/window.py PROGRAM.exe FILE.pdf OUT-DIR
   python -I SRC/NATIVE/windows/gtk/window.py --dialogs SMOKE.exe FILE.pdf OUT-DIR
@@ -12,8 +12,12 @@
    title names that copy, and OUT-DIR/dropped.png shows it. WM_CLOSE, which is what the close
    button sends, ends the program with exit code 0 within 15 s.
 2. Without a file: the same, with the title `LeanPDF`, and OUT-DIR/empty.png.
-3. With two files: the usage text and exit code 2. No window.
-4. A copy of the program without worker.exe beside it: exit code 1. No window.
+3. With two files: the usage text through a pipe and exit code 2. No window. With `--help`: the same text and 0.
+4. A copy of the program without worker.exe beside it: exit code 1 and the reason. No window.
+5. The program is one without a console (the subsystem in its header is 2). Started as Explorer does, by a program without a
+   console and without outputs, points 3 and 4 show a message box with the text: OUT-DIR/message-2.png and message-1.png.
+   Its button ends the program with the same exit code.
+6. Started from a console and without outputs, point 3 writes the text to that console and shows no box.
 
 With --dialogs: runs viewer-gtk-win-smoke.exe with the steps that ask for the dialogs of Windows, and answers each:
 types the full name of a file into its field and presses its button. The first saves the marked document as
@@ -34,6 +38,8 @@ from ctypes import wintypes as W
 from pathlib import Path
 
 WM_CLOSE, SRCCOPY, GCLP_HICON = 0x0010, 0x00CC0020, -14
+DETACHED_PROCESS, CREATE_NEW_CONSOLE = 0x8, 0x10
+WM_GETTEXT = 0x0D
 WM_SETTEXT, WM_COMMAND, WM_DROPFILES, IDOK, SMTO_ABORTIFHUNG, GHND = 0x000C, 0x0111, 0x0233, 1, 2, 0x42
 
 
@@ -124,6 +130,31 @@ class Desktop:
         self.user.PostMessageW(dialog, WM_COMMAND, IDOK, self.user.GetDlgItem(dialog, IDOK) or 0)
         return []
 
+    def texts(self, dialog):
+        """What the parts of a message box say, one after the other."""
+        found = []
+
+        def look(hwnd, _):
+            text = C.create_unicode_buffer(4200)
+            self.user.SendMessageTimeoutW(hwnd, WM_GETTEXT, 4200, text, 0, 2000, None)
+            found.append(text.value)
+            return True
+
+        self.user.EnumChildWindows(dialog, self.callback(look), 0)
+        return " | ".join(found)
+
+    def consoles(self):
+        """The console windows that are to be seen, of any program."""
+        found = set()
+
+        def look(hwnd, _):
+            if self.user.IsWindowVisible(hwnd) and self.kind(hwnd) in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"):
+                found.add(hwnd)
+            return True
+
+        self.user.EnumWindows(self.callback(look), 0)
+        return found
+
     def window(self, pid, kind="LeanGtkWindow"):
         """The program's visible window and its title."""
         found = []
@@ -196,6 +227,7 @@ def shown(desktop, cmd, want, path, dropped=None):
     """Points 1 and 2: the faults."""
     faults = []
     log = path.with_suffix(".log")
+    before = desktop.consoles()
     with open(log, "wb") as out:
         program = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
         try:
@@ -216,6 +248,8 @@ def shown(desktop, cmd, want, path, dropped=None):
                 print(f"  {path.name}: {w} x {h}, {colours} colours")
                 if colours < 8:
                     faults.append(f"the screen shows {colours} colours at the window's place")
+                if desktop.consoles() - before:
+                    faults.append("a console window has opened, for the program or its worker")
                 if not desktop.user.GetClassLongPtrW(hwnd, GCLP_HICON):
                     faults.append("the window has no icon")
                 if dropped:
@@ -247,15 +281,98 @@ def shown(desktop, cmd, want, path, dropped=None):
     return faults
 
 
-def refused(cmd, want):
+def refused(cmd, want, text):
     """Points 3 and 4: the faults."""
     try:
         p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            timeout=20)
     except subprocess.TimeoutExpired:
         return ["still running after 20 s"]
-    print(f"  exit code {p.returncode}: {p.stdout.decode('utf-8', 'replace').strip()[:500]!a}")
-    return [] if p.returncode == want else [f"exit code {p.returncode}, not {want}"]
+    said = p.stdout.decode("utf-8", "replace")
+    print(f"  exit code {p.returncode}: {said.strip()[:500]!a}")
+    return ([] if p.returncode == want else [f"exit code {p.returncode}, not {want}"]) + (
+        [] if text in said else [f"it did not write {text!a}"])
+
+
+def subsystem(program):
+    """The kind of the program: 2 with windows only, 3 with a console."""
+    data = program.read_bytes()
+    return struct.unpack_from("<H", data, struct.unpack_from("<I", data, 60)[0] + 24 + 68)[0]
+
+
+def starter(note, cmd):
+    """--start: this script again, as the program that starts the viewer without outputs. It writes the number of the
+    process to a file, then its exit code, then what the console shows, if there is one."""
+    kernel = C.WinDLL("kernel32", use_last_error=True)
+    program = subprocess.Popen(cmd)
+    note.write_text(f"{program.pid}\n")
+    code = program.wait(60)
+    shown = ""
+    kernel.CreateFileW.restype = W.HANDLE
+    kernel.CreateFileW.argtypes = [W.LPCWSTR, W.DWORD, W.DWORD, C.c_void_p, W.DWORD, W.DWORD, W.HANDLE]
+    kernel.ReadConsoleOutputCharacterW.argtypes = [W.HANDLE, W.LPWSTR, W.DWORD, W.DWORD, C.POINTER(W.DWORD)]
+    if kernel.GetConsoleWindow():
+        console = kernel.CreateFileW("CONOUT$", 0xC0000000, 3, None, 3, 0, None)
+        room, n = C.create_unicode_buffer(8001), W.DWORD()
+        if kernel.ReadConsoleOutputCharacterW(console, room, 8000, 0, C.byref(n)):
+            shown = " ".join(room.value.split())
+    note.write_text(f"{program.pid}\n{code}\n{shown}\n", encoding="utf-8")
+
+
+def started(cmd, note, flags):
+    """Starts `starter` with these flags; the process and the number of the viewer's process."""
+    outer = subprocess.Popen([sys.executable, "-I", __file__, "--start", str(note), *map(str, cmd)], creationflags=flags)
+    begin = time.monotonic()
+    while time.monotonic() - begin < 20:
+        lines = note.read_text(encoding="utf-8").splitlines() if note.exists() else []
+        if lines:
+            return outer, int(lines[0])
+        time.sleep(0.1)
+    outer.kill()
+    raise OSError("the program was not started")
+
+
+def boxed(desktop, cmd, want, text, out):
+    """Point 5: the faults."""
+    note = out / f"message-{want}.txt"
+    outer, pid = started(cmd, note, DETACHED_PROCESS)
+    faults, begin, box = [], time.monotonic(), None
+    while not box and outer.poll() is None and time.monotonic() - begin < 20:
+        time.sleep(0.1)
+        box, title = desktop.window(pid, "#32770")
+    if not box:
+        outer.kill()
+        return ["no message box came"]
+    time.sleep(1)
+    desktop.picture(box, out / f"message-{want}.png")
+    said = desktop.texts(box)
+    print(f"  {title!a}: {said[:500]!a}")
+    if text not in said:
+        faults.append(f"the box does not say {text!a}")
+    # A box with only the button OK gives it the number of Cancel.
+    desktop.user.PostMessageW(box, WM_CLOSE, 0, 0)
+    try:
+        outer.wait(20)
+    except subprocess.TimeoutExpired:
+        outer.kill()
+        return faults + ["still running 20 s after the box was closed"]
+    code = note.read_text(encoding="utf-8").splitlines()[1]
+    return faults + ([] if code == str(want) else [f"exit code {code}, not {want}"])
+
+
+def in_console(cmd, want, text, out):
+    """Point 6: the faults."""
+    note = out / "console.txt"
+    outer, _ = started(cmd, note, CREATE_NEW_CONSOLE)
+    try:
+        outer.wait(30)
+    except subprocess.TimeoutExpired:
+        outer.kill()
+        return ["still running after 30 s: is there a message box?"]
+    lines = note.read_text(encoding="utf-8").splitlines() + ["", ""]
+    print(f"  exit code {lines[1]}, the console shows {lines[2][:500]!a}")
+    return ([] if lines[1] == str(want) else [f"exit code {lines[1]}, not {want}"]) + (
+        [] if text in lines[2] else [f"the console does not show {text!a}"])
 
 
 def dialogs(desktop, smoke, file, out):
@@ -311,6 +428,8 @@ def main():
             print(f"  FAIL: {f}")
         print("window.py: " + (f"FAILED, {len(faults)} fault(s)" if faults else "passed"))
         return 1 if faults else 0
+    if len(sys.argv) > 3 and sys.argv[1] == "--start" and sys.platform == "win32":
+        return starter(Path(sys.argv[2]), sys.argv[3:])
     if len(sys.argv) != 4 or sys.platform != "win32":
         print(__doc__)
         return 2
@@ -321,6 +440,7 @@ def main():
     # A letter that no code page of the runner shares with another one: the name goes through in UTF-16.
     dropped = out / "dropped ü 文.pdf"
     shutil.copy(file, dropped)
+    usage, missing = "usage: viewer-gtk [FILE.pdf]", "viewer-gtk: no document worker at"
     desktop = Desktop()
     failed = 0
     for name, act in [
@@ -329,8 +449,13 @@ def main():
                                           out / "desktop.png", dropped)),
             ("without a file", lambda: shown(desktop, [str(program)], re.compile(r"^LeanPDF$"),
                                              out / "empty.png")),
-            ("two files", lambda: refused([str(program), str(file), str(file)], 2)),
-            ("no worker.exe beside it", lambda: refused([str(alone / program.name), str(file)], 1))]:
+            ("two files", lambda: refused([str(program), str(file), str(file)], 2, usage)),
+            ("--help", lambda: refused([str(program), "--help"], 0, usage)),
+            ("no worker.exe beside it", lambda: refused([str(alone / program.name), str(file)], 1, missing)),
+            ("the kind of the program", lambda: [] if subsystem(program) == 2 else ["it has a console window"]),
+            ("two files, without a console", lambda: boxed(desktop, [program, file, file], 2, usage, out)),
+            ("no worker.exe, without a console", lambda: boxed(desktop, [alone / program.name, file], 1, missing, out)),
+            ("two files, in a console", lambda: in_console([program, file, file], 2, usage, out))]:
         print(f"== {name}", flush=True)
         try:
             faults = act()

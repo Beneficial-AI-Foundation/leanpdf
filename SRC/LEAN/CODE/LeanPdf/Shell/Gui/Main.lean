@@ -42,6 +42,8 @@ structure Setup where
   systemFiles : Bool := false
   /-- The menus are in the menu bar of the system (`Options.systemMenu`). -/
   systemMenu : Bool := false
+  /-- Ask at the start whether the program is x64 code on an ARM64 machine (`Options.emulated`). -/
+  asksEmulation : Bool := false
   /-- Paths and names of files are those of Windows (`Options.windows`). -/
   windows : Bool := System.Platform.isWindows
 
@@ -167,6 +169,7 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
   let worker ← match ← startWorker with
     | .ok w => pure w
     | .error e => App.eprintln s!"viewer-gtk: {e}"; return .error 1
+  let emulated ← if setup.asksEmulation then App.perform .x64Emulated else pure false
   let session : Session := { worker, requests := ← App.mkRef [], document := ← App.mkRef 0, preview := ← App.mkRef none
                              desk := ← Exec.Desk.new worker.cfg worker.stall worker.stallOn setup.windows }
   if let .file { bytes, .. } := first then
@@ -183,7 +186,7 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
                opts := { scale := setup.scale.getD .one, size, route := setup.route, mode, subst,
                          platform := setup.platform
                          takesDrops := setup.takesDrops, systemFiles := setup.systemFiles
-                         systemMenu := setup.systemMenu, windows := setup.windows } }
+                         systemMenu := setup.systemMenu, windows := setup.windows, emulated } }
 
 /-- What the loop asks of a session. -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=

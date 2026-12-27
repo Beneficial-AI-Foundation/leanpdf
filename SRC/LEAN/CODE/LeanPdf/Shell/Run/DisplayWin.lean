@@ -23,7 +23,7 @@ behind the bridge `c/win/lgtk_win_lean.c`. Lake compiles them with the clang of 
   with a choice (`State.ended`), and that files were dropped (`State.dropped`); and once. What is trusted: that Windows and the
   shim report as chosen or dropped only what the user confirmed or dropped. The program has no say in either: it asks with a
   number, and the names come from the shim.
-* **Rights, names and the browser** are in `Run/FilesWin.lean`.
+* **Rights, names, the browser and messages without a console** are in `Run/FilesWin.lean`.
 * **The clock** is the shim's (`winNow`), because the shim compares the deadlines of clipboard writes with it.
 * **The worker** stands beside the program, as `Backend.default` has it.
 -/
@@ -264,10 +264,11 @@ def State.window (s : State) : (c : WindowCall) → IO c.Result
   | .macService .. | .macAccessibility .. | .macTransfer .. | .macFiles .. | .macDragAnswer _
   | .macFullScreen _ | .macPointer _ | .macRoom | .macIme .. => throw (unavailable "a window of macOS")
 
-/-- **The Windows backend**: `base` with the window's calls, and the files and the browser of Windows. -/
+/-- **The Windows backend**: `base` with the window's calls, the files and the browser of Windows, and messages that need no
+console. -/
 def backend (base : Backend := .default) : IO Backend := do
   let s ← State.new
-  return { FilesWin.backend base with window := s.window }
+  FilesWin.speaking { FilesWin.backend base with window := s.window }
 
 /-- The bytes of a font linked into the program, as `Display.font`: by its place in lean-gtk's list
 (`FontAsset`), empty beyond its end. -/

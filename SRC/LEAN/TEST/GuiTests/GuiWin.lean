@@ -68,6 +68,7 @@ def proposed (windows : Bool) (name : String) : String :=
 
 /-- Ctrl+O asks for the dialog. -/
 def opening : World := (on clean.s true).play (acted 0 (.character 'o') { control := true })
+#guard Gui.winSetup.asksEmulation && !Gui.macSetup.asksEmulation && !({} : Gui.Setup).asksEmulation
 #guard Gui.winSetup.systemFiles && Gui.winSetup.windows && Gui.winSetup.takesDrops && Gui.winSetup.platform == .other
 #guard (panel opening).isSome && opening.s.files.chooser.isNone && (chosen opening "C:/docs/b.pdf" false).disk.log.contains "read C:/docs/b.pdf"
 -- lean-gtk gives no file on a share: the chooser in the window opens then.

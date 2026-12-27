@@ -149,7 +149,7 @@ def placeAt (s : State) (p : LeanGtk.Point) : Place :=
     else .elsewhere
 
 /-- Whether a panel of this area is over the window. -/
-def Part.panel (c : Part) : Bool := c.about || c.files.isSome
+def Part.panel (c : Part) : Bool := c.about || c.warning || c.files.isSome
 
 /-- **A button of the pointer went down.** An open menu takes it: in the menu, or on what opened it, the
 tap that follows acts; anywhere else it only closes the menu, as with Tk. -/
@@ -229,7 +229,7 @@ def update (m : Msg) (s : State) : Step Part :=
       let (_, _, width, fits) := filesShape s
       let most := (fileLines width log).length - fits
       .same { c with filesTop := min most (c.filesTop + n).toNat }
-  | .dismissPanel => .same { c with files := none, about := false }
+  | .dismissPanel => .same { c with files := none, about := false, warning := false }
   | .about true => .same { c.shut.still with about := true, files := none }
   | .about false => .same { c with about := false }
   | .escapeWindow =>
@@ -282,6 +282,7 @@ the first page, its zoom and the arrangement is the canvas's part. -/
 def notice (n : Notice) (s : State) : Step Part :=
   let c := s.chrome
   let blank : Part := { status := c.status, statusFor := c.statusFor, files := c.files, about := c.about
+                        warning := c.warning
                         filesTop := c.filesTop, stills := c.stills, fields := c.fields + 1, tabs := c.tabs
                         visits := c.visits
                         -- The user's own full screen stays.
@@ -350,7 +351,7 @@ def panelKey (s : State) (k : LeanGtk.KeyEvent) : Option (Step Part) :=
   let by' (n : Int) := some (update (.filesScroll n) s)
   let page : Int := (filesShape s).2.2.2
   match k.logical with
-  | .escape | .enter => some (.same { c with files := none, about := false })
+  | .escape | .enter => some (.same { c with files := none, about := false, warning := false })
   | .down => by' 1
   | .up => by' (-1)
   | .pageDown | .space => by' page
@@ -503,12 +504,14 @@ def top (s : State) : Option (LeanGtk.View Gui.Msg) := barsView s (above s) Look
 /-- The bars below the canvas. -/
 def bottom (s : State) : Option (LeanGtk.View Gui.Msg) := barsView s (below s) "bottom"
 
-/-- What this area draws over the window: the files touched or About, the open menu, the tooltip. -/
+/-- What this area draws over the window: the files touched, About or the warning about
+emulation, the open menu, the tooltip. -/
 def dialog (s : State) : Option (LeanGtk.View Gui.Msg) :=
   if !s.opts.bars then none
   else
     let c := s.chrome
     let views := (c.files.map (filesView s)).toList ++ (if c.about then [aboutView s] else []) ++
+      (if c.warning then [warningView s] else []) ++
       (c.popup.bind (menuView s)).toList ++ (tipView s).toList
     if views.isEmpty then none else some (LeanGtk.Group do for v in views do v)
 

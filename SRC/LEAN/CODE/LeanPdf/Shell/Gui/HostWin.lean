@@ -122,8 +122,8 @@ namespace LeanPdf.Shell.Gui
 def winHost : WindowHost := fun fonts handlers prog config =>
   return (← Host.runWin fonts handlers prog config).code
 
-/-- How the viewer runs on Windows: the keys of the other systems, the dialogs of the system for files, and the paths of
-Windows. -/
-def winSetup : Setup := { systemFiles := true, windows := true }
+/-- How the viewer runs on Windows: the keys of the other systems, the dialogs of the system for files, the paths of Windows,
+and the question whether an emulator runs it, as Windows does with x64 programs on ARM64. -/
+def winSetup : Setup := { systemFiles := true, windows := true, asksEmulation := true }
 
 end LeanPdf.Shell.Gui

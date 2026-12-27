@@ -172,7 +172,7 @@ place, if somebody planted one, but runs nothing from it.
    `close [open {C:/Users/Public/planted.txt} w]; error planted`, put it at `C:\spb\tcltk\lib\tcl9tk90.dll`, start the viewer of the release zip as another user, and check that
    `C:\Users\Public\planted.txt` does not appear. Remove `C:\spb` afterwards.
 
-## Phase 30: the lean-gtk viewer (row 30.17b)
+## Phase 30: the lean-gtk viewer (rows 30.17b, 30.17c)
 
 The development machine has no Windows. There the program for Windows ran with a stand-in for Win32
 (`SRC/NATIVE/windows/gtk/fake.sh`), and `file_win.c` was compiled and linked against the headers and libraries of
@@ -181,6 +181,8 @@ MinGW, not run. The CI job `windows-gtk` runs the rest:
 | Step of the job | What it shows on Windows |
 |---|---|
 | "the shipped program, seen from outside, and closed" (`window.py`) | the window with a file named by a full path with `\`; a second file dropped on it with a real `WM_DROPFILES` is shown (`dropped.png`) |
+| the same step | the program has no console window, and none opens for the worker; the usage text and "no document worker" come through a pipe with the exit codes 2, 0 (`--help`) and 1, in a message box at a start without a console (`message-2.png`, `message-1.png`), and on the console of the program that started it |
+| the smoke program (`viewer-gtk-win-smoke.exe`) | the pointer gets the I-beam over text and the arrow beside it; a move to a display with twice the scale and back gives new pictures. The move is played to the program, not made by Windows |
 | "the dialogs of Windows save a file and open one" (`window.py --dialogs`) | the program's Ctrl+Shift+S and Ctrl+O bring the real dialogs (`dialog-1.png`, `dialog-2.png`), the script answers them, the file is saved under the new name as an update, the other one is opened |
 | "Scripted sessions without a window": `gui.save.reopen/disk` | a save keeps an access list that differs from the folder's |
 | `gui.save.targets/disk` | a read-only file, a folder that is closed to the user, a file changed meanwhile |
@@ -188,6 +190,29 @@ MinGW, not run. The CI job `windows-gtk` runs the rest:
 | `gui.save.stall/disk`, `gui.open.stall`, `gui.work.*` | a worker that is ended, stands still or refuses |
 
 ### For a person with a Windows PC, `viewer-gtk-win.exe`
+
+What no machine of ours shows. Each point says what has to happen; note what does not. W10 needs a PC with an ARM processor.
+
+* **W1. Scale.** At 100 % and at 150 % (Settings > Display): text and pages are sharp, the bars keep their proportions, and the
+  window fits on the display. At 150 % on a display of 1080 lines it probably opens higher than the display: note it.
+* **W2. Two displays** with different scales: drag the window over and back. The pages are sharp again after a moment, the
+  same place stays in view, and the window does not grow or shrink by itself. Also with the lid closed and opened.
+* **W3. Wheel and trackpad.** Both scroll; Ctrl with the wheel and a pinch zoom about the pointer; two fingers sideways move a
+  page that is wider than the window.
+* **W4. Ctrl with `+`, `-` and `0`**, also on the number pad and with a German layout. `+` and `-` are expected not to work.
+* **W5. Clipboard.** Copy a text with `é` from a document into Notepad; paste `é` and an emoji from Notepad into the search field.
+* **W6. Input methods.** Japanese or Chinese into the search field and into a note: the candidates stand at the caret. Dead keys
+  (`´` then `e`), and Windows+`.` for an emoji.
+* **W7. Narrator** (Ctrl+Windows+Enter): the menus, the toolbar and the question at closing are read, Tab goes round, and
+  Narrator+Enter presses the button.
+* **W8. Closing** without marks: at once. With marks that are not saved: the question comes, for the cross, Alt+F4 and the
+  taskbar. Cancel keeps the window and the marks.
+* **W9. The start from Explorer**: double-click on the program, and a PDF dropped on its icon. No black window opens, not even for
+  a moment, also when a document is opened. A copy without `worker.exe` shows a message box. In a command prompt
+  `viewer-gtk-win.exe --help` prints the text there; press Enter for a new prompt.
+* **W10. x64 on ARM.** The program shows the warning at each start and the note in the status line.
+
+And the files:
 
 1. Drop one file and then three from Explorer; drop a file from a network share: nothing happens and nothing is said.
 2. Open a file, open it in Word or a PDF program too, mark text and save: the message says that it is open elsewhere.
