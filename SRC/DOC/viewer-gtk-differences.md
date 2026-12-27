@@ -40,7 +40,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Drop a file on the window: rules, refusals, "N other files ignored" | yes | yes | built on Linux; the refusals have the words of `App/Drop.lean`. Differently: a drag with time stamp 0 is refused by lean-gtk; "N other files ignored" is said once, not beside every later status; built for macOS (30.16b) and Windows (30.17b) | 30.14b, 30.31, G4d | `gui.open.drop` |
 | A drag that would open nothing is refused while over the window | no | yes | will lack; the status line says why after the drop | N9 | `gui.open.drop` |
 | Files on a Windows network path | yes (no rule against it in the toolkit; not tested) | not applicable | lacks in dialog and drop, unless the share has a drive letter. The dialog's choice of such a file opens the chooser in the window, which shows shares; after such a drop nothing is said. On the command line it works as a path with a drive (30.17b, checked with made-up paths) | 30.17, G1c | `gui.open.drop` |
-| Open from the file manager | Linux: desktop file; Windows: Open With starts the program with the path | Finder, Dock icon, `open -a`, also while running | Linux and Windows planned; macOS: not built, the program says so and nothing is read (§1.17) | 30.22, 30.34, G4e | `gui.os.open-document` |
+| Open from the file manager | Linux: desktop file; Windows: Open With starts the program with the path | Finder, Dock icon, `open -a`, also while running | Linux: built (30.22), the bundle's installer adds a menu entry of its own; it names no file type, so the preview is not proposed for PDFs. Windows: by the program's icon only (§1.18). macOS: not built, the program says so and nothing is read (§1.17) | 30.22, 30.34, G4e | `gui.os.open-document` |
 | Recent documents | no | system list (Dock menu) | will lack | **gap 7** | — |
 | Close the document, `Cmd.close` | Ctrl+W; the window stays, empty | ⌘W closes the window | built on Linux: asks about unsaved marks; on macOS as in Tk, since the window is the only one | 30.14a | `gui.window.close` |
 | Quit, `Cmd.quit` | Ctrl+Q, close button | ⌘Q, Dock, application menu | built on Linux: asks about unsaved marks; also while a file is read that never ends (a pipe, a network folder), where the Tk window stands still; built for macOS (30.16b): in the application menu, with the same question | 30.14a, 30.35, 30.42, G4g | `gui.window.close` |
@@ -195,7 +195,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Full screen by a command | no | View → Enter Full Screen, green button | Linux and Windows planned (new there); built for macOS (30.16b), also ⌃⌘F | 30.13, 30.30, G4c | `gui.window.fullscreen` |
 | Full screen asked for by the document; Escape leaves | yes | yes | built on Linux; built for macOS (30.16b); Windows planned | 30.13, 30.30, G4c | `gui.window.fullscreen` |
 | Identity line in full screen: name and path of the file | yes | yes | built on Linux, differently: our own line under lean-gtk's strip, which names only the program | 30.13, N7 | `gui.warn.honest` |
-| Icon and class of the window; icon of the program | yes | app bundle | planned; X11 met since 2026-12-26 | 30.16, 30.17, 30.22, N8 | `gui.window.title` |
+| Icon and class of the window; icon of the program | yes | app bundle | the class is `LeanPDF` on Linux, and the menu entry of the bundle names it (30.22); icon of the program built on all three; X11 met since 2026-12-26 | 30.16, 30.17, 30.22, N8 | `gui.window.title` |
 | Status line with page, zoom, notes, errors | bottom strip | subtitle, and a pill that fades | built on Linux, as the strip | 30.13 | `gui.window.title` |
 
 ### 1.10 Warnings and notices
@@ -377,7 +377,7 @@ Win32; not Windows. The CI job `windows-gtk` runs it there; what it checks is in
 | Usage text, a missing worker, a window that does not open | built. The program has no console window, unlike `viewer.exe`. Into a pipe or a file as ever; at a start from a command line on that console, after the prompt, because a shell does not wait for a program with a window; otherwise in a message box. A note about a stopped worker gets no box: it goes to a console or nowhere, and the status line says it | — |
 | Size of the window at the start | built (30.49): 1200 by 960 in units of 1/96 inch, as in Tk, or on a side with less room what the main screen has beside the task bar, with the frame of the window; never below 200. `LEANPDF_VIEWER_GEOMETRY` is taken as it is. If Windows does not say the room: 1200 by 960. The room is that of the main screen, also when Windows opens the window on another one | W1 |
 | Dark mode | built. The first frame has light bars, because the program is told after it. **Contrast themes**: our bars are light or dark as the theme is, in our colours and not in those of the theme, which lean-gtk does not tell; its own fields get its set with more contrast. The title bar follows the ordinary setting (lean-gtk) | lean-gtk |
-| Installed program, "Open with" | not built | 30.22 |
+| Installed program, "Open with" | no installer and no entry of its own in "Open with": the preview is a zip with `LeanPDF-gtk.exe` and `worker.exe` (30.22). Started with a file's name, or with a file dropped on its icon, it opens that file | — |
 
 ## Part 2: test cases
 
@@ -646,7 +646,7 @@ All of it is planned.
 | The warning about missing fonts on macOS | Tk only | 30.13 |
 | Full screen by a command on Linux and Windows | only when the document asks | 30.13 |
 | The same headless test sessions on Linux, macOS and Windows, without a window | 54, 37 and 5 different cases | 30.15–30.17 |
-| A Linux bundle without Tcl, Tk and their X libraries | bundled | 30.22 |
+| A Linux bundle without Tcl, Tk and their X libraries: built (30.22), `LeanPDF-gtk-linux-<arch>.tar.gz`; the programs link the C library only. Without `inspect` | bundled | 30.22 |
 
 What the statements do not cover: lean-gtk's own native code and the systems' libraries stay trusted, as Tk and
 AppKit are today.

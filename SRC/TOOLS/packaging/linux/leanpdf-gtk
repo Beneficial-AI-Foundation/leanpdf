@@ -1,0 +1,6 @@
+#!/bin/sh
+# Starts the LeanPDF preview with the lean-gtk window from the folder that this file is in.
+#   ./leanpdf-gtk [FILE.pdf]
+# The viewer finds bin/worker beside itself. No library path is needed: both link only the C library.
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/bin/viewer-gtk" "$@"
