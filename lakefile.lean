@@ -605,6 +605,10 @@ meta if get_config? gtk == some "true" then do
     (Job.collectArray infos).bindM fun is => do
       let objs := is.foldl (fun acc i => i.objs.foldl
         (fun a o => if a.contains o then a else a.push o) acc) #[]
+      -- The list of the inputs, for `SRC/TOOLS/capability-scan.py`, as Lake writes one for an executable.
+      createParentDirs (pkg.staticLibDir / "libleanpdfgtkmac.rsp")
+      IO.FS.writeFile (pkg.staticLibDir / "libleanpdfgtkmac.rsp")
+        (objs.foldl (fun t o => t ++ s!"\"{o}\"\n") "")
       buildStaticLib (pkg.staticLibDir / "libleanpdfgtkmac.a") (objs.map pure)
 
   /-- **The lean-gtk viewer for macOS** (task 30.16a): `SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app`. Lake builds
