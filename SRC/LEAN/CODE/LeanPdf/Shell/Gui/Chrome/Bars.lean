@@ -23,7 +23,7 @@ of the boxes of the tool bar. -/
 def backdrop (s : State) (bands : List Band) (b : Box) : LeanGtk.View Gui.Msg :=
   let boxes := bands.filterMap fun band => (bandBox s band).map (band, ·)
   let pieces := if bands.contains .toolbar then tools s else []
-  picture b b fun px k =>
+  picture b b fun px _ =>
     (boxes.flatMap fun (band, r) => match band with
       | .identity => [filled (px r) Look.text]
       | .menubar => [filled (px r) bar]
@@ -142,7 +142,7 @@ def menuView (s : State) (p : Popup) : Option (LeanGtk.View Gui.Msg) := do
   let (w, h) := menuSize rs
   let all : Box := ⟨0, 0, w, h⟩
   let content : LeanGtk.View Gui.Msg := area all do
-    picture all all fun px k => (filled (px all) paper) ::
+    picture all all fun px _ => (filled (px all) paper) ::
       (rowBoxes w rs).filterMap fun (_, r, q) =>
         if r.sep then some (filled (px ⟨q.x + 8, q.y + 4, q.w - 16, 1⟩) Look.line) else none
     for (i, r, q) in rowBoxes w rs do

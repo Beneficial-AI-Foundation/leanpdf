@@ -117,13 +117,21 @@ def pressed (s : State) (p : Pointer) (button : UInt8) (act : Option LeanGtk.Use
     if c.panel then .same c
     else
       let place := placeAt s p.position
+      let on' := (c.hover.map (·.key)).getD ""
+      let blur := if s.side.selected.isSome && !on'.startsWith "thumb " then [Gui.Msg.side .thumbBlur] else []
+      -- The pointer is on an attachment of the side bar: its control says which.
+      let attachment := if button == 3 && on'.startsWith "attachment " then
+        ((on'.splitOn " ").getLast?.bind (·.toNat?)) else none
+      if let some row := attachment then
+        .same { c.pop (.attachment row) with menuAt := some p.position }
+      else
       let c := match fieldAt s x y with
         | some f =>
           if c.typing == some f then c
           else { c with typing := some f, field := if f == .page then some "" else none }
         | none => c.still
       { part := c
-        send := .pressed place :: (if place == .pages then .pointer p act ::
+        send := .pressed place :: blur ++ (if place == .pages then .pointer p act ::
           (if button == 3 && !s.pages.isEmpty then [.chrome (.contextMenu p.position)] else []) else []) }
 
 /-- How long the pointer rests before the tooltip comes, as in the Tk viewer. -/
