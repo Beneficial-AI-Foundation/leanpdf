@@ -62,7 +62,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Fit width, `Cmd.fitWidth` | `w` | `w` | planned | 30.11 | `gui.view.zoom-rotate` |
 | Automatic Zoom and the preset list (50–400 %) | yes | yes | planned | 30.11, 30.13 | `gui.toolbar.fields` |
 | Zoom keeps the point in the window's centre | yes | yes | planned | 30.11 | `gui.view.anchor` |
-| Zoom about the pointer with the wheel | Ctrl+wheel | ⌘+wheel | built, differently: about the middle of the cell of 32 points under the pointer, at most 16 points away from it in each direction | 30.11, N1 | `gui.view.wheel` |
+| Zoom about the pointer with the wheel | Ctrl+wheel | ⌘+wheel | built, differently: about the middle of the cell of 32 points under the pointer, at most 16 points away from it in each direction (more in a window wider than 2,100 points) | 30.11, N1 | `gui.view.wheel` |
 | Pinch zoom, live | no | yes | will lack until G5a | 30.33, G5a | `gui.zoom.pinch` |
 | Rotate right, `Cmd.rotateCw` | `r` | ⌘R | planned | 30.11 | `gui.view.zoom-rotate` |
 | Rotate left, `Cmd.rotateCcw` | `R` | ⌘L | planned | 30.11 | `gui.view.zoom-rotate` |
