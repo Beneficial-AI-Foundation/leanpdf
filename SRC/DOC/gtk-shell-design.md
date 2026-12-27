@@ -366,11 +366,19 @@ file with the changes, `State.gen` goes up by one, and nothing is saved.
 (`LeanGtk/Tree/ToLayout.lean:338`). The keyboard goes to a field with `Cmd.focus` and its path in the window; `GuiTests/GuiEdit.lean`
 checks the two paths.
 
-**`Fx`**: `work` (ask, cancel, raise, collect, setDoc), `file` (read, compare, write, probe, seed, date; with a `Grant`
-or a path; **no `Op` gives the date yet**, the Tk viewer asks Tcl), `chooser` (start, list, stop, answer; types only until 30.7b), `link` (openUri), `log` (filesTouched).
+**`Fx`**: `work` (ask, cancel, raise, collect, setDoc), `file` (read, compare, write, probe, prepare: the date and random
+bytes, check; with a `Grant` or paths; **no `Op` gives the date yet**, the Tk viewer asks Tcl), `chooser` (start, list, stop, answer; both refused until 30.7b), `link` (openUri), `log` (filesTouched).
 `Reply` has one constructor for each group and `notBuilt`, which the user sees. Copying is `Cmd.clipboardWrite` with
 the activation of the event. All three hosts decline `Cmd.openURI` (`X11/Host.lean:195`, `Mac/Loop.lean:174`,
 `Win/Loop.lean:285`), so links go through `Fx.link`.
+
+**Files (30.14a).** One `Files.Job` is under way at most: what for (`Purpose`), what it waits for (`Stage`), its target, whether
+that is `allowed`, and what comes after it (`next`). An answer that no stage waits for changes nothing. Saving into the
+opened file goes `preparing`, `building` (the worker), `checking` (a fresh worker), `probing`, `comparing`, the question,
+`granting`, `comparing` again, `writing`; then the file is opened again from the bytes written, and `next` follows.
+`GuiTests/GuiFiles.lean` proves, for every state of the program: while marks are not saved only Don't Save lets the
+document go (`lets_go_only_if_allowed`, `lost_only_by_no`), and `FileFx.write` goes only to a path that the user said yes to or
+newly named (`writes_only_allowed`). Both are about the area of the files, not about the host.
 
 **Where this differs from the first proposal**
 

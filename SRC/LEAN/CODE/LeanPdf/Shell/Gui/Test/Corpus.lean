@@ -158,8 +158,8 @@ def ms (ns : Nat) : String := s!"{ns / 1000000}.{ns / 100000 % 10}"
 /-- The text of the note of a session. -/
 def noteText (word : String) : String := s!"Note on {word}"
 
-/-- The steps of a session on `TITLE|WORD`. Save and open again (row 30.14) is not built yet; so the marks are undone, and
-the document can be closed. -/
+/-- The steps of a session on `TITLE|WORD`. Saving waits for the operations of task 30.14b; so the marks are undone, and
+the document can be closed without a question. -/
 def session (about : String) : List (String × String) :=
   let (title, word) := match about.splitOn "|" with
     | [title, word] => (title, word)

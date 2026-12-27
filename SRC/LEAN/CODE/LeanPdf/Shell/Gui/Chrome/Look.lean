@@ -3,6 +3,8 @@ import LeanPdf.Shell.Gui.Chrome.Icons
 import LeanPdf.Shell.Gui.Chrome.Widths
 import LeanPdf.Shell.App.Words
 import LeanGtk.Widgets.TextField
+import LeanGtk.View.Builder
+import LeanGtk.View.Modifiers
 import LeanGtk.View.Offset
 
 /-!
@@ -164,9 +166,9 @@ def Face.fill (f : Face) (isOn : Bool) : Option Rgba :=
   | .rest => if isOn then some Look.on else none
   | .off => none
 
-/-- Part of the key of every control: a control is another node after a click and after Tab, so that lean-gtk's
-own focus, which nobody sees, does not stay on it. -/
-def birth (s : State) : Nat := s.canvas.clicks + s.chrome.tabs
+/-- Part of the key of every control: a control is another node after a click and after Tab, also in a
+question, so that lean-gtk's own focus, which nobody sees, does not stay on it. -/
+def birth (s : State) : Nat := s.canvas.clicks + s.chrome.tabs + s.files.turns
 
 /-- The name of the nodes of controls; `Chrome.stops` looks for it. -/
 def controlNode : String := "Control"

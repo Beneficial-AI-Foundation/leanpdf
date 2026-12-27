@@ -61,6 +61,8 @@ inductive Msg where
   | commitBox
   /-- The document may go away: what is drawn and typed becomes marks first. Sent before Open, Close and Quit. -/
   | storeOpen
+  /-- The marks with those of an XFDF file, for which there is room (`Files.imported`): a step of the history. -/
+  | imported (marks : Marks.Store)
   /-- Close a transient of this area. -/
   | dismiss (t : Toolbar.Transient)
 

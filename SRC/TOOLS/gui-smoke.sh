@@ -23,11 +23,13 @@ repo="$PWD"
 # ---- The cases: name, and what it shows. The function `case_…` has the name with _ for . and -.
 all_cases=(
   "gui.open.basic|a file is opened and drawn; End, Home; the title follows"
-  "gui.start.cli|viewer-gtk: usage, a missing file, no display, window size and view from the environment"
+  "gui.start.cli|viewer-gtk: help, usage, no file, a missing file, a name with a dash, no display, window size and view from the environment"
   "gui.ship.no-hooks|viewer-gtk: it runs, and has no test code or test variable in it"
   "gui.work.none|viewer-gtk without its worker beside it opens no window"
   "gui.open.stall|viewer-gtk with a worker that never answers: the window is alive and quits"
   "gui.window.title|title and class as the window system has them"
+  "gui.window.close|unsaved marks: the window manager, Ctrl+W and Ctrl+Q ask; Return is Cancel; Don't Save ends"
+  "gui.open.drop|another program drags files over the window: what is taken, and that nothing is lost"
   "gui.window.fullscreen|a document asks for full screen: the strip of the toolkit, the page, Escape"
   "gui.view.wheel|the wheel scrolls, Control and the wheel zoom"
   "gui.view.deep|800 %: tiles, a sharp edge, scrolling there"
@@ -182,6 +184,19 @@ elif sys.argv[1] == "icon":   # XWD XWD: the middle of the yellow that only the 
     (w, h, a), (_, _, b) = picture(sys.argv[2]), picture(sys.argv[3])
     seen = [(x, y) for y in range(70, h - 30) for x in range(w) if b(x, y) == (255, 255, 152) != a(x, y)] or [(0, 0)]
     print(sum(p[0] for p in seen) // len(seen), sum(p[1] for p in seen) // len(seen))
+elif sys.argv[1] == "delete":  # WINDOW: what a window manager sends when its close button is pressed
+    import ctypes as C, ctypes.util
+    x, L = C.CDLL(ctypes.util.find_library("X11") or "libX11.so.6"), C.c_ulong
+    x.XOpenDisplay.restype, x.XInternAtom.restype = C.c_void_p, L
+    x.XInternAtom.argtypes, x.XCloseDisplay.argtypes = [C.c_void_p, C.c_char_p, C.c_int], [C.c_void_p]
+    x.XSendEvent.argtypes = [C.c_void_p, L, C.c_int, C.c_long, C.c_void_p]
+    class Message(C.Structure):
+        _fields_ = [("type", C.c_int), ("serial", L), ("send", C.c_int), ("display", C.c_void_p), ("window", L),
+                    ("kind", L), ("format", C.c_int), ("l", C.c_long * 5), ("pad", C.c_long * 24)]
+    d, w = x.XOpenDisplay(None), int(sys.argv[2])
+    m = Message(type=33, window=w, kind=x.XInternAtom(d, b"WM_PROTOCOLS", 0), format=32)
+    m.l[0] = x.XInternAtom(d, b"WM_DELETE_WINDOW", 0)
+    x.XSendEvent(d, w, 0, 0, C.byref(m)); x.XCloseDisplay(d)
 elif sys.argv[1] == "differ":  # XWD XWD [X0 Y0 X1 Y1]: how many pixels differ, every second one looked at
     (w, h, a), (_, _, b) = picture(sys.argv[2]), picture(sys.argv[3])
     x0, y0, x1, y1 = map(int, sys.argv[4:8] or (0, 0, w, h))
@@ -310,12 +325,24 @@ case_gui_open_basic() {
 }
 
 case_gui_start_cli() {
-  local code
+  local code word
   py pdf "$dir/small.pdf" 3 300 200
-  "$shipped" > "$dir/cli.out" 2>&1; code=$?
-  expect "without a file" "$code" 2; grep -q "^usage: " "$dir/cli.out" || fail "no usage text"
-  "$shipped" "$dir/missing.pdf" > "$dir/cli.out" 2>&1; code=$?
-  expect "a missing file" "$code" 1; grep -q "could not be read" "$dir/cli.out" || fail "no reason for a missing file"
+  py pdf "$dir/-odd.pdf" 3 300 200
+  for word in --help -h; do
+    "$shipped" "$word" > "$dir/cli.out" 2> "$dir/cli.err"; code=$?
+    expect "$word" "$code" 0; grep -q "^usage: " "$dir/cli.out" || fail "$word: no usage text"
+  done
+  "$shipped" "$dir/small.pdf" "$dir/-odd.pdf" > "$dir/cli.out" 2>&1; code=$?
+  expect "two files" "$code" 2; grep -q "^usage: " "$dir/cli.out" || fail "no usage text"
+  # A window opens without a file, and for a file that is not there: the reason is in it, as in the Tk viewer.
+  session 700 500 "$shipped" || return
+  until_title "LeanPDF"; quit shipped; server_off
+  session 700 500 "$shipped" "$dir/missing.pdf" || return
+  until_title "LeanPDF"; quit shipped; server_off
+  # A name may start with a dash.
+  pushd "$dir" > /dev/null || return
+  session 700 500 "$shipped" -odd.pdf; popd > /dev/null || return
+  until_title "-odd.pdf - page 1/3 - LeanPDF"; quit shipped; server_off
   ( unset DISPLAY; timeout 20 "$shipped" "$dir/small.pdf" ) > "$dir/cli.out" 2>&1; code=$?
   expect "DISPLAY is not set" "$code" 3; [ -s "$dir/cli.out" ] || fail "no reason without a display"
   timeout 20 "$shipped" "$dir/small.pdf" > "$dir/cli.out" 2>&1; code=$?
@@ -392,6 +419,55 @@ case_gui_window_title() {
   keys Next Next; settle
   keys ctrl+w; until_title "LeanPDF"
   quit
+}
+
+# unsaved: words.pdf is open with one highlight; the picture `lit` has it.
+unsaved() {
+  local x0 y0 x1 y1 my w
+  py words "$dir/words.pdf" 2 "first line to mark" "second line"
+  session 1200 900 "$shipped" "$dir/words.pdf" || return 1
+  until_title "words.pdf - page 1/2 - LeanPDF"; settle; picture plain; bar plain || { quit shipped; return 1; }
+  w=$(((x1 - x0 + 1) / 18))
+  xdotool mousemove $((x0 + 8 * w)) "$my"; sleep 0.05; xdotool click --repeat 2 --delay 60 1; settle 0.2
+  keys h; until_title "\* words.pdf - page 1/2 - LeanPDF"
+  keys Escape; settle; picture lit
+}
+
+case_gui_window_close() {
+  local way
+  unsaved || return
+  for way in ctrl+q ctrl+w button; do
+    if [ "$way" = button ]; then py delete "$window"; else keys "$way"; fi
+    settle; picture "ask-$way"
+    [ "$(py differ "$dir/lit.xwd" "$dir/ask-$way.xwd")" -gt 50000 ] || fail "$way: no question"
+    keys Return; settle; picture "back-$way"
+    kill -0 "$viewer" 2> /dev/null || { fail "$way, then Return: the viewer is gone"; return; }
+    until_title "\* words.pdf - page 1/2 - LeanPDF"
+    [ "$(py differ "$dir/lit.xwd" "$dir/back-$way.xwd" 0 70 1200 860)" -lt 40 ] || fail "$way: the page is not as before"
+  done
+  # Save lacks its operation until task 30.14b: the mark stays.
+  keys ctrl+q; settle 0.2; keys Tab Return; settle; picture save
+  until_title "\* words.pdf - page 1/2 - LeanPDF"
+  # Shift+Tab goes from Cancel to Don't Save.
+  keys ctrl+q; settle 0.2; keys shift+Tab; settle 0.2; picture ring; keys Return; ended 0
+}
+
+case_gui_open_drop() {
+  local source="$repo/SRC/TOOLS/xdnd-source.py" said
+  unsaved || return
+  printf 'file://%s\r\n' "$dir/words.pdf" > "$dir/list"
+  : > "$dir/none"
+  said="$(python3 -I "$source" text "$dir/none" 1000 2>&1 | tr '\n' ' ')"
+  case "$said" in *"status 0"*) ;; *) fail "text is taken: $said" ;; esac
+  said="$(python3 -I "$source" uris "$dir/list" 1000 2>&1 | tr '\n' ' ')"; settle; picture dropped
+  case "$said" in *"status 1"*"finished 1"*) ;; *) fail "a list of files is not taken: $said" ;; esac
+  python3 -I "$source" gone "$dir/list" 1000 > /dev/null 2>&1; settle
+  kill -0 "$viewer" 2> /dev/null || { fail "a source that is gone ends the viewer"; return; }
+  # The status line says what became of it; the document and its mark stay.
+  [ "$(py differ "$dir/lit.xwd" "$dir/dropped.xwd" 0 874 1200 900)" -gt 40 ] || fail "nothing is said about the drop"
+  [ "$(py differ "$dir/lit.xwd" "$dir/dropped.xwd" 0 70 1200 860)" -lt 40 ] || fail "the page is not as before"
+  until_title "\* words.pdf - page 1/2 - LeanPDF"
+  keys ctrl+z; until_title "words.pdf - page 1/2 - LeanPDF"; quit shipped
 }
 
 case_gui_window_fullscreen() {

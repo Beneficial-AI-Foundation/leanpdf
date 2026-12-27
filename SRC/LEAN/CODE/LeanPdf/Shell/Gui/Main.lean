@@ -11,9 +11,8 @@ import LeanPdf.Api
 /-!
 # The lean-gtk viewer: start, worker session, effects (tasks 30.9, 30.10b)
 
-Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §2.3 and §8. `viewer-gtk FILE` shows the document
-in a continuous column, scrolls and zooms; what else a menu key asks for is said to be not built yet. The file is read here, through the grant
-of the command line, and parsed and rendered only by the confined worker, as in the Tk viewer
+Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §2.3 and §8. `viewer-gtk FILE` shows the document;
+without a name the window asks for one. The file is read here, through the grant of the command line, and parsed and rendered only by the confined worker, as in the Tk viewer
 (`Worker.ClientApp`).
 
 The window is opened after the worker has been started and asked for the document facts, so nothing
@@ -45,6 +44,39 @@ def Session.effect (s : Session) : Fx → App (Option Reply)
   | .chooser f => Exec.chooser f
   | .link f => Exec.link f
   | .log f => Exec.log f
+
+/-- What `--help` prints. -/
+def usage : String :=
+  "usage: viewer-gtk [FILE.pdf]
+Shows FILE in a window, or asks for a file.
+The menus (File, Edit, View, Go, Help) have every command with its key. Alt and the underlined letter
+opens a menu, Tab goes round the bars, Escape closes what is open.
+LEANPDF_VIEWER_GEOMETRY=WxH: size of the window at the start, 200 to 10000 each (default 1200x960).
+LEANPDF_VIEWER_VIEW=single|continuous|facing|continuous-facing: how files open that do not say so.
+Not built yet: choosing a file in the window, and writing files (tasks 30.7b and 30.14b).
+Exit codes: 0 the window was closed, 1 the document worker is missing, 2 wrong usage, 3 no display."
+
+/-- What the command line asks for. -/
+inductive CommandLine where
+  /-- Print the usage text, and end. -/
+  | help
+  /-- Show this file, or ask for one. -/
+  | show (file : Option String)
+  /-- It is wrong: print the usage text to the terminal's error output, and end with 2. -/
+  | wrong
+  deriving DecidableEq, Repr
+
+/-- **Reads the command line**, as the Tk viewer does: at most one name. A name may start with a dash; only the
+two words for help are none. -/
+def commandLine : List String → CommandLine
+  | [] => .show none
+  | ["--help"] | ["-h"] => .help
+  | [file] => .show (some file)
+  | _ => .wrong
+
+#guard commandLine [] == .show none && commandLine ["-h"] == .help && commandLine ["--help"] == .help
+#guard commandLine ["-x.pdf"] == .show (some "-x.pdf") && commandLine ["--", "a.pdf"] == .wrong &&
+  commandLine ["a.pdf", "b.pdf"] == .wrong && commandLine ["--help", "a.pdf"] == .wrong
 
 /-- Reads the file named on the command line (`Op.cliGrant`), with its grant, or says why not. -/
 def readFile (file : String) : App (Except String (Grant × ByteArray)) :=
@@ -87,27 +119,32 @@ structure Ready where
   session : Session
   /-- The program's options. -/
   opts : Options
-  /-- The document that the program waits for. -/
-  first : Files.Opening
+  /-- The document that the program waits for, or why there is none. -/
+  first : Files.First
   /-- The host's configuration. -/
   config : LeanGtk.Driver.Config
   /-- Fonts of the system for the window's own text. -/
   more : Array (LeanGtk.Face .default) := #[]
 
 /-- Reads the file, starts the worker and asks it for the document facts; or the exit code, after a
-message on the terminal. -/
+message on the terminal. A file that cannot be read is no reason to end: the window says why. -/
 def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
-  let [file] := args
-    | App.eprintln "usage: viewer-gtk FILE.pdf"; return .error 2
-  let (grant, bytes) ← match ← readFile file with
-    | .ok read => pure read
-    | .error e => App.eprintln s!"viewer-gtk: this file could not be read ({e})"; return .error 1
+  let file ← match commandLine args with
+    | .help => App.println usage; return .error 0
+    | .wrong => App.eprintln usage; return .error 2
+    | .show file => pure file
+  let first : Files.First ← match file with
+    | none => pure .none
+    | some file => match ← readFile file with
+      | .ok (grant, bytes) => pure (.file { grant, bytes })
+      | .error e => pure (.failed s!"{file} could not be read: {Save.oneLine e}")
   let worker ← match ← startWorker with
     | .ok w => pure w
     | .error e => App.eprintln s!"viewer-gtk: {e}"; return .error 1
   let session : Session := { worker, requests := ← App.mkRef [], document := ← App.mkRef 0, preview := ← App.mkRef none }
-  session.setDocument (some (firstDocument, bytes))
-  discard <| session.submit factsSerial .docFacts 0
+  if let .file { bytes, .. } := first then
+    session.setDocument (some (firstDocument, bytes))
+    discard <| session.submit factsSerial .docFacts 0
   -- While the worker reads the document. The monitor allows and logs it only at the start.
   let (subst, faces) ← Chrome.readFonts limits
   let size ← startSize
@@ -115,7 +152,7 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
   let config : LeanGtk.Driver.Config := {
     size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := some setup.scale, background := Canvas.background,
     applicationName := "LeanPDF", windowClass := "LeanPDF", sharedMemory := setup.sharedMemory }
-  return .ok { session, config, more := Chrome.usable faces, first := { grant, bytes }
+  return .ok { session, config, more := Chrome.usable faces, first
                opts := { scale := setup.scale, size, route := setup.route, mode, subst } }
 
 /-- What the loop asks of a session. -/

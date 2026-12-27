@@ -14,7 +14,7 @@ open LeanPdf LeanPdf.Core LeanPdf.Shell LeanPdf.Shell.App
 
 /-- The commands of a menu with whether they can run now, as the command table says. -/
 def tableOf (s : State) (m : Menu.Menu) : List (String × String × Bool) :=
-  m.entries.filterMap fun e => e.cmd?.map fun c => (c.label, c.accelOn s.opts.platform, c.enabled s.context)
+  m.entries.filterMap fun e => e.cmd?.map fun c => (c.label, c.accelOn s.opts.platform, s.can c)
 
 /-- Opens every menu and compares its rows with the command table. -/
 def Drive.menusAgree (d : Drive) (when' : String) : Test Unit := do
@@ -162,15 +162,18 @@ def keysCase : Test Unit := do
       onPages 6 fun d => do
         ready d
         let before := digest (← d.state) none
-        let live := c.enabled (← d.state).context
+        let live := (← d.state).can c
         d.key k mods
         let byKey := digest (← d.state) (← d.ended.get)
+        -- The key says why nothing happens where the row is only grey.
+        let told := (← d.state).hears c && !live
         onPages 6 fun e => do
           ready e
           e.menu i c.label
           let byMenu := digest (← e.state) (← e.ended.get)
-          same s!"{key.label .other} and {m.label} > {c.label}" byKey byMenu
-        check s!"{c.label}: something happens exactly if it can run" ((byKey != before) == live)
+          same s!"{key.label .other} and {m.label} > {c.label}" byMenu (if told then before else byKey)
+        check s!"{c.label}: something happens exactly if it can run" ((byKey != before) == (live || told))
+        if told then check s!"{c.label}: the reason is said" !(← d.state).chrome.status.isEmpty
   -- The menus themselves by the keyboard.
   onPages 6 fun d => do
     for (m, i) in Menu.menubar.zipIdx do

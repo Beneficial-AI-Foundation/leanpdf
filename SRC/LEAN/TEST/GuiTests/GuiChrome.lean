@@ -91,7 +91,7 @@ def icons (s : State) : List String :=
 
 /-- A menu of the command table as it should be shown: title, keys, and whether it can be chosen. -/
 def expected (s : State) (es : List Menu.Entry) : List (String × String × Bool) := es.filterMap fun
-  | .cmd c | .check c _ => some (c.label, c.accelOn s.opts.platform, c.enabled s.context)
+  | .cmd c | .check c _ => some (c.label, c.accelOn s.opts.platform, s.can c)
   | _ => none
 
 /-- The rows of a menu that are commands. -/
@@ -110,7 +110,7 @@ def shown (s : State) (p : Popup) : List (String × String × Bool) :=
     (Chrome.rows opened (.menu i)).any fun r => r.title == t && r.keys == k).getD false
 -- Without a document only Open, Quit and About are left.
 #guard ((List.range Menu.menubar.length).flatMap fun i => (shown (start) (.menu i)).map (·.1)) ==
-  [Menu.Cmd.openFile, .quit, .about].map (·.label)
+  [Menu.Cmd.openFile, .close, .quit, .about].map (·.label)
 -- A check mark shows what is on: vertical scrolling, no spreads; the side bar once it is open.
 #guard ((Chrome.rows opened (.menu 2)).filter (·.checked)).map (·.title) == ["Vertical Scrolling", "No Spreads"]
 #guard ((Chrome.rows (after opened [.command .outline]) (.menu 2)).filter (·.checked)).any (·.title == "Sidebar")

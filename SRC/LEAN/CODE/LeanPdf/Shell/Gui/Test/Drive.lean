@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Gui.Main
+import LeanPdf.Shell.Gui.Test.Disk
 import LeanPdf.Shell.Run
 import LeanGtk.Backend.Headless
 
@@ -96,6 +97,8 @@ structure Drive where
   /-- Answers of the case in place of what `carry` would do: for an effect that is not built yet, or that
   must fail. -/
   instead : IO.Ref (Fx → Option Reply)
+  /-- Files that are made up (`Test/Disk.lean`); `none`: the program's own answers. -/
+  disk : IO.Ref (Option Disk)
   /-- Whether a real worker has something to answer. -/
   waiting : IO Bool
   /-- Ends the worker. -/
@@ -140,7 +143,10 @@ def settle (d : Drive) : Test Unit := do
     if todo.isEmpty then return
     for (owner, id, fx) in todo do
       let own := (← d.instead.get) fx
-      match ← (if own.isSome then pure own else d.carry fx) with
+      let reply ← if own.isSome then pure own else match (← d.disk.get).bind (·.answer fx) with
+        | some (r, disk) => d.disk.set (some disk); pure r
+        | none => d.carry fx
+      match reply with
       | some reply => d.send (.effectDone owner id reply)
       | none => d.send (.acknowledge owner id)
   fault "effects without an end"
@@ -321,6 +327,25 @@ def write (d : Drive) (text : String) : Test Unit := do
     d.native (.text (.commit (String.singleton c)))
     d.keyEvent (.character c) false
 
+/-- **Drops files on the window** at a point: as after the drag of another program, the toolkit looks for the node
+there that takes files, and gives it the names. `false`: nothing there takes files. -/
+def dropAt (d : Drive) (paths : List String) (x y : Int) : Test Bool := do
+  let m ← d.machine.get
+  let some (owner, _) := m.window | return false
+  let some targets := m.machine.fileTargets owner | return false
+  let some target := LeanGtk.FileDrop.targetAt targets.tree targets.accepts (at' x y) | return false
+  let uris := String.join (paths.map fun p => s!"file://{p.replace " " "%20"}\r\n")
+  let payload ← given "the dropped files" (LeanGtk.FileDrop.decode .default uris.toUTF8)
+  let some queued := m.machine.fileDrop owner ⟨target, at' x y, payload⟩ | return false
+  let mut machine := queued
+  for _ in [:1000] do
+    unless machine.busy do break
+    let (next, output) := LeanGtk.Windows.resume d.program machine .ordinary
+    machine := next
+    d.accept { machine, steps := #[{ output, surfaces := #[] }] }
+  d.elapse 40
+  return true
+
 /-- Changes the size of the window, logical pixels. -/
 def resize (d : Drive) (w h : Nat) : Test Unit := d.native (.window (.resized ⟨.ofPx w, .ofPx h⟩))
 
@@ -386,7 +411,7 @@ end Drive
 /-! ## Starting a run -/
 
 /-- Puts a program on the headless backend, with the configuration of the X11 host. -/
-private def launch (opts : Options) (first : Files.Opening) (ctx : Run.Ctx) (carry : Fx → IO (Option Reply))
+private def launch (opts : Options) (first : Files.First) (ctx : Run.Ctx) (carry : Fx → IO (Option Reply))
     (waiting : IO Bool) (shut : IO Unit) : Test Drive := do
   let fonts := (← read).fonts
   let p := program { opts with fonts := some fonts } first
@@ -398,7 +423,7 @@ private def launch (opts : Options) (first : Files.Opening) (ctx : Run.Ctx) (car
     applicationName := "LeanPDF" }
   let d : Drive := {
     program := p, machine := ← IO.mkRef m, ctx, carry, waiting, shut, todo := ← IO.mkRef #[]
-    instead := ← IO.mkRef fun _ => none, copied := ← IO.mkRef #[], ended := ← IO.mkRef none, frames := ← IO.mkRef 0 }
+    instead := ← IO.mkRef fun _ => none, disk := ← IO.mkRef none, copied := ← IO.mkRef #[], ended := ← IO.mkRef none, frames := ← IO.mkRef 0 }
   d.accept m
   d.native (.window .mapped)
   d.native (.window (.focus true))
@@ -469,9 +494,10 @@ private def Script.work (s : Script) : WorkFx → IO (Option Reply)
 
 /-- **Runs a case with scripted answers**: no worker, no file. -/
 def scripted (answer : Worker.Protocol.Request → Option Answer) (act : Drive → Script → Test Unit)
-    (opts : Options := {}) (path : String := "/tmp/a.pdf") : Test Unit := do
+    (opts : Options := {}) (path : String := "/tmp/a.pdf")
+    (first : Files.First := .file { grant := ⟨path, .cli⟩, bytes := .empty }) : Test Unit := do
   let s : Script := {
-    answer := ← IO.mkRef answer, asked := ← IO.mkRef [(factsSerial, .docFacts, 0)], all := ← IO.mkRef #[.docFacts]
+    answer := ← IO.mkRef answer, asked := ← IO.mkRef (if first matches .file _ then [(factsSerial, .docFacts, 0)] else []), all := ← IO.mkRef #[.docFacts]
     cancelled := ← IO.mkRef 0 }
   let ctx ← Run.Ctx.new .default { args := [path], toolkit := .leanGtk }
   let carry : Fx → IO (Option Reply)
@@ -480,7 +506,7 @@ def scripted (answer : Worker.Protocol.Request → Option Answer) (act : Drive �
     | .chooser f => ctx.run (Exec.chooser f)
     | .link f => ctx.run (Exec.link f)
     | .log f => ctx.run (Exec.log f)
-  let d ← launch opts { grant := ⟨path, .cli⟩, bytes := .empty } ctx carry (return false) (return ())
+  let d ← launch opts first ctx carry (return false) (return ())
   try
     d.elapse 40
     act d s

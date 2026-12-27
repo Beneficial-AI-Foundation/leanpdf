@@ -649,7 +649,9 @@ def typingCase : Test Unit := do
       leave d; d.calm
       same s!"{what}: the text typed is a mark" ((← d.marks).map (·.text)) ["typed"]
       same s!"{what}: the viewer goes on" ((← d.ended.get), (← d.state).pages.size) (none, 2)
-      d.begins "not built yet"
+      d.reads "Unsaved marks"
+      d.press "Cancel"
+      same s!"{what}: after Cancel" ((← d.ended.get), (← d.marks).length) (none, 1)
     -- A note of the file, whose new text is only in the editor.
     let note : Marks.Mark := ⟨0, 0, .yellow, .note "old" (.point ⟨300, 400⟩)⟩
     let store : Marks.Store := { marks := #[note], nextId := 1, saved := [0], base := [note] }

@@ -79,6 +79,7 @@ def act (m : Msg) (s : State) : Step Part :=
   | .boxText text => .same { e with box := e.box.map ({ · with text }) }
   | .commitBox => commitBox s e
   | .storeOpen => storeOpen s e
+  | .imported marks => put e marks
   | .dismiss .note => if e.note.isOpen then clickAway s e else .same e
   | .dismiss t => .same { e with ui := t.closeUi e.ui }
 

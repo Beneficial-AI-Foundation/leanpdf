@@ -56,7 +56,7 @@ def checked (s : State) : Menu.Cmd → Bool
 /-- The row of a command. -/
 def rowOf (s : State) (c : Menu.Cmd) : Row :=
   { title := c.label, keys := c.accelOn s.opts.platform, checked := checked s c, underline := some c.underline
-    send := if c.enabled s.context then [.command c s.chrome.act] else [] }
+    send := if s.can c then [.command c s.chrome.act] else [] }
 
 /-- The rows of the highlight colours. -/
 def colourRows (s : State) (title : String) : List Row :=
