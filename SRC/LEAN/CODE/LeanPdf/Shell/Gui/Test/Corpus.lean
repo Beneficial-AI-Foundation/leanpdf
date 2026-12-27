@@ -2,7 +2,7 @@ import LeanPdf.Shell.Gui.Main
 import LeanPdf.Shell.Run.Display
 
 /-!
-# A run through a whole document on a real display (task 30.15)
+# A run through a whole document on a real display (tasks 30.15, 30.14b)
 
 Phase 30, Decision D30. **Test-only, never shipped.** `SRC/TOOLS/gui-corpus.sh` calls it for every file:
 
@@ -17,7 +17,8 @@ added around it, and the program between them is unchanged:
   in which the window stands still, and reads the memory of the worker.
 
 A session (`session`) also searches for `WORD`, selects the hit with a double click, copies it, highlights it, writes
-a note about it and undoes both. **The step `copy` waits for the script**: only a real key gives the program the
+a note about it, undoes both, makes both again, **saves them into `FILE.pdf`**, says yes to the question, and opens the
+file again with the chooser. So the script gives a session a copy. **The step `copy` waits for the script**: only a real key gives the program the
 right to write the clipboard, so the script presses Ctrl+C, reads the clipboard in another program, and presses
 Escape. The step is over when nothing is selected any more.
 
@@ -49,7 +50,7 @@ def unmarked (text : String) : Option String :=
 /-- Whether the view is complete: the outline is there, the pages in view are drawn, and those beside them
 too, as the driver of the Tk viewer waits; no search runs, and no press waits for the text of a page. -/
 def complete (s : State) : Bool :=
-  s.files.opening.isNone && s.side.outline.isSome && !s.pages.isEmpty && s.canvas.sharp && !s.canvas.pacing &&
+  s.files.opening.isNone && s.files.job.isNone && s.side.outline.isSome && !s.pages.isEmpty && s.canvas.sharp && !s.canvas.pacing &&
     s.canvas.arrived.isEmpty && s.overlay.search.isNone && s.overlay.press.isNone && !s.work.pending.any fun p => match p.want with
       | .page _ | .tile .. => true
       | _ => false
@@ -66,7 +67,9 @@ def facts (s : State) : List String :=
 /-- What the program tells the handler. `none`: nothing yet. -/
 def news (s : State) : Option String :=
   let c := s.canvas
-  if complete s then
+  if s.files.question.isSome then some "question"
+  else if s.files.chooser.any (!·.reading) then some "chooser"
+  else if complete s then
     let state := if c.failed.contains c.page then "error" else if c.unfinished.contains c.page then "partly" else "ok"
     some ("\t".intercalate (["view", toString c.page, state, toString s.pages.size] ++ facts s))
   else if s.files.failed then some s!"failed\t{Chrome.statusText s}"
@@ -113,6 +116,10 @@ def messages (s : State) (step : String) : List Msg :=
   | ["highlight"] => [.command .highlight]
   | ["note", text] => [.command .addNote, .edit (.noteText text), .edit (.noteEvent (.enter text)), .edit (.noteEvent (.escape text))]
   | ["undo"] => List.replicate 5 (.command .undo)
+  | ["save"] => [.command .save]
+  | ["yes"] => [.files (.answered .yes)]
+  | ["reopen"] => [.command .openFile]
+  | ["take"] => [.files (.chooser (.edit (Viewer.baseName ((s.files.grant.map (·.path)).getD "")))), .files (.chooser .confirm)]
   | _ => [.command .quit]
 
 /-- **The program, driven**: an answer of the handler is the next step, and a view that has become complete is
@@ -158,15 +165,16 @@ def ms (ns : Nat) : String := s!"{ns / 1000000}.{ns / 100000 % 10}"
 /-- The text of the note of a session. -/
 def noteText (word : String) : String := s!"Note on {word}"
 
-/-- The steps of a session on `TITLE|WORD`. Saving waits for the operations of task 30.14b; so the marks are undone, and
-the document can be closed without a question. -/
+/-- The steps of a session on `TITLE|WORD`. -/
 def session (about : String) : List (String × String) :=
   let (title, word) := match about.splitOn "|" with
     | [title, word] => (title, word)
     | _ => (about, "the")
   [("outline", s!"outline\t{title}"), ("back", "back"), ("search", s!"search\t{word}"), ("select", "select"), ("copy", "copy"),
    ("search-again", s!"search\t{word}"), ("select-again", "select"), ("highlight", "highlight"),
-   ("note", s!"note\t{noteText word}"), ("undo", "undo"), ("last", "last"), ("zoom", "zoom"), ("close", "close")]
+   ("note", s!"note\t{noteText word}"), ("undo", "undo"),
+   ("search-more", s!"search\t{word}"), ("select-more", "select"), ("mark", "highlight"), ("note-more", s!"note\t{noteText word}"),
+   ("save", "save"), ("reopen", "reopen"), ("last", "last"), ("zoom", "zoom"), ("close", "close")]
 
 /-- Whether a step has done what it should, by the facts after it. -/
 def judged (name : String) (fromPage page pages : Nat) : List String → Bool
@@ -175,11 +183,13 @@ def judged (name : String) (fromPage page pages : Nat) : List String → Bool
     | "outline" => page != fromPage
     | "back" => page == 0
     | "last" => page + 1 == pages
-    | "search" | "search-again" => !hit.isEmpty
-    | "select" | "select-again" => !selected.isEmpty
+    | "search" | "search-again" | "search-more" => !hit.isEmpty
+    | "select" | "select-again" | "select-more" => !selected.isEmpty
     | "copy" => selected.isEmpty
-    | "highlight" => highlights == "1" && selected.isEmpty && unsaved == "true"
-    | "note" => note.startsWith (noteText "") && closed == "true"
+    | "highlight" | "mark" => highlights == "1" && selected.isEmpty && unsaved == "true"
+    | "note" | "note-more" => note.startsWith (noteText "") && closed == "true"
+    -- The marks are those of the file.
+    | "save" | "reopen" => highlights == "1" && note.startsWith (noteText "") && unsaved == "false"
     | "undo" => highlights == "0" && note.isEmpty && unsaved == "false"
     | "zoom" => true
     | _ => false
@@ -191,6 +201,9 @@ def next (t : Trace) (isSession : Bool) (now : Nat) (text : String) : Trace × O
   let time := ms (now - t.since)
   if t.over then (t, none)
   else match text.splitOn "\t" with
+  -- In the middle of a step.
+  | ["question"] => (t, some "yes")
+  | ["chooser"] => (t, some "take")
   | "view" :: page :: state :: pages :: facts =>
     let (p, n) := (page.toNat?.getD 0, pages.toNat?.getD 0)
     if isSession then
@@ -201,9 +214,9 @@ def next (t : Trace) (isSession : Bool) (now : Nat) (text : String) : Trace × O
         | some name =>
           let good := state == "ok" && judged name t.page p n facts
           let detail := match name with
-            | "search" | "search-again" => s!", {facts.getD 0 ""}"
-            | "select" | "select-again" => s!", \"{facts.getD 1 ""}\""
-            | "note" => s!", \"{facts.getD 3 ""}\""
+            | "search" | "search-again" | "search-more" => s!", {facts.getD 0 ""}"
+            | "select" | "select-again" | "select-more" => s!", \"{facts.getD 1 ""}\""
+            | "note" | "note-more" | "save" | "reopen" => s!", \"{facts.getD 3 ""}\""
             | _ => ""
           { t with lines := s!"step\t{name}\t{if good then "ok" else "FAIL"}\tpage {t.page + 1} to {p + 1}, {state}, {time} ms{detail}" :: t.lines }
       match t.steps with

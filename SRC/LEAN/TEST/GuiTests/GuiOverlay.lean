@@ -388,10 +388,14 @@ def follow (y : Int) : State := answered someLinks 9 (clicks seven 1 (at' seven 
   copied cmds == ["https://example.org/a?b=c"] && t.overlay.answered.isNone && t.overlay.asked == none
 -- Control and C in the question copy the address, not the selection.
 #guard copied (update ctrlC (follow 460)).2 == ["https://example.org/a?b=c"]
--- Opening waits for the decision 30.7b, and says so.
+-- One yes opens the address once; the timer looks for what became of it until that is known.
 #guard
   let (s, cmds) := update (.overlay (.linkAnswer true)) (follow 460)
-  effects cmds == ["opening https://example.org/a?b=c"] && s.overlay.asked == none
+  let (t, more) := update (.overlay .linkTick) s
+  let done := after t [.reply (.link "https://example.org/a?b=c" (.ok ()))]
+  effects cmds == ["opening https://example.org/a?b=c"] && s.overlay.asked == none &&
+    effects (update (.overlay (.linkAnswer true)) s).2 == [] && effects more == ["collecting answers"] &&
+    done.chrome.status == "opened in the browser: https://example.org/a?b=c" && (update (.overlay .linkTick) done).2.isEmpty
 -- What starts a program is only described.
 #guard (follow 410).chrome.status == "link action /Launch (not followed)" && (follow 410).overlay.asked == none
 -- An address is encoded before it is shown, and one that is no web address is not opened, whatever is sent.

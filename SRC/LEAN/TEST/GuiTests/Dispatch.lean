@@ -147,8 +147,7 @@ def lateImage : Msg := replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true)
 
 /-! ## Every message reaches its area, and says what it does elsewhere -/
 
--- What saves, opens and exports is built up to its effects, which wait for the human's decision: that each is
--- said to be missing and that nothing is lost is checked in `GuiTests/GuiFiles.lean`.
+-- What saves, opens and exports, and that nothing is lost when an operation fails: `GuiTests/GuiFiles.lean`.
 
 -- Every effect that is not built comes back as this, and the user sees it.
 #guard (after opened [.reply (.notBuilt "the file chooser" "30.14")]).chrome.status ==
