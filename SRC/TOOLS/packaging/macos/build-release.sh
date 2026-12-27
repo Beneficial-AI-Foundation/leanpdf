@@ -77,6 +77,8 @@ app="$work/LeanPdf.app"
 cp -R SRC/NATIVE/macos/build/LeanPdf.app "$app"
 cp LICENSE "$app/Contents/Resources/LICENSE"
 cp .lake/jbig2/LICENSE "$app/Contents/Resources/LICENSE-jbig2.txt"
+/usr/bin/python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$lean" --core .lake/jpeg2000 .lake/jbig2 \
+  "$app/Contents/Resources/licences"
 codesign --force --options runtime --sign - "$app/Contents/Helpers/worker"
 codesign --force --options runtime --sign - "$app"
 codesign --verify --deep --strict "$app"
@@ -101,4 +103,7 @@ LEANPDF_PROBE_TOKEN="probe-$$" "$work/worker-probe" --parent "$root/SRC/TEST/gol
 
 # 5. Pack deterministically.
 /usr/bin/python3 -I SRC/TOOLS/packaging/pack_zip.py "$app" "$out/LeanPDF-macos-arm64.zip"
+# Reported only: a missing text must not stop a release at VeriLib.
+/usr/bin/python3 -I SRC/TOOLS/packaging/gtk_bundle.py check-texts "$out/LeanPDF-macos-arm64.zip" \
+  || echo "WARNING: licence texts, see above" >&2
 shasum -a 256 "$out/LeanPDF-macos-arm64.zip"

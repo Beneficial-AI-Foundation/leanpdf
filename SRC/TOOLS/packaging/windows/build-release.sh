@@ -113,6 +113,7 @@ step "staging"
 b=.lake/build/bin d=dist/LeanPDF
 SRC/TOOLS/packaging/windows/stage.sh $b "$W/tcltk" "$W/tcl" "$W/tk" dist
 cp "$W/jbig2/LICENSE" "$d/LICENSE-jbig2.txt"
+python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$w/lean" --core "$w/jpeg2000" "$w/jbig2" "$d/licences"
 # Everything the executables import is in the archive or part of Windows.
 for f in "$d"/bin/*; do
   objdump -p "$f" | sed -n 's/.*DLL Name: *//p' | tr -d '\r' | while read -r dll; do
@@ -142,3 +143,6 @@ fi
 
 step "packing"
 python3 -I SRC/TOOLS/packaging/pack_zip.py "$d" "$out/LeanPDF-windows-x86_64.zip"
+# Reported only: at VeriLib a missing text must not stop a release. release.yml runs the same check and stops.
+python3 -I SRC/TOOLS/packaging/gtk_bundle.py check-texts "$out/LeanPDF-windows-x86_64.zip" \
+  || echo "WARNING: licence texts, see above" >&2

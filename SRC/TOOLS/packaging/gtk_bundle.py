@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """The preview bundles with the lean-gtk viewer (task 30.22): licences, README, and the check of an archive.
+For the present bundles (Tk, macOS app, inspector; task 30.53) only the licences and `check-texts`.
 Standard library only; `readelf` for the Linux archive.
 
-    python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean PREFIX OUT_DIR
+    python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean PREFIX [--core JPEG2000 JBIG2] OUT_DIR
         copies the licence files (LICENCES below) into the new folder OUT_DIR, with a list of where each is from
+        --core JPEG2000 JBIG2: for a bundle without lean-gtk; the folders of the two decoders. A build at VeriLib runs
+        this: a text that Lean's folder does not have is then a warning and a line in SOURCES.txt, not a failure
     python3 -I SRC/TOOLS/packaging/gtk_bundle.py readme TEMPLATE OUT [ELF...]
         fills in the commit and, from the programs, the CPU and the oldest glibc
     python3 -I SRC/TOOLS/packaging/gtk_bundle.py dlls EXE...
@@ -11,6 +14,8 @@ Standard library only; `readelf` for the Linux archive.
     python3 -I SRC/TOOLS/packaging/gtk_bundle.py check ARCHIVE [--same OTHER]
         the check of a finished archive; its file name says for which system. --same: a second build, equal byte
         for byte. It reads all three kinds on every system, but the Linux one needs `readelf`
+    python3 -I SRC/TOOLS/packaging/gtk_bundle.py check-texts ARCHIVE
+        the licence texts of a present bundle, on every system; its file name says which bundle it is
     python3 -I SRC/TOOLS/packaging/gtk_bundle.py self-test
         planted faults must be found; the Linux archives of it need a Linux with `cc` and `readelf`
 
@@ -69,6 +74,7 @@ texglyphlist.txt of lcdf-typetools has no licence notice of its own; lcdf-typeto
 README says about its source code.
 """
 LICENCE_FILES = [n for n, *_ in LICENCES] + ["SOURCES.txt"]
+CORE_FILES = [n for n, _, package, _ in LICENCES if package != "lean-gtk"] + ["SOURCES.txt"]
 
 def expected(system):
     """The files of an archive below its top folder: path -> executable?"""
@@ -87,6 +93,20 @@ def expected(system):
 PROGRAMS = {"linux": ["bin/viewer-gtk", "bin/worker"], "windows": ["LeanPDF-gtk.exe", "worker.exe"],
             "macos": ["LeanPdfGtk.app/Contents/MacOS/LeanPdfGtk", "LeanPdfGtk.app/Contents/Helpers/worker"]}
 ARCHIVE = re.compile(r"LeanPDF-gtk-(?:(linux)-(x86_64|aarch64)\.tar\.gz|(windows)-(x86_64)\.zip|(macos)-(arm64)\.zip)")
+
+# ---- The present bundles. Name of the archive; the folder of LICENSE in it; the README; the texts beside LICENSE.
+TCL_TEXTS = ["LICENSE-tcl.txt", "LICENSE-tk.txt", "LICENSE-libtommath.txt", "LICENSE-nanosvg.txt",
+             "LICENSE-public-suffix-list.txt"]
+PRESENT = [(re.compile(name), folder, readme, ["LICENSE", "LICENSE-jbig2.txt", *more]) for name, folder, readme, more in [
+    (r"LeanPDF-linux-(?:x86_64|aarch64)\.tar\.gz", "LeanPDF", "README.txt", TCL_TEXTS),
+    (r"LeanPDF-windows-x86_64\.zip", "LeanPDF", "README.txt", TCL_TEXTS + ["LICENSE-zlib.txt"]),
+    (r"LeanPDF-macos-arm64\.zip", "LeanPdf.app/Contents/Resources", None, []),
+    (r"(LeanPDF-inspect-.+)\.tar\.gz", None, "README.md", [])]]   # None: the archive's own name
+# Words that a text must have, so that another file or a cut one is noticed.
+WORDS = {"LICENSE-libtommath.txt": b"LibTom", "LICENSE-zlib.txt": b"Jean-loup Gailly",
+         "LICENSE-nanosvg.txt": b"Mikko Mononen", "LICENSE-public-suffix-list.txt": b"Mozilla Public",
+         "licences/lean.txt": b"Apache License", "licences/lean-third-party.txt": b"GNU LESSER GENERAL PUBLIC LICENSE",
+         "licences/SOURCES.txt": b"GNU MP library"}
 
 # ---- Tcl and Tk. In a program: the names of the libraries and of their C functions. The words TCL_LIBRARY,
 # TK_LIBRARY and /tcl9.0 are not among them: Shell/Run/Opener.lean, which takes these variables out of the
@@ -311,6 +331,42 @@ def check(path):
         if not ident or ident == other:
             yield f"Info.plist: identifier {ident}, that of LeanPdf.app is {other}"
 
+def check_texts(path):
+    """The faults in the licence texts of a present bundle, as texts. Its other files are not looked at."""
+    for pattern, folder, readme, texts in PRESENT:
+        if m := pattern.fullmatch(path.name):
+            break
+    else:
+        yield f"unknown name {path.name}"
+        return
+    top = folder or m[1]
+    want = texts + [f"licences/{n}" for n in CORE_FILES] + ([readme] if readme else [])
+    files = {}
+    for full, kind, mode, _, _, data in entries(path):
+        name = full.removeprefix(top + "/")
+        if name == full or kind == "dir":
+            continue
+        if name in want:
+            if name in files:
+                yield f"{full}: twice in the archive"
+            if kind != "file" or not mode & 0o004:
+                yield f"{full}: not a file that everyone may read"
+            files[name] = data
+        elif name.startswith("licences/"):
+            yield f"{full}: file not expected"
+    for name in want:
+        if name not in files:
+            yield f"{top}/{name}: missing"
+        elif not files[name].strip():
+            yield f"{top}/{name}: empty"
+        elif WORDS.get(name, b"") not in files[name]:
+            yield f"{top}/{name}: does not say {WORDS[name].decode()}"
+    for name, _, package, file in LICENCES:
+        if package == HERE and files.get(f"licences/{name}", b"") not in (b"", (HERE / file).read_bytes()):
+            yield f"{top}/licences/{name}: not our text"
+    if readme and not (b"licences" in files.get(readme, b"") and b"GMP" in files.get(readme, b"")):
+        yield f"{top}/{readme}: does not name the folder licences and GMP"
+
 # ---- For the build scripts.
 def put(path, text):
     path.write_bytes(text.replace(b"\r\n", b"\n"))
@@ -330,28 +386,39 @@ def own_texts(folder):
         elif hashlib.sha256((folder / name).read_bytes()).hexdigest() != origins[name]["sha256"]:
             yield f"{name}: not the text of its origin"
 
-def licences(lean, out):
+def licences(lean, out, core=()):
     faults = list(own_texts(HERE))
     if faults:
         sys.exit("gtk_bundle.py: " + "; ".join(faults))
     origins = json.loads((HERE / "ORIGINS.json").read_text(encoding="utf-8"))
     packages = {p["name"].strip("«»"): p["rev"] for p in json.loads((ROOT / "lake-manifest.json").read_text(encoding="utf-8"))["packages"]}
+    # `core`: the folders of jpeg2000 and jbig2, for a bundle without lean-gtk.
+    folders = dict(zip(("jpeg2000", "jbig2"), map(Path, core)))
     assets = ROOT / ".lake/packages/lean-gtk/assets"
     known = {file for _, _, package, file in LICENCES if package == "lean-gtk"}
     # A new folder of lean-gtk's assets, or a new licence in one, must get its line above.
-    for d in sorted(assets.iterdir()):
+    for d in () if core else sorted(assets.iterdir()):
         if d.is_dir() and not any(f.startswith(f"assets/{d.name}/") for f in known):
             sys.exit(f"gtk_bundle.py: no licence is listed for lean-gtk's assets/{d.name}")
-    for f in sorted(assets.rglob("*")):
+    for f in () if core else sorted(assets.rglob("*")):
         if re.search(r"licen[cs]e|copying|notice|ofl", f.name, re.I) and f"assets/{f.relative_to(assets).as_posix()}" not in known:
             sys.exit(f"gtk_bundle.py: lean-gtk has a licence that is not listed: {f}")
     release = (ROOT / "lean-toolchain").read_text().strip()
     out.mkdir(parents=True)
     lines = ["The licences of what is linked into the programs of this bundle, and the file that each is a copy of.",
-             "LeanPDF's own licence is LICENSE beside the README.", ""]
+             "LeanPDF's own licence is the file LICENSE beside this folder.", ""]
     for name, what, package, file in LICENCES:
-        folder = Path(lean) if package is None else HERE if package == HERE else ROOT / ".lake/packages" / package
+        if core and package == "lean-gtk":
+            continue
+        folder = Path(lean) if package is None else HERE if package == HERE else \
+            folders.get(package, ROOT / ".lake/packages" / package)
         source = folder / file
+        if core and package is None and not source.is_file():
+            # How complete VeriLib's copy of Lean is, is not known; a release must not stop for it (30.53).
+            print(f"WARNING: gtk_bundle.py: no {source}: {name} is left out", file=sys.stderr)
+            lines += [name, f"    {what}", f"    NOT IN THIS BUNDLE: the Lean of this build had no {file}; it is in the"
+                      f" release {release}"]
+            continue
         text = source.read_bytes()
         if not text.strip():
             sys.exit(f"gtk_bundle.py: {source} is empty")
@@ -430,8 +497,8 @@ def fake_macho(libs, rpath=None, signed=True, minos=15, extra=b""):
         cmds.append(struct.pack("<IIII", 0x1D, 16, 0, 0))
     return struct.pack("<IIIIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, len(cmds), sum(map(len, cmds)), 0, 0) + b"".join(cmds) + extra
 
-def write_archive(path, files, links=(), time=1700000000, late=None, extra=()):
-    """files: path below the top folder -> (bytes, mode); extra: (full name, bytes)."""
+def write_archive(path, files, links=(), time=1700000000, late=None, extra=(), top=TOP):
+    """files: path below the folder `top` -> (bytes, mode); extra: (full name, bytes)."""
     folders = {""} | {str(p) for f in files for p in Path(f).parents if str(p) != "."}
     if path.name.endswith(".zip"):
         with zipfile.ZipFile(path, "w") as z:
@@ -440,11 +507,11 @@ def write_archive(path, files, links=(), time=1700000000, late=None, extra=()):
                 i.create_system, i.external_attr = 3, mode << 16
                 z.writestr(i, data)
             for d in sorted(folders):
-                add(f"{TOP}/{d}".rstrip("/") + "/", 0o040755, b"")
+                add(f"{top}/{d}".rstrip("/") + "/", 0o040755, b"")
             for n, (data, mode) in sorted(files.items()):
-                add(f"{TOP}/{n}", 0o100000 | mode, data)
+                add(f"{top}/{n}", 0o100000 | mode, data)
             for n, to in links:
-                add(f"{TOP}/{n}", 0o120755, to.encode())
+                add(f"{top}/{n}", 0o120755, to.encode())
             for n, data in extra:
                 add(n, 0o100644, data)
         return
@@ -452,14 +519,14 @@ def write_archive(path, files, links=(), time=1700000000, late=None, extra=()):
         def add(name, mode, data=b"", kind=tarfile.REGTYPE, to=""):
             i = tarfile.TarInfo(name)
             i.mode, i.type, i.size, i.linkname = mode, kind, len(data), to
-            i.mtime = time + (name == f"{TOP}/{late}")
+            i.mtime = time + (name == f"{top}/{late}")
             t.addfile(i, io.BytesIO(data))
         for d in sorted(folders):
-            add(f"{TOP}/{d}".rstrip("/"), 0o755, kind=tarfile.DIRTYPE)
+            add(f"{top}/{d}".rstrip("/"), 0o755, kind=tarfile.DIRTYPE)
         for n, (data, mode) in sorted(files.items()):
-            add(f"{TOP}/{n}", mode, data)
+            add(f"{top}/{n}", mode, data)
         for n, to in links:
-            add(f"{TOP}/{n}", 0o777, kind=tarfile.SYMTYPE, to=to)
+            add(f"{top}/{n}", 0o777, kind=tarfile.SYMTYPE, to=to)
         for n, data in extra:
             add(n, 0o644, data)
 
@@ -467,10 +534,10 @@ def self_test():
     failed = 0
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
-        def case(what, archive, files, want, **how):
+        def case(what, archive, files, want, by=check, **how):
             nonlocal failed
             write_archive(d / archive, files, **how)
-            found = list(check(d / archive))
+            found = list(by(d / archive))
             good = not found if want is None else len(found) >= 1 and any(want in f for f in found)
             failed += not good
             print(("ok      " if good else "FAILED  ") + f"{archive.split('-')[2].split('.')[0]}: {what}: " +
@@ -494,6 +561,40 @@ def self_test():
         folder("a word changed", texts | {"gmp.txt": texts["gmp.txt"].replace(b"either", b"neither", 1)},
                "gmp.txt: not the text of its origin")
         folder("a text more", texts | {"other.txt": b"x"}, "other.txt: not in LICENCES")
+
+        # The present bundles: each as it should be, and with each of its texts missing.
+        for a in ["LeanPDF-linux-aarch64.tar.gz", "LeanPDF-windows-x86_64.zip", "LeanPDF-macos-arm64.zip",
+                  "LeanPDF-inspect-v1-linux-x86_64.tar.gz"]:
+            _, top, readme, names = next(p for p in PRESENT if p[0].fullmatch(a))
+            top = top or a.removesuffix(".tar.gz")
+            good = {n: (WORDS.get(n, b"text"), 0o644) for n in names + [f"licences/{n}" for n in CORE_FILES]}
+            good |= {f"licences/{n}": (texts[n], 0o644) for n in CORE_FILES if n in texts}
+            if readme:
+                good[readme] = (b"licences/ has the texts, among them those of GMP", 0o644)
+            def present(what, files, want, **how):
+                case(f"{what} ({a})", a, files, want, by=check_texts, top=top, **how)
+            present("as it should be", good, None)
+            for n in good:
+                present(f"without {n}", {m: f for m, f in good.items() if m != n}, f"{top}/{n}: missing")
+            present("an empty text", good | {"LICENSE-jbig2.txt": (b"\n", 0o644)}, "empty")
+            present("another text", good | {"licences/gmp.txt": (b"text", 0o644)}, "not our text")
+            present("the wrong file", good | {"licences/lean.txt": (b"text", 0o644)}, "does not say Apache")
+            present("a text of lean-gtk", good | {"licences/lean-gtk.txt": (b"text", 0o644)}, "file not expected")
+            present("a link", {n: f for n, f in good.items() if n != "LICENSE"}, "not a file",
+                    links=[("LICENSE", "/etc/passwd")])
+            if readme:
+                present("a README without GMP", good | {readme: (b"licences/", 0o644)}, "GMP")
+
+        # `licences --core` with a Lean that has no LICENSES, as may be at VeriLib: a warning, and the check sees it.
+        lean = d / "lean"
+        lean.mkdir()
+        (lean / "LICENSE").write_bytes(b"Apache License")
+        licences(lean, d / "core", (lean, lean))
+        made = {f.name for f in (d / "core").iterdir()}
+        good = made == set(CORE_FILES) - {"lean-third-party.txt"} \
+            and b"NOT IN THIS BUNDLE" in (d / "core/SOURCES.txt").read_bytes()
+        failed += not good
+        print(("ok      " if good else "FAILED  ") + "licences: --core without Lean's LICENSES: the others are there")
 
         a, dlls = "LeanPDF-gtk-windows-x86_64.zip", ["KERNEL32.dll", "api-ms-win-crt-heap-l1-1-0.dll"]
         good = tree("windows", [fake_pe(dlls), fake_pe(dlls, 3)])
@@ -570,13 +671,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="what", required=True)
     p = sub.add_parser("licences"); p.add_argument("--lean", required=True); p.add_argument("out", type=Path)
+    p.add_argument("--core", nargs=2, default=(), metavar=("JPEG2000", "JBIG2"))
     p = sub.add_parser("readme"); p.add_argument("template"); p.add_argument("out"); p.add_argument("programs", nargs="*")
     p = sub.add_parser("dlls"); p.add_argument("programs", nargs="+")
     p = sub.add_parser("check"); p.add_argument("archive", type=Path); p.add_argument("--same", type=Path)
+    p = sub.add_parser("check-texts"); p.add_argument("archive", type=Path)
     sub.add_parser("self-test")
     a = ap.parse_args()
     if a.what == "licences":
-        licences(a.lean, a.out)
+        licences(a.lean, a.out, a.core)
     elif a.what == "readme":
         readme(a.template, a.out, a.programs)
     elif a.what == "dlls":
@@ -588,13 +691,14 @@ def main():
         print(f"self-test: {failed} failed" if failed else "self-test: passed")
         return 1 if failed else 0
     else:
-        faults = list(check(a.archive))
-        if a.same and a.archive.read_bytes() != a.same.read_bytes():
+        texts = a.what == "check-texts"
+        faults = list((check_texts if texts else check)(a.archive))
+        if not texts and a.same and a.archive.read_bytes() != a.same.read_bytes():
             faults.append(f"differs from {a.same}")
         for f in faults:
             print(f"FAILED  {f}")
         if not faults:
-            print(f"ok      {a.archive}" + (f", the same as {a.same}" if a.same else ""))
+            print(f"ok      {a.archive}" + (": the licence texts" if texts else f", the same as {a.same}" if a.same else ""))
         return 1 if faults else 0
 
 if __name__ == "__main__":
