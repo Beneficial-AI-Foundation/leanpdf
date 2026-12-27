@@ -1,0 +1,40 @@
+import LeanPdfGtkProof.Turns.Basic
+
+/-!
+# What a turn can lead to: requests and the side bar (task 30.19)
+
+`SRC/DOC/gtk-shell-design.md` §9; the predicates are in `Turns/Basic.lean`.
+-/
+
+namespace LeanPdf.Shell.Gui.Proof
+
+open LeanPdf.Shell.Effect LeanPdf.Shell.App
+open LeanPdf.Shell.Gui
+
+section Work
+open Work
+theorem await_ok (s n) : Cmds (await s n) := by unfold await; step_ok
+theorem w_watch (s) {r} (h : Ok r) : Ok (watch s r) := by unfold watch; step_ok
+theorem w_ask (s w p) : Ok (Work.ask s w p) := by unfold Work.ask; step_ok [w_watch, await_ok]
+theorem w_dropAll (w g) : Ok (dropAll w g) := by unfold dropAll; step_ok
+theorem w_deliver (s r) : Ok (deliver s r) := by unfold deliver; step_ok [w_watch]
+theorem w_update (m s) : Ok (Work.update m s) := by
+  unfold Work.update; step_ok [w_ask, w_dropAll, w_deliver, w_watch]
+theorem w_notice (n s) : Ok (Work.notice n s) := by unfold Work.notice; step_ok [w_dropAll]
+end Work
+
+/-! ### Side bar -/
+
+section Side
+open Side
+theorem s_settle (s) {r} (h : Ok r) : Ok (Side.settle s r) := by unfold Side.settle; step_ok
+theorem s_follow (s p e) : Ok (Side.follow s p e) := by unfold Side.follow; step_ok
+theorem s_layer (s r) : Ok (toggleLayer s r) := by unfold toggleLayer; step_ok
+theorem s_update (m s) : Ok (Side.update m s) := by
+  unfold Side.update; step_ok [s_settle, s_follow, s_layer]
+theorem s_notice (n s) : Ok (Side.notice n s) := by unfold Side.notice; step_ok [s_settle]
+theorem s_answer (w a s) : Ok (Side.answer w a s) := by unfold Side.answer; step_ok
+theorem s_key (k a s) : OkO (Side.key k a s) := by unfold Side.key; step_ok [s_update]
+end Side
+
+end LeanPdf.Shell.Gui.Proof
