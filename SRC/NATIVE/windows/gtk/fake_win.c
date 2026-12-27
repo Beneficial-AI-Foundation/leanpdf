@@ -310,7 +310,13 @@ int lgtk_win_appearance(lgtk_win_event *event) {
     (void)event;
     return fault("the settings of the user were asked for");
 }
-int lgtk_win_pointer(uint32_t shape) { (void)shape; return fault("a shape of the pointer was asked for"); }
+/* The table of the shim has 11 shapes. */
+int lgtk_win_pointer(uint32_t shape) {
+    if (!fake_open) return NO_WINDOW;
+    if (shape > 10) return fault("a shape of the pointer that there is not");
+    fprintf(stderr, "fake window: the pointer gets the shape %u\n", shape);
+    return 0;
+}
 
 int lgtk_win_ime(uint32_t serial, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
     if (!fake_open) return NO_WINDOW;

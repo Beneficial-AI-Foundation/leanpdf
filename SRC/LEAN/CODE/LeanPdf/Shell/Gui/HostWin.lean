@@ -27,10 +27,11 @@ do on macOS, and files can be dropped on the window. The grants come with the an
 its answer is "failed", and the chooser in the window opens, which can show shares; a drop with such a file is refused
 without a word to the program (`Win/Loop.lean`, `State.dropped`).
 
+**The pointer.** A shape that Windows does not show is no reason to end the run, as on macOS: the old one stays.
+
 **What it has not.**
 
 * `appearance`: off, as on macOS: the colours of our bars are fixed and light (`Chrome/Look.lean`).
-* `pointer`: our operations have no call for the shape, so it stays the arrow.
 -/
 
 namespace LeanPdf.Shell.Gui.Host
@@ -70,6 +71,8 @@ def win : LeanGtk.Win.Loop.Ops (Host μ ε ρ S) μ ε ρ μ where
     (winCoordinate a.caret.x1) (winCoordinate a.caret.y1)))
   publish revision rows := ask (.window (.winPublish revision rows))
   request := ask (.window .winRequest)
+  pointer := some fun shape => tryCatch (do ask (.window (.winPointer (LeanGtk.Win.Pointer.number shape))); return true)
+    fun _ => return false
   jobs := jobs
 
 /-- One turn of the loop, from the state that is kept. -/

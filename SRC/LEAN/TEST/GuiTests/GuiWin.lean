@@ -162,6 +162,11 @@ def record (tag serial how : Nat) : ByteArray :=
   (LeanGtk.Win.Dialog.notice? (record 17 7 how)).toOption.join == some (7, outcome) &&
     Run.DisplayWin.endOf (record 17 7 how) == some (7, outcome == .chosen)
 
+-- Every shape of the pointer has a number that the interpreter passes on, and it refuses those that the shim has not.
+#guard Run.DisplayWin.shapes == LeanGtk.Win.Pointer.count
+#guard [LeanGtk.PointerShape.arrow, .pointer, .text, .crosshair, .move, .wait, .help, .horizontal, .vertical, .northWest, .northEast,
+    .southWest, .southEast].all fun s => (LeanGtk.Win.Pointer.number s).toNat < Run.DisplayWin.shapes
+
 -- The numbers of the kinds, as `DisplayWin.chosen` reads them.
 #guard [LeanGtk.DialogMode.openFile, .saveFile, .directory].map LeanGtk.Win.Dialog.mode == [0, 1, 2]
 

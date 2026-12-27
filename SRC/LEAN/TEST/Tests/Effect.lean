@@ -882,6 +882,10 @@ def verdicts (s : Monitor) : List Decision :=
   [Policy.check s (.window (.macTransfer 6 1 0 .empty 9)), Policy.check s (.window .winChosen),
    Policy.check s (.window (.winFiles 1)), Policy.check s (.window (.macFiles 1 9))]
 
+-- The shape of the pointer is a call of the window like the others, and gives no grant.
+#guard Policy.check (Monitor.init {}) (.window (.winPointer 2)) == .refuse Policy.wrongToolkit &&
+  (WindowCall.winPointer 2).mints () == []
+
 -- The Tk configuration refuses them by the toolkit, even where everything else would allow them.
 #guard verdicts (offering .leanGtk) == List.replicate 10 .allow &&
   verdicts (offering .tk) == List.replicate 10 (.refuse Policy.wrongToolkit)
