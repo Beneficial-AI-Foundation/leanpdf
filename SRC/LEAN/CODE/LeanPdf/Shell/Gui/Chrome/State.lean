@@ -44,7 +44,7 @@ def Box.has (b : Box) (x y : Int) : Bool := b.x â‰¤ x && x < b.x + b.w && b.y â‰
 structure Spot where
   /-- Its name in the window. -/
   key : String
-  /-- `Canvas.Part.clicks` when it was drawn: with every click a control becomes another node of the
+  /-- `Look.birth` when it was drawn: with every click a control becomes another node of the
   toolkit, whose "pointer has left" must not end the visit of the new one. -/
   clicks : Nat
   /-- Its tooltip; empty: none. -/
@@ -77,6 +77,17 @@ inductive Typing where
   | goto
   /-- The field of the find bar. -/
   | find
+  deriving DecidableEq, Repr
+
+/-- **What is known about the caret of the field that has the keyboard.** lean-gtk keeps the caret to itself, so
+this follows the keys and presses. It decides what a paste does. -/
+inductive Caret where
+  /-- After the last character. -/
+  | last
+  /-- The whole text is selected. -/
+  | all
+  /-- Somewhere else, or a part of the text is selected. -/
+  | unknown
   deriving DecidableEq, Repr
 
 /-- The messages of the chrome. -/
@@ -115,6 +126,8 @@ inductive Msg where
   | dismissPanel
   /-- Give the keyboard to a field of the bars. The find bar's owner sends it when it opens the bar. -/
   | typeIn (field : Typing)
+  /-- The text of the clipboard, asked for by a paste into this field. -/
+  | paste (field : Typing) (text : String)
   /-- Another page or document is shown than before the last message. Sent by the dispatcher. -/
   | turned
 
@@ -142,6 +155,13 @@ structure Part where
   /-- Counts the ends of typing in a field. It is part of the fields' keys: lean-gtk has no way to take the
   focus from a node, but a node with another key does not have it (need N5). -/
   fields : Nat := 0
+  /-- Where the caret of that field is. -/
+  caret : Caret := .last
+  /-- The control of the bars that Tab has reached, by its key (`Look.control`). -/
+  ring : Option String := none
+  /-- Counts the presses of Tab. It is part of the controls' keys, as `fields` is of the fields': lean-gtk moves
+  a focus of its own with Tab, does not say where to, and would let Enter press what has it (need N5). -/
+  tabs : Nat := 0
   /-- The text of the open go-to bar. -/
   gotoText : Option String := none
   /-- Where the context menu is open. -/

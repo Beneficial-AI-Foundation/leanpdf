@@ -36,7 +36,50 @@ def typing (s : State) : Option Typing :=
 
 /-- Typing ends: the fields lose the keyboard, the page field shows the current page again. -/
 def Part.still (c : Part) : Part :=
-  if c.typing.isNone then c else { c with typing := none, field := none, fields := c.fields + 1 }
+  if c.typing.isNone then { c with ring := none }
+  else { c with ring := none, typing := none, field := none, fields := c.fields + 1 }
+
+/-- A field gets the keyboard; its caret is at the end unless it had the keyboard already. -/
+def Part.write (c : Part) (f : Typing) : Part :=
+  { c with typing := some f, ring := none, caret := if c.typing == some f then c.caret else .last }
+
+/-- The caret after a key, as lean-gtk moves it (`LeanGtk/App/Route.lean`, `editKey`). -/
+def caretAfter (k : LeanGtk.KeyEvent) (c : Caret) : Caret :=
+  let m := k.modifiers
+  match k.logical with
+  | .character ch =>
+    if !(m.control || m.meta) then (if c == .all then .last else c)
+    else if ch.toLower == 'a' then .all
+    else if ch.toLower == 'z' || ch.toLower == 'y' then .unknown
+    else c
+  | .left | .home | .up => .unknown
+  | .right | .down => if m.shift then (if c == .last then .last else .unknown) else if c == .all then .last else c
+  | .end => if m.shift && c != .last then .unknown else .last
+  | .space | .backspace | .delete => if c == .all then .last else c
+  | _ => c
+
+/-- Most characters that a paste into a field brings: none of them takes a long text. -/
+def mostPasted : Nat := 1000
+
+/-- **A paste into a field**: on one line. It replaces the whole text if that is selected and goes behind it
+otherwise, which is where the caret mostly is; where it is not, the status line says so (in the find bar
+only until the search says what it found). -/
+def paste (s : State) (f : Typing) (text : String) : Step Part :=
+  let c := s.chrome
+  let text := (oneLine (text.take mostPasted).toString).trimAscii.toString
+  if typing s != some f || text.isEmpty then .same c
+  else
+    let old := match f with
+      | .page => c.field.getD ""
+      | .goto => c.gotoText.getD ""
+      | .find => s.overlay.findText
+    let new := if c.caret == .all then text else old ++ text
+    let c := if c.caret == .unknown && !old.isEmpty then say s c "pasted at the end of the field" else c
+    let c := { c with caret := .last }
+    match f with
+    | .page => .same { c with field := some new }
+    | .goto => .same { c with gotoText := some new }
+    | .find => { part := c, send := [.overlay (.find (.edit new))] }
 
 /-- Goes to the page that `text` names, or says that there is none. -/
 def goto (s : State) (part : Part) (text : String) : Step Part :=
@@ -129,8 +172,9 @@ def pressed (s : State) (p : Pointer) (button : UInt8) (act : Option LeanGtk.Use
       else
       let c := match fieldAt s x y with
         | some f =>
-          if c.typing == some f then c
-          else { c with typing := some f, field := if f == .page then some "" else none }
+          if c.typing == some f then { c with caret := .unknown }
+          else { c with typing := some f, field := if f == .page then some "" else none
+                        caret := if f == .page then .last else .unknown }
         | none => c.still
       { part := c
         send := .pressed place :: blur ++ (if place == .pages then .pointer p act ::
@@ -146,13 +190,13 @@ def update (m : Msg) (s : State) : Step Part :=
   let c := s.chrome
   match m with
   | .status text => .same (say s c text)
-  | .page (.edit text) => .same { c with field := some text, typing := some .page }
+  | .page (.edit text) => .same { c.write .page with field := some text }
   | .page .commit => match c.field with
     | some text => if text.isEmpty then .same c.still else goto s c.still text
     | none => .same c
   | .page .revert => .same c.still
   | .goto (.edit text) =>
-    if c.gotoText.isSome then .same { c with gotoText := some text, typing := some .goto }
+    if c.gotoText.isSome then .same { c.write .goto with gotoText := some text }
     else if s.pages.isEmpty then .same c
     else { part := { c.still with gotoText := some text }
            send := [.opening .goto, .chrome (.typeIn .goto)] }
@@ -165,8 +209,8 @@ def update (m : Msg) (s : State) : Step Part :=
     | none => .same c
   | .goto .revert => .same { c.still with gotoText := none }
   | .typeIn f =>
-    { part := { c with typing := some f }
-      cmds := [.focus (Look.fieldId c f)] }
+    { part := c.write f, cmds := [.focus (Look.fieldId c f)] }
+  | .paste f text => paste s f text
   | .contextMenu position =>
     if s.pages.isEmpty then .same c else .same { c.pop .context with menuAt := some position }
   | .filesTouched => { part := c.shut, cmds := [.app (.log .filesTouched)] }
@@ -228,7 +272,8 @@ the first page, its zoom and the arrangement is the canvas's part. -/
 def notice (n : Notice) (s : State) : Step Part :=
   let c := s.chrome
   let blank : Part := { status := c.status, statusFor := c.statusFor, files := c.files, about := c.about
-                        filesTop := c.filesTop, stills := c.stills, fields := c.fields + 1, visits := c.visits }
+                        filesTop := c.filesTop, stills := c.stills, fields := c.fields + 1, tabs := c.tabs
+                        visits := c.visits }
   match n with
   | .opened true => .same { c with fontNotes := {} }
   | .opened false => match s.files.doc with
@@ -258,7 +303,7 @@ def answer (w : Want) (a : Answer) (s : State) : Step Part :=
   | _ => .same c
 
 /-- The keys of an open menu: up and down choose a row, left and right go to the next menu of the bar,
-Enter acts, Escape closes. -/
+Enter acts, an underlined letter chooses its row, Escape closes. -/
 def menuKey (s : State) (p : Popup) (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) :
     Step Part :=
   let c := s.chrome
@@ -280,6 +325,12 @@ def menuKey (s : State) (p : Popup) (k : LeanGtk.KeyEvent) (act : Option LeanGtk
   | .enter | .space => match c.row with
     | some i => choose s i
     | none => .same c
+  | .character ch =>
+    match if underlines s p then rs.findIdx? (·.letter == some ch.toLower) else none with
+    -- Not at once: after the key lean-gtk gives its letter to the field that has the focus then, and the row
+    -- may open one.
+    | some i => { part := { c with row := some i, act }, cmds := [.after 1000000 (.chrome (.choose i))] }
+    | none => .same c
   | _ => .same c
 
 /-- The keys of a panel. -/
@@ -297,12 +348,83 @@ def panelKey (s : State) (k : LeanGtk.KeyEvent) : Option (Step Part) :=
   | .end => by' 1000000
   | _ => if k.modifiers.control || k.modifiers.meta then none else some (.same c)
 
-/-- The keys of a field: Enter goes, Escape gives up, and whatever writes or moves in the text is no
+/-! ### Tab -/
+
+/-- Where Tab stops. -/
+inductive Stop where
+  /-- A field. -/
+  | field (f : Typing)
+  /-- A control that can be used now, and what it sends. -/
+  | control (key : String) (tap : Gui.Msg)
+
+/-- The stops in a part of the window, the last first. -/
+def stopsIn (n : LeanGtk.Node Gui.Msg) (found : List Stop) : List Stop :=
+  let named (f : Typing) : Bool := n.key == some (LeanGtk.Storable.encode (Look.fieldName f))
+  let found := match [Typing.page, .goto, .find].find? named with
+    | some f => .field f :: found
+    | none =>
+      if n.kind == .custom Look.controlNode then
+        (n.handlers.onTap.map fun tap => .control n.props.label tap :: found).getD found
+      else found
+  n.children.attach.foldl (fun found c => stopsIn c.val found) found
+termination_by sizeOf n
+decreasing_by
+  have h := Array.sizeOf_lt_of_mem c.property
+  cases n
+  simp at h ⊢
+  omega
+
+/-- **The stops of Tab**: fields and controls of the bars above the pages, in the order in which they are drawn. -/
+def stops (s : State) : List Stop :=
+  (((barsView s (above s) Look.topKey).map fun v =>
+    v.nodes.foldl (fun found n => stopsIn n found) []).getD []).reverse
+
+/-- Tab and Shift+Tab: to the next or the last stop, round and round. From the pages Tab goes to the first. -/
+def tab (s : State) (back : Bool) : Step Part :=
+  let all := stops s
+  let now := typing s
+  let at? := all.findIdx? fun
+    | .field f => now == some f
+    | .control key _ => now.isNone && s.chrome.ring == some key
+  let n := all.length
+  let next : Nat := match at?, back with
+    | none, false => 0
+    | none, true => n - 1
+    | some i, false => (i + 1) % n
+    | some i, true => (i + n - 1) % n
+  let c := { s.chrome.still with tabs := s.chrome.tabs + 1, tip := false }
+  match (all[next]? : Option Stop) with
+  | none => .same c
+  | some (.control key _) => .same { c with ring := some key }
+  | some (.field f) =>
+    let c := { c.write f with field := if f == .page then some "" else none }
+    { part := c, cmds := [.focus (Look.fieldId c f)] }
+
+/-- Whether a key is Tab, with or without Shift. -/
+def isTab (k : LeanGtk.KeyEvent) : Bool :=
+  k.logical == .tab && !k.modifiers.control && !k.modifiers.alt && !k.modifiers.meta
+
+/-- The keys of the control that Tab has reached: Enter and Space press it, Escape goes back to the pages. All
+others do what they always do. -/
+def ringKey (s : State) (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) : Option (Step Part) := do
+  let ring ← s.chrome.ring
+  let pressed : Stop → Option Gui.Msg
+    | .control key tap => if key == ring then some tap else none
+    | .field _ => none
+  let tap ← (stops s).findSome? pressed
+  if isTab k then some (tab s k.modifiers.shift)
+  else match k.logical with
+    | .enter | .space => some { part := { s.chrome with act }, send := [tap] }
+    | .escape => some (.same { s.chrome with ring := none })
+    | _ => none
+
+/-- The keys of a field: Enter goes, Escape gives up, Ctrl+V pastes (lean-gtk's field does not), and whatever writes or moves in the text is no
 command. -/
 def typingKey (f : Typing) (k : LeanGtk.KeyEvent) (s : State) : Option (Step Part) :=
-  let c := s.chrome
+  let c := { s.chrome with caret := caretAfter k s.chrome.caret }
   let send (m : Gui.Msg) : Option (Step Part) := some { part := c, send := [m] }
   let primary := k.modifiers.control || k.modifiers.meta
+  if isTab k then some (tab s k.modifiers.shift) else
   match f, k.logical with
   | .page, .enter => send (.chrome (.page .commit))
   | .page, .escape => send (.chrome (.page .revert))
@@ -312,7 +434,11 @@ def typingKey (f : Typing) (k : LeanGtk.KeyEvent) (s : State) : Option (Step Par
   | .find, .escape => some { part := c.still, send := [.overlay (.find .stop)] }
   | _, .function _ => none
   | _, .character ch =>
-    if primary && !['a', 'z', 'y', 'x', 'c', 'v'].contains ch.toLower then none else some (.same c)
+    -- Alt with a letter opens a menu, as from the pages; on a Mac it writes a letter.
+    if k.modifiers.alt && !primary && s.opts.platform != .aqua then none
+    else if primary && ch.toLower == 'v' then
+      some { part := c, cmds := [.clipboardRead fun text => .chrome (.paste f text)] }
+    else if primary && !['a', 'z', 'y', 'x', 'c'].contains ch.toLower then none else some (.same c)
   | _, _ => some (.same c)
 
 /-- **The keys that belong to an open menu, a panel or a field**: asked right after the questions about
@@ -322,16 +448,17 @@ def first (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : Stat
   else match s.chrome.popup, typing s with
     | some p, _ => some (menuKey s p k act)
     | none, some f => if s.chrome.panel then panelKey s k else typingKey f k s
-    | none, none => if s.chrome.panel then panelKey s k else none
+    | none, none => if s.chrome.panel then panelKey s k else ringKey s k act
 
 /-- The keys of the command table (`Gui/Command.lean`), and those that open the menus: Alt with the
-underlined letter of a heading, F10. It is asked last. -/
+underlined letter of a heading, F10; and Tab, which goes to the bars. It is asked last. -/
 def key (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) :=
   let c := s.chrome
   match commandOf s.opts.platform k with
   | some cmd => some { part := c, send := [.command cmd act] }
   | none =>
-    if (headings s).isEmpty || s.opts.platform == .aqua then none
+    if s.opts.bars && isTab k then some (tab s k.modifiers.shift)
+    else if (headings s).isEmpty || s.opts.platform == .aqua then none
     else
       let open' (i : Nat) : Option (Step Part) :=
         some (.same { c.pop (.menu i) with act, row := nextRow (rows s (.menu i)) none true })

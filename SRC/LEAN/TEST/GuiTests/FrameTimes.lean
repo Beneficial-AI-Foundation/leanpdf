@@ -305,7 +305,8 @@ def run (args : List String) : IO UInt32 := do
   let code ← ctx.run do
     match ← Gui.start files setup with
     | .error code => return code
-    | .ok r => 
+    | .ok r =>
+      let fonts := r.fonts fonts
       let p := Gui.program { r.opts with fonts := some fonts } r.first
       let p := if args.contains "--marks" then withMarks p else p
       r.show fonts (watched r.session trips) (if args.contains "--bar" then withBar p else p)

@@ -27,9 +27,19 @@ structure Row where
   send : List Gui.Msg := []
   /-- It is a line between groups. -/
   sep : Bool := false
+  /-- Which character of the title chooses it while the menu is open; it is underlined. -/
+  underline : Option Nat := none
 
 /-- Whether the row can be chosen. -/
 def Row.live (r : Row) : Bool := !r.send.isEmpty
+
+/-- The letter that chooses the row. -/
+def Row.letter (r : Row) : Option Char := (r.underline.bind (r.title.toList[·]?)).map (·.toLower)
+
+/-- Whether menus have underlined letters: not on a Mac. Like Tk's, only those of the menu bar have them. -/
+def underlines (s : State) : Popup → Bool
+  | .menu _ => s.opts.platform != .aqua
+  | _ => false
 
 /-- Whether a command that turns something on or chooses a mode has its check mark. -/
 def checked (s : State) : Menu.Cmd → Bool
@@ -45,7 +55,7 @@ def checked (s : State) : Menu.Cmd → Bool
 
 /-- The row of a command. -/
 def rowOf (s : State) (c : Menu.Cmd) : Row :=
-  { title := c.label, keys := c.accelOn s.opts.platform, checked := checked s c
+  { title := c.label, keys := c.accelOn s.opts.platform, checked := checked s c, underline := some c.underline
     send := if c.enabled s.context then [.command c s.chrome.act] else [] }
 
 /-- The rows of the highlight colours. -/
@@ -72,7 +82,7 @@ def rows (s : State) : Popup → List Row
     | none => []
     | some m => m.entries.flatMap (rowsOf s Menu.colorsLabel) ++
         (if m.entries.any (·.cmd? == some .about) then
-          [{ sep := true }, { title := "Files touched...", send := [.chrome .filesTouched] }] else [])
+          [{ sep := true }, { title := "Files touched...", send := [.chrome .filesTouched], underline := some 0 }] else [])
   | .more =>
     let left := (leftOut s).map fun b =>
       ({ title := b.tip

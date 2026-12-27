@@ -1,0 +1,12 @@
+# The test set of task 30.18: key, name, outline title, prefix of the page labels, file name of an attachment.
+latin	Latin with diacritics	Łódź, Ærøskøbing, Việt Nam, déjà vu, Ǆuro, İstanbul	é-	Übersicht Ærø.txt
+greek	Greek	Εισαγωγή: ἡ ἀρχὴ τῆς Ἑλλάδος	ς-	Περιεχόμενα.txt
+cyrillic	Cyrillic	Введение: ёлка, Їжак, Ђорђе, Қазақ	Ж-	Оглавление.txt
+chinese	Chinese	第一章 简介与說明	第	目录.txt
+japanese	Japanese	はじめに カタカナ 日本語	あ-	目次データ.txt
+korean	Korean	한국어 소개와 차례	가-	차례.txt
+arabic	Arabic	مقدمة في اللغة العربية	م-	فهرس الكتاب.txt
+hebrew	Hebrew	מבוא: שָׁלוֹם עולם	א-	תוכן עניינים.txt
+devanagari	Devanagari	हिन्दी परिचय: क्षत्रिय, कि	क-	विषय सूची.txt
+mixed-ltr	Latin around right to left	Chapter 3 שלום (2026) and العربية 15 end	Aא-	report שלום 2.txt
+mixed-rtl	Right to left around Latin	פרק 3: PDF 1.7 (abc) וסוף	אA-	דוח PDF 2.txt
