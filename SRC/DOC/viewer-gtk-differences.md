@@ -152,7 +152,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Drag its edge to resize it | yes | yes | built on Linux, composed here | 30.13, G6c | `gui.side.divider` |
 | Pages laid out and fitted in the area beside it (Phase 28) | yes | yes; it floats over the page | built on Linux, as Tk | 30.11 | `gui.view.side-area` |
 | Thumbnails, rendered when needed; click or Up, Down, Return | yes | yes | built on Linux; the rows of a lazy list have one height | 30.13 | `gui.side.thumbs` |
-| Outline as a tree with open and close | yes | yes | built on Linux; titles in some scripts as boxes (§1.12) | 30.13, G7a | `gui.nav.jump` |
+| Outline as a tree with open and close | yes | yes | built on Linux; titles in some scripts as boxes, and on one line, where Tk wraps them (§1.13) | 30.13, G7a | `gui.nav.jump` |
 | Attachments: list, tooltip, size on demand | yes; size probe stops at 16 MB | yes; no 16 MB stop | planned, as Tk | 30.13, 30.14 | `gui.side.attach` |
 | Save attachment as, with a cleaned name proposed | yes | yes | planned; the name is proposed only by the in-window chooser | 30.14, N4 | `gui.side.attach` |
 | Click on an attachment's icon on the page selects its row | yes | yes | planned; no row names it | 30.13 | `gui.side.attach` |
@@ -165,7 +165,8 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Menu bar from the command table, entries enabled by rule | in the window | system menu bar | built on Linux; Linux and Windows drawn by lean-gtk, macOS native | 30.13, 30.16 | `gui.menu.commands` |
 | Shortcut shown beside each entry | yes | yes (⌘O) | Linux and Windows planned; macOS will lack: the keys work, the menu does not show them | 30.13, 30.16, G4h | `gui.keys.table` |
 | An open menu stays open while pages arrive | yes | yes | planned; macOS met since 2026-12-26 | 30.16, G4h | `gui.menu.commands` |
-| Menus by keyboard (Alt+letter, F10) | yes | system | will lack on Linux and Windows | **gap 6** | — |
+| Menus by keyboard: Alt+letter, also from a field; F10; arrows, Enter, Escape; the underlined letters in an open menu | yes | system | built on Linux, by our own keys and drawing (30.13, 30.18); the context menu and the `»` menu have no letters, as in Tk; Alt alone does nothing | 30.18 | `gui.keys.table`, `GuiText` |
+| Tab | goes round all widgets | system | built on Linux: round the fields and controls of the bars above the pages, with a blue ring; Enter or Space presses, Escape goes back. Not into the side bar | 30.18, N5 | `gui.keys.tab` |
 | Check marks, radio groups, submenus | yes | yes | built on Linux, differently: ✓ as text, flat menus | 30.13, G6d | `gui.menu.marks` |
 | Context menu on the page | yes | yes | built on Linux | 30.13 | `gui.menu.context` |
 | Toolbar: groups, pressed tool, disabled buttons, tooltips | yes, after PDF.js | system toolbar, SF Symbols | built on Linux, drawn by lean-gtk | 30.13 | `gui.toolbar.fields` |
@@ -233,21 +234,37 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 
 ### 1.13 Text and input, accessibility, look, command line
 
-30.18 fills in the first four rows with a test set in seven kinds of script.
+The test set (30.18) is `SRC/TEST/text/scripts.tsv`: titles, page labels, attachment names and texts to type in Latin
+with diacritics, Greek, Cyrillic, Chinese, Japanese, Korean, Arabic, Hebrew, Devanagari and two mixtures of directions;
+`SRC/TEST/text/make.py` makes the PDF. **Linux was seen on screen** (Debian under Xvfb, both viewers side by side, 27
+December 2026). **What is said of macOS and Windows was read in the source, not seen.**
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Titles, file names, notes in Greek, Cyrillic, Hebrew | system fonts | system fonts | planned where the six built-in faces or a `.ttf` font have the letters; to be measured | 30.18, G7a | `gui.text.scripts` |
-| The same in Chinese, Japanese, Korean | system fonts | system fonts | will lack in part: `.ttc` and CFF fonts are refused, missing letters are boxes | 30.18, G7a | `gui.text.scripts` |
-| Arabic joined, Devanagari in order | left to the system | system | will lack | 30.18, G7b | `gui.text.scripts` |
-| Input methods in fields and notes | left to Tk; not tested here | yes | Windows planned, not tried with Chinese or Japanese; macOS will lack until G4f; Linux will lack | 30.18, 30.32, G4f, G7c, N3, **gap 3** | `gui.text.ime` |
-| Screen readers | no labels of ours | VoiceOver labels on fields, panels, bubble, notes | macOS and Windows: the host carries lean-gtk's tree, but no row writes or tests names; Linux will lack | N3, **gap 2** | `gui.a11y.tree` |
+| Titles, labels, file names in Latin with diacritics, Greek, Cyrillic | drawn | system (read) | drawn on Linux, from the toolkit's own Inter; cut only where the row ends | 30.18 | `gui.text.scripts`, `gui.text.widths` |
+| Hebrew, Arabic, Devanagari, Chinese, Japanese, Korean | drawn if a font of the system has them. On the test machine Korean and Devanagari were boxes | system (read) | **boxes on Linux.** The viewer draws them if the start-up read of fonts brings a TrueType font that has them, but that read looks only for the fourteen faces of PDF. The way there is described below. Windows (read): Arial is among the files read, so Hebrew and Arabic would come | 30.18, G7a | `gui.text.scripts` |
+| Direction: right to left, and mixtures | Tk on Linux draws the letters from left to right, so Hebrew and Arabic are the wrong way round | system (read) | drawn in reading order in titles, names, status line and tooltips: **better than Tk**. Not in the three fields: there the letters stand from left to right, as in Tk | 30.18, G7b | `gui.text.scripts` |
+| Arabic joined, Devanagari in order | not on Linux: Arabic letters stand apart | system (read) | lacks: each letter has its plain form; vowel signs of Devanagari stand after the letter, not before it | 30.18, G7b | — |
+| A text that no font has | boxes | system (read) | boxes, one for each character, never an empty line. The tooltip has the same boxes. The file name, the page label and a title that the document asks for can also be read in the window's title, which the window manager draws with fonts of its own; **an outline title cannot be read in another way** | 30.18 | `gui.text.scripts` |
+| Typing in the fields: other layouts, dead keys, Compose | yes | system (read) | yes on Linux for de, fr, ru, gr, il, ara, in, and for a second group (`us,ru`); dead keys and Compose. **Lacks AltGr**: `@` and `€` on a German keyboard come out as `q` and `e`, because lean-gtk takes the third level from the wrong columns. With a Russian layout alone Ctrl+F does nothing, as in Tk | 30.18, G7c | `gui.text.typing`; layouts by hand |
+| Paste into the page field, the go-to bar, the find bar | yes, at the caret | system (read) | yes, Ctrl+V: over a text that is selected as a whole, else at its end, and the status line says so if the caret is elsewhere, because lean-gtk does not say where it is. Copy and cut in a field are missing | 30.18, N5 | `GuiText` |
+| Input methods in fields and notes | Tk has XIM; not tried, there is none on the test machine | yes (read) | Linux: none. lean-gtk has only IBus, over a second connection that the design (§4.1) does not open. Windows: lean-gtk has it for fields and editors (read). macOS: none until G4f, and no dead keys either, since the key's characters are taken as they come (read) | 30.32, G4f, G7c, N3, **gap 3** | `gui.text.ime` |
+| Screen readers | no labels of ours | labels on some controls (read) | every control has a name and a role, every field a name; icons have none, a button's text is there twice, once as the button and once as a text. macOS and Windows: lean-gtk hands its tree to the system (read). Linux: nothing is handed out, for want of a second connection. Never tried with a screen reader | N3, **gap 2** | `gui.a11y.tree` |
 | Dark mode | no | yes; pages stay white | macOS planned; elsewhere no row | 30.16 | `gui.look.dark` |
 | System look | after PDF.js | Liquid Glass, SF Symbols, native fields | built on Linux, differently: lean-gtk's own look on all three | 30.13, P0 (d) | — |
 | File as argument | `viewer FILE` | yes | planned | 30.14 | `gui.start.cli` |
 | `--help`, usage error 2, no display 3 | yes | no | will lack | **gap 11** | `gui.start.cli` |
 | `LEANPDF_VIEWER_GEOMETRY`, `LEANPDF_VIEWER_VIEW` | yes | no | will lack | **gap 11** | `gui.start.cli` |
 | `LEANPDF_FONT_DIR`, `LEANPDF_SUBST_FONTS` for page fonts | yes | yes, through the worker | planned: the worker's start is shared | 30.14 | `gui.warn.fonts` |
+
+**Fonts for the other scripts.** What stands in the way is not a statement: `fs_ops_user_justified` and
+`fs_ops_covered` allow any font file that `Op.startupFonts` reads before the window opens. But which files it reads is
+fixed in the interpreter (`Shell/Run.lean`, `Shell/Fonts/Search.lean`), which the worker and the Tk viewer share. 30.18
+built the window's side: the faces of that read stand behind the toolkit's own (`Gui/Chrome/Fonts.lean`). The other
+side was tried in a copy: a request `FontReq.scripts` and a fixed list of files, one for each group of scripts. With
+it Hebrew, Arabic, Chinese, Japanese, Korean and Devanagari were all drawn, the statements and proofs compiled
+unchanged, and the window appeared 6 to 8 ms later (median 40 to 42 ms instead of 33). lean-gtk refuses collections (`.ttc`), CFF fonts
+and some plain files (`NanumGothic.ttf`, for its table of names).
 
 ### 1.14 Gaps: no row and no requirement
 
@@ -256,11 +273,11 @@ Found by comparing the tables above with the text of rows 30.10–30.18 and 30.2
 | Gap | What is missing | Who has it today | Where it could go |
 |---|---|---|---|
 | gap 1 | Document open settings. Only full screen (30.13, 30.30) and the window's size (N6) are named | both | 30.13, with 30.14 for the data. The worker's `docFacts` has them already |
-| gap 2 | Names for screen readers and a test of them. On Linux the one desktop connection is unused by design | macOS | 30.13 and 30.16; Linux: a requirement beside N3 |
-| gap 3 | Input methods on Linux. G7c's acceptance test needs IBus; the design note (§4.1) opens no second connection, which rules IBus out | Tk's own support | the design note, before 30.18 |
+| gap 2 | Screen readers on Linux: the one desktop connection is unused by design. The names are there and tested (30.18) | macOS | 30.13 and 30.16; Linux: a requirement beside N3 |
+| gap 3 | Input methods on Linux. G7c's acceptance test needs IBus; the design note (§4.1) opens no second connection, which rules IBus out: confirmed by 30.18. It does not rule out XIM, the older protocol that Tk uses over the display's own connection; lean-gtk does not have it | Tk's own support | a requirement for lean-gtk |
 | gap 4 | Cut and paste of marks | macOS | 30.12 |
 | gap 5 | "Drawn partly" and the plain sentences for a page that hits a limit | both | 30.11 |
-| gap 6 | Menus by keyboard on Linux and Windows. lean-gtk: Alt and F10 do not open a menu bar | Tk | a requirement |
+| gap 6 | Closed: menus by keyboard are built by us (30.13, 30.18) | Tk | — |
 | gap 7 | Recent documents, the file icon in the title bar, Services, the Window menu | macOS | 30.16 lists them as missing, or a requirement |
 | gap 8 | Fade after a zoom, sliding jumps, Reduce motion | macOS | 30.11, or a listed difference |
 | gap 9 | Shift+click | macOS | 30.12 |
@@ -533,7 +550,9 @@ which new case checks the same behaviour. Helper functions with checks of their 
 | `gui.menu.about` | text and version | H | 30.13 |
 | `gui.side.divider` | dragging the edge; pages laid out again | H | 30.13 |
 | `gui.warn.emulation` | the warning on x64 emulation | H | 30.17 |
-| `gui.text.scripts` | what is drawn in seven kinds of script | H | 30.18 |
+| `gui.text.scripts`, `gui.text.widths` | titles and labels in eleven samples are drawn, right to left in order; the widths are the font's | H | 30.18 |
+| `gui.text.typing` | every script typed into the three fields | H; layouts by hand | 30.18 |
+| `gui.keys.tab` | Tab goes round the bars, and Enter presses only what is marked | H | 30.18 |
 | `gui.text.ime` | what can be typed with an input method | by hand | 30.18, 30.32 |
 | `gui.a11y.tree` | every button and field has a name | H; a screen reader by hand | gap 2 |
 | `gui.zoom.pinch` | zoom about the fingers | by hand on macOS | 30.33 |
