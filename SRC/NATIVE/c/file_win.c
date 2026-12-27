@@ -9,7 +9,8 @@
  *     file for reading, which fails while another program writes it, and then gives back the name it was given. This opens
  *     it for its attributes only, which no other program can prevent, and says so when it fails.
  *   - leanpdf_win_writable: whether this process may write a file, or make files in a folder: opens it for that, with every
- *     kind of sharing, and closes it. Nothing is written.
+ *     kind of sharing, and closes it. Nothing is written. It first switches off this process's rights to back up and
+ *     restore files, which would make every folder look writable.
  *   - leanpdf_win_replace: MoveFileExW over an existing file, tried again for half a second, because a virus scanner or
  *     an indexer may hold a new file for a moment. Not ReplaceFileW: after some of its errors (1176, 1177) the target
  *     has lost its name.
@@ -103,6 +104,23 @@ LEAN_EXPORT lean_obj_res leanpdf_win_real_path(b_lean_obj_arg path) {
     return r;
 }
 
+/* The rights to back up and to restore every file are switched off in this process: a folder can only be opened with
+ * FILE_FLAG_BACKUP_SEMANTICS, and with these rights that ignores its access list, while a new file in it is refused. An
+ * administrator's program has them on when its parent had (MSYS2 switches them on). The viewer needs neither. */
+static void no_backup_rights(void) {
+    HANDLE token;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &token)) return;
+    const WCHAR *names[] = {L"SeBackupPrivilege", L"SeRestorePrivilege"};
+    for (int i = 0; i < 2; ++i) {
+        TOKEN_PRIVILEGES off = {0}; /* one of them, with no attribute: off */
+        off.PrivilegeCount = 1;
+        /* Without the right there is nothing to switch off, and that is no error for us. */
+        if (LookupPrivilegeValueW(NULL, names[i], &off.Privileges[0].Luid))
+            AdjustTokenPrivileges(token, FALSE, &off, 0, NULL, NULL);
+    }
+    CloseHandle(token);
+}
+
 /* writable : (path : @& String) -> IO Bool */
 LEAN_EXPORT lean_obj_res leanpdf_win_writable(b_lean_obj_arg path) {
     WCHAR *p = wide(path);
@@ -110,6 +128,7 @@ LEAN_EXPORT lean_obj_res leanpdf_win_writable(b_lean_obj_arg path) {
     DWORD a = GetFileAttributesW(p), e = 0;
     int yes = 0;
     if (a != INVALID_FILE_ATTRIBUTES) {
+        no_backup_rights();
         int folder = (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
         HANDLE h = CreateFileW(p, folder ? FILE_ADD_FILE : FILE_WRITE_DATA, SHARE_ALL, NULL, OPEN_EXISTING,
                                folder ? FILE_FLAG_BACKUP_SEMANTICS : 0, NULL);

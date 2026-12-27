@@ -179,7 +179,8 @@ def realHeldCase : Test Unit := do
   onReal "held.pdf" fun d => do
     d.mark
     let env ← read
-    IO.FS.withFile file .append fun _ => (do
+    -- The handle is used at the end: Lean closes a file as soon as nothing refers to it any more.
+    IO.FS.withFile file .append fun h => (do
       same "its full name" (← (← shipped).realPath file.toString) s!"{← folderName}/held.pdf"
       d.ctrl 's'; d.calm; d.press "Overwrite"; d.calm
       if System.Platform.isWindows then
@@ -187,7 +188,8 @@ def realHeldCase : Test Unit := do
         check s!"it says that nothing was lost: {← d.status}" ((← d.status).endsWith "the file was not changed")
         check "the file is whole" ((← onDiskNow "held.pdf") == before)
         check "the mark is there" (← d.state).edit.marks.dirty
-      else d.begins "saved 1 " : Test Unit).run env
+      else d.begins "saved 1 "
+      h.flush : Test Unit).run env
     if System.Platform.isWindows then
       d.ctrl 's'; d.calm; d.press "Overwrite"; d.calm
       d.begins "saved 1 "
