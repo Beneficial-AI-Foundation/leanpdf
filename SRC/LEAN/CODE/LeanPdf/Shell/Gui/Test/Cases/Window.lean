@@ -221,6 +221,36 @@ def keysCase : Test Unit := do
     check "the menu is closed" (← d.state).chrome.popup.isNone
     d.isOn "Enter chose the first row that is on" 1
 
+/-- **The zoom by the keys of Windows**: with Control lean-gtk tells the keys of the signs and of the number pad only by their
+virtual-key codes (`meant`). Also from a field and from a note, and on no other system. -/
+def windowsKeysCase : Test Unit := do
+  let zoom (d : Drive) : Test Rat := return (← d.state).canvas.zooms[0]?.getD 0
+  let ctrl (d : Drive) (code : UInt32) (shift : Bool := false) : Test Unit := do
+    d.key (.other code) { control := true, shift }; d.calm
+  let round (d : Drive) (what : String) : Test Unit := do
+    for (code, shift, larger) in [(0xBB, false, true), (0xBB, true, true), (0xBD, false, false), (0x6B, false, true),
+        (0x6D, false, false)] do
+      let before ← zoom d
+      ctrl d code shift
+      let after ← zoom d
+      check s!"{what}: the key {code}, Shift {shift}: {before} to {after}" (if larger then before < after else after < before)
+    ctrl d 0x60
+    check s!"{what}: 0 of the number pad: {(← d.state).canvas.choice.key}" ((← d.state).canvas.choice == .actual)
+  scripted (plain (facts 3)) (path := "C:/docs/a.pdf") (windows := true) fun d _ => do
+    d.calm
+    round d "the pages"
+    let still ← zoom d
+    ctrl d 0x36; d.key (.other 0xBB); d.key .insert { control := true }; d.calm
+    same "Control and another key, the key without Control, Control and Insert" (← zoom d) still
+    d.ctrl 'f'; d.write "ab"
+    round d "the find bar"
+    same "its text" (← d.state).overlay.findText "ab"
+    d.key .escape
+  onPages 3 fun d => do
+    let before ← zoom d
+    for code in [0xBB, 0xBD, 0x6B, 0x6D, 0x60] do ctrl d code
+    same "elsewhere these numbers are other keys" (← zoom d) before
+
 /-- The tool bar: buttons, page field, boxes, tooltips, a narrow window. -/
 def toolbarCase : Test Unit := do
   let f := facts 12
@@ -518,6 +548,7 @@ def windowCases : List Case := [
   { name := "gui.menu.about", what := "the About window", run := aboutCase },
   { name := "gui.keys.table", what := "every shortcut does what its menu row does; the menus by the keyboard"
     run := keysCase },
+  { name := "gui.keys.windows", what := "Control with + and -, also of the number pad, as Windows tells them", run := windowsKeysCase },
   { name := "gui.toolbar.fields", what := "buttons, page field, boxes, tooltips, a narrow window", run := toolbarCase },
   { name := "gui.input.dismiss", what := "what Escape and a click elsewhere close", run := dismissCase },
   { name := "gui.window.title", what := "title and status line", run := titleCase },

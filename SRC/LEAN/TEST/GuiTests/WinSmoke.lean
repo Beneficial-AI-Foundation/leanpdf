@@ -25,6 +25,11 @@ window has the title of that file, which takes the grant for the answer (`Run/Di
 
 The clipboard of the machine is overwritten.
 
+    viewer-gtk-win-smoke --watch FILE.pdf
+
+plays nothing and shows the program until its window is closed: `window.py --keys` sends it real keys. It writes down each key
+that the shim tells, and the title of the window ends with the zoom, here and in the run above.
+
 It prints one line for each step and a summary, writes the last picture that was read back to
 `OUT-DIR/window.png`, and ends with 0 if every step came to its end, the program ended with 0, no command was
 refused by lean-gtk and no operation by the monitor.
@@ -91,6 +96,9 @@ def release : ByteArray := record 15 (code := 0x1D) (virtual := 0x11)
 /-- Keys pressed while the left Control key is held. -/
 def holding (inner : List ByteArray) : List ByteArray := press :: inner ++ [release]
 
+/-- The zoom at the end of the last title (`withZoom`), percent. -/
+def Seen.zoom (s : Seen) : Nat := ((s.titles.back?.bind fun t => ((t.splitOn " ").reverse[1]?).bind (·.toNat?))).getD 0
+
 /-- A letter with Control. Windows gives the control character as its text. -/
 def shortcut (scan : Nat) (letter : Char) : List ByteArray :=
   key scan letter.toNat [letter.toNat - 64] control
@@ -146,6 +154,13 @@ def steps : List Step := [
   { name := "Control and the wheel zoom, and new pictures come"
     play := fun s => [wheel (-1) s control, wheel (-1) s control, release]
     done := fun a b => b.pictures > a.pictures && b.frames > a.frames },
+  -- As the shim tells them: no text while Control is held.
+  { name := "Control and the key of + zoom in", play := fun _ => holding (key 0x0D 0xBB [] control)
+    done := fun a b => a.zoom < b.zoom && b.pictures > a.pictures },
+  { name := "Control and - of the number pad zoom out", play := fun _ => holding (key 0x4A 0x6D [] control)
+    done := fun a b => 0 < b.zoom && b.zoom < a.zoom },
+  { name := "Control and 0 of the number pad give 100 %", play := fun _ => holding (key 0x52 0x60 [] (control + 512))
+    done := fun _ b => b.zoom == 100 },
   { name := "Control A and C put text on the clipboard"
     play := fun _ => holding (shortcut 0x1E 'A' ++ shortcut 0x2E 'C'), done := moved 2 1 },
   { name := "Control F and V paste it into the find bar"
@@ -313,6 +328,36 @@ def counting (h : Gui.Host.Handlers Gui.Msg Gui.Fx Gui.Reply) (asked : IO.Ref (L
       if let some (_, some r) := late then count r.answers
       return late }
 
+/-- The program with the zoom of the page at the end of its titles: `… - 125 %`. -/
+def withZoom {ε ρ : Type} (p : LeanGtk.Program Gui.State Gui.Msg ε ρ) : LeanGtk.Program Gui.State Gui.Msg ε ρ :=
+  { p with scene := fun s =>
+      let scene := p.scene s
+      { scene with title := s!"{scene.title} - {View.zoomPct (s.canvas.zooms[s.canvas.page]?.getD 0) s.opts.scaling} %" } }
+
+/-- `--watch`: the program until its window is closed. -/
+def watch (file : String) : IO UInt32 := do
+  let base ← DisplayWin.backend
+  let said (line : String) : IO Unit := do IO.println line; (← IO.getStdout).flush
+  let window : (c : WindowCall) → IO c.Result
+    | .winNext ns => do
+      let r : Option ByteArray ← base.window (.winNext ns)
+      if let some r := r then
+        if word r 0 == 14 then
+          let text := (List.range (word r 44 / 2)).map fun i => word r (48 + 2 * i) % 65536
+          said s!"key {word r 4} code {word r 40} modifiers {word r 8} text {text}"
+      return r
+    | c => base.window c
+  let ctx ← Ctx.new { base with window } { args := [file], toolkit := .leanGtk }
+  let host : Gui.WindowHost := fun fonts handlers prog config =>
+    return (← Gui.Host.runWin fonts handlers (withZoom prog) config).code
+  let .ok fonts := LeanGtk.Driver.bundledFonts fun f => DisplayWin.font f.ctorIdx.toUInt8 | return 3
+  let code ← ctx.run do
+    match ← Gui.start [file] Gui.winSetup with
+    | .error code => return code
+    | .ok r => r.show (r.fonts fonts) (host := host)
+  said s!"watch: exit code {code}, refused by the monitor: {(← ctx.state.get).mon.refusals}"
+  return code
+
 /-- Red, green, blue and alpha of a picture whose bytes begin with blue. -/
 def rgba (b : ByteArray) : ByteArray :=
   b.size.fold (init := ByteArray.emptyWithCapacity b.size) fun i _ out =>
@@ -330,7 +375,7 @@ def run (dir : System.FilePath) (file : String) (more : List Step := []) : IO UI
   let base ← DisplayWin.backend
   let ctx ← Ctx.new { base with window := window base script } { args := [file], toolkit := .leanGtk }
   let host : Gui.WindowHost := fun fonts handlers prog config => do
-    let s ← Gui.Host.runWin fonts (counting handlers asked script) prog config (checkFrames := true)
+    let s ← Gui.Host.runWin fonts (counting handlers asked script) (withZoom prog) config (checkFrames := true)
     App.setRef stats (some s)
     return s.code
   -- Without a window a ring does nothing: here, and after the end.
@@ -378,17 +423,18 @@ end GuiTests.WinSmoke
 /-- Entry point. It ends the process at once, as the viewer does. A run that hangs is ended after three
 minutes. -/
 def main (args : List String) : IO UInt32 := do
-  let go (dir file : String) (more : List GuiTests.WinSmoke.Step) : IO UInt32 := do
+  let go (act : IO UInt32) : IO UInt32 := do
     let watchdog : IO Unit := do
       IO.sleep 180000
       IO.println "smoke: FAILED, no end after 180 s"
       (← IO.getStdout).flush
       IO.Process.exit 6
     discard <| IO.asTask watchdog .dedicated
-    let code ← try GuiTests.WinSmoke.run dir file more catch e => IO.eprintln s!"smoke: {e}"; pure 5
+    let code ← try act catch e => IO.eprintln s!"smoke: {e}"; pure 5
     (← IO.getStdout).flush
     IO.Process.exit code.toUInt8
   match args with
-  | [dir, file] => go dir file []
-  | [dir, file, saved, other] => go dir file (GuiTests.WinSmoke.dialogs saved other)
-  | _ => IO.eprintln "usage: viewer-gtk-win-smoke OUT-DIR FILE.pdf [SAVED.pdf OTHER.pdf]"; return 2
+  | ["--watch", file] => go (GuiTests.WinSmoke.watch file)
+  | [dir, file] => go (GuiTests.WinSmoke.run dir file)
+  | [dir, file, saved, other] => go (GuiTests.WinSmoke.run dir file (GuiTests.WinSmoke.dialogs saved other))
+  | _ => IO.eprintln "usage: viewer-gtk-win-smoke OUT-DIR FILE.pdf [SAVED.pdf OTHER.pdf]\n       viewer-gtk-win-smoke --watch FILE.pdf"; return 2

@@ -90,14 +90,16 @@ def notice (n : Notice) (s : State) : Turn :=
 asked. -/
 def key (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : State) : Turn :=
   let free := s.files.busy.isNone
+  -- Before the fields too: they leave Control with a sign to the commands, but no key that they do not know.
+  let sign := meant s.opts.windows k
   let takers : List (Unit → Option Turn) := [
     fun _ => (Files.key k act s).map (.files s),
-    fun _ => (Chrome.first k act s).map (.chrome s),
-    fun _ => if free then (Edit.key k act s).map (.edit s) else none,
-    fun _ => if free then (Overlay.key k act s).map (.overlay s) else none,
-    fun _ => (Side.key k act s).map (.side s),
-    fun _ => (Canvas.key k act s).map (.canvas s),
-    fun _ => (Chrome.key k act s).map (.chrome s),
+    fun _ => (Chrome.first sign act s).map (.chrome s),
+    fun _ => if free then (Edit.key sign act s).map (.edit s) else none,
+    fun _ => if free then (Overlay.key sign act s).map (.overlay s) else none,
+    fun _ => (Side.key sign act s).map (.side s),
+    fun _ => (Canvas.key sign act s).map (.canvas s),
+    fun _ => (Chrome.key sign act s).map (.chrome s),
     fun _ => if k.logical == .escape then some { state := s, send := [.escape] } else none]
   if k.down then (takers.findSome? (· ())).getD { state := s } else { state := s }
 
