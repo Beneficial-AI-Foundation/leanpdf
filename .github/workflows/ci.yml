@@ -297,6 +297,102 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # Task 30.15: the lean-gtk viewer. Its own job: only the build option `gtk` brings in lean-gtk, which Lake
+  # then fetches from its public repository at the pinned commit. The other jobs never see it. No Tk here.
+  viewer-gtk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # A cache of its own: a build with the option has more packages and another configuration.
+      # actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-viewer-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
+          restore-keys: |
+            lake-viewer-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
+      # x11-apps has xwd, x11-utils xprop; the fonts are the substitutes that the documents need.
+      - name: Install Xvfb, xdotool and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential python3 curl \
+            xvfb xauth xdotool x11-apps x11-utils fonts-urw-base35
+
+      # `-R` configures anew: a restored cache may be from a build with other options.
+      - name: Build with the option gtk
+        run: |
+          lake -R -Kgtk=true build
+          lake build LeanPdfGtk viewer-gtk viewer-gtk-times viewer-gtk-test worker
+
+      - name: Checks at compile time, and the account of the viewers' differences
+        run: |
+          lake build GuiTests
+          python3 -I SRC/LEAN/TEST/GuiTests/account.py
+
+      # With the option on the guards judge the modules of the viewer and the executable too.
+      - name: Guards
+        run: SRC/TOOLS/check-hygiene.sh
+
+      - name: Cache pinned corpus files
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
+
+      - name: Fetch and verify the pinned corpus subset
+        run: python3 -I SRC/TOOLS/corpus/pinned.py --fetch
+
+      - name: Scripted sessions without a display
+        run: env -u DISPLAY .lake/build/bin/viewer-gtk-test --jobs=4
+
+      - name: Cases that need a display (Xvfb)
+        run: env -u DISPLAY SRC/TOOLS/gui-smoke.sh --jobs 2
+
+      # Reported only, like the Tk viewer's run: the thresholds on time are not for a shared runner.
+      - name: Corpus run on the pinned subset (Xvfb)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          mapfile -t pinned < <(python3 -I SRC/TOOLS/corpus/pinned.py --paths)
+          env -u DISPLAY SRC/TOOLS/gui-corpus.sh --jobs 2 --json gui-corpus.json "${pinned[@]}" 2>&1 | tee gui-corpus.log
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the pictures of failed cases and the corpus results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: viewer-gtk
+          path: |
+            gui-corpus.json
+            gui-corpus.log
+            .lake/build/gui-test/**/*.png
+            .lake/build/gui-smoke/*.txt
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+
   # Task 11.4: the native macOS shell (Swift/AppKit, SRC/NATIVE/macos/). macos-26 is the arm64 macOS 26
   # image (also `macos-latest` in Nov 2026); its Xcode has Swift 6 and the macOS 26 SDK the app
   # is written against (26-only calls are gated by `#if compiler(>=6.2)` + `#available`, so an
