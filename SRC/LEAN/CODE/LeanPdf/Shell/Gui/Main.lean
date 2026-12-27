@@ -106,11 +106,12 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
   session.setDocument (some (firstDocument, bytes))
   session.submit factsSerial .docFacts 0
   let size ← startSize
+  let mode := ((← App.getEnv .viewerView).bind View.viewModeOf).getD (.vertical, .none)
   let config : LeanGtk.Driver.Config := {
     size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := some setup.scale, background := Canvas.background,
     applicationName := "LeanPDF", windowClass := "LeanPDF", sharedMemory := setup.sharedMemory }
   return .ok { session, config, first := { grant, bytes }
-               opts := { scale := setup.scale, size, route := setup.route } }
+               opts := { scale := setup.scale, size, route := setup.route, mode } }
 
 /-- What the loop asks of a session. -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=
