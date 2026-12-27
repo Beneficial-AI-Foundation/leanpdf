@@ -1,5 +1,6 @@
 import LeanPdf.Shell.Gui.Host
 import LeanPdf.Shell.Gui.Update
+import LeanPdf.Shell.Gui.Chrome.Fonts
 import LeanPdf.Shell.Gui.Exec.Work
 import LeanPdf.Shell.Gui.Exec.Files
 import LeanPdf.Shell.Gui.Exec.Links
@@ -90,6 +91,8 @@ structure Ready where
   first : Files.Opening
   /-- The host's configuration. -/
   config : LeanGtk.Driver.Config
+  /-- Fonts of the system for the window's own text. -/
+  more : Array (LeanGtk.Face .default) := #[]
 
 /-- Reads the file, starts the worker and asks it for the document facts; or the exit code, after a
 message on the terminal. -/
@@ -106,21 +109,25 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
   session.setDocument (some (firstDocument, bytes))
   session.submit factsSerial .docFacts 0
   -- While the worker reads the document. The monitor allows and logs it only at the start.
-  let subst ← Fonts.substFontsApp limits
+  let (subst, faces) ← Chrome.readFonts limits
   let size ← startSize
   let mode := ((← App.getEnv .viewerView).bind View.viewModeOf).getD (.vertical, .none)
   let config : LeanGtk.Driver.Config := {
     size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := some setup.scale, background := Canvas.background,
     applicationName := "LeanPDF", windowClass := "LeanPDF", sharedMemory := setup.sharedMemory }
-  return .ok { session, config, first := { grant, bytes }
+  return .ok { session, config, more := Chrome.usable faces, first := { grant, bytes }
                opts := { scale := setup.scale, size, route := setup.route, mode, subst } }
 
 /-- What the loop asks of a session. -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=
   { effect := s.effect, check := s.check }
 
-/-- Opens the window, returns when it is closed, and stops the worker. The measuring program gives its
-own handlers and scene. -/
+/-- The fonts of the window: the toolkit's own, and behind them those of the system. -/
+def Ready.fonts (r : Ready) (own : LeanGtk.LayoutFonts .default) : LeanGtk.LayoutFonts .default :=
+  Chrome.withFonts own r.more
+
+/-- Opens the window, returns when it is closed, and stops the worker. `fonts` are those of `Ready.fonts`. The
+measuring program gives its own handlers and scene. -/
 def Ready.show (r : Ready) (fonts : LeanGtk.LayoutFonts .default)
     (handlers : Host.Handlers Msg Fx Reply := r.session.handlers)
     (prog : LeanGtk.Program State Msg Fx Reply := program { r.opts with fonts := some fonts } r.first) : App UInt32 := do
@@ -140,7 +147,7 @@ def main (fonts : LeanGtk.Result (LeanGtk.LayoutFonts .default)) (args : List St
   let code ← match fonts with
     | .error e => App.eprintln s!"viewer-gtk: the linked fonts: {e}"; pure 3
     | .ok fonts => match ← start args setup with
-      | .ok r => r.show fonts
+      | .ok r => r.show (r.fonts fonts)
       | .error code => pure code
   App.exit (if code > 255 then 1 else code.toUInt8)
 
