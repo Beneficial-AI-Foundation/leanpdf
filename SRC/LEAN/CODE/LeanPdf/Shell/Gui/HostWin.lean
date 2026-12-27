@@ -13,8 +13,7 @@ own, so no other viewer has anything of it.
 thread runs `main`, this loop, and nothing of Windows. When the loop ends, also by an error, its cleanup
 closes the window, which ends that thread; then `Gui.main` stops the worker and leaves with the exit code.
 
-**No late answers** (`Jobs.Ops.arrived`), for the reason in `HostMac.lean`: the program's own timer fetches
-what the worker answers, so nothing has to end a wait from outside, and the shim's `wake` is not bound.
+**Late answers** (`Jobs.Ops.arrived`) as in `HostMac.lean`; the shim's call is `lgtk_win_wake`.
 
 **What the window has here.** Title, bounds and full screen, input, input methods, frames, the clipboard, and
 the tree for screen readers, which is made from the first question on. A tree that lean-gtk cannot make (a

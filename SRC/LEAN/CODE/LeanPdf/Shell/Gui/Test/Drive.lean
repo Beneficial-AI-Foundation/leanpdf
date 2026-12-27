@@ -93,7 +93,14 @@ structure Drive where
   /-- The interpreter, with the monitor. -/
   ctx : Run.Ctx
   /-- Carries out an effect. -/
-  carry : Fx → IO (Option Reply)
+  carry : LeanGtk.EffectId → Fx → IO (LeanGtk.Backend.Jobs.Answer Reply)
+  /-- Whether the window's wait was ended since the last call (`Run.Backend.ring`). Only then is `arrived` asked, as
+  in lean-gtk's loops, so that an answer without a ring stays where it is. -/
+  rung : IO Bool
+  /-- One late answer that is there. -/
+  arrived : IO (Option (LeanGtk.EffectId × Option Reply))
+  /-- Effects that were left for later, with their windows. -/
+  parked : IO.Ref (List (LeanGtk.EffectId × LeanGtk.WindowRoster.Owner))
   /-- Answers of the case in place of what `carry` would do: for an effect that is not built yet, or that
   must fail. -/
   instead : IO.Ref (Fx → Option Reply)
@@ -123,7 +130,7 @@ def accept (d : Drive) (m : Machine) : Test Unit := do
     let out := step.output
     for e in out.failures do fault s!"the toolkit reports: {e}"
     for e in out.refusals do fault s!"the toolkit refused a command: {e}"
-    unless out.tasks.isEmpty do fault "a task was started: this driver has the timer route only"
+    unless out.tasks.isEmpty do fault "a task was started: this driver has no tasks"
     d.frames.modify (· + out.frames.size)
     d.todo.modify (· ++ out.effects.toArray)
     for (_, r) in out.records do
@@ -140,15 +147,24 @@ def send (d : Drive) (input : LeanGtk.Windows.Input Msg Reply) : Test Unit := do
 def settle (d : Drive) : Test Unit := do
   for _ in [:1000] do
     let todo ← d.todo.swap #[]
-    if todo.isEmpty then return
+    if todo.isEmpty then
+      if !(← d.rung) then return
+      for _ in [:1000] do
+        let some (id, reply) ← d.arrived | break
+        match (← d.parked.get).lookup id with
+        | none => fault "a late answer for an effect that does not wait"
+        | some owner =>
+          d.parked.modify (·.filter (·.1 != id))
+          d.send (match reply with | some r => .effectDone owner id r | none => .acknowledge owner id)
     for (owner, id, fx) in todo do
       let own := (← d.instead.get) fx
-      let reply ← if own.isSome then pure own else match (← d.disk.get).bind (·.answer fx) with
-        | some (r, disk) => d.disk.set (some disk); pure r
-        | none => d.carry fx
-      match reply with
-      | some reply => d.send (.effectDone owner id reply)
-      | none => d.send (.acknowledge owner id)
+      let answer ← if own.isSome then pure (.now own) else match (← d.disk.get).bind (·.answer fx) with
+        | some (r, disk) => d.disk.set (some disk); pure (.now r)
+        | none => d.carry id fx
+      match answer with
+      | .now (some reply) => d.send (.effectDone owner id reply)
+      | .now none => d.send (.acknowledge owner id)
+      | .later => d.parked.modify ((id, owner) :: ·)
   fault "effects without an end"
 
 /-- The time of the toolkit's clock, ns. -/
@@ -418,8 +434,9 @@ end Drive
 /-! ## Starting a run -/
 
 /-- Puts a program on the headless backend, with the configuration of the X11 host. -/
-private def launch (opts : Options) (first : Files.First) (ctx : Run.Ctx) (carry : Fx → IO (Option Reply))
-    (waiting : IO Bool) (shut : IO Unit) : Test Drive := do
+private def launch (opts : Options) (first : Files.First) (ctx : Run.Ctx)
+    (carry : LeanGtk.EffectId → Fx → IO (LeanGtk.Backend.Jobs.Answer Reply)) (rung : IO Bool)
+    (arrived : IO (Option (LeanGtk.EffectId × Option Reply))) (waiting : IO Bool) (shut : IO Unit) : Test Drive := do
   let fonts := (← read).fonts
   let p := program { opts with fonts := some fonts } first
   let size : LeanGtk.Size := ⟨.ofPx opts.size.1, .ofPx opts.size.2⟩
@@ -429,7 +446,7 @@ private def launch (opts : Options) (first : Files.First) (ctx : Run.Ctx) (carry
     target := { w, h, background := Canvas.background }
     applicationName := "LeanPDF" }
   let d : Drive := {
-    program := p, machine := ← IO.mkRef m, ctx, carry, waiting, shut, todo := ← IO.mkRef #[]
+    program := p, machine := ← IO.mkRef m, ctx, carry, rung, arrived, parked := ← IO.mkRef [], waiting, shut, todo := ← IO.mkRef #[]
     instead := ← IO.mkRef fun _ => none, disk := ← IO.mkRef none, copied := ← IO.mkRef #[], ended := ← IO.mkRef none, frames := ← IO.mkRef 0 }
   d.accept m
   d.native (.window .mapped)
@@ -442,7 +459,8 @@ with this code. -/
 def live (file : System.FilePath) (opts : Options → Options := id) (backend : Run.Backend := .default) :
     Test (Except UInt32 Drive) := do
   let args := [file.toString]
-  let ctx ← Run.Ctx.new backend { args, toolkit := .leanGtk }
+  let rung ← IO.mkRef false
+  let ctx ← Run.Ctx.new { backend with ring := do backend.ring; rung.set true } { args, toolkit := .leanGtk }
   match ← ctx.run (start args {}) with
   | .error code => return .error code
   | .ok r =>
@@ -450,7 +468,8 @@ def live (file : System.FilePath) (opts : Options → Options := id) (backend : 
     let waiting : IO Bool := do
       for q in ← s.requests.get do if !(← IO.hasFinished q.reply) then return true
       ctx.run s.desk.waiting
-    .ok <$> launch (opts r.opts) r.first ctx (fun fx => ctx.run (s.effect fx)) waiting
+    .ok <$> launch (opts r.opts) r.first ctx (fun id fx => ctx.run ((Host.Req.defer id fx : Host.Req Msg Fx).perform s.handlers))
+      (rung.swap false) (ctx.run s.arrived) waiting
       (ctx.run s.shutdown)
 
 /-- **Runs a case on a file with the real worker**, from the open document to the end. -/
@@ -479,6 +498,17 @@ structure Script where
   all : IO.Ref (Array Worker.Protocol.Request)
   /-- How many were cancelled. -/
   cancelled : IO.Ref Nat
+  /-- The effect `WorkFx.watch` that waits. -/
+  watch : IO.Ref (Option LeanGtk.EffectId)
+  /-- Its rings are lost. -/
+  deaf : IO.Ref Bool
+
+/-- The answers that are there. -/
+private def Script.collect (s : Script) : IO (List (Nat × Answer)) := do
+  let answer ← s.answer.get
+  let (done, rest) := (← s.asked.get).partition fun (_, r, _) => (answer r).isSome
+  s.asked.set rest
+  return done.filterMap fun (n, r, _) => (answer r).map (n, ·)
 
 /-- Carries out what the program wants from the worker. -/
 private def Script.work (s : Script) : WorkFx → IO (Option Reply)
@@ -493,12 +523,16 @@ private def Script.work (s : Script) : WorkFx → IO (Option Reply)
   | .raise serial prio => do
     s.asked.modify (·.map fun (n, r, p) => if n == serial then (n, r, prio) else (n, r, p))
     return none
-  | .collect => do
-    let answer ← s.answer.get
-    let (done, rest) := (← s.asked.get).partition fun (_, r, _) => (answer r).isSome
-    s.asked.set rest
-    return some (.work (done.filterMap fun (n, r, _) => (answer r).map (n, ·)))
+  | .collect => return some (.work (← s.collect))
+  | .watch => do
+    let done ← s.collect
+    return if done.isEmpty then none else some (.news none done)
   | .setDoc .. => return none
+
+/-- Whether an answer can be collected. -/
+private def Script.ready (s : Script) : IO Bool := do
+  let answer ← s.answer.get
+  return (← s.asked.get).any fun (_, r, _) => (answer r).isSome
 
 /-- **Runs a case with scripted answers**: no worker, and no real file: the disk is made up (`Drive.onDisk` gives it more).
 Its paths begin with `/`, so the rules are not those of Windows, on every system. -/
@@ -508,16 +542,28 @@ def scripted (answer : Worker.Protocol.Request → Option Answer) (act : Drive �
   let opts := { opts with windows }
   let s : Script := {
     answer := ← IO.mkRef answer, asked := ← IO.mkRef (if first matches .file _ then [(factsSerial, .docFacts, 0)] else []), all := ← IO.mkRef #[.docFacts]
-    cancelled := ← IO.mkRef 0 }
+    cancelled := ← IO.mkRef 0, watch := ← IO.mkRef none, deaf := ← IO.mkRef false }
   let ctx ← Run.Ctx.new .default { args := [path], toolkit := .leanGtk }
   let desk ← ctx.run (do Exec.Desk.new {} (← App.mkRef 0) (← App.mkRef []))
-  let carry : Fx → IO (Option Reply)
-    | .work f => s.work f
-    | .file f => ctx.run (Exec.file desk f)
-    | .chooser f => ctx.run (Exec.chooser desk f)
-    | .link f => ctx.run (Exec.link desk f)
-    | .log f => ctx.run (Exec.log f)
-  let d ← launch opts first ctx carry (ctx.run desk.waiting) (return ())
+  let carry (id : LeanGtk.EffectId) : Fx → IO (LeanGtk.Backend.Jobs.Answer Reply)
+    | .work .watch => do
+      let news ← s.work .watch
+      if news.isSome then return .now news
+      s.watch.set (some id)
+      return .later
+    | .work f => .now <$> s.work f
+    | .file f => .now <$> ctx.run (Exec.file desk f)
+    | .chooser f => .now <$> ctx.run (Exec.chooser desk f)
+    | .link f => .now <$> ctx.run (Exec.link desk f)
+    | .log f => .now <$> ctx.run (Exec.log f)
+  -- The worker of a script rings as soon as it has an answer that nobody was told of.
+  let rung : IO Bool := do return !(← s.deaf.get) && (← s.watch.get).isSome && (← s.ready)
+  let arrived : IO (Option (LeanGtk.EffectId × Option Reply)) := do
+    let some id ← s.watch.get | return none
+    let some news ← s.work .watch | return none
+    s.watch.set none
+    return some (id, some news)
+  let d ← launch opts first ctx carry rung arrived (ctx.run desk.waiting) (return ())
   let folder := Effect.parentOf path
   d.disk.set (some { files := [(path, .empty)], folders := ["/", folder], home := folder, windows := opts.windows })
   try

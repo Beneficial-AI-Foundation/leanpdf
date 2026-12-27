@@ -51,6 +51,9 @@ def Opened.ofFacts (bytes : ByteArray) (facts : Worker.Protocol.DocFacts) : Open
 
 /-- How a late answer of the worker reaches the program (requirement G3). -/
 inductive Route where
+  /-- The window's wait ends when an answer is there (`WorkFx.watch`). A timer still looks every `slowMs` while
+  something is asked, so that a lost wake-up loses no answer. -/
+  | late
   /-- While something is asked, a timer looks for answers every `pollMs`. -/
   | timer
   /-- Each request holds a task of the toolkit, which ends with the answer (`Host.Handlers.check`). -/
@@ -65,7 +68,7 @@ structure Options where
   /-- The size of the window at the start, logical pixels. -/
   size : Nat × Nat := (1200, 960)
   /-- How answers arrive. -/
-  route : Route := .timer
+  route : Route := .late
   /-- The view a file without `/PageLayout` opens in (`LEANPDF_VIEWER_VIEW`). -/
   mode : View.ScrollMode × View.SpreadMode := (.vertical, .none)
   /-- Whose keys and button order hold. -/
@@ -96,6 +99,9 @@ structure Options where
 
 /-- The timer's interval, as in the Tk viewer (`Viewer.pollMs`). -/
 def pollMs : Nat := 15
+
+/-- The interval of the timer beside `Route.late`. -/
+def slowMs : Nat := 250
 
 /-- **The pause between two steps of a scroll**, 4 ms, from the end of a frame's painting to the next step
 (`Canvas.paced`): a frame at scale 1 and the pause stay under the 16.7 ms of D30 (9). Without it every notch would draw a frame

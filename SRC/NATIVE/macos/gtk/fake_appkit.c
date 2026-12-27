@@ -19,6 +19,7 @@
    Appearance fails with ENOTSUP. It says nothing about AppKit. */
 #include "SurfaceFake.h"
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -56,6 +57,8 @@ uint64_t lgtk_mac_now(void) {
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
 }
+
+static atomic_int fake_rung; /* lgtk_mac_wake was called, and no wait has ended for it yet. */
 
 int lgtk_mac_open(uint32_t w, uint32_t h, const uint8_t *title, size_t size, int about) {
     if (!lgtk_mac_frame_size(w, h) || size > LGTK_MAC_TITLE_BYTES || (size && !title)) return EINVAL;
@@ -184,7 +187,7 @@ int lgtk_mac_next(lgtk_mac_event *event, uint32_t ms) {
             *event = (lgtk_mac_event){.tag = LGTK_MAC_CLOSE_REQUEST};
             return 0;
         }
-        if (ms != UINT32_MAX && now >= end) return EAGAIN;
+        if (atomic_exchange(&fake_rung, 0) || (ms != UINT32_MAX && now >= end)) return EAGAIN;
         nanosleep(&(struct timespec){0, 1000000}, NULL);
     }
 }
@@ -195,7 +198,8 @@ int lgtk_mac_record(lgtk_mac_event *event, uint32_t ms, uint8_t **action, size_t
     return lgtk_mac_next(event, ms);
 }
 
-void lgtk_mac_wake(void) {}
+/* As in lgtk_appkit.m: kept until a wait has ended for it, also without a window. */
+void lgtk_mac_wake(void) { atomic_store(&fake_rung, 1); }
 
 int lgtk_mac_transfer(uint32_t op, uint64_t serial, uint64_t expiry, const uint8_t *data, size_t length,
                       uint32_t cap, uint8_t **out, size_t *size) {

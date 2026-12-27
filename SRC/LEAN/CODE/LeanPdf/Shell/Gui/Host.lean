@@ -49,6 +49,10 @@ inductive Req (μ ε : Type) : Type where
   | window (c : WindowCall)
   /-- An effect of the program, answered at once. -/
   | effect (e : ε)
+  /-- An effect of the program, which may be answered later. -/
+  | defer (id : LeanGtk.EffectId) (e : ε)
+  /-- One late answer (`Handlers.arrived`). -/
+  | arrived
   /-- Has the task that stands for the message `m` ended (`Handlers.check`)? -/
   | check (m : μ)
 
@@ -68,6 +72,8 @@ abbrev Req.Answer {μ ε : Type} (ρ : Type) : Req μ ε → Type
   | .attach .. => Nat
   | .window c => c.Result
   | .effect _ => Option ρ
+  | .defer .. => LeanGtk.Backend.Jobs.Answer ρ
+  | .arrived => Option (LeanGtk.EffectId × Option ρ)
   | .check _ => Option μ
 
 /-- A program tree over `Req`. It is in `Type` because no constructor quantifies over a type. -/
@@ -102,8 +108,16 @@ structure Handlers (μ ε ρ : Type) where
   is only the message that it stands for; it runs until this gives the message to deliver. lean-gtk
   asks every 2 ms while a task runs. By default a task ends at once with its own message. -/
   check : μ → App (Option μ) := fun m => pure (some m)
+  /-- **Late answers** (requirement G3): for such an effect `none` of `effect` means "not yet", and the answer comes by
+  `arrived`. What ends the wait of the window for it is `Run.Backend.ring`. -/
+  late : ε → Bool := fun _ => false
+  /-- Notes the number under which a late answer is awaited. -/
+  park : LeanGtk.EffectId → App Unit := fun _ => pure ()
+  /-- One late answer that is there, each once. Never waits. -/
+  arrived : App (Option (LeanGtk.EffectId × Option ρ)) := pure none
 
-/-- The one operation of the monitor that a request stands for. -/
+/-- The one operation of the monitor that a request stands for, or what the handlers do. Every effect goes through
+`Handlers.effect`. -/
 def Req.perform (h : Handlers μ ε ρ) : (r : Req μ ε) → App (r.Answer ρ)
   | .mono => .op .monoNanos
   | .random n => .op (.randomBytes n)
@@ -119,6 +133,13 @@ def Req.perform (h : Handlers μ ε ρ) : (r : Req μ ε) → App (r.Answer ρ)
   | .attach d m b => .op (.displayAttach d m b)
   | .window c => .op (.window c)
   | .effect e => h.effect e
+  | .defer id e => do
+    let r ← h.effect e
+    if r.isNone && h.late e then
+      h.park id
+      return .later
+    return .now r
+  | .arrived => h.arrived
   | .check m => h.check m
 
 /-- A tree as a program of the effect layer; an error of an operation goes to the loop. -/
@@ -166,6 +187,8 @@ def jobs : LeanGtk.Backend.Jobs.Ops (Host μ ε ρ S) μ ε ρ μ where
   launch job := pure (job ())
   check m := ask (.check m)
   cancel _ := pure ()
+  defer := some fun id e => ask (.defer id e)
+  arrived := some (ask .arrived)
 
 /-- The registry of running tasks, kept for the cleanup. -/
 abbrev Reg (μ ρ : Type) := LeanGtk.Driver.XHost.Registry μ ρ μ
@@ -196,6 +219,12 @@ def x11 (fonts : LayoutFonts .default) :
   close d := ask (.close d)
   peer _ use := use (.error (.unsupported "a second connection"))
   jobs := jobs
+  -- What ends the wait early is reported as `interrupted`. A signal then counts as a ring, which costs one question.
+  bell := some {
+    wait := fun d w ns => do
+      let r ← ask (.wait d w ns)
+      return (ready r, r.interrupted)
+    waitPair := fun _ _ _ _ _ => throw (.userError "no second connection") }
   get := getThe (Reg μ ρ)
   save := set
   drive a step := drive step turns a

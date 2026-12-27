@@ -145,6 +145,38 @@ def lateImage : Msg := replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true)
 -- The timer runs while something is asked, and only then.
 #guard opened.work.ticking && !(after opened [.command .close, .work .tick, replies []]).work.ticking
 
+/-- How often the commands ask to be told of an answer, and how many timers of the requests they start, with their time in ms. -/
+def looks (cmds : List Cmd) : Nat × List Nat :=
+  (cmds.countP fun | .app (.work .watch) => true | _ => false,
+    cmds.filterMap fun | .after ns (.work .tick) => some (ns / 1000000) | _ => none)
+
+/-- An image for request 1. -/
+def firstImage : Nat × Answer := (1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true))
+
+-- `Route.late`: the facts bring requests, so the program asks to be told again, once; the slow timer runs too. News ends
+-- the question, and it is asked again while something is awaited. What the slow timer collects does not end it.
+#guard
+  let (t, again) := update (.reply (.news none [firstImage])) opened
+  let (u, twice) := update (replies [firstImage]) opened
+  opened.work.watching && looks again == (1, []) && looks twice == (0, []) && t.work.watching && t.work.ticking &&
+    u.work.watching && t.canvas.images[0]?.any (·.isSome) && t.asked == u.asked
+-- The slow timer goes on while something is asked. News when nothing is asked starts nothing.
+#guard
+  let (t, cmds) := update (.work .tick) opened
+  let (_, on) := update (replies []) t
+  let empty := after opened [.command .close, .reply (.news none [])]
+  let (_, off) := update (replies []) (after empty [.work .tick])
+  effects cmds == ["collecting answers"] && looks on == (0, [slowMs]) && looks off == (0, []) && !empty.work.watching
+-- News can say why a worker was replaced.
+#guard
+  let t := after opened [.reply (.news (some "it died") [])]
+  t.chrome.status == Work.stoppedText "it died" && t.work.watching
+-- `Route.timer`: only the fast timer.
+#guard
+  let s := after (State.initial { bars := false, route := .timer } first) [.work .tick]
+  let (t, cmds) := update (replies [(factsSerial, said (.docFacts (facts 3)))]) s
+  looks cmds == (0, [pollMs]) && !t.work.watching
+
 /-! ## Every message reaches its area, and says what it does elsewhere -/
 
 -- What saves, opens and exports, and that nothing is lost when an operation fails: `GuiTests/GuiFiles.lean`.

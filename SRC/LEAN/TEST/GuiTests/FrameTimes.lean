@@ -11,8 +11,8 @@ Phase 30, Decision D30 (9); the method and the numbers are in `SRC/DOC/viewer-ba
 walking skeleton (30.9)". Test-only, never shipped:
 
     lake -R -Kgtk=true build viewer-gtk-times worker
-    viewer-gtk-times [--scale=1|3/2|2|screen] [--route=task] [--no-shm] [--blocks=N] [--bar]
-        [--marks] [--raw=OUT] [--trips=OUT] FILE.pdf
+    viewer-gtk-times [--scale=1|3/2|2|screen] [--route=late|timer|task] [--no-shm] [--blocks=N] [--bar]
+        [--marks] [--ring=lost|flood] [--raw=OUT] [--trips=OUT] FILE.pdf
 
 It runs the program of `viewer-gtk`, unchanged, with an interpreter whose display operations write down
 when they began and ended. Someone else moves the wheel (`xdotool`). When the window is closed
@@ -28,6 +28,8 @@ when they began and ended. Someone else moves the wheel (`xdotool`). When the wi
   shows until the end of the frame. The viewer draws a scroll at most every 8 ms, so this contains
   waiting on purpose; it grows without bound if the program cannot keep up;
 * **answers**: from the moment the worker's answer was complete until the program had it;
+* **answer to picture**: from the same moment until the end of the first frame after the program had it, for pages that
+  were in view when they were asked for (priority 0);
 * **wake-ups**: how often the wait ended, per second;
 * the operations that the monitor refused, and the blocks of shared memory.
 
@@ -36,6 +38,8 @@ screen; with `screen` it is the screen's, as in `viewer-gtk`, which has no such 
 `--blocks=N` lets the interpreter refuse every block after the N-th.
 `--raw` writes every display operation to a file, `--trips` appends a line for every render.
 `--marks` puts 100 highlights and 30 notes on each of the first ten pages (`someMarks`).
+`--ring=lost` rings never, so that every answer waits for the slow timer; `--ring=flood` rings some 10000 times a second
+besides. Both are for `Route.late`.
 `--bar` puts a line of text above the canvas, as a toolbar will: lean-gtk then has no fast path for the
 scroll (`Graphics/Fast/PageShift.lean`) and draws the whole canvas for every frame.
 -/
@@ -46,7 +50,7 @@ open LeanPdf.Shell LeanPdf.Shell.Run LeanPdf.Shell.Effect LeanPdf.Shell.App
 
 /-- A display operation. -/
 inductive Kind where
-  | read | write | wait | reserve | fill | attach
+  | read | write | wait | reserve | fill | attach | ring
   deriving DecidableEq, Repr
 
 /-- One finished operation. -/
@@ -75,7 +79,7 @@ def codes (b : ByteArray) : List Nat :=
   else (List.range (b.size / 32)).map fun i => ((b[i * 32]?).getD 0).toNat % 128
 
 /-- The interpreter `base` with a record of every display operation. -/
-def record (base : Backend) (log : IO.Ref (Array Entry)) (blocks : Option Nat) : IO Backend := do
+def record (base : Backend) (log : IO.Ref (Array Entry)) (blocks : Option Nat) (rings : Option String) : IO Backend := do
   let made ← IO.mkRef 0
   let timed {α : Type} (act : IO α) (entry : Nat → Nat → α → Entry) : IO α := do
     let start ← IO.monoNanosNow
@@ -94,6 +98,8 @@ def record (base : Backend) (log : IO.Ref (Array Entry)) (blocks : Option Nat) :
         batch := if b.size ≥ 65536 then b.size else 0 }
     displayWait := fun d w ns => timed (base.displayWait d w ns) fun start stop r =>
       { kind := .wait, start, stop, size := if r.readable then 1 else 0 }
+    -- Without `Route.late` nothing rings, as before task 30.28.
+    ring := if rings.isNone then timed base.ring fun start stop _ => { kind := .ring, start, stop, size := 0 } else pure ()
     displayReserve := fun n => do
       if (← made.modifyGet fun k => (k, k + 1)) ≥ blocks.getD (1 <<< 62) then
         throw (.userError "no block left (--blocks)")
@@ -156,7 +162,7 @@ def frames (log : Array Entry) : Array Frame := Id.run do
         later := 0
         filled := false
         wake := e.stop
-    | .reserve => pure ()
+    | .reserve | .ring => pure ()
   return out
 
 /-- Milliseconds with three digits. -/
@@ -178,6 +184,8 @@ structure Trip where
   serial : Nat
   /-- Sent to the session. -/
   sent : Nat
+  /-- How urgent it was then. -/
+  prio : Nat
   /-- Answered by the worker; 0: not yet. -/
   done : Nat := 0
   /-- The program cancelled it. -/
@@ -193,30 +201,37 @@ def watched (s : Gui.Session) (trips : IO.Ref (Array Trip)) :
   let got (r : List (Nat × Gui.Answer)) : App Unit := do
     let now ← App.monoNanosNow
     for (serial, _) in r do mark serial fun t => { t with got := now }
-  { effect := fun e => do
+  { s.handlers with
+    check := fun m => do
+      let answer ← s.check m
+      if let some (.work (.answers r)) := answer then got r
+      return answer
+    effect := fun e => do
       let replies ← s.effect e
       if let .work (.cancel serial) := e then
         let now ← App.monoNanosNow
         mark serial fun t => { t with got := now, cancelled := true }
-      if let .work (.ask serial _ (.render ..) _) := e then
+      if let .work (.ask serial _ (.render ..) prio) := e then
         let now ← App.monoNanosNow
-        App.modifyRef trips (·.push { serial, sent := now })
+        App.modifyRef trips (·.push { serial, sent := now, prio })
         let requests ← App.getRef s.requests
         let marked ← requests.mapM fun r => do
           if r.serial != serial then return r
-          let t ← App.asTask do
+          -- The answer goes on by a promise, whose end rings as that of the session does.
+          let p ← App.newPromise
+          let _ ← App.asTask do
             let a ← App.wait r.reply
             let now ← App.monoNanosNow
             mark serial fun t => { t with done := now }
-            return a
-          return { r with reply := t.map fun | .ok a => a | .error _ => .cancelled }
+            App.resolve p a
+          return { r with reply := p.resultD .cancelled }
         App.setRef s.requests marked
-      if let some (.work r) := replies then got r
+      if let some r := replies then got r.answers
       return replies
-    check := fun m => do
-      let answer ← s.check m
-      if let some (.work (.answers r)) := answer then got r
-      return answer }
+    arrived := do
+      let late ← s.arrived
+      if let some (_, some r) := late then got r.answers
+      return late }
 
 /-- The program with a line of text above the canvas. -/
 def withBar (p : LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Reply) :
@@ -281,10 +296,15 @@ def report (log : Array Entry) (trips : Array Trip) (refusals : Nat) : IO Unit :
   IO.println s!"worker, render:        {summary (answered.map fun t => t.done - t.sent)}"
   IO.println s!"page asked to there:   {summary (answered.map fun t => t.got - t.sent)}"
   IO.println s!"answer to program:     {summary (answered.map fun t => t.got - t.done)}"
+  let shown := (answered.filter (·.prio == 0)).filterMap fun t => (fs.find? (t.got < ·.stop)).map fun f => f.stop - t.done
+  IO.println s!"answer to picture:     {summary shown}"
   let waits := log.filter (·.kind == .wait)
   let ending := (log.back?.map (·.stop)).getD 0
   let quiet := waits.filter fun e => ending < e.stop + 5000000000
   IO.println s!"wake-ups, last 5 s:    {quiet.size}"
+  let begin := (log[0]?.map (·.start)).getD 0
+  IO.println s!"wake-ups, all:         {waits.size} in {ms (ending - begin)} ms, \
+    {(waits.filter fun e => 100000 ≤ e.stop - e.start).size} after a wait of 0.1 ms or more; rings {(log.filter (·.kind == .ring)).size}"
   let busy := waits.filter fun e => answered.any fun t => t.sent ≤ e.stop && e.stop ≤ t.got
   -- the requests overlap: the length of their union
   let (length, _) := (answered.qsort (·.sent < ·.sent)).foldl (init := (0, 0)) fun (n, upto) t =>
@@ -305,11 +325,22 @@ def run (args : List String) : IO UInt32 := do
     | .ok fonts => pure fonts
   let log ← IO.mkRef #[]
   let trips ← IO.mkRef #[]
-  let backend ← record (← Display.backend) log ((option args "blocks").bind (·.toNat?))
+  let route : Gui.Route := match option args "route" with
+    | some "task" => .task
+    | some "timer" => .timer
+    | _ => .late
+  let base ← Display.backend
+  let backend ← record base log ((option args "blocks").bind (·.toNat?)) (if route != .late then some "none" else if option args "ring" == some "lost" then some "lost" else none)
+  if option args "ring" == some "flood" then
+    let flood : IO Unit := do
+      for _ in [0:1 <<< 40] do
+        for _ in [0:20] do base.ring
+        IO.sleep 2
+    discard <| IO.asTask flood .dedicated
   let ctx ← Ctx.new backend { args := files, toolkit := .leanGtk }
   let setup : Gui.Setup := {
     scale := scaleOf ((option args "scale").getD "1")
-    route := if option args "route" == some "task" then .task else .timer
+    route
     sharedMemory := !args.contains "--no-shm" }
   let code ← ctx.run do
     match ← Gui.start files setup with

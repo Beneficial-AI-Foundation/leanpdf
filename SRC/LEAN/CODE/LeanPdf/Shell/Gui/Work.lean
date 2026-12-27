@@ -16,14 +16,17 @@ namespace LeanPdf.Shell.Gui.Work
 def await (s : State) (serial : Nat) : List Cmd :=
   match s.opts.route with
   | .task => [.task ⟨fun _ => .work (.waiting serial)⟩]
-  | .timer => []
+  | .timer | .late => []
 
-/-- Starts the timer if answers are awaited and none runs. -/
+/-- Starts the timer if answers are awaited and none runs; for `Route.late` also asks to be told when one is there. -/
 def watch (s : State) (r : Step Part) : Step Part :=
-  if s.opts.route == .timer && !r.part.ticking && !r.part.pending.isEmpty then
-    { r with part := { r.part with ticking := true }
-             cmds := r.cmds ++ [.after (pollMs * 1000000) (.work .tick)] }
-  else r
+  if s.opts.route == .task || r.part.pending.isEmpty then r
+  else
+    let late := s.opts.route == .late
+    { r with
+      part := { r.part with ticking := true, watching := late }
+      cmds := r.cmds ++ (if late && !r.part.watching then [.app (.work .watch)] else []) ++
+        (if r.part.ticking then [] else [.after ((if late then slowMs else pollMs) * 1000000) (.work .tick)]) }
 
 /-- What the images are drawn from. -/
 def source (s : State) (w : Want) : Source :=
@@ -58,6 +61,9 @@ def deliver (s : State) (replies : List (Nat × Answer)) : Step Part :=
     part := { w with pending := w.pending.filter fun p => !replies.any (·.1 == p.serial) }
     send := if known.isEmpty then [] else known ++ [.notice .delivered] }
 
+/-- What the user reads when a worker was replaced. -/
+def stoppedText (why : String) : String := s!"the previous document worker stopped: {why}"
+
 /-- A message of the area. -/
 def update (m : Msg) (s : State) : Step Part :=
   let w := s.work
@@ -66,9 +72,14 @@ def update (m : Msg) (s : State) : Step Part :=
   | .drop want => dropAll w (· == want)
   | .document source doc => { part := w, cmds := [.app (.work (.setDoc source doc))] }
   | .tick => { part := { w with ticking := false }, cmds := [.app (.work .collect)] }
+  | .news why replies =>
+    let r := deliver { s with work := { w with watching := false } } replies
+    match why with
+    | some why => { r with send := .chrome (.status (stoppedText why)) :: r.send }
+    | none => r
   | .waiting _ => .same w
   | .answers replies => deliver s replies
-  | .stopped why => watch s (.say w s!"the previous document worker stopped: {why}")
+  | .stopped why => watch s (.say w (stoppedText why))
 
 /-- News: a request of another generation is not wanted any more. -/
 def notice (n : Notice) (s : State) : Step Part :=

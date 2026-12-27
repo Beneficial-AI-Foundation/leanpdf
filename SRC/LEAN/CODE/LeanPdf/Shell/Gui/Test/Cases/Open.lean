@@ -301,7 +301,7 @@ def asyncCase : Test Unit := do
     -- An answer that comes although its request was given up: nobody takes it.
     let late := old.filterMap fun (n, r, _) => (plain f [] r).map (n, ·)
     d.instead.set fun | .work .collect => some (.work late) | _ => none
-    d.elapse 60
+    d.elapse (slowMs + 60)
     d.instead.set fun _ => none
     check "a late answer changes nothing" !((← d.state).canvas.pictured 39)
     w.answer.set (plain f); d.calm
@@ -328,6 +328,54 @@ def asyncCase : Test Unit := do
     d.isOn "over the slow page" (← d.state).canvas.page
     d.key .end; d.calm
     d.showsPage 9
+
+/-- **Answers without the timer, and with it alone** (`Route.late`). An answer is in the window as soon as the worker has it,
+many answers come together, and an answer whose ring is lost comes with the slow timer. The other route still works. -/
+def ringCase : Test Unit := do
+  let f := facts 40
+  let page (d : Drive) : Test Bool := return (← d.state).canvas.pictured 39
+  let ends (d : Drive) (w : Script) : Test Unit := do
+    d.calm
+    w.answer.set fun | .render .. => none | r => plain f [] r
+    d.key .end
+    d.elapse (2 * slowMs + 10)
+    check "the last page has no answer yet" !(← page d)
+  scripted (plain f) fun d w => do
+    ends d w
+    let n := (← d.state).work.pending.length
+    check s!"several requests wait: {n}" (1 < n)
+    w.answer.set (plain f)
+    d.settle
+    check "the answers are there although no time passed" (← page d)
+    d.calm; d.elapse (2 * slowMs)
+    let s ← d.state
+    check "nothing is awaited, and no timer runs" (s.work.pending.isEmpty && !s.work.ticking && !s.work.watching)
+  scripted (plain f) fun d w => do
+    w.deaf.set true
+    ends d w
+    w.answer.set (plain f)
+    d.settle
+    check "without a ring nobody knows of the answer" !(← page d)
+    d.elapse (slowMs + 1)
+    check "but the timer finds it" (← page d)
+    d.calm
+  scripted (plain f) (opts := { route := .timer }) fun d w => do
+    ends d w
+    w.answer.set (plain f)
+    d.elapse (pollMs + 1)
+    check "the timer route brings it" (← page d)
+    d.calm
+
+/-- **A backend whose ring fails loses no page**, with the real worker. -/
+def deafCase : Test Unit := do
+  let deaf : Run.Backend := { ring := throw (IO.userError "the bell is broken") }
+  onFile (← (squares 12).save "twelve.pdf") (backend := deaf) fun d => do
+    d.menu 2 "Page Scrolling"; d.calm
+    for p in [0:12] do
+      d.showsPage p
+      if p < 11 then d.menu 3 "Next page"; d.calm
+    d.menu 3 "First page"; d.calm
+    d.showsPage 0
 
 /-- A session with a real paper. -/
 def paperCase : Test Unit := do
@@ -369,6 +417,8 @@ def openCases : List Case := (List.range 4).map (fun i =>
   { name := "gui.open.transitions", what := "nothing of the old document stays", run := transitionsCase },
   { name := "gui.open.stall", needs := .worker, what := "an open that never ends, 20 s", run := stallCase },
   { name := "gui.work.async", needs := .worker, what := "late answers, given up requests, no waiting", run := asyncCase },
+  { name := "gui.work.ring", what := "an answer ends the wait; a lost ring costs a quarter of a second", run := ringCase },
+  { name := "gui.work.deaf", needs := .worker, what := "a ring that fails loses no page", run := deafCase },
   { name := "gui.work.none", needs := .worker, what := "no worker, or one that cannot confine itself", run := noWorkerCase },
   { name := "gui.work.restart", needs := .worker, what := "a killed and a hung worker are replaced, 20 s"
     run := restartCase },

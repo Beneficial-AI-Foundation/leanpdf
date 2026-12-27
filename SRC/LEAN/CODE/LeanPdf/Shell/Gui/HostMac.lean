@@ -10,9 +10,9 @@ Phase 30, Decision D30 (1) of the ledger; `SRC/DOC/gtk-shell-design.md` §3, §4
 the window is an `Op.window`, which the monitor checks. It is a module of its own, so the viewer for Linux
 has nothing of it.
 
-**No late answers** (`Jobs.Ops.arrived`). The loop waits for as long as nothing is due, and what the worker
-answers is fetched by the program's own timer (`Options.route`), which is due every 15 ms while a request is
-open. So nothing has to end a wait from outside, and the shim's `wake` is not bound.
+**Late answers** (`Jobs.Ops.arrived`). The loop waits for as long as nothing is due. When the worker has answered,
+the interpreter calls the shim's `lgtk_mac_wake` (`Run.Backend.ring`), which ends this wait or the next one, and the
+loop asks for the late answer after every wait.
 
 **What the window has here.** Title and bounds, input, frames through shared surfaces, the clipboard, full screen,
 the shapes of the pointer, input methods, and from the system: the menus (`Chrome/System.lean`), the application menu

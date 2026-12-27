@@ -282,16 +282,25 @@ theorem withOpen_ops (s : Gui.Session) (i) {f : WSession → Nat → App Unit}
 /-- The operations of `s.lastStop` are allowed. -/
 theorem glastStop_ops (s : Gui.Session) : s.lastStop.AllOps (Within asks allow n) := by
   unfold Gui.Session.lastStop; all_ops [lastStop_ops]
+/-- The operations of `s.news` are allowed. -/
+theorem news_ops (s : Gui.Session) : s.news.AllOps (Within asks allow n) := by
+  unfold Gui.Session.news; all_ops [glastStop_ops, collect_ops]
 /-- The operations of `s.work` are allowed. -/
 theorem work_ops (s : Gui.Session) (f) : (s.work f).AllOps (Within asks allow (n + 2)) := by
   unfold Gui.Session.work
-  all_ops [submit_ops, withOpen_ops, glastStop_ops, collect_ops, setDocument_ops, setPreview_ops, cancel_ops, raise_ops]
+  all_ops [submit_ops, withOpen_ops, glastStop_ops, collect_ops, setDocument_ops, setPreview_ops, cancel_ops, raise_ops, news_ops]
 /-- The operations of `s.shutdown` are allowed. -/
 theorem gshutdown_ops (s : Gui.Session) : s.shutdown.AllOps (Within asks allow n) := by
   unfold Gui.Session.shutdown; all_ops [wshutdown_ops]
 /-- The operations of `s.check` are allowed. -/
 theorem check_ops (s : Gui.Session) (m) : (s.check m).AllOps (Within asks allow n) := by
   unfold Gui.Session.check; all_ops [collect_ops]
+
+/-- The operations of `s.park` are allowed. -/
+theorem park_ops (s : Gui.Session) (id) : (s.park id).AllOps (Within asks allow n) := by unfold Gui.Session.park; all_ops
+/-- The operations of `s.arrived` are allowed. -/
+theorem arrived_ops (s : Gui.Session) : s.arrived.AllOps (Within asks allow n) := by
+  unfold Gui.Session.arrived; all_ops [news_ops]
 
 /-- The operations of `d.run` are allowed. -/
 theorem run_ops' (d : Exec.Desk) {p : App FileReply} (h : p.AllOps (Within asks allow n)) :
@@ -362,27 +371,40 @@ theorem effect_ops (s : Gui.Session) (f : Fx) (h : ∀ a, tells f = some a → a
 section
 variable {μ ε ρ : Type}
 
+/-- What the handlers do consists of allowed operations. -/
+structure Allowed (asks : Prop) (allow : WindowAnswer → Prop) (n : Nat) (h : Host.Handlers μ ε ρ) : Prop where
+  /-- An effect. -/
+  effect : ∀ e, (h.effect e).AllOps (Within asks allow n)
+  /-- A look at a task. -/
+  check : ∀ m, (h.check m).AllOps (Within asks allow n)
+  /-- The note of a late answer. -/
+  park : ∀ id, (h.park id).AllOps (Within asks allow n)
+  /-- A late answer. -/
+  arrived : h.arrived.AllOps (Within asks allow n)
+
 /-- A request of the host, when effects and checks are allowed. -/
-theorem perform_ops {h : Host.Handlers μ ε ρ} (he : ∀ e, (h.effect e).AllOps (Within asks allow n))
-    (hc : ∀ m, (h.check m).AllOps (Within asks allow n)) (r : Host.Req μ ε) : (r.perform h).AllOps (Within asks allow n) := by
+theorem perform_ops {h : Host.Handlers μ ε ρ} (ha : Allowed asks allow n h)
+    (r : Host.Req μ ε) : (r.perform h).AllOps (Within asks allow n) := by
   cases r <;> first
-    | exact he _
-    | exact hc _
+    | exact ha.effect _
+    | exact ha.check _
+    | exact ha.arrived
+    | (unfold Host.Req.perform; all_ops [ha.effect, ha.park])
     | exact ops_op rfl
 
 /-- A tree of requests of the host. -/
-theorem tree_ops {h : Host.Handlers μ ε ρ} (he : ∀ e, (h.effect e).AllOps (Within asks allow n))
-    (hc : ∀ m, (h.check m).AllOps (Within asks allow n)) {α : Type} (t : Host.Tree μ ε ρ α) :
+theorem tree_ops {h : Host.Handlers μ ε ρ} (ha : Allowed asks allow n h)
+    {α : Type} (t : Host.Tree μ ε ρ α) :
     (t.toApp h).AllOps (Within asks allow n) := by
   induction t with
   | pure a => trivial
-  | ask r k ih => exact ⟨⟨⟨perform_ops he hc r, fun _ => trivial⟩, fun _ => trivial⟩, ih⟩
+  | ask r k ih => exact ⟨⟨⟨perform_ops ha r, fun _ => trivial⟩, fun _ => trivial⟩, ih⟩
 
 /-- A program of the host. -/
-theorem host_ops {h : Host.Handlers μ ε ρ} (he : ∀ e, (h.effect e).AllOps (Within asks allow n))
-    (hc : ∀ m, (h.check m).AllOps (Within asks allow n)) {S α : Type} (s : S) (x : Host.Host μ ε ρ S α) :
+theorem host_ops {h : Host.Handlers μ ε ρ} (ha : Allowed asks allow n h)
+    {S α : Type} (s : S) (x : Host.Host μ ε ρ S α) :
     (Host.Host.toApp h s x).AllOps (Within asks allow n) := by
-  refine ⟨tree_ops he hc _, fun r => ?_⟩
+  refine ⟨tree_ops ha _, fun r => ?_⟩
   dsimp only
   split <;> trivial
 end
@@ -390,27 +412,27 @@ end
 /-- A window that adds nothing to what the handlers do but the operations of `Within`. -/
 def Plain (host : WindowHost) : Prop :=
   ∀ (asks : Prop) (allow : WindowAnswer → Prop) (n : Nat) fonts (h : Host.Handlers Msg Fx Reply) prog config,
-    (∀ e, (h.effect e).AllOps (Within asks allow n)) → (∀ m, (h.check m).AllOps (Within asks allow n)) →
+    Allowed asks allow n h →
     (host fonts h prog config).AllOps (Within asks allow n)
 
 /-- The host for X11 adds only operations that are allowed. -/
-theorem x11_plain : Plain x11Host := fun _ _ _ _ _ _ _ he hc => ⟨host_ops he hc _ _, fun _ => trivial⟩
+theorem x11_plain : Plain x11Host := fun _ _ _ _ _ _ _ ha => ⟨host_ops ha _ _, fun _ => trivial⟩
 
 /-- The host for macOS adds only operations that are allowed. -/
-theorem mac_plain : Plain macHost := fun _ _ _ _ _ _ _ he hc => by
+theorem mac_plain : Plain macHost := fun _ _ _ _ _ _ _ ha => by
   refine ⟨?_, fun _ => trivial⟩
   unfold Host.runMac
   split
   · trivial
-  · exact host_ops he hc _ _
+  · exact host_ops ha _ _
 
 /-- The host for Windows adds only operations that are allowed. -/
-theorem win_plain : Plain winHost := fun _ _ _ _ _ _ _ he hc => by
+theorem win_plain : Plain winHost := fun _ _ _ _ _ _ _ ha => by
   refine ⟨?_, fun _ => trivial⟩
   unfold Host.runWin
   split
   · trivial
-  · exact host_ops he hc _ _
+  · exact host_ops ha _ _
 
 /-- The host of each system adds only operations that are allowed. -/
 theorem system_plain : ∀ system : LeanPdfSpec.System, Plain system.host
@@ -445,11 +467,11 @@ theorem exit_ops {α : Type} (c) : (App.exit c : App α).AllOps (Within asks all
 /-- **Every operation of the viewer**, those of its tasks included. -/
 theorem main_ops (fonts args setup) {host : WindowHost} (hh : Plain host) :
     (Gui.main fonts args setup host).AllOps (Within (setup.asksEmulation = true) (fun _ => True) (n + 2)) := by
-  have he (s : Gui.Session) (e) : (s.effect e).AllOps (Within (setup.asksEmulation = true) (fun _ => True) (n + 2)) :=
-    effect_ops s e fun _ _ => trivial
+  have ha (s : Gui.Session) : Allowed (setup.asksEmulation = true) (fun _ => True) (n + 2) s.handlers :=
+    ⟨fun e => effect_ops s e fun _ _ => trivial, check_ops s, park_ops s, arrived_ops s⟩
   unfold Gui.main Ready.show
   all_ops [gstart_ops, gshutdown_ops, exit_ops]
-  exact hh _ _ _ _ _ _ _ (he _) (check_ops _)
+  exact hh _ _ _ _ _ _ _ (ha _)
 
 /-- What the monitor sees of the viewer. -/
 theorem main_trace (fonts args setup) {host : WindowHost} (hh : Plain host) {mc : MonitorConfig}

@@ -39,6 +39,8 @@ structure Session where
   document : IO.Ref Nat
   /-- The session of the preview, once there was one, and the number of the preview. -/
   preview : IO.Ref (Option (Worker.ClientApp.Session × Nat))
+  /-- The effect `WorkFx.watch` that waits for its answer. There is one at a time (`Work.Part.watching`). -/
+  watch : IO.Ref (Option LeanGtk.EffectId)
   /-- What is under way with files and links (`Exec/Files.lean`). -/
   desk : Exec.Desk
 
@@ -101,6 +103,13 @@ def Session.lastStop (s : Session) : App (Option String) := do
   | some (worker, _) => worker.takeLastStop
   | none => return none
 
+/-- The answer to `WorkFx.watch`; `none`: there is nothing yet. Never waits. -/
+def Session.news (s : Session) : App (Option Reply) := do
+  let why ← s.lastStop
+  let replies ← s.collect fun _ => true
+  if why.isNone && replies.isEmpty then return none
+  return some (.news (why.map Shell.App.Save.oneLine) replies)
+
 /-- **Carries out an effect for the worker.** -/
 def Session.work (s : Session) (f : WorkFx) : App (Option Reply) := do
   match f with
@@ -113,8 +122,20 @@ def Session.work (s : Session) (f : WorkFx) : App (Option Reply) := do
   | .collect =>
     if let some why ← s.lastStop then return some (.stopped (Shell.App.Save.oneLine why))
     return some (.work (← s.collect fun _ => true))
+  | .watch => s.news
   | .setDoc .document doc => s.setDocument doc; return none
   | .setDoc .preview doc => s.setPreview doc; return none
+
+/-- Notes that `WorkFx.watch` waits for its answer under this number. The question whether one is there came before, and an
+answer in between rings after it: that ends the next wait of the window, and `Session.arrived` is asked. -/
+def Session.park (s : Session) (id : LeanGtk.EffectId) : App Unit := App.setRef s.watch (some id)
+
+/-- The late answer to `WorkFx.watch`, once. Never waits. -/
+def Session.arrived (s : Session) : App (Option (LeanGtk.EffectId × Option Reply)) := do
+  let some id ← App.getRef s.watch | return none
+  let some news ← s.news | return none
+  App.setRef s.watch none
+  return some (id, some news)
 
 /-- Stops the workers. -/
 def Session.shutdown (s : Session) : App Unit := do

@@ -9,7 +9,7 @@ hooks. Only row 30.14 edits this file, except that a row that needs another kind
 constructor to `Want`, its line in `Want.gen` and `Want.request`, and its line in `Gui.answer`.
 
 An area never sees a serial number. It says what it wants (`Want`) and how urgently; this area numbers
-the request, starts the timer, and gives the answer to the area that wants it (`Gui.answer`). An answer
+the request, sees to it that the answer is fetched, and gives the answer to the area that wants it (`Gui.answer`). An answer
 whose number is not open any more is dropped here, so no area can receive one.
 -/
 
@@ -81,8 +81,10 @@ inductive Msg where
   | drop (w : Want)
   /-- The document that later requests are about: its number and bytes. -/
   | document (source : Source) (doc : Option (Nat × ByteArray))
-  /-- The timer of `Route.timer`. -/
+  /-- The timer of `Route.timer` or `Route.late`. -/
   | tick
+  /-- Answers of the worker, and why it was replaced; `WorkFx.watch` is over (`Route.late`). -/
+  | news (stopped : Option String) (replies : List (Nat × Answer))
   /-- Request `serial` has no answer yet: only held by a task of `Route.task`, never delivered. -/
   | waiting (serial : Nat)
   /-- Answers of the worker. -/
@@ -107,8 +109,10 @@ structure Part where
   pending : List Pending := []
   /-- The next number. -/
   next : Nat := 0
-  /-- A timer of `Route.timer` runs. -/
+  /-- A timer of `Route.timer` or `Route.late` runs. -/
   ticking : Bool := false
+  /-- `WorkFx.watch` is under way (`Route.late`). -/
+  watching : Bool := false
   /-- The memory reserved for the answers under way. -/
   pool : Budget.Pool := Budget.Pool.empty Budget.ceilings.poolBytes
   /-- Why the last worker stopped, or another note about the worker; empty: nothing to say. -/

@@ -17,6 +17,7 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -34,6 +35,8 @@ static int fake_dropped;
 static uint32_t fake_dialog; /* Its record is due. */
 static uint8_t *fake_choice;
 static const char *fake_answers;
+
+static atomic_int fake_there, fake_rung; /* There is a window; it was woken, and no wait has ended for it yet. */
 
 static int fault(const char *what) {
     ++fake_faults;
@@ -56,6 +59,7 @@ int lgtk_win_open(uint32_t w, uint32_t h, const char *title, size_t length) {
         return fault("the arguments of open");
     if (fake_open) return BUSY;
     fake_open = 1;
+    atomic_store(&fake_there, 1);
     fake_told = 0;
     fake_w = w * DPI / 96;
     fake_h = h * DPI / 96;
@@ -82,6 +86,8 @@ int lgtk_win_close(void) {
     fake_picture = NULL;
     fake_pw = fake_ph = 0;
     fake_open = 0;
+    atomic_store(&fake_there, 0);
+    atomic_store(&fake_rung, 0);
     fprintf(stderr, "fake window: closed after %d frames and %d trees, %d faults\n", fake_frames, fake_trees,
             fake_faults);
     return fake_faults ? INVALID : 0;
@@ -141,12 +147,13 @@ int lgtk_win_next(lgtk_win_event *event, uint64_t ns, int *found) {
             *found = 1;
             return 0;
         }
-        if (ns != LGTK_WIN_FOREVER && now - begin >= ns) return 0;
+        if (atomic_exchange(&fake_rung, 0) || (ns != LGTK_WIN_FOREVER && now - begin >= ns)) return 0;
         nanosleep(&(struct timespec){0, 1000000}, NULL);
     }
 }
 
-void lgtk_win_wake(void) {}
+/* As in lgtk_win.c: kept until a wait has ended for it, but only while there is a window. */
+void lgtk_win_wake(void) { if (atomic_load(&fake_there)) atomic_store(&fake_rung, 1); }
 
 int lgtk_win_present(uint32_t w, uint32_t h, uint32_t row, const uint8_t *rows, size_t length) {
     size_t size = lgtk_win_frame_size(w, h), stride = (size_t)w * 4;
