@@ -407,7 +407,7 @@ theorem gread_ops (f) : (readFile f).AllOps (Within allow n) := by unfold readFi
 /-- The operations of `Chrome.readFonts` are allowed. -/
 theorem fonts_ops (l) : (Chrome.readFonts l).AllOps (Within allow n) := by unfold Chrome.readFonts; all_ops
 /-- The operations of `startSize` are allowed. -/
-theorem size_ops : startSize.AllOps (Within allow n) := by unfold startSize; all_ops
+theorem size_ops (p) : (startSize p).AllOps (Within allow n) := by unfold startSize; all_ops
 /-- The operations of `Exec.Desk.new` are allowed. -/
 theorem desk_ops (w a b) : (Exec.Desk.new w a b).AllOps (Within allow n) := by unfold Exec.Desk.new; all_ops
 /-- The operations of `Gui.start` are allowed. -/

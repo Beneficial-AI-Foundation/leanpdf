@@ -30,12 +30,15 @@ When it has come, the panel is open with exactly this log. At the start no log i
 (2) In every state and for every message: a log that is shown afterwards was shown before, or is the one that this
 message brings.
 (3) While the panel is open, and the window has its bars as it always has for a user, the window contains each line of the list that is on screen, as far as the user has
-scrolled.
+scrolled. This holds on macOS too, where the viewer first replaces the zero character by a space in all texts of the
+window.
 (4) The list has one row for each entry of the log, in the same order. A row that is too long is cut into several
 lines, and these lines together are the row: nothing is left out.
 Trusted: that the operation returns the monitor's log (the interpreter, as for the Tcl/Tk viewer); lean-gtk's layout
 and drawing, and the drawing of the texts. A character that could change the order of the text or break a line
-is shown as a space. The panel shows the log of the moment when it was opened; it does not change while it is
+is shown as a space. The system's own panels on macOS look into folders without the monitor, so this is not in
+the log; what the viewer does with the chosen file is.
+The panel shows the log of the moment when it was opened; it does not change while it is
 open.
 (primary-spec)
 -/
@@ -48,7 +51,8 @@ def panel_scene_eq_log : Prop :=
   (∀ opts first s log, s.opts.bars = true → s.chrome.files = some log →
     let (_, _, width, fits) := Chrome.filesShape s
     ∀ line ∈ ((Chrome.fileLines width log).drop s.chrome.filesTop).take fits, drawn line ≠ "" →
-      ∃ top ∈ ((program opts first).scene s).content.nodes, ∃ n, Inside top n ∧ n.props.text = drawn line) ∧
+      ∀ p, p = program opts first ∨ p = Host.macTexts (program opts first) →
+        ∃ top ∈ (p.scene s).content.nodes, ∃ n, Inside top n ∧ n.props.text = drawn line) ∧
   ∀ width log, ∃ rows : List (List String), Chrome.fileLines width log = rows.flatten ∧
     rows.map String.join = LeanPdf.Shell.App.Menu.panelRows log
 

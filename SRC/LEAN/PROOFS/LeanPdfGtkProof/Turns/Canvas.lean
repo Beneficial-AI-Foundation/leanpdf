@@ -11,11 +11,15 @@ namespace LeanPdf.Shell.Gui.Proof
 open LeanPdf.Shell.Effect LeanPdf.Shell.App
 open LeanPdf.Shell.Gui
 
+variable [Panels]
+
 section Canvas
 open Canvas
 
+omit [Panels] in
 /-- What `pageWants` sends is `quiet`. -/
 theorem pageWants_ok (s c b) : Sends (pageWants s c b) := by unfold pageWants; step_ok
+omit [Panels] in
 /-- What `tileWants` sends is `quiet`. -/
 theorem tileWants_ok (s c) : Sends (tileWants s c) := by unfold tileWants; step_ok
 /-- `Canvas.settle`: what follows states no answer. -/
@@ -56,10 +60,13 @@ theorem c_resize (s c v) : Ok (resize s c v) := c_keep ..
 theorem c_rescale (s c v) : Ok (rescale s c v) := c_keep ..
 /-- `point`: what follows states no answer. -/
 theorem c_point (s c p) : Ok (point s c p) := by unfold point; step_ok [c_scrollTo, c_along]
+/-- `pinch`: what follows states no answer. -/
+theorem c_pinch (s c e) : Ok (pinch s c e) := by unfold pinch; step_ok [c_setZoom]
 /-- `Canvas.update`: what follows states no answer. -/
 theorem c_update (m s) : Ok (Canvas.update m s) := by
   unfold Canvas.update
-  step_ok [c_go, c_wheel, c_scroll, c_settle, c_point, c_paced, c_setZoom, c_rotate, c_setView, c_resize, c_rescale]
+  step_ok [c_go, c_wheel, c_scroll, c_settle, c_point, c_paced, c_setZoom, c_rotate, c_setView, c_resize, c_rescale,
+    c_pinch]
 /-- `Canvas.notice`: what follows states no answer. -/
 theorem c_notice (n s) : Ok (Canvas.notice n s) := by unfold Canvas.notice; step_ok [c_settle, c_paced]
 /-- `noted`: what follows states no answer. -/

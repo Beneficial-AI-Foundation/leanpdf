@@ -11,6 +11,8 @@ namespace LeanPdf.Shell.Gui.Proof
 open LeanPdf.Shell.Effect LeanPdf.Shell.App
 open LeanPdf.Shell.Gui
 
+variable [Panels]
+
 section Work
 open Work
 /-- The commands of `await` state no answer. -/

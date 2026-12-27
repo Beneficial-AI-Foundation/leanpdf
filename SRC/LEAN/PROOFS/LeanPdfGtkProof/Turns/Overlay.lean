@@ -11,6 +11,8 @@ namespace LeanPdf.Shell.Gui.Proof
 open LeanPdf.Shell.Effect LeanPdf.Shell.App
 open LeanPdf.Shell.Gui
 
+variable [Panels]
+
 section Overlay
 open Overlay
 /-- `look`: what follows states no answer. -/

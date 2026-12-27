@@ -32,10 +32,28 @@ private theorem acts {p : LeanGtk.Program State Msg Fx Reply} {lim : LeanGtk.Lim
   obtain ⟨-, -, time, h1, -, h3⟩ := LeanGtk.Proofs.activation_trace Msg Fx lim history _ token _ hex
   exact ⟨time, h1, hh ▸ h3⟩
 
+/-- **Only the setup says whether the system has the panels for files.** -/
+theorem panels_only_on_mac : LeanPdfSpec.PanelsOnlyOnMac := by
+  have draw (s : State) : s.drawStills.opts = s.opts := by
+    unfold State.drawStills
+    split
+    · rfl
+    · dsimp only
+      split <;> rfl
+  refine ⟨rfl, rfl, fun opts first => ?_, fun s m => update_opts m s⟩
+  unfold begin
+  cases first with
+  | file | failed => dsimp only; rw [draw]; rfl
+  | none =>
+    dsimp only
+    split
+    · dsimp only; rw [draw]; rfl
+    · exact update_opts _ _
+
 /-- `LeanPdfSpec.privileged_after_gesture` holds. -/
 theorem privileged_after_gesture : LeanPdfSpec.privileged_after_gesture := by
-  refine ⟨fun opts first lim mode m => ?_, fun opts first lim mode s input commands => ?_, fun s m address h => ?_,
-    fun s m token action h => ?_⟩
+  refine ⟨fun opts first lim mode m => ?_, ⟨rfl, fun opts first lim mode s input commands => ?_⟩, fun s m address h => ?_,
+    panels_only_on_mac, fun s m token action h => ?_⟩
   · have h := LeanGtk.Proofs.window_runtime_authority _ _ _ _ lim mode (program opts first) m
     refine ⟨acts h.1 h.2.1, fun input result hs => ?_⟩
     obtain ⟨t, -, -, ha, h1, h2⟩ := h.2.2 input result.1 result.2 hs
@@ -43,21 +61,24 @@ theorem privileged_after_gesture : LeanPdfSpec.privileged_after_gesture := by
   · intro p r hr token action hq
     obtain ⟨hc, hacc⟩ := (LeanGtk.Proofs.host_authority _ _ _ _ lim mode p s input commands r hr).2 token _ hq
     exact ⟨hc, (LeanGtk.Proofs.activation_gate Msg Fx lim _ token action).1.1 hacc⟩
-  · rcases update_says m s _ h with ok | says
+  · letI : Panels := ⟨fun _ => True⟩
+    rcases update_says m (s := s) (fun _ _ _ => trivial) _ h with ok | says
     · cases ok
     · unfold Says at says
       split at says
       · obtain ⟨_, _, -, -, e⟩ := says; cases e
       · obtain ⟨_, -, -, e⟩ := says; cases e
-      · obtain ⟨_, -, e⟩ := says; cases e
+      · obtain ⟨-, _, -, e⟩ := says; cases e
       · obtain ⟨u, rfl, hu, ho, e⟩ := says
         cases e
         exact ⟨rfl, hu, ho⟩
       · obtain ⟨k, -, -, -, ⟨-, _, _, -, -, -, e⟩ | ⟨-, _, _, -, -, -, e⟩⟩ := says <;> cases e
       · obtain ⟨-, -, ⟨-, _, _, -, -, -, e⟩ | ⟨-, _, _, -, -, -, e⟩⟩ := says <;> cases e
       · exact says.elim
-  · rcases update_says m s _ h with ok | says
-    · cases action <;> first | exact ⟨_, rfl⟩ | exact ok.elim
+  · letI : Panels := ⟨fun d => s.opts.systemFiles = true ∧ d.mode ≠ .directory⟩
+    rcases update_says m (s := s)
+      (fun h d k => show s.opts.systemFiles = true ∧ d.mode ≠ .directory from ⟨h, k⟩) _ h with ok | says
+    · cases action <;> first | exact .inl ⟨_, rfl⟩ | exact .inr ⟨ok.1, _, rfl, ok.2⟩ | exact ok.elim
     · obtain ⟨fx, e⟩ := says_app says
       cases action <;> cases e
 

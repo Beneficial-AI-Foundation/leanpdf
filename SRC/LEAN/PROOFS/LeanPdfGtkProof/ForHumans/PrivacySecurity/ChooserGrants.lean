@@ -1,5 +1,5 @@
 import GTK_SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants
-import LeanPdfGtkProof.Turns.Answers
+import LeanPdfGtkProof.ForHumans.PrivacySecurity.PrivilegedActions
 
 /-!
 # Proofs of the primary specs about the lean-gtk viewer: ChooserGrants
@@ -13,6 +13,12 @@ namespace LeanPdf.Proofs
 open LeanPdf.Shell.Effect LeanPdf.Shell.Gui LeanPdf.Shell.Gui.Proof
 open LeanPdf.Shell.Gui.Files (child takeName Taken)
 open LeanPdfSpec
+
+/-- Which panels of the system the program asks for does not matter here. -/
+@[reducible] private def anyPanel : Panels := ⟨fun _ => True⟩
+attribute [local instance] anyPanel
+
+private theorem any (s) : Asking s := fun _ _ _ => trivial
 
 private theorem answer_app (fx : Fx) : answerIn (.app fx) = tells fx := by
   unfold answerIn tells
@@ -29,14 +35,14 @@ private theorem no_says {m} (h : quiet m = true) (s c) : ¬ Says s m c := by
   split at k <;> first | exact k | cases h
 
 private theorem nothing {m} (h : ∀ s c, ¬ Says s m c) : StatesNothing m := fun s c hc =>
-  (update_says m s c hc).elim no_answer fun k => (h s c k).elim
+  (update_says m (any s) c hc).elim no_answer fun k => (h s c k).elim
 
 private theorem later {c m} (h : cmdOk c) (b : BringsLater c m) : StatesNothing m := by
   refine nothing (no_says ?_)
   cases c <;> first
     | exact b.elim
     | exact b ▸ h
-    | (obtain ⟨text, rfl⟩ := b; exact h text)
+    | (obtain ⟨text, rfl⟩ := b; first | exact h text | (cases text <;> rfl))
 
 private theorem shown {c : Files.Chooser} {path} (h : c.taken = .file path) : ShownAs c path := by
   have take {name} (h : takeName c.folder name = .file path) :
@@ -93,7 +99,7 @@ private theorem says_file {s m c path} (h : Says s m c)
     obtain ⟨rfl, ha⟩ := same e
     exact ⟨ch, hc, ⟨_, .inl rfl, t.2⟩, shown t.1, ha⟩
   · obtain ⟨_, -, -, rfl⟩ := h; rcases a with a | a <;> cases a
-  · obtain ⟨_, -, rfl⟩ := h; rcases a with a | a <;> cases a
+  · obtain ⟨-, _, -, rfl⟩ := h; rcases a with a | a <;> cases a
   · obtain ⟨_, -, -, -, rfl⟩ := h; rcases a with a | a <;> cases a
   · obtain ⟨k, hk, hd, h⟩ := h; exact key hd (.inl ⟨_, _, rfl, hk⟩) h
   · exact key h.1 (.inr ⟨_, rfl⟩) h.2
@@ -119,14 +125,14 @@ private theorem says_over {s m c g} (h : Says s m c) (a : answerIn c = some (.ov
   split at h
   · obtain ⟨_, _, -, -, e⟩ := h; exact (noFile e).elim
   · obtain ⟨_, rfl, ha, rfl⟩ := h; cases a; exact ⟨.inl rfl, about ha⟩
-  · obtain ⟨_, -, rfl⟩ := h; cases a
+  · obtain ⟨-, _, -, rfl⟩ := h; cases a
   · obtain ⟨_, -, -, -, rfl⟩ := h; cases a
   · obtain ⟨k, hk, hd, h⟩ := h; exact key hd (.inl ⟨_, _, rfl, hk⟩) h
   · exact key h.1 (.inr ⟨_, rfl⟩) h.2
   · exact h.elim
 
 private theorem says_drop {s m c path} (h : Says s m c) (a : answerIn c = some (.dropped path)) :
-    ∃ paths, m = .files (.dropped paths) ∧ path ∈ paths := by
+    s.opts.systemFiles = false ∧ ∃ paths, m = .files (.dropped paths) ∧ path ∈ paths := by
   have noFile {ch p} (e : c = .app (.chooser (.answer (answerFor ch p)))) : False := by
     subst e
     change some (answerFor ch p) = _ at a
@@ -140,7 +146,7 @@ private theorem says_drop {s m c path} (h : Says s m c) (a : answerIn c = some (
   split at h
   · obtain ⟨_, _, -, -, e⟩ := h; exact (noFile e).elim
   · obtain ⟨_, -, -, rfl⟩ := h; cases a
-  · obtain ⟨p, hp, rfl⟩ := h; cases a; exact ⟨_, rfl, hp⟩
+  · obtain ⟨hs, p, hp, rfl⟩ := h; cases a; exact ⟨hs, _, rfl, hp⟩
   · obtain ⟨_, -, -, -, rfl⟩ := h; cases a
   · obtain ⟨_, -, -, h⟩ := h; exact (noKey h).elim
   · exact (noKey h.2).elim
@@ -151,41 +157,121 @@ private theorem start_ok (opts first) : ∀ c ∈ (begin opts first).2, cmdOk c 
   cases first with
   | file first => exact (w_watch _ (r := ⟨_, Work.await _ _, []⟩) ⟨await_ok _ _, .nil⟩).cmds
   | failed why => exact fun _ h => (List.not_mem_nil h).elim
-  | none => exact fun c hc => (update_says _ _ c hc).elim id fun k => (no_says rfl _ _ k).elim
+  | none =>
+    dsimp only
+    split
+    · exact fun _ h => (List.not_mem_nil h).elim
+    · exact fun c hc => (update_says _ (any _) c hc).elim id fun k => (no_says rfl _ _ k).elim
 
 private theorem listens {opts first} (s : State) (sub) (h : sub ∈ (program opts first).subscriptions s) : ListensOnly sub := by
   have h : sub ∈ [LeanGtk.Sub.activated .gesture, .rawKeys .held, .windowEvents .window, .scale .scaled] ++
-      Canvas.subscriptions s := by simpa [program, Overlay.subscriptions, Edit.subscriptions, Chrome.subscriptions,
-        Side.subscriptions, Files.subscriptions, Work.subscriptions] using h
+      Canvas.subscriptions s ∨ sub ∈ Chrome.subscriptions s := by simpa [program, Overlay.subscriptions, Edit.subscriptions,
+        Side.subscriptions, Files.subscriptions, Work.subscriptions, or_assoc] using h
+  rcases h with h | h
+  rotate_left
+  · unfold Chrome.subscriptions at h
+    split at h
+    · exact .inr (.inr (.inr (.inr ⟨_, List.mem_singleton.1 h, fun _ => nothing (no_says rfl)⟩)))
+    · exact (List.not_mem_nil h).elim
   simp only [Canvas.subscriptions, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at h
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl
   · exact .inl rfl
   · exact .inr (.inl ⟨_, rfl, fun _ => nothing fun _ _ => id⟩)
   · exact .inr (.inr (.inl ⟨_, rfl, fun _ => nothing (no_says rfl)⟩))
-  · exact .inr (.inr (.inr ⟨_, rfl, fun _ => nothing (no_says rfl)⟩))
+  · exact .inr (.inr (.inr (.inl ⟨_, rfl, fun _ => nothing (no_says rfl)⟩)))
   · exact .inr (.inl ⟨_, rfl, fun _ => nothing (no_says rfl)⟩)
   · exact .inr (.inr (.inl ⟨_, rfl, fun e => nothing (no_says (by cases e <;> first | rfl | (rename_i b; cases b <;> rfl)))⟩))
 
+private theorem quiet_nothing {m} (h : quiet m = true) : StatesNothing m := nothing (no_says h)
+
+private theorem system : SystemStatesNothing := by
+  refine ⟨fun menus e s row hr => ?_, fun m e => ?_, fun f e file => ?_⟩
+  · cases e
+    unfold Chrome.systemMenus LeanGtk.MenuCommands.build at hr
+    dsimp only at hr
+    obtain ⟨cmd, hc, rfl⟩ := List.mem_map.1 hr
+    obtain ⟨⟨m, i⟩, -, hc⟩ := List.mem_flatMap.1 hc
+    obtain ⟨⟨r, k⟩, hk, rfl⟩ := List.mem_map.1 hc
+    have hq : Sends r.send := by
+      have hr : r ∈ Chrome.systemRows s i m := (List.mem_zipIdx' hk).2 ▸ List.getElem_mem _
+      unfold Chrome.systemRows at hr
+      rcases List.mem_append.1 hr with hr | hr
+      · exact rows_quiet s _ r (List.mem_filter.1 hr).1
+      · split at hr
+        · exact List.mem_singleton.1 hr ▸ .cons rfl .nil
+        · exact (List.not_mem_nil hr).elim
+    unfold Chrome.systemCommand LeanGtk.MenuCommands.Command.row
+    dsimp only
+    cases hs : r.send with
+    | nil => exact ⟨quiet_nothing (m := .chrome .dismissPanel) rfl, fun _ e => (Option.some_ne_none _ e.symm).elim⟩
+    | cons m rest =>
+      have q : quiet m = true := hq m (hs ▸ List.mem_cons_self)
+      dsimp only [List.head?_cons]
+      cases m with
+      | command c a =>
+        exact ⟨quiet_nothing (m := .command c none) rfl, fun f e act =>
+          Option.some.inj e ▸ quiet_nothing (m := .command c (some act)) rfl⟩
+      | _ => exact ⟨quiet_nothing q, fun _ e => (Option.some_ne_none _ e.symm).elim⟩
+  · cases e; exact quiet_nothing rfl
+  · cases e; exact quiet_nothing rfl
+
+private theorem gives {e : LeanPdf.Shell.Effect.Event} {g : Grant}
+    (h : e.OpSat fun β o => ToolkitOp β o ∨ OwnOp β o) (hg : g ∈ e.mints) : GivesPermission e g := by
+  cases e with
+  | issue o =>
+    cases o <;> simp only [Event.mints, Op.issueMints, List.not_mem_nil] at hg
+    case cliGrant p out =>
+      have h : out = false := h.elim False.elim id
+      subst h
+      exact .inr (.inl ⟨p, rfl, List.mem_singleton.1 hg⟩)
+    case windowAnswer a => exact .inl ⟨a, rfl, hg⟩
+  | ret o r =>
+    cases o
+    case window c =>
+      refine .inr (.inr ⟨c, r, rfl, ?_⟩)
+      change g ∈ c.mints r at hg
+      cases c
+      case macTransfer op _ _ _ _ =>
+        change g ∈ (if op = 6 then NativeChoice.mints r else []) at hg
+        split at hg
+        · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hg
+          exact ⟨‹_›, Option.mem_toList.1 hp, rfl⟩
+        · exact (List.not_mem_nil hg).elim
+      case macFiles =>
+        obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hg
+        exact ⟨hp, rfl⟩
+      case winChosen => exact hg
+      case winFiles => exact hg
+      all_goals exact (List.not_mem_nil hg).elim
+    all_goals first
+      | exact (List.not_mem_nil hg).elim
+      | exact (h.elim id id).elim
+  | _ => exact (List.not_mem_nil hg).elim
+
 /-- `LeanPdfSpec.chooser_grant_is_selection` holds. -/
 theorem chooser_grant_is_selection : LeanPdfSpec.chooser_grant_is_selection := by
-  refine ⟨fun s m path c hc a => ?_, fun s m g c hc a => ?_, fun s m path c hc a => ?_,
+  refine ⟨fun s m path c hc a => ?_, fun s m g c hc a => ?_, ⟨panels_only_on_mac, fun s m path c hc a => ?_⟩,
     ⟨fun s m c hc m' b => ?_, fun opts first c hc => ⟨no_answer (start_ok _ _ c hc), fun m' => later (start_ok _ _ c hc)⟩,
-      fun r => nothing fun _ _ => id, fun _ _ s sub h => listens s sub h⟩, fun session fx mc c hr a ha => ?_⟩
-  · rcases update_says m s c hc with ok | h
+      fun r => nothing fun _ _ => id, system, fun _ _ s sub h => listens s sub h⟩, fun session fx mc c hr a ha => ?_,
+    fun fonts args setup host hh mc c hr e he g hg => gives (main_trace fonts args setup ?_ hr e he) hg⟩
+  · rcases update_says m (any s) c hc with ok | h
     · rcases a with a | a <;> cases (no_answer ok).symm.trans a
     · exact says_file h a
-  · rcases update_says m s c hc with ok | h
+  · rcases update_says m (any s) c hc with ok | h
     · cases (no_answer ok).symm.trans a
     · exact says_over h a
-  · rcases update_says m s c hc with ok | h
+  · rcases update_says m (any s) c hc with ok | h
     · cases (no_answer ok).symm.trans a
     · exact says_drop h a
-  · rcases update_says m s c hc with ok | h
+  · rcases update_says m (any s) c hc with ok | h
     · exact later ok b
     · obtain ⟨fx, rfl⟩ := says_app h
       exact b.elim
   · have h := (App.reach_allOps (Within.closed 2)
       (effect_ops (n := 0) (allow := fun a => tells fx = some a) session fx fun _ h => h) hr).2.2 _ ha
     exact (answer_app fx).trans h
+  · rcases hh with rfl | rfl
+    · exact x11_plain
+    · exact mac_plain
 
 end LeanPdf.Proofs

@@ -11,6 +11,8 @@ namespace LeanPdf.Shell.Gui.Proof
 open LeanPdf.Shell.Effect LeanPdf.Shell.App
 open LeanPdf.Shell.Gui
 
+variable [Panels]
+
 section Files
 open Files
 /-- `withJob`: what follows states no answer. -/
@@ -27,16 +29,27 @@ theorem f_cancelled (f) : Ok (cancelled f) := by unfold cancelled; step_ok [f_fa
 theorem f_leave (f) : Ok (leave f) := by unfold leave; step_ok
 /-- `Files.start`: what follows states no answer. -/
 theorem f_start (f o) : Ok (Files.start f o) := by unfold Files.start; step_ok [f_leave]
+/-- `chooseHere`: what follows states no answer. -/
+theorem f_chooseHere (s f j c d) : Ok (chooseHere s f j c d) := by unfold chooseHere; step_ok
+/-- `choosePanel`: what follows states no answer. -/
+theorem f_choosePanel (on : ∀ d, d.mode ≠ .directory → Panels.on d) (f j c a) : Ok (choosePanel f j c a) :=
+  ⟨.cons (on _ (by dsimp only; split <;> exact nofun)) (.cons rfl .nil), .cons rfl (.cons rfl .nil)⟩
 /-- `choose`: what follows states no answer. -/
-theorem f_choose (s f j c d) : Ok (choose s f j c d) := by unfold choose; step_ok
+theorem f_choose {s} (hs : Asking s) (f j c d) : Ok (choose s f j c d) := by
+  unfold choose
+  repeat' split
+  all_goals first
+    | exact f_chooseHere ..
+    | (rename_i h; exact f_choosePanel (hs (Bool.and_eq_true_iff.1 h).1) ..)
 /-- `Files.readFile`: what follows states no answer. -/
 theorem f_readFile (f j g) : Ok (Files.readFile f j g) := by unfold Files.readFile; step_ok
 /-- `Files.ask`: what follows states no answer. -/
 theorem f_ask (f j q) : Ok (Files.ask f j q) := by unfold Files.ask; step_ok
 /-- `Files.go`: what follows states no answer. -/
-theorem f_go (s f d t) : Ok (Files.go s f d t) := by unfold Files.go; step_ok [f_leave, f_choose, f_readFile]
+theorem f_go {s} (hs : Asking s) (f d t) : Ok (Files.go s f d t) := by
+  unfold Files.go; step_ok [f_leave, f_choose hs, f_readFile]
 /-- `goOn`: what follows states no answer. -/
-theorem f_goOn (s n) : Ok (goOn s n) := by unfold goOn; step_ok [f_ask, f_go, f_closing]
+theorem f_goOn {s} (hs : Asking s) (n) : Ok (goOn s n) := by unfold goOn; step_ok [f_ask, f_go hs, f_closing]
 /-- `cannot`: what follows states no answer. -/
 theorem f_cannot (f j w) : Ok (cannot f j w) := f_fail ..
 /-- `prepare`: what follows states no answer. -/
@@ -81,22 +94,32 @@ theorem f_fileDone (s r) : Ok (fileDone s r) := by
 theorem f_chooserDone (s r) : Ok (chooserDone s r) := by unfold chooserDone; step_ok [f_withJob, f_granted]
 /-- `tick`: what follows states no answer. -/
 theorem f_tick (f) : Ok (tick f) := by unfold tick; step_ok
+/-- `panelDone`: what follows states no answer. -/
+theorem f_panelDone (s n a) : Ok (panelDone s n a) := by
+  unfold panelDone; step_ok [f_probe, f_readFile, f_cancelled, f_chooseHere]
+/-- `panelOld`: what follows states no answer. -/
+theorem f_panelOld (f n) : Ok (panelOld f n) := by unfold panelOld; step_ok
+/-- `noPanel`: what follows states no answer. -/
+theorem f_noPanel (f) : Ok (noPanel f) := by unfold noPanel; step_ok
+/-- `openedOutside`: what follows states no answer. -/
+theorem f_openedOutside (f p) : Ok (openedOutside f p) := by unfold openedOutside Step.notBuilt; step_ok
 /-- Every message to the files but an answer to a question, what is done in the chooser, and a drop. -/
-theorem f_update (m s) (h : quiet (.files m) = true) : Ok (Files.update m s) := by
+theorem f_update (m) {s} (hs : Asking s) (h : quiet (.files m) = true) : Ok (Files.update m s) := by
   unfold Files.update
   apply f_watched
   unfold step
   cases m with
   | answered | chooser | dropped => cases h
-  | _ => step_ok [f_goOn, f_save, f_choose, f_attachment, f_fileDone, f_chooserDone, f_tick]
+  | _ => step_ok [f_goOn hs, f_save, f_choose hs, f_attachment, f_fileDone, f_chooserDone, f_tick, f_panelDone,
+      f_panelOld, f_noPanel, f_openedOutside]
 /-- `Files.notice`: what follows states no answer. -/
 theorem f_notice (n s) : Ok (Files.notice n s) := by unfold Files.notice; step_ok
 /-- `Files.opened`: what follows states no answer. -/
 theorem f_opened (f n a) : Ok (Files.opened f n a) := by unfold Files.opened; step_ok [f_leave]
 /-- `Files.answer`: what follows states no answer. -/
-theorem f_answer (w a s) : Ok (Files.answer w a s) := by
+theorem f_answer (w a) {s} (hs : Asking s) : Ok (Files.answer w a s) := by
   unfold Files.answer Files.replied
-  step_ok [f_watched, f_opened, f_withJob, f_choose, f_fail, f_built]
+  step_ok [f_watched, f_opened, f_withJob, f_choose hs, f_fail, f_built]
 end Files
 
 end LeanPdf.Shell.Gui.Proof
