@@ -19,13 +19,15 @@ nothing of Tcl or Tk by file name, linked library or name in a program; only lib
 search path for libraries in any program; for Linux the glibc version that the README names; for Windows a viewer
 without a console; for macOS a signature in both programs, macOS 15.0, and an identifier other than LeanPdf.app's.
 """
-import argparse, io, json, plistlib, re, shutil, struct, subprocess, sys, tarfile, tempfile, zipfile
+import argparse, hashlib, io, json, plistlib, re, shutil, struct, subprocess, sys, tarfile, tempfile, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 TOP = "LeanPDF-gtk"
+HERE = ROOT / "SRC/TOOLS/packaging/licences"   # texts from upstream; ORIGINS.json there: URL, version, SHA-256
 
-# Name in the bundle; what it is for; the package (None: Lean's own release) and the file there.
+# Name in the bundle; what it is for; the package (None: Lean's own release; HERE: ours) and the file there.
+# Which program contains what, and how that was found out: SRC/DOC/release.md, "Licences of what is linked".
 LICENCES = [
     ("lean-gtk.txt", "lean-gtk, the GUI toolkit", "lean-gtk", "LICENSE"),
     ("font-Inter.txt", "the Inter fonts, linked into the viewer", "lean-gtk", "assets/fonts/Inter-OFL.txt"),
@@ -40,15 +42,31 @@ LICENCES = [
     ("lean.txt", "Lean: its library and runtime", None, "LICENSE"),
     ("lean-third-party.txt", "what Lean's release bundles; of it GMP, the C++ library with its unwinder, CaDiCaL and "
      "the start code of the C library can be in these programs", None, "LICENSES"),
+    ("mimalloc.txt", "mimalloc, in Lean's runtime", HERE, "mimalloc.txt"),
+    ("libuv.txt", "libuv, in Lean's runtime", HERE, "libuv.txt"),
+    ("libuv-extra.txt", "libuv: its older parts, and a list of the two parts below", HERE, "libuv-extra.txt"),
+    ("libuv-inet.txt", "libuv: src/inet.c", HERE, "libuv-inet.txt"),
+    ("libuv-tree.txt", "libuv: include/uv/tree.h", HERE, "libuv-tree.txt"),
+    ("gmp.txt", "GMP, in Lean's runtime: its notice (the LGPL it names is in lean-third-party.txt)", HERE, "gmp.txt"),
+    ("gpl-3.txt", "the GNU GPL version 3, which the LGPL version 3 is written on top of", HERE, "gpl-3.txt"),
+    ("mingw-w64-runtime.txt", "the C runtime parts of MinGW-w64; in the Windows programs only", HERE,
+     "mingw-w64-runtime.txt"),
+    ("adobe-glyph-list.txt", "the Adobe Glyph List: names of characters", HERE, "adobe-glyph-list.txt"),
+    ("adobe-core14-afm.txt", "the widths of the 14 standard fonts, which are those of Adobe's AFM files", HERE,
+     "adobe-core14-afm.txt"),
+    ("fonttools.txt", "the tables of predefined names and encodings of CFF fonts, made from fontTools'", HERE,
+     "fonttools.txt"),
+    ("lcdf-typetools.txt", "271 names of characters in TeX fonts, from the project's texglyphlist.txt", HERE,
+     "lcdf-typetools.txt"),
+    ("gpl-2.txt", "the GNU GPL version 2, which lcdf-typetools.txt names", HERE, "gpl-2.txt"),
 ]
-# Parts without a licence text in the places above. Said in the bundle, not guessed.
-NO_TEXT = """
-Not among these files, because the sources that this bundle is built from do not bring the text:
-  mimalloc (in Lean's runtime)  its header, include/lean/mimalloc.h, says: Copyright (c) Microsoft Research,
-                                Daan Leijen, MIT license
-  libuv (in Lean's runtime)     Lean's list of licences does not name it
-  Adobe Glyph List and the TeX glyph list of lcdf-typetools
-                                names of characters, in LeanPDF's SRC/LEAN/CODE/LeanPdf/Core/Font/GlyphList.lean
+# The end of SOURCES.txt.
+NOTES = """
+GMP: each program of this bundle contains the GNU MP library, version 6.3.0. The library and its use are
+covered by the GNU Lesser General Public License, version 3 (in lean-third-party.txt; with gpl-3.txt).
+
+texglyphlist.txt of lcdf-typetools has no licence notice of its own; lcdf-typetools.txt is what the project's
+README says about its source code.
 """
 LICENCE_FILES = [n for n, *_ in LICENCES] + ["SOURCES.txt"]
 
@@ -276,7 +294,26 @@ def check(path):
 def put(path, text):
     path.write_bytes(text.replace(b"\r\n", b"\n"))
 
+def own_texts(folder):
+    """The faults of the folder HERE: a text missing, changed, or without a line in LICENCES or ORIGINS.json."""
+    origins = json.loads((folder / "ORIGINS.json").read_text(encoding="utf-8"))
+    listed = {file for _, _, package, file in LICENCES if package == HERE}
+    there = {f.name for f in folder.iterdir()} - {"ORIGINS.json"}
+    for name in sorted(listed | there | origins.keys()):
+        if name not in there:
+            yield f"{name}: missing"
+        elif name not in listed:
+            yield f"{name}: not in LICENCES"
+        elif name not in origins:
+            yield f"{name}: no origin"
+        elif hashlib.sha256((folder / name).read_bytes()).hexdigest() != origins[name]["sha256"]:
+            yield f"{name}: not the text of its origin"
+
 def licences(lean, out):
+    faults = list(own_texts(HERE))
+    if faults:
+        sys.exit("gtk_bundle.py: " + "; ".join(faults))
+    origins = json.loads((HERE / "ORIGINS.json").read_text(encoding="utf-8"))
     packages = {p["name"].strip("«»"): p["rev"] for p in json.loads((ROOT / "lake-manifest.json").read_text(encoding="utf-8"))["packages"]}
     assets = ROOT / ".lake/packages/lean-gtk/assets"
     known = {file for _, _, package, file in LICENCES if package == "lean-gtk"}
@@ -292,14 +329,20 @@ def licences(lean, out):
     lines = ["The licences of what is linked into the programs of this bundle, and the file that each is a copy of.",
              "LeanPDF's own licence is LICENSE beside the README.", ""]
     for name, what, package, file in LICENCES:
-        source = Path(lean) / file if package is None else ROOT / ".lake/packages" / package / file
+        folder = Path(lean) if package is None else HERE if package == HERE else ROOT / ".lake/packages" / package
+        source = folder / file
         text = source.read_bytes()
         if not text.strip():
             sys.exit(f"gtk_bundle.py: {source} is empty")
         put(out / name, text)
-        origin = f"{release}, {file}" if package is None else f"{package} at {packages[package][:12]}, {file}"
+        if package == HERE:
+            o = origins[name]
+            place = [o["url"], o.get("member"), "lines" in o and f"lines {o['lines']}"]
+            origin = ", ".join(x for x in place if x) + f" (version {o['version']})"
+        else:
+            origin = f"{release}, {file}" if package is None else f"{package} at {packages[package][:12]}, {file}"
         lines += [name, f"    {what}", f"    from {origin}"]
-    put(out / "SOURCES.txt", ("\n".join(lines) + "\n" + NO_TEXT).encode())
+    put(out / "SOURCES.txt", ("\n".join(lines) + "\n" + NOTES).encode())
 
 def readme(template, out, programs):
     git = subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--dirty", "--abbrev=40", "--exclude", "*"],
@@ -407,6 +450,22 @@ def self_test():
             out = {n: (b"text of " + n.encode(), 0o755 if x else 0o644) for n, x in expected(system).items()}
             return out | {n: (data, 0o755) for n, data in zip(PROGRAMS[system], programs)}
 
+        texts = {f.name: f.read_bytes() for f in HERE.iterdir()}
+        def folder(what, files, want):
+            nonlocal failed
+            one = Path(tempfile.mkdtemp(dir=d))
+            for n, data in files.items():
+                (one / n).write_bytes(data)
+            found = list(own_texts(one))
+            good = found == ([want] if want else [])
+            failed += not good
+            print(("ok      " if good else "FAILED  ") + f"licences: {what}: " + ("; ".join(found) or "no fault"))
+        folder("as they should be", texts, None)
+        folder("a text less", {n: t for n, t in texts.items() if n != "libuv.txt"}, "libuv.txt: missing")
+        folder("a word changed", texts | {"gmp.txt": texts["gmp.txt"].replace(b"either", b"neither", 1)},
+               "gmp.txt: not the text of its origin")
+        folder("a text more", texts | {"other.txt": b"x"}, "other.txt: not in LICENCES")
+
         a, dlls = "LeanPDF-gtk-windows-x86_64.zip", ["KERNEL32.dll", "api-ms-win-crt-heap-l1-1-0.dll"]
         good = tree("windows", [fake_pe(dlls), fake_pe(dlls, 3)])
         def viewer(data):
@@ -418,6 +477,8 @@ def self_test():
         case("another CPU", a, viewer(fake_pe(dlls, cpu=0xAA64)), "not for x86_64")
         case("not a program", a, viewer(b"MZ"), "damaged")
         case("a DLL packed", a, good | {"tcl90.dll": (b"x", 0o755)}, "a file of Tcl or Tk")
+        case("a licence text less", a, {n: f for n, f in good.items() if n != "licences/mimalloc.txt"},
+             "licences/mimalloc.txt: missing")
         case("a link", a, good, "link", links=[("README", "README.txt")])
         case("a file outside", a, good, "not expected", extra=[("../x", b"x")])
         case("a function of Tk", a, viewer(fake_pe(dlls, extra=b"\0Tk_MainEx\0")), "Tk_MainEx")

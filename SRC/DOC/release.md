@@ -240,7 +240,7 @@ change none of them. VeriLib does not build, certify or sign them, and they are 
 | `LeanPDF-gtk-macos-arm64.zip` | [`macos/build-gtk.sh`](../TOOLS/packaging/macos/build-gtk.sh) | `LeanPdfGtk.app` as `SRC/NATIVE/macos/gtk/build.sh` signs it (ad hoc), identifier `org.baif.leanpdf.gtk` |
 
 Each also has `README.txt`, `LICENSE` and `licences/`, where `SOURCES.txt` names the file that each licence is a copy of
-and the parts whose licence text the sources do not bring.
+([Licences of what is linked](#licences-of-what-is-linked)).
 
 ```bash
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) SRC/TOOLS/packaging/linux/build-gtk.sh OUT_DIR
@@ -256,6 +256,227 @@ suites: the jobs `viewer-gtk`, `macos-gtk` and `windows-gtk` do. They delete not
 
 Lake keeps the option afterwards; `lake -R build` switches it off. Two runs in one checkout gave the same Linux archive
 (2026-12-27, the second one without compiling again); a build from nothing on two machines was not compared.
+
+## Licences of what is linked
+
+Task 30.52. The texts are chosen in `LICENCES` of [`gtk_bundle.py`](../TOOLS/packaging/gtk_bundle.py). Those that neither
+Lean's release nor our packages bring are in [`packaging/licences/`](../TOOLS/packaging/licences/), unchanged copies of
+upstream files or of whole lines of them. `ORIGINS.json` there has the URL, version and SHA-256 of each, and
+`gtk_bundle.py` refuses a text that is missing, changed or not listed.
+
+### What the programs contain
+
+How it was found out, on 2026-12-27 for Lean 4.36.0:
+
+* **Linux aarch64**: `viewer-gtk`, `worker` and `inspect` were linked again with `-Wl,-Map` (the same bytes came out), and
+  the map says which members of which library are in them. `viewer` was compared by its symbols.
+* **Linux x86_64**: only the versions, from the strings in the libraries of Lean's release.
+* **Windows and macOS**: the versions from the libraries of Lean's releases. What is taken from them was read from the map
+  of a **trial link on Linux**: the Lean modules of `worker` compiled for that system and linked with that release's
+  libraries, without our C files. The programs that CI builds were not examined.
+
+| Part | Version | Licence | In which programs | Text |
+|---|---|---|---|---|
+| Lean's library and runtime | 4.36.0 | Apache 2.0 | all | `lean.txt` |
+| GMP | 6.3.0 | LGPL v3 or later, or GPL v2 or later | all, static (171 members in each of the three Linux programs with a map) | `lean-third-party.txt` (LGPL v3), `gmp.txt`, `gpl-3.txt` |
+| mimalloc | 3.4.5 (`include/lean/mimalloc.h`; tag in Lean's `CMakeLists.txt`) | MIT | all | `mimalloc.txt` |
+| libuv | 1.48.0 on Linux, 1.52.1 on macOS and Windows | MIT; `inet.c` ISC, `tree.h` BSD | all | `libuv*.txt` |
+| CaDiCaL | 2.1.2 | MIT | all: Lean's runtime refers to it (`cadical.cpp`), 76 members | `lean-third-party.txt` |
+| LLVM's libc++, libc++abi, libunwind | 23.1.1 by Lean's build scripts; the Windows files name clang 22.1.7 | Apache 2.0 with LLVM's exception | Linux and Windows, static; macOS uses the system's | `lean-third-party.txt` |
+| LLVM's compiler-rt | as above | the same | Linux (17 members), Windows (1); none in the macOS trial | `lean-third-party.txt` |
+| glibc's start code (`Scrt1.o`, `crti.o`, `crtn.o`, `libc_nonshared.a`) | not determined | LGPL v2.1 | Linux; the C library itself is the system's | `lean-third-party.txt` |
+| MinGW-w64 runtime (`crt2.o`, `libmingw32`, `libmingwex`, parts of the UCRT library) | a state after v14.0.0, see below | several free ones, in one file | Windows | `mingw-w64-runtime.txt` |
+| winpthreads | | | none: no member in the trial link | |
+| OpenSSL | 3.6.x | | none: on the link line, but no member and no symbol | |
+| JPEG 2000 and JBIG2 decoders | `lake-manifest.json` | MIT | all | `jpeg2000.txt`, `jbig2.txt` |
+| lean-gtk with its fonts, icons and tables | `lake-manifest.json` | in its files | `viewer-gtk` | the first seven of `LICENCES` |
+| Tcl and Tk | 9.0.4 | their own | beside `viewer`, as shared libraries | `LICENSE-tcl.txt`, `LICENSE-tk.txt` |
+
+**MinGW-w64.** The version is not written in the libraries. Their debug information names 594 source files; five of them are
+not in v14.0.0 (such as `misc/memset_explicit.c`) and 46 not in v13.0.0. The licence file was last changed in October 2025,
+before v14.0.0 (March 2026), so the text of v14.0.0 is that of every later state up to 2026-12-27.
+
+Data in our sources that comes from elsewhere:
+
+| Data | Origin | Licence | Text |
+|---|---|---|---|
+| `Core/Font/GlyphList.lean`, 4281 names | Adobe Glyph List 2.0 | BSD, 3 clauses | `adobe-glyph-list.txt` |
+| the same file, 271 names | lcdf-typetools, `texglyphlist.txt` 2.95 | no notice in the file; see below | `lcdf-typetools.txt`, `gpl-2.txt` |
+| `Core/Font/CFF.lean`, predefined tables | generated from fontTools 4.53.1 | MIT | `fonttools.txt` |
+| `Core/Font/Std14.lean`, widths | the values of Adobe's Core 14 AFM files; written down from memory, then compared | Adobe's notice | `adobe-core14-afm.txt` |
+
+No CMap, ICC profile or font file is in `SRC/LEAN/CODE` or `SRC/NATIVE`, and the icons after PDF.js are drawn anew by the
+notes in the sources. This was a search for words such as "generated from", not a comparison with other projects.
+
+### Open question: the TeX glyph names
+
+lcdf-typetools says in its README that its source code is under the GNU GPL "Version 2 (and only Version 2)".
+`texglyphlist.txt` has no notice of its own. 271 of its entries are in all four Linux programs, and in the core that the
+macOS app and the Windows programs are built from, while LeanPDF is under the MIT licence and GMP under the LGPL v3 or the GPL v2. The added texts tell where the names come
+from; they do not answer whether the names may be used this way. Ways out, if a person wants one: ask the author, take the
+names from another source, or leave them out (text from TeX fonts then loses characters such as `negationslash`;
+`Tests/TextUnicode.lean` tests them).
+
+### Open question: GMP under the LGPL, linked statically
+
+This lists facts and judges nothing.
+
+**What is linked.** GMP 6.3.0 is in every program of every bundle (table above). It comes ready-made as `lib/libgmp.a` in
+Lean's release. By Lean's build files it is built from the source in nixpkgs for Linux, and is Homebrew's for macOS and
+MSYS2's for Windows. MSYS2's recipe applies a patch of its own (`0001-fix-gmp-staticlib.patch`, seen in its present state).
+GMP's README offers the LGPL v3 or later, or the GPL v2 or later; Lean's `LICENSES` names the LGPL v3.
+
+**What section 4 of the LGPL v3 asks for**, from `LICENSES` of Lean 4.36.0:
+
+```text
+  4. Combined Works.
+
+  You may convey a Combined Work under terms of your choice that,
+taken together, effectively do not restrict modification of the
+portions of the Library contained in the Combined Work and reverse
+engineering for debugging such modifications, if you also do each of
+the following:
+
+   a) Give prominent notice with each copy of the Combined Work that
+   the Library is used in it and that the Library and its use are
+   covered by this License.
+
+   b) Accompany the Combined Work with a copy of the GNU GPL and this license
+   document.
+
+   c) For a Combined Work that displays copyright notices during
+   execution, include the copyright notice for the Library among
+   these notices, as well as a reference directing the user to the
+   copies of the GNU GPL and this license document.
+
+   d) Do one of the following:
+
+       0) Convey the Minimal Corresponding Source under the terms of this
+       License, and the Corresponding Application Code in a form
+       suitable for, and under terms that permit, the user to
+       recombine or relink the Application with a modified version of
+       the Linked Version to produce a modified Combined Work, in the
+       manner specified by section 6 of the GNU GPL for conveying
+       Corresponding Source.
+
+       1) Use a suitable shared library mechanism for linking with the
+       Library.  A suitable mechanism is one that (a) uses at run time
+       a copy of the Library already present on the user's computer
+       system, and (b) will operate properly with a modified version
+       of the Library that is interface-compatible with the Linked
+       Version.
+
+   e) Provide Installation Information, but only if you would otherwise
+   be required to provide such information under section 6 of the
+   GNU GPL, and only to the extent that such information is
+   necessary to install and execute a modified version of the
+   Combined Work produced by recombining or relinking the
+   Application with a modified version of the Linked Version. (If
+   you use option 4d0, the Installation Information must accompany
+   the Minimal Corresponding Source and Corresponding Application
+   Code. If you use option 4d1, you must provide the Installation
+   Information in the manner specified by section 6 of the GNU GPL
+   for conveying Corresponding Source.)
+```
+
+"Minimal Corresponding Source" is, by section 0, the source of the Combined Work without the portions "based on the
+Application", so here GMP's. "Corresponding Application Code" is "the object code and/or source code for the Application,
+including any data and utility programs needed for reproducing the Combined Work from the Application".
+
+**Where we stand.** No GitHub Release exists on 2026-12-27.
+
+| Condition | Preview bundles (lean-gtk) | Present bundles (Tk, macOS app, inspector) |
+|---|---|---|
+| a) notice | `licences/SOURCES.txt`, and a line in the README. Whether that is "prominent" is open | **none** |
+| b) GPL v3 and LGPL v3 | both in `licences/` | **neither** |
+| c) copyright notices shown while running | open: the About box says "Licence: MIT" and shows no copyright line; the macOS app's `Info.plist` has one | the same |
+| d0) GMP's source | **open**: neither in the bundle nor offered by us | the same |
+| d0) our code, to link again | our sources, build scripts and pinned packages are public on GitHub, under the MIT licence; the preview's README names the commit | public too; the README does not name the commit |
+| d1) shared library | no: static | the same |
+| e) installation information | open: whether it applies. The macOS app of a release is signed and notarized by VeriLib; a changed copy needs a signature of its own | the same |
+
+**Linking with a changed GMP works on Linux.** GMP 6.3.0 with a changed source file was built and put before the toolchain's
+folder: `clang -o inspect -L<folder with the new libgmp.a> @.lake/build/bin/inspect.rsp`. The linker's map names only the new
+library, and the program gave the same output for one test file, but for the times. Not tried for the other programs, nor
+on macOS or Windows.
+
+**Lean without GMP.** Lean's `CMakeLists.txt` has the option `USE_GMP` (on). With `-DUSE_GMP=OFF` Lean uses its own
+arithmetic for large numbers (`src/runtime/mpn.cpp`, Copyright Microsoft), which its build calls "safest; some performance
+cost". For us this would mean:
+
+* No release of Lean 4.36.0 is built so. We would build Lean ourselves for every system, and VeriLib, which uses the released
+  toolchain, would have to pin that build.
+* `.olean` files record which of the two was used, and a Lean of the other kind refuses them: all is built again.
+* The speed is not measured. Several of our gotchas are about time spent in GMP, so large numbers do occur in drawing.
+* The proofs do not depend on GMP, but the arithmetic that compiled programs trust would be another one.
+
+### Proposal for the present bundles
+
+Nothing of this is done: their file list is fixed by M30 (1). Each would gain a folder `licences/` with the texts above
+except lean-gtk's: 17 texts and `SOURCES.txt`. `gtk_bundle.py` needs a switch for a bundle without lean-gtk whose decoders
+are not in `.lake/packages` (tried on a copy; it wrote these 18 files):
+
+```diff
+@@ -311,3 +311,3 @@
+ 
+-def licences(lean, out):
++def licences(lean, out, core=()):
+     faults = list(own_texts(HERE))
+@@ -317,2 +317,4 @@
+     packages = {p["name"].strip("«»"): p["rev"] for p in json.loads((ROOT / "lake-manifest.json").read_text(encoding="utf-8"))["packages"]}
++    # `core`: the folders of jpeg2000 and jbig2, for a bundle without lean-gtk.
++    folders = dict(zip(("jpeg2000", "jbig2"), map(Path, core)))
+     assets = ROOT / ".lake/packages/lean-gtk/assets"
+@@ -320,6 +322,6 @@
+     # A new folder of lean-gtk's assets, or a new licence in one, must get its line above.
+-    for d in sorted(assets.iterdir()):
++    for d in () if core else sorted(assets.iterdir()):
+         if d.is_dir() and not any(f.startswith(f"assets/{d.name}/") for f in known):
+             sys.exit(f"gtk_bundle.py: no licence is listed for lean-gtk's assets/{d.name}")
+-    for f in sorted(assets.rglob("*")):
++    for f in () if core else sorted(assets.rglob("*")):
+         if re.search(r"licen[cs]e|copying|notice|ofl", f.name, re.I) and f"assets/{f.relative_to(assets).as_posix()}" not in known:
+@@ -331,3 +333,6 @@
+     for name, what, package, file in LICENCES:
+-        folder = Path(lean) if package is None else HERE if package == HERE else ROOT / ".lake/packages" / package
++        if core and package == "lean-gtk":
++            continue
++        folder = Path(lean) if package is None else HERE if package == HERE else \
++            folders.get(package, ROOT / ".lake/packages" / package)
+         source = folder / file
+@@ -543,2 +548,3 @@
+     p = sub.add_parser("licences"); p.add_argument("--lean", required=True); p.add_argument("out", type=Path)
++    p.add_argument("--core", nargs=2, default=())
+     p = sub.add_parser("readme"); p.add_argument("template"); p.add_argument("out"); p.add_argument("programs", nargs="*")
+@@ -549,3 +555,3 @@
+     if a.what == "licences":
+-        licences(a.lean, a.out)
++        licences(a.lean, a.out, a.core)
+     elif a.what == "readme":
+```
+
+| Where | New line |
+|---|---|
+| `linux/build-release.sh`, after `LICENSE-tk.txt` | `python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$lean" --core "$jpx" "$jbig2" "$dist/licences"` |
+| `macos/build-release.sh`, after `LICENSE-jbig2.txt`, before `codesign` | `/usr/bin/python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$(lean --print-prefix)" --core .lake/jpeg2000 .lake/jbig2 "$app/Contents/Resources/licences"` |
+| `windows/build-release.sh`, after `LICENSE-jbig2.txt` | `python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$w/lean" --core "$w/jpeg2000" "$w/jbig2" "$d/licences"` |
+| `release.yml`, `windows-bundle` and the inspector, after `LICENSE-jbig2.txt` | the same with `--lean "$(lean --print-prefix)" --core .lake/packages/jpeg2000 .lake/packages/jbig2` and the folder there |
+
+These lines were not run in the scripts. The READMEs would name the folder and GMP, as those of the preview do.
+
+The Tk bundles also hold parts of Tcl and Tk 9.0.4 with terms of their own, which `license.terms` does not name:
+
+| Part | Where | Text in the sources |
+|---|---|---|
+| libtommath, in Tcl's library | Linux, Windows | `libtommath/LICENSE` |
+| zlib, in Tcl's DLL or beside it | Windows; on Linux it is the system's | `compat/zlib/LICENSE` |
+| NanoSVG, in Tk's library | Linux, Windows | `generic/nanosvg.h`, lines 1 to 27 |
+| the Public Suffix List, `lib/tcl9.0/cookiejar0.2/public_suffix_list.dat.gz` | Linux; by Tcl's Makefile Windows too | its first lines name the MPL 2.0 |
+
+For the first two: `cp "$tclsrc/libtommath/LICENSE" "$dist/LICENSE-libtommath.txt"`, on Windows also
+`cp "$tclsrc/compat/zlib/LICENSE" "$d/LICENSE-zlib.txt"` (in `stage.sh`); for NanoSVG
+`sed -n 1,27p "$tksrc/generic/nanosvg.h" > "$dist/LICENSE-nanosvg.txt"`. LeanPDF does not use the cookie package: its folder
+could be left out instead.
 
 ## One-time setup
 
