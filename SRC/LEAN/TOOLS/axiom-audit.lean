@@ -147,7 +147,9 @@ def discoverModules : IO (Array Name) := do
 /-- The project modules that import `LeanGtk`, directly or through each other: they exist only in a
 build with `-Kgtk=true` (the `gtk` part of `lakefile.lean`). -/
 def gtkModules : List Name := [
-  `LeanPdf.Shell.Gui.Base, `LeanPdf.Shell.Gui.Canvas, `LeanPdf.Shell.Gui.Canvas.State,
+  `LeanPdf.Shell.Gui.Base, `LeanPdf.Shell.Gui.Canvas, `LeanPdf.Shell.Gui.Canvas.Bars,
+  `LeanPdf.Shell.Gui.Canvas.Draw, `LeanPdf.Shell.Gui.Canvas.Layout,
+  `LeanPdf.Shell.Gui.Canvas.Pictures, `LeanPdf.Shell.Gui.Canvas.State,
   `LeanPdf.Shell.Gui.Chrome, `LeanPdf.Shell.Gui.Chrome.State, `LeanPdf.Shell.Gui.Command,
   `LeanPdf.Shell.Gui.Edit, `LeanPdf.Shell.Gui.Edit.State, `LeanPdf.Shell.Gui.Exec.Work,
   `LeanPdf.Shell.Gui.Files, `LeanPdf.Shell.Gui.Files.State, `LeanPdf.Shell.Gui.Host,

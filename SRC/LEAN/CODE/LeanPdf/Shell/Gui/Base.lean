@@ -73,17 +73,14 @@ structure Options where
 /-- The timer's interval, as in the Tk viewer (`Viewer.pollMs`). -/
 def pollMs : Nat := 15
 
-/-- **The shortest time between two steps of a scroll**, 8 ms: about half a frame at 60 Hz, so that the
-wait and the frame together stay under the 16.7 ms of D30 (9). Without it every notch would draw a frame
+/-- **The pause between two steps of a scroll**, 4 ms, from the end of a frame's painting to the next step
+(`Canvas.paced`): a frame at scale 1 and the pause stay under the 16.7 ms of D30 (9). Without it every notch would draw a frame
 of its own. When the server is slower than the input, lean-gtk finds both blocks of shared memory in
 use and sends whole frames through the socket instead (`Backend/X11/Shm.lean`, `Share.plan`); the
 server's reports that a block is free again wait behind the input that is queued, so it does not
-recover before the input ends, and the picture falls seconds behind (measured in task 30.9). -/
+recover before the input ends, and the picture falls seconds behind (measured in task 30.9). Counted from
+the beginning of the frame, as until task 30.11, the pause vanishes when a frame takes longer than it. -/
 def stepNs : Nat := 4000000
-
-/-- Most pixels of one page image (64 MiB of RGBA). A page that would be larger is shown at a lower
-zoom (`View.capZoom`); tiles for deep zoom belong to task 30.11. -/
-def maxPagePixels : Nat := 1 <<< 24
 
 /-- Device pixels per point at 100 %: 96 pixels per inch, times the scale. -/
 def Options.scaling (o : Options) : Rat := 4 / 3 * o.scale.factor
