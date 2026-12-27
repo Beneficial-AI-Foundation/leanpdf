@@ -104,14 +104,7 @@ def askUri (address : String) (canOpen : Bool) : IO UriAnswer := do
 
 /-! ## Opening a web address (task 28.18; the shared part is `Run/Opener.lean`) -/
 
-export Opener (openerWaitMs runOpener findProgram openWith)
-
-/-- Why Windows did not open an address, from the result of `ShellExecuteW` (above 32: it did). -/
-def windowsReason (code : UInt32) : Option String :=
-  if code > 32 then none
-  else if code == 31 || code == 27 then some "no program is set to open web addresses"
-  else if code == 5 then some "Windows denied access"
-  else some s!"Windows reported error {code}"
+export Opener (openerWaitMs runOpener findProgram openWith windowsReason)
 
 /-- Hands an address to this system's web browser: `ShellExecuteW` on Windows, through the shim, else
 `Opener.systemOpener`. -/
