@@ -70,7 +70,7 @@ def World.carry (w : World) : Cmd → World × Option Msg
     | none => (w, none)
   | .app f =>
     let failed : World × Option Msg := (w, some (.reply (.file (.failed "no\nluck"))))
-    if w.failing && (f matches .file _ | .chooser (.start ..) | .chooser (.list _)) then failed
+    if w.failing && (f matches .file _ | .chooser (.start ..) | .chooser (.list ..)) then failed
     else match w.disk.answer f with
       | some (r, disk) => ({ w with disk }, r.map .reply)
       | none => (w, none)
@@ -288,14 +288,20 @@ def listing : State := after none' [cmd .openFile]
   s.files.chooser.isNone && s.files.job.isNone && c.any fun | .app (.chooser .stop) => true | _ => false
 -- A folder that cannot be read gives nothing either, also where a new name is written.
 #guard
-  let s := after lit [cmd .saveAs, .reply (.chooser (.listed "/tmp" (.error "no")))]
+  let s := after lit [cmd .saveAs, .reply (.chooser (.listed 1 "/tmp" (.error "no")))]
   let (t, c) := update (press .enter) s
   effects c == [] && t.files.chooser.any fun c => c.failed && c.problem == "this folder cannot be shown; open another one"
+-- The list of a chooser that was closed changes nothing in the next one, which waits for its own.
+#guard
+  let s := after listing [press .escape, cmd .openFile]
+  let late := after s [.reply (.chooser (.listed 1 "/tmp/papers" (.ok [("c.pdf", false)])))]
+  let own := after late [.reply (.chooser (.listed 2 "/tmp" (.ok [("a.pdf", false)])))]
+  late.files.chooser.any (fun c => c.reading && c.entries.isEmpty) && own.files.chooser.any fun c => c.known && c.folder == "/tmp"
 -- Without a home folder nothing is listed; Try again begins again.
 #guard
-  let s := after listing [.reply (.chooser (.listed "" (.error "no home")))]
+  let s := after listing [.reply (.chooser (.listed 1 "" (.error "no home")))]
   let (_, c) := update (.files (.chooser .retry)) s
-  (c.any fun | .app (.chooser (.start false none)) => true | _ => false) &&
+  (c.any fun | .app (.chooser (.start 1 false none)) => true | _ => false) &&
     effects (update (.files (.chooser .parent)) s).2 == []
 
 /-! ## Save As -/
@@ -320,7 +326,7 @@ def saveAs : World := marked.play [cmd .saveAs]
     c.s.files.chooser.any (·.name == "b.pdf") && (w.play [answer .yes]).writes == ["write /tmp/b.pdf"]
 -- The name was free when it was chosen, and is not when it is written: nothing is replaced.
 #guard
-  let s := after lit [cmd .saveAs, .reply (.chooser (.listed "/tmp" (.ok []))), .files (.chooser (.edit "new.pdf")), press .enter]
+  let s := after lit [cmd .saveAs, .reply (.chooser (.listed 1 "/tmp" (.ok []))), .files (.chooser (.edit "new.pdf")), press .enter]
   let t (present : Bool) : Target := { isDir := false, present, fileWritable := true, dirWritable := true, realDirWritable := true, real := "", sure := true }
   let s := after s [.reply (.chooser (.granted (.saved "/tmp/new.pdf") ⟨"/tmp/new.pdf", .saveDialog⟩)),
     .reply (.file (.probed [("/tmp/new.pdf", { t false with real := "/tmp/new.pdf" }), ("/tmp/a.pdf", { t true with real := "/tmp/a.pdf" })]))]
@@ -890,14 +896,14 @@ theorem good_chooserStep (hf : e.Part s.files) (hj : e.Job j) (c : Files.Chooser
       e.Good { part := { s.files with chooser := some c.asking }, cmds := [.app f] } := by
     refine good_of (part_same hf rfl rfl) rfl ?_
     cases f <;> first | rfl | cases h
-  have list (p : String) := asking (.chooser (.list p)) rfl
+  have list (p : String) := asking (.chooser (.list c.number p)) rfl
   have typing {r : Step Files.Part} (h : e.Good r) :
       e.Good { r with part := { r.part with focus := 0 }, cmds := r.cmds ++ [.focus (Files.nameFieldId s.files)] } :=
     ⟨by have := h.go; simpa [letsGo] using this, ⟨h.part.job, h.part.writing, h.part.granting, h.part.own⟩,
       by have := h.writes; simpa [writes] using this⟩
   have confirm (d : Files.Chooser) : e.Good (match d.taken with
       | .folder path => { part := { s.files with chooser := some c.asking, focus := 0 }
-                          cmds := [.app (.chooser (.list path))] ++ [.focus (Files.nameFieldId s.files)] }
+                          cmds := [.app (.chooser (.list c.number path))] ++ [.focus (Files.nameFieldId s.files)] }
       | .no why => .same { s.files with chooser := some { d with problem := why } }
       | .file path => Files.grant s.files j (if d.save then .saved path else .opened path)) := by
     split
@@ -994,7 +1000,9 @@ theorem good_chooserDone (hf : e.Part s.files) (r : ChooserReply)
     refine good_withJob hf _ _ fun j hj _ => ?_
     split
     · exact good_same hf
-    · exact good_same (part_same hf rfl rfl)
+    · split
+      · exact good_same hf
+      · exact good_same (part_same hf rfl rfl)
   case granted a g =>
     refine good_withJob hf _ _ fun j hj hs => good_granted s hf (hf.job j hj) a g ?_
     rintro t rfl hp

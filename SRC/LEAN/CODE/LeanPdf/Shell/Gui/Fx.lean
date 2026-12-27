@@ -90,13 +90,13 @@ inductive FileFx where
   | collect
 
 /-- The file chooser, and the answers that give grants. The answer to `start` and `list` comes with
-`FileFx.collect`. -/
+`FileFx.collect`. `number` is that of the chooser on screen (`Files.Chooser.number`); the answer has it too. -/
 inductive ChooserFx where
   /-- A chooser is shown. It starts in the folder `dir` if there is one that can be used, else at home
   (`Save.dialogDir`), and the answer is the list of that folder. -/
-  | start (save : Bool) (dir : Option String)
+  | start (number : Nat) (save : Bool) (dir : Option String)
   /-- List a folder. -/
-  | list (path : String)
+  | list (number : Nat) (path : String)
   /-- The chooser is gone. -/
   | stop
   /-- **The user's answer**, told to the monitor. Sent only where the user's input is handled
@@ -186,8 +186,9 @@ inductive FileReply where
 
 /-- Answers to `ChooserFx`. -/
 inductive ChooserReply where
-  /-- The entries of a folder with a mark for folders, or why it could not be listed. -/
-  | listed (path : String) (r : Except String (List (String × Bool)))
+  /-- The entries of a folder with a mark for folders, or why it could not be listed, for the chooser with this number. The
+  user may have closed it meanwhile and opened another one, which the list does not belong to. -/
+  | listed (number : Nat) (path : String) (r : Except String (List (String × Bool)))
   /-- The grant for an answer. -/
   | granted (a : WindowAnswer) (g : Grant)
   /-- The chooser is gone; nobody waits for this. -/

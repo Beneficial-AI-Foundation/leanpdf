@@ -175,6 +175,8 @@ instance : Coe Opening First := ⟨.file⟩
 
 /-- The chooser. -/
 structure Chooser where
+  /-- Which one it is: `Part.turns` when it opened, which no other chooser has. -/
+  number : Nat := 0
   /-- It chooses the name of a file that is written. -/
   save : Bool
   /-- What it is called. -/

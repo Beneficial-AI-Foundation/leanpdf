@@ -286,7 +286,7 @@ def saving : State := { opened with files := { opened.files with busy := some "s
 -- The bytes of another file: the old document goes at once, with its requests, because the worker
 -- answers for the new one from now on; then the canvas starts again.
 #guard
-  let asked := after opened [.command .openFile, .reply (.chooser (.listed "/tmp" (.ok [("b.pdf", false)]))),
+  let asked := after opened [.command .openFile, .reply (.chooser (.listed 1 "/tmp" (.ok [("b.pdf", false)]))),
     .files (.chooser (.pick 0)), .files (.chooser .confirm),
     .reply (.chooser (.granted (.opened "/tmp/b.pdf") ⟨"/tmp/b.pdf", .openDialog⟩))]
   let (s, cmds) := update (.reply (.file (.read ⟨"/tmp/b.pdf", .openDialog⟩ (.ok .empty)))) asked

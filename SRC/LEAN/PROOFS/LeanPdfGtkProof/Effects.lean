@@ -329,10 +329,13 @@ theorem file_ops (d f) : (Exec.file d f).AllOps (Within asks allow (n + 2)) := b
 theorem folder_ops (w s d) : (Exec.startFolder w s d).AllOps (Within asks allow n) := by
   unfold Exec.startFolder; cases d <;> dsimp only [Option.elim] <;> all_ops
 /-- The operations of `Exec.list` are allowed. -/
-theorem list_ops (p) : (Exec.list p).AllOps (Within asks allow n) := by unfold Exec.list; all_ops
+theorem list_ops (k p) : (Exec.list k p).AllOps (Within asks allow n) := by unfold Exec.list; all_ops
 /-- The operations of `Exec.begin` are allowed. -/
-theorem begin_ops (w s d) : (Exec.begin w s d).AllOps (Within asks allow n) := by
+theorem begin_ops (k w s d) : (Exec.begin k w s d).AllOps (Within asks allow n) := by
   unfold Exec.begin; all_ops [folder_ops, list_ops]
+/-- An operation of the chooser whose error goes to the chooser. -/
+theorem forChooser_ops (k p) {q : App ChooserReply} (h : q.AllOps (Within asks allow n)) :
+    (Exec.forChooser k p q).AllOps (Within asks allow n) := by unfold Exec.forChooser; all_ops
 /-- The operations of `Exec.tell` are allowed. -/
 theorem tell_ops {a} (h : allow a) : (Exec.tell a).AllOps (Within asks allow n) := by
   exact ⟨ops_answer h, fun _ => trivial⟩
@@ -348,7 +351,7 @@ def tells : Fx → Option WindowAnswer
 /-- The operations of `Exec.chooser` are allowed. -/
 theorem chooser_ops (d f) (h : ∀ a, f = .answer a → allow a) : (Exec.chooser d f).AllOps (Within asks allow (n + 1)) := by
   unfold Exec.chooser
-  all_ops [inTurn_ops, begin_ops, list_ops]
+  all_ops [inTurn_ops, forChooser_ops, begin_ops, list_ops]
   exact tell_ops (h _ rfl)
 /-- The operations of `Exec.link` are allowed. -/
 theorem link_ops (d f) (h : ∀ u, f = .openUri u → allow (.link u)) : (Exec.link d f).AllOps (Within asks allow (n + 1)) := by

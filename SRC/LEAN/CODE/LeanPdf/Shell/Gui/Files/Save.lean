@@ -137,9 +137,9 @@ where
 def chooseHere (s : State) (f : Part) (j : Job) (chooser : Chooser := chooserOf s j.purpose) (dir : Option String := none) :
     Step Part :=
   let dir := dir.orElse fun _ => f.grant.map (folderOf ·.path)
-  let f := { f.wait j .choosing with chooser := some chooser, focus := 0, turns := f.turns + 1 }
+  let f := { f.wait j .choosing with chooser := some { chooser with number := f.turns + 1 }, focus := 0, turns := f.turns + 1 }
   { part := f
-    cmds := [.app (.chooser (.start chooser.save dir)), .focus (nameFieldId f)]
+    cmds := [.app (.chooser (.start f.turns chooser.save dir)), .focus (nameFieldId f)]
     -- A field of the bars would go on getting what is typed.
     send := [.chrome (.page .revert)] }
 

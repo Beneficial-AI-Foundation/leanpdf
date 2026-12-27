@@ -282,6 +282,38 @@ def realNameCase : Test Unit := do
   above s!"/{dir}/outer/inner/b.pdf"
   above s!"{dir}/outer/inner/deep/../b.pdf"
 
+/-- **The list of a chooser that was closed comes while another one is open**: the timer, Escape and Ctrl+O in one turn of the
+loop, as after a long frame. The list belongs to neither. -/
+def realLateListCase : Test Unit := do
+  discard <| pale.paper.save "a.pdf"
+  IO.FS.createDirAll ((← read).dir / "papers")
+  copies "a.pdf" "papers/c.pdf"
+  onReal "a.pdf" fun d => do
+    let dir ← folderName
+    d.ctrl 'o'; d.calm
+    let some (x, y) ← d.control? "Folder papers" | stop "no row for the folder"
+    let some (owner, _) := (← d.machine.get).window | stop "no window"
+    let point (action : LeanGtk.PointerAction) := d.send (.native owner (.pointer { action, position := Drive.at' x y }))
+    let press (k : LeanGtk.LogicalKey) (mods : LeanGtk.Modifiers := {}) := do
+      d.send (.native owner (.key { physical := 1, logical := k, down := true, modifiers := mods }))
+      d.send (.native owner (.key { physical := 1, logical := k, down := false, modifiers := mods }))
+    point .move; point (.down 1); point (.up 1)
+    d.settle
+    check "the folder is being read" ((← d.state).files.chooser.any (·.reading))
+    -- The disk answers, but nobody looks yet.
+    while ← d.waiting do IO.sleep 1
+    let next ← need "the timer" (← d.wakeAt)
+    d.send (.clock next)
+    press .escape
+    press (.character 'o') { control := true }
+    d.settle
+    if (← d.state).files.chooser.any (!·.reading) then
+      same "the new chooser does not show the old one's list" (← d.chooser).folder dir
+      d.write "c.pdf"; d.key .enter
+    d.calm
+    same "the folder of the opened file" (← d.chooser).folder dir
+    d.key .escape
+
 /-- The cases of this file. -/
 def realFilesCases : List Case := [
   { name := "gui.save.reopen/disk", needs := .worker, what := "Save and Save As on the real disk; rights 0600 and 0640", run := realSaveCase },
@@ -290,6 +322,7 @@ def realFilesCases : List Case := [
   { name := "gui.save.targets/held", needs := .worker, what := "another program has the file open", run := realHeldCase },
   { name := "gui.chooser.grant/disk", needs := .worker, what := "open, export, import, attachment on the real disk", run := realOpenCase },
   { name := "gui.chooser.grant/large", needs := .worker, what := "a folder with 20 000 files", run := realFolderCase },
-  { name := "gui.chooser.grant/names", needs := .worker, what := "a file named with // or ..: the folder above", run := realNameCase }]
+  { name := "gui.chooser.grant/names", needs := .worker, what := "a file named with // or ..: the folder above", run := realNameCase },
+  { name := "gui.chooser.grant/late", needs := .worker, what := "the list of a closed chooser comes while another is open", run := realLateListCase }]
 
 end LeanPdf.Shell.Gui.Test
