@@ -21,6 +21,8 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 * **New test case**: names are defined in Part 2. "—" means none.
 * Every row that opens, saves, imports or exports a file, or opens a link, also needs 30.7b, which waits for the
   human's yes.
+* **macOS since 30.16a**: the viewer is built as `LeanPdfGtk.app`, and what a cell calls *built on macOS* was run on
+  Linux only, with a stand-in for AppKit (`SRC/NATIVE/macos/gtk/fake.sh`). Nobody has seen it on a Mac. §1.17 lists it.
 * "Mac" keys are those of the Swift app. The Tk keys are those of Linux and Windows.
 
 ## Part 1: features
@@ -163,7 +165,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Menu bar from the command table, entries enabled by rule | in the window | system menu bar | built on Linux; Linux and Windows drawn by lean-gtk, macOS native | 30.13, 30.16 | `gui.menu.commands` |
+| Menu bar from the command table, entries enabled by rule | in the window | system menu bar | built on Linux; drawn in the window on macOS too, below the bar of the system, which has only About, Hide and Quit; native entries are 30.16b | 30.13, 30.16 | `gui.menu.commands` |
 | Shortcut shown beside each entry | yes | yes (⌘O) | Linux and Windows planned; macOS will lack: the keys work, the menu does not show them | 30.13, 30.16, G4h | `gui.keys.table` |
 | An open menu stays open while pages arrive | yes | yes | planned; macOS met since 2026-12-26 | 30.16, G4h | `gui.menu.commands` |
 | Menus by keyboard: Alt+letter, also from a field; F10; arrows, Enter, Escape; the underlined letters in an open menu | yes | system | built on Linux, by our own keys and drawing (30.13, 30.18); the context menu and the `»` menu have no letters, as in Tk; Alt alone does nothing | 30.18 | `gui.keys.table`, `GuiText` |
@@ -257,7 +259,7 @@ December 2026). **What is said of macOS and Windows was read in the source, not 
 | Paste into the page field, the go-to bar, the find bar | yes, at the caret | system (read) | yes, Ctrl+V: over a text that is selected as a whole, else at its end, and the status line says so if the caret is elsewhere, because lean-gtk does not say where it is. Copy and cut in a field are missing | 30.18, N5 | `GuiText` |
 | Input methods in fields and notes | Tk has XIM; not tried, there is none on the test machine | yes (read) | Linux: none. lean-gtk has only IBus, over a second connection that the design (§4.1) does not open. Windows: lean-gtk has it for fields and editors (read). macOS: none until G4f, and no dead keys either, since the key's characters are taken as they come (read) | 30.32, G4f, G7c, N3, **gap 3** | `gui.text.ime` |
 | Screen readers | no labels of ours | labels on some controls (read) | every control has a name and a role, every field a name; icons have none, a button's text is there twice, once as the button and once as a text. macOS and Windows: lean-gtk hands its tree to the system (read). Linux: nothing is handed out, for want of a second connection. Never tried with a screen reader | N3, **gap 2** | `gui.a11y.tree` |
-| Dark mode | no | yes; pages stay white | macOS planned; elsewhere no row | 30.16 | `gui.look.dark` |
+| Dark mode | no | yes; pages stay white | macOS not built: our bars have fixed light colours, and lean-gtk's fields would turn dark beside them, so its appearance service stays off; elsewhere no row | 30.16b | `gui.look.dark` |
 | System look | after PDF.js | Liquid Glass, SF Symbols, native fields | built on Linux, differently: lean-gtk's own look on all three | 30.13, P0 (d) | — |
 | File as argument | `viewer FILE` | yes | built on Linux; a name may start with a dash; a file that cannot be read leaves an empty window that says why | 30.14a | `gui.start.cli` |
 | `--help`, usage error 2, no display 3 | yes | no | built on Linux; differently: without its worker the viewer ends with 1 | 30.14a | `gui.start.cli` |
@@ -317,6 +319,27 @@ With the plan as it stands and none of the open requirements met:
 8. **The pointer's shape** over text and links (G6b).
 9. **Linux: smooth trackpad scrolling** (G5b).
 10. **macOS: shortcuts in the menus** (G4h), Hide and the other system entries (G4g, gap 7), cut and paste of marks (gap 4).
+
+### 1.17 What `LeanPdfGtk.app` has after 30.16a
+
+"Built" is the reading of the sources and the run with the stand-in for AppKit, not a Mac.
+
+| What | State | Stays for |
+|---|---|---|
+| A file named on the command line, its pages, scrolling with the pixels of the trackpad, two pixels a point | built | — |
+| ⌘ in place of Ctrl, the button order of the system | built | — |
+| Copy and paste | built | — |
+| Title of the window | built, as on Linux, at most 1000 characters; no subtitle, no edited dot | 30.16b |
+| First menu of the system: About, Hide, Hide Others, Show All, Quit (⌘Q asks as the red button does) | the shim brings it; About is the system's own panel | 30.16b |
+| Menu bar of the system for our commands | not built, the menus are in the window; lean-gtk's `menu` service over `macService` | 30.16b |
+| Open, save and folder panels | not built; the program says so | 30.16b |
+| Files dropped on the window, files opened from the Finder or the Dock | not built: a drop is refused while it is over the window, and `Info.plist` names no document types | 30.16b |
+| Full screen | not built: our operations have no call for it; the green button is the system's | 30.16b |
+| Dark mode | off, see §1.13 | 30.16b |
+| Input methods and dead keys | not built: a key brings its plain characters | 30.32 |
+| Pinch to zoom | not built: the shim reports it, the program has no use for it yet | 30.16b |
+| Shapes of the pointer | not built: always the arrow | 30.16b |
+| VoiceOver | off: lean-gtk ends the run when a name has a zero character, and an outline of a PDF can have one | 30.16b |
 
 ## Part 2: test cases
 
