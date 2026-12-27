@@ -354,6 +354,13 @@ with an empty environment and `/` as working directory, and can kill it at any t
      aborted, a 2048 MiB worker died on a 124 MB render). The watchdog measures pages
      actually used; its overshoot is what the worker can touch in 10 ms, and a compromised
      worker could stop it — the client's 20 s deadline kill does not depend on the worker.
+     **Task threads on Linux** (30.51): each thread of the Lean runtime maps a stack of 1 GiB
+     read-write, which counts against both limits. The worker therefore starts the threads for
+     its decoders' tasks itself, at most 4 (or one per processor, if fewer), before the mappings
+     are counted, and starts none later. With 4 threads and the ceiling of 2048 MiB `RLIMIT_DATA`
+     is 7174 + 4096 = 11270 MiB (before: 3077 + 4096 = 7173) and `RLIMIT_AS` 7574 + 8192 = 15766 MiB
+     (before: 3222 + 8192 = 11414). What the worker may map after its start is unchanged. Before,
+     the fourth such thread did not fit, and the worker aborted on ordinary JPEG 2000 images.
      **CPU**: `RLIMIT_CPU`, re-armed before every request to the time used so far + the
      per-request seconds + 1; crossing it sends `SIGXCPU`. On Linux the worker is
      non-dumpable for this reason too: with a pipe `core_pattern` (apport, systemd-coredump)

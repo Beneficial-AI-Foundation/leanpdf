@@ -983,7 +983,9 @@ process, and since task 29.9 it opens documents there too: the `worker` executab
   before confinement): Linux a watchdog thread on private resident memory (resident − shared
   from `/proc/self/statm`, read through a descriptor opened before confinement) with a
   `RLIMIT_DATA`/`RLIMIT_AS` backstop relative to the startup mappings — absolute limits fail
-  because Lean's mimalloc commits ~1 GiB arenas eagerly on Linux (12.c1) — and no core dumps
+  because Lean's mimalloc commits ~1 GiB arenas eagerly on Linux (12.c1); the startup mappings
+  include the 1 GiB stacks of the at most 4 threads for the decoders' tasks, all started before the
+  limits are set (30.51) — and no core dumps
   (`RLIMIT_CORE` 0, `PR_SET_DUMPABLE` 0); **macOS 26 rejects `setrlimit(RLIMIT_AS)`
   and `RLIMIT_DATA` with `EINVAL` for every finite value and refuses `memorystatus_control` to
   an unprivileged process**, so a watchdog thread reads the task's `phys_footprint` every
