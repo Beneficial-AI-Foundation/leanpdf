@@ -115,6 +115,8 @@ Its libraries (task 30.24):
 * macOS: each program of LeanPdfGtk.app links only what `MACOS_GTK_LIBS` lists for it, however it is linked
   (weak, lazy, upward, re-exported), so no library in the bundle and none for sound or capture. What the system's
   libraries pass on is read from the text files of the SDK, all the way down, because on a Mac they are not files.
+  AppKit brings CoreServices, and that brings CFNetwork, to every program with a window (`MACOS_PASSED_ON`): that one
+  way passes if the program uses none of the names that CFNetwork exports.
   What AppKit itself *uses* is not our program's doing and is not looked at.
 
 The programs for Windows (tasks 30.17a, 30.24)
@@ -169,6 +171,7 @@ import plistlib
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -1007,8 +1010,72 @@ def tbd_reexports(text: str) -> dict[str, list[str]]:
     return out
 
 
+# Apple's own libraries that pass on a library for the network: every program with AppKit gets this one. It passes only
+# if the program uses nothing of what the second one exports, by the SDK's list and not by our names. There is no such
+# exception for sound and capture.
+MACOS_PASSED_ON = {(f"/System/Library/Frameworks/{a}.framework/Versions/A/{a}", f"/System/Library/Frameworks/{b}.framework/Versions/A/{b}")
+                   for a, b in [("CoreServices", "CFNetwork")]}
+
+
+def tbd_exports(text: str, lib: str) -> set[str]:
+    """The names that `lib` itself exports by an SDK's text file, as they stand in a program."""
+    out: set[str] = set()
+    for doc in re.split(r"^--- *!tapi-tbd.*$", text, flags=re.M)[1:]:
+        name = re.search(r"^install-name: *['\"]?([^'\"\s]+)", doc, re.M)
+        if not name or name[1] != lib:
+            continue
+        for block in re.findall(r"^(?:re)?exports:(.*?)(?=^\S|\Z)", doc, re.M | re.S):
+            for kind, names in re.findall(r"([\w-]+): *\[([^\]]*)\]", block):
+                words = [w.strip("'\"") for w in re.split(r"[\s,]+", names) if w]
+                if kind == "objc-classes":
+                    out |= {f"_OBJC_{c}_$_{w}" for w in words for c in ("CLASS", "METACLASS")}
+                elif kind == "objc-eh-types":
+                    out |= {f"_OBJC_EHTYPE_$_{w}" for w in words}
+                elif kind == "objc-ivars":
+                    out |= {f"_OBJC_IVAR_$_{w}" for w in words}
+                elif kind != "targets":
+                    out |= set(words)
+    return out
+
+
+def macho_undefined(data: bytes) -> set[str]:
+    """The names that a program for 64 bits takes from its libraries, from its symbol table."""
+    out: set[str] = set()
+    if data[:4] != b"\xcf\xfa\xed\xfe":
+        return out
+    pos = 32
+    for _ in range(struct.unpack_from("<I", data, 16)[0]):
+        cmd, size = struct.unpack_from("<II", data, pos)
+        if cmd == 2:  # LC_SYMTAB
+            symoff, count, stroff, _strsize = struct.unpack_from("<4I", data, pos + 8)
+            for i in range(count):
+                strx, kind = struct.unpack_from("<IB", data, symoff + 16 * i)
+                if not kind & 0xE0 and kind & 0x0F == 1:  # external and undefined, no debugging entry
+                    at = stroff + strx
+                    out.add(data[at:data.index(b"\0", at)].decode(errors="replace"))
+        pos += size
+    return out
+
+
 def macos_media(lib: str) -> bool:
     return bool(MACOS_LIBS.search(lib) or MACOS_MEDIA.search(lib))
+
+
+def check_passed_on(rep: Report, label: str, data: bytes, via: str, lib: str, files: list[Path]) -> None:
+    """`MACOS_PASSED_ON`: the program takes no name that `lib` exports. What cannot be read is a failure."""
+    exports: set[str] = set()
+    for f in files:
+        if f.is_file():
+            exports |= tbd_exports(f.read_text(encoding="utf-8", errors="replace"), lib)
+    wanted = macho_undefined(data)
+    if not exports or not wanted:
+        rep.fail(f"{label}: {via} passes on {lib}, and {'its names' if not exports else 'the names in the program'} "
+                 "cannot be read")
+    elif used := sorted(exports & wanted):
+        rep.fail(f"{label}: uses {', '.join(used[:8])} of {lib}, which {via} passes on")
+    else:
+        rep.ok(f"{label}: uses none of the {len(exports)} names of {lib}, which {via} passes on "
+               f"({len(wanted)} names taken from libraries)")
 
 
 def check_macos_gtk(rep: Report, label: str, path: Path, sdk: Path | None, table: bool = False) -> None:
@@ -1053,8 +1120,6 @@ def check_macos_gtk(rep: Report, label: str, path: Path, sdk: Path | None, table
         if lib in reached:
             continue
         reached[lib] = via
-        if via and macos_media(lib):
-            rep.fail(f"{label}: {via} passes on {lib} (sound, capture or network library)")
         if lib not in known:
             tbd = sdk / (lib.removesuffix(".dylib") + ".tbd").lstrip("/")
             if tbd.is_file():
@@ -1064,6 +1129,11 @@ def check_macos_gtk(rep: Report, label: str, path: Path, sdk: Path | None, table
                     known.setdefault(lib, next(iter(found.values())))
         if lib in known:
             todo += [(x, lib) for x in known[lib]]
+            for x in dict.fromkeys(known[lib]):  # each way to it, not only the first
+                if (lib, x) in MACOS_PASSED_ON:
+                    check_passed_on(rep, label, data, lib, x, [sdk / (y + ".tbd").lstrip("/") for y in (x, lib)])
+                elif macos_media(x):
+                    rep.fail(f"{label}: {lib} passes on {x} (sound, capture or network library)")
         elif via:
             unread.append(lib)
         else:
@@ -1559,8 +1629,8 @@ def write_sdk(top: Path, libs: dict[str, list[str]]) -> Path:
         if passes:
             text += "reexported-libraries:\n  - targets: [ x86_64-macos,\n      arm64-macos ]\n    libraries: [ " + \
                 ",\n      ".join(f"'{x}'" for x in passes) + " ]\n"
-        text += f"exports:\n  - targets: [ x86_64-macos, arm64-macos ]\n    symbols: [ _{stem.stem.split('.')[0]}_f, " \
-                "dyld_stub_binder ]\n"
+        text += f"exports:\n  - targets: [ x86_64-macos, arm64-macos ]\n    symbols: [ _{stem.stem.split('.')[0]}_f" \
+                f"{', dyld_stub_binder' if 'libSystem' in name else ''} ]\n"
         # Apple's files hold the private libraries that they pass on.
         text += "".join(f"--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\ninstall-name: '{x}'\n"
                         for x in passes if x not in libs) + "...\n"
@@ -1630,6 +1700,21 @@ def self_test_macho(d: Path, expect) -> bool:
             "/usr/lib/system/libsystem_c.dylib", "/System/Library/Frameworks/CoreMediaIO.framework/Versions/A/CoreMediaIO"))
     case("a text file that gives the library another name is read too", fine, "Quartz passes on",
          "libSystem.B.dylib passes on", sdk=alias)
+    frameworks = "/System/Library/Frameworks/"
+    services, net = (f"{frameworks}{x}.framework/Versions/A/{x}" for x in ("CoreServices", "CFNetwork"))
+    web = {**SELFTEST_SDK, "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit": [services], services: [net], net: []}
+    apple = write_sdk(d / "web", web)
+    case("CFNetwork, which every program with AppKit gets, and nothing of it is used", fine, sdk=apple)
+    # A name of it that no list of ours has; the program finds it by way of AppKit, as Apple's linker does.
+    case("a function of CFNetwork is used", link("LeanPdfGtk", "-framework", "AppKit", "-undefined", "dynamic_lookup",
+         want="CFNetwork_f"), "uses _CFNetwork_f of", sdk=apple)
+    case("CFNetwork by another way", fine, "Quartz passes on", sdk=write_sdk(d / "web2", {**web,
+         "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit": [services, f"{frameworks}Quartz.framework/Versions/A/Quartz"],
+         f"{frameworks}Quartz.framework/Versions/A/Quartz": [net]}))
+    mute = write_sdk(d / "web3", web)
+    for f in (mute / f"{net}.tbd".lstrip("/"), mute / f"{services}.tbd".lstrip("/")):
+        f.write_text(re.sub(r"^exports:\n(?: .*\n)+", "", f.read_text(), flags=re.M))
+    case("the names of CFNetwork cannot be read", fine, "its names cannot be read", sdk=mute)
     case("no SDK", fine, "no macOS SDK found", sdk=None)
     case("an SDK without the library", fine, "text file for /System/Library/Frameworks/AppKit",
          sdk=write_sdk(d / "small", {k: v for k, v in SELFTEST_SDK.items() if "AppKit" not in k}))
