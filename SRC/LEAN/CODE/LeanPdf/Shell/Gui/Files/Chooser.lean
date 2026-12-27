@@ -19,6 +19,17 @@ def child (dir name : String) : String := if dir.endsWith "/" then dir ++ name e
 
 #guard child "/" "a" == "/a" && child "/tmp" "a" == "/tmp/a"
 
+/-- The first name in the key of the chooser's node. -/
+def chooserKey : String := "files chooser"
+
+/-- The path to the chooser's field in the window, for the keyboard; a check in `GuiTests/GuiFiles.lean` finds it
+there. -/
+def nameFieldId (f : Part) : LeanGtk.NodeId :=
+  let path := LeanGtk.IdPath.root.child 0 |>.child 0 (some (LeanGtk.Storable.encode chooserKey))
+    |>.child 0 |>.child 0 (some (LeanGtk.Storable.encode "chooser name"))
+    |>.child 0 (some (LeanGtk.Storable.encode ("chooser name", f.turns)))
+  { path, kind := .textField }
+
 /-- The folder of a path. -/
 def folderOf (path : String) : String := Effect.parentOf path
 
@@ -59,8 +70,22 @@ def Chooser.relist (c : Chooser) : Chooser :=
 /-- The answer of the host: a folder, or why it cannot be listed. -/
 def Chooser.listed (c : Chooser) (folder : String) (r : Except String (List (String × Bool))) : Chooser :=
   match r with
-  | .ok entries => { c with folder, entries, problem := "", shown := true }.relist
-  | .error e => { c with folder, entries := [], problem := s!"this folder cannot be shown: {oneLine e}", shown := true }.relist
+  | .ok entries => { c with folder, entries, problem := "", reading := false, known := true }.relist
+  | .error e => { c with folder, entries := [], problem := s!"this folder cannot be shown: {oneLine e}"
+                         reading := false, known := false }.relist
+
+/-- The last folder could not be read. -/
+def Chooser.failed (c : Chooser) : Bool := !c.reading && !c.known
+
+/-- The host is asked for another folder: what is shown stays until its list is there. -/
+def Chooser.asking (c : Chooser) : Chooser := { c with reading := true, waited := 0 }
+
+/-- After so many looks for the answer (`pollMs`, 15 ms) the chooser says that it waits; before that the words would
+only flicker. -/
+def slow : Nat := 10
+
+/-- What the chooser says while a folder with very many files, or on a slow disk, is read. -/
+def readingText : String := "reading the folder..."
 
 /-- A row is chosen: a file gives its name. -/
 def Chooser.choose (c : Chooser) (row : Nat) : Chooser :=
@@ -119,9 +144,12 @@ def takeName (folder name : String) : Taken :=
 
 /-- **What the user has confirmed**: a folder of the list, a file of the list to be read, or the name of a file to
 be written, with the ending of its type (`Save.withExt`). Writing in the field takes the choice of a row back
-(`Files.update`), so a chosen folder counts before the name. -/
+(`Files.update`), so a chosen folder counts before the name. **Nothing is taken from a folder that was not read**: the
+monitor would not know it. -/
 def Chooser.taken (c : Chooser) : Taken :=
-  match (c.row.bind (c.rows[·]?)).filter (·.2) with
+  if c.reading then .no readingText
+  else if !c.known then .no "this folder cannot be shown; open another one"
+  else match (c.row.bind (c.rows[·]?)).filter (·.2) with
   | some (name, _) => .folder (child c.folder name)
   | none =>
     if (c.name, true) ∈ c.entries then .folder (child c.folder c.name)
@@ -149,6 +177,10 @@ theorem taken_listed (c : Chooser) (path : String) (reads : c.save = false) (h :
     ∃ name, (name, false) ∈ c.entries ∧ path = child c.folder name := by
   unfold Chooser.taken at h
   simp only [reads, Bool.false_eq_true, ite_false] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
   split at h
   · cases h
   · split at h

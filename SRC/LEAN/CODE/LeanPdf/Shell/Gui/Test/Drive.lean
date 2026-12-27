@@ -188,9 +188,10 @@ def until' (d : Drive) (what : String) (ok : State → Bool) (seconds : Nat := 3
     unless waits do idle := idle + 5
   stop s!"did not happen: {what}"
 
-/-- Whether nothing more is to come: no request, no step of a scroll, no tile. -/
+/-- Whether nothing more is to come: no request, no operation on a file, no step of a scroll, no tile. -/
 def quiet (s : State) : Bool :=
-  s.work.pending.isEmpty && !s.canvas.pacing && s.canvas.arrived.isEmpty && s.files.opening.isNone
+  s.work.pending.isEmpty && !s.canvas.pacing && s.canvas.arrived.isEmpty && s.files.opening.isNone && !s.files.waits &&
+    s.overlay.handing == 0
 
 /-- Waits until everything asked for is there, and the frame that shows it is painted. -/
 def calm (d : Drive) (seconds : Nat := 60) : Test Unit := do
@@ -442,13 +443,14 @@ def live (file : System.FilePath) (opts : Options → Options := id) (backend : 
     let s := r.session
     let waiting : IO Bool := do
       for q in ← s.requests.get do if !(← IO.hasFinished q.reply) then return true
-      return false
+      ctx.run s.desk.waiting
     .ok <$> launch (opts r.opts) r.first ctx (fun fx => ctx.run (s.effect fx)) waiting
-      (ctx.run s.worker.shutdown)
+      (ctx.run s.shutdown)
 
 /-- **Runs a case on a file with the real worker**, from the open document to the end. -/
-def onFile (file : System.FilePath) (act : Drive → Test Unit) (opts : Options → Options := id) : Test Unit := do
-  match ← live file opts with
+def onFile (file : System.FilePath) (act : Drive → Test Unit) (opts : Options → Options := id)
+    (backend : Run.Backend := .default) : Test Unit := do
+  match ← live file opts backend with
   | .error code => fault s!"{file} was not opened, exit code {code}"
   | .ok d =>
     try
@@ -492,7 +494,7 @@ private def Script.work (s : Script) : WorkFx → IO (Option Reply)
     return some (.work (done.filterMap fun (n, r, _) => (answer r).map (n, ·)))
   | .setDoc .. => return none
 
-/-- **Runs a case with scripted answers**: no worker, no file. -/
+/-- **Runs a case with scripted answers**: no worker, and no real file: the disk is made up (`Drive.onDisk` gives it more). -/
 def scripted (answer : Worker.Protocol.Request → Option Answer) (act : Drive → Script → Test Unit)
     (opts : Options := {}) (path : String := "/tmp/a.pdf")
     (first : Files.First := .file { grant := ⟨path, .cli⟩, bytes := .empty }) : Test Unit := do
@@ -500,13 +502,16 @@ def scripted (answer : Worker.Protocol.Request → Option Answer) (act : Drive �
     answer := ← IO.mkRef answer, asked := ← IO.mkRef (if first matches .file _ then [(factsSerial, .docFacts, 0)] else []), all := ← IO.mkRef #[.docFacts]
     cancelled := ← IO.mkRef 0 }
   let ctx ← Run.Ctx.new .default { args := [path], toolkit := .leanGtk }
+  let desk ← ctx.run (do Exec.Desk.new {} (← App.mkRef 0) (← App.mkRef []))
   let carry : Fx → IO (Option Reply)
     | .work f => s.work f
-    | .file f => ctx.run (Exec.file f)
-    | .chooser f => ctx.run (Exec.chooser f)
-    | .link f => ctx.run (Exec.link f)
+    | .file f => ctx.run (Exec.file desk f)
+    | .chooser f => ctx.run (Exec.chooser desk f)
+    | .link f => ctx.run (Exec.link desk f)
     | .log f => ctx.run (Exec.log f)
-  let d ← launch opts first ctx carry (return false) (return ())
+  let d ← launch opts first ctx carry (ctx.run desk.waiting) (return ())
+  let folder := Effect.parentOf path
+  d.disk.set (some { files := [(path, .empty)], folders := ["/", folder], home := folder })
   try
     d.elapse 40
     act d s

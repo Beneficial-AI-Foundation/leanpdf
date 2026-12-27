@@ -6,9 +6,9 @@ import LeanPdf.Shell.Gui.Test.Cases.Side
 
 Test-only, never shipped. What the Tk viewer does, seen from outside: `SRC/TOOLS/viewer-smoke.sh` 1j (save and open
 again, edit, encrypted, XFDF), 1r (names and questions), 1v (attachments), 28.15 (dropped files), 29.10 (while a save
-runs). **The files are made up** (`Test/Disk.lean`), since the program's operations on files wait for the decision
-30.7b: these cases show what the window does with the answers, not that a file is written. With the real worker the
-bytes are real; they are checked by opening them again. `gui.start.cli` is in `SRC/TOOLS/gui-smoke.sh`.
+runs). In most cases **the files are made up** (`Test/Disk.lean`): they show what the window does with the answers, not
+that a file is written. With the real worker the bytes are real; they are checked by opening them again. The cases on
+the real disk are in `Test/Cases/RealFiles.lean`. `gui.start.cli` is in `SRC/TOOLS/gui-smoke.sh`.
 -/
 
 namespace LeanPdf.Shell.Gui.Test
@@ -42,7 +42,7 @@ def Drive.asked (d : Drive) : IO Bool := return (← d.state).files.question.isS
 
 /-- The chooser on screen. -/
 def Drive.chooser (d : Drive) : Test Files.Chooser := do
-  need "the chooser" ((← d.state).files.chooser.filter (·.shown))
+  need "the chooser" ((← d.state).files.chooser.filter (!·.reading))
 
 /-- Writes a name into the chooser, in place of the one that is there, and presses Return. -/
 def Drive.nameFile (d : Drive) (name : String) : Test Unit := do
@@ -347,7 +347,7 @@ def dropCase : Test Unit := withMark fun d _ => do
   discard <| d.dropAt ["/tmp/b.pdf"] x y
   check "the question stays" (← d.asked)
   d.press "Cancel"
-  same "nothing was read" ((← d.theDisk).log) []
+  same "nothing was read" ((← d.theDisk).log.filter (·.startsWith "read")) []
   drops ["/tmp/notes.txt", "/tmp/b.pdf"]
   d.press "Don't Save"; d.calm
   d.tells "opened b.pdf; 1 other file ignored"
@@ -378,12 +378,13 @@ def leaveCase : Test Unit := do
     d.tells "No file. Press Ctrl+O or Open... to choose a PDF."
     d.ctrl 'q'
     same "and quit without a question" (← d.ended.get) (some 0)
-  -- As the program is today: every operation is refused, and nothing is lost.
+  -- An operation that fails: nothing is lost, and Return presses nothing behind the question.
   board.onScript fun d _ => do
     d.whole
     discard <| d.light 0 hues "green"
+    d.instead.set fun | .file (.prepare _) => some (.file (.failed "no luck")) | _ => none
     d.ctrl 'q'; d.calm; d.key .tab; d.key .enter; d.calm
-    d.begins "not built yet: saving"
+    d.begins "saving failed: no luck; quitting cancelled"
     check "Return presses nothing behind the question" (← d.state).chrome.popup.isNone
     same "the mark stays" ((← d.ended.get), (← d.marks).length, (← d.state).files.busy) (none, 1, none)
     d.ctrl 'q'; d.calm; d.press "Don't Save"

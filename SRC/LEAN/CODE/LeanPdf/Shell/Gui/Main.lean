@@ -37,12 +37,13 @@ structure Setup where
 /-- The limits of the worker, as in the Tk viewer. -/
 def limits : Limits := {}
 
-/-- **Carries out an effect**: each group by its own file of `Gui/Exec/`. None waits. -/
+/-- **Carries out an effect**: each group by its own file of `Gui/Exec/`. None waits: what takes time runs in a task,
+and its answer is collected later. -/
 def Session.effect (s : Session) : Fx → App (Option Reply)
   | .work f => s.work f
-  | .file f => Exec.file f
-  | .chooser f => Exec.chooser f
-  | .link f => Exec.link f
+  | .file f => Exec.file s.desk f
+  | .chooser f => Exec.chooser s.desk f
+  | .link f => Exec.link s.desk f
   | .log f => Exec.log f
 
 /-- What `--help` prints. -/
@@ -53,7 +54,6 @@ The menus (File, Edit, View, Go, Help) have every command with its key. Alt and 
 opens a menu, Tab goes round the bars, Escape closes what is open.
 LEANPDF_VIEWER_GEOMETRY=WxH: size of the window at the start, 200 to 10000 each (default 1200x960).
 LEANPDF_VIEWER_VIEW=single|continuous|facing|continuous-facing: how files open that do not say so.
-Not built yet: choosing a file in the window, and writing files (tasks 30.7b and 30.14b).
 Exit codes: 0 the window was closed, 1 the document worker is missing, 2 wrong usage, 3 no display."
 
 /-- What the command line asks for. -/
@@ -141,7 +141,8 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
   let worker ← match ← startWorker with
     | .ok w => pure w
     | .error e => App.eprintln s!"viewer-gtk: {e}"; return .error 1
-  let session : Session := { worker, requests := ← App.mkRef [], document := ← App.mkRef 0, preview := ← App.mkRef none }
+  let session : Session := { worker, requests := ← App.mkRef [], document := ← App.mkRef 0, preview := ← App.mkRef none
+                             desk := ← Exec.Desk.new worker.cfg worker.stall worker.stallOn }
   if let .file { bytes, .. } := first then
     session.setDocument (some (firstDocument, bytes))
     discard <| session.submit factsSerial .docFacts 0
@@ -153,7 +154,7 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
     size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := some setup.scale, background := Canvas.background,
     applicationName := "LeanPDF", windowClass := "LeanPDF", sharedMemory := setup.sharedMemory }
   return .ok { session, config, more := Chrome.usable faces, first
-               opts := { scale := setup.scale, size, route := setup.route, mode, subst, takesDrops := false } }
+               opts := { scale := setup.scale, size, route := setup.route, mode, subst } }
 
 /-- What the loop asks of a session. -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=

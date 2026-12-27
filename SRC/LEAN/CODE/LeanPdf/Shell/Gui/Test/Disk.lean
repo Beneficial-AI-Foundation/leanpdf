@@ -4,8 +4,7 @@ import LeanPdf.Shell.Gui.Fx
 # A made-up host for files (task 30.14a)
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. **Test-only, never shipped.** Pure: a few files and
-folders in a value, and what `Exec/Files.lean` will answer to `FileFx` and `ChooserFx` once the operations are
-decided (task 30.7b). The checks of `SRC/LEAN/TEST/GuiTests/GuiFiles.lean` and the cases of
+folders in a value, and what `Exec/Files.lean` answers to `FileFx` and `ChooserFx`, at once instead of later. The checks of `SRC/LEAN/TEST/GuiTests/GuiFiles.lean` and the cases of
 `Cases/Files.lean` play the viewer against it; so they say nothing about a real disk.
 -/
 
@@ -58,23 +57,32 @@ def target (d : Disk) (path : String) : Target :=
   let p := d.real path
   let isDir := d.folders.contains p
   { isDir, present := isDir || (d.files.lookup p).isSome, fileWritable := !d.locked.contains p
-    dirWritable := !d.locked.contains (Effect.parentOf p), real := p }
+    dirWritable := !d.locked.contains (Effect.parentOf path), realDirWritable := !d.locked.contains (Effect.parentOf p), real := p }
+
+/-- Why a write is stopped by what stands there. -/
+def stops (d : Disk) (path : String) : Before → Option String
+  | .asked => none
+  | .nothing => if (d.target path).present then some madeMeanwhileText else none
+  | .opened old => if Save.diskState old (d.content path) == .same then none else some changedMeanwhileText
 
 /-- The answer to an operation on a file. -/
-def file (d : Disk) : FileFx → Reply × Disk
-  | .read g cap => (.file (.read g (match d.content g.path with
+def file (d : Disk) : FileFx → Option Reply × Disk
+  | .collect => (none, d)
+  | .read g cap => (some (.file (.read g (match d.content g.path with
       | some b => if b.size ≤ cap then .ok b else .error "too large"
-      | none => .error "no such file")), { d with log := d.log ++ [s!"read {g.path}"] })
-  | .compare opened g => (.file (.compared g (Save.diskState opened (d.content g.path))), d)
-  | .write g bytes resolve =>
-    let d := { d with log := d.log ++ [s!"write {g.path}"] }
-    if !d.full.isEmpty then (.file (.wrote g (.error d.full)), d)
-    else
-      let d := if resolve then d else { d with links := d.links.filter (·.1 != g.path) }
-      (.file (.wrote g (.ok ())), d.put g.path bytes)
-  | .probe paths => (.file (.probed (paths.map fun p => (p, d.target p))), d)
-  | .prepare encrypted => (.file (.prepared (.ok ("D:20260102030405Z", if encrypted then ⟨.replicate 64 7⟩ else .empty))), d)
-  | .check _ store _ => (.file (.checked (if d.bad.isEmpty then .ok store.marks.length else .error d.bad)), d)
+      | none => .error "no such file"))), { d with log := d.log ++ [s!"read {g.path}"] })
+  | .compare opened g => (some (.file (.compared g (Save.diskState opened (d.content g.path)))), d)
+  | .write g bytes before => match d.stops g.path before with
+    | some why => (some (.file (.wrote g (.error why))), d)
+    | none =>
+      let d := { d with log := d.log ++ [s!"write {g.path}"] }
+      if !d.full.isEmpty then (some (.file (.wrote g (.error d.full))), d)
+      else
+        let d := if before matches .opened _ then d else { d with links := d.links.filter (·.1 != g.path) }
+        (some (.file (.wrote g (.ok ()))), d.put g.path bytes)
+  | .probe paths => (some (.file (.probed (paths.map fun p => (p, d.target p)))), d)
+  | .prepare encrypted => (some (.file (.prepared (.ok ("D:20260102030405Z", if encrypted then ⟨.replicate 64 7⟩ else .empty)))), d)
+  | .check _ store _ => (some (.file (.checked (if d.bad.isEmpty then .ok store.marks.length else .error d.bad))), d)
 
 /-- The folder that is listed, as the chooser hears of it. -/
 def listed (d : Disk) (folder : String) : Reply :=
@@ -88,17 +96,11 @@ def chooser (d : Disk) : ChooserFx → Option Reply × Disk
   | .list path => (some (d.listed path), d)
   | .stop => (none, d)
   | .answer a =>
-    let g : Grant := match a with
-      | .opened p => ⟨p, .openDialog⟩
-      | .saved p => ⟨p, .saveDialog⟩
-      | .dropped p => ⟨p, .drop⟩
-      | .overwrite t => ⟨t.path, .confirmed⟩
-      | .link a => ⟨a, .confirmed⟩
-    (some (.chooser (.granted a g)), { d with log := d.log ++ [s!"grant {g.path}"] })
+    (a.mints.head?.map fun g => .chooser (.granted a g), { d with log := d.log ++ a.mints.map fun g => s!"grant {g.path}" })
 
 /-- **The answer to an effect**, if it is about files. -/
 def answer (d : Disk) : Fx → Option (Option Reply × Disk)
-  | .file f => some ((d.file f).map some id)
+  | .file f => some (d.file f)
   | .chooser f => some (d.chooser f)
   | _ => none
 

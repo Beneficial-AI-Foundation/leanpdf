@@ -15,7 +15,7 @@ nothing.
 namespace LeanPdf.Shell.Gui.Files
 
 open LeanPdf LeanPdf.Core LeanPdf.Shell.App
-open LeanPdf.Shell.Effect (Grant)
+open LeanPdf.Shell.Effect (Grant WindowAnswer)
 
 /-- What a job is for. -/
 inductive Purpose where
@@ -123,6 +123,8 @@ inductive Msg where
   | done (r : FileReply)
   /-- An operation of the chooser is done. -/
   | chooserDone (r : ChooserReply)
+  /-- The timer: is the answer of the host there (`Files.watched`)? -/
+  | tick
 
 /-- What follows an open. -/
 structure AfterOpen where
@@ -177,8 +179,12 @@ structure Chooser where
   name : String := ""
   /-- What is wrong with the folder or the name; empty: nothing. -/
   problem : String := ""
-  /-- A folder was listed, so it is on screen. Before that nothing is drawn. -/
-  shown : Bool := false
+  /-- The host reads a folder: until it is there nothing can be taken, and the chooser says so. -/
+  reading : Bool := true
+  /-- `folder` was read: a file in it can be taken. -/
+  known : Bool := false
+  /-- How often the timer has looked for its list in vain. -/
+  waited : Nat := 0
 
 /-- What a job waits for. -/
 inductive Stage where
@@ -236,6 +242,8 @@ structure Job where
   /-- **Writing into `target` is allowed**: this session wrote it before, the user confirmed it, or the user
   named it and nothing was there. -/
   allowed : Bool := false
+  /-- It is allowed because nothing was there: it is written only if there still is nothing. -/
+  fresh : Bool := false
   /-- The target is the opened file. -/
   into : Bool := false
   /-- What is written. -/
@@ -270,9 +278,19 @@ structure Part where
   focus : Nat := 0
   /-- How often Tab moved it, or a dialog opened. -/
   turns : Nat := 0
+  /-- A timer runs that looks for the host's answer. -/
+  ticking : Bool := false
 
 /-- A question or the chooser is on screen: it gets every key and every press. -/
-def Part.modal (f : Part) : Bool := f.question.isSome || f.chooser.any (·.shown)
+def Part.modal (f : Part) : Bool := f.question.isSome || f.chooser.isSome
+
+/-- The host is to answer at this stage: it reads, writes or looks at the disk. -/
+def Stage.host : Stage → Bool
+  | .looking _ | .reading | .probing | .preparing | .checking | .comparing | .writing => true
+  | .fetching | .choosing | .asking | .granting _ | .building => false
+
+/-- **Something of the host is awaited**: a job's operation, or the list of a folder. -/
+def Part.waits (f : Part) : Bool := f.job.any (·.stage.host) || f.chooser.any (·.reading)
 
 /-- The text of a wish, for the question and the messages, in the words of the Tk viewer. -/
 def Then.text : Then → String

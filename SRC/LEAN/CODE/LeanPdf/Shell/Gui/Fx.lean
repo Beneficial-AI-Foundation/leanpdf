@@ -15,18 +15,18 @@ that build them do not meet:
 | Group | Carried out in | Row |
 |---|---|---|
 | `Fx.work` | `Exec/Work.lean` | 30.9; the preview's session: 30.14 |
-| `Fx.file`, `Fx.chooser` | `Exec/Files.lean` | 30.14 |
-| `Fx.link` | `Exec/Links.lean` | 30.12 |
+| `Fx.file`, `Fx.chooser` | `Exec/Files.lean`; the user's answers: `Exec/Answer.lean` | 30.14, 30.14b |
+| `Fx.link` | `Exec/Links.lean` | 30.12, 30.14b |
 | `Fx.log` | `Exec/Log.lean` | 30.13 |
 
-What is not built yet is answered by `Reply.notBuilt`, or by the `refused` of the group for the files, which must
-end what waits for the answer; the user sees both, and no effect ends in silence.
+What is not built yet is answered by `Reply.notBuilt`; an operation on files that fails ends the job that waits for it
+(`FileReply.failed`). The user sees both, and no effect ends in silence.
 Copying is not here: it is lean-gtk's `Cmd.clipboardWrite`, which needs the user's activation.
 -/
 
 namespace LeanPdf.Shell.Gui
 
-open LeanPdf.Shell.Effect (Grant FileEntry)
+open LeanPdf.Shell.Effect (Grant FileEntry WindowAnswer)
 open LeanPdf.Shell.App
 
 /-- Which document a request to the worker is about. -/
@@ -50,41 +50,44 @@ inductive WorkFx where
   /-- The document that later requests are about: its number and bytes. -/
   | setDoc (source : Source) (doc : Option (Nat × ByteArray))
 
-/-- Operations on files. Every one names a grant or a path that the monitor knows. -/
+/-- **What must stand at the target right before it is written.** The user's answer, and what the disk held then, are
+older than the write. -/
+inductive Before where
+  /-- Whatever is there: the user said that it may be replaced. -/
+  | asked
+  /-- Nothing: the user chose a new name. -/
+  | nothing
+  /-- The opened file as it was opened. A symbolic link to it stays one. -/
+  | opened (bytes : ByteArray)
+
+/-- Why a new file is not written after all. -/
+def madeMeanwhileText : String := "another program has made a file with this name meanwhile; nothing was written"
+
+/-- Why the opened file is not written after all. -/
+def changedMeanwhileText : String := "it changed on disk meanwhile; nothing was written"
+
+/-- Operations on files. Every one names a grant or a path that the monitor knows. **The answer comes with
+`collect`**, which the program sends from a timer while it waits for one. -/
 inductive FileFx where
   /-- Read a file, at most `cap` bytes. -/
   | read (g : Grant) (cap : Nat)
   /-- Compare the file on disk with the bytes that were opened (`Save.diskStateApp`). -/
   | compare (opened : ByteArray) (g : Grant)
-  /-- Write a file in one step (`Save.writeAtomicApp`); `resolve`: a symbolic link stays one. -/
-  | write (g : Grant) (bytes : ByteArray) (resolve : Bool)
+  /-- Write a file in one step (`Save.writeAtomicApp`), if what stands there is what `before` says. -/
+  | write (g : Grant) (bytes : ByteArray) (before : Before)
   /-- Ask what stands at these paths (`Save.targetProblem` judges the answer). -/
   | probe (paths : List String)
-  /-- What a new file needs from the system: the date (`Save.pdfDate`; no operation of `Shell/Effect.lean`
-  gives it without Tk yet), and random bytes for an encrypted document (`Save.seedApp`). -/
+  /-- What a new file needs from the system: the date (`Save.pdfDate`; empty, as no operation of
+  `Shell/Effect.lean` gives it without Tk), and random bytes for an encrypted document (`Save.seedApp`). -/
   | prepare (encrypted : Bool)
   /-- The strict check of a save in a fresh worker (`Worker.ClientApp.strictCheckFresh`): the file may be
   written only if it passes. -/
   | check (bytes : ByteArray) (store : Worker.Protocol.StoreFacts) (plan : Worker.Protocol.PlanFacts)
+  /-- Bring the answer to the last operation on files or of the chooser, if it is there. -/
+  | collect
 
-/-- What the user answered in a dialog that the viewer drew in its own window. **Only the type**: the
-operation that turns it into a grant waits for the human's decision (task 30.7b); the text is that of
-Appendix B of the design note, which then replaces this one. -/
-inductive WindowAnswer where
-  /-- The file confirmed in the open chooser. -/
-  | opened (path : String)
-  /-- The file confirmed in the save chooser. -/
-  | saved (path : String)
-  /-- A file dropped on the window. -/
-  | dropped (path : String)
-  /-- Writing into this file is confirmed. -/
-  | overwrite (target : Grant)
-  /-- Opening this web address is confirmed. -/
-  | link (address : String)
-  deriving DecidableEq, Repr
-
-/-- The file chooser and the answers that give grants. **Only the type** (task 30.7b), as
-`WindowAnswer`. -/
+/-- The file chooser, and the answers that give grants. The answer to `start` and `list` comes with
+`FileFx.collect`. -/
 inductive ChooserFx where
   /-- A chooser is shown. It starts in the folder `dir` if there is one that can be used, else at home
   (`Save.dialogDir`), and the answer is the list of that folder. -/
@@ -93,7 +96,8 @@ inductive ChooserFx where
   | list (path : String)
   /-- The chooser is gone. -/
   | stop
-  /-- The user's answer. -/
+  /-- **The user's answer**, told to the monitor. Sent only where the user's input is handled
+  (`Exec/Answer.lean`). -/
   | answer (a : WindowAnswer)
 
 /-- An address for one line of the window: whole up to 120 characters, else its first 119 and `…`, as
@@ -105,6 +109,8 @@ def statusUri (u : String) : String :=
 inductive LinkFx where
   /-- Hand an address to the web browser. Only after the user confirmed it (`Overlay.Part.asked`). -/
   | openUri (address : String)
+  /-- Bring what became of an address, if it is known. -/
+  | collect
 
 /-- The monitor's log. -/
 inductive LogFx where
@@ -149,6 +155,8 @@ structure Target where
   fileWritable : Bool
   /-- Its folder can be written. -/
   dirWritable : Bool
+  /-- The folder of `real` can be written: the opened file is written there, and a link to it stays one. -/
+  realDirWritable : Bool
   /-- The path without symbolic links: two names of one file have the same. -/
   real : String
   deriving DecidableEq, Repr
@@ -167,22 +175,24 @@ inductive FileReply where
   | prepared (r : Except String (String × ByteArray))
   /-- The number of marks read back from the checked file, or why it must not be written. -/
   | checked (r : Except String Nat)
-  /-- The operation is missing; task `row` builds it. Whatever waits for it ends. -/
-  | refused (row : String)
+  /-- The operation failed as a whole. Whatever waits for it ends. -/
+  | failed (why : String)
 
-/-- Answers to `ChooserFx`. Only the type, as there. -/
+/-- Answers to `ChooserFx`. -/
 inductive ChooserReply where
   /-- The entries of a folder with a mark for folders, or why it could not be listed. -/
   | listed (path : String) (r : Except String (List (String × Bool)))
   /-- The grant for an answer. -/
   | granted (a : WindowAnswer) (g : Grant)
-  /-- The operation is missing; task `row` builds it. Whatever waits for it ends. -/
-  | refused (row : String)
+  /-- The chooser is gone; nobody waits for this. -/
+  | stopped
 
 /-- **The answer to an effect.** -/
 inductive Reply where
   /-- The finished requests with their numbers. -/
   | work (answers : List (Nat × Answer))
+  /-- A worker was found dead and replaced; why it stopped. The answers come with the next `WorkFx.collect`. -/
+  | stopped (why : String)
   /-- About a file. -/
   | file (r : FileReply)
   /-- About the chooser. -/
@@ -210,7 +220,7 @@ def Fx.name : Fx → String
   | .file (.probe _) => "looking at files"
   | .file (.prepare _) => "the date for a new file"
   | .file (.check ..) => "the check of a new file"
-  | .chooser (.answer (.dropped p)) => s!"opening the dropped file {p}"
+  | .file .collect | .link .collect => "collecting answers"
   | .chooser _ => "the file chooser"
   | .link (.openUri a) => s!"opening {statusUri a}"
   | .log .filesTouched => "the list of files touched"

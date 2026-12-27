@@ -59,8 +59,9 @@ def update (m : Msg) (s : State) : Step Part :=
     | none => .same o
     | some u => .same { o with asked := none, answered := some (some u) }
   | .linkScroll lines => .same (scrolled o lines)
-  | .linkDone address (.ok ()) => .say o s!"opened in the browser: {statusUri address}"
-  | .linkDone address (.error e) => .say o s!"cannot open the address: {e} ({statusUri address})"
+  | .linkTick => { part := o, cmds := if o.handing == 0 then [] else [.app (.link .collect), linkWatch] }
+  | .linkDone address (.ok ()) => .say { o with handing := o.handing - 1 } s!"opened in the browser: {statusUri address}"
+  | .linkDone address (.error e) => .say { o with handing := o.handing - 1 } s!"cannot open the address: {e} ({statusUri address})"
   | .dismiss .find => .same { o.unsought with findOpen := false }
   | .dismiss _ => .same o
 
@@ -71,7 +72,7 @@ def notice (n : Notice) (s : State) : Step Part :=
   match n with
   | .opened _ | .closed =>
     .same { findOpen := o.findOpen && !s.pages.isEmpty, findText := o.findText, searches := o.searches
-            following := o.following, texts := Array.replicate s.pages.size none
+            following := o.following, handing := o.handing, texts := Array.replicate s.pages.size none
             links := Array.replicate s.pages.size none }
   | .layers => settle s <| resume s { o with
       texts := Array.replicate s.pages.size none, counts := #[], hit := none, sel := none, bands := []

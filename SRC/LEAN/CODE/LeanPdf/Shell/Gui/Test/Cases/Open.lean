@@ -259,6 +259,7 @@ def restartCase : Test Unit := do
     d.showsPage 29
     let (_, m) ← d.worker
     check s!"another worker: {n}, then {m}" (n < m)
+    check s!"it is said: {← d.status}" ((← d.status).startsWith "the previous document worker stopped: ")
     -- One that stands still is stopped at the deadline, and the page says so; until then the window is
     -- alive. The next picture comes from a new worker.
     let (pid, _) ← d.worker

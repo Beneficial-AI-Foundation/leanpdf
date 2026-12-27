@@ -15,21 +15,26 @@ Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8; the hooks of `Gui/Mod
 
 **This area owns the document.** Every change of `Part.doc` sends `Notice.opened` or `Notice.closed`.
 
-**The program is ready, the operations are not.** Until the human has decided (task 30.7b) `Exec/Files.lean`
-refuses every `FileFx` and `ChooserFx`. A refusal ends the job: the user is told, no chooser opens, and the
-document and its marks stay as they are. Don't Save and Cancel need no operation and work.
+**The host answers later** (`Exec/Files.lean`): while something of it is awaited a timer looks for it (`watched`). An
+operation that fails ends the job: the user is told, and the document and its marks stay as they are.
 -/
 
 namespace LeanPdf.Shell.Gui.Files
 
 open LeanPdf LeanPdf.Core LeanPdf.Shell.App
-open LeanPdf.Shell.Effect (Grant)
+open LeanPdf.Shell.Effect (Grant WindowAnswer)
 
 /-- Only a job at a stage that waits for this goes on; an answer that nothing waits for changes nothing. -/
 def withJob (f : Part) (waits : Stage → Bool) (go : Job → Step Part) : Step Part :=
   match f.job with
   | some j => if waits j.stage then go j else .same f
   | none => .same f
+
+/-- **Looks for the host's answer**: starts the timer if something is awaited and none runs. -/
+def watched (r : Step Part) : Step Part :=
+  if r.part.waits && !r.part.ticking then
+    { r with part := { r.part with ticking := true }, cmds := r.cmds ++ [.after (pollMs * 1000000) (.files .tick)] }
+  else r
 
 /-- **The user's answer to a question.** -/
 def answered (s : State) (c : Choice) : Step Part :=
@@ -58,11 +63,17 @@ def answered (s : State) (c : Choice) : Step Part :=
         nothing was written (Save As… writes a new file)"
   | _, _ => .same f
 
+/-- While a folder is read a name can be written, and the chooser closed; the rest waits for the new list. -/
+def ChooserAct.anytime : ChooserAct → Bool
+  | .edit _ | .cancel => true
+  | _ => false
+
 /-- **What the user does in the chooser.** -/
 def chooserStep (s : State) (j : Job) (c : Chooser) (a : ChooserAct) : Step Part :=
   let f := s.files
   let put (c : Chooser) : Step Part := .same { f with chooser := some c }
-  let list (path : String) : Step Part := { part := f, cmds := [.app (.chooser (.list path))] }
+  let list (path : String) : Step Part := { part := { f with chooser := some c.asking }, cmds := [.app (.chooser (.list path))] }
+  if c.reading && !a.anytime then put { c with waited := max slow c.waited } else
   -- The field keeps the keyboard, whatever is clicked.
   let typing (r : Step Part) : Step Part :=
     { r with part := { r.part with focus := 0 }, cmds := r.cmds ++ [.focus (nameFieldId f)] }
@@ -80,25 +91,24 @@ def chooserStep (s : State) (j : Job) (c : Chooser) (a : ChooserAct) : Step Part
       else typing (put (c.choose row))
   | .move by' => put (c.move by')
   | .scroll by' => put (c.scroll by')
-  | .parent => typing (list (folderOf c.folder))
+  | .parent => if c.folder.isEmpty then .same f else typing (list (folderOf c.folder))
   | .all => put ({ c with all := !c.all, problem := "" }.relist)
-  | .retry => typing (list c.folder)
+  | .retry =>
+    if c.folder.isEmpty then typing { part := { f with chooser := some c.asking }, cmds := [.app (.chooser (.start c.save none))] }
+    else typing (list c.folder)
   | .confirm => confirm c
   | .cancel => cancelled f
 
 /-- The grant for the user's answer is there. -/
 def granted (s : State) (j : Job) (a : WindowAnswer) (g : Grant) : Step Part :=
   let f := s.files
-  let read (cap : Nat) : Step Part :=
-    -- Nobody makes a mark now that the document would take with it.
-    { part := f.wait { j with target := some g, allowed := false } .reading (some s!"reading {g.path}")
-      cmds := [.app (.file (.read g cap))] }
   match a with
-  | .opened _ | .dropped _ => read (if j.purpose == .importXfdf then ({} : Xfdf.Limits).maxBytes else ({} : Limits).maxInputBytes)
-  | .saved _ => probe f { j with target := some g, allowed := false }
+  | .opened _ => readFile f j g
+  | .saved _ => probe f { j with target := some g, allowed := false, fresh := false }
   | .overwrite t =>
-    if t.path = g.path then proceed s f { j with target := some g, allowed := true } else cannot f j "it was not confirmed"
-  | .link _ => .same f
+    if t.path = g.path then proceed s f { j with target := some g, allowed := true, fresh := false } else cannot f j "it was not confirmed"
+  -- A drop is told when it comes; nothing waits for its grant.
+  | .dropped _ | .link _ => .same f
 
 /-- An answer about a file. -/
 def fileDone (s : State) (r : FileReply) : Step Part :=
@@ -131,20 +141,9 @@ def fileDone (s : State) (r : FileReply) : Step Part :=
   | .wrote _ r => withJob f (· == .writing) fun j => match r with
     | .ok () => wrote s f j
     | .error e => cannot f j (Save.oneLine e)
-  | .refused row => refusedStep s row
-where
-  /-- **The operation is missing**: the job ends, and what the user has stays. -/
-  refusedStep (s : State) (row : String) : Step Part :=
-    let f := s.files
-    match f.job with
+  | .failed why => match f.job with
+    | some j => if f.waits then fail f s!"{j.purpose.text} failed: {Save.oneLine why}" else .same f
     | none => .same f
-    | some j => match j.stage with
-      -- What the names say of a dropped file needs no operation.
-      | .looking paths =>
-        if (candidates paths).isEmpty then dropped f paths [] else fail f (notBuiltText "opening a dropped file" row)
-      | _ =>
-        let more := if j.purpose == .openDocument && f.doc.isNone then "; name the file on the command line" else ""
-        fail f (notBuiltText j.purpose.text row ++ more)
 
 /-- An answer about the chooser. -/
 def chooserDone (s : State) (r : ChooserReply) : Step Part :=
@@ -152,16 +151,17 @@ def chooserDone (s : State) (r : ChooserReply) : Step Part :=
   match r with
   | .listed folder r => withJob f (· == .choosing) fun _ => match f.chooser with
     | none => .same f
-    | some c =>
-      if c.shown then .same { f with chooser := some (c.listed folder r) }
-      else
-        let f := { f with chooser := some (c.listed folder r), focus := 0, turns := f.turns + 1 }
-        { part := f, cmds := [.focus (nameFieldId f)], send := [.chrome (.page .revert)] }
+    | some c => .same { f with chooser := some (c.listed folder r) }
   | .granted a g => withJob f (· == .granting a) fun j => granted s j a g
-  | .refused row => fileDone s (.refused row)
+  | .stopped => .same f
 
-/-- A message of the area. -/
-def update (m : Msg) (s : State) : Step Part :=
+/-- The timer: asks for the answer that is awaited. -/
+def tick (f : Part) : Step Part :=
+  { part := { f with ticking := false, chooser := f.chooser.map fun c => { c with waited := c.waited + 1 } }
+    cmds := if f.waits then [.app (.file .collect)] else [] }
+
+/-- What a message of the area does. -/
+def step (m : Msg) (s : State) : Step Part :=
   let f := s.files
   match m with
   | .openDocument => goOn s .openDocument
@@ -180,6 +180,10 @@ def update (m : Msg) (s : State) : Step Part :=
     | _, _ => .same f
   | .done r => fileDone s r
   | .chooserDone r => chooserDone s r
+  | .tick => tick f
+
+/-- A message of the area. -/
+def update (m : Msg) (s : State) : Step Part := watched (step m s)
 
 /-- News: with other layers the requests of the generation before are void, so an attachment is asked for again. -/
 def notice (n : Notice) (s : State) : Step Part :=
@@ -208,8 +212,8 @@ def opened (f : Part) (serial : Nat) (a : Answer) : Step Part :=
         { part := { r.part with failed := true }
           send := r.send ++ [.chrome (.status s!"{o.grant.path} could not be opened: {text}")] }
 
-/-- An answer: the facts of a document, the bytes of an attachment, the update of a save. -/
-def answer (w : Want) (a : Answer) (s : State) : Step Part :=
+/-- What an answer of the worker does: the facts of a document, the bytes of an attachment, the update of a save. -/
+def replied (w : Want) (a : Answer) (s : State) : Step Part :=
   let f := s.files
   match w with
   | .facts serial => opened f serial a
@@ -223,6 +227,9 @@ def answer (w : Want) (a : Answer) (s : State) : Step Part :=
     | some b => built f j b req a
     | none => .same f.rest
   | _ => .same f
+
+/-- An answer of the worker. -/
+def answer (w : Want) (a : Answer) (s : State) : Step Part := watched (replied w a s)
 
 /-- The keys of a question: Tab and the arrows go round the buttons, Return and Space press the one with the
 ring, Escape is Cancel. -/
@@ -258,13 +265,17 @@ def chooserKeys (s : State) (j : Job) (c : Chooser) (k : LeanGtk.KeyEvent) : Ste
     { part := f, cmds := if f.focus == 0 then [.focus (nameFieldId f)] else [] }
   | _ => .same f
 
+/-- What a key does in a question or in the chooser. -/
+def pressed (k : LeanGtk.KeyEvent) (s : State) : Option (Step Part) :=
+  match s.files.question, s.files.job, s.files.chooser with
+  | some q, _, _ => some (questionKey s q k)
+  | none, some j, some c => some (chooserKeys s j c k)
+  | _, _, _ => none
+
 /-- **The keys of a question or of the chooser**: asked first, before every other area, and while one is open no
 other area gets a key. -/
 def key (k : LeanGtk.KeyEvent) (_ : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) :=
-  match s.files.question, s.files.job, s.files.chooser with
-  | some q, _, _ => some (questionKey s q k)
-  | none, some j, some c => if c.shown then some (chooserKeys s j c k) else none
-  | _, _, _ => none
+  (pressed k s).map watched
 
 /-- What the area listens to. -/
 def subscriptions (_ : State) : List (LeanGtk.Sub Gui.Msg) := []
@@ -273,7 +284,7 @@ def subscriptions (_ : State) : List (LeanGtk.Sub Gui.Msg) := []
 def dialog (s : State) : Option (LeanGtk.View Gui.Msg) :=
   match s.files.question, s.files.chooser with
   | some q, _ => some (questionView s q)
-  | none, some c => if c.shown then some (chooserView s c) else none
+  | none, some c => some (chooserView s c)
   | none, none => none
 
 end LeanPdf.Shell.Gui.Files

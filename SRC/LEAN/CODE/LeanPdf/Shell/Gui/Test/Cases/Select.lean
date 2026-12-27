@@ -434,9 +434,16 @@ def addressCase : Test Unit := do
     d.clickIn 0 (boxIn plain "without") 2
     same "text can be selected again" (← d.chosen) "without"
     d.clear
-    -- Opening waits for the human's decision (task 30.7b).
-    click 0; d.press "Open in Browser"; d.elapse 100
-    same "it says that this is not built" (← d.status) (notBuiltText (Fx.link (.openUri web)).name "30.7b")
+    -- The yes sends this address once; what became of it is said. (A browser of the test: `gui.link.open`.)
+    for (r, said) in [(.ok (), "opened in the browser: "), (.error "no browser", "cannot open the address: no browser (")] do
+      d.instead.set fun
+        | .link (.openUri u) => some (.link (if u == web then u else "another address") r)
+        | _ => none
+      click 0; d.press "Open in Browser"; d.elapse 100
+      d.begins said
+      check s!"the address: {← d.status}" (((← d.status).splitOn web).length == 2)
+      same "nothing is waited for" (← d.state).overlay.handing 0
+    d.instead.set fun _ => none
     -- Addresses that cannot be opened.
     for (u, i) in bad.zipIdx do
       click (i + 3)

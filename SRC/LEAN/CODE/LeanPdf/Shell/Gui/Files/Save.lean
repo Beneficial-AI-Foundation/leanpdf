@@ -21,12 +21,16 @@ words, are those of the Tk viewer (`Viewer.save`, `overwriteInto`, `saveAsOnce`,
 **Two promises**, proved in `SRC/LEAN/TEST/GuiTests/GuiFiles.lean`. Marks that are not saved are given up only
 after the answer Don't Save (`Choice.no`, kept in `Job.discard`). `FileFx.write` is sent only by `write`, which
 looks at `Job.allowed`.
+
+**The user's answers go to the monitor from two places**: `grant`, called only where a button or a key of a question or
+of the chooser is handled (`Files.answered`, `Files.chooserStep`), and `drop`, where the dropped files arrive
+(`Exec/Answer.lean`).
 -/
 
 namespace LeanPdf.Shell.Gui.Files
 
 open LeanPdf LeanPdf.Core LeanPdf.Shell.App
-open LeanPdf.Shell.Effect (Grant)
+open LeanPdf.Shell.Effect (Grant WindowAnswer)
 
 /-! ### Names and words -/
 
@@ -76,7 +80,7 @@ def telling (r : Step Part) (text : String) : Step Part := { r with send := r.se
 def Part.rest (f : Part) : Part := { f with job := none, question := none, chooser := none, busy := none }
 
 /-- What the host is told when a chooser goes without a choice. -/
-def closing (f : Part) : List Cmd := if f.chooser.any (·.shown) then [.app (.chooser .stop)] else []
+def closing (f : Part) : List Cmd := if f.chooser.isSome then [.app (.chooser .stop)] else []
 
 /-- **The job ends without having done it.** What it was to be followed by does not happen either. -/
 def fail (f : Part) (text : String) : Step Part :=
@@ -97,7 +101,7 @@ def Part.wait (f : Part) (j : Job) (stage : Stage) (busy : Option String := none
 
 /-- Forgets the document and the one that is being opened. -/
 def leave (f : Part) : Step Part :=
-  { part := { serial := f.serial, own := f.own, turns := f.turns }
+  { part := { serial := f.serial, own := f.own, turns := f.turns, ticking := f.ticking }
     send := [.work (.drop (.facts f.serial)), .notice .closed] }
 
 /-- Hands a document to the worker and asks for its facts. The open document goes first: from now on the
@@ -125,16 +129,27 @@ def chooserOf (s : State) (p : Purpose) : Chooser :=
   | .attachment row =>
     { save := true, title := "Save attachment as", ext := "", name := ((s.side.files[row]?).map (·.fileName)).getD "" }
 
-/-- Asks for a file. The chooser is on screen when the host has listed the first folder. -/
+/-- Asks for a file. The chooser is on screen at once, so that it gets what is typed; its list comes from the host. -/
 def choose (s : State) (f : Part) (j : Job) (chooser : Chooser := chooserOf s j.purpose) (dir : Option String := none) :
     Step Part :=
   let dir := dir.orElse fun _ => f.grant.map (folderOf ·.path)
-  { part := { f.wait j .choosing with chooser := some chooser }
-    cmds := [.app (.chooser (.start chooser.save dir))] }
+  let f := { f.wait j .choosing with chooser := some chooser, focus := 0, turns := f.turns + 1 }
+  { part := f
+    cmds := [.app (.chooser (.start chooser.save dir)), .focus (nameFieldId f)]
+    -- A field of the bars would go on getting what is typed.
+    send := [.chrome (.page .revert)] }
 
-/-- Hands the user's answer to the host, which gives the grant for it. -/
+/-- **Hands the user's answer to the host**, which gives the grant for it. Called only where the input of the user is
+handled that confirms it. -/
 def grant (f : Part) (j : Job) (a : WindowAnswer) : Step Part :=
   { part := f.wait j (.granting a) f.busy, cmds := [.app (.chooser (.answer a))] }
+
+/-- Reads the file of a grant. -/
+def readFile (f : Part) (j : Job) (g : Grant) : Step Part :=
+  let cap := if j.purpose == .importXfdf then ({} : Xfdf.Limits).maxBytes else ({} : Limits).maxInputBytes
+  -- Nobody makes a mark now that the document would take with it.
+  { part := f.wait { j with target := some g, allowed := false } .reading (some s!"reading {g.path}")
+    cmds := [.app (.file (.read g cap))] }
 
 /-! ### Questions -/
 
@@ -153,7 +168,8 @@ def go (s : State) (f : Part) (discard : Bool) : Then → Step Part
       { r with send := r.send ++ [.work (.document .document none), .chrome (.status (noFileText s))] }
   | .quit => { part := f.rest, cmds := [.quit] }
   | .openDocument => choose s f { purpose := .openDocument, stage := .choosing, discard }
-  | .dropped path ignored => grant f { purpose := .dropped path ignored, stage := .choosing, discard } (.dropped path)
+  -- The drop itself gave the grant (`drop`).
+  | .dropped path ignored => readFile f { purpose := .dropped path ignored, stage := .reading, discard } ⟨path, .drop⟩
 
 /-- **What lets the document go**: asks first if marks are not saved. Another dialog that is open goes. -/
 def goOn (s : State) (next : Then) : Step Part :=
@@ -214,7 +230,10 @@ def write (s : State) (f : Part) (j : Job) : Step Part :=
   if j.built.any (·.store != .ofStore s.edit.marks) then cannot f j marksChangedText
   else match j.allowed, j.target with
     | true, some g =>
-      { part := f.wait j .writing (some j.saving), cmds := [.app (.file (.write g j.bytes j.into))] }
+      let before : Before := match j.into, f.doc with
+        | true, some o => .opened o.bytes
+        | _, _ => if j.fresh then .nothing else .asked
+      { part := f.wait j .writing (some j.saving), cmds := [.app (.file (.write g j.bytes before))] }
     | _, _ => cannot f j "it was not confirmed"
 
 /-- The target may be written: what comes next. -/
@@ -245,26 +264,27 @@ def probed (s : State) (f : Part) (j : Job) (found : List (String × Target)) : 
     let same := (f.grant.bind (found.lookup ·.path)).any (·.real == t.real)
     match j.purpose with
     | .save =>
-      match if t.present then Save.writeProblem j.name t.fileWritable t.dirWritable else none with
+      match if t.present then Save.writeProblem j.name t.fileWritable t.realDirWritable else none with
       | some why => fail f s!"cannot save: {why}"
       | none => compare f j
     | .saveAs =>
-      match Save.targetProblem j.name t.isDir t.present t.fileWritable t.dirWritable false with
+      -- The opened file is written where it lies, also through a link.
+      match Save.targetProblem j.name t.isDir t.present t.fileWritable (if same then t.realDirWritable else t.dirWritable) false with
       | some why => fail f s!"cannot save: {why}"
       | none =>
         if same then
           match f.owned g with
           | some own => proceed s f { j with target := some own, allowed := true, into := true }
           | none => ask f { j with into := true } (.overwrite g true)
-        else if t.present then ask f j (.replace g) else proceed s f { j with allowed := true }
+        else if t.present then ask f j (.replace g) else proceed s f { j with allowed := true, fresh := true }
     | .attachment _ =>
       match Attach.targetProblem j.name t.isDir t.present t.fileWritable t.dirWritable same with
       | some why => fail f s!"cannot save attachment: {why}"
-      | none => if t.present then ask f j (.replace g) else proceed s f { j with allowed := true }
+      | none => if t.present then ask f j (.replace g) else proceed s f { j with allowed := true, fresh := true }
     | _ =>
       match Save.targetProblem j.name t.isDir t.present t.fileWritable t.dirWritable same with
       | some why => fail f s!"cannot export: {why}"
-      | none => if t.present then ask f j (.replace g) else proceed s f { j with allowed := true }
+      | none => if t.present then ask f j (.replace g) else proceed s f { j with allowed := true, fresh := true }
 
 /-- The date and the random bytes are there. -/
 def prepared (s : State) (f : Part) (j : Job) (date : String) (seed : ByteArray) : Step Part :=
@@ -378,14 +398,18 @@ def dropped (f : Part) (paths : List String) (found : List (String × Target)) :
   | .refuse why => .say f.rest why
   | .take p ignored => { part := f.rest, send := [.edit .storeOpen, .files (.goOn (.dropped p ignored))] }
 
-/-- Files are dropped: the names come first; then the host is asked what they are. -/
+/-- **Files are dropped.** This is the user's answer: the files that may open are told to the monitor now, not when one
+opens, which can be after a question, a save and an open. Then the host is asked what they are. The monitor takes only
+whole paths, and lean-gtk gives no others. -/
 def drop (f : Part) (paths : List String) : Step Part :=
   if f.modal || f.job.isSome then .say f Drop.busyText
-  else match paths with
+  else match paths.filter (·.startsWith "/") with
     | [] => .say f Drop.nothingText
-    | first :: _ =>
+    | first :: rest =>
+      let paths := first :: rest
       let ask := (first :: candidates paths).eraseDups
       { part := f.wait { purpose := .openDocument, stage := .looking paths } (.looking paths)
-        cmds := [.app (.file (.probe (ask ++ f.grant.toList.map (·.path))))] }
+        cmds := ask.map (fun p => .app (.chooser (.answer (.dropped p)))) ++
+          [.app (.file (.probe (ask ++ f.grant.toList.map (·.path))))] }
 
 end LeanPdf.Shell.Gui.Files
