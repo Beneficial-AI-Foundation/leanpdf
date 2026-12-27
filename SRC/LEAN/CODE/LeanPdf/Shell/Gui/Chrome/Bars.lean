@@ -34,6 +34,11 @@ def backdrop (s : State) (bands : List Band) (b : Box) : LeanGtk.View Gui.Msg :=
       | (.sep, r) => some (filled (px ⟨r.x + 4, r.y + 6, 1, 20⟩) Look.sep)
       | _ => none
 
+/-- The line under the character `i` of a text that begins at `x` in the row `r`. -/
+def underlineOf (r : Box) (x : Int) (title : String) (i : Nat) : Option Box := do
+  let c ← title.toList[i]?
+  return ⟨x + Look.width (title.take i).toString, r.y + r.h / 2 + 7, Look.width (toString c), 1⟩
+
 /-- The headings of the menus. A tap opens the menu; while one is open the pointer opens the next. -/
 def menubarView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
   for (i, m, r) in headings s do
@@ -41,6 +46,9 @@ def menubarView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
       ((face.fill (s.chrome.popup == some (.menu i))).toList.map fun c =>
         DisplayList.roundedRect d (.ofRat (4 * k)) (.solid c))
     label s b r m.label Look.text .center
+  if underlines s (.menu 0) then
+    picture b b fun px _ => (headings s).filterMap fun (_, m, r) =>
+      (underlineOf r (r.x + (r.w - Look.width m.label) / 2) m.label m.underline).map fun q => filled (px q) Look.text
 
 /-- What a tool or command of the tool bar sends. -/
 def buttonTap (s : State) (t : Toolbar.Button) : Option Gui.Msg :=
@@ -159,6 +167,9 @@ def menuView (s : State) (p : Popup) : Option (LeanGtk.View Gui.Msg) := do
         let colour := if r.live then Look.text else inkOff
         if r.checked then iconAt s all { q with w := 32 } "check" colour
         label s all { q with x := q.x + 31, w := q.w - 31 } r.title colour
+        if underlines s p then
+          if let some u := r.underline.bind (underlineOf q (q.x + 31) r.title) then
+            picture all u fun px _ => [filled (px u) colour]
         if !r.keys.isEmpty then
           label s all { q with w := q.w - 16 } r.keys (if r.live then dim else inkOff) .trailing
   let shown : LeanGtk.View Gui.Msg := if h ≤ b.h then content else LeanGtk.ScrollView content

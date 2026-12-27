@@ -301,7 +301,7 @@ def answer (w : Want) (a : Answer) (s : State) : Step Part :=
   | _ => .same c
 
 /-- The keys of an open menu: up and down choose a row, left and right go to the next menu of the bar,
-Enter acts, Escape closes. -/
+Enter acts, an underlined letter chooses its row, Escape closes. -/
 def menuKey (s : State) (p : Popup) (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) :
     Step Part :=
   let c := s.chrome
@@ -322,6 +322,12 @@ def menuKey (s : State) (p : Popup) (k : LeanGtk.KeyEvent) (act : Option LeanGtk
   | .right => turn 1
   | .enter | .space => match c.row with
     | some i => choose s i
+    | none => .same c
+  | .character ch =>
+    match if underlines s p then rs.findIdx? (·.letter == some ch.toLower) else none with
+    -- Not at once: after the key lean-gtk gives its letter to the field that has the focus then, and the row
+    -- may open one.
+    | some i => { part := { c with row := some i, act }, cmds := [.after 1000000 (.chrome (.choose i))] }
     | none => .same c
   | _ => .same c
 
