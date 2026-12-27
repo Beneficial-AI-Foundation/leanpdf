@@ -380,7 +380,30 @@ def follow (y : Int) : State := answered someLinks 9 (clicks seven 1 (at' seven 
       let t := after s [press k]
       t.overlay.asked == none && t.overlay.answered == none && t.canvas.top == s.canvas.top &&
         t.chrome.status == "external link not followed: https://example.org/a?b=c"
-#guard (after (follow 460) [press .space, press .pageDown]).canvas.top == seven.canvas.top
+#guard (after (follow 460) [press (.character 'r'), press .pageDown]).canvas.top == seven.canvas.top
+-- Tab and Shift+Tab go round the buttons and nowhere else, and give each lean-gtk's own focus; the question opens on
+-- Cancel. An address that cannot be opened has two buttons.
+#guard
+  let tabs (s : State) (n : Nat) (m : LeanGtk.Modifiers := {}) : List String := (List.range n).map fun i =>
+    let t := after s (List.replicate i (press .tab m))
+    (t.overlay.asked.map t.overlay.askedButton).getD ""
+  tabs (follow 460) 4 == ["link cancel", "link open", "link copy", "link cancel"] &&
+    tabs (follow 460) 4 { shift := true } == ["link cancel", "link copy", "link open", "link cancel"] &&
+    tabs (follow 360) 3 == ["link cancel", "link copy", "link cancel"]
+/-- The buttons that a message gives the keyboard. -/
+def focusOf (m : Msg) (s : State) : List LeanGtk.NodeId :=
+  (update m s).2.filterMap fun | .focus id => some id | _ => none
+#guard
+  let s := follow 460
+  let (t, _) := update (press .tab) s
+  focusOf (press .tab) s == [t.overlay.linkButtonId "link open"] && t.overlay.linkButtonId "link open" != s.overlay.linkButtonId "link open"
+-- A key itself never opens the address: if the button has lost the focus, Return and Space give it back.
+#guard
+  let s := after (follow 460) [press .tab]
+  [LeanGtk.LogicalKey.enter, .space].all fun k =>
+    effects (update (press k) s).2 == [] && (after s [press k]).overlay.asked.isSome &&
+      focusOf (press k) s == [s.overlay.linkButtonId "link open"]
+#guard (after (follow 460) [press .space]).chrome.status == "external link not followed: https://example.org/a?b=c"
 -- Copy takes the address with the activation of the release that follows the tap.
 #guard
   let s := after (follow 460) [.overlay .linkCopy]

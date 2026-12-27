@@ -24,8 +24,14 @@ theorem o_settle (s) {r} (h : Ok r) : Ok (Overlay.settle s r) := by unfold Overl
 /-- `Overlay.andThen`: what follows states no answer. -/
 theorem o_andThen {r f} (h : Ok r) (hf : ∀ p, Ok (f p)) : Ok (Overlay.andThen r f) := by
   unfold Overlay.andThen; step_ok [hf]
+/-- `Part.linkFocus` only moves the focus. -/
+theorem o_linkFocus (o : Part) : Cmds o.linkFocus := by
+  intro c hc
+  unfold Part.linkFocus at hc
+  obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hc)
+  exact trivial
 /-- `Overlay.ask`: what follows states no answer. -/
-theorem o_ask (o a) : Ok (Overlay.ask o a) := by unfold Overlay.ask; step_ok
+theorem o_ask (o a) : Ok (Overlay.ask o a) := by unfold Overlay.ask; step_ok [o_linkFocus]
 /-- `Overlay.clicked`: what follows states no answer. -/
 theorem o_clicked (s o) : Ok (Overlay.clicked s o) := by unfold Overlay.clicked; step_ok [o_ask]
 /-- `copyAddress`: what follows states no answer. -/
@@ -38,7 +44,7 @@ theorem o_no (o) : Ok (Overlay.answered o false) := by
   · exact ok_say _ _
 /-- `Overlay.questionKey`: what follows states no answer. -/
 theorem o_questionKey (o u k a) : Ok (Overlay.questionKey o u k a) := by
-  unfold Overlay.questionKey; step_ok [o_no, o_copyAddress]
+  unfold Overlay.questionKey; step_ok [o_no, o_copyAddress, o_linkFocus]
 /-- `resolve`: what follows states no answer. -/
 theorem o_resolve (s o) : Ok (resolve s o) := by unfold resolve; step_ok
 /-- `Overlay.follow`: what follows states no answer. -/
@@ -82,10 +88,13 @@ theorem o_finished (o u a) : Ok (finished o u a) := by unfold finished; step_ok 
 /-- If `Overlay.key` takes a step, what follows states no answer. -/
 theorem o_key (k a s) : OkO (Overlay.key k a s) := by
   unfold Overlay.key; step_ok [o_questionKey, o_finished, o_settle, o_seekNext]
+/-- If `released` takes a step, what follows states no answer. -/
+theorem o_released (s o p) : OkO (released s o p) := by
+  unfold released; step_ok [o_settle, o_andThen, o_release, o_clicked]
 /-- If `Overlay.pointer` takes a step, what follows states no answer. -/
 theorem o_pointer (p a s) : OkO (Overlay.pointer p a s) := by
   unfold Overlay.pointer
-  step_ok [o_finished, o_settle, o_press, o_move, o_andThen, o_release, o_clicked]
+  step_ok [o_finished, o_settle, o_press, o_move, o_linkFocus, o_released]
 /-- Every message to the overlay but the yes to a link. -/
 theorem o_update (m s) (h : quiet (.overlay m) = true) : Ok (Overlay.update m s) := by
   unfold Overlay.update

@@ -203,6 +203,10 @@ structure Part where
   asked : Option String := none
   /-- The first line of the address that is shown, if it is long. -/
   askedTop : Nat := 0
+  /-- The button of the question that has the keyboard: steps of Tab from Cancel. -/
+  askedFocus : Nat := 0
+  /-- How often a question opened or Tab moved the keyboard in it. -/
+  askedTurns : Nat := 0
   /-- The question has just been answered by an event that is still to come as a key or a release of the
   button, which does nothing else. If the answer was to copy, the address: only that event brings the
   activation that the clipboard needs. -/

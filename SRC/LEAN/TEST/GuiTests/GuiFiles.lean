@@ -449,6 +449,22 @@ def focusFinds : IO Unit := do
 
 #eval focusFinds
 
+/-- The same for the buttons of the question about an address, each when it has the keyboard. -/
+def linkFocusFinds : IO Unit := do
+  let fonts := some (← LeanGtk.Preview.loadFonts)
+  for n in [0, 1, 2] do
+    let s := after (follow 460) (List.replicate n (press .tab))
+    let s := { s with opts := { s.opts with fonts, bars := true } }
+    let some u := s.overlay.asked | throw (.userError "no question")
+    match LeanGtk.Snapshot.keyed .default none s.view with
+    | .error _ => throw (.userError "no view")
+    | .ok tree =>
+      unless (GuiChrome.idsOf tree).contains (s.overlay.linkButtonId (s.overlay.askedButton u)) do
+        throw (.userError s!"{s.overlay.askedButton u}: not at its path")
+      unless (LeanGtk.Keyed.diagnostics tree).isEmpty do throw (.userError "keys")
+
+#eval linkFocusFinds
+
 /-! ## Quitting while a file is read -/
 
 /-- A file is read, and it may never end. -/

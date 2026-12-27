@@ -649,6 +649,11 @@ PY
   click $((x0 + 60)) "$my"; settle 0.8; click 634 529; settle 1.5; picture failed
   expect "asked twice" "$(grep -c . "$dir/asked.txt")" 2
   [ "$(py differ "$dir/opened.xwd" "$dir/failed.xwd" 0 860 1200 900)" -gt 20 ] || fail "the failure is not told"
+  # With the keyboard: Tab goes from Cancel to Open in Browser, and Space or Return presses it.
+  click $((x0 + 60)) "$my"; settle 0.8; keys Tab; settle 0.2; picture tab; keys space; settle 1.5
+  expect "yes by Space" "$(grep -c . "$dir/asked.txt")" 3
+  click $((x0 + 60)) "$my"; settle 0.8; keys Tab Return; settle 1.5
+  expect "yes by Return" "$(grep -c . "$dir/asked.txt")" 4
   quit; export PATH="$old"
 }
 

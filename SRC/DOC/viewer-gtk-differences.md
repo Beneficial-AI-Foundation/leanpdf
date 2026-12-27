@@ -117,7 +117,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
 | Click on an internal link jumps | yes | yes | yes | 30.12 | `gui.nav.jump` |
-| External link: exact address shown; Open in Browser, Copy Address, Cancel (default) | Tk dialog | system sheet | yes, differently: a panel in our window. Linux: Open in Browser runs `xdg-open` as the Tk viewer does, once for each yes. Tab leaves the panel for the bars behind it, so Open in Browser needs the pointer | 30.12, 30.14b, G1b | `gui.link.confirm` |
+| External link: exact address shown; Open in Browser, Copy Address, Cancel (default) | Tk dialog | system sheet | yes, differently: a panel in our window. Linux: Open in Browser runs `xdg-open` as the Tk viewer does, once for each yes. The keyboard is on Cancel; Tab and Shift+Tab go round the buttons, Return and Space press the one with the ring. In Tk Return is Cancel wherever the keyboard is | 30.12, 30.14b, 30.42, G1b | `gui.link.confirm` |
 | An address that macOS would rewrite is not opened | not applicable | yes | planned, differently: opened through `/usr/bin/open`; whether that rewrites it was not checked | 30.16 | `gui.link.confirm` |
 | Target of a link in the status line under the pointer | yes | no; the cursor only | not yet: moves without a button do not arrive. A small view over each link would hear them, but would take the presses from the canvas | N2 | `gui.nav.jump` |
 | Go to page, `Cmd.gotoPage` | Ctrl+G; a bar | ⌥⌘G; the page field | built on Linux | 30.13, N5 | `gui.nav.jump` |
