@@ -44,7 +44,7 @@ status=0
 expect() {
   local name="$1" mod="$2" want="$3" needle="$4" got=0
   out="$(lean --run SRC/LEAN/TOOLS/axiom-audit.lean --prefix AxiomAuditFixture \
-    --module "AxiomAuditFixture.$mod" 2>&1)" || got=$?
+    "${flag:---module}" "AxiomAuditFixture.$mod" 2>&1)" || got=$?
   local ok=1
   [ "$got" = "$want" ] || ok=0
   printf '%s\n' "$out" | grep -qF -- "$needle" || ok=0
@@ -57,6 +57,11 @@ expect() {
   fi
 }
 
+flag=--root
+expect "clean program passes"          Clean        0 "TALLY "
+expect "program with sorry fails"      Sorry        1 "sorryAx"
+expect "missing program fails"         NoSuch       2 "import failed"
+flag=--module
 expect "clean fixture passes"           Clean        0 "axiom-audit: OK"
 expect "planted axiom fails"            PlantedAxiom 1 "VIOLATION theorem AxiomAuditFixture.PlantedAxiom.uses_planted"
 expect "sorry fails"                    Sorry        1 "VIOLATION theorem AxiomAuditFixture.Sorry.unproved"
