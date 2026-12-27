@@ -5,7 +5,7 @@ import LeanPdf.Shell.App.Links
 # The canvas: its part of the state and its messages (tasks 30.10b, 30.11)
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure data; `Gui/Canvas.lean` has the hooks.
-Only row 30.11 edits this file. All lengths are device pixels.
+Only row 30.11 edits this file. All lengths are device pixels unless they are said to be logical.
 -/
 
 namespace LeanPdf.Shell.Gui.Canvas
@@ -34,7 +34,8 @@ inductive Go where
   | jump (target : Links.Jump)
   deriving DecidableEq, Repr
 
-/-- A change of the zoom. `at?` is the point that keeps its place, logical pixels of the window. -/
+/-- A change of the zoom. `at?` is the point that keeps its place, logical pixels of the canvas; without
+it, the middle. -/
 inductive Zoom where
   /-- One step larger. -/
   | larger (at? : Option LeanGtk.Point := none)
@@ -49,8 +50,17 @@ inductive Msg where
   | go (g : Go)
   /-- The wheel moved by these logical pixels. -/
   | wheel (delta : LeanGtk.Point)
-  /-- Scroll by device pixels (keys, scrollbars). -/
+  /-- Scroll by device pixels. -/
   | scroll (dx dy : Int)
+  /-- The primary button was pressed on the canvas here, or the pointer moved here while it is held:
+  logical pixels of the canvas. The first one after a `released` is the press. -/
+  | point (p : LeanGtk.Point)
+  /-- Which keys are held: the one that makes the wheel zoom, and Shift. -/
+  | holding (zoom shift : Bool)
+  /-- `View.wheelGapMs` have gone by (`Part.resting`). -/
+  | rested
+  /-- The window lost the keyboard focus: the release of a key or button may never come. -/
+  | blurred
   /-- The next step of a scroll may be drawn (`Part.pacing`). -/
   | step
   /-- Change the zoom. -/
@@ -66,10 +76,38 @@ inductive Msg where
   /-- A mouse button was released (`Part.clicks`). Sent by the dispatcher. -/
   | released
 
+/-- The image of a whole page and the zoom it was drawn at. At another zoom it is shown scaled until the
+right one comes. -/
+structure Picture where
+  /-- The pixels. -/
+  image : LeanGtk.Image
+  /-- Pixels per point; 0 if the page has changed since (another layer, a preview, a save). -/
+  zoom : Rat
+
+/-- An axis of the canvas. -/
+inductive Axis where
+  /-- From left to right. -/
+  | x
+  /-- From top to bottom. -/
+  | y
+  deriving DecidableEq, Repr
+
+/-- What the primary button holds since it was pressed on the canvas. -/
+inductive Held where
+  /-- The thumb of a scrollbar, this far from its start. -/
+  | thumb (axis : Axis) (grip : LeanGtk.Len)
+  /-- The pages, or the trough of a scrollbar: moving scrolls nothing. -/
+  | other
+  deriving DecidableEq, Repr
+
 /-- **The canvas's part of the state.** -/
 structure Part where
   /-- Size of the canvas. -/
   view : Nat × Nat
+  /-- The part of it that shows pages, at the top left: the rest belongs to the scrollbars. -/
+  port : Nat × Nat := view
+  /-- Thickness of a scrollbar. -/
+  strip : Nat := 0
   /-- The chosen zoom. -/
   choice : Toolbar.ZoomChoice := .auto
   /-- The user's rotation, added to each page's own. -/
@@ -80,8 +118,13 @@ structure Part where
   spread : View.SpreadMode := .none
   /-- Spreads run from right to left. -/
   rtl : Bool := false
+  /-- Page by page: the page that is shown. Otherwise the page the last layout took its zoom from. -/
+  shown : Nat := 0
   /-- The zoom of every page, pixels per point. -/
   zooms : Array Rat := #[]
+  /-- The zoom at which the image of the whole page is asked for: `zooms`, or less for a page that is
+  shown in tiles (`Part.tiled`). -/
+  whole : Array Rat := #[]
   /-- Where the pages lie in the scroll region. -/
   places : Array View.Place := #[]
   /-- Size of the scroll region. -/
@@ -100,14 +143,27 @@ structure Part where
   owed : Int × Int := (0, 0)
   /-- Wheel movement below a pixel and pushes past a page's edge (page by page). -/
   wheel : View.Wheels := {}
-  /-- The page images at the current zoom. -/
-  images : Array (Option LeanGtk.Image) := #[]
+  /-- A timer runs that forgets `wheel` after a pause (`Msg.rested`): the program has no clock. -/
+  resting : Bool := false
+  /-- The wheel has moved since that timer was started. -/
+  wheeled : Bool := false
+  /-- What the primary button holds. -/
+  held : Option Held := none
+  /-- The key is held that makes the wheel zoom: the logical size of the canvas, which is then covered
+  with cells that know where they are (`Canvas.cells`). -/
+  aiming : Option LeanGtk.Size := none
+  /-- Shift is held: the wheel scrolls sideways. -/
+  shift : Bool := false
+  /-- The page images, at the present rotation. -/
+  images : Array (Option Picture) := #[]
   /-- Pages that could not be rendered at this zoom; they are not asked for again. -/
   failed : List Nat := []
   /-- Pages whose image is not complete, because the renderer spent its allowance. -/
   unfinished : List Nat := []
-  /-- The tiles of pages too large for one image. -/
+  /-- The tiles of pages too large for one image, at the present zoom; `none`: it could not be drawn. -/
   tiles : List (View.Key × View.Tile × Option LeanGtk.Image) := []
+  /-- The tiles of the zoom before, shown scaled until the page is sharp again (`Part.sharp`). -/
+  before : List (View.Key × View.Tile × LeanGtk.Image) := []
   /-- Where Back and Forward go. -/
   history : Links.History := {}
   /-- Releases of a mouse button so far: the key of the canvas's node. lean-gtk gives the keyboard focus
