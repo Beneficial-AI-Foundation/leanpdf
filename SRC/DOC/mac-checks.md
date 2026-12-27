@@ -14,7 +14,7 @@ There are two programs:
 | Part | Subject | Ready |
 |---|---|---|
 | A | The app that exists today | **yes** |
-| B | The new viewer shows a file | no: waits for ledger row 30.16a |
+| B | The new viewer shows a file | no: built (30.16a), waits for its first green run of the CI job `macos-gtk` |
 | C | The new viewer with files, menus, input methods, trackpad | no: waits for 30.16b and 30.30–30.35 |
 | D | Speed and the finished bundles | no: waits for 30.21–30.23 |
 
@@ -63,21 +63,36 @@ SRC/TOOLS/macos-smoke.sh --no-build
 
 ## Part B: the new viewer shows a file (30.16a)
 
-Commands: added when the part is ready.
+```sh
+lake -R -Kgtk=true build LeanPdfGtk LeanPdfGtkMac macosGtkLib worker
+lake build macosGtkApp      # SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app
+SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app/Contents/MacOS/LeanPdfGtk FILE.pdf; echo $?
+open -n SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app --args /full/path/FILE.pdf
+lake -R build               # afterwards: the ordinary build again
+```
+
+Known and no defect here: opening and saving from the window, drops, the native menu bar, full screen by our command, pointer shapes, pinch, input
+methods, dark mode and VoiceOver are not built yet (Part C). The menus are inside the window.
 
 | ID | Check | Expected | Who |
 |---|---|---|---|
-| B1 | Start with a PDF on the command line, from the bundle and from the build folder | the page shows; the title names the file; exit code 0 after closing | Agent, Screen |
+| B1 | Start with a PDF on the command line, by the program inside the bundle and by `open` | the page shows; the title names the file; exit code 0 after closing | Agent, Screen |
 | B2 | Scroll with a mouse wheel and with the trackpad, slowly, fast, and diagonally at 300 % | smooth; the axes move together; the page follows the fingers | Person |
 | B3 | Zoom by keys, buttons and menu | the same place stays in view; the text becomes sharp | Screen |
 | B4 | Move the window between two displays of different scale | sharp on both; the same size on the desk; the same place in view | Person |
-| B5 | Pointer over text, a link, a mark, the paper, the sidebar's divider, and with Draw and Add text | I-beam, hand, hand, arrow, double arrow, crosshair, I-beam | Screen |
 | B6 | Select text, ⌘C, paste into TextEdit; then copy in LeanPDF, quit it and paste | the same text; what happens after quitting is written down | Screen |
 | B7 | Highlight, note, text and drawing, each with undo and redo | as in the app that exists today | Screen |
-| B8 | Change between light and dark mode while it runs | bars and panels follow; the text can be read | Screen |
+| B8 | Change between light and dark mode while it runs | everything stays light and can be read | Screen |
 | B9 | Outline titles and notes in Chinese, Japanese, Korean, Arabic, Hebrew and Devanagari | letters, no empty boxes; the reading order is right. Which font was used is written down | Screen |
 | B10 | Leave a document open for a minute and look at Activity Monitor | about 0 % of the processor; the memory is written down | Agent |
 | B11 | Both apps installed, both open the same file | neither disturbs the other | Screen |
+| B12 | `SRC/NATIVE/macos/gtk/native.sh links` | exit code 0 | Agent |
+| B13 | `SRC/NATIVE/macos/gtk/native.sh smoke FILE` (it overwrites the clipboard) | `smoke: passed`, 0 refused by the monitor; `build/native/smoke/window.png` shows the page | Agent |
+| B14 | `native.sh app FILE`, then `native.sh open FILE` | exit code 0 each; the pictures show the page; whether wheel events from outside arrived is written down | Agent, Screen |
+| B15 | ⌘Q, the red button and Quit in the first menu, each with and without an unsaved mark | the question comes when there is one; Cancel keeps the window; no crash report | Screen |
+| B16 | Start on the smallest built-in display | the whole window can be reached; its size is written down | Screen |
+| B17 | The green button, ⌘M, ⌘H, and back | the picture is whole each time | Screen |
+| B18 | Drop a PDF on the window; Open from our menu | the drop is refused, Open says that it is not built; the program goes on | Screen |
 
 ## Part C: files, menus, input, trackpad (30.16b, 30.30–30.35)
 
@@ -101,6 +116,8 @@ Commands: added when the part is ready. `LeanPdfGtk.app` has to be in `/Applicat
 | C14 | Pinch over a page, slowly and fast, to both limits | zoom about the fingers, between 25 % and 800 % | Person |
 | C15 | Click an `https` link | the viewer asks first; the browser opens only after the yes | Screen |
 | C16 | VoiceOver on: the menus, the toolbar, the page | the names are read; what is missing is written down | Person |
+| C17 | Pointer over text, a link, a mark, the paper, the sidebar's divider, and with Draw and Add text | I-beam, hand, hand, arrow, double arrow, crosshair, I-beam | Screen |
+| C18 | Change between light and dark mode while it runs | bars and panels follow, if 30.16b has built that; the text can be read | Screen |
 
 ## Part D: speed and bundles (30.21–30.23)
 
