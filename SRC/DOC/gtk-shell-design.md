@@ -657,7 +657,7 @@ the value returned by any operation, `filesTouched` included, is arbitrary: the 
 for it. The Tk panel has the same limit. Closing it means changing `Step` in `Shell/Effect.lean`, on
 which every reachability theorem rests; not proposed here.
 
-## 10. Changes to existing statements (needs the human's yes)
+## 10. Changes to existing statements (the human's yes: 2026-12-27)
 
 D30 (4)(e): 30.7 waits for this answer. All proposed texts are elaborated and proved.
 
