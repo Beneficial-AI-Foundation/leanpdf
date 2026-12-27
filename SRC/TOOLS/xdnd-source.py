@@ -2,13 +2,15 @@
 """A drag source for the viewer smoke test (task 28.15): the source side of the XDND protocol,
 through libX11 with ctypes (standard library only). Linux/X11.
 
-  python3 -I SRC/TOOLS/xdnd-source.py CASE [URI-LIST-FILE]
+  python3 -I SRC/TOOLS/xdnd-source.py CASE [URI-LIST-FILE [TIME]]
 
 Finds the one window with the property XdndAware on $DISPLAY and drags over it. CASE:
   text    only text/plain is offered: prints the answer to XdndPosition, then leaves
   uris    text/uri-list among three types: drops the list of URI-LIST-FILE
   types   the same with five types, named by the property XdndTypeList
   gone    enters and drops, and closes its display at once (the target must survive that)
+TIME is the time stamp of the drag, default 0. Toolkits send the time of the pointer event; lean-gtk
+takes no drag with 0 (task 30.14a).
 Prints `status N` (the accept bit of XdndStatus), `finished N` (the accept bit of XdndFinished) and
 `asked TYPE` (what the target converted the selection to). Exit 1 when an answer does not come
 within 10 s, 2 when no target is found.
@@ -78,6 +80,7 @@ XA_ATOM = 4
 def main() -> int:
     case = sys.argv[1]
     data = open(sys.argv[2], "rb").read() if len(sys.argv) > 2 else b""
+    time = int(sys.argv[3]) if len(sys.argv) > 3 else 0
     d = OpenDisplay(None)
     if not d:
         print("no display")
@@ -154,9 +157,9 @@ def main() -> int:
         send("XdndEnter", v5 | 1, ts[0], ts[1], ts[2])
     else:
         send("XdndEnter", v5, plain, uris, 0)
-    send("XdndPosition", 0, (100 << 16) | 100, 0, copy)
+    send("XdndPosition", 0, (100 << 16) | 100, time, copy)
     if case == "gone":
-        send("XdndDrop", 0, 0)
+        send("XdndDrop", 0, time)
         CloseDisplay(d)
         print("gone")
         return 0
@@ -165,7 +168,7 @@ def main() -> int:
     if case == "text":
         send("XdndLeave", 0)
         return 0
-    send("XdndDrop", 0, 0)
+    send("XdndDrop", 0, time)
     print(f"finished {wait('XdndFinished').l[1] & 1}")
     return 0
 
