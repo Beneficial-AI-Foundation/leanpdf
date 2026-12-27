@@ -58,7 +58,7 @@ Choose the build for your operating system and CPU.
 * In inspector-only downloads, open the extracted `LeanPDF-inspect-<version>-<target>`
   folder and run `inspect` (on Windows, `inspect.exe`).
 
-**The preview with the lean-gtk window** (`LeanPDF-gtk-…`; not in a release yet)
+**The preview with the lean-gtk window** (`LeanPDF-gtk-…`; from the next release on)
 
 A second viewer beside LeanPDF, with the same core and worker and another window. LeanPDF is the one
 for work. Both can be installed, and no preview opens PDF files by itself. What differs is in
@@ -223,8 +223,8 @@ for each target (`linux-x86_64`, `linux-aarch64`, `macos-arm64` on `macos-15` an
 `windows-x86_64`; there is no Intel macOS inspector — task 18.12). The job `windows-bundle`
 builds `LeanPDF-windows-x86_64.zip` (viewer, confined worker, inspector, bundled Tcl/Tk 9.0.4;
 not signed) on GitHub's Windows runner, after every test suite, the confinement probes and a
-viewer smoke through the confined worker pass (task 20.7). Publishing waits for every build, so a stalled runner
-stops the whole release. Only a tag push publishes a GitHub Release; a run
+viewer smoke through the confined worker pass (task 20.7). Publishing waits for all of these builds, so a stalled
+runner stops the whole release. It does not wait for the [preview bundles](#the-preview-bundles-lean-gtk). Only a tag push publishes a GitHub Release; a run
 started by hand on a branch builds and checks everything and keeps the archives as workflow
 artifacts.
 
@@ -252,7 +252,25 @@ confinement test of the worker, packs, and checks the finished archive with
 no file, library or name of Tcl or Tk; only libraries that the system brings, and no search path for others. `gtk_bundle.py
 self-test` shows that planted faults are found. `check A --same B` compares two builds. The scripts do not run the test
 suites: the jobs `viewer-gtk`, `macos-gtk` and `windows-gtk` do. They delete nothing, and stop if the archive exists.
-[`linux/try-gtk.sh`](../TOOLS/packaging/linux/try-gtk.sh) unpacks the Linux archive and uses it on a display of its own.
+[`linux/try-gtk.sh`](../TOOLS/packaging/linux/try-gtk.sh) unpacks the Linux archive and uses it on a display of its own;
+[`macos/try-gtk.sh`](../TOOLS/packaging/macos/try-gtk.sh) does so with the macOS one, and with `LeanPdf.app` as its third
+argument it lets both apps show the same file from one folder. For Windows, `SRC/NATIVE/windows/gtk/window.py` takes the
+unpacked `LeanPDF-gtk.exe`.
+
+**On GitHub** (task 30.23) two places build them.
+
+* `release.yml`, on a tag or by hand on a branch: `gtk-linux` (x86_64 and aarch64), `gtk-macos` and `gtk-windows`. Each builds
+  from nothing, uses the unpacked bundle, and only then uploads it, with its `.sha256`, as the workflow artifact
+  `LeanPDF-gtk-<target>-preview`. The Linux job also packs twice and compares.
+* `ci.yml` (`viewer-gtk`, `macos-gtk`) and `windows.yml` (`windows-gtk`), on every push to a pull request: the same archives,
+  packed with `--no-build` from what the job has built, and kept for 7 days under the same artifact names. Linux is x86_64
+  only here. `macos-gtk` also tries both macOS apps side by side. In a pull request the README names GitHub's merge
+  commit, not the branch's.
+
+On a tag the job `release` publishes the archives of the sections above as before. It does not wait for the preview jobs, and
+none of its file patterns matches `LeanPDF-gtk-…`. Then `release-preview` adds the preview bundles that passed, and a paragraph
+"Preview: a second viewer" at the end of the release text. If a preview job fails, the release stands, that bundle is
+missing, and the run is red. After a repair, "Re-run failed jobs" adds it.
 
 Lake keeps the option afterwards; `lake -R build` switches it off. Two runs in one checkout gave the same Linux archive
 (2026-12-27, the second one without compiling again); a build from nothing on two machines was not compared.
