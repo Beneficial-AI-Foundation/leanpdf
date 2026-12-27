@@ -83,7 +83,8 @@ def notice (n : Notice) (s : State) : Step Part :=
   | .delivered => settle s <| resume s o
   -- The requests under way are void; the texts are those of the document, not of the preview.
   | .preview => settle s <| .same o
-  | .marks => .same o
+  -- Bands and hits are kept in units of the page.
+  | .marks | .scaled => .same o
 
 /-- **An answer: the text or the links of a page.** One of another generation is of another document or of
 other layers, and changes nothing. What waits for it goes on with `Notice.delivered`, which follows. -/

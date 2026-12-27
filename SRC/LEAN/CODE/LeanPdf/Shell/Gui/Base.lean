@@ -57,10 +57,10 @@ inductive Route where
   | task
   deriving DecidableEq, Repr
 
-/-- What stays the same during a run. -/
+/-- What stays the same during a run, but for the scale. -/
 structure Options where
-  /-- Device pixels per logical pixel. The program cannot ask lean-gtk for it (requirement G6a), so
-  it is fixed here and in the host's configuration. -/
+  /-- Device pixels per logical pixel. At the start a guess, or what the tests chose (`Setup.scale`). lean-gtk
+  says what it is with the first view and after every change (`Msg.scaled`). -/
   scale : LeanGtk.Scale := .one
   /-- The size of the window at the start, logical pixels. -/
   size : Nat × Nat := (1200, 960)

@@ -163,6 +163,48 @@ theorem late_page (k : View.Key) (a : Answer) (s : State) (h : k ≠ s.canvas.ke
     (Canvas.answer (.page k) a s).part = s.canvas ∧ (Canvas.answer (.page k) a s).send = [] := by
   simp [Canvas.answer, h, Step.same]
 
+/-! ## Another scale of the window -/
+
+/-- What lean-gtk sends when the scale goes from `a` to `b` halves and the size in device pixels stays. -/
+def scaled (s : State) (b : Nat) : List Msg :=
+  let k : LeanGtk.Scale := ((LeanGtk.Scale.ofRat? (b / 2)).getD .one)
+  [.window (.resized ⟨.ofRat (s.window.1 / k.factor), .ofRat (s.window.2 / k.factor)⟩), .scaled k]
+
+-- What the middle of the view shows is there again: at every scale, in the document and at its end, and also
+-- although lean-gtk tells the logical size before the scale. The size in device pixels stays. There and back is not to
+-- the pixel at the end of the document, where a page that fits the width is cut to another height.
+#guard
+  [Toolbar.ZoomChoice.actual, .pct 200, .pageFit, .pageWidth].all fun choice =>
+    [[], [Canvas.Msg.go .next, .go .next], [.scroll 0 1500], [.go .last, .step, .scroll 0 99999]].all fun way =>
+      let s := does seven (.zoom (.choose choice) :: way)
+      [2, 3, 4].all fun b =>
+        let t := after s (scaled s b)
+        let u := after t (scaled t 2)
+        t.opts.scale.factor == (b : Rat) / 2 && t.window == (1200, 960) && t.canvas.view == (1200, 960) &&
+          t.canvas.page == s.canvas.page && u.canvas.page == s.canvas.page && u.canvas.zooms == s.canvas.zooms &&
+          (u.canvas.top - s.canvas.top) + (s.canvas.top - u.canvas.top) ≤ 8
+-- At twice the scale a page at 100 % has twice the pixels, and is asked for with them; the picture that is there is
+-- stretched until then.
+#guard
+  let s := after (does seven [.zoom (.choose .actual)]) [replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true))]]
+  let t := after s (scaled s 4)
+  let size (s : State) := (View.placeOf s.canvas.places 0).map fun p => (p.w, p.h)
+  size s == some (813, 1052) && size t == some (1626, 2104) &&
+    (t.asked.filterMap fun (w, _) => match w with | .page k => some k | _ => none).all fun k =>
+      some k.zoom == t.canvas.zooms[0]? && some k.zoom != s.canvas.zooms[0]?
+-- A tile for the old scale that comes late is not taken, neither by its number nor by its key.
+#guard
+  let s := deep
+  let t := after s (scaled s 1)
+  match (tilesAsked s).head?, s.work.pending.find? (fun p => p.want matches .tile ..) with
+  | some (k, tile, _), some p =>
+    let late := after t [replies [(p.serial, white tile.w tile.h)], .answer (.tile k tile) (white tile.w tile.h)]
+    late.canvas.arrived.isEmpty && late.canvas.tiles.isEmpty && !(tilesAsked t).isEmpty &&
+      (tilesAsked t).all fun (k', _) => k'.zoom != k.zoom
+  | _, _ => false
+-- The scale that the window has is no news.
+#guard (update (.scaled .one) seven).2.isEmpty && (update (.scaled .one) seven).1.asked == seven.asked
+
 /-! ## Scrollbars -/
 
 /-- A point in the middle of the vertical bar. -/

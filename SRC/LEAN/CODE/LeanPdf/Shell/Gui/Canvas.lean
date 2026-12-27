@@ -199,19 +199,39 @@ def rotate (s : State) (c : Part) (clockwise : Bool) : Step Part :=
     images := c.images.map fun _ => none, tiles := [], arrived := [], before := [], failed := [], unfinished := [] }
   anchored s c turned (c.port.1 / 2) (c.port.2 / 2)
 
-/-- The canvas has another size: a page the viewer went to is shown from its top as before, the start of
-the document stays, else what is in the middle does. -/
-def resize (s : State) (c : Part) (view : Nat × Nat) : Step Part :=
+/-- What is in view now. -/
+def Part.staying (c : Part) (pages : Array PageGeom) : Stay :=
   let p := c.page
-  let a := c.anchor s.pages (c.port.1 / 2) (c.port.2 / 2)
-  let there := match c.own, View.placeOf c.places p with
-    | some (_, top), some pl => top == c.top && c.mode == View.ScrollMode.vertical && c.top == View.topFor pl
-    | _, _ => false
+  { page := p
+    middle := c.anchor pages (c.port.1 / 2) (c.port.2 / 2)
+    start := c.top == 0
+    there := match c.own, View.placeOf c.places p with
+      | some (_, top), some pl => top == c.top && c.mode == View.ScrollMode.vertical && c.top == View.topFor pl
+      | _, _ => false
+    own := c.own.any fun (own : Nat × Nat) => own.2 == c.top }
+
+/-- **The canvas has another size or scale**: a page the viewer went to is shown from its top as before, the start
+of the document stays, else what was in the middle is there again. -/
+def keep (s : State) (c : Part) (view : Nat × Nat) (stay : Stay) : Step Part :=
+  let p := stay.page
   let t := ({ c with view, owed := (0, 0) }).arrange s.opts s.pages p
-  let u := t.restore s.pages (a.map fun a => { a with x := t.port.1 / 2, y := t.port.2 / 2 })
-  let u := if c.top == 0 then { u with top := 0 } else u
-  if there then goTo s u p
-  else settle s { u with own := if c.own.any fun (own : Nat × Nat) => own.2 == c.top then some (p, u.top) else none }
+  let u := t.restore s.pages (stay.middle.map fun a => { a with x := t.port.1 / 2, y := t.port.2 / 2 })
+  let u := if stay.start then { u with top := 0 } else u
+  let r := if stay.there then goTo s u p else settle s { u with own := if stay.own then some (p, u.top) else none }
+  { r with part := { r.part with stay := some stay } }
+
+/-- The canvas has another size. -/
+def resize (s : State) (c : Part) (view : Nat × Nat) : Step Part := keep s c view (c.staying s.pages)
+
+/-- **The window has another scale.** Pages and tiles are asked for at the new zoom; until they are there the old
+ones are shown stretched, and an answer for the old zoom is dropped (`answer`). A scrollbar that is held lets
+go. -/
+def rescale (s : State) (c : Part) (view : Nat × Nat) : Step Part :=
+  let held := match c.held with
+    | some (.thumb ..) => some .other
+    | h => h
+  let aiming := c.aiming.map fun _ => ⟨s.opts.logical view.1, s.opts.logical view.2⟩
+  keep s { c with held, aiming } view (c.stay.getD (c.staying s.pages))
 
 /-! ### The scrollbars -/
 
@@ -232,9 +252,15 @@ def point (s : State) (c : Part) (p : LeanGtk.Point) : Step Part :=
 
 /-! ### The hooks -/
 
+/-- Whether the message leaves the pages where they are (`Part.stay`). -/
+def rests (c : Part) : Msg → Bool
+  | .drawn | .holding .. | .rested | .blurred | .released | .rescaled _ => true
+  | .step => c.owed == (0, 0)
+  | _ => false
+
 /-- A message of the canvas. -/
 def update (m : Msg) (s : State) : Step Part :=
-  let c := s.canvas
+  let c := if rests s.canvas m then s.canvas else { s.canvas with stay := none }
   match m with
   | .go g => go s c g
   | .wheel d => wheel s c d
@@ -272,6 +298,7 @@ def update (m : Msg) (s : State) : Step Part :=
   | .spread m => setView s c c.mode m
   | .released => .same { c with clicks := c.clicks + 1, held := none, aiming := if c.zoomKey then c.aiming else none }
   | .resized view => resize s c view
+  | .rescaled view => rescale s c view
 
 /-- **A document opens**: as its open settings say, else in the view of the options with the automatic
 zoom from the top (`Viewer.resetOpenView`, `Viewer.applyOpenSettings`). -/
@@ -297,14 +324,14 @@ def notice (n : Notice) (s : State) : Step Part :=
   let c := s.canvas
   match n with
   | .opened keepView =>
-    if keepView then settle s (c.stale.arrange s.opts s.pages (min c.page (s.pages.size - 1)))
+    if keepView then settle s ({ c with stay := none }.stale.arrange s.opts s.pages (min c.page (s.pages.size - 1)))
     else settle s (openView s)
   | .closed => settle s (openView s)
   | .layers | .preview => settle s c.stale
   | .delivered =>
     if c.pacing || c.arrived.isEmpty then settle s (c.prune s.pages.size)
     else paced (settle s (c.absorb.prune s.pages.size))
-  | .marks | .escaped => .same c
+  | .scaled | .marks | .escaped => .same c
 
 /-- The pixels of an answer. The renderer's pages are opaque (`Core.Raster.Clip`), so their bytes are
 lean-gtk's premultiplied ones and need no conversion. The size must be that of the request, if one is

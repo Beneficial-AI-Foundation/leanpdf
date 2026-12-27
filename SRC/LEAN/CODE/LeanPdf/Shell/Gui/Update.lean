@@ -23,6 +23,8 @@ send messages to others (`Step.send`), and these are handled before anything els
 * News go to all areas, each of which may change its own part.
 * An answer of the worker goes to the area that wants it (`answer`).
 * While a save runs, what would change the document is refused (`Msg.whileBusy`).
+* Another scale of the window (`Msg.scaled`) goes to the canvas first, which keeps the page in view, then to all
+  areas as news: none of them keeps a picture that was made for the old one.
 * At the end the canvas learns its size, if the others leave it another one (`State.room`), and the chrome
   and the side bar learn that another page is shown (`turned`); a message about a view that is gone is
   forgotten (`Chrome.forget`); the new texts and icons of the window are
@@ -161,9 +163,15 @@ def handle (m : Msg) (s : State) : Turn :=
       [.pointer { action := .move, position := s.onWindow p, onCanvas := p, clicks := max 1 s.clicks.count }] }
   | .pauseOver n =>
     { state := if s.clicks.serial == n then { s with clicks.count := 0 } else s }
-  | .window (.resized size) => { state := { s with window := s.opts.pixels size } }
+  | .window (.resized size) => { state := { s with size, window := s.opts.pixels size } }
   | .window .closeRequested => { state := s, send := [.command .quit] }
   | .window _ => { state := s }
+  | .scaled scale =>
+    if scale == s.opts.scale then { state := s }
+    else
+      let opts := { s.opts with scale }
+      let s := { s with opts, window := opts.pixels s.size }
+      { state := s, send := [.canvas (.rescaled s.room), .notice .scaled] }
   | .command c act =>
     -- Before the document goes, what is being typed becomes a mark: whoever asks about unsaved marks counts it.
     -- And what is saved has it.
@@ -250,9 +258,10 @@ def factsSerial : Nat := 0
 /-- **The state when the window opens**: `Main.start` has read the file and has asked the worker for the
 facts, so that nobody waits for the window. -/
 def State.initial (opts : Options) (first : Files.Opening) : State :=
-  let window := opts.pixels ⟨.ofPx opts.size.1, .ofPx opts.size.2⟩
+  let size : LeanGtk.Size := ⟨.ofPx opts.size.1, .ofPx opts.size.2⟩
+  let window := opts.pixels size
   let s : State := {
-    opts, window
+    opts, size, window
     canvas := { view := window, mode := opts.mode.1, spread := opts.mode.2 }
     files := { serial := firstDocument, opening := some first }
     work := { next := factsSerial + 1
@@ -286,7 +295,7 @@ def program (opts : Options) (first : Files.First) : LeanGtk.Program State Msg F
   scene s := { LeanGtk.Window (Chrome.title s) s.view with
     options := { initial := some ⟨.ofPx s.opts.size.1, .ofPx s.opts.size.2⟩, minimum := some ⟨200, 200⟩
                  fullScreen := s.chrome.fullScreen } }
-  subscriptions s := [.activated .gesture, .rawKeys .held, .windowEvents .window] ++
+  subscriptions s := [.activated .gesture, .rawKeys .held, .windowEvents .window, .scale .scaled] ++
     Canvas.subscriptions s ++ Overlay.subscriptions s ++ Edit.subscriptions s ++
     Chrome.subscriptions s ++ Side.subscriptions s ++ Files.subscriptions s ++ Work.subscriptions s
   onEffect _ r := some (.reply r)

@@ -80,7 +80,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Deep zoom to 800 % in sharp tiles | yes | yes | built on Linux | 30.11 | `gui.view.deep` |
 | New picture fades in over the scaled old one | no | yes | will lack | **gap 8** | — |
 | Jumps slide to their target; off with Reduce motion | no | yes | will lack; the page jumps, as in Tk | **gap 8** | — |
-| Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | planned, differently until G6a: Linux has a fixed scale, macOS and Windows take it from our own route | 30.11, 30.29, G6a | `gui.view.scale` |
+| Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | built on Linux: lean-gtk says the scale with the first view and after every change, and what was in view stays. Right after a change the old pictures are shown stretched, thumbnails as blank sheets, until the new ones come. macOS and Windows: planned, by the same message | 30.11, 30.29 | `gui.view.scale` |
 | "Rendering…" on a page not ready yet; the window goes on | yes | yes | planned; an answer comes up to 15 ms later until G3 | 30.11, 30.14, 30.28, G3 | `gui.work.async` |
 | A page or tile drawn partly says so, with a dashed frame | yes | yes | will lack | **gap 5** | `gui.view.stopped` |
 | A page that hits a limit shows a plain sentence | yes | error text in the page | will lack | **gap 5** | `gui.open.limit` |
@@ -439,7 +439,7 @@ Two cases have no new case, both about Tcl. The other 52 have one.
 | `1v attach` | no 16 MB stop | `gui.side.attach` | H, W |
 | `1w layers` | — | `gui.side.layers` | H, W |
 | `10.10 dark mode` | paper white, surroundings dark | `gui.look.dark` | H; the system's switch D |
-| `M11 retina 1x/2x` | scale changes while running | `gui.view.scale` | H; two screens by hand |
+| `M11 retina 1x/2x` | scale changes while running | `gui.view.scale`, `gui.view.scale-change` | H, D; two screens by hand |
 | `29.6 stopped` | — | `gui.view.stopped` | W |
 | `2 bad inputs` | — | `gui.open.bad` | W |
 | `12.2c worker` | — | `gui.work.restart` | W |

@@ -349,6 +349,12 @@ def dropAt (d : Drive) (paths : List String) (x y : Int) : Test Bool := do
 /-- Changes the size of the window, logical pixels. -/
 def resize (d : Drive) (w h : Nat) : Test Unit := d.native (.window (.resized ⟨.ofPx w, .ofPx h⟩))
 
+/-- **The screen of the window has another scale from now on**: the size in device pixels stays, as under X11. -/
+def rescale (d : Drive) (factor : Rat) : Test Unit := do
+  let scale ← need "a scale above 0" (LeanGtk.Scale.ofRat? factor)
+  if let some (owner, _) := (← d.machine.get).window then d.send (.scale owner scale)
+  d.elapse 17
+
 /-! ### Controls -/
 
 /-- The control with this name, if it is on the screen and can be reached: the middle of what is seen of

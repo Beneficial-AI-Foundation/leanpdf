@@ -35,6 +35,7 @@ all_cases=(
   "gui.view.deep|800 %: tiles, a sharp edge, scrolling there"
   "gui.view.side-area|the scrollbar dragged with the side bar open"
   "gui.view.scale|two device pixels for each logical one"
+  "gui.view.scale-change|the scale of the screen: 3/2 at the start; 1, then 2, 3/2 and 1 while a page is shown"
   "gui.view.no-shm|without memory shared with the server"
   "gui.menu.mouse|a menu opened and used with the pointer"
   "gui.select.copy|text selected with a drag beside the open side bar; another program reads the clipboard"
@@ -197,6 +198,29 @@ elif sys.argv[1] == "delete":  # WINDOW: what a window manager sends when its cl
     m = Message(type=33, window=w, kind=x.XInternAtom(d, b"WM_PROTOCOLS", 0), format=32)
     m.l[0] = x.XInternAtom(d, b"WM_DELETE_WINDOW", 0)
     x.XSendEvent(d, w, 0, 0, C.byref(m)); x.XCloseDisplay(d)
+elif sys.argv[1] == "monitor":  # W H MM_W MM_H: the screen is one monitor of this size on the desk from now on
+    import ctypes as C
+    x, rr = C.CDLL("libX11.so.6"), C.CDLL("libXrandr.so.2")
+    class Monitor(C.Structure):
+        _fields_ = [("name", C.c_ulong)] + [(f, C.c_int) for f in
+            "primary automatic count x y width height mm_width mm_height".split()] + [("outputs", C.c_void_p)]
+    x.XOpenDisplay.restype, x.XDefaultRootWindow.restype, x.XInternAtom.restype = C.c_void_p, C.c_ulong, C.c_ulong
+    rr.XRRSetMonitor.restype = rr.XRRDeleteMonitor.restype = None
+    w, h, mw, mh = map(int, sys.argv[2:6])
+    d = C.c_void_p(x.XOpenDisplay(None)); root = C.c_ulong(x.XDefaultRootWindow(d))
+    # The server refuses a name that is there already, and to delete one that is not there.
+    quiet = C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(lambda *_: 0); x.XSetErrorHandler(quiet)
+    name = C.c_ulong(x.XInternAtom(d, b"LeanPDF-Test", 0)); rr.XRRDeleteMonitor(d, root, name)
+    m = Monitor(name.value, 1, 0, 0, 0, 0, w, h, mw, mh, None)
+    rr.XRRSetMonitor(d, root, C.byref(m))
+    # Xvfb does not announce a monitor by itself; it does announce another size on the desk.
+    rr.XRRSetScreenSize(d, root, w, h, mw, mh); x.XSync(d, 0); x.XCloseDisplay(d)
+elif sys.argv[1] == "page":   # XWD INDEX: the box of the pixels in the colour of this page, x0 y0 x1 y1
+    w, h, at = picture(sys.argv[2])
+    c = COLOURS[int(sys.argv[3])]
+    xs = [x for x in range(w) if any(at(x, y) == c for y in range(0, h, 4))]
+    ys = [y for y in range(h) if any(at(x, y) == c for x in range(0, w, 4))]
+    print(xs[0], ys[0], xs[-1], ys[-1]) if xs and ys else print(0, 0, 0, 0)
 elif sys.argv[1] == "differ":  # XWD XWD [X0 Y0 X1 Y1]: how many pixels differ, every second one looked at
     (w, h, a), (_, _, b) = picture(sys.argv[2]), picture(sys.argv[3])
     x0, y0, x1, y1 = map(int, sys.argv[4:8] or (0, 0, w, h))
@@ -228,7 +252,8 @@ expect() { # expect WHAT GOT WANT
 
 xvfb="" viewer="" window=""
 server() { # server W H
-  Xvfb "$DISPLAY" -screen 0 "$1x$2x24" -nolisten tcp > /dev/null 2>&1 &
+  # -noreset: what a case sets up before the viewer starts stays when its client goes.
+  Xvfb "$DISPLAY" -screen 0 "$1x$2x24" -nolisten tcp -noreset > /dev/null 2>&1 &
   xvfb=$!
   for _ in $(seq 100); do [ -S "/tmp/.X11-unix/X${DISPLAY#:}" ] && return 0; sleep 0.05; done
   fail "the X server does not start"; return 1
@@ -536,6 +561,37 @@ case_gui_view_scale() {
   settle; picture first; has first 0 || fail "the page is not drawn"
   keys End; until_title "three.pdf - page 3/3 - LeanPDF"
   quit; unset geometry
+}
+
+case_gui_view_scale_change() {
+  local dpi mw mh
+  py pdf "$dir/three.pdf" 3 200 150
+  wide() { # wide PICTURE DPI: 160 of the 200 points of page 2 are coloured, and the page is shown at 100 %
+    local x0 y0 x1 y1 off
+    read -r x0 y0 x1 y1 <<< "$(py page "$dir/$1.xwd" 1)"
+    note "$1: page 2 is $((x1 - x0 + 1)) pixels wide"
+    off=$((x1 - x0 + 1 - 160 * $2 / 72))
+    if [ "$off" -lt -4 ] || [ "$off" -gt 4 ]; then fail "$1: the page has a wrong width, $x0 $y0 $x1 $y1"; fi
+  }
+  # 1200 x 900 pixels are 318, 212 or 159 mm wide at 96, 144 or 192 dots an inch.
+  # The program that ships, on a screen with 3/2 at the start.
+  export LEANPDF_VIEWER_GEOMETRY=800x600
+  server 1200 900 && py monitor 1200 900 212 159 && start "$shipped" "$dir/three.pdf" || return
+  until_title "three.pdf - page 1/3 - LeanPDF"
+  expect "window size" "$(xdotool getwindowgeometry --shell "$window" | grep -E 'WIDTH|HEIGHT' | tr '\n' ' ')" "WIDTH=1200 HEIGHT=900 "
+  keys 0; settle; picture start-144; wide start-144 144
+  quit shipped; server_off
+  # Changes while page 2 is shown.
+  session 1200 900 "$times" --scale=screen "$dir/three.pdf" || return
+  until_title "three.pdf - page 1/3 - LeanPDF"
+  keys 0 Next; until_title "three.pdf - page 2/3 - LeanPDF"; settle; picture at-start; wide at-start 96
+  for dpi in "192 159 119" "144 212 159" "96 318 238"; do
+    read -r dpi mw mh <<< "$dpi"
+    py monitor 1200 900 "$mw" "$mh"; settle 0.8; picture "at-$dpi"; wide "at-$dpi" "$dpi"
+    expect "title at $dpi dpi" "$(title)" "three.pdf - page 2/3 - LeanPDF"
+  done
+  expect "back at 96 dpi: pixels that differ" "$(py differ "$dir/at-start.xwd" "$dir/at-96.xwd")" 0
+  quit
 }
 
 case_gui_view_no_shm() {

@@ -148,7 +148,7 @@ def notice (n : Notice) (s : State) : Step Part :=
     if keepView then .same q
     else .same (q.display s (Sidebar.onLoad (pageMode s) (content { s with side := q })))
   | .closed => .same { width := p.width }
-  | .layers | .preview => settle s (.same { p with thumbs := [], thumbFailed := [] })
+  | .layers | .preview | .scaled => settle s (.same { p with thumbs := [], thumbFailed := [] })
   | .delivered => settle s (.same p)
   | .marks | .escaped => .same p
 

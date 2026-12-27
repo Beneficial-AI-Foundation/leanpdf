@@ -11,7 +11,7 @@ Phase 30, Decision D30 (9); the method and the numbers are in `SRC/DOC/viewer-ba
 walking skeleton (30.9)". Test-only, never shipped:
 
     lake -R -Kgtk=true build viewer-gtk-times worker
-    viewer-gtk-times [--scale=2] [--route=task] [--no-shm] [--blocks=N] [--bar]
+    viewer-gtk-times [--scale=1|3/2|2|screen] [--route=task] [--no-shm] [--blocks=N] [--bar]
         [--marks] [--raw=OUT] [--trips=OUT] FILE.pdf
 
 It runs the program of `viewer-gtk`, unchanged, with an interpreter whose display operations write down
@@ -31,6 +31,8 @@ when they began and ended. Someone else moves the wheel (`xdotool`). When the wi
 * **wake-ups**: how often the wait ended, per second;
 * the operations that the monitor refused, and the blocks of shared memory.
 
+`--scale` fixes the scale, 1 if it is not given, whatever the screen says, so that a figure does not depend on the
+screen; with `screen` it is the screen's, as in `viewer-gtk`, which has no such option.
 `--blocks=N` lets the interpreter refuse every block after the N-th.
 `--raw` writes every display operation to a file, `--trips` appends a line for every render.
 `--marks` puts 100 highlights and 30 notes on each of the first ten pages (`someMarks`).
@@ -254,6 +256,13 @@ def withMarks (p : LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Reply) : LeanGtk
 def option (args : List String) (name : String) : Option String :=
   args.findSome? fun a => (a.dropPrefix? s!"--{name}=").map (·.toString)
 
+/-- The scale that `--scale` names: `none` for the word `screen`, 1 for what is none of the others. -/
+def scaleOf : String → Option LeanGtk.Scale
+  | "screen" => none
+  | "2" => some ⟨2, by decide⟩
+  | "3/2" => LeanGtk.Scale.ofRat? (3 / 2)
+  | _ => some .one
+
 /-- Prints the results. -/
 def report (log : Array Entry) (trips : Array Trip) (refusals : Nat) : IO Unit := do
   let fs := frames log
@@ -299,7 +308,7 @@ def run (args : List String) : IO UInt32 := do
   let backend ← record (← Display.backend) log ((option args "blocks").bind (·.toNat?))
   let ctx ← Ctx.new backend { args := files, toolkit := .leanGtk }
   let setup : Gui.Setup := {
-    scale := if option args "scale" == some "2" then ⟨2, by decide⟩ else .one
+    scale := scaleOf ((option args "scale").getD "1")
     route := if option args "route" == some "task" then .task else .timer
     sharedMemory := !args.contains "--no-shm" }
   let code ← ctx.run do

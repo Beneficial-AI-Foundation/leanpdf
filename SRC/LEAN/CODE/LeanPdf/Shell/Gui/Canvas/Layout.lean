@@ -131,17 +131,6 @@ def Part.inView (c : Part) : List Nat := View.visiblePages c.places c.top (c.top
 
 /-! ### Points that stay where they are -/
 
-/-- A point of a page and the point of the canvas where it is shown. -/
-structure Anchor where
-  /-- The page. -/
-  page : Nat
-  /-- The point in page space. -/
-  pt : Pt
-  /-- Where it is, from the left. -/
-  x : Nat
-  /-- Where it is, from the top. -/
-  y : Nat
-
 /-- What is shown at a point of the canvas: a point of the page there, or of the nearest one. -/
 def Part.anchor (c : Part) (pages : Array PageGeom) (x y : Nat) : Option Anchor := do
   let p ← View.pageAt c.places (c.left + x) (c.top + y)
