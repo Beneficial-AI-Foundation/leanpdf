@@ -10,7 +10,8 @@ DIR is the Lean tree (default `SRC/LEAN`, task 19.2a): the libraries' source dir
 (`LeanPdf.*`), SPECS/ (`LeanPdfSpec.*`), PROOFS/ (`LeanPdfProof.*`), and TEST/, APPS/.
 Strict files (CODE/LeanPdf/Core/, CODE/LeanPdf/Quarantine/, CODE/LeanPdf/Repair.lean,
 CODE/LeanPdf/Api.lean, CODE/LeanPdf/Shell/Worker/Protocol.lean (pure: the GUI decodes the worker's
-untrusted answers with it; task 29.13), all of SPECS/ and PROOFS/) forbid: partial, unsafe, panic!, any `ident!` call (get!, head!, back!, getElem!, ...), `xs[i]!` indexing, and sorry.
+untrusted answers with it; task 29.13), CODE/LeanPdf/Shell/Gui/ without Host.lean, Main.lean and
+Exec/ (the pure program of the lean-gtk viewer; task 30.10b), all of SPECS/ and PROOFS/) forbid: partial, unsafe, panic!, any `ident!` call (get!, head!, back!, getElem!, ...), `xs[i]!` indexing, and sorry.
 Everything under CODE/, SPECS/, PROOFS/, TEST/ and APPS/ forbids sorry.
 Task 18.5 (issue #43) adds source rules for strict files: `extern`, `implemented_by`, `axiom`
 declarations, `native_decide`, `decide +native`, `ofReduceBool`, `admit`, a bare `panic`,
@@ -18,6 +19,10 @@ declarations, `native_decide`, `decide +native`, `ofReduceBool`, `admit`, a bare
 
 Import direction (task 19.2a; the Guide's Appendix C.1, G2): no file under CODE/ imports a
 `LeanPdfSpec` or `LeanPdfProof` module, and no file under SPECS/ imports a `LeanPdfProof` module.
+
+Modules that import `LeanGtk`, directly or through each other, exist only in a build with
+`-Kgtk=true`. `scan` reads their sources in every build. `modules` leaves them out without the option
+and says so on stderr; the option is found as in check-hygiene.sh, by `lean-gtk` in lake's LEAN_PATH.
 
 This scan reads source text with comments and strings blanked, so it cannot see what a macro
 expands to (a macro defined in a non-strict module can emit `partial def`), nor `xs[i]!` inside
@@ -28,6 +33,7 @@ evasion file and a planted back-import).
 """
 import os
 import re
+import subprocess
 import sys
 
 ALLOWED_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
@@ -65,7 +71,12 @@ DEFAULT_ROOT = os.path.join("SRC", "LEAN")
 STRICT_TARGETS = (("CODE", "LeanPdf/Core"), ("CODE", "LeanPdf/Repair.lean"),
                   ("CODE", "LeanPdf/Api.lean"), ("CODE", "LeanPdf/Quarantine"),
                   ("CODE", "LeanPdf/Shell/Worker/Protocol.lean"),
+                  ("CODE", "LeanPdf/Shell/Gui"),
                   ("SPECS", ""), ("PROOFS", ""))
+
+# What under a strict directory is not strict: the side of the lean-gtk viewer that has effects.
+NOT_STRICT = (("CODE", "LeanPdf/Shell/Gui/Host.lean"), ("CODE", "LeanPdf/Shell/Gui/Main.lean"),
+              ("CODE", "LeanPdf/Shell/Gui/Exec"))
 
 # Source directories where everything forbids sorry / skipKernelTC.
 ANY_DIRS = ("CODE", "SPECS", "PROOFS", "TEST", "APPS")
@@ -152,23 +163,50 @@ def strict_files(root):
         if os.path.exists(t):
             for f in lean_files(t):
                 strict[f] = os.path.join(root, src)
+    for src, p in NOT_STRICT:
+        for f in lean_files(os.path.join(root, src, p)):
+            strict.pop(f, None)
     return strict
 
 
 PLAIN_COMPONENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_']*$")
 
 
-def strict_modules(root):
-    """Dotted module names of the strict files under `root`, a component that is not a plain
-    identifier in French quotes (`SPECS_FOR_HUMANS.«Privacy & Security».X`, task 19.3a), so
+def module_name(f, src):
+    """The dotted module name of the file `f` of the source directory `src`, a component that is not
+    a plain identifier in French quotes (`SPECS_FOR_HUMANS.«Privacy & Security».X`, task 19.3a), so
     envscan.lean's `String.toName` reads it."""
-    mods = []
-    for f, src in sorted(strict_files(root).items()):
-        rel = os.path.relpath(f, src)
-        parts = rel[:-len(".lean")].split(os.sep)
-        mods.append(".".join(c if PLAIN_COMPONENT.match(c) else "\u00ab" + c + "\u00bb"
-                             for c in parts))
-    return mods
+    parts = os.path.relpath(f, src)[:-len(".lean")].split(os.sep)
+    return ".".join(c if PLAIN_COMPONENT.match(c) else "\u00ab" + c + "\u00bb" for c in parts)
+
+
+def strict_modules(root):
+    """Dotted module names of the strict files under `root`."""
+    return [module_name(f, src) for f, src in sorted(strict_files(root).items())]
+
+
+def gtk_modules(root):
+    """The modules under CODE/ that import `LeanGtk`, directly or through each other."""
+    src = os.path.join(root, "CODE")
+    imports = {}
+    for f in lean_files(src):
+        with open(f, encoding="utf-8", errors="replace") as fh:
+            lines = strip_code(fh.read()).split("\n")
+        imports[module_name(f, src)] = {m for line in lines for x in [IMPORT_RX.match(line)] if x
+                                        for m in x.group(1).split()}
+    need, todo = set(), True
+    while todo:
+        todo = {m for m, xs in imports.items() if m not in need
+                and any(x == "LeanGtk" or x.startswith("LeanGtk.") or x in need for x in xs)}
+        need |= todo
+    return need
+
+
+def gtk_option():
+    """Is the build configured with `-Kgtk=true`? The same test as in check-hygiene.sh."""
+    path = subprocess.run(["lake", "env", "printenv", "LEAN_PATH"], check=True,
+                          stdout=subprocess.PIPE, universal_newlines=True).stdout
+    return any("lean-gtk" in d.split("/") for d in path.strip().split(":"))
 
 
 IMPORT_RX = re.compile(r"^\s*(?:public\s+|private\s+)?(?:meta\s+)?import\s+(?:all\s+)?(.*)$")
@@ -246,7 +284,13 @@ def main(argv):
         return 0
     if len(argv) >= 2 and argv[1] == "modules":
         root = argv[argv.index("--root") + 1] if "--root" in argv else DEFAULT_ROOT
-        for m in strict_modules(root):
+        mods = strict_modules(root)
+        gtk = set(mods) & gtk_modules(root)
+        if gtk and not gtk_option():
+            print("hygiene: %d strict modules of the lean-gtk viewer not scanned: they need a build "
+                  "with -Kgtk=true (their sources are checked)" % len(gtk), file=sys.stderr)
+            mods = [m for m in mods if m not in gtk]
+        for m in mods:
             print(m)
         return 0
     if len(argv) >= 2 and argv[1] == "axioms":
