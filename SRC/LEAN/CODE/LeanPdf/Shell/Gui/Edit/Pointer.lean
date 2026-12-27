@@ -101,7 +101,8 @@ def move (s : State) (e : Part) (p : Pointer) : Step Part :=
           if m.isNote then .say e "moving the note (release to drop it)" else .same e
   | _ => .same e
 
-/-- **The end of a stroke**: it joins the drawing under way if page and pen are the same, else begins one. -/
+/-- **The end of a stroke**: it joins the drawing under way if page and pen are the same, else begins one. The drawing is
+selected then, so that Delete removes it. -/
 def endStroke (s : State) (e : Part) (page : Nat) (points : Array Pt) : Step Part :=
   let u := e.ui
   let e := { e with drag := none }
@@ -112,7 +113,7 @@ def endStroke (s : State) (e : Part) (page : Nat) (points : Array Pt) : Step Par
   | some why => .say e s!"drawing not added: {why}"
   | none =>
     let n := match (marks.find? id).map (·.kind) with | some (.ink strokes ..) => strokes.length | _ => 1
-    telling (put { e with ink := some id } marks)
+    telling (put { e with ink := some id, selected := some id } marks)
       s!"page {page + 1}: drawing with {n} stroke{if n == 1 then "" else "s"} (Escape ends it; Delete removes it)"
 
 /-- The end of a drag of mark `id`; if it has not moved the press was a click, which opens a note. -/

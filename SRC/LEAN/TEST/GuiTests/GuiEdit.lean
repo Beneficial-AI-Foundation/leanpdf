@@ -195,6 +195,7 @@ def writing : State := after (clickAt (after none' [.edit (.tool .text)]) 300 40
   let stroke (s : State) (y : Int) := drag s (at' s 0 100 y) (at' s 0 200 y)
   let two := stroke (stroke s 500) 450
   (marksOf two).length == 1 && two.overlay.sel.isNone && two.edit.drag.isNone &&
+    [LeanGtk.LogicalKey.delete, .backspace].all (fun k => (marksOf (after two [press k])).isEmpty) &&
     (marksOf (stroke (after two [press .escape, press .escape]) 400)).length == 2
 
 /-! ## Select, delete, undo, redo -/
