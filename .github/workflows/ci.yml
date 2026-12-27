@@ -356,6 +356,14 @@ jobs:
       - name: Guards
         run: SRC/TOOLS/check-hygiene.sh
 
+      # Task 30.24: no socket but the display's, no library of X, fonts or sound, no loading of libraries by us. What
+      # is required and cannot be read is a failure; `--table` prints what was read.
+      - name: Capability scan of viewer-gtk and the worker
+        run: python3 -I SRC/TOOLS/capability-scan.py --table --require viewer-gtk --require worker
+
+      - name: Planted faults for the capability scan
+        run: python3 -I SRC/TOOLS/capability-scan.py --self-test --need elf
+
       - name: Cache pinned corpus files
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
         with:
@@ -626,8 +634,13 @@ jobs:
       - name: Capability scan of LeanPdfGtk.app and its worker
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         run: >-
-          python3 -I SRC/TOOLS/capability-scan.py --require worker --require app
+          python3 -I SRC/TOOLS/capability-scan.py --table --require worker --require app
           --app SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app
+
+      - name: Planted faults for the capability scan
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: python3 -I SRC/TOOLS/capability-scan.py --self-test --need macho
 
       # actions/cache v4.2.0
       - name: Cache pinned corpus files

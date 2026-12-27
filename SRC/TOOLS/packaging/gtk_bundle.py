@@ -127,7 +127,8 @@ def elf(data):
             "loader": loader and loader[1], "glibc": ".".join(map(str, max(vers, default=(0,))))}
 
 def pe(data):
-    """cpu number, subsystem, DLLs of the import table and of the table of late imports."""
+    """cpu number, subsystem, DLLs of the import table and of the table of late imports; `imports`: the same with
+    each DLL's functions (`#5`: by number), as (DLL, late?, names); `slots`: the address at which a running program finds each function -> its name."""
     def text(at):
         return data[at:data.index(b"\0", at)].decode("ascii")
     try:
@@ -146,29 +147,49 @@ def pe(data):
                     return raw + rva - base
             raise Bad(f"address {rva:#x} is in no section")
         dirs, = struct.unpack_from("<I", data, opt + 108)
-        dlls = []
-        for index, step, name in [(1, 20, 12), (13, 32, 4)]:
+        def functions(rva):
+            out, pos = [], at(rva) if rva else None
+            while pos is not None and (v := struct.unpack_from("<Q", data, pos)[0]):
+                out.append(f"#{v & 0xFFFF}" if v >> 63 else text(at(v & 0x7FFFFFFF) + 2)); pos += 8
+            return out
+        image, = struct.unpack_from("<Q", data, opt + 24)
+        dlls, imports, slots = [], [], {}
+        # Of each table: the size of an entry; in it the name, the list of functions, and the places for their addresses,
+        # which hold the list too when the first is 0.
+        for index, step, name, names, places in [(1, 20, 12, 0, 16), (13, 32, 4, 16, 12)]:
             rva = struct.unpack_from("<I", data, opt + 112 + 8 * index)[0] if index < dirs else 0
             pos = at(rva) if rva else None
             while pos is not None and (n := struct.unpack_from("<I", data, pos + name)[0]):
-                dlls.append(text(at(n))); pos += step
-        return {"cpu": cpu, "subsystem": struct.unpack_from("<H", data, opt + 68)[0], "libs": dlls}
+                if index == 13 and not struct.unpack_from("<I", data, pos)[0] & 1:
+                    raise Bad("late imports in the old form, with addresses")
+                dlls.append(text(at(n)))
+                place, = struct.unpack_from("<I", data, pos + places)
+                found = functions(struct.unpack_from("<I", data, pos + names)[0] or place)
+                imports.append((dlls[-1], index == 13, found)); pos += step
+                slots |= {image + place + 8 * i: f for i, f in enumerate(found)}
+        return {"cpu": cpu, "subsystem": struct.unpack_from("<H", data, opt + 68)[0], "libs": dlls,
+                "imports": imports, "slots": slots}
     except (struct.error, ValueError, IndexError) as e:
         raise Bad(f"damaged program for Windows: {e}") from e
 
+# Mach-O load commands that name a library.
+MACHO_LIBRARY = {0xC: "", 0x18: "weak", 0x1F: "re-exported", 0x20: "lazy", 0x23: "upward"}
+
 def macho(data):
-    """cpu number, libraries, search paths, oldest macOS, signed?"""
+    """cpu number, libraries, how each is linked, search paths, oldest macOS, signed?"""
     try:
         magic, cpu, _, _, count = struct.unpack_from("<IIIII", data)
         if magic != 0xFEEDFACF:
             raise Bad("not a 64-bit Mach-O program for one CPU")
-        out, pos = {"cpu": cpu, "libs": [], "paths": [], "minos": None, "signed": False}, 32
+        out, pos = {"cpu": cpu, "libs": [], "how": [], "paths": [], "minos": None, "signed": False}, 32
         for _ in range(count):
             cmd, size = struct.unpack_from("<II", data, pos)
             kind = cmd & 0x7FFFFFFF
-            if kind in (0xC, 0x18, 0x1F, 0x20, 0x23, 0x1C):   # libraries, of every manner; the last: LC_RPATH
+            if kind in MACHO_LIBRARY or kind == 0x1C:   # the last: LC_RPATH
                 name = data[pos + struct.unpack_from("<I", data, pos + 8)[0]:pos + size].split(b"\0")[0].decode()
                 out["paths" if kind == 0x1C else "libs"].append(name)
+                if kind != 0x1C:
+                    out["how"].append(MACHO_LIBRARY[kind])
             elif kind == 0x32:
                 v, = struct.unpack_from("<I", data, pos + 12)
                 out["minos"] = f"{v >> 16}.{v >> 8 & 255}"
@@ -387,6 +408,14 @@ def fake_pe(dlls, subsystem=2, late=(), cpu=0x8664, extra=b""):
     section = b".idata\0\0" + struct.pack("<IIII", len(body), base, len(body), raw) + bytes(16)
     out = bytes(head) + b"PE\0\0" + struct.pack("<HHIIIHH", cpu, 1, 0, 0, 0, len(opt), 0x22) + bytes(opt) + section
     return out.ljust(raw, b"\0") + body
+
+def without_imports(data):
+    """The same program for Windows with an empty place for its import tables."""
+    out = bytearray(data)
+    opt = struct.unpack_from("<I", data, 0x3C)[0] + 24
+    for index in (1, 13):
+        struct.pack_into("<II", out, opt + 112 + 8 * index, 0, 0)
+    return bytes(out)
 
 def fake_macho(libs, rpath=None, signed=True, minos=15, extra=b""):
     def named(cmd, head, text):
