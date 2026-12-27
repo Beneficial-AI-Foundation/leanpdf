@@ -386,10 +386,11 @@ def asTk (before : ByteArray) (marks : Marks.Store) (seconds : Option Int) : Tes
 def both (made created : String) : Option String × Option String := (some made, some created)
 
 /-- **The date of a mark is that of the save**: a new mark, a changed one, a second save, an encrypted file; the same
-bytes as the Tk viewer's. The monitor sees one question for each save that is begun, and none for anything else. -/
+bytes as the Tk viewer's. The monitor sees one question for each save, also into another file, and none for anything else. -/
 def realDateCase : Test Unit := do
   let file ← pale.paper.save "a.pdf"
   aside "a.xfdf" "old.xfdf"
+  aside "copy.pdf" "copy.old"
   let first ← IO.FS.readBinFile file
   let now ← IO.mkRef (951786061 : Int)
   let backend := { ← shipped with currentDate := now.get }
@@ -433,6 +434,14 @@ def realDateCase : Test Unit := do
     d.menu 0 "Export annotations..."; d.calm; d.press "Save"; d.calm
     d.tells "exported 3 mark(s) to a.xfdf"
     asked 4 "nothing to save, and an export"
+    -- Save As: none for a chooser that is closed, one for the file.
+    now.set 0
+    let saveAs : Test Unit := do d.key (.character 's') { control := true, shift := true }; d.calm
+    saveAs; d.key .escape; d.calm
+    asked 4 "a chooser that is closed"
+    saveAs; d.nameFile "copy"; d.calm
+    asked 5 "Save As"
+    same "the copy: no mark is changed" (← dates "copy.pdf") (← dates "a.pdf")
   -- An encrypted file. The dates in it are read through its key.
   IO.FS.writeBinFile ((← read).dir / "secret.pdf") (← IO.FS.readBinFile "SRC/TEST/fixtures-write/encrypted/aes-256.pdf")
   onFile ((← IO.FS.realPath (← read).dir) / "secret.pdf") (backend := backend) (record := true) fun d => do

@@ -68,8 +68,8 @@ The viewer's list has no writing of a file except in one step through a permissi
 file named on the command line, no reading from the terminal, and nothing of the Tcl/Tk viewer; it has no network
 operation, because there is none. On Windows alone the viewer has one more question: whether an emulator runs it.
 The viewer's list, and not the toolkit's, has the question for the date and the time of day. The viewer asks it once for each
-save of the PDF that the user begins, into the same file or another one, and writes the answer into the saved file, on each
-mark that is new or changed. So whoever reads the file can see on which day and at what time, to the second, the user saved
+save of the PDF, into the same file or another one, when it begins to make the new file, so also if the user then answers
+Cancel. It writes the answer into the saved file, on each mark that is new or changed. So whoever reads the file can see on which day and at what time, to the second, the user saved
 the mark. The time is in UTC: the user's time zone is neither asked for nor written. If the system does not give the date,
 the marks are saved without one. When the viewer asks and what it writes is tested, not proved.
 Second part: in each step of the toolkit's runtime the requests that it passes on for the viewer are commands that the
