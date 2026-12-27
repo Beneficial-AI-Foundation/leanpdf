@@ -1,0 +1,511 @@
+#!/usr/bin/env python3
+"""The preview bundles with the lean-gtk viewer (task 30.22): licences, README, and the check of an archive.
+Standard library only; `readelf` for the Linux archive.
+
+    python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean PREFIX OUT_DIR
+        copies the licence files (LICENCES below) into the new folder OUT_DIR, with a list of where each is from
+    python3 -I SRC/TOOLS/packaging/gtk_bundle.py readme TEMPLATE OUT [ELF...]
+        fills in the commit and, from the programs, the CPU and the oldest glibc
+    python3 -I SRC/TOOLS/packaging/gtk_bundle.py dlls EXE...
+        prints the DLLs that the programs import and that are not part of Windows; exit 1 if there are any
+    python3 -I SRC/TOOLS/packaging/gtk_bundle.py check ARCHIVE [--same OTHER]
+        the check of a finished archive; its file name says for which system. --same: a second build, equal byte
+        for byte. It reads all three kinds on every system, but the Linux one needs `readelf`
+    python3 -I SRC/TOOLS/packaging/gtk_bundle.py self-test
+        planted faults must be found; the Linux archives of it need a Linux with `cc` and `readelf`
+
+What `check` wants: exactly the files of `expected`, each once, with modes 755 or 644, one time, and no links;
+nothing of Tcl or Tk by file name, linked library or name in a program; only libraries that the system brings; no
+search path for libraries in any program; for Linux the glibc version that the README names; for Windows a viewer
+without a console; for macOS a signature in both programs, macOS 15.0, and an identifier other than LeanPdf.app's.
+"""
+import argparse, io, json, plistlib, re, shutil, struct, subprocess, sys, tarfile, tempfile, zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+TOP = "LeanPDF-gtk"
+
+# Name in the bundle; what it is for; the package (None: Lean's own release) and the file there.
+LICENCES = [
+    ("lean-gtk.txt", "lean-gtk, the GUI toolkit", "lean-gtk", "LICENSE"),
+    ("font-Inter.txt", "the Inter fonts, linked into the viewer", "lean-gtk", "assets/fonts/Inter-OFL.txt"),
+    ("font-JetBrainsMono.txt", "the JetBrains Mono font, linked into the viewer", "lean-gtk",
+     "assets/fonts/JetBrainsMono-OFL.txt"),
+    ("icons-Lucide-Feather.txt", "lean-gtk's icons", "lean-gtk", "assets/icons/LICENSE"),
+    ("unicode-data.txt", "lean-gtk's tables of Unicode", "lean-gtk", "assets/unicode/LICENSE"),
+    ("x11-keysyms.txt", "lean-gtk's table of X11 keys", "lean-gtk", "assets/x11/LICENSE"),
+    ("libX11-compose.txt", "lean-gtk's table of Compose keys", "lean-gtk", "assets/compose/COPYING"),
+    ("jpeg2000.txt", "the JPEG 2000 decoder", "jpeg2000", "LICENSE"),
+    ("jbig2.txt", "the JBIG2 decoder", "jbig2", "LICENSE"),
+    ("lean.txt", "Lean: its library and runtime", None, "LICENSE"),
+    ("lean-third-party.txt", "what Lean's release bundles; of it GMP, the C++ library with its unwinder, CaDiCaL and "
+     "the start code of the C library can be in these programs", None, "LICENSES"),
+]
+# Parts without a licence text in the places above. Said in the bundle, not guessed.
+NO_TEXT = """
+Not among these files, because the sources that this bundle is built from do not bring the text:
+  mimalloc (in Lean's runtime)  its header, include/lean/mimalloc.h, says: Copyright (c) Microsoft Research,
+                                Daan Leijen, MIT license
+  libuv (in Lean's runtime)     Lean's list of licences does not name it
+  Adobe Glyph List and the TeX glyph list of lcdf-typetools
+                                names of characters, in LeanPDF's SRC/LEAN/CODE/LeanPdf/Core/Font/GlyphList.lean
+"""
+LICENCE_FILES = [n for n, *_ in LICENCES] + ["SOURCES.txt"]
+
+def expected(system):
+    """The files of an archive below its top folder: path -> executable?"""
+    files = {"README.txt": False, "LICENSE": False, **{f"licences/{n}": False for n in LICENCE_FILES}}
+    if system == "linux":
+        files |= {"leanpdf-gtk": True, "install-desktop.sh": True, "leanpdf-gtk.desktop": False,
+                  "leanpdf-gtk.png": False, "bin/viewer-gtk": True, "bin/worker": True}
+    elif system == "windows":
+        files |= {"LeanPDF-gtk.exe": True, "worker.exe": True}
+    else:
+        files |= {f"LeanPdfGtk.app/Contents/{n}": x for n, x in {
+            "Info.plist": False, "PkgInfo": False, "MacOS/LeanPdfGtk": True, "Helpers/worker": True,
+            "Resources/LeanPdfGtk.icns": False, "_CodeSignature/CodeResources": False}.items()}
+    return files
+
+PROGRAMS = {"linux": ["bin/viewer-gtk", "bin/worker"], "windows": ["LeanPDF-gtk.exe", "worker.exe"],
+            "macos": ["LeanPdfGtk.app/Contents/MacOS/LeanPdfGtk", "LeanPdfGtk.app/Contents/Helpers/worker"]}
+ARCHIVE = re.compile(r"LeanPDF-gtk-(?:(linux)-(x86_64|aarch64)\.tar\.gz|(windows)-(x86_64)\.zip|(macos)-(arm64)\.zip)")
+
+# ---- Tcl and Tk. In a program: the names of the libraries and of their C functions. The words TCL_LIBRARY,
+# TK_LIBRARY and /tcl9.0 are not among them: Shell/Run/Opener.lean, which takes these variables out of the
+# environment of the browser it starts, is in every viewer. Nor is our Lean module Shell/App/Tcl.lean.
+TK_FILE = re.compile(r"(^|/)(lib)?(tcl|tk)[^/]*$|\.tcl$", re.I)
+TK_BYTES = re.compile(rb"lib(?:tcl|tk)\d|libtcl9tk|\b(?:tcl|tcl9tk|tk)\d+t?\.dll|\b(?:tclsh|wish)\d"
+                      rb"|(?<![A-Za-z0-9_])_?(?:Tcl|Tk)_[A-Z][A-Za-z]{2,}|tclStubsPtr|(?:Tcl|Tk)\.framework")
+
+# ---- What the systems bring.
+LINUX_LIBS = re.compile(r"(libc\.so\.6|ld-linux-[a-z0-9-]+\.so\.\d|libpthread\.so\.0|libdl\.so\.2|librt\.so\.1|libm\.so\.6)")
+LINUX_LOADER = {"x86_64": "/lib64/ld-linux-x86-64.so.2", "aarch64": "/lib/ld-linux-aarch64.so.1"}
+LINUX_CPU = {"x86_64": 62, "aarch64": 183}
+# As the job `windows-gtk` of .github/workflows/windows.yml has it. A folder System32 is no measure: a build
+# machine has more there than a user has.
+WINDOWS_DLLS = re.compile(r"api-ms-win-crt-[a-z0-9-]+\.dll|(?:kernel32|user32|gdi32|shell32|ole32|advapi32|bcrypt|crypt32|"
+                          r"ws2_32|iphlpapi|userenv|dbghelp|psapi|icu|ucrtbase|ntdll)\.dll", re.I)
+MAC_LIBS = re.compile(r"/usr/lib/|/System/Library/")
+
+class Bad(Exception):
+    """A file that cannot be read as what it should be."""
+
+# ---- Programs of the three systems.
+def readelf(data, *flags):
+    with tempfile.NamedTemporaryFile() as f:
+        f.write(data); f.flush()
+        return subprocess.run(["readelf", "-W", *flags, f.name], check=True, capture_output=True,
+                              text=True, env={"LC_ALL": "C", "PATH": "/usr/bin:/bin:/usr/local/bin"}).stdout
+
+def elf(data):
+    """cpu number, libraries, search paths, loader, highest glibc version."""
+    if data[:6] != b"\x7fELF\x02\x01":
+        raise Bad("not a 64-bit ELF program")
+    dyn = readelf(data, "-d")
+    loader = re.search(r"interpreter: ([^\]]+)\]", readelf(data, "-l"))
+    vers = {tuple(map(int, v.split("."))) for v in re.findall(r"GLIBC_(\d+(?:\.\d+)+)", readelf(data, "-V"))}
+    return {"cpu": struct.unpack_from("<H", data, 18)[0], "libs": re.findall(r"\(NEEDED\).*\[(.*)\]", dyn),
+            "paths": re.findall(r"\((?:RPATH|RUNPATH)\).*\[(.*)\]", dyn),
+            "loader": loader and loader[1], "glibc": ".".join(map(str, max(vers, default=(0,))))}
+
+def pe(data):
+    """cpu number, subsystem, DLLs of the import table and of the table of late imports."""
+    def text(at):
+        return data[at:data.index(b"\0", at)].decode("ascii")
+    try:
+        head, = struct.unpack_from("<I", data, 0x3C)
+        if data[:2] != b"MZ" or data[head:head + 4] != b"PE\0\0":
+            raise Bad("not a program for Windows")
+        cpu, sections = struct.unpack_from("<HH", data, head + 4)
+        size, = struct.unpack_from("<H", data, head + 20)
+        opt = head + 24
+        if struct.unpack_from("<H", data, opt)[0] != 0x20B:
+            raise Bad("not a 64-bit program")
+        table = [struct.unpack_from("<IIII", data, opt + size + 40 * i + 8) for i in range(sections)]
+        def at(rva):
+            for vsize, base, rsize, raw in table:
+                if base <= rva < base + max(vsize, rsize):
+                    return raw + rva - base
+            raise Bad(f"address {rva:#x} is in no section")
+        dirs, = struct.unpack_from("<I", data, opt + 108)
+        dlls = []
+        for index, step, name in [(1, 20, 12), (13, 32, 4)]:
+            rva = struct.unpack_from("<I", data, opt + 112 + 8 * index)[0] if index < dirs else 0
+            pos = at(rva) if rva else None
+            while pos is not None and (n := struct.unpack_from("<I", data, pos + name)[0]):
+                dlls.append(text(at(n))); pos += step
+        return {"cpu": cpu, "subsystem": struct.unpack_from("<H", data, opt + 68)[0], "libs": dlls}
+    except (struct.error, ValueError, IndexError) as e:
+        raise Bad(f"damaged program for Windows: {e}") from e
+
+def macho(data):
+    """cpu number, libraries, search paths, oldest macOS, signed?"""
+    try:
+        magic, cpu, _, _, count = struct.unpack_from("<IIIII", data)
+        if magic != 0xFEEDFACF:
+            raise Bad("not a 64-bit Mach-O program for one CPU")
+        out, pos = {"cpu": cpu, "libs": [], "paths": [], "minos": None, "signed": False}, 32
+        for _ in range(count):
+            cmd, size = struct.unpack_from("<II", data, pos)
+            kind = cmd & 0x7FFFFFFF
+            if kind in (0xC, 0x18, 0x1F, 0x20, 0x23, 0x1C):   # libraries, of every manner; the last: LC_RPATH
+                name = data[pos + struct.unpack_from("<I", data, pos + 8)[0]:pos + size].split(b"\0")[0].decode()
+                out["paths" if kind == 0x1C else "libs"].append(name)
+            elif kind == 0x32:
+                v, = struct.unpack_from("<I", data, pos + 12)
+                out["minos"] = f"{v >> 16}.{v >> 8 & 255}"
+            elif kind == 0x1D:
+                out["signed"] = True
+            pos += size
+        return out
+    except struct.error as e:
+        raise Bad(f"damaged Mach-O program: {e}") from e
+
+# ---- The archive.
+def entries(path):
+    """(name without a slash at the end, 'dir'|'file'|other, mode, time, owner, bytes)."""
+    if path.name.endswith(".zip"):
+        with zipfile.ZipFile(path) as z:
+            for i in z.infolist():
+                mode = i.external_attr >> 16
+                kind = {0o040000: "dir", 0o100000: "file", 0o120000: "link"}.get(mode & 0o170000, "unknown")
+                if i.is_dir() != (kind == "dir"):
+                    kind = "unknown"
+                yield i.filename.removesuffix("/"), kind, mode & 0o7777, i.date_time, 0, z.read(i)
+    else:
+        with tarfile.open(path, "r:gz") as t:
+            for i in t:
+                kind = "dir" if i.isdir() else "file" if i.isreg() else "link" if i.issym() or i.islnk() else "unknown"
+                yield (i.name, kind, i.mode, i.mtime, i.uid or i.gid,
+                       t.extractfile(i).read() if kind == "file" else b"")
+
+def check_programs(system, cpu, files):
+    readme = files.get("README.txt", b"").decode("utf-8", "replace")
+    versions = []
+    for name in PROGRAMS[system]:
+        if name not in files:
+            continue
+        data = files[name]
+        try:
+            p = {"linux": elf, "windows": pe, "macos": macho}[system](data)
+        except Bad as e:
+            yield f"{name}: {e}"
+            continue
+        known = {"linux": LINUX_LIBS.fullmatch, "windows": WINDOWS_DLLS.fullmatch, "macos": MAC_LIBS.match}[system]
+        if not p["libs"]:
+            yield f"{name}: no linked library found; the reader is wrong"
+        for lib in p["libs"]:
+            if not known(lib):
+                yield f"{name}: needs {lib}, which the system does not bring"
+        if p.get("paths"):
+            yield f"{name}: search path for libraries: {' '.join(p['paths'])}"
+        if p["cpu"] != {"linux": LINUX_CPU.get(cpu), "windows": 0x8664, "macos": 0x0100000C}[system]:
+            yield f"{name}: not for {cpu}"
+        if system == "linux":
+            versions.append(p["glibc"])
+            if p["loader"] != LINUX_LOADER[cpu]:
+                yield f"{name}: loader {p['loader']}"
+        elif system == "windows" and p["subsystem"] != 2 and name == PROGRAMS[system][0]:
+            yield f"{name}: a program with a console window"
+        elif system == "macos":
+            if not p["signed"]:
+                yield f"{name}: not signed"
+            if p["minos"] != "15.0":
+                yield f"{name}: for macOS {p['minos']}, not 15.0"
+    if system == "linux" and versions:
+        high = max(versions, key=lambda v: tuple(map(int, v.split("."))))
+        if f"glibc {high} or later" not in readme:
+            yield f"README.txt does not say: glibc {high} or later"
+
+def check(path):
+    """The faults of an archive, as texts."""
+    m = ARCHIVE.fullmatch(path.name)
+    if not m:
+        yield f"unknown name {path.name}"
+        return
+    system, cpu = (g for g in m.groups() if g)
+    want = expected(system)
+    folders = {str(p) for f in want for p in Path(f).parents if str(p) != "."}
+    files, times, seen = {}, set(), set()
+    for full, kind, mode, time, owner, data in entries(path):
+        times.add(time)
+        if full in seen:
+            yield f"{full}: twice in the archive"
+        seen.add(full)
+        if owner:
+            yield f"{full}: owner {owner}"
+        name = full.removeprefix(TOP + "/")
+        if kind not in ("dir", "file"):
+            yield f"{full}: a link or a special file"
+        elif kind == "dir":
+            if full != TOP and (name == full or name not in folders):
+                yield f"{full}: folder not expected"
+        elif name == full or name not in want:
+            yield f"{full}: file not expected"
+        else:
+            files[name] = data
+            if not data:
+                yield f"{full}: empty"
+        if kind != "link" and mode != (0o755 if kind == "dir" or want.get(name) else 0o644):
+            yield f"{full}: mode {mode:o}"
+        if TK_FILE.search(name):
+            yield f"{full}: a file of Tcl or Tk"
+        if name in PROGRAMS[system] and (hit := TK_BYTES.search(data)):
+            yield f"{full}: names {hit[0].decode()} (Tcl or Tk)"
+    for name in sorted(want.keys() - files.keys()):
+        yield f"{name}: missing"
+    if len(times) > 1:
+        yield f"{len(times)} different times"
+    if re.search(rb"@[A-Z]+@", files.get("README.txt", b"")):
+        yield "README.txt: a place that was not filled in"
+    yield from check_programs(system, cpu, files)
+    if system == "linux" and "leanpdf-gtk.desktop" in files:
+        if re.search(rb"^MimeType", files["leanpdf-gtk.desktop"], re.M):
+            yield "leanpdf-gtk.desktop: takes a file type"
+    if system == "macos" and "LeanPdfGtk.app/Contents/Info.plist" in files:
+        try:
+            ident = plistlib.loads(files["LeanPdfGtk.app/Contents/Info.plist"]).get("CFBundleIdentifier")
+        except Exception as e:   # plistlib raises errors of several kinds
+            yield f"Info.plist: {e}"
+            return
+        other = plistlib.loads((ROOT / "SRC/NATIVE/macos/Info.plist").read_bytes())["CFBundleIdentifier"]
+        if not ident or ident == other:
+            yield f"Info.plist: identifier {ident}, that of LeanPdf.app is {other}"
+
+# ---- For the build scripts.
+def put(path, text):
+    path.write_bytes(text.replace(b"\r\n", b"\n"))
+
+def licences(lean, out):
+    packages = {p["name"].strip("«»"): p["rev"] for p in json.loads((ROOT / "lake-manifest.json").read_text(encoding="utf-8"))["packages"]}
+    assets = ROOT / ".lake/packages/lean-gtk/assets"
+    known = {file for _, _, package, file in LICENCES if package == "lean-gtk"}
+    # A new folder of lean-gtk's assets, or a new licence in one, must get its line above.
+    for d in sorted(assets.iterdir()):
+        if d.is_dir() and not any(f.startswith(f"assets/{d.name}/") for f in known):
+            sys.exit(f"gtk_bundle.py: no licence is listed for lean-gtk's assets/{d.name}")
+    for f in sorted(assets.rglob("*")):
+        if re.search(r"licen[cs]e|copying|notice|ofl", f.name, re.I) and f"assets/{f.relative_to(assets).as_posix()}" not in known:
+            sys.exit(f"gtk_bundle.py: lean-gtk has a licence that is not listed: {f}")
+    release = (ROOT / "lean-toolchain").read_text().strip()
+    out.mkdir(parents=True)
+    lines = ["The licences of what is linked into the programs of this bundle, and the file that each is a copy of.",
+             "LeanPDF's own licence is LICENSE beside the README.", ""]
+    for name, what, package, file in LICENCES:
+        source = Path(lean) / file if package is None else ROOT / ".lake/packages" / package / file
+        text = source.read_bytes()
+        if not text.strip():
+            sys.exit(f"gtk_bundle.py: {source} is empty")
+        put(out / name, text)
+        origin = f"{release}, {file}" if package is None else f"{package} at {packages[package][:12]}, {file}"
+        lines += [name, f"    {what}", f"    from {origin}"]
+    put(out / "SOURCES.txt", ("\n".join(lines) + "\n" + NO_TEXT).encode())
+
+def readme(template, out, programs):
+    git = subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--dirty", "--abbrev=40", "--exclude", "*"],
+                         capture_output=True, text=True)
+    fill = {"COMMIT": git.stdout.strip() or "unknown"}
+    if programs:
+        found = [elf(Path(p).read_bytes()) for p in programs]
+        fill["GLIBC"] = max((p["glibc"] for p in found), key=lambda v: tuple(map(int, v.split("."))))
+        fill["CPU"] = next(n for n, c in LINUX_CPU.items() if c == found[0]["cpu"])
+    text = Path(template).read_text(encoding="utf-8")
+    for key, value in fill.items():
+        text = text.replace(f"@{key}@", value)
+    put(Path(out), text.encode())
+
+def foreign_dlls(programs):
+    return sorted({f"{Path(p).name}: {d}" for p in programs for d in pe(Path(p).read_bytes())["libs"]
+                   if not WINDOWS_DLLS.fullmatch(d)})
+
+# ---- The self-test: archives with one fault each.
+def fake_pe(dlls, subsystem=2, late=(), cpu=0x8664, extra=b""):
+    base, raw = 0x1000, 0x200
+    first, second = 20 * (len(dlls) + 1), 32 * (len(late) + 1)
+    names, body = b"", b""
+    def name(d):
+        nonlocal names
+        rva = base + first + second + len(names)
+        names += d.encode() + b"\0"
+        return rva
+    for d in dlls:
+        body += struct.pack("<IIIII", 0, 0, 0, name(d), 0)
+    body += bytes(20)
+    for d in late:
+        body += struct.pack("<II", 1, name(d)) + bytes(24)
+    body += bytes(32) + names + extra
+    dirs = [(0, 0)] * 16
+    dirs[1] = (base, first)
+    if late:
+        dirs[13] = (base + first, second)
+    opt = bytearray(112) + b"".join(struct.pack("<II", *d) for d in dirs)
+    struct.pack_into("<H", opt, 0, 0x20B); struct.pack_into("<H", opt, 68, subsystem); struct.pack_into("<I", opt, 108, 16)
+    head = bytearray(b"MZ".ljust(0x40, b"\0")); struct.pack_into("<I", head, 0x3C, 0x40)
+    section = b".idata\0\0" + struct.pack("<IIII", len(body), base, len(body), raw) + bytes(16)
+    out = bytes(head) + b"PE\0\0" + struct.pack("<HHIIIHH", cpu, 1, 0, 0, 0, len(opt), 0x22) + bytes(opt) + section
+    return out.ljust(raw, b"\0") + body
+
+def fake_macho(libs, rpath=None, signed=True, minos=15, extra=b""):
+    def named(cmd, head, text):
+        body = head + text.encode() + b"\0"
+        body += bytes(-(len(body) + 8) % 8)
+        return struct.pack("<II", cmd, len(body) + 8) + body
+    cmds = [named(0xC, struct.pack("<IIII", 24, 0, 0, 0), n) for n in libs]
+    cmds.append(struct.pack("<IIIIII", 0x32, 24, 1, minos << 16, minos << 16, 0))
+    if rpath:
+        cmds.append(named(0x8000001C, struct.pack("<I", 12), rpath))
+    if signed:
+        cmds.append(struct.pack("<IIII", 0x1D, 16, 0, 0))
+    return struct.pack("<IIIIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, len(cmds), sum(map(len, cmds)), 0, 0) + b"".join(cmds) + extra
+
+def write_archive(path, files, links=(), time=1700000000, late=None, extra=()):
+    """files: path below the top folder -> (bytes, mode); extra: (full name, bytes)."""
+    folders = {""} | {str(p) for f in files for p in Path(f).parents if str(p) != "."}
+    if path.name.endswith(".zip"):
+        with zipfile.ZipFile(path, "w") as z:
+            def add(name, mode, data):
+                i = zipfile.ZipInfo(name, (2023, 11, 14, 22, 13, 20))
+                i.create_system, i.external_attr = 3, mode << 16
+                z.writestr(i, data)
+            for d in sorted(folders):
+                add(f"{TOP}/{d}".rstrip("/") + "/", 0o040755, b"")
+            for n, (data, mode) in sorted(files.items()):
+                add(f"{TOP}/{n}", 0o100000 | mode, data)
+            for n, to in links:
+                add(f"{TOP}/{n}", 0o120755, to.encode())
+            for n, data in extra:
+                add(n, 0o100644, data)
+        return
+    with tarfile.open(path, "w:gz") as t:
+        def add(name, mode, data=b"", kind=tarfile.REGTYPE, to=""):
+            i = tarfile.TarInfo(name)
+            i.mode, i.type, i.size, i.linkname = mode, kind, len(data), to
+            i.mtime = time + (name == f"{TOP}/{late}")
+            t.addfile(i, io.BytesIO(data))
+        for d in sorted(folders):
+            add(f"{TOP}/{d}".rstrip("/"), 0o755, kind=tarfile.DIRTYPE)
+        for n, (data, mode) in sorted(files.items()):
+            add(f"{TOP}/{n}", mode, data)
+        for n, to in links:
+            add(f"{TOP}/{n}", 0o777, kind=tarfile.SYMTYPE, to=to)
+        for n, data in extra:
+            add(n, 0o644, data)
+
+def self_test():
+    failed = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        def case(what, archive, files, want, **how):
+            nonlocal failed
+            write_archive(d / archive, files, **how)
+            found = list(check(d / archive))
+            good = not found if want is None else len(found) >= 1 and any(want in f for f in found)
+            failed += not good
+            print(("ok      " if good else "FAILED  ") + f"{archive.split('-')[2].split('.')[0]}: {what}: " +
+                  ("; ".join(found) or "no fault"))
+        def tree(system, programs):
+            out = {n: (b"text of " + n.encode(), 0o755 if x else 0o644) for n, x in expected(system).items()}
+            return out | {n: (data, 0o755) for n, data in zip(PROGRAMS[system], programs)}
+
+        a, dlls = "LeanPDF-gtk-windows-x86_64.zip", ["KERNEL32.dll", "api-ms-win-crt-heap-l1-1-0.dll"]
+        good = tree("windows", [fake_pe(dlls), fake_pe(dlls, 3)])
+        def viewer(data):
+            return good | {"LeanPDF-gtk.exe": (data, 0o755)}
+        case("as it should be", a, good, None)
+        case("a DLL that Windows does not have", a, viewer(fake_pe(dlls + ["libc++.dll"])), "libc++.dll")
+        case("the same among the late imports", a, viewer(fake_pe(dlls, late=["tk90.dll"])), "needs tk90.dll")
+        case("a console window", a, viewer(fake_pe(dlls, 3)), "console")
+        case("another CPU", a, viewer(fake_pe(dlls, cpu=0xAA64)), "not for x86_64")
+        case("not a program", a, viewer(b"MZ"), "damaged")
+        case("a DLL packed", a, good | {"tcl90.dll": (b"x", 0o755)}, "a file of Tcl or Tk")
+        case("a link", a, good, "link", links=[("README", "README.txt")])
+        case("a file outside", a, good, "not expected", extra=[("../x", b"x")])
+        case("a function of Tk", a, viewer(fake_pe(dlls, extra=b"\0Tk_MainEx\0")), "Tk_MainEx")
+
+        a, own = "LeanPDF-gtk-macos-arm64.zip", ["/usr/lib/libSystem.B.dylib"]
+        good = tree("macos", [fake_macho(own), fake_macho(own)])
+        plist = "LeanPdfGtk.app/Contents/Info.plist"
+        def ident(name):
+            return {plist: (plistlib.dumps({"CFBundleIdentifier": name}), 0o644)}
+        good |= ident("org.baif.leanpdf.gtk")
+        def viewer(data):
+            return good | {PROGRAMS["macos"][0]: (data, 0o755)}
+        case("as it should be", a, good, None)
+        case("the identifier of the other app", a, good | ident("org.baif.leanpdf"), "that of LeanPdf.app")
+        case("a library of Homebrew", a, viewer(fake_macho(own + ["/opt/homebrew/lib/libgmp.dylib"])), "homebrew")
+        case("a search path", a, viewer(fake_macho(own, "/Users/me/lib")), "/Users/me/lib")
+        case("no signature", a, viewer(fake_macho(own, signed=False)), "not signed")
+        case("a newer macOS", a, viewer(fake_macho(own, minos=26)), "macOS 26.0")
+        case("the signature's list is missing", a,
+             {n: f for n, f in good.items() if "CodeResources" not in n}, "missing")
+
+        if not (sys.platform == "linux" and shutil.which("cc") and shutil.which("readelf")):
+            print("NOT RUN linux: needs Linux, cc and readelf")
+            return failed
+        import platform
+        cpu = platform.machine()
+        a = f"LeanPDF-gtk-linux-{cpu}.tar.gz"
+        (d / "x.c").write_text("int x(void) { return 1; }")
+        (d / "m.c").write_text('int x(void); const char *volatile s = TEXT; int main(void) { return s[0] == 1; }')
+        def cc(*args):
+            subprocess.run(["cc", *args], check=True, cwd=d)
+        cc("-shared", "-Wl,-soname,libX11.so.6", "-o", "libX11.so.6", "x.c")
+        def program(*flags, text="LeanPDF"):
+            cc("-o", "m", f'-DTEXT="{text}"', "m.c", *flags)
+            return (d / "m").read_bytes()
+        plain = program()
+        good = tree("linux", [plain, plain])
+        good["README.txt"] = (f"Needs glibc {elf(plain)['glibc']} or later.".encode(), 0o644)
+        def viewer(data):
+            return good | {"bin/viewer-gtk": (data, 0o755)}
+        case("as it should be", a, good, None)
+        case("a library of X", a, viewer(program("-Wl,--no-as-needed", "./libX11.so.6")), "libX11.so.6")
+        case("a search path", a, viewer(program("-Wl,-rpath,/home/me/lib")), "/home/me/lib")
+        case("the name of Tcl's library", a, viewer(program(text="libtcl9.0.so")), "libtcl9")
+        case("another glibc in the README", a, good | {"README.txt": (b"Needs glibc 2.1 or later.", 0o644)}, "glibc")
+        case("another CPU", a.replace(cpu, "x86_64" if cpu != "x86_64" else "aarch64"), good, "not for")
+        case("a file more", a, good | {"bin/viewer": (b"x", 0o755)}, "bin/viewer: file not expected")
+        case("a file less", a, {n: f for n, f in good.items() if n != "licences/lean.txt"}, "licences/lean.txt: missing")
+        case("a file that everyone may write", a, good | {"LICENSE": (b"x", 0o666)}, "mode 666")
+        case("a program that runs as its owner", a, viewer(plain) | {"bin/worker": (plain, 0o4755)}, "mode 4755")
+        case("a link out of the folder", a, good, "link", links=[("lib", "/usr/lib")])
+        case("two times", a, good, "different times", late="LICENSE")
+        case("a file twice", a, good, "twice", extra=[(f"{TOP}/LICENSE", b"x")])
+        case("a file type in the menu entry", a,
+             good | {"leanpdf-gtk.desktop": (b"[Desktop Entry]\nMimeType=application/pdf;\n", 0o644)}, "file type")
+        case("a README with a gap", a, good | {"README.txt": (good["README.txt"][0] + b" @COMMIT@", 0o644)}, "filled in")
+    return failed
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="what", required=True)
+    p = sub.add_parser("licences"); p.add_argument("--lean", required=True); p.add_argument("out", type=Path)
+    p = sub.add_parser("readme"); p.add_argument("template"); p.add_argument("out"); p.add_argument("programs", nargs="*")
+    p = sub.add_parser("dlls"); p.add_argument("programs", nargs="+")
+    p = sub.add_parser("check"); p.add_argument("archive", type=Path); p.add_argument("--same", type=Path)
+    sub.add_parser("self-test")
+    a = ap.parse_args()
+    if a.what == "licences":
+        licences(a.lean, a.out)
+    elif a.what == "readme":
+        readme(a.template, a.out, a.programs)
+    elif a.what == "dlls":
+        found = foreign_dlls(a.programs)
+        print("\n".join(found), end="\n" if found else "")
+        return 1 if found else 0
+    elif a.what == "self-test":
+        failed = self_test()
+        print(f"self-test: {failed} failed" if failed else "self-test: passed")
+        return 1 if failed else 0
+    else:
+        faults = list(check(a.archive))
+        if a.same and a.archive.read_bytes() != a.same.read_bytes():
+            faults.append(f"differs from {a.same}")
+        for f in faults:
+            print(f"FAILED  {f}")
+        if not faults:
+            print(f"ok      {a.archive}" + (f", the same as {a.same}" if a.same else ""))
+        return 1 if faults else 0
+
+if __name__ == "__main__":
+    sys.exit(main())

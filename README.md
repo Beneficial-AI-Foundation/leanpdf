@@ -309,6 +309,11 @@ The viewer warns about this at startup. The rest of the confinement holds (measu
 ARM64). How the worker is confined on Windows, and what that does not cover:
 [SRC/DOC/safety.md](SRC/DOC/safety.md#windows-confinement).
 
+A **preview** of a second viewer, whose window is drawn by
+[lean-gtk](https://github.com/Beneficial-AI-Foundation/lean-gtk) instead of Tcl/Tk or AppKit, can be packed for
+the same three systems (`LeanPDF-gtk-…`). It installs beside LeanPDF and replaces nothing; no release has it yet
+([SRC/DOC/release.md](SRC/DOC/release.md#the-preview-bundles-lean-gtk)).
+
 ## Requirements
 
 * [elan](https://github.com/leanprover/elan) installs the toolchain pinned in `lean-toolchain`

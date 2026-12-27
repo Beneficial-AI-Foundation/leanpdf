@@ -58,6 +58,20 @@ Choose the build for your operating system and CPU.
 * In inspector-only downloads, open the extracted `LeanPDF-inspect-<version>-<target>`
   folder and run `inspect` (on Windows, `inspect.exe`).
 
+**The preview with the lean-gtk window** (`LeanPDF-gtk-…`; not in a release yet)
+
+A second viewer beside LeanPDF, with the same core and worker and another window. LeanPDF is the one
+for work. Both can be installed, and no preview opens PDF files by itself. What differs is in
+[viewer-gtk-differences.md](viewer-gtk-differences.md).
+
+* Linux: extract `LeanPDF-gtk-linux-<arch>.tar.gz` and run `LeanPDF-gtk/leanpdf-gtk FILE.pdf`. It needs glibc in the
+  version that its README names, and X11 or XWayland; no library has to be installed. `./install-desktop.sh` adds
+  "LeanPDF Preview (lean-gtk)" to the application menu; the README names the two files to delete to remove it.
+* Windows 10 (version 1903) or later: extract `LeanPDF-gtk-windows-x86_64.zip` and open `LeanPDF-gtk.exe`. It is not
+  signed: SmartScreen may show "Windows protected your PC", where "More info" and "Run anyway" start it.
+* macOS 15 or later on Apple silicon: extract `LeanPDF-gtk-macos-arm64.zip` and open `LeanPdfGtk.app`. It is not
+  notarized: macOS refuses the first start, and System Settings > Privacy & Security has "Open Anyway".
+
 **Build from source on Linux**
 
 Install [elan](https://github.com/leanprover/elan)
@@ -213,6 +227,35 @@ viewer smoke through the confined worker pass (task 20.7). Publishing waits for 
 stops the whole release. Only a tag push publishes a GitHub Release; a run
 started by hand on a branch builds and checks everything and keeps the archives as workflow
 artifacts.
+
+## The preview bundles (lean-gtk)
+
+Three more archives, with the viewer of Phase 30. They are built beside the archives above, by scripts of their own, and
+change none of them. VeriLib does not build, certify or sign them, and they are not in `veriapps-build.toml`.
+
+| Archive | Script | In the folder `LeanPDF-gtk/` |
+|---|---|---|
+| `LeanPDF-gtk-linux-<arch>.tar.gz` | [`linux/build-gtk.sh`](../TOOLS/packaging/linux/build-gtk.sh) | `leanpdf-gtk` (launcher), `bin/viewer-gtk`, `bin/worker`, menu entry, icon, `install-desktop.sh` |
+| `LeanPDF-gtk-windows-x86_64.zip` | [`windows/build-gtk.sh`](../TOOLS/packaging/windows/build-gtk.sh) | `LeanPDF-gtk.exe`, `worker.exe`; no DLL, because both import only what Windows has |
+| `LeanPDF-gtk-macos-arm64.zip` | [`macos/build-gtk.sh`](../TOOLS/packaging/macos/build-gtk.sh) | `LeanPdfGtk.app` as `SRC/NATIVE/macos/gtk/build.sh` signs it (ad hoc), identifier `org.baif.leanpdf.gtk` |
+
+Each also has `README.txt`, `LICENSE` and `licences/`, where `SOURCES.txt` names the file that each licence is a copy of
+and the parts whose licence text the sources do not bring.
+
+```bash
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) SRC/TOOLS/packaging/linux/build-gtk.sh OUT_DIR
+```
+
+Each script builds with lean-gtk switched on (one line of [`gtk-common.sh`](../TOOLS/packaging/gtk-common.sh)), runs the
+confinement test of the worker, packs, and checks the finished archive with
+[`gtk_bundle.py`](../TOOLS/packaging/gtk_bundle.py) `check`: exactly the expected files with safe rights and no links;
+no file, library or name of Tcl or Tk; only libraries that the system brings, and no search path for others. `gtk_bundle.py
+self-test` shows that planted faults are found. `check A --same B` compares two builds. The scripts do not run the test
+suites: the jobs `viewer-gtk`, `macos-gtk` and `windows-gtk` do. They delete nothing, and stop if the archive exists.
+[`linux/try-gtk.sh`](../TOOLS/packaging/linux/try-gtk.sh) unpacks the Linux archive and uses it on a display of its own.
+
+Lake keeps the option afterwards; `lake -R build` switches it off. Two runs in one checkout gave the same Linux archive
+(2026-12-27, the second one without compiling again); a build from nothing on two machines was not compared.
 
 ## One-time setup
 
