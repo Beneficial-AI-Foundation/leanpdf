@@ -87,6 +87,9 @@ structure Drive where
   ctx : Run.Ctx
   /-- Carries out an effect. -/
   carry : Fx → IO (Option Reply)
+  /-- Answers of the case in place of what `carry` would do: for an effect that is not built yet, or that
+  must fail. -/
+  instead : IO.Ref (Fx → Option Reply)
   /-- Whether a real worker has something to answer. -/
   waiting : IO Bool
   /-- Ends the worker. -/
@@ -130,7 +133,8 @@ def settle (d : Drive) : Test Unit := do
     let todo ← d.todo.swap #[]
     if todo.isEmpty then return
     for (id, fx) in todo do
-      match ← d.carry fx with
+      let own := (← d.instead.get) fx
+      match ← (if own.isSome then pure own else d.carry fx) with
       | some reply => d.send (.effectDone id reply)
       | none => d.send (.acknowledge id)
   fault "effects without an end"
@@ -200,6 +204,9 @@ def says (d : Drive) (part : String) : IO Bool := return (← d.shown).any fun t
 /-- Checks that the window shows a text that contains `part`. -/
 def reads (d : Drive) (part : String) : Test Unit := do
   unless ← d.says part do fault s!"the window does not say \"{part}\""
+
+/-- The status line, whole: what does not fit is cut off in the window. -/
+def status (d : Drive) : IO String := return Chrome.statusText (← d.state)
 
 /-- The title of the window. -/
 def title (d : Drive) : IO String := return (← d.machine.get).state.title
@@ -378,7 +385,7 @@ private def launch (opts : Options) (first : Files.Opening) (ctx : Run.Ctx) (car
     applicationName := "LeanPDF" }
   let d : Drive := {
     program := p, machine := ← IO.mkRef m, ctx, carry, waiting, shut, todo := ← IO.mkRef #[]
-    copied := ← IO.mkRef #[], ended := ← IO.mkRef none, frames := ← IO.mkRef 0 }
+    instead := ← IO.mkRef fun _ => none, copied := ← IO.mkRef #[], ended := ← IO.mkRef none, frames := ← IO.mkRef 0 }
   d.accept m
   d.native (.window .mapped)
   d.native (.window (.focus true))

@@ -49,4 +49,50 @@ def plain (f : DocFacts) (outline : List OutlineItem := []) : Request → Option
 def onPages (n : Nat) (act : Drive → Test Unit) (opts : Options := {}) : Test Unit :=
   scripted (plain (facts n)) (fun d _ => do d.calm; act d) opts
 
+/-! ## Looking at pages -/
+
+/-- Writes a document into the folder of the case. -/
+def Paper.save (p : Paper) (name : String) : Test System.FilePath := do
+  let file := (← read).dir / name
+  IO.FS.writeBinFile file p.bytes
+  return file
+
+/-- The middle of the canvas, device pixels. -/
+def Drive.middle (d : Drive) : IO (Int × Int) := do
+  let c ← d.canvas
+  return (c.x + c.w / 2, c.y + c.h / 2)
+
+/-- Where page `p` is in the window, device pixels: also the part that is not in view. `none`: it is not in the
+layout. -/
+def Drive.pageBox (d : Drive) (p : Nat) : IO (Option Chrome.Box) := do
+  let s ← d.state
+  let c ← d.canvas
+  return (App.View.placeOf s.canvas.places p).map fun q =>
+    ⟨c.x + q.x - s.canvas.left, c.y + q.y - s.canvas.top, q.w, q.h⟩
+
+/-- The part of a box that lies in another one. -/
+def cut (a b : Chrome.Box) : Chrome.Box :=
+  let (x, y) := (max a.x b.x, max a.y b.y)
+  ⟨x, y, max 0 (min (a.x + a.w) (b.x + b.w) - x), max 0 (min (a.y + a.h) (b.y + b.h) - y)⟩
+
+/-- Checks that page `p`, a plate of `plain`, is drawn where the layout says and nowhere else: its colour fills
+its box as far as it is in view, and the pixels around it are not the page's. -/
+def Drive.drawn (d : Drive) (p : Nat) : Test Unit := do
+  let view ← d.canvas
+  let box ← need s!"page {p + 1} in the layout" (← d.pageBox p)
+  let seen := cut box view
+  if seen.w == 0 || seen.h == 0 then fault s!"page {p + 1} is not in view"
+  else
+    let n ← d.count seen (· == colour p)
+    unless n == (seen.w * seen.h).toNat do fault s!"page {p + 1}: {n} of {seen.w * seen.h} pixels have its colour"
+    let around := cut ⟨box.x - 2, box.y - 2, box.w + 4, box.h + 4⟩ view
+    let m ← d.count around (· == colour p)
+    unless m == n do fault s!"page {p + 1} is drawn over its edge"
+
+/-- Checks that the square of page `p` is in the middle of the canvas. -/
+def Drive.showsPage (d : Drive) (p : Nat) : Test Unit := do
+  let (x, y) ← d.middle
+  same s!"the colour in the middle, page {p + 1}" (← d.pixel x y) (colour p)
+
+
 end LeanPdf.Shell.Gui.Test
