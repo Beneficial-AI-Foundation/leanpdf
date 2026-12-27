@@ -57,22 +57,25 @@ def tileRect (x y : Int) (ratio : Rat) (t : View.Tile) : IRect :=
   let edge (n : Nat) : Int := (ratio * n).floor
   ⟨x + edge t.x, y + edge t.y, x + edge (t.x + t.w), y + edge (t.y + t.h)⟩
 
-/-- The picture of a page: its image or paper, over it the tiles of the zoom before until everything is
-sharp, over these its tiles. What lies under a full set of tiles is left out. -/
+/-- The picture of a page: its image or paper; over it the tiles of the zoom before until everything is
+sharp; over these its tiles. Under a tile nothing is painted: where a page is in tiles, what is coarse
+or old is drawn only in the places of those that are missing. These places cover all that is in view
+(`View.tilesFor_covers`). -/
 def picture (c : Part) (port : IRect) (p : View.Place) (place : IRect) : List DisplayList :=
-  let tiles := c.tiles.filterMap fun (k, t, i) =>
-    if k.page == p.page then i.bind fun i => stretched port i (tileRect place.x0 place.y0 1 t) else none
-  let whole := (stretched port ((c.images[p.page]?.join.map (·.image)).getD sheet) place).toList
-  let covered := c.tiled p.page && (View.viewVisible (c.tiledPages.filter (·.page == p.page))).all
-    fun (_, t) => c.tiles.any fun (k, u, i) => k.page == p.page && u == t && i.isSome
-  if covered then tiles
-  else if !c.tiled p.page && c.pictured p.page then whole
-  else
-    let z := c.zooms[p.page]?.getD 1
-    whole ++ (c.before.filterMap fun (k, t, i) =>
-      if k.page == p.page && 0 < k.zoom then
-        stretched port i (tileRect place.x0 place.y0 (z / k.zoom) t)
-      else none) ++ tiles
+  let z := c.zooms[p.page]?.getD 1
+  let whole := (c.images[p.page]?.join.map (·.image)).getD sheet
+  let old := c.before.filter fun (k, _) => k.page == p.page && 0 < k.zoom
+  let coarse (port : IRect) : List DisplayList :=
+    (stretched port whole place).toList ++ old.filterMap fun (k, t, i) =>
+      stretched port i (tileRect place.x0 place.y0 (z / k.zoom) t)
+  if c.tiled p.page then
+    let shown := c.tiles.filterMap fun (k, t, i) => if k.page == p.page then i.map (t, ·) else none
+    let missing := (View.viewVisible (c.tiledPages.filter (·.page == p.page))).filter
+      fun (_, t) => !shown.any (·.1 == t)
+    missing.flatMap (fun (_, t) => ((common (tileRect place.x0 place.y0 1 t) port).map coarse).getD []) ++
+      shown.filterMap fun (t, i) => stretched port i (tileRect place.x0 place.y0 1 t)
+  else if c.pictured p.page then (stretched port whole place).toList
+  else coarse port
 
 /-- What another area draws over page `p`, whose picture lies in the given frame (`Gui/View.lean`). -/
 abbrev Layer := (p : Nat) → IRect → List DisplayList
@@ -142,7 +145,7 @@ def view (c : Part) (layers : Layer := fun _ _ => []) (minimum : Size := ⟨.ofP
     kind := .custom "PageCanvas"
     key := some (LeanGtk.Storable.encode c.clicks)
     props := {
-      minimum, clipped := true,
+      minimum := c.aiming.getD minimum, clipped := true,
       accessibilityLabel := some "Pages", accessibilityRole := some .image,
       draw := some fun frame _ _ => draw c layers frame }
     handlers := { onAdjust := some fun

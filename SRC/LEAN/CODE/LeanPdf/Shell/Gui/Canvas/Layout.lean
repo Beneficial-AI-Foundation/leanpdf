@@ -95,7 +95,7 @@ def Part.clamp (c : Part) : Part :=
 and tiles stay if the zoom does; at another zoom images are shown scaled, and so are the tiles of the
 zoom before if they covered the view (`sharp`; else those that are shown scaled already). -/
 def Part.lay (c : Part) (o : Options) (pages : Array PageGeom) (basis : Nat) (sharp : Bool) : Part :=
-  let c := { c with strip := (o.scale.edge (.ofPx barWidth)).toNat }
+  let c := { c with shown := basis, strip := (o.scale.edge (.ofPx barWidth)).toNat }
   let z := c.baseZoom o pages basis
   let rows := c.rows pages.size
   let sizes : Array (Nat × Nat) := pages.mapIdx fun p g =>
@@ -108,11 +108,11 @@ def Part.lay (c : Part) (o : Options) (pages : Array PageGeom) (basis : Nat) (sh
   let places := if c.rtl && c.spread != .none then places.map (View.mirrorPlace w) else places
   let whole := pages.map fun g => wholeZoom z (c.turn g) g.box
   let t := { c with
-    port, places, region := (w, h), shown := basis, whole, zooms := pages.map fun _ => z
+    port, places, region := (w, h), whole, zooms := pages.map fun _ => z
     images := if c.images.size == pages.size then c.images else Array.replicate pages.size none }.clamp
   if t.zooms == c.zooms && whole == c.whole then t
   else
-    { t with failed := [], unfinished := [], tiles := []
+    { t with failed := [], unfinished := [], tiles := [], arrived := []
              before := if sharp || c.before.isEmpty then c.tiles.filterMap fun (k, t, i) => i.map (k, t, ·) else c.before }
 
 /-! ### Which page -/

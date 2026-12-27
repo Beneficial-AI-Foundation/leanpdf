@@ -79,7 +79,7 @@ of its own. When the server is slower than the input, lean-gtk finds both blocks
 use and sends whole frames through the socket instead (`Backend/X11/Shm.lean`, `Share.plan`); the
 server's reports that a block is free again wait behind the input that is queued, so it does not
 recover before the input ends, and the picture falls seconds behind (measured in task 30.9). -/
-def stepNs : Nat := 8000000
+def stepNs : Nat := 4000000
 
 /-- Most pixels of one page image (64 MiB of RGBA). A page that would be larger is shown at a lower
 zoom (`View.capZoom`); tiles for deep zoom belong to task 30.11. -/

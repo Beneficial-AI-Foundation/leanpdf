@@ -23,6 +23,11 @@ open LeanPdf LeanPdf.Core LeanPdf.Core.Raster.Geom LeanPdf.Shell.App
 
 /-! ### Scrolling -/
 
+/-- The step is drawn, and the next one waits (`Part.pacing`). The pause begins when the frame has been
+painted: a timer without delay is handled after it. -/
+def paced (r : Step Part) : Step Part :=
+  { r with part := { r.part with pacing := true }, cmds := .after 0 (.canvas .drawn) :: r.cmds }
+
 /-- Scrolls by device pixels; no work when nothing moves. The first step is drawn at once, further ones
 at most every `stepNs`. -/
 def scroll (s : State) (c : Part) (dx dy : Int) : Step Part :=
@@ -30,9 +35,7 @@ def scroll (s : State) (c : Part) (dx dy : Int) : Step Part :=
   else
     let t := { c with left := (c.left + dx).toNat, top := (c.top + dy).toNat }.clamp
     if t.left == c.left && t.top == c.top then .same c
-    else
-      let r := settle s { t with pacing := true }
-      { r with cmds := .after stepNs (.canvas .step) :: r.cmds }
+    else paced (settle s t)
 
 /-- Scrolls to a position. -/
 def scrollTo (s : State) (c : Part) (left top : Nat) : Step Part :=
@@ -193,7 +196,7 @@ def setView (s : State) (c : Part) (mode : View.ScrollMode) (spread : View.Sprea
 def rotate (s : State) (c : Part) (clockwise : Bool) : Step Part :=
   let turned := { c with
     rot := if clockwise then View.rotCw c.rot else View.rotCcw c.rot
-    images := c.images.map fun _ => none, tiles := [], before := [], failed := [], unfinished := [] }
+    images := c.images.map fun _ => none, tiles := [], arrived := [], before := [], failed := [], unfinished := [] }
   anchored s c turned (c.port.1 / 2) (c.port.2 / 2)
 
 /-- The canvas has another size: a page the viewer went to is shown from its top as before, the start of
@@ -245,7 +248,10 @@ def update (m : Msg) (s : State) : Step Part :=
         cmds := [.after (View.wheelGapMs * 1000000) (.canvas .rested)] }
     else .same { c with wheel := {}, resting := false }
   | .blurred => .same { c with held := none, aiming := none, shift := false }
-  | .step => scroll s { c with pacing := false, owed := (0, 0) } c.owed.1 c.owed.2
+  | .drawn => { part := c, cmds := [.after stepNs (.canvas .step)] }
+  | .step =>
+    let r := scroll s { c.absorb with pacing := false, owed := (0, 0) } c.owed.1 c.owed.2
+    if c.arrived.isEmpty || r.part.pacing then r else paced (settle s r.part)
   | .zoom (.larger p) => match View.stepInZ (c.current s.opts) s.opts.scaling with
     | some z => setZoom s c (.pct z) p
     | none => .same c
@@ -287,7 +293,9 @@ def notice (n : Notice) (s : State) : Step Part :=
     else settle s (openView s)
   | .closed => settle s (openView s)
   | .layers | .preview => settle s c.stale
-  | .delivered => settle s (c.prune s.pages.size)
+  | .delivered =>
+    if c.pacing || c.arrived.isEmpty then settle s (c.prune s.pages.size)
+    else paced (settle s (c.absorb.prune s.pages.size))
   | .marks | .escaped => .same c
 
 /-- The pixels of an answer. The renderer's pages are opaque (`Core.Raster.Clip`), so their bytes are
@@ -320,10 +328,10 @@ def answer (w : Want) (a : Answer) (s : State) : Step Part :=
       | .error (some why) => .say { c with failed := k.page :: c.failed } why
       | .error none => .same c
   | .tile k t =>
-    if k != c.tileKey s.gen k.page || !c.tiled k.page || c.hasTile k.page t then .same c
+    if k != c.tileKey s.gen k.page || !c.tiled k.page || c.hasTile k.page t || answered c.arrived k.page t then .same c
     else match imageOf a (some (t.w, t.h)) with
-      | .ok (image, complete) => noted { c with tiles := (k, t, some image) :: c.tiles } k.page complete
-      | .error (some why) => .say { c with tiles := (k, t, none) :: c.tiles } why
+      | .ok (image, complete) => noted { c with arrived := (k, t, some image) :: c.arrived } k.page complete
+      | .error (some why) => .say { c with arrived := (k, t, none) :: c.arrived } why
       | .error none => .same c
   | _ => .same c
 

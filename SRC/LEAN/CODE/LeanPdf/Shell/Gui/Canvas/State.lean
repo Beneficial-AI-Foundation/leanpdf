@@ -61,6 +61,8 @@ inductive Msg where
   | rested
   /-- The window lost the keyboard focus: the release of a key or button may never come. -/
   | blurred
+  /-- The last step of a scroll has been drawn: the pause before the next one begins. -/
+  | drawn
   /-- The next step of a scroll may be drawn (`Part.pacing`). -/
   | step
   /-- Change the zoom. -/
@@ -136,7 +138,7 @@ structure Part where
   /-- The page the viewer itself went to and the scroll position it chose for it: while the view stays
   there, that is the current page, not the one in the middle. -/
   own : Option (Nat × Nat) := none
-  /-- A scroll was drawn less than `stepNs` ago: until `Msg.step` comes, further scrolling is only
+  /-- A step of a scroll was drawn less than `stepNs` ago: until `Msg.step` comes, further scrolling is only
   added up in `owed`. -/
   pacing : Bool := false
   /-- Scrolling that is not drawn yet. -/
@@ -162,6 +164,9 @@ structure Part where
   unfinished : List Nat := []
   /-- The tiles of pages too large for one image, at the present zoom; `none`: it could not be drawn. -/
   tiles : List (View.Key × View.Tile × Option LeanGtk.Image) := []
+  /-- Tiles that have come and are not shown yet: they wait for the next step (`pacing`), because every
+  frame of a page in tiles is painted whole. -/
+  arrived : List (View.Key × View.Tile × Option LeanGtk.Image) := []
   /-- The tiles of the zoom before, shown scaled until the page is sharp again (`Part.sharp`). -/
   before : List (View.Key × View.Tile × LeanGtk.Image) := []
   /-- Where Back and Forward go. -/

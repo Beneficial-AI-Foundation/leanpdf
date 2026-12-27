@@ -52,9 +52,15 @@ def Part.tiledPages (c : Part) : List View.TiledPage :=
 /-- **The tiles of the view**: those in view, then a ring around them, as many as the budget allows. -/
 def Part.wantedTiles (c : Part) : List (Nat × View.Tile) := View.viewTiles c.tiledPages tileBudget
 
-/-- Tile `t` of page `p` has been answered. -/
-def Part.hasTile (c : Part) (p : Nat) (t : View.Tile) : Bool :=
-  c.tiles.any fun (k, u, _) => k.page == p && u.col == t.col && u.row == t.row
+/-- One of these answers is for tile `t` of page `p`. -/
+def answered (tiles : List (View.Key × View.Tile × Option LeanGtk.Image)) (p : Nat) (t : View.Tile) : Bool :=
+  tiles.any fun (k, u, _) => k.page == p && u.col == t.col && u.row == t.row
+
+/-- Tile `t` of page `p` has been answered and is shown. -/
+def Part.hasTile (c : Part) (p : Nat) (t : View.Tile) : Bool := answered c.tiles p t
+
+/-- Shows the tiles that have arrived. -/
+def Part.absorb (c : Part) : Part := { c with tiles := c.arrived ++ c.tiles, arrived := [] }
 
 /-- **Nothing coarse or old is in view.** -/
 def Part.sharp (c : Part) : Bool :=
@@ -68,7 +74,7 @@ def Part.arrange (c : Part) (o : Options) (pages : Array PageGeom) (basis : Nat)
 /-- The pages have changed but not their size: all pictures are asked for again and shown until then. -/
 def Part.stale (c : Part) : Part :=
   { c with
-    images := c.images.map (·.map ({ · with zoom := 0 })), failed := [], unfinished := [], tiles := []
+    images := c.images.map (·.map ({ · with zoom := 0 })), failed := [], unfinished := [], tiles := [], arrived := []
     before := if c.sharp || c.before.isEmpty then c.tiles.filterMap fun (k, t, i) => i.map (k, t, ·)
       else c.before }
 
@@ -126,7 +132,7 @@ a request of priority 0 may stop another one that runs. -/
 def tileWants (s : State) (c : Part) : List Gui.Msg :=
   let visible := (View.viewVisible c.tiledPages).length
   let missing := (c.wantedTiles.zipIdx.map fun ((p, t), i) => (p, t, if i < visible then 1 else 2)).filter
-    fun (p, t, _) => !c.hasTile p t
+    fun (p, t, _) => !c.hasTile p t && !answered c.arrived p t
   let asked := s.work.pending.filterMap fun p => match p.want with
     | .tile k t => some (k, t, p.prio)
     | _ => none
