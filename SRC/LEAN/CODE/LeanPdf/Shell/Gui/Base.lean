@@ -76,6 +76,9 @@ structure Options where
   /-- The toolkit's fonts, to draw the texts of the bars once and for all (`Chrome/Still.lean`). Without
   them, as in tests, these texts are in the window but nothing is drawn. -/
   fonts : Option (LeanGtk.LayoutFonts .default) := none
+  /-- The substitutes for fonts that a document does not embed, as the worker finds them too: with them
+  the window knows which fonts are missing on a page. -/
+  subst : Core.Raster.Subst.SubstFonts := {}
 
 /-- The timer's interval, as in the Tk viewer (`Viewer.pollMs`). -/
 def pollMs : Nat := 15

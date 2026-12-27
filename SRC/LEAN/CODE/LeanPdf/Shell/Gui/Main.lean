@@ -105,12 +105,14 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
   let session : Session := { worker, requests := ← App.mkRef [], document := ← App.mkRef 0 }
   session.setDocument (some (firstDocument, bytes))
   session.submit factsSerial .docFacts 0
+  -- While the worker reads the document. The monitor allows and logs it only at the start.
+  let subst ← Fonts.substFontsApp limits
   let size ← startSize
   let config : LeanGtk.Driver.Config := {
     size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := some setup.scale, background := Canvas.background,
     applicationName := "LeanPDF", windowClass := "LeanPDF", sharedMemory := setup.sharedMemory }
   return .ok { session, config, first := { grant, bytes }
-               opts := { scale := setup.scale, size, route := setup.route } }
+               opts := { scale := setup.scale, size, route := setup.route, subst } }
 
 /-- What the loop asks of a session. -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=

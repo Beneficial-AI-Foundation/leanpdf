@@ -96,17 +96,17 @@ def toolbarView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
       let v := Toolbar.ViewChoice.ofModes s.canvas.mode s.canvas.spread
       choiceBox s b r "view" v.label .view (icon := some v.key)
 
-/-- The go-to bar. -/
-def gotoView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
-  let (l, f, go, close) := gotoBoxes b
+/-- The go-to bar: `r` in the area `b`. -/
+def gotoView (s : State) (b r : Box) : LeanGtk.View Gui.Msg := Group do
+  let (l, f, go, close) := gotoBoxes r
   label s b l "Go to page (number or label):"
   field s b f .goto "Go to page" (s.chrome.gotoText.getD "") fun t => .chrome (.goto (.edit t))
   textButton s b go "goto go" "Go" (some (.chrome (.goto .commit)))
   textButton s b close "goto close" "Close" (some (.chrome (.goto .revert)))
 
 /-- The find bar. What it finds is the overlay's part (task 30.12). -/
-def findView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
-  let (l, f, prev, next, close, note) := findBoxes b
+def findView (s : State) (b r : Box) : LeanGtk.View Gui.Msg := Group do
+  let (l, f, prev, next, close, note) := findBoxes r
   label s b l "Find:"
   field s b f .find "Find" s.overlay.findText fun t => .overlay (.find (.edit t))
   textButton s b prev "find prev" "Previous" (some (.overlay (.find .prev)))
@@ -128,8 +128,8 @@ def barsView (s : State) (bands : List Band) (key : String) : Option (LeanGtk.Vi
         | .identity => label s b line (identityText s) paper
         | .menubar => menubarView s b
         | .toolbar => toolbarView s b
-        | .goto => gotoView s b
-        | .find => findView s b
+        | .goto => gotoView s b r
+        | .find => findView s b r
         | .fonts => label s b line (fontNote s) warning.2
         | .status => label s b line (statusText s) dim).id key
 

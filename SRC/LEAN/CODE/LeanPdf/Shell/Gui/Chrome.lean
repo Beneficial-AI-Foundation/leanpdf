@@ -247,7 +247,7 @@ def answer (w : Want) (a : Answer) (s : State) : Step Part :=
   let c := s.chrome
   match w with
   | .fonts _ page =>
-    match a.get fun | .pageInfo _ _ _ _ needs => some (Worker.Serve.toNeeds needs) | _ => none with
+    match a.get fun | .pageInfo _ _ _ _ needs => some ((Worker.Serve.toNeeds needs).missing s.opts.subst) | _ => none with
     | .ok needs =>
       let text := Fonts.Missing.warning (s.opts.platform != .aqua) needs
       .same { c with fontNotes := c.fontNotes.insert page text }
@@ -262,7 +262,9 @@ def menuKey (s : State) (p : Popup) (k : LeanGtk.KeyEvent) (act : Option LeanGtk
   let c := s.chrome
   let rs := rows s p
   let turn (by' : Nat) : Step Part := match p with
-    | .menu i => .same { c with popup := some (.menu ((i + by') % Menu.menubar.length)), row := none }
+    | .menu i =>
+      let next : Popup := .menu ((i + by') % Menu.menubar.length)
+      .same { c with popup := some next, row := nextRow (rows s next) none true }
     | _ => .same c
   -- A shortcut of a command closes the menu and does what it says.
   if k.modifiers.control || k.modifiers.meta then

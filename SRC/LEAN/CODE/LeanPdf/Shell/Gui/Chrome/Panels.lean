@@ -39,7 +39,7 @@ def card (s : State) (w h : Int) (content : Box → LeanGtk.View Gui.Msg) : Lean
 /-! ### About -/
 
 /-- The lines of the About window under the name. -/
-def aboutLines : List String := Menu.aboutDetail :: "" :: Menu.aboutText.splitOn "\n"
+def aboutLines : List String := Menu.aboutText.splitOn "\n"
 
 /-- The About window. -/
 def aboutView (s : State) : LeanGtk.View Gui.Msg :=

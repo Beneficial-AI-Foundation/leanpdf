@@ -169,7 +169,10 @@ def sideView (s : State) : LeanGtk.View Gui.Msg :=
         | _ => none } }
     place b sash <| .emit {
       kind := .custom "Divider"
-      props := { minimum := ⟨len sash.w, len sash.h⟩, accessibilityLabel := some "Width of the side bar" }
+      props := {
+        minimum := ⟨len sash.w, len sash.h⟩, accessibilityLabel := some "Width of the side bar"
+        -- Without a function to draw, a custom node has no size and is never hit.
+        draw := some fun _ _ _ => .container [] }
       handlers := { drag := some {
         changed := fun d => .side (.drag d.x.toRat.floor false)
         ended := some fun d => .side (.drag d.x.toRat.floor true), minimumDistance := .ofPx 1 } } }
