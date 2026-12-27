@@ -103,6 +103,9 @@ def dragged : State := answered (n := 9) (s := drag seven (at' seven 0 (72 + 45)
   let (t, cmds') := update (.overlay (.copy none)) seven
   cmds.isEmpty && cmds'.isEmpty && s.chrome.status == "copying needs a key or a button" &&
     t.chrome.status.startsWith "nothing selected"
+-- Ctrl+C too says why, but not without a document.
+#guard (after seven [ctrlC]).chrome.status.startsWith "nothing selected" &&
+  !(after seven [.command .close, ctrlC]).chrome.status.startsWith "nothing selected"
 -- A click clears the selection; so does Escape.
 #guard (clicks dragged 1 (at' seven 0 300 400)).overlay.sel == none &&
   (after dragged [press .escape]).overlay.sel == none

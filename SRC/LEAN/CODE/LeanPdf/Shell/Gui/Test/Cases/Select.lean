@@ -30,9 +30,8 @@ def prose : Booklet := { leaves := [⟨[fox, dog, foot], [], [], "", "", 0⟩, �
 
 /-- Selecting on one page, and copying. -/
 def copyCase : Test Unit := prose.onWorker fun d => do
-  let before ← d.status
   same "copying without a selection" (← d.copy) "nothing"
-  d.tells before
+  d.tells "nothing selected (drag over text, double-click a word, or Ctrl+A)"
   d.over 0 fox "quick brown"
   same "a drag" (← d.chosen) "quick brown"
   d.tells "page 1: selected 11 characters (Ctrl+C copies)"
