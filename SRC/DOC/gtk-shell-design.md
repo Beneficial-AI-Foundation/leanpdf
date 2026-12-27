@@ -310,35 +310,241 @@ Cost: up to 15 ms per answer, and wake-ups while work is open. An idle viewer ha
 to an `EffectId`, with something that wakes the loop's wait. Then steps 2 and 3 go away; `Msg` and
 `Reply` stay.
 
-## 8. Messages
+## 8. Messages, effects, state (built in 30.10b)
 
-`Viewer.handle` (`App/Viewer.lean:8443`) matches 72 different event names, not 65. One type `Msg`
-replaces them, with typed arguments. Coordinates are `LeanGtk` points, not strings.
+`Viewer.handle` (`App/Viewer.lean:8443`) matches 72 different event names, not 65, and keeps 160 fields of
+state. In the new viewer one type `Msg`, one type `Fx` and one value `State` replace them.
 
-| `Msg` | Replaces |
+### 8.1 The frame
+
+**Seven areas.** Canvas (30.11), Overlay and Edit (30.12), Chrome and Side (30.13), Files and Work (30.14).
+An area `A` has its part of the state and its messages in `Gui/A/State.lean` and its hooks in `Gui/A.lean`.
+`Gui/Model.lean` states the contract. An area reads the whole state, and the type of its steps lets it
+change only its own part; it reaches others by messages (`Step.send`), handled in the same turn.
+So the four rows edit disjoint files.
+
+| File | Content | Edited by |
+|---|---|---|
+| `Base.lean`, `Msg.lean`, `Model.lean` | options, the open document; the shared messages; the state, the contract | nobody; a new `Notice` is one line |
+| `Update.lean`, `Command.lean`, `View.lean` | the dispatcher and the program; the menu commands; how the views fit together | nobody |
+| `Fx.lean` | the effects and their answers, one type for each group | a row edits only its group's type |
+| `Exec/Work.lean`, `Exec/Files.lean` | carrying out `Fx.work`, `Fx.file`, `Fx.chooser` | 30.14 |
+| `Exec/Links.lean`, `Exec/Log.lean` | carrying out `Fx.link`, `Fx.log` | 30.12, 30.13 |
+
+**`Msg`** has one constructor for each area (`canvas`, `overlay`, `edit`, `chrome`, `side`, `files`, `work`)
+and the shared ones: `gesture`, `held`, `key`, `pointer`, `window`, `command`, `pressed`, `opening`, `escape`, `notice` (news to all
+areas), `answer` (of the worker, to the area that wants it) and `reply` (to an effect).
+
+**Requests to the worker.** An area says what it wants and how urgently (`Work.Msg.ask`, `Work.Msg.drop`; the type `Want`).
+Only Work knows serial numbers. An answer with a number that is not open is dropped there
+(`late_answer_dropped`), and a request of an older `State.gen` is cancelled.
+
+**Keys and buttons** come from `Sub.activated`, so a command from a key carries the activation that the clipboard
+needs; `Sub.rawKeys` adds the repeats of a held key. Presses arrive for the whole window, without a count of clicks;
+moves of the pointer do not arrive (N2, N10: 30.12).
+
+**`Fx`**: `work` (ask, cancel, raise, collect, setDoc), `file` (read, compare, write, probe, seed, date; with a `Grant`
+or a path; **no `Op` gives the date yet**, the Tk viewer asks Tcl), `chooser` (start, list, stop, answer; types only until 30.7b), `link` (openUri), `log` (filesTouched).
+`Reply` has one constructor for each group and `notBuilt`, which the user sees. Copying is `Cmd.clipboardWrite` with
+the activation of the event. All three hosts decline `Cmd.openURI` (`X11/Host.lean:195`, `Mac/Loop.lean:174`,
+`Win/Loop.lean:285`), so links go through `Fx.link`.
+
+**Where this differs from the first proposal**
+
+| Proposal | Built | Why |
+|---|---|---|
+| One constructor for each kind of message (`go`, `view`, `field`, …) | One for each area, with the kinds inside | A row can add a message without editing a shared file |
+| No message for menu commands | `command` with `Menu.Cmd` | Menus, tool bar and keys share the table; `route` is total, so no command is forgotten |
+| `question` and `chooser` beside `file` | In `files`; the question about a link in `overlay` | They belong to the area that asks |
+| `workTick`, `work (r : Reply)` | `work .tick`; `reply`, then `answer` with the `Want` | The area gets its answer with what it asked for, not with a number |
+| `Fx` flat; `listDir`, `query` | Grouped by who carries it out; `query` became `compare` and `probe` | Each group has its own file; the pure side gets the arguments of `Save.targetProblem` and `Save.DiskState` |
+| No `raise` | `work (.raise ..)` | The skeleton needed it: a page that comes into view |
+
+**The accounts** (8.2, 8.3) are checked against the source by `python3 -I SRC/LEAN/TEST/GuiTests/account.py`: every event name of
+`handle` and every field of `structure State` has exactly one row, every row names one, and every message and field
+named here is declared. It cannot judge the reasons. `opts` is `Gui.Options`, `doc` is `Gui.Opened` in `files.doc`, `State` is `Gui.State`.
+
+### 8.2 The 72 events
+
+| Event | Message, or why there is none |
 |---|---|
-| `go (g : Go)`: next, prev, prevEnd, first, last, back, forward, page, outline | `next prev prevEnd first last back forward goto outline` |
-| `view (v)`: mode, zoom step, zoom to, rotate, resized, scrolled | `viewMode zoom rotate resize wheel viewChanged` |
-| `pointer (p)`: press, drag, release, word, hover, context menu | `press drag release word hover popup clickAway` |
-| `select (s)`: all, copy with its `UserActivation` | `selectall copy` |
-| `find (f)` | `find` |
-| `side (s)`: panel, outline toggle, layer, thumbnails, attachments | `outlineToggle panel olToggle layer lyToggle thView thClick thKey thBlur attSave attProbe attSelect` |
-| `field (f)`: page number edit, commit, revert | `pageEntry pageRevert` |
-| `edit (e)`: tool, highlight, note, draw, text, delete, undo, redo | `tool highlight hlTool note noteEv noteDeleteKey markDelete deleteKey backspace undo redo showAll popClick popDrag edClick edDrag ftCommit` |
-| `file (f)`: open, dropped, close, save, saveAs, import, export, quit | `openFile drop close save saveAs importXfdf exportXfdf quit opening` |
-| `chooser (i : FileChooser.Input)` | the native dialogs |
-| `question (q)`: overwrite, unsaved, link, each with its answer | the native dialogs |
-| `panel (o)`: ask for the log, the log arrived | `filesTouched` |
+| `next` | `canvas (.go .next)` |
+| `prev` | `canvas (.go .prev)` |
+| `prevEnd` | `canvas (.go .prevEnd)` |
+| `first` | `canvas (.go .first)` |
+| `last` | `canvas (.go .last)` |
+| `back` | `canvas (.go .back)` |
+| `forward` | `canvas (.go .forward)` |
+| `viewChanged` | not needed: Tk reported a scroll of its canvas; here the canvas itself changes `canvas.top` |
+| `renderMore` | not needed: every change of the canvas ends in `Canvas.settle`, which asks for what is missing |
+| `prefetch` | not needed: `Canvas.settle` also asks for the page before and the page after |
+| `poll` | `work .tick` |
+| `openPoll` | `work .tick`; the answers then go to their areas |
+| `viewMode` | `canvas (.scrollMode m)`, `canvas (.spread m)` |
+| `zoom` | `canvas (.zoom (.larger p))`, `canvas (.zoom (.smaller p))`, `canvas (.zoom (.choose c))` |
+| `rotate` | `canvas (.rotate b)` |
+| `wheel` | `canvas (.wheel d)`; with Control `canvas (.zoom (.larger p))` (need N1) |
+| `resize` | `window` with the size of the window; the dispatcher then sends `canvas (.resized v)` |
+| `openFile` | `files .openDocument` |
+| `drop` | `files (.dropped ps)` |
+| `close` | `files .close` |
+| `save` | `files .save` |
+| `saveAs` | `files .saveAs` |
+| `importXfdf` | `files .importXfdf` |
+| `exportXfdf` | `files .exportXfdf` |
+| `quit` | `files .quit` |
+| `smoke` | not needed: tests drive the pure program (30.15) |
+| `press` | `pointer` with the action `down` |
+| `drag` | `pointer` with the action `move` |
+| `release` | `pointer` with the action `up` |
+| `word` | `pointer` with two clicks |
+| `selectall` | `overlay .selectAll` |
+| `copy` | `overlay (.copy act)` |
+| `find` | `overlay (.find .next)`, `overlay (.find .prev)`, `overlay (.find .stop)`; the text: `overlay (.find (.edit t))` |
+| `hover` | `overlay (.hover p)` |
+| `outlineToggle` | `side .toggle` |
+| `panel` | `side (.panel p)` |
+| `outline` | `side (.outline k)` |
+| `olToggle` | `side (.outlineRow k)` |
+| `layer` | `side (.layer k)` |
+| `lyToggle` | `side (.layerRow k)` |
+| `thView` | `side (.thumbScroll y)` |
+| `thClick` | `side (.thumbPress y)` |
+| `thKey` | `side (.thumbKey k)` |
+| `thBlur` | `side .thumbBlur` |
+| `attSave` | `side (.attachmentSave k)`; Side then sends `files (.saveAttachment k)` (30.13) |
+| `attProbe` | `side (.attachmentSize k)` |
+| `attSelect` | `side (.attachment k)` |
+| `pageEntry` | `chrome (.page .commit)`; the typing before: `chrome (.page (.edit t))` |
+| `pageRevert` | `chrome (.page .revert)` |
+| `goto` | `chrome (.goto .commit)`; the bar opens with `chrome (.goto (.edit t))` |
+| `popup` | `chrome (.contextMenu p)` |
+| `filesTouched` | `chrome .filesTouched` |
+| `tool` | `edit (.tool t)` |
+| `highlight` | `edit (.highlight c)` |
+| `hlTool` | `edit .highlightTool` |
+| `showAll` | `edit .showAll` |
+| `note` | `edit (.note p)` |
+| `noteEv` | `edit (.noteEvent e)`; the text of the field: `edit (.noteText t)` |
+| `noteDeleteKey` | `edit .deleteNote` |
+| `markDelete` | `edit .deleteMark` |
+| `deleteKey` | `key`, which `Edit.key` turns into one of the two before |
+| `backspace` | `key`: `Edit.key` if a note or mark is selected, else a page up of the canvas |
+| `undo` | `edit .undo` |
+| `redo` | `edit .redo` |
+| `popClick` | `edit (.highlightPop x y false)` |
+| `popDrag` | `edit (.highlightPop x y true)` |
+| `edClick` | `edit (.editorPop x y false)` |
+| `edDrag` | `edit (.editorPop x y true)` |
+| `ftCommit` | `edit .commitBox`; the typing before: `edit (.boxText t)` |
 | `escape` | `escape` |
-| `workTick`, `work (r : Reply)` | `poll openPoll renderMore prefetch` |
+| `clickAway` | `pressed` |
+| `opening` | `opening` |
 
-`smoke` has no message: tests drive the pure program.
+### 8.3 The fields of the state
 
-`Fx` has: `work`, `collect`, `cancel` (worker); `read`, `write`, `query` with a `Grant`; `chooserBegin`,
-`listDir`, `chooserEnd`, `answer (a : WindowAnswer)`; `openLink address`; `filesTouched`. `Reply` has one
-constructor for each `Fx` that answers. Copying is `Cmd.clipboardWrite` with the activation of the event.
-Links go through `Fx.openLink` and our `Op.openUri`; all three hosts decline `Cmd.openURI`
-(`X11/Host.lean:195`, `Mac/Loop.lean:174`, `Win/Loop.lean:285`).
+| Field | Field, or why there is none |
+|---|---|
+| `path` `grant` | `files.grant`; the path is in the grant |
+| `doc` | `files.doc` |
+| `parsed` `view` `inproc` | not needed: they belong to rendering in the viewer's own process; here only the worker parses |
+| `preview` `previewSerial` | `edit.preview` |
+| `previewAsk` | `work.pending` (`Want.preview`); its number: `edit.previews` |
+| `previewWorker` `previewSrc` | not needed in the state: `Exec/Work.lean` holds the sessions (30.14) |
+| `busy` | `files.busy` |
+| `gen` | `State.gen` |
+| `page` | derived: `Canvas.Part.page`, the page in the middle or the one the viewer went to (`canvas.own`) |
+| `canvasW` `canvasH` | `canvas.view` |
+| `zoomSel` | `canvas.choice` |
+| `rot` | `canvas.rot` |
+| `scaling` | `opts.scale` |
+| `cache` `photos` | `canvas.images`: the pages near the view at the present zoom, bounded by `Part.reach` |
+| `partialKeys` | `canvas.unfinished` |
+| `partialSaid` | not needed: the message is sent once, with the image |
+| `subst` | not needed: only the worker reads substitute fonts |
+| `fontWarnings` | `chrome.fontNotes` |
+| `shown` `shownZoom` `shownRot` | derived: from `canvas.zooms` and `canvas.rot`; what is on screen is always the state |
+| `imgX` `imgY` | `canvas.places` |
+| `pending` | not needed: the places are known in the same turn, so a jump scrolls at once |
+| `regionW` `regionH` | `canvas.region` |
+| `texts` | `overlay.texts` |
+| `sel` | `overlay.sel` |
+| `pressPt` `pressPage` | `overlay.press` |
+| `query` | `overlay.query` |
+| `hit` | `overlay.hit` |
+| `findNote` | `overlay.findNote` |
+| `counts` `countsKey` | `overlay.counts` |
+| `stipple` | not needed: X11 stipples; lean-gtk draws translucent colours everywhere |
+| `smokeDir` `smokeMode` `smokeStep` | not needed: tests drive the pure program (30.15) |
+| `labels` | `doc.labels` |
+| `outline` | `side.outline` |
+| `outlineShown` | `side.shown` |
+| `panel` | `side.panel` |
+| `panelButtons` `toggleShown` `menuStates` `titleShown` | not needed: what was last given to Tk; the view is computed from the state |
+| `thSlots` `thHeight` | `side.slots`, `side.height` |
+| `thKey` | `side.laidOut` |
+| `thHave` | `side.thumbs` |
+| `thJobs` `jobs` `tileJobs` `textJobs` `linkJobs` `fontJobs` `attJobs` `outlineAsk` | `work.pending`, one list with the `Want` of each |
+| `thMarked` | derived: the current page of the canvas |
+| `thSel` | `side.selected` |
+| `thRendered` `thOpenNs` `thFirstNs` | not needed: measurements of the Tk smoke runs |
+| `links` | `overlay.links` |
+| `hover` | `overlay.hover` |
+| `savedStatus` | not needed: the status line shows the link while `overlay.hover` is set, then `chrome.status` again |
+| `pointer` | `overlay.pointer` |
+| `history` | `canvas.history` |
+| `wheel` | `canvas.wheel`; the paced scroll: `canvas.pacing`, `canvas.owed` |
+| `olRows` `olOpen` | `side.outlineRows`, `side.outlineOpen` |
+| `attList` `attIcons` | `doc.facts`, its attachments |
+| `attStatus` | `side.attachments` |
+| `ocCfg` | `doc.facts`, its layers |
+| `oc` | `side.layers` |
+| `lyRows` `lyTree` `lyOpen` | `side.layerRows`, `side.layerTree`, `side.layerOpen` |
+| `marks` | `edit.marks` |
+| `markSel` | `edit.selected` |
+| `markHist` | `edit.history` |
+| `hlColor` | `edit.colour` |
+| `scroll` | `canvas.mode` |
+| `spread` | `canvas.spread` |
+| `defaultView` | `opts.mode` |
+| `rtl` | `canvas.rtl` |
+| `fullScreen` | `chrome.fullScreen` |
+| `afterFullScreen` | `chrome.afterFullScreen` |
+| `docTitle` | `chrome.docTitle` |
+| `repaired` `encrypted` | `doc.facts` |
+| `hidden` | `chrome.hidden` |
+| `openNote` | `chrome.openNote` |
+| `slots` `layoutKey` | `canvas.places`, `canvas.zooms`; the layout is computed again when something it depends on changes |
+| `renderQueued` `pollQueued` `openPollQueued` | `work.ticking`: one timer |
+| `pool` | `work.pool` |
+| `budgetWait` | `work.pending`: a request that waits has no ticket yet (30.14) |
+| `poolPeak` `budgetWaits` `budgetDegraded` `budgetRefused` `budgetUnreserved` `searchStops` | not needed: counters for the Tk smoke runs |
+| `photoPool` `photoTix` `photoPeak` `photoEvicted` `photoRefused` `photoDeferred` | not needed: they count the memory of Tk's photos; images here are values in `canvas.images` |
+| `syncWaitMs` `openWaitMs` | not needed: no message waits |
+| `staleDropped` `cancelledRenders` | not needed: counters for the Tk smoke runs |
+| `ownTop` | `canvas.own` |
+| `renders` `renderNs` `workerRenders` `workerNs` `workerTexts` `workerLinks` | not needed: measurements; `viewer-gtk-times` takes them from outside |
+| `ui` | `edit.ui` |
+| `bubble` | `edit.bubble` |
+| `pickerAt` | `edit.picker` |
+| `bubblePress` `popSlide` `edSlide` `inkStroke` `moveFrom` | `edit.drag`: only one of them can be under way |
+| `ownGrants` | `files.own` |
+| `openFailed` | `files.failed` |
+| `ftEdit` | `edit.box` |
+| `inkSession` | `edit.ink` |
+| `noteMode` | `edit.note` |
+| `keepNote` | `edit.keepNote` |
+| `worker` `workerSrc` | not needed in the state: `Exec/Work.lean` holds the session and the number of its document |
+| `workerNote` `workerStopNote` | `work.note` |
+| `opening` | `files.opening` |
+| `openSaid` | `chrome.status`; nothing overwrites it when the pages are laid out again |
+| `srcSerial` | `files.serial` |
+| `tiles` `tileWant` | `canvas.tiles` |
+| `tileT0` | later: 30.11 adds a time to `canvas.tiles` if the status line keeps the words "tiles in N ms" |
+| `tilesPut` `tileRenders` `tileNs` `tilesCancelled` | not needed: measurements of the Tk smoke runs |
+
+New, because Tk's widgets held them: `overlay.findText`, `edit.noteText`, `chrome.field`, `chrome.gotoText`, `files.chooser`,
+`files.question` and the like.
 
 ## 9. The new statements
 

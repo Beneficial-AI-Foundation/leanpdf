@@ -62,6 +62,12 @@ inductive Msg where
   | files (m : Files.Msg)
   /-- For the requests to the worker (30.14). -/
   | work (m : Work.Msg)
+  /-- A press or release of a button or a press of a key, with its activation. It becomes `key` or
+  `pointer`. -/
+  | gesture (event : LeanGtk.Event) (act : LeanGtk.UserActivation)
+  /-- A key event without activation. Only the repeats of a held key count: lean-gtk reports the first
+  press as a `gesture` too. -/
+  | held (event : LeanGtk.KeyEvent)
   /-- A key: offered to the areas in turn. -/
   | key (event : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation := none)
   /-- The pointer over the pages: offered to the marks, then to the overlay. -/
@@ -105,10 +111,10 @@ def looks : Menu.Cmd → Bool
 
 /-- **What may happen while a save runs**, as in the Tk viewer (`Viewer.busyEvents`, `busySilent`): what
 looks at the document, and what comes from the system. No mark is made that the written file would
-lack, and no document goes away under the save. It is asked for messages from outside and for commands,
-not for what areas send each other. -/
+lack, and no document goes away under the save. It is asked for messages from outside and, wherever
+they come from, for commands, the pointer and Escape; not for what areas send each other. -/
 def Msg.whileBusy : Msg → WhileBusy
-  | .canvas _ | .chrome _ | .work _ | .key .. | .window _ | .opening _ | .notice _ | .answer ..
+  | .canvas _ | .chrome _ | .work _ | .gesture .. | .held _ | .key .. | .window _ | .opening _ | .notice _ | .answer ..
   | .reply _ => .handle
   | .side (.attachmentSave _) | .side (.attachmentSize _) | .side (.attachment _) => .refuse
   | .side _ => .handle

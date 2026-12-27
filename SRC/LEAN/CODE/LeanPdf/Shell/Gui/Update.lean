@@ -12,6 +12,8 @@ send messages to others (`Step.send`), and these are handled before anything els
   other theorems below).
 * A key is offered to the files (a question is open), the marks, the overlay, the side bar, the canvas
   and the chrome; the first that takes it ends the search. Escape that nobody takes is `Msg.escape`.
+* Presses come from `LeanGtk.Sub.activated`, so that Copy has the activation it needs; `Sub.rawKeys`
+  adds the repeats of a held key.
 * The pointer is offered to the marks, then to the overlay.
 * News go to all areas, each of which may change its own part.
 * An answer of the worker goes to the area that wants it (`answer`).
@@ -124,10 +126,17 @@ def handle (m : Msg) (s : State) : Turn :=
   | .side m => .side s (Side.update m s)
   | .files m => .files s (Files.update m s)
   | .work m => .work s (Work.update m s)
+  | .gesture e act => match e.raw with
+    | .key k => key k (some act) s
+    | .pointer p => { state := s, send := [.pointer
+        { action := p.action, position := p.position, modifiers := p.modifiers } (some act)] }
+    | _ => { state := s }
+  | .held k => if k.repeat then key k none s else { state := s }
   | .key k act => key k act s
-  | .pointer p act =>
-    (((Edit.pointer p act s).map (Turn.edit s)).orElse fun _ =>
-      (Overlay.pointer p act s).map (.overlay s)).getD { state := s }
+  | .pointer p act => match held m s with
+    | some instead => { state := s, send := instead }
+    | none => (((Edit.pointer p act s).map (Turn.edit s)).orElse fun _ =>
+        (Overlay.pointer p act s).map (.overlay s)).getD { state := s }
   | .window (.resized size) => { state := { s with window := s.opts.pixels size } }
   | .window .closeRequested => { state := s, send := [.command .quit] }
   | .window _ => { state := s }
@@ -229,7 +238,7 @@ def program (opts : Options) (first : Files.Opening) : LeanGtk.Program State Msg
   update := update
   scene s := { LeanGtk.Window (Chrome.title s) s.view with
     options := { initial := some ⟨.ofPx s.opts.size.1, .ofPx s.opts.size.2⟩, minimum := some ⟨200, 200⟩ } }
-  subscriptions s := [.rawKeys fun k => .key k, .windowEvents .window] ++
+  subscriptions s := [.activated .gesture, .rawKeys .held, .windowEvents .window] ++
     Canvas.subscriptions s ++ Overlay.subscriptions s ++ Edit.subscriptions s ++
     Chrome.subscriptions s ++ Side.subscriptions s ++ Files.subscriptions s ++ Work.subscriptions s
   onEffect _ r := some (.reply r)

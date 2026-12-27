@@ -103,7 +103,9 @@ structure PagePoint where
   pt : Raster.Geom.Pt
 
 /-- What the pointer did over the pages. lean-gtk's tap has no position, button, click count or
-modifiers (need N10); task 30.12 makes this value from `LeanGtk.Sub.activated`. -/
+modifiers (need N10), so the dispatcher makes this value from `LeanGtk.Sub.activated`, which reports
+presses and releases anywhere in the window. Moves are not reported (need N2), and the count of clicks
+is always 1: both are for task 30.12. -/
 structure Pointer where
   /-- What happened, the button with it. -/
   action : LeanGtk.PointerAction

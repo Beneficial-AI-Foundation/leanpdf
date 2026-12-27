@@ -56,7 +56,7 @@ def pointer (_ : Pointer) (_ : Option LeanGtk.UserActivation) (_ : State) : Opti
 /-- The transients that are open. -/
 def opened (o : Part) : List Toolbar.Transient := if o.findOpen then [.find] else []
 
-/-- What the area listens to: `LeanGtk.Sub.activated` for the pointer belongs here (need N10). -/
+/-- What the area listens to. Presses already come as `Msg.pointer`. -/
 def subscriptions (_ : State) : List (LeanGtk.Sub Gui.Msg) := []
 
 /-- What is drawn over a page: bands of the selection, hits, frames of links. -/

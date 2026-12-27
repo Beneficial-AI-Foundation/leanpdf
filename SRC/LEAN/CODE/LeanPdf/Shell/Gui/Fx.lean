@@ -61,6 +61,8 @@ inductive FileFx where
   | probe (path : String)
   /-- Random bytes for a save (`Save.seedApp`). -/
   | seed (encrypted : Bool)
+  /-- The date for a save (`Save.pdfDate`). No operation of `Shell/Effect.lean` gives it without Tk yet. -/
+  | date
 
 /-- What the user answered in a dialog that the viewer drew in its own window. **Only the type**: the
 operation that turns it into a grant waits for the human's decision (task 30.7b); the text is that of
@@ -152,6 +154,8 @@ inductive FileReply where
   | probed (path : String) (r : Target)
   /-- Random bytes, or why there are none. -/
   | seed (r : Except String ByteArray)
+  /-- The date, as PDF writes it. -/
+  | date (text : String)
 
 /-- Answers to `ChooserFx`. Only the type, as there. -/
 inductive ChooserReply where
@@ -190,6 +194,7 @@ def Fx.name : Fx → String
   | .file (.write g ..) => s!"writing {g.path}"
   | .file (.probe p) => s!"looking at {p}"
   | .file (.seed _) => "random bytes for a save"
+  | .file .date => "the date for a save"
   | .chooser _ => "the file chooser"
   | .link (.openUri a) => s!"opening {a}"
   | .log .filesTouched => "the list of files touched"

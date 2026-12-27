@@ -234,6 +234,13 @@ meta if get_config? gtk == some "true" then do
     srcDir := "SRC/LEAN/TEST"
     root := `GuiTests.FrameTimes
 
+  /-- Test-only (task 30.10b): the pure checks of the lean-gtk viewer and the roots of the two programs
+  above. Building it runs the checks. Every module under `SRC/LEAN/TEST/GuiTests/` belongs to it, so a
+  new one needs no line here. -/
+  lean_lib GuiTests where
+    srcDir := "SRC/LEAN/TEST"
+    globs := #[.submodules `GuiTests]
+
 /-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the
 unverified shell modules it umbrella-imports (`SRC/LEAN/CODE/LeanPdf.lean`). It imports neither
 `LeanPdfSpec` nor `LeanPdfProof` (checked by `SRC/TOOLS/check-hygiene.sh`). `LeanPdfApp`,

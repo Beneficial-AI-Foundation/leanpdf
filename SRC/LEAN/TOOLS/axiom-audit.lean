@@ -147,8 +147,14 @@ def discoverModules : IO (Array Name) := do
 /-- The project modules that import `LeanGtk`, directly or through each other: they exist only in a
 build with `-Kgtk=true` (the `gtk` part of `lakefile.lean`). -/
 def gtkModules : List Name := [
-  `LeanPdf.Shell.Gui.Host, `LeanPdf.Shell.Gui.Model, `LeanPdf.Shell.Gui.Update,
-  `LeanPdf.Shell.Gui.Canvas, `LeanPdf.Shell.Gui.Main, `LeanPdfViewerGtk]
+  `LeanPdf.Shell.Gui.Base, `LeanPdf.Shell.Gui.Canvas, `LeanPdf.Shell.Gui.Canvas.State,
+  `LeanPdf.Shell.Gui.Chrome, `LeanPdf.Shell.Gui.Chrome.State, `LeanPdf.Shell.Gui.Command,
+  `LeanPdf.Shell.Gui.Edit, `LeanPdf.Shell.Gui.Edit.State, `LeanPdf.Shell.Gui.Exec.Work,
+  `LeanPdf.Shell.Gui.Files, `LeanPdf.Shell.Gui.Files.State, `LeanPdf.Shell.Gui.Host,
+  `LeanPdf.Shell.Gui.Main, `LeanPdf.Shell.Gui.Model, `LeanPdf.Shell.Gui.Msg,
+  `LeanPdf.Shell.Gui.Overlay, `LeanPdf.Shell.Gui.Overlay.State, `LeanPdf.Shell.Gui.Side,
+  `LeanPdf.Shell.Gui.Side.State, `LeanPdf.Shell.Gui.Update, `LeanPdf.Shell.Gui.View,
+  `LeanPdf.Shell.Gui.Work, `LeanPdf.Shell.Gui.Work.State, `LeanPdfViewerGtk]
 
 /-- Is the option on? The same test as in `SRC/TOOLS/check-hygiene.sh`. -/
 def gtkOption : IO Bool :=
