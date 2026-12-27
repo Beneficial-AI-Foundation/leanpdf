@@ -170,6 +170,7 @@ def gtkModules : List Name := [
   `LeanPdf.Shell.Gui.Test.Cases.Select, `LeanPdf.Shell.Gui.Test.Cases.Side,
   `LeanPdf.Shell.Gui.Test.Cases.View, `LeanPdf.Shell.Gui.Test.Cases.Window,
   `LeanPdf.Shell.Gui.Test.Corpus, `LeanPdf.Shell.Gui.Test.Drive, `LeanPdf.Shell.Gui.Test.Main,
+  `LeanPdf.Shell.Gui.Test.Words,
   `LeanPdf.Shell.Gui.Update, `LeanPdf.Shell.Gui.View,
   `LeanPdf.Shell.Gui.Work, `LeanPdf.Shell.Gui.Work.State, `LeanPdfViewerGtk,
   `LeanPdfViewerGtkTest]
