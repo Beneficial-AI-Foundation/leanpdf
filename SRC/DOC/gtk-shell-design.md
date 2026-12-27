@@ -355,6 +355,17 @@ a ring over it; then its fast path for scrolling (`PageShift`) is off, and at sc
 focus, so `canvas .released` gives the node a new key (`Canvas.Part.clicks`). While the button is down the ring is
 there, and after Tab as well. What selection and hits cost: `viewer-baseline.md`, 30.12a.
 
+**Marks.** What a mark means stays in `App/Marks.lean`, `App/Note.lean` and `App/Bubble.lean`; `Gui/Edit/` places and
+draws. For each page with marks `Edit.Part.sheets` keeps a `Sheet`: the images of icons, texts, strokes and dashed
+lines, and the page's pixels under the highlights multiplied by their colours. A step makes a sheet anew only when the marks
+of its page, or the page's size, have changed. A stroke under way is kept in tiles (`Trail`). When marks of the
+file are changed, the area asks for `Want.preview`; the worker's second session then draws the pages from the
+file with the changes, `State.gen` goes up by one, and nothing is saved.
+
+**A node that only takes the pointer needs `draw`.** Without it a `.custom` node of lean-gtk has size 0 and never gets a tap
+(`LeanGtk/Tree/ToLayout.lean:338`). The keyboard goes to a field with `Cmd.focus` and its path in the window; `GuiTests/GuiEdit.lean`
+checks the two paths.
+
 **`Fx`**: `work` (ask, cancel, raise, collect, setDoc), `file` (read, compare, write, probe, seed, date; with a `Grant`
 or a path; **no `Op` gives the date yet**, the Tk viewer asks Tcl), `chooser` (start, list, stop, answer; types only until 30.7b), `link` (openUri), `log` (filesTouched).
 `Reply` has one constructor for each group and `notBuilt`, which the user sees. Copying is `Cmd.clipboardWrite` with
@@ -462,7 +473,7 @@ named here is declared. It cannot judge the reasons. `opts` is `Gui.Options`, `d
 | `parsed` `view` `inproc` | not needed: they belong to rendering in the viewer's own process; here only the worker parses |
 | `preview` `previewSerial` | `edit.preview` |
 | `previewAsk` | `work.pending` (`Want.preview`); its number: `edit.previews` |
-| `previewWorker` `previewSrc` | not needed in the state: `Exec/Work.lean` holds the sessions (30.14) |
+| `previewWorker` `previewSrc` | not needed in the state: `Exec/Work.lean` holds the sessions; the second one, for the preview, opens with its first request |
 | `busy` | `files.busy` |
 | `gen` | `State.gen` |
 | `page` | derived: `Canvas.Part.page`, the page in the middle or the one the viewer went to (`canvas.own`) |
@@ -537,15 +548,15 @@ named here is declared. It cannot judge the reasons. `opts` is `Gui.Options`, `d
 | `ownTop` | `canvas.own` |
 | `renders` `renderNs` `workerRenders` `workerNs` `workerTexts` `workerLinks` | not needed: measurements; `viewer-gtk-times` takes them from outside |
 | `ui` | `edit.ui` |
-| `bubble` | `edit.bubble` |
-| `pickerAt` | `edit.picker` |
+| `bubble` | derived: `Edit.bubbleAt`, from the selection and the selected mark |
+| `pickerAt` | `edit.ui.picker`; its place is derived: `Edit.pickerAt` |
 | `bubblePress` `popSlide` `edSlide` `inkStroke` `moveFrom` | `edit.drag`: only one of them can be under way |
 | `ownGrants` | `files.own` |
 | `openFailed` | `files.failed` |
 | `ftEdit` | `edit.box` |
 | `inkSession` | `edit.ink` |
 | `noteMode` | `edit.note` |
-| `keepNote` | `edit.keepNote` |
+| `keepNote` | not needed: a click elsewhere is `Note.Event.clickAway` (`Edit.clickAway`) |
 | `worker` `workerSrc` | not needed in the state: `Exec/Work.lean` holds the session and the number of its document |
 | `workerNote` `workerStopNote` | `work.note` |
 | `opening` | `files.opening` |
