@@ -68,6 +68,7 @@ inductive Outcome where
 def Case.perform (c : Case) (fonts : LeanGtk.LayoutFonts .default) (out : System.FilePath)
     (corpus : Option System.FilePath) (keep : Bool) : IO Outcome := do
   if c.needs == .papers && corpus.isNone then return .skipped "no folder with the pinned papers"
+  if c.shell && System.Platform.isWindows then return .skipped "it runs /bin/sh"
   let dir := out / c.name.replace "/" "-"
   IO.FS.createDirAll dir
   let faults ← IO.mkRef #[]

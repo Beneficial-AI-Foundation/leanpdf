@@ -546,6 +546,8 @@ structure Case where
   what : String
   /-- What it needs. -/
   needs : Needs := .nothing
+  /-- It runs `/bin/sh`: a program in the place of the worker, a signal, the rights of a file. Windows has none. -/
+  shell : Bool := false
   /-- The case. -/
   run : Test Unit
 

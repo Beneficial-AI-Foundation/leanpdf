@@ -21,7 +21,9 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 * **New test case**: names are defined in Part 2. "—" means none.
 * **macOS since 30.16a**: the viewer is built as `LeanPdfGtk.app`, and what a cell calls *built on macOS* was run on
   Linux only, with a stand-in for AppKit (`SRC/NATIVE/macos/gtk/fake.sh`). Nobody has seen it on a Mac. §1.17 lists it.
-* *Built on Linux* in a row about files or links: with 30.7b and 30.14b. macOS and Windows follow with 30.16b and 30.17.
+* **Windows since 30.17a**: the viewer is built as `viewer-gtk-win.exe`. It was compiled and linked for Windows and
+  run on Linux with a stand-in for Win32 (`SRC/NATIVE/windows/gtk/fake.sh`). Nobody has seen it on Windows. §1.18 lists it.
+* *Built on Linux* in a row about files or links: with 30.7b and 30.14b. macOS and Windows follow with 30.16b and 30.17b.
 * "Mac" keys are those of the Swift app. The Tk keys are those of Linux and Windows.
 
 ## Part 1: features
@@ -81,7 +83,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Deep zoom to 800 % in sharp tiles | yes | yes | built on Linux | 30.11 | `gui.view.deep` |
 | New picture fades in over the scaled old one | no | yes | will lack | **gap 8** | — |
 | Jumps slide to their target; off with Reduce motion | no | yes | will lack; the page jumps, as in Tk | **gap 8** | — |
-| Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | built on Linux: lean-gtk says the scale with the first view and after every change, and what was in view stays. Right after a change the old pictures are shown stretched, thumbnails as blank sheets, until the new ones come. macOS and Windows: planned, by the same message | 30.11, 30.29 | `gui.view.scale` |
+| Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | built on Linux: lean-gtk says the scale with the first view and after every change, and what was in view stays. Right after a change the old pictures are shown stretched, thumbnails as blank sheets, until the new ones come. macOS: planned, by the same message; Windows: built, not seen (§1.18) | 30.11, 30.17a, 30.29 | `gui.view.scale` |
 | "Rendering…" on a page not ready yet; the window goes on | yes | yes | planned; an answer comes up to 15 ms later until G3 | 30.11, 30.14, 30.28, G3 | `gui.work.async` |
 | A page or tile drawn partly says so, with a dashed frame | yes | yes | will lack | **gap 5** | `gui.view.stopped` |
 | A page that hits a limit shows a plain sentence | yes | error text in the page | will lack | **gap 5** | `gui.open.limit` |
@@ -176,7 +178,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Page field with labels, `of N`; reverts on a wrong entry | yes | yes | built on Linux; Return and leaving the field need our own route | 30.13, N5 | `gui.toolbar.fields` |
 | View-mode drop-down that follows the menus | yes | yes | built on Linux | 30.13 | `gui.view.mode-menu` |
 | Select text, Highlight, Add comment, Add text, Draw: one active tool | yes | yes | built on Linux | 30.12, 30.13 | `gui.tool.cursors` |
-| Pointer shape: I-beam, hand, crosshair | yes | yes, and a highlighter | built on Linux, as Tk, also under a pointer at rest. Text and links are known 150 ms after the pages rest; until then the arrow. macOS and Windows: planned, by the same rule | 30.36 | `gui.tool.cursors` |
+| Pointer shape: I-beam, hand, crosshair | yes | yes, and a highlighter | built on Linux, as Tk, also under a pointer at rest. Text and links are known 150 ms after the pages rest; until then the arrow. macOS and Windows: planned, by the same rule; until then the arrow | 30.16b, 30.17b, 30.36 | `gui.tool.cursors` |
 | Escape and a click elsewhere close what is open | yes | yes | built on Linux | 30.13 | `gui.input.dismiss` |
 | About, `Cmd.about` | Help menu | application menu | planned; macOS: in our Help menu until G4g | 30.13, 30.35, G4g | `gui.menu.about` |
 | Hide, Hide Others, Show All | not applicable | yes | will lack until G4g | 30.35, G4g | `gui.os.appmenu` |
@@ -202,7 +204,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | "Some text on this page may not be drawn" (Phase 25) | yes, a line of its own | no | built on Linux | 30.13 | `gui.warn.fonts` |
 | Repaired, encrypted: what it means | title and status line | title bar flags | built on Linux | 30.13 | `gui.warn.flags` |
 | Deleted saved marks can be recovered from the file | after a save | after a save | built on Linux (it is an update, the old bytes stay) | 30.14b | `gui.warn.honest` |
-| Windows on ARM: weaker protection under x64 emulation | warning at start, status line | not applicable | planned | 30.17 | `gui.warn.emulation` |
+| Windows on ARM: weaker protection under x64 emulation | warning at start, status line | not applicable | planned | 30.17b | `gui.warn.emulation` |
 
 ### 1.11 Password, save, XFDF
 
@@ -257,8 +259,8 @@ December 2026). **What is said of macOS and Windows was read in the source, not 
 | A text that no font has | boxes | system (read) | boxes, one for each character, never an empty line. The tooltip has the same boxes. The file name, the page label and a title that the document asks for can also be read in the window's title, which the window manager draws with fonts of its own; **an outline title cannot be read in another way** | 30.18 | `gui.text.scripts` |
 | Typing in the fields: other layouts, dead keys, Compose | yes | system (read) | yes on Linux for de, fr, ru, gr, il, ara, in, and for a second group (`us,ru`); dead keys and Compose. **Lacks AltGr**: `@` and `€` on a German keyboard come out as `q` and `e`, because lean-gtk takes the third level from the wrong columns ([lean-gtk #48](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/48)). With a Russian layout alone Ctrl+F does nothing, as in Tk | 30.18, G7c | `gui.text.typing`; layouts by hand |
 | Paste into the page field, the go-to bar, the find bar | yes, at the caret | system (read) | yes, Ctrl+V: over a text that is selected as a whole, else at its end, and the status line says so if the caret is elsewhere, because lean-gtk does not say where it is. Copy and cut in a field are missing | 30.18, N5 | `GuiText` |
-| Input methods in fields and notes | Tk has XIM; not tried, there is none on the test machine | yes (read) | Linux: none. lean-gtk has only IBus, over a second connection that the design (§4.1) does not open. Windows: lean-gtk has it for fields and editors (read). macOS: none until G4f, and no dead keys either, since the key's characters are taken as they come (read) | 30.32, G4f, G7c, N3, **gap 3** | `gui.text.ime` |
-| Screen readers | no labels of ours | labels on some controls (read) | every control has a name and a role, every field a name; icons have none, a button's text is there twice, once as the button and once as a text. macOS and Windows: lean-gtk hands its tree to the system (read). Linux: nothing is handed out, for want of a second connection. Never tried with a screen reader | N3, **gap 2** | `gui.a11y.tree` |
+| Input methods in fields and notes | Tk has XIM; not tried, there is none on the test machine | yes (read) | Linux: none. lean-gtk has only IBus, over a second connection that the design (§4.1) does not open. Windows: built for fields, with the stand-in only (§1.18). macOS: none until G4f, and no dead keys either, since the key's characters are taken as they come (read) | 30.32, G4f, G7c, N3, **gap 3** | `gui.text.ime` |
+| Screen readers | no labels of ours | labels on some controls (read) | every control has a name and a role, every field a name; icons have none, a button's text is there twice, once as the button and once as a text. macOS: off (§1.17). Windows: lean-gtk's tree is handed to the system (§1.18). Linux: nothing is handed out, for want of a second connection. Never tried with a screen reader | N3, **gap 2** | `gui.a11y.tree` |
 | Dark mode | no | yes; pages stay white | macOS not built: our bars have fixed light colours, and lean-gtk's fields would turn dark beside them, so its appearance service stays off; elsewhere no row | 30.16b | `gui.look.dark` |
 | System look | after PDF.js | Liquid Glass, SF Symbols, native fields | built on Linux, differently: lean-gtk's own look on all three | 30.13, P0 (d) | — |
 | File as argument | `viewer FILE` | yes | built on Linux; a name may start with a dash; a file that cannot be read leaves an empty window that says why | 30.14a | `gui.start.cli` |
@@ -340,6 +342,28 @@ With the plan as it stands and none of the open requirements met:
 | Pinch to zoom | not built: the shim reports it, the program has no use for it yet | 30.16b |
 | Shapes of the pointer | not built: always the arrow | 30.16b |
 | VoiceOver | off: lean-gtk ends the run when a name has a zero character, and an outline of a PDF can have one | 30.16b |
+
+### 1.18 What `viewer-gtk-win.exe` has after 30.17a
+
+"Built" is the reading of the sources, a program linked for Windows on Linux, and the run on Linux with the stand-in for
+Win32; not Windows. The CI job `windows-gtk` is the first to run it there.
+
+| What | State | Stays for |
+|---|---|---|
+| A file named on the command line, its pages, scrolling, zoom with Ctrl and the wheel, the scale of the screen | built | — |
+| Copy and paste | built | — |
+| Title of the window, at most 1000 characters; icon | built; the title as in Tk | — |
+| Input methods in fields | built: lean-gtk hands them over | — |
+| Screen readers (UI Automation) | built: lean-gtk's tree is handed over; when that fails, the viewer goes on without it | — |
+| Warning when an x64 program runs on an ARM machine | not built | 30.17b |
+| Ctrl with `+` and `-` | **probably does not work**: lean-gtk names only letters and digits while Ctrl is held (read in `Backend/Win/Keymap.lean`). The menu, the toolbar and Ctrl with the wheel do the same | lean-gtk |
+| Open, save and import with the dialog of the system | not built; the program says so | 30.17b |
+| Saving a file | not built, since the rights of a file cannot be kept yet; the program says so | 30.17b |
+| Links to the web | not built: the question comes, then the program says so | 30.17b |
+| Files dropped on the window | not built: Windows shows that a drop is possible, and nothing happens | 30.17b |
+| Shapes of the pointer | not built: always the arrow; our operations have no call for it | 30.17b |
+| Dark mode | off, as on macOS (§1.13) | 30.17b |
+| Installed program, "Open with" | not built. It is a console program, like today's `viewer.exe` | 30.22 |
 
 ## Part 2: test cases
 
@@ -487,7 +511,7 @@ as `gui.session.m9`, `gui.marks.bubble` and `gui.warn.honest`; the real full scr
 | smoke: `29.9` | opening through the worker; only with `SMOKE_WORKER=1` | `gui.open.stall` | W |
 | boundary: `no-worker` | the shipped program opens nothing without its worker | `gui.work.none` | W, D |
 | boundary: `saving` | stalled saves | `gui.save.stall` | W |
-| boundary: `prefix` | a planted Tcl folder is not run | — no Tcl. The DLL search of the new program needs its own look in 30.17 | |
+| boundary: `prefix` | a planted Tcl folder is not run | — no Tcl. The new program links only DLLs of Windows, and lean-gtk loads the others from System32 only; the job `windows-gtk` compares the list | |
 
 All H and W cases of 2.1 are to run on Windows too, which is far more than the five of today.
 

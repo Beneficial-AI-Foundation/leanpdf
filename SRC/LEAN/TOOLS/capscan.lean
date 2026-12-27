@@ -194,8 +194,11 @@ def gtkViewer : Exe := { name := "viewer-gtk", root := `LeanPdfViewerGtk, gtk :=
 /-- The same for macOS (task 30.16a). No Lake executable has this root: `SRC/NATIVE/macos/gtk/build.sh` links it. -/
 def gtkViewerMac : Exe := { name := "viewer-gtk (macOS)", root := `LeanPdfViewerGtkMac, gtk := true }
 
-/-- Both. -/
-def gtkViewers : List Exe := [gtkViewer, gtkViewerMac]
+/-- The same for Windows (task 30.17a), linked by the Lake target `windowsGtkApp`. -/
+def gtkViewerWin : Exe := { name := "viewer-gtk (Windows)", root := `LeanPdfViewerGtkWin, gtk := true }
+
+/-- All of them. -/
+def gtkViewers : List Exe := [gtkViewer, gtkViewerMac, gtkViewerWin]
 
 /-- The root of lean-gtk's modules; as a module, its umbrella. -/
 def toolkitRoot : Name := `LeanGtk
@@ -205,7 +208,8 @@ that declare the same symbols (D30 (2)). -/
 def externPeers : List (Name × List Name) :=
   [(`LeanPdf.Shell.Run.Display,
     [`LeanGtk.Driver.Posix, `LeanGtk.Driver.Shm, `LeanGtk.Driver.Assets]),
-   (`LeanPdf.Shell.Run.DisplayMac, [`LeanGtk.Driver.Mac, `LeanGtk.Driver.Assets])]
+   (`LeanPdf.Shell.Run.DisplayMac, [`LeanGtk.Driver.Mac, `LeanGtk.Driver.Assets]),
+   (`LeanPdf.Shell.Run.DisplayWin, [`LeanGtk.Driver.Win, `LeanGtk.Driver.Assets])]
 
 /-- The interpreter modules: `LeanPdf.Shell.Run` and its submodules (Decisions 17.1 §1). -/
 def runPrefixes : List Name := [`LeanPdf.Shell.Run]

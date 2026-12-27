@@ -309,6 +309,11 @@ def ourCTrace (pkg : Package) : JobM BuildTrace := do
 
 /-! ## The programs of the lean-gtk viewer (option `gtk`, see above) -/
 
+/-- Windows only: the import libraries of lean-gtk's Win32 shim (its lakefile's `moreLinkArgs`, which Lake does
+not hand on to a package that uses it). Nothing elsewhere. -/
+def windowsGtkLinkArgs : Array String :=
+  if Platform.isWindows then #["-lgdi32", "-luser32", "-lshell32", "-lole32", "-ladvapi32"] else #[]
+
 -- The indentation counts: `do` takes every following command at the same column.
 meta if get_config? gtk == some "true" then do
   /-- `SRC/NATIVE/c/file_mode.c` (task 30.14b): copies the rights of a file and asks whether a path may be
@@ -326,7 +331,8 @@ meta if get_config? gtk == some "true" then do
   lean_lib LeanPdfGtk where
     srcDir := "SRC/LEAN/CODE"
     roots := #[`LeanPdf.Shell.Run.Display, `LeanPdf.Shell.Gui.Main,
-      `LeanPdf.Shell.Run.DisplayMac, `LeanPdf.Shell.Gui.HostMac]
+      `LeanPdf.Shell.Run.DisplayMac, `LeanPdf.Shell.Gui.HostMac,
+      `LeanPdf.Shell.Run.DisplayWin, `LeanPdf.Shell.Gui.HostWin]
 
   /-- The root module of the lean-gtk viewer for macOS (task 30.16a), without an executable: AppKit owns the
   process's `main`, so `SRC/NATIVE/macos/gtk/build.sh` links it (`macosGtkApp`). -/
@@ -334,7 +340,13 @@ meta if get_config? gtk == some "true" then do
     srcDir := "SRC/LEAN/APPS"
     roots := #[`LeanPdfViewerGtkMac]
 
-  /-- The lean-gtk viewer's executable (task 30.9; Linux with X11). It needs `worker` beside it. -/
+  /-- The root module of the lean-gtk viewer for Windows (task 30.17a); `windowsGtkApp` links it. -/
+  lean_lib LeanPdfGtkWin where
+    srcDir := "SRC/LEAN/APPS"
+    roots := #[`LeanPdfViewerGtkWin]
+
+  /-- The lean-gtk viewer's executable (task 30.9; Linux with X11). It needs `worker` beside it. On Windows it
+  has no display: see `windowsGtkApp`. -/
   lean_exe «viewer-gtk» where
     srcDir := "SRC/LEAN/APPS"
     root := `LeanPdfViewerGtk
@@ -361,6 +373,7 @@ meta if get_config? gtk == some "true" then do
     srcDir := "SRC/LEAN/APPS"
     root := `LeanPdfViewerGtkTest
     moreLinkObjs := #[fileMode]
+    moreLinkArgs := windowsGtkLinkArgs
 
   /-- Test-only (task 30.10b): the pure checks of the lean-gtk viewer and the roots of the two programs
   above. Building it runs the checks. Every module under `SRC/LEAN/TEST/GuiTests/` belongs to it, so a
@@ -643,6 +656,61 @@ meta if get_config? gtk == some "true" then do
       proc { cmd := "bash", args := #[buildSh.toString], cwd := pkg.dir,
              env := #[("LEANPDF_MACOS_LAKE_DONE", some "1")] }
       return pkg.dir / "SRC" / "NATIVE" / "macos" / "gtk" / "build" / "LeanPdfGtk.app"
+
+  /-- `libleanpdfgtkwin.a`: `macosGtkLib` for Windows (task 30.17a), without `fileMode`. It builds on every
+  system. **Linking from an archive keeps the sound shim out**: the linker takes only what is used, while Lake
+  hands every C object of lean-gtk to the linker of a `lean_exe`. -/
+  target windowsGtkLib pkg : FilePath := do
+    let mut infos := #[]
+    for n in [`LeanPdf.Shell.Gui.HostWin, `LeanPdf.Shell.Run.DisplayWin, `LeanPdf.Shell.Views.Raster,
+        `LeanGtk.Tree.BundledFonts] do
+      let some mod ← findModule? n | error s!"module {n} not found"
+      infos := infos.push (← mod.linkInfoNoExport.fetch)
+    (Job.collectArray infos).bindM fun is => do
+      let objs := is.foldl (fun acc i => i.objs.foldl
+        (fun a o => if a.contains o then a else a.push o) acc) #[]
+      -- The list of the inputs, for `SRC/TOOLS/capability-scan.py`, as Lake writes one for an executable.
+      createParentDirs (pkg.staticLibDir / "libleanpdfgtkwin.rsp")
+      IO.FS.writeFile (pkg.staticLibDir / "libleanpdfgtkwin.rsp")
+        (objs.foldl (fun t o => t ++ s!"\"{o.toString.replace "\\" "\\\\"}\"\n") "")
+      buildStaticLib (pkg.staticLibDir / "libleanpdfgtkwin.a") (objs.map pure)
+
+  /-- The icon and name of `viewer-gtk-win.exe`: `viewer.rc` as for `viewer.exe`, with the other file name.
+  lean-gtk gives the window the icon with the number 1. -/
+  target viewerGtkResources pkg : FilePath := do
+    let rc := pkg.dir / "SRC" / "NATIVE" / "windows" / "viewer.rc"
+    let icoDir := pkg.dir / "SRC" / "DOC" / "branding"
+    let oFile := pkg.buildDir / "c" / "viewer_gtk_res.o"
+    let some env ← winClang64
+      | error "viewerGtkResources: no MSYS2 CLANG64 environment (set LEANPDF_CLANG64, e.g. C:/msys64/clang64)"
+    let src := (← inputTextFile rc).mix (← inputBinFile (icoDir / "leanpdf.ico"))
+    buildFileAfterDep oFile src fun _ => do
+      createParentDirs oFile
+      proc { cmd := (env / "bin" / "windres.exe").toString
+             args := #["--input", rc.toString, "--include-dir", icoDir.toString, "--define", "LEANPDF_GTK",
+                       "--output-format", "coff", "--output", oFile.toString] }
+
+  /-- **The lean-gtk viewer for Windows** (task 30.17a): `viewer-gtk-win.exe`, with `worker.exe` beside it, and
+  its test program `viewer-gtk-win-smoke.exe` (`GuiTests.WinSmoke`, never shipped). The flags are those that
+  Lake gives a `lean_exe` on Windows. An error off Windows, and without a CLANG64 environment for lean-gtk
+  too, because the window would refuse to open. -/
+  target windowsGtkApp pkg : FilePath := do
+    unless Platform.isWindows do
+      error "windowsGtkApp: the Win32 shim builds on Windows only; elsewhere use `lake build viewer-gtk worker`, \
+        and SRC/NATIVE/windows/gtk/fake.sh to try the program without Win32"
+    let clang := FilePath.mk ((← IO.getEnv "LGTK_CLANG64").getD "C:/msys64/clang64") / "bin" / "clang.exe"
+    unless ← clang.pathExists do
+      error s!"windowsGtkApp: lean-gtk needs the MSYS2 CLANG64 environment, and there is no {clang}; \
+        set LGTK_CLANG64 to the same folder as LEANPDF_CLANG64, and build lean-gtk's objects again"
+    let some root ← findModule? `LeanPdfViewerGtkWin | error "module LeanPdfViewerGtkWin not found"
+    let some smoke ← findModule? `GuiTests.WinSmoke | error "module GuiTests.WinSmoke not found"
+    let lib ← windowsGtkLib.fetch
+    let res ← viewerGtkResources.fetch
+    let args := #["-Wl,--whole-archive", "-lleanmanifest", "-Wl,--no-whole-archive"] ++ windowsGtkLinkArgs
+    let bin := pkg.buildDir / "bin"
+    let app ← buildLeanExe (bin / "viewer-gtk-win.exe") #[← root.oNoExport.fetch, lib, res] #[] #[] args
+    let test ← buildLeanExe (bin / "viewer-gtk-win-smoke.exe") #[← smoke.oNoExport.fetch, lib, res] #[] #[] args
+    return (app.add test).add (← worker.fetch)
 
 /-- The platform viewer: on macOS the native app (`macosApp`; its output is the bundle's path),
 elsewhere the Tk `viewer` executable together with the `worker` it starts (output: the viewer's

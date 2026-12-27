@@ -355,12 +355,12 @@ def openCases : List Case := (List.range 4).map (fun i =>
   { name := "gui.open.limit", needs := .worker, what := "a page over a limit, in plain words", run := limitCase },
   { name := "gui.open.settings", needs := .worker, what := "what the document asks for on opening", run := settingsCase },
   { name := "gui.open.transitions", what := "nothing of the old document stays", run := transitionsCase },
-  { name := "gui.open.stall", needs := .worker, what := "an open that never ends, 20 s", run := stallCase },
+  { name := "gui.open.stall", needs := .worker, shell := true, what := "an open that never ends, 20 s", run := stallCase },
   { name := "gui.work.async", needs := .worker, what := "late answers, given up requests, no waiting", run := asyncCase },
-  { name := "gui.work.none", needs := .worker, what := "no worker, or one that cannot confine itself", run := noWorkerCase },
-  { name := "gui.work.restart", needs := .worker, what := "a killed and a hung worker are replaced, 20 s"
+  { name := "gui.work.none", needs := .worker, shell := true, what := "no worker, or one that cannot confine itself", run := noWorkerCase },
+  { name := "gui.work.restart", needs := .worker, shell := true, what := "a killed and a hung worker are replaced, 20 s"
     run := restartCase },
-  { name := "gui.work.starts", needs := .worker, what := "a worker that dies at once is replaced twice", run := startsCase },
+  { name := "gui.work.starts", needs := .worker, shell := true, what := "a worker that dies at once is replaced twice", run := startsCase },
   { name := "gui.session.m9", needs := .papers, what := "a paper: layouts, zoom, outline, back", run := paperCase }]
 
 end LeanPdf.Shell.Gui.Test
