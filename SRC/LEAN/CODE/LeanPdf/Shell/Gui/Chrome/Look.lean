@@ -3,6 +3,8 @@ import LeanPdf.Shell.Gui.Chrome.Icons
 import LeanPdf.Shell.Gui.Chrome.Widths
 import LeanPdf.Shell.App.Words
 import LeanGtk.Widgets.TextField
+import LeanGtk.View.Builder
+import LeanGtk.View.Modifiers
 import LeanGtk.View.Offset
 
 /-!
