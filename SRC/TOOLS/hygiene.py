@@ -10,8 +10,8 @@ DIR is the Lean tree (default `SRC/LEAN`, task 19.2a): the libraries' source dir
 (`LeanPdf.*`), SPECS/ (`LeanPdfSpec.*`), PROOFS/ (`LeanPdfProof.*`), and TEST/, APPS/.
 Strict files (CODE/LeanPdf/Core/, CODE/LeanPdf/Quarantine/, CODE/LeanPdf/Repair.lean,
 CODE/LeanPdf/Api.lean, CODE/LeanPdf/Shell/Worker/Protocol.lean (pure: the GUI decodes the worker's
-untrusted answers with it; task 29.13), CODE/LeanPdf/Shell/Gui/ without Host.lean, Main.lean and
-Exec/ (the pure program of the lean-gtk viewer; task 30.10b), all of SPECS/ and PROOFS/) forbid: partial, unsafe, panic!, any `ident!` call (get!, head!, back!, getElem!, ...), `xs[i]!` indexing, and sorry.
+untrusted answers with it; task 29.13), CODE/LeanPdf/Shell/Gui/ without Host.lean, Main.lean, Exec/
+and Test/ (the pure program of the lean-gtk viewer; task 30.10b), all of SPECS/ and PROOFS/) forbid: partial, unsafe, panic!, any `ident!` call (get!, head!, back!, getElem!, ...), `xs[i]!` indexing, and sorry.
 Everything under CODE/, SPECS/, PROOFS/, TEST/ and APPS/ forbids sorry.
 Task 18.5 (issue #43) adds source rules for strict files: `extern`, `implemented_by`, `axiom`
 declarations, `native_decide`, `decide +native`, `ofReduceBool`, `admit`, a bare `panic`,
@@ -74,9 +74,10 @@ STRICT_TARGETS = (("CODE", "LeanPdf/Core"), ("CODE", "LeanPdf/Repair.lean"),
                   ("CODE", "LeanPdf/Shell/Gui"),
                   ("SPECS", ""), ("PROOFS", ""))
 
-# What under a strict directory is not strict: the side of the lean-gtk viewer that has effects.
+# What under a strict directory is not strict: the side of the lean-gtk viewer that has effects, and its
+# test driver, which is never shipped (task 30.15).
 NOT_STRICT = (("CODE", "LeanPdf/Shell/Gui/Host.lean"), ("CODE", "LeanPdf/Shell/Gui/Main.lean"),
-              ("CODE", "LeanPdf/Shell/Gui/Exec"))
+              ("CODE", "LeanPdf/Shell/Gui/Exec"), ("CODE", "LeanPdf/Shell/Gui/Test"))
 
 # Source directories where everything forbids sorry / skipKernelTC.
 ANY_DIRS = ("CODE", "SPECS", "PROOFS", "TEST", "APPS")
