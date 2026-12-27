@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- LeanPdfGtk.app's Info.plist (task 30.16a), the lean-gtk viewer beside LeanPdf.app with an identifier of its
      own (ledger Decision D30 (1)). Copied by SRC/NATIVE/macos/gtk/build.sh, which sets the two version keys as
-     SRC/NATIVE/macos/build.sh does. It names no document types yet: the viewer does not take files that the
-     system hands to it (Finder, Dock, Open With) before task 30.16b. -->
+     SRC/NATIVE/macos/build.sh does. It names no document types yet: the viewer says of files that the
+     system hands to it (Finder, Dock, Open With) that opening them is not built (row 30.34). -->
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>

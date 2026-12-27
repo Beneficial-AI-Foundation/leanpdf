@@ -535,6 +535,7 @@ def answerOps (folder : String) : App (List String) := do
   out := out ++ (← attempt "link" (perf (.windowAnswer (.link "https://example.org/"))))
   out := out ++ (← attempt "macTransfer"
     (discard <| perf (.window (.macTransfer 6 1 0 .empty 1000))))
+  out := out ++ (← attempt "macFiles" (discard <| perf (.window (.macFiles 1 1000))))
   out := out ++ (← attempt "winChosen" (discard <| perf (.window .winChosen)))
   out := out ++ (← attempt "winFiles" (discard <| perf (.window (.winFiles 1))))
   return out
@@ -542,7 +543,7 @@ def answerOps (folder : String) : App (List String) := do
 /-- The names of `answerOps`, in order. -/
 def answerNames : List String :=
   ["startupAuthority", "listDir", "opened", "saved", "dropped", "overwrite", "link", "macTransfer",
-   "winChosen", "winFiles"]
+   "macFiles", "winChosen", "winFiles"]
 
 /-- The names of `tkOps`, in order. -/
 def tkNames : List String :=
@@ -596,6 +597,7 @@ from the calls that only open something. -/
 def testWindow (folder : String) : (c : WindowCall) → Except IO.Error c.Result
   | .macOpen .. | .macConfigure .. | .winOpen .. | .winDialog .. => .ok ()
   | .macTransfer _ serial .. => .ok ⟨"r".toUTF8, some (folder ++ "/mac.pdf"), serial == 2⟩
+  | .macFiles serial _ => .ok ⟨"r".toUTF8, if serial == 1 then [folder ++ "/d1.pdf"] else []⟩
   | .winChosen => .ok (some ⟨"r".toUTF8, some (folder ++ "/win.pdf"), true⟩)
   | .winFiles serial =>
     .ok (if serial == 1 then some ⟨"r".toUTF8, [folder ++ "/d1.pdf", folder ++ "/d2.pdf"]⟩ else none)
@@ -768,6 +770,11 @@ def gtkFilesProg (top : String) : App (List String) := do
   out := out ++ (← attempt "macOS, opened and written" (write (t ++ "/mac.pdf") .saveDialog))
   discard <| perf (.window (.macTransfer 6 2 0 .empty 1000))
   out := out ++ (← attempt "macOS, saved" (write (t ++ "/mac.pdf") .saveDialog))
+  discard <| perf (.window (.macFiles 9 1000))
+  out := out ++ (← attempt "macOS, files that were not dropped" (read (t ++ "/d1.pdf") .drop))
+  discard <| perf (.window (.macFiles 1 1000))
+  out := out ++ (← attempt "macOS, dropped" (read (t ++ "/d1.pdf") .drop))
+  out := out ++ (← attempt "macOS, dropped and written" (write (t ++ "/d1.pdf") .drop))
   out := out ++ (← attempt "Windows, before the answer" (write (t ++ "/win.pdf") .saveDialog))
   discard <| perf (.window .winChosen)
   out := out ++ (← attempt "Windows, saved" (write (t ++ "/win.pdf") .saveDialog))
@@ -794,7 +801,8 @@ def gtkFilesExpected : List String :=
    "read the dropped file ok", "write the dropped file refused", "not confirmed refused",
    "link, not an address refused", "link ok", "another address refused", "confirmed opened",
    "second time refused", "macOS, panel shown refused", "macOS, opened ok",
-   "macOS, opened and written refused", "macOS, saved ok", "Windows, before the answer refused",
+   "macOS, opened and written refused", "macOS, saved ok", "macOS, files that were not dropped refused",
+   "macOS, dropped ok", "macOS, dropped and written refused", "Windows, before the answer refused",
    "Windows, saved ok", "Windows, no drop refused", "Windows, dropped ok",
    "Windows, dropped and written refused"]
 
@@ -872,11 +880,11 @@ def verdicts (s : Monitor) : List Decision :=
   [.opened "/d/b.pdf", .dropped "/d/c.pdf", .overwrite ⟨"/d/a.pdf", .cli⟩,
     .link "https://example.org/"].map (Policy.check s <| .windowAnswer ·) ++
   [Policy.check s (.window (.macTransfer 6 1 0 .empty 9)), Policy.check s (.window .winChosen),
-   Policy.check s (.window (.winFiles 1))]
+   Policy.check s (.window (.winFiles 1)), Policy.check s (.window (.macFiles 1 9))]
 
 -- The Tk configuration refuses them by the toolkit, even where everything else would allow them.
-#guard verdicts (offering .leanGtk) == List.replicate 9 .allow &&
-  verdicts (offering .tk) == List.replicate 9 (.refuse Policy.wrongToolkit)
+#guard verdicts (offering .leanGtk) == List.replicate 10 .allow &&
+  verdicts (offering .tk) == List.replicate 10 (.refuse Policy.wrongToolkit)
 
 -- The gate on its own: the words of the refusal come from the toolkit, whatever the state.
 #guard Policy.check (Monitor.init {}) (.displayConnect 0) == .refuse Policy.wrongToolkit &&

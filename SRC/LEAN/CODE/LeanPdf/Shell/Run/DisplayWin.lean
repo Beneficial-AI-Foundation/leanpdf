@@ -124,7 +124,8 @@ def window : (c : WindowCall) → IO c.Result
   | .winRequest => request
   | .macNow | .macOpen .. | .macConfigure .. | .macClose | .macNext _ | .macPresent .. | .macReadback ..
   | .macSurfacesInUse | .macSurfaceCreate .. | .macSurfaceWrite .. | .macSurfaceShow _ | .macSurfacesClear
-  | .macService .. | .macAccessibility .. | .macTransfer .. => throw (unavailable "a window of macOS")
+  | .macService .. | .macAccessibility .. | .macTransfer .. | .macFiles .. | .macDragAnswer _
+  | .macFullScreen _ | .macPointer _ | .macRoom | .macIme .. => throw (unavailable "a window of macOS")
 
 /-- **The Windows backend**: `base` with the window's calls, and refusals for what task 30.17b brings. -/
 def backend (base : Backend := .default) : Backend :=

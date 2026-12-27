@@ -92,6 +92,16 @@ inductive ChooserAct where
   | cancel
   deriving DecidableEq, Repr
 
+/-- What came of a panel of the system. -/
+inductive PanelAnswer where
+  /-- The user chose this file; `save`: in the panel for saving. -/
+  | chosen (path : String) (save : Bool)
+  /-- The user closed it. -/
+  | cancelled
+  /-- There was no panel, or its answer cannot be used. -/
+  | failed
+  deriving DecidableEq, Repr
+
 /-- The messages about files. -/
 inductive Msg where
   /-- Ask for a document to open. -/
@@ -123,6 +133,14 @@ inductive Msg where
   | done (r : FileReply)
   /-- An operation of the chooser is done. -/
   | chooserDone (r : ChooserReply)
+  /-- The panel of the system with this number is over. -/
+  | panel (number : Nat) (a : PanelAnswer)
+  /-- The user pressed a key or a button in the window, long after this panel was asked for: it is not there. -/
+  | noPanel
+  /-- The panel with this number was asked for `panelLate` ago. -/
+  | panelLate (number : Nat)
+  /-- The user opened a file with the viewer in the Finder or the Dock. -/
+  | openedOutside (path : String)
   /-- The timer: is the answer of the host there (`Files.watched`)? -/
   | tick
 
@@ -194,6 +212,8 @@ inductive Stage where
   | fetching
   /-- The user, in the chooser. -/
   | choosing
+  /-- The user, in the panel of the system with this number. `late`: it was asked for a while ago. -/
+  | panel (number : Nat) (late : Bool)
   /-- The user, at `Part.question`. -/
   | asking
   /-- The grant for this answer. -/
@@ -284,10 +304,13 @@ structure Part where
 /-- A question or the chooser is on screen: it gets every key and every press. -/
 def Part.modal (f : Part) : Bool := f.question.isSome || f.chooser.isSome
 
+/-- A panel of the system is open, or was asked for. It hangs on the window, which then gets no key and no press. -/
+def Part.panel (f : Part) : Bool := f.job.any (·.stage matches .panel ..)
+
 /-- The host is to answer at this stage: it reads, writes or looks at the disk. -/
 def Stage.host : Stage → Bool
   | .looking _ | .reading | .probing | .preparing | .checking | .comparing | .writing => true
-  | .fetching | .choosing | .asking | .granting _ | .building => false
+  | .fetching | .choosing | .panel .. | .asking | .granting _ | .building => false
 
 /-- **Something of the host is awaited**: a job's operation, or the list of a folder. -/
 def Part.waits (f : Part) : Bool := f.job.any (·.stage.host) || f.chooser.any (·.reading)

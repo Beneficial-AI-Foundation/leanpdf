@@ -69,6 +69,8 @@ inductive Msg where
   | step
   /-- Change the zoom. -/
   | zoom (z : Zoom)
+  /-- Two fingers on a trackpad moved apart or together; the place is that of the canvas. -/
+  | pinch (e : LeanGtk.MagnifyEvent)
   /-- Turn the view by a quarter. -/
   | rotate (clockwise : Bool)
   /-- Page by page, or a continuous column. -/
@@ -193,6 +195,9 @@ structure Part where
   zoomKey : Bool := false
   /-- Shift is held: the wheel scrolls sideways. -/
   shift : Bool := false
+  /-- The exact zoom of the pinch that is under way: the zoom itself moves in steps of 1 %, and one event can be
+  less. -/
+  pinching : Option Rat := none
   /-- The page images, at the present rotation. -/
   images : Array (Option Picture) := #[]
   /-- Pages that could not be rendered at this zoom; they are not asked for again. -/

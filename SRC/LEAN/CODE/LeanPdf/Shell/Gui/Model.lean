@@ -68,8 +68,15 @@ structure State where
   files : Files.Part := {}
   /-- The last press of a button. Changed only by the dispatcher. -/
   clicks : Clicks := {}
+  /-- The last action of the user that may open a panel of the system (`Options.systemFiles`); forgotten when it is used or
+  too old (`actionTime`). Changed only by the dispatcher. -/
+  action : Option LeanGtk.UserActivation := none
   /-- The requests to the worker. -/
   work : Work.Part := {}
+
+/-- How long an action of the user may open a panel, ns: a second less than lean-gtk allows
+(`Limits.activationWindow`), because it refuses an older one without a word. -/
+def actionTime : Nat := 4000000000
 
 /-- The pages of the open document. -/
 def State.pages (s : State) : Array PageGeom := (s.files.doc.map (·.pages)).getD #[]

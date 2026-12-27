@@ -14,7 +14,7 @@ links it (`lake build macosGtkApp`).
 
 /-- Entry point of the viewer in `LeanPdfGtk.app`. -/
 def main (args : List String) : IO UInt32 := do
-  LeanPdf.Shell.Run.run LeanPdf.Shell.Run.DisplayMac.backend { args, toolkit := .leanGtk } <|
+  LeanPdf.Shell.Run.run (← LeanPdf.Shell.Run.DisplayMac.backend) { args, toolkit := .leanGtk } <|
     LeanPdf.Shell.Gui.main
       (LeanGtk.Driver.bundledFonts fun f => LeanPdf.Shell.Run.DisplayMac.font f.ctorIdx.toUInt8) args
       LeanPdf.Shell.Gui.macSetup LeanPdf.Shell.Gui.macHost

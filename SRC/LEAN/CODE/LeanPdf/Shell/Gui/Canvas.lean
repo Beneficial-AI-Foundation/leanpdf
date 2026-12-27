@@ -185,6 +185,17 @@ def Part.current (c : Part) (o : Options) : Rat :=
   | some (.scale p) => View.pctZoom p o.scaling
   | _ => c.zooms[c.page]?.getD 1
 
+/-- **A pinch**: the zoom follows the fingers, about the place of the pointer, within the zoom steps. -/
+def pinch (s : State) (c : Part) (e : LeanGtk.MagnifyEvent) : Step Part :=
+  if s.pages.isEmpty then .same c
+  else
+    let pct (p : Nat) : Rat := View.pctZoom p s.opts.scaling
+    let now := ((if e.phase == .began then none else c.pinching).getD (c.current s.opts))
+    let next := e.zoom now (pct View.minPct) (pct View.maxPct)
+    let c := { c with pinching := if e.phase.last then none else some next }
+    let choice : Toolbar.ZoomChoice := .pct (max View.minPct (min View.maxPct (View.zoomPct next s.opts.scaling)))
+    if e.change == 0 || c.choice == choice then .same c else setZoom s c choice (some e.position)
+
 /-- Another arrangement of the pages: the current page stays, from its top, as `Viewer.setViewMode`. -/
 def setView (s : State) (c : Part) (mode : View.ScrollMode) (spread : View.SpreadMode) : Step Part :=
   if mode == c.mode && spread == c.spread then .same c
@@ -293,6 +304,7 @@ def update (m : Msg) (s : State) : Step Part :=
     | some z => setZoom s c (.pct z) p
     | none => .same c
   | .zoom (.choose z) => setZoom s c z none
+  | .pinch e => pinch s c e
   | .rotate clockwise => rotate s c clockwise
   | .scrollMode m => setView s c m c.spread
   | .spread m => setView s c c.mode m

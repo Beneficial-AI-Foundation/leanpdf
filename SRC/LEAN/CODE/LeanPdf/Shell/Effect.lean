@@ -493,8 +493,8 @@ def WindowAnswer.label : WindowAnswer → String
   | .link a => s!"link {a}"
 
 /-- The calls of lean-gtk's macOS and Windows window shims, one constructor per function. The
-answers of three can carry a file that the user chose or dropped, and give a grant
-(`WindowCall.mints`): `macTransfer`, `winChosen` and `winFiles`. -/
+answers of four can carry a file that the user chose or dropped, and give a grant
+(`WindowCall.mints`): `macTransfer`, `macFiles`, `winChosen` and `winFiles`. -/
 inductive WindowCall where
   /-- macOS: monotonic time. -/
   | macNow
@@ -527,6 +527,19 @@ inductive WindowCall where
   /-- macOS: the clipboard and the file panels. `op`: 1 read the clipboard, 2 write it, 3 open panel,
   4 save panel, 5 folder panel, 6 poll a panel, 7 revoke. Only a poll returns a chosen file. -/
   | macTransfer (op : UInt32) (serial expiry : UInt64) (data : ByteArray) (cap : UInt32)
+  /-- macOS: the files that a record of the window told with this number. The answer has the paths of files
+  that were dropped on the window, and none for any other files. -/
+  | macFiles (serial cap : UInt32)
+  /-- macOS: whether the place over which files are dragged takes them. -/
+  | macDragAnswer (takes : Bool)
+  /-- macOS: ask for full screen, or to leave it; `false`: nothing was asked, as a change is under way. -/
+  | macFullScreen (on : Bool)
+  /-- macOS: the shape of the pointer over the window. -/
+  | macPointer (shape : UInt32)
+  /-- macOS: the largest content of a window on the main screen: width times 2^32 plus height. -/
+  | macRoom
+  /-- macOS: where the input method writes and shows its window. -/
+  | macIme (editor x0 y0 x1 y1 : UInt32)
   /-- Windows: monotonic time. -/
   | winNow
   /-- Windows: open the window. -/
@@ -564,13 +577,16 @@ inductive WindowCall where
 def WindowCall.Result : WindowCall → Type
   | .macNow | .winNow => Nat
   | .macOpen .. | .macConfigure .. | .macClose | .macPresent .. | .macSurfacesClear
-  | .macService .. | .macAccessibility .. | .winOpen .. | .winConfigure .. | .winClose
+  | .macService .. | .macAccessibility .. | .macDragAnswer _ | .macPointer _ | .macIme ..
+  | .winOpen .. | .winConfigure .. | .winClose
   | .winPresent .. | .winDialog .. | .winIme .. | .winPublish .. => Unit
   | .macNext _ | .winNext _ | .winPaste _ | .winRequest => Option ByteArray
   | .macReadback .. | .winReadback .. | .winAppearance => ByteArray
   | .macSurfacesInUse | .macSurfaceCreate .. | .macSurfaceWrite .. | .macSurfaceShow _ => UInt32
-  | .winCopy .. => Bool
+  | .winCopy .. | .macFullScreen _ => Bool
+  | .macRoom => UInt64
   | .macTransfer .. => NativeChoice
+  | .macFiles .. => NativeDrop
   | .winChosen => Option NativeChoice
   | .winFiles _ => Option NativeDrop
 
@@ -582,6 +598,7 @@ def NativeChoice.mints (c : NativeChoice) : List Grant :=
 the interpreter returned. -/
 def WindowCall.mints : (c : WindowCall) → c.Result → List Grant
   | .macTransfer op .. => fun r => if op = 6 then NativeChoice.mints r else []
+  | .macFiles .. => fun r => (r : NativeDrop).paths.map (⟨·, .drop⟩)
   | .winChosen => fun r => match r with
     | some c => c.mints
     | none => []

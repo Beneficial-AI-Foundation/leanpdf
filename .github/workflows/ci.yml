@@ -543,7 +543,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Task 30.16a: the lean-gtk viewer for macOS (SRC/NATIVE/macos/gtk/), beside the native app of the job
+  # Tasks 30.16a, 30.16b: the lean-gtk viewer for macOS (SRC/NATIVE/macos/gtk/), beside the native app of the job
   # `macos`. The runner has a window server, so the last steps open real windows. Every step after the build
   # runs also when one before it failed: one run is to tell as much as it can. Lines with "note:" in the output
   # are reported only (macOS may refuse pictures of the screen, and events from another program).
@@ -635,7 +635,7 @@ jobs:
         timeout-minutes: 5
         run: SRC/NATIVE/macos/gtk/native.sh app SRC/TEST/corpus/files/arxiv-1706.03762.pdf "$RUNNER_TEMP/macos-gtk"
 
-      - name: "Real window: the bundle through Launch Services"
+      - name: "Real window: the bundle through Launch Services, and files from outside"
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         timeout-minutes: 5
         run: SRC/NATIVE/macos/gtk/native.sh open SRC/TEST/corpus/files/arxiv-1706.03762.pdf "$RUNNER_TEMP/macos-gtk"
@@ -661,7 +661,7 @@ jobs:
           path: |
             SRC/NATIVE/macos/gtk/build/link.log
             ${{ runner.temp }}/macos-gtk/
-            .lake/build/gtk-mac-fake/lake.log
+            .lake/build/gtk-mac-fake/*.log
             .lake/build/gtk-mac-fake/smoke/window.png
             .lake/build/gui-test/**/*.png
           include-hidden-files: true

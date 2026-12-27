@@ -128,6 +128,14 @@ def replied : Reply → Msg
   | .log entries => .chrome (.files entries)
   | .notBuilt what row => .chrome (.status (notBuiltText what row))
 
+/-- **The user did something**: it may open a panel of the system for a while (`State.action`). `down`: a press, which says
+that no panel hangs on the window (`Files.noPanel`). Only where the system has panels. -/
+def Turn.acted (act : LeanGtk.UserActivation) (down : Bool) (t : Turn) : Turn :=
+  if !t.state.opts.systemFiles || t.state.action.any (act.serial ≤ ·.serial) then t
+  else { state := { t.state with action := some act }
+         cmds := t.cmds ++ [.after actionTime (.actionOver act.serial)]
+         send := (if down && t.state.files.panel then [.files .noPanel] else []) ++ t.send }
+
 /-- **One message.** -/
 def handle (m : Msg) (s : State) : Turn :=
   match m with
@@ -139,8 +147,8 @@ def handle (m : Msg) (s : State) : Turn :=
   | .files m => .files s (Files.update m s)
   | .work m => .work s (Work.update m s)
   | .gesture e act => match e.raw with
-    | .key k => key k (some act) s
-    | .pointer p =>
+    | .key k => (key k (some act) s).acted act k.down
+    | .pointer p => Turn.acted act (p.action matches .down _) <|
       let there : Pointer := { action := p.action, position := p.position, modifiers := p.modifiers
                                onCanvas := s.onCanvas p.position, clicks := max 1 s.clicks.count }
       let tell (p : Pointer) : Msg := if s.overlay.asked.isSome then .pointer p (some act) else .chrome (.press p (some act))
@@ -164,6 +172,7 @@ def handle (m : Msg) (s : State) : Turn :=
       [.pointer { action := .move, position := s.onWindow p, onCanvas := p, clicks := max 1 s.clicks.count }] }
   | .pauseOver n =>
     { state := if s.clicks.serial == n then { s with clicks.count := 0 } else s }
+  | .actionOver n => { state := if s.action.any (·.serial == n) then { s with action := none } else s }
   | .window (.resized size) => { state := { s with size, window := s.opts.pixels size } }
   | .window .closeRequested => { state := s, send := [.command .quit] }
   | .window _ => { state := s }
@@ -178,7 +187,9 @@ def handle (m : Msg) (s : State) : Turn :=
     -- And what is saved has it.
     let first : List Msg :=
       if [.openFile, .close, .quit, .save, .saveAs, .exportXfdf].contains c then [.edit .storeOpen] else []
-    { state := s, send := (held m s).getD (if s.hears c then first ++ [route act c] else []) }
+    let t : Turn := { state := s, send := (held m s).getD (if s.hears c then first ++ [route act c] else []) }
+    -- A row of the system's menu bar brings its action here first.
+    (act.map (t.acted · false)).getD t
   | .pressed place => { state := s, send := (Toolbar.onClick s.opened place.path).map dismiss }
   | .opening t => { state := s, send := (Toolbar.onOpen s.opened t).map dismiss }
   | .escape =>
@@ -285,7 +296,8 @@ def begin (opts : Options) : Files.First → State × List Cmd
     ({ s with work := r.part }.drawStills, r.cmds)
   | .none =>
     let s := State.empty opts ""
-    update (.files .openDocument) (.empty opts (Files.noFileText s))
+    -- A panel of the system needs an action of the user, and there was none: the window says how to open a file.
+    if opts.systemFiles then ((State.empty opts (Files.noFileText s)).drawStills, []) else update (.files .openDocument) (.empty opts (Files.noFileText s))
   | .failed why =>
     let s := State.empty opts why
     ({ s with files.failed := true }.drawStills, [])

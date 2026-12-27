@@ -13,6 +13,7 @@ Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8; the hooks of `Gui/Mod
 | `Chrome/Icons.lean`, `Look.lean` | icons, colours, widths of texts, controls, fields |
 | `Chrome/Words.lean` | title, status line |
 | `Chrome/Layout.lean`, `Menus.lean` | where the bars, their pieces and the menus are, and the rows |
+| `Chrome/System.lean` | the same menus for the menu bar of macOS |
 | `Chrome/Bars.lean`, `Panels.lean` | their views; About and the files touched |
 
 **Presses.** lean-gtk's tap has no position, so the dispatcher sends every press here first (`press`):
@@ -185,6 +186,12 @@ def tipDelay : Nat := 600000000
 
 /-! ### The hooks -/
 
+/-- The window goes to full screen or leaves it. What the document wants to see in the side bar afterwards counts only
+if it was the document that asked for full screen. -/
+def Part.fill (c : Part) (on : Bool) : Step Part :=
+  { part := { c with fullScreen := on, fullScreenAsked := on && c.fullScreenAsked }
+    send := if !on && c.fullScreen && c.fullScreenAsked then [.side (.restore c.afterFullScreen)] else [] }
+
 /-- A message of the area. -/
 def update (m : Msg) (s : State) : Step Part :=
   let c := s.chrome
@@ -225,11 +232,12 @@ def update (m : Msg) (s : State) : Step Part :=
   | .about true => .same { c.shut.still with about := true, files := none }
   | .about false => .same { c with about := false }
   | .escapeWindow =>
-    if c.fullScreen then
-      { part := { c with fullScreen := false }, send := [.side (.restore c.afterFullScreen)] }
+    if c.fullScreen then c.fill false
     else if c.hidden != {} then
       .same (say s { c with hidden := {} } "toolbar, menu bar and scroll bars shown")
     else .same c
+  | .toggleFullScreen => c.shut.fill (!c.fullScreen)
+  | .fullScreenIs on => if on == c.fullScreen then .same c else c.fill on
   | .dismiss .goto => .same { (if c.typing == some .goto then c.still else c) with gotoText := none }
   | .dismiss _ => .same c
   | .press p act => match p.action with
@@ -273,7 +281,9 @@ def notice (n : Notice) (s : State) : Step Part :=
   let c := s.chrome
   let blank : Part := { status := c.status, statusFor := c.statusFor, files := c.files, about := c.about
                         filesTop := c.filesTop, stills := c.stills, fields := c.fields + 1, tabs := c.tabs
-                        visits := c.visits }
+                        visits := c.visits
+                        -- The user's own full screen stays.
+                        fullScreen := c.fullScreen && !c.fullScreenAsked }
   match n with
   | .opened true => .same { c with fontNotes := {} }
   | .opened false => match s.files.doc with
@@ -283,7 +293,8 @@ def notice (n : Notice) (s : State) : Step Part :=
       let p := o.prefs
       .same { blank with
         hidden := { toolbar := p.hideToolbar, menubar := p.hideMenubar, scrollbars := p.hideWindowUI }
-        fullScreen := o.mode == some .fullScreen, afterFullScreen := p.nonFullScreen
+        fullScreen := blank.fullScreen || o.mode == some .fullScreen
+        fullScreenAsked := o.mode == some .fullScreen && !blank.fullScreen, afterFullScreen := p.nonFullScreen
         docTitle := if p.displayDocTitle then (o.title.map Links.textString).filter (·.any (· != ' ')) else none
         openNote := String.join (o.issues.map fun i => s!"; {i.message}") }
   | .closed => .same blank
@@ -452,6 +463,11 @@ def first (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : Stat
     | none, some f => if s.chrome.panel then panelKey s k else typingKey f k s
     | none, none => if s.chrome.panel then panelKey s k else ringKey s k act
 
+/-- Control, ⌘ and F: the key for full screen on a Mac (`fullScreenRow`). -/
+def isFullScreenKey (k : LeanGtk.KeyEvent) : Bool :=
+  let m := k.modifiers
+  (k.logical == .character 'f' || k.logical == .character 'F') && m.control && m.meta && !m.alt && !m.shift
+
 /-- The keys of the command table (`Gui/Command.lean`), and those that open the menus: Alt with the
 underlined letter of a heading, F10; and Tab, which goes to the bars. It is asked last. -/
 def key (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) :=
@@ -459,7 +475,8 @@ def key (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : State)
   match commandOf s.opts.platform k with
   | some cmd => some { part := c, send := [.command cmd act] }
   | none =>
-    if s.opts.bars && isTab k then some (tab s k.modifiers.shift)
+    if s.opts.systemMenu && isFullScreenKey k then some { part := c, send := [.chrome .toggleFullScreen] }
+    else if s.opts.bars && isTab k then some (tab s k.modifiers.shift)
     else if (headings s).isEmpty || s.opts.platform == .aqua then none
     else
       let open' (i : Nat) : Option (Step Part) :=
@@ -475,8 +492,9 @@ def key (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : State)
 /-- The transients that are open. -/
 def opened (c : Part) : List Toolbar.Transient := if c.gotoText.isSome then [.goto] else []
 
-/-- What the area listens to. -/
-def subscriptions (_ : State) : List (LeanGtk.Sub Gui.Msg) := []
+/-- What the area listens to: on a Mac the green button of the window changes full screen too. -/
+def subscriptions (s : State) : List (LeanGtk.Sub Gui.Msg) :=
+  if s.opts.systemMenu then [.fullScreen fun on => .chrome (.fullScreenIs on)] else []
 
 /-- What the area takes from the window, device pixels: above, below. -/
 def insets (s : State) : Nat × Nat := taken s

@@ -1,6 +1,7 @@
 // Test only (task 30.16a): looks at a running program from outside, for SRC/NATIVE/macos/gtk/native.sh.
 //   window wait PID SECONDS   waits for a window of the process; prints its number and size
 //   window scroll PID         sends twelve wheel events to the process, in the middle of its window
+//   window title PID          prints the title of its window, if macOS tells it (it may want a permission)
 //   window quit PID           asks it to quit, as the Dock does
 // None of these asks the user for a permission. macOS may drop the wheel events for want of one.
 import AppKit
@@ -25,7 +26,7 @@ func windowOf(_ pid: pid_t) -> (Int, CGRect)? {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 3, let pid = pid_t(args[2]) else { fail("usage: window wait|scroll|quit PID [SECONDS]") }
+guard args.count >= 3, let pid = pid_t(args[2]) else { fail("usage: window wait|scroll|title|quit PID [SECONDS]") }
 switch args[1] {
 case "wait":
     let end = Date().addingTimeInterval(Double(args.count > 3 ? args[3] : "30") ?? 30)
@@ -46,6 +47,11 @@ case "scroll":
         e.postToPid(pid)
         usleep(30_000)
     }
+case "title":
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let mine = all.filter { $0[kCGWindowOwnerPID as String] as? Int == Int(pid) && $0[kCGWindowLayer as String] as? Int == 0 }
+    guard let name = mine.compactMap({ $0[kCGWindowName as String] as? String }).first else { fail("macOS does not tell the title") }
+    print(name)
 case "quit":
     guard let app = NSRunningApplication(processIdentifier: pid) else { fail("process \(pid) is no application") }
     print("policy \(app.activationPolicy.rawValue), active \(app.isActive), bundle \(app.bundleIdentifier ?? "none")")

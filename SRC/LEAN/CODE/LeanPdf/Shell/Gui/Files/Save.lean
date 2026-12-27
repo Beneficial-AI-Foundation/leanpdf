@@ -129,8 +129,8 @@ def chooserOf (s : State) (p : Purpose) : Chooser :=
   | .attachment row =>
     { save := true, title := "Save attachment as", ext := "", name := ((s.side.files[row]?).map (·.fileName)).getD "" }
 
-/-- Asks for a file. The chooser is on screen at once, so that it gets what is typed; its list comes from the host. -/
-def choose (s : State) (f : Part) (j : Job) (chooser : Chooser := chooserOf s j.purpose) (dir : Option String := none) :
+/-- Opens the chooser in the window. It is on screen at once, so that it gets what is typed; its list comes from the host. -/
+def chooseHere (s : State) (f : Part) (j : Job) (chooser : Chooser := chooserOf s j.purpose) (dir : Option String := none) :
     Step Part :=
   let dir := dir.orElse fun _ => f.grant.map (folderOf ·.path)
   let f := { f.wait j .choosing with chooser := some chooser, focus := 0, turns := f.turns + 1 }
@@ -138,6 +138,29 @@ def choose (s : State) (f : Part) (j : Job) (chooser : Chooser := chooserOf s j.
     cmds := [.app (.chooser (.start chooser.save dir)), .focus (nameFieldId f)]
     -- A field of the bars would go on getting what is typed.
     send := [.chrome (.page .revert)] }
+
+/-- How long after the request a key or a press in the window says that there is no panel, ns. The panel comes a moment
+after the request, and a second click must not end it. -/
+def panelLate : Nat := 2000000000
+
+/-- Asks for a panel of the system. The number of the request is that of the user's action: each opens one panel. -/
+def choosePanel (f : Part) (j : Job) (chooser : Chooser) (act : LeanGtk.UserActivation) : Step Part :=
+  let n := act.serial
+  { part := f.wait j (.panel n false)
+    cmds := [.openDialog act { id := n, mode := if chooser.save then .saveFile else .openFile, title := chooser.title
+                               types := if chooser.ext.isEmpty then [] else [chooser.ext] },
+      .after panelLate (.files (.panelLate n))]
+    send := [.actionOver n, .chrome (.page .revert)] }
+
+/-- **Asks for a file**: in a panel of the system if there is one and the user has just done something (`Files/Panel.lean`),
+else in the window. An attachment is always saved with the chooser in the window, because a panel cannot be given a
+name to begin with, and the name of an attachment is all that says what it is. -/
+def choose (s : State) (f : Part) (j : Job) (chooser : Chooser := chooserOf s j.purpose) (dir : Option String := none) :
+    Step Part :=
+  match s.action with
+  | some act => if s.opts.systemFiles && !(j.purpose matches .attachment _) then choosePanel f j chooser act
+    else chooseHere s f j chooser dir
+  | none => chooseHere s f j chooser dir
 
 /-- **Hands the user's answer to the host**, which gives the grant for it. Called only where the input of the user is
 handled that confirms it. -/
@@ -400,8 +423,8 @@ def dropped (f : Part) (paths : List String) (found : List (String × Target)) :
 
 /-- **Files are dropped.** This is the user's answer: the files that may open are told to the monitor now, not when one
 opens, which can be after a question, a save and an open. Then the host is asked what they are. The monitor takes only
-whole paths, and lean-gtk gives no others. -/
-def drop (f : Part) (paths : List String) : Step Part :=
+whole paths, and lean-gtk gives no others. `granted`: the system has told the monitor (`Options.systemFiles`). -/
+def drop (f : Part) (paths : List String) (granted : Bool := false) : Step Part :=
   if f.modal || f.job.isSome then .say f Drop.busyText
   else match paths.filter (·.startsWith "/") with
     | [] => .say f Drop.nothingText
@@ -409,7 +432,7 @@ def drop (f : Part) (paths : List String) : Step Part :=
       let paths := first :: rest
       let ask := (first :: candidates paths).eraseDups
       { part := f.wait { purpose := .openDocument, stage := .looking paths } (.looking paths)
-        cmds := ask.map (fun p => .app (.chooser (.answer (.dropped p)))) ++
+        cmds := (if granted then [] else ask).map (fun p => .app (.chooser (.answer (.dropped p)))) ++
           [.app (.file (.probe (ask ++ f.grant.toList.map (·.path))))] }
 
 end LeanPdf.Shell.Gui.Files

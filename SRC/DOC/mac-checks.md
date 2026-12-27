@@ -15,7 +15,7 @@ There are two programs:
 |---|---|---|
 | A | The app that exists today | **yes** |
 | B | The new viewer shows a file | **yes**, since 2026-12-27: it runs in real windows on the CI's macOS 26 (display of scale 1 only) |
-| C | The new viewer with files, menus, input methods, trackpad | no: waits for 30.16b and 30.30–30.35 |
+| C | The new viewer with files, menus, input methods, trackpad | **yes**, but C6 to C8 (30.34) and C18 (dark mode); run on Linux with a stand-in for AppKit, not on a Mac |
 | D | Speed and the finished bundles | no: waits for 30.21–30.23 |
 
 A part is run only when this table says yes. The loop that builds the viewer changes the table and adds the exact commands of a part when it
@@ -71,8 +71,8 @@ open -n SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app --args /full/path/FILE.pdf
 lake -R build               # afterwards: the ordinary build again
 ```
 
-Known and no defect here: opening and saving from the window, drops, the native menu bar, full screen by our command, pointer shapes, pinch, input
-methods, dark mode and VoiceOver are not built yet (Part C). The menus are inside the window.
+Known and no defect here: dark mode is not built, and a file from the Finder or the Dock is not opened (30.34). Since 30.16b the menus are in
+the menu bar of the system and no longer in the window (Part C).
 
 | ID | Check | Expected | Who |
 |---|---|---|---|
@@ -88,26 +88,40 @@ methods, dark mode and VoiceOver are not built yet (Part C). The menus are insid
 | B11 | Both apps installed, both open the same file | neither disturbs the other | Screen |
 | B12 | `SRC/NATIVE/macos/gtk/native.sh links` | exit code 0 | Agent |
 | B13 | `SRC/NATIVE/macos/gtk/native.sh smoke FILE` (it overwrites the clipboard) | `smoke: passed`, 0 refused by the monitor; `build/native/smoke/window.png` shows the page | Agent |
-| B14 | `native.sh app FILE`, then `native.sh open FILE` | exit code 0 each; the pictures show the page; whether wheel events from outside arrived is written down (in CI they did not: the window was not the active one) | Agent, Screen |
+| B14 | `native.sh app FILE`, then `native.sh open FILE` | exit code 0 each; the pictures show the page; `open-second.png` still shows the first file, and its status line says that opening from the Finder is not built; whether wheel events from outside arrived is written down (in CI they did not: the window was not the active one) | Agent, Screen |
 | B15 | ⌘Q, the red button and Quit in the first menu, each with and without an unsaved mark | the question comes when there is one; Cancel keeps the window; no crash report | Screen |
-| B16 | Start on the smallest built-in display | the whole window can be reached; its size is written down | Screen |
+| B16 | Start on the smallest built-in display | the window is no larger than the screen between menu bar and Dock (since 30.16b); its size is written down | Screen |
 | B17 | The green button, ⌘M, ⌘H, and back | the picture is whole each time | Screen |
-| B18 | Drop a PDF on the window; Open from our menu | the drop is refused, Open says that it is not built; the program goes on | Screen |
+| B18 | — | since 30.16b this is C1 and C5 | — |
 
 ## Part C: files, menus, input, trackpad (30.16b, 30.30–30.35)
 
-Commands: added when the part is ready. `LeanPdfGtk.app` has to be in `/Applications` for C6 to C8.
+Build as in Part B. Then, with the bundle's own program, so that its messages are in the terminal:
+
+```sh
+APP=SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app
+SRC/NATIVE/macos/gtk/native.sh smoke FILE.pdf    # menu rows, pinch, About, full screen by played input; overwrites the clipboard
+$APP/Contents/MacOS/LeanPdfGtk FILE.pdf; echo $?
+$APP/Contents/MacOS/LeanPdfGtk; echo $?          # without a file: an empty window that says how to open one
+```
+
+Not ready: C7 and C8 (they need document types in `Info.plist`, 30.34) and C18. C6 has another expectation until 30.34.
+
+Known and no defect here: the panels start without a name and without our folder; a file that exists is asked about twice in Save As, by the
+panel and by us; an attachment is saved with a chooser drawn in the window; the menus show `✓` and the keys as part of the titles and have no
+lines between groups. lean-gtk's pull request #51, which is not in the pin, repairs two things on macOS 27: there a click on `File > Open…` may
+bring the chooser in the window in place of the panel, and a drop on a text may be refused. Write down which happens on which version.
 
 | ID | Check | Expected | Who |
 |---|---|---|---|
-| C1 | Open from the menu, the toolbar and ⌘O; Return and Escape in the panel | the system's panel, only PDFs offered; Escape changes nothing | Screen |
+| C1 | Open from the menu bar, from the `»` menu of the toolbar and with ⌘O; Return and Escape in the panel; Open while there are unsaved marks | the system's panel each time, only PDFs offered; Escape says `open cancelled` and changes nothing; the question about the marks comes first | Screen |
 | C2 | Save; Save As over an existing file; a read-only file; a file that another program changed meanwhile | the question comes where it should; the file can be read in Preview and Acrobat; a refused save leaves the original whole. Compare `shasum` before and after | Screen |
 | C3 | A file with mode 0600: Save, then `stat -f %Lp FILE` | still 600 | Agent |
 | C4 | Import and export of XFDF, saving an attachment | as in the app that exists today | Screen |
 | C5 | Drop on the window from Finder: one PDF; three files of which the second is a PDF; `Prüfung 試験.pdf`; a folder; a file with a line break in its name | the PDF opens; the refusals have their texts; the program goes on | Person |
-| C6 | `open -a LeanPdfGtk FILE` with the app closed; again with a second file while it runs and has unsaved marks | each file shows; the question about the marks comes before the second opens | Screen |
-| C7 | Double click in Finder, Open With, drop on the Dock icon | the file opens | Person |
-| C8 | Which app opens PDFs by double click after the installation | the one from before: LeanPdfGtk does not take over | Agent |
+| C6 | `open -a "$PWD/$APP" FILE` with the app closed; again with a second file while it runs (`native.sh open FILE` does both) | until 30.34: the program goes on, shows what it showed, and the status line says `not built yet: opening “…” from the Finder or the Dock (task 30.34)`. Afterwards: each file shows, and the question about the marks comes first | Screen |
+| C7 | (waits for 30.34) Double click in Finder, Open With, drop on the Dock icon | the file opens | Person |
+| C8 | (waits for 30.34) Which app opens PDFs by double click after the installation | the one from before: LeanPdfGtk does not take over | Agent |
 | C9 | First menu: About; ⌘H; Hide Others; Show All; add a note, then ⌘Q | our About; the app hides; the question about unsaved marks; Cancel keeps the window | Screen |
 | C10 | Hold a menu open while pages are still being drawn | the menu stays open and works | Person |
 | C11 | Full screen by our command, left by the green button; entered by the green button, left by Escape; a file with `/PageMode /FullScreen` | the program and the window agree each time; the line with the file's name shows; the old size and place come back | Screen |
@@ -117,7 +131,13 @@ Commands: added when the part is ready. `LeanPdfGtk.app` has to be in `/Applicat
 | C15 | Click an `https` link | the viewer asks first; the browser opens only after the yes | Screen |
 | C16 | VoiceOver on: the menus, the toolbar, the page | the names are read; what is missing is written down | Person |
 | C17 | Pointer over text, a link, a mark, the paper, the sidebar's divider, and with Draw and Add text | I-beam, hand, hand, arrow, double arrow, crosshair, I-beam | Screen |
-| C18 | Change between light and dark mode while it runs | bars and panels follow, if 30.16b has built that; the text can be read | Screen |
+| C18 | (not built) Change between light and dark mode while it runs | everything stays light and can be read, as B8 | Screen |
+
+| C19 | The menus of the menu bar, one by one: greyed rows without a document, `✓` at the view modes, a key in each title; each row once | as in the window on Linux; Quit and About only in the first menu; greyed while a question of ours is open | Screen |
+| C20 | Click Open and at once click again, twice and fast; press keys while the panel is open; close the window with the panel open | one panel; the keys go to the panel; the program goes on or ends, and never hangs | Person |
+| C21 | Save As to a new name, then to the name of a file that exists: Replace in the panel, then Cancel in our question | the new file opens; after Cancel the other file is unchanged (`shasum`) | Screen |
+| C22 | A PDF whose outline has a title with a zero character, with VoiceOver on and the sidebar open | the program goes on | Screen |
+| C23 | Start without a file | an empty window whose status line says `No file. Press ⌘O or Open... to choose a PDF.`, and no panel | Screen |
 
 ## Part D: speed and bundles (30.21–30.23)
 
