@@ -1,0 +1,488 @@
+#!/usr/bin/env bash
+# The lean-gtk viewer on a real display: the cases that need one (task 30.15; the account is
+# SRC/DOC/viewer-gtk-differences.md, "D"). Everything else is tested without a display by viewer-gtk-test.
+# Run from anywhere; needs a build with the option gtk:
+#
+#   lake -R -Kgtk=true build && lake build viewer-gtk viewer-gtk-times worker
+#   SRC/TOOLS/gui-smoke.sh [--list] [--jobs N] [--part I/N] [--out DIR] [CASE...]
+#
+# CASE: a name of --list, or the beginning of one that ends with a dot. --part I/N runs every N-th case;
+# --jobs N runs N cases at the same time (default 3); the case that measures always runs alone, at the end.
+# Each run has an X server of its own (Xvfb, no window manager) and input from xdotool. The program is
+# `viewer-gtk-times`: the viewer, unchanged, with an interpreter that also counts the frames and the
+# operations that the monitor refused. The cases that start `viewer-gtk` itself say so. Every run must end
+# by Ctrl+Q with exit code 0 and without a refusal (gui.policy.zero) unless its case is about another end.
+#
+# The outputs stay in --out (default .lake/build/gui-smoke): one folder a case, with the last picture of
+# each run. GUI_DISPLAY is the first display number (default 160). The exit status is 0 if no case failed.
+set -uo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 2
+repo="$PWD"
+
+# ---- The cases: name, and what it shows. The function `case_…` has the name with _ for . and -.
+all_cases=(
+  "gui.open.basic|a file is opened and drawn; End, Home; the title follows"
+  "gui.start.cli|viewer-gtk: usage, a missing file, no display, window size and view from the environment"
+  "gui.ship.no-hooks|viewer-gtk: it runs, and has no test code or test variable in it"
+  "gui.work.none|viewer-gtk without its worker beside it opens no window"
+  "gui.open.stall|viewer-gtk with a worker that never answers: the window is alive and quits"
+  "gui.window.title|title and class as the window system has them"
+  "gui.window.fullscreen|a document asks for full screen: the strip of the toolkit, the page, Escape"
+  "gui.view.wheel|the wheel scrolls, Control and the wheel zoom"
+  "gui.view.deep|800 %: tiles, a sharp edge, scrolling there"
+  "gui.view.side-area|the scrollbar dragged with the side bar open"
+  "gui.view.scale|two device pixels for each logical one"
+  "gui.view.no-shm|without memory shared with the server"
+  "gui.menu.mouse|a menu opened and used with the pointer"
+  "gui.view.speed|scrolling after a click on the page keeps its fast path; frame times"
+)
+
+jobs=3 part="" list=0 out=.lake/build/gui-smoke
+base="${GUI_DISPLAY:-160}"
+names=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --list) list=1 ;;
+    --jobs) jobs="$2"; shift ;;
+    --part) part="$2"; shift ;;
+    --out) out="$2"; shift ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -*) echo "gui-smoke: unknown option $1" >&2; exit 2 ;;
+    *) names+=("$1") ;;
+  esac
+  shift
+done
+
+chosen=() i=0
+for c in "${all_cases[@]}"; do
+  n="${c%%|*}" take=1
+  if [ ${#names[@]} -gt 0 ]; then
+    take=0
+    for w in "${names[@]}"; do
+      if [ "$w" = "$n" ] || { [ "${w%.}" != "$w" ] && [ "${n#"$w"}" != "$n" ]; }; then take=1; fi
+    done
+  fi
+  [ "$take" = 1 ] || continue
+  i=$((i + 1))
+  if [ -n "$part" ] && [ $(((i - 1) % ${part#*/} + 1)) != "${part%/*}" ]; then continue; fi
+  if [ "$list" = 1 ]; then printf '%s\t%s\n' "$n" "${c#*|}"; else chosen+=("$n"); fi
+done
+[ "$list" = 0 ] || exit 0
+[ ${#chosen[@]} -gt 0 ] || { echo "gui-smoke: no such case (--list shows them)" >&2; exit 2; }
+
+bin="$repo/.lake/build/bin"
+for p in viewer-gtk viewer-gtk-times worker; do
+  [ -x "$bin/$p" ] || { echo "gui-smoke: $p is not built (lake -R -Kgtk=true build; lake build $p)" >&2; exit 2; }
+done
+for p in Xvfb xdotool xwd xprop python3; do
+  command -v "$p" > /dev/null || { echo "gui-smoke: $p is missing" >&2; exit 2; }
+done
+mkdir -p "$out"; out="$(cd "$out" && pwd)"
+
+# ---- Files and pixels: standard library only.
+cat > "$out/tools.py" <<'PY'
+import sys
+COLOURS = [(255, 0, 0), (0, 0, 255), (0, 153, 0), (204, 0, 204), (0, 153, 153), (153, 102, 0)]
+
+def pdf(path, pages, w, h, extra=""):
+    """Pages filled with their colours, but for a white margin of 20 points."""
+    out, at = b"%PDF-1.7\n", []
+    kids = " ".join(f"{3 + 2 * i} 0 R" for i in range(pages))
+    objects = [f"<< /Type /Catalog /Pages 2 0 R {extra} >>", f"<< /Type /Pages /Count {pages} /Kids [{kids}] >>"]
+    for i in range(pages):
+        r, g, b = (c / 255 for c in COLOURS[i % len(COLOURS)])
+        s = f"{r:.3f} {g:.3f} {b:.3f} rg 20 20 {w - 40} {h - 40} re f\n"
+        objects += [f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Contents {4 + 2 * i} 0 R >>",
+                    f"<< /Length {len(s)} >>\nstream\n{s}\nendstream"]
+    for i, o in enumerate(objects):
+        at.append(len(out)); out += f"{i + 1} 0 obj\n{o}\nendobj\n".encode()
+    start = len(out)
+    out += f"xref\n0 {len(at) + 1}\n0000000000 65535 f \n".encode() + b"".join(b"%010d 00000 n \n" % a for a in at)
+    out += f"trailer << /Size {len(at) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
+    open(path, "wb").write(out)
+
+def picture(path):
+    """An XWD file of a 24-bit TrueColor window: width, height, a function for a pixel."""
+    d = open(path, "rb").read()
+    head = [int.from_bytes(d[4 * i:4 * i + 4], "big") for i in range(25)]
+    size, w, h, order, bpp, line, colours = head[0], head[4], head[5], head[7], head[11], head[12], head[19]
+    if bpp != 32: sys.exit(f"{path}: {bpp} bits a pixel")
+    start = size + 12 * colours
+    def at(x, y):
+        p = d[start + y * line + 4 * x:start + y * line + 4 * x + 4]
+        return (p[2], p[1], p[0]) if order == 0 else (p[1], p[2], p[3])
+    return w, h, at
+
+if sys.argv[1] == "pdf":      # OUT PAGES W H [EXTRA]
+    pdf(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), " ".join(sys.argv[6:]))
+elif sys.argv[1] == "colours":  # XWD: how many pixels of the picture have the colour of each page
+    w, h, at = picture(sys.argv[2])
+    seen = [0] * len(COLOURS)
+    for y in range(0, h, 4):
+        for x in range(0, w, 4):
+            c = at(x, y)
+            if c in COLOURS: seen[COLOURS.index(c)] += 16
+    print(*seen)
+elif sys.argv[1] == "edge":   # XWD Y: the widest run of pixels that are neither white nor a page's, between both
+    w, h, at = picture(sys.argv[2])
+    y, runs, state, n = int(sys.argv[3]), [], None, 0
+    for x in range(w):
+        c = at(x, y)
+        kind = "white" if c == (255, 255, 255) else "page" if c in COLOURS else None
+        if kind is None: n += 1
+        else:
+            if state and kind != state: runs.append(n)
+            state, n = kind, 0
+    print(max(runs) if runs else -1)
+elif sys.argv[1] == "differ":  # XWD XWD: how many pixels differ
+    (w, h, a), (_, _, b) = picture(sys.argv[2]), picture(sys.argv[3])
+    print(sum(a(x, y) != b(x, y) for y in range(0, h, 2) for x in range(0, w, 2)))
+elif sys.argv[1] == "frames":  # RAW NS: median time of a frame in microseconds before and after NS, and their numbers
+    # A frame: from the end of the last wait that blocked to the end of the write after a filled block.
+    wake, filled, before, after = None, False, [], []
+    for l in open(sys.argv[2]):
+        kind, start, stop = l.split()[0].split(".")[-1], int(l.split()[1]), int(l.split()[2])
+        if kind == "wait" and stop - start >= 100000: wake = stop
+        elif kind == "fill": filled = True
+        elif kind in ("write", "attach") and filled and wake:
+            (before if stop < int(sys.argv[3]) else after).append(stop - wake)
+            filled = False
+    # The first ten of each part belong to what came before: the open, the click.
+    mid = [sorted(x[10:] or [0])[len(x[10:]) // 2] // 1000 for x in (before, after)]
+    print(*mid, len(before), len(after))
+PY
+py() { python3 -I "$out/tools.py" "$@"; }
+
+# ---- One run of the viewer.
+fails=0
+fail() { echo "FAIL: $name: $*"; fails=$((fails + 1)); }
+note() { echo "  $name: $*"; }
+expect() { # expect WHAT GOT WANT
+  if [ "$2" != "$3" ]; then fail "$1: '$2', expected '$3'"; fi
+}
+
+xvfb="" viewer="" window=""
+server() { # server W H
+  Xvfb "$DISPLAY" -screen 0 "$1x$2x24" -nolisten tcp > /dev/null 2>&1 &
+  xvfb=$!
+  for _ in $(seq 100); do [ -S "/tmp/.X11-unix/X${DISPLAY#:}" ] && return 0; sleep 0.05; done
+  fail "the X server does not start"; return 1
+}
+server_off() { if [ -n "$xvfb" ]; then kill "$xvfb" 2> /dev/null; wait "$xvfb" 2> /dev/null; xvfb=""; fi; }
+
+title() { xprop -id "$window" _NET_WM_NAME 2> /dev/null | sed 's/^[^"]*"//; s/"$//'; }
+# until_title PATTERN: waits until the title matches the pattern of the shell.
+until_title() {
+  local t=""
+  for _ in $(seq 200); do
+    t="$(title)"
+    # shellcheck disable=SC2254
+    case "$t" in $1) return 0 ;; esac
+    sleep 0.05
+  done
+  fail "the title is '$t', expected '$1'"; return 1
+}
+# start PROGRAM ARG...: starts it and waits for its window.
+start() {
+  "$@" > "$dir/run.out" 2>&1 < /dev/null &
+  viewer=$!; window=""
+  for _ in $(seq 200); do
+    window="$(xdotool search --onlyvisible --name LeanPDF 2> /dev/null | tail -1)"
+    [ -n "$window" ] && return 0
+    kill -0 "$viewer" 2> /dev/null || break
+    sleep 0.05
+  done
+  fail "no window: $(head -c 300 "$dir/run.out")"; return 1
+}
+picture() { xwd -silent -root > "$dir/$1.xwd" 2> /dev/null || fail "no picture"; }
+settle() { sleep "${1:-0.4}"; }
+keys() { xdotool key --delay 30 "$@"; }
+click() { xdotool mousemove "$1" "$2"; sleep 0.05; xdotool click "${3:-1}"; sleep 0.05; }
+# ended WANTED-CODE: waits for the end.
+ended() {
+  local code=0
+  for _ in $(seq 200); do kill -0 "$viewer" 2> /dev/null || break; sleep 0.05; done
+  if kill -0 "$viewer" 2> /dev/null; then
+    fail "it does not end"; kill -9 "$viewer"; wait "$viewer" 2> /dev/null; viewer=""; return 1
+  fi
+  wait "$viewer"; code=$?; viewer=""
+  expect "exit code" "$code" "$1"
+}
+# quit: the last picture, Ctrl+Q, the exit code, and what the monitor refused.
+quit() {
+  [ -n "$viewer" ] || return 1
+  picture end; keys ctrl+q; ended 0
+  if grep -q "^refused by the monitor" "$dir/run.out"; then
+    expect "refused by the monitor" "$(sed -n 's/^refused by the monitor: //p' "$dir/run.out")" 0
+  elif [ "${1:-}" != shipped ]; then fail "no report of the monitor"; fi
+}
+session() { # session W H PROGRAM...: server and viewer
+  local w="$1" h="$2"; shift 2
+  export LEANPDF_VIEWER_GEOMETRY="${geometry:-${w}x$h}"
+  server "$w" "$h" && start "$@"
+}
+has() { # has WHAT INDEX: the colour of page INDEX (from 0) is in the last picture
+  local seen; read -ra seen <<< "$(py colours "$dir/$1.xwd")"
+  [ "${seen[$2]:-0}" -gt 5000 ]
+}
+
+# ---- The cases.
+times="$bin/viewer-gtk-times" shipped="$bin/viewer-gtk"
+
+case_gui_open_basic() {
+  py pdf "$dir/three.pdf" 3 612 792
+  session 1200 900 "$times" "$dir/three.pdf" || return
+  until_title "three.pdf - page 1/3 - LeanPDF"; settle; picture first
+  has first 0 || fail "the first page is not drawn"
+  keys End; until_title "three.pdf - page 3/3 - LeanPDF"; settle; picture last
+  has last 2 || fail "the last page is not drawn"
+  if has last 0; then fail "the first page is still there"; fi
+  keys Home; until_title "three.pdf - page 1/3 - LeanPDF"
+  quit
+}
+
+case_gui_start_cli() {
+  local code
+  py pdf "$dir/small.pdf" 3 300 200
+  "$shipped" > "$dir/cli.out" 2>&1; code=$?
+  expect "without a file" "$code" 2; grep -q "^usage: " "$dir/cli.out" || fail "no usage text"
+  "$shipped" "$dir/missing.pdf" > "$dir/cli.out" 2>&1; code=$?
+  expect "a missing file" "$code" 1; grep -q "could not be read" "$dir/cli.out" || fail "no reason for a missing file"
+  ( unset DISPLAY; timeout 20 "$shipped" "$dir/small.pdf" ) > "$dir/cli.out" 2>&1; code=$?
+  expect "DISPLAY is not set" "$code" 3; [ -s "$dir/cli.out" ] || fail "no reason without a display"
+  timeout 20 "$shipped" "$dir/small.pdf" > "$dir/cli.out" 2>&1; code=$?
+  expect "no server at DISPLAY" "$code" 3
+  # Size and view from the environment. The window is high enough for three pages.
+  export LEANPDF_VIEWER_VIEW=single geometry=700x900
+  session 1000 1000 "$shipped" "$dir/small.pdf" || return
+  until_title "small.pdf - page 1/3 - LeanPDF"
+  expect "window size" "$(xdotool getwindowgeometry --shell "$window" | grep -E 'WIDTH|HEIGHT' | tr '\n' ' ')" "WIDTH=700 HEIGHT=900 "
+  settle; picture single
+  if ! has single 0 || has single 1; then fail "LEANPDF_VIEWER_VIEW=single shows another page"; fi
+  quit shipped; server_off
+  export LEANPDF_VIEWER_VIEW=continuous
+  session 1000 1000 "$shipped" "$dir/small.pdf" || return
+  keys 0; settle; picture continuous
+  if ! has continuous 0 || ! has continuous 1; then fail "LEANPDF_VIEWER_VIEW=continuous does not show two pages"; fi
+  quit shipped
+  unset LEANPDF_VIEWER_VIEW geometry
+}
+
+case_gui_ship_no_hooks() {
+  local word
+  py pdf "$dir/one.pdf" 1 612 792
+  strings -n 6 "$shipped" > "$dir/strings.txt"
+  for word in "Gui.Test" "viewer-gtk-test" "gui.open.basic" LEANPDF_SMOKE LEANPDF_VIEWER_SMOKE LEANPDF_VIEWER_DRIVE LEANPDF_WORKER_DEADLINE; do
+    if grep -qF "$word" "$dir/strings.txt"; then fail "$word is in viewer-gtk"; fi
+  done
+  if [ "$(nm "$shipped" 2> /dev/null | grep -c Gui_Test)" != 0 ]; then fail "a symbol of the test driver is in viewer-gtk"; fi
+  # The search finds what it should: the driver is in the test program.
+  if [ -x "$bin/viewer-gtk-test" ]; then
+    [ "$(nm "$bin/viewer-gtk-test" | grep -c Gui_Test)" != 0 ] || fail "the search finds no symbol in viewer-gtk-test either"
+  else note "viewer-gtk-test is not built: the search itself was not checked"; fi
+  session 1000 800 "$shipped" "$dir/one.pdf" || return
+  until_title "one.pdf - page 1/1 - LeanPDF"
+  quit shipped
+}
+
+# alone: a copy of viewer-gtk in a folder without the worker.
+alone() { mkdir -p "$dir/alone"; cp -f "$shipped" "$dir/alone/viewer-gtk"; }
+
+case_gui_work_none() {
+  local code
+  py pdf "$dir/one.pdf" 1 612 792
+  alone; if [ -e "$dir/alone/worker" ]; then mv "$dir/alone/worker" "$dir/alone/worker.old"; fi
+  server 800 600 || return
+  timeout 20 "$dir/alone/viewer-gtk" "$dir/one.pdf" > "$dir/run.out" 2>&1; code=$?
+  expect "exit code" "$code" 1
+  grep -q "no document worker" "$dir/run.out" || fail "no reason: $(head -c 300 "$dir/run.out")"
+}
+
+case_gui_open_stall() {
+  local worker
+  py pdf "$dir/one.pdf" 1 612 792
+  alone; printf '#!/bin/sh\nexec sleep 300\n' > "$dir/alone/worker"; chmod +x "$dir/alone/worker"
+  session 1000 800 "$dir/alone/viewer-gtk" "$dir/one.pdf" || return
+  until_title "one.pdf - LeanPDF"; settle; picture opening
+  worker="$(pgrep -P "$viewer" sleep)"
+  [ -n "$worker" ] || fail "the stand-in for the worker does not run"
+  keys F10; settle; picture menu
+  [ "$(py differ "$dir/opening.xwd" "$dir/menu.xwd")" -gt 1000 ] || fail "no menu opens while a file is opened"
+  keys Escape
+  quit shipped
+  for _ in $(seq 100); do kill -0 "$worker" 2> /dev/null || break; sleep 0.05; done
+  if [ -n "$worker" ] && kill -0 "$worker" 2> /dev/null; then fail "the worker is left running"; kill "$worker"; fi
+}
+
+case_gui_window_title() {
+  py pdf "$dir/a [b] \$c.pdf" 2 612 792
+  session 1000 800 "$times" "$dir/a [b] \$c.pdf" || return
+  until_title "a \[b\] \$c.pdf - page 1/2 - LeanPDF"
+  expect "WM_CLASS" "$(xprop -id "$window" WM_CLASS)" 'WM_CLASS(STRING) = "lean-gtk", "LeanPDF"'
+  xprop -id "$window" WM_PROTOCOLS | grep -q WM_DELETE_WINDOW || fail "the window cannot be closed by a window manager"
+  xprop -id "$window" _NET_WM_ICON 2> /dev/null | grep -q "Icon" || note "the window has no icon yet (planned: rows 30.16, 30.17)"
+  keys Next Next; settle
+  keys ctrl+w; until_title "LeanPDF"
+  quit
+}
+
+case_gui_window_fullscreen() {
+  py pdf "$dir/full.pdf" 2 612 792 "/PageMode /FullScreen"
+  export geometry=900x700
+  session 1000 800 "$times" "$dir/full.pdf" || return
+  until_title "full.pdf - page 1/2 - LeanPDF"; settle; picture full
+  # There is no window manager here, so the window keeps its size; the strip is there all the same.
+  has full 0 || fail "the page is not drawn"
+  keys Escape; settle; picture window
+  [ "$(py differ "$dir/full.xwd" "$dir/window.xwd")" -gt 1000 ] || fail "Escape changes nothing"
+  quit; unset geometry
+}
+
+case_gui_view_wheel() {
+  local before
+  py pdf "$dir/six.pdf" 6 612 792
+  session 1200 900 "$times" "$dir/six.pdf" || return
+  until_title "six.pdf - page 1/6 - LeanPDF"; settle
+  xdotool mousemove 600 500; xdotool click --repeat 60 --delay 17 5
+  until_title "six.pdf - page [3-6]/6 - LeanPDF"
+  xdotool click --repeat 80 --delay 17 4
+  until_title "six.pdf - page 1/6 - LeanPDF"; settle; picture before
+  before="$(py colours "$dir/before.xwd")"
+  xdotool keydown ctrl; xdotool click --repeat 5 --delay 60 5; xdotool keyup ctrl; settle; picture after
+  [ "$before" != "$(py colours "$dir/after.xwd")" ] || fail "Control and the wheel do not zoom"
+  xdotool click --repeat 30 --delay 17 5
+  until_title "six.pdf - page [2-6]/6 - LeanPDF"
+  quit
+}
+
+case_gui_view_deep() {
+  local wide
+  py pdf "$dir/two.pdf" 2 612 792
+  session 1200 900 "$times" "$dir/two.pdf" || return
+  until_title "two.pdf - page 1/2 - LeanPDF"
+  keys plus plus plus plus plus plus plus plus plus plus plus plus plus plus; settle 1
+  has_page() { picture deep; has deep 0; }
+  has_page || fail "nothing is drawn at 800 %"
+  # To the left edge of the page: 20 points of margin are 212 pixels.
+  xdotool mousemove 600 500; xdotool keydown shift; xdotool click --repeat 60 --delay 17 4; xdotool keyup shift; settle 1
+  picture edge; wide="$(py edge "$dir/edge.xwd" 500)"
+  if [ "$wide" -lt 0 ] || [ "$wide" -gt 2 ]; then fail "the edge at 800 % is $wide pixels wide"; fi
+  keys Next Next Next; settle 1; has_page || fail "nothing is drawn after scrolling at 800 %"
+  quit
+}
+
+case_gui_view_side_area() {
+  py pdf "$dir/six.pdf" 6 612 792
+  session 1200 900 "$times" "$dir/six.pdf" || return
+  until_title "six.pdf - page 1/6 - LeanPDF"
+  picture closed; keys F9; settle; picture open
+  [ "$(py differ "$dir/closed.xwd" "$dir/open.xwd")" -gt 1000 ] || fail "F9 does not open the side bar"
+  # The thumb of the vertical scrollbar, at the right edge below the tool bar.
+  xdotool mousemove 1193 90; xdotool mousedown 1; sleep 0.05
+  for y in 200 350 500 650 800 895; do xdotool mousemove 1193 "$y"; sleep 0.03; done
+  xdotool mouseup 1
+  until_title "six.pdf - page 6/6 - LeanPDF"; settle; picture last
+  has last 5 || fail "the last page is not drawn after the drag"
+  xdotool mousemove 700 500; xdotool click --repeat 90 --delay 17 4
+  until_title "six.pdf - page 1/6 - LeanPDF"
+  quit
+}
+
+case_gui_view_scale() {
+  py pdf "$dir/three.pdf" 3 612 792
+  export geometry=900x700
+  session 1800 1400 "$times" --scale=2 "$dir/three.pdf" || return
+  until_title "three.pdf - page 1/3 - LeanPDF"
+  expect "window size" "$(xdotool getwindowgeometry --shell "$window" | grep -E 'WIDTH|HEIGHT' | tr '\n' ' ')" "WIDTH=1800 HEIGHT=1400 "
+  settle; picture first; has first 0 || fail "the page is not drawn"
+  keys End; until_title "three.pdf - page 3/3 - LeanPDF"
+  quit; unset geometry
+}
+
+case_gui_view_no_shm() {
+  py pdf "$dir/three.pdf" 3 612 792
+  session 1200 900 "$times" --no-shm "$dir/three.pdf" || return
+  until_title "three.pdf - page 1/3 - LeanPDF"; settle; picture first
+  has first 0 || fail "the page is not drawn"
+  xdotool mousemove 600 500; xdotool click --repeat 60 --delay 17 5
+  until_title "three.pdf - page 3/3 - LeanPDF"
+  quit
+  grep -q "^shared blocks: *0," "$dir/run.out" || fail "a block of shared memory was made"
+}
+
+case_gui_menu_mouse() {
+  py pdf "$dir/three.pdf" 3 612 792
+  session 1200 900 "$times" "$dir/three.pdf" || return
+  until_title "three.pdf - page 1/3 - LeanPDF"; settle; picture closed
+  click 153 14; settle; picture menu          # Go
+  [ "$(py differ "$dir/closed.xwd" "$dir/menu.xwd")" -gt 1000 ] || fail "a click on Go opens no menu"
+  keys Down Return; until_title "three.pdf - page 2/3 - LeanPDF"
+  click 153 14; click 200 45                  # Previous page
+  until_title "three.pdf - page 1/3 - LeanPDF"
+  # A click in the page while a menu is open only closes the menu.
+  click 153 14; click 600 600; settle; picture again
+  quit
+}
+
+case_gui_view_speed() {
+  local start before after n m
+  py pdf "$dir/six.pdf" 6 612 792
+  export geometry=1920x1080
+  session 3840 2160 "$times" --scale=2 "--raw=$dir/raw.txt" "$dir/six.pdf" || return
+  unset geometry
+  until_title "six.pdf - page 1/6 - LeanPDF"; settle 1
+  # Short ways to and fro: nothing is asked of the worker.
+  notches() {
+    for _ in $(seq 6); do
+      xdotool click --repeat 15 --delay 34 5; xdotool click --repeat 15 --delay 34 4
+    done
+  }
+  xdotool mousemove 1800 1000; notches; settle
+  start="$(python3 -I -c 'import time; print(time.monotonic_ns())')"
+  click 1800 1000; settle; notches
+  quit
+  # A ring around the clicked canvas, or anything else over the pages, would make lean-gtk draw all of the
+  # canvas for every frame (SRC/DOC/gtk-shell-design.md, section 8): half as long again at this size.
+  read -r before after n m <<< "$(py frames "$dir/raw.txt" "$start")"
+  note "median of a frame at scale 2: $before us before the click ($n frames), $after us after it ($m)"
+  if [ "$n" -lt 60 ] || [ "$m" -lt 60 ]; then fail "too few frames"; fi
+  if [ "$after" -gt $((before * 5 / 4)) ]; then fail "scrolling is slower after a click on the page"; fi
+  note "p95 of all: $(sed -n 's/^frames, pages there: .* p95 \([0-9.]*\) .*/\1/p' "$dir/run.out") ms (the gate on a quiet machine: 33 ms; reported only)"
+}
+
+# ---- Running them.
+run_case() { # run_case NAME DISPLAY
+  name="$1" fails=0 dir="$out/$1" xvfb="" viewer=""
+  export DISPLAY=":$2"
+  mkdir -p "$dir"; : > "$dir/run.out"
+  "case_$(echo "$name" | tr '.-' '__')"
+  if [ -n "$viewer" ]; then kill "$viewer" 2> /dev/null; wait "$viewer" 2> /dev/null; fi
+  server_off
+  if [ "$fails" = 0 ]; then echo "ok    $name"; echo ok > "$dir/result"
+  else echo "FAIL  $name ($fails)"; echo FAIL > "$dir/result"; fi
+}
+
+quiet=() last=()
+for n in "${chosen[@]}"; do
+  : > "$out/$n.txt"
+  if [ "$n" = gui.view.speed ]; then last+=("$n"); else quiet+=("$n"); fi
+done
+pids=()
+for k in $(seq 0 $((jobs - 1))); do
+  ( i=0
+    for n in ${quiet[@]+"${quiet[@]}"}; do
+      if [ $((i % jobs)) = "$k" ]; then run_case "$n" $((base + k)) 2>&1 | tee "$out/$n.txt"; fi
+      i=$((i + 1))
+    done ) &
+  pids+=($!)
+done
+wait "${pids[@]}"
+for n in ${last[@]+"${last[@]}"}; do run_case "$n" "$base" 2>&1 | tee "$out/$n.txt"; done
+
+passed=0 failed=()
+for n in "${chosen[@]}"; do
+  if grep -q "^ok    $n" "$out/$n.txt"; then passed=$((passed + 1)); else failed+=("$n"); fi
+done
+echo "gui-smoke: summary: $passed passed, ${#failed[@]} failed${failed[*]:+: ${failed[*]}}"
+[ ${#failed[@]} = 0 ]
