@@ -4,7 +4,7 @@
    It has the functions of c/win/lgtk_win.h with their checks of the arguments: a window that nobody sees, whose
    picture is kept as the shim keeps it (whole rows replaced, a new size needs all of them), and a clipboard of
    one text. It tells the size of the window at 144 dots per inch, that it is shown and that it has the focus;
-   that a screen reader asks for the tree (FAKE_READER=1); one second later that files were dropped (FAKE_DROP, their
+   that a screen reader asks for the tree (FAKE_READER=1); one second later that files were dropped on the bar at the top (FAKE_DROP, their
    names in the form of Windows with `|` between them); and after FAKE_CLOSE_MS milliseconds that the user wants to
    close it. Each dialog that is asked for ends at once: with the next name of FAKE_DIALOG (a list like FAKE_DROP), or
    without a choice when there is none. At the end it writes the picture to FAKE_PICTURE (PPM). What this program must
@@ -130,7 +130,7 @@ int lgtk_win_next(lgtk_win_event *event, uint64_t ns, int *found) {
         if (fake_drop_at && now >= fake_drop_at) {
             fake_drop_at = 0;
             fake_dropped = 1;
-            *event = (lgtk_win_event){.tag = 16, .code = 1, .x = 300, .y = 300};
+            *event = (lgtk_win_event){.tag = 16, .code = 1, .x = 300, .y = 60};
             *found = 1;
             return 0;
         }

@@ -371,7 +371,7 @@ Win32; not Windows. The CI job `windows-gtk` runs it there; what it checks is in
 | Saving a file | built: the access list and the marks "hidden" and "system" stay. If another program has the file open, nothing is changed and the status line says so. **Not kept**: other streams of the file (the mark of a download), encryption by Windows, and the owner. Other names of the same file (hard links) keep the old contents | — |
 | A file that is there, whose full name Windows does not say | Save As, export and attachment do not replace it, because it could be the opened document; the user is asked for another name | — |
 | Links to the web | built: after the question, by `ShellExecuteExW` with the address alone. The rules are those of the other systems | — |
-| Files dropped on the window | built. If one of several files is on a share, lean-gtk refuses all and does not tell the program | G1c |
+| Files dropped on the window | built, on the pages and the bars. If one of several files is on a share, lean-gtk refuses all and does not tell the program | G1c |
 | Shapes of the pointer | not built: always the arrow; our operations have no call for it | 30.17c |
 | Dark mode | off, as on macOS (§1.13) | 30.44 |
 | Installed program, "Open with" | not built. It is a console program, like today's `viewer.exe` | 30.22 |
