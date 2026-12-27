@@ -9,7 +9,8 @@ Phase 30, Decision D30. **Test-only, never shipped**: nothing that `viewer-gtk` 
 of `Gui/Test/` (`SRC/LEAN/TOOLS/capscan.lean`, `moduleFaults`).
 
 A `Drive` is one run of the viewer: the pure program of `Gui/Update.lean`, unchanged, on lean-gtk's
-headless backend, which lays the window out and paints it as the X11 host does. What the host does for the
+headless backend for applications (`LeanGtk.Headless.Multi`). It runs the same `Windows` runtime as the X11
+host, so the layout, the painting and the strip of a window in full screen are the ones of the viewer. What the host does for the
 program is done here:
 
 * **effects** go to the same code as in the viewer (`Session.effect`, `Gui/Exec/`), run by our own
@@ -33,8 +34,13 @@ namespace LeanPdf.Shell.Gui.Test
 open LeanPdf.Shell LeanPdf.Shell.Effect LeanPdf.Shell.App
 open LeanGtk (HitTarget)
 
-/-- The headless window of the viewer. -/
-abbrev Machine := LeanGtk.Headless.Machine State Msg Fx .default
+/-- The toolkit's side of a run. -/
+abbrev Machine := LeanGtk.Headless.Multi.Round State Msg Fx Reply .default
+
+/-- The viewer's window with the name that the toolkit gave it; `none` once it is closed. -/
+def Machine.window (m : Machine) :
+    Option (LeanGtk.WindowRoster.Owner × LeanGtk.Windows.WindowState Msg .default) :=
+  m.machine.state.windows.toList.head?
 
 /-- What every case gets. -/
 structure Env where
@@ -95,7 +101,7 @@ structure Drive where
   /-- Ends the worker. -/
   shut : IO Unit
   /-- Effects that wait to be carried out. -/
-  todo : IO.Ref (Array (LeanGtk.EffectId × Fx))
+  todo : IO.Ref (Array (LeanGtk.WindowRoster.Owner × LeanGtk.EffectId × Fx))
   /-- What was put on the clipboard, the last at the end. -/
   copied : IO.Ref (Array String)
   /-- The exit code, once the program has ended. -/
@@ -115,35 +121,35 @@ def accept (d : Drive) (m : Machine) : Test Unit := do
     for e in out.failures do fault s!"the toolkit reports: {e}"
     for e in out.refusals do fault s!"the toolkit refused a command: {e}"
     unless out.tasks.isEmpty do fault "a task was started: this driver has the timer route only"
-    if out.published then d.frames.modify (· + 1)
-    d.todo.modify (· ++ out.effects)
-    for r in out.records do
+    d.frames.modify (· + out.frames.size)
+    d.todo.modify (· ++ out.effects.toArray)
+    for (_, r) in out.records do
       if let .clipboardWrite _ text := r.command then d.copied.modify (·.push text)
     if let some code := out.exit then d.ended.set (some code)
 
 /-- Gives the toolkit one input. -/
-def send (d : Drive) (input : LeanGtk.HostInput Msg Reply) : Test Unit := do
+def send (d : Drive) (input : LeanGtk.Windows.Input Msg Reply) : Test Unit := do
   if (← d.ended.get).isSome then return
   let m ← d.machine.get
-  d.accept (← given "a round of the toolkit" (LeanGtk.Headless.send d.program m input))
+  d.accept (← given "a round of the toolkit" (LeanGtk.Headless.Multi.send d.program m input))
 
 /-- Carries out all effects that wait, and those that follow from them. -/
 def settle (d : Drive) : Test Unit := do
   for _ in [:1000] do
     let todo ← d.todo.swap #[]
     if todo.isEmpty then return
-    for (id, fx) in todo do
+    for (owner, id, fx) in todo do
       let own := (← d.instead.get) fx
       match ← (if own.isSome then pure own else d.carry fx) with
-      | some reply => d.send (.effectDone id reply)
-      | none => d.send (.acknowledge id)
+      | some reply => d.send (.effectDone owner id reply)
+      | none => d.send (.acknowledge owner id)
   fault "effects without an end"
 
 /-- The time of the toolkit's clock, ns. -/
-def now (d : Drive) : IO Nat := return (← d.machine.get).state.host.clock.now
+def now (d : Drive) : IO Nat := return (← d.machine.get).machine.state.global.clock.now
 
 /-- When the toolkit wants to be woken. -/
-def wakeAt (d : Drive) : IO (Option Nat) := return (← d.machine.get).steps.back?.bind (·.output.wakeAt)
+def wakeAt (d : Drive) : IO (Option Nat) := return (← d.machine.get).steps.back?.bind (·.output.plan.wakeAt)
 
 /-- **Lets time pass**, milliseconds: every timer fires at its time. -/
 def elapse (d : Drive) (ms : Nat) : Test Unit := do
@@ -159,7 +165,7 @@ def elapse (d : Drive) (ms : Nat) : Test Unit := do
   fault "time does not pass"
 
 /-- The viewer's state. -/
-def state (d : Drive) : IO State := return (← d.machine.get).state.model
+def state (d : Drive) : IO State := return (← d.machine.get).machine.state.model
 
 /-- **Waits until `ok` holds**, at most `seconds` of real time (or of the clock, without a real worker). -/
 def until' (d : Drive) (what : String) (ok : State → Bool) (seconds : Nat := 30) : Test Unit := do
@@ -188,7 +194,7 @@ def calm (d : Drive) (seconds : Nat := 60) : Test Unit := do
 
 /-- The nodes that are on the screen, the topmost first. -/
 def nodes (d : Drive) : IO (List (HitTarget Msg .default)) := do
-  return (((← d.machine.get).state.host.route.root).map HitTarget.frontToBack).getD []
+  return (((← d.machine.get).window.bind (·.2.host.route.root)).map HitTarget.frontToBack).getD []
 
 /-- **The texts that the window shows**, the topmost first. -/
 def shown (d : Drive) : IO (List String) := do
@@ -209,10 +215,11 @@ def reads (d : Drive) (part : String) : Test Unit := do
 def status (d : Drive) : IO String := return Chrome.statusText (← d.state)
 
 /-- The title of the window. -/
-def title (d : Drive) : IO String := return (← d.machine.get).state.title
+def title (d : Drive) : IO String := return ((← d.machine.get).window.map (·.2.title)).getD ""
 
 /-- The window's picture. -/
-def picture (d : Drive) : Test LeanGtk.Surface := do given "the picture" (← d.machine.get).surface
+def picture (d : Drive) : Test LeanGtk.Surface := do
+  return (← need "the picture of the window" ((← d.machine.get).window.bind (·.2.front))).surface
 
 /-- The colour of a pixel of the window: red, green, blue. -/
 def pixel (d : Drive) (x y : Int) : Test (Nat × Nat × Nat) := do
@@ -236,7 +243,7 @@ def canvas (d : Drive) : IO Chrome.Box := do
 
 /-- Writes the window's picture into the folder of the case. -/
 def snap (d : Drive) (name : String) : Test Unit := do
-  let png ← given "the picture" (← d.machine.get).png
+  let png ← given "the picture" (LeanGtk.Png.encode (← d.picture))
   let env ← read
   IO.FS.writeBinFile (env.dir / s!"{← env.pictures.modifyGet fun n => (n, n + 1)}-{name}.png") png
 
@@ -244,7 +251,7 @@ def snap (d : Drive) (name : String) : Test Unit := do
 
 /-- A frame passes after each thing that the user does. -/
 def native (d : Drive) (e : LeanGtk.RawEvent) (ms : Nat := 17) : Test Unit := do
-  d.send (.native e)
+  if let some (owner, _) := (← d.machine.get).window then d.send (.native owner e)
   d.elapse ms
 
 /-- A point in logical pixels of the window. -/
@@ -252,7 +259,7 @@ def at' (x y : Int) : LeanGtk.Point := ⟨.ofPx x, .ofPx y⟩
 
 /-- Moves the pointer. -/
 def move (d : Drive) (x y : Int) : Test Unit := do
-  let inside := (← d.machine.get).state.host.route.stream.inside
+  let inside := ((← d.machine.get).window.map (·.2.host.route.stream.inside)).getD false
   d.native (.pointer { action := if inside then .move else .enter, position := at' x y })
 
 /-- Presses a button of the pointer where it is. -/
@@ -316,7 +323,7 @@ def resize (d : Drive) (w h : Nat) : Test Unit := d.native (.window (.resized �
 /-- The control with this name, if it is on the screen and can be reached: the middle of what is seen of
 it. -/
 def control? (d : Drive) (name : String) : IO (Option (Int × Int)) := do
-  let some root := (← d.machine.get).state.host.route.root | return none
+  let some root := (← d.machine.get).window.bind (·.2.host.route.root) | return none
   return (HitTarget.frontToBack root).findSome? fun t => do
     guard (t.node.source.props.accessibilityLabel == some name)
     let r := t.node.frame ∩ t.node.clip.getD t.node.frame
@@ -363,7 +370,7 @@ def monitor (d : Drive) : IO (Nat × List FileEntry) := do
 
 /-- **Ends the run**: the worker stops, and the monitor must have refused nothing (`gui.policy.zero`). -/
 def finish (d : Drive) : Test Unit := do
-  if (← read).keep then d.snap "end"
+  if (← read).keep && (← d.ended.get).isNone then d.snap "end"
   d.shut
   let (refusals, _) ← d.monitor
   unless refusals == 0 do fault s!"the monitor refused {refusals} operations"
@@ -379,7 +386,7 @@ private def launch (opts : Options) (first : Files.Opening) (ctx : Run.Ctx) (car
   let p := program { opts with fonts := some fonts } first
   let size : LeanGtk.Size := ⟨.ofPx opts.size.1, .ofPx opts.size.2⟩
   let (w, h) := opts.pixels size
-  let m ← given "the first round of the toolkit" <| LeanGtk.Headless.start p {
+  let m ← given "the first round of the toolkit" <| LeanGtk.Headless.Multi.start p {
     context := { fonts, scale := opts.scale, constraints := .tight size, clip := some (.ofOriginSize ⟨0, 0⟩ size) }
     target := { w, h, background := Canvas.background }
     applicationName := "LeanPDF" }

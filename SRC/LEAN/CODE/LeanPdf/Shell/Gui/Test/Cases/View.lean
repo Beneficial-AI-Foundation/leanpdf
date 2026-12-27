@@ -26,10 +26,6 @@ def kept (what : String) (before after : State) (x y : Nat) (far : Rat) : Test U
       (p == q && (a.x - b.x).abs * z ≤ far && (a.y - b.y).abs * z ≤ far)
   | _, _, _ => fault s!"{what}: no page there"
 
-/-- Checks the current page. -/
-def Drive.isOn (d : Drive) (what : String) (p : Nat) : Test Unit := do
-  same s!"{what}: page" ((← d.state).canvas.page + 1) (p + 1)
-
 /-- Next, previous, first, last: menu, tool bar and keys. -/
 def pagesCase : Test Unit := onPages 6 fun d => do
   d.menu 3 "Next page"; d.calm

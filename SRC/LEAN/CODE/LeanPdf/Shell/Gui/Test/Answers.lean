@@ -95,4 +95,8 @@ def Drive.showsPage (d : Drive) (p : Nat) : Test Unit := do
   same s!"the colour in the middle, page {p + 1}" (← d.pixel x y) (colour p)
 
 
+/-- Checks the current page. -/
+def Drive.isOn (d : Drive) (what : String) (p : Nat) : Test Unit := do
+  same s!"{what}: page" ((← d.state).canvas.page + 1) (p + 1)
+
 end LeanPdf.Shell.Gui.Test

@@ -1,5 +1,6 @@
 import LeanPdf.Shell.Gui.Test.Cases.Open
 import LeanPdf.Shell.Gui.Test.Cases.View
+import LeanPdf.Shell.Gui.Test.Cases.Window
 import LeanPdf.Shell.Run.Display
 import LeanGtk.Tree.BundledFonts
 
@@ -24,7 +25,7 @@ namespace LeanPdf.Shell.Gui.Test
 open LeanPdf.Shell
 
 /-- **All cases**, in the order of the account (`SRC/DOC/viewer-gtk-differences.md`). -/
-def cases : List Case := openCases ++ viewCases
+def cases : List Case := openCases ++ viewCases ++ windowCases
 
 /-- The value of an option `--name=value`. -/
 def option (args : List String) (name : String) : Option String :=
