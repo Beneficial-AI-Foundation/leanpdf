@@ -66,6 +66,7 @@ value. The font directory of 30.18 goes through our `Op.startupFonts`.
 | `Shell/Gui/Canvas.lean` | page canvas | 30.11 |
 | `Shell/Gui/Overlay.lean`, `Edit.lean` | selection, find, links; marks | 30.12 |
 | `Shell/Gui/Chrome.lean`, `Side.lean` | window, menus, toolbar; sidebar, files panel | 30.13 |
+| `Shell/Gui/OpenSettings.lean` | what a document asks for on opening, for the canvas, the chrome and the side bar | 30.38 |
 | `Shell/Gui/Files.lean`, `Work.lean` | chooser, save machine; worker requests | 30.14 |
 | `Shell/Gui/Test/` | scripted sessions | 30.15 |
 | `Shell/Run/Display.lean`, `DisplayMac.lean`, `DisplayWin.lean` | the interpreter's side | 30.8, 30.16, 30.17 |
