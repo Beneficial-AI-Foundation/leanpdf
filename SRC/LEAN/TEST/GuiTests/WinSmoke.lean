@@ -239,8 +239,10 @@ def Script.move (s : Script) (now : Nat) : Option ByteArray × Option String × 
 def see (script : IO.Ref Script) (f : Seen → Seen) : IO Unit := script.modify fun s => { s with seen := f s.seen }
 
 /-- **The bell** (`Backend.ring`): a ring before a wait ends it, two rings end only one, and a ring from another thread
-ends a wait under way. A record of the shim that comes in between is given back, and the check is made again. -/
-def bell (base : Backend) : IO (Sum ByteArray (Except String String)) := do
+ends a wait under way. A record of the shim that comes in between is given back, and the check is made again. The worker
+rings too, when a picture of a page is ready, and that ends a wait too early: then the check is made again as well, at most
+`tries` times. A bell that rings by itself, or twice for one ring, fails every time. -/
+def bell (base : Backend) (tries : Nat := 20) : IO (Sum ByteArray (Except String String)) := do
   let next (ns : UInt64) : IO (Option ByteArray × Nat) := do
     let begin ← IO.monoNanosNow
     let r : Option ByteArray ← base.window (.winNext ns)
@@ -256,7 +258,11 @@ def bell (base : Backend) : IO (Sum ByteArray (Except String String)) := do
   if let some r := r then return .inl r
   let what := s!"a ring before a wait ended it after {before} ms, the next wait of 60 ms took {quiet} ms, a ring after \
     100 ms ended a third one after {during} ms"
-  return .inr (if before < 1000 && 40 ≤ quiet && 50 ≤ during && during < 1500 then .ok what else .error what)
+  let early := quiet < 40 || during < 50
+  if before < 1000 && !early && during < 1500 then return .inr (.ok what)
+  match tries with
+  | tries + 1 => if early then bell base tries else return .inr (.error what)
+  | 0 => return .inr (.error what)
 
 /-- The calls of the window, played into by the script and written down. -/
 def window (base : Backend) (script : IO.Ref Script) : (c : WindowCall) → IO c.Result

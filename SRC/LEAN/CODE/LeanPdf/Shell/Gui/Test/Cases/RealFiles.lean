@@ -279,7 +279,8 @@ def realNameCase : Test Unit := do
       check s!"{name}: it is listed" ((← d.chooser).entries.contains ("inner", true))
       d.key .escape
   above s!"{dir}//outer/inner/b.pdf"
-  above s!"/{dir}/outer/inner/b.pdf"
+  -- Nothing stands before the letter of a drive.
+  unless System.Platform.isWindows do above s!"/{dir}/outer/inner/b.pdf"
   above s!"{dir}/outer/inner/deep/../b.pdf"
 
 /-- **The list of a chooser that was closed comes while another one is open**: the timer, Escape and Ctrl+O in one turn of the
@@ -322,14 +323,15 @@ def realRefusedCase : Test Unit := do
   copies "a.pdf" "b.pdf"
   aside "new.pdf" "new.old"
   onReal "a.pdf" fun d => do
-    let dir ← folderName
+    -- As the command line named it: on Windows that is another spelling than `realPath`'s.
+    let some own := (← d.state).files.grant.map (·.path) | stop "no document"
     let stands (what : String) : Test Unit := do
       let (s, live) := (← d.state, (← d.ctx.state.get).live)
       same s!"{what}: it runs" (← d.ended.get) none
       check s!"{what}: nothing is under way" (s.files.job.isNone && !s.files.modal)
-      same s!"{what}: the document" (s.files.grant.map (·.path)) (some s!"{dir}/a.pdf")
+      same s!"{what}: the document" (s.files.grant.map (·.path)) (some own)
       check s!"{what}: the file is whole" ((← onDiskNow "a.pdf") == before)
-      same s!"{what}: the grants" (live.grantsRev.map (·.path)) [s!"{dir}/a.pdf"]
+      same s!"{what}: the grants" (live.grantsRev.map (·.path)) [own]
       check s!"{what}: b.pdf was not touched" !(live.log.any fun e => (e.path.splitOn "b.pdf").length > 1)
     -- Refused are the answer and then the end of the chooser, for the monitor allows nothing of the window meanwhile.
     d.ctrl 'o'; d.calm; d.press "b.pdf"

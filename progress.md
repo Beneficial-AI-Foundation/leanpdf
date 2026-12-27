@@ -1781,6 +1781,7 @@ Tasks the human has deferred; the loop does not select them and they do not keep
 * Bundles (30.22) — every viewer contains the words `TCL_LIBRARY` and `/tcl9.0` (`Opener.lean`) and our module `App/Tcl`, so a search for "tcl" always hits: look for library names and C functions. `lake-manifest.json` writes the package as `«lean-gtk»`.
 * Licences (30.52) — the version of libuv differs by system within one release of Lean: read it from each system's `libuv.a`. A new text goes into `packaging/licences/` with its line in `ORIGINS.json`, or `gtk_bundle.py` stops.
 * `release.yml` (30.23) — the job `release` downloads every artifact into one folder: no two artifacts may hold a file of the same name.
+* Sessions on real files (30.20) — on Windows the path of the command line and that of `realPath` are two spellings of one file (`d:\a`, `D:/a`): compare with what the viewer had before, not with `folderName`. A test that times the bell must expect the worker's rings (30.28).
 * The axiom audit (2026-12-27) — `importModules` keeps about 1 GB until the process ends, so one import group for each program needed 12 GB and was killed. Each program is now audited in a process of its own (`--root`): 3 GB, 21 s, the same 20,286 theorems. The older gotcha on its memory no longer holds.
 * Shell commands in the scripted sessions run on macOS too (`macos-gtk`): `stat -c` is GNU only (`|| stat -f %Lp`), `xargs -d` too (quote the names instead).
 * Drops can be tested only with a display connected (30.14b): the monitor takes a dropped file only from a real display answer. Scripted sessions always have a made-up disk.
@@ -2666,3 +2667,4 @@ Cancelling a new note restores the prior dirty state. Removing an empty note alr
 * 2026-12-27 — wave 10, twelfth part (phase 30, PR #39): 30.22 merged; new row 30.52
 * 2026-12-27 — wave 10, thirteenth part (phase 30, PR #39): 30.52 merged; two licence questions for the human
 * 2026-12-27 — wave 10, fourteenth part (phase 30, PR #39): 30.23 merged; its macOS and Windows steps have not run yet
+* 2026-12-27 — wave 10, fifteenth part (phase 30, PR #39): CI of `4656def8`: the window and the zoom keys of 30.49 seen on real Windows; three faults of tests repaired; gate g73 green
