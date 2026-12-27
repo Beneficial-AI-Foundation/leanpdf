@@ -390,6 +390,8 @@ jobs:
             gui-corpus.log
             .lake/build/gui-test/**/*.png
             .lake/build/gui-smoke/*.txt
+            .lake/build/gui-smoke/*/run.out
+            .lake/build/gui-smoke/gui.view.speed/raw.txt
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 30

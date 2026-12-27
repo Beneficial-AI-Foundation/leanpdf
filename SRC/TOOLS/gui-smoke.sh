@@ -187,7 +187,8 @@ elif sys.argv[1] == "differ":  # XWD XWD [X0 Y0 X1 Y1]: how many pixels differ, 
     x0, y0, x1, y1 = map(int, sys.argv[4:8] or (0, 0, w, h))
     print(sum(a(x, y) != b(x, y) for y in range(y0, y1, 2) for x in range(x0, x1, 2)))
 elif sys.argv[1] == "frames":  # RAW NS: median time of a frame in microseconds before and after NS, and their numbers
-    # A frame: from the end of the last wait that blocked to the end of the write after a filled block.
+    # A frame: from the end of the last wait that blocked, or of the frame before if there was none since,
+    # to the end of the write after a filled block (as `frames` in GuiTests/FrameTimes.lean).
     wake, filled, before, after = None, False, [], []
     for l in open(sys.argv[2]):
         kind, start, stop = l.split()[0].split(".")[-1], int(l.split()[1]), int(l.split()[2])
@@ -195,7 +196,7 @@ elif sys.argv[1] == "frames":  # RAW NS: median time of a frame in microseconds 
         elif kind == "fill": filled = True
         elif kind in ("write", "attach") and filled and wake:
             (before if stop < int(sys.argv[3]) else after).append(stop - wake)
-            filled = False
+            filled, wake = False, stop
     # The first ten of each part belong to what came before: the open, the click.
     mid = [sorted(x[10:] or [0])[len(x[10:]) // 2] // 1000 for x in (before, after)]
     print(*mid, len(before), len(after))
