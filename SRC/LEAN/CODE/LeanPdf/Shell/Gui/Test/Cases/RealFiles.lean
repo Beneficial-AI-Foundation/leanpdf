@@ -262,6 +262,26 @@ def realFolderCase : Test Unit := do
     check s!"the longest turn: {longest} ms" (longest < 1000)
     d.key .escape
 
+/-- **The file is named with a doubled slash, or by way of `..`**: the chooser starts in its folder, and the button for the
+folder above leads there. -/
+def realNameCase : Test Unit := do
+  let env ← read
+  IO.FS.createDirAll (env.dir / "outer" / "inner" / "deep")
+  discard <| pale.paper.save "a.pdf"
+  copies "a.pdf" "outer/inner/b.pdf"
+  let dir ← folderName
+  let above (name : String) : Test Unit := do
+    onFile (backend := ← shipped) name fun d => do
+      d.ctrl 'o'; d.calm
+      same s!"{name}: the folder of the file" (← d.chooser).folder s!"{dir}/outer/inner"
+      d.press "Up"; d.calm
+      same s!"{name}: the folder above" (← d.chooser).folder s!"{dir}/outer"
+      check s!"{name}: it is listed" ((← d.chooser).entries.contains ("inner", true))
+      d.key .escape
+  above s!"{dir}//outer/inner/b.pdf"
+  above s!"/{dir}/outer/inner/b.pdf"
+  above s!"{dir}/outer/inner/deep/../b.pdf"
+
 /-- The cases of this file. -/
 def realFilesCases : List Case := [
   { name := "gui.save.reopen/disk", needs := .worker, what := "Save and Save As on the real disk; rights 0600 and 0640", run := realSaveCase },
@@ -269,6 +289,7 @@ def realFilesCases : List Case := [
   { name := "gui.save.stall/disk", needs := .worker, what := "workers killed while a save runs; the file stays whole", run := realKillCase },
   { name := "gui.save.targets/held", needs := .worker, what := "another program has the file open", run := realHeldCase },
   { name := "gui.chooser.grant/disk", needs := .worker, what := "open, export, import, attachment on the real disk", run := realOpenCase },
-  { name := "gui.chooser.grant/large", needs := .worker, what := "a folder with 20 000 files", run := realFolderCase }]
+  { name := "gui.chooser.grant/large", needs := .worker, what := "a folder with 20 000 files", run := realFolderCase },
+  { name := "gui.chooser.grant/names", needs := .worker, what := "a file named with // or ..: the folder above", run := realNameCase }]
 
 end LeanPdf.Shell.Gui.Test

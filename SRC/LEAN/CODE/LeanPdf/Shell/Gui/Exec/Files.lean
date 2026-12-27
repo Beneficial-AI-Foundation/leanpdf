@@ -134,11 +134,12 @@ def file (d : Desk) (f : FileFx) : App (Option Reply) := do
 
 /-- **The folder in which a chooser starts** (`Viewer.dialogDirOf`): `dir`, if it is a folder that can be used, else
 the home folder. The monitor knows a relative name only by the path that the system gives for it; the same goes for a path
-with `\` on Windows, which this viewer keeps with `/` (`Paths`). -/
+with `\` on Windows, which this viewer keeps with `/` (`Paths`), and for one with `//` or `..` in it, where the folder above
+is not the one that the text says: the system names the folder, so that a link on the way counts. -/
 def startFolder (windows save : Bool) (dir : Option String) : App (Option String) := do
   let usable (dir : String) : App (Option String) :=
     App.tryCatch (do
-        let dir ← if Paths.isPlain windows dir then pure dir else App.perform (.query .realPath dir)
+        let dir ← if Paths.isTidy windows dir then pure dir else App.perform (.query .realPath dir)
         let isDir : Bool ← App.perform (.query .isDir dir)
         let mayWrite : Bool ← if save then App.perform (.query .writable dir) else pure true
         return if isDir && mayWrite then some dir else none)
