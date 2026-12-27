@@ -26,12 +26,16 @@ def State.context (s : State) : Menu.Ctx :=
     onFirst := View.prevPage c.spread c.page == c.page
     onLast := View.nextPage c.spread pages c.page == c.page }
 
+/-- **Whether a command can run now**, in the menus and by its key: `Menu.Cmd.enabled`, and Close also while a file
+is being opened, which it ends. -/
+def State.can (s : State) (c : Menu.Cmd) : Bool := c.enabled s.context || c == .close && s.files.opening.isSome
+
 /-- Whether a command that comes from anywhere is carried out: if it can run; and Save also when no mark is unsaved
 yet, because a note or text that is being typed becomes one first (`Edit.Msg.storeOpen`), and otherwise the user
 is told that there is nothing to save; and Copy without a selection, which says why nothing is copied, as in the
 Tk viewer. -/
 def State.hears (s : State) (c : Menu.Cmd) : Bool :=
-  c.enabled s.context || s.context.hasDoc && (c == .save || c == .copy)
+  s.can c || s.context.hasDoc && (c == .save || c == .copy)
 
 /-- **The message of a command.** -/
 def route (act : Option LeanGtk.UserActivation) : Menu.Cmd → Msg

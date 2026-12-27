@@ -167,6 +167,10 @@ def commandAreas : List (String × List Menu.Cmd) :=
 #guard (handle (.command .deleteMark) opened).send.isEmpty
 -- Without a document only Open, Quit and About can.
 #guard Menu.Cmd.all.filter (·.enabled start.context) == [.openFile, .quit, .about]
+-- While the first file is being opened Close ends that, by key and in the menu; a late answer changes nothing.
+#guard start.can .close && !(State.empty {} "").can .close &&
+  (let s := after start [press (.character 'w') { control := true }]
+   s.files.opening.isNone && !s.can .close && (after s [replies [(factsSerial, said (.docFacts (facts 7)))]]).pages.isEmpty)
 
 /-! ## Keys with and without activation -/
 
