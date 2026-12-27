@@ -117,7 +117,10 @@ def Still.image (fonts : LayoutFonts .default) (k : Rat) (t : Still) : Image :=
       let w := (box.w.toRat * k).ceil.toNat + 2 * margin
       return paint (min w 16384) (min (box.h.toRat * k).ceil.toNat 512) glyphs.displayList
     let face := fonts.face kind.font
-    match text face with
+    -- With other fonts behind it a line is as high as the highest of them, so they are used only if needed.
+    let alone := t.what.toList.all fun c => (face.primary.glyphOfUnicode c.toNat).isSome
+    let first : Fallback .default := if alone then { primary := face.primary } else face
+    match text first with
     | .ok i => i
     | .error _ => match text { primary := face.primary } with
       | .ok i => i

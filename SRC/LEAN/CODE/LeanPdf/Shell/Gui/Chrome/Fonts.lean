@@ -29,8 +29,7 @@ def usable (faces : List FontFace) : Array (LeanGtk.Face .default) :=
     | .ok face => out.push face
     | .error _ => out
 
-/-- The toolkit's fonts with others behind them: a letter comes from the first font that has it, so nothing
-that was drawn before looks different. -/
+/-- The toolkit's fonts with others behind them: a letter comes from the first font that has it. -/
 def withFonts (fonts : LeanGtk.LayoutFonts .default) (more : Array (LeanGtk.Face .default)) :
     LeanGtk.LayoutFonts .default :=
   if more.isEmpty then fonts
