@@ -212,7 +212,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
 | Ask for a password | no; only the empty one is tried | no; same | no, as today: 30.14a found no prompt in the Tk viewer and added none | not planned | — |
-| Save into the opened file, `Cmd.save`: appended, checked by a second worker, written at once | Ctrl+S | ⌘S | built on Linux. Differently: Return is Cancel in the question, not Overwrite; **a mark has no date** (`/M`, `/CreationDate` are empty), since no operation of `Shell/Effect.lean` gives one without Tk; the file is compared once more right before the write | 30.14b | `gui.save.reopen` |
+| Save into the opened file, `Cmd.save`: appended, checked by a second worker, written at once | Ctrl+S | ⌘S | built on Linux. Differently: Return is Cancel in the question, not Overwrite; the file is compared once more right before the write | 30.14b | `gui.save.reopen` |
 | Save As, `Cmd.saveAs` | Ctrl+Shift+S | ⇧⌘S | built on Linux. Differently: Linux in-window, and a name that was free is not overwritten if another program takes it meanwhile, and a name with `/` is refused there; macOS and Windows the system's dialog. There an existing file is asked about twice, by the system and by us (§1.17) | 30.14b, 30.37, G4i | `gui.save.targets` |
 | `NAME-annotated.pdf` and the folder proposed | yes | yes | built on Linux; macOS and Windows lack it: an empty name | 30.14b, N4 | `gui.save.targets` |
 | Missing `.pdf` added; folder, read-only file refused | yes | yes | built on Linux | 30.14b | `gui.save.targets` |
@@ -221,8 +221,9 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Scroll and turn pages while a save runs; edits wait with a message | yes | yes | built on Linux | 30.14b | `gui.save.stall` |
 | Change, recolour, delete marks saved earlier | yes | yes | built on Linux: the worker draws the page with the changes | 30.12, 30.14b | `gui.save.edit` |
 | Save into an encrypted file | yes | yes | built on Linux | 30.14b | `gui.save.encrypted` |
+| The date of a mark: `/M` that of the save, `/CreationDate` that of the first one; UTC, to the second | yes, from Tcl | yes, from Lean | built: the same bytes as in Tk, from the operation `currentDate`, one question a save. If the system does not give the date both are empty, where the Tk viewer would write 1970 or not save | 30.47 | `gui.save.date` |
 | Import annotations, `Cmd.importXfdf` | yes | yes | built on Linux | 30.14b | `gui.xfdf.roundtrip` |
-| Export annotations, `Cmd.exportXfdf` | yes | yes | built on Linux; name proposed on Linux only; the file has no date | 30.14b, N4 | `gui.xfdf.roundtrip` |
+| Export annotations, `Cmd.exportXfdf` | yes | yes | built on Linux; name proposed on Linux only; the file has no date (the Tk viewer and the macOS app write one): `currentDate` is allowed for saved marks only | 30.14b, 30.47, N4 | `gui.xfdf.roundtrip` |
 
 **How far the file cases go (30.14b).** The cases with `/disk` in their name (`Gui/Test/Cases/RealFiles.lean`) run the
 program with its worker and monitor on real files, and compare what the disk holds afterwards: Save, Save As, rights,

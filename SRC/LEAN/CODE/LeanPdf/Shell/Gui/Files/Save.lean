@@ -226,7 +226,8 @@ def cannot (f : Part) (j : Job) (why : String) : Step Part :=
     | .attachment _ => s!"cannot save attachment to {j.name}: {why}"
     | _ => s!"cannot save to {j.name}: {why}"
 
-/-- Begins to make the new file: asks for the date and random bytes. -/
+/-- Begins to make the new file: asks for random bytes, and for the date if it is a PDF. The human has allowed the date for
+the marks that are saved; an exported file has none. -/
 def prepare (s : State) (f : Part) (j : Job) : Step Part :=
   match f.doc with
   | none => .same f.rest
@@ -237,7 +238,7 @@ def prepare (s : State) (f : Part) (j : Job) : Step Part :=
     | some why => cannot f j why
     | none =>
       { part := f.wait j .preparing (some j.saving)
-        cmds := [.app (.file (.prepare (j.purpose != .exportXfdf && o.facts.protection.methods.isSome)))] }
+        cmds := [.app (.file (.prepare (j.purpose != .exportXfdf && o.facts.protection.methods.isSome) (j.purpose != .exportXfdf)))] }
 
 /-- Looks at the target, and at the opened file to tell whether they are the same. -/
 def probe (f : Part) (j : Job) : Step Part :=

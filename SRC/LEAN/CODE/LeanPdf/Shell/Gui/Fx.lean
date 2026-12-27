@@ -80,9 +80,9 @@ inductive FileFx where
   | write (g : Grant) (bytes : ByteArray) (before : Before)
   /-- Ask what stands at these paths (`Save.targetProblem` judges the answer). -/
   | probe (paths : List String)
-  /-- What a new file needs from the system: the date (`Save.pdfDate`; empty, as no operation of
-  `Shell/Effect.lean` gives it without Tk), and random bytes for an encrypted document (`Save.seedApp`). -/
-  | prepare (encrypted : Bool)
+  /-- What a new file needs from the system: random bytes for an encrypted document (`Save.seedApp`), and, if the
+  marks are to be `dated`, the date (`Op.currentDate`, `Save.pdfDate`). -/
+  | prepare (encrypted dated : Bool)
   /-- The strict check of a save in a fresh worker (`Worker.ClientApp.strictCheckFresh`): the file may be
   written only if it passes. -/
   | check (bytes : ByteArray) (store : Worker.Protocol.StoreFacts) (plan : Worker.Protocol.PlanFacts)
@@ -177,7 +177,8 @@ inductive FileReply where
   | wrote (g : Grant) (r : Except String Unit)
   /-- What stands at the paths. -/
   | probed (r : List (String × Target))
-  /-- The date, as PDF writes it, and the random bytes, or why there are none. -/
+  /-- The date, as PDF writes it (empty: it was not asked for, or the system does not give it), and the random bytes,
+  or why there are none. -/
   | prepared (r : Except String (String × ByteArray))
   /-- The number of marks read back from the checked file, or why it must not be written. -/
   | checked (r : Except String Nat)
@@ -237,7 +238,7 @@ def Fx.name : Fx → String
   | .file (.compare _ g) => s!"comparing {g.path}"
   | .file (.write g ..) => s!"writing {g.path}"
   | .file (.probe _) => "looking at files"
-  | .file (.prepare _) => "the date for a new file"
+  | .file (.prepare ..) => "the date for a new file"
   | .file (.check ..) => "the check of a new file"
   | .file .collect | .link .collect => "collecting answers"
   | .chooser _ => "the file chooser"

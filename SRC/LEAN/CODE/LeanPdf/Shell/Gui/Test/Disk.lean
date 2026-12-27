@@ -93,7 +93,7 @@ def file (d : Disk) : FileFx → Option Reply × Disk
         let d := if before matches .opened _ then d else { d with links := d.links.filter (·.1 != g.path) }
         (some (.file (.wrote g (.ok ()))), d.put g.path bytes)
   | .probe paths => (some (.file (.probed (paths.map fun p => (p, d.target p)))), d)
-  | .prepare encrypted => (some (.file (.prepared (.ok ("D:20260102030405Z", if encrypted then ⟨.replicate 64 7⟩ else .empty)))), d)
+  | .prepare encrypted dated => (some (.file (.prepared (.ok (if dated then "D:20260102030405Z" else "", if encrypted then ⟨.replicate 64 7⟩ else .empty)))), d)
   | .check _ store _ => (some (.file (.checked (if d.bad.isEmpty then .ok store.marks.length else .error d.bad))), d)
 
 /-- The folder that is listed, as the chooser hears of it. -/

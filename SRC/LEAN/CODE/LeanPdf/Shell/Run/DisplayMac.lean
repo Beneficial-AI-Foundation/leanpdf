@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Run
+import LeanPdf.Shell.Run.Date
 import LeanPdf.Shell.Run.FileMode
 import LeanPdf.Shell.Run.Opener
 import LeanPdf.Shell.App.Drop
@@ -249,7 +250,7 @@ def backend (base : Backend := .default) : IO Backend := do
   return { base with
     window := s.window, ring := wakeWindow, workerExe := return workerIn (← IO.appDir)
     openUri := Opener.openWith Opener.systemOpener
-    writable := FileMode.writable, copyMode := FileMode.copyMode }
+    writable := FileMode.writable, copyMode := FileMode.copyMode, currentDate := Date.current }
 
 /-- The bytes of a font linked into the program, as `Display.font`: by its place in lean-gtk's list
 (`FontAsset`), empty beyond its end. -/

@@ -27,7 +27,7 @@ def ToolkitOp : OpPred := fun _ o => match o with
 
 /-- The operations of the viewer's own code. In this order: files and folders; the chooser and the user's answers;
 the web browser and the log; the document worker; variables of the fixed list, the terminal and the end of the
-process; time and random bytes; memory and tasks inside the process. -/
+process; time and random bytes; the date; memory and tasks inside the process. -/
 def OwnOp : OpPred := fun _ o => match o with
   | .cliGrant _ output => output = false
   | .readFile .. | .writeFileAtomic .. | .query .. | .startupFonts _
@@ -36,6 +36,7 @@ def OwnOp : OpPred := fun _ o => match o with
   | .workerFound | .workerSpawn _ | .workerSend .. | .workerRecv .. | .workerPoll _ | .workerKill _ | .workerStderr _
   | .getEnv _ | .writeStdout .. | .writeStderr .. | .exit _
   | .monoNanos | .sleep _ | .randomBytes _
+  | .currentDate
   | .newRef _ | .getRef _ | .setRef .. | .modifyGetRef .. | .fork .. | .await _ | .poll _
   | @Op.newPromise _ _ | .resolve .. => True
   | _ => False
@@ -66,6 +67,11 @@ monitor which file the user has chosen (`chooser_grant_is_selection`).
 The viewer's list has no writing of a file except in one step through a permission, no creation of folders, no output
 file named on the command line, no reading from the terminal, and nothing of the Tcl/Tk viewer; it has no network
 operation, because there is none. On Windows alone the viewer has one more question: whether an emulator runs it.
+The viewer's list, and not the toolkit's, has the question for the date and the time of day. The viewer asks it once for each
+save of the PDF that the user begins, into the same file or another one, and writes the answer into the saved file, on each
+mark that is new or changed. So whoever reads the file can see on which day and at what time, to the second, the user saved
+the mark. The time is in UTC: the user's time zone is neither asked for nor written. If the system does not give the date,
+the marks are saved without one. When the viewer asks and what it writes is tested, not proved.
 Second part: in each step of the toolkit's runtime the requests that it passes on for the viewer are commands that the
 viewer's own code gave; on macOS and Windows they are exactly those in the step's own record of accepted commands.
 Trusted: that the interpreter carries out what an operation says and nothing else (on Windows it shows a text for the

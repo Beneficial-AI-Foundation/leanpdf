@@ -85,6 +85,9 @@ inductive Capability where
   | stdio
   /-- Monotonic time and sleeping. -/
   | clock
+  /-- The date and the time of day (`Op.currentDate` only). It is not `clock`, which counts from an unknown
+  moment: a date in a file tells its reader when the user was at work. -/
+  | date
   /-- Randomness from the operating system. -/
   | random
   /-- Environment variables (a fixed set) and the command line. -/
@@ -794,6 +797,9 @@ inductive Op : Type → Type 1 where
   | displayAttach (d : DisplayId) (m : ShmId) (packet : ByteArray) : Op Nat
   /-- A call of the macOS or Windows window shim. Opening the window ends the startup phase. -/
   | window (c : WindowCall) : Op c.Result
+  /-- The date and the time of day, in seconds since 1970-01-01 00:00 UTC. No time zone comes with it. Only the
+  lean-gtk viewer may ask (the Tk viewer has the date from Tcl), for the marks that it saves. -/
+  | currentDate : Op Int
 
 /-- **A program**: a deep embedding, so a `bind` never re-traverses its left side. -/
 inductive App : Type → Type 1 where
@@ -851,6 +857,7 @@ def Op.cap {α : Type} : Op α → Capability
   | .workerStderr _ | .workerFound | .x64Emulated => .worker
   | .readStdin _ | .writeStdout .. | .writeStderr .. => .stdio
   | .monoNanos | .sleep _ => .clock
+  | .currentDate => .date
   | .randomBytes _ => .random
   | .getEnv _ | .cliGrant .. => .env
   | .chooserBegin .. | .chooserEnd | .windowAnswer _ => .ui
@@ -1165,6 +1172,7 @@ def Op.label {α : Type} : Op α → String
   | .displayFill m off b => s!"displayFill {m.id} {off} {b.size}"
   | .displayAttach d m b => s!"displayAttach {d.id} {m.id} {b.size}"
   | .window _ => "window"
+  | .currentDate => "currentDate"
 
 /-- A printable form of a result (`_` where it is not data worth comparing). -/
 def Op.retLabel : {α : Type} → Op α → α → String
@@ -1192,6 +1200,7 @@ def Op.retLabel : {α : Type} → Op α → α → String
   | _, .readStdin _ | _, .randomBytes _ | _, .workerRecv .. | _, .workerStderr _ =>
     fun b => toString b.size
   | _, .filesTouched => fun l => toString l.length
+  | _, .currentDate => fun s => toString s
   | _, .startupAuthority _ => fun a => s!"{a.path} {a.name.size} {a.data.size}"
   | _, .listDir _ => fun r => match r with
     | some es => toString (es.map (·.name))
@@ -1358,7 +1367,7 @@ def Op.toolkit? {α : Type} : Op α → Option Toolkit
   | .getEnv k => if k == .display then some .leanGtk else none
   | .startupAuthority _ | .listDir _ | .chooserBegin .. | .chooserEnd | .windowAnswer _
   | .displayConnect _ | .displayRead .. | .displayWrite .. | .displayWait .. | .displayClose _
-  | .displayReserve _ | .displayFill .. | .displayAttach .. | .window _ => some .leanGtk
+  | .displayReserve _ | .displayFill .. | .displayAttach .. | .window _ | .currentDate => some .leanGtk
   | _ => none
 
 /-- Whether a program with toolkit `t` may ask for `o` at all. -/

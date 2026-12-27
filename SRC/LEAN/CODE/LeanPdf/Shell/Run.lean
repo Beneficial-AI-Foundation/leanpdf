@@ -129,6 +129,8 @@ structure Backend where
   /-- `Op.displayWait`. -/
   displayWait : DisplayId → Bool → Option Nat → IO DisplayReady := fun _ _ _ =>
     throw (unavailable "a display connection")
+  /-- `Op.currentDate`: seconds since 1970-01-01 00:00 UTC (`Run/Date.lean` in the lean-gtk viewer). -/
+  currentDate : IO Int := throw (unavailable "the date")
   /-- After every `Op.resolve`: ends the present or the next wait of the program's own window. It is called from any
   thread, also without a window, and must not block. By default there is nothing to wake. -/
   ring : IO Unit := pure ()
@@ -474,6 +476,7 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .displayFill m offset bytes => c.backend.displayFill m offset bytes
   | .displayAttach d m packet => c.backend.displayAttach d m packet
   | .window call => c.backend.window call
+  | .currentDate => c.backend.currentDate
 end
 
 /-- A fresh interpreter context. -/

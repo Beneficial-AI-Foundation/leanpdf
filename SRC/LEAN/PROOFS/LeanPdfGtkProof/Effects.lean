@@ -350,13 +350,16 @@ theorem look_ops (p) : (Exec.look p).AllOps (Within asks allow n) := by unfold E
 theorem disk_ops (o g) : (Save.diskStateApp o g).AllOps (Within asks allow n) := by unfold Save.diskStateApp; all_ops
 /-- The operations of `Save.seedApp` are allowed. -/
 theorem seed_ops (e) : (Save.seedApp e).AllOps (Within asks allow n) := by unfold Save.seedApp; all_ops
+/-- The operations of `Exec.prepare` are allowed. -/
+theorem prepare_ops (e t) : (Exec.prepare e t).AllOps (Within asks allow n) := by
+  unfold Exec.prepare Exec.date; all_ops [seed_ops]
 /-- The operations of `Exec.write` are allowed. -/
 theorem write_ops (g b f) : (Exec.write g b f).AllOps (Within asks allow n) := by
   unfold Exec.write Save.writeAtomicApp; all_ops [disk_ops]
 /-- The operations of `Exec.file` are allowed. -/
 theorem file_ops (d f) : (Exec.file d f).AllOps (Within asks allow (n + 2)) := by
   unfold Exec.file
-  all_ops [dcollect_ops, run_ops', read_ops, look_ops, disk_ops, seed_ops, write_ops, strictCheck_ops]
+  all_ops [dcollect_ops, run_ops', read_ops, look_ops, disk_ops, prepare_ops, write_ops, strictCheck_ops]
 /-- The operations of `Exec.startFolder` are allowed. -/
 theorem folder_ops (w s d) : (Exec.startFolder w s d).AllOps (Within asks allow n) := by
   unfold Exec.startFolder; cases d <;> dsimp only [Option.elim] <;> all_ops
