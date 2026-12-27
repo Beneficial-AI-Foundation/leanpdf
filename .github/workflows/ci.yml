@@ -341,10 +341,11 @@ jobs:
             xvfb xauth xdotool x11-apps x11-utils fonts-urw-base35
 
       # `-R` configures anew: a restored cache may be from a build with other options.
+      # The guards read the C API's modules too (macosFfi), which no default target builds.
       - name: Build with the option gtk
         run: |
           lake -R -Kgtk=true build
-          lake build LeanPdfGtk viewer-gtk viewer-gtk-times viewer-gtk-test worker
+          lake build LeanPdfGtk viewer-gtk viewer-gtk-times viewer-gtk-test worker macosFfi
 
       - name: Checks at compile time, and the account of the viewers' differences
         run: |
