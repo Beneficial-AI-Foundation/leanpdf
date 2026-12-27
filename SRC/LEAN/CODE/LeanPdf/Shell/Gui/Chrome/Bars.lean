@@ -135,13 +135,18 @@ def barsView (s : State) (bands : List Band) (key : String) : Option (LeanGtk.Vi
 
 /-! ### Menus and tooltips -/
 
-/-- The open menu. -/
+/-- The open menu. A click in it never reaches what is below. -/
 def menuView (s : State) (p : Popup) : Option (LeanGtk.View Gui.Msg) := do
   let rs := rows s p
   let b ← menuBox s p rs
   let (w, h) := menuSize rs
   let all : Box := ⟨0, 0, w, h⟩
   let content : LeanGtk.View Gui.Msg := area all do
+    -- A row that is off takes no click; without this one what is below the menu would get it.
+    .emit {
+      kind := .custom "Menu", key := some (LeanGtk.Storable.encode s.canvas.clicks)
+      props := { minimum := ⟨len w, len h⟩, draw := some fun _ _ _ => .container [] }
+      handlers := { onTap := some (.chrome (.choose rs.length)) } }
     picture all all fun px _ => (filled (px all) paper) ::
       (rowBoxes w rs).filterMap fun (_, r, q) =>
         if r.sep then some (filled (px ⟨q.x + 8, q.y + 4, q.w - 16, 1⟩) Look.line) else none
