@@ -6,7 +6,7 @@ import LeanPdf.Shell.Run.DisplayWin
 # What the viewer does differently on Windows (task 30.17b)
 
 Pure checks, run by the elaborator, on every system: paths with a drive or a share, names that Windows cannot have, the
-dialogs of the system, dropped files, and what happens when Windows does not say the full name of a file. And that a name that
+dialogs of the system, dropped files, the keys of three keyboards, and what happens when Windows does not say the full name of a file. And that a name that
 the interpreter makes a grant of (`Run/DisplayWin.lean`) is the one that lean-gtk hands to the program. They say nothing about
 Windows; `SRC/NATIVE/windows/gtk/fake.sh` runs the whole program with a stand-in for it.
 -/
@@ -171,5 +171,37 @@ def record (tag serial how : Nat) : ByteArray :=
 
 -- The numbers of the kinds, as `DisplayWin.chosen` reads them.
 #guard [LeanGtk.DialogMode.openFile, .saveFile, .directory].map LeanGtk.Win.Dialog.mode == [0, 1, 2]
+
+/-! ## Keys
+
+What Windows tells of a key is written here as read in the tables of its layouts, not seen: the place, the virtual-key code and
+the text that it types. lean-gtk's own decoder makes the event of it. -/
+
+/-- The command of a key: its virtual-key code, the text of it in 16-bit units, and the modifiers in the bits of the shim
+(1 Shift, 4 Control, 16 Alt, 512 NumLock). -/
+def ofKey (code : UInt32) (flags : UInt32 := 4) (text : List UInt16 := []) : Option Menu.Cmd :=
+  match LeanGtk.Win.Keymap.events none { scan := 0, code, flags, down := true, units := text } with
+  | (.key e :: _, _, _) => commandOf .other (meant true e)
+  | _ => none
+
+-- Control with `=` and with Shift and `=` (United States, French), with `+` (German: Windows gives the control character 29).
+#guard ofKey 0xBB == some .zoomIn && ofKey 0xBB 5 == some .zoomIn && ofKey 0xBB 4 [29] == some .zoomIn
+-- Control with `-` (United States, German; with Shift the first gives the control character 31).
+#guard ofKey 0xBD == some .zoomOut && ofKey 0xBD 5 [31] == some .zoomOut
+-- **Not on a French keyboard**, where `-` is on the key 6: it arrives as Control and 6 (a need of lean-gtk).
+#guard ofKey 0x36 == none
+-- Control and the key 0, on a French keyboard the key `à`. With Shift it is nothing.
+#guard ofKey 0x30 == some .actualSize && ofKey 0x30 5 == none
+-- The number pad, with NumLock and without: then 0 is Insert.
+#guard [0, 512].all fun lock => ofKey 0x6B (4 + lock) == some .zoomIn && ofKey 0x6D (4 + lock) == some .zoomOut
+#guard ofKey 0x60 (4 + 512) == some .actualSize && ofKey 0x2D == none
+-- Without Control the text counts: `+`, `-` and `0`; on a French keyboard 0 needs Shift.
+#guard ofKey 0xBB 1 [0x2B] == some .zoomIn && ofKey 0x36 0 [0x2D] == some .zoomOut && ofKey 0x30 0 [0x30] == some .actualSize &&
+  ofKey 0x30 0 [0xE0] == none && ofKey 0x30 1 [0x30] == some .actualSize && ofKey 0x6B 512 [0x2B] == some .zoomIn
+-- Letters have the code of the letter on the key, so they work on every layout with Latin letters.
+#guard [('O', .openFile), ('S', .save), ('W', .close), ('Q', .quit), ('Z', .undo), ('C', .copy), ('A', .selectAll), ('F', .find),
+    ('G', .gotoPage)].all fun (c, cmd) => ofKey c.toNat.toUInt32 4 [(c.toNat - 64).toUInt16] == some cmd
+#guard ofKey 0x53 5 [19] == some .saveAs && ofKey 0x5A 5 [26] == some .redo
+#guard ofKey 0x25 16 == some .back && ofKey 0x27 16 == some .forward && ofKey 0x78 0 == some .outline
 
 end GuiTests.GuiWin

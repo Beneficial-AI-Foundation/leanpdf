@@ -586,6 +586,9 @@ inductive WindowCall where
   | winPublish (revision : UInt64) (rows : Array (ByteArray × String × String))
   /-- Windows: the next request of an accessibility client. -/
   | winRequest
+  /-- Windows: the largest content of a window beside the task bar of the main screen, in units of 1/96 inch: width times
+  2^32 plus height. -/
+  | winRoom
 
 /-- The answer type of a window call. -/
 def WindowCall.Result : WindowCall → Type
@@ -598,7 +601,7 @@ def WindowCall.Result : WindowCall → Type
   | .macReadback .. | .winReadback .. | .winAppearance => ByteArray
   | .macSurfacesInUse | .macSurfaceCreate .. | .macSurfaceWrite .. | .macSurfaceShow _ => UInt32
   | .winCopy .. | .macFullScreen _ => Bool
-  | .macRoom => UInt64
+  | .macRoom | .winRoom => UInt64
   | .macTransfer .. => NativeChoice
   | .macFiles .. => NativeDrop
   | .winChosen => Option NativeChoice

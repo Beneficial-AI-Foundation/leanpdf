@@ -211,6 +211,12 @@ As built (30.17a, 30.17b; `Gui/HostWin.lean`, `Run/DisplayWin.lean`, `Run/FilesW
 * The question about x64 emulation (`x64Emulated`) is asked only if `Setup.asksEmulation`, which is `winSetup` alone.
 * `appearance` is asked since 30.44, as on macOS: before the first frame, and a record comes with each change. The program
   gets it as `Chrome.Msg.dark`.
+* `winRoom` (30.49) is no field of `Ops`: as `macRoom` on macOS, the start asks for it before the window opens
+  (`Gui/Main.lean`, `startSize`). lean-gtk's shim gives the largest content beside the task bar and has the frame taken off.
+* **Keys with Ctrl** (30.49). Windows gives no text for `+`, `-` and the number pad while Ctrl is held, so lean-gtk's event has
+  only the virtual-key code (`.other`). `meant` in `Gui/Command.lean` reads five of these codes, with `Options.windows` only,
+  before the key goes to the fields and the commands. `GuiTests/GuiWin.lean` has the keys of three layouts through lean-gtk's
+  decoder.
 
 ### 4.4 `Jobs.Ops`, the same everywhere
 

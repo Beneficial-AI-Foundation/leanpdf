@@ -3,7 +3,7 @@
 
    It has the functions of c/win/lgtk_win.h with their checks of the arguments: a window that nobody sees, whose
    picture is kept as the shim keeps it (whole rows replaced, a new size needs all of them), and a clipboard of
-   one text. It tells the size of the window at 144 dots per inch, that it is shown and that it has the focus;
+   one text. The screen has room for 1440 by 800, or what FAKE_ROOM says (WxH; another word: it cannot be told). It tells the size of the window at 144 dots per inch, that it is shown and that it has the focus;
    that a screen reader asks for the tree (FAKE_READER=1); one second later that files were dropped on the bar at the top (FAKE_DROP, their
    names in the form of Windows with `|` between them); and after FAKE_CLOSE_MS milliseconds that the user wants to
    close it. The settings of the user are light, or dark with FAKE_LOOK=dark, or those of a dark contrast theme with
@@ -104,7 +104,12 @@ int lgtk_win_close(void) {
     return fake_faults ? INVALID : 0;
 }
 
-int lgtk_win_room(uint32_t *w, uint32_t *h) { *w = 1440; *h = 800; return 0; }
+int lgtk_win_room(uint32_t *w, uint32_t *h) {
+    const char *v = getenv("FAKE_ROOM");
+    if (sscanf(v ? v : "1440x800", "%ux%u", w, h) != 2) return 31;
+    fprintf(stderr, "fake window: there is room for %u x %u\n", *w, *h);
+    return 0;
+}
 
 int lgtk_win_configure(const char *title, size_t length, uint32_t min_w, uint32_t min_h, uint32_t max_w,
                        uint32_t max_h, int full) {

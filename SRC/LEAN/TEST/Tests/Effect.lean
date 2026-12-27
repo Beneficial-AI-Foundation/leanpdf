@@ -909,6 +909,10 @@ def verdicts (s : Monitor) : List Decision :=
 #guard Policy.check (Monitor.init {}) (.window (.winPointer 2)) == .refuse Policy.wrongToolkit &&
   (WindowCall.winPointer 2).mints () == []
 
+-- So is the room on the screen.
+#guard Policy.check (Monitor.init {}) (.window .winRoom) == .refuse Policy.wrongToolkit &&
+  Policy.check (Monitor.init gtkConfig) (.window .winRoom) == .allow && WindowCall.winRoom.mints (1 : UInt64) == []
+
 -- The Tk configuration refuses them by the toolkit, even where everything else would allow them.
 #guard verdicts (offering .leanGtk) == List.replicate 10 .allow &&
   verdicts (offering .tk) == List.replicate 10 (.refuse Policy.wrongToolkit)

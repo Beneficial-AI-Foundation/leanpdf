@@ -56,6 +56,7 @@ abbrev Ax.Rows := Array (ByteArray × String × String)
 @[extern "lgtk_win_lean_ime"] private opaque ime (serial x0 y0 x1 y1 : UInt32) : IO Unit
 @[extern "lgtk_win_lean_publish"] private opaque publish (revision : UInt64) (rows : @& Ax.Rows) : IO Unit
 @[extern "lgtk_win_lean_request"] private opaque request : IO (Option ByteArray)
+@[extern "lgtk_win_lean_room"] private opaque screenRoom : IO UInt64
 @[extern "lgtk_font_bytes"] private opaque linkedFont (index : UInt8) : ByteArray
 
 /-! ## Bounds -/
@@ -260,6 +261,7 @@ def State.window (s : State) : (c : WindowCall) → IO c.Result
       throw (refused "an accessibility text with a zero character")
     publish revision rows
   | .winRequest => request
+  | .winRoom => screenRoom
   | .macNow | .macOpen .. | .macConfigure .. | .macClose | .macNext _ | .macPresent .. | .macReadback ..
   | .macSurfacesInUse | .macSurfaceCreate .. | .macSurfaceWrite .. | .macSurfaceShow _ | .macSurfacesClear
   | .macService .. | .macAccessibility .. | .macTransfer .. | .macFiles .. | .macDragAnswer _

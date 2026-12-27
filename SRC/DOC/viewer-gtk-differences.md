@@ -350,7 +350,7 @@ With the plan as it stands and none of the open requirements met:
 | VoiceOver | built: names, roles and actions. A zero character in a name becomes a space, because lean-gtk ends the run for one. Not tried with VoiceOver | gap 2 |
 | Dark mode | built: lean-gtk tells the appearance once after the first frame and with each change; until then the window is light. The accent colour is not told (gap 10). Increased contrast changes only lean-gtk's own fields | C18 in [mac-checks.md](mac-checks.md) |
 
-### 1.18 What `viewer-gtk-win.exe` has after 30.17c
+### 1.18 What `viewer-gtk-win.exe` has after 30.49
 
 "Built" is the reading of the sources, a program linked for Windows on Linux, and the run on Linux with the stand-in for
 Win32; not Windows. The CI job `windows-gtk` runs it there; what it checks is in
@@ -364,7 +364,7 @@ Win32; not Windows. The CI job `windows-gtk` runs it there; what it checks is in
 | Input methods in fields | built: lean-gtk hands them over | — |
 | Screen readers (UI Automation) | built: lean-gtk's tree is handed over; when that fails, the viewer goes on without it | — |
 | Warning when an x64 program runs on an ARM machine | built; only such a machine shows that Windows answers the question as expected | — |
-| Ctrl with `+` and `-` | **probably does not work**: lean-gtk names only letters and digits while Ctrl is held (read in `Backend/Win/Keymap.lean`). The menu, the toolbar and Ctrl with the wheel do the same | lean-gtk |
+| Ctrl with `+`, `-` and `0`, also on the number pad | built (30.49). While Ctrl is held lean-gtk tells these keys only by their virtual-key code; `Gui/Command.lean`, `meant`, knows five of them. Unlike on Linux, Ctrl and Shift with `-` zoom out too. **Lacks: Ctrl and `-` on a French keyboard**, where `-` is on the key 6 and arrives as 6 (its number pad works), and a `+` that is not on the key which Windows calls plus, as on a Swiss keyboard | N16 |
 | Open, save, import and export with the dialog of the system | built: one filter, no "All files", no name and no folder proposed, no file on a share without a drive letter. After a failure of the dialog the chooser in the window opens | G4i, N4, G1c |
 | Saving an attachment | with the chooser in the window, as on macOS, because the dialog cannot be given its name | N4 |
 | The chooser in the window | built with drives and shares. It shows `/` between folders. Up ends at the drive or the share: another drive is reached only by the dialog or by a file that is open there | — |
@@ -375,7 +375,7 @@ Win32; not Windows. The CI job `windows-gtk` runs it there; what it checks is in
 | Files dropped on the window | built, on the pages and the bars. If one of several files is on a share, lean-gtk refuses all and does not tell the program | G1c |
 | Shapes of the pointer | built, by the rule of the other systems | — |
 | Usage text, a missing worker, a window that does not open | built. The program has no console window, unlike `viewer.exe`. Into a pipe or a file as ever; at a start from a command line on that console, after the prompt, because a shell does not wait for a program with a window; otherwise in a message box. A note about a stopped worker gets no box: it goes to a console or nowhere, and the status line says it | — |
-| Size of the window at the start | 1200 by 960 in units of 1/96 inch, as in Tk. At a scale of 150 % it is higher than a display of 1080 lines; the program does not ask for the room | W1 |
+| Size of the window at the start | built (30.49): 1200 by 960 in units of 1/96 inch, as in Tk, or on a side with less room what the main screen has beside the task bar, with the frame of the window; never below 200. `LEANPDF_VIEWER_GEOMETRY` is taken as it is. If Windows does not say the room: 1200 by 960. The room is that of the main screen, also when Windows opens the window on another one | W1 |
 | Dark mode | built. The first frame has light bars, because the program is told after it. **Contrast themes**: our bars are light or dark as the theme is, in our colours and not in those of the theme, which lean-gtk does not tell; its own fields get its set with more contrast. The title bar follows the ordinary setting (lean-gtk) | lean-gtk |
 | Installed program, "Open with" | not built | 30.22 |
 

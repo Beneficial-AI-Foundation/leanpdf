@@ -172,7 +172,7 @@ place, if somebody planted one, but runs nothing from it.
    `close [open {C:/Users/Public/planted.txt} w]; error planted`, put it at `C:\spb\tcltk\lib\tcl9tk90.dll`, start the viewer of the release zip as another user, and check that
    `C:\Users\Public\planted.txt` does not appear. Remove `C:\spb` afterwards.
 
-## Phase 30: the lean-gtk viewer (rows 30.17b, 30.17c)
+## Phase 30: the lean-gtk viewer (rows 30.17b, 30.17c, 30.49)
 
 The development machine has no Windows. There the program for Windows ran with a stand-in for Win32
 (`SRC/NATIVE/windows/gtk/fake.sh`), and `file_win.c` was compiled and linked against the headers and libraries of
@@ -183,6 +183,8 @@ MinGW, not run. The CI job `windows-gtk` runs the rest:
 | "the shipped program, seen from outside, and closed" (`window.py`) | the window with a file named by a full path with `\`; a second file dropped on it with a real `WM_DROPFILES` is shown (`dropped.png`) |
 | the same step | the program has no console window, and none opens for the worker; the usage text and "no document worker" come through a pipe with the exit codes 2, 0 (`--help`) and 1, in a message box at a start without a console (`message-2.png`, `message-1.png`), and on the console of the program that started it |
 | the smoke program (`viewer-gtk-win-smoke.exe`) | the pointer gets the I-beam over text and the arrow beside it; a move to a display with twice the scale and back gives new pictures. The move is played to the program, not made by Windows |
+| the step with `window.py` | the window lies in the part of the screen that the task bar leaves, and its content has the size that fits (30.49) |
+| "real keys zoom" (`window.py --keys`, 30.49) | real keys by `SendInput`: Ctrl with `+`, `-` and `0` on a US, a German and a French keyboard and on the number pad, with NumLock on and off; the zoom is read from the title of the test program (`keys.log`: what the window's code told of each key). Ctrl and `-` of the French keyboard is written down and not judged |
 | "the dialogs of Windows save a file and open one" (`window.py --dialogs`) | the program's Ctrl+Shift+S and Ctrl+O bring the real dialogs (`dialog-1.png`, `dialog-2.png`), the script answers them, the file is saved under the new name as an update, the other one is opened |
 | "Scripted sessions without a window": `gui.save.reopen/disk` | a save keeps an access list that differs from the folder's |
 | `gui.save.targets/disk` | a read-only file, a folder that is closed to the user, a file changed meanwhile |
@@ -194,12 +196,14 @@ MinGW, not run. The CI job `windows-gtk` runs the rest:
 What no machine of ours shows. Each point says what has to happen; note what does not. W10 needs a PC with an ARM processor.
 
 * **W1. Scale.** At 100 % and at 150 % (Settings > Display): text and pages are sharp, the bars keep their proportions, and the
-  window fits on the display. At 150 % on a display of 1080 lines it probably opens higher than the display: note it.
+  window fits on the display at the start, with its lower edge above the task bar. Also with the task bar at another side, and
+  with a second display of another scale on which the program is started: the size is chosen for the main display.
 * **W2. Two displays** with different scales: drag the window over and back. The pages are sharp again after a moment, the
   same place stays in view, and the window does not grow or shrink by itself. Also with the lid closed and opened.
 * **W3. Wheel and trackpad.** Both scroll; Ctrl with the wheel and a pinch zoom about the pointer; two fingers sideways move a
   page that is wider than the window.
-* **W4. Ctrl with `+`, `-` and `0`**, also on the number pad and with a German layout. `+` and `-` are expected not to work.
+* **W4. Ctrl with `+`, `-` and `0`**, also on the number pad, on the keyboard that you have, and from the search field. On a
+  French keyboard `-` beside the letters is expected not to work. Try a layout that CI does not have (Swiss, Spanish).
 * **W5. Clipboard.** Copy a text with `é` from a document into Notepad; paste `é` and an emoji from Notepad into the search field.
 * **W6. Input methods.** Japanese or Chinese into the search field and into a note: the candidates stand at the caret. Dead keys
   (`´` then `e`), and Windows+`.` for an emoji.

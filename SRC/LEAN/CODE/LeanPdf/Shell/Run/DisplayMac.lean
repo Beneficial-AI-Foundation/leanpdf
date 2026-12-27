@@ -223,7 +223,7 @@ def State.window (s : State) : (c : WindowCall) → IO c.Result
   | .macIme editor x0 y0 x1 y1 => tellEditor editor x0 y0 x1 y1
   | .winNow | .winOpen .. | .winConfigure .. | .winClose | .winNext _ | .winPresent .. | .winReadback ..
   | .winCopy .. | .winPaste _ | .winFiles _ | .winDialog .. | .winChosen | .winAppearance | .winPointer _ | .winIme ..
-  | .winPublish .. | .winRequest => throw (unavailable "a window of Windows")
+  | .winPublish .. | .winRequest | .winRoom => throw (unavailable "a window of Windows")
 
 /-! ## The program's folder -/
 

@@ -448,7 +448,7 @@ theorem gread_ops (f) : (readFile f).AllOps (Within asks allow n) := by unfold r
 /-- The operations of `Chrome.readFonts` are allowed. -/
 theorem fonts_ops (l) : (Chrome.readFonts l).AllOps (Within asks allow n) := by unfold Chrome.readFonts; all_ops
 /-- The operations of `startSize` are allowed. -/
-theorem size_ops (p) : (startSize p).AllOps (Within asks allow n) := by unfold startSize; all_ops
+theorem size_ops (p w) : (startSize p w).AllOps (Within asks allow n) := by unfold startSize; all_ops
 /-- The operations of `Exec.Desk.new` are allowed. -/
 theorem desk_ops (w a b p) : (Exec.Desk.new w a b p).AllOps (Within asks allow n) := by unfold Exec.Desk.new; all_ops
 /-- The viewer asks about an emulator only if its setup says so. -/

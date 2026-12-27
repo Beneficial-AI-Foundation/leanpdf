@@ -98,6 +98,21 @@ def symbol : LeanGtk.LogicalKey → String
   | .function n => s!"F{n}"
   | _ => ""
 
+/-- **What a key means on Windows.** While Control is held, Windows gives no text for `+`, `-` and the number pad, and
+lean-gtk then tells only the virtual-key code (`Backend/Win/Keymap.lean`, `logical`). Windows defines two of these codes by
+the sign on the key, whatever the layout: 0xBB for `+` (with `=` on the same key in many layouts) and 0xBD for `-`. 0x6B,
+0x6D and 0x60 are `+`, `-` and 0 of the number pad; its 0 is Insert when NumLock is off. The codes do not say whether Shift
+is held for the sign, so it does not count, as for the signs of `pressed`. On the other systems these numbers mean something
+else, so nothing is changed there. Not known: a `-` on a key for digits (French), which arrives as the digit. -/
+def meant (windows : Bool) (e : LeanGtk.KeyEvent) : LeanGtk.KeyEvent :=
+  match windows && e.modifiers.control, e.logical with
+  | true, .other code => match code.toNat with
+    | 0xBB | 0x6B => { e with logical := .character '+' }
+    | 0xBD | 0x6D => { e with logical := .character '-' }
+    | 0x60 => { e with logical := .character '0' }
+    | _ => e
+  | _, _ => e
+
 /-- Whether the event is this key of the table. Shift counts for letters and named keys, not for signs:
 `+` needs it on most keyboards. -/
 def pressed (p : Menu.Platform) (e : LeanGtk.KeyEvent) (k : Menu.Key) : Bool :=
@@ -131,6 +146,9 @@ private def press (k : LeanGtk.LogicalKey) (m : LeanGtk.Modifiers := {}) : LeanG
   commandOf .other (press (.character 'R') { shift := true }) == some .rotateCcw
 #guard commandOf .aqua (press (.character 'q') { «meta» := true }) == some .quit
 #guard commandOf .other (press (.character 'x')) == none && commandOf .other (press .escape) == none
+
+#guard commandOf .other (meant true (press (.other 0xBB) { control := true })) == some .zoomIn &&
+  commandOf .other (meant false (press (.other 0xBB) { control := true })) == none && meant true (press (.other 0xBB)) == press (.other 0xBB)
 
 /-- The event of a key of the table. -/
 private def eventOf (k : Menu.Key) : Option LeanGtk.KeyEvent :=

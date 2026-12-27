@@ -125,21 +125,28 @@ def parseSize (text : String) : Option (Nat × Nat) := do
 /-- The window size of the Tk viewer. -/
 def usualSize : Nat × Nat := (1200, 960)
 
-/-- **The most that fits on the screen of a Mac**, from what the window's room says: width and height in points, each
-half of the number. It opens no larger than that, and not smaller than the window's least size. -/
+/-- **The most that fits on the screen** of a Mac or of Windows, from what the window's room says: width and height in
+logical pixels, each half of the number. It opens no larger than that, and not smaller than the window's least size. -/
 def fitting (room : UInt64) : Nat × Nat :=
   let least (most n : Nat) : Nat := if n == 0 then most else max 200 (min most n)
   (least usualSize.1 (room >>> 32).toNat, least usualSize.2 (room &&& 0xffffffff).toNat)
 
 #guard fitting (((1440 : UInt64) <<< 32) ||| 789) == (1200, 789)
 #guard fitting (((1024 : UInt64) <<< 32) ||| 1200) == (1024, 960)
+-- 1080 lines at 150 % and at 100 %, and the display of a test machine, 1024 by 768, each without task bar and frame.
+#guard fitting (((1269 : UInt64) <<< 32) ||| 660) == (1200, 660) && fitting (((1904 : UInt64) <<< 32) ||| 1001) == usualSize &&
+  fitting (((1008 : UInt64) <<< 32) ||| 681) == (1008, 681)
 #guard fitting 0 == usualSize && fitting (((5 : UInt64) <<< 32) ||| 5) == (200, 200)
 
-/-- The window size of `LEANPDF_VIEWER_GEOMETRY`, or the Tk viewer's; on a Mac no larger than the screen has room for. -/
-def startSize (platform : Menu.Platform := .other) : App (Nat × Nat) := do
+/-- The window size of `LEANPDF_VIEWER_GEOMETRY`, or the Tk viewer's; on a Mac and on Windows no larger than the screen has
+room for. If the system does not say, or the window is none of Windows, it is the Tk viewer's. -/
+def startSize (platform : Menu.Platform := .other) (windows : Bool := false) : App (Nat × Nat) := do
   if let some size := (← App.getEnv .viewerGeometry).bind parseSize then return size
-  if platform != .aqua then return usualSize
-  App.tryCatch (return fitting (← App.perform (.window .macRoom))) fun _ => return usualSize
+  if platform == .aqua then
+    App.tryCatch (return fitting (← App.perform (.window .macRoom))) fun _ => return usualSize
+  else if windows then
+    App.tryCatch (return fitting (← App.perform (.window .winRoom))) fun _ => return usualSize
+  else return usualSize
 
 /-- A viewer whose window is not open yet. -/
 structure Ready where
@@ -178,7 +185,7 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
     discard <| session.submit factsSerial .docFacts 0
   -- While the worker reads the document. The monitor allows and logs it only at the start.
   let (subst, faces) ← Chrome.readFonts limits
-  let size ← startSize setup.platform
+  let size ← startSize setup.platform setup.windows
   let mode := ((← App.getEnv .viewerView).bind View.viewModeOf).getD (.vertical, .none)
   let config : LeanGtk.Driver.Config := {
     size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := setup.scale, background := Canvas.background,

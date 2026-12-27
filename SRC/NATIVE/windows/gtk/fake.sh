@@ -10,7 +10,7 @@
 # .lake/build/gtk-win-fake/, and runs them in a folder there that has a folder `C:` with copies of the file, so that
 # C:/docs/a.pdf is a file: the smoke, with dialogs that save the file under a new name and open another one; then the
 # program itself: with the file, a screen reader and a file dropped later; without a file; without an output, where its
-# messages come in a box; and with the warning about x64 emulation. The fake asks each window to close after three
+# messages come in a box; for screens with more and less room; and with the warning about x64 emulation. The fake asks each window to close after three
 # seconds. Exit status 0 if all end as they should, the saved file is the old one with an update, and the dropped file is
 # shown.
 set -euo pipefail
@@ -81,6 +81,25 @@ look light "" f9f9fa
 look dark "" 2b2a33
 look light dark 2b2a33
 look contrast light f9f9fa
+# The size of the window at the start, for the room on the screen: `none` is a system that does not say.
+opens() {
+  local want="$1" code=0
+  shift
+  echo "== the size of the window: $*"
+  env FAKE_CLOSE_MS=500 "$@" "$out/viewer-gtk-win" >size.log 2>&1 || code=$?
+  { [ "$code" = 0 ] && grep "open $want\$" size.log; } ||
+    { cat size.log; echo "fake.sh: it ended with $code, or the window did not open with $want" >&2; status=1; }
+}
+opens "1200 x 800" FAKE_ROOM=1440x800
+opens "1200 x 660" FAKE_ROOM=1269x660
+opens "1200 x 960" FAKE_ROOM=1904x1001
+opens "200 x 200" FAKE_ROOM=90x80
+opens "1200 x 960" FAKE_ROOM=none
+opens "1300 x 900" FAKE_ROOM=1269x660 LEANPDF_VIEWER_GEOMETRY=1300x900
+try "viewer-gtk-win-smoke --watch, asked to close after 3 s" env FAKE_CLOSE_MS=3000 "$out/viewer-gtk-win-smoke" --watch C:/docs/a.pdf 2>&1 |
+  tee watch.log
+grep -q 'title "a.pdf - page 1/.* - LeanPDF - [1-9][0-9]* %"' watch.log && grep -q 'watch: exit code 0, refused by the monitor: 0' watch.log ||
+  { echo "fake.sh: --watch did not do what window.py --keys needs" >&2; status=1; }
 try "viewer-gtk-win without a file, asked to close after 3 s" \
   env FAKE_CLOSE_MS=3000 FAKE_PICTURE="$out/none.ppm" "$out/viewer-gtk-win"
 # What the program says when it has no output, and how it ends then.

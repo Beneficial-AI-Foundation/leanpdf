@@ -628,3 +628,12 @@ again (`App/Snapshot.lean:85`); we keep texts and icons as images (`Gui/Stills.l
 **N14: multiply when drawing** (found by 30.12b). A highlight multiplies the page's colours; every paint of lean-gtk
 covers what is below by its opacity (`LeanGtk/Graphics/Denote.lean:99`). Built instead: the page's pixels under each
 highlight are multiplied once and drawn as images over the page (`Gui/Edit/Sheet.lean`). A wish, not a need.
+
+**N16: the sign on a key while Ctrl is held, on Windows** (30.49, by reading). `ToUnicodeEx` gives no printable text then
+(`c/win/lgtk_win.c:208`), and `Backend/Win/Keymap.lean:62` (`plain`) puts back letters and digits only, by the virtual-key code. So
+`+` and `-` arrive as `.other` with that code, and the `-` of a French keyboard, on the key 6, as `6`, which nobody can tell from
+the 6 of another keyboard. Smallest change: when Ctrl is down and the text is empty or a control character, `types` asks
+`ToUnicodeEx` once more with Ctrl cleared in its copy of the state (flag 4 as before), and the text is used if it is one ASCII
+sign that is no letter and no digit; `events` commits no text while Ctrl is held, so nothing is typed. Then Ctrl with a key for
+digits means the sign on it on a French keyboard (Ctrl and `&`, no more Ctrl and 1), which lean-gtk has to weigh; a field of its
+own in `KeyEvent` would leave both. In use meanwhile: five codes in `Gui/Command.lean`, `meant`; for the French `-` nothing. Not filed.
