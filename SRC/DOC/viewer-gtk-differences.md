@@ -442,7 +442,7 @@ is written when its row or gap is closed.
 | `10.10 tint` | colours of selection and hits over ink and paper | `gui.look.fills` | H |
 | `10.8 tools` | one active tool; pointer shapes | `gui.tool.cursors` | H, D |
 | `12.5 honest` | hidden text, identity line, retention notice | `gui.warn.honest` | H |
-| `12.2c worker` | pages from the worker; killed and hung workers replaced | `gui.work.restart` | W |
+| `12.2c worker` | pages from the worker; killed and hung workers replaced | `gui.work.restart`, `gui.work.hurry` | W |
 | `29.9 opening` | stalled opens end at the deadline, window alive | `gui.open.stall` | W; heartbeat D |
 | `29.9 no worker` | without a worker nothing opens | `gui.work.none` | W |
 | `29.10 saving` | stalled saves and previews; nothing lost | `gui.save.stall` | W; heartbeat D |

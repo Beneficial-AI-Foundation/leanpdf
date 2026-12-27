@@ -251,9 +251,15 @@ def signal (name : String) (pid : UInt32) : Test Unit := do
   let r ← IO.Process.output { cmd := "/bin/sh", args := #["-c", s!"kill -{name} {pid}"] }
   unless r.exitCode == 0 do fault s!"kill -{name} {pid}: {r.stderr}"
 
+/-- **Waits until the worker has nothing to do and gets nothing more by itself.** `Drive.calm` is not enough: the texts
+and links of the pages in view are asked for 150 ms after the pages rest (`Overlay.rested`), which may be after it. -/
+def Drive.idle (d : Drive) : Test Unit :=
+  d.until' "the worker has nothing to do" fun s => quiet s && s.overlay.looking.isNone && !Overlay.lacks s
+
 /-- A worker that is killed, and one that hangs, are replaced. -/
 def restartCase : Test Unit := do
   onFile (← (squares 30).save "thirty.pdf") fun d => do
+    d.idle
     d.showsPage 0
     let (pid, n) ← d.worker
     signal "KILL" pid
@@ -263,7 +269,9 @@ def restartCase : Test Unit := do
     check s!"another worker: {n}, then {m}" (n < m)
     check s!"it is said: {← d.status}" ((← d.status).startsWith "the previous document worker stopped: ")
     -- One that stands still is stopped at the deadline, and the page says so; until then the window is
-    -- alive. The next picture comes from a new worker.
+    -- alive. The next picture comes from a new worker. The page must be what this worker is asked for next: from
+    -- a less urgent request it would be taken away much earlier (`hurryCase`).
+    d.idle
     let (pid, _) ← d.worker
     signal "STOP" pid
     d.key .home; d.elapse 100
@@ -274,6 +282,28 @@ def restartCase : Test Unit := do
     d.key (.character '+') { shift := true }; d.calm
     d.showsPage 0
     check "a third worker" (m < (← d.worker).2)
+
+/-- **A page in view does not wait for a worker that hangs on something less urgent**: that one is replaced after
+250 ms (`Worker.ClientApp.Config.preemptMs`), not at the deadline, and the page is drawn. -/
+def hurryCase : Test Unit := do
+  onFile (← (squares 30).save "thirty.pdf") fun d => do
+    d.idle
+    let (pid, n) ← d.worker
+    signal "STOP" pid
+    -- The next page is there already; the one after it is asked for in advance.
+    d.menu 2 "Page Scrolling"
+    d.menu 3 "Next page"
+    d.elapse 40
+    let s ← d.state
+    check "a page out of view is asked for, none in view" (!s.work.pending.isEmpty && s.work.pending.all (0 < ·.prio))
+    same "no other worker yet" (← d.worker).2 n
+    let start ← IO.monoMsNow
+    d.key .end; d.calm
+    let ms := (← IO.monoMsNow) - start
+    d.showsPage 29
+    check s!"long before the deadline: {ms} ms" (ms < 10000)
+    check "nothing is missing" (← d.state).canvas.failed.isEmpty
+    check "by another worker" (n < (← d.worker).2)
 
 /-- Late answers, answers for what nobody wants any more, a window that never waits. -/
 def asyncCase : Test Unit := do
@@ -362,6 +392,8 @@ def openCases : List Case := (List.range 4).map (fun i =>
   { name := "gui.work.none", needs := .worker, shell := true, what := "no worker, or one that cannot confine itself", run := noWorkerCase },
   { name := "gui.work.restart", needs := .worker, shell := true, what := "a killed and a hung worker are replaced, 20 s"
     run := restartCase },
+  { name := "gui.work.hurry", needs := .worker, shell := true, what := "a page does not wait for a worker that hangs on less"
+    run := hurryCase },
   { name := "gui.work.starts", needs := .worker, shell := true, what := "a worker that dies at once is replaced twice", run := startsCase },
   { name := "gui.session.m9", needs := .papers, what := "a paper: layouts, zoom, outline, back", run := paperCase }]
 
