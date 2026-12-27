@@ -677,7 +677,9 @@ jobs:
       - name: Fetch and verify the pinned corpus subset
         if: ${{ !cancelled() }}
         timeout-minutes: 10
-        run: python -I SRC/TOOLS/corpus/pinned.py --fetch
+        # As in `windows-asserts`: a server that refuses one file does not end the job. The windows below need
+        # arxiv-1706.03762.pdf, and fail without it.
+        run: python -I SRC/TOOLS/corpus/pinned.py --fetch || echo "::warning::the pinned corpus is not complete here"
 
       # The runner's desktop is a real one. The program's own watchdog ends it after 180 s.
       - name: "Real window: the program plays its own input"

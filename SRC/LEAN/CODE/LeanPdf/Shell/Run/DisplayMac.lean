@@ -179,9 +179,10 @@ def workerIn (dir : System.FilePath) : System.FilePath :=
     else dir / Worker.workerFileName
   | _, _ => dir / Worker.workerFileName
 
+-- Not on Windows, where this module is only compiled and `/` joins paths with another sign.
 #guard
   let name := Worker.workerFileName
-  workerIn "/A/LeanPdfGtk.app/Contents/MacOS" == ("/A/LeanPdfGtk.app/Contents/Helpers" / name : System.FilePath) &&
+  System.Platform.isWindows || workerIn "/A/LeanPdfGtk.app/Contents/MacOS" == ("/A/LeanPdfGtk.app/Contents/Helpers" / name : System.FilePath) &&
     workerIn "/A/MacOS" == ("/A/MacOS" / name : System.FilePath) && workerIn "/A/bin" == ("/A/bin" / name : System.FilePath)
 
 /-- **The macOS backend**: `base` with the window's calls, the place of the worker, and what `Run/Display.lean`
