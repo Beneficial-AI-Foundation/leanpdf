@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Run
+import LeanPdf.Shell.Run.Opener
 import Std.Internal.UV.System
 import Std.Sync.Mutex
 
@@ -34,6 +35,8 @@ fields of `Run.Backend` for the lean-gtk viewer on Linux. The C under it is lean
   `.Xauthority` in the home folder, as in Xlib. Only a `MIT-MAGIC-COOKIE-1` entry for the local display
   is taken. Where there is no such file or no such entry the viewer connects without a cookie, also as
   in Xlib: a server that wants one then refuses the connection and says so.
+* **Links** (task 30.14b). `openUri` is
+  `Run/Opener.lean`: what the Tk viewer has from Tcl and its shim.
 -/
 
 namespace LeanPdf.Shell.Run.Display
@@ -342,11 +345,13 @@ def State.attach (s : State) (d : DisplayId) (m : ShmId) (packet : ByteArray) : 
       throw (refused s!"a packet of {packet.size} bytes, not between 1 and {maxPacket}")
     s.withFd d fun fd => sendSegment b.segment fd packet
 
-/-- **The X11 backend** of one run: `base` with the display fields filled in, and empty tables. -/
+/-- **The X11 backend** of one run: `base` with the display fields and the opener
+of web addresses filled in, and empty tables. -/
 def backend (base : Backend := .default) : IO Backend := do
   let s : State := { connections := ← IO.mkRef {}, blocks := ← IO.mkRef {} }
   return { base with
     startupAuthority := authority
+    openUri := Opener.openWith Opener.systemOpener
     displayConnect := s.connect, displayRead := s.read, displayWrite := s.write
     displayWait := s.wait, displayClose := s.close, displayReserve := s.reserve
     displayFill := s.fill, displayAttach := s.attach }
