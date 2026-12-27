@@ -114,7 +114,7 @@ jobs:
 
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
           prefix="$HOME/.elan/toolchains/$(sed 's|/|--|; s|:|---|' lean-toolchain)"
@@ -331,7 +331,7 @@ jobs:
       # As in the `windows` job (unzip shim, cygpath for PATH and GITHUB_PATH).
       - name: Install elan and the pinned toolchain
         run: |
-          curl -sSfL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
           shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
           mkdir -p "$shim"
           printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1"\n' > "$shim/unzip"
