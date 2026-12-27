@@ -288,6 +288,25 @@ def closeCase : Test Unit := do
     d.menu 0 "Quit"
     same "File > Quit" (← d.ended.get) (some 0)
 
+/-- **Quit while a file is read that never ends**: a pipe that nobody writes to. -/
+def hangCase : Test Unit := do
+  let pipe := (← IO.FS.realPath (← read).dir) / "pipe.pdf"
+  let sh (script : String) : Test Unit := do
+    let r ← IO.Process.output { cmd := "/bin/sh", args := #["-c", script, "sh", pipe.toString] }
+    unless r.exitCode == 0 do fault s!"{script}: {r.stderr}"
+  sh "[ -p \"$1\" ] || mkfifo \"$1\""
+  for (what, leave) in [("Ctrl+Q", fun (d : Drive) => d.ctrl 'q'), ("the window's button", (·.native (.window .closeRequested)))] do
+    onFile (← (squares 2).save "two.pdf") fun d => do
+      d.ctrl 'o'; d.calm
+      d.write "pipe.pdf"; d.key .enter; d.elapse 100
+      same "it is read" (← d.status) s!"reading {pipe}..."
+      d.ctrl 'w'; d.elapse 100
+      same s!"{what}: closing waits for the file" (← d.state).pages.size 2
+      leave d
+      same s!"{what} does not" (← d.ended.get) (some 0)
+    -- The read ends now, so that this program can end.
+    sh "echo x > \"$1\""
+
 /-- Full screen asked for by the document. -/
 def fullScreenCase : Test Unit := do
   let f := { facts 4 with openSettings := {
@@ -473,6 +492,7 @@ def windowCases : List Case := [
   { name := "gui.input.dismiss", what := "what Escape and a click elsewhere close", run := dismissCase },
   { name := "gui.window.title", what := "title and status line", run := titleCase },
   { name := "gui.window.close", what := "close, quit, the window's own button", run := closeCase },
+  { name := "gui.window.close/hangs", needs := .pipe, what := "Quit while a file is read that never ends", run := hangCase },
   { name := "gui.window.fullscreen", what := "full screen asked for by the document; Escape", run := fullScreenCase },
   { name := "gui.warn.fonts", what := "the warning about fonts stays while its page is shown", run := fontsCase },
   { name := "gui.warn.flags", what := "repaired and encrypted in title and status line", run := flagsCase },

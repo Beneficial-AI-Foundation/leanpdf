@@ -254,7 +254,7 @@ theorem grows_files {s : State} {v} (h : Files.dialog s = some v) : Grows v := b
 theorem grows_link {s : State} {v} (h : Overlay.dialog s = some v) : Grows v := by
   unfold Overlay.dialog at h
   obtain ⟨u, -, h⟩ := Option.map_eq_some_iff.1 h
-  exact h ▸ grows_area _ _
+  exact h ▸ grows_emit _
 
 /-- What the panels of the bars show is in the window. -/
 theorem shows_window (s : State) (hb : s.opts.bars = true) {v} (hv : Chrome.dialog s = some v) (g : Grows v)

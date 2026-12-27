@@ -75,7 +75,8 @@ def notice (n : Notice) (s : State) : Step Part :=
   match n with
   | .opened _ | .closed =>
     .same { findOpen := o.findOpen && !s.pages.isEmpty, findText := o.findText, searches := o.searches
-            following := o.following, handing := o.handing, looking := o.looking, texts := Array.replicate s.pages.size none
+            following := o.following, handing := o.handing, looking := o.looking, askedTurns := o.askedTurns
+            texts := Array.replicate s.pages.size none
             glyphs := Array.replicate s.pages.size (.pure #[])
             links := Array.replicate s.pages.size none }
   | .layers => settle s <| resume s { o with
@@ -130,15 +131,19 @@ def key (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : State)
       if s.pages.isEmpty then none else some (settle s (seekNext s o (!k.modifiers.shift)))
     | _ => none
 
+/-- The button is released: a selection ends, or it was a click. -/
+def released (s : State) (o : Part) (p : Pointer) : Option (Step Part) :=
+  if p.action == .up 1 && o.press.any (·.held) then some (settle s (andThen (release s o p) (clicked s))) else none
+
 /-- The pointer, when the marks do not take it. -/
 def pointer (p : Pointer) (act : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) :=
   let o := s.overlay
   match o.answered, p.action with
   | some address, .up _ => some (finished o address act)
+  -- A click beside the buttons of the question takes the focus from them.
+  | none, .up _ => if o.asked.isSome then some { part := o, cmds := o.linkFocus } else released s o p
   | _, .down 1 => if s.canvas.held == some .pages then some (settle s (press s o p)) else none
   | _, .move => if o.press.isSome then some (settle s (move s o p)) else none
-  | _, .up 1 => if o.press.any (·.held) then
-      some (settle s (andThen (release s o p) (clicked s))) else none
   | _, _ => none
 
 /-- The transients that are open. -/

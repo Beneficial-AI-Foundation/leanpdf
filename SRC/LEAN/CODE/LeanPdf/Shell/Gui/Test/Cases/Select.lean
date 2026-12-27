@@ -411,6 +411,32 @@ def addressCase : Test Unit := do
     d.press "Cancel"; gone "Cancel"
     click 0; d.key .enter; gone "Return, for Cancel is the default"
     click 0; d.key .escape; gone "Escape"
+    click 0; d.key .space; gone "Space, too"
+    -- Tab stays in the question, and lean-gtk presses the button that has the ring.
+    click 0
+    let ring : Test String := do let o := (← d.state).overlay; return (o.asked.map o.askedButton).getD "nothing"
+    let bars := (← d.state).chrome.ring
+    for want in ["link open", "link copy", "link cancel", "link open"] do
+      d.key .tab; same "Tab" (← ring) want
+    for want in ["link cancel", "link copy"] do
+      d.key .tab { shift := true }; same "Shift+Tab" (← ring) want
+    check "no control behind the question has the keyboard" ((← d.state).chrome.ring == bars && bars.isNone)
+    for k in [LeanGtk.LogicalKey.enter, .space] do
+      if (← asked).isNone then click 0; d.key .tab { shift := true }
+      d.copied.set #[]
+      d.key k
+      same "the ring's button copies" ((← d.copied.get).toList, (← asked)) ([web], none)
+      d.tells s!"copied the link address to the clipboard (not opened): {web}"
+    d.instead.set fun
+      | .link (.openUri u) => some (.link (if u == web then u else "another address") (.ok ()))
+      | _ => none
+    for k in [LeanGtk.LogicalKey.enter, .space] do
+      click 0; d.key .tab
+      -- A click beside the buttons does not take the keyboard from them.
+      d.click 20 200; d.key k; d.elapse 100
+      d.tells s!"opened in the browser: {web}"
+      same "the question is gone" (← asked) none
+    d.instead.set fun _ => none
     -- While it is open nothing else happens.
     click 0
     let (x, y) ← d.middle

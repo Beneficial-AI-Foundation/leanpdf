@@ -17,9 +17,34 @@ namespace LeanPdf.Shell.Gui.Overlay
 
 open LeanPdf LeanPdf.Core LeanPdf.Shell.App
 
-/-- Asks about an address. -/
+/-- The buttons of the question from left to right: key, title, width, what they mean. -/
+def linkButtons (u : String) : List (String × String × Int × Msg) :=
+  (if Links.openable u then [("link open", "Open in Browser", 128, .linkAnswer true)] else []) ++
+    [("link copy", "Copy Address", 116, .linkCopy), ("link cancel", "Cancel", 70, .linkAnswer false)]
+
+/-- The key of the button with the keyboard: Cancel, and from there `Part.askedFocus` steps of Tab. -/
+def Part.askedButton (o : Part) (u : String) : String :=
+  let buttons := linkButtons u
+  ((buttons[(buttons.length - 1 + o.askedFocus) % buttons.length]?).map (·.1)).getD "link cancel"
+
+/-- The first name in the key of the question's node. -/
+def linkKey : String := "link question"
+
+/-- The identity of a button of the question in the window; a check in `GuiTests/GuiOverlay.lean` finds it there. -/
+def Part.linkButtonId (o : Part) (key : String) : LeanGtk.NodeId :=
+  let path := LeanGtk.IdPath.root.child 0 |>.child 0 (some (LeanGtk.Storable.encode linkKey))
+    |>.child 0 |>.child 0 (some (LeanGtk.Storable.encode (key, o.askedTurns)))
+  { path, kind := .custom Look.controlNode }
+
+/-- **lean-gtk's own focus goes to the button with the ring**, so that Return and Space press it as a click does: the
+yes to an address is always the message of its button (`privileged_after_gesture`), never made here from a key. -/
+def Part.linkFocus (o : Part) : List Cmd := (o.asked.map fun u => .focus (o.linkButtonId (o.askedButton u))).toList
+
+/-- Asks about an address. The keyboard is on Cancel. -/
 def ask (o : Part) (address : String) : Step Part :=
-  .same { o with asked := some (plain 0x21 address), askedTop := 0, press := none, click := none }
+  let o := { o with
+    asked := some (plain 0x21 address), askedTop := 0, askedFocus := 0, askedTurns := o.askedTurns + 1, press := none, click := none }
+  { part := o, cmds := o.linkFocus }
 
 /-- **The click in place that waited for the links of its page**, if they are there: it goes to the
 topmost link under it. -/
@@ -72,6 +97,7 @@ def scrolled (o : Part) (lines : Int) : Part :=
 
 /-- **The question about an address**, over the whole window. -/
 def question (s : State) (u : String) : LeanGtk.View Gui.Msg :=
+  let s := { s with chrome.ring := some (s.overlay.askedButton u) }
   let web := Links.openable u
   let words := questionText web
   let lines := addressLines u
@@ -81,7 +107,7 @@ def question (s : State) (u : String) : LeanGtk.View Gui.Msg :=
     s!"The address has {u.length} characters and does not fit here: scroll down to read all of it."] else words
   let top : Int := 52 + 18 * words.length
   let field : Int := 20 * shown + 10
-  Chrome.card s 640 (top + field + 58) fun b => LeanGtk.Group do
+  (Chrome.card s 640 (top + field + 58) fun b => LeanGtk.Group do
     let (width, height) := Chrome.inner s
     let whole : Chrome.Box := ⟨0, 0, width, height⟩
     let list : Chrome.Box := ⟨b.x + 20, b.y + top, b.w - 40, field⟩
@@ -89,7 +115,8 @@ def question (s : State) (u : String) : LeanGtk.View Gui.Msg :=
     for (t, i) in words.zipIdx do
       Look.label s whole ⟨b.x + 20, b.y + 44 + 18 * i, b.w - 40, 18⟩ t Look.text
     Look.place whole list <| .emit {
-      kind := .custom "Address", key := some (LeanGtk.Storable.encode s.canvas.clicks)
+      -- Not the key of the card's shade: with two equal keys lean-gtk drops those of all siblings, and the buttons' too.
+      kind := .custom "Address", key := some (LeanGtk.Storable.encode ("address", s.canvas.clicks))
       props := {
         minimum := ⟨Look.len list.w, Look.len list.h⟩
         accessibilityLabel := some u, accessibilityRole := some .staticText
@@ -106,11 +133,10 @@ def question (s : State) (u : String) : LeanGtk.View Gui.Msg :=
         | _ => none } }
     for (t, i) in ((lines.drop s.overlay.askedTop).take shown).zipIdx do
       Look.label s whole ⟨list.x + 8, list.y + 5 + 20 * i, list.w - 18, 20⟩ t Look.text .leading .mono
-    let button (right w : Int) (key title : String) (m : Msg) : LeanGtk.View Gui.Msg :=
-      Look.textButton s whole ⟨b.x + b.w - right, b.y + b.h - 42, w, 28⟩ key title (some (.overlay m))
-    button 90 70 "link cancel" "Cancel" (.linkAnswer false)
-    button 214 116 "link copy" "Copy Address" .linkCopy
-    if web then button 350 128 "link open" "Open in Browser" (.linkAnswer true)
+    let mut right := b.x + b.w - 20
+    for (key, title, w, m) in (linkButtons u).reverse do
+      Look.textButton s whole ⟨right - w, b.y + b.h - 42, w, 28⟩ key title (some (.overlay m)) s.overlay.askedTurns
+      right := right - w - 8).id linkKey
 
 /-- The timer that looks for what became of an address. -/
 def linkWatch : Cmd := .after (pollMs * 1000000) (.overlay .linkTick)
@@ -134,11 +160,24 @@ def copyAddress (o : Part) (u : String) (act : LeanGtk.UserActivation) : Step Pa
       s!"copied the link address to the clipboard (not opened): {statusUri u}" with
     cmds := [.clipboardWrite act u] }
 
-/-- The keys while the question is open. As in the Tk viewer, Return cancels. -/
+/-- The keys while the question is open: Tab and Shift+Tab go round its buttons, Escape cancels, the others scroll the
+address. **Return and Space press the button with the ring, and lean-gtk does it** (`Part.linkFocus`): then the question
+is gone before the key comes here. If it still comes, that button had lost the focus: Cancel and Copy do what they say,
+and Open in Browser only gets the focus again. -/
 def questionKey (o : Part) (u : String) (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) : Step Part :=
   let primary := k.modifiers.control || k.modifiers.meta
   match k.logical, act with
-  | .enter, _ | .escape, _ => { answered o false with part := { o with asked := none } }
+  | .escape, _ => { answered o false with part := { o with asked := none } }
+  | .enter, _ | .space, _ =>
+    if k.repeat then .same o
+    else match o.askedButton u, act with
+      | "link cancel", _ => { answered o false with part := { o with asked := none } }
+      | "link copy", some act => copyAddress o u act
+      | _, _ => { part := o, cmds := o.linkFocus }
+  | .tab, _ =>
+    let n := (linkButtons u).length
+    let o := { o with askedFocus := (o.askedFocus + if k.modifiers.shift then n - 1 else 1) % n, askedTurns := o.askedTurns + 1 }
+    { part := o, cmds := o.linkFocus }
   | .down, _ => .same (scrolled o 1)
   | .up, _ => .same (scrolled o (-1))
   | .pageDown, _ => .same (scrolled o addressFits)

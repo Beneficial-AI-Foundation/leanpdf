@@ -22,7 +22,8 @@ send messages to others (`Step.send`), and these are handled before anything els
   files or the chooser is open (`Files.Part.modal`), to nobody: their buttons have taps of their own.
 * News go to all areas, each of which may change its own part.
 * An answer of the worker goes to the area that wants it (`answer`).
-* While a save runs, what would change the document is refused (`Msg.whileBusy`).
+* While a save runs, what would change the document is refused (`Msg.whileBusy`); so it is while a file is read,
+  except to quit (`Files.Part.leaves`).
 * Another scale of the window (`Msg.scaled`) goes to the canvas first, which keeps the page in view, then to all
   areas as news: none of them keeps a picture that was made for the old one.
 * At the end the canvas learns its size, if the others leave it another one (`State.room`), and the chrome
@@ -115,7 +116,8 @@ def dismiss (t : Toolbar.Transient) : Msg :=
 def held (m : Msg) (s : State) : Option (List Msg) :=
   match s.files.busy, m.whileBusy with
   | none, _ | some _, .handle => none
-  | some what, .refuse => some [.chrome (.status (busyText what))]
+  | some what, .refuse =>
+    if s.files.leaves && m matches .command .quit _ then none else some [.chrome (.status (busyText what))]
   | some _, .ignore => some []
 
 /-- What the answer to an effect becomes. -/

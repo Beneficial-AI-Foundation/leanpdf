@@ -317,6 +317,10 @@ def Stage.host : Stage → Bool
 /-- **Something of the host is awaited**: a job's operation, or the list of a folder. -/
 def Part.waits (f : Part) : Bool := f.job.any (·.stage.host) || f.chooser.any (·.reading)
 
+/-- **The document may go although `busy` says what the window waits for**: a file is only read, and that may never end (a
+pipe, a folder of another computer). Nothing is written, and unsaved marks are asked about as always. -/
+def Part.leaves (f : Part) : Bool := f.job.any (·.stage == .reading)
+
 /-- The text of a wish, for the question and the messages, in the words of the Tk viewer. -/
 def Then.text : Then → String
   | .close => "closing"

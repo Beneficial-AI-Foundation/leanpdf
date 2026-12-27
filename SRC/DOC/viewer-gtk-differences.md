@@ -43,7 +43,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Open from the file manager | Linux: desktop file; Windows: Open With starts the program with the path | Finder, Dock icon, `open -a`, also while running | Linux and Windows planned; macOS: not built, the program says so and nothing is read (§1.17) | 30.22, 30.34, G4e | `gui.os.open-document` |
 | Recent documents | no | system list (Dock menu) | will lack | **gap 7** | — |
 | Close the document, `Cmd.close` | Ctrl+W; the window stays, empty | ⌘W closes the window | built on Linux: asks about unsaved marks; on macOS as in Tk, since the window is the only one | 30.14a | `gui.window.close` |
-| Quit, `Cmd.quit` | Ctrl+Q, close button | ⌘Q, Dock, application menu | built on Linux: asks about unsaved marks; built for macOS (30.16b): in the application menu, with the same question | 30.14a, 30.35, G4g | `gui.window.close` |
+| Quit, `Cmd.quit` | Ctrl+Q, close button | ⌘Q, Dock, application menu | built on Linux: asks about unsaved marks; also while a file is read that never ends (a pipe, a network folder), where the Tk window stands still; built for macOS (30.16b): in the application menu, with the same question | 30.14a, 30.35, 30.42, G4g | `gui.window.close` |
 | Repaired and encrypted (empty password) files open | yes | yes | planned | 30.14 | `gui.warn.flags` |
 | Opening never stalls the window; 20 s limit; a newer open replaces an older one | yes; the window is empty meanwhile | yes; the old document stays meanwhile | as Tk. The file of the command line: built on Linux; Close ends an open under way. A second file: built on Linux | 30.14b | `gui.open.stall` |
 | Without the worker program nothing opens, with a message | yes | yes | planned | 30.14 | `gui.work.none` |
@@ -118,7 +118,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
 | Click on an internal link jumps | yes | yes | yes | 30.12 | `gui.nav.jump` |
-| External link: exact address shown; Open in Browser, Copy Address, Cancel (default) | Tk dialog | system sheet | yes, differently: a panel in our window. Linux: Open in Browser runs `xdg-open` as the Tk viewer does, once for each yes. Tab leaves the panel for the bars behind it, so Open in Browser needs the pointer | 30.12, 30.14b, G1b | `gui.link.confirm` |
+| External link: exact address shown; Open in Browser, Copy Address, Cancel (default) | Tk dialog | system sheet | yes, differently: a panel in our window. Linux: Open in Browser runs `xdg-open` as the Tk viewer does, once for each yes. The keyboard is on Cancel; Tab and Shift+Tab go round the buttons, Return and Space press the one with the ring. In Tk Return is Cancel wherever the keyboard is | 30.12, 30.14b, 30.42, G1b | `gui.link.confirm` |
 | An address that macOS would rewrite is not opened | not applicable | yes | planned, differently: opened through `/usr/bin/open`; whether that rewrites it was not checked | 30.16 | `gui.link.confirm` |
 | Target of a link in the status line under the pointer | yes | no; the cursor only | not yet: moves without a button do not arrive. A small view over each link would hear them, but would take the presses from the canvas | N2 | `gui.nav.jump` |
 | Go to page, `Cmd.gotoPage` | Ctrl+G; a bar | ⌥⌘G; the page field | built on Linux | 30.13, N5 | `gui.nav.jump` |
@@ -448,7 +448,7 @@ is written when its row or gap is closed.
 | `10.10 tint` | colours of selection and hits over ink and paper | `gui.look.fills` | H |
 | `10.8 tools` | one active tool; pointer shapes | `gui.tool.cursors` | H, D |
 | `12.5 honest` | hidden text, identity line, retention notice | `gui.warn.honest` | H |
-| `12.2c worker` | pages from the worker; killed and hung workers replaced | `gui.work.restart` | W |
+| `12.2c worker` | pages from the worker; killed and hung workers replaced | `gui.work.restart`, `gui.work.hurry` | W |
 | `29.9 opening` | stalled opens end at the deadline, window alive | `gui.open.stall` | W; heartbeat D |
 | `29.9 no worker` | without a worker nothing opens | `gui.work.none` | W |
 | `29.10 saving` | stalled saves and previews; nothing lost | `gui.save.stall` | W; heartbeat D |

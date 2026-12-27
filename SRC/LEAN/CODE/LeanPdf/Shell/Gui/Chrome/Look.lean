@@ -174,17 +174,18 @@ def birth (s : State) : Nat := s.canvas.clicks + s.chrome.tabs + s.files.turns
 def controlNode : String := "Control"
 
 /-- **A control**: a tap sends `tap`; `none`: it cannot be used now. `key` names it in the whole window.
-`draw` gets its look, its rectangle in device pixels and the device pixels of one logical pixel. -/
+`draw` gets its look, its rectangle in device pixels and the device pixels of one logical pixel. `born`: only for a
+control that lean-gtk's own focus is to press (`Overlay.question`), whose identity must be known in advance. -/
 def control (s : State) (b at' : Box) (key name : String) (tap : Option Gui.Msg)
     (draw : Face → Rect → Rat → List DisplayList) (tip : String := "")
-    (role : A11y.Role := .button) (checked : Option Bool := none) : LeanGtk.View Gui.Msg :=
+    (role : A11y.Role := .button) (checked : Option Bool := none) (born : Nat := birth s) : LeanGtk.View Gui.Msg :=
   let c := s.chrome
   let here := c.hover.any (·.key == key)
   let face : Face := if tap.isNone then .off else if here && c.held then .press else if here then .hover else .rest
-  let spot : Spot := { key, clicks := birth s, tip, at' }
+  let spot : Spot := { key, clicks := born, tip, at' }
   place b at' <| .emit {
     kind := .custom controlNode
-    key := some (Storable.encode (key, birth s))
+    key := some (Storable.encode (key, born))
     props := {
       minimum := ⟨len at'.w, len at'.h⟩, disabled := tap.isNone && tip.isEmpty, label := key
       accessibilityLabel := some name, accessibilityRole := some role, checked
@@ -204,9 +205,9 @@ def iconButton (s : State) (b at' : Box) (key iconName tip : String) (tap : Opti
   iconAt s b at' iconName (if tap.isSome then ink else inkOff)
 
 /-- A button with a frame and a text in it. -/
-def textButton (s : State) (b at' : Box) (key title : String) (tap : Option Gui.Msg) :
+def textButton (s : State) (b at' : Box) (key title : String) (tap : Option Gui.Msg) (born : Nat := birth s) :
     LeanGtk.View Gui.Msg := Group do
-  control s b at' key title tap fun face r k =>
+  control s b at' key title tap (born := born) fun face r k =>
     [.roundedRect r (.ofRat (4 * k)) (.solid ((face.fill false).getD paper)),
      .border r (.ofRat (4 * k)) (.ofRat k) (.solid edge)]
   label s b at' title (if tap.isSome then ink else inkOff) .center

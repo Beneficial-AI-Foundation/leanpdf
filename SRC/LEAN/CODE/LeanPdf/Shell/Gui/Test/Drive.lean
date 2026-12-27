@@ -538,6 +538,8 @@ inductive Needs where
   | worker
   /-- The worker and the pinned papers. -/
   | papers
+  /-- The worker, and a file that is a pipe, which Windows does not have. -/
+  | pipe
   deriving DecidableEq, Repr
 
 /-- **A case**, named as in `SRC/DOC/viewer-gtk-differences.md`. A case with a part has it after a slash. -/

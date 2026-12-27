@@ -69,6 +69,7 @@ inductive Outcome where
 def Case.perform (c : Case) (fonts : LeanGtk.LayoutFonts .default) (out : System.FilePath)
     (corpus : Option System.FilePath) (keep : Bool) : IO Outcome := do
   if c.needs == .papers && corpus.isNone then return .skipped "no folder with the pinned papers"
+  if c.needs == .pipe && System.Platform.isWindows then return .skipped "Windows has no file that is a pipe"
   let dir := out / c.name.replace "/" "-"
   IO.FS.createDirAll dir
   let faults ← IO.mkRef #[]
@@ -141,7 +142,7 @@ def main (args : List String) : IO UInt32 := do
   let chosen := if names.isEmpty then cases else cases.filter fun c => names.any c.named
   if args.contains "--list" then
     for c in chosen do
-      IO.println s!"{c.name}\t{match c.needs with | .nothing => "H" | .worker => "W" | .papers => "W, papers"}\t{c.what}"
+      IO.println s!"{c.name}\t{match c.needs with | .nothing => "H" | .worker => "W" | .papers => "W, papers" | .pipe => "W, pipe"}\t{c.what}"
     return 0
   if let some n := (option args "jobs").bind (·.toNat?) then
     if 1 < n then return ← finish (← performParts (min n 16) args)
