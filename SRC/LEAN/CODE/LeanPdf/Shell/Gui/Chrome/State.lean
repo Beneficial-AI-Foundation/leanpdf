@@ -1,5 +1,6 @@
 import LeanPdf.Shell.Gui.Base
 import LeanPdf.Core.Doc.OpenSettings
+import LeanGtk.App.Activation
 
 /-!
 # Window, menus, tool bar: their part of the state and their messages (tasks 30.10b, 30.13)
@@ -22,6 +23,61 @@ inductive Field where
   | revert
   deriving DecidableEq, Repr
 
+/-- A rectangle of the window's content, logical pixels. The content starts below the strip that lean-gtk
+draws in full screen. -/
+structure Box where
+  /-- Left edge. -/
+  x : Int
+  /-- Top edge. -/
+  y : Int
+  /-- Width. -/
+  w : Int
+  /-- Height. -/
+  h : Int
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Whether a point lies in the box. -/
+def Box.has (b : Box) (x y : Int) : Bool := b.x ≤ x && x < b.x + b.w && b.y ≤ y && y < b.y + b.h
+
+/-- A control under the pointer (`Look.control`). -/
+structure Spot where
+  /-- Its name in the window. -/
+  key : String
+  /-- `Canvas.Part.clicks` when it was drawn: with every click a control becomes another node of the
+  toolkit, whose "pointer has left" must not end the visit of the new one. -/
+  clicks : Nat
+  /-- Its tooltip; empty: none. -/
+  tip : String
+  /-- Where it is. -/
+  at' : Box
+  deriving DecidableEq, Repr
+
+/-- A menu that is open. Only one is open at a time. -/
+inductive Popup where
+  /-- Menu `index` of `Menu.menubar`. -/
+  | menu (index : Nat)
+  /-- The `»` menu of the tool bar. -/
+  | more
+  /-- The choices of the zoom box. -/
+  | zoom
+  /-- The choices of the view-mode box. -/
+  | view
+  /-- The context menu of the pages, at `Part.menuAt`. -/
+  | context
+  /-- The context menu of an attachment, at `Part.menuAt`. -/
+  | attachment (row : Nat)
+  deriving DecidableEq, Repr
+
+/-- A text field of the bars. -/
+inductive Typing where
+  /-- The page field of the tool bar. -/
+  | page
+  /-- The field of the go-to bar. -/
+  | goto
+  /-- The field of the find bar. -/
+  | find
+  deriving DecidableEq, Repr
+
 /-- The messages of the chrome. -/
 inductive Msg where
   /-- Show this in the status line. -/
@@ -42,6 +98,24 @@ inductive Msg where
   | escapeWindow
   /-- Close a transient of this area. -/
   | dismiss (t : Toolbar.Transient)
+  /-- A button of the pointer went down or up anywhere in the window. Sent by the dispatcher. -/
+  | press (p : Pointer) (act : Option LeanGtk.UserActivation)
+  /-- Open this menu, or close it if it is open. -/
+  | popup (p : Popup)
+  /-- A row of the open menu was chosen. -/
+  | choose (row : Nat)
+  /-- The pointer came to a control, or left it. -/
+  | hover (spot : Spot) (inside : Bool)
+  /-- The pointer has rested on a control: visit number `visit` (`Part.visits`). -/
+  | tip (visit : Nat)
+  /-- The list of files was scrolled by this many rows. -/
+  | filesScroll (rows : Int)
+  /-- Close the list of files. -/
+  | dismissPanel
+  /-- Give the keyboard to a field of the bars. The find bar's owner sends it when it opens the bar. -/
+  | typeIn (field : Typing)
+  /-- Another page or document is shown than before the last message. Sent by the dispatcher. -/
+  | turned
 
 /-- What the document asked to hide. -/
 structure Hidden where
@@ -55,14 +129,39 @@ structure Hidden where
 
 /-- **The chrome's part of the state.** -/
 structure Part where
-  /-- The last message; empty: none. Until the status line exists (30.13) the title shows it. -/
+  /-- The last message; empty: none. The status line shows it while the view stays as it was. -/
   status : String := ""
+  /-- How the view was when `status` was set: page, zoom, rotation, view mode (`Chrome.stand`). -/
+  statusFor : String := ""
   /-- What the page field holds while the user types; `none`: it shows the current page. -/
   field : Option String := none
+  /-- The field that has the keyboard: keys are text for it, not commands. lean-gtk does not say which node
+  has the focus (need N5), so this follows the presses. -/
+  typing : Option Typing := none
+  /-- Counts the ends of typing in a field. It is part of the fields' keys: lean-gtk has no way to take the
+  focus from a node, but a node with another key does not have it (need N5). -/
+  fields : Nat := 0
   /-- The text of the open go-to bar. -/
   gotoText : Option String := none
   /-- Where the context menu is open. -/
   menuAt : Option LeanGtk.Point := none
+  /-- The open menu. -/
+  popup : Option Popup := none
+  /-- The row of the open menu that the keys have reached. -/
+  row : Option Nat := none
+  /-- The control under the pointer. -/
+  hover : Option Spot := none
+  /-- The pointer is held down on it. -/
+  held : Bool := false
+  /-- Counts the visits of the pointer to controls. -/
+  visits : Nat := 0
+  /-- The tooltip of `hover` is shown. -/
+  tip : Bool := false
+  /-- The activation of the last press: lean-gtk gives none with a tap (need N10), and Copy in a menu
+  needs one. -/
+  act : Option LeanGtk.UserActivation := none
+  /-- The first row of the list of files that is shown. -/
+  filesTop : Nat := 0
   /-- The files touched, while their panel is open. -/
   files : Option (List Effect.FileEntry) := none
   /-- The About window is open. -/

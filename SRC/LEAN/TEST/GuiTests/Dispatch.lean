@@ -32,8 +32,8 @@ def facts (n : Nat) : Worker.Protocol.DocFacts :=
 /-- The document that the program waits for at the start. -/
 def first : Files.Opening := { grant := ⟨"/tmp/a.pdf", .cli⟩, bytes := .empty }
 
-/-- The state when the window opens. -/
-def start : State := State.initial {} first
+/-- The state when the window opens, without its bars: the canvas has the whole window. -/
+def start : State := State.initial { bars := false } first
 
 /-- An answer of the worker. -/
 def said (r : Worker.Protocol.Response) : Answer := .response r 0

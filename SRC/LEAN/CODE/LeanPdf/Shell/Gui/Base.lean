@@ -69,6 +69,9 @@ structure Options where
   mode : View.ScrollMode × View.SpreadMode := (.vertical, .none)
   /-- Whose keys and button order hold. -/
   platform : Menu.Platform := .other
+  /-- The window has its bars, menus and panels. Without them the canvas is its only content, for tests
+  and measurements of the canvas alone. -/
+  bars : Bool := true
 
 /-- The timer's interval, as in the Tk viewer (`Viewer.pollMs`). -/
 def pollMs : Nat := 15

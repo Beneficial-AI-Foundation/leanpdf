@@ -14,14 +14,17 @@ namespace LeanPdf.Shell.Gui.Side
 
 /-- What a message asks for, in words. -/
 def Msg.what : Msg → String
-  | .toggle | .panel _ | .width _ => "the side bar"
+  | .toggle | .panel _ | .width _ | .restore _ | .turned => "the side bar"
   | .outline _ | .outlineRow _ => "the outline"
   | .layer _ | .layerRow _ => "the layers"
   | .thumbScroll _ | .thumbPress _ | .thumbKey _ | .thumbBlur => "the thumbnails"
   | .attachmentSave _ | .attachmentSize _ | .attachment _ => "the attachments"
 
 /-- A message of the area. -/
-def update (m : Msg) (s : State) : Step Part := .notBuilt s.side m.what "30.13"
+def update (m : Msg) (s : State) : Step Part :=
+  match m with
+  | .turned => .same s.side
+  | m => .notBuilt s.side m.what "30.13"
 
 /-- News: what belongs to the document goes with it. -/
 def notice (n : Notice) (s : State) : Step Part :=

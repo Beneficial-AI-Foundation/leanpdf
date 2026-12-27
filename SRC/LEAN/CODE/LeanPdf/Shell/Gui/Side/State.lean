@@ -27,6 +27,10 @@ inductive ThumbKey where
 inductive Msg where
   /-- Show or hide the side bar. -/
   | toggle
+  /-- The document has left full screen and asks for this. -/
+  | restore (mode : Doc.OpenSettings.PageMode)
+  /-- Another page or document is shown than before the last message. Sent by the dispatcher. -/
+  | turned
   /-- The button of a panel. -/
   | panel (p : Sidebar.Panel)
   /-- The user dragged the divider to this width, device pixels. -/
