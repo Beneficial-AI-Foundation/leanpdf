@@ -68,6 +68,7 @@ def update (m : Msg) (s : State) : Step Part :=
   | .tick => { part := { w with ticking := false }, cmds := [.app (.work .collect)] }
   | .waiting _ => .same w
   | .answers replies => deliver s replies
+  | .stopped why => watch s (.say w s!"the previous document worker stopped: {why}")
 
 /-- News: a request of another generation is not wanted any more. -/
 def notice (n : Notice) (s : State) : Step Part :=

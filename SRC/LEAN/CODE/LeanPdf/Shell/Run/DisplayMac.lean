@@ -1,4 +1,6 @@
 import LeanPdf.Shell.Run
+import LeanPdf.Shell.Run.FileMode
+import LeanPdf.Shell.Run.Opener
 
 /-!
 # The macOS backend of the interpreter (task 30.16a)
@@ -182,10 +184,13 @@ def workerIn (dir : System.FilePath) : System.FilePath :=
   workerIn "/A/LeanPdfGtk.app/Contents/MacOS" == ("/A/LeanPdfGtk.app/Contents/Helpers" / name : System.FilePath) &&
     workerIn "/A/MacOS" == ("/A/MacOS" / name : System.FilePath) && workerIn "/A/bin" == ("/A/bin" / name : System.FilePath)
 
-/-- **The macOS backend**: `base` with the window's calls and the place of the worker. The fields `openUri`,
-`copyMode` and `writable` are left to `base` until task 30.14b has them for the lean-gtk viewer. -/
+/-- **The macOS backend**: `base` with the window's calls, the place of the worker, and what `Run/Display.lean`
+has for files and links (task 30.14b): `Run/FileMode.lean` and `Run/Opener.lean`. -/
 def backend (base : Backend := .default) : Backend :=
-  { base with window, workerExe := return workerIn (← IO.appDir) }
+  { base with
+    window, workerExe := return workerIn (← IO.appDir)
+    openUri := Opener.openWith Opener.systemOpener
+    writable := FileMode.writable, copyMode := FileMode.copyMode }
 
 /-- The bytes of a font linked into the program, as `Display.font`: by its place in lean-gtk's list
 (`FontAsset`), empty beyond its end. -/

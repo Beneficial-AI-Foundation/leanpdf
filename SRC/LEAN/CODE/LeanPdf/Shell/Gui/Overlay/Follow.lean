@@ -9,8 +9,8 @@ What a click does is `Viewer.activate`: a link inside the document jumps, so tha
 address is shown whole, and the user says what happens to it; anything else is only described.
 
 **The address is the author's text.** It reaches this file as printable ASCII (`plain_ascii`), and the
-question shows all of it: its lines together are the address (`addressLines_join`). Handing it to the
-browser waits for the human's decision (task 30.7b); until then the button says so.
+question shows all of it: its lines together are the address (`addressLines_join`). `answered` sends the only
+`LinkFx.openUri`, after the user's yes; that is what the monitor is told as the user's answer (`Exec/Answer.lean`).
 -/
 
 namespace LeanPdf.Shell.Gui.Overlay
@@ -112,6 +112,9 @@ def question (s : State) (u : String) : LeanGtk.View Gui.Msg :=
     button 214 116 "link copy" "Copy Address" .linkCopy
     if web then button 350 128 "link open" "Open in Browser" (.linkAnswer true)
 
+/-- The timer that looks for what became of an address. -/
+def linkWatch : Cmd := .after (pollMs * 1000000) (.overlay .linkTick)
+
 /-- The user's answer. The event it came with is still to come, and does nothing else then
 (`Part.answered`). -/
 def answered (o : Part) (yes : Bool) : Step Part :=
@@ -120,7 +123,9 @@ def answered (o : Part) (yes : Bool) : Step Part :=
   | some u =>
     let o := { o with asked := none, answered := some none }
     if !yes then .say o s!"external link not followed: {statusUri u}"
-    else if Links.openable u then { part := o, cmds := [.app (.link (.openUri u))] }
+    else if Links.openable u then
+      { part := { o with handing := o.handing + 1 }
+        cmds := .app (.link (.openUri u)) :: if o.handing == 0 then [linkWatch] else [] }
     else .say o s!"this address can't be opened from here: {statusUri u}"
 
 /-- Copies the address. -/

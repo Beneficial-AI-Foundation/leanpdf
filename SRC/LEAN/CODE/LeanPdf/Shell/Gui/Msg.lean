@@ -129,9 +129,9 @@ def Msg.whileBusy : Msg → WhileBusy
   | .side (.attachmentSave _) | .side (.attachmentSize _) | .side (.attachment _) => .refuse
   | .side _ => .handle
   | .overlay (.hover _) | .overlay .look | .overlay .rested | .overlay (.linkDone ..) | .overlay .follow | .overlay .search
-  | .overlay (.searchOver _) => .handle
+  | .overlay (.searchOver _) | .overlay .linkTick => .handle
   | .overlay _ | .edit _ => .refuse
-  | .files (.done _) | .files (.chooserDone _) => .handle
+  | .files (.done _) | .files (.chooserDone _) | .files .tick => .handle
   | .files _ => .refuse
   | .pointer p _ => match p.action with
     | .down _ => .refuse

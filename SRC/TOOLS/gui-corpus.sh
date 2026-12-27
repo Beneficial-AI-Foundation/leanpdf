@@ -2,7 +2,7 @@
 # The lean-gtk viewer on the corpus (task 30.15; SRC/DOC/viewer-corpus.md, "The lean-gtk viewer").
 # Run from anywhere; needs a build with the option gtk:
 #
-#   lake -R -Kgtk=true build && lake build viewer-gtk-test worker
+#   lake -R -Kgtk=true build && lake build viewer-gtk-test worker inspect
 #   SRC/TOOLS/gui-corpus.sh [--jobs N] [--json OUT] [--out DIR] [--corpus DIR] [--timeout SEC]
 #                         [--no-session] [--no-corpus] [--no-again] [FILE.pdf ...]
 #
@@ -14,8 +14,8 @@
 #    over 300 ms (--no-again leaves this out).
 # 3. Sessions on three papers: open, an entry of the outline, Back, search a word, select the hit with a double
 #    click, copy it (Ctrl+C from xdotool; another program reads the clipboard), highlight it, a note about it,
-#    undo both, the last page, zoom in, close, quit. Needs xdotool and wish.
-#    What the Tk session does and this viewer has not built yet is listed as "not built", never as passed.
+#    undo both, make both again, save, open the file again with the chooser, the last page, zoom in, close, quit. A
+#    session works on a copy in --out; `inspect` then reads the saved file. Needs xdotool and wish.
 # The thresholds are those of SRC/DOC/viewer-corpus.md. The exit status is 0 if they hold.
 # The logs stay in --out (default .lake/build/gui-corpus). GUI_DISPLAY is the first display number (140).
 set -euo pipefail
@@ -41,8 +41,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 exe=.lake/build/bin/viewer-gtk-test
-[ -x "$exe" ] && [ -x .lake/build/bin/worker ] \
-  || { echo "gui-corpus: $exe or worker is not built (lake -R -Kgtk=true build; lake build viewer-gtk-test worker)" >&2; exit 2; }
+[ -x "$exe" ] && [ -x .lake/build/bin/worker ] && [ -x .lake/build/bin/inspect ] \
+  || { echo "gui-corpus: $exe, worker or inspect is not built (lake -R -Kgtk=true build; lake build viewer-gtk-test worker inspect)" >&2; exit 2; }
 for p in Xvfb $([ "$session" = 0 ] || echo xdotool wish); do
   command -v "$p" >/dev/null || { echo "gui-corpus: $p is missing" >&2; exit 2; }
 done
@@ -124,7 +124,15 @@ if [ "$session" = 1 ]; then
   for s in "arxiv-2201.11903|8 Conclusions|arithmetic" "www.ntsb.gov-AIR2201|Conclusion|airplane" \
       "arxiv-2303.08774|Risks & mitigations|benchmark"; do
     n="${s%%|*}"; sessions+=("$n")
-    if [ -f "$corpus/$n.pdf" ]; then one "$base" "$out/$n.session" "$corpus/$n.pdf" "--session=${s#*|}"
+    if [ -f "$corpus/$n.pdf" ]; then
+      # Never the file of the corpus: the session writes.
+      cp -f "$corpus/$n.pdf" "$out/$n.pdf"; chmod u+w "$out/$n.pdf"
+      one "$base" "$out/$n.session" "$out/$n.pdf" "--session=${s#*|}"
+      # The saved file: what was there, unchanged, and behind it the marks; and it opens without repair.
+      { cmp -s -n "$(stat -c %s "$corpus/$n.pdf")" "$corpus/$n.pdf" "$out/$n.pdf" && echo prefix
+        .lake/build/bin/inspect "$out/$n.pdf" | grep -E '^open: +strict' | tr -s ' '
+        .lake/build/bin/inspect "$out/$n.pdf" objects | grep -c 'NM (leanpdf-mark-'
+      } > "$out/$n.saved" 2>&1 || true
     else : > "$out/$n.session"; echo missing > "$out/$n.session.code"; fi
   done
 fi
@@ -134,7 +142,8 @@ import json, os, statistics, sys
 out, dest, k = sys.argv[1], sys.argv[2], int(sys.argv[3])
 sessions, names = sys.argv[4:4 + k], sys.argv[4 + k:]
 
-STEPS = ("outline back search select copy search-again select-again highlight note undo last zoom close").split()
+STEPS = ("outline back search select copy search-again select-again highlight note undo "
+         "search-more select-more mark note-more save reopen last zoom close").split()
 
 def records(path):
     with open(path, encoding="utf-8", errors="replace") as f:
@@ -206,13 +215,14 @@ for n in sessions:
     # The text of the find bar begins with the word in quotes.
     word = next((s[2].split(', "', 1)[1].split('"')[0] for s in r["steps"] if s[0] == "search" and ', "' in s[2]), None)
     copied = copied and word is not None and word.lower() in r["copied"].lower()
-    good = [s[0] for s in r["steps"]] == STEPS and all(s[1] == "ok" for s in r["steps"]) and copied and r["code"] == "0"
+    with open(os.path.join(out, n + ".saved")) as f: saved = f.read().split("\n")[:3]
+    r["saved"] = saved
+    good = [s[0] for s in r["steps"]] == STEPS and saved == ["prefix", "open: strict", "2"] and all(s[1] == "ok" for s in r["steps"]) and copied and r["code"] == "0"
     passed += good
     print(f"session {n}: {'passed' if good else 'FAILED'}, opened with {r['pages']} pages in {r['open_ms'] or 0:.0f} ms")
     for s in r["steps"]: print("  " + "  ".join(s))
     print(f"  the clipboard, read by another program: {r['copied']!r}{'' if copied else ' (NOT what was selected)'}")
-if sessions:
-    print("  not built: save and reopen (row 30.14)")
+    print(f"  the saved file, read by inspect: {', '.join(saved)} marks of ours, expected prefix, open: strict, 2")
 
 both = every + runs
 over = [t for t in times if t > 500]

@@ -209,53 +209,6 @@ require «lean-gtk» from git
   "9ee1949399bfa495c0470954b97cce8b8485478d"
   with NameMap.empty.insert `libraryOnly "true"
 
--- The indentation counts: `do` takes every following command at the same column.
-meta if get_config? gtk == some "true" then do
-  /-- The lean-gtk viewer (tasks 30.8, 30.9; `SRC/DOC/gtk-shell-design.md` §2.4): the display side of its
-  interpreter and the program. The modules that import `LeanGtk` are named in
-  `SRC/LEAN/TOOLS/axiom-audit.lean` (`gtkModules`): a new one is added there. -/
-  lean_lib LeanPdfGtk where
-    srcDir := "SRC/LEAN/CODE"
-    roots := #[`LeanPdf.Shell.Run.Display, `LeanPdf.Shell.Gui.Main,
-      `LeanPdf.Shell.Run.DisplayMac, `LeanPdf.Shell.Gui.HostMac]
-
-  /-- The lean-gtk viewer's executable (task 30.9; Linux with X11). It needs `worker` beside it. -/
-  lean_exe «viewer-gtk» where
-    srcDir := "SRC/LEAN/APPS"
-    root := `LeanPdfViewerGtk
-
-  /-- The root module of the lean-gtk viewer for macOS (task 30.16a), without an executable: AppKit owns the
-  process's `main`, so `SRC/NATIVE/macos/gtk/build.sh` links it (`macosGtkApp`). -/
-  lean_lib LeanPdfGtkMac where
-    srcDir := "SRC/LEAN/APPS"
-    roots := #[`LeanPdfViewerGtkMac]
-
-  /-- Test-only (task 30.8): the display operations through `Run.run` against a real X server
-  (`SRC/LEAN/TEST/GuiTests/DisplayProbe.lean`). lean-gtk's C objects come with the import of any
-  `LeanGtk` module. Never shipped. -/
-  lean_exe «display-probe» where
-    srcDir := "SRC/LEAN/TEST"
-    root := `GuiTests.DisplayProbe
-
-  /-- Test-only (task 30.9): the program of `viewer-gtk` under an interpreter that writes down when it
-  read input and when it sent pixels (`SRC/LEAN/TEST/GuiTests/FrameTimes.lean`). Never shipped. -/
-  lean_exe «viewer-gtk-times» where
-    srcDir := "SRC/LEAN/TEST"
-    root := `GuiTests.FrameTimes
-
-  /-- Test-only (task 30.15): scripted sessions of the lean-gtk viewer without a display
-  (`SRC/LEAN/CODE/LeanPdf/Shell/Gui/Test/`). It needs `worker` beside it. Never shipped. -/
-  lean_exe «viewer-gtk-test» where
-    srcDir := "SRC/LEAN/APPS"
-    root := `LeanPdfViewerGtkTest
-
-  /-- Test-only (task 30.10b): the pure checks of the lean-gtk viewer and the roots of the two programs
-  above. Building it runs the checks. Every module under `SRC/LEAN/TEST/GuiTests/` belongs to it, so a
-  new one needs no line here. -/
-  lean_lib GuiTests where
-    srcDir := "SRC/LEAN/TEST"
-    globs := #[.submodules `GuiTests]
-
 /-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the
 unverified shell modules it umbrella-imports (`SRC/LEAN/CODE/LeanPdf.lean`). It imports neither
 `LeanPdfSpec` nor `LeanPdfProof` (checked by `SRC/TOOLS/check-hygiene.sh`). `LeanPdfApp`,
@@ -353,6 +306,68 @@ which every `SRC/NATIVE/c/*.c` includes before `lean.h`; `buildO` traces only th
 def ourCTrace (pkg : Package) : JobM BuildTrace := do
   let header := pkg.dir / "SRC" / "NATIVE" / "c" / "leanpdf_assert.h"
   return (← getLeanTrace).mix (← computeTrace (TextFilePath.mk header))
+
+/-! ## The programs of the lean-gtk viewer (option `gtk`, see above) -/
+
+-- The indentation counts: `do` takes every following command at the same column.
+meta if get_config? gtk == some "true" then do
+  /-- `SRC/NATIVE/c/file_mode.c` (task 30.14b): copies the rights of a file and asks whether a path may be
+  written. An object of the lean-gtk viewer's programs alone, like `tkShim` of `viewer`: an `extern_lib`
+  would be linked into every executable. -/
+  target fileMode pkg : FilePath := do
+    let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "file_mode.c"
+    buildO (pkg.buildDir / "c" / "file_mode.o") src
+      (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
+      (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ hardenFlags) (← nativeCc) (ourCTrace pkg)
+
+  /-- The lean-gtk viewer (tasks 30.8, 30.9; `SRC/DOC/gtk-shell-design.md` §2.4): the display side of its
+  interpreter and the program. The modules that import `LeanGtk` are named in
+  `SRC/LEAN/TOOLS/axiom-audit.lean` (`gtkModules`): a new one is added there. -/
+  lean_lib LeanPdfGtk where
+    srcDir := "SRC/LEAN/CODE"
+    roots := #[`LeanPdf.Shell.Run.Display, `LeanPdf.Shell.Gui.Main,
+      `LeanPdf.Shell.Run.DisplayMac, `LeanPdf.Shell.Gui.HostMac]
+
+  /-- The root module of the lean-gtk viewer for macOS (task 30.16a), without an executable: AppKit owns the
+  process's `main`, so `SRC/NATIVE/macos/gtk/build.sh` links it (`macosGtkApp`). -/
+  lean_lib LeanPdfGtkMac where
+    srcDir := "SRC/LEAN/APPS"
+    roots := #[`LeanPdfViewerGtkMac]
+
+  /-- The lean-gtk viewer's executable (task 30.9; Linux with X11). It needs `worker` beside it. -/
+  lean_exe «viewer-gtk» where
+    srcDir := "SRC/LEAN/APPS"
+    root := `LeanPdfViewerGtk
+    moreLinkObjs := #[fileMode]
+
+  /-- Test-only (task 30.8): the display operations through `Run.run` against a real X server
+  (`SRC/LEAN/TEST/GuiTests/DisplayProbe.lean`). lean-gtk's C objects come with the import of any
+  `LeanGtk` module. Never shipped. -/
+  lean_exe «display-probe» where
+    srcDir := "SRC/LEAN/TEST"
+    root := `GuiTests.DisplayProbe
+    moreLinkObjs := #[fileMode]
+
+  /-- Test-only (task 30.9): the program of `viewer-gtk` under an interpreter that writes down when it
+  read input and when it sent pixels (`SRC/LEAN/TEST/GuiTests/FrameTimes.lean`). Never shipped. -/
+  lean_exe «viewer-gtk-times» where
+    srcDir := "SRC/LEAN/TEST"
+    root := `GuiTests.FrameTimes
+    moreLinkObjs := #[fileMode]
+
+  /-- Test-only (task 30.15): scripted sessions of the lean-gtk viewer without a display
+  (`SRC/LEAN/CODE/LeanPdf/Shell/Gui/Test/`). It needs `worker` beside it. Never shipped. -/
+  lean_exe «viewer-gtk-test» where
+    srcDir := "SRC/LEAN/APPS"
+    root := `LeanPdfViewerGtkTest
+    moreLinkObjs := #[fileMode]
+
+  /-- Test-only (task 30.10b): the pure checks of the lean-gtk viewer and the roots of the two programs
+  above. Building it runs the checks. Every module under `SRC/LEAN/TEST/GuiTests/` belongs to it, so a
+  new one needs no line here. -/
+  lean_lib GuiTests where
+    srcDir := "SRC/LEAN/TEST"
+    globs := #[.submodules `GuiTests]
 
 /-- The worker's confinement object `oFile` from `SRC/NATIVE/c/worker_sandbox.c`, with the extra
 traced flags `defs`. Linux and macOS: the system `cc` with `-fPIC`, unchanged.
@@ -602,9 +617,10 @@ meta if get_config? gtk == some "true" then do
         `LeanGtk.Tree.BundledFonts] do
       let some mod ← findModule? n | error s!"module {n} not found"
       infos := infos.push (← mod.linkInfoNoExport.fetch)
-    (Job.collectArray infos).bindM fun is => do
-      let objs := is.foldl (fun acc i => i.objs.foldl
-        (fun a o => if a.contains o then a else a.push o) acc) #[]
+    let mode ← fileMode.fetch
+    ((Job.collectArray infos).zipWith (·, ·) mode).bindM fun (is, mode) => do
+      let objs := (is.foldl (fun acc i => i.objs.foldl
+        (fun a o => if a.contains o then a else a.push o) acc) #[]).push mode
       -- The list of the inputs, for `SRC/TOOLS/capability-scan.py`, as Lake writes one for an executable.
       createParentDirs (pkg.staticLibDir / "libleanpdfgtkmac.rsp")
       IO.FS.writeFile (pkg.staticLibDir / "libleanpdfgtkmac.rsp")

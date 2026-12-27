@@ -129,6 +129,7 @@ def digest (s : State) (ended : Option UInt32) : String :=
   s!"page {s.canvas.page} zoom {s.canvas.choice.key} rotation {View.rotDeg s.canvas.rot} \
     mode {(Toolbar.ViewChoice.ofModes s.canvas.mode s.canvas.spread).key} side {s.side.shown} pages {s.pages.size} \
     goto {s.chrome.gotoText.isSome} about {s.chrome.about} find {s.overlay.findOpen} status {s.chrome.status} \
+    chooser {(s.files.chooser.map (·.title)).getD ""} \
     ended {ended.isSome}"
 
 /-- The event of a key of the table. -/

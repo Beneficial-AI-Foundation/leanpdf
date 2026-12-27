@@ -2,12 +2,11 @@ import GuiTests.GuiEdit
 import LeanPdf.Shell.Gui.Test.Disk
 
 /-!
-# Files in the lean-gtk viewer (task 30.14a)
+# Files in the lean-gtk viewer (tasks 30.14a, 30.14b)
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure checks, run by the elaborator, and theorems about
 the program. The viewer is played against files and a worker that this file makes up (`World`): messages go through
-`Gui.update`, and every effect is answered as the host will answer once the operations are decided (task 30.7b);
-or it is refused, as the program does until then (`refusing`).
+`Gui.update`, and every effect is answered as the host answers, only at once; or every operation fails (`failing`).
 
 **What is proved** (`Promise`, at the end), about every step of this area, for every state of the program:
 
@@ -34,8 +33,8 @@ structure World where
   s : State
   /-- The files. -/
   disk : Disk
-  /-- Refuse every operation on files, as the program does until task 30.14b. -/
-  refusing : Bool := false
+  /-- Every operation on files fails as a whole. -/
+  failing : Bool := false
   /-- The document at the worker. -/
   doc : ByteArray := .empty
   /-- The marks of the documents that the worker made. -/
@@ -70,10 +69,8 @@ def World.carry (w : World) : Cmd → World × Option Msg
     | some (a, w) => (w, some (replies [(serial, a)]))
     | none => (w, none)
   | .app f =>
-    if w.refusing then match f with
-      | .file _ => (w, some (.reply (.file (.refused "30.14b"))))
-      | .chooser _ => (w, some (.reply (.chooser (.refused "30.14b"))))
-      | _ => (w, none)
+    let failed : World × Option Msg := (w, some (.reply (.file (.failed "no\nluck"))))
+    if w.failing && (f matches .file _ | .chooser (.start ..) | .chooser (.list _)) then failed
     else match w.disk.answer f with
       | some (r, disk) => ({ w with disk }, r.map .reply)
       | none => (w, none)
@@ -245,31 +242,67 @@ def closeAsked : World := marked.play [cmd .close]
 -- Without unsaved marks nothing is asked.
 #guard (clean.play [cmd .quit]).ended && (clean.play [cmd .close]).s.pages.isEmpty
 
-/-! ## Without the operations -/
+/-! ## When everything fails -/
 
-/-- The program as it is until task 30.14b: every operation is refused. -/
-def poor (w : World) : World := { w with refusing := true }
+/-- Every operation of the host fails. -/
+def poor (w : World) : World := { w with failing := true }
 
 -- Nothing is lost, no dialog stays, nothing goes on waiting; and the user is told.
 #guard [(cmd .openFile, "choosing a file"), (cmd .saveAs, "saving as another file"), (cmd .importXfdf, "importing marks"),
     (cmd .exportXfdf, "exporting marks")].all fun (m, what) =>
   let w := (poor clean).play [m]
-  w.says == notBuiltText what "30.14b" && w.s.files.job.isNone && !w.s.files.modal && w.s.files.busy.isNone && w.s.pages.size == 7
+  w.says == s!"{what} failed: no luck" && w.s.files.job.isNone && !w.s.files.modal && w.s.files.busy.isNone && w.s.pages.size == 7
 #guard
   let w := (poor marked).play [cmd .save]
-  w.says == "not built yet: saving (task 30.14b)" && w.s.edit.marks.dirty && w.marks.length == 1 && w.s.files.busy.isNone
+  w.says == "saving failed: no luck" && w.s.edit.marks.dirty && w.marks.length == 1 && w.s.files.busy.isNone
 #guard
   let w := (poor marked).play [cmd .quit, answer .yes]
-  w.says == "not built yet: saving (task 30.14b); quitting cancelled" && !w.ended && w.marks.length == 1 && w.s.files.busy.isNone
--- Don't Save and Cancel work for real.
+  w.says == "saving failed: no luck; quitting cancelled" && !w.ended && w.marks.length == 1 && w.s.files.busy.isNone
+-- Don't Save and Cancel need no operation.
 #guard ((poor marked).play [cmd .quit, answer .no]).ended && !((poor marked).play [cmd .quit, answer .cancel]).ended &&
   ((poor marked).play [cmd .close, answer .no]).s.pages.isEmpty
+
+/-! ## While the host works -/
+
+/-- How often a timer that looks for the host's answer is started. -/
+def timers (cmds : List Cmd) : Nat := cmds.countP fun | .after _ (.files .tick) => true | _ => false
+/-- How often the host is asked for its answer. -/
+def collects (cmds : List Cmd) : Nat := cmds.countP fun | .app (.file .collect) => true | _ => false
+
+-- One timer runs while something is awaited, and none afterwards.
+#guard
+  let (s, c) := update (cmd .save) lit
+  let (t, d) := update (.files .tick) s
+  let (u, e) := update (.files .tick) (after lit [cmd .save, answer .cancel, .reply (.file (.failed "x"))])
+  (timers c, collects c, timers d, collects d, timers e, collects e) == (1, 0, 1, 1, 0, 0) && t.files.ticking && !u.files.ticking
+
+/-- The chooser before its list is there. -/
+def listing : State := after none' [cmd .openFile]
+-- It is on screen at once, but takes nothing: a name can be written, and Escape closes it. After a while it says what it does.
+#guard listing.files.modal && listing.files.chooser.any fun c => c.reading && c.taken == .no Files.readingText
+#guard
+  let (s, c) := update (press .enter) (after listing [.files (.chooser (.edit "b.pdf"))])
+  effects c == [] && s.files.chooser.any fun c => c.name == "b.pdf" && c.reading && Files.slow ≤ c.waited
+#guard
+  let (s, c) := update (press .escape) listing
+  s.files.chooser.isNone && s.files.job.isNone && c.any fun | .app (.chooser .stop) => true | _ => false
+-- A folder that cannot be read gives nothing either, also where a new name is written.
+#guard
+  let s := after lit [cmd .saveAs, .reply (.chooser (.listed "/tmp" (.error "no")))]
+  let (t, c) := update (press .enter) s
+  effects c == [] && t.files.chooser.any fun c => c.failed && c.problem == "this folder cannot be shown; open another one"
+-- Without a home folder nothing is listed; Try again begins again.
+#guard
+  let s := after listing [.reply (.chooser (.listed "" (.error "no home")))]
+  let (_, c) := update (.files (.chooser .retry)) s
+  (c.any fun | .app (.chooser (.start false none)) => true | _ => false) &&
+    effects (update (.files (.chooser .parent)) s).2 == []
 
 /-! ## Save As -/
 
 /-- The chooser for Save As. -/
 def saveAs : World := marked.play [cmd .saveAs]
-#guard saveAs.s.files.chooser.any fun c => c.shown && c.save && c.folder == "/tmp" && c.name == "a-annotated.pdf" &&
+#guard saveAs.s.files.chooser.any fun c => c.known && c.save && c.folder == "/tmp" && c.name == "a-annotated.pdf" &&
   c.rows == #[("papers", true), ("a.pdf", false), ("b.pdf", false)]
 -- A new file is written at once; it is the open document then.
 #guard
@@ -285,6 +318,15 @@ def saveAs : World := marked.play [cmd .saveAs]
   let c := w.play [press .enter]
   w.asks.startsWith "Replace this file?: “b.pdf” already exists. Replace it?" && w.writes.isEmpty && c.writes.isEmpty &&
     c.s.files.chooser.any (·.name == "b.pdf") && (w.play [answer .yes]).writes == ["write /tmp/b.pdf"]
+-- The name was free when it was chosen, and is not when it is written: nothing is replaced.
+#guard
+  let s := after lit [cmd .saveAs, .reply (.chooser (.listed "/tmp" (.ok []))), .files (.chooser (.edit "new.pdf")), press .enter]
+  let t (present : Bool) : Target := { isDir := false, present, fileWritable := true, dirWritable := true, realDirWritable := true, real := "" }
+  let s := after s [.reply (.chooser (.granted (.saved "/tmp/new.pdf") ⟨"/tmp/new.pdf", .saveDialog⟩)),
+    .reply (.file (.probed [("/tmp/new.pdf", { t false with real := "/tmp/new.pdf" }), ("/tmp/a.pdf", { t true with real := "/tmp/a.pdf" })]))]
+  s.files.job.any (·.fresh)
+#guard (Disk.file (disk.put "/tmp/new.pdf" "X".toUTF8) (.write ⟨"/tmp/new.pdf", .saveDialog⟩ .empty .nothing)).2.content "/tmp/new.pdf" ==
+  some "X".toUTF8
 -- The opened file itself needs a yes of its own, under any of its names.
 #guard
   let linked : World := { marked with disk := { disk with links := [("/tmp/link.pdf", "/tmp/a.pdf")] } }
@@ -334,9 +376,12 @@ def drops (ps : List String) : Msg := .files (.dropped ps)
   (marked.play [drops ["/tmp/b.pdf"], answer .no]).doc == "B".toUTF8 &&
   (marked.play [drops ["/tmp/b.pdf"], answer .cancel]).marks.length == 1
 #guard (closeAsked.play [drops ["/tmp/b.pdf"]]).says == Drop.busyText && (closeAsked.play [drops ["/tmp/b.pdf"]]).s.files.modal
--- Without the operations the name is judged all the same.
-#guard ((poor clean).play [drops ["/tmp/notes.txt"]]).says == "cannot open notes.txt: not a PDF file" &&
-  ((poor marked).play [drops ["/tmp/b.pdf"]]).says == "not built yet: opening a dropped file (task 30.14b)"
+-- The monitor hears of a drop when it comes, only of whole paths, and before anything is asked about them.
+#guard
+  let (_, c) := update (drops ["/tmp/notes.txt", "x.pdf", "/tmp/b.pdf"]) none'
+  c.filterMap (fun | .app (.chooser (.answer (.dropped p))) => some p | .app (.file (.probe ps)) => some (" ".intercalate ps) | _ => none) ==
+    ["/tmp/notes.txt", "/tmp/b.pdf", "/tmp/notes.txt /tmp/b.pdf /tmp/a.pdf"]
+#guard ((poor marked).play [drops ["/tmp/b.pdf"]]).says == "choosing a file failed: no luck" && ((poor marked).play [drops ["/tmp/b.pdf"]]).marks.length == 1
 
 /-! ## XFDF -/
 
@@ -409,7 +454,7 @@ def focusFinds : IO Unit := do
 namespace Promise
 
 open Files (Choice Job Question Stage)
-open LeanPdf.Shell.Effect (Grant)
+open LeanPdf.Shell.Effect (Grant WindowAnswer)
 
 /-- What can happen to the files. -/
 inductive Input where
@@ -433,8 +478,8 @@ def react : Input → State → Step Files.Part
 def letsGo (r : Step Files.Part) : Bool :=
   r.cmds.any (fun | .quit => true | _ => false) || r.send.any (fun | .notice .closed => true | _ => false)
 
-/-- What the step writes: the target, the bytes, whether a link is followed. -/
-def writes (r : Step Files.Part) : List (Grant × ByteArray × Bool) := r.cmds.filterMap fun
+/-- What the step writes: the target, the bytes, what must stand there. -/
+def writes (r : Step Files.Part) : List (Grant × ByteArray × Before) := r.cmds.filterMap fun
   | .app (.file (.write g b into)) => some (g, b, into)
   | _ => none
 
@@ -540,6 +585,9 @@ theorem good_choose (c : Files.Chooser) (d : Option String) : e.Good (Files.choo
 include hf hj in
 theorem good_grant (a : WindowAnswer) (h : ∀ t, a = .overwrite t → e.yes t) : e.Good (Files.grant f j a) :=
   good_of (part_some rfl hj (fun h => by simp at h) (fun t h' => h t (by simpa using h')) hf.own) rfl rfl
+include hf in
+theorem good_readFile (h : j.discard = true → e.lose) (g : Grant) : e.Good (Files.readFile f j g) :=
+  good_of (part_wait hf (j := { j with target := some g, allowed := false }) ⟨h, nofun⟩ _ _ (by simp) (by simp)) rfl rfl
 include hf hj in
 theorem good_ask (q : Question) : e.Good (Files.ask f j q) := by
   have h := part_wait hf hj .asking none (by simp) (by simp)
@@ -717,7 +765,9 @@ theorem good_drop (p : List String) : e.Good (Files.drop f p) := by
   · exact good_say hf _
   · split
     · exact good_say hf _
-    · exact good_of (part_wait hf (job_new rfl rfl) _ _ (by simp) (by simp)) rfl rfl
+    · refine good_of (part_wait hf (job_new rfl rfl) _ _ (by simp) (by simp)) ?_ ?_
+      · simp [letsGo]
+      · simp [writes, List.filterMap_map, Function.comp_def]
 
 include hf in
 theorem good_go (d : Bool) (n : Files.Then) (h : e.go) (hd : d = true → e.lose) : e.Good (Files.go s f d n) := by
@@ -728,7 +778,7 @@ theorem good_go (d : Bool) (n : Files.Then) (h : e.go) (hd : d = true → e.lose
     · exact ⟨fun _ => h, part_leave hf, by intro w h; cases h⟩
   | quit => exact ⟨fun _ => h, part_rest hf, by intro w h; cases h⟩
   | openDocument => exact good_choose s hf ⟨hd, by simp⟩ _ _
-  | dropped p i => exact good_grant hf ⟨hd, by simp⟩ _ (by simp)
+  | dropped p i => exact good_readFile hf (by exact hd) _
 
 /-- More commands of the chooser change nothing of this. -/
 theorem good_closing {r : Step Files.Part} (h : e.Good r) (g : Files.Part) :
@@ -758,21 +808,27 @@ theorem good_chooserStep (hf : e.Part s.files) (hj : e.Job j) (c : Files.Chooser
     e.Good (Files.chooserStep s j c a) := by
   have put (c : Files.Chooser) : e.Good (.same { s.files with chooser := some c }) :=
     good_same (part_same hf rfl rfl)
-  have list (p : String) : e.Good { part := s.files, cmds := [.app (.chooser (.list p))] } := good_of hf rfl rfl
+  have asking (f : Fx) (h : (f matches .file _) = false) :
+      e.Good { part := { s.files with chooser := some c.asking }, cmds := [.app f] } := by
+    refine good_of (part_same hf rfl rfl) rfl ?_
+    cases f <;> first | rfl | cases h
+  have list (p : String) := asking (.chooser (.list p)) rfl
   have typing {r : Step Files.Part} (h : e.Good r) :
       e.Good { r with part := { r.part with focus := 0 }, cmds := r.cmds ++ [.focus (Files.nameFieldId s.files)] } :=
     ⟨by have := h.go; simpa [letsGo] using this, ⟨h.part.job, h.part.writing, h.part.granting, h.part.own⟩,
       by have := h.writes; simpa [writes] using this⟩
-  have confirm (c : Files.Chooser) : e.Good (match c.taken with
-      | .folder path => { ({ part := s.files, cmds := [.app (.chooser (.list path))] } : Step Files.Part) with
-          part := { s.files with focus := 0 }, cmds := [.app (.chooser (.list path))] ++ [.focus (Files.nameFieldId s.files)] }
-      | .no why => .same { s.files with chooser := some { c with problem := why } }
-      | .file path => Files.grant s.files j (if c.save then .saved path else .opened path)) := by
+  have confirm (d : Files.Chooser) : e.Good (match d.taken with
+      | .folder path => { part := { s.files with chooser := some c.asking, focus := 0 }
+                          cmds := [.app (.chooser (.list path))] ++ [.focus (Files.nameFieldId s.files)] }
+      | .no why => .same { s.files with chooser := some { d with problem := why } }
+      | .file path => Files.grant s.files j (if d.save then .saved path else .opened path)) := by
     split
     · exact typing (list _)
     · exact put _
     · exact good_grant hf hj _ (by intro t; split <;> nofun)
-  unfold Files.chooserStep
+  unfold Files.chooserStep; dsimp only
+  split
+  · exact put _
   cases a <;> dsimp only
   · exact put _
   · split
@@ -780,39 +836,31 @@ theorem good_chooserStep (hf : e.Part s.files) (hj : e.Job j) (c : Files.Chooser
     · split
       · exact typing (list _)
       · split
-        · exact confirm c
+        · exact confirm _
         · exact typing (put _)
   · exact put _
   · exact put _
-  · exact typing (list _)
+  · split
+    · exact good_same hf
+    · exact typing (list _)
   · exact put _
-  · exact typing (list _)
+  · split
+    · exact typing (asking _ rfl)
+    · exact typing (list _)
   · exact confirm c
   · exact good_cancelled hf
 
 theorem good_granted (hf : e.Part s.files) (hj : e.Job j) (a : WindowAnswer) (g : Grant)
     (h : ∀ t, a = .overwrite t → t.path = g.path → e.may g) : e.Good (Files.granted s j a g) := by
-  have read (n : Nat) : e.Good { part := s.files.wait { j with target := some g, allowed := false } .reading (some s!"reading {g.path}")
-                                 cmds := [.app (.file (.read g n))] } :=
-    good_of (part_wait hf (j := { j with target := some g, allowed := false }) ⟨hj.1, nofun⟩ _ _ (by simp) (by simp)) rfl rfl
   unfold Files.granted
   cases a <;> dsimp only
-  · exact read _
-  · exact good_probe hf (j := { j with target := some g, allowed := false }) ⟨hj.1, nofun⟩
-  · exact read _
+  · exact good_readFile hf hj.1 _
+  · exact good_probe hf (j := { j with target := some g, allowed := false, fresh := false }) ⟨hj.1, nofun⟩
+  · exact good_same hf
   · split
     next hp => exact good_proceed s hf (job_may hj.1 rfl (h _ rfl hp))
     · exact good_cannot hf _
   · exact good_same hf
-
-theorem good_refused (hf : e.Part s.files) (row : String) : e.Good (Files.fileDone.refusedStep s row) := by
-  unfold Files.fileDone.refusedStep; dsimp only; split
-  · exact good_same hf
-  · split
-    · split
-      · exact good_dropped hf _ _
-      · exact good_fail hf _
-    · exact good_fail hf _
 
 theorem good_fileDone (hf : e.Part s.files) (r : FileReply)
     (hread : ∀ g b j, r = .read g (.ok b) → s.files.job = some j → s.edit.marks.dirty = false ∨ j.discard = true → e.go)
@@ -853,7 +901,12 @@ theorem good_fileDone (hf : e.Part s.files) (r : FileReply)
     · exact good_checked s hf (hf.job j hj) _ _
     · exact good_cannot hf _
     · exact good_same (part_rest hf)
-  case refused => exact good_refused s hf _
+  case failed =>
+    split
+    · split
+      · exact good_fail hf _
+      · exact good_same hf
+    · exact good_same hf
 
 theorem good_chooserDone (hf : e.Part s.files) (r : ChooserReply)
     (h : ∀ t g, r = .granted (.overwrite t) g → e.yes t → t.path = g.path → e.may g) : e.Good (Files.chooserDone s r) := by
@@ -863,14 +916,12 @@ theorem good_chooserDone (hf : e.Part s.files) (r : ChooserReply)
     refine good_withJob hf _ _ fun j hj _ => ?_
     split
     · exact good_same hf
-    · split
-      · exact good_same (part_same hf rfl rfl)
-      · exact good_of (part_same hf rfl rfl) rfl rfl
+    · exact good_same (part_same hf rfl rfl)
   case granted a g =>
     refine good_withJob hf _ _ fun j hj hs => good_granted s hf (hf.job j hj) a g ?_
     rintro t rfl hp
     exact h t g rfl (hf.granting j t hj (by simpa using hs)) hp
-  case refused => exact good_refused s hf _
+  case stopped => exact good_same hf
 
 theorem good_answered (hf : e.Part s.files) (c : Choice)
     (hno : c = .no → ∀ n, s.files.question = some (.unsaved n) → e.go ∧ e.lose)
@@ -898,6 +949,16 @@ theorem good_answered (hf : e.Part s.files) (c : Choice)
     · exact good_fail hf _
   · exact good_same hf
 
+theorem good_tick (hf : e.Part f) : e.Good (Files.tick f) := by
+  unfold Files.tick; split <;> exact good_of (part_same hf rfl rfl) rfl rfl
+
+/-- The timer that looks for the host's answer changes nothing of this. -/
+theorem good_watched {r : Step Files.Part} (h : e.Good r) : e.Good (Files.watched r) := by
+  unfold Files.watched; split
+  · exact ⟨by have := h.go; simpa [letsGo] using this, part_same h.part rfl rfl,
+      by have := h.writes; simpa [writes] using this⟩
+  · exact h
+
 end Steps
 
 /-- **Every step of the area**, by what the user and the host did. -/
@@ -913,6 +974,8 @@ theorem good_react {e : Env} (i : Input) (s : State) (hf : e.Part s.files)
   cases i with
   | msg m =>
     unfold react Files.update
+    refine good_watched ?_
+    unfold Files.step
     cases m <;> dsimp only
     case answered c =>
       exact good_answered s hf c (by rintro rfl n h; exact hno n ⟨h, rfl⟩) (by rintro rfl q g h; exact hyes q g ⟨h, rfl⟩)
@@ -932,12 +995,15 @@ theorem good_react {e : Env} (i : Input) (s : State) (hf : e.Part s.files)
     case save => exact good_save s hf
     case saveAttachment n => exact good_attachment s hf n
     case dropped p => exact good_drop hf p
+    case tick => exact good_tick hf
     case saveAs => split <;> first | exact good_same hf | exact good_choose s hf (job_new rfl rfl) _ _
     case importXfdf => split <;> first | exact good_same hf | exact good_choose s hf (job_new rfl rfl) _ _
     case exportXfdf => split <;> first | exact good_same hf | exact good_choose s hf (job_new rfl rfl) _ _
     all_goals exact good_goOn s hf _ clean
   | answer w a =>
     unfold react Files.answer
+    refine good_watched ?_
+    unfold Files.replied
     cases w <;> dsimp only
     case facts n =>
       unfold Files.opened; split
@@ -962,9 +1028,9 @@ theorem good_react {e : Env} (i : Input) (s : State) (hf : e.Part s.files)
       · exact good_same (part_rest hf)
     all_goals exact good_same hf
   | key k act =>
-    unfold react Files.key; dsimp only; split
+    unfold react Files.key Files.pressed; dsimp only; split
     next q hq =>
-      show e.Good (Files.questionKey s q k)
+      refine good_watched (r := Files.questionKey s q k) ?_
       have turn (n : Nat) : e.Good (.same { s.files with focus := n, turns := s.files.turns + 1 }) :=
         good_same (part_same hf rfl rfl)
       have press (h : k.logical = .enter ∨ k.logical = .space) :
@@ -978,20 +1044,18 @@ theorem good_react {e : Env} (i : Input) (s : State) (hf : e.Part s.files)
       next h => split <;> first | exact good_same hf | exact press (.inr h)
       all_goals first | exact turn _ | exact good_same hf
     next j c _ hj _ =>
+      refine good_watched (r := Files.chooserKeys s j c k) ?_
+      have act (a : Files.ChooserAct) := good_chooserStep s hf (hf.job j hj) c a
+      unfold Files.chooserKeys; dsimp only
       split
-      · show e.Good (Files.chooserKeys s j c k)
-        have act (a : Files.ChooserAct) := good_chooserStep s hf (hf.job j hj) c a
-        unfold Files.chooserKeys; dsimp only
-        split
-        case h_7 =>
-          refine good_of (part_same hf rfl rfl) ?_ ?_
-          · unfold letsGo; dsimp only; repeat' split
-            all_goals rfl
-          · unfold writes; dsimp only; repeat' split
-            all_goals rfl
-        case h_2 => split <;> first | exact good_same hf | exact act _
-        all_goals first | exact act _ | exact good_same hf
-      · exact good_same hf
+      case h_7 =>
+        refine good_of (part_same hf rfl rfl) ?_ ?_
+        · unfold letsGo; dsimp only; repeat' split
+          all_goals rfl
+        · unfold writes; dsimp only; repeat' split
+          all_goals rfl
+      case h_2 => split <;> first | exact good_same hf | exact act _
+      all_goals first | exact act _ | exact good_same hf
     · exact good_same hf
   | news n =>
     unfold react Files.notice; dsimp only
@@ -1083,7 +1147,7 @@ theorem part_past {past : List (Input × State)} {f : Files.Part} (h : Past past
 `FileFx.write` writes to a path that the user said yes to in a question about it, or whose name the user chose and
 where the host found nothing. (That nothing is there still at the time of the write is for the host to see.) -/
 theorem writes_only_allowed {past : List (Input × State)} {s : State} (h : Past past s.files) (i : Input)
-    (w : Grant × ByteArray × Bool) (hw : w ∈ writes (react i s)) : Allowed ((i, s) :: past) w.1 :=
+    (w : Grant × ByteArray × Before) (hw : w ∈ writes (react i s)) : Allowed ((i, s) :: past) w.1 :=
   (good_past i s (part_past h)).writes w hw
 
 /-- The viewer starts so. -/

@@ -121,6 +121,7 @@ def held (m : Msg) (s : State) : Option (List Msg) :=
 /-- What the answer to an effect becomes. -/
 def replied : Reply → Msg
   | .work answers => .work (.answers answers)
+  | .stopped why => .work (.stopped why)
   | .file r => .files (.done r)
   | .chooser r => .files (.chooserDone r)
   | .link address r => .overlay (.linkDone address r)

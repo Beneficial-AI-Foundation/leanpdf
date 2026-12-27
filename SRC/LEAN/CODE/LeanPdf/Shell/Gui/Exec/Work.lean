@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Gui.Msg
+import LeanPdf.Shell.Gui.Exec.Files
 import LeanPdf.Shell.Worker.ClientApp
 
 /-!
@@ -38,6 +39,8 @@ structure Session where
   document : IO.Ref Nat
   /-- The session of the preview, once there was one, and the number of the preview. -/
   preview : IO.Ref (Option (Worker.ClientApp.Session × Nat))
+  /-- What is under way with files and links (`Exec/Files.lean`). -/
+  desk : Exec.Desk
 
 /-- Takes the finished requests for which `want` holds. Never waits. -/
 def Session.collect (s : Session) (want : Nat → Bool) : App (List (Nat × Answer)) := do
@@ -91,6 +94,13 @@ def Session.withOpen (s : Session) (serial : Nat) (f : Worker.ClientApp.Session 
     if r.serial == serial then
       if let some (worker, _) ← s.of r.source then f worker r.id
 
+/-- Why a worker stopped that was replaced since the last call, as in the Tk viewer (`Viewer.showStatus`). -/
+def Session.lastStop (s : Session) : App (Option String) := do
+  if let some why ← s.worker.takeLastStop then return some why
+  match ← App.getRef s.preview with
+  | some (worker, _) => worker.takeLastStop
+  | none => return none
+
 /-- **Carries out an effect for the worker.** -/
 def Session.work (s : Session) (f : WorkFx) : App (Option Reply) := do
   match f with
@@ -100,7 +110,9 @@ def Session.work (s : Session) (f : WorkFx) : App (Option Reply) := do
     App.modifyRef s.requests (·.filter (·.serial != serial))
     return none
   | .raise serial prio => s.withOpen serial (·.raise · prio); return none
-  | .collect => return some (.work (← s.collect fun _ => true))
+  | .collect =>
+    if let some why ← s.lastStop then return some (.stopped (Shell.App.Save.oneLine why))
+    return some (.work (← s.collect fun _ => true))
   | .setDoc .document doc => s.setDocument doc; return none
   | .setDoc .preview doc => s.setPreview doc; return none
 

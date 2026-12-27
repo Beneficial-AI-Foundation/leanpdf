@@ -95,6 +95,8 @@ socket API, each with the calls it may make; everything else is judged as in the
 * Lake links every C object of lean-gtk, its Wayland transport included (`lgtk_wl*.o`: `socket`,
   `connect`, `sendmsg`, `recvmsg`). The linker drops what nothing refers to. Such an object passes only
   when none of its functions is in the binary.
+* Our own C there is `file_mode.o` (task 30.14b: `stat`, `chmod`, `access`). It has no entry in
+  `GTK_SITES`, so any socket call in it is refused.
 
 The plist check fails on the usage descriptions `NSCameraUsageDescription`,
 `NSMicrophoneUsageDescription`, `NSLocalNetworkUsageDescription`, `NSBonjourServices`, and

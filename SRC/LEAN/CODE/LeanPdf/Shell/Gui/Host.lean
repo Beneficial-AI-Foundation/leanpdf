@@ -27,6 +27,8 @@ inductive Req (μ ε : Type) : Type where
   | random (n : Nat)
   /-- The value of `DISPLAY`. -/
   | defaultDisplay
+  /-- The credentials for the local display number `n`; only before `connect`. -/
+  | authority (n : Nat)
   /-- Connect to the local display number `n`. -/
   | connect (n : Nat)
   /-- Read from the display. -/
@@ -55,6 +57,7 @@ abbrev Req.Answer {μ ε : Type} (ρ : Type) : Req μ ε → Type
   | .mono => Nat
   | .random _ => ByteArray
   | .defaultDisplay => Option String
+  | .authority _ => Authority
   | .connect _ => DisplayId
   | .read .. => Option ByteArray
   | .write .. => Nat
@@ -105,6 +108,7 @@ def Req.perform (h : Handlers μ ε ρ) : (r : Req μ ε) → App (r.Answer ρ)
   | .mono => .op .monoNanos
   | .random n => .op (.randomBytes n)
   | .defaultDisplay => .op (.getEnv .display)
+  | .authority n => .op (.startupAuthority n)
   | .connect n => .op (.displayConnect n)
   | .read d n => .op (.displayRead d n)
   | .write d b o => .op (.displayWrite d b o)
@@ -168,13 +172,14 @@ abbrev Reg (μ ρ : Type) := LeanGtk.Driver.XHost.Registry μ ρ μ
 
 open LeanGtk.Driver in
 /-- lean-gtk's X11 operations on ours. There is no second connection (no desktop bus, no input
-method), and no X authority yet: a server that asks for a cookie refuses us (task 30.7b). -/
+method). The cookie of the display comes from the user's X authority file, which the interpreter finds; a path of
+lean-gtk's own configuration is not used. -/
 def x11 (fonts : LayoutFonts .default) :
     XHost.Ops (Host μ ε ρ (Reg μ ρ)) DisplayId μ ε ρ μ where
   checked := checked
   attempt x := tryCatch (Except.ok <$> x) fun e => return .error (.protocol "display" (toString e))
   defaultDisplay := return (← ask .defaultDisplay).getD ""
-  credentials _ _ := return (.empty, .empty)
+  credentials n _ := return (fun a => (a.name, a.data)) (← ask (.authority n))
   startupFonts _ := return fonts
   display n use := do
     let d ← ask (.connect n)

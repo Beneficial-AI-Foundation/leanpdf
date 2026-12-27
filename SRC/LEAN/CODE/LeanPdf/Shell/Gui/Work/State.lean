@@ -87,6 +87,8 @@ inductive Msg where
   | waiting (serial : Nat)
   /-- Answers of the worker. -/
   | answers (replies : List (Nat × Answer))
+  /-- A worker was found dead and replaced; why it stopped. -/
+  | stopped (why : String)
 
 /-- A request without an answer. -/
 structure Pending where

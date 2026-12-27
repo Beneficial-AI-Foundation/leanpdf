@@ -51,6 +51,8 @@ inductive Msg where
   | linkScroll (lines : Int)
   /-- The browser was given the address, or why not. -/
   | linkDone (address : String) (r : Except String Unit)
+  /-- The timer: is it known what became of an address (`Part.handing`)? -/
+  | linkTick
   /-- Close a transient of this area. -/
   | dismiss (t : Toolbar.Transient)
   /-- A timer: the selection follows the pointer, and the pages move if it is at the edge. -/
@@ -205,6 +207,8 @@ structure Part where
   button, which does nothing else. If the answer was to copy, the address: only that event brings the
   activation that the clipboard needs. -/
   answered : Option (Option String) := none
+  /-- Addresses that are on their way to the browser: while there are any a timer looks for what became of them. -/
+  handing : Nat := 0
 
 /-- The text index of page `p`, if it is there. -/
 def Part.text (o : Part) (p : Nat) : Option (Except String Select.PageIndex) := o.texts[p]?.join

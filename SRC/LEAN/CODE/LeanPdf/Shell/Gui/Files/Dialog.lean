@@ -122,14 +122,11 @@ def questionView (s : State) (q : Question) : LeanGtk.View Gui.Msg :=
 
 /-! ### The chooser -/
 
-/-- The first name in the key of the chooser's node. -/
-def chooserKey : String := "files chooser"
-
 /-- The stops of Tab in the chooser: the field, and its buttons. -/
 def chooserStops (c : Chooser) : List (String × ChooserAct) :=
   [("chooser name", .confirm), ("chooser accept", .confirm), ("chooser cancel", .cancel), ("chooser parent", .parent)] ++
     (if c.ext.isEmpty then [] else [("chooser all", .all)]) ++
-    (if c.problem.startsWith "this folder cannot" then [("chooser retry", .retry)] else [])
+    (if c.failed then [("chooser retry", .retry)] else [])
 
 /-- The stop that has the keyboard. -/
 def chooserStop (f : Part) (c : Chooser) : String × ChooserAct :=
@@ -147,14 +144,6 @@ def pathEnd (room : Int) (path : String) : String :=
 
 #guard pathEnd 1000 "/a/b" == "/a/b" && (pathEnd 60 "/home/someone/papers").endsWith "papers" &&
   (pathEnd 60 "/home/someone/papers").startsWith "…"
-
-/-- The path to the chooser's field in the window, for the keyboard; a check in `GuiTests/GuiFiles.lean` finds it
-there. -/
-def nameFieldId (f : Part) : LeanGtk.NodeId :=
-  let path := LeanGtk.IdPath.root.child 0 |>.child 0 (some (LeanGtk.Storable.encode chooserKey))
-    |>.child 0 |>.child 0 (some (LeanGtk.Storable.encode "chooser name"))
-    |>.child 0 (some (LeanGtk.Storable.encode ("chooser name", f.turns)))
-  { path, kind := .textField }
 
 /-- A row of the list. -/
 def rowView (s : State) (whole box : Chrome.Box) (c : Chooser) (i : Nat) (name : String) (folder : Bool) :
@@ -207,7 +196,8 @@ def chooserView (s : State) (c : Chooser) : LeanGtk.View Gui.Msg :=
       { n with handlers := { n.handlers with onAdjust := some fun
         | .wheel d => some (.files (.chooser (.scroll (d.y.units / (16 * 64)))))
         | _ => none } }
-    let note := if !c.problem.isEmpty then c.problem else if c.rows.isEmpty then
+    let note := if c.reading then (if slow ≤ c.waited then readingText else "")
+      else if !c.problem.isEmpty then c.problem else if c.rows.isEmpty then
       (if c.ext.isEmpty || c.all then "this folder is empty" else s!"no folders and no .{c.ext} files here") else ""
     if !note.isEmpty then
       Look.label s whole ⟨b.x + 20, b.y + b.h - 62, b.w - 40, 18⟩ note Look.text
@@ -215,7 +205,7 @@ def chooserView (s : State) (c : Chooser) : LeanGtk.View Gui.Msg :=
     let input := ((LeanGtk.TextField.singleLine "File name" ⟨c.name, fun t => Gui.Msg.files (.chooser (.edit t))⟩).font .caption
       |>.foreground Look.text).id ("chooser name", turns)
     Look.place whole field <| (LeanGtk.View.Grid input (some (Look.cell field))).id "chooser name"
-    if c.problem.startsWith "this folder cannot" then
+    if c.failed then
       Look.textButton s whole ⟨list.x + 10, list.y + 10, 90, 28⟩ "chooser retry" "Try again" (act .retry)
     Look.textButton s whole ⟨b.x + b.w - 190, b.y + b.h - 42, 80, 28⟩ "chooser accept" (if c.save then "Save" else "Open")
       (act .confirm)
