@@ -1784,6 +1784,8 @@ Tasks the human has deferred; the loop does not select them and they do not keep
 * `release.yml` (30.23) — the job `release` downloads every artifact into one folder: no two artifacts may hold a file of the same name.
 * Sessions on real files (30.20) — on Windows the path of the command line and that of `realPath` are two spellings of one file (`d:\a`, `D:/a`): compare with what the viewer had before, not with `folderName`. A test that times the bell must expect the worker's rings (30.28).
 * `llvm-objdump -p` leaves out delay-loaded imports, and with GNU import libraries it labels import slots `fthunk` (30.24): `capability-scan.py` reads the tables itself. `--require` fails when a tool or a program is missing.
+* Lake links a macOS program for macOS 99.0 unless `MACOSX_DEPLOYMENT_TARGET` is set or `-mmacosx-version-min` is among the link arguments (30.23; also `inspect` in `release.yml`): the package has it in `moreLinkArgs` now.
+* CI: raw.githubusercontent.com answers 503 at times, before anything is built: run the failed job again (`gh run rerun <run> --failed`, once the run has ended).
 * The axiom audit (2026-12-27) — `importModules` keeps about 1 GB until the process ends, so one import group for each program needed 12 GB and was killed. Each program is now audited in a process of its own (`--root`): 3 GB, 21 s, the same 20,286 theorems. The older gotcha on its memory no longer holds.
 * Shell commands in the scripted sessions run on macOS too (`macos-gtk`): `stat -c` is GNU only (`|| stat -f %Lp`), `xargs -d` too (quote the names instead).
 * Drops can be tested only with a display connected (30.14b): the monitor takes a dropped file only from a real display answer. Scripted sessions always have a made-up disk.
@@ -2672,3 +2674,4 @@ Cancelling a new note restores the prior dirty state. Removing an empty note alr
 * 2026-12-27 — wave 10, fifteenth part (phase 30, PR #39): CI of `4656def8`: the window and the zoom keys of 30.49 seen on real Windows; three faults of tests repaired; gate g73 green
 * 2026-12-27 — wave 10, sixteenth part (phase 30, PR #39): 30.24 merged; the Tk viewer on Windows had never been scanned; nothing refused was found
 * 2026-12-27 — the human answered seven questions with yes: the five statements may be published, PR #41 to `main` (30.51), 30.47, 30.34, lean-gtk #54 (30.46), the nightly fault after the phase, 30.53. Open: the TeX glyph names, GMP
+* 2026-12-27 — wave 10, seventeenth part (phase 30, PR #39): CI of `7ecfa6ad`: `viewer-gtk` and `windows-gtk` green with their bundles; the trial run of `release.yml` (52177309604) built both Linux bundles; the check of the macOS bundle found `worker` marked for macOS 99.0, repaired in `lakefile.lean`

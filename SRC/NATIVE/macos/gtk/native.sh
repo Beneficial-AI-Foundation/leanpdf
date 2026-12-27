@@ -66,9 +66,11 @@ links)
       status=1
     fi
   done
-  minos="$(vtool -show-build "$bin" | awk '$1 == "minos" { print $2 }')"
-  echo "oldest macOS: $minos"
-  [ "$minos" = 15.0 ] || { echo "FAILED  oldest macOS $minos, not 15.0" >&2; status=1; }
+  for b in "$bin" "$app/Contents/Helpers/worker"; do
+    minos="$(vtool -show-build "$b" | awk '$1 == "minos" { print $2 }')"
+    echo "oldest macOS of $(basename "$b"): $minos"
+    [ "$minos" = 15.0 ] || { echo "FAILED  oldest macOS of $(basename "$b") $minos, not 15.0" >&2; status=1; }
+  done
   codesign -v --strict --verbose=2 "$app" || status=1
   codesign -v --verbose=2 "$app/Contents/Helpers/worker" || status=1
   plutil -p "$app/Contents/Info.plist"

@@ -178,6 +178,9 @@ package «leanpdf» where
   -- warnings; no effect elsewhere.
   moreLeancArgs :=
     (if System.Platform.isOSX then #["-mmacosx-version-min=15.0"] else #[]) ++ assertsLeancArgs
+  -- The same when a program is linked, or Lake marks it as made for macOS 99.0, unless the caller has set
+  -- MACOSX_DEPLOYMENT_TARGET as `packaging/macos/build-release.sh` does (found by the check of the bundles, 30.23).
+  moreLinkArgs := if System.Platform.isOSX then #["-mmacosx-version-min=15.0"] else #[]
 
 require jpeg2000 from git
   "https://github.com/Beneficial-AI-Foundation/jpeg2000-lean.git" @
