@@ -8516,27 +8516,6 @@ def startWorker (hooks : Hooks) :
   return (some ses, if off then "LEANPDF_VIEWER_WORKER=0 ignored (it works only in viewer-dev)"
     else "", none)
 
-/-- The status-line note while the viewer runs under x64 emulation on ARM64 (`Op.x64Emulated`,
-ledger Decisions 2026-12-15 (21.5b)). -/
-def emulationNote : String :=
-  "x64 emulation on ARM64: the document worker runs without its dynamic-code protection"
-
-/-- The title of the startup warning under x64 emulation (`emulationWarning`). -/
-def emulationTitle : String := "Weaker protection under x64 emulation"
-
-/-- The startup warning under x64 emulation on ARM64 (ledger Decisions 2026-12-15 (21.5b)):
-what still holds, the one protection that is off, what that costs, and the alternative. -/
-def emulationWarning : String :=
-  "LeanPDF is an x64 program running under emulation on an ARM64 PC.\n\n" ++
-  "Still in force: the document worker that reads each PDF runs in an AppContainer with no " ++
-  "capabilities and in a job object with memory and CPU limits. It cannot read or write your " ++
-  "files, use the network, start programs or open other processes.\n\n" ++
-  "Turned off: the worker cannot be forbidden to create executable code at run time, because " ++
-  "Windows' x64 emulator needs to. A memory-safety bug in the worker's native code (its image " ++
-  "decoders) would be easier to turn into running an attacker's code inside the worker. It " ++
-  "would still be confined as above.\n\n" ++
-  "On an x86_64 Windows PC this protection stays on. For documents you do not trust, prefer one."
-
 /-- Parses a window size `WxH` (`LEANPDF_VIEWER_GEOMETRY`), each side 200–10000 pixels. -/
 def parseGeometry (g : String) : Option (Nat × Nat) :=
   match g.splitOn "x" with

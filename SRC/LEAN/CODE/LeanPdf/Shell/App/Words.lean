@@ -7,7 +7,7 @@ import LeanPdf.Shell.Worker.Client
 # The viewer's words (task 30.13; moved from `App/Viewer.lean`; Plan.md §8, §10)
 
 What both viewers, Tk and lean-gtk, say in the same words: the notes of the status line and the title, the
-identity line of full screen (task 12.5), and the names and targets that the document worker sends, made
+identity line of full screen (task 12.5), the warning under x64 emulation (task 21.5b), and the names and targets that the document worker sends, made
 safe to show. Pure and free of Tk. The names are in the namespace of the Tk viewer, where they come from.
 -/
 
@@ -94,6 +94,27 @@ def hiddenNote : String := "the document hides parts of the window (Escape shows
 
 /-- The status note while the document is shown in full screen. -/
 def fullScreenNote : String := "full screen (Escape leaves)"
+
+/-- The status-line note while the viewer runs under x64 emulation on ARM64 (`Op.x64Emulated`,
+ledger Decisions 2026-12-15 (21.5b)). -/
+def emulationNote : String :=
+  "x64 emulation on ARM64: the document worker runs without its dynamic-code protection"
+
+/-- The title of the startup warning under x64 emulation (`emulationWarning`). -/
+def emulationTitle : String := "Weaker protection under x64 emulation"
+
+/-- The startup warning under x64 emulation on ARM64 (ledger Decisions 2026-12-15 (21.5b)):
+what still holds, the one protection that is off, what that costs, and the alternative. -/
+def emulationWarning : String :=
+  "LeanPDF is an x64 program running under emulation on an ARM64 PC.\n\n" ++
+  "Still in force: the document worker that reads each PDF runs in an AppContainer with no " ++
+  "capabilities and in a job object with memory and CPU limits. It cannot read or write your " ++
+  "files, use the network, start programs or open other processes.\n\n" ++
+  "Turned off: the worker cannot be forbidden to create executable code at run time, because " ++
+  "Windows' x64 emulator needs to. A memory-safety bug in the worker's native code (its image " ++
+  "decoders) would be easier to turn into running an attacker's code inside the worker. It " ++
+  "would still be confined as above.\n\n" ++
+  "On an x86_64 Windows PC this protection stays on. For documents you do not trust, prefer one."
 
 /-- Display text from the worker (outline titles, names): unsafe characters
 (`Links.unsafeChar`: controls, bidi overrides) as spaces, at most `Links.maxTitle` characters,
