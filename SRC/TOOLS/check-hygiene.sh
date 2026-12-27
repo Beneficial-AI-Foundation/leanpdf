@@ -160,7 +160,8 @@ if [ "$capscan" = 1 ]; then
         fi ;;
     esac
     lake env lean --run SRC/LEAN/TOOLS/capscan.lean --selftest || status=1
-    lake env lean --run SRC/LEAN/TOOLS/capscan.lean ${gtkargs[@]+"${gtkargs[@]}"} || status=1
+    lake env lean --run SRC/LEAN/TOOLS/capscan.lean ${gtkargs[@]+"${gtkargs[@]}"} ||
+      { echo "capscan: FAILED, exit $? (137: killed, for example for want of memory)" >&2; status=1; }
     SRC/TOOLS/capscan-fixtures/run.sh -q || status=1
   fi
 fi

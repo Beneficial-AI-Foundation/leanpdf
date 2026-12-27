@@ -34,8 +34,15 @@ structure Disk where
 
 namespace Disk
 
-/-- The path without links. -/
-def real (d : Disk) (path : String) : String := (d.links.lookup path).getD path
+/-- The path without links. On Windows `\\` and `/` both stand between the parts of a path, and the system names the
+same file for both; here the name is then the one that the disk has. -/
+def real (d : Disk) (path : String) (windows : Bool := System.Platform.isWindows) : String :=
+  let path := (d.links.lookup path).getD path
+  let plain (p : String) := p.map fun c => if c == '\\' then '/' else c
+  if windows then ((d.files.map (·.1) ++ d.folders).find? (plain · == plain path)).getD path else path
+
+#guard ({ files := [("C:\\a\\b.pdf", .empty)] } : Disk).real "C:\\a/b.pdf" true == "C:\\a\\b.pdf"
+#guard ({ files := [("/a\\b.pdf", .empty)] } : Disk).real "/a/b.pdf" false == "/a/b.pdf"
 
 /-- What is in a file. -/
 def content (d : Disk) (path : String) : Option ByteArray := d.files.lookup (d.real path)

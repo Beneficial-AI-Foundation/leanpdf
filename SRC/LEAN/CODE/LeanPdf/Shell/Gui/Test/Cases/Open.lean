@@ -24,7 +24,9 @@ def basicCase : Test Unit := do
 
 /-- Names that a shell, Tcl or a markup would read in another way. -/
 def oddNameCase : Test Unit := do
-  for name in ["a [exit] $x {b}.pdf", "it's \"quoted\" & <b>.pdf", "-- %s ü 文.pdf"] do
+  -- Windows has no file with one of `"<>` in its name.
+  let quoted := if System.Platform.isWindows then "it's 'quoted' & (b).pdf" else "it's \"quoted\" & <b>.pdf"
+  for name in ["a [exit] $x {b}.pdf", quoted, "-- %s ü 文.pdf"] do
     onFile (← (squares 1).save name) fun d => do
       d.showsPage 0
       same "title" (← d.title) s!"{name} - page 1/1 - LeanPDF"

@@ -150,6 +150,9 @@ import only `Init`/`Std`) and runs the real environment extraction on them throu
     --exe NAME=MODULE   scan this executable instead of the built-in three (repeatable)
     --gtk-exe NAME=MODULE  the same for an executable that is a lean-gtk viewer
     --require NAME      a target that is not built is a failure (for `viewer-gtk`)
+    --only NAME         only this built-in target: an executable, `externs` or `LeanPdfFfi`. Without it the
+                        scan starts itself once for each of them, one after the other, because all of them
+                        in one process need more than 8 GB; a part without an answer is a failure
     --extern-peers M=P1,P2  compare the @[extern]s of module M with those of P1, P2 (repeatable;
                         with --exe, --gtk-exe or --ffi the built-in comparison is dropped)
     --project PREFIX    project module prefix (repeatable; replaces `LeanPdf` + the roots)
@@ -1043,6 +1046,8 @@ structure Opts where
   policy : Option System.FilePath := none
   /-- Targets that must be built (`--require`). -/
   require : List String := []
+  /-- The built-in targets to scan (`--only`); empty: each in a process of its own. -/
+  only : List String := []
   /-- The comparisons of `@[extern]`s given with `--extern-peers`. -/
   peers : List (Name × List Name) := []
   /-- Print the policy the C-API exports currently need, instead of judging. -/
@@ -1062,6 +1067,7 @@ def parseArgs : List String → Opts → Except String Opts
     | [n, m] => parseArgs r { o with exes := o.exes ++ [{ name := n, root := m.toName, gtk := true }] }
     | _ => .error s!"--gtk-exe expects NAME=MODULE, got {a}"
   | "--require" :: a :: r, o => parseArgs r { o with require := o.require ++ [a] }
+  | "--only" :: a :: r, o => parseArgs r { o with only := o.only ++ [a] }
   | "--extern-peers" :: a :: r, o =>
     match a.splitOn "=" with
     | [m, ps] =>
@@ -1228,6 +1234,50 @@ def policyLine (u : ExportUse) : String :=
   let cs := if u.caps.isEmpty then "-" else " ".intercalate (u.caps.map (·.1)).toList
   s!"{u.sym} {cs}"
 
+/-- The name of the comparison of the `@[extern]`s for `--only`. -/
+def externsPart : String := "externs"
+
+/-- The name of the C API for `--only`. -/
+def ffiPart : String := "LeanPdfFfi"
+
+/-- The built-in targets, each of which is scanned in a process of its own. -/
+def parts : List String := (shippedExes ++ gtkViewers).map (·.name) ++ [externsPart, ffiPart]
+
+/-- The exit code of the whole scan from those of its parts: 0 when all passed, 2 when a target was skipped and the
+others passed. Any other code is a failure, also that of a part that was killed (137), and so is a scan of nothing. -/
+def wholeCode (codes : List UInt32) : UInt32 :=
+  if codes.isEmpty || codes.any (fun c => c != 0 && c != 2) then 1 else if codes.contains 2 then 2 else 0
+
+#guard wholeCode [0, 0] == 0 && wholeCode [0, 2, 0] == 2 && wholeCode [2, 1] == 1 && wholeCode [0, 137] == 1 &&
+  wholeCode [] == 1
+
+/-- **The built-in targets, one process after the other** (`--only`). The verdict of each is its own: the built-in
+allowlist is empty, so no entry has to be judged over all of them. -/
+def runParts (args : List String) : IO UInt32 := do
+  let t0 ← IO.monoMsNow
+  let mut codes : List UInt32 := []
+  for part in parts do
+    let out ← IO.Process.output {
+      cmd := "lean", args := (["--run", "SRC/LEAN/TOOLS/capscan.lean", "--only", part] ++ args).toArray }
+    let done := (out.stdout.splitOn "\n").any (·.startsWith "capscan: OK ")
+    -- code 0 without the last line is no answer
+    let code := if out.exitCode == 0 && !done then 1 else out.exitCode
+    for l in out.stdout.splitOn "\n" do
+      unless l.isEmpty || (code == 0 && l.startsWith "capscan: OK ") do IO.println l
+    IO.eprint out.stderr
+    if wholeCode [code] == 1 then
+      IO.println s!"capscan {part}: FAILED, exit {out.exitCode} (137: killed, for example for want of memory)"
+    codes := codes ++ [code]
+  let ms := (← IO.monoMsNow) - t0
+  let bad := (codes.filter fun c => wholeCode [c] == 1).length
+  let code := wholeCode codes
+  if code == 1 then IO.println s!"capscan: FAILED: {bad} of {codes.length} targets ({ms} ms)"
+  else if code == 2 then IO.println s!"capscan: incomplete (a target was skipped; {ms} ms)"
+  else IO.println s!"capscan: OK ({codes.length} targets, each in a process of its own: {parts}; {ms} ms)"
+  return code
+
+#guard allowlist.isEmpty
+
 /-- Entry point. -/
 def run (args : List String) : IO UInt32 := do
   let o ← match parseArgs args {} with
@@ -1237,10 +1287,15 @@ def run (args : List String) : IO UInt32 := do
     return if (← selftest) == 0 then 0 else 1
   -- `--exe`/`--ffi` replace the built-in targets (and the built-in allowlist and policy)
   let custom := !o.exes.isEmpty || !o.ffi.isEmpty || !o.peers.isEmpty
-  let exes := if custom then o.exes else shippedExes
-  let ffis ← if custom then pure o.ffi else
+  if !custom && o.only.isEmpty && !o.emitPolicy then return ← runParts args
+  if let some n := o.only.find? (!parts.contains ·) then
+    IO.eprintln s!"capscan: --only {n}: no such target, there are {parts}"
+    return 2
+  let wanted (n : String) : Bool := o.only.isEmpty || o.only.contains n
+  let exes := if custom then o.exes else shippedExes.filter (wanted ·.name)
+  let ffis ← if custom then pure o.ffi else if !wanted ffiPart then pure [] else
     match ← lakefileFfiModules with
-    | .ok ms => pure [("LeanPdfFfi", ms)]
+    | .ok ms => pure [(ffiPart, ms)]
     | .error e => do IO.eprintln s!"capscan: {e}"; return 2
   let cfg : Config := {
     project := if o.project.isEmpty then
@@ -1264,7 +1319,7 @@ def run (args : List String) : IO UInt32 := do
     rs := rs.push (e.name, r)
   -- the lean-gtk viewers: roots like the others when they are built (tasks 30.8, 30.16a)
   let mut absent := false
-  for e in (if custom then [] else gtkViewers) do
+  for e in (if custom then [] else gtkViewers.filter (wanted ·.name)) do
     let why ← do
       if !(← toolkitAvailable) then pure (some "the option gtk is off")
       else if !(← (oleanPath o.oleanDir e.root).pathExists) then pure (some s!"{e.root} is not built")
@@ -1281,7 +1336,7 @@ def run (args : List String) : IO UInt32 := do
       IO.println s!"capscan {e.name}: {if needed then "MISSING" else "not scanned"}, {why}"
   -- its interpreter's foreign functions against lean-gtk's declarations
   let mut badPeers := 0
-  for (m, ps) in (if custom then o.peers else externPeers) do
+  for (m, ps) in (if custom then o.peers else if wanted externsPart then externPeers else []) do
     let there ← if custom then pure true
       else if !(← toolkitAvailable) then pure false
       else (m :: ps).allM fun n => do
