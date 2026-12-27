@@ -228,6 +228,18 @@ def Says (s : State) (m : Gui.Msg) (cmd : Gui.Cmd) : Prop :=
   | .key k _ => k.down = true ∧ KeyAnswers k s cmd
   | _ => False
 
+/-- What states an answer is an operation of the shell. -/
+theorem says_app {s m cmd} (h : Says s m cmd) : ∃ fx, cmd = .app fx := by
+  unfold Says at h
+  split at h
+  · obtain ⟨_, _, -, -, e⟩ := h; exact ⟨_, e⟩
+  · obtain ⟨_, -, -, e⟩ := h; exact ⟨_, e⟩
+  · obtain ⟨_, -, e⟩ := h; exact ⟨_, e⟩
+  · obtain ⟨_, -, -, -, e⟩ := h; exact ⟨_, e⟩
+  · obtain ⟨k, -, -, -, ⟨-, _, _, -, -, -, e⟩ | ⟨-, _, _, -, -, -, e⟩⟩ := h <;> exact ⟨_, e⟩
+  · obtain ⟨-, -, ⟨-, _, _, -, -, -, e⟩ | ⟨-, _, _, -, -, -, e⟩⟩ := h <;> exact ⟨_, e⟩
+  · exact h.elim
+
 /-- A key: an answer comes from a question or the chooser. -/
 theorem p_key (k a s) : (∀ c ∈ (key k a s).cmds, cmdOk c ∨ k.down = true ∧ KeyAnswers k s c) ∧
     Sends (key k a s).send ∧ KeepsS s (key k a s).state := by
