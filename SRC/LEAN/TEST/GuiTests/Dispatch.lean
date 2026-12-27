@@ -149,8 +149,6 @@ def lateImage : Msg := replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true)
 
 /-- One message of every kind that is not built, with the row that builds it. -/
 def unbuilt : List (Msg × String) := [
-  (.overlay .selectAll, "30.12"), (.overlay (.copy none), "30.12"), (.overlay (.find .start), "30.12"),
-  (.overlay (.find .next), "30.12"), (.overlay (.openLink "http://x"), "30.12"),
   (.edit (.tool .draw), "30.12"), (.edit (.highlight none), "30.12"), (.edit .highlightTool, "30.12"),
   (.edit .showAll, "30.12"), (.edit (.note none), "30.12"), (.edit (.noteEvent .editButton), "30.12"),
   (.edit (.noteText ""), "30.12"), (.edit .deleteNote, "30.12"), (.edit .deleteMark, "30.12"),
@@ -166,13 +164,12 @@ def unbuilt : List (Msg × String) := [
   t.send.map areaOf == ["chrome"] && t.cmds.isEmpty &&
     (update m opened).1.chrome.status.endsWith s!"(task {row})"
 -- The list has every area with something to build.
-#guard (unbuilt.map (areaOf ·.1)).eraseDups == ["overlay", "edit", "files"]
+#guard (unbuilt.map (areaOf ·.1)).eraseDups == ["edit", "files"]
 
 -- Every answer of the worker reaches the area that wants it: they say so, or take it.
 #guard
-  let k : View.Key := opened.canvas.key opened.gen 0
   let status (w : Want) := (after opened [.answer w (said .bye)]).chrome.status
-  [(Want.text 1 0, "30.12"), (.links 1 0, "30.12"), (.preview 1 .info, "30.12"),
+  [(Want.preview 1 .info, "30.12"),
    (.attachment 1 0, "30.14"), (.save .info, "30.14")].all fun (w, row) =>
      (status w).endsWith s!"(task {row})"
 
@@ -239,7 +236,7 @@ def busyWindow : State :=
   s.opened == [.find] && t.opened == [] && (after t [press .escape]).opened == []
 -- Escape also ends the selection.
 #guard
-  let s : State := { opened with overlay := { opened.overlay with sel := some (0, 1, 2) } }
+  let s : State := { opened with overlay := { opened.overlay with sel := some ⟨⟨0, 1⟩, ⟨0, 2⟩⟩ } }
   (after s [press .escape]).overlay.sel == none
 -- A press on the pages closes the find bar and keeps the pop-over, whose tool it uses.
 #guard (after busyWindow [.pressed .pages]).opened == [.hlPop]

@@ -14,6 +14,6 @@ open LeanPdf.Shell.Effect
 
 /-- Hands an address to the web browser. -/
 def link (f : LinkFx) : App (Option Reply) :=
-  return some (.notBuilt (Fx.link f).name "30.12, after the decision 30.7b")
+  return some (.notBuilt (Fx.link f).name "30.7b")
 
 end LeanPdf.Shell.Gui.Exec

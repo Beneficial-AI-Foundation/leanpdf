@@ -89,33 +89,33 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Select text by dragging, within a page | yes | yes | planned | 30.12 | `gui.select.copy` |
-| Double click selects a word | yes | yes | planned; the click count is ours to make (§1.15) | 30.12 | `gui.select.copy` |
-| Triple click selects a line | no | yes | planned | 30.12 | `gui.select.copy` |
+| Select text by dragging, within a page | yes | yes | yes, also over several pages; at the edge the pages scroll | 30.12 | `gui.select.copy` |
+| Double click selects a word | yes | yes | yes; we count the clicks (§1.15) | 30.12 | `gui.select.copy` |
+| Triple click selects a line | no | yes | yes | 30.12 | `gui.select.copy` |
 | Shift+click extends the selection | no | yes | will lack | **gap 9** | — |
-| Copy, `Cmd.copy` | Ctrl+C, Edit, context menu | ⌘C, Edit, context menu | planned | 30.12 | `gui.select.copy` |
-| Select All on Page, `Cmd.selectAll` | Ctrl+A | ⌘A | planned | 30.12 | `gui.select.copy` |
-| Selection as one band per line, in blue | `#3874f2` at 35 % | the system's accent colour | planned, as Tk; the accent colour will lack on macOS | 30.12, **gap 10** | `gui.look.fills` |
-| Copy says how many characters are not visible | yes | yes | planned | 30.13 | `gui.warn.honest` |
+| Copy, `Cmd.copy` | Ctrl+C, Edit, context menu | ⌘C, Edit, context menu | yes | 30.12 | `gui.select.copy` |
+| Select All on Page, `Cmd.selectAll` | Ctrl+A | ⌘A | yes | 30.12 | `gui.select.copy` |
+| Selection as one band per line, in blue | `#3874f2` at 35 % | the system's accent colour | yes, as Tk; the accent colour will lack on macOS | 30.12, **gap 10** | `gui.look.fills` |
+| Copy says how many characters are not visible | yes | yes | yes | 30.12 | `gui.warn.honest` |
 
 ### 1.4 Find
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Find, `Cmd.find` | Ctrl+F; a bar under the toolbar | ⌘F; a field in the toolbar | planned, as a bar | 30.12, 30.13 | `gui.find.wrap` |
-| Find next, `Action.findNext` | F3; Return in the bar | ⌘G, F3; Return | planned; Return needs our own key route | 30.12, N5 | `gui.find.wrap` |
-| Find previous, `Action.findPrev` | Shift+F3; Shift+Return in the bar | ⇧⌘G, Shift+F3 | planned; same | 30.12, N5 | `gui.find.wrap` |
-| All hits marked, the current one in orange; counts per page and document | yes | yes | planned | 30.12 | `gui.find.wrap` |
-| One search stops at 400 pages or 60 s and can go on | yes | yes | planned | 30.12, 30.14 | `gui.find.wrap` |
+| Find, `Cmd.find` | Ctrl+F; a bar under the toolbar | ⌘F; a field in the toolbar | yes, as a bar; the search goes along with the typing | 30.12, 30.13 | `gui.find.wrap` |
+| Find next, `Action.findNext` | F3; Return in the bar | ⌘G, F3; Return | yes: F3 everywhere, Return in the bar; ⌘G not yet | 30.12, N5 | `gui.find.wrap` |
+| Find previous, `Action.findPrev` | Shift+F3; Shift+Return in the bar | ⇧⌘G, Shift+F3 | yes; same | 30.12, N5 | `gui.find.wrap` |
+| All hits marked, the current one in orange; counts per page and document | yes | yes | yes | 30.12 | `gui.find.wrap` |
+| One search stops at 400 pages or 60 s and can go on | yes | yes | yes | 30.12, 30.14 | `gui.find.wrap` |
 
 ### 1.5 Links and jumps
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Click on an internal link jumps | yes | yes | planned | 30.12 | `gui.nav.jump` |
-| External link: exact address shown; Open in Browser, Copy Address, Cancel (default) | Tk dialog | system sheet | planned, differently: a sheet drawn in our window on all three; opening through our own `Op.openUri` | 30.12, 30.7b, G1b | `gui.link.confirm` |
+| Click on an internal link jumps | yes | yes | yes | 30.12 | `gui.nav.jump` |
+| External link: exact address shown; Open in Browser, Copy Address, Cancel (default) | Tk dialog | system sheet | yes, differently: a panel in our window; Open in Browser says "not built yet" until 30.7b | 30.12, 30.7b, G1b | `gui.link.confirm` |
 | An address that macOS would rewrite is not opened | not applicable | yes | planned, differently: opened through `/usr/bin/open`; whether that rewrites it was not checked | 30.16 | `gui.link.confirm` |
-| Target of a link in the status line under the pointer | yes | no; the cursor only | planned, differently: a small view over each link | 30.12, N2 | `gui.nav.jump` |
+| Target of a link in the status line under the pointer | yes | no; the cursor only | not yet: moves without a button do not arrive. A small view over each link would hear them, but would take the presses from the canvas | N2 | `gui.nav.jump` |
 | Go to page, `Cmd.gotoPage` | Ctrl+G; a bar | ⌥⌘G; the page field | built on Linux | 30.13, N5 | `gui.nav.jump` |
 | Back, `Cmd.back` | Alt+Left | ⌘[ | built on Linux | 30.13 | `gui.nav.jump` |
 | Forward, `Cmd.forward` | Alt+Right | ⌘] | built on Linux | 30.13 | `gui.nav.jump` |
@@ -273,7 +273,8 @@ By reading at `55d37cb`: a view hears a tap (`onTap`) without its place, count, 
 double-tap gesture (`LeanGtk/Tree/Node.lean`, `Handlers`; `docs/safety.md`, "Missing from the API"). Word
 and line selection, the context menu at a point, placing a note and Shift+click need them. The way round is
 `Sub.activated` (`LeanGtk/App/Sub.lean`), which passes on every button press and release; we count the clicks and find
-the view ourselves. Not tried. It concerns 30.12 and 30.13.
+the view ourselves. Built so in 30.12a and 30.13. Moves come from `onAdjust .point`, which a view gets while the primary button is
+held since a press on it, also outside of it. For the time between clicks we start a timer.
 
 ### 1.16 What a user would miss most, in order
 

@@ -109,19 +109,46 @@ structure PagePoint where
   /-- The point. -/
   pt : Raster.Geom.Pt
 
-/-- What the pointer did over the pages. lean-gtk's tap has no position, button, click count or
-modifiers (need N10), so the dispatcher makes this value from `LeanGtk.Sub.activated`, which reports
-presses and releases anywhere in the window. Moves are not reported (need N2), and the count of clicks
-is always 1: both are for task 30.12. -/
+/-- What the pointer did. lean-gtk's tap has no position, button, click count or modifiers (need N10),
+so the dispatcher makes this value: presses and releases anywhere in the window from
+`LeanGtk.Sub.activated`, moves from `Msg.dragged`, which the canvas sends while the primary button is held
+since a press on the pages. Moves without a button are not reported (need N2). -/
 structure Pointer where
   /-- What happened, the button with it. -/
   action : LeanGtk.PointerAction
   /-- Where, logical pixels of the window. -/
   position : LeanGtk.Point
+  /-- Where, logical pixels of the canvas; outside of it if another view or no view is there. -/
+  onCanvas : LeanGtk.Point := position
   /-- 1 for a click, 2 for a double click (a word), 3 for a triple click (a line). -/
   clicks : Nat := 1
   /-- The modifier keys. -/
   modifiers : LeanGtk.Modifiers := {}
+
+/-- The last press of a button, to count clicks. A program has no clock, and only X11 gives the time of an
+event, so the time is a timer (`Msg.pauseOver`). -/
+structure Clicks where
+  /-- The button. -/
+  button : UInt8 := 0
+  /-- Where, logical pixels of the window. -/
+  position : LeanGtk.Point := ⟨0, 0⟩
+  /-- 1 to 3; 0: the pause after it is over. -/
+  count : Nat := 0
+  /-- Presses so far: which press a timer was started for. -/
+  serial : Nat := 0
+
+/-- Most time between two clicks of a double click, ns (500 ms, as in Tk). -/
+def clickGap : Nat := 500000000
+
+/-- Two points are at most `n` logical pixels apart along each axis. -/
+def near (n : Nat) (a b : LeanGtk.Point) : Bool :=
+  (a.x - b.x).units.natAbs ≤ 64 * n && (a.y - b.y).units.natAbs ≤ 64 * n
+
+/-- **The next press**: it goes on with the count if it is the same button at the same place (within 4
+pixels) in time; after a triple click a new count begins. -/
+def Clicks.next (c : Clicks) (button : UInt8) (position : LeanGtk.Point) : Clicks :=
+  let goesOn := c.button == button && 0 < c.count && c.count < 3 && near 4 c.position position
+  { button, position, count := if goesOn then c.count + 1 else 1, serial := c.serial + 1 }
 
 /-- What a press hit, as far as it closes something open (`Toolbar.onClick`). -/
 inductive Place where

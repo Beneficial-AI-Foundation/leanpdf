@@ -17,6 +17,8 @@ send messages to others (`Step.send`), and these are handled before anything els
   adds the repeats of a held key.
 * A press goes to the chrome, which knows what is where; over the pages it comes back as `Msg.pressed` and
   `Msg.pointer`, which is offered to the marks, then to the overlay.
+* The dispatcher counts the clicks (`Clicks.next`) and adds the pointer's place on the canvas
+  (`State.onCanvas`). While the question about a link is open, a press goes only to it.
 * News go to all areas, each of which may change its own part.
 * An answer of the worker goes to the area that wants it (`answer`).
 * While a save runs, what would change the document is refused (`Msg.whileBusy`).
@@ -134,11 +136,16 @@ def handle (m : Msg) (s : State) : Turn :=
   | .gesture e act => match e.raw with
     | .key k => key k (some act) s
     | .pointer p =>
-      let released := match p.action with
-        | .up _ => [.canvas .released]
-        | _ => []
-      { state := s, send := .chrome (.press
-          { action := p.action, position := p.position, modifiers := p.modifiers } (some act)) :: released }
+      let there : Pointer := { action := p.action, position := p.position, modifiers := p.modifiers
+                               onCanvas := s.onCanvas p.position, clicks := max 1 s.clicks.count }
+      let tell (p : Pointer) : Msg := if s.overlay.asked.isSome then .pointer p (some act) else .chrome (.press p (some act))
+      match p.action with
+      | .down button =>
+        let clicks := s.clicks.next button p.position
+        { state := { s with clicks }, cmds := [.after clickGap (.pauseOver clicks.serial)]
+          send := [tell { there with clicks := clicks.count }] }
+      | .up _ => { state := s, send := [tell there, .canvas .released] }
+      | _ => { state := s, send := [tell there] }
     | _ => { state := s }
   | .held k => if k.repeat then key k none s else { state := s }
   | .key k act => key k act s
@@ -146,6 +153,10 @@ def handle (m : Msg) (s : State) : Turn :=
     | some instead => { state := s, send := instead }
     | none => (((Edit.pointer p act s).map (Turn.edit s)).orElse fun _ =>
         (Overlay.pointer p act s).map (.overlay s)).getD { state := s }
+  | .dragged p => { state := s, send :=
+      [.pointer { action := .move, position := s.onWindow p, onCanvas := p, clicks := max 1 s.clicks.count }] }
+  | .pauseOver n =>
+    { state := if s.clicks.serial == n then { s with clicks.count := 0 } else s }
   | .window (.resized size) => { state := { s with window := s.opts.pixels size } }
   | .window .closeRequested => { state := s, send := [.command .quit] }
   | .window _ => { state := s }

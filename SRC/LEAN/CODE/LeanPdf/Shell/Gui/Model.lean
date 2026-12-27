@@ -43,7 +43,7 @@ namespace LeanPdf.Shell.Gui
 
 open LeanPdf.Shell.App
 
-/-- **The state of the viewer.** `opts`, `window` and `gen` are changed only by the dispatcher. -/
+/-- **The state of the viewer.** `opts`, `window`, `gen` and `clicks` are changed only by the dispatcher. -/
 structure State where
   /-- The options of this run. -/
   opts : Options
@@ -64,6 +64,8 @@ structure State where
   side : Side.Part := {}
   /-- The document and its file. -/
   files : Files.Part := {}
+  /-- The last press of a button. Changed only by the dispatcher. -/
+  clicks : Clicks := {}
   /-- The requests to the worker. -/
   work : Work.Part := {}
 
