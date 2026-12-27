@@ -17,4 +17,9 @@ namespace LeanPdf.Proofs
 theorem web_address_confirmed : LeanPdfSpec.web_address_confirmed :=
   @LeanPdf.Shell.Effect.web_address_confirmed
 
+/-- `LeanPdfSpec.web_address_confirmed_tk` holds: it is
+`LeanPdf.Shell.Effect.web_address_confirmed_tk`. -/
+theorem web_address_confirmed_tk : LeanPdfSpec.web_address_confirmed_tk :=
+  @LeanPdf.Shell.Effect.web_address_confirmed_tk
+
 end LeanPdf.Proofs
