@@ -325,6 +325,19 @@ meta if get_config? gtk == some "true" then do
       (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
       (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ hardenFlags) (← nativeCc) (ourCTrace pkg)
 
+  /-- `SRC/NATIVE/c/file_win.c` (task 30.17b): what `fileMode` is elsewhere, and more, for Windows. Like `workerSandbox`
+  it needs the Windows headers, so the clang of MSYS2's CLANG64 compiles it (`winClang64`); without one, and on other
+  systems, every function of it is an error. -/
+  target fileWin pkg : FilePath := do
+    let src ← inputTextFile <| pkg.dir / "SRC" / "NATIVE" / "c" / "file_win.c"
+    let oFile := pkg.buildDir / "c" / "file_win.o"
+    if let some env ← winClang64 then
+      let weak := #["--target=x86_64-w64-windows-gnu", "-I", (← getLeanIncludeDir).toString]
+      return ← buildO oFile src weak (#["-O2", "-Wall", "-Wextra", "-DLEANPDF_WIN_SDK"] ++ hardenFlags)
+        (env / "bin" / "clang.exe") (ourCTrace pkg)
+    buildO oFile src (#["-I", (← getLeanIncludeDir).toString] ++ (← nativeWeakArgs))
+      (nativePic ++ #["-O2", "-Wall", "-Wextra"] ++ hardenFlags) (← nativeCc) (ourCTrace pkg)
+
   /-- The lean-gtk viewer (tasks 30.8, 30.9; `SRC/DOC/gtk-shell-design.md` §2.4): the display side of its
   interpreter and the program. The modules that import `LeanGtk` are named in
   `SRC/LEAN/TOOLS/axiom-audit.lean` (`gtkModules`): a new one is added there. -/
@@ -384,7 +397,7 @@ meta if get_config? gtk == some "true" then do
   lean_exe «viewer-gtk-test» where
     srcDir := "SRC/LEAN/APPS"
     root := `LeanPdfViewerGtkTest
-    moreLinkObjs := #[fileMode]
+    moreLinkObjs := #[fileMode, fileWin]
     moreLinkArgs := windowsGtkLinkArgs
 
   /-- Test-only (task 30.10b): the pure checks of the lean-gtk viewer and the roots of the two programs
@@ -669,7 +682,7 @@ meta if get_config? gtk == some "true" then do
              env := #[("LEANPDF_MACOS_LAKE_DONE", some "1")] }
       return pkg.dir / "SRC" / "NATIVE" / "macos" / "gtk" / "build" / "LeanPdfGtk.app"
 
-  /-- `libleanpdfgtkwin.a`: `macosGtkLib` for Windows (task 30.17a), without `fileMode`. It builds on every
+  /-- `libleanpdfgtkwin.a`: `macosGtkLib` for Windows (task 30.17a), with `fileWin` for `fileMode`. It builds on every
   system. **Linking from an archive keeps the sound shim out**: the linker takes only what is used, while Lake
   hands every C object of lean-gtk to the linker of a `lean_exe`. -/
   target windowsGtkLib pkg : FilePath := do
@@ -678,9 +691,10 @@ meta if get_config? gtk == some "true" then do
         `LeanGtk.Tree.BundledFonts] do
       let some mod ← findModule? n | error s!"module {n} not found"
       infos := infos.push (← mod.linkInfoNoExport.fetch)
-    (Job.collectArray infos).bindM fun is => do
-      let objs := is.foldl (fun acc i => i.objs.foldl
-        (fun a o => if a.contains o then a else a.push o) acc) #[]
+    let own ← fileWin.fetch
+    ((Job.collectArray infos).zipWith (·, ·) own).bindM fun (is, own) => do
+      let objs := (is.foldl (fun acc i => i.objs.foldl
+        (fun a o => if a.contains o then a else a.push o) acc) #[]).push own
       -- The list of the inputs, for `SRC/TOOLS/capability-scan.py`, as Lake writes one for an executable.
       createParentDirs (pkg.staticLibDir / "libleanpdfgtkwin.rsp")
       IO.FS.writeFile (pkg.staticLibDir / "libleanpdfgtkwin.rsp")

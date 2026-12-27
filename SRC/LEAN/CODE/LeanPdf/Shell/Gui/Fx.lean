@@ -159,6 +159,9 @@ structure Target where
   realDirWritable : Bool
   /-- The path without symbolic links: two names of one file have the same. -/
   real : String
+  /-- The system said so, or that there is nothing. If not, `real` is only the path that was asked for, and this file can be
+  any other one that is there. -/
+  sure : Bool
   deriving DecidableEq, Repr
 
 /-- Answers to `FileFx`. -/

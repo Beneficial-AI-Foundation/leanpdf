@@ -16,8 +16,8 @@
  *
  * No network, no process, no contents of a file. Linked only into the programs of the lean-gtk
  * viewer (`fileMode` in lakefile.lean), bound in SRC/LEAN/CODE/LeanPdf/Shell/Run/FileMode.lean.
- * Windows (task 30.17a): refusals, so that the test program links there. The viewer for Windows does
- * not call these functions (`Run/DisplayWin.lean`); its rights of a file are task 30.17b.
+ * Windows: refusals, so that the test program links there. The viewer for Windows does not call these
+ * functions; what it has in their place is file_win.c (task 30.17b).
  *
  * Lean calling conventions (Lean 4.36): the IO world token is erased, the result is an IO result
  * object, `@&` arguments are borrowed.
@@ -29,7 +29,7 @@
 
 static lean_obj_res not_built(void) {
     return lean_io_result_mk_error(lean_mk_io_user_error(
-        lean_mk_string("the rights of a file: not built yet on Windows (task 30.17b)")));
+        lean_mk_string("the rights of a file: not on Windows, see file_win.c")));
 }
 LEAN_EXPORT lean_obj_res leanpdf_file_copy_mode(b_lean_obj_arg target, b_lean_obj_arg tmp) {
     (void)target; (void)tmp;

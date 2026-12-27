@@ -2,7 +2,7 @@ import LeanPdf.Shell.Gui.Main
 import LeanGtk.Backend.Win.Loop
 
 /-!
-# lean-gtk's Win32 host as an `App` program (task 30.17a)
+# lean-gtk's Win32 host as an `App` program (tasks 30.17a, 30.17b)
 
 Phase 30, Decision D30 (1) of the ledger; `SRC/DOC/gtk-shell-design.md` §3, §4.3 and Appendix A. What
 `Host.lean` does for X11 and `HostMac.lean` for macOS: lean-gtk's loop for Windows (`Win.Loop`) runs over our
@@ -21,12 +21,14 @@ the tree for screen readers, which is made from the first question on. A tree th
 name with a zero character) does not end the run here, as it would on macOS: there is none then
 (`Stats.treeless`).
 
+**Files.** The Open and Save dialogs of Windows stand in for the chooser in the window (`Files/Panel.lean`), as the panels
+do on macOS, and files can be dropped on the window. The grants come with the answers of the shim
+(`Run/DisplayWin.lean`). lean-gtk gives only files on a drive with a letter. If the user chooses one on a share of a server,
+its answer is "failed", and the chooser in the window opens, which can show shares; a drop with such a file is refused
+without a word to the program (`Win/Loop.lean`, `State.dropped`).
+
 **What it has not.**
 
-* `files`: the shim always lets files be dropped on the window. We have no call for their names before task
-  30.17b, so the host answers that they are gone, and lean-gtk counts the drop as refused; asking would end
-  the run.
-* `dialog`, and our own chooser of files (`winHandlers`): not built before task 30.17b, and the window says so.
 * `appearance`: off, as on macOS: the colours of our bars are fixed and light (`Chrome/Look.lean`).
 * `pointer`: our operations have no call for the shape, so it stays the arrow.
 -/
@@ -59,8 +61,9 @@ def win : LeanGtk.Win.Loop.Ops (Host μ ε ρ S) μ ε ρ μ where
   readback w h := ask (.window (.winReadback w h))
   copy units deadline := ask (.window (.winCopy units deadline))
   paste most := ask (.window (.winPaste most))
-  files _ := pure none
-  dialog serial d deadline := ask (.window (.winDialog serial (LeanGtk.Win.Dialog.mode d.mode) d.title deadline))
+  files serial := return (← ask (.window (.winFiles serial)) : Option NativeDrop).map (·.reply)
+  dialog serial d deadline := ask (.window (.winDialog serial (LeanGtk.Win.Dialog.mode d.mode) d.title
+    (LeanGtk.Win.Dialog.pattern d) (LeanGtk.Win.Dialog.extension d) deadline))
   chosen := return (← ask (.window .winChosen) : Option NativeChoice).map (·.reply)
   appearance := ask (.window .winAppearance)
   ime a := ask (.window (.winIme a.serial (winCoordinate a.caret.x0) (winCoordinate a.caret.y0)
@@ -75,12 +78,18 @@ def winTurn : Unit → Host μ ε ρ (WinState σ μ ε ρ) (Sum LeanGtk.Win.Loo
   | .inl stats => return .inl stats
   | .inr next => set next; return .inr ()
 
+/-- What lean-gtk says about a dialog, in the words of the files, as `panelAnswer` for macOS. -/
+def winPanelAnswer : LeanGtk.Mac.Panels.Completion → Msg
+  | .selected g => .files (.panel g.dialog.id (.chosen g.path (g.dialog.mode == .saveFile)))
+  | .cancelled d => .files (.panel d.id .cancelled)
+  | .failed d => .files (.panel d.id .failed)
+
 /-- lean-gtk's configuration for Windows from that of the other hosts. The scale of the monitor comes with the
 window; a scale that was asked for has no effect here. -/
 def winConfig (fonts : LayoutFonts .default) (cfg : LeanGtk.Driver.Config) (checkFrames : Bool) :
-    LeanGtk.Win.Loop.Config μ .default :=
+    LeanGtk.Win.Loop.Config Msg .default :=
   { backend := { fonts, background := cfg.background, applicationName := cfg.applicationName }
-    size := cfg.size, stopAfter := cfg.stopAfter, checkFrames }
+    size := cfg.size, stopAfter := cfg.stopAfter, checkFrames, dialog := some winPanelAnswer }
 
 /-- The most characters of a window's title, as `macTitleMax`: lean-gtk ends the run for a title of more than
 4096 bytes (`Win.Loop.Settings.of`), and a character has at most four. -/
@@ -94,37 +103,24 @@ def winTitles (p : Program σ μ ε ρ) : Program σ μ ε ρ :=
 
 /-- **The Windows host of the program `p`** as one program of the effect layer: it opens the window and returns
 when the program ends. `checkFrames` reads every frame back and compares it, for tests. -/
-def runWin (fonts : LayoutFonts .default) (h : Handlers μ ε ρ) (p : Program σ μ ε ρ)
+def runWin (fonts : LayoutFonts .default) (h : Handlers Msg ε ρ) (p : Program State Msg ε ρ)
     (cfg : LeanGtk.Driver.Config) (checkFrames : Bool := false) : App LeanGtk.Win.Loop.Stats :=
-  match LeanGtk.Win.Loop.start (τ := μ) (winTitles p) (winConfig fonts cfg checkFrames) .ordinary with
+  match LeanGtk.Win.Loop.start (τ := Msg) (winTitles p) (winConfig fonts cfg checkFrames) .ordinary with
   | .error e => .throw (.userError (toString e))
   | .ok s => Host.toApp h s do
     tryFinally (drive winTurn turns ()) do
-      LeanGtk.Win.Loop.cleanup win (← getThe (WinState σ μ ε ρ))
+      LeanGtk.Win.Loop.cleanup win (← getThe (WinState State Msg ε ρ))
 
 end LeanPdf.Shell.Gui.Host
 
 namespace LeanPdf.Shell.Gui
 
-/-- The answer to an effect that the viewer for Windows does not have before task 30.17b: the chooser of files
-says so in place of a folder. Our chooser knows only paths that begin with `/`. -/
-def winMissing : Fx → Option Reply
-  | .chooser (.start save _) =>
-    let what := if save then "choosing where to save" else "choosing a file"
-    some (.chooser (.listed "" (.error (notBuiltText what "30.17b"))))
-  | _ => none
-
-/-- The session's handlers without what is missing here. -/
-def winHandlers (h : Host.Handlers Msg Fx Reply) : Host.Handlers Msg Fx Reply :=
-  { h with effect := fun e => match winMissing e with
-      | some r => return some r
-      | none => h.effect e }
-
 /-- The window on Windows. -/
 def winHost : WindowHost := fun fonts handlers prog config =>
-  return (← Host.runWin fonts (winHandlers handlers) prog config).code
+  return (← Host.runWin fonts handlers prog config).code
 
-/-- How the viewer runs on Windows: the keys of the other systems, and no dropped files before task 30.17b. -/
-def winSetup : Setup := { takesDrops := false }
+/-- How the viewer runs on Windows: the keys of the other systems, the dialogs of the system for files, and the paths of
+Windows. -/
+def winSetup : Setup := { systemFiles := true, windows := true }
 
 end LeanPdf.Shell.Gui

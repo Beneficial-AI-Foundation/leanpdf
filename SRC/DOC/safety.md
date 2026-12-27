@@ -575,6 +575,11 @@ therefore for ours. Each claim is labelled with the level at which it holds.
 * `SRC/NATIVE/c/file_mode.c`, in the lean-gtk viewer (`viewer-gtk`) alone, which has no Tcl to ask:
   it copies the permission bits of a replaced file onto the new one (`stat`, `chmod`) and says
   whether a path may be written (`access`). It reads no file, opens nothing and has no network.
+* `SRC/NATIVE/c/file_win.c`, in the lean-gtk viewer for Windows (`viewer-gtk-win.exe`) alone: the full name of a
+  file, whether it may be written, putting a finished file in the place of another one (`MoveFileExW`), its access
+  list, and `ShellExecuteExW` with a web address. It reads no contents of a file and has no network. The names of
+  dropped files and of the files chosen in the dialogs of Windows come from lean-gtk's `c/win/lgtk_win.c`, so grants
+  of these sources are as good as that code; `Run/DisplayWin.lean` takes them only after its record of the user's action.
 * AppKit, Swift and the OS. The macOS app's own file access is Swift code, not covered by a
   proof: the Files Touched log records the accesses the Swift code logs at its call sites, and
   the app self-test checks it for an open, a save, an XFDF export and an XFDF import; the binary
@@ -655,7 +660,7 @@ within the extraction run (C6), a repair path proven total and bounded that neve
   monitor-approved operation with one `IO` primitive. They are audited, not proven, and the
   capability theorems are about the model they implement.
 * **Our C, Tk, and Swift.** `SRC/NATIVE/c/tk_shim.c` and the Tcl/Tk libraries, in the lean-gtk viewer
-  `SRC/NATIVE/c/file_mode.c`, and in the macOS app the C API and AppKit, are code in the shell process. They do not parse PDF bytes, but they share the
+  `SRC/NATIVE/c/file_mode.c` (Windows: `file_win.c`), and in the macOS app the C API and AppKit, are code in the shell process. They do not parse PDF bytes, but they share the
   address space with everything else and handle pixels, texts and addresses that come from a document.
 * **XFDF in the GUI process** (§2.4): a file the user imports is parsed there, by Lean code under
   `Xfdf.Limits`, without a sandbox.

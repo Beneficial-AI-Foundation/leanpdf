@@ -1,10 +1,11 @@
 import LeanPdf.Shell.Gui.Test.Answers
+import LeanPdf.Shell.Gui.Test.System
 
 /-!
 # Cases: opening a file, the worker, the start and the end (task 30.15)
 
-Test-only, never shipped. Most of these run with the real worker, or with a stand-in for it: a script that
-sleeps, dies or refuses. What only the program itself can show (its exit codes, its messages on the
+Test-only, never shipped. Most of these run with the real worker, or with a stand-in for it that
+sleeps, dies or refuses (`Test/System.lean`). What only the program itself can show (its exit codes, its messages on the
 terminal, a missing display) is in `SRC/TOOLS/gui-smoke.sh`.
 -/
 
@@ -166,21 +167,10 @@ def settingsCase : Test Unit := do
     d.isOn "an action without a page" 0
     d.showsPage 0
 
-/-- Writes a program that stands in for the worker, and the runs that use it. -/
-def standIn (name script : String) : Test Run.Backend := do
-  let file := (← read).dir / name
-  IO.FS.writeFile file ("#!/bin/sh\n" ++ script)
-  IO.setAccessRights file { user := { read := true, write := true, execution := true } }
-  let file ← IO.FS.realPath file
-  return { workerExe := pure file }
-
-/-- The real worker, for a stand-in to end in. -/
-def realWorker : IO System.FilePath := return (← IO.appDir) / "worker"
-
 /-- A worker that never answers. -/
 def stallCase : Test Unit := do
   let file ← (squares 1).save "one.pdf"
-  match ← live file (backend := ← standIn "sleeper" "exec sleep 600\n") with
+  match ← live file (backend := ← standIn "sleeper" .sleeps) with
   | .error code => fault s!"exit code {code}"
   | .ok d =>
     try
@@ -208,9 +198,7 @@ def noWorkerCase : Test Unit := do
   match ← live file (backend := { workerExe := pure missing }) with
   | .error code => same "without a worker: exit code" code 1
   | .ok d => fault "without a worker a window was opened"; d.finish
-  let count := (← IO.FS.realPath (← read).dir) / "count"
-  IO.FS.writeFile count ""
-  match ← live file (backend := ← standIn "refusing" s!"echo x >> '{count}'\nexit 4\n") with
+  match ← live file (backend := ← standIn "refusing" (.refuses 4)) with
   | .error code => same "a worker that refuses: exit code" code 1
   | .ok d =>
     try
@@ -219,44 +207,36 @@ def noWorkerCase : Test Unit := do
       check s!"the window says why: {status}" ((status.splitOn "could not confine itself").length == 2)
       check "nothing is opened" (← d.state).pages.isEmpty
       d.plainWords
-      same "it was started once" (← IO.FS.lines count).size 1
+      same "it was started once" (← IO.FS.lines (← countFile "refusing")).size 1
     catch e => fault (toString e)
     d.finish
 
-/-- A worker that is killed before its first answer. -/
+/-- A worker that is killed before its first answer: replaced after a signal, at most twice. Windows has no signals, so there
+(`Client.killedBySignal`) nothing is started again and the window says how it ended. -/
 def startsCase : Test Unit := do
   let file ← (squares 2).save "two.pdf"
-  let count := (← IO.FS.realPath (← read).dir) / "count"
-  IO.FS.writeFile count ""
-  let script := s!"echo x >> '{count}'\nn=$(/usr/bin/wc -l < '{count}')\n\
-    [ $((n % 3)) = 0 ] || kill -9 $$\nexec /usr/bin/env -i '{← realWorker}' \"$@\"\n"
-  match ← live file (backend := ← standIn "dying" script) with
+  match ← live file (backend := ← standIn "dying" .dies) with
   | .error code => fault s!"exit code {code}"
   | .ok d =>
     try
       d.calm
+      if ← byRole then
+        check s!"the window says why: {← d.status}" (((← d.status).splitOn "(exit 1)").length == 2)
+        check "nothing is opened" (← d.state).pages.isEmpty
+        d.plainWords
+        same "it was started once" (← IO.FS.lines (← countFile "dying")).size 1
+      else
       d.showsPage 0
-      same "the third one is used" (← IO.FS.lines count).size 3
+      same "the third one is used" (← IO.FS.lines (← countFile "dying")).size 3
     catch e => fault (toString e)
     d.finish
-
-/-- The process number of the worker that runs now, and how many there were. -/
-def Drive.worker (d : Drive) : Test (UInt32 × Nat) := do
-  let all ← d.ctx.workers.get
-  let w ← need "a worker" all.back?
-  return (w.child.pid, all.size)
-
-/-- Sends a signal to a process of ours, by its number. -/
-def signal (name : String) (pid : UInt32) : Test Unit := do
-  let r ← IO.Process.output { cmd := "/bin/sh", args := #["-c", s!"kill -{name} {pid}"] }
-  unless r.exitCode == 0 do fault s!"kill -{name} {pid}: {r.stderr}"
 
 /-- A worker that is killed, and one that hangs, are replaced. -/
 def restartCase : Test Unit := do
   onFile (← (squares 30).save "thirty.pdf") fun d => do
     d.showsPage 0
-    let (pid, n) ← d.worker
-    signal "KILL" pid
+    let (w, n) ← d.worker
+    killed w
     d.key .end; d.calm
     d.showsPage 29
     let (_, m) ← d.worker
@@ -264,8 +244,8 @@ def restartCase : Test Unit := do
     check s!"it is said: {← d.status}" ((← d.status).startsWith "the previous document worker stopped: ")
     -- One that stands still is stopped at the deadline, and the page says so; until then the window is
     -- alive. The next picture comes from a new worker.
-    let (pid, _) ← d.worker
-    signal "STOP" pid
+    let (w, _) ← d.worker
+    standsStill w
     d.key .home; d.elapse 100
     d.menu 4 "About LeanPDF"; d.reads "Version "; d.key .escape
     d.calm
@@ -357,12 +337,12 @@ def openCases : List Case := (List.range 4).map (fun i =>
   { name := "gui.open.limit", needs := .worker, what := "a page over a limit, in plain words", run := limitCase },
   { name := "gui.open.settings", needs := .worker, what := "what the document asks for on opening", run := settingsCase },
   { name := "gui.open.transitions", what := "nothing of the old document stays", run := transitionsCase },
-  { name := "gui.open.stall", needs := .worker, shell := true, what := "an open that never ends, 20 s", run := stallCase },
+  { name := "gui.open.stall", needs := .worker, what := "an open that never ends, 20 s", run := stallCase },
   { name := "gui.work.async", needs := .worker, what := "late answers, given up requests, no waiting", run := asyncCase },
-  { name := "gui.work.none", needs := .worker, shell := true, what := "no worker, or one that cannot confine itself", run := noWorkerCase },
-  { name := "gui.work.restart", needs := .worker, shell := true, what := "a killed and a hung worker are replaced, 20 s"
+  { name := "gui.work.none", needs := .worker, what := "no worker, or one that cannot confine itself", run := noWorkerCase },
+  { name := "gui.work.restart", needs := .worker, what := "a killed and a hung worker are replaced, 20 s"
     run := restartCase },
-  { name := "gui.work.starts", needs := .worker, shell := true, what := "a worker that dies at once is replaced twice", run := startsCase },
+  { name := "gui.work.starts", needs := .worker, what := "a worker that dies at once is replaced twice, on Windows not", run := startsCase },
   { name := "gui.session.m9", needs := .papers, what := "a paper: layouts, zoom, outline, back", run := paperCase }]
 
 end LeanPdf.Shell.Gui.Test

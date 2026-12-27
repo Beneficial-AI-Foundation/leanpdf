@@ -12,7 +12,7 @@ Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8; the hooks of `Gui/Mod
 | `Files/State.lean` | the part of the state, a job and its stages, the messages |
 | `Files/Chooser.lean` | the chooser: rows, names, what is confirmed |
 | `Files/Save.lean` | the steps of a job: open, save, import, export, attachments, dropped files |
-| `Files/Panel.lean` | the panels of macOS in place of the chooser, and files opened from outside |
+| `Files/Panel.lean` | the panels of macOS and Windows in place of the chooser, and files opened from outside |
 | `Files/Dialog.lean` | how the questions and the chooser look |
 
 **This area owns the document.** Every change of `Part.doc` sends `Notice.opened` or `Notice.closed`.
@@ -93,7 +93,9 @@ def chooserStep (s : State) (j : Job) (c : Chooser) (a : ChooserAct) : Step Part
       else typing (put (c.choose row))
   | .move by' => put (c.move by')
   | .scroll by' => put (c.scroll by')
-  | .parent => if c.folder.isEmpty then .same f else typing (list (folderOf c.folder))
+  | .parent => match Paths.up c.windows c.folder with
+    | none => .same f
+    | some above => typing (list above)
   | .all => put ({ c with all := !c.all, problem := "" }.relist)
   | .retry =>
     if c.folder.isEmpty then typing { part := { f with chooser := some c.asking }, cmds := [.app (.chooser (.start c.save none))] }
@@ -170,7 +172,7 @@ def step (m : Msg) (s : State) : Step Part :=
   | .close => goOn s .close
   | .quit => goOn s .quit
   | .goOn next => goOn s next
-  | .dropped paths => drop f paths s.opts.systemFiles
+  | .dropped paths => drop f paths s.opts.systemFiles s.opts.windows
   | .save => save s
   | .saveAs => if f.doc.isNone then .same f else choose s f { purpose := .saveAs, stage := .choosing }
   | .importXfdf => if f.doc.isNone then .same f else choose s f { purpose := .importXfdf, stage := .choosing }

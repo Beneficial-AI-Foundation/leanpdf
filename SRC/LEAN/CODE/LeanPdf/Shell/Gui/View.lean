@@ -55,7 +55,7 @@ def State.pagesView (s : State) (size : Size) : LeanGtk.View Msg :=
   let canvas := s.canvasView size
   -- Only a Mac tells of a pinch.
   let canvas := if s.opts.platform == .aqua then canvas.onMagnify fun e => .canvas (.pinch e) else canvas
-  if s.opts.takesDrops then canvas.onDropFiles fun files => .files (.dropped (files.toList.map (·.file))) else canvas
+  if s.opts.takesDrops then canvas.onDropFiles fun files => .files (.dropped (files.toList.map (·.nameOn s.opts.windows))) else canvas
 
 /-- **The content of the window.** With its bars the window always has the same frame, a stack of depth over
 a stack of rows, so that a dialog that opens gives no node another identity (`Look.fieldId` counts on it).

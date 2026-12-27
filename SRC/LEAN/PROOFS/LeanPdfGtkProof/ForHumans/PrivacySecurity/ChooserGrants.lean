@@ -45,12 +45,12 @@ private theorem later {c m} (h : cmdOk c) (b : BringsLater c m) : StatesNothing 
     | (obtain ⟨text, rfl⟩ := b; first | exact h text | (cases text <;> rfl))
 
 private theorem shown {c : Files.Chooser} {path} (h : c.taken = .file path) : ShownAs c path := by
-  have take {name} (h : takeName c.folder name = .file path) :
+  have take {name} (h : takeName c.windows c.folder name = .file path) :
       name.contains '/' = false ∧ path = child c.folder name := by
     unfold takeName at h
     split at h
     · cases h
-    · exact ⟨Files.no_slash name ‹_›, (Taken.file.inj h).symm⟩
+    · exact ⟨Files.no_slash _ name ‹_›, (Taken.file.inj h).symm⟩
   unfold Files.Chooser.taken at h
   split at h
   · cases h

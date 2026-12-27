@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Gui.Fx
+import LeanPdf.Shell.App.Paths
 
 /-!
 # A made-up host for files (task 30.14a)
@@ -31,6 +32,10 @@ structure Disk where
   full : String := ""
   /-- The effects so far, the last at the end: `write /tmp/a.pdf`. -/
   log : List String := []
+  /-- Paths that the system cannot name (`Target.sure`). -/
+  unnamed : List String := []
+  /-- Paths are those of Windows. -/
+  windows : Bool := false
 
 namespace Disk
 
@@ -55,7 +60,7 @@ def put (d : Disk) (path : String) (bytes : ByteArray) : Disk :=
 /-- What is directly in a folder. -/
 def list (d : Disk) (folder : String) : List (String × Bool) :=
   let inside (p : String) : Option String :=
-    if p != "/" && Effect.parentOf p == folder then (System.FilePath.mk p).fileName else none
+    if (if d.windows then Paths.up true p == some folder else p != "/" && Effect.parentOf p == folder) then (System.FilePath.mk p).fileName else none
   d.folders.filterMap (fun p => (inside p).map (·, true)) ++
     d.files.filterMap (fun p => (inside p.1).map (·, false))
 
@@ -64,7 +69,7 @@ def target (d : Disk) (path : String) : Target :=
   let p := d.real path
   let isDir := d.folders.contains p
   { isDir, present := isDir || (d.files.lookup p).isSome, fileWritable := !d.locked.contains p
-    dirWritable := !d.locked.contains (Effect.parentOf path), realDirWritable := !d.locked.contains (Effect.parentOf p), real := p }
+    dirWritable := !d.locked.contains (Effect.parentOf path), realDirWritable := !d.locked.contains (Effect.parentOf p), real := p, sure := !d.unnamed.contains path }
 
 /-- Why a write is stopped by what stands there. -/
 def stops (d : Disk) (path : String) : Before → Option String

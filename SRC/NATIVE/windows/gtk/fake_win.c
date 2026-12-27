@@ -1,18 +1,25 @@
-/* Test only (task 30.17a): a stand-in for lean-gtk's Win32 shim (c/win/lgtk_win.c), so that the viewer for
+/* Test only (tasks 30.17a, 30.17b): a stand-in for lean-gtk's Win32 shim (c/win/lgtk_win.c) and for our file_win.c, so that the viewer for
    Windows can be linked and run on a system without Win32. SRC/NATIVE/windows/gtk/fake.sh builds it.
 
    It has the functions of c/win/lgtk_win.h with their checks of the arguments: a window that nobody sees, whose
    picture is kept as the shim keeps it (whole rows replaced, a new size needs all of them), and a clipboard of
    one text. It tells the size of the window at 144 dots per inch, that it is shown and that it has the focus;
-   that a screen reader asks for the tree (FAKE_READER=1) and that a file was dropped (FAKE_DROP=1); and after
-   FAKE_CLOSE_MS milliseconds that the user wants to close it. At the end it writes the picture to FAKE_PICTURE
-   (PPM). What this program must not call yet (names of files, dialogs) counts as a fault, and faults make the
-   close fail. It says nothing about Win32. */
+   that a screen reader asks for the tree (FAKE_READER=1); one second later that files were dropped (FAKE_DROP, their
+   names in the form of Windows with `|` between them); and after FAKE_CLOSE_MS milliseconds that the user wants to
+   close it. Each dialog that is asked for ends at once: with the next name of FAKE_DIALOG (a list like FAKE_DROP), or
+   without a choice when there is none. At the end it writes the picture to FAKE_PICTURE (PPM). What this program must
+   not call, and names that nobody chose or dropped, count as faults, and faults make the close fail. It says nothing
+   about Win32. */
 #include "lgtk_win.h"
+#include <errno.h>
+#include <lean/lean.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 enum { INVALID = 87, BUSY = 170, NO_WINDOW = 1400, NO_MEMORY = 8, UNSUPPORTED = 50, DPI = 144 };
 
@@ -20,7 +27,12 @@ static int fake_open, fake_told, fake_faults, fake_frames, fake_trees;
 static uint32_t fake_w, fake_h, fake_pw, fake_ph, fake_editor;
 static uint64_t fake_close_at, fake_revision;
 static uint8_t *fake_picture, *fake_text;
-static size_t fake_length;
+static size_t fake_length, fake_choice_length;
+static uint64_t fake_drop_at;
+static int fake_dropped;
+static uint32_t fake_dialog; /* Its record is due. */
+static uint8_t *fake_choice;
+static const char *fake_answers;
 
 static int fault(const char *what) {
     ++fake_faults;
@@ -47,6 +59,7 @@ int lgtk_win_open(uint32_t w, uint32_t h, const char *title, size_t length) {
     fake_w = w * DPI / 96;
     fake_h = h * DPI / 96;
     const char *ms = getenv("FAKE_CLOSE_MS");
+    fake_drop_at = getenv("FAKE_DROP") ? lgtk_win_now() + 1000000000u : 0;
     fake_close_at = ms ? lgtk_win_now() + strtoull(ms, NULL, 10) * 1000000u : 0;
     fprintf(stderr, "fake window: open %u x %u\n", w, h);
     return 0;
@@ -97,11 +110,7 @@ static int tell(lgtk_win_event *event) {
         if (!wants("FAKE_READER")) break;
         *event = (lgtk_win_event){.tag = 20, .code = 1};
         return 1;
-    case 4:
-        if (!wants("FAKE_DROP")) break;
-        *event = (lgtk_win_event){.tag = 16, .code = 1, .x = 300, .y = 300};
-        return 1;
-    default: fake_told = 5; return 0;
+    default: fake_told = 4; return 0;
     }
 }
 
@@ -112,6 +121,19 @@ int lgtk_win_next(lgtk_win_event *event, uint64_t ns, int *found) {
     uint64_t begin = lgtk_win_now();
     for (;;) {
         uint64_t now = lgtk_win_now();
+        if (fake_dialog) {
+            *event = (lgtk_win_event){.tag = 17, .code = fake_dialog, .x = fake_choice ? 1 : 2};
+            fake_dialog = 0;
+            *found = 1;
+            return 0;
+        }
+        if (fake_drop_at && now >= fake_drop_at) {
+            fake_drop_at = 0;
+            fake_dropped = 1;
+            *event = (lgtk_win_event){.tag = 16, .code = 1, .x = 300, .y = 300};
+            *found = 1;
+            return 0;
+        }
         if (fake_close_at && now >= fake_close_at) {
             fake_close_at = 0;
             *event = (lgtk_win_event){.tag = 4};
@@ -177,19 +199,113 @@ int lgtk_win_paste(size_t most, uint8_t **out, size_t *length) {
     return 0;
 }
 
-int lgtk_win_files(uint32_t serial, uint8_t **out, size_t *length) {
-    (void)serial; (void)out; (void)length;
-    return fault("the names of dropped files were asked for");
+/* The first name of a list with `|` between the names, in UTF-16 with room for a zero; *list goes on after it. */
+static uint8_t *first_name(const char **list, size_t *length) {
+    size_t n = strcspn(*list, "|"), at = 0;
+    const uint8_t *p = (const uint8_t *)*list, *end = p + n;
+    uint8_t *out = calloc(n + 1, 2);
+    while (out && p < end) {
+        uint32_t c = *p++;
+        int more = c < 0x80 ? 0 : c < 0xe0 ? 1 : c < 0xf0 ? 2 : 3;
+        c &= more ? 0x3fu >> more : 0x7fu;
+        while (more-- && p < end) c = c << 6 | (*p++ & 0x3fu);
+        uint32_t units[2] = {c, 0};
+        int count = 1;
+        if (c >= 0x10000) {
+            units[0] = 0xd800 + (c - 0x10000) / 1024;
+            units[1] = 0xdc00 + (c - 0x10000) % 1024;
+            count = 2;
+        }
+        for (int i = 0; i < count; ++i) {
+            out[at++] = (uint8_t)units[i];
+            out[at++] = (uint8_t)(units[i] >> 8);
+        }
+    }
+    *list += n + ((*list)[n] == '|');
+    *length = at;
+    return out;
 }
+
+int lgtk_win_files(uint32_t serial, uint8_t **out, size_t *length) {
+    *out = NULL;
+    *length = 0;
+    if (!fake_open) return NO_WINDOW;
+    if (serial != 1 || !fake_dropped) return fault("the names of files that nobody dropped");
+    fake_dropped = 0;
+    const char *list = getenv("FAKE_DROP");
+    if (!(*out = calloc(strlen(list) + 2, 2))) return NO_MEMORY;
+    while (*list) {
+        size_t n;
+        uint8_t *name = first_name(&list, &n);
+        if (!name) return NO_MEMORY;
+        memcpy(*out + *length, name, n);
+        *length += n + 2;
+        free(name);
+    }
+    return 0;
+}
+
 int lgtk_win_dialog(uint32_t serial, uint32_t mode, const char *title, size_t length, const char *types,
                     const char *extension, uint64_t deadline) {
-    (void)serial; (void)mode; (void)title; (void)length; (void)types; (void)extension; (void)deadline;
-    return fault("a dialog was asked for");
+    if (!fake_open) return NO_WINDOW;
+    if (!serial || mode > 2 || length > LGTK_WIN_TITLE_BYTES || strlen(title) != length || fake_dialog || fake_choice)
+        return fault("the arguments of a dialog, or a second one");
+    fprintf(stderr, "fake window: dialog %u of the kind %u \"%s\", %s, %s%s\n", serial, mode, title, types, extension,
+            lgtk_win_now() > deadline ? ", too late" : "");
+    if (!fake_answers) fake_answers = getenv("FAKE_DIALOG");
+    fake_dialog = serial;
+    if (fake_answers && *fake_answers && !(fake_choice = first_name(&fake_answers, &fake_choice_length)))
+        return NO_MEMORY;
+    return 0;
 }
+
 int lgtk_win_chosen(uint8_t **out, size_t *length) {
-    (void)out; (void)length;
-    return fault("the answer of a dialog was asked for");
+    *out = NULL;
+    *length = 0;
+    if (!fake_open) return NO_WINDOW;
+    if (fake_dialog || !fake_choice) return fault("the answer of a dialog that did not end with a choice");
+    *out = fake_choice;
+    *length = fake_choice_length;
+    fake_choice = NULL;
+    return 0;
 }
+
+/* file_win.c: a folder with the name `C:` in the current folder is the drive. */
+static lean_obj_res code(uint32_t e) { return lean_io_result_mk_ok(lean_box_uint32(e)); }
+static lean_obj_res except(unsigned tag, lean_obj_res value) {
+    lean_object *r = lean_alloc_ctor(tag, 1, 0);
+    lean_ctor_set(r, 0, value);
+    return lean_io_result_mk_ok(r);
+}
+lean_obj_res leanpdf_win_real_path(b_lean_obj_arg path) {
+    char here[PATH_MAX], there[PATH_MAX], name[PATH_MAX + 8];
+    if (!getcwd(here, sizeof here)) return except(0, lean_box_uint32(1));
+    if (!realpath(lean_string_cstr(path), there))
+        return except(0, lean_box_uint32(errno == ENOENT || errno == ENOTDIR ? 2 : 5));
+    size_t n = strlen(here);
+    if (strncmp(there, here, n) != 0 || strncmp(there + n, "/C:", 3) != 0) return except(0, lean_box_uint32(65536 + 1));
+    snprintf(name, sizeof name, "\\\\?\\%s%s", there + n + 1, there[n + 3] ? "" : "/");
+    for (char *p = name; *p; ++p)
+        if (*p == '/') *p = '\\';
+    return except(1, lean_mk_string(name));
+}
+lean_obj_res leanpdf_win_writable(b_lean_obj_arg path) {
+    return lean_io_result_mk_ok(lean_box(access(lean_string_cstr(path), W_OK) == 0));
+}
+lean_obj_res leanpdf_win_replace(b_lean_obj_arg tmp, b_lean_obj_arg target) {
+    fprintf(stderr, "fake window: %s takes its place\n", lean_string_cstr(target));
+    return code(rename(lean_string_cstr(tmp), lean_string_cstr(target)) ? 5 : 0);
+}
+lean_obj_res leanpdf_win_copy_rights(b_lean_obj_arg target, b_lean_obj_arg tmp) {
+    struct stat s;
+    if (stat(lean_string_cstr(target), &s)) return code(2);
+    return code(chmod(lean_string_cstr(tmp), s.st_mode & 07777) ? 5 : 0);
+}
+lean_obj_res leanpdf_win_shell_open(b_lean_obj_arg address) {
+    fprintf(stderr, "fake window: the browser gets %s\n", lean_string_cstr(address));
+    return code(33);
+}
+
 int lgtk_win_appearance(lgtk_win_event *event) {
     (void)event;
     return fault("the settings of the user were asked for");

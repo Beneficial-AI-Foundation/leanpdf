@@ -1,6 +1,7 @@
 import LeanPdf.Shell.Gui.Files.State
 import LeanPdf.Shell.App.Xfdf
 import LeanPdf.Shell.App.Drop
+import LeanPdf.Shell.App.Paths
 
 /-!
 # Files: the chooser's state (task 30.14a)
@@ -111,17 +112,23 @@ def Chooser.scroll (c : Chooser) (by' : Int) : Chooser :=
 def mostName : Nat := 255
 
 /-- Why a text cannot be the name of a file. A name has no `/`, so what is chosen lies in the folder that is
-shown; and nothing that would let the name look like another one. -/
-def nameProblem (name : String) : Option String :=
+shown; and nothing that would let the name look like another one. `windows`: nor what Windows does not take for a name
+(`Paths.nameProblem`): there `\`, `:` and a dot or a space at the end would lead to another file, and `NUL` to a device. -/
+def nameProblem (windows : Bool) (name : String) : Option String :=
   if name.isEmpty then some "write a name, or choose a file"
   else if name.contains '/' then some "a name has no /; open folders in the list"
   else if name.any Links.unsafeChar then some "this name has characters that cannot be shown"
   else if name == "." || name == ".." then some "this is a folder; choose a file"
   else if mostName < name.utf8ByteSize then some "this name is too long"
-  else none
+  else Paths.nameProblem windows name
+
+#guard ["a\\b.pdf", "..\\a.pdf", "C:a.pdf", "a.pdf:s", "NUL.pdf", "a.pdf."].all fun n =>
+  nameProblem true n != none && nameProblem false n == none
+#guard ["", "a/b", ".", ".."].all fun n => nameProblem true n != none && nameProblem false n != none
+#guard nameProblem true "a.pdf" == none
 
 /-- A name has no `/`. -/
-theorem no_slash (name : String) (h : nameProblem name = none) : name.contains '/' = false := by
+theorem no_slash (windows : Bool) (name : String) (h : nameProblem windows name = none) : name.contains '/' = false := by
   unfold nameProblem at h
   repeat' split at h
   all_goals simp_all
@@ -137,8 +144,8 @@ inductive Taken where
   deriving DecidableEq, Repr
 
 /-- The file `name` in `folder`, if this can be a name. -/
-def takeName (folder name : String) : Taken :=
-  match nameProblem name with
+def takeName (windows : Bool) (folder name : String) : Taken :=
+  match nameProblem windows name with
   | some why => .no why
   | none => .file (child folder name)
 
@@ -153,19 +160,19 @@ def Chooser.taken (c : Chooser) : Taken :=
   | some (name, _) => .folder (child c.folder name)
   | none =>
     if (c.name, true) ∈ c.entries then .folder (child c.folder c.name)
-    else if c.save then takeName c.folder (if c.ext.isEmpty || c.name.isEmpty then c.name else Save.withExt c.name c.ext)
-    else if (c.name, false) ∈ c.entries then takeName c.folder c.name
-    else .no ((nameProblem c.name).getD "there is no file with this name here")
+    else if c.save then takeName c.windows c.folder (if c.ext.isEmpty || c.name.isEmpty then c.name else Save.withExt c.name c.ext)
+    else if (c.name, false) ∈ c.entries then takeName c.windows c.folder c.name
+    else .no ((nameProblem c.windows c.name).getD "there is no file with this name here")
 
 /-- **A file is always a child of the folder that is shown**: its name has no `/` in it. -/
 theorem taken_inside (c : Chooser) (path : String) (h : c.taken = .file path) :
     ∃ name, name.contains '/' = false ∧ path = child c.folder name := by
-  have plain (name : String) (h : takeName c.folder name = .file path) :
+  have plain (name : String) (h : takeName c.windows c.folder name = .file path) :
       ∃ name, name.contains '/' = false ∧ path = child c.folder name := by
     unfold takeName at h
     split at h
     · cases h
-    · refine ⟨name, no_slash name ‹_›, (Taken.file.inj h).symm⟩
+    · refine ⟨name, no_slash _ name ‹_›, (Taken.file.inj h).symm⟩
   unfold Chooser.taken at h
   repeat' split at h
   all_goals first

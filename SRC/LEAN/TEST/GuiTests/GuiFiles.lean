@@ -321,7 +321,7 @@ def saveAs : World := marked.play [cmd .saveAs]
 -- The name was free when it was chosen, and is not when it is written: nothing is replaced.
 #guard
   let s := after lit [cmd .saveAs, .reply (.chooser (.listed "/tmp" (.ok []))), .files (.chooser (.edit "new.pdf")), press .enter]
-  let t (present : Bool) : Target := { isDir := false, present, fileWritable := true, dirWritable := true, realDirWritable := true, real := "" }
+  let t (present : Bool) : Target := { isDir := false, present, fileWritable := true, dirWritable := true, realDirWritable := true, real := "", sure := true }
   let s := after s [.reply (.chooser (.granted (.saved "/tmp/new.pdf") ⟨"/tmp/new.pdf", .saveDialog⟩)),
     .reply (.file (.probed [("/tmp/new.pdf", { t false with real := "/tmp/new.pdf" }), ("/tmp/a.pdf", { t true with real := "/tmp/a.pdf" })]))]
   s.files.job.any (·.fresh)
@@ -669,6 +669,8 @@ theorem good_probed (l : List (String × Target))
     have new (hp : ¬t.present = true) : e.Job { j with allowed := true } :=
       job_may hj.1 hg (h _ _ hg h' (by simpa using hp))
     dsimp only
+    split
+    · exact good_cannot hf _
     split <;> split <;> try exact good_fail hf _
     · exact good_compare hf hj
     · split
@@ -769,7 +771,7 @@ theorem good_dropped (p : List String) (l : List (String × Target)) : e.Good (F
   · exact good_of (part_rest hf) rfl rfl
 
 include hf in
-theorem good_drop (p : List String) (granted : Bool) : e.Good (Files.drop f p granted) := by
+theorem good_drop (p : List String) (granted windows : Bool) : e.Good (Files.drop f p granted windows) := by
   unfold Files.drop; split
   · exact good_say hf _
   · split
@@ -1035,7 +1037,7 @@ theorem good_react {e : Env} (i : Input) (s : State) (hf : e.Part s.files)
       · exact good_same hf
     case save => exact good_save s hf
     case saveAttachment n => exact good_attachment s hf n
-    case dropped p => exact good_drop hf p _
+    case dropped p => exact good_drop hf p _ _
     case panel n a => exact good_panelDone s hf n a
     case noPanel => exact good_noPanel hf
     case panelLate n => exact good_panelOld hf n

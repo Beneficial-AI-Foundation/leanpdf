@@ -114,8 +114,8 @@ theorem p_answered {s} (hs : Asking s) (c) : OkP (fun cmd => ∃ g, c = .yes ∧
   · exact (ok_same _).any
 
 /-- A drop answers only with paths that were dropped. -/
-theorem p_drop (f paths g) : OkP (fun cmd => g = false ∧ ∃ p ∈ paths, cmd = .app (.chooser (.answer (.dropped p))))
-    (drop f paths g) := by
+theorem p_drop (f paths g w) : OkP (fun cmd => g = false ∧ ∃ p ∈ paths, cmd = .app (.chooser (.answer (.dropped p))))
+    (drop f paths g w) := by
   unfold drop
   split
   · exact (ok_say ..).any
@@ -299,7 +299,7 @@ theorem p_handle (m) {s} (hs : Asking s) (h : ∀ l, m ≠ .chrome (.files l)) (
         · exact (ok_same _).any
       · exact (ok_same _).any
     | answered c => exact files (p_answered hs c)
-    | dropped paths => exact files (p_drop s.files paths _)
+    | dropped paths => exact files (p_drop s.files paths _ _)
     | _ => exact (q rfl).elim
   | overlay m =>
     cases m with

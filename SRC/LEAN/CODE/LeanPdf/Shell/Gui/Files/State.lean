@@ -203,6 +203,8 @@ structure Chooser where
   known : Bool := false
   /-- How often the timer has looked for its list in vain. -/
   waited : Nat := 0
+  /-- Names are those of Windows (`Options.windows`). -/
+  windows : Bool := System.Platform.isWindows
 
 /-- What a job waits for. -/
 inductive Stage where

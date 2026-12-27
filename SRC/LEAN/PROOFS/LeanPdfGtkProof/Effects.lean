@@ -312,12 +312,12 @@ theorem file_ops (d f) : (Exec.file d f).AllOps (Within allow (n + 2)) := by
   unfold Exec.file
   all_ops [dcollect_ops, run_ops', read_ops, look_ops, disk_ops, seed_ops, write_ops, strictCheck_ops]
 /-- The operations of `Exec.startFolder` are allowed. -/
-theorem folder_ops (s d) : (Exec.startFolder s d).AllOps (Within allow n) := by
+theorem folder_ops (w s d) : (Exec.startFolder w s d).AllOps (Within allow n) := by
   unfold Exec.startFolder; cases d <;> dsimp only [Option.elim] <;> all_ops
 /-- The operations of `Exec.list` are allowed. -/
 theorem list_ops (p) : (Exec.list p).AllOps (Within allow n) := by unfold Exec.list; all_ops
 /-- The operations of `Exec.begin` are allowed. -/
-theorem begin_ops (s d) : (Exec.begin s d).AllOps (Within allow n) := by
+theorem begin_ops (w s d) : (Exec.begin w s d).AllOps (Within allow n) := by
   unfold Exec.begin; all_ops [folder_ops, list_ops]
 /-- The operations of `Exec.tell` are allowed. -/
 theorem tell_ops {a} (h : allow a) : (Exec.tell a).AllOps (Within allow n) := by
@@ -409,7 +409,7 @@ theorem fonts_ops (l) : (Chrome.readFonts l).AllOps (Within allow n) := by unfol
 /-- The operations of `startSize` are allowed. -/
 theorem size_ops (p) : (startSize p).AllOps (Within allow n) := by unfold startSize; all_ops
 /-- The operations of `Exec.Desk.new` are allowed. -/
-theorem desk_ops (w a b) : (Exec.Desk.new w a b).AllOps (Within allow n) := by unfold Exec.Desk.new; all_ops
+theorem desk_ops (w a b p) : (Exec.Desk.new w a b p).AllOps (Within allow n) := by unfold Exec.Desk.new; all_ops
 /-- The operations of `Gui.start` are allowed. -/
 theorem gstart_ops (args setup) : (Gui.start args setup).AllOps (Within allow (n + 2)) := by
   unfold Gui.start
