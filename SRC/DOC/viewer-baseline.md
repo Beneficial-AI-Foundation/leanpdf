@@ -326,3 +326,16 @@ built by the same script at VeriLib.
 **macOS arm64**, `LeanPdf.app`, read from `SRC/NATIVE/macos/build.sh` (no release job packs it): `Contents/Info.plist`,
 `Contents/PkgInfo`, `Contents/MacOS/LeanPdf`, `Contents/Helpers/worker`, `Contents/Resources/LeanPdf.icns`, and the
 files `codesign` adds.
+
+## The whole window: bars, side bar and canvas together (30.11 with 30.13)
+
+Measured 2026-12-27 on the merged tree, as in the section before (one click first, notches 17 ms apart, nothing else running),
+with menu bar, tool bar, status line and the side bar that the document opens. Times in ms; a / b are separate runs.
+
+| Run | Frame time, pages there: median | p95 | Input to frame: p95 | Peak memory of the viewer (MiB) |
+|---|---|---|---|---|
+| Scale 1, page fit | 5.0 | 8.6 | 8.5 | 103 |
+| Scale 2, page fit | 12.7 | 21.0 | 24.6 | 299 |
+| Scale 2, 800 %, tiles | 21.8 / 21.8 | 26.4 / 26.5 | 27.6 / 27.9 | 329 / 342 |
+
+The gates hold (16.7 at scale 1, 33 at scale 2), no monitor refusals.
