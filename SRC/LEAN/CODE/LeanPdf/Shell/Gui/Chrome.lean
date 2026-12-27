@@ -492,8 +492,10 @@ def key (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : State)
 /-- The transients that are open. -/
 def opened (c : Part) : List Toolbar.Transient := if c.gotoText.isSome then [.goto] else []
 
-/-- What the area listens to: on a Mac the green button of the window changes full screen too. -/
+/-- What the area listens to: whether the system is light or dark; and on a Mac the green button of the window changes
+full screen too. -/
 def subscriptions (s : State) : List (LeanGtk.Sub Gui.Msg) :=
+  .appearance (fun a => .chrome (.dark a.dark)) ::
   if s.opts.systemMenu then [.fullScreen fun on => .chrome (.fullScreenIs on)] else []
 
 /-- What the area takes from the window, device pixels: above, below. -/
