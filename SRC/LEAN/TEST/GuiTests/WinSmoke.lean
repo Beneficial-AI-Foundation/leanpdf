@@ -36,7 +36,7 @@ structure Seen where
   frames : Nat := 0
   /-- When the last one was shown, ns; 0: none yet. -/
   last : Nat := 0
-  /-- Pictures of pages that the program was given. -/
+  /-- Pictures of pages, or of tiles of them, that the program was given. -/
   pictures : Nat := 0
   /-- Clipboard transfers that succeeded: 1 for reading, 2 for writing, and the bytes. -/
   transfers : Array (Nat × Nat) := #[]
@@ -76,10 +76,14 @@ def key (scan virtual : Nat) (text : List Nat) (modifiers : Nat := 0) : List Byt
   [record 14 (code := scan) (modifiers := modifiers) (virtual := virtual) (text := text),
     record 15 (code := scan) (modifiers := modifiers) (virtual := virtual)]
 
+/-- The left Control key goes down. -/
+def press : ByteArray := record 14 (code := 0x1D) (modifiers := control) (virtual := 0x11)
+
+/-- It goes up. -/
+def release : ByteArray := record 15 (code := 0x1D) (virtual := 0x11)
+
 /-- Keys pressed while the left Control key is held. -/
-def holding (inner : List ByteArray) : List ByteArray :=
-  record 14 (code := 0x1D) (modifiers := control) (virtual := 0x11) :: inner ++
-    [record 15 (code := 0x1D) (virtual := 0x11)]
+def holding (inner : List ByteArray) : List ByteArray := press :: inner ++ [release]
 
 /-- A letter with Control. Windows gives the control character as its text. -/
 def shortcut (scan : Nat) (letter : Char) : List ByteArray :=
@@ -98,6 +102,9 @@ structure Step where
 def wheel (notches : Int) (s : Seen) (modifiers : Nat := 0) : ByteArray :=
   record 13 (modifiers := modifiers) (x := s.size.1 / 2) (y := s.size.2.1 / 2) (dy := -120 * notches) (lines := 3)
 
+/-- The pointer enters the window in its middle. -/
+def hover (s : Seen) : ByteArray := record 8 (x := s.size.1 / 2) (y := s.size.2.1 / 2)
+
 /-- Whether a transfer `op` with at least `least` bytes came since `a`. -/
 def moved (op least : Nat) (a b : Seen) : Bool :=
   (b.transfers.extract a.transfers.size b.transfers.size).any fun t => t.1 == op && t.2 ≥ least
@@ -105,10 +112,13 @@ def moved (op least : Nat) (a b : Seen) : Bool :=
 /-- **The steps.** The window has the focus from the second one on, whether the system gave it or not. -/
 def steps : List Step := [
   { name := "a page is drawn", play := fun _ => [], done := fun _ b => b.pictures > 0 && b.frames > 1 },
-  { name := "the wheel scrolls", play := fun s => record 2 :: List.replicate 12 (wheel 2 s)
-    done := fun a b => b.frames > a.frames },
+  -- lean-gtk leaves out a wheel before the pointer has entered the window.
+  { name := "the wheel scrolls", play := fun s => record 2 :: hover s :: List.replicate 12 (wheel 2 s)
+    done := fun a b => b.frames > a.frames + 1 },
+  -- A step of its own: the canvas takes the wheel for the zoom from the next frame on.
+  { name := "Control goes down", play := fun _ => [press], done := fun _ _ => true },
   { name := "Control and the wheel zoom, and new pictures come"
-    play := fun s => holding [wheel (-1) s control, wheel (-1) s control]
+    play := fun s => [wheel (-1) s control, wheel (-1) s control, release]
     done := fun a b => b.pictures > a.pictures && b.frames > a.frames },
   { name := "Control A and C put text on the clipboard"
     play := fun _ => holding (shortcut 0x1E 'A' ++ shortcut 0x2E 'C'), done := moved 2 1 },
@@ -206,7 +216,7 @@ def window (base : Backend) (script : IO.Ref Script) : (c : WindowCall) → IO c
     return text
   | c => base.window c
 
-/-- The session's handlers, counting the pictures that the program is given. -/
+/-- The session's handlers, counting the pictures of pages and of their tiles that the program is given. -/
 def counting (h : Gui.Host.Handlers Gui.Msg Gui.Fx Gui.Reply) (asked : IO.Ref (List Nat))
     (script : IO.Ref Script) : Gui.Host.Handlers Gui.Msg Gui.Fx Gui.Reply :=
   let count (answers : List (Nat × Gui.Answer)) : App Unit := do
@@ -215,7 +225,10 @@ def counting (h : Gui.Host.Handlers Gui.Msg Gui.Fx Gui.Reply) (asked : IO.Ref (L
     if n > 0 then
       App.modifyRef script fun s => { s with seen := { s.seen with pictures := s.seen.pictures + n } }
   { effect := fun e => do
-      if let .work (.ask serial _ (.render ..) _) := e then App.modifyRef asked (serial :: ·)
+      match e with
+      | .work (.ask serial _ (.render ..) _) | .work (.ask serial _ (.renderRegion ..) _) =>
+        App.modifyRef asked (serial :: ·)
+      | _ => pure ()
       let r ← h.effect e
       if let some (.work answers) := r then count answers
       return r

@@ -110,7 +110,7 @@ namespace LeanPdf.Shell.Gui
 says so in place of a folder. Our chooser knows only paths that begin with `/`. -/
 def winMissing : Fx → Option Reply
   | .chooser (.start save _) =>
-    let what := if save then "choosing where to save" else "choosing a file (name one on the command line)"
+    let what := if save then "choosing where to save" else "choosing a file"
     some (.chooser (.listed "" (.error (notBuiltText what "30.17b"))))
   | _ => none
 
