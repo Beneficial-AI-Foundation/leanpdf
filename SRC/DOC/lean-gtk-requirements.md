@@ -607,3 +607,11 @@ Shift+click need them. Way round, not tried: `Sub.activated` or our own `next` (
 **N11: a frame when both shared blocks are busy** (found by 30.9). lean-gtk then sends the whole frame through the socket
 (`Backend/X11/Shm.lean`, `Share.plan`), 32 MiB at scale 2, which is slower still, so a server that is behind falls further behind. Waiting for
 a block, or merging the frames, would avoid it. Way round, in use: at most one scroll step per 8 ms (`Gui.stepNs`). No issue.
+
+**N12: opaque pixels and small loops** (found by 30.11 and 30.13). `Surface.clampTo` (`Graphics/Surface.lean:355`) lacks `@[inline]` and
+is called for each colour of each pixel, opaque ones too: 47 % of the samples while scrolling at 800 % and scale 2, 24 to 44 % at the
+usual zoom. A path with a transform is computed pixel by pixel (`Tree/Fast/Spans.lean:276`), and every frame shapes and paints all text
+again (`App/Snapshot.lean:85`); we keep texts and icons as images (`Gui/Stills.lean`). The gates hold without it.
+
+**N13: the clipboard in `STRING`** (found by 30.12a). On X11 lean-gtk offers a copied text only as `UTF8_STRING`. Programs that ask for
+`STRING` get nothing; the Tk viewer serves both.
