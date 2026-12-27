@@ -1,4 +1,4 @@
-import LeanPdf.Shell.Gui.Host
+import LeanPdf.Shell.Gui.Main
 import LeanGtk.Backend.Mac.Loop
 
 /-!
@@ -99,3 +99,15 @@ def runMac (fonts : LayoutFonts .default) (h : Handlers μ ε ρ) (p : Program �
       LeanGtk.Mac.Loop.cleanup mac (← getThe (MacState σ μ ε ρ))
 
 end LeanPdf.Shell.Gui.Host
+
+namespace LeanPdf.Shell.Gui
+
+/-- The window on macOS. -/
+def macHost : WindowHost := fun fonts handlers prog config =>
+  return (← Host.runMac fonts handlers prog config).code
+
+/-- How the viewer runs on macOS: ⌘ in place of Ctrl, the button order of the system, the pixels of the
+trackpad. -/
+def macSetup : Setup := { platform := .aqua }
+
+end LeanPdf.Shell.Gui

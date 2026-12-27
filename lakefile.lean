@@ -216,12 +216,19 @@ meta if get_config? gtk == some "true" then do
   `SRC/LEAN/TOOLS/axiom-audit.lean` (`gtkModules`): a new one is added there. -/
   lean_lib LeanPdfGtk where
     srcDir := "SRC/LEAN/CODE"
-    roots := #[`LeanPdf.Shell.Run.Display, `LeanPdf.Shell.Gui.Main]
+    roots := #[`LeanPdf.Shell.Run.Display, `LeanPdf.Shell.Gui.Main,
+      `LeanPdf.Shell.Run.DisplayMac, `LeanPdf.Shell.Gui.HostMac]
 
   /-- The lean-gtk viewer's executable (task 30.9; Linux with X11). It needs `worker` beside it. -/
   lean_exe «viewer-gtk» where
     srcDir := "SRC/LEAN/APPS"
     root := `LeanPdfViewerGtk
+
+  /-- The root module of the lean-gtk viewer for macOS (task 30.16a), without an executable: AppKit owns the
+  process's `main`, so `SRC/NATIVE/macos/gtk/build.sh` links it (`macosGtkApp`). -/
+  lean_lib LeanPdfGtkMac where
+    srcDir := "SRC/LEAN/APPS"
+    roots := #[`LeanPdfViewerGtkMac]
 
   /-- Test-only (task 30.8): the display operations through `Run.run` against a real X server
   (`SRC/LEAN/TEST/GuiTests/DisplayProbe.lean`). lean-gtk's C objects come with the import of any
