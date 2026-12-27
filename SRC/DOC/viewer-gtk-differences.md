@@ -50,34 +50,34 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Next page, `Cmd.nextPage` | toolbar ∨, Go menu | same | planned | 30.13 | `gui.view.pages` |
-| Previous page, `Cmd.prevPage` | toolbar ∧, Go menu | same | planned | 30.13 | `gui.view.pages` |
-| First page, `Cmd.firstPage` | Home | ⌘↑, Home | planned | 30.13 | `gui.view.pages` |
-| Last page, `Cmd.lastPage` | End | ⌘↓, End | planned | 30.13 | `gui.view.pages` |
-| Page keys: Page Up and Down, Space, arrows; next page at the edge | yes | yes | planned | 30.11 | `gui.view.anchor` |
-| Zoom in, `Cmd.zoomIn` | `+`, `=`, also with Ctrl | ⌘+ | planned | 30.11 | `gui.view.zoom-rotate` |
-| Zoom out, `Cmd.zoomOut` | `-`, also with Ctrl | ⌘− | planned | 30.11 | `gui.view.zoom-rotate` |
-| Actual size, `Cmd.actualSize` | `0`, Ctrl+0 | ⌘0 | planned | 30.11 | `gui.view.zoom-rotate` |
-| Fit page, `Cmd.fitPage` | `f` | ⌘9 | planned | 30.11 | `gui.view.zoom-rotate` |
-| Fit width, `Cmd.fitWidth` | `w` | `w` | planned | 30.11 | `gui.view.zoom-rotate` |
-| Automatic Zoom and the preset list (50–400 %) | yes | yes | planned | 30.11, 30.13 | `gui.toolbar.fields` |
-| Zoom keeps the point in the window's centre | yes | yes | planned | 30.11 | `gui.view.anchor` |
+| Next page, `Cmd.nextPage` | toolbar ∨, Go menu | same | built on Linux | 30.13 | `gui.view.pages` |
+| Previous page, `Cmd.prevPage` | toolbar ∧, Go menu | same | built on Linux | 30.13 | `gui.view.pages` |
+| First page, `Cmd.firstPage` | Home | ⌘↑, Home | built on Linux | 30.13 | `gui.view.pages` |
+| Last page, `Cmd.lastPage` | End | ⌘↓, End | built on Linux | 30.13 | `gui.view.pages` |
+| Page keys: Page Up and Down, Space, arrows; next page at the edge | yes | yes | built on Linux | 30.11 | `gui.view.anchor` |
+| Zoom in, `Cmd.zoomIn` | `+`, `=`, also with Ctrl | ⌘+ | built on Linux | 30.11 | `gui.view.zoom-rotate` |
+| Zoom out, `Cmd.zoomOut` | `-`, also with Ctrl | ⌘− | built on Linux | 30.11 | `gui.view.zoom-rotate` |
+| Actual size, `Cmd.actualSize` | `0`, Ctrl+0 | ⌘0 | built on Linux | 30.11 | `gui.view.zoom-rotate` |
+| Fit page, `Cmd.fitPage` | `f` | ⌘9 | built on Linux | 30.11 | `gui.view.zoom-rotate` |
+| Fit width, `Cmd.fitWidth` | `w` | `w` | built on Linux | 30.11 | `gui.view.zoom-rotate` |
+| Automatic Zoom and the preset list (50–400 %) | yes | yes | built on Linux | 30.11, 30.13 | `gui.toolbar.fields` |
+| Zoom keeps the point in the window's centre | yes | yes | built on Linux | 30.11 | `gui.view.anchor` |
 | Zoom about the pointer with the wheel | Ctrl+wheel | ⌘+wheel | built, differently: about the middle of the cell of 32 points under the pointer, at most 16 points away from it in each direction (more in a window wider than 2,100 points) | 30.11, N1 | `gui.view.wheel` |
 | Pinch zoom, live | no | yes | will lack until G5a | 30.33, G5a | `gui.zoom.pinch` |
-| Rotate right, `Cmd.rotateCw` | `r` | ⌘R | planned | 30.11 | `gui.view.zoom-rotate` |
-| Rotate left, `Cmd.rotateCcw` | `R` | ⌘L | planned | 30.11 | `gui.view.zoom-rotate` |
-| Page Scrolling, `Cmd.scrollPage` | View, `»` and drop-down | View, drop-down | planned | 30.11, 30.13 | `gui.view.modes` |
-| Vertical Scrolling, `Cmd.scrollVertical` | same; the default | same; the default | planned | 30.11, 30.13 | `gui.view.modes` |
-| No Spreads, `Cmd.spreadNone` | same | same | planned | 30.11, 30.13 | `gui.view.modes` |
-| Odd Spreads, `Cmd.spreadOdd` | same | same | planned | 30.11, 30.13 | `gui.view.modes` |
-| Even Spreads, `Cmd.spreadEven` | same | same | planned | 30.11, 30.13 | `gui.view.modes` |
-| Wheel turns the page after a push past the edge and flows on | yes | yes | planned | 30.11 | `gui.view.wheel` |
+| Rotate right, `Cmd.rotateCw` | `r` | ⌘R | built on Linux | 30.11 | `gui.view.zoom-rotate` |
+| Rotate left, `Cmd.rotateCcw` | `R` | ⌘L | built on Linux | 30.11 | `gui.view.zoom-rotate` |
+| Page Scrolling, `Cmd.scrollPage` | View, `»` and drop-down | View, drop-down | built on Linux | 30.11, 30.13 | `gui.view.modes` |
+| Vertical Scrolling, `Cmd.scrollVertical` | same; the default | same; the default | built on Linux | 30.11, 30.13 | `gui.view.modes` |
+| No Spreads, `Cmd.spreadNone` | same | same | built on Linux | 30.11, 30.13 | `gui.view.modes` |
+| Odd Spreads, `Cmd.spreadOdd` | same | same | built on Linux | 30.11, 30.13 | `gui.view.modes` |
+| Even Spreads, `Cmd.spreadEven` | same | same | built on Linux | 30.11, 30.13 | `gui.view.modes` |
+| Wheel turns the page after a push past the edge and flows on | yes | yes | built on Linux | 30.11 | `gui.view.wheel` |
 | Trackpad scrolls by fine distances | yes | yes | macOS and Windows planned; Linux differently: steps of 48 units, animated | 30.11, G5b | `gui.view.wheel` |
 | Diagonal scrolling | yes | yes | macOS and Windows planned; Linux differently: alternating steps | 30.11, G5b | `gui.view.wheel` |
 | Shift+wheel scrolls sideways | yes | yes (system) | built; the wheel reaches a view without its modifiers, so the canvas follows Shift by its key events | 30.11, N1 | `gui.view.wheel` |
 | Momentum, rubber band, overlay scroll bars | no | yes | will lack rubber band and overlay bars; momentum not checked | P0 (d) | — |
-| Scroll bars on both axes | yes | yes | planned, composed here | 30.11, G6c | `gui.view.anchor` |
-| Deep zoom to 800 % in sharp tiles | yes | yes | planned | 30.11 | `gui.view.deep` |
+| Scroll bars on both axes | yes | yes | built on Linux, composed here | 30.11, G6c | `gui.view.anchor` |
+| Deep zoom to 800 % in sharp tiles | yes | yes | built on Linux | 30.11 | `gui.view.deep` |
 | New picture fades in over the scaled old one | no | yes | will lack | **gap 8** | — |
 | Jumps slide to their target; off with Reduce motion | no | yes | will lack; the page jumps, as in Tk | **gap 8** | — |
 | Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | planned, differently until G6a: Linux has a fixed scale, macOS and Windows take it from our own route | 30.11, 30.29, G6a | `gui.view.scale` |
@@ -116,9 +116,9 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | External link: exact address shown; Open in Browser, Copy Address, Cancel (default) | Tk dialog | system sheet | planned, differently: a sheet drawn in our window on all three; opening through our own `Op.openUri` | 30.12, 30.7b, G1b | `gui.link.confirm` |
 | An address that macOS would rewrite is not opened | not applicable | yes | planned, differently: opened through `/usr/bin/open`; whether that rewrites it was not checked | 30.16 | `gui.link.confirm` |
 | Target of a link in the status line under the pointer | yes | no; the cursor only | planned, differently: a small view over each link | 30.12, N2 | `gui.nav.jump` |
-| Go to page, `Cmd.gotoPage` | Ctrl+G; a bar | ⌥⌘G; the page field | planned | 30.13, N5 | `gui.nav.jump` |
-| Back, `Cmd.back` | Alt+Left | ⌘[ | planned | 30.13 | `gui.nav.jump` |
-| Forward, `Cmd.forward` | Alt+Right | ⌘] | planned | 30.13 | `gui.nav.jump` |
+| Go to page, `Cmd.gotoPage` | Ctrl+G; a bar | ⌥⌘G; the page field | built on Linux | 30.13, N5 | `gui.nav.jump` |
+| Back, `Cmd.back` | Alt+Left | ⌘[ | built on Linux | 30.13 | `gui.nav.jump` |
+| Forward, `Cmd.forward` | Alt+Right | ⌘] | built on Linux | 30.13 | `gui.nav.jump` |
 
 ### 1.6 Marks and notes
 
@@ -148,56 +148,56 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Show or hide the sidebar, `Cmd.outline` | F9, toolbar | ⌃⌘S, F9, toolbar | planned | 30.13 | `gui.toolbar.fields` |
-| Drag its edge to resize it | yes | yes | planned, composed here | 30.13, G6c | `gui.side.divider` |
-| Pages laid out and fitted in the area beside it (Phase 28) | yes | yes; it floats over the page | planned, as Tk | 30.11 | `gui.view.side-area` |
-| Thumbnails, rendered when needed; click or Up, Down, Return | yes | yes | planned; the rows of a lazy list have one height | 30.13 | `gui.side.thumbs` |
-| Outline as a tree with open and close | yes | yes | planned; titles in some scripts as boxes (§1.12) | 30.13, G7a | `gui.nav.jump` |
+| Show or hide the sidebar, `Cmd.outline` | F9, toolbar | ⌃⌘S, F9, toolbar | built on Linux | 30.13 | `gui.toolbar.fields` |
+| Drag its edge to resize it | yes | yes | built on Linux, composed here | 30.13, G6c | `gui.side.divider` |
+| Pages laid out and fitted in the area beside it (Phase 28) | yes | yes; it floats over the page | built on Linux, as Tk | 30.11 | `gui.view.side-area` |
+| Thumbnails, rendered when needed; click or Up, Down, Return | yes | yes | built on Linux; the rows of a lazy list have one height | 30.13 | `gui.side.thumbs` |
+| Outline as a tree with open and close | yes | yes | built on Linux; titles in some scripts as boxes (§1.12) | 30.13, G7a | `gui.nav.jump` |
 | Attachments: list, tooltip, size on demand | yes; size probe stops at 16 MB | yes; no 16 MB stop | planned, as Tk | 30.13, 30.14 | `gui.side.attach` |
 | Save attachment as, with a cleaned name proposed | yes | yes | planned; the name is proposed only by the in-window chooser | 30.14, N4 | `gui.side.attach` |
 | Click on an attachment's icon on the page selects its row | yes | yes | planned; no row names it | 30.13 | `gui.side.attach` |
-| Layers with check boxes, radio groups and locks | yes | yes | planned | 30.13 | `gui.side.layers` |
+| Layers with check boxes, radio groups and locks | yes | yes | built on Linux | 30.13 | `gui.side.layers` |
 
 ### 1.8 Menus, toolbar, shortcuts
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Menu bar from the command table, entries enabled by rule | in the window | system menu bar | planned; Linux and Windows drawn by lean-gtk, macOS native | 30.13, 30.16 | `gui.menu.commands` |
+| Menu bar from the command table, entries enabled by rule | in the window | system menu bar | built on Linux; Linux and Windows drawn by lean-gtk, macOS native | 30.13, 30.16 | `gui.menu.commands` |
 | Shortcut shown beside each entry | yes | yes (⌘O) | Linux and Windows planned; macOS will lack: the keys work, the menu does not show them | 30.13, 30.16, G4h | `gui.keys.table` |
 | An open menu stays open while pages arrive | yes | yes | planned; macOS met since 2026-12-26 | 30.16, G4h | `gui.menu.commands` |
 | Menus by keyboard (Alt+letter, F10) | yes | system | will lack on Linux and Windows | **gap 6** | — |
-| Check marks, radio groups, submenus | yes | yes | planned, differently: ✓ as text, flat menus | 30.13, G6d | `gui.menu.marks` |
-| Context menu on the page | yes | yes | planned | 30.13 | `gui.menu.context` |
-| Toolbar: groups, pressed tool, disabled buttons, tooltips | yes, after PDF.js | system toolbar, SF Symbols | planned, drawn by lean-gtk | 30.13 | `gui.toolbar.fields` |
-| `»` menu with further commands | always there | the system's, when space is short | planned | 30.13 | `gui.toolbar.fields` |
-| Page field with labels, `of N`; reverts on a wrong entry | yes | yes | planned; Return and leaving the field need our own route | 30.13, N5 | `gui.toolbar.fields` |
-| View-mode drop-down that follows the menus | yes | yes | planned | 30.13 | `gui.view.mode-menu` |
+| Check marks, radio groups, submenus | yes | yes | built on Linux, differently: ✓ as text, flat menus | 30.13, G6d | `gui.menu.marks` |
+| Context menu on the page | yes | yes | built on Linux | 30.13 | `gui.menu.context` |
+| Toolbar: groups, pressed tool, disabled buttons, tooltips | yes, after PDF.js | system toolbar, SF Symbols | built on Linux, drawn by lean-gtk | 30.13 | `gui.toolbar.fields` |
+| `»` menu with further commands | always there | the system's, when space is short | built on Linux | 30.13 | `gui.toolbar.fields` |
+| Page field with labels, `of N`; reverts on a wrong entry | yes | yes | built on Linux; Return and leaving the field need our own route | 30.13, N5 | `gui.toolbar.fields` |
+| View-mode drop-down that follows the menus | yes | yes | built on Linux | 30.13 | `gui.view.mode-menu` |
 | Select text, Highlight, Add comment, Add text, Draw: one active tool | yes | yes | planned | 30.12, 30.13 | `gui.tool.cursors` |
 | Pointer shape: I-beam, hand, crosshair | yes | yes, and a highlighter | will lack until G6b | 30.36, G6b | `gui.tool.cursors` |
-| Escape and a click elsewhere close what is open | yes | yes | planned | 30.13 | `gui.input.dismiss` |
+| Escape and a click elsewhere close what is open | yes | yes | built on Linux | 30.13 | `gui.input.dismiss` |
 | About, `Cmd.about` | Help menu | application menu | planned; macOS: in our Help menu until G4g | 30.13, 30.35, G4g | `gui.menu.about` |
 | Hide, Hide Others, Show All | not applicable | yes | will lack until G4g | 30.35, G4g | `gui.os.appmenu` |
 | Services menu; Window menu (Minimize, Zoom, Bring All to Front) | not applicable | yes | will lack | **gap 7** | — |
-| Files touched list | Help menu; proved equal to the monitor's log | Window menu; kept by the Swift code, not proved | planned, from the monitor's log on all three | 30.13 | `gui.files.panel` |
+| Files touched list | Help menu; proved equal to the monitor's log | Window menu; kept by the Swift code, not proved | built on Linux, from the monitor's log on all three | 30.13 | `gui.files.panel` |
 
 ### 1.9 Window and full screen
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Title: `*` when unsaved, name, flags, page and label | yes | name; page and zoom as subtitle; edited dot; flags beside it | planned, as Tk; macOS met since 2026-12-26 | 30.13, 30.16, G4b | `gui.window.title` |
+| Title: `*` when unsaved, name, flags, page and label | yes | name; page and zoom as subtitle; edited dot; flags beside it | built on Linux, as Tk; macOS met since 2026-12-26 | 30.13, 30.16, G4b | `gui.window.title` |
 | Icon in the title bar that can be dragged as the file | no | yes | will lack | **gap 7** | — |
 | Full screen by a command | no | View → Enter Full Screen, green button | Linux and Windows planned (new there); macOS will lack until G4c | 30.13, 30.30, G4c | `gui.window.fullscreen` |
 | Full screen asked for by the document; Escape leaves | yes | yes | Linux and Windows planned; macOS will lack until G4c | 30.13, 30.30, G4c | `gui.window.fullscreen` |
-| Identity line in full screen: name and path of the file | yes | yes | planned, differently: our own line under lean-gtk's strip, which names only the program | 30.13, N7 | `gui.warn.honest` |
+| Identity line in full screen: name and path of the file | yes | yes | built on Linux, differently: our own line under lean-gtk's strip, which names only the program | 30.13, N7 | `gui.warn.honest` |
 | Icon and class of the window; icon of the program | yes | app bundle | planned; X11 met since 2026-12-26 | 30.16, 30.17, 30.22, N8 | `gui.window.title` |
-| Status line with page, zoom, notes, errors | bottom strip | subtitle, and a pill that fades | planned, as the strip | 30.13 | `gui.window.title` |
+| Status line with page, zoom, notes, errors | bottom strip | subtitle, and a pill that fades | built on Linux, as the strip | 30.13 | `gui.window.title` |
 
 ### 1.10 Warnings and notices
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| "Some text on this page may not be drawn" (Phase 25) | yes, a line of its own | no | planned | 30.13 | `gui.warn.fonts` |
-| Repaired, encrypted: what it means | title and status line | title bar flags | planned | 30.13 | `gui.warn.flags` |
+| "Some text on this page may not be drawn" (Phase 25) | yes, a line of its own | no | built on Linux | 30.13 | `gui.warn.fonts` |
+| Repaired, encrypted: what it means | title and status line | title bar flags | built on Linux | 30.13 | `gui.warn.flags` |
 | Deleted saved marks can be recovered from the file | after a save | after a save | planned | 30.14 | `gui.warn.honest` |
 | Windows on ARM: weaker protection under x64 emulation | warning at start, status line | not applicable | planned | 30.17 | `gui.warn.emulation` |
 
@@ -243,7 +243,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Input methods in fields and notes | left to Tk; not tested here | yes | Windows planned, not tried with Chinese or Japanese; macOS will lack until G4f; Linux will lack | 30.18, 30.32, G4f, G7c, N3, **gap 3** | `gui.text.ime` |
 | Screen readers | no labels of ours | VoiceOver labels on fields, panels, bubble, notes | macOS and Windows: the host carries lean-gtk's tree, but no row writes or tests names; Linux will lack | N3, **gap 2** | `gui.a11y.tree` |
 | Dark mode | no | yes; pages stay white | macOS planned; elsewhere no row | 30.16 | `gui.look.dark` |
-| System look | after PDF.js | Liquid Glass, SF Symbols, native fields | planned, differently: lean-gtk's own look on all three | 30.13, P0 (d) | — |
+| System look | after PDF.js | Liquid Glass, SF Symbols, native fields | built on Linux, differently: lean-gtk's own look on all three | 30.13, P0 (d) | — |
 | File as argument | `viewer FILE` | yes | planned | 30.14 | `gui.start.cli` |
 | `--help`, usage error 2, no display 3 | yes | no | will lack | **gap 11** | `gui.start.cli` |
 | `LEANPDF_VIEWER_GEOMETRY`, `LEANPDF_VIEWER_VIEW` | yes | no | will lack | **gap 11** | `gui.start.cli` |

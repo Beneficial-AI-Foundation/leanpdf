@@ -59,7 +59,7 @@ never compile the shim or link Tk (the shim is a custom `target` attached only t
 * **About LeanPDF** (tasks 10.5 and 19.8, LIN-5) opens from Help or the macOS application menu.
   It shows the version, MIT licence, [source](https://github.com/Beneficial-AI-Foundation/leanpdf)
   and [store URL](https://veriapps.org/apps/leanpdf). The renamed store page awaits publication.
-  Lake reads the version from `Menu.appVersion`. The native macOS bundle `LeanPdf.app` gets
+  Lake reads the version from `Menu.appVersion` (`App/Menu/Commands.lean`). The native macOS bundle `LeanPdf.app` gets
   its display name from `Info.plist` and its About version from `leanpdf_view_app_version`.
   The Tk executable remains `viewer`.
 * **Repaired and encrypted files are flagged** (task 22.4, review finding H6; the macOS title
