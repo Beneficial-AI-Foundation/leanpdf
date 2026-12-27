@@ -285,6 +285,8 @@ structure FontReq where
   userDirs : List String := []
   /-- No substitute fonts at all. -/
   noSubst : Bool := false
+  /-- Also fonts for the scripts that the toolkit's own fonts do not have (`Fonts.scriptFiles`). -/
+  scripts : Bool := false
   deriving Repr
 
 /-- A substitute face found at startup (`Fonts.Found`). -/
@@ -297,6 +299,8 @@ structure FontFace where
   bytes : ByteArray
   /-- The face index in the file. -/
   index : Nat
+  /-- It was found for `FontReq.scripts` and replaces no standard face. -/
+  script : Bool := false
 
 /-- A worker process started by `Op.workerSpawn` (an index into the interpreter's table). -/
 structure WorkerId where

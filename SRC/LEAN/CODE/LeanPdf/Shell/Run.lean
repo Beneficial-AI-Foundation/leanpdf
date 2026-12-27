@@ -350,8 +350,11 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
     let cfg ← Fonts.listVersions
       { home := req.home.map System.FilePath.mk, userDirs := req.userDirs }
     let fs ← Fonts.findFacesIn cfg
-    return fs.map fun f => { face := f.face, path := f.path.toString, bytes := f.bytes,
-                             index := f.index }
+    let more ← if req.scripts then Fonts.findScriptsIn cfg else pure []
+    return (fs.map fun f => { face := f.face, path := f.path.toString, bytes := f.bytes,
+                              index := f.index }) ++
+      more.map fun (p, b) => { face := .helvetica, path := p.toString, bytes := b, index := 0
+                               script := true }
   | .cliGrant p out => return ⟨p, if out then .cliOutput else .cli⟩
   | .askOpen spec => do
     let p ← c.backend.askOpen spec

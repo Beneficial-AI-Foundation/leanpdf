@@ -579,7 +579,8 @@ therefore for ours. Each claim is labelled with the level at which it holds.
 
 **Honest exceptions, named in the statements.**
 * Startup font reads: the viewer and inspector before the first event, the worker before
-  confinement.
+  confinement. The lean-gtk viewer (`viewer-gtk`) also reads up to four fonts of the system for
+  the scripts of its own texts (`Shell/Fonts/Scripts.lean`); its panel lists them.
 * The worker's font read lives in the worker's own monitor, so the viewer's panel does not
   list it.
 * The bytes the Swift shell hands to the C API.

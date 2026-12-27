@@ -23,7 +23,7 @@ def mostFonts : Nat := 8
 /-- **The fonts that the window can use**, in the order of the read: the plain faces, each file once. A file that
 lean-gtk cannot read is no error: its letters stay boxes. -/
 def usable (faces : List FontFace) : Array (LeanGtk.Face .default) :=
-  let plain := faces.filter (·.face == .helvetica)
+  let plain := faces.filter fun f => f.script || f.face == .helvetica
   (plain.take mostFonts).foldl (init := #[]) fun out f =>
     match LeanGtk.Face.parse .default f.bytes with
     | .ok face => out.push face
@@ -42,8 +42,8 @@ def readFonts (limits : Limits) : App (Core.Raster.Subst.SubstFonts × List Font
   let home ← App.perform (.getEnv .home)
   let dirs ← App.perform (.getEnv .fontDir)
   let faces ← App.perform (.startupFonts
-    { home := home.filter (!·.isEmpty), userDirs := Fonts.splitDirs dirs, noSubst := mode == some "0" })
-  let fs := faces.map Fonts.Found.ofFace
+    { home := home.filter (!·.isEmpty), userDirs := Fonts.splitDirs dirs, noSubst := mode == some "0", scripts := true })
+  let fs := (faces.filter (!·.script)).map Fonts.Found.ofFace
   if mode == some "report" then
     for l in Fonts.reportLines limits fs do
       App.perform (.writeStderr (l.push '\n').toUTF8 false)
