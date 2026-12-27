@@ -6,7 +6,8 @@
 #               The source scan includes the import-direction guard (task 19.2a, the Guide's
 #               Appendix C.1 / G2): no file under SRC/LEAN/CODE imports a LeanPdfSpec or LeanPdfProof
 #               module, none under SRC/LEAN/SPECS a LeanPdfProof module (its planted fixture is
-#               SRC/LEAN/TOOLS/hygiene-fixtures/back-import, run by SRC/TOOLS/test-hygiene.sh).
+#               SRC/LEAN/TOOLS/hygiene-fixtures/back-import, run by SRC/TOOLS/test-hygiene.sh). The same for the
+#               lean-gtk viewer's LeanPdfGtkSpec, GTK_SPECS_FOR_HUMANS and LeanPdfGtkProof, which nothing else imports.
 # --no-axioms   skip the axiom checks: the `#print axioms` pins (SRC/LEAN/TOOLS/axioms.lean) and the
 #               audit by rule (task 18.3, SRC/LEAN/TOOLS/axiom-audit.lean: builds the .olean of every
 #               LeanPdf*/LeanPdfSpec*/LeanPdfProof* module, audits every declaration in them,
@@ -104,6 +105,17 @@ if [ "$axioms" = 1 ]; then
       echo "axiom-audit: FAILED, exit $? (137: killed, probably for lack of memory; run it alone)" >&2
       status=1
     }
+    # with the option gtk (task 30.19): the primary specs about the lean-gtk viewer are proved
+    case ":$(lake env printenv LEAN_PATH)" in
+      */lean-gtk/*)
+        if out="$(lake env lean SRC/LEAN/TOOLS/axioms-gtk.lean 2>&1)"; then
+          printf '%s\n' "$out" | python3 -I "$here/hygiene.py" axioms || status=1
+        else
+          printf '%s\n' "$out" >&2
+          echo "axioms: SRC/LEAN/TOOLS/axioms-gtk.lean failed to elaborate" >&2
+          status=1
+        fi ;;
+    esac
     SRC/TOOLS/fixtures/axiom-audit/run.sh -q || status=1
   fi
 fi
@@ -163,6 +175,10 @@ else
   echo "specs.csv is stale: run python3 -I SRC/TOOLS/specs_csv.py --output specs.csv" >&2
   status=1
 fi
+
+# The specs about the lean-gtk viewer (task 30.19) are in no file of the default build; their form and names are
+# checked in every build.
+python3 -I SRC/TOOLS/specs_csv.py --gtk >/dev/null || { echo "GTK_SPECS_FOR_HUMANS: not in the form of primary specs" >&2; status=1; }
 
 # SPEC/ repeats the primary specs for VeriLib's comparison with the proofs (task 29.28; it had gone
 # out of step unseen in 29.4a): the check's fixtures (SRC/TEST/challenge), then no drift.

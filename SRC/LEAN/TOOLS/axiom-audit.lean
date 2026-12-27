@@ -23,7 +23,7 @@ audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit
 
 * **Modules.** Every module whose name starts with `LeanPdf`, `LeanPdfSpec` or `LeanPdfProof`
   (string prefixes; task 19.2a), or with `MODELS`, `SPECS_FOR_HUMANS` or `SECONDARY_SPECS` (the
-  SPECS modules named by folder, ledger Decisions 19.3 wave 82; task 19.3a): every `.lean` file under the three libraries' source
+  SPECS modules named by folder, ledger Decisions 19.3 wave 82; task 19.3a) or `GTK_SPECS_FOR_HUMANS` (task 30.19): every `.lean` file under the three libraries' source
   directories `SRC/LEAN/CODE` (`LeanPdf.lean` and `LeanPdf/**`: the libraries `LeanPdf`,
   `LeanPdfApp`, `LeanPdfCore`, `LeanPdfFfi`, plus modules only the executables import),
   `SRC/LEAN/SPECS` (`LeanPdfSpec`) and `SRC/LEAN/PROOFS` (`LeanPdfProof`, incl. the former
@@ -46,6 +46,8 @@ audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit
   table; "environment theorems" are the distinct theorem names in the modules' own
   declaration lists (`ModuleData.constants`), enumerated independently. They must be equal,
   and every name of the second set must be in the first.
+  A theorem that a project module declares under a name that another module holds in the environment (an equation
+  lemma of a library function, realised twice) is audited as the project module has it, and named (task 30.19).
 * **Declarations.** Every constant whose declaring module (`Environment.getModuleIdxFor?`) is
   one of those modules, of every kind: theorems (`ConstantInfo.thmInfo`), definitions
   (including `Prop`-valued definitions and instances, `decide`/`native_decide` auxiliaries and
@@ -72,7 +74,7 @@ and the capability scan's business.
 
     --prefix P       project module-name prefix (string; repeatable; default `LeanPdf`,
                      `LeanPdfSpec`, `LeanPdfProof`, `MODELS`, `SPECS_FOR_HUMANS`,
-                     `SECONDARY_SPECS`)
+                     `SECONDARY_SPECS`, `GTK_SPECS_FOR_HUMANS`)
     --module M       import M (repeatable; replaces discovery from the source tree)
     --search DIR     prepend DIR to the `.olean` search path
     --list-modules   print the discovered modules, one per line, and exit
@@ -183,7 +185,19 @@ def gtkModules : List Name := [
   `LeanPdf.Shell.Gui.Update, `LeanPdf.Shell.Gui.View,
   `LeanPdf.Shell.Gui.Work, `LeanPdf.Shell.Gui.Work.State, `LeanPdfViewerGtk, `LeanPdfViewerGtkMac,
   `LeanPdfViewerGtkWin,
-  `LeanPdfViewerGtkTest]
+  `LeanPdfViewerGtkTest,
+  `LeanPdfGtkSpec, `GTK_SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants,
+  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».FilesPanel,
+  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».PrivilegedActions,
+  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».ViewerEffects, `LeanPdfGtkProof, `LeanPdfGtkProof.Effects,
+  `LeanPdfGtkProof.ForHumans.PrivacySecurity.ChooserGrants,
+  `LeanPdfGtkProof.ForHumans.PrivacySecurity.FilesPanel,
+  `LeanPdfGtkProof.ForHumans.PrivacySecurity.PrivilegedActions,
+  `LeanPdfGtkProof.ForHumans.PrivacySecurity.ViewerEffects, `LeanPdfGtkProof.Turns.Answers,
+  `LeanPdfGtkProof.Turns.Bars, `LeanPdfGtkProof.Turns.Basic, `LeanPdfGtkProof.Turns.Canvas,
+  `LeanPdfGtkProof.Turns.Chrome, `LeanPdfGtkProof.Turns.Edit, `LeanPdfGtkProof.Turns.Files,
+  `LeanPdfGtkProof.Turns.Overlay, `LeanPdfGtkProof.Turns.Panel, `LeanPdfGtkProof.Turns.Whole,
+  `LeanPdfGtkProof.Turns.Window, `LeanPdfGtkProof.Turns.WorkSide]
 
 /-- Is the option on? The same test as in `SRC/TOOLS/check-hygiene.sh`. -/
 def gtkOption : IO Bool :=
@@ -297,6 +311,8 @@ structure Tally where
   /-- `kind: axioms` → count, for `--verbose`. -/
   hist : Std.HashMap String Nat := {}
   violations : Array Violation := #[]
+  /-- Theorems of a project module that another module holds in the environment, and the project module. -/
+  copies : Array (Name × Name) := #[]
 
 /-- Audit one import group: import `mods` into a fresh environment and audit every constant
 declared in a project module not audited by an earlier group. -/
@@ -325,6 +341,20 @@ def auditGroup (prefixes : List String) (mods : Array Name) (t : Tally) : IO Tal
     if axs.any (!allowedAxioms.contains ·) then
       let v : Violation := { const := n, module := m, kind := k, axioms := axs }
       t := { t with violations := t.violations.push v }
+  -- A project module's own copy of a theorem whose name another module holds in this environment: an equation
+  -- lemma of a library function that both have realised (task 30.19). The copy itself is audited.
+  for m in modNames, d in env.header.moduleData do
+    if fresh m then
+      for c in d.constants do
+        if kindOf c == "theorem" && !t.audThms.contains c.name then
+          let value := (c.value? (allowOpaque := true)).getD c.type
+          let own : StateM Cache NameSet := do
+            return insertAll (← axiomsOfExpr env c.type) (← axiomsOfExpr env value).toArray
+          let axs := (own.run' {}).run
+          t := { t with audThms := t.audThms.insert c.name, copies := t.copies.push (c.name, m) }
+          if axs.toArray.any (!allowedAxioms.contains ·) then
+            let v : Violation := { const := c.name, module := m, kind := "theorem", axioms := axs.toArray }
+            t := { t with violations := t.violations.push v }
   -- The comparison count, enumerated independently: each module's own declaration list.
   for m in modNames, d in env.header.moduleData do
     if fresh m then
@@ -361,7 +391,7 @@ def run (args : List String) : IO UInt32 := do
     | .ok o => pure o
     | .error e => do IO.eprintln s!"axiom-audit: {e}"; return 2
   let prefixes := if o.prefixes.isEmpty then ["LeanPdf", "LeanPdfSpec", "LeanPdfProof", "MODELS",
-      "SPECS_FOR_HUMANS", "SECONDARY_SPECS"]
+      "SPECS_FOR_HUMANS", "SECONDARY_SPECS", "GTK_SPECS_FOR_HUMANS"]
     else o.prefixes
   let mut mods := o.modules.toArray
   let mut others : Array Name := #[]
@@ -420,6 +450,7 @@ def run (args : List String) : IO UInt32 := do
     ({", ".intercalate (byKind.toList.map fun (k, c) => s!"{c} {k}")})"
   if o.verbose then
     for (k, c) in t.hist.toArray.qsort (·.1 < ·.1) do IO.println s!"  {c}\t{k}"
+  for (n, m) in t.copies do IO.println s!"  own copy audited: theorem {n} of {m} (another module holds the name)"
   for n in unaudited do IO.println s!"  NOT AUDITED: theorem {n} (declared by a project module, \
     owned by another)"
   for m in missing do IO.println s!"  NOT AUDITED: source module {m} is not a project module"

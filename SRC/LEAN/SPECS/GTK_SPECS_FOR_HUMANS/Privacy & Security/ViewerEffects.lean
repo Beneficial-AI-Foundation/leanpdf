@@ -1,0 +1,88 @@
+import LeanPdf.Shell.Effect.AllOps
+import LeanPdf.Shell.Gui.HostMac
+
+/-!
+# Privacy & Security: what the lean-gtk viewer does outside itself
+
+Primary spec (task 30.19; Decision D30 (4) in progress.md, `SRC/DOC/gtk-shell-design.md` §9.2; the VeriApps
+Guide's Appendix C.3.1). It speaks about `Gui.main`, the program that the executables run, and composes
+`LeanGtk.Spec.window_runtime_footprint` (X11) and `LeanGtk.Spec.host_footprint` (macOS). It exists only with
+the build option `gtk`.
+-/
+
+namespace LeanPdfSpec
+
+open LeanPdf.Shell.Effect LeanPdf.Shell.Gui
+open LeanGtk (Runtime.Mode Windows.Machine Windows.Output)
+
+/-- The operations that lean-gtk's window loop stands for: the variable `DISPLAY`, the clock, random bytes, the
+X credentials at the start, the connection to the display, shared picture memory, the window calls of macOS and
+Windows. -/
+def ToolkitOp : OpPred := fun _ o => match o with
+  | .getEnv k => k = .display
+  | .monoNanos | .randomBytes _ | .startupAuthority _ | .displayConnect _ | .displayRead ..
+  | .displayWrite .. | .displayWait .. | .displayClose _ | .displayReserve _ | .displayFill ..
+  | .displayAttach .. | .window _ => True
+  | _ => False
+
+/-- The operations of the viewer's own code. In this order: files and folders; the chooser and the user's answers;
+the web browser and the log; the document worker; variables of the fixed list, the terminal and the end of the
+process; time and random bytes; memory and tasks inside the process. -/
+def OwnOp : OpPred := fun _ o => match o with
+  | .cliGrant _ output => output = false
+  | .readFile .. | .writeFileAtomic .. | .query .. | .startupFonts _
+  | .chooserBegin .. | .chooserEnd | .listDir _ | .windowAnswer _
+  | .openUri _ | .filesTouched
+  | .workerFound | .workerSpawn _ | .workerSend .. | .workerRecv .. | .workerPoll _ | .workerKill _ | .workerStderr _
+  | .getEnv _ | .writeStdout .. | .writeStderr .. | .exit _
+  | .monoNanos | .sleep _ | .randomBytes _
+  | .newRef _ | .getRef _ | .setRef .. | .modifyGetRef .. | .fork .. | .await _ | .poll _
+  | @Op.newPromise _ _ | .resolve .. => True
+  | _ => False
+
+/-- The application effects in the output of one turn of lean-gtk's X11 runtime are commands of the program: they
+waited in `before`, or the program's reaction to the messages of this turn gave them. -/
+def EffectsOfProgram (p : LeanGtk.Program State Msg Fx Reply) {lim : LeanGtk.Limits} (mode : Runtime.Mode Msg)
+    (before : Windows.Machine State Msg Fx Reply lim) (out : Windows.Output Msg Fx) : Prop :=
+  ∀ x ∈ out.effects, (x.1, LeanGtk.Cmd.app x.2.2) ∈ before.waiting ∨
+    LeanGtk.Cmd.app x.2.2 ∈ (LeanGtk.Windows.folded mode p before.state.model out.processed).commands
+
+/--PRIMARY SPEC
+This is about the additional viewer built on the lean-gtk window toolkit, on Linux (X11) and macOS; its Windows
+version is not covered yet. First part: whatever the user, the document and the system do, everything
+that the running viewer asks of the outside is on two fixed lists, one for the window toolkit and one for the
+viewer's own code, and each request that is carried out was allowed by the capability monitor at that moment.
+This holds for the whole program, from its start to its end, with every background task it starts. The toolkit's
+list has nothing about documents, folders, other programs or web addresses. The viewer's list has no
+writing of a file except in one step through a permission, no creation of folders, no output file named on the
+command line, no reading from the terminal, and nothing of the Tcl/Tk viewer; it has no network operation, because
+there is none. Second part: in each step of the toolkit's X11 runtime the requests that it passes on for the
+viewer are commands that the viewer's own code gave; on macOS they are exactly those in the step's own record
+of accepted commands.
+Trusted: that the interpreter carries out what an operation says and nothing else, and the system's window
+code. Not proved, because lean-gtk keeps that code private: that its X11 loop hands the viewer's handler
+exactly the requests of the step. The first part does not depend on this. The separate document worker is
+another program with its own theorems.
+(primary-spec)
+-/
+def viewer_effects_monitored : Prop :=
+  (∀ fonts args setup (host : WindowHost), host = x11Host ∨ host = macHost →
+    ∀ (mc : MonitorConfig) (c : LeanPdf.Shell.Effect.Config), App.Reach mc (main fonts args setup host) c →
+      (∀ e ∈ c.trace, e.OpSat fun β o => ToolkitOp β o ∨ OwnOp β o) ∧
+      ∀ {β : Type} (pre post : List LeanPdf.Shell.Effect.Event) (o : Op β), c.trace = pre ++ .issue o :: post →
+        Policy.check (pre.foldl Monitor.after (Monitor.init mc)) o = .allow) ∧
+  (∀ (opts : Options) (first : Files.First) (lim : LeanGtk.Limits) (mode : Runtime.Mode Msg),
+    let p := program opts first
+    (∀ (cfg : LeanGtk.Runtime.Config Msg lim) serialize next out,
+      LeanGtk.Windows.start (ρ := Reply) p cfg mode serialize = .ok (next, out) →
+        ∃ before : Windows.Machine State Msg Fx Reply lim, before.state.model = p.init.1 ∧
+          (∀ x ∈ before.waiting, x.2 ∈ p.init.2) ∧ EffectsOfProgram p mode before out) ∧
+    ∀ m : Windows.Machine State Msg Fx Reply lim,
+      EffectsOfProgram p mode m (LeanGtk.Windows.resume p m mode).2 ∧
+      ∀ input next out, LeanGtk.Windows.step p m input mode = .ok (next, out) → EffectsOfProgram p mode m out) ∧
+  (∀ (opts : Options) (first : Files.First) (lim : LeanGtk.Limits) (mode : Runtime.Mode Msg)
+    (s : LeanGtk.Runtime.State State Msg lim) input commands,
+    let out := (LeanGtk.Runtime.stepWith mode (Host.shortTitles (program opts first)) s input commands).2
+    out.effects = (out.records.filterMap fun r => LeanGtk.Commands.effect? r.request).toArray)
+
+end LeanPdfSpec

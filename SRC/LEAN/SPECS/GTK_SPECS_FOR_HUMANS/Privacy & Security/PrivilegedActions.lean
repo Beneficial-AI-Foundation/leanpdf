@@ -1,0 +1,75 @@
+import LeanPdf.Shell.Gui.HostMac
+
+/-!
+# Privacy & Security: what the lean-gtk viewer does only after a gesture of the user
+
+Primary spec (task 30.19; Decision D30 (4) in progress.md, `SRC/DOC/gtk-shell-design.md` §9.3; the VeriApps
+Guide's Appendix C.3.1). It composes lean-gtk's `window_runtime_authority` (X11), `host_authority` (macOS),
+`activation_gate` and `activation_trace` for this viewer. It exists only with the build option `gtk`.
+-/
+
+namespace LeanPdfSpec
+
+open LeanPdf.Shell.Effect LeanPdf.Shell.Gui
+open LeanGtk (Runtime.Mode Windows.Machine)
+
+/-- The ledger of a window has noted the gesture of `token`, and it is not older than lean-gtk allows. -/
+def FreshGesture (lim : LeanGtk.Limits) (ledger : LeanGtk.Activation.State) (token : LeanGtk.UserActivation) : Prop :=
+  ∃ time, ledger.Recorded token time ∧ time ≤ ledger.now ∧ ledger.now ≤ time + lim.activationWindow
+
+/-- Every protected action that a step of lean-gtk's X11 runtime accepts, given out at once or kept for the clipboard, is
+the program's own command with the token of a fresh gesture in the same window. `before` is the state before the step
+and `judging` the one after its input came in, by which the step judges. A request for the
+clipboard that waited already before the step is not judged again. -/
+def ActsAfterGesture (p : LeanGtk.Program State Msg Fx Reply) {lim : LeanGtk.Limits}
+    (before judging : Windows.Machine State Msg Fx Reply lim)
+    (result : Windows.Machine State Msg Fx Reply lim × LeanGtk.Windows.Output Msg Fx) : Prop :=
+  ∀ x, x ∈ result.2.records.toList ∨ before.clipboard = none ∧ x ∈ result.1.clipboard.toList →
+    ∀ token action, x.2.request = .privileged token action →
+      x.2.command = .guarded token action ∧
+      ∃ window, judging.judge p x.1 = some window ∧ FreshGesture lim window.activation token ∧
+        ∀ history : List (LeanGtk.Activation.Action Msg Fx),
+          window.activation = LeanGtk.Activation.replay lim history →
+          ∃ time, LeanGtk.Activation.Issued lim history token time ∧
+            window.activation.now ≤ time + lim.activationWindow
+
+/--PRIMARY SPEC
+This is about the additional viewer built on the lean-gtk window toolkit, on Linux (X11) and macOS. lean-gtk
+protects some actions: writing to the clipboard, and also notifications, the system's dialogs, dragging out of the
+window and its own way to open an address. The viewer uses only the first.
+(1) On Linux, in every step of the toolkit's runtime: a protected action that is accepted is the viewer's own
+command, and it carries the token of a gesture, a key press or a click, which the ledger of that window has noted a
+short time ago. If that ledger is the result of the window's history of events, then this token was
+given out for a real event of the history.
+(2) The same on macOS, for the viewer as it runs there, up to "the ledger has noted".
+(3) A web address goes to the browser only when the user says yes to the question about exactly this address while it
+is open, and only an address that the viewer accepts. This way has NO check of the time or of a token by lean-gtk; that
+the monitor allows each yes only once is another theorem (`web_address_confirmed`).
+(4) The viewer never asks for one of the other protected actions.
+Trusted, or not proved: that the ledger is the result of the window's history (lean-gtk proves it for single steps
+but not for a whole run, so it is a condition in (1) and left out in (2)); that lean-gtk sends the message of
+a button only when it is clicked; the system's window code. A click on a menu item that opens later still
+uses the token of the first press, within the same short time.
+(primary-spec)
+-/
+def privileged_after_gesture : Prop :=
+  (∀ (opts : Options) (first : Files.First) (lim : LeanGtk.Limits) (mode : Runtime.Mode Msg)
+    (m : Windows.Machine State Msg Fx Reply lim),
+    let p := program opts first
+    ActsAfterGesture p m m (LeanGtk.Windows.resume p m mode) ∧
+    ∀ input result, LeanGtk.Windows.step p m input mode = .ok result →
+      ∃ admitted, LeanGtk.Windows.Admitted m admitted ∧ ActsAfterGesture p m admitted result) ∧
+  (∀ (opts : Options) (first : Files.First) (lim : LeanGtk.Limits) (mode : Runtime.Mode Msg)
+    (s : LeanGtk.Runtime.State State Msg lim) input commands,
+    let p := Host.shortTitles (program opts first)
+    ∀ r ∈ (LeanGtk.Runtime.stepWith mode p s input commands).2.records,
+    ∀ token action, r.request = .privileged token action →
+      r.command = .guarded token action ∧
+      FreshGesture lim (LeanGtk.Host.drain (LeanGtk.Runtime.receiveInput p s input).state).state.route.activation
+        token) ∧
+  (∀ s m address, LeanGtk.Cmd.app (.link (.openUri address)) ∈ (update m s).2 →
+    m = .overlay (.linkAnswer true) ∧ s.overlay.asked = some address ∧
+      LeanPdf.Shell.App.Links.openable address = true) ∧
+  ∀ s m token action, LeanGtk.Cmd.guarded token action ∈ (update m s).2 → ∃ text, action = .clipboardWrite text
+
+end LeanPdfSpec
