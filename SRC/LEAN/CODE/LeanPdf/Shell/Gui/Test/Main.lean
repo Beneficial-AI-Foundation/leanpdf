@@ -5,6 +5,7 @@ import LeanPdf.Shell.Gui.Test.Cases.Select
 import LeanPdf.Shell.Gui.Test.Cases.Side
 import LeanPdf.Shell.Gui.Test.Cases.View
 import LeanPdf.Shell.Gui.Test.Cases.Window
+import LeanPdf.Shell.Gui.Test.Corpus
 import LeanPdf.Shell.Run.Display
 import LeanGtk.Tree.BundledFonts
 
@@ -16,6 +17,7 @@ Phase 30, Decision D30. **Test-only, never shipped.**
     lake -R -Kgtk=true build viewer-gtk-test worker
     viewer-gtk-test [--list] [--jobs=N] [--part=I/N] [--out=DIR] [--corpus=DIR]
         [--pictures] [CASE...]
+    viewer-gtk-test --drive=LOG [--session=TITLE] FILE.pdf      # on a display: `Test/Corpus.lean`
 
 Runs the cases of `cases` that are named, or all; a name that ends with `.` or `*` means all that begin so.
 Each case writes its files, and a picture of the window when it fails (with `--pictures` at the end of every
@@ -121,6 +123,11 @@ def finish (sum : Nat × Nat × Nat) : IO UInt32 := do
 /-- The program. -/
 def main (args : List String) : IO UInt32 := do
   let names := args.filter (!·.startsWith "--")
+  let linked := LeanGtk.Driver.bundledFonts fun f => Run.Display.font f.ctorIdx.toUInt8
+  if let some log := option args "drive" then
+    match linked, names with
+    | .ok fonts, [file] => return ← Corpus.run fonts file log (option args "session")
+    | _, _ => IO.eprintln "usage: viewer-gtk-test --drive=LOG [--session=TITLE] FILE.pdf"; return 2
   for n in names do
     unless cases.any (·.named n) do
       IO.eprintln s!"viewer-gtk-test: no case {n} (--list shows them)"; return 2
@@ -133,7 +140,7 @@ def main (args : List String) : IO UInt32 := do
     if 1 < n then return ← finish (← performParts (min n 16) args)
   let dir : System.FilePath := (option args "corpus").getD "SRC/TEST/corpus/files"
   let corpus := if ← dir.isDir then some dir else none
-  let fonts ← match LeanGtk.Driver.bundledFonts fun f => Run.Display.font f.ctorIdx.toUInt8 with
+  let fonts ← match linked with
     | .ok fonts => pure fonts
     | .error e => IO.eprintln s!"viewer-gtk-test: the linked fonts: {e}"; return 3
   let out : System.FilePath := (option args "out").getD ".lake/build/gui-test"
