@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The lean-gtk viewer for Windows without Win32 (tasks 30.17a to 30.17c): the same Lean program, the same bridge in C,
 # and fake_win.c in the place of lean-gtk's Win32 shim and of our file_win.c. Runs on Linux, without a display; it says
-# nothing about Windows: Lean's own IO, for example, reads `\` in a path there only. From anywhere; needs a build with the
-# option gtk (`lake -R -Kgtk=true build`):
+# nothing about Windows: Lean's own IO, for example, reads `\` in a path there only. From anywhere; it builds
+# what it needs:
 #
 #   SRC/NATIVE/windows/gtk/fake.sh [FILE.pdf]
 #
@@ -25,7 +25,7 @@ mkdir -p "$out"
 
 lake build windowsGtkLib +LeanPdfViewerGtkWin:c +GuiTests.WinSmoke:c worker >"$out/lake.log" 2>&1 || {
   tail -n 40 "$out/lake.log" >&2
-  echo "fake.sh: lake build failed (is the option gtk on? lake -R -Kgtk=true build)" >&2
+  echo "fake.sh: lake build failed" >&2
   exit 1
 }
 cc=(cc -std=c11 -O2 -Wall -Wextra -Werror -D_DEFAULT_SOURCE

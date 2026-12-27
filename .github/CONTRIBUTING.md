@@ -20,8 +20,8 @@ uses, so you don't install Lean by hand:
 curl https://elan.lean-lang.org/elan-init.sh -sSf | sh
 ```
 
-Lake fetches two pure Lean decoders, `jpeg2000` and `jbig2`, at the revisions in
-[`lake-manifest.json`](../lake-manifest.json). A clean checkout needs read access to
+Lake fetches two pure Lean decoders, `jpeg2000` and `jbig2`, and the GUI toolkit
+`lean-gtk` at the revisions in [`lake-manifest.json`](../lake-manifest.json). A clean checkout needs read access to
 `Beneficial-AI-Foundation/jpeg2000-lean` and `Beneficial-AI-Foundation/lean-jbig2`.
 The project uses neither Mathlib nor Batteries. The corpus and differential scripts
 use the Python 3 standard library. Regenerating the JBIG2 inventory requires qpdf
@@ -43,6 +43,7 @@ lake exe inspect FILE.pdf           # the inspector CLI (lake exe inspect --help
 lake exe extract FILE.pdf [PAGE]    # example client of the library API
 
 lake build viewer worker            # Tk viewer (Linux or macOS; needs Tk)
+lake build viewer-gtk worker        # the preview viewer on lean-gtk (Linux with X11; no Tk)
 lake build macosApp                 # macOS: the native app -> SRC/NATIVE/macos/build/LeanPdf.app
 ```
 

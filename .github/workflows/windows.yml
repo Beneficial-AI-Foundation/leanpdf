@@ -544,7 +544,7 @@ jobs:
           mv "$p.aside" "$p"
           exit "$rc"
 
-  # Task 30.17a: the lean-gtk viewer with the option `gtk`: its window calls, its host, the program that
+  # Task 30.17a: the lean-gtk viewer: its window calls, its host, the program that
   # ships and its test program on the runner's desktop. A job and a cache of its own. What stands after the
   # build runs also when a step before it failed: each says something else about the viewer.
   windows-gtk:
@@ -619,10 +619,9 @@ jobs:
           restore-keys: |
             lake-windows-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
 
-      # `-R` configures anew: the option is not in the cache's key.
-      - name: Build with the option gtk
+      - name: Build
         id: build
-        run: lake -R -Kgtk=true build LeanPdfGtk LeanPdfGtkWin windowsGtkLib worker
+        run: lake build LeanPdfGtk LeanPdfGtkWin windowsGtkLib worker
 
       - name: Build viewer-gtk-win.exe and its test program
         id: app
@@ -741,7 +740,7 @@ jobs:
         run: .lake/build/bin/viewer-gtk-test.exe --jobs=3
 
       # Task 30.23: the preview bundle of a release (release.yml), packed from what is built above, so that a pull
-      # request shows it. `--no-build` starts no build of its own; the option gtk is still on.
+      # request shows it. `--no-build` starts no build of its own.
       - name: Pack the preview bundle
         id: pack
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}

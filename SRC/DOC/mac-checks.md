@@ -64,11 +64,10 @@ SRC/TOOLS/macos-smoke.sh --no-build
 ## Part B: the new viewer shows a file (30.16a)
 
 ```sh
-lake -R -Kgtk=true build LeanPdfGtk LeanPdfGtkMac macosGtkLib worker
+lake build LeanPdfGtk LeanPdfGtkMac macosGtkLib worker
 lake build macosGtkApp      # SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app
 SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app/Contents/MacOS/LeanPdfGtk FILE.pdf; echo $?
 open -n SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app --args /full/path/FILE.pdf
-lake -R build               # afterwards: the ordinary build again
 ```
 
 Known and no defect here: since 30.16b the menus are in

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds the lean-gtk viewer for macOS (task 30.16a). From anywhere; needs a build with the option gtk:
+# Builds the lean-gtk viewer for macOS (task 30.16a). From anywhere:
 #
-#   lake -R -Kgtk=true build && lake build macosGtkApp      (or: SRC/NATIVE/macos/gtk/build.sh)
+#   lake build && lake build macosGtkApp      (or: SRC/NATIVE/macos/gtk/build.sh)
 #
 # makes in SRC/NATIVE/macos/gtk/build/:
 #   LeanPdfGtk.app          Contents/MacOS/LeanPdfGtk, Contents/Helpers/worker, icon, Info.plist; signed ad hoc

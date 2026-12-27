@@ -12,7 +12,8 @@ review of commit `1c7927a`. Revised 2026-12-14 (ledger Phase 22) after the spec 
 reverse-Lamport review of commit `507d955`: every claim is reduced to what its theorem says, and
 each gap is listed under "Close the stated proof gaps" (§5) with the statement that would close
 it ([review-2-statements.md](review-2-statements.md)). Phase 19 updated the evidence for the
-[45 primary specs](../../specs.csv) and the three-library layout on 2026-12-15. Revised
+45 primary specs of that day and the three-library layout on 2026-12-15 (since 2026-12-27
+[specs.csv](../../specs.csv) has 50: five are about the additional viewer on lean-gtk). Revised
 2026-12-24 (task 29.26) for Phase 29: the work allowances, the decoders' limits, both viewers
 opening and saving through the worker, and which claims are proven, enforced, measured or
 contained.

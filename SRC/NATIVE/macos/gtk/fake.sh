@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The lean-gtk viewer for macOS without AppKit (tasks 30.16a, 30.16b): the same Lean program, the same bridge in C, and
 # fake_appkit.c in the place of lean-gtk's AppKit shim. Runs on Linux and on macOS, without a display; it says
-# nothing about AppKit. From anywhere; needs a build with the option gtk (`lake -R -Kgtk=true build`):
+# nothing about AppKit. From anywhere; it builds what it needs:
 #
 #   SRC/NATIVE/macos/gtk/fake.sh [FILE.pdf]
 #
@@ -22,7 +22,7 @@ mkdir -p "$contents/MacOS" "$contents/Helpers"
 
 lake build macosGtkLib +LeanPdfViewerGtkMac:c +GuiTests.MacSmoke:c worker >"$out/lake.log" 2>&1 || {
   tail -n 40 "$out/lake.log" >&2
-  echo "fake.sh: lake build failed (is the option gtk on? lake -R -Kgtk=true build)" >&2
+  echo "fake.sh: lake build failed" >&2
   exit 1
 }
 cc=(cc -std=c11 -O2 -Wall -Wextra -Werror -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE
