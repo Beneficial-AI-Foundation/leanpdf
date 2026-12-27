@@ -206,7 +206,7 @@ modules out, so `tests` and `fuzz` build with the option on too.
 meta if get_config? gtk == some "true" then
 require «lean-gtk» from git
   "https://github.com/Beneficial-AI-Foundation/lean-gtk.git" @
-  "594e717410724aabcc0dd791de369d9a1f862869"
+  "1a8751e4cffc647aa598a126f527b686dc17e112"
   with NameMap.empty.insert `libraryOnly "true"
 
 /-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the

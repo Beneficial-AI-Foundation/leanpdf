@@ -37,6 +37,6 @@ theorem viewer_effects_monitored : LeanPdfSpec.viewer_effects_monitored := by
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
     exact hy
   · exact congrArg (fun o => o.effects)
-      ((LeanGtk.Proofs.host_footprint _ _ _ _ lim mode (Host.shortTitles (program opts first))).2 s input commands).1
+      ((LeanGtk.Proofs.host_footprint _ _ _ _ lim mode (Host.macTexts (program opts first))).2 s input commands).1
 
 end LeanPdf.Proofs

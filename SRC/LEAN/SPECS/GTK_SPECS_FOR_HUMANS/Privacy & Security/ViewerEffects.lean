@@ -82,7 +82,7 @@ def viewer_effects_monitored : Prop :=
       ∀ input next out, LeanGtk.Windows.step p m input mode = .ok (next, out) → EffectsOfProgram p mode m out) ∧
   (∀ (opts : Options) (first : Files.First) (lim : LeanGtk.Limits) (mode : Runtime.Mode Msg)
     (s : LeanGtk.Runtime.State State Msg lim) input commands,
-    let out := (LeanGtk.Runtime.stepWith mode (Host.shortTitles (program opts first)) s input commands).2
+    let out := (LeanGtk.Runtime.stepWith mode (Host.macTexts (program opts first)) s input commands).2
     out.effects = (out.records.filterMap fun r => LeanGtk.Commands.effect? r.request).toArray)
 
 end LeanPdfSpec

@@ -61,7 +61,7 @@ def privileged_after_gesture : Prop :=
       ∃ admitted, LeanGtk.Windows.Admitted m admitted ∧ ActsAfterGesture p m admitted result) ∧
   (∀ (opts : Options) (first : Files.First) (lim : LeanGtk.Limits) (mode : Runtime.Mode Msg)
     (s : LeanGtk.Runtime.State State Msg lim) input commands,
-    let p := Host.shortTitles (program opts first)
+    let p := Host.macTexts (program opts first)
     ∀ r ∈ (LeanGtk.Runtime.stepWith mode p s input commands).2.records,
     ∀ token action, r.request = .privileged token action →
       r.command = .guarded token action ∧
