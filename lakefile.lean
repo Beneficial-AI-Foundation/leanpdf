@@ -218,7 +218,7 @@ its root name, so all `LeanPdf.*` modules must be found in one folder. -/
 @[default_target] lean_lib LeanPdf where
   srcDir := "SRC/LEAN/CODE"
 
-/-- What is promised about the program (Appendix C.1 `SPECS`): imports `LeanPdf.*` only. Its
+/-- What is promised about the program (Appendix C.1 `SPECS`): of our modules it imports `LeanPdf.*` only. Its
 modules are named by folder (Decisions 19.3): `SPECS_FOR_HUMANS.«Category».Topic` (primary specs,
 read by `SRC/TOOLS/specs_csv.py`), `SECONDARY_SPECS.Topic` and `MODELS.Name` (the reference
 definitions a statement needs), plus the umbrella `LeanPdfSpec`. -/

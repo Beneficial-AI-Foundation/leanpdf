@@ -171,15 +171,15 @@ The figures below are the guard's own output on 2026-12-24 (commit `0817635`).
   nested inductives that were `partial` were replaced by hand-written structural instances (task
   18.11), so the scan's list of allowed `partial` constants is empty (an entry that is no longer
   `partial` fails).
-* *The pinned decoders* (task 22.6). The environment scan applies the strict rules to
-  every constant that strict modules reach through code in `jpeg2000` and `jbig2`.
+* *The pinned packages* (tasks 22.6, 30.27). The environment scan applies the strict rules to
+  every constant that strict modules reach through code in `jpeg2000`, `jbig2` and `lean-gtk`.
   It rejects `partial`, `unsafe`, `@[extern]`, `@[implemented_by]`, panics and `IO`,
   and admits only the three standard axioms. The `envscan: dependency closure` line
   reports reached constants and modules for the current imports. The dependency
   exception list is empty.
-  The environment scan counts a module as a dependency if it lies outside the six project
-  prefixes above and the toolchain's library. The capability scan
-  (`SRC/LEAN/TOOLS/capscan.lean`, §2.6) treats both packages like project code
+  The environment scan counts a module as a dependency if it lies outside the project's
+  prefixes (`projectPrefixes` in the scan) and the toolchain's library. The capability scan
+  (`SRC/LEAN/TOOLS/capscan.lean`, §2.6) treats the packages like project code
   outside the interpreter. Any `@[extern]` counts as a capability, whatever its type.
   Initialisers and users of `unsafeIO` count as entry points. Tests plant violations
   in a fixture dependency. The environment scan rejects a `partial` definition and a
@@ -700,7 +700,7 @@ within the extraction run (C6), a repair path proven total and bounded that neve
   send a cyclic file to the repair path (§5, proof gap 10).
 * **The pinned decoders.** The pure Lean packages `jpeg2000` and `jbig2` live outside
   this repository. Their revisions are in `lake-manifest.json`. The hygiene guard checks
-  reachable code (§2.2, “The pinned decoders”). The `Quarantine.JPX` and `Quarantine.JBIG2`
+  reachable code (§2.2, “The pinned packages”). The `Quarantine.JPX` and `Quarantine.JBIG2`
   adapters check image dimensions and charge the work (§2.2). The scans cannot establish that the
   pixels are correct. On 2026-12-24 the pinned `jpeg2000` revision is the
   head of an open pull request there.
@@ -992,7 +992,8 @@ only once they are on the main branch.
   each parent is checked on its own declarations. Run 2026-11-24 (macOS): all 132 modules
   pass. CI checks the modules under `LeanPdf`, `LeanPdfSpec` and `LeanPdfProof`. It does not check the
   modules `MODELS.*`, `SPECS_FOR_HUMANS.*` and `SECONDARY_SPECS.*`: definitions, and a few theorems in
-  `MODELS`, which the proofs import. A kernel rejection prints `FAIL`, a tool crash `CRASH`, a time-out `TIMEOUT` (the
+  `MODELS`, which the proofs import. Nor does it check `LeanPdfGtkProof.*`, the proofs about the viewer on lean-gtk,
+  or lean-gtk's own. A kernel rejection prints `FAIL`, a tool crash `CRASH`, a time-out `TIMEOUT` (the
   job has a time cap); all fail the job.
 * Item 6: `SRC/TOOLS/compiled-vs-interpreted.sh` runs the suites compiled (`lake exe tests`) and
   in the IR interpreter (`SRC/LEAN/TOOLS/interp-suites.lean`) and diffs them suite by suite.
@@ -1010,7 +1011,7 @@ only once they are on the main branch.
 13. **Supply chain.** Keep the toolchain and both decoder revisions pinned.
     Check the [release recipe](release.md#the-recipe) when either revision changes.
     The hygiene guard checks the decoder code that strict modules reach. The capability
-    scan covers externs and initialisers (§2.2, “The pinned decoders”). Adding another
+    scan covers externs and initialisers (§2.2, “The pinned packages”). Adding another
     dependency needs a Decisions entry. Keep Batteries out of `Core/` proofs and check
     reproducibility and signatures before distribution.
 14. **Process discipline** (already policy, worth stating): never widen the grammar without
