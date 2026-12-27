@@ -4,6 +4,7 @@ import LeanPdf.Shell.Gui.Edit
 import LeanPdf.Shell.Gui.Chrome
 import LeanPdf.Shell.Gui.Side
 import LeanPdf.Shell.Gui.Files
+import LeanPdf.Shell.Gui.Shape
 import LeanGtk.View.Builder
 import LeanGtk.View.DragDrop
 
@@ -45,9 +46,9 @@ def State.onWindow (s : State) (p : Point) : Point := p + s.corner
 def State.layers (s : State) : Canvas.Layer := fun p frame =>
   Edit.layer s p frame ++ Overlay.layer s p frame
 
-/-- The canvas with its layers. -/
+/-- The canvas with its layers and the shapes of the pointer over it. -/
 def State.canvasView (s : State) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩) : LeanGtk.View Msg :=
-  Canvas.view s.canvas s.layers minimum
+  (Canvas.view s.canvas s.layers minimum).pointerAt s.shapeAt
 
 /-- The canvas of the whole window: files can be dropped on it (`Options.takesDrops`). A drop names files; nothing is read yet. -/
 def State.pagesView (s : State) (size : Size) : LeanGtk.View Msg :=

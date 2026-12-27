@@ -43,11 +43,13 @@ namespace LeanPdf.Shell.Gui
 
 open LeanPdf.Shell.App
 
-/-- **The state of the viewer.** `opts`, `window`, `gen` and `clicks` are changed only by the dispatcher. -/
+/-- **The state of the viewer.** `opts`, `size`, `window`, `gen` and `clicks` are changed only by the dispatcher. -/
 structure State where
   /-- The options of this run. -/
   opts : Options
-  /-- Size of the window, device pixels. -/
+  /-- Size of the window as lean-gtk has told it, logical pixels. -/
+  size : LeanGtk.Size
+  /-- The same in device pixels, at the present scale. -/
   window : Nat × Nat
   /-- The generation of what the worker makes: goes up with every document, change of the layers and
   preview (`Notice.voids`). A `Want` carries it. -/

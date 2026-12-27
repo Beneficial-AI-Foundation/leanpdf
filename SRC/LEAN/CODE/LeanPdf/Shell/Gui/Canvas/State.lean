@@ -77,6 +77,8 @@ inductive Msg where
   | spread (m : View.SpreadMode)
   /-- The canvas has this size now. Sent by the dispatcher (`Gui/Update.lean`). -/
   | resized (size : Nat × Nat)
+  /-- The window has another scale, and the canvas this size, device pixels. Sent by the dispatcher. -/
+  | rescaled (size : Nat × Nat)
   /-- A mouse button was released (`Part.clicks`). Sent by the dispatcher. -/
   | released
 
@@ -105,6 +107,30 @@ inductive Held where
   /-- The trough of a scrollbar: moving does nothing. -/
   | other
   deriving DecidableEq, Repr
+
+/-- A point of a page and the point of the canvas where it is shown. -/
+structure Anchor where
+  /-- The page. -/
+  page : Nat
+  /-- The point in page space. -/
+  pt : Raster.Geom.Pt
+  /-- Where it is, from the left. -/
+  x : Nat
+  /-- Where it is, from the top. -/
+  y : Nat
+
+/-- **What stays in view when the canvas gets another size or scale** (`Canvas.keep`). -/
+structure Stay where
+  /-- The current page. -/
+  page : Nat
+  /-- What is in the middle. -/
+  middle : Option Anchor
+  /-- The view begins where the document does. -/
+  start : Bool
+  /-- The view is at the top of a page that the viewer went to. -/
+  there : Bool
+  /-- The viewer chose the scroll position. -/
+  own : Bool
 
 /-- **The canvas's part of the state.** -/
 structure Part where
@@ -142,6 +168,10 @@ structure Part where
   /-- The page the viewer itself went to and the scroll position it chose for it: while the view stays
   there, that is the current page, not the one in the middle. -/
   own : Option (Nat × Nat) := none
+  /-- What was in view before the last change of the size, as long as nothing has moved since. lean-gtk tells a
+  new scale in two messages, first the logical size and then the scale; with the new size and the old scale the
+  end of the document may not be where it was, so the second message starts from here. -/
+  stay : Option Stay := none
   /-- A step of a scroll was drawn less than `stepNs` ago: until `Msg.step` comes, further scrolling is only
   added up in `owed`. -/
   pacing : Bool := false

@@ -80,7 +80,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Deep zoom to 800 % in sharp tiles | yes | yes | built on Linux | 30.11 | `gui.view.deep` |
 | New picture fades in over the scaled old one | no | yes | will lack | **gap 8** | — |
 | Jumps slide to their target; off with Reduce motion | no | yes | will lack; the page jumps, as in Tk | **gap 8** | — |
-| Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | planned, differently until G6a: Linux has a fixed scale, macOS and Windows take it from our own route | 30.11, 30.29, G6a | `gui.view.scale` |
+| Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | built on Linux: lean-gtk says the scale with the first view and after every change, and what was in view stays. Right after a change the old pictures are shown stretched, thumbnails as blank sheets, until the new ones come. macOS and Windows: planned, by the same message | 30.11, 30.29 | `gui.view.scale` |
 | "Rendering…" on a page not ready yet; the window goes on | yes | yes | planned; an answer comes up to 15 ms later until G3 | 30.11, 30.14, 30.28, G3 | `gui.work.async` |
 | A page or tile drawn partly says so, with a dashed frame | yes | yes | will lack | **gap 5** | `gui.view.stopped` |
 | A page that hits a limit shows a plain sentence | yes | error text in the page | will lack | **gap 5** | `gui.open.limit` |
@@ -175,7 +175,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Page field with labels, `of N`; reverts on a wrong entry | yes | yes | built on Linux; Return and leaving the field need our own route | 30.13, N5 | `gui.toolbar.fields` |
 | View-mode drop-down that follows the menus | yes | yes | built on Linux | 30.13 | `gui.view.mode-menu` |
 | Select text, Highlight, Add comment, Add text, Draw: one active tool | yes | yes | built on Linux | 30.12, 30.13 | `gui.tool.cursors` |
-| Pointer shape: I-beam, hand, crosshair | yes | yes, and a highlighter | will lack until G6b | 30.36, G6b | `gui.tool.cursors` |
+| Pointer shape: I-beam, hand, crosshair | yes | yes, and a highlighter | built on Linux, as Tk, also under a pointer at rest. Text and links are known 150 ms after the pages rest; until then the arrow. macOS and Windows: planned, by the same rule | 30.36 | `gui.tool.cursors` |
 | Escape and a click elsewhere close what is open | yes | yes | built on Linux | 30.13 | `gui.input.dismiss` |
 | About, `Cmd.about` | Help menu | application menu | planned; macOS: in our Help menu until G4g | 30.13, 30.35, G4g | `gui.menu.about` |
 | Hide, Hide Others, Show All | not applicable | yes | will lack until G4g | 30.35, G4g | `gui.os.appmenu` |
@@ -387,7 +387,7 @@ is written when its row or gap is closed.
 | `1x undo` | delete, undo, redo, also of saved marks | `gui.marks.undo` | H, W |
 | `10.6 dismiss` | Escape and click-away for each open thing | `gui.input.dismiss` | H |
 | `10.10 tint` | colours of selection and hits over ink and paper | `gui.look.fills` | H |
-| `10.8 tools` | one active tool; pointer shapes | `gui.tool.cursors` | H; shapes D |
+| `10.8 tools` | one active tool; pointer shapes | `gui.tool.cursors` | H, D |
 | `12.5 honest` | hidden text, identity line, retention notice | `gui.warn.honest` | H |
 | `12.2c worker` | pages from the worker; killed and hung workers replaced | `gui.work.restart` | W |
 | `29.9 opening` | stalled opens end at the deadline, window alive | `gui.open.stall` | W; heartbeat D |
@@ -439,7 +439,7 @@ Two cases have no new case, both about Tcl. The other 52 have one.
 | `1v attach` | no 16 MB stop | `gui.side.attach` | H, W |
 | `1w layers` | — | `gui.side.layers` | H, W |
 | `10.10 dark mode` | paper white, surroundings dark | `gui.look.dark` | H; the system's switch D |
-| `M11 retina 1x/2x` | scale changes while running | `gui.view.scale` | H; two screens by hand |
+| `M11 retina 1x/2x` | scale changes while running | `gui.view.scale`, `gui.view.scale-change` | H, D; two screens by hand |
 | `29.6 stopped` | — | `gui.view.stopped` | W |
 | `2 bad inputs` | — | `gui.open.bad` | W |
 | `12.2c worker` | — | `gui.work.restart` | W |
@@ -543,7 +543,7 @@ which new case checks the same behaviour. Helper functions with checks of their 
 | `SelfTestCutPaste` | `outlineSlide`, `slidingJumps` | — gap 8; the target of the jump is in `gui.nav.jump` |
 | | `pageFieldWidth` | `gui.toolbar.fields` |
 | | `cutAndPaste`, `cutPaste` | — gap 4 |
-| | `highlightCursor` | — the shape waits for G6b |
+| | `highlightCursor` | `gui.tool.cursors`: an I-beam as in Tk, no highlighter |
 
 ### 2.6 New cases without an old one
 

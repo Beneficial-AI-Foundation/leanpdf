@@ -287,6 +287,8 @@ def notice (n : Notice) (s : State) : Step Part :=
         docTitle := if p.displayDocTitle then (o.title.map Links.textString).filter (·.any (· != ' ')) else none
         openNote := String.join (o.issues.map fun i => s!"; {i.message}") }
   | .closed => .same blank
+  -- The texts and icons are drawn anew at the end of the turn.
+  | .scaled => .same { c with stills := {} }
   | _ => .same c
 
 /-- An answer: what the fonts of a page miss. -/

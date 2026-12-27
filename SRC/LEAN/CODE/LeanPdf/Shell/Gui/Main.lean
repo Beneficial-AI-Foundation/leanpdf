@@ -27,8 +27,9 @@ open LeanPdf LeanPdf.Core LeanPdf.Shell LeanPdf.Shell.Effect LeanPdf.Shell.App
 /-- How the program is run. `viewer-gtk` uses the defaults; the measuring program of
 `SRC/LEAN/TEST/GuiTests/` varies them. -/
 structure Setup where
-  /-- Device pixels per logical pixel. -/
-  scale : LeanGtk.Scale := .one
+  /-- Device pixels per logical pixel, whatever the screen says: for tests and measurements. `none`: the screen's,
+  also when it changes (`Msg.scaled`). -/
+  scale : Option LeanGtk.Scale := none
   /-- How the worker's answers arrive. -/
   route : Route := .timer
   /-- Hand the pixels to the server in shared memory. -/
@@ -150,10 +151,10 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
   let size ← startSize
   let mode := ((← App.getEnv .viewerView).bind View.viewModeOf).getD (.vertical, .none)
   let config : LeanGtk.Driver.Config := {
-    size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := some setup.scale, background := Canvas.background,
+    size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := setup.scale, background := Canvas.background,
     applicationName := "LeanPDF", windowClass := "LeanPDF", sharedMemory := setup.sharedMemory }
   return .ok { session, config, more := Chrome.usable faces, first
-               opts := { scale := setup.scale, size, route := setup.route, mode, subst, takesDrops := false } }
+               opts := { scale := setup.scale.getD .one, size, route := setup.route, mode, subst, takesDrops := false } }
 
 /-- What the loop asks of a session. -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=

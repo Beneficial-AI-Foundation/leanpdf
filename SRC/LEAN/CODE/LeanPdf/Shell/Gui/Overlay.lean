@@ -22,7 +22,8 @@ Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8; the hooks of `Gui/Mod
 to the view it hits before it reports it to the program, so a press on a scrollbar, a bar or a dialog
 starts nothing here and leaves the selection as it is.
 
-Every change ends in `settle`, which asks for the texts and links that are missing.
+Every change ends in `settle`, which asks for the texts and links that are missing. Those of the pages in view
+are asked for when the pages rest (`Overlay.lacks`), for the shape of the pointer (`Gui/Shape.lean`).
 -/
 
 namespace LeanPdf.Shell.Gui.Overlay
@@ -50,6 +51,8 @@ def update (m : Msg) (s : State) : Step Part :=
   | .copy act => copy s o act
   | .find f => find s o f
   | .search => advance s looks o
+  | .look => look s o
+  | .rested => rested s o
   | .searchOver serial => overdue o serial
   | .follow => if o.moved || o.press.isSome then follow s { o with following := false } else .same { o with following := false }
   | .hover position => .same { o with pointer := position }
@@ -71,10 +74,11 @@ def notice (n : Notice) (s : State) : Step Part :=
   match n with
   | .opened _ | .closed =>
     .same { findOpen := o.findOpen && !s.pages.isEmpty, findText := o.findText, searches := o.searches
-            following := o.following, texts := Array.replicate s.pages.size none
+            following := o.following, looking := o.looking, texts := Array.replicate s.pages.size none
+            glyphs := Array.replicate s.pages.size (.pure #[])
             links := Array.replicate s.pages.size none }
   | .layers => settle s <| resume s { o with
-      texts := Array.replicate s.pages.size none, counts := #[], hit := none, sel := none, bands := []
+      texts := Array.replicate s.pages.size none, glyphs := Array.replicate s.pages.size (.pure #[]), counts := #[], hit := none, sel := none, bands := []
       press := none, all := none, search := o.search.map ({ · with cur := none }) }
   | .escaped =>
     let o := o.unselected
@@ -83,7 +87,8 @@ def notice (n : Notice) (s : State) : Step Part :=
   | .delivered => settle s <| resume s o
   -- The requests under way are void; the texts are those of the document, not of the preview.
   | .preview => settle s <| .same o
-  | .marks => .same o
+  -- Bands and hits are kept in units of the page.
+  | .marks | .scaled => .same o
 
 /-- **An answer: the text or the links of a page.** One of another generation is of another document or of
 other layers, and changes nothing. What waits for it goes on with `Notice.delivered`, which follows. -/
@@ -93,7 +98,11 @@ def answer (w : Want) (a : Answer) (s : State) : Step Part :=
   | .text gen p =>
     if gen != s.gen then .same o
     else match indexOf a with
-      | some t => .same { o with texts := o.texts.setIfInBounds p (some t) }
+      | some t => .same { o with
+          texts := o.texts.setIfInBounds p (some t)
+          glyphs := o.glyphs.setIfInBounds p <| match t with
+            | .ok ix => .mk fun _ => ix.cells.map fun c => (quadOf c.box, c.box)
+            | .error _ => .pure #[] }
       | none => .same o
   | .links gen p =>
     if gen != s.gen then .same o

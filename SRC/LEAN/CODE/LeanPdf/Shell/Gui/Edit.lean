@@ -102,6 +102,16 @@ def notice (n : Notice) (s : State) : Step Part :=
   -- The pictures are other ones, perhaps of another zoom or rotation.
   | .delivered => .same (fresh s e false)
   -- Requests of the generation before are void; if the preview was one of them it is asked for again.
+  -- Lines and icons are as thick as the scale says, so every sheet is made anew, and what a drag shows too.
+  | .scaled =>
+    let drag := e.drag.map fun
+      | .stroke page points _ =>
+        let from' := points.toList
+        .stroke page points <| (from'.zip (from'.take 1 ++ from')).foldl (init := {}) fun t (b, a) => drawn s e page t a b
+      | .move id start last far look =>
+        .move id start last far (((e.marks.find? id).map (lookOf s { e with sheets := [] })).getD look)
+      | d => d
+    .same (fresh s { e with drag, sheets := [] } true)
   | .layers | .preview => seekPreview s { e with asked := none }
 
 /-- An answer: the preview of edited saved marks. -/

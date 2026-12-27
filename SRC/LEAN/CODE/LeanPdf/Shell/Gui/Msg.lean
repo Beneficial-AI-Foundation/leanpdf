@@ -31,6 +31,9 @@ inductive Notice where
   | layers
   /-- The pages are drawn from other bytes (`Edit.Part.preview`): every image is void. -/
   | preview
+  /-- The window has another scale (`Options.scale`): pictures in device pixels are of a wrong size. The canvas
+  has laid the pages out for it already (`Canvas.Msg.rescaled`). -/
+  | scaled
   /-- The marks changed. -/
   | marks
   /-- Escape was pressed: whatever it closed, the selection, the selected mark and the drawing that
@@ -43,7 +46,7 @@ inductive Notice where
 /-- Whether the news voids what the worker made: then `State.gen` goes up. -/
 def Notice.voids : Notice → Bool
   | .opened _ | .closed | .layers | .preview => true
-  | .marks | .escaped | .delivered => false
+  | .scaled | .marks | .escaped | .delivered => false
 
 /-- **A message to the program.** `act` is the user's activation of the event that led to the message,
 which lean-gtk wants to see before it writes the clipboard. -/
@@ -79,6 +82,8 @@ inductive Msg where
   | pauseOver (serial : Nat)
   /-- An event of the window. -/
   | window (event : LeanGtk.WindowEvent)
+  /-- The window is drawn with this many device pixels per logical pixel from now on. -/
+  | scaled (scale : LeanGtk.Scale)
   /-- A command of a menu, a button or a key (`Gui/Command.lean` says whom it goes to). -/
   | command (c : Menu.Cmd) (act : Option LeanGtk.UserActivation := none)
   /-- A press at this place: it closes the transients that do not keep it (`Toolbar.onClick`). -/
@@ -119,11 +124,11 @@ looks at the document, and what comes from the system. No mark is made that the 
 lack, and no document goes away under the save. It is asked for messages from outside and, wherever
 they come from, for commands, the pointer and Escape; not for what areas send each other. -/
 def Msg.whileBusy : Msg → WhileBusy
-  | .canvas _ | .chrome _ | .work _ | .gesture .. | .held _ | .key .. | .window _ | .opening _ | .notice _ | .answer ..
+  | .canvas _ | .chrome _ | .work _ | .gesture .. | .held _ | .key .. | .window _ | .scaled _ | .opening _ | .notice _ | .answer ..
   | .reply _ => .handle
   | .side (.attachmentSave _) | .side (.attachmentSize _) | .side (.attachment _) => .refuse
   | .side _ => .handle
-  | .overlay (.hover _) | .overlay (.linkDone ..) | .overlay .follow | .overlay .search
+  | .overlay (.hover _) | .overlay .look | .overlay .rested | .overlay (.linkDone ..) | .overlay .follow | .overlay .search
   | .overlay (.searchOver _) => .handle
   | .overlay _ | .edit _ => .refuse
   | .files (.done _) | .files (.chooserDone _) => .handle

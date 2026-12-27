@@ -35,11 +35,13 @@ all_cases=(
   "gui.view.deep|800 %: tiles, a sharp edge, scrolling there"
   "gui.view.side-area|the scrollbar dragged with the side bar open"
   "gui.view.scale|two device pixels for each logical one"
+  "gui.view.scale-change|the scale of the screen: 3/2 at the start; 1, then 2, 3/2 and 1 while a page is shown"
   "gui.view.no-shm|without memory shared with the server"
   "gui.menu.mouse|a menu opened and used with the pointer"
   "gui.select.copy|text selected with a drag beside the open side bar; another program reads the clipboard"
   "gui.marks.highlight-note|a word highlighted, a note typed with the keyboard, saved, read again, undone"
   "gui.marks.text-draw|a stroke of the pen in another colour, undone; a text typed on the page"
+  "gui.tool.cursors|the shape of the pointer as the server shows it: text, a link, paper, the tools, pages that move under it; no frame for a move"
   "gui.select.scroll|scrolling with all of the text selected; frame times"
   "gui.view.speed|scrolling after a click on the page keeps its fast path; frame times"
 )
@@ -111,7 +113,8 @@ def pdf(path, pages, w, h, extra=""):
 BAR = (204, 238, 255)
 
 def words(path, pages, lines):
-    """Pages with lines of Courier 20 pt, 12 points a letter; the first line lies on a pale bar as wide as it is."""
+    """Pages with lines of Courier 20 pt, 12 points a letter; the first line lies on a pale bar as wide as it is.
+    A line that begins with > is a link to the last page."""
     out, at = b"%PDF-1.7\n", []
     kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(pages))
     objects = ["<< /Type /Catalog /Pages 2 0 R >>", f"<< /Type /Pages /Count {pages} /Kids [{kids}] >>",
@@ -119,7 +122,9 @@ def words(path, pages, lines):
     for i in range(pages):
         s = f"0.8 {238 / 255:.4f} 1 rg 72 694 {12 * len(lines[0])} 22 re f 0 g /F1 20 Tf\n"
         s += "\n".join(f"BT 72 {700 - 24 * k} Td ({l}) Tj ET" for k, l in enumerate(lines))
-        objects += [f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {5 + 2 * i} 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
+        links = " ".join(f"<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [72 {694 - 24 * k} {72 + 12 * len(l)} {716 - 24 * k}] /Dest [{2 + 2 * pages} 0 R /Fit] >>"
+                         for k, l in enumerate(lines) if l.startswith(">"))
+        objects += [f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {5 + 2 * i} 0 R /Annots [{links}] /Resources << /Font << /F1 3 0 R >> >> >>",
                     f"<< /Length {len(s)} >>\nstream\n{s}\nendstream"]
     for i, o in enumerate(objects):
         at.append(len(out)); out += f"{i + 1} 0 obj\n{o}\nendobj\n".encode()
@@ -197,6 +202,52 @@ elif sys.argv[1] == "delete":  # WINDOW: what a window manager sends when its cl
     m = Message(type=33, window=w, kind=x.XInternAtom(d, b"WM_PROTOCOLS", 0), format=32)
     m.l[0] = x.XInternAtom(d, b"WM_DELETE_WINDOW", 0)
     x.XSendEvent(d, w, 0, 0, C.byref(m)); x.XCloseDisplay(d)
+elif sys.argv[1] == "cursor":  # FILE: the shape that the server shows now, compared with the glyphs of its cursor
+    # font in FILE, which the first call makes, before the viewer starts. The arrow is the desktop's cursor.
+    import ctypes as C, os
+    os.environ["XCURSOR_CORE"] = "1"  # no themes
+    x, fixes = C.CDLL("libX11.so.6"), C.CDLL("libXfixes.so.3")
+    class Shape(C.Structure):
+        _fields_ = [(f, C.c_short) for f in "x y".split()] + [(f, C.c_ushort) for f in "w h xhot yhot".split()] + [
+            ("serial", C.c_ulong), ("pixels", C.POINTER(C.c_ulong)), ("atom", C.c_ulong), ("name", C.c_char_p)]
+    x.XOpenDisplay.restype, x.XDefaultRootWindow.restype, x.XCreateFontCursor.restype = C.c_void_p, C.c_ulong, C.c_ulong
+    fixes.XFixesGetCursorImage.restype = C.POINTER(Shape)
+    d = C.c_void_p(x.XOpenDisplay(None)); root = C.c_ulong(x.XDefaultRootWindow(d))
+    def shown():
+        i = fixes.XFixesGetCursorImage(d).contents
+        return i.w, i.h, i.xhot, i.yhot, tuple(i.pixels[k] & 0xFFFFFFFF for k in range(i.w * i.h))
+    if not os.path.exists(sys.argv[2]):
+        with open(sys.argv[2], "w") as f:
+            for n, glyph in dict(hand=60, text=152, crosshair=34, move=52, horizontal=108).items():
+                if x.XGrabPointer(d, root, 0, 0, 1, 1, 0, C.c_ulong(x.XCreateFontCursor(d, glyph)), 0): sys.exit("no grab")
+                x.XSync(d, 0); print(n, shown(), file=f)
+                x.XUngrabPointer(d, 0); x.XSync(d, 0)
+            print("arrow", shown(), file=f)
+    now = str(shown())
+    print(next((n for n, s in (l.rstrip("\n").split(" ", 1) for l in open(sys.argv[2])) if s == now), "unknown"))
+elif sys.argv[1] == "monitor":  # W H MM_W MM_H: the screen is one monitor of this size on the desk from now on
+    import ctypes as C
+    x, rr = C.CDLL("libX11.so.6"), C.CDLL("libXrandr.so.2")
+    class Monitor(C.Structure):
+        _fields_ = [("name", C.c_ulong)] + [(f, C.c_int) for f in
+            "primary automatic count x y width height mm_width mm_height".split()] + [("outputs", C.c_void_p)]
+    x.XOpenDisplay.restype, x.XDefaultRootWindow.restype, x.XInternAtom.restype = C.c_void_p, C.c_ulong, C.c_ulong
+    rr.XRRSetMonitor.restype = rr.XRRDeleteMonitor.restype = None
+    w, h, mw, mh = map(int, sys.argv[2:6])
+    d = C.c_void_p(x.XOpenDisplay(None)); root = C.c_ulong(x.XDefaultRootWindow(d))
+    # The server refuses a name that is there already, and to delete one that is not there.
+    quiet = C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(lambda *_: 0); x.XSetErrorHandler(quiet)
+    name = C.c_ulong(x.XInternAtom(d, b"LeanPDF-Test", 0)); rr.XRRDeleteMonitor(d, root, name)
+    m = Monitor(name.value, 1, 0, 0, 0, 0, w, h, mw, mh, None)
+    rr.XRRSetMonitor(d, root, C.byref(m))
+    # Xvfb does not announce a monitor by itself; it does announce another size on the desk.
+    rr.XRRSetScreenSize(d, root, w, h, mw, mh); x.XSync(d, 0); x.XCloseDisplay(d)
+elif sys.argv[1] == "page":   # XWD INDEX: the box of the pixels in the colour of this page, x0 y0 x1 y1
+    w, h, at = picture(sys.argv[2])
+    c = COLOURS[int(sys.argv[3])]
+    xs = [x for x in range(w) if any(at(x, y) == c for y in range(0, h, 4))]
+    ys = [y for y in range(h) if any(at(x, y) == c for x in range(0, w, 4))]
+    print(xs[0], ys[0], xs[-1], ys[-1]) if xs and ys else print(0, 0, 0, 0)
 elif sys.argv[1] == "differ":  # XWD XWD [X0 Y0 X1 Y1]: how many pixels differ, every second one looked at
     (w, h, a), (_, _, b) = picture(sys.argv[2]), picture(sys.argv[3])
     x0, y0, x1, y1 = map(int, sys.argv[4:8] or (0, 0, w, h))
@@ -228,7 +279,8 @@ expect() { # expect WHAT GOT WANT
 
 xvfb="" viewer="" window=""
 server() { # server W H
-  Xvfb "$DISPLAY" -screen 0 "$1x$2x24" -nolisten tcp > /dev/null 2>&1 &
+  # -noreset: what a case sets up before the viewer starts stays when its client goes.
+  Xvfb "$DISPLAY" -screen 0 "$1x$2x24" -nolisten tcp -noreset > /dev/null 2>&1 &
   xvfb=$!
   for _ in $(seq 100); do [ -S "/tmp/.X11-unix/X${DISPLAY#:}" ] && return 0; sleep 0.05; done
   fail "the X server does not start"; return 1
@@ -538,6 +590,37 @@ case_gui_view_scale() {
   quit; unset geometry
 }
 
+case_gui_view_scale_change() {
+  local dpi mw mh
+  py pdf "$dir/three.pdf" 3 200 150
+  wide() { # wide PICTURE DPI: 160 of the 200 points of page 2 are coloured, and the page is shown at 100 %
+    local x0 y0 x1 y1 off
+    read -r x0 y0 x1 y1 <<< "$(py page "$dir/$1.xwd" 1)"
+    note "$1: page 2 is $((x1 - x0 + 1)) pixels wide"
+    off=$((x1 - x0 + 1 - 160 * $2 / 72))
+    if [ "$off" -lt -4 ] || [ "$off" -gt 4 ]; then fail "$1: the page has a wrong width, $x0 $y0 $x1 $y1"; fi
+  }
+  # 1200 x 900 pixels are 318, 212 or 159 mm wide at 96, 144 or 192 dots an inch.
+  # The program that ships, on a screen with 3/2 at the start.
+  export LEANPDF_VIEWER_GEOMETRY=800x600
+  server 1200 900 && py monitor 1200 900 212 159 && start "$shipped" "$dir/three.pdf" || return
+  until_title "three.pdf - page 1/3 - LeanPDF"
+  expect "window size" "$(xdotool getwindowgeometry --shell "$window" | grep -E 'WIDTH|HEIGHT' | tr '\n' ' ')" "WIDTH=1200 HEIGHT=900 "
+  keys 0; settle; picture start-144; wide start-144 144
+  quit shipped; server_off
+  # Changes while page 2 is shown.
+  session 1200 900 "$times" --scale=screen "$dir/three.pdf" || return
+  until_title "three.pdf - page 1/3 - LeanPDF"
+  keys 0 Next; until_title "three.pdf - page 2/3 - LeanPDF"; settle; picture at-start; wide at-start 96
+  for dpi in "192 159 119" "144 212 159" "96 318 238"; do
+    read -r dpi mw mh <<< "$dpi"
+    py monitor 1200 900 "$mw" "$mh"; settle 0.8; picture "at-$dpi"; wide "at-$dpi" "$dpi"
+    expect "title at $dpi dpi" "$(title)" "three.pdf - page 2/3 - LeanPDF"
+  done
+  expect "back at 96 dpi: pixels that differ" "$(py differ "$dir/at-start.xwd" "$dir/at-96.xwd")" 0
+  quit
+}
+
 case_gui_view_no_shm() {
   py pdf "$dir/three.pdf" 3 612 792
   session 1200 900 "$times" --no-shm "$dir/three.pdf" || return
@@ -629,6 +712,48 @@ case_gui_marks_text_draw() {
   until_title "\* words.pdf - page 1/2 - LeanPDF"
   keys ctrl+z; until_title "words.pdf - page 1/2 - LeanPDF"
   quit
+}
+
+case_gui_tool_cursors() {
+  local x0 y0 x1 y1 my start before after n m i
+  py words "$dir/words.pdf" 2 "some words to point at" "> a link"
+  export LEANPDF_VIEWER_GEOMETRY=1200x900
+  : > "$dir/cursors.txt" && mv "$dir/cursors.txt" "$dir/cursors.old"
+  server 1200 900 || return
+  expect "the desktop" "$(py cursor "$dir/cursors.txt")" arrow
+  start "$times" "--raw=$dir/raw.txt" "$dir/words.pdf" || return
+  until_title "words.pdf - page 1/2 - LeanPDF"; settle 0.8; picture page
+  bar page || return
+  local line=$(((x1 - x0) * 2 / 22))             # 24 points; the first line is 22 letters of 12 points
+  shape() { settle 0.15; expect "$1" "$(py cursor "$dir/cursors.txt")" "$2"; }
+  xdotool mousemove $((x0 + 40)) "$my"; shape "over text" text
+  xdotool mousemove $((x0 + 30)) $((my + line)); shape "over a link" hand
+  xdotool mousemove $((x0 + 40)) $((my + 6 * line)); shape "over paper" arrow
+  xdotool mousemove 600 20; shape "over the menus" arrow
+  # A drag keeps the shape of its press.
+  xdotool mousemove $((x0 + 40)) "$my" mousedown 1; settle 0.1
+  xdotool mousemove $((x0 + 60)) $((my + 6 * line)); shape "a drag from text over paper" text
+  xdotool mouseup 1; shape "after the drag" arrow
+  keys Escape; settle
+  click 1064 48; settle 0.2; xdotool mousemove $((x0 + 40)) $((my + 6 * line)); shape "Draw" crosshair
+  click 1032 48; settle 0.2; xdotool mousemove $((x0 + 40)) $((my + 6 * line)); shape "Add text" text
+  click 936 48; settle 0.2; xdotool mousemove $((x0 + 40)) $((my + 6 * line)); shape "Select text" arrow
+  # The pages move under a pointer that rests.
+  keys 0; settle 0.8; picture large; bar large || return
+  xdotool mousemove $((x0 + 40)) "$my"; shape "text at 100 %" text
+  xdotool click --repeat 3 --delay 30 5; settle; shape "the text has gone" arrow
+  xdotool click --repeat 3 --delay 30 4; settle; shape "it is back" text
+  # 300 moves over text, link and paper: no frame.
+  settle 1; start="$(python3 -I -c 'import time; print(time.monotonic_ns())')"
+  for i in $(seq 100); do
+    xdotool mousemove $((x0 + 40 + i)) "$my" mousemove $((x0 + 30)) $((my + 32)) mousemove $((x0 + 40)) $((my + 160 + i))
+  done
+  settle 0.5
+  keys ctrl+q; ended 0
+  read -r before after n m <<< "$(py frames "$dir/raw.txt" "$start")"
+  note "300 moves of the pointer: $m frames"
+  if [ "$m" -gt 1 ]; then fail "moving the pointer draws frames"; fi
+  expect "refused by the monitor" "$(sed -n 's/^refused by the monitor: //p' "$dir/run.out")" 0
 }
 
 case_gui_select_scroll() {
