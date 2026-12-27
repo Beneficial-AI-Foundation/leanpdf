@@ -659,7 +659,8 @@ which every reachability theorem rests; not proposed here.
 
 ## 10. Changes to existing statements (the human's yes: 2026-12-27)
 
-D30 (4)(e): 30.7 waits for this answer. All proposed texts are elaborated and proved.
+Carried out by 30.7b with exactly these texts; "present" below means before it.
+`web_address_confirmed_tk` is a primary spec of its own.
 
 For the Tk viewer, the inspector and the worker nothing changes: their configuration refuses every new
 operation, so the new cases cannot occur (`other_toolkit_never_issued`, proved in the scratch).

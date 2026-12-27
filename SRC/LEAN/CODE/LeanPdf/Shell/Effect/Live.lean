@@ -28,7 +28,8 @@ files-touched panel, which shows all of it; a write that no grant of its own cov
 command-line output folders (`outputs`; the inspector mints one a run); the output paths read from
 the environment and the unused confirmations of web addresses are kept as in the model (at most a
 few: the viewer opens an address right after its confirmation), and so are the home folders read from
-the environment, the display connections (one a run) and the open file chooser of the lean-gtk viewer.
+the environment, the display connections (one a run) and the open file chooser of the lean-gtk viewer. The chooser keeps
+what its own listings showed, until it closes.
 -/
 
 namespace LeanPdf.Shell.Effect
@@ -176,6 +177,8 @@ def Live.rule (l : Live) {α : Type} (o : Op α) : Decision :=
   | .chooserBegin _ start =>
     .need (l.metaSet.contains start || l.homes.contains start)
       s!"chooser at {start}: not a known folder"
+  | .windowAnswer (.overwrite g) =>
+    .need (l.grantSet.contains g) s!"answer {(WindowAnswer.overwrite g).label}: not offered"
   | o => Policy.rule l.rest o
 
 /-- **The verdict of the monitor** (`Policy.check`) by look-up. -/
@@ -209,6 +212,10 @@ theorem Live.rule_eq (l : Live) {α : Type} (o : Op α) : l.rule o = Policy.rule
   case askChoice spec t => cases t <;> simp [Live.rule, Policy.rule, l.grant_mem]
   case chooserBegin sv start =>
     simp only [Live.rule, Policy.rule, Monitor.mayStartChooser, l.meta_mem]; rfl
+  case windowAnswer a =>
+    cases a
+    case overwrite g => simp only [Live.rule, Policy.rule, Monitor.mayAnswer, l.grant_mem]
+    all_goals rfl
   all_goals first
     | rfl
     | simp only [Live.rule, Policy.rule, Monitor.canRead, l.grant_mem, l.canWrite_eq, l.meta_mem]

@@ -1,8 +1,9 @@
 import LeanPdf.Shell.Run
+import Std.Internal.UV.System
 import Std.Sync.Mutex
 
 /-!
-# The X11 backend of the interpreter (task 30.8)
+# The X11 backend of the interpreter (tasks 30.8, 30.7b)
 
 Phase 30, Decision D30 (2) of the ledger; `SRC/DOC/gtk-shell-design.md` §2, §4.1.
 
@@ -29,9 +30,10 @@ fields of `Run.Backend` for the lean-gtk viewer on Linux. The C under it is lean
   connection instead.
 * **The clock** needs no field: `Op.monoNanos` is `IO.monoNanosNow`, the monotonic clock that the wait
   counts on too.
-
-**Not here: the cookie.** Reading the X authority file is `Op.startupAuthority` (task 30.7b). Until then
-the viewer reaches only displays that ask for no cookie.
+* **The cookie** (`Op.startupAuthority`) comes from the file that `XAUTHORITY` names, or else from
+  `.Xauthority` in the home folder, as in Xlib. Only a `MIT-MAGIC-COOKIE-1` entry for the local display
+  is taken. Where there is no such file or no such entry the viewer connects without a cookie, also as
+  in Xlib: a server that wants one then refuses the connection and says so.
 -/
 
 namespace LeanPdf.Shell.Run.Display
@@ -80,6 +82,9 @@ def maxShared : Nat := 536870912
 
 /-- The most blocks at one time. -/
 def maxBlocks : Nat := 32
+
+/-- The largest X authority file that is read: 1 MiB, thousands of displays. -/
+def maxAuthority : Nat := 1048576
 
 /-! ## The tables -/
 
@@ -150,6 +155,98 @@ structure State where
   connections : IO.Ref (Table Connection)
   /-- The shared memory. -/
   blocks : IO.Ref (Table Block)
+
+/-! ## The X authority file -/
+
+/-- One entry of an X authority file. -/
+structure Entry where
+  /-- The kind of address: 256 is this computer, 65535 any. -/
+  family : Nat
+  /-- The address; for family 256 the host name. -/
+  address : ByteArray
+  /-- The display number in decimal digits; empty: every display. -/
+  number : ByteArray
+  /-- The name of the authorization protocol. -/
+  name : ByteArray
+  /-- The cookie. -/
+  data : ByteArray
+
+/-- The 16-bit number at `i`, the high byte first. -/
+def beWord (b : ByteArray) (i : Nat) : Option Nat := do
+  return (← b[i]?).toNat * 256 + (← b[i + 1]?).toNat
+
+/-- The field at `i`, its length first, and the place after it. -/
+def authorityField (b : ByteArray) (i : Nat) : Option (ByteArray × Nat) := do
+  let n ← beWord b i
+  if i + 2 + n ≤ b.size then some (b.extract (i + 2) (i + 2 + n), i + 2 + n) else none
+
+/-- The entry at `i` and the place after it. -/
+def authorityEntry (b : ByteArray) (i : Nat) : Option (Entry × Nat) := do
+  let family ← beWord b i
+  let (address, i) ← authorityField b (i + 2)
+  let (number, i) ← authorityField b i
+  let (name, i) ← authorityField b i
+  let (data, i) ← authorityField b i
+  return ({ family, address, number, name, data }, i)
+
+/-- The entries of the file from `i` on, at most `fuel`; those before the first one that is cut off. An
+entry has at least 10 bytes. -/
+def authorityEntries (b : ByteArray) : (fuel : Nat) → (i : Nat) → List Entry
+  | 0, _ => []
+  | fuel + 1, i => match authorityEntry b i with
+    | some (e, next) => e :: authorityEntries b fuel next
+    | none => []
+
+/-- The one protocol that is used. -/
+def cookieName : ByteArray := "MIT-MAGIC-COOKIE-1".toUTF8
+
+/-- The cookie for display `n` of the computer `host`: the first entry for this computer, or else the
+first one for any. -/
+def cookieFor (n : Nat) (host : String) (file : ByteArray) : Option ByteArray :=
+  let fits := (authorityEntries file (file.size / 10 + 1) 0).filter fun e =>
+    e.name == cookieName && e.data.size == 16 && (e.number.isEmpty || e.number == (toString n).toUTF8)
+  let own := fits.find? fun e => e.family == 256 && e.address == host.toUTF8
+  (own <|> fits.find? (·.family == 65535)).map (·.data)
+
+/-- An entry as bytes, for the checks below. -/
+private def entryBytes (family : Nat) (parts : List ByteArray) : ByteArray :=
+  let word (n : Nat) : ByteArray := ⟨#[(n / 256).toUInt8, n.toUInt8]⟩
+  parts.foldl (fun b p => b ++ word p.size ++ p) (word family)
+
+#guard
+  let cookie (x : UInt8) : ByteArray := ⟨Array.replicate 16 x⟩
+  let entry (family : Nat) (host number : String) (x : UInt8) :=
+    entryBytes family [host.toUTF8, number.toUTF8, cookieName, cookie x]
+  let file := entry 65535 "" "" 1 ++ entry 256 "other" "7" 2 ++ entry 256 "me" "7" 3 ++
+    entry 256 "me" "8" 4 ++ entry 0 "me" "9" 5
+  let first (n : Nat) (host : String) (file : ByteArray) := (cookieFor n host file).bind (·[0]?)
+  first 7 "me" file == some 3 && first 8 "me" file == some 4 && first 7 "other" file == some 2 &&
+    first 9 "me" file == some 1 && first 8 "other" (entry 256 "me" "8" 4) == none &&
+    -- cut off in the last entry: the ones before it count; nothing at all in an empty file
+    first 7 "me" (file.extract 0 (file.size - 1)) == some 3 && first 7 "me" (file.extract 0 9) == none &&
+    first 7 "me" .empty == none &&
+    -- another protocol, a cookie of another length
+    first 7 "me" (entryBytes 65535 [.empty, .empty, "XDM-AUTHORIZATION-1".toUTF8, cookie 1]) == none &&
+    first 7 "me" (entryBytes 65535 [.empty, .empty, cookieName, ⟨#[1]⟩]) == none
+
+/-- `Op.startupAuthority`: the cookie for the local display `n`. An error while reading counts as no
+file. The path is in the result whenever the file could be read, also when nothing in it fits. -/
+def authority (n : Nat) : IO Authority := do
+  let anonymous : Authority := { path := none, name := .empty, data := .empty }
+  let path ← match ← IO.getEnv "XAUTHORITY" with
+    | some p => pure p
+    | none => match ← IO.getEnv "HOME" with
+      | some home => pure (home ++ "/.Xauthority")
+      | none => return anonymous
+  let content ← try some <$> Shell.Read.readFile path maxAuthority catch _ => pure none
+  match content with
+  | none => return anonymous
+  | some (.error _) => return { anonymous with path := some path }
+  | some (.ok file) =>
+    let host ← try Std.Internal.UV.System.osGetHostname catch _ => pure ""
+    match cookieFor n host file with
+    | some data => return { path := some path, name := cookieName, data }
+    | none => return { anonymous with path := some path }
 
 /-! ## The operations -/
 
@@ -249,6 +346,7 @@ def State.attach (s : State) (d : DisplayId) (m : ShmId) (packet : ByteArray) : 
 def backend (base : Backend := .default) : IO Backend := do
   let s : State := { connections := ← IO.mkRef {}, blocks := ← IO.mkRef {} }
   return { base with
+    startupAuthority := authority
     displayConnect := s.connect, displayRead := s.read, displayWrite := s.write
     displayWait := s.wait, displayClose := s.close, displayReserve := s.reserve
     displayFill := s.fill, displayAttach := s.attach }

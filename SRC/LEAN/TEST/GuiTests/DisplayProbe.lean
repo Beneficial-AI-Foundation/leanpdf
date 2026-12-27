@@ -2,11 +2,12 @@ import LeanPdf.Shell.Run.Display
 import LeanGtk.Backend.X11.Startup
 
 /-!
-# The test program of the X11 backend (task 30.8)
+# The test program of the X11 backend (tasks 30.8, 30.7b)
 
 Phase 30, Decision D30 of the ledger; `SRC/DOC/gtk-shell-design.md` §4.1. Test-only, never shipped:
 `lake -R -Kgtk=true build display-probe`, then `DISPLAY=:N .lake/build/bin/display-probe` against an X
-server that asks for no cookie (`Xvfb :N`). It is an `App` program run by `Run.run` with
+server (`Xvfb :N`; with `Xvfb :N -auth FILE` the server wants the cookie of FILE, and
+`XAUTHORITY=FILE` tells the probe where it is). It is an `App` program run by `Run.run` with
 `Run.Display.backend` in the lean-gtk configuration, so each step passes the monitor:
 
 1. connect, the X11 setup exchange, a window that the server says is visible;
@@ -114,9 +115,9 @@ def picture : ByteArray := Id.run do
       b := b ++ ⟨#[(4 * x).toUInt8, (4 * y).toUInt8, (x + y).toUInt8, 0]⟩
   return b
 
-/-- Setup, a window and a picture through shared memory. -/
-def exchange (d : DisplayId) : App Unit := do
-  let setup ← match LeanGtk.X11.Wire.Setup.request .default .empty .empty with
+/-- Setup with the credentials `a`, a window and a picture through shared memory. -/
+def exchange (d : DisplayId) (a : Authority) : App Unit := do
+  let setup ← match LeanGtk.X11.Wire.Setup.request .default a.name a.data with
     | .ok b => pure b
     | .error e => fail (toString e)
   let l : Link := { id := d }
@@ -244,8 +245,10 @@ def program : App UInt32 := do
   if (Run.Display.font 0).size < 1000 || !(Run.Display.font 255).isEmpty then
     fail "the linked fonts"
   say s!"ok font: {(Run.Display.font 0).size} bytes"
+  let a ← perf (.startupAuthority n)
+  say s!"ok authority: file {a.path}, a cookie of {a.data.size} bytes"
   let d ← perf (.displayConnect n)
-  exchange d
+  exchange d a
   let r ← perf (.displayWait d false (some 20000000))
   if r.readable || r.hangup || r.error then fail "a quiet connection is not quiet"
   say "ok wait: 20 ms without an event"

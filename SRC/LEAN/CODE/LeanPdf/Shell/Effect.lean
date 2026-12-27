@@ -22,29 +22,39 @@ program**, whatever its event order or nesting:
 
 * `fs_ops_user_justified`: every file read names a grant minted earlier in the trace by an
   open or save dialog, a file dropped on the window, an overwrite confirmation or the command
-  line; every write names a
+  line (in the lean-gtk viewer also by its own report of what the user chose, below); every write
+  names a
   writable grant (save dialog, confirmation, inspector command-line output, or a file directly
   inside an output directory); every metadata query names a granted path, its folder, or a
   resolved name of an allowed query; the startup font read happens only before the first
-  event handler is installed (or confinement, or `endStartup`). `fs_ops_covered`: every
+  event handler is installed (or confinement, or `endStartup`), and so does the read of the X
+  authority file; a folder is listed only for an open file chooser. `fs_ops_covered`: every
   operation with a file-system capability is one of these, so there is no delete.
 * `tclStream_safe`: no `tcl`/`tclScript` operation in any trace contains `socket`, `open`,
   `exec`, `file` or `send` as a Tcl word (`Tcl.forbidden`, conservative tokenizer
   `Tcl.scriptTokens`).
 * `openUri_confirmed` (task 28.17): every web address handed to the browser is one that
   `Links.openable` accepts (`http`/`https`, printable) and that the user confirmed earlier in the
-  trace, as exactly that text, each confirmation serving for one opening. `browser_ops_covered`:
+  trace, as exactly that text, each confirmation serving for one opening; in the lean-gtk viewer the
+  confirmation is its own report (`web_address_confirmed_tk`: not in the others). `browser_ops_covered`:
   no other operation has the `browser` capability.
 * `filesTouched_eq_fsOps`: the monitor's file log is the trace's file projection; the passive
   `Op.filesTouched` reads it for the viewer's panel without changing it
   (`filesTouched_log_unchanged`, task 17.8).
 
-**Two window toolkits** (task 30.7a, `SRC/DOC/gtk-shell-design.md` §5). `MonitorConfig.toolkit` says
+**Two window toolkits** (tasks 30.7a, 30.7b, `SRC/DOC/gtk-shell-design.md` §5). `MonitorConfig.toolkit` says
 which one an executable has, and `Policy.check` first asks whether the operation belongs to it
 (`Op.fits`). The Tk viewer, the inspector and the worker have `tk`, the default: every operation of
 the lean-gtk viewer's window is refused for them (`other_toolkit_never_issued`,
 `tk_no_display_op`). The lean-gtk viewer has `leanGtk`, for which every Tk operation is refused and
 the window is a connection to the local display (`display_ops_local`).
+
+**Who says "the user chose this file"** (task 30.7b, design note §5.4). In the Tk viewer the
+interpreter returns a dialog's answer. The lean-gtk viewer draws its file chooser and its questions in
+its own window on every system, except the file panels of macOS and Windows. There the program itself
+states the answer (`Op.windowAnswer`, `UserMint.inWindow`). The monitor checks only that the answer was
+on offer (`Monitor.mayAnswer`), not that a person gave it, and it has nothing to check a dropped file
+against. That the program reports only what the user confirmed is for theorems about that program.
 
 The lists of `Monitor` are for the proofs. The interpreter holds the same state as an `Effect.Live`
 (`Shell/Effect/Live.lean`, task 29.23a), proved equal, so that a long session stays fast.
@@ -331,6 +341,10 @@ inductive FileKind where
   | query
   /-- A substitute font read at startup. -/
   | font
+  /-- A folder listed for the file chooser in the lean-gtk viewer's window. -/
+  | list
+  /-- The X authority file read at startup by the lean-gtk viewer. -/
+  | authority
   deriving DecidableEq, Repr
 
 /-- One entry of the files-touched log. -/
@@ -341,7 +355,7 @@ structure FileEntry where
   path : String
   deriving DecidableEq, Repr
 
-/-! ## The window of the lean-gtk viewer (task 30.7a) -/
+/-! ## The window of the lean-gtk viewer (tasks 30.7a, 30.7b) -/
 
 /-- Which window toolkit an executable has. `tk` is also the value of the programs without a
 window (the worker, the inspector). -/
@@ -378,19 +392,109 @@ structure DisplayReady where
   interrupted : Bool
   deriving DecidableEq, Repr
 
+/-- The X credentials for a local display: the file read, if any, and the name and data of the cookie
+(both empty: connect without one). -/
+structure Authority where
+  /-- The file whose contents were read. -/
+  path : Option String
+  /-- The name of the authorization protocol. -/
+  name : ByteArray
+  /-- The cookie. -/
+  data : ByteArray
+
+/-- One entry of a listed folder. -/
+structure DirEntry where
+  /-- Its name, without the folder. -/
+  name : String
+  /-- Whether it is a folder, or a symbolic link to one. -/
+  isDir : Bool
+  deriving DecidableEq, Repr
+
+/-- What the transfer call of macOS or the file dialog of Windows returned: the raw reply for
+lean-gtk, and the path that the interpreter read out of it. -/
+structure NativeChoice where
+  /-- The reply as the shim gave it. -/
+  reply : ByteArray
+  /-- The chosen file; `none`: the reply names none. -/
+  path : Option String
+  /-- Whether the panel was one for saving. -/
+  save : Bool
+
+/-- The files of a native drop: the raw reply for lean-gtk, and the paths that the interpreter read out
+of it. -/
+structure NativeDrop where
+  /-- The reply as the shim gave it. -/
+  reply : ByteArray
+  /-- The dropped files. -/
+  paths : List String
+
+/-- `name` in the folder `dir`, as lean-gtk's `FileChooser.child`. -/
+def childPath (dir name : String) : String :=
+  dir ++ (if dir.endsWith "/" then "" else "/") ++ name
+
+#guard childPath "/" "a" == "/a" && childPath "/d" "a" == "/d/a" && childPath "/d/" "a" == "/d/a"
+
+/-- Whether `p` is `q` or a folder above it, compared as text. -/
+def isAbove (p q : String) : Bool := p == q || p == "/" || q.startsWith (p ++ "/")
+
+#guard isAbove "/d" "/d" && isAbove "/" "/d/e" && isAbove "/d" "/d/e" && !isAbove "/d" "/dd" &&
+  !isAbove "/d/e" "/d"
+
 /-- The file chooser that the lean-gtk viewer draws in its own window, as far as the monitor knows
 it. -/
 structure Chooser where
   /-- A save dialog. -/
   save : Bool
-  /-- The folders it knows: the first one. -/
+  /-- The folders it knows: the first one, and the folders seen in listings. -/
   folders : List String
+  /-- The folders listed. -/
+  listed : List String := []
+  /-- The files seen in listings. -/
+  files : List String := []
   deriving DecidableEq, Repr
 
-/-- The calls of lean-gtk's macOS and Windows window shims, one constructor per function. Three are
-missing because their answers can carry a file that the user chose or dropped, which would have to
-give a grant (task 30.7b): the transfer call of macOS (which also carries the clipboard), and on
-Windows the answer of a file dialog and the names of dropped files. -/
+/-- A chooser may list a folder it knows, or one above it. -/
+def Chooser.mayList (c : Chooser) (p : String) : Bool := c.folders.any (isAbove p)
+
+/-- The answer of the user to a question that the lean-gtk viewer drew in its own window, as the viewer
+reports it. -/
+inductive WindowAnswer where
+  /-- The file confirmed in the open chooser. -/
+  | opened (path : String)
+  /-- The file confirmed in the save chooser. -/
+  | saved (path : String)
+  /-- A file dropped on the window (X11: the name comes from the display connection). -/
+  | dropped (path : String)
+  /-- Writing into this file is confirmed. -/
+  | overwrite (target : Grant)
+  /-- Opening this web address is confirmed. -/
+  | link (address : String)
+  deriving DecidableEq, Repr
+
+/-- The grants of an answer. -/
+def WindowAnswer.mints : WindowAnswer → List Grant
+  | .opened p => [⟨p, .openDialog⟩]
+  | .saved p => [⟨p, .saveDialog⟩]
+  | .dropped p => [⟨p, .drop⟩]
+  | .overwrite t => [⟨t.path, .confirmed⟩]
+  | .link _ => []
+
+/-- The web address that an answer confirms for opening. -/
+def WindowAnswer.confirms : WindowAnswer → Option String
+  | .link a => some a
+  | .opened _ | .saved _ | .dropped _ | .overwrite _ => none
+
+/-- An answer in words, for traces and refusals. -/
+def WindowAnswer.label : WindowAnswer → String
+  | .opened p => s!"opened {p}"
+  | .saved p => s!"saved {p}"
+  | .dropped p => s!"dropped {p}"
+  | .overwrite t => s!"overwrite {t.path}"
+  | .link a => s!"link {a}"
+
+/-- The calls of lean-gtk's macOS and Windows window shims, one constructor per function. The
+answers of three can carry a file that the user chose or dropped, and give a grant
+(`WindowCall.mints`): `macTransfer`, `winChosen` and `winFiles`. -/
 inductive WindowCall where
   /-- macOS: monotonic time. -/
   | macNow
@@ -420,6 +524,9 @@ inductive WindowCall where
   | macService (revision : UInt64) (rows : Array (String × Array (String × UInt32 × Bool)))
   /-- macOS: the accessibility tree. -/
   | macAccessibility (revision : UInt64) (rows : Array (ByteArray × String × String))
+  /-- macOS: the clipboard and the file panels. `op`: 1 read the clipboard, 2 write it, 3 open panel,
+  4 save panel, 5 folder panel, 6 poll a panel, 7 revoke. Only a poll returns a chosen file. -/
+  | macTransfer (op : UInt32) (serial expiry : UInt64) (data : ByteArray) (cap : UInt32)
   /-- Windows: monotonic time. -/
   | winNow
   /-- Windows: open the window. -/
@@ -438,8 +545,12 @@ inductive WindowCall where
   | winCopy (units : ByteArray) (deadline : UInt64)
   /-- Windows: the clipboard's text, at most `most` units. -/
   | winPaste (most : Nat)
-  /-- Windows: show a file dialog. Its answer comes by another call, which is not here yet. -/
+  /-- Windows: the files of the drop `serial`; `none`: there is no such drop. -/
+  | winFiles (serial : UInt32)
+  /-- Windows: show a file dialog. Its answer comes by `winChosen`. -/
   | winDialog (serial mode : UInt32) (title : String) (deadline : UInt64)
+  /-- Windows: the answer of a file dialog; `none`: not yet. -/
+  | winChosen
   /-- Windows: the system's colours and text size. -/
   | winAppearance
   /-- Windows: where the input method shows its window. -/
@@ -459,6 +570,25 @@ def WindowCall.Result : WindowCall → Type
   | .macReadback .. | .winReadback .. | .winAppearance => ByteArray
   | .macSurfacesInUse | .macSurfaceCreate .. | .macSurfaceWrite .. | .macSurfaceShow _ => UInt32
   | .winCopy .. => Bool
+  | .macTransfer .. => NativeChoice
+  | .winChosen => Option NativeChoice
+  | .winFiles _ => Option NativeDrop
+
+/-- The grant of a native panel's answer. -/
+def NativeChoice.mints (c : NativeChoice) : List Grant :=
+  c.path.toList.map (⟨·, if c.save then .saveDialog else .openDialog⟩)
+
+/-- The grants of a native panel (on macOS code 6, the poll of a panel) or a native file drop: what
+the interpreter returned. -/
+def WindowCall.mints : (c : WindowCall) → c.Result → List Grant
+  | .macTransfer op .. => fun r => if op = 6 then NativeChoice.mints r else []
+  | .winChosen => fun r => match r with
+    | some c => c.mints
+    | none => []
+  | .winFiles _ => fun r => match r with
+    | some d => d.paths.map (⟨·, .drop⟩)
+    | none => []
+  | _ => fun _ => []
 
 /-! ## Operations and programs -/
 
@@ -599,6 +729,14 @@ inductive Op : Type → Type 1 where
   | chooserBegin (save : Bool) (start : String) : Op Unit
   /-- The chooser is gone. -/
   | chooserEnd : Op Unit
+  /-- The X credentials for the local display `n`, from the X authority file, which the interpreter
+  finds; only during startup. -/
+  | startupAuthority (n : Nat) : Op Authority
+  /-- The entries of a folder that the open file chooser may show; `none`: it cannot be read. -/
+  | listDir (path : String) : Op (Option (List DirEntry))
+  /-- The lean-gtk viewer states what the user answered in the viewer's own window. The monitor checks
+  that this answer was on offer (`Monitor.mayAnswer`), not that a person gave it. -/
+  | windowAnswer (a : WindowAnswer) : Op Unit
   /-- Connect to the local display server number `n`; ends the startup phase. No operation can name a
   host. -/
   | displayConnect (n : Nat) : Op DisplayId
@@ -667,9 +805,9 @@ def App.exit {α : Type} (code : UInt8) : App α :=
 
 /-- **The capability of each operation.** -/
 def Op.cap {α : Type} : Op α → Capability
-  | .readFile .. | .startupFonts _ => .fsRead
+  | .readFile .. | .startupFonts _ | .startupAuthority _ => .fsRead
   | .writeFile .. | .writeFileAtomic .. | .createDirAll _ => .fsWrite
-  | .query .. => .fsMeta
+  | .query .. | .listDir _ => .fsMeta
   | .askOpen _ | .askSave _ | .takeDrop | .askChoice .. | .askUri _ | .uiInit | .tcl _
   | .tclScript _ | .photoPut .. | .uiSetHandler _ | .uiMainLoop | .uiQuit => .ui
   | .workerSpawn _ | .workerSend .. | .workerRecv .. | .workerPoll _ | .workerKill _
@@ -678,7 +816,7 @@ def Op.cap {α : Type} : Op α → Capability
   | .monoNanos | .sleep _ => .clock
   | .randomBytes _ => .random
   | .getEnv _ | .cliGrant .. => .env
-  | .chooserBegin .. | .chooserEnd => .ui
+  | .chooserBegin .. | .chooserEnd | .windowAnswer _ => .ui
   | .displayConnect _ | .displayRead .. | .displayWrite .. | .displayWait .. | .displayClose _
   | .displayReserve _ | .displayFill .. | .displayAttach .. | .window _ => .display
   | .openUri _ => .browser
@@ -814,11 +952,13 @@ def Op.retMints : {α : Type} → Op α → α → List Grant
   | _, .askChoice spec t => fun key => match t with
     | some t => if key == spec.grantKey then [⟨t.path, .confirmed⟩] else []
     | none => []
+  | _, .window c => fun r => c.mints r
   | _, _ => fun _ => []
 
-/-- The grants an issued operation mints (`cliGrant`). -/
+/-- The grants an issued operation mints (`cliGrant`, `windowAnswer`). -/
 def Op.issueMints {α : Type} : Op α → List Grant
   | .cliGrant p out => [⟨p, if out then .cliOutput else .cli⟩]
+  | .windowAnswer a => a.mints
   | _ => []
 
 /-- The grants an event mints. -/
@@ -835,9 +975,16 @@ def Op.retConfirmsUri : {α : Type} → Op α → α → Option String
     | .copy | .cancel => none
   | _, _ => fun _ => none
 
+/-- The address an issued operation confirms for opening: the lean-gtk viewer's report. -/
+def Op.issueConfirmsUri {α : Type} : Op α → Option String
+  | .windowAnswer a => a.confirms
+  | _ => none
+
 /-- The address that the user confirmed for opening in this event, if any: the external-link
-dialog that showed it was answered `openInBrowser`. -/
+dialog that showed it was answered `openInBrowser`, or the lean-gtk viewer reported the confirmation
+in its own window. -/
 def Event.confirmedUri : Event → Option String
+  | .issue o => o.issueConfirmsUri
   | .ret o r => o.retConfirmsUri r
   | _ => none
 
@@ -873,11 +1020,14 @@ def Op.issueFiles {α : Type} : Op α → List FileEntry
   | .writeFile g _ | .writeFileAtomic g .. => [⟨.write, g.path⟩]
   | .createDirAll g => [⟨.mkdir, g.path⟩]
   | .query _ p => [⟨.query, p⟩]
+  | .listDir p => [⟨.list, p⟩]
   | _ => []
 
-/-- The files-touched entries of a returned operation (the fonts read at startup). -/
+/-- The files-touched entries of a returned operation (the fonts and the X authority file read at
+startup). -/
 def Op.retFiles : {α : Type} → Op α → α → List FileEntry
   | _, .startupFonts _ => fun fs => fs.map fun f => ⟨.font, f.path⟩
+  | _, .startupAuthority _ => fun a => a.path.toList.map (⟨.authority, ·⟩)
   | _, _ => fun _ => []
 
 /-- **The file projection of an event.** -/
@@ -966,6 +1116,9 @@ def Op.label {α : Type} : Op α → String
   | .resolve .. => "resolve"
   | .chooserBegin sv p => s!"chooserBegin {sv} {p}"
   | .chooserEnd => "chooserEnd"
+  | .startupAuthority n => s!"startupAuthority {n}"
+  | .listDir p => s!"listDir {p}"
+  | .windowAnswer a => s!"windowAnswer {a.label}"
   | .displayConnect n => s!"displayConnect {n}"
   | .displayRead d n => s!"displayRead {d.id} {n}"
   | .displayWrite d b off => s!"displayWrite {d.id} {b.size} {off}"
@@ -1002,6 +1155,10 @@ def Op.retLabel : {α : Type} → Op α → α → String
   | _, .readStdin _ | _, .randomBytes _ | _, .workerRecv .. | _, .workerStderr _ =>
     fun b => toString b.size
   | _, .filesTouched => fun l => toString l.length
+  | _, .startupAuthority _ => fun a => s!"{a.path} {a.name.size} {a.data.size}"
+  | _, .listDir _ => fun r => match r with
+    | some es => toString (es.map (·.name))
+    | none => "none"
   | _, _ => fun _ => "_"
 
 /-- A printable form of an event. -/
@@ -1085,15 +1242,27 @@ def Event.displays : Event → List DisplayId
   | .ret o r => o.retDisplay r
   | _ => []
 
-/-- What an issued operation does to the chooser. -/
+/-- What a listing adds to the chooser. -/
+def Op.retListed : {α : Type} → Op α → α → Chooser → Chooser
+  | _, .listDir p => fun r c => match r with
+    | none => c
+    | some es => { c with
+        listed := c.listed ++ [p]
+        folders := c.folders ++ (es.filter (·.isDir)).map (childPath p ·.name)
+        files := c.files ++ (es.filter (!·.isDir)).map (childPath p ·.name) }
+  | _, _ => fun _ c => c
+
+/-- What an issued operation does to the chooser. A chosen file closes it: one chooser gives at most one
+grant. -/
 def Op.chooserIssue {α : Type} (c : Option Chooser) : Op α → Option Chooser
   | .chooserBegin save start => some { save, folders := [start] }
-  | .chooserEnd => none
+  | .chooserEnd | .windowAnswer (.opened _) | .windowAnswer (.saved _) => none
   | _ => c
 
 /-- The chooser after an event. -/
 def Event.chooserAfter (c : Option Chooser) : Event → Option Chooser
   | .issue o => o.chooserIssue c
+  | .ret o r => c.map (o.retListed r)
   | _ => c
 
 /-- **The monitor after an event.** -/
@@ -1150,9 +1319,9 @@ def Op.toolkit? {α : Type} : Op α → Option Toolkit
   | .uiInit | .tcl _ | .tclScript _ | .photoPut .. | .uiSetHandler _ | .uiMainLoop | .uiQuit
   | .askOpen _ | .askSave _ | .takeDrop | .askChoice .. | .askUri _ => some .tk
   | .getEnv k => if k == .display then some .leanGtk else none
-  | .chooserBegin .. | .chooserEnd | .displayConnect _ | .displayRead .. | .displayWrite ..
-  | .displayWait .. | .displayClose _ | .displayReserve _ | .displayFill .. | .displayAttach ..
-  | .window _ => some .leanGtk
+  | .startupAuthority _ | .listDir _ | .chooserBegin .. | .chooserEnd | .windowAnswer _
+  | .displayConnect _ | .displayRead .. | .displayWrite .. | .displayWait .. | .displayClose _
+  | .displayReserve _ | .displayFill .. | .displayAttach .. | .window _ => some .leanGtk
   | _ => none
 
 /-- Whether a program with toolkit `t` may ask for `o` at all. -/
@@ -1165,6 +1334,16 @@ def Op.fits {α : Type} (o : Op α) (t : Toolkit) : Bool :=
 folder. -/
 def Monitor.mayStartChooser (s : Monitor) (start : String) : Bool :=
   s.metaPaths.contains start || s.homes.contains start
+
+/-- Whether the chooser, the grants and the address allow this answer: whether it was on offer. For a
+dropped file nothing is known but that a display is connected and that the path is absolute. -/
+def Monitor.mayAnswer (s : Monitor) : WindowAnswer → Bool
+  | .opened p => s.chooser.any fun c => !c.save && c.files.contains p
+  | .saved p => s.chooser.any fun c => c.save && c.listed.any fun d =>
+      isChildPath (if d.endsWith "/" then (d.dropEnd 1).toString else d) p
+  | .dropped p => !s.displays.isEmpty && p.startsWith "/"
+  | .overwrite t => s.grants.contains t
+  | .link a => App.Links.openable a
 
 /-- The rules of the operations, once the toolkit fits. -/
 def Policy.rule (s : Monitor) : {α : Type} → Op α → Decision
@@ -1186,6 +1365,9 @@ def Policy.rule (s : Monitor) : {α : Type} → Op α → Decision
       !(Op.tclScript sc).tclNumericEscape) "a forbidden Tcl word"
   | _, .chooserBegin _ start =>
     .need (s.mayStartChooser start) s!"chooser at {start}: not a known folder"
+  | _, .startupAuthority _ => .need s.startup "X authority read after startup"
+  | _, .listDir p => .need (s.chooser.any (·.mayList p)) s!"listing of {p}: no chooser shows it"
+  | _, .windowAnswer a => .need (s.mayAnswer a) s!"answer {a.label}: not offered"
   | _, .displayRead d _ | _, .displayWrite d .. | _, .displayWait d .. | _, .displayClose d
   | _, .displayAttach d .. => .need (s.displays.contains d) "not a display connection"
   | _, _ => .allow
@@ -1232,7 +1414,8 @@ theorem passive_transparent {α : Type} (o : Op α) (h : o.passive = true) (s : 
     Event.mints, Event.metaNames,
     Event.envOutputs, Event.endsStartup, Event.files, Event.refusals, Op.issueMints,
     Op.retMints, Op.retResolved, Op.retEnv, Op.issueFiles, Op.retFiles, Op.endsStartup,
-    Event.urisAfter, Event.openedUri, Event.confirmedUri, Op.opensUri, Op.retConfirmsUri]
+    Event.urisAfter, Event.openedUri, Event.confirmedUri, Op.opensUri, Op.retConfirmsUri,
+    Op.issueConfirmsUri, Op.retListed]
 
 /-! ## The model semantics -/
 
@@ -1508,6 +1691,14 @@ inductive UserMint : Event → Grant → Prop
   an inspector output variable). -/
   | cli (p : String) (out : Bool) :
       UserMint (.issue (.cliGrant p out)) ⟨p, if out then .cliOutput else .cli⟩
+  /-- A native panel or a native file drop of the lean-gtk viewer (macOS, Windows) returned it. -/
+  | native (c : WindowCall) (r : c.Result) (g : Grant) :
+      g ∈ c.mints r → UserMint (.ret (.window c) r) g
+  /-- The lean-gtk viewer stated that the user chose it in a dialog that the viewer itself drew, or
+  dropped it on its window. This is the program's report; the monitor only checked that the answer
+  was on offer. -/
+  | inWindow (a : WindowAnswer) (g : Grant) :
+      g ∈ a.mints → UserMint (.issue (.windowAnswer a)) g
 
 /-- Every grant a returned operation mints is a `UserMint`. -/
 theorem retMints_user {α : Type} (o : Op α) (r : α) (g : Grant) (h : g ∈ o.retMints r) :
@@ -1537,13 +1728,15 @@ theorem retMints_user {α : Type} (o : Op α) (r : α) (g : Grant) (h : g ∈ o.
       by_cases hk : r = spec.grantKey
       · subst hk; simp at h; subst h; exact .confirmed _ _
       · simp [hk] at h
+  case window c => exact .native c r g h
 
 /-- Every grant an event mints is a `UserMint`. -/
 theorem mints_user (e : Event) (g : Grant) (h : g ∈ e.mints) : UserMint e g := by
   cases e with
   | issue o =>
     cases o <;> simp [Event.mints, Op.issueMints] at h
-    subst h; exact .cli _ _
+    case cliGrant => subst h; exact .cli _ _
+    case windowAnswer a => exact .inWindow a g h
   | ret o r => exact retMints_user o r g h
   | _ => simp [Event.mints] at h
 
@@ -1567,20 +1760,157 @@ def Event.isFontRead : Event → Bool
   | .issue (.startupFonts _) => true
   | _ => false
 
+/-- The folder an issued listing names. -/
+def Event.listTarget : Event → Option String
+  | .issue (.listDir p) => some p
+  | _ => none
+
+/-- Whether the event issues the read of the X authority file. -/
+def Event.isAuthorityRead : Event → Bool
+  | .issue (.startupAuthority _) => true
+  | _ => false
+
+/-- Whether the event opens or closes a file chooser in the viewer's window. -/
+def Event.turnsChooser : Event → Bool
+  | .issue (.chooserBegin ..) | .issue .chooserEnd | .issue (.windowAnswer (.opened _))
+  | .issue (.windowAnswer (.saved _)) => true
+  | _ => false
+
+/-- `k` is the first folder of a chooser, or a folder that a listing in `mid` showed. -/
+def FolderShown (start : String) (mid : List Event) (k : String) : Prop :=
+  k = start ∨ ∃ q es x, Event.ret (.listDir q) (some es) ∈ mid ∧ x ∈ es ∧ x.isDir = true ∧
+    k = childPath q x.name
+
+/-- After `pre` a file chooser is open in the viewer's window: `chooserBegin save start`
+was issued and no chooser was opened or closed since. `path` is a folder it knows, or one above. -/
+def ChooserShows (pre : List Event) (save : Bool) (start path : String) : Prop :=
+  ∃ before mid, pre = before ++ .issue (.chooserBegin save start) :: mid ∧
+    (∀ e' ∈ mid, e'.turnsChooser = false) ∧ ∃ k, FolderShown start mid k ∧ isAbove path k = true
+
+/-- What the monitor knows of an open chooser comes from the trace since it was opened. -/
+theorem chooser_from_trace (mc : MonitorConfig) (l : List Event) (c : Chooser)
+    (h : (l.foldl Monitor.after (Monitor.init mc)).chooser = some c) :
+    ∃ before mid, l = before ++ .issue (.chooserBegin c.save (c.folders.headD "")) :: mid ∧
+      (∀ e' ∈ mid, e'.turnsChooser = false) ∧
+      (∀ k ∈ c.folders, FolderShown (c.folders.headD "") mid k) ∧
+      (∀ f ∈ c.files, ∃ q es x, Event.ret (.listDir q) (some es) ∈ mid ∧ x ∈ es ∧
+        x.isDir = false ∧ f = childPath q x.name) ∧
+      (∀ q ∈ c.listed, ∃ es, Event.ret (.listDir q) (some es) ∈ mid) := by
+  suffices ∀ r : List Event, ∀ c, (r.reverse.foldl Monitor.after (Monitor.init mc)).chooser = some c →
+      ∃ before mid start rest, r.reverse = before ++ .issue (.chooserBegin c.save start) :: mid ∧
+        c.folders = start :: rest ∧
+        (∀ e' ∈ mid, e'.turnsChooser = false) ∧
+        (∀ k ∈ c.folders, FolderShown start mid k) ∧
+        (∀ f ∈ c.files, ∃ q es x, Event.ret (.listDir q) (some es) ∈ mid ∧ x ∈ es ∧
+          x.isDir = false ∧ f = childPath q x.name) ∧
+        (∀ q ∈ c.listed, ∃ es, Event.ret (.listDir q) (some es) ∈ mid) by
+    obtain ⟨b, m, st, rest, h1, h2, h3⟩ := this l.reverse c (by simpa using h)
+    refine ⟨b, m, ?_⟩
+    simp only [h2, List.headD_cons]
+    rw [List.reverse_reverse] at h1
+    exact ⟨h1, h2 ▸ h3⟩
+  intro r
+  induction r with
+  | nil => intro c h; simp [Monitor.init] at h
+  | cons e r ih =>
+    intro c h
+    simp only [List.reverse_cons, List.foldl_append, List.foldl_cons, List.foldl_nil] at h ⊢
+    -- An event that leaves the chooser alone or lengthens it.
+    have grow : ∀ c₀, (r.reverse.foldl Monitor.after (Monitor.init mc)).chooser = some c₀ →
+        e.turnsChooser = false → c₀.save = c.save →
+        (c = c₀ ∨ ∃ q es, e = Event.ret (.listDir q) (some es) ∧ c = Op.retListed (.listDir q) (some es) c₀) →
+        ∃ before mid start rest, r.reverse ++ [e] = before ++ .issue (.chooserBegin c.save start) :: mid ∧
+          c.folders = start :: rest ∧
+          (∀ e' ∈ mid, e'.turnsChooser = false) ∧
+          (∀ k ∈ c.folders, FolderShown start mid k) ∧
+          (∀ f ∈ c.files, ∃ q es x, Event.ret (.listDir q) (some es) ∈ mid ∧ x ∈ es ∧
+            x.isDir = false ∧ f = childPath q x.name) ∧
+          (∀ q ∈ c.listed, ∃ es, Event.ret (.listDir q) (some es) ∈ mid) := by
+      intro c₀ h₀ ht hs hc
+      obtain ⟨b, m, st, rest, h1, h2, h3, h4, h5, h6⟩ := ih c₀ h₀
+      have wide : ∀ k, FolderShown st m k → FolderShown st (m ++ [e]) k := by
+        rintro k (h | ⟨q, es, x, hm, hx⟩)
+        · exact .inl h
+        · exact .inr ⟨q, es, x, List.mem_append_left _ hm, hx⟩
+      have old5 : ∀ f ∈ c₀.files, ∃ q es x, Event.ret (.listDir q) (some es) ∈ m ++ [e] ∧ x ∈ es ∧
+          x.isDir = false ∧ f = childPath q x.name := fun f hf =>
+        let ⟨q, es, x, hm, hx⟩ := h5 f hf; ⟨q, es, x, List.mem_append_left _ hm, hx⟩
+      have old6 : ∀ q ∈ c₀.listed, ∃ es, Event.ret (.listDir q) (some es) ∈ m ++ [e] := fun q hq =>
+        let ⟨es, hm⟩ := h6 q hq; ⟨es, List.mem_append_left _ hm⟩
+      have h3' : ∀ e' ∈ m ++ [e], e'.turnsChooser = false := by
+        intro e' he'
+        rcases List.mem_append.1 he' with h | h
+        · exact h3 e' h
+        · rw [List.mem_singleton.1 h]; exact ht
+      rcases hc with rfl | ⟨q, es, rfl, rfl⟩
+      · exact ⟨b, m ++ [e], st, rest, by simp [h1], h2, h3', fun k hk => wide k (h4 k hk), old5, old6⟩
+      · refine ⟨b, m ++ [_], st, rest ++ (es.filter (·.isDir)).map (childPath q ·.name),
+          by simp [h1, Op.retListed], by simp [Op.retListed, h2], h3', ?_, ?_, ?_⟩
+        · intro k hk
+          rcases List.mem_append.1 hk with hk | hk
+          · exact wide k (h4 k hk)
+          · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hk
+            obtain ⟨hx, hd⟩ := List.mem_filter.1 hx
+            exact .inr ⟨q, es, x, by simp, hx, hd, rfl⟩
+        · intro f hf
+          rcases List.mem_append.1 hf with hf | hf
+          · exact old5 f hf
+          · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hf
+            obtain ⟨hx, hd⟩ := List.mem_filter.1 hx
+            exact ⟨q, es, x, by simp, hx, by simpa using hd, rfl⟩
+        · intro d hd
+          rcases List.mem_append.1 hd with hd | hd
+          · exact old6 d hd
+          · rw [List.mem_singleton.1 hd]; exact ⟨es, by simp⟩
+    change e.chooserAfter _ = some c at h
+    cases e with
+    | issue o =>
+      by_cases hb : (Event.issue o).turnsChooser = true
+      · cases o <;> simp [Event.turnsChooser] at hb
+        case windowAnswer a => cases a <;> simp [Event.chooserAfter, Op.chooserIssue] at h hb
+        · rename_i sv st
+          simp only [Event.chooserAfter, Op.chooserIssue, Option.some.injEq] at h
+          subst h
+          exact ⟨r.reverse, [], st, [], rfl, rfl, by simp, by simp [FolderShown], by simp, by simp⟩
+        · simp [Event.chooserAfter, Op.chooserIssue] at h
+      · have hb : (Event.issue o).turnsChooser = false := by simpa using hb
+        refine grow c ?_ hb rfl (.inl rfl)
+        cases o with
+        | windowAnswer a =>
+          cases a <;> first
+            | exact h
+            | simp [Event.turnsChooser] at hb
+        | _ =>
+          first
+            | exact h
+            | simp [Event.turnsChooser] at hb
+    | ret o x =>
+      obtain ⟨c₀, h₀, rfl⟩ := Option.map_eq_some_iff.1 h
+      cases o
+      case listDir q =>
+        cases x with
+        | none => exact grow c₀ h₀ rfl rfl (.inl rfl)
+        | some es => exact grow c₀ h₀ rfl rfl (.inr ⟨q, es, rfl, rfl⟩)
+      all_goals exact grow c₀ h₀ rfl rfl (.inl rfl)
+    | fail o x => exact grow c h rfl rfl (.inl rfl)
+    | refuse o x => exact grow c h rfl rfl (.inl rfl)
+    | callback a => exact grow c h rfl rfl (.inl rfl)
+
 /-- The target of an issued overwrite confirmation. -/
 def Event.confirmTarget : Event → Option Grant
   | .issue (.askChoice _ (some t)) => some t
   | _ => none
 
-/-- **Every operation with a file-system capability is a read, a write, a metadata query or the
-startup font read**, each covered by `fs_ops_user_justified`; there is no other file
+/-- **Every operation with a file-system capability is a read, a write, a metadata query, the
+startup font read, a folder listing or the startup read of the X authority file**, each covered by `fs_ops_user_justified`; there is no other file
 operation, in particular no delete. -/
 theorem fs_ops_covered {α : Type} (o : Op α)
     (h : o.cap = .fsRead ∨ o.cap = .fsWrite ∨ o.cap = .fsMeta) :
     (Event.issue o).readTarget.isSome ∨ (Event.issue o).writeTarget.isSome ∨
-      (Event.issue o).metaTarget.isSome ∨ (Event.issue o).isFontRead := by
+      (Event.issue o).metaTarget.isSome ∨ (Event.issue o).isFontRead ∨
+      (Event.issue o).listTarget.isSome ∨ (Event.issue o).isAuthorityRead := by
   cases o <;> simp_all [Op.cap, Event.readTarget, Event.writeTarget, Event.metaTarget,
-    Event.isFontRead]
+    Event.isFontRead, Event.listTarget, Event.isAuthorityRead]
 
 /-- **File operations happen only at the user's request.** In every reachable trace of every
 program, for an event `e` with the events `pre` before it:
@@ -1592,7 +1922,12 @@ program, for an event `e` with the events `pre` before it:
   a resolved name of an allowed query, or its folder);
 * the startup font read comes before any event that ends startup (handler installed,
   confinement, `endStartup`);
-* an overwrite confirmation's target was minted in `pre`. -/
+* an overwrite confirmation's target was minted in `pre`;
+* a folder is listed only while a file chooser of the lean-gtk viewer is open, and it is a folder that
+  this chooser knows (its first one, or one seen in a listing) or one above (`ChooserShows`);
+* the X authority file is read before any event that ends startup.
+
+`UserMint` includes the lean-gtk viewer's own report of what the user chose (`UserMint.inWindow`). -/
 theorem fs_ops_user_justified {α : Type} (mc : MonitorConfig) (p : App α) (c : Config)
     (hr : App.Reach mc p c) (pre post : List Event) (e : Event)
     (he : c.trace = pre ++ e :: post) :
@@ -1602,7 +1937,9 @@ theorem fs_ops_user_justified {α : Type} (mc : MonitorConfig) (p : App α) (c :
       (∃ d, ∃ e' ∈ pre, UserMint e' d ∧ d.source = .cliOutput ∧ isChildPath d.path g.path = true)) ∧
     (∀ path, e.metaTarget = some path → ∃ e' ∈ pre, path ∈ e'.metaNames) ∧
     (e.isFontRead = true → ∀ e' ∈ pre, e'.endsStartup = false) ∧
-    (∀ t, e.confirmTarget = some t → ∃ e' ∈ pre, UserMint e' t) := by
+    (∀ t, e.confirmTarget = some t → ∃ e' ∈ pre, UserMint e' t) ∧
+    (∀ path, e.listTarget = some path → ∃ save start, ChooserShows pre save start path) ∧
+    (e.isAuthorityRead = true → ∀ e' ∈ pre, e'.endsStartup = false) := by
   obtain ⟨-, hg, hmeta, -, hst, -⟩ := foldl_after (Monitor.init mc) pre
   have init : (Monitor.init mc).grants = [] ∧ (Monitor.init mc).metaPaths = [] ∧
       (Monitor.init mc).startup = true := ⟨rfl, rfl, rfl⟩
@@ -1612,7 +1949,7 @@ theorem fs_ops_user_justified {α : Type} (mc : MonitorConfig) (p : App α) (c :
     rw [hg, init.1, List.nil_append, List.mem_flatMap] at hm
     obtain ⟨e', he', hm⟩ := hm
     exact ⟨e', he', mints_user e' g hm⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro g hg'
     cases e with
     | issue o =>
@@ -1665,16 +2002,41 @@ theorem fs_ops_user_justified {α : Type} (mc : MonitorConfig) (p : App α) (c :
       subst ht
       exact minted _ (List.contains_iff_mem.1 (Decision.need_allow (Policy.check_allow (reach_issue_checked hr he)).2))
     | _ => simp [Event.confirmTarget] at ht
+  · intro path hp
+    cases e with
+    | issue o =>
+      cases o <;> simp [Event.listTarget] at hp
+      subst hp
+      have hc := Decision.need_allow (Policy.check_allow (reach_issue_checked hr he)).2
+      obtain ⟨c, h1, h2⟩ := (Option.any_eq_true ..).1 hc
+      obtain ⟨k, hk, ha⟩ := List.any_eq_true.1 h2
+      obtain ⟨before, mid, h3, h4, h5, -, -⟩ := chooser_from_trace mc pre c h1
+      exact ⟨c.save, _, before, mid, h3, h4, k, h5 k hk, ha⟩
+    | _ => simp [Event.listTarget] at hp
+  · intro hf
+    cases e with
+    | issue o =>
+      cases o <;> simp [Event.isAuthorityRead] at hf
+      have hc := Decision.need_allow (Policy.check_allow (reach_issue_checked hr he)).2
+      rw [hst, init.2.2, Bool.true_and, List.all_eq_true] at hc
+      intro e' he'
+      simpa using hc e' he'
+    | _ => simp [Event.isAuthorityRead] at hf
 
 /-- An event that confirms `address` is the answer `openInBrowser` to the dialog that showed
-exactly `address`. -/
+exactly `address`, or the lean-gtk viewer's report of exactly `address`. -/
 theorem confirmedUri_eq {e : Event} {address : String} (h : e.confirmedUri = some address) :
-    e = .ret (.askUri address) .openInBrowser := by
+    e = .ret (.askUri address) .openInBrowser ∨ e = .issue (.windowAnswer (.link address)) := by
   cases e with
   | ret o r =>
     cases o <;> simp [Event.confirmedUri, Op.retConfirmsUri] at h
     cases r <;> simp at h
-    subst h; rfl
+    subst h; exact .inl rfl
+  | issue o =>
+    cases o <;> simp [Event.confirmedUri, Op.issueConfirmsUri] at h
+    rename_i a
+    cases a <;> simp [WindowAnswer.confirms] at h
+    subst h; exact .inr rfl
   | _ => simp [Event.confirmedUri] at h
 
 /-- **The unused confirmations are counted exactly**: over a checked trace, for every address,
@@ -1718,14 +2080,16 @@ theorem uris_count (address : String) (s : Monitor) (l : List Event) (h : Checke
 reachable trace of every program, when an operation hands `address` to the web browser:
 * the address may be opened at all (`Links.openable`; `Links.openable_web`: printable ASCII, and
   `http://` or `https://`);
-* earlier in the trace the dialog that showed exactly this text was answered `openInBrowser`;
+* earlier in the trace the dialog that showed exactly this text was answered `openInBrowser`, or the
+  lean-gtk viewer reported that the user confirmed exactly this text in its window;
 * the confirmations of this text so far outnumber its earlier openings, so each confirmation
   serves for one opening only. -/
 theorem openUri_confirmed {α : Type} (mc : MonitorConfig) (p : App α) (c : Config)
     (hr : App.Reach mc p c) (pre post : List Event) (address : String)
     (he : c.trace = pre ++ Event.issue (Op.openUri address) :: post) :
     App.Links.openable address = true ∧
-    Event.ret (Op.askUri address) .openInBrowser ∈ pre ∧
+    (Event.ret (Op.askUri address) .openInBrowser ∈ pre ∨
+      Event.issue (Op.windowAnswer (.link address)) ∈ pre) ∧
     (pre.filterMap Event.openedUri).count address <
       (pre.filterMap Event.confirmedUri).count address := by
   have hk := (reach_inv hr).2
@@ -1740,14 +2104,17 @@ theorem openUri_confirmed {α : Type} (mc : MonitorConfig) (p : App α) (c : Con
   refine ⟨hc.1, ?_, hlt⟩
   obtain ⟨e', hm, hconf⟩ :=
     List.mem_filterMap.1 (List.count_pos_iff.1 (Nat.lt_of_le_of_lt (Nat.zero_le _) hlt))
-  exact confirmedUri_eq hconf ▸ hm
+  rcases confirmedUri_eq hconf with h | h
+  · exact .inl (h ▸ hm)
+  · exact .inr (h ▸ hm)
 
 /-- **Only confirmed web addresses are opened**: `openUri_confirmed` with the meaning of
 `Links.openable` written out, the form of the primary spec `LeanPdfSpec.web_address_confirmed`. -/
 theorem web_address_confirmed {α : Type} (mc : MonitorConfig) (p : App α) (c : Config)
     (hr : App.Reach mc p c) (pre post : List Event) (address : String)
     (he : c.trace = pre ++ Event.issue (Op.openUri address) :: post) :
-    Event.ret (Op.askUri address) .openInBrowser ∈ pre ∧
+    (Event.ret (Op.askUri address) .openInBrowser ∈ pre ∨
+      Event.issue (Op.windowAnswer (.link address)) ∈ pre) ∧
     (pre.filterMap Event.openedUri).count address <
       (pre.filterMap Event.confirmedUri).count address ∧
     (∀ ch ∈ address.toList, 0x21 ≤ ch.toNat ∧ ch.toNat ≤ 0x7E) ∧
@@ -1904,11 +2271,11 @@ theorem other_toolkit_never_issued {α β : Type} {mc : MonitorConfig} {p : App 
 
 /-- **The operations of the lean-gtk viewer's window**: the connection to the local display server,
 its shared memory, the calls of the macOS and Windows window shims, and the notices that a file
-chooser in the window opened or closed. -/
+chooser in the window opened or closed, and the viewer's report of what the user answered in it. -/
 def Op.isDisplayOp {α : Type} : Op α → Bool
   | .displayConnect _ | .displayRead .. | .displayWrite .. | .displayWait .. | .displayClose _
   | .displayReserve _ | .displayFill .. | .displayAttach .. | .window _
-  | .chooserBegin .. | .chooserEnd => true
+  | .chooserBegin .. | .chooserEnd | .windowAnswer _ => true
   | _ => false
 
 /-- The display connection an operation uses, if any. -/
@@ -1919,7 +2286,8 @@ def Op.usesDisplay {α : Type} : Op α → Option DisplayId
 
 /-- **For the programs that exist without lean-gtk nothing is added**: under the configuration of the
 Tk viewer, the inspector and the worker (`tk`, the default) no reachable trace issues an operation of
-the lean-gtk viewer's window, one with the capability `display`, or a read of `DISPLAY`. -/
+the lean-gtk viewer's window, one with the capability `display`, a folder listing, a read of the X
+authority file, or a read of `DISPLAY` (the last part covers every operation of that toolkit). -/
 theorem tk_no_display_op {α β : Type} {mc : MonitorConfig} {p : App α} {c : Config}
     (ht : mc.toolkit = .tk) (hr : App.Reach mc p c) (o : Op β) (hm : Event.issue o ∈ c.trace) :
     o.isDisplayOp = false ∧ o.cap ≠ .display ∧ o.toolkit? ≠ some .leanGtk := by
@@ -1929,6 +2297,22 @@ theorem tk_no_display_op {α β : Type} {mc : MonitorConfig} {p : App α} {c : C
     · rfl
   refine ⟨?_, ?_, fun h => by simp [Op.fits, h] at hf⟩ <;>
     cases o <;> simp_all [Op.fits, Op.toolkit?, Op.isDisplayOp, Op.cap]
+
+/-- **In the programs that exist without lean-gtk a web address is opened only after the dialog for it
+was answered**: `web_address_confirmed` as it read before the lean-gtk viewer, for the configuration of
+the Tk viewer, the inspector and the worker; the form of `LeanPdfSpec.web_address_confirmed_tk`. -/
+theorem web_address_confirmed_tk {α : Type} (mc : MonitorConfig) (p : App α) (c : Config)
+    (ht : mc.toolkit = .tk) (hr : App.Reach mc p c) (pre post : List Event) (address : String)
+    (he : c.trace = pre ++ Event.issue (Op.openUri address) :: post) :
+    Event.ret (Op.askUri address) .openInBrowser ∈ pre ∧
+    (pre.filterMap Event.openedUri).count address <
+      (pre.filterMap Event.confirmedUri).count address ∧
+    (∀ ch ∈ address.toList, 0x21 ≤ ch.toNat ∧ ch.toNat ≤ 0x7E) ∧
+    ("http://".toList <+: address.toList.map Char.toLower ∨
+      "https://".toList <+: address.toList.map Char.toLower) := by
+  have h := web_address_confirmed mc p c hr pre post address he
+  refine ⟨h.1.resolve_right fun hw => ?_, h.2⟩
+  exact other_toolkit_never_issued hr _ (by rw [ht]; rfl) (he ▸ List.mem_append_left _ hw)
 
 /-- The display connections after a trace. -/
 theorem foldl_displays (s : Monitor) (l : List Event) :

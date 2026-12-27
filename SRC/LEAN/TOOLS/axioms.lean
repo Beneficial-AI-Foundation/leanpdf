@@ -2051,11 +2051,13 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Shell.Effect.cliGrant_named
 #print axioms LeanPdf.Shell.Effect.mem_envOutputs
 #print axioms LeanPdf.Shell.Effect.fs_ops_covered
+#print axioms LeanPdf.Shell.Effect.chooser_from_trace
 #print axioms LeanPdf.Shell.App.Links.openable_web
 #print axioms LeanPdf.Shell.Effect.confirmedUri_eq
 #print axioms LeanPdf.Shell.Effect.uris_count
 #print axioms LeanPdf.Shell.Effect.openUri_confirmed
 #print axioms LeanPdf.Shell.Effect.web_address_confirmed
+#print axioms LeanPdf.Shell.Effect.web_address_confirmed_tk
 #print axioms LeanPdf.Shell.Effect.browser_ops_covered
 #print axioms LeanPdf.Shell.Effect.tclStream_safe
 #print axioms LeanPdf.Shell.Effect.tcl_words_checked
