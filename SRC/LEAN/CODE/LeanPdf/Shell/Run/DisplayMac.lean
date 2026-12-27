@@ -1,9 +1,10 @@
 import LeanPdf.Shell.Run
 import LeanPdf.Shell.Run.FileMode
 import LeanPdf.Shell.Run.Opener
+import LeanPdf.Shell.App.Drop
 
 /-!
-# The macOS backend of the interpreter (task 30.16a)
+# The macOS backend of the interpreter (tasks 30.16a, 30.16b)
 
 Phase 30, Decision D30 (2) of the ledger; `SRC/DOC/gtk-shell-design.md` §2, §4.1 and Appendix A.
 
@@ -19,10 +20,17 @@ compiled by `SRC/NATIVE/macos/gtk/build.sh`, not by Lake. The sound shim is not 
 * **One window.** The shim has one, and says so by an error when a second one is asked for.
 * **Bounds.** The bridge checks the sizes of the window, the frames, the title and the replies again. This
   module refuses before that what would be cut or read wrongly on the way to C.
-* **The clipboard, and nothing else that brings a file.** Of `macTransfer` only 1 (read the clipboard), 2
-  (write it) and 7 (revoke) reach the shim. The file panels (3 to 6) and the names of dropped or opened
-  files (8) are refused with the words "not built yet" until task 30.16b, so no call of this module mints a
-  grant (`WindowCall.mints`).
+* **Files that the system names.** Two answers name files that the monitor makes grants of
+  (`WindowCall.mints`), and each is read out of the shim's reply at one place here:
+  `chosen` reads what a file panel of macOS gives when it is polled, and `given` the files of a drop on the
+  window. What is trusted: that AppKit and the shim report as chosen only what the user confirmed in the panel,
+  and as dropped only what the user dropped. The program has no say in either: it asks with a number, and the
+  names come from the shim.
+* **Files opened from the Finder or the Dock get no grant.** The shim tells them by the same kind of record as a drop,
+  with another mark. This module notes the number of the last record of a drop (`State.dropped`), and
+  `macFiles` gives paths for that number only, once. For another number the reply goes to lean-gtk, which needs it
+  to tell the user, and no path goes to the monitor (row 30.34 waits for a decision on the published
+  statement `fs_ops_user_justified`).
 * **The clock** is the shim's (`macNow`), because the shim compares the deadlines of clipboard writes with
   it.
 * **The worker** stands beside the program, or in `Contents/Helpers` when the program is in an app bundle.
@@ -58,6 +66,11 @@ abbrev Ax.Rows := Array (ByteArray × String × String)
 @[extern "lgtk_mac_lean_service"] private opaque service (revision : UInt64) (rows : @& Service.Rows) :
   IO Unit
 @[extern "lgtk_mac_lean_ax"] private opaque publish (revision : UInt64) (rows : @& Ax.Rows) : IO Unit
+@[extern "lgtk_mac_lean_drag_answer"] private opaque answerDrag (takes : Bool) : IO Unit
+@[extern "lgtk_mac_lean_fullscreen"] private opaque askFullScreen (on : Bool) : IO Bool
+@[extern "lgtk_mac_lean_ime"] private opaque tellEditor (editor x0 y0 x1 y1 : UInt32) : IO Unit
+@[extern "lgtk_mac_lean_pointer"] private opaque setPointer (shape : UInt32) : IO Unit
+@[extern "lgtk_mac_lean_room"] private opaque screenRoom : IO UInt64
 @[extern "lgtk_font_bytes"] private opaque linkedFont (index : UInt8) : ByteArray
 
 /-! ## Bounds -/
@@ -73,10 +86,6 @@ def maxReply : Nat := 16777216
 
 /-- The error of a refused argument. -/
 def refused (what : String) : IO.Error := .userError s!"window: {what}"
-
-/-- The error of a call that this program does not have yet. -/
-def notBuilt (what row : String) : IO.Error :=
-  .userError s!"window: {what}: not built yet in this version (task {row})"
 
 /-- Whether a text can go to C, where a zero byte would end it. -/
 def plain (s : String) : Bool := !s.contains (Char.ofNat 0)
@@ -98,52 +107,93 @@ def checkFrame (w h : UInt32) (size : Nat) : IO Unit := do
 
 /-! ## The operations -/
 
-/-- What `macTransfer` does with a code. -/
-inductive Transfer where
-  /-- The shim carries it out. -/
-  | shim
-  /-- It is not built yet: what it is, for the message. -/
-  | later (what : String)
-  /-- There is no such code. -/
-  | unknown
-  deriving DecidableEq, Repr
+/-- What the module remembers. -/
+structure State where
+  /-- The number of the last drop on the window whose files were not asked for; 0: there is none. The shim keeps the
+  files of one drop only, so one number is enough. -/
+  dropped : IO.Ref UInt32
 
-/-- The codes of `WindowCall.macTransfer`, and 8, the files that were dropped or opened. -/
-def Transfer.of : UInt32 → Transfer
-  | 1 | 2 | 7 => .shim
-  | 3 => .later "the panel that opens a file"
-  | 4 => .later "the panel that saves a file"
-  | 5 => .later "the panel that chooses a folder"
-  | 6 => .later "the answer of a file panel"
-  | 8 => .later "dropped or opened files"
-  | _ => .unknown
+/-- The 32-bit number at `i`, the low byte first; 0 beyond the end. -/
+def word (b : ByteArray) (i : Nat) : Nat :=
+  let byte (k : Nat) : Nat := ((b[i + k]?).getD 0).toNat
+  byte 0 + 256 * (byte 1 + 256 * (byte 2 + 256 * byte 3))
 
-#guard ([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter fun op => Transfer.of op == .shim) == [1, 2, 7]
+/-- The number of a drop, if the record tells one: tag 20 (`LGTK_MAC_FILES`) with the mark 1. The mark 2 is that of
+files opened from the Finder or the Dock. -/
+def dropOf (record : ByteArray) : Option UInt32 :=
+  if record.size == 128 && word record 0 == 20 && word record 12 == 1 then some (word record 4).toUInt32 else none
 
-/-- `WindowCall.macTransfer`. Its answer names no file, so it brings no grant. -/
-def clipboard (op : UInt32) (serial expiry : UInt64) (data : ByteArray) (cap : UInt32) :
+/-- The text of a reply of the shim (`lgtk_mac_reply`: 32 bytes, then the text) with this magic number and the
+status 2, "here it is". -/
+def replyText (magic : Nat) (reply : ByteArray) : Option String :=
+  if word reply 0 == magic && word reply 8 == 2 && 32 ≤ reply.size && word reply 12 == reply.size - 32 then
+    String.fromUTF8? (reply.extract 32 reply.size)
+  else none
+
+/-- **The file that the user chose in a panel of macOS**: its path, and whether the panel was the one for saving. This
+is where the choice becomes a grant (`WindowCall.mints`). A folder panel gives none, nor does a reply that says
+"cancelled", or that the panel is still open. -/
+def chosen (reply : ByteArray) : Option (String × Bool) := do
+  let path ← replyText 0x314e504c reply
+  if !path.startsWith "/" || !plain path then none
+  else match word reply 4 with
+    | 1 => some (path, false)
+    | 2 => some (path, true)
+    | _ => none
+
+/-- **The files of a drop**: the paths of the file URLs in the shim's reply, one in each line. This is where a drop
+becomes grants. -/
+def given (reply : ByteArray) : List String :=
+  match replyText 0x3146504c reply with
+  | none => []
+  | some text => (text.splitOn "\n").filterMap fun line => App.Drop.uriPath? line.toUTF8
+
+/-- A reply for the checks below. -/
+private def sample (magic operation status : Nat) (text : String) : ByteArray :=
+  let low (n : Nat) : List UInt8 := [n.toUInt8, (n / 256).toUInt8, (n / 65536).toUInt8, (n / 16777216).toUInt8]
+  ⟨([magic, operation, status, text.utf8ByteSize, 7, 0, 0, 0].flatMap low).toArray⟩ ++ text.toUTF8
+
+#guard chosen (sample 0x314e504c 1 2 "/a/b.pdf") == some ("/a/b.pdf", false) &&
+  chosen (sample 0x314e504c 2 2 "/a/ü.pdf") == some ("/a/ü.pdf", true)
+#guard [sample 0x314e504c 3 2 "/a", sample 0x314e504c 1 3 "", sample 0x314e504c 1 4 "/a", sample 0x314e504c 1 2 "a",
+  sample 0x3146504c 1 2 "/a", (sample 0x314e504c 1 2 "/a").push 0, .empty].all (chosen · == none)
+#guard given (sample 0x3146504c 1 2 "file:///a%20b.pdf\nfile:///c.pdf\n") == ["/a b.pdf", "/c.pdf"] &&
+  given (sample 0x3146504c 1 4 "") == [] && given (sample 0x314e504c 1 2 "file:///c.pdf\n") == []
+
+/-- `WindowCall.macTransfer`: the clipboard and the panels. Only a poll (6) can name a file. -/
+def transferred (op : UInt32) (serial expiry : UInt64) (data : ByteArray) (cap : UInt32) :
     IO NativeChoice := do
-  match Transfer.of op with
-  | .shim =>
-    if data.size > maxReply || cap.toNat > maxReply then
-      throw (refused s!"a clipboard transfer of more than {maxReply} bytes")
-    return { reply := ← transfer op serial expiry data cap, path := none, save := false }
-  | .later what => throw (notBuilt what "30.16b")
-  | .unknown => throw (refused s!"no transfer has the code {op}")
+  unless 1 ≤ op && op ≤ 7 do throw (refused s!"no transfer has the code {op}")
+  if data.size > maxReply || cap.toNat > maxReply then
+    throw (refused s!"a transfer of more than {maxReply} bytes")
+  let reply ← transfer op serial expiry data cap
+  let file := if op == 6 then chosen reply else none
+  return { reply, path := file.map (·.1), save := file.any (·.2) }
+
+/-- `WindowCall.macFiles`: the shim's reply, and the paths if it is about the drop that was told last. -/
+def State.files (s : State) (serial cap : UInt32) : IO NativeDrop := do
+  if cap.toNat > maxReply then throw (refused s!"a list of files of more than {maxReply} bytes")
+  let dropped := serial != 0 && (← s.dropped.get) == serial
+  if dropped then s.dropped.set 0
+  let reply ← transfer 8 serial.toUInt64 0 .empty cap
+  return { reply, paths := if dropped then given reply else [] }
 
 /-- **The calls of the window** (`Op.window`): those of macOS on the shim. This program has none of
 Windows. -/
-def window : (c : WindowCall) → IO c.Result
+def State.window (s : State) : (c : WindowCall) → IO c.Result
   | .macNow => now
   | .macOpen w h title => do
     checkTitle title
-    -- No message for About: the shim shows the system's own panel (task 30.16b).
-    openWindow w h title false
+    -- About in the application menu is a message to the program, which shows its own.
+    openWindow w h title true
   | .macConfigure title minW minH maxW maxH => do
     checkTitle title
     configure title minW minH maxW maxH
   | .macClose => closeWindow
-  | .macNext ms => next ms
+  | .macNext ms => do
+    let record ← next ms
+    if let some serial := record.bind dropOf then s.dropped.set serial
+    return record
   | .macPresent w h pixels => do
     checkFrame w h pixels.size
     present w h pixels
@@ -163,7 +213,13 @@ def window : (c : WindowCall) → IO c.Result
     unless rows.all fun r => plain r.2.1 && plain r.2.2 do
       throw (refused "an accessibility text with a zero character")
     publish revision rows
-  | .macTransfer op serial expiry data cap => clipboard op serial expiry data cap
+  | .macTransfer op serial expiry data cap => transferred op serial expiry data cap
+  | .macFiles serial cap => s.files serial cap
+  | .macDragAnswer takes => answerDrag takes
+  | .macFullScreen on => askFullScreen on
+  | .macPointer shape => setPointer shape
+  | .macRoom => screenRoom
+  | .macIme editor x0 y0 x1 y1 => tellEditor editor x0 y0 x1 y1
   | .winNow | .winOpen .. | .winConfigure .. | .winClose | .winNext _ | .winPresent .. | .winReadback ..
   | .winCopy .. | .winPaste _ | .winFiles _ | .winDialog .. | .winChosen | .winAppearance | .winIme ..
   | .winPublish .. | .winRequest => throw (unavailable "a window of Windows")
@@ -186,9 +242,10 @@ def workerIn (dir : System.FilePath) : System.FilePath :=
 
 /-- **The macOS backend**: `base` with the window's calls, the place of the worker, and what `Run/Display.lean`
 has for files and links (task 30.14b): `Run/FileMode.lean` and `Run/Opener.lean`. -/
-def backend (base : Backend := .default) : Backend :=
-  { base with
-    window, workerExe := return workerIn (← IO.appDir)
+def backend (base : Backend := .default) : IO Backend := do
+  let s : State := { dropped := ← IO.mkRef 0 }
+  return { base with
+    window := s.window, workerExe := return workerIn (← IO.appDir)
     openUri := Opener.openWith Opener.systemOpener
     writable := FileMode.writable, copyMode := FileMode.copyMode }
 

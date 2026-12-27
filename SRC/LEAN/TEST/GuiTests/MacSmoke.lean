@@ -233,7 +233,8 @@ def run (dir : System.FilePath) (file : String) : IO UInt32 := do
   let script ← IO.mkRef ({} : Script)
   let asked ← IO.mkRef []
   let stats ← IO.mkRef (none : Option LeanGtk.Mac.Loop.Stats)
-  let ctx ← Ctx.new { DisplayMac.backend with window := window DisplayMac.backend script } { args := [file], toolkit := .leanGtk }
+  let base ← DisplayMac.backend
+  let ctx ← Ctx.new { base with window := window base script } { args := [file], toolkit := .leanGtk }
   let host : Gui.WindowHost := fun fonts handlers prog config => do
     let s ← Gui.Host.runMac fonts (counting handlers asked script) prog config (checkFrames := true)
     App.setRef stats (some s)
