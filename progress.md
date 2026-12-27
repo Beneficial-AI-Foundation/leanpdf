@@ -2636,3 +2636,4 @@ Cancelling a new note restores the prior dirty state. Removing an empty note alr
 * 2026-12-27 — wave 10, fourth part (phase 30, PR #39): 30.45 and 30.42 merged; new rows 30.47, 30.48
 * 2026-12-27 — 30.17b on real Windows (CI, `3ad1e8da`): the system's dialogs save and open; 111 of 113 sessions; one fault of the program (a closed folder looked writable, the save then failed without harm) and one of a test, both repaired
 * 2026-12-27 — wave 10, fifth part (phase 30, PR #39): 30.17c merged; the four statements speak about Linux, macOS and Windows (`Systems.lean`), their wording waits for the human; new row 30.49
+* 2026-12-27 — real Windows (CI, `0d952acd`): the closed folder and the held file pass; `gui.chooser.grant/large` measured a time where the program counts looks, repaired

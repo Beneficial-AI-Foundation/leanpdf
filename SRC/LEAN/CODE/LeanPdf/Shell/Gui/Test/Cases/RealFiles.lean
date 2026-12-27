@@ -246,17 +246,19 @@ def realFolderCase : Test Unit := do
     d.ctrl 'o'; d.calm
     d.press "Folder many"
     let start ← IO.monoMsNow
-    let mut (longest, last, said) := (0, start, false)
+    let mut (longest, last, said, turns) := (0, start, false, 0)
     for _ in [:100000] do
       if !(← d.state).files.waits then break
       d.elapse 17
+      turns := turns + 1
       if ← d.says Files.readingText then said := true
       let now ← IO.monoMsNow
       longest := max longest (now - last); last := now
     let time := (← IO.monoMsNow) - start
-    IO.println s!"  20 000 files: {time} ms, the longest turn {longest} ms"
+    IO.println s!"  20 000 files: {time} ms, the longest of {turns} turns {longest} ms"
     same "all are listed" (← d.chooser).entries.length 20000
-    check s!"it said so ({time} ms)" (said || time < 200)
+    -- It says so after some looks for the answer (`Files.slow`), one in each turn here, and not after a time.
+    check s!"it said so ({time} ms, {turns} turns)" (said || turns ≤ Files.slow + 2)
     check s!"the longest turn: {longest} ms" (longest < 1000)
     d.key .escape
 
