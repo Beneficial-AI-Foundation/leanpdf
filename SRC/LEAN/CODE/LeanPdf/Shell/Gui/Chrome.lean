@@ -1,66 +1,345 @@
-import LeanPdf.Shell.Gui.Command
+import LeanPdf.Shell.Gui.Chrome.Panels
+import LeanPdf.Shell.Fonts.Missing
 
 /-!
 # Window, menus, tool bar: what they do and how they look (tasks 30.10b, 30.13)
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8; the hooks of `Gui/Model.lean`. Pure. Only row
-30.13 edits this file, and with it `Chrome/State.lean` and `Exec/Log.lean`. So far: the keys of the
-command table work, and the last message is shown in the window's title.
+30.13 edits this file, the modules of `Gui/Chrome/` and `Exec/Log.lean`:
 
-**The canvas is the only view of the window for now**: `top` and `bottom` are `none`. Any view beside it
-costs lean-gtk's fast path for scrolling (gotcha of 30.9). `insets` must say what they take, in device
-pixels: the canvas gets the rest (`Gui/View.lean`).
+| Module | What |
+|---|---|
+| `Chrome/Icons.lean`, `Look.lean` | icons, colours, widths of texts, controls, fields |
+| `Chrome/Words.lean` | title, status line |
+| `Chrome/Layout.lean`, `Menus.lean` | where the bars, their pieces and the menus are, and the rows |
+| `Chrome/Bars.lean`, `Panels.lean` | their views; About and the files touched |
+
+**Presses.** lean-gtk's tap has no position, so the dispatcher sends every press here first (`press`):
+one outside an open menu closes the menu, one in a field gives it the keyboard, and one over the pages goes
+on to the marks and the overlay. **Keys** come here before the other areas while a menu, a panel or a field
+has them (`first`), and last for the commands (`key`).
 -/
 
 namespace LeanPdf.Shell.Gui.Chrome
 
 open LeanPdf.Shell.App
 
+/-! ### Fields -/
+
+/-- The field that has the keyboard, if it is still there. -/
+def typing (s : State) : Option Typing :=
+  s.chrome.typing.filter fun
+    | .page => !s.chrome.hidden.toolbar
+    | .goto => s.chrome.gotoText.isSome
+    | .find => s.overlay.findOpen
+
+/-- Typing ends: the fields lose the keyboard, the page field shows the current page again. -/
+def Part.still (c : Part) : Part :=
+  if c.typing.isNone then c else { c with typing := none, field := none, fields := c.fields + 1 }
+
 /-- Goes to the page that `text` names, or says that there is none. -/
 def goto (s : State) (part : Part) (text : String) : Step Part :=
-  match Links.gotoPage ((s.files.doc.map (·.labels)).getD #[]) text with
+  match Toolbar.parseEntry (labelsOf s) s.pages.size text with
   | some p => { part, send := [.canvas (.go (.page p))] }
-  | none => .say part s!"no page \"{oneLine text}\""
+  | none => .same (say s part s!"no page with label or number \"{text}\"")
+
+/-! ### Menus -/
+
+/-- Closes the open menu and the tooltip. -/
+def Part.shut (c : Part) : Part := { c with popup := none, row := none, menuAt := none, tip := false }
+
+/-- Opens a menu. -/
+def Part.pop (c : Part) (p : Popup) : Part := { c.shut.still with popup := some p, menuAt := c.menuAt }
+
+/-- Chooses a row of the open menu. -/
+def choose (s : State) (row : Nat) : Step Part :=
+  let c := s.chrome
+  match c.popup.bind fun p => (rows s p)[row]? with
+  | none => .same c
+  | some r =>
+    if !r.live then .same c
+    else match s.files.busy with
+      | some what =>
+        if r.send.all (·.whileBusy == .handle) then { part := c.shut, send := r.send }
+        else .same (say s c.shut (busyText what))
+      | none => { part := c.shut, send := r.send }
+
+/-! ### Presses -/
+
+/-- A point of the window in the coordinates of its content. -/
+def pointOf (s : State) (p : LeanGtk.Point) : Int × Int :=
+  (p.x.toRat.floor, p.y.toRat.floor - strip s)
+
+/-- Whether a point lies over the pages: on the canvas, which ends at the window's right edge. -/
+def overPages (s : State) (p : LeanGtk.Point) : Bool :=
+  let (x, y) := ((s.opts.scale.edge p.x), (s.opts.scale.edge p.y))
+  let top : Int := (taken s).1
+  let left : Int := s.window.1 - s.canvas.view.1
+  left ≤ x && x < s.window.1 && top ≤ y && y < top + s.canvas.view.2
+
+/-- The field at a point. -/
+def fieldAt (s : State) (x y : Int) : Option Typing :=
+  let inside (b : Option Box) : Bool := b.any (·.has x y)
+  if inside (pieceBox s (· == .field)) && !s.pages.isEmpty then some .page
+  else if inside ((bandBox s .goto).map fun b => (gotoBoxes b).2.1) then some .goto
+  else if inside ((bandBox s .find).map fun b => (findBoxes b).2.1) then some .find
+  else none
+
+/-- What a press hits, for the rule that closes the transients. -/
+def placeAt (s : State) (p : LeanGtk.Point) : Place :=
+  let (x, y) := pointOf s p
+  let tool := (tools s).findSome? fun
+    | (.button b, r) => match b.act with
+      | .tool t => if r.has x y then some t else none
+      | _ => none
+    | _ => none
+  match tool with
+  | some t => .tool t
+  | none =>
+    if (bandBox s .goto).any (·.has x y) then .goto
+    else if (bandBox s .find).any (·.has x y) then .find
+    else if overPages s p then .pages
+    else .elsewhere
+
+/-- Whether a panel of this area is over the window. -/
+def Part.panel (c : Part) : Bool := c.about || c.files.isSome
+
+/-- **A button of the pointer went down.** An open menu takes it: in the menu, or on what opened it, the
+tap that follows acts; anywhere else it only closes the menu, as with Tk. -/
+def pressed (s : State) (p : Pointer) (button : UInt8) (act : Option LeanGtk.UserActivation) : Step Part :=
+  let c := { s.chrome with act, tip := false, held := button == 1 }
+  let (x, y) := pointOf s p.position
+  match c.popup with
+  | some menu =>
+    let inside := (menuBox s menu (rows s menu)).any (·.has x y) || (anchor s menu).any (·.has x y)
+    .same (if inside then c else c.shut)
+  | none =>
+    if c.panel then .same c
+    else
+      let place := placeAt s p.position
+      let on' := (c.hover.map (·.key)).getD ""
+      let blur := if s.side.selected.isSome && !on'.startsWith "thumb " then [Gui.Msg.side .thumbBlur] else []
+      -- The pointer is on an attachment of the side bar: its control says which.
+      let attachment := if button == 3 && on'.startsWith "attachment " then
+        ((on'.splitOn " ").getLast?.bind (·.toNat?)) else none
+      if let some row := attachment then
+        .same { c.pop (.attachment row) with menuAt := some p.position }
+      else
+      let c := match fieldAt s x y with
+        | some f =>
+          if c.typing == some f then c
+          else { c with typing := some f, field := if f == .page then some "" else none }
+        | none => c.still
+      { part := c
+        send := .pressed place :: blur ++ (if place == .pages then .pointer p act ::
+          (if button == 3 && !s.pages.isEmpty then [.chrome (.contextMenu p.position)] else []) else []) }
+
+/-- How long the pointer rests before the tooltip comes, as in the Tk viewer. -/
+def tipDelay : Nat := 600000000
+
+/-! ### The hooks -/
 
 /-- A message of the area. -/
 def update (m : Msg) (s : State) : Step Part :=
   let c := s.chrome
   match m with
-  | .status text => .same { c with status := oneLine text }
-  | .page (.edit text) => .same { c with field := some text }
+  | .status text => .same (say s c text)
+  | .page (.edit text) => .same { c with field := some text, typing := some .page }
   | .page .commit => match c.field with
-    | some text => goto s { c with field := none } text
+    | some text => if text.isEmpty then .same c.still else goto s c.still text
     | none => .same c
-  | .page .revert => .same { c with field := none }
-  | .goto (.edit _) => .notBuilt c "the go-to bar" "30.13"
+  | .page .revert => .same c.still
+  | .goto (.edit text) =>
+    if c.gotoText.isSome then .same { c with gotoText := some text, typing := some .goto }
+    else if s.pages.isEmpty then .same c
+    else { part := { c.still with gotoText := some text }
+           send := [.opening .goto, .chrome (.typeIn .goto)] }
   | .goto .commit => match c.gotoText with
-    | some text => goto s { c with gotoText := none } text
+    | some text =>
+      let r := goto s { c.still with gotoText := none } text
+      -- A text that names no page stays, to be corrected.
+      if r.send.isEmpty then { r with part := { r.part with gotoText := c.gotoText, typing := c.typing,
+                                                            fields := c.fields } } else r
     | none => .same c
-  | .goto .revert => .same { c with gotoText := none }
-  | .contextMenu _ => .notBuilt c "the context menu" "30.13"
-  | .filesTouched => { part := c, cmds := [.app (.log .filesTouched)] }
-  | .files entries => .same { c with files := some entries }
-  | .about true => .notBuilt c "the About window" "30.13"
+  | .goto .revert => .same { c.still with gotoText := none }
+  | .typeIn f =>
+    { part := { c with typing := some f }
+      cmds := [.focus (Look.fieldId c f)] }
+  | .contextMenu position =>
+    if s.pages.isEmpty then .same c else .same { c.pop .context with menuAt := some position }
+  | .filesTouched => { part := c.shut, cmds := [.app (.log .filesTouched)] }
+  | .files entries => .same { c.shut.still with files := some entries, filesTop := 0, about := false }
+  | .filesScroll n => match c.files with
+    | none => .same c
+    | some log =>
+      let (_, _, width, fits) := filesShape s
+      let most := (fileLines width log).length - fits
+      .same { c with filesTop := min most (c.filesTop + n).toNat }
+  | .dismissPanel => .same { c with files := none, about := false }
+  | .about true => .same { c.shut.still with about := true, files := none }
   | .about false => .same { c with about := false }
   | .escapeWindow =>
-    if c.fullScreen then .notBuilt c "leaving full screen" "30.13" else .same { c with hidden := {} }
-  | .dismiss .goto => .same { c with gotoText := none }
+    if c.fullScreen then
+      { part := { c with fullScreen := false }, send := [.side (.restore c.afterFullScreen)] }
+    else if c.hidden != {} then
+      .same (say s { c with hidden := {} } "toolbar, menu bar and scroll bars shown")
+    else .same c
+  | .dismiss .goto => .same { (if c.typing == some .goto then c.still else c) with gotoText := none }
   | .dismiss _ => .same c
+  | .press p act => match p.action with
+    | .down button => pressed s p button act
+    | _ => { part := { c with held := false }, send := [.pointer p act] }
+  | .popup p =>
+    if c.popup == some p then .same c.shut
+    else if (rows s p).any (·.live) then .same (c.pop p) else .same c.shut
+  | .choose row => choose s row
+  | .hover spot true =>
+    let c := { c with hover := some spot, visits := c.visits + 1, tip := false }
+    -- With a menu of the menu bar open, the pointer opens the menu whose heading it reaches.
+    let other := match c.popup with
+      | some (.menu i) => (headings s).find? fun (h : Nat × Menu.Menu × Box) => h.1 != i && spot.key == s!"menu {h.1}"
+      | _ => none
+    match other with
+    | some (j, _, _) => .same { c with popup := some (.menu j), row := none }
+    | none =>
+      { part := if spot.key.startsWith "row " then { c with row := none } else c
+        cmds := if spot.tip.isEmpty then [] else [.after tipDelay (.chrome (.tip c.visits))] }
+  | .hover spot false =>
+    if c.hover.any fun h => h.key == spot.key && h.clicks == spot.clicks then
+      .same { c with hover := none, tip := false }
+    else .same c
+  | .tip visit => .same { c with tip := c.visits == visit && c.hover.isSome && !c.held }
+  | .turned =>
+    if s.pages.isEmpty then .same c
+    else
+      let page := s.canvas.page
+      let want : Want := .fonts s.gen page
+      let old := s.asked.filterMap fun (a : Want × Nat) => match a.1 with
+        | .fonts .. => if a.1 == want then none else some (Gui.Msg.work (.drop a.1))
+        | _ => none
+      { part := c
+        send := old ++ if c.fontNotes.contains page then [] else [.work (.ask want 2)] }
 
-/-- News: what belongs to the document goes with it. The status stays: it may say how the open went. -/
+/-- News. What belongs to the document goes with it, and another document's settings hold: what it hides,
+full screen, its own title. The status stays: it may say how the open went. What the document says about
+the first page, its zoom and the arrangement is the canvas's part. -/
 def notice (n : Notice) (s : State) : Step Part :=
   let c := s.chrome
+  let blank : Part := { status := c.status, statusFor := c.statusFor, files := c.files, about := c.about
+                        filesTop := c.filesTop, stills := c.stills, fields := c.fields + 1, visits := c.visits }
   match n with
-  | .opened _ | .closed => .same { status := c.status, files := c.files, about := c.about }
+  | .opened true => .same { c with fontNotes := {} }
+  | .opened false => match s.files.doc with
+    | none => .same blank
+    | some d =>
+      let o := d.facts.openSettings.toSettings d.pages.size
+      let p := o.prefs
+      .same { blank with
+        hidden := { toolbar := p.hideToolbar, menubar := p.hideMenubar, scrollbars := p.hideWindowUI }
+        fullScreen := o.mode == some .fullScreen, afterFullScreen := p.nonFullScreen
+        docTitle := if p.displayDocTitle then (o.title.map Links.textString).filter (·.any (· != ' ')) else none
+        openNote := String.join (o.issues.map fun i => s!"; {i.message}") }
+  | .closed => .same blank
   | _ => .same c
 
 /-- An answer: what the fonts of a page miss. -/
-def answer (_ : Want) (_ : Answer) (s : State) : Step Part :=
-  .notBuilt s.chrome "the note about missing fonts" "30.13"
+def answer (w : Want) (a : Answer) (s : State) : Step Part :=
+  let c := s.chrome
+  match w with
+  | .fonts _ page =>
+    match a.get fun | .pageInfo _ _ _ _ needs => some ((Worker.Serve.toNeeds needs).missing s.opts.subst) | _ => none with
+    | .ok needs =>
+      let text := Fonts.Missing.warning (s.opts.platform != .aqua) needs
+      .same { c with fontNotes := c.fontNotes.insert page text }
+    | .error (some _) => .same { c with fontNotes := c.fontNotes.insert page "" }
+    | .error none => .same c
+  | _ => .same c
 
-/-- The keys of the command table (`Gui/Command.lean`). It is asked last. -/
+/-- The keys of an open menu: up and down choose a row, left and right go to the next menu of the bar,
+Enter acts, Escape closes. -/
+def menuKey (s : State) (p : Popup) (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) :
+    Step Part :=
+  let c := s.chrome
+  let rs := rows s p
+  let turn (by' : Nat) : Step Part := match p with
+    | .menu i =>
+      let next : Popup := .menu ((i + by') % Menu.menubar.length)
+      .same { c with popup := some next, row := nextRow (rows s next) none true }
+    | _ => .same c
+  -- A shortcut of a command closes the menu and does what it says.
+  if k.modifiers.control || k.modifiers.meta then
+    { part := c.shut, send := ((commandOf s.opts.platform k).map fun cmd => .command cmd act).toList }
+  else match k.logical with
+  | .escape => .same c.shut
+  | .down => .same { c with row := nextRow rs c.row true }
+  | .up => .same { c with row := nextRow rs c.row false }
+  | .left => turn (Menu.menubar.length - 1)
+  | .right => turn 1
+  | .enter | .space => match c.row with
+    | some i => choose s i
+    | none => .same c
+  | _ => .same c
+
+/-- The keys of a panel. -/
+def panelKey (s : State) (k : LeanGtk.KeyEvent) : Option (Step Part) :=
+  let c := s.chrome
+  let by' (n : Int) := some (update (.filesScroll n) s)
+  let page : Int := (filesShape s).2.2.2
+  match k.logical with
+  | .escape | .enter => some (.same { c with files := none, about := false })
+  | .down => by' 1
+  | .up => by' (-1)
+  | .pageDown | .space => by' page
+  | .pageUp => by' (-page)
+  | .home => by' (-c.filesTop)
+  | .end => by' 1000000
+  | _ => if k.modifiers.control || k.modifiers.meta then none else some (.same c)
+
+/-- The keys of a field: Enter goes, Escape gives up, and whatever writes or moves in the text is no
+command. -/
+def typingKey (f : Typing) (k : LeanGtk.KeyEvent) (s : State) : Option (Step Part) :=
+  let c := s.chrome
+  let send (m : Gui.Msg) : Option (Step Part) := some { part := c, send := [m] }
+  let primary := k.modifiers.control || k.modifiers.meta
+  match f, k.logical with
+  | .page, .enter => send (.chrome (.page .commit))
+  | .page, .escape => send (.chrome (.page .revert))
+  | .goto, .enter => send (.chrome (.goto .commit))
+  | .goto, .escape => send (.chrome (.goto .revert))
+  | .find, .enter => send (.overlay (.find (if k.modifiers.shift then .prev else .next)))
+  | .find, .escape => some { part := c.still, send := [.overlay (.find .stop)] }
+  | _, .function _ => none
+  | _, .character ch =>
+    if primary && !['a', 'z', 'y', 'x', 'c', 'v'].contains ch.toLower then none else some (.same c)
+  | _, _ => some (.same c)
+
+/-- **The keys that belong to an open menu, a panel or a field**: asked right after the questions about
+files, before every other area. -/
+def first (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) :=
+  if !s.opts.bars then none
+  else match s.chrome.popup, typing s with
+    | some p, _ => some (menuKey s p k act)
+    | none, some f => if s.chrome.panel then panelKey s k else typingKey f k s
+    | none, none => if s.chrome.panel then panelKey s k else none
+
+/-- The keys of the command table (`Gui/Command.lean`), and those that open the menus: Alt with the
+underlined letter of a heading, F10. It is asked last. -/
 def key (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) :=
-  (commandOf s.opts.platform k).map fun c => { part := s.chrome, send := [.command c act] }
+  let c := s.chrome
+  match commandOf s.opts.platform k with
+  | some cmd => some { part := c, send := [.command cmd act] }
+  | none =>
+    if (headings s).isEmpty || s.opts.platform == .aqua then none
+    else
+      let open' (i : Nat) : Option (Step Part) :=
+        some (.same { c.pop (.menu i) with act, row := nextRow (rows s (.menu i)) none true })
+      match k.logical with
+      | .function 10 => open' 0
+      | .character ch =>
+        if !k.modifiers.alt || k.modifiers.control then none
+        else ((headings s).find? fun (_, m, _) =>
+          (m.label.toList[m.underline]?).any (·.toLower == ch.toLower)).bind (open' ·.1)
+      | _ => none
 
 /-- The transients that are open. -/
 def opened (c : Part) : List Toolbar.Transient := if c.gotoText.isSome then [.goto] else []
@@ -69,24 +348,24 @@ def opened (c : Part) : List Toolbar.Transient := if c.gotoText.isSome then [.go
 def subscriptions (_ : State) : List (LeanGtk.Sub Gui.Msg) := []
 
 /-- What the area takes from the window, device pixels: above, below. -/
-def insets (_ : State) : Nat × Nat := (0, 0)
+def insets (s : State) : Nat × Nat := taken s
 
-/-- Menu bar, tool bar, find bar and go-to bar. -/
-def top (_ : State) : Option (LeanGtk.View Gui.Msg) := none
+/-- The bars above the canvas. -/
+def top (s : State) : Option (LeanGtk.View Gui.Msg) := barsView s (above s) Look.topKey
 
-/-- The status line. -/
-def bottom (_ : State) : Option (LeanGtk.View Gui.Msg) := none
+/-- The bars below the canvas. -/
+def bottom (s : State) : Option (LeanGtk.View Gui.Msg) := barsView s (below s) "bottom"
 
-/-- The panels of this area over the window: files touched, About, the context menu. -/
-def dialog (_ : State) : Option (LeanGtk.View Gui.Msg) := none
+/-- What this area draws over the window: the files touched or About, the open menu, the tooltip. -/
+def dialog (s : State) : Option (LeanGtk.View Gui.Msg) :=
+  if !s.opts.bars then none
+  else
+    let c := s.chrome
+    let views := (c.files.map (filesView s)).toList ++ (if c.about then [aboutView s] else []) ++
+      (c.popup.bind (menuView s)).toList ++ (tipView s).toList
+    if views.isEmpty then none else some (LeanGtk.Group do for v in views do v)
 
-/-- The window's title: the document, and the last message. lean-gtk refuses a title with a NUL
-character. -/
-def title (s : State) : String :=
-  let grant := (s.files.opening.map (·.grant)).orElse fun _ => s.files.grant
-  let name := match grant with
-    | some g => s!"{oneLine ((System.FilePath.fileName g.path).getD g.path)} - {Menu.appName}"
-    | none => Menu.appName
-  if s.chrome.status.isEmpty then name else s!"{name} ({oneLine s.chrome.status})"
+/-- The window's title. -/
+def title (s : State) : String := titleText s
 
 end LeanPdf.Shell.Gui.Chrome

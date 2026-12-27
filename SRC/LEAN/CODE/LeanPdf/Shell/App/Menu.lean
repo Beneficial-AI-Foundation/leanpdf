@@ -8,10 +8,8 @@ import LeanPdf.Shell.App.Menu.Commands
 The commands themselves (labels, keys, enabled rules, the menubar) are in `App/Menu/Commands.lean`
 (task 30.10a), in the same namespace. Here is what only Tk needs (unverified shell code, total and
 checked by `#guard`s): the constant Tcl script that runs each command (`::leanpdf::emit …` back into
-Lean, or a constant UI proc), the key bindings, the About text and the files-touched window.
+Lean, or a constant UI proc), the key bindings and the files-touched window.
 
-* **The version** (`appVersion`): `lakefile.lean` and `SRC/NATIVE/macos/build.sh` read it from the text
-  of this file.
 * **Platform keys** (task 9.r3, `platformScript`): on macOS every Ctrl
   binding gets its Command twin and the labels read `Command-S` (drawn ⌘S); on X11/Windows
   nothing changes. Task 10.9 (macOS key conventions, after Preview and the HIG): the Command
@@ -39,19 +37,6 @@ one `Tcl.quote`d word of `-command` and evaluated by Tk when the entry is invoke
 -/
 
 namespace LeanPdf.Shell.App.Menu
-
-/-- **The app's version** (task 19.8, LIN-5), the one place it is written: `lakefile.lean` reads
-its package `version` from this line (`include_str`: keep the definition on one line, a
-string literal after `String :=`), the About boxes of both shells show it (Tk
-`::leanpdf::about`; macOS `leanpdf_view_app_version`) and `inspect --version` prints it. It is
-the store's version of the next release; a release tag is `v` followed by it. Two other
-version strings are not read from here: the macOS `Info.plist` keeps only `MAJOR.MINOR.PATCH`
-(Apple's format), and the Linux `.deb`, which VeriLib packs, takes the release's version
-(`0.1.0~poc.4` for `0.1.0-poc.4`). -/
-def appVersion : String := "0.1.0-poc.8"
-
-/-- The Tk About box's detail text (task 19.8, LIN-5): the version, then `aboutCredits`. -/
-def aboutText : String := s!"Version {appVersion}\n{aboutCredits}"
 
 /-! ## Key bindings per platform (task 9.r3)
 
@@ -249,15 +234,6 @@ def platformScript (p : Platform) : String :=
     | .other => ""]
   Tcl.Script.render (Tcl.Script.ofStrings (cmds ++ macs ++ quits ++ pops ++ aqua ++ [about, proc, cancel]))
 
--- The About text (task 19.8, LIN-5): version first, then the licence and both links.
-#guard aboutText.startsWith s!"Version {appVersion}\n" &&
-  (["Licence: MIT", s!"Source: {sourceUrl}", s!"Store: {storeUrl}"].all fun l =>
-    (aboutText.splitOn "\n").contains l)
--- The version is `MAJOR.MINOR.PATCH`, optionally `-SUFFIX` (the shape of the release tags).
-#guard match appVersion.splitOn "-" with
-  | core :: _ => (core.splitOn ".").length == 3 && (core.splitOn ".").all fun d =>
-      !d.isEmpty && d.all Char.isDigit
-  | [] => false
 #guard Cmd.addNote.popScript != Cmd.addNote.script && Cmd.copy.popScript == Cmd.copy.script
 -- Their keys: Ctrl+Z / Ctrl+Shift+Z; on aqua also Command+Z / Command+Shift+Z (Command
 -- bindings only on aqua: X11 reads Command as Meta).

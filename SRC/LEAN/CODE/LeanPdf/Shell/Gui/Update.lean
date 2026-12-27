@@ -1,3 +1,4 @@
+import LeanPdf.Shell.Gui.Stills
 import LeanPdf.Shell.Gui.View
 import LeanPdf.Shell.Gui.Work
 
@@ -10,15 +11,18 @@ send messages to others (`Step.send`), and these are handled before anything els
 
 * A message of an area goes to that area's `update` and changes only its part (`handle_canvas` and the
   other theorems below).
-* A key is offered to the files (a question is open), the marks, the overlay, the side bar, the canvas
+* A key is offered to the files (a question is open), to an open menu or field of the chrome, the marks, the overlay, the side bar, the canvas
   and the chrome; the first that takes it ends the search. Escape that nobody takes is `Msg.escape`.
 * Presses come from `LeanGtk.Sub.activated`, so that Copy has the activation it needs; `Sub.rawKeys`
   adds the repeats of a held key.
-* The pointer is offered to the marks, then to the overlay.
+* A press goes to the chrome, which knows what is where; over the pages it comes back as `Msg.pressed` and
+  `Msg.pointer`, which is offered to the marks, then to the overlay.
 * News go to all areas, each of which may change its own part.
 * An answer of the worker goes to the area that wants it (`answer`).
 * While a save runs, what would change the document is refused (`Msg.whileBusy`).
-* At the end the canvas learns its size, if the others leave it another one (`State.room`).
+* At the end the canvas learns its size, if the others leave it another one (`State.room`), and the chrome
+  and the side bar learn that another page is shown (`turned`); the new texts and icons of the window are
+  drawn (`State.drawStills`).
 
 A row that fills in the hooks of its area does not edit this file. The checks are in
 `SRC/LEAN/TEST/GuiTests/Dispatch.lean`.
@@ -81,6 +85,7 @@ def key (k : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation) (s : State)
   let free := s.files.busy.isNone
   let takers : List (Unit → Option Turn) := [
     fun _ => (Files.key k act s).map (.files s),
+    fun _ => (Chrome.first k act s).map (.chrome s),
     fun _ => if free then (Edit.key k act s).map (.edit s) else none,
     fun _ => if free then (Overlay.key k act s).map (.overlay s) else none,
     fun _ => (Side.key k act s).map (.side s),
@@ -132,8 +137,8 @@ def handle (m : Msg) (s : State) : Turn :=
       let released := match p.action with
         | .up _ => [.canvas .released]
         | _ => []
-      { state := s, send := .pointer
-          { action := p.action, position := p.position, modifiers := p.modifiers } (some act) :: released }
+      { state := s, send := .chrome (.press
+          { action := p.action, position := p.position, modifiers := p.modifiers } (some act)) :: released }
     | _ => { state := s }
   | .held k => if k.repeat then key k none s else { state := s }
   | .key k act => key k act s
@@ -165,7 +170,7 @@ far, the last first. If `mostSteps` is used up the rest is dropped and the user 
 def run : Nat → List Msg → State → List Cmd → State × List Cmd
   | _, [], s, cmds => (s, cmds)
   | 0, _ :: _, s, cmds =>
-    ({ s with chrome := { s.chrome with status := "internal: the messages of a turn have no end" } }, cmds)
+    ({ s with chrome := Chrome.say s s.chrome "internal: the messages of a turn have no end" }, cmds)
   | n + 1, m :: rest, s, cmds =>
     let t := handle m s
     run n (t.send ++ rest) t.state (t.cmds.reverse ++ cmds)
@@ -173,10 +178,12 @@ def run : Nat → List Msg → State → List Cmd → State × List Cmd
 /-- **The program's reaction to a message from outside.** -/
 def update (m : Msg) (s : State) : State × List Cmd :=
   let (t, cmds) := run mostSteps ((held m s).getD [m]) s []
-  if t.room == t.canvas.view then (t, cmds.reverse)
-  else
-    let (u, cmds) := run mostSteps [.canvas (.resized t.room)] t cmds
-    (u, cmds.reverse)
+  let (t, cmds) := if t.room == t.canvas.view then (t, cmds)
+    else run mostSteps [.canvas (.resized t.room)] t cmds
+  let (t, cmds) :=
+    if !t.opts.bars || t.gen == s.gen && t.canvas.page == s.canvas.page then (t, cmds)
+    else run mostSteps [.chrome .turned, .side .turned] t cmds
+  (t.drawStills, cmds.reverse)
 
 /-! ### What the types promise
 
@@ -238,10 +245,11 @@ def program (opts : Options) (first : Files.Opening) : LeanGtk.Program State Msg
   init :=
     let s := State.initial opts first
     let r := Work.watch s { part := s.work, cmds := Work.await s factsSerial }
-    ({ s with work := r.part }, r.cmds)
+    ({ s with work := r.part }.drawStills, r.cmds)
   update := update
   scene s := { LeanGtk.Window (Chrome.title s) s.view with
-    options := { initial := some ⟨.ofPx s.opts.size.1, .ofPx s.opts.size.2⟩, minimum := some ⟨200, 200⟩ } }
+    options := { initial := some ⟨.ofPx s.opts.size.1, .ofPx s.opts.size.2⟩, minimum := some ⟨200, 200⟩
+                 fullScreen := s.chrome.fullScreen } }
   subscriptions s := [.activated .gesture, .rawKeys .held, .windowEvents .window] ++
     Canvas.subscriptions s ++ Overlay.subscriptions s ++ Edit.subscriptions s ++
     Chrome.subscriptions s ++ Side.subscriptions s ++ Files.subscriptions s ++ Work.subscriptions s

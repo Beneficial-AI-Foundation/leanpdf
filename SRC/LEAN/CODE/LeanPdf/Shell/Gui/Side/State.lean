@@ -6,7 +6,7 @@ import LeanPdf.Shell.App.Attach
 # The side bar: its part of the state and its messages (tasks 30.10b, 30.13)
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure data; `Gui/Side.lean` has the hooks. Only
-row 30.13 edits this file.
+row 30.13 edits this file. Lengths here are logical pixels.
 -/
 
 namespace LeanPdf.Shell.Gui.Side
@@ -27,10 +27,16 @@ inductive ThumbKey where
 inductive Msg where
   /-- Show or hide the side bar. -/
   | toggle
+  /-- The document has left full screen and asks for this. -/
+  | restore (mode : Doc.OpenSettings.PageMode)
+  /-- Another page or document is shown than before the last message. Sent by the dispatcher. -/
+  | turned
   /-- The button of a panel. -/
   | panel (p : Sidebar.Panel)
-  /-- The user dragged the divider to this width, device pixels. -/
-  | width (w : Nat)
+  /-- The divider was dragged this far from where it was; `true`: and let go. -/
+  | drag (dx : Int) (done : Bool)
+  /-- The wheel moved the panel by this much. -/
+  | scroll (dy : Int)
   /-- A row of the outline was chosen. -/
   | outline (row : Nat)
   /-- Open or close a row of the outline. -/
@@ -39,20 +45,20 @@ inductive Msg where
   | layer (row : Nat)
   /-- Open or close a row of the layers. -/
   | layerRow (row : Nat)
-  /-- The thumbnails were scrolled to this place, device pixels. -/
-  | thumbScroll (top : Nat)
-  /-- A press on the thumbnails at this height of their scroll region, device pixels. -/
-  | thumbPress (y : Nat)
+  /-- A click on the thumbnail of this page. -/
+  | thumb (page : Nat)
   /-- A key in the thumbnails. -/
   | thumbKey (k : ThumbKey)
-  /-- The thumbnails lost the focus. -/
+  /-- The thumbnails lost the keyboard. -/
   | thumbBlur
   /-- Save an attachment to a file. -/
   | attachmentSave (row : Nat)
   /-- Ask for the size of an attachment. -/
   | attachmentSize (row : Nat)
-  /-- An attachment was selected. -/
+  /-- A click on an attachment: selects it; a second one soon after saves it. -/
   | attachment (row : Nat)
+  /-- The time for the second click is over. -/
+  | single (click : Nat)
 
 /-- **The side bar's part of the state.** -/
 structure Part where
@@ -60,14 +66,27 @@ structure Part where
   shown : Bool := false
   /-- The panel that is shown, or was last shown. -/
   panel : Sidebar.Panel := .outline
-  /-- The width the user chose, device pixels; `none`: the default. -/
-  width : Option Nat := none
+  /-- The width the user chose. -/
+  width : Int := 236
+  /-- The width when the drag of the divider began. -/
+  grabbed : Option Int := none
+  /-- The user has shown or hidden the side bar in this document: an outline that comes later does not
+  open it. -/
+  touched : Bool := false
+  /-- How far the panels are scrolled; one that is not here is at its top. -/
+  tops : List (Sidebar.Panel × Int) := []
   /-- The entries of the outline; `none`: the worker has not answered yet. -/
   outline : Option (Array Links.Entry) := none
   /-- The rows of the outline. -/
   outlineRows : List Sidebar.Row := []
   /-- Which of them are open. -/
   outlineOpen : Array Bool := #[]
+  /-- The rows that are not inside a closed one (`Sidebar.visibleRows`). -/
+  outlineSeen : Array Nat := #[]
+  /-- The row chosen last. -/
+  outlineAt : Option Nat := none
+  /-- The layers of the document. -/
+  config : Option Doc.OptionalContent.Config := none
   /-- Which layers are shown; `none`: as the document says. Pages, thumbnails and text are made with
   it, so a change is a `Notice.layers`. -/
   layers : Option Doc.OptionalContent.State := none
@@ -77,19 +96,27 @@ structure Part where
   layerTree : List Sidebar.Row := []
   /-- Which of them are open. -/
   layerOpen : Array Bool := #[]
-  /-- What decoding each attachment gave (`none`: not tried). -/
-  attachments : Array (Option Attach.Probe) := #[]
+  /-- The rows that are not inside a closed one. -/
+  layerSeen : Array Nat := #[]
+  /-- The attachments, with names safe to show. -/
+  files : Array Doc.Attachments.Attachment := #[]
+  /-- What decoding each of them gave (`none`: not tried). -/
+  probes : Array (Option Attach.Probe) := #[]
+  /-- The attachment selected. -/
+  fileAt : Option Nat := none
+  /-- Clicks on attachments so far, and the row on which a second one saves. -/
+  fileClick : Nat × Option Nat := (0, none)
   /-- Where the thumbnails lie. -/
   slots : Array Sidebar.ThumbSlot := #[]
-  /-- Height of their scroll region. -/
+  /-- Height of all of them. -/
   height : Nat := 0
-  /-- What the thumbnails were laid out for: document generation and rotation. -/
+  /-- What they were laid out for: document generation and rotation. -/
   laidOut : Option (Nat × Doc.Rotation) := none
-  /-- Their scroll position. -/
-  top : Nat := 0
   /-- The thumbnails that are there, by page; at most `Sidebar.thumbBudget`. -/
   thumbs : List (Nat × LeanGtk.Image) := []
-  /-- The thumbnail selected by the keys. -/
+  /-- Pages whose thumbnail could not be made. -/
+  thumbFailed : List Nat := []
+  /-- The thumbnail selected by the keys; while there is one the thumbnails have the arrow keys. -/
   selected : Option Nat := none
 
 end LeanPdf.Shell.Gui.Side

@@ -142,11 +142,11 @@ def currentTkLinkArgs : IO (Array String) := do
 def tkLinkArgs : Array String := run_io currentTkLinkArgs
 
 /-- The package version, read from the app's one version line `Menu.appVersion`
-(`SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean`, task 19.8): the About boxes show that constant, so
+(`SRC/LEAN/CODE/LeanPdf/Shell/App/Menu/Commands.lean`, task 19.8): the About boxes show that constant, so
 the version is written once. A change there reaches Lake when this file is next reconfigured
 (`lake build -R`); nothing at run time reads the package version. -/
 def appVersion : StdVer :=
-  let src := include_str "SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean"
+  let src := include_str "SRC/LEAN/CODE/LeanPdf/Shell/App/Menu/Commands.lean"
   let rest := (src.splitOn "def appVersion : String := \"").getD 1 ""
   match StdVer.parse (rest.takeWhile (· != '"')).toString with
   | .ok v => v

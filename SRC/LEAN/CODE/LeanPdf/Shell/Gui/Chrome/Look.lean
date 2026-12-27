@@ -1,0 +1,242 @@
+import LeanPdf.Shell.Gui.Model
+import LeanPdf.Shell.Gui.Chrome.Icons
+import LeanGtk.Widgets.TextField
+import LeanGtk.View.Offset
+
+/-!
+# How the bars and panels are drawn (task 30.13)
+
+Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure. The colours are those of the Tk viewer
+(`::leanpdf::col`). Everything has a fixed place: a bar or a panel is one `area`, and what is in it is
+given its `Box` in the coordinates of the window's content. So the places of menus, tooltips and presses
+are known without lean-gtk's layout, and no part of the window depends on another one's text.
+
+**A control is a drawn node, not lean-gtk's button** (`control`): a button has square corners and turns
+white with a blue edge under the pointer, and after a click it keeps the keyboard focus, so that Space,
+which scrolls, would press it again. The price is that Tab does not reach the controls (need N5).
+-/
+
+namespace LeanPdf.Shell.Gui.Look
+
+open LeanGtk hiding Box
+open Chrome
+
+/-! ### Colours -/
+
+/-- Background of the bars. -/
+def bar : Rgba := .ofRgb 0xf9 0xf9 0xfa
+/-- The line under a bar. -/
+def line : Rgba := .ofRgb 0xd7 0xd7 0xdb
+/-- Icons and labels. -/
+def ink : Rgba := .ofRgb 0x3b 0x3b 0x44
+/-- Icons and labels of what cannot be used now. -/
+def inkOff : Rgba := .ofRgb 0xb6 0xb6 0xbd
+/-- A control under the pointer. -/
+def hover : Rgba := .ofRgb 0xe4 0xe4 0xe9
+/-- A control that is pressed. -/
+def press : Rgba := .ofRgb 0xd2 0xd2 0xd9
+/-- A control that is on. -/
+def on : Rgba := .ofRgb 0xdd 0xdd 0xe3
+/-- Separators. -/
+def sep : Rgba := .ofRgb 0xd0 0xd0 0xd7
+/-- White: fields, panels, menus. -/
+def paper : Rgba := .ofRgb 0xff 0xff 0xff
+/-- The edge of fields, menus and tooltips. -/
+def edge : Rgba := .ofRgb 0x8f 0x8f 0x9d
+/-- Text. -/
+def text : Rgba := .ofRgb 0x15 0x14 0x1a
+/-- Less important text. -/
+def dim : Rgba := .ofRgb 0x5b 0x5b 0x66
+/-- What is selected. -/
+def focus : Rgba := .ofRgb 0x0a 0x84 0xff
+/-- Background and text of a warning. -/
+def warning : Rgba × Rgba := (.ofRgb 0xff 0xf1 0xc2, .ofRgb 0x47 0x2d 0x00)
+
+/-! ### Text -/
+
+/-- The widths of the characters from space to `~` in Inter Regular, thousandths of the font size. lean-gtk
+gives a program no way to measure a text (need N11), and text that is too long would wrap. -/
+def advances : Array Nat := #[
+  281, 288, 466, 633, 642, 982, 644, 300, 365, 365, 501, 662, 288, 460, 288, 360, 631, 407, 610, 618, 646, 593,
+  620, 566, 619, 620, 288, 302, 662, 662, 662, 511, 966, 690, 654, 730, 722, 601, 590, 746, 743, 269, 571, 672,
+  565, 903, 753, 765, 639, 765, 644, 642, 646, 744, 690, 985, 682, 679, 629, 365, 360, 365, 471, 456, 323, 562,
+  612, 571, 612, 583, 370, 613, 591, 242, 242, 549, 242, 876, 591, 600, 612, 612, 376, 528, 327, 591, 562, 818,
+  546, 562, 552, 426, 333, 426, 662]
+
+/-- The width of a character, thousandths of the font size; one that is not in the table counts as a wide
+one. -/
+def advance (c : Char) : Nat := if c.toNat < 32 then 0 else advances[c.toNat - 32]?.getD 1000
+
+/-- The size of the small font (`Font.caption`), in which the window is written. -/
+def size : Nat := 13
+
+/-- The width of a text in the small font, logical pixels, rounded up. -/
+def width (s : String) : Int := ((s.foldl (fun n c => n + advance c) 0) * size + 999) / 1000
+
+/-- The text, cut with `…` to `room` pixels. -/
+def fit (room : Int) (s : String) : String :=
+  -- No character is narrower than 3 pixels: a long text need not be read to its end.
+  let head := (s.take (room.toNat / 3 + 1)).toString
+  if head.length == s.length && width s ≤ room then s
+  else
+    let room := (max 0 (room - 12)).toNat * 1000 / size
+    let rec cut : List Char → Nat → List Char
+      | [], _ => []
+      | c :: cs, used => if used + advance c ≤ room then c :: cut cs (used + advance c) else []
+    String.ofList (cut head.toList 0) ++ "…"
+
+#guard width "of 15" == 30 && fit 100 "of 15" == "of 15"
+#guard fit 40 "a long name.pdf" == "a lo…" && width (fit 40 "a long name.pdf") ≤ 40
+
+/-! ### Boxes -/
+
+/-- Logical pixels as a length. -/
+def len (n : Int) : Len := .ofPx n
+
+/-- The box as a rectangle of lean-gtk. -/
+def rect (b : Box) : Rect := ⟨len b.x, len b.y, len (b.x + b.w), len (b.y + b.h)⟩
+
+/-- A part of the window: `b` is where it lies, `content` gets it, to place what is inside. What leaves the
+box is cut off. -/
+def area (b : Box) (content : ViewM Gui.Msg PUnit) : LeanGtk.View Gui.Msg :=
+  ((ZStack (alignment := ⟨.leading, .top⟩) content).frame (width := some (len b.w)) (height := some (len b.h))
+    (alignment := ⟨.leading, .top⟩)).clipped
+
+/-- Moves a view to its box inside the area `b`. -/
+def place (b at' : Box) (v : LeanGtk.View Gui.Msg) : LeanGtk.View Gui.Msg :=
+  v.offset ⟨len (at'.x - b.x), len (at'.y - b.y)⟩
+
+/-- A picture without a function: backgrounds, lines, icons. `draw` gets a function that takes a box to
+device pixels, and the device pixels of one logical pixel. -/
+def picture (b at' : Box) (draw : (Box → Rect) → Rat → List DisplayList) : LeanGtk.View Gui.Msg :=
+  place b at' <| .emit {
+    kind := .custom "Picture"
+    props := {
+      minimum := ⟨len at'.w, len at'.h⟩
+      draw := some fun frame scale _ =>
+        let edge (n : Int) : Len := .ofPx (scale.edge (len n))
+        let x0 : Len := .ofPx frame.x0
+        let y0 : Len := .ofPx frame.y0
+        .container (draw (fun q => ⟨x0 + edge (q.x - at'.x), y0 + edge (q.y - at'.y),
+          x0 + edge (q.x + q.w - at'.x), y0 + edge (q.y + q.h - at'.y)⟩) scale.factor) } }
+
+/-- A filled rectangle. -/
+def filled (r : Rect) (colour : Rgba) : DisplayList := .roundedRect r 0 (.solid colour)
+
+/-- **A picture that stays the same**, placed in the box: a text or an icon. -/
+def still (s : State) (b at' : Box) (t : Still) (align : HorizontalAlignment := .center) :
+    LeanGtk.View Gui.Msg :=
+  let image := s.chrome.stills[t]?
+  place b at' <| .emit {
+    kind := .custom Still.node
+    props := {
+      minimum := ⟨len at'.w, len at'.h⟩, text := t.what, label := t.tag
+      accessibilityLabel := if t.kind == .icon then none else some t.what
+      accessibilityRole := if t.kind == .icon then none else some .staticText
+      draw := some fun frame _ _ => match image with
+        | none => .container []
+        | some i =>
+          let x := match align with
+            | .leading | .guide _ => frame.x0 - Still.margin
+            | .center => (frame.x0 + frame.x1 - i.w) / 2
+            | .trailing => frame.x1 - i.w + Still.margin
+          .transform ⟨1, 0, 0, 1, x, (frame.y0 + frame.y1 - i.h) / 2⟩ (.image i .nearest) } }
+
+/-- A line of text. In the small font it is cut to the box. -/
+def label (s : State) (b at' : Box) (text : String) (colour : Rgba := ink)
+    (align : HorizontalAlignment := .leading) (kind : Still.Kind := .small) : LeanGtk.View Gui.Msg :=
+  let what := if kind == .small then fit at'.w text else text
+  if what.isEmpty then ⟨fun acc => (⟨⟩, acc)⟩ else still s b at' { kind, colour := packed colour, what } align
+
+/-- An icon in the middle of a box. -/
+def iconAt (s : State) (b at' : Box) (name : String) (colour : Rgba) : LeanGtk.View Gui.Msg :=
+  still s b at' { kind := .icon, colour := packed colour, what := name }
+
+/-- How a control looks now. -/
+inductive Face where
+  /-- As always. -/
+  | rest
+  /-- The pointer is on it. -/
+  | hover
+  /-- It is pressed. -/
+  | press
+  /-- It cannot be used now. -/
+  | off
+  deriving DecidableEq, Repr
+
+/-- The colour behind a control of a bar; `on`: it is switched on. -/
+def Face.fill (f : Face) (isOn : Bool) : Option Rgba :=
+  match f with
+  | .press => some Look.press
+  | .hover => some Look.hover
+  | .rest => if isOn then some Look.on else none
+  | .off => none
+
+/-- **A control**: a tap sends `tap`; `none`: it cannot be used now. `key` names it in the whole window.
+`draw` gets its look, its rectangle in device pixels and the device pixels of one logical pixel. -/
+def control (s : State) (b at' : Box) (key name : String) (tap : Option Gui.Msg)
+    (draw : Face → Rect → Rat → List DisplayList) (tip : String := "")
+    (role : A11y.Role := .button) (checked : Option Bool := none) : LeanGtk.View Gui.Msg :=
+  let c := s.chrome
+  let here := c.hover.any (·.key == key)
+  let face : Face := if tap.isNone then .off else if here && c.held then .press else if here then .hover else .rest
+  let spot : Spot := { key, clicks := s.canvas.clicks, tip, at' }
+  place b at' <| .emit {
+    kind := .custom "Control"
+    key := some (Storable.encode (key, s.canvas.clicks))
+    props := {
+      minimum := ⟨len at'.w, len at'.h⟩, disabled := tap.isNone && tip.isEmpty
+      accessibilityLabel := some name, accessibilityRole := some role, checked
+      draw := some fun frame scale _ => .container
+        (draw face ⟨.ofPx frame.x0, .ofPx frame.y0, .ofPx frame.x1, .ofPx frame.y1⟩ scale.factor) }
+    handlers := { onTap := tap, onHover := some fun inside => .chrome (.hover spot inside) } }
+
+/-- A round button with an icon, 32 pixels wide, as in the Tk viewer. -/
+def iconButton (s : State) (b at' : Box) (key iconName tip : String) (tap : Option Gui.Msg)
+    (isOn : Bool := false) : LeanGtk.View Gui.Msg := Group do
+  control s b at' key tip tap (tip := tip) (checked := if isOn then some true else none) fun face r k =>
+    (face.fill isOn).toList.map fun c =>
+      .roundedRect (r.inset (.uniform (.ofRat k))) (.ofRat (15 * k)) (.solid c)
+  iconAt s b at' iconName (if tap.isSome then ink else inkOff)
+
+/-- A button with a frame and a text in it. -/
+def textButton (s : State) (b at' : Box) (key title : String) (tap : Option Gui.Msg) :
+    LeanGtk.View Gui.Msg := Group do
+  control s b at' key title tap fun face r k =>
+    [.roundedRect r (.ofRat (4 * k)) (.solid ((face.fill false).getD paper)),
+     .border r (.ofRat (4 * k)) (.ofRat k) (.solid edge)]
+  label s b at' title (if tap.isSome then ink else inkOff) .center
+
+/-- The name of a field in its key. -/
+def fieldName : Typing → String
+  | .page => "page"
+  | .goto => "goto"
+  | .find => "find"
+
+/-- A grid of one cell of the box's size. Its child gets this size; a frame would leave a field as small as
+its text. -/
+def cell (b : Box) : LeanGtk.Grid :=
+  { columns := #[.fixed (len b.w)], rows := #[.fixed (len b.h)], cells := #[⟨0, 0, 1, 1⟩]
+    valid := by simp [GridCell.Valid], apart := by simp }
+
+/-- A text field. `name` is also what it shows while it is empty. With `Part.fields` in its key it loses the
+focus when typing ends. -/
+def field (s : State) (b at' : Box) (which : Typing) (name value : String) (change : String → Gui.Msg) :
+    LeanGtk.View Gui.Msg :=
+  let input := ((TextField.singleLine name ⟨value, change⟩).font .caption |>.foreground text).id
+    (fieldName which, s.chrome.fields)
+  place b at' <| (Grid input (some (cell at'))).id (fieldName which)
+
+/-- The key of the area with the bars above the canvas. -/
+def topKey : String := "top"
+
+/-- The identity of a field for `LeanGtk.Cmd.focus`: the way to it from the root of the window through
+`Gui/View.lean` (the first child of the first child), `Chrome.barsView` and `field`. A check in
+`GuiTests/GuiChrome.lean` finds it in the window. -/
+def fieldId (c : Chrome.Part) (which : Typing) : NodeId :=
+  let path := IdPath.root.child 0 |>.child 0 |>.child 0 (some (Storable.encode topKey)) |>.child 0
+    |>.child 0 (some (Storable.encode (fieldName which)))
+    |>.child 0 (some (Storable.encode (fieldName which, c.fields)))
+  { path, kind := .textField }
+
+end LeanPdf.Shell.Gui.Look

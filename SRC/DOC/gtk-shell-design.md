@@ -414,8 +414,8 @@ named here is declared. It cannot judge the reasons. `opts` is `Gui.Options`, `d
 | `olToggle` | `side (.outlineRow k)` |
 | `layer` | `side (.layer k)` |
 | `lyToggle` | `side (.layerRow k)` |
-| `thView` | `side (.thumbScroll y)` |
-| `thClick` | `side (.thumbPress y)` |
+| `thView` | `side (.scroll dy)` |
+| `thClick` | `side (.thumb i)` |
 | `thKey` | `side (.thumbKey k)` |
 | `thBlur` | `side .thumbBlur` |
 | `attSave` | `side (.attachmentSave k)`; Side then sends `files (.saveAttachment k)` (30.13) |
@@ -502,7 +502,7 @@ named here is declared. It cannot judge the reasons. `opts` is `Gui.Options`, `d
 | `wheel` | `canvas.wheel`; the paced scroll: `canvas.pacing`, `canvas.owed` |
 | `olRows` `olOpen` | `side.outlineRows`, `side.outlineOpen` |
 | `attList` `attIcons` | `doc.facts`, its attachments |
-| `attStatus` | `side.attachments` |
+| `attStatus` | `side.probes` |
 | `ocCfg` | `doc.facts`, its layers |
 | `oc` | `side.layers` |
 | `lyRows` `lyTree` `lyOpen` | `side.layerRows`, `side.layerTree`, `side.layerOpen` |

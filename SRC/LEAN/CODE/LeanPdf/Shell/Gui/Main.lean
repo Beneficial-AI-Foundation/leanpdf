@@ -105,13 +105,15 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
   let session : Session := { worker, requests := ← App.mkRef [], document := ← App.mkRef 0 }
   session.setDocument (some (firstDocument, bytes))
   session.submit factsSerial .docFacts 0
+  -- While the worker reads the document. The monitor allows and logs it only at the start.
+  let subst ← Fonts.substFontsApp limits
   let size ← startSize
   let mode := ((← App.getEnv .viewerView).bind View.viewModeOf).getD (.vertical, .none)
   let config : LeanGtk.Driver.Config := {
     size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := some setup.scale, background := Canvas.background,
     applicationName := "LeanPDF", windowClass := "LeanPDF", sharedMemory := setup.sharedMemory }
   return .ok { session, config, first := { grant, bytes }
-               opts := { scale := setup.scale, size, route := setup.route, mode } }
+               opts := { scale := setup.scale, size, route := setup.route, mode, subst } }
 
 /-- What the loop asks of a session. -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=
@@ -121,7 +123,7 @@ def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=
 own handlers and scene. -/
 def Ready.show (r : Ready) (fonts : LeanGtk.LayoutFonts .default)
     (handlers : Host.Handlers Msg Fx Reply := r.session.handlers)
-    (prog : LeanGtk.Program State Msg Fx Reply := program r.opts r.first) : App UInt32 := do
+    (prog : LeanGtk.Program State Msg Fx Reply := program { r.opts with fonts := some fonts } r.first) : App UInt32 := do
   let result : Except IO.Error LeanGtk.Driver.Stats ← App.tryCatch
     (Except.ok <$> Host.runX11 fonts handlers prog r.config)
     fun e => return .error e
