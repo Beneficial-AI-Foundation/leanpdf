@@ -4,7 +4,7 @@ import LeanPdf.Shell.Views.Raster
 import LeanGtk.Tree.BundledFonts
 
 /-!
-# A run of the lean-gtk viewer in a macOS window that plays its own input (task 30.16a)
+# A run of the lean-gtk viewer in a macOS window that plays its own input (tasks 30.16a, 30.16b)
 
 Test-only, never shipped. `SRC/NATIVE/macos/gtk/build.sh` links it like the viewer itself, and
 `SRC/NATIVE/macos/gtk/fake.sh` with a stand-in for AppKit on any system:
@@ -17,6 +17,10 @@ which would need a permission of the user: they are records in lean-gtk's own la
 between the real ones. So the run shows that the window opens, that frames reach the layer (every one is read
 back and compared, `checkFrames`), that the program answers to input, that the clipboard takes and gives text,
 and that closing ends the program. It does not show that AppKit turns a key or a trackpad into these records.
+
+The rows of the menu bar are played in the same way, with the revision that the shim was given last. Full screen is
+asked for with such a row; whether the system does it, the shim says. A system may refuse that without a word, so these
+steps are told as "not seen" and do not count as failures. A panel is not opened: nobody could close it.
 
 The clipboard of the machine is overwritten.
 
@@ -51,6 +55,14 @@ structure Seen where
   picture : Option (Nat × Nat × ByteArray × Bool) := none
   /-- The last frame went through a surface, whose bytes begin with blue. -/
   blue : Bool := false
+  /-- The menus that the system was given last: their revision, and the title, the number and the state of every row. -/
+  menus : UInt64 × Array (String × UInt32 × Bool) := (0, #[])
+  /-- What the shim said about full screen, in order. -/
+  full : Array Bool := #[]
+  /-- Names for VoiceOver in the largest tree. -/
+  names : Nat := 0
+  /-- Shapes of the pointer that were asked for. -/
+  shapes : Array Nat := #[]
 
 /-- The 32-bit number at `i`, the low byte first; 0 beyond the end. -/
 def word (b : ByteArray) (i : Nat) : Nat :=
@@ -59,10 +71,10 @@ def word (b : ByteArray) (i : Nat) : Nat :=
 
 /-- A record of the shim: its first twelve numbers and the text of a key. -/
 def record (tag : Nat) (code modifiers : Nat := 0) (x y dx dy : Int := 0) (precise : Nat := 0)
-    (text : String := "") : ByteArray :=
+    (text : String := "") (again : Nat := 0) : ByteArray :=
   let low (n : Nat) : List UInt8 := [n.toUInt8, (n / 256).toUInt8, (n / 65536).toUInt8, (n / 16777216).toUInt8]
   let signed (n : Int) : Nat := (n % 4294967296).toNat
-  let head := [tag, code, modifiers, 0, signed x, signed y, signed dx, signed dy, 0, precise,
+  let head := [tag, code, modifiers, again, signed x, signed y, signed dx, signed dy, 0, precise,
     text.utf8ByteSize, 0].flatMap low
   let label := text.toUTF8.toList.take 80
   ⟨(head ++ label ++ List.replicate (80 - label.length) 0).toArray⟩
@@ -86,6 +98,24 @@ structure Step where
   play : Seen → List ByteArray
   /-- Whether it is done, from what was seen when it began and what is seen now. -/
   done : Seen → Seen → Bool
+  /-- The system may refuse it: then it is told, and is no failure. -/
+  mayMiss : Bool := false
+
+/-- The row of the menus whose title begins like this, chosen with the mouse; nothing if there is none that can be
+used. -/
+def row (title : String) (s : Seen) : List ByteArray :=
+  match s.menus.2.find? fun r => r.1.startsWith title && r.2.2 with
+  | some (_, tag, _) =>
+    [record 17 (code := tag.toNat) (modifiers := s.menus.1.toNat % 4294967296) (again := s.menus.1.toNat / 4294967296) (x := 1)]
+  | none => []
+
+/-- The pointer comes to the middle of the window: lean-gtk drops the wheel of a window without one. -/
+def enter (s : Seen) : ByteArray := record 8 (x := s.size.1 / 2) (y := s.size.2 / 2)
+
+/-- The pointer goes over the content in nine columns, in steps lower than a line of text. -/
+def sweep (s : Seen) : List ByteArray :=
+  (List.range 9).flatMap fun (c : Nat) => (List.range 80).map fun (r : Nat) =>
+    record 10 (x := s.size.1 * (c + 1) / 10) (y := s.size.2 * r / 80)
 
 /-- A wheel record in the middle of the window, the text going up by `points`. -/
 def wheel (points : Int) (s : Seen) : ByteArray :=
@@ -98,7 +128,9 @@ def moved (op least : Nat) (a b : Seen) : Bool :=
 /-- **The steps.** The window has the focus from the second one on, whether the system gave it or not. -/
 def steps : List Step := [
   { name := "a page is drawn", play := fun _ => [], done := fun _ b => b.pictures > 0 && b.frames > 1 },
-  { name := "the wheel scrolls", play := fun s => record 2 :: List.replicate 12 (wheel 90 s)
+  { name := "the pointer gets another shape over the text", play := fun s => record 2 :: enter s :: sweep s ++ sweep s
+    done := fun a b => b.shapes.size > a.shapes.size },
+  { name := "the wheel scrolls", play := fun s => record 2 :: enter s :: List.replicate 12 (wheel 90 s)
     done := fun a b => b.frames > a.frames },
   { name := "Command + zooms and new pictures come", play := fun _ => key 24 "+" command
     done := fun a b => b.pictures > a.pictures && b.frames > a.frames },
@@ -107,7 +139,21 @@ def steps : List Step := [
   { name := "Command F and V paste it into the find bar"
     play := fun _ => key 3 "f" command ++ key 9 "v" command, done := moved 1 1 },
   { name := "a letter is typed there", play := fun _ => key 0 "a", done := fun a b => b.frames > a.frames },
-  { name := "Escape closes the bar", play := fun _ => key 53 "\x1b", done := fun a b => b.frames > a.frames }]
+  { name := "Escape closes the bar", play := fun _ => key 53 "\x1b", done := fun a b => b.frames > a.frames },
+  { name := "the row Zoom out of the menu bar zooms", play := row "Zoom out"
+    done := fun a b => b.pictures > a.pictures && b.frames > a.frames },
+  { name := "a pinch zooms"
+    play := fun s =>
+      let pinch (phase : Nat) (change : Int) := record 22 (code := phase) (x := s.size.1 / 2) (y := s.size.2 / 2) (dx := change)
+      [enter s, pinch 1 0, pinch 4 (-8192), pinch 4 (-8192), pinch 8 0]
+    done := fun a b => b.pictures > a.pictures && b.frames > a.frames },
+  { name := "About in the application menu shows ours", play := fun _ => [record 23], done := fun a b => b.frames > a.frames },
+  { name := "Escape closes it", play := fun _ => key 53 "\x1b", done := fun a b => b.frames > a.frames },
+  { name := "a row of the menu bar brings full screen", play := row "Enter Full Screen"
+    done := fun _ b => b.full.back? == some true, mayMiss := true },
+  { name := "Escape leaves full screen"
+    play := fun s => if s.full.back? == some true then key 53 "\x1b" else []
+    done := fun _ b => b.full.back? == some false, mayMiss := true }]
 
 /-- What is still to do. -/
 structure Script where
@@ -152,8 +198,8 @@ def Script.move (s : Script) (now : Nat) : Option ByteArray × Option String × 
         (none, some s!"ok      {step.name} ({time} ms, frame {s.seen.frames})",
           { s with steps := more, since := now, played := false })
       else if now > s.since + patience then
-        (none, some s!"FAILED  {step.name}: not seen within {time} ms",
-          { s with steps := more, since := now, played := false, failed := s.failed + 1 })
+        (none, some s!"{if step.mayMiss then "NOT SEEN" else "FAILED "} {step.name}: not seen within {time} ms",
+          { s with steps := more, since := now, played := false, failed := s.failed + if step.mayMiss then 0 else 1 })
       else (none, none, s)
 
 /-- Writes down what was seen. -/
@@ -174,7 +220,8 @@ def window (base : Backend) (script : IO.Ref Script) : (c : WindowCall) → IO c
       let tag := word r 0
       see script fun s => { s with
         tags := if s.tags.contains tag then s.tags else s.tags.push tag
-        size := if tag == 1 then (word r 16, word r 20) else s.size }
+        size := if tag == 1 then (word r 16, word r 20) else s.size
+        full := if tag == 19 then s.full.push (word r 4 == 1) else s.full }
     return r
   | .macPresent w h pixels => do
     let _ : Unit ← base.window (.macPresent w h pixels)
@@ -201,6 +248,15 @@ def window (base : Backend) (script : IO.Ref Script) : (c : WindowCall) → IO c
       let n := if op == 2 then data.size else word answer.reply 12
       see script fun s => { s with transfers := s.transfers.push (op.toNat, n) }
     return answer
+  | .macService revision rows => do
+    let _ : Unit ← base.window (.macService revision rows)
+    if revision != 0 then see script fun s => { s with menus := (revision, rows.flatMap (·.2)) }
+  | .macAccessibility revision rows => do
+    let _ : Unit ← base.window (.macAccessibility revision rows)
+    see script fun s => { s with names := max s.names rows.size }
+  | .macPointer shape => do
+    let _ : Unit ← base.window (.macPointer shape)
+    see script fun s => { s with shapes := s.shapes.push shape.toNat }
   | c => base.window c
 
 /-- The session's handlers, counting the pictures that the program is given. -/
@@ -263,6 +319,10 @@ def run (dir : System.FilePath) (file : String) : IO UInt32 := do
   IO.println s!"records of the shim:    {s.seen.tags}"
   IO.println s!"content, points:        {s.seen.size.1 / 64} x {s.seen.size.2 / 64}"
   IO.println s!"titles:                 {s.seen.titles}"
+  IO.println s!"rows of the menu bar:   {s.seen.menus.2.size}"
+  IO.println s!"names for VoiceOver:    {s.seen.names}"
+  IO.println s!"shapes of the pointer:  {s.seen.shapes}"
+  IO.println s!"full screen, the shim:  {s.seen.full}"
   IO.println s!"refused by the monitor: {refusals}"
   let left := s.steps.length + (if s.closing then 0 else 1)
   let good := code == 0 && s.failed == 0 && left == 0 && refused == 0 && refusals == 0

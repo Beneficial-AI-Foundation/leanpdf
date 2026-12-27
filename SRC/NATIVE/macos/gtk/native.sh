@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The lean-gtk viewer for macOS in a real window (task 30.16a). Needs SRC/NATIVE/macos/gtk/build.sh, and a
+# The lean-gtk viewer for macOS in a real window (tasks 30.16a, 30.16b). Needs SRC/NATIVE/macos/gtk/build.sh, and a
 # session with a window server: it opens windows and takes the focus. From anywhere:
 #
 #   SRC/NATIVE/macos/gtk/native.sh links             the bundle: libraries, oldest system, signature
@@ -7,7 +7,10 @@
 #                                                    clipboard)
 #   SRC/NATIVE/macos/gtk/native.sh app FILE [OUT]    the shipped program: a window, a picture of it, wheel
 #                                                    events from outside, quit, exit code 0
-#   SRC/NATIVE/macos/gtk/native.sh open FILE [OUT]   the bundle through Launch Services, as the Finder starts it
+#   SRC/NATIVE/macos/gtk/native.sh open FILE [OUT]   the bundle through Launch Services, as the Finder starts it;
+#                                                    then a second file by `open -a` while it runs, and the bundle
+#                                                    started with the file: opening from outside is not built (row
+#                                                    30.34), so the program must go on and say so
 #
 # OUT gets logs and pictures (default SRC/NATIVE/macos/gtk/build/native). Exit status 0 if the case passed.
 # Lines with "note:" are reported and decide nothing: macOS may refuse pictures of the screen and events.
@@ -126,6 +129,22 @@ open)
     echo "ok      window $seen"
     sleep 2
     picture open "${seen%% *}"
+    second="$out/a second file.pdf"
+    cp "$file" "$second"
+    # Without document types in Info.plist Launch Services may refuse this, which decides nothing.
+    if open -a "$app" "$second"; then
+      sleep 3
+      if kill -0 "$pid" 2>/dev/null; then echo "ok      still there after a second file from outside"
+      else echo "FAILED  ended by a second file from outside" >&2; status=1; fi
+      picture open-second "${seen%% *}"
+      # The first file stays. The status line says why; see open-second.png.
+      if title="$(window title "$pid")"; then
+        echo "note: title: $title"
+        case "$title" in *"a second file"*) echo "FAILED  it opened a file without a grant" >&2; status=1 ;; esac
+      fi
+    else
+      echo "note: Launch Services does not give the second file to the bundle"
+    fi
   else
     echo "FAILED  no window within 40 s" >&2
     status=1
@@ -136,10 +155,34 @@ open)
     kill "$pid"
     status=1
   fi
+  # Started with a file from outside: an empty window that says so.
+  before=" $(pgrep -x LeanPdfGtk | tr '\n' ' ')"
+  if open -n -a "$app" "$file"; then
+    pid=""
+    for _ in $(seq 1 100); do
+      for p in $(pgrep -x LeanPdfGtk); do
+        case "$before" in *" $p "*) ;; *) pid="$p" ;; esac
+      done
+      [ -z "$pid" ] || break
+      sleep 0.1
+    done
+    if [ -n "$pid" ] && seen="$(window wait "$pid" 40)"; then
+      echo "ok      window $seen, started with a file from outside"
+      sleep 2
+      picture open-start "${seen%% *}"
+      window quit "$pid" || status=1
+      alive "$pid" 20 && echo "ok      ended" || { echo "FAILED  still running" >&2; kill "$pid"; status=1; }
+    else
+      echo "FAILED  no window when started with a file from outside" >&2
+      status=1
+    fi
+  else
+    echo "note: Launch Services does not start the bundle with a file"
+  fi
   exit "$status"
   ;;
 *)
-  sed -n '2,16p' "$0"
+  sed -n '2,19p' "$0"
   exit 2
   ;;
 esac
