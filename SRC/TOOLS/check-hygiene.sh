@@ -132,7 +132,8 @@ if [ "$capscan" = 1 ]; then
     case ":$(lake env printenv LEAN_PATH)" in
       */lean-gtk/*)
         # with the option: a stale .olean of the new viewer would be scanned silently, too
-        gtkmods=(LeanPdfGtk +LeanGtk.Driver.Posix +LeanGtk.Driver.Shm +LeanGtk.Driver.Assets)
+        gtkmods=(LeanPdfGtk +LeanGtk.Driver.Posix +LeanGtk.Driver.Shm +LeanGtk.Driver.Assets
+          LeanPdfGtkMac +LeanGtk.Driver.Mac)
         if [ -e SRC/LEAN/APPS/LeanPdfViewerGtk.lean ]; then
           gtkmods+=(+LeanPdfViewerGtk)
           gtkargs=(--require viewer-gtk)
