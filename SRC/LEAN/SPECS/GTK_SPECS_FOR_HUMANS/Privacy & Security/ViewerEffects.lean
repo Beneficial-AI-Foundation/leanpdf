@@ -17,7 +17,7 @@ open LeanGtk (Runtime.Mode Windows.Machine Windows.Output)
 
 /-- The operations that lean-gtk's window loop stands for: the variable `DISPLAY`, the clock, random bytes, the
 X credentials at the start, the connection to the display, shared picture memory, the window calls of macOS and
-Windows. The viewer's start makes one of these calls itself: how much room the screen of the Mac has. -/
+Windows. The viewer's start makes one of these calls itself, on macOS and Windows: how much room the screen has. -/
 def ToolkitOp : OpPred := fun _ o => match o with
   | .getEnv k => k = .display
   | .monoNanos | .randomBytes _ | .startupAuthority _ | .displayConnect _ | .displayRead ..
