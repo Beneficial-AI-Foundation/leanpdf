@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Run
+import LeanPdf.Shell.Run.Date
 import LeanPdf.Shell.Run.Opener
 import LeanPdf.Shell.App.Paths
 
@@ -147,6 +148,7 @@ def reporting (b : Backend) (program : IO UInt32) : IO UInt32 := do
 def backend (base : Backend) : Backend :=
   { base with
     realPath, replace, writable, copyMode
+    currentDate := Date.current
     home := return homeOf (← IO.getEnv "USERPROFILE")
     x64OnArm64 := onArm64
     openUri := Opener.openWith openAddress }

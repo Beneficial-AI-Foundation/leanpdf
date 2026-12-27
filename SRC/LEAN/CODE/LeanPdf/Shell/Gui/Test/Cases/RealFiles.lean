@@ -361,12 +361,142 @@ def realRefusedCase : Test Unit := do
     check "the mark is in the file" (grown before (← onDiskNow "a.pdf"))
     check "no mark is left unsaved" !(← d.state).edit.marks.dirty
 
+/-! ## The date of a saved mark (task 30.47) -/
+
+/-- `/M` and `/CreationDate` of every mark of ours in a file of the case, in the file's order; `none`: no such entry. -/
+def dates (name : String) : Test (List (Option String × Option String)) := do
+  let .ok o := Api.openBytes (← onDiskNow name) | stop s!"{name} cannot be opened"
+  (Save.scan o.doc {}).mapM fun e => do
+    let some (n, g) := e.ref | stop "a mark without an object"
+    let some mark := Doc.Nav.fetchDict o.doc {} n g | stop "a mark that is no dictionary"
+    let text (key : String) : Option String := match Doc.Nav.getL o.doc {} mark key with
+      | .string b => String.fromUTF8? b
+      | _ => none
+    return (text "M", text "CreationDate")
+
+/-- **The file that the Tk viewer makes** of the bytes `before` and these marks, when Tcl's clock says `seconds`
+(`Viewer.nowDate`, `Viewer.buildSave`, which is `Save.build` by `Worker.Serve.saveThrough_eq`). `none`: with an empty date. -/
+def asTk (before : ByteArray) (marks : Marks.Store) (seconds : Option Int) : Test ByteArray := do
+  let .ok o := Api.openBytes before | stop "the file before cannot be opened"
+  match Save.build {} o.doc marks ((seconds.map Save.pdfDate).getD "") .empty with
+  | .ok (bytes, _, _) => return bytes
+  | .error e => stop e
+
+/-- Both entries. -/
+def both (made created : String) : Option String × Option String := (some made, some created)
+
+/-- **The date of a mark is that of the save**: a new mark, a changed one, a second save, an encrypted file; the same
+bytes as the Tk viewer's. The monitor sees one question for each save, also into another file, and none for anything else. -/
+def realDateCase : Test Unit := do
+  let file ← pale.paper.save "a.pdf"
+  aside "a.xfdf" "old.xfdf"
+  aside "copy.pdf" "copy.old"
+  let first ← IO.FS.readBinFile file
+  let now ← IO.mkRef (951786061 : Int)
+  let backend := { ← shipped with currentDate := now.get }
+  let (one, two, three) := ("D:20000229010101Z", "D:20261120144414Z", "D:20270101054414Z")
+  onFile (← IO.FS.realPath file) (backend := backend) (record := true) fun d => do
+    let asked (n : Nat) (what : String) : Test Unit := do
+      same s!"{what}: questions for the date" (← d.events "issue currentDate") n
+      same s!"{what}: answers" (← d.events "ret currentDate") n
+    d.mark
+    d.elapse 2000; d.calm
+    asked 0 "open, mark, wait"
+    d.ctrl 's'; d.calm; d.press "Cancel"
+    asked 1 "a save that the user gives up"
+    check "it writes nothing" ((← onDiskNow "a.pdf") == first)
+    let marks := (← d.state).edit.marks
+    d.ctrl 's'; d.calm; d.press "Overwrite"; d.calm
+    asked 2 "a new mark"
+    same "a new mark" (← dates "a.pdf") [both one one]
+    let second ← onDiskNow "a.pdf"
+    check "the bytes of the Tk viewer" (second == (← asTk first marks (some 951786061)))
+    -- A mark of the file is changed and another one is new. The second save has no question.
+    now.set 1795185854
+    d.whole; d.clear
+    d.clickIn 0 (boxIn hues "green")
+    d.menu 1 "Highlight colour: Blue"; d.calm; d.elapse 200; d.calm; d.clear
+    asked 2 "a change and its preview"
+    d.mark "pink"
+    let marks := (← d.state).edit.marks
+    d.ctrl 's'; d.calm
+    asked 3 "the second save"
+    same "changed: a new /M, the old /CreationDate" (← dates "a.pdf") [both two one, both two two]
+    check "the bytes of the Tk viewer again" ((← onDiskNow "a.pdf") == (← asTk second marks (some 1795185854)))
+    -- What is not changed keeps its date.
+    now.set 1798782254
+    d.mark "red"
+    d.ctrl 's'; d.calm
+    asked 4 "the third save"
+    same "only the new mark has the new date" (← dates "a.pdf") [both two one, both two two, both three three]
+    d.ctrl 's'; d.calm
+    d.tells "no unsaved marks: nothing to save"
+    d.menu 0 "Export annotations..."; d.calm; d.press "Save"; d.calm
+    d.tells "exported 3 mark(s) to a.xfdf"
+    asked 4 "nothing to save, and an export"
+    -- Save As: none for a chooser that is closed, one for the file.
+    now.set 0
+    let saveAs : Test Unit := do d.key (.character 's') { control := true, shift := true }; d.calm
+    saveAs; d.key .escape; d.calm
+    asked 4 "a chooser that is closed"
+    saveAs; d.nameFile "copy"; d.calm
+    asked 5 "Save As"
+    same "the copy: no mark is changed" (← dates "copy.pdf") (← dates "a.pdf")
+  now.set 1798782254
+  -- An encrypted file. The dates in it are read through its key.
+  IO.FS.writeBinFile ((← read).dir / "secret.pdf") (← IO.FS.readBinFile "SRC/TEST/fixtures-write/encrypted/aes-256.pdf")
+  onFile ((← IO.FS.realPath (← read).dir) / "secret.pdf") (backend := backend) (record := true) fun d => do
+    d.whole; d.key .home; d.calm
+    let b ← need "the page" ((← d.state).pages[0]?.map (·.box))
+    d.press "Draw"; d.pull 0 (b.urx / 4, b.ury / 4) 0 (b.urx / 2, b.ury / 2)
+    d.ctrl 's'; d.calm; d.press "Overwrite"; d.calm
+    d.begins "saved 1 "
+    same "encrypted: one question" (← d.events "issue currentDate") 1
+    same "encrypted" (← dates "secret.pdf") [both three three]
+    let plain := String.ofList ((← onDiskNow "secret.pdf").toList.map fun c => Char.ofNat c.toNat)
+    same "not in plain text" (plain.splitOn three).length 1
+  -- The clock of the system.
+  let before ← Run.Date.current
+  onReal "a.pdf" fun d => do
+    d.mark "blue"; d.ctrl 's'; d.calm; d.press "Overwrite"; d.calm
+  let after ← Run.Date.current
+  let some (some made, some created) := (← dates "a.pdf")[3]? | stop "no fourth mark"
+  check s!"the system's date: {made}" (made == created && Save.pdfDate before ≤ made && made ≤ Save.pdfDate after)
+
+/-- **The system does not give the date**: the marks are saved all the same, with empty dates, and nothing else is different.
+A later save dates what is changed then. -/
+def realNoDateCase : Test Unit := do
+  let file ← pale.paper.save "a.pdf"
+  let first ← IO.FS.readBinFile file
+  let works ← IO.mkRef false
+  let clock : IO Int := do if ← works.get then return 951786061 else throw (IO.userError "no clock")
+  onFile (← IO.FS.realPath file) (backend := { ← shipped with currentDate := clock }) (record := true) fun d => do
+    d.mark
+    let marks := (← d.state).edit.marks
+    d.ctrl 's'; d.calm
+    d.reads "Save 1 new or changed mark(s) into “a.pdf”?"
+    d.press "Overwrite"; d.calm
+    d.begins "saved 1 new, changed or deleted mark(s)"
+    same "one question" (← d.events "issue currentDate") 1
+    same "without an answer" (← d.events "fail currentDate") 1
+    same "empty" (← dates "a.pdf") [both "" ""]
+    check "nothing else is different" ((← onDiskNow "a.pdf") == (← asTk first marks none))
+    check "no mark is left unsaved" !(← d.state).edit.marks.dirty
+    works.set true
+    d.whole; d.clear
+    d.clickIn 0 (boxIn hues "green")
+    d.menu 1 "Highlight colour: Blue"; d.calm; d.elapse 200; d.calm; d.clear
+    d.ctrl 's'; d.calm
+    same "dated by the next change" (← dates "a.pdf") [both "D:20000229010101Z" "D:20000229010101Z"]
+
 /-- The cases of this file. -/
 def realFilesCases : List Case := [
   { name := "gui.save.reopen/disk", needs := .worker, what := "Save and Save As on the real disk; rights 0600 and 0640", run := realSaveCase },
   { name := "gui.save.targets/disk", needs := .worker, what := "read-only, changed meanwhile, made meanwhile, cancelled: what the disk holds", run := realRefusalCase },
   { name := "gui.save.stall/disk", needs := .worker, what := "workers killed while a save runs; the file stays whole", run := realKillCase },
   { name := "gui.save.targets/held", needs := .worker, what := "another program has the file open", run := realHeldCase },
+  { name := "gui.save.date", needs := .worker, what := "the date of a mark: new, changed, saved again, encrypted; as the Tk viewer; one question a save", run := realDateCase },
+  { name := "gui.save.date/none", needs := .worker, what := "the system gives no date: the marks are saved without", run := realNoDateCase },
   { name := "gui.chooser.grant/disk", needs := .worker, what := "open, export, import, attachment on the real disk", run := realOpenCase },
   { name := "gui.chooser.grant/large", needs := .worker, what := "a folder with 20 000 files", run := realFolderCase },
   { name := "gui.chooser.grant/names", needs := .worker, what := "a file named with // or ..: the folder above", run := realNameCase },

@@ -382,7 +382,7 @@ def leaveCase : Test Unit := do
   board.onScript fun d _ => do
     d.whole
     discard <| d.light 0 hues "green"
-    d.instead.set fun | .file (.prepare _) => some (.file (.failed "no luck")) | _ => none
+    d.instead.set fun | .file (.prepare ..) => some (.file (.failed "no luck")) | _ => none
     d.ctrl 'q'; d.calm; d.key .tab; d.key .enter; d.calm
     d.begins "saving failed: no luck; quitting cancelled"
     check "Return presses nothing behind the question" (← d.state).chrome.popup.isNone

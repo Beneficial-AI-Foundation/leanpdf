@@ -913,6 +913,10 @@ def verdicts (s : Monitor) : List Decision :=
 #guard Policy.check (Monitor.init {}) (.window .winRoom) == .refuse Policy.wrongToolkit &&
   Policy.check (Monitor.init gtkConfig) (.window .winRoom) == .allow && WindowCall.winRoom.mints (1 : UInt64) == []
 
+-- So is the date (task 30.47): an operation that the monitor always sees, for the lean-gtk viewer alone, and no clock.
+#guard Policy.check (Monitor.init {}) .currentDate == .refuse Policy.wrongToolkit &&
+  Policy.check (Monitor.init gtkConfig) .currentDate == .allow && !Op.passive .currentDate && Op.cap .currentDate == .date
+
 -- The Tk configuration refuses them by the toolkit, even where everything else would allow them.
 #guard verdicts (offering .leanGtk) == List.replicate 10 .allow &&
   verdicts (offering .tk) == List.replicate 10 (.refuse Policy.wrongToolkit)

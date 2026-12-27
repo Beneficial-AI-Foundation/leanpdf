@@ -270,6 +270,11 @@ about every monitor state. The Tk viewer then passes the monitor once more per p
 | `displayRead`, `displayWrite`, `displayWait`, `displayClose`, `displayAttach` | `display` | the connection was opened earlier in this run | | |
 | `displayReserve`, `displayFill` | `display` | none | | |
 | `window c` | `display` | none; `WindowCall` is a closed list | | panel or drop result |
+| `currentDate` (30.47) | `date` | none | | |
+
+* `currentDate` gives the seconds since 1970 in UTC, for `/M` and `/CreationDate` of the marks that are saved. It has a
+  capability of its own: `clock` is what the document worker has too, and says nothing about the day. The Tk viewer, the worker and
+  the inspector are refused it (`Op.fits`); the Tk viewer asks Tcl. It is not `Op.passive`, so the monitor always sees it.
 
 * `displayConnect`, `macOpen` and `winOpen` end the start-up phase. So nothing read from a display can
   influence the font read or the authority read.
@@ -421,7 +426,7 @@ file with the changes, `State.gen` goes up by one, and nothing is saved.
 checks the two paths.
 
 **`Fx`**: `work` (ask, cancel, raise, collect, setDoc), `file` (read, compare, write, probe, prepare: the date and random
-bytes, check; with a `Grant` or paths, and collect for the answer; **no `Op` gives the date yet**, the Tk viewer asks Tcl), `chooser` (start, list, stop, answer), `link` (openUri, collect), `log` (filesTouched).
+bytes, check; with a `Grant` or paths, and collect for the answer; the date only for a PDF, `Op.currentDate`), `chooser` (start, list, stop, answer), `link` (openUri, collect), `log` (filesTouched).
 `Reply` has one constructor for each group and `notBuilt`, which the user sees. Copying is `Cmd.clipboardWrite` with
 the activation of the event. All three hosts decline `Cmd.openURI` (`X11/Host.lean:195`, `Mac/Loop.lean:174`,
 `Win/Loop.lean:285`), so links go through `Fx.link`.

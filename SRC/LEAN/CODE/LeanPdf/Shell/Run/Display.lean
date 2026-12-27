@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Run
+import LeanPdf.Shell.Run.Date
 import LeanPdf.Shell.Run.FileMode
 import LeanPdf.Shell.Run.Opener
 import Std.Internal.UV.System
@@ -38,6 +39,7 @@ fields of `Run.Backend` for the lean-gtk viewer on Linux. The C under it is lean
   in Xlib: a server that wants one then refuses the connection and says so.
 * **Files and links** (task 30.14b). `writable` and `copyMode` are `Run/FileMode.lean`, `openUri` is
   `Run/Opener.lean`: what the Tk viewer has from Tcl and its shim.
+* **The date** (`Op.currentDate`, task 30.47) is `Run/Date.lean`.
 -/
 
 namespace LeanPdf.Shell.Run.Display
@@ -372,7 +374,7 @@ def backend (base : Backend := .default) : IO Backend := do
   return { base with
     startupAuthority := authority
     openUri := Opener.openWith Opener.systemOpener
-    writable := FileMode.writable, copyMode := FileMode.copyMode
+    writable := FileMode.writable, copyMode := FileMode.copyMode, currentDate := Date.current
     displayConnect := s.connect, displayRead := s.read, displayWrite := s.write
     displayWait := s.wait, ring := s.ring, displayClose := s.close, displayReserve := s.reserve
     displayFill := s.fill, displayAttach := s.attach }

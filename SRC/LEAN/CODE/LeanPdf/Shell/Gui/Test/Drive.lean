@@ -434,6 +434,10 @@ def monitor (d : Drive) : IO (Nat × List FileEntry) := do
   let live := (← d.ctx.state.get).live
   return (live.mon.refusals, live.log)
 
+/-- How many events of a recorded run have this label (`Effect.Event.label`) or one that begins with it. -/
+def events (d : Drive) (label : String) : IO Nat :=
+  return (← d.ctx.state.get).trace.foldl (fun n l => if l.startsWith label then n + 1 else n) 0
+
 /-- **While `act` runs the real monitor refuses every operation of the window**, as if this program had the other toolkit;
 `n` of them come. -/
 def refusing (d : Drive) (n : Nat) (act : Test Unit) : Test Unit := do
@@ -480,12 +484,12 @@ private def launch (opts : Options) (first : Files.First) (ctx : Run.Ctx)
 
 /-- **The viewer on a file, with the real worker**: `Gui.start` reads the file through the grant of the
 command line and starts the worker, exactly as `viewer-gtk` does. `none`: it ended before it had a window,
-with this code. -/
-def live (file : System.FilePath) (opts : Options → Options := id) (backend : Run.Backend := .default) :
+with this code. `record`: every operation goes into the trace (`Drive.events`). -/
+def live (file : System.FilePath) (opts : Options → Options := id) (backend : Run.Backend := .default) (record : Bool := false) :
     Test (Except UInt32 Drive) := do
   let args := [file.toString]
   let rung ← IO.mkRef false
-  let ctx ← Run.Ctx.new { backend with ring := do backend.ring; rung.set true } { args, toolkit := .leanGtk }
+  let ctx ← Run.Ctx.new { backend with ring := do backend.ring; rung.set true } { args, toolkit := .leanGtk } record
   match ← ctx.run (start args {}) with
   | .error code => return .error code
   | .ok r =>
@@ -499,8 +503,8 @@ def live (file : System.FilePath) (opts : Options → Options := id) (backend : 
 
 /-- **Runs a case on a file with the real worker**, from the open document to the end. -/
 def onFile (file : System.FilePath) (act : Drive → Test Unit) (opts : Options → Options := id)
-    (backend : Run.Backend := .default) : Test Unit := do
-  match ← live file opts backend with
+    (backend : Run.Backend := .default) (record : Bool := false) : Test Unit := do
+  match ← live file opts backend record with
   | .error code => fault s!"{file} was not opened, exit code {code}"
   | .ok d =>
     try
