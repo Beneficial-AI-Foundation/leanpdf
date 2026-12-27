@@ -263,7 +263,7 @@ fixed in the interpreter (`Shell/Run.lean`, `Shell/Fonts/Search.lean`), which th
 built the window's side: the faces of that read stand behind the toolkit's own (`Gui/Chrome/Fonts.lean`). The other
 side was tried in a copy: a request `FontReq.scripts` and a fixed list of files, one for each group of scripts. With
 it Hebrew, Arabic, Chinese, Japanese, Korean and Devanagari were all drawn, the statements and proofs compiled
-unchanged, and the window appeared 6 to 8 ms later (median 40 to 42 ms instead of 33). lean-gtk refuses collections (`.ttc`), CFF fonts
+unchanged, and the window appeared 5 to 8 ms later (two series of 20 starts, medians 41.7 instead of 34.6 ms and 22.7 instead of 17.7). lean-gtk refuses collections (`.ttc`), CFF fonts
 and some plain files (`NanumGothic.ttf`, for its table of names).
 
 ### 1.14 Gaps: no row and no requirement
