@@ -50,6 +50,7 @@ def called (path : String) : String :=
 def Purpose.text : Purpose → String
   | .openDocument => "choosing a file"
   | .dropped .. => "opening a dropped file"
+  | .handed .. => "opening a file"
   | .save => "saving"
   | .saveAs => "saving as another file"
   | .importXfdf => "importing marks"
@@ -58,7 +59,7 @@ def Purpose.text : Purpose → String
 
 /-- The first words when the job ends because the user wants it to, as in the Tk viewer. -/
 def Purpose.verb : Purpose → String
-  | .openDocument | .dropped .. => "open"
+  | .openDocument | .dropped .. | .handed .. => "open"
   | .save | .saveAs => "save"
   | .importXfdf => "import"
   | .exportXfdf => "export"
@@ -101,7 +102,7 @@ def Part.wait (f : Part) (j : Job) (stage : Stage) (busy : Option String := none
 
 /-- Forgets the document and the one that is being opened. -/
 def leave (f : Part) : Step Part :=
-  { part := { serial := f.serial, own := f.own, turns := f.turns, ticking := f.ticking }
+  { part := { serial := f.serial, own := f.own, turns := f.turns, ticking := f.ticking, handed := f.handed }
     send := [.work (.drop (.facts f.serial)), .notice .closed] }
 
 /-- Hands a document to the worker and asks for its facts. The open document goes first: from now on the
@@ -124,7 +125,7 @@ def chooserOf (s : State) (p : Purpose) : Chooser :=
 where
   /-- The chooser without the rules for names. -/
   of (path : String) : Chooser := match p with
-  | .openDocument | .dropped .. => { save := false, title := "Open PDF", ext := "pdf" }
+  | .openDocument | .dropped .. | .handed .. => { save := false, title := "Open PDF", ext := "pdf" }
   | .save | .saveAs => { save := true, title := "Save As", ext := "pdf", name := Viewer.baseName (Save.defaultTarget path) }
   | .importXfdf => { save := false, title := "Import annotations", ext := "xfdf" }
   | .exportXfdf => { save := true, title := "Export annotations", ext := "xfdf", name := Viewer.baseName (Xfdf.exportTarget path) }
@@ -197,6 +198,8 @@ def go (s : State) (f : Part) (discard : Bool) : Then → Step Part
   | .openDocument => choose s f { purpose := .openDocument, stage := .choosing, discard }
   -- The drop itself gave the grant (`drop`).
   | .dropped path ignored => readFile f { purpose := .dropped path ignored, stage := .reading, discard } ⟨path, .drop⟩
+  -- macOS gave the grant with the name.
+  | .handed path ignored => readFile f { purpose := .handed path ignored, stage := .reading, discard } ⟨path, .handed⟩
 
 /-- **What lets the document go**: asks first if marks are not saved. Another dialog that is open goes. -/
 def goOn (s : State) (next : Then) : Step Part :=
@@ -455,7 +458,7 @@ def drop (f : Part) (paths : List String) (granted : Bool := false) (windows : B
     | first :: rest =>
       let paths := first :: rest
       let ask := (first :: candidates paths).eraseDups
-      { part := f.wait { purpose := .openDocument, stage := .looking paths } (.looking paths)
+      { part := f.wait { purpose := .openDocument, stage := .looking paths false } (.looking paths false)
         cmds := (if granted then [] else ask).map (fun p => .app (.chooser (.answer (.dropped p)))) ++
           [.app (.file (.probe (ask ++ f.grant.toList.map (·.path))))] }
 

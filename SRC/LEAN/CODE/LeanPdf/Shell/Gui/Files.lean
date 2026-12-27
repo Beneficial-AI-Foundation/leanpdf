@@ -127,12 +127,13 @@ def fileDone (s : State) (r : FileReply) : Step Part :=
       if s.edit.marks.dirty && !j.discard then fail f "the marks are not saved, so the document stays open"
       else
         let status := match p with
-          | .dropped path ignored =>
+          | .dropped path ignored | .handed path ignored =>
             if ignored == 0 then none else some (Drop.openedText (Viewer.baseName (Drop.noEndSeparator path)) ignored)
           | _ => none
         start f { grant := g, bytes, after := { status } }
-  | .probed found => withJob f (fun | .probing | .looking _ => true | _ => false) fun j => match j.stage with
-    | .looking paths => dropped f paths found
+  | .probed found => withJob f (fun | .probing | .looking .. => true | _ => false) fun j => match j.stage with
+    | .looking paths false => dropped f paths found
+    | .looking paths true => pickHanded f paths found
     | _ => probed s f j found
   | .prepared r => withJob f (· == .preparing) fun j => match r with
     | .ok (date, seed) => prepared s f j date seed
@@ -159,7 +160,7 @@ def chooserDone (s : State) (r : ChooserReply) : Step Part :=
     | some c => if c.number != number then .same f else .same { f with chooser := some (c.listed folder r) }
   | .granted a g => withJob f (· == .granting a) fun j => granted s j a g
   -- As if the user had not answered: the job ends, and with it the chooser that the monitor may still know.
-  | .refused a => withJob f (fun | .granting b => a == b | .looking _ => (a matches .dropped _) | _ => false) fun j =>
+  | .refused a => withJob f (fun | .granting b => a == b | .looking .. => (a matches .dropped _) | _ => false) fun j =>
     let r := fail f s!"cannot {j.purpose.verb}: it was not allowed; nothing was opened or written"
     { r with cmds := r.cmds ++ [.app (.chooser .stop)] }
   | .stopped => .same f
@@ -193,6 +194,7 @@ def step (m : Msg) (s : State) : Step Part :=
   | .noPanel => noPanel f
   | .panelLate n => panelOld f n
   | .openedOutside path => openedOutside f path
+  | .handedOver n => handedOver s n
   | .tick => tick f
 
 /-- A message of the area. -/

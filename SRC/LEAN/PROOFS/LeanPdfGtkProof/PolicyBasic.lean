@@ -16,7 +16,7 @@ open LeanPdf.Shell.Gui
 
 /-- A message that names no permission for a file. -/
 def quiet : Gui.Msg → Bool
-  | .files (.goOn (.dropped ..)) | .files (.dropped _) | .files (.done _) | .files (.chooserDone _) | .files (.panel ..)
+  | .files (.goOn (.dropped ..)) | .files (.goOn (.handed ..)) | .files (.openedOutside _) | .files (.dropped _) | .files (.done _) | .files (.chooserDone _) | .files (.panel ..)
   | .reply _ => false
   | _ => true
 

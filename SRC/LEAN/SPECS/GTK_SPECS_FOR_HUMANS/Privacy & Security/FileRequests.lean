@@ -14,9 +14,11 @@ namespace LeanPdfSpec
 
 open LeanPdf.Shell.Effect LeanPdf.Shell.Gui
 
-/-- The permission for the dropped file that is opened when the document before it is dealt with. -/
+/-- The permission for the file, dropped or handed to the viewer by macOS, that is opened when the document before it is dealt
+with. -/
 def permissionOfNext : Files.Then → List Grant
   | .dropped path _ => [⟨path, .drop⟩]
+  | .handed path _ => [⟨path, .handed⟩]
   | _ => []
 
 /-- The permissions in the document that the program starts with. -/
@@ -25,13 +27,14 @@ def permissionsOfFirst : Files.First → List Grant
   | _ => []
 
 /-- The permissions for files that a message carries: the file that was read, the permission for an answer of the user, the
-file that a panel of the system names, and, where the system names the dropped files (`systemFiles`), these. The rest are
-the same as messages from one part of the program to another. -/
+file that a panel of the system names, a file that macOS hands to the viewer because the user opened it with the app, and,
+where the system names the dropped files (`systemFiles`), these. The rest are the same as messages from one part of the program to another. -/
 def permissionsIn (systemFiles : Bool) : Msg → List Grant
   | .reply (.file (.read g _)) | .files (.done (.read g _)) => [g]
   | .reply (.chooser (.granted _ g)) | .files (.chooserDone (.granted _ g)) => [g]
   | .files (.panel _ (.chosen path save)) => [Files.systemGrant path save]
   | .files (.dropped paths) => if systemFiles then paths.map (⟨·, .drop⟩) else []
+  | .files (.openedOutside path) => [⟨path, .handed⟩]
   | .files (.goOn next) => permissionOfNext next
   | _ => []
 
@@ -128,8 +131,8 @@ this answer is given; and a file that the program may ask to read comes back wit
 Trusted: that the answers are honest. In the viewer they come from four places. The permission for the command line is the
 one that the monitor has just given, as the interpreter makes both of the same path. A file that was read and an answer of the
 user come back with the permission that the command had or the monitor gave; they pass through a task or a reference in the
-memory of the process, and the interpreter gives back what was put there. The path from a panel of the system, or of a
-dropped file on macOS and Windows, is the one that the monitor read in the same reply of the system. A button, a key or a menu
+memory of the process, and the interpreter gives back what was put there. The path from a panel of the system, of a
+dropped file on macOS and Windows, or of a file that macOS hands to the viewer because the user opened it with the app, is the one that the monitor read in the same reply of the system. A button, a key or a menu
 of the viewer sends no message with a permission in it. Trusted too: that the monitor takes the answer about a dropped
 file, which it does for a whole path while the display is connected, and lean-gtk gives no other paths; and that
 lean-gtk's loop hands over the commands of the program, in their order, and no others.

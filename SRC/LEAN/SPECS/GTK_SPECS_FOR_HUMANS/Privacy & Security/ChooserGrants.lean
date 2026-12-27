@@ -7,7 +7,8 @@ Primary spec (task 30.19; Decision D30 (4) in progress.md, `SRC/DOC/gtk-shell-de
 Guide's Appendix C.3.1). The chooser and the questions of this viewer are drawn in its own window, so the viewer
 itself tells the capability monitor what the user has answered (`Op.windowAnswer`), and the monitor believes it. This
 spec says when the viewer does so. On macOS and Windows the system's panels usually stand in for the chooser, and there
-the monitor reads the user's choice, and the files that are dropped, out of the system's reply (`WindowCall.mints`). It exists
+the monitor reads the user's choice, and the files that are dropped or, on macOS, opened with the app, out of the system's
+reply (`WindowCall.mints`). It exists
 only with the build option `gtk`.
 -/
 
@@ -83,12 +84,13 @@ def SystemStatesNothing : Prop :=
   ∀ f, Host.macServices.opened = some f → ∀ file, StatesNothing (f file)
 
 /-- The system's reply `r` to the window call `c` names the file of the permission `g`: the file of a panel to open or to
-save, or a file that was dropped on the window. The first two are calls of macOS, the last two of Windows, where there may be
+save, or a file that was dropped on the window, or, on macOS, one that was opened with the viewer in the Finder or the Dock
+(`handed`: only to be read). The first two are calls of macOS, the last two of Windows, where there may be
 no answer yet, or no such drop. -/
 def NamedBySystem : (c : WindowCall) → c.Result → Grant → Prop
   | .macTransfer op .., r, g => op = 6 ∧ NativeChoice.path r = some g.path ∧
       g.source = if NativeChoice.save r then .saveDialog else .openDialog
-  | .macFiles .., r, g => g.path ∈ NativeDrop.paths r ∧ g.source = .drop
+  | .macFiles .., r, g => (g.path ∈ NativeDrop.paths r ∧ g.source = .drop) ∨ (g.path ∈ NativeDrop.opened r ∧ g.source = .handed)
   | .winChosen, r, g => ∃ choice : NativeChoice, r = some choice ∧ choice.path = some g.path ∧
       g.source = if choice.save then .saveDialog else .openDialog
   | .winFiles _, r, g => ∃ drop : NativeDrop, r = some drop ∧ g.path ∈ drop.paths ∧ g.source = .drop
@@ -121,13 +123,15 @@ macOS neither does the system's menu bar, or a file opened with the viewer in th
 exactly this one.
 (6) In every run on the three systems there are only two other ways to a permission for a file. One is the name on the
 command line, to read this file. The other is a reply of the system's window code that names the file: the one of its
-panel to open or to save, or one that was dropped on the window. The monitor takes the name from this reply and not from
+panel to open or to save, or one that was dropped on the window, or, on macOS alone and only to read it, one that macOS hands
+to the viewer because the user opened it with the app. The monitor takes the name from this reply and not from
 the viewer.
 Trusted: that lean-gtk sends the message of a button or row only when the user clicks it, or presses Return or Space while
 the keyboard is on it, or on macOS and Windows when an assistive program such as VoiceOver or Narrator presses it; that it
 tells of a key only when it is pressed; that what the program describes is what is on the screen; that its loop hands over
 only the commands of the program (nothing here proves it); that the system and the window code name in (6) only the file that
-was confirmed in the panel, and only files that were dropped on the window; that the interpreter on Linux has no such
+was confirmed in the panel, only files that were dropped on the window, and as opened with the app only files that macOS
+handed to the viewer; that macOS does this only when the user, or a program of the user, asks for it; that the interpreter on Linux has no such
 replies; that the viewer for each system starts with the setup for it.
 NOT covered: whether it was the user who dropped a file. On Linux the display server says so and on Windows a message to
 the window, and another program on the same desktop can send either. Then this file can be opened, as if the user had dropped

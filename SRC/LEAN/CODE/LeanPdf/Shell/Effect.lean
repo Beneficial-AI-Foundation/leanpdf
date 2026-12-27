@@ -21,8 +21,8 @@ applies exactly the same check. The policy theorems therefore hold **for every `
 program**, whatever its event order or nesting:
 
 * `fs_ops_user_justified`: every file read names a grant minted earlier in the trace by an
-  open or save dialog, a file dropped on the window, an overwrite confirmation or the command
-  line (in the lean-gtk viewer also by its own report of what the user chose, below); every write
+  open or save dialog, a file dropped on the window, a file that macOS hands to the viewer because
+  the user opened it with the app, an overwrite confirmation or the command line (in the lean-gtk viewer also by its own report of what the user chose, below); every write
   names a
   writable grant (save dialog, confirmation, inspector command-line output, or a file directly
   inside an output directory); every metadata query names a granted path, its folder, or a
@@ -120,6 +120,9 @@ inductive Source where
   /-- A file dropped on the window (`Op.takeDrop`; readable only, so writing into it needs a
   confirmation, as for a file from the open dialog). -/
   | drop
+  /-- A file that macOS hands to the lean-gtk viewer because the user opened it with the app: a double click in the
+  Finder, Open With, the Dock icon, `open -a` (`NativeDrop.opened`; readable only, as a dropped one). -/
+  | handed
   deriving DecidableEq, Repr
 
 /-- A **grant**: permission to touch `path`. Any value can be built, but the monitor only
@@ -135,7 +138,7 @@ structure Grant where
 def Grant.writable (g : Grant) : Bool :=
   match g.source with
   | .saveDialog | .confirmed | .cliOutput => true
-  | .openDialog | .cli | .drop => false
+  | .openDialog | .cli | .drop | .handed => false
 
 /-- The folder of `path` (`.` when it has none); `Viewer.dirOf`. -/
 def parentOf (path : String) : String :=
@@ -429,13 +432,15 @@ structure NativeChoice where
   /-- Whether the panel was one for saving. -/
   save : Bool
 
-/-- The files of a native drop: the raw reply for lean-gtk, and the paths that the interpreter read out
-of it. -/
+/-- The files of a native drop, or files that macOS hands to the viewer: the raw reply for lean-gtk, and the paths that
+the interpreter read out of it. -/
 structure NativeDrop where
   /-- The reply as the shim gave it. -/
   reply : ByteArray
   /-- The dropped files. -/
   paths : List String
+  /-- macOS only: the files that the user opened with the app (`Source.handed`). -/
+  opened : List String := []
 
 /-- `name` in the folder `dir`, as lean-gtk's `FileChooser.child`. -/
 def childPath (dir name : String) : String :=
@@ -504,7 +509,7 @@ def WindowAnswer.label : WindowAnswer → String
   | .link a => s!"link {a}"
 
 /-- The calls of lean-gtk's macOS and Windows window shims, one constructor per function. The
-answers of four can carry a file that the user chose or dropped, and give a grant
+answers of four can carry a file that the user chose, dropped or opened with the app, and give a grant
 (`WindowCall.mints`): `macTransfer`, `macFiles`, `winChosen` and `winFiles`. -/
 inductive WindowCall where
   /-- macOS: monotonic time. -/
@@ -538,8 +543,8 @@ inductive WindowCall where
   /-- macOS: the clipboard and the file panels. `op`: 1 read the clipboard, 2 write it, 3 open panel,
   4 save panel, 5 folder panel, 6 poll a panel, 7 revoke. Only a poll returns a chosen file. -/
   | macTransfer (op : UInt32) (serial expiry : UInt64) (data : ByteArray) (cap : UInt32)
-  /-- macOS: the files that a record of the window told with this number. The answer has the paths of files
-  that were dropped on the window, and none for any other files. -/
+  /-- macOS: the files that a record of the window told with this number: dropped on the window, or opened with the app
+  in the Finder or the Dock. The answer keeps the two apart. -/
   | macFiles (serial cap : UInt32)
   /-- macOS: whether the place over which files are dragged takes them. -/
   | macDragAnswer (takes : Bool)
@@ -611,11 +616,11 @@ def WindowCall.Result : WindowCall → Type
 def NativeChoice.mints (c : NativeChoice) : List Grant :=
   c.path.toList.map (⟨·, if c.save then .saveDialog else .openDialog⟩)
 
-/-- The grants of a native panel (on macOS code 6, the poll of a panel) or a native file drop: what
+/-- The grants of a native panel (on macOS code 6, the poll of a panel), a native file drop or files opened with the app: what
 the interpreter returned. -/
 def WindowCall.mints : (c : WindowCall) → c.Result → List Grant
   | .macTransfer op .. => fun r => if op = 6 then NativeChoice.mints r else []
-  | .macFiles .. => fun r => (r : NativeDrop).paths.map (⟨·, .drop⟩)
+  | .macFiles .. => fun r => (r : NativeDrop).paths.map (⟨·, .drop⟩) ++ (r : NativeDrop).opened.map (⟨·, .handed⟩)
   | .winChosen => fun r => match r with
     | some c => c.mints
     | none => []
@@ -1728,7 +1733,8 @@ inductive UserMint : Event → Grant → Prop
   an inspector output variable). -/
   | cli (p : String) (out : Bool) :
       UserMint (.issue (.cliGrant p out)) ⟨p, if out then .cliOutput else .cli⟩
-  /-- A native panel or a native file drop of the lean-gtk viewer (macOS, Windows) returned it. -/
+  /-- A native panel or a native file drop of the lean-gtk viewer (macOS, Windows) returned it, or macOS handed it to the
+  viewer because the user opened it with the app. -/
   | native (c : WindowCall) (r : c.Result) (g : Grant) :
       g ∈ c.mints r → UserMint (.ret (.window c) r) g
   /-- The lean-gtk viewer stated that the user chose it in a dialog that the viewer itself drew, or
@@ -1951,8 +1957,8 @@ theorem fs_ops_covered {α : Type} (o : Op α)
 
 /-- **File operations happen only at the user's request.** In every reachable trace of every
 program, for an event `e` with the events `pre` before it:
-* a read's grant was minted in `pre` by an open or save dialog, a file dropped on the window,
-  a confirmation or the command line (`UserMint`);
+* a read's grant was minted in `pre` by an open or save dialog, a file dropped on the window, a file that
+  macOS hands to the viewer because the user opened it with the app, a confirmation or the command line (`UserMint`);
 * a write's grant was minted in `pre` and is writable (save dialog, confirmation, inspector
   output), or names a file directly inside an inspector output folder minted in `pre`;
 * a metadata query names a path made queryable in `pre` (a minted grant's path or folder, or

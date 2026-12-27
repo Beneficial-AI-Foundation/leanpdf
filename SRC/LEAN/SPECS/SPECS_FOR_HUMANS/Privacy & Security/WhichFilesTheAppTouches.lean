@@ -17,7 +17,8 @@ open LeanPdf.Shell.Effect
 In the model of the Lean programs (the Tcl/Tk viewer for Linux and Windows, the additional viewer built
 on the lean-gtk window toolkit, the rendering worker and the inspector), a
 file is read only with a permission given earlier, by an open or save dialog, a file dropped on
-the window, a confirmation or the command line (next entry), and written only with an earlier
+the window, a file that macOS hands to the viewer because the user opened it with the app, a confirmation
+or the command line (next entry), and written only with an earlier
 writable permission (from a save dialog, a confirmation or an inspector output setting) or
 directly inside an inspector output folder; questions about a path (does it exist, its size, its full name and so on) name only a
 permitted path, a name an earlier allowed question returned, or the folder of one of those; an
@@ -29,7 +30,9 @@ Permissions are the model's record of where they came from, not proof that a per
 folder paths are compared as text. In the lean-gtk viewer a permission can rest on that viewer's own
 report that the user chose a file, or agreed to overwrite one, in a dialog the viewer drew itself. This
 entry does not show that such a report is true, and for a file dropped on its window on Linux nothing
-proves it. The other programs cannot make such reports; their permissions come from the interpreter's
+proves it. For a file that macOS hands to that viewer (a double click in the Finder, Open With, the Dock
+icon, `open -a`) it is trusted that macOS does so only when the user, or a program of the user, asks for
+it. The other programs cannot make such reports; their permissions come from the interpreter's
 dialogs and drops and from the command line. The interpreter that turns these operations into real file
 access is trusted, and the macOS app's own file access (Swift code) is not covered.
 (primary-spec)

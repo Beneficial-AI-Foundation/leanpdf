@@ -71,9 +71,48 @@ def tells (cs : List Cmd) : Bool := cs.any fun | .app (.chooser (.answer (.dropp
 
 -- The grant of a drop comes with its names on a Mac, and from the program elsewhere.
 #guard tells (cmdsOf clean (.files (.dropped ["/tmp/b.pdf"]))) && !tells (cmdsOf (mac clean) (.files (.dropped ["/tmp/b.pdf"])))
--- A file from the Finder: the user is told, and nothing is read.
-def finder : World := (mac clean).play [.files (.openedOutside "/tmp/b.pdf")]
-#guard finder.says == "not built yet: opening “b.pdf” from the Finder or the Dock (task 30.34)" && finder.disk.log == clean.disk.log
+/-- Files are opened with the viewer in the Finder: one message for each, then the timer of the last one. The timers of the
+others come too, and count for nothing. -/
+def outside (w : World) (ps : List String) : World :=
+  w.play (ps.map (fun p => .files (.openedOutside p)) ++ (List.range ps.length).map fun n => .files (.handedOver (n + 1)))
+
+/-- The open file, by its name and the way of its grant. -/
+def shown (w : World) : Option Effect.Grant := w.s.files.grant
+
+-- Nothing happens before all have come. Then the file is read through the grant that macOS gave with its name, and the program
+-- itself tells the monitor nothing.
+#guard ((mac clean).play [.files (.openedOutside "/tmp/b.pdf")]).s.files.handed == ["/tmp/b.pdf"] &&
+  ((mac clean).play [.files (.openedOutside "/tmp/b.pdf")]).disk.log == clean.disk.log
+#guard shown (outside (mac clean) ["/tmp/b.pdf"]) == some ⟨"/tmp/b.pdf", .handed⟩ && (outside (mac clean) ["/tmp/b.pdf"]).s.files.handed.isEmpty
+#guard !tells (cmdsOf ((mac clean).play [.files (.openedOutside "/tmp/b.pdf")]) (.files (.handedOver 1)))
+-- Of several one opens: the first PDF by its name; without one the first that is no folder.
+def three : World := outside (mac clean) ["/tmp/notes.txt", "/tmp/b.pdf", "/tmp/papers"]
+#guard shown three == some ⟨"/tmp/b.pdf", .handed⟩ && three.says == "opened b.pdf; 2 other files ignored"
+#guard shown (outside (mac clean) ["/tmp/papers", "/tmp/notes.txt"]) == some ⟨"/tmp/notes.txt", .handed⟩
+-- What does not open closes nothing.
+#guard (outside (mac clean) ["/tmp/papers"]).says == "cannot open papers: it is a folder" &&
+  (outside (mac clean) ["/tmp/a.pdf"]).says == "a.pdf is already open" &&
+  shown (outside (mac clean) ["/tmp/papers"]) == shown clean
+#guard ((outside (mac clean) ["/tmp/gone.pdf"]).says).startsWith "/tmp/gone.pdf could not be read" &&
+  shown (outside (mac clean) ["/tmp/gone.pdf"]) == shown clean
+-- Marks that are not saved are asked about, and each answer does what it does for a dropped file.
+def early : World := outside (mac marked) ["/tmp/b.pdf"]
+#guard early.asks.startsWith "Unsaved marks" && shown early == shown marked
+#guard shown (early.play [answer .cancel]) == shown marked && (early.play [answer .cancel]).marks.length == 1
+#guard shown (early.play [answer .no]) == some ⟨"/tmp/b.pdf", .handed⟩ && (early.play [answer .no]).writes.isEmpty
+#guard shown (early.play [answer .yes]) == some ⟨"/tmp/b.pdf", .handed⟩ && (early.play [answer .yes]).writes == ["write /tmp/a.pdf"]
+-- A question, a panel or a save goes first; the file is forgotten and the user is told.
+def wait : String := "cannot open “b.pdf” while a dialog is open"
+#guard (outside early ["/tmp/b.pdf"]).says == wait && (outside early ["/tmp/b.pdf"]).s.files.modal &&
+  (outside early ["/tmp/b.pdf"]).s.files.handed.isEmpty
+#guard (outside opening ["/tmp/b.pdf"]).says == wait && panel (outside opening ["/tmp/b.pdf"]) == panel opening
+#guard (outside { mac clean with s := { (mac clean).s with files := { (mac clean).s.files with busy := some "saving to a.pdf" } } }
+  ["/tmp/b.pdf"]).s.chrome.status == busyText "saving to a.pdf"
+-- The chooser for a document gives way, as at the start without a file; the one for a name to save does not.
+def choosing : World := (mac clean).play [cmd .openFile]
+#guard choosing.s.files.chooser.isSome && shown (outside choosing ["/tmp/b.pdf"]) == some ⟨"/tmp/b.pdf", .handed⟩ &&
+  (outside choosing ["/tmp/b.pdf"]).s.files.chooser.isNone
+#guard (outside ((mac marked).play [cmd .saveAs]) ["/tmp/b.pdf"]).says == wait
 
 /-! ## Menus -/
 

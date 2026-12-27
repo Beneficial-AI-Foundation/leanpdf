@@ -83,13 +83,15 @@ theorem f_imported (s f n b) : Ok (imported s f n b) := by unfold imported; step
 theorem f_attachment (s r) : Ok (attachment s r) := by unfold attachment; step_ok
 /-- `dropped`: what follows states no answer. -/
 theorem f_dropped (f p t) : Ok (dropped f p t) := by unfold dropped; step_ok
+/-- `pickHanded`: what follows states no answer. -/
+theorem f_pickHanded (f p t) : Ok (pickHanded f p t) := by unfold pickHanded; step_ok
 /-- `granted`: what follows states no answer. -/
 theorem f_granted (s j a g) : Ok (granted s j a g) := by
   unfold granted; step_ok [f_readFile, f_probe, f_proceed, f_cannot]
 /-- `fileDone`: what follows states no answer. -/
 theorem f_fileDone (s r) : Ok (fileDone s r) := by
   unfold fileDone
-  step_ok [f_withJob, f_imported, f_fail, f_start, f_dropped, f_probed, f_prepared, f_cannot, f_checked, f_compared, f_wrote]
+  step_ok [f_withJob, f_imported, f_fail, f_start, f_dropped, f_pickHanded, f_probed, f_prepared, f_cannot, f_checked, f_compared, f_wrote]
 /-- `chooserDone`: what follows states no answer. -/
 theorem f_chooserDone (s r) : Ok (chooserDone s r) := by unfold chooserDone; step_ok [f_withJob, f_granted, f_fail]
 /-- `tick`: what follows states no answer. -/
@@ -102,7 +104,9 @@ theorem f_panelOld (f n) : Ok (panelOld f n) := by unfold panelOld; step_ok
 /-- `noPanel`: what follows states no answer. -/
 theorem f_noPanel (f) : Ok (noPanel f) := by unfold noPanel; step_ok
 /-- `openedOutside`: what follows states no answer. -/
-theorem f_openedOutside (f p) : Ok (openedOutside f p) := by unfold openedOutside Step.notBuilt; step_ok
+theorem f_openedOutside (f p) : Ok (openedOutside f p) := by unfold openedOutside; step_ok
+/-- `handedOver`: what follows states no answer. -/
+theorem f_handedOver (s n) : Ok (handedOver s n) := by unfold handedOver; step_ok [f_closing]
 /-- Every message to the files but an answer to a question, what is done in the chooser, and a drop. -/
 theorem f_update (m) {s} (hs : Asking s) (h : quiet (.files m) = true) : Ok (Files.update m s) := by
   unfold Files.update
@@ -111,7 +115,7 @@ theorem f_update (m) {s} (hs : Asking s) (h : quiet (.files m) = true) : Ok (Fil
   cases m with
   | answered | chooser | dropped => cases h
   | _ => step_ok [f_goOn hs, f_save, f_choose hs, f_attachment, f_fileDone, f_chooserDone, f_tick, f_panelDone,
-      f_panelOld, f_noPanel, f_openedOutside]
+      f_panelOld, f_noPanel, f_openedOutside, f_handedOver]
 /-- `Files.notice`: what follows states no answer. -/
 theorem f_notice (n s) : Ok (Files.notice n s) := by unfold Files.notice; step_ok
 /-- `Files.opened`: what follows states no answer. -/
