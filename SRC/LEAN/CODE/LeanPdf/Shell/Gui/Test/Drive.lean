@@ -302,9 +302,14 @@ def keyEvent (d : Drive) (k : LeanGtk.LogicalKey) (isDown : Bool) (mods : LeanGt
     | _ => 1
   d.native (.key { physical, logical := k, down := isDown, modifiers := mods, «repeat» })
 
-/-- **A key**, pressed and released. -/
+/-- **A key**, pressed and released, with the modifier keys pressed before and released after it: the viewer
+remembers from these whether Control is held. -/
 def key (d : Drive) (k : LeanGtk.LogicalKey) (mods : LeanGtk.Modifiers := {}) : Test Unit := do
+  let held : List LeanGtk.LogicalKey := (if mods.control then [.control] else []) ++
+    (if mods.shift then [.shift] else []) ++ (if mods.alt then [.alt] else [])
+  for m in held do d.keyEvent m true
   d.keyEvent k true mods; d.keyEvent k false mods
+  for m in held do d.keyEvent m false mods
 
 /-- A key of the command table with Control. -/
 def ctrl (d : Drive) (c : Char) : Test Unit := d.key (.character c) { control := true }

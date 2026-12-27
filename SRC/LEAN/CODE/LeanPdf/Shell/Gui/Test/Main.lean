@@ -18,7 +18,7 @@ Phase 30, Decision D30. **Test-only, never shipped.**
     lake -R -Kgtk=true build viewer-gtk-test worker
     viewer-gtk-test [--list] [--jobs=N] [--part=I/N] [--out=DIR] [--corpus=DIR]
         [--pictures] [CASE...]
-    viewer-gtk-test --drive=LOG [--session=TITLE] FILE.pdf      # on a display: `Test/Corpus.lean`
+    viewer-gtk-test --drive=LOG [--session=TITLE|WORD] FILE.pdf      # on a display: `Test/Corpus.lean`
 
 Runs the cases of `cases` that are named, or all; a name that ends with `.` or `*` means all that begin so.
 Each case writes its files, and a picture of the window when it fails (with `--pictures` at the end of every
@@ -128,7 +128,7 @@ def main (args : List String) : IO UInt32 := do
   if let some log := option args "drive" then
     match linked, names with
     | .ok fonts, [file] => return ← Corpus.run fonts file log (option args "session")
-    | _, _ => IO.eprintln "usage: viewer-gtk-test --drive=LOG [--session=TITLE] FILE.pdf"; return 2
+    | _, _ => IO.eprintln "usage: viewer-gtk-test --drive=LOG [--session=TITLE|WORD] FILE.pdf"; return 2
   for n in names do
     unless cases.any (·.named n) do
       IO.eprintln s!"viewer-gtk-test: no case {n} (--list shows them)"; return 2

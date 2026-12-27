@@ -162,7 +162,9 @@ def handle (m : Msg) (s : State) : Turn :=
   | .window .closeRequested => { state := s, send := [.command .quit] }
   | .window _ => { state := s }
   | .command c act =>
-    { state := s, send := (held m s).getD (if c.enabled s.context then [route act c] else []) }
+    -- Before the document goes, what is being typed becomes a mark: whoever asks about unsaved marks counts it.
+    let first : List Msg := if [.openFile, .close, .quit].contains c then [.edit .storeOpen] else []
+    { state := s, send := (held m s).getD (if c.enabled s.context then first ++ [route act c] else []) }
   | .pressed place => { state := s, send := (Toolbar.onClick s.opened place.path).map dismiss }
   | .opening t => { state := s, send := (Toolbar.onOpen s.opened t).map dismiss }
   | .escape =>

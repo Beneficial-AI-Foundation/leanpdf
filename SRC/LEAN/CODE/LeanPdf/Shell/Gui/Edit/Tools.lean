@@ -85,8 +85,14 @@ def slideTo (e : Part) (row : Nat) (x : Int) : Step Part :=
       let e := { e with ui := { e.ui with ftSize := v }, box := e.box.map ({ · with size := v }) }
       telling (restyle e (·.setSize · v) true) s!"font size {v}"
 
-/-- A press in that pop-over, or a drag that began there. -/
+/-- A press in that pop-over, or a drag that began there. The press took the keyboard from an open text box: it
+gets it back, so that typing goes on. -/
 def editorPop (e : Part) (x y : Int) (drag : Bool) : Step Part :=
+  let r := popped e x y drag
+  if !drag && e.box.isSome then { r with cmds := r.cmds ++ [.focus boxFieldId] } else r
+where
+  /-- What the press or the drag changes. -/
+  popped (e : Part) (x y : Int) (drag : Bool) : Step Part :=
   if drag then (match e.drag with | some (.slider row) => slideTo e row x | _ => .same e)
   else
     let e := { e with drag := some .done }
