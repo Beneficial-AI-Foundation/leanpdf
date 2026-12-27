@@ -37,7 +37,7 @@ case "${1-}" in
     *) exit 2 ;;
 esac
 
-curl -fsSL "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o /tmp/elan-init.sh
+curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o /tmp/elan-init.sh
 sh /tmp/elan-init.sh -y --default-toolchain none
 export PATH="$HOME/.elan/bin:$PATH"
 

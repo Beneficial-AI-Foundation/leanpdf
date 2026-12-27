@@ -106,7 +106,7 @@ mkdir -p "$dl" "$src"
 fetch() {  # fetch OWNER/REPO REV SHA256 NAME
   local url="https://codeload.github.com/$1/tar.gz/$2" out="$dl/$4.tar.gz" got
   echo "lean4lean-check: fetching $1 @ ${2:0:12}"
-  curl -sSfL --max-time 300 --max-filesize 104857600 -o "$out" "$url"
+  curl -sSfL --retry 5 --retry-all-errors --max-time 300 --max-filesize 104857600 -o "$out" "$url"
   got="$(sha256 "$out")"
   if [ "$got" != "$3" ]; then
     echo "lean4lean-check: SHA-256 mismatch for $1 @ $2: expected $3, got $got" >&2
