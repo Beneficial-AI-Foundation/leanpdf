@@ -19,8 +19,8 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
   ledger's list of the human's choices. **gap n** means that neither a row nor a requirement covers it (§1.14).
 * *Met since 2026-12-26*: on lean-gtk's main since its PR #38. The pin `55d37cb` is older and has to move first.
 * **New test case**: names are defined in Part 2. "—" means none.
-* **macOS since 30.16a**: the viewer is built as `LeanPdfGtk.app`, and what a cell calls *built on macOS* was run on
-  Linux only, with a stand-in for AppKit (`SRC/NATIVE/macos/gtk/fake.sh`). Nobody has seen it on a Mac. §1.17 lists it.
+* **macOS since 30.16a**: the viewer is built as `LeanPdfGtk.app`. 30.16a ran in real windows on the CI's macOS 26. What a cell calls
+  *built for macOS (30.16b)* was run on Linux only, with a stand-in for AppKit (`SRC/NATIVE/macos/gtk/fake.sh`). §1.17 lists it.
 * **Windows since 30.17a**: the viewer is built as `viewer-gtk-win.exe`. It was compiled and linked for Windows and
   run on Linux with a stand-in for Win32 (`SRC/NATIVE/windows/gtk/fake.sh`). Nobody has seen it on Windows. §1.18 lists it.
 * *Built on Linux* in a row about files or links: with 30.7b and 30.14b. macOS and Windows follow with 30.16b and 30.17b.
@@ -32,17 +32,17 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Open a file, `Cmd.openFile` | Ctrl+O, menu, `»` menu; Tk or Windows dialog | ⌘O, menu; system panel | built on Linux. Differently: Linux has a chooser drawn in the window, which lists a folder in the background and says so if it takes long; macOS shows it too when Open comes from the menu, the system panel from the key or toolbar; Windows the system dialog | 30.14b, 30.37, G4i | `gui.chooser.grant` |
-| Only PDF files offered in the dialog | yes, with "All files" | yes | built on Linux, also "All files"; macOS and Windows will lack until G4i | 30.14b, 30.37, G4i | `gui.chooser.grant` |
+| Open a file, `Cmd.openFile` | Ctrl+O, menu, `»` menu; Tk or Windows dialog | ⌘O, menu; system panel | built on Linux. Differently: Linux has a chooser drawn in the window, which lists a folder in the background and says so if it takes long; built for macOS (30.16b): the system's panel; Windows the system dialog | 30.14b, 30.37, G4i | `gui.chooser.grant` |
+| Only PDF files offered in the dialog | yes, with "All files" | yes | built on Linux, also "All files"; built for macOS (30.16b), without "All files"; Windows will lack until G4i | 30.14b, 30.37, G4i | `gui.chooser.grant` |
 | Dialog starts in a sensible folder | Save and Import: that of the opened file | Save: that of the opened file; else the system's choice | built on Linux: that of the opened file, else home; macOS and Windows will lack | 30.14b, N4 | `gui.chooser.grant` |
 | The app asks for a file when started without one | yes | yes | built on Linux. The in-window chooser may start before any file is open only if `HOME` is set; without it the chooser says so and lists nothing | 30.14b | `gui.start.cli`, `gui.chooser.grant` |
-| Drop a file on the window: rules, refusals, "N other files ignored" | yes | yes | built on Linux; the refusals have the words of `App/Drop.lean`. Differently: a drag with time stamp 0 is refused by lean-gtk; "N other files ignored" is said once, not beside every later status; macOS will lack until G4d | 30.14b, 30.31, G4d | `gui.open.drop` |
+| Drop a file on the window: rules, refusals, "N other files ignored" | yes | yes | built on Linux; the refusals have the words of `App/Drop.lean`. Differently: a drag with time stamp 0 is refused by lean-gtk; "N other files ignored" is said once, not beside every later status; built for macOS (30.16b) | 30.14b, 30.31, G4d | `gui.open.drop` |
 | A drag that would open nothing is refused while over the window | no | yes | will lack; the status line says why after the drop | N9 | `gui.open.drop` |
 | Files on a Windows network path | yes (no rule against it in the toolkit; not tested) | not applicable | will lack in dialog and drop, unless the share has a drive letter | 30.17, G1c | `gui.open.drop` |
-| Open from the file manager | Linux: desktop file; Windows: Open With starts the program with the path | Finder, Dock icon, `open -a`, also while running | Linux and Windows planned; macOS will lack until G4e | 30.22, 30.34, G4e | `gui.os.open-document` |
+| Open from the file manager | Linux: desktop file; Windows: Open With starts the program with the path | Finder, Dock icon, `open -a`, also while running | Linux and Windows planned; macOS: not built, the program says so and nothing is read (§1.17) | 30.22, 30.34, G4e | `gui.os.open-document` |
 | Recent documents | no | system list (Dock menu) | will lack | **gap 7** | — |
 | Close the document, `Cmd.close` | Ctrl+W; the window stays, empty | ⌘W closes the window | built on Linux: asks about unsaved marks; on macOS as in Tk, since the window is the only one | 30.14a | `gui.window.close` |
-| Quit, `Cmd.quit` | Ctrl+Q, close button | ⌘Q, Dock, application menu | built on Linux: asks about unsaved marks; macOS: in our own menu until G4g, ⌘Q works | 30.14a, 30.35, G4g | `gui.window.close` |
+| Quit, `Cmd.quit` | Ctrl+Q, close button | ⌘Q, Dock, application menu | built on Linux: asks about unsaved marks; built for macOS (30.16b): in the application menu, with the same question | 30.14a, 30.35, G4g | `gui.window.close` |
 | Repaired and encrypted (empty password) files open | yes | yes | planned | 30.14 | `gui.warn.flags` |
 | Opening never stalls the window; 20 s limit; a newer open replaces an older one | yes; the window is empty meanwhile | yes; the old document stays meanwhile | as Tk. The file of the command line: built on Linux; Close ends an open under way. A second file: built on Linux | 30.14b | `gui.open.stall` |
 | Without the worker program nothing opens, with a message | yes | yes | planned | 30.14 | `gui.work.none` |
@@ -66,7 +66,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Automatic Zoom and the preset list (50–400 %) | yes | yes | built on Linux | 30.11, 30.13 | `gui.toolbar.fields` |
 | Zoom keeps the point in the window's centre | yes | yes | built on Linux | 30.11 | `gui.view.anchor` |
 | Zoom about the pointer with the wheel | Ctrl+wheel | ⌘+wheel | built, differently: about the middle of the cell of 32 points under the pointer, at most 16 points away from it in each direction (more in a window wider than 2,100 points) | 30.11, N1 | `gui.view.wheel` |
-| Pinch zoom, live | no | yes | will lack until G5a | 30.33, G5a | `gui.zoom.pinch` |
+| Pinch zoom, live | no | yes | built for macOS (30.16b), about the pointer | 30.33, G5a | `gui.zoom.pinch` |
 | Rotate right, `Cmd.rotateCw` | `r` | ⌘R | built on Linux | 30.11 | `gui.view.zoom-rotate` |
 | Rotate left, `Cmd.rotateCcw` | `R` | ⌘L | built on Linux | 30.11 | `gui.view.zoom-rotate` |
 | Page Scrolling, `Cmd.scrollPage` | View, `»` and drop-down | View, drop-down | built on Linux | 30.11, 30.13 | `gui.view.modes` |
@@ -166,22 +166,22 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Menu bar from the command table, entries enabled by rule | in the window | system menu bar | built on Linux; drawn in the window on macOS too, below the bar of the system, which has only About, Hide and Quit; native entries are 30.16b | 30.13, 30.16 | `gui.menu.commands` |
-| Shortcut shown beside each entry | yes | yes (⌘O) | Linux and Windows planned; macOS will lack: the keys work, the menu does not show them | 30.13, 30.16, G4h | `gui.keys.table` |
+| Menu bar from the command table, entries enabled by rule | in the window | system menu bar | built on Linux; built for macOS (30.16b): in the system's menu bar, and no longer in the window | 30.13, 30.16 | `gui.menu.commands` |
+| Shortcut shown beside each entry | yes | yes (⌘O) | Linux and Windows planned; built for macOS (30.16b), differently: `⇧⌘S` is part of the title, not a key equivalent of the row | 30.13, 30.16, G4h | `gui.keys.table` |
 | An open menu stays open while pages arrive | yes | yes | planned; macOS met since 2026-12-26 | 30.16, G4h | `gui.menu.commands` |
 | Menus by keyboard: Alt+letter, also from a field; F10; arrows, Enter, Escape; the underlined letters in an open menu | yes | system | built on Linux, by our own keys and drawing (30.13, 30.18); the context menu and the `»` menu have no letters, as in Tk; Alt alone does nothing | 30.18 | `gui.keys.table`, `GuiText` |
 | Tab | goes round all widgets | system | built on Linux: round the fields and controls of the bars above the pages, with a blue ring; Enter or Space presses, Escape goes back. Not into the side bar | 30.18, N5 | `gui.keys.tab` |
-| Check marks, radio groups, submenus | yes | yes | built on Linux, differently: ✓ as text, flat menus | 30.13, G6d | `gui.menu.marks` |
+| Check marks, radio groups, submenus | yes | yes | built on Linux, differently: a drawn mark, flat menus; built for macOS (30.16b): `✓` in the title, flat menus without lines between the groups | 30.13, G6d | `gui.menu.marks` |
 | Context menu on the page | yes | yes | built on Linux | 30.13 | `gui.menu.context` |
 | Toolbar: groups, pressed tool, disabled buttons, tooltips | yes, after PDF.js | system toolbar, SF Symbols | built on Linux, drawn by lean-gtk | 30.13 | `gui.toolbar.fields` |
 | `»` menu with further commands | always there | the system's, when space is short | built on Linux | 30.13 | `gui.toolbar.fields` |
 | Page field with labels, `of N`; reverts on a wrong entry | yes | yes | built on Linux; Return and leaving the field need our own route | 30.13, N5 | `gui.toolbar.fields` |
 | View-mode drop-down that follows the menus | yes | yes | built on Linux | 30.13 | `gui.view.mode-menu` |
 | Select text, Highlight, Add comment, Add text, Draw: one active tool | yes | yes | built on Linux | 30.12, 30.13 | `gui.tool.cursors` |
-| Pointer shape: I-beam, hand, crosshair | yes | yes, and a highlighter | built on Linux, as Tk, also under a pointer at rest. Text and links are known 150 ms after the pages rest; until then the arrow. macOS and Windows: planned, by the same rule; until then the arrow | 30.16b, 30.17b, 30.36 | `gui.tool.cursors` |
+| Pointer shape: I-beam, hand, crosshair | yes | yes, and a highlighter | built on Linux, as Tk, also under a pointer at rest. Text and links are known 150 ms after the pages rest; until then the arrow. Built for macOS (30.16b) by the same rule; Windows: planned, until then the arrow | 30.16b, 30.17b, 30.36 | `gui.tool.cursors` |
 | Escape and a click elsewhere close what is open | yes | yes | built on Linux | 30.13 | `gui.input.dismiss` |
-| About, `Cmd.about` | Help menu | application menu | planned; macOS: in our Help menu until G4g | 30.13, 30.35, G4g | `gui.menu.about` |
-| Hide, Hide Others, Show All | not applicable | yes | will lack until G4g | 30.35, G4g | `gui.os.appmenu` |
+| About, `Cmd.about` | Help menu | application menu | built on Linux; built for macOS (30.16b): in the application menu, and shows ours | 30.13, 30.35, G4g | `gui.menu.about` |
+| Hide, Hide Others, Show All | not applicable | yes | the shim of lean-gtk brings them | 30.35, G4g | `gui.os.appmenu` |
 | Services menu; Window menu (Minimize, Zoom, Bring All to Front) | not applicable | yes | will lack | **gap 7** | — |
 | Files touched list | Help menu; proved equal to the monitor's log | Window menu; kept by the Swift code, not proved | built on Linux, from the monitor's log on all three | 30.13 | `gui.files.panel` |
 
@@ -191,8 +191,8 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 |---|---|---|---|---|---|
 | Title: `*` when unsaved, name, flags, page and label | yes | name; page and zoom as subtitle; edited dot; flags beside it | built on Linux, as Tk; macOS met since 2026-12-26 | 30.13, 30.16, G4b | `gui.window.title` |
 | Icon in the title bar that can be dragged as the file | no | yes | will lack | **gap 7** | — |
-| Full screen by a command | no | View → Enter Full Screen, green button | Linux and Windows planned (new there); macOS will lack until G4c | 30.13, 30.30, G4c | `gui.window.fullscreen` |
-| Full screen asked for by the document; Escape leaves | yes | yes | Linux and Windows planned; macOS will lack until G4c | 30.13, 30.30, G4c | `gui.window.fullscreen` |
+| Full screen by a command | no | View → Enter Full Screen, green button | Linux and Windows planned (new there); built for macOS (30.16b), also ⌃⌘F | 30.13, 30.30, G4c | `gui.window.fullscreen` |
+| Full screen asked for by the document; Escape leaves | yes | yes | built on Linux; built for macOS (30.16b); Windows planned | 30.13, 30.30, G4c | `gui.window.fullscreen` |
 | Identity line in full screen: name and path of the file | yes | yes | built on Linux, differently: our own line under lean-gtk's strip, which names only the program | 30.13, N7 | `gui.warn.honest` |
 | Icon and class of the window; icon of the program | yes | app bundle | planned; X11 met since 2026-12-26 | 30.16, 30.17, 30.22, N8 | `gui.window.title` |
 | Status line with page, zoom, notes, errors | bottom strip | subtitle, and a pill that fades | built on Linux, as the strip | 30.13 | `gui.window.title` |
@@ -212,7 +212,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 |---|---|---|---|---|---|
 | Ask for a password | no; only the empty one is tried | no; same | no, as today: 30.14a found no prompt in the Tk viewer and added none | not planned | — |
 | Save into the opened file, `Cmd.save`: appended, checked by a second worker, written at once | Ctrl+S | ⌘S | built on Linux. Differently: Return is Cancel in the question, not Overwrite; **a mark has no date** (`/M`, `/CreationDate` are empty), since no operation of `Shell/Effect.lean` gives one without Tk; the file is compared once more right before the write | 30.14b | `gui.save.reopen` |
-| Save As, `Cmd.saveAs` | Ctrl+Shift+S | ⇧⌘S | built on Linux. Differently: Linux in-window, and a name that was free is not overwritten if another program takes it meanwhile, and a name with `/` is refused there; macOS and Windows the system's dialog | 30.14b, 30.37, G4i | `gui.save.targets` |
+| Save As, `Cmd.saveAs` | Ctrl+Shift+S | ⇧⌘S | built on Linux. Differently: Linux in-window, and a name that was free is not overwritten if another program takes it meanwhile, and a name with `/` is refused there; macOS and Windows the system's dialog. On macOS an existing file is asked about twice, by the panel and by us (§1.17) | 30.14b, 30.37, G4i | `gui.save.targets` |
 | `NAME-annotated.pdf` and the folder proposed | yes | yes | built on Linux; macOS and Windows will lack: an empty name | 30.14b, N4 | `gui.save.targets` |
 | Missing `.pdf` added; folder, read-only file refused | yes | yes | built on Linux | 30.14b | `gui.save.targets` |
 | Questions: first overwrite, changed on disk, unsaved marks | Tk dialogs | system sheets | built on Linux. Differently: drawn in our window on all three; Cancel has the keyboard in every question, in Tk it is the first button; names stand in quotes and are cut to 60 characters; the text of "Unsaved marks" is the confirmation, so Save there does not ask again | 30.14a, 30.14b | `gui.save.question` |
@@ -259,8 +259,8 @@ December 2026). **What is said of macOS and Windows was read in the source, not 
 | A text that no font has | boxes | system (read) | boxes, one for each character, never an empty line. The tooltip has the same boxes. The file name, the page label and a title that the document asks for can also be read in the window's title, which the window manager draws with fonts of its own; **an outline title cannot be read in another way** | 30.18 | `gui.text.scripts` |
 | Typing in the fields: other layouts, dead keys, Compose | yes | system (read) | yes on Linux for de, fr, ru, gr, il, ara, in, and for a second group (`us,ru`); dead keys and Compose. **Lacks AltGr**: `@` and `€` on a German keyboard come out as `q` and `e`, because lean-gtk takes the third level from the wrong columns ([lean-gtk #48](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/48)). With a Russian layout alone Ctrl+F does nothing, as in Tk | 30.18, G7c | `gui.text.typing`; layouts by hand |
 | Paste into the page field, the go-to bar, the find bar | yes, at the caret | system (read) | yes, Ctrl+V: over a text that is selected as a whole, else at its end, and the status line says so if the caret is elsewhere, because lean-gtk does not say where it is. Copy and cut in a field are missing | 30.18, N5 | `GuiText` |
-| Input methods in fields and notes | Tk has XIM; not tried, there is none on the test machine | yes (read) | Linux: none. lean-gtk has only IBus, over a second connection that the design (§4.1) does not open. Windows: built for fields, with the stand-in only (§1.18). macOS: none until G4f, and no dead keys either, since the key's characters are taken as they come (read) | 30.32, G4f, G7c, N3, **gap 3** | `gui.text.ime` |
-| Screen readers | no labels of ours | labels on some controls (read) | every control has a name and a role, every field a name; icons have none, a button's text is there twice, once as the button and once as a text. macOS: off (§1.17). Windows: lean-gtk's tree is handed to the system (§1.18). Linux: nothing is handed out, for want of a second connection. Never tried with a screen reader | N3, **gap 2** | `gui.a11y.tree` |
+| Input methods in fields and notes | Tk has XIM; not tried, there is none on the test machine | yes (read) | Linux: none. lean-gtk has only IBus, over a second connection that the design (§4.1) does not open. Windows: built for fields, with the stand-in only (§1.18). Built for macOS (30.16b): lean-gtk's fields tell the system their caret; tried only without an input method | 30.32, G4f, G7c, N3, **gap 3** | `gui.text.ime` |
+| Screen readers | no labels of ours | labels on some controls (read) | every control has a name and a role, every field a name; icons have none, a button's text is there twice, once as the button and once as a text. Built for macOS (30.16b): lean-gtk's tree is handed to the system (§1.17). Windows: lean-gtk's tree is handed to the system (§1.18). Linux: nothing is handed out, for want of a second connection. Never tried with a screen reader | N3, **gap 2** | `gui.a11y.tree` |
 | Dark mode | no | yes; pages stay white | macOS not built: our bars have fixed light colours, and lean-gtk's fields would turn dark beside them, so its appearance service stays off; elsewhere no row | 30.16b | `gui.look.dark` |
 | System look | after PDF.js | Liquid Glass, SF Symbols, native fields | built on Linux, differently: lean-gtk's own look on all three | 30.13, P0 (d) | — |
 | File as argument | `viewer FILE` | yes | built on Linux; a name may start with a dash; a file that cannot be read leaves an empty window that says why | 30.14a | `gui.start.cli` |
@@ -310,38 +310,43 @@ held since a press on it, also outside of it. For the time between clicks we sta
 
 With the plan as it stands and none of the open requirements met:
 
-1. **macOS: opening a PDF from Finder or the Dock** (G4e), and dropping one on the window (G4d).
-2. **macOS: pinch zoom** (G5a); everywhere, zoom about the pointer with the wheel (N1).
+1. **macOS: opening a PDF from Finder or the Dock** (G4e). Dropping one on the window is built since 30.16b.
+2. Pinch zoom on macOS is built since 30.16b. Everywhere, zoom about the pointer with the wheel (N1).
 3. **Typing and reading Chinese, Japanese, Korean, Arabic or Indic scripts** in notes, titles and file names (G4f, G7, gap 3).
    For the people concerned this comes first.
 4. **Documents opening the way they ask to** (gap 1).
 5. **The system's file dialog** on Linux, and from the menu on macOS (G4i); the proposed file name in Save As (N4).
-6. **macOS: full screen** (G4c).
-7. **macOS: VoiceOver** (gap 2). For the people concerned this comes first.
+6. macOS: full screen (G4c) is built since 30.16b.
+7. **macOS: VoiceOver** (gap 2). Built since 30.16b, not tried with it. For the people concerned this comes first.
 8. **The pointer's shape** over text and links (G6b).
 9. **Linux: smooth trackpad scrolling** (G5b).
 10. **macOS: shortcuts in the menus** (G4h), Hide and the other system entries (G4g, gap 7), cut and paste of marks (gap 4).
 
-### 1.17 What `LeanPdfGtk.app` has after 30.16a
+### 1.17 What `LeanPdfGtk.app` has after 30.16b
 
-"Built" is the reading of the sources and the run with the stand-in for AppKit, not a Mac.
+"Built" is the reading of the sources and the run with the stand-in for AppKit on Linux (`fake.sh`), not a Mac. The rows marked
+*CI* ran on the CI's macOS 26 with 30.16a.
 
 | What | State | Stays for |
 |---|---|---|
-| A file named on the command line, its pages, scrolling with the pixels of the trackpad, two pixels a point | built | — |
-| ⌘ in place of Ctrl, the button order of the system | built | — |
-| Copy and paste | built | — |
-| Title of the window | built, as on Linux, at most 1000 characters; no subtitle, no edited dot | 30.16b |
-| First menu of the system: About, Hide, Hide Others, Show All, Quit (⌘Q asks as the red button does) | the shim brings it; About is the system's own panel | 30.16b |
-| Menu bar of the system for our commands | not built, the menus are in the window; lean-gtk's `menu` service over `macService` | 30.16b |
-| Open, save and folder panels | not built; the program says so | 30.16b |
-| Files dropped on the window, files opened from the Finder or the Dock | not built: a drop is refused while it is over the window, and `Info.plist` names no document types | 30.16b |
-| Full screen | not built: our operations have no call for it; the green button is the system's | 30.16b |
-| Dark mode | off, see §1.13 | 30.16b |
-| Input methods and dead keys | not built: a key brings its plain characters | 30.32 |
-| Pinch to zoom | not built: the shim reports it, the program has no use for it yet | 30.16b |
-| Shapes of the pointer | not built: always the arrow | 30.16b |
-| VoiceOver | off: lean-gtk ends the run when a name has a zero character, and an outline of a PDF can have one | 30.16b |
+| A file named on the command line, its pages, scrolling with the pixels of the trackpad, two pixels a point | CI (at scale 1) | — |
+| ⌘ in place of Ctrl, the button order of the system; copy and paste | CI | — |
+| Title of the window | CI, as on Linux, at most 1000 characters; no subtitle, no edited dot | gap 7 |
+| Size at the start | built: 1200 x 960, or less if the screen has no room for it; `LEANPDF_VIEWER_GEOMETRY` counts as it is | — |
+| Application menu: About, Hide, Hide Others, Show All, Quit | built; About shows ours, Quit asks about unsaved marks as the red button does | — |
+| Menu bar of the system for our commands | built, and the bar in the window is gone. lean-gtk's rows have only a title: so `✓` and the key are in the title, and lines between groups are missing. `/HideMenubar` of a document has no effect | G4h, G6d |
+| Open, Import, Save As, Export | built with the system's panels, only for files of the type. The panel is asked for with the last action of the user, at most 4 s old; without one, or if there is no panel, the chooser in the window opens. The panel gets no name and no folder to begin with | N4 |
+| Saving over a file that is there | asked twice: by the panel and by us. Our question is the one that `writes_only_allowed` speaks of | — |
+| Saving an attachment | with the chooser in the window, because the panel cannot be given its name | N4 |
+| Started without a file | an empty window that says how to open one: a panel needs an action of the user | — |
+| Files dropped on the window | built, with the rules and texts of Linux. The names and the grants come from the shim's record of the drop | — |
+| Files opened from the Finder, the Dock or by `open -a` | not built: the status line says so and nothing is read. `Info.plist` names no document types. A published statement does not name this way of choosing a file, and its wording is to be decided first | 30.34 |
+| Full screen | built: View, ⌃⌘F, the green button, Escape, `/PageMode /FullScreen` | — |
+| Shapes of the pointer | built, as on Linux | — |
+| Pinch to zoom | built: about the pointer, 25 % to 800 %, in steps of 1 % | — |
+| Input methods, dead keys, the accent menu | built by lean-gtk for its fields; we hand on the place of the caret. Not tried with an input method | 30.32 |
+| VoiceOver | built: names, roles and actions. A zero character in a name becomes a space, because lean-gtk ends the run for one. Not tried with VoiceOver | gap 2 |
+| Dark mode | off, see §1.13. It needs a second set of the colours in `Chrome/Look.lean`, which are constants now, and the switch in the state | — |
 
 ### 1.18 What `viewer-gtk-win.exe` has after 30.17a
 
