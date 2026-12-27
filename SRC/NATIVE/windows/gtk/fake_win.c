@@ -309,8 +309,8 @@ lean_obj_res leanpdf_win_shell_open(b_lean_obj_arg address) {
 
 lean_obj_res leanpdf_win_x64_on_arm64(void) { return lean_io_result_mk_ok(lean_box(wants("FAKE_ARM64"))); }
 lean_obj_res leanpdf_win_silent(uint8_t error) { return lean_io_result_mk_ok(lean_box(wants("FAKE_SILENT"))); }
-lean_obj_res leanpdf_win_say(b_lean_obj_arg text, uint8_t error) {
-    fprintf(stderr, "fake window: a box%s: %s", error ? " with a warning" : "", lean_string_cstr(text));
+lean_obj_res leanpdf_win_say(b_lean_obj_arg text, uint8_t error, uint8_t box) {
+    fprintf(stderr, "fake window: %s%s: %s", box ? "a box" : "no box", error ? " with a warning" : "", lean_string_cstr(text));
     return lean_io_result_mk_ok(lean_box(0));
 }
 

@@ -14,14 +14,8 @@ macOS. It has no console window (`SRC/LEAN/CODE/LeanPdf/Shell/Run/FilesWin.lean`
 /-- Entry point of `viewer-gtk-win.exe`. -/
 def main (args : List String) : IO UInt32 := do
   let backend ← LeanPdf.Shell.Run.DisplayWin.backend
-  try
+  LeanPdf.Shell.Run.FilesWin.reporting backend <|
     LeanPdf.Shell.Run.run backend { args, toolkit := .leanGtk } <|
       LeanPdf.Shell.Gui.main
         (LeanGtk.Driver.bundledFonts fun f => LeanPdf.Shell.Run.DisplayWin.font f.ctorIdx.toUInt8) args
         LeanPdf.Shell.Gui.winSetup LeanPdf.Shell.Gui.winHost
-  catch e =>
-    -- Lean would print it, and the program has no console.
-    let err ← backend.stderr
-    err.putStr s!"viewer-gtk: {e}\n"
-    err.flush
-    return 1

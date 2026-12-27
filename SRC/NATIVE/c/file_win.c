@@ -270,8 +270,8 @@ static BOOL WINAPI start_process(LPCSTR program, LPSTR line, LPSECURITY_ATTRIBUT
 }
 void *__imp_CreateProcessA = (void *)start_process;
 
-/* say : (text : @& String) (error : Bool) -> IO Unit */
-LEAN_EXPORT lean_obj_res leanpdf_win_say(b_lean_obj_arg text, uint8_t error) {
+/* say : (text : @& String) (error box : Bool) -> IO Unit; without `box` a text that no console takes is dropped. */
+LEAN_EXPORT lean_obj_res leanpdf_win_say(b_lean_obj_arg text, uint8_t error, uint8_t box) {
     WCHAR *w = wide(text);
     if (!w) return failure("a message that Windows cannot show");
     int written = 0;
@@ -286,7 +286,7 @@ LEAN_EXPORT lean_obj_res leanpdf_win_say(b_lean_obj_arg text, uint8_t error) {
         }
         FreeConsole();
     }
-    if (!written)
+    if (!written && box)
         MessageBoxW(NULL, w, L"LeanPDF", MB_OK | MB_SETFOREGROUND | (error ? MB_ICONWARNING : MB_ICONINFORMATION));
     free(w);
     return lean_io_result_mk_ok(lean_box(0));
@@ -321,8 +321,8 @@ LEAN_EXPORT lean_obj_res leanpdf_win_silent(uint8_t error) {
     (void)error;
     return lean_io_result_mk_ok(lean_box(0));
 }
-LEAN_EXPORT lean_obj_res leanpdf_win_say(b_lean_obj_arg text, uint8_t error) {
-    (void)text; (void)error;
+LEAN_EXPORT lean_obj_res leanpdf_win_say(b_lean_obj_arg text, uint8_t error, uint8_t box) {
+    (void)text; (void)error; (void)box;
     return failure(only_windows);
 }
 

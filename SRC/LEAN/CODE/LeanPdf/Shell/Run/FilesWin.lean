@@ -16,7 +16,9 @@ viewer's programs only; its head says what each call does.
 * **`replace`** leaves both files as they were when it fails, and says why in plain words.
 * **Messages without a console** (`speaking`). The viewer has no console window, so what it prints at a start from Explorer
   would go nowhere: the usage text, a missing worker, a window that does not open. There a message of Windows shows it, and
-  the program ends after OK; at a start from a command line the text is written to its console. An output that somebody has
+  the program ends after OK; at a start from a command line the text is written to its console. A note on
+  something else, such as a worker that stopped, gets no message box (`final`): it would stand in the way of the work, and
+  the status line says it too. An output that somebody has
   given to the program, a pipe or a file, is used as ever.
 * **The home folder** is `USERPROFILE`. `HOME` is no name that Windows gives; a program of MSYS2 may have set it to a path
   that only its own programs know.
@@ -34,7 +36,7 @@ open LeanPdf.Shell.App
 
 @[extern "leanpdf_win_x64_on_arm64"] private opaque onArm64 : IO Bool
 @[extern "leanpdf_win_silent"] private opaque silent (error : Bool) : IO Bool
-@[extern "leanpdf_win_say"] private opaque say (text : @& String) (error : Bool) : IO Unit
+@[extern "leanpdf_win_say"] private opaque say (text : @& String) (error box : Bool) : IO Unit
 
 /-- The path that Windows gives, `\\?\C:\a.pdf` or `\\?\UNC\server\share\a.pdf`, as the viewer keeps it. `none`: it is on
 a volume that has neither a letter nor a share. -/
@@ -109,8 +111,13 @@ def openAddress (address : String) : IO (Except String Unit) := do
   | none => return .ok ()
   | some why => return .error why
 
+/-- Whether a text is one with which the program ends: the usage text, or the reason why it cannot run. They begin with these
+words (`Gui/Main.lean`; `GuiTests/GuiWin.lean` checks the first), and no other text does. -/
+def final (text : String) : Bool := text.startsWith "usage: viewer-gtk" || text.startsWith "viewer-gtk: "
+
 /-- What stands in for an output (`error`: the one for errors) if the program was started without it: the text is kept until
-the program says that it is whole (`flush`), and then shown. `Op.exit` says so too. -/
+the program says that it is whole (`flush`), and then shown: on a console, or in a box if it is `final`. `Op.exit` says that
+it is whole, too. -/
 def speaker (error : Bool) (kept : IO.Ref ByteArray) (usual : IO IO.FS.Stream) : IO IO.FS.Stream := do
   let s ← usual
   if !(← silent error) then return s
@@ -119,13 +126,22 @@ def speaker (error : Bool) (kept : IO.Ref ByteArray) (usual : IO IO.FS.Stream) :
     putStr := fun t => kept.modify (· ++ t.toUTF8)
     flush := do
       let text := (String.fromUTF8? (← kept.swap .empty)).getD "a message that is no text"
-      if !text.isEmpty then say text error }
+      if !text.isEmpty then say text error (final text) }
 
 /-- `base` with outputs that reach the user without a console. -/
 def speaking (base : Backend) : IO Backend := do
   let out ← IO.mkRef ByteArray.empty
   let err ← IO.mkRef ByteArray.empty
   return { base with stdout := speaker false out base.stdout, stderr := speaker true err base.stderr }
+
+/-- Runs the program, and tells the user an error that nothing has caught, with the exit code 1: Lean would print it, and there is
+no console. -/
+def reporting (b : Backend) (program : IO UInt32) : IO UInt32 := do
+  try program catch e =>
+    let err ← b.stderr
+    err.putStr s!"viewer-gtk: {e}\n"
+    err.flush
+    return 1
 
 /-- **`base` with the files and the browser of Windows.** -/
 def backend (base : Backend) : Backend :=

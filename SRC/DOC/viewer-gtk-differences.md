@@ -374,7 +374,7 @@ Win32; not Windows. The CI job `windows-gtk` runs it there; what it checks is in
 | Links to the web | built: after the question, by `ShellExecuteExW` with the address alone. The rules are those of the other systems | — |
 | Files dropped on the window | built, on the pages and the bars. If one of several files is on a share, lean-gtk refuses all and does not tell the program | G1c |
 | Shapes of the pointer | built, by the rule of the other systems | — |
-| Usage text, a missing worker, a window that does not open | built. The program has no console window, unlike `viewer.exe`. Into a pipe or a file as ever; at a start from a command line on that console, after the prompt, because a shell does not wait for a program with a window; otherwise in a message box | — |
+| Usage text, a missing worker, a window that does not open | built. The program has no console window, unlike `viewer.exe`. Into a pipe or a file as ever; at a start from a command line on that console, after the prompt, because a shell does not wait for a program with a window; otherwise in a message box. A note about a stopped worker gets no box: it goes to a console or nowhere, and the status line says it | — |
 | Size of the window at the start | 1200 by 960 in units of 1/96 inch, as in Tk. At a scale of 150 % it is higher than a display of 1080 lines; the program does not ask for the room | W1 |
 | Dark mode | off, as on macOS (§1.13) | 30.44 |
 | Installed program, "Open with" | not built | 30.22 |

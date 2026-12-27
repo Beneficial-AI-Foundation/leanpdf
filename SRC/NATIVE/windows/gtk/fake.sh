@@ -84,6 +84,16 @@ says 2 " with a warning: usage: viewer-gtk [FILE.pdf]" "$out/viewer-gtk-win" C:/
 mkdir -p "$out/alone"
 cp "$out/viewer-gtk-win" "$out/alone/"
 says 1 " with a warning: viewer-gtk: no document worker at" "$out/alone/viewer-gtk-win" C:/docs/a.pdf
+# A worker that ends: no box, which would stand in the way of the work.
+echo "== without an output, and the worker is ended"
+mkdir -p "$out/ended"
+cp "$out/viewer-gtk-win" "$out/ended/"
+printf '#!/bin/sh\nexit 7\n' >"$out/ended/worker"
+chmod +x "$out/ended/worker"
+env FAKE_SILENT=1 FAKE_CLOSE_MS=3000 "$out/ended/viewer-gtk-win" C:/docs/a.pdf >ended.log 2>&1 || status=1
+cat ended.log
+{ grep -q 'no box.*the document worker stopped' ended.log && ! grep -q ': a box' ended.log; } ||
+  { echo "fake.sh: a stopped worker is not told as it should be" >&2; status=1; }
 try "viewer-gtk-win as x64 code on an ARM64 machine, asked to close after 3 s" \
   env FAKE_ARM64=1 FAKE_CLOSE_MS=3000 FAKE_PICTURE="$out/arm64.ppm" "$out/viewer-gtk-win" C:/docs/a.pdf
 exit "$status"
