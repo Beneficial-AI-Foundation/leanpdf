@@ -234,6 +234,12 @@ meta if get_config? gtk == some "true" then do
     srcDir := "SRC/LEAN/TEST"
     root := `GuiTests.FrameTimes
 
+  /-- Test-only (task 30.15): scripted sessions of the lean-gtk viewer without a display
+  (`SRC/LEAN/CODE/LeanPdf/Shell/Gui/Test/`). It needs `worker` beside it. Never shipped. -/
+  lean_exe «viewer-gtk-test» where
+    srcDir := "SRC/LEAN/APPS"
+    root := `LeanPdfViewerGtkTest
+
   /-- Test-only (task 30.10b): the pure checks of the lean-gtk viewer and the roots of the two programs
   above. Building it runs the checks. Every module under `SRC/LEAN/TEST/GuiTests/` belongs to it, so a
   new one needs no line here. -/

@@ -34,6 +34,11 @@ def stand (s : State) : String :=
 def say (s : State) (c : Part) (text : String) : Part :=
   { c with status := oneLine text, statusFor := stand s }
 
+/-- Forgets a message once the view is not as it was any more: it must not come back when the view does. -/
+def forget (s : State) : Part :=
+  let c := s.chrome
+  if c.status.isEmpty || c.statusFor == stand s then c else { c with status := "", statusFor := "" }
+
 /-- What the user should know about this open and about the window. -/
 def notes (s : State) : String :=
   let c := s.chrome

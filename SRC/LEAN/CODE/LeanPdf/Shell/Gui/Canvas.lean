@@ -322,6 +322,9 @@ def noted (c : Part) (p : Nat) (complete : Bool) : Step Part :=
   if complete || c.unfinished.contains p then .same c
   else .say { c with unfinished := p :: c.unfinished } s!"page {p + 1} is not complete"
 
+/-- What the status line says of a page without a picture, as in the Tk viewer. -/
+def cannotText (p : Nat) (why : String) : String := s!"page {p + 1}: cannot render: {why}"
+
 /-- **A page image or a tile, if it is still one that the canvas shows**: the key says for which
 generation, zoom and rotation it was drawn. -/
 def answer (w : Want) (a : Answer) (s : State) : Step Part :=
@@ -332,13 +335,13 @@ def answer (w : Want) (a : Answer) (s : State) : Step Part :=
     else match imageOf a with
       | .ok (image, complete) =>
         noted { c with images := c.images.setIfInBounds k.page (some ⟨image, k.zoom⟩) } k.page complete
-      | .error (some why) => .say { c with failed := k.page :: c.failed } why
+      | .error (some why) => .say { c with failed := k.page :: c.failed } (cannotText k.page why)
       | .error none => .same c
   | .tile k t =>
     if k != c.tileKey s.gen k.page || !c.tiled k.page || c.hasTile k.page t || answered c.arrived k.page t then .same c
     else match imageOf a (some (t.w, t.h)) with
       | .ok (image, complete) => noted { c with arrived := (k, t, some image) :: c.arrived } k.page complete
-      | .error (some why) => .say { c with arrived := (k, t, none) :: c.arrived } why
+      | .error (some why) => .say { c with arrived := (k, t, none) :: c.arrived } (cannotText k.page why)
       | .error none => .same c
   | _ => .same c
 

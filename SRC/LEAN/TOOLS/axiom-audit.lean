@@ -161,8 +161,14 @@ def gtkModules : List Name := [
   `LeanPdf.Shell.Gui.Overlay.Selection, `LeanPdf.Shell.Gui.Overlay.State, `LeanPdf.Shell.Gui.Overlay.Text,
   `LeanPdf.Shell.Gui.Side, `LeanPdf.Shell.Gui.Side.Layout, `LeanPdf.Shell.Gui.Side.Panels,
   `LeanPdf.Shell.Gui.Side.State, `LeanPdf.Shell.Gui.Side.Thumbs, `LeanPdf.Shell.Gui.Stills,
+  `LeanPdf.Shell.Gui.Test.Answers, `LeanPdf.Shell.Gui.Test.Cases.Files,
+  `LeanPdf.Shell.Gui.Test.Cases.Marks, `LeanPdf.Shell.Gui.Test.Cases.Open,
+  `LeanPdf.Shell.Gui.Test.Cases.Select, `LeanPdf.Shell.Gui.Test.Cases.Side,
+  `LeanPdf.Shell.Gui.Test.Cases.View, `LeanPdf.Shell.Gui.Test.Cases.Window,
+  `LeanPdf.Shell.Gui.Test.Corpus, `LeanPdf.Shell.Gui.Test.Drive, `LeanPdf.Shell.Gui.Test.Main,
   `LeanPdf.Shell.Gui.Update, `LeanPdf.Shell.Gui.View,
-  `LeanPdf.Shell.Gui.Work, `LeanPdf.Shell.Gui.Work.State, `LeanPdfViewerGtk]
+  `LeanPdf.Shell.Gui.Work, `LeanPdf.Shell.Gui.Work.State, `LeanPdfViewerGtk,
+  `LeanPdfViewerGtkTest]
 
 /-- Is the option on? The same test as in `SRC/TOOLS/check-hygiene.sh`. -/
 def gtkOption : IO Bool :=

@@ -1,0 +1,362 @@
+import LeanPdf.Shell.Gui.Test.Answers
+
+/-!
+# Cases: opening a file, the worker, the start and the end (task 30.15)
+
+Test-only, never shipped. Most of these run with the real worker, or with a stand-in for it: a script that
+sleeps, dies or refuses. What only the program itself can show (its exit codes, its messages on the
+terminal, a missing display) is in `SRC/TOOLS/gui-smoke.sh`.
+-/
+
+namespace LeanPdf.Shell.Gui.Test
+
+open LeanPdf LeanPdf.Core LeanPdf.Shell LeanPdf.Shell.App
+
+/-- A file, its pages, its end. -/
+def basicCase : Test Unit := do
+  onFile (← (squares 2).save "two.pdf") fun d => do
+    d.showsPage 0
+    d.reads "page 1/2"
+    same "title" (← d.title) "two.pdf - page 1/2 - LeanPDF"
+    d.key .end; d.calm
+    d.showsPage 1
+    same "title" (← d.title) "two.pdf - page 2/2 - LeanPDF"
+
+/-- Names that a shell, Tcl or a markup would read in another way. -/
+def oddNameCase : Test Unit := do
+  for name in ["a [exit] $x {b}.pdf", "it's \"quoted\" & <b>.pdf", "-- %s ü 文.pdf"] do
+    onFile (← (squares 1).save name) fun d => do
+      d.showsPage 0
+      same "title" (← d.title) s!"{name} - page 1/1 - LeanPDF"
+      d.menu 4 "Files touched..."
+      let (_, log) ← d.monitor
+      check "the log has the name" (log.any (·.path.endsWith name))
+
+/-- The texts of the window as one, for what must not be in it. -/
+def Drive.everything (d : Drive) : IO String := return " ".intercalate (((← d.status) :: (← d.title) :: (← d.shown)))
+
+/-- Checks that nothing in the window is written for programmers. -/
+def Drive.plainWords (d : Drive) : Test Unit := do
+  let text ← d.everything
+  for part in ["LeanPdf.", "LimitKind", "limitExceeded", "Except", "some "] do
+    check s!"no \"{part}\" in: {text}" ((text.splitOn part).length == 1)
+
+/-- Files that cannot be opened. -/
+def badCase : Test Unit := do
+  let dir := (← read).dir
+  for (what, file) in [("missing", dir / "missing.pdf"), ("a folder", dir)] do
+    match ← live file with
+    | .error code => same s!"{what}: exit code" code 1
+    | .ok d => fault s!"{what}: a window was opened"; d.finish
+  for (name, bytes) in [("text.pdf", "This is not a PDF.\n".toUTF8), ("empty.pdf", ByteArray.empty),
+      ("cut.pdf", (squares 2).bytes.extract 0 300), ("noise.pdf", ⟨(Array.range 5000).map fun i => (i * i / 7).toUInt8⟩)] do
+    let file := dir / name
+    IO.FS.writeBinFile file bytes
+    onFile file fun d => do
+      let s ← d.state
+      if s.files.failed then
+        check s!"{name}: the reason is in the window: {← d.status}" (((← d.status).splitOn "could not be opened").length == 2)
+        d.plainWords
+        same s!"{name}: title" (← d.title) "LeanPDF"
+      else check s!"{name}: it is opened or refused" s.files.doc.isSome
+      -- The window is alive.
+      d.menu 4 "About LeanPDF"
+      d.reads "Version "
+
+/-- Every fourth file of `SRC/TEST/adversarial`, from file `part`: opened or refused in plain words, its first
+page drawn or not, and the window goes on. -/
+def hostileCase (part : Nat) : Test Unit := do
+  let files := (← System.FilePath.readDir "SRC/TEST/adversarial").map (·.path)
+  let files := (files.filter (·.extension == some "pdf")).qsort (·.toString < ·.toString)
+  check s!"there are files: {files.size}" (50 < files.size)
+  for (file, i) in files.toList.zipIdx do
+    if i % 4 != part then continue
+    try
+      onFile file fun d => do
+        d.plainWords
+        let s ← d.state
+        if s.files.doc.isNone then
+          check s!"{file.fileName}: the reason is in the window" (!s.chrome.status.isEmpty)
+        d.key .end; d.calm
+        d.menu 4 "About LeanPDF"; d.reads "Version "
+    catch e => fault s!"{file}: {e}"
+
+/-- A page over a limit. -/
+def limitCase : Test Unit := do
+  onFile "SRC/TEST/adversarial/bombs/flate-1g.pdf" fun d => do
+    d.plainWords
+    let s ← d.state
+    check s!"the window says that something is missing: {← d.status}"
+      (s.files.failed || s.canvas.failed.contains 0 || s.canvas.unfinished.contains 0 || !s.chrome.status.isEmpty)
+
+/-- Answers `File > Open...` with this document. -/
+def Drive.opensNext (d : Drive) (path : String) : Test Unit := do
+  let bytes := (squares 1).bytes
+  d.instead.set fun
+    | .chooser (.start ..) => some (.file (.read ⟨path, .openDialog⟩ (.ok bytes)))
+    | _ => none
+  d.ctrl 'o'
+
+/-- Another document in the same window. -/
+def transitionsCase : Test Unit := do
+  let first := { facts 9 with openSettings := {
+    title := some "The first one".toUTF8.toList, prefs := { displayDocTitle := true } } }
+  scripted (plain first [{ title := "Only in the first", depth := 0, target := .page 4 .fit, count := none }]) fun d w => do
+    d.calm
+    d.press "Only in the first"; d.calm
+    d.key (.character 'r'); d.key (.character '+') { shift := true }; d.calm
+    d.ctrl 'g'
+    d.isOn "in the first" 4
+    -- The worker keeps the second one waiting: nothing of the first may look like the second.
+    w.answer.set fun _ => none
+    d.key .escape
+    d.opensNext "/tmp/second.pdf"
+    d.elapse 100
+    same "while it opens" (← d.title) "second.pdf - LeanPDF"
+    check "no page of the first is left" (← d.state).pages.isEmpty
+    let (x, y) ← d.middle
+    check "nor in the window" ((← d.pixel x y) != colour 4)
+    w.answer.set (plain (facts 2)); d.calm
+    let s ← d.state
+    same "title" (← d.title) "second.pdf - page 1/2 - LeanPDF"
+    same "rotation" (View.rotDeg s.canvas.rot) 0
+    check "the zoom is the automatic one" (s.canvas.choice == .auto)
+    check "no history" (!s.context.canBack && !s.context.canForward)
+    check "no outline" !(← d.says "Only in the first")
+    d.showsPage 0
+    -- A document that cannot be opened leaves an empty window that says so.
+    w.answer.set fun | .docFacts => said (.error .openFailed "it is broken") | _ => none
+    d.opensNext "/tmp/third.pdf"; d.calm
+    check s!"the reason: {← d.status}" ((← d.status).startsWith "/tmp/third.pdf could not be opened: ")
+    check "no page of the second is left" (← d.state).pages.isEmpty
+    -- And the next one opens.
+    w.answer.set (plain (facts 3))
+    d.opensNext "/tmp/fourth.pdf"; d.calm
+    d.showsPage 0
+    -- Of two that are opened quickly the later one is shown.
+    w.answer.set fun _ => none
+    d.opensNext "/tmp/fifth.pdf"; d.elapse 50
+    d.opensNext "/tmp/sixth.pdf"; d.elapse 50
+    w.answer.set (plain (facts 4)); d.calm
+    same "the later one" (← d.title) "sixth.pdf - page 1/4 - LeanPDF"
+
+/-- What a document asks for on opening, from a real file. -/
+def settingsCase : Test Unit := do
+  let n := freeObject 5
+  let p : Paper := { squares 5 with
+    catalog := s!"/PageLayout /TwoColumnLeft /PageMode /UseThumbs /OpenAction [{pageObject 2} 0 R /Fit] \
+      /ViewerPreferences << /DisplayDocTitle true /Direction /R2L >>"
+    objects := ["<< /Title (A title of its own) >>"], trailer := s!"/Info {n} 0 R" }
+  onFile (← p.save "settings.pdf") fun d => do
+    let s ← d.state
+    check "two columns" (s.canvas.mode == .vertical && s.canvas.spread == .odd)
+    check "right to left" s.canvas.rtl
+    check "the thumbnails" (Side.visible s && s.side.panel == .thumbnails)
+    d.isOn "the page of the open action" 2
+    same "the title" (← d.title) "A title of its own - page 3/5 - LeanPDF"
+    let a ← need "page 3" (← d.pageBox 2)
+    let b ← need "page 4" (← d.pageBox 3)
+    check "page 3 is right of page 4" (b.x + b.w ≤ a.x)
+  let single : Paper := { squares 3 with catalog := "/PageLayout /SinglePage /OpenAction [99 0 R /Fit] /PageMode /Nonsense" }
+  onFile (← single.save "single.pdf") fun d => do
+    check "single page" ((← d.state).canvas.mode == .page)
+    d.isOn "an action without a page" 0
+    d.showsPage 0
+
+/-- Writes a program that stands in for the worker, and the runs that use it. -/
+def standIn (name script : String) : Test Run.Backend := do
+  let file := (← read).dir / name
+  IO.FS.writeFile file ("#!/bin/sh\n" ++ script)
+  IO.setAccessRights file { user := { read := true, write := true, execution := true } }
+  let file ← IO.FS.realPath file
+  return { workerExe := pure file }
+
+/-- The real worker, for a stand-in to end in. -/
+def realWorker : IO System.FilePath := return (← IO.appDir) / "worker"
+
+/-- A worker that never answers. -/
+def stallCase : Test Unit := do
+  let file ← (squares 1).save "one.pdf"
+  match ← live file (backend := ← standIn "sleeper" "exec sleep 600\n") with
+  | .error code => fault s!"exit code {code}"
+  | .ok d =>
+    try
+      let start ← IO.monoMsNow
+      d.elapse 200
+      d.reads "opening "
+      d.menu 4 "About LeanPDF"
+      d.reads "Version "
+      d.press "Close"
+      check "it is still opening" (← d.state).files.opening.isSome
+      d.until' "the open ends" (·.files.opening.isNone) 40
+      let ms := (← IO.monoMsNow) - start
+      check s!"at the worker's deadline of 20 s: {ms} ms" (15000 < ms && ms < 30000)
+      check s!"the reason: {← d.status}" (((← d.status).splitOn "could not be opened").length == 2)
+      d.plainWords
+      d.ctrl 'q'
+      same "it quits" (← d.ended.get) (some 0)
+    catch e => fault (toString e)
+    d.finish
+
+/-- No worker, or one that refuses to run. -/
+def noWorkerCase : Test Unit := do
+  let file ← (squares 1).save "one.pdf"
+  let missing := (← read).dir / "no-such-worker"
+  match ← live file (backend := { workerExe := pure missing }) with
+  | .error code => same "without a worker: exit code" code 1
+  | .ok d => fault "without a worker a window was opened"; d.finish
+  let count := (← IO.FS.realPath (← read).dir) / "count"
+  IO.FS.writeFile count ""
+  match ← live file (backend := ← standIn "refusing" s!"echo x >> '{count}'\nexit 4\n") with
+  | .error code => same "a worker that refuses: exit code" code 1
+  | .ok d =>
+    try
+      d.calm
+      let status ← d.status
+      check s!"the window says why: {status}" ((status.splitOn "could not confine itself").length == 2)
+      check "nothing is opened" (← d.state).pages.isEmpty
+      d.plainWords
+      same "it was started once" (← IO.FS.lines count).size 1
+    catch e => fault (toString e)
+    d.finish
+
+/-- A worker that is killed before its first answer. -/
+def startsCase : Test Unit := do
+  let file ← (squares 2).save "two.pdf"
+  let count := (← IO.FS.realPath (← read).dir) / "count"
+  IO.FS.writeFile count ""
+  let script := s!"echo x >> '{count}'\nn=$(/usr/bin/wc -l < '{count}')\n\
+    [ $((n % 3)) = 0 ] || kill -9 $$\nexec /usr/bin/env -i '{← realWorker}' \"$@\"\n"
+  match ← live file (backend := ← standIn "dying" script) with
+  | .error code => fault s!"exit code {code}"
+  | .ok d =>
+    try
+      d.calm
+      d.showsPage 0
+      same "the third one is used" (← IO.FS.lines count).size 3
+    catch e => fault (toString e)
+    d.finish
+
+/-- The process number of the worker that runs now, and how many there were. -/
+def Drive.worker (d : Drive) : Test (UInt32 × Nat) := do
+  let all ← d.ctx.workers.get
+  let w ← need "a worker" all.back?
+  return (w.child.pid, all.size)
+
+/-- Sends a signal to a process of ours, by its number. -/
+def signal (name : String) (pid : UInt32) : Test Unit := do
+  let r ← IO.Process.output { cmd := "/bin/sh", args := #["-c", s!"kill -{name} {pid}"] }
+  unless r.exitCode == 0 do fault s!"kill -{name} {pid}: {r.stderr}"
+
+/-- A worker that is killed, and one that hangs, are replaced. -/
+def restartCase : Test Unit := do
+  onFile (← (squares 30).save "thirty.pdf") fun d => do
+    d.showsPage 0
+    let (pid, n) ← d.worker
+    signal "KILL" pid
+    d.key .end; d.calm
+    d.showsPage 29
+    let (_, m) ← d.worker
+    check s!"another worker: {n}, then {m}" (n < m)
+    -- One that stands still is stopped at the deadline, and the page says so; until then the window is
+    -- alive. The next picture comes from a new worker.
+    let (pid, _) ← d.worker
+    signal "STOP" pid
+    d.key .home; d.elapse 100
+    d.menu 4 "About LeanPDF"; d.reads "Version "; d.key .escape
+    d.calm
+    check s!"the page says why it is missing: {← d.status}"
+      ((← d.status).startsWith "page 1: cannot render: " && (← d.state).canvas.failed.contains 0)
+    d.key (.character '+') { shift := true }; d.calm
+    d.showsPage 0
+    check "a third worker" (m < (← d.worker).2)
+
+/-- Late answers, answers for what nobody wants any more, a window that never waits. -/
+def asyncCase : Test Unit := do
+  let f := facts 40
+  scripted (plain f) fun d w => do
+    d.calm
+    w.answer.set fun | .render .. => none | r => plain f [] r
+    d.key .end; d.elapse 50
+    let old ← w.asked.get
+    check "the last page is asked for" (old.any fun | (_, .render 39 .., _) => true | _ => false)
+    d.isOn "the window does not wait for it" 39
+    let before ← w.cancelled.get
+    d.key .home; d.key .pageDown; d.elapse 50
+    check "what is out of view is given up" (before < (← w.cancelled.get))
+    -- An answer that comes although its request was given up: nobody takes it.
+    let late := old.filterMap fun (n, r, _) => (plain f [] r).map (n, ·)
+    d.instead.set fun | .work .collect => some (.work late) | _ => none
+    d.elapse 60
+    d.instead.set fun _ => none
+    check "a late answer changes nothing" !((← d.state).canvas.pictured 39)
+    w.answer.set (plain f); d.calm
+    check "the pages in view are there" ((← d.state).canvas.inView.all (← d.state).canvas.pictured)
+    -- A page that cannot be drawn says so and is not asked for again.
+    w.answer.set fun
+      | .render 39 .. => said (.error .pageFailed "it is broken")
+      | r => plain f [] r
+    d.key .end; d.calm
+    d.reads "page 40: cannot render: it is broken"
+    let n := (← w.all.get).size
+    d.elapse 500
+    same "no request is repeated" (← w.all.get).size n
+  -- With the real worker: the window goes on while a page takes long.
+  -- A page of many steps: each fill is the whole page.
+  let slow := "0.8 0.9 1 rg\n" ++ String.join (List.replicate 1200 "0 0 612 792 re f\n")
+  let p : Paper := { sheets := { content := square 0 } :: { content := slow } :: (List.range 8).map fun i => { content := square (i + 2) } }
+  onFile (← p.save "slow.pdf") fun d => do
+    d.menu 2 "Page Scrolling"
+    d.key .pageDown
+    for _ in [:8] do d.menu 3 "Next page"
+    d.isOn "over the slow page" (← d.state).canvas.page
+    d.key .end; d.calm
+    d.showsPage 9
+
+/-- A session with a real paper. -/
+def paperCase : Test Unit := do
+  onFile ((← need "--corpus" (← read).corpus) / "arxiv-1706.03762.pdf") fun d => do
+    same "pages" (← d.state).pages.size 15
+    check "its outline opens the side bar" (Side.visible (← d.state))
+    let ink : Test Nat := do d.count (← d.canvas) fun (r, _, _) => r < 128
+    for title in ["Page Scrolling", "Odd Spreads", "Even Spreads", "Vertical Scrolling", "No Spreads"] do
+      d.menu 2 title; d.calm
+      let n ← ink
+      check s!"{title}: the page is drawn: {n}" (2000 < n)
+    d.menu 2 "Fit width"; d.calm
+    for _ in [:3] do d.key (.character '+') { shift := true }
+    d.calm
+    check "text at a larger zoom" (2000 < (← ink))
+    let before := (← d.state).canvas.page
+    -- The third entry that the panel shows: `Model Architecture`.
+    let row ← need "a row of the outline" (← d.state).side.outlineSeen[2]?
+    let entry ← need "its entry" ((← d.state).side.outline.getD #[])[row]?
+    d.press entry.title; d.calm
+    let after := (← d.state).canvas.page
+    check s!"{entry.title}: from page {before + 1} to {after + 1}" (before != after)
+    d.key .left { alt := true }; d.calm
+    d.isOn "Back" before
+    d.key .end; d.calm
+    d.isOn "End" 14
+    check "the last page is drawn" (1000 < (← ink))
+
+/-- The cases of this file. -/
+def openCases : List Case := (List.range 4).map (fun i =>
+  { name := s!"gui.open.bad/adversarial-{i + 1}", needs := .worker, what := "a quarter of SRC/TEST/adversarial"
+    run := hostileCase i }) ++ [
+  { name := "gui.open.basic", needs := .worker, what := "a file, its pages, its title", run := basicCase },
+  { name := "gui.open.odd-name", needs := .worker, what := "names with brackets, quotes and other letters"
+    run := oddNameCase },
+  { name := "gui.open.bad", needs := .worker, what := "missing, a folder, not a PDF, cut off", run := badCase },
+  { name := "gui.open.limit", needs := .worker, what := "a page over a limit, in plain words", run := limitCase },
+  { name := "gui.open.settings", needs := .worker, what := "what the document asks for on opening", run := settingsCase },
+  { name := "gui.open.transitions", what := "nothing of the old document stays", run := transitionsCase },
+  { name := "gui.open.stall", needs := .worker, what := "an open that never ends, 20 s", run := stallCase },
+  { name := "gui.work.async", needs := .worker, what := "late answers, given up requests, no waiting", run := asyncCase },
+  { name := "gui.work.none", needs := .worker, what := "no worker, or one that cannot confine itself", run := noWorkerCase },
+  { name := "gui.work.restart", needs := .worker, what := "a killed and a hung worker are replaced, 20 s"
+    run := restartCase },
+  { name := "gui.work.starts", needs := .worker, what := "a worker that dies at once is replaced twice", run := startsCase },
+  { name := "gui.session.m9", needs := .papers, what := "a paper: layouts, zoom, outline, back", run := paperCase }]
+
+end LeanPdf.Shell.Gui.Test
