@@ -63,6 +63,8 @@ inductive Msg where
   | spread (m : View.SpreadMode)
   /-- The canvas has this size now. Sent by the dispatcher (`Gui/Update.lean`). -/
   | resized (size : Nat × Nat)
+  /-- A mouse button was released (`Part.clicks`). Sent by the dispatcher. -/
+  | released
 
 /-- **The canvas's part of the state.** -/
 structure Part where
@@ -108,5 +110,11 @@ structure Part where
   tiles : List (View.Key × View.Tile × Option LeanGtk.Image) := []
   /-- Where Back and Forward go. -/
   history : Links.History := {}
+  /-- Releases of a mouse button so far: the key of the canvas's node. lean-gtk gives the keyboard focus
+  to a node that takes the wheel when it is clicked, and draws a ring over it; with the ring its fast
+  path for scrolling (`PageShift`) is off and every frame is painted whole. A program can neither refuse
+  the focus nor give it up, but a node with another key is another node, which does not have it. Keys
+  come by subscription and need no focus. -/
+  clicks : Nat := 0
 
 end LeanPdf.Shell.Gui.Canvas

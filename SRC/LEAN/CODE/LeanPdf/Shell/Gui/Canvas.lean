@@ -183,6 +183,7 @@ def update (m : Msg) (s : State) : Step Part :=
   | .rotate _ => .notBuilt c "turning the pages" "30.11"
   | .scrollMode _ => .notBuilt c "another scroll mode" "30.11"
   | .spread _ => .notBuilt c "another arrangement of the pages" "30.11"
+  | .released => .same { c with clicks := c.clicks + 1 }
   | .resized view => settle s ({ c with view }.relayout s.opts s.pages)
 
 /-- News: another document starts at its top, the same one after a save stays where it is; voided images
@@ -278,6 +279,7 @@ def view (c : Part) (layers : Layer := fun _ _ => []) (minimum : Size := ⟨.ofP
     LeanGtk.View Gui.Msg :=
   .emit {
     kind := .custom "PageCanvas"
+    key := some (LeanGtk.Storable.encode c.clicks)
     props := {
       minimum, clipped := true,
       accessibilityLabel := some "Pages", accessibilityRole := some .image,

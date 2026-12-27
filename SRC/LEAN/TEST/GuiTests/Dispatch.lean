@@ -212,6 +212,17 @@ def gesture (k : LeanGtk.LogicalKey) (m : LeanGtk.Modifiers := {}) : Option Msg 
   let e : LeanGtk.Event := { raw := .key { physical := 0, logical := k, down := true, modifiers := m } }
   ((LeanGtk.Activation.State.initial.observe e).2).map (.gesture e)
 
+-- The release of a mouse button gives the canvas's node another key, so that it loses the focus and the
+-- ring that would make each frame of a scroll slow; the pages do not move and are not asked for again.
+#guard
+  let up : LeanGtk.Event := { raw := .pointer { position := ⟨5, 5⟩, action := .up 1 } }
+  match (LeanGtk.Activation.State.initial.observe up).2 with
+  | none => false
+  | some act =>
+    let (s, cmds) := run mostSteps [.gesture up act] opened []
+    let key (s : State) := s.canvasView.one.key
+    s.canvas.clicks == 1 && key s != key opened && s.canvas.top == opened.canvas.top && cmds.isEmpty
+
 -- A command of a key brings the activation of the press to the area: Copy needs it.
 #guard (gesture (.character 'c') { control := true }).any fun m =>
   match (handle m opened).send with

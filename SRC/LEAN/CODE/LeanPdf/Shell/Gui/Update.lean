@@ -128,8 +128,12 @@ def handle (m : Msg) (s : State) : Turn :=
   | .work m => .work s (Work.update m s)
   | .gesture e act => match e.raw with
     | .key k => key k (some act) s
-    | .pointer p => { state := s, send := [.pointer
-        { action := p.action, position := p.position, modifiers := p.modifiers } (some act)] }
+    | .pointer p =>
+      let released := match p.action with
+        | .up _ => [.canvas .released]
+        | _ => []
+      { state := s, send := .pointer
+          { action := p.action, position := p.position, modifiers := p.modifiers } (some act) :: released }
     | _ => { state := s }
   | .held k => if k.repeat then key k none s else { state := s }
   | .key k act => key k act s

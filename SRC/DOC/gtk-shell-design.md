@@ -343,6 +343,12 @@ Only Work knows serial numbers. An answer with a number that is not open is drop
 needs; `Sub.rawKeys` adds the repeats of a held key. Presses arrive for the whole window, without a count of clicks;
 moves of the pointer do not arrive (N2, N10: 30.12).
 
+**A click must not leave the focus on the canvas.** lean-gtk focuses a clicked node that takes the wheel and draws
+a ring over it; then its fast path for scrolling (`PageShift`) is off, and at scale 2 the p95 of the frame time was
+48 ms instead of 7 (30.9 has this too; its measurements never clicked). A program can neither refuse nor drop the
+focus, so `canvas .released` gives the node a new key (`Canvas.Part.clicks`). While the button is down the ring is
+there, and after Tab as well. Anything drawn over the pages has the same price: selection, marks, hits (30.12).
+
 **`Fx`**: `work` (ask, cancel, raise, collect, setDoc), `file` (read, compare, write, probe, seed, date; with a `Grant`
 or a path; **no `Op` gives the date yet**, the Tk viewer asks Tcl), `chooser` (start, list, stop, answer; types only until 30.7b), `link` (openUri), `log` (filesTouched).
 `Reply` has one constructor for each group and `notBuilt`, which the user sees. Copying is `Cmd.clipboardWrite` with
