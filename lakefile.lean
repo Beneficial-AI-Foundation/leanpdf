@@ -191,9 +191,9 @@ require jbig2 from git
 
 /-! ## lean-gtk, only with `-Kgtk=true` (task 30.6; ledger Decision D30 (11))
 
-The GUI toolkit of the second viewer. The pin is the head of lean-gtk's pull request 46, which is not
-merged yet, so it stays out of the ordinary build and of the release recipe until it is (ledger
-Decision 2026-12-27; then task 30.27 removes the option). `libraryOnly` keeps lean-gtk's own `Tests.*`
+The GUI toolkit of the second viewer. The pin is a commit on lean-gtk's main. It stays out of the
+ordinary build and of the release recipe until task 30.27 removes the option (ledger Decision
+2026-12-27). `libraryOnly` keeps lean-gtk's own `Tests.*`
 modules out, so `tests` and `fuzz` build with the option on too.
 
 * Build with it: `lake -R -Kgtk=true build …`. Back to normal: `lake -R build`. Lake keeps the
@@ -206,7 +206,7 @@ modules out, so `tests` and `fuzz` build with the option on too.
 meta if get_config? gtk == some "true" then
 require «lean-gtk» from git
   "https://github.com/Beneficial-AI-Foundation/lean-gtk.git" @
-  "9ee1949399bfa495c0470954b97cce8b8485478d"
+  "594e717410724aabcc0dd791de369d9a1f862869"
   with NameMap.empty.insert `libraryOnly "true"
 
 /-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the

@@ -536,6 +536,14 @@ case_gui_open_drop() {
   drag() { said="$(timeout 20 python3 -I "$source" "$@" 2>&1 | tr '\n' ' ')"; settle; }
   drag text "$dir/list" 1000
   case "$said" in *"status 0 "*) ;; *) fail "a dragged text: $said" ;; esac
+  # A source that closes its display right after its drop: the viewer stays, with its mark (lean-gtk issue 47).
+  local n
+  for n in 1 2 3 4 5; do
+    drag gone "$dir/list" 1000
+    kill -0 "$viewer" 2> /dev/null || { fail "drop $n of a source that has gone ends the viewer"; return; }
+    keys Escape; settle 0.2
+  done
+  until_title "\* words.pdf - page 1/2 - LeanPDF"
   # The files ask about the mark first; Cancel keeps it, Don't Save opens the PDF file among them.
   drag uris "$dir/list" 1000
   case "$said" in *"status 1 "*"asked text/uri-list"*"finished 1"*) ;; *) fail "dropped files: $said" ;; esac
@@ -544,8 +552,6 @@ case_gui_open_drop() {
   [ "$(py differ "$dir/lit.xwd" "$dir/back.xwd" 0 70 1200 860)" -lt 40 ] || fail "the page is not as before"
   drag uris "$dir/list" 1000
   keys shift+Tab Return; until_title "other.pdf - page 1/3 - LeanPDF"
-  # The case gone of the source (it closes its display right after its drop) is not run: it ends the viewer, and marks
-  # that are not saved are lost. A defect of lean-gtk (issue 47); row 30.41 brings the case back.
   quit
 }
 
@@ -802,6 +808,10 @@ case_gui_select_copy() {
   [ "$(py differ "$dir/open.xwd" "$dir/selected.xwd")" -gt 1000 ] || fail "nothing looks selected"
   keys ctrl+c; settle 0.2
   expect "the clipboard" "$(clipboard)" "first line to copy"
+  # Ten programs that ask for it and close their display before the answer (lean-gtk issue 47), then one that waits.
+  python3 -I "$repo/SRC/TOOLS/xclip-gone.py" 10 > "$dir/gone.txt" 2>&1 || fail "$(tail -1 "$dir/gone.txt")"
+  settle; kill -0 "$viewer" 2> /dev/null || { fail "a program that has gone ends the viewer"; return; }
+  expect "the clipboard after that" "$(clipboard)" "first line to copy"
   # Part of the line, from right to left; then a word with two clicks.
   local w=$(((x1 - x0 + 1) / 18))
   keys Escape; settle 0.6
