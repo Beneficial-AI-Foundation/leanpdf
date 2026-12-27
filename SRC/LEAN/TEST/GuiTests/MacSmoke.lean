@@ -90,6 +90,11 @@ def key (code : Nat) (text : String) (modifiers : Nat := 0) : List ByteArray :=
   record 14 (code := code) (modifiers := modifiers) (text := text) ::
     (if modifiers == command then [] else [record 15 (code := code) (modifiers := modifiers) (text := text)])
 
+/-- Whether the last picture is dark: the background of the status line, in the middle of the lowest row but one. -/
+def Seen.isDark (s : Seen) : Option Bool := s.picture.map fun (w, h, b, _) =>
+    let i := 4 * ((h - 2) * w + w / 2)
+    (List.range 3).foldl (fun n k => n + ((b[i + k]?).getD 0).toNat) 0 < 300
+
 /-- One step: records to play, and what must be seen after them, compared with what was seen before. -/
 structure Step where
   /-- Its name in the output. -/
@@ -149,6 +154,9 @@ def steps : List Step := [
     done := fun a b => b.pictures > a.pictures && b.frames > a.frames },
   { name := "About in the application menu shows ours", play := fun _ => [record 23], done := fun a b => b.frames > a.frames },
   { name := "Escape closes it", play := fun _ => key 53 "\x1b", done := fun a b => b.frames > a.frames },
+  { name := "the system becomes dark, and the window too", play := fun _ => [record 18 (code := 1) (modifiers := 64)]
+    done := fun a b => a.isDark == some false && b.isDark == some true },
+  { name := "it becomes light again", play := fun _ => [record 18 (modifiers := 64)], done := fun _ b => b.isDark == some false },
   { name := "a row of the menu bar brings full screen", play := row "Enter Full Screen"
     done := fun _ b => b.full.back? == some true, mayMiss := true },
   { name := "Escape leaves full screen"

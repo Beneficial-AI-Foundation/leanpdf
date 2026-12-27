@@ -14,9 +14,11 @@
      panel PATH     the user will choose this in the next panel; without a path he cancels it
      green          the green button: full screen on or off
      about          About in the application menu   pinch N      a pinch with a magnification of N/65536
+     dark, light    the system gets this appearance
      wait
    FAKE_WATCH: the names for VoiceOver that have this text are written too, each once.
-   Appearance fails with ENOTSUP. It says nothing about AppKit. */
+   When the appearance is asked for, it is dark with FAKE_LOOK=dark, and light otherwise. At the end the middle of the
+   lowest row but one of the picture is written, which is the background of the status line. It says nothing about AppKit. */
 #include "SurfaceFake.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -33,7 +35,7 @@ static size_t fake_length;
 /* Records that wait to be told. */
 static lgtk_mac_event fake_queue[64];
 static unsigned fake_first, fake_waiting;
-static int fake_full, fake_ax_told, fake_menu_told;
+static int fake_full, fake_ax_told, fake_menu_told, fake_follows;
 static char fake_script[4096], *fake_step;
 static uint64_t fake_step_at;
 /* The files that were told last, and what the user will choose. */
@@ -80,6 +82,12 @@ int lgtk_mac_open(uint32_t w, uint32_t h, const uint8_t *title, size_t size, int
 
 int lgtk_mac_close(void) {
     if (!fake_open) return EINVAL;
+    if (fake_layer && fake_layer->h > 1) {
+        /* A surface has blue first, an image red. */
+        const uint8_t *p = fake_layer->bytes + (fake_layer->h - 2) * fake_layer->stride + fake_layer->w / 2 * 4;
+        int r = fake_layer->image ? 0 : 2;
+        fprintf(stderr, "fake window: the lowest row is %02x%02x%02x\n", p[r], p[1], p[2 - r]);
+    }
     fake_reset();
     fake_open = 0;
     fprintf(stderr, "fake window: closed after %d frames, %d of them surfaces, %d faults\n",
@@ -111,6 +119,11 @@ static void fake_name(const char *path, uint32_t kind) {
     sprintf(out, "\n");
     fake_tell((lgtk_mac_event){.tag = LGTK_MAC_FILES, .code = ++fake_files_serial, .repeat = kind,
         .x = kind == 1 ? (int32_t)(fake_w * 32) : 0, .y = kind == 1 ? (int32_t)(fake_h * 32) : 0});
+}
+
+/* The appearance: dark or not, and texts of the usual size. */
+static void fake_look(int dark) {
+    fake_tell((lgtk_mac_event){.tag = LGTK_MAC_APPEARANCE, .code = (uint32_t)dark, .modifiers = 64});
 }
 
 /* One step of FAKE_PLAY. */
@@ -148,6 +161,9 @@ static void fake_do(char *step) {
         fake_tell((lgtk_mac_event){.tag = LGTK_MAC_MAGNIFY, .code = 1, .x = x, .y = y});
         fake_tell((lgtk_mac_event){.tag = LGTK_MAC_MAGNIFY, .code = 4, .x = x, .y = y, .dx = atoi(more)});
         fake_tell((lgtk_mac_event){.tag = LGTK_MAC_MAGNIFY, .code = 8, .x = x, .y = y});
+    } else if (!strcmp(step, "dark") || !strcmp(step, "light")) {
+        if (fake_follows) fake_look(!strcmp(step, "dark"));
+        else fprintf(stderr, "fake window: nobody asked for the appearance\n");
     } else if (strcmp(step, "wait")) fprintf(stderr, "fake window: does not know this step\n");
 }
 
@@ -268,7 +284,13 @@ int lgtk_mac_transfer(uint32_t op, uint64_t serial, uint64_t expiry, const uint8
 int lgtk_mac_service(uint64_t revision, const lgtk_mac_group *groups, size_t count) {
     if (count && (!groups || !revision)) return EINVAL;
     if (!fake_open) return ENOTCONN;
-    if (!revision) return ENOTSUP;
+    if (!revision) {
+        const char *look = getenv("FAKE_LOOK");
+        if (count || fake_follows++) return EINVAL;
+        fprintf(stderr, "fake window: the appearance is asked for\n");
+        fake_look(look && !strcmp(look, "dark"));
+        return 0;
+    }
     fake_revision = revision;
     fake_row_count = 0;
     for (size_t i = 0; i < count; ++i)

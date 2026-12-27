@@ -65,6 +65,20 @@ try "viewer-gtk-win a.pdf, with a screen reader and a dropped file, asked to clo
   "$out/viewer-gtk-win" C:/docs/a.pdf 2>&1 | tee drop.log
 grep -q 'title "ü b.pdf - page 1/' drop.log || { echo "fake.sh: the dropped file is not shown" >&2; status=1; }
 grep -q 'closed after .* 0 faults' drop.log || { echo "fake.sh: that run did not end well" >&2; status=1; }
+# The colour of the background of the status line, in the middle of the lowest row but one of a picture.
+shade() { python3 -I -c 'import sys
+d = open(sys.argv[1], "rb").read(); _, size, _, p = d.split(b"\n", 3); w, h = map(int, size.split())
+i = 3 * ((h - 2) * w + w // 2); print(p[i:i + 3].hex())' "$1"; }
+look() {
+  try "viewer-gtk-win a.pdf, settings $1, then ${2:-the same}" env FAKE_CLOSE_MS=3000 FAKE_LOOK="$1" ${2:+FAKE_LOOK_LATER="$2"} \
+    FAKE_PICTURE="$out/look.ppm" "$out/viewer-gtk-win" C:/docs/a.pdf
+  [ "$(shade "$out/look.ppm")" = "$3" ] && echo "the bars have the colour $3" ||
+    { echo "fake.sh: the bars have the colour $(shade "$out/look.ppm"), not $3" >&2; status=1; }
+}
+look light "" f9f9fa
+look dark "" 2b2a33
+look light dark 2b2a33
+look contrast light f9f9fa
 try "viewer-gtk-win without a file, asked to close after 3 s" \
   env FAKE_CLOSE_MS=3000 FAKE_PICTURE="$out/none.ppm" "$out/viewer-gtk-win"
 exit "$status"

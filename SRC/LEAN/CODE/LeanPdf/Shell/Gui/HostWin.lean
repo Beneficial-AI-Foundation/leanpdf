@@ -27,10 +27,12 @@ do on macOS, and files can be dropped on the window. The grants come with the an
 its answer is "failed", and the chooser in the window opens, which can show shares; a drop with such a file is refused
 without a word to the program (`Win/Loop.lean`, `State.dropped`).
 
-**What it has not.**
+**Light and dark** (`appearance`, task 30.44). lean-gtk asks for the settings before the first frame and gets a record with
+each change. Its own fields know them in the first frame, but the program is told after it, so the first frame has the
+light bars. In a contrast theme our bars are light or dark as the theme is; lean-gtk does not tell the colours of the
+theme (`Win/Appearance.lean`), so they are ours.
 
-* `appearance`: off, as on macOS: the colours of our bars are fixed and light (`Chrome/Look.lean`).
-* `pointer`: our operations have no call for the shape, so it stays the arrow.
+**What it has not.** `pointer`: our operations have no call for the shape, so it stays the arrow.
 -/
 
 namespace LeanPdf.Shell.Gui.Host
@@ -89,7 +91,8 @@ window; a scale that was asked for has no effect here. -/
 def winConfig (fonts : LayoutFonts .default) (cfg : LeanGtk.Driver.Config) (checkFrames : Bool) :
     LeanGtk.Win.Loop.Config Msg .default :=
   { backend := { fonts, background := cfg.background, applicationName := cfg.applicationName }
-    size := cfg.size, stopAfter := cfg.stopAfter, checkFrames, dialog := some winPanelAnswer }
+    size := cfg.size, stopAfter := cfg.stopAfter, checkFrames, dialog := some winPanelAnswer
+    appearance := true }
 
 /-- The most characters of a window's title, as `macTitleMax`: lean-gtk ends the run for a title of more than
 4096 bytes (`Win.Loop.Settings.of`), and a character has at most four. -/
