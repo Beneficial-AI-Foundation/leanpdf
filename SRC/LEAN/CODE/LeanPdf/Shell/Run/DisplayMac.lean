@@ -55,6 +55,7 @@ abbrev Ax.Rows := Array (ByteArray × String × String)
 @[extern "lgtk_mac_lean_configure"] private opaque configure (title : @& String)
   (minW minH maxW maxH : UInt32) : IO Unit
 @[extern "lgtk_mac_lean_next"] private opaque next (ms : UInt32) : IO (Option ByteArray)
+@[extern "lgtk_mac_lean_wake"] private opaque wakeWindow : IO Unit
 @[extern "lgtk_mac_lean_present"] private opaque present (w h : UInt32) (pixels : @& ByteArray) : IO Unit
 @[extern "lgtk_mac_lean_readback"] private opaque readback (w h budget : UInt32) : IO ByteArray
 @[extern "lgtk_mac_lean_surface_busy"] private opaque surfacesInUse : IO UInt32
@@ -246,7 +247,7 @@ has for files and links (task 30.14b): `Run/FileMode.lean` and `Run/Opener.lean`
 def backend (base : Backend := .default) : IO Backend := do
   let s : State := { dropped := ← IO.mkRef 0 }
   return { base with
-    window := s.window, workerExe := return workerIn (← IO.appDir)
+    window := s.window, ring := wakeWindow, workerExe := return workerIn (← IO.appDir)
     openUri := Opener.openWith Opener.systemOpener
     writable := FileMode.writable, copyMode := FileMode.copyMode }
 

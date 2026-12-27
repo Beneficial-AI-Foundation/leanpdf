@@ -16,8 +16,8 @@ without a name the window asks for one. The file is read here, through the grant
 (`Worker.ClientApp`).
 
 The window is opened after the worker has been started and asked for the document facts, so nothing
-waits for a parser. Answers arrive by the route of `Options.route`: a timer looks for them, or a task
-of the toolkit is held until they are there.
+waits for a parser. Answers arrive by the route of `Options.route`: they end the wait of the window,
+a timer looks for them, or a task of the toolkit is held until they are there.
 -/
 
 namespace LeanPdf.Shell.Gui
@@ -31,7 +31,7 @@ structure Setup where
   also when it changes (`Msg.scaled`). -/
   scale : Option LeanGtk.Scale := none
   /-- How the worker's answers arrive. -/
-  route : Route := .timer
+  route : Route := .late
   /-- Hand the pixels to the server in shared memory. -/
   sharedMemory : Bool := true
   /-- Whose keys and button order hold. -/
@@ -171,6 +171,7 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
     | .error e => App.eprintln s!"viewer-gtk: {e}"; return .error 1
   let emulated ← if setup.asksEmulation then App.perform .x64Emulated else pure false
   let session : Session := { worker, requests := ← App.mkRef [], document := ← App.mkRef 0, preview := ← App.mkRef none
+                             watch := ← App.mkRef none
                              desk := ← Exec.Desk.new worker.cfg worker.stall worker.stallOn setup.windows }
   if let .file { bytes, .. } := first then
     session.setDocument (some (firstDocument, bytes))
@@ -190,7 +191,7 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
 
 /-- What the loop asks of a session. -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=
-  { effect := s.effect, check := s.check }
+  { effect := s.effect, check := s.check, late := (· matches .work .watch), park := s.park, arrived := s.arrived }
 
 /-- The fonts of the window: the toolkit's own, and behind them those of the system. -/
 def Ready.fonts (r : Ready) (own : LeanGtk.LayoutFonts .default) : LeanGtk.LayoutFonts .default :=

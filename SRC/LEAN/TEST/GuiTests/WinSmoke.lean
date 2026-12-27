@@ -189,6 +189,8 @@ structure Script where
   failed : Nat := 0
   /-- The request to close was played. -/
   closing : Bool := false
+  /-- What the check of the bell said (`bell`); `none`: not done yet. -/
+  bell : Option (Except String String) := none
 
 /-- Nanoseconds without a frame that count as rest: only then does the next step begin. -/
 def rest : Nat := 300000000
@@ -221,9 +223,35 @@ def Script.move (s : Script) (now : Nat) : Option ByteArray × Option String × 
 /-- Writes down what was seen. -/
 def see (script : IO.Ref Script) (f : Seen → Seen) : IO Unit := script.modify fun s => { s with seen := f s.seen }
 
+/-- **The bell** (`Backend.ring`): a ring before a wait ends it, two rings end only one, and a ring from another thread
+ends a wait under way. A record of the shim that comes in between is given back, and the check is made again. -/
+def bell (base : Backend) : IO (Sum ByteArray (Except String String)) := do
+  let next (ns : UInt64) : IO (Option ByteArray × Nat) := do
+    let begin ← IO.monoNanosNow
+    let r : Option ByteArray ← base.window (.winNext ns)
+    return (r, ((← IO.monoNanosNow) - begin) / 1000000)
+  base.ring; base.ring
+  let (r, before) ← next 2000000000
+  if let some r := r then return .inl r
+  let (r, quiet) ← next 60000000
+  if let some r := r then return .inl r
+  let other ← IO.asTask (do IO.sleep 100; base.ring) .dedicated
+  let (r, during) ← next 2000000000
+  discard <| IO.wait other
+  if let some r := r then return .inl r
+  let what := s!"a ring before a wait ended it after {before} ms, the next wait of 60 ms took {quiet} ms, a ring after \
+    100 ms ended a third one after {during} ms"
+  return .inr (if before < 1000 && 40 ≤ quiet && 50 ≤ during && during < 1500 then .ok what else .error what)
+
 /-- The calls of the window, played into by the script and written down. -/
 def window (base : Backend) (script : IO.Ref Script) : (c : WindowCall) → IO c.Result
   | .winNext ns => do
+    -- Between two steps, once.
+    let now ← script.get
+    if now.bell.isNone && now.seen.pictures > 0 && !now.played && now.queue.isEmpty then
+      match ← bell base with
+      | .inl r => return some r
+      | .inr said => script.modify fun s => { s with bell := some said }
     let (played, line, next) := (← script.get).move (← IO.monoNanosNow)
     script.set next
     if let some line := line then
@@ -271,15 +299,19 @@ def counting (h : Gui.Host.Handlers Gui.Msg Gui.Fx Gui.Reply) (asked : IO.Ref (L
     let n := (answers.filter fun a => renders.contains a.1).length
     if n > 0 then
       App.modifyRef script fun s => { s with seen := { s.seen with pictures := s.seen.pictures + n } }
-  { effect := fun e => do
+  { h with
+    effect := fun e => do
       match e with
       | .work (.ask serial _ (.render ..) _) | .work (.ask serial _ (.renderRegion ..) _) =>
         App.modifyRef asked (serial :: ·)
       | _ => pure ()
       let r ← h.effect e
-      if let some (.work answers) := r then count answers
+      if let some r := r then count r.answers
       return r
-    check := h.check }
+    arrived := do
+      let late ← h.arrived
+      if let some (_, some r) := late then count r.answers
+      return late }
 
 /-- Red, green, blue and alpha of a picture whose bytes begin with blue. -/
 def rgba (b : ByteArray) : ByteArray :=
@@ -301,11 +333,14 @@ def run (dir : System.FilePath) (file : String) (more : List Step := []) : IO UI
     let s ← Gui.Host.runWin fonts (counting handlers asked script) prog config (checkFrames := true)
     App.setRef stats (some s)
     return s.code
+  -- Without a window a ring does nothing: here, and after the end.
+  base.ring
   let begin ← IO.monoNanosNow
   let code ← ctx.run do
     match ← Gui.start [file] Gui.winSetup with
     | .error code => return code
     | .ok r => r.show (r.fonts fonts) (host := host)
+  base.ring
   let time := ((← IO.monoNanosNow) - begin) / 1000000
   let s ← script.get
   let refusals := (← ctx.state.get).mon.refusals
@@ -327,9 +362,14 @@ def run (dir : System.FilePath) (file : String) (more : List Step := []) : IO UI
   IO.println s!"content, pixels:        {s.seen.size.1} x {s.seen.size.2.1} at {s.seen.size.2.2} dots per inch"
   IO.println s!"titles:                 {s.seen.titles}"
   IO.println s!"shapes of the pointer:  {s.seen.shapes}"
+  let (rang, bell) := match s.bell with
+    | none => (false, "not checked")
+    | some (.ok said) => (true, said)
+    | some (.error said) => (false, s!"FAILED: {said}")
+  IO.println s!"bell:                   {bell}"
   IO.println s!"refused by the monitor: {refusals}"
   let left := s.steps.length + (if s.closing then 0 else 1)
-  let good := code == 0 && s.failed == 0 && left == 0 && refused == 0 && refusals == 0
+  let good := code == 0 && rang && s.failed == 0 && left == 0 && refused == 0 && refusals == 0
   IO.println (if good then "smoke: passed" else s!"smoke: FAILED ({s.failed} steps failed, {left} not reached)")
   return if good then 0 else 1
 

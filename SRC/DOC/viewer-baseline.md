@@ -138,9 +138,39 @@ scale 2 the viewer depends on it: on a remote display, or where MIT-SHM is refus
 and 63 MiB at scale 2. When the 32 blocks of our interpreter run out (tried earlier in the task, with an older build, by 52 blocks
 in one session of resizing and with `--blocks=0` and `--blocks=1`), it goes on over the socket and the picture is the same.
 
-### The worker's answer: timer or task
+### The worker's answer
 
-Scroll through 100 pages, 184 to 186 answers a run.
+**The answer ends the window's wait (30.28, `gtk-shell-design.md` §7), against the timer.** `viewer-gtk-times --route=late|timer`,
+arxiv-2303.08774, window 1920 × 1080 logical pixels, X11 (Xvfb), alternating, three runs each, ms. "Picture": from the answer in our
+hands to the server's copy of the frame that shows it, only pages in view.
+
+| | Timer, 15 ms | Late answer |
+|---|---|---|
+| 40 jumps of 7 pages, scale 1. Answer to program: median | 8.0 / 8.2 / 8.3 | 0.1 / 0.1 / 0.1 |
+| p95 | 17.4 / 20.1 / 17.0 | 1.5 / 1.2 / 0.2 |
+| Answer to picture (n = 32): median | 9.5 / 10.2 / 12.1 | 3.2 / 4.0 / 3.3 |
+| p95 | 20.0 / 21.0 / 45.1 | 4.3 / 51.4 / 44.3 |
+| The same, scale 2. Answer to program: median | 9.4 / 7.0 / 9.7 | 0.2 / 0.2 / 0.2 |
+| p95 | 17.8 / 17.5 / 15.7 | 0.3 / 0.8 / 1.2 |
+| Answer to picture (n = 32): median | 17.0 / 14.9 / 17.3 | 7.4 / 7.6 / 7.5 |
+| p95 | 24.2 / 26.5 / 24.5 | 13.0 / 12.6 / 18.4 |
+| 1000 notches of the wheel, scale 1. Answer to program: median | 10.8 / 9.7 / 9.3 | 0.4 / 0.3 / 0.2 |
+| p95 | 16.6 / 16.4 / 17.6 | 5.8 / 5.0 / 5.3 |
+| Frames while pages are asked for: p95 | 8.2 / 8.0 / 8.2 | 6.4 / 6.0 / 6.1 |
+| Wake-ups a second while pages are asked for | 307 / 300 / 323 | 262 / 272 / 267 |
+| The same, scale 2. Answer to program: median | 8.4 / 11.3 / 10.4 | 7.1 / 7.4 / 8.4 |
+| p95 | 18.2 / 20.2 / 20.1 | 24.3 / 14.9 / 18.8 |
+| Frames while pages are asked for: p95 | 28.0 / 27.6 / 27.7 | 25.9 / 19.5 / 23.5 |
+| Wake-ups a second while pages are asked for | 198 / 206 / 193 | 215 / 244 / 226 |
+| Wake-ups in the last 5 s, idle | 9 / 9 / 9 | 9 / 9 / 8 |
+
+So a page is there 6 to 10 ms earlier (median). **Not better:** the p95 to the picture at scale 1 in two of three runs (the second
+also had slower renders; not traced), and scrolling at scale 2, where the loop is busy with frames and input goes first. There it
+also wakes a little more often. The jumps of the second round were repeated, for both routes, because a worker had been killed from outside.
+With every ring lost (`--ring=lost`, one run) all 100 answers came, the latest after 249 ms. With a thread that rings without a
+pause (`--ring=flood`, one run) input to frame stayed the same (median 4.6, p95 9.4); there were about 350 wake-ups a second.
+
+**Timer or task (30.9).** Scroll through 100 pages, 184 to 186 answers a run.
 
 | | Timer, 15 ms | Task |
 |---|---|---|
@@ -151,7 +181,7 @@ Scroll through 100 pages, 184 to 186 answers a run.
 | Wake-ups a second while a page is open, no input | about 160 | about 410 |
 | Wake-ups in 5 s, idle | 7 / 7 / 7 | 7 / 7 / 7 |
 
-Frame times are the same. `viewer-gtk` uses the timer. Idle over the corpus: 5 to 12 wake-ups in the last 5 s on each of the 81 files.
+Frame times are the same. `viewer-gtk` used the timer until 30.28. Idle over the corpus: 5 to 12 wake-ups in the last 5 s on each of the 81 files.
 (A first pass showed hundreds; its 5 s still contained key presses and renders. The same file gave 529 one second after the
 last key and 5 after eight seconds.) G3 asks for 0; the few left were not traced.
 

@@ -239,7 +239,8 @@ def answered (s : Session) (trace : IO.Ref Trace) (isSession : Bool) : Host.Hand
     App.modifyRef trace fun t =>
       let (done, asked) := t.asked.partition fun (serial, _, _) => r.any (·.1 == serial)
       { t with asked, lines := done.map (fun (_, p, start) => s!"render\t{p + 1}\t{ms (now - start)}") ++ t.lines }
-  { effect := fun
+  { s.handlers with
+    effect := fun
       | .link (.openUri text) => do
         let now ← App.monoNanosNow
         let (t, step) := next (← App.getRef trace) isSession now ((unmarked text).getD text)
@@ -254,9 +255,12 @@ def answered (s : Session) (trace : IO.Ref Trace) (isSession : Bool) : Host.Hand
           App.modifyRef trace fun t => { t with asked := t.asked.filter (·.1 != serial) }
         | _ => pure ()
         let reply ← s.effect e
-        if let some (.work r) := reply then got r
+        if let some r := reply then got r.answers
         return reply
-    check := s.check }
+    arrived := do
+      let late ← s.arrived
+      if let some (_, some r) := late then got r.answers
+      return late }
 
 /-- What the wrapped interpreter has seen. -/
 structure Watch where

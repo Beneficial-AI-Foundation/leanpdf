@@ -13,6 +13,7 @@ server (`Xvfb :N`; with `Xvfb :N -auth FILE` the server wants the cookie of FILE
 1. connect, the X11 setup exchange, a window that the server says is visible;
 2. shared memory: a block handed to the server, filled, copied by the server into a pixmap, and read
    back through the connection;
+   then the bell that ends a wait (`Backend.ring`): before, during and after the window;
 3. what must be refused: a DISPLAY that names another machine, closed and unknown connections, sizes
    over the bounds.
 
@@ -72,7 +73,7 @@ def Link.send (l : Link) (bytes : ByteArray) : App Unit := do
     off := off + n
     if n == 0 then
       let r ← perf (.displayWait l.id true (some 5000000000))
-      unless r.writable do fail "the server takes no bytes"
+      unless r.writable || r.interrupted do fail "the server takes no bytes"
   fail "the write does not end"
 
 /-- Reads until there are `n` bytes. -/
@@ -81,7 +82,7 @@ def Link.need (l : Link) (n : Nat) : App Link := do
   for _ in [0:100000] do
     if buffer.size ≥ n then return { l with buffer }
     let r ← perf (.displayWait l.id false (some 5000000000))
-    unless r.readable do fail "the server does not answer"
+    unless r.readable || r.interrupted do fail "the server does not answer"
     if let some b ← perf (.displayRead l.id Run.Display.maxRead) then
       if b.isEmpty then fail "the server closed the connection"
       if b.size > Run.Display.maxChunk then fail "a read over the chunk size"
@@ -236,6 +237,41 @@ def negatives (n : Nat) : App Nat := do
     (perf (.displayFill m 0 "a".toUTF8)))
   return bad
 
+/-- Resolves `n` promises: each rings once. -/
+def rings (n : Nat) : App Unit := do
+  for _ in [0:n] do
+    let p ← perf (.newPromise (α := Unit))
+    perf (.resolve p ())
+
+/-- Waits at most so many milliseconds; whether a ring ended the wait, and after how long. -/
+def waits (d : DisplayId) (ms : Nat) : App (Bool × Nat) := do
+  let begin ← perf .monoNanos
+  let r ← perf (.displayWait d false (some (ms * 1000000)))
+  if r.readable || r.hangup || r.error then fail "a quiet connection is not quiet"
+  return (r.interrupted, ((← perf .monoNanos) - begin) / 1000000)
+
+/-- **The bell** (`Backend.ring`): a ring before a wait, during one, many at once. -/
+def bell (d : DisplayId) : App Unit := do
+  rings 1
+  let (rung, ms) ← waits d 5000
+  unless rung && ms < 1000 do fail s!"a ring before the wait: {rung}, {ms} ms"
+  let (rung, ms) ← waits d 30
+  if rung || ms < 29 then fail s!"one ring ended two waits: {rung}, {ms} ms"
+  discard <| perf (.fork (dedicated := true) do perf (.sleep 100); rings 1)
+  let (rung, ms) ← waits d 5000
+  unless rung && 50 < ms && ms < 1000 do fail s!"a ring during the wait: {rung}, {ms} ms"
+  rings 1000
+  let (rung, _) ← waits d 5000
+  let (again, _) ← waits d 30
+  if !rung || again then fail s!"1000 rings, one wait: {rung}, {again}"
+  -- More than the sockets hold: the ring does not block, and a few waits take them all.
+  rings 10000
+  let mut n := 0
+  for _ in [0:100] do
+    if (← waits d 10).1 then n := n + 1 else break
+  unless 0 < n && n < 10 do fail s!"10000 rings ended {n} waits"
+  say s!"ok bell: before and during a wait, 1000 rings end one wait, 10000 end {n}"
+
 /-- The program. -/
 def program : App UInt32 := do
   let name := (← perf (.getEnv .display)).getD ""
@@ -247,12 +283,18 @@ def program : App UInt32 := do
   say s!"ok font: {(Run.Display.font 0).size} bytes"
   let a ← perf (.startupAuthority n)
   say s!"ok authority: file {a.path}, a cookie of {a.data.size} bytes"
+  -- Without a window a ring waits for the first wait, and there may be more than one wait takes.
+  rings 10000
   let d ← perf (.displayConnect n)
   exchange d a
   let r ← perf (.displayWait d false (some 20000000))
   if r.readable || r.hangup || r.error then fail "a quiet connection is not quiet"
   say "ok wait: 20 ms without an event"
+  bell d
   perf (.displayClose d)
+  -- After the window: nobody waits, and nothing blocks.
+  rings 10000
+  say "ok bell: 10000 rings after the end"
   let bad ← negatives n
   say s!"display-probe: {if bad == 0 then "all ok" else s!"{bad} FAILED"}"
   return if bad == 0 then 0 else 1

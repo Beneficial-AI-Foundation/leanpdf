@@ -129,6 +129,9 @@ structure Backend where
   /-- `Op.displayWait`. -/
   displayWait : DisplayId → Bool → Option Nat → IO DisplayReady := fun _ _ _ =>
     throw (unavailable "a display connection")
+  /-- After every `Op.resolve`: ends the present or the next wait of the program's own window. It is called from any
+  thread, also without a window, and must not block. By default there is nothing to wake. -/
+  ring : IO Unit := pure ()
   /-- `Op.displayClose`. -/
   displayClose : DisplayId → IO Unit := fun _ => throw (unavailable "a display connection")
   /-- `Op.displayReserve`. -/
@@ -452,7 +455,10 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .poll t => IO.hasFinished t
   | .cancel t => IO.cancel t
   | @Op.newPromise _ _ => IO.Promise.new
-  | .resolve p a => p.resolve a
+  | .resolve p a => do
+    -- First the value, then the ring, so that whoever wakes finds it. A failed ring is no error of the promise.
+    p.resolve a
+    try c.backend.ring catch _ => pure ()
   | .listDir p => listFolder p
   | .startupAuthority n => c.backend.startupAuthority n
   -- The chooser and the questions are drawn by the program: only the monitor takes note.

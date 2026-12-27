@@ -85,7 +85,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | New picture fades in over the scaled old one | no | yes | will lack | **gap 8** | — |
 | Jumps slide to their target; off with Reduce motion | no | yes | will lack; the page jumps, as in Tk | **gap 8** | — |
 | Sharp at the screen's scale; follows a move to another screen | scale read at start | yes | built on Linux: lean-gtk says the scale with the first view and after every change, and what was in view stays. Right after a change the old pictures are shown stretched, thumbnails as blank sheets, until the new ones come. macOS: planned, by the same message; Windows: built; the smoke run in CI plays a move to a display with twice the scale and back (§1.18) | 30.11, 30.17a, 30.29 | `gui.view.scale` |
-| "Rendering…" on a page not ready yet; the window goes on | yes | yes | planned; an answer comes up to 15 ms later until G3 | 30.11, 30.14, 30.28, G3 | `gui.work.async` |
+| "Rendering…" on a page not ready yet; the window goes on | yes | yes | built on Linux; the answer of the worker ends the wait of the window | 30.11, 30.14, 30.28, G3 | `gui.work.async` |
 | A page or tile drawn partly says so, with a dashed frame | yes | yes | will lack | **gap 5** | `gui.view.stopped` |
 | A page that hits a limit shows a plain sentence | yes | error text in the page | will lack | **gap 5** | `gui.open.limit` |
 
@@ -487,7 +487,7 @@ Two cases have no new case, both about Tcl. The other 52 have one.
 | `1j'' xfdf` | — | `gui.xfdf.roundtrip` | W |
 | `1j''' editors` | — | `gui.marks.text-draw` | H, W |
 | `1k view modes` | — | `gui.view.modes` | H |
-| `1m async` | — | `gui.work.async` | H, W |
+| `1m async` | — | `gui.work.async`, `gui.work.ring`, `gui.work.deaf` | H, W |
 | `1o wheelflow` | — | `gui.view.wheel` | H |
 | `1p keys` | Mac keys | `gui.keys.table` | H |
 | `1q r4` | — | `gui.view.mode-menu` | H |

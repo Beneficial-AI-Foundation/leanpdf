@@ -42,6 +42,7 @@ abbrev Ax.Rows := Array (ByteArray × String × String)
   (minW minH maxW maxH : UInt32) (full : Bool) : IO Unit
 @[extern "lgtk_win_lean_close"] private opaque closeWindow : IO Unit
 @[extern "lgtk_win_lean_next"] private opaque next (ns : UInt64) : IO (Option ByteArray)
+@[extern "lgtk_win_lean_wake"] private opaque wakeWindow : IO Unit
 @[extern "lgtk_win_lean_present"] private opaque present (w h row : UInt32) (rows : @& ByteArray) : IO Unit
 @[extern "lgtk_win_lean_readback"] private opaque readback (w h : UInt32) : IO ByteArray
 @[extern "lgtk_win_lean_copy"] private opaque copy (units : @& ByteArray) (deadline : UInt64) : IO Bool
@@ -268,7 +269,7 @@ def State.window (s : State) : (c : WindowCall) → IO c.Result
 console. -/
 def backend (base : Backend := .default) : IO Backend := do
   let s ← State.new
-  FilesWin.speaking { FilesWin.backend base with window := s.window }
+  FilesWin.speaking { FilesWin.backend base with window := s.window, ring := wakeWindow }
 
 /-- The bytes of a font linked into the program, as `Display.font`: by its place in lean-gtk's list
 (`FontAsset`), empty beyond its end. -/

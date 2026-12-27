@@ -691,6 +691,29 @@ def toolkitChecks : IO Nat := do
       (← ctx.state.get).mon.refusals == 0))
   return f
 
+/-- **`Op.resolve` rings after the promise has its value** (`Backend.ring`, task 30.28), also for a task that is made from it
+as `Worker.ClientApp.Session.submit` does; and a ring that fails changes nothing. -/
+def ringChecks : IO Nat := do
+  let looked ← IO.mkRef (0, 0)
+  let waiting ← IO.mkRef (none : Option (Task Nat))
+  let backend : Run.Backend := { ring := do
+    let some t ← waiting.get | throw (IO.userError "no bell")
+    let there ← IO.hasFinished t
+    looked.modify fun (n, m) => (n + 1, if there then m + 1 else m) }
+  let ctx ← Run.Ctx.new backend gtkConfig
+  let good ← ctx.run do
+    let p ← perf (.newPromise (α := Nat))
+    perf (.resolve p 7)
+    return (← perf (.await (p.resultD 0))) == 7
+  for i in [0:2000] do
+    let p : IO.Promise Nat ← IO.Promise.new
+    waiting.set (some (p.resultD 0))
+    -- Half of them from a thread of their own, as in the viewer.
+    if i % 2 == 0 then ctx.run (perf (.resolve p i))
+    else discard <| IO.wait (← ctx.run (perf (.fork (perf (.resolve p i)) (dedicated := true))))
+  return (← check "ring: a failing one changes nothing" good) +
+    (← check s!"ring: after the value, each time: {← looked.get}" ((← looked.get) == (2000, 2000)))
+
 /-! ## Files and addresses of the lean-gtk viewer (task 30.7b) -/
 
 /-- **The rules for files and addresses in the lean-gtk configuration.** `top/t` has `a.pdf` (named on
@@ -962,7 +985,7 @@ def run : IO Nat := do
   try
     return (← viewerChecks dir) + (← inspectorChecks dir) + (← runChecks) +
       (← filesTouchedChecks dir) + (← dropChecks dir) + (← uriChecks) +
-      (← toolkitChecks) + (← gtkFilesChecks dir) + (← systemChecks dir)
+      (← toolkitChecks) + (← ringChecks) + (← gtkFilesChecks dir) + (← systemChecks dir)
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 

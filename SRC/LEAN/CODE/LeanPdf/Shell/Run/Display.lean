@@ -48,6 +48,7 @@ open LeanPdf.Shell.Effect
 opaque Segment : Type
 
 @[extern "lgtk_connect"] private opaque openFd (name : @& ByteArray) : IO UInt32
+@[extern "lgtk_pair"] private opaque openPair : IO (UInt32 × UInt32)
 @[extern "lgtk_close"] private opaque closeFd (fd : UInt32) : IO Unit
 @[extern "lgtk_recv"] private opaque recv (fd count : UInt32) : IO (Option ByteArray)
 @[extern "lgtk_send"] private opaque send (fd : UInt32) (data : @& ByteArray) (off : USize) : IO Nat
@@ -159,6 +160,12 @@ structure State where
   connections : IO.Ref (Table Connection)
   /-- The shared memory. -/
   blocks : IO.Ref (Table Block)
+  /-- The bell: two connected sockets inside this process, which its children do not get. A byte written to `bell`
+  makes `ear` readable, and so ends a wait. They stay open until the process ends, so that a late ring never meets a
+  number that was given to another file. -/
+  bell : UInt32
+  /-- The end of the bell that a wait listens to. -/
+  ear : UInt32
 
 /-! ## The X authority file -/
 
@@ -304,16 +311,27 @@ def State.write (s : State) (d : DisplayId) (bytes : ByteArray) (offset : Nat) :
   if offset > bytes.size then throw (refused s!"a write from {offset} of {bytes.size} bytes")
   s.withFd d fun fd => send fd bytes offset.toUSize
 
-/-- `Op.displayWait`. It does not end early without a reason; a signal is reported. -/
+/-- `Backend.ring`: ends the present or the next wait. Never blocks. If the sockets are full, no byte is taken, and
+then enough rings are waiting. -/
+def State.ring (s : State) : IO Unit := discard (send s.bell (ByteArray.empty.push 1) 0)
+
+/-- The most rings that one wait takes. More are left for the next one. -/
+def maxRings : UInt32 := 4096
+
+/-- `Op.displayWait`. It does not end early without a reason; a signal and a ring are reported as `interrupted`. The
+rings so far are taken before it returns, so many of them end one wait. -/
 def State.wait (s : State) (d : DisplayId) (writable : Bool) (ns : Option Nat) :
     IO DisplayReady := do
   if ns.any (· > maxWaitNs) then throw (refused s!"a wait longer than {maxWaitNs} ns")
-  -- All ones: no limit, and no second descriptor.
+  -- All ones: no limit.
   let limit := (ns.map Nat.toUInt64).getD 0xffffffffffffffff
-  let flags ← s.withFd d fun fd => waitFd fd 0xffffffff writable false limit
+  let flags ← s.withFd d fun fd => waitFd fd s.ear writable false limit
   let bit (mask : UInt16) := flags &&& mask != 0
+  -- The ear's bits are eight places higher.
+  let rung := bit 0x100
+  if rung then discard (recv s.ear maxRings)
   return { readable := bit 1, writable := bit 2, hangup := bit 4, error := bit 8,
-           interrupted := bit 16 }
+           interrupted := bit 16 || rung }
 
 /-- `Op.displayClose`. The connection is out of the table even if the system reports an error. -/
 def State.close (s : State) (d : DisplayId) : IO Unit := do
@@ -349,13 +367,14 @@ def State.attach (s : State) (d : DisplayId) (m : ShmId) (packet : ByteArray) : 
 /-- **The X11 backend** of one run: `base` with the display fields, the rights of files and the opener
 of web addresses filled in, and empty tables. -/
 def backend (base : Backend := .default) : IO Backend := do
-  let s : State := { connections := ← IO.mkRef {}, blocks := ← IO.mkRef {} }
+  let (bell, ear) ← openPair
+  let s : State := { connections := ← IO.mkRef {}, blocks := ← IO.mkRef {}, bell, ear }
   return { base with
     startupAuthority := authority
     openUri := Opener.openWith Opener.systemOpener
     writable := FileMode.writable, copyMode := FileMode.copyMode
     displayConnect := s.connect, displayRead := s.read, displayWrite := s.write
-    displayWait := s.wait, displayClose := s.close, displayReserve := s.reserve
+    displayWait := s.wait, ring := s.ring, displayClose := s.close, displayReserve := s.reserve
     displayFill := s.fill, displayAttach := s.attach }
 
 /-- The bytes of a font linked into the program, by its place in lean-gtk's list (`FontAsset`); empty

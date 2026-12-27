@@ -47,6 +47,9 @@ inductive WorkFx where
   | raise (serial prio : Nat)
   /-- Collect the answers that are there. -/
   | collect
+  /-- Collect the answers that are there; if there is none, the answer to this comes later, with the next of them
+  (`Reply.news`). -/
+  | watch
   /-- The document that later requests are about: its number and bytes. -/
   | setDoc (source : Source) (doc : Option (Nat × ByteArray))
 
@@ -194,6 +197,8 @@ inductive ChooserReply where
 inductive Reply where
   /-- The finished requests with their numbers. -/
   | work (answers : List (Nat × Answer))
+  /-- The answer to `WorkFx.watch`: the finished requests, and why a worker was replaced. -/
+  | news (stopped : Option String) (answers : List (Nat × Answer))
   /-- A worker was found dead and replaced; why it stopped. The answers come with the next `WorkFx.collect`. -/
   | stopped (why : String)
   /-- About a file. -/
@@ -207,6 +212,11 @@ inductive Reply where
   /-- The effect is not carried out yet: what was asked for, and the row that builds it. -/
   | notBuilt (what row : String)
 
+/-- The answers of the worker in a reply. -/
+def Reply.answers : Reply → List (Nat × Answer)
+  | .work answers | .news _ answers => answers
+  | _ => []
+
 /-- **The one text for what does not work yet.** -/
 def notBuiltText (what row : String) : String := s!"not built yet: {what} (task {row})"
 
@@ -216,6 +226,7 @@ def Fx.name : Fx → String
   | .work (.cancel _) => "cancelling a request"
   | .work (.raise ..) => "hurrying a request"
   | .work .collect => "collecting answers"
+  | .work .watch => "waiting for answers"
   | .work (.setDoc ..) => "another document for the worker"
   | .file (.read g _) => s!"reading {g.path}"
   | .file (.compare _ g) => s!"comparing {g.path}"

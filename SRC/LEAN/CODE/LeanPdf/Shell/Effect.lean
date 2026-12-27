@@ -397,7 +397,7 @@ structure DisplayReady where
   hangup : Bool
   /-- The connection is broken. -/
   error : Bool
-  /-- A signal ended the wait. -/
+  /-- A signal ended the wait, or a promise that a task of this program resolved (`Op.resolve`). -/
   interrupted : Bool
   deriving DecidableEq, Repr
 
@@ -754,7 +754,9 @@ inductive Op : Type → Type 1 where
   | cancel {α : Type} (t : Task α) : Op Unit
   /-- A new promise (its task: `IO.Promise.result?`). -/
   | newPromise {α : Type} [Nonempty α] : Op (IO.Promise α)
-  /-- Resolve a promise. -/
+  /-- Resolve a promise. In the lean-gtk viewer this also ends the present or the next wait of the program's own
+  window (`displayWait`, `WindowCall.macNext`, `WindowCall.winNext`), so that it can look at what is there now. Only
+  this program's own window is woken; nothing is told to anybody else. -/
   | resolve {α : Type} (p : IO.Promise α) (a : α) : Op Unit
   /-- The lean-gtk viewer shows a file chooser in its own window, starting at the folder `start`: the
   home folder, or a name that an allowed operation returned. -/
@@ -777,7 +779,7 @@ inductive Op : Type → Type 1 where
   /-- Write from `offset` on; the number of bytes taken. -/
   | displayWrite (d : DisplayId) (bytes : ByteArray) (offset : Nat) : Op Nat
   /-- Wait at most `ns` nanoseconds (`none`: no limit) until bytes can be read, or written too when
-  `writable`. -/
+  `writable`; `resolve` ends it early. -/
   | displayWait (d : DisplayId) (writable : Bool) (ns : Option Nat) : Op DisplayReady
   /-- Close the connection. -/
   | displayClose (d : DisplayId) : Op Unit
