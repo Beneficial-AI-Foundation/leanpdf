@@ -6,7 +6,11 @@ import LeanPdf.Shell.Worker.ClientApp
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §7 and §8. The requests of the pure program go to
 the confined worker (`Worker.ClientApp`, as in the Tk viewer). Everything here only queues or looks, so
-the window never waits. Only row 30.14 edits this file; it adds the second session, for the preview.
+the window never waits. Only rows 30.12 and 30.14 edit this file.
+
+**The preview** (`Source.preview`: the document with the edits of marks that are in the file) has a session of its
+own, as in the Tk viewer, so that text and links go on coming from the document without its being parsed
+again. It is started with the first preview; its worker process only with the first request.
 -/
 
 namespace LeanPdf.Shell.Gui
@@ -19,6 +23,8 @@ structure Open where
   serial : Nat
   /-- The session's number. -/
   id : Nat
+  /-- The session. -/
+  source : Source := .document
   /-- The answer. -/
   reply : Task Answer
 
@@ -30,6 +36,8 @@ structure Session where
   requests : IO.Ref (List Open)
   /-- The number of the document that requests are about. -/
   document : IO.Ref Nat
+  /-- The session of the preview, once there was one, and the number of the preview. -/
+  preview : IO.Ref (Option (Worker.ClientApp.Session × Nat))
 
 /-- Takes the finished requests for which `want` holds. Never waits. -/
 def Session.collect (s : Session) (want : Nat → Bool) : App (List (Nat × Answer)) := do
@@ -42,37 +50,64 @@ def Session.collect (s : Session) (want : Nat → Bool) : App (List (Nat × Answ
   unless done.isEmpty do App.setRef s.requests rest.reverse
   return done.reverse
 
-/-- Queues a request of the program at the worker. -/
-def Session.submit (s : Session) (serial : Nat) (req : Worker.Protocol.Request) (prio : Nat) :
-    App Unit := do
-  let (id, reply) ← s.worker.submit (← App.getRef s.document) req prio
-  App.modifyRef s.requests (· ++ [{ serial, id, reply }])
+/-- The session of a source, and the number of its document. -/
+def Session.of (s : Session) : Source → App (Option (Worker.ClientApp.Session × Nat))
+  | .document => return some (s.worker, ← App.getRef s.document)
+  | .preview => App.getRef s.preview
+
+/-- Queues a request of the program at the worker. Without a preview a request for it has no worker: it is
+cancelled at once, so that the area that waits for it is not left waiting. -/
+def Session.submit (s : Session) (serial : Nat) (req : Worker.Protocol.Request) (prio : Nat)
+    (source : Source := .document) : App (Option Reply) := do
+  match ← s.of source with
+  | none => return some (.work [(serial, .cancelled)])
+  | some (worker, doc) =>
+    let (id, reply) ← worker.submit doc req prio
+    App.modifyRef s.requests (· ++ [{ serial, id, source, reply }])
+    return none
 
 /-- Names the document that later requests are about. -/
 def Session.setDocument (s : Session) (doc : Option (Nat × ByteArray)) : App Unit := do
   if let some (serial, _) := doc then App.setRef s.document serial
   s.worker.setDoc (doc.map fun (serial, bytes) => (serial, bytes, true))
 
-/-- **Carries out an effect for the worker.** The preview's session is not built: a request for it is
-answered as failed, so that the area that waits for it is not left waiting. -/
+/-- Names the preview that later requests are about, or drops it. -/
+def Session.setPreview (s : Session) (doc : Option (Nat × ByteArray)) : App Unit := do
+  match ← App.getRef s.preview, doc with
+  | none, none => return
+  | some (worker, serial), none =>
+    worker.setDoc none
+    App.setRef s.preview (some (worker, serial))
+  | old, some (serial, bytes) =>
+    let worker ← match old with
+      | some (worker, _) => pure worker
+      | none => Worker.ClientApp.Session.start s.worker.cfg
+    App.setRef s.preview (some (worker, serial))
+    worker.setDoc (some (serial, bytes, true))
+
+/-- Does something with the session of an open request. -/
+def Session.withOpen (s : Session) (serial : Nat) (f : Worker.ClientApp.Session → Nat → App Unit) : App Unit := do
+  for r in ← App.getRef s.requests do
+    if r.serial == serial then
+      if let some (worker, _) ← s.of r.source then f worker r.id
+
+/-- **Carries out an effect for the worker.** -/
 def Session.work (s : Session) (f : WorkFx) : App (Option Reply) := do
   match f with
-  | .ask serial .document req prio => s.submit serial req prio; return none
-  | .ask serial .preview .. =>
-    return some (.work [(serial, .response (.error .pageFailed
-      (notBuiltText "drawing edited saved marks" "30.14")) 0)])
-  | .setDoc .preview _ => return some (.notBuilt "drawing edited saved marks" "30.14")
+  | .ask serial source req prio => s.submit serial req prio source
   | .cancel serial =>
-    for r in ← App.getRef s.requests do
-      if r.serial == serial then s.worker.cancel r.id
+    s.withOpen serial (·.cancel ·)
     App.modifyRef s.requests (·.filter (·.serial != serial))
     return none
-  | .raise serial prio =>
-    for r in ← App.getRef s.requests do
-      if r.serial == serial then s.worker.raise r.id prio
-    return none
+  | .raise serial prio => s.withOpen serial (·.raise · prio); return none
   | .collect => return some (.work (← s.collect fun _ => true))
   | .setDoc .document doc => s.setDocument doc; return none
+  | .setDoc .preview doc => s.setPreview doc; return none
+
+/-- Stops the workers. -/
+def Session.shutdown (s : Session) : App Unit := do
+  if let some (worker, _) ← App.getRef s.preview then worker.shutdown
+  s.worker.shutdown
 
 /-- The task route: a task for `Work.Msg.waiting serial` ends when that request is answered, or when it
 is no longer open. -/
