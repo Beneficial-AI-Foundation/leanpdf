@@ -11,13 +11,6 @@ namespace LeanPdf.Shell.Gui.Test
 
 open LeanPdf LeanPdf.Core LeanPdf.Shell LeanPdf.Shell.App
 
-/-- The size of page `p` in the layout. -/
-def sizeOf' (s : State) (p : Nat) : Nat × Nat := ((View.placeOf s.canvas.places p).map fun q => (q.w, q.h)).getD (0, 0)
-
-/-- The point of a page that is shown at a point of the canvas (device pixels). -/
-def under (s : State) (x y : Nat) : Option (Nat × Raster.Geom.Pt) :=
-  (s.canvas.anchor s.pages x y).map fun a => (a.page, a.pt)
-
 /-- Checks that a zoom has kept the point at `(x, y)` of the canvas to within `far` device pixels. -/
 def kept (what : String) (before after : State) (x y : Nat) (far : Rat) : Test Unit := do
   match under before x y, under after x y, after.canvas.zooms[0]? with

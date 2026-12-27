@@ -170,15 +170,16 @@ def state (d : Drive) : IO State := return (← d.machine.get).machine.state.mod
 /-- **Waits until `ok` holds**, at most `seconds` of real time (or of the clock, without a real worker). -/
 def until' (d : Drive) (what : String) (ok : State → Bool) (seconds : Nat := 30) : Test Unit := do
   let start ← IO.monoMsNow
-  let clock ← d.now
+  -- The clock runs faster than real time, so only the time without a request at the worker counts.
+  let mut idle := 0
   for _ in [:1000000] do
     d.settle
     if ok (← d.state) then return
     let real := (← IO.monoMsNow) - start
-    let virtual := ((← d.now) - clock) / 1000000
-    let spent := if ← d.waiting then real else virtual
-    if seconds * 1000 < spent || (← d.ended.get).isSome then stop s!"did not happen in {seconds} s: {what}"
+    let waits ← d.waiting
+    if seconds * 1000 < (if waits then real else idle) || (← d.ended.get).isSome then stop s!"did not happen in {seconds} s: {what}"
     d.elapse 5
+    unless waits do idle := idle + 5
   stop s!"did not happen: {what}"
 
 /-- Whether nothing more is to come: no request, no step of a scroll, no tile. -/

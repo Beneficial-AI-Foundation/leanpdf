@@ -62,6 +62,13 @@ def Drive.middle (d : Drive) : IO (Int × Int) := do
   let c ← d.canvas
   return (c.x + c.w / 2, c.y + c.h / 2)
 
+/-- The size of page `p` in the layout. -/
+def sizeOf' (s : State) (p : Nat) : Nat × Nat := ((App.View.placeOf s.canvas.places p).map fun q => (q.w, q.h)).getD (0, 0)
+
+/-- The point of a page that is shown at a point of the canvas (device pixels). -/
+def under (s : State) (x y : Nat) : Option (Nat × Raster.Geom.Pt) :=
+  (s.canvas.anchor s.pages x y).map fun a => (a.page, a.pt)
+
 /-- Where page `p` is in the window, device pixels: also the part that is not in view. `none`: it is not in the
 layout. -/
 def Drive.pageBox (d : Drive) (p : Nat) : IO (Option Chrome.Box) := do
@@ -93,7 +100,6 @@ def Drive.drawn (d : Drive) (p : Nat) : Test Unit := do
 def Drive.showsPage (d : Drive) (p : Nat) : Test Unit := do
   let (x, y) ← d.middle
   same s!"the colour in the middle, page {p + 1}" (← d.pixel x y) (colour p)
-
 
 /-- Checks the current page. -/
 def Drive.isOn (d : Drive) (what : String) (p : Nat) : Test Unit := do
