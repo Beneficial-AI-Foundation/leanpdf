@@ -375,6 +375,11 @@ jobs:
       - name: The macOS viewer without AppKit
         run: SRC/NATIVE/macos/gtk/fake.sh
 
+      # Task 30.17a: the viewer for Windows with a stand-in for Win32.
+      - name: The Windows viewer without Win32
+        timeout-minutes: 10
+        run: SRC/NATIVE/windows/gtk/fake.sh
+
       # Reported only, like the Tk viewer's run: the thresholds on time are not for a shared runner.
       - name: Corpus run on the pinned subset (Xvfb)
         continue-on-error: true
