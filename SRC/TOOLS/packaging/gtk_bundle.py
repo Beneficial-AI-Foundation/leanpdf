@@ -96,17 +96,28 @@ ARCHIVE = re.compile(r"LeanPDF-gtk-(?:(linux)-(x86_64|aarch64)\.tar\.gz|(windows
 
 # ---- The present bundles. Name of the archive; the folder of LICENSE in it; the README; the texts beside LICENSE.
 TCL_TEXTS = ["LICENSE-tcl.txt", "LICENSE-tk.txt", "LICENSE-libtommath.txt", "LICENSE-nanosvg.txt",
-             "LICENSE-public-suffix-list.txt"]
+             "LICENSE-tkimggif.txt", "LICENSE-public-suffix-list.txt"]
 PRESENT = [(re.compile(name), folder, readme, ["LICENSE", "LICENSE-jbig2.txt", *more]) for name, folder, readme, more in [
-    (r"LeanPDF-linux-(?:x86_64|aarch64)\.tar\.gz", "LeanPDF", "README.txt", TCL_TEXTS),
+    (r"LeanPDF-linux-(?:x86_64|aarch64)\.tar\.gz", "LeanPDF", "README.txt", TCL_TEXTS + ["LICENSE-tclunixfcmd.txt"]),
     (r"LeanPDF-windows-x86_64\.zip", "LeanPDF", "README.txt", TCL_TEXTS + ["LICENSE-zlib.txt"]),
     (r"LeanPDF-macos-arm64\.zip", "LeanPdf.app/Contents/Resources", None, []),
     (r"(LeanPDF-inspect-.+)\.tar\.gz", None, "README.md", [])]]   # None: the archive's own name
-# Words that a text must have, so that another file or a cut one is noticed.
-WORDS = {"LICENSE-libtommath.txt": b"LibTom", "LICENSE-zlib.txt": b"Jean-loup Gailly",
-         "LICENSE-nanosvg.txt": b"Mikko Mononen", "LICENSE-public-suffix-list.txt": b"Mozilla Public",
-         "licences/lean.txt": b"Apache License", "licences/lean-third-party.txt": b"GNU LESSER GENERAL PUBLIC LICENSE",
-         "licences/SOURCES.txt": b"GNU MP library"}
+# Words that a text must have, so that another file or a cut one is noticed. Those that the build cuts out of a source
+# file have words from the beginning to the end of the notice, so that a changed source is noticed.
+WORDS = {"LICENSE-libtommath.txt": [b"LibTom"], "LICENSE-zlib.txt": [b"Jean-loup Gailly"],
+         "LICENSE-nanosvg.txt": [b"Copyright (c) 2013-14 Mikko Mononen", b"Permission is granted to anyone",
+                                 b"3. This notice may not be removed", b"(C) 2002-2004 Maxim Shemanarev", b" */"],
+         "LICENSE-tkimggif.txt": [b"Copyright 1990, David Koblas.", b"Permission to use, copy, modify, and distribute",
+                                  b"notice appear in supporting documentation.",
+                                  b"without express or implied warranty.", b" */"],
+         "LICENSE-tclunixfcmd.txt": [b"The Regents of the University of California. All rights reserved.",
+                                     b"2. Redistributions in binary form must reproduce", b"3. Neither the name",
+                                     b"THIS SOFTWARE IS PROVIDED BY THE REGENTS", b"ADVISED OF THE POSSIBILITY", b" */"],
+         "LICENSE-public-suffix-list.txt": [b"subject to the terms of the Mozilla Public", b"License, v. 2.0.",
+                                            b"https://mozilla.org/MPL/2.0/."],
+         "licences/lean.txt": [b"Apache License"],
+         "licences/lean-third-party.txt": [b"GNU LESSER GENERAL PUBLIC LICENSE"],
+         "licences/SOURCES.txt": [b"GNU MP library"]}
 
 # ---- Tcl and Tk. In a program: the names of the libraries and of their C functions. The words TCL_LIBRARY,
 # TK_LIBRARY and /tcl9.0 are not among them: Shell/Run/Opener.lean, which takes these variables out of the
@@ -359,8 +370,10 @@ def check_texts(path):
             yield f"{top}/{name}: missing"
         elif not files[name].strip():
             yield f"{top}/{name}: empty"
-        elif WORDS.get(name, b"") not in files[name]:
-            yield f"{top}/{name}: does not say {WORDS[name].decode()}"
+        else:
+            for words in WORDS.get(name, []):
+                if words not in files[name]:
+                    yield f"{top}/{name}: does not say {words.decode()}"
     for name, _, package, file in LICENCES:
         if package == HERE and files.get(f"licences/{name}", b"") not in (b"", (HERE / file).read_bytes()):
             yield f"{top}/licences/{name}: not our text"
@@ -567,7 +580,7 @@ def self_test():
                   "LeanPDF-inspect-v1-linux-x86_64.tar.gz"]:
             _, top, readme, names = next(p for p in PRESENT if p[0].fullmatch(a))
             top = top or a.removesuffix(".tar.gz")
-            good = {n: (WORDS.get(n, b"text"), 0o644) for n in names + [f"licences/{n}" for n in CORE_FILES]}
+            good = {n: (b"\n".join(WORDS.get(n, [b"text"])), 0o644) for n in names + [f"licences/{n}" for n in CORE_FILES]}
             good |= {f"licences/{n}": (texts[n], 0o644) for n in CORE_FILES if n in texts}
             if readme:
                 good[readme] = (b"licences/ has the texts, among them those of GMP", 0o644)
@@ -576,6 +589,10 @@ def self_test():
             present("as it should be", good, None)
             for n in good:
                 present(f"without {n}", {m: f for m, f in good.items() if m != n}, f"{top}/{n}: missing")
+            for n in sorted(good.keys() & WORDS.keys()):
+                for words in WORDS[n]:
+                    present(f"{n} without {words.decode()}", good | {n: (good[n][0].replace(words, b"x"), 0o644)},
+                            f"{n}: does not say {words.decode()}")
             present("an empty text", good | {"LICENSE-jbig2.txt": (b"\n", 0o644)}, "empty")
             present("another text", good | {"licences/gmp.txt": (b"text", 0o644)}, "not our text")
             present("the wrong file", good | {"licences/lean.txt": (b"text", 0o644)}, "does not say Apache")

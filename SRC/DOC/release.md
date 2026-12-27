@@ -37,7 +37,7 @@ built twice or signed by VeriLib.
 | `bin/viewer`, `bin/worker`, `bin/inspect` | the viewer, the confined document worker (found next to the viewer), the inspector |
 | `lib/` | Tcl/Tk 9.0.4, built from source in the recipe (shared libraries and script libraries) |
 | `README.txt`, `LICENSE`, `LICENSE-jbig2.txt`, `LICENSE-tcl.txt`, `LICENSE-tk.txt` | [`SRC/TOOLS/packaging/linux/README.txt`](../TOOLS/packaging/linux/README.txt) and the licenses |
-| `LICENSE-libtommath.txt`, `LICENSE-nanosvg.txt`, `LICENSE-public-suffix-list.txt`, `licences/` | parts of Tcl and Tk, and what is linked into the programs ([The present bundles](#the-present-bundles)) |
+| `LICENSE-libtommath.txt`, `LICENSE-nanosvg.txt`, `LICENSE-tkimggif.txt`, `LICENSE-tclunixfcmd.txt`, `LICENSE-public-suffix-list.txt`, `licences/` | parts of Tcl and Tk, and what is linked into the programs ([The present bundles](#the-present-bundles)) |
 
 Fonts are not bundled (the URW base-35 fonts are AGPL-3.0 with a font exception; see
 `SRC/LEAN/CODE/LeanPdf/Shell/Fonts.lean`): users install `fonts-urw-base35` or `fonts-texgyre` for PDFs
@@ -165,8 +165,8 @@ entitlements: the worker confines itself with `sandbox_init`, which the hardened
 (d)) holds the Tk viewer, the document worker and the inspector in `bin/` with the Tcl/Tk DLLs next to
 them, the Tcl/Tk scripts in `lib/`, [`README.txt`](../TOOLS/packaging/windows/README.txt) and the
 licences: `LICENSE`, `LICENSE-jbig2.txt`, `LICENSE-tcl.txt`, `LICENSE-tk.txt`, those of parts of Tcl and Tk
-(`LICENSE-libtommath.txt`, `LICENSE-zlib.txt`, `LICENSE-nanosvg.txt`, `LICENSE-public-suffix-list.txt`) and the folder
-`licences/`.
+(`LICENSE-libtommath.txt`, `LICENSE-zlib.txt`, `LICENSE-nanosvg.txt`, `LICENSE-tkimggif.txt`,
+`LICENSE-public-suffix-list.txt`) and the folder `licences/`.
 The programs carry no Windows code signature.
 
 The build runs every suite and skips none, the worker's confinement included, and writes no archive if
@@ -455,15 +455,30 @@ come from the source archives that the build unpacks:
 |---|---|---|---|
 | libtommath, in Tcl's library or beside it | Linux, Windows | `libtommath/LICENSE` | `LICENSE-libtommath.txt` |
 | zlib, in Tcl's DLL or beside it | Windows; on Linux it is the system's | `compat/zlib/LICENSE` | `LICENSE-zlib.txt` |
-| NanoSVG, in Tk's library | Linux, Windows | `generic/nanosvg.h`, lines 1 to 27 | `LICENSE-nanosvg.txt` |
-| the Public Suffix List, `lib/tcl9.0/cookiejar0.2/public_suffix_list.dat.gz` | Linux, Windows | its lines 1 to 3, which name the MPL 2.0 | `LICENSE-public-suffix-list.txt` |
+| NanoSVG, in Tk's library | Linux, Windows | `generic/nanosvg.h`, first comment | `LICENSE-nanosvg.txt` |
+| the reader of GIF pictures, in Tk's library: parts of David Koblas' giftoppm | Linux, Windows | `generic/tkImgGIF.c`, first comment | `LICENSE-tkimggif.txt` |
+| copying and deleting of folders, in Tcl's library: parts from NetBSD | Linux | `unix/tclUnixFCmd.c`, first comment | `LICENSE-tclunixfcmd.txt` |
+| the Public Suffix List, `lib/tcl9.0/cookiejar0.2/public_suffix_list.dat.gz` | Linux, Windows | its first paragraph, which names the MPL 2.0 | `LICENSE-public-suffix-list.txt` |
 
-LeanPDF does not use the cookie package that brings the list; it stays, so that no file is taken away. Not covered: Tk's
-`generic/tkImgGIF.c` has a notice of its own (David Koblas, 1990), which asks to be repeated in the documentation.
+LeanPDF does not use the cookie package that brings the list; it stays, so that no file is taken away.
+
+`generic/`, `unix/`, `win/`, `library/`, Tk's `xlib/` and Tcl's `compat/` (without zlib) were searched on 2026-12-27 for other
+notices, by words such as "permission", "redistribution" and "copyright". Found, and **not** added:
+
+| Notice | Why not |
+|---|---|
+| Henry Spencer's regular expressions (`generic/reg*.c`, in Tcl's library) | asks only copies of the source to keep it; to be named in the documentation is a wish, "not a requirement" |
+| The Open Group, Digital, Hewlett-Packard, Apollo, Sun (Tk's `xlib/X11/*.h`) | asks for "supporting documentation". **Open**: only the Windows build uses these headers, for declarations and numbers; whether a program then contains a portion of them is not judged here. `generic/ks_names.h`, names of keys on both systems, is kept in step with one of them |
+| Vimix icons, CC BY-SA 4.0 (Tk's `library/icons.tcl`) | the file is in the bundle and names project and licence itself |
+| Bootstrap icons, MIT (Tk's `library/demos/widget`) | as before; the text of the licence is not in Tk's sources |
+| `compat/fake-rfc2553.c`, BSD | not in the Linux library, which uses the system's `getaddrinfo`; Windows does not compile it |
+| `unix/tclLoadAix.c` | AIX only |
+| `generic/tclDate.c`, made by GNU Bison | its special exception allows other terms |
 
 **The check.** `gtk_bundle.py check-texts ARCHIVE` says which of these texts a finished archive lacks, and whether one is empty,
-is another file, or is not mentioned in the README. It does not look at the other files. `release.yml` stops when it finds a
-fault. The three scripts that VeriLib runs only report it (`WARNING: licence texts`), because a release must not fail for a
+is another file, or the README does not name `licences/` and GMP. In the texts that are cut out of a source file it looks for
+words from the beginning to the end of the notice, so that a changed source is noticed. It does not look at the other files.
+`release.yml` stops when it finds a fault. The three scripts that VeriLib runs only report it (`WARNING: licence texts`), because a release must not fail for a
 text. For the same reason `--core` goes on when Lean's folder has no `LICENSE` or `LICENSES`: it prints a warning, and
 `SOURCES.txt` says that the text is not there. Look for `WARNING` in VeriLib's `build.log`.
 

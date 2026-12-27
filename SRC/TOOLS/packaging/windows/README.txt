@@ -21,7 +21,7 @@ Contents
   LICENSE-jbig2.txt  JBIG2 decoder (MIT)
   LICENSE-tcl.txt    Tcl
   LICENSE-tk.txt     Tk
-  LICENSE-libtommath.txt, LICENSE-zlib.txt, LICENSE-nanosvg.txt
+  LICENSE-libtommath.txt, LICENSE-zlib.txt, LICENSE-nanosvg.txt, LICENSE-tkimggif.txt
                      parts of Tcl and Tk
   LICENSE-public-suffix-list.txt
                      a list that comes with Tcl's cookie package and that LeanPDF

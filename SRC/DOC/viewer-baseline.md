@@ -431,8 +431,8 @@ The human agreed on 2026-12-27 to this exception to M30 (1). Files are only adde
 
 | Bundle | Before | After | Added |
 |---|---|---|---|
-| Linux | 437 | 458 | `licences/` (18), `LICENSE-libtommath.txt`, `LICENSE-nanosvg.txt`, `LICENSE-public-suffix-list.txt` |
-| Windows, by GitHub | 1,031 | 1,053 | the same 21 and `LICENSE-zlib.txt` |
+| Linux | 437 | 460 | `licences/` (18), `LICENSE-libtommath.txt`, `LICENSE-nanosvg.txt`, `LICENSE-tkimggif.txt`, `LICENSE-public-suffix-list.txt`, `LICENSE-tclunixfcmd.txt` |
+| Windows, by GitHub | 1,031 | 1,054 | the same without `LICENSE-tclunixfcmd.txt`, and `LICENSE-zlib.txt` |
 | macOS app, before `codesign` | 7 | 25 | `Contents/Resources/licences/` (18) |
 | Inspector | 4 | 22 | `licences/` (18). Before: the program, `README.md`, `LICENSE`, `LICENSE-jbig2.txt` |
 

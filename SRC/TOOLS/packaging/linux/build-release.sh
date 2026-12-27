@@ -74,8 +74,11 @@ cp "$tclsrc/license.terms" "$dist/LICENSE-tcl.txt"
 cp "$tksrc/license.terms" "$dist/LICENSE-tk.txt"
 # Parts of Tcl and Tk with terms of their own (SRC/DOC/release.md, "The present bundles").
 cp "$tclsrc/libtommath/LICENSE" "$dist/LICENSE-libtommath.txt"
-sed -n 1,27p "$tksrc/generic/nanosvg.h" > "$dist/LICENSE-nanosvg.txt"
-gzip -dc "$tclsrc/library/cookiejar/public_suffix_list.dat.gz" | sed -n 1,3p > "$dist/LICENSE-public-suffix-list.txt"
+# Of a source file its first comment, of the list its first paragraph; `check-texts` looks whether they are the notices.
+sed -n '1,/\*\//p' "$tksrc/generic/nanosvg.h" > "$dist/LICENSE-nanosvg.txt"
+sed -n '1,/\*\//p' "$tksrc/generic/tkImgGIF.c" > "$dist/LICENSE-tkimggif.txt"
+sed -n '1,/\*\//p' "$tclsrc/unix/tclUnixFCmd.c" > "$dist/LICENSE-tclunixfcmd.txt"
+gzip -dc "$tclsrc/library/cookiejar/public_suffix_list.dat.gz" | sed -n '1,/^$/p' > "$dist/LICENSE-public-suffix-list.txt"
 # What is linked into the three programs.
 python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$lean" --core "$jpx" "$jbig2" "$dist/licences"
 chmod 0755 "$dist/leanpdf" "$dist/install-desktop.sh" "$dist/bin/viewer" "$dist/bin/worker" "$dist/bin/inspect"
