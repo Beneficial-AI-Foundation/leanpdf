@@ -1,0 +1,118 @@
+# Checks that need a Mac
+
+Everything that this project could not check without a real Mac, in one list. It is written for a person or an agent
+at a Mac who has not seen the work before. The work itself is Phase 30 of [progress.md](../../progress.md) (pull request #39, branch
+`phase-30-lean-gtk-viewer`). Started 2026-12-27.
+
+There are two programs:
+
+* **`LeanPdf.app`**, the app that exists today (Swift, `SRC/NATIVE/macos/`). Part A.
+* **`LeanPdfGtk.app`**, the additional viewer on lean-gtk. Parts B to D.
+
+## State: what can be run now
+
+| Part | Subject | Ready |
+|---|---|---|
+| A | The app that exists today | **yes** |
+| B | The new viewer shows a file | no: waits for ledger row 30.16a |
+| C | The new viewer with files, menus, input methods, trackpad | no: waits for 30.16b and 30.30–30.35 |
+| D | Speed and the finished bundles | no: waits for 30.21–30.23 |
+
+A part is run only when this table says yes. The loop that builds the viewer changes the table and adds the exact commands of a part when it
+becomes ready.
+
+## Rules
+
+1. macOS 26 on Apple silicon, with the Xcode command line tools and elan. Write down the macOS version, the Mac, the displays with their scale, and
+   the commit (`git rev-parse HEAD`).
+2. Copy PDFs into a new folder and work on the copies. Never save into `SRC/TEST/`. The corpus is fetched by
+   `python3 -I SRC/TOOLS/corpus/pinned.py --fetch`.
+3. Do not change code, a test, a limit or an expected value to make a check pass. A defect is written down, not repaired.
+4. A check that was not made is "not tried", with the reason. It is never "ok".
+5. The column **Who** says what a check needs. *Agent*: a command shows the result. *Screen*: someone must see the window; an agent
+   can do it if it may take screenshots and send input (System Settings → Privacy & Security: Screen Recording and Accessibility; the
+   person at the Mac decides on that). *Person*: hands, a trackpad, a second display or a judgement.
+6. Results go into the section [Results](#results) of this file: one row for each check, with a screenshot or the output for a defect. Commit
+   on a branch of its own and open a pull request. Do not edit `progress.md`.
+
+## Part A: the app that exists today
+
+Build and the checks without a window:
+
+```sh
+lake build
+SRC/NATIVE/macos/build.sh        # SRC/NATIVE/macos/build/LeanPdf.app
+SRC/NATIVE/macos/tests/run_all.sh --no-build
+SRC/TOOLS/macos-smoke.sh --no-build
+```
+
+| ID | Check | Expected | Who |
+|---|---|---|---|
+| A0 | The four commands above | exit code 0 each | Agent |
+| A1 | Open a large file; scroll another document while it opens | scrolling is smooth; `opening NAME...` can be read, and does not flicker for small files | Person |
+| A2 | Save a large file with a new mark; scroll and zoom meanwhile | the window goes on; the view does not jump when the file is read again | Screen |
+| A3 | ⌘W, ⌘Q and a drop from Finder while it saves | each is refused with a message that one notices; the saved file is whole | Screen |
+| A4 | The sheets "Overwrite" and "unsaved marks" | they look and answer as the texts say; Cancel changes nothing | Screen |
+| A5 | Type in a note or a text box while an XFDF file is imported | the typed text stays | Screen |
+| A6 | Sidebar open, 400 % and 800 %; then show and hide the sidebar and drag its edge at Page Width | both edges of the page can be reached; the page keeps the width of the view | Screen |
+| A7 | A diagonal swipe on the trackpad at 400 % in continuous mode; a vertical one at Page Width | both axes move together; the vertical one does not shift the page sideways | Person |
+| A8 | ⌫ on a selected mark, and on an open note | the mark or the note goes; ⌘Z brings it back | Screen |
+| A9 | Drag from Finder: a PDF onto the page, the sidebar, the toolbar and the Dock icon (app running and not); a `.txt`; a PDF while there are unsaved marks | the PDF opens; the `.txt` is refused with a message; the question about the marks comes first | Person |
+| A10 | The note icon at the end of a highlight, in our app; after a save, the file in Preview and Acrobat | ours is at the end of the highlight and covers no text; there the comment opens from the highlight (it has no icon), and a note on the page shows its icon | Person |
+| A11 | Click an `https` link, and an outline item with an address; a very long address | the warning with the whole address, which scrolls; Return, Escape and ⌘. cancel; only Open in Browser opens it | Screen |
+
+## Part B: the new viewer shows a file (30.16a)
+
+Commands: added when the part is ready.
+
+| ID | Check | Expected | Who |
+|---|---|---|---|
+| B1 | Start with a PDF on the command line, from the bundle and from the build folder | the page shows; the title names the file; exit code 0 after closing | Agent, Screen |
+| B2 | Scroll with a mouse wheel and with the trackpad, slowly, fast, and diagonally at 300 % | smooth; the axes move together; the page follows the fingers | Person |
+| B3 | Zoom by keys, buttons and menu | the same place stays in view; the text becomes sharp | Screen |
+| B4 | Move the window between two displays of different scale | sharp on both; the same size on the desk; the same place in view | Person |
+| B5 | Pointer over text, a link, a mark, the paper, the sidebar's divider, and with Draw and Add text | I-beam, hand, hand, arrow, double arrow, crosshair, I-beam | Screen |
+| B6 | Select text, ⌘C, paste into TextEdit; then copy in LeanPDF, quit it and paste | the same text; what happens after quitting is written down | Screen |
+| B7 | Highlight, note, text and drawing, each with undo and redo | as in the app that exists today | Screen |
+| B8 | Change between light and dark mode while it runs | bars and panels follow; the text can be read | Screen |
+| B9 | Outline titles and notes in Chinese, Japanese, Korean, Arabic, Hebrew and Devanagari | letters, no empty boxes; the reading order is right. Which font was used is written down | Screen |
+| B10 | Leave a document open for a minute and look at Activity Monitor | about 0 % of the processor; the memory is written down | Agent |
+| B11 | Both apps installed, both open the same file | neither disturbs the other | Screen |
+
+## Part C: files, menus, input, trackpad (30.16b, 30.30–30.35)
+
+Commands: added when the part is ready. `LeanPdfGtk.app` has to be in `/Applications` for C6 to C8.
+
+| ID | Check | Expected | Who |
+|---|---|---|---|
+| C1 | Open from the menu, the toolbar and ⌘O; Return and Escape in the panel | the system's panel, only PDFs offered; Escape changes nothing | Screen |
+| C2 | Save; Save As over an existing file; a read-only file; a file that another program changed meanwhile | the question comes where it should; the file can be read in Preview and Acrobat; a refused save leaves the original whole. Compare `shasum` before and after | Screen |
+| C3 | A file with mode 0600: Save, then `stat -f %Lp FILE` | still 600 | Agent |
+| C4 | Import and export of XFDF, saving an attachment | as in the app that exists today | Screen |
+| C5 | Drop on the window from Finder: one PDF; three files of which the second is a PDF; `Prüfung 試験.pdf`; a folder; a file with a line break in its name | the PDF opens; the refusals have their texts; the program goes on | Person |
+| C6 | `open -a LeanPdfGtk FILE` with the app closed; again with a second file while it runs and has unsaved marks | each file shows; the question about the marks comes before the second opens | Screen |
+| C7 | Double click in Finder, Open With, drop on the Dock icon | the file opens | Person |
+| C8 | Which app opens PDFs by double click after the installation | the one from before: LeanPdfGtk does not take over | Agent |
+| C9 | First menu: About; ⌘H; Hide Others; Show All; add a note, then ⌘Q | our About; the app hides; the question about unsaved marks; Cancel keeps the window | Screen |
+| C10 | Hold a menu open while pages are still being drawn | the menu stays open and works | Person |
+| C11 | Full screen by our command, left by the green button; entered by the green button, left by Escape; a file with `/PageMode /FullScreen` | the program and the window agree each time; the line with the file's name shows; the old size and place come back | Screen |
+| C12 | Japanese and Pinyin input: 日本語 and 中文 in a note, a text box and the find bar | the unfinished text shows in the field; the candidates are at the caret; Return ends the composition and not the note; after a save `inspect` shows the text in `/Contents` | Person |
+| C13 | US keyboard: Option-E, then E; the emoji picker; hold a key for the accent menu | é; the emoji; the menu, or a repeated letter (write down which) | Person |
+| C14 | Pinch over a page, slowly and fast, to both limits | zoom about the fingers, between 25 % and 800 % | Person |
+| C15 | Click an `https` link | the viewer asks first; the browser opens only after the yes | Screen |
+| C16 | VoiceOver on: the menus, the toolbar, the page | the names are read; what is missing is written down | Person |
+
+## Part D: speed and bundles (30.21–30.23)
+
+| ID | Check | Expected | Who |
+|---|---|---|---|
+| D1 | The measurements of [viewer-baseline.md](viewer-baseline.md) on this Mac, for both apps, alone on the machine | the gates of ledger decision D30 (9) | Agent |
+| D2 | The zip of the release dry run, downloaded with a browser and started from Downloads | what Gatekeeper says, word for word; the app starts | Person |
+| D3 | The bundle of the app that exists today: its file list beside that of the last release | the same | Agent |
+
+## Results
+
+One row for each check. Newest run last.
+
+| Date | Commit | macOS, Mac, displays | ID | Result (ok, defect, not tried) | Notes |
+|---|---|---|---|---|---|
