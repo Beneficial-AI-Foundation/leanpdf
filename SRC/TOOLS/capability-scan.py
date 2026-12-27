@@ -1058,7 +1058,10 @@ def check_macos_gtk(rep: Report, label: str, path: Path, sdk: Path | None, table
         if lib not in known:
             tbd = sdk / (lib.removesuffix(".dylib") + ".tbd").lstrip("/")
             if tbd.is_file():
-                known.update(tbd_reexports(tbd.read_text(encoding="utf-8", errors="replace")))
+                found = tbd_reexports(tbd.read_text(encoding="utf-8", errors="replace"))
+                known.update(found)
+                if found:  # the file may give the library its full name (libc++.tbd: libc++.1.dylib)
+                    known.setdefault(lib, next(iter(found.values())))
         if lib in known:
             todo += [(x, lib) for x in known[lib]]
         elif via:
@@ -1621,6 +1624,12 @@ def self_test_macho(d: Path, expect) -> bool:
             "/System/Library/Frameworks/Quartz.framework/Versions/A/Quartz":
             ["/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio"]}
     case("AppKit passes on a library that passes on CoreAudio", fine, "Quartz passes on", sdk=write_sdk(d / "deep", deep))
+    alias = write_sdk(d / "alias", deep)
+    (alias / "usr/lib/libSystem.B.tbd").write_text(
+        (alias / "usr/lib/libSystem.B.tbd").read_text().replace("libSystem.B.dylib", "libSystem.C.dylib").replace(
+            "/usr/lib/system/libsystem_c.dylib", "/System/Library/Frameworks/CoreMediaIO.framework/Versions/A/CoreMediaIO"))
+    case("a text file that gives the library another name is read too", fine, "Quartz passes on",
+         "libSystem.B.dylib passes on", sdk=alias)
     case("no SDK", fine, "no macOS SDK found", sdk=None)
     case("an SDK without the library", fine, "text file for /System/Library/Frameworks/AppKit",
          sdk=write_sdk(d / "small", {k: v for k, v in SELFTEST_SDK.items() if "AppKit" not in k}))
