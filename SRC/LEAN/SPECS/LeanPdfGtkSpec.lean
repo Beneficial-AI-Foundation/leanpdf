@@ -3,6 +3,7 @@ import GTK_SPECS_FOR_HUMANS.«Privacy & Security».ViewerEffects
 import GTK_SPECS_FOR_HUMANS.«Privacy & Security».PrivilegedActions
 import GTK_SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants
 import GTK_SPECS_FOR_HUMANS.«Privacy & Security».FilesPanel
+import GTK_SPECS_FOR_HUMANS.«Privacy & Security».FileRequests
 
 /-!
 # The specs about the lean-gtk viewer (task 30.19)

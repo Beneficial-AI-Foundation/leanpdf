@@ -717,6 +717,17 @@ the value returned by any operation, `filesTouched` included, is arbitrary: the 
 for it. The Tk panel has the same limit. Closing it means changing `Step` in `Shell/Effect.lean`, on
 which every reachability theorem rests; not proposed here.
 
+### 9.6 `viewer_file_requests_allowed`
+
+Not in Appendix C; task 30.20. That the monitor never refuses the viewer is false over `App.Reach`, where every answer is
+arbitrary: `cliGrant` may return another grant than the monitor gave. The spec assumes honest answers (`HonestAnswer`: a grant
+in a message is one that was given) and says that reads, writes, compares and lookups then name only grants given before, with
+the right mode. It has three parts, because nothing proves that lean-gtk's loop hands over exactly the commands of the
+program: the start; every command of `update` in every state that can be reached; and what carries out a command, for any
+answer of the system and with anything else in between. The proof is in `Policy*.lean`: `Held` is the invariant of the files'
+part of the state, `Good` goes through a program with what the monitor has given so far. The listings and choices of the
+chooser, web addresses and the display are not covered and are only asserted by tests.
+
 ## 10. Changes to existing statements (the human's yes: 2026-12-27)
 
 Carried out by 30.7b with exactly these texts; "present" below means before it.

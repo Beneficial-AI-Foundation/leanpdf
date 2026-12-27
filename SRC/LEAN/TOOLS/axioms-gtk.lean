@@ -13,8 +13,10 @@ example : LeanPdfSpec.viewer_effects_monitored := LeanPdf.Proofs.viewer_effects_
 example : LeanPdfSpec.privileged_after_gesture := LeanPdf.Proofs.privileged_after_gesture
 example : LeanPdfSpec.chooser_grant_is_selection := LeanPdf.Proofs.chooser_grant_is_selection
 example : LeanPdfSpec.panel_scene_eq_log := LeanPdf.Proofs.panel_scene_eq_log
+example : LeanPdfSpec.viewer_file_requests_allowed := LeanPdf.Proofs.viewer_file_requests_allowed
 
 #print axioms LeanPdf.Proofs.viewer_effects_monitored
 #print axioms LeanPdf.Proofs.privileged_after_gesture
 #print axioms LeanPdf.Proofs.chooser_grant_is_selection
 #print axioms LeanPdf.Proofs.panel_scene_eq_log
+#print axioms LeanPdf.Proofs.viewer_file_requests_allowed

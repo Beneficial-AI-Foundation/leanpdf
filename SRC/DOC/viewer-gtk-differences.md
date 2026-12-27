@@ -642,7 +642,7 @@ All of it is planned.
 | The files-touched list proved equal to the monitor's log, also on macOS (`panel_scene_eq_log`) | proved for the Tk viewer only | 30.13, 30.19 |
 | No Tcl in the process, hence nothing to lock down | Tk viewer: Tcl with commands removed | 30.8, 30.9 |
 | Statements about the window: `display_ops_local`, `viewer_effects_monitored`, `privileged_after_gesture`, `link_after_confirmation`, `chooser_grant_is_selection` | none | 30.7a, 30.7b, 30.19, 30.20 |
-| `viewer_never_refused`: the monitor never refuses the viewer | checked by test runs | 30.20 |
+| The monitor never refuses the viewer | for reading, writing, comparing and looking up files proved if the answers are honest (`viewer_file_requests_allowed`); the rest asserted by tests | 30.20 |
 | The warning about missing fonts on macOS | Tk only | 30.13 |
 | Full screen by a command on Linux and Windows | only when the document asks | 30.13 |
 | The same headless test sessions on Linux, macOS and Windows, without a window | 54, 37 and 5 different cases | 30.15–30.17 |
