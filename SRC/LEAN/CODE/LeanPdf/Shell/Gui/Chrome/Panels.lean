@@ -94,7 +94,8 @@ def filesView (s : State) (log : List Effect.FileEntry) : LeanGtk.View Gui.Msg :
     label s whole ⟨b.x + 24, b.y + 82, b.w - 48, 20⟩ (Menu.panelSummary log) Look.text
     let lines := fileLines n log
     place whole list <| .emit {
-      kind := .custom "Files", key := some (LeanGtk.Storable.encode s.canvas.clicks)
+      -- Not the key of the card's shade: with two equal keys lean-gtk drops those of all siblings.
+      kind := .custom "Files", key := some (LeanGtk.Storable.encode ("files touched", s.canvas.clicks))
       props := {
         minimum := ⟨len list.w, len list.h⟩
         accessibilityLabel := some "Files touched", accessibilityRole := some .list

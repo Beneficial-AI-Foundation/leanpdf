@@ -116,9 +116,19 @@ namespace Drive
 
 /-! ### The loop -/
 
+/-- **Checks that no two siblings in the window have the same key**: lean-gtk would drop the keys of them all and go
+by their places, so a node could get the focus or the caret of another one. It looks at the tree that lean-gtk has
+kept, which costs far less than to make the view once more. -/
+def keys (m : Machine) : Test Unit := do
+  let some tree := m.window.bind (·.2.tree) | return
+  for e in LeanGtk.Keyed.diagnostics tree do
+    let what := s!"two siblings have the key {e.key.toText}"
+    unless (← (← read).faults.get).contains what do fault what
+
 /-- Takes over what a round of the toolkit gave. -/
 def accept (d : Drive) (m : Machine) : Test Unit := do
   d.machine.set m
+  keys m
   for step in m.steps do
     let out := step.output
     for e in out.failures do fault s!"the toolkit reports: {e}"
