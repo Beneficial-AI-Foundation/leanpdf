@@ -274,13 +274,25 @@ def saving : State := { opened with files := { opened.files with busy := some "s
 
 /-! ## A second document -/
 
--- The bytes of another file: the worker gets the document and is asked; then the canvas starts again.
+-- The bytes of another file: the old document goes at once, with its requests, because the worker
+-- answers for the new one from now on; then the canvas starts again.
 #guard
   let (s, cmds) := update (.reply (.file (.read ⟨"/tmp/b.pdf", .cli⟩ (.ok .empty)))) opened
   let serial := (s.work.pending.getLast?.map (·.serial)).getD 0
   let t := after s [replies [(serial, said (.docFacts (facts 5)))]]
-  effects cmds == ["another document for the worker", "a request to the worker"] &&
-    s.pages.size == 3 && t.pages.size == 5 && t.gen == 2 && t.canvas.top == 0 &&
-    t.work.pending.all fun p => p.want.gen == some 2
+  effects cmds == ["cancelling a request", "cancelling a request", "another document for the worker",
+      "a request to the worker"] &&
+    s.pages.size == 0 && s.asked == [(.facts 2, 0)] && t.pages.size == 5 && t.gen == 3 &&
+    t.canvas.top == 0 && pagesAsked t == [(0, 0), (1, 1)] &&
+    t.work.pending.all fun p => p.want.gen == some t.gen
+-- The same document again after a save: it stays on screen, and so does the place in it.
+#guard
+  let s := after opened [.canvas (.wheel ⟨0, 48⟩), .canvas .step]
+  let again : Files.Opening := { first with after := { keepView := true } }
+  let step := Files.start s.files again
+  let t := after { s with files := step.part } step.send
+  let u := after t [replies [(t.work.next - 1, said (.docFacts (facts 3)))]]
+  t.pages.size == 3 && u.files.opening.isNone && u.canvas.top == s.canvas.top && u.gen == 2 &&
+    u.canvas.images.size == 3
 
 end GuiTests.Dispatch

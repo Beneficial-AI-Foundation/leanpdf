@@ -17,12 +17,20 @@ namespace LeanPdf.Shell.Gui.Files
 
 open LeanPdf.Shell.App
 
-/-- Hands a document to the worker and asks for its facts; the open one stays until they are there. -/
+/-- Forgets the document and the one that is being opened. -/
+def leave (f : Part) : Step Part :=
+  { part := { serial := f.serial, own := f.own }
+    send := [.work (.drop (.facts f.serial)), .notice .closed] }
+
+/-- Hands a document to the worker and asks for its facts. The open document goes first: from now on the
+worker answers for the new one, and a page of the old one asked for now would come from the wrong file.
+Only when the same document is opened again after a save does it stay on screen. -/
 def start (f : Part) (o : Opening) : Step Part :=
   let serial := f.serial + 1
-  let old := if f.opening.isSome then [Gui.Msg.work (.drop (.facts f.serial))] else []
-  { part := { f with serial, opening := some o, failed := false }
-    send := old ++ [.work (.document .document (some (serial, o.bytes))), .work (.ask (.facts serial) 0)] }
+  let old := if o.after.keepView then { part := f, send := [.work (.drop (.facts f.serial))] } else leave f
+  { part := { old.part with serial, opening := some o, failed := false }
+    send := old.send ++
+      [.work (.document .document (some (serial, o.bytes))), .work (.ask (.facts serial) 0)] }
 
 /-- A message of the area. -/
 def update (m : Msg) (s : State) : Step Part :=
@@ -36,8 +44,9 @@ def update (m : Msg) (s : State) : Step Part :=
   | .close =>
     if unsaved then .notBuilt f "the question about marks that are not saved" "30.14"
     else if f.doc.isNone && f.opening.isNone then .same f
-    else { part := { serial := f.serial, own := f.own }
-           send := [.work (.document .document none), .notice .closed] }
+    else
+      let r := leave f
+      { r with send := r.send ++ [.work (.document .document none)] }
   | .quit =>
     if unsaved then .notBuilt f "the question about marks that are not saved" "30.14"
     else { part := f, cmds := [.quit] }
@@ -71,7 +80,9 @@ def answer (w : Want) (a : Answer) (s : State) : Step Part :=
               (o.after.status.toList.map fun t => .chrome (.status t)) }
         | .error why =>
           let text := why.getD "the request was given up"
-          .say { f with opening := none, failed := true } s!"{o.grant.path} could not be opened: {text}"
+          let r := leave f
+          { part := { r.part with failed := true }
+            send := r.send ++ [.chrome (.status s!"{o.grant.path} could not be opened: {text}")] }
   | _ => .notBuilt f "using an answer of the worker" "30.14"
 
 /-- The keys of a question or of the chooser: asked first, before every other area. -/

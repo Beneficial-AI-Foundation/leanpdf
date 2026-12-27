@@ -195,6 +195,7 @@ def Fx.name : Fx → String
   | .file (.probe p) => s!"looking at {p}"
   | .file (.seed _) => "random bytes for a save"
   | .file .date => "the date for a save"
+  | .chooser (.answer (.dropped p)) => s!"opening the dropped file {p}"
   | .chooser _ => "the file chooser"
   | .link (.openUri a) => s!"opening {a}"
   | .log .filesTouched => "the list of files touched"
