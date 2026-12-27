@@ -36,6 +36,12 @@ audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit
   imported together and each root in an environment of its own (each module is audited once,
   in the first environment that contains it). Stale `.olean`s are not detected here:
   `check-hygiene.sh` runs `lake build +M` for every listed module first.
+* **The lean-gtk viewer** (task 30.9, ledger Decision D30 (11)). The modules that import `LeanGtk` can
+  be built only with the build option `gtk`. They are named one by one in `gtkModules`, and in a build
+  without the option (no `lean-gtk` in `LEAN_PATH`) exactly these are left out, with a line that names
+  them; with the option they are audited like all others. The list must be exact in both builds: a
+  source file that imports `LeanGtk` or a listed module and is not listed fails the run, and so does a
+  listed module that has no file or imports neither (`gtkFaults`).
 * **Count.** "audited theorems" are the theorems found by walking the environment's constant
   table; "environment theorems" are the distinct theorem names in the modules' own
   declaration lists (`ModuleData.constants`), enumerated independently. They must be equal,
@@ -135,6 +141,45 @@ def discoverModules : IO (Array Name) := do
           ms := ms.push (moduleOfPath rel.toString)
   ms := ms ++ (← discoverRoots)
   return ms.qsort (·.toString < ·.toString)
+
+/-! ## The modules that need the build option `gtk` (task 30.9) -/
+
+/-- The project modules that import `LeanGtk`, directly or through each other: they exist only in a
+build with `-Kgtk=true` (the `gtk` part of `lakefile.lean`). -/
+def gtkModules : List Name := [
+  `LeanPdf.Shell.Gui.Host, `LeanPdf.Shell.Gui.Model, `LeanPdf.Shell.Gui.Update,
+  `LeanPdf.Shell.Gui.Canvas, `LeanPdf.Shell.Gui.Main, `LeanPdfViewerGtk]
+
+/-- Is the option on? The same test as in `SRC/TOOLS/check-hygiene.sh`. -/
+def gtkOption : IO Bool :=
+  return ((← IO.getEnv "LEAN_PATH").getD "").splitOn ":" |>.any fun d =>
+    (d.splitOn "/").contains "lean-gtk"
+
+/-- The source file of a discovered module. -/
+def sourceOf (m : Name) : IO (Option System.FilePath) :=
+  (libSrcDirs ++ [appsDir]).findSomeM? fun d => do
+    let f := (m.components.foldl (fun p c => p / c.getString!) d).addExtension "lean"
+    return if ← f.pathExists then some f else none
+
+/-- The modules that the header of a source file imports, as Lean reads it. -/
+def importsOf (file : System.FilePath) : IO (Array Name) := do
+  let (imports, _, _) ← Elab.parseImports (← IO.FS.readFile file) file.toString
+  return imports.map (·.module)
+
+/-- What is wrong with `gtkModules` for the discovered modules `mods`. -/
+def gtkFaults (mods : Array Name) : IO (Array String) := do
+  let mut out : Array String := #[]
+  for m in gtkModules do
+    unless mods.contains m || mods.isEmpty do out := out.push s!"gtkModules names {m}, which has no source file"
+  for m in mods do
+    let some f ← sourceOf m | out := out.push s!"no source file found for {m}"
+    let needs := (← importsOf f).filter fun i => (`LeanGtk).isPrefixOf i || gtkModules.contains i
+    match gtkModules.contains m, needs[0]? with
+    | false, some i => out := out.push s!"{m} imports {i}: name it in gtkModules (and in the gtk part \
+        of lakefile.lean)"
+    | true, none => out := out.push s!"gtkModules names {m}, which needs no lean-gtk"
+    | _, _ => pure ()
+  return out
 
 /-- A short label for a constant's kind. -/
 def kindOf : ConstantInfo → String
@@ -268,7 +313,20 @@ def run (args : List String) : IO UInt32 := do
   let prefixes := if o.prefixes.isEmpty then ["LeanPdf", "LeanPdfSpec", "LeanPdfProof", "MODELS",
       "SPECS_FOR_HUMANS", "SECONDARY_SPECS"]
     else o.prefixes
-  let mods ← if o.modules.isEmpty then discoverModules else pure o.modules.toArray
+  let mut mods := o.modules.toArray
+  if o.modules.isEmpty then
+    mods ← discoverModules
+    let faults ← gtkFaults mods
+    unless faults.isEmpty do
+      for f in faults do IO.eprintln s!"axiom-audit: {f}"
+      return 1
+    unless ← gtkOption do
+      let left := mods.filter gtkModules.contains
+      mods := mods.filter (!gtkModules.contains ·)
+      -- on stderr with `--list-modules`: its output is a list of modules
+      unless left.isEmpty do
+        (if o.listModules then IO.eprintln else IO.println) s!"axiom-audit: SKIPPED, they need the \
+          build option gtk (-Kgtk=true): {", ".intercalate (left.toList.map toString)}"
   if o.listModules then
     for m in mods do IO.println m
     return 0

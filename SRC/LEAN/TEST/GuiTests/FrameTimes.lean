@@ -1,0 +1,304 @@
+import LeanPdf.Shell.Gui.Main
+import LeanPdf.Shell.Run.Display
+import LeanGtk.Tree.BundledFonts
+import LeanGtk.View.Primitives
+import LeanGtk.View.Modifiers
+
+/-!
+# How long the lean-gtk viewer takes for a frame (task 30.9)
+
+Phase 30, Decision D30 (9); the method and the numbers are in `SRC/DOC/viewer-baseline.md`, "The
+walking skeleton (30.9)". Test-only, never shipped:
+
+    lake -R -Kgtk=true build viewer-gtk-times worker
+    viewer-gtk-times [--scale=2] [--route=task] [--no-shm] [--blocks=N] [--bar]
+        [--raw=OUT] [--trips=OUT] FILE.pdf
+
+It runs the program of `viewer-gtk`, unchanged, with an interpreter whose display operations write down
+when they began and ended. Someone else moves the wheel (`xdotool`). When the window is closed
+(Control+Q) it prints:
+
+* **a frame**: from the wake-up of the turn that drew it (the end of the last wait that blocked, or the
+  end of the frame before if there was none since) until the last byte of its pixels, or of its request
+  to copy the shared block, was taken by the socket. The server's own copy to the screen is not in the
+  figure; the time until the server reports that copy (shared memory only) is printed beside it. The
+  frames that follow input are split: those during which a render was asked for, on its way or
+  delivered ("pages asked"), and the others ("pages there");
+* **input to frame**: from the moment the program read the first wheel notch or key that the frame
+  shows until the end of the frame. The viewer draws a scroll at most every 8 ms, so this contains
+  waiting on purpose; it grows without bound if the program cannot keep up;
+* **answers**: from the moment the worker's answer was complete until the program had it;
+* **wake-ups**: how often the wait ended, per second;
+* the operations that the monitor refused, and the blocks of shared memory.
+
+`--blocks=N` lets the interpreter refuse every block after the N-th.
+`--raw` writes every display operation to a file, `--trips` appends a line for every render.
+`--bar` puts a line of text above the canvas, as a toolbar will: lean-gtk then has no fast path for the
+scroll (`Graphics/Fast/PageShift.lean`) and draws the whole canvas for every frame.
+-/
+
+namespace GuiTests.FrameTimes
+
+open LeanPdf.Shell LeanPdf.Shell.Run LeanPdf.Shell.Effect LeanPdf.Shell.App
+
+/-- A display operation. -/
+inductive Kind where
+  | read | write | wait | reserve | fill | attach
+  deriving DecidableEq, Repr
+
+/-- One finished operation. -/
+structure Entry where
+  /-- Which. -/
+  kind : Kind
+  /-- Its begin, ns. -/
+  start : Nat
+  /-- Its end, ns. -/
+  stop : Nat
+  /-- Bytes moved; of a wait: 1 if the server had sent something. -/
+  size : Nat
+  /-- A write from a batch of requests with pixels in it: the size of the batch, else 0. -/
+  batch : Nat := 0
+  /-- The write ended the batch. -/
+  ended : Bool := false
+  /-- A read brought a press of a button or of a key. -/
+  input : Bool := false
+  /-- A read brought the server's report on a shared block. -/
+  copied : Bool := false
+
+/-- The X11 event codes in what was read. Events have 32 bytes. The replies at the start are longer
+and are not looked at: they come in reads of another size or of more than 4 KiB. -/
+def codes (b : ByteArray) : List Nat :=
+  if b.size % 32 != 0 || b.size > 4096 then []
+  else (List.range (b.size / 32)).map fun i => ((b[i * 32]?).getD 0).toNat % 128
+
+/-- The interpreter `base` with a record of every display operation. -/
+def record (base : Backend) (log : IO.Ref (Array Entry)) (blocks : Option Nat) : IO Backend := do
+  let made ← IO.mkRef 0
+  let timed {α : Type} (act : IO α) (entry : Nat → Nat → α → Entry) : IO α := do
+    let start ← IO.monoNanosNow
+    let a ← act
+    let stop ← IO.monoNanosNow
+    log.modify (·.push (entry start stop a))
+    return a
+  return { base with
+    displayRead := fun d n => timed (base.displayRead d n) fun start stop b =>
+      let cs := codes (b.getD .empty)
+      { kind := .read, start, stop, size := (b.map (·.size)).getD 0
+        input := cs.any fun c => c == 2 || c == 4
+        copied := cs.any fun c => 64 ≤ c && c < 128 }
+    displayWrite := fun d b o => timed (base.displayWrite d b o) fun start stop size =>
+      { kind := .write, start, stop, size, ended := o + size ≥ b.size
+        batch := if b.size ≥ 65536 then b.size else 0 }
+    displayWait := fun d w ns => timed (base.displayWait d w ns) fun start stop r =>
+      { kind := .wait, start, stop, size := if r.readable then 1 else 0 }
+    displayReserve := fun n => do
+      if (← made.modifyGet fun k => (k, k + 1)) ≥ blocks.getD (1 <<< 62) then
+        throw (.userError "no block left (--blocks)")
+      timed (base.displayReserve n) fun start stop _ =>
+        { kind := .reserve, start, stop, size := n }
+    displayFill := fun m o b => timed (base.displayFill m o b) fun start stop _ =>
+      { kind := .fill, start, stop, size := b.size }
+    displayAttach := fun d m b => timed (base.displayAttach d m b) fun start stop size =>
+      { kind := .attach, start, stop, size } }
+
+/-- A frame. -/
+structure Frame where
+  /-- The wake-up of its turn. -/
+  start : Nat
+  /-- When the last byte was handed over. -/
+  stop : Nat
+  /-- When its first input was read; 0: it has none. -/
+  input : Nat
+  /-- When the server reported its copy; 0: no shared memory. -/
+  copied : Nat := 0
+  /-- It went through the socket, not through shared memory. -/
+  socket : Bool := false
+
+/-- The frames of a record: a filled block of shared memory and the write after it, or a batch of
+written requests of 64 KiB or more. lean-gtk sends at most 16 MiB in one batch, then waits for the
+server and sends the rest; so a batch of 15 MiB or more is followed by one of the same frame. -/
+def frames (log : Array Entry) : Array Frame := Id.run do
+  let mut out : Array Frame := #[]
+  let mut wake := (log[0]?.map (·.start)).getD 0
+  let mut input := 0
+  let mut later := 0         -- input read while a frame was on its way: the next frame shows it
+  let mut filled := false
+  let mut blocked := wake    -- the end of the last wait that blocked
+  let mut writing := false   -- inside a batch with pixels: its waits are part of the frame
+  for e in log do
+    match e.kind with
+    | .wait =>
+      if e.stop - e.start ≥ 100000 then
+        blocked := e.stop
+        if !writing then wake := e.stop
+    | .read =>
+      if e.copied then
+        if let some f := out.back? then
+          if f.copied == 0 && !f.socket then out := out.pop.push { f with copied := e.start }
+      if e.input then
+        if writing then later := if later == 0 then e.start else later
+        else if input == 0 then input := e.start
+    | .fill =>
+      if writing then        -- the large batch before was a whole frame after all
+        writing := false
+        wake := blocked
+        input := later
+        later := 0
+      filled := true
+    | .write | .attach =>
+      if e.batch > 0 then writing := !e.ended || e.batch ≥ 15 <<< 20
+      if e.batch > 0 && !writing || filled then
+        out := out.push { start := wake, stop := e.stop, input, socket := !filled }
+        input := later
+        later := 0
+        filled := false
+        wake := e.stop
+    | .reserve => pure ()
+  return out
+
+/-- Milliseconds with three digits. -/
+def ms (ns : Nat) : String :=
+  let us := (ns + 500) / 1000
+  let rest := toString (us % 1000)
+  s!"{us / 1000}.{"".pushn '0' (3 - rest.length)}{rest}"
+
+/-- Number, median, 95th and 99th percentile (nearest rank) and maximum. -/
+def summary (xs : Array Nat) : String :=
+  let s := xs.qsort (· < ·)
+  let rank (p : Nat) : Nat := (s[(s.size * p + 99) / 100 - 1]?).getD 0
+  if s.isEmpty then "none"
+  else s!"n {s.size}  median {ms (rank 50)}  p95 {ms (rank 95)}  p99 {ms (rank 99)}  max {ms (rank 100)} ms"
+
+/-- When a request was sent, answered and delivered. -/
+structure Trip where
+  /-- The program's number. -/
+  serial : Nat
+  /-- Sent to the session. -/
+  sent : Nat
+  /-- Answered by the worker; 0: not yet. -/
+  done : Nat := 0
+  /-- The program cancelled it. -/
+  cancelled : Bool := false
+  /-- Given to the program, or cancelled by it; 0: not yet. -/
+  got : Nat := 0
+
+/-- The handlers of `s` with a record of every render. -/
+def watched (s : Gui.Session) (trips : IO.Ref (Array Trip)) :
+    Gui.Host.Handlers Gui.Msg Gui.Fx Gui.Replies :=
+  let mark (serial : Nat) (f : Trip → Trip) : App Unit :=
+    App.modifyRef trips (·.map fun t => if t.serial == serial then f t else t)
+  let got (r : Gui.Replies) : App Unit := do
+    let now ← App.monoNanosNow
+    for (serial, _) in r do mark serial fun t => { t with got := now }
+  { effect := fun e => do
+      let replies ← s.effect e
+      if let .cancel serial := e then
+        let now ← App.monoNanosNow
+        mark serial fun t => { t with got := now, cancelled := true }
+      if let .render serial .. := e then
+        let now ← App.monoNanosNow
+        App.modifyRef trips (·.push { serial, sent := now })
+        let requests ← App.getRef s.requests
+        let marked ← requests.mapM fun r => do
+          if r.serial != serial then return r
+          let t ← App.asTask do
+            let a ← App.wait r.reply
+            let now ← App.monoNanosNow
+            mark serial fun t => { t with done := now }
+            return a
+          return { r with reply := t.map fun | .ok a => a | .error _ => .cancelled }
+        App.setRef s.requests marked
+      if let some r := replies then got r
+      return replies
+    check := fun m => do
+      let answer ← s.check m
+      if let some (.answers r) := answer then got r
+      return answer }
+
+/-- The program with a line of text above the canvas. -/
+def withBar (p : LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Replies) :
+    LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Replies :=
+  { p with scene := fun s =>
+      let w := p.scene s
+      let size (n : Nat) : LeanGtk.Len := .ofRat (n / s.opts.scale.factor)
+      { w with content := LeanGtk.VStack (spacing := 0) do
+          (LeanGtk.Text s!"{s.top} of {s.region.2}").frame (height := some 40)
+          Gui.canvas s ⟨size s.view.1, size s.view.2 - 40⟩ } }
+
+/-- The value of an option `--name=value`. -/
+def option (args : List String) (name : String) : Option String :=
+  args.findSome? fun a => (a.dropPrefix? s!"--{name}=").map (·.toString)
+
+/-- Prints the results. -/
+def report (log : Array Entry) (trips : Array Trip) (refusals : Nat) : IO Unit := do
+  let fs := frames log
+  let time (f : Frame) := f.stop - f.start
+  let asked (f : Frame) : Bool := trips.any fun t => t.sent ≤ f.stop && (t.got == 0 || f.start ≤ t.got)
+  let moved := fs.filter (·.input != 0)
+  let (during, rest) := moved.partition asked
+  IO.println s!"frames, pages there:   {summary (rest.map time)}"
+  IO.println s!"frames, pages asked:   {summary (during.map time)}"
+  IO.println s!"frames without input:  {summary ((fs.filter (·.input == 0)).map time)}"
+  IO.println s!"input to frame:        {summary (moved.map fun f => f.stop - f.input)}"
+  IO.println s!"through the socket:    {(fs.filter (·.socket)).size} of {fs.size} frames"
+  IO.println s!"hand-over to copied:   \
+    {summary ((fs.filter (·.copied != 0)).map fun f => f.copied - f.stop)}"
+  let answered := trips.filter fun t => t.got != 0 && t.done != 0 && !t.cancelled
+  IO.println s!"worker, render:        {summary (answered.map fun t => t.done - t.sent)}"
+  IO.println s!"page asked to there:   {summary (answered.map fun t => t.got - t.sent)}"
+  IO.println s!"answer to program:     {summary (answered.map fun t => t.got - t.done)}"
+  let waits := log.filter (·.kind == .wait)
+  let ending := (log.back?.map (·.stop)).getD 0
+  let quiet := waits.filter fun e => ending < e.stop + 5000000000
+  IO.println s!"wake-ups, last 5 s:    {quiet.size}"
+  let busy := waits.filter fun e => answered.any fun t => t.sent ≤ e.stop && e.stop ≤ t.got
+  -- the requests overlap: the length of their union
+  let (length, _) := (answered.qsort (·.sent < ·.sent)).foldl (init := (0, 0)) fun (n, upto) t =>
+    (n + (t.got - max t.sent upto), max upto t.got)
+  IO.println s!"wake-ups, asked:       {busy.size} in {ms length} ms"
+  let blocks := log.filter (·.kind == .reserve)
+  IO.println s!"shared blocks:         {blocks.size}, {blocks.foldl (· + ·.size) 0} bytes; \
+    fills {(log.filter (·.kind == .fill)).size}"
+  let written := (log.filter (·.kind == .write)).foldl (· + ·.size) 0
+  IO.println s!"written to the socket: {written} bytes"
+  IO.println s!"refused by the monitor: {refusals}"
+
+/-- The program. -/
+def run (args : List String) : IO UInt32 := do
+  let files := args.filter (!·.startsWith "--")
+  let fonts ← match LeanGtk.Driver.bundledFonts fun f => Display.font f.ctorIdx.toUInt8 with
+    | .error e => IO.eprintln s!"viewer-gtk-times: the linked fonts: {e}"; return 3
+    | .ok fonts => pure fonts
+  let log ← IO.mkRef #[]
+  let trips ← IO.mkRef #[]
+  let backend ← record (← Display.backend) log ((option args "blocks").bind (·.toNat?))
+  let ctx ← Ctx.new backend { args := files, toolkit := .leanGtk }
+  let setup : Gui.Setup := {
+    scale := if option args "scale" == some "2" then ⟨2, by decide⟩ else .one
+    route := if option args "route" == some "task" then .task else .timer
+    sharedMemory := !args.contains "--no-shm" }
+  let code ← ctx.run do
+    match ← Gui.start files setup with
+    | .error code => return code
+    | .ok r => 
+      let p := Gui.program r.opts
+      r.show fonts (watched r.session trips) (if args.contains "--bar" then withBar p else p)
+  let log ← log.get
+  if let some out := option args "raw" then
+    IO.FS.withFile out .write fun h => do
+      for e in log do
+        h.putStrLn s!"{reprStr e.kind} {e.start} {e.stop} {e.size} {e.input} {e.copied}"
+  if let some out := option args "trips" then
+    IO.FS.withFile out .append fun h => do
+      for t in ← trips.get do
+        h.putStrLn s!"{files.headD ""} {t.serial} {t.sent} {t.done} {t.got} {t.cancelled}"
+  report log (← trips.get) (← ctx.state.get).mon.refusals
+  return code
+
+end GuiTests.FrameTimes
+
+/-- Entry point of `viewer-gtk-times`. It ends the process at once, as the viewer does. -/
+def main (args : List String) : IO UInt32 := do
+  let code ← GuiTests.FrameTimes.run args
+  (← IO.getStdout).flush
+  IO.Process.exit (if code > 255 then 1 else code.toUInt8)

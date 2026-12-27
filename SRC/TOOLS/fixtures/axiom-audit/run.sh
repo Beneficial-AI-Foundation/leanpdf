@@ -13,6 +13,11 @@
 #   NativeDecide  `native_decide` (its auxiliary `_native…ax_` axiom)       -> fail
 #   Transitive    a theorem reaching an axiom planted in a non-project
 #                 module (PlantedLib.Ax) through a lemma there              -> fail
+# Task 30.9, the modules that need the build option `gtk`:
+#   GtkSorry      a theorem proved by `sorry` in a file that imports LeanGtk (only in a build
+#                 with the option; otherwise a line says that it was not run) -> fail
+#   a source tree with a file that imports LeanGtk and is not in `gtkModules`, or with a listed one
+#   that does not need it: --list-modules lists nothing and names the file -> fail
 # None of these files is part of the library. Exit 0 when every case is as expected.
 set -euo pipefail
 
@@ -57,5 +62,35 @@ expect "planted axiom fails"            PlantedAxiom 1 "VIOLATION theorem AxiomA
 expect "sorry fails"                    Sorry        1 "VIOLATION theorem AxiomAuditFixture.Sorry.unproved"
 expect "native_decide fails"            NativeDecide 1 "VIOLATION theorem AxiomAuditFixture.NativeDecide.by_native"
 expect "axiom planted in a dependency"  Transitive   1 "VIOLATION theorem AxiomAuditFixture.Transitive.bounded"
+case ":$lp" in
+  */lean-gtk/*)
+    lake build +LeanGtk.Core.Len >/dev/null 2>&1
+    lean -R "$fxdir" -o "$tmp/AxiomAuditFixture/GtkSorry.olean" "$fxdir/AxiomAuditFixture/GtkSorry.lean" >/dev/null
+    expect "sorry beside a lean-gtk import fails" GtkSorry 1 "VIOLATION theorem AxiomAuditFixture.GtkSorry.unproved" ;;
+  *) [ "$quiet" = 1 ] || echo "[--] GtkSorry: not run (the build option gtk is off)" ;;
+esac
+# list NAME MODULE-FILE FIRST-LINE REQUIRED-MESSAGE: a source tree with one file of that first line
+leanexe="$(lake env which lean)"
+list() {
+  local name="$1" file="$2" line="$3" needle="$4" got=0 tree
+  tree="$(mktemp -d "$tmp/tree.XXXXXX")"
+  mkdir -p "$tree/SRC/LEAN/CODE/$(dirname "$file")"
+  printf '%s\n' "$line" >"$tree/SRC/LEAN/CODE/$file"
+  local names
+  names="$(cd "$tree" && "$leanexe" --run "$repo/SRC/LEAN/TOOLS/axiom-audit.lean" --list-modules 2>"$tree/err")" || got=$?
+  if [ "$got" = 1 ] && [ -z "$names" ] && grep -qF -- "$needle" "$tree/err"; then
+    echo "[ok] $name: exit 1 as expected"
+  else
+    sed 's/^/    /' "$tree/err"
+    echo "[FAIL] $name: exit $got (expected 1, no module listed), message must contain: $needle"
+    status=1
+  fi
+}
+list "unlisted file with a lean-gtk import fails" LeanPdf/Planted.lean "import LeanGtk.Core.Len" \
+  "LeanPdf.Planted imports LeanGtk.Core.Len"
+list "unlisted file that imports a listed module fails" LeanPdf/Planted.lean $'module\npublic import LeanPdf.Shell.Gui.Main' \
+  "LeanPdf.Planted imports LeanPdf.Shell.Gui.Main"
+list "listed module without lean-gtk fails" LeanPdf/Shell/Gui/Model.lean "import Init" \
+  "gtkModules names LeanPdf.Shell.Gui.Model, which needs no lean-gtk"
 if [ "$status" = 0 ]; then echo "axiom-audit fixtures: all as expected"; else echo "axiom-audit fixtures: FAILED"; fi
 exit $status

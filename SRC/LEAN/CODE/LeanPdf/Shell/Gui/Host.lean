@@ -1,0 +1,205 @@
+import LeanPdf.Shell.Effect
+import LeanGtk.Backend.X11.Host
+
+/-!
+# lean-gtk's X11 host as an `App` program (task 30.9)
+
+Phase 30, Decision D30 (1) of the ledger; `SRC/DOC/gtk-shell-design.md` §3, §4.1 and Appendix A.
+lean-gtk's host loop is written for any monad `m : Type → Type` that offers its operations
+(`XHost.Ops m`), but our effect layer `App` lives one universe higher. So the loop runs in a small
+program tree (`Tree`) whose requests (`Req`) are first-order data, and `Host.toApp` turns each request
+into the one operation of the monitor that it stands for. The toolkit thus reaches the display, the
+clock and the random numbers only through `Op`s, each checked by the monitor.
+
+The macOS and Windows hosts of Appendix A join in tasks 30.16 and 30.17.
+-/
+
+namespace LeanPdf.Shell.Gui.Host
+
+open LeanPdf.Shell.Effect
+open LeanGtk (Program Result LayoutFonts)
+
+/-- One request of a lean-gtk host. `ε` are the program's own effects, `μ` its messages. -/
+inductive Req (μ ε : Type) : Type where
+  /-- Monotonic time in nanoseconds. -/
+  | mono
+  /-- Random bytes. -/
+  | random (n : Nat)
+  /-- The value of `DISPLAY`. -/
+  | defaultDisplay
+  /-- Connect to the local display number `n`. -/
+  | connect (n : Nat)
+  /-- Read from the display. -/
+  | read (d : DisplayId) (most : Nat)
+  /-- Write to the display. -/
+  | write (d : DisplayId) (b : ByteArray) (off : Nat)
+  /-- Wait for the display. -/
+  | wait (d : DisplayId) (w : Bool) (ns : Option Nat)
+  /-- Close the connection. -/
+  | close (d : DisplayId)
+  /-- A block of shared memory. -/
+  | reserve (n : Nat)
+  /-- Copy bytes into a block. -/
+  | fill (m : ShmId) (off : Nat) (b : ByteArray)
+  /-- Send bytes with a block's descriptor. -/
+  | attach (d : DisplayId) (m : ShmId) (b : ByteArray)
+  /-- An effect of the program, answered at once. -/
+  | effect (e : ε)
+  /-- Has the task that stands for the message `m` ended (`Handlers.check`)? -/
+  | check (m : μ)
+
+/-- The answer to a request. `ρ` are the replies to the program's effects. -/
+abbrev Req.Answer {μ ε : Type} (ρ : Type) : Req μ ε → Type
+  | .mono => Nat
+  | .random _ => ByteArray
+  | .defaultDisplay => Option String
+  | .connect _ => DisplayId
+  | .read .. => Option ByteArray
+  | .write .. => Nat
+  | .wait .. => DisplayReady
+  | .close _ => Unit
+  | .reserve _ => ShmId
+  | .fill .. => Unit
+  | .attach .. => Nat
+  | .effect _ => Option ρ
+  | .check _ => Option μ
+
+/-- A program tree over `Req`. It is in `Type` because no constructor quantifies over a type. -/
+inductive Tree (μ ε ρ α : Type) : Type where
+  /-- The result. -/
+  | pure (a : α)
+  /-- A request and what follows its answer or its error. -/
+  | ask (r : Req μ ε) (k : Except IO.Error (r.Answer ρ) → Tree μ ε ρ α)
+
+variable {μ ε ρ : Type}
+
+/-- Sequencing of trees. -/
+def Tree.bind {α β : Type} : Tree μ ε ρ α → (α → Tree μ ε ρ β) → Tree μ ε ρ β
+  | .pure a, f => f a
+  | .ask r k, f => .ask r fun x => (k x).bind f
+
+instance : Monad (Tree μ ε ρ) where
+  pure := .pure
+  bind := .bind
+
+instance : MonadFinally (Tree μ ε ρ) where
+  tryFinally' x f := do let a ← x; let b ← f (some a); return (a, b)
+
+/-- The monad of the host loop: errors and the task registry `S` over the tree. -/
+abbrev Host (μ ε ρ S : Type) := ExceptT IO.Error (StateT S (Tree μ ε ρ))
+
+/-- What the application does for the loop. -/
+structure Handlers (μ ε ρ : Type) where
+  /-- Carries out an effect; it must not wait. -/
+  effect : ε → App (Option ρ)
+  /-- **The task route** (requirement G3 of `SRC/DOC/lean-gtk-requirements.md`). A task of the program
+  is only the message that it stands for; it runs until this gives the message to deliver. lean-gtk
+  asks every 2 ms while a task runs. By default a task ends at once with its own message. -/
+  check : μ → App (Option μ) := fun m => pure (some m)
+
+/-- The one operation of the monitor that a request stands for. -/
+def Req.perform (h : Handlers μ ε ρ) : (r : Req μ ε) → App (r.Answer ρ)
+  | .mono => .op .monoNanos
+  | .random n => .op (.randomBytes n)
+  | .defaultDisplay => .op (.getEnv .display)
+  | .connect n => .op (.displayConnect n)
+  | .read d n => .op (.displayRead d n)
+  | .write d b o => .op (.displayWrite d b o)
+  | .wait d w ns => .op (.displayWait d w ns)
+  | .close d => .op (.displayClose d)
+  | .reserve n => .op (.displayReserve n)
+  | .fill m o b => .op (.displayFill m o b)
+  | .attach d m b => .op (.displayAttach d m b)
+  | .effect e => h.effect e
+  | .check m => h.check m
+
+/-- A tree as a program of the effect layer; an error of an operation goes to the loop. -/
+def Tree.toApp (h : Handlers μ ε ρ) {α : Type} : Tree μ ε ρ α → App α
+  | .pure a => .pure a
+  | .ask r k =>
+    .bind (.tryCatch (.bind (r.perform h) fun x => .pure (.ok x)) fun e => .pure (.error e))
+      fun x => (k x).toApp h
+
+/-- A computation of the loop, started with the registry `s`, as a program of the effect layer. -/
+def Host.toApp {S : Type} (h : Handlers μ ε ρ) (s : S) {α : Type} (x : Host μ ε ρ S α) : App α :=
+  .bind ((x.run.run s).toApp h) fun r => match r.1 with
+    | .ok a => .pure a
+    | .error e => .throw e
+
+variable {S : Type}
+
+/-- Issues one request. -/
+def ask (r : Req μ ε) : Host μ ε ρ S (r.Answer ρ) :=
+  fun s => Tree.ask r fun x => .pure (x, s)
+
+/-- A result of lean-gtk; its error becomes ours. -/
+def checked {α : Type} : Result α → Host μ ε ρ S α
+  | .ok a => pure a
+  | .error e => throw (.userError (toString e))
+
+/-- Turns of a host loop before it gives up: 2⁶². -/
+def turns : Nat := 4611686018427387904
+
+/-- Repeats `step` until it gives a result, at most `turns` times. -/
+def drive {α β : Type} (step : α → Host μ ε ρ S (Sum β α)) : Nat → α → Host μ ε ρ S β
+  | 0, _ => throw (.userError "the window loop reached its turn limit")
+  | n + 1, a => do
+    match ← step a with
+    | .inl b => return b
+    | .inr a => drive step n a
+
+/-- The readiness of a connection in lean-gtk's type. -/
+def ready (r : DisplayReady) : LeanGtk.Driver.Posix.Ready :=
+  ⟨r.readable, r.writable, r.hangup, r.error, r.interrupted⟩
+
+/-- Effects and tasks. A task's handle is its message (`Handlers.check`). -/
+def jobs : LeanGtk.Backend.Jobs.Ops (Host μ ε ρ S) μ ε ρ μ where
+  effect e := ask (.effect e)
+  launch job := pure (job ())
+  check m := ask (.check m)
+  cancel _ := pure ()
+
+/-- The registry of running tasks, kept for the cleanup. -/
+abbrev Reg (μ ρ : Type) := LeanGtk.Driver.XHost.Registry μ ρ μ
+
+open LeanGtk.Driver in
+/-- lean-gtk's X11 operations on ours. There is no second connection (no desktop bus, no input
+method), and no X authority yet: a server that asks for a cookie refuses us (task 30.7b). -/
+def x11 (fonts : LayoutFonts .default) :
+    XHost.Ops (Host μ ε ρ (Reg μ ρ)) DisplayId μ ε ρ μ where
+  checked := checked
+  attempt x := tryCatch (Except.ok <$> x) fun e => return .error (.protocol "display" (toString e))
+  defaultDisplay := return (← ask .defaultDisplay).getD ""
+  credentials _ _ := return (.empty, .empty)
+  startupFonts _ := return fonts
+  display n use := do
+    let d ← ask (.connect n)
+    tryFinally (use d) (ask (.close d))
+  clock := ask .mono
+  entropy := ask (.random 16)
+  read d n := ask (.read d n)
+  write d b o := ask (.write d b o)
+  checkedWrite _ _ _ _ := throw (.userError "no second connection")
+  poll d w ms := return ready (← ask (.wait d w (ms.map (· * 1000000))))
+  pair _ _ _ _ _ := throw (.userError "no second connection")
+  wait d w ns := return ready (← ask (.wait d w ns))
+  waitPair _ _ _ _ _ := throw (.userError "no second connection")
+  close d := ask (.close d)
+  peer _ use := use (.error (.unsupported "a second connection"))
+  jobs := jobs
+  get := getThe (Reg μ ρ)
+  save := set
+  drive a step := drive step turns a
+  reserve := some fun n => do
+    let m ← ask (.reserve n)
+    return { fill := fun o b => ask (.fill m o b), attach := fun d b => ask (.attach d m b) }
+
+/-- **The X11 host of the program `p`** as one program of the effect layer: it opens the window and
+returns when the program ends. -/
+def runX11 {σ : Type} (fonts : LayoutFonts .default) (h : Handlers μ ε ρ) (p : Program σ μ ε ρ)
+    (cfg : LeanGtk.Driver.Config) : App LeanGtk.Driver.Stats :=
+  Host.toApp h ({} : Reg μ ρ) do
+    tryFinally (LeanGtk.Driver.XHost.connect (x11 fonts) p cfg .ordinary .display)
+      (do (← getThe (Reg μ ρ)).cleanup (x11 (ε := ε) fonts).jobs)
+
+end LeanPdf.Shell.Gui.Host

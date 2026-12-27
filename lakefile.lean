@@ -209,11 +209,17 @@ require «lean-gtk» from git
 
 -- The indentation counts: `do` takes every following command at the same column.
 meta if get_config? gtk == some "true" then do
-  /-- The lean-gtk viewer (task 30.8; `SRC/DOC/gtk-shell-design.md` §2.4), so far the display side of its
-  interpreter. `LeanPdf.Shell.Gui.Main` joins the roots in 30.9. -/
+  /-- The lean-gtk viewer (tasks 30.8, 30.9; `SRC/DOC/gtk-shell-design.md` §2.4): the display side of its
+  interpreter and the program. The modules that import `LeanGtk` are named in
+  `SRC/LEAN/TOOLS/axiom-audit.lean` (`gtkModules`): a new one is added there. -/
   lean_lib LeanPdfGtk where
     srcDir := "SRC/LEAN/CODE"
-    roots := #[`LeanPdf.Shell.Run.Display]
+    roots := #[`LeanPdf.Shell.Run.Display, `LeanPdf.Shell.Gui.Main]
+
+  /-- The lean-gtk viewer's executable (task 30.9; Linux with X11). It needs `worker` beside it. -/
+  lean_exe «viewer-gtk» where
+    srcDir := "SRC/LEAN/APPS"
+    root := `LeanPdfViewerGtk
 
   /-- Test-only (task 30.8): the display operations through `Run.run` against a real X server
   (`SRC/LEAN/TEST/GuiTests/DisplayProbe.lean`). lean-gtk's C objects come with the import of any
@@ -221,6 +227,12 @@ meta if get_config? gtk == some "true" then do
   lean_exe «display-probe» where
     srcDir := "SRC/LEAN/TEST"
     root := `GuiTests.DisplayProbe
+
+  /-- Test-only (task 30.9): the program of `viewer-gtk` under an interpreter that writes down when it
+  read input and when it sent pixels (`SRC/LEAN/TEST/GuiTests/FrameTimes.lean`). Never shipped. -/
+  lean_exe «viewer-gtk-times» where
+    srcDir := "SRC/LEAN/TEST"
+    root := `GuiTests.FrameTimes
 
 /-- The program (VeriApps Guide Appendix C.1 `CODE`, task 19.2a): the verified core and the
 unverified shell modules it umbrella-imports (`SRC/LEAN/CODE/LeanPdf.lean`). It imports neither

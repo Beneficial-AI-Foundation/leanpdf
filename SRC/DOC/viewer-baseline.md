@@ -55,6 +55,152 @@ frames to compare with.
 
 The Tk viewer was not measured at scale 2. The gate of D30 (9) at that scale is for the new viewer alone.
 
+## The walking skeleton (30.9)
+
+`viewer-gtk`, the first viewer on lean-gtk, against the gates of D30 (9) and beside the Tk viewer. **Every gate is
+met.** Measured 2026-12-27 on the sandbox described above, under Xvfb, one measurement at a time, no build beside them;
+load average 0.4 to 5.5 (the machine is shared). All numbers of this section come from one build:
+
+| Program | SHA-256 |
+|---|---|
+| `viewer-gtk` | `1d44a04268bd971ba83ef8692eb4f39a0c06a0f1e008dd38202edd8a6a40626f` |
+| `viewer-gtk-times` | `9fdf73f02ee9b15b74c76098e71109878235ee43d7eb334e5ebbfac932c705a5` |
+
+### How
+
+`viewer-gtk-times` (`SRC/LEAN/TEST/GuiTests/FrameTimes.lean`, a test executable) runs the program of `viewer-gtk`
+unchanged, but wraps the display functions below the effect layer and notes when each call begins and ends.
+`xdotool` sends the wheel notches.
+
+* **Frame time**: from the wake-up of the turn that draws the frame (the end of the last wait that blocked, or
+  the end of the frame before) until the socket took the last byte of its pixels, or of its request to copy the
+  shared block. **Outside it**: the X server's own copy, and the wait for `stepNs` (next point).
+* **Input to frame**: from the read of the first notch the frame shows until the same end. The viewer draws a scroll at
+  most every 8 ms (`Gui.stepNs`) and adds up the notches between. That wait is **inside** this figure.
+* **Pages there** / **pages asked**: frames with every wanted page rendered / frames during which a render was open.
+* **Scale 2** is a window of 1920 × 1080 points at scale 2, so 3840 × 2160 pixels. The scale is fixed in the host's
+  configuration (G6a); `viewer-gtk` itself runs at scale 1.
+
+In the tables a / b / c are separate runs. Times are in ms.
+
+### The gates
+
+| Gate | Measured | Limit |
+|---|---|---|
+| Frame time p95, scale 1, worst of 6 runs | 4.7 | 16.7 |
+| Frame time p95, scale 2, worst of 6 runs | 13.0 (the other five at most 7.1) | 33 |
+| Page display p95, 81 files | 219 | 500 |
+| Longest event | 2,056 (one page) | 5,000 |
+| Peak memory, viewer, largest seen | 504 MiB (scale 2, fast wheel) | 1 GiB |
+| Monitor refusals | 0 in every run | 0 |
+
+"Worst" is over both kinds of frame, pages there and pages asked.
+
+### Frames while scrolling
+
+Notches 17 ms apart, 1,200 a run on 15 pages ("there") and 2,300 a run through 100 pages ("asked").
+
+| Run | Frames of the kind | Median | p95 | Longest |
+|---|---|---|---|---|
+| Scale 1, pages there | 1,111 / 1,111 / 1,111 | 1.5 / 1.6 / 2.4 | 3.7 / 2.8 / 4.2 | 9.1 / 9.9 / 8.2 |
+| Scale 1, pages asked | 765 / 707 / 755 | 2.1 / 1.8 / 2.0 | 3.3 / 2.9 / 3.1 | 8.0 / 9.2 / 9.9 |
+| Scale 2, pages there | 1,109 / 1,108 / 1,110 | 6.3 / 6.3 / 6.3 | 6.8 / 6.8 / 6.9 | 17.0 / 16.9 / 17.3 |
+| Scale 2, pages asked | 1,080 / 1,023 / 1,022 | 5.9 / 5.6 / 5.6 | 13.0 / 7.0 / 7.1 | 23.3 / 17.2 / 17.5 |
+
+At scale 1 the three "asked" runs have 2,227 such frames together, but fewer than 1,000 each. The server reported its
+copy 0.2 to 0.4 ms (scale 1) and 1.0 ms (scale 2) after the end of the frame (medians). In each run one frame, the first, went through the
+socket; all others through shared memory.
+
+**The acceptance test of G2**: 600 notches 8 ms apart over the first pages, *input to frame*, five rounds. The test wants all
+pages rendered before; here three renders were still open during the first notches (55 to 59 of the 600 frames, counted in).
+p95 at scale 1: 1.9 / 2.0 / 2.1 / 2.1 / 1.7; at scale 2: 5.9 / 5.2 / 5.2 / 5.2 / 5.2. Passed.
+
+### Why a scroll has a shortest step
+
+lean-gtk draws a frame for every change of the state. The first version changed the state with every notch. At scale 2
+and with other work on the machine, the server fell behind; lean-gtk then found both of its shared blocks in use and
+sent whole frames (32 MiB) through the socket (`Backend/X11/Shm.lean`), which is slower still, and the picture
+came seconds late. With `stepNs` at most one step of a scroll waits. We tried 16 ms first: no lag, but input to
+frame had a p95 of 18 ms at scale 1 in G2's test. With 8 ms the cases that provoke the lag give:
+
+| Scale 2 | Frame time p95 | Input to frame: p95 | longest | Frames through the socket |
+|---|---|---|---|---|
+| Notches 5 ms apart, 4,600 through 100 pages | 11.4 / 12.3 / 11.1 | 16.6 / 16.8 / 16.4 | 66 / 71 / 48 | 112 of 2,944 / 120 of 2,935 / 117 of 3,008 |
+| A bar above the pages (`--bar`) | 14.3 / 17.0 / 16.7 | 14.3 / 16.9 / 16.6 | 34 / 31 / 19 | 1 of 1,202, each |
+| No shared memory (`--no-shm`) | 75 / 68 / 70 | 136 / 118 / 121 | 160 / 133 / 140 | all |
+
+The lag of seconds did not come back. It was not provoked again under a full processor load with this build.
+
+### Shared memory
+
+Without it the gate is **missed at scale 2** (table above: about 70 ms) and met at scale 1 (p95 8.7 / 9.0 / 10.6). So at
+scale 2 the viewer depends on it: on a remote display, or where MIT-SHM is refused, scrolling is slow but works. The program uses two blocks, 16 MiB at scale 1
+and 63 MiB at scale 2. When the 32 blocks of our interpreter run out (tried earlier in the task, with an older build, by 52 blocks
+in one session of resizing and with `--blocks=0` and `--blocks=1`), it goes on over the socket and the picture is the same.
+
+### The worker's answer: timer or task
+
+Scroll through 100 pages, 184 to 186 answers a run.
+
+| | Timer, 15 ms | Task |
+|---|---|---|
+| Answer to program, scale 1: median | 8.3 / 8.3 / 8.0 | 1.0 / 1.2 / 1.1 |
+| p95 | 15.5 / 15.4 / 14.8 | 2.7 / 2.8 / 3.2 |
+| Answer to program, scale 2: median | 9.7 / 8.1 / 9.1 | 1.5 / 1.3 / 1.8 |
+| p95 | 16.1 / 15.8 / 15.9 | 6.0 / 6.7 / 6.6 |
+| Wake-ups a second while a page is open, no input | about 160 | about 410 |
+| Wake-ups in 5 s, idle | 7 / 7 / 7 | 7 / 7 / 7 |
+
+Frame times are the same. `viewer-gtk` uses the timer. Idle over the corpus: 5 to 12 wake-ups in the last 5 s on each of the 81 files.
+(A first pass showed hundreds; its 5 s still contained key presses and renders. The same file gave 529 one second after the
+last key and 5 after eight seconds.) G3 asks for 0; the few left were not traced.
+
+### The corpus
+
+81 files, window 1600 × 1000, continuous, 24 presses of Page Down per file, then 7 s of rest. **Not the pass of 30.15**: 1,206
+pages were asked for and shown, not all 2,450.
+
+| | Measured |
+|---|---|
+| Files opened, ended with exit code 0 | 81 of 81 |
+| Request to answer in the program: median / p95 / longest | 62.5 / 219 / 2,056 ms |
+| Over 500 ms / over 5 s | 6 / 0 |
+| Peak memory, viewer: median / largest; worker: largest | 88 / 199 MiB; 120 MiB |
+| Monitor refusals | 0 |
+
+The figure ends when the program has the image; the frame that shows it adds at most 21 ms (the longest frame of the pass).
+
+### Beside the Tk viewer, seen from outside
+
+`viewer-timing.py --runs 5`, 1920 × 1080, scale 1, the two programs in turn, three rounds. Not a gate.
+
+| | `viewer` | `viewer-gtk` |
+|---|---|---|
+| First screen, `arxiv-1706.03762`: medians | 188 / 186 / 183 ms | 96 / 99 / 98 ms |
+| First screen, `arxiv-2303.08774`: medians | 189 / 192 / 193 ms | 118 / 129 / 174 ms |
+| Notch to first change, `1706`: median; p95 | 2.5 / 2.8 / 2.8; 4.2 / 4.2 / 4.2 ms | 3.7 / 4.5 / 4.2; 5.7 / 5.8 / 6.2 ms |
+| Notch to first change, `2303`: median; p95 | 2.8 / 2.9 / 2.9; 4.3 / 4.1 / 4.1 ms | 4.9 / 4.5 / 3.5; 6.3 / 5.9 / 11.5 ms |
+| Peak memory: viewer; worker | 105; 48 to 56 MiB | 94 to 111; 58 to 63 MiB |
+
+`viewer-gtk` has no menus, sidebar or marks yet, so its start will grow.
+
+### Where the time goes
+
+`perf` on the measuring program at scale 2, pages there; share of samples:
+
+| | Plain | With `--bar` |
+|---|---|---|
+| `LeanGtk.PixelFormat.Fast.loop` (pixels into the server's order) | 37 % | 12 % |
+| `memcpy` | 31 % | 12 % |
+| `LeanGtk.Surface.clampTo` | 14 % | 47 % |
+| `LeanGtk.SolidRow.loop` | 5 % | 18 % |
+
+About 90 % of the samples lie under lean-gtk's `Runtime.publishWindow`; our update, view and monitor are in the rest.
+Plain scrolling takes lean-gtk's `scrollPresent`, which moves the old pixels and paints the new strip. **It needs the page
+view to be the only content of the window**, and lists that differ only by a vertical shift. One bar beside it is enough to
+lose it (`incrementalPresent`, the whole view is painted again): the median goes from 6 to 14 ms at scale 2, and from 2 to 5 ms at
+scale 1. That is still under the gate, but 30.11 and 30.13, which add bars, start from there.
+
 ## macOS and Windows: how they are measured
 
 The workflow [viewer-timing.yml](../../.github/workflows/viewer-timing.yml) (row 30.5a) builds and measures both on hosted
