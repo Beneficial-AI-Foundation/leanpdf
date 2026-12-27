@@ -5,6 +5,7 @@ import LeanPdf.Shell.Gui.Chrome
 import LeanPdf.Shell.Gui.Side
 import LeanPdf.Shell.Gui.Files
 import LeanGtk.View.Builder
+import LeanGtk.View.DragDrop
 
 /-!
 # How the parts of the view fit together (task 30.10b)
@@ -48,6 +49,10 @@ def State.layers (s : State) : Canvas.Layer := fun p frame =>
 def State.canvasView (s : State) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩) : LeanGtk.View Msg :=
   Canvas.view s.canvas s.layers minimum
 
+/-- The canvas of the whole window: files can be dropped on it. A drop names files; nothing is read yet. -/
+def State.pagesView (s : State) (size : Size) : LeanGtk.View Msg :=
+  (s.canvasView size).onDropFiles fun files => .files (.dropped (files.toList.map (·.file)))
+
 /-- **The content of the window.** With its bars the window always has the same frame, a stack of depth over
 a stack of rows, so that a dialog that opens gives no node another identity (`Look.fieldId` counts on it).
 -/
@@ -58,8 +63,8 @@ def State.view (s : State) : LeanGtk.View Msg :=
     let page : LeanGtk.View Msg := VStack (spacing := 0) (alignment := .leading) do
       if let some v := Chrome.top s then v
       match Side.panel s with
-      | none => s.canvasView size
-      | some panel => HStack (spacing := 0) do panel; s.canvasView size
+      | none => s.pagesView size
+      | some panel => HStack (spacing := 0) do panel; s.pagesView size
       if let some v := Chrome.bottom s then v
     ZStack (alignment := ⟨.leading, .top⟩) do
       page

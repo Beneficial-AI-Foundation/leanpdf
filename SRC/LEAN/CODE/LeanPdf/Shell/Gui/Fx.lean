@@ -19,7 +19,8 @@ that build them do not meet:
 | `Fx.link` | `Exec/Links.lean` | 30.12 |
 | `Fx.log` | `Exec/Log.lean` | 30.13 |
 
-What is not built yet is answered by `Reply.notBuilt`, which the user sees; no effect ends in silence.
+What is not built yet is answered by `Reply.notBuilt`, or by the `refused` of the group for the files, which must
+end what waits for the answer; the user sees both, and no effect ends in silence.
 Copying is not here: it is lean-gtk's `Cmd.clipboardWrite`, which needs the user's activation.
 -/
 
@@ -51,18 +52,20 @@ inductive WorkFx where
 
 /-- Operations on files. Every one names a grant or a path that the monitor knows. -/
 inductive FileFx where
-  /-- Read a file, at most `Limits.maxInputBytes`. -/
-  | read (g : Grant)
+  /-- Read a file, at most `cap` bytes. -/
+  | read (g : Grant) (cap : Nat)
   /-- Compare the file on disk with the bytes that were opened (`Save.diskStateApp`). -/
   | compare (opened : ByteArray) (g : Grant)
-  /-- Write a file in one step (`Save.writeAtomicApp`). -/
+  /-- Write a file in one step (`Save.writeAtomicApp`); `resolve`: a symbolic link stays one. -/
   | write (g : Grant) (bytes : ByteArray) (resolve : Bool)
-  /-- Ask what stands at `path` (`Save.targetProblem` judges the answer). -/
-  | probe (path : String)
-  /-- Random bytes for a save (`Save.seedApp`). -/
-  | seed (encrypted : Bool)
-  /-- The date for a save (`Save.pdfDate`). No operation of `Shell/Effect.lean` gives it without Tk yet. -/
-  | date
+  /-- Ask what stands at these paths (`Save.targetProblem` judges the answer). -/
+  | probe (paths : List String)
+  /-- What a new file needs from the system: the date (`Save.pdfDate`; no operation of `Shell/Effect.lean`
+  gives it without Tk yet), and random bytes for an encrypted document (`Save.seedApp`). -/
+  | prepare (encrypted : Bool)
+  /-- The strict check of a save in a fresh worker (`Worker.ClientApp.strictCheckFresh`): the file may be
+  written only if it passes. -/
+  | check (bytes : ByteArray) (store : Worker.Protocol.StoreFacts) (plan : Worker.Protocol.PlanFacts)
 
 /-- What the user answered in a dialog that the viewer drew in its own window. **Only the type**: the
 operation that turns it into a grant waits for the human's decision (task 30.7b); the text is that of
@@ -83,8 +86,9 @@ inductive WindowAnswer where
 /-- The file chooser and the answers that give grants. **Only the type** (task 30.7b), as
 `WindowAnswer`. -/
 inductive ChooserFx where
-  /-- A chooser is shown, starting in the folder `start`. -/
-  | start (save : Bool) (start : String)
+  /-- A chooser is shown. It starts in the folder `dir` if there is one that can be used, else at home
+  (`Save.dialogDir`), and the answer is the list of that folder. -/
+  | start (save : Bool) (dir : Option String)
   /-- List a folder. -/
   | list (path : String)
   /-- The chooser is gone. -/
@@ -145,6 +149,8 @@ structure Target where
   fileWritable : Bool
   /-- Its folder can be written. -/
   dirWritable : Bool
+  /-- The path without symbolic links: two names of one file have the same. -/
+  real : String
   deriving DecidableEq, Repr
 
 /-- Answers to `FileFx`. -/
@@ -155,12 +161,14 @@ inductive FileReply where
   | compared (g : Grant) (r : Save.DiskState)
   /-- A file was written, or why not. -/
   | wrote (g : Grant) (r : Except String Unit)
-  /-- What stands at a path. -/
-  | probed (path : String) (r : Target)
-  /-- Random bytes, or why there are none. -/
-  | seed (r : Except String ByteArray)
-  /-- The date, as PDF writes it. -/
-  | date (text : String)
+  /-- What stands at the paths. -/
+  | probed (r : List (String × Target))
+  /-- The date, as PDF writes it, and the random bytes, or why there are none. -/
+  | prepared (r : Except String (String × ByteArray))
+  /-- The number of marks read back from the checked file, or why it must not be written. -/
+  | checked (r : Except String Nat)
+  /-- The operation is missing; task `row` builds it. Whatever waits for it ends. -/
+  | refused (row : String)
 
 /-- Answers to `ChooserFx`. Only the type, as there. -/
 inductive ChooserReply where
@@ -168,6 +176,8 @@ inductive ChooserReply where
   | listed (path : String) (r : Except String (List (String × Bool)))
   /-- The grant for an answer. -/
   | granted (a : WindowAnswer) (g : Grant)
+  /-- The operation is missing; task `row` builds it. Whatever waits for it ends. -/
+  | refused (row : String)
 
 /-- **The answer to an effect.** -/
 inductive Reply where
@@ -194,12 +204,12 @@ def Fx.name : Fx → String
   | .work (.raise ..) => "hurrying a request"
   | .work .collect => "collecting answers"
   | .work (.setDoc ..) => "another document for the worker"
-  | .file (.read g) => s!"reading {g.path}"
+  | .file (.read g _) => s!"reading {g.path}"
   | .file (.compare _ g) => s!"comparing {g.path}"
   | .file (.write g ..) => s!"writing {g.path}"
-  | .file (.probe p) => s!"looking at {p}"
-  | .file (.seed _) => "random bytes for a save"
-  | .file .date => "the date for a save"
+  | .file (.probe _) => "looking at files"
+  | .file (.prepare _) => "the date for a new file"
+  | .file (.check ..) => "the check of a new file"
   | .chooser (.answer (.dropped p)) => s!"opening the dropped file {p}"
   | .chooser _ => "the file chooser"
   | .link (.openUri a) => s!"opening {statusUri a}"

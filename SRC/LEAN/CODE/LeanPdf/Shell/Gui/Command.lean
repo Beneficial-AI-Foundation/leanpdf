@@ -26,6 +26,12 @@ def State.context (s : State) : Menu.Ctx :=
     onFirst := View.prevPage c.spread c.page == c.page
     onLast := View.nextPage c.spread pages c.page == c.page }
 
+/-- Whether a command that comes from anywhere is carried out: if it can run; and Save also when no mark is unsaved
+yet, because a note or text that is being typed becomes one first (`Edit.Msg.storeOpen`), and otherwise the user
+is told that there is nothing to save. -/
+def State.hears (s : State) (c : Menu.Cmd) : Bool :=
+  c.enabled s.context || s.context.hasDoc && c == .save
+
 /-- **The message of a command.** -/
 def route (act : Option LeanGtk.UserActivation) : Menu.Cmd → Msg
   | .openFile => .files .openDocument

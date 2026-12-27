@@ -243,7 +243,7 @@ ends it although they are not saved. -/
 def withMarks (p : LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Reply) : LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Reply :=
   { p with update := fun m s =>
       let (t, cmds) := p.update m s
-      if t.edit.marks.dirty && s.chrome.status != t.chrome.status && t.chrome.status.startsWith "not built yet: the question" then
+      if t.files.question matches some (.unsaved .quit) then
         (t, .quit :: cmds)
       else if t.pages.isEmpty || !t.edit.marks.marks.isEmpty then (t, cmds)
       else

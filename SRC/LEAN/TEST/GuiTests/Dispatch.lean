@@ -147,26 +147,8 @@ def lateImage : Msg := replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true)
 
 /-! ## Every message reaches its area, and says what it does elsewhere -/
 
-/-- One message of every kind that is not built, with the row that builds it. -/
-def unbuilt : List (Msg × String) := [
-  (.files .save, "30.14"), (.files .saveAs, "30.14"), (.files .importXfdf, "30.14"),
-  (.files .exportXfdf, "30.14"), (.files (.saveAttachment 0), "30.14"), (.files (.answered .yes), "30.14"),
-  (.files (.chooser .cancel), "30.14")]
-
--- Each says so, by one message to the chrome, and gives lean-gtk nothing to do.
-#guard unbuilt.all fun (m, row) =>
-  let t := handle m opened
-  t.send.map areaOf == ["chrome"] && t.cmds.isEmpty &&
-    (update m opened).1.chrome.status.endsWith s!"(task {row})"
--- The list has every area with something to build.
-#guard (unbuilt.map (areaOf ·.1)).eraseDups == ["files"]
-
--- Every answer of the worker reaches the area that wants it: they say so, or take it (the preview:
--- `GuiTests/GuiEdit.lean`).
-#guard
-  let status (w : Want) := (after opened [.answer w (said .bye)]).chrome.status
-  [(Want.attachment 1 0, "30.14"), (.save .info, "30.14")].all fun (w, row) =>
-     (status w).endsWith s!"(task {row})"
+-- What saves, opens and exports is built up to its effects, which wait for the human's decision: that each is
+-- said to be missing and that nothing is lost is checked in `GuiTests/GuiFiles.lean`.
 
 -- Every effect that is not built comes back as this, and the user sees it.
 #guard (after opened [.reply (.notBuilt "the file chooser" "30.14")]).chrome.status ==
@@ -181,8 +163,8 @@ def commandAreas : List (String × List Menu.Cmd) :=
 #guard (commandAreas.map (·.2.length)).sum == Menu.Cmd.all.length
 #guard commandAreas.map (fun (a, cs) => (a, cs.length)) ==
   [("canvas", 18), ("overlay", 3), ("edit", 7), ("chrome", 2), ("side", 1), ("files", 7)]
--- A command that cannot run does nothing: there is no selection to copy.
-#guard (handle (.command .copy) opened).send.isEmpty
+-- A command that cannot run does nothing: no mark is selected.
+#guard (handle (.command .deleteMark) opened).send.isEmpty
 -- Without a document only Open, Quit and About can.
 #guard Menu.Cmd.all.filter (·.enabled start.context) == [.openFile, .quit, .about]
 
@@ -269,7 +251,10 @@ def saving : State := { opened with files := { opened.files with busy := some "s
 -- The bytes of another file: the old document goes at once, with its requests, because the worker
 -- answers for the new one from now on; then the canvas starts again.
 #guard
-  let (s, cmds) := update (.reply (.file (.read ⟨"/tmp/b.pdf", .cli⟩ (.ok .empty)))) opened
+  let asked := after opened [.command .openFile, .reply (.chooser (.listed "/tmp" (.ok [("b.pdf", false)]))),
+    .files (.chooser (.pick 0)), .files (.chooser .confirm),
+    .reply (.chooser (.granted (.opened "/tmp/b.pdf") ⟨"/tmp/b.pdf", .openDialog⟩))]
+  let (s, cmds) := update (.reply (.file (.read ⟨"/tmp/b.pdf", .openDialog⟩ (.ok .empty)))) asked
   let serial := (s.work.pending.getLast?.map (·.serial)).getD 0
   let t := after s [replies [(serial, said (.docFacts (facts 5)))]]
   effects cmds == ["cancelling a request", "cancelling a request", "another document for the worker",

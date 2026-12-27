@@ -1,12 +1,15 @@
 import LeanPdf.Shell.Gui.Base
 import LeanPdf.Shell.Gui.Fx
-import LeanGtk.Widgets.FileChooser
 
 /-!
-# Files: their part of the state and their messages (tasks 30.10b, 30.14)
+# Files: their part of the state and their messages (tasks 30.10b, 30.14a)
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure data; `Gui/Files.lean` has the hooks. Only
 row 30.14 edits this file. **This part owns the open document.**
+
+What the user starts here takes many turns: questions, the chooser, operations on files, the worker. All that
+is under way is one `Job`, whose `Stage` says what it waits for. An answer that no stage waits for changes
+nothing.
 -/
 
 namespace LeanPdf.Shell.Gui.Files
@@ -14,10 +17,14 @@ namespace LeanPdf.Shell.Gui.Files
 open LeanPdf LeanPdf.Core LeanPdf.Shell.App
 open LeanPdf.Shell.Effect (Grant)
 
-/-- What a file chooser is open for. -/
+/-- What a job is for. -/
 inductive Purpose where
-  /-- Open a document. -/
+  /-- Open a document that the user chooses. -/
   | openDocument
+  /-- Open a dropped document; `ignored` files came with it. -/
+  | dropped (path : String) (ignored : Nat)
+  /-- Save the marks into the opened file. -/
+  | save
   /-- Save the document as another file. -/
   | saveAs
   /-- Read marks from an XFDF file. -/
@@ -28,7 +35,7 @@ inductive Purpose where
   | attachment (row : Nat)
   deriving DecidableEq, Repr
 
-/-- What the user wanted when the viewer had to ask about unsaved marks. -/
+/-- What the user wants, and what would lose marks that are not saved. -/
 inductive Then where
   /-- Close the document. -/
   | close
@@ -36,32 +43,54 @@ inductive Then where
   | quit
   /-- Open another document. -/
   | openDocument
+  /-- Open this dropped document; `ignored` files came with it. -/
+  | dropped (path : String) (ignored : Nat)
   deriving DecidableEq, Repr
 
 /-- A question in the window. -/
 inductive Question where
   /-- The marks are not saved: save them before going on? -/
   | unsaved (next : Then)
-  /-- Write into the opened file? -/
-  | overwrite (target : Grant)
+  /-- Write into the opened file? `chosen`: Save As named it. -/
+  | overwrite (target : Grant) (chosen : Bool)
+  /-- Replace this other file? -/
+  | replace (target : Grant)
   /-- The opened file is not what it was. -/
   | changed (target : Grant) (disk : Save.DiskState)
-  /-- The document needs a password. -/
-  | password
 
 /-- The user's answer to a question. -/
 inductive Choice where
-  /-- Do it: save, overwrite. -/
+  /-- Do it: save, overwrite, replace. -/
   | yes
   /-- Go on without: do not save. -/
   | no
   /-- Use another file. -/
   | saveAs
-  /-- This is the password. -/
-  | password (text : String)
   /-- Leave everything as it is. -/
   | cancel
-  deriving DecidableEq
+  deriving DecidableEq, Repr
+
+/-- What the user does in the chooser. -/
+inductive ChooserAct where
+  /-- Writes a name. -/
+  | edit (name : String)
+  /-- Clicks a row: a folder opens; a file gives its name, and is taken with a double click. -/
+  | pick (row : Nat)
+  /-- Goes up or down in the list. -/
+  | move (by' : Int)
+  /-- Scrolls the list by rows. -/
+  | scroll (by' : Int)
+  /-- Goes to the folder above. -/
+  | parent
+  /-- Shows all files, or only those of the type again. -/
+  | all
+  /-- Lists the folder again. -/
+  | retry
+  /-- Takes the name in the field. -/
+  | confirm
+  /-- Closes the chooser without a choice. -/
+  | cancel
+  deriving DecidableEq, Repr
 
 /-- The messages about files. -/
 inductive Msg where
@@ -83,10 +112,13 @@ inductive Msg where
   | saveAttachment (row : Nat)
   /-- End the viewer. -/
   | quit
+  /-- Ask about unsaved marks if there are any, then do this. The four messages above that let the document go
+  mean the same. -/
+  | goOn (next : Then)
   /-- The user answered the question. -/
   | answered (c : Choice)
   /-- The user did something in the chooser. -/
-  | chooser (a : LeanGtk.FileChooser.Action)
+  | chooser (a : ChooserAct)
   /-- An operation on a file is done. -/
   | done (r : FileReply)
   /-- An operation of the chooser is done. -/
@@ -96,12 +128,10 @@ inductive Msg where
 structure AfterOpen where
   /-- The document was saved and is opened again: the view stays as it is. -/
   keepView : Bool := false
-  /-- The page to go to. -/
-  page : Option Nat := none
   /-- The message to end with. -/
   status : Option String := none
-  /-- What the user should know about this open. -/
-  note : String := ""
+  /-- What the user wanted when the marks were saved first. -/
+  next : Option Then := none
 
 /-- A document that waits for the worker's facts. -/
 structure Opening where
@@ -112,16 +142,106 @@ structure Opening where
   /-- What follows. -/
   after : AfterOpen := {}
 
+/-- **What the program starts with.** -/
+inductive First where
+  /-- This document: it was read before the window opened, and the worker is asked for its facts. -/
+  | file (o : Opening)
+  /-- No file was named: the user is asked for one. -/
+  | none
+  /-- The file that was named could not be read; `why` says so. -/
+  | failed (why : String)
+
+instance : Coe Opening First := ⟨.file⟩
+
 /-- The chooser. -/
 structure Chooser where
+  /-- It chooses the name of a file that is written. -/
+  save : Bool
+  /-- What it is called. -/
+  title : String
+  /-- The ending of the files that are shown; empty: all are. -/
+  ext : String
+  /-- The folder it shows. -/
+  folder : String := ""
+  /-- All that is in the folder, with a mark for folders. -/
+  entries : List (String × Bool) := []
+  /-- The rows of the list: what of the entries is shown, folders first. -/
+  rows : Array (String × Bool) := #[]
+  /-- The first row on screen. -/
+  top : Nat := 0
+  /-- The row that is chosen. -/
+  row : Option Nat := none
+  /-- All files are shown. -/
+  all : Bool := false
+  /-- The name in the field. -/
+  name : String := ""
+  /-- What is wrong with the folder or the name; empty: nothing. -/
+  problem : String := ""
+  /-- A folder was listed, so it is on screen. Before that nothing is drawn. -/
+  shown : Bool := false
+
+/-- What a job waits for. -/
+inductive Stage where
+  /-- What stands at the dropped paths. -/
+  | looking (paths : List String)
+  /-- The worker's bytes of the attachment. -/
+  | fetching
+  /-- The user, in the chooser. -/
+  | choosing
+  /-- The user, at `Part.question`. -/
+  | asking
+  /-- The grant for this answer. -/
+  | granting (answer : WindowAnswer)
+  /-- The bytes of the target. -/
+  | reading
+  /-- What stands at the target and at the opened file. -/
+  | probing
+  /-- The date and random bytes. -/
+  | preparing
+  /-- The worker's update. -/
+  | building
+  /-- The strict check of the new file. -/
+  | checking
+  /-- What the disk holds of the opened file. -/
+  | comparing
+  /-- The end of writing. -/
+  | writing
+  deriving DecidableEq
+
+/-- What the worker made of a save. -/
+structure Built where
+  /-- The marks it was made from. -/
+  store : Worker.Protocol.StoreFacts
+  /-- Marks added, changed or deleted. -/
+  marks : Nat
+  /-- Bytes appended. -/
+  appended : Nat
+  /-- All marks of the new file. -/
+  total : Nat := 0
+  /-- Marks of the file that were deleted. -/
+  deleted : Nat
+
+/-- **What is under way.** -/
+structure Job where
   /-- What it is for. -/
   purpose : Purpose
-  /-- The folder it shows. -/
-  folder : String
-  /-- What is in the folder. -/
-  listing : LeanGtk.FileChooser.Listing := .loading
-  /-- The chosen or typed name. -/
-  name : String := ""
+  /-- What it waits for. -/
+  stage : Stage
+  /-- What the user wanted when the marks had to be saved first. -/
+  next : Option Then := none
+  /-- The user said that the unsaved marks may be lost (`Choice.no`), or there were none. -/
+  discard : Bool := false
+  /-- The file it is about, as soon as it is known. -/
+  target : Option Grant := none
+  /-- **Writing into `target` is allowed**: this session wrote it before, the user confirmed it, or the user
+  named it and nothing was there. -/
+  allowed : Bool := false
+  /-- The target is the opened file. -/
+  into : Bool := false
+  /-- What is written. -/
+  bytes : ByteArray := .empty
+  /-- For a save: what `bytes` are made of. -/
+  built : Option Built := none
 
 /-- **The part of the state that belongs to files.** -/
 structure Part where
@@ -140,9 +260,24 @@ structure Part where
   busy : Option String := none
   /-- The files that this session wrote: saving into them again asks nothing. -/
   own : List Grant := []
+  /-- What is under way. -/
+  job : Option Job := none
   /-- The question that waits for the user. -/
   question : Option Question := none
   /-- The open chooser. -/
   chooser : Option Chooser := none
+  /-- The button of the question, or the stop of the chooser, that has the keyboard. -/
+  focus : Nat := 0
+  /-- How often Tab moved it, or a dialog opened. -/
+  turns : Nat := 0
+
+/-- A question or the chooser is on screen: it gets every key and every press. -/
+def Part.modal (f : Part) : Bool := f.question.isSome || f.chooser.any (·.shown)
+
+/-- The text of a wish, for the question and the messages, in the words of the Tk viewer. -/
+def Then.text : Then → String
+  | .close => "closing"
+  | .quit => "quitting"
+  | .openDocument | .dropped .. => "opening another file"
 
 end LeanPdf.Shell.Gui.Files

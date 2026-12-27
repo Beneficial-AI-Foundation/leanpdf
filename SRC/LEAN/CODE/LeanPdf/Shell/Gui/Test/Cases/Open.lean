@@ -46,8 +46,12 @@ def badCase : Test Unit := do
   let dir := (← read).dir
   for (what, file) in [("missing", dir / "missing.pdf"), ("a folder", dir)] do
     match ← live file with
-    | .error code => same s!"{what}: exit code" code 1
-    | .ok d => fault s!"{what}: a window was opened"; d.finish
+    | .error code => fault s!"{what}: no window, exit code {code}"
+    | .ok d =>
+      d.elapse 40
+      check s!"{what}: the reason is in the window: {← d.status}" (((← d.status).splitOn "could not be read").length == 2)
+      same s!"{what}: title" (← d.title) "LeanPDF"
+      d.finish
   for (name, bytes) in [("text.pdf", "This is not a PDF.\n".toUTF8), ("empty.pdf", ByteArray.empty),
       ("cut.pdf", (squares 2).bytes.extract 0 300), ("noise.pdf", ⟨(Array.range 5000).map fun i => (i * i / 7).toUInt8⟩)] do
     let file := dir / name
@@ -89,13 +93,10 @@ def limitCase : Test Unit := do
     check s!"the window says that something is missing: {← d.status}"
       (s.files.failed || s.canvas.failed.contains 0 || s.canvas.unfinished.contains 0 || !s.chrome.status.isEmpty)
 
-/-- Answers `File > Open...` with this document. -/
-def Drive.opensNext (d : Drive) (path : String) : Test Unit := do
-  let bytes := (squares 1).bytes
-  d.instead.set fun
-    | .chooser (.start ..) => some (.file (.read ⟨path, .openDialog⟩ (.ok bytes)))
-    | _ => none
-  d.ctrl 'o'
+/-- Opens a file `/tmp/NAME` of a made-up disk with `File > Open...`. -/
+def Drive.opensNext (d : Drive) (name : String) : Test Unit := do
+  d.disk.set (some { files := [("/tmp/" ++ name, (squares 1).bytes)] })
+  d.ctrl 'o'; d.write name; d.key .enter
 
 /-- Another document in the same window. -/
 def transitionsCase : Test Unit := do
@@ -110,7 +111,7 @@ def transitionsCase : Test Unit := do
     -- The worker keeps the second one waiting: nothing of the first may look like the second.
     w.answer.set fun _ => none
     d.key .escape
-    d.opensNext "/tmp/second.pdf"
+    d.opensNext "second.pdf"
     d.elapse 100
     same "while it opens" (← d.title) "second.pdf - LeanPDF"
     check "no page of the first is left" (← d.state).pages.isEmpty
@@ -126,17 +127,17 @@ def transitionsCase : Test Unit := do
     d.showsPage 0
     -- A document that cannot be opened leaves an empty window that says so.
     w.answer.set fun | .docFacts => said (.error .openFailed "it is broken") | _ => none
-    d.opensNext "/tmp/third.pdf"; d.calm
+    d.opensNext "third.pdf"; d.calm
     check s!"the reason: {← d.status}" ((← d.status).startsWith "/tmp/third.pdf could not be opened: ")
     check "no page of the second is left" (← d.state).pages.isEmpty
     -- And the next one opens.
     w.answer.set (plain (facts 3))
-    d.opensNext "/tmp/fourth.pdf"; d.calm
+    d.opensNext "fourth.pdf"; d.calm
     d.showsPage 0
     -- Of two that are opened quickly the later one is shown.
     w.answer.set fun _ => none
-    d.opensNext "/tmp/fifth.pdf"; d.elapse 50
-    d.opensNext "/tmp/sixth.pdf"; d.elapse 50
+    d.opensNext "fifth.pdf"; d.elapse 50
+    d.opensNext "sixth.pdf"; d.elapse 50
     w.answer.set (plain (facts 4)); d.calm
     same "the later one" (← d.title) "sixth.pdf - page 1/4 - LeanPDF"
 

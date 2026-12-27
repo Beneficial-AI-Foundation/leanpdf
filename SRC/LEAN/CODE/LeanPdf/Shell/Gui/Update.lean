@@ -18,7 +18,8 @@ send messages to others (`Step.send`), and these are handled before anything els
 * A press goes to the chrome, which knows what is where; over the pages it comes back as `Msg.pressed` and
   `Msg.pointer`, which is offered to the marks, then to the overlay.
 * The dispatcher counts the clicks (`Clicks.next`) and adds the pointer's place on the canvas
-  (`State.onCanvas`). While the question about a link is open, a press goes only to it.
+  (`State.onCanvas`). While the question about a link is open, a press goes only to it; while a question about
+  files or the chooser is open (`Files.Part.modal`), to nobody: their buttons have taps of their own.
 * News go to all areas, each of which may change its own part.
 * An answer of the worker goes to the area that wants it (`answer`).
 * While a save runs, what would change the document is refused (`Msg.whileBusy`).
@@ -140,13 +141,15 @@ def handle (m : Msg) (s : State) : Turn :=
       let there : Pointer := { action := p.action, position := p.position, modifiers := p.modifiers
                                onCanvas := s.onCanvas p.position, clicks := max 1 s.clicks.count }
       let tell (p : Pointer) : Msg := if s.overlay.asked.isSome then .pointer p (some act) else .chrome (.press p (some act))
+      -- A question about files or the chooser gets the taps on its own nodes; nothing else gets a press.
+      let tell (p : Pointer) : List Msg := if s.files.modal then [] else [tell p]
       match p.action with
       | .down button =>
         let clicks := s.clicks.next button p.position
         { state := { s with clicks }, cmds := [.after clickGap (.pauseOver clicks.serial)]
-          send := [tell { there with clicks := clicks.count }] }
-      | .up _ => { state := s, send := [tell there, .canvas .released] }
-      | _ => { state := s, send := [tell there] }
+          send := tell { there with clicks := clicks.count } }
+      | .up _ => { state := s, send := tell there ++ [.canvas .released] }
+      | _ => { state := s, send := tell there }
     | _ => { state := s }
   | .held k => if k.repeat then key k none s else { state := s }
   | .key k act => key k act s
@@ -163,8 +166,10 @@ def handle (m : Msg) (s : State) : Turn :=
   | .window _ => { state := s }
   | .command c act =>
     -- Before the document goes, what is being typed becomes a mark: whoever asks about unsaved marks counts it.
-    let first : List Msg := if [.openFile, .close, .quit].contains c then [.edit .storeOpen] else []
-    { state := s, send := (held m s).getD (if c.enabled s.context then first ++ [route act c] else []) }
+    -- And what is saved has it.
+    let first : List Msg :=
+      if [.openFile, .close, .quit, .save, .saveAs, .exportXfdf].contains c then [.edit .storeOpen] else []
+    { state := s, send := (held m s).getD (if s.hears c then first ++ [route act c] else []) }
   | .pressed place => { state := s, send := (Toolbar.onClick s.opened place.path).map dismiss }
   | .opening t => { state := s, send := (Toolbar.onOpen s.opened t).map dismiss }
   | .escape =>
@@ -254,12 +259,29 @@ def State.initial (opts : Options) (first : Files.Opening) : State :=
               pending := [{ serial := factsSerial, want := .facts firstDocument, prio := 0 }] } }
   { s with canvas := { s.canvas with view := s.room } }
 
-/-- **The program**: the state at the start, `update`, the window, and what it listens to. -/
-def program (opts : Options) (first : Files.Opening) : LeanGtk.Program State Msg Fx Reply where
-  init :=
+/-- **The state without a document**, with `text` in the status line. -/
+def State.empty (opts : Options) (text : String) : State :=
+  let s := State.initial opts { grant := ⟨"", .cli⟩, bytes := .empty }
+  let s := { s with files := {}, work := { next := factsSerial + 1 } }
+  { s with chrome := Chrome.say s s.chrome text }
+
+/-- What happens at the start: the worker is asked already; or the user is asked for a file, as in the Tk viewer;
+or the window says why the file that was named is not there. -/
+def begin (opts : Options) : Files.First → State × List Cmd
+  | .file first =>
     let s := State.initial opts first
     let r := Work.watch s { part := s.work, cmds := Work.await s factsSerial }
     ({ s with work := r.part }.drawStills, r.cmds)
+  | .none =>
+    let s := State.empty opts ""
+    update (.files .openDocument) (.empty opts (Files.noFileText s))
+  | .failed why =>
+    let s := State.empty opts why
+    ({ s with files.failed := true }.drawStills, [])
+
+/-- **The program**: the state at the start, `update`, the window, and what it listens to. -/
+def program (opts : Options) (first : Files.First) : LeanGtk.Program State Msg Fx Reply where
+  init := begin opts first
   update := update
   scene s := { LeanGtk.Window (Chrome.title s) s.view with
     options := { initial := some ⟨.ofPx s.opts.size.1, .ofPx s.opts.size.2⟩, minimum := some ⟨200, 200⟩
