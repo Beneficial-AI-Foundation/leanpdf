@@ -15,6 +15,7 @@ Usage (from anywhere; Python standard library only):
     python3 -I SRC/TOOLS/capability-scan.py --require viewer --require worker   # CI, Linux
     python3 -I SRC/TOOLS/capability-scan.py --require worker --require app      # CI, macOS
     python3 -I SRC/TOOLS/capability-scan.py --require viewer-gtk   # built with -Kgtk=true
+    python3 -I SRC/TOOLS/capability-scan.py --require viewer-gtk-win --require worker   # CI, Windows
     python3 -I SRC/TOOLS/capability-scan.py --self-test     # planted violations must be caught
 
 What is scanned
@@ -23,6 +24,7 @@ What is scanned
 * Linux, when built (option `gtk`): `.lake/build/bin/viewer-gtk`, the lean-gtk viewer; see below.
 * macOS: `.lake/build/bin/worker`, and `SRC/NATIVE/macos/build/LeanPdf.app` (every Mach-O file under
   `Contents/MacOS`, `Contents/Helpers`, `Contents/Frameworks`), when built.
+* Windows: `.lake/build/bin/viewer-gtk-win.exe` and `worker.exe`, when built; see below.
 * Always: every `*.plist` and `*.entitlements` under `SRC/NATIVE/macos/` (not `SRC/NATIVE/macos/build/`), plus the
   built bundle's `Contents/Info.plist` and, where `codesign` exists, the app's signed
   entitlements.
@@ -97,6 +99,20 @@ socket API, each with the calls it may make; everything else is judged as in the
   when none of its functions is in the binary.
 * Our own C there is `file_mode.o` (task 30.14b: `stat`, `chmod`, `access`). It has no entry in
   `GTK_SITES`, so any socket call in it is refused.
+
+The programs for Windows (task 30.17a)
+--------------------------------------
+A PE file (`worker.exe`, `viewer-gtk-win.exe`) gets the same checks with `llvm-nm` and `llvm-objdump`, found
+in `$LEANPDF_CLANG64/bin` or on the path. What is different there:
+
+* An imported function appears as `__imp_name` and, where it is called without `dllimport`, through a small
+  function `name` of the import library that only jumps there. Such a jump is not a call of our own.
+* No exception for a transport: lean-gtk's window on Windows needs no socket. An object of lean-gtk that refers
+  to one passes only when the linker dropped it, and none of its sound shim (`lgtk_wasapi*`) may be in the
+  binary.
+* The socket library `ws2_32.dll` is linked by every Lean program (libuv), so its presence says nothing; the
+  call sites do. The DLLs of WinHTTP, WinINet, sound and Media Foundation may neither be linked nor named
+  among the bytes (for `LoadLibrary`), nor may the class id with which COM hands out sound devices.
 
 The plist check fails on the usage descriptions `NSCameraUsageDescription`,
 `NSMicrophoneUsageDescription`, `NSLocalNetworkUsageDescription`, `NSBonjourServices`, and
@@ -177,6 +193,20 @@ MACOS_LIBS = re.compile(
     r"|AudioToolbox|AudioUnit|ScreenCaptureKit|Speech|Network|CFNetwork|NetworkExtension"
     r"|MultipeerConnectivity|WebKit)\.framework/|/libcurl[.\d]*\.dylib|/libresolv[.\d]*\.dylib")
 
+# Windows: functions beyond the socket names of `BSD`, DLLs, and what may not stand among the bytes.
+WINAPI = re.compile(
+    r"^(WSA[A-Z]\w+|closesocket|ioctlsocket|GetAddrInfo(Ex)?[AW]|GetNameInfoW|AcceptEx|TransmitFile|ConnectEx"
+    r"|Dns(Query|ServiceBrowse|ServiceRegister)\w*)$")
+WINMEDIA = re.compile(
+    r"^(WinHttp[A-Z]\w+|Internet(Open|Connect|ReadFile|WriteFile)\w*|Http(Open|Send)Request\w*|URLDownload\w+"
+    r"|URLOpen\w*Stream\w*|waveIn[A-Z]\w+|midiIn[A-Z]\w+|mciSend\w+|capCreateCaptureWindow\w*"
+    r"|DirectSoundCapture\w+|ActivateAudioInterfaceAsync|MF(CreateDeviceSource\w*|EnumDeviceSources\w*|Startup)"
+    r"|CLSID_MMDeviceEnumerator|IID_IAudioCaptureClient)$")
+WINDOWS_DLLS = ["winhttp", "wininet", "urlmon", "winmm", "mmdevapi", "audioses", "avrt", "dsound", "avicap32",
+                "msvfw32", "mfplat", "mfreadwrite", "mf", "mfcore", "dnsapi", "webservices", "websocket",
+                "libcurl"]
+MM_DEVICE_ENUMERATOR = bytes.fromhex("9503debc2fe57c468e3dc4579291692e")  # {BCDE0395-E52F-467C-8E3D-...}
+
 # The lean-gtk viewer only: C object of lean-gtk -> function -> the socket calls it may make.
 GTK_SITES = {"lgtk_posix.o": {"lgtk_connect": {"socket", "connect"}, "lgtk_pair": {"socketpair"}},
              "lgtk_shm.o": {"lgtk_shm_send": {"sendmsg"}}}
@@ -251,7 +281,7 @@ def run(cmd: list[str], cwd: Path | None = None) -> str:
 
 
 def file_kind(path: Path) -> str | None:
-    """'elf', 'macho', 'ar' or None, from the magic bytes."""
+    """'elf', 'macho', 'pe', 'ar' or None, from the magic bytes."""
     try:
         with open(path, "rb") as f:
             head = f.read(8)
@@ -264,6 +294,8 @@ def file_kind(path: Path) -> str | None:
         return "macho"
     if head.startswith(b"!<arch>\n"):
         return "ar"
+    if head.startswith(b"MZ"):
+        return "pe"
     return None
 
 
@@ -301,6 +333,31 @@ def parse_otool_l(text: str) -> list[str]:
     """`otool -L` output: the load-command paths (first line is the file itself)."""
     return [ln.strip().split(" (", 1)[0] for ln in text.splitlines()
             if ln[:1] in ("\t", " ") and ln.strip()]
+
+
+def parse_dlls(text: str) -> list[str]:
+    """`llvm-objdump -p` output of a PE file: the DLLs it imports from."""
+    return re.findall(r"^\s*DLL Name:\s*(\S+)", text, re.M)
+
+
+# `callq *0x1750(%rip)  # 0x1423ab068 <__imp_socket>`, or a load of the address into a register.
+PE_IMPORT = re.compile(r"<__imp_([^<>+]+)>\s*$")
+
+
+def parse_disasm_pe(lines) -> dict[str, set[str]]:
+    """The lines of `llvm-objdump -d` of a PE file as {function: {enclosing function}}, `__imp_` left out.
+    The import library's own jump to a function (`<socket>: jmpq *...<__imp_socket>`) does not count."""
+    refs: dict[str, set[str]] = {}
+    fn = "?"
+    for line in lines:
+        m = DIS_HEADER.match(line)
+        if m:
+            fn = m.group(1)
+            continue
+        m = PE_IMPORT.search(line) or DIS_REF[0].search(line)
+        if m and m.group(1) != fn:
+            refs.setdefault(m.group(1).removeprefix("__imp_"), set()).add(fn)
+    return refs
 
 
 DIS_HEADER = re.compile(r"^[0-9a-fA-F]+ <(.+)>:\s*$")          # objdump: `0000 <fn>:`
@@ -405,6 +462,41 @@ def callsite_findings(refs: dict[str, set[str]], imports: set[str], toolchain: s
         if BSD.match(imp) and imp not in refs and imp not in (tc_undef or set()):
             msgs.append(f"{imp} is imported but no direct reference attributes it to the runtime")
     return msgs
+
+
+def pe_capability(name: str) -> str | None:
+    """`classify` for a symbol of a Windows object or program, `__imp_` left out."""
+    if WINMEDIA.match(name):
+        return "camera, sound or web API"
+    if WINAPI.match(name):
+        return "network: Windows socket API"
+    return classify(name)
+
+
+def pe_callsite_findings(refs: dict[str, set[str]], toolchain: set[str], ours: set[str]) -> list[str]:
+    """Messages for network references from functions that are not the toolchain's."""
+    msgs = []
+    for target, callers in sorted(refs.items()):
+        bad = sorted(c for c in callers if c in ours or c not in toolchain) if pe_capability(target) else []
+        if bad:
+            msgs.append(f"{target} is referenced by our code: {', '.join(bad[:4])}")
+    return msgs
+
+
+def pe_byte_findings(data: bytes) -> list[str]:
+    """The DLLs of `WINDOWS_DLLS` named among the bytes, in ASCII or UTF-16, and the sound devices' class id.
+    The import table names DLLs too, so what is linked is found again here."""
+    low = data.lower()
+    out = []
+    for dll in WINDOWS_DLLS:
+        name = f"{dll}.dll"
+        # A whole name: `mf.dll` is not to be found in `xmf.dll`.
+        if re.search(rb"(?<![a-z0-9_])" + re.escape(name.encode()), low) or \
+                re.search(rb"(?<![a-z0-9_]\0)" + re.escape(name.encode("utf-16-le")), low):
+            out.append(f"names {name}")
+    if MM_DEVICE_ENUMERATOR in data:
+        out.append("holds the class id of the sound devices (MMDeviceEnumerator)")
+    return out
 
 
 def symbol_findings(symbols: list[tuple[str, str, str]], macho: bool) -> list[tuple[str, str]]:
@@ -531,6 +623,107 @@ def disassemble(path: Path, macho: bool) -> str:
     if macho and have("otool"):
         return run(["otool", "-tV", str(path)])
     return run(["objdump", "-d", "--no-show-raw-insn", str(path)])
+
+
+def pe_tool(name: str) -> str | None:
+    """`llvm-nm`, `llvm-objdump`: from the CLANG64 environment that built the program, or from the path."""
+    env = os.environ.get("LEANPDF_CLANG64")
+    if env:
+        for f in (Path(env) / "bin" / f"{name}.exe", Path(env) / "bin" / name):
+            if f.exists():
+                return str(f)
+    return shutil.which(name)
+
+
+def pe_symbols(nm: str, path: Path) -> list[tuple[str, str]]:
+    """(type, name) of the symbols of an object, an archive or a program for Windows, `__imp_` left out of
+    undefined names."""
+    return [(t, n.removeprefix("__imp_") if t in ("U", "w", "v") else n)
+            for _m, t, n in parse_nm(run([nm, str(path)])) if t]
+
+
+def check_pe(rep: Report, label: str, path: Path, objs: list[Path] | None, prefix: Path | None,
+             gtk: bool = False) -> None:
+    """The checks of a program for Windows. `gtk`: the lean-gtk viewer."""
+    nm, objdump = pe_tool("llvm-nm"), pe_tool("llvm-objdump")
+    if nm is None or objdump is None:
+        rep.fail(f"{label}: llvm-nm or llvm-objdump not found (LEANPDF_CLANG64, PATH)")
+        return
+    if not rep.quiet:
+        print(f"--    {label}: {path}")
+    before = rep.failed
+    try:
+        table = pe_symbols(nm, path)
+        in_binary = {n for t, n in table if t != "U"}
+        if len(in_binary) < 2:
+            rep.fail(f"{label}: no symbol table (stripped?), nothing can be attributed")
+            return
+        # 1. object level
+        ours: set[str] = set()
+        if not objs:
+            rep.fail(f"{label}: no Lake link command (.rsp) for the object-level check")
+        for o in objs or []:
+            if not o.exists():
+                rep.fail(f"{label}: link input missing: {o} (stale build?)")
+                continue
+            syms = pe_symbols(nm, o)
+            defined = {n for t, n in syms if t not in ("U", "w", "v")}
+            ours |= defined
+            found = [(str(o), n, cap) for t, n in syms if t in ("U", "w", "v")
+                     for cap in [pe_capability(n)] if cap]
+            if gtk and is_gtk_object(o) and not {n for t, n in syms if t in "TDBR"} & in_binary:
+                found = []
+            for _o, n, cap in found:
+                rep.fail(f"{label}: object {o} references {n} ({cap})")
+        if rep.failed == before:
+            rep.ok(f"{label}: {len(objs or [])} object(s)/archive(s) of our code reference no capture or "
+                   "network symbol")
+        # 3. DLLs
+        dlls = parse_dlls(run([objdump, "-p", str(path)]))
+        bad = [d for d in dlls if d.lower().removesuffix(".dll") in WINDOWS_DLLS]
+        for d in bad:
+            rep.fail(f"{label}: links {d} (capture/network library)")
+        if not dlls:
+            rep.fail(f"{label}: no imported DLL found: the output of llvm-objdump -p was not understood")
+        elif not bad:
+            rep.ok(f"{label}: {len(dlls)} DLLs, none for sound, capture or the web")
+        # 4. symbols
+        names = {n.removeprefix("__imp_") for n in in_binary}
+        hits = sorted(n for n in names if WINMEDIA.match(n) or n.startswith("lgtk_wasapi"))
+        for n in hits:
+            rep.fail(f"{label}: symbol {n} (camera, sound or web API)")
+        if not hits:
+            rep.ok(f"{label}: {len(names)} symbols, no capture, sound or web API")
+        # 5. bytes
+        data = path.read_bytes()
+        raw = pe_byte_findings(data) + [f"contains {s!r}" for s in raw_findings(data)]
+        for r in raw:
+            rep.fail(f"{label}: {r}")
+        if not raw:
+            rep.ok(f"{label}: no capture, sound or web library named among its bytes")
+        # 2. call sites
+        archives = [] if prefix is None else (sorted((prefix / "lib" / "lean").glob("*.a")) +
+                                              sorted((prefix / "lib").glob("*.a")))
+        if not archives:
+            rep.fail(f"{label}: the Lean toolchain's libraries were not found under {prefix}")
+            return
+        toolchain = {n for a in archives if not a.name.endswith(".dll.a")
+                     for t, n in pe_symbols(nm, a) if t not in ("U", "w", "v")}
+        with subprocess.Popen([objdump, "-d", "--no-show-raw-insn", str(path)], stdout=subprocess.PIPE,
+                              text=True, errors="replace") as p:
+            refs = parse_disasm_pe(line.rstrip("\r\n") for line in p.stdout)
+        if p.returncode != 0:
+            raise ToolError(f"llvm-objdump -d: exit {p.returncode}")
+        msgs = pe_callsite_findings(refs, toolchain, ours)
+        for m in msgs:
+            rep.fail(f"{label}: {m}")
+        n = sum(len(v) for k, v in refs.items() if pe_capability(k))
+        if n == 0:
+            rep.fail(f"{label}: not one call of libuv's sockets was found: the disassembly was not understood")
+        elif not msgs:
+            rep.ok(f"{label}: all {n} functions with a network call are in the Lean toolchain's runtime")
+    except (ToolError, OSError) as e:
+        rep.fail(f"{label}: {e}")
 
 
 def check_binary(rep: Report, label: str, path: Path, objs: list[Path] | None,
@@ -856,6 +1049,34 @@ def self_test(root: Path) -> int:
            parse_disasm("_main:\n0000000100000f50\tbl\t0x100000f80 ; symbol stub for: _socket\n",
                         True) == {"socket": {"main"}})
 
+    # Windows, synthetic tool output
+    pe = ("0000000140c5af00 <uv_socketpair>:\n"
+          "140c5af55:     \tcallq\t*0x175010d(%rip)        # 0x1423ab068 <__imp_socket>\n"
+          "0000000140d00000 <connect>:\n"
+          "140d00000:     \tjmpq\t*0x17501(%rip)          # 0x1423ab070 <__imp_connect>\n"
+          "0000000140d00100 <uv__tcp_connect>:\n"
+          "140d00104:     \tcallq\t0x140d00000 <connect>\n")
+    runtime = {"uv_socketpair", "uv__tcp_connect"}
+    refs = parse_disasm_pe(pe.splitlines())
+    expect("pe: imports and jumps of import libraries attributed",
+           refs == {"socket": {"uv_socketpair"}, "connect": {"uv__tcp_connect"}}, str(refs))
+    expect("pe: socket calls of libuv pass", pe_callsite_findings(refs, runtime, set()) == [])
+    planted = pe + ("0000000140e00000 <lp_leanpdf_planted>:\n"
+                    "140e00004:     \tcallq\t0x140d00000 <connect>\n"
+                    "140e00008:     \tmovq\t0x1(%rip), %rax          # 0x1423ab068 <__imp_WSASocketW>\n")
+    msgs = pe_callsite_findings(parse_disasm_pe(planted.splitlines()), runtime, {"lp_leanpdf_planted"})
+    expect("pe: connect and the address of WSASocketW in our function caught", len(msgs) == 2, str(msgs))
+    expect("pe: sockets, WinHTTP, waveIn and Lean's TCP are capabilities, a window and a pipe are none",
+           all(map(pe_capability, ("WSAStartup", "socket", "WinHttpOpen", "waveInOpen", "lean_uv_tcp_new",
+                                   "MFEnumDeviceSources"))) and
+           not any(map(pe_capability, ("CreateWindowExW", "CreatePipe", "CoCreateInstance", "SetClipboardData"))))
+    dlls = parse_dlls("  Name: x\n    DLL Name: WINHTTP.dll\n    DLL Name: KERNEL32.dll\n")
+    expect("pe: the imported DLLs are read", dlls == ["WINHTTP.dll", "KERNEL32.dll"], str(dlls))
+    data = b"\0" + "winmm.dll".encode("utf-16-le") + b"\0MF.dll\0xmfplat.dll\0" + MM_DEVICE_ENUMERATOR
+    expect("pe: a DLL named in UTF-16 or ASCII and the sound devices' class id caught",
+           len(pe_byte_findings(data)) == 3 and pe_byte_findings(b"ws2_32.dll\0ole32.dll") == [],
+           str(pe_byte_findings(data)))
+
     # plists
     with tempfile.TemporaryDirectory() as td:
         d = Path(td)
@@ -948,11 +1169,13 @@ def main() -> int:
     ap.add_argument("--viewer", help="Tk viewer binary (default .lake/build/bin/viewer)")
     ap.add_argument("--viewer-gtk", help="lean-gtk viewer binary, Lake's .rsp file beside it "
                     "(default .lake/build/bin/viewer-gtk)")
+    ap.add_argument("--viewer-gtk-win", help="lean-gtk viewer for Windows, Lake's .rsp file beside it "
+                    "(default .lake/build/bin/viewer-gtk-win.exe)")
     ap.add_argument("--worker", help="worker binary (default .lake/build/bin/worker)")
     ap.add_argument("--app", help="LeanPdf.app or LeanPdfGtk.app bundle (default SRC/NATIVE/macos/build/LeanPdf.app)")
     ap.add_argument("--lean-prefix", help="Lean toolchain prefix (default: lean --print-prefix)")
     ap.add_argument("--require", action="append", default=[],
-                    choices=["viewer", "worker", "app", "viewer-gtk"],
+                    choices=["viewer", "worker", "app", "viewer-gtk", "viewer-gtk-win"],
                     help="fail instead of skipping when this target is missing (repeatable)")
     ap.add_argument("--self-test", action="store_true",
                     help="show that planted violations are caught and clean inputs pass")
@@ -975,8 +1198,17 @@ def main() -> int:
         rsp = bindir / f"{exe}.rsp"
         return parse_rsp(rsp.read_text(), root) if rsp.exists() else None
 
+    def beside(path: Path) -> list[Path] | None:
+        """The link inputs of a program, from Lake's `.rsp` file beside it."""
+        rsp = path.with_name(path.name + ".rsp")
+        return parse_rsp(rsp.read_text(encoding="utf-8"), root) if rsp.exists() else None
+
     for exe in ("viewer", "worker"):
         path = Path(getattr(args, exe)) if getattr(args, exe) else bindir / exe
+        if exe == "worker" and file_kind(path if path.exists() else path.with_suffix(".exe")) == "pe":
+            path = path if path.exists() else path.with_suffix(".exe")
+            check_pe(rep, exe, path, beside(path), prefix)
+            continue
         if not path.exists():
             (rep.fail if exe in args.require else rep.skip)(f"{exe}: {path} not built")
             continue
@@ -991,6 +1223,22 @@ def main() -> int:
         rsp = path.with_name(path.name + ".rsp")
         check_binary(rep, "viewer-gtk", path, parse_rsp(rsp.read_text(), root) if rsp.exists() else None,
                      toolchain(file_kind(path) == "macho"), gtk=True)
+
+    # The same for Windows (task 30.17a): its library stands in the link command as one archive, whose own
+    # `.rsp` file names the objects.
+    path = Path(args.viewer_gtk_win) if args.viewer_gtk_win else bindir / "viewer-gtk-win.exe"
+    if not path.exists():
+        (rep.fail if "viewer-gtk-win" in args.require else rep.skip)(
+            f"viewer-gtk-win: {path} not built (option gtk, Windows)")
+    else:
+        objs = beside(path)
+        lib = root / ".lake" / "build" / "lib" / "libleanpdfgtkwin.rsp"
+        if objs is None or not lib.exists():
+            rep.fail(f"viewer-gtk-win: the link commands {path.name}.rsp and {lib} are not both there")
+        else:
+            objs = [o for o in objs if o.name != "libleanpdfgtkwin.a"] + parse_rsp(
+                lib.read_text(encoding="utf-8"), root)
+            check_pe(rep, "viewer-gtk-win", path, [o for o in objs if o.suffix != ".a"], prefix, gtk=True)
 
     app = Path(args.app) if args.app else root / "SRC" / "NATIVE" / "macos" / "build" / "LeanPdf.app"
     if not app.is_dir():
