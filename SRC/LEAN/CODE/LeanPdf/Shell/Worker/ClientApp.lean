@@ -47,6 +47,11 @@ structure Client where
   /-- Frame caps (the worker uses `Limits.default`). -/
   limits : Limits
 
+/-- Passes of a waiting loop of this file before it ends: 2⁶², as `Gui.Host.turns`; at a million passes a
+second that is over 100,000 years. With a bound the loop is a finite program, so theorems can speak about
+it: nothing can be proved about a `repeat` in `App` (task 30.19). -/
+def loopTurns : Nat := 4611686018427387904
+
 /-- **Start a worker** with the startup configuration `start` (its `limits` replaced by
 `limits`; `stallMs`: the worker's test stall, `LEANPDF_WORKER_TEST_STALL_MS` of the test
 hooks; `stallOn`: the requests it applies to, `Protocol.stallNames`, task 29.7a; empty: the
@@ -74,7 +79,7 @@ def Client.stopped (c : Client) : ClientError → App ClientError
   | .exited d => do
     let deadline := (← App.monoMsNow) + Stop.exitWaitMs
     let mut st0 ← c.exited?
-    repeat
+    for _ in [0:loopTurns] do
       if st0.isSome || (← App.monoMsNow) ≥ deadline then break
       App.sleep 1
       st0 ← c.exited?
@@ -135,7 +140,7 @@ def Client.watch (c : Client) (ask : Task (Except IO.Error (Except ClientError P
     App (Except ClientError Protocol.Response) := do
   let deadline := (← App.monoMsNow) + ms
   let mut stop : Option ClientError := none
-  repeat
+  for _ in [0:loopTurns] do
     if ← App.hasFinished ask then break
     if (← App.monoMsNow) ≥ deadline then
       stop := some .timeout
@@ -169,7 +174,7 @@ def Client.killedBySignal (c : Client) : ClientError → App Bool
   | .exited _ => do
     let deadline := (← App.monoMsNow) + Stop.exitWaitMs
     let mut st ← c.exited?
-    repeat
+    for _ in [0:loopTurns] do
       if st.isSome || (← App.monoMsNow) ≥ deadline then break
       App.sleep 1
       st ← c.exited?
@@ -368,7 +373,7 @@ def Session.serve (s : Session) (q : Queued) (d : Nat × ByteArray × Bool) : Ap
       let start ← App.monoMsNow
       let mut abort : Option Abort := none
       let mut timedOut := false
-      repeat
+      for _ in [0:loopTurns] do
         if ← App.hasFinished task then break
         let el := (← App.monoMsNow) - start
         if el ≥ s.cfg.deadlineMs then
@@ -405,7 +410,7 @@ def Session.serve (s : Session) (q : Queued) (d : Nat × ByteArray × Bool) : Ap
 
 /-- The dispatcher loop (a dedicated task per session, started by `Session.start`). -/
 def Session.run (s : Session) : App Unit := do
-  repeat
+  for _ in [0:loopTurns] do
     let w ← App.newPromise
     match ← s.next w with
     | some (q, d) =>
@@ -503,7 +508,7 @@ def Session.shutdown (s : Session) (waitMs : Nat := 2000) : App Unit := do
   Session.wakeUp wake
   if let some t ← App.getRef s.task then
     let deadline := (← App.monoMsNow) + waitMs
-    repeat
+    for _ in [0:loopTurns] do
       if (← App.hasFinished t) || (← App.monoMsNow) ≥ deadline then break
       App.sleep 2
 
