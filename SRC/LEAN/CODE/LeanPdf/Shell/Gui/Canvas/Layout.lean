@@ -95,7 +95,7 @@ def Part.clamp (c : Part) : Part :=
 and tiles stay if the zoom does; at another zoom images are shown scaled, and so are the tiles of the
 zoom before if they covered the view (`sharp`; else those that are shown scaled already). -/
 def Part.lay (c : Part) (o : Options) (pages : Array PageGeom) (basis : Nat) (sharp : Bool) : Part :=
-  let c := { c with shown := basis, strip := (o.scale.edge (.ofPx barWidth)).toNat }
+  let c := { c with shown := basis, strip := if c.bare then 0 else (o.scale.edge (.ofPx barWidth)).toNat }
   let z := c.baseZoom o pages basis
   let rows := c.rows pages.size
   let sizes : Array (Nat × Nat) := pages.mapIdx fun p g =>

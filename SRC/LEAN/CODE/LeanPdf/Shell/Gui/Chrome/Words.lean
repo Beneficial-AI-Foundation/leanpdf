@@ -39,14 +39,21 @@ def forget (s : State) : Part :=
   let c := s.chrome
   if c.status.isEmpty || c.statusFor == stand s then c else { c with status := "", statusFor := "" }
 
-/-- What the user should know about this open and about the window. -/
+/-- **Whether the identity line is shown** (task 12.5): a document has the window in full screen or hides
+parts of it, where it could look like another application. -/
+def showsIdentity (s : State) : Bool :=
+  s.files.doc.isSome && (s.chrome.fullScreen || s.chrome.hidden != {})
+
+/-- What the user should know about the window and about this open. First how to get the window back: a long line is
+cut at its end. -/
 def notes (s : State) : String :=
   let c := s.chrome
-  c.openNote ++ (if c.hidden == {} then "" else s!"; {Viewer.hiddenNote}") ++
-    (if c.fullScreen then s!"; {Viewer.fullScreenNote}" else "")
+  (if c.hidden == {} then "" else s!"; {Viewer.hiddenNote}") ++
+    (if c.fullScreen then s!"; {Viewer.fullScreenNote}" else "") ++ c.openNote
 
 /-- **The description of the current page**, as in the Tk viewer: path, page, zoom, rotation, size, what
-is wrong with it, view mode, flags of the file, notes about the open. -/
+is wrong with it, view mode, flags of the file, notes about the open. Under the identity line, which has the
+path, only the file's name: the notes say how to leave, and must not be cut. -/
 def describe (s : State) : String :=
   let c := s.canvas
   let n := s.pages.size
@@ -55,7 +62,7 @@ def describe (s : State) : String :=
   match pathOf s with
   | none => ""
   | some path =>
-    let path := Viewer.identityClean path
+    let path := Viewer.identityClean (if showsIdentity s then Viewer.baseName path else path)
     if s.files.opening.isSome then s!"opening {path}..."
     else if s.files.doc.isNone then ""
     else if n == 0 then s!"{path}: the document has no pages{flags}"
@@ -96,11 +103,6 @@ def titleText (s : State) : String :=
       let star := if s.edit.marks.dirty then "* " else ""
       oneLine s!"{star}{s.chrome.docTitle.getD name}{Viewer.flagTextOf repaired encrypted} - \
         {Links.pageText (labelsOf s) s.canvas.page n} - {Menu.appName}"
-
-/-- **Whether the identity line is shown** (task 12.5): a document has the window in full screen or hides
-parts of it, where it could look like another application. -/
-def showsIdentity (s : State) : Bool :=
-  s.files.doc.isSome && (s.chrome.fullScreen || s.chrome.hidden != {})
 
 /-- What the fonts of the current page miss, in words; empty: nothing, or not known yet. -/
 def fontNote (s : State) : String := (s.chrome.fontNotes.get? s.canvas.page).getD ""

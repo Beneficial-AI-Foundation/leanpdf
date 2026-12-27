@@ -84,8 +84,10 @@ theorem n_keep (s c v t) : Calms (Canvas.keep s c v t).send := by
   unfold Canvas.keep
   dsimp only
   split
-  · exact n_goTo _ _ _ _
   · exact n_settle _ _
+  · split
+    · exact n_goTo _ _ _ _
+    · exact n_settle _ _
 /-- `Work.ask` sends no message. -/
 theorem n_ask (s w p) : (Work.ask s w p).send = [] := by
   unfold Work.ask

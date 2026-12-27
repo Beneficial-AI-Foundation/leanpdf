@@ -1,5 +1,6 @@
 import LeanPdf.Shell.Gui.Chrome.Panels
 import LeanPdf.Shell.Gui.Edit.Layout
+import LeanPdf.Shell.Gui.OpenSettings
 import LeanPdf.Shell.Fonts.Missing
 
 /-!
@@ -228,7 +229,8 @@ def update (m : Msg) (s : State) : Step Part :=
     if c.fullScreen then
       { part := { c with fullScreen := false }, send := [.side (.restore c.afterFullScreen)] }
     else if c.hidden != {} then
-      .same (say s { c with hidden := {} } "toolbar, menu bar and scroll bars shown")
+      { part := say s { c with hidden := {} } "toolbar, menu bar and scroll bars shown"
+        send := if c.hidden.scrollbars then [.canvas (.bars true)] else [] }
     else .same c
   | .dismiss .goto => .same { (if c.typing == some .goto then c.still else c) with gotoText := none }
   | .dismiss _ => .same c
@@ -267,7 +269,7 @@ def update (m : Msg) (s : State) : Step Part :=
         send := old ++ if c.fontNotes.contains page then [] else [.work (.ask want 2)] }
 
 /-- News. What belongs to the document goes with it, and another document's settings hold: what it hides,
-full screen, its own title. The status stays: it may say how the open went. What the document says about
+full screen, its own title (`Gui/OpenSettings.lean`). The status stays: it may say how the open went. What the document says about
 the first page, its zoom and the arrangement is the canvas's part. -/
 def notice (n : Notice) (s : State) : Step Part :=
   let c := s.chrome
@@ -279,13 +281,9 @@ def notice (n : Notice) (s : State) : Step Part :=
   | .opened false => match s.files.doc with
     | none => .same blank
     | some d =>
-      let o := d.facts.openSettings.toSettings d.pages.size
-      let p := o.prefs
-      .same { blank with
-        hidden := { toolbar := p.hideToolbar, menubar := p.hideMenubar, scrollbars := p.hideWindowUI }
-        fullScreen := o.mode == some .fullScreen, afterFullScreen := p.nonFullScreen
-        docTitle := if p.displayDocTitle then (o.title.map Links.textString).filter (·.any (· != ' ')) else none
-        openNote := String.join (o.issues.map fun i => s!"; {i.message}") }
+      let p := OpenSettings.plan s.opts d
+      .same { blank with hidden := p.hidden, fullScreen := p.fullScreen, afterFullScreen := p.after
+                         docTitle := p.title, openNote := p.note }
   | .closed => .same blank
   -- The texts and icons are drawn anew at the end of the turn.
   | .scaled => .same { c with stills := {} }

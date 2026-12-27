@@ -81,6 +81,8 @@ inductive Msg where
   | rescaled (size : Nat × Nat)
   /-- A mouse button was released (`Part.clicks`). Sent by the dispatcher. -/
   | released
+  /-- The scrollbars that the document hid are shown again, or hidden. Sent by the chrome. -/
+  | bars (shown : Bool)
 
 /-- The image of a whole page and the zoom it was drawn at. At another zoom it is shown scaled until the
 right one comes. -/
@@ -131,6 +133,8 @@ structure Stay where
   there : Bool
   /-- The viewer chose the scroll position. -/
   own : Bool
+  /-- The place at which the document asked to be opened: it is at the top of the view, whatever the size. -/
+  target : Option Links.Jump := none
 
 /-- **The canvas's part of the state.** -/
 structure Part where
@@ -140,6 +144,8 @@ structure Part where
   port : Nat × Nat := view
   /-- Thickness of a scrollbar. -/
   strip : Nat := 0
+  /-- There are no scrollbars: the document hides them (`/HideWindowUI`). The pages have their room. -/
+  bare : Bool := false
   /-- The chosen zoom. -/
   choice : Toolbar.ZoomChoice := .auto
   /-- The user's rotation, added to each page's own. -/
@@ -168,7 +174,8 @@ structure Part where
   /-- The page the viewer itself went to and the scroll position it chose for it: while the view stays
   there, that is the current page, not the one in the middle. -/
   own : Option (Nat × Nat) := none
-  /-- What was in view before the last change of the size, as long as nothing has moved since. lean-gtk tells a
+  /-- What was in view before the last change of the size, as long as nothing has moved since; also where the
+  document asked to be opened, until something moves. lean-gtk tells a
   new scale in two messages, first the logical size and then the scale; with the new size and the old scale the
   end of the document may not be where it was, so the second message starts from here. -/
   stay : Option Stay := none

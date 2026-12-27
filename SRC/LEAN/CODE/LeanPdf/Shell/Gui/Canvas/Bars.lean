@@ -10,7 +10,7 @@ position to itself. The geometry is lean-gtk's `Scroll.Bar`, whose theorems hold
 lies in the trough (`position_bounds`) and no drag leaves the document (`offsetAt_bounds`).
 
 The vertical bar's strip is always there, so that a fit does not depend on the number of pages; the
-horizontal one only if a page is too wide.
+horizontal one only if a page is too wide. A document can hide both (`Part.bare`).
 
 A press on the thumb holds it; one beside it scrolls by nine tenths of a view towards the pointer. The
 toolkit reports the pointer while the button is held, also outside the window
@@ -35,8 +35,8 @@ def Part.offset (c : Part) : Axis → Nat
 
 /-- The bar of the axis is shown. -/
 def Part.hasBar (c : Part) : Axis → Bool
-  | .x => !c.places.isEmpty && c.port.2 < c.view.2
-  | .y => !c.places.isEmpty
+  | .x => !c.bare && !c.places.isEmpty && c.port.2 < c.view.2
+  | .y => !c.bare && !c.places.isEmpty
 
 /-- A point of the canvas in device pixels. -/
 def device (o : Options) (p : Point) : Int × Int := (o.scale.edge p.x, o.scale.edge p.y)

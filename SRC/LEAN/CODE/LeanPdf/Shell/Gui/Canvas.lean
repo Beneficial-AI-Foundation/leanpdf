@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Gui.Canvas.Draw
+import LeanPdf.Shell.Gui.OpenSettings
 
 /-!
 # The canvas: what it does (tasks 30.9, 30.10b, 30.11)
@@ -211,17 +212,23 @@ def Part.staying (c : Part) (pages : Array PageGeom) : Stay :=
     own := c.own.any fun (own : Nat × Nat) => own.2 == c.top }
 
 /-- **The canvas has another size or scale**: a page the viewer went to is shown from its top as before, the start
-of the document stays, else what was in the middle is there again. -/
+of the document stays, else what was in the middle is there again. The place at which the document asked to be
+opened is shown again at the top: the bars that it hides and the panel that it opens change the size at once. -/
 def keep (s : State) (c : Part) (view : Nat × Nat) (stay : Stay) : Step Part :=
   let p := stay.page
   let t := ({ c with view, owed := (0, 0) }).arrange s.opts s.pages p
+  if let some j := stay.target then
+    let r := settle s (t.showAt s j.page (·.target s.pages j))
+    { r with part := { r.part with stay := some stay } }
+  else
   let u := t.restore s.pages (stay.middle.map fun a => { a with x := t.port.1 / 2, y := t.port.2 / 2 })
   let u := if stay.start then { u with top := 0 } else u
   let r := if stay.there then goTo s u p else settle s { u with own := if stay.own then some (p, u.top) else none }
   { r with part := { r.part with stay := some stay } }
 
 /-- The canvas has another size. -/
-def resize (s : State) (c : Part) (view : Nat × Nat) : Step Part := keep s c view (c.staying s.pages)
+def resize (s : State) (c : Part) (view : Nat × Nat) : Step Part :=
+  keep s c view ((c.stay.filter (·.target.isSome)).getD (c.staying s.pages))
 
 /-- **The window has another scale.** Pages and tiles are asked for at the new zoom; until they are there the old
 ones are shown stretched, and an answer for the old zoom is dropped (`answer`). A scrollbar that is held lets
@@ -254,7 +261,7 @@ def point (s : State) (c : Part) (p : LeanGtk.Point) : Step Part :=
 
 /-- Whether the message leaves the pages where they are (`Part.stay`). -/
 def rests (c : Part) : Msg → Bool
-  | .drawn | .holding .. | .rested | .blurred | .released | .rescaled _ => true
+  | .drawn | .holding .. | .rested | .blurred | .released | .rescaled _ | .resized _ | .bars _ => true
   | .step => c.owed == (0, 0)
   | _ => false
 
@@ -299,9 +306,10 @@ def update (m : Msg) (s : State) : Step Part :=
   | .released => .same { c with clicks := c.clicks + 1, held := none, aiming := if c.zoomKey then c.aiming else none }
   | .resized view => resize s c view
   | .rescaled view => rescale s c view
+  | .bars shown => if c.bare == !shown then .same c else resize s { c with bare := !shown } c.view
 
 /-- **A document opens**: as its open settings say, else in the view of the options with the automatic
-zoom from the top (`Viewer.resetOpenView`, `Viewer.applyOpenSettings`). -/
+zoom from the top (`OpenSettings.plan`; `Viewer.resetOpenView`, `Viewer.applyOpenSettings`). -/
 def openView (s : State) : Part :=
   let c := s.canvas
   let blank : Part := { view := c.view, mode := s.opts.mode.1, spread := s.opts.mode.2, clicks := c.clicks,
@@ -309,14 +317,13 @@ def openView (s : State) : Part :=
   match s.files.doc with
   | none => blank.arrange s.opts #[] 0
   | some doc =>
-    let o := doc.facts.openSettings.toSettings doc.pages.size
-    let (mode, spread) := (o.layout.map View.modesOf).getD s.opts.mode
-    let blank := { blank with mode, spread, rtl := o.prefs.direction == Core.Doc.OpenSettings.Direction.r2l }
-    match o.dest, o.dest.bind Links.jumpOf with
-    | some d, some j =>
-      let choice := Toolbar.zoomChoiceOf (Core.Doc.OpenSettings.zoomOf d.fit) blank.choice
-      (({ blank with choice }).arrange s.opts doc.pages j.page).showAt s j.page (·.target doc.pages j)
-    | _, _ => { blank.arrange s.opts doc.pages 0 with own := some (0, 0) }
+    let p := OpenSettings.plan s.opts doc
+    let blank := { blank with mode := p.view.1, spread := p.view.2, rtl := p.rtl, choice := p.zoom, bare := p.hidden.scrollbars }
+    match p.jump with
+    | some j =>
+      let c := (blank.arrange s.opts doc.pages j.page).showAt s j.page (·.target doc.pages j)
+      { c with stay := some { c.staying doc.pages with target := some j } }
+    | none => { blank.arrange s.opts doc.pages 0 with own := some (0, 0) }
 
 /-- News: another document starts as it says, the same one after a save stays where it is; void images are
 asked for again; when answers have come, pictures far from the view go. -/
@@ -377,7 +384,7 @@ def answer (w : Want) (a : Answer) (s : State) : Step Part :=
 Alt. At the edge of the document or of the page they turn the page, as `::leanpdf::step` in the Tk
 viewer. -/
 def key (k : LeanGtk.KeyEvent) (_ : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) :=
-  let c := s.canvas
+  let c := { s.canvas with stay := none }
   let step (a : Axis) (forward : Bool) (d : Int) : Option (Step Part) :=
     let (now, last) := match a with
       | .x => (c.goal.1, c.region.1 - c.port.1)
