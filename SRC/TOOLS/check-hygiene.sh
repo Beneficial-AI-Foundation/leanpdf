@@ -2,10 +2,11 @@
 # Proof-hygiene guard (Plan.md section 3 rule 3, task 0.3). Run from the repo root.
 #   SRC/TOOLS/check-hygiene.sh [--root DIR] [--no-axioms] [--no-envscan] [--no-capscan]
 #   SRC/TOOLS/check-hygiene.sh --reach-only [--binary GROUP=FILE]...
-# Needs: Lean, python3 and a finished `lake build` (the axiom pins read its .oleans). It needs no Tk, no
-# display and no C compiler. What a plain `lake build` leaves out it builds itself, always the .oleans alone and
-# never a program: the modules that only the programs import (the lean-gtk viewer's among them), the programs' root
-# modules, LeanPdfFfi, those modules of lean-gtk that hold its foreign functions, and what the fixtures import.
+# Needs: Lean, python3 and a finished `lake build`. It needs no Tk, no display and no C compiler.
+# What a plain `lake build` leaves out it builds itself, always the .oleans alone and never a program: the
+# modules that only the programs import (the lean-gtk viewer's among them), the programs' root modules,
+# LeanPdfFfi (the axiom pins need a module of it), those modules of lean-gtk that hold its foreign
+# functions, and what the fixtures import.
 # Its biggest process takes about 4.5 GB (Linux arm64, 2026-12-27).
 # --root DIR    source-scan the Lean tree DIR instead of SRC/LEAN (for testing the guard itself).
 #               The source scan includes the import-direction guard (task 19.2a, the Guide's
@@ -85,7 +86,14 @@ python3 -I "$here/hygiene.py" scan --root "$root" || status=1
 
 if [ "$axioms" = 1 ]; then
   cd "$repo"
-  if out="$(lake env lean SRC/LEAN/TOOLS/axioms.lean 2>&1)"; then
+  # Its imports first: no default target builds LeanPdf.Shell.Ffi.Sidebar.
+  pins=()
+  while IFS= read -r m; do pins+=("$m"); done < <(sed -n 's/^import /+/p' SRC/LEAN/TOOLS/axioms.lean)
+  if ! out="$(lake build "${pins[@]}" 2>&1)"; then
+    printf '%s\n' "$out" >&2
+    echo "axioms: building the imports of SRC/LEAN/TOOLS/axioms.lean failed" >&2
+    status=1
+  elif out="$(lake env lean SRC/LEAN/TOOLS/axioms.lean 2>&1)"; then
     printf '%s\n' "$out" | python3 -I "$here/hygiene.py" axioms || status=1
   else
     printf '%s\n' "$out" >&2
