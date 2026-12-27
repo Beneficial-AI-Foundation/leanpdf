@@ -445,13 +445,18 @@ def events (d : Drive) (label : String) : IO Nat :=
   return (← d.ctx.state.get).trace.foldl (fun n l => if l.startsWith label then n + 1 else n) 0
 
 /-- **While `act` runs the real monitor refuses every operation of the window**, as if this program had the other toolkit;
-`n` of them come. -/
+`n` of them come. The end of a chooser is carried out in a thread of its own (`Exec/Files.lean`, `inTurn`), and the case does
+not see when: so this waits for the `n` refusals, at most 10 s, before the monitor allows the window's operations again. -/
 def refusing (d : Drive) (n : Nat) (act : Test Unit) : Test Unit := do
   let set (t : Effect.Toolkit) : IO Unit := d.ctx.state.modify fun s =>
     { s with live := { s.live with cfg := { s.live.cfg with toolkit := t } } }
   let (before, _) ← d.monitor
   set .tk
-  try act finally set .leanGtk
+  try
+    act
+    let start ← IO.monoMsNow
+    while (← d.monitor).1 - before < n && (← IO.monoMsNow) - start < 10000 do IO.sleep 1
+  finally set .leanGtk
   same "refused now" ((← d.monitor).1 - before) n
   d.refuses.modify (· + n)
 
