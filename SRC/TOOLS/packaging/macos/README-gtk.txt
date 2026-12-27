@@ -37,7 +37,8 @@ Contents
                   worker per document, in the macOS sandbox and with an empty environment; it
                   receives document bytes only
   LICENSE         LeanPDF (MIT)
-  licences/       lean-gtk, its fonts, icons and tables, the image decoders, Lean;
+  licences/       lean-gtk, its fonts, icons and tables, the image decoders, Lean,
+                  and what Lean links in, among it GMP under the GNU LGPL version 3;
                   licences/SOURCES.txt says which is for what
 
 Requirements

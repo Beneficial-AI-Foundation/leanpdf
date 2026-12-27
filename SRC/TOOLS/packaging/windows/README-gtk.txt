@@ -39,7 +39,8 @@ Contents
   worker.exe      the document worker: the viewer starts it per document; it receives document
                   bytes only and refuses to serve (exit 4) unless it is confined
   LICENSE         LeanPDF (MIT)
-  licences\       lean-gtk, its fonts, icons and tables, the image decoders, Lean;
+  licences\       lean-gtk, its fonts, icons and tables, the image decoders, Lean,
+                  and what Lean links in, among it GMP under the GNU LGPL version 3;
                   licences\SOURCES.txt says which is for what
   There are no DLLs: the programs use only those of Windows.
 

@@ -1,0 +1,87 @@
+{
+ "mimalloc.txt": {
+  "version": "v3.4.5",
+  "url": "https://raw.githubusercontent.com/microsoft/mimalloc/v3.4.5/LICENSE",
+  "url-sha256": "82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9",
+  "sha256": "82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9"
+ },
+ "libuv.txt": {
+  "version": "v1.52.1; the same text in v1.48.0",
+  "url": "https://raw.githubusercontent.com/libuv/libuv/v1.52.1/LICENSE",
+  "url-sha256": "16de0c32b265cb7d46a6d3bd614f259dd4d693a5e26b3407b04aae8d73041f0c",
+  "sha256": "16de0c32b265cb7d46a6d3bd614f259dd4d693a5e26b3407b04aae8d73041f0c"
+ },
+ "libuv-extra.txt": {
+  "version": "v1.52.1; the same text in v1.48.0",
+  "url": "https://raw.githubusercontent.com/libuv/libuv/v1.52.1/LICENSE-extra",
+  "url-sha256": "262c44bd2cdba037e6d2a82fba15f5800d292bc993a6f5d6b6ea487744d02836",
+  "sha256": "262c44bd2cdba037e6d2a82fba15f5800d292bc993a6f5d6b6ea487744d02836"
+ },
+ "libuv-inet.txt": {
+  "version": "v1.52.1; the same lines in v1.48.0",
+  "url": "https://raw.githubusercontent.com/libuv/libuv/v1.52.1/src/inet.c",
+  "lines": "1-16",
+  "url-sha256": "5fedd5da664c70aa539ae0f0fa10b28ea092c892f9516e95cf1bb782016d52f2",
+  "sha256": "94c9ea5ff8756fbd01e307e0a3d44f2a0369df9d7ddc86abb278790e4a63ba0d"
+ },
+ "libuv-tree.txt": {
+  "version": "v1.52.1; the same lines in v1.48.0",
+  "url": "https://raw.githubusercontent.com/libuv/libuv/v1.52.1/include/uv/tree.h",
+  "lines": "1-25",
+  "url-sha256": "34393c74082c71ddd5bd9ec4afe30ef03df7fa7bb64be5a50ae070cdfebb5c43",
+  "sha256": "d0b72a75aa3e56797d0e7fa35c0fe0b9912f1da03c142445c1b6ea7d249c85bf"
+ },
+ "gmp.txt": {
+  "version": "6.3.0, in Debian's copy of the source",
+  "url": "http://deb.debian.org/debian/pool/main/g/gmp/gmp_6.3.0+dfsg.orig.tar.xz",
+  "member": "README",
+  "lines": "1-27",
+  "url-sha256": "bd2966e6d277f79328e894a5a9f3ba3fbf2ed2be81def5f48623e30c23fb1572",
+  "sha256": "2fca5d72b47f3320ca799bb736649bdf40602b820a1d63dfec2bd8cf129e162f"
+ },
+ "gpl-3.txt": {
+  "version": "6.3.0, in Debian's copy of the source",
+  "url": "http://deb.debian.org/debian/pool/main/g/gmp/gmp_6.3.0+dfsg.orig.tar.xz",
+  "member": "COPYINGv3",
+  "url-sha256": "bd2966e6d277f79328e894a5a9f3ba3fbf2ed2be81def5f48623e30c23fb1572",
+  "sha256": "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195"
+ },
+ "mingw-w64-runtime.txt": {
+  "version": "v14.0.0",
+  "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/v14.0.0/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt",
+  "url-sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+  "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f"
+ },
+ "adobe-glyph-list.txt": {
+  "version": "2.0, at 4036a9c",
+  "url": "https://raw.githubusercontent.com/adobe-type-tools/agl-aglfn/4036a9ca80a62f64f9de4f7321a9a045ad0ecfd6/glyphlist.txt",
+  "lines": "1-34",
+  "url-sha256": "a3b2f61ced9f3644cc0d4ecde5c59df34ca286c689d9484a43a710a81c466789",
+  "sha256": "cdb6b2a4e60de61211f8759676ea2251ed3a42d0d3d7b4e83eaccf4af1c15472"
+ },
+ "adobe-core14-afm.txt": {
+  "version": "in PDFBox 3.0.3",
+  "url": "https://raw.githubusercontent.com/apache/pdfbox/3.0.3/pdfbox/src/main/resources/org/apache/pdfbox/resources/afm/MustRead.html",
+  "url-sha256": "b226bfc00e1b8b8a80c7b3cfbbc322d13b4b0401f94cdeafdd93b2210ad802eb",
+  "sha256": "b226bfc00e1b8b8a80c7b3cfbbc322d13b4b0401f94cdeafdd93b2210ad802eb"
+ },
+ "fonttools.txt": {
+  "version": "4.53.1",
+  "url": "https://raw.githubusercontent.com/fonttools/fonttools/4.53.1/LICENSE",
+  "url-sha256": "6787208f83f659ccbc2223b2fde952ffa6f7e8aca62f1a8a2bf5bc51bb1b2383",
+  "sha256": "6787208f83f659ccbc2223b2fde952ffa6f7e8aca62f1a8a2bf5bc51bb1b2383"
+ },
+ "lcdf-typetools.txt": {
+  "version": "2.95 of the list, at 91137fb",
+  "url": "https://raw.githubusercontent.com/kohler/lcdf-typetools/91137fb4ceb4e0c08ba0b1c33b0d86c781090821/README.md",
+  "lines": "99-107",
+  "url-sha256": "c598be59755862f5fa5ccf1147bd377b89583e122eabf984f223e6b995421936",
+  "sha256": "a08f499f5013b3cb425f21b91a7835f7da47fd1e0c8f4ab45c56089f636e2178"
+ },
+ "gpl-2.txt": {
+  "version": "at 91137fb",
+  "url": "https://raw.githubusercontent.com/kohler/lcdf-typetools/91137fb4ceb4e0c08ba0b1c33b0d86c781090821/COPYING",
+  "url-sha256": "396f2bdd155145c2d4ddc044611ce40b247ffdf20b44338c2381ab6df00e28a5",
+  "sha256": "396f2bdd155145c2d4ddc044611ce40b247ffdf20b44338c2381ab6df00e28a5"
+ }
+}
