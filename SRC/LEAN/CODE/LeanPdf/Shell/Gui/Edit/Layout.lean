@@ -166,12 +166,13 @@ def textLayout (s : State) (text : String) (caret : Option Nat) (w h : Int) (siz
     LeanGtk.EditorLayout.make (fonts.face .body) b ⟨.ofPx w, .ofPx h⟩ (.ofRat size) (.ofRat lineHeight)
   made.toOption
 
-/-- The text of a note that is only shown, and the height it needs, logical pixels. -/
+/-- The text of a note that is only shown, scrolled by `noteTop`, and the height it needs, logical pixels. -/
 def shownNote (s : State) (b : Box) : Option (LeanGtk.EditorLayout .default × Int) := do
   let t := noteTextBox b
   let l ← textLayout s s.edit.noteText none t.w t.h 14 18
   let h := max t.h l.paragraph.size.h.toRat.ceil
-  return (l.resize ⟨.ofPx t.w, .ofPx h⟩, h)
+  -- lean-gtk's editor scrolls to its caret; here the wheel decides.
+  return ({ l with scroll := ⟨0, .ofPx (min (h - t.h) s.edit.noteTop)⟩ }, h)
 
 /-! ### The pop-overs of the tools -/
 

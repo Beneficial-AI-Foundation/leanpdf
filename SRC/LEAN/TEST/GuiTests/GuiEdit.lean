@@ -133,6 +133,12 @@ def written : State := clickAt (typed noted "text") 300 400
   let (x, y) := iconOf written 0
   (marksOf (after (clickAt written x y) [press .delete])).isEmpty &&
     (marksOf (after (clickAt written x y 2) [press .delete])).length == 1
+-- The wheel scrolls a long note that is shown, no further than its end; it opens at its begin.
+#guard
+  let long := "\n".intercalate ((List.range 30).map toString)
+  let s := typed (typed noted long) (long ++ "\n") .enter
+  let up := after s [.edit (.noteScroll (-50))]
+  s.edit.note == .view 0 && s.edit.noteTop == 0 && up.edit.noteTop == 0
 -- Dragging the icon moves it and does not open the note.
 #guard
   let (x, y) := iconOf written 0

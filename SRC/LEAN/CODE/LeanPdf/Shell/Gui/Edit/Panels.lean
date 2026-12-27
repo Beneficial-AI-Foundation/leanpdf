@@ -113,10 +113,8 @@ def noteView (s : State) (b : Box) : LeanGtk.View Gui.Msg :=
     button (b.x + b.w - 154) "note save" "Save" (.saveButton e.noteText)
   else Group do
     back
-    if let some (l, h) := shownNote s b then
-      place whole t <| area ⟨0, 0, t.w, t.h⟩ do
-        place ⟨0, 0, t.w, t.h⟩ ⟨0, -min (h - t.h) e.noteTop, t.w, h⟩
-          (TextEditor "Note" l (style := { showCaret := false }) |>.foreground Look.text)
+    if let some (l, _) := shownNote s b then
+      place whole t (TextEditor "Note" l (style := { showCaret := false }) |>.foreground Look.text)
     -- Over the text: a double click edits it, the wheel scrolls it.
     place whole t <| .emit {
       kind := .custom "Note text", key := some (Storable.encode ("note text", s.canvas.clicks))
@@ -150,7 +148,7 @@ def boxView (s : State) (t : TextBox) : LeanGtk.View Gui.Msg :=
 /-- The colour of the bubble's icons. -/
 def bubbleInk : Rgba := .ofRgb 0x6a 0x5b 0x92
 
-/-- The bubble. -/
+/-- The bubble. While the picker is open the colour button has no tooltip: it would cover the first colour. -/
 def bubbleView (s : State) (kind : Bubble.Kind) (r : Bubble.Rect) : LeanGtk.View Gui.Msg :=
   let c := canvasBox s
   let b := windowBox s r
@@ -166,7 +164,7 @@ def bubbleView (s : State) (kind : Bubble.Kind) (r : Bubble.Rect) : LeanGtk.View
       let tap : Gui.Msg := match btn.cmd? with
         | some cmd => .command cmd none
         | none => .edit .picker
-      control s c at' s!"bubble {btn.name}" btn.tip (some tap) (tip := btn.tip) fun face r k =>
+      control s c at' s!"bubble {btn.name}" btn.tip (some tap) (tip := if btn == .color && (pickerAt s (some (kind, r))).isSome then "" else btn.tip) fun face r k =>
         let p := Pen.of r k
         ((face.fill false).toList.map fun c => .roundedRect r (.ofRat (Bubble.btnH / 2 * k)) (.solid c)) ++
         if btn == .color then
