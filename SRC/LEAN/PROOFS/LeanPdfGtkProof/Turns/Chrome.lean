@@ -15,18 +15,24 @@ open LeanPdf.Shell.Gui
 section Chrome
 open Chrome
 
+section
+variable [Panels]
+
 /-- `paste`: what follows states no answer. -/
 theorem h_paste (s f t) : Ok (paste s f t) := by unfold paste; step_ok
 /-- `Chrome.goto`: what follows states no answer. -/
 theorem h_goto (s p t) : Ok (Chrome.goto s p t) := by unfold Chrome.goto; step_ok
 
+omit [Panels] in
 /-- Every row of a menu states no answer. -/
 theorem rowOf_quiet (s c) : Sends (rowOf s c).send := by unfold rowOf; step_ok
+omit [Panels] in
 /-- The rows with colours send `quiet` messages. -/
 theorem colours_quiet (s t) : ∀ r ∈ colourRows s t, Sends r.send := by
   intro r hr
   obtain ⟨c, -, rfl⟩ := List.mem_map.1 hr
   step_ok
+omit [Panels] in
 /-- The rows of a menu of the bar send `quiet` messages. -/
 theorem rowsOf_quiet (s t e) : ∀ r ∈ rowsOf s t e, Sends r.send := by
   intro r hr
@@ -36,6 +42,7 @@ theorem rowsOf_quiet (s t e) : ∀ r ∈ rowsOf s t e, Sends r.send := by
   · exact List.mem_singleton.1 hr ▸ rowOf_quiet _ _
   · exact List.mem_singleton.1 hr ▸ .nil
   · exact colours_quiet _ _ r hr
+omit [Panels] in
 /-- The rows of a menu send `quiet` messages. -/
 theorem rows_quiet (s p) : ∀ r ∈ rows s p, Sends r.send := by
   intro r hr
@@ -87,9 +94,11 @@ theorem h_choose (s r) : Ok (Chrome.choose s r) := by
     step_ok
 /-- `Chrome.pressed`: what follows states no answer. -/
 theorem h_pressed (s p b a) : Ok (Chrome.pressed s p b a) := by unfold Chrome.pressed; step_ok
+/-- `c.fill`: what follows states no answer. -/
+theorem h_fill (c : Part) (on) : Ok (c.fill on) := by unfold Part.fill; step_ok
 /-- Every message to the chrome; the log of the files is one, but it is only shown. -/
 theorem h_update (m s) : Ok (Chrome.update m s) := by
-  unfold Chrome.update; step_ok [h_paste, h_goto, h_choose, h_pressed]
+  unfold Chrome.update; step_ok [h_paste, h_goto, h_choose, h_pressed, h_fill]
 /-- `Chrome.notice`: what follows states no answer. -/
 theorem h_notice (n s) : Ok (Chrome.notice n s) := by unfold Chrome.notice; step_ok
 /-- `Chrome.answer`: what follows states no answer. -/
@@ -124,6 +133,8 @@ theorem h_first (k a s) : OkO (Chrome.first k a s) := by
 /-- If `Chrome.key` takes a step, what follows states no answer. -/
 theorem h_key (k a s) : OkO (Chrome.key k a s) := by
   unfold Chrome.key; step_ok [h_tab]
+
+end
 
 /-! ### The log that the panel shows -/
 
@@ -172,6 +183,8 @@ theorem k_paste (s f t) : Keeps s.chrome (paste s f t) := by unfold paste; keeps
 /-- `Chrome.goto` leaves the log or closes the panel. -/
 theorem k_goto (s p t) (h : p.files = s.chrome.files) : Keeps s.chrome (Chrome.goto s p t) := by
   unfold Chrome.goto; split <;> exact .inr h
+/-- `Chrome.Part.fill` leaves the log. -/
+theorem k_fill {c c' : Part} (h : c'.files = c.files) (on) : Keeps c (c'.fill on) := .inr h
 /-- `Chrome.choose` leaves the log or closes the panel. -/
 theorem k_choose (s r) : Keeps s.chrome (Chrome.choose s r) := by unfold Chrome.choose; keeps
 /-- `Chrome.pressed` leaves the log or closes the panel. -/
@@ -199,7 +212,7 @@ theorem k_update (m s) (h : quiet (.chrome m) = true) : Keeps s.chrome (Chrome.u
         generalize Chrome.goto s _ text = r at g ⊢
         exact k_stays g _ _ _
     | _ => dsimp only; keeps
-  | _ => dsimp only; keeps [k_paste _ _ _, k_choose _ _, k_pressed _ _ _ _, k_goto _ _ _ (still_files _)]
+  | _ => dsimp only; keeps [k_paste _ _ _, k_choose _ _, k_pressed _ _ _ _, k_goto _ _ _ (still_files _), k_fill rfl _, k_fill (shut_files _) _]
 /-- `Chrome.notice` leaves the log or closes the panel. -/
 theorem k_notice (n s) : Keeps s.chrome (Chrome.notice n s) := by unfold Chrome.notice; keeps
 /-- `Chrome.answer` leaves the log or closes the panel. -/
@@ -236,17 +249,19 @@ theorem k_key (k a s) : KeepsO s.chrome (Chrome.key k a s) := by
   split
   · exact keepsO_some (.inr rfl)
   · split
-    · exact keepsO_some (k_tab _ _)
+    · exact keepsO_some (.inr rfl)
     · split
-      · exact keepsO_none
+      · exact keepsO_some (k_tab _ _)
       · split
-        · keeps
-        · split
-          · exact keepsO_none
-          · intro t ht
-            obtain ⟨w, -, ht⟩ := Option.bind_eq_some_iff.1 ht
-            cases ht; exact .inr (pop_files _ (.menu w.1))
         · exact keepsO_none
+        · split
+          · keeps
+          · split
+            · exact keepsO_none
+            · intro t ht
+              obtain ⟨w, -, ht⟩ := Option.bind_eq_some_iff.1 ht
+              cases ht; exact .inr (pop_files _ (.menu w.1))
+          · exact keepsO_none
 end Chrome
 
 end LeanPdf.Shell.Gui.Proof

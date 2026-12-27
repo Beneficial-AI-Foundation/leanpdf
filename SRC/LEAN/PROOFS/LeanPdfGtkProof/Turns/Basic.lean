@@ -20,47 +20,14 @@ def quiet : Gui.Msg → Bool
   | .reply _ | .gesture .. | .held _ | .key .. => false
   | _ => true
 
-/-- A command that states no answer to the monitor, and whose message, if it brings one later, is `quiet`. -/
-def cmdOk : Gui.Cmd → Prop
-  | .app fx => tells fx = none
-  | .after _ m => quiet m = true
-  | .task t => quiet (t.run ()) = true
-  | .clipboardRead k => ∀ t, quiet (k t) = true
-  | .openURI .. | .notify .. | .removeNotification .. | .openDialog .. | .startDrag .. => False
-  | _ => True
-
-/-- All commands of a list are `cmdOk`. -/
-def Cmds (l : List Gui.Cmd) : Prop := ∀ c ∈ l, cmdOk c
-
 /-- All messages of a list are `quiet`. -/
 def Sends (l : List Gui.Msg) : Prop := ∀ m ∈ l, quiet m = true
-
-/-- **What follows from a step states no answer.** -/
-structure Ok {π : Type} (r : Step π) : Prop where
-  /-- Its commands. -/
-  cmds : Cmds r.cmds
-  /-- Its messages. -/
-  send : Sends r.send
-
-/-- The same for a step that may not be taken. -/
-def OkO {π : Type} (r : Option (Step π)) : Prop := ∀ t, r = some t → Ok t
 
 /-- The same for a message that may not be there. -/
 def QuietO (m : Option Gui.Msg) : Prop := ∀ t, m = some t → quiet t = true
 
 variable {π α : Type}
 
-/-- No command. -/
-theorem Cmds.nil : Cmds [] := fun _ h => (List.not_mem_nil h).elim
-/-- One more command. -/
-theorem Cmds.cons {c l} (h : cmdOk c) (t : Cmds l) : Cmds (c :: l) := by
-  intro x hx; exact (List.mem_cons.1 hx).elim (fun e => e ▸ h) (t x)
-/-- Two lists of commands. -/
-theorem Cmds.append {l l'} (h : Cmds l) (t : Cmds l') : Cmds (l ++ l') := fun x hx =>
-  (List.mem_append.1 hx).elim (h x) (t x)
-/-- Commands made from a list. -/
-theorem Cmds.map {l : List α} {f : α → Gui.Cmd} (h : ∀ a, cmdOk (f a)) : Cmds (l.map f) := by
-  intro x hx; obtain ⟨a, -, rfl⟩ := List.mem_map.1 hx; exact h a
 /-- No message. -/
 theorem Sends.nil : Sends [] := fun _ h => (List.not_mem_nil h).elim
 /-- One more message. -/
@@ -91,6 +58,52 @@ theorem QuietO.map {o : Option α} {f : α → Gui.Msg} (h : ∀ a, quiet (f a) 
   | none => exact .none
   | some a => exact .some (h a)
 
+/-- Which panels of the system the program may ask for. A proof about a turn that starts in the state `s` can take for it
+that the option for panels is on in `s`, and one that does not mind takes `True`. -/
+class Panels where
+  /-- It may ask for this one. -/
+  on : LeanGtk.DialogRequest → Prop
+
+/-- The program may ask for panels to open and to save a file in this state, if the option is on there. -/
+def Asking [Panels] (s : State) : Prop := s.opts.systemFiles = true → ∀ d, d.mode ≠ .directory → Panels.on d
+
+variable [Panels]
+
+/-- A command that states no answer to the monitor, and whose message, if it brings one later, is `quiet`. A panel of the
+system is asked for only where that is allowed. -/
+def cmdOk : Gui.Cmd → Prop
+  | .app fx => tells fx = none
+  | .after _ m => quiet m = true
+  | .task t => quiet (t.run ()) = true
+  | .clipboardRead k => ∀ t, quiet (k t) = true
+  | .openDialog _ d => Panels.on d
+  | .openURI .. | .notify .. | .removeNotification .. | .startDrag .. => False
+  | _ => True
+
+/-- All commands of a list are `cmdOk`. -/
+def Cmds (l : List Gui.Cmd) : Prop := ∀ c ∈ l, cmdOk c
+
+/-- **What follows from a step states no answer.** -/
+structure Ok {π : Type} (r : Step π) : Prop where
+  /-- Its commands. -/
+  cmds : Cmds r.cmds
+  /-- Its messages. -/
+  send : Sends r.send
+
+/-- The same for a step that may not be taken. -/
+def OkO {π : Type} (r : Option (Step π)) : Prop := ∀ t, r = some t → Ok t
+
+/-- No command. -/
+theorem Cmds.nil : Cmds [] := fun _ h => (List.not_mem_nil h).elim
+/-- One more command. -/
+theorem Cmds.cons {c l} (h : cmdOk c) (t : Cmds l) : Cmds (c :: l) := by
+  intro x hx; exact (List.mem_cons.1 hx).elim (fun e => e ▸ h) (t x)
+/-- Two lists of commands. -/
+theorem Cmds.append {l l'} (h : Cmds l) (t : Cmds l') : Cmds (l ++ l') := fun x hx =>
+  (List.mem_append.1 hx).elim (h x) (t x)
+/-- Commands made from a list. -/
+theorem Cmds.map {l : List α} {f : α → Gui.Cmd} (h : ∀ a, cmdOk (f a)) : Cmds (l.map f) := by
+  intro x hx; obtain ⟨a, -, rfl⟩ := List.mem_map.1 hx; exact h a
 /-- A step that does nothing. -/
 theorem ok_same (p : π) : Ok (.same p) := ⟨.nil, .nil⟩
 /-- A step that only says something. -/

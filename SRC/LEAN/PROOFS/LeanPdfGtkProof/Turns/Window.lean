@@ -280,4 +280,43 @@ theorem shows_window (s : State) (hb : s.opts.bars = true) {v} (hv : Chrome.dial
   · rw [hv]
     exact shows_left k fun _ => grows_pure _
 
+/-! ### The texts as macOS gets them -/
+
+/-- A drawn text has no character that ends a text in C. -/
+theorem noZero_drawn (t : String) : Host.noZero (LeanPdfSpec.drawn t) = LeanPdfSpec.drawn t := by
+  have h : (LeanPdfSpec.drawn t).contains '\x00' = false := by
+    rw [String.contains_char_eq, decide_eq_false_iff_not]
+    unfold LeanPdfSpec.drawn
+    split
+    · unfold LeanPdf.Shell.App.Viewer.identityClean
+      intro h
+      rw [String.toList_map] at h
+      obtain ⟨c, -, e⟩ := List.mem_map.1 h
+      split at e
+      · cases e
+      · subst e; contradiction
+    · rename_i h
+      intro k
+      exact h ((String.contains_bool_eq ..).trans (List.any_eq_true.2 ⟨_, k, rfl⟩))
+  unfold Host.noZero
+  rw [ite_eq_right (by simp [h])]
+
+/-- What is in a node is in it with the names that the system can read out. -/
+theorem inside_plain {top n : Node Gui.Msg} (h : Inside top n) : Inside (Host.plainNames top) (Host.plainNames n) := by
+  induction h with
+  | top => exact .top
+  | @child n c _ hc ih =>
+    refine .child ih ?_
+    rw [Host.plainNames]
+    exact Array.mem_map.2 ⟨⟨c, hc⟩, Array.mem_attach _ _, rfl⟩
+
+/-- **A text without that character is in the window on macOS too.** -/
+theorem has_plain {v : LeanGtk.View Gui.Msg} (z : Host.noZero t = t) (h : Has t v.nodes) :
+    Has t (v.mapNodes Host.plainNames).nodes := by
+  obtain ⟨top, ht, n, hn, e⟩ := h
+  rw [ViewM.nodes_mapNodes]
+  refine ⟨_, Array.mem_map.2 ⟨top, ht, rfl⟩, _, inside_plain hn, ?_⟩
+  rw [Host.plainNames]
+  exact (congrArg Host.noZero e).trans z
+
 end LeanPdf.Shell.Gui.Proof

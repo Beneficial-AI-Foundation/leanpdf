@@ -21,6 +21,12 @@ private theorem join_ofList (l : List (List Char)) : String.join (l.map String.o
 
 private theorem empty_files (opts why) : (State.empty opts why).chrome.files = none := rfl
 
+/-- Which panels of the system the program asks for does not matter here. -/
+@[reducible] private def anyPanel : Panels := ⟨fun _ => True⟩
+attribute [local instance] anyPanel
+
+private theorem any (s) : Asking s := fun _ _ _ => trivial
+
 /-- `LeanPdfSpec.panel_scene_eq_log` holds. -/
 theorem panel_scene_eq_log : LeanPdfSpec.panel_scene_eq_log := by
   refine ⟨⟨rfl, fun s log => update_opens log s, fun opts first => ?_⟩, fun s m log h => ?_, fun opts first s log hb hl => ?_,
@@ -31,17 +37,22 @@ theorem panel_scene_eq_log : LeanPdfSpec.panel_scene_eq_log := by
     | failed why => exact drawStills_files _
     | none =>
       dsimp only
+      split
+      · exact drawStills_files _
       generalize Files.noFileText _ = why
-      have g := g_handle (.files .openDocument) (State.empty opts why) rfl
-      exact (update_files _ _ g.1.send g.2).elim id fun e => e.trans (empty_files opts why)
-  · rcases update_log m s h with h | h | h
+      have g := g_handle (.files .openDocument) (any (State.empty opts why)) rfl
+      exact (update_files _ (any _) g.1.send g.2).elim id fun e => e.trans (empty_files opts why)
+  · rcases update_log m (any s) h with h | h | h
     · exact .inl h
     · exact .inr (.inr h)
     · exact .inr (.inl h)
   · dsimp only
     intro line hline ne
     obtain ⟨v, hv, g, k⟩ := shows_dialog s log hb hl (shows_files s log hline ne)
-    exact shows_window s hb hv g k #[]
+    have h := shows_window s hb hv g k #[]
+    rintro p (rfl | rfl)
+    · exact h
+    · exact has_plain (noZero_drawn line) h
   · refine ⟨(LeanPdf.Shell.App.Menu.panelRows log).map fun row => (Chrome.cutRow width row.toList).map String.ofList, ?_, ?_⟩
     · unfold Chrome.fileLines
       rw [List.flatMap_def]

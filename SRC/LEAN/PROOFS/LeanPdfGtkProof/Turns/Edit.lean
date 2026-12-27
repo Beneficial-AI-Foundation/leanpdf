@@ -11,6 +11,8 @@ namespace LeanPdf.Shell.Gui.Proof
 open LeanPdf.Shell.Effect LeanPdf.Shell.App
 open LeanPdf.Shell.Gui
 
+variable [Panels]
+
 section Edit
 open Edit
 /-- `Edit.andThen`: what follows states no answer. -/
@@ -32,6 +34,7 @@ theorem e_effects (s) (fx : List Note.Effect) {r} (h : Ok r) :
   induction fx generalizing r with
   | nil => exact h
   | cons x fx ih => exact ih (e_andThen h fun _ => e_effect ..)
+omit [Panels] in
 /-- Giving up the selection sends a `quiet` message. -/
 theorem e_unselect : Sends unselect := .cons rfl .nil
 /-- `noteStep`: what follows states no answer. -/
@@ -68,6 +71,7 @@ theorem e_popped (e x y b) : Ok (editorPop.popped e x y b) := by
   unfold editorPop.popped; step_ok [e_telling, e_restyle, e_slide]
 /-- `editorPop`: what follows states no answer. -/
 theorem e_edPop (e x y b) : Ok (editorPop e x y b) := by unfold editorPop; step_ok [e_popped]
+omit [Panels] in
 /-- What `drawnAnew` sends is `quiet`. -/
 theorem e_drawnAnew (s) : Sends (drawnAnew s) := by unfold drawnAnew; step_ok
 /-- `seekPreview`: what follows states no answer. -/

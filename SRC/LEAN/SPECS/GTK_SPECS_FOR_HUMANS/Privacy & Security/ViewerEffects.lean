@@ -17,7 +17,7 @@ open LeanGtk (Runtime.Mode Windows.Machine Windows.Output)
 
 /-- The operations that lean-gtk's window loop stands for: the variable `DISPLAY`, the clock, random bytes, the
 X credentials at the start, the connection to the display, shared picture memory, the window calls of macOS and
-Windows. -/
+Windows. The viewer's start makes one of these calls itself: how much room the screen of the Mac has. -/
 def ToolkitOp : OpPred := fun _ o => match o with
   | .getEnv k => k = .display
   | .monoNanos | .randomBytes _ | .startupAuthority _ | .displayConnect _ | .displayRead ..
@@ -53,7 +53,10 @@ version is not covered yet. First part: whatever the user, the document and the 
 that the running viewer asks of the outside is on two fixed lists, one for the window toolkit and one for the
 viewer's own code, and each request that is carried out was allowed by the capability monitor at that moment.
 This holds for the whole program, from its start to its end, with every background task it starts. The toolkit's
-list has nothing about documents, folders, other programs or web addresses. The viewer's list has no
+list has nothing about other programs or web addresses, and it reads and writes no document. On macOS it has the
+system's Open and Save panels, and the names of files that are dropped on the window or opened with the viewer in the
+Finder. By the answer of a panel, or by a drop, the system tells the monitor which file the user has chosen
+(`chooser_grant_is_selection`). The viewer's list has no
 writing of a file except in one step through a permission, no creation of folders, no output file named on the
 command line, no reading from the terminal, and nothing of the Tcl/Tk viewer; it has no network operation, because
 there is none. Second part: in each step of the toolkit's X11 runtime the requests that it passes on for the
