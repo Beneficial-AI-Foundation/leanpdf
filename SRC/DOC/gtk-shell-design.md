@@ -644,6 +644,7 @@ named here.
 | `privileged_after_gesture`, links | none exists | not elaborated, because no lean-gtk theorem speaks about it; replaced by `link_after_confirmation` |
 | `chooser_grant_is_selection` | `chooser_grant`, `chooser_path` | elaborated, proved for the stub |
 | `panel_scene_eq_log` | none | elaborated, proved for the stub; stops at the returned log |
+| `viewer_file_requests_allowed` (30.20, §9.6) | none | proved, if the answers are honest |
 
 **One pattern for three systems (30.17c).** `GTK_SPECS_FOR_HUMANS/Privacy & Security/Systems.lean` has `System`: Linux, macOS and
 Windows, each with its setup, its host and the program as its window gets it. The statements quantify over it. Where Linux has
