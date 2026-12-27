@@ -798,6 +798,14 @@ def gtkFilesExpected : List String :=
    "Windows, saved ok", "Windows, no drop refused", "Windows, dropped ok",
    "Windows, dropped and written refused"]
 
+/-- The same on this system. The answer `.dropped` belongs to the X11 display, where a full path begins with `/`:
+on Windows, whose own drops come by `winFiles`, the path `C:/…` is refused. -/
+def gtkFilesHere : List String :=
+  if System.Platform.isWindows then gtkFilesExpected.map fun s =>
+    if s == "dropped ok" then "dropped refused"
+    else if s == "read the dropped file ok" then "read the dropped file refused" else s
+  else gtkFilesExpected
+
 /-- The checks of task 30.7b: run and model compared under the three configurations, the file log, and
 the interpreter's own listing. -/
 def gtkFilesChecks (dir : System.FilePath) : IO Nat := do
@@ -830,7 +838,7 @@ def gtkFilesChecks (dir : System.FilePath) : IO Nat := do
   f := f + (← compare "gtk: files and addresses" cfg b (model (← look)) (answerOps t) (all "ok"))
   IO.FS.writeBinFile (t ++ "/new.pdf") "x".toUTF8
   IO.FS.writeBinFile (t ++ "/win.pdf") "x".toUTF8
-  f := f + (← compare "gtk: file rules" cfg b (model (← look)) (gtkFilesProg top) gtkFilesExpected)
+  f := f + (← compare "gtk: file rules" cfg b (model (← look)) (gtkFilesProg top) gtkFilesHere)
   -- What the log says of a listing and of the start-up read, and that a file is granted once.
   let ctx ← Run.Ctx.new b cfg
   discard <| ctx.run (do

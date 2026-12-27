@@ -100,7 +100,10 @@ if [ "$axioms" = 1 ]; then
     echo "axiom-audit: building the LeanPdf* modules failed" >&2
     status=1
   else
-    lake env lean --run SRC/LEAN/TOOLS/axiom-audit.lean || status=1
+    lake env lean --run SRC/LEAN/TOOLS/axiom-audit.lean || {
+      echo "axiom-audit: FAILED, exit $? (137: killed, probably for lack of memory; run it alone)" >&2
+      status=1
+    }
     SRC/TOOLS/fixtures/axiom-audit/run.sh -q || status=1
   fi
 fi
