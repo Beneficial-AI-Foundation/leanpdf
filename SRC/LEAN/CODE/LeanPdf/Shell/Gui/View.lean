@@ -17,8 +17,8 @@ puts them together:
     Chrome.bottom
     and over all: Edit.dialog, Chrome.dialog, Overlay.dialog, Files.dialog (the last one on top)
 
-An area that shows nothing gives `none`. While all do, **the canvas is the window's only content**, which
-lean-gtk's fast path for scrolling needs. The canvas gets what the others leave (`State.room`), so a side
+An area that shows nothing gives `none`. Without the window's bars (`Options.bars`) **the canvas is its only
+content**, which lean-gtk's fastest path for scrolling needs. The canvas gets what the others leave (`State.room`), so a side
 bar that opens makes the pages fit again without a word to the canvas.
 -/
 
@@ -34,6 +34,12 @@ def State.room (s : State) : Nat × Nat :=
 /-- The top left corner of the canvas, logical pixels of the window. -/
 def State.corner (s : State) : Point := ⟨s.opts.logical (Side.inset s), s.opts.logical (Chrome.insets s).1⟩
 
+/-- A point of the window as a point of the canvas; for one beside the canvas, negative or beyond its size. -/
+def State.onCanvas (s : State) (p : Point) : Point := p - s.corner
+
+/-- A point of the canvas as a point of the window. -/
+def State.onWindow (s : State) (p : Point) : Point := p + s.corner
+
 /-- What is drawn over a page: marks below, selection and hits above. -/
 def State.layers (s : State) : Canvas.Layer := fun p frame =>
   Edit.layer s p frame ++ Overlay.layer s p frame
@@ -42,22 +48,22 @@ def State.layers (s : State) : Canvas.Layer := fun p frame =>
 def State.canvasView (s : State) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩) : LeanGtk.View Msg :=
   Canvas.view s.canvas s.layers minimum
 
-/-- The content of the window. -/
+/-- **The content of the window.** With its bars the window always has the same frame, a stack of depth over
+a stack of rows, so that a dialog that opens gives no node another identity (`Look.fieldId` counts on it).
+-/
 def State.view (s : State) : LeanGtk.View Msg :=
-  let size : Size := ⟨s.opts.logical s.room.1, s.opts.logical s.room.2⟩
-  let middle : LeanGtk.View Msg := match Side.panel s with
-    | none => s.canvasView size
-    | some panel => HStack (spacing := 0) do panel; s.canvasView size
-  let page : LeanGtk.View Msg := match Chrome.top s, Chrome.bottom s with
-    | none, none => if (Side.panel s).isNone then s.canvasView else middle
-    | top, bottom => VStack (spacing := 0) do
-        if let some v := top then v
-        middle
-        if let some v := bottom then v
-  match [Edit.dialog s, Chrome.dialog s, Overlay.dialog s, Files.dialog s].filterMap id with
-  | [] => page
-  | dialogs => ZStack do
+  if !s.opts.bars then s.canvasView
+  else
+    let size : Size := ⟨s.opts.logical s.room.1, s.opts.logical s.room.2⟩
+    let page : LeanGtk.View Msg := VStack (spacing := 0) (alignment := .leading) do
+      if let some v := Chrome.top s then v
+      match Side.panel s with
+      | none => s.canvasView size
+      | some panel => HStack (spacing := 0) do panel; s.canvasView size
+      if let some v := Chrome.bottom s then v
+    ZStack (alignment := ⟨.leading, .top⟩) do
       page
-      for d in dialogs do d
+      for d in [Edit.dialog s, Chrome.dialog s, Overlay.dialog s, Files.dialog s] do
+        if let some v := d then v
 
 end LeanPdf.Shell.Gui

@@ -3,8 +3,9 @@ import LeanPdf.Shell.Gui.Fx
 /-!
 # Carrying out `Fx.log` (tasks 30.10b, 30.13)
 
-Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Only row 30.13 edits this file. Nothing is
-built yet, and the effect says so. The operation is there: `Op.filesTouched`, answered by `Reply.log`.
+Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. The monitor's own log is asked for with
+`Op.filesTouched`, which reads it and changes nothing (`Effect.filesTouched_log_unchanged`), and goes to
+the program as it is. `Gui/Chrome/Panels.lean` says how it becomes the panel.
 -/
 
 namespace LeanPdf.Shell.Gui.Exec
@@ -12,6 +13,7 @@ namespace LeanPdf.Shell.Gui.Exec
 open LeanPdf.Shell.Effect
 
 /-- Asks for the monitor's log. -/
-def log (f : LogFx) : App (Option Reply) := return some (.notBuilt (Fx.log f).name "30.13")
+def log : LogFx → App (Option Reply)
+  | .filesTouched => return some (.log (← App.perform .filesTouched))
 
 end LeanPdf.Shell.Gui.Exec

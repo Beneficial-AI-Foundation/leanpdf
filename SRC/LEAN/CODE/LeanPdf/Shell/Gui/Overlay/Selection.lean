@@ -73,7 +73,7 @@ def noText (o : Part) (p : Nat) : String :=
 /-- **The selection of the drag**, if the texts at its ends are there. After the release this ends the drag. -/
 def resolve (s : State) (o : Part) : Step Part :=
   match o.press with
-  | none => .same o
+  | none => .same o.drawn
   | some d =>
     if !d.selects || (o.text d.start.page).isNone || (o.text d.stop.page).isNone then .same o
     else
@@ -109,19 +109,21 @@ def follow (s : State) (o : Part) : Step Part :=
     let (dx, dy) := if d.selects && held then (pull margin s.canvas.port.1 x, pull margin s.canvas.port.2 y) else (0, 0)
     let moves := dx != 0 || dy != 0
     let r := resolve s { o with press := some d, moved := false, following := moves || o.moved }
-    { r with cmds := r.cmds ++ if r.part.following then [.after followNs (.overlay .follow)] else []
-             send := r.send ++ if moves then [.canvas (.scroll dx dy)] else [] }
+    { part := r.part
+      cmds := r.cmds ++ (if r.part.following then [.after followNs (.overlay .follow)] else [])
+      send := r.send ++ (if moves then [.canvas (.scroll dx dy)] else []) }
 
 /-- A press on the pages: the selection goes, and a drag begins. The second and third press of a multiple
 click select at once. -/
 def press (s : State) (o : Part) (p : Pointer) : Step Part :=
-  let o := { o with sel := none, bands := [], press := none, click := none }
+  let o := { o with sel := none, bands := [], press := none, click := none, all := none }
   match pointAt s p.onCanvas with
   | none => .same o
   | some start =>
     let grain : Grain := if p.clicks == 2 then .word else if p.clicks == 3 then .line else .glyph
-    resolve s { o with press := some
-      { grain, start, stop := start, origin := p.onCanvas, pointer := p.onCanvas, selects := grain != .glyph } }
+    let d : Drag := { grain, start, stop := start, origin := p.onCanvas, pointer := p.onCanvas
+                      selects := grain != .glyph }
+    resolve s { o with press := some d }
 
 /-- The pointer moved while the button is held. -/
 def move (s : State) (o : Part) (p : LeanGtk.Point) : Step Part :=
@@ -138,36 +140,25 @@ def release (s : State) (o : Part) (p : LeanGtk.Point) : Step Part :=
   | none => .same o
   | some d =>
     if d.selects || !near slop p d.origin then
-      resolve s { o with press := some { d with
-        pointer := p, stop := (pointAt s p).getD d.stop, selects := true, held := false } }
+      let d := { d with pointer := p, stop := (pointAt s p).getD d.stop, selects := true, held := false }
+      resolve s { o with press := some d }
     else .same { o with press := none, click := some d.start }
 
 /-! ### Commands -/
 
+/-- Selects all text of page `p`, now or when it is there. -/
+def selectPage (s : State) (o : Part) (p : Nat) : Step Part :=
+  let o := { o with sel := none, press := none, click := none, all := none }
+  if (o.text p).isNone then .say { o with all := some p }.drawn s!"page {p + 1}: the text is being read"
+  else match (o.cells p).size with
+    | 0 => .say o.drawn (noText o p)
+    | n + 1 =>
+      let o := { o with sel := some ⟨⟨p, 0⟩, ⟨p, n⟩⟩ }.drawn
+      .say o (about s o)
+
 /-- Selects all text of the current page, as the Tk viewer. -/
 def selectAll (s : State) (o : Part) : Step Part :=
-  let p := s.canvas.page
-  match s.pages[p]? with
-  | none => .same o
-  | some g =>
-    -- A drag of lines from corner to corner would depend on the order of the text; the ends do not.
-    let there : PagePoint := ⟨p, g.box.llx, g.box.ury⟩
-    match o.text p with
-    | none => .say { o with press := some { grain := .line, start := there, stop := there, origin := ⟨0, 0⟩
-                                            pointer := ⟨0, 0⟩, selects := false, held := false } }
-        s!"page {p + 1}: the text is being read"
-    | some _ =>
-      let n := (o.cells p).size
-      if n == 0 then .say { o with sel := none, press := none }.drawn (noText o p)
-      else
-        let o := { o with sel := some ⟨⟨p, 0⟩, ⟨p, n - 1⟩⟩, press := none }.drawn
-        .say o (about s o)
-
-/-- A `selectAll` that waited for the text: a drag that is neither held nor selects. -/
-def waiting (o : Part) : Option Nat :=
-  match o.press with
-  | some d => if !d.held && !d.selects then some d.start.page else none
-  | none => none
+  if s.pages.isEmpty then .same o else selectPage s o s.canvas.page
 
 /-- Most bytes of a text for the clipboard (lean-gtk's `Limits.clipboard`, which refuses in silence). -/
 def clipboardBytes : Nat := 1 <<< 24

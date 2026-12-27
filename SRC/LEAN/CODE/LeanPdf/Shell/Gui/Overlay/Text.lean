@@ -1,5 +1,6 @@
 import LeanPdf.Shell.Gui.Model
 import LeanPdf.Shell.Gui.Canvas.Layout
+import LeanPdf.Shell.App.Words
 
 /-!
 # The overlay: text and links from the worker (task 30.12a)
@@ -7,7 +8,7 @@ import LeanPdf.Shell.Gui.Canvas.Layout
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure. The answers become what the Tk viewer makes
 of them (`Viewer.indexOfReply`, `Viewer.linkOfWire`; that file needs Tk, so they are written again here).
 Strings of the document are made harmless here and nowhere later: an address and the name of an action are
-printable ASCII (`plain_ascii`), other names go through `Links.unsafeChar`.
+printable ASCII (`plain_ascii`), other names go through `Viewer.safeText`.
 
 `settle` is the end of every change: it says which texts and links are needed and not there.
 -/
@@ -38,10 +39,6 @@ theorem plain_ascii {lo : Nat} (h : lo ≤ 0x21) (u : String) :
     have := Links.uriText_ascii _ c hc
     omega
 
-/-- A name of the document for one line, as `Viewer.safeText`. -/
-def safe (s : String) : String :=
-  String.ofList ((s.toList.take Links.maxTitle).map fun c => if Links.unsafeChar c then ' ' else c)
-
 /-- A link of the worker in a document of `n` pages, as `Viewer.linkOfWire`. -/
 def linkOf (n : Nat) (l : Worker.Protocol.ViewLink) : Links.Link :=
   { box := l.box
@@ -49,7 +46,7 @@ def linkOf (n : Nat) (l : Worker.Protocol.ViewLink) : Links.Link :=
       | .goto page left top => if page < n then .goto ⟨page, left, top⟩ else .badPage
       | .uri u => .uri (plain 0x21 u)
       | .badPage => .badPage
-      | .unresolved name => .unresolved (safe name)
+      | .unresolved name => .unresolved (Viewer.safeText name)
       | .other kind => .other (plain 0x20 kind)
       | .none => .none }
 
@@ -127,7 +124,7 @@ def Part.needs (o : Part) (s : State) : List (Nat × Nat) :=
   let searched := match o.search with
     | some f => f.asked
     | none => []
-  (missing pressed ++ selected ++ missing searched).map (·, 1) ++
+  (missing (o.all.toList ++ pressed) ++ selected ++ missing searched).map (·, 1) ++
     if o.query.isEmpty then [] else (missing (pictured s)).map (·, 2)
 
 /-- **The end of every change**: looks for the query on the pages that can be in view, and asks for the

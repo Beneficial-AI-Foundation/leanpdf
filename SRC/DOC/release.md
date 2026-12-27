@@ -263,12 +263,12 @@ It runs the same two builds and the same comparison as VeriLib.
 ## Releasing
 
 The first LeanPDF release and store certification are pending. After merge, use the
-version from `Menu.appVersion` in `SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean`.
+version from `Menu.appVersion` in `SRC/LEAN/CODE/LeanPdf/Shell/App/Menu/Commands.lean`.
 Check that the corresponding tag is unused and that the VeriLib configuration points
 to this repository. Tagging starts the release and certification workflows.
 
 ```bash
-version=$(sed -n 's/^def appVersion : String := "\(.*\)"$/\1/p' SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean)
+version=$(sed -n 's/^def appVersion : String := "\(.*\)"$/\1/p' SRC/LEAN/CODE/LeanPdf/Shell/App/Menu/Commands.lean)
 test -n "$version" &&
   git tag -a "v$version" -m "LeanPDF $version" &&
   git push origin "refs/tags/v$version"

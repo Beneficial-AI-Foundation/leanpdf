@@ -38,8 +38,8 @@ entries are plain strings here, names that the Tk viewer gives a meaning.
   per entry of the capability monitor's file log), proven to be the trace's file projection
   (`panel_eq_fsOps`).
 
-`appVersion` and `aboutText` are in `App/Menu.lean`: `lakefile.lean` and `SRC/NATIVE/macos/build.sh`
-read the version from the text of that file.
+**The version** (`appVersion`, here since task 30.13): `lakefile.lean` and
+`SRC/NATIVE/macos/build.sh` read it from the text of this file.
 -/
 
 namespace LeanPdf.Shell.App.Menu
@@ -66,6 +66,29 @@ licence and the links to the source and the store page (the macOS About panel's 
 show the version above them). -/
 def aboutCredits : String :=
   s!"{aboutDetail}\n\nLicence: {licence}\nSource: {sourceUrl}\nStore: {storeUrl}"
+
+/-- **The app's version** (task 19.8, LIN-5), the one place it is written: `lakefile.lean` reads
+its package `version` from this line (`include_str`: keep the definition on one line, a
+string literal after `String :=`), the About boxes of both shells show it (Tk
+`::leanpdf::about`; macOS `leanpdf_view_app_version`) and `inspect --version` prints it. It is
+the store's version of the next release; a release tag is `v` followed by it. Two other
+version strings are not read from here: the macOS `Info.plist` keeps only `MAJOR.MINOR.PATCH`
+(Apple's format), and the Linux `.deb`, which VeriLib packs, takes the release's version
+(`0.1.0~poc.4` for `0.1.0-poc.4`). -/
+def appVersion : String := "0.1.0-poc.8"
+
+/-- The Tk About box's detail text (task 19.8, LIN-5): the version, then `aboutCredits`. -/
+def aboutText : String := s!"Version {appVersion}\n{aboutCredits}"
+
+-- The About text (task 19.8, LIN-5): version first, then the licence and both links.
+#guard aboutText.startsWith s!"Version {appVersion}\n" &&
+  (["Licence: MIT", s!"Source: {sourceUrl}", s!"Store: {storeUrl}"].all fun l =>
+    (aboutText.splitOn "\n").contains l)
+-- The version is `MAJOR.MINOR.PATCH`, optionally `-SUFFIX` (the shape of the release tags).
+#guard match appVersion.splitOn "-" with
+  | core :: _ => (core.splitOn ".").length == 3 && (core.splitOn ".").all fun d =>
+      !d.isEmpty && d.all Char.isDigit
+  | [] => false
 
 /-- A user command of the viewer. -/
 inductive Cmd where

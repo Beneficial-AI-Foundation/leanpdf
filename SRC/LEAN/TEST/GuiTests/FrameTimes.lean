@@ -281,7 +281,7 @@ def run (args : List String) : IO UInt32 := do
     match ← Gui.start files setup with
     | .error code => return code
     | .ok r => 
-      let p := Gui.program r.opts r.first
+      let p := Gui.program { r.opts with fonts := some fonts } r.first
       r.show fonts (watched r.session trips) (if args.contains "--bar" then withBar p else p)
   let log ← log.get
   if let some out := option args "raw" then

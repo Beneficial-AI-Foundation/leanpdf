@@ -45,6 +45,8 @@ inductive Msg where
   | linkAnswer (yes : Bool)
   /-- The user's answer: copy the address. -/
   | linkCopy
+  /-- The address in the question was scrolled by this many lines. -/
+  | linkScroll (lines : Int)
   /-- The browser was given the address, or why not. -/
   | linkDone (address : String) (r : Except String Unit)
   /-- Close a transient of this area. -/
@@ -126,6 +128,8 @@ structure Search where
   serial : Nat
   /-- To the next hit, or to the previous one. -/
   forward : Bool
+  /-- It goes along with the typing: a longer query begins where this one did, not at its hit. -/
+  typed : Bool
   /-- The page it starts from. -/
   origin : Nat
   /-- The current hit on that page, if there is one. -/
@@ -148,6 +152,8 @@ structure Part where
   bands : List ((Nat × Nat × Nat) × Thunk (Array Quad)) := []
   /-- The press that a selection starts from. -/
   press : Option Drag := none
+  /-- All text of this page is to be selected as soon as it is there. -/
+  all : Option Nat := none
   /-- A timer runs that will send `Msg.follow`. -/
   following : Bool := false
   /-- The pointer has moved since the selection last followed it. -/
@@ -158,11 +164,6 @@ structure Part where
   findOpen : Bool := false
   /-- The text in its field. -/
   findText : String := ""
-  /-- The bar has a field of its own, which has sent `Find.edit`. Until then letters go to `findText`
-  directly, so that finding works before the bar is drawn (30.13). -/
-  hasField : Bool := false
-  /-- The next letter replaces `findText`; only without a field. -/
-  fresh : Bool := false
   /-- The query that is shown (`Select.normQuery`; empty: none). -/
   query : Array Char := #[]
   /-- The page from which a changed query is searched for. -/
@@ -183,6 +184,8 @@ structure Part where
   pointer : Option LeanGtk.Point := none
   /-- The address the user is asked about. -/
   asked : Option String := none
+  /-- The first line of the address that is shown, if it is long. -/
+  askedTop : Nat := 0
   /-- The question has just been answered by an event that is still to come as a key or a release of the
   button, which does nothing else. If the answer was to copy, the address: only that event brings the
   activation that the clipboard needs. -/

@@ -206,12 +206,12 @@ iconutil -c icns "$iconset" -o "$out/LeanPdf.icns"
 
 # 4b. make_bundle BINARY BUNDLE: the bundle around BINARY, signed ad hoc (distribution signing
 #     and notarisation are deferred, design §3.5): the helper first, then the bundle. The
-#     bundle's version keys come from Menu.lean's appVersion, the one place the version is
+#     bundle's version keys come from Menu/Commands.lean's appVersion, the one place the version is
 #     written (the About panel shows all of it): CFBundleShortVersionString and CFBundleVersion
 #     take its MAJOR.MINOR.PATCH, Apple's format, so a suffix such as -poc.6 is left out there.
 app_version=$(sed -n 's/^def appVersion : String := "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\(-[^"]*\)\{0,1\}"$/\1/p' \
-  "$repo/SRC/LEAN/CODE/LeanPdf/Shell/App/Menu.lean")
-[ -n "$app_version" ] || { echo "build.sh: no MAJOR.MINOR.PATCH appVersion in Menu.lean" >&2; exit 1; }
+  "$repo/SRC/LEAN/CODE/LeanPdf/Shell/App/Menu/Commands.lean")
+[ -n "$app_version" ] || { echo "build.sh: no MAJOR.MINOR.PATCH appVersion in Menu/Commands.lean" >&2; exit 1; }
 make_bundle() {
   local bin="$1" app="$2"
   rm -rf "$app"

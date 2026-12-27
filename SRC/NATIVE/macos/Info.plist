@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- LeanPdf.app's Info.plist (task 11.3b; SRC/DOC/macos-design.md §2, the bundle row).
      Copied by SRC/NATIVE/macos/build.sh, which sets CFBundleShortVersionString and CFBundleVersion
-     to the MAJOR.MINOR.PATCH of Menu.lean's appVersion (the values below are placeholders).
+     to the MAJOR.MINOR.PATCH of Menu/Commands.lean's appVersion (the values below are placeholders).
      Viewer role for PDF with rank Alternate: LeanPDF appears in Open With without taking over
      the default PDF app. -->
 <plist version="1.0">

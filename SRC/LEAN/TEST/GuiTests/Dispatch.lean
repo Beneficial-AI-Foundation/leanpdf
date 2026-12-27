@@ -32,8 +32,8 @@ def facts (n : Nat) : Worker.Protocol.DocFacts :=
 /-- The document that the program waits for at the start. -/
 def first : Files.Opening := { grant := ⟨"/tmp/a.pdf", .cli⟩, bytes := .empty }
 
-/-- The state when the window opens. -/
-def start : State := State.initial {} first
+/-- The state when the window opens, without its bars: the canvas has the whole window. -/
+def start : State := State.initial { bars := false } first
 
 /-- An answer of the worker. -/
 def said (r : Worker.Protocol.Response) : Answer := .response r 0
@@ -149,20 +149,11 @@ def lateImage : Msg := replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true)
 
 /-- One message of every kind that is not built, with the row that builds it. -/
 def unbuilt : List (Msg × String) := [
-  (.overlay .selectAll, "30.12"), (.overlay (.copy none), "30.12"), (.overlay (.find .start), "30.12"),
-  (.overlay (.find .next), "30.12"), (.overlay (.openLink "http://x"), "30.12"),
   (.edit (.tool .draw), "30.12"), (.edit (.highlight none), "30.12"), (.edit .highlightTool, "30.12"),
   (.edit .showAll, "30.12"), (.edit (.note none), "30.12"), (.edit (.noteEvent .editButton), "30.12"),
   (.edit (.noteText ""), "30.12"), (.edit .deleteNote, "30.12"), (.edit .deleteMark, "30.12"),
   (.edit .undo, "30.12"), (.edit .redo, "30.12"), (.edit (.highlightPop 0 0 false), "30.12"),
   (.edit (.editorPop 0 0 true), "30.12"), (.edit (.boxText ""), "30.12"), (.edit .commitBox, "30.12"),
-  (.chrome (.goto (.edit "")), "30.13"), (.chrome (.contextMenu ⟨0, 0⟩), "30.13"),
-  (.chrome (.about true), "30.13"),
-  (.side .toggle, "30.13"), (.side (.panel .layers), "30.13"), (.side (.width 200), "30.13"),
-  (.side (.outline 0), "30.13"), (.side (.outlineRow 0), "30.13"), (.side (.layer 0), "30.13"),
-  (.side (.layerRow 0), "30.13"), (.side (.thumbScroll 0), "30.13"), (.side (.thumbPress 0), "30.13"),
-  (.side (.thumbKey .down), "30.13"), (.side .thumbBlur, "30.13"), (.side (.attachmentSave 0), "30.13"),
-  (.side (.attachmentSize 0), "30.13"), (.side (.attachment 0), "30.13"),
   (.files .save, "30.14"), (.files .saveAs, "30.14"), (.files .importXfdf, "30.14"),
   (.files .exportXfdf, "30.14"), (.files (.saveAttachment 0), "30.14"), (.files (.answered .yes), "30.14"),
   (.files (.chooser .cancel), "30.14")]
@@ -173,14 +164,12 @@ def unbuilt : List (Msg × String) := [
   t.send.map areaOf == ["chrome"] && t.cmds.isEmpty &&
     (update m opened).1.chrome.status.endsWith s!"(task {row})"
 -- The list has every area with something to build.
-#guard (unbuilt.map (areaOf ·.1)).eraseDups == ["overlay", "edit", "chrome", "side", "files"]
+#guard (unbuilt.map (areaOf ·.1)).eraseDups == ["edit", "files"]
 
 -- Every answer of the worker reaches the area that wants it: they say so, or take it.
 #guard
-  let k : View.Key := opened.canvas.key opened.gen 0
   let status (w : Want) := (after opened [.answer w (said .bye)]).chrome.status
-  [(Want.thumbnail k, "30.13"), (.outline 1, "30.13"), (.attachmentSize 1 0, "30.13"),
-   (.fonts 1 0, "30.13"), (.text 1 0, "30.12"), (.links 1 0, "30.12"), (.preview 1 .info, "30.12"),
+  [(Want.preview 1 .info, "30.12"),
    (.attachment 1 0, "30.14"), (.save .info, "30.14")].all fun (w, row) =>
      (status w).endsWith s!"(task {row})"
 
@@ -247,7 +236,7 @@ def busyWindow : State :=
   s.opened == [.find] && t.opened == [] && (after t [press .escape]).opened == []
 -- Escape also ends the selection.
 #guard
-  let s : State := { opened with overlay := { opened.overlay with sel := some (0, 1, 2) } }
+  let s : State := { opened with overlay := { opened.overlay with sel := some ⟨⟨0, 1⟩, ⟨0, 2⟩⟩ } }
   (after s [press .escape]).overlay.sel == none
 -- A press on the pages closes the find bar and keeps the pop-over, whose tool it uses.
 #guard (after busyWindow [.pressed .pages]).opened == [.hlPop]
