@@ -450,4 +450,5 @@ limits.
 
 MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Beneficial AI Foundation.
 [Release archives](SRC/DOC/release.md) also include the JBIG2 decoder’s MIT licence
-as `LICENSE-jbig2.txt`.
+as `LICENSE-jbig2.txt`, and in the folder `licences/` the licences of what is linked into the
+programs, among it GMP under the GNU LGPL version 3 (`licences/SOURCES.txt` lists them).

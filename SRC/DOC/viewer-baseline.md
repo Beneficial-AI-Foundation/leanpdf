@@ -423,7 +423,26 @@ built by the same script at VeriLib.
 
 **macOS arm64**, `LeanPdf.app`, read from `SRC/NATIVE/macos/build.sh` (no release job packs it): `Contents/Info.plist`,
 `Contents/PkgInfo`, `Contents/MacOS/LeanPdf`, `Contents/Helpers/worker`, `Contents/Resources/LeanPdf.icns`, and the
-files `codesign` adds.
+files `codesign` adds. The release script adds `Contents/Resources/LICENSE` and `Contents/Resources/LICENSE-jbig2.txt`.
+
+### With the licence texts of 30.53
+
+The human agreed on 2026-12-27 to this exception to M30 (1). Files are only added; of the old ones the README has a new text.
+
+| Bundle | Before | After | Added |
+|---|---|---|---|
+| Linux | 437 | 460 | `licences/` (18), `LICENSE-libtommath.txt`, `LICENSE-nanosvg.txt`, `LICENSE-tkimggif.txt`, `LICENSE-public-suffix-list.txt`, `LICENSE-tclunixfcmd.txt` |
+| Windows, by GitHub | 1,031 | 1,054 | the same without `LICENSE-tclunixfcmd.txt`, and `LICENSE-zlib.txt` |
+| macOS app, before `codesign` | 7 | 25 | `Contents/Resources/licences/` (18) |
+| Inspector | 4 | 22 | `licences/` (18). Before: the program, `README.md`, `LICENSE`, `LICENSE-jbig2.txt` |
+
+`licences/` has `SOURCES.txt adobe-core14-afm.txt adobe-glyph-list.txt fonttools.txt gmp.txt gpl-2.txt gpl-3.txt jbig2.txt
+jpeg2000.txt lcdf-typetools.txt lean-third-party.txt lean.txt libuv-extra.txt libuv-inet.txt libuv-tree.txt libuv.txt
+mimalloc.txt mingw-w64-runtime.txt`.
+
+Measured on 2026-12-27 by packing the files of the old archives again with the changed steps of the scripts, on Linux; the
+macOS app was a stand-in. The Windows archive of VeriLib has no `zlib1.dll` and no `libtommath.dll` (both are in
+`tcl90.dll`), and otherwise the same list by its script; it was not seen.
 
 ## The whole window: bars, side bar and canvas together (30.11 with 30.13)
 

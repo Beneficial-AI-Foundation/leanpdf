@@ -85,7 +85,12 @@ jobs:
           cp "$exe" "dist/${name}/"
           cp README.md LICENSE "dist/${name}/" 2>/dev/null || true
           cp .lake/packages/jbig2/LICENSE "dist/${name}/LICENSE-jbig2.txt"
+          # The runner's Python is only called python.exe on Windows.
+          case "${{ matrix.target }}" in windows-*) python=python ;; *) python=python3 ;; esac
+          "$python" -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$(lean --print-prefix)" \
+            --core .lake/packages/jpeg2000 .lake/packages/jbig2 "dist/${name}/licences"
           tar -C dist -czf "${name}.tar.gz" "${name}"
+          "$python" -I SRC/TOOLS/packaging/gtk_bundle.py check-texts "${name}.tar.gz"
           if command -v sha256sum >/dev/null; then sha256sum "${name}.tar.gz"; else shasum -a 256 "${name}.tar.gz"; fi > "${name}.tar.gz.sha256"
 
       - uses: actions/upload-artifact@v4
@@ -201,6 +206,7 @@ jobs:
           for f in LeanPDF/leanpdf LeanPDF/bin/viewer LeanPDF/bin/worker LeanPDF/bin/inspect LeanPDF/LICENSE-jbig2.txt; do
             grep -qx "$f" "$RUNNER_TEMP/listing.txt" || { echo "::error::$f missing from $a"; exit 1; }
           done
+          python3 -I SRC/TOOLS/packaging/gtk_bundle.py check-texts "$a"
           d="$(mktemp -d "$RUNNER_TEMP/LeanPDF 100%.XXXXXX")"
           tar -xzf "$a" -C "$d"
           desktop-file-validate "$d/LeanPDF/leanpdf.desktop"
@@ -400,6 +406,8 @@ jobs:
           b="$(cygpath -u "$RUNNER_TEMP")/tcltk-build"
           SRC/TOOLS/packaging/windows/stage.sh .lake/build/bin "$TCLTK_PREFIX" "$b/tcl" "$b/tk" dist
           cp .lake/packages/jbig2/LICENSE dist/LeanPDF/LICENSE-jbig2.txt
+          python -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$LEAN_PREFIX" \
+            --core .lake/packages/jpeg2000 .lake/packages/jbig2 dist/LeanPDF/licences
 
       # The smoke on the staged layout (plus viewer-test), pages rendered by the confined worker.
       - name: Viewer smoke through the confined worker, on the staged layout
@@ -416,6 +424,7 @@ jobs:
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           python -I SRC/TOOLS/packaging/pack_zip.py dist/LeanPDF LeanPDF-windows-x86_64.zip
           python -I -c 'import sys, zipfile; need = {"LeanPDF/bin/viewer.exe", "LeanPDF/bin/worker.exe", "LeanPDF/bin/inspect.exe", "LeanPDF/bin/tcl90.dll", "LeanPDF/bin/tcl9tk90.dll", "LeanPDF/README.txt", "LeanPDF/LICENSE", "LeanPDF/LICENSE-jbig2.txt"}; miss = sorted(need - set(zipfile.ZipFile(sys.argv[1]).namelist())); print("missing:", miss) if miss else print("archive ok"); sys.exit(1 if miss else 0)' LeanPDF-windows-x86_64.zip
+          python -I SRC/TOOLS/packaging/gtk_bundle.py check-texts LeanPDF-windows-x86_64.zip
           sha256sum LeanPDF-windows-x86_64.zip | tee LeanPDF-windows-x86_64.zip.sha256
 
       - uses: actions/upload-artifact@v4

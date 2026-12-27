@@ -37,6 +37,7 @@ built twice or signed by VeriLib.
 | `bin/viewer`, `bin/worker`, `bin/inspect` | the viewer, the confined document worker (found next to the viewer), the inspector |
 | `lib/` | Tcl/Tk 9.0.4, built from source in the recipe (shared libraries and script libraries) |
 | `README.txt`, `LICENSE`, `LICENSE-jbig2.txt`, `LICENSE-tcl.txt`, `LICENSE-tk.txt` | [`SRC/TOOLS/packaging/linux/README.txt`](../TOOLS/packaging/linux/README.txt) and the licenses |
+| `LICENSE-libtommath.txt`, `LICENSE-nanosvg.txt`, `LICENSE-tkimggif.txt`, `LICENSE-tclunixfcmd.txt`, `LICENSE-public-suffix-list.txt`, `licences/` | parts of Tcl and Tk, and what is linked into the programs ([The present bundles](#the-present-bundles)) |
 
 Fonts are not bundled (the URW base-35 fonts are AGPL-3.0 with a font exception; see
 `SRC/LEAN/CODE/LeanPdf/Shell/Fonts.lean`): users install `fonts-urw-base35` or `fonts-texgyre` for PDFs
@@ -107,7 +108,8 @@ give the filenames and SHA-256 digests.
 Before invoking Lake, each release script writes two path entries in
 `.lake/package-overrides.json`. These take precedence over the manifest's Git
 entries, so Lake uses the unpacked sources offline. The scripts copy the JBIG2
-package's MIT licence from `LICENSE` to `LICENSE-jbig2.txt`.
+package's MIT licence from `LICENSE` to `LICENSE-jbig2.txt`, and write the folder
+`licences/` ([The present bundles](#the-present-bundles)).
 
 On Linux the recipe also builds Tcl and Tk 9.0.4 from pinned sources. It runs
 [`build-release.sh`](../TOOLS/packaging/linux/build-release.sh) in four steps.
@@ -132,8 +134,8 @@ in `/deps/<name>/`. Nothing else is downloaded; the recipe holds no URLs.
 ## The macOS archive
 
 `LeanPDF-macos-arm64.zip` contains only `LeanPdf.app`, the native app built from
-`SRC/NATIVE/macos/`. Its document worker lives in `Contents/Helpers/worker`. The two
-licences in `Contents/Resources/` are `LICENSE` (LeanPDF) and `LICENSE-jbig2.txt` (JBIG2).
+`SRC/NATIVE/macos/`. Its document worker lives in `Contents/Helpers/worker`. The licences are
+in `Contents/Resources/`: `LICENSE` (LeanPDF), `LICENSE-jbig2.txt` (JBIG2) and the folder `licences/`.
 It needs macOS 15 or later on Apple silicon. The Tk viewer and the inspector are not in it.
 
 macOS has no container, so VeriLib runs `[platform.macos-arm64]` of the recipe on a Mac with the
@@ -145,7 +147,7 @@ Xcode command line tools and elan's Lean, twice, and compares the two archives.
 2. builds the default targets, the tests and the app (`SRC/NATIVE/macos/build.sh`);
 3. runs `lake exe tests`, `SRC/TOOLS/check-hygiene.sh`, the C API suites
    (`SRC/NATIVE/macos/tests/run_all.sh`) and the capability scan of the bundle;
-4. adds both licences, signs the bundle ad hoc with the hardened runtime on (Apple requires it for
+4. adds the licences, signs the bundle ad hoc with the hardened runtime on (Apple requires it for
    notarization), and checks that both executables target macOS 15.0 and link only libraries that
    macOS ships;
 5. starts the packed worker as the app does, and runs the confinement probes under the hardened
@@ -161,8 +163,10 @@ entitlements: the worker confines itself with `sandbox_init`, which the hardened
 
 `LeanPDF-windows-x86_64.zip` (one folder `LeanPDF/`, the layout of ledger Decisions 2026-12-15 (20.1)
 (d)) holds the Tk viewer, the document worker and the inspector in `bin/` with the Tcl/Tk DLLs next to
-them, the Tcl/Tk scripts in `lib/`, [`README.txt`](../TOOLS/packaging/windows/README.txt) and four
-licences (`LICENSE`, `LICENSE-jbig2.txt`, `LICENSE-tcl.txt` and `LICENSE-tk.txt`).
+them, the Tcl/Tk scripts in `lib/`, [`README.txt`](../TOOLS/packaging/windows/README.txt) and the
+licences: `LICENSE`, `LICENSE-jbig2.txt`, `LICENSE-tcl.txt`, `LICENSE-tk.txt`, those of parts of Tcl and Tk
+(`LICENSE-libtommath.txt`, `LICENSE-zlib.txt`, `LICENSE-nanosvg.txt`, `LICENSE-tkimggif.txt`,
+`LICENSE-public-suffix-list.txt`) and the folder `licences/`.
 The programs carry no Windows code signature.
 
 The build runs every suite and skips none, the worker's confinement included, and writes no archive if
@@ -217,7 +221,7 @@ Ubuntu 24.04) from the same recipe:
 Differences from the x86_64 archive: the packages come from Ubuntu 24.04, not VeriLib's
 Debian 12 snapshot; the build runs once, so its reproducibility is not checked; it is not
 certified or signed by VeriLib, only accompanied by a `.sha256` file on the GitHub Release.
-The same workflow also attaches the inspector with `LICENSE` and `LICENSE-jbig2.txt`
+The same workflow also attaches the inspector with `LICENSE`, `LICENSE-jbig2.txt` and `licences/`
 (`LeanPDF-inspect-<version>-<target>.tar.gz`)
 for each target (`linux-x86_64`, `linux-aarch64`, `macos-arm64` on `macos-15` and
 `windows-x86_64`; there is no Intel macOS inspector — task 18.12). The job `windows-bundle`
@@ -277,7 +281,7 @@ Lake keeps the option afterwards; `lake -R build` switches it off. Two runs in o
 
 ## Licences of what is linked
 
-Task 30.52. The texts are chosen in `LICENCES` of [`gtk_bundle.py`](../TOOLS/packaging/gtk_bundle.py). Those that neither
+Tasks 30.52 and 30.53. The texts are chosen in `LICENCES` of [`gtk_bundle.py`](../TOOLS/packaging/gtk_bundle.py). Those that neither
 Lean's release nor our packages bring are in [`packaging/licences/`](../TOOLS/packaging/licences/), unchanged copies of
 upstream files or of whole lines of them. `ORIGINS.json` there has the URL, version and SHA-256 of each, and
 `gtk_bundle.py` refuses a text that is missing, changed or not listed.
@@ -405,8 +409,8 @@ including any data and utility programs needed for reproducing the Combined Work
 
 | Condition | Preview bundles (lean-gtk) | Present bundles (Tk, macOS app, inspector) |
 |---|---|---|
-| a) notice | `licences/SOURCES.txt`, and a line in the README. Whether that is "prominent" is open | **none** |
-| b) GPL v3 and LGPL v3 | both in `licences/` | **neither** |
+| a) notice | `licences/SOURCES.txt`, and a line in the README. Whether that is "prominent" is open | the same; the macOS app has no README |
+| b) GPL v3 and LGPL v3 | both in `licences/` | the same |
 | c) copyright notices shown while running | open: the About box says "Licence: MIT" and shows no copyright line; the macOS app's `Info.plist` has one | the same |
 | d0) GMP's source | **open**: neither in the bundle nor offered by us | the same |
 | d0) our code, to link again | our sources, build scripts and pinned packages are public on GitHub, under the MIT licence; the preview's README names the commit | public too; the README does not name the commit |
@@ -428,73 +432,67 @@ cost". For us this would mean:
 * The speed is not measured. Several of our gotchas are about time spent in GMP, so large numbers do occur in drawing.
 * The proofs do not depend on GMP, but the arithmetic that compiled programs trust would be another one.
 
-### Proposal for the present bundles
+### The present bundles
 
-Nothing of this is done: their file list is fixed by M30 (1). Each would gain a folder `licences/` with the texts above
-except lean-gtk's: 17 texts and `SOURCES.txt`. `gtk_bundle.py` needs a switch for a bundle without lean-gtk whose decoders
-are not in `.lake/packages` (tried on a copy; it wrote these 18 files):
+Since task 30.53 (the human's yes of 2026-12-27, an exception to M30 (1)) each has a folder `licences/` beside its `LICENSE`,
+with the texts above except lean-gtk's: 17 texts and `SOURCES.txt`. The files that were there before stay where they were.
+`gtk_bundle.py licences --core JPEG2000 JBIG2` writes the folder; it needs no lean-gtk and takes the folders of the two
+decoders as arguments. The READMEs name the folder and GMP. The macOS app has no README; the inspector's is this
+repository's `README.md`.
 
-```diff
-@@ -311,3 +311,3 @@
- 
--def licences(lean, out):
-+def licences(lean, out, core=()):
-     faults = list(own_texts(HERE))
-@@ -317,2 +317,4 @@
-     packages = {p["name"].strip("«»"): p["rev"] for p in json.loads((ROOT / "lake-manifest.json").read_text(encoding="utf-8"))["packages"]}
-+    # `core`: the folders of jpeg2000 and jbig2, for a bundle without lean-gtk.
-+    folders = dict(zip(("jpeg2000", "jbig2"), map(Path, core)))
-     assets = ROOT / ".lake/packages/lean-gtk/assets"
-@@ -320,6 +322,6 @@
-     # A new folder of lean-gtk's assets, or a new licence in one, must get its line above.
--    for d in sorted(assets.iterdir()):
-+    for d in () if core else sorted(assets.iterdir()):
-         if d.is_dir() and not any(f.startswith(f"assets/{d.name}/") for f in known):
-             sys.exit(f"gtk_bundle.py: no licence is listed for lean-gtk's assets/{d.name}")
--    for f in sorted(assets.rglob("*")):
-+    for f in () if core else sorted(assets.rglob("*")):
-         if re.search(r"licen[cs]e|copying|notice|ofl", f.name, re.I) and f"assets/{f.relative_to(assets).as_posix()}" not in known:
-@@ -331,3 +333,6 @@
-     for name, what, package, file in LICENCES:
--        folder = Path(lean) if package is None else HERE if package == HERE else ROOT / ".lake/packages" / package
-+        if core and package == "lean-gtk":
-+            continue
-+        folder = Path(lean) if package is None else HERE if package == HERE else \
-+            folders.get(package, ROOT / ".lake/packages" / package)
-         source = folder / file
-@@ -543,2 +548,3 @@
-     p = sub.add_parser("licences"); p.add_argument("--lean", required=True); p.add_argument("out", type=Path)
-+    p.add_argument("--core", nargs=2, default=())
-     p = sub.add_parser("readme"); p.add_argument("template"); p.add_argument("out"); p.add_argument("programs", nargs="*")
-@@ -549,3 +555,3 @@
-     if a.what == "licences":
--        licences(a.lean, a.out)
-+        licences(a.lean, a.out, a.core)
-     elif a.what == "readme":
-```
-
-| Where | New line |
+| Bundle | Written by |
 |---|---|
-| `linux/build-release.sh`, after `LICENSE-tk.txt` | `python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$lean" --core "$jpx" "$jbig2" "$dist/licences"` |
-| `macos/build-release.sh`, after `LICENSE-jbig2.txt`, before `codesign` | `/usr/bin/python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$(lean --print-prefix)" --core .lake/jpeg2000 .lake/jbig2 "$app/Contents/Resources/licences"` |
-| `windows/build-release.sh`, after `LICENSE-jbig2.txt` | `python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$w/lean" --core "$w/jpeg2000" "$w/jbig2" "$d/licences"` |
-| `release.yml`, `windows-bundle` and the inspector, after `LICENSE-jbig2.txt` | the same with `--lean "$(lean --print-prefix)" --core .lake/packages/jpeg2000 .lake/packages/jbig2` and the folder there |
+| Linux (VeriLib, and `linux-bundle` of `release.yml`) | `linux/build-release.sh` |
+| macOS app (VeriLib) | `macos/build-release.sh`, before the signature |
+| Windows (VeriLib) | `windows/build-release.sh`; `stage.sh` for the parts of Tcl and Tk |
+| Windows (GitHub) | job `windows-bundle` of `release.yml`; `stage.sh` as above |
+| Inspector, four systems | job `build` of `release.yml` |
 
-These lines were not run in the scripts. The READMEs would name the folder and GMP, as those of the preview do.
+The Tk bundles also hold parts of Tcl and Tk 9.0.4 with terms of their own, which `license.terms` does not name. Their texts
+come from the source archives that the build unpacks:
 
-The Tk bundles also hold parts of Tcl and Tk 9.0.4 with terms of their own, which `license.terms` does not name:
+| Part | Where | Text in the sources | File in the bundle |
+|---|---|---|---|
+| libtommath, in Tcl's library or beside it | Linux, Windows | `libtommath/LICENSE` | `LICENSE-libtommath.txt` |
+| zlib, in Tcl's DLL or beside it | Windows; on Linux it is the system's | `compat/zlib/LICENSE` | `LICENSE-zlib.txt` |
+| NanoSVG, in Tk's library | Linux, Windows | `generic/nanosvg.h`, first comment | `LICENSE-nanosvg.txt` |
+| the reader of GIF pictures, in Tk's library: parts of David Koblas' giftoppm | Linux, Windows | `generic/tkImgGIF.c`, first comment | `LICENSE-tkimggif.txt` |
+| copying and deleting of folders, in Tcl's library: parts from NetBSD | Linux | `unix/tclUnixFCmd.c`, first comment | `LICENSE-tclunixfcmd.txt` |
+| the Public Suffix List, `lib/tcl9.0/cookiejar0.2/public_suffix_list.dat.gz` | Linux, Windows | its first paragraph, which names the MPL 2.0 | `LICENSE-public-suffix-list.txt` |
 
-| Part | Where | Text in the sources |
-|---|---|---|
-| libtommath, in Tcl's library | Linux, Windows | `libtommath/LICENSE` |
-| zlib, in Tcl's DLL or beside it | Windows; on Linux it is the system's | `compat/zlib/LICENSE` |
-| NanoSVG, in Tk's library | Linux, Windows | `generic/nanosvg.h`, lines 1 to 27 |
-| the Public Suffix List, `lib/tcl9.0/cookiejar0.2/public_suffix_list.dat.gz` | Linux; by Tcl's Makefile Windows too | its first lines name the MPL 2.0 |
+LeanPDF does not use the cookie package that brings the list; it stays, so that no file is taken away.
 
-For the first two: `cp "$tclsrc/libtommath/LICENSE" "$dist/LICENSE-libtommath.txt"`, on Windows also
-`cp "$tclsrc/compat/zlib/LICENSE" "$d/LICENSE-zlib.txt"` (in `stage.sh`); for NanoSVG
-`sed -n 1,27p "$tksrc/generic/nanosvg.h" > "$dist/LICENSE-nanosvg.txt"`. LeanPDF does not use the cookie package: its folder
-could be left out instead.
+`generic/`, `unix/`, `win/`, `library/`, Tk's `xlib/` and Tcl's `compat/` (without zlib) were searched on 2026-12-27 for other
+notices, by words such as "permission", "redistribution" and "copyright". Found, and **not** added:
+
+| Notice | Why not |
+|---|---|
+| Henry Spencer's regular expressions (`generic/reg*.c`, in Tcl's library) | asks only copies of the source to keep it; to be named in the documentation is a wish, "not a requirement" |
+| The Open Group, Digital, Hewlett-Packard, Apollo, Sun (Tk's `xlib/X11/*.h`) | asks for "supporting documentation". **Open**: only the Windows build uses these headers, for declarations and numbers; whether a program then contains a portion of them is not judged here. `generic/ks_names.h`, names of keys on both systems, is kept in step with one of them |
+| Vimix icons, CC BY-SA 4.0 (Tk's `library/icons.tcl`) | the file is in the bundle and names project and licence itself |
+| Bootstrap icons, MIT (Tk's `library/demos/widget`) | as before; the text of the licence is not in Tk's sources |
+| `compat/fake-rfc2553.c`, BSD | not in the Linux library, which uses the system's `getaddrinfo`; Windows does not compile it |
+| `unix/tclLoadAix.c` | AIX only |
+| `generic/tclDate.c`, made by GNU Bison | its special exception allows other terms |
+
+**The check.** `gtk_bundle.py check-texts ARCHIVE` says which of these texts a finished archive lacks, and whether one is empty,
+is another file, or the README does not name `licences/` and GMP. In the texts that are cut out of a source file it looks for
+words from the beginning to the end of the notice, so that a changed source is noticed. It does not look at the other files.
+`release.yml` stops when it finds a fault. The three scripts that VeriLib runs only report it (`WARNING: licence texts`), because a release must not fail for a
+text. For the same reason `--core` goes on when Lean's folder has no `LICENSE` or `LICENSES`: it prints a warning, and
+`SOURCES.txt` says that the text is not there. Look for `WARNING` in VeriLib's `build.log`.
+
+**What VeriLib has**, as far as the recipe shows it:
+
+* Python is there on all three systems: each script used it before, for the Lake overrides. The program also ran with
+  Python 3.9 and 3.11 on Linux; macOS uses its own `/usr/bin/python3`, Windows the pinned 3.12.
+* The decoders and Tcl/Tk are unpacked from the pinned archives by the recipe itself. lean-gtk is not among them, and is not
+  needed. The pinned Tcl archive could not be downloaded where this was written: that it has `libtommath/LICENSE` and
+  `compat/zlib/LICENSE` was read from Tcl's tag `core-9-0-4`, whose `make dist` copies both folders whole. The job
+  `linux-bundle` uses the same archive, so a trial run of `release.yml` shows it before VeriLib does.
+* Lean's `LICENSE` and `LICENSES` are in the release archives for Linux, Windows and macOS. On Windows the script unpacks the
+  pinned archive itself, and on macOS it takes elan's folder. On Linux VeriLib provides `/opt/lean`, and whether that is the
+  whole release is not known here; hence the warning instead of a stop.
 
 ## One-time setup
 

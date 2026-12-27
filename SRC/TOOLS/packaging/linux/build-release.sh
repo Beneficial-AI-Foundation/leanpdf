@@ -7,8 +7,8 @@
 # JPEG2000_SRC  unpacked jpeg2000-lean at the revision pinned in lake-manifest.json
 # JBIG2_SRC     unpacked lean-jbig2 at the revision pinned in lake-manifest.json
 # TCLTK_PREFIX  the Tcl/Tk 9 install prefix (lib/pkgconfig/tk.pc, lib/libtcl9tk9.0.so, …)
-# TCL_SRC       the unpacked Tcl source tree (for its license.terms)
-# TK_SRC        the unpacked Tk source tree (for its license.terms)
+# TCL_SRC       the unpacked Tcl source tree (for its licence and those of its parts)
+# TK_SRC        the unpacked Tk source tree (for its licence and that of NanoSVG in it)
 # OUT_ARCHIVE   the .tar.gz to write
 #
 # Run from the repository root. Lake reads both dependencies offline from the unpacked
@@ -72,6 +72,15 @@ cp LICENSE "$dist/LICENSE"
 cp "$jbig2/LICENSE" "$dist/LICENSE-jbig2.txt"
 cp "$tclsrc/license.terms" "$dist/LICENSE-tcl.txt"
 cp "$tksrc/license.terms" "$dist/LICENSE-tk.txt"
+# Parts of Tcl and Tk with terms of their own (SRC/DOC/release.md, "The present bundles").
+cp "$tclsrc/libtommath/LICENSE" "$dist/LICENSE-libtommath.txt"
+# Of a source file its first comment, of the list its first paragraph; `check-texts` looks whether they are the notices.
+sed -n '1,/\*\//p' "$tksrc/generic/nanosvg.h" > "$dist/LICENSE-nanosvg.txt"
+sed -n '1,/\*\//p' "$tksrc/generic/tkImgGIF.c" > "$dist/LICENSE-tkimggif.txt"
+sed -n '1,/\*\//p' "$tclsrc/unix/tclUnixFCmd.c" > "$dist/LICENSE-tclunixfcmd.txt"
+gzip -dc "$tclsrc/library/cookiejar/public_suffix_list.dat.gz" | sed -n '1,/^$/p' > "$dist/LICENSE-public-suffix-list.txt"
+# What is linked into the three programs.
+python3 -I SRC/TOOLS/packaging/gtk_bundle.py licences --lean "$lean" --core "$jpx" "$jbig2" "$dist/licences"
 chmod 0755 "$dist/leanpdf" "$dist/install-desktop.sh" "$dist/bin/viewer" "$dist/bin/worker" "$dist/bin/inspect"
 
 # 4. Pack deterministically.
@@ -79,3 +88,5 @@ chmod 0755 "$dist/leanpdf" "$dist/install-desktop.sh" "$dist/bin/viewer" "$dist/
   --mode=a+rX,u+w,go-w --pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime \
   -cf - LeanPDF) | gzip -n -9 > "$out"
 echo "wrote $out"
+# Reported only: at VeriLib a missing text must not stop a release. release.yml runs the same check and stops.
+python3 -I SRC/TOOLS/packaging/gtk_bundle.py check-texts "$out" || echo "WARNING: licence texts, see above" >&2

@@ -21,6 +21,15 @@ Contents
   LICENSE-jbig2.txt  JBIG2 decoder (MIT)
   LICENSE-tcl.txt    Tcl
   LICENSE-tk.txt     Tk
+  LICENSE-libtommath.txt, LICENSE-zlib.txt, LICENSE-nanosvg.txt, LICENSE-tkimggif.txt
+                     parts of Tcl and Tk
+  LICENSE-public-suffix-list.txt
+                     a list that comes with Tcl's cookie package and that LeanPDF
+                     does not use (Mozilla Public License 2.0):
+                     lib\tcl9.0\cookiejar0.2\public_suffix_list.dat.gz
+  licences\          the image decoders, Lean, and what Lean links in, among it
+                     GMP under the GNU LGPL version 3;
+                     licences\SOURCES.txt says which is for what
 
 How the worker is confined on Windows
   It runs in an AppContainer without capabilities, inside a job object: no network, no access to
