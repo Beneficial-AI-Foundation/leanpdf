@@ -241,10 +241,10 @@ def realFolderCase : Test Unit := do
 
 /-- The cases of this file. -/
 def realFilesCases : List Case := [
-  { name := "gui.save.reopen/disk", needs := .worker, what := "Save and Save As on the real disk; rights 0600 and 0640", run := realSaveCase },
-  { name := "gui.save.targets/disk", needs := .worker, what := "read-only, changed meanwhile, made meanwhile, cancelled: what the disk holds", run := realRefusalCase },
-  { name := "gui.save.stall/disk", needs := .worker, what := "workers killed while a save runs; the file stays whole", run := realKillCase },
-  { name := "gui.chooser.grant/disk", needs := .worker, what := "open, export, import, attachment on the real disk", run := realOpenCase },
-  { name := "gui.chooser.grant/large", needs := .worker, what := "a folder with 20 000 files", run := realFolderCase }]
+  { name := "gui.save.reopen/disk", needs := .worker, shell := true, what := "Save and Save As on the real disk; rights 0600 and 0640", run := realSaveCase },
+  { name := "gui.save.targets/disk", needs := .worker, shell := true, what := "read-only, changed meanwhile, made meanwhile, cancelled: what the disk holds", run := realRefusalCase },
+  { name := "gui.save.stall/disk", needs := .worker, shell := true, what := "workers killed while a save runs; the file stays whole", run := realKillCase },
+  { name := "gui.chooser.grant/disk", needs := .worker, shell := true, what := "open, export, import, attachment on the real disk", run := realOpenCase },
+  { name := "gui.chooser.grant/large", needs := .worker, shell := true, what := "a folder with 20 000 files", run := realFolderCase }]
 
 end LeanPdf.Shell.Gui.Test

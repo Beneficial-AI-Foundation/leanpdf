@@ -36,6 +36,8 @@ structure Setup where
   sharedMemory : Bool := true
   /-- Whose keys and button order hold. -/
   platform : Menu.Platform := .other
+  /-- Files can be dropped on the window. Not on macOS before task 30.16b, nor on Windows before 30.17b. -/
+  takesDrops : Bool := platform != .aqua
 
 /-- The limits of the worker, as in the Tk viewer. -/
 def limits : Limits := {}
@@ -159,8 +161,7 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
   return .ok { session, config, more := Chrome.usable faces, first
                opts := { scale := setup.scale.getD .one, size, route := setup.route, mode, subst,
                          platform := setup.platform
-                         -- the macOS backend takes no dropped file before task 30.16b
-                         takesDrops := setup.platform != .aqua } }
+                         takesDrops := setup.takesDrops } }
 
 /-- What the loop asks of a session. -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=

@@ -11,7 +11,7 @@ program tree (`Tree`) whose requests (`Req`) are first-order data, and `Host.toA
 into the one operation of the monitor that it stands for. The toolkit thus reaches the display, the
 clock and the random numbers only through `Op`s, each checked by the monitor.
 
-The macOS host is in `HostMac.lean`; the Windows host of Appendix A joins in task 30.17.
+The macOS host is in `HostMac.lean`, the Windows host in `HostWin.lean`.
 -/
 
 namespace LeanPdf.Shell.Gui.Host
@@ -45,7 +45,7 @@ inductive Req (μ ε : Type) : Type where
   | fill (m : ShmId) (off : Nat) (b : ByteArray)
   /-- Send bytes with a block's descriptor. -/
   | attach (d : DisplayId) (m : ShmId) (b : ByteArray)
-  /-- A call of the system's window (macOS: `HostMac.lean`). -/
+  /-- A call of the system's window (`HostMac.lean`, `HostWin.lean`). -/
   | window (c : WindowCall)
   /-- An effect of the program, answered at once. -/
   | effect (e : ε)
