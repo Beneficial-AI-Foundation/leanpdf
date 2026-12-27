@@ -18,7 +18,9 @@ declarations, `native_decide`, `decide +native`, `ofReduceBool`, `admit`, a bare
 `dbg_trace`/`dbgTrace*`, `skipKernelTC` (also forbidden anywhere in those five directories).
 
 Import direction (task 19.2a; the Guide's Appendix C.1, G2): no file under CODE/ imports a
-`LeanPdfSpec` or `LeanPdfProof` module, and no file under SPECS/ imports a `LeanPdfProof` module.
+`LeanPdfSpec` or `LeanPdfProof` module, and no file under SPECS/ imports a `LeanPdfProof` module. The same
+holds for the specs and proofs about the lean-gtk viewer (`LeanPdfGtkSpec`, `GTK_SPECS_FOR_HUMANS`,
+`LeanPdfGtkProof`; task 30.19), and no other file of SPECS/ or PROOFS/ imports those.
 
 Modules that import `LeanGtk`, directly or through each other, exist only in a build with
 `-Kgtk=true`. `scan` reads their sources in every build. `modules` leaves them out without the option
@@ -83,7 +85,13 @@ NOT_STRICT = (("CODE", "LeanPdf/Shell/Gui/Host.lean"), ("CODE", "LeanPdf/Shell/G
 ANY_DIRS = ("CODE", "SPECS", "PROOFS", "TEST", "APPS")
 
 # Import direction: source directory -> module-name roots its files may not import.
-FORBIDDEN_IMPORTS = {"CODE": ("LeanPdfSpec", "LeanPdfProof"), "SPECS": ("LeanPdfProof",)}
+FORBIDDEN_IMPORTS = {"CODE": ("LeanPdfSpec", "LeanPdfProof", "LeanPdfGtkSpec", "GTK_SPECS_FOR_HUMANS",
+                              "LeanPdfGtkProof"),
+                     "SPECS": ("LeanPdfProof", "LeanPdfGtkProof")}
+
+# The specs and proofs about the lean-gtk viewer exist only with the build option `gtk` (task 30.19):
+# nothing else under SPECS/ or PROOFS/ may need them.
+GTK_ROOTS = ("LeanPdfGtkSpec", "GTK_SPECS_FOR_HUMANS", "LeanPdfGtkProof")
 
 
 def blank(ch):
@@ -187,14 +195,14 @@ def strict_modules(root):
 
 
 def gtk_modules(root):
-    """The modules under CODE/ that import `LeanGtk`, directly or through each other."""
-    src = os.path.join(root, "CODE")
+    """The modules under CODE/, SPECS/ and PROOFS/ that import `LeanGtk`, directly or through each other."""
     imports = {}
-    for f in lean_files(src):
-        with open(f, encoding="utf-8", errors="replace") as fh:
-            lines = strip_code(fh.read()).split("\n")
-        imports[module_name(f, src)] = {m for line in lines for x in [IMPORT_RX.match(line)] if x
-                                        for m in x.group(1).split()}
+    for src in (os.path.join(root, d) for d in ("CODE", "SPECS", "PROOFS")):
+        for f in lean_files(src) if os.path.isdir(src) else ():
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                lines = strip_code(fh.read()).split("\n")
+            imports[module_name(f, src)] = {m for line in lines for x in [IMPORT_RX.match(line)] if x
+                                            for m in imported(x.group(1))}
     need, todo = set(), True
     while todo:
         todo = {m for m, xs in imports.items() if m not in need
@@ -208,6 +216,15 @@ def gtk_option():
     path = subprocess.run(["lake", "env", "printenv", "LEAN_PATH"], check=True,
                           stdout=subprocess.PIPE, universal_newlines=True).stdout
     return any("lean-gtk" in d.split("/") for d in path.strip().split(":"))
+
+
+# A module name: a component in French quotes may have spaces.
+MODULE_RX = re.compile("(?:\u00ab[^\u00bb]*\u00bb|[^\\s\u00ab])+")
+
+
+def imported(names):
+    """The module names of an import line."""
+    return MODULE_RX.findall(names)
 
 
 IMPORT_RX = re.compile(r"^\s*(?:public\s+|private\s+)?(?:meta\s+)?import\s+(?:all\s+)?(.*)$")
@@ -227,11 +244,24 @@ def import_violations(root):
                 m = IMPORT_RX.match(line)
                 if not m:
                     continue
-                for mod in m.group(1).split():
+                for mod in imported(m.group(1)):
                     head = mod.split(".")[0]
                     if head in banned:
                         out.append("%s:%d: forbidden import %s (%s may not import %s)"
                                    % (os.path.relpath(f, root), ln, mod, src, " or ".join(banned)))
+    for src in ("SPECS", "PROOFS"):
+        d = os.path.join(root, src)
+        for f in lean_files(d) if os.path.isdir(d) else ():
+            if module_name(f, d).split(".")[0] in GTK_ROOTS:
+                continue
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                code = strip_code(fh.read())
+            for ln, line in enumerate(code.split("\n"), 1):
+                m = IMPORT_RX.match(line)
+                for mod in imported(m.group(1)) if m else ():
+                    if mod.split(".")[0] in GTK_ROOTS:
+                        out.append("%s:%d: forbidden import %s (only the lean-gtk viewer's own specs and proofs may "
+                                   "import it)" % (os.path.relpath(f, root), ln, mod))
     return out
 
 

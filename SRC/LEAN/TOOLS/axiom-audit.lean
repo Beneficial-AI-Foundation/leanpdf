@@ -23,7 +23,7 @@ audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit
 
 * **Modules.** Every module whose name starts with `LeanPdf`, `LeanPdfSpec` or `LeanPdfProof`
   (string prefixes; task 19.2a), or with `MODELS`, `SPECS_FOR_HUMANS` or `SECONDARY_SPECS` (the
-  SPECS modules named by folder, ledger Decisions 19.3 wave 82; task 19.3a): every `.lean` file under the three libraries' source
+  SPECS modules named by folder, ledger Decisions 19.3 wave 82; task 19.3a) or `GTK_SPECS_FOR_HUMANS` (task 30.19): every `.lean` file under the three libraries' source
   directories `SRC/LEAN/CODE` (`LeanPdf.lean` and `LeanPdf/**`: the libraries `LeanPdf`,
   `LeanPdfApp`, `LeanPdfCore`, `LeanPdfFfi`, plus modules only the executables import),
   `SRC/LEAN/SPECS` (`LeanPdfSpec`) and `SRC/LEAN/PROOFS` (`LeanPdfProof`, incl. the former
@@ -72,7 +72,7 @@ and the capability scan's business.
 
     --prefix P       project module-name prefix (string; repeatable; default `LeanPdf`,
                      `LeanPdfSpec`, `LeanPdfProof`, `MODELS`, `SPECS_FOR_HUMANS`,
-                     `SECONDARY_SPECS`)
+                     `SECONDARY_SPECS`, `GTK_SPECS_FOR_HUMANS`)
     --module M       import M (repeatable; replaces discovery from the source tree)
     --search DIR     prepend DIR to the `.olean` search path
     --list-modules   print the discovered modules, one per line, and exit
@@ -177,7 +177,19 @@ def gtkModules : List Name := [
   `LeanPdf.Shell.Gui.Test.Words,
   `LeanPdf.Shell.Gui.Update, `LeanPdf.Shell.Gui.View,
   `LeanPdf.Shell.Gui.Work, `LeanPdf.Shell.Gui.Work.State, `LeanPdfViewerGtk, `LeanPdfViewerGtkMac,
-  `LeanPdfViewerGtkTest]
+  `LeanPdfViewerGtkTest,
+  `LeanPdfGtkSpec, `GTK_SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants,
+  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».FilesPanel,
+  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».PrivilegedActions,
+  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».ViewerEffects, `LeanPdfGtkProof, `LeanPdfGtkProof.Effects,
+  `LeanPdfGtkProof.ForHumans.PrivacySecurity.ChooserGrants,
+  `LeanPdfGtkProof.ForHumans.PrivacySecurity.FilesPanel,
+  `LeanPdfGtkProof.ForHumans.PrivacySecurity.PrivilegedActions,
+  `LeanPdfGtkProof.ForHumans.PrivacySecurity.ViewerEffects, `LeanPdfGtkProof.Turns.Answers,
+  `LeanPdfGtkProof.Turns.Bars, `LeanPdfGtkProof.Turns.Basic, `LeanPdfGtkProof.Turns.Canvas,
+  `LeanPdfGtkProof.Turns.Chrome, `LeanPdfGtkProof.Turns.Edit, `LeanPdfGtkProof.Turns.Files,
+  `LeanPdfGtkProof.Turns.Overlay, `LeanPdfGtkProof.Turns.Panel, `LeanPdfGtkProof.Turns.Whole,
+  `LeanPdfGtkProof.Turns.Window, `LeanPdfGtkProof.Turns.WorkSide]
 
 /-- Is the option on? The same test as in `SRC/TOOLS/check-hygiene.sh`. -/
 def gtkOption : IO Bool :=
@@ -340,7 +352,7 @@ def run (args : List String) : IO UInt32 := do
     | .ok o => pure o
     | .error e => do IO.eprintln s!"axiom-audit: {e}"; return 2
   let prefixes := if o.prefixes.isEmpty then ["LeanPdf", "LeanPdfSpec", "LeanPdfProof", "MODELS",
-      "SPECS_FOR_HUMANS", "SECONDARY_SPECS"]
+      "SPECS_FOR_HUMANS", "SECONDARY_SPECS", "GTK_SPECS_FOR_HUMANS"]
     else o.prefixes
   let mut mods := o.modules.toArray
   if o.modules.isEmpty then
