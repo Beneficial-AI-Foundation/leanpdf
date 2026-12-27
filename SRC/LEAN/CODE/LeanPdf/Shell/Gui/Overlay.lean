@@ -46,6 +46,7 @@ def update (m : Msg) (s : State) : Step Part :=
   let o := s.overlay
   settle s <| match m with
   | .selectAll => selectAll s o
+  | .unselect => .same o.unselected
   | .copy act => copy s o act
   | .find f => find s o f
   | .search => advance s looks o
@@ -76,7 +77,7 @@ def notice (n : Notice) (s : State) : Step Part :=
       texts := Array.replicate s.pages.size none, counts := #[], hit := none, sel := none, bands := []
       press := none, all := none, search := o.search.map ({ · with cur := none }) }
   | .escaped =>
-    let o := { o with sel := none, bands := [], press := none, all := none, click := none }
+    let o := o.unselected
     -- F3 marks hits without the bar; Escape is then the way to be rid of them. With the bar it closes that.
     .same (if o.findOpen then o else o.unsought)
   | .delivered => settle s <| resume s o

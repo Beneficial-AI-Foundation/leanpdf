@@ -149,11 +149,6 @@ def lateImage : Msg := replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true)
 
 /-- One message of every kind that is not built, with the row that builds it. -/
 def unbuilt : List (Msg × String) := [
-  (.edit (.tool .draw), "30.12"), (.edit (.highlight none), "30.12"), (.edit .highlightTool, "30.12"),
-  (.edit .showAll, "30.12"), (.edit (.note none), "30.12"), (.edit (.noteEvent .editButton), "30.12"),
-  (.edit (.noteText ""), "30.12"), (.edit .deleteNote, "30.12"), (.edit .deleteMark, "30.12"),
-  (.edit .undo, "30.12"), (.edit .redo, "30.12"), (.edit (.highlightPop 0 0 false), "30.12"),
-  (.edit (.editorPop 0 0 true), "30.12"), (.edit (.boxText ""), "30.12"), (.edit .commitBox, "30.12"),
   (.files .save, "30.14"), (.files .saveAs, "30.14"), (.files .importXfdf, "30.14"),
   (.files .exportXfdf, "30.14"), (.files (.saveAttachment 0), "30.14"), (.files (.answered .yes), "30.14"),
   (.files (.chooser .cancel), "30.14")]
@@ -164,13 +159,13 @@ def unbuilt : List (Msg × String) := [
   t.send.map areaOf == ["chrome"] && t.cmds.isEmpty &&
     (update m opened).1.chrome.status.endsWith s!"(task {row})"
 -- The list has every area with something to build.
-#guard (unbuilt.map (areaOf ·.1)).eraseDups == ["edit", "files"]
+#guard (unbuilt.map (areaOf ·.1)).eraseDups == ["files"]
 
--- Every answer of the worker reaches the area that wants it: they say so, or take it.
+-- Every answer of the worker reaches the area that wants it: they say so, or take it (the preview:
+-- `GuiTests/GuiEdit.lean`).
 #guard
   let status (w : Want) := (after opened [.answer w (said .bye)]).chrome.status
-  [(Want.preview 1 .info, "30.12"),
-   (.attachment 1 0, "30.14"), (.save .info, "30.14")].all fun (w, row) =>
+  [(Want.attachment 1 0, "30.14"), (.save .info, "30.14")].all fun (w, row) =>
      (status w).endsWith s!"(task {row})"
 
 -- Every effect that is not built comes back as this, and the user sees it.

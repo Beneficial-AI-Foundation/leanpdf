@@ -83,7 +83,7 @@ def resolve (s : State) (o : Part) : Step Part :=
         let o := { o with sel := none }.drawn
         if d.held then .same o else .say o (noText o d.start.page)
       else if d.held then .same t.drawn
-      else .say t.drawn (about s t)
+      else { Step.say t.drawn (about s t) with send := [.chrome (.status (about s t)), .edit .selected] }
 
 /-! ### The pointer -/
 
@@ -113,17 +113,21 @@ def follow (s : State) (o : Part) : Step Part :=
       cmds := r.cmds ++ (if r.part.following then [.after followNs (.overlay .follow)] else [])
       send := r.send ++ (if moves then [.canvas (.scroll dx dy)] else []) }
 
+/-- Nothing is selected, and no press waits for anything. -/
+def Part.unselected (o : Part) : Part := { o with sel := none, bands := [], press := none, click := none, all := none }
+
 /-- A press on the pages: the selection goes, and a drag begins. The second and third press of a multiple
 click select at once. -/
 def press (s : State) (o : Part) (p : Pointer) : Step Part :=
-  let o := { o with sel := none, bands := [], press := none, click := none, all := none }
+  let o := o.unselected
   match pointAt s p.onCanvas with
   | none => .same o
   | some start =>
     let grain : Grain := if p.clicks == 2 then .word else if p.clicks == 3 then .line else .glyph
     let d : Drag := { grain, start, stop := start, origin := p.position, pointer := p.onCanvas
                       selects := grain != .glyph }
-    resolve s { o with press := some d }
+    let r := resolve s { o with press := some d }
+    { r with send := .edit .deselect :: r.send }
 
 /-- The pointer moved while the button is held. -/
 def move (s : State) (o : Part) (p : Pointer) : Step Part :=

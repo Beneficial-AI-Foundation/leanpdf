@@ -31,6 +31,8 @@ inductive Find where
 inductive Msg where
   /-- Select all text of the current page. -/
   | selectAll
+  /-- Select nothing: the marks took the selection, or the press was on a mark. -/
+  | unselect
   /-- Copy the selection. lean-gtk writes the clipboard only with the user's activation; `none`: the
   message did not come from an event. -/
   | copy (act : Option LeanGtk.UserActivation)
