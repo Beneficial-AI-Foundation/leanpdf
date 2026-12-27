@@ -89,7 +89,11 @@ def rows (s : State) : Popup → List Row
       let (mode, spread) := v.modes s.canvas.spread
       { title := v.label, checked := Toolbar.ViewChoice.ofModes s.canvas.mode s.canvas.spread == v
         send := if s.pages.size > 0 then [.canvas (.scrollMode mode), .canvas (.spread spread)] else [] }
-  | .context => contextEntries.flatMap (rowsOf s Menu.popColorsLabel)
+  | .context => contextEntries.flatMap fun
+    -- A note goes where the menu was opened.
+    | .cmd .addNote => let r := rowOf s .addNote
+      [if r.send.isEmpty then r else { r with send := [.edit (.note s.chrome.menuAt)] }]
+    | e => rowsOf s Menu.popColorsLabel e
   | .attachment row => [{ title := "Save attachment as...", send := [.side (.attachmentSave row)] }]
 
 /-! ### Where they are -/
