@@ -81,7 +81,8 @@ n="$out/new-$$.pdf"
 try save "panel $n|menu Save As" "$a" 'panel to save' "$title$(basename "$n")"
 [ -s "$n" ] && echo "ok      $(basename "$n") was written" || { echo "FAILED  nothing was written"; status=1; }
 try drop "drop $b" "$a" "$title$an" "the place takes files" "$title$bn"
-# Files opened with the app: while it runs, and as what it is started with, without an argument.
+# Files opened with the app: while it runs, and as what it is started with, without an argument. The last run takes its
+# mark back, or the viewer would ask before it closes.
 u="$out/ünïcode 100% (2).pdf"
 cp "$a" "$u"
 un="$(basename "$u")"
@@ -92,9 +93,9 @@ try opened-name "start $u|opened $b|opened $u" "" "started with" "$title$un" "pl
 FAKE_WATCH="ignored" try opened-two "opened $out/notes.txt;$out;$u" "$a" "$title$an" "$title$un" "; 2 other files ignored"
 FAKE_WATCH="folder" try opened-folder "opened $out" "$a" "$title$an" 'it is a folder' "closed after"
 FAKE_WATCH="could not be read" try opened-missing "opened $out/gone.pdf" "$a" "$title$an" 'gone.pdf could not be read' "!${title}gone"
-FAKE_WATCH="dialog is open" try opened-panel "panel|key o|opened $b" "$a" "$title$an" "panel to open" \
+FAKE_WATCH="dialog is open" try opened-panel "think|key o|opened $b|panel" "$a" "$title$an" "panel to open" \
   'name "cannot open “a second file.pdf” while a dialog is open' "!$title$bn"
-FAKE_WATCH="Unsaved marks" try opened-marks "key a|menu Highlight|opened $b" "$a" "$title* $an" "plays opened" \
+FAKE_WATCH="Unsaved marks" try opened-marks "key a|menu Highlight|opened $b|escape|key z" "$a" "$title* $an" "plays opened" \
   'name "Unsaved marks' "!$title$bn"
 try full "menu Enter Full Screen|green|green|menu Exit Full Screen" "$a" "full screen on" "plays green" "plays green" "full screen off"
 FAKE_WATCH="%" try zoom "pinch 32768|menu Zoom in" "$a" "plays pinch" 'name "187%"' "plays menu" 'name "200%"'
