@@ -367,7 +367,7 @@ file with the changes, `State.gen` goes up by one, and nothing is saved.
 checks the two paths.
 
 **`Fx`**: `work` (ask, cancel, raise, collect, setDoc), `file` (read, compare, write, probe, prepare: the date and random
-bytes, check; with a `Grant` or paths; **no `Op` gives the date yet**, the Tk viewer asks Tcl), `chooser` (start, list, stop, answer; both refused until 30.7b), `link` (openUri), `log` (filesTouched).
+bytes, check; with a `Grant` or paths, and collect for the answer; **no `Op` gives the date yet**, the Tk viewer asks Tcl), `chooser` (start, list, stop, answer), `link` (openUri, collect), `log` (filesTouched).
 `Reply` has one constructor for each group and `notBuilt`, which the user sees. Copying is `Cmd.clipboardWrite` with
 the activation of the event. All three hosts decline `Cmd.openURI` (`X11/Host.lean:195`, `Mac/Loop.lean:174`,
 `Win/Loop.lean:285`), so links go through `Fx.link`.

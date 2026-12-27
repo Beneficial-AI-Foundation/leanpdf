@@ -19,8 +19,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
   ledger's list of the human's choices. **gap n** means that neither a row nor a requirement covers it (§1.14).
 * *Met since 2026-12-26*: on lean-gtk's main since its PR #38. The pin `55d37cb` is older and has to move first.
 * **New test case**: names are defined in Part 2. "—" means none.
-* Every row that opens, saves, imports or exports a file, or opens a link, also needs 30.7b, which waits for the
-  human's yes.
+* *Built on Linux* in a row about files or links: with 30.7b and 30.14b. macOS and Windows follow with 30.16 and 30.17.
 * "Mac" keys are those of the Swift app. The Tk keys are those of Linux and Windows.
 
 ## Part 1: features
@@ -29,11 +28,11 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Open a file, `Cmd.openFile` | Ctrl+O, menu, `»` menu; Tk or Windows dialog | ⌘O, menu; system panel | the program is ready, the operation waits for 30.7b. Differently: Linux has a chooser drawn in the window; macOS shows it too when Open comes from the menu, the system panel from the key or toolbar; Windows the system dialog | 30.14b, 30.37, G4i | `gui.chooser.grant` |
-| Only PDF files offered in the dialog | yes, with "All files" | yes | Linux: the program is ready, the operation waits for 30.7b; also "All files"; macOS and Windows will lack until G4i | 30.14b, 30.37, G4i | `gui.chooser.grant` |
-| Dialog starts in a sensible folder | Save and Import: that of the opened file | Save: that of the opened file; else the system's choice | Linux: the program is ready, the operation waits for 30.7b; that of the opened file, else home; macOS and Windows will lack | 30.14b, N4 | `gui.chooser.grant` |
-| The app asks for a file when started without one | yes | yes | the program is ready, the operation waits for 30.7b; until then the window opens empty and says so. The in-window chooser may start before any file is open only if `HOME` is set | 30.14b | `gui.start.cli` |
-| Drop a file on the window: rules, refusals, "N other files ignored" | yes | yes | Linux and Windows: the program is ready, the operation waits for 30.7b; the refusals have the words of `App/Drop.lean`. **The window takes no drop until 30.14b** (`Options.takesDrops`), because a source that goes away ends the viewer (gap 13). Differently: a drag with time stamp 0 is refused by lean-gtk; "N other files ignored" is said once, not beside every later status; macOS will lack until G4d | 30.14b, 30.31, G4d | `gui.open.drop` |
+| Open a file, `Cmd.openFile` | Ctrl+O, menu, `»` menu; Tk or Windows dialog | ⌘O, menu; system panel | built on Linux. Differently: Linux has a chooser drawn in the window, which lists a folder in the background and says so if it takes long; macOS shows it too when Open comes from the menu, the system panel from the key or toolbar; Windows the system dialog | 30.14b, 30.37, G4i | `gui.chooser.grant` |
+| Only PDF files offered in the dialog | yes, with "All files" | yes | built on Linux, also "All files"; macOS and Windows will lack until G4i | 30.14b, 30.37, G4i | `gui.chooser.grant` |
+| Dialog starts in a sensible folder | Save and Import: that of the opened file | Save: that of the opened file; else the system's choice | built on Linux: that of the opened file, else home; macOS and Windows will lack | 30.14b, N4 | `gui.chooser.grant` |
+| The app asks for a file when started without one | yes | yes | built on Linux. The in-window chooser may start before any file is open only if `HOME` is set; without it the chooser says so and lists nothing | 30.14b | `gui.start.cli`, `gui.chooser.grant` |
+| Drop a file on the window: rules, refusals, "N other files ignored" | yes | yes | built on Linux; the refusals have the words of `App/Drop.lean`. **A source that closes its display right after its drop ends the viewer** (gap 13, row 30.41). Differently: a drag with time stamp 0 is refused by lean-gtk; "N other files ignored" is said once, not beside every later status; macOS will lack until G4d | 30.14b, 30.31, G4d | `gui.open.drop` |
 | A drag that would open nothing is refused while over the window | no | yes | will lack; the status line says why after the drop | N9 | `gui.open.drop` |
 | Files on a Windows network path | yes (no rule against it in the toolkit; not tested) | not applicable | will lack in dialog and drop, unless the share has a drive letter | 30.17, G1c | `gui.open.drop` |
 | Open from the file manager | Linux: desktop file; Windows: Open With starts the program with the path | Finder, Dock icon, `open -a`, also while running | Linux and Windows planned; macOS will lack until G4e | 30.22, 30.34, G4e | `gui.os.open-document` |
@@ -41,7 +40,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Close the document, `Cmd.close` | Ctrl+W; the window stays, empty | ⌘W closes the window | built on Linux: asks about unsaved marks; on macOS as in Tk, since the window is the only one | 30.14a | `gui.window.close` |
 | Quit, `Cmd.quit` | Ctrl+Q, close button | ⌘Q, Dock, application menu | built on Linux: asks about unsaved marks; macOS: in our own menu until G4g, ⌘Q works | 30.14a, 30.35, G4g | `gui.window.close` |
 | Repaired and encrypted (empty password) files open | yes | yes | planned | 30.14 | `gui.warn.flags` |
-| Opening never stalls the window; 20 s limit; a newer open replaces an older one | yes; the window is empty meanwhile | yes; the old document stays meanwhile | as Tk. The file of the command line: built on Linux; Close ends an open under way. A second file: the program is ready, the operation waits for 30.7b | 30.14b | `gui.open.stall` |
+| Opening never stalls the window; 20 s limit; a newer open replaces an older one | yes; the window is empty meanwhile | yes; the old document stays meanwhile | as Tk. The file of the command line: built on Linux; Close ends an open under way. A second file: built on Linux | 30.14b | `gui.open.stall` |
 | Without the worker program nothing opens, with a message | yes | yes | planned | 30.14 | `gui.work.none` |
 | Several documents or tabs | no | no | no | not planned (issue #13) | — |
 | Printing | no | no | no | out of scope | — |
@@ -114,7 +113,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
 | Click on an internal link jumps | yes | yes | yes | 30.12 | `gui.nav.jump` |
-| External link: exact address shown; Open in Browser, Copy Address, Cancel (default) | Tk dialog | system sheet | yes, differently: a panel in our window; Open in Browser says "not built yet" until 30.7b | 30.12, 30.7b, G1b | `gui.link.confirm` |
+| External link: exact address shown; Open in Browser, Copy Address, Cancel (default) | Tk dialog | system sheet | yes, differently: a panel in our window. Linux: Open in Browser runs `xdg-open` as the Tk viewer does, once for each yes. Tab leaves the panel for the bars behind it, so Open in Browser needs the pointer | 30.12, 30.14b, G1b | `gui.link.confirm` |
 | An address that macOS would rewrite is not opened | not applicable | yes | planned, differently: opened through `/usr/bin/open`; whether that rewrites it was not checked | 30.16 | `gui.link.confirm` |
 | Target of a link in the status line under the pointer | yes | no; the cursor only | not yet: moves without a button do not arrive. A small view over each link would hear them, but would take the presses from the canvas | N2 | `gui.nav.jump` |
 | Go to page, `Cmd.gotoPage` | Ctrl+G; a bar | ⌥⌘G; the page field | built on Linux | 30.13, N5 | `gui.nav.jump` |
@@ -155,7 +154,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Thumbnails, rendered when needed; click or Up, Down, Return | yes | yes | built on Linux; the rows of a lazy list have one height | 30.13 | `gui.side.thumbs` |
 | Outline as a tree with open and close | yes | yes | built on Linux; titles on one line, where Tk wraps them; boxes for a script without a font (§1.13) | 30.13, G7a | `gui.nav.jump` |
 | Attachments: list, tooltip, size on demand | yes; size probe stops at 16 MB | yes; no 16 MB stop | planned, as Tk | 30.13, 30.14 | `gui.side.attach` |
-| Save attachment as, with a cleaned name proposed | yes | yes | the program is ready, the operation waits for 30.7b; the name is proposed only by the in-window chooser. An attachment is never opened or started, and as in Tk nothing is said about programs | 30.14b, N4 | `gui.side.attach` |
+| Save attachment as, with a cleaned name proposed | yes | yes | built on Linux; the name is proposed only by the in-window chooser. An attachment is never opened or started, and as in Tk nothing is said about programs | 30.14b, N4 | `gui.side.attach` |
 | Click on an attachment's icon on the page selects its row | yes | yes | planned; no row names it | 30.13 | `gui.side.attach` |
 | Layers with check boxes, radio groups and locks | yes | yes | built on Linux | 30.13 | `gui.side.layers` |
 
@@ -200,7 +199,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 |---|---|---|---|---|---|
 | "Some text on this page may not be drawn" (Phase 25) | yes, a line of its own | no | built on Linux | 30.13 | `gui.warn.fonts` |
 | Repaired, encrypted: what it means | title and status line | title bar flags | built on Linux | 30.13 | `gui.warn.flags` |
-| Deleted saved marks can be recovered from the file | after a save | after a save | the program is ready, the operation waits for 30.7b (it is an update, the old bytes stay) | 30.14b | `gui.warn.honest` |
+| Deleted saved marks can be recovered from the file | after a save | after a save | built on Linux (it is an update, the old bytes stay) | 30.14b | `gui.warn.honest` |
 | Windows on ARM: weaker protection under x64 emulation | warning at start, status line | not applicable | planned | 30.17 | `gui.warn.emulation` |
 
 ### 1.11 Password, save, XFDF
@@ -208,23 +207,24 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
 | Ask for a password | no; only the empty one is tried | no; same | no, as today: 30.14a found no prompt in the Tk viewer and added none | not planned | — |
-| Save into the opened file, `Cmd.save`: appended, checked by a second worker, written at once | Ctrl+S | ⌘S | the program is ready, the operation waits for 30.7b. Differently: Return is Cancel in the question, not Overwrite | 30.14b | `gui.save.reopen` |
-| Save As, `Cmd.saveAs` | Ctrl+Shift+S | ⇧⌘S | the program is ready, the operation waits for 30.7b. Differently: Linux in-window, and a name with `/` is refused there; macOS and Windows the system's dialog | 30.14b, 30.37, G4i | `gui.save.targets` |
-| `NAME-annotated.pdf` and the folder proposed | yes | yes | Linux: the program is ready, the operation waits for 30.7b; macOS and Windows will lack: an empty name | 30.14b, N4 | `gui.save.targets` |
-| Missing `.pdf` added; folder, read-only file refused | yes | yes | the program is ready, the operation waits for 30.7b | 30.14b | `gui.save.targets` |
-| Questions: first overwrite, changed on disk, unsaved marks | Tk dialogs | system sheets | unsaved marks: built on Linux, Don't Save and Cancel work, Save lacks its operation and keeps the marks; the others: the program is ready, the operation waits for 30.7b. Differently: drawn in our window on all three; Cancel has the keyboard in every question, in Tk it is the first button; names stand in quotes and are cut to 60 characters; the text of "Unsaved marks" is the confirmation, so Save there does not ask again | 30.14a, 30.14b | `gui.save.question` |
-| Text being typed is kept on save, close, quit and open | yes | yes | built on Linux for close, quit and open; save: the program is ready, the operation waits for 30.7b. Differently: a note that is only shown closes on Save and Export | 30.14a, 30.14b | `gui.save.question` |
-| Scroll and turn pages while a save runs; edits wait with a message | yes | yes | the program is ready, the operation waits for 30.7b | 30.14b | `gui.save.stall` |
-| Change, recolour, delete marks saved earlier | yes | yes | built on Linux: the worker draws the page with the changes; saving them: the program is ready, the operation waits for 30.7b | 30.12, 30.14b | `gui.save.edit` |
-| Save into an encrypted file | yes | yes | the program is ready, the operation waits for 30.7b | 30.14b | `gui.save.encrypted` |
-| Import annotations, `Cmd.importXfdf` | yes | yes | the program is ready, the operation waits for 30.7b | 30.14b | `gui.xfdf.roundtrip` |
-| Export annotations, `Cmd.exportXfdf` | yes | yes | the program is ready, the operation waits for 30.7b; name proposed on Linux only | 30.14b, N4 | `gui.xfdf.roundtrip` |
+| Save into the opened file, `Cmd.save`: appended, checked by a second worker, written at once | Ctrl+S | ⌘S | built on Linux. Differently: Return is Cancel in the question, not Overwrite; **a mark has no date** (`/M`, `/CreationDate` are empty), since no operation of `Shell/Effect.lean` gives one without Tk; the file is compared once more right before the write | 30.14b | `gui.save.reopen` |
+| Save As, `Cmd.saveAs` | Ctrl+Shift+S | ⇧⌘S | built on Linux. Differently: Linux in-window, and a name that was free is not overwritten if another program takes it meanwhile, and a name with `/` is refused there; macOS and Windows the system's dialog | 30.14b, 30.37, G4i | `gui.save.targets` |
+| `NAME-annotated.pdf` and the folder proposed | yes | yes | built on Linux; macOS and Windows will lack: an empty name | 30.14b, N4 | `gui.save.targets` |
+| Missing `.pdf` added; folder, read-only file refused | yes | yes | built on Linux | 30.14b | `gui.save.targets` |
+| Questions: first overwrite, changed on disk, unsaved marks | Tk dialogs | system sheets | built on Linux. Differently: drawn in our window on all three; Cancel has the keyboard in every question, in Tk it is the first button; names stand in quotes and are cut to 60 characters; the text of "Unsaved marks" is the confirmation, so Save there does not ask again | 30.14a, 30.14b | `gui.save.question` |
+| Text being typed is kept on save, close, quit and open | yes | yes | built on Linux. Differently: a note that is only shown closes on Save and Export | 30.14a, 30.14b | `gui.save.question` |
+| Scroll and turn pages while a save runs; edits wait with a message | yes | yes | built on Linux | 30.14b | `gui.save.stall` |
+| Change, recolour, delete marks saved earlier | yes | yes | built on Linux: the worker draws the page with the changes | 30.12, 30.14b | `gui.save.edit` |
+| Save into an encrypted file | yes | yes | built on Linux | 30.14b | `gui.save.encrypted` |
+| Import annotations, `Cmd.importXfdf` | yes | yes | built on Linux | 30.14b | `gui.xfdf.roundtrip` |
+| Export annotations, `Cmd.exportXfdf` | yes | yes | built on Linux; name proposed on Linux only; the file has no date | 30.14b, N4 | `gui.xfdf.roundtrip` |
 
-**How far the file cases go (30.14a).** `gui.save.*`, `gui.xfdf.roundtrip`, `gui.chooser.grant`, `gui.open.drop` and
-`gui.side.attach/save` run the program, some with the real worker, against files that the test makes up
-(`Gui/Test/Disk.lean`). They show what the window does with the answers of the host, not that a file is written:
-`Exec/Files.lean` refuses every operation until 30.14b. On a display `gui.window.close` shows the
-program as it is, and `gui.open.drop` that no window takes a file.
+**How far the file cases go (30.14b).** The cases with `/disk` in their name (`Gui/Test/Cases/RealFiles.lean`) run the
+program with its worker and monitor on real files, and compare what the disk holds afterwards: Save, Save As, rights,
+read-only files and folders, a file changed or made meanwhile, workers that are killed. The others play against files
+that the test makes up (`Gui/Test/Disk.lean`): the words and the keys. On a display `gui.save.reopen`,
+`gui.chooser.grant`, `gui.window.close`, `gui.open.drop` and `gui.link.confirm` do it with the real window; `inspect`
+reads the saved files. By hand: a full disk, a symbolic link, encrypted files on a display, the saved file in the Tk viewer.
 
 ### 1.12 Document open settings
 
@@ -291,7 +291,7 @@ Found by comparing the tables above with the text of rows 30.10–30.18 and 30.2
 | gap 10 | The accent colour. lean-gtk reports dark, contrast, motion and text size, not the accent | macOS | a listed difference |
 | gap 11 | Closed by 30.14a: command line help, exit codes, the two `LEANPDF_VIEWER_*` variables | Tk | — |
 | gap 12 | The clipboard in text fields: the find bar, the page field, notes, added texts (found by 30.15a) | both | a requirement: `TextField.copy`, `cut` and `paste` work on a `TextInput`, but a live `editable` keeps its own ([lean-gtk #49](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/49)) |
-| gap 13 | **Another program that goes away ends the viewer** (X11): it asks for the copied text, or drops a file, and closes its display before the answer. lean-gtk closes the client on every X error, `BadWindow` too (`Backend/X11/SelectionWire.lean`, module text). Marks that are not saved are lost | Linux | a requirement (N15, [lean-gtk #47](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/47)); drops are off until 30.14b, the clipboard has no way round |
+| gap 13 | **Another program that goes away ends the viewer** (X11): it asks for the copied text, or drops a file, and closes its display before the answer. lean-gtk closes the client on every X error, `BadWindow` too (`Backend/X11/SelectionWire.lean`, module text). Marks that are not saved are lost | Linux | a requirement (N15, [lean-gtk #47](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/47)); drops are on since 30.14b, so the drop does it too (row 30.41); neither has a way round |
 
 ### 1.15 One need for lean-gtk that N1–N9 do not name
 
@@ -549,8 +549,9 @@ which new case checks the same behaviour. Helper functions with checks of their 
 
 | New case | Checks | Runs | Row |
 |---|---|---|---|
-| `gui.chooser.grant` | the in-window chooser opens exactly the file it showed; the system dialog on macOS and Windows | H; system dialogs D | 30.14a, 30.14b, 30.37 |
+| `gui.chooser.grant` | the in-window chooser opens exactly the file it showed, also from a folder with 20 000 files; the system dialog on macOS and Windows | H, W, D; system dialogs D | 30.14a, 30.14b, 30.37 |
 | `gui.start.cli` | file argument, help, usage error, no display | W, D | 30.14a |
+| `gui.start.cookie` | a server that asks for a cookie: the window opens with it, and not without | D | 30.14b |
 | `gui.window.close` | close and quit ask about unsaved marks | H, D | 30.14a |
 | `gui.window.title` | title follows document and page; icon and class | H, D | 30.13, 30.16, 30.17 |
 | `gui.window.fullscreen` | in, out by Escape, asked for by a document | H, D | 30.13, 30.30 |
