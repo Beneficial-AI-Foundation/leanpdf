@@ -34,8 +34,6 @@ def Drive.contrast (d : Drive) (what : String) : Test Unit := do
   let s ← d.state
   let c := s.colours
   let pairs := (c.pairs s.chrome.dark).map fun p => (Chrome.packed p.front, Chrome.packed p.back)
-  let gaps := if s.chrome.dark then [] else (c.pairs false).filterMap fun p =>
-    if Colours.lightGaps.contains p.name then some (Chrome.packed p.front, Chrome.packed p.back) else none
   let picture ← d.picture
   let k := s.opts.scale.factor
   let mut looked := 0
@@ -55,7 +53,7 @@ def Drive.contrast (d : Drive) (what : String) : Test Unit := do
     let (behind, _) := seen.fold (fun (best : Nat × Nat) q n => if best.2 < n then (q, n) else best) (0, 0)
     looked := looked + 1
     let use : LeanGtk.ContrastUse := if still.kind == .icon then .boundary else .text
-    unless LeanGtk.WCAG.passes (Chrome.unpacked still.colour) (Chrome.unpacked behind) use || gaps.contains (still.colour, behind) do
+    unless LeanGtk.WCAG.passes (Chrome.unpacked still.colour) (Chrome.unpacked behind) use do
       fault s!"{what}: \"{p.text}\", {still.colour} on {behind}, does not stand out"
     unless pairs.contains (still.colour, behind) do
       fault s!"{what}: \"{p.text}\", {still.colour} on {behind}, is no pair of `Colours.pairs`"

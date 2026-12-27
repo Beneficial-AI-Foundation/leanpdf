@@ -5,15 +5,17 @@ import LeanGtk.Style.Contrast
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8; `SRC/DOC/viewer-gtk-differences.md` §1.13. Pure. Everything that
 the viewer draws around the pages has its colour from here, in a light and in a dark set. `Chrome.Part.dark` says which
-one is shown (`State.colours` in `Chrome/Look.lean`). The light set has the colours of the Tk viewer (`::leanpdf::col`).
+one is shown (`State.colours` in `Chrome/Look.lean`). The light set has the colours of the Tk viewer (`::leanpdf::col`),
+but for ten that are darker, because the Tk viewer's do not stand out enough (task 30.50): `dim`, `focus`, `sideThumb`,
+`swatchLine`, `track`, `trackDone`, `knob`, `knobEdge`, `thumb`, and `thumbHeld`, which passed, but would look like the new `thumb`.
 
 **What lies on the pages is the same in both**, because the pages stay as the document says: paper, selection, hits, the
 frame of the selected mark, the box in which a text is typed. These colours are constants where they are drawn.
 
 **Contrast.** `Colours.pairs` has every pair of a text, or of an icon, ring or border that carries a meaning, and what is
 behind it. The guards at the end hold them against WCAG 2.2: 4.5 to 1 for text, 3 to 1 for the others, with lean-gtk's
-calculation. That the list is complete for the texts and icons is checked in the sessions (`gui.look.dark`). The dark set
-passes everywhere. The light set does not (`lightGaps`), and stays as it is: it is the Tk viewer's.
+calculation. That the list is complete for the texts and icons is checked in the sessions (`gui.look.dark`). Both sets pass
+everywhere.
 -/
 
 namespace LeanPdf.Shell.Gui
@@ -106,7 +108,7 @@ structure Colours where
   thumbHeld : Rgba
   deriving Repr
 
-/-- **The light set**, that of the Tk viewer. -/
+/-- **The light set**, that of the Tk viewer with ten darker colours (see above). -/
 def Colours.light : Colours where
   bar := .ofRgb 0xf9 0xf9 0xfa
   line := .ofRgb 0xd7 0xd7 0xdb
@@ -119,8 +121,8 @@ def Colours.light : Colours where
   paper := .ofRgb 0xff 0xff 0xff
   edge := .ofRgb 0x8f 0x8f 0x9d
   text := .ofRgb 0x15 0x14 0x1a
-  dim := .ofRgb 0x5b 0x5b 0x66
-  focus := .ofRgb 0x0a 0x84 0xff
+  dim := .ofRgb 0x5a 0x5a 0x65
+  focus := .ofRgb 0x00 0x72 0xed
   warning := .ofRgb 0xff 0xf1 0xc2
   warningInk := .ofRgb 0x47 0x2d 0x00
   strip := .ofRgb 0x15 0x14 0x1a
@@ -130,15 +132,15 @@ def Colours.light : Colours where
   rowOn := .ofRgb 0xe0 0xe0 0xe6
   locked := .ofRgb 0x8f 0x8f 0x9d
   pageEdge := .ofRgb 0xc8 0xc8 0xd0
-  sideThumb := .ofRgb 0xc8 0xc8 0xd0
+  sideThumb := .ofRgb 0x90 0x90 0x98
   folder := .ofRgb 0x00 0x50 0xb0
   accent := .ofRgb 0x6b 0x45 0xd3
   off := .ofRgb 0x8f 0x8f 0x9d
-  swatchLine := .ofRgb 0xb7 0xb7 0xc1
-  track := .ofRgb 0xc6 0xc5 0xc7
-  trackDone := .ofRgb 0xc1 0xb0 0xec
-  knob := .ofRgb 0xc3 0xb5 0xee
-  knobEdge := .ofRgb 0xb3 0xa3 0xe6
+  swatchLine := .ofRgb 0x94 0x94 0x9e
+  track := .ofRgb 0x95 0x94 0x96
+  trackDone := .ofRgb 0x9c 0x8b 0xc7
+  knob := .ofRgb 0x9a 0x8c 0xc5
+  knobEdge := .ofRgb 0x9b 0x8b 0xce
   note := .ofRgb 0xf7 0xf7 0xee
   noteEdit := .ofRgb 0xff 0xff 0xe8
   shadow := .ofRgb 0xe4 0xe4 0xe9
@@ -147,8 +149,8 @@ def Colours.light : Colours where
   bubbleLine := .ofRgb 0xe0 0xe0 0xe6
   canvas := .ofRgb 0xf0 0xf0 0xf4
   trough := .ofRgb 0xe4 0xe4 0xe9
-  thumb := .ofRgb 0xa6 0xa6 0xb0
-  thumbHeld := .ofRgb 0x7c 0x7c 0x88
+  thumb := .ofRgb 0x82 0x82 0x8c
+  thumbHeld := .ofRgb 0x5a 0x5a 0x66
 
 /-- **The dark set.** -/
 def Colours.dark : Colours where
@@ -239,15 +241,8 @@ def Colours.pairs (c : Colours) (dark : Bool) : List Colours.Pair :=
 def Colours.faint (dark : Bool) : List String :=
   (((Colours.of dark).pairs dark).filter fun p => !LeanGtk.WCAG.passes p.front p.back p.use).map (·.name)
 
-/-- **Where the light set fails.** These are the Tk viewer's colours; another colour would change the picture in light mode. The
-number of the page under the thumbnail of the current page has 4.46 to 1; the ring of the keyboard 2.4 to 2.9 to 1 against the
-button inside it, but 3.4 to 1 against the bar around it; the others 1.6 to 2.3 to 1. -/
-def Colours.lightGaps : List String :=
-  ["dim on press", "focus on hover", "focus on press", "focus on on", "sideThumb on bar", "thumb on trough",
-    "swatchLine on paper", "track on paper", "trackDone on paper", "knob on paper", "knobEdge on paper"]
-
--- **In the dark set everything stands out**, in the light set everything but these.
+-- **In both sets everything stands out.**
 #guard Colours.faint true == []
-#guard Colours.faint false == Colours.lightGaps
+#guard Colours.faint false == []
 
 end LeanPdf.Shell.Gui
