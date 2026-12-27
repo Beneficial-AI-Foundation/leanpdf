@@ -512,6 +512,13 @@ case_gui_window_close() {
   unsaved || return
   keys ctrl+q; settle 0.2; keys Tab Return; ended 0
   saved_marks "$dir/words.pdf" 1; grown "$dir/before.pdf" "$dir/words.pdf"
+  server_off
+  # Quit does not wait for a file that is read and never ends: a pipe that nobody writes to.
+  [ -p "$dir/pipe.pdf" ] || mkfifo "$dir/pipe.pdf"
+  session 1200 900 "$shipped" "$dir/words.pdf" || return
+  until_title "words.pdf - page 1/2 - LeanPDF"
+  keys ctrl+o; settle; xdotool type --delay 30 "pipe.pdf"; keys Return; settle 1; picture reading
+  keys ctrl+q; ended 0
 }
 
 # saved_marks FILE N: our inspector finds N marks in the file.

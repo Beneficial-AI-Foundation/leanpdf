@@ -449,6 +449,25 @@ def focusFinds : IO Unit := do
 
 #eval focusFinds
 
+/-! ## Quitting while a file is read -/
+
+/-- A file is read, and it may never end. -/
+def reads (s : State) (stage : Files.Stage) : State :=
+  { s with files := { s.files with job := some { purpose := .importXfdf, stage }, busy := some "reading /tmp/a.xfdf" } }
+
+-- Quit, by the key, the menu or the window's button, does not wait for it; anything else does. While something is
+-- written it waits too.
+#guard [cmd .quit, .window .closeRequested, press (.character 'q') { control := true }].all fun m =>
+  quits (update m (reads clean.s .reading)).2 && !quits (update m (reads clean.s .writing)).2 &&
+    (after (reads clean.s .writing) [m]).chrome.status == busyText "reading /tmp/a.xfdf"
+#guard (after (reads clean.s .reading) [cmd .close]).chrome.status == busyText "reading /tmp/a.xfdf"
+-- Marks that are not saved are asked about first. What was read meanwhile comes too late, and after Cancel the document is there.
+#guard
+  let s := after (reads marked.s .reading) [cmd .quit]
+  let t := after s [.reply (.file (.read ⟨"/tmp/a.xfdf", .openDialog⟩ (.ok .empty))), answer .cancel]
+  !quits (update (cmd .quit) (reads marked.s .reading)).2 && s.files.question.any (· matches .unsaved .quit) &&
+    t.files.question.isNone && t.files.busy.isNone && t.pages.size == marked.s.pages.size && (marksOf t).length == 1
+
 /-! ## What is proved -/
 
 namespace Promise

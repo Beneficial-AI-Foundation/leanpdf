@@ -149,11 +149,15 @@ theorem g_key (k a s) (h : k.down = true → Files.key k a s = none) : Good s (k
 omit [Panels] in
 /-- What a gesture becomes is `quiet`. -/
 theorem held_quiet {m s l} (h : held m s = some l) : Sends l := by
+  have kept {c : Prop} [Decidable c] {x : List Gui.Msg} (h : (if c then none else some x) = some l) : x = l := by
+    split at h
+    · cases h
+    · exact Option.some.inj h
   unfold held at h
   split at h
   · cases h
   · cases h
-  · cases h; exact .cons rfl .nil
+  · exact kept h ▸ .cons rfl .nil
   · cases h; exact .nil
 omit [Panels] in
 /-- What closes a dialog is `quiet`. -/
