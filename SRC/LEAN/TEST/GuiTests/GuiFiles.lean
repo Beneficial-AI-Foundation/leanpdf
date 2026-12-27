@@ -579,9 +579,18 @@ theorem good_cancelled : e.Good (Files.cancelled f) := by
   · exact good_same (part_rest hf)
   · exact good_fail hf _
 include hf hj in
-theorem good_choose (c : Files.Chooser) (d : Option String) : e.Good (Files.choose s f j c d) := by
+theorem good_chooseHere (c : Files.Chooser) (d : Option String) : e.Good (Files.chooseHere s f j c d) := by
   have h := part_wait hf hj .choosing none (by simp) (by simp)
   exact good_of (part_same h rfl rfl) rfl rfl
+include hf hj in
+theorem good_choose (c : Files.Chooser) (d : Option String) : e.Good (Files.choose s f j c d) := by
+  unfold Files.choose; split
+  next act _ =>
+    have panel : e.Good (Files.choosePanel f j c act) :=
+      good_of (part_wait hf hj (.panel act.serial false) none (by simp) (by simp)) rfl rfl
+    repeat' split
+    all_goals first | exact panel | exact good_chooseHere s hf hj c d
+  · exact good_chooseHere s hf hj c d
 include hf hj in
 theorem good_grant (a : WindowAnswer) (h : ∀ t, a = .overwrite t → e.yes t) : e.Good (Files.grant f j a) :=
   good_of (part_some rfl hj (fun h => by simp at h) (fun t h' => h t (by simpa using h')) hf.own) rfl rfl
@@ -760,7 +769,7 @@ theorem good_dropped (p : List String) (l : List (String × Target)) : e.Good (F
   · exact good_of (part_rest hf) rfl rfl
 
 include hf in
-theorem good_drop (p : List String) : e.Good (Files.drop f p) := by
+theorem good_drop (p : List String) (granted : Bool) : e.Good (Files.drop f p granted) := by
   unfold Files.drop; split
   · exact good_say hf _
   · split
@@ -777,8 +786,40 @@ theorem good_go (d : Bool) (n : Files.Then) (h : e.go) (hd : d = true → e.lose
     · exact good_same (part_rest hf)
     · exact ⟨fun _ => h, part_leave hf, by intro w h; cases h⟩
   | quit => exact ⟨fun _ => h, part_rest hf, by intro w h; cases h⟩
-  | openDocument => exact good_choose s hf ⟨hd, by simp⟩ _ _
+  | openDocument =>
+    exact good_choose (j := { purpose := .openDocument, stage := .choosing, discard := d }) s hf ⟨hd, by simp⟩ _ _
   | dropped p i => exact good_readFile hf (by exact hd) _
+
+theorem good_panelDone (hf : e.Part s.files) (n : Nat) (a : Files.PanelAnswer) : e.Good (Files.panelDone s n a) := by
+  unfold Files.panelDone; dsimp only; split
+  · exact good_same hf
+  next j hj =>
+    split
+    · split
+      · exact good_same hf
+      · split
+        · exact good_probe hf ⟨(hf.job j hj).1, nofun⟩
+        · exact good_readFile hf (hf.job j hj).1 _
+        · exact good_cancelled hf
+        · exact good_chooseHere s hf (hf.job j hj) _ _
+    · exact good_same hf
+
+include hf in
+theorem good_panelOld (n : Nat) : e.Good (Files.panelOld f n) := by
+  unfold Files.panelOld; split
+  next j hj =>
+    split
+    · exact good_same (part_some rfl (hf.job j hj) (fun h => by simp at h) (fun t h => by simp at h) hf.own)
+    · exact good_same hf
+  · exact good_same hf
+
+include hf in
+theorem good_noPanel : e.Good (Files.noPanel f) := by
+  unfold Files.noPanel; split
+  · split
+    · exact good_same (part_rest hf)
+    · exact good_same hf
+  · exact good_same hf
 
 /-- More commands of the chooser change nothing of this. -/
 theorem good_closing {r : Step Files.Part} (h : e.Good r) (g : Files.Part) :
@@ -994,7 +1035,11 @@ theorem good_react {e : Env} (i : Input) (s : State) (hf : e.Part s.files)
       · exact good_same hf
     case save => exact good_save s hf
     case saveAttachment n => exact good_attachment s hf n
-    case dropped p => exact good_drop hf p
+    case dropped p => exact good_drop hf p _
+    case panel n a => exact good_panelDone s hf n a
+    case noPanel => exact good_noPanel hf
+    case panelLate n => exact good_panelOld hf n
+    case openedOutside p => exact good_say hf _
     case tick => exact good_tick hf
     case saveAs => split <;> first | exact good_same hf | exact good_choose s hf (job_new rfl rfl) _ _
     case importXfdf => split <;> first | exact good_same hf | exact good_choose s hf (job_new rfl rfl) _ _

@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Gui.Files.Dialog
+import LeanPdf.Shell.Gui.Files.Panel
 
 /-!
 # Files: open, close, save (tasks 30.10b, 30.14a)
@@ -11,6 +12,7 @@ Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8; the hooks of `Gui/Mod
 | `Files/State.lean` | the part of the state, a job and its stages, the messages |
 | `Files/Chooser.lean` | the chooser: rows, names, what is confirmed |
 | `Files/Save.lean` | the steps of a job: open, save, import, export, attachments, dropped files |
+| `Files/Panel.lean` | the panels of macOS in place of the chooser, and files opened from outside |
 | `Files/Dialog.lean` | how the questions and the chooser look |
 
 **This area owns the document.** Every change of `Part.doc` sends `Notice.opened` or `Notice.closed`.
@@ -168,7 +170,7 @@ def step (m : Msg) (s : State) : Step Part :=
   | .close => goOn s .close
   | .quit => goOn s .quit
   | .goOn next => goOn s next
-  | .dropped paths => drop f paths
+  | .dropped paths => drop f paths s.opts.systemFiles
   | .save => save s
   | .saveAs => if f.doc.isNone then .same f else choose s f { purpose := .saveAs, stage := .choosing }
   | .importXfdf => if f.doc.isNone then .same f else choose s f { purpose := .importXfdf, stage := .choosing }
@@ -180,6 +182,10 @@ def step (m : Msg) (s : State) : Step Part :=
     | _, _ => .same f
   | .done r => fileDone s r
   | .chooserDone r => chooserDone s r
+  | .panel n a => panelDone s n a
+  | .noPanel => noPanel f
+  | .panelLate n => panelOld f n
+  | .openedOutside path => openedOutside f path
   | .tick => tick f
 
 /-- A message of the area. -/

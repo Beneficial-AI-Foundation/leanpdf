@@ -80,6 +80,8 @@ inductive Msg where
   | dragged (onCanvas : LeanGtk.Point)
   /-- `clickGap` has gone by since press `serial` (`State.clicks`). -/
   | pauseOver (serial : Nat)
+  /-- This action of the user can open no panel any more: `actionTime` has gone by, or it has opened one. -/
+  | actionOver (serial : Nat)
   /-- An event of the window. -/
   | window (event : LeanGtk.WindowEvent)
   /-- The window is drawn with this many device pixels per logical pixel from now on. -/
@@ -131,13 +133,14 @@ def Msg.whileBusy : Msg → WhileBusy
   | .overlay (.hover _) | .overlay .look | .overlay .rested | .overlay (.linkDone ..) | .overlay .follow | .overlay .search
   | .overlay (.searchOver _) | .overlay .linkTick => .handle
   | .overlay _ | .edit _ => .refuse
-  | .files (.done _) | .files (.chooserDone _) | .files .tick => .handle
+  | .files (.done _) | .files (.chooserDone _) | .files .tick | .files (.panel ..) | .files .noPanel
+  | .files (.panelLate _) => .handle
   | .files _ => .refuse
   | .pointer p _ => match p.action with
     | .down _ => .refuse
     | _ => .ignore
   | .pressed _ | .dragged _ => .ignore
-  | .pauseOver _ => .handle
+  | .pauseOver _ | .actionOver _ => .handle
   | .command c _ => if looks c then .handle else .refuse
   | .escape => .refuse
 
