@@ -127,7 +127,7 @@ inductive Msg where
   | tip (visit : Nat)
   /-- The list of files was scrolled by this many rows. -/
   | filesScroll (rows : Int)
-  /-- Close the list of files. -/
+  /-- Close the list of files, or whatever panel is open. -/
   | dismissPanel
   /-- Give the keyboard to a field of the bars. The find bar's owner sends it when it opens the bar. -/
   | typeIn (field : Typing)
@@ -192,6 +192,8 @@ structure Part where
   files : Option (List Effect.FileEntry) := none
   /-- The About window is open. -/
   about : Bool := false
+  /-- The warning about x64 emulation is open: from the start until the user closes it. -/
+  warning : Bool := false
   /-- The window is in full screen. -/
   fullScreen : Bool := false
   /-- The document asked for that: the side bar becomes what it wants when full screen ends. -/

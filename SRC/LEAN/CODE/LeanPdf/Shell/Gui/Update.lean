@@ -279,6 +279,7 @@ def State.initial (opts : Options) (first : Files.Opening) : State :=
     opts, size, window
     canvas := { view := window, mode := opts.mode.1, spread := opts.mode.2 }
     files := { serial := firstDocument, opening := some first }
+    chrome := { warning := opts.emulated }
     work := { next := factsSerial + 1
               pending := [{ serial := factsSerial, want := .facts firstDocument, prio := 0 }] } }
   { s with canvas := { s.canvas with view := s.room } }

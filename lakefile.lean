@@ -734,7 +734,10 @@ meta if get_config? gtk == some "true" then do
     let res ← viewerGtkResources.fetch
     let args := #["-Wl,--whole-archive", "-lleanmanifest", "-Wl,--no-whole-archive"] ++ windowsGtkLinkArgs
     let bin := pkg.buildDir / "bin"
-    let app ← buildLeanExe (bin / "viewer-gtk-win.exe") #[← root.oNoExport.fetch, lib, res] #[] #[] args
+    -- No console window opens with the viewer. The entry point stays that of a console program, whose `main` Lean writes.
+    -- The test program keeps its console.
+    let app ← buildLeanExe (bin / "viewer-gtk-win.exe") #[← root.oNoExport.fetch, lib, res] #[] #[]
+      (args ++ #["-Wl,--subsystem,windows", "-Wl,-e,mainCRTStartup"])
     let test ← buildLeanExe (bin / "viewer-gtk-win-smoke.exe") #[← smoke.oNoExport.fetch, lib, res] #[] #[] args
     return (app.add test).add (← worker.fetch)
 

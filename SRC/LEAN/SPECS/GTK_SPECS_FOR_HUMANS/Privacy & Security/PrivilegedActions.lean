@@ -1,10 +1,10 @@
-import LeanPdf.Shell.Gui.HostMac
+import GTK_SPECS_FOR_HUMANS.«Privacy & Security».Systems
 
 /-!
 # Privacy & Security: what the lean-gtk viewer does only after a gesture of the user
 
 Primary spec (task 30.19; Decision D30 (4) in progress.md, `SRC/DOC/gtk-shell-design.md` §9.3; the VeriApps
-Guide's Appendix C.3.1). It composes lean-gtk's `window_runtime_authority` (X11), `host_authority` (macOS),
+Guide's Appendix C.3.1). It composes lean-gtk's `window_runtime_authority` (X11), `host_authority` (macOS, Windows),
 `activation_gate` and `activation_trace` for this viewer. It exists only with the build option `gtk`.
 -/
 
@@ -33,48 +33,44 @@ def ActsAfterGesture (p : LeanGtk.Program State Msg Fx Reply) {lim : LeanGtk.Lim
           ∃ time, LeanGtk.Activation.Issued lim history token time ∧
             window.activation.now ≤ time + lim.activationWindow
 
-/-- Whether the viewer uses the system's panels for files (`systemFiles`) is off in the setup of the viewer for Linux and
-on in that for macOS, and nothing changes it while the viewer runs. -/
-def PanelsOnlyOnMac : Prop :=
-  ({} : Setup).systemFiles = false ∧ macSetup.systemFiles = true ∧
-    (∀ opts first, (begin opts first).1.opts.systemFiles = opts.systemFiles) ∧
-    ∀ s m, (update m s).1.opts.systemFiles = s.opts.systemFiles
-
 /--PRIMARY SPEC
-This is about the additional viewer built on the lean-gtk window toolkit, on Linux (X11) and macOS. lean-gtk
+This is about the additional viewer built on the lean-gtk window toolkit, on Linux (X11), macOS and Windows. lean-gtk
 protects some actions: writing to the clipboard, and also notifications, the system's dialogs, dragging out of the
-window and its own way to open an address. On Linux the viewer uses only the first. On macOS it uses the first and,
-of the system's dialogs, the panels to open and to save a file.
+window and its own way to open an address. On Linux the viewer uses only the first. On macOS and Windows it uses the first
+and, of the system's dialogs, the panels to open and to save a file.
 (1) On Linux, in every step of the toolkit's runtime: a protected action that is accepted is the viewer's own
 command, and it carries the token of a gesture, a key press or a click, which the ledger of that window has noted a
 short time ago. If that ledger is the result of the window's history of events, then this token was
 given out for a real event of the history.
-(2) The same on macOS, for the viewer as it runs there, up to "the ledger has noted". So a panel is asked for only a
-short time after a gesture: at most 5 seconds, with the limits that the viewer runs with.
-(3) A web address goes to the browser only when the user says yes to the question about exactly this address while it
-is open, and only an address that the viewer accepts. This way has NO check of the time or of a token by lean-gtk; that
-the monitor allows each yes only once is another theorem (`web_address_confirmed`).
-(4) The viewer never asks for one of the other protected actions: on Linux for nothing but the clipboard, on macOS
-besides only for a panel to open or to save one file, never for one that chooses a folder.
+(2) The same on macOS and Windows, for the viewer as it runs there, up to "the ledger has noted". So a panel is asked for
+only a short time after a gesture: at most 5 seconds, with the limits that the viewer runs with.
+(3) On all three, a web address goes to the browser only when the user says yes to the question about exactly this address
+while it is open, and only an address that the viewer accepts. This way has NO check of the time or of a token by lean-gtk;
+that the monitor allows each yes only once is another theorem (`web_address_confirmed`).
+(4) The viewer never asks for one of the other protected actions: on Linux for nothing but the clipboard, on macOS and
+Windows besides only for a panel to open or to save one file, never for one that chooses a folder.
 Trusted, or not proved: that the ledger is the result of the window's history (lean-gtk proves it for single steps
 but not for a whole run, so it is a condition in (1) and left out in (2)); that lean-gtk sends the message of
-a button only when it is clicked, or on macOS pressed by an assistive program such as VoiceOver, and tells of a choice
-in the system's menu bar as a gesture only when a key or the mouse made it; that the viewer for each system starts
-with the setup for it; the system's window code. A click on a menu item that opens later still
-uses the token of the first press, within the same short time. A panel that is open may stay open for any time.
+a button only when the user clicks it, or presses Return or Space while the keyboard is on it, or on macOS and Windows when an
+assistive program such as VoiceOver or Narrator presses it, and tells of a choice in the menu bar of macOS as a gesture only
+when a key or the mouse made it; that the viewer for each system starts with the setup for it; the system's window code, and
+that the keys and clicks that it reports are the user's: another program can play them where the system lets it. A click on a
+menu item that opens later still uses the token of the first press, within the same short time. A panel that
+is open may stay open for any time.
 (primary-spec)
 -/
 def privileged_after_gesture : Prop :=
   (∀ (opts : Options) (first : Files.First) (lim : LeanGtk.Limits) (mode : Runtime.Mode Msg)
     (m : Windows.Machine State Msg Fx Reply lim),
-    let p := program opts first
+    let p := System.linux.program opts first
     ActsAfterGesture p m m (LeanGtk.Windows.resume p m mode) ∧
     ∀ input result, LeanGtk.Windows.step p m input mode = .ok result →
       ∃ admitted, LeanGtk.Windows.Admitted m admitted ∧ ActsAfterGesture p m admitted result) ∧
   (LeanGtk.Limits.default.activationWindow = 5 * 1000000000 ∧
+    ∀ system : System, system ≠ .linux →
     ∀ (opts : Options) (first : Files.First) (lim : LeanGtk.Limits) (mode : Runtime.Mode Msg)
     (s : LeanGtk.Runtime.State State Msg lim) input commands,
-    let p := Host.macTexts (program opts first)
+    let p := system.program opts first
     ∀ r ∈ (LeanGtk.Runtime.stepWith mode p s input commands).2.records,
     ∀ token action, r.request = .privileged token action →
       r.command = .guarded token action ∧
@@ -83,7 +79,7 @@ def privileged_after_gesture : Prop :=
   (∀ s m address, LeanGtk.Cmd.app (.link (.openUri address)) ∈ (update m s).2 →
     m = .overlay (.linkAnswer true) ∧ s.overlay.asked = some address ∧
       LeanPdf.Shell.App.Links.openable address = true) ∧
-  PanelsOnlyOnMac ∧ ∀ s m token action, LeanGtk.Cmd.guarded token action ∈ (update m s).2 →
+  SystemNamesFiles ∧ ∀ s m token action, LeanGtk.Cmd.guarded token action ∈ (update m s).2 →
     (∃ text, action = .clipboardWrite text) ∨
       s.opts.systemFiles = true ∧ ∃ panel, action = .openDialog panel ∧ panel.mode ≠ .directory
 

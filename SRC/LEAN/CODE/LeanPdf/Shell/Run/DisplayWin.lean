@@ -23,7 +23,7 @@ behind the bridge `c/win/lgtk_win_lean.c`. Lake compiles them with the clang of 
   with a choice (`State.ended`), and that files were dropped (`State.dropped`); and once. What is trusted: that Windows and the
   shim report as chosen or dropped only what the user confirmed or dropped. The program has no say in either: it asks with a
   number, and the names come from the shim.
-* **Rights, names and the browser** are in `Run/FilesWin.lean`.
+* **Rights, names, the browser and messages without a console** are in `Run/FilesWin.lean`.
 * **The clock** is the shim's (`winNow`), because the shim compares the deadlines of clipboard writes with it.
 * **The worker** stands beside the program, as `Backend.default` has it.
 -/
@@ -51,6 +51,7 @@ abbrev Ax.Rows := Array (ByteArray × String × String)
   (title pattern extension : @& String) (deadline : UInt64) : IO Unit
 @[extern "lgtk_win_lean_chosen"] private opaque chosenPath : IO (Option ByteArray)
 @[extern "lgtk_win_lean_appearance"] private opaque appearance : IO ByteArray
+@[extern "lgtk_win_lean_pointer"] private opaque setPointer (shape : UInt32) : IO Unit
 @[extern "lgtk_win_lean_ime"] private opaque ime (serial x0 y0 x1 y1 : UInt32) : IO Unit
 @[extern "lgtk_win_lean_publish"] private opaque publish (revision : UInt64) (rows : @& Ax.Rows) : IO Unit
 @[extern "lgtk_win_lean_request"] private opaque request : IO (Option ByteArray)
@@ -66,6 +67,9 @@ def maxSide : Nat := 16384
 
 /-- The most bytes of a clipboard text: 64 MiB of UTF-16 (`LGTK_WIN_TEXT_BYTES`). -/
 def maxText : Nat := 67108864
+
+/-- How many shapes of the pointer the shim has: lean-gtk's `Win.Pointer.count`, which `GuiTests/GuiWin.lean` compares. -/
+def shapes : Nat := 11
 
 /-- The error of a refused argument. -/
 def refused (what : String) : IO.Error := .userError s!"window: {what}"
@@ -246,6 +250,9 @@ def State.window (s : State) : (c : WindowCall) → IO c.Result
   | .winDialog serial mode title pattern extension deadline => s.ask serial mode title pattern extension deadline
   | .winChosen => s.choice
   | .winAppearance => appearance
+  | .winPointer shape => do
+    unless shape.toNat < shapes do throw (refused s!"no shape of the pointer has the number {shape}")
+    setPointer shape
   | .winIme serial x0 y0 x1 y1 => ime serial x0 y0 x1 y1
   | .winPublish revision rows => do
     unless rows.all fun r => plain r.2.1 && plain r.2.2 do
@@ -257,10 +264,11 @@ def State.window (s : State) : (c : WindowCall) → IO c.Result
   | .macService .. | .macAccessibility .. | .macTransfer .. | .macFiles .. | .macDragAnswer _
   | .macFullScreen _ | .macPointer _ | .macRoom | .macIme .. => throw (unavailable "a window of macOS")
 
-/-- **The Windows backend**: `base` with the window's calls, and the files and the browser of Windows. -/
+/-- **The Windows backend**: `base` with the window's calls, the files and the browser of Windows, and messages that need no
+console. -/
 def backend (base : Backend := .default) : IO Backend := do
   let s ← State.new
-  return { FilesWin.backend base with window := s.window }
+  FilesWin.speaking { FilesWin.backend base with window := s.window }
 
 /-- The bytes of a font linked into the program, as `Display.font`: by its place in lean-gtk's list
 (`FontAsset`), empty beyond its end. -/

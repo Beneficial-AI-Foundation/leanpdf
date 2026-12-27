@@ -1,12 +1,12 @@
 import LeanPdf.Shell.Effect.AllOps
-import LeanPdf.Shell.Gui.HostMac
+import GTK_SPECS_FOR_HUMANS.«Privacy & Security».Systems
 
 /-!
 # Privacy & Security: what the lean-gtk viewer does outside itself
 
 Primary spec (task 30.19; Decision D30 (4) in progress.md, `SRC/DOC/gtk-shell-design.md` §9.2; the VeriApps
 Guide's Appendix C.3.1). It speaks about `Gui.main`, the program that the executables run, and composes
-`LeanGtk.Spec.window_runtime_footprint` (X11) and `LeanGtk.Spec.host_footprint` (macOS). It exists only with
+`LeanGtk.Spec.window_runtime_footprint` (X11) and `LeanGtk.Spec.host_footprint` (macOS, Windows). It exists only with
 the build option `gtk`.
 -/
 
@@ -40,6 +40,12 @@ def OwnOp : OpPred := fun _ o => match o with
   | @Op.newPromise _ _ | .resolve .. => True
   | _ => False
 
+/-- The question whether the program is x64 code that an emulator runs on another processor. It is allowed only if
+`asks`. -/
+def EmulatorOp (asks : Prop) : OpPred := fun _ o => match o with
+  | .x64Emulated => asks
+  | _ => False
+
 /-- The application effects in the output of one turn of lean-gtk's X11 runtime are commands of the program: they
 waited in `before`, or the program's reaction to the messages of this turn gave them. -/
 def EffectsOfProgram (p : LeanGtk.Program State Msg Fx Reply) {lim : LeanGtk.Limits} (mode : Runtime.Mode Msg)
@@ -48,34 +54,36 @@ def EffectsOfProgram (p : LeanGtk.Program State Msg Fx Reply) {lim : LeanGtk.Lim
     LeanGtk.Cmd.app x.2.2 ∈ (LeanGtk.Windows.folded mode p before.state.model out.processed).commands
 
 /--PRIMARY SPEC
-This is about the additional viewer built on the lean-gtk window toolkit, on Linux (X11) and macOS; its Windows
-version is not covered yet. First part: whatever the user, the document and the system do, everything
-that the running viewer asks of the outside is on two fixed lists, one for the window toolkit and one for the
-viewer's own code, and each request that is carried out was allowed by the capability monitor at that moment.
-This holds for the whole program, from its start to its end, with every background task it starts. The toolkit's
-list has nothing about other programs or web addresses, and it reads and writes no document. On macOS it has the
-system's Open and Save panels, and the names of files that are dropped on the window or opened with the viewer in the
-Finder. By the answer of a panel, or by a drop, the system tells the monitor which file the user has chosen
-(`chooser_grant_is_selection`). The viewer's list has no
-writing of a file except in one step through a permission, no creation of folders, no output file named on the
-command line, no reading from the terminal, and nothing of the Tcl/Tk viewer; it has no network operation, because
-there is none. Second part: in each step of the toolkit's X11 runtime the requests that it passes on for the
-viewer are commands that the viewer's own code gave; on macOS they are exactly those in the step's own record
-of accepted commands.
-Trusted: that the interpreter carries out what an operation says and nothing else, and the system's window
-code. Not proved, because lean-gtk keeps that code private: that its X11 loop hands the viewer's handler
-exactly the requests of the step. The first part does not depend on this. The separate document worker is
-another program with its own theorems.
+This is about the additional viewer built on the lean-gtk window toolkit, on Linux (X11), macOS and Windows.
+First part, the same on the three systems: whatever the user, the document and the system do, everything that the running
+viewer asks of the outside is on two fixed lists, one for the window toolkit and one for the viewer's own code, and
+each request that is carried out was allowed by the capability monitor at that moment. This holds for the whole
+program, from its start to its end, with every background task it starts.
+The toolkit's list has nothing about other programs or web addresses, and it reads and writes no document. On macOS and
+Windows it has the system's panels to open and to save a file, and the names of files that are dropped on the window; on macOS
+also of files that are opened with the viewer in the Finder. By the answer of a panel, or by a drop, the system tells the
+monitor which file the user has chosen (`chooser_grant_is_selection`).
+The viewer's list has no writing of a file except in one step through a permission, no creation of folders, no output
+file named on the command line, no reading from the terminal, and nothing of the Tcl/Tk viewer; it has no network
+operation, because there is none. On Windows alone the viewer has one more question: whether an emulator runs it.
+Second part: in each step of the toolkit's runtime the requests that it passes on for the viewer are commands that the
+viewer's own code gave; on macOS and Windows they are exactly those in the step's own record of accepted commands.
+Trusted: that the interpreter carries out what an operation says and nothing else (on Windows it shows a text for the
+terminal in a message box if there is no terminal), the system's window code, and that the viewer for each system starts
+with the setup for it. Not proved: that the toolkit's loop around these steps, which on Linux is private code of lean-gtk,
+hands the viewer's handler exactly the requests of the step. The first part does not depend on this. The separate document
+worker is another program with its own theorems.
 (primary-spec)
 -/
 def viewer_effects_monitored : Prop :=
-  (∀ fonts args setup (host : WindowHost), host = x11Host ∨ host = macHost →
-    ∀ (mc : MonitorConfig) (c : LeanPdf.Shell.Effect.Config), App.Reach mc (main fonts args setup host) c →
-      (∀ e ∈ c.trace, e.OpSat fun β o => ToolkitOp β o ∨ OwnOp β o) ∧
-      ∀ {β : Type} (pre post : List LeanPdf.Shell.Effect.Event) (o : Op β), c.trace = pre ++ .issue o :: post →
-        Policy.check (pre.foldl Monitor.after (Monitor.init mc)) o = .allow) ∧
+  ((∀ (system : System) fonts args setup (mc : MonitorConfig) (c : LeanPdf.Shell.Effect.Config),
+      App.Reach mc (main fonts args setup system.host) c →
+        (∀ e ∈ c.trace, e.OpSat fun β o => ToolkitOp β o ∨ OwnOp β o ∨ EmulatorOp (setup.asksEmulation = true) β o) ∧
+        ∀ {β : Type} (pre post : List LeanPdf.Shell.Effect.Event) (o : Op β), c.trace = pre ++ .issue o :: post →
+          Policy.check (pre.foldl Monitor.after (Monitor.init mc)) o = .allow) ∧
+    ∀ system : System, system.setup.asksEmulation = true ↔ system = .windows) ∧
   (∀ (opts : Options) (first : Files.First) (lim : LeanGtk.Limits) (mode : Runtime.Mode Msg),
-    let p := program opts first
+    let p := System.linux.program opts first
     (∀ (cfg : LeanGtk.Runtime.Config Msg lim) serialize next out,
       LeanGtk.Windows.start (ρ := Reply) p cfg mode serialize = .ok (next, out) →
         ∃ before : Windows.Machine State Msg Fx Reply lim, before.state.model = p.init.1 ∧
@@ -83,9 +91,10 @@ def viewer_effects_monitored : Prop :=
     ∀ m : Windows.Machine State Msg Fx Reply lim,
       EffectsOfProgram p mode m (LeanGtk.Windows.resume p m mode).2 ∧
       ∀ input next out, LeanGtk.Windows.step p m input mode = .ok (next, out) → EffectsOfProgram p mode m out) ∧
-  (∀ (opts : Options) (first : Files.First) (lim : LeanGtk.Limits) (mode : Runtime.Mode Msg)
-    (s : LeanGtk.Runtime.State State Msg lim) input commands,
-    let out := (LeanGtk.Runtime.stepWith mode (Host.macTexts (program opts first)) s input commands).2
-    out.effects = (out.records.filterMap fun r => LeanGtk.Commands.effect? r.request).toArray)
+  ∀ system : System, system ≠ .linux →
+    ∀ (opts : Options) (first : Files.First) (lim : LeanGtk.Limits) (mode : Runtime.Mode Msg)
+      (s : LeanGtk.Runtime.State State Msg lim) input commands,
+      let out := (LeanGtk.Runtime.stepWith mode (system.program opts first) s input commands).2
+      out.effects = (out.records.filterMap fun r => LeanGtk.Commands.effect? r.request).toArray
 
 end LeanPdfSpec

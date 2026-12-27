@@ -189,6 +189,7 @@ def gtkModules : List Name := [
   `LeanPdfGtkSpec, `GTK_SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants,
   `GTK_SPECS_FOR_HUMANS.«Privacy & Security».FilesPanel,
   `GTK_SPECS_FOR_HUMANS.«Privacy & Security».PrivilegedActions,
+  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».Systems,
   `GTK_SPECS_FOR_HUMANS.«Privacy & Security».ViewerEffects, `LeanPdfGtkProof, `LeanPdfGtkProof.Effects,
   `LeanPdfGtkProof.ForHumans.PrivacySecurity.ChooserGrants,
   `LeanPdfGtkProof.ForHumans.PrivacySecurity.FilesPanel,

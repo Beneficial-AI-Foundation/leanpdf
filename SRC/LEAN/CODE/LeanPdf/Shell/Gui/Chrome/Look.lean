@@ -64,6 +64,27 @@ def size : Nat := 13
 /-- The width of a text in the small font, logical pixels, rounded up. -/
 def width (s : String) : Int := ((s.foldl (fun n c => n + Widths.advance c) 0) * size + 999) / 1000
 
+/-- One step of `wrap`: a word goes into the last line if it fits there, else into a new one; a word that is wider
+than a line is cut into pieces. The last line is the first of the list. -/
+def addWord (room : Int) (lines : List String) (w : String) : List String :=
+  let l := lines.headD ""
+  let ls := lines.tail
+  let joined := if l.isEmpty then w else l ++ " " ++ w
+  if width joined ≤ room then joined :: ls
+  else
+    let start := if l.isEmpty then ls else l :: ls
+    let (piece, done) := w.toList.foldl (init := ("", start)) fun (piece, done) c =>
+      if width (piece.push c) ≤ room || piece.isEmpty then (piece.push c, done) else (String.singleton c, piece :: done)
+    piece :: done
+
+/-- A text in lines of at most `room` pixels. -/
+def wrap (room : Int) (text : String) : List String :=
+  (text.splitOn "\n").flatMap fun line => ((line.splitOn " ").foldl (addWord room) [""]).reverse
+
+#guard wrap 100 "one two three four five six\n\nseven" == ["one two three", "four five six", "", "seven"] ||
+  (wrap 100 "one two three four five six\n\nseven").all (width · ≤ 100)
+#guard String.join (wrap 60 ("".pushn 'a' 100)) == "".pushn 'a' 100
+
 /-- The text, cut with `…` to `room` pixels. -/
 def fit (room : Int) (s : String) : String :=
   -- No character is narrower than 3 pixels, but for marks: a long text need not be read to its end.

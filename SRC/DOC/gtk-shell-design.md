@@ -203,7 +203,12 @@ As built (30.17a, 30.17b; `Gui/HostWin.lean`, `Run/DisplayWin.lean`, `Run/FilesW
   `Target.sure` is then false, and Save As, an export and an attachment do not replace a file that is there. Save
   itself is not concerned: it writes the opened document.
 * `Backend.replace` and `Backend.home` are new; the other systems keep what they had.
-* `pointer` (the shape of the pointer) is a field of `Ops` that this table lacked. `WindowCall` has no case for it.
+* `pointer` (the shape of the pointer) is a field of `Ops` that this table lacked: `winPointer` (30.17c). `DisplayWin`
+  refuses a number that is no shape, and a shape that cannot be shown does not end the run.
+* **No console** (30.17c). The program is linked for the subsystem "windows". `FilesWin.speaking` shows its texts: on the
+  console of the program that started it, or in a message box. Lean's runtime starts the worker without the flag
+  `CREATE_NO_WINDOW`, so Windows would open a console window for it; `file_win.c` adds the flag.
+* The question about x64 emulation (`x64Emulated`) is asked only if `Setup.asksEmulation`, which is `winSetup` alone.
 * `appearance` is not asked, as on macOS.
 
 ### 4.4 `Jobs.Ops`, the same everywhere
@@ -618,6 +623,10 @@ named here.
 | `chooser_grant_is_selection` | `chooser_grant`, `chooser_path` | elaborated, proved for the stub |
 | `panel_scene_eq_log` | none | elaborated, proved for the stub; stops at the returned log |
 
+**One pattern for three systems (30.17c).** `GTK_SPECS_FOR_HUMANS/Privacy & Security/Systems.lean` has `System`: Linux, macOS and
+Windows, each with its setup, its host and the program as its window gets it. The statements quantify over it. Where Linux has
+a runtime of its own (`Windows.step`) there is a part for Linux and one for the other two (`Runtime.stepWith`).
+
 ### 9.1 `display_ops_local`
 
 As D30 says. In addition, an operation on a connection uses one that `displayConnect n` returned earlier.
@@ -657,8 +666,10 @@ token the window's ledger recorded within the activation window. To get from "re
 or pointer event", `activation_trace` needs the ledger to be `Activation.replay` of the window's history.
 lean-gtk states this for neither runtime over a whole run (`docs/property-map.md:68`); it has the step for
 one input of the single-window runtime (`host_activation`). So the X11 text carries it as a hypothesis, and the
-macOS and Windows text stops at "recorded". On X11 the write is only bytes on the display connection, so
-it is not visible as an `Op`. For Windows, `win_clipboard_asked` reaches the shim call.
+macOS and Windows text stops at "recorded" (30.17c looked again: lean-gtk has no such theorem for its Win32 loop
+either). On X11 the write is only bytes on the display connection, so
+it is not visible as an `Op`. For Windows, `win_clipboard_asked` and `win_dialog_asked` reach the shim call, but only for one step
+of the loop.
 
 **Links: cannot be stated as D30 says.** `Cmd.openURI` is the command with the gesture check, and all
 three hosts decline it. Our route, `Cmd.app`, has no check (`commands_closed`). What holds:

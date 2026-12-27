@@ -22,13 +22,11 @@ private theorem of_turn {p : LeanGtk.Program State Msg Fx Reply} {lim : LeanGtk.
 
 /-- `LeanPdfSpec.viewer_effects_monitored` holds. -/
 theorem viewer_effects_monitored : LeanPdfSpec.viewer_effects_monitored := by
-  refine ⟨fun fonts args setup host hh mc c hr => ⟨?_, fun pre post o he => reach_issue_checked hr he⟩,
-    fun opts first lim mode => ?_, fun opts first lim mode s input commands => ?_⟩
-  · have plain : LeanPdf.Shell.Gui.Proof.Plain host := by
-      rcases hh with rfl | rfl
-      · exact LeanPdf.Shell.Gui.Proof.x11_plain
-      · exact LeanPdf.Shell.Gui.Proof.mac_plain
-    exact LeanPdf.Shell.Gui.Proof.main_trace fonts args setup plain hr
+  refine ⟨⟨fun system fonts args setup mc c hr =>
+      ⟨LeanPdf.Shell.Gui.Proof.main_trace fonts args setup (LeanPdf.Shell.Gui.Proof.system_plain system) hr,
+        fun pre post o he => reach_issue_checked hr he⟩, fun system => ?_⟩,
+    fun opts first lim mode => ?_, fun system _ opts first lim mode s input commands => ?_⟩
+  · cases system <;> simp [LeanPdfSpec.System.setup, macSetup, winSetup]
   · obtain ⟨h1, h2⟩ := LeanGtk.Proofs.window_runtime_footprint _ _ _ _ lim mode (program opts first)
     refine ⟨fun cfg serialize next out h => ?_, fun m => ⟨of_turn (h2 m).1, fun i n o h => of_turn ((h2 m).2 i n o h)⟩⟩
     obtain ⟨t, w, hm, hw, ht⟩ := h1 cfg serialize next out h
@@ -37,6 +35,6 @@ theorem viewer_effects_monitored : LeanPdfSpec.viewer_effects_monitored := by
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
     exact hy
   · exact congrArg (fun o => o.effects)
-      ((LeanGtk.Proofs.host_footprint _ _ _ _ lim mode (Host.macTexts (program opts first))).2 s input commands).1
+      ((LeanGtk.Proofs.host_footprint _ _ _ _ lim mode (system.program opts first)).2 s input commands).1
 
 end LeanPdf.Proofs

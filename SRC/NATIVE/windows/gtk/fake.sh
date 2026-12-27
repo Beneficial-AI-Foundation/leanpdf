@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# The lean-gtk viewer for Windows without Win32 (tasks 30.17a, 30.17b): the same Lean program, the same bridge in C,
+# The lean-gtk viewer for Windows without Win32 (tasks 30.17a to 30.17c): the same Lean program, the same bridge in C,
 # and fake_win.c in the place of lean-gtk's Win32 shim and of our file_win.c. Runs on Linux, without a display; it says
-# nothing about Windows: Lean's own IO, for example, reads `\` in a path there only. From anywhere; needs a build with the option gtk (`lake -R -Kgtk=true build`):
+# nothing about Windows: Lean's own IO, for example, reads `\` in a path there only. From anywhere; needs a build with the
+# option gtk (`lake -R -Kgtk=true build`):
 #
 #   SRC/NATIVE/windows/gtk/fake.sh [FILE.pdf]
 #
 # It links viewer-gtk-win (the program that ships) and viewer-gtk-win-smoke (GuiTests/WinSmoke.lean) under
 # .lake/build/gtk-win-fake/, and runs them in a folder there that has a folder `C:` with copies of the file, so that
 # C:/docs/a.pdf is a file: the smoke, with dialogs that save the file under a new name and open another one; then the
-# program itself: with the file, a screen reader and a file dropped later; and without a file. The fake asks each to
-# close after three seconds. Exit status 0 if all end with 0, the saved file is the old one with an update, and the
-# dropped file is shown.
+# program itself: with the file, a screen reader and a file dropped later; without a file; without an output, where its
+# messages come in a box; and with the warning about x64 emulation. The fake asks each window to close after three
+# seconds. Exit status 0 if all end as they should, the saved file is the old one with an update, and the dropped file is
+# shown.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -67,4 +69,31 @@ grep -q 'title "ü b.pdf - page 1/' drop.log || { echo "fake.sh: the dropped fil
 grep -q 'closed after .* 0 faults' drop.log || { echo "fake.sh: that run did not end well" >&2; status=1; }
 try "viewer-gtk-win without a file, asked to close after 3 s" \
   env FAKE_CLOSE_MS=3000 FAKE_PICTURE="$out/none.ppm" "$out/viewer-gtk-win"
+# What the program says when it has no output, and how it ends then.
+says() {
+  local want="$1" text="$2" code=0
+  shift 2
+  echo "== without an output: ${*##*/}"
+  env FAKE_SILENT=1 "$@" >says.log 2>&1 || code=$?
+  cat says.log
+  { [ "$code" = "$want" ] && grep -qF "fake window: a box$text" says.log; } ||
+    { echo "fake.sh: it ended with $code, not $want, or did not say \"$text\"" >&2; status=1; }
+}
+says 0 ": usage: viewer-gtk [FILE.pdf]" "$out/viewer-gtk-win" --help
+says 2 " with a warning: usage: viewer-gtk [FILE.pdf]" "$out/viewer-gtk-win" C:/docs/a.pdf C:/docs/a.pdf
+mkdir -p "$out/alone"
+cp "$out/viewer-gtk-win" "$out/alone/"
+says 1 " with a warning: viewer-gtk: no document worker at" "$out/alone/viewer-gtk-win" C:/docs/a.pdf
+# A worker that ends: no box, which would stand in the way of the work.
+echo "== without an output, and the worker is ended"
+mkdir -p "$out/ended"
+cp "$out/viewer-gtk-win" "$out/ended/"
+printf '#!/bin/sh\nexit 7\n' >"$out/ended/worker"
+chmod +x "$out/ended/worker"
+env FAKE_SILENT=1 FAKE_CLOSE_MS=3000 "$out/ended/viewer-gtk-win" C:/docs/a.pdf >ended.log 2>&1 || status=1
+cat ended.log
+{ grep -q 'no box.*the document worker stopped' ended.log && ! grep -q ': a box' ended.log; } ||
+  { echo "fake.sh: a stopped worker is not told as it should be" >&2; status=1; }
+try "viewer-gtk-win as x64 code on an ARM64 machine, asked to close after 3 s" \
+  env FAKE_ARM64=1 FAKE_CLOSE_MS=3000 FAKE_PICTURE="$out/arm64.ppm" "$out/viewer-gtk-win" C:/docs/a.pdf
 exit "$status"

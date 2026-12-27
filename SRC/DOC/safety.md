@@ -577,7 +577,8 @@ therefore for ours. Each claim is labelled with the level at which it holds.
   whether a path may be written (`access`). It reads no file, opens nothing and has no network.
 * `SRC/NATIVE/c/file_win.c`, in the lean-gtk viewer for Windows (`viewer-gtk-win.exe`) alone: the full name of a
   file, whether it may be written, putting a finished file in the place of another one (`MoveFileExW`), its access
-  list, and `ShellExecuteExW` with a web address. It reads no contents of a file and has no network. The names of
+  list, and `ShellExecuteExW` with a web address. It shows the program's messages when there is no console, and passes
+  on Lean's `CreateProcessA` for the worker with the flag that no console window opens. It reads no contents of a file and has no network. The names of
   dropped files and of the files chosen in the dialogs of Windows come from lean-gtk's `c/win/lgtk_win.c`, so grants
   of these sources are as good as that code; `Run/DisplayWin.lean` takes them only after its record of the user's action.
 * AppKit, Swift and the OS. The macOS app's own file access is Swift code, not covered by a

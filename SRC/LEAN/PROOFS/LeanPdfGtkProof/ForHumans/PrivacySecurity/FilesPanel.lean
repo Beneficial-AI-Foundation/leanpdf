@@ -50,9 +50,10 @@ theorem panel_scene_eq_log : LeanPdfSpec.panel_scene_eq_log := by
     intro line hline ne
     obtain ⟨v, hv, g, k⟩ := shows_dialog s log hb hl (shows_files s log hline ne)
     have h := shows_window s hb hv g k #[]
-    rintro p (rfl | rfl)
+    rintro (_ | _ | _)
     · exact h
     · exact has_plain (noZero_drawn line) h
+    · exact h
   · refine ⟨(LeanPdf.Shell.App.Menu.panelRows log).map fun row => (Chrome.cutRow width row.toList).map String.ofList, ?_, ?_⟩
     · unfold Chrome.fileLines
       rw [List.flatMap_def]

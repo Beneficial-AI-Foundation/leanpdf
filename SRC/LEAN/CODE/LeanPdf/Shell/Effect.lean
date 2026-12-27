@@ -578,6 +578,8 @@ inductive WindowCall where
   | winChosen
   /-- Windows: the system's colours and text size. -/
   | winAppearance
+  /-- Windows: the shape of the pointer over the window. -/
+  | winPointer (shape : UInt32)
   /-- Windows: where the input method shows its window. -/
   | winIme (serial x0 y0 x1 y1 : UInt32)
   /-- Windows: the accessibility tree. -/
@@ -591,7 +593,7 @@ def WindowCall.Result : WindowCall → Type
   | .macOpen .. | .macConfigure .. | .macClose | .macPresent .. | .macSurfacesClear
   | .macService .. | .macAccessibility .. | .macDragAnswer _ | .macPointer _ | .macIme ..
   | .winOpen .. | .winConfigure .. | .winClose
-  | .winPresent .. | .winDialog .. | .winIme .. | .winPublish .. => Unit
+  | .winPresent .. | .winDialog .. | .winPointer _ | .winIme .. | .winPublish .. => Unit
   | .macNext _ | .winNext _ | .winPaste _ | .winRequest => Option ByteArray
   | .macReadback .. | .winReadback .. | .winAppearance => ByteArray
   | .macSurfacesInUse | .macSurfaceCreate .. | .macSurfaceWrite .. | .macSurfaceShow _ => UInt32
@@ -617,6 +619,7 @@ def WindowCall.mints : (c : WindowCall) → c.Result → List Grant
   | .winFiles _ => fun r => match r with
     | some d => d.paths.map (⟨·, .drop⟩)
     | none => []
+  | .winPointer _ => fun _ => []
   | _ => fun _ => []
 
 /-! ## Operations and programs -/

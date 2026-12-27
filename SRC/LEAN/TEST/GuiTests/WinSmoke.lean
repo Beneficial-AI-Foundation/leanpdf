@@ -50,6 +50,8 @@ structure Seen where
   size : Nat × Nat × Nat := (0, 0, 0)
   /-- The titles that the window was given. -/
   titles : Array String := #[]
+  /-- Shapes of the pointer that were asked for. -/
+  shapes : Array Nat := #[]
   /-- The last picture that was read back: width, height, bytes (blue first). -/
   picture : Option (Nat × Nat × ByteArray) := none
 
@@ -59,11 +61,11 @@ def word (b : ByteArray) (i : Nat) : Nat :=
   at' 0 + 256 * (at' 1 + 256 * (at' 2 + 256 * at' 3))
 
 /-- A record of the shim: its first twelve numbers and the text of a key, characters of one unit each. -/
-def record (tag : Nat) (code modifiers : Nat := 0) (x y dy : Int := 0) (lines virtual : Nat := 0)
+def record (tag : Nat) (code modifiers : Nat := 0) (x y dy : Int := 0) (dpi lines virtual : Nat := 0)
     (text : List Nat := []) : ByteArray :=
   let low (n : Nat) : List UInt8 := [n.toUInt8, (n / 256).toUInt8, (n / 65536).toUInt8, (n / 16777216).toUInt8]
   let signed (n : Int) : Nat := (n % 4294967296).toNat
-  let head := [tag, code, modifiers, 0, signed x, signed y, 0, signed dy, 0, lines, virtual,
+  let head := [tag, code, modifiers, 0, signed x, signed y, 0, signed dy, dpi, lines, virtual,
     2 * text.length].flatMap low
   let label := (text.flatMap fun u => [u.toUInt8, (u / 256).toUInt8]).take 80
   ⟨(head ++ label ++ List.replicate (80 - label.length) 0).toArray⟩
@@ -109,6 +111,14 @@ def wheel (notches : Int) (s : Seen) (modifiers : Nat := 0) : ByteArray :=
 /-- The pointer enters the window in its middle. -/
 def hover (s : Seen) : ByteArray := record 8 (x := s.size.1 / 2) (y := s.size.2.1 / 2)
 
+/-- The pointer goes over the content in rows, so that it comes over a line of text somewhere. -/
+def sweep (s : Seen) : List ByteArray :=
+  (List.range 9).flatMap fun (c : Nat) => (List.range 80).map fun (r : Nat) =>
+    record 10 (x := s.size.1 * (c + 1) / 10) (y := s.size.2.1 * r / 80)
+
+/-- The window comes to a display with `dpi` dots per inch, with the same number of pixels. -/
+def display (dpi : Nat) (s : Seen) : ByteArray := record 1 (x := s.size.1) (y := s.size.2.1) (dpi := dpi)
+
 /-- Whether a transfer `op` with at least `least` bytes came since `a`. -/
 def moved (op least : Nat) (a b : Seen) : Bool :=
   (b.transfers.extract a.transfers.size b.transfers.size).any fun t => t.1 == op && t.2 ≥ least
@@ -116,6 +126,13 @@ def moved (op least : Nat) (a b : Seen) : Bool :=
 /-- **The steps.** The window has the focus from the second one on, whether the system gave it or not. -/
 def steps : List Step := [
   { name := "a page is drawn", play := fun _ => [], done := fun _ b => b.pictures > 0 && b.frames > 1 },
+  { name := "the pointer gets another shape over the text", play := fun s => record 2 :: hover s :: sweep s ++ sweep s
+    done := fun a b => b.shapes.size > a.shapes.size },
+  -- `size` stays: it is what the shim said, so the second step goes back to the display's own scale.
+  { name := "on a display with twice the scale new pictures come", play := fun s => [display (2 * s.size.2.2) s]
+    done := fun a b => b.pictures > a.pictures && b.frames > a.frames },
+  { name := "back on the first display new pictures come", play := fun s => [display s.size.2.2 s]
+    done := fun a b => b.pictures > a.pictures && b.frames > a.frames },
   -- lean-gtk leaves out a wheel before the pointer has entered the window.
   { name := "the wheel scrolls", play := fun s => record 2 :: hover s :: List.replicate 12 (wheel 2 s)
     done := fun a b => b.frames > a.frames + 1 },
@@ -230,6 +247,9 @@ def window (base : Backend) (script : IO.Ref Script) : (c : WindowCall) → IO c
     let text : Option ByteArray ← base.window (.winPaste most)
     if let some b := text then see script fun s => { s with transfers := s.transfers.push (1, b.size) }
     return text
+  | .winPointer shape => do
+    let _ : Unit ← base.window (.winPointer shape)
+    see script fun s => { s with shapes := s.shapes.push shape.toNat }
   | c => base.window c
 
 /-- The session's handlers, counting the pictures of pages and of their tiles that the program is given. -/
@@ -295,6 +315,7 @@ def run (dir : System.FilePath) (file : String) (more : List Step := []) : IO UI
   IO.println s!"records of the shim:    {s.seen.tags}"
   IO.println s!"content, pixels:        {s.seen.size.1} x {s.seen.size.2.1} at {s.seen.size.2.2} dots per inch"
   IO.println s!"titles:                 {s.seen.titles}"
+  IO.println s!"shapes of the pointer:  {s.seen.shapes}"
   IO.println s!"refused by the monitor: {refusals}"
   let left := s.steps.length + (if s.closing then 0 else 1)
   let good := code == 0 && s.failed == 0 && left == 0 && refused == 0 && refusals == 0

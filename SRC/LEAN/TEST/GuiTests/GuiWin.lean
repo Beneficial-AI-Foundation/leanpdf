@@ -68,6 +68,8 @@ def proposed (windows : Bool) (name : String) : String :=
 
 /-- Ctrl+O asks for the dialog. -/
 def opening : World := (on clean.s true).play (acted 0 (.character 'o') { control := true })
+#guard Run.FilesWin.final Gui.usage && !Run.FilesWin.final "LeanPDF viewer: the document worker stopped: x"
+#guard Gui.winSetup.asksEmulation && !Gui.macSetup.asksEmulation && !({} : Gui.Setup).asksEmulation
 #guard Gui.winSetup.systemFiles && Gui.winSetup.windows && Gui.winSetup.takesDrops && Gui.winSetup.platform == .other
 #guard (panel opening).isSome && opening.s.files.chooser.isNone && (chosen opening "C:/docs/b.pdf" false).disk.log.contains "read C:/docs/b.pdf"
 -- lean-gtk gives no file on a share: the chooser in the window opens then.
@@ -161,6 +163,11 @@ def record (tag serial how : Nat) : ByteArray :=
 #guard [(1, .chosen), (2, .cancelled), (3, .failed)].all fun (how, outcome) =>
   (LeanGtk.Win.Dialog.notice? (record 17 7 how)).toOption.join == some (7, outcome) &&
     Run.DisplayWin.endOf (record 17 7 how) == some (7, outcome == .chosen)
+
+-- Every shape of the pointer has a number that the interpreter passes on, and it refuses those that the shim has not.
+#guard Run.DisplayWin.shapes == LeanGtk.Win.Pointer.count
+#guard [LeanGtk.PointerShape.arrow, .pointer, .text, .crosshair, .move, .wait, .help, .horizontal, .vertical, .northWest, .northEast,
+    .southWest, .southEast].all fun s => (LeanGtk.Win.Pointer.number s).toNat < Run.DisplayWin.shapes
 
 -- The numbers of the kinds, as `DisplayWin.chosen` reads them.
 #guard [LeanGtk.DialogMode.openFile, .saveFile, .directory].map LeanGtk.Win.Dialog.mode == [0, 1, 2]

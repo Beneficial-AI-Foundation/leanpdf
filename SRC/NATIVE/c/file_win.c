@@ -1,6 +1,6 @@
 /*
- * file_win.c - files and web addresses on Windows, for the lean-gtk viewer (trusted, hand-written, unverified;
- * task 30.17b, ledger Decision D30).
+ * file_win.c - files, web addresses and messages on Windows, for the lean-gtk viewer (trusted, hand-written, unverified;
+ * tasks 30.17b and 30.17c, ledger Decision D30).
  *
  * What Lean's IO does not do there as a viewer needs it. Bound, with the words for the user, in
  * SRC/LEAN/CODE/LeanPdf/Shell/Run/FilesWin.lean.
@@ -18,6 +18,14 @@
  *     entries, and the attributes hidden and system. Owner, other streams and encryption are not copied.
  *   - leanpdf_win_shell_open: ShellExecuteExW with an address and nothing else: no command line, no shell, no question of
  *     Windows itself. The caller has checked the address (`Run/Opener.lean`, `openWith`).
+ *   - leanpdf_win_x64_on_arm64: whether this process is x64 code that Windows emulates on an ARM64 machine, as
+ *     `leanpdf_tk_x64_on_arm64` in tk_shim.c.
+ *   - leanpdf_win_silent, leanpdf_win_say: whether the program was started without an output, and a message for the user then:
+ *     into the console of the program that started it, or else in a box with the button OK, which it waits for.
+ *
+ *   - __imp_CreateProcessA: what Lean's runtime calls to start the worker (`src/runtime/process.cpp`, creation flags 0). The
+ *     viewer has no console, so Windows would open one, in a window, for the worker, which is a console program. This passes
+ *     the call on with CREATE_NO_WINDOW when this process has no console, and unchanged otherwise.
  *
  * A path that contains a NUL character is an error; it is never cut there. No network, no contents of a file.
  *
@@ -43,6 +51,7 @@ static lean_obj_res failure(const char *what) {
 #include <windows.h>
 #include <objbase.h>
 #include <shellapi.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -240,6 +249,68 @@ LEAN_EXPORT lean_obj_res leanpdf_win_shell_open(b_lean_obj_arg address) {
     return code(done ? 33 : r > 0 && r <= 32 ? (DWORD)r : e == ERROR_NO_ASSOCIATION ? SE_ERR_NOASSOC : 0);
 }
 
+/* x64OnArm64 : IO Bool; no if Windows does not say. */
+LEAN_EXPORT lean_obj_res leanpdf_win_x64_on_arm64(void) {
+    USHORT process = 0, machine = 0;
+    int yes = 0;
+    if (IsWow64Process2(GetCurrentProcess(), &process, &machine) && machine == IMAGE_FILE_MACHINE_ARM64) {
+        /* `process` is unknown for x64 code, so the kind of this process needs a call of its own. */
+        PROCESS_MACHINE_INFORMATION info = {0};
+        if (GetProcessInformation(GetCurrentProcess(), ProcessMachineTypeInfo, &info, sizeof info))
+            yes = info.ProcessMachine == IMAGE_FILE_MACHINE_AMD64;
+    }
+    return lean_io_result_mk_ok(lean_box(yes));
+}
+
+/* Which of the two outputs the program was started without. lean-gtk opens NUL in their place before `main`
+   (`need_streams` in c/win/lgtk_win.c), in a constructor without a number; one with a number runs earlier. */
+static int no_stdout, no_stderr;
+__attribute__((constructor(101))) static void look_for_outputs(void) {
+    no_stdout = _fileno(stdout) < 0;
+    no_stderr = _fileno(stderr) < 0;
+}
+
+/* silent : (error : Bool) -> IO Bool */
+LEAN_EXPORT lean_obj_res leanpdf_win_silent(uint8_t error) {
+    return lean_io_result_mk_ok(lean_box(error ? no_stderr : no_stdout));
+}
+
+/* The import table's entry for CreateProcessA, which the linker takes from here and not from kernel32's import library.
+   `SRC/NATIVE/windows/gtk/window.py` checks that no console window opens. */
+static BOOL WINAPI start_process(LPCSTR program, LPSTR line, LPSECURITY_ATTRIBUTES process, LPSECURITY_ATTRIBUTES thread,
+                                 BOOL inherit, DWORD flags, LPVOID env, LPCSTR folder, LPSTARTUPINFOA start,
+                                 LPPROCESS_INFORMATION made) {
+    typedef BOOL(WINAPI * real)(LPCSTR, LPSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCSTR,
+                                LPSTARTUPINFOA, LPPROCESS_INFORMATION);
+    real create = (real)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateProcessA");
+    if (!create) return FALSE;
+    if (!GetConsoleWindow() && !(flags & (DETACHED_PROCESS | CREATE_NEW_CONSOLE))) flags |= CREATE_NO_WINDOW;
+    return create(program, line, process, thread, inherit, flags, env, folder, start, made);
+}
+void *__imp_CreateProcessA = (void *)start_process;
+
+/* say : (text : @& String) (error box : Bool) -> IO Unit; without `box` a text that no console takes is dropped. */
+LEAN_EXPORT lean_obj_res leanpdf_win_say(b_lean_obj_arg text, uint8_t error, uint8_t box) {
+    WCHAR *w = wide(text);
+    if (!w) return failure("a message that Windows cannot show");
+    int written = 0;
+    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        HANDLE h = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                               OPEN_EXISTING, 0, NULL);
+        if (h != INVALID_HANDLE_VALUE) {
+            /* The shell does not wait for a program with a window, so its prompt stands there already. */
+            DWORD n = 0;
+            written = WriteConsoleW(h, L"\r\n", 2, &n, NULL) && WriteConsoleW(h, w, (DWORD)wcslen(w), &n, NULL);
+            CloseHandle(h);
+        }
+        FreeConsole();
+    }
+    if (!written && box)
+        MessageBoxW(NULL, w, L"LeanPDF", MB_OK | MB_SETFOREGROUND | (error ? MB_ICONWARNING : MB_ICONINFORMATION));
+    free(w);
+    return lean_io_result_mk_ok(lean_box(0));
+}
+
 #else
 
 static const char only_windows[] = "this program was built without the calls of Windows";
@@ -262,6 +333,15 @@ LEAN_EXPORT lean_obj_res leanpdf_win_copy_rights(b_lean_obj_arg target, b_lean_o
 }
 LEAN_EXPORT lean_obj_res leanpdf_win_shell_open(b_lean_obj_arg address) {
     (void)address;
+    return failure(only_windows);
+}
+LEAN_EXPORT lean_obj_res leanpdf_win_x64_on_arm64(void) { return lean_io_result_mk_ok(lean_box(0)); }
+LEAN_EXPORT lean_obj_res leanpdf_win_silent(uint8_t error) {
+    (void)error;
+    return lean_io_result_mk_ok(lean_box(0));
+}
+LEAN_EXPORT lean_obj_res leanpdf_win_say(b_lean_obj_arg text, uint8_t error, uint8_t box) {
+    (void)text; (void)error; (void)box;
     return failure(only_windows);
 }
 
