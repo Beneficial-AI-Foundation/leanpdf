@@ -42,6 +42,7 @@ private theorem later {c m} (h : cmdOk c) (b : BringsLater c m) : StatesNothing 
   cases c <;> first
     | exact b.elim
     | exact b ▸ h
+    | (obtain ⟨text, rfl | rfl⟩ := b <;> cases text <;> rfl)
     | (obtain ⟨text, rfl⟩ := b; first | exact h text | (cases text <;> rfl))
 
 private theorem shown {c : Files.Chooser} {path} (h : c.taken = .file path) : ShownAs c path := by
@@ -216,12 +217,12 @@ private theorem system : SystemStatesNothing := by
   · cases e; exact quiet_nothing rfl
 
 private theorem gives {e : LeanPdf.Shell.Effect.Event} {g : Grant}
-    (h : e.OpSat fun β o => ToolkitOp β o ∨ OwnOp β o) (hg : g ∈ e.mints) : GivesPermission e g := by
+    {asks : Prop} (h : e.OpSat fun β o => ToolkitOp β o ∨ OwnOp β o ∨ EmulatorOp asks β o) (hg : g ∈ e.mints) : GivesPermission e g := by
   cases e with
   | issue o =>
     cases o <;> simp only [Event.mints, Op.issueMints, List.not_mem_nil] at hg
     case cliGrant p out =>
-      have h : out = false := h.elim False.elim id
+      have h : out = false := h.elim False.elim (·.elim id False.elim)
       subst h
       exact .inr (.inl ⟨p, rfl, List.mem_singleton.1 hg⟩)
     case windowAnswer a => exact .inl ⟨a, rfl, hg⟩
@@ -240,20 +241,30 @@ private theorem gives {e : LeanPdf.Shell.Effect.Event} {g : Grant}
       case macFiles =>
         obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hg
         exact ⟨hp, rfl⟩
-      case winChosen => exact hg
-      case winFiles => exact hg
+      case winChosen =>
+        cases r with
+        | none => exact (List.not_mem_nil hg).elim
+        | some choice =>
+          obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hg
+          exact ⟨choice, rfl, Option.mem_toList.1 hp, rfl⟩
+      case winFiles =>
+        cases r with
+        | none => exact (List.not_mem_nil hg).elim
+        | some drop =>
+          obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hg
+          exact ⟨drop, rfl, hp, rfl⟩
       all_goals exact (List.not_mem_nil hg).elim
     all_goals first
       | exact (List.not_mem_nil hg).elim
-      | exact (h.elim id id).elim
+      | exact (h.elim id (·.elim id id)).elim
   | _ => exact (List.not_mem_nil hg).elim
 
 /-- `LeanPdfSpec.chooser_grant_is_selection` holds. -/
 theorem chooser_grant_is_selection : LeanPdfSpec.chooser_grant_is_selection := by
-  refine ⟨fun s m path c hc a => ?_, fun s m g c hc a => ?_, ⟨panels_only_on_mac, fun s m path c hc a => ?_⟩,
+  refine ⟨fun s m path c hc a => ?_, fun s m g c hc a => ?_, ⟨system_names_files, fun s m path c hc a => ?_⟩,
     ⟨fun s m c hc m' b => ?_, fun opts first c hc => ⟨no_answer (start_ok _ _ c hc), fun m' => later (start_ok _ _ c hc)⟩,
       fun r => nothing fun _ _ => id, system, fun _ _ s sub h => listens s sub h⟩, fun session fx mc c hr a ha => ?_,
-    fun fonts args setup host hh mc c hr e he g hg => gives (main_trace fonts args setup ?_ hr e he) hg⟩
+    fun system fonts args setup mc c hr e he g hg => gives (main_trace fonts args setup (system_plain system) hr e he) hg⟩
   · rcases update_says m (any s) c hc with ok | h
     · rcases a with a | a <;> cases (no_answer ok).symm.trans a
     · exact says_file h a
@@ -268,10 +279,7 @@ theorem chooser_grant_is_selection : LeanPdfSpec.chooser_grant_is_selection := b
     · obtain ⟨fx, rfl⟩ := says_app h
       exact b.elim
   · have h := (App.reach_allOps (Within.closed 2)
-      (effect_ops (n := 0) (allow := fun a => tells fx = some a) session fx fun _ h => h) hr).2.2 _ ha
+      (effect_ops (n := 0) (asks := False) (allow := fun a => tells fx = some a) session fx fun _ h => h) hr).2.2 _ ha
     exact (answer_app fx).trans h
-  · rcases hh with rfl | rfl
-    · exact x11_plain
-    · exact mac_plain
 
 end LeanPdf.Proofs

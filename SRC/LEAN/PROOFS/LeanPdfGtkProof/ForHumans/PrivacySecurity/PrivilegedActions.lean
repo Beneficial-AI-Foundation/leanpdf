@@ -32,15 +32,15 @@ private theorem acts {p : LeanGtk.Program State Msg Fx Reply} {lim : LeanGtk.Lim
   obtain ⟨-, -, time, h1, -, h3⟩ := LeanGtk.Proofs.activation_trace Msg Fx lim history _ token _ hex
   exact ⟨time, h1, hh ▸ h3⟩
 
-/-- **Only the setup says whether the system has the panels for files.** -/
-theorem panels_only_on_mac : LeanPdfSpec.PanelsOnlyOnMac := by
+/-- **Only the setup says whether the system names the files.** -/
+theorem system_names_files : LeanPdfSpec.SystemNamesFiles := by
   have draw (s : State) : s.drawStills.opts = s.opts := by
     unfold State.drawStills
     split
     · rfl
     · dsimp only
       split <;> rfl
-  refine ⟨rfl, rfl, fun opts first => ?_, fun s m => update_opts m s⟩
+  refine ⟨⟨rfl, rfl, rfl⟩, fun opts first => ?_, fun s m => update_opts m s⟩
   unfold begin
   cases first with
   | file | failed => dsimp only; rw [draw]; rfl
@@ -52,8 +52,8 @@ theorem panels_only_on_mac : LeanPdfSpec.PanelsOnlyOnMac := by
 
 /-- `LeanPdfSpec.privileged_after_gesture` holds. -/
 theorem privileged_after_gesture : LeanPdfSpec.privileged_after_gesture := by
-  refine ⟨fun opts first lim mode m => ?_, ⟨rfl, fun opts first lim mode s input commands => ?_⟩, fun s m address h => ?_,
-    panels_only_on_mac, fun s m token action h => ?_⟩
+  refine ⟨fun opts first lim mode m => ?_, ⟨rfl, fun system _ opts first lim mode s input commands => ?_⟩, fun s m address h => ?_,
+    system_names_files, fun s m token action h => ?_⟩
   · have h := LeanGtk.Proofs.window_runtime_authority _ _ _ _ lim mode (program opts first) m
     refine ⟨acts h.1 h.2.1, fun input result hs => ?_⟩
     obtain ⟨t, -, -, ha, h1, h2⟩ := h.2.2 input result.1 result.2 hs
