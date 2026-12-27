@@ -30,13 +30,19 @@ theorem inside_under {top c n : Node Gui.Msg} (h : c ∈ top.children) (d : Insi
   | top => exact .child .top h
   | child _ hc ih => exact .child ih hc
 
+/-- A block without a node. -/
 theorem grows_pure (a : α) : Grows (pure a) := fun _ _ h => h
+/-- A block without a node, written out. -/
 theorem grows_mk (a : α) : Grows (⟨fun acc => (a, acc)⟩ : ViewM Gui.Msg α) := fun _ _ h => h
+/-- Two blocks, one after the other. -/
 theorem grows_bind {x : ViewM Gui.Msg α} {f : α → ViewM Gui.Msg β} (h : Grows x) (k : ∀ a, Grows (f a)) :
     Grows (x >>= f) := fun acc n hn => k _ _ n (h acc n hn)
+/-- One of two blocks. -/
 theorem grows_ite {c : Prop} [Decidable c] {x y : ViewM Gui.Msg α} (h : Grows x) (k : Grows y) :
     Grows (if c then x else y) := by split <;> assumption
+/-- A single node. -/
 theorem grows_emit (n : Node Gui.Msg) : Grows (.emit n) := fun _ _ h => Array.mem_push_of_mem _ h
+/-- A view whose nodes are changed. -/
 theorem grows_map (f : Node Gui.Msg → Node Gui.Msg) (v) : Grows (.mapNodes f v) :=
   fun _ _ h => Array.mem_append_left _ h
 
@@ -53,8 +59,10 @@ theorem grows_loop (xs : List α) (f : α → β → ViewM Gui.Msg (ForInStep β
     · exact grows_pure _
     · exact ih (fun a ha => h a (List.mem_cons_of_mem _ ha)) _
 
+/-- What the first of two blocks shows. -/
 theorem shows_left {x : ViewM Gui.Msg α} {f : α → ViewM Gui.Msg β} (h : Shows t x) (k : ∀ a, Grows (f a)) :
     Shows t (x >>= f) := fun acc => (h acc).imp fun top hh => ⟨k _ _ top hh.1, hh.2⟩
+/-- What the second of two blocks shows. -/
 theorem shows_right {x : ViewM Gui.Msg α} {f : α → ViewM Gui.Msg β} (k : ∀ a, Shows t (f a)) : Shows t (x >>= f) :=
   fun acc => k _ (x.run acc).2
 /-- The first part returns `a`, and what follows shows the text. -/
@@ -64,6 +72,7 @@ theorem shows_after {x : ViewM Gui.Msg α} {f : α → ViewM Gui.Msg β} {a : α
   change Has t ((f (x.run acc).1).run (x.run acc).2).2
   rw [go]
   exact h _
+/-- A node with the text. -/
 theorem shows_emit {n : Node Gui.Msg} (h : n.props.text = t) : Shows t (.emit n) :=
   fun _ => ⟨n, Array.mem_push_self, n, .top, h⟩
 
@@ -130,22 +139,30 @@ theorem has_one {v : LeanGtk.View Gui.Msg} (h : Shows t v) : Has t #[v.one] := b
     exact e ▸ hm
   · exact inside_under ht hm
 
+/-- A frame shows what is in it. -/
 theorem shows_frame {v : LeanGtk.View Gui.Msg} {w h mw mh xw xh a} (k : Shows t v) :
     Shows t (v.frame w h mw mh xw xh a) := fun _ =>
   let ⟨_, ht, m, hm, hx⟩ := has_one k
   ⟨_, Array.mem_push_self, m, inside_under ht hm, hx⟩
+/-- A view that is clipped. -/
 theorem shows_clipped {v : LeanGtk.View Gui.Msg} (k : Shows t v) : Shows t v.clipped :=
   shows_map (fun _ => rfl) (fun _ => rfl) k
+/-- An area of the window shows what is in it. -/
 theorem shows_area {b : Chrome.Box} {v : LeanGtk.View Gui.Msg} (k : Shows t v) : Shows t (Look.area b v) :=
   shows_clipped (shows_frame (shows_in rfl k))
+/-- `Look.area` keeps the nodes that are there. -/
 theorem grows_area (b v) : Grows (Look.area b v) := grows_map _ _
+/-- `Look.place` keeps the nodes that are there. -/
 theorem grows_place (b a v) : Grows (Look.place b a v) := grows_map _ _
+/-- `Look.label` keeps the nodes that are there. -/
 theorem grows_label (s b a x c l k) : Grows (Look.label s b a x c l k) := by
   unfold Look.label
   refine grows_ite (grows_mk _) ?_
   unfold Look.still
   exact grows_place _ _ _
+/-- `Look.control` keeps the nodes that are there. -/
 theorem grows_control (s b a k x tap f r c) : Grows (Look.control s b a k x tap f r c) := grows_place _ _ _
+/-- `Look.textButton` keeps the nodes that are there. -/
 theorem grows_button (s b a k x tap) : Grows (Look.textButton s b a k x tap) :=
   grows_bind (grows_control _ _ _ _ _ _ _ _ _) fun _ => grows_label _ _ _ _ _ _ _
 
@@ -173,13 +190,16 @@ theorem shows_files (s : State) (log) {line}
     (fun _ _ _ => grows_bind (grows_label _ _ _ _ _ _ _) fun _ => grows_pure _) (fun _ => ?_) _
   exact shows_left (shows_mono ne) fun _ => grows_pure _
 
+/-- `Chrome.aboutView` keeps the nodes that are there. -/
 theorem grows_about (s) : Grows (Chrome.aboutView s) := grows_area _ _
+/-- The open menu keeps the nodes. -/
 theorem grows_menu {s p v} (h : Chrome.menuView s p = some v) : Grows v := by
   unfold Chrome.menuView at h
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨b, -, h⟩ := h
   rw [← Option.some.inj h]
   exact grows_bind (grows_place _ _ _) fun _ => grows_place _ _ _
+/-- The tooltip keeps the nodes. -/
 theorem grows_tip {s v} (e : Chrome.tipView s = some v) : Grows v := by
   have h := e
   unfold Chrome.tipView at h
@@ -196,6 +216,7 @@ theorem shows_views {vs : List (LeanGtk.View Gui.Msg)} {v} (h : v ∈ vs) (g : �
   exact shows_loop h (fun _ _ _ => rfl) (fun v hv _ => grows_bind (g v hv) fun _ => grows_pure _)
     (fun _ => shows_left k fun _ => grows_pure _) _
 
+/-- Several views, one after the other. -/
 theorem grows_views {vs : List (LeanGtk.View Gui.Msg)} (g : ∀ v ∈ vs, Grows v) :
     Grows (LeanGtk.Group do for v in vs do v) := by
   unfold LeanGtk.Group
@@ -222,12 +243,14 @@ theorem shows_dialog (s : State) (log) (hb : s.opts.bars = true) (hl : s.chrome.
     · exact grows_tip hv
   exact ⟨_, rfl, grows_views g, shows_views (by simp) g k⟩
 
+/-- The dialog of the files area keeps the nodes. -/
 theorem grows_files {s : State} {v} (h : Files.dialog s = some v) : Grows v := by
   unfold Files.dialog at h
   split at h
   · exact Option.some.inj h ▸ grows_area _ _
   · exact Option.some.inj h ▸ (by unfold Files.chooserView; exact grows_emit _)
   · cases h
+/-- The question about a link keeps the nodes. -/
 theorem grows_link {s : State} {v} (h : Overlay.dialog s = some v) : Grows v := by
   unfold Overlay.dialog at h
   obtain ⟨u, -, h⟩ := Option.map_eq_some_iff.1 h

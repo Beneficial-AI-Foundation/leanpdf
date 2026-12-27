@@ -28,7 +28,9 @@ structure OkT (t : Turn) : Prop where
 /-- The log that the panel shows is as before, or the panel is closed. -/
 def KeepsS (s t : State) : Prop := t.chrome.files = none ∨ t.chrome.files = s.chrome.files
 
+/-- Nothing has changed. -/
 theorem KeepsS.refl (s : State) : KeepsS s s := .inr rfl
+/-- Two changes, one after the other. -/
 theorem KeepsS.trans {a b c : State} (h : KeepsS a b) (k : KeepsS b c) : KeepsS a c :=
   k.elim .inl fun e => h.elim (fun h => .inl (e.trans h)) fun h => .inr (e.trans h)
 
@@ -37,22 +39,34 @@ def Good (s : State) (t : Turn) : Prop := OkT t ∧ KeepsS s t.state
 /-- The same for one that may not be taken. -/
 def GoodO (s : State) (t : Option Turn) : Prop := ∀ u, t = some u → Good s u
 
+/-- A step of the area as a turn (`canvas`). -/
 theorem g_canvas {s r} (h : Ok r) : Good s (.canvas s r) := ⟨⟨h.cmds, h.send⟩, .inr rfl⟩
+/-- A step of the area as a turn (`overlay`). -/
 theorem g_overlay {s r} (h : Ok r) : Good s (.overlay s r) := ⟨⟨h.cmds, h.send⟩, .inr rfl⟩
+/-- A step of the area as a turn (`edit`). -/
 theorem g_edit {s r} (h : Ok r) : Good s (.edit s r) := ⟨⟨h.cmds, h.send⟩, .inr rfl⟩
+/-- A step of the area as a turn (`side`). -/
 theorem g_side {s r} (h : Ok r) : Good s (.side s r) := ⟨⟨h.cmds, h.send⟩, .inr rfl⟩
+/-- A step of the area as a turn (`files`). -/
 theorem g_files {s r} (h : Ok r) : Good s (.files s r) := ⟨⟨h.cmds, h.send⟩, .inr rfl⟩
+/-- A step of the area as a turn (`work`). -/
 theorem g_work {s r} (h : Ok r) : Good s (.work s r) := ⟨⟨h.cmds, h.send⟩, .inr rfl⟩
+/-- A step of the area as a turn (`chrome`). -/
 theorem g_chrome {s r} (h : Ok r) (k : Keeps s.chrome r) : Good s (.chrome s r) := ⟨⟨h.cmds, h.send⟩, k⟩
+/-- No turn is taken. -/
 theorem g_none {s} : GoodO s none := fun _ h => (Option.some_ne_none _ h.symm).elim
+/-- A turn that is taken. -/
 theorem g_some {s t} (h : Good s t) : GoodO s (some t) := fun _ e => Option.some.inj e ▸ h
+/-- A step of an area as a turn. -/
 theorem g_map {s : State} {π : Type} {r : Option (Step π)} {f : Step π → Turn} (h : ∀ t, r = some t → Good s (f t)) :
     GoodO s (r.map f) := by
   cases r with
   | none => exact g_none
   | some r => exact g_some (h r rfl)
+/-- A turn that only sends messages. -/
 theorem g_send {s t : State} {l} (k : KeepsS s t) (h : Sends l) : Good s { state := t, send := l } := ⟨⟨.nil, h⟩, k⟩
 
+/-- The answer of the worker, given to all areas. -/
 theorem g_answer (w a s) : Good s (answer w a s) := by
   unfold answer
   split
@@ -69,6 +83,7 @@ theorem g_answer (w a s) : Good s (answer w a s) := by
   · exact g_files (f_answer ..)
   · exact g_edit (e_answer ..)
 
+/-- Several steps in turn. -/
 theorem g_steps {s : State} (steps : List (State → Turn)) (h : ∀ f ∈ steps, ∀ t, Good t (f t)) (t : Turn) (g : Good s t) :
     Good s (steps.foldl (init := t) fun t step =>
       let u := step t.state
@@ -80,6 +95,7 @@ theorem g_steps {s : State} (steps : List (State → Turn)) (h : ∀ f ∈ steps
     have u := h f List.mem_cons_self t.state
     exact ⟨⟨g.1.cmds.append u.1.cmds, g.1.send.append u.1.send⟩, g.2.trans u.2⟩
 
+/-- A notice, given to all areas. -/
 theorem g_notice (n s) : Good s (notice n s) := by
   unfold notice
   dsimp only
@@ -90,6 +106,7 @@ theorem g_notice (n s) : Good s (notice n s) := by
       fun _ => g_canvas (c_notice ..)⟩
   · split <;> exact .inr rfl
 
+/-- The first of several turns that is taken. -/
 theorem g_first {s : State} (fs : List (Unit → Option Turn)) (h : ∀ f ∈ fs, GoodO s (f ())) :
     Good s ((fs.findSome? (· ())).getD { state := s }) := by
   cases e : fs.findSome? (· ()) with
@@ -121,6 +138,7 @@ theorem g_key (k a s) (h : k.down = true → Files.key k a s = none) : Good s (k
       · exact g_none
   · exact g_send (.refl s) .nil
 
+/-- What a gesture becomes is `quiet`. -/
 theorem held_quiet {m s l} (h : held m s = some l) : Sends l := by
   unfold held at h
   split at h
@@ -128,8 +146,11 @@ theorem held_quiet {m s l} (h : held m s = some l) : Sends l := by
   · cases h
   · cases h; exact .cons rfl .nil
   · cases h; exact .nil
+/-- What closes a dialog is `quiet`. -/
 theorem dismiss_quiet (t) : quiet (dismiss t) = true := by cases t <;> rfl
+/-- What a command of the menu becomes is `quiet`. -/
 theorem route_quiet (a c) : quiet (route a c) = true := by cases c <;> rfl
+/-- The first messages of a turn are `quiet` if the message itself is. -/
 theorem held_getD {m s l} (h : Sends l) : Sends ((held m s).getD l) := by
   cases e : held m s with
   | none => exact h
@@ -222,6 +243,7 @@ theorem g_handle (m s) (h : quiet m = true) : Good s (handle m s) := by
 def Tail (t : State) (cmds : List Gui.Cmd) (p : State × List Gui.Cmd) : Prop :=
   (∀ c ∈ p.2, cmdOk c ∨ c ∈ cmds) ∧ KeepsS t p.1
 
+/-- A run over `quiet` messages adds only `cmdOk` commands and keeps the log or closes the panel. -/
 theorem run_tail {t cmds} (n) (ms : List Gui.Msg) (s more) (h : Sends ms) (p : Tail t cmds (s, more)) :
     Tail t cmds (run n ms s more) := by
   induction n generalizing ms s more with
@@ -237,6 +259,7 @@ theorem run_tail {t cmds} (n) (ms : List Gui.Msg) (s more) (h : Sends ms) (p : T
       refine ih _ _ _ (g.1.send.append fun x hx => h x (List.mem_cons_of_mem _ hx)) ⟨fun c hc => ?_, p.2.trans g.2⟩
       exact (List.mem_append.1 hc).elim (fun hc => .inl (g.1.cmds c (List.mem_reverse.1 hc))) (p.1 c)
 
+/-- Drawing the texts leaves the panel. -/
 theorem drawStills_files (s : State) : s.drawStills.chrome.files = s.chrome.files := by
   unfold State.drawStills
   split
@@ -284,6 +307,7 @@ theorem update_tail (m s) {n} (hn : n = mostSteps) :
 /-- What a message may send on: what states no answer, or the log for the panel, which gives nothing further. -/
 def Mild (m : Gui.Msg) : Prop := quiet m = true ∨ ∃ log, m = .chrome (.files log)
 
+/-- A run over `Mild` messages adds only `cmdOk` commands. -/
 theorem run_mild {cmds : List Gui.Cmd} (n) (ms : List Gui.Msg) (s more) (h : ∀ m ∈ ms, Mild m) (p : ∀ c ∈ more, cmdOk c ∨ c ∈ cmds) :
     ∀ c ∈ (run n ms s more).2, cmdOk c ∨ c ∈ cmds := by
   induction n generalizing ms s more with

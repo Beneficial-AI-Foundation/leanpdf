@@ -62,6 +62,12 @@ def BringsLater : Cmd → Msg → Prop
 /-- Whatever state the program is in, its reaction to the message states no answer of the user. -/
 def StatesNothing (m : Msg) : Prop := ∀ s, ∀ c ∈ (update m s).2, answerIn c = none
 
+/-- A standing request of the program for messages is one of four kinds: the user's key and button presses, all keys of
+the keyboard, the state of the window, its scale. Only messages of the first kind can state an answer. None is a timer. -/
+def ListensOnly (sub : LeanGtk.Sub Msg) : Prop :=
+  sub = .activated .gesture ∨ (∃ f, sub = .rawKeys f ∧ ∀ k, StatesNothing (f k)) ∨
+    (∃ f, sub = .windowEvents f ∧ ∀ e, StatesNothing (f e)) ∨ ∃ f, sub = .scale f ∧ ∀ x, StatesNothing (f x)
+
 /--PRIMARY SPEC
 This is about the additional viewer built on the lean-gtk window toolkit, whose file chooser and questions
 are drawn in its own window. The capability monitor lets a file be opened or written only after the viewer has told
@@ -93,7 +99,8 @@ def chooser_grant_is_selection : Prop :=
     ∃ paths, m = .files (.dropped paths) ∧ path ∈ paths) ∧
   ((∀ s m, ∀ c ∈ (update m s).2, ∀ m', BringsLater c m' → StatesNothing m') ∧
     (∀ opts first, ∀ c ∈ (begin opts first).2, answerIn c = none ∧ ∀ m', BringsLater c m' → StatesNothing m') ∧
-    (∀ reply, StatesNothing (.reply reply)) ∧ ∀ k, StatesNothing (.held k)) ∧
+    (∀ reply, StatesNothing (.reply reply)) ∧
+    ∀ opts first s, ∀ sub ∈ (program opts first).subscriptions s, ListensOnly sub) ∧
   ∀ (session : Session) (fx : Fx) (mc : MonitorConfig) (c : LeanPdf.Shell.Effect.Config),
     App.Reach mc (session.effect fx) c → ∀ a, Event.issue (.windowAnswer a) ∈ c.trace →
       answerIn (.app fx) = some a

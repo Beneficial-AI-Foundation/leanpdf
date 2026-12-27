@@ -19,9 +19,13 @@ structure OkP {π : Type} (P : Gui.Cmd → Prop) (r : Step π) : Prop where
   /-- Its messages. -/
   send : Sends r.send
 
-theorem Ok.any {π : Type} {P : Gui.Cmd → Prop} {r : Step π} (h : Ok r) : OkP P r := ⟨fun c hc => .inl (h.cmds c hc), h.send⟩
+/-- A step that states no answer satisfies every description of answers. -/
+theorem Ok.any {π : Type} {P : Gui.Cmd → Prop} {r : Step π} (h : Ok r) : OkP P r :=
+  ⟨fun _ hc => .inl (h.cmds _ hc), h.send⟩
+/-- A weaker description of the answers. -/
 theorem OkP.imp {π : Type} {P Q : Gui.Cmd → Prop} {r : Step π} (h : OkP P r) (f : ∀ c, P c → Q c) : OkP Q r :=
   ⟨fun c hc => (h.cmds c hc).imp id (f c), h.send⟩
+/-- The clock that may be added states no answer. -/
 theorem p_watched {P} {r : Step Part} (h : OkP P r) : OkP P (watched r) := by
   unfold watched
   split
@@ -30,8 +34,9 @@ theorem p_watched {P} {r : Step Part} (h : OkP P r) : OkP P (watched r) := by
     · exact h.cmds c hc
     · exact .inl (List.mem_singleton.1 hc ▸ rfl)
   · exact h
+/-- `grant` states the one answer it gets. -/
 theorem p_grant {P : Gui.Cmd → Prop} (f j a) (h : P (.app (.chooser (.answer a)))) : OkP P (grant f j a) :=
-  ⟨fun c hc => .inr (List.mem_singleton.1 hc ▸ h), .nil⟩
+  ⟨fun _ hc => .inr (List.mem_singleton.1 hc ▸ h), .nil⟩
 
 /-- The act takes the file `path`: the name is taken, by the button or Return, or with the second click on its row. -/
 def Takes (s : State) (c : Files.Chooser) (a : ChooserAct) (path : String) : Prop :=
@@ -158,7 +163,9 @@ def KeyAnswers (k : LeanGtk.KeyEvent) (s : State) (cmd : Gui.Cmd) : Prop :=
       s.files.pressed (questionWords s q).2.2 = .yes ∧ Asks s.files g ∧
       cmd = .app (.chooser (.answer (.overwrite g)))))
 
+/-- A question that is answered with something else than yes states no answer. -/
 theorem p_no (s c) (h : c ≠ .yes) (P) : OkP P (answered s c) := (p_answered s c).imp fun _ ⟨_, e, _⟩ => (h e).elim
+/-- An act of the chooser that takes no file states no answer. -/
 theorem p_act (s j c a) (h : ∀ p, ¬ Takes s c a p) (P) : OkP P (chooserStep s j c a) :=
   (p_chooser s j c a).imp fun _ ⟨p, t, _⟩ => (h p t).elim
 
@@ -168,6 +175,7 @@ theorem no_take {s c a p} (h : a ≠ .confirm) (k : ∀ r, a ≠ .pick r) : ¬ T
   · exact h e
   · exact k r e
 
+/-- A key while a question is open. -/
 theorem p_questionKey (s q k) (hq : s.files.question = some q) : OkP (KeyAnswers k s) (questionKey s q k) := by
   have press (hk : k.logical = .enter ∨ k.logical = .space) : OkP (KeyAnswers k s)
       (if k.repeat then .same s.files else answered s (s.files.pressed (questionWords s q).2.2)) := by
@@ -183,6 +191,7 @@ theorem p_questionKey (s q k) (hq : s.files.question = some q) : OkP (KeyAnswers
   · exact press (.inr ‹_›)
   all_goals exact Ok.any (by step_ok)
 
+/-- A key while the chooser is open. -/
 theorem p_chooserKeys (s j c k) (hq : s.files.question = none) (hc : s.files.chooser = some c) :
     OkP (KeyAnswers k s) (chooserKeys s j c k) := by
   unfold chooserKeys
@@ -199,6 +208,7 @@ theorem p_chooserKeys (s j c k) (hq : s.files.question = none) (hc : s.files.cho
   · refine p_act _ _ _ _ (fun _ => no_take ?_ ?_) _ <;> exact nofun
   all_goals exact Ok.any (by step_ok)
 
+/-- A key that the files area takes. -/
 theorem p_fileKey (k a s r) (h : Files.key k a s = some r) : OkP (KeyAnswers k s) r := by
   unfold Files.key at h
   cases hp : Files.pressed k s with

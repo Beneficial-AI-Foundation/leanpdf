@@ -19,7 +19,8 @@ def FreshGesture (lim : LeanGtk.Limits) (ledger : LeanGtk.Activation.State) (tok
 
 /-- Every protected action that a step of lean-gtk's X11 runtime accepts, given out at once or kept for the clipboard, is
 the program's own command with the token of a fresh gesture in the same window. `before` is the state before the step
-and `judging` the one after its input came in, by which the step judges. -/
+and `judging` the one after its input came in, by which the step judges. A request for the
+clipboard that waited already before the step is not judged again. -/
 def ActsAfterGesture (p : LeanGtk.Program State Msg Fx Reply) {lim : LeanGtk.Limits}
     (before judging : Windows.Machine State Msg Fx Reply lim)
     (result : Windows.Machine State Msg Fx Reply lim × LeanGtk.Windows.Output Msg Fx) : Prop :=
@@ -43,7 +44,7 @@ given out for a real event of the history.
 (2) The same on macOS, for the viewer as it runs there, up to "the ledger has noted".
 (3) A web address goes to the browser only when the user says yes to the question about exactly this address while it
 is open, and only an address that the viewer accepts. This way has NO check of the time or of a token by lean-gtk; that
-the monitor allows each yes only once is another theorem.
+the monitor allows each yes only once is another theorem (`web_address_confirmed`).
 (4) The viewer never asks for one of the other protected actions.
 Trusted, or not proved: that the ledger is the result of the window's history (lean-gtk proves it for single steps
 but not for a whole run, so it is a condition in (1) and left out in (2)); that lean-gtk sends the message of

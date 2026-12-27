@@ -23,12 +23,18 @@ def CalmAll (ns : Array (LeanGtk.Node Gui.Msg)) : Prop := ∀ n ∈ ns, Calm n
 /-- The block adds only `Calm` nodes. -/
 def CalmV {α : Type} (v : LeanGtk.ViewM Gui.Msg α) : Prop := ∀ acc, CalmAll acc → CalmAll (v.run acc).2
 
+/-- No node, no message. -/
 theorem calmAll_nil : CalmAll #[] := fun _ h => by simp at h
+/-- The nodes of a view alone. -/
 theorem CalmV.nodes {v : LeanGtk.ViewM Gui.Msg PUnit} (h : CalmV v) : CalmAll v.nodes := h _ calmAll_nil
+/-- A block without a node. -/
 theorem calm_pure {α : Type} (a : α) : CalmV (pure a) := fun _ h => h
+/-- A block without a node, written out. -/
 theorem calm_unit : CalmV (⟨fun acc => (⟨⟩, acc)⟩ : LeanGtk.ViewM Gui.Msg PUnit) := fun _ h => h
+/-- Two blocks, one after the other. -/
 theorem calm_bind {α β : Type} {v : LeanGtk.ViewM Gui.Msg α} {f : α → LeanGtk.ViewM Gui.Msg β}
     (h : CalmV v) (hf : ∀ a, CalmV (f a)) : CalmV (v >>= f) := fun acc ha => hf _ _ (h acc ha)
+/-- A single node. -/
 theorem calm_emit {n : LeanGtk.Node Gui.Msg} (h : Calm n) : CalmV (.emit n) := by
   intro acc ha m hm
   exact (Array.mem_push.1 hm).elim (ha m) (fun e => e ▸ h)
@@ -38,12 +44,14 @@ theorem calm_leaf {n : LeanGtk.Node Gui.Msg} (h : n.handlers.onTap = none) (k : 
 /-- A node without a tap. -/
 theorem calm_box {n : LeanGtk.Node Gui.Msg} (h : n.handlers.onTap = none) (k : CalmAll n.children) : Calm n :=
   .mk n (h ▸ .none) k
+/-- A view as one node. -/
 theorem calm_one {v : LeanGtk.ViewM Gui.Msg PUnit} (h : CalmV v) : Calm v.one := by
   unfold LeanGtk.ViewM.one
   dsimp only
   split
   · exact h.nodes _ (Array.getElem_mem _)
   · exact calm_box rfl h.nodes
+/-- A change of the nodes that leaves handlers and children. -/
 theorem calm_map {v : LeanGtk.ViewM Gui.Msg PUnit} {f : LeanGtk.Node Gui.Msg → LeanGtk.Node Gui.Msg} (h : CalmV v)
     (same : ∀ n, (f n).handlers = n.handlers ∧ (f n).children = n.children) : CalmV (v.mapNodes f) := by
   intro acc ha m hm
@@ -52,6 +60,7 @@ theorem calm_map {v : LeanGtk.ViewM Gui.Msg PUnit} {f : LeanGtk.Node Gui.Msg →
   · obtain ⟨n, hn, rfl⟩ := Array.mem_map.1 hm
     obtain ⟨_, tap, kids⟩ := h.nodes n hn
     exact .mk _ ((same n).1 ▸ tap) ((same n).2 ▸ kids)
+/-- A loop over a list. -/
 theorem calm_for {α β : Type} {xs : List α} {init : β} {f : α → β → LeanGtk.ViewM Gui.Msg (ForInStep β)}
     (h : ∀ a b, CalmV (f a b)) : CalmV (forIn xs init f) := by
   rw [LeanGtk.ViewM.forIn_list]
@@ -64,18 +73,24 @@ theorem calm_for {α β : Type} {xs : List α} {init : β} {f : α → β → Le
     · exact calm_pure _
     · exact ih
 
+/-- `place` sends only `quiet` messages. -/
 theorem calm_place {b a v} (h : CalmV v) : CalmV (place b a v) := calm_map h fun _ => ⟨rfl, rfl⟩
+/-- `area` sends only `quiet` messages. -/
 theorem calm_area {b v} (h : CalmV v) : CalmV (area b v) := by
   refine calm_map (calm_emit (calm_box rfl ?_)) fun _ => ⟨rfl, rfl⟩
   intro c hc
   rw [Array.mem_singleton.1 hc]
   exact calm_one (calm_emit (calm_box rfl h.nodes))
+/-- `v.id` sends only `quiet` messages. -/
 theorem calm_id {α : Type} [LeanGtk.Storable α] {v : LeanGtk.ViewM Gui.Msg PUnit} {k : α} (h : CalmV v) :
     CalmV (v.id k) := by
   obtain ⟨_, tap, kids⟩ := calm_one h
   exact calm_emit (.mk _ tap kids)
+/-- `picture` sends only `quiet` messages. -/
 theorem calm_picture (b a d) : CalmV (picture b a d) := calm_place (calm_emit (calm_leaf rfl rfl))
+/-- `still` sends only `quiet` messages. -/
 theorem calm_still (s b a t l) : CalmV (still s b a t l) := calm_place (calm_emit (calm_leaf rfl rfl))
+/-- `label` sends only `quiet` messages. -/
 theorem calm_label (s b a t c l k) : CalmV (label s b a t c l k) := by
   unfold label
   peel_let
@@ -83,8 +98,10 @@ theorem calm_label (s b a t c l k) : CalmV (label s b a t c l k) := by
   split
   · with_reducible exact calm_unit
   · with_reducible exact calm_still ..
+/-- `control` sends only `quiet` messages. -/
 theorem calm_control {s b a k n tap d t r c} (h : QuietO tap) : CalmV (control s b a k n tap d t r c) :=
   calm_place (calm_emit (.mk _ h calmAll_nil))
+/-- `field` sends only `quiet` messages. -/
 theorem calm_field (s b a w n v c) : CalmV (field s b a w n v c) := by
   refine calm_place (calm_id (calm_emit (calm_box rfl ?_)))
   refine CalmV.nodes ?_
@@ -114,19 +131,28 @@ macro_rules
       | split
       | dsimp only)
 
+/-- `iconButton` sends only `quiet` messages. -/
 theorem calm_icon {s b a k i t tap o} (h : QuietO tap) : CalmV (iconButton s b a k i t tap o) := by
   unfold iconButton LeanGtk.Group iconAt; calm
+/-- `textButton` sends only `quiet` messages. -/
 theorem calm_text {s b a k t tap} (h : QuietO tap) : CalmV (textButton s b a k t tap) := by
   unfold textButton LeanGtk.Group; calm
+/-- `menubarView` sends only `quiet` messages. -/
 theorem calm_menubar (s b) : CalmV (menubarView s b) := by unfold menubarView LeanGtk.Group; calm
+/-- What a button of the tool bar sends is `quiet`. -/
 theorem buttonTap_quiet (s t) : QuietO (buttonTap s t) := by unfold buttonTap; calm
+/-- `choiceBox` sends only `quiet` messages. -/
 theorem calm_choice (s b r k n p i) : CalmV (choiceBox s b r k n p i) := by
   unfold choiceBox LeanGtk.Group iconAt; calm
+/-- `toolbarView` sends only `quiet` messages. -/
 theorem calm_toolbar (s b) : CalmV (toolbarView s b) := by
   unfold toolbarView LeanGtk.Group; calm [calm_icon, buttonTap_quiet, calm_choice]
+/-- `gotoView` sends only `quiet` messages. -/
 theorem calm_goto (s b r) : CalmV (gotoView s b r) := by unfold gotoView LeanGtk.Group; calm [calm_text]
+/-- `findView` sends only `quiet` messages. -/
 theorem calm_find (s b r) : CalmV (findView s b r) := by unfold findView LeanGtk.Group; calm [calm_text]
 
+/-- The bars send only `quiet` messages. -/
 theorem calm_bars {s bands key v} (h : barsView s bands key = some v) : CalmV v := by
   unfold barsView at h
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
@@ -140,6 +166,7 @@ def CalmStop : Stop → Prop
   | .field _ => True
   | .control _ tap => quiet tap = true
 
+/-- The stops of the Tab key that are found in a node send only `quiet` messages. -/
 theorem calm_stopsIn (n : LeanGtk.Node Gui.Msg) (found : List Stop) (h : Calm n) (hf : ∀ x ∈ found, CalmStop x) :
     ∀ x ∈ stopsIn n found, CalmStop x := by
   induction h generalizing found with

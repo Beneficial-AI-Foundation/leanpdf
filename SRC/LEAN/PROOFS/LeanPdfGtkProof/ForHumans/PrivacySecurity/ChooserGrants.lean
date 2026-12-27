@@ -153,11 +153,24 @@ private theorem start_ok (opts first) : ∀ c ∈ (begin opts first).2, cmdOk c 
   | failed why => exact fun _ h => (List.not_mem_nil h).elim
   | none => exact fun c hc => (update_says _ _ c hc).elim id fun k => (no_says rfl _ _ k).elim
 
+private theorem listens {opts first} (s : State) (sub) (h : sub ∈ (program opts first).subscriptions s) : ListensOnly sub := by
+  have h : sub ∈ [LeanGtk.Sub.activated .gesture, .rawKeys .held, .windowEvents .window, .scale .scaled] ++
+      Canvas.subscriptions s := by simpa [program, Overlay.subscriptions, Edit.subscriptions, Chrome.subscriptions,
+        Side.subscriptions, Files.subscriptions, Work.subscriptions] using h
+  simp only [Canvas.subscriptions, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl
+  · exact .inl rfl
+  · exact .inr (.inl ⟨_, rfl, fun _ => nothing fun _ _ => id⟩)
+  · exact .inr (.inr (.inl ⟨_, rfl, fun _ => nothing (no_says rfl)⟩))
+  · exact .inr (.inr (.inr ⟨_, rfl, fun _ => nothing (no_says rfl)⟩))
+  · exact .inr (.inl ⟨_, rfl, fun _ => nothing (no_says rfl)⟩)
+  · exact .inr (.inr (.inl ⟨_, rfl, fun e => nothing (no_says (by cases e <;> first | rfl | (rename_i b; cases b <;> rfl)))⟩))
+
 /-- `LeanPdfSpec.chooser_grant_is_selection` holds. -/
 theorem chooser_grant_is_selection : LeanPdfSpec.chooser_grant_is_selection := by
   refine ⟨fun s m path c hc a => ?_, fun s m g c hc a => ?_, fun s m path c hc a => ?_,
     ⟨fun s m c hc m' b => ?_, fun opts first c hc => ⟨no_answer (start_ok _ _ c hc), fun m' => later (start_ok _ _ c hc)⟩,
-      fun r => nothing fun _ _ => id, fun k => nothing fun _ _ => id⟩, fun session fx mc c hr a ha => ?_⟩
+      fun r => nothing fun _ _ => id, fun _ _ s sub h => listens s sub h⟩, fun session fx mc c hr a ha => ?_⟩
   · rcases update_says m s c hc with ok | h
     · rcases a with a | a <;> cases (no_answer ok).symm.trans a
     · exact says_file h a

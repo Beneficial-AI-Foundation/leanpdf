@@ -15,15 +15,19 @@ open LeanPdf.Shell.Gui
 section Chrome
 open Chrome
 
+/-- `paste`: what follows states no answer. -/
 theorem h_paste (s f t) : Ok (paste s f t) := by unfold paste; step_ok
+/-- `Chrome.goto`: what follows states no answer. -/
 theorem h_goto (s p t) : Ok (Chrome.goto s p t) := by unfold Chrome.goto; step_ok
 
 /-- Every row of a menu states no answer. -/
 theorem rowOf_quiet (s c) : Sends (rowOf s c).send := by unfold rowOf; step_ok
+/-- The rows with colours send `quiet` messages. -/
 theorem colours_quiet (s t) : ∀ r ∈ colourRows s t, Sends r.send := by
   intro r hr
   obtain ⟨c, -, rfl⟩ := List.mem_map.1 hr
   step_ok
+/-- The rows of a menu of the bar send `quiet` messages. -/
 theorem rowsOf_quiet (s t e) : ∀ r ∈ rowsOf s t e, Sends r.send := by
   intro r hr
   unfold rowsOf at hr
@@ -32,6 +36,7 @@ theorem rowsOf_quiet (s t e) : ∀ r ∈ rowsOf s t e, Sends r.send := by
   · exact List.mem_singleton.1 hr ▸ rowOf_quiet _ _
   · exact List.mem_singleton.1 hr ▸ .nil
   · exact colours_quiet _ _ r hr
+/-- The rows of a menu send `quiet` messages. -/
 theorem rows_quiet (s p) : ∀ r ∈ rows s p, Sends r.send := by
   intro r hr
   unfold rows at hr
@@ -69,6 +74,7 @@ theorem rows_quiet (s p) : ∀ r ∈ rows s p, Sends r.send := by
   · rw [List.mem_singleton.1 hr]
     step_ok
 
+/-- `Chrome.choose`: what follows states no answer. -/
 theorem h_choose (s r) : Ok (Chrome.choose s r) := by
   unfold Chrome.choose
   dsimp only
@@ -79,15 +85,22 @@ theorem h_choose (s r) : Ok (Chrome.choose s r) := by
       obtain ⟨p, -, hr⟩ := Option.bind_eq_some_iff.1 hr
       exact rows_quiet _ _ _ (List.mem_of_getElem? hr)
     step_ok
+/-- `Chrome.pressed`: what follows states no answer. -/
 theorem h_pressed (s p b a) : Ok (Chrome.pressed s p b a) := by unfold Chrome.pressed; step_ok
 /-- Every message to the chrome; the log of the files is one, but it is only shown. -/
 theorem h_update (m s) : Ok (Chrome.update m s) := by
   unfold Chrome.update; step_ok [h_paste, h_goto, h_choose, h_pressed]
+/-- `Chrome.notice`: what follows states no answer. -/
 theorem h_notice (n s) : Ok (Chrome.notice n s) := by unfold Chrome.notice; step_ok
+/-- `Chrome.answer`: what follows states no answer. -/
 theorem h_answer (w a s) : Ok (Chrome.answer w a s) := by unfold Chrome.answer; step_ok
+/-- `menuKey`: what follows states no answer. -/
 theorem h_menuKey (s p k a) : Ok (menuKey s p k a) := by unfold menuKey; step_ok [h_choose]
+/-- If `panelKey` takes a step, what follows states no answer. -/
 theorem h_panelKey (s k) : OkO (panelKey s k) := by unfold panelKey; step_ok [h_update]
+/-- `tab`: what follows states no answer. -/
 theorem h_tab (s b) : Ok (tab s b) := by unfold tab; step_ok
+/-- If `ringKey` takes a step, what follows states no answer. -/
 theorem h_ringKey (s k a) : OkO (ringKey s k a) := by
   unfold ringKey
   refine okO_bind fun ring => ?_
@@ -102,10 +115,13 @@ theorem h_ringKey (s k a) : OkO (ringKey s k a) := by
       · cases htap
     · cases htap
   step_ok [h_tab]
+/-- If `typingKey` takes a step, what follows states no answer. -/
 theorem h_typingKey (f k s) : OkO (typingKey f k s) := by
   unfold typingKey; dsimp only; step_ok [h_tab]
+/-- If `Chrome.first` takes a step, what follows states no answer. -/
 theorem h_first (k a s) : OkO (Chrome.first k a s) := by
   unfold Chrome.first; step_ok [h_menuKey, h_panelKey, h_typingKey, h_ringKey]
+/-- If `Chrome.key` takes a step, what follows states no answer. -/
 theorem h_key (k a s) : OkO (Chrome.key k a s) := by
   unfold Chrome.key; step_ok [h_tab]
 
@@ -117,14 +133,23 @@ def Keeps (c : Part) (r : Step Part) : Prop := r.part.files = none ∨ r.part.fi
 /-- The same for a step that may not be taken. -/
 def KeepsO (c : Part) (r : Option (Step Part)) : Prop := ∀ t, r = some t → Keeps c t
 
+/-- A step that leaves the log. -/
 theorem keeps_of {c : Part} {r : Step Part} (h : r.part.files = c.files) : Keeps c r := .inr h
+/-- `c.shut` leaves the log. -/
 theorem shut_files (c : Part) : c.shut.files = c.files := rfl
+/-- `c.still` leaves the log. -/
 theorem still_files (c : Part) : c.still.files = c.files := by unfold Part.still; split <;> rfl
+/-- `c.pop` leaves the log. -/
 theorem pop_files (c : Part) (p) : (c.pop p).files = c.files := still_files c.shut
+/-- `c.write` leaves the log. -/
 theorem write_files (c : Part) (f) : (c.write f).files = c.files := rfl
+/-- `Chrome.say` leaves the log. -/
 theorem say_files (s c t) : (Chrome.say s c t).files = c.files := rfl
+/-- `Chrome.forget` leaves the log. -/
 theorem forget_files (s) : (Chrome.forget s).files = s.chrome.files := by unfold Chrome.forget; dsimp only; split <;> rfl
+/-- No step is taken. -/
 theorem keepsO_none {c} : KeepsO c none := fun _ h => (Option.some_ne_none _ h.symm).elim
+/-- A step that is taken. -/
 theorem keepsO_some {c r} (h : Keeps c r) : KeepsO c (some r) := fun _ e => Option.some.inj e ▸ h
 
 /-- Goes through a step for `Keeps`. -/
@@ -142,10 +167,14 @@ macro_rules
           or_true]; done)
       | dsimp only)
 
+/-- `paste` leaves the log or closes the panel. -/
 theorem k_paste (s f t) : Keeps s.chrome (paste s f t) := by unfold paste; keeps
+/-- `Chrome.goto` leaves the log or closes the panel. -/
 theorem k_goto (s p t) (h : p.files = s.chrome.files) : Keeps s.chrome (Chrome.goto s p t) := by
   unfold Chrome.goto; split <;> exact .inr h
+/-- `Chrome.choose` leaves the log or closes the panel. -/
 theorem k_choose (s r) : Keeps s.chrome (Chrome.choose s r) := by unfold Chrome.choose; keeps
+/-- `Chrome.pressed` leaves the log or closes the panel. -/
 theorem k_pressed (s p b a) : Keeps s.chrome (Chrome.pressed s p b a) := by unfold Chrome.pressed; keeps
 /-- A text that names no page stays in its field. -/
 theorem k_stays {c : Part} {r : Step Part} (g : Keeps c r) (t : Option String) (f : Option Typing) (n : Nat) :
@@ -171,11 +200,17 @@ theorem k_update (m s) (h : quiet (.chrome m) = true) : Keeps s.chrome (Chrome.u
         exact k_stays g _ _ _
     | _ => dsimp only; keeps
   | _ => dsimp only; keeps [k_paste _ _ _, k_choose _ _, k_pressed _ _ _ _, k_goto _ _ _ (still_files _)]
+/-- `Chrome.notice` leaves the log or closes the panel. -/
 theorem k_notice (n s) : Keeps s.chrome (Chrome.notice n s) := by unfold Chrome.notice; keeps
+/-- `Chrome.answer` leaves the log or closes the panel. -/
 theorem k_answer (w a s) : Keeps s.chrome (Chrome.answer w a s) := by unfold Chrome.answer; keeps
+/-- `menuKey` leaves the log or closes the panel. -/
 theorem k_menuKey (s p k a) : Keeps s.chrome (menuKey s p k a) := by unfold menuKey; keeps [k_choose _ _]
+/-- If `panelKey` takes a step, it leaves the log or closes the panel. -/
 theorem k_panelKey (s k) : KeepsO s.chrome (panelKey s k) := by unfold panelKey; keeps [k_update _ _ rfl]
+/-- `tab` leaves the log or closes the panel. -/
 theorem k_tab (s b) : Keeps s.chrome (tab s b) := by unfold tab; keeps
+/-- If `ringKey` takes a step, it leaves the log or closes the panel. -/
 theorem k_ringKey (s k a) : KeepsO s.chrome (ringKey s k a) := by
   intro t ht
   unfold ringKey at ht
@@ -189,9 +224,12 @@ theorem k_ringKey (s k a) : KeepsO s.chrome (ringKey s k a) := by
     · exact Option.some.inj ht ▸ .inr rfl
     · exact Option.some.inj ht ▸ .inr rfl
     · cases ht
+/-- If `typingKey` takes a step, it leaves the log or closes the panel. -/
 theorem k_typingKey (f k s) : KeepsO s.chrome (typingKey f k s) := by unfold typingKey; keeps [k_tab _ _]
+/-- If `Chrome.first` takes a step, it leaves the log or closes the panel. -/
 theorem k_first (k a s) : KeepsO s.chrome (Chrome.first k a s) := by
   unfold Chrome.first; keeps [k_menuKey _ _ _ _, k_panelKey _ _, k_typingKey _ _ _, k_ringKey _ _ _]
+/-- If `Chrome.key` takes a step, it leaves the log or closes the panel. -/
 theorem k_key (k a s) : KeepsO s.chrome (Chrome.key k a s) := by
   unfold Chrome.key
   dsimp only

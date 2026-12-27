@@ -21,21 +21,29 @@ def calm : Gui.Msg → Bool
 /-- All messages of a list are `calm`. -/
 def Calms (l : List Gui.Msg) : Prop := ∀ m ∈ l, calm m = true
 
+/-- No message. -/
 theorem Calms.nil : Calms [] := fun _ h => (List.not_mem_nil h).elim
+/-- One more message. -/
 theorem Calms.cons {c l} (h : calm c = true) (t : Calms l) : Calms (c :: l) := fun x hx =>
   (List.mem_cons.1 hx).elim (fun e => e ▸ h) (t x)
+/-- Two lists of messages. -/
 theorem Calms.append {l l'} (h : Calms l) (t : Calms l') : Calms (l ++ l') := fun x hx =>
   (List.mem_append.1 hx).elim (h x) (t x)
+/-- Messages made from a list. -/
 theorem Calms.map {α : Type} {l : List α} {f : α → Gui.Msg} (h : ∀ a, calm (f a) = true) : Calms (l.map f) := by
   intro x hx; obtain ⟨a, -, rfl⟩ := List.mem_map.1 hx; exact h a
 /-- The same for a message that may not be there. -/
 def CalmO (o : Option Gui.Msg) : Prop := ∀ t, o = some t → calm t = true
+/-- No message. -/
 theorem CalmO.none : CalmO none := fun _ h => (Option.some_ne_none _ h.symm).elim
+/-- A message that is there. -/
 theorem CalmO.some {m} (h : calm m = true) : CalmO (some m) := fun _ e => Option.some.inj e ▸ h
+/-- Messages made from some elements of a list. -/
 theorem Calms.filterMap {α : Type} {l : List α} {f : α → Option Gui.Msg} (h : ∀ a, CalmO (f a)) :
     Calms (l.filterMap f) := by
   intro x hx; obtain ⟨a, -, ha⟩ := List.mem_filterMap.1 hx; exact h a x ha
 
+/-- A message that may not be there, as a list. -/
 theorem Calms.toList {o : Option Gui.Msg} (h : CalmO o) : Calms o.toList := by
   intro x hx; exact h x (Option.mem_toList.1 hx)
 
@@ -54,34 +62,42 @@ macro "calms" : tactic => `(tactic|
     | split
     | dsimp only)
 
+/-- What `Canvas.pageWants` sends is `calm`. -/
 theorem n_page (s c b) : Calms (Canvas.pageWants s c b) := by
   unfold Canvas.pageWants
   calms
+/-- What `Canvas.tileWants` sends is `calm`. -/
 theorem n_tile (s c) : Calms (Canvas.tileWants s c) := by
   unfold Canvas.tileWants
   exact .append (.map fun _ => rfl) (.map fun _ => rfl)
+/-- What `Canvas.settle` sends is `calm`. -/
 theorem n_settle (s c) : Calms (Canvas.settle s c).send := .append (n_page _ _ _) (n_tile _ _)
+/-- What `Canvas.goTo` sends is `calm`. -/
 theorem n_goTo (s c p b) : Calms (Canvas.goTo s c p b).send := by
   unfold Canvas.goTo
   dsimp only
   split
   · exact .nil
   · exact n_settle _ _
+/-- What `Canvas.keep` sends is `calm`. -/
 theorem n_keep (s c v t) : Calms (Canvas.keep s c v t).send := by
   unfold Canvas.keep
   dsimp only
   split
   · exact n_goTo _ _ _ _
   · exact n_settle _ _
+/-- `Work.ask` sends no message. -/
 theorem n_ask (s w p) : (Work.ask s w p).send = [] := by
   unfold Work.ask
   dsimp only
   split
   · split <;> rfl
   · unfold Work.watch; split <;> rfl
+/-- What `Side.settle` sends is `calm`. -/
 theorem n_side (s r) (h : Calms r.send) : Calms (Side.settle s r).send := by
   unfold Side.settle
   exact .append (.append h (.map fun _ => rfl)) (.map fun _ => rfl)
+/-- What `Overlay.settle` sends is `calm`. -/
 theorem n_overlay (s r) (h : Calms r.send) : Calms (Overlay.settle s r).send := by
   unfold Overlay.settle
   dsimp only
@@ -118,6 +134,7 @@ theorem n_handle (m s) (h : calm m = true) :
     split <;> exact .nil
   · cases h
 
+/-- A run over `calm` messages leaves the panel. -/
 theorem n_run (n) (ms : List Gui.Msg) (s cmds) (h : Calms ms) : (run n ms s cmds).1.chrome.files = s.chrome.files := by
   induction n generalizing ms s cmds with
   | zero => cases ms <;> rfl

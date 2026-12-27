@@ -29,7 +29,7 @@ shows the capability monitor's own log:
 When it has come, the panel is open with exactly this log. At the start no log is shown.
 (2) In every state and for every message: a log that is shown afterwards was shown before, or is the one that this
 message brings.
-(3) While the panel is open, the window contains each line of the list that is on screen, as far as the user has
+(3) While the panel is open, and the window has its bars as it always has for a user, the window contains each line of the list that is on screen, as far as the user has
 scrolled.
 (4) The list has one row for each entry of the log, in the same order. A row that is too long is cut into several
 lines, and these lines together are the row: nothing is left out.

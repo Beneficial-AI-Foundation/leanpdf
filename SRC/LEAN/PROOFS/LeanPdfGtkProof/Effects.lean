@@ -26,6 +26,7 @@ def Within (allow : WindowAnswer → Prop) : Nat → OpPred
 
 variable {allow : WindowAnswer → Prop}
 
+/-- What is within the bound for `n` nested tasks is within the one for more. -/
 theorem Within.succ (n : Nat) : ∀ β (o : Op β), Within allow n β o → Within allow (n + 1) β o := by
   induction n with
   | zero => intro β o h; cases o <;> simp_all [Within]
@@ -35,6 +36,7 @@ theorem Within.succ (n : Nat) : ∀ β (o : Op β), Within allow n β o → With
       | exact h
       | exact App.AllOps.mono ih _ h
 
+/-- `Within` admits a task only with all operations of its program. -/
 theorem Within.closed (n : Nat) : (Within allow n).Closed := by
   intro β o h
   cases o <;> first
@@ -52,6 +54,7 @@ theorem Within.own (n : Nat) {β : Type} {o : Op β} (h : Within allow n β o) :
 
 /-! ### Loops -/
 
+/-- A loop over a list: the operations of its rounds. -/
 theorem allOps_forIn {P : OpPred} {α β : Type} (l : List α) (b : β) (f : α → β → App (ForInStep β))
     (h : ∀ a b, (f a b).AllOps P) : (forIn l b f : App β).AllOps P := by
   induction l generalizing b with
@@ -63,14 +66,17 @@ theorem allOps_forIn {P : OpPred} {α β : Type} (l : List α) (b : β) (f : α 
     | done => trivial
     | yield b => exact ih b
 
+/-- A loop over an array: the operations of its rounds. -/
 theorem allOps_forIn_array {P : OpPred} {α β : Type} (l : Array α) (b : β) (f : α → β → App (ForInStep β))
     (h : ∀ a b, (f a b).AllOps P) : (forIn l b f : App β).AllOps P := by
   rw [← Array.forIn_toList]; exact allOps_forIn _ _ _ h
 
+/-- A loop over numbers: the operations of its rounds. -/
 theorem allOps_forIn_range {P : OpPred} {β : Type} (r : Std.Legacy.Range) (b : β) (f : Nat → β → App (ForInStep β))
     (h : ∀ a b, (f a b).AllOps P) : (forIn r b f : App β).AllOps P := by
   rw [Std.Legacy.Range.forIn_eq_forIn_range']; exact allOps_forIn _ _ _ h
 
+/-- `mapM` over a list: the operations of its rounds. -/
 theorem allOps_mapM {P : OpPred} {α β : Type} (l : List α) (f : α → App β) (h : ∀ a, (f a).AllOps P) :
     (l.mapM f).AllOps P := by
   have loop (l : List α) (done : List β) : (List.mapM.loop f l done).AllOps P := by
@@ -92,28 +98,36 @@ def plainOp {β : Type} : Op β → Bool
 
 variable {n : Nat}
 
+/-- A plain operation is allowed. -/
 theorem ops_op {β : Type} {o : Op β} (h : plainOp o = true) : (App.op o).AllOps (Within allow n) := by
   change Within allow n β o
   cases n <;> cases o <;> simp_all [Within, ToolkitOp, OwnOp, plainOp]
 
+/-- A task is allowed if all operations of its program are. -/
 theorem ops_fork {β : Type} {p : App β} {d : Bool} (h : p.AllOps (Within allow n)) :
     (App.op (.fork p d)).AllOps (Within allow (n + 1)) := h
 
+/-- An answer that is allowed may be stated. -/
 theorem ops_answer {a : WindowAnswer} (h : allow a) : (App.op (.windowAnswer a)).AllOps (Within allow n) := by
   cases n <;> exact h
 
+/-- A program with a handler for errors. -/
 theorem ops_try {P : OpPred} {α : Type} {m : App α} {h : IO.Error → App α} (hm : m.AllOps P)
     (hh : ∀ e, (h e).AllOps P) : (App.tryCatch m h).AllOps P := ⟨hm, hh⟩
 
+/-- Two programs, one after the other. -/
 theorem ops_bind {P : OpPred} {α β : Type} {m : App β} {f : β → App α} (hm : m.AllOps P)
     (hf : ∀ x, (f x).AllOps P) : (m >>= f).AllOps P := ⟨hm, hf⟩
 
+/-- A program whose result is changed. -/
 theorem ops_map {P : OpPred} {α β : Type} {m : App β} {f : β → α} (hm : m.AllOps P) :
     (f <$> m).AllOps P := ⟨hm, fun _ => trivial⟩
 
+/-- A program whose result is dropped. -/
 theorem ops_discard {P : OpPred} {α : Type} {m : App α} (hm : m.AllOps P) : (discard m).AllOps P :=
   ⟨hm, fun _ => trivial⟩
 
+/-- The same operations with deeper nested tasks allowed. -/
 theorem ops_up {α : Type} {p : App α} (h : p.AllOps (Within allow n)) : p.AllOps (Within allow (n + 1)) :=
   App.AllOps.mono (Within.succ n) p h
 
@@ -143,71 +157,98 @@ macro_rules
 
 /-! ### The client of the worker -/
 
+/-- The operations of `App.monoMsNow` are allowed. -/
 theorem ms_ops : App.monoMsNow.AllOps (Within allow n) := by unfold App.monoMsNow; all_ops
 
+/-- The operations of `c.stopped` are allowed. -/
 theorem stopped_ops (c : Client) (e) : (c.stopped e).AllOps (Within allow n) := by
   unfold Client.stopped; all_ops [ms_ops]
 
+/-- The operations of `c.readFrame` are allowed. -/
 theorem readFrame_ops (c : Client) (cap : Nat) : (c.readFrame cap).AllOps (Within allow n) := by
   unfold Client.readFrame; all_ops
 
+/-- The operations of `c.ask` are allowed. -/
 theorem ask_ops (c : Client) (f) : (c.ask f).AllOps (Within allow n) := by
   unfold Client.ask Client.sendRaw Client.readResponse; all_ops [readFrame_ops]
 
+/-- The operations of `c.watch` are allowed. -/
 theorem watch_ops (c : Client) (t ms) {g : App (Option Worker.ClientError)} (h : g.AllOps (Within allow n)) :
     (c.watch t ms g).AllOps (Within allow n) := by
   unfold Client.watch; all_ops [ms_ops]
 
+/-- The operations of `c.request` are allowed. -/
 theorem request_ops (c : Client) (r ms) {g : App (Option Worker.ClientError)} (h : g.AllOps (Within allow (n + 1))) :
     (c.request r ms g).AllOps (Within allow (n + 1)) := by
   unfold Client.request; all_ops [ask_ops, watch_ops]
 
+/-- The operations of `c.killedBySignal` are allowed. -/
 theorem killed_ops (c : Client) (e) : (c.killedBySignal e).AllOps (Within allow n) := by
   unfold Client.killedBySignal; all_ops [ms_ops]
 
+/-- The operations of `spawn` are allowed. -/
 theorem spawn_ops (l s t o) : (spawn l s t o).AllOps (Within allow n) := by unfold spawn; all_ops
 
+/-- The operations of `startReady` are allowed. -/
 theorem ready_ops (l s t o ms) {g : App (Option Worker.ClientError)} (h : g.AllOps (Within allow (n + 1))) (again) :
     (startReady l s t o ms g again).AllOps (Within allow (n + 1)) := by
   induction again with
   | zero => unfold startReady; all_ops [spawn_ops, request_ops]
   | succ k ih => unfold startReady; all_ops [spawn_ops, request_ops, killed_ops]
 
+/-- The operations of `strictCheckFresh` are allowed. -/
 theorem strictCheck_ops (l s b st pl ms t o) : (strictCheckFresh l s b st pl ms t o).AllOps (Within allow (n + 1)) := by
   unfold strictCheckFresh; all_ops [ready_ops, request_ops, stopped_ops]
 
 /-! ### The worker session -/
 
+/-- The session with one worker, as `Gui.Session` holds it. -/
 abbrev WSession := Worker.ClientApp.Session
 
+/-- The operations of `s.next` are allowed. -/
 theorem next_ops (s : WSession) (w) : (s.next w).AllOps (Within allow n) := by
   unfold Session.next; all_ops
+/-- The operations of `s.gone` are allowed. -/
 theorem gone_ops (s : WSession) (d) : (s.gone d).AllOps (Within allow n) := by unfold Session.gone; all_ops
+/-- The operations of `s.abortCheck` are allowed. -/
 theorem abort_ops (s : WSession) (q e) : (s.abortCheck q e).AllOps (Within allow n) := by
   unfold Session.abortCheck; all_ops
+/-- The operations of `s.dropClient` are allowed. -/
 theorem dropClient_ops (s : WSession) : s.dropClient.AllOps (Within allow n) := by
   unfold Session.dropClient; all_ops
+/-- The operations of `s.openIn` are allowed. -/
 theorem openIn_ops (s : WSession) (c d) : (s.openIn c d).AllOps (Within allow (n + 1)) := by
   unfold Session.openIn; all_ops [request_ops, gone_ops]
+/-- The operations of `s.ensureClient` are allowed. -/
 theorem ensure_ops (s : WSession) (d) : (s.ensureClient d).AllOps (Within allow (n + 1)) := by
   unfold Session.ensureClient; all_ops [ready_ops, gone_ops, openIn_ops, stopped_ops, dropClient_ops]
+/-- The operations of `s.serve` are allowed. -/
 theorem serve_ops (s : WSession) (q d) : (s.serve q d).AllOps (Within allow (n + 1)) := by
   unfold Session.serve; all_ops [ensure_ops, gone_ops, ms_ops, ask_ops, abort_ops, stopped_ops, dropClient_ops]
+/-- The operations of `s.run` are allowed. -/
 theorem run_ops (s : WSession) : s.run.AllOps (Within allow (n + 1)) := by
   unfold Session.run; all_ops [next_ops, serve_ops, dropClient_ops]
+/-- The operations of `Session.start` are allowed. -/
 theorem start_ops (c) : (Session.start c).AllOps (Within allow (n + 2)) := by
   unfold Session.start; all_ops [run_ops]
+/-- The operations of `Session.wakeUp` are allowed. -/
 theorem wake_ops (w) : (Session.wakeUp w).AllOps (Within allow n) := by unfold Session.wakeUp; all_ops
+/-- The operations of `s.submit` are allowed. -/
 theorem wsubmit_ops (s : WSession) (d r p) : (s.submit d r p).AllOps (Within allow n) := by
   unfold Worker.ClientApp.Session.submit; all_ops [ms_ops, wake_ops]
+/-- The operations of `s.setDoc` are allowed. -/
 theorem setDoc_ops (s : WSession) (d) : (s.setDoc d).AllOps (Within allow n) := by
   unfold Session.setDoc; all_ops [wake_ops]
+/-- The operations of `s.raise` are allowed. -/
 theorem raise_ops (s : WSession) (i p) : (s.raise i p).AllOps (Within allow n) := by
   unfold Session.raise; all_ops [ms_ops]
+/-- The operations of `s.cancel` are allowed. -/
 theorem cancel_ops (s : WSession) (i) : (s.cancel i).AllOps (Within allow n) := by
   unfold Session.cancel; all_ops
+/-- The operations of `s.shutdown` are allowed. -/
 theorem wshutdown_ops (s : WSession) (ms) : (s.shutdown ms).AllOps (Within allow n) := by
   unfold Worker.ClientApp.Session.shutdown; all_ops [wake_ops, ms_ops]
+/-- The operations of `s.takeLastStop` are allowed. -/
 theorem lastStop_ops (s : WSession) : s.takeLastStop.AllOps (Within allow n) := by
   unfold Session.takeLastStop; all_ops
 
@@ -215,49 +256,73 @@ theorem lastStop_ops (s : WSession) : s.takeLastStop.AllOps (Within allow n) := 
 
 open LeanPdf.Shell.Gui LeanPdf.Shell.App
 
+/-- The operations of `s.collect` are allowed. -/
 theorem collect_ops (s : Gui.Session) (w) : (s.collect w).AllOps (Within allow n) := by
   unfold Gui.Session.collect; all_ops
+/-- The operations of `s.of` are allowed. -/
 theorem of_ops (s : Gui.Session) (w) : (s.of w).AllOps (Within allow n) := by unfold Gui.Session.of; all_ops
+/-- The operations of `s.submit` are allowed. -/
 theorem submit_ops (s : Gui.Session) (i r p w) : (s.submit i r p w).AllOps (Within allow n) := by
   unfold Gui.Session.submit; all_ops [of_ops, wsubmit_ops]
+/-- The operations of `s.setDocument` are allowed. -/
 theorem setDocument_ops (s : Gui.Session) (d) : (s.setDocument d).AllOps (Within allow n) := by
   unfold Gui.Session.setDocument; all_ops [setDoc_ops]
+/-- The operations of `s.setPreview` are allowed. -/
 theorem setPreview_ops (s : Gui.Session) (d) : (s.setPreview d).AllOps (Within allow (n + 2)) := by
   unfold Gui.Session.setPreview; all_ops [setDoc_ops, start_ops]
+/-- The operations of `s.withOpen` are allowed. -/
 theorem withOpen_ops (s : Gui.Session) (i) {f : WSession → Nat → App Unit}
     (h : ∀ w i, (f w i).AllOps (Within allow n)) : (s.withOpen i f).AllOps (Within allow n) := by
   unfold Gui.Session.withOpen; all_ops [of_ops, h]
+/-- The operations of `s.lastStop` are allowed. -/
 theorem glastStop_ops (s : Gui.Session) : s.lastStop.AllOps (Within allow n) := by
   unfold Gui.Session.lastStop; all_ops [lastStop_ops]
+/-- The operations of `s.work` are allowed. -/
 theorem work_ops (s : Gui.Session) (f) : (s.work f).AllOps (Within allow (n + 2)) := by
   unfold Gui.Session.work
   all_ops [submit_ops, withOpen_ops, glastStop_ops, collect_ops, setDocument_ops, setPreview_ops, cancel_ops, raise_ops]
+/-- The operations of `s.shutdown` are allowed. -/
 theorem gshutdown_ops (s : Gui.Session) : s.shutdown.AllOps (Within allow n) := by
   unfold Gui.Session.shutdown; all_ops [wshutdown_ops]
+/-- The operations of `s.check` are allowed. -/
 theorem check_ops (s : Gui.Session) (m) : (s.check m).AllOps (Within allow n) := by
   unfold Gui.Session.check; all_ops [collect_ops]
 
+/-- The operations of `d.run` are allowed. -/
 theorem run_ops' (d : Exec.Desk) {p : App FileReply} (h : p.AllOps (Within allow n)) :
     (d.run p).AllOps (Within allow (n + 1)) := by unfold Exec.Desk.run; all_ops
+/-- The operations of `d.inTurn` are allowed. -/
 theorem inTurn_ops (d : Exec.Desk) {p : App ChooserReply} (h : p.AllOps (Within allow n)) :
     (d.inTurn p).AllOps (Within allow (n + 1)) := by unfold Exec.Desk.inTurn; all_ops
+/-- The operations of `d.collect` are allowed. -/
 theorem dcollect_ops (d : Exec.Desk) : d.collect.AllOps (Within allow n) := by unfold Exec.Desk.collect; all_ops
+/-- The operations of `Exec.read` are allowed. -/
 theorem read_ops (g c) : (Exec.read g c).AllOps (Within allow n) := by unfold Exec.read; all_ops
+/-- The operations of `Exec.look` are allowed. -/
 theorem look_ops (p) : (Exec.look p).AllOps (Within allow n) := by unfold Exec.look; all_ops
+/-- The operations of `Save.diskStateApp` are allowed. -/
 theorem disk_ops (o g) : (Save.diskStateApp o g).AllOps (Within allow n) := by unfold Save.diskStateApp; all_ops
+/-- The operations of `Save.seedApp` are allowed. -/
 theorem seed_ops (e) : (Save.seedApp e).AllOps (Within allow n) := by unfold Save.seedApp; all_ops
+/-- The operations of `Exec.write` are allowed. -/
 theorem write_ops (g b f) : (Exec.write g b f).AllOps (Within allow n) := by
   unfold Exec.write Save.writeAtomicApp; all_ops [disk_ops]
+/-- The operations of `Exec.file` are allowed. -/
 theorem file_ops (d f) : (Exec.file d f).AllOps (Within allow (n + 2)) := by
   unfold Exec.file
   all_ops [dcollect_ops, run_ops', read_ops, look_ops, disk_ops, seed_ops, write_ops, strictCheck_ops]
+/-- The operations of `Exec.startFolder` are allowed. -/
 theorem folder_ops (s d) : (Exec.startFolder s d).AllOps (Within allow n) := by
   unfold Exec.startFolder; cases d <;> dsimp only [Option.elim] <;> all_ops
+/-- The operations of `Exec.list` are allowed. -/
 theorem list_ops (p) : (Exec.list p).AllOps (Within allow n) := by unfold Exec.list; all_ops
+/-- The operations of `Exec.begin` are allowed. -/
 theorem begin_ops (s d) : (Exec.begin s d).AllOps (Within allow n) := by
   unfold Exec.begin; all_ops [folder_ops, list_ops]
+/-- The operations of `Exec.tell` are allowed. -/
 theorem tell_ops {a} (h : allow a) : (Exec.tell a).AllOps (Within allow n) := by
   exact ⟨ops_answer h, fun _ => trivial⟩
+/-- The operations of `Exec.log` are allowed. -/
 theorem log_ops (f) : (Exec.log f).AllOps (Within allow n) := by unfold Exec.log; all_ops
 
 /-- The answer to the monitor that an effect stands for. -/
@@ -266,10 +331,12 @@ def tells : Fx → Option WindowAnswer
   | .link (.openUri u) => some (.link u)
   | _ => none
 
+/-- The operations of `Exec.chooser` are allowed. -/
 theorem chooser_ops (d f) (h : ∀ a, f = .answer a → allow a) : (Exec.chooser d f).AllOps (Within allow (n + 1)) := by
   unfold Exec.chooser
   all_ops [inTurn_ops, begin_ops, list_ops]
   exact tell_ops (h _ rfl)
+/-- The operations of `Exec.link` are allowed. -/
 theorem link_ops (d f) (h : ∀ u, f = .openUri u → allow (.link u)) : (Exec.link d f).AllOps (Within allow (n + 1)) := by
   unfold Exec.link
   all_ops
@@ -290,6 +357,7 @@ theorem effect_ops (s : Gui.Session) (f : Fx) (h : ∀ a, tells f = some a → a
 section
 variable {μ ε ρ : Type}
 
+/-- A request of the host, when effects and checks are allowed. -/
 theorem perform_ops {h : Host.Handlers μ ε ρ} (he : ∀ e, (h.effect e).AllOps (Within allow n))
     (hc : ∀ m, (h.check m).AllOps (Within allow n)) (r : Host.Req μ ε) : (r.perform h).AllOps (Within allow n) := by
   cases r <;> first
@@ -297,6 +365,7 @@ theorem perform_ops {h : Host.Handlers μ ε ρ} (he : ∀ e, (h.effect e).AllOp
     | exact hc _
     | exact ops_op rfl
 
+/-- A tree of requests of the host. -/
 theorem tree_ops {h : Host.Handlers μ ε ρ} (he : ∀ e, (h.effect e).AllOps (Within allow n))
     (hc : ∀ m, (h.check m).AllOps (Within allow n)) {α : Type} (t : Host.Tree μ ε ρ α) :
     (t.toApp h).AllOps (Within allow n) := by
@@ -304,6 +373,7 @@ theorem tree_ops {h : Host.Handlers μ ε ρ} (he : ∀ e, (h.effect e).AllOps (
   | pure a => trivial
   | ask r k ih => exact ⟨⟨⟨perform_ops he hc r, fun _ => trivial⟩, fun _ => trivial⟩, ih⟩
 
+/-- A program of the host. -/
 theorem host_ops {h : Host.Handlers μ ε ρ} (he : ∀ e, (h.effect e).AllOps (Within allow n))
     (hc : ∀ m, (h.check m).AllOps (Within allow n)) {S α : Type} (s : S) (x : Host.Host μ ε ρ S α) :
     (Host.Host.toApp h s x).AllOps (Within allow n) := by
@@ -318,8 +388,10 @@ def Plain (host : WindowHost) : Prop :=
     (∀ e, (h.effect e).AllOps (Within allow n)) → (∀ m, (h.check m).AllOps (Within allow n)) →
     (host fonts h prog config).AllOps (Within allow n)
 
+/-- The host for X11 adds only operations that are allowed. -/
 theorem x11_plain : Plain x11Host := fun _ _ _ _ _ _ he hc => ⟨host_ops he hc _ _, fun _ => trivial⟩
 
+/-- The host for macOS adds only operations that are allowed. -/
 theorem mac_plain : Plain macHost := fun _ _ _ _ _ _ he hc => by
   refine ⟨?_, fun _ => trivial⟩
   unfold Host.runMac
@@ -327,15 +399,22 @@ theorem mac_plain : Plain macHost := fun _ _ _ _ _ _ he hc => by
   · trivial
   · exact host_ops he hc _ _
 
+/-- The operations of `startWorker` are allowed. -/
 theorem workerStart_ops : startWorker.AllOps (Within allow (n + 2)) := by
   unfold startWorker; all_ops [start_ops]
+/-- The operations of `readFile` are allowed. -/
 theorem gread_ops (f) : (readFile f).AllOps (Within allow n) := by unfold readFile; all_ops
+/-- The operations of `Chrome.readFonts` are allowed. -/
 theorem fonts_ops (l) : (Chrome.readFonts l).AllOps (Within allow n) := by unfold Chrome.readFonts; all_ops
+/-- The operations of `startSize` are allowed. -/
 theorem size_ops : startSize.AllOps (Within allow n) := by unfold startSize; all_ops
+/-- The operations of `Exec.Desk.new` are allowed. -/
 theorem desk_ops (w a b) : (Exec.Desk.new w a b).AllOps (Within allow n) := by unfold Exec.Desk.new; all_ops
+/-- The operations of `Gui.start` are allowed. -/
 theorem gstart_ops (args setup) : (Gui.start args setup).AllOps (Within allow (n + 2)) := by
   unfold Gui.start
   all_ops [workerStart_ops, gread_ops, fonts_ops, size_ops, desk_ops, setDocument_ops, submit_ops]
+/-- `App.exit` is allowed. -/
 theorem exit_ops {α : Type} (c) : (App.exit c : App α).AllOps (Within allow n) :=
   (App.allOps_exit c).2 (ops_op (o := Op.exit c) rfl)
 

@@ -50,37 +50,56 @@ def QuietO (m : Option Gui.Msg) : Prop := ∀ t, m = some t → quiet t = true
 
 variable {π α : Type}
 
+/-- No command. -/
 theorem Cmds.nil : Cmds [] := fun _ h => (List.not_mem_nil h).elim
+/-- One more command. -/
 theorem Cmds.cons {c l} (h : cmdOk c) (t : Cmds l) : Cmds (c :: l) := by
   intro x hx; exact (List.mem_cons.1 hx).elim (fun e => e ▸ h) (t x)
+/-- Two lists of commands. -/
 theorem Cmds.append {l l'} (h : Cmds l) (t : Cmds l') : Cmds (l ++ l') := fun x hx =>
   (List.mem_append.1 hx).elim (h x) (t x)
+/-- Commands made from a list. -/
 theorem Cmds.map {l : List α} {f : α → Gui.Cmd} (h : ∀ a, cmdOk (f a)) : Cmds (l.map f) := by
   intro x hx; obtain ⟨a, -, rfl⟩ := List.mem_map.1 hx; exact h a
+/-- No message. -/
 theorem Sends.nil : Sends [] := fun _ h => (List.not_mem_nil h).elim
+/-- One more message. -/
 theorem Sends.cons {c l} (h : quiet c = true) (t : Sends l) : Sends (c :: l) := by
   intro x hx; exact (List.mem_cons.1 hx).elim (fun e => e ▸ h) (t x)
+/-- Two lists of messages. -/
 theorem Sends.append {l l'} (h : Sends l) (t : Sends l') : Sends (l ++ l') := fun x hx =>
   (List.mem_append.1 hx).elim (h x) (t x)
+/-- Messages made from a list. -/
 theorem Sends.map {l : List α} {f : α → Gui.Msg} (h : ∀ a, quiet (f a) = true) : Sends (l.map f) := by
   intro x hx; obtain ⟨a, -, rfl⟩ := List.mem_map.1 hx; exact h a
+/-- Messages made from some elements of a list. -/
 theorem Sends.filterMap {l : List α} {f : α → Option Gui.Msg} (h : ∀ a, QuietO (f a)) : Sends (l.filterMap f) := by
   intro x hx; obtain ⟨a, -, ha⟩ := List.mem_filterMap.1 hx; exact h a x ha
+/-- Several messages for each element of a list. -/
 theorem Sends.flatMap {l : List α} {f : α → List Gui.Msg} (h : ∀ a, Sends (f a)) : Sends (l.flatMap f) := by
   intro x hx; obtain ⟨a, -, ha⟩ := List.mem_flatMap.1 hx; exact h a x ha
+/-- A message that may not be there, as a list. -/
 theorem Sends.toList {o : Option Gui.Msg} (h : QuietO o) : Sends o.toList := by
   intro x hx; exact h x (Option.mem_toList.1 hx)
+/-- No message. -/
 theorem QuietO.none : QuietO none := fun _ h => (Option.some_ne_none _ h.symm).elim
+/-- A message that is there. -/
 theorem QuietO.some {m} (h : quiet m = true) : QuietO (some m) := fun _ e => Option.some.inj e ▸ h
+/-- A message made from a value that may not be there. -/
 theorem QuietO.map {o : Option α} {f : α → Gui.Msg} (h : ∀ a, quiet (f a) = true) : QuietO (o.map f) := by
   cases o with
   | none => exact .none
   | some a => exact .some (h a)
 
+/-- A step that does nothing. -/
 theorem ok_same (p : π) : Ok (.same p) := ⟨.nil, .nil⟩
+/-- A step that only says something. -/
 theorem ok_say (p : π) (t) : Ok (.say p t) := ⟨.nil, .cons rfl .nil⟩
+/-- No step is taken. -/
 theorem okO_none : OkO (none : Option (Step π)) := fun _ h => (Option.some_ne_none _ h.symm).elim
+/-- A step that is taken. -/
 theorem okO_some {r : Step π} (h : Ok r) : OkO (some r) := fun _ e => Option.some.inj e ▸ h
+/-- A step that is changed. -/
 theorem okO_map {π ρ : Type} {r : Option (Step π)} {f : Step π → Step ρ} (h : OkO r) (hf : ∀ r, Ok r → Ok (f r)) :
     OkO (r.map f) := by
   cases r with
@@ -113,28 +132,34 @@ elab "peel_let" : tactic => withMainContext do
     | some h => mkForallFVars #[x] (← mkArrow h q)
     | none => mkForallFVars #[x] q
   let next ← mkFreshExprSyntheticOpaqueMVar rest
+  let .mvar nextId := next | throwError "no goal"
   match ← fact value with
   | some h =>
     let own ← mkFreshExprSyntheticOpaqueMVar h.headBeta
+    let .mvar ownId := own | throwError "no goal"
     goal.assign (mkAppN next #[value, own])
-    let (_, rest) ← next.mvarId!.introNP 2
-    replaceMainGoal [own.mvarId!, rest]
+    let (_, rest) ← nextId.introNP 2
+    replaceMainGoal [ownId, rest]
   | none =>
     goal.assign (mkApp next value)
-    let (_, rest) ← next.mvarId!.introNP 1
+    let (_, rest) ← nextId.introNP 1
     replaceMainGoal [rest]
 
+/-- A step that needs a value. -/
 theorem okO_bind {π α : Type} {o : Option α} {f : α → Option (Step π)} (h : ∀ a, OkO (f a)) : OkO (o >>= f) := by
   cases o with
   | none => exact okO_none
   | some a => exact h a
+/-- The same, with what is known of the value. -/
 theorem okO_bind' {π α : Type} {o : Option α} {f : α → Option (Step π)} (h : ∀ a, o = some a → OkO (f a)) :
     OkO (o >>= f) := by
   cases o with
   | none => exact okO_none
   | some a => exact h a rfl
+/-- The same for `Option.bind`. -/
 theorem okO_optionBind {π α : Type} {o : Option α} {f : α → Option (Step π)} (h : ∀ a, OkO (f a)) :
     OkO (o.bind f) := okO_bind h
+/-- A step that is taken, as `pure`. -/
 theorem okO_pure {r : Step π} (h : Ok r) : OkO (pure r) := okO_some h
 
 /-- A step that is written out. -/
