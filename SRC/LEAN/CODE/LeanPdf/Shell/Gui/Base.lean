@@ -1,4 +1,4 @@
-import LeanPdf.Shell.App.Toolbar
+import LeanPdf.Shell.App.Toolbar.Model
 import LeanPdf.Shell.Worker.Serve
 import LeanGtk.App.Program
 

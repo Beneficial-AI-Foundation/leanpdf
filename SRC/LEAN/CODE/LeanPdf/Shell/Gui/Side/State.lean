@@ -1,5 +1,5 @@
 import LeanPdf.Shell.Gui.Base
-import LeanPdf.Shell.App.Sidebar
+import LeanPdf.Shell.App.Sidebar.Model
 import LeanPdf.Shell.App.Attach
 
 /-!

@@ -1,5 +1,6 @@
 import LeanPdf.Shell.Gui.Base
 import LeanPdf.Shell.App.Note
+import LeanPdf.Shell.App.Bubble
 
 /-!
 # Marks: their part of the state and their messages (tasks 30.10b, 30.12)

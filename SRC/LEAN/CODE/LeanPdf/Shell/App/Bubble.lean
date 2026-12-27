@@ -1,4 +1,4 @@
-import LeanPdf.Shell.App.Menu
+import LeanPdf.Shell.App.Menu.Commands
 import LeanPdf.Shell.App.Marks
 
 /-!
