@@ -994,8 +994,8 @@ jobs:
       - name: Build library
         run: lake build
 
-      - name: lean4lean re-check of LeanPdf.*, LeanPdfSpec.*, LeanPdfProof.*
-        run: SRC/TOOLS/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" LeanPdf LeanPdfSpec LeanPdfProof
+      - name: lean4lean re-check of LeanPdf.*, LeanPdfSpec.*, LeanPdfProof.*, LeanPdfGtkProof.*
+        run: SRC/TOOLS/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" LeanPdf LeanPdfSpec LeanPdfProof LeanPdfGtkProof
 
   # Phase 1 exit M1 clause 3: object-level differential test against
   # `qpdf --json=2` over the corpus (SRC/TEST/differential/objects.py).

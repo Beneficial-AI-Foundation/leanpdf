@@ -196,7 +196,7 @@ The figures below are the guard's own output on 2026-12-24 (commit `0817635`).
   (`#eval`, `run_cmd`, a custom elaborator or macro from a non-strict module); options a macro
   emits that change checking without a trace — `set_option debug.skipKernelTC` adds
   declarations the kernel never checked (the backstop is CI's `SRC/TOOLS/lean4lean-check.sh`,
-  which re-type-checks the declarations of `LeanPdf.*` and `LeanPdfProof.*` with a second kernel); calls made
+  which re-type-checks the declarations of `LeanPdf.*`, `LeanPdfProof.*` and `LeanPdfGtkProof.*` with a second kernel); calls made
   indirectly — the run-time rules apply to **direct** references only, so a strict definition
   calling a non-strict project function, or a library function, that panics or traces passes
   (only axioms are followed transitively); constants outside the strict modules (the
@@ -990,10 +990,11 @@ only once they are on the main branch.
   beside lean4lean (`l4lexact`, same `Replay.replayFromImports`) that checks exactly the
   named modules on the main thread, under `ulimit -s unlimited`, one process per module, so
   each parent is checked on its own declarations. Run 2026-11-24 (macOS): all 132 modules
-  pass. CI checks the modules under `LeanPdf`, `LeanPdfSpec` and `LeanPdfProof`. It does not check the
+  pass. CI checks the built modules under `LeanPdf`, `LeanPdfSpec`, `LeanPdfProof` and `LeanPdfGtkProof` (the proofs about
+  the viewer on lean-gtk), so the proof of every primary spec: 280 modules on 2026-12-27. It does not check the
   modules `MODELS.*`, `SPECS_FOR_HUMANS.*` and `SECONDARY_SPECS.*`: definitions, and a few theorems in
-  `MODELS`, which the proofs import. Nor does it check `LeanPdfGtkProof.*`, the proofs about the viewer on lean-gtk,
-  or lean-gtk's own. A kernel rejection prints `FAIL`, a tool crash `CRASH`, a time-out `TIMEOUT` (the
+  `MODELS`, which the proofs import. Nor does it check the packages: the five published proofs about that
+  viewer use theorems of lean-gtk, which this second kernel takes as given. A kernel rejection prints `FAIL`, a tool crash `CRASH`, a time-out `TIMEOUT` (the
   job has a time cap); all fail the job.
 * Item 6: `SRC/TOOLS/compiled-vs-interpreted.sh` runs the suites compiled (`lake exe tests`) and
   in the IR interpreter (`SRC/LEAN/TOOLS/interp-suites.lean`) and diffs them suite by suite.
