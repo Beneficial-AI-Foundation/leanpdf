@@ -191,14 +191,20 @@ def Script.move (s : Script) (now : Nat) : Option ByteArray × Option String × 
     if s.since == 0 then (none, none, { s with since := now })
     else if !s.played then
       if s.seen.last != 0 && now < s.seen.last + rest then (none, none, s)
-      else (none, none, { s with played := true, before := s.seen, queue := step.play s.seen, since := now })
+      else
+        -- The first record goes out in this turn: a row of the menus counts only until the next frame, which
+        -- gives them a new revision (lean-gtk's `Mac.Menu.Snapshot.target`).
+        let records := step.play s.seen
+        (records.head?, none, { s with played := true, before := s.seen, queue := records.drop 1, since := now })
     else
       let time := (now - s.since) / 1000000
       if step.done s.before s.seen then
         (none, some s!"ok      {step.name} ({time} ms, frame {s.seen.frames})",
           { s with steps := more, since := now, played := false })
       else if now > s.since + patience then
-        (none, some s!"{if step.mayMiss then "NOT SEEN" else "FAILED "} {step.name}: not seen within {time} ms",
+        (none, some s!"{if step.mayMiss then "NOT SEEN" else "FAILED "} {step.name}: not seen within {time} ms \
+          (frames {s.before.frames} to {s.seen.frames}, menus {s.before.menus.1} to {s.seen.menus.1}, \
+          {(step.play s.before).length} records)",
           { s with steps := more, since := now, played := false, failed := s.failed + if step.mayMiss then 0 else 1 })
       else (none, none, s)
 
