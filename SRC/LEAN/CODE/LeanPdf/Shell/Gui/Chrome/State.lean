@@ -1,5 +1,6 @@
 import LeanPdf.Shell.Gui.Base
 import LeanPdf.Core.Doc.OpenSettings
+import LeanPdf.Shell.Gui.Chrome.Still
 import LeanGtk.App.Activation
 
 /-!
@@ -179,5 +180,7 @@ structure Part where
   openNote : String := ""
   /-- What the fonts of a page miss, in words; empty: nothing. -/
   fontNotes : Std.TreeMap Nat String := {}
+  /-- The pictures of texts and icons drawn so far (`Chrome/Still.lean`). -/
+  stills : Stills := {}
 
 end LeanPdf.Shell.Gui.Chrome

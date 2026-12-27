@@ -120,7 +120,7 @@ def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=
 own handlers and scene. -/
 def Ready.show (r : Ready) (fonts : LeanGtk.LayoutFonts .default)
     (handlers : Host.Handlers Msg Fx Reply := r.session.handlers)
-    (prog : LeanGtk.Program State Msg Fx Reply := program r.opts r.first) : App UInt32 := do
+    (prog : LeanGtk.Program State Msg Fx Reply := program { r.opts with fonts := some fonts } r.first) : App UInt32 := do
   let result : Except IO.Error LeanGtk.Driver.Stats ← App.tryCatch
     (Except.ok <$> Host.runX11 fonts handlers prog r.config)
     fun e => return .error e

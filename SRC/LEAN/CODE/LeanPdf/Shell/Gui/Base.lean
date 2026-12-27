@@ -1,3 +1,4 @@
+import LeanGtk.Tree.ToLayout
 import LeanPdf.Shell.App.Toolbar.Model
 import LeanPdf.Shell.Worker.Serve
 import LeanGtk.App.Program
@@ -72,6 +73,9 @@ structure Options where
   /-- The window has its bars, menus and panels. Without them the canvas is its only content, for tests
   and measurements of the canvas alone. -/
   bars : Bool := true
+  /-- The toolkit's fonts, to draw the texts of the bars once and for all (`Chrome/Still.lean`). Without
+  them, as in tests, these texts are in the window but nothing is drawn. -/
+  fonts : Option (LeanGtk.LayoutFonts .default) := none
 
 /-- The timer's interval, as in the Tk viewer (`Viewer.pollMs`). -/
 def pollMs : Nat := 15

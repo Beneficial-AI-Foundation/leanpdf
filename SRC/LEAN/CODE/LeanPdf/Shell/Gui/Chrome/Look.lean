@@ -123,12 +123,34 @@ def picture (b at' : Box) (draw : (Box → Rect) → Rat → List DisplayList) :
 /-- A filled rectangle. -/
 def filled (r : Rect) (colour : Rgba) : DisplayList := .roundedRect r 0 (.solid colour)
 
-/-- A line of text in the small font. It is cut to the box. -/
-def label (b at' : Box) (s : String) (colour : Rgba := ink) (align : HorizontalAlignment := .leading)
-    (font : LeanGtk.Font := .caption) : LeanGtk.View Gui.Msg :=
-  let s := if font == .caption then fit at'.w s else s
-  place b at' <| ((Text s).font font |>.foreground colour).frame (width := some (len at'.w))
-    (height := some (len at'.h)) (alignment := ⟨align, .center⟩)
+/-- **A picture that stays the same**, placed in the box: a text or an icon. -/
+def still (s : State) (b at' : Box) (t : Still) (align : HorizontalAlignment := .center) :
+    LeanGtk.View Gui.Msg :=
+  let image := s.chrome.stills[t]?
+  place b at' <| .emit {
+    kind := .custom Still.node
+    props := {
+      minimum := ⟨len at'.w, len at'.h⟩, text := t.what, label := t.tag
+      accessibilityLabel := if t.kind == .icon then none else some t.what
+      accessibilityRole := if t.kind == .icon then none else some .staticText
+      draw := some fun frame _ _ => match image with
+        | none => .container []
+        | some i =>
+          let x := match align with
+            | .leading | .guide _ => frame.x0 - Still.margin
+            | .center => (frame.x0 + frame.x1 - i.w) / 2
+            | .trailing => frame.x1 - i.w + Still.margin
+          .transform ⟨1, 0, 0, 1, x, (frame.y0 + frame.y1 - i.h) / 2⟩ (.image i .nearest) } }
+
+/-- A line of text. In the small font it is cut to the box. -/
+def label (s : State) (b at' : Box) (text : String) (colour : Rgba := ink)
+    (align : HorizontalAlignment := .leading) (kind : Still.Kind := .small) : LeanGtk.View Gui.Msg :=
+  let what := if kind == .small then fit at'.w text else text
+  if what.isEmpty then ⟨fun acc => (⟨⟩, acc)⟩ else still s b at' { kind, colour := packed colour, what } align
+
+/-- An icon in the middle of a box. -/
+def iconAt (s : State) (b at' : Box) (name : String) (colour : Rgba) : LeanGtk.View Gui.Msg :=
+  still s b at' { kind := .icon, colour := packed colour, what := name }
 
 /-- How a control looks now. -/
 inductive Face where
@@ -150,9 +172,6 @@ def Face.fill (f : Face) (isOn : Bool) : Option Rgba :=
   | .rest => if isOn then some Look.on else none
   | .off => none
 
-/-- The colour of its icon or label. -/
-def Face.ink (f : Face) : Rgba := if f == .off then inkOff else Look.ink
-
 /-- **A control**: a tap sends `tap`; `none`: it cannot be used now. `key` names it in the whole window.
 `draw` gets its look, its rectangle in device pixels and the device pixels of one logical pixel. -/
 def control (s : State) (b at' : Box) (key name : String) (tap : Option Gui.Msg)
@@ -172,17 +191,13 @@ def control (s : State) (b at' : Box) (key name : String) (tap : Option Gui.Msg)
         (draw face ⟨.ofPx frame.x0, .ofPx frame.y0, .ofPx frame.x1, .ofPx frame.y1⟩ scale.factor) }
     handlers := { onTap := tap, onHover := some fun inside => .chrome (.hover spot inside) } }
 
-/-- An icon in the middle of a rectangle of device pixels. -/
-def iconIn (name : String) (r : Rect) (k : Rat) (colour : Rgba) : DisplayList :=
-  drawIcon name ((r.x0.toRat + r.x1.toRat) / 2 - 16 * k) ((r.y0.toRat + r.y1.toRat) / 2 - 16 * k) k colour
-
 /-- A round button with an icon, 32 pixels wide, as in the Tk viewer. -/
 def iconButton (s : State) (b at' : Box) (key iconName tip : String) (tap : Option Gui.Msg)
-    (isOn : Bool := false) : LeanGtk.View Gui.Msg :=
+    (isOn : Bool := false) : LeanGtk.View Gui.Msg := Group do
   control s b at' key tip tap (tip := tip) (checked := if isOn then some true else none) fun face r k =>
-    ((face.fill isOn).toList.map fun c =>
-      .roundedRect (r.inset (.uniform (.ofRat k))) (.ofRat (15 * k)) (.solid c)) ++
-    [iconIn iconName r k face.ink]
+    (face.fill isOn).toList.map fun c =>
+      .roundedRect (r.inset (.uniform (.ofRat k))) (.ofRat (15 * k)) (.solid c)
+  iconAt s b at' iconName (if tap.isSome then ink else inkOff)
 
 /-- A button with a frame and a text in it. -/
 def textButton (s : State) (b at' : Box) (key title : String) (tap : Option Gui.Msg) :
@@ -190,7 +205,7 @@ def textButton (s : State) (b at' : Box) (key title : String) (tap : Option Gui.
   control s b at' key title tap fun face r k =>
     [.roundedRect r (.ofRat (4 * k)) (.solid ((face.fill false).getD paper)),
      .border r (.ofRat (4 * k)) (.ofRat k) (.solid edge)]
-  label b at' title (if tap.isSome then ink else inkOff) .center
+  label s b at' title (if tap.isSome then ink else inkOff) .center
 
 /-- The name of a field in its key. -/
 def fieldName : Typing → String

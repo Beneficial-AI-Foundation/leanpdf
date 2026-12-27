@@ -1,3 +1,4 @@
+import LeanPdf.Shell.Gui.Stills
 import LeanPdf.Shell.Gui.View
 import LeanPdf.Shell.Gui.Work
 
@@ -20,7 +21,8 @@ send messages to others (`Step.send`), and these are handled before anything els
 * An answer of the worker goes to the area that wants it (`answer`).
 * While a save runs, what would change the document is refused (`Msg.whileBusy`).
 * At the end the canvas learns its size, if the others leave it another one (`State.room`), and the chrome
-  and the side bar learn that another page is shown (`turned`).
+  and the side bar learn that another page is shown (`turned`); the new texts and icons of the window are
+  drawn (`State.drawStills`).
 
 A row that fills in the hooks of its area does not edit this file. The checks are in
 `SRC/LEAN/TEST/GuiTests/Dispatch.lean`.
@@ -178,10 +180,10 @@ def update (m : Msg) (s : State) : State × List Cmd :=
   let (t, cmds) := run mostSteps ((held m s).getD [m]) s []
   let (t, cmds) := if t.room == t.canvas.view then (t, cmds)
     else run mostSteps [.canvas (.resized t.room)] t cmds
-  if !t.opts.bars || t.gen == s.gen && t.canvas.page == s.canvas.page then (t, cmds.reverse)
-  else
-    let (t, cmds) := run mostSteps [.chrome .turned, .side .turned] t cmds
-    (t, cmds.reverse)
+  let (t, cmds) :=
+    if !t.opts.bars || t.gen == s.gen && t.canvas.page == s.canvas.page then (t, cmds)
+    else run mostSteps [.chrome .turned, .side .turned] t cmds
+  (t.drawStills, cmds.reverse)
 
 /-! ### What the types promise
 
@@ -243,7 +245,7 @@ def program (opts : Options) (first : Files.Opening) : LeanGtk.Program State Msg
   init :=
     let s := State.initial opts first
     let r := Work.watch s { part := s.work, cmds := Work.await s factsSerial }
-    ({ s with work := r.part }, r.cmds)
+    ({ s with work := r.part }.drawStills, r.cmds)
   update := update
   scene s := { LeanGtk.Window (Chrome.title s) s.view with
     options := { initial := some ⟨.ofPx s.opts.size.1, .ofPx s.opts.size.2⟩, minimum := some ⟨200, 200⟩

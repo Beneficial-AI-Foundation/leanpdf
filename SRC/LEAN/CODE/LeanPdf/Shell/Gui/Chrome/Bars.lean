@@ -40,7 +40,7 @@ def menubarView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
     control s b r s!"menu {i}" m.label (some (.chrome (.popup (.menu i)))) (role := .menuItem) fun face d k =>
       ((face.fill (s.chrome.popup == some (.menu i))).toList.map fun c =>
         DisplayList.roundedRect d (.ofRat (4 * k)) (.solid c))
-    label b r m.label Look.text .center
+    label s b r m.label Look.text .center
 
 /-- What a tool or command of the tool bar sends. -/
 def buttonTap (s : State) (t : Toolbar.Button) : Option Gui.Msg :=
@@ -62,13 +62,14 @@ def pageText (s : State) : String := Toolbar.entryText (labelsOf s) s.canvas.pag
 
 /-- A box of the tool bar that opens a menu: a frame and a chevron. -/
 def choiceBox (s : State) (b r : Box) (key name : String) (popup : Popup)
-    (icon : Option String := none) : LeanGtk.View Gui.Msg :=
+    (icon : Option String := none) : LeanGtk.View Gui.Msg := Group do
   let tap : Option Gui.Msg := if s.pages.isEmpty then none else some (.chrome (.popup popup))
   control s b r key name tap (tip := name) fun face d k =>
     [.roundedRect d (.ofRat (4 * k)) (.solid ((face.fill (s.chrome.popup == some popup)).getD paper)),
-     .border d (.ofRat (4 * k)) (.ofRat k) (.solid Look.sep),
-     drawIcon "chevron" (d.x1.toRat - 27 * k) (d.y0.toRat) k face.ink] ++
-    icon.toList.map fun name => drawIcon name (d.x0.toRat + k) d.y0.toRat k face.ink
+     .border d (.ofRat (4 * k)) (.ofRat k) (.solid Look.sep)]
+  let colour := if tap.isSome then ink else inkOff
+  iconAt s b ⟨r.x + r.w - 27, r.y, 32, 32⟩ "chevron" colour
+  if let some name := icon then iconAt s b ⟨r.x + 1, r.y, 32, 32⟩ name colour
 
 /-- The tool bar. -/
 def toolbarView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
@@ -86,10 +87,10 @@ def toolbarView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
         let typing := s.chrome.field
         field s b ⟨r.x, r.y + 2, r.w, 28⟩ .page (if typing.isSome then pageText s else "Page")
           (typing.getD (pageText s)) fun t => .chrome (.page (.edit t))
-    | .count t => label b r t
+    | .count t => label s b r t
     | .zoom =>
       choiceBox s b r "zoom" "Zoom" .zoom
-      label b { r with x := r.x + 10, w := r.w - 40 } s.canvas.choice.label
+      label s b { r with x := r.x + 10, w := r.w - 40 } s.canvas.choice.label
         (if s.pages.isEmpty then inkOff else ink)
     | .view =>
       let v := Toolbar.ViewChoice.ofModes s.canvas.mode s.canvas.spread
@@ -98,7 +99,7 @@ def toolbarView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
 /-- The go-to bar. -/
 def gotoView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
   let (l, f, go, close) := gotoBoxes b
-  label b l "Go to page (number or label):"
+  label s b l "Go to page (number or label):"
   field s b f .goto "Go to page" (s.chrome.gotoText.getD "") fun t => .chrome (.goto (.edit t))
   textButton s b go "goto go" "Go" (some (.chrome (.goto .commit)))
   textButton s b close "goto close" "Close" (some (.chrome (.goto .revert)))
@@ -106,12 +107,12 @@ def gotoView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
 /-- The find bar. What it finds is the overlay's part (task 30.12). -/
 def findView (s : State) (b : Box) : LeanGtk.View Gui.Msg := Group do
   let (l, f, prev, next, close, note) := findBoxes b
-  label b l "Find:"
+  label s b l "Find:"
   field s b f .find "Find" s.overlay.findText fun t => .overlay (.find (.edit t))
   textButton s b prev "find prev" "Previous" (some (.overlay (.find .prev)))
   textButton s b next "find next" "Next" (some (.overlay (.find .next)))
   textButton s b close "find close" "Close" (some (.overlay (.find .stop)))
-  label b note (oneLine s.overlay.findNote) dim
+  label s b note (oneLine s.overlay.findNote) dim
 
 /-- **The bars** `bands` as one area. -/
 def barsView (s : State) (bands : List Band) (key : String) : Option (LeanGtk.View Gui.Msg) := do
@@ -124,13 +125,13 @@ def barsView (s : State) (bands : List Band) (key : String) : Option (LeanGtk.Vi
       if let some r := bandBox s band then
         let line : Box := { r with x := r.x + 8, w := r.w - 16 }
         match band with
-        | .identity => label b line (identityText s) paper
+        | .identity => label s b line (identityText s) paper
         | .menubar => menubarView s b
         | .toolbar => toolbarView s b
         | .goto => gotoView s b
         | .find => findView s b
-        | .fonts => label b line (fontNote s) warning.2
-        | .status => label b line (statusText s) dim).id key
+        | .fonts => label s b line (fontNote s) warning.2
+        | .status => label s b line (statusText s) dim).id key
 
 /-! ### Menus and tooltips -/
 
@@ -148,13 +149,13 @@ def menuView (s : State) (p : Popup) : Option (LeanGtk.View Gui.Msg) := do
       if !r.sep then
         let lit := s.chrome.row == some i
         control s all q s!"row {i}" r.title (if r.live then some (.chrome (.choose i)) else none)
-            (role := .menuItem) (checked := if r.checked then some true else none) fun face d k =>
-          (if lit || face == .hover || face == .press then [filled d Look.hover] else []) ++
-            (if r.checked then [drawIcon "check" (d.x0.toRat) (d.y0.toRat - 3 * k) k face.ink] else [])
+            (role := .menuItem) (checked := if r.checked then some true else none) fun face d _ =>
+          if lit || face == .hover || face == .press then [filled d Look.hover] else []
         let colour := if r.live then Look.text else inkOff
-        label all { q with x := q.x + 31, w := q.w - 31 } r.title colour
+        if r.checked then iconAt s all { q with w := 32 } "check" colour
+        label s all { q with x := q.x + 31, w := q.w - 31 } r.title colour
         if !r.keys.isEmpty then
-          label all { q with w := q.w - 16 } r.keys (if r.live then dim else inkOff) .trailing
+          label s all { q with w := q.w - 16 } r.keys (if r.live then dim else inkOff) .trailing
   let shown : LeanGtk.View Gui.Msg := if h ≤ b.h then content else LeanGtk.ScrollView content
   let (width, height) := inner s
   let whole : Box := ⟨0, 0, width, height⟩
@@ -179,6 +180,6 @@ def tipView (s : State) : Option (LeanGtk.View Gui.Msg) := do
   return Group do
     picture whole b fun px k => [filled (px b) paper, .border (px b) 0 (.ofRat k) (.solid edge)]
     for (t, i) in lines.zipIdx do
-      label whole ⟨b.x + 7, b.y + 3 + 18 * i, w, 18⟩ t Look.text
+      label s whole ⟨b.x + 7, b.y + 3 + 18 * i, w, 18⟩ t Look.text
 
 end LeanPdf.Shell.Gui.Chrome

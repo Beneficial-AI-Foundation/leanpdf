@@ -46,9 +46,9 @@ def aboutView (s : State) : LeanGtk.View Gui.Msg :=
   let w := min ((inner s).1 - 20) (aboutLines.foldl (fun n t => max n (Look.width t)) 0 + 48)
   card s w (112 + 20 * aboutLines.length) fun b => Group do
     let whole : Box := ⟨0, 0, (inner s).1, (inner s).2⟩
-    label whole ⟨b.x + 24, b.y + 18, b.w - 48, 28⟩ Menu.appName Look.text .leading .headline
+    label s whole ⟨b.x + 24, b.y + 18, b.w - 48, 28⟩ Menu.appName Look.text .leading .heading
     for (t, i) in aboutLines.zipIdx do
-      label whole ⟨b.x + 24, b.y + 52 + 20 * i, b.w - 48, 20⟩ t Look.text
+      label s whole ⟨b.x + 24, b.y + 52 + 20 * i, b.w - 48, 20⟩ t Look.text
     textButton s whole ⟨b.x + b.w - 84, b.y + b.h - 42, 64, 28⟩ "about close" "Close"
       (some (.chrome (.about false)))
 
@@ -88,10 +88,10 @@ def filesView (s : State) (log : List Effect.FileEntry) : LeanGtk.View Gui.Msg :
   card s w h fun b => Group do
     let whole : Box := ⟨0, 0, (inner s).1, (inner s).2⟩
     let list : Box := ⟨b.x + 20, b.y + 106, b.w - 40, 20 * fits + 4⟩
-    label whole ⟨b.x + 24, b.y + 14, b.w - 48, 28⟩ "Files touched" Look.text .leading .headline
+    label s whole ⟨b.x + 24, b.y + 14, b.w - 48, 28⟩ "Files touched" Look.text .leading .heading
     for (t, i) in filesNote.zipIdx do
-      label whole ⟨b.x + 24, b.y + 44 + 18 * i, b.w - 48, 18⟩ t dim
-    label whole ⟨b.x + 24, b.y + 82, b.w - 48, 20⟩ (Menu.panelSummary log) Look.text
+      label s whole ⟨b.x + 24, b.y + 44 + 18 * i, b.w - 48, 18⟩ t dim
+    label s whole ⟨b.x + 24, b.y + 82, b.w - 48, 20⟩ (Menu.panelSummary log) Look.text
     let lines := fileLines n log
     place whole list <| .emit {
       kind := .custom "Files", key := some (LeanGtk.Storable.encode s.canvas.clicks)
@@ -111,7 +111,7 @@ def filesView (s : State) (log : List Effect.FileEntry) : LeanGtk.View Gui.Msg :
         | .wheel d => some (.chrome (.filesScroll (d.y.units / (16 * 64))))
         | _ => none } }
     for (t, i) in ((lines.drop s.chrome.filesTop).take fits).zipIdx do
-      label whole ⟨list.x + 6, list.y + 2 + 20 * i, list.w - 14, 20⟩ t Look.text .leading .monospaced
+      label s whole ⟨list.x + 6, list.y + 2 + 20 * i, list.w - 14, 20⟩ t Look.text .leading .mono
     textButton s whole ⟨b.x + b.w - 84, b.y + b.h - 40, 64, 28⟩ "files close" "Close"
       (some (.chrome (.dismissPanel)))
 

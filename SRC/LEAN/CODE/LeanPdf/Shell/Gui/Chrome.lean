@@ -218,7 +218,7 @@ the first page, its zoom and the arrangement is the canvas's part. -/
 def notice (n : Notice) (s : State) : Step Part :=
   let c := s.chrome
   let blank : Part := { status := c.status, statusFor := c.statusFor, files := c.files, about := c.about
-                        filesTop := c.filesTop, fields := c.fields + 1, visits := c.visits }
+                        filesTop := c.filesTop, stills := c.stills, fields := c.fields + 1, visits := c.visits }
   match n with
   | .opened true => .same { c with fontNotes := {} }
   | .opened false => match s.files.doc with
