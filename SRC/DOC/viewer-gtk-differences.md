@@ -234,14 +234,15 @@ reads the saved files. By hand: a full disk, a symbolic link, encrypted files on
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| `/PageLayout`: page or continuous, one or two pages | yes | yes | will lack | **gap 1** | `gui.open.settings` |
-| `/PageMode`: which sidebar panel is open | yes | yes | will lack | **gap 1** | `gui.open.settings` |
-| `/OpenAction`: page, place, zoom; other actions never run | yes | yes | will lack; other actions are never run either | **gap 1** | `gui.open.settings` |
-| `/DisplayDocTitle`: the document's title in the title bar | yes | yes | will lack | **gap 1** | `gui.open.settings` |
-| `/HideToolbar`, `/HideMenubar`, `/HideWindowUI`; Escape shows all | yes | note only | will lack | **gap 1** | `gui.open.settings` |
-| `/Direction /R2L`: spreads mirrored | yes | yes | layout planned; reading the setting is in no row | 30.11, **gap 1** | `gui.open.settings` |
-| `/FitWindow`, `/CenterWindow` | yes | not honoured | will lack: a program cannot resize its window | N6 | `gui.open.settings` |
-| Notes about settings that were not honoured | yes | yes | will lack | **gap 1** | `gui.open.settings` |
+| `/PageLayout`: page or continuous, one or two pages | yes | yes | built, as Tk | 30.38 | `gui.open.settings/layouts` |
+| `/PageMode`: which sidebar panel is open | yes | yes | built, as Tk; when full screen ends before the outline is there, `/NonFullScreenPageMode` holds | 30.38 | `gui.open.settings/panels` |
+| `/OpenAction`: page, place, zoom; other actions never run | yes | yes | built, as Tk; the place stays at the top while bars, panels and the window's size change, until the user moves. Other actions never run | 30.38 | `gui.open.settings/action`, `/never` |
+| `/DisplayDocTitle`: the document's title in the title bar | yes | yes | built, as Tk | 30.38 | `gui.open.settings`, `/damaged` |
+| `/HideToolbar`, `/HideMenubar`, `/HideWindowUI`; Escape shows all | yes | note only | built, as Tk; the identity line is shown meanwhile, and the status line has the file's name in place of its path, so that the way back can be read | 30.38 | `gui.open.settings/hidden`, `/next` |
+| `/Direction /R2L`: spreads mirrored | yes | yes | built, as Tk | 30.11, 30.38 | `gui.open.settings/layouts` |
+| `/FitWindow`, `/CenterWindow` | yes | not honoured | will lack: a program cannot resize or move its window. The status line says that they are ignored | N6, 30.38 | `gui.open.settings/window` |
+| Notes about settings that were not honoured | yes | yes | built, with Tk's words; they come after the notes on how to get the bars back, and stay after a save | 30.38 | `gui.open.settings/damaged` |
+| A save opens the file again: the settings are not applied again | yes | yes | built, as Tk | 30.38 | `gui.open.settings/saved` |
 
 ### 1.13 Text and input, accessibility, look, command line
 
@@ -283,7 +284,7 @@ Found by comparing the tables above with the text of rows 30.10–30.18 and 30.2
 
 | Gap | What is missing | Who has it today | Where it could go |
 |---|---|---|---|
-| gap 1 | Document open settings. Only full screen (30.13, 30.30) and the window's size (N6) are named | both | 30.13, with 30.14 for the data. The worker's `docFacts` has them already |
+| gap 1 | Closed by 30.38: document open settings. The window's size and place stay with N6 | both | — |
 | gap 2 | Screen readers on Linux: the one desktop connection is unused by design. The names are there and tested (30.18) | macOS | 30.13 and 30.16; Linux: a requirement beside N3 |
 | gap 3 | Input methods on Linux. G7c's acceptance test needs IBus; the design note (§4.1) opens no second connection, which rules IBus out: confirmed by 30.18. It does not rule out XIM, the older protocol that Tk uses over the display's own connection; lean-gtk does not have it | Tk's own support | a requirement for lean-gtk |
 | gap 4 | Cut and paste of marks | macOS | 30.12 |
@@ -314,7 +315,7 @@ With the plan as it stands and none of the open requirements met:
 2. Pinch zoom on macOS is built since 30.16b. Everywhere, zoom about the pointer with the wheel (N1).
 3. **Typing and reading Chinese, Japanese, Korean, Arabic or Indic scripts** in notes, titles and file names (G4f, G7, gap 3).
    For the people concerned this comes first.
-4. **Documents opening the way they ask to** (gap 1).
+4. *Met by 30.38:* documents open the way they ask to (gap 1), except for the window's size and place (N6).
 5. **The system's file dialog** on Linux, and from the menu on macOS (G4i); the proposed file name in Save As (N4).
 6. macOS: full screen (G4c) is built since 30.16b.
 7. **macOS: VoiceOver** (gap 2). Built since 30.16b, not tried with it. For the people concerned this comes first.

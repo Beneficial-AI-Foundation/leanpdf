@@ -70,8 +70,8 @@ structure Part where
   width : Int := 236
   /-- The width when the drag of the divider began. -/
   grabbed : Option Int := none
-  /-- The user has shown or hidden the side bar in this document: an outline that comes later does not
-  open it. -/
+  /-- The user has shown or hidden the side bar in this document, or has saved it and sees it again: an outline
+  that comes later does not open it. -/
   touched : Bool := false
   /-- How far the panels are scrolled; one that is not here is at its top. -/
   tops : List (Sidebar.Panel × Int) := []

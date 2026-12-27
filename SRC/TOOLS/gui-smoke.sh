@@ -35,6 +35,7 @@ all_cases=(
   "gui.link.confirm|Open in Browser hands the address once to a browser of the test; one that fails"
   "gui.start.cookie|viewer-gtk on a server that asks for a cookie: with it, and without it no window"
   "gui.window.fullscreen|a document asks for full screen: the strip of the toolkit, the page, Escape"
+  "gui.open.settings|a document names its page, zoom, panel and title and hides the bars; Escape brings them back"
   "gui.view.wheel|the wheel scrolls, Control and the wheel zoom"
   "gui.view.deep|800 %: tiles, a sharp edge, scrolling there"
   "gui.view.side-area|the scrollbar dragged with the side bar open"
@@ -679,6 +680,26 @@ case_gui_window_fullscreen() {
   keys Escape; settle; picture window
   [ "$(py differ "$dir/full.xwd" "$dir/window.xwd")" -gt 1000 ] || fail "Escape changes nothing"
   quit; unset geometry
+}
+
+case_gui_open_settings() {
+  local x0 y0 x1 y1
+  # Page 3 with its height 500 at the top, at 150 % (1.5 * 4/3 pixels a point, as a number of 64ths: 2).
+  py pdf "$dir/asks.pdf" 6 612 792 "/OpenAction [7 0 R /XYZ 0 500 1.5] /PageMode /UseThumbs /PageLayout /OneColumn" \
+    "/ViewerPreferences << /HideToolbar true /HideMenubar true /HideWindowUI true /FitWindow true >>"
+  session 1200 900 "$times" "$dir/asks.pdf" || return
+  until_title "asks.pdf - page 3/6 - LeanPDF"; settle 1; picture asks
+  has asks 2 || fail "the page of the action is not drawn"
+  expect "window size" "$(xdotool getwindowgeometry --shell "$window" | grep -E 'WIDTH|HEIGHT' | tr '\n' ' ')" "WIDTH=1200 HEIGHT=900 "
+  # From the height 500 to the page's lower margin at 20 there are 960 pixels: the page reaches from below the identity
+  # line (24 pixels) to the status line (25). With the bars it begins 45 pixels lower.
+  read -r x0 y0 x1 y1 <<< "$(py page "$dir/asks.xwd" 2)"
+  if [ "$y0" -gt 200 ] || [ "$y1" -lt 870 ]; then fail "page 3 is at $x0 $y0 $x1 $y1"; fi
+  expect "the line above the page" "$(py count "$dir/asks.xwd" 21 20 26 | awk '{ print ($1 > 10000) }')" 1
+  keys Escape; settle; picture bars
+  expect "the line after Escape" "$(py count "$dir/bars.xwd" 21 20 26 | awk '{ print ($1 > 10000) }')" 0
+  keys Home; until_title "asks.pdf - page 1/6 - LeanPDF"
+  quit
 }
 
 case_gui_view_wheel() {

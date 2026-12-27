@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Gui.Side.Panels
+import LeanPdf.Shell.Gui.OpenSettings
 
 /-!
 # The side bar: what it does and how it looks (tasks 30.10b, 30.13)
@@ -21,9 +22,9 @@ namespace LeanPdf.Shell.Gui.Side
 
 open LeanPdf LeanPdf.Core LeanPdf.Shell.App
 
-/-- What the document says about how it opens. -/
-def pageMode (s : State) : Option Doc.OpenSettings.PageMode :=
-  s.files.doc.bind fun d => (d.facts.openSettings.toSettings d.pages.size).mode
+/-- What the document says about the side bar, in full screen or not. -/
+def pageMode (s : State) (fullScreen : Bool) : Option Doc.OpenSettings.PageMode :=
+  s.files.doc.bind fun d => (OpenSettings.plan s.opts d).modeNow fullScreen
 
 /-- Shows a panel, or hides the side bar. -/
 def Part.display (p : Part) (s : State) (panel : Option Sidebar.Panel) : Part :=
@@ -141,12 +142,13 @@ def notice (n : Notice) (s : State) : Step Part :=
   | .opened keepView =>
     let known := (s.files.doc.bind fun d => d.facts.layers.map (·.toConfig.initial.known)).getD []
     let old : Part := if keepView then
-        { shown := p.shown, panel := p.panel, width := p.width, touched := p.touched, tops := p.tops
+        { shown := p.shown, panel := p.panel, width := p.width, touched := true, tops := p.tops
           layers := p.layers.filter (·.known == known) }
       else { panel := p.panel, width := p.width }
     let q := load s old
     if keepView then .same q
-    else .same (q.display s (Sidebar.onLoad (pageMode s) (content { s with side := q })))
+    -- The chrome hears the news after this area; a document that asks for full screen gets it.
+    else .same (q.display s (Sidebar.onLoad (pageMode s true) (content { s with side := q })))
   | .closed => .same { width := p.width }
   | .layers | .preview | .scaled => settle s (.same { p with thumbs := [], thumbFailed := [] })
   | .delivered => settle s (.same p)
@@ -165,7 +167,7 @@ def answer (w : Want) (a : Answer) (s : State) : Step Part :=
       let q := { p with outline := some es, outlineRows, outlineOpen
                         outlineSeen := (Sidebar.visibleRows outlineRows outlineOpen).toArray }
       if q.shown || q.touched || s.chrome.fullScreen then .same q
-      else .same (q.display s (Sidebar.onLoad (pageMode s) (content { s with side := q })))
+      else .same (q.display s (Sidebar.onLoad (pageMode s s.chrome.fullScreen) (content { s with side := q })))
   | .thumbnail k =>
     if k != thumbKey s k.page then .same p
     else
