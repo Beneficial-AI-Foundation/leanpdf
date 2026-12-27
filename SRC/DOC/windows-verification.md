@@ -197,3 +197,9 @@ MinGW, not run. The CI job `windows-gtk` runs the rest:
 5. Click a link to the web, confirm: the browser opens. With no browser for the scheme the status line says so.
 6. Save a file that was downloaded: its mark of the web (`Get-Item -Stream Zone.Identifier`) is gone afterwards.
 7. Answer Yes in the dialog of Windows when it asks to replace a file: the viewer asks once more.
+8. Dark mode (Settings, Personalisation, Colours, "Choose your mode"). Start in the dark: only the first frame has light
+   bars; write down if that flash is seen. Change the mode with a text in the find bar, a menu and a question open: bars,
+   panels, fields, the colour around the pages and the title bar follow; the pages stay white; text and place stay.
+9. A contrast theme (Settings, Accessibility, Contrast themes), a dark one and "Desert", which is light: our bars become
+   dark and light, in our own colours. The title bar may stay as in the ordinary mode. Everything can be read.
+10. Text size 150 % (Settings, Accessibility): the texts of the window keep their size, and none is cut off.

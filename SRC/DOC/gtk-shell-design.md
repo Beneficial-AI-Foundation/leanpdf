@@ -204,7 +204,8 @@ As built (30.17a, 30.17b; `Gui/HostWin.lean`, `Run/DisplayWin.lean`, `Run/FilesW
   itself is not concerned: it writes the opened document.
 * `Backend.replace` and `Backend.home` are new; the other systems keep what they had.
 * `pointer` (the shape of the pointer) is a field of `Ops` that this table lacked. `WindowCall` has no case for it.
-* `appearance` is not asked, as on macOS.
+* `appearance` is asked since 30.44, as on macOS: before the first frame, and a record comes with each change. The program
+  gets it as `Chrome.Msg.dark`.
 
 ### 4.4 `Jobs.Ops`, the same everywhere
 

@@ -206,6 +206,11 @@ def darkOnCase : Test Unit := onPages 40 fun d => do
   d.calm; outside "a page wider than the window"
   d.system true (highContrast := true)
   d.key (.character '0'); d.calm; outside "with more contrast"
+  -- Our boxes have fixed sizes, so larger texts of the system change nothing.
+  d.system true
+  let usual ← d.picture
+  d.send (.appearance { dark := true, textScale := 3 / 2 })
+  check "larger texts of the system" ((← d.picture).bytes == usual.bytes)
   -- The pages are as they are drawn, in the dark too.
   d.showsPage (← d.state).canvas.page
 

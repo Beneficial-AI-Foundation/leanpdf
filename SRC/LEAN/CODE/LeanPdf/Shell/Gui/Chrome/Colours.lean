@@ -12,7 +12,7 @@ frame of the selected mark, the box in which a text is typed. These colours are 
 
 **Contrast.** `Colours.pairs` has every pair of a text, or of an icon, ring or border that carries a meaning, and what is
 behind it. The guards at the end hold them against WCAG 2.2: 4.5 to 1 for text, 3 to 1 for the others, with lean-gtk's
-calculation. That the list is complete for the texts and icons is checked in the sessions (`gui.look.dark/contrast`). The dark set
+calculation. That the list is complete for the texts and icons is checked in the sessions (`gui.look.dark`). The dark set
 passes everywhere. The light set does not (`lightGaps`), and stays as it is: it is the Tk viewer's.
 -/
 

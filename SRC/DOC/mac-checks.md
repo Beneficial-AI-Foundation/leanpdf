@@ -15,7 +15,7 @@ There are two programs:
 |---|---|---|
 | A | The app that exists today | **yes** |
 | B | The new viewer shows a file | **yes**, since 2026-12-27: it runs in real windows on the CI's macOS 26 (display of scale 1 only) |
-| C | The new viewer with files, menus, input methods, trackpad | **yes**, but C6 to C8 (30.34) and C18 (dark mode); run on Linux with a stand-in for AppKit, not on a Mac |
+| C | The new viewer with files, menus, input methods, trackpad | **yes**, but C6 to C8 (30.34); run on Linux with a stand-in for AppKit, not on a Mac |
 | D | Speed and the finished bundles | no: waits for 30.21–30.23 |
 
 A part is run only when this table says yes. The loop that builds the viewer changes the table and adds the exact commands of a part when it
@@ -71,7 +71,7 @@ open -n SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app --args /full/path/FILE.pdf
 lake -R build               # afterwards: the ordinary build again
 ```
 
-Known and no defect here: dark mode is not built, and a file from the Finder or the Dock is not opened (30.34). Since 30.16b the menus are in
+Known and no defect here: a file from the Finder or the Dock is not opened (30.34). Since 30.16b the menus are in
 the menu bar of the system and no longer in the window (Part C).
 
 | ID | Check | Expected | Who |
@@ -82,7 +82,7 @@ the menu bar of the system and no longer in the window (Part C).
 | B4 | Move the window between two displays of different scale | sharp on both; the same size on the desk; the same place in view | Person |
 | B6 | Select text, ⌘C, paste into TextEdit; then copy in LeanPDF, quit it and paste | the same text; what happens after quitting is written down | Screen |
 | B7 | Highlight, note, text and drawing, each with undo and redo | as in the app that exists today | Screen |
-| B8 | Change between light and dark mode while it runs | everything stays light and can be read | Screen |
+| B8 | Change between light and dark mode while it runs (System Settings, Appearance) | bars, side panel and the colour around the pages follow; the pages stay white; place and zoom stay | Screen |
 | B9 | Outline titles and notes in Chinese, Japanese, Korean, Arabic, Hebrew and Devanagari | letters, no empty boxes; the reading order is right. Which font was used is written down | Screen |
 | B10 | Leave a document open for a minute and look at Activity Monitor | about 0 % of the processor; the memory is written down | Agent |
 | B11 | Both apps installed, both open the same file | neither disturbs the other | Screen |
@@ -131,7 +131,7 @@ bring the chooser in the window in place of the panel, and a drop on a text may 
 | C15 | Click an `https` link | the viewer asks first; the browser opens only after the yes | Screen |
 | C16 | VoiceOver on: the menus, the toolbar, the page | the names are read; what is missing is written down | Person |
 | C17 | Pointer over text, a link, a mark, the paper, the sidebar's divider, and with Draw and Add text | I-beam, hand, hand, arrow, double arrow, crosshair, I-beam | Screen |
-| C18 | (not built) Change between light and dark mode while it runs | everything stays light and can be read, as B8 | Screen |
+| C18 | Dark mode: start in dark; change to light and back with a text in the find bar, then with a note, a question and the panel of files open; set Appearance to Auto; switch Increase contrast on and off (Accessibility, Display) | the bars are light in the first frame only: write down if that flash is seen. Everything around the pages follows, the pages stay white, texts and panels stay. The title bar is the system's. With Increase contrast only the text fields change. The accent colour of the system is not used | Screen |
 
 | C19 | The menus of the menu bar, one by one: greyed rows without a document, `✓` at the view modes, a key in each title; each row once | as in the window on Linux; Quit and About only in the first menu; greyed while a question of ours is open | Screen |
 | C20 | Click Open and at once click again, twice and fast; press keys while the panel is open; close the window with the panel open | one panel; the keys go to the panel; the program goes on or ends, and never hangs | Person |

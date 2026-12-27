@@ -9,7 +9,7 @@ import LeanGtk.View.Builder
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure. One node of lean-gtk draws everything: the
 pages in view, what other areas draw over them, and the scrollbars.
 
-**The speed rests on the kind of the items.** Everything here is an image without smoothing, stretched to
+**The speed rests on the kind of the items.** Everything here but the colour around the pages (`around`) is an image without smoothing, stretched to
 a rectangle of whole pixels: lean-gtk's `Graphics/Tree/Fast/Spans.lean` copies such images row by row. A
 plain colour is an image of one pixel. An image drawn with smoothing or turned is computed pixel by
 pixel. A scrollbar in the window turns off lean-gtk's other fast path, which moves the last picture
@@ -84,13 +84,33 @@ def without (r hole : IRect) : List IRect :=
 #guard without ⟨0, 0, 10, 10⟩ ⟨2, 3, 5, 20⟩ == [⟨0, 0, 10, 3⟩, ⟨0, 3, 2, 10⟩, ⟨5, 3, 10, 10⟩]
 #guard without ⟨0, 0, 10, 10⟩ ⟨10, 0, 12, 10⟩ == [⟨0, 0, 10, 10⟩] && without ⟨0, 0, 4, 4⟩ ⟨-1, -1, 5, 5⟩ == []
 
-/-- **The colour around the pages, where the window is not filled with it.** The places of the pages are left out, because
-they are painted anyway and each pixel costs time; with many small pages the whole canvas is painted once. -/
+/-- The rectangles around the pages in a frame: first what lies left and right of all of them, then the rest between and
+beside them. With many small pages the rest is not cut, because each piece costs time too. -/
+def margins (frame : IRect) (pages : List IRect) : List IRect × List IRect :=
+  match pages with
+  | [] => ([frame], [])
+  | p :: ps =>
+    let x0 := ps.foldl (fun x q => min x q.x0) p.x0
+    let x1 := ps.foldl (fun x q => max x q.x1) p.x1
+    let middle : IRect := ⟨x0, frame.y0, x1, frame.y1⟩
+    ([⟨frame.x0, frame.y0, x0, frame.y1⟩, ⟨x1, frame.y0, frame.x1, frame.y1⟩],
+      if 8 < pages.length then [middle] else pages.foldl (fun rs q => rs.flatMap (without · q)) [middle])
+
+#guard margins ⟨0, 0, 10, 10⟩ [⟨2, 0, 8, 4⟩, ⟨3, 5, 7, 10⟩] ==
+  ([⟨0, 0, 2, 10⟩, ⟨8, 0, 10, 10⟩], [⟨2, 4, 8, 5⟩, ⟨2, 5, 3, 10⟩, ⟨7, 5, 8, 10⟩])
+
+/-- **The colour around the pages, where the window is not filled with it.** Three things keep it cheap. The places of the
+pages are left out, because they are painted anyway. The pieces are solid shapes, which lean-gtk fills in bulk
+(`FastSolid.fillRect`), and not images, which it computes pixel by pixel. And lean-gtk compares two pictures item by item
+in their order (`LeanGtk/Graphics/Damage.lean`): the sides stay the same while the pages scroll, so they are not painted
+again, and everything is one item, so that the pages keep their places in the list. -/
 def around (colours : Colours) (frame : IRect) (pages : List IRect) : List DisplayList :=
   if colours.canvas == background then []
   else
-    let rest := if 8 < pages.length then [frame] else pages.foldl (fun rs p => rs.flatMap (without · p)) [frame]
-    rest.filterMap (stretched frame (dotOf colours.canvas))
+    let paint (r : IRect) : DisplayList :=
+      .fill (.ofRect ⟨.ofPx r.x0, .ofPx r.y0, .ofPx r.x1, .ofPx r.y1⟩) .nonzero (.solid colours.canvas)
+    let (sides, rest) := margins frame pages
+    [.container [.container (sides.map paint), .container (rest.map paint)]]
 
 /-- What another area draws over page `p`, whose picture lies in the given frame (`Gui/View.lean`). -/
 abbrev Layer := (p : Nat) → IRect → List DisplayList
