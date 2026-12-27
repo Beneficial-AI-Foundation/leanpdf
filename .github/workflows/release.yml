@@ -155,6 +155,7 @@ jobs:
             case "$name" in
               jpeg2000) url="https://github.com/Beneficial-AI-Foundation/jpeg2000-lean/archive/${version}.tar.gz" ;;
               jbig2) url="https://github.com/Beneficial-AI-Foundation/lean-jbig2/archive/${version}.tar.gz" ;;
+              lean-gtk) url="https://github.com/Beneficial-AI-Foundation/lean-gtk/archive/${version}.tar.gz" ;;
               tcl) url="https://downloads.sourceforge.net/project/tcl/Tcl/${version}/${file}" ;;
               tk) url="https://downloads.sourceforge.net/project/tcl/Tcl/${version}/${file}" ;;
               *) echo "::error::no download location for source $name"; exit 1 ;;
@@ -171,11 +172,12 @@ jobs:
         run: |
           set -euo pipefail
           b="$RUNNER_TEMP/build"
-          rm -rf "$b"; mkdir -p "$b/tcl" "$b/tk" "$b/jpeg2000" "$b/jbig2"
+          rm -rf "$b"; mkdir -p "$b/tcl" "$b/tk" "$b/jpeg2000" "$b/jbig2" "$b/lean-gtk"
           tar -xzf "$DEPS"/tcl/tcl9.0.4-src.tar.gz -C "$b/tcl" --strip-components=1
           tar -xzf "$DEPS"/tk/tk9.0.4-src.tar.gz -C "$b/tk" --strip-components=1
           tar -xzf "$DEPS"/jpeg2000/jpeg2000-lean-*.tar.gz -C "$b/jpeg2000" --strip-components=1
           tar -xzf "$DEPS"/jbig2/lean-jbig2-*.tar.gz -C "$b/jbig2" --strip-components=1
+          tar -xzf "$DEPS"/lean-gtk/lean-gtk-*.tar.gz -C "$b/lean-gtk" --strip-components=1
           rm -rf "$b"/tcl/pkgs/*
           (cd "$b/tcl/unix" && ./configure --prefix="$b/tcltk" --disable-zipfs --without-system-libtommath && make && make install)
           (cd "$b/tk/unix" && ./configure --prefix="$b/tcltk" --with-tcl="$b/tcltk/lib" --disable-zipfs --enable-xft && make && make install)
@@ -189,7 +191,7 @@ jobs:
         run: |
           set -euo pipefail
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          sh SRC/TOOLS/packaging/linux/build-release.sh "$LEAN_PREFIX" "$BUILD/jpeg2000" "$BUILD/jbig2" "$BUILD/tcltk" \
+          sh SRC/TOOLS/packaging/linux/build-release.sh "$LEAN_PREFIX" "$BUILD/jpeg2000" "$BUILD/jbig2" "$BUILD/lean-gtk" "$BUILD/tcltk" \
             "$BUILD/tcl" "$BUILD/tk" "$GITHUB_WORKSPACE/LeanPDF-${{ matrix.target }}.tar.gz"
 
       # The same confinement checks as the suite, printed line by line, against the binaries

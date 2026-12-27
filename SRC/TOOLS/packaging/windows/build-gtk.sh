@@ -6,7 +6,7 @@
 #   SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) SRC/TOOLS/packaging/windows/build-gtk.sh [--no-build] OUT_DIR
 #
 # Needs the Lean toolchain, python3 and MSYS2's CLANG64 environment, named by LEANPDF_CLANG64 and LGTK_CLANG64
-# (the same folder). --no-build packs what is built. Afterwards Lake has the option gtk on, until `lake -R build`.
+# (the same folder). --no-build packs what is built.
 #
 # The DLLs are read from the import tables of both programs. All of them are parts of Windows today, so
 # none is packed. If a change brings another one, the script names it and stops: the DLL then needs a line here, one in
@@ -24,7 +24,7 @@ if [ "$build" = 1 ]; then
   step "build"
   [ -n "${LEANPDF_CLANG64:-}" ] && [ "$LEANPDF_CLANG64" = "${LGTK_CLANG64:-}" ] \
     || fail "LEANPDF_CLANG64 and LGTK_CLANG64 must name the same CLANG64 folder"
-  gtk_lake windowsGtkApp worker-probe
+  lake build windowsGtkApp worker-probe
 fi
 
 step "the worker's confinement"   # an unconfined worker is never packed

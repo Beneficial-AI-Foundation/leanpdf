@@ -3,9 +3,6 @@
 # a folder of `mktemp -d`, which stays, and an archive that is already there stops the script.
 # shellcheck shell=bash
 
-# The only place that switches lean-gtk on. When the option is gone (task 30.27): lake build "$@"
-gtk_lake() { lake -R -Kgtk=true build "$@"; }
-
 fail() { echo "build-gtk.sh: $*" >&2; exit 1; }
 step() { echo "==> $*"; }
 

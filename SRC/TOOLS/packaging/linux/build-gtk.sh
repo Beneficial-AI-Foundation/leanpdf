@@ -5,7 +5,7 @@
 #   SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) SRC/TOOLS/packaging/linux/build-gtk.sh [--no-build] OUT_DIR
 #
 # Needs the Lean toolchain, cc, python3, readelf and GNU tar; the first build fetches the packages of
-# lake-manifest.json. --no-build packs what is built. Afterwards Lake has the option gtk on, until `lake -R build`.
+# lake-manifest.json. --no-build packs what is built.
 # linux/try-gtk.sh then starts the packed viewer.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)
@@ -19,7 +19,7 @@ bin=.lake/build/bin
 
 if [ "$build" = 1 ]; then
   step "build"
-  gtk_lake viewer-gtk worker worker-probe
+  lake build viewer-gtk worker worker-probe
 fi
 
 step "the worker's confinement"   # an unconfined worker is never packed
