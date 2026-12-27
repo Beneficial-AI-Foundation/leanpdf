@@ -20,7 +20,7 @@ import LeanGtk.Tree.BundledFonts
 
 Phase 30, Decision D30. **Test-only, never shipped.**
 
-    lake -R -Kgtk=true build viewer-gtk-test worker
+    lake build viewer-gtk-test worker
     viewer-gtk-test [--list] [--jobs=N] [--part=I/N] [--out=DIR] [--corpus=DIR]
         [--pictures] [CASE...]
     viewer-gtk-test --drive=LOG [--session=TITLE|WORD] FILE.pdf      # on a display: `Test/Corpus.lean`

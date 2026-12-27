@@ -1,11 +1,11 @@
-import GTK_SPECS_FOR_HUMANS.«Privacy & Security».Systems
+import MODELS.Systems
 
 /-!
 # Privacy & Security: what the lean-gtk viewer does only after a gesture of the user
 
 Primary spec (task 30.19; Decision D30 (4) in progress.md, `SRC/DOC/gtk-shell-design.md` §9.3; the VeriApps
 Guide's Appendix C.3.1). It composes lean-gtk's `window_runtime_authority` (X11), `host_authority` (macOS, Windows),
-`activation_gate` and `activation_trace` for this viewer. It exists only with the build option `gtk`.
+`activation_gate` and `activation_trace` for this viewer.
 -/
 
 namespace LeanPdfSpec

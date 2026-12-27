@@ -19,7 +19,7 @@ fields of `Run.Backend` for the lean-gtk viewer on Linux. The C under it is lean
   its `Driver.Posix` imports sound modules, and the capability scan refuses a lean-gtk module that
   reaches a foreign function (D30 (2), (6)). So this module declares the same C symbols itself, and
   `SRC/LEAN/TOOLS/capscan.lean` compares each type with lean-gtk's own declaration.
-  The module builds without the option `gtk`; only linking a program needs lean-gtk's objects.
+  So the module builds without lean-gtk; only linking a program needs its objects.
 * **Local only.** `connect n` opens `/tmp/.X11-unix/Xn` and nothing else: a number is all it takes, and
   the C function knows no other address family than `AF_UNIX`.
 * **Bounded.** `maxRead`, `maxChunk`, `maxPacket`, `maxWaitNs`, `maxConnections`, `maxBlock`,

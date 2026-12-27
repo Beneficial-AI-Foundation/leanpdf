@@ -1,4 +1,5 @@
-import GTK_SPECS_FOR_HUMANS.«Privacy & Security».PrivilegedActions
+import MODELS.Systems
+import MODELS.UserAnswers
 
 /-!
 # Privacy & Security: which files the user has chosen in the lean-gtk viewer
@@ -8,20 +9,13 @@ Guide's Appendix C.3.1). The chooser and the questions of this viewer are drawn 
 itself tells the capability monitor what the user has answered (`Op.windowAnswer`), and the monitor believes it. This
 spec says when the viewer does so. On macOS and Windows the system's panels usually stand in for the chooser, and there
 the monitor reads the user's choice, and the files that are dropped or, on macOS, opened with the app, out of the system's
-reply (`WindowCall.mints`). It exists
-only with the build option `gtk`.
+reply (`WindowCall.mints`).
 -/
 
 namespace LeanPdfSpec
 
 open LeanPdf.Shell.Effect LeanPdf.Shell.Gui
 open LeanPdf.Shell.Gui.Files (ChooserAct chooserStop questionWords child)
-
-/-- The answer of the user that a command of the program states to the monitor. -/
-def answerIn : Cmd → Option WindowAnswer
-  | .app (.chooser (.answer a)) => some a
-  | .app (.link (.openUri address)) => some (.link address)
-  | _ => none
 
 /-- The message tells of the key `k`, which goes down now and does not repeat. -/
 def KeyDown (m : Msg) (k : LeanGtk.KeyEvent) : Prop :=
@@ -53,15 +47,6 @@ marks that are not saved goes; or the target of a save. -/
 def AsksAbout (s : State) (g : Grant) : Prop :=
   (∃ next, s.files.question = some (.unsaved next) ∧ s.files.grant = some g) ∨
   (∃ again, s.files.question = some (.overwrite g again)) ∨ s.files.question = some (.replace g)
-
-/-- The message `m` can come to the program later because of the command: when a timer ends, a background task is
-done, the clipboard is read, or a panel of the system is over. -/
-def BringsLater : Cmd → Msg → Prop
-  | .after _ m', m => m = m'
-  | .task t, m => m = t.run ()
-  | .clipboardRead reply, m => ∃ text, m = reply text
-  | .openDialog .., m => ∃ result, m = Host.panelAnswer result ∨ m = Host.winPanelAnswer result
-  | _, _ => False
 
 /-- Whatever state the program is in, its reaction to the message states no answer of the user. -/
 def StatesNothing (m : Msg) : Prop := ∀ s, ∀ c ∈ (update m s).2, answerIn c = none

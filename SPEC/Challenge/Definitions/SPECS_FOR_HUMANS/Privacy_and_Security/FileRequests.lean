@@ -1,4 +1,4 @@
-import GTK_SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants
+import MODELS.UserAnswers
 
 /-!
 # Privacy & Security: the lean-gtk viewer asks only for files that it may use
@@ -6,8 +6,7 @@ import GTK_SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants
 Primary spec (task 30.20; Decision D30 (4) in progress.md, `SRC/DOC/gtk-shell-design.md` §9.6; the VeriApps
 Guide's Appendix C.3.1). `viewer_effects_monitored` says that the capability monitor checks every operation. This spec is
 about the other side: the viewer does not ask for a file that the monitor would refuse, so that no such refusal ends what
-the user does. It needs an assumption about the answers that the program gets, `HonestAnswer`. It exists only with the
-build option `gtk`.
+the user does. It needs an assumption about the answers that the program gets, `HonestAnswer`.
 -/
 
 namespace LeanPdfSpec

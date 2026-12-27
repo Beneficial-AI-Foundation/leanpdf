@@ -4,7 +4,7 @@ import LeanPdfGtkProof.PolicyRun
 /-!
 # Proofs of the primary specs about the lean-gtk viewer: FileRequests
 
-Task 30.20: `LeanPdfSpec.viewer_file_requests_allowed` of `GTK_SPECS_FOR_HUMANS.«Privacy & Security».FileRequests`, from
+Task 30.20: `LeanPdfSpec.viewer_file_requests_allowed` of `SPECS_FOR_HUMANS.«Privacy & Security».FileRequests`, from
 `PolicyRun.lean` (the program) and `PolicyExec.lean` (the start, and what carries out the commands).
 -/
 

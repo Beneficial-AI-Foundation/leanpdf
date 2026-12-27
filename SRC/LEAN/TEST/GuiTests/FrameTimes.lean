@@ -10,7 +10,7 @@ import LeanGtk.View.Modifiers
 Phase 30, Decision D30 (9); the method and the numbers are in `SRC/DOC/viewer-baseline.md`, "The
 walking skeleton (30.9)". Test-only, never shipped:
 
-    lake -R -Kgtk=true build viewer-gtk-times worker
+    lake build viewer-gtk-times worker
     viewer-gtk-times [--scale=1|3/2|2|screen] [--route=late|timer|task] [--no-shm] [--blocks=N] [--bar]
         [--marks] [--ring=lost|flood] [--raw=OUT] [--trips=OUT] FILE.pdf
 

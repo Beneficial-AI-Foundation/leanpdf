@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate specs.csv from the primary specs in SPECS_FOR_HUMANS.
 
-Run as `python3 -I SRC/TOOLS/specs_csv.py [--gtk] [--output FILE | --check | --selftest]`.
+Run as `python3 -I SRC/TOOLS/specs_csv.py [--output FILE | --check | --selftest]`.
 Standard library only.  See SRC/DOC/specs-csv.md for the rules.
 """
 import argparse
@@ -16,9 +16,6 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parents[1]
 REPO_CSV = SRC.parent / "specs.csv"
 TREE = Path("LEAN") / "SPECS" / "SPECS_FOR_HUMANS"
-# The specs about the lean-gtk viewer, which only a build with -Kgtk=true has (task 30.19). They are never
-# in specs.csv; `--gtk` lists them.
-GTK_TREE = Path("LEAN") / "SPECS" / "GTK_SPECS_FOR_HUMANS"
 HEADER = ["Folder", "Topic", "Spec description", "Lean spec name"]
 REQUIRED = ["Privacy & Security", "Stability", "Correctness"]
 FIXTURES = SRC / "TEST" / "specs_csv"
@@ -114,21 +111,21 @@ def parse_file(path, shown):
     return specs
 
 
-def generate(root, required, tree=TREE, seen=None):
-    """Return the CSV text for `tree` under `root` (a SRC-like directory). `seen`: the names that are taken."""
-    base = root / tree
+def generate(root, required):
+    """Return the CSV text for the specs under `root` (a SRC-like directory)."""
+    base = root / TREE
     shown_base = root.parent
     if not base.is_dir():
-        raise SpecError(f"{root.name}/{tree.as_posix()}: directory not found")
+        raise SpecError(f"{root.name}/{TREE.as_posix()}: directory not found")
     cats = sorted(p.name for p in base.iterdir() if p.is_dir())
     for r in required:
         if r not in cats:
-            raise SpecError(f"{root.name}/{tree.as_posix()}/{r}: required category folder is missing")
+            raise SpecError(f"{root.name}/{TREE.as_posix()}/{r}: required category folder is missing")
     order = list(required) + sorted(c for c in cats if c not in required)
     out = io.StringIO()
     w = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\n")
     w.writerow(HEADER)
-    seen = {} if seen is None else seen
+    seen = {}  # name -> where it was first
     for cat in order:
         rows = []
         for f in sorted((base / cat).glob("*.lean")):
@@ -180,24 +177,17 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", type=Path, default=SRC, help="the SRC directory (default: this repo's)")
     ap.add_argument("--require", help="comma-separated required categories (default: the Guide's three)")
-    ap.add_argument("--gtk", action="store_true",
-                    help="list the specs about the lean-gtk viewer (GTK_SPECS_FOR_HUMANS) instead; not with --check")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--output", type=Path, metavar="FILE", help="write the CSV to FILE")
     g.add_argument("--check", action="store_true", help="fail if specs.csv differs")
     g.add_argument("--selftest", action="store_true", help="run the fixtures")
     ap.add_argument("--against", type=Path, default=REPO_CSV, help="file --check compares with")
     a = ap.parse_args()
-    if a.gtk and a.check:
-        ap.error("--gtk: there is no file to check; the list is printed or written with --output")
     if a.selftest:
         return selftest()
     required = [r for r in a.require.split(",") if r] if a.require is not None else REQUIRED
     try:
-        seen = {}
-        text = generate(a.root.resolve(), required, seen=seen)
-        if a.gtk:  # a name may not be in both lists
-            text = generate(a.root.resolve(), [], GTK_TREE, seen)
+        text = generate(a.root.resolve(), required)
     except SpecError as e:
         print(e, file=sys.stderr)
         return 1

@@ -1,10 +1,10 @@
-import GTK_SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants
+import SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants
 import LeanPdfGtkProof.ForHumans.PrivacySecurity.PrivilegedActions
 
 /-!
 # Proofs of the primary specs about the lean-gtk viewer: ChooserGrants
 
-Task 30.19: `LeanPdfSpec.chooser_grant_is_selection` of `GTK_SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants`, from
+Task 30.19: `LeanPdfSpec.chooser_grant_is_selection` of `SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants`, from
 `LeanPdfGtkProof.Turns` and `LeanPdfGtkProof.Effects`.
 -/
 

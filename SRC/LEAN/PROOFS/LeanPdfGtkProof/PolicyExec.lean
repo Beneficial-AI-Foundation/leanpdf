@@ -1,4 +1,4 @@
-import GTK_SPECS_FOR_HUMANS.«Privacy & Security».FileRequests
+import SPECS_FOR_HUMANS.«Privacy & Security».FileRequests
 import LeanPdfGtkProof.Effects
 
 /-!

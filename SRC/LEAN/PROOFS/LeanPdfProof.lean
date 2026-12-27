@@ -4,6 +4,8 @@ VeriApps Guide's Appendix C.1). Shared registry: every module under
 `SRC/LEAN/PROOFS/LeanPdfProof/` is imported here (the orchestrator adds the lines). The modules
 `LeanPdfProof.Spec.*` are the former `LeanPdf/Spec/` files, moved whole by task 19.2a; their
 namespaces (`LeanPdf.Spec…`) are unchanged, so every declaration keeps its name.
+`LeanPdfGtkProof.*`, the proofs about the lean-gtk viewer, are modules of this library too (task
+30.27); their umbrella `LeanPdfGtkProof` is imported last.
 -/
 import LeanPdfProof.Spec.Lex
 import LeanPdfProof.Spec.Object
@@ -56,3 +58,4 @@ import LeanPdfProof.ForHumans.Correctness.SavingNotes
 import LeanPdfProof.ForHumans.Correctness.TextAndSearch
 import LeanPdfProof.ForHumans.Correctness.UndoAndRedo
 import LeanPdfProof.ForHumans.Secondary.MemoryBookkeeping
+import LeanPdfGtkProof

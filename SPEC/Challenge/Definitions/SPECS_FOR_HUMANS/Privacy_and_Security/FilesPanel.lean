@@ -1,10 +1,10 @@
-import GTK_SPECS_FOR_HUMANS.«Privacy & Security».Systems
+import MODELS.Systems
 
 /-!
 # Privacy & Security: what the lean-gtk viewer shows as "Files touched"
 
 Primary spec (task 30.19; Decision D30 (4) in progress.md, `SRC/DOC/gtk-shell-design.md` §9.5; the VeriApps
-Guide's Appendix C.3.1). It exists only with the build option `gtk`.
+Guide's Appendix C.3.1).
 -/
 
 namespace LeanPdfSpec

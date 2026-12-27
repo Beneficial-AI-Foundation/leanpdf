@@ -5,7 +5,7 @@ import GuiTests.GuiCanvas
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure checks, run by the elaborator:
 
-    lake -R -Kgtk=true build GuiTests
+    lake build GuiTests
 
 They cover `Gui/OpenSettings.lean`, what each area takes from it, and what a worker could send that the core never
 does. The same with files and pixels: the cases `gui.open.settings/…` of `viewer-gtk-test`.
