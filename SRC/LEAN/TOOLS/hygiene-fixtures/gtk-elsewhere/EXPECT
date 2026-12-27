@@ -1,0 +1,5 @@
+source
+CODE/LeanPdf/Shell/App/Shared.lean:2: forbidden import LeanPdf.Shell.Gui.Model (it brings lean-gtk into a program that is not the lean-gtk viewer)
+APPS/LeanPdfViewer.lean:1: forbidden import LeanGtk.Core.Len (it brings lean-gtk into a program that is not the lean-gtk viewer)
+TEST/Tests/Main.lean:1: forbidden import LeanPdfGtkProof.Basic (it brings lean-gtk into a program that is not the lean-gtk viewer)
+hygiene: 3 violation(s)

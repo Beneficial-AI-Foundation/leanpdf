@@ -11,13 +11,14 @@ Phase 13's `SRC/LEAN/TOOLS/envscan.lean` (PR #25, not on main); whichever lands 
 
 Run from the repository root after the executables' root modules are built:
 
-    lake env lean --run SRC/LEAN/TOOLS/capscan.lean              # viewer, worker, inspect, LeanPdfFfi,
-                                                                 # and viewer-gtk when it is built
+    lake env lean --run SRC/LEAN/TOOLS/capscan.lean              # viewer, worker, inspect, the three
+                                                                 # lean-gtk viewers, LeanPdfFfi
     lake env lean --run SRC/LEAN/TOOLS/capscan.lean --selftest   # synthetic-graph unit cases
     lake env lean --run SRC/LEAN/TOOLS/capscan.lean --emit-policy  # the C-API policy lines needed now
 
-`SRC/TOOLS/check-hygiene.sh` builds the three root modules' `.olean`s (no Tk needed: only
-linking `viewer` needs Tk) and the `LeanPdfFfi` library, runs the first two commands above,
+`SRC/TOOLS/check-hygiene.sh` builds the root modules' `.olean`s (no Tk needed: only
+linking `viewer` needs Tk), the lean-gtk modules that the interpreter is compared with and the
+`LeanPdfFfi` library, runs the first two commands above,
 then the planted-module fixtures (`SRC/TOOLS/capscan-fixtures/run.sh`). Exit code 0 = clean,
 1 = violation, stale allowlist entry or C-API policy breach, 2 = usage or missing `.olean`.
 
@@ -95,10 +96,9 @@ in `SRC/LEAN/APPS/*.lean`'s `main` counts as outside `Run`). The `@[extern]` dec
 
 ## The lean-gtk viewer (task 30.8; ledger Decision D30 (2), (5), (6))
 
-`viewer-gtk` (root `LeanPdfViewerGtk`) is a fourth root, scanned when it is built, and the viewer for macOS
-(root `LeanPdfViewerGtkMac`, task 30.16a) a fifth, on Linux too. It exists only
-with the build option `gtk`; without it one line says that it was not scanned, and the three other
-executables are judged as before (`--require viewer-gtk` turns the line into a failure).
+`viewer-gtk` (root `LeanPdfViewerGtk`) is a fourth root, the viewer for macOS (root `LeanPdfViewerGtkMac`,
+task 30.16a) a fifth and the one for Windows (root `LeanPdfViewerGtkWin`, task 30.17a) a sixth, on every
+system. One that is not built is skipped, and then the scan does not end with 0, as for the others.
 
 * **lean-gtk is a dependency like any other** (D30 (2)): a reachable constant of a `LeanGtk` module
   that references a primitive, an `@[extern]` of lean-gtk included, is a violation, also when only
@@ -147,9 +147,8 @@ compiles a few planted modules into a temporary directory with `lean -o` (second
 import only `Init`/`Std`) and runs the real environment extraction on them through the
 `--exe`/`--project`/`--run`/`--allow`/`--search` options below.
 
-    --exe NAME=MODULE   scan this executable instead of the built-in three (repeatable)
+    --exe NAME=MODULE   scan this executable instead of the built-in ones (repeatable)
     --gtk-exe NAME=MODULE  the same for an executable that is a lean-gtk viewer
-    --require NAME      a target that is not built is a failure (for `viewer-gtk`)
     --only NAME         only this built-in target: an executable, `externs` or `LeanPdfFfi`. Without it the
                         scan starts itself once for each of them, one after the other, because all of them
                         in one process need more than 8 GB; a part without an answer is a failure
@@ -191,7 +190,7 @@ def shippedExes : List Exe :=
   [{ name := "viewer", root := `LeanPdfViewer }, { name := "worker", root := `LeanPdfWorker },
    { name := "inspect", root := `LeanPdfInspect }]
 
-/-- The lean-gtk viewer (task 30.8), built only with the option `gtk`. -/
+/-- The lean-gtk viewer (task 30.8). -/
 def gtkViewer : Exe := { name := "viewer-gtk", root := `LeanPdfViewerGtk, gtk := true }
 
 /-- The same for macOS (task 30.16a). No Lake executable has this root: `SRC/NATIVE/macos/gtk/build.sh` links it. -/
@@ -1044,8 +1043,6 @@ structure Opts where
   ffi : List (String × List Name) := []
   /-- The C-API policy file (`none`: the built-in `SRC/TOOLS/capscan-ffi-policy.txt`). -/
   policy : Option System.FilePath := none
-  /-- Targets that must be built (`--require`). -/
-  require : List String := []
   /-- The built-in targets to scan (`--only`); empty: each in a process of its own. -/
   only : List String := []
   /-- The comparisons of `@[extern]`s given with `--extern-peers`. -/
@@ -1066,7 +1063,6 @@ def parseArgs : List String → Opts → Except String Opts
     match a.splitOn "=" with
     | [n, m] => parseArgs r { o with exes := o.exes ++ [{ name := n, root := m.toName, gtk := true }] }
     | _ => .error s!"--gtk-exe expects NAME=MODULE, got {a}"
-  | "--require" :: a :: r, o => parseArgs r { o with require := o.require ++ [a] }
   | "--only" :: a :: r, o => parseArgs r { o with only := o.only ++ [a] }
   | "--extern-peers" :: a :: r, o =>
     match a.splitOn "=" with
@@ -1167,10 +1163,6 @@ def scanPeers (cfg : Config) (m : Name) (peers : List Name) : IO (Nat × Array S
           bad := bad.push s!"{n}: the type for {sym} is not that of {(privateToUserName? t).getD t}: {ty} / {ty'}"
   if ours.isEmpty then bad := bad.push s!"{m}: no @[extern] to compare"
   return (ours.size, bad)
-
-/-- Is lean-gtk among the packages of this build (the option `gtk` is on)? -/
-def toolkitAvailable : IO Bool := do
-  (← searchPathRef.get).anyM fun dir => (dir / toolkitRoot.toString).isDir
 
 /-- Print one executable's result. -/
 def report (cfg : Config) (verbose : Bool) (e : Exe) (r : Result) : IO Unit := do
@@ -1292,7 +1284,7 @@ def run (args : List String) : IO UInt32 := do
     IO.eprintln s!"capscan: --only {n}: no such target, there are {parts}"
     return 2
   let wanted (n : String) : Bool := o.only.isEmpty || o.only.contains n
-  let exes := if custom then o.exes else shippedExes.filter (wanted ·.name)
+  let exes := if custom then o.exes else (shippedExes ++ gtkViewers).filter (wanted ·.name)
   let ffis ← if custom then pure o.ffi else if !wanted ffiPart then pure [] else
     match ← lakefileFfiModules with
     | .ok ms => pure [(ffiPart, ms)]
@@ -1317,38 +1309,19 @@ def run (args : List String) : IO UInt32 := do
     let r ← scanExe cfg e
     report cfg o.verbose e r
     rs := rs.push (e.name, r)
-  -- the lean-gtk viewers: roots like the others when they are built (tasks 30.8, 30.16a)
-  let mut absent := false
-  for e in (if custom then [] else gtkViewers.filter (wanted ·.name)) do
-    let why ← do
-      if !(← toolkitAvailable) then pure (some "the option gtk is off")
-      else if !(← (oleanPath o.oleanDir e.root).pathExists) then pure (some s!"{e.root} is not built")
-      else pure none
-    match why with
-    | none =>
-      let r ← scanExe cfg e
-      report cfg o.verbose e r
-      rs := rs.push (e.name, r)
-    | some why =>
-      -- `--require viewer-gtk` is about both
-      let needed := o.require.contains gtkViewer.name
-      absent := absent || needed
-      IO.println s!"capscan {e.name}: {if needed then "MISSING" else "not scanned"}, {why}"
-  -- its interpreter's foreign functions against lean-gtk's declarations
+  -- the interpreter's foreign functions against lean-gtk's declarations
   let mut badPeers := 0
   for (m, ps) in (if custom then o.peers else if wanted externsPart then externPeers else []) do
-    let there ← if custom then pure true
-      else if !(← toolkitAvailable) then pure false
-      else (m :: ps).allM fun n => do
-        try (← findOLean n).pathExists catch _ => pure false
+    let there ← if custom then pure true else (m :: ps).allM fun n => do
+      try (← findOLean n).pathExists catch _ => pure false
     if there then
       let (n, bad) ← scanPeers cfg m ps
       IO.println s!"capscan {m}: {n} @[extern]s compared with {ps}, {bad.size} faults"
       for b in bad do IO.println s!"  [EXTERN] {b}"
       badPeers := badPeers + bad.size
     else
-      absent := absent || o.require.contains gtkViewer.name
-      IO.println s!"capscan {m}: @[extern]s not compared, lean-gtk's {ps} are not built (the option gtk)"
+      IO.println s!"capscan {m}: SKIPPED, its @[extern]s are not compared: it or lean-gtk's {ps} is not built"
+      complete := false
   -- the C-API libraries: every export against its policy line
   let mut uses : Array ExportUse := #[]
   let mut ffiComplete := true
@@ -1401,14 +1374,14 @@ def run (args : List String) : IO UInt32 := do
   let allDone := complete && ffiComplete
   if !allDone then
     IO.println "capscan: incomplete (a target was skipped); stale entries not judged"
-  if v.ok && pv.ok && unseen.isEmpty && !absent && badPeers == 0 then
+  if v.ok && pv.ok && unseen.isEmpty && badPeers == 0 then
     IO.println s!"capscan: OK ({rs.size} executables, {v.listed.size} allowlisted modules; \
       {ffis.length} C-API libraries, {uses.size} exports+initialisers within {polPath}; {ms} ms)"
     return (if allDone then 0 else 2)
   else
     IO.println s!"capscan: FAILED: {v.unlisted.size} violations outside the allowlist, \
       {v.stale.size} stale allowlist entries, {v.faults} modules that may not be imported, \
-      {badPeers} faults in @[extern]s{if absent then ", a required target is missing" else ""}; C API: {pv.unlisted.size} exports without a \
+      {badPeers} faults in @[extern]s; C API: {pv.unlisted.size} exports without a \
       policy line, {pv.excess.size} capabilities beyond the policy, {pv.stale.size} stale \
       policy entries, {unseen.size} calls only in compiled code ({ms} ms)"
     return 1
