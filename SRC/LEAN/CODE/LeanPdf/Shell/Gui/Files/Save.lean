@@ -119,15 +119,19 @@ def start (f : Part) (o : Opening) : Step Part :=
 
 /-- The chooser of a job. -/
 def chooserOf (s : State) (p : Purpose) : Chooser :=
-  let f := s.files
-  let path := (f.grant.map (·.path)).getD ""
-  match p with
+  let path := (s.files.grant.map (·.path)).getD ""
+  { of path with windows := s.opts.windows }
+where
+  /-- The chooser without the rules for names. -/
+  of (path : String) : Chooser := match p with
   | .openDocument | .dropped .. => { save := false, title := "Open PDF", ext := "pdf" }
   | .save | .saveAs => { save := true, title := "Save As", ext := "pdf", name := Viewer.baseName (Save.defaultTarget path) }
   | .importXfdf => { save := false, title := "Import annotations", ext := "xfdf" }
   | .exportXfdf => { save := true, title := "Export annotations", ext := "xfdf", name := Viewer.baseName (Xfdf.exportTarget path) }
   | .attachment row =>
-    { save := true, title := "Save attachment as", ext := "", name := ((s.side.files[row]?).map (·.fileName)).getD "" }
+    -- The document proposes the name.
+    { save := true, title := "Save attachment as", ext := ""
+      name := ((s.side.files[row]?).map (Paths.fitName s.opts.windows ·.fileName)).getD "" }
 
 /-- Opens the chooser in the window. It is on screen at once, so that it gets what is typed; its list comes from the host. -/
 def chooseHere (s : State) (f : Part) (j : Job) (chooser : Chooser := chooserOf s j.purpose) (dir : Option String := none) :
@@ -279,12 +283,31 @@ def save (s : State) : Step Part :=
       | some own => prepare s f { purpose := .save, stage := .preparing, target := some own, allowed := true, into := true }
       | none => prepare s f { purpose := .save, stage := .preparing, target := some g, into := true }
 
+/-- Why a file that is there is not replaced: it may be the opened document under another name. -/
+def unsureText (name : String) : String :=
+  s!"{name} is there already, and the system does not say whether it is the opened document; choose another name"
+
+/-- **Whether the target could be the opened file without our knowing it**: something is there, and the system did not say
+which file it is, or which one the opened file is (`Target.sure`). -/
+def unsure (t : Target) (opened : Option Target) : Bool :=
+  t.present && !t.isDir && !(opened.any (·.real == t.real)) && !(t.sure && opened.all (·.sure))
+
+#guard
+  let t : Target := { isDir := false, present := true, fileWritable := true, dirWritable := true, realDirWritable := true
+                      real := "/a", sure := true }
+  let b := { t with real := "/b" }
+  !unsure t (some b) && !unsure t none && !unsure { t with sure := false } (some { t with sure := false }) &&
+    unsure { t with sure := false } (some b) && unsure t (some { b with sure := false }) && unsure { t with sure := false } none &&
+    !unsure { t with present := false, sure := false } (some b)
+
 /-- What stands at the target is known. -/
 def probed (s : State) (f : Part) (j : Job) (found : List (String × Target)) : Step Part :=
   match j.target.bind fun g => (found.lookup g.path).map (g, ·) with
   | none => cannot f j "nothing is known about it"
   | some (g, t) =>
-    let same := (f.grant.bind (found.lookup ·.path)).any (·.real == t.real)
+    let opened := f.grant.bind (found.lookup ·.path)
+    let same := opened.any (·.real == t.real)
+    if j.purpose != .save && unsure t opened then cannot f j (unsureText j.name) else
     match j.purpose with
     | .save =>
       match if t.present then Save.writeProblem j.name t.fileWritable t.realDirWritable else none with
@@ -423,10 +446,11 @@ def dropped (f : Part) (paths : List String) (found : List (String × Target)) :
 
 /-- **Files are dropped.** This is the user's answer: the files that may open are told to the monitor now, not when one
 opens, which can be after a question, a save and an open. Then the host is asked what they are. The monitor takes only
-whole paths, and lean-gtk gives no others. `granted`: the system has told the monitor (`Options.systemFiles`). -/
-def drop (f : Part) (paths : List String) (granted : Bool := false) : Step Part :=
+whole paths, and lean-gtk gives no others. `granted`: the system has told the monitor (`Options.systemFiles`).
+`windows`: whole is what is whole there. -/
+def drop (f : Part) (paths : List String) (granted : Bool := false) (windows : Bool := false) : Step Part :=
   if f.modal || f.job.isSome then .say f Drop.busyText
-  else match paths.filter (·.startsWith "/") with
+  else match paths.filter (Paths.isAbsolute windows) with
     | [] => .say f Drop.nothingText
     | first :: rest =>
       let paths := first :: rest

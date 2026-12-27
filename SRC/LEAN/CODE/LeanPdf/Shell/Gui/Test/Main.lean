@@ -69,7 +69,6 @@ inductive Outcome where
 def Case.perform (c : Case) (fonts : LeanGtk.LayoutFonts .default) (out : System.FilePath)
     (corpus : Option System.FilePath) (keep : Bool) : IO Outcome := do
   if c.needs == .papers && corpus.isNone then return .skipped "no folder with the pinned papers"
-  if c.shell && System.Platform.isWindows then return .skipped "it runs /bin/sh"
   let dir := out / c.name.replace "/" "-"
   IO.FS.createDirAll dir
   let faults ← IO.mkRef #[]
@@ -129,6 +128,7 @@ def finish (sum : Nat × Nat × Nat) : IO UInt32 := do
 
 /-- The program. -/
 def main (args : List String) : IO UInt32 := do
+  if let some code ← actAs then return code
   let names := args.filter (!·.startsWith "--")
   let linked := LeanGtk.Driver.bundledFonts fun f => Run.Display.font f.ctorIdx.toUInt8
   if let some log := option args "drive" then

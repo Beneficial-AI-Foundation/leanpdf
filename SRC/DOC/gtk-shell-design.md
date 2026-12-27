@@ -188,11 +188,21 @@ record has no field for a file drop.
 The interpreter decodes with `Win.Dialog.selection` and `Win.Drop.files` (both public), so the path in the
 grant is the path lean-gtk gives the program, with `/` as separator.
 
-As built (30.17a, `Gui/HostWin.lean`), four things differ from the table and are left to 30.17b:
+As built (30.17a, 30.17b; `Gui/HostWin.lean`, `Run/DisplayWin.lean`, `Run/FilesWin.lean`), this differs:
 
-* `files` asks nothing and answers `none`: the shim takes every drop, and there is no switch to turn it off.
-* `dialog`: lean-gtk's request also has a pattern and an extension, for which `winDialog` has no fields.
-  `winDialog`, `winChosen` and `winFiles` throw "not built yet" in `Run/DisplayWin.lean`.
+* The interpreter does not import `LeanGtk`, so it decodes the names itself (`DisplayWin.chosen`, `given`).
+  `GuiTests/GuiWin.lean` checks on examples that a name which lean-gtk takes gets a grant of the same name.
+* The names become grants only after the shim's record of the user's action, once: the end of the dialog that was asked
+  for last, or a drop. The state for this is in `DisplayWin.State`.
+* `winDialog` also has lean-gtk's pattern and extension.
+* **Paths have `/` inside the viewer**: `C:/docs/a.pdf`, `//server/share/a.pdf`. `Shell/App/Paths.lean` has the rules, for
+  both kinds of system and with the system as an argument (`Options.windows`), and `isChildOn` in `Effect.lean` that
+  of the monitor. A name with `\`, `:` or another forbidden character, a name of a device, and a dot or a space at the end
+  are refused in the chooser's field and repaired in the name that is proposed for an attachment.
+* **Whether two names are one file.** `Backend.realPath` throws on Windows when the system does not say the full name.
+  `Target.sure` is then false, and Save As, an export and an attachment do not replace a file that is there. Save
+  itself is not concerned: it writes the opened document.
+* `Backend.replace` and `Backend.home` are new; the other systems keep what they had.
 * `pointer` (the shape of the pointer) is a field of `Ops` that this table lacked. `WindowCall` has no case for it.
 * `appearance` is not asked, as on macOS.
 

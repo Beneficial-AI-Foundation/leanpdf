@@ -4,12 +4,12 @@ import LeanPdf.Shell.Views.Raster
 import LeanGtk.Tree.BundledFonts
 
 /-!
-# A run of the lean-gtk viewer in a window of Windows that plays its own input (task 30.17a)
+# A run of the lean-gtk viewer in a window of Windows that plays its own input (tasks 30.17a, 30.17b)
 
 Test-only, never shipped. `lake build windowsGtkApp` links it like the viewer itself, and
 `SRC/NATIVE/windows/gtk/fake.sh` with a stand-in for Win32 on any system:
 
-    viewer-gtk-win-smoke OUT-DIR FILE.pdf
+    viewer-gtk-win-smoke OUT-DIR FILE.pdf [SAVED.pdf OTHER.pdf]
 
 It is `MacSmoke.lean` for Windows: the program of `viewer-gtk-win.exe`, unchanged, on the backend
 `Run.DisplayWin`, with a `Backend.window` that also writes down what goes through it. Keys, wheel and the
@@ -18,6 +18,10 @@ that `winNext` returns between the real ones. So the run shows that the window o
 frame (each is read back and compared, `checkFrames`), that the program answers to input, that the clipboard
 takes and gives text, and that closing ends the program. It does not show that Windows turns a key or a wheel
 into these records.
+
+With two more names it also marks text and asks for the dialogs of Windows to save the file and to open another one.
+Somebody else answers them, with files of these names: `window.py`, or `FAKE_DIALOG` of the stand-in. The step ends when the
+window has the title of that file, which takes the grant for the answer (`Run/DisplayWin.lean`).
 
 The clipboard of the machine is overwritten.
 
@@ -126,6 +130,18 @@ def steps : List Step := [
     play := fun _ => holding (shortcut 0x21 'F' ++ shortcut 0x2F 'V'), done := moved 1 1 },
   { name := "a letter is typed there", play := fun _ => key 0x1E 0x41 [0x61], done := fun a b => b.frames > a.frames },
   { name := "Escape closes the bar", play := fun _ => key 0x01 0x1B [0x1b], done := fun a b => b.frames > a.frames }]
+
+/-- The steps with the dialogs of Windows, which end with these names of files chosen. -/
+def dialogs (saved other : String) : List Step :=
+  let titled (name : String) (b : Seen) : Bool := b.titles.back?.any (·.startsWith (name ++ " - page "))
+  [{ name := "Control A selects the text", play := fun _ => holding (shortcut 0x1E 'A'), done := fun a b => b.frames > a.frames },
+    { name := "H marks it", play := fun _ => key 0x23 0x48 [0x68], done := fun a b => b.frames > a.frames },
+    { name := s!"Control Shift S, and the dialog of Windows gives {saved}"
+      play := fun _ => [press, record 14 (code := 0x2A) (modifiers := 5) (virtual := 0x10)] ++ key 0x1F 0x53 [0x13] 5 ++
+        [record 15 (code := 0x2A) (modifiers := 4) (virtual := 0x10), release]
+      done := fun _ b => titled saved b },
+    { name := s!"Control O, and the dialog of Windows gives {other}"
+      play := fun _ => holding (shortcut 0x18 'O'), done := fun _ b => titled other b }]
 
 /-- What is still to do. -/
 structure Script where
@@ -239,18 +255,19 @@ def rgba (b : ByteArray) : ByteArray :=
   b.size.fold (init := ByteArray.emptyWithCapacity b.size) fun i _ out =>
     out.push ((b[match i % 4 with | 0 => i + 2 | 2 => i - 2 | _ => i]?).getD 0)
 
-/-- The run: the exit code of this program. -/
-def run (dir : System.FilePath) (file : String) : IO UInt32 := do
+/-- The run, with `more` steps at the end: the exit code of this program. -/
+def run (dir : System.FilePath) (file : String) (more : List Step := []) : IO UInt32 := do
   let fonts ← match LeanGtk.Driver.bundledFonts fun f => DisplayWin.font f.ctorIdx.toUInt8 with
     | .error e => IO.eprintln s!"smoke: the linked fonts: {e}"; return 3
     | .ok fonts => pure fonts
   IO.FS.createDirAll dir
-  let script ← IO.mkRef ({} : Script)
+  let script ← IO.mkRef ({ steps := steps ++ more } : Script)
   let asked ← IO.mkRef []
   let stats ← IO.mkRef (none : Option LeanGtk.Win.Loop.Stats)
-  let ctx ← Ctx.new { DisplayWin.backend with window := window DisplayWin.backend script } { args := [file], toolkit := .leanGtk }
+  let base ← DisplayWin.backend
+  let ctx ← Ctx.new { base with window := window base script } { args := [file], toolkit := .leanGtk }
   let host : Gui.WindowHost := fun fonts handlers prog config => do
-    let s ← Gui.Host.runWin fonts (counting (Gui.winHandlers handlers) asked script) prog config (checkFrames := true)
+    let s ← Gui.Host.runWin fonts (counting handlers asked script) prog config (checkFrames := true)
     App.setRef stats (some s)
     return s.code
   let begin ← IO.monoNanosNow
@@ -289,15 +306,17 @@ end GuiTests.WinSmoke
 /-- Entry point. It ends the process at once, as the viewer does. A run that hangs is ended after three
 minutes. -/
 def main (args : List String) : IO UInt32 := do
-  match args with
-  | [dir, file] =>
+  let go (dir file : String) (more : List GuiTests.WinSmoke.Step) : IO UInt32 := do
     let watchdog : IO Unit := do
       IO.sleep 180000
       IO.println "smoke: FAILED, no end after 180 s"
       (← IO.getStdout).flush
       IO.Process.exit 6
     discard <| IO.asTask watchdog .dedicated
-    let code ← try GuiTests.WinSmoke.run dir file catch e => IO.eprintln s!"smoke: {e}"; pure 5
+    let code ← try GuiTests.WinSmoke.run dir file more catch e => IO.eprintln s!"smoke: {e}"; pure 5
     (← IO.getStdout).flush
     IO.Process.exit code.toUInt8
-  | _ => IO.eprintln "usage: viewer-gtk-win-smoke OUT-DIR FILE.pdf"; return 2
+  match args with
+  | [dir, file] => go dir file []
+  | [dir, file, saved, other] => go dir file (GuiTests.WinSmoke.dialogs saved other)
+  | _ => IO.eprintln "usage: viewer-gtk-win-smoke OUT-DIR FILE.pdf [SAVED.pdf OTHER.pdf]"; return 2

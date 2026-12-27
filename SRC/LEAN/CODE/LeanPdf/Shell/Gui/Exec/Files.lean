@@ -1,5 +1,6 @@
 import LeanPdf.Shell.Gui.Exec.Answer
 import LeanPdf.Shell.Worker.ClientApp
+import LeanPdf.Shell.App.Paths
 import LeanPdf.Api
 
 /-!
@@ -38,10 +39,13 @@ structure Desk where
   stall : IO.Ref Nat
   /-- The requests that it applies to. -/
   stallOn : IO.Ref (List String)
+  /-- Paths are those of Windows (`Options.windows`). -/
+  windows : Bool
 
 /-- Nothing is under way. -/
-def Desk.new (worker : Worker.ClientApp.Config) (stall : IO.Ref Nat) (stallOn : IO.Ref (List String)) : App Desk :=
-  return { wanted := ← App.mkRef none, last := ← App.mkRef none, links := ← App.mkRef [], worker, stall, stallOn }
+def Desk.new (worker : Worker.ClientApp.Config) (stall : IO.Ref Nat) (stallOn : IO.Ref (List String))
+    (windows : Bool := System.Platform.isWindows) : App Desk :=
+  return { wanted := ← App.mkRef none, last := ← App.mkRef none, links := ← App.mkRef [], worker, stall, stallOn, windows }
 
 /-- Runs an operation in a task; its answer is the one that is wanted now. -/
 def Desk.run (d : Desk) (p : App FileReply) : App Unit := do
@@ -85,15 +89,17 @@ def read (g : Grant) (cap : Nat) : App (Except String ByteArray) :=
       | .error e => return .error (Api.pdfOpenMessage e))
     fun e => return .error (toString e)
 
-/-- What stands at a path that the monitor knows. -/
+/-- What stands at a path that the monitor knows. The system may not say the full name of a file that is there, for example
+on a share whose upper folders are closed to the user: then it is not `sure` which file this is. -/
 def look (path : String) : App Target := do
-  let real : String ← App.tryCatch (App.perform (.query .realPath path)) fun _ => pure path
+  let (real, sure) : String × Bool ← App.tryCatch (return (← App.perform (.query .realPath path), true))
+    fun e => return (path, e matches .noFileOrDirectory ..)
   let isDir : Bool ← App.perform (.query .isDir path)
   let present : Bool ← App.perform (.query .pathExists path)
   let fileWritable ← if present then App.perform (.query .writable path) else pure false
   let dirWritable : Bool ← App.perform (.query .writable (parentOf path))
   let realDirWritable ← if real == path then pure dirWritable else App.perform (.query .writable (parentOf real))
-  return { isDir, present, fileWritable, dirWritable, realDirWritable, real }
+  return { isDir, present, fileWritable, dirWritable, realDirWritable, real, sure }
 
 /-- **Writes a file in one step**, after a last look at what stands there. -/
 def write (g : Grant) (bytes : ByteArray) (before : Before) : App (Except String Unit) :=
@@ -127,18 +133,19 @@ def file (d : Desk) (f : FileFx) : App (Option Reply) := do
 /-! ### The chooser -/
 
 /-- **The folder in which a chooser starts** (`Viewer.dialogDirOf`): `dir`, if it is a folder that can be used, else
-the home folder. The monitor knows a relative name only by the path that the system gives for it. -/
-def startFolder (save : Bool) (dir : Option String) : App (Option String) := do
+the home folder. The monitor knows a relative name only by the path that the system gives for it; the same goes for a path
+with `\` on Windows, which this viewer keeps with `/` (`Paths`). -/
+def startFolder (windows save : Bool) (dir : Option String) : App (Option String) := do
   let usable (dir : String) : App (Option String) :=
     App.tryCatch (do
-        let dir ← if dir.startsWith "/" then pure dir else App.perform (.query .realPath dir)
+        let dir ← if Paths.isPlain windows dir then pure dir else App.perform (.query .realPath dir)
         let isDir : Bool ← App.perform (.query .isDir dir)
         let mayWrite : Bool ← if save then App.perform (.query .writable dir) else pure true
         return if isDir && mayWrite then some dir else none)
       fun _ => return none
   match ← dir.elim (pure none) usable with
   | some dir => return some dir
-  | none => return (← App.getEnv .home).filter (·.startsWith "/")
+  | none => return (← App.getEnv .home).filter (Paths.isPlain windows)
 
 /-- Lists a folder of the chooser that is open. -/
 def list (path : String) : App ChooserReply := do
@@ -147,9 +154,9 @@ def list (path : String) : App ChooserReply := do
   | none => return .listed path (.error "it cannot be read")
 
 /-- Opens a chooser and lists its first folder. Without a home folder there is none. -/
-def begin (save : Bool) (dir : Option String) : App ChooserReply := do
-  match ← startFolder save dir with
-  | none => return .listed "" (.error "no home folder (HOME); name a file on the command line")
+def begin (windows save : Bool) (dir : Option String) : App ChooserReply := do
+  match ← startFolder windows save dir with
+  | none => return .listed "" (.error s!"no home folder ({if windows then "USERPROFILE" else "HOME"}); name a file on the command line")
   | some dir =>
     App.perform (.chooserBegin save dir)
     list dir
@@ -157,7 +164,7 @@ def begin (save : Bool) (dir : Option String) : App ChooserReply := do
 /-- **Carries out an operation of the chooser.** -/
 def chooser (d : Desk) (f : ChooserFx) : App (Option Reply) := do
   match f with
-  | .start save dir => d.inTurn (begin save dir); return none
+  | .start save dir => d.inTurn (begin d.windows save dir); return none
   | .list path => d.inTurn (list path); return none
   | .stop =>
     d.inTurn (do App.perform .chooserEnd; return .stopped)

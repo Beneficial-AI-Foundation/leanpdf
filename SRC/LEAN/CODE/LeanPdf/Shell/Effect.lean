@@ -145,15 +145,24 @@ def parentOf (path : String) : String :=
 
 #guard parentOf "paper.pdf" == "." && parentOf "/tmp/x/paper.pdf" == "/tmp/x"
 
-/-- Whether `p` names a file directly inside the folder `dir`: `dir/NAME` with `NAME`
-non-empty, without `/`, and neither `.` nor `..`. -/
-def isChildPath (dir p : String) : Bool :=
+/-- `isChildPath` with the rules of Windows (`windows`) or of the other systems. Windows also reads `\\` between the parts
+of a path, `:` before the name of a stream or behind a drive, and drops dots and spaces at the end of a name (`.. ` is the
+folder above), so there a name with any of these is refused. -/
+def isChildOn (windows : Bool) (dir p : String) : Bool :=
   let pre := (dir ++ "/").toList
   let cs := p.toList
   if pre.isPrefixOf cs then
     let rest := cs.drop pre.length
-    !rest.isEmpty && !rest.contains '/' && rest != ['.'] && rest != ['.', '.']
+    !rest.isEmpty && !rest.contains '/' && rest != ['.'] && rest != ['.', '.'] &&
+      !(windows && (rest.any (fun c => c == '\\' || c == ':') || rest.getLast?.any fun c => c == '.' || c == ' '))
   else false
+
+/-- Whether `p` names a file directly inside the folder `dir`: `dir/NAME` with `NAME`
+non-empty, without `/`, and neither `.` nor `..`; on Windows see `isChildOn`. -/
+def isChildPath (dir p : String) : Bool := isChildOn System.Platform.isWindows dir p
+
+#guard ["a\\..\\..\\b", "a:b", ".. ", "...", "a.pdf ", "C:"].all fun n => !isChildOn true "C:/d" ("C:/d/" ++ n) && isChildOn false "/d" ("/d/" ++ n)
+#guard isChildOn true "C:/d" "C:/d/a b.pdf" && isChildOn true "C:" "C:/a.pdf" && isChildOn true "//s/t" "//s/t/a.pdf"
 
 #guard isChildPath "out" "out/page-1.svg" && !isChildPath "out" "out/a/b" &&
   !isChildPath "out" "out/.." && !isChildPath "out" "out/" && !isChildPath "out" "outx/a"
@@ -435,10 +444,12 @@ def childPath (dir name : String) : String :=
 #guard childPath "/" "a" == "/a" && childPath "/d" "a" == "/d/a" && childPath "/d/" "a" == "/d/a"
 
 /-- Whether `p` is `q` or a folder above it, compared as text. -/
-def isAbove (p q : String) : Bool := p == q || p == "/" || q.startsWith (p ++ "/")
+def isAbove (p q : String) : Bool := p == q || p == "/" || q.startsWith (if p.endsWith "/" then p else p ++ "/")
 
 #guard isAbove "/d" "/d" && isAbove "/" "/d/e" && isAbove "/d" "/d/e" && !isAbove "/d" "/dd" &&
   !isAbove "/d/e" "/d"
+-- The root of a drive is named with the `/`.
+#guard isAbove "C:/" "C:/d/e" && !isAbove "C:/" "D:/d" && !isAbove "C:/d/" "C:/de"
 
 /-- The file chooser that the lean-gtk viewer draws in its own window, as far as the monitor knows
 it. -/
@@ -560,8 +571,9 @@ inductive WindowCall where
   | winPaste (most : Nat)
   /-- Windows: the files of the drop `serial`; `none`: there is no such drop. -/
   | winFiles (serial : UInt32)
-  /-- Windows: show a file dialog. Its answer comes by `winChosen`. -/
-  | winDialog (serial mode : UInt32) (title : String) (deadline : UInt64)
+  /-- Windows: show a file dialog for files that match `pattern` (`*.pdf`; empty: all), with the ending `extension` for a
+  name written without one. Its answer comes by `winChosen`. -/
+  | winDialog (serial mode : UInt32) (title pattern extension : String) (deadline : UInt64)
   /-- Windows: the answer of a file dialog; `none`: not yet. -/
   | winChosen
   /-- Windows: the system's colours and text size. -/

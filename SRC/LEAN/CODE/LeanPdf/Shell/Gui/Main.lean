@@ -36,12 +36,14 @@ structure Setup where
   sharedMemory : Bool := true
   /-- Whose keys and button order hold. -/
   platform : Menu.Platform := .other
-  /-- Files can be dropped on the window. Not on Windows before task 30.17b. -/
+  /-- Files can be dropped on the window. -/
   takesDrops : Bool := true
   /-- The system has the panels for files (`Options.systemFiles`). -/
   systemFiles : Bool := false
   /-- The menus are in the menu bar of the system (`Options.systemMenu`). -/
   systemMenu : Bool := false
+  /-- Paths and names of files are those of Windows (`Options.windows`). -/
+  windows : Bool := System.Platform.isWindows
 
 /-- The limits of the worker, as in the Tk viewer. -/
 def limits : Limits := {}
@@ -166,7 +168,7 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
     | .ok w => pure w
     | .error e => App.eprintln s!"viewer-gtk: {e}"; return .error 1
   let session : Session := { worker, requests := ← App.mkRef [], document := ← App.mkRef 0, preview := ← App.mkRef none
-                             desk := ← Exec.Desk.new worker.cfg worker.stall worker.stallOn }
+                             desk := ← Exec.Desk.new worker.cfg worker.stall worker.stallOn setup.windows }
   if let .file { bytes, .. } := first then
     session.setDocument (some (firstDocument, bytes))
     discard <| session.submit factsSerial .docFacts 0
@@ -181,7 +183,7 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
                opts := { scale := setup.scale.getD .one, size, route := setup.route, mode, subst,
                          platform := setup.platform
                          takesDrops := setup.takesDrops, systemFiles := setup.systemFiles
-                         systemMenu := setup.systemMenu } }
+                         systemMenu := setup.systemMenu, windows := setup.windows } }
 
 /-- What the loop asks of a session. -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=

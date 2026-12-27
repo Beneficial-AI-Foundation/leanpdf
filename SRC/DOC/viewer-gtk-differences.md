@@ -22,8 +22,9 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 * **macOS since 30.16a**: the viewer is built as `LeanPdfGtk.app`. 30.16a ran in real windows on the CI's macOS 26. What a cell calls
   *built for macOS (30.16b)* was run on Linux only, with a stand-in for AppKit (`SRC/NATIVE/macos/gtk/fake.sh`). §1.17 lists it.
 * **Windows since 30.17a**: the viewer is built as `viewer-gtk-win.exe`. It was compiled and linked for Windows and
-  run on Linux with a stand-in for Win32 (`SRC/NATIVE/windows/gtk/fake.sh`). Nobody has seen it on Windows. §1.18 lists it.
-* *Built on Linux* in a row about files or links: with 30.7b and 30.14b. macOS and Windows follow with 30.16b and 30.17b.
+  run on Linux with a stand-in for Win32 (`SRC/NATIVE/windows/gtk/fake.sh`). On the CI's Windows the window of 30.17a opened,
+  took input and closed. What a cell calls *built for Windows (30.17b)* was run with the stand-in only. §1.18 lists it.
+* *Built on Linux* in a row about files or links: with 30.7b and 30.14b. macOS and Windows followed with 30.16b and 30.17b.
 * "Mac" keys are those of the Swift app. The Tk keys are those of Linux and Windows.
 
 ## Part 1: features
@@ -32,13 +33,13 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
-| Open a file, `Cmd.openFile` | Ctrl+O, menu, `»` menu; Tk or Windows dialog | ⌘O, menu; system panel | built on Linux. Differently: Linux has a chooser drawn in the window, which lists a folder in the background and says so if it takes long; built for macOS (30.16b): the system's panel; Windows the system dialog | 30.14b, 30.37, G4i | `gui.chooser.grant` |
-| Only PDF files offered in the dialog | yes, with "All files" | yes | built on Linux, also "All files"; built for macOS (30.16b), without "All files"; Windows will lack until G4i | 30.14b, 30.37, G4i | `gui.chooser.grant` |
-| Dialog starts in a sensible folder | Save and Import: that of the opened file | Save: that of the opened file; else the system's choice | built on Linux: that of the opened file, else home; macOS and Windows will lack | 30.14b, N4 | `gui.chooser.grant` |
+| Open a file, `Cmd.openFile` | Ctrl+O, menu, `»` menu; Tk or Windows dialog | ⌘O, menu; system panel | built on Linux. Differently: Linux has a chooser drawn in the window, which lists a folder in the background and says so if it takes long; built for macOS (30.16b): the system's panel; built for Windows (30.17b): the system's dialog | 30.14b, 30.37, G4i | `gui.chooser.grant` |
+| Only PDF files offered in the dialog | yes, with "All files" | yes | built on Linux, also "All files"; built for macOS (30.16b) and Windows (30.17b), without "All files" | 30.14b, 30.37, G4i | `gui.chooser.grant` |
+| Dialog starts in a sensible folder | Save and Import: that of the opened file | Save: that of the opened file; else the system's choice | built on Linux: that of the opened file, else home; macOS and Windows lack it: the system's choice | 30.14b, N4 | `gui.chooser.grant` |
 | The app asks for a file when started without one | yes | yes | built on Linux. The in-window chooser may start before any file is open only if `HOME` is set; without it the chooser says so and lists nothing | 30.14b | `gui.start.cli`, `gui.chooser.grant` |
-| Drop a file on the window: rules, refusals, "N other files ignored" | yes | yes | built on Linux; the refusals have the words of `App/Drop.lean`. Differently: a drag with time stamp 0 is refused by lean-gtk; "N other files ignored" is said once, not beside every later status; built for macOS (30.16b) | 30.14b, 30.31, G4d | `gui.open.drop` |
+| Drop a file on the window: rules, refusals, "N other files ignored" | yes | yes | built on Linux; the refusals have the words of `App/Drop.lean`. Differently: a drag with time stamp 0 is refused by lean-gtk; "N other files ignored" is said once, not beside every later status; built for macOS (30.16b) and Windows (30.17b) | 30.14b, 30.31, G4d | `gui.open.drop` |
 | A drag that would open nothing is refused while over the window | no | yes | will lack; the status line says why after the drop | N9 | `gui.open.drop` |
-| Files on a Windows network path | yes (no rule against it in the toolkit; not tested) | not applicable | will lack in dialog and drop, unless the share has a drive letter | 30.17, G1c | `gui.open.drop` |
+| Files on a Windows network path | yes (no rule against it in the toolkit; not tested) | not applicable | lacks in dialog and drop, unless the share has a drive letter. The dialog's choice of such a file opens the chooser in the window, which shows shares; after such a drop nothing is said. On the command line it works as a path with a drive (30.17b, checked with made-up paths) | 30.17, G1c | `gui.open.drop` |
 | Open from the file manager | Linux: desktop file; Windows: Open With starts the program with the path | Finder, Dock icon, `open -a`, also while running | Linux and Windows planned; macOS: not built, the program says so and nothing is read (§1.17) | 30.22, 30.34, G4e | `gui.os.open-document` |
 | Recent documents | no | system list (Dock menu) | will lack | **gap 7** | — |
 | Close the document, `Cmd.close` | Ctrl+W; the window stays, empty | ⌘W closes the window | built on Linux: asks about unsaved marks; on macOS as in Tk, since the window is the only one | 30.14a | `gui.window.close` |
@@ -212,8 +213,8 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 |---|---|---|---|---|---|
 | Ask for a password | no; only the empty one is tried | no; same | no, as today: 30.14a found no prompt in the Tk viewer and added none | not planned | — |
 | Save into the opened file, `Cmd.save`: appended, checked by a second worker, written at once | Ctrl+S | ⌘S | built on Linux. Differently: Return is Cancel in the question, not Overwrite; **a mark has no date** (`/M`, `/CreationDate` are empty), since no operation of `Shell/Effect.lean` gives one without Tk; the file is compared once more right before the write | 30.14b | `gui.save.reopen` |
-| Save As, `Cmd.saveAs` | Ctrl+Shift+S | ⇧⌘S | built on Linux. Differently: Linux in-window, and a name that was free is not overwritten if another program takes it meanwhile, and a name with `/` is refused there; macOS and Windows the system's dialog. On macOS an existing file is asked about twice, by the panel and by us (§1.17) | 30.14b, 30.37, G4i | `gui.save.targets` |
-| `NAME-annotated.pdf` and the folder proposed | yes | yes | built on Linux; macOS and Windows will lack: an empty name | 30.14b, N4 | `gui.save.targets` |
+| Save As, `Cmd.saveAs` | Ctrl+Shift+S | ⇧⌘S | built on Linux. Differently: Linux in-window, and a name that was free is not overwritten if another program takes it meanwhile, and a name with `/` is refused there; macOS and Windows the system's dialog. There an existing file is asked about twice, by the system and by us (§1.17) | 30.14b, 30.37, G4i | `gui.save.targets` |
+| `NAME-annotated.pdf` and the folder proposed | yes | yes | built on Linux; macOS and Windows lack it: an empty name | 30.14b, N4 | `gui.save.targets` |
 | Missing `.pdf` added; folder, read-only file refused | yes | yes | built on Linux | 30.14b | `gui.save.targets` |
 | Questions: first overwrite, changed on disk, unsaved marks | Tk dialogs | system sheets | built on Linux. Differently: drawn in our window on all three; Cancel has the keyboard in every question, in Tk it is the first button; names stand in quotes and are cut to 60 characters; the text of "Unsaved marks" is the confirmation, so Save there does not ask again | 30.14a, 30.14b | `gui.save.question` |
 | Text being typed is kept on save, close, quit and open | yes | yes | built on Linux. Differently: a note that is only shown closes on Save and Export | 30.14a, 30.14b | `gui.save.question` |
@@ -349,10 +350,11 @@ With the plan as it stands and none of the open requirements met:
 | VoiceOver | built: names, roles and actions. A zero character in a name becomes a space, because lean-gtk ends the run for one. Not tried with VoiceOver | gap 2 |
 | Dark mode | off, see §1.13. It needs a second set of the colours in `Chrome/Look.lean`, which are constants now, and the switch in the state | — |
 
-### 1.18 What `viewer-gtk-win.exe` has after 30.17a
+### 1.18 What `viewer-gtk-win.exe` has after 30.17b
 
 "Built" is the reading of the sources, a program linked for Windows on Linux, and the run on Linux with the stand-in for
-Win32; not Windows. The CI job `windows-gtk` is the first to run it there.
+Win32; not Windows. The CI job `windows-gtk` runs it there; what it checks is in
+[windows-verification.md](windows-verification.md).
 
 | What | State | Stays for |
 |---|---|---|
@@ -361,14 +363,18 @@ Win32; not Windows. The CI job `windows-gtk` is the first to run it there.
 | Title of the window, at most 1000 characters; icon | built; the title as in Tk | — |
 | Input methods in fields | built: lean-gtk hands them over | — |
 | Screen readers (UI Automation) | built: lean-gtk's tree is handed over; when that fails, the viewer goes on without it | — |
-| Warning when an x64 program runs on an ARM machine | not built | 30.17b |
+| Warning when an x64 program runs on an ARM machine | not built | 30.17c |
 | Ctrl with `+` and `-` | **probably does not work**: lean-gtk names only letters and digits while Ctrl is held (read in `Backend/Win/Keymap.lean`). The menu, the toolbar and Ctrl with the wheel do the same | lean-gtk |
-| Open, save and import with the dialog of the system | not built; the program says so | 30.17b |
-| Saving a file | not built, since the rights of a file cannot be kept yet; the program says so | 30.17b |
-| Links to the web | not built: the question comes, then the program says so | 30.17b |
-| Files dropped on the window | not built: Windows shows that a drop is possible, and nothing happens | 30.17b |
-| Shapes of the pointer | not built: always the arrow; our operations have no call for it | 30.17b |
-| Dark mode | off, as on macOS (§1.13) | 30.17b |
+| Open, save, import and export with the dialog of the system | built: one filter, no "All files", no name and no folder proposed, no file on a share without a drive letter. After a failure of the dialog the chooser in the window opens | G4i, N4, G1c |
+| Saving an attachment | with the chooser in the window, as on macOS, because the dialog cannot be given its name | N4 |
+| The chooser in the window | built with drives and shares. It shows `/` between folders. Up ends at the drive or the share: another drive is reached only by the dialog or by a file that is open there | — |
+| Names that Windows cannot have (`NUL`, `a.pdf:b`, a dot or a space at the end) | refused in the field of the chooser; repaired in the name proposed for an attachment | — |
+| Saving a file | built: the access list and the marks "hidden" and "system" stay. If another program has the file open, nothing is changed and the status line says so. **Not kept**: other streams of the file (the mark of a download), encryption by Windows, and the owner. Other names of the same file (hard links) keep the old contents | — |
+| A file that is there, whose full name Windows does not say | Save As, export and attachment do not replace it, because it could be the opened document; the user is asked for another name | — |
+| Links to the web | built: after the question, by `ShellExecuteExW` with the address alone. The rules are those of the other systems | — |
+| Files dropped on the window | built, on the pages and the bars. If one of several files is on a share, lean-gtk refuses all and does not tell the program | G1c |
+| Shapes of the pointer | not built: always the arrow; our operations have no call for it | 30.17c |
+| Dark mode | off, as on macOS (§1.13) | 30.44 |
 | Installed program, "Open with" | not built. It is a console program, like today's `viewer.exe` | 30.22 |
 
 ## Part 2: test cases
@@ -519,7 +525,10 @@ as `gui.session.m9`, `gui.marks.bubble` and `gui.warn.honest`; the real full scr
 | boundary: `saving` | stalled saves | `gui.save.stall` | W |
 | boundary: `prefix` | a planted Tcl folder is not run | — no Tcl. The new program links only DLLs of Windows, and lean-gtk loads the others from System32 only; the job `windows-gtk` compares the list | |
 
-All H and W cases of 2.1 are to run on Windows too, which is far more than the five of today.
+All H and W cases of 2.1 are to run on Windows too, which is far more than the five of today. Since 30.17b none of
+them needs `/bin/sh`: `Gui/Test/System.lean` kills, suspends and replaces the worker and closes files and folders with
+what each system has. One case differs there: Windows has no signals, so a worker that dies at the start is not
+replaced (`Client.killedBySignal`), and `gui.work.starts` checks that the window says why.
 
 ### 2.4 Corpus sessions
 

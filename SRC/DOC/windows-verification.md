@@ -171,3 +171,29 @@ place, if somebody planted one, but runs nothing from it.
 4. As a user without administrator rights: make a zip archive that holds `tk_library\tk.tcl` with the line
    `close [open {C:/Users/Public/planted.txt} w]; error planted`, put it at `C:\spb\tcltk\lib\tcl9tk90.dll`, start the viewer of the release zip as another user, and check that
    `C:\Users\Public\planted.txt` does not appear. Remove `C:\spb` afterwards.
+
+## Phase 30: the lean-gtk viewer (row 30.17b)
+
+The development machine has no Windows. There the program for Windows ran with a stand-in for Win32
+(`SRC/NATIVE/windows/gtk/fake.sh`), and `file_win.c` was compiled and linked against the headers and libraries of
+MinGW, not run. The CI job `windows-gtk` runs the rest:
+
+| Step of the job | What it shows on Windows |
+|---|---|
+| "the shipped program, seen from outside, and closed" (`window.py`) | the window with a file named by a full path with `\`; a second file dropped on it with a real `WM_DROPFILES` is shown (`dropped.png`) |
+| "the dialogs of Windows save a file and open one" (`window.py --dialogs`) | the program's Ctrl+Shift+S and Ctrl+O bring the real dialogs (`dialog-1.png`, `dialog-2.png`), the script answers them, the file is saved under the new name as an update, the other one is opened |
+| "Scripted sessions without a window": `gui.save.reopen/disk` | a save keeps an access list that differs from the folder's |
+| `gui.save.targets/disk` | a read-only file, a folder that is closed to the user, a file changed meanwhile |
+| `gui.save.targets/held` | another program has the file open: its full name is known, nothing is changed, the user is told, and later it is saved |
+| `gui.save.stall/disk`, `gui.open.stall`, `gui.work.*` | a worker that is ended, stands still or refuses |
+
+### For a person with a Windows PC, `viewer-gtk-win.exe`
+
+1. Drop one file and then three from Explorer; drop a file from a network share: nothing happens and nothing is said.
+2. Open a file, open it in Word or a PDF program too, mark text and save: the message says that it is open elsewhere.
+3. File > Open on a file of a share (`\\server\share`): the chooser in the window opens. Save As on a share that was
+   opened from the command line.
+4. Save over a file in a folder that OneDrive synchronises, and over one on a USB stick (FAT, no access lists).
+5. Click a link to the web, confirm: the browser opens. With no browser for the scheme the status line says so.
+6. Save a file that was downloaded: its mark of the web (`Get-Item -Stream Zone.Identifier`) is gone afterwards.
+7. Answer Yes in the dialog of Windows when it asks to replace a file: the viewer asks once more.

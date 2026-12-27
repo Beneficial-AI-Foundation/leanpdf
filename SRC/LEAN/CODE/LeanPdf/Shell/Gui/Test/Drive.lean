@@ -500,10 +500,12 @@ private def Script.work (s : Script) : WorkFx → IO (Option Reply)
     return some (.work (done.filterMap fun (n, r, _) => (answer r).map (n, ·)))
   | .setDoc .. => return none
 
-/-- **Runs a case with scripted answers**: no worker, and no real file: the disk is made up (`Drive.onDisk` gives it more). -/
+/-- **Runs a case with scripted answers**: no worker, and no real file: the disk is made up (`Drive.onDisk` gives it more).
+Its paths begin with `/`, so the rules are not those of Windows, on every system. -/
 def scripted (answer : Worker.Protocol.Request → Option Answer) (act : Drive → Script → Test Unit)
-    (opts : Options := {}) (path : String := "/tmp/a.pdf")
+    (opts : Options := {}) (path : String := "/tmp/a.pdf") (windows : Bool := false)
     (first : Files.First := .file { grant := ⟨path, .cli⟩, bytes := .empty }) : Test Unit := do
+  let opts := { opts with windows }
   let s : Script := {
     answer := ← IO.mkRef answer, asked := ← IO.mkRef (if first matches .file _ then [(factsSerial, .docFacts, 0)] else []), all := ← IO.mkRef #[.docFacts]
     cancelled := ← IO.mkRef 0 }
@@ -517,7 +519,7 @@ def scripted (answer : Worker.Protocol.Request → Option Answer) (act : Drive �
     | .log f => ctx.run (Exec.log f)
   let d ← launch opts first ctx carry (ctx.run desk.waiting) (return ())
   let folder := Effect.parentOf path
-  d.disk.set (some { files := [(path, .empty)], folders := ["/", folder], home := folder })
+  d.disk.set (some { files := [(path, .empty)], folders := ["/", folder], home := folder, windows := opts.windows })
   try
     d.elapse 40
     act d s
@@ -546,8 +548,6 @@ structure Case where
   what : String
   /-- What it needs. -/
   needs : Needs := .nothing
-  /-- It runs `/bin/sh`: a program in the place of the worker, a signal, the rights of a file. Windows has none. -/
-  shell : Bool := false
   /-- The case. -/
   run : Test Unit
 

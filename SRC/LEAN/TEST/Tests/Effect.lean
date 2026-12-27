@@ -513,7 +513,7 @@ def displayOps (home : String) (d : DisplayId) : App (List String) := do
   out := out ++ (← attempt "macOpen" (perf (.window (.macOpen 1 1 "t"))))
   out := out ++ (← attempt "macConfigure" (perf (.window (.macConfigure "t" 1 1 2 2))))
   out := out ++ (← attempt "winOpen" (perf (.window (.winOpen 1 1 "t"))))
-  out := out ++ (← attempt "winDialog" (perf (.window (.winDialog 1 0 "t" 0))))
+  out := out ++ (← attempt "winDialog" (perf (.window (.winDialog 1 0 "t" "*.pdf" "pdf" 0))))
   return out
 
 /-- Every operation of task 30.7b, each tried once in an order in which the lean-gtk configuration
@@ -918,13 +918,47 @@ example (mc : MonitorConfig) (c : Effect.Config)
     ∀ e ∈ c.trace, e.OpSat ClockTasks :=
   (App.reach_allOps clockTasks_closed (by simp [App.AllOps, ClockTasks]) hr).2.2
 
+/-- **What a system does in its own way** (`Backend.realPath`, `replace`, `home`; task 30.17b): the operations ask the
+backend. When the finished file cannot take its place, the old one stays whole and the temporary one goes. -/
+def systemChecks (dir : System.FilePath) : IO Nat := do
+  let dir := dir / "system"
+  IO.FS.createDirAll dir
+  let (file, link) := ((dir / "held.pdf").toString, (dir / "other-name.pdf").toString)
+  IO.FS.writeFile file "old"
+  IO.FS.writeFile link "link"
+  let asked ← IO.mkRef #[]
+  let backend : Run.Backend := { Run.Backend.default with
+    realPath := fun p => if p == link then pure file else throw (.userError "the system does not say")
+    replace := fun tmp target => do
+      asked.modify (·.push (target.toString, ← IO.FS.readFile tmp))
+      throw (.userError "it is open in another program")
+    home := pure (some "C:/Users/Ann")
+    askChoice := fun spec => pure spec.grantKey }
+  let ctx ← Run.Ctx.new backend { args := [file, link] }
+  let write (path : String) : App (List String) := do
+    let g ← perf (.cliGrant path false)
+    discard <| perf (.askChoice overwriteSpec (some g))
+    attempt "write" (perf (.writeFileAtomic ⟨g.path, .confirmed⟩ "new".toUTF8 true true))
+  let (writes, names, home) ← ctx.run do
+    let writes ← [link, file].mapM write
+    let names ← [link, file].mapM fun p => attempt "name" (discard <| perf (.query .realPath p))
+    return (writes, names, ← perf (.getEnv .home))
+  let mut f := 0
+  f := f + (← check s!"system: the home folder {home}" (home == some "C:/Users/Ann"))
+  f := f + (← check s!"system: the names {names}" (names == [["name ok"], ["name refused"]]))
+  f := f + (← check s!"system: the writes {writes}, {← asked.get}"
+    (writes.all (· == ["write refused"]) && (← asked.get) == #[(file, "new"), (file, "new")]))
+  f := f + (← check "system: the old bytes" ((← IO.FS.readFile file) == "old" && (← IO.FS.readFile link) == "link"))
+  f := f + (← check "system: no temporary file" ((← dir.readDir).size == 2))
+  return f
+
 /-- The suite. -/
 def run : IO Nat := do
   let dir ← IO.FS.createTempDir
   try
     return (← viewerChecks dir) + (← inspectorChecks dir) + (← runChecks) +
       (← filesTouchedChecks dir) + (← dropChecks dir) + (← uriChecks) +
-      (← toolkitChecks) + (← gtkFilesChecks dir)
+      (← toolkitChecks) + (← gtkFilesChecks dir) + (← systemChecks dir)
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 

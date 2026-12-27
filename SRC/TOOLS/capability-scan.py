@@ -108,6 +108,8 @@ in `$LEANPDF_CLANG64/bin` or on the path. What is different there:
 
 * An imported function appears as `__imp_name` and, where it is called without `dllimport`, through a small
   function `name` of the import library that only jumps there. Such a jump is not a call of our own.
+* Our own C in `viewer-gtk-win.exe` is `file_win.o` (task 30.17b: names, rights and the replacing of files,
+  and `ShellExecuteExW` with a web address). No socket call in it passes.
 * No exception for a transport: lean-gtk's window on Windows needs no socket. An object of lean-gtk that refers
   to one passes only when the linker dropped it, and none of its sound shim (`lgtk_wasapi*`) may be in the
   binary.

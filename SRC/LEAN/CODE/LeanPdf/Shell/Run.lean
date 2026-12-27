@@ -93,6 +93,14 @@ structure Backend where
   /-- Copy the permissions of the first path onto the second (a temporary file) before an
   atomic write with `keepMode`. -/
   copyMode : String → System.FilePath → IO Unit := fun _ _ => pure ()
+  /-- The full name of a file that is there, without links: two names of one file have the same. It may throw when the system
+  cannot say it. -/
+  realPath : String → IO String := fun p => return (← IO.FS.realPath p).toString
+  /-- Renames the finished temporary file over the target of an atomic write, in one step: after an error the target is as
+  it was. -/
+  replace : System.FilePath → System.FilePath → IO Unit := IO.FS.rename
+  /-- The home folder (`EnvKey.home`). -/
+  home : IO (Option String) := IO.getEnv EnvKey.home.name
   /-- Our worker executable (`worker`, `worker.exe` on Windows, next to this executable;
   `Worker.workerFileName`). -/
   workerExe : IO System.FilePath := do return (← IO.appDir) / Worker.workerFileName
@@ -203,9 +211,9 @@ where
 #guard tmpName "a.pdf" 7 == ".a.pdf.leanpdf-7.tmp"
 
 /-- **Atomic write** (`Save.writeAtomic`): a new temporary file in the same folder, written,
-closed, read back and compared, `prepare`d, renamed over `path`; removed on failure. -/
-def writeAtomic (path : String) (bytes : ByteArray) (prepare : System.FilePath → IO Unit) :
-    IO Unit := do
+closed, read back and compared, `prepare`d, renamed over `path` (`replace`); removed on failure. -/
+def writeAtomic (path : String) (bytes : ByteArray) (prepare : System.FilePath → IO Unit)
+    (replace : System.FilePath → System.FilePath → IO Unit := IO.FS.rename) : IO Unit := do
   let fp : System.FilePath := path
   let dir : System.FilePath := match fp.parent with
     | some d => if d.toString.isEmpty then "." else d
@@ -222,7 +230,7 @@ def writeAtomic (path : String) (bytes : ByteArray) (prepare : System.FilePath �
     if !App.Save.sameBytes back bytes then
       throw (IO.userError s!"the temporary file {tmp} does not read back as written")
     prepare tmp
-    IO.FS.rename tmp fp
+    replace tmp fp
   catch e =>
     try IO.FS.removeFile tmp catch _ => pure ()
     throw e
@@ -348,13 +356,13 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .writeFile g b => IO.FS.writeBinFile g.path b
   | .writeFileAtomic g b keepMode resolve => do
     let path ← if resolve then
-        try pure (← IO.FS.realPath g.path).toString catch _ => pure g.path
+        try c.backend.realPath g.path catch _ => pure g.path
       else pure g.path
-    writeAtomic path b fun tmp => if keepMode then c.backend.copyMode path tmp else pure ()
+    writeAtomic path b (fun tmp => if keepMode then c.backend.copyMode path tmp else pure ()) c.backend.replace
   | .createDirAll g => IO.FS.createDirAll g.path
   | .query .pathExists p => System.FilePath.pathExists p
   | .query .isDir p => System.FilePath.isDir p
-  | .query .realPath p => return (← IO.FS.realPath p).toString
+  | .query .realPath p => c.backend.realPath p
   | .query .writable p => c.backend.writable p
   | .query .size p => return (← System.FilePath.metadata p).byteSize.toNat
   | .startupFonts req => do
@@ -422,7 +430,7 @@ partial def runPrim {α : Type} (c : Ctx) : Op α → IO α
   | .monoNanos => IO.monoNanosNow
   | .sleep ms => IO.sleep ms
   | .randomBytes n => freshBytes n
-  | .getEnv k => IO.getEnv k.name
+  | .getEnv k => if k == .home then c.backend.home else IO.getEnv k.name
   | .exit code => do
     try (← c.backend.stdout).flush catch _ => pure ()
     try (← c.backend.stderr).flush catch _ => pure ()

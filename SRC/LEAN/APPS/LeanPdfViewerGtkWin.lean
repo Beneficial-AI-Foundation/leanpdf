@@ -12,7 +12,7 @@ macOS. `lake build windowsGtkApp` links it, not a `lean_exe`, which would also l
 
 /-- Entry point of `viewer-gtk-win.exe`. -/
 def main (args : List String) : IO UInt32 := do
-  LeanPdf.Shell.Run.run LeanPdf.Shell.Run.DisplayWin.backend { args, toolkit := .leanGtk } <|
+  LeanPdf.Shell.Run.run (← LeanPdf.Shell.Run.DisplayWin.backend) { args, toolkit := .leanGtk } <|
     LeanPdf.Shell.Gui.main
       (LeanGtk.Driver.bundledFonts fun f => LeanPdf.Shell.Run.DisplayWin.font f.ctorIdx.toUInt8) args
       LeanPdf.Shell.Gui.winSetup LeanPdf.Shell.Gui.winHost

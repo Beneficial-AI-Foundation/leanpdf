@@ -5,7 +5,8 @@ import LeanPdf.Shell.App.Links
 
 An interpreter module (`LeanPdf.Shell.Run.*`, where the capability scan allows raw IO), shared by the
 two viewers (`Run/Tk.lean`, `Run/Display.lean`); moved out of `Run/Tk.lean` in task 30.14b. Nothing
-here needs Tcl or the Tk shim: the Windows opener, which is in the shim, stayed in `Run/Tk.lean`.
+here needs Tcl or the Tk shim: the Windows opener of the Tk viewer, which is in the shim, stayed in `Run/Tk.lean`; that of
+the lean-gtk viewer is in `Run/FilesWin.lean`.
 
 `openerEnv` changes something only when `TCL_LIBRARY` names the release archive's own folder, that is,
 when our launcher started the program. A viewer without Tcl that is started otherwise passes its
@@ -99,6 +100,13 @@ def systemOpener (address : String) : IO (Except String Unit) := do
   let lib := ((← IO.appDir).parent.getD "/" / "lib").toString
   let vars ← ["LD_LIBRARY_PATH", "TCL_LIBRARY", "TK_LIBRARY"].mapM fun k => return (k, ← IO.getEnv k)
   runOpener prog #[address] (openerEnv lib fun k => (vars.lookup k).join)
+
+/-- Why Windows did not open an address, from the result of `ShellExecuteW` (above 32: it did). -/
+def windowsReason (code : UInt32) : Option String :=
+  if code > 32 then none
+  else if code == 31 || code == 27 then some "no program is set to open web addresses"
+  else if code == 5 then some "Windows denied access"
+  else some s!"Windows reported error {code}"
 
 /-- Hands `address` to `opener`, after checking once more that it is a web address that may be opened
 (`Links.openable`; the monitor has checked it already). An exception becomes the reason. -/

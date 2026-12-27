@@ -50,16 +50,20 @@ def State.layers (s : State) : Canvas.Layer := fun p frame =>
 def State.canvasView (s : State) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩) : LeanGtk.View Msg :=
   (Canvas.view s.canvas s.layers minimum).pointerAt s.shapeAt
 
-/-- The canvas of the whole window: files can be dropped on it (`Options.takesDrops`). A drop names files; nothing is read yet. -/
+/-- The canvas of the whole window. -/
 def State.pagesView (s : State) (size : Size) : LeanGtk.View Msg :=
   let canvas := s.canvasView size
   -- Only a Mac tells of a pinch.
-  let canvas := if s.opts.platform == .aqua then canvas.onMagnify fun e => .canvas (.pinch e) else canvas
-  if s.opts.takesDrops then canvas.onDropFiles fun files => .files (.dropped (files.toList.map (·.file))) else canvas
+  if s.opts.platform == .aqua then canvas.onMagnify fun e => .canvas (.pinch e) else canvas
+
+/-- `v` with files that can be dropped on it and on everything in it (`Options.takesDrops`). A drop names files; nothing is
+read yet. -/
+def State.takingFiles (s : State) (v : LeanGtk.View Msg) : LeanGtk.View Msg :=
+  if s.opts.takesDrops then v.onDropFiles fun files => .files (.dropped (files.toList.map (·.nameOn s.opts.windows))) else v
 
 /-- **The content of the window.** With its bars the window always has the same frame, a stack of depth over
 a stack of rows, so that a dialog that opens gives no node another identity (`Look.fieldId` counts on it).
--/
+Files can be dropped on the pages and on the bars, but not on a dialog, which lies over them. -/
 def State.view (s : State) : LeanGtk.View Msg :=
   if !s.opts.bars then s.canvasView
   else
@@ -71,7 +75,7 @@ def State.view (s : State) : LeanGtk.View Msg :=
       | some panel => HStack (spacing := 0) do panel; s.pagesView size
       if let some v := Chrome.bottom s then v
     ZStack (alignment := ⟨.leading, .top⟩) do
-      page
+      s.takingFiles page
       for d in [Edit.dialog s, Chrome.dialog s, Overlay.dialog s, Files.dialog s] do
         if let some v := d then v
 
