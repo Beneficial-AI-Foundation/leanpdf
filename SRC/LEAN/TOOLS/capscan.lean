@@ -95,7 +95,8 @@ in `SRC/LEAN/APPS/*.lean`'s `main` counts as outside `Run`). The `@[extern]` dec
 
 ## The lean-gtk viewer (task 30.8; ledger Decision D30 (2), (5), (6))
 
-`viewer-gtk` (root `LeanPdfViewerGtk`) is a fourth root, scanned when it is built. It exists only
+`viewer-gtk` (root `LeanPdfViewerGtk`) is a fourth root, scanned when it is built, and the viewer for macOS
+(root `LeanPdfViewerGtkMac`, task 30.16a) a fifth, on Linux too. It exists only
 with the build option `gtk`; without it one line says that it was not scanned, and the three other
 executables are judged as before (`--require viewer-gtk` turns the line into a failure).
 
@@ -190,6 +191,12 @@ def shippedExes : List Exe :=
 /-- The lean-gtk viewer (task 30.8), built only with the option `gtk`. -/
 def gtkViewer : Exe := { name := "viewer-gtk", root := `LeanPdfViewerGtk, gtk := true }
 
+/-- The same for macOS (task 30.16a). No Lake executable has this root: `SRC/NATIVE/macos/gtk/build.sh` links it. -/
+def gtkViewerMac : Exe := { name := "viewer-gtk (macOS)", root := `LeanPdfViewerGtkMac, gtk := true }
+
+/-- Both. -/
+def gtkViewers : List Exe := [gtkViewer, gtkViewerMac]
+
 /-- The root of lean-gtk's modules; as a module, its umbrella. -/
 def toolkitRoot : Name := `LeanGtk
 
@@ -197,7 +204,8 @@ def toolkitRoot : Name := `LeanGtk
 that declare the same symbols (D30 (2)). -/
 def externPeers : List (Name × List Name) :=
   [(`LeanPdf.Shell.Run.Display,
-    [`LeanGtk.Driver.Posix, `LeanGtk.Driver.Shm, `LeanGtk.Driver.Assets])]
+    [`LeanGtk.Driver.Posix, `LeanGtk.Driver.Shm, `LeanGtk.Driver.Assets]),
+   (`LeanPdf.Shell.Run.DisplayMac, [`LeanGtk.Driver.Mac, `LeanGtk.Driver.Assets])]
 
 /-- The interpreter modules: `LeanPdf.Shell.Run` and its submodules (Decisions 17.1 §1). -/
 def runPrefixes : List Name := [`LeanPdf.Shell.Run]
@@ -1232,7 +1240,7 @@ def run (args : List String) : IO UInt32 := do
     | .error e => do IO.eprintln s!"capscan: {e}"; return 2
   let cfg : Config := {
     project := if o.project.isEmpty then
-      `LeanPdf :: (shippedExes ++ [gtkViewer] ++ o.exes).map (·.root) else o.project
+      `LeanPdf :: (shippedExes ++ gtkViewers ++ o.exes).map (·.root) else o.project
     run := if o.run.isEmpty then runPrefixes else o.run
     allow := match o.allow with
       | some l => l.map (·, "--allow")
@@ -1250,10 +1258,9 @@ def run (args : List String) : IO UInt32 := do
     let r ← scanExe cfg e
     report cfg o.verbose e r
     rs := rs.push (e.name, r)
-  -- the lean-gtk viewer: a root like the others when it is built (task 30.8)
+  -- the lean-gtk viewers: roots like the others when they are built (tasks 30.8, 30.16a)
   let mut absent := false
-  unless custom do
-    let e := gtkViewer
+  for e in (if custom then [] else gtkViewers) do
     let why ← do
       if !(← toolkitAvailable) then pure (some "the option gtk is off")
       else if !(← (oleanPath o.oleanDir e.root).pathExists) then pure (some s!"{e.root} is not built")
@@ -1264,8 +1271,10 @@ def run (args : List String) : IO UInt32 := do
       report cfg o.verbose e r
       rs := rs.push (e.name, r)
     | some why =>
-      absent := o.require.contains e.name
-      IO.println s!"capscan {e.name}: {if absent then "MISSING" else "not scanned"}, {why}"
+      -- `--require viewer-gtk` is about both
+      let needed := o.require.contains gtkViewer.name
+      absent := absent || needed
+      IO.println s!"capscan {e.name}: {if needed then "MISSING" else "not scanned"}, {why}"
   -- its interpreter's foreign functions against lean-gtk's declarations
   let mut badPeers := 0
   for (m, ps) in (if custom then o.peers else externPeers) do

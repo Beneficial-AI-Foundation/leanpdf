@@ -947,7 +947,7 @@ def main() -> int:
     ap.add_argument("--viewer-gtk", help="lean-gtk viewer binary, Lake's .rsp file beside it "
                     "(default .lake/build/bin/viewer-gtk)")
     ap.add_argument("--worker", help="worker binary (default .lake/build/bin/worker)")
-    ap.add_argument("--app", help="LeanPdf.app bundle (default SRC/NATIVE/macos/build/LeanPdf.app)")
+    ap.add_argument("--app", help="LeanPdf.app or LeanPdfGtk.app bundle (default SRC/NATIVE/macos/build/LeanPdf.app)")
     ap.add_argument("--lean-prefix", help="Lean toolchain prefix (default: lean --print-prefix)")
     ap.add_argument("--require", action="append", default=[],
                     choices=["viewer", "worker", "app", "viewer-gtk"],
@@ -1004,15 +1004,24 @@ def main() -> int:
         mbuild = root / "SRC" / "NATIVE" / "macos" / "build"
         app_objs = [root / ".lake" / "build" / "lib" / "libleanpdfffi.a"] + [
             mbuild / f"leanpdf_{m}.o" for m in ("core", "view", "marks", "select")]
+        # The lean-gtk viewer's bundle (task 30.16a): what its library was made of, and the script's objects.
+        gtk_app = app.name == "LeanPdfGtk.app"
+        gtk_rsp = root / ".lake" / "build" / "lib" / "libleanpdfgtkmac.rsp"
+        gtk_objs = (parse_rsp(gtk_rsp.read_text(), root) + [
+            mbuild.parent / "gtk" / "build" / "obj" / f"{m}.o"
+            for m in ("LeanPdfGtk", "lgtk_appkit", "lgtk_appkit_lean")]) if gtk_rsp.exists() else None
         for b in bins:
             rel = str(b.relative_to(app))
-            if b.parent.name == "MacOS":
+            if b.parent.name == "MacOS" and gtk_app:
+                objs = gtk_objs
+            elif b.parent.name == "MacOS":
                 objs = app_objs
             elif b.name == "worker":
                 objs = rsp_objs("worker")
             else:
                 objs = None
-            check_binary(rep, f"app {rel}", b, objs, toolchain(True))
+            check_binary(rep, f"app {rel}", b, objs, toolchain(True),
+                         gtk=gtk_app and b.parent.name == "MacOS")
 
     check_plists(rep, root, app_found)
     print(f"capability-scan: {'FAILED, ' + str(rep.failed) + ' finding(s)' if rep.failed else 'clean'}")

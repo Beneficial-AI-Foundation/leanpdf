@@ -371,6 +371,10 @@ jobs:
       - name: Cases that need a display (Xvfb)
         run: env -u DISPLAY SRC/TOOLS/gui-smoke.sh --jobs 2
 
+      # Task 30.16a: the viewer for macOS with a stand-in for AppKit.
+      - name: The macOS viewer without AppKit
+        run: SRC/NATIVE/macos/gtk/fake.sh
+
       # Reported only, like the Tk viewer's run: the thresholds on time are not for a shared runner.
       - name: Corpus run on the pinned subset (Xvfb)
         continue-on-error: true
@@ -531,6 +535,131 @@ jobs:
             SRC/NATIVE/macos/build/swift-link.log
             SRC/NATIVE/macos/build/test/swift-link.log
             ${{ runner.temp }}/selftest/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Task 30.16a: the lean-gtk viewer for macOS (SRC/NATIVE/macos/gtk/), beside the native app of the job
+  # `macos`. The runner has a window server, so the last steps open real windows. Every step after the build
+  # runs also when one before it failed: one run is to tell as much as it can. Lines with "note:" in the output
+  # are reported only (macOS may refuse pictures of the screen, and events from another program).
+  macos-gtk:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      # Pinned: leanprover/elan tag v4.4.0 (commit 3cc76985a1becb3c03cd65c1c5007e6f186ae474).
+      ELAN_INIT_REF: 3cc76985a1becb3c03cd65c1c5007e6f186ae474
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      # actions/cache v4.2.0
+      - name: Cache the Lean toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: ~/.elan/toolchains
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and the pinned toolchain
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/leanprover/elan/${ELAN_INIT_REF}/elan-init.sh" -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+
+      # A cache of its own, as in `viewer-gtk`. actions/cache v4.2.0
+      - name: Cache the Lake build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: .lake
+          key: lake-macos-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-${{ hashFiles('**/*.lean', 'SRC/NATIVE/**', 'SRC/LEAN/APPS/**') }}
+          restore-keys: |
+            lake-macos-gtk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'lakefile.lean') }}-
+
+      - name: Versions and screens
+        run: |
+          sw_vers
+          xcode-select -p
+          xcrun --sdk macosx --show-sdk-version
+          clang --version | head -n1
+          system_profiler SPDisplaysDataType || true
+
+      - name: Build with the option gtk
+        id: build
+        run: |
+          lake -R -Kgtk=true build LeanPdfGtk LeanPdfGtkMac macosGtkLib worker
+
+      - name: Build and sign LeanPdfGtk.app
+        id: app
+        run: lake build macosGtkApp
+
+      - name: The bundle's libraries, oldest system and signature
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: SRC/NATIVE/macos/gtk/native.sh links
+
+      - name: Capability scan of LeanPdfGtk.app and its worker
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: >-
+          python3 -I SRC/TOOLS/capability-scan.py --require worker --require app
+          --app SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app
+
+      # actions/cache v4.2.0
+      - name: Cache pinned corpus files
+        if: ${{ !cancelled() }}
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
+        with:
+          path: SRC/TEST/corpus/files
+          key: corpus-pinned-${{ hashFiles('SRC/TEST/corpus/manifest.json', 'SRC/TOOLS/corpus/pinned.txt') }}
+
+      - name: Fetch and verify the pinned corpus subset
+        if: ${{ !cancelled() }}
+        run: python3 -I SRC/TOOLS/corpus/pinned.py --fetch
+
+      # Without AppKit: what fails here is not the window's fault.
+      - name: The program with a stand-in for AppKit
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: SRC/NATIVE/macos/gtk/fake.sh
+
+      - name: "Real window: the program plays its own input"
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: SRC/NATIVE/macos/gtk/native.sh smoke SRC/TEST/corpus/files/arxiv-1706.03762.pdf "$RUNNER_TEMP/macos-gtk"
+
+      - name: "Real window: the shipped program, seen from outside, and quit"
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: SRC/NATIVE/macos/gtk/native.sh app SRC/TEST/corpus/files/arxiv-1706.03762.pdf "$RUNNER_TEMP/macos-gtk"
+
+      - name: "Real window: the bundle through Launch Services"
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: SRC/NATIVE/macos/gtk/native.sh open SRC/TEST/corpus/files/arxiv-1706.03762.pdf "$RUNNER_TEMP/macos-gtk"
+
+      # The Linux viewer's test program and the viewer itself link here too: lean-gtk's transport is POSIX, and
+      # its shared memory refuses on macOS.
+      - name: Link viewer-gtk and viewer-gtk-test
+        id: headless
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: lake build viewer-gtk viewer-gtk-test worker
+
+      - name: Scripted sessions without a display
+        if: ${{ !cancelled() && steps.headless.outcome == 'success' }}
+        timeout-minutes: 15
+        run: env -u DISPLAY .lake/build/bin/viewer-gtk-test --jobs=3
+
+      # actions/upload-artifact v4.6.2
+      - name: Upload the logs and pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: macos-gtk
+          path: |
+            SRC/NATIVE/macos/gtk/build/link.log
+            ${{ runner.temp }}/macos-gtk/
+            .lake/build/gtk-mac-fake/lake.log
+            .lake/build/gtk-mac-fake/smoke/window.png
+            .lake/build/gui-test/**/*.png
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 30
 

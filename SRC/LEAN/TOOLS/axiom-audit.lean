@@ -161,7 +161,7 @@ def gtkModules : List Name := [
   `LeanPdf.Shell.Gui.Edit.Words,
   `LeanPdf.Shell.Gui.Exec.Work, `LeanPdf.Shell.Gui.Files, `LeanPdf.Shell.Gui.Files.Chooser,
   `LeanPdf.Shell.Gui.Files.Dialog, `LeanPdf.Shell.Gui.Files.Save, `LeanPdf.Shell.Gui.Files.State,
-  `LeanPdf.Shell.Gui.Host, `LeanPdf.Shell.Gui.Main, `LeanPdf.Shell.Gui.Model,
+  `LeanPdf.Shell.Gui.Host, `LeanPdf.Shell.Gui.HostMac, `LeanPdf.Shell.Gui.Main, `LeanPdf.Shell.Gui.Model,
   `LeanPdf.Shell.Gui.Msg, `LeanPdf.Shell.Gui.Overlay, `LeanPdf.Shell.Gui.Overlay.Draw,
   `LeanPdf.Shell.Gui.Overlay.Follow, `LeanPdf.Shell.Gui.Overlay.Search,
   `LeanPdf.Shell.Gui.Overlay.Selection, `LeanPdf.Shell.Gui.Overlay.State, `LeanPdf.Shell.Gui.Overlay.Text,
@@ -176,7 +176,7 @@ def gtkModules : List Name := [
   `LeanPdf.Shell.Gui.Test.Corpus, `LeanPdf.Shell.Gui.Test.Drive, `LeanPdf.Shell.Gui.Test.Main,
   `LeanPdf.Shell.Gui.Test.Words,
   `LeanPdf.Shell.Gui.Update, `LeanPdf.Shell.Gui.View,
-  `LeanPdf.Shell.Gui.Work, `LeanPdf.Shell.Gui.Work.State, `LeanPdfViewerGtk,
+  `LeanPdf.Shell.Gui.Work, `LeanPdf.Shell.Gui.Work.State, `LeanPdfViewerGtk, `LeanPdfViewerGtkMac,
   `LeanPdfViewerGtkTest]
 
 /-- Is the option on? The same test as in `SRC/TOOLS/check-hygiene.sh`. -/

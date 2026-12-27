@@ -285,6 +285,9 @@ compiled with `-Dmain=lgtk_appkit_client_main`. Shim calls refuse to run on the 
 * The program ends by returning from `main`, not by `Op.exit`: `exit` from the second thread, while
   AppKit runs, is untested.
 * lean-gtk's `scripts/macos-lean.sh` always links the sound shim and AudioToolbox. 30.16 needs its own recipe.
+* As built (30.16a): `SRC/NATIVE/macos/gtk/build.sh` is that recipe. The program does end by `App.exit`, from the
+  second thread, because the viewer must not wait for a request that is still running (`Gui/Main.lean`, `main`).
+  Only the CI job `macos-gtk` shows whether AppKit accepts that.
 
 **Linux.** One thread runs the host. **Windows.** The shim gives the window its own thread; Lean's main
 thread is the client. **Everywhere** the worker session runs in tasks started with `Op.fork`, as today.

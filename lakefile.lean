@@ -216,12 +216,19 @@ meta if get_config? gtk == some "true" then do
   `SRC/LEAN/TOOLS/axiom-audit.lean` (`gtkModules`): a new one is added there. -/
   lean_lib LeanPdfGtk where
     srcDir := "SRC/LEAN/CODE"
-    roots := #[`LeanPdf.Shell.Run.Display, `LeanPdf.Shell.Gui.Main]
+    roots := #[`LeanPdf.Shell.Run.Display, `LeanPdf.Shell.Gui.Main,
+      `LeanPdf.Shell.Run.DisplayMac, `LeanPdf.Shell.Gui.HostMac]
 
   /-- The lean-gtk viewer's executable (task 30.9; Linux with X11). It needs `worker` beside it. -/
   lean_exe «viewer-gtk» where
     srcDir := "SRC/LEAN/APPS"
     root := `LeanPdfViewerGtk
+
+  /-- The root module of the lean-gtk viewer for macOS (task 30.16a), without an executable: AppKit owns the
+  process's `main`, so `SRC/NATIVE/macos/gtk/build.sh` links it (`macosGtkApp`). -/
+  lean_lib LeanPdfGtkMac where
+    srcDir := "SRC/LEAN/APPS"
+    roots := #[`LeanPdfViewerGtkMac]
 
   /-- Test-only (task 30.8): the display operations through `Run.run` against a real X server
   (`SRC/LEAN/TEST/GuiTests/DisplayProbe.lean`). lean-gtk's C objects come with the import of any
@@ -581,6 +588,45 @@ target macosApp pkg : FilePath := do
     proc { cmd := "bash", args := #[buildSh.toString], cwd := pkg.dir,
            env := #[("LEANPDF_MACOS_LAKE_DONE", some "1")] }
     return pkg.dir / "SRC" / "NATIVE" / "macos" / "build" / "LeanPdf.app"
+
+/-! The lean-gtk viewer's bundle; the other targets of lean-gtk are declared above. The indentation counts. -/
+
+meta if get_config? gtk == some "true" then do
+  /-- `libleanpdfgtkmac.a`: what the viewer for macOS and its test program are linked with, but for the two
+  programs' own modules and the AppKit shim (task 30.16a). Made like `macosFfi`: the object files of these
+  modules and of all that they import, C included. It builds on every system. The linker takes of it only what
+  is used: lean-gtk's sound, X11 and Wayland parts stay out. -/
+  target macosGtkLib pkg : FilePath := do
+    let mut infos := #[]
+    for n in [`LeanPdf.Shell.Gui.HostMac, `LeanPdf.Shell.Run.DisplayMac, `LeanPdf.Shell.Views.Raster,
+        `LeanGtk.Tree.BundledFonts] do
+      let some mod ← findModule? n | error s!"module {n} not found"
+      infos := infos.push (← mod.linkInfoNoExport.fetch)
+    (Job.collectArray infos).bindM fun is => do
+      let objs := is.foldl (fun acc i => i.objs.foldl
+        (fun a o => if a.contains o then a else a.push o) acc) #[]
+      -- The list of the inputs, for `SRC/TOOLS/capability-scan.py`, as Lake writes one for an executable.
+      createParentDirs (pkg.staticLibDir / "libleanpdfgtkmac.rsp")
+      IO.FS.writeFile (pkg.staticLibDir / "libleanpdfgtkmac.rsp")
+        (objs.foldl (fun t o => t ++ s!"\"{o}\"\n") "")
+      buildStaticLib (pkg.staticLibDir / "libleanpdfgtkmac.a") (objs.map pure)
+
+  /-- **The lean-gtk viewer for macOS** (task 30.16a): `SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app`. Lake builds
+  the library, the two programs' modules and the worker, then runs `SRC/NATIVE/macos/gtk/build.sh`, which
+  compiles the AppKit shim and makes the bundle. As `macosApp`: not traced, and an error off macOS. -/
+  target macosGtkApp pkg : FilePath := do
+    unless Platform.isOSX do
+      error "macosGtkApp: the AppKit shim builds on macOS only; elsewhere use `lake build viewer-gtk worker`, \
+        and SRC/NATIVE/macos/gtk/fake.sh to try the program without AppKit"
+    let some root ← findModule? `LeanPdfViewerGtkMac | error "module LeanPdfViewerGtkMac not found"
+    let some smoke ← findModule? `GuiTests.MacSmoke | error "module GuiTests.MacSmoke not found"
+    let lib ← macosGtkLib.fetch
+    let rest := (← worker.fetch).mix ((← root.c.fetch).mix (← smoke.c.fetch))
+    (lib.mix rest).mapM fun _ => do
+      let buildSh := pkg.dir / "SRC" / "NATIVE" / "macos" / "gtk" / "build.sh"
+      proc { cmd := "bash", args := #[buildSh.toString], cwd := pkg.dir,
+             env := #[("LEANPDF_MACOS_LAKE_DONE", some "1")] }
+      return pkg.dir / "SRC" / "NATIVE" / "macos" / "gtk" / "build" / "LeanPdfGtk.app"
 
 /-- The platform viewer: on macOS the native app (`macosApp`; its output is the bundle's path),
 elsewhere the Tk `viewer` executable together with the `worker` it starts (output: the viewer's

@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# The lean-gtk viewer for macOS in a real window (task 30.16a). Needs SRC/NATIVE/macos/gtk/build.sh, and a
+# session with a window server: it opens windows and takes the focus. From anywhere:
+#
+#   SRC/NATIVE/macos/gtk/native.sh links             the bundle: libraries, oldest system, signature
+#   SRC/NATIVE/macos/gtk/native.sh smoke FILE [OUT]  the test program plays its own input (it writes over the
+#                                                    clipboard)
+#   SRC/NATIVE/macos/gtk/native.sh app FILE [OUT]    the shipped program: a window, a picture of it, wheel
+#                                                    events from outside, quit, exit code 0
+#   SRC/NATIVE/macos/gtk/native.sh open FILE [OUT]   the bundle through Launch Services, as the Finder starts it
+#
+# OUT gets logs and pictures (default SRC/NATIVE/macos/gtk/build/native). Exit status 0 if the case passed.
+# Lines with "note:" are reported and decide nothing: macOS may refuse pictures of the screen and events.
+set -uo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+app="$here/build/LeanPdfGtk.app"
+bin="$app/Contents/MacOS/LeanPdfGtk"
+[ "$(uname)" = Darwin ] || { echo "native.sh: macOS only" >&2; exit 1; }
+[ -x "$bin" ] || { echo "native.sh: $app is not built (SRC/NATIVE/macos/gtk/build.sh)" >&2; exit 1; }
+mode="${1:-}"
+file="${2:-}"
+out="${3:-$here/build/native}"
+mkdir -p "$out"
+
+if [ "$mode" != links ]; then
+  [ -f "$file" ] || { echo "native.sh: no file '$file'; see the head of this script" >&2; exit 2; }
+  file="$(cd "$(dirname "$file")" && pwd)/$(basename "$file")"
+fi
+
+# alive PID SECONDS: waits until the process ends; fails if it is still there then.
+alive() {
+  local i=0
+  while kill -0 "$1" 2>/dev/null; do
+    [ "$i" -lt $(($2 * 10)) ] || return 1
+    sleep 0.1
+    i=$((i + 1))
+  done
+}
+tool() {
+  swiftc -swift-version 5 -O "$here/window.swift" -o "$here/build/test/window" || exit 1
+}
+window() { "$here/build/test/window" "$@"; }
+picture() {   # picture NAME WINDOW: of the window, and of the screen
+  screencapture -x -o -l "$2" "$out/$1.png" 2>&1 | sed 's/^/note: screencapture: /'
+  screencapture -x "$out/$1-screen.png" 2>&1 | sed 's/^/note: screencapture: /'
+  [ -s "$out/$1.png" ] && echo "note: picture $1.png" || echo "note: no picture of the window"
+}
+
+case "$mode" in
+links)
+  status=0
+  for b in "$bin" "$app/Contents/Helpers/worker"; do
+    otool -L "$b"
+    # Sound, capture, the web, another toolkit. Only what macOS brings may be linked at all.
+    if otool -L "$b" | tail -n +2 | grep -E -i \
+      'AudioToolbox|AudioUnit|CoreAudio|AVF|CoreMedia|ScreenCaptureKit|WebKit|Network\.framework|CFNetwork|/Tk|/Tcl|libtk|libtcl'; then
+      echo "FAILED  $(basename "$b") links a library that it must not" >&2
+      status=1
+    fi
+    if otool -L "$b" | tail -n +2 | grep -v -E '^[[:space:]]+(/System/Library/|/usr/lib/)'; then
+      echo "FAILED  $(basename "$b") links a library that is not part of macOS" >&2
+      status=1
+    fi
+  done
+  minos="$(vtool -show-build "$bin" | awk '$1 == "minos" { print $2 }')"
+  echo "oldest macOS: $minos"
+  [ "$minos" = 15.0 ] || { echo "FAILED  oldest macOS $minos, not 15.0" >&2; status=1; }
+  codesign -v --strict --verbose=2 "$app" || status=1
+  codesign -v --verbose=2 "$app/Contents/Helpers/worker" || status=1
+  plutil -p "$app/Contents/Info.plist"
+  exit "$status"
+  ;;
+smoke)
+  "$here/build/test/LeanPdfGtkSmoke" "$out/smoke" "$file" 2>&1 | tee "$out/smoke.txt"
+  code="${PIPESTATUS[0]}"
+  echo "exit code $code"
+  exit "$code"
+  ;;
+app)
+  tool
+  "$bin" "$file" >"$out/app.txt" 2>&1 &
+  pid=$!
+  status=0
+  if seen="$(window wait "$pid" 40)"; then
+    echo "ok      window $seen"
+    sleep 3
+    picture app "${seen%% *}"
+    window scroll "$pid" && echo "note: wheel events sent; compare app.png and app-scrolled.png"
+    sleep 1
+    picture app-scrolled "${seen%% *}"
+  else
+    echo "FAILED  no window within 40 s" >&2
+    status=1
+  fi
+  window quit "$pid" || status=1
+  if alive "$pid" 20; then
+    wait "$pid"
+    code=$?
+    echo "exit code $code"
+    [ "$code" = 0 ] || status=1
+  else
+    echo "FAILED  still running 20 s after it was asked to quit" >&2
+    sample "$pid" 2 -file "$out/app-sample.txt" >/dev/null 2>&1
+    kill "$pid"
+    status=1
+  fi
+  sed 's/^/output: /' "$out/app.txt"
+  exit "$status"
+  ;;
+open)
+  tool
+  before=" $(pgrep -x LeanPdfGtk | tr '\n' ' ')"
+  open -n "$app" --args "$file" || { echo "FAILED  Launch Services refuses the bundle" >&2; exit 1; }
+  pid=""
+  for _ in $(seq 1 100); do
+    for p in $(pgrep -x LeanPdfGtk); do
+      case "$before" in *" $p "*) ;; *) pid="$p" ;; esac
+    done
+    [ -z "$pid" ] || break
+    sleep 0.1
+  done
+  [ -n "$pid" ] || { echo "FAILED  no process within 10 s" >&2; exit 1; }
+  status=0
+  if seen="$(window wait "$pid" 40)"; then
+    echo "ok      window $seen"
+    sleep 2
+    picture open "${seen%% *}"
+  else
+    echo "FAILED  no window within 40 s" >&2
+    status=1
+  fi
+  window quit "$pid" || status=1
+  if alive "$pid" 20; then echo "ok      ended"; else
+    echo "FAILED  still running 20 s after it was asked to quit" >&2
+    kill "$pid"
+    status=1
+  fi
+  exit "$status"
+  ;;
+*)
+  sed -n '2,16p' "$0"
+  exit 2
+  ;;
+esac

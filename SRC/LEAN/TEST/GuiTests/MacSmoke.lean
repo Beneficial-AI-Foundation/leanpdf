@@ -1,0 +1,287 @@
+import LeanPdf.Shell.Gui.HostMac
+import LeanPdf.Shell.Run.DisplayMac
+import LeanPdf.Shell.Views.Raster
+import LeanGtk.Tree.BundledFonts
+
+/-!
+# A run of the lean-gtk viewer in a macOS window that plays its own input (task 30.16a)
+
+Test-only, never shipped. `SRC/NATIVE/macos/gtk/build.sh` links it like the viewer itself, and
+`SRC/NATIVE/macos/gtk/fake.sh` with a stand-in for AppKit on any system:
+
+    LeanPdfGtkSmoke OUT-DIR FILE.pdf
+
+It runs the program of `LeanPdfGtk.app`, unchanged, on the backend `Run.DisplayMac`, with a `Backend.window`
+that also writes down what goes through it. Keys, wheel and the request to close are not sent by the system,
+which would need a permission of the user: they are records in lean-gtk's own layout that `macNext` returns
+between the real ones. So the run shows that the window opens, that frames reach the layer (every one is read
+back and compared, `checkFrames`), that the program answers to input, that the clipboard takes and gives text,
+and that closing ends the program. It does not show that AppKit turns a key or a trackpad into these records.
+
+The clipboard of the machine is overwritten.
+
+It prints one line for each step and a summary, writes the last picture that was read back to
+`OUT-DIR/window.png`, and ends with 0 if every step came to its end, the program ended with 0, no command was
+refused by lean-gtk and no operation by the monitor.
+-/
+
+namespace GuiTests.MacSmoke
+
+open LeanPdf.Shell LeanPdf.Shell.Run LeanPdf.Shell.Effect LeanPdf.Shell.App
+
+/-- What went through the window so far. -/
+structure Seen where
+  /-- Frames shown, and how many of them through a shared surface. -/
+  frames : Nat := 0
+  /-- Frames through a surface. -/
+  surfaces : Nat := 0
+  /-- When the last one was shown, ns; 0: none yet. -/
+  last : Nat := 0
+  /-- Pictures of pages that the program was given. -/
+  pictures : Nat := 0
+  /-- Clipboard transfers that succeeded: the operation and the bytes of its text. -/
+  transfers : Array (Nat × Nat) := #[]
+  /-- Kinds of the records that the shim itself gave (`Mac/Event.lean`), in order of appearance. -/
+  tags : Array Nat := #[]
+  /-- The content's width and height in 1/64 points. -/
+  size : Nat × Nat := (0, 0)
+  /-- The titles that the window was given. -/
+  titles : Array String := #[]
+  /-- The last picture that was read back: width, height, bytes, whether blue comes first. -/
+  picture : Option (Nat × Nat × ByteArray × Bool) := none
+  /-- The last frame went through a surface, whose bytes begin with blue. -/
+  blue : Bool := false
+
+/-- The 32-bit number at `i`, the low byte first; 0 beyond the end. -/
+def word (b : ByteArray) (i : Nat) : Nat :=
+  let at' (k : Nat) := ((b[i + k]?).getD 0).toNat
+  at' 0 + 256 * (at' 1 + 256 * (at' 2 + 256 * at' 3))
+
+/-- A record of the shim: its first twelve numbers and the text of a key. -/
+def record (tag : Nat) (code modifiers : Nat := 0) (x y dx dy : Int := 0) (precise : Nat := 0)
+    (text : String := "") : ByteArray :=
+  let low (n : Nat) : List UInt8 := [n.toUInt8, (n / 256).toUInt8, (n / 65536).toUInt8, (n / 16777216).toUInt8]
+  let signed (n : Int) : Nat := (n % 4294967296).toNat
+  let head := [tag, code, modifiers, 0, signed x, signed y, signed dx, signed dy, 0, precise,
+    text.utf8ByteSize, 0].flatMap low
+  let label := text.toUTF8.toList.take 80
+  ⟨(head ++ label ++ List.replicate (80 - label.length) 0).toArray⟩
+
+#guard (record 14 (code := 8) (modifiers := 0x100000) (text := "c")).size == 128 &&
+  word (record 13 (dy := -64)) 28 == 0xffffffc0 && word (record 14 (text := "c")) 40 == 1
+
+/-- The command key's flag. -/
+def command : Nat := 0x100000
+
+/-- A key with its press and release. AppKit does not tell the release of a key that was pressed with ⌘. -/
+def key (code : Nat) (text : String) (modifiers : Nat := 0) : List ByteArray :=
+  record 14 (code := code) (modifiers := modifiers) (text := text) ::
+    (if modifiers == command then [] else [record 15 (code := code) (modifiers := modifiers) (text := text)])
+
+/-- One step: records to play, and what must be seen after them, compared with what was seen before. -/
+structure Step where
+  /-- Its name in the output. -/
+  name : String
+  /-- The records, for the size of the content. -/
+  play : Seen → List ByteArray
+  /-- Whether it is done, from what was seen when it began and what is seen now. -/
+  done : Seen → Seen → Bool
+
+/-- A wheel record in the middle of the window, the text going up by `points`. -/
+def wheel (points : Int) (s : Seen) : ByteArray :=
+  record 13 (x := s.size.1 / 2) (y := s.size.2 / 2) (dy := -64 * points) (precise := 1)
+
+/-- Whether a transfer `op` with at least `least` bytes came since `a`. -/
+def moved (op least : Nat) (a b : Seen) : Bool :=
+  (b.transfers.extract a.transfers.size b.transfers.size).any fun t => t.1 == op && t.2 ≥ least
+
+/-- **The steps.** The window has the focus from the second one on, whether the system gave it or not. -/
+def steps : List Step := [
+  { name := "a page is drawn", play := fun _ => [], done := fun _ b => b.pictures > 0 && b.frames > 1 },
+  { name := "the wheel scrolls", play := fun s => record 2 :: List.replicate 12 (wheel 90 s)
+    done := fun a b => b.frames > a.frames },
+  { name := "Command + zooms and new pictures come", play := fun _ => key 24 "+" command
+    done := fun a b => b.pictures > a.pictures && b.frames > a.frames },
+  { name := "Command A and C put text on the clipboard"
+    play := fun _ => key 0 "a" command ++ key 8 "c" command, done := moved 2 1 },
+  { name := "Command F and V paste it into the find bar"
+    play := fun _ => key 3 "f" command ++ key 9 "v" command, done := moved 1 1 },
+  { name := "a letter is typed there", play := fun _ => key 0 "a", done := fun a b => b.frames > a.frames },
+  { name := "Escape closes the bar", play := fun _ => key 53 "\x1b", done := fun a b => b.frames > a.frames }]
+
+/-- What is still to do. -/
+structure Script where
+  /-- What was seen. -/
+  seen : Seen := {}
+  /-- What was seen when the step at the head began. -/
+  before : Seen := {}
+  /-- Records to play next. -/
+  queue : List ByteArray := []
+  /-- The step under way and those after it. -/
+  steps : List Step := steps
+  /-- When the step under way began, ns. -/
+  since : Nat := 0
+  /-- The step under way has played its records. -/
+  played : Bool := false
+  /-- Steps that did not come to their end. -/
+  failed : Nat := 0
+  /-- The request to close was played. -/
+  closing : Bool := false
+
+/-- Nanoseconds without a frame that count as rest: only then does the next step begin. -/
+def rest : Nat := 300000000
+
+/-- How long a step may take, ns. -/
+def patience : Nat := 20000000000
+
+/-- The next move at the time `now`: the record to play, a line to print, and the script after it. -/
+def Script.move (s : Script) (now : Nat) : Option ByteArray × Option String × Script :=
+  match s.queue, s.steps with
+  | r :: more, _ => (some r, none, { s with queue := more })
+  | [], [] =>
+    if s.closing || s.seen.last == 0 && s.failed == 0 then (none, none, s)
+    else (some (record 4), some "the request to close is played", { s with closing := true })
+  | [], step :: more =>
+    if s.since == 0 then (none, none, { s with since := now })
+    else if !s.played then
+      if s.seen.last != 0 && now < s.seen.last + rest then (none, none, s)
+      else (none, none, { s with played := true, before := s.seen, queue := step.play s.seen, since := now })
+    else
+      let time := (now - s.since) / 1000000
+      if step.done s.before s.seen then
+        (none, some s!"ok      {step.name} ({time} ms, frame {s.seen.frames})",
+          { s with steps := more, since := now, played := false })
+      else if now > s.since + patience then
+        (none, some s!"FAILED  {step.name}: not seen within {time} ms",
+          { s with steps := more, since := now, played := false, failed := s.failed + 1 })
+      else (none, none, s)
+
+/-- Writes down what was seen. -/
+def see (script : IO.Ref Script) (f : Seen → Seen) : IO Unit := script.modify fun s => { s with seen := f s.seen }
+
+/-- The calls of the window, played into by the script and written down. -/
+def window (base : Backend) (script : IO.Ref Script) : (c : WindowCall) → IO c.Result
+  | .macNext ms => do
+    let (played, line, next) := (← script.get).move (← IO.monoNanosNow)
+    script.set next
+    if let some line := line then
+      IO.println line
+      (← IO.getStdout).flush
+    if let some r := played then return some r
+    -- The script is asked again after 20 ms, also when the program would wait for longer.
+    let r : Option ByteArray ← base.window (.macNext (min ms 20))
+    if let some r := r then
+      let tag := word r 0
+      see script fun s => { s with
+        tags := if s.tags.contains tag then s.tags else s.tags.push tag
+        size := if tag == 1 then (word r 16, word r 20) else s.size }
+    return r
+  | .macPresent w h pixels => do
+    let _ : Unit ← base.window (.macPresent w h pixels)
+    let now ← IO.monoNanosNow
+    see script fun s => { s with frames := s.frames + 1, last := now, blue := false }
+  | .macSurfaceShow slot => do
+    let code : UInt32 ← base.window (.macSurfaceShow slot)
+    let now ← IO.monoNanosNow
+    if code == 0 then
+      see script fun s =>
+        { s with frames := s.frames + 1, surfaces := s.surfaces + 1, last := now, blue := true }
+    return code
+  | .macReadback w h budget => do
+    let b : ByteArray ← base.window (.macReadback w h budget)
+    see script fun s => { s with picture := some (w.toNat, h.toNat, b, s.blue) }
+    return b
+  | .macConfigure title a b c d => do
+    let _ : Unit ← base.window (.macConfigure title a b c d)
+    see script fun s =>
+      { s with titles := if s.titles.back? == some title then s.titles else s.titles.push title }
+  | .macTransfer op serial expiry data cap => do
+    let answer : NativeChoice ← base.window (.macTransfer op serial expiry data cap)
+    if word answer.reply 8 == 2 then
+      let n := if op == 2 then data.size else word answer.reply 12
+      see script fun s => { s with transfers := s.transfers.push (op.toNat, n) }
+    return answer
+  | c => base.window c
+
+/-- The session's handlers, counting the pictures that the program is given. -/
+def counting (h : Gui.Host.Handlers Gui.Msg Gui.Fx Gui.Reply) (asked : IO.Ref (List Nat))
+    (script : IO.Ref Script) : Gui.Host.Handlers Gui.Msg Gui.Fx Gui.Reply :=
+  let count (answers : List (Nat × Gui.Answer)) : App Unit := do
+    let renders ← App.getRef asked
+    let n := (answers.filter fun a => renders.contains a.1).length
+    if n > 0 then
+      App.modifyRef script fun s => { s with seen := { s.seen with pictures := s.seen.pictures + n } }
+  { effect := fun e => do
+      if let .work (.ask serial _ (.render ..) _) := e then App.modifyRef asked (serial :: ·)
+      let r ← h.effect e
+      if let some (.work answers) := r then count answers
+      return r
+    check := h.check }
+
+/-- Red, green, blue and alpha of a picture whose bytes may begin with blue. -/
+def rgba (b : ByteArray) (blue : Bool) : ByteArray :=
+  if !blue then b
+  else b.size.fold (init := ByteArray.emptyWithCapacity b.size) fun i _ out =>
+    out.push ((b[match i % 4 with | 0 => i + 2 | 2 => i - 2 | _ => i]?).getD 0)
+
+/-- The run: the exit code of this program. -/
+def run (dir : System.FilePath) (file : String) : IO UInt32 := do
+  let fonts ← match LeanGtk.Driver.bundledFonts fun f => DisplayMac.font f.ctorIdx.toUInt8 with
+    | .error e => IO.eprintln s!"smoke: the linked fonts: {e}"; return 3
+    | .ok fonts => pure fonts
+  IO.FS.createDirAll dir
+  let script ← IO.mkRef ({} : Script)
+  let asked ← IO.mkRef []
+  let stats ← IO.mkRef (none : Option LeanGtk.Mac.Loop.Stats)
+  let ctx ← Ctx.new { DisplayMac.backend with window := window DisplayMac.backend script } { args := [file], toolkit := .leanGtk }
+  let host : Gui.WindowHost := fun fonts handlers prog config => do
+    let s ← Gui.Host.runMac fonts (counting handlers asked script) prog config (checkFrames := true)
+    App.setRef stats (some s)
+    return s.code
+  let begin ← IO.monoNanosNow
+  let code ← ctx.run do
+    match ← Gui.start [file] Gui.macSetup with
+    | .error code => return code
+    | .ok r => r.show (r.fonts fonts) (host := host)
+  let time := ((← IO.monoNanosNow) - begin) / 1000000
+  let s ← script.get
+  let refusals := (← ctx.state.get).mon.refusals
+  if let some (w, h, b, blue) := s.seen.picture then
+    IO.FS.writeBinFile (dir / "window.png") (LeanPdf.Shell.Views.Raster.pngBytes { w, h, data := rgba b blue })
+  IO.println s!"run:                    {time} ms, exit code {code}"
+  IO.println s!"frames:                 {s.seen.frames}, {s.seen.surfaces} of them through a shared surface"
+  let refused ← match ← stats.get with
+    | none => IO.println "lean-gtk:               no statistics, the loop ended with an error"; pure 1
+    | some t =>
+      IO.println s!"lean-gtk:               {t.frames} frames, {t.checked} read back and equal, \
+        {t.reused} in a surface used before, {t.refused} commands refused"
+      if let some e := t.refusal then IO.println s!"  the first of them:    {e}"
+      pure (t.refused + (t.frames - t.checked))
+  IO.println s!"pictures of pages:      {s.seen.pictures}"
+  IO.println s!"clipboard, op and size: {s.seen.transfers}"
+  IO.println s!"records of the shim:    {s.seen.tags}"
+  IO.println s!"content, points:        {s.seen.size.1 / 64} x {s.seen.size.2 / 64}"
+  IO.println s!"titles:                 {s.seen.titles}"
+  IO.println s!"refused by the monitor: {refusals}"
+  let left := s.steps.length + (if s.closing then 0 else 1)
+  let good := code == 0 && s.failed == 0 && left == 0 && refused == 0 && refusals == 0
+  IO.println (if good then "smoke: passed" else s!"smoke: FAILED ({s.failed} steps failed, {left} not reached)")
+  return if good then 0 else 1
+
+end GuiTests.MacSmoke
+
+/-- Entry point. It ends the process at once, as the viewer does. A run that hangs is ended after three
+minutes. -/
+def main (args : List String) : IO UInt32 := do
+  match args with
+  | [dir, file] =>
+    let watchdog : IO Unit := do
+      IO.sleep 180000
+      IO.println "smoke: FAILED, no end after 180 s"
+      (← IO.getStdout).flush
+      IO.Process.exit 6
+    discard <| IO.asTask watchdog .dedicated
+    let code ← try GuiTests.MacSmoke.run dir file catch e => IO.eprintln s!"smoke: {e}"; pure 5
+    (← IO.getStdout).flush
+    IO.Process.exit code.toUInt8
+  | _ => IO.eprintln "usage: LeanPdfGtkSmoke OUT-DIR FILE.pdf"; return 2
