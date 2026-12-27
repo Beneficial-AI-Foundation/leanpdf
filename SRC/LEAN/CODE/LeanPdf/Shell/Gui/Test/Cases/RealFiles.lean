@@ -314,6 +314,51 @@ def realLateListCase : Test Unit := do
     same "the folder of the opened file" (← d.chooser).folder dir
     d.key .escape
 
+/-- **The monitor refuses the user's answer**: the viewer goes on, says so, has no grant and nothing is opened or written. The
+mark is still there and can be saved afterwards. -/
+def realRefusedCase : Test Unit := do
+  let file ← pale.paper.save "a.pdf"
+  let before ← IO.FS.readBinFile file
+  copies "a.pdf" "b.pdf"
+  aside "new.pdf" "new.old"
+  onReal "a.pdf" fun d => do
+    let dir ← folderName
+    let stands (what : String) : Test Unit := do
+      let (s, live) := (← d.state, (← d.ctx.state.get).live)
+      same s!"{what}: it runs" (← d.ended.get) none
+      check s!"{what}: nothing is under way" (s.files.job.isNone && !s.files.modal)
+      same s!"{what}: the document" (s.files.grant.map (·.path)) (some s!"{dir}/a.pdf")
+      check s!"{what}: the file is whole" ((← onDiskNow "a.pdf") == before)
+      same s!"{what}: the grants" (live.grantsRev.map (·.path)) [s!"{dir}/a.pdf"]
+      check s!"{what}: b.pdf was not touched" !(live.log.any fun e => (e.path.splitOn "b.pdf").length > 1)
+    -- Refused are the answer and then the end of the chooser, for the monitor allows nothing of the window meanwhile.
+    d.ctrl 'o'; d.calm; d.press "b.pdf"
+    d.refusing 2 do d.press "Open"; d.calm
+    d.tells "cannot open: it was not allowed; nothing was opened or written"
+    stands "open"
+    -- Save, with a mark, and Save As.
+    d.mark
+    d.ctrl 's'; d.calm
+    d.refusing 2 do d.press "Overwrite"; d.calm
+    d.tells "cannot save: it was not allowed; nothing was opened or written"
+    stands "save"
+    d.key (.character 's') { control := true, shift := true }; d.calm
+    d.refusing 2 do d.nameFile "new"
+    d.tells "cannot save: it was not allowed; nothing was opened or written"
+    stands "save as"
+    check "no new file" !(← ((← read).dir / "new.pdf").pathExists)
+    -- The question before the document goes: it stays, with its mark.
+    d.ctrl 'o'; d.calm
+    d.refusing 2 do d.press "Save"; d.calm
+    d.begins "cannot save: it was not allowed; nothing was opened or written; opening another file cancelled"
+    stands "the question"
+    check "the mark is there" (← d.state).edit.marks.dirty
+    -- And now it is saved.
+    d.ctrl 's'; d.calm; d.press "Overwrite"; d.calm
+    d.begins "saved 1 "
+    check "the mark is in the file" (grown before (← onDiskNow "a.pdf"))
+    check "no mark is left unsaved" !(← d.state).edit.marks.dirty
+
 /-- The cases of this file. -/
 def realFilesCases : List Case := [
   { name := "gui.save.reopen/disk", needs := .worker, what := "Save and Save As on the real disk; rights 0600 and 0640", run := realSaveCase },
@@ -323,6 +368,7 @@ def realFilesCases : List Case := [
   { name := "gui.chooser.grant/disk", needs := .worker, what := "open, export, import, attachment on the real disk", run := realOpenCase },
   { name := "gui.chooser.grant/large", needs := .worker, what := "a folder with 20 000 files", run := realFolderCase },
   { name := "gui.chooser.grant/names", needs := .worker, what := "a file named with // or ..: the folder above", run := realNameCase },
-  { name := "gui.chooser.grant/late", needs := .worker, what := "the list of a closed chooser comes while another is open", run := realLateListCase }]
+  { name := "gui.chooser.grant/late", needs := .worker, what := "the list of a closed chooser comes while another is open", run := realLateListCase },
+  { name := "gui.policy.refused", needs := .worker, what := "the monitor refuses answers: the viewer goes on, and the mark is saved later", run := realRefusedCase }]
 
 end LeanPdf.Shell.Gui.Test

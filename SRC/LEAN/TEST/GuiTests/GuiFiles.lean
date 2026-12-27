@@ -1007,6 +1007,10 @@ theorem good_chooserDone (hf : e.Part s.files) (r : ChooserReply)
     refine good_withJob hf _ _ fun j hj hs => good_granted s hf (hf.job j hj) a g ?_
     rintro t rfl hp
     exact h t g rfl (hf.granting j t hj (by simpa using hs)) hp
+  case refused =>
+    refine good_withJob hf _ _ fun j _ _ => ?_
+    have f := good_fail hf s!"cannot {j.purpose.verb}: it was not allowed; nothing was opened or written"
+    exact ⟨by have := f.go; simpa [letsGo] using this, f.part, by have := f.writes; simpa [writes] using this⟩
   case stopped => exact good_same hf
 
 theorem good_answered (hf : e.Part s.files) (c : Choice)

@@ -158,6 +158,10 @@ def chooserDone (s : State) (r : ChooserReply) : Step Part :=
     -- The list of a chooser that was closed: the monitor does not know it for this one.
     | some c => if c.number != number then .same f else .same { f with chooser := some (c.listed folder r) }
   | .granted a g => withJob f (· == .granting a) fun j => granted s j a g
+  -- As if the user had not answered: the job ends, and with it the chooser that the monitor may still know.
+  | .refused a => withJob f (fun | .granting b => a == b | .looking _ => (a matches .dropped _) | _ => false) fun j =>
+    let r := fail f s!"cannot {j.purpose.verb}: it was not allowed; nothing was opened or written"
+    { r with cmds := r.cmds ++ [.app (.chooser .stop)] }
   | .stopped => .same f
 
 /-- The timer: asks for the answer that is awaited. -/

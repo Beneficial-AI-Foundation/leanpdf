@@ -191,6 +191,8 @@ inductive ChooserReply where
   | listed (number : Nat) (path : String) (r : Except String (List (String × Bool)))
   /-- The grant for an answer. -/
   | granted (a : WindowAnswer) (g : Grant)
+  /-- The monitor did not take this answer, or it did not get there: there is no grant. -/
+  | refused (a : WindowAnswer)
   /-- The chooser is gone; nobody waits for this. -/
   | stopped
 
@@ -212,6 +214,8 @@ inductive Reply where
   | log (entries : List FileEntry)
   /-- The effect is not carried out yet: what was asked for, and the row that builds it. -/
   | notBuilt (what row : String)
+  /-- The effect failed, and no job waits for it: what the user reads. -/
+  | failed (text : String)
 
 /-- The answers of the worker in a reply. -/
 def Reply.answers : Reply → List (Nat × Answer)
@@ -239,5 +243,21 @@ def Fx.name : Fx → String
   | .chooser _ => "the file chooser"
   | .link (.openUri a) => s!"opening {statusUri a}"
   | .log .filesTouched => "the list of files touched"
+
+/-- **What becomes of an effect that fails in the thread of the window.** The program ends what it was for; the reason goes to
+the terminal (`Session.effect`). In no case is there a grant, a file that was written, or an address that was opened. -/
+def Fx.failed : Fx → Reply
+  | .work (.ask serial ..) => .work [(serial, .response (.error .pageFailed "the document worker could not be asked") 0)]
+  | .work .collect | .work .watch => .stopped "its answers could not be collected"
+  | .work _ => .failed "the document worker could not be told"
+  | .file .collect => .file (.failed "the end of the operation is not known")
+  | .file _ => .file (.failed "it could not be started; nothing was opened or written")
+  | .chooser (.start number _ dir) => .chooser (.listed number (dir.getD "") (.error "it could not be asked for"))
+  | .chooser (.list number path) => .chooser (.listed number path (.error "it could not be asked for"))
+  | .chooser .stop => .chooser .stopped
+  | .chooser (.answer a) => .chooser (.refused a)
+  | .link (.openUri address) => .link address (.error "it was not allowed; nothing was opened")
+  | .link .collect => .link "" (.error "what became of it is not known")
+  | .log .filesTouched => .failed "the list of files touched could not be read"
 
 end LeanPdf.Shell.Gui

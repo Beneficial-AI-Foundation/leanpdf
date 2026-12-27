@@ -50,14 +50,23 @@ structure Setup where
 /-- The limits of the worker, as in the Tk viewer. -/
 def limits : Limits := {}
 
-/-- **Carries out an effect**: each group by its own file of `Gui/Exec/`. None waits: what takes time runs in a task,
-and its answer is collected later. -/
-def Session.effect (s : Session) : Fx → App (Option Reply)
+/-- Says on the terminal why something failed. If that fails too there is nobody to tell. -/
+def complain (what : String) (e : IO.Error) : App Unit :=
+  App.tryCatch (App.eprintln s!"viewer-gtk: {what}: {Save.oneLine (toString e)}") fun _ => return ()
+
+/-- Each group of effects by its own file of `Gui/Exec/`. None waits: what takes time runs in a task, and its answer is
+collected later. -/
+def Session.carry (s : Session) : Fx → App (Option Reply)
   | .work f => s.work f
   | .file f => Exec.file s.desk f
   | .chooser f => Exec.chooser s.desk f
   | .link f => Exec.link s.desk f
   | .log f => Exec.log f
+
+/-- **Carries out an effect. An error in it never ends the viewer**, which would lose marks that are not saved: the reason,
+also a refusal of the monitor, goes to the terminal, and the program gets the answer `Fx.failed`. -/
+def Session.effect (s : Session) (fx : Fx) : App (Option Reply) :=
+  App.tryCatch (s.carry fx) fun e => do complain fx.name e; return some fx.failed
 
 /-- What `--help` prints. -/
 def usage : String :=
@@ -189,9 +198,14 @@ def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
                          takesDrops := setup.takesDrops, systemFiles := setup.systemFiles
                          systemMenu := setup.systemMenu, windows := setup.windows, emulated } }
 
-/-- What the loop asks of a session. -/
+/-- What the loop asks of a session. No error in it ends the loop (`Session.effect`). -/
 def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=
-  { effect := s.effect, check := s.check, late := (· matches .work .watch), park := s.park, arrived := s.arrived }
+  { effect := s.effect
+    check := fun m => App.tryCatch (s.check m) fun e => do complain "a request to the worker" e; return some (.work (.answers []))
+    late := (· matches .work .watch)
+    park := fun id => App.tryCatch (s.park id) (complain "waiting for answers")
+    -- Asked again when the next answer comes.
+    arrived := App.tryCatch s.arrived fun e => do complain "collecting answers" e; return none }
 
 /-- The fonts of the window: the toolkit's own, and behind them those of the system. -/
 def Ready.fonts (r : Ready) (own : LeanGtk.LayoutFonts .default) : LeanGtk.LayoutFonts .default :=

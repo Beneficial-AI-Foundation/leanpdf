@@ -91,7 +91,7 @@ theorem f_fileDone (s r) : Ok (fileDone s r) := by
   unfold fileDone
   step_ok [f_withJob, f_imported, f_fail, f_start, f_dropped, f_probed, f_prepared, f_cannot, f_checked, f_compared, f_wrote]
 /-- `chooserDone`: what follows states no answer. -/
-theorem f_chooserDone (s r) : Ok (chooserDone s r) := by unfold chooserDone; step_ok [f_withJob, f_granted]
+theorem f_chooserDone (s r) : Ok (chooserDone s r) := by unfold chooserDone; step_ok [f_withJob, f_granted, f_fail]
 /-- `tick`: what follows states no answer. -/
 theorem f_tick (f) : Ok (tick f) := by unfold tick; step_ok
 /-- `panelDone`: what follows states no answer. -/

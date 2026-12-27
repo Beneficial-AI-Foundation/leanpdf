@@ -130,6 +130,7 @@ def replied : Reply → Msg
   | .link address r => .overlay (.linkDone address r)
   | .log entries => .chrome (.files entries)
   | .notBuilt what row => .chrome (.status (notBuiltText what row))
+  | .failed text => .chrome (.status text)
 
 /-- **The user did something**: it may open a panel of the system for a while (`State.action`). `down`: a press, which says
 that no panel hangs on the window (`Files.noPanel`). Only where the system has panels. -/

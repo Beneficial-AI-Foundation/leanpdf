@@ -359,9 +359,17 @@ theorem link_ops (d f) (h : ∀ u, f = .openUri u → allow (.link u)) : (Exec.l
   all_ops
   exact tell_ops (h _ rfl)
 
+/-- What the terminal is told is allowed. -/
+theorem complain_ops (w e) : (complain w e).AllOps (Within asks allow n) := by unfold complain; all_ops
+/-- The guard against errors adds only a line on the terminal. -/
+theorem effect_guard {s : Gui.Session} {f : Fx} (h : (s.carry f).AllOps (Within asks allow n)) :
+    (s.effect f).AllOps (Within asks allow n) := by
+  unfold Gui.Session.effect; all_ops [complain_ops]
+
 /-- **The handler of an effect states only the answer that the effect stands for.** -/
 theorem effect_ops (s : Gui.Session) (f : Fx) (h : ∀ a, tells f = some a → allow a) :
     (s.effect f).AllOps (Within asks allow (n + 2)) := by
+  refine effect_guard ?_
   cases f with
   | work f => exact work_ops s f
   | file f => exact file_ops _ f
@@ -471,7 +479,9 @@ theorem exit_ops {α : Type} (c) : (App.exit c : App α).AllOps (Within asks all
 theorem main_ops (fonts args setup) {host : WindowHost} (hh : Plain host) :
     (Gui.main fonts args setup host).AllOps (Within (setup.asksEmulation = true) (fun _ => True) (n + 2)) := by
   have ha (s : Gui.Session) : Allowed (setup.asksEmulation = true) (fun _ => True) (n + 2) s.handlers :=
-    ⟨fun e => effect_ops s e fun _ _ => trivial, check_ops s, park_ops s, arrived_ops s⟩
+    ⟨fun e => effect_ops s e fun _ _ => trivial, fun m => by dsimp only [Gui.Session.handlers]; all_ops [check_ops, complain_ops],
+      fun id => by dsimp only [Gui.Session.handlers]; all_ops [park_ops, complain_ops],
+      by dsimp only [Gui.Session.handlers]; all_ops [arrived_ops, complain_ops]⟩
   unfold Gui.main Ready.show
   all_ops [gstart_ops, gshutdown_ops, exit_ops]
   exact hh _ _ _ _ _ _ _ (ha _)

@@ -443,6 +443,12 @@ newly named (`writes_only_allowed`). Both are about the area of the files, not a
 `handle` and every field of `structure State` has exactly one row, every row names one, and every message and field
 named here is declared. It cannot judge the reasons. `opts` is `Gui.Options`, `doc` is `Gui.Opened` in `files.doc`, `State` is `Gui.State`.
 
+**An effect that fails** (30.20). Files, listings, saves, requests and the browser run in tasks, whose errors come back as
+answers. What a handler does in the thread of the window can fail too, above all the user's answer, which the monitor can
+refuse. The error went to the loop and ended the viewer with code 3. Now `Session.effect` catches it: the reason goes to the
+terminal, and the program gets `Fx.failed`, which ends the job without a grant. The monitor counts the refusal as before. Errors
+of the display itself still end the run; nobody can then be asked about marks that are not saved.
+
 ### 8.2 The 72 events
 
 | Event | Message, or why there is none |

@@ -614,6 +614,7 @@ which new case checks the same behaviour. Helper functions with checks of their 
 | New case | Checks | Runs | Row |
 |---|---|---|---|
 | `gui.chooser.grant` | the in-window chooser opens exactly the file it showed, also from a folder with 20 000 files; the system dialog on macOS and Windows | H, W, D; system dialogs D | 30.14a, 30.14b, 30.37 |
+| `gui.policy.refused` | the monitor refuses the user's answers (forced): the viewer goes on and says so, has no grant, opens and writes nothing, and the mark is saved afterwards; for a link in `gui.link.confirm` | H | 30.20 |
 | `gui.start.cli` | file argument, help, usage error, no display | W, D | 30.14a |
 | `gui.start.cookie` | a server that asks for a cookie: the window opens with it, and not without | D | 30.14b |
 | `gui.window.close` | close and quit ask about unsaved marks | H, D | 30.14a |
