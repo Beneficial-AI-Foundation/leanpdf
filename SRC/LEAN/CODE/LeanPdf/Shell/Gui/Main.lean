@@ -1,14 +1,17 @@
 import LeanPdf.Shell.Gui.Host
-import LeanPdf.Shell.Gui.Canvas
-import LeanPdf.Shell.Worker.ClientApp
+import LeanPdf.Shell.Gui.Update
+import LeanPdf.Shell.Gui.Exec.Work
+import LeanPdf.Shell.Gui.Exec.Files
+import LeanPdf.Shell.Gui.Exec.Links
+import LeanPdf.Shell.Gui.Exec.Log
 import LeanPdf.Shell.Fonts
 import LeanPdf.Api
 
 /-!
-# The lean-gtk viewer: start, worker session, effects (task 30.9)
+# The lean-gtk viewer: start, worker session, effects (tasks 30.9, 30.10b)
 
-Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §2.3. The walking skeleton: `viewer-gtk FILE`
-shows the document in a continuous column, scrolls and zooms. The file is read here, through the grant
+Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §2.3 and §8. `viewer-gtk FILE` shows the document
+in a continuous column, scrolls and zooms; what else a menu key asks for is said to be not built yet. The file is read here, through the grant
 of the command line, and parsed and rendered only by the confined worker, as in the Tk viewer
 (`Worker.ClientApp`).
 
@@ -20,7 +23,6 @@ of the toolkit is held until they are there.
 namespace LeanPdf.Shell.Gui
 
 open LeanPdf LeanPdf.Core LeanPdf.Shell LeanPdf.Shell.Effect LeanPdf.Shell.App
-open LeanPdf.Shell.Worker (Reply)
 
 /-- How the program is run. `viewer-gtk` uses the defaults; the measuring program of
 `SRC/LEAN/TEST/GuiTests/` varies them. -/
@@ -35,94 +37,23 @@ structure Setup where
 /-- The limits of the worker, as in the Tk viewer. -/
 def limits : Limits := {}
 
-/-- A request that the worker has not answered yet, or whose answer was not collected. -/
-structure Open where
-  /-- The program's number. -/
-  serial : Nat
-  /-- The session's number. -/
-  id : Nat
-  /-- The answer. -/
-  reply : Task Reply
+/-- **Carries out an effect**: each group by its own file of `Gui/Exec/`. None waits. -/
+def Session.effect (s : Session) : Fx → App (Option Reply)
+  | .work f => s.work f
+  | .file f => Exec.file f
+  | .chooser f => Exec.chooser f
+  | .link f => Exec.link f
+  | .log f => Exec.log f
 
-/-- What the effects need. -/
-structure Session where
-  /-- The worker session. -/
-  worker : Worker.ClientApp.Session
-  /-- The open requests. -/
-  requests : IO.Ref (List Open)
-
-/-- The document number of the session: the skeleton opens one document. -/
-def docId : Nat := 1
-
-/-- The pages in the worker's facts (a rotation outside 0 to 3 counts as 0, as in the Tk viewer). -/
-def geometry (facts : Worker.Protocol.DocFacts) : Array PageGeom :=
-  (facts.pages.map fun p =>
-    ({ box := p.crop, rotate := (Worker.rotationOfNat? p.rotation).getD .r0 } : PageGeom)).toArray
-
-/-- The answer to the program. The renderer's pages are opaque (`Core.Raster.Clip`), so their bytes are
-lean-gtk's premultiplied ones and need no conversion. -/
-def answer : Reply → Answer
-  | .response (.docFacts facts) _ => .pages (geometry facts)
-  | .response (.image w h rgba complete) _ =>
-    if size : rgba.size = 4 * w * h then .image ⟨w, h, rgba, size⟩ complete
-    else .failed "the worker sent an image of a wrong size"
-  | .response (.error _ message) _ => .failed message
-  | .response _ _ => .failed "the worker sent another answer"
-  | .failed e => .failed (toString e)
-  | .cancelled => .cancelled
-
-/-- Takes the finished requests for which `want` holds. Never waits. -/
-def Session.collect (s : Session) (want : Nat → Bool) : App Replies := do
-  let mut done : Replies := []
-  let mut rest : List Open := []
-  for r in ← App.getRef s.requests do
-    if want r.serial && (← App.hasFinished r.reply) then
-      done := (r.serial, answer (← App.wait r.reply)) :: done
-    else rest := r :: rest
-  unless done.isEmpty do App.setRef s.requests rest.reverse
-  return done.reverse
-
-/-- Queues a request of the program at the worker. -/
-def Session.submit (s : Session) (serial : Nat) (req : Worker.Protocol.Request) (prio : Nat) :
-    App Unit := do
-  let (id, reply) ← s.worker.submit docId req prio
-  App.modifyRef s.requests (· ++ [{ serial, id, reply }])
-
-/-- **Carries out an effect**; it only queues or looks, so the window never waits. -/
-def Session.effect (s : Session) : Fx → App (Option Replies)
-  | .render serial page zoom prio => do
-    s.submit serial (.render page zoom 0 none) prio
-    return none
-  | .cancel serial => do
-    for r in ← App.getRef s.requests do
-      if r.serial == serial then s.worker.cancel r.id
-    App.modifyRef s.requests (·.filter (·.serial != serial))
-    return none
-  | .raise serial => do
-    for r in ← App.getRef s.requests do
-      if r.serial == serial then s.worker.raise r.id 0
-    return none
-  | .poll => some <$> s.collect fun _ => true
-
-/-- The task route: a task for `Msg.waiting serial` ends when that request is answered, or when it is
-no longer open. -/
-def Session.check (s : Session) : Msg → App (Option Msg)
-  | .waiting serial => do
-    if !(← App.getRef s.requests).any (·.serial == serial) then return some (.answers [])
-    match ← s.collect (· == serial) with
-    | [] => return none
-    | replies => return some (.answers replies)
-  | m => return some m
-
-/-- Reads the file named on the command line (`Op.cliGrant`), or says why not. -/
-def readFile (file : String) : App (Except String ByteArray) :=
+/-- Reads the file named on the command line (`Op.cliGrant`), with its grant, or says why not. -/
+def readFile (file : String) : App (Except String (Grant × ByteArray)) :=
   App.tryCatch (do
       let g ← App.perform (.cliGrant file false)
       let _ : Nat ← App.perform (.query .size g.path)
       let dir : Bool ← App.perform (.query .isDir g.path)
       if dir then return .error "is a directory"
       match ← App.perform (.readFile g limits.maxInputBytes .inputBytes) with
-      | .ok bytes => return .ok bytes
+      | .ok bytes => return .ok (g, bytes)
       | .error e => return .error (Api.pdfOpenMessage e))
     fun e => return .error (toString e)
 
@@ -155,6 +86,8 @@ structure Ready where
   session : Session
   /-- The program's options. -/
   opts : Options
+  /-- The document that the program waits for. -/
+  first : Files.Opening
   /-- The host's configuration. -/
   config : LeanGtk.Driver.Config
 
@@ -163,31 +96,31 @@ message on the terminal. -/
 def start (args : List String) (setup : Setup) : App (Except UInt32 Ready) := do
   let [file] := args
     | App.eprintln "usage: viewer-gtk FILE.pdf"; return .error 2
-  let bytes ← match ← readFile file with
-    | .ok b => pure b
+  let (grant, bytes) ← match ← readFile file with
+    | .ok read => pure read
     | .error e => App.eprintln s!"viewer-gtk: this file could not be read ({e})"; return .error 1
   let worker ← match ← startWorker with
     | .ok w => pure w
     | .error e => App.eprintln s!"viewer-gtk: {e}"; return .error 1
-  worker.setDoc (some (docId, bytes, true))
-  let session : Session := { worker, requests := ← App.mkRef [] }
+  let session : Session := { worker, requests := ← App.mkRef [], document := ← App.mkRef 0 }
+  session.setDocument (some (firstDocument, bytes))
   session.submit factsSerial .docFacts 0
   let size ← startSize
-  let name := (System.FilePath.fileName file).getD file
   let config : LeanGtk.Driver.Config := {
-    size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := some setup.scale, background,
+    size := ⟨.ofPx size.1, .ofPx size.2⟩, scale := some setup.scale, background := Canvas.background,
     applicationName := "LeanPDF", windowClass := "LeanPDF", sharedMemory := setup.sharedMemory }
-  return .ok { session, config, opts := { scale := setup.scale, size, route := setup.route, name } }
+  return .ok { session, config, first := { grant, bytes }
+               opts := { scale := setup.scale, size, route := setup.route } }
 
 /-- What the loop asks of a session. -/
-def Session.handlers (s : Session) : Host.Handlers Msg Fx Replies :=
+def Session.handlers (s : Session) : Host.Handlers Msg Fx Reply :=
   { effect := s.effect, check := s.check }
 
 /-- Opens the window, returns when it is closed, and stops the worker. The measuring program gives its
 own handlers and scene. -/
 def Ready.show (r : Ready) (fonts : LeanGtk.LayoutFonts .default)
-    (handlers : Host.Handlers Msg Fx Replies := r.session.handlers)
-    (prog : LeanGtk.Program State Msg Fx Replies := program r.opts) : App UInt32 := do
+    (handlers : Host.Handlers Msg Fx Reply := r.session.handlers)
+    (prog : LeanGtk.Program State Msg Fx Reply := program r.opts r.first) : App UInt32 := do
   let result : Except IO.Error LeanGtk.Driver.Stats ← App.tryCatch
     (Except.ok <$> Host.runX11 fonts handlers prog r.config)
     fun e => return .error e

@@ -5,7 +5,7 @@ import LeanGtk.View.Primitives
 import LeanGtk.View.Modifiers
 
 /-!
-# How long the lean-gtk viewer takes for a frame (task 30.9)
+# How long the lean-gtk viewer takes for a frame (tasks 30.9, 30.10b)
 
 Phase 30, Decision D30 (9); the method and the numbers are in `SRC/DOC/viewer-baseline.md`, "The
 walking skeleton (30.9)". Test-only, never shipped:
@@ -184,18 +184,18 @@ structure Trip where
 
 /-- The handlers of `s` with a record of every render. -/
 def watched (s : Gui.Session) (trips : IO.Ref (Array Trip)) :
-    Gui.Host.Handlers Gui.Msg Gui.Fx Gui.Replies :=
+    Gui.Host.Handlers Gui.Msg Gui.Fx Gui.Reply :=
   let mark (serial : Nat) (f : Trip → Trip) : App Unit :=
     App.modifyRef trips (·.map fun t => if t.serial == serial then f t else t)
-  let got (r : Gui.Replies) : App Unit := do
+  let got (r : List (Nat × Gui.Answer)) : App Unit := do
     let now ← App.monoNanosNow
     for (serial, _) in r do mark serial fun t => { t with got := now }
   { effect := fun e => do
       let replies ← s.effect e
-      if let .cancel serial := e then
+      if let .work (.cancel serial) := e then
         let now ← App.monoNanosNow
         mark serial fun t => { t with got := now, cancelled := true }
-      if let .render serial .. := e then
+      if let .work (.ask serial _ (.render ..) _) := e then
         let now ← App.monoNanosNow
         App.modifyRef trips (·.push { serial, sent := now })
         let requests ← App.getRef s.requests
@@ -208,22 +208,22 @@ def watched (s : Gui.Session) (trips : IO.Ref (Array Trip)) :
             return a
           return { r with reply := t.map fun | .ok a => a | .error _ => .cancelled }
         App.setRef s.requests marked
-      if let some r := replies then got r
+      if let some (.work r) := replies then got r
       return replies
     check := fun m => do
       let answer ← s.check m
-      if let some (.answers r) := answer then got r
+      if let some (.work (.answers r)) := answer then got r
       return answer }
 
 /-- The program with a line of text above the canvas. -/
-def withBar (p : LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Replies) :
-    LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Replies :=
+def withBar (p : LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Reply) :
+    LeanGtk.Program Gui.State Gui.Msg Gui.Fx Gui.Reply :=
   { p with scene := fun s =>
       let w := p.scene s
       let size (n : Nat) : LeanGtk.Len := .ofRat (n / s.opts.scale.factor)
       { w with content := LeanGtk.VStack (spacing := 0) do
-          (LeanGtk.Text s!"{s.top} of {s.region.2}").frame (height := some 40)
-          Gui.canvas s ⟨size s.view.1, size s.view.2 - 40⟩ } }
+          (LeanGtk.Text s!"{s.canvas.top} of {s.canvas.region.2}").frame (height := some 40)
+          s.canvasView ⟨size s.canvas.view.1, size s.canvas.view.2 - 40⟩ } }
 
 /-- The value of an option `--name=value`. -/
 def option (args : List String) (name : String) : Option String :=
@@ -281,7 +281,7 @@ def run (args : List String) : IO UInt32 := do
     match ← Gui.start files setup with
     | .error code => return code
     | .ok r => 
-      let p := Gui.program r.opts
+      let p := Gui.program r.opts r.first
       r.show fonts (watched r.session trips) (if args.contains "--bar" then withBar p else p)
   let log ← log.get
   if let some out := option args "raw" then
