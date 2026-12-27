@@ -41,6 +41,15 @@ def noteTyped (s : State) (e : Part) (text : String) : Part :=
 /-- After a step a mark may be dragged, or its text typed, or not any more: its sheet follows. -/
 def settle (s : State) (r : Step Part) : Step Part := { r with part := turned s r.part }
 
+/-- **What is under way becomes marks** (`Viewer.settleEdits`): a stroke is a drawing, a mark that is dragged
+stays where it was, the text box and the note end as with a click elsewhere. -/
+def storeOpen (s : State) (e : Part) : Step Part :=
+  let r := match e.drag with
+    | some (.stroke page points _) => endStroke s e page points
+    | _ => .same { e with drag := none }
+  andThen (andThen r (commitBox s)) fun e =>
+    if e.note.isOpen then noteStep s e (.clickAway e.noteText) else .same e
+
 /-- What a message does. -/
 def act (m : Msg) (s : State) : Step Part :=
   let e := s.edit
@@ -69,6 +78,7 @@ def act (m : Msg) (s : State) : Step Part :=
   | .editorPop x y drag => editorPop e x y drag
   | .boxText text => .same { e with box := e.box.map ({ · with text }) }
   | .commitBox => commitBox s e
+  | .storeOpen => storeOpen s e
   | .dismiss .note => if e.note.isOpen then clickAway s e else .same e
   | .dismiss t => .same { e with ui := t.closeUi e.ui }
 

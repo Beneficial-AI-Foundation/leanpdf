@@ -59,6 +59,8 @@ inductive Msg where
   | boxText (text : String)
   /-- Put the text box into the marks. -/
   | commitBox
+  /-- The document may go away: what is drawn and typed becomes marks first. Sent before Open, Close and Quit. -/
+  | storeOpen
   /-- Close a transient of this area. -/
   | dismiss (t : Toolbar.Transient)
 
