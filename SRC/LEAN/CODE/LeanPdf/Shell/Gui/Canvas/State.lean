@@ -158,6 +158,9 @@ structure Part where
   /-- The key is held that makes the wheel zoom: the logical size of the canvas, which is then covered
   with cells that know where they are (`Canvas.cells`). -/
   aiming : Option LeanGtk.Size := none
+  /-- The key is still held: the cells stay while a button is held, because the press may be on one of them, and
+  go with its release if this is `false` then. -/
+  zoomKey : Bool := false
   /-- Shift is held: the wheel scrolls sideways. -/
   shift : Bool := false
   /-- The page images, at the present rotation. -/

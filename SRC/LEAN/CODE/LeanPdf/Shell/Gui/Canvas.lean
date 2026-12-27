@@ -248,13 +248,14 @@ def update (m : Msg) (s : State) : Step Part :=
   | .point p => point s c p
   | .holding zoom shift =>
     let size : LeanGtk.Size := ⟨s.opts.logical c.view.1, s.opts.logical c.view.2⟩
-    .same { c with shift, aiming := if zoom && c.held.isNone && !s.pages.isEmpty then some size else none }
+    .same { c with shift, zoomKey := zoom, aiming :=
+      if c.held.isSome then c.aiming else if zoom && !s.pages.isEmpty then some size else none }
   | .rested =>
     if c.wheeled then
       { part := { c with wheeled := false }
         cmds := [.after (View.wheelGapMs * 1000000) (.canvas .rested)] }
     else .same { c with wheel := {}, resting := false }
-  | .blurred => .same { c with held := none, aiming := none, shift := false }
+  | .blurred => .same { c with held := none, aiming := none, zoomKey := false, shift := false }
   | .drawn => { part := c, cmds := [.after stepNs (.canvas .step)] }
   | .step =>
     let r := scroll s { c.absorb with pacing := false, owed := (0, 0) } c.owed.1 c.owed.2
@@ -269,7 +270,7 @@ def update (m : Msg) (s : State) : Step Part :=
   | .rotate clockwise => rotate s c clockwise
   | .scrollMode m => setView s c m c.spread
   | .spread m => setView s c c.mode m
-  | .released => .same { c with clicks := c.clicks + 1, held := none }
+  | .released => .same { c with clicks := c.clicks + 1, held := none, aiming := if c.zoomKey then c.aiming else none }
   | .resized view => resize s c view
 
 /-- **A document opens**: as its open settings say, else in the view of the options with the automatic

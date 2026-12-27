@@ -133,6 +133,8 @@ def cells (w h : Nat) : LeanGtk.View Gui.Msg :=
                          draw := some fun _ _ _ => .container [] }
               handlers := { onAdjust := some fun
                 | .wheel d => aimed x y d
+                -- A press with the key held is one on the pages.
+                | .point p _ => some (.canvas (.point (p + ⟨.ofPx x.1, .ofPx y.1⟩)))
                 | _ => none } }
   VStack (spacing := 0) do
     for y in cellSpans h do row y

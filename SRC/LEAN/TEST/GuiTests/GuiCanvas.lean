@@ -210,6 +210,11 @@ def onBar (y : Int) : Canvas.Msg := .point ⟨.ofPx 1193, .ofPx y⟩
 #guard (does seven [.holding true false]).canvas.aiming == some ⟨1200, 960⟩ &&
   (does seven [.point ⟨600, 400⟩, .holding true false]).canvas.aiming.isNone &&
   (does seven [.holding true false, .blurred]).canvas.aiming.isNone
+-- A press on a cell keeps the cells until its release, also if the key is released before.
+#guard
+  let s := does seven [.holding true false, .point ⟨600, 400⟩, .holding false false]
+  s.canvas.held == some .pages && s.canvas.aiming.isSome && (does s [.released]).canvas.aiming.isNone &&
+    (does seven [.holding true false, .point ⟨600, 400⟩, .released]).canvas.aiming.isSome
 
 /-! ## Jumps and the history -/
 
