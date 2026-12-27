@@ -127,7 +127,7 @@ rm -rf "${work:?}/SRC"
   | while IFS= read -r -d '' f; do [ ! -e "$f" ] || printf '%s\0' "$f"; done \
   | tar --null -T - -cf -) | tar -xf - -C "$work"
 if [ "$build" = 1 ]; then
-  # The pinned decoders, from the normal checkout if it has them (no download); not their builds.
+  # The pinned packages, from the normal checkout if it has them (no download); not their builds.
   for p in "$repo"/.lake/packages/*/; do
     p="$(basename "$p")"
     [ -d "$repo/.lake/packages/$p/.git" ] && [ ! -d "$work/.lake/packages/$p" ] || continue
