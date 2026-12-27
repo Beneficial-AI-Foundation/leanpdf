@@ -87,10 +87,10 @@ def areaOf : Msg → String
   let t := after s [notch]
   s.canvas.top == 96 && t.canvas.top == 96 && (after t [.canvas .step]).canvas.top == 192 &&
     (after s [.canvas .step]).canvas.pacing == false
--- The end of the document: the first page is no longer wanted, the last one is urgent.
+-- End goes to the last page, from its top: the first page is no longer wanted, the last one is urgent.
 #guard
   let (s, cmds) := update (press .end) opened
-  s.canvas.top == s.canvas.region.2 - s.canvas.view.2 && pagesAsked s == [(1, 1), (2, 0)] &&
+  (View.placeOf s.canvas.places 2).map View.topFor == some s.canvas.top && pagesAsked s == [(1, 1), (2, 0)] &&
     effects cmds == ["cancelling a request", "a request to the worker"]
 -- An image that arrives is kept; an answer that nobody waits for is dropped.
 #guard
@@ -149,9 +149,6 @@ def lateImage : Msg := replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true)
 
 /-- One message of every kind that is not built, with the row that builds it. -/
 def unbuilt : List (Msg × String) := [
-  (.canvas (.go .back), "30.11"), (.canvas (.go .forward), "30.11"),
-  (.canvas (.go (.jump ⟨0, none, none⟩)), "30.11"), (.canvas (.rotate true), "30.11"),
-  (.canvas (.scrollMode .page), "30.11"), (.canvas (.spread .odd), "30.11"),
   (.overlay .selectAll, "30.12"), (.overlay (.copy none), "30.12"), (.overlay (.find .start), "30.12"),
   (.overlay (.find .next), "30.12"), (.overlay (.openLink "http://x"), "30.12"),
   (.edit (.tool .draw), "30.12"), (.edit (.highlight none), "30.12"), (.edit .highlightTool, "30.12"),
@@ -176,7 +173,7 @@ def unbuilt : List (Msg × String) := [
   t.send.map areaOf == ["chrome"] && t.cmds.isEmpty &&
     (update m opened).1.chrome.status.endsWith s!"(task {row})"
 -- The list has every area with something to build.
-#guard (unbuilt.map (areaOf ·.1)).eraseDups == ["canvas", "overlay", "edit", "chrome", "side", "files"]
+#guard (unbuilt.map (areaOf ·.1)).eraseDups == ["overlay", "edit", "chrome", "side", "files"]
 
 -- Every answer of the worker reaches the area that wants it: they say so, or take it.
 #guard
@@ -184,7 +181,7 @@ def unbuilt : List (Msg × String) := [
   let status (w : Want) := (after opened [.answer w (said .bye)]).chrome.status
   [(Want.thumbnail k, "30.13"), (.outline 1, "30.13"), (.attachmentSize 1 0, "30.13"),
    (.fonts 1 0, "30.13"), (.text 1 0, "30.12"), (.links 1 0, "30.12"), (.preview 1 .info, "30.12"),
-   (.attachment 1 0, "30.14"), (.save .info, "30.14"), (.tile k ⟨0, 0, 0, 0, 1, 1⟩, "30.11")].all fun (w, row) =>
+   (.attachment 1 0, "30.14"), (.save .info, "30.14")].all fun (w, row) =>
      (status w).endsWith s!"(task {row})"
 
 -- Every effect that is not built comes back as this, and the user sees it.

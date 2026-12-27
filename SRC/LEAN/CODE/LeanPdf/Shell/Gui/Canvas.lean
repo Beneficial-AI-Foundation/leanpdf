@@ -1,119 +1,32 @@
-import LeanPdf.Shell.Gui.Model
-import LeanGtk.View.Basic
+import LeanPdf.Shell.Gui.Canvas.Draw
 
 /-!
-# The canvas: what it does and how it looks (tasks 30.9, 30.10b, 30.11)
+# The canvas: what it does (tasks 30.9, 30.10b, 30.11)
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §2.3 and §8; the hooks of `Gui/Model.lean`. Pure.
-Only row 30.11 edits this file. So far: one continuous column that scrolls and zooms.
+Only row 30.11 edits this file and those of `Gui/Canvas/`: `State` (the part and its messages), `Layout`
+(where the pages lie, points that stay), `Pictures` (images and tiles), `Bars` (scrollbars), `Draw`.
 
-Every change ends in `settle`, which compares the pages in view with the images and the requests under
-way, and says what the canvas wants now and what not any more.
+What the canvas does is what the page area of the Tk viewer does, by the same functions of `App/View.lean`,
+`App/Links.lean` and `App/Toolbar/Model.lean`: the wheel is `View.wheelStep` (nothing is swallowed, a push
+past the edge turns the page), the zoom steps are `View.stepInZ` and `View.stepOutZ` (always strictly
+larger or smaller), next and previous are `View.nextPage` and `View.prevPage`, Back and Forward are
+`Links.History` (`History.back_push`).
 
-**The speed of scrolling rests on the shape of the display list** (`draw`). lean-gtk's
-`Graphics/Fast/PageShift.lean` moves the old picture and draws only the exposed strip when two frames
-differ by a vertical shift of the same list of clipped, transformed images. Therefore
-
-* a page without an image is a **1 × 1 white image** stretched over its place, not a rectangle;
-* the list holds whole blocks of pages (`block`), not just those in view, so it rarely changes while
-  the document scrolls;
-* a turn that scrolls never drops an image (`Part.prune`);
-* at most one step of a scroll is drawn every `stepNs`;
-* the canvas is the only view in the window, and the grey around the pages is the window's background.
+Every change ends in `settle`, which compares the pictures that the view needs with those that are there
+or asked for. At most one step of a scroll is drawn every `stepNs`.
 -/
 
 namespace LeanPdf.Shell.Gui.Canvas
 
-open LeanPdf LeanPdf.Core LeanPdf.Shell.App
+open LeanPdf LeanPdf.Core LeanPdf.Core.Raster.Geom LeanPdf.Shell.App
 
-/-! ### Where things are -/
+/-! ### Scrolling -/
 
-/-- Keeps the scroll position inside the region. -/
-def Part.clamp (c : Part) : Part :=
-  { c with left := min c.left (c.region.1 - c.view.1), top := min c.top (c.region.2 - c.view.2) }
-
-/-- The zoom of page `g` under the choice, capped to `maxPagePixels`. -/
-def Part.zoomOf (c : Part) (o : Options) (g : PageGeom) : Rat :=
-  let (w, h) := View.boxSize g.rotate g.box
-  (View.capZoom maxPagePixels (c.choice.zoom c.view.1 c.view.2 o.scaling w h) g.rotate g.box).1
-
-/-- The point of the document at the middle of the canvas: a page and the place inside it as a
-fraction of its height. -/
-def Part.middle (c : Part) : Option (Nat × Rat) := do
-  let y := c.top + c.view.2 / 2
-  let p ← View.pageAt c.places (c.left + c.view.1 / 2) y
-  let pl ← View.placeOf c.places p
-  return (p, if pl.h == 0 then 0 else ((y : Int) - pl.y : Rat) / pl.h)
-
-/-- **The current page** (0-based): the one the viewer went to while the view stays there (`Part.own`),
-else the one in the middle. -/
-def Part.page (c : Part) : Nat :=
-  let middle := (c.middle.map (·.1)).getD 0
-  match c.own with
-  | some (p, top) => if top == c.top then p else middle
-  | none => middle
-
-/-- The pages in view. -/
-def Part.inView (c : Part) : List Nat := View.visiblePages c.places c.top (c.top + c.view.2)
-
-/-- Computes the places again after a new size, zoom or document, and keeps `Part.middle` in the
-middle. If a page's zoom changed, all images are void. -/
-def Part.relayout (c : Part) (o : Options) (pages : Array PageGeom) : Part :=
-  let middle := c.middle
-  let zooms := pages.map (c.zoomOf o)
-  let sizes := (pages.zip zooms).map fun (g, z) => View.pixelSize z g.rotate g.box
-  let (places, w, h) := View.layoutRows sizes ((List.range sizes.size).map ([·])) c.view.1 c.view.2 false
-  let top := (do
-    let (p, f) ← middle
-    let pl ← View.placeOf places p
-    return ((pl.y : Rat) + f * pl.h - (c.view.2 / 2 : Nat)).floor.toNat).getD c.top
-  let t := { c with zooms, places, region := (w, h), top, left := (w - c.view.1) / 2 }.clamp
-  if zooms == c.zooms then t
-  else { t with images := Array.replicate pages.size none, failed := [], unfinished := [] }
-
-/-! ### What the canvas wants from the worker -/
-
-/-- How many pages before and after those in view keep their images: 3, or fewer when the pages are so
-large that twice as many would hold more than 2²⁶ pixels (256 MiB). At least 1, as `View.wantedPages`
-asks for one. -/
-def Part.reach (c : Part) : Nat :=
-  let largest := c.places.foldl (fun n p => max n (p.w * p.h)) 1
-  max 1 (min 3 ((1 <<< 25) / largest))
-
-/-- Drops the images of pages that are far from the view (`Part.reach`). Only the turn that takes new
-images calls it, never a turn that scrolls: a page that loses its image changes the display list, and
-lean-gtk would draw that frame whole instead of moving the last one. -/
-def Part.prune (c : Part) : Part :=
-  match c.inView.head?, c.inView.getLast? with
-  | some lo, some hi =>
-    { c with images := c.images.mapIdx fun i x =>
-        if i + c.reach < lo || hi + c.reach < i then none else x }
-  | _, _ => c
-
-/-- The image of page `p` that the canvas would show now, in generation `gen`. -/
-def Part.key (c : Part) (gen p : Nat) : View.Key :=
-  { gen, page := p, zoom := c.zooms[p]?.getD 1, rot := c.rot }
-
-/-- **The end of every change**: wants the images that the view needs (`View.wantedPages`: the pages in
-view first, then one before and one after), and drops the wants it does not need any more. -/
-def settle (s : State) (c : Part) : Step Part :=
-  let inView := c.inView
-  let wanted := View.wantedPages c.places c.top (c.top + c.view.2)
-  let current (k : View.Key) : Bool := wanted.contains k.page && k == c.key s.gen k.page
-  let open' : List (View.Key × Nat) := s.work.pending.filterMap fun p => match p.want with
-    | .page k => some (k, p.prio)
-    | _ => none
-  let drops := open'.filterMap fun (k, _) => if current k then none else some (.work (.drop (.page k)))
-  let asks := (inView ++ wanted.filter (!inView.contains ·)).filterMap fun p =>
-    if (c.images[p]?.join).isSome || c.failed.contains p then none
-    else
-      let k := c.key s.gen p
-      let prio := if inView.contains p then 0 else 1
-      if open'.any fun (k', prio') => k' == k && prio' ≤ prio then none
-      else some (.work (.ask (.page k) prio))
-  { part := c, send := drops ++ asks }
-
-/-! ### Scrolling, zoom, jumps -/
+/-- The step is drawn, and the next one waits (`Part.pacing`). The pause begins when the frame has been
+painted: a timer without delay is handled after it. -/
+def paced (r : Step Part) : Step Part :=
+  { r with part := { r.part with pacing := true }, cmds := .after 0 (.canvas .drawn) :: r.cmds }
 
 /-- Scrolls by device pixels; no work when nothing moves. The first step is drawn at once, further ones
 at most every `stepNs`. -/
@@ -122,170 +35,345 @@ def scroll (s : State) (c : Part) (dx dy : Int) : Step Part :=
   else
     let t := { c with left := (c.left + dx).toNat, top := (c.top + dy).toNat }.clamp
     if t.left == c.left && t.top == c.top then .same c
-    else
-      let r := settle s { t with pacing := true }
-      { r with cmds := .after stepNs (.canvas .step) :: r.cmds }
+    else paced (settle s t)
 
-/-- Changes the zoom. -/
-def setZoom (s : State) (c : Part) (choice : Toolbar.ZoomChoice) : Step Part :=
-  settle s ({ c with choice }.relayout s.opts s.pages)
+/-- Scrolls to a position. -/
+def scrollTo (s : State) (c : Part) (left top : Nat) : Step Part :=
+  if c.pacing then .same { c with owed := (left - c.left, top - c.top) }
+  else scroll s c (left - c.left) (top - c.top)
 
-/-- The zoom that the zoom steps start from: that of the page in the middle, as in the Tk viewer. -/
-def Part.current (c : Part) (o : Options) : Rat :=
-  match c.choice.mode, c.middle with
-  | some (.scale p), _ => View.pctZoom p o.scaling
-  | _, some (p, _) => c.zooms[p]?.getD 1
-  | _, none => 1
+/-- One press of an arrow key: a tenth of the view, as in the Tk viewer. -/
+def Part.notch (c : Part) : Axis → Int
+  | .x => max 1 (c.port.1 / 10 : Nat)
+  | .y => max 1 (c.port.2 / 10 : Nat)
 
-/-- One notch of the wheel or an arrow key: a tenth of the view, as in the Tk viewer. -/
-def Part.notch (c : Part) : Int := max 1 (c.view.2 / 10 : Nat)
+/-- Nine tenths of the view: Page Down, and a press on the trough of a scrollbar. -/
+def Part.screen (c : Part) : Axis → Int
+  | .x => max 1 (c.port.1 * 9 / 10 : Nat)
+  | .y => max 1 (c.port.2 * 9 / 10 : Nat)
 
-/-- Shows page `p` with its top edge, or with its bottom edge, at that edge of the canvas. -/
+/-- Scrolls along an axis. -/
+def scrollAlong (s : State) (c : Part) (a : Axis) (d : Int) : Step Part :=
+  if a == .x then scroll s c d 0 else scroll s c 0 d
+
+/-! ### Going to a page, history -/
+
+/-- Shows page `p` from its top, or down to its bottom. -/
 def goTo (s : State) (c : Part) (p : Nat) (bottom : Bool := false) : Step Part :=
+  let c := if c.mode == .page then c.arrange s.opts s.pages p else c
   match View.placeOf c.places p with
   | none => .same c
   | some pl =>
-    let top := if bottom then pl.y + pl.h - c.view.2 else pl.y - View.margin
-    let t := { c with top, owed := (0, 0) }.clamp
+    let top := match c.mode, bottom with
+      | .page, false => 0
+      | .page, true => c.region.2
+      | .vertical, false => View.topFor pl
+      | .vertical, true => View.bottomFor pl c.port.2
+    let t := { c with top, owed := (0, 0), wheel := {} }.clamp
     settle s { t with own := some (p, t.top) }
 
-/-- A jump. -/
-def go (s : State) (c : Part) : Go → Step Part
-  | .next => goTo s c (View.nextPage c.spread s.pages.size c.page)
-  | .prev => goTo s c (View.prevPage c.spread c.page)
-  | .prevEnd => goTo s c (View.prevPage c.spread c.page) true
+/-- Shows page `p`, or stays if it is the current one, as `Viewer.goTo`. -/
+def turnTo (s : State) (c : Part) (p : Nat) (bottom : Bool := false) : Step Part :=
+  if p == c.page then .same c else goTo s c p bottom
+
+/-- The next page or spread. -/
+def Part.next (c : Part) (n : Nat) : Nat := View.nextPage c.spread n c.page
+
+/-- The previous page or spread. -/
+def Part.prev (c : Part) : Nat := View.prevPage c.spread c.page
+
+/-- Shows page `p` at scroll position `at'`, which may depend on the layout with that page. -/
+def Part.showAt (c : Part) (s : State) (p : Nat) (at' : Part → Option (Nat × Nat)) : Part :=
+  let c := if c.mode == .page then c.arrange s.opts s.pages p else c
+  let (left, top) := (at' c).getD (c.left, c.top)
+  let t := { c with left, top, owed := (0, 0), wheel := {} }.clamp
+  { t with own := some (p, t.top) }
+
+/-- The scroll position for a destination, as `Viewer.ScrollTo.dest`: a coordinate that it leaves open
+is the page's left or top edge. -/
+def Part.target (c : Part) (pages : Array PageGeom) (j : Links.Jump) : Option (Nat × Nat) := do
+  let g ← pages[j.page]?
+  c.placeAnchor pages ⟨j.page, ⟨j.left.getD g.box.llx, j.top.getD g.box.ury⟩, 0, 0⟩
+
+/-- A jump: the place before it goes to the history, as `Viewer.jumpTo`. -/
+def jump (s : State) (c : Part) (j : Links.Jump) : Step Part :=
+  if s.pages.size ≤ j.page then .say c s!"destination page {j.page + 1} is not in the document"
+  else settle s (({ c with history := c.history.push c.loc }).showAt s j.page (·.target s.pages j))
+
+/-- A move in the history. -/
+def revisit (s : State) (c : Part) (to : Option (Links.Loc × Links.History)) (none' : String) : Step Part :=
+  match to with
+  | none => .say c none'
+  | some (l, history) => settle s (({ c with history }).showAt s l.page fun c =>
+      some (nearest (l.x * c.region.1), nearest (l.y * c.region.2)))
+
+/-- Goes somewhere. -/
+def go (s : State) (c : Part) (g : Go) : Step Part :=
+  if s.pages.isEmpty then .same c
+  else match g with
+  | .next => turnTo s c (c.next s.pages.size)
+  | .prev => turnTo s c c.prev
+  | .prevEnd => turnTo s c c.prev true
   | .first => goTo s c 0
-  | .last => goTo s c (s.pages.size - 1)
-  | .page p => goTo s c p
-  | .back => .notBuilt c "going back" "30.11"
-  | .forward => .notBuilt c "going forward" "30.11"
-  | .jump _ => .notBuilt c "going to the target of a link" "30.11"
+  | .last => turnTo s c (s.pages.size - 1)
+  | .page p => jump s c ⟨p, none, none⟩
+  | .jump j => jump s c j
+  | .back => revisit s c (c.history.goBack c.loc) "nothing to go back to"
+  | .forward => revisit s c (c.history.goForward c.loc) "nothing to go forward to"
+
+/-! ### The wheel -/
+
+/-- The wheel along one axis (`View.wheelStep`), from where the view will be. lean-gtk gives 48 logical
+pixels for a notch, which scrolls a tenth of the view (`View.wheelPixels`); on macOS it gives the pixels
+of the trackpad. The time is always 0: `Msg.rested` forgets the state after a pause. -/
+def Part.wheelAlong (c : Part) (o : Options) (a : Axis) (d : LeanGtk.Len) : View.Wheel × View.WheelAct :=
+  let (w, view, region, top) := match a with
+    | .x => (c.wheel.x, c.port.1, c.region.1, c.goal.1)
+    | .y => (c.wheel.y, c.port.2, c.region.2, c.goal.2)
+  let (kind, px) := if o.platform == .aqua then (View.WheelKind.pixel, d.toRat * o.scale.factor)
+    else (.notch, d.toRat * view / 480)
+  View.wheelStep w 0 px (a == .y && c.mode == .page) top view region
+    (View.wheelThreshold kind view (region - view))
+
+/-- The wheel or a trackpad moved, along both axes at once. -/
+def wheel (s : State) (c : Part) (d : LeanGtk.Point) : Step Part :=
+  if s.pages.isEmpty then .same c
+  else
+    let d := if c.shift && d.x == 0 then ⟨d.y, 0⟩ else d
+    let (x, ax) := c.wheelAlong s.opts .x d.x
+    let (y, ay) := c.wheelAlong s.opts .y d.y
+    let c := { c with wheel := ⟨x, y⟩ }
+    let turn (q : Nat) (bottom : Bool) : Step Part :=
+      if q == c.page then .same { c with wheel := ⟨x, { y with acc := 0 }⟩ }
+      else
+        let r := goTo s c q bottom
+        { r with part := { r.part with wheel := ⟨x, y⟩ } }
+    let place (act : View.WheelAct) (now : Nat) : Nat := match act with
+      | .scrollTo p => p
+      | _ => now
+    let r := match ay with
+      | .next => turn (c.next s.pages.size) false
+      | .prev => turn c.prev true
+      | _ => scrollTo s c (place ax c.goal.1) (place ay c.goal.2)
+    if r.part.wheel == {} then r
+    else if r.part.resting then { r with part := { r.part with wheeled := true } }
+    else { r with part := { r.part with resting := true, wheeled := false }
+                  cmds := r.cmds ++ [.after (View.wheelGapMs * 1000000) (.canvas .rested)] }
+
+/-! ### Zoom, rotation, layout -/
+
+/-- Lays the pages out for a changed `c'`, and keeps the point of the document that `c` shows at
+`(x, y)` in its place. -/
+def anchored (s : State) (c c' : Part) (x y : Nat) : Step Part :=
+  let a := c.anchor s.pages x y
+  settle s ((({ c' with owed := (0, 0), wheel := {} }).arrange s.opts s.pages c.page).restore s.pages a)
+
+/-- The point that a zoom keeps: the given one, else the middle of the pages. -/
+def Part.pivot (c : Part) (o : Options) (at? : Option LeanGtk.Point) : Nat × Nat :=
+  match at? with
+  | some p => (min c.port.1 (device o p).1.toNat, min c.port.2 (device o p).2.toNat)
+  | none => (c.port.1 / 2, c.port.2 / 2)
+
+/-- Changes the zoom. -/
+def setZoom (s : State) (c : Part) (choice : Toolbar.ZoomChoice) (at? : Option LeanGtk.Point) : Step Part :=
+  let (x, y) := c.pivot s.opts at?
+  anchored s c { c with choice } x y
+
+/-- The zoom that the zoom steps start from: the fixed one, or the one that a fit gave. -/
+def Part.current (c : Part) (o : Options) : Rat :=
+  match c.choice.mode with
+  | some (.scale p) => View.pctZoom p o.scaling
+  | _ => c.zooms[c.page]?.getD 1
+
+/-- Another arrangement of the pages: the current page stays, from its top, as `Viewer.setViewMode`. -/
+def setView (s : State) (c : Part) (mode : View.ScrollMode) (spread : View.SpreadMode) : Step Part :=
+  if mode == c.mode && spread == c.spread then .same c
+  else
+    let p := c.page
+    goTo s (({ c with mode, spread }).arrange s.opts s.pages p) p
+
+/-- Turns the pages; what is in the middle stays there. -/
+def rotate (s : State) (c : Part) (clockwise : Bool) : Step Part :=
+  let turned := { c with
+    rot := if clockwise then View.rotCw c.rot else View.rotCcw c.rot
+    images := c.images.map fun _ => none, tiles := [], arrived := [], before := [], failed := [], unfinished := [] }
+  anchored s c turned (c.port.1 / 2) (c.port.2 / 2)
+
+/-- The canvas has another size: a page the viewer went to is shown from its top as before, the start of
+the document stays, else what is in the middle does. -/
+def resize (s : State) (c : Part) (view : Nat × Nat) : Step Part :=
+  let p := c.page
+  let a := c.anchor s.pages (c.port.1 / 2) (c.port.2 / 2)
+  let there := match c.own, View.placeOf c.places p with
+    | some (_, top), some pl => top == c.top && c.mode == View.ScrollMode.vertical && c.top == View.topFor pl
+    | _, _ => false
+  let t := ({ c with view, owed := (0, 0) }).arrange s.opts s.pages p
+  let u := t.restore s.pages (a.map fun a => { a with x := t.port.1 / 2, y := t.port.2 / 2 })
+  let u := if c.top == 0 then { u with top := 0 } else u
+  if there then goTo s u p
+  else settle s { u with own := if c.own.any fun (own : Nat × Nat) => own.2 == c.top then some (p, u.top) else none }
+
+/-! ### The scrollbars -/
+
+/-- The primary button is pressed at a point, or the pointer moves there while it is held. -/
+def point (s : State) (c : Part) (p : LeanGtk.Point) : Step Part :=
+  let (x, y) := device s.opts p
+  match c.held with
+  | some .other => .same c
+  | some (.thumb a grip) =>
+    if a == .x then scrollTo s c (c.dragged .x grip x) c.goal.2
+    else scrollTo s c c.goal.1 (c.dragged .y grip y)
+  | none => match c.press x y with
+    | .pages => .same { c with held := some .other }
+    | .grab a grip => .same { c with held := some (.thumb a grip) }
+    | .turn a forward =>
+      scrollAlong s { c with held := some .other } a (if forward then c.screen a else -c.screen a)
 
 /-! ### The hooks -/
 
-/-- A message of the canvas. The zoom keeps the middle of the view; `at?` is for row 30.11. -/
+/-- A message of the canvas. -/
 def update (m : Msg) (s : State) : Step Part :=
   let c := s.canvas
   match m with
   | .go g => go s c g
-  | .wheel d =>
-    let step (l : LeanGtk.Len) : Int := l.units * c.notch / (48 * 64)
-    scroll s c (step d.x) (step d.y)
+  | .wheel d => wheel s c d
   | .scroll dx dy => scroll s c dx dy
-  | .step => scroll s { c with pacing := false, owed := (0, 0) } c.owed.1 c.owed.2
-  | .zoom (.larger _) => match View.stepInZ (c.current s.opts) s.opts.scaling with
-    | some p => setZoom s c (.pct p)
+  | .point p => point s c p
+  | .holding zoom shift =>
+    let size : LeanGtk.Size := ⟨s.opts.logical c.view.1, s.opts.logical c.view.2⟩
+    .same { c with shift, aiming := if zoom && c.held.isNone && !s.pages.isEmpty then some size else none }
+  | .rested =>
+    if c.wheeled then
+      { part := { c with wheeled := false }
+        cmds := [.after (View.wheelGapMs * 1000000) (.canvas .rested)] }
+    else .same { c with wheel := {}, resting := false }
+  | .blurred => .same { c with held := none, aiming := none, shift := false }
+  | .drawn => { part := c, cmds := [.after stepNs (.canvas .step)] }
+  | .step =>
+    let r := scroll s { c.absorb with pacing := false, owed := (0, 0) } c.owed.1 c.owed.2
+    if c.arrived.isEmpty || r.part.pacing then r else paced (settle s r.part)
+  | .zoom (.larger p) => match View.stepInZ (c.current s.opts) s.opts.scaling with
+    | some z => setZoom s c (.pct z) p
     | none => .same c
-  | .zoom (.smaller _) => match View.stepOutZ (c.current s.opts) s.opts.scaling with
-    | some p => setZoom s c (.pct p)
+  | .zoom (.smaller p) => match View.stepOutZ (c.current s.opts) s.opts.scaling with
+    | some z => setZoom s c (.pct z) p
     | none => .same c
-  | .zoom (.choose z) => setZoom s c z
-  | .rotate _ => .notBuilt c "turning the pages" "30.11"
-  | .scrollMode _ => .notBuilt c "another scroll mode" "30.11"
-  | .spread _ => .notBuilt c "another arrangement of the pages" "30.11"
-  | .released => .same { c with clicks := c.clicks + 1 }
-  | .resized view => settle s ({ c with view }.relayout s.opts s.pages)
+  | .zoom (.choose z) => setZoom s c z none
+  | .rotate clockwise => rotate s c clockwise
+  | .scrollMode m => setView s c m c.spread
+  | .spread m => setView s c c.mode m
+  | .released => .same { c with clicks := c.clicks + 1, held := none }
+  | .resized view => resize s c view
 
-/-- News: another document starts at its top, the same one after a save stays where it is; voided images
-are asked for again; when answers have come, images far from the view go. -/
+/-- **A document opens**: as its open settings say, else in the view of the options with the automatic
+zoom from the top (`Viewer.resetOpenView`, `Viewer.applyOpenSettings`). -/
+def openView (s : State) : Part :=
+  let c := s.canvas
+  let blank : Part := { view := c.view, mode := s.opts.mode.1, spread := s.opts.mode.2, clicks := c.clicks,
+                        held := c.held, pacing := c.pacing, resting := c.resting }
+  match s.files.doc with
+  | none => blank.arrange s.opts #[] 0
+  | some doc =>
+    let o := doc.facts.openSettings.toSettings doc.pages.size
+    let (mode, spread) := (o.layout.map View.modesOf).getD s.opts.mode
+    let blank := { blank with mode, spread, rtl := o.prefs.direction == Core.Doc.OpenSettings.Direction.r2l }
+    match o.dest, o.dest.bind Links.jumpOf with
+    | some d, some j =>
+      let choice := Toolbar.zoomChoiceOf (Core.Doc.OpenSettings.zoomOf d.fit) blank.choice
+      (({ blank with choice }).arrange s.opts doc.pages j.page).showAt s j.page (·.target doc.pages j)
+    | _, _ => { blank.arrange s.opts doc.pages 0 with own := some (0, 0) }
+
+/-- News: another document starts as it says, the same one after a save stays where it is; void images are
+asked for again; when answers have come, pictures far from the view go. -/
 def notice (n : Notice) (s : State) : Step Part :=
   let c := s.canvas
-  let blank : Part := { view := c.view, choice := c.choice, mode := c.mode, spread := c.spread }
   match n with
   | .opened keepView =>
-    let c := if keepView then { c with zooms := #[] } else blank
-    settle s (c.relayout s.opts s.pages)
-  | .closed => settle s blank
-  | .layers | .preview => settle s { c with images := c.images.map fun _ => none, failed := [], unfinished := [] }
-  | .delivered => settle s c.prune
+    if keepView then settle s (c.stale.arrange s.opts s.pages (min c.page (s.pages.size - 1)))
+    else settle s (openView s)
+  | .closed => settle s (openView s)
+  | .layers | .preview => settle s c.stale
+  | .delivered =>
+    if c.pacing || c.arrived.isEmpty then settle s (c.prune s.pages.size)
+    else paced (settle s (c.absorb.prune s.pages.size))
   | .marks | .escaped => .same c
 
-/-- A page image, if it is still the one that the canvas shows. The renderer's pages are opaque
-(`Core.Raster.Clip`), so their bytes are lean-gtk's premultiplied ones and need no conversion. -/
+/-- The pixels of an answer. The renderer's pages are opaque (`Core.Raster.Clip`), so their bytes are
+lean-gtk's premultiplied ones and need no conversion. The size must be that of the request, if one is
+given. `none`: the request was given up. -/
+def imageOf (a : Answer) (size : Option (Nat × Nat) := none) : Except (Option String) (LeanGtk.Image × Bool) :=
+  match a.get fun | .image w h rgba complete => some (w, h, rgba, complete) | _ => none with
+  | .error why => .error why
+  | .ok (w, h, rgba, complete) =>
+    if ok : rgba.size = 4 * w * h then
+      if size.all (· == (w, h)) then .ok (⟨w, h, rgba, ok⟩, complete)
+      else .error (some "the worker sent an image of a wrong size")
+    else .error (some "the worker sent an image of a wrong size")
+
+/-- Remembers that page `p` is not complete, and says so once. -/
+def noted (c : Part) (p : Nat) (complete : Bool) : Step Part :=
+  if complete || c.unfinished.contains p then .same c
+  else .say { c with unfinished := p :: c.unfinished } s!"page {p + 1} is not complete"
+
+/-- **A page image or a tile, if it is still one that the canvas shows**: the key says for which
+generation, zoom and rotation it was drawn. -/
 def answer (w : Want) (a : Answer) (s : State) : Step Part :=
   let c := s.canvas
   match w with
   | .page k =>
     if k != c.key s.gen k.page then .same c
-    else
-      let failed (why : String) : Step Part := .say { c with failed := k.page :: c.failed } why
-      match a.get fun | .image w h rgba complete => some (w, h, rgba, complete) | _ => none with
-      | .ok (w, h, rgba, complete) =>
-        if size : rgba.size = 4 * w * h then
-          let c := { c with images := c.images.setIfInBounds k.page (some ⟨w, h, rgba, size⟩) }
-          if complete then .same c
-          else .say { c with unfinished := k.page :: c.unfinished } s!"page {k.page + 1} is not complete"
-        else failed "the worker sent an image of a wrong size"
-      | .error (some why) => failed why
+    else match imageOf a with
+      | .ok (image, complete) =>
+        noted { c with images := c.images.setIfInBounds k.page (some ⟨image, k.zoom⟩) } k.page complete
+      | .error (some why) => .say { c with failed := k.page :: c.failed } why
       | .error none => .same c
-  | _ => .notBuilt c "showing a tile" "30.11"
+  | .tile k t =>
+    if k != c.tileKey s.gen k.page || !c.tiled k.page || c.hasTile k.page t || answered c.arrived k.page t then .same c
+    else match imageOf a (some (t.w, t.h)) with
+      | .ok (image, complete) => noted { c with arrived := (k, t, some image) :: c.arrived } k.page complete
+      | .error (some why) => .say { c with arrived := (k, t, none) :: c.arrived } why
+      | .error none => .same c
+  | _ => .same c
 
-/-- The keys that scroll: arrows, Page Up and Down, Space, Home and End, without Control or Alt. -/
+/-- The keys that scroll: arrows, Page Up and Down, Space and Backspace, Home and End, without Control or
+Alt. At the edge of the document or of the page they turn the page, as `::leanpdf::step` in the Tk
+viewer. -/
 def key (k : LeanGtk.KeyEvent) (_ : Option LeanGtk.UserActivation) (s : State) : Option (Step Part) :=
   let c := s.canvas
-  let page : Int := (c.view.2 * 9 / 10 : Nat)
-  if k.modifiers.control || k.modifiers.alt || k.modifiers.meta then none
+  let step (a : Axis) (forward : Bool) (d : Int) : Option (Step Part) :=
+    let (now, last) := match a with
+      | .x => (c.goal.1, c.region.1 - c.port.1)
+      | .y => (c.goal.2, c.region.2 - c.port.2)
+    some <| if forward then (if last ≤ now then go s c .next else scrollAlong s c a d)
+      else if now == 0 then go s c (if a == .y then .prevEnd else .prev)
+      else scrollAlong s c a (-d)
+  if k.modifiers.control || k.modifiers.alt || k.modifiers.meta || s.pages.isEmpty then none
   else match k.logical with
-    | .down => some (scroll s c 0 c.notch)
-    | .up => some (scroll s c 0 (-c.notch))
-    | .right => some (scroll s c c.notch 0)
-    | .left => some (scroll s c (-c.notch) 0)
-    | .pageDown => some (scroll s c 0 page)
-    | .pageUp => some (scroll s c 0 (-page))
-    | .space => some (scroll s c 0 (if k.modifiers.shift then -page else page))
-    | .home => some (scroll s c 0 (-c.top))
-    | .end => some (scroll s c 0 c.region.2)
+    | .down => step .y true (c.notch .y)
+    | .up => step .y false (c.notch .y)
+    | .right => step .x true (c.notch .x)
+    | .left => step .x false (c.notch .x)
+    | .pageDown => step .y true (c.screen .y)
+    | .pageUp | .backspace => step .y false (c.screen .y)
+    | .space => step .y (!k.modifiers.shift) (c.screen .y)
+    | .home => some (go s c .first)
+    | .end => some (go s c .last)
     | _ => none
 
-/-- Nothing yet: the wheel comes through the view. -/
-def subscriptions (_ : State) : List (LeanGtk.Sub Gui.Msg) := []
+/-- What a key event says of the keys that change what the wheel does: Control (on macOS Command) and
+Shift. -/
+def holding (o : Options) (k : LeanGtk.KeyEvent) : Msg :=
+  let zoomKey : LeanGtk.LogicalKey := if o.platform == .aqua then .meta else .control
+  let m := k.modifiers
+  .holding (if k.logical == zoomKey then k.down else if o.platform == .aqua then m.meta else m.control)
+    (if k.logical == .shift then k.down else m.shift)
 
-/-! ### How it looks -/
-
-open LeanGtk
-
-/-- The colour around the pages, as in the Tk viewer's light theme. -/
-def background : Rgba := .ofRgb 0xf0 0xf0 0xf4
-
-/-- The paper of a page that has no image yet. -/
-def sheet : Image := ⟨1, 1, ⟨#[255, 255, 255, 255]⟩, rfl⟩
-
-/-- The display list holds the pages in blocks of this many. -/
-def block : Nat := 32
-
-/-- One page in its frame. -/
-def paper (image : Option Image) (frame : IRect) : DisplayList :=
-  .clip (.rect frame) <| match image with
-    | some i => .transform ⟨1, 0, 0, 1, frame.x0, frame.y0⟩ (.image i .nearest)
-    | none => .transform ⟨frame.x1 - frame.x0, 0, 0, frame.y1 - frame.y0, frame.x0, frame.y0⟩
-        (.image sheet .nearest)
-
-/-- What another area draws over page `p`, whose picture lies in the given frame (`Gui/View.lean`). -/
-abbrev Layer := (p : Nat) → IRect → List DisplayList
-
-/-- The pages of all blocks that reach into the view, each followed by its layers. -/
-def draw (c : Part) (layers : Layer) (frame : IRect) : DisplayList :=
-  let lo := (c.inView.head?.getD 0) / block * block
-  let hi := ((c.inView.getLast?.getD 0) / block + 1) * block
-  .container <| (c.places.extract lo hi).toList.flatMap fun p =>
-    let x := frame.x0 + p.x - c.left
-    let y := frame.y0 + p.y - c.top
-    let at' : IRect := ⟨x, y, x + p.w, y + p.h⟩
-    paper (c.images[p.page]?.join) at' :: layers p.page at'
-
-/-- The canvas. As the only view of the window it fills it; beside other views it must be given its
-size as `minimum`, because a custom view takes no more than that from a stack. -/
-def view (c : Part) (layers : Layer := fun _ _ => []) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩) :
-    LeanGtk.View Gui.Msg :=
-  .emit {
-    kind := .custom "PageCanvas"
-    key := some (LeanGtk.Storable.encode c.clicks)
-    props := {
-      minimum, clipped := true,
-      accessibilityLabel := some "Pages", accessibilityRole := some .image,
-      draw := some fun frame _ _ => draw c layers frame }
-    handlers := { onAdjust := some fun
-      | .wheel d => some (.canvas (.wheel d))
-      | _ => none } }
+/-- The canvas listens to the keys that change what the wheel does, and to the loss of the focus, after
+which nobody reports their release. `.window .mapped` changes nothing. -/
+def subscriptions (s : State) : List (LeanGtk.Sub Gui.Msg) :=
+  [.rawKeys fun k => .canvas (holding s.opts k),
+   .windowEvents fun
+    | .focus false => .canvas .blurred
+    | _ => .window .mapped]
 
 end LeanPdf.Shell.Gui.Canvas
