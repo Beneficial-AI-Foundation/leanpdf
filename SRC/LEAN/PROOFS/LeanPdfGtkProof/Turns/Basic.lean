@@ -106,11 +106,10 @@ theorem okO_map {π ρ : Type} {r : Option (Step π)} {f : Step π → Step ρ} 
   | none => exact okO_none
   | some r => exact okO_some (hf r (h r rfl))
 
-open Lean Meta Elab Tactic in
-/-- For a goal `P (let x := v; b)`: goes on with `P b` for every `x`. If `v` is a step, commands or messages, or a
-function that gives such, its own goal comes first and `P b` may use it. -/
-elab "peel_let" : tactic => withMainContext do
-  let goal ← getMainGoal
+open Lean Meta in
+/-- What `peel_let` does with a goal. All of it is in `MetaM`: a lift from `CoreM` or into `TacticM` brings in types that
+name `EIO`, which the strict modules may not mention. -/
+def peelLet (goal : MVarId) : MetaM (List MVarId) := goal.withContext do
   let target ← instantiateMVars (← goal.getType)
   let .app p (.letE name type value body _) := target | throwError "no let"
   let fact (x : Expr) : MetaM (Option Expr) := forallTelescope type fun args result => do
@@ -129,7 +128,7 @@ elab "peel_let" : tactic => withMainContext do
   let rest ← withLocalDeclD name type fun x => do
     let q := Expr.app p (body.instantiate1 x)
     match ← fact x with
-    | some h => mkForallFVars #[x] (← mkArrow h q)
+    | some h => mkForallFVars #[x] (.forallE `fact h q .default)
     | none => mkForallFVars #[x] q
   let next ← mkFreshExprSyntheticOpaqueMVar rest
   let .mvar nextId := next | throwError "no goal"
@@ -139,11 +138,16 @@ elab "peel_let" : tactic => withMainContext do
     let .mvar ownId := own | throwError "no goal"
     goal.assign (mkAppN next #[value, own])
     let (_, rest) ← nextId.introNP 2
-    replaceMainGoal [ownId, rest]
+    return [ownId, rest]
   | none =>
     goal.assign (mkApp next value)
     let (_, rest) ← nextId.introNP 1
-    replaceMainGoal [rest]
+    return [rest]
+
+open Lean Meta Elab Tactic in
+/-- For a goal `P (let x := v; b)`: goes on with `P b` for every `x`. If `v` is a step, commands or messages, or a
+function that gives such, its own goal comes first and `P b` may use it. -/
+elab "peel_let" : tactic => liftMetaTactic peelLet
 
 /-- A step that needs a value. -/
 theorem okO_bind {π α : Type} {o : Option α} {f : α → Option (Step π)} (h : ∀ a, OkO (f a)) : OkO (o >>= f) := by

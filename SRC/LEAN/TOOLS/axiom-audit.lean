@@ -46,6 +46,8 @@ audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit
   table; "environment theorems" are the distinct theorem names in the modules' own
   declaration lists (`ModuleData.constants`), enumerated independently. They must be equal,
   and every name of the second set must be in the first.
+  A theorem that a project module declares under a name that another module holds in the environment (an equation
+  lemma of a library function, realised twice) is audited as the project module has it, and named (task 30.19).
 * **Declarations.** Every constant whose declaring module (`Environment.getModuleIdxFor?`) is
   one of those modules, of every kind: theorems (`ConstantInfo.thmInfo`), definitions
   (including `Prop`-valued definitions and instances, `decide`/`native_decide` auxiliaries and
@@ -303,6 +305,8 @@ structure Tally where
   /-- `kind: axioms` → count, for `--verbose`. -/
   hist : Std.HashMap String Nat := {}
   violations : Array Violation := #[]
+  /-- Theorems of a project module that another module holds in the environment, and the project module. -/
+  copies : Array (Name × Name) := #[]
 
 /-- Audit one import group: import `mods` into a fresh environment and audit every constant
 declared in a project module not audited by an earlier group. -/
@@ -331,6 +335,20 @@ def auditGroup (prefixes : List String) (mods : Array Name) (t : Tally) : IO Tal
     if axs.any (!allowedAxioms.contains ·) then
       let v : Violation := { const := n, module := m, kind := k, axioms := axs }
       t := { t with violations := t.violations.push v }
+  -- A project module's own copy of a theorem whose name another module holds in this environment: an equation
+  -- lemma of a library function that both have realised (task 30.19). The copy itself is audited.
+  for m in modNames, d in env.header.moduleData do
+    if fresh m then
+      for c in d.constants do
+        if kindOf c == "theorem" && !t.audThms.contains c.name then
+          let value := (c.value? (allowOpaque := true)).getD c.type
+          let own : StateM Cache NameSet := do
+            return insertAll (← axiomsOfExpr env c.type) (← axiomsOfExpr env value).toArray
+          let axs := (own.run' {}).run
+          t := { t with audThms := t.audThms.insert c.name, copies := t.copies.push (c.name, m) }
+          if axs.toArray.any (!allowedAxioms.contains ·) then
+            let v : Violation := { const := c.name, module := m, kind := "theorem", axioms := axs.toArray }
+            t := { t with violations := t.violations.push v }
   -- The comparison count, enumerated independently: each module's own declaration list.
   for m in modNames, d in env.header.moduleData do
     if fresh m then
@@ -403,6 +421,7 @@ def run (args : List String) : IO UInt32 := do
     ({", ".intercalate (byKind.toList.map fun (k, c) => s!"{c} {k}")})"
   if o.verbose then
     for (k, c) in t.hist.toArray.qsort (·.1 < ·.1) do IO.println s!"  {c}\t{k}"
+  for (n, m) in t.copies do IO.println s!"  own copy audited: theorem {n} of {m} (another module holds the name)"
   for n in unaudited do IO.println s!"  NOT AUDITED: theorem {n} (declared by a project module, \
     owned by another)"
   for m in missing do IO.println s!"  NOT AUDITED: source module {m} is not a project module"

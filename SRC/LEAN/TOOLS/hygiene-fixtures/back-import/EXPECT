@@ -1,5 +1,8 @@
 source
-CODE/LeanPdf/Core/Planted.lean:2: forbidden import LeanPdfProof.Spec.Planted (CODE may not import LeanPdfSpec or LeanPdfProof)
-CODE/LeanPdf/Core/Planted.lean:3: forbidden import LeanPdfSpec (CODE may not import LeanPdfSpec or LeanPdfProof)
-SPECS/LeanPdfSpec/Planted.lean:2: forbidden import LeanPdfProof.Spec.Planted (SPECS may not import LeanPdfProof)
-hygiene: 3 violation(s)
+CODE/LeanPdf/Core/Planted.lean:2: forbidden import LeanPdfProof.Spec.Planted (CODE may not import LeanPdfSpec or LeanPdfProof or LeanPdfGtkSpec or GTK_SPECS_FOR_HUMANS or LeanPdfGtkProof)
+CODE/LeanPdf/Core/Planted.lean:3: forbidden import LeanPdfSpec (CODE may not import LeanPdfSpec or LeanPdfProof or LeanPdfGtkSpec or GTK_SPECS_FOR_HUMANS or LeanPdfGtkProof)
+CODE/LeanPdf/Core/Planted.lean:4: forbidden import GTK_SPECS_FOR_HUMANS.«Privacy & Security».Planted (CODE may not import LeanPdfSpec or LeanPdfProof or LeanPdfGtkSpec or GTK_SPECS_FOR_HUMANS or LeanPdfGtkProof)
+SPECS/GTK_SPECS_FOR_HUMANS/Privacy & Security/Planted.lean:2: forbidden import LeanPdfGtkProof.Planted (SPECS may not import LeanPdfProof or LeanPdfGtkProof)
+SPECS/LeanPdfSpec/Planted.lean:2: forbidden import LeanPdfProof.Spec.Planted (SPECS may not import LeanPdfProof or LeanPdfGtkProof)
+PROOFS/LeanPdfProof/NeedsGtk.lean:2: forbidden import GTK_SPECS_FOR_HUMANS.«Privacy & Security».Planted (only the lean-gtk viewer's own specs and proofs may import it)
+hygiene: 6 violation(s)
