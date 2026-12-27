@@ -97,7 +97,10 @@ def Drive.worker (d : Drive) : Test (Run.WorkerProc × Nat) := do
 
 /-- Ends a worker at once, as another program or the system does: `SIGKILL`, or `TerminateProcess`. -/
 def killed (w : Run.WorkerProc) : IO Unit := do
-  if System.Platform.isWindows then w.child.kill
+  if System.Platform.isWindows then
+    w.child.kill
+    -- `TerminateProcess` returns before the process has ended, and until then the viewer may give it a request.
+    discard w.child.wait
   else
     let r ← IO.Process.output { cmd := "/bin/sh", args := #["-c", s!"kill -KILL {w.child.pid}"] }
     unless r.exitCode == 0 do throw (IO.userError s!"kill -KILL {w.child.pid}: {r.stderr}")
@@ -190,9 +193,9 @@ developers. -/
 def linkTo (name target : String) : Test Unit := do
   if System.Platform.isWindows then
     aside name (name ++ ".old")
-    -- PowerShell makes a link only to what is there.
+    -- PowerShell makes a link only to what is there, and only with `-Force` in the place of a dead one of an earlier run.
     puts target ""
-    discard <| powershell s!"New-Item -ItemType SymbolicLink -Path '{name}' -Target '{target}'"
+    discard <| powershell s!"New-Item -Force -ItemType SymbolicLink -Path '{name}' -Target '{target}'"
     aside target (target ++ ".old")
   else discard <| shell s!"ln -sf '{target}' '{name}'"
 
