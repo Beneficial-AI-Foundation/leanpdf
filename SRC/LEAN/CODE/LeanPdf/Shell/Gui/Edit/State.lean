@@ -173,6 +173,9 @@ structure Sheet where
   aside : Option Nat
   /-- The boxes of the icons of its notes. -/
   icons : Thunk Marks.Icons
+  /-- Where a press hits one of its marks, for the shape of the pointer: icons, boxes and the rectangles about
+  text; and whether it is a highlight, which can be hidden. -/
+  solid : Thunk (Array (Overlay.Quad × Raster.Geom.Box × Bool))
   /-- The rectangles of the highlights that are not in the file. -/
   bands : Thunk (Array (Overlay.Quad × Marks.Rgb))
   /-- Everything else that the viewer draws: icons, texts, drawings, dashed lines. -/

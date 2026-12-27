@@ -27,9 +27,9 @@ def Part.quoted (o : Part) : String := s!"\"{String.ofList o.query.toList}\""
 /-- The search is over, with this to say. -/
 def ended (o : Part) (note : String) : Step Part := .say { o with search := none, findNote := note } note
 
-/-- What a search says that has used up its allowance. -/
-def stopped (o : Part) (f : Search) : Step Part :=
-  let read := (f.asked.filter fun p => (o.text p).isSome).length
+/-- What a search says that has used up its allowance. The pages whose text was there already count too. -/
+def stopped (o : Part) : Step Part :=
+  let read := (o.counts.filter (·.isSome)).size
   ended o s!"{o.quoted}: not found in the {read} pages searched so far (this search's work allowance is used \
     up); search again to go on"
 
@@ -71,7 +71,7 @@ def advance (s : State) : Nat → Part → Step Part
           if (t.counts[p]?.join).isSome then advance s turns t else .same { o with search := none }
         else
           let f := f.reach o n p
-          if f.asked.contains p then .same { o with search := some f } else stopped o f
+          if f.asked.contains p then .same { o with search := some f } else stopped o
       | .hit p k c wrapped =>
         let note := Select.hitStatus (String.ofList o.query.toList) (o.numbers n) p k c wrapped
         let r := ended { o with hit := some (p, k), findFrom := if f.typed then o.findFrom else p } note
@@ -124,7 +124,7 @@ def find (s : State) (o : Part) : Find → Step Part
 /-- The time of search `serial` is over. -/
 def overdue (o : Part) (serial : Nat) : Step Part :=
   match o.search with
-  | some f => if f.serial == serial then stopped o f else .same o
+  | some f => if f.serial == serial then stopped o else .same o
   | none => .same o
 
 end LeanPdf.Shell.Gui.Overlay

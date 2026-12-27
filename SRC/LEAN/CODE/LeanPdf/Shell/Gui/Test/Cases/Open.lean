@@ -299,6 +299,8 @@ def asyncCase : Test Unit := do
       | r => plain f [] r
     d.key .end; d.calm
     d.reads "page 40: cannot render: it is broken"
+    -- The texts and links of the pages in view are asked for once.
+    d.elapse 500; d.calm
     let n := (← w.all.get).size
     d.elapse 500
     same "no request is repeated" (← w.all.get).size n

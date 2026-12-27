@@ -57,6 +57,10 @@ inductive Msg where
   | follow
   /-- A timer: the search goes on with the next pages. -/
   | search
+  /-- Pages without their texts or links are in view: a timer waits until they rest there (`Overlay.lacks`). -/
+  | look
+  /-- That timer. -/
+  | rested
   /-- The time of search `serial` is over. -/
   | searchOver (serial : Nat)
 
@@ -146,6 +150,9 @@ structure Search where
 structure Part where
   /-- The text index of every page (`none`: not there), or why there is none. -/
   texts : Array (Option (Except String Select.PageIndex)) := #[]
+  /-- The boxes of the cells in `texts`, for the shape of the pointer, which every frame asks for. Made when it
+  is first over the page. -/
+  glyphs : Array (Thunk (Array (Quad × Raster.Geom.Box))) := #[]
   /-- The links of every page (`none`: not there). -/
   links : Array (Option (Array Links.Link)) := #[]
   /-- The selection. -/
@@ -163,6 +170,11 @@ structure Part where
   moved : Bool := false
   /-- A click in place that waits for the links of its page. -/
   click : Option PagePoint := none
+  /-- A timer runs that will send `Msg.rested`: where the view was when it began. -/
+  looking : Option (Nat × Nat) := none
+  /-- The pages, and their generation, whose texts and links were asked for when they last rested in view. Not
+  again: if there is no answer, there would be none the next time. -/
+  looked : Nat × List Nat := (0, [])
   /-- The find bar is open. -/
   findOpen : Bool := false
   /-- The text in its field. -/

@@ -331,6 +331,10 @@ def sheetOf (s : State) (e : Part) (facts : Marks.MarkFacts) (p : Nat) (marks : 
   let icons : Thunk Marks.Icons := .mk fun _ => store.screenIcons g.box p
   let hasFont := (s.opts.subst.get? .helvetica).isSome
   { page := p, stand := standOf s p, marks, icons, strokes, aside := away
+    solid := .mk fun _ =>
+      let icons := icons.get
+      marks.toArray.flatMap fun m => (((icons.get? m.id).toList ++ m.box.toList ++ m.quads).map fun b =>
+        (quadOf b, b, m.isHighlight)).toArray
     saved := (marks.filter (facts.isSaved ·.id)).map (·.id)
     bands := .mk fun _ => (marks.filter fun m => m.isHighlight && !facts.isSaved m.id).toArray.flatMap fun m =>
       (m.quads.map fun q => (quadOf q, m.color.rgb)).toArray
@@ -391,12 +395,20 @@ def turned (s : State) (e : Part) : Part :=
   if e.sheets.all fun t => t.aside == asideOf e t.marks then e
   else { e with sheets := e.sheets.map fun t =>
     if t.aside == asideOf e t.marks then t
-    else { sheetOf s e e.marks.markFacts t.page t.marks t with icons := t.icons, bands := t.bands, tints := t.tints } }
+    else { sheetOf s e e.marks.markFacts t.page t.marks t with icons := t.icons, solid := t.solid, bands := t.bands, tints := t.tints } }
 
 /-- The boxes of the icons on page `p`. -/
 def iconsOn (s : State) (e : Part) (p : Nat) : Marks.Icons :=
   match e.sheets.find? (·.page == p) with
   | some t => t.icons.get
   | none => e.marks.screenIcons (pageBox s p) p
+
+/-- **There is a mark at a point**: what `markAt` finds, from what is kept of the page, because every frame
+asks. Hidden highlights do not count. -/
+def marked (e : Part) (at' : PagePoint) : Bool :=
+  let p := at'.pt
+  let (x, x', y, y') := ((p.x * 1024).floor, (p.x * 1024).ceil, (p.y * 1024).floor, (p.y * 1024).ceil)
+  (e.sheets.find? (·.page == at'.page)).any fun t => t.solid.get.any fun (q, b, highlight) =>
+    (e.ui.showAll || !highlight) && q.may x x' y y' && Marks.Box.contains b p
 
 end LeanPdf.Shell.Gui.Edit

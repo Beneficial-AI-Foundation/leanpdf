@@ -171,6 +171,7 @@ def sideView (s : State) : LeanGtk.View Gui.Msg :=
       kind := .custom "Divider"
       props := {
         minimum := ⟨len sash.w, len sash.h⟩, accessibilityLabel := some "Width of the side bar"
+        pointer := some fun _ => some .horizontal
         -- Without a function to draw, a custom node has no size and is never hit.
         draw := some fun _ _ _ => .container [] }
       handlers := { drag := some {

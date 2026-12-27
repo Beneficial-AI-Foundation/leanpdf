@@ -210,6 +210,7 @@ def update (m : Msg) (s : State) : State × List Cmd :=
   let (t, cmds) :=
     if !t.opts.bars || t.gen == s.gen && t.canvas.page == s.canvas.page then (t, cmds)
     else run mostSteps [.chrome .turned, .side .turned] t cmds
+  let (t, cmds) := if Overlay.lacks t then run mostSteps [.overlay .look] t cmds else (t, cmds)
   ({ t with chrome := Chrome.forget t }.drawStills, cmds.reverse)
 
 /-! ### What the types promise
