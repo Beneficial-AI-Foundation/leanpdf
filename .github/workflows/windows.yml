@@ -498,6 +498,15 @@ jobs:
             echo "== $f"; "$od" -p "$f" | grep -i 'DLL Name' | sort -u
           done
 
+      # Task 30.24: what our code in the Tk viewer and its worker refers to and calls, their import tables, and those of
+      # the Tcl/Tk DLLs that were staged. `--table` prints all of it.
+      - name: Capability scan of the viewer, the worker and the Tcl/Tk DLLs
+        if: ${{ !cancelled() && env.STAGE != '' }}
+        timeout-minutes: 15
+        run: |
+          python -I SRC/TOOLS/capability-scan.py --table --require viewer --require worker \
+            --dll-dir "$(cygpath -m "$STAGE")/bin"
+
       # The smoke on the runner's interactive desktop (no Xvfb on Windows). No TCL_LIBRARY or
       # TK_LIBRARY: the staged layout must be enough.
       - name: Viewer smoke on the runner's desktop (cases 1, 1a, dropped files)
@@ -653,7 +662,13 @@ jobs:
       - name: Capability scan of the binaries
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         timeout-minutes: 15
-        run: python -I SRC/TOOLS/capability-scan.py --require viewer-gtk-win --require worker
+        run: python -I SRC/TOOLS/capability-scan.py --table --require viewer-gtk-win --require worker
+
+      # Small programs with one fault each, compiled here (task 30.24).
+      - name: Planted faults for the capability scan
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: python -I SRC/TOOLS/capability-scan.py --self-test --need pe
 
       # The scan of the Lean code, and the types of our window calls against lean-gtk's. Called directly:
       # check-hygiene.sh and its fixtures join paths with `:`; they run in ci.yml's `viewer-gtk`.
