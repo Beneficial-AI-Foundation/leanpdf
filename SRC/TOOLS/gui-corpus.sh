@@ -49,7 +49,7 @@ if [ "$pass" = 1 ] && [ ${#files[@]} -eq 0 ]; then
   echo "gui-corpus: no PDF in $corpus (SRC/DOC/corpus.md says how to fetch them)" >&2; exit 2
 fi
 mkdir -p "$out"
-export LEANPDF_VIEWER_GEOMETRY=1600x1000 LEANPDF_VIEWER_VIEW=vertical
+export LEANPDF_VIEWER_GEOMETRY=1600x1000 LEANPDF_VIEWER_VIEW=continuous
 
 # one DISPLAY LOG FILE [ARG...]: one run with an X server of its own. LOG.code gets the exit code
 # (124: the time was over), LOG.err what was printed.
