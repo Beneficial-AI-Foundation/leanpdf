@@ -62,7 +62,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Fit width, `Cmd.fitWidth` | `w` | `w` | planned | 30.11 | `gui.view.zoom-rotate` |
 | Automatic Zoom and the preset list (50–400 %) | yes | yes | planned | 30.11, 30.13 | `gui.toolbar.fields` |
 | Zoom keeps the point in the window's centre | yes | yes | planned | 30.11 | `gui.view.anchor` |
-| Zoom about the pointer with the wheel | Ctrl+wheel | ⌘+wheel | planned, differently: about the window's centre; the pointer route exists for macOS and Windows only and is not tried | 30.11, N1 | `gui.view.wheel` |
+| Zoom about the pointer with the wheel | Ctrl+wheel | ⌘+wheel | built, differently: about the middle of the cell of 32 points under the pointer, at most 16 points away from it in each direction | 30.11, N1 | `gui.view.wheel` |
 | Pinch zoom, live | no | yes | will lack until G5a | 30.33, G5a | `gui.zoom.pinch` |
 | Rotate right, `Cmd.rotateCw` | `r` | ⌘R | planned | 30.11 | `gui.view.zoom-rotate` |
 | Rotate left, `Cmd.rotateCcw` | `R` | ⌘L | planned | 30.11 | `gui.view.zoom-rotate` |
@@ -74,7 +74,7 @@ document true before it ships. 30.16, 30.17 and 30.30–30.37 update the rows th
 | Wheel turns the page after a push past the edge and flows on | yes | yes | planned | 30.11 | `gui.view.wheel` |
 | Trackpad scrolls by fine distances | yes | yes | macOS and Windows planned; Linux differently: steps of 48 units, animated | 30.11, G5b | `gui.view.wheel` |
 | Diagonal scrolling | yes | yes | macOS and Windows planned; Linux differently: alternating steps | 30.11, G5b | `gui.view.wheel` |
-| Shift+wheel scrolls sideways | yes | yes (system) | planned; the wheel reaches a view without its modifiers, so Shift needs the same route as N1 | 30.11, N1 | `gui.view.wheel` |
+| Shift+wheel scrolls sideways | yes | yes (system) | built; the wheel reaches a view without its modifiers, so the canvas follows Shift by its key events | 30.11, N1 | `gui.view.wheel` |
 | Momentum, rubber band, overlay scroll bars | no | yes | will lack rubber band and overlay bars; momentum not checked | P0 (d) | — |
 | Scroll bars on both axes | yes | yes | planned, composed here | 30.11, G6c | `gui.view.anchor` |
 | Deep zoom to 800 % in sharp tiles | yes | yes | planned | 30.11 | `gui.view.deep` |

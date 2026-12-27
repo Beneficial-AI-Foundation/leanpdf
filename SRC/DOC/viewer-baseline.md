@@ -201,6 +201,42 @@ view to be the only content of the window**, and lists that differ only by a ver
 lose it (`incrementalPresent`, the whole view is painted again): the median goes from 6 to 14 ms at scale 2, and from 2 to 5 ms at
 scale 1. That is still under the gate, but 30.11 and 30.13, which add bars, start from there.
 
+## The page canvas with scrollbars and tiles (30.11)
+
+Measured 2026-12-27 as in "How" above: `viewer-gtk-times`, window of 1920 × 1080 points, one click on the page first, notches
+17 ms apart, nothing else running, `arxiv-1706.03762` ("asked": `arxiv-2303.08774`). Times in ms, a / b / c are separate runs.
+
+| Run | Frame time, pages there: median | p95 | Input to frame: p95 | Peak memory, viewer; worker (MiB) |
+|---|---|---|---|---|
+| Scale 1 | 5.5 / 5.4 / 4.4 | 5.9 / 6.0 / 5.7 | 5.8 / 5.9 / 5.6 | 99; 60 |
+| Scale 2 | 12.9 / 13.2 / 13.1 | 13.8 / 13.7 / 13.6 | 14.0 / 13.9 / 13.9 | 301; 92 |
+| Scale 1, pages asked, one run | 3.8 | 4.9 | 4.9 | 111; 73 |
+| Scale 2, pages asked, one run | 12.9 | 13.3 | 17.0 | 296; 111 |
+| Scale 1, 800 %, tiles | 7.1 / 7.1 / 7.1 | 8.1 / 7.9 / 8.0 | 11.1 / 11.0 / 10.7 | 221; 129 |
+| Scale 2, 800 %, tiles | 24.7 / 24.8 / 24.8 | 26.1 / 26.1 / 26.6 | 31.3 / 31.4 / 31.0 | 423; 163 |
+
+The gates hold (16.7, 33, 1 GiB), no monitor refusals. At 800 % and scale 2 there are about 30 frames a second, and the frames
+that show new tiles take up to 48 (p95 of the frames without input).
+
+**The scrollbars are always drawn, and every frame is painted whole.** The candidates:
+
+| | Scale 1, p95 | Scale 2, p95 |
+|---|---|---|
+| Bars always there (chosen) | 5.7 to 6.0 | 13.6 to 13.8 |
+| Bars only while scrolling pauses: a scroll is then the one without bars ("Frames while scrolling") | 2.8 to 4.2 | 6.8 to 6.9 |
+
+The second candidate was not built: its figures are those of the canvas without bars, and leave out the whole frame at each end of a
+scroll. It would lose its advantage as soon as the tool bar and the side bar (30.13) are in the window, because
+`PageShift` needs the pages to be the only content, and a bar that vanishes cannot be taken hold of while the pages move.
+
+Two things made the difference at 800 %. The pause of a scroll (`Gui.stepNs`, now 4 ms) begins when the frame has been
+painted, not when it is begun: before, input to frame had a p95 of 101 and 4.5 GB went through the socket. And
+tiles that arrive during a scroll wait for its next step, and nothing is painted under a tile: before, 43.
+
+Where the time goes at scale 2 and 800 % (`perf`): 47 % `LeanGtk.Surface.clampTo`, 20 % `LeanGtk.SolidRow.loop`, 12 %
+`PixelFormat.Fast.loop`, 11 % `memcpy`. `clampTo` is a call for each colour of each pixel, also of opaque ones
+(`Graphics/Fast/SolidRow.lean:78`, `Graphics/Surface.lean:355`, without `@[inline]`).
+
 ## macOS and Windows: how they are measured
 
 The workflow [viewer-timing.yml](../../.github/workflows/viewer-timing.yml) (row 30.5a) builds and measures both on hosted
