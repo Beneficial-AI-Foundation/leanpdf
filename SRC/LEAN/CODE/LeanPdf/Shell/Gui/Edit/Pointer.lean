@@ -29,9 +29,10 @@ def lookOf (s : State) (e : Part) (m : Marks.Mark) : Thunk (List Sprite) :=
     else bodyOf g fonts k [] m
 
 /-- The mark at a point: an icon, text or drawing before a highlight, the last one made first. Hidden highlights
-are not hit. -/
+are not hit, and cover nothing. -/
 def markAt (s : State) (e : Part) (at' : PagePoint) : Option Marks.Mark :=
-  ((e.marks.hitAt (pageBox s at'.page) at'.page at'.pt).bind e.marks.find?).filter fun m => e.ui.showAll || !m.isHighlight
+  let seen := if e.ui.showAll then e.marks else { e.marks with marks := e.marks.marks.filter (!·.isHighlight) }
+  (seen.hitAt (pageBox s at'.page) at'.page at'.pt).bind e.marks.find?
 
 /-- The point is on the icon of note `m`, not on the text that it is about. -/
 def onIcon (s : State) (e : Part) (m : Marks.Mark) (p : Pt) : Bool :=
