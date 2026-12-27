@@ -442,6 +442,7 @@ def realDateCase : Test Unit := do
     saveAs; d.nameFile "copy"; d.calm
     asked 5 "Save As"
     same "the copy: no mark is changed" (← dates "copy.pdf") (← dates "a.pdf")
+  now.set 1798782254
   -- An encrypted file. The dates in it are read through its key.
   IO.FS.writeBinFile ((← read).dir / "secret.pdf") (← IO.FS.readBinFile "SRC/TEST/fixtures-write/encrypted/aes-256.pdf")
   onFile ((← IO.FS.realPath (← read).dir) / "secret.pdf") (backend := backend) (record := true) fun d => do
