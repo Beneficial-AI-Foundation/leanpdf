@@ -78,8 +78,8 @@ unchanged, but wraps the display functions below the effect layer and notes when
 * **Input to frame**: from the read of the first notch the frame shows until the same end. The viewer draws a scroll at
   most every 8 ms (`Gui.stepNs`) and adds up the notches between. That wait is **inside** this figure.
 * **Pages there** / **pages asked**: frames with every wanted page rendered / frames during which a render was open.
-* **Scale 2** is a window of 1920 × 1080 points at scale 2, so 3840 × 2160 pixels. The scale is fixed in the host's
-  configuration (G6a); `viewer-gtk` itself runs at scale 1.
+* **Scale 2** is a window of 1920 × 1080 points at scale 2, so 3840 × 2160 pixels. `viewer-gtk-times`
+  sets it (`--scale=2`); `viewer-gtk` itself follows the screen since 30.29.
 
 In the tables a / b / c are separate runs. Times are in ms.
 

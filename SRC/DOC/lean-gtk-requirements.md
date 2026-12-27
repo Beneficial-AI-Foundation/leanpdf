@@ -45,8 +45,8 @@ LeanPDF; an unmet requirement is lean-gtk's work or a listed difference.
 | G4i | System file dialogs from a menu choice, with a filter; on Linux too | partly | [#26](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/26) | key or button; in-window chooser | 30.37 |
 | G5a | Pinch gesture | not met | [#45](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/45) | zoom keys and buttons | 30.33 |
 | G5b | Fine scrolling on two axes | met on macOS and Windows, not on X11 | none | 48-unit steps, animated | 30.11 |
-| G6a | The scale of the window | not met | [#44](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/44) | X11: fixed scale; macOS and Windows: host route | 30.9, 30.11, then 30.29 |
-| G6b | Pointer shapes | not met | [#31](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/31) | none | 30.36 |
+| G6a | The scale of the window | met since the pin `9ee19493` (lean-gtk PR #46) | [#44](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/44) | not needed any more | 30.29, done on Linux |
+| G6b | Pointer shapes | met since the pin `9ee19493` (lean-gtk PR #46) | [#31](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/31) | none | 30.36, done on Linux |
 | G6c | Page canvas, scrollbars, divider | partly | none | full: composed here | 30.11, 30.13 |
 | G6d | Check marks, radio groups and submenus in menus | not met | none | the mark as text in the title, flat menus | 30.13 |
 | G7a | Fonts for other scripts | partly | none | our own font bytes, `.ttf` only | 30.18 |
@@ -364,8 +364,9 @@ our side without a shim of our own, which D30 (2) does not plan.
 
 ### G6a The scale of the window
 
-* **State:** not met.
-* **Evidence:** `TiledCanvas.Layout.scale` must be the window's scale and is 1 by default
+* **State:** met by `Sub.scale` since the pin `9ee19493` (30.29). Acceptance test (1) passes, and a change of the scale
+  in a real X11 window too; (2), by hand on macOS and Windows, is open.
+* **Evidence (at the older pin `55d37cb`):** `TiledCanvas.Layout.scale` must be the window's scale and is 1 by default
   (`LeanGtk/Widgets/TiledCanvas.lean:33–34`). `WindowEvent.resized` has a logical size
   (`LeanGtk/Event/Input.lean:80–81`), and `Sub` has no case for a scale (`LeanGtk/App/Sub.lean:30–47`). lean-gtk
   measured the result at scale 2: the page covers 195×244 device pixels instead of 390×488
@@ -389,8 +390,9 @@ our side without a shim of our own, which D30 (2) does not plan.
 
 ### G6b Pointer shapes
 
-* **State:** not met on any system.
-* **Evidence:** `LeanGtk/Backend/X11/Cursor.lean` has shapes and requests, but no backend or driver uses it, only a test. The Win32
+* **State:** met since the pin `9ee19493` (30.36). Acceptance tests (1) and (2) pass; (3), by hand on macOS and Windows, is
+  open. The target of a link in the status line still needs N2.
+* **Evidence (at the older pin `55d37cb`):** `LeanGtk/Backend/X11/Cursor.lean` has shapes and requests, but no backend or driver uses it, only a test. The Win32
   shim sets the arrow for its window class (`c/win/lgtk_win.c:780`); the AppKit shim sets nothing.
   `docs/safety.md:116`.
 * **Need:** I-beam over text, hand over links and marks, crosshair for drawing (`Toolbar.cursorFor`; table in
