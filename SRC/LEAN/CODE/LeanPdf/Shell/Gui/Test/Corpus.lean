@@ -6,7 +6,7 @@ import LeanPdf.Shell.Run.Display
 
 Phase 30, Decision D30. **Test-only, never shipped.** `SRC/TOOLS/gui-corpus.sh` calls it for every file:
 
-    viewer-gtk-test --drive=LOG [--session=TITLE] FILE.pdf
+    viewer-gtk-test --drive=LOG [--session=TITLE|WORD] FILE.pdf
 
 This is the viewer with its real host, interpreter, monitor and worker (`Ready.show`). Two things are
 added around it, and the program between them is unchanged:
@@ -15,6 +15,11 @@ added around it, and the program between them is unchanged:
   what is shown; the answer to it is the next step, e.g. the command `Go > Next page`;
 * the interpreter's wait for the display is wrapped (`watch`). It notes the longest time between two waits,
   in which the window stands still, and reads the memory of the worker.
+
+A session (`session`) also searches for `WORD`, selects the hit with a double click, copies it, highlights it, writes
+a note about it and undoes both. **The step `copy` waits for the script**: only a real key gives the program the
+right to write the clipboard, so the script presses Ctrl+C, reads the clipboard in another program, and presses
+Escape. The step is over when nothing is selected any more.
 
 The effect that carries the words between the two is `Fx.link`, which no document can cause here: the
 handler never opens an address (`answered`).
@@ -42,37 +47,73 @@ def unmarked (text : String) : Option String :=
   if text.startsWith mark then some (text.drop mark.length).toString else none
 
 /-- Whether the view is complete: the outline is there, the pages in view are drawn, and those beside them
-too, as the driver of the Tk viewer waits. -/
+too, as the driver of the Tk viewer waits; no search runs, and no press waits for the text of a page. -/
 def complete (s : State) : Bool :=
   s.files.opening.isNone && s.side.outline.isSome && !s.pages.isEmpty && s.canvas.sharp && !s.canvas.pacing &&
-    s.canvas.arrived.isEmpty && !s.work.pending.any fun p => match p.want with
+    s.canvas.arrived.isEmpty && s.overlay.search.isNone && s.overlay.press.isNone && !s.work.pending.any fun p => match p.want with
       | .page _ | .tile .. => true
       | _ => false
+
+/-- What a step of a session is judged by: the text of the find bar about the hit, the selected text, how many
+highlights there are, the text of the last note, whether the note editor is closed, whether anything is unsaved. -/
+def facts (s : State) : List String :=
+  let marks := s.edit.marks.marks.toList
+  let one (t : String) : String := t.map fun c => if c.isWhitespace then ' ' else c
+  [if s.overlay.hit.isSome then one s.overlay.findNote else "", one s.overlay.selected,
+   toString (marks.filter (·.isHighlight)).length, one ((marks.filter (·.isNote)).getLast?.map (·.text) |>.getD ""),
+   toString !s.edit.note.isOpen, toString s.edit.marks.dirty]
 
 /-- What the program tells the handler. `none`: nothing yet. -/
 def news (s : State) : Option String :=
   let c := s.canvas
   if complete s then
     let state := if c.failed.contains c.page then "error" else if c.unfinished.contains c.page then "partly" else "ok"
-    some s!"view\t{c.page}\t{state}\t{s.pages.size}"
+    some ("\t".intercalate (["view", toString c.page, state, toString s.pages.size] ++ facts s))
   else if s.files.failed then some s!"failed\t{Chrome.statusText s}"
   else if s.files.opening.isNone && s.files.doc.isSome && s.pages.isEmpty then some "failed\tno pages"
   else if s.files.opening.isNone && s.files.doc.isNone then some "closed"
   else none
 
-/-- The message for a step: what the menu or a click on the outline sends. -/
-def message (s : State) (step : String) : Msg :=
+/-- A double click near the left edge of a box of page `p`: what the canvas and the dispatcher send for it
+(`Update.handle`). -/
+def doubleClick (p : Nat) (b : LeanPdf.Core.Raster.Geom.Box) (s : State) : List Msg :=
+  let place : Option LeanGtk.Point := do
+    let at' ← View.placeOf s.canvas.places p
+    let (x0, y0, x1, y1) ← s.canvas.boxOn s.pages p ⟨b.llx, b.lly, b.urx, b.ury⟩
+    let px (v : Rat) : LeanGtk.Len := .ofRat (v / s.opts.scale.factor)
+    return ⟨px (at'.x - s.canvas.left + min x0 x1 + 6), px (at'.y - s.canvas.top + (y0 + y1) / 2)⟩
+  match place with
+  | none => []
+  | some c =>
+    let p (a : LeanGtk.PointerAction) : Pointer := { action := a, position := s.onWindow c, onCanvas := c, clicks := 2 }
+    [.canvas (.point c), .chrome (.press (p (.down 1)) none), .chrome (.press (p (.up 1)) none), .canvas .released]
+
+/-- Closes the find bar, as the driver of the Tk viewer: a press would do it and move the pages. Then a double click
+on what was the hit. -/
+def selectHit (s : State) : List (State → List Msg) :=
+  let o := s.overlay
+  match o.hit.bind fun (p, k) => (o.hitBox p k).map (p, ·) with
+  | some (p, b) => [fun _ => [.overlay (.dismiss .find)], doubleClick p b]
+  | none => []
+
+/-- The messages for a step, except `select`: what the menu, a key or a click sends. -/
+def messages (s : State) (step : String) : List Msg :=
   match step.splitOn "\t" with
-  | ["next"] => .command .nextPage
-  | ["back"] => .command .back
-  | ["last"] => .command .lastPage
-  | ["zoom"] => .command .zoomIn
-  | ["close"] => .command .close
+  | ["next"] => [.command .nextPage]
+  | ["back"] => [.command .back]
+  | ["last"] => [.command .lastPage]
+  | ["zoom"] => [.command .zoomIn]
+  | ["close"] => [.command .close]
   | ["outline", title] =>
     match (s.side.outline.getD #[]).findIdx? fun e => (e.title.splitOn title).length > 1 with
-    | some row => .side (.outline row)
-    | none => .chrome (.status s!"no entry {title}")
-  | _ => .command .quit
+    | some row => [.side (.outline row)]
+    | none => [.chrome (.status s!"no entry {title}")]
+  | ["search", word] => [.command .find, .overlay (.find (.edit word))]
+  | ["copy"] => []
+  | ["highlight"] => [.command .highlight]
+  | ["note", text] => [.command .addNote, .edit (.noteText text), .edit (.noteEvent (.enter text)), .edit (.noteEvent (.escape text))]
+  | ["undo"] => List.replicate 5 (.command .undo)
+  | _ => [.command .quit]
 
 /-- **The program, driven**: an answer of the handler is the next step, and a view that has become complete is
 reported. -/
@@ -82,8 +123,15 @@ def driven (p : LeanGtk.Program State Msg Fx Reply) : LeanGtk.Program State Msg 
       let step := match m with
         | .reply (.link text _) => unmarked text
         | _ => none
-      let (t, cmds) := p.update ((step.map (message s)).getD m) s
-      (t, cmds ++ if step.isSome || (news s).isNone then report t else []) }
+      let (t, cmds) := match step with
+        | none => p.update m s
+        | some step =>
+          let acts : List (State → List Msg) := if step == "select" then selectHit s else [(messages · step)]
+          acts.foldl (init := (s, [])) fun (r : State × List Cmd) (act : State → List Msg) =>
+            (act r.1).foldl (init := r) fun (t, cmds) m => let (u, more) := p.update m t; (u, cmds ++ more)
+      -- The end of the step `copy`.
+      let released := s.overlay.sel.isSome && t.overlay.sel.isNone
+      (t, cmds ++ if step.isSome || released || (news s).isNone then report t else []) }
 
 /-- What the handler remembers. -/
 structure Trace where
@@ -107,9 +155,35 @@ structure Trace where
 /-- Milliseconds with one digit. -/
 def ms (ns : Nat) : String := s!"{ns / 1000000}.{ns / 100000 % 10}"
 
-/-- The steps of a session. What is not built yet is named by the script. -/
-def session (title : String) : List (String × String) :=
-  [("outline", s!"outline\t{title}"), ("back", "back"), ("last", "last"), ("zoom", "zoom"), ("close", "close")]
+/-- The text of the note of a session. -/
+def noteText (word : String) : String := s!"Note on {word}"
+
+/-- The steps of a session on `TITLE|WORD`. Save and open again (row 30.14) is not built yet; so the marks are undone, and
+the document can be closed. -/
+def session (about : String) : List (String × String) :=
+  let (title, word) := match about.splitOn "|" with
+    | [title, word] => (title, word)
+    | _ => (about, "the")
+  [("outline", s!"outline\t{title}"), ("back", "back"), ("search", s!"search\t{word}"), ("select", "select"), ("copy", "copy"),
+   ("search-again", s!"search\t{word}"), ("select-again", "select"), ("highlight", "highlight"),
+   ("note", s!"note\t{noteText word}"), ("undo", "undo"), ("last", "last"), ("zoom", "zoom"), ("close", "close")]
+
+/-- Whether a step has done what it should, by the facts after it. -/
+def judged (name : String) (fromPage page pages : Nat) : List String → Bool
+  | [hit, selected, highlights, note, closed, unsaved] =>
+    match name with
+    | "outline" => page != fromPage
+    | "back" => page == 0
+    | "last" => page + 1 == pages
+    | "search" | "search-again" => !hit.isEmpty
+    | "select" | "select-again" => !selected.isEmpty
+    | "copy" => selected.isEmpty
+    | "highlight" => highlights == "1" && selected.isEmpty && unsaved == "true"
+    | "note" => note.startsWith (noteText "") && closed == "true"
+    | "undo" => highlights == "0" && note.isEmpty && unsaved == "false"
+    | "zoom" => true
+    | _ => false
+  | _ => false
 
 /-- What follows from a report: the new trace, and the next step. -/
 def next (t : Trace) (isSession : Bool) (now : Nat) (text : String) : Trace × Option String :=
@@ -117,18 +191,21 @@ def next (t : Trace) (isSession : Bool) (now : Nat) (text : String) : Trace × O
   let time := ms (now - t.since)
   if t.over then (t, none)
   else match text.splitOn "\t" with
-  | ["view", page, state, pages] =>
+  | "view" :: page :: state :: pages :: facts =>
     let (p, n) := (page.toNat?.getD 0, pages.toNat?.getD 0)
     if isSession then
+      -- The script has not copied yet.
+      if t.doing == some "copy" && !(facts.getD 1 "").isEmpty then (t, none) else
       let t := match t.doing with
         | none => { t with lines := s!"opened\t{n}\t{time}" :: t.lines }
         | some name =>
-          let good := state == "ok" && match name with
-            | "outline" => p != t.page
-            | "back" => p == 0
-            | "last" => p + 1 == n
-            | _ => true
-          { t with lines := s!"step\t{name}\t{if good then "ok" else "FAIL"}\tpage {t.page + 1} to {p + 1}, {state}, {time} ms" :: t.lines }
+          let good := state == "ok" && judged name t.page p n facts
+          let detail := match name with
+            | "search" | "search-again" => s!", {facts.getD 0 ""}"
+            | "select" | "select-again" => s!", \"{facts.getD 1 ""}\""
+            | "note" => s!", \"{facts.getD 3 ""}\""
+            | _ => ""
+          { t with lines := s!"step\t{name}\t{if good then "ok" else "FAIL"}\tpage {t.page + 1} to {p + 1}, {state}, {time} ms{detail}" :: t.lines }
       match t.steps with
       | (name, step) :: steps => give { t with steps, doing := some name, page := p } step
       | [] => give t "quit"

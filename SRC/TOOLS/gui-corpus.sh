@@ -12,7 +12,9 @@
 #    (SRC/LEAN/CODE/LeanPdf/Shell/Gui/Test/Corpus.lean says what it records). N files at a time (default 3).
 # 2. What was slow is measured again, one file at a time, and these numbers count: every file with a page
 #    over 300 ms (--no-again leaves this out).
-# 3. Sessions on three papers: open, an entry of the outline, Back, the last page, zoom in, close, quit.
+# 3. Sessions on three papers: open, an entry of the outline, Back, search a word, select the hit with a double
+#    click, copy it (Ctrl+C from xdotool; another program reads the clipboard), highlight it, a note about it,
+#    undo both, the last page, zoom in, close, quit. Needs xdotool and wish.
 #    What the Tk session does and this viewer has not built yet is listed as "not built", never as passed.
 # The thresholds are those of SRC/DOC/viewer-corpus.md. The exit status is 0 if they hold.
 # The logs stay in --out (default .lake/build/gui-corpus). GUI_DISPLAY is the first display number (140).
@@ -32,7 +34,7 @@ while [ $# -gt 0 ]; do
     --no-session) session=0 ;;
     --no-corpus) pass=0 ;;
     --no-again) again=0 ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     -*) echo "gui-corpus: unknown option $1" >&2; exit 2 ;;
     *) files+=("$1") ;;
   esac
@@ -41,7 +43,9 @@ done
 exe=.lake/build/bin/viewer-gtk-test
 [ -x "$exe" ] && [ -x .lake/build/bin/worker ] \
   || { echo "gui-corpus: $exe or worker is not built (lake -R -Kgtk=true build; lake build viewer-gtk-test worker)" >&2; exit 2; }
-command -v Xvfb >/dev/null || { echo "gui-corpus: Xvfb is missing" >&2; exit 2; }
+for p in Xvfb $([ "$session" = 0 ] || echo xdotool wish); do
+  command -v "$p" >/dev/null || { echo "gui-corpus: $p is missing" >&2; exit 2; }
+done
 if [ ${#files[@]} -eq 0 ]; then
   for f in "$corpus"/*.pdf; do if [ -f "$f" ]; then files+=("$f"); fi; done
 fi
@@ -51,16 +55,38 @@ fi
 mkdir -p "$out"
 export LEANPDF_VIEWER_GEOMETRY=1600x1000 LEANPDF_VIEWER_VIEW=continuous
 
+# copying DISPLAY OUT PID: the part of the step "copy" that needs the user. Presses Ctrl+C until something is
+# on the clipboard (without a selection the viewer does nothing), writes what another program reads there into
+# OUT, and presses Escape: then nothing is selected any more and the session goes on.
+copying() {
+  local clip=""
+  : > "$2"
+  printf '%s\n' 'wm withdraw .' 'if {[catch {clipboard get -type UTF8_STRING} t]} {exit 1}' \
+    'puts -nonewline $t' 'exit' > "$2.tcl"
+  while kill -0 "$3" 2> /dev/null; do
+    DISPLAY=":$1" xdotool key ctrl+c 2> /dev/null || true
+    # lean-gtk does not answer a request that comes while the clipboard is being claimed again.
+    sleep 0.3
+    if clip="$(DISPLAY=":$1" timeout 5 wish "$2.tcl" 2> /dev/null)"; then
+      printf '%s' "$clip" > "$2"
+      DISPLAY=":$1" xdotool key Escape
+      return 0
+    fi
+  done
+}
+
 # one DISPLAY LOG FILE [ARG...]: one run with an X server of its own. LOG.code gets the exit code
 # (124: the time was over), LOG.err what was printed.
 one() {
-  local display="$1" log="$2" file="$3" xvfb code=0; shift 3
+  local display="$1" log="$2" file="$3" xvfb viewer code=0; shift 3
   : > "$log"
   Xvfb ":$display" -screen 0 1600x1000x24 -nolisten tcp > /dev/null 2>&1 &
   xvfb=$!
   for _ in $(seq 100); do [ -S "/tmp/.X11-unix/X$display" ] && break; sleep 0.05; done
   DISPLAY=":$display" timeout --kill-after=5 "$limit" "$exe" "--drive=$log" "$@" "$file" \
-    > "$log.err" 2>&1 < /dev/null || code=$?
+    > "$log.err" 2>&1 < /dev/null & viewer=$!
+  if [ $# -gt 0 ]; then copying "$display" "$log.clip" "$viewer"; fi
+  wait "$viewer" || code=$?
   echo "$code" > "$log.code"
   kill "$xvfb" 2> /dev/null || true
   wait "$xvfb" 2> /dev/null || true
@@ -95,7 +121,8 @@ if [ "$pass" = 1 ]; then
 fi
 sessions=()
 if [ "$session" = 1 ]; then
-  for s in "arxiv-2201.11903|8 Conclusions" "www.ntsb.gov-AIR2201|Conclusion" "arxiv-2303.08774|Risks & mitigations"; do
+  for s in "arxiv-2201.11903|8 Conclusions|arithmetic" "www.ntsb.gov-AIR2201|Conclusion|airplane" \
+      "arxiv-2303.08774|Risks & mitigations|benchmark"; do
     n="${s%%|*}"; sessions+=("$n")
     if [ -f "$corpus/$n.pdf" ]; then one "$base" "$out/$n.session" "$corpus/$n.pdf" "--session=${s#*|}"
     else : > "$out/$n.session"; echo missing > "$out/$n.session.code"; fi
@@ -106,6 +133,8 @@ python3 -I - "$out" "$json" "${#sessions[@]}" ${sessions[@]+"${sessions[@]}"} ${
 import json, os, statistics, sys
 out, dest, k = sys.argv[1], sys.argv[2], int(sys.argv[3])
 sessions, names = sys.argv[4:4 + k], sys.argv[4 + k:]
+
+STEPS = ("outline back search select copy search-again select-again highlight note undo last zoom close").split()
 
 def records(path):
     with open(path, encoding="utf-8", errors="replace") as f:
@@ -170,12 +199,20 @@ for n in sessions:
     if code == "missing":
         print(f"session {n}: the file is missing"); continue
     r = held[n] = read(os.path.join(out, n + ".session")); runs.append(r)
-    good = len(r["steps"]) == 5 and all(s[1] == "ok" for s in r["steps"]) and r["code"] == "0"
+    with open(os.path.join(out, n + ".session.clip"), encoding="utf-8") as f: r["copied"] = f.read()
+    # What was selected, as the log has it, is what the other program found on the clipboard.
+    chosen = next((s[2].split(', "', 1)[1][:-1] for s in r["steps"] if s[0] == "select" and ', "' in s[2]), None)
+    copied = bool(r["copied"]) and " ".join(r["copied"].split()) == " ".join((chosen or "").split())
+    # The text of the find bar begins with the word in quotes.
+    word = next((s[2].split(', "', 1)[1].split('"')[0] for s in r["steps"] if s[0] == "search" and ', "' in s[2]), None)
+    copied = copied and word is not None and word.lower() in r["copied"].lower()
+    good = [s[0] for s in r["steps"]] == STEPS and all(s[1] == "ok" for s in r["steps"]) and copied and r["code"] == "0"
     passed += good
     print(f"session {n}: {'passed' if good else 'FAILED'}, opened with {r['pages']} pages in {r['open_ms'] or 0:.0f} ms")
     for s in r["steps"]: print("  " + "  ".join(s))
+    print(f"  the clipboard, read by another program: {r['copied']!r}{'' if copied else ' (NOT what was selected)'}")
 if sessions:
-    print("  not built: search and copy (row 30.12a), notes and highlight (30.12b), save and reopen (30.14)")
+    print("  not built: save and reopen (row 30.14)")
 
 both = every + runs
 over = [t for t in times if t > 500]

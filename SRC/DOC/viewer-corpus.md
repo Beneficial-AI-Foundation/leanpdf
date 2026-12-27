@@ -353,7 +353,7 @@ Time-to-display per page as defined above; open = File > Open (parse + first pag
 
 * `viewer-gtk-test --drive=LOG FILE` is the viewer with its real host, monitor and worker, on an X server
   of its own (Xvfb). Around the unchanged program the driver adds one thing: when the view is complete it
-  gives the next command (`Go > Next page`). See `SRC/LEAN/CODE/LeanPdf/Shell/Gui/Test/Corpus.lean`.
+  gives the next command (`Go > Next page`, or the next step of a session). See `SRC/LEAN/CODE/LeanPdf/Shell/Gui/Test/Corpus.lean`.
 * The view is complete when the pages in view and one on each side are drawn, as for the Tk viewer.
 * **Asked for to there** is the time from the request for the picture of a page to its answer in the program:
   the Tk figure "time-to-display" without the painting of the window, which takes one more frame.
@@ -381,15 +381,28 @@ machine (load 2 to 4). 22 files were measured again alone.
 | hangs | **0**; longest turn of the window 50 ms |
 | crashes, other exit codes, refusals of the monitor | **0 / 0 / 0** |
 | peak memory | viewer **222 MiB** (`arxiv-2112.10752`), worker **272 MiB** (`arxiv-1303.5076`) |
-| sessions | **3 / 3**, with the steps that exist (below) |
+| sessions | **3 / 3**, with the steps below |
 
 All thresholds hold. **No file that the Tk viewer shows is missing here**: it also shows 81 files and 2,450
 pages. The slow pages are the ones known from the Tk viewer (vector drawings, F2 above).
 
-**The sessions are shorter than those of the Tk viewer.** On the same three papers: open, an entry of the outline
-(the page changes), Back, the last page, zoom in, close, quit. Not built yet, and so not checked: search and copy
-(row 30.12a), notes and highlight (30.12b), save and reopen (30.14). The script says so at every run; the row that
-builds a step adds it to `Corpus.session`.
+**The sessions** (extended by task 30.15a) go over the same three papers and words as those of the Tk viewer: open, an
+entry of the outline (the page changes), Back, search, a double click on the hit, copy, search and select again,
+highlight, a note about the word (with a highlight selected it is its comment), Undo until nothing is unsaved, the last
+page, zoom in, close, quit. 3 / 3 pass.
+
+* **Copy** needs a real key: lean-gtk writes the clipboard only then. The script presses Ctrl+C with `xdotool`, a
+  Tcl program reads the clipboard, and its text must be what the viewer says is selected and contain the word. All
+  other steps are given to the program as the messages that its menus, keys and clicks send. The note typed with
+  real keys is `gui.marks.highlight-note` of `SRC/TOOLS/gui-smoke.sh`.
+* Not checked here, but in the Tk sessions: a note on half of the hit, one at a point, and dragging the icons.
+  `viewer-gtk-test` has them on small documents (`gui.marks.highlight-note/notes`, `gui.note.move`).
+* Not built yet: save and reopen (row 30.14). The script says so at every run; the row that builds a step adds it to
+  `Corpus.session`.
+
+The whole run was repeated with these sessions on the same day (nothing else ran, load about 1.3): 81 / 81 files, 2,450 /
+2,450 pages, median 46 ms, p95 185 ms, max 1,546 ms, no hang, crash or refusal; all thresholds hold. The tables show the
+first run.
 
 ### Per file
 
