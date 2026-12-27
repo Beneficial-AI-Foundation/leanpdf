@@ -89,6 +89,7 @@ socket API, each with the calls it may make; everything else is judged as in the
 
 * `lgtk_connect` (`socket`, `connect`) and `lgtk_pair` (`socketpair`) in `lgtk_posix.o`. The first knows
   no address family but `AF_UNIX`, and `Run/Display.lean` gives it the path of a local display.
+  On macOS both also call `setsockopt`, for `SO_NOSIGPIPE` on the descriptor that they just made.
 * `lgtk_shm_send` (`sendmsg`) in `lgtk_shm.o`: it hands the descriptor of a block of shared memory to
   the display server over the socket that is already open. It opens nothing. D30 (2) speaks of one
   transport object; this one call is the exception.
@@ -180,6 +181,9 @@ MACOS_LIBS = re.compile(
 # The lean-gtk viewer only: C object of lean-gtk -> function -> the socket calls it may make.
 GTK_SITES = {"lgtk_posix.o": {"lgtk_connect": {"socket", "connect"}, "lgtk_pair": {"socketpair"}},
              "lgtk_shm.o": {"lgtk_shm_send": {"sendmsg"}}}
+if sys.platform == "darwin":  # SO_NOSIGPIPE on the same descriptors; Linux has a flag for it
+    for _calls in GTK_SITES["lgtk_posix.o"].values():
+        _calls.add("setsockopt")
 
 PLIST_KEYS = {"NSCameraUsageDescription": "camera", "NSMicrophoneUsageDescription": "microphone",
               "NSLocalNetworkUsageDescription": "network", "NSBonjourServices": "network"}

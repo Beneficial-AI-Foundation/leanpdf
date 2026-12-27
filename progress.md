@@ -47,7 +47,7 @@ Added 2026-12-15 at the human's request (Decisions 2026-12-15 (W1)–(W7)). The 
 * **M8. Rows marked [human].** They need eyes and hands at the desktop. Do the preparation the recipe lists, put the checklist under "Blocked / questions for the human" (newest first), set the row to `blocked (waiting for the human: <date>)`, and go on with the next runnable row. When the human's answers are in the Blocked entry, record them in the row and set it to `done`.
 
 ## Current wave
-Wave 9 (2026-12-27): 30.17a (wt), 30.19 (wt); 30.16b waits for the first CI run of `macos-gtk`
+Wave 9 (2026-12-27): 30.17a (wt), 30.19 (wt); then the pin moves to lean-gtk's main (asked for by the human 2026-12-27: "it will land all the fixes we asked, base the rest of the work upon that"), which opens 30.27, 30.39, 30.40, 30.41; 30.16b is ready
 
 ## Branches and PRs
 | Phase | Branch | Base | PR | State |
@@ -2596,3 +2596,4 @@ Cancelling a new note restores the prior dirty state. Removing an empty note alr
 * 2026-12-27 — wave 8, second part (phase 30, PR #39): 30.29 and 30.36 done; commit "Merge 30.29 and 30.36: the scale of the window, pointer shapes"
 * 2026-12-27 — wave 8, third part (phase 30, PR #39): 30.16a written and merged: the program and lean-gtk's bridge run on Linux against a stand-in for AppKit; nothing has run on macOS before the CI job `macos-gtk`; `SRC/DOC/mac-checks.md` has its commands; commit "Merge 30.16a: a macOS window for the lean-gtk viewer, not yet run on a Mac"
 * 2026-12-27 — wave 8, last part (phase 30, PR #39): 30.14b done (files, links and drops on Linux; `viewer` changed by the moved opener, Tk smoke 54 of 54); 30.17 split, 30.42 added; commit "Merge 30.14b: the lean-gtk viewer opens, saves and follows links on Linux"
+* 2026-12-27 — first run of `macos-gtk` (phase 30, PR #39): the viewer runs in a real window on macOS 26 at the first try (wheel, zoom, clipboard, find bar, clean end, 49 of 49 frames read back equal, 0 refused; 98 of 98 sessions); only the capability scan failed, over `setsockopt` for `SO_NOSIGPIPE` in lean-gtk's transport, now allowed for its two functions on macOS

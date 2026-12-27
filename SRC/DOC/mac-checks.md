@@ -14,7 +14,7 @@ There are two programs:
 | Part | Subject | Ready |
 |---|---|---|
 | A | The app that exists today | **yes** |
-| B | The new viewer shows a file | no: built (30.16a), waits for its first green run of the CI job `macos-gtk` |
+| B | The new viewer shows a file | **yes**, since 2026-12-27: it runs in real windows on the CI's macOS 26 (display of scale 1 only) |
 | C | The new viewer with files, menus, input methods, trackpad | no: waits for 30.16b and 30.30–30.35 |
 | D | Speed and the finished bundles | no: waits for 30.21–30.23 |
 
@@ -88,7 +88,7 @@ methods, dark mode and VoiceOver are not built yet (Part C). The menus are insid
 | B11 | Both apps installed, both open the same file | neither disturbs the other | Screen |
 | B12 | `SRC/NATIVE/macos/gtk/native.sh links` | exit code 0 | Agent |
 | B13 | `SRC/NATIVE/macos/gtk/native.sh smoke FILE` (it overwrites the clipboard) | `smoke: passed`, 0 refused by the monitor; `build/native/smoke/window.png` shows the page | Agent |
-| B14 | `native.sh app FILE`, then `native.sh open FILE` | exit code 0 each; the pictures show the page; whether wheel events from outside arrived is written down | Agent, Screen |
+| B14 | `native.sh app FILE`, then `native.sh open FILE` | exit code 0 each; the pictures show the page; whether wheel events from outside arrived is written down (in CI they did not: the window was not the active one) | Agent, Screen |
 | B15 | ⌘Q, the red button and Quit in the first menu, each with and without an unsaved mark | the question comes when there is one; Cancel keeps the window; no crash report | Screen |
 | B16 | Start on the smallest built-in display | the whole window can be reached; its size is written down | Screen |
 | B17 | The green button, ⌘M, ⌘H, and back | the picture is whole each time | Screen |
