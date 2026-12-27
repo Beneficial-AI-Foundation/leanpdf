@@ -26,7 +26,7 @@ def shell (command : String) : Test String := do
 def onDiskNow (name : String) : Test ByteArray := do IO.FS.readBinFile ((← read).dir / name)
 
 /-- The rights of a file, octal. -/
-def mode (name : String) : Test String := shell s!"stat -c %a '{name}'"
+def mode (name : String) : Test String := shell s!"stat -c %a '{name}' 2> /dev/null || stat -f %Lp '{name}'"
 
 /-- The names in the folder, so that nothing half-written is left. -/
 def names : Test String := do return " ".intercalate ((← shell "ls -A").splitOn "\n")
@@ -220,7 +220,7 @@ def realOpenCase : Test Unit := do
 /-- A folder with 20 000 files: the window goes on, and says what it does. -/
 def realFolderCase : Test Unit := do
   discard <| pale.paper.save "a.pdf"
-  discard <| shell "mkdir -p many; cd many; if [ ! -e 'file 20000.pdf' ]; then seq 20000 | sed 's/.*/file &.pdf/' | xargs -d '\\n' touch; fi"
+  discard <| shell "mkdir -p many; cd many; if [ ! -e 'file 20000.pdf' ]; then seq 20000 | sed \"s/.*/'file &.pdf'/\" | xargs touch; fi"
   onReal "a.pdf" fun d => do
     d.ctrl 'o'; d.calm
     d.press "Folder many"
