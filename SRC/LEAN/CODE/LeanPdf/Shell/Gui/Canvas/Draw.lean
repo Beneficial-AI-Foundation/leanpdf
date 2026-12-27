@@ -1,5 +1,6 @@
 import LeanPdf.Shell.Gui.Canvas.Pictures
 import LeanPdf.Shell.Gui.Canvas.Bars
+import LeanPdf.Shell.Gui.Chrome.Colours
 import LeanGtk.View.Builder
 
 /-!
@@ -20,8 +21,9 @@ namespace LeanPdf.Shell.Gui.Canvas
 open LeanGtk
 open LeanPdf.Shell.App
 
-/-- The colour around the pages, as in the Tk viewer's light theme. -/
-def background : Rgba := .ofRgb 0xf0 0xf0 0xf4
+/-- The colour that the window is filled with before anything is drawn: the one around the pages in the light set. lean-gtk
+takes it once, at the start (`Backend.Config.background`), so the canvas draws the one of the dark set itself (`around`). -/
+def background : Rgba := Colours.light.canvas
 
 /-- An image of one opaque pixel. -/
 def dot (r g b : UInt8) : Image := ⟨1, 1, ⟨#[r, g, b, 255]⟩, rfl⟩
@@ -29,14 +31,8 @@ def dot (r g b : UInt8) : Image := ⟨1, 1, ⟨#[r, g, b, 255]⟩, rfl⟩
 /-- The paper of a page that has no image yet. -/
 def sheet : Image := dot 255 255 255
 
-/-- The trough of a scrollbar. -/
-def trough : Image := dot 0xe4 0xe4 0xe9
-
-/-- The thumb of a scrollbar. -/
-def thumb : Image := dot 0xa6 0xa6 0xb0
-
-/-- The thumb while it is held. -/
-def thumbHeld : Image := dot 0x7c 0x7c 0x88
+/-- An image of one pixel of an opaque colour. -/
+def dotOf (c : Rgba) : Image := dot c.r c.g c.b
 
 /-- What two rectangles share; `none`: nothing. -/
 def common (a b : IRect) : Option IRect :=
@@ -77,16 +73,38 @@ def picture (c : Part) (port : IRect) (p : View.Place) (place : IRect) : List Di
   else if c.pictured p.page then (stretched port whole place).toList
   else coarse port
 
+/-- What is left of a rectangle without another: at most four pieces, above, below, left and right of it. -/
+def without (r hole : IRect) : List IRect :=
+  match common r hole with
+  | none => [r]
+  | some h =>
+    [⟨r.x0, r.y0, r.x1, h.y0⟩, ⟨r.x0, h.y1, r.x1, r.y1⟩, ⟨r.x0, h.y0, h.x0, h.y1⟩, ⟨h.x1, h.y0, r.x1, h.y1⟩].filter
+      fun p => p.x0 < p.x1 && p.y0 < p.y1
+
+#guard without ⟨0, 0, 10, 10⟩ ⟨2, 3, 5, 20⟩ == [⟨0, 0, 10, 3⟩, ⟨0, 3, 2, 10⟩, ⟨5, 3, 10, 10⟩]
+#guard without ⟨0, 0, 10, 10⟩ ⟨10, 0, 12, 10⟩ == [⟨0, 0, 10, 10⟩] && without ⟨0, 0, 4, 4⟩ ⟨-1, -1, 5, 5⟩ == []
+
+/-- **The colour around the pages, where the window is not filled with it.** The places of the pages are left out, because
+they are painted anyway and each pixel costs time; with many small pages the whole canvas is painted once. -/
+def around (colours : Colours) (frame : IRect) (pages : List IRect) : List DisplayList :=
+  if colours.canvas == background then []
+  else
+    let rest := if 8 < pages.length then [frame] else pages.foldl (fun rs p => rs.flatMap (without · p)) [frame]
+    rest.filterMap (stretched frame (dotOf colours.canvas))
+
 /-- What another area draws over page `p`, whose picture lies in the given frame (`Gui/View.lean`). -/
 abbrev Layer := (p : Nat) → IRect → List DisplayList
 
 /-- **The canvas's picture** in its frame. -/
-def draw (c : Part) (layers : Layer) (frame : IRect) : DisplayList :=
+def draw (c : Part) (layers : Layer) (frame : IRect) (colours : Colours := .light) : DisplayList :=
   let port : IRect := ⟨frame.x0, frame.y0, frame.x0 + c.port.1, frame.y0 + c.port.2⟩
-  let pages := (c.places.toList.filter (·.meets c.top (c.top + c.port.2))).flatMap fun p =>
+  let placeOf (p : View.Place) : IRect :=
     let x := frame.x0 + p.x - c.left
     let y := frame.y0 + p.y - c.top
-    let place : IRect := ⟨x, y, x + p.w, y + p.h⟩
+    ⟨x, y, x + p.w, y + p.h⟩
+  let shown := c.places.toList.filter (·.meets c.top (c.top + c.port.2))
+  let pages := shown.flatMap fun p =>
+    let place := placeOf p
     picture c port p place ++ match layers p.page place with
       | [] => []
       | over => [.clip (.rect port) (.container over)]
@@ -97,10 +115,10 @@ def draw (c : Part) (layers : Layer) (frame : IRect) : DisplayList :=
         | some (.thumb b _) => a == b
         | _ => false
       let rest := (c.bar a).axis.maxOffset != 0
-      (stretched frame trough track).toList ++
-        (if rest then (stretched frame (if held then thumbHeld else thumb) slider).toList else [])
+      (stretched frame (dotOf colours.trough) track).toList ++
+        (if rest then (stretched frame (dotOf (if held then colours.thumbHeld else colours.thumb)) slider).toList else [])
     else []
-  .container (pages ++ bar .y ++ bar .x)
+  .container (around colours frame ((shown.map placeOf).filterMap (common port)) ++ pages ++ bar .y ++ bar .x)
 
 /-! ### The wheel that zooms
 
@@ -141,15 +159,15 @@ def cells (w h : Nat) : LeanGtk.View Gui.Msg :=
 
 /-- The canvas. As the only view of the window it fills it; beside other views it must be given its
 size as `minimum`, because a custom view takes no more than that from a stack. -/
-def view (c : Part) (layers : Layer := fun _ _ => []) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩) :
-    LeanGtk.View Gui.Msg :=
+def view (c : Part) (layers : Layer := fun _ _ => []) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩)
+    (colours : Colours := .light) : LeanGtk.View Gui.Msg :=
   let pages : LeanGtk.View Gui.Msg := .emit {
     kind := .custom "PageCanvas"
     key := some (LeanGtk.Storable.encode c.clicks)
     props := {
       minimum := c.aiming.getD minimum, clipped := true,
       accessibilityLabel := some "Pages", accessibilityRole := some .image,
-      draw := some fun frame _ _ => draw c layers frame }
+      draw := some fun frame _ _ => draw c layers frame colours }
     handlers := { onAdjust := some fun
       | .wheel d => some (.canvas (.wheel d))
       | .point p _ => some (.canvas (.point p))

@@ -275,6 +275,8 @@ def update (m : Msg) (s : State) : Step Part :=
         | _ => none
       { part := c
         send := old ++ if c.fontNotes.contains page then [] else [.work (.ask want 2)] }
+  -- Everything else stays. The texts and icons in the other colours are drawn at the end of the turn.
+  | .dark on => .same { c with dark := on }
 
 /-- News. What belongs to the document goes with it, and another document's settings hold: what it hides,
 full screen, its own title (`Gui/OpenSettings.lean`). The status stays: it may say how the open went. What the document says about
@@ -283,7 +285,7 @@ def notice (n : Notice) (s : State) : Step Part :=
   let c := s.chrome
   let blank : Part := { status := c.status, statusFor := c.statusFor, files := c.files, about := c.about
                         filesTop := c.filesTop, stills := c.stills, fields := c.fields + 1, tabs := c.tabs
-                        visits := c.visits
+                        visits := c.visits, dark := c.dark
                         -- The user's own full screen stays.
                         fullScreen := c.fullScreen && !c.fullScreenAsked }
   match n with

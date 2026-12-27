@@ -7,6 +7,7 @@ import LeanPdf.Shell.Gui.Files
 import LeanPdf.Shell.Gui.Shape
 import LeanGtk.View.Builder
 import LeanGtk.View.DragDrop
+import LeanGtk.View.Environment
 
 /-!
 # How the parts of the view fit together (task 30.10b)
@@ -48,7 +49,7 @@ def State.layers (s : State) : Canvas.Layer := fun p frame =>
 
 /-- The canvas with its layers and the shapes of the pointer over it. -/
 def State.canvasView (s : State) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩) : LeanGtk.View Msg :=
-  (Canvas.view s.canvas s.layers minimum).pointerAt s.shapeAt
+  (Canvas.view s.canvas s.layers minimum s.colours).pointerAt s.shapeAt
 
 /-- The canvas of the whole window. -/
 def State.pagesView (s : State) (size : Size) : LeanGtk.View Msg :=
@@ -63,7 +64,10 @@ def State.takingFiles (s : State) (v : LeanGtk.View Msg) : LeanGtk.View Msg :=
 
 /-- **The content of the window.** With its bars the window always has the same frame, a stack of depth over
 a stack of rows, so that a dialog that opens gives no node another identity (`Look.fieldId` counts on it).
-Files can be dropped on the pages and on the bars, but not on a dialog, which lies over them. -/
+Files can be dropped on the pages and on the bars, but not on a dialog, which lies over them.
+
+lean-gtk's own fields are told the mode of our colours, so that both change in the same frame. The size of the system's
+texts is kept from them: our boxes have fixed sizes, and what is in them would be cut off. More contrast is not kept from them. -/
 def State.view (s : State) : LeanGtk.View Msg :=
   if !s.opts.bars then s.canvasView
   else
@@ -74,9 +78,10 @@ def State.view (s : State) : LeanGtk.View Msg :=
       | none => s.pagesView size
       | some panel => HStack (spacing := 0) do panel; s.pagesView size
       if let some v := Chrome.bottom s then v
-    ZStack (alignment := ⟨.leading, .top⟩) do
+    let window : LeanGtk.View Msg := ZStack (alignment := ⟨.leading, .top⟩) do
       s.takingFiles page
       for d in [Edit.dialog s, Chrome.dialog s, Overlay.dialog s, Files.dialog s] do
         if let some v := d then v
+    (window.environment .colorScheme (if s.chrome.dark then .dark else .light)).environment .textScale 1
 
 end LeanPdf.Shell.Gui
