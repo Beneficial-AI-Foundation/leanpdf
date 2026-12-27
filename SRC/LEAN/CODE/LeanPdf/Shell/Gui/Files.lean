@@ -74,7 +74,7 @@ def ChooserAct.anytime : ChooserAct → Bool
 def chooserStep (s : State) (j : Job) (c : Chooser) (a : ChooserAct) : Step Part :=
   let f := s.files
   let put (c : Chooser) : Step Part := .same { f with chooser := some c }
-  let list (path : String) : Step Part := { part := { f with chooser := some c.asking }, cmds := [.app (.chooser (.list path))] }
+  let list (path : String) : Step Part := { part := { f with chooser := some c.asking }, cmds := [.app (.chooser (.list c.number path))] }
   if c.reading && !a.anytime then put { c with waited := max slow c.waited } else
   -- The field keeps the keyboard, whatever is clicked.
   let typing (r : Step Part) : Step Part :=
@@ -98,7 +98,7 @@ def chooserStep (s : State) (j : Job) (c : Chooser) (a : ChooserAct) : Step Part
     | some above => typing (list above)
   | .all => put ({ c with all := !c.all, problem := "" }.relist)
   | .retry =>
-    if c.folder.isEmpty then typing { part := { f with chooser := some c.asking }, cmds := [.app (.chooser (.start c.save none))] }
+    if c.folder.isEmpty then typing { part := { f with chooser := some c.asking }, cmds := [.app (.chooser (.start c.number c.save none))] }
     else typing (list c.folder)
   | .confirm => confirm c
   | .cancel => cancelled f
@@ -153,10 +153,15 @@ def fileDone (s : State) (r : FileReply) : Step Part :=
 def chooserDone (s : State) (r : ChooserReply) : Step Part :=
   let f := s.files
   match r with
-  | .listed folder r => withJob f (· == .choosing) fun _ => match f.chooser with
+  | .listed number folder r => withJob f (· == .choosing) fun _ => match f.chooser with
     | none => .same f
-    | some c => .same { f with chooser := some (c.listed folder r) }
+    -- The list of a chooser that was closed: the monitor does not know it for this one.
+    | some c => if c.number != number then .same f else .same { f with chooser := some (c.listed folder r) }
   | .granted a g => withJob f (· == .granting a) fun j => granted s j a g
+  -- As if the user had not answered: the job ends, and with it the chooser that the monitor may still know.
+  | .refused a => withJob f (fun | .granting b => a == b | .looking _ => (a matches .dropped _) | _ => false) fun j =>
+    let r := fail f s!"cannot {j.purpose.verb}: it was not allowed; nothing was opened or written"
+    { r with cmds := r.cmds ++ [.app (.chooser .stop)] }
   | .stopped => .same f
 
 /-- The timer: asks for the answer that is awaited. -/

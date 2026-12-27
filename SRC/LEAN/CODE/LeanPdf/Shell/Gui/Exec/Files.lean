@@ -134,11 +134,12 @@ def file (d : Desk) (f : FileFx) : App (Option Reply) := do
 
 /-- **The folder in which a chooser starts** (`Viewer.dialogDirOf`): `dir`, if it is a folder that can be used, else
 the home folder. The monitor knows a relative name only by the path that the system gives for it; the same goes for a path
-with `\` on Windows, which this viewer keeps with `/` (`Paths`). -/
+with `\` on Windows, which this viewer keeps with `/` (`Paths`), and for one with `//` or `..` in it, where the folder above
+is not the one that the text says: the system names the folder, so that a link on the way counts. -/
 def startFolder (windows save : Bool) (dir : Option String) : App (Option String) := do
   let usable (dir : String) : App (Option String) :=
     App.tryCatch (do
-        let dir ← if Paths.isPlain windows dir then pure dir else App.perform (.query .realPath dir)
+        let dir ← if Paths.isTidy windows dir then pure dir else App.perform (.query .realPath dir)
         let isDir : Bool ← App.perform (.query .isDir dir)
         let mayWrite : Bool ← if save then App.perform (.query .writable dir) else pure true
         return if isDir && mayWrite then some dir else none)
@@ -148,24 +149,28 @@ def startFolder (windows save : Bool) (dir : Option String) : App (Option String
   | none => return (← App.getEnv .home).filter (Paths.isPlain windows)
 
 /-- Lists a folder of the chooser that is open. -/
-def list (path : String) : App ChooserReply := do
+def list (number : Nat) (path : String) : App ChooserReply := do
   match ← App.perform (.listDir path) with
-  | some entries => return .listed path (.ok (entries.map fun e => (e.name, e.isDir)))
-  | none => return .listed path (.error "it cannot be read")
+  | some entries => return .listed number path (.ok (entries.map fun e => (e.name, e.isDir)))
+  | none => return .listed number path (.error "it cannot be read")
 
 /-- Opens a chooser and lists its first folder. Without a home folder there is none. -/
-def begin (windows save : Bool) (dir : Option String) : App ChooserReply := do
+def begin (number : Nat) (windows save : Bool) (dir : Option String) : App ChooserReply := do
   match ← startFolder windows save dir with
-  | none => return .listed "" (.error s!"no home folder ({if windows then "USERPROFILE" else "HOME"}); name a file on the command line")
+  | none => return .listed number "" (.error s!"no home folder ({if windows then "USERPROFILE" else "HOME"}); name a file on the command line")
   | some dir =>
     App.perform (.chooserBegin save dir)
-    list dir
+    list number dir
+
+/-- An operation of this chooser that fails says so to it alone: it is no reason to end what the user does after it. -/
+def forChooser (number : Nat) (path : String) (p : App ChooserReply) : App ChooserReply :=
+  App.tryCatch p fun e => return .listed number path (.error (toString e))
 
 /-- **Carries out an operation of the chooser.** -/
 def chooser (d : Desk) (f : ChooserFx) : App (Option Reply) := do
   match f with
-  | .start save dir => d.inTurn (begin d.windows save dir); return none
-  | .list path => d.inTurn (list path); return none
+  | .start number save dir => d.inTurn (forChooser number (dir.getD "") (begin number d.windows save dir)); return none
+  | .list number path => d.inTurn (forChooser number path (list number path)); return none
   | .stop =>
     d.inTurn (do App.perform .chooserEnd; return .stopped)
     App.setRef d.wanted none

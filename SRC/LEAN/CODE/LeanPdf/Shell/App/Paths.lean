@@ -40,6 +40,21 @@ def isPlain (windows : Bool) (p : String) : Bool := isAbsolute windows p && slas
 
 #guard isPlain true "C:/a" && !isPlain true "C:\\a" && isPlain false "/a\\b"
 
+/-- Whether the path is absolute, has the form in which the viewer keeps it, and names each folder on the way once: no
+doubled `/`, none at the end, no `.` and no `..`. Only of such a path is `up` the folder above, also in the text. -/
+def isTidy (windows : Bool) (p : String) : Bool :=
+  match split windows p with
+  | none => false
+  | some (root, parts) =>
+    -- A share may be named without the `/`.
+    (p == root ++ "/".intercalate parts || (parts.isEmpty && root.startsWith "//" && p ++ "/" == root)) &&
+      parts.all fun n => n != "." && n != ".."
+
+#guard ["/", "/a", "/a/b.pdf", "/a\\b", "/.a/..b"].all (isTidy false ·)
+#guard ["", "a", "//a", "/a//b", "/a/", "/a/./b", "/a/../b", "/..", "C:/a"].all (!isTidy false ·)
+#guard ["C:/", "C:/a/b", "//s/t", "//s/t/a"].all (isTidy true ·)
+#guard ["C:\\a", "C:/a//b", "C:/a/", "C:/a/../b", "//s/t//a", "\\\\s\\t", "/a"].all (!isTidy true ·)
+
 /-- **The folder above**; none above `/`, the root of a drive and a share of a server, and none for a path that is not
 absolute. -/
 def up (windows : Bool) (p : String) : Option String :=

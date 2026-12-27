@@ -90,13 +90,13 @@ inductive FileFx where
   | collect
 
 /-- The file chooser, and the answers that give grants. The answer to `start` and `list` comes with
-`FileFx.collect`. -/
+`FileFx.collect`. `number` is that of the chooser on screen (`Files.Chooser.number`); the answer has it too. -/
 inductive ChooserFx where
   /-- A chooser is shown. It starts in the folder `dir` if there is one that can be used, else at home
   (`Save.dialogDir`), and the answer is the list of that folder. -/
-  | start (save : Bool) (dir : Option String)
+  | start (number : Nat) (save : Bool) (dir : Option String)
   /-- List a folder. -/
-  | list (path : String)
+  | list (number : Nat) (path : String)
   /-- The chooser is gone. -/
   | stop
   /-- **The user's answer**, told to the monitor. Sent only where the user's input is handled
@@ -186,10 +186,13 @@ inductive FileReply where
 
 /-- Answers to `ChooserFx`. -/
 inductive ChooserReply where
-  /-- The entries of a folder with a mark for folders, or why it could not be listed. -/
-  | listed (path : String) (r : Except String (List (String × Bool)))
+  /-- The entries of a folder with a mark for folders, or why it could not be listed, for the chooser with this number. The
+  user may have closed it meanwhile and opened another one, which the list does not belong to. -/
+  | listed (number : Nat) (path : String) (r : Except String (List (String × Bool)))
   /-- The grant for an answer. -/
   | granted (a : WindowAnswer) (g : Grant)
+  /-- The monitor did not take this answer, or it did not get there: there is no grant. -/
+  | refused (a : WindowAnswer)
   /-- The chooser is gone; nobody waits for this. -/
   | stopped
 
@@ -211,6 +214,8 @@ inductive Reply where
   | log (entries : List FileEntry)
   /-- The effect is not carried out yet: what was asked for, and the row that builds it. -/
   | notBuilt (what row : String)
+  /-- The effect failed, and no job waits for it: what the user reads. -/
+  | failed (text : String)
 
 /-- The answers of the worker in a reply. -/
 def Reply.answers : Reply → List (Nat × Answer)
@@ -238,5 +243,21 @@ def Fx.name : Fx → String
   | .chooser _ => "the file chooser"
   | .link (.openUri a) => s!"opening {statusUri a}"
   | .log .filesTouched => "the list of files touched"
+
+/-- **What becomes of an effect that fails in the thread of the window.** The program ends what it was for; the reason goes to
+the terminal (`Session.effect`). In no case is there a grant, a file that was written, or an address that was opened. -/
+def Fx.failed : Fx → Reply
+  | .work (.ask serial ..) => .work [(serial, .response (.error .pageFailed "the document worker could not be asked") 0)]
+  | .work .collect | .work .watch => .stopped "its answers could not be collected"
+  | .work _ => .failed "the document worker could not be told"
+  | .file .collect => .file (.failed "the end of the operation is not known")
+  | .file _ => .file (.failed "it could not be started; nothing was opened or written")
+  | .chooser (.start number _ dir) => .chooser (.listed number (dir.getD "") (.error "it could not be asked for"))
+  | .chooser (.list number path) => .chooser (.listed number path (.error "it could not be asked for"))
+  | .chooser .stop => .chooser .stopped
+  | .chooser (.answer a) => .chooser (.refused a)
+  | .link (.openUri address) => .link address (.error "it was not allowed; nothing was opened")
+  | .link .collect => .link "" (.error "what became of it is not known")
+  | .log .filesTouched => .failed "the list of files touched could not be read"
 
 end LeanPdf.Shell.Gui

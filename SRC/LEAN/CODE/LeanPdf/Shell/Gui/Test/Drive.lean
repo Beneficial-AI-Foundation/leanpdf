@@ -118,6 +118,8 @@ structure Drive where
   ended : IO.Ref (Option UInt32)
   /-- The frames painted so far. -/
   frames : IO.Ref Nat
+  /-- How many operations the monitor is to refuse in this case (`Drive.refusing`). -/
+  refuses : IO.Ref Nat
 
 namespace Drive
 
@@ -432,12 +434,25 @@ def monitor (d : Drive) : IO (Nat × List FileEntry) := do
   let live := (← d.ctx.state.get).live
   return (live.mon.refusals, live.log)
 
-/-- **Ends the run**: the worker stops, and the monitor must have refused nothing (`gui.policy.zero`). -/
+/-- **While `act` runs the real monitor refuses every operation of the window**, as if this program had the other toolkit;
+`n` of them come. -/
+def refusing (d : Drive) (n : Nat) (act : Test Unit) : Test Unit := do
+  let set (t : Effect.Toolkit) : IO Unit := d.ctx.state.modify fun s =>
+    { s with live := { s.live with cfg := { s.live.cfg with toolkit := t } } }
+  let (before, _) ← d.monitor
+  set .tk
+  try act finally set .leanGtk
+  same "refused now" ((← d.monitor).1 - before) n
+  d.refuses.modify (· + n)
+
+/-- **Ends the run**: the worker stops, and the monitor must have refused nothing (`gui.policy.zero`), or
+exactly what the case has forced. -/
 def finish (d : Drive) : Test Unit := do
   if (← read).keep && (← d.ended.get).isNone then d.snap "end"
   d.shut
   let (refusals, _) ← d.monitor
-  unless refusals == 0 do fault s!"the monitor refused {refusals} operations"
+  let expected ← d.refuses.get
+  unless refusals == expected do fault s!"the monitor refused {refusals} operations, expected {expected}"
 
 end Drive
 
@@ -457,7 +472,7 @@ private def launch (opts : Options) (first : Files.First) (ctx : Run.Ctx)
     applicationName := "LeanPDF" }
   let d : Drive := {
     program := p, machine := ← IO.mkRef m, ctx, carry, rung, arrived, parked := ← IO.mkRef [], waiting, shut, todo := ← IO.mkRef #[]
-    instead := ← IO.mkRef fun _ => none, disk := ← IO.mkRef none, copied := ← IO.mkRef #[], ended := ← IO.mkRef none, frames := ← IO.mkRef 0 }
+    instead := ← IO.mkRef fun _ => none, disk := ← IO.mkRef none, copied := ← IO.mkRef #[], ended := ← IO.mkRef none, frames := ← IO.mkRef 0, refuses := ← IO.mkRef 0 }
   d.accept m
   d.native (.window .mapped)
   d.native (.window (.focus true))

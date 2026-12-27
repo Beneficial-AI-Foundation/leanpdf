@@ -449,6 +449,12 @@ newly named (`writes_only_allowed`). Both are about the area of the files, not a
 `handle` and every field of `structure State` has exactly one row, every row names one, and every message and field
 named here is declared. It cannot judge the reasons. `opts` is `Gui.Options`, `doc` is `Gui.Opened` in `files.doc`, `State` is `Gui.State`.
 
+**An effect that fails** (30.20). Files, listings, saves, requests and the browser run in tasks, whose errors come back as
+answers. What a handler does in the thread of the window can fail too, above all the user's answer, which the monitor can
+refuse. The error went to the loop and ended the viewer with code 3. Now `Session.effect` catches it: the reason goes to the
+terminal, and the program gets `Fx.failed`, which ends the job without a grant. The monitor counts the refusal as before. Errors
+of the display itself still end the run; nobody can then be asked about marks that are not saved.
+
 ### 8.2 The 72 events
 
 | Event | Message, or why there is none |
@@ -644,6 +650,7 @@ named here.
 | `privileged_after_gesture`, links | none exists | not elaborated, because no lean-gtk theorem speaks about it; replaced by `link_after_confirmation` |
 | `chooser_grant_is_selection` | `chooser_grant`, `chooser_path` | elaborated, proved for the stub |
 | `panel_scene_eq_log` | none | elaborated, proved for the stub; stops at the returned log |
+| `viewer_file_requests_allowed` (30.20, §9.6) | none | proved, if the answers are honest |
 
 **One pattern for three systems (30.17c).** `GTK_SPECS_FOR_HUMANS/Privacy & Security/Systems.lean` has `System`: Linux, macOS and
 Windows, each with its setup, its host and the program as its window gets it. The statements quantify over it. Where Linux has
@@ -716,6 +723,17 @@ The scene contains `Menu.panelRows` of the log in the model, and that log is the
 the value returned by any operation, `filesTouched` included, is arbitrary: the interpreter is trusted
 for it. The Tk panel has the same limit. Closing it means changing `Step` in `Shell/Effect.lean`, on
 which every reachability theorem rests; not proposed here.
+
+### 9.6 `viewer_file_requests_allowed`
+
+Not in Appendix C; task 30.20. That the monitor never refuses the viewer is false over `App.Reach`, where every answer is
+arbitrary: `cliGrant` may return another grant than the monitor gave. The spec assumes honest answers (`HonestAnswer`: a grant
+in a message is one that was given) and says that reads, writes, compares and lookups then name only grants given before, with
+the right mode. It has three parts, because nothing proves that lean-gtk's loop hands over exactly the commands of the
+program: the start; every command of `update` in every state that can be reached; and what carries out a command, for any
+answer of the system and with anything else in between. The proof is in `Policy*.lean`: `Held` is the invariant of the files'
+part of the state, `Good` goes through a program with what the monitor has given so far. The listings and choices of the
+chooser, web addresses and the display are not covered and are only asserted by tests.
 
 ## 10. Changes to existing statements (the human's yes: 2026-12-27)
 

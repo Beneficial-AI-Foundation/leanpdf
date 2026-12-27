@@ -2,6 +2,7 @@ import LeanPdfGtkProof.ForHumans.PrivacySecurity.ViewerEffects
 import LeanPdfGtkProof.ForHumans.PrivacySecurity.PrivilegedActions
 import LeanPdfGtkProof.ForHumans.PrivacySecurity.ChooserGrants
 import LeanPdfGtkProof.ForHumans.PrivacySecurity.FilesPanel
+import LeanPdfGtkProof.ForHumans.PrivacySecurity.FileRequests
 
 /-!
 # The proofs about the lean-gtk viewer (task 30.19)

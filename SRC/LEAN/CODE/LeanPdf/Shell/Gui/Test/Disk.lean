@@ -97,15 +97,15 @@ def file (d : Disk) : FileFx → Option Reply × Disk
   | .check _ store _ => (some (.file (.checked (if d.bad.isEmpty then .ok store.marks.length else .error d.bad))), d)
 
 /-- The folder that is listed, as the chooser hears of it. -/
-def listed (d : Disk) (folder : String) : Reply :=
-  .chooser (.listed folder (if d.folders.contains folder then .ok (d.list folder) else .error "no such folder"))
+def listed (d : Disk) (number : Nat) (folder : String) : Reply :=
+  .chooser (.listed number folder (if d.folders.contains folder then .ok (d.list folder) else .error "no such folder"))
 
 /-- The answer to an operation of the chooser. -/
 def chooser (d : Disk) : ChooserFx → Option Reply × Disk
-  | .start save dir =>
+  | .start number save dir =>
     let usable := dir.any fun p => d.folders.contains p && (!save || !d.locked.contains p)
-    (some (d.listed (Save.dialogDir (dir.getD ".") usable (some d.home))), d)
-  | .list path => (some (d.listed path), d)
+    (some (d.listed number (Save.dialogDir (dir.getD ".") usable (some d.home))), d)
+  | .list number path => (some (d.listed number path), d)
   | .stop => (none, d)
   | .answer a =>
     (a.mints.head?.map fun g => .chooser (.granted a g), { d with log := d.log ++ a.mints.map fun g => s!"grant {g.path}" })

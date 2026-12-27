@@ -262,6 +262,103 @@ def realFolderCase : Test Unit := do
     check s!"the longest turn: {longest} ms" (longest < 1000)
     d.key .escape
 
+/-- **The file is named with a doubled slash, or by way of `..`**: the chooser starts in its folder, and the button for the
+folder above leads there. -/
+def realNameCase : Test Unit := do
+  let env ← read
+  IO.FS.createDirAll (env.dir / "outer" / "inner" / "deep")
+  discard <| pale.paper.save "a.pdf"
+  copies "a.pdf" "outer/inner/b.pdf"
+  let dir ← folderName
+  let above (name : String) : Test Unit := do
+    onFile (backend := ← shipped) name fun d => do
+      d.ctrl 'o'; d.calm
+      same s!"{name}: the folder of the file" (← d.chooser).folder s!"{dir}/outer/inner"
+      d.press "Up"; d.calm
+      same s!"{name}: the folder above" (← d.chooser).folder s!"{dir}/outer"
+      check s!"{name}: it is listed" ((← d.chooser).entries.contains ("inner", true))
+      d.key .escape
+  above s!"{dir}//outer/inner/b.pdf"
+  above s!"/{dir}/outer/inner/b.pdf"
+  above s!"{dir}/outer/inner/deep/../b.pdf"
+
+/-- **The list of a chooser that was closed comes while another one is open**: the timer, Escape and Ctrl+O in one turn of the
+loop, as after a long frame. The list belongs to neither. -/
+def realLateListCase : Test Unit := do
+  discard <| pale.paper.save "a.pdf"
+  IO.FS.createDirAll ((← read).dir / "papers")
+  copies "a.pdf" "papers/c.pdf"
+  onReal "a.pdf" fun d => do
+    let dir ← folderName
+    d.ctrl 'o'; d.calm
+    let some (x, y) ← d.control? "Folder papers" | stop "no row for the folder"
+    let some (owner, _) := (← d.machine.get).window | stop "no window"
+    let point (action : LeanGtk.PointerAction) := d.send (.native owner (.pointer { action, position := Drive.at' x y }))
+    let press (k : LeanGtk.LogicalKey) (mods : LeanGtk.Modifiers := {}) := do
+      d.send (.native owner (.key { physical := 1, logical := k, down := true, modifiers := mods }))
+      d.send (.native owner (.key { physical := 1, logical := k, down := false, modifiers := mods }))
+    point .move; point (.down 1); point (.up 1)
+    d.settle
+    check "the folder is being read" ((← d.state).files.chooser.any (·.reading))
+    -- The disk answers, but nobody looks yet.
+    while ← d.waiting do IO.sleep 1
+    let next ← need "the timer" (← d.wakeAt)
+    d.send (.clock next)
+    press .escape
+    press (.character 'o') { control := true }
+    d.settle
+    if (← d.state).files.chooser.any (!·.reading) then
+      same "the new chooser does not show the old one's list" (← d.chooser).folder dir
+      d.write "c.pdf"; d.key .enter
+    d.calm
+    same "the folder of the opened file" (← d.chooser).folder dir
+    d.key .escape
+
+/-- **The monitor refuses the user's answer**: the viewer goes on, says so, has no grant and nothing is opened or written. The
+mark is still there and can be saved afterwards. -/
+def realRefusedCase : Test Unit := do
+  let file ← pale.paper.save "a.pdf"
+  let before ← IO.FS.readBinFile file
+  copies "a.pdf" "b.pdf"
+  aside "new.pdf" "new.old"
+  onReal "a.pdf" fun d => do
+    let dir ← folderName
+    let stands (what : String) : Test Unit := do
+      let (s, live) := (← d.state, (← d.ctx.state.get).live)
+      same s!"{what}: it runs" (← d.ended.get) none
+      check s!"{what}: nothing is under way" (s.files.job.isNone && !s.files.modal)
+      same s!"{what}: the document" (s.files.grant.map (·.path)) (some s!"{dir}/a.pdf")
+      check s!"{what}: the file is whole" ((← onDiskNow "a.pdf") == before)
+      same s!"{what}: the grants" (live.grantsRev.map (·.path)) [s!"{dir}/a.pdf"]
+      check s!"{what}: b.pdf was not touched" !(live.log.any fun e => (e.path.splitOn "b.pdf").length > 1)
+    -- Refused are the answer and then the end of the chooser, for the monitor allows nothing of the window meanwhile.
+    d.ctrl 'o'; d.calm; d.press "b.pdf"
+    d.refusing 2 do d.press "Open"; d.calm
+    d.tells "cannot open: it was not allowed; nothing was opened or written"
+    stands "open"
+    -- Save, with a mark, and Save As.
+    d.mark
+    d.ctrl 's'; d.calm
+    d.refusing 2 do d.press "Overwrite"; d.calm
+    d.tells "cannot save: it was not allowed; nothing was opened or written"
+    stands "save"
+    d.key (.character 's') { control := true, shift := true }; d.calm
+    d.refusing 2 do d.nameFile "new"
+    d.tells "cannot save: it was not allowed; nothing was opened or written"
+    stands "save as"
+    check "no new file" !(← ((← read).dir / "new.pdf").pathExists)
+    -- The question before the document goes: it stays, with its mark.
+    d.ctrl 'o'; d.calm
+    d.refusing 2 do d.press "Save"; d.calm
+    d.begins "cannot save: it was not allowed; nothing was opened or written; opening another file cancelled"
+    stands "the question"
+    check "the mark is there" (← d.state).edit.marks.dirty
+    -- And now it is saved.
+    d.ctrl 's'; d.calm; d.press "Overwrite"; d.calm
+    d.begins "saved 1 "
+    check "the mark is in the file" (grown before (← onDiskNow "a.pdf"))
+    check "no mark is left unsaved" !(← d.state).edit.marks.dirty
+
 /-- The cases of this file. -/
 def realFilesCases : List Case := [
   { name := "gui.save.reopen/disk", needs := .worker, what := "Save and Save As on the real disk; rights 0600 and 0640", run := realSaveCase },
@@ -269,6 +366,9 @@ def realFilesCases : List Case := [
   { name := "gui.save.stall/disk", needs := .worker, what := "workers killed while a save runs; the file stays whole", run := realKillCase },
   { name := "gui.save.targets/held", needs := .worker, what := "another program has the file open", run := realHeldCase },
   { name := "gui.chooser.grant/disk", needs := .worker, what := "open, export, import, attachment on the real disk", run := realOpenCase },
-  { name := "gui.chooser.grant/large", needs := .worker, what := "a folder with 20 000 files", run := realFolderCase }]
+  { name := "gui.chooser.grant/large", needs := .worker, what := "a folder with 20 000 files", run := realFolderCase },
+  { name := "gui.chooser.grant/names", needs := .worker, what := "a file named with // or ..: the folder above", run := realNameCase },
+  { name := "gui.chooser.grant/late", needs := .worker, what := "the list of a closed chooser comes while another is open", run := realLateListCase },
+  { name := "gui.policy.refused", needs := .worker, what := "the monitor refuses answers: the viewer goes on, and the mark is saved later", run := realRefusedCase }]
 
 end LeanPdf.Shell.Gui.Test

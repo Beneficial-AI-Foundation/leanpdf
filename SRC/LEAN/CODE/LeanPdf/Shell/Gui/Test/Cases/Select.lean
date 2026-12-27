@@ -461,6 +461,11 @@ def addressCase : Test Unit := do
     same "text can be selected again" (← d.chosen) "without"
     d.clear
     -- The yes sends this address once; what became of it is said. (A browser of the test: `gui.link.open`.)
+    d.instead.set fun _ => none
+    click 0
+    d.refusing 1 do d.press "Open in Browser"; d.elapse 100
+    d.begins "cannot open the address: it was not allowed; nothing was opened ("
+    same "after a refusal nothing is under way" (← d.state).overlay.handing 0
     for (r, said) in [(.ok (), "opened in the browser: "), (.error "no browser", "cannot open the address: no browser (")] do
       d.instead.set fun
         | .link (.openUri u) => some (.link (if u == web then u else "another address") r)
