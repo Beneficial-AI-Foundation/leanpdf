@@ -1,8 +1,9 @@
 import LeanPdf.Shell.Gui.Main
+import LeanPdf.Shell.Gui.Chrome.System
 import LeanGtk.Backend.Mac.Loop
 
 /-!
-# lean-gtk's AppKit host as an `App` program (task 30.16a)
+# lean-gtk's AppKit host as an `App` program (tasks 30.16a, 30.16b)
 
 Phase 30, Decision D30 (1) of the ledger; `SRC/DOC/gtk-shell-design.md` §3, §4.2 and Appendix A. What
 `Host.lean` does for X11: lean-gtk's loop for macOS (`Mac.Loop`) runs over our operations, and every call of
@@ -13,17 +14,14 @@ has nothing of it.
 answers is fetched by the program's own timer (`Options.route`), which is due every 15 ms while a request is
 open. So nothing has to end a wait from outside, and the shim's `wake` is not bound.
 
-**What the window has here.** Title and bounds, input, frames through shared surfaces, the clipboard, and the
-shim's own first menu with About, Hide and Quit (⌘Q asks the program, as the red button does). What lean-gtk
-offers beyond this stays out until task 30.16b, because our operations have no call for it: full screen,
-dropped and opened files, input methods, the shapes of the pointer, the message for About. Without a call
-lean-gtk counts a request for full screen as refused, refuses a drop while it is over the window, takes the
-characters that a key brings, and leaves the arrow. Two services have their calls and stay off:
+**What the window has here.** Title and bounds, input, frames through shared surfaces, the clipboard, full screen,
+the shapes of the pointer, input methods, and from the system: the menus (`Chrome/System.lean`), the application menu
+with our About, the Open and Save panels (`Files/Panel.lean`), files dropped on the window, and the names for
+VoiceOver (`plainNames`). Files that are opened from the Finder or the Dock are told to the program, which says that this
+is not built yet (row 30.34).
 
-* `appearance`: the colours of our bars are fixed and light (`Chrome/Look.lean`), and lean-gtk's own fields
-  would follow a dark system beside them.
-* `accessibility`: lean-gtk ends the run when a name has a zero character (`Mac/Ax.lean`, `text`), and a
-  document can have such a title in its outline.
+One service stays off. `appearance`: the colours of our bars are fixed and light (`Chrome/Look.lean`), and lean-gtk's own
+fields would follow a dark system beside them.
 -/
 
 namespace LeanPdf.Shell.Gui.Host
@@ -43,6 +41,14 @@ def mac : LeanGtk.Mac.Loop.Ops (Host μ ε ρ S) μ ε ρ μ where
   now := ask (.window .macNow)
   openWindow w h title := ask (.window (.macOpen w h title))
   closeWindow := ask (.window .macClose)
+  dragAnswer := some fun takes => ask (.window (.macDragAnswer takes))
+  fullScreen := some fun on => ask (.window (.macFullScreen on))
+  ime := some fun a =>
+    let at' (n : Int) : UInt32 := (Int32.ofInt n).toUInt32
+    ask (.window (.macIme a.serial (at' a.caret.x0) (at' a.caret.y0) (at' a.caret.x1) (at' a.caret.y1)))
+  -- A shape that cannot be shown is no reason to end the run: lean-gtk counts it.
+  pointer := some fun shape => tryCatch (do ask (.window (.macPointer (LeanGtk.Mac.Pointer.number shape))); return true)
+    fun _ => return false
   configure s := ask (.window (.macConfigure s.title s.least.1 s.least.2 s.most.1 s.most.2))
   next ms := ask (.window (.macNext ms))
   present w h pixels := ask (.window (.macPresent w h pixels))
@@ -61,18 +67,31 @@ def macSurfaces : LeanGtk.Mac.Surfaces.Ops (Host μ ε ρ S) where
 def macService : LeanGtk.Mac.Service.Request → Host μ ε ρ S ByteArray :=
   LeanGtk.Mac.Service.send fun revision rows => ask (.window (.macService revision rows))
 
-/-- The clipboard. A chosen file would come with the same answer (`NativeChoice.path`); the monitor has its
-grant from there. -/
+/-- The clipboard, the panels, and the names of files. A chosen file comes with the same answer (`NativeChoice.path`), and
+dropped ones too (`NativeDrop.paths`); the monitor has its grants from there, and lean-gtk reads the same names out
+of the reply. -/
 def macTransfer : LeanGtk.Mac.Service.TransferCall → UInt32 → Host μ ε ρ S ByteArray :=
-  LeanGtk.Mac.Service.transfer fun op serial expiry data cap =>
-    return (← ask (.window (.macTransfer op serial expiry data cap)) : NativeChoice).reply
+  fun call cap => match call with
+    | .files serial => return (← ask (.window (.macFiles serial cap)) : NativeDrop).reply
+    | call => LeanGtk.Mac.Service.transfer (fun op serial expiry data cap =>
+        return (← ask (.window (.macTransfer op serial expiry data cap)) : NativeChoice).reply) call cap
 
 /-- The accessibility tree. -/
 def macTree (revision : UInt64) (rows : LeanGtk.Mac.Ax.Rows) : Host μ ε ρ S Unit :=
   ask (.window (.macAccessibility revision rows))
 
+/-- What lean-gtk says about a panel, in the words of the files. -/
+def panelAnswer : LeanGtk.Mac.Panels.Completion → Msg
+  | .selected g => .files (.panel g.dialog.id (.chosen g.path (g.dialog.mode == .saveFile)))
+  | .cancelled d => .files (.panel d.id .cancelled)
+  | .failed d => .files (.panel d.id .failed)
+
 /-- What of lean-gtk's services the viewer uses (module doc). -/
-def macServices : LeanGtk.Mac.Service.Config σ μ := { pasteboard := true }
+def macServices : LeanGtk.Mac.Service.Config State Msg :=
+  { menu := some Chrome.systemMenus, pasteboard := true, accessibility := true
+    panel := some panelAnswer
+    about := some (.command .about)
+    opened := some fun file => .files (.openedOutside file.path) }
 
 /-- One turn of the loop, from the state that is kept. -/
 def macTurn : Unit → Host μ ε ρ (MacState σ μ ε ρ) (Sum LeanGtk.Mac.Loop.Stats Unit) := fun _ => do
@@ -92,22 +111,43 @@ def macConfig (fonts : LayoutFonts .default) (cfg : LeanGtk.Driver.Config) (chec
 (`Links.maxTitle`), and with the rest of the line these can just pass lean-gtk's limit. -/
 def macTitleMax : Nat := 1000
 
+/-- A text without the character that ends a text in C. -/
+def noZero (s : String) : String := if s.contains '\x00' then s.map fun c => if c == '\x00' then ' ' else c else s
+
+#guard noZero "a\x00b" == "a b" && noZero "é" == "é"
+
+/-- **A node with names that the system can read out**: lean-gtk ends the run for one with a zero character
+(`Mac/Ax.lean`, `text`), and names come from documents: titles, labels, files. Only the names change, not the keys. -/
+def plainNames (n : LeanGtk.Node μ) : LeanGtk.Node μ :=
+  { n with
+    props := { n.props with
+      text := noZero n.props.text, label := noZero n.props.label
+      accessibilityLabel := n.props.accessibilityLabel.map noZero
+      accessibilityValue := n.props.accessibilityValue.map noZero }
+    children := n.children.attach.map fun c => plainNames c.val }
+termination_by sizeOf n
+decreasing_by
+  have h := Array.sizeOf_lt_of_mem c.property
+  cases n
+  simp at h ⊢
+  omega
+
 /-- The program with titles that the window takes: lean-gtk ends the run for one of more than 4096 bytes
 (`Mac.Loop.Settings.of`), and a character has at most four. The program sends none with a zero character. -/
-def shortTitles (p : Program σ μ ε ρ) : Program σ μ ε ρ :=
+def macTexts (p : Program σ μ ε ρ) : Program σ μ ε ρ :=
   { p with scene := fun s =>
       let scene := p.scene s
-      { scene with title := (scene.title.take macTitleMax).toString } }
+      { scene with title := noZero (scene.title.take macTitleMax).toString, content := scene.content.mapNodes plainNames } }
 
 /-- **The macOS host of the program `p`** as one program of the effect layer: it opens the window and returns
 when the program ends. `checkFrames` reads every frame back and compares it, for tests. -/
-def runMac (fonts : LayoutFonts .default) (h : Handlers μ ε ρ) (p : Program σ μ ε ρ)
+def runMac (fonts : LayoutFonts .default) (h : Handlers Msg ε ρ) (p : Program State Msg ε ρ)
     (cfg : LeanGtk.Driver.Config) (checkFrames : Bool := false) : App LeanGtk.Mac.Loop.Stats :=
-  match LeanGtk.Mac.Loop.start (τ := μ) (shortTitles p) (macConfig fonts cfg checkFrames) .ordinary macServices with
+  match LeanGtk.Mac.Loop.start (τ := Msg) (macTexts p) (macConfig fonts cfg checkFrames) .ordinary macServices with
   | .error e => .throw (.userError (toString e))
   | .ok s => Host.toApp h s do
     tryFinally (drive macTurn turns ()) do
-      LeanGtk.Mac.Loop.cleanup mac (← getThe (MacState σ μ ε ρ))
+      LeanGtk.Mac.Loop.cleanup mac (← getThe (MacState State Msg ε ρ))
 
 end LeanPdf.Shell.Gui.Host
 
@@ -118,7 +158,7 @@ def macHost : WindowHost := fun fonts handlers prog config =>
   return (← Host.runMac fonts handlers prog config).code
 
 /-- How the viewer runs on macOS: ⌘ in place of Ctrl, the button order of the system, the pixels of the
-trackpad. -/
-def macSetup : Setup := { platform := .aqua }
+trackpad, the system's panels for files and its menu bar. -/
+def macSetup : Setup := { platform := .aqua, systemFiles := true, systemMenu := true }
 
 end LeanPdf.Shell.Gui
