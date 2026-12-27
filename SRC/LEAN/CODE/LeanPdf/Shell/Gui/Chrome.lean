@@ -37,6 +37,48 @@ def typing (s : State) : Option Typing :=
 def Part.still (c : Part) : Part :=
   if c.typing.isNone then c else { c with typing := none, field := none, fields := c.fields + 1 }
 
+/-- A field gets the keyboard; its caret is at the end unless it had the keyboard already. -/
+def Part.write (c : Part) (f : Typing) : Part :=
+  { c with typing := some f, caret := if c.typing == some f then c.caret else .last }
+
+/-- The caret after a key, as lean-gtk moves it (`LeanGtk/App/Route.lean`, `editKey`). -/
+def caretAfter (k : LeanGtk.KeyEvent) (c : Caret) : Caret :=
+  let m := k.modifiers
+  match k.logical with
+  | .character ch =>
+    if !(m.control || m.meta) then (if c == .all then .last else c)
+    else if ch.toLower == 'a' then .all
+    else if ch.toLower == 'z' || ch.toLower == 'y' then .unknown
+    else c
+  | .left | .home | .up => .unknown
+  | .right | .down => if m.shift then (if c == .last then .last else .unknown) else if c == .all then .last else c
+  | .end => if m.shift && c != .last then .unknown else .last
+  | .space | .backspace | .delete => if c == .all then .last else c
+  | _ => c
+
+/-- Most characters that a paste into a field brings: none of them takes a long text. -/
+def mostPasted : Nat := 1000
+
+/-- **A paste into a field**: on one line. It replaces the whole text if that is selected and goes behind it
+otherwise, which is where the caret mostly is; where it is not, the status line says so (in the find bar
+only until the search says what it found). -/
+def paste (s : State) (f : Typing) (text : String) : Step Part :=
+  let c := s.chrome
+  let text := (oneLine (text.take mostPasted).toString).trimAscii.toString
+  if typing s != some f || text.isEmpty then .same c
+  else
+    let old := match f with
+      | .page => c.field.getD ""
+      | .goto => c.gotoText.getD ""
+      | .find => s.overlay.findText
+    let new := if c.caret == .all then text else old ++ text
+    let c := if c.caret == .unknown && !old.isEmpty then say s c "pasted at the end of the field" else c
+    let c := { c with caret := .last }
+    match f with
+    | .page => .same { c with field := some new }
+    | .goto => .same { c with gotoText := some new }
+    | .find => { part := c, send := [.overlay (.find (.edit new))] }
+
 /-- Goes to the page that `text` names, or says that there is none. -/
 def goto (s : State) (part : Part) (text : String) : Step Part :=
   match Toolbar.parseEntry (labelsOf s) s.pages.size text with
@@ -127,8 +169,9 @@ def pressed (s : State) (p : Pointer) (button : UInt8) (act : Option LeanGtk.Use
       else
       let c := match fieldAt s x y with
         | some f =>
-          if c.typing == some f then c
-          else { c with typing := some f, field := if f == .page then some "" else none }
+          if c.typing == some f then { c with caret := .unknown }
+          else { c with typing := some f, field := if f == .page then some "" else none
+                        caret := if f == .page then .last else .unknown }
         | none => c.still
       { part := c
         send := .pressed place :: blur ++ (if place == .pages then .pointer p act ::
@@ -144,13 +187,13 @@ def update (m : Msg) (s : State) : Step Part :=
   let c := s.chrome
   match m with
   | .status text => .same (say s c text)
-  | .page (.edit text) => .same { c with field := some text, typing := some .page }
+  | .page (.edit text) => .same { c.write .page with field := some text }
   | .page .commit => match c.field with
     | some text => if text.isEmpty then .same c.still else goto s c.still text
     | none => .same c
   | .page .revert => .same c.still
   | .goto (.edit text) =>
-    if c.gotoText.isSome then .same { c with gotoText := some text, typing := some .goto }
+    if c.gotoText.isSome then .same { c.write .goto with gotoText := some text }
     else if s.pages.isEmpty then .same c
     else { part := { c.still with gotoText := some text }
            send := [.opening .goto, .chrome (.typeIn .goto)] }
@@ -163,8 +206,8 @@ def update (m : Msg) (s : State) : Step Part :=
     | none => .same c
   | .goto .revert => .same { c.still with gotoText := none }
   | .typeIn f =>
-    { part := { c with typing := some f }
-      cmds := [.focus (Look.fieldId c f)] }
+    { part := c.write f, cmds := [.focus (Look.fieldId c f)] }
+  | .paste f text => paste s f text
   | .contextMenu position =>
     if s.pages.isEmpty then .same c else .same { c.pop .context with menuAt := some position }
   | .filesTouched => { part := c.shut, cmds := [.app (.log .filesTouched)] }
@@ -295,10 +338,10 @@ def panelKey (s : State) (k : LeanGtk.KeyEvent) : Option (Step Part) :=
   | .end => by' 1000000
   | _ => if k.modifiers.control || k.modifiers.meta then none else some (.same c)
 
-/-- The keys of a field: Enter goes, Escape gives up, and whatever writes or moves in the text is no
+/-- The keys of a field: Enter goes, Escape gives up, Ctrl+V pastes (lean-gtk's field does not), and whatever writes or moves in the text is no
 command. -/
 def typingKey (f : Typing) (k : LeanGtk.KeyEvent) (s : State) : Option (Step Part) :=
-  let c := s.chrome
+  let c := { s.chrome with caret := caretAfter k s.chrome.caret }
   let send (m : Gui.Msg) : Option (Step Part) := some { part := c, send := [m] }
   let primary := k.modifiers.control || k.modifiers.meta
   match f, k.logical with
@@ -310,7 +353,9 @@ def typingKey (f : Typing) (k : LeanGtk.KeyEvent) (s : State) : Option (Step Par
   | .find, .escape => some { part := c.still, send := [.overlay (.find .stop)] }
   | _, .function _ => none
   | _, .character ch =>
-    if primary && !['a', 'z', 'y', 'x', 'c', 'v'].contains ch.toLower then none else some (.same c)
+    if primary && ch.toLower == 'v' then
+      some { part := c, cmds := [.clipboardRead fun text => .chrome (.paste f text)] }
+    else if primary && !['a', 'z', 'y', 'x', 'c'].contains ch.toLower then none else some (.same c)
   | _, _ => some (.same c)
 
 /-- **The keys that belong to an open menu, a panel or a field**: asked right after the questions about

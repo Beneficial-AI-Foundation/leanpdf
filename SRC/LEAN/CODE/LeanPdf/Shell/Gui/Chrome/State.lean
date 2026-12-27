@@ -79,6 +79,17 @@ inductive Typing where
   | find
   deriving DecidableEq, Repr
 
+/-- **What is known about the caret of the field that has the keyboard.** lean-gtk keeps the caret to itself, so
+this follows the keys and presses. It decides what a paste does. -/
+inductive Caret where
+  /-- After the last character. -/
+  | last
+  /-- The whole text is selected. -/
+  | all
+  /-- Somewhere else, or a part of the text is selected. -/
+  | unknown
+  deriving DecidableEq, Repr
+
 /-- The messages of the chrome. -/
 inductive Msg where
   /-- Show this in the status line. -/
@@ -115,6 +126,8 @@ inductive Msg where
   | dismissPanel
   /-- Give the keyboard to a field of the bars. The find bar's owner sends it when it opens the bar. -/
   | typeIn (field : Typing)
+  /-- The text of the clipboard, asked for by a paste into this field. -/
+  | paste (field : Typing) (text : String)
   /-- Another page or document is shown than before the last message. Sent by the dispatcher. -/
   | turned
 
@@ -142,6 +155,8 @@ structure Part where
   /-- Counts the ends of typing in a field. It is part of the fields' keys: lean-gtk has no way to take the
   focus from a node, but a node with another key does not have it (need N5). -/
   fields : Nat := 0
+  /-- Where the caret of that field is. -/
+  caret : Caret := .last
   /-- The text of the open go-to bar. -/
   gotoText : Option String := none
   /-- Where the context menu is open. -/
