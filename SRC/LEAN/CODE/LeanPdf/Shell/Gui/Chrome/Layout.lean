@@ -52,7 +52,7 @@ def Band.height : Band → Int
 def above (s : State) : List Band :=
   let c := s.chrome
   if !s.opts.bars then [] else
-  (if showsIdentity s then [.identity] else []) ++ (if c.hidden.menubar then [] else [.menubar]) ++
+  (if showsIdentity s then [.identity] else []) ++ (if c.hidden.menubar || s.opts.systemMenu then [] else [.menubar]) ++
     (if c.hidden.toolbar then [] else [.toolbar]) ++ (if c.gotoText.isSome then [.goto] else []) ++
     (if s.overlay.findOpen then [.find] else [])
 

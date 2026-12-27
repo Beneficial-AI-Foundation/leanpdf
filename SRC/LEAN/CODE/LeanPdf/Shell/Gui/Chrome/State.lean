@@ -100,6 +100,11 @@ inductive Msg where
   | goto (f : Field)
   /-- Show the context menu at this point, logical pixels of the window. -/
   | contextMenu (position : LeanGtk.Point)
+  /-- Go to full screen, or leave it. -/
+  | toggleFullScreen
+  /-- The system says that the window is in full screen now, or that it is not: after our wish, or by its green
+  button. -/
+  | fullScreenIs (on : Bool)
   /-- Ask for the files the viewer touched, to show them. -/
   | filesTouched
   /-- The files touched. -/
@@ -189,6 +194,8 @@ structure Part where
   about : Bool := false
   /-- The window is in full screen. -/
   fullScreen : Bool := false
+  /-- The document asked for that: the side bar becomes what it wants when full screen ends. -/
+  fullScreenAsked : Bool := false
   /-- The page mode for when it leaves full screen. -/
   afterFullScreen : Doc.OpenSettings.PageMode := .useNone
   /-- What the document asked to hide. -/

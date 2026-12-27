@@ -76,6 +76,12 @@ structure Options where
   /-- Files can be dropped on the window. Known (gap 13, lean-gtk issue 47, row 30.41): under X11 a source that closes
   its display right after its drop ends the viewer. -/
   takesDrops : Bool := true
+  /-- **The system names files** (macOS): its Open and Save panels stand in for the chooser in the window
+  (`Files/Panel.lean`), and the grant for a dropped file comes with the names of the files, so that the viewer does not
+  tell the monitor of a drop itself. -/
+  systemFiles : Bool := false
+  /-- The menus are in the menu bar of the system (macOS, `Chrome/System.lean`), not in the window. -/
+  systemMenu : Bool := false
   /-- The toolkit's fonts, to draw the texts of the bars once and for all (`Chrome/Still.lean`). Without
   them, as in tests, these texts are in the window but nothing is drawn. -/
   fonts : Option (LeanGtk.LayoutFonts .default) := none
