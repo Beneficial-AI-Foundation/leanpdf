@@ -111,7 +111,8 @@ executables are judged as before (`--require viewer-gtk` turns the line into a f
   initialised even if `main` does not reach it. No `LeanGtk` module at all may be imported by an
   executable that is not the lean-gtk viewer (D30 (5)), which also means that none of its constants
   is reachable there. The lean-gtk viewer may import neither the umbrella `LeanGtk` nor a sound
-  module (D30 (6)): one with `Audio`, `Pulse` or `Sound` in a component of its name.
+  module (D30 (6)): one with `Audio`, `Pulse` or `Sound` in a component of its name. No scanned
+  executable may import the test driver `LeanPdf.Shell.Gui.Test` (`guiTests`, task 30.15).
 
 ## The allowlist
 
@@ -408,11 +409,15 @@ def isSound (m : Name) : Bool :=
   under [toolkitRoot] m && m.components.any fun c =>
     ["Audio", "Pulse", "Sound"].any fun w => (c.toString.splitOn w).length > 1
 
+/-- The modules of `viewer-gtk-test` (task 30.15): test code, which no scanned executable may import. -/
+def guiTests : Name := `LeanPdf.Shell.Gui.Test
+
 /-- **The rules on imported modules** (module doc, "The lean-gtk viewer"): the modules `mods` of an
 executable that may not be there, each with the reason. `gtk`: it is a lean-gtk viewer. -/
 def moduleFaults (gtk : Bool) (mods : Array Name) : Array (Name × String) :=
   mods.filterMap fun m =>
-    if !under [toolkitRoot] m then none
+    if under [guiTests] m then some (m, "the test driver of the lean-gtk viewer (viewer-gtk-test), never shipped")
+    else if !under [toolkitRoot] m then none
     else if !gtk then some (m, "a lean-gtk module in an executable that is not the lean-gtk viewer")
     else if m == toolkitRoot then some (m, "the umbrella of lean-gtk")
     else if isSound m then some (m, "a sound module of lean-gtk")
@@ -920,6 +925,8 @@ def moduleCases : List (String × Bool × List Name × List Name) := [
   ("planted: a lean-gtk module in the Tk viewer", false, [`P.App, `LeanGtk.View.Text],
     [`LeanGtk.View.Text]),
   ("lean-gtk without sound in its viewer", true, [`P.App, `P.Audio, `LeanGtk.Backend.X11.Host], []),
+  ("planted: the test driver in a viewer", true, [`P.App, `LeanPdf.Shell.Gui.Main, `LeanPdf.Shell.Gui.Test.Drive],
+    [`LeanPdf.Shell.Gui.Test.Drive]),
   ("planted: the umbrella", true, [`LeanGtk, `LeanGtk.View.Text], [`LeanGtk]),
   ("planted: sound modules", true, [`LeanGtk.Audio.Mix, `LeanGtk.Backend.Audio.Null,
       `LeanGtk.Backend.Pulse.Address, `LeanGtk.Driver.MacAudio, `LeanGtk.App.SoundBoard,
