@@ -1134,6 +1134,23 @@ lean_obj_res leanpdf_worker_env_count(void) {
  *     mem_bytes, AS = 2 · mem_bytes) made every later mapping fail (CI run 45303741160: the
  *     confined probe aborted, a 2048 MiB worker died on a 124 MB render). Reserved but
  *     untouched arena pages are not resident, so the watchdog measures what is used.
+ *   Linux, task threads (task 30.51): every thread that the Lean runtime starts has a stack of
+ *     1 GiB, mapped read-write, so it counts in full against both limits although it is hardly
+ *     touched. The runtime starts them when tasks are spawned, one per processor at most. The 2x
+ *     of a 2048 MiB ceiling has room for three; the fourth got ENOMEM, the runtime threw "failed
+ *     to create thread" and the worker aborted, on every JPEG 2000 image with some coded data.
+ *     So all task threads are started here, at most LEANPDF_TASK_THREADS of them, before the
+ *     mappings are counted. They are part of the baseline, and none is started later:
+ *       RLIMIT_DATA before: arena 1 GiB + 2 stacks (main, event loop)          + 2 x 2048 MiB
+ *                           = 3077 + 4096 = 7173 MiB
+ *       RLIMIT_DATA now:    arena 1 GiB + 2 stacks + 4 stacks of task threads  + 2 x 2048 MiB
+ *                           = 7174 + 4096 = 11270 MiB
+ *       RLIMIT_AS before 3222 + 4 x 2048 = 11414 MiB, now 7574 + 4 x 2048 = 15766 MiB
+ *     What the worker may map after the start is as before (2x and 4x), and no longer has to hold
+ *     stacks. The number stays exact because nothing in the worker spawns a dedicated task, and
+ *     no task waits for another one (a pool thread that waits makes the runtime start one more):
+ *     the decoders' tasks are leaves, only the request thread waits. The watchdog's own thread
+ *     (8 MiB of stack) comes after the count, as before.
  * CPU (`cpu_s` > 0): RLIMIT_CPU. The soft limit is re-armed before every request
  *   (`leanpdf_worker_arm_cpu`) to the CPU time used so far + cpu_s + 1, so a long-lived
  *   worker is not ended by the CPU time of earlier requests; crossing it sends SIGXCPU, whose
@@ -1287,10 +1304,54 @@ static int leanpdf_start_watchdog(void) {
 }
 #endif
 
+#if defined(__linux__)
+/* The processors as the runtime counts them (not in lean.h). */
+extern uint32_t lean_internal_get_hardware_concurrency(lean_obj_arg unit);
+
+/* The most threads for `Task.spawn` in the worker ("Task threads" above). */
+#define LEANPDF_TASK_THREADS 4u
+
+static pthread_mutex_t leanpdf_start_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t leanpdf_start_all = PTHREAD_COND_INITIALIZER;
+static unsigned leanpdf_start_missing = 0;
+
+/* A task that ends only when all tasks of its kind run, so that each has a thread of its own. */
+static lean_obj_res leanpdf_start_task(lean_obj_arg unit) {
+  lean_dec(unit);
+  pthread_mutex_lock(&leanpdf_start_lock);
+  if (--leanpdf_start_missing == 0) pthread_cond_broadcast(&leanpdf_start_all);
+  while (leanpdf_start_missing != 0) pthread_cond_wait(&leanpdf_start_all, &leanpdf_start_lock);
+  pthread_mutex_unlock(&leanpdf_start_lock);
+  return lean_box(0);
+}
+
+/* Replaces the task manager that `main` made by one of at most LEANPDF_TASK_THREADS threads, and
+ * starts them all; how many. No task exists yet: what the modules initialise runs before `main`
+ * makes a manager, and the startup spawns none. */
+static unsigned leanpdf_start_task_threads(void) {
+  unsigned n = lean_internal_get_hardware_concurrency(lean_box(0));
+  if (n == 0) n = 1;
+  if (n > LEANPDF_TASK_THREADS) n = LEANPDF_TASK_THREADS;
+  lean_finalize_task_manager();
+  lean_init_task_manager_using(n);
+  pthread_mutex_lock(&leanpdf_start_lock);
+  leanpdf_start_missing = n;
+  pthread_mutex_unlock(&leanpdf_start_lock);
+  lean_object *t[LEANPDF_TASK_THREADS];
+  for (unsigned i = 0; i < n; i++)
+    t[i] = lean_task_spawn(lean_alloc_closure((void *)leanpdf_start_task, 1, 0), lean_box(0));
+  for (unsigned i = 0; i < n; i++) lean_dec(lean_task_get_own(t[i]));
+  return n;
+}
+#endif
+
 lean_obj_res leanpdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
   char buf[640];
   size_t n = 0;
   buf[0] = 0;
+#if defined(__linux__)
+  unsigned threads = leanpdf_start_task_threads(); /* before the mappings are counted */
+#endif
   if (mem_bytes > 0) {
 #if defined(__APPLE__)
     struct rlimit r = { (rlim_t)mem_bytes, (rlim_t)mem_bytes };
@@ -1353,10 +1414,11 @@ lean_obj_res leanpdf_worker_fence(uint64_t mem_bytes, uint32_t cpu_s) {
     n += (size_t)snprintf(buf + n, sizeof buf - n,
                           "memory: private resident watchdog %llu MiB / 10 ms (at start %llu "
                           "MiB); backstop RLIMIT_DATA %llu MiB (at start %llu MiB + 2x), "
-                          "RLIMIT_AS %llu MiB (at start %llu MiB + 4x)",
+                          "RLIMIT_AS %llu MiB (at start %llu MiB + 4x); %u task threads",
                           (unsigned long long)(mem_bytes >> 20), (unsigned long long)(priv >> 20),
                           (unsigned long long)(data_lim >> 20), (unsigned long long)(data >> 20),
-                          (unsigned long long)(as_lim >> 20), (unsigned long long)(vsz >> 20));
+                          (unsigned long long)(as_lim >> 20), (unsigned long long)(vsz >> 20),
+                          threads);
 #else
     return leanpdf_io_fail("memory fence: not available on this platform");
 #endif

@@ -20,7 +20,8 @@ order:
    of the startup flags `--mem-limit-mib=` / `--cpu-limit-s=`, outside Lean's cost model
    (a watchdog thread on the private resident memory: macOS `phys_footprint`, Linux
    `/proc/self/statm` through a descriptor opened before confinement, with `RLIMIT_DATA` /
-   `RLIMIT_AS` relative to the startup mappings as a kernel backstop (task 12.c1);
+   `RLIMIT_AS` relative to the startup mappings as a kernel backstop (task 12.c1), among them
+   the stacks of the at most 4 threads for tasks, which are all started first (task 30.51);
    `RLIMIT_CPU` on both, re-armed before every request by `armCpu`). A fence that cannot be
    installed is a confinement failure (exit 4).
 4. **Confinement** (`confine`): macOS seatbelt (`(deny default)`), Linux seccomp-bpf
