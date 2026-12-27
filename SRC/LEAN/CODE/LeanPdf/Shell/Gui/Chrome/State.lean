@@ -44,7 +44,7 @@ def Box.has (b : Box) (x y : Int) : Bool := b.x â‰¤ x && x < b.x + b.w && b.y â‰
 structure Spot where
   /-- Its name in the window. -/
   key : String
-  /-- `Canvas.Part.clicks` when it was drawn: with every click a control becomes another node of the
+  /-- `Look.birth` when it was drawn: with every click a control becomes another node of the
   toolkit, whose "pointer has left" must not end the visit of the new one. -/
   clicks : Nat
   /-- Its tooltip; empty: none. -/
@@ -157,6 +157,11 @@ structure Part where
   fields : Nat := 0
   /-- Where the caret of that field is. -/
   caret : Caret := .last
+  /-- The control of the bars that Tab has reached, by its key (`Look.control`). -/
+  ring : Option String := none
+  /-- Counts the presses of Tab. It is part of the controls' keys, as `fields` is of the fields': lean-gtk moves
+  a focus of its own with Tab, does not say where to, and would let Enter press what has it (need N5). -/
+  tabs : Nat := 0
   /-- The text of the open go-to bar. -/
   gotoText : Option String := none
   /-- Where the context menu is open. -/

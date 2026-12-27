@@ -15,7 +15,7 @@ are known without lean-gtk's layout, and no part of the window depends on anothe
 
 **A control is a drawn node, not lean-gtk's button** (`control`): a button has square corners and turns
 white with a blue edge under the pointer, and after a click it keeps the keyboard focus, so that Space,
-which scrolls, would press it again. The price is that Tab does not reach the controls (need N5).
+which scrolls, would press it again. Tab goes round the bars by `Chrome.stops`, and `control` draws the ring.
 -/
 
 namespace LeanPdf.Shell.Gui.Look
@@ -164,6 +164,13 @@ def Face.fill (f : Face) (isOn : Bool) : Option Rgba :=
   | .rest => if isOn then some Look.on else none
   | .off => none
 
+/-- Part of the key of every control: a control is another node after a click and after Tab, so that lean-gtk's
+own focus, which nobody sees, does not stay on it. -/
+def birth (s : State) : Nat := s.canvas.clicks + s.chrome.tabs
+
+/-- The name of the nodes of controls; `Chrome.stops` looks for it. -/
+def controlNode : String := "Control"
+
 /-- **A control**: a tap sends `tap`; `none`: it cannot be used now. `key` names it in the whole window.
 `draw` gets its look, its rectangle in device pixels and the device pixels of one logical pixel. -/
 def control (s : State) (b at' : Box) (key name : String) (tap : Option Gui.Msg)
@@ -172,15 +179,18 @@ def control (s : State) (b at' : Box) (key name : String) (tap : Option Gui.Msg)
   let c := s.chrome
   let here := c.hover.any (·.key == key)
   let face : Face := if tap.isNone then .off else if here && c.held then .press else if here then .hover else .rest
-  let spot : Spot := { key, clicks := s.canvas.clicks, tip, at' }
+  let spot : Spot := { key, clicks := birth s, tip, at' }
   place b at' <| .emit {
-    kind := .custom "Control"
-    key := some (Storable.encode (key, s.canvas.clicks))
+    kind := .custom controlNode
+    key := some (Storable.encode (key, birth s))
     props := {
-      minimum := ⟨len at'.w, len at'.h⟩, disabled := tap.isNone && tip.isEmpty
+      minimum := ⟨len at'.w, len at'.h⟩, disabled := tap.isNone && tip.isEmpty, label := key
       accessibilityLabel := some name, accessibilityRole := some role, checked
-      draw := some fun frame scale _ => .container
-        (draw face ⟨.ofPx frame.x0, .ofPx frame.y0, .ofPx frame.x1, .ofPx frame.y1⟩ scale.factor) }
+      draw := some fun frame scale _ =>
+        let r : Rect := ⟨.ofPx frame.x0, .ofPx frame.y0, .ofPx frame.x1, .ofPx frame.y1⟩
+        let k := scale.factor
+        .container (draw face r k ++
+          if c.ring == some key then [.border r (.ofRat (4 * k)) (.ofRat (2 * k)) (.solid focus)] else []) }
     handlers := { onTap := tap, onHover := some fun inside => .chrome (.hover spot inside) } }
 
 /-- A round button with an icon, 32 pixels wide, as in the Tk viewer. -/
