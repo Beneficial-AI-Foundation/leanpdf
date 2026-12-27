@@ -323,24 +323,39 @@ included, to the linker of a `lean_exe`, and only linking from an archive leaves
 
 ## 7. The route of a worker answer (G3)
 
-lean-gtk takes the reply to an application effect only as the return value of `Jobs.Ops.effect`. A handler
-that returns `none` has answered: a later reply has no way in. The handler must not wait either, because
-the window would stand still.
+The handler of an effect must not wait, because the window would stand still. Since lean-gtk #40 it may answer
+`.later`, and the loop asks for late answers (`Jobs.Ops.arrived`) when its wait has ended. Built in 30.28:
 
-**Now: the timer.**
+1. `update` issues `Cmd.app (Fx.work (.ask ..))`. The handler queues the request at the worker's session, notes its
+   promise under a number and returns `none`.
+2. While requests are open, one effect `WorkFx.watch` is under way (`Work.Part.watching`). It is `WorkFx.collect`
+   with a late answer: what is there is answered at once (`Reply.news`). If nothing is, the host notes the `EffectId`
+   (`Handlers.park`) and answers `.later`.
+3. The dispatcher task of the session resolves the promise: with an answer, or because the deadline or the 250 ms of a more
+   urgent request are over. **After `Op.resolve` the interpreter rings** (`Run.Backend.ring`), which ends the present or the
+   next wait of the window.
+4. The loop asks `Session.arrived`, which takes all answers that are there and gives them under the noted id. If requests are
+   left, step 2 begins again. (A first version only knocked and let `update` collect. At scale 2 that lost the gain while
+   scrolling, because a frame could come between the two.)
+5. A timer collects too, every `slowMs` = 250 ms while requests are open. So a ring that is lost costs time, not a page. After
+   the last answer it fires once more.
 
-1. `update` issues `Cmd.app (Fx.work r)`. The handler calls `Session.submit`, stores the task under a
-   number and returns `none`.
-2. While requests are open, `update` keeps one `Cmd.after 15000000 Msg.workTick` running. 15 ms is
-   today's `pollMs` (`App/Viewer.lean:1001`).
-3. `workTick` issues `Fx.collect`. The handler asks each stored task with `Op.poll` and returns
-   `some (Reply.work answers)`; `Program.onEffect` makes it a message.
+| | What ends the wait | Why no ring is lost between two waits |
+|---|---|---|
+| X11 | `Run/Display.lean`: a pair of sockets in the process, whose one end is the second descriptor of `lgtk_wait`. Told as `DisplayReady.interrupted`, which `Host.lean` hands on as `XHost.Bell` | the byte stays in the socket until a wait takes it |
+| macOS | `lgtk_mac_wake` | `lgtkRung` (`c/macos/lgtk_appkit.m` 102 to 107) is looked at before the wait (116) and cleared only when a wait ends without a record (134) |
+| Windows | `lgtk_win_wake` | `g.rung` (`c/win/lgtk_win.c` 1239 to 1246) is looked at before the wait and cleared only when a wait ends for it (1226 to 1229). Without a window the ring is dropped; the loop hands out effects only after the window is open |
 
-Cost: up to 15 ms per answer, and wake-ups while work is open. An idle viewer has no timer.
-
-**Wanted ([lean-gtk #40](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/40)):** a late reply
-to an `EffectId`, with something that wakes the loop's wait. Then steps 2 and 3 go away; `Msg` and
-`Reply` stay.
+* **Monitor.** No new operation. `Op.resolve` and `Op.displayWait` or `Op.window` are the same, and in the model every result of
+  a wait was possible before. No statement changed. Every effect still goes through `Session.effect`, which
+  `chooser_grant_is_selection` (5) speaks about.
+* **The descriptors** of the pair are never closed, so a late ring cannot meet a number that was given to another file. The worker
+  does not get them (`SOCK_CLOEXEC`). A full pair refuses the byte without blocking; then enough rings are waiting.
+* **Not better:** `Op.resolve` also wakes the idle dispatcher, so a request to an idle worker costs one extra pass of the loop.
+  The session looks at its worker every 1 ms while a request runs (`Session.serve`), in a thread of its own. The note why a
+  worker was replaced comes with the next answer or the slow timer, not within 15 ms. Files and links keep their timers.
+* **Other routes:** `Route.timer` (15 ms, until 30.28) and `Route.task` remain for `viewer-gtk-times`. The figures are in
+  `viewer-baseline.md`, "The worker's answer".
 
 ## 8. Messages, effects, state (built in 30.10b)
 
@@ -578,7 +593,7 @@ named here is declared. It cannot judge the reasons. `opts` is `Gui.Options`, `d
 | `hidden` | `chrome.hidden` |
 | `openNote` | `chrome.openNote` |
 | `slots` `layoutKey` | `canvas.places`, `canvas.zooms`; the layout is computed again when something it depends on changes |
-| `renderQueued` `pollQueued` `openPollQueued` | `work.ticking`: one timer |
+| `renderQueued` `pollQueued` `openPollQueued` | `work.watching`, and `work.ticking`: one timer |
 | `pool` | `work.pool` |
 | `budgetWait` | `work.pending`: a request that waits has no ticket yet (30.14) |
 | `poolPeak` `budgetWaits` `budgetDegraded` `budgetRefused` `budgetUnreserved` `searchStops` | not needed: counters for the Tk smoke runs |
@@ -811,7 +826,6 @@ file named on the command line, on a display that asks for no cookie.
 | Links: accept `link_after_confirmation`, or wait for an activation-checked effect in lean-gtk | the human |
 | A separate folder for specs that name `LeanGtk` (§2.4) | the human, with 30.19's file list |
 | Theorem from the runtime's effects to `jobs.effect`, and that a ledger is a replay of the input | lean-gtk |
-| Late effect replies (#40) | lean-gtk |
 | Speed of the carrier with real frames: not measured | 30.9 |
 
 ## Appendix A. `Shell/Gui/Host.lean`

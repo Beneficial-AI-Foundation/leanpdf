@@ -33,7 +33,7 @@ LeanPDF; an unmet requirement is lean-gtk's work or a listed difference.
 | G1b | Links on Windows and macOS (`openURI`) | not met | none | full: our `Op.openUri` | 30.12, 30.16, 30.17 |
 | G1c | Windows files on network paths | not met | none | none | 30.17 |
 | G2 | Speed of a frame | met on X11, measured in 30.9 | none | none: it is a gate | 30.9, 30.21 |
-| G3 | Late answer to an application effect | not met | [#40](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/40) | timer or task route | 30.9, 30.14, then 30.28 |
+| G3 | Late answer to an application effect | met at `1a8751e4`, used since 30.28 | [#40](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/40) | a timer of 250 ms beside it | 30.9, 30.14, then 30.28 |
 | G4a | macOS: start from an app bundle | met since `28c5ac5` | [PR #35](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/35) | none | 30.16 |
 | G4b | macOS: title and size bounds follow the view | met since `28c5ac5` | [PR #27](https://github.com/Beneficial-AI-Foundation/lean-gtk/pull/27) | none for the title | 30.16 |
 | G4c | macOS: full screen | not met | [#41](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/41) | none | 30.30 |
@@ -157,8 +157,14 @@ system version and what was seen.
 
 ## G3 A late answer to an application effect
 
-* **State:** not met.
-* **Evidence:** the handler is `effect : ε → m (Option ρ)` (`LeanGtk/Backend/Jobs.lean:105`) and is called in
+* **State:** met at `1a8751e4`, and used since 30.28 (`gtk-shell-design.md` §7): `Jobs.Ops.defer` and `Jobs.Ops.arrived`
+  (`LeanGtk/Backend/Jobs.lean`), `XHost.Ops.bell`, `lgtk_mac_wake`, `lgtk_win_wake`. Of the acceptance test: (1) is lean-gtk's
+  own (`Spec/Correctness/LateLoop.lean`, `MacLate.lean`, `WinLate.lean`); ours are the cases `gui.work.ring` and `gui.work.deaf`,
+  `display-probe`, and the smoke programs for macOS and Windows. (2) on X11 with other steps (40 jumps of 7 pages): median 3 to 4 ms at
+  scale 1 and 8 ms at scale 2. The p95 is under 16.7 ms in one of three runs at scale 1 and in two of three at scale 2
+  (`viewer-baseline.md`), so it is **not met in every run**. (3) **not met**: 6 to 9 wake-ups in 5 s, as with the timer; not traced.
+  (2) and (3) are not measured on macOS and Windows.
+* **Before that,** at the first pin: the handler is `effect : ε → m (Option ρ)` (`LeanGtk/Backend/Jobs.lean:105`) and is called in
   the loop (:116). `none` acknowledges the effect; no later answer is possible
   (`LeanGtk/Backend/X11/Host.lean:214`). It is a property of the `Ops` records, so our own host has the same
   limit. The runtime itself takes late answers: `Embed.Input.effectDone`
@@ -172,7 +178,7 @@ system version and what was seen.
   the run goes on. (2) `viewer-gtk` on X11: scroll FILE at 300 % so that new tiles are needed. Measure the time from
   the worker's answer in our `read` to the frame that shows it. Seen: p95 under one frame (16.7 ms). (3) Idle for
   5 s with FILE open: 0 wake-ups. (2) and (3) are repeated on macOS and Windows.
-* **Fallback:** yes, two routes.
+* **Fallback:** two routes, both still there (`Options.route`), neither the default.
   * *Timer route* (planned in 30.9): the handler sends the request and returns `none`; `Cmd.after` asks again
     every 15 ms while requests are open. Cost: up to 15 ms per answer and about 67 wake-ups a second meanwhile.
   * *Task route* (host route, found for this document): the host also supplies `launch` and
