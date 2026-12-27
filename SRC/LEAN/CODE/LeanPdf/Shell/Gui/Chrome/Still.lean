@@ -1,6 +1,7 @@
 import LeanPdf.Shell.Gui.Chrome.Icons
 import LeanGtk.Tree.ToLayout
 import LeanGtk.Tree.Fast.Spans
+import LeanGtk.Text.BidiPaint
 import Std.Data.HashMap
 
 /-!
@@ -67,8 +68,39 @@ def paint (w h : Nat) (d : DisplayList) : Image :=
       opacity := 255, children := #[] }
   Spans.renderFresh ⟨node, none⟩ (.ofRect all) w h Rgba.transparent
 
-/-- **Draws a picture** at `k` device pixels per logical pixel; a text that cannot be set is an empty
-one. -/
+/-- Whether a character may belong to a script that is written from right to left: Hebrew, Arabic, Syriac and
+their neighbours, the presentation forms, and the planes with old scripts. -/
+def rightToLeft (c : Char) : Bool :=
+  let n := c.toNat
+  (0x590 ≤ n && n < 0x900) || (0xfb1d ≤ n && n < 0xfe00) || (0xfe70 ≤ n && n < 0xff00) ||
+    (0x10800 ≤ n && n < 0x11000) || (0x1e800 ≤ n && n < 0x1f000)
+
+/-- A line of text and its width. A text with letters from right to left is set in the order in which it is
+read (Unicode's rules, `LeanGtk/Text/BidiLayout.lean`); its first letter with a direction decides for the line.
+lean-gtk joins no Arabic letters and builds no Indic syllables: each letter has its plain form. -/
+def Still.line (fonts : Fallback .default) (size : Len) (text : String) (ink : Paint) :
+    Result (TextPaint × Size) := do
+  if !text.any rightToLeft then
+    let p := (← TextLeaf.ofString fonts size text).natural {}
+    return (← p.paint ink ⟨0, 0⟩, ⟨p.contentWidth, p.size.h⟩)
+  else
+    let buffer := (← TextBuffer.ofString .default text).select 0 0
+    let b ← BidiLayout.make fonts buffer ⟨.ofPx 65536, .ofPx 512⟩ size
+    -- A line from right to left stands at the right end of the wide box: back to the left.
+    let x := ((b.rows[0]?).map (·.source.x)).getD 0
+    return (← b.paintMirrored ink (b.scroll - ⟨x, 0⟩), ⟨b.source.contentWidth, b.source.metrics.height⟩)
+
+/-- What stands for a text that no font can set: one box for each character, `h` high. -/
+def boxes (count h : Nat) (ink : Rgba) : Image :=
+  let n := min count 200
+  let w := max 3 (h / 2)
+  paint (n * w + 2 * Still.margin) h (.container ((List.range n).map fun (i : Nat) =>
+    .border ⟨.ofPx (Still.margin + i * w + 1), .ofPx (h / 6), .ofPx (Still.margin + (i + 1) * w), .ofPx (h - h / 6)⟩
+      0 (.ofPx 1) (.solid ink)))
+
+/-- **Draws a picture** at `k` device pixels per logical pixel. A character that no font has is a box. A text
+that cannot be set at all is tried again with the toolkit's own font alone, in case a font of the system is
+broken, and then it is a row of boxes: never an empty line. -/
 def Still.image (fonts : LayoutFonts .default) (k : Rat) (t : Still) : Image :=
   let ink := unpacked t.colour
   match t.kind with
@@ -76,18 +108,20 @@ def Still.image (fonts : LayoutFonts .default) (k : Rat) (t : Still) : Image :=
     let side := (32 * k).ceil.toNat
     paint side side (drawIcon t.what 0 0 k ink)
   | kind =>
-    let text : Result Image := do
-      let leaf ← TextLeaf.ofString (fonts.face kind.font) (fonts.size kind.font) t.what
-      let p := leaf.natural {}
-      let glyphs ← p.paint (.solid ink) ⟨0, 0⟩
+    let size := fonts.size kind.font
+    let text (face : Fallback .default) : Result Image := do
+      let (glyphs, box) ← line face size t.what (.solid ink)
       let m : Aff := ⟨k, 0, 0, k, margin, 0⟩
       let glyphs : TextPaint := { glyphs with
         glyphs := glyphs.glyphs.map fun g => { g with placement := g.placement * m } }
-      let w := (p.contentWidth.toRat * k).ceil.toNat + 2 * margin
-      return paint (min w 16384) (min (p.size.h.toRat * k).ceil.toNat 512) glyphs.displayList
-    match text with
+      let w := (box.w.toRat * k).ceil.toNat + 2 * margin
+      return paint (min w 16384) (min (box.h.toRat * k).ceil.toNat 512) glyphs.displayList
+    let face := fonts.face kind.font
+    match text face with
     | .ok i => i
-    | .error _ => paint 1 1 (.container [])
+    | .error _ => match text { primary := face.primary } with
+      | .ok i => i
+      | .error _ => boxes t.what.length (size.toRat * k * 5 / 4).ceil.toNat ink
 
 /-- The name of the nodes that show a picture; `Gui/Stills.lean` looks for it in the window. -/
 def Still.node : String := "Still"

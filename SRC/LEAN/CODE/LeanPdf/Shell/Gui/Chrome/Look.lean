@@ -1,5 +1,7 @@
 import LeanPdf.Shell.Gui.Model
 import LeanPdf.Shell.Gui.Chrome.Icons
+import LeanPdf.Shell.Gui.Chrome.Widths
+import LeanPdf.Shell.App.Words
 import LeanGtk.Widgets.TextField
 import LeanGtk.View.Offset
 
@@ -54,38 +56,26 @@ def warning : Rgba × Rgba := (.ofRgb 0xff 0xf1 0xc2, .ofRgb 0x47 0x2d 0x00)
 
 /-! ### Text -/
 
-/-- The widths of the characters from space to `~` in Inter Regular, thousandths of the font size. lean-gtk
-gives a program no way to measure a text (need N11), and text that is too long would wrap. -/
-def advances : Array Nat := #[
-  281, 288, 466, 633, 642, 982, 644, 300, 365, 365, 501, 662, 288, 460, 288, 360, 631, 407, 610, 618, 646, 593,
-  620, 566, 619, 620, 288, 302, 662, 662, 662, 511, 966, 690, 654, 730, 722, 601, 590, 746, 743, 269, 571, 672,
-  565, 903, 753, 765, 639, 765, 644, 642, 646, 744, 690, 985, 682, 679, 629, 365, 360, 365, 471, 456, 323, 562,
-  612, 571, 612, 583, 370, 613, 591, 242, 242, 549, 242, 876, 591, 600, 612, 612, 376, 528, 327, 591, 562, 818,
-  546, 562, 552, 426, 333, 426, 662]
-
-/-- The width of a character, thousandths of the font size; one that is not in the table counts as a wide
-one. -/
-def advance (c : Char) : Nat := if c.toNat < 32 then 0 else advances[c.toNat - 32]?.getD 1000
-
 /-- The size of the small font (`Font.caption`), in which the window is written. -/
 def size : Nat := 13
 
 /-- The width of a text in the small font, logical pixels, rounded up. -/
-def width (s : String) : Int := ((s.foldl (fun n c => n + advance c) 0) * size + 999) / 1000
+def width (s : String) : Int := ((s.foldl (fun n c => n + Widths.advance c) 0) * size + 999) / 1000
 
 /-- The text, cut with `…` to `room` pixels. -/
 def fit (room : Int) (s : String) : String :=
-  -- No character is narrower than 3 pixels: a long text need not be read to its end.
+  -- No character is narrower than 3 pixels, but for marks: a long text need not be read to its end.
   let head := (s.take (room.toNat / 3 + 1)).toString
   if head.length == s.length && width s ≤ room then s
   else
     let room := (max 0 (room - 12)).toNat * 1000 / size
     let rec cut : List Char → Nat → List Char
       | [], _ => []
-      | c :: cs, used => if used + advance c ≤ room then c :: cut cs (used + advance c) else []
+      | c :: cs, used => if used + Widths.advance c ≤ room then c :: cut cs (used + Widths.advance c) else []
     String.ofList (cut head.toList 0) ++ "…"
 
 #guard width "of 15" == 30 && fit 100 "of 15" == "of 15"
+#guard width "Введение: ёлка" ≤ 100 && fit 100 "Введение: ёлка" == "Введение: ёлка"
 #guard fit 40 "a long name.pdf" == "a lo…" && width (fit 40 "a long name.pdf") ≤ 40
 
 /-! ### Boxes -/
@@ -142,9 +132,11 @@ def still (s : State) (b at' : Box) (t : Still) (align : HorizontalAlignment := 
             | .trailing => frame.x1 - i.w + Still.margin
           .transform ⟨1, 0, 0, 1, x, (frame.y0 + frame.y1 - i.h) / 2⟩ (.image i .nearest) } }
 
-/-- A line of text. In the small font it is cut to the box. -/
+/-- A line of text. In the small font it is cut to the box. What could reorder the text around it, or break the
+line, becomes a space, as in the identity line. -/
 def label (s : State) (b at' : Box) (text : String) (colour : Rgba := ink)
     (align : HorizontalAlignment := .leading) (kind : Still.Kind := .small) : LeanGtk.View Gui.Msg :=
+  let text := if text.any App.Links.unsafeChar then App.Viewer.identityClean text else text
   let what := if kind == .small then fit at'.w text else text
   if what.isEmpty then ⟨fun acc => (⟨⟩, acc)⟩ else still s b at' { kind, colour := packed colour, what } align
 
