@@ -84,5 +84,8 @@ try drop "drop $b" "$a" "$title$an" "the place takes files" "$title$bn"
 FAKE_WATCH="not built yet" try opened "opened $b" "$a" "$title$an" "plays opened" 'name "not built yet: opening' "!$title$bn"
 try full "menu Enter Full Screen|green|green|menu Exit Full Screen" "$a" "full screen on" "plays green" "plays green" "full screen off"
 FAKE_WATCH="%" try zoom "pinch 32768|menu Zoom in" "$a" "plays pinch" 'name "187%"' "plays menu" 'name "200%"'
+FAKE_LOOK=dark try dark "wait" "$a" "the appearance is asked for" "$title$an" "the lowest row is 2b2a33" "closed after"
+try change "dark|light|dark" "$a" "the appearance is asked for" "plays dark" "plays light" "plays dark" "the lowest row is 2b2a33"
+try light "dark|light" "$a" "plays dark" "plays light" "the lowest row is f9f9fa"
 FAKE_WATCH="Close" try about "about" "$a" "plays about" 'name "Close"'
 exit "$status"

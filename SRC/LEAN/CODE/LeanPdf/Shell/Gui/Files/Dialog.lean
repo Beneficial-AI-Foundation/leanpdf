@@ -83,11 +83,11 @@ def questionView (s : State) (q : Question) : LeanGtk.View Gui.Msg :=
   let s := ringed s ring
   Chrome.card s w (118 + 20 * lines.length) fun b => Group do
     let whole : Chrome.Box := ⟨0, 0, width, height⟩
-    Look.label s whole ⟨b.x + 24, b.y + 16, b.w - 48, 28⟩ title Look.text .leading .heading
+    Look.label s whole ⟨b.x + 24, b.y + 16, b.w - 48, 28⟩ title s.colours.text .leading .heading
     let fits := ((b.h - 112) / 20).toNat
     let shown := if lines.length ≤ fits then lines else lines.take (fits - 1) ++ [(lines[fits - 1]?).getD "" ++ " …"]
     for (t, i) in shown.zipIdx do
-      Look.label s whole ⟨b.x + 24, b.y + 52 + 20 * i, b.w - 48, 20⟩ t Look.text
+      Look.label s whole ⟨b.x + 24, b.y + 52 + 20 * i, b.w - 48, 20⟩ t s.colours.text
     let mut right := b.x + b.w - 20
     -- In a very narrow window they share what there is.
     let most := (b.w - 30 - 10 * buttons.length) / max 1 buttons.length
@@ -128,10 +128,10 @@ def rowView (s : State) (whole box : Chrome.Box) (c : Chooser) (i : Nat) (name :
   let chosen := c.row == some i
   Look.control s whole box s!"file {i}" (if folder then "Folder " ++ name else name)
       (some (.files (.chooser (.pick i)))) (role := .listItem) (checked := if chosen then some true else none)
-    fun face r _ => ((face.fill chosen).toList.map (Look.filled r))
+    fun face r _ => ((face.fill s.colours chosen).toList.map (Look.filled r))
   -- A file has no / in its name, so none can look like a folder.
   Look.label s whole ⟨box.x + 10, box.y, box.w - 20, box.h⟩ (if folder then Viewer.identityClean name ++ "/" else name)
-    (if folder then .ofRgb 0x00 0x50 0xb0 else Look.text)
+    (if folder then s.colours.folder else s.colours.text)
 
 /-- **The chooser.** -/
 def chooserView (s : State) (c : Chooser) : LeanGtk.View Gui.Msg :=
@@ -143,11 +143,11 @@ def chooserView (s : State) (c : Chooser) : LeanGtk.View Gui.Msg :=
   ((Chrome.card s 640 440 fun b => Group do
     let whole : Chrome.Box := ⟨0, 0, width, height⟩
     let list : Chrome.Box := ⟨b.x + 20, b.y + 84, b.w - 40, 24 * rowsFit + 2⟩
-    Look.label s whole ⟨b.x + 20, b.y + 12, b.w - 40, 28⟩ c.title Look.text .leading .heading
+    Look.label s whole ⟨b.x + 20, b.y + 12, b.w - 40, 28⟩ c.title s.colours.text .leading .heading
     Look.textButton s whole ⟨b.x + 20, b.y + 48, 52, 28⟩ "chooser parent" "Up" (act .parent)
     let folder := Viewer.identityClean c.folder
     let side : Int := if c.ext.isEmpty then 0 else 120
-    Look.label s whole ⟨b.x + 82, b.y + 48, b.w - 102 - side, 28⟩ (pathEnd (b.w - 104 - side) folder) Look.text
+    Look.label s whole ⟨b.x + 82, b.y + 48, b.w - 102 - side, 28⟩ (pathEnd (b.w - 104 - side) folder) s.colours.text
     if !c.ext.isEmpty then
       Look.textButton s whole ⟨b.x + b.w - 130, b.y + 48, 110, 28⟩ "chooser all"
         (if c.all then s!"Only .{c.ext}" else "All files") (act .all)
@@ -162,9 +162,9 @@ def chooserView (s : State) (c : Chooser) : LeanGtk.View Gui.Msg :=
             let total : Rat := max c.rows.size 1
             let at' (n : Nat) : LeanGtk.Len := .ofRat (frame.y0 + frame.height * (min 1 (n / total)))
             .container (.border ⟨.ofPx frame.x0, .ofPx frame.y0, .ofPx frame.x1, .ofPx frame.y1⟩ 0 (.ofRat k)
-                (.solid Look.edge) ::
+                (.solid s.colours.edge) ::
               if c.rows.size ≤ rowsFit then [] else [.roundedRect ⟨.ofRat (frame.x1 - 7 * k), at' c.top,
-                .ofRat (frame.x1 - 2 * k), at' (c.top + rowsFit)⟩ (.ofRat (2 * k)) (.solid Look.edge)]) } }
+                .ofRat (frame.x1 - 2 * k), at' (c.top + rowsFit)⟩ (.ofRat (2 * k)) (.solid s.colours.edge)]) } }
       for i in List.range (min rowsFit (c.rows.size - c.top)) do
         if let some (name, folder) := c.rows[c.top + i]? then
           rowView s list ⟨list.x + 1, list.y + 1 + 24 * i, list.w - 10, 24⟩ c (c.top + i) name folder
@@ -177,10 +177,10 @@ def chooserView (s : State) (c : Chooser) : LeanGtk.View Gui.Msg :=
       else if !c.problem.isEmpty then c.problem else if c.rows.isEmpty then
       (if c.ext.isEmpty || c.all then "this folder is empty" else s!"no folders and no .{c.ext} files here") else ""
     if !note.isEmpty then
-      Look.label s whole ⟨b.x + 20, b.y + b.h - 62, b.w - 40, 18⟩ note Look.text
+      Look.label s whole ⟨b.x + 20, b.y + b.h - 62, b.w - 40, 18⟩ note s.colours.text
     let field : Chrome.Box := ⟨b.x + 20, b.y + b.h - 42, b.w - 224, 28⟩
     let input := ((LeanGtk.TextField.singleLine "File name" ⟨c.name, fun t => Gui.Msg.files (.chooser (.edit t))⟩).font .caption
-      |>.foreground Look.text).id ("chooser name", turns)
+      |>.foreground s.colours.text).id ("chooser name", turns)
     Look.place whole field <| (LeanGtk.View.Grid input (some (Look.cell field))).id "chooser name"
     if c.failed then
       Look.textButton s whole ⟨list.x + 10, list.y + 10, 90, 28⟩ "chooser retry" "Try again" (act .retry)

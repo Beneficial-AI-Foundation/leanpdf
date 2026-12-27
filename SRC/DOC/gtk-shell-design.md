@@ -209,7 +209,8 @@ As built (30.17a, 30.17b; `Gui/HostWin.lean`, `Run/DisplayWin.lean`, `Run/FilesW
   console of the program that started it, or in a message box. Lean's runtime starts the worker without the flag
   `CREATE_NO_WINDOW`, so Windows would open a console window for it; `file_win.c` adds the flag.
 * The question about x64 emulation (`x64Emulated`) is asked only if `Setup.asksEmulation`, which is `winSetup` alone.
-* `appearance` is not asked, as on macOS.
+* `appearance` is asked since 30.44, as on macOS: before the first frame, and a record comes with each change. The program
+  gets it as `Chrome.Msg.dark`.
 
 ### 4.4 `Jobs.Ops`, the same everywhere
 

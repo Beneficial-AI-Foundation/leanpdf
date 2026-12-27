@@ -171,8 +171,10 @@ private theorem listens {opts first} (s : State) (sub) (h : sub ∈ (program opt
   rcases h with h | h
   rotate_left
   · unfold Chrome.subscriptions at h
+    rcases List.mem_cons.1 h with h | h
+    · exact .inr (.inr (.inr (.inr (.inr ⟨_, h, fun _ => nothing (no_says rfl)⟩))))
     split at h
-    · exact .inr (.inr (.inr (.inr ⟨_, List.mem_singleton.1 h, fun _ => nothing (no_says rfl)⟩)))
+    · exact .inr (.inr (.inr (.inr (.inl ⟨_, List.mem_singleton.1 h, fun _ => nothing (no_says rfl)⟩))))
     · exact (List.not_mem_nil h).elim
   simp only [Canvas.subscriptions, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at h
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl

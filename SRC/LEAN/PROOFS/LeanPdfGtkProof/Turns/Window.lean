@@ -268,6 +268,7 @@ theorem shows_window (s : State) (hb : s.opts.bars = true) {v} (hv : Chrome.dial
   unfold State.view
   rw [hb]
   dsimp only [Bool.not_true, Bool.false_eq_true, ite_false]
+  refine shows_map (fun _ => rfl) (fun _ => rfl) (shows_map (fun _ => rfl) (fun _ => rfl) ?_)
   refine shows_in rfl (shows_right fun _ => ?_)
   refine shows_left ?_ fun _ => grows_pure _
   refine shows_later ?_ ?_

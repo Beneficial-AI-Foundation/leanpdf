@@ -95,6 +95,11 @@ def holding (inner : List ByteArray) : List ByteArray := press :: inner ++ [rele
 def shortcut (scan : Nat) (letter : Char) : List ByteArray :=
   key scan letter.toNat [letter.toNat - 64] control
 
+/-- Whether the last picture is dark: the background of the status line, in the middle of the lowest row but one. -/
+def Seen.isDark (s : Seen) : Option Bool := s.picture.map fun (w, h, b) =>
+    let i := 4 * ((h - 2) * w + w / 2)
+    (List.range 3).foldl (fun n k => n + ((b[i + k]?).getD 0).toNat) 0 < 300
+
 /-- One step: records to play, and what must be seen after them, compared with what was seen before. -/
 structure Step where
   /-- Its name in the output. -/
@@ -146,7 +151,13 @@ def steps : List Step := [
   { name := "Control F and V paste it into the find bar"
     play := fun _ => holding (shortcut 0x21 'F' ++ shortcut 0x2F 'V'), done := moved 1 1 },
   { name := "a letter is typed there", play := fun _ => key 0x1E 0x41 [0x61], done := fun a b => b.frames > a.frames },
-  { name := "Escape closes the bar", play := fun _ => key 0x01 0x1B [0x1b], done := fun a b => b.frames > a.frames }]
+  { name := "Escape closes the bar", play := fun _ => key 0x01 0x1B [0x1b], done := fun a b => b.frames > a.frames },
+  { name := "Windows becomes dark, and the window too", play := fun _ => [record 18 (code := 9) (lines := 100)]
+    done := fun a b => a.isDark == some false && b.isDark == some true },
+  { name := "a light contrast theme comes", play := fun _ => [record 18 (code := 3) (lines := 100)]
+    done := fun _ b => b.isDark == some false },
+  { name := "a dark one comes", play := fun _ => [record 18 (code := 10) (lines := 100)], done := fun _ b => b.isDark == some true },
+  { name := "Windows is light again", play := fun _ => [record 18 (lines := 100)], done := fun _ b => b.isDark == some false }]
 
 /-- The steps with the dialogs of Windows, which end with these names of files chosen. -/
 def dialogs (saved other : String) : List Step :=

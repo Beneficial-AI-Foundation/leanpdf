@@ -65,13 +65,13 @@ def BringsLater : Cmd → Msg → Prop
 /-- Whatever state the program is in, its reaction to the message states no answer of the user. -/
 def StatesNothing (m : Msg) : Prop := ∀ s, ∀ c ∈ (update m s).2, answerIn c = none
 
-/-- A standing request of the program for messages is one of five kinds: the user's key and button presses, all keys of
-the keyboard, the state of the window, its scale, whether it is in full screen. Only messages of the first
-kind can state an answer. None is a timer. -/
+/-- A standing request of the program for messages is one of six kinds: the user's key and button presses, all keys of
+the keyboard, the state of the window, its scale, whether it is in full screen, whether the system is light or dark.
+Only messages of the first kind can state an answer. None is a timer. -/
 def ListensOnly (sub : LeanGtk.Sub Msg) : Prop :=
   sub = .activated .gesture ∨ (∃ f, sub = .rawKeys f ∧ ∀ k, StatesNothing (f k)) ∨
     (∃ f, sub = .windowEvents f ∧ ∀ e, StatesNothing (f e)) ∨ (∃ f, sub = .scale f ∧ ∀ x, StatesNothing (f x)) ∨
-    ∃ f, sub = .fullScreen f ∧ ∀ on, StatesNothing (f on)
+    (∃ f, sub = .fullScreen f ∧ ∀ on, StatesNothing (f on)) ∨ ∃ f, sub = .appearance f ∧ ∀ a, StatesNothing (f a)
 
 /-- What the system tells the viewer beside the window, which only macOS does: a row of the menu bar was chosen, or About in
 the application menu, or a file was opened with the viewer in the Finder or the Dock. None of these messages states

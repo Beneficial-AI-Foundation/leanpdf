@@ -17,11 +17,9 @@ open. So nothing has to end a wait from outside, and the shim's `wake` is not bo
 **What the window has here.** Title and bounds, input, frames through shared surfaces, the clipboard, full screen,
 the shapes of the pointer, input methods, and from the system: the menus (`Chrome/System.lean`), the application menu
 with our About, the Open and Save panels (`Files/Panel.lean`), files dropped on the window, and the names for
-VoiceOver (`plainNames`). Files that are opened from the Finder or the Dock are told to the program, which says that this
+VoiceOver (`plainNames`), and whether it is dark (`appearance`: once after the first frame, then with each change; the
+window is light until then). Files that are opened from the Finder or the Dock are told to the program, which says that this
 is not built yet (row 30.34).
-
-One service stays off. `appearance`: the colours of our bars are fixed and light (`Chrome/Look.lean`), and lean-gtk's own
-fields would follow a dark system beside them.
 -/
 
 namespace LeanPdf.Shell.Gui.Host
@@ -88,7 +86,7 @@ def panelAnswer : LeanGtk.Mac.Panels.Completion → Msg
 
 /-- What of lean-gtk's services the viewer uses (module doc). -/
 def macServices : LeanGtk.Mac.Service.Config State Msg :=
-  { menu := some Chrome.systemMenus, pasteboard := true, accessibility := true
+  { menu := some Chrome.systemMenus, pasteboard := true, accessibility := true, appearance := true
     panel := some panelAnswer
     about := some (.command .about)
     opened := some fun file => .files (.openedOutside file.path) }

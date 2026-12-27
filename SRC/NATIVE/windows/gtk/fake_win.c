@@ -6,7 +6,9 @@
    one text. It tells the size of the window at 144 dots per inch, that it is shown and that it has the focus;
    that a screen reader asks for the tree (FAKE_READER=1); one second later that files were dropped on the bar at the top (FAKE_DROP, their
    names in the form of Windows with `|` between them); and after FAKE_CLOSE_MS milliseconds that the user wants to
-   close it. Each dialog that is asked for ends at once: with the next name of FAKE_DIALOG (a list like FAKE_DROP), or
+   close it. The settings of the user are light, or dark with FAKE_LOOK=dark, or those of a dark contrast theme with
+   FAKE_LOOK=contrast; FAKE_LOOK_LATER, with the same words, is what they become after half a second.
+   Each dialog that is asked for ends at once: with the next name of FAKE_DIALOG (a list like FAKE_DROP), or
    without a choice when there is none. With FAKE_ARM64=1 the program is x64 code on an ARM64 machine, and with FAKE_SILENT=1
    it was started without an output. At the end it writes the picture to FAKE_PICTURE (PPM). What this program must
    not call, and names that nobody chose or dropped, count as faults, and faults make the close fail. It says nothing
@@ -34,6 +36,7 @@ static int fake_dropped;
 static uint32_t fake_dialog; /* Its record is due. */
 static uint8_t *fake_choice;
 static const char *fake_answers;
+static uint64_t fake_look_at;
 
 static int fault(const char *what) {
     ++fake_faults;
@@ -43,6 +46,13 @@ static int fault(const char *what) {
 static int wants(const char *name) {
     const char *v = getenv(name);
     return v && strcmp(v, "1") == 0;
+}
+
+/* Bits: dark programs, contrast theme, no animations, window darker than text. The text size is 100 percent. */
+static lgtk_win_event look(const char *name) {
+    const char *v = getenv(name);
+    uint32_t code = !v ? 0 : !strcmp(v, "dark") ? 9 : !strcmp(v, "contrast") ? 10 : 0;
+    return (lgtk_win_event){.tag = 18, .code = code, .lines = 100};
 }
 
 uint64_t lgtk_win_now(void) {
@@ -61,6 +71,7 @@ int lgtk_win_open(uint32_t w, uint32_t h, const char *title, size_t length) {
     fake_h = h * DPI / 96;
     const char *ms = getenv("FAKE_CLOSE_MS");
     fake_drop_at = getenv("FAKE_DROP") ? lgtk_win_now() + 1000000000u : 0;
+    fake_look_at = getenv("FAKE_LOOK_LATER") ? lgtk_win_now() + 500000000u : 0;
     fake_close_at = ms ? lgtk_win_now() + strtoull(ms, NULL, 10) * 1000000u : 0;
     fprintf(stderr, "fake window: open %u x %u\n", w, h);
     return 0;
@@ -125,6 +136,12 @@ int lgtk_win_next(lgtk_win_event *event, uint64_t ns, int *found) {
         if (fake_dialog) {
             *event = (lgtk_win_event){.tag = 17, .code = fake_dialog, .x = fake_choice ? 1 : 2};
             fake_dialog = 0;
+            *found = 1;
+            return 0;
+        }
+        if (fake_look_at && now >= fake_look_at) {
+            fake_look_at = 0;
+            *event = look("FAKE_LOOK_LATER");
             *found = 1;
             return 0;
         }
@@ -315,8 +332,10 @@ lean_obj_res leanpdf_win_say(b_lean_obj_arg text, uint8_t error, uint8_t box) {
 }
 
 int lgtk_win_appearance(lgtk_win_event *event) {
-    (void)event;
-    return fault("the settings of the user were asked for");
+    if (!event) return fault("the place for the settings");
+    *event = look("FAKE_LOOK");
+    fprintf(stderr, "fake window: the settings of the user are asked for\n");
+    return 0;
 }
 /* The table of the shim has 11 shapes. */
 int lgtk_win_pointer(uint32_t shape) {

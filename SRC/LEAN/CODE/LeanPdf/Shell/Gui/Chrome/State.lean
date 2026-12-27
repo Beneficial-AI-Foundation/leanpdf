@@ -135,6 +135,8 @@ inductive Msg where
   | paste (field : Typing) (text : String)
   /-- Another page or document is shown than before the last message. Sent by the dispatcher. -/
   | turned
+  /-- The system is dark now, or light (`Part.dark`). -/
+  | dark (on : Bool)
 
 /-- What the document asked to hide. -/
 structure Hidden where
@@ -209,6 +211,9 @@ structure Part where
   openNote : String := ""
   /-- What the fonts of a page miss, in words; empty: nothing. -/
   fontNotes : Std.TreeMap Nat String := {}
+  /-- The window is drawn in the dark colours (`State.colours`), because the system is dark. Without a word from the
+  system it is light. The pages stay as the document says. -/
+  dark : Bool := false
   /-- The pictures of texts and icons drawn so far (`Chrome/Still.lean`). -/
   stills : Stills := {}
 

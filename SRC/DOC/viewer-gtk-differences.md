@@ -263,7 +263,7 @@ December 2026). **What is said of macOS and Windows was read in the source, not 
 | Paste into the page field, the go-to bar, the find bar | yes, at the caret | system (read) | yes, Ctrl+V: over a text that is selected as a whole, else at its end, and the status line says so if the caret is elsewhere, because lean-gtk does not say where it is. Copy and cut in a field are missing | 30.18, N5 | `GuiText` |
 | Input methods in fields and notes | Tk has XIM; not tried, there is none on the test machine | yes (read) | Linux: none. lean-gtk has only IBus, over a second connection that the design (§4.1) does not open. Windows: built for fields, with the stand-in only (§1.18). Built for macOS (30.16b): lean-gtk's fields tell the system their caret; tried only without an input method | 30.32, G4f, G7c, N3, **gap 3** | `gui.text.ime` |
 | Screen readers | no labels of ours | labels on some controls (read) | every control has a name and a role, every field a name; icons have none, a button's text is there twice, once as the button and once as a text. Built for macOS (30.16b): lean-gtk's tree is handed to the system (§1.17). Windows: lean-gtk's tree is handed to the system (§1.18). Linux: nothing is handed out, for want of a second connection. Never tried with a screen reader | N3, **gap 2** | `gui.a11y.tree` |
-| Dark mode | no | yes; pages stay white | macOS not built: our bars have fixed light colours, and lean-gtk's fields would turn dark beside them, so its appearance service stays off; elsewhere no row | 30.16b | `gui.look.dark` |
+| Dark mode | no | yes; pages stay white | built: a second set of colours for everything around the pages (`Chrome/Colours.lean`), lean-gtk's fields in the same mode, pages unchanged. It follows the system, also while the window is open, and there is no choice in a menu. Linux: only from the theme name of the desktop's XSETTINGS manager (a name that ends with `-dark`, or `HighContrastInverse`); without one, or with another name, light. macOS and Windows: §1.17, §1.18, tried with the stand-ins only. Scrolling costs about 2 ms more per frame than in light (95 % of the frames within 10.3 ms at scale 1 and 24.6 ms at scale 2, instead of 7.2 and 21.9), because lean-gtk fills the window with one colour, fixed at the start, and we paint over it | 30.44 | `gui.look.dark` |
 | System look | after PDF.js | Liquid Glass, SF Symbols, native fields | built on Linux, differently: lean-gtk's own look on all three | 30.13, P0 (d) | — |
 | File as argument | `viewer FILE` | yes | built on Linux; a name may start with a dash; a file that cannot be read leaves an empty window that says why | 30.14a | `gui.start.cli` |
 | `--help`, usage error 2, no display 3 | yes | no | built on Linux; differently: without its worker the viewer ends with 1 | 30.14a | `gui.start.cli` |
@@ -348,7 +348,7 @@ With the plan as it stands and none of the open requirements met:
 | Pinch to zoom | built: about the pointer, 25 % to 800 %, in steps of 1 % | — |
 | Input methods, dead keys, the accent menu | built by lean-gtk for its fields; we hand on the place of the caret. Not tried with an input method | 30.32 |
 | VoiceOver | built: names, roles and actions. A zero character in a name becomes a space, because lean-gtk ends the run for one. Not tried with VoiceOver | gap 2 |
-| Dark mode | off, see §1.13. It needs a second set of the colours in `Chrome/Look.lean`, which are constants now, and the switch in the state | — |
+| Dark mode | built: lean-gtk tells the appearance once after the first frame and with each change; until then the window is light. The accent colour is not told (gap 10). Increased contrast changes only lean-gtk's own fields | C18 in [mac-checks.md](mac-checks.md) |
 
 ### 1.18 What `viewer-gtk-win.exe` has after 30.17c
 
@@ -376,7 +376,7 @@ Win32; not Windows. The CI job `windows-gtk` runs it there; what it checks is in
 | Shapes of the pointer | built, by the rule of the other systems | — |
 | Usage text, a missing worker, a window that does not open | built. The program has no console window, unlike `viewer.exe`. Into a pipe or a file as ever; at a start from a command line on that console, after the prompt, because a shell does not wait for a program with a window; otherwise in a message box. A note about a stopped worker gets no box: it goes to a console or nowhere, and the status line says it | — |
 | Size of the window at the start | 1200 by 960 in units of 1/96 inch, as in Tk. At a scale of 150 % it is higher than a display of 1080 lines; the program does not ask for the room | W1 |
-| Dark mode | off, as on macOS (§1.13) | 30.44 |
+| Dark mode | built. The first frame has light bars, because the program is told after it. **Contrast themes**: our bars are light or dark as the theme is, in our colours and not in those of the theme, which lean-gtk does not tell; its own fields get its set with more contrast. The title bar follows the ordinary setting (lean-gtk) | lean-gtk |
 | Installed program, "Open with" | not built | 30.22 |
 
 ## Part 2: test cases

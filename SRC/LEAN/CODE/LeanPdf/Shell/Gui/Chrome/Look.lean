@@ -1,5 +1,6 @@
 import LeanPdf.Shell.Gui.Model
 import LeanPdf.Shell.Gui.Chrome.Icons
+import LeanPdf.Shell.Gui.Chrome.Colours
 import LeanPdf.Shell.Gui.Chrome.Widths
 import LeanPdf.Shell.App.Words
 import LeanGtk.Widgets.TextField
@@ -10,8 +11,8 @@ import LeanGtk.View.Offset
 /-!
 # How the bars and panels are drawn (task 30.13)
 
-Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure. The colours are those of the Tk viewer
-(`::leanpdf::col`). Everything has a fixed place: a bar or a panel is one `area`, and what is in it is
+Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure. The colours are in `Chrome/Colours.lean`, in a light and
+a dark set; `State.colours` is the one that is shown. Everything has a fixed place: a bar or a panel is one `area`, and what is in it is
 given its `Box` in the coordinates of the window's content. So the places of menus, tooltips and presses
 are known without lean-gtk's layout, and no part of the window depends on another one's text.
 
@@ -27,34 +28,12 @@ open Chrome
 
 /-! ### Colours -/
 
-/-- Background of the bars. -/
-def bar : Rgba := .ofRgb 0xf9 0xf9 0xfa
-/-- The line under a bar. -/
-def line : Rgba := .ofRgb 0xd7 0xd7 0xdb
-/-- Icons and labels. -/
-def ink : Rgba := .ofRgb 0x3b 0x3b 0x44
-/-- Icons and labels of what cannot be used now. -/
-def inkOff : Rgba := .ofRgb 0xb6 0xb6 0xbd
-/-- A control under the pointer. -/
-def hover : Rgba := .ofRgb 0xe4 0xe4 0xe9
-/-- A control that is pressed. -/
-def press : Rgba := .ofRgb 0xd2 0xd2 0xd9
-/-- A control that is on. -/
-def on : Rgba := .ofRgb 0xdd 0xdd 0xe3
-/-- Separators. -/
-def sep : Rgba := .ofRgb 0xd0 0xd0 0xd7
-/-- White: fields, panels, menus. -/
-def paper : Rgba := .ofRgb 0xff 0xff 0xff
-/-- The edge of fields, menus and tooltips. -/
-def edge : Rgba := .ofRgb 0x8f 0x8f 0x9d
-/-- Text. -/
-def text : Rgba := .ofRgb 0x15 0x14 0x1a
-/-- Less important text. -/
-def dim : Rgba := .ofRgb 0x5b 0x5b 0x66
-/-- What is selected. -/
-def focus : Rgba := .ofRgb 0x0a 0x84 0xff
-/-- Background and text of a warning. -/
-def warning : Rgba × Rgba := (.ofRgb 0xff 0xf1 0xc2, .ofRgb 0x47 0x2d 0x00)
+/-- The colours of the window now. -/
+def _root_.LeanPdf.Shell.Gui.State.colours (s : State) : Colours := .of s.chrome.dark
+
+/-- Paper of the document, which is white in both modes: a thumbnail that is not there yet, the box in which a text for
+the page is typed. -/
+def sheet : Rgba := .ofRgb 0xff 0xff 0xff
 
 /-! ### Text -/
 
@@ -157,7 +136,7 @@ def still (s : State) (b at' : Box) (t : Still) (align : HorizontalAlignment := 
 
 /-- A line of text. In the small font it is cut to the box. What could reorder the text around it, or break the
 line, becomes a space, as in the identity line. -/
-def label (s : State) (b at' : Box) (text : String) (colour : Rgba := ink)
+def label (s : State) (b at' : Box) (text : String) (colour : Rgba := s.colours.ink)
     (align : HorizontalAlignment := .leading) (kind : Still.Kind := .small) : LeanGtk.View Gui.Msg :=
   let text := if text.any App.Links.unsafeChar then App.Viewer.identityClean text else text
   let what := if kind == .small then fit at'.w text else text
@@ -180,11 +159,11 @@ inductive Face where
   deriving DecidableEq, Repr
 
 /-- The colour behind a control of a bar; `on`: it is switched on. -/
-def Face.fill (f : Face) (isOn : Bool) : Option Rgba :=
+def Face.fill (f : Face) (c : Colours) (isOn : Bool) : Option Rgba :=
   match f with
-  | .press => some Look.press
-  | .hover => some Look.hover
-  | .rest => if isOn then some Look.on else none
+  | .press => some c.press
+  | .hover => some c.hover
+  | .rest => if isOn then some c.on else none
   | .off => none
 
 /-- Part of the key of every control: a control is another node after a click and after Tab, also in a
@@ -214,24 +193,24 @@ def control (s : State) (b at' : Box) (key name : String) (tap : Option Gui.Msg)
         let r : Rect := ⟨.ofPx frame.x0, .ofPx frame.y0, .ofPx frame.x1, .ofPx frame.y1⟩
         let k := scale.factor
         .container (draw face r k ++
-          if c.ring == some key then [.border r (.ofRat (4 * k)) (.ofRat (2 * k)) (.solid focus)] else []) }
+          if c.ring == some key then [.border r (.ofRat (4 * k)) (.ofRat (2 * k)) (.solid s.colours.focus)] else []) }
     handlers := { onTap := tap, onHover := some fun inside => .chrome (.hover spot inside) } }
 
 /-- A round button with an icon, 32 pixels wide, as in the Tk viewer. -/
 def iconButton (s : State) (b at' : Box) (key iconName tip : String) (tap : Option Gui.Msg)
     (isOn : Bool := false) : LeanGtk.View Gui.Msg := Group do
   control s b at' key tip tap (tip := tip) (checked := if isOn then some true else none) fun face r k =>
-    (face.fill isOn).toList.map fun c =>
+    (face.fill s.colours isOn).toList.map fun c =>
       .roundedRect (r.inset (.uniform (.ofRat k))) (.ofRat (15 * k)) (.solid c)
-  iconAt s b at' iconName (if tap.isSome then ink else inkOff)
+  iconAt s b at' iconName (if tap.isSome then s.colours.ink else s.colours.inkOff)
 
 /-- A button with a frame and a text in it. -/
 def textButton (s : State) (b at' : Box) (key title : String) (tap : Option Gui.Msg) (born : Nat := birth s) :
     LeanGtk.View Gui.Msg := Group do
   control s b at' key title tap (born := born) fun face r k =>
-    [.roundedRect r (.ofRat (4 * k)) (.solid ((face.fill false).getD paper)),
-     .border r (.ofRat (4 * k)) (.ofRat k) (.solid edge)]
-  label s b at' title (if tap.isSome then ink else inkOff) .center
+    [.roundedRect r (.ofRat (4 * k)) (.solid ((face.fill s.colours false).getD s.colours.paper)),
+     .border r (.ofRat (4 * k)) (.ofRat k) (.solid s.colours.edge)]
+  label s b at' title (if tap.isSome then s.colours.ink else s.colours.inkOff) .center
 
 /-- The name of a field in its key. -/
 def fieldName : Typing → String
@@ -249,7 +228,7 @@ def cell (b : Box) : LeanGtk.Grid :=
 focus when typing ends. -/
 def field (s : State) (b at' : Box) (which : Typing) (name value : String) (change : String → Gui.Msg) :
     LeanGtk.View Gui.Msg :=
-  let input := ((TextField.singleLine name ⟨value, change⟩).font .caption |>.foreground text).id
+  let input := ((TextField.singleLine name ⟨value, change⟩).font .caption |>.foreground s.colours.text).id
     (fieldName which, s.chrome.fields)
   place b at' <| (Grid input (some (cell at'))).id (fieldName which)
 

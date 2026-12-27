@@ -111,9 +111,9 @@ def question (s : State) (u : String) : LeanGtk.View Gui.Msg :=
     let (width, height) := Chrome.inner s
     let whole : Chrome.Box := ⟨0, 0, width, height⟩
     let list : Chrome.Box := ⟨b.x + 20, b.y + top, b.w - 40, field⟩
-    Look.label s whole ⟨b.x + 20, b.y + 12, b.w - 40, 28⟩ "External link" Look.text .leading .heading
+    Look.label s whole ⟨b.x + 20, b.y + 12, b.w - 40, 28⟩ "External link" s.colours.text .leading .heading
     for (t, i) in words.zipIdx do
-      Look.label s whole ⟨b.x + 20, b.y + 44 + 18 * i, b.w - 40, 18⟩ t Look.text
+      Look.label s whole ⟨b.x + 20, b.y + 44 + 18 * i, b.w - 40, 18⟩ t s.colours.text
     Look.place whole list <| .emit {
       -- Not the key of the card's shade: with two equal keys lean-gtk drops those of all siblings, and the buttons' too.
       kind := .custom "Address", key := some (LeanGtk.Storable.encode ("address", s.canvas.clicks))
@@ -125,14 +125,14 @@ def question (s : State) (u : String) : LeanGtk.View Gui.Msg :=
           let total : Rat := max lines.length 1
           let at' (n : Nat) : LeanGtk.Len := .ofRat (frame.y0 + frame.height * (min 1 (n / total)))
           .container (.border ⟨.ofPx frame.x0, .ofPx frame.y0, .ofPx frame.x1, .ofPx frame.y1⟩ 0 (.ofRat k)
-              (.solid Look.edge) ::
+              (.solid s.colours.edge) ::
             if !long then [] else [.roundedRect ⟨.ofRat (frame.x1 - 7 * k), at' s.overlay.askedTop,
-              .ofRat (frame.x1 - 2 * k), at' (s.overlay.askedTop + shown)⟩ (.ofRat (2 * k)) (.solid Look.edge)]) }
+              .ofRat (frame.x1 - 2 * k), at' (s.overlay.askedTop + shown)⟩ (.ofRat (2 * k)) (.solid s.colours.edge)]) }
       handlers := { onAdjust := some fun
         | .wheel d => some (.overlay (.linkScroll (d.y.units / (16 * 64))))
         | _ => none } }
     for (t, i) in ((lines.drop s.overlay.askedTop).take shown).zipIdx do
-      Look.label s whole ⟨list.x + 8, list.y + 5 + 20 * i, list.w - 18, 20⟩ t Look.text .leading .mono
+      Look.label s whole ⟨list.x + 8, list.y + 5 + 20 * i, list.w - 18, 20⟩ t s.colours.text .leading .mono
     let mut right := b.x + b.w - 20
     for (key, title, w, m) in (linkButtons u).reverse do
       Look.textButton s whole ⟨right - w, b.y + b.h - 42, w, 28⟩ key title (some (.overlay m)) s.overlay.askedTurns

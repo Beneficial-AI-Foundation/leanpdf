@@ -29,11 +29,11 @@ def card (s : State) (w h : Int) (content : Box → LeanGtk.View Gui.Msg) : Lean
       props := {
         minimum := ⟨len width, len height⟩
         draw := some fun frame _ _ =>
-          filled ⟨.ofPx frame.x0, .ofPx frame.y0, .ofPx frame.x1, .ofPx frame.y1⟩ (.ofStraight ⟨0, 0, 0, 60⟩) }
+          filled ⟨.ofPx frame.x0, .ofPx frame.y0, .ofPx frame.x1, .ofPx frame.y1⟩ s.colours.shade }
       handlers := { onAdjust := some fun _ => none } }
     picture whole b fun px k =>
-      [.roundedRect (px b) (.ofRat (6 * k)) (.solid paper),
-       .border (px b) (.ofRat (6 * k)) (.ofRat k) (.solid edge)]
+      [.roundedRect (px b) (.ofRat (6 * k)) (.solid s.colours.paper),
+       .border (px b) (.ofRat (6 * k)) (.ofRat k) (.solid s.colours.edge)]
     content b
 
 /-! ### About -/
@@ -46,9 +46,9 @@ def aboutView (s : State) : LeanGtk.View Gui.Msg :=
   let w := min ((inner s).1 - 20) (aboutLines.foldl (fun n t => max n (Look.width t)) 0 + 48)
   card s w (112 + 20 * aboutLines.length) fun b => Group do
     let whole : Box := ⟨0, 0, (inner s).1, (inner s).2⟩
-    label s whole ⟨b.x + 24, b.y + 18, b.w - 48, 28⟩ Menu.appName Look.text .leading .heading
+    label s whole ⟨b.x + 24, b.y + 18, b.w - 48, 28⟩ Menu.appName s.colours.text .leading .heading
     for (t, i) in aboutLines.zipIdx do
-      label s whole ⟨b.x + 24, b.y + 52 + 20 * i, b.w - 48, 20⟩ t Look.text
+      label s whole ⟨b.x + 24, b.y + 52 + 20 * i, b.w - 48, 20⟩ t s.colours.text
     textButton s whole ⟨b.x + b.w - 84, b.y + b.h - 42, 64, 28⟩ "about close" "Close"
       (some (.chrome (.about false)))
 
@@ -61,11 +61,11 @@ def warningView (s : State) : LeanGtk.View Gui.Msg :=
   let lines := wrap (w - 56) Viewer.emulationWarning
   card s w (112 + 20 * lines.length) fun b => Group do
     let whole : Box := ⟨0, 0, (inner s).1, (inner s).2⟩
-    label s whole ⟨b.x + 24, b.y + 18, b.w - 48, 28⟩ Viewer.emulationTitle Look.text .leading .heading
+    label s whole ⟨b.x + 24, b.y + 18, b.w - 48, 28⟩ Viewer.emulationTitle s.colours.text .leading .heading
     let fits := ((b.h - 108) / 20).toNat
     let shown := if lines.length ≤ fits then lines else lines.take (fits - 1) ++ ["…"]
     for (t, i) in shown.zipIdx do
-      label s whole ⟨b.x + 24, b.y + 52 + 20 * i, b.w - 48, 20⟩ t Look.text
+      label s whole ⟨b.x + 24, b.y + 52 + 20 * i, b.w - 48, 20⟩ t s.colours.text
     textButton s whole ⟨b.x + b.w - 114, b.y + b.h - 42, 94, 28⟩ "warning close" "Continue"
       (some (.chrome .dismissPanel))
 
@@ -105,13 +105,14 @@ def filesView (s : State) (log : List Effect.FileEntry) : LeanGtk.View Gui.Msg :
   card s w h fun b => Group do
     let whole : Box := ⟨0, 0, (inner s).1, (inner s).2⟩
     let list : Box := ⟨b.x + 20, b.y + 106, b.w - 40, 20 * fits + 4⟩
-    label s whole ⟨b.x + 24, b.y + 14, b.w - 48, 28⟩ "Files touched" Look.text .leading .heading
+    label s whole ⟨b.x + 24, b.y + 14, b.w - 48, 28⟩ "Files touched" s.colours.text .leading .heading
     for (t, i) in filesNote.zipIdx do
-      label s whole ⟨b.x + 24, b.y + 44 + 18 * i, b.w - 48, 18⟩ t dim
-    label s whole ⟨b.x + 24, b.y + 82, b.w - 48, 20⟩ (Menu.panelSummary log) Look.text
+      label s whole ⟨b.x + 24, b.y + 44 + 18 * i, b.w - 48, 18⟩ t s.colours.dim
+    label s whole ⟨b.x + 24, b.y + 82, b.w - 48, 20⟩ (Menu.panelSummary log) s.colours.text
     let lines := fileLines n log
     place whole list <| .emit {
-      kind := .custom "Files", key := some (LeanGtk.Storable.encode s.canvas.clicks)
+      -- Not the key of the card's shade: with two equal keys lean-gtk drops those of all siblings.
+      kind := .custom "Files", key := some (LeanGtk.Storable.encode ("files touched", s.canvas.clicks))
       props := {
         minimum := ⟨len list.w, len list.h⟩
         accessibilityLabel := some "Files touched", accessibilityRole := some .list
@@ -122,13 +123,13 @@ def filesView (s : State) (log : List Effect.FileEntry) : LeanGtk.View Gui.Msg :
           let bar : LeanGtk.Rect := ⟨.ofRat (frame.x1 - 7 * k),
             .ofRat (frame.y0 + frame.height * (s.chrome.filesTop / total)), .ofRat (frame.x1 - 2 * k),
             .ofRat (frame.y0 + frame.height * (min 1 ((s.chrome.filesTop + fits) / total)))⟩
-          .container ([.border r 0 (.ofRat k) (.solid Look.line)] ++
-            if lines.length ≤ fits then [] else [.roundedRect bar (.ofRat (2 * k)) (.solid edge)]) }
+          .container ([.border r 0 (.ofRat k) (.solid s.colours.line)] ++
+            if lines.length ≤ fits then [] else [.roundedRect bar (.ofRat (2 * k)) (.solid s.colours.edge)]) }
       handlers := { onAdjust := some fun
         | .wheel d => some (.chrome (.filesScroll (d.y.units / (16 * 64))))
         | _ => none } }
     for (t, i) in ((lines.drop s.chrome.filesTop).take fits).zipIdx do
-      label s whole ⟨list.x + 6, list.y + 2 + 20 * i, list.w - 14, 20⟩ t Look.text .leading .mono
+      label s whole ⟨list.x + 6, list.y + 2 + 20 * i, list.w - 14, 20⟩ t s.colours.text .leading .mono
     textButton s whole ⟨b.x + b.w - 84, b.y + b.h - 40, 64, 28⟩ "files close" "Close"
       (some (.chrome (.dismissPanel)))
 
