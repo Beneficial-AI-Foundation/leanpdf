@@ -19,12 +19,13 @@ Run
   by Apple. Close the message, open System Settings > Privacy & Security, find the line about
   LeanPdfGtk near the end and choose Open Anyway. Do this only if you trust this download.
 
-  In the app, File > Open or a file dropped on the window opens a document. From a terminal:
+  In the app, File > Open or a file dropped on the window opens a document. In the Finder, use Open With
+  or drop a PDF on the Dock icon. The app that opens PDFs by double click stays the one from before.
+  From a terminal:
     LeanPdfGtk.app/Contents/MacOS/LeanPdfGtk FILE.pdf
 
 What differs from LeanPdf.app, in short
   * The bars and buttons are lean-gtk's, not those of macOS.
-  * A PDF cannot be opened from the Finder or the Dock.
   * Text in a field or a note cannot be cut or copied.
   * No list of recent documents, no Window menu, no cut and paste of marks.
   * New marks carry no date.

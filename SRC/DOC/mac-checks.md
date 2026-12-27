@@ -15,7 +15,7 @@ There are two programs:
 |---|---|---|
 | A | The app that exists today | **yes** |
 | B | The new viewer shows a file | **yes**, since 2026-12-27: it runs in real windows on the CI's macOS 26 (display of scale 1 only) |
-| C | The new viewer with files, menus, input methods, trackpad | **yes**, but C6 to C8 (30.34); run on Linux with a stand-in for AppKit, not on a Mac |
+| C | The new viewer with files, menus, input methods, trackpad | **yes**; run on Linux with a stand-in for AppKit, not on a Mac |
 | D | Speed and the finished bundles | D2 to D4 **yes**, as soon as the job `macos-gtk` or the release dry run has uploaded the zip; D1 waits for 30.21 |
 
 A part is run only when this table says yes. The loop that builds the viewer changes the table and adds the exact commands of a part when it
@@ -71,7 +71,7 @@ open -n SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app --args /full/path/FILE.pdf
 lake -R build               # afterwards: the ordinary build again
 ```
 
-Known and no defect here: a file from the Finder or the Dock is not opened (30.34). Since 30.16b the menus are in
+Known and no defect here: since 30.16b the menus are in
 the menu bar of the system and no longer in the window (Part C).
 
 | ID | Check | Expected | Who |
@@ -88,7 +88,7 @@ the menu bar of the system and no longer in the window (Part C).
 | B11 | Both apps installed, both open the same file | neither disturbs the other | Screen |
 | B12 | `SRC/NATIVE/macos/gtk/native.sh links` | exit code 0 | Agent |
 | B13 | `SRC/NATIVE/macos/gtk/native.sh smoke FILE` (it overwrites the clipboard) | `smoke: passed`, 0 refused by the monitor; `build/native/smoke/window.png` shows the page | Agent |
-| B14 | `native.sh app FILE`, then `native.sh open FILE` | exit code 0 each; the pictures show the page; `open-second.png` still shows the first file, and its status line says that opening from the Finder is not built; whether wheel events from outside arrived is written down (in CI they did not: the window was not the active one) | Agent, Screen |
+| B14 | `native.sh app FILE`, then `native.sh open FILE` | exit code 0 each; the pictures show the page; `open-second.png` shows the second file and `open-start.png` the file that the program was started with; whether wheel events from outside arrived is written down (in CI they did not: the window was not the active one) | Agent, Screen |
 | B15 | ⌘Q, the red button and Quit in the first menu, each with and without an unsaved mark | the question comes when there is one; Cancel keeps the window; no crash report | Screen |
 | B16 | Start on the smallest built-in display | the window is no larger than the screen between menu bar and Dock (since 30.16b); its size is written down | Screen |
 | B17 | The green button, ⌘M, ⌘H, and back | the picture is whole each time | Screen |
@@ -105,7 +105,7 @@ $APP/Contents/MacOS/LeanPdfGtk FILE.pdf; echo $?
 $APP/Contents/MacOS/LeanPdfGtk; echo $?          # without a file: an empty window that says how to open one
 ```
 
-Not ready: C7 and C8 (they need document types in `Info.plist`, 30.34) and C18. C6 has another expectation until 30.34.
+Not ready: C18.
 
 Known and no defect here: the panels start without a name and without our folder; a file that exists is asked about twice in Save As, by the
 panel and by us; an attachment is saved with a chooser drawn in the window; the menus show `✓` and the keys as part of the titles and have no
@@ -119,9 +119,10 @@ bring the chooser in the window in place of the panel, and a drop on a text may 
 | C3 | A file with mode 0600: Save, then `stat -f %Lp FILE` | still 600 | Agent |
 | C4 | Import and export of XFDF, saving an attachment | as in the app that exists today | Screen |
 | C5 | Drop on the window from Finder: one PDF; three files of which the second is a PDF; `Prüfung 試験.pdf`; a folder; a file with a line break in its name | the PDF opens; the refusals have their texts; the program goes on | Person |
-| C6 | `open -a "$PWD/$APP" FILE` with the app closed; again with a second file while it runs (`native.sh open FILE` does both) | until 30.34: the program goes on, shows what it showed, and the status line says `not built yet: opening “…” from the Finder or the Dock (task 30.34)`. Afterwards: each file shows, and the question about the marks comes first | Screen |
-| C7 | (waits for 30.34) Double click in Finder, Open With, drop on the Dock icon | the file opens | Person |
-| C8 | (waits for 30.34) Which app opens PDFs by double click after the installation | the one from before: LeanPdfGtk does not take over | Agent |
+| C6 | `open -a "$PWD/$APP" FILE` with the app closed; again with a second file while it runs (`native.sh open FILE` does both) | each file shows, in the one window; with an unsaved mark the question comes first, and Cancel keeps the document | Screen |
+| C7 | Put the app into Applications and open it once. In the Finder: the menu Open With of a PDF; drop a PDF on the Dock icon, app running and not; Get Info of one PDF, Open with: LeanPDF (lean-gtk), then double click it, app running and not | the menu lists `LeanPDF (lean-gtk)`; the file opens each time, in front, and in the one window. Write down if a window in the Dock (⌘M before) comes back by itself | Person |
+| C7a | In the Finder choose three files, the second a PDF, and Open With; then `Prüfung 100 % 試験.pdf`; a `.txt` dropped on the Dock icon with ⌘⌥ held; a PDF while the Open panel, a question or a note is open; a PDF from an iCloud folder that is not downloaded | the PDF opens and `2 other files ignored` is said; the name is right in the title; the `.txt` is refused with a message; `cannot open “…” while a dialog is open`, and the dialog stays; the note keeps its text; for iCloud write down what happens | Person |
+| C8 | Which app opens PDFs by double click after the installation, before and after the first start: `swift -e 'import AppKit; import UniformTypeIdentifiers; print(NSWorkspace.shared.urlForApplication(toOpen: UTType.pdf)!)'` | the one from before (Preview, if nothing else was chosen): LeanPdfGtk does not take over, beside `LeanPdf.app` too | Agent |
 | C9 | First menu: About; ⌘H; Hide Others; Show All; add a note, then ⌘Q | our About; the app hides; the question about unsaved marks; Cancel keeps the window | Screen |
 | C10 | Hold a menu open while pages are still being drawn | the menu stays open and works | Person |
 | C11 | Full screen by our command, left by the green button; entered by the green button, left by Escape; a file with `/PageMode /FullScreen` | the program and the window agree each time; the line with the file's name shows; the old size and place come back | Screen |
