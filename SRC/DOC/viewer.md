@@ -1659,13 +1659,14 @@ outline and name-tree cycles, every walk is bounded by the object count).
   the null device as its standard streams, `/` as its folder and a session of its own; started
   from the Linux release archive, it does not get the archive's library variables. The viewer waits
   for it at most 1 s (`Run.Tk.openerWaitMs`), so a failure after that is not reported.
-* **What is proved about it.** The primary spec `web_address_confirmed`: in the model of the
+* **What is proved about it.** The primary spec `web_address_confirmed_tk`: in the model of the
   viewer's operations, an address goes to the browser only when the dialog for exactly that
   address was answered *Open in Browser* earlier in the run, each answer allows at most one
   opening, and the address starts with `http://` or `https://` and is visible ASCII. The monitor
   refuses every other `Op.openUri`. That the dialog shows the address and that the browser gets it
   unchanged rests on the interpreter, the shim and Tk, which are trusted. What the browser does
-  with the address, and the macOS app, are not covered.
+  with the address, and the macOS app, are not covered. (The more general `web_address_confirmed`
+  also covers the additional viewer `viewer-gtk`, where the confirmation is that viewer's own report.)
 * **History**: every jump (link, outline item, Ctrl+G) records where the view was (page and
   scroll fractions) on a back stack and clears the forward stack, browser-style; **Alt+Left**
   / **Alt+Right** (and the *Back* / *Forward* buttons) move through it (at most 100 entries
@@ -1872,7 +1873,12 @@ summary line counting each kind (the substitute fonts read at startup are the fi
 count: "N font files read at startup"; the list is complete). `Menu.panel_eq_fsOps` states that
 these rows are the rows of the trace's file projection (`Effect.filesTouched_eq_fsOps`:
 `c.mon.log = c.trace.flatMap Event.files` in every reachable configuration), so the panel shows
-the files the viewer touched, all of them, and nothing else. Rows and summary go to Tcl as data in
+the files the viewer touched, all of them, and nothing else. (Two more kinds, list and X authority,
+exist for the additional viewer `viewer-gtk` only: the folders its file chooser listed and the X
+authority file read at startup. The monitor refuses both operations to this viewer, and the summary
+names them only when there are any. In `viewer-gtk` on Linux "the user chose this file" is that viewer's own
+report, and nothing proves it for a dropped file; here it is the answer of Tk's dialog or of the shim,
+as before.) Rows and summary go to Tcl as data in
 variables (`Viewer.setVar`, `::leanpdf::filesRows`/`filesSum`), so a path holding `open`,
 `[exec]` or `$x` never makes the monitor refuse the panel; the window's procedure
 `::leanpdf::filesPanel` (`Menu.filesPanelScript`, `#guard`ed against the check) is a constant.

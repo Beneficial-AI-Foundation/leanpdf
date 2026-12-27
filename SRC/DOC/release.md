@@ -305,7 +305,7 @@ the shell. The other two roots bring in the shell modules used by the guarantees
 imports the corresponding `LeanPdfProof.ForHumans` modules. Each proof refers to the
 existing theorem in the code or proof library.
 
-In particular, these 14 of the 44 primary specs in [specs.csv](../../specs.csv)
+In particular, these 16 of the 45 primary specs in [specs.csv](../../specs.csv)
 depend on shell theorems.
 
 | Module under `LeanPdf.Shell` | Names in the specification library |
@@ -313,7 +313,7 @@ depend on shell theorems.
 | `App.Links` | `uriText_ascii` |
 | `App.Select` | `findAll_sound` |
 | `App.Marks` | `undo_redo`, `redo_undo` |
-| `Effect` | `no_network`, `no_camera`, `no_microphone`, `fs_ops_user_justified`, `cliGrant_named`, `fs_ops_covered`, `filesTouched_eq_fsOps`, `tclStream_safe`, `web_address_confirmed` |
+| `Effect` | `no_network`, `no_camera`, `no_microphone`, `fs_ops_user_justified`, `cliGrant_named`, `fs_ops_covered`, `filesTouched_eq_fsOps`, `tclStream_safe`, `web_address_confirmed`, `web_address_confirmed_tk`, `display_ops_local` |
 | `Worker.Serve` | `worker_ops_stdio_only` |
 
 The same import path reaches `App.Budget.Pool.used_le_ceiling` through the secondary
@@ -325,6 +325,13 @@ in `SRC/LEAN/TOOLS/axioms.lean` and audits the project declarations.
 VeriLib does not yet read this field. The import graph describes what loading those roots
 brings into Lean. It cannot establish what a published certificate includes or extend
 a theorem to the shell's interpreter, the GUI or the operating system.
+
+**What changed for the store's list with task 30.7b.** `fs_ops_user_justified` and `fs_ops_covered` gained
+the folder listing and the X authority file of the additional viewer on lean-gtk, and
+`web_address_confirmed` gained that viewer's own confirmation. On Linux "the user chose this file" is the new
+viewer's own report, and nothing proves it for a file dropped on its window. For the programs that are
+released today nothing is weaker: every new operation is refused to them (`tk_no_display_op`), and
+`web_address_confirmed_tk` states for them what `web_address_confirmed` said before.
 
 ## Open points
 
