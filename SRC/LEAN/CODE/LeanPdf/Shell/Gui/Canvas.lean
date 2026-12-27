@@ -220,11 +220,12 @@ def point (s : State) (c : Part) (p : LeanGtk.Point) : Step Part :=
   let (x, y) := device s.opts p
   match c.held with
   | some .other => .same c
+  | some .pages => { part := c, send := [.dragged p] }
   | some (.thumb a grip) =>
     if a == .x then scrollTo s c (c.dragged .x grip x) c.goal.2
     else scrollTo s c c.goal.1 (c.dragged .y grip y)
   | none => match c.press x y with
-    | .pages => .same { c with held := some .other }
+    | .pages => .same { c with held := some (if c.onPages s.opts p then .pages else .other) }
     | .grab a grip => .same { c with held := some (.thumb a grip) }
     | .turn a forward =>
       scrollAlong s { c with held := some .other } a (if forward then c.screen a else -c.screen a)
@@ -238,6 +239,12 @@ def update (m : Msg) (s : State) : Step Part :=
   | .go g => go s c g
   | .wheel d => wheel s c d
   | .scroll dx dy => scroll s c dx dy
+  | .reveal p box =>
+    if s.pages.size ≤ p then .same c
+    else
+      -- What is owed is scrolled first: the box may be in view then.
+      let (left, top) := c.goal
+      settle s (({ c with left, top, owed := (0, 0) }).showAt s p (·.showing s.pages p box))
   | .point p => point s c p
   | .holding zoom shift =>
     let size : LeanGtk.Size := ⟨s.opts.logical c.view.1, s.opts.logical c.view.2⟩

@@ -52,6 +52,8 @@ inductive Msg where
   | wheel (delta : LeanGtk.Point)
   /-- Scroll by device pixels. -/
   | scroll (dx dy : Int)
+  /-- Bring a box of a page into view, page space. It is no jump: the history does not change. -/
+  | reveal (page : Nat) (box : Raster.Geom.Box)
   /-- The primary button was pressed on the canvas here, or the pointer moved here while it is held:
   logical pixels of the canvas. The first one after a `released` is the press. -/
   | point (p : LeanGtk.Point)
@@ -98,7 +100,9 @@ inductive Axis where
 inductive Held where
   /-- The thumb of a scrollbar, this far from its start. -/
   | thumb (axis : Axis) (grip : LeanGtk.Len)
-  /-- The pages, or the trough of a scrollbar: moving scrolls nothing. -/
+  /-- The pages: moving is told to the marks and the overlay (`Gui.Msg.dragged`). -/
+  | pages
+  /-- The trough of a scrollbar: moving does nothing. -/
   | other
   deriving DecidableEq, Repr
 

@@ -182,7 +182,7 @@ def onBar (y : Int) : Canvas.Msg := .point ⟨.ofPx 1193, .ofPx y⟩
 -- A press on the pages scrolls nothing, wherever the pointer goes; the bars are not pages.
 #guard
   let s := does seven [.point ⟨600, 400⟩, onBar 900]
-  s.canvas.top == 0 && s.canvas.held == some .other &&
+  s.canvas.top == 0 && s.canvas.held == some .pages &&
     s.canvas.onPages s.opts ⟨600, 400⟩ && !s.canvas.onPages s.opts ⟨1193, 400⟩
 -- The horizontal bar is there when a page is too wide, and takes its room from the pages.
 #guard !seven.canvas.hasBar .x && deep.canvas.hasBar .x && deep.canvas.port == (1186, 946)

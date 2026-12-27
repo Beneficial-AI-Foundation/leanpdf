@@ -72,6 +72,11 @@ inductive Msg where
   | key (event : LeanGtk.KeyEvent) (act : Option LeanGtk.UserActivation := none)
   /-- The pointer over the pages: offered to the marks, then to the overlay. -/
   | pointer (p : Pointer) (act : Option LeanGtk.UserActivation := none)
+  /-- The pointer moved while the primary button is held since a press on the pages: logical pixels of the
+  canvas, also outside of it. Sent by the canvas; it becomes `pointer`. -/
+  | dragged (onCanvas : LeanGtk.Point)
+  /-- `clickGap` has gone by since press `serial` (`State.clicks`). -/
+  | pauseOver (serial : Nat)
   /-- An event of the window. -/
   | window (event : LeanGtk.WindowEvent)
   /-- A command of a menu, a button or a key (`Gui/Command.lean` says whom it goes to). -/
@@ -118,14 +123,15 @@ def Msg.whileBusy : Msg → WhileBusy
   | .reply _ => .handle
   | .side (.attachmentSave _) | .side (.attachmentSize _) | .side (.attachment _) => .refuse
   | .side _ => .handle
-  | .overlay (.hover _) | .overlay (.linkDone ..) => .handle
+  | .overlay (.hover _) | .overlay (.linkDone ..) | .overlay .follow | .overlay .search | .overlay (.searchOver _) => .handle
   | .overlay _ | .edit _ => .refuse
   | .files (.done _) | .files (.chooserDone _) => .handle
   | .files _ => .refuse
   | .pointer p _ => match p.action with
     | .down _ => .refuse
     | _ => .ignore
-  | .pressed _ => .ignore
+  | .pressed _ | .dragged _ => .ignore
+  | .pauseOver _ => .handle
   | .command c _ => if looks c then .handle else .refuse
   | .escape => .refuse
 

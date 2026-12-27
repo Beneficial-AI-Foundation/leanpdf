@@ -31,6 +31,9 @@ def State.room (s : State) : Nat × Nat :=
   let (top, bottom) := Chrome.insets s
   (max 1 (s.window.1 - Side.inset s), max 1 (s.window.2 - top - bottom))
 
+/-- The top left corner of the canvas, logical pixels of the window. -/
+def State.corner (s : State) : Point := ⟨s.opts.logical (Side.inset s), s.opts.logical (Chrome.insets s).1⟩
+
 /-- What is drawn over a page: marks below, selection and hits above. -/
 def State.layers (s : State) : Canvas.Layer := fun p frame =>
   Edit.layer s p frame ++ Overlay.layer s p frame

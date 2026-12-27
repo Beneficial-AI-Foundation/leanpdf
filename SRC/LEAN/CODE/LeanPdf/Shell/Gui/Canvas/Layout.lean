@@ -159,6 +159,25 @@ def Part.placeAnchor (c : Part) (pages : Array PageGeom) (a : Anchor) : Option (
   let q := toScreen z (c.turn g) g.box a.pt
   return (nearest (q.x + pl.x - a.x), nearest (q.y + pl.y - a.y))
 
+/-- Where a box of page `p` lies on the page's picture, as `Viewer.Slot.rect`: left, top, right, bottom in
+pixels from the picture's corner. -/
+def Part.boxOn (c : Part) (pages : Array PageGeom) (p : Nat) (b : Box) : Option (Rat × Rat × Rat × Rat) := do
+  let g ← pages[p]?
+  let z ← c.zooms[p]?
+  let u := toScreen z (c.turn g) g.box ⟨b.llx, b.lly⟩
+  let v := toScreen z (c.turn g) g.box ⟨b.urx, b.ury⟩
+  return (min u.x v.x, min u.y v.y, max u.x v.x, max u.y v.y)
+
+/-- The scroll position that shows a box of page `p`: along an axis where it is not all in view, its
+middle goes to the middle (`Viewer.scrollToHit`). -/
+def Part.showing (c : Part) (pages : Array PageGeom) (p : Nat) (b : Box) : Option (Nat × Nat) := do
+  let pl ← View.placeOf c.places p
+  let (x0, y0, x1, y1) ← c.boxOn pages p b
+  let axis (now view origin : Nat) (lo hi : Rat) : Nat :=
+    let (lo, hi) := (origin + lo, origin + hi)
+    if lo < now || (now + view : Nat) < hi then nearest ((lo + hi) / 2 - (view : Rat) / 2) else now
+  return (axis c.left c.port.1 pl.x x0 x1, axis c.top c.port.2 pl.y y0 y1)
+
 /-- Scrolls so that the anchor is at its point of the canvas, as far as the region allows. -/
 def Part.restore (c : Part) (pages : Array PageGeom) (a : Option Anchor) : Part :=
   match a.bind (c.placeAnchor pages) with

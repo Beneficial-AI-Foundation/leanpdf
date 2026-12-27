@@ -92,6 +92,11 @@ inductive ChooserFx where
   /-- The user's answer. -/
   | answer (a : WindowAnswer)
 
+/-- An address for one line of the window: whole up to 120 characters, else its first 119 and `…`, as
+`Viewer.statusUri`. The question about a link and the clipboard have the whole address. -/
+def statusUri (u : String) : String :=
+  if u.length ≤ 120 then u else (u.take 119).toString ++ "…"
+
 /-- Links that lead out of the document. -/
 inductive LinkFx where
   /-- Hand an address to the web browser. Only after the user confirmed it (`Overlay.Part.asked`). -/
@@ -197,7 +202,7 @@ def Fx.name : Fx → String
   | .file .date => "the date for a save"
   | .chooser (.answer (.dropped p)) => s!"opening the dropped file {p}"
   | .chooser _ => "the file chooser"
-  | .link (.openUri a) => s!"opening {a}"
+  | .link (.openUri a) => s!"opening {statusUri a}"
   | .log .filesTouched => "the list of files touched"
 
 end LeanPdf.Shell.Gui

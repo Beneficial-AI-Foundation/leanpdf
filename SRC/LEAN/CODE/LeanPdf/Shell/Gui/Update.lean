@@ -14,7 +14,8 @@ send messages to others (`Step.send`), and these are handled before anything els
   and the chrome; the first that takes it ends the search. Escape that nobody takes is `Msg.escape`.
 * Presses come from `LeanGtk.Sub.activated`, so that Copy has the activation it needs; `Sub.rawKeys`
   adds the repeats of a held key.
-* The pointer is offered to the marks, then to the overlay.
+* The pointer is offered to the marks, then to the overlay. The dispatcher counts the clicks
+  (`Clicks.next`) and adds the pointer's place on the canvas.
 * News go to all areas, each of which may change its own part.
 * An answer of the worker goes to the area that wants it (`answer`).
 * While a save runs, what would change the document is refused (`Msg.whileBusy`).
@@ -129,11 +130,17 @@ def handle (m : Msg) (s : State) : Turn :=
   | .gesture e act => match e.raw with
     | .key k => key k (some act) s
     | .pointer p =>
-      let released := match p.action with
-        | .up _ => [.canvas .released]
-        | _ => []
-      { state := s, send := .pointer
-          { action := p.action, position := p.position, modifiers := p.modifiers } (some act) :: released }
+      let at' : Pointer := { action := p.action, position := p.position, modifiers := p.modifiers
+                             onCanvas := p.position - s.corner, clicks := max 1 s.clicks.count }
+      match p.action with
+      | .down button =>
+        let clicks := s.clicks.next button p.position
+        { state := { s with clicks }, cmds := [.after clickGap (.pauseOver clicks.serial)]
+          -- What the press closes goes after what it does: the press on the icon of an open note keeps it.
+          send := .pointer { at' with clicks := clicks.count } (some act) ::
+            if s.canvas.held == some .pages then [.pressed .pages] else [] }
+      | .up _ => { state := s, send := [.pointer at' (some act), .canvas .released] }
+      | _ => { state := s, send := [.pointer at' (some act)] }
     | _ => { state := s }
   | .held k => if k.repeat then key k none s else { state := s }
   | .key k act => key k act s
@@ -141,6 +148,10 @@ def handle (m : Msg) (s : State) : Turn :=
     | some instead => { state := s, send := instead }
     | none => (((Edit.pointer p act s).map (Turn.edit s)).orElse fun _ =>
         (Overlay.pointer p act s).map (.overlay s)).getD { state := s }
+  | .dragged p => { state := s, send :=
+      [.pointer { action := .move, position := p + s.corner, onCanvas := p, clicks := max 1 s.clicks.count }] }
+  | .pauseOver n =>
+    { state := if s.clicks.serial == n then { s with clicks.count := 0 } else s }
   | .window (.resized size) => { state := { s with window := s.opts.pixels size } }
   | .window .closeRequested => { state := s, send := [.command .quit] }
   | .window _ => { state := s }
