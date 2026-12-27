@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Starts the lean-gtk viewer for Windows as a user does and looks at its window from outside (tasks 30.17a
-to 30.17c; Windows only, standard library only).
+to 30.17c, 30.49; Windows only, standard library only).
 
   python -I SRC/NATIVE/windows/gtk/window.py PROGRAM.exe FILE.pdf OUT-DIR
   python -I SRC/NATIVE/windows/gtk/window.py --dialogs SMOKE.exe FILE.pdf OUT-DIR
+  python -I SRC/NATIVE/windows/gtk/window.py --keys SMOKE.exe FILE.pdf OUT-DIR
 
 1. With the file: within 60 s there is a visible window of the class `LeanGtkWindow` that belongs to the
    program and whose title names the file and its page. What the screen shows at its place is written to
-   OUT-DIR/desktop.png and may not be of one colour. The window has an icon. Then a copy of the file with
+   OUT-DIR/desktop.png and may not be of one colour. The window has an icon. With its frame it lies in the part of the
+   screen that the task bar leaves, and its content has 1200 by 960 units of 1/96 inch or, on a side with less room, what
+   there is room for. Then a copy of the file with
    another name is dropped on it, by the message that Explorer's drop ends in (WM_DROPFILES): within 30 s the
    title names that copy, and OUT-DIR/dropped.png shows it. WM_CLOSE, which is what the close
    button sends, ends the program with exit code 0 within 15 s.
@@ -24,9 +27,17 @@ types the full name of a file into its field and presses its button. The first s
 `new.pdf`, the second opens `other file.pdf`; OUT-DIR/dialog-1.png and dialog-2.png show them. The run ends with
 exit code 0, and then new.pdf is the file with something after its last byte, and no other file was made.
 
-Exit code 0 if all of it holds. A program that does not end is killed. It sends no key and moves no pointer.
+With --keys: runs viewer-gtk-win-smoke.exe --watch, whose title ends with the zoom, brings its window to the front (by a click
+on its status line if need be) and presses real keys with SendInput: Control with +, - and 0, by the places of the keys on a
+US, a German and a French keyboard, and on the number pad with NumLock on and off. After each the title must have a larger
+zoom, a smaller one, 100 % or the same. The French - does nothing yet (it is on the key 6, and lean-gtk tells only that): that
+is written down and is no fault, whatever it does. OUT-DIR/keys.log has what the window's code told of each key.
+On your own machine: do not type meanwhile. The layouts join the list of your keyboards for that time.
+
+Exit code 0 if all of it holds. A program that does not end is killed. Only --keys sends keys and moves the pointer.
 """
 import ctypes as C
+import os
 import re
 import shutil
 import struct
@@ -48,6 +59,28 @@ class Info(C.Structure):
     _fields_ = [("size", W.DWORD), ("width", W.LONG), ("height", W.LONG), ("planes", W.WORD), ("bits", W.WORD),
                 ("compression", W.DWORD), ("image", W.DWORD), ("x", W.LONG), ("y", W.LONG),
                 ("used", W.DWORD), ("important", W.DWORD)]
+
+
+class Monitor(C.Structure):
+    """MONITORINFO."""
+    _fields_ = [("size", W.DWORD), ("all", W.RECT), ("work", W.RECT), ("flags", W.DWORD)]
+
+
+class Mouse(C.Structure):
+    _fields_ = [("x", W.LONG), ("y", W.LONG), ("data", W.DWORD), ("flags", W.DWORD), ("time", W.DWORD),
+                ("extra", C.c_size_t)]
+
+
+class Key(C.Structure):
+    _fields_ = [("code", W.WORD), ("scan", W.WORD), ("flags", W.DWORD), ("time", W.DWORD), ("extra", C.c_size_t)]
+
+
+class Either(C.Union):
+    _fields_ = [("mouse", Mouse), ("key", Key)]
+
+
+class Input(C.Structure):
+    _fields_ = [("type", W.DWORD), ("of", Either)]
 
 
 class Desktop:
@@ -80,6 +113,21 @@ class Desktop:
         declare(user.GetWindowRect, W.BOOL, W.HWND, C.POINTER(W.RECT))
         declare(user.PostMessageW, W.BOOL, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
         declare(user.GetDC, W.HDC, W.HWND)
+        declare(user.GetClientRect, W.BOOL, W.HWND, C.POINTER(W.RECT))
+        declare(user.ClientToScreen, W.BOOL, W.HWND, C.POINTER(W.POINT))
+        declare(user.GetDpiForWindow, W.UINT, W.HWND)
+        declare(user.MonitorFromWindow, W.HANDLE, W.HWND, W.DWORD)
+        declare(user.GetMonitorInfoW, W.BOOL, W.HANDLE, C.POINTER(Monitor))
+        declare(user.AdjustWindowRectExForDpi, W.BOOL, C.POINTER(W.RECT), W.DWORD, W.BOOL, W.DWORD, W.UINT)
+        declare(user.SendInput, W.UINT, W.UINT, C.POINTER(Input), C.c_int)
+        declare(user.SetCursorPos, W.BOOL, C.c_int, C.c_int)
+        declare(user.GetForegroundWindow, W.HWND)
+        declare(user.SetForegroundWindow, W.BOOL, W.HWND)
+        declare(user.SetWindowPos, W.BOOL, W.HWND, W.HWND, C.c_int, C.c_int, C.c_int, C.c_int, W.UINT)
+        declare(user.GetKeyboardLayout, W.HANDLE, W.DWORD)
+        declare(user.GetKeyboardLayoutList, C.c_int, C.c_int, C.POINTER(W.HANDLE))
+        declare(user.LoadKeyboardLayoutW, W.HANDLE, W.LPCWSTR, W.UINT)
+        declare(user.UnloadKeyboardLayout, W.BOOL, W.HANDLE)
         declare(user.ReleaseDC, C.c_int, W.HWND, W.HDC)
         declare(gdi.CreateCompatibleDC, W.HDC, W.HDC)
         declare(gdi.CreateDIBSection, W.HBITMAP, W.HDC, C.POINTER(Info), W.UINT, C.POINTER(C.c_void_p),
@@ -142,6 +190,53 @@ class Desktop:
 
         self.user.EnumChildWindows(dialog, self.callback(look), 0)
         return " | ".join(found)
+
+    def place(self, hwnd):
+        """The faults of the size and the place that the window has at the start."""
+        dpi, frame, outer, inner = self.user.GetDpiForWindow(hwnd), W.RECT(), W.RECT(), W.RECT()
+        m = Monitor(C.sizeof(Monitor))
+        if not (dpi and self.user.GetWindowRect(hwnd, C.byref(outer)) and self.user.GetClientRect(hwnd, C.byref(inner)) and
+                self.user.GetMonitorInfoW(self.user.MonitorFromWindow(hwnd, 2), C.byref(m)) and
+                self.user.AdjustWindowRectExForDpi(C.byref(frame), 0xCF0000, False, 0, dpi)):
+            raise C.WinError(C.get_last_error())
+        work, faults = m.work, []
+        print(f"  at {dpi} dots per inch: content {inner.right} x {inner.bottom}, window {outer.left},{outer.top} to "
+              f"{outer.right},{outer.bottom}, free part of the screen {work.left},{work.top} to {work.right},{work.bottom}")
+        if outer.left < work.left or outer.top < work.top or outer.right > work.right or outer.bottom > work.bottom:
+            faults.append("the window is not inside the free part of the screen")
+        for side, has, usual, room in (
+                ("width", inner.right, 1200, work.right - work.left - (frame.right - frame.left)),
+                ("height", inner.bottom, 960, work.bottom - work.top - (frame.bottom - frame.top))):
+            want = max(200, min(usual, room * 96 // dpi)) * dpi / 96
+            if abs(has - want) > 1:
+                faults.append(f"the {side} of the content is {has}, not {want:.0f}; there is room for {room}")
+        return faults
+
+    def send(self, *inputs):
+        if self.user.SendInput(len(inputs), (Input * len(inputs))(*inputs), C.sizeof(Input)) != len(inputs):
+            raise C.WinError(C.get_last_error())
+
+    def front(self, hwnd):
+        """Brings the window to the front; whether it is there."""
+        self.user.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)  # above the others, so that a click arrives
+        self.user.SetForegroundWindow(hwnd)
+        time.sleep(0.5)
+        if self.user.GetForegroundWindow() != hwnd:
+            r = W.RECT()
+            self.user.GetClientRect(hwnd, C.byref(r))
+            p = W.POINT(r.right // 2, r.bottom - 6)
+            self.user.ClientToScreen(hwnd, C.byref(p))
+            self.user.SetCursorPos(p.x, p.y)
+            self.send(*[Input(0, Either(mouse=Mouse(flags=f))) for f in (0x2, 0x4)])
+            time.sleep(0.5)
+        return self.user.GetForegroundWindow() == hwnd
+
+    def press(self, hwnd, *keys):
+        """Presses keys in this order and releases them in the other. Each is its code or 0, its place, and more flags."""
+        if self.user.GetForegroundWindow() != hwnd:
+            raise OSError("another window has the keyboard")
+        self.send(*[Input(1, Either(key=Key(code, scan, more | up))) for up, order in ((0, keys), (2, keys[::-1]))
+                    for code, scan, more in order])
 
     def consoles(self):
         """The console windows that are to be seen, of any program."""
@@ -229,7 +324,8 @@ def shown(desktop, cmd, want, path, dropped=None):
     log = path.with_suffix(".log")
     before = desktop.consoles()
     with open(log, "wb") as out:
-        program = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+        env = {k: v for k, v in os.environ.items() if k.upper() != "LEANPDF_VIEWER_GEOMETRY"}
+        program = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env)
         try:
             start, last, hwnd = time.monotonic(), None, None
             while time.monotonic() - start < 60 and program.poll() is None:
@@ -243,6 +339,7 @@ def shown(desktop, cmd, want, path, dropped=None):
             else:
                 faults.append(f"no window whose title matches {want.pattern!r}; exit code {program.poll()}")
             if hwnd and program.poll() is None:
+                faults += desktop.place(hwnd)
                 time.sleep(2)  # the page is drawn after the title is set
                 w, h, colours = desktop.picture(hwnd, path)
                 print(f"  {path.name}: {w} x {h}, {colours} colours")
@@ -421,9 +518,127 @@ def dialogs(desktop, smoke, file, out):
     return faults
 
 
+PLACE = 8  # KEYEVENTF_SCANCODE: the key is named by its place, and the layout says what it is.
+CONTROL, SHIFT, NUMLOCK = (0, 0x1D, PLACE), (0, 0x2A, PLACE), (0x90, 0x45, 1)
+LARGER, SMALLER, ACTUAL, SAME, UNKNOWN = "larger", "smaller", "100 %", "the same", "not known"
+PLUS, MINUS, ZERO = (0, 0x4E, PLACE), (0, 0x4A, PLACE), (0, 0x52, PLACE)  # number pad
+KEYS = [
+    ("00000409", "US", [("=", [(0, 0x0D, PLACE)], LARGER), ("-", [(0, 0x0C, PLACE)], SMALLER),
+                        ("Shift and =", [SHIFT, (0, 0x0D, PLACE)], LARGER), ("0", [(0, 0x0B, PLACE)], ACTUAL)]),
+    ("00000407", "German", [("+", [(0, 0x1B, PLACE)], LARGER), ("-", [(0, 0x35, PLACE)], SMALLER),
+                            ("+ again", [(0, 0x1B, PLACE)], LARGER), ("0", [(0, 0x0B, PLACE)], ACTUAL)]),
+    ("0000040C", "French", [("=", [(0, 0x0D, PLACE)], LARGER), ("Shift and =", [SHIFT, (0, 0x0D, PLACE)], LARGER),
+                            ("-, the key 6", [(0, 0x07, PLACE)], UNKNOWN), ("0, the key a grave", [(0, 0x0B, PLACE)], ACTUAL)])]
+PAD = [("+", [PLUS], LARGER), ("-", [MINUS], SMALLER), ("+ again", [PLUS], LARGER)]
+
+
+def keys(desktop, smoke, file, out):
+    """--keys: the faults."""
+    out.mkdir(parents=True, exist_ok=True)
+    faults, user, log = [], desktop.user, out / "keys.log"
+    zoom_of = re.compile(r" - LeanPDF - (\d+) %$")
+    room = (W.HANDLE * 64)()
+    before = set(room[:user.GetKeyboardLayoutList(64, room)])
+    with open(log, "wb") as text:
+        program = subprocess.Popen([str(smoke), "--watch", str(file)], stdin=subprocess.DEVNULL, stdout=text, stderr=text)
+
+        def zoom():
+            found = zoom_of.search(desktop.window(program.pid)[1] or "")
+            return int(found.group(1)) if found else 0
+
+        def told():
+            """What the window's code told of the keys so far."""
+            return [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if line.startswith("key ")]
+
+        def locked():
+            """Whether NumLock is on, as the window sees it with the next key."""
+            n = len(told())
+            desktop.press(hwnd, CONTROL)
+            begin = time.monotonic()
+            while len(told()) == n:
+                if time.monotonic() - begin > 10:
+                    raise OSError("no key reaches the window")
+                time.sleep(0.05)
+            return bool(int(told()[-1].split()[5]) & 512)
+
+        def lock(on):
+            if locked() != on:
+                desktop.press(hwnd, NUMLOCK)
+                if locked() != on:
+                    raise OSError("NumLock does not change")
+
+        def check(where, name, pressed, want):
+            old = zoom()
+            holds = {LARGER: lambda z: z > old, SMALLER: lambda z: 0 < z < old, ACTUAL: lambda z: z == 100}.get(want)
+            desktop.press(hwnd, CONTROL, *pressed)
+            begin = time.monotonic()
+            while time.monotonic() - begin < (10 if holds else 1.5) and not (holds and holds(zoom())):
+                time.sleep(0.05)
+            new = zoom()
+            good = holds(new) if holds else want == UNKNOWN or new == old
+            print(f"  {where}, Control and {name}: {old} % to {new} %, wanted {want}; {ascii(told()[-1])}")
+            if not good:
+                faults.append(f"{where}, Control and {name}: {old} % to {new} %, wanted {want}")
+
+        locks, first, thread = None, None, 0
+        try:
+            begin = time.monotonic()
+            while not zoom() and program.poll() is None and time.monotonic() - begin < 60:
+                time.sleep(0.1)
+            hwnd, title = desktop.window(program.pid)
+            if not zoom():
+                return [f"no window with the zoom in its title: {title!a}"]
+            time.sleep(1)
+            if not desktop.front(hwnd):
+                return ["the window does not come to the front"]
+            thread = user.GetWindowThreadProcessId(hwnd, None)
+            first = user.GetKeyboardLayout(thread)
+            locks = locked()
+            for name, where, rows in KEYS:
+                layout = user.LoadKeyboardLayoutW(name, 0x80)  # KLF_NOTELLSHELL
+                user.PostMessageW(hwnd, 0x50, 0, layout or 0)  # WM_INPUTLANGCHANGEREQUEST
+                begin = time.monotonic()
+                while user.GetKeyboardLayout(thread) != layout and time.monotonic() - begin < 5:
+                    time.sleep(0.05)
+                if not layout or user.GetKeyboardLayout(thread) != layout:
+                    faults.append(f"the {where} keyboard could not be chosen")
+                    continue
+                for row in rows:
+                    check(where, *row)
+            for on in (True, False):
+                lock(on)
+                where = f"number pad, NumLock {'on' if on else 'off'}"
+                for row in PAD + [("0", [ZERO], ACTUAL if on else SAME)]:
+                    check(where, *row)
+            time.sleep(1)
+            desktop.picture(hwnd, out / "keys.png")
+            if first:
+                user.PostMessageW(hwnd, 0x50, 0, first)
+            lock(locks)
+            locks = None
+            user.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+            try:
+                code = program.wait(15)
+                if code != 0:
+                    faults.append(f"exit code {code}")
+            except subprocess.TimeoutExpired:
+                faults.append("still running 15 s after WM_CLOSE")
+        except OSError as e:
+            faults.append(f"{e}")
+        finally:
+            if program.poll() is None:
+                program.kill()
+                program.wait()
+            for layout in set(room[:user.GetKeyboardLayoutList(64, room)]) - before:
+                user.UnloadKeyboardLayout(layout)
+    print(ascii(log.read_text(encoding="utf-8", errors="replace")).replace("\\r", "").replace("\\n", "\n"))
+    return faults
+
+
 def main():
-    if len(sys.argv) == 5 and sys.argv[1] == "--dialogs" and sys.platform == "win32":
-        faults = dialogs(Desktop(), *(Path(a).resolve() for a in sys.argv[2:]))
+    modes = {"--dialogs": dialogs, "--keys": keys}
+    if len(sys.argv) == 5 and sys.argv[1] in modes and sys.platform == "win32":
+        faults = modes[sys.argv[1]](Desktop(), *(Path(a).resolve() for a in sys.argv[2:]))
         for f in faults:
             print(f"  FAIL: {f}")
         print("window.py: " + (f"FAILED, {len(faults)} fault(s)" if faults else "passed"))

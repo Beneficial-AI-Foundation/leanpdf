@@ -704,6 +704,14 @@ jobs:
           python -I SRC/NATIVE/windows/gtk/window.py --dialogs .lake/build/bin/viewer-gtk-win-smoke.exe \
             SRC/TEST/golden/text/latin.pdf "$(cygpath -m "$RUNNER_TEMP")/windows-gtk-dialogs"
 
+      # Control with +, - and 0 on three keyboards and the number pad (task 30.49), and the zoom that comes of it.
+      - name: "Real window: real keys zoom"
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          python -I SRC/NATIVE/windows/gtk/window.py --keys .lake/build/bin/viewer-gtk-win-smoke.exe \
+            SRC/TEST/golden/text/latin.pdf "$(cygpath -m "$RUNNER_TEMP")/windows-gtk-keys"
+
       # The scripted sessions of the other systems, and files on the real disk (`gui.save.*/disk`,
       # `gui.save.targets/held`): no window. Workers are killed, suspended and replaced with what Windows has
       # (Gui/Test/System.lean); only cases that need the folder of papers may be skipped.
@@ -728,6 +736,8 @@ jobs:
             ${{ runner.temp }}/windows-gtk/*.log
             ${{ runner.temp }}/windows-gtk-dialogs/*.png
             ${{ runner.temp }}/windows-gtk-dialogs/*.log
+            ${{ runner.temp }}/windows-gtk-keys/*.png
+            ${{ runner.temp }}/windows-gtk-keys/*.log
             .lake/build/bin/viewer-gtk-win.exe.rsp
             .lake/build/gui-test/**/*.png
           include-hidden-files: true
