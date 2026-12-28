@@ -476,7 +476,7 @@ theorem t_begin (opts) (first : Files.First) (h : ∀ o, first = .file o → K o
   unfold begin
   cases first with
   | file o =>
-    refine ⟨?_, fun c hc => may_ok ((w_watch _ (r := ⟨_, Work.await _ _, []⟩) ⟨await_ok _ _, .nil⟩).cmds c hc)⟩
+    refine ⟨?_, fun c hc => may_ok ((w_watch _ (r := ⟨_, Work.await _ _ ++ Work.await _ _, []⟩) ⟨.append (await_ok _ _) (await_ok _ _), .nil⟩).cmds c hc)⟩
     dsimp only
     rw [drawStills_part]
     exact ⟨none_all, fun _ e => Option.some.inj e ▸ h o rfl, all_nil, none_all, none_all, all_nil⟩

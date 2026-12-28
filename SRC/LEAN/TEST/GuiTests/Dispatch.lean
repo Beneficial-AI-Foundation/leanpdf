@@ -44,8 +44,11 @@ def after (s : State) (ms : List Msg) : State := ms.foldl (fun s m => (update m 
 /-- Answers of the worker as they come from the effect. -/
 def replies (rs : List (Nat × Answer)) : Msg := .reply (.work rs)
 
-/-- Three pages are open. -/
-def opened : State := after start [replies [(factsSerial, said (.docFacts (facts 3)))]]
+/-- Three pages without an outline are open. -/
+def opened : State := after start [replies [(outlineSerial, said (.outline [])), (factsSerial, said (.docFacts (facts 3)))]]
+
+/-- The number of the first request after the start: the one for the first page. -/
+def pageSerial : Nat := outlineSerial + 1
 
 /-- A press of a key. -/
 def press (k : LeanGtk.LogicalKey) (m : LeanGtk.Modifiers := {}) : Msg :=
@@ -71,8 +74,8 @@ def areaOf : Msg → String
 
 /-! ## The start and the canvas -/
 
--- The start waits for the facts, and nothing else.
-#guard start.asked == [(.facts firstDocument, 0)] && start.pages.size == 0
+-- The start waits for the facts and the outline, and nothing else.
+#guard start.asked == [(.facts firstDocument, 0), (.outline 1, 0)] && start.pages.size == 0
 -- The document is there; the page in view is asked for first, then the next one.
 #guard opened.pages.size == 3 && opened.files.opening.isNone && opened.files.grant == some first.grant &&
   pagesAsked opened == [(0, 0), (1, 1)] && opened.gen == 1
@@ -95,12 +98,12 @@ def areaOf : Msg → String
 -- An image that arrives is kept; an answer that nobody waits for is dropped.
 #guard
   let image := said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true)
-  let s := after opened [replies [(1, image), (9, image)]]
+  let s := after opened [replies [(pageSerial, image), (9, image)]]
   s.canvas.images.map (·.isSome) == #[true, false, false] && pagesAsked s == [(1, 1)]
 -- An image that is not complete is shown, and the user is told; one of a wrong size is refused.
 #guard
-  let s := after opened [replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ false))]]
-  let t := after opened [replies [(1, said (.image 2 1 ⟨#[0, 0, 0, 255]⟩ true))]]
+  let s := after opened [replies [(pageSerial, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ false))]]
+  let t := after opened [replies [(pageSerial, said (.image 2 1 ⟨#[0, 0, 0, 255]⟩ true))]]
   s.canvas.unfinished == [0] && s.chrome.status == "page 1 is not complete" &&
     t.canvas.failed == [0] && t.canvas.images.all (·.isNone)
 -- Another zoom voids images and requests, and keeps the middle of the view.
@@ -121,14 +124,14 @@ def areaOf : Msg → String
 /-! ## Late answers -/
 
 /-- The image of page 1, asked for before the zoom changed. -/
-def lateImage : Msg := replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true))]
+def lateImage : Msg := replies [(pageSerial, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true))]
 
--- Serial 1 was given up with the old zoom: its answer reaches nobody, and starts nothing.
+-- This request was given up with the old zoom: its answer reaches nobody, and starts nothing.
 #guard
   let s := after opened [press (.character '-')]
   let (t, cmds) := update lateImage s
   t.canvas.images.all (·.isNone) && t.asked == s.asked && effects cmds == [] &&
-    (handle (.work (.answers [(1, .cancelled)])) s).send.isEmpty
+    (handle (.work (.answers [(pageSerial, .cancelled)])) s).send.isEmpty
 -- The same after the document was closed.
 #guard
   let s := after opened [.command .close]
@@ -150,8 +153,8 @@ def looks (cmds : List Cmd) : Nat × List Nat :=
   (cmds.countP fun | .app (.work .watch) => true | _ => false,
     cmds.filterMap fun | .after ns (.work .tick) => some (ns / 1000000) | _ => none)
 
-/-- An image for request 1. -/
-def firstImage : Nat × Answer := (1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true))
+/-- An image for the first page. -/
+def firstImage : Nat × Answer := (pageSerial, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true))
 
 -- `Route.late`: the facts bring requests, so the program asks to be told again, once; the slow timer runs too. News ends
 -- the question, and it is asked again while something is awaited. What the slow timer collects does not end it.

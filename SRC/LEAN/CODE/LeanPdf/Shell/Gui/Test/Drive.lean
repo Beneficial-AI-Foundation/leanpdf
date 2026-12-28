@@ -543,12 +543,18 @@ structure Script where
   /-- Its rings are lost. -/
   deaf : IO.Ref Bool
 
-/-- The answers that are there. -/
+/-- The answers that are there. With the facts of the first document its outline is asked for, as in `Session.withOutline`. -/
 private def Script.collect (s : Script) : IO (List (Nat × Answer)) := do
   let answer ← s.answer.get
   let (done, rest) := (← s.asked.get).partition fun (_, r, _) => (answer r).isSome
+  let done := done.filterMap fun (n, r, _) => (answer r).map (n, ·)
   s.asked.set rest
-  return done.filterMap fun (n, r, _) => (answer r).map (n, ·)
+  if done.any fun (n, a) => n == factsSerial && a matches .response (.docFacts _) _ then
+    s.all.modify (·.push .outline)
+    match answer .outline with
+    | some a => return (outlineSerial, a) :: done
+    | none => s.asked.modify (· ++ [(outlineSerial, .outline, 0)])
+  return done
 
 /-- Carries out what the program wants from the worker. -/
 private def Script.work (s : Script) : WorkFx → IO (Option Reply)
@@ -581,7 +587,8 @@ def scripted (answer : Worker.Protocol.Request → Option Answer) (act : Drive �
     (first : Files.First := .file { grant := ⟨path, .cli⟩, bytes := .empty }) : Test Unit := do
   let opts := { opts with windows }
   let s : Script := {
-    answer := ← IO.mkRef answer, asked := ← IO.mkRef (if first matches .file _ then [(factsSerial, .docFacts, 0)] else []), all := ← IO.mkRef #[.docFacts]
+    answer := ← IO.mkRef answer, asked := ← IO.mkRef (if first matches .file _ then [(factsSerial, .docFacts, 0)] else [])
+    all := ← IO.mkRef #[.docFacts]
     cancelled := ← IO.mkRef 0, watch := ← IO.mkRef none, deaf := ← IO.mkRef false }
   let ctx ← Run.Ctx.new .default { args := [path], toolkit := .leanGtk }
   let desk ← ctx.run (do Exec.Desk.new {} (← App.mkRef 0) (← App.mkRef []))

@@ -272,7 +272,7 @@ def point (s : State) (c : Part) (p : LeanGtk.Point) : Step Part :=
 
 /-- Whether the message leaves the pages where they are (`Part.stay`). -/
 def rests (c : Part) : Msg → Bool
-  | .drawn | .holding .. | .rested | .blurred | .released | .rescaled _ | .resized _ | .bars _ => true
+  | .drawn | .holding .. | .rested | .blurred | .released | .rescaled _ | .resized _ | .settle | .bars _ => true
   | .step => c.owed == (0, 0)
   | _ => false
 
@@ -318,6 +318,7 @@ def update (m : Msg) (s : State) : Step Part :=
   | .released => .same { c with clicks := c.clicks + 1, held := none, aiming := if c.zoomKey then c.aiming else none }
   | .resized view => resize s c view
   | .rescaled view => rescale s c view
+  | .settle => settle s c
   | .bars shown => if c.bare == !shown then .same c else resize s { c with bare := !shown } c.view
 
 /-- **A document opens**: as its open settings say, else in the view of the options with the automatic

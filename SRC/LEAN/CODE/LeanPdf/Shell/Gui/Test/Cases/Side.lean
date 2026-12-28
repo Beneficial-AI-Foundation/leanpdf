@@ -214,9 +214,62 @@ def jumpCase : Test Unit := scripted (plain (facts 12) chapters) fun d _ => do
   d.key .left { alt := true }; d.calm
   d.isOn "Back from there" 8
 
+/-- **The side bar that opens with a document is there before its first page**, so the page is drawn once and does not
+move. An outline that takes long, or a document whose side bar does not depend on it, holds up no page. -/
+def beforeCase : Test Unit := do
+  let f := facts 12
+  let noOutline : Worker.Protocol.Request → Option Answer := fun | .outline => none | r => plain f [] r
+  -- A thumbnail is smaller than the page by far.
+  let firstPages (w : Script) : IO (List Rat) :=
+    return (← w.all.get).toList.filterMap fun | .render 0 zoom .. => if 1 < zoom then some zoom else none | _ => none
+  scripted (plain f chapters) fun d w => do
+    d.calm
+    check "the side bar is open" (Side.visible (← d.state) && (← d.says "Second"))
+    same "the first page is asked for once" (← firstPages w).length 1
+    let order := (← w.all.get).toList.filterMap fun
+      | .docFacts => some "facts" | .outline => some "outline" | .render .. => some "page" | _ => none
+    same "after the outline" (order.take 3) ["facts", "outline", "page"]
+    d.drawn 0
+  scripted (plain f) fun d w => do
+    d.calm
+    check "no outline, no side bar" !(Side.visible (← d.state))
+    same "without an outline once too" (← firstPages w).length 1
+    d.drawn 0
+  -- The outline takes long.
+  scripted (fun _ => none) fun d w => do
+    w.answer.set fun | .docFacts => said (.docFacts f) | _ => none
+    d.elapse 30
+    w.answer.set noOutline
+    same "the page waits" (← firstPages w).length 0
+    d.elapse (Side.holdNs / 1000000)
+    same "but not long" (← firstPages w).length 1
+    d.elapse 40
+    d.drawn 0
+    w.answer.set (plain f chapters); d.calm
+    check "the side bar opens when the outline is there" (Side.visible (← d.state) && (← d.says "Second"))
+    d.drawn 0
+  -- The document names another panel, or none.
+  for mode in [Doc.OpenSettings.PageMode.useThumbs, .useNone] do
+    let settings : Doc.OpenSettings.Settings 12 := { mode := some mode }
+    let f := { f with openSettings := Worker.Protocol.OpenFacts.ofSettings settings }
+    scripted (fun | .outline => none | r => plain f [] r) fun d w => do
+      same "nothing to wait for" (← firstPages w).length 1
+      d.drawn 0
+    scripted (plain f chapters) fun d w => do
+      d.calm
+      same "the outline does not change it" (Side.visible (← d.state)) (mode matches .useThumbs)
+      check "nor does it show" !(← d.says "Second")
+      same "one size of the first page" (← firstPages w).length 1
+  -- The document goes before its outline came: that is of no use to the empty window.
+  scripted (fun | .docFacts | .outline => none | r => plain f chapters r) fun d w => do
+    d.ctrl 'w'
+    w.answer.set (plain f chapters); d.calm
+    check "nothing of it is left" ((← d.state).pages.isEmpty && (← d.state).side.outline.isNone && (← d.state).side.early.isNone)
+
 /-- The cases of this file. -/
 def sideCases : List Case := [
   { name := "gui.nav.jump", what := "outline, go-to bar, Back and Forward", run := jumpCase },
+  { name := "gui.side.before", what := "the side bar that opens with a document is there before its first page", run := beforeCase },
   { name := "gui.side.divider", what := "the width of the side bar; the pages are laid out again", run := dividerCase },
   { name := "gui.side.thumbs", what := "thumbnails near the view only; clicks and keys", run := thumbsCase },
   { name := "gui.side.attach", needs := .worker, what := "names, sizes, tooltip (saving: row 30.14)", run := attachCase },

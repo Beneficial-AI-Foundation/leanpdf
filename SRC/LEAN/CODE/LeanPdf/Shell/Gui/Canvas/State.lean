@@ -83,6 +83,9 @@ inductive Msg where
   | rescaled (size : Nat × Nat)
   /-- A mouse button was released (`Part.clicks`). Sent by the dispatcher. -/
   | released
+  /-- The pictures that the view needs are asked for: the pages do not wait for the outline any more
+  (`Side.Opening.asks`). Sent by the side bar. -/
+  | settle
   /-- The scrollbars that the document hid are shown again, or hidden. Sent by the chrome. -/
   | bars (shown : Bool)
 

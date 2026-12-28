@@ -1,4 +1,5 @@
 import LeanPdf.Shell.Gui.Base
+import LeanPdf.Shell.Gui.Fx
 import LeanPdf.Shell.App.Sidebar.Model
 import LeanPdf.Shell.App.Attach
 
@@ -22,6 +23,27 @@ inductive ThumbKey where
   /-- Go to the selected page. -/
   | enter
   deriving DecidableEq, Repr
+
+/-- **How far a document that has just been opened is on its way into the window**, if it opens the side bar with its
+outline (task 30.56). The pages are to be drawn once, at the size and place that they keep, and the first one as early as
+without a side bar. -/
+inductive Opening where
+  /-- It is there. -/
+  | done
+  /-- Whether it has an outline is not known yet: no picture is asked for, and no paper is shown. -/
+  | asks
+  /-- The side bar is open, and the canvas had this size before: the pictures are asked for as soon as it has its new one,
+  in the same turn. The panel itself is drawn in the next turn, because its many texts take longer than anything else, and
+  the worker draws the page in that time. -/
+  | lays (before : Nat × Nat)
+  deriving DecidableEq, Repr
+
+/-- No picture is asked for yet for a canvas of this size. -/
+def Opening.holds (o : Opening) (view : Nat × Nat) : Bool :=
+  match o with
+  | .done => false
+  | .asks => true
+  | .lays before => view == before
 
 /-- The messages of the side bar. -/
 inductive Msg where
@@ -59,6 +81,10 @@ inductive Msg where
   | attachment (row : Nat)
   /-- The time for the second click is over. -/
   | single (click : Nat)
+  /-- The pages have waited long enough for the outline of this generation (`Opening.asks`). -/
+  | outlineLate (gen : Nat)
+  /-- The panel that opened with the document is drawn (`Opening.lays`). -/
+  | unveiled
 
 /-- **The side bar's part of the state.** -/
 structure Part where
@@ -77,6 +103,11 @@ structure Part where
   tops : List (Sidebar.Panel × Int) := []
   /-- The entries of the outline; `none`: the worker has not answered yet. -/
   outline : Option (Array Links.Entry) := none
+  /-- The outline of a document that is not open yet, and the generation it will have: that of the first document comes
+  together with the facts (`outlineSerial`). -/
+  early : Option (Nat × Answer) := none
+  /-- What the first picture of a document waits for. -/
+  opening : Opening := .done
   /-- The rows of the outline. -/
   outlineRows : List Sidebar.Row := []
   /-- Which of them are open. -/

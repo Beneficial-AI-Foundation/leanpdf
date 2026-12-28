@@ -72,7 +72,11 @@ theorem n_tile (s c) : Calms (Canvas.tileWants s c) := by
   unfold Canvas.tileWants
   exact .append (.map fun _ => rfl) (.map fun _ => rfl)
 /-- What `Canvas.settle` sends is `calm`. -/
-theorem n_settle (s c) : Calms (Canvas.settle s c).send := .append (n_page _ _ _) (n_tile _ _)
+theorem n_settle (s c) : Calms (Canvas.settle s c).send := by
+  unfold Canvas.settle
+  split
+  · exact .nil
+  · exact .append (n_page _ _ _) (n_tile _ _)
 /-- What `Canvas.goTo` sends is `calm`. -/
 theorem n_goTo (s c p b) : Calms (Canvas.goTo s c p b).send := by
   unfold Canvas.goTo

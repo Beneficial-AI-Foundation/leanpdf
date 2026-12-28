@@ -146,8 +146,9 @@ def tileWants (s : State) (c : Part) : List Gui.Msg :=
     (raise ++ new).map fun (p, t, prio) => .work (.ask (.tile (c.tileKey s.gen p) t) prio)
 
 /-- **The end of every change**: asks for the pictures that the view needs and drops the requests for
-those that it does not need any more. -/
+those that it does not need any more. Nothing is asked for while the side bar may still open with the document. -/
 def settle (s : State) (c : Part) : Step Part :=
+  if s.side.opening.holds c.view then .same c else
   let c := if !c.before.isEmpty && c.sharp then { c with before := [] } else c
   let tiles := tileWants s c
   { part := c, send := pageWants s c (!c.tiledPages.isEmpty) ++ tiles }

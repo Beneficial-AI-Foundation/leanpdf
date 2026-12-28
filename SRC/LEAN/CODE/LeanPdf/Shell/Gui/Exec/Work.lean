@@ -7,7 +7,7 @@ import LeanPdf.Shell.Worker.ClientApp
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §7 and §8. The requests of the pure program go to
 the confined worker (`Worker.ClientApp`, as in the Tk viewer). Everything here only queues or looks, so
-the window never waits. Only rows 30.12 and 30.14 edit this file.
+the window never waits, but for the outline of the first document, at most 10 ms (`Session.withOutline`). Only rows 30.12 and 30.14 edit this file.
 
 **The preview** (`Source.preview`: the document with the edits of marks that are in the file) has a session of its
 own, as in the Tk viewer, so that text and links go on coming from the document without its being parsed
@@ -71,6 +71,23 @@ def Session.submit (s : Session) (serial : Nat) (req : Worker.Protocol.Request) 
     App.modifyRef s.requests (· ++ [{ serial, id, source, reply }])
     return none
 
+/-- How long the window waits for the outline of the first document, ms. The worker takes 1 to 6 ms for those of the corpus. -/
+def outlineMs : Nat := 10
+
+/-- **The outline of the first document comes with its facts**: when `done` has these, the outline is asked for and, if it is
+there within `outlineMs`, put in front of them. So the program draws the document once, with its side bar. A longer one comes
+later, like any answer. Only the first document is waited for, and the window shows nothing yet that could be used. -/
+def Session.withOutline (s : Session) (done : List (Nat × Answer)) : App (List (Nat × Answer)) := do
+  let opened := done.any fun (serial, a) =>
+    serial == factsSerial && (a.get fun | .docFacts d => some d | _ => none) matches .ok _
+  unless opened do return done
+  if (← s.submit outlineSerial .outline 0).isSome then return done
+  for _ in [0:outlineMs] do
+    App.sleep 1
+    let early ← s.collect (· == outlineSerial)
+    unless early.isEmpty do return early ++ done
+  return done
+
 /-- Names the document that later requests are about. -/
 def Session.setDocument (s : Session) (doc : Option (Nat × ByteArray)) : App Unit := do
   if let some (serial, _) := doc then App.setRef s.document serial
@@ -103,10 +120,10 @@ def Session.lastStop (s : Session) : App (Option String) := do
   | some (worker, _) => worker.takeLastStop
   | none => return none
 
-/-- The answer to `WorkFx.watch`; `none`: there is nothing yet. Never waits. -/
+/-- The answer to `WorkFx.watch`; `none`: there is nothing yet. Waits only in `Session.withOutline`. -/
 def Session.news (s : Session) : App (Option Reply) := do
   let why ← s.lastStop
-  let replies ← s.collect fun _ => true
+  let replies ← s.withOutline (← s.collect fun _ => true)
   if why.isNone && replies.isEmpty then return none
   return some (.news (why.map Shell.App.Save.oneLine) replies)
 
@@ -121,7 +138,7 @@ def Session.work (s : Session) (f : WorkFx) : App (Option Reply) := do
   | .raise serial prio => s.withOpen serial (·.raise · prio); return none
   | .collect =>
     if let some why ← s.lastStop then return some (.stopped (Shell.App.Save.oneLine why))
-    return some (.work (← s.collect fun _ => true))
+    return some (.work (← s.withOutline (← s.collect fun _ => true)))
   | .watch => s.news
   | .setDoc .document doc => s.setDocument doc; return none
   | .setDoc .preview doc => s.setPreview doc; return none
@@ -130,7 +147,7 @@ def Session.work (s : Session) (f : WorkFx) : App (Option Reply) := do
 answer in between rings after it: that ends the next wait of the window, and `Session.arrived` is asked. -/
 def Session.park (s : Session) (id : LeanGtk.EffectId) : App Unit := App.setRef s.watch (some id)
 
-/-- The late answer to `WorkFx.watch`, once. Never waits. -/
+/-- The late answer to `WorkFx.watch`, once. Waits only in `Session.withOutline`. -/
 def Session.arrived (s : Session) : App (Option (LeanGtk.EffectId × Option Reply)) := do
   let some id ← App.getRef s.watch | return none
   let some news ← s.news | return none
@@ -146,8 +163,10 @@ def Session.shutdown (s : Session) : App Unit := do
 is no longer open. -/
 def Session.check (s : Session) : Msg → App (Option Msg)
   | .work (.waiting serial) => do
-    if !(← App.getRef s.requests).any (·.serial == serial) then return some (.work (.answers []))
-    match ← s.collect (· == serial) with
+    -- The request for the first outline is sent when the facts are there.
+    let first := if serial == outlineSerial then factsSerial else serial
+    if !(← App.getRef s.requests).any (fun r => r.serial == serial || r.serial == first) then return some (.work (.answers []))
+    match ← s.withOutline (← s.collect (· == serial)) with
     | [] => return none
     | replies => return some (.work (.answers replies))
   | m => return some m

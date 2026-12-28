@@ -49,7 +49,9 @@ def State.layers (s : State) : Canvas.Layer := fun p frame =>
 
 /-- The canvas with its layers and the shapes of the pointer over it. -/
 def State.canvasView (s : State) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩) : LeanGtk.View Msg :=
-  (Canvas.view s.canvas s.layers minimum s.colours).pointerAt s.shapeAt
+  -- Pages that may still move are not shown as empty paper first.
+  let canvas := if s.side.opening != .done then { s.canvas with places := #[] } else s.canvas
+  (Canvas.view canvas s.layers minimum s.colours).pointerAt s.shapeAt
 
 /-- The canvas of the whole window. -/
 def State.pagesView (s : State) (size : Size) : LeanGtk.View Msg :=

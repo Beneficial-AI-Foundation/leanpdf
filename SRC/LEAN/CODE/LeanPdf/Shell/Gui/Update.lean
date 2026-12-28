@@ -273,9 +273,6 @@ theorem late_answer_dropped (replies : List (Nat × Answer)) (s : State)
 /-- The number of the document that `State.initial` waits for. -/
 def firstDocument : Nat := 1
 
-/-- The number of the request for its facts. -/
-def factsSerial : Nat := 0
-
 /-- **The state when the window opens**: `Main.start` has read the file and has asked the worker for the
 facts, so that nobody waits for the window. -/
 def State.initial (opts : Options) (first : Files.Opening) : State :=
@@ -286,14 +283,16 @@ def State.initial (opts : Options) (first : Files.Opening) : State :=
     canvas := { view := window, mode := opts.mode.1, spread := opts.mode.2 }
     files := { serial := firstDocument, opening := some first }
     chrome := { warning := opts.emulated }
-    work := { next := factsSerial + 1
-              pending := [{ serial := factsSerial, want := .facts firstDocument, prio := 0 }] } }
+    work := { next := outlineSerial + 1
+              pending := [{ serial := factsSerial, want := .facts firstDocument, prio := 0 },
+                -- The session sends it when the facts are there (`Session.withOutline`). The document will have generation 1.
+                { serial := outlineSerial, want := .outline 1, prio := 0 }] } }
   { s with canvas := { s.canvas with view := s.room } }
 
 /-- **The state without a document**, with `text` in the status line. -/
 def State.empty (opts : Options) (text : String) : State :=
   let s := State.initial opts { grant := ⟨"", .cli⟩, bytes := .empty }
-  let s := { s with files := {}, work := { next := factsSerial + 1 } }
+  let s := { s with files := {}, work := { next := outlineSerial + 1 } }
   { s with chrome := Chrome.say s s.chrome text }
 
 /-- What happens at the start: the worker is asked already; or the user is asked for a file, as in the Tk viewer;
@@ -301,7 +300,7 @@ or the window says why the file that was named is not there. -/
 def begin (opts : Options) : Files.First → State × List Cmd
   | .file first =>
     let s := State.initial opts first
-    let r := Work.watch s { part := s.work, cmds := Work.await s factsSerial }
+    let r := Work.watch s { part := s.work, cmds := Work.await s factsSerial ++ Work.await s outlineSerial }
     ({ s with work := r.part }.drawStills, r.cmds)
   | .none =>
     let s := State.empty opts ""

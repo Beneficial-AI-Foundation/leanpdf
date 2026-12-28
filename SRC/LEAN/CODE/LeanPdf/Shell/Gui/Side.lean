@@ -34,6 +34,26 @@ def Part.display (p : Part) (s : State) (panel : Option Sidebar.Panel) : Part :=
     let q := { p with shown := true, panel, selected := none }
     if panel == .thumbnails then (q.layThumbs s).seeThumb s s.canvas.page else q
 
+/-- The longest time that the pages wait for the outline (`Opening.asks`), 50 ms. In the documents of the corpus the worker
+takes 1 to 6 ms for it. After that they are asked for, and are more urgent than the outline. -/
+def holdNs : Nat := 50000000
+
+/-- **An outline would open the side bar** beside a document that opens as `mode` says. -/
+def opensWithOutline (mode : Option Doc.OpenSettings.PageMode) (has : Sidebar.Content) : Bool :=
+  Sidebar.onLoad mode { has with hasOutline := true } != Sidebar.onLoad mode { has with hasOutline := false }
+
+/-- The side bar opens with the document: the canvas gets its new size first (`Opening.lays`). -/
+def lay (s : State) (p : Part) : Step Part :=
+  { part := { p with opening := .lays s.canvas.view }, cmds := [.after 0 (.side .unveiled)] }
+
+/-- The document has just been opened. If only its outline can say whether the side bar opens, that is asked for before
+anything else, and the pages wait. -/
+def openWith (s : State) (p : Part) (mode : Option Doc.OpenSettings.PageMode) (has : Sidebar.Content) : Step Part :=
+  if !s.opts.bars || s.pages.isEmpty then .same p
+  else if !opensWithOutline mode has then if p.shown && !s.side.shown then lay s p else .same p
+  else { part := { p with opening := .asks }, cmds := [.after holdNs (.side (.outlineLate s.gen))]
+         send := [.work (.ask (.outline s.gen) 1)] }
+
 /-- What a click on an entry of the outline does. -/
 def follow (s : State) (p : Part) (e : Links.Entry) : Step Part :=
   match e.action with
@@ -117,6 +137,9 @@ def update (m : Msg) (s : State) : Step Part :=
         { part := { p with fileAt := some row, fileClick := (click, some row) }
           cmds := [.after doubleClick (.side (.single click))]
           send := [.chrome (.status (Attach.selectedText a (p.probes[row]?).join)), .side (.attachmentSize row)] }
+  | .outlineLate gen =>
+    if p.opening == .asks && gen == s.gen then { part := { p with opening := .done }, send := [.canvas .settle] } else .same p
+  | .unveiled => { part := { p with opening := .done }, send := [.canvas .settle] }
   | .single click => .same (if p.fileClick.1 == click then { p with fileClick := (click, none) } else p)
 
 /-- Fills the panels that come with the facts of the document. After a save the layers stay as they
@@ -135,6 +158,37 @@ def load (s : State) (old : Part) : Part :=
       config, layerRows, layerTree, layerOpen, layerSeen := (Sidebar.visibleRows layerTree layerOpen).toArray
       files, probes := files.map fun _ => none }
 
+/-- With the entries of the outline. -/
+def Part.withOutline (p : Part) (es : Array Links.Entry) : Part :=
+  let outlineRows := Sidebar.rows es.toList
+  let outlineOpen := Sidebar.initialOpen es.toList
+  { p with outline := some es, outlineRows, outlineOpen
+           outlineSeen := (Sidebar.visibleRows outlineRows outlineOpen).toArray }
+
+/-- **The outline is there.** It opens the side bar, unless that is open or the user has closed it. -/
+def outlined (s : State) (a : Answer) : Step Part :=
+  let opens := s.side.opening == .asks
+  let p := { s.side with opening := .done }
+  match Viewer.outlineOfReply a with
+  | none => .same p
+  | some (.error note) => .say { p with outline := some #[] } note
+  | some (.ok es) =>
+    let q := p.withOutline es
+    if q.shown || q.touched || s.chrome.fullScreen then .same q
+    else
+      let q := q.display s (Sidebar.onLoad (pageMode s s.chrome.fullScreen) (content { s with side := q }))
+      if opens && q.shown then lay s q else .same q
+
+/-- The document has just been opened, and its outline came with it. -/
+def openOutlined (s : State) (p : Part) (a : Answer) : Step Part :=
+  match Viewer.outlineOfReply a with
+  | none => .same p
+  | some (.error note) => .say { p with outline := some #[] } note
+  | some (.ok es) =>
+    let q := p.withOutline es
+    let q := q.display s (Sidebar.onLoad (pageMode s true) (content { s with side := q }))
+    if s.opts.bars && q.shown && !s.side.shown then lay s q else .same q
+
 /-- News: what belongs to the document goes with it, and another one says which panel it opens with. -/
 def notice (n : Notice) (s : State) : Step Part :=
   let p := s.side
@@ -148,8 +202,14 @@ def notice (n : Notice) (s : State) : Step Part :=
     let q := load s old
     if keepView then .same q
     -- The chrome hears the news after this area; a document that asks for full screen gets it.
-    else .same (q.display s (Sidebar.onLoad (pageMode s true) (content { s with side := q })))
-  | .closed => .same { width := p.width }
+    else
+      let has := content { s with side := q }
+      let q := q.display s (Sidebar.onLoad (pageMode s true) has)
+      match p.early with
+      | some (gen, a) => if gen == s.gen then openOutlined s q a else openWith s q (pageMode s true) has
+      | none => openWith s q (pageMode s true) has
+  -- An outline that was asked for before its document was open has the generation that begins now.
+  | .closed => { part := { width := p.width }, send := [.work (.drop (.outline s.gen))] }
   | .layers | .preview | .scaled => settle s (.same { p with thumbs := [], thumbFailed := [] })
   | .delivered => settle s (.same p)
   | .marks | .escaped => .same p
@@ -158,16 +218,9 @@ def notice (n : Notice) (s : State) : Step Part :=
 def answer (w : Want) (a : Answer) (s : State) : Step Part :=
   let p := s.side
   match w with
-  | .outline _ => match Viewer.outlineOfReply a with
-    | none => .same p
-    | some (.error note) => .say { p with outline := some #[] } note
-    | some (.ok es) =>
-      let outlineRows := Sidebar.rows es.toList
-      let outlineOpen := Sidebar.initialOpen es.toList
-      let q := { p with outline := some es, outlineRows, outlineOpen
-                        outlineSeen := (Sidebar.visibleRows outlineRows outlineOpen).toArray }
-      if q.shown || q.touched || s.chrome.fullScreen then .same q
-      else .same (q.display s (Sidebar.onLoad (pageMode s s.chrome.fullScreen) (content { s with side := q })))
+  | .outline gen =>
+    -- The pages are asked for with `Notice.delivered`, which follows.
+    if gen == s.gen then outlined s a else .same { p with early := some (gen, a) }
   | .thumbnail k =>
     if k != thumbKey s k.page then .same p
     else
@@ -205,6 +258,7 @@ def inset (s : State) : Nat :=
   if visible s then (s.opts.scale.edge (.ofPx (box s).w)).toNat else 0
 
 /-- The panel. -/
-def panel (s : State) : Option (LeanGtk.View Gui.Msg) := if visible s then some (sideView s) else none
+def panel (s : State) : Option (LeanGtk.View Gui.Msg) :=
+  if visible s && s.side.opening == .done then some (sideView s) else none
 
 end LeanPdf.Shell.Gui.Side

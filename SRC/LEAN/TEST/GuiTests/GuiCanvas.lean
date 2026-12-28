@@ -147,7 +147,7 @@ def white (w h : Nat) : Answer := said (.image w h ⟨Array.replicate (4 * w * h
       (after deep [.answer (.tile k t) (white 1 1)]).canvas.arrived.all (·.2.2.isNone)
 -- Another zoom gives up the requests; what was shown stays until the new pictures come.
 #guard
-  let s := after seven [replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true))]]
+  let s := after seven [replies [(pageSerial, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true))]]
   let t := does s [.zoom .larger]
   s.canvas.sharp && !t.canvas.sharp && t.canvas.images.map (·.isSome) == s.canvas.images.map (·.isSome) &&
     (tilesAsked (does deep [.zoom .smaller])).all fun (k, _) => some k.zoom != deep.canvas.zooms[0]?
@@ -186,7 +186,7 @@ def scaled (s : State) (b : Nat) : List Msg :=
 -- At twice the scale a page at 100 % has twice the pixels, and is asked for with them; the picture that is there is
 -- stretched until then.
 #guard
-  let s := after (does seven [.zoom (.choose .actual)]) [replies [(1, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true))]]
+  let s := after (does seven [.zoom (.choose .actual)]) [replies [(pageSerial, said (.image 1 1 ⟨#[0, 0, 0, 255]⟩ true))]]
   let t := after s (scaled s 4)
   let size (s : State) := (View.placeOf s.canvas.places 0).map fun p => (p.w, p.h)
   size s == some (813, 1052) && size t == some (1626, 2104) &&

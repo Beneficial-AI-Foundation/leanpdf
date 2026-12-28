@@ -309,10 +309,18 @@ theorem s_layer (s r) : Ok (toggleLayer s r) := by unfold toggleLayer; calm_ok
 /-- `Side.update`: what follows names no file. -/
 theorem s_update (m s) : Ok (Side.update m s) := by
   unfold Side.update; calm_ok [s_settle, s_follow, s_layer]
+/-- `lay`: what follows names no file. -/
+theorem s_lay (s p) : Ok (lay s p) := by unfold lay; calm_ok
+/-- `openWith`: what follows names no file. -/
+theorem s_openWith (s p m c) : Ok (openWith s p m c) := by unfold openWith; calm_ok [s_lay]
+/-- `outlined`: what follows names no file. -/
+theorem s_outlined (s a) : Ok (outlined s a) := by unfold outlined; calm_ok [s_lay]
+/-- `openOutlined`: what follows names no file. -/
+theorem s_openOutlined (s p a) : Ok (openOutlined s p a) := by unfold openOutlined; calm_ok [s_lay]
 /-- `Side.notice`: what follows names no file. -/
-theorem s_notice (n s) : Ok (Side.notice n s) := by unfold Side.notice; calm_ok [s_settle]
+theorem s_notice (n s) : Ok (Side.notice n s) := by unfold Side.notice; calm_ok [s_settle, s_openWith, s_openOutlined]
 /-- `Side.answer`: what follows names no file. -/
-theorem s_answer (w a s) : Ok (Side.answer w a s) := by unfold Side.answer; calm_ok
+theorem s_answer (w a s) : Ok (Side.answer w a s) := by unfold Side.answer; calm_ok [s_outlined]
 /-- If `Side.key` takes a step, what follows names no file. -/
 theorem s_key (k a s) : OkO (Side.key k a s) := by unfold Side.key; calm_ok [s_update]
 end Side
