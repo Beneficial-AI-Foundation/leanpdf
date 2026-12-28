@@ -1,4 +1,4 @@
-import LeanPdf.Shell.Gui.Test.Answers
+import LeanPdf.Shell.Gui.Test.Words
 
 /-!
 # Cases: the side bar, and jumps in the document (task 30.15)
@@ -140,7 +140,8 @@ def attached : Paper :=
   let names := ["notes.txt", "..\\\\..\\\\evil\\rname.txt", "a very long name of a table that does not fit into the row.csv"]
   let files := names.zipIdx.map fun (name, i) =>
     s!"<< /Type /Filespec /F ({name}) /UF ({name}) /Desc (File {i + 1}) /EF << /F {n + i} 0 R >> >>"
-  { sheets := [{ content := square 0 }]
+  { sheets := [{ content := square 0
+                 extra := s!"/Annots [<< /Type /Annot /Subtype /FileAttachment /Rect [500 700 520 720] /FS {n + 5} 0 R >>]" }]
     objects := (List.range 3).map (fun i => stream "/Type /EmbeddedFile" ("".pushn 'x' (100 * (i + 1)))) ++ files
     catalog := s!"/PageMode /UseAttachments /Names << /EmbeddedFiles << /Names \
       [{String.join ((List.range 3).map fun i => s!"(k{i}) {n + 3 + i} 0 R ")}] >> >>" }
@@ -166,6 +167,27 @@ def attachCase : Test Unit := do
     d.reads "File 3"
     d.click x y; d.calm
     check "the whole name after a click" (((← d.status).splitOn long.name).length == 2)
+    -- A click on its icon on the page opens the side bar at the row, also from another panel, and saves nothing.
+    d.press "notes.txt"; d.calm
+    d.menu 2 "Sidebar"; d.calm
+    check "the side bar is closed" !(Side.visible (← d.state))
+    let icon : Raster.Geom.Box := ⟨500, 700, 520, 720⟩
+    d.clickIn 0 icon; d.calm
+    let s ← d.state
+    check "the icon opens the attachments" (Side.visible s && s.side.panel == .attachments)
+    same "at its row" s.side.fileAt (some 2)
+    check s!"and says which one: {← d.status}" (((← d.status).splitOn long.name).length == 2)
+    d.clickIn 0 icon 2; d.calm
+    let s ← d.state
+    same "a double click keeps it" s.side.fileAt (some 2)
+    check "and saves nothing" (s.files.chooser.isNone && s.files.job.isNone)
+    d.panel .thumbnails; d.calm
+    d.clickIn 0 icon; d.calm
+    check "from another panel" ((← d.state).side.panel == .attachments)
+    -- Beside the icon nothing happens.
+    d.press "notes.txt"; d.calm
+    d.clickIn 0 ⟨440, 700, 460, 720⟩; d.calm
+    same "beside it" (← d.state).side.fileAt (some 0)
 
 /-- An outline of three chapters; the second has two sections and is closed. -/
 def chapters : List Worker.Protocol.OutlineItem := [
@@ -272,7 +294,7 @@ def sideCases : List Case := [
   { name := "gui.side.before", what := "the side bar that opens with a document is there before its first page", run := beforeCase },
   { name := "gui.side.divider", what := "the width of the side bar; the pages are laid out again", run := dividerCase },
   { name := "gui.side.thumbs", what := "thumbnails near the view only; clicks and keys", run := thumbsCase },
-  { name := "gui.side.attach", needs := .worker, what := "names, sizes, tooltip (saving: row 30.14)", run := attachCase },
+  { name := "gui.side.attach", needs := .worker, what := "names, sizes, tooltip; a click on the icon on the page (saving: row 30.14)", run := attachCase },
   { name := "gui.side.layers", needs := .worker, what := "layers, a radio group, a lock, with pixels", run := layersCase }]
 
 end LeanPdf.Shell.Gui.Test

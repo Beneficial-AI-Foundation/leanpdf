@@ -79,6 +79,8 @@ inductive Msg where
   | attachmentSize (row : Nat)
   /-- A click on an attachment: selects it; a second one soon after saves it. -/
   | attachment (row : Nat)
+  /-- A click on an attachment's icon on a page: the side bar shows its row, selected. It opens nothing. -/
+  | attachmentIcon (row : Nat)
   /-- The time for the second click is over. -/
   | single (click : Nat)
   /-- The pages have waited long enough for the outline of this generation (`Opening.asks`). -/

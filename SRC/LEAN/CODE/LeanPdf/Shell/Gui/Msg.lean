@@ -128,7 +128,7 @@ they come from, for commands, the pointer and Escape; not for what areas send ea
 def Msg.whileBusy : Msg → WhileBusy
   | .canvas _ | .chrome _ | .work _ | .gesture .. | .held _ | .key .. | .window _ | .scaled _ | .opening _ | .notice _ | .answer ..
   | .reply _ => .handle
-  | .side (.attachmentSave _) | .side (.attachmentSize _) | .side (.attachment _) => .refuse
+  | .side (.attachmentSave _) | .side (.attachmentSize _) | .side (.attachment _) | .side (.attachmentIcon _) => .refuse
   | .side _ => .handle
   | .overlay (.hover _) | .overlay .look | .overlay .rested | .overlay .leave | .overlay (.linkDone ..) | .overlay .follow | .overlay .search
   | .overlay (.searchOver _) | .overlay .linkTick => .handle

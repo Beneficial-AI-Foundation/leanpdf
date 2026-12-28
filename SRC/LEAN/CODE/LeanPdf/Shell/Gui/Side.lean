@@ -137,6 +137,13 @@ def update (m : Msg) (s : State) : Step Part :=
         { part := { p with fileAt := some row, fileClick := (click, some row) }
           cmds := [.after doubleClick (.side (.single click))]
           send := [.chrome (.status (Attach.selectedText a (p.probes[row]?).join)), .side (.attachmentSize row)] }
+  | .attachmentIcon row => match p.files[row]? with
+    | none => .same p
+    | some a =>
+      let q := { p.display s (some .attachments) with fileAt := some row, touched := true }
+      let q := q.see { s with side := q } (rowHeight * row) (rowHeight * (row + 1))
+      settle s { part := q
+                 send := [.chrome (.status (Attach.selectedText a (p.probes[row]?).join)), .side (.attachmentSize row)] }
   | .outlineLate gen =>
     if p.opening == .asks && gen == s.gen then { part := { p with opening := .done }, send := [.canvas .settle] } else .same p
   | .unveiled => { part := { p with opening := .done }, send := [.canvas .settle] }

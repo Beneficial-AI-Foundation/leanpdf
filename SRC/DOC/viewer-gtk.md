@@ -148,7 +148,6 @@ viewers. The process that draws the window is **not in a sandbox**; only the doc
 * **No screen reader** has been tried on any system.
 * **Linux** has no native Wayland window.
 * **Exported annotations** (XFDF) carry no date; marks saved into a PDF do.
-* **A click on an attachment's icon** on the page does nothing; the side bar lists the attachments.
 
 What we need from lean-gtk is in [lean-gtk-requirements.md](lean-gtk-requirements.md).
 

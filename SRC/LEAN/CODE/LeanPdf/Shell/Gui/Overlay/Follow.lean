@@ -46,12 +46,18 @@ def ask (o : Part) (address : String) : Step Part :=
     asked := some (plain 0x21 address), askedTop := 0, askedFocus := 0, askedTurns := o.askedTurns + 1, press := none, click := none }
   { part := o, cmds := o.linkFocus }
 
+/-- The attachment whose icon is under this click (`Attach.iconAt`, the rule of the Tk viewer). -/
+def iconUnder (s : State) (c : PagePoint) : Option Nat :=
+  s.files.doc.bind fun d => Attach.iconAt d.facts.attachments.icons c.page c.pt
+
 /-- **The click in place that waited for the links of its page**, if they are there: it goes to the
-topmost link under it. -/
+topmost link under it. The icon of an attachment comes first and waits for nothing: its row is shown in the side bar. -/
 def clicked (s : State) (o : Part) : Step Part :=
   match o.click with
   | none => .same o
-  | some c => match o.links[c.page]?.join with
+  | some c =>
+    if let some row := iconUnder s c then { part := { o with click := none }, send := [.side (.attachmentIcon row)] } else
+    match o.links[c.page]?.join with
     | none => .same o
     | some links =>
       let o := { o with click := none }

@@ -1,6 +1,6 @@
 name: Viewer timings
 
-# Tasks 30.5a and 30.21: the existing viewers of macOS and Windows and the lean-gtk viewer beside them, timed
+# Tasks 30.5a, 30.21 and 30.c11 (again after the repairs 30.55 to 30.57): the existing viewers of macOS and Windows and the lean-gtk viewer beside them, timed
 # (SRC/DOC/viewer-baseline.md). It is started by hand (workflow_dispatch). GitHub offers that only once this file is on the default
 # branch, so a push that changes this file or one of its scripts starts it too. The numbers are kept as artifacts and shown in
 # the job summary and the log; a slow one fails nothing but the thresholds macos-corpus.sh always had. Both viewers of a system are

@@ -161,7 +161,7 @@ cells that still said *planned* against the sources and the names of the test ca
 | Outline as a tree with open and close | yes | yes | built on Linux; titles on one line, where Tk wraps them; boxes for a script without a font (§1.13) | 30.13, G7a | `gui.nav.jump` |
 | Attachments: list, tooltip, size on demand | yes; size probe stops at 16 MB | yes; no 16 MB stop | built, as Tk | 30.13, 30.14 | `gui.side.attach` |
 | Save attachment as, with a cleaned name proposed | yes | yes | built on Linux; the name is proposed only by the in-window chooser. An attachment is never opened or started, and as in Tk nothing is said about programs | 30.14b, N4 | `gui.side.attach` |
-| Click on an attachment's icon on the page selects its row | yes | yes | lacks; no row names it | **gap 14** | — |
+| Click on an attachment's icon on the page selects its row | yes | yes | built, as Tk | 30.59 | `gui.side.attach` |
 | Layers with check boxes, radio groups and locks | yes | yes | built on Linux | 30.13 | `gui.side.layers` |
 
 ### 1.8 Menus, toolbar, shortcuts
@@ -300,7 +300,7 @@ Found by comparing the tables above with the text of rows 30.10–30.18 and 30.2
 | gap 11 | Closed by 30.14a: command line help, exit codes, the two `LEANPDF_VIEWER_*` variables | Tk | — |
 | gap 12 | Closed by 30.40: copy, cut and paste in the find bar, the page field, notes and added texts, with lean-gtk [#49](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/49) | both | — |
 | gap 13 | *Closed 2026-12-27.* **Another program that goes away ended the viewer** (X11): it asked for the copied text, or dropped a file, and closed its display before the answer | Linux | met by lean-gtk `594e7174` ([#47](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/47)); shown by `gui.open.drop` and `gui.select.copy` (30.41) |
-| gap 14 | A click on a file attachment's icon on the page does nothing; the side bar lists the attachment | both | a row of its own, or a listed difference |
+| gap 14 | *Closed by 30.59:* a click on a file attachment's icon on the page selects its row in the side bar | — | 30.59 |
 
 ### 1.15 One need for lean-gtk that N1–N9 do not name
 
