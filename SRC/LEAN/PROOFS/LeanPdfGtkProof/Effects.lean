@@ -1,4 +1,4 @@
-import GTK_SPECS_FOR_HUMANS.«Privacy & Security».ViewerEffects
+import SPECS_FOR_HUMANS.«Privacy & Security».ViewerEffects
 
 /-!
 # The operations of the whole lean-gtk viewer (task 30.19)

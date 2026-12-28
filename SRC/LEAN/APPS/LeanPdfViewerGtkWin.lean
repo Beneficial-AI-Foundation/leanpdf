@@ -5,8 +5,8 @@ import LeanGtk.Tree.BundledFonts
 /-!
 # Root of the lean-gtk viewer for Windows, `viewer-gtk-win.exe` (task 30.17a; `SRC/DOC/gtk-shell-design.md` §2.4)
 
-What `LeanPdfViewerGtk.lean` is for X11, with the window of lean-gtk's Win32 shim. It exists only with the
-build option `gtk`. The shim makes the window's thread itself, so this `main` is the process's own, unlike on
+What `LeanPdfViewerGtk.lean` is for X11, with the window of lean-gtk's Win32 shim. The
+shim makes the window's thread itself, so this `main` is the process's own, unlike on
 macOS. It has no console window (`SRC/LEAN/CODE/LeanPdf/Shell/Run/FilesWin.lean` says where its messages go).
 `lake build windowsGtkApp` links it, not a `lean_exe`, which would also link lean-gtk's sound shim.
 -/

@@ -34,9 +34,9 @@ to the code the core reaches in both pinned pure Lean decoders, `jpeg2000` and `
 
 ## What is verified, at a glance
 
-The **45 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (20), Stability (5) and
-Correctness (20). Each row names the Lean statement and explains where the guarantee
-applies. The diagram groups related results by the component they describe.
+The **50 primary specs** in [specs.csv](specs.csv) cover Privacy & Security (25), Stability (5) and
+Correctness (20). Five of them are about the additional viewer on lean-gtk, which is a preview and in no
+release yet. Each row names the Lean statement and explains where the guarantee applies. The diagram groups related results by the component they describe.
 
 ```mermaid
 flowchart TB
@@ -318,10 +318,12 @@ the same three systems (`LeanPDF-gtk-…`). It installs beside LeanPDF and repla
 ## Requirements
 
 * [elan](https://github.com/leanprover/elan) installs the toolchain pinned in `lean-toolchain`
-  (`leanprover/lean4:v4.36.0`). Lake fetches two pure Lean decoders at the revisions
-  in [`lake-manifest.json`](lake-manifest.json). A clean checkout needs read access to
+  (`leanprover/lean4:v4.36.0`). Lake fetches two pure Lean decoders and the
+  GUI toolkit lean-gtk at the revisions in [`lake-manifest.json`](lake-manifest.json). A clean checkout needs read access to
   [jpeg2000-lean](https://github.com/Beneficial-AI-Foundation/jpeg2000-lean) and
-  [lean-jbig2](https://github.com/Beneficial-AI-Foundation/lean-jbig2).
+  [lean-jbig2](https://github.com/Beneficial-AI-Foundation/lean-jbig2);
+  [lean-gtk](https://github.com/Beneficial-AI-Foundation/lean-gtk) is public. `lake build` compiles those Lean
+  modules of lean-gtk that the specs and proofs about the additional viewer need, and none of its C.
 * Every Linux or macOS build needs a C compiler (`cc`) for the document worker.
   Install `build-essential` on Debian or Ubuntu, `gcc` and `make` on Arch Linux, or
   the Xcode command line tools on macOS (`xcode-select --install`). The native macOS
@@ -420,7 +422,7 @@ limits.
 |---|---|
 | `SRC/LEAN/CODE/LeanPdf/Core/` | The verified core: pure, no `IO`, no `partial`, no `unsafe`, no `sorry` |
 | `SRC/LEAN/SPECS/` | What is promised (library `LeanPdfSpec`, imports only the code): the primary specs in `SPECS_FOR_HUMANS/<Category>/<Topic>.lean`, secondary specs in `SECONDARY_SPECS/`, and in `MODELS/` the reference definitions the statements need |
-| `SRC/LEAN/PROOFS/LeanPdfProof/` | The proofs (library `LeanPdfProof`; the code never imports it): `ForHumans/` proves each spec under its own name, `Spec/` holds the denotational specifications and the theorems behind them |
+| `SRC/LEAN/PROOFS/LeanPdfProof/` | The proofs (library `LeanPdfProof`; the code never imports it): `ForHumans/` proves each spec under its own name, `Spec/` holds the denotational specifications and the theorems behind them. `SRC/LEAN/PROOFS/LeanPdfGtkProof/`, in the same library, has the proofs about the viewer on lean-gtk |
 | `SRC/LEAN/CODE/LeanPdf/Repair.lean` | The total, bounded repair path runs only if strict parsing fails. A strict success takes precedence. |
 | `SRC/LEAN/CODE/LeanPdf/Api.lean` | The library API (`leanpdf-core`) |
 | `SRC/LEAN/CODE/LeanPdf/Quarantine/` | JPEG and CCITT fax decoders and adapters for the pinned `jpeg2000` and `jbig2` packages |

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The lean-gtk viewer on a real display: the cases that need one (task 30.15; the account is
 # SRC/DOC/viewer-gtk-differences.md, "D"). Everything else is tested without a display by viewer-gtk-test.
-# Run from anywhere; needs a build with the option gtk:
+# Run from anywhere; needs a build of:
 #
-#   lake -R -Kgtk=true build && lake build viewer-gtk viewer-gtk-times worker inspect
+#   lake build viewer-gtk viewer-gtk-times worker inspect
 #   SRC/TOOLS/gui-smoke.sh [--list] [--jobs N] [--part I/N] [--out DIR] [CASE...]
 #
 # CASE: a name of --list, or the beginning of one that ends with a dot. --part I/N runs every N-th case;
@@ -86,7 +86,7 @@ done
 
 bin="$repo/.lake/build/bin"
 for p in viewer-gtk viewer-gtk-times worker inspect; do
-  [ -x "$bin/$p" ] || { echo "gui-smoke: $p is not built (lake -R -Kgtk=true build; lake build $p)" >&2; exit 2; }
+  [ -x "$bin/$p" ] || { echo "gui-smoke: $p is not built (lake build $p)" >&2; exit 2; }
 done
 for p in Xvfb xdotool xwd xprop python3 wish; do
   command -v "$p" > /dev/null || { echo "gui-smoke: $p is missing" >&2; exit 2; }

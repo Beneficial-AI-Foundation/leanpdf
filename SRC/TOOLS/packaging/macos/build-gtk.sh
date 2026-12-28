@@ -10,8 +10,7 @@
 # programs and in Contents/_CodeSignature, not in extended attributes, which a zip of pack_zip.py does not have. The
 # script unpacks the finished zip and compares.
 #
-# Needs what SRC/NATIVE/macos/gtk/build.sh needs, and python3. --no-build packs what is built. Afterwards Lake has
-# the option gtk on, until `lake -R build`.
+# Needs what SRC/NATIVE/macos/gtk/build.sh needs, and python3. --no-build packs what is built.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)
 cd "$root"
@@ -24,7 +23,7 @@ app=SRC/NATIVE/macos/gtk/build/LeanPdfGtk.app
 if [ "$build" = 1 ]; then
   step "build"
   export ZERO_AR_DATE=1
-  gtk_lake macosGtkApp worker-probe
+  lake build macosGtkApp worker-probe
 fi
 
 step "the worker's confinement"   # an unconfined worker is never packed

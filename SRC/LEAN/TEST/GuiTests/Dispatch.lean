@@ -6,7 +6,7 @@ import LeanPdf.Shell.Gui.Update
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure checks, run by the elaborator: building
 this module is running them.
 
-    lake -R -Kgtk=true build GuiTests
+    lake build GuiTests
 
 They cover: every group of messages reaches its area; what an area changes elsewhere it says by a
 message; what is not built is said; a late answer is dropped; what happens while a save runs; and the

@@ -405,7 +405,8 @@ def licences(lean, out, core=()):
         sys.exit("gtk_bundle.py: " + "; ".join(faults))
     origins = json.loads((HERE / "ORIGINS.json").read_text(encoding="utf-8"))
     packages = {p["name"].strip("«»"): p["rev"] for p in json.loads((ROOT / "lake-manifest.json").read_text(encoding="utf-8"))["packages"]}
-    # `core`: the folders of jpeg2000 and jbig2, for a bundle without lean-gtk.
+    # `core`: the folders of jpeg2000 and jbig2, for a bundle whose programs contain nothing of lean-gtk. Its source is
+    # there in every build (task 30.27), for the specs and proofs, and is neither read nor named here.
     folders = dict(zip(("jpeg2000", "jbig2"), map(Path, core)))
     assets = ROOT / ".lake/packages/lean-gtk/assets"
     known = {file for _, _, package, file in LICENCES if package == "lean-gtk"}

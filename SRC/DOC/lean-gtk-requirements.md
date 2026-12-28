@@ -53,7 +53,7 @@ LeanPDF; an unmet requirement is lean-gtk's work or a listed difference.
 | G7b | Shaping of complex scripts | not met | none | none | 30.18 |
 | G7c | Input methods on X11 and Windows | partly | none (macOS: G4f) | paste | 30.18 |
 | G8 | Native Wayland services | not met | none | full: X11 through XWayland | none (D30 (10)) |
-| G9a | A dependency beside our `Tests.*` modules | not met | [#39](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/39) | build option `gtk` | 30.6, then 30.27 |
+| G9a | A dependency beside our `Tests.*` modules | met | [#39](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/39), closed | none needed | 30.6, 30.27 |
 | G9b | macOS link without sound | not met by the script | none | full: our own link recipe | 30.16 |
 | G9c | Transport primitives usable by another host | not met | none | full: our own `@[extern]`s | 30.8, 30.16, 30.17 |
 | G10 | Packaging | Windows partly, macOS and Linux not met | none | full: our own scripts | 30.16, 30.22 |
@@ -67,8 +67,8 @@ without a position, touches row 30.11.
 ## The acceptance tests
 
 The tests use executables that Phase 30 creates: `viewer-gtk` (30.9), `viewer-gtk-test`,
-`SRC/TOOLS/gui-smoke.sh` and `SRC/TOOLS/gui-corpus.sh` (30.15), the suites `SRC/LEAN/TEST/GuiTests/` and `LeanPdfGtk.app` (30.16). While G9a
-is open they are built with `lake -R -Kgtk=true build viewer-gtk viewer-gtk-test worker`.
+`SRC/TOOLS/gui-smoke.sh` and `SRC/TOOLS/gui-corpus.sh` (30.15), the suites `SRC/LEAN/TEST/GuiTests/` and `LeanPdfGtk.app` (30.16). They are built with
+`lake build viewer-gtk viewer-gtk-test worker`.
 
 The test document is `SRC/TEST/corpus/files/arxiv-1706.03762.pdf`, called FILE below. "Reference machine" is
 the machine of row 30.5. A test marked *by hand* needs a person at the machine; the person writes down the
@@ -517,16 +517,16 @@ A related limit: text that wraps in a stack is cut to one line unless it has a f
 
 ### G9a Beside our `Tests.*` modules
 
-* **State:** not met.
-* **Evidence:** `lean_lib Tests` takes every module below `Tests` (`lakefile.lean:171–172`), as our own library does, and
-  there is no option `libraryOnly`. The clash was reproduced in a small project (#39).
+* **State:** met (30.27, pin `e7e51ab5`).
+* **Evidence:** with `libraryOnly` set to `"true"` lean-gtk's `lakefile.lean` leaves out its library `Tests` and everything that
+  needs it. Before, both had a library that takes every module below `Tests`, and the names clashed (#39).
 * **Need:** `lake build tests` of this repository must go on working with lean-gtk as a dependency.
-* **Acceptance test:** in a clean clone with the `require` and `libraryOnly` set and no option `gtk`:
+* **Acceptance test:** in a clean clone with the `require` and `libraryOnly` set:
   `lake build && lake build tests fuzz && lake exe tests`, then `lake build viewer-gtk`. Seen: all pass; no
   file of lean-gtk's `Tests/` is compiled; `viewer`, `worker` and `inspect` are byte for byte as before.
-* **Fallback:** the `require` stands behind the option `gtk`, with the three rules of D30 (11).
+* **Fallback:** none needed. Until 30.27 the `require` stood behind a build option of ours.
 * **Issue:** [#39](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/39).
-* **Rows:** 30.6 with the fallback, 30.27.
+* **Rows:** 30.6, 30.27.
 
 ### G9b macOS link without sound
 

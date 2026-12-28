@@ -1,13 +1,12 @@
 import LeanPdf.Shell.Effect.AllOps
-import GTK_SPECS_FOR_HUMANS.«Privacy & Security».Systems
+import MODELS.Systems
 
 /-!
 # Privacy & Security: what the lean-gtk viewer does outside itself
 
 Primary spec (task 30.19; Decision D30 (4) in progress.md, `SRC/DOC/gtk-shell-design.md` §9.2; the VeriApps
 Guide's Appendix C.3.1). It speaks about `Gui.main`, the program that the executables run, and composes
-`LeanGtk.Spec.window_runtime_footprint` (X11) and `LeanGtk.Spec.host_footprint` (macOS, Windows). It exists only with
-the build option `gtk`.
+`LeanGtk.Spec.window_runtime_footprint` (X11) and `LeanGtk.Spec.host_footprint` (macOS, Windows).
 -/
 
 namespace LeanPdfSpec

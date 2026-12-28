@@ -11,9 +11,8 @@ python3 -I SRC/TOOLS/specs_csv.py --check              # exit 1 + unified diff i
 python3 -I SRC/TOOLS/specs_csv.py --selftest           # run the fixtures in SRC/TEST/specs_csv/
 ```
 
-`--gtk` prints (or writes with `--output`) the same table for the specs about the lean-gtk viewer, in
-`SRC/LEAN/SPECS/GTK_SPECS_FOR_HUMANS/`. Only a build with `-Kgtk=true` has them, so they are not in `specs.csv`
-(task 30.19). A name may not be in both trees.
+The specs about the lean-gtk viewer (task 30.19) are among them since task 30.27. A spec file may not import another one:
+what two of them need is in `SRC/LEAN/SPECS/MODELS/` (checked by `SRC/TOOLS/hygiene.py`).
 
 Options for fixtures: `--root DIR` (a `SRC`-like directory), `--require A,B` (required
 categories), `--against FILE` (what `--check` compares with).

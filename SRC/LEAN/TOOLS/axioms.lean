@@ -2377,3 +2377,15 @@ import LeanPdf.Shell.App.Xfdf
 #print axioms LeanPdf.Shell.App.Sidebar.LayerFlags.checked_eq
 #print axioms LeanPdf.Shell.App.Sidebar.LayerFlags.locked_eq
 #print axioms LeanPdf.Shell.Ffi.SidebarApi.numsA_getD
+
+-- Tasks 30.19, 30.20: the primary specs about the lean-gtk viewer are proved. A new one gets two lines.
+example : LeanPdfSpec.viewer_effects_monitored := LeanPdf.Proofs.viewer_effects_monitored
+example : LeanPdfSpec.privileged_after_gesture := LeanPdf.Proofs.privileged_after_gesture
+example : LeanPdfSpec.chooser_grant_is_selection := LeanPdf.Proofs.chooser_grant_is_selection
+example : LeanPdfSpec.panel_scene_eq_log := LeanPdf.Proofs.panel_scene_eq_log
+example : LeanPdfSpec.viewer_file_requests_allowed := LeanPdf.Proofs.viewer_file_requests_allowed
+#print axioms LeanPdf.Proofs.viewer_effects_monitored
+#print axioms LeanPdf.Proofs.privileged_after_gesture
+#print axioms LeanPdf.Proofs.chooser_grant_is_selection
+#print axioms LeanPdf.Proofs.panel_scene_eq_log
+#print axioms LeanPdf.Proofs.viewer_file_requests_allowed

@@ -12,7 +12,8 @@ review of commit `1c7927a`. Revised 2026-12-14 (ledger Phase 22) after the spec 
 reverse-Lamport review of commit `507d955`: every claim is reduced to what its theorem says, and
 each gap is listed under "Close the stated proof gaps" (§5) with the statement that would close
 it ([review-2-statements.md](review-2-statements.md)). Phase 19 updated the evidence for the
-[45 primary specs](../../specs.csv) and the three-library layout on 2026-12-15. Revised
+45 primary specs of that day and the three-library layout on 2026-12-15 (since 2026-12-27
+[specs.csv](../../specs.csv) has 50: five are about the additional viewer on lean-gtk). Revised
 2026-12-24 (task 29.26) for Phase 29: the work allowances, the decoders' limits, both viewers
 opening and saving through the worker, and which claims are proven, enforced, measured or
 contained.
@@ -170,15 +171,15 @@ The figures below are the guard's own output on 2026-12-24 (commit `0817635`).
   nested inductives that were `partial` were replaced by hand-written structural instances (task
   18.11), so the scan's list of allowed `partial` constants is empty (an entry that is no longer
   `partial` fails).
-* *The pinned decoders* (task 22.6). The environment scan applies the strict rules to
-  every constant that strict modules reach through code in `jpeg2000` and `jbig2`.
+* *The pinned packages* (tasks 22.6, 30.27). The environment scan applies the strict rules to
+  every constant that strict modules reach through code in `jpeg2000`, `jbig2` and `lean-gtk`.
   It rejects `partial`, `unsafe`, `@[extern]`, `@[implemented_by]`, panics and `IO`,
   and admits only the three standard axioms. The `envscan: dependency closure` line
   reports reached constants and modules for the current imports. The dependency
   exception list is empty.
-  The environment scan counts a module as a dependency if it lies outside the six project
-  prefixes above and the toolchain's library. The capability scan
-  (`SRC/LEAN/TOOLS/capscan.lean`, §2.6) treats both packages like project code
+  The environment scan counts a module as a dependency if it lies outside the project's
+  prefixes (`projectPrefixes` in the scan) and the toolchain's library. The capability scan
+  (`SRC/LEAN/TOOLS/capscan.lean`, §2.6) treats the packages like project code
   outside the interpreter. Any `@[extern]` counts as a capability, whatever its type.
   Initialisers and users of `unsafeIO` count as entry points. Tests plant violations
   in a fixture dependency. The environment scan rejects a `partial` definition and a
@@ -195,7 +196,7 @@ The figures below are the guard's own output on 2026-12-24 (commit `0817635`).
   (`#eval`, `run_cmd`, a custom elaborator or macro from a non-strict module); options a macro
   emits that change checking without a trace — `set_option debug.skipKernelTC` adds
   declarations the kernel never checked (the backstop is CI's `SRC/TOOLS/lean4lean-check.sh`,
-  which re-type-checks the declarations of `LeanPdf.*` and `LeanPdfProof.*` with a second kernel); calls made
+  which re-type-checks the declarations of `LeanPdf.*`, `LeanPdfProof.*` and `LeanPdfGtkProof.*` with a second kernel); calls made
   indirectly — the run-time rules apply to **direct** references only, so a strict definition
   calling a non-strict project function, or a library function, that panics or traces passes
   (only axioms are followed transitively); constants outside the strict modules (the
@@ -699,7 +700,7 @@ within the extraction run (C6), a repair path proven total and bounded that neve
   send a cyclic file to the repair path (§5, proof gap 10).
 * **The pinned decoders.** The pure Lean packages `jpeg2000` and `jbig2` live outside
   this repository. Their revisions are in `lake-manifest.json`. The hygiene guard checks
-  reachable code (§2.2, “The pinned decoders”). The `Quarantine.JPX` and `Quarantine.JBIG2`
+  reachable code (§2.2, “The pinned packages”). The `Quarantine.JPX` and `Quarantine.JBIG2`
   adapters check image dimensions and charge the work (§2.2). The scans cannot establish that the
   pixels are correct. On 2026-12-24 the pinned `jpeg2000` revision is the
   head of an open pull request there.
@@ -989,9 +990,11 @@ only once they are on the main branch.
   beside lean4lean (`l4lexact`, same `Replay.replayFromImports`) that checks exactly the
   named modules on the main thread, under `ulimit -s unlimited`, one process per module, so
   each parent is checked on its own declarations. Run 2026-11-24 (macOS): all 132 modules
-  pass. CI checks the modules under `LeanPdf`, `LeanPdfSpec` and `LeanPdfProof`. It does not check the
+  pass. CI checks the built modules under `LeanPdf`, `LeanPdfSpec`, `LeanPdfProof` and `LeanPdfGtkProof` (the proofs about
+  the viewer on lean-gtk), so the proof of every primary spec: 280 modules on 2026-12-27. It does not check the
   modules `MODELS.*`, `SPECS_FOR_HUMANS.*` and `SECONDARY_SPECS.*`: definitions, and a few theorems in
-  `MODELS`, which the proofs import. A kernel rejection prints `FAIL`, a tool crash `CRASH`, a time-out `TIMEOUT` (the
+  `MODELS`, which the proofs import. Nor does it check the packages: the five published proofs about that
+  viewer use theorems of lean-gtk, which this second kernel takes as given. A kernel rejection prints `FAIL`, a tool crash `CRASH`, a time-out `TIMEOUT` (the
   job has a time cap); all fail the job.
 * Item 6: `SRC/TOOLS/compiled-vs-interpreted.sh` runs the suites compiled (`lake exe tests`) and
   in the IR interpreter (`SRC/LEAN/TOOLS/interp-suites.lean`) and diffs them suite by suite.
@@ -1009,7 +1012,7 @@ only once they are on the main branch.
 13. **Supply chain.** Keep the toolchain and both decoder revisions pinned.
     Check the [release recipe](release.md#the-recipe) when either revision changes.
     The hygiene guard checks the decoder code that strict modules reach. The capability
-    scan covers externs and initialisers (§2.2, “The pinned decoders”). Adding another
+    scan covers externs and initialisers (§2.2, “The pinned packages”). Adding another
     dependency needs a Decisions entry. Keep Batteries out of `Core/` proofs and check
     reproducibility and signatures before distribution.
 14. **Process discipline** (already policy, worth stating): never widen the grammar without

@@ -135,8 +135,7 @@ def isNativeDecideAxiom (n : Name) : Bool :=
 toolchain's `lib/lean` is a **dependency** module (including `jpeg2000`, `jbig2` and,
 in the fixtures, the planted `PlantedDep.*` modules). -/
 def projectPrefixes : List Name :=
-  [`LeanPdf, `LeanPdfSpec, `LeanPdfProof, `MODELS, `SPECS_FOR_HUMANS, `SECONDARY_SPECS, `LeanPdfGtkSpec,
-    `LeanPdfGtkProof, `GTK_SPECS_FOR_HUMANS]
+  [`LeanPdf, `LeanPdfSpec, `LeanPdfProof, `MODELS, `SPECS_FOR_HUMANS, `SECONDARY_SPECS, `LeanPdfGtkProof]
 
 /-- The dependency modules of `env`: neither project modules nor the toolchain's own (`Init`,
 `Std`, `Lean`, `Lake`, found under `<sysroot>/lib/lean`). -/

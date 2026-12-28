@@ -345,7 +345,7 @@ Time-to-display per page as defined above; open = File > Open (parse + first pag
 
 `SRC/TOOLS/gui-corpus.sh` is the same check for `viewer-gtk`: the same files, window size and thresholds.
 
-    lake -R -Kgtk=true build && lake build viewer-gtk-test worker
+    lake build viewer-gtk-test worker inspect
     SRC/TOOLS/gui-corpus.sh [--jobs N] [--json OUT] [--out DIR] [--corpus DIR] [--timeout SEC] \
                           [--no-session] [--no-corpus] [--no-again] [FILE.pdf ...]
 

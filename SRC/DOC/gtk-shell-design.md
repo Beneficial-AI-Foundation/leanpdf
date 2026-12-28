@@ -73,25 +73,21 @@ value. The font directory of 30.18 goes through our `Op.startupFonts`.
 
 `Model`, `Msg`, `Fx`, `Update` and the views are pure and join the strict set of `check-hygiene.sh`.
 
-### 2.4 What the build option `gtk` covers
+### 2.4 Which targets need lean-gtk
 
-D30 (11): without the option nothing may import `LeanGtk.*`.
+lean-gtk is an ordinary dependency (30.27; until then it stood behind a build option). `lake build` builds its modules that
+the specs and proofs need, and none of its C. One rule of D30 (11) stays: `viewer`, `worker`, `inspect`, `tests`
+and `fuzz` reach no `LeanGtk.*` constant and import no `LeanGtk` module. `SRC/TOOLS/hygiene.py` checks it.
 
-| Declared | Contains |
-|---|---|
-| always | `Shell/Effect.lean`, `Effect/Live.lean`, `Effect/AllOps.lean`, `Shell/Run.lean` (all free of `LeanGtk`); the neutral `App/Menu/Commands.lean`, `App/Toolbar/Model.lean`, `App/Sidebar/Model.lean`; the spec and proof of `display_ops_local` |
-| `gtk`: libs `LeanPdfGtkMac`, `LeanPdfGtkWin` | the roots of the programs for macOS and Windows, which differ from `viewer-gtk`'s |
-| `gtk`: lib `LeanPdfGtk` (`srcDir := "SRC/LEAN/CODE"`) | roots `LeanPdf.Shell.Gui.Main` and the `Shell/Run/Display*` module of the platform |
-| `gtk`: executables `viewer-gtk`, `viewer-gtk-test` | roots `LeanPdfViewerGtk`, `LeanPdfViewerGtkTest` in `SRC/LEAN/APPS` |
-| `gtk`: lib `GuiTests` | `SRC/LEAN/TEST/GuiTests/`; the lib `Tests` takes every `Tests.*` module, so not there |
-| `gtk`: lib `LeanPdfGtkSpec` | umbrella `SRC/LEAN/SPECS/LeanPdfGtkSpec.lean`, folder `SRC/LEAN/SPECS/GTK_SPECS_FOR_HUMANS/` |
-| `gtk`: lib `LeanPdfGtkProof` | umbrella `SRC/LEAN/PROOFS/LeanPdfGtkProof.lean`, folder `SRC/LEAN/PROOFS/LeanPdfGtkProof/` |
-
-**Specs that name a `LeanGtk` constant cannot go under `SPECS_FOR_HUMANS/`.** The default library
-`LeanPdfSpec` takes every module there (`lakefile.lean:206`), so a plain `lake build` would fail. This
-contradicts the file list of 30.19. The separate folder needs `SRC/TOOLS/specs_csv.py` (it scans only
-`SPECS_FOR_HUMANS`, line 18) and `check-hygiene.sh` to know a second tree. When 30.27 removes the option,
-the files move to `SPECS_FOR_HUMANS/`.
+| Declared as | Contains | Default |
+|---|---|---|
+| lib `LeanPdf` | `Shell/Effect.lean`, `Effect/Live.lean`, `Effect/AllOps.lean`, `Shell/Run.lean`; the neutral `App/Menu/Commands.lean`, `App/Toolbar/Model.lean`, `App/Sidebar/Model.lean`: all free of `LeanGtk` | those that are imported |
+| lib `LeanPdfSpec` | the specs about the viewer in `SRC/LEAN/SPECS/SPECS_FOR_HUMANS/Privacy & Security/`; what they share in `MODELS/Systems.lean`, `MODELS/UserAnswers.lean` | yes |
+| lib `LeanPdfProof` | their proofs, `SRC/LEAN/PROOFS/LeanPdfGtkProof/` with the umbrella `LeanPdfGtkProof.lean` | yes |
+| lib `LeanPdfGtk` | roots `LeanPdf.Shell.Gui.Main` and the `Shell/Run/Display*` modules | no |
+| libs `LeanPdfGtkMac`, `LeanPdfGtkWin` | the roots of the programs for macOS and Windows, which differ from `viewer-gtk`'s | no |
+| executables `viewer-gtk`, `viewer-gtk-test` | roots `LeanPdfViewerGtk`, `LeanPdfViewerGtkTest` in `SRC/LEAN/APPS` | no |
+| lib `GuiTests` | `SRC/LEAN/TEST/GuiTests/`; the lib `Tests` takes every `Tests.*` module, so not there | no |
 
 ## 3. The carrier monad
 
@@ -658,7 +654,7 @@ named here.
 | `panel_scene_eq_log` | none | elaborated, proved for the stub; stops at the returned log |
 | `viewer_file_requests_allowed` (30.20, §9.6) | none | proved, if the answers are honest |
 
-**One pattern for three systems (30.17c).** `GTK_SPECS_FOR_HUMANS/Privacy & Security/Systems.lean` has `System`: Linux, macOS and
+**One pattern for three systems (30.17c).** `SRC/LEAN/SPECS/MODELS/Systems.lean` has `System`: Linux, macOS and
 Windows, each with its setup, its host and the program as its window gets it. The statements quantify over it. Where Linux has
 a runtime of its own (`Windows.step`) there is a part for Linux and one for the other two (`Runtime.stepWith`).
 

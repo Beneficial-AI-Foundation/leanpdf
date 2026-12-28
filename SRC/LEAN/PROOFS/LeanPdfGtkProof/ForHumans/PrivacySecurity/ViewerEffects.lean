@@ -5,7 +5,7 @@ import LeanGtk.Proofs.Privacy.MultiFootprint
 /-!
 # Proofs of the primary specs about the lean-gtk viewer: ViewerEffects
 
-Task 30.19: `LeanPdfSpec.viewer_effects_monitored` of `GTK_SPECS_FOR_HUMANS.«Privacy & Security».ViewerEffects`, from
+Task 30.19: `LeanPdfSpec.viewer_effects_monitored` of `SPECS_FOR_HUMANS.«Privacy & Security».ViewerEffects`, from
 `LeanPdfGtkProof.Effects` and lean-gtk's `window_runtime_footprint` and `host_footprint`.
 -/
 

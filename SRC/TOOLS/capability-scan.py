@@ -15,7 +15,7 @@ Usage (from anywhere; Python standard library only):
     python3 -I SRC/TOOLS/capability-scan.py                 # scan what is built, plists always
     python3 -I SRC/TOOLS/capability-scan.py --require viewer --require worker   # CI, Linux
     python3 -I SRC/TOOLS/capability-scan.py --require worker --require app      # CI, macOS
-    python3 -I SRC/TOOLS/capability-scan.py --require viewer-gtk   # built with -Kgtk=true
+    python3 -I SRC/TOOLS/capability-scan.py --require viewer-gtk --require worker   # CI, Linux, lean-gtk
     python3 -I SRC/TOOLS/capability-scan.py --require viewer-gtk-win --require worker   # CI, Windows
     python3 -I SRC/TOOLS/capability-scan.py --require viewer --require worker --dll-dir DIR     # CI, Windows, Tk
     python3 -I SRC/TOOLS/capability-scan.py --table ...     # with all libraries, imports and who calls what
@@ -25,7 +25,7 @@ Usage (from anywhere; Python standard library only):
 What is scanned
 ---------------
 * Linux: `.lake/build/bin/viewer` (Tk shell) and `.lake/build/bin/worker` (ELF), when built.
-* Linux, when built (option `gtk`): `.lake/build/bin/viewer-gtk`, the lean-gtk viewer; see below.
+* Linux, when built: `.lake/build/bin/viewer-gtk`, the lean-gtk viewer; see below.
 * macOS: `.lake/build/bin/worker`, and `SRC/NATIVE/macos/build/LeanPdf.app` (every Mach-O file under
   `Contents`), when built.
 * Windows: `.lake/build/bin/viewer.exe`, `viewer-gtk-win.exe` and `worker.exe`, when built; see below.
@@ -2048,11 +2048,11 @@ def main() -> int:
         check_binary(rep, exe, path, rsp_objs(exe), toolchain(file_kind(path) == "macho"),
                      must=exe in args.require, table=args.table)
 
-    # The lean-gtk viewer exists only in a build with the option `gtk` (task 30.8).
+    # The lean-gtk viewer (task 30.8).
     path = Path(args.viewer_gtk) if args.viewer_gtk else bindir / "viewer-gtk"
     if not path.exists():
         (rep.fail if "viewer-gtk" in args.require else rep.skip)(
-            f"viewer-gtk: {path} not built (option gtk)")
+            f"viewer-gtk: {path} not built")
     else:
         rsp = path.with_name(path.name + ".rsp")
         check_binary(rep, "viewer-gtk", path, parse_rsp(rsp.read_text(), root) if rsp.exists() else None,
@@ -2064,7 +2064,7 @@ def main() -> int:
     path = Path(args.viewer_gtk_win) if args.viewer_gtk_win else bindir / "viewer-gtk-win.exe"
     if not path.exists():
         (rep.fail if "viewer-gtk-win" in args.require else rep.skip)(
-            f"viewer-gtk-win: {path} not built (option gtk, Windows)")
+            f"viewer-gtk-win: {path} not built (Windows)")
     else:
         objs = beside(path)
         lib = root / ".lake" / "build" / "lib" / "libleanpdfgtkwin.rsp"

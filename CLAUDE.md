@@ -12,7 +12,8 @@ A formally verified, read-only PDF viewer in Lean 4. The design document is
 | Build test and fuzz executables | `lake build tests fuzz` |
 | Tests | `lake exe tests` |
 | Fuzz smoke run | `lake exe fuzz` (arguments defined by task 0.6; see `SRC/TOOLS/fuzz.sh` once it exists) |
-| Guard: proof hygiene | `SRC/TOOLS/check-hygiene.sh` (once task 0.3 lands) |
+| Build the viewer on lean-gtk and its tests | `lake build viewer-gtk viewer-gtk-test GuiTests worker` (no default targets; the lean-gtk modules that specs and proofs need are part of `lake build`) |
+| Guard: proof hygiene | `SRC/TOOLS/check-hygiene.sh` (after `lake build`; its head says what it builds itself) |
 | Single-file check | `lake env lean <path/to/File.lean>` (e.g. `lake env lean SRC/LEAN/CODE/LeanPdf/Core/Lex.lean`, `lake env lean SRC/LEAN/PROOFS/LeanPdfProof/Spec/Lex.lean`) |
 
 The gate for every commit is: `lake build && lake build tests fuzz && lake exe tests`, plus
@@ -28,7 +29,7 @@ checkout; a new file importing another new, unbuilt file must say so in its repo
 **Concurrent builds in one checkout are NOT safe.** Only the orchestrator runs `lake build`,
 `lake exe …` or any executable in the main checkout. A subagent in the shared checkout uses
 only the single-file check. A subagent in its own git worktree may build and test freely
-there. A fresh worktree resolves both pinned decoders from the Lake manifest.
+there. A fresh worktree resolves the pinned decoders and lean-gtk from the Lake manifest.
 
 **Lean MCP server (`lean-lsp`, configured in `.mcp.json`).** It runs `lake serve` in the main
 checkout and can build on demand. Use its read-only tools (`lean_goal`,
@@ -79,7 +80,9 @@ session start, so start Claude Code from the main checkout after adding it.
 Every `.lean` file is under `SRC/LEAN` (task 19.2a). Three Lake libraries with one-way imports
 (checked by `SRC/TOOLS/check-hygiene.sh`): **CODE** (`lean_lib LeanPdf`, modules `LeanPdf.*`)
 imports neither of the others; **SPECS** (`lean_lib LeanPdfSpec`, `LeanPdfSpec.*`) imports only
-CODE; **PROOFS** (`lean_lib LeanPdfProof`, `LeanPdfProof.*`) imports CODE and SPECS. All three
+CODE; **PROOFS** (`lean_lib LeanPdfProof`, `LeanPdfProof.*` and, about the viewer on lean-gtk,
+`LeanPdfGtkProof.*`) imports CODE and SPECS. Only `LeanPdf.Shell.Gui*`, the roots `LeanPdfViewerGtk*`, the
+specs and proofs about that viewer and `GuiTests` may import a `LeanGtk` module. All three
 are default targets; the executables are built from CODE (+ `SRC/LEAN/APPS`) alone.
 
 * `SRC/LEAN/CODE/LeanPdf/Core/` — verified core: pure, no `IO`, no `partial`, no `unsafe`, no `panic!`,
@@ -124,7 +127,7 @@ are default targets; the executables are built from CODE (+ `SRC/LEAN/APPS`) alo
 ## Conventions
 
 * Toolchain `leanprover/lean4:v4.36.0`. Lake pins two pure Lean decoders, `jpeg2000`
-  and `jbig2`. Keep `libraryOnly` set to `"true"` on both so their test targets do
+  and `jbig2`, and the GUI toolkit `lean-gtk`. Keep `libraryOnly` set to `"true"` on all three so their test targets do
   not claim the project's `Tests.*` modules. Adding a dependency needs a ledger
   Decisions entry. `autoImplicit = false`.
 * Every recursive structure in the format carries a fuel/measure argument or a visited set,

@@ -2,11 +2,10 @@ import LeanPdf.Shell.Gui.HostMac
 import LeanPdf.Shell.Gui.HostWin
 
 /-!
-# The three systems of the lean-gtk viewer
+# Model: the three systems of the lean-gtk viewer
 
 For the primary specs about this viewer (tasks 30.19, 30.17c; Decision D30 (4) in progress.md, `SRC/DOC/gtk-shell-design.md`
-§9): what is different on Linux, macOS and Windows, so that each spec can speak about all three in the same words. It exists
-only with the build option `gtk`.
+§9): what is different on Linux, macOS and Windows, so that each spec can speak about all three in the same words.
 -/
 
 namespace LeanPdfSpec

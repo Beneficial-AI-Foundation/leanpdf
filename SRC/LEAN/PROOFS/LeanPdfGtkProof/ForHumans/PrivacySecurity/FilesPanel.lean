@@ -4,7 +4,7 @@ import LeanPdfGtkProof.Turns.Window
 /-!
 # Proofs of the primary specs about the lean-gtk viewer: FilesPanel
 
-Task 30.19: `LeanPdfSpec.panel_scene_eq_log` of `GTK_SPECS_FOR_HUMANS.«Privacy & Security».FilesPanel`, from
+Task 30.19: `LeanPdfSpec.panel_scene_eq_log` of `SPECS_FOR_HUMANS.«Privacy & Security».FilesPanel`, from
 `LeanPdfGtkProof.Turns`.
 -/
 

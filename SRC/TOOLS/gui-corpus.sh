@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The lean-gtk viewer on the corpus (task 30.15; SRC/DOC/viewer-corpus.md, "The lean-gtk viewer").
-# Run from anywhere; needs a build with the option gtk:
+# Run from anywhere; needs a build of:
 #
-#   lake -R -Kgtk=true build && lake build viewer-gtk-test worker inspect
+#   lake build viewer-gtk-test worker inspect
 #   SRC/TOOLS/gui-corpus.sh [--jobs N] [--json OUT] [--out DIR] [--corpus DIR] [--timeout SEC]
 #                         [--no-session] [--no-corpus] [--no-again] [FILE.pdf ...]
 #
@@ -42,7 +42,7 @@ while [ $# -gt 0 ]; do
 done
 exe=.lake/build/bin/viewer-gtk-test
 [ -x "$exe" ] && [ -x .lake/build/bin/worker ] && [ -x .lake/build/bin/inspect ] \
-  || { echo "gui-corpus: $exe, worker or inspect is not built (lake -R -Kgtk=true build; lake build viewer-gtk-test worker inspect)" >&2; exit 2; }
+  || { echo "gui-corpus: $exe, worker or inspect is not built (lake build viewer-gtk-test worker inspect)" >&2; exit 2; }
 for p in Xvfb $([ "$session" = 0 ] || echo xdotool wish); do
   command -v "$p" >/dev/null || { echo "gui-corpus: $p is missing" >&2; exit 2; }
 done

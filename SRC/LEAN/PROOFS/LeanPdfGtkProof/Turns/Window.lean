@@ -1,4 +1,4 @@
-import GTK_SPECS_FOR_HUMANS.«Privacy & Security».FilesPanel
+import SPECS_FOR_HUMANS.«Privacy & Security».FilesPanel
 
 /-!
 # Which texts are in the window (task 30.19)

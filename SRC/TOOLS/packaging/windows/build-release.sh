@@ -70,10 +70,10 @@ sed -i 's/@[A-Z_]*@//g' "$W/tcltk/lib/pkgconfig/tcl.pc" "$W/tcltk/lib/pkgconfig/
 
 step "LeanPDF"
 cd "$W/src"
-# Use both pinned Lake sources offline, as in the Linux release.
+# Use the three pinned Lake sources offline, as in the Linux release.
 unpack_lake_source() {
   local package=$1 repo=$2 rev archive
-  rev=$(python3 -I -c 'import json,sys; print(next(p["rev"] for p in json.load(open("lake-manifest.json"))["packages"] if p["name"] == sys.argv[1]), end="")' "$package")
+  rev=$(python3 -I -c 'import json,sys; print(next(p["rev"] for p in json.load(open("lake-manifest.json", encoding="utf-8"))["packages"] if p["name"].strip("\u00ab\u00bb") == sys.argv[1]), end="")' "$package")
   archive="$W/in/$repo-$rev.tar.gz"
   [ -f "$archive" ] || fail "no pinned $repo $rev in $W/in"
   mkdir -p "$W/$package"
@@ -82,13 +82,15 @@ unpack_lake_source() {
 }
 unpack_lake_source jpeg2000 jpeg2000-lean
 unpack_lake_source jbig2 lean-jbig2
+unpack_lake_source lean-gtk lean-gtk
 [ -f "$W/jbig2/LICENSE" ] || fail "the jbig2 archive has no LICENSE"
 mkdir -p .lake
 python3 -I - "$w" > .lake/package-overrides.json <<'PY'
 import json, sys
-packages = [{"type": "path", "name": name, "dir": sys.argv[1] + "/" + name,
+# Lake looks the package up by its name with the guillemets; escapes, so that no code page matters.
+packages = [{"type": "path", "name": name, "dir": sys.argv[1] + "/" + name.strip("\u00ab\u00bb"),
              "inherited": False, "scope": "", "configFile": "lakefile.lean",
-             "manifestFile": "lake-manifest.json"} for name in ("jpeg2000", "jbig2")]
+             "manifestFile": "lake-manifest.json"} for name in ("jpeg2000", "jbig2", "\u00ablean-gtk\u00bb")]
 json.dump({"version": "1.3.0", "packages": packages}, sys.stdout)
 PY
 

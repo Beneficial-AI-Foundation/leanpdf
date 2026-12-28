@@ -5,7 +5,7 @@ import LeanGtk.Backend.X11.Startup
 # The test program of the X11 backend (tasks 30.8, 30.7b)
 
 Phase 30, Decision D30 of the ledger; `SRC/DOC/gtk-shell-design.md` §4.1. Test-only, never shipped:
-`lake -R -Kgtk=true build display-probe`, then `DISPLAY=:N .lake/build/bin/display-probe` against an X
+`lake build display-probe`, then `DISPLAY=:N .lake/build/bin/display-probe` against an X
 server (`Xvfb :N`; with `Xvfb :N -auth FILE` the server wants the cookie of FILE, and
 `XAUTHORITY=FILE` tells the probe where it is). It is an `App` program run by `Run.run` with
 `Run.Display.backend` in the lean-gtk configuration, so each step passes the monitor:

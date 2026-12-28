@@ -1,24 +1,25 @@
 #!/bin/sh
 # Builds, self-checks and packs the Linux release archive of LeanPDF (SRC/DOC/release.md).
 #
-#   SRC/TOOLS/packaging/linux/build-release.sh LEAN_PREFIX JPEG2000_SRC JBIG2_SRC TCLTK_PREFIX TCL_SRC TK_SRC OUT_ARCHIVE
+#   SRC/TOOLS/packaging/linux/build-release.sh LEAN_PREFIX JPEG2000_SRC JBIG2_SRC LEAN_GTK_SRC TCLTK_PREFIX TCL_SRC TK_SRC OUT_ARCHIVE
 #
 # LEAN_PREFIX   the Lean toolchain (bin/lake, bin/lean), e.g. /opt/lean on VeriLib
 # JPEG2000_SRC  unpacked jpeg2000-lean at the revision pinned in lake-manifest.json
 # JBIG2_SRC     unpacked lean-jbig2 at the revision pinned in lake-manifest.json
+# LEAN_GTK_SRC  unpacked lean-gtk at the revision pinned in lake-manifest.json (for specs and proofs only)
 # TCLTK_PREFIX  the Tcl/Tk 9 install prefix (lib/pkgconfig/tk.pc, lib/libtcl9tk9.0.so, …)
 # TCL_SRC       the unpacked Tcl source tree (for its licence and those of its parts)
 # TK_SRC        the unpacked Tk source tree (for its licence and that of NanoSVG in it)
 # OUT_ARCHIVE   the .tar.gz to write
 #
-# Run from the repository root. Lake reads both dependencies offline from the unpacked
+# Run from the repository root. Lake reads the three dependencies offline from the unpacked
 # sources through `.lake/package-overrides.json`, which takes precedence over the manifest.
 # The archive is packed deterministically from SOURCE_DATE_EPOCH (sorted names, fixed owner,
 # mtime and modes, gzip -n), so two builds of one commit give the same bytes.
 set -eu
 
-[ $# -eq 7 ] || { echo "usage: $0 LEAN_PREFIX JPEG2000_SRC JBIG2_SRC TCLTK_PREFIX TCL_SRC TK_SRC OUT_ARCHIVE" >&2; exit 2; }
-lean=$1 jpx=$2 jbig2=$3 tcltk=$4 tclsrc=$5 tksrc=$6 out=$7
+[ $# -eq 8 ] || { echo "usage: $0 LEAN_PREFIX JPEG2000_SRC JBIG2_SRC LEAN_GTK_SRC TCLTK_PREFIX TCL_SRC TK_SRC OUT_ARCHIVE" >&2; exit 2; }
+lean=$1 jpx=$2 jbig2=$3 leangtk=$4 tcltk=$5 tclsrc=$6 tksrc=$7 out=$8
 : "${SOURCE_DATE_EPOCH:?SOURCE_DATE_EPOCH must be set}"
 
 export PATH="$lean/bin:$PATH"
@@ -29,16 +30,18 @@ export LEANPDF_NO_TK_RPATH=1
 export PKG_CONFIG_PATH="$tcltk/lib/pkgconfig"
 pkg-config --exists tk || { echo "Tk not found under $tcltk/lib/pkgconfig" >&2; exit 1; }
 
-# 0. Replace both Git entries with absolute paths before the first Lake call.
+# 0. Replace the three Git entries with absolute paths before the first Lake call.
 [ -f "$jpx/lakefile.lean" ] || { echo "no jpeg2000 package at $jpx" >&2; exit 1; }
 [ -f "$jbig2/lakefile.lean" ] || { echo "no jbig2 package at $jbig2" >&2; exit 1; }
+[ -f "$leangtk/lakefile.lean" ] || { echo "no lean-gtk package at $leangtk" >&2; exit 1; }
 mkdir -p .lake
-python3 -I - "$jpx" "$jbig2" > .lake/package-overrides.json <<'PYTHON'
+python3 -I - "$jpx" "$jbig2" "$leangtk" > .lake/package-overrides.json <<'PYTHON'
 import json, os, sys
+# Lake looks the package up by its name with the guillemets; escapes, so that no code page matters.
 packages = [
     {"type": "path", "name": name, "dir": os.path.abspath(path), "inherited": False,
      "scope": "", "configFile": "lakefile.lean", "manifestFile": "lake-manifest.json"}
-    for name, path in zip(("jpeg2000", "jbig2"), sys.argv[1:])
+    for name, path in zip(("jpeg2000", "jbig2", "\u00ablean-gtk\u00bb"), sys.argv[1:])
 ]
 json.dump({"version": "1.3.0", "packages": packages}, sys.stdout)
 PYTHON

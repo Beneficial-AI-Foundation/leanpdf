@@ -3,7 +3,7 @@ import LeanPdf.Shell.Gui.Test.Main
 /-!
 # Root of the `viewer-gtk-test` executable (task 30.15)
 
-Test-only, never shipped; it exists only with the build option `gtk`. The scripted sessions of the lean-gtk
+Test-only, never shipped, no default target. The scripted sessions of the lean-gtk
 viewer (`LeanPdf.Shell.Gui.Test.Main`).
 -/
 

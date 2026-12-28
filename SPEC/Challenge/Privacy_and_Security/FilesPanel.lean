@@ -1,0 +1,8 @@
+import Challenge.Definitions.SPECS_FOR_HUMANS.Privacy_and_Security.FilesPanel
+
+namespace LeanPdf.Proofs
+
+/-- This is about the panel "Files touched" of the additional viewer built on the lean-gtk window toolkit, on Linux (X11), macOS and Windows. The panel shows the capability monitor's own log: (1) The viewer gets the log by the operation that asks the monitor for it, and passes on what that operation returned. When it has come, the panel is open with exactly this log. At the start no log is shown. (2) In every state and for every message: a log that is shown afterwards was shown before, or is the one that this message brings. (3) While the panel is open, and the window has its bars as it always has for a user, the window contains each line of the list that is on screen, as far as the user has scrolled. This holds for the window as each of the three systems gets it; on macOS the viewer first replaces the zero character by a space in all texts. (4) The list has one row for each entry of the log, in the same order. A row that is too long is cut into several lines, and these lines together are the row: nothing is left out. Trusted: that the operation returns the monitor's log (the interpreter, as for the Tcl/Tk viewer); lean-gtk's layout and drawing, and the drawing of the texts. A character that could change the order of the text or break a line is shown as a space. The system's own panels on macOS and Windows look into folders without the monitor, so this is not in the log; what the viewer does with the chosen file is. The panel shows the log of the moment when it was opened; it does not change while it is open. -/
+theorem panel_scene_eq_log : LeanPdfSpec.panel_scene_eq_log := sorry
+
+end LeanPdf.Proofs

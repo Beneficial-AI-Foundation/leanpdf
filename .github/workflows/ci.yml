@@ -297,8 +297,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Task 30.15: the lean-gtk viewer. Its own job: only the build option `gtk` brings in lean-gtk, which Lake
-  # then fetches from its public repository at the pinned commit. The other jobs never see it. No Tk here.
+  # Task 30.15: the lean-gtk viewer. Its own job: its programs and their tests are no default targets, so the
+  # other jobs build only its specs and proofs. No Tk here.
   viewer-gtk:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -323,7 +323,7 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
 
-      # A cache of its own: a build with the option has more packages and another configuration.
+      # A cache of its own, as each job has: this one holds the programs of the lean-gtk viewer too.
       # actions/cache v4.2.0
       - name: Cache the Lake build
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57
@@ -340,11 +340,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential python3 curl \
             xvfb xauth xdotool x11-apps x11-utils fonts-urw-base35
 
-      # `-R` configures anew: a restored cache may be from a build with other options.
       # The guards read the C API's modules too (macosFfi), which no default target builds.
-      - name: Build with the option gtk
+      - name: Build
         run: |
-          lake -R -Kgtk=true build
+          lake build
           lake build LeanPdfGtk viewer-gtk viewer-gtk-times viewer-gtk-test worker macosFfi
 
       - name: Checks at compile time, and the account of the viewers' differences
@@ -352,7 +351,6 @@ jobs:
           lake build GuiTests
           python3 -I SRC/LEAN/TEST/GuiTests/account.py
 
-      # With the option on the guards judge the modules of the viewer and the executable too.
       - name: Guards
         run: SRC/TOOLS/check-hygiene.sh
 
@@ -397,7 +395,7 @@ jobs:
           env -u DISPLAY SRC/TOOLS/gui-corpus.sh --jobs 2 --json gui-corpus.json "${pinned[@]}" 2>&1 | tee gui-corpus.log
 
       # Task 30.23: the preview bundle of a release (release.yml), packed from what is built above, so that a pull
-      # request shows it. `--no-build` starts no build of its own; the option gtk is still on.
+      # request shows it. `--no-build` starts no build of its own.
       - name: Pack the preview bundle and use it
         timeout-minutes: 10
         run: |
@@ -618,10 +616,10 @@ jobs:
           clang --version | head -n1
           system_profiler SPDisplaysDataType || true
 
-      - name: Build with the option gtk
+      - name: Build
         id: build
         run: |
-          lake -R -Kgtk=true build LeanPdfGtk LeanPdfGtkMac macosGtkLib worker
+          lake build LeanPdfGtk LeanPdfGtkMac macosGtkLib worker
 
       - name: Build and sign LeanPdfGtk.app
         id: app
@@ -996,8 +994,8 @@ jobs:
       - name: Build library
         run: lake build
 
-      - name: lean4lean re-check of LeanPdf.*, LeanPdfSpec.*, LeanPdfProof.*
-        run: SRC/TOOLS/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" LeanPdf LeanPdfSpec LeanPdfProof
+      - name: lean4lean re-check of LeanPdf.*, LeanPdfSpec.*, LeanPdfProof.*, LeanPdfGtkProof.*
+        run: SRC/TOOLS/lean4lean-check.sh --strict --work "$RUNNER_TEMP/lean4lean" LeanPdf LeanPdfSpec LeanPdfProof LeanPdfGtkProof
 
   # Phase 1 exit M1 clause 3: object-level differential test against
   # `qpdf --json=2` over the corpus (SRC/TEST/differential/objects.py).

@@ -23,11 +23,11 @@ audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit
 
 * **Modules.** Every module whose name starts with `LeanPdf`, `LeanPdfSpec` or `LeanPdfProof`
   (string prefixes; task 19.2a), or with `MODELS`, `SPECS_FOR_HUMANS` or `SECONDARY_SPECS` (the
-  SPECS modules named by folder, ledger Decisions 19.3 wave 82; task 19.3a) or `GTK_SPECS_FOR_HUMANS` (task 30.19): every `.lean` file under the three libraries' source
+  SPECS modules named by folder, ledger Decisions 19.3 wave 82; task 19.3a): every `.lean` file under the three libraries' source
   directories `SRC/LEAN/CODE` (`LeanPdf.lean` and `LeanPdf/**`: the libraries `LeanPdf`,
   `LeanPdfApp`, `LeanPdfCore`, `LeanPdfFfi`, plus modules only the executables import),
   `SRC/LEAN/SPECS` (`LeanPdfSpec`) and `SRC/LEAN/PROOFS` (`LeanPdfProof`, incl. the former
-  `LeanPdf/Spec/` files), and the executables' root modules
+  `LeanPdf/Spec/` files, and `LeanPdfGtkProof`), and the executables' root modules
   `SRC/LEAN/APPS/LeanPdf*.lean` (`LeanPdfViewer`, `LeanPdfWorker`, `LeanPdfInspect`, …). The import
   list is discovered from the source tree, not kept by hand, so a new file is audited without
   an edit here; every module of the imported environment whose name has the prefix is
@@ -36,12 +36,9 @@ audit, then the planted fixtures (`SRC/TOOLS/fixtures/axiom-audit/run.sh`). Exit
   imported together and each root in an environment of its own (each module is audited once,
   in the first environment that contains it). Stale `.olean`s are not detected here:
   `check-hygiene.sh` runs `lake build +M` for every listed module first.
-* **The lean-gtk viewer** (task 30.9, ledger Decision D30 (11)). The modules that import `LeanGtk` can
-  be built only with the build option `gtk`. They are named one by one in `gtkModules`, and in a build
-  without the option (no `lean-gtk` in `LEAN_PATH`) exactly these are left out, with a line that names
-  them; with the option they are audited like all others. The list must be exact in both builds: a
-  source file that imports `LeanGtk` or a listed module and is not listed fails the run, and so does a
-  listed module that has no file or imports neither (`gtkFaults`).
+* **The lean-gtk viewer** (task 30.9). Its modules, specs and proofs import `LeanGtk` and are audited like all
+  others. What a proof of ours takes from lean-gtk is a dependency's lemma: its axioms count, its own
+  declarations are not audited. Which modules may import lean-gtk is for `SRC/TOOLS/hygiene.py`.
 * **Count.** "audited theorems" are the theorems found by walking the environment's constant
   table; "environment theorems" are the distinct theorem names in the modules' own
   declaration lists (`ModuleData.constants`), enumerated independently. They must be equal,
@@ -74,7 +71,7 @@ and the capability scan's business.
 
     --prefix P       project module-name prefix (string; repeatable; default `LeanPdf`,
                      `LeanPdfSpec`, `LeanPdfProof`, `MODELS`, `SPECS_FOR_HUMANS`,
-                     `SECONDARY_SPECS`, `GTK_SPECS_FOR_HUMANS`)
+                     `SECONDARY_SPECS`)
     --module M       import M (repeatable; replaces discovery from the source tree)
     --search DIR     prepend DIR to the `.olean` search path
     --list-modules   print the discovered modules, one per line, and exit
@@ -148,92 +145,6 @@ def discoverModules : IO (Array Name) := do
           ms := ms.push (moduleOfPath rel.toString)
   ms := ms ++ (← discoverRoots)
   return ms.qsort (·.toString < ·.toString)
-
-/-! ## The modules that need the build option `gtk` (task 30.9) -/
-
-/-- The project modules that import `LeanGtk`, directly or through each other: they exist only in a
-build with `-Kgtk=true` (the `gtk` part of `lakefile.lean`). -/
-def gtkModules : List Name := [
-  `LeanPdf.Shell.Gui.Base, `LeanPdf.Shell.Gui.Canvas, `LeanPdf.Shell.Gui.Canvas.Bars,
-  `LeanPdf.Shell.Gui.Canvas.Draw, `LeanPdf.Shell.Gui.Canvas.Layout,
-  `LeanPdf.Shell.Gui.Canvas.Pictures, `LeanPdf.Shell.Gui.Canvas.State, `LeanPdf.Shell.Gui.Chrome,
-  `LeanPdf.Shell.Gui.Chrome.Bars, `LeanPdf.Shell.Gui.Chrome.Colours, `LeanPdf.Shell.Gui.Chrome.Fonts,
-  `LeanPdf.Shell.Gui.Chrome.Icons, `LeanPdf.Shell.Gui.Chrome.Layout,
-  `LeanPdf.Shell.Gui.Chrome.Look, `LeanPdf.Shell.Gui.Chrome.Menus, `LeanPdf.Shell.Gui.Chrome.Panels,
-  `LeanPdf.Shell.Gui.Chrome.State, `LeanPdf.Shell.Gui.Chrome.Still, `LeanPdf.Shell.Gui.Chrome.System, `LeanPdf.Shell.Gui.Chrome.Words,
-  `LeanPdf.Shell.Gui.Command, `LeanPdf.Shell.Gui.Edit,
-  `LeanPdf.Shell.Gui.Edit.Change, `LeanPdf.Shell.Gui.Edit.Draw, `LeanPdf.Shell.Gui.Edit.Layout,
-  `LeanPdf.Shell.Gui.Edit.Panels, `LeanPdf.Shell.Gui.Edit.Pointer, `LeanPdf.Shell.Gui.Edit.Preview,
-  `LeanPdf.Shell.Gui.Edit.Sheet, `LeanPdf.Shell.Gui.Edit.State, `LeanPdf.Shell.Gui.Edit.Tools,
-  `LeanPdf.Shell.Gui.Edit.Words,
-  `LeanPdf.Shell.Gui.Exec.Work, `LeanPdf.Shell.Gui.Files, `LeanPdf.Shell.Gui.Files.Chooser,
-  `LeanPdf.Shell.Gui.Files.Dialog, `LeanPdf.Shell.Gui.Files.Panel, `LeanPdf.Shell.Gui.Files.Save, `LeanPdf.Shell.Gui.Files.State,
-  `LeanPdf.Shell.Gui.Host, `LeanPdf.Shell.Gui.HostMac, `LeanPdf.Shell.Gui.HostWin, `LeanPdf.Shell.Gui.Main, `LeanPdf.Shell.Gui.Model,
-  `LeanPdf.Shell.Gui.Msg, `LeanPdf.Shell.Gui.OpenSettings, `LeanPdf.Shell.Gui.Overlay, `LeanPdf.Shell.Gui.Overlay.Draw,
-  `LeanPdf.Shell.Gui.Overlay.Follow, `LeanPdf.Shell.Gui.Overlay.Search,
-  `LeanPdf.Shell.Gui.Overlay.Selection, `LeanPdf.Shell.Gui.Overlay.State, `LeanPdf.Shell.Gui.Overlay.Text,
-  `LeanPdf.Shell.Gui.Side, `LeanPdf.Shell.Gui.Side.Layout, `LeanPdf.Shell.Gui.Side.Panels,
-  `LeanPdf.Shell.Gui.Shape, `LeanPdf.Shell.Gui.Side.State, `LeanPdf.Shell.Gui.Side.Thumbs, `LeanPdf.Shell.Gui.Stills,
-  `LeanPdf.Shell.Gui.Test.Answers, `LeanPdf.Shell.Gui.Test.Cases.Dark, `LeanPdf.Shell.Gui.Test.Cases.Files, `LeanPdf.Shell.Gui.Test.Cases.RealFiles,
-  `LeanPdf.Shell.Gui.Test.Cases.Marks, `LeanPdf.Shell.Gui.Test.Cases.Open,
-  `LeanPdf.Shell.Gui.Test.Cases.Screen, `LeanPdf.Shell.Gui.Test.Cases.Select,
-  `LeanPdf.Shell.Gui.Test.Cases.Settings, `LeanPdf.Shell.Gui.Test.Cases.Shape, `LeanPdf.Shell.Gui.Test.Cases.Side,
-  `LeanPdf.Shell.Gui.Test.Cases.Text,
-  `LeanPdf.Shell.Gui.Test.Cases.View, `LeanPdf.Shell.Gui.Test.Cases.Window,
-  `LeanPdf.Shell.Gui.Test.Corpus, `LeanPdf.Shell.Gui.Test.Drive, `LeanPdf.Shell.Gui.Test.Main,
-  `LeanPdf.Shell.Gui.Test.System, `LeanPdf.Shell.Gui.Test.Words,
-  `LeanPdf.Shell.Gui.Update, `LeanPdf.Shell.Gui.View,
-  `LeanPdf.Shell.Gui.Work, `LeanPdf.Shell.Gui.Work.State, `LeanPdfViewerGtk, `LeanPdfViewerGtkMac,
-  `LeanPdfViewerGtkWin,
-  `LeanPdfViewerGtkTest,
-  `LeanPdfGtkSpec, `GTK_SPECS_FOR_HUMANS.«Privacy & Security».ChooserGrants,
-  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».FileRequests,
-  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».FilesPanel,
-  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».PrivilegedActions,
-  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».Systems,
-  `GTK_SPECS_FOR_HUMANS.«Privacy & Security».ViewerEffects, `LeanPdfGtkProof, `LeanPdfGtkProof.Effects,
-  `LeanPdfGtkProof.ForHumans.PrivacySecurity.ChooserGrants,
-  `LeanPdfGtkProof.ForHumans.PrivacySecurity.FileRequests,
-  `LeanPdfGtkProof.ForHumans.PrivacySecurity.FilesPanel,
-  `LeanPdfGtkProof.ForHumans.PrivacySecurity.PrivilegedActions,
-  `LeanPdfGtkProof.ForHumans.PrivacySecurity.ViewerEffects, `LeanPdfGtkProof.PolicyAreas,
-  `LeanPdfGtkProof.PolicyBasic, `LeanPdfGtkProof.PolicyExec, `LeanPdfGtkProof.PolicyFiles, `LeanPdfGtkProof.PolicyRun,
-  `LeanPdfGtkProof.Turns.Answers,
-  `LeanPdfGtkProof.Turns.Bars, `LeanPdfGtkProof.Turns.Basic, `LeanPdfGtkProof.Turns.Canvas,
-  `LeanPdfGtkProof.Turns.Chrome, `LeanPdfGtkProof.Turns.Edit, `LeanPdfGtkProof.Turns.Files,
-  `LeanPdfGtkProof.Turns.Overlay, `LeanPdfGtkProof.Turns.Panel, `LeanPdfGtkProof.Turns.Whole,
-  `LeanPdfGtkProof.Turns.Window, `LeanPdfGtkProof.Turns.WorkSide]
-
-/-- Is the option on? The same test as in `SRC/TOOLS/check-hygiene.sh`. -/
-def gtkOption : IO Bool :=
-  return ((← IO.getEnv "LEAN_PATH").getD "").splitOn ":" |>.any fun d =>
-    (d.splitOn "/").contains "lean-gtk"
-
-/-- The source file of a discovered module. -/
-def sourceOf (m : Name) : IO (Option System.FilePath) :=
-  (libSrcDirs ++ [appsDir]).findSomeM? fun d => do
-    let f := (m.components.foldl (fun p c => p / c.getString!) d).addExtension "lean"
-    return if ← f.pathExists then some f else none
-
-/-- The modules that the header of a source file imports, as Lean reads it. -/
-def importsOf (file : System.FilePath) : IO (Array Name) := do
-  let (imports, _, _) ← Elab.parseImports (← IO.FS.readFile file) file.toString
-  return imports.map (·.module)
-
-/-- What is wrong with `gtkModules` for the discovered modules `mods`. -/
-def gtkFaults (mods : Array Name) : IO (Array String) := do
-  let mut out : Array String := #[]
-  for m in gtkModules do
-    unless mods.contains m || mods.isEmpty do out := out.push s!"gtkModules names {m}, which has no source file"
-  for m in mods do
-    let some f ← sourceOf m | out := out.push s!"no source file found for {m}"
-    let needs := (← importsOf f).filter fun i => (`LeanGtk).isPrefixOf i || gtkModules.contains i
-    match gtkModules.contains m, needs[0]? with
-    | false, some i => out := out.push s!"{m} imports {i}: name it in gtkModules (and in the gtk part \
-        of lakefile.lean)"
-    | true, none => out := out.push s!"gtkModules names {m}, which needs no lean-gtk"
-    | _, _ => pure ()
-  return out
 
 /-- A short label for a constant's kind. -/
 def kindOf : ConstantInfo → String
@@ -396,23 +307,12 @@ def run (args : List String) : IO UInt32 := do
     | .ok o => pure o
     | .error e => do IO.eprintln s!"axiom-audit: {e}"; return 2
   let prefixes := if o.prefixes.isEmpty then ["LeanPdf", "LeanPdfSpec", "LeanPdfProof", "MODELS",
-      "SPECS_FOR_HUMANS", "SECONDARY_SPECS", "GTK_SPECS_FOR_HUMANS"]
+      "SPECS_FOR_HUMANS", "SECONDARY_SPECS"]
     else o.prefixes
   let mut mods := o.modules.toArray
   let mut others : Array Name := #[]
   if o.modules.isEmpty then
     mods ← discoverModules
-    let faults ← gtkFaults mods
-    unless faults.isEmpty do
-      for f in faults do IO.eprintln s!"axiom-audit: {f}"
-      return 1
-    unless ← gtkOption do
-      let left := mods.filter gtkModules.contains
-      mods := mods.filter (!gtkModules.contains ·)
-      -- on stderr with `--list-modules`: its output is a list of modules
-      unless left.isEmpty do
-        (if o.listModules then IO.eprintln else IO.println) s!"axiom-audit: SKIPPED, they need the \
-          build option gtk (-Kgtk=true): {", ".intercalate (left.toList.map toString)}"
   if o.listModules then
     for m in mods do IO.println m
     return 0

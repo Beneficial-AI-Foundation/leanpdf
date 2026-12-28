@@ -95,7 +95,7 @@ Tk, run `lake -R build viewer worker` to refresh the configuration.
 
 ## The recipe
 
-All three platforms use the same two decoder archives. Each `<rev>` is the
+All three platforms use the same three source archives of Lake packages. Each `<rev>` is the
 corresponding package's commit in [`lake-manifest.json`](../../lake-manifest.json).
 The shared `[[source]]` entries in [`veriapps-build.toml`](../../veriapps-build.toml)
 give the filenames and SHA-256 digests.
@@ -104,8 +104,13 @@ give the filenames and SHA-256 digests.
 |---|---|---|
 | `jpeg2000` | [jpeg2000-lean](https://github.com/Beneficial-AI-Foundation/jpeg2000-lean) | `jpeg2000-lean-<rev>.tar.gz` |
 | `jbig2` | [lean-jbig2](https://github.com/Beneficial-AI-Foundation/lean-jbig2) | `lean-jbig2-<rev>.tar.gz` |
+| `lean-gtk` | [lean-gtk](https://github.com/Beneficial-AI-Foundation/lean-gtk) | `lean-gtk-<rev>.tar.gz` |
 
-Before invoking Lake, each release script writes two path entries in
+The first two are linked into the programs. lean-gtk is there for the specs and proofs about the additional viewer: `lake build`
+compiles its Lean modules that they import (no C), and nothing of it is in these bundles. Its name in Lake's manifest and in the
+overrides has guillemets, `«lean-gtk»`.
+
+Before invoking Lake, each release script writes three path entries in
 `.lake/package-overrides.json`. These take precedence over the manifest's Git
 entries, so Lake uses the unpacked sources offline. The scripts copy the JBIG2
 package's MIT licence from `LICENSE` to `LICENSE-jbig2.txt`, and write the folder
@@ -114,8 +119,8 @@ package's MIT licence from `LICENSE` to `LICENSE-jbig2.txt`, and write the folde
 On Linux the recipe also builds Tcl and Tk 9.0.4 from pinned sources. It runs
 [`build-release.sh`](../TOOLS/packaging/linux/build-release.sh) in four steps.
 
-1. The script uses the decoder sources unpacked from `/deps/jpeg2000/` and `/deps/jbig2/` into
-   `/build/jpeg2000/` and `/build/jbig2/` respectively.
+1. The script uses the sources unpacked from `/deps/jpeg2000/`, `/deps/jbig2/` and `/deps/lean-gtk/` into
+   `/build/jpeg2000/`, `/build/jbig2/` and `/build/lean-gtk/` respectively.
 2. It builds the default targets, `viewer` and `tests` with Lake, with `PKG_CONFIG_PATH`
    pointing at the bundled Tk.
 3. It runs every suite with `lake exe tests` and checks proof hygiene with
@@ -142,7 +147,7 @@ macOS has no container, so VeriLib runs `[platform.macos-arm64]` of the recipe o
 Xcode command line tools and elan's Lean, twice, and compares the two archives.
 [`SRC/TOOLS/packaging/macos/build-release.sh`](../TOOLS/packaging/macos/build-release.sh):
 
-1. unpacks both decoder archives from `/deps` into `.lake/jpeg2000` and `.lake/jbig2`,
+1. unpacks the three archives of Lake packages from `/deps` into `.lake/jpeg2000`, `.lake/jbig2` and `.lake/lean-gtk`,
    then writes the Lake overrides,
 2. builds the default targets, the tests and the app (`SRC/NATIVE/macos/build.sh`);
 3. runs `lake exe tests`, `SRC/TOOLS/check-hygiene.sh`, the C API suites
@@ -181,7 +186,7 @@ install prefix in `tcl90.dll`). [`build-release.sh`](../TOOLS/packaging/windows/
 1. installs the pinned CLANG64 packages from their files, with no download;
 2. builds Tcl/Tk 9.0.4, with zlib and libtommath compiled from Tcl's own sources instead of the prebuilt
    DLLs in its archive;
-3. unpacks both decoders from the work folder's `in/` directory, writes the Lake overrides
+3. unpacks the decoders and lean-gtk from the work folder's `in/` directory, writes the Lake overrides
    and builds the default targets, the viewer and the tests,
 4. runs `lake exe tests` and `SRC/TOOLS/worker-confinement-test.sh`, starts the viewer from the staged
    layout and requires that it renders a page through its confined worker, and checks that every
@@ -207,7 +212,7 @@ VeriLib has no arm64 builder, so the job `linux-bundle` of `.github/workflows/re
 builds `LeanPDF-linux-aarch64.tar.gz` on GitHub's native arm64 runner (`ubuntu-24.04-arm`,
 Ubuntu 24.04) from the same recipe:
 
-1. it fetches the recipe's `[[source]]` archives (jpeg2000-lean and lean-jbig2 from GitHub, Tcl/Tk 9.0.4
+1. it fetches the recipe's `[[source]]` archives (jpeg2000-lean, lean-jbig2 and lean-gtk from GitHub, Tcl/Tk 9.0.4
    from SourceForge) into a fresh directory and stops unless each matches the SHA-256 in
    `veriapps-build.toml`;
 2. it builds Tcl and Tk with the recipe's configure lines and runs
@@ -250,7 +255,7 @@ Each also has `README.txt`, `LICENSE` and `licences/`, where `SOURCES.txt` names
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) SRC/TOOLS/packaging/linux/build-gtk.sh OUT_DIR
 ```
 
-Each script builds with lean-gtk switched on (one line of [`gtk-common.sh`](../TOOLS/packaging/gtk-common.sh)), runs the
+Each script builds (what they share is in [`gtk-common.sh`](../TOOLS/packaging/gtk-common.sh)), runs the
 confinement test of the worker, packs, and checks the finished archive with
 [`gtk_bundle.py`](../TOOLS/packaging/gtk_bundle.py) `check`: exactly the expected files with safe rights and no links;
 no file, library or name of Tcl or Tk; only libraries that the system brings, and no search path for others. `gtk_bundle.py
@@ -276,7 +281,7 @@ none of its file patterns matches `LeanPDF-gtk-…`. Then `release-preview` adds
 "Preview: a second viewer" at the end of the release text. If a preview job fails, the release stands, that bundle is
 missing, and the run is red. After a repair, "Re-run failed jobs" adds it.
 
-Lake keeps the option afterwards; `lake -R build` switches it off. Two runs in one checkout gave the same Linux archive
+Two runs in one checkout gave the same Linux archive
 (2026-12-27, the second one without compiling again); a build from nothing on two machines was not compared.
 
 ## Licences of what is linked
@@ -436,7 +441,7 @@ cost". For us this would mean:
 
 Since task 30.53 (the human's yes of 2026-12-27, an exception to M30 (1)) each has a folder `licences/` beside its `LICENSE`,
 with the texts above except lean-gtk's: 17 texts and `SOURCES.txt`. The files that were there before stay where they were.
-`gtk_bundle.py licences --core JPEG2000 JBIG2` writes the folder; it needs no lean-gtk and takes the folders of the two
+`gtk_bundle.py licences --core JPEG2000 JBIG2` writes the folder; it reads nothing of lean-gtk and takes the folders of the two
 decoders as arguments. The READMEs name the folder and GMP. The macOS app has no README; the inspector's is this
 repository's `README.md`.
 
@@ -486,8 +491,8 @@ text. For the same reason `--core` goes on when Lean's folder has no `LICENSE` o
 
 * Python is there on all three systems: each script used it before, for the Lake overrides. The program also ran with
   Python 3.9 and 3.11 on Linux; macOS uses its own `/usr/bin/python3`, Windows the pinned 3.12.
-* The decoders and Tcl/Tk are unpacked from the pinned archives by the recipe itself. lean-gtk is not among them, and is not
-  needed. The pinned Tcl archive could not be downloaded where this was written: that it has `libtommath/LICENSE` and
+* The decoders, lean-gtk and Tcl/Tk are unpacked from the pinned archives by the recipe itself. The texts need nothing of
+  lean-gtk. The pinned Tcl archive could not be downloaded where this was written: that it has `libtommath/LICENSE` and
   `compat/zlib/LICENSE` was read from Tcl's tag `core-9-0-4`, whose `make dist` copies both folders whole. The job
   `linux-bundle` uses the same archive, so a trial run of `release.yml` shows it before VeriLib does.
 * Lean's `LICENSE` and `LICENSES` are in the release archives for Linux, Windows and macOS. On Windows the script unpacks the
@@ -499,10 +504,10 @@ text. For the same reason `--core` goes on when Lean's folder has no `LICENSE` o
 1. **VeriLib.** The repository must be registered on the VeriLib instance; note its
    repository id. Ask VeriLib to pin what the recipe needs if it is not pinned yet:
    - the Lean toolchain `leanprover/lean4:v4.36.0` (must match `lean-toolchain`);
-   - both [decoder archives](#the-recipe), fetched from
+   - the three [archives of Lake packages](#the-recipe), fetched from
      `https://github.com/Beneficial-AI-Foundation/<repository>/archive/<rev>.tar.gz`.
-     **When either revision changes**, update `lakefile.lean` and `lake-manifest.json`.
-     Keep `libraryOnly` set to `"true"` for both packages. Update the matching
+     **When a revision changes**, update `lakefile.lean` and `lake-manifest.json`.
+     Keep `libraryOnly` set to `"true"` for all three packages. Update the matching
      `[[source]]` version, filename and SHA-256 digest and the Linux `tar` step.
      Ask VeriLib to pin the new archive. The account fetching each archive needs
      read access to its repository.
@@ -585,7 +590,7 @@ the shell. The other two roots bring in the shell modules used by the guarantees
 imports the corresponding `LeanPdfProof.ForHumans` modules. Each proof refers to the
 existing theorem in the code or proof library.
 
-In particular, these 16 of the 45 primary specs in [specs.csv](../../specs.csv)
+In particular, these 16 of the 50 primary specs in [specs.csv](../../specs.csv)
 depend on shell theorems.
 
 | Module under `LeanPdf.Shell` | Names in the specification library |
@@ -595,6 +600,12 @@ depend on shell theorems.
 | `App.Marks` | `undo_redo`, `redo_undo` |
 | `Effect` | `no_network`, `no_camera`, `no_microphone`, `fs_ops_user_justified`, `cliGrant_named`, `fs_ops_covered`, `filesTouched_eq_fsOps`, `tclStream_safe`, `web_address_confirmed`, `web_address_confirmed_tk`, `display_ops_local` |
 | `Worker.Serve` | `worker_ops_stdio_only` |
+
+Five more, new since task 30.27, are about the additional viewer on lean-gtk (`LeanPdf.Shell.Gui`), which is in none of
+VeriLib's bundles, as each of them says in its first sentence: `chooser_grant_is_selection`, `viewer_file_requests_allowed`,
+`panel_scene_eq_log`, `privileged_after_gesture` and `viewer_effects_monitored`. Their proofs are in
+`LeanPdfGtkProof.ForHumans`. `LeanPdfProof.lean` imports them, so the three roots reach them.
+Their proofs use theorems of lean-gtk.
 
 The same import path reaches `App.Budget.Pool.used_le_ceiling` through the secondary
 memory spec. Secondary specs stay out of the CSV. The guard pins the underlying theorems

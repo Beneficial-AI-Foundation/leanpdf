@@ -1,4 +1,4 @@
-import GTK_SPECS_FOR_HUMANS.«Privacy & Security».PrivilegedActions
+import SPECS_FOR_HUMANS.«Privacy & Security».PrivilegedActions
 import LeanPdfGtkProof.Turns.Answers
 import LeanGtk.Proofs.Privacy.Footprint
 import LeanGtk.Proofs.Security.Activation
@@ -7,7 +7,7 @@ import LeanGtk.Proofs.Correctness.WindowRuntime
 /-!
 # Proofs of the primary specs about the lean-gtk viewer: PrivilegedActions
 
-Task 30.19: `LeanPdfSpec.privileged_after_gesture` of `GTK_SPECS_FOR_HUMANS.«Privacy & Security».PrivilegedActions`,
+Task 30.19: `LeanPdfSpec.privileged_after_gesture` of `SPECS_FOR_HUMANS.«Privacy & Security».PrivilegedActions`,
 from lean-gtk's `window_runtime_authority`, `host_authority`, `activation_gate` and `activation_trace`, and
 `LeanPdfGtkProof.Turns`.
 -/

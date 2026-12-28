@@ -5,7 +5,7 @@ import LeanPdf.Shell.Gui.Update
 
 Phase 30, Decision D30; `SRC/DOC/viewer-gtk-differences.md` §1.13. Pure checks, run by the elaborator:
 
-    lake -R -Kgtk=true build GuiTests
+    lake build GuiTests
 
 They cover: texts are cut where they have to be, in every script; what could reorder a text is not drawn; where
 a paste goes; Alt and the letters of the menus. What the pictures show is checked by the cases `gui.text.…` and

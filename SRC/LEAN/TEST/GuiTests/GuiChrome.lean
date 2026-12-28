@@ -6,7 +6,7 @@ import LeanGtk.App.Snapshot
 
 Phase 30, Decision D30; `SRC/DOC/gtk-shell-design.md` §8. Pure checks, run by the elaborator:
 
-    lake -R -Kgtk=true build GuiTests
+    lake build GuiTests
 
 They cover: the menus are the command table; what can run now; the buttons that do not fit are in the
 overflow menu; the page field and the go-to bar; presses, menus and keys; what a document hides, full
