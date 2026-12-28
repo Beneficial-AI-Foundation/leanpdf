@@ -141,8 +141,8 @@ def discoverModules : IO (Array Name) := do
     if ← d.isDir then
       for f in ← d.walkDir do
         if f.extension == some "lean" then
-          let some rel := f.toString.dropPrefix? (d.toString ++ "/") | continue
-          ms := ms.push (moduleOfPath rel.toString)
+          -- By components: on Windows `walkDir` joins with `\`.
+          ms := ms.push (moduleOfPath (System.mkFilePath (f.components.drop d.components.length)))
   ms := ms ++ (← discoverRoots)
   return ms.qsort (·.toString < ·.toString)
 

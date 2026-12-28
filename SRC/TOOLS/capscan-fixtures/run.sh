@@ -50,9 +50,12 @@ quiet=0
 if [ "${1:-}" = "-q" ]; then quiet=1; fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# The entries of LEAN_PATH: on Windows `;` is between them, and Lean does not know Git Bash's `/tmp`.
+sep=:
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) sep=';'; tmp="$(cygpath -m "$tmp")" ;; esac
 
 lp="$(lake env printenv LEAN_PATH)"
-export LEAN_PATH="$tmp:$lp"
+export LEAN_PATH="$tmp$sep$lp"
 mkdir -p "$tmp/CapscanFixture/Run" "$tmp/CapscanDep" "$tmp/LeanGtk/Audio" "$tmp/LeanGtk/Driver"
 # the fixture dependency (task 22.6) first: it is not a project module and not in the toolchain
 for m in Idct Boot; do

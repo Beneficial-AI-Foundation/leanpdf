@@ -28,9 +28,12 @@ quiet=0
 if [ "${1:-}" = "-q" ]; then quiet=1; fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# The entries of LEAN_PATH: on Windows `;` is between them, and Lean does not know Git Bash's `/tmp`.
+sep=:
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) sep=';'; tmp="$(cygpath -m "$tmp")" ;; esac
 
 lp="$(lake env printenv LEAN_PATH)"
-export LEAN_PATH="$tmp:$lp"
+export LEAN_PATH="$tmp$sep$lp"
 mkdir -p "$tmp/AxiomAuditFixture" "$tmp/PlantedLib"
 lean -R "$fxdir" -o "$tmp/PlantedLib/Ax.olean" "$fxdir/PlantedLib/Ax.lean"
 for m in Clean PlantedAxiom Sorry NativeDecide Transitive; do

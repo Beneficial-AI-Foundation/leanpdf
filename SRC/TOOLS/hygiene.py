@@ -163,6 +163,9 @@ def code_of(f):
 
 
 def lean_files(path):
+    """The Lean files at or under `path`. One file has one name, whoever asks: Windows would join `LeanPdf/Core` and
+    what is in it with another separator than `LeanPdf` and `Core`, and `strict_files` compares names."""
+    path = os.path.normpath(path)
     if os.path.isfile(path):
         return [path] if path.endswith(".lean") else []
     found = []
@@ -170,6 +173,11 @@ def lean_files(path):
         dirs[:] = sorted(x for x in dirs if x not in (".lake", ".git"))
         found += [os.path.join(d, f) for f in sorted(files) if f.endswith(".lean")]
     return found
+
+
+def shown(f, root):
+    """The name of the file `f` in a message: relative to `root`, with `/` on every system."""
+    return os.path.relpath(f, root).replace(os.sep, "/")
 
 
 def strict_files(root):
@@ -230,13 +238,13 @@ def import_violations(root):
             for ln, mod in imports_of(f):
                 if mod.split(".")[0] in banned:
                     out.append("%s:%d: forbidden import %s (%s may not import %s)"
-                               % (os.path.relpath(f, root), ln, mod, src, " or ".join(banned)))
+                               % (shown(f, root), ln, mod, src, " or ".join(banned)))
     d = os.path.join(root, "SPECS", "SPECS_FOR_HUMANS")
     for f in lean_files(d) if os.path.exists(d) else ():
         for ln, mod in imports_of(f):
             if mod.split(".")[0] == "SPECS_FOR_HUMANS":
                 out.append("%s:%d: forbidden import %s (what two specs share belongs in MODELS)"
-                           % (os.path.relpath(f, root), ln, mod))
+                           % (shown(f, root), ln, mod))
     return out
 
 
@@ -263,7 +271,7 @@ def toolkit_violations(root):
         free |= {m for m in (module_name(f, d) for f in lean_files(os.path.join(d, p)))
                  if not TOOLKIT_USERS.match(m)}
     return ["%s:%d: forbidden import %s (it brings lean-gtk into a program that is not the lean-gtk viewer)"
-            % (os.path.relpath(files[m], root), ln, x)
+            % (shown(files[m], root), ln, x)
             for m in sorted(free & need) for ln, x in imports[m] if toolkit(x) and x not in free]
 
 
@@ -280,7 +288,7 @@ def scan(root):
         for ln, line in enumerate(code_of(f).split("\n"), 1):
             for name, rx in rules:
                 if rx.search(line):
-                    violations.append("%s:%d: forbidden %s" % (os.path.relpath(f, root), ln, name))
+                    violations.append("%s:%d: forbidden %s" % (shown(f, root), ln, name))
     return violations + import_violations(root) + toolkit_violations(root)
 
 
@@ -299,6 +307,9 @@ def check_axioms(text):
 
 
 def main(argv):
+    # A pipe on Windows has the code page of the system and ends lines with CR LF: the shell would read other names.
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     if len(argv) >= 2 and argv[1] == "scan":
         root = DEFAULT_ROOT
         if "--root" in argv:

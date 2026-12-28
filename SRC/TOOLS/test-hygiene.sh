@@ -4,7 +4,8 @@
 # the modules they import, which this script builds first (`lake build`, Lean code only, no Tk).
 #   SRC/TOOLS/test-hygiene.sh [-q] [CASE...]
 #   -q  print a case's scan output only when its verdict is unexpected (used by check-hygiene.sh)
-# HYGIENE_JOBS=N runs N cases at a time (default 4).
+# HYGIENE_JOBS=N runs N cases at a time (default 4; on Windows 1: with 3 at a time and 8 GB of memory, Lean could
+# not read its own modules).
 #
 # PlantedDep plays the decoder dependency reached by a strict module (22.6).
 # Each directory SRC/LEAN/TOOLS/hygiene-fixtures/<case>/ is a small Lean tree laid out like SRC/LEAN
@@ -35,6 +36,10 @@ quiet=0
 if [ "${1:-}" = "-q" ]; then quiet=1; shift; fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# The entries of LEAN_PATH: on Windows `;` is between them, and Lean does not know Git Bash's `/tmp`.
+sep=:
+jobs=4
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) sep=';'; jobs=1; tmp="$(cygpath -m "$tmp")" ;; esac
 
 cases=("$@")
 if [ ${#cases[@]} -eq 0 ]; then
@@ -59,7 +64,7 @@ compile_tree() {
   local root="$1" lib="$2" sd rel
   while IFS=' ' read -r sd rel; do
     mkdir -p "$lib/$(dirname "$rel")"
-    LEAN_PATH="$lib:$lp" lean -R "$root/$sd" -o "$lib/${rel%.lean}.olean" "$root/$sd/$rel" \
+    LEAN_PATH="$lib$sep$lp" lean -R "$root/$sd" -o "$lib/${rel%.lean}.olean" "$root/$sd/$rel" \
       >"$lib.log" 2>&1 || { cat "$lib.log"; return 1; }
   done < <(cd "$root" && {
       [ -d PlantedDep ] && find PlantedDep -name '*.lean' | sort | sed 's|^|. |'
@@ -130,7 +135,7 @@ run_case() {
 
 pass=0
 fail=0
-jobs="${HYGIENE_JOBS:-4}"
+jobs="${HYGIENE_JOBS:-$jobs}"
 i=0
 while [ $i -lt ${#cases[@]} ]; do
   batch=("${cases[@]:$i:$jobs}")

@@ -670,7 +670,7 @@ jobs:
         run: python -I SRC/TOOLS/capability-scan.py --self-test --need pe
 
       # The scan of the Lean code, and the types of our window calls against lean-gtk's. Called directly:
-      # check-hygiene.sh and its fixtures join paths with `:`; they run in ci.yml's `viewer-gtk`.
+      # the whole of check-hygiene.sh runs in ci.yml's `viewer-gtk`.
       - name: Capability scan of the Lean code
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 30
