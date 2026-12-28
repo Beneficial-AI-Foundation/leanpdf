@@ -221,7 +221,7 @@ def gesture (k : LeanGtk.LogicalKey) (m : LeanGtk.Modifiers := {}) : Option Msg 
   | none => false
   | some act =>
     let (s, cmds) := run mostSteps [.gesture up act] opened []
-    let key (s : State) := s.canvasView.one.key
+    let key (s : State) := (s.canvasView.one.children[0]?).map (·.key)
     s.canvas.clicks == 1 && key s != key opened && s.canvas.top == opened.canvas.top && cmds.isEmpty
 
 -- A command of a key brings the activation of the press to the area: Copy needs it.

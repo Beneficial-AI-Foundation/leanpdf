@@ -202,14 +202,31 @@ def wheelCase : Test Unit := onPages 4 fun d => do
   let (px, py) := ((x - 150 - c.x).toNat, (y - 100 - c.y).toNat)
   let before ← d.state
   d.move (x - 150) (y - 100)
+  let views : IO Nat := return (← d.state).view.nodes.foldl (fun n v => n + Drive.viewsIn v) 0
+  let without ← views
   d.keyEvent .control true
+  let extra := (← views) - without
+  check s!"few views for it: {extra}" (64 ≤ extra && extra ≤ 200)
   d.wheel (x - 150) (y - 100) (-1) (mods := { control := true })
   d.keyEvent .control false { control := true }
   let after ← d.state
   check "Control and the wheel zoom" (before.canvas.zooms[0]?.getD 0 < after.canvas.zooms[0]?.getD 0)
   kept "Control and the wheel" before after px py 18
   check "the grid for the wheel goes away" after.canvas.aiming.isNone
-  d.calm; d.wheel x y 1
+  -- From block to block while Control stays down.
+  d.keyEvent .control true
+  for (dx, dy, turn) in [(-290, 130, 1), (170, -210, -1), (-30, 210, 1), (-29, 211, -1)] do
+    let (u, v) := (x + dx, y + dy)
+    let before ← d.state
+    d.move u v
+    d.wheel u v turn (mods := { control := true })
+    let after ← d.state
+    check "the zoom changes" (before.canvas.zooms[0]? != after.canvas.zooms[0]?)
+    kept s!"Control and the wheel at {dx}, {dy}" before after (u - c.x).toNat (v - c.y).toNat 18
+  d.keyEvent .control false { control := true }
+  d.calm
+  let after ← d.state
+  d.wheel x y 1
   check "then the wheel scrolls again" (after.canvas.top < (← d.state).canvas.top)
 
 /-- The view-mode box follows the menus, and they follow it. -/

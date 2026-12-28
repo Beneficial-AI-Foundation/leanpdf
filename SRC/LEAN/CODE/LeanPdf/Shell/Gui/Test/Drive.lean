@@ -290,6 +290,16 @@ def native (d : Drive) (e : LeanGtk.RawEvent) (ms : Nat := 17) : Test Unit := do
   if let some (owner, _) := (← d.machine.get).window then d.send (.native owner e)
   d.elapse ms
 
+/-- The number of views in a part of the window. -/
+def viewsIn (n : LeanGtk.Node Msg) : Nat :=
+  n.children.attach.foldl (fun k c => k + viewsIn c.val) 1
+termination_by sizeOf n
+decreasing_by
+  have h := Array.sizeOf_lt_of_mem c.property
+  cases n
+  simp at h ⊢
+  omega
+
 /-- A point in logical pixels of the window. -/
 def at' (x y : Int) : LeanGtk.Point := ⟨.ofPx x, .ofPx y⟩
 
@@ -404,8 +414,10 @@ def control? (d : Drive) (name : String) : IO (Option (Int × Int)) := do
     guard ((LeanGtk.hitTest root p).map HitTarget.id == some t.id)
     return (p.x.toRat.floor, p.y.toRat.floor)
 
-/-- **Clicks a control by its name**, as a screen reader would call it. -/
+/-- **Clicks a control by its name**, as a screen reader would call it. One that is not there may be a question that comes
+after an answer of the worker (the file to save is built and checked first), so that is waited for. -/
 def press (d : Drive) (name : String) (button : UInt8 := 1) : Test Unit := do
+  if (← d.control? name).isNone then d.calm
   let (x, y) ← need s!"the control \"{name}\"" (← d.control? name)
   d.click x y button
 

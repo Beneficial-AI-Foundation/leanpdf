@@ -262,11 +262,18 @@ theorem c_rescale (s c v) : Ok (rescale s c v) := c_keep ..
 theorem c_point (s c p) : Ok (point s c p) := by unfold point; calm_ok [c_scrollTo, c_along]
 /-- `pinch`: what follows names no file. -/
 theorem c_pinch (s c e) : Ok (pinch s c e) := by unfold pinch; calm_ok [c_setZoom]
+/-- `turned`: what follows names no file. -/
+theorem c_turned (c p) : Ok (turned c p) := by
+  unfold turned; calm_ok <;> (rename_i m h; rw [List.eq_of_mem_replicate h]; rfl)
+/-- `Part.unaimed`: what follows names no file. -/
+theorem c_unaimed (c : Part) (s) : Ok (c.unaimed s) := c_turned ..
+/-- `aim`: what follows names no file. -/
+theorem c_aim (c b t) : Ok (aim c b t) := by unfold aim; calm_ok
 /-- `Canvas.update`: what follows names no file. -/
 theorem c_update (m s) : Ok (Canvas.update m s) := by
   unfold Canvas.update
   calm_ok [c_go, c_wheel, c_scroll, c_settle, c_point, c_paced, c_setZoom, c_rotate, c_setView, c_resize, c_rescale,
-    c_pinch]
+    c_pinch, c_turned, c_unaimed, c_aim]
 /-- `Canvas.notice`: what follows names no file. -/
 theorem c_notice (n s) : Ok (Canvas.notice n s) := by unfold Canvas.notice; calm_ok [c_settle, c_paced]
 /-- `noted`: what follows names no file. -/

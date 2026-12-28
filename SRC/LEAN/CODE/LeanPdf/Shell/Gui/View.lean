@@ -71,9 +71,9 @@ Files can be dropped on the pages and on the bars, but not on a dialog, which li
 lean-gtk's own fields are told the mode of our colours, so that both change in the same frame. The size of the system's
 texts is kept from them: our boxes have fixed sizes, and what is in them would be cut off. More contrast is not kept from them. -/
 def State.view (s : State) : LeanGtk.View Msg :=
-  if !s.opts.bars then s.canvasView
+  let size : Size := ⟨s.opts.logical s.room.1, s.opts.logical s.room.2⟩
+  if !s.opts.bars then s.canvasView size
   else
-    let size : Size := ⟨s.opts.logical s.room.1, s.opts.logical s.room.2⟩
     let page : LeanGtk.View Msg := VStack (spacing := 0) (alignment := .leading) do
       if let some v := Chrome.top s then v
       match Side.panel s with

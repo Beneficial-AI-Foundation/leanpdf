@@ -1,4 +1,5 @@
 import GuiTests.Dispatch
+import LeanPdf.Shell.Gui.Test.Drive
 
 /-!
 # The page canvas of the lean-gtk viewer (task 30.11)
@@ -244,11 +245,14 @@ def onBar (y : Int) : Canvas.Msg := .point ⟨.ofPx 1193, .ofPx y⟩
   let t := does s [.wheel ⟨0, 48⟩]
   s.canvas.page == 0 && s.canvas.top == s.canvas.region.2 - s.canvas.port.2 &&
     t.canvas.page == 1 && t.canvas.top == 0 && (does t [.wheel ⟨0, -48⟩]).canvas.page == 0
--- While the zoom key is held cells cover the canvas exactly, in at most 65 columns; not while a button is.
-#guard [(1920, 1080), (3840, 2160), (1200, 17), (5, 5)].all fun (w, h) =>
-  let ends (n : Nat) := (Canvas.cellSpans n).map (·.2)
-  (ends w).getLast? == some w && (ends h).getLast? == some h && (Canvas.cellSpans w).length ≤ 65 &&
-    (Canvas.cellSpans w).map (·.1) == 0 :: (ends w).dropLast
+-- While the zoom key is held blocks cover the canvas exactly, and cells of at most 32 points each block; not while a
+-- button is.
+#guard [1920, 1080, 3840, 2160, 1200, 257, 17, 5].all fun n =>
+  let covers (xs : List (Nat × Nat)) (start stop : Nat) :=
+    xs.map (·.1) ++ [stop] == start :: xs.map (·.2) && xs.all fun x => x.1 < x.2
+  let blocks := Canvas.spans Canvas.blockSide n
+  covers blocks 0 n && blocks.all fun x =>
+    covers (Canvas.cellSpans x.1 n) x.1 x.2 && (Canvas.cellSpans x.1 n).all fun y => y.2 - y.1 ≤ 32
 #guard (does seven [.holding true false]).canvas.aiming == some ⟨1200, 960⟩ &&
   (does seven [.point ⟨600, 400⟩, .holding true false]).canvas.aiming.isNone &&
   (does seven [.holding true false, .blurred]).canvas.aiming.isNone
@@ -257,6 +261,27 @@ def onBar (y : Int) : Canvas.Msg := .point ⟨.ofPx 1193, .ofPx y⟩
   let s := does seven [.holding true false, .point ⟨600, 400⟩, .holding false false]
   s.canvas.held == some .pages && s.canvas.aiming.isSome && (does s [.released]).canvas.aiming.isNone &&
     (does seven [.holding true false, .point ⟨600, 400⟩, .released]).canvas.aiming.isSome
+
+-- Only the block under the pointer has cells, so there are few views; the pages stay where they are.
+#guard
+  let s := does seven [.holding true false]
+  let t := does s [.aim (512, 256) 0]
+  let views (s : State) := (s.canvasView ⟨1200, 960⟩).nodes.foldl (fun n v => n + Gui.Test.Drive.viewsIn v) 0
+  views seven == 2 && views s ≤ 40 && views t == views s + 64 + 8 + 1 && t.canvas.top == s.canvas.top
+-- A turn of the wheel over a block waits for its cells; if they never come it is about the middle of the block.
+#guard
+  let zoom (s : State) := s.canvas.zooms[0]?.getD 0
+  let s := does seven [.holding true false, .aim (512, 256) 1, .aim (512, 256) 1]
+  let t := does s [.aimed ⟨528, 272⟩]
+  let same := does seven [.zoom (.larger (some ⟨528, 272⟩)), .zoom (.larger (some ⟨528, 272⟩))]
+  let gone := does s [.holding false false]
+  let block := does seven [.zoom (.larger (some ⟨640, 384⟩)), .zoom (.larger (some ⟨640, 384⟩))]
+  zoom s == zoom seven && s.canvas.turns == 2 && zoom seven < zoom t && t.canvas.turns == 0 &&
+    (zoom t, t.canvas.top) == (zoom same, same.canvas.top) && gone.canvas.aiming.isNone && gone.canvas.turns == 0 &&
+    (zoom gone, gone.canvas.top) == (zoom block, block.canvas.top) &&
+    (does s [.blurred]).canvas.turns == 0
+-- A press keeps the cells that it may be on, wherever the pointer goes.
+#guard (does seven [.holding true false, .aim (0, 0) 0, .point ⟨20, 20⟩, .aim (512, 256) 0]).canvas.spot == some (0, 0)
 
 /-! ## Jumps and the history -/
 

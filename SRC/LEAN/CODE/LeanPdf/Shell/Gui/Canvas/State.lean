@@ -59,6 +59,13 @@ inductive Msg where
   | point (p : LeanGtk.Point)
   /-- Which keys are held: the one that makes the wheel zoom, and Shift. -/
   | holding (zoom shift : Bool)
+  /-- The pointer is over the block of cells that begins here, logical pixels, and the wheel was turned there: 1 larger, -1
+  smaller, 0 not at all (`Canvas.blocks`). -/
+  | aim (block : Nat × Nat) (turn : Int)
+  /-- The middle of the cell under the pointer: the turns that waited for it are carried out (`Part.turns`). -/
+  | aimed (p : LeanGtk.Point)
+  /-- The pointer has left a block or a cell: nothing changes. -/
+  | passed
   /-- `View.wheelGapMs` have gone by (`Part.resting`). -/
   | rested
   /-- The window lost the keyboard focus: the release of a key or button may never come. -/
@@ -198,8 +205,12 @@ structure Part where
   /-- What the primary button holds. -/
   held : Option Held := none
   /-- The key is held that makes the wheel zoom: the logical size of the canvas, which is then covered
-  with cells that know where they are (`Canvas.cells`). -/
+  with cells that know where they are (`Canvas.blocks`). -/
   aiming : Option LeanGtk.Size := none
+  /-- The block of cells under the pointer: where it begins, logical pixels. Only this one has its cells. -/
+  spot : Option (Nat × Nat) := none
+  /-- Zoom steps that wait for the cells of that block: larger ones, or smaller ones if negative. -/
+  turns : Int := 0
   /-- The key is still held: the cells stay while a button is held, because the press may be on one of them, and
   go with its release if this is `false` then. -/
   zoomKey : Bool := false

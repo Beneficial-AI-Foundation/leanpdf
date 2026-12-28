@@ -1,3 +1,4 @@
+import LeanGtk.View.Offset
 import LeanPdf.Shell.Gui.Canvas.Pictures
 import LeanPdf.Shell.Gui.Canvas.Bars
 import LeanPdf.Shell.Gui.Chrome.Colours
@@ -144,58 +145,94 @@ def draw (c : Part) (layers : Layer) (frame : IRect) (colours : Colours := .ligh
 
 lean-gtk gives a view the wheel's movement without the pointer's position and without modifier keys (need
 N1), and a program gets no wheel events otherwise. So while the key is held that makes the wheel zoom, the
-canvas is covered with a grid of invisible cells, each of which knows where it is: the zoom keeps the
-point in the middle of the cell under the pointer, at most half a cell away from it. -/
+canvas is covered with invisible cells, each of which knows where it is: the zoom keeps the point in the middle
+of the cell under the pointer, at most half a cell away from it.
 
-/-- The side of a cell, logical pixels, in a canvas of this length; about 64 cells in a row at most. -/
-def cellSide (length : Nat) : Nat := max 32 (length / 64)
+Small cells all over the canvas would be about 2,000 views, and lean-gtk compares, measures and places them for every
+frame (task 30.57). So the canvas is covered with **blocks** of 8 × 8 cells, and only the block under the pointer has its
+cells: a view is told when the pointer comes over it, also when the view is new and the pointer rests. A turn of
+the wheel over a block whose cells are not there yet waits for them (`Part.turns`). -/
 
-/-- The cells of one axis: where they start and end. -/
-def cellSpans (length : Nat) : List (Nat × Nat) :=
-  let side := cellSide length
+/-- The side of a cell, logical pixels. -/
+def cellSide : Nat := 32
+
+/-- The side of a block of cells. -/
+def blockSide : Nat := 8 * cellSide
+
+/-- Pieces of an axis, `side` long but for the last one: where they start and end. -/
+def spans (side length : Nat) : List (Nat × Nat) :=
   (List.range ((length + side - 1) / side)).map fun i => (i * side, min length ((i + 1) * side))
 
-/-- The message of the wheel over a cell. -/
-def aimed (x y : Nat × Nat) (d : Point) : Option Gui.Msg :=
-  let at' : Point := ⟨.ofRat ((x.1 + x.2 : Nat) / 2), .ofRat ((y.1 + y.2 : Nat) / 2)⟩
-  if d.y < 0 then some (.canvas (.zoom (.larger (some at'))))
-  else if 0 < d.y then some (.canvas (.zoom (.smaller (some at'))))
-  else none
+/-- The middle of a piece of the canvas. -/
+def middleOf (x y : Nat × Nat) : Point := ⟨.ofRat ((x.1 + x.2 : Nat) / 2), .ofRat ((y.1 + y.2 : Nat) / 2)⟩
 
-/-- The grid over a canvas of this size (whole logical pixels). -/
-def cells (w h : Nat) : LeanGtk.View Gui.Msg :=
+/-- Which way the wheel turned: 1 larger, -1 smaller. -/
+def turnOf (d : Point) : Int := if d.y < 0 then 1 else if 0 < d.y then -1 else 0
+
+/-- Invisible views beside and below each other. `clicks` gives them another identity after each release of a button, as the
+pages have it (`Part.clicks`): the focus ring of the one that was pressed goes away. -/
+def lattice (clicks : Nat) (xs ys : List (Nat × Nat)) (kind : String) (handlers : Nat × Nat → Nat × Nat → LeanGtk.Handlers Gui.Msg) :
+    LeanGtk.View Gui.Msg :=
   let row (y : Nat × Nat) : LeanGtk.View Gui.Msg := HStack (spacing := 0) do
-    for x in cellSpans w do
-      .emit { kind := .custom "PageCanvasCell"
+    for x in xs do
+      .emit { kind := .custom kind
+              key := some (LeanGtk.Storable.encode (clicks, x.1))
               props := { minimum := ⟨.ofPx (x.2 - x.1 : Nat), .ofPx (y.2 - y.1 : Nat)⟩
                          draw := some fun _ _ _ => .container [] }
-              handlers := { onAdjust := some fun
-                | .wheel d => aimed x y d
-                -- A press with the key held is one on the pages.
-                | .point p _ => some (.canvas (.point (p + ⟨.ofPx x.1, .ofPx y.1⟩)))
-                | _ => none } }
+              handlers := handlers x y }
   VStack (spacing := 0) do
-    for y in cellSpans h do row y
+    for y in ys do row y
 
-/-- The canvas. As the only view of the window it fills it; beside other views it must be given its
-size as `minimum`, because a custom view takes no more than that from a stack. -/
+/-- A press with the key held is one on the pages: its place on the canvas. -/
+def pressedAt (x y : Nat × Nat) (p : Point) : Gui.Msg := .canvas (.point (p + ⟨.ofPx x.1, .ofPx y.1⟩))
+
+/-- The blocks over a canvas of this size (whole logical pixels). -/
+def blocks (clicks w h : Nat) : LeanGtk.View Gui.Msg :=
+  lattice clicks (spans blockSide w) (spans blockSide h) "PageCanvasBlock" fun x y =>
+    { onAdjust := some fun
+        | .wheel d => if turnOf d == 0 then none else some (.canvas (.aim (x.1, y.1) (turnOf d)))
+        | .point p _ => some (pressedAt x y p)
+        | _ => none
+      onHover := some fun inside => .canvas (if inside then .aim (x.1, y.1) 0 else .passed) }
+
+/-- The start and the end of the cells of the block that begins at `start`, on an axis of this length. -/
+def cellSpans (start length : Nat) : List (Nat × Nat) :=
+  (spans cellSide (min blockSide (length - start))).map fun x => (start + x.1, start + x.2)
+
+/-- The cells of the block that begins at `(x, y)`; `waits`: a turn of the wheel waits for them. -/
+def cells (clicks x y w h : Nat) (waits : Bool) : LeanGtk.View Gui.Msg :=
+  (lattice clicks (cellSpans x w) (cellSpans y h) "PageCanvasCell" fun x y =>
+    { onAdjust := some fun
+        | .wheel d => match turnOf d with
+          | 0 => none
+          | 1 => some (.canvas (.zoom (.larger (some (middleOf x y)))))
+          | _ => some (.canvas (.zoom (.smaller (some (middleOf x y)))))
+        | .point p _ => some (pressedAt x y p)
+        | _ => none
+      onHover := if waits then some fun inside => .canvas (if inside then .aimed (middleOf x y) else .passed) else none }).offset
+    ⟨.ofPx x, .ofPx y⟩
+
+/-- The canvas. It must be given its size as `minimum`, because a custom view takes no more than that from a stack. The
+stack is always there: if it came with the zoom key, the pages would be a new view for lean-gtk and be painted again. -/
 def view (c : Part) (layers : Layer := fun _ _ => []) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩)
     (colours : Colours := .light) : LeanGtk.View Gui.Msg :=
   let pages : LeanGtk.View Gui.Msg := .emit {
     kind := .custom "PageCanvas"
     key := some (LeanGtk.Storable.encode c.clicks)
     props := {
-      minimum := c.aiming.getD minimum, clipped := true,
+      minimum, clipped := true,
       accessibilityLabel := some "Pages", accessibilityRole := some .image,
       draw := some fun frame _ _ => draw c layers frame colours }
     handlers := { onAdjust := some fun
       | .wheel d => some (.canvas (.wheel d))
       | .point p _ => some (.canvas (.point p))
       | _ => none } }
-  match c.aiming with
-  | none => pages
-  | some size => ZStack do
-      pages
-      cells (size.w.units / 64).toNat (size.h.units / 64).toNat
+  ZStack (alignment := { horizontal := .leading, vertical := .top }) do
+    pages
+    if let some size := c.aiming then
+      let (w, h) := ((size.w.units / 64).toNat, (size.h.units / 64).toNat)
+      blocks c.clicks w h
+      if let some (x, y) := c.spot then
+        if x < w && y < h then cells c.clicks x y w h (c.turns != 0)
 
 end LeanPdf.Shell.Gui.Canvas

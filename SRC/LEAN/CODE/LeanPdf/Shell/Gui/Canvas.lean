@@ -268,11 +268,31 @@ def point (s : State) (c : Part) (p : LeanGtk.Point) : Step Part :=
     | .turn a forward =>
       scrollAlong s { c with held := some .other } a (if forward then c.screen a else -c.screen a)
 
+/-! ### The wheel that zooms -/
+
+/-- The zoom steps that waited, about this point. -/
+def turned (c : Part) (p : LeanGtk.Point) : Step Part :=
+  { part := { c with turns := 0 }
+    send := List.replicate c.turns.natAbs (.canvas (.zoom (if 0 < c.turns then .larger (some p) else .smaller (some p)))) }
+
+/-- The cells go away. A turn of the wheel that still waits for them is about the middle of its block. -/
+def Part.unaimed (c : Part) (s : State) : Step Part :=
+  let (x, y) := c.spot.getD (0, 0)
+  let upTo (start : Nat) (length : LeanGtk.Len) := (start, min (start + blockSide) (length.units / 64).toNat)
+  let size := c.aiming.getD ⟨s.opts.logical c.view.1, s.opts.logical c.view.2⟩
+  turned { c with aiming := none, spot := none } (middleOf (upTo x size.w) (upTo y size.h))
+
+/-- The pointer comes over a block of cells, or the wheel turns there. While a button is held the cells stay as they are,
+because the press may be on one of them. -/
+def aim (c : Part) (block : Nat × Nat) (turn : Int) : Step Part :=
+  if c.aiming.isNone || c.held.isSome then .same c
+  else .same { c with spot := some block, turns := c.turns + turn }
+
 /-! ### The hooks -/
 
 /-- Whether the message leaves the pages where they are (`Part.stay`). -/
 def rests (c : Part) : Msg → Bool
-  | .drawn | .holding .. | .rested | .blurred | .released | .rescaled _ | .resized _ | .settle | .bars _ => true
+  | .drawn | .holding .. | .aim .. | .aimed _ | .passed | .rested | .blurred | .released | .rescaled _ | .resized _ | .settle | .bars _ => true
   | .step => c.owed == (0, 0)
   | _ => false
 
@@ -292,14 +312,20 @@ def update (m : Msg) (s : State) : Step Part :=
   | .point p => point s c p
   | .holding zoom shift =>
     let size : LeanGtk.Size := ⟨s.opts.logical c.view.1, s.opts.logical c.view.2⟩
-    .same { c with shift, zoomKey := zoom, aiming :=
-      if c.held.isSome then c.aiming else if zoom && !s.pages.isEmpty then some size else none }
+    let c := { c with shift, zoomKey := zoom }
+    if c.held.isSome then .same c
+    else if zoom && !s.pages.isEmpty then .same { c with aiming := some size }
+    else c.unaimed s
+  | .aim block turn => aim c block turn
+  | .aimed p => turned c p
+  | .passed => .same c
   | .rested =>
     if c.wheeled then
       { part := { c with wheeled := false }
         cmds := [.after (View.wheelGapMs * 1000000) (.canvas .rested)] }
     else .same { c with wheel := {}, resting := false }
-  | .blurred => .same { c with held := none, aiming := none, zoomKey := false, shift := false }
+  | .blurred =>
+    .same { c with held := none, aiming := none, spot := none, turns := 0, zoomKey := false, shift := false }
   | .drawn => { part := c, cmds := [.after stepNs (.canvas .step)] }
   | .step =>
     let r := scroll s { c.absorb with pacing := false, owed := (0, 0) } c.owed.1 c.owed.2
@@ -315,7 +341,9 @@ def update (m : Msg) (s : State) : Step Part :=
   | .rotate clockwise => rotate s c clockwise
   | .scrollMode m => setView s c m c.spread
   | .spread m => setView s c c.mode m
-  | .released => .same { c with clicks := c.clicks + 1, held := none, aiming := if c.zoomKey then c.aiming else none }
+  | .released =>
+    let c := { c with clicks := c.clicks + 1, held := none }
+    if c.zoomKey then .same c else c.unaimed s
   | .resized view => resize s c view
   | .rescaled view => rescale s c view
   | .settle => settle s c
