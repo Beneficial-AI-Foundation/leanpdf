@@ -155,6 +155,16 @@ jobs:
           uptime
           exit "$rc"
 
+      # The gate is for a window of 1920 x 1080; the desktop of the runner is smaller (30.c11). Only from here on, so that the
+      # rounds above stay comparable with those of earlier runs.
+      - name: A larger display mode for the frames
+        if: ${{ !cancelled() && steps.gtk.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          mkdir -p "$RUNNER_TEMP/timing"
+          swift SRC/NATIVE/macos/gtk/display-mode.swift 2>&1 | tee "$RUNNER_TEMP/timing/display-mode.txt"
+          [ "${PIPESTATUS[0]}" = 0 ] || echo "::warning::no display mode of 1920 x 1080; the window will be smaller"
+
       # The app has no such measurement: Swift draws its scrolling by itself.
       - name: The frames of the lean-gtk viewer while it scrolls
         if: ${{ !cancelled() && steps.gtk.outcome == 'success' }}
