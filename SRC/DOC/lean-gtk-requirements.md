@@ -642,3 +642,7 @@ the 6 of another keyboard. Smallest change: when Ctrl is down and the text is em
 sign that is no letter and no digit; `events` commits no text while Ctrl is held, so nothing is typed. Then Ctrl with a key for
 digits means the sign on it on a French keyboard (Ctrl and `&`, no more Ctrl and 1), which lean-gtk has to weigh; a field of its
 own in `KeyEvent` would leave both. In use meanwhile: five codes in `Gui/Command.lean`, `meant`; for the French `-` nothing. Not filed.
+
+**N19: a view with handlers that does not take the focus** (found by 30.56). Every view with a pointer handler can take the focus
+(`LeanGtk/Event/Focus.lean:29`, `App/Route.lean:40`), so a press on a cell of the side bar shows the focus ring there, during Ctrl and drag too.
+Smallest change: a modifier that keeps a view out of the focus order. A wish. Not filed.

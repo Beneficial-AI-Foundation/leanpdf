@@ -104,8 +104,6 @@ $APP/Contents/MacOS/LeanPdfGtk FILE.pdf; echo $?
 $APP/Contents/MacOS/LeanPdfGtk; echo $?          # without a file: an empty window that says how to open one
 ```
 
-Not ready: C18.
-
 Known and no defect here: the panels start without a name and without our folder; a file that exists is asked about twice in Save As, by the
 panel and by us; an attachment is saved with a chooser drawn in the window; the menus show `✓` and the keys as part of the titles and have no
 lines between groups. lean-gtk's pull request #51, which is not in the pin, repairs two things on macOS 27: there a click on `File > Open…` may
@@ -132,6 +130,7 @@ bring the chooser in the window in place of the panel, and a drop on a text may 
 | C16 | VoiceOver on: the menus, the toolbar, the page | the names are read; what is missing is written down | Person |
 | C17 | Pointer over text, a link, a mark, the paper, the sidebar's divider, and with Draw and Add text | I-beam, hand, hand, arrow, double arrow, crosshair, I-beam | Screen |
 | C18 | Dark mode: start in dark; change to light and back with a text in the find bar, then with a note, a question and the panel of files open; set Appearance to Auto; switch Increase contrast on and off (Accessibility, Display) | the bars are light in the first frame only: write down if that flash is seen. Everything around the pages follows, the pages stay white, texts and panels stay. The title bar is the system's. With Increase contrast only the text fields change. The accent colour of the system is not used | Screen |
+| C19 | A PDF with an attachment icon on the page: click the icon | the side bar opens with the attachments and the row of this one is selected | Screen |
 
 | C19 | The menus of the menu bar, one by one: greyed rows without a document, `✓` at the view modes, a key in each title; each row once | as in the window on Linux; Quit and About only in the first menu; greyed while a question of ours is open | Screen |
 | C20 | Click Open and at once click again, twice and fast; press keys while the panel is open; close the window with the panel open | one panel; the keys go to the panel; the program goes on or ends, and never hangs | Person |
