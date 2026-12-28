@@ -475,7 +475,7 @@ Rows 30.5 and 30.21. The comparison is reported; the gates are those of D30 (9).
 
 ### Linux
 
-**All gates are met but one: at 800 % and scale 2 the p95 of a frame is 34 ms instead of 33 (median of five runs).**
+**All gates are met but one: at 800 % and scale 2 the p95 of a frame is 34 ms instead of 33 (median of five runs).** (Met since the pin `e85bc076`: 27.9, last section.)
 
 Measured 2026-12-28 at commit `062f6ad6` with lean-gtk `e7e51ab5`: aarch64 virtual machine, 8 cores, 16 GB, Xvfb without a graphics card. The two
 programs ran in turn. Another project was built on the machine at times: a run began only when other processes had used less than
@@ -629,3 +629,24 @@ python3 -I SRC/TOOLS/viewer-memory.py --scroll 10 PROGRAM FILE
 
 For scale 2: `--size 3840x2160 --scale 2` and `--geometry 3840x2160` for `viewer`, which counts in pixels, or `--geometry 1920x1080` for `viewer-gtk`, which
 counts in points. `Xvfb -dpi` alone leaves `viewer-gtk` at scale 1, because lean-gtk takes the scale from the monitor's size in millimetres. `--scale` sets both.
+
+## The pin `e85bc076` (30.54, 2026-12-28)
+
+`viewer-gtk-times` before the pin moved and after it, in turn, five runs each, Linux in the sandbox, Xvfb, 1920 × 1080 points, `1706`, tool bar, status line
+and side bar with the outline; one click on the page, then 600 notches 17 ms apart, 15 down and 15 up. "New" also has the change of 30.40
+to the text fields. Before each run other programs used under 0.4 cores for a second; nine runs that began otherwise were repeated.
+Milliseconds, one number for each run; no monitor refusals.
+
+| Zoom | Scale | Pin | Median | p95 | Median of the p95 | Longest | Gate |
+|---|---|---|---|---|---|---|---|
+| Page fit | 1 | old | 5.7 / 5.6 / 5.6 / 5.6 / 5.5 | 9.4 / 9.3 / 9.3 / 9.6 / 10.7 | 9.4 | 30 | 16.7: met |
+| Page fit | 1 | new | 5.2 / 5.1 / 5.1 / 4.9 / 5.2 | 8.8 / 8.7 / 8.6 / 8.3 / 8.7 | 8.7 | 30 | 16.7: met |
+| Page fit | 2 | old | 14.3 / 13.8 / 13.8 / 15.0 / 13.9 | 22.9 / 22.7 / 22.4 / 24.3 / 22.3 | 22.7 | 64 | 33: met |
+| Page fit | 2 | new | 12.1 / 12.0 / 12.1 / 12.0 / 12.0 | 20.6 / 20.0 / 20.3 / 20.5 / 20.2 | 20.3 | 54 | 33: met |
+| 800 % | 1 | old | 8.0 / 7.9 / 7.9 / 7.9 / 7.9 | 9.8 / 9.7 / 9.7 / 9.5 / 9.5 | 9.7 | 42 | 16.7: met |
+| 800 % | 1 | new | 6.8 / 6.7 / 6.8 / 6.8 / 6.8 | 7.9 / 8.0 / 8.6 / 14.1 / 9.4 | 8.6 | 34 | 16.7: met |
+| 800 % | 2 | old | 31.0 / 31.3 / 31.6 / 31.3 / 30.9 | 33.0 / 33.8 / 37.7 / 33.7 / 32.8 | 33.7 | 69 | 33: missed |
+| 800 % | 2 | new | 26.0 / 26.3 / 26.2 / 26.6 / 26.0 | 27.8 / 28.6 / 27.9 / 28.3 / 27.8 | 27.9 | 58 | 33: **met** in 5 of 5 |
+
+Selection and marks at 800 % and scale 2 were not measured again. A letter typed into a note of 20,000 characters, the most a note can grow to, takes
+0.7 s of processor time in a real window.
