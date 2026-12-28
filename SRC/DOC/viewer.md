@@ -8,6 +8,9 @@ document worker.
 The bib-lean reader mode (`viewer --biblean`, Phase 10) was removed on 2026-12-10 (task 17.10:
 bib-lean is out of scope); the viewer opens no network connection.
 
+This document is about the Tk viewer. A second viewer, `viewer-gtk`, is an additional preview with a window of its own;
+[viewer-gtk.md](viewer-gtk.md) describes it.
+
 ## Build and run
 
     lake build viewer worker

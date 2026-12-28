@@ -8,7 +8,8 @@ measurements. The columns on other projects are from November 2026 and were not 
 2026-11-30: the rows on features (annotations are saved) and compromise containment (the
 confined worker, Phase 12). Revised 2026-12-14 (ledger Phase 22): claims reduced to what the
 theorems state (resource limits, unambiguity, text provenance). Revised 2026-12-24 (ledger
-Phase 29): resource bounds, containment and trusted base.
+Phase 29): resource bounds, containment and trusted base. Since 2026-12-28 the rows on containment and the trusted
+base also name the preview viewer on lean-gtk ([viewer-gtk.md](viewer-gtk.md)), which is in no release yet.
 
 Legend: **proven** = machine-checked proof; **by construction** = follows from the
 architecture or language, no separate proof artifact; **enforced** = a CI check fails when it does not
@@ -32,7 +33,7 @@ red-teaming); **—** = not provided / out of scope, as far as we know.
 | Scripting/forms surface | Excluded by design (no JS, no AcroForm/XFA, no launch actions) | n/a | n/a | Detects/reports | n/a |
 | Encryption | RC4-40/128, AES-128/256 open and decrypt (M4, tested against gov't corpus) | — | — | Partial (detects) | In the driver |
 | Evidence | Machine-checked proofs (axioms: `propext`/`Classical.choice`/`Quot.sound` only) + fuzzing + differential vs qpdf/MuPDF/pdftotext + adversarial suite + corpus dashboard | Coq proofs | ACL2 proofs | Formal grammar on paper, corpus testing | Formal language semantics + red team: the only PDF parser found **free of defects** in SafeDocs red-teaming |
-| Trusted base | Lean kernel + Lean→C compiler and runtime + limits config + our C + the OS sandbox of the worker; shell, Tk and AppKit outside the core | Coq kernel + extraction | ACL2 | OCaml toolchain | DaeDaLus compiler + host toolchain (C++/Haskell) |
+| Trusted base | Lean kernel + Lean→C compiler and runtime + limits config + our C + the OS sandbox of the worker; shell, Tk and AppKit (in the preview viewer lean-gtk and its C) outside the core | Coq kernel + extraction | ACL2 | OCaml toolchain | DaeDaLus compiler + host toolchain (C++/Haskell) |
 
 ## Table 2 — deployed readers and isolation defenses
 
@@ -42,7 +43,7 @@ red-teaming); **—** = not provided / out of scope, as far as we know.
 | Memory safety | By construction in Lean, premises enforced in CI; not a theorem | Inherited from the JS runtime | — (decades of parser CVEs; mitigated by OSS-Fuzz + process sandbox) | Inherited from containment |
 | Termination / DoS | Proven total. The unbudgeted readers reject detected cycles. Tests cover the budgeted path and its repair exceptions (safety.md §5, proof gap 10) | — (ad hoc; hangs historically possible — the 2014 cyclic-xref file class) | — (ad hoc limits) | Bounded by sandbox timeouts |
 | Resource bounds | Proven bounds on decoded output and counted work; twelve limits answer with a structured `limitExceeded`, two work allowances stop a page, the others degrade (warning, skip, clamp, crop); excess-is-an-error tested, not proved; time measured, and bounded in the viewers by a 20 s deadline | Ad hoc | Ad hoc | Sandbox quotas |
-| Compromise containment | Core: no IO by type. All PDF processing of the viewers (open, draw, text, save) runs in a separate worker confined by the OS (macOS seatbelt, Linux seccomp, Windows AppContainer) with an empty environment, killed on deadline or memory/CPU limits (safety.md §2.4). A CI scan of the Lean code shows that the release GUI code runs no PDF code on a document. The GUI process itself (Tk or AppKit, file and clipboard access, XFDF files) is not sandboxed, nor is the inspector | Browser origin sandbox | OS process sandbox (Chrome) or none (library use) | **The** guarantee: compromise stays in the container/VM; trusts kernel/container runtime |
+| Compromise containment | Core: no IO by type. All PDF processing of the viewers (open, draw, text, save) runs in a separate worker confined by the OS (macOS seatbelt, Linux seccomp, Windows AppContainer) with an empty environment, killed on deadline or memory/CPU limits (safety.md §2.4). A CI scan of the Lean code shows that the release GUI code runs no PDF code on a document; it does not cover the preview viewer on lean-gtk, which uses the same worker. The GUI process itself (Tk, AppKit or lean-gtk, file and clipboard access, XFDF files) is not sandboxed, nor is the inspector | Browser origin sandbox | OS process sandbox (Chrome) or none (library use) | **The** guarantee: compromise stays in the container/VM; trusts kernel/container runtime |
 | Fidelity & text | Extraction and rendering are separate runs of one interpreter; C6 proves glyph provenance within the extraction run (annotations off), not agreement with the render; invisible OCR text kept by default; positions proven (C3) | Text layer is a separate pass from rendering (poisoning mismatch possible) | High fidelity, no guarantees | Lossy: pixels only; text restored by OCR ≠ original text |
 | Scripting/forms | Excluded by design | AcroForm JS executed (sandboxed interpreter) — surface present | Optional JS engines (V8/mujs) — surface present | Stripped by reconstruction |
 | Features | Viewing plus annotations (highlights, notes, free text, ink) saved as an incremental update; academic/office corpus (target); no JS/forms/multimedia | Full-featured | Full-featured, fastest | Read-only output |
