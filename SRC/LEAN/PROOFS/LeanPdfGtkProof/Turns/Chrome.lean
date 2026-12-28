@@ -18,8 +18,8 @@ open Chrome
 section
 variable [Panels]
 
-/-- `paste`: what follows states no answer. -/
-theorem h_paste (s f t) : Ok (paste s f t) := by unfold paste; step_ok
+/-- `Chrome.edited`: what follows states no answer. -/
+theorem h_edited (s c t) : Ok (edited s c t) := by unfold edited; step_ok
 /-- `Chrome.goto`: what follows states no answer. -/
 theorem h_goto (s p t) : Ok (Chrome.goto s p t) := by unfold Chrome.goto; step_ok
 
@@ -98,7 +98,7 @@ theorem h_pressed (s p b a) : Ok (Chrome.pressed s p b a) := by unfold Chrome.pr
 theorem h_fill (c : Part) (on) : Ok (c.fill on) := by unfold Part.fill; step_ok
 /-- Every message to the chrome; the log of the files is one, but it is only shown. -/
 theorem h_update (m s) : Ok (Chrome.update m s) := by
-  unfold Chrome.update; step_ok [h_paste, h_goto, h_choose, h_pressed, h_fill]
+  unfold Chrome.update; step_ok [h_edited, h_goto, h_choose, h_pressed, h_fill]
 /-- `Chrome.notice`: what follows states no answer. -/
 theorem h_notice (n s) : Ok (Chrome.notice n s) := by unfold Chrome.notice; step_ok
 /-- `Chrome.answer`: what follows states no answer. -/
@@ -178,8 +178,10 @@ macro_rules
           or_true]; done)
       | dsimp only)
 
-/-- `paste` leaves the log or closes the panel. -/
-theorem k_paste (s f t) : Keeps s.chrome (paste s f t) := by unfold paste; keeps
+/-- `Chrome.edited` leaves the log. -/
+theorem k_edited (s c t) (h : c.files = s.chrome.files) : Keeps s.chrome (edited s c t) := by
+  unfold edited
+  split <;> exact .inr h
 /-- `Chrome.goto` leaves the log or closes the panel. -/
 theorem k_goto (s p t) (h : p.files = s.chrome.files) : Keeps s.chrome (Chrome.goto s p t) := by
   unfold Chrome.goto; split <;> exact .inr h
@@ -211,8 +213,8 @@ theorem k_update (m s) (h : quiet (.chrome m) = true) : Keeps s.chrome (Chrome.u
         dsimp only at g ⊢
         generalize Chrome.goto s _ text = r at g ⊢
         exact k_stays g _ _ _
-    | _ => dsimp only; keeps
-  | _ => dsimp only; keeps [k_paste _ _ _, k_choose _ _, k_pressed _ _ _ _, k_goto _ _ _ (still_files _), k_fill rfl _, k_fill (shut_files _) _]
+    | _ => dsimp only; keeps [k_edited _ _ _ (write_files ..)]
+  | _ => dsimp only; keeps [k_edited _ _ _ (write_files ..), k_choose _ _, k_pressed _ _ _ _, k_goto _ _ _ (still_files _), k_fill rfl _, k_fill (shut_files _) _]
 /-- `Chrome.notice` leaves the log or closes the panel. -/
 theorem k_notice (n s) : Keeps s.chrome (Chrome.notice n s) := by unfold Chrome.notice; keeps
 /-- `Chrome.answer` leaves the log or closes the panel. -/

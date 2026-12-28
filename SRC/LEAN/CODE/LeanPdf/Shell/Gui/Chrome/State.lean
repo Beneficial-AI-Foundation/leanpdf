@@ -79,16 +79,16 @@ inductive Typing where
   | find
   deriving DecidableEq, Repr
 
-/-- **What is known about the caret of the field that has the keyboard.** lean-gtk keeps the caret to itself, so
-this follows the keys and presses. It decides what a paste does. -/
-inductive Caret where
-  /-- After the last character. -/
-  | last
-  /-- The whole text is selected. -/
-  | all
-  /-- Somewhere else, or a part of the text is selected. -/
-  | unknown
-  deriving DecidableEq, Repr
+/-- Most characters that a field of the bars keeps: none of them takes a long text, and a paste can bring one. -/
+def mostTyped : Nat := 1000
+
+/-- **What a field keeps of its text**: the first `mostTyped` characters, on one line. The field shows this too: it
+takes the text of the program if that is not its own. -/
+def kept (text : String) : String := oneLine (text.take mostTyped).toString
+
+/-- What the status line says if `kept` has cut the text. -/
+def cutNote (text : String) : Option String :=
+  if (kept text).utf8ByteSize < text.utf8ByteSize then some s!"only the first {mostTyped} characters are kept" else none
 
 /-- The messages of the chrome. -/
 inductive Msg where
@@ -131,8 +131,6 @@ inductive Msg where
   | dismissPanel
   /-- Give the keyboard to a field of the bars. The find bar's owner sends it when it opens the bar. -/
   | typeIn (field : Typing)
-  /-- The text of the clipboard, asked for by a paste into this field. -/
-  | paste (field : Typing) (text : String)
   /-- Another page or document is shown than before the last message. Sent by the dispatcher. -/
   | turned
   /-- The system is dark now, or light (`Part.dark`). -/
@@ -162,8 +160,6 @@ structure Part where
   /-- Counts the ends of typing in a field. It is part of the fields' keys: lean-gtk has no way to take the
   focus from a node, but a node with another key does not have it (need N5). -/
   fields : Nat := 0
-  /-- Where the caret of that field is. -/
-  caret : Caret := .last
   /-- The control of the bars that Tab has reached, by its key (`Look.control`). -/
   ring : Option String := none
   /-- Counts the presses of Tab. It is part of the controls' keys, as `fields` is of the fields': lean-gtk moves

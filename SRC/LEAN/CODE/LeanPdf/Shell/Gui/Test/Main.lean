@@ -1,3 +1,4 @@
+import LeanPdf.Shell.Gui.Test.Cases.Clipboard
 import LeanPdf.Shell.Gui.Test.Cases.Dark
 import LeanPdf.Shell.Gui.Test.Cases.Files
 import LeanPdf.Shell.Gui.Test.Cases.Marks
@@ -39,7 +40,7 @@ open LeanPdf.Shell
 /-- **All cases**, in the order of the account (`SRC/DOC/viewer-gtk-differences.md`). -/
 def cases : List Case :=
   openCases ++ settingsCases ++ viewCases ++ screenCases ++ shapeCases ++ sideCases ++ selectCases ++ marksCases ++ filesCases ++
-    realFilesCases ++ windowCases ++ textCases ++ darkCases
+    realFilesCases ++ windowCases ++ textCases ++ clipboardCases ++ darkCases
 
 /-- The value of an option `--name=value`. -/
 def option (args : List String) (name : String) : Option String :=

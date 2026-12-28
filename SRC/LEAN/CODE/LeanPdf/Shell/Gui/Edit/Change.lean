@@ -46,6 +46,17 @@ def noteKey : String := "note"
 /-- The number of characters of a text as the reader sees them. -/
 def characters (t : String) : Nat := (LeanGtk.Grapheme.clusters t).size
 
+/-- Most characters that a note or an added text can grow to in its editor. With a longer text, which only a paste
+brings, the window would stand still for seconds at each key: every change sets the whole text anew. -/
+def mostWritten : Nat := 20000
+
+/-- **Whether a change of `before` to `text` is not taken**: the text would grow beyond the limit. Then the editor
+gets the text before it back. A longer one that a file has can still be read, changed and made shorter. -/
+def tooLong (before text : String) : Bool := mostWritten < text.length && before.length < text.length
+
+/-- What the user is told then. -/
+def tooLongText : String := s!"nothing was added: a text can have at most {mostWritten} characters"
+
 /-- A text and its caret in the note editor. -/
 def noteFilled (s : State) (e : Part) (text : String) (caret : Nat := characters text) : Part :=
   { e with noteText := text, noteBefore := text, noteCaret := some caret, noteClicks := s.clicks.serial, noteTop := 0 }

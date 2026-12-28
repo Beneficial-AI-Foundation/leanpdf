@@ -155,6 +155,11 @@ def written : State := clickAt (typed noted "text") 300 400
 
 #guard Edit.entered "ab" "ab\n" == "ab" && Edit.entered "ab" "\nab" == "ab" && Edit.entered "a\nb" "a\n\nb" == "a\nb" &&
   Edit.entered "abc" "a\n" == "abc" && Edit.entered "ab" "ab" == "ab" && Edit.entered "ab" "abc" == "abc"
+-- A text grows to the limit and not beyond it; a longer one from a file can change and shrink.
+#guard
+  let w (n : Nat) := String.ofList (List.replicate n 'w')
+  !Edit.tooLong "" (w 20000) && Edit.tooLong (w 20000) (w 20001) && !Edit.tooLong (w 30000) (w 30000) &&
+    !Edit.tooLong (w 30000) (w 29999)
 #guard Edit.caretAfter none "ab" "axb" == some 2 && Edit.caretAfter none "ab" "abb" == none &&
   Edit.caretAfter (some 1) "ab" "abb" == some 2 && Edit.caretAfter (some 2) "bb" "b" == some 1
 
