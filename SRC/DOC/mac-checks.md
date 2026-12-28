@@ -142,7 +142,7 @@ bring the chooser in the window in place of the panel, and a drop on a text may 
 
 | ID | Check | Expected | Who |
 |---|---|---|---|
-| D1 | The measurements of [viewer-baseline.md](viewer-baseline.md) on this Mac, for both apps, alone on the machine | p95 of a frame ≤ 16.7 ms at 1920 × 1080 and scale 1, ≤ 33 ms at scale 2; p95 of a page asked for ≤ 500 ms; memory ≤ 1 GiB. The frames in a full-size window matter most: CI has only 1024 × 643 | Agent |
+| D1 | The measurements of [viewer-baseline.md](viewer-baseline.md) on this Mac, for both apps, alone on the machine | p95 of a frame ≤ 16.7 ms at 1920 × 1080 and scale 1, ≤ 33 ms at scale 2; p95 of a page asked for ≤ 500 ms; memory ≤ 1 GiB. The frames in a full-size window matter most: on GitHub's shared Macs they were within the limit in 9 of 20 sessions | Agent |
 | D2 | The zip of the release dry run, downloaded with a browser and started from Downloads | what Gatekeeper says, word for word; the app starts | Person |
 | D3 | The bundle of the app that exists today: its file list beside that of the last release | the same | Agent |
 | D4 | Artifact `LeanPDF-gtk-macos-arm64-preview` unpacked once, then `SRC/TOOLS/packaging/macos/try-gtk.sh LeanPDF-gtk-macos-arm64.zip OUT SRC/NATIVE/macos/build/LeanPdf.app` (the app from Part A) | exit code 0; `OUT/bundle-LeanPdf.png` and `OUT/bundle-LeanPdfGtk.png` show the same document | Agent |

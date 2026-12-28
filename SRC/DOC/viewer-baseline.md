@@ -702,7 +702,18 @@ slower, and nothing here shows them for a user's PC**; that run is asked for in 
 | Page asked for to there: median / p95 / longest | 178 / 615 / 2238 | 161 / 451 / 1150 (rounds 452 and 421) | p95 ≤ 500: met; before 483 and 518 |
 | Next page to complete view: median / p95 | 152 / 419 | 182 / 542 | |
 | Peak footprint: app, worker, sum | 169, 108, 263 MiB | 150, 60, 265 | ≤ 1 GiB |
-| Frame while scrolling: median / p95; window | no such measurement | 7.5 / 16.3 (sessions 10.9 to 23.0); 1024 × 643 | **not shown for 1920 × 1080**: part D of `mac-checks.md` |
+| Frame while scrolling: median / p95; window | no such measurement | 7.5 / 16.3 (sessions 10.9 to 23.0); 1024 × 643 | see the next table |
+
+The runner's display then got its largest mode, 1920 × 1080 (`display-mode.swift`), so the window had 1920 × 939. Run 52246591262 on `e850418b`, the job twice, on two machines:
+
+| macOS, 1920 × 939 at scale 1 | First | Repeated | Threshold |
+|---|---|---|---|
+| Frame, p95 of the five sessions, `1706` | 10.0, 9.6, 9.6, 10.6, 9.6 | 18.1, 16.5, 17.3, 17.1, 18.1 | 16.7 |
+| The same, `2303` | 14.6, 14.5, 14.9, 29.8, 23.8 | 19.1, 18.7, 19.4, 19.5, 18.8 | 16.7 |
+| All ten: median / p95 | 7.1 / 18.9 | 10.4 / 18.5 | 16.7: **missed** in both, 9 of 20 sessions within it |
+| Page asked for to there, p95, two rounds; `LeanPdf.app` beside it | 324, 315; 437 | 404, 420; 579 | 500: met |
+
+The same program needs twice as long on one of these machines as on the other. **The limit is not shown for macOS**; a real Mac has to say (part D of `mac-checks.md`).
 
 No refusal, no turn over 5 s, every exit code 0, all 326 pages on macOS (twice) and all 325 on Windows.
 
