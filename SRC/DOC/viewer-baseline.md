@@ -672,14 +672,38 @@ The app is measured in headless sessions, the new viewer in a real window, so it
 | Page asked for to there, inside the program: median / p95 / longest | no such measurement | 259 / 706 / 1356, 325 pages in 15 files: **over 500** | p95 ≤ 500 ms |
 | Frame while scrolling, `1706` and `2303`: median / p95; window | no such measurement | 18.7 / 30.2; 1920 × 1061 at scale 1: **over 16.7** | 16.7 ms at scale 1, 33 at 2 |
 
-Both tables: run 52212577567 on `45d9a612`, 2026-12-28, before the repairs 30.55 to 30.57. macOS on a virtual M1 with 3 cores, 7 GB, load 5 to 7;
+Both tables: run 52212577567 on `45d9a612`, 2026-12-28, before the repairs 30.55 to 30.57; the runs after it are below ("macOS and Windows again"). macOS on a virtual M1 with 3 cores, 7 GB, load 5 to 7;
 Windows Server 2025 on 4 shared x86-64 cores without a graphics card. No refusal, no turn over 5 s, every exit code 0. Windows had 15 of the 16 files.
 
 * macOS shows pages as fast as the app does. Next page takes longer (207 against 151 ms); the app has no window to draw in that time.
-* Windows misses both limits on this machine. That shows nothing about a user's machine, but nothing shows that the limits hold there either: a run on
-  a real Windows computer stays open.
+* Windows misses both limits on this machine, which was a slow one; on two later runs it meets them (next section).
 * On Windows the memory of "all children" in this run is wrong for some files (979 MiB for a worker, the same to three decimals in two programs): an old process
   with the number of a parent that was gone was counted. The table leaves those out; `viewer-timing.py` now asks when a process was made.
+
+### macOS and Windows again (30.c11)
+
+Run 52225873570 on `12a6b0f3` (the new pin, before 30.55 to 30.57) and run 52239368135 on `cbd7ca7b` (after them), 2026-12-28. ms.
+
+| Windows, 1920 × 1061 at scale 1 | `45d9a612` (first run) | `12a6b0f3` | `cbd7ca7b` | Threshold |
+|---|---|---|---|---|
+| For the machine: `viewer.exe`, start, `1706`; `2303` | 834; 855 | 489; 499 | 482; 484 | |
+| Frame while scrolling, ten sessions: median / p95 | 18.7 / 30.2 | 8.4 / 12.7 | 8.3 / 12.4 (11.6 to 13.1) | 16.7: **met** in the last two |
+| Page asked for to there: median / p95 / longest | 259 / 706 / 1356 | 93 / 401 / 562 | 89 / 344 / 501 | p95 ≤ 500: **met** in the last two |
+| Start to the finished first screen, `1706`; `2303` | 1103; 883 | 607; 519 | **340; 339** | |
+| Zoom step with Control: to first change; to last change, `1706` | 159; 316 | 95; 187 | **57; 128** | |
+| Peak working set: viewer, worker, sum, `1706` | 195, 84, 323 MiB | 192, 82, 317 | 185, 82, 309 | ≤ 1 GiB |
+
+The first run had a slower machine, as the existing viewer shows, so most of the way from the first column to the second is the machine and not the pin. The last two
+had like machines: what differs there is the repairs. `viewer.exe` takes 48 and 79 ms for a zoom step, so the first change now comes about as soon and the last one later.
+
+| macOS | `LeanPdf.app` | `viewer-gtk`, `cbd7ca7b` | Threshold |
+|---|---|---|---|
+| Page asked for to there: median / p95 / longest | 178 / 615 / 2238 | 161 / 451 / 1150 (rounds 452 and 421) | p95 ≤ 500: met; before 483 and 518 |
+| Next page to complete view: median / p95 | 152 / 419 | 182 / 542 | |
+| Peak footprint: app, worker, sum | 169, 108, 263 MiB | 150, 60, 265 | ≤ 1 GiB |
+| Frame while scrolling: median / p95; window | no such measurement | 7.5 / 16.3 (sessions 10.9 to 23.0); 1024 × 643 | **not shown for 1920 × 1080**: part D of `mac-checks.md` |
+
+No refusal, no turn over 5 s, every exit code 0, all 326 pages on macOS (twice) and all 325 on Windows.
 
 ### How to repeat it
 

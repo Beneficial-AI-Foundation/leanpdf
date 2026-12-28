@@ -139,7 +139,7 @@ viewers. The process that draws the window is **not in a sandbox**; only the doc
 ## Known open points
 
 * **Speed.** The limits for drawing a frame were met in the last measurement on Linux, except at 800 % on a high-resolution screen when a selection or
-  highlights cover most of the window: about 20 pictures a second there. On macOS and Windows they are not shown for a full-size window. A
+  highlights cover most of the window: about 20 pictures a second there. On Windows they were met on GitHub's runner at 1920 × 1061 and an ordinary scale. On macOS they are not shown for a full-size window. A
   zoom step with Ctrl held takes longer than in the Tk viewer on an ordinary display (about 42 instead of 19 ms). Figures: [viewer-baseline.md](viewer-baseline.md#the-new-viewer-beside-the-existing-ones-3021).
 * **macOS.** A choice in the menu bar can be lost while pictures arrive
   ([lean-gtk #54](https://github.com/Beneficial-AI-Foundation/lean-gtk/issues/54)). Input methods were never tried. Full screen,
