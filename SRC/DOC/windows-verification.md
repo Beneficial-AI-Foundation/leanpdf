@@ -195,6 +195,10 @@ MinGW, not run. The CI job `windows-gtk` runs the rest:
 
 What no machine of ours shows. Each point says what has to happen; note what does not. W10 needs a PC with an ARM processor.
 
+**W0. Speed**, the point that matters most: GitHub's slower machines miss the limits and its faster ones meet them. Build the test program and fetch the corpus as the job
+`windows` of `.github/workflows/viewer-timing.yml` does, close other programs, then run its two `gui-times.py` lines (`--pages`; `--scroll --runs 5`). Wanted: p95 of a frame
+≤ 16.7 ms at 1920 × 1080 and 100 %, p95 of a page asked for ≤ 500 ms. Write down the processor and the graphics card.
+
 * **W1. Scale.** At 100 % and at 150 % (Settings > Display): text and pages are sharp, the bars keep their proportions, and the
   window fits on the display at the start, with its lower edge above the task bar. Also with the task bar at another side, and
   with a second display of another scale on which the program is started: the size is chosen for the main display.
