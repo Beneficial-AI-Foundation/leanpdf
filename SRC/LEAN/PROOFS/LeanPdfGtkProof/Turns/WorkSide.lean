@@ -45,10 +45,18 @@ theorem s_layer (s r) : Ok (toggleLayer s r) := by unfold toggleLayer; step_ok
 /-- `Side.update`: what follows states no answer. -/
 theorem s_update (m s) : Ok (Side.update m s) := by
   unfold Side.update; step_ok [s_settle, s_follow, s_layer]
+/-- `lay`: what follows states no answer. -/
+theorem s_lay (s p) : Ok (lay s p) := by unfold lay; step_ok
+/-- `openWith`: what follows states no answer. -/
+theorem s_openWith (s p m c) : Ok (openWith s p m c) := by unfold openWith; step_ok [s_lay]
+/-- `outlined`: what follows states no answer. -/
+theorem s_outlined (s a) : Ok (outlined s a) := by unfold outlined; step_ok [s_lay]
+/-- `openOutlined`: what follows states no answer. -/
+theorem s_openOutlined (s p a) : Ok (openOutlined s p a) := by unfold openOutlined; step_ok [s_lay]
 /-- `Side.notice`: what follows states no answer. -/
-theorem s_notice (n s) : Ok (Side.notice n s) := by unfold Side.notice; step_ok [s_settle]
+theorem s_notice (n s) : Ok (Side.notice n s) := by unfold Side.notice; step_ok [s_settle, s_openWith, s_openOutlined]
 /-- `Side.answer`: what follows states no answer. -/
-theorem s_answer (w a s) : Ok (Side.answer w a s) := by unfold Side.answer; step_ok
+theorem s_answer (w a s) : Ok (Side.answer w a s) := by unfold Side.answer; step_ok [s_outlined]
 /-- If `Side.key` takes a step, what follows states no answer. -/
 theorem s_key (k a s) : OkO (Side.key k a s) := by unfold Side.key; step_ok [s_update]
 end Side

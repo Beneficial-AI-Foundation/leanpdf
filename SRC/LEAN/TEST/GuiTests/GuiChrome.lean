@@ -240,8 +240,8 @@ def outline : List Worker.Protocol.OutlineItem :=
    { title := "Section", depth := 1, count := none, target := .none },
    { title := "Two", depth := 0, count := none, target := .none }]
 
-/-- The outline has come. -/
-def withOutline : State := reply opened (.outline opened.gen) (.outline outline)
+/-- The outline has come, and the panel is drawn. -/
+def withOutline : State := after (reply opened (.outline opened.gen) (.outline outline)) [.side .unveiled]
 
 -- It opens the side bar, unless the user has said what he wants; the canvas gets narrower.
 #guard !opened.side.shown && withOutline.side.shown && withOutline.canvas.view.1 < opened.canvas.view.1 &&

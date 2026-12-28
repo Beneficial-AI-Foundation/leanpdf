@@ -356,6 +356,7 @@ def heldKeyCase : Test Unit := do
     d.keyEvent .control true
     d.over 0 fox "quick brown"
     same "a drag" (← d.chosen) "quick brown"
+    check "nothing of the wheel's grid has the focus" ((← d.machine.get).window.map (·.2.host.route.focus)).join.isNone
     d.clickIn 0 (boxIn to "page"); d.calm
     d.isOn "a click on a link" 2
     d.keyEvent .control false { control := true }

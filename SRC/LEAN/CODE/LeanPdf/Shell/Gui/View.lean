@@ -49,7 +49,9 @@ def State.layers (s : State) : Canvas.Layer := fun p frame =>
 
 /-- The canvas with its layers and the shapes of the pointer over it. -/
 def State.canvasView (s : State) (minimum : Size := ⟨.ofPx 1, .ofPx 1⟩) : LeanGtk.View Msg :=
-  (Canvas.view s.canvas s.layers minimum s.colours).pointerAt s.shapeAt
+  -- Pages that may still move are not shown as empty paper first.
+  let canvas := if s.side.opening != .done then { s.canvas with places := #[] } else s.canvas
+  (Canvas.view canvas s.layers minimum s.colours).pointerAt s.shapeAt
 
 /-- The canvas of the whole window. -/
 def State.pagesView (s : State) (size : Size) : LeanGtk.View Msg :=
@@ -69,9 +71,9 @@ Files can be dropped on the pages and on the bars, but not on a dialog, which li
 lean-gtk's own fields are told the mode of our colours, so that both change in the same frame. The size of the system's
 texts is kept from them: our boxes have fixed sizes, and what is in them would be cut off. More contrast is not kept from them. -/
 def State.view (s : State) : LeanGtk.View Msg :=
-  if !s.opts.bars then s.canvasView
+  let size : Size := ⟨s.opts.logical s.room.1, s.opts.logical s.room.2⟩
+  if !s.opts.bars then s.canvasView size
   else
-    let size : Size := ⟨s.opts.logical s.room.1, s.opts.logical s.room.2⟩
     let page : LeanGtk.View Msg := VStack (spacing := 0) (alignment := .leading) do
       if let some v := Chrome.top s then v
       match Side.panel s with

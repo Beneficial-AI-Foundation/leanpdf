@@ -66,7 +66,7 @@ cells that still said *planned* against the sources and the names of the test ca
 | Fit width, `Cmd.fitWidth` | `w` | `w` | built on Linux | 30.11 | `gui.view.zoom-rotate` |
 | Automatic Zoom and the preset list (50–400 %) | yes | yes | built on Linux | 30.11, 30.13 | `gui.toolbar.fields` |
 | Zoom keeps the point in the window's centre | yes | yes | built on Linux | 30.11 | `gui.view.anchor` |
-| Zoom about the pointer with the wheel | Ctrl+wheel | ⌘+wheel | built, differently: about the middle of the cell of 32 points under the pointer, at most 16 points away from it in each direction (more in a window wider than 2,100 points); slower than in Tk while Ctrl is held (30.21) | 30.11, N1 | `gui.view.wheel` |
+| Zoom about the pointer with the wheel | Ctrl+wheel | ⌘+wheel | built, differently: about the middle of the cell of 32 points under the pointer, at most 16 points away from it in each direction, in a window of any size. Only the block of 8 × 8 cells under the pointer has its cells (30.57). When the pointer comes to another block, the first turn waits for the cells, one frame; if Ctrl is let go before that frame, the zoom is about the middle of the block, at most 128 points away | 30.11, 30.57, N1 | `gui.view.wheel` |
 | Pinch zoom, live | no | yes | built for macOS (30.16b), about the pointer | 30.33, G5a | `gui.zoom.pinch` |
 | Rotate right, `Cmd.rotateCw` | `r` | ⌘R | built on Linux | 30.11 | `gui.view.zoom-rotate` |
 | Rotate left, `Cmd.rotateCcw` | `R` | ⌘L | built on Linux | 30.11 | `gui.view.zoom-rotate` |
@@ -154,6 +154,7 @@ cells that still said *planned* against the sources and the names of the test ca
 | Feature | Linux/Windows (Tk) | macOS (Swift) | New viewer | Row or need | New test case |
 |---|---|---|---|---|---|
 | Show or hide the sidebar, `Cmd.outline` | F9, toolbar | ⌃⌘S, F9, toolbar | built on Linux | 30.13 | `gui.toolbar.fields` |
+| It opens by itself with a document that has an outline | yes, before the first page; if the outline takes long, later, and the page moves | not compared | built on Linux, as Tk: the first page waits for the outline, at most 60 ms (the worker takes 1 to 6) | 30.56 | `gui.side.before` |
 | Drag its edge to resize it | yes | yes | built on Linux, composed here | 30.13, G6c | `gui.side.divider` |
 | Pages laid out and fitted in the area beside it (Phase 28) | yes | yes; it floats over the page | built on Linux, as Tk | 30.11 | `gui.view.side-area` |
 | Thumbnails, rendered when needed; click or Up, Down, Return | yes | yes | built on Linux; the rows of a lazy list have one height | 30.13 | `gui.side.thumbs` |
@@ -625,6 +626,7 @@ which new case checks the same behaviour. Helper functions with checks of their 
 | `gui.window.fullscreen` | in, out by Escape, asked for by a document | H, D | 30.13, 30.30 |
 | `gui.menu.marks` | ✓ and flat entries agree with the state | H | 30.13 |
 | `gui.menu.about` | text and version | H | 30.13 |
+| `gui.side.before` | the side bar that opens with a document is there before its first page; a slow outline holds up no page | H | 30.56 |
 | `gui.side.divider` | dragging the edge; pages laid out again | H | 30.13 |
 | `gui.warn.emulation` | the warning on x64 emulation | H | 30.17c |
 | `gui.text.scripts`, `gui.text.widths` | titles and labels in eleven samples are drawn, right to left in order; the widths are the font's | H | 30.18 |

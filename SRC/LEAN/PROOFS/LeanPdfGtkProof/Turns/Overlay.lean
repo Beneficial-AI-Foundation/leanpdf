@@ -17,6 +17,8 @@ section Overlay
 open Overlay
 /-- `look`: what follows states no answer. -/
 theorem o_look (s o) : Ok (look s o) := by unfold look; step_ok
+/-- `leave`: what follows states no answer. -/
+theorem o_leave (s o) : Ok (leave s o) := by unfold leave; step_ok
 /-- `rested`: what follows states no answer. -/
 theorem o_rested (s o) : Ok (rested s o) := by unfold rested; step_ok
 /-- `Overlay.settle`: what follows states no answer. -/
@@ -101,7 +103,7 @@ theorem o_update (m s) (h : quiet (.overlay m) = true) : Ok (Overlay.update m s)
   cases m with
   | linkAnswer => cases h
   | _ =>
-    step_ok [o_settle, o_selectAll, o_copy, o_find, o_advance, o_look, o_rested, o_overdue, o_follow, o_ask]
+    step_ok [o_settle, o_selectAll, o_copy, o_find, o_advance, o_look, o_rested, o_leave, o_overdue, o_follow, o_ask]
 end Overlay
 
 end LeanPdf.Shell.Gui.Proof

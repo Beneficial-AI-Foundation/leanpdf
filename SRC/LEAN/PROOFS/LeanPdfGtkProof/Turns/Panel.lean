@@ -15,7 +15,8 @@ open LeanPdf.Shell.Gui
 
 /-- What can follow in the turn that brings the log. -/
 def calm : Gui.Msg → Bool
-  | .work (.ask ..) | .work (.drop _) | .canvas (.resized _) | .chrome .turned | .side .turned | .overlay .look => true
+  | .work (.ask ..) | .work (.drop _) | .canvas (.resized _) | .chrome .turned | .side .turned | .overlay .look
+  | .overlay .leave => true
   | _ => false
 
 /-- All messages of a list are `calm`. -/
@@ -71,7 +72,11 @@ theorem n_tile (s c) : Calms (Canvas.tileWants s c) := by
   unfold Canvas.tileWants
   exact .append (.map fun _ => rfl) (.map fun _ => rfl)
 /-- What `Canvas.settle` sends is `calm`. -/
-theorem n_settle (s c) : Calms (Canvas.settle s c).send := .append (n_page _ _ _) (n_tile _ _)
+theorem n_settle (s c) : Calms (Canvas.settle s c).send := by
+  unfold Canvas.settle
+  split
+  · exact .nil
+  · exact .append (n_page _ _ _) (n_tile _ _)
 /-- What `Canvas.goTo` sends is `calm`. -/
 theorem n_goTo (s c p b) : Calms (Canvas.goTo s c p b).send := by
   unfold Canvas.goTo
@@ -105,6 +110,11 @@ theorem n_overlay (s r) (h : Calms r.send) : Calms (Overlay.settle s r).send := 
   dsimp only
   refine .append (.append h ?_) ?_ <;> calms
 
+/-- What `Overlay.leave` sends is `calm`. -/
+theorem n_leave (s o) : Calms (Overlay.leave s o).send := by
+  unfold Overlay.leave
+  exact .map fun _ => rfl
+
 /-- A `calm` message sends on only such messages and leaves the panel. -/
 theorem n_handle (m s) (h : calm m = true) :
     Calms (handle m s).send ∧ (handle m s).state.chrome.files = s.chrome.files := by
@@ -134,6 +144,7 @@ theorem n_handle (m s) (h : calm m = true) :
     dsimp only
     unfold Overlay.look
     split <;> exact .nil
+  · exact ⟨n_overlay _ _ (n_leave _ _), rfl⟩
   · cases h
 
 /-- A run over `calm` messages leaves the panel. -/
@@ -179,8 +190,16 @@ theorem n_tail (m s) : (update m s).1.chrome.files = (run mostSteps ((held m s).
     · exact h2
   generalize (if Overlay.lacks t2 then run mostSteps [.overlay .look] t2 cmds2 else (t2, cmds2)) = p at h3 ⊢
   obtain ⟨t3, cmds3⟩ := p
+  dsimp only at h3 ⊢
+  have h4 : (if (Overlay.spare t3).isEmpty then (t3, cmds3) else run mostSteps [.overlay .leave] t3 cmds3).1.chrome.files =
+      t.chrome.files := by
+    split
+    · exact h3
+    · exact (n_run _ _ _ _ (.cons rfl .nil)).trans h3
+  generalize (if (Overlay.spare t3).isEmpty then (t3, cmds3) else run mostSteps [.overlay .leave] t3 cmds3) = p at h4 ⊢
+  obtain ⟨t4, cmds4⟩ := p
   rw [drawStills_files]
-  exact (forget_files t3).trans h3
+  exact (forget_files t4).trans h4
 
 /-- **When the log is there the panel is open and has it.** -/
 theorem update_opens (log s) : (update (.reply (.log log)) s).1.chrome.files = some log := by

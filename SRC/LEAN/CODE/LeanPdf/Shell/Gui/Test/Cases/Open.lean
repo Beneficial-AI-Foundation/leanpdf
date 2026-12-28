@@ -285,6 +285,40 @@ def hurryCase : Test Unit := do
     check "nothing is missing" (← d.state).canvas.failed.isEmpty
     check "by another worker" (n < (← d.worker).2)
 
+/-- **A page whose text takes long costs one worker when the reader leaves it, not one for each page after it.** The
+worker stops a request for a more urgent one after 250 ms (`Worker.ClientApp.Config.preemptMs`), so the reader stays
+longer than that on each page. -/
+def slowTextCase : Test Unit := do
+  let font := freeObject 8
+  let line := s!"({"".pushn 'a' 200}) Tj T*\n"
+  -- Half a million letters that are not painted.
+  let slow := s!"{square 0}BT /F 1 Tf 3 Tr 1 TL 20 780 Td {String.join (List.replicate 2500 line)}ET\n"
+  let extra := s!"/Resources << /Font << /F {font} 0 R >> >>"
+  let p : Paper := { sheets := { content := slow, extra } :: (List.range 7).map fun i => { content := square (i + 1) }
+                     objects := ["<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>"] }
+  -- Not `onFile`: that waits for the text, if it is asked for in time.
+  match ← live (← p.save "slow-text.pdf") fun o => { o with mode := (.page, .none) } with
+  | .error code => fault s!"exit code {code}"
+  | .ok d =>
+    try
+      let waits (s : State) : Bool := s.work.pending.any (·.want == .text s.gen 0)
+      let stays : Test Unit := do
+        let start ← IO.monoMsNow
+        while (← IO.monoMsNow) - start < 350 do d.elapse 5
+      d.until' "the text of the first page is asked for" waits
+      stays
+      if !waits (← d.state) then fault "the text of the first page is not slow enough for this case"
+      let (_, before) ← d.worker
+      for i in [1:7] do
+        d.menu 3 "Next page"
+        d.until' s!"page {i + 1} is there" fun s => s.canvas.page == i && s.canvas.sharp
+        d.showsPage i
+        stays
+      let (_, after) ← d.worker
+      check s!"{after - before} more workers for 6 pages" (after ≤ before + 1)
+    catch e => fault (toString e)
+    d.finish
+
 /-- Late answers, answers for what nobody wants any more, a window that never waits. -/
 def asyncCase : Test Unit := do
   let f := facts 40
@@ -424,6 +458,8 @@ def openCases : List Case := (List.range 4).map (fun i =>
     run := restartCase },
   { name := "gui.work.hurry", needs := .worker, what := "a page does not wait for a worker that hangs on less"
     run := hurryCase },
+  { name := "gui.work.hurry/text", needs := .worker, what := "a slow text costs one worker, not one for each page after it"
+    run := slowTextCase },
   { name := "gui.work.starts", needs := .worker, what := "a worker that dies at once is replaced twice, on Windows not", run := startsCase },
   { name := "gui.session.m9", needs := .papers, what := "a paper: layouts, zoom, outline, back", run := paperCase }]
 

@@ -262,11 +262,18 @@ theorem c_rescale (s c v) : Ok (rescale s c v) := c_keep ..
 theorem c_point (s c p) : Ok (point s c p) := by unfold point; calm_ok [c_scrollTo, c_along]
 /-- `pinch`: what follows names no file. -/
 theorem c_pinch (s c e) : Ok (pinch s c e) := by unfold pinch; calm_ok [c_setZoom]
+/-- `turned`: what follows names no file. -/
+theorem c_turned (c p) : Ok (turned c p) := by
+  unfold turned; calm_ok <;> (rename_i m h; rw [List.eq_of_mem_replicate h]; rfl)
+/-- `Part.unaimed`: what follows names no file. -/
+theorem c_unaimed (c : Part) (s) : Ok (c.unaimed s) := c_turned ..
+/-- `aim`: what follows names no file. -/
+theorem c_aim (c b t) : Ok (aim c b t) := by unfold aim; calm_ok
 /-- `Canvas.update`: what follows names no file. -/
 theorem c_update (m s) : Ok (Canvas.update m s) := by
   unfold Canvas.update
   calm_ok [c_go, c_wheel, c_scroll, c_settle, c_point, c_paced, c_setZoom, c_rotate, c_setView, c_resize, c_rescale,
-    c_pinch]
+    c_pinch, c_turned, c_unaimed, c_aim]
 /-- `Canvas.notice`: what follows names no file. -/
 theorem c_notice (n s) : Ok (Canvas.notice n s) := by unfold Canvas.notice; calm_ok [c_settle, c_paced]
 /-- `noted`: what follows names no file. -/
@@ -309,10 +316,18 @@ theorem s_layer (s r) : Ok (toggleLayer s r) := by unfold toggleLayer; calm_ok
 /-- `Side.update`: what follows names no file. -/
 theorem s_update (m s) : Ok (Side.update m s) := by
   unfold Side.update; calm_ok [s_settle, s_follow, s_layer]
+/-- `lay`: what follows names no file. -/
+theorem s_lay (s p) : Ok (lay s p) := by unfold lay; calm_ok
+/-- `openWith`: what follows names no file. -/
+theorem s_openWith (s p m c) : Ok (openWith s p m c) := by unfold openWith; calm_ok [s_lay]
+/-- `outlined`: what follows names no file. -/
+theorem s_outlined (s a) : Ok (outlined s a) := by unfold outlined; calm_ok [s_lay]
+/-- `openOutlined`: what follows names no file. -/
+theorem s_openOutlined (s p a) : Ok (openOutlined s p a) := by unfold openOutlined; calm_ok [s_lay]
 /-- `Side.notice`: what follows names no file. -/
-theorem s_notice (n s) : Ok (Side.notice n s) := by unfold Side.notice; calm_ok [s_settle]
+theorem s_notice (n s) : Ok (Side.notice n s) := by unfold Side.notice; calm_ok [s_settle, s_openWith, s_openOutlined]
 /-- `Side.answer`: what follows names no file. -/
-theorem s_answer (w a s) : Ok (Side.answer w a s) := by unfold Side.answer; calm_ok
+theorem s_answer (w a s) : Ok (Side.answer w a s) := by unfold Side.answer; calm_ok [s_outlined]
 /-- If `Side.key` takes a step, what follows names no file. -/
 theorem s_key (k a s) : OkO (Side.key k a s) := by unfold Side.key; calm_ok [s_update]
 end Side
@@ -321,6 +336,8 @@ section Overlay
 open Overlay
 /-- `look`: what follows names no file. -/
 theorem o_look (s o) : Ok (look s o) := by unfold look; calm_ok
+/-- `leave`: what follows names no file. -/
+theorem o_leave (s o) : Ok (leave s o) := by unfold leave; calm_ok
 /-- `rested`: what follows names no file. -/
 theorem o_rested (s o) : Ok (rested s o) := by unfold rested; calm_ok
 /-- `Overlay.settle`: what follows names no file. -/
@@ -410,7 +427,7 @@ theorem o_update (m s) : Ok (Overlay.update m s) := by
     dsimp (zeta := false) only
     calm_ok [o_settle, o_answered]
   | _ =>
-    calm_ok [o_settle, o_selectAll, o_copy, o_find, o_advance, o_look, o_rested, o_overdue, o_follow, o_ask]
+    calm_ok [o_settle, o_selectAll, o_copy, o_find, o_advance, o_look, o_rested, o_leave, o_overdue, o_follow, o_ask]
 end Overlay
 
 section Edit

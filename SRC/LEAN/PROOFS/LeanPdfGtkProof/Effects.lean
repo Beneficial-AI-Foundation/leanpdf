@@ -311,19 +311,23 @@ theorem withOpen_ops (s : Gui.Session) (i) {f : WSession → Nat → App Unit}
 /-- The operations of `s.lastStop` are allowed. -/
 theorem glastStop_ops (s : Gui.Session) : s.lastStop.AllOps (P n) := by
   unfold Gui.Session.lastStop; all_ops [lastStop_ops]
+/-- The operations of `s.withOutline` are allowed. -/
+theorem withOutline_ops (s : Gui.Session) (d) : (s.withOutline d).AllOps (P n) := by
+  unfold Gui.Session.withOutline; all_ops [submit_ops, collect_ops]
+
 /-- The operations of `s.news` are allowed. -/
 theorem news_ops (s : Gui.Session) : s.news.AllOps (P n) := by
-  unfold Gui.Session.news; all_ops [glastStop_ops, collect_ops]
+  unfold Gui.Session.news; all_ops [glastStop_ops, collect_ops, withOutline_ops]
 /-- The operations of `s.work` are allowed. -/
 theorem work_ops (s : Gui.Session) (f) : (s.work f).AllOps (P (n + 2)) := by
   unfold Gui.Session.work
-  all_ops [submit_ops, withOpen_ops, glastStop_ops, collect_ops, setDocument_ops, setPreview_ops, cancel_ops, raise_ops, news_ops]
+  all_ops [submit_ops, withOpen_ops, glastStop_ops, collect_ops, withOutline_ops, setDocument_ops, setPreview_ops, cancel_ops, raise_ops, news_ops]
 /-- The operations of `s.shutdown` are allowed. -/
 theorem gshutdown_ops (s : Gui.Session) : s.shutdown.AllOps (P n) := by
   unfold Gui.Session.shutdown; all_ops [wshutdown_ops]
 /-- The operations of `s.check` are allowed. -/
 theorem check_ops (s : Gui.Session) (m) : (s.check m).AllOps (P n) := by
-  unfold Gui.Session.check; all_ops [collect_ops]
+  unfold Gui.Session.check; all_ops [collect_ops, withOutline_ops]
 
 /-- The operations of `s.park` are allowed. -/
 theorem park_ops (s : Gui.Session) (id) : (s.park id).AllOps (P n) := by unfold Gui.Session.park; all_ops

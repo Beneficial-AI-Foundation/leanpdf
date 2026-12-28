@@ -296,6 +296,16 @@ def native (d : Drive) (e : LeanGtk.RawEvent) (ms : Nat := 17) : Test Unit := do
   if let some (owner, _) := (← d.machine.get).window then d.send (.native owner e)
   d.elapse ms
 
+/-- The number of views in a part of the window. -/
+def viewsIn (n : LeanGtk.Node Msg) : Nat :=
+  n.children.attach.foldl (fun k c => k + viewsIn c.val) 1
+termination_by sizeOf n
+decreasing_by
+  have h := Array.sizeOf_lt_of_mem c.property
+  cases n
+  simp at h ⊢
+  omega
+
 /-- A point in logical pixels of the window. -/
 def at' (x y : Int) : LeanGtk.Point := ⟨.ofPx x, .ofPx y⟩
 
@@ -410,8 +420,10 @@ def control? (d : Drive) (name : String) : IO (Option (Int × Int)) := do
     guard ((LeanGtk.hitTest root p).map HitTarget.id == some t.id)
     return (p.x.toRat.floor, p.y.toRat.floor)
 
-/-- **Clicks a control by its name**, as a screen reader would call it. -/
+/-- **Clicks a control by its name**, as a screen reader would call it. One that is not there may be a question that comes
+after an answer of the worker (the file to save is built and checked first), so that is waited for. -/
 def press (d : Drive) (name : String) (button : UInt8 := 1) : Test Unit := do
+  if (← d.control? name).isNone then d.calm
   let (x, y) ← need s!"the control \"{name}\"" (← d.control? name)
   d.click x y button
 
@@ -549,12 +561,18 @@ structure Script where
   /-- Its rings are lost. -/
   deaf : IO.Ref Bool
 
-/-- The answers that are there. -/
+/-- The answers that are there. With the facts of the first document its outline is asked for, as in `Session.withOutline`. -/
 private def Script.collect (s : Script) : IO (List (Nat × Answer)) := do
   let answer ← s.answer.get
   let (done, rest) := (← s.asked.get).partition fun (_, r, _) => (answer r).isSome
+  let done := done.filterMap fun (n, r, _) => (answer r).map (n, ·)
   s.asked.set rest
-  return done.filterMap fun (n, r, _) => (answer r).map (n, ·)
+  if done.any fun (n, a) => n == factsSerial && a matches .response (.docFacts _) _ then
+    s.all.modify (·.push .outline)
+    match answer .outline with
+    | some a => return (outlineSerial, a) :: done
+    | none => s.asked.modify (· ++ [(outlineSerial, .outline, 0)])
+  return done
 
 /-- Carries out what the program wants from the worker. -/
 private def Script.work (s : Script) : WorkFx → IO (Option Reply)
@@ -587,7 +605,8 @@ def scripted (answer : Worker.Protocol.Request → Option Answer) (act : Drive �
     (first : Files.First := .file { grant := ⟨path, .cli⟩, bytes := .empty }) : Test Unit := do
   let opts := { opts with windows }
   let s : Script := {
-    answer := ← IO.mkRef answer, asked := ← IO.mkRef (if first matches .file _ then [(factsSerial, .docFacts, 0)] else []), all := ← IO.mkRef #[.docFacts]
+    answer := ← IO.mkRef answer, asked := ← IO.mkRef (if first matches .file _ then [(factsSerial, .docFacts, 0)] else [])
+    all := ← IO.mkRef #[.docFacts]
     cancelled := ← IO.mkRef 0, watch := ← IO.mkRef none, deaf := ← IO.mkRef false }
   let ctx ← Run.Ctx.new .default { args := [path], toolkit := .leanGtk }
   let desk ← ctx.run (do Exec.Desk.new {} (← App.mkRef 0) (← App.mkRef []))

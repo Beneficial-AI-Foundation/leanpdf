@@ -127,10 +127,64 @@ def restCase : Test Unit := do
     check "then those in view" (s.canvas.inView.all fun p => (s.overlay.text p).isSome && (s.overlay.links[p]?.join).isSome)
     check "and no others" ((← script.texts) ≤ first + s.canvas.inView.length)
 
+/-- **Texts and links that nobody waits for any more are given up**, as pictures are; what a selection or a search
+waits for is not. -/
+def givenUpCase : Test Unit := do
+  let book : Booklet := { leaves := (List.range 12).map fun _ => { lines := [words] } }
+  book.onScript fun d script => do
+    let slow : Worker.Protocol.Request → Option Answer := fun | .pageIndex .. | .viewLinks _ => none | r => book.answer r
+    let awaited : Test (List Nat) := return ((← script.asked.get).filterMap fun
+      | (_, .pageIndex p _, _) | (_, .viewLinks p, _) => some p
+      | _ => none).eraseDups
+    -- The text of the first page takes long.
+    script.answer.set slow
+    d.menu 2 "Page Scrolling"; d.key (.character '0'); d.elapse 1000
+    same "the page rests: its text and links are asked for" (← awaited) [0]
+    for p in [1:6] do
+      d.menu 3 "Next page"; d.elapse 60
+      d.isOn "the reader goes on" p
+      same s!"on page {p + 1} nobody waits for the first one" ((← awaited).filter (· != p)) []
+    d.elapse 1000
+    same "the page where the reader rests" (← awaited) [5]
+    -- Back on a page that was left: its text is asked for again, and comes.
+    d.key .home; d.elapse 1000
+    same "again for the first page" (← awaited) [0]
+    script.answer.set book.answer
+    d.elapse 1000
+    let s ← d.state
+    check "it is there" ((s.overlay.text 0).isSome && (s.overlay.links[0]?.join).isSome)
+    -- A selection waits for its page, also when that is out of view.
+    script.answer.set slow
+    d.menu 3 "Next page"; d.menu 3 "Next page"; d.elapse 1000
+    d.ctrl 'a'
+    d.menu 3 "Next page"; d.elapse 60
+    same "Select All still waits for its page" (← awaited) [2]
+    script.answer.set book.answer
+    d.elapse 100
+    same "and gets it" (← d.chosen) words.1
+    -- So does a search.
+    d.key .escape
+    script.answer.set slow
+    d.ctrl 'f'; d.write "zebra"; d.elapse 100
+    let texts : Test (List Nat) := return (← script.asked.get).filterMap fun | (_, .pageIndex p _, _) => some p | _ => none
+    let far ← texts
+    check s!"a search asks for pages out of view: {far}" (1 < far.length)
+    -- A press would close the find bar.
+    let (x, y) ← d.middle
+    let from' := (← d.state).canvas.page
+    d.wheel x y 20
+    check "the wheel turns the page" (from' < (← d.state).canvas.page)
+    let still ← texts
+    check s!"and still waits for {far}: {still}" ((far.filter (from' < ·)).all still.contains)
+    script.answer.set book.answer
+    d.elapse 1000
+    check s!"it comes to its end: {← d.status}" (← d.state).overlay.search.isNone
+
 /-- The cases of this file. -/
 def shapeCases : List Case := [
   { name := "gui.tool.cursors/shape", what := "the shape of the pointer over text, links, marks and with every tool", run := shapeCase },
   { name := "gui.tool.cursors/still", what := "a pointer that moves makes no frame and no request", run := stillCase },
-  { name := "gui.tool.cursors/rest", what := "texts and links are asked for when the pages rest", run := restCase }]
+  { name := "gui.tool.cursors/rest", what := "texts and links are asked for when the pages rest", run := restCase },
+  { name := "gui.tool.cursors/leave", what := "and given up when nobody waits for them any more", run := givenUpCase }]
 
 end LeanPdf.Shell.Gui.Test

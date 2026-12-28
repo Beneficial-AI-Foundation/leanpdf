@@ -70,6 +70,13 @@ def Want.drawn : Want → Bool
   | .page _ | .tile .. | .thumbnail _ => true
   | _ => false
 
+/-- The number of the request for the facts of the first document (`State.initial`). -/
+def factsSerial : Nat := 0
+
+/-- The number of the request for its outline. The session sends it as soon as the facts are there and gives both answers
+together, so the document is laid out and drawn once, with its side bar (`Session.withOutline`, task 30.56). -/
+def outlineSerial : Nat := 1
+
 namespace Work
 
 /-- The messages about requests. -/

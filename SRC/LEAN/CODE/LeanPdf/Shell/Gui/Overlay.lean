@@ -23,7 +23,8 @@ to the view it hits before it reports it to the program, so a press on a scrollb
 starts nothing here and leaves the selection as it is.
 
 Every change ends in `settle`, which asks for the texts and links that are missing. Those of the pages in view
-are asked for when the pages rest (`Overlay.lacks`), for the shape of the pointer (`Gui/Shape.lean`).
+are asked for when the pages rest (`Overlay.lacks`), for the shape of the pointer (`Gui/Shape.lean`). Requests that
+nobody waits for any more are dropped (`Overlay.spare`), as those for pictures are.
 -/
 
 namespace LeanPdf.Shell.Gui.Overlay
@@ -53,6 +54,7 @@ def update (m : Msg) (s : State) : Step Part :=
   | .search => advance s looks o
   | .look => look s o
   | .rested => rested s o
+  | .leave => leave s o
   | .searchOver serial => overdue o serial
   | .follow => if o.moved || o.press.isSome then follow s { o with following := false } else .same { o with following := false }
   | .hover position => .same { o with pointer := position }

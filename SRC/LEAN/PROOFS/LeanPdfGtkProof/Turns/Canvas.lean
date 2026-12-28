@@ -62,11 +62,18 @@ theorem c_rescale (s c v) : Ok (rescale s c v) := c_keep ..
 theorem c_point (s c p) : Ok (point s c p) := by unfold point; step_ok [c_scrollTo, c_along]
 /-- `pinch`: what follows states no answer. -/
 theorem c_pinch (s c e) : Ok (pinch s c e) := by unfold pinch; step_ok [c_setZoom]
+/-- `turned`: what follows states no answer. -/
+theorem c_turned (c p) : Ok (turned c p) := by
+  unfold turned; step_ok <;> (rename_i m h; rw [List.eq_of_mem_replicate h]; rfl)
+/-- `Part.unaimed`: what follows states no answer. -/
+theorem c_unaimed (c : Part) (s) : Ok (c.unaimed s) := c_turned ..
+/-- `aim`: what follows states no answer. -/
+theorem c_aim (c b t) : Ok (aim c b t) := by unfold aim; step_ok
 /-- `Canvas.update`: what follows states no answer. -/
 theorem c_update (m s) : Ok (Canvas.update m s) := by
   unfold Canvas.update
   step_ok [c_go, c_wheel, c_scroll, c_settle, c_point, c_paced, c_setZoom, c_rotate, c_setView, c_resize, c_rescale,
-    c_pinch]
+    c_pinch, c_turned, c_unaimed, c_aim]
 /-- `Canvas.notice`: what follows states no answer. -/
 theorem c_notice (n s) : Ok (Canvas.notice n s) := by unfold Canvas.notice; step_ok [c_settle, c_paced]
 /-- `noted`: what follows states no answer. -/

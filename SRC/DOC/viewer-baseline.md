@@ -462,16 +462,18 @@ Rows 30.5 and 30.21. The comparison is reported; the gates are those of D30 (9).
 
 ### What the user will notice
 
+Rows 30.55 to 30.57 repaired three of these points; the figures after that are in "After the repairs" below.
+
 * **On Linux the first page is there in half the time** (75 to 95 instead of 155 to 170 ms). In a paper with an outline the side bar
-  opens later and moves the page once more, in one of the two papers later than the old viewer is finished (289 instead of 187 ms).
+  opens later and moves the page once more, in one of the two papers later than the old viewer is finished (289 instead of 187 ms). *Since 30.56 the side bar is there first and nothing moves: finished after 102 ms.*
 * **Zooming with the keyboard feels slower**: a step shows after about 93 ms instead of 18 at scale 1, and after 145 instead of 100 at
-  scale 2. The zoom buttons of the tool bar do not have this delay.
+  scale 2. The zoom buttons of the tool bar do not have this delay. *Since 30.57: about 42 and 60 ms, still slower than the old viewer.*
 * **Scrolling is smooth in both.** The new viewer answers a notch 6 ms later at scale 1 and 11 ms later at scale 2, less than one picture
   of a 60 Hz screen. At 800 % on a high-resolution screen it draws about 30 pictures a second.
 * **It needs less memory after zooming and on large documents** (216 to 235 instead of 350 MiB in the mixed session), and about 100 MiB more
   on a high-resolution screen without zooming.
 * **Rarely, pages come late for a while**: if the text of one page takes long to read and the reader goes on, every following page takes
-  a quarter of a second more until that text is done (one of 81 files).
+  a quarter of a second more until that text is done (one of 81 files). *Repaired in 30.55.*
 
 ### Linux
 
@@ -572,12 +574,67 @@ each. Other work ran on the machine in that time, which changes times and hardly
 
 | What | Cause | Whose |
 |---|---|---|
-| **Zoom with Control held**, 93 instead of 18 ms | While Control is down, the pages are covered with a grid of about 2,000 invisible views, because lean-gtk does not tell a view where the pointer is when the wheel turns (`cells`, `Gui/Canvas/Draw.lean`; need N1). Pressing Control costs a frame of 14 to 20 ms in which nothing changes; a step with it held 28 ms, the same step from the tool bar 2.4 ms. `perf`: 90 % of the time is lean-gtk comparing, measuring and placing the tree | lean-gtk: N1. Until then ours: fewer cells, or none before the first turn of the wheel |
-| **Start of a paper with an outline**, 289 instead of 187 ms | The outline is asked for with the priority of the neighbour pages and after them (`Gui/Side.lean:75`), so the side bar opens only when these are drawn, and the page moves. In `2303` these are drawn sooner | ours: ask before the neighbours |
+| **Zoom with Control held**, 93 instead of 18 ms | While Control is down, the pages are covered with a grid of about 2,000 invisible views, because lean-gtk does not tell a view where the pointer is when the wheel turns (`cells`, `Gui/Canvas/Draw.lean`; need N1). Pressing Control costs a frame of 14 to 20 ms in which nothing changes; a step with it held 28 ms, the same step from the tool bar 2.4 ms. `perf`: 90 % of the time is lean-gtk comparing, measuring and placing the tree | lean-gtk: N1. Ours is done (30.57): few blocks, cells only under the pointer |
+| **Start of a paper with an outline**, 289 instead of 187 ms | The outline is asked for with the priority of the neighbour pages and after them (`Gui/Side.lean:75`), so the side bar opens only when these are drawn, and the page moves. In `2303` these are drawn sooner | ours, done (30.56) |
 | **A notch**, 8.5 instead of 2.8 ms | Every frame paints the whole window: `Surface.clampTo` 22 % (44 at 800 % and scale 2), `SolidRow.loop` 8 (17), `PixelFormat.Fast.loop` 7 (9), `memcpy` 7 (6). `clampTo` is called for each colour of each pixel, also of opaque ones. The path that only moves the old picture (`PageShift.lean`) needs the pages to be alone in the window. Tk moves the canvas | lean-gtk: `Graphics/Surface.lean`, `Graphics/Fast/SolidRow.lean`, `Graphics/Fast/PageShift.lean` |
 | **800 % at scale 2**, p95 33 to 40 ms | The same; the page fills the whole canvas there. 30.11 measured 26.4 to 26.5 with the same shares in `perf`; why it is more now was not found | lean-gtk |
-| **p95 of the corpus**, 241 instead of 183 ms | One file, `arxiv-1303.5076`; without it 177 and 171. When the pages rest, their text is asked for (`rested`, `Gui/Overlay/Text.lean:174`), and nothing drops that request when the reader goes on. The text of page 3 takes long; each new page waits the 250 ms after which a worker may be stopped (`preemptMs`, `Worker/Client.lean:471`), the worker is killed, a new one started, and the request queued again (`Client.lean:641`): over 30 workers in one pass | ours: drop the request with its page |
+| **p95 of the corpus**, 241 instead of 183 ms | One file, `arxiv-1303.5076`; without it 177 and 171. When the pages rest, their text is asked for (`rested`, `Gui/Overlay/Text.lean:174`), and nothing drops that request when the reader goes on. The text of page 3 takes long; each new page waits the 250 ms after which a worker may be stopped (`preemptMs`, `Worker/Client.lean:471`), the worker is killed, a new one started, and the request queued again (`Client.lean:641`): over 30 workers in one pass | ours, done (30.55) |
 | **Memory at scale 2**, 360 instead of 253 MiB | Not taken apart. Two shared blocks of the size of the window are 63 MiB of it | open |
+
+### After the repairs (30.55 to 30.57)
+
+2026-12-28, the same machine, tools and rule for a quiet machine; before (commit `45d9a612`) and after in turn, three rounds, the corpus two passes. Times in ms.
+The zoom at scale 2, the frames with Control held and the corpus were measured with a build that lacked only the last change of 30.56, which concerns the
+opening of a document; zoom at scale 1 was measured again after it, with the same result.
+
+**Seen from outside**
+
+| | `1706`, before | `1706`, after | `2303`, before | `2303`, after |
+|---|---|---|---|---|
+| Start to the finished first screen, scale 1 | 289 (284 to 289) | **102** (101 to 103) | 195 (194 to 197) | **116** (116 to 119) |
+| Start to the finished first screen, scale 2 | 418 (417 to 422) | **227** (222 to 231) | 327 (324 to 331) | **235** (233 to 238) |
+| First page readable, scale 1 (nine starts) | 97 (74 to 102) | 99 (75 to 102) | 112 (81 to 117) | 113 (81 to 116) |
+| Zoom step to first change, scale 1: median; p95 | 91.4; 116 | **41.7**; 49 | 97.7; 120 | **45.1**; 54 |
+| Zoom step to last change, scale 1: median; p95 | 109; 133 | 80.2; 100 | 115; 139 | 87.3; 107 |
+| Zoom step to first change, scale 2: median; p95 | 145; 178 | **59.0**; 71 | 148; 184 | **63.1**; 78 |
+| Zoom step to last change, scale 2: median; p95 | 165; 319 | 119; 208 | 172; 346 | 125; 238 |
+| Notch to first change, scale 1; scale 2 | 9.0; 19.9 | 9.0; 19.9 | 8.6; 20.0 | 8.6; 20.1 |
+
+**Frames with Control held** (`viewer-gtk-times`, `1706`, median and longest of three runs)
+
+| | Scale 1, before | Scale 1, after | Scale 2, before | Scale 2, after |
+|---|---|---|---|---|
+| Control pressed | 17 to 23; 28 | no frame | 34 to 36; 44 | no frame |
+| Zoom step with + | 18; 69 | 7; 31 | 44; 112 | 17 to 19; 59 |
+| Zoom step with the wheel | 18; 44 | 7; 24 | 37 to 39; 69 | 17; 53 |
+| For comparison, a step without Control | 8; 29 | 7; 27 | 18 to 19; 64 | 14; 56 |
+
+**The corpus** (`viewer-gtk`, 81 files, 2,450 pages, all displayed, no refusals; the two passes)
+
+| | Before | After |
+|---|---|---|
+| Time to display a page: median | 40 / 40 | 39 / 39 |
+| p95 | 238 / 240 | **189 / 188** |
+| p95 without `arxiv-1303.5076` | 175 / 180 | 180 / 174 |
+| Longest | 1,548 / 1,564 | 1,569 / 1,556 |
+| Pages over 250 ms | 114 / 115 | 72 / 72 |
+| Worker processes | 127 / 127 | 84 / 84 |
+| `arxiv-1303.5076` alone, three rounds: worker processes | 47 / 47 / 47 | 4 / 4 / 4 |
+| … median | 322 / 323 / 324 | 83 / 83 / 89 |
+| … p95 | 862 / 857 / 885 | 857 / 868 / 860 |
+| … pages over 250 ms, of 69 | 51 | 9 |
+
+The p95 of that one file does not change: its slowest pages take that long to draw. What is gone is the wait of all the others.
+
+**The gates** still hold (page fit, side bar open, three runs, no refusals): p95 of a frame 8.7 / 8.8 / 8.8 at scale 1 and 20.0 / 19.9 / 20.0 at scale 2; with pages
+asked 10.1 / 10.2 / 10.1 and 23.7 / 23.9 / 23.8.
+
+**What was done.** 30.55: the text of a page is given up when the page is left, unless a search, a selection or a copy needs it (`leave`, `Gui/Overlay/Text.lean`).
+30.56: the first document's outline is asked for as soon as its facts are there, and both are given to the program together if it takes at most 10 ms (the
+worker takes 1 to 6); if not, the pages wait up to 50 ms more (`Session.withOutline`, `Side.openWith`). Asked for before the facts it would have held up a document
+whose outline is slow, and a worker that hangs would have cost two deadlines. Asked for by the program after the facts it cost a frame, and the first page came
+14 ms later. 30.57: the pages are covered with few large blocks, and only the block under the pointer has cells, 32 points wide
+(`Gui/Canvas/Draw.lean`); what precision that costs is in `viewer-gtk-differences.md`.
 
 ### macOS and Windows
 

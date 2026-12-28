@@ -198,6 +198,31 @@ def Part.needs (o : Part) (s : State) : List (Nat × Nat) :=
   (missing (o.all.toList ++ pressed) ++ selected ++ missing searched).map (·, 1) ++
     if o.query.isEmpty then [] else (missing (pictured s)).map (·, 2)
 
+/-- **Something still waits for the answer to this request** of priority `prio`: the pages in view, for the shape of the
+pointer; a drag, a selection, a click; a search, and the hits on the pages that can be in view. The pages that a search
+has read ahead (priority 1) stay wanted as long as its query is shown, because the next hit may be on them. -/
+def Part.awaits (o : Part) (s : State) (w : Want) (prio : Nat) : Bool :=
+  match w with
+  | .text gen p => gen == s.gen && (s.canvas.inView.contains p || o.all == some p ||
+      o.press.any (fun d => d.start.page == p || d.stop.page == p) ||
+      o.sel.any (fun sel => sel.first.page ≤ p && p ≤ sel.last.page) ||
+      o.search.any (·.asked.contains p) || !o.query.isEmpty && (prio ≤ 1 || (pictured s).contains p))
+  | .links gen p => gen == s.gen && (s.canvas.inView.contains p || o.click.any (·.page == p))
+  | _ => true
+
+/-- The requests for texts and links that nobody waits for any more. The worker does one thing at a time, so a text that
+takes long would hold up the pages the reader goes on to: each would end the worker, and the text would begin again. Asked
+at the end of every turn. -/
+def spare (s : State) : List Want :=
+  (s.work.pending.filter fun p => !s.overlay.awaits s p.want p.prio).map (·.want)
+
+/-- Drops them (task 30.55). When the page rests in view again they are asked for again. -/
+def leave (s : State) (o : Part) : Step Part :=
+  let gone := spare s
+  let left (p : Nat) : Bool := gone.contains (.text s.gen p) || gone.contains (.links s.gen p)
+  { part := { o with looked := (o.looked.1, o.looked.2.filter (!left ·)) }
+    send := gone.map fun w => .work (.drop w) }
+
 /-- **The end of every change**: looks for the query on the pages that can be in view, and asks for the
 texts and links that are needed. -/
 def settle (s : State) (r : Step Part) : Step Part :=

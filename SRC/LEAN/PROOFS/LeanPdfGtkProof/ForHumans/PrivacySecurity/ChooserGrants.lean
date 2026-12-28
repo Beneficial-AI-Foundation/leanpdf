@@ -156,7 +156,7 @@ private theorem says_drop {s m c path} (h : Says s m c) (a : answerIn c = some (
 private theorem start_ok (opts first) : ∀ c ∈ (begin opts first).2, cmdOk c := by
   unfold begin
   cases first with
-  | file first => exact (w_watch _ (r := ⟨_, Work.await _ _, []⟩) ⟨await_ok _ _, .nil⟩).cmds
+  | file first => exact (w_watch _ (r := ⟨_, Work.await _ _ ++ Work.await _ _, []⟩) ⟨.append (await_ok _ _) (await_ok _ _), .nil⟩).cmds
   | failed why => exact fun _ h => (List.not_mem_nil h).elim
   | none =>
     dsimp only
